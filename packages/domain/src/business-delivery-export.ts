@@ -224,15 +224,17 @@ export const BUSINESS_EXPORT_FIELDS: readonly string[] = Object.freeze(
  * Item ids to display labels. The `procedure_*` ids are the counter workbench's
  * `WORKBENCH_PROCEDURES`; a test keeps the two lists identical.
  */
-export const SERVICE_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  service_snoring: '止鼾',
-  service_aesthetic: '醫美',
-  procedure_septum: '鼻中膈彎曲',
-  procedure_turbinate_rf: '下鼻甲 RF',
-  procedure_turbinate_cautery: '下鼻甲電燒',
-  procedure_posterior_nasal_nerve: '後鼻神經阻斷',
-  procedure_soft_palate: '軟顎懸壅垂'
-});
+// Marked pure so the browser bundles that pull in this barrel can drop it.
+export const SERVICE_LABELS: Readonly<Record<string, string>> =
+  /* @__PURE__ */ Object.freeze({
+    service_snoring: '止鼾',
+    service_aesthetic: '醫美',
+    procedure_septum: '鼻中膈彎曲',
+    procedure_turbinate_rf: '下鼻甲 RF',
+    procedure_turbinate_cautery: '下鼻甲電燒',
+    procedure_posterior_nasal_nerve: '後鼻神經阻斷',
+    procedure_soft_palate: '軟顎懸壅垂'
+  });
 /** An unknown id never reaches a file or screen as a raw code. */
 export function serviceLabel(itemId: string): string {
   return Object.hasOwn(SERVICE_LABELS, itemId)

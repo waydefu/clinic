@@ -137,7 +137,9 @@ export const BUSINESS_EXPORT_FIELDS = Object.freeze(BUSINESS_EXPORT_COLUMNS.map(
  * Item ids to display labels. The `procedure_*` ids are the counter workbench's
  * `WORKBENCH_PROCEDURES`; a test keeps the two lists identical.
  */
-export const SERVICE_LABELS = Object.freeze({
+// Marked pure so the browser bundles that pull in this barrel can drop it.
+export const SERVICE_LABELS = 
+/* @__PURE__ */ Object.freeze({
     service_snoring: '止鼾',
     service_aesthetic: '醫美',
     procedure_septum: '鼻中膈彎曲',
