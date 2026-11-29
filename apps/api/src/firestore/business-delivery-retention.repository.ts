@@ -203,10 +203,44 @@ function writeLog(
   transaction.create(reference, record);
 }
 
-function calendarInputs(
+async function calendarInputs(
+  transaction: Transaction,
+  db: Firestore,
+  patientId: string,
   appointments: { readonly docs: readonly DocumentSnapshot[] },
   followUps: { readonly docs: readonly DocumentSnapshot[] }
 ) {
+  // The follow-ups query proves the decision's stored patientId, not the
+  // ownership of the appointment named by its document ID. In particular a
+  // terminal visit still exists and must not be mistaken for a legacy orphan.
+  // Validate every decision before retention can move/delete it or enqueue a
+  // Calendar effect for its stable reminder ID. Missing historical sources
+  // remain eligible for the existing cleanup; a contradictory explicit ID
+  // or a live source with a different/unknown owner cannot authorize writes.
+  const ownAppointmentIds = new Set(appointments.docs.map((row) => row.id));
+  const unresolvedSources: DocumentReference[] = [];
+  for (const decision of followUps.docs) {
+    const explicitSource: unknown = decision.data()?.['appointmentId'];
+    if (explicitSource !== undefined && explicitSource !== decision.id) {
+      throw new ConflictError();
+    }
+    if (!ownAppointmentIds.has(decision.id)) {
+      unresolvedSources.push(
+        db.collection(COLLECTIONS.appointments).doc(decision.id)
+      );
+    }
+  }
+  if (unresolvedSources.length > 0) {
+    const sources = await transaction.getAll(...unresolvedSources);
+    if (
+      sources.some(
+        (source) => source.exists && source.data()?.['patientId'] !== patientId
+      )
+    ) {
+      throw new ConflictError();
+    }
+  }
+
   return {
     appointments: appointments.docs.map((appointment) => ({
       id: appointment.id,
@@ -460,7 +494,13 @@ export class FirestoreBusinessRetentionRepository {
         requestId,
         at: command.now,
         archivedAt: plan.archivedAt,
-        ...calendarInputs(appointments, followUps)
+        ...(await calendarInputs(
+          transaction,
+          this.db,
+          command.patientId,
+          appointments,
+          followUps
+        ))
       });
       assertWriteLimit(appointments.size + calendarJobs.length + 2);
 
@@ -575,7 +615,13 @@ export class FirestoreBusinessRetentionRepository {
         operation: 'restore',
         requestId,
         at: command.now,
-        ...calendarInputs(appointments, followUps)
+        ...(await calendarInputs(
+          transaction,
+          this.db,
+          command.patientId,
+          appointments,
+          followUps
+        ))
       });
       assertWriteLimit(appointments.size + calendarJobs.length + 2);
 
@@ -896,11 +942,17 @@ export class FirestoreBusinessRetentionRepository {
       // Same restore projections as the plain restore. The moved bookings are
       // this return visit, so they are re-added too (their event ids differ
       // from the old record's, so the two sets never collide).
-      const archivedInputs = calendarInputs(
+      const archivedInputs = await calendarInputs(
+        transaction,
+        this.db,
+        archivedId,
         archivedAppointments,
         archivedFollowUps
       );
-      const movedInputs = calendarInputs(
+      const movedInputs = await calendarInputs(
+        transaction,
+        this.db,
+        provisionalId,
         provisionalAppointments,
         provisionalFollowUps
       );
@@ -1060,7 +1112,13 @@ export class FirestoreBusinessRetentionRepository {
         operation: 'permanent_delete',
         requestId,
         at: command.now,
-        ...calendarInputs(appointments, followUps)
+        ...(await calendarInputs(
+          transaction,
+          this.db,
+          command.patientId,
+          appointments,
+          followUps
+        ))
       });
       const layers = {
         patients: 1,
