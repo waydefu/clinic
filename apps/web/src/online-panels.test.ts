@@ -107,9 +107,7 @@ describe('online state limits', () => {
     expect(state.workspace.maintenance.enabled).toBe(false);
     expect(state.workspace.announcement.body).not.toBe('本機自訂');
     expect(state.session.delegatable).toEqual(['other']);
-    expect(state.session.permissions).toContain(
-      PERMISSIONS.DELETE_APPOINTMENT
-    );
+    expect(state.session.permissions).toContain(PERMISSIONS.DELETE_APPOINTMENT);
     expect(state.online).toBe(true);
   });
 });

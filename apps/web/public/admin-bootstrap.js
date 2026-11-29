@@ -1722,7 +1722,9 @@ elements.appointments.addEventListener('click', async (event) => {
   if (button === null) return;
   const id = button.dataset.followUpCancel;
   const online = isInternalTestBookingEnabled();
-  const panels = online ? await import('./modules/online-panels.js') : undefined;
+  const panels = online
+    ? await import('./modules/online-panels.js')
+    : undefined;
   const confirmed = await confirmDialog(
     panels?.notRequiredPrompt(state, id) ??
       '確定取消這筆回診安排？日曆上的回診提醒會一併移除，已完成的到診紀錄仍會保留。',
@@ -1746,9 +1748,7 @@ elements.appointments.addEventListener('click', async (event) => {
       }),
     onSuccess: () =>
       message(
-        online
-          ? '已改為不需回診。'
-          : '回診已取消，日曆上的回診提醒已移除。',
+        online ? '已改為不需回診。' : '回診已取消，日曆上的回診提醒已移除。',
         'success'
       ),
     failureMessage: (error) => `未取消：${error.message}`
