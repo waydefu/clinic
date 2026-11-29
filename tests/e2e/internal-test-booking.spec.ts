@@ -2521,7 +2521,11 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     // 回診預約不在了（例如已取消）：來源列回來，按鈕與確認框改說「改為不需回診」。
     listed.pop();
-    await page.evaluate(() => document.getElementById('sync-refresh')?.click());
+    // 篩選下拉還有焦點時，同步機制會暫不重畫（避免洗掉輸入）；先離開焦點再重讀。
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      document.getElementById('sync-refresh')?.click();
+    });
     const pending = page.locator(
       `[data-follow-up-pending="${source.appointmentId}"]`
     );
