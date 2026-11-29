@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import process from 'node:process';
-import { pathToFileURL } from 'node:url';
+import { isDirectRun } from './direct-run.mjs';
 
 import { isUtcIsoTimestamp } from '../apps/web/public/vendor/domain/timestamp.js';
 import { REQUIRED_JOBS } from './generate-ci-evidence.mjs';
@@ -281,5 +281,4 @@ function main() {
     process.exitCode = 2;
   }
 }
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
-  main();
+if (isDirectRun(import.meta.url)) main();
