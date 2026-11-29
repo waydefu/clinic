@@ -1,0 +1,57 @@
+import {
+  DomainError,
+  planSlots,
+  scheduleImpact,
+  type SchedulePublicationRequest,
+  type ScheduledAppointmentSnapshot,
+  type SlotSnapshot
+} from '@beauessence/domain';
+
+import { DomainReasonError } from '../platform/errors/api-error.js';
+
+const LISTED_LIMIT = 5;
+
+// Asia/Taipei has no daylight saving: UTC+8 all year.
+function taipeiMonthDayTime(isoUtc: string): string {
+  const shifted = new Date(Date.parse(isoUtc) + 8 * 3_600_000).toISOString();
+  return `${shifted.slice(5, 7)}/${shifted.slice(8, 10)} ${shifted.slice(11, 16)}`;
+}
+
+/**
+ * Turns the domain's bare "publishing would orphan appointments" refusal into
+ * one that says how many appointments and when. Counts and times only: no
+ * appointment id, patient name or phone ever reaches the message.
+ */
+export function explainScheduleOrphans(
+  error: unknown,
+  request: SchedulePublicationRequest,
+  existingSlots: readonly SlotSnapshot[],
+  appointments: readonly ScheduledAppointmentSnapshot[]
+): unknown {
+  if (
+    !(error instanceof DomainError) ||
+    error.code !== 'SCHEDULE_ORPHANS_APPOINTMENTS'
+  )
+    return error;
+  const orphaned = scheduleImpact(
+    appointments,
+    planSlots(request.draft, existingSlots, request.slotGeneration),
+    request.requestedAt
+  );
+  const times = orphaned
+    .flatMap((appointment) =>
+      appointment.startsAt === undefined ? [] : [appointment.startsAt]
+    )
+    .sort();
+  const listed = times.slice(0, LISTED_LIMIT).map(taipeiMonthDayTime);
+  const when =
+    listed.length === 0
+      ? ''
+      : `（${listed.join('、')}${times.length > LISTED_LIMIT ? ' 等' : ''}）`;
+  return new DomainReasonError(
+    error.code,
+    error.message,
+    'SCHEDULE_ORPHANS_APPOINTMENTS',
+    `有 ${orphaned.length} 筆預約落在要關閉的時段${when}，請先改期或取消。`
+  );
+}

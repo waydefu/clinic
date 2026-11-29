@@ -1,0 +1,320 @@
+import { ApiErrorResponseSchema } from '@beauessence/contracts';
+import { DomainError, type DomainErrorCode } from '@beauessence/domain';
+import { describe, expect, it } from 'vitest';
+
+import { explainScheduleOrphans } from '../../schedule/schedule-orphan-error.js';
+import { InMemoryDeniedAccessAuditSink } from '../authorization/denied-access-audit.port.js';
+import {
+  DomainReasonError,
+  mapErrorToApiResponse,
+  withSlotReason
+} from './api-error.js';
+import { ApiExceptionFilter } from './api-exception.filter.js';
+
+const CORRELATION = 'corr_req_0001';
+
+const map = (error: unknown, staff = true) =>
+  mapErrorToApiResponse(error, CORRELATION, { staff });
+
+// 領域錯誤碼, 回應碼, 狀態, reason, 員工看到的訊息, 是否僅限員工
+type Row = [DomainErrorCode, string, number, string, string, boolean];
+const CASES: Row[] = [
+  [
+    'SLOT_UNAVAILABLE',
+    'CONFLICT',
+    409,
+    'SLOT_TAKEN',
+    '這個時段剛被預約走或已無法預約，請另選時段。',
+    false
+  ],
+  [
+    'DUPLICATE_ACTIVE_BOOKING',
+    'CONFLICT',
+    409,
+    'ACTIVE_BOOKING_LIMIT',
+    '這位患者已有 2 筆尚未完成的預約，請先完成或取消其中一筆。',
+    true
+  ],
+  [
+    'PATIENT_IDENTITY_AMBIGUOUS',
+    'CONFLICT',
+    409,
+    'PATIENT_IDENTITY_AMBIGUOUS',
+    '已有相同電話與生日的患者，但姓名不同，請確認姓名是否打錯。',
+    true
+  ],
+  [
+    'FOLLOW_UP_ALREADY_SCHEDULED',
+    'CONFLICT',
+    409,
+    'FOLLOW_UP_ALREADY_SCHEDULED',
+    '這位患者已有一筆未完成的回診預約。',
+    true
+  ],
+  [
+    'BOOKING_KIND_MISMATCH',
+    'CONFLICT',
+    409,
+    'SLOT_KIND_MISMATCH',
+    '這個時段與掛號別不符，請改選對應的時段。',
+    false
+  ],
+  [
+    'FOLLOW_UP_NOT_ENTITLED',
+    'NOT_FOUND',
+    404,
+    'FOLLOW_UP_NOT_ENTITLED',
+    '這位患者目前沒有回診資格（醫師尚未登錄需要回診）。',
+    true
+  ],
+  [
+    'SCHEDULE_ORPHANS_APPOINTMENTS',
+    'CONFLICT',
+    409,
+    'SCHEDULE_ORPHANS_APPOINTMENTS',
+    '有預約落在要關閉的時段，請先改期或取消。',
+    false
+  ]
+];
+
+const GENERIC: Record<string, string> = {
+  CONFLICT: '資料狀態已變更，請重新整理後再試。',
+  NOT_FOUND: '找不到指定的資料。'
+};
+
+function caught(run: () => unknown): unknown {
+  try {
+    run();
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+}
+
+describe('conflict reasons for signed-in staff', () => {
+  it.each(CASES)(
+    '%s explains itself with a stable reason',
+    (code, apiCode, status, reason, message) => {
+      const mapped = map(new DomainError(code, 'internal detail 王小明'));
+      expect(mapped.status).toBe(status);
+      expect(mapped.body.error).toMatchObject({
+        code: apiCode,
+        reason,
+        message
+      });
+      expect(ApiErrorResponseSchema.safeParse(mapped.body).success).toBe(true);
+    }
+  );
+
+  it('says a slot that is past or under 2 hours away is too close, not taken', () => {
+    const now = '2030-01-01T00:00:00.000Z';
+    const refuse = () => {
+      throw new DomainError('SLOT_UNAVAILABLE', 'x');
+    };
+    for (const startsAt of [
+      '2030-01-01T01:59:00.000Z',
+      '2029-12-31T00:00:00.000Z'
+    ]) {
+      const failure = caught(() => withSlotReason({ startsAt }, now, refuse));
+      expect(failure).toBeInstanceOf(DomainReasonError);
+      expect(map(failure, false).body.error).toMatchObject({
+        reason: 'SLOT_TOO_SOON',
+        message: '這個時段已過或距現在不足 2 小時，請另選時段。'
+      });
+    }
+    const far = caught(() =>
+      withSlotReason({ startsAt: '2030-01-01T02:00:00.000Z' }, now, refuse)
+    );
+    expect(far).toBeInstanceOf(DomainError);
+    expect(far).not.toBeInstanceOf(DomainReasonError);
+  });
+
+  it('explains the follow-up intake refusal for staff', () => {
+    const mapped = map(
+      new DomainReasonError(
+        'BOOKING_KIND_MISMATCH',
+        'x',
+        'FOLLOW_UP_NEEDS_PATIENT_LIST'
+      )
+    );
+    expect(mapped.body.error).toMatchObject({
+      code: 'CONFLICT',
+      reason: 'FOLLOW_UP_NEEDS_PATIENT_LIST',
+      message: '回診要從患者清單選取患者，不能直接填寫資料。'
+    });
+  });
+});
+
+describe('patient-revealing reasons stay hidden from everyone but staff', () => {
+  const hidden = CASES.filter((row) => row[5]);
+
+  it.each(hidden)(
+    '%s keeps the generic response when the caller is not staff',
+    (code, apiCode, status) => {
+      for (const options of [undefined, {}, { staff: false }]) {
+        const mapped = mapErrorToApiResponse(
+          new DomainError(code, 'x'),
+          CORRELATION,
+          options
+        );
+        expect(mapped.status).toBe(status);
+        expect(mapped.body.error.code).toBe(apiCode);
+        expect(mapped.body.error.message).toBe(GENERIC[apiCode]);
+        expect(mapped.body.error).not.toHaveProperty('reason');
+      }
+    }
+  );
+
+  it('keeps the follow-up-intake refusal generic for non-staff', () => {
+    const mapped = mapErrorToApiResponse(
+      new DomainReasonError(
+        'BOOKING_KIND_MISMATCH',
+        'x',
+        'FOLLOW_UP_NEEDS_PATIENT_LIST'
+      ),
+      CORRELATION
+    );
+    expect(mapped.body.error.message).toBe(GENERIC['CONFLICT']);
+    expect(mapped.body.error).not.toHaveProperty('reason');
+  });
+
+  it('keeps "no follow-up needed" identical to "no such record" for a patient', () => {
+    const notEntitled = mapErrorToApiResponse(
+      new DomainError('FOLLOW_UP_NOT_ENTITLED', 'x'),
+      CORRELATION
+    );
+    const missing = mapErrorToApiResponse(
+      new DomainError('APPOINTMENT_NOT_FOUND', 'x'),
+      CORRELATION
+    );
+    expect(notEntitled.status).toBe(missing.status);
+    expect(notEntitled.body).toEqual(missing.body);
+  });
+
+  async function sendThroughFilter(
+    error: unknown,
+    authentication?: { actorId: string; actorRole: string }
+  ) {
+    const captured = {
+      statusCode: 0,
+      body: undefined as unknown,
+      header() {
+        return captured;
+      },
+      status(code: number) {
+        captured.statusCode = code;
+        return captured;
+      },
+      send(body: unknown) {
+        captured.body = body;
+      }
+    };
+    await new ApiExceptionFilter(new InMemoryDeniedAccessAuditSink()).catch(
+      error,
+      {
+        switchToHttp: () => ({
+          getResponse: () => captured,
+          getRequest: () => ({
+            method: 'POST',
+            routerPath: '/v1/bookings',
+            ...(authentication === undefined ? {} : { authentication })
+          })
+        })
+      } as never
+    );
+    return captured;
+  }
+
+  it.each(hidden)(
+    '%s: the HTTP filter only explains it to manager and front desk',
+    async (code, _apiCode, status, reason, message) => {
+      const error = new DomainError(code, 'x');
+      for (const role of ['manager', 'front_desk']) {
+        const sent = await sendThroughFilter(error, {
+          actorId: 'staff_1',
+          actorRole: role
+        });
+        expect(sent.statusCode).toBe(status);
+        expect(sent.body).toMatchObject({ error: { reason, message } });
+      }
+      for (const authentication of [
+        undefined,
+        { actorId: 'anonymous', actorRole: 'patient' },
+        { actorId: 'patient_1', actorRole: 'patient' }
+      ]) {
+        const sent = await sendThroughFilter(error, authentication);
+        expect(sent.statusCode).toBe(status);
+        const text = JSON.stringify(sent.body);
+        expect(text).not.toContain('reason');
+        expect(text).not.toContain(message);
+      }
+    }
+  );
+});
+
+describe('schedule publication blocked by existing appointments', () => {
+  const request = {
+    draft: {
+      timeZone: 'Asia/Taipei',
+      weeklyAvailability: [],
+      dateExceptions: [],
+      blockedTimes: { initial: [], follow_up: [] }
+    },
+    slotGeneration: { startDate: '2030-01-01', dayCount: 21 },
+    requestedAt: '2030-01-01T00:00:00.000Z'
+  } as never;
+  const refusal = new DomainError('SCHEDULE_ORPHANS_APPOINTMENTS', 'x');
+  const appointment = (n: number, startsAt?: string) => ({
+    id: `appointment_secret_${n}`,
+    slotId: `slot_secret_${n}`,
+    status: 'confirmed' as const,
+    ...(startsAt === undefined ? {} : { startsAt })
+  });
+
+  it('says how many and when, without any id', () => {
+    const explained = explainScheduleOrphans(
+      refusal,
+      request,
+      [],
+      [
+        appointment(1, '2030-01-10T04:30:00.000Z'),
+        appointment(2, '2030-01-03T02:00:00.000Z'),
+        appointment(3, '2030-01-05T10:00:00.000Z')
+      ]
+    );
+    const { body } = map(explained, true);
+    expect(body.error.reason).toBe('SCHEDULE_ORPHANS_APPOINTMENTS');
+    expect(body.error.message).toBe(
+      '有 3 筆預約落在要關閉的時段（01/03 10:00、01/05 18:00、01/10 12:30），請先改期或取消。'
+    );
+    expect(JSON.stringify(body)).not.toMatch(/secret/);
+    expect(ApiErrorResponseSchema.safeParse(body).success).toBe(true);
+  });
+
+  it('caps the listed times and still fits the 240-character envelope', () => {
+    const many = Array.from({ length: 40 }, (_, n) =>
+      appointment(
+        n,
+        `2030-01-${String(10 + (n % 15)).padStart(2, '0')}T02:00:00.000Z`
+      )
+    );
+    const { body } = map(explainScheduleOrphans(refusal, request, [], many));
+    expect(body.error.message.startsWith('有 40 筆預約')).toBe(true);
+    expect(body.error.message).toContain(' 等）');
+    expect(ApiErrorResponseSchema.safeParse(body).success).toBe(true);
+  });
+
+  it('counts an appointment with no start time but lists nothing for it', () => {
+    const { body } = map(
+      explainScheduleOrphans(refusal, request, [], [appointment(1)])
+    );
+    expect(body.error.message).toBe(
+      '有 1 筆預約落在要關閉的時段，請先改期或取消。'
+    );
+  });
+
+  it('leaves every other error untouched', () => {
+    const other = new DomainError('SCHEDULE_VERSION_CONFLICT', 'x');
+    expect(explainScheduleOrphans(other, request, [], [])).toBe(other);
+  });
+});

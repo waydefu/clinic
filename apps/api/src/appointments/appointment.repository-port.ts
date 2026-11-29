@@ -29,6 +29,9 @@ export interface AppointmentRecord {
   readonly bookingKind: BookingKind;
   readonly status: AppointmentStatusValue;
   readonly startsAt?: string;
+  /** Staff-only: the primary item and, when several were chosen, all of them. */
+  readonly itemId?: string;
+  readonly itemIds?: readonly string[];
   /** Staff-only visit fact (ADR-0007); absent on follow-ups and older rows. */
   readonly intakeNationality?: PatientNationality;
   /** Staff-only booking note (BOOKING-NOTE-STORAGE-2026-09-29). */

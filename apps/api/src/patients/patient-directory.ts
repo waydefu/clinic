@@ -396,6 +396,21 @@ export function followUpFieldsOf(
   };
 }
 
+/** Stored item ids; anything that is not an opaque id is dropped. */
+function itemFieldsOf(
+  data: Record<string, unknown> | undefined
+): Pick<AppointmentRecord, 'itemId' | 'itemIds'> {
+  const ok = (v: unknown): v is string =>
+    typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+  const rawIds: unknown = data?.['itemIds'];
+  const ids = Array.isArray(rawIds) ? rawIds.filter(ok).slice(0, 5) : [];
+  const itemId: unknown = data?.['itemId'];
+  return {
+    ...(ok(itemId) ? { itemId } : {}),
+    ...(ids.length > 1 ? { itemIds: ids } : {})
+  };
+}
+
 /** Maps a stored appointment row to the list record. Exported for tests. */
 export function toListRecord(
   id: string,
@@ -417,6 +432,7 @@ export function toListRecord(
       ? { startsAt: data['startsAt'] }
       : {}),
     ...(intakeNationality === undefined ? {} : { intakeNationality }),
+    ...itemFieldsOf(data),
     ...noteFieldsOf(data),
     ...followUpFieldsOf(data),
     ...(data?.['nhiCardMissing'] === true

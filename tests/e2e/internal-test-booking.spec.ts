@@ -163,12 +163,16 @@ async function stubV1(
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
+    // The workbench reads the past week as a second list; the stub keeps the
+    // rows and the injected failures on the upcoming one.
+    const pastRange =
+      new URL(route.request().url()).searchParams.get('range') === 'past';
     const readName: StateReadName | undefined =
       path === '/v1/slots'
         ? 'slots'
         : path === '/v1/schedule'
           ? 'schedule'
-          : path === '/v1/bookings' && method === 'GET'
+          : path === '/v1/bookings' && method === 'GET' && !pastRange
             ? 'bookings'
             : undefined;
     const readFailure =
@@ -213,7 +217,9 @@ async function stubV1(
     }
     if (path === '/v1/bookings' && method === 'GET') {
       await route.fulfill({
-        json: { appointments: extras.listBookings?.() ?? server }
+        json: {
+          appointments: pastRange ? [] : (extras.listBookings?.() ?? server)
+        }
       });
       return;
     }

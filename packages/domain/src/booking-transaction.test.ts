@@ -64,6 +64,22 @@ const codeOf = (run: () => unknown): string => {
 };
 
 describe('planBooking', () => {
+  it('records every selected item beside the primary one, and nothing when single', () => {
+    const multi = planBooking(
+      { ...request, itemIds: ['service_snoring', 'service_aesthetic'] },
+      openSlot,
+      undefined
+    );
+    expect(multi.appointment.itemId).toBe('service_snoring');
+    expect(multi.appointment.itemIds).toEqual([
+      'service_snoring',
+      'service_aesthetic'
+    ]);
+    expect(
+      planBooking(request, openSlot, undefined).appointment
+    ).not.toHaveProperty('itemIds');
+  });
+
   it('plans every write the transaction must apply', () => {
     const plan = planBooking(request, openSlot, undefined);
 

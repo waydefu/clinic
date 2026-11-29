@@ -130,8 +130,13 @@ internal-test create; a verified patient identity always wins, and a patient
 who names a different owner is denied.
 
 The current browser-local synthetic prototype supports multiple selected
-items as `itemIds`. The executable appointment contract and domain transaction
-still accept one `serviceId`/`itemId`. On 2026-07-28 the owner confirmed that
+items as `itemIds`. The executable appointment contract keeps one primary
+`serviceId`/`itemId` (slot, Calendar title and idempotency use it) and adds an
+optional `serviceIds` list (2 to 5 items) that the appointment stores as
+`itemIds` for display only: the staff list returns `serviceId`/`serviceIds`,
+and the CSV export joins every label. It changes no occupancy or duration.
+`GET /v1/bookings` also takes an optional `range=upcoming|past` (Taipei today
+onward, or the week before it) so past rows cannot crowd out upcoming ones. On 2026-07-28 the owner confirmed that
 the formal appointment model also allows multiple services, then clarified that
 the actual duration of both 止鼾 and 醫美 is known only at the visit and must
 not be hard-coded. Service selections therefore do not carry a fixed/range
@@ -286,7 +291,12 @@ All future errors use `ApiErrorResponseSchema`:
 ```
 
 A conflict may add an optional stable `reason` code (for example
-`PATIENT_HAS_UPCOMING_APPOINTMENT`) next to `code`; the status stays 409.
+`PATIENT_HAS_UPCOMING_APPOINTMENT`) next to `code`; the status is unchanged.
+Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
+`PATIENT_IDENTITY_AMBIGUOUS`, `FOLLOW_UP_ALREADY_SCHEDULED`,
+`FOLLOW_UP_NOT_ENTITLED`, `FOLLOW_UP_NEEDS_PATIENT_LIST`) are sent only to a
+signed-in manager or front-desk caller; anonymous and patient callers keep the
+generic message and status. No message carries an id, name or phone.
 
 `correlationId` is opaque and must never be a phone number, email address,
 calendar event ID, access token or patient identifier.

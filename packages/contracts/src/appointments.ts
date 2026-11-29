@@ -61,6 +61,11 @@ export const CreateAppointmentRequestSchema = z
     idempotencyKey: IdempotencyKeySchema,
     slotId: OpaqueIdentifierSchema,
     serviceId: OpaqueIdentifierSchema,
+    /**
+     * Optional full multi-select (at most 5). `serviceId` stays the primary
+     * item for slot, Calendar and idempotency; this only adds display labels.
+     */
+    serviceIds: z.array(OpaqueIdentifierSchema).min(1).max(5).optional(),
     bookingKind: z.enum(['initial', 'follow_up']),
     onBehalfPatientId: OpaqueIdentifierSchema.optional(),
     intake: PatientIntakeSchema.optional(),
@@ -142,6 +147,9 @@ export const GetAppointmentResponseSchema = z
     slotId: OpaqueIdentifierSchema.optional(),
     patientId: OpaqueIdentifierSchema.optional(),
     intakeNationality: NationalitySchema.optional(),
+    /** Staff clinic list only: the primary item, and every item when several. */
+    serviceId: OpaqueIdentifierSchema.optional(),
+    serviceIds: z.array(OpaqueIdentifierSchema).min(1).max(5).optional(),
     /** Staff clinic list only, like `intakeNationality`. */
     patientNote: z.string().max(120).optional(),
     /** Staff clinic list only: counter operational note (STAFF-NOTE-2026-11-28). */
@@ -186,6 +194,8 @@ export const GetAppointmentResponseSchema = z
 export const ListAppointmentsQuerySchema = z
   .object({
     scope: z.enum(['mine', 'clinic']).optional(),
+    /** `upcoming` = Taipei today onward; `past` = before today. Omitted = both. */
+    range: z.enum(['upcoming', 'past']).optional(),
     cursor: z
       .string()
       .max(256)
