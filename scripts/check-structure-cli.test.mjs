@@ -113,6 +113,9 @@ describe('structure gate module and container coverage', () => {
       ]) {
         expect(result.stderr).toContain(`- ${file}`);
       }
+      // 缺檔已回報就該乾淨結束；不可再因 package.json ENOENT 崩潰（崩潰會截斷 stderr 清單）。
+      expect(result.stderr).not.toContain('ENOENT');
+      expect(result.status).toBe(1);
       expect(result.stdout).not.toContain('Structure check passed');
     } finally {
       rmSync(fixture, { recursive: true, force: true });

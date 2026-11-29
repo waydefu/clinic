@@ -108,7 +108,9 @@ class FakeAuth {
       uid,
       email: account.email,
       email_verified: true,
-      auth_time: Math.floor(Date.now() / 1000),
+      // 往前一秒：session 的 now 在 await verifyIdToken 之前取得，若剛好跨秒，
+      // auth_time 會晚於 now 而被 proofLifetime 拒絕（B-20）。
+      auth_time: Math.floor(Date.now() / 1000) - 1,
       firebase: {
         sign_in_provider: 'google.com',
         sign_in_second_factor: account.totp ? 'totp' : undefined
