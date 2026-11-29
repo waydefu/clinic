@@ -837,6 +837,39 @@ describe('createInternalTestBookingTransport', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it.each([
+    [
+      409,
+      'CONFLICT',
+      '有 3 筆預約落在要關閉的時段（12/03 10:00、12/03 10:30、12/04 12:00），請先改期或取消。'
+    ],
+    [404, 'NOT_FOUND', '這位患者目前沒有回診資格（醫師尚未登錄需要回診）。']
+  ])(
+    'shows the server-provided reason message on a %d instead of the generic one',
+    async (status, code, message) => {
+      const fetchImpl = vi.fn(() =>
+        Promise.resolve({
+          ok: false,
+          status,
+          json: () =>
+            Promise.resolve({
+              error: { code, message, reason: 'X', correlationId: 'corr_r1' }
+            })
+        })
+      );
+      const transport = createInternalTestBookingTransport({
+        local: vi.fn(() => Promise.resolve({ version: 8 })),
+        toError: httpTransportError,
+        fetchImpl
+      });
+      await expect(transport('/state')).rejects.toMatchObject({
+        code,
+        message,
+        retryable: false
+      });
+    }
+  );
+
   it('rejects /state on a 503 read and maps the v1 error envelope', async () => {
     const local = vi.fn(() => Promise.resolve({ version: 8 }));
     const fetchImpl = vi.fn(() =>

@@ -49,7 +49,8 @@ import {
 } from '../idempotency/appointment-idempotency.js';
 import {
   AuthenticationRequiredError,
-  AuthorizationDeniedError
+  AuthorizationDeniedError,
+  DomainReasonError
 } from '../platform/errors/api-error.js';
 import {
   opaqueLookupIdentity,
@@ -329,9 +330,10 @@ export class AppointmentApplicationService {
       // makes the workbench drop their session. Tell them the patient must be
       // chosen from the patient list instead (4xx that keeps the login).
       if (authentication.actorId !== 'anonymous') {
-        throw new DomainError(
+        throw new DomainReasonError(
           'BOOKING_KIND_MISMATCH',
-          'A follow-up must reference an existing patient, not an intake.'
+          'A follow-up must reference an existing patient, not an intake.',
+          'FOLLOW_UP_NEEDS_PATIENT_LIST'
         );
       }
       throw new MissingVerifiedPatientError();

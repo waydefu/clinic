@@ -1206,7 +1206,10 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
         staff
       )
       .catch((error: unknown) => error);
-    expect(failure).toMatchObject({ code: 'BOOKING_KIND_MISMATCH' });
+    expect(failure).toMatchObject({
+      code: 'BOOKING_KIND_MISMATCH',
+      reason: 'FOLLOW_UP_NEEDS_PATIENT_LIST'
+    });
     expect(failure).not.toBeInstanceOf(MissingVerifiedPatientError);
     expect(reserve).not.toHaveBeenCalled();
   });

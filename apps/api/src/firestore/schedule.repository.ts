@@ -23,6 +23,7 @@ import type {
   ScheduleRepositoryPort,
   SlotQueryWindow
 } from '../schedule/schedule.repository-port.js';
+import { explainScheduleOrphans } from '../schedule/schedule-orphan-error.js';
 import { COLLECTIONS } from './booking.repository.js';
 
 export const SCHEDULE_DOCUMENT_ID = 'current';
@@ -134,15 +135,25 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         parseSlotSnapshot(document.id, document.data())
       );
 
-      const plan = planSchedulePublication(
-        request,
-        {
-          publishedVersion: current.publishedVersion,
-          publishedAt: current.publishedAt
-        },
-        existingSlots,
-        appointments
-      );
+      let plan: ReturnType<typeof planSchedulePublication>;
+      try {
+        plan = planSchedulePublication(
+          request,
+          {
+            publishedVersion: current.publishedVersion,
+            publishedAt: current.publishedAt
+          },
+          existingSlots,
+          appointments
+        );
+      } catch (error) {
+        throw explainScheduleOrphans(
+          error,
+          request,
+          existingSlots,
+          appointments
+        );
+      }
 
       transaction.set(scheduleRef, {
         schemaVersion: 1,

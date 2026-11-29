@@ -286,7 +286,12 @@ All future errors use `ApiErrorResponseSchema`:
 ```
 
 A conflict may add an optional stable `reason` code (for example
-`PATIENT_HAS_UPCOMING_APPOINTMENT`) next to `code`; the status stays 409.
+`PATIENT_HAS_UPCOMING_APPOINTMENT`) next to `code`; the status is unchanged.
+Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
+`PATIENT_IDENTITY_AMBIGUOUS`, `FOLLOW_UP_ALREADY_SCHEDULED`,
+`FOLLOW_UP_NOT_ENTITLED`, `FOLLOW_UP_NEEDS_PATIENT_LIST`) are sent only to a
+signed-in manager or front-desk caller; anonymous and patient callers keep the
+generic message and status. No message carries an id, name or phone.
 
 `correlationId` is opaque and must never be a phone number, email address,
 calendar event ID, access token or patient identifier.
