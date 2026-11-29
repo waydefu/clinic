@@ -157,6 +157,9 @@ async function stubV1(
     returnLookup: {}
   };
   const failedReads = new Map<StateReadName, number>();
+  // 工作臺現在會在寫入後與定期重讀清單：假伺服器要記得自己建過、改過的預約，
+  // 否則重讀會把剛建立的預約抹掉。
+  const server: Array<Record<string, unknown> & { appointmentId: string }> = [];
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
@@ -210,7 +213,7 @@ async function stubV1(
     }
     if (path === '/v1/bookings' && method === 'GET') {
       await route.fulfill({
-        json: { appointments: extras.listBookings?.() ?? [] }
+        json: { appointments: extras.listBookings?.() ?? server }
       });
       return;
     }
@@ -224,6 +227,20 @@ async function stubV1(
         });
         return;
       }
+      const sent = posted.body ?? {};
+      const intake = sent.intake as
+        { name?: string; phone?: string } | undefined;
+      server.push({
+        appointmentId: create.appointmentId,
+        slotId: sent.slotId,
+        startsAt: create.startsAt,
+        bookingKind: sent.bookingKind ?? 'initial',
+        status: create.status,
+        patientId: sent.onBehalfPatientId ?? 'patient_api_001',
+        ...(intake?.name === undefined
+          ? {}
+          : { patient: { name: intake.name, phone: intake.phone } })
+      });
       await route.fulfill({ status: 201, json: create });
       return;
     }
@@ -256,6 +273,22 @@ async function stubV1(
           });
           return;
         }
+        const row = server.find((item) => path.includes(item.appointmentId));
+        const body = posted[matched.kind].body ?? {};
+        const detail = stub as Record<string, unknown>;
+        const effects: Partial<Record<MutationKind, Record<string, unknown>>> =
+          {
+            arrive: { status: 'arrived' },
+            complete: { status: 'completed' },
+            noShow: { status: 'no_show' },
+            cancel: { status: 'cancelled' },
+            completeWithoutCard: { status: 'completed', nhiCardMissing: true },
+            notes: { noteTags: detail.noteTags, noteText: detail.noteText },
+            reschedule: { startsAt: detail.startsAt, slotId: body.targetSlotId }
+          };
+        if (row !== undefined) Object.assign(row, effects[matched.kind]);
+        if (matched.kind === 'delete' && row !== undefined)
+          server.splice(server.indexOf(row), 1);
         await route.fulfill({ status: 200, json: stub });
         return;
       }
