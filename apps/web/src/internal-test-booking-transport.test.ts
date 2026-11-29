@@ -1137,7 +1137,7 @@ describe('createInternalTestBookingTransport', () => {
     });
   });
 
-  it('keeps valid empty arrays from the three reads as a successful empty state', async () => {
+  it('keeps valid empty arrays from the four reads as a successful empty state', async () => {
     const local = vi.fn(() => Promise.resolve({ version: 8, slots: [] }));
     const fetchImpl = vi.fn((url: string) => {
       if (url === '/v1/slots') {
@@ -1175,7 +1175,8 @@ describe('createInternalTestBookingTransport', () => {
       schedule: initialState().schedule,
       scheduleMeta: { publishedVersion: 1 }
     });
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    // slots, schedule, then the upcoming and past booking lists.
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 
   it('lets the server list replace inconsistent local appointments, and a timeout never looks like an empty list', async () => {
