@@ -13,33 +13,74 @@ export function envNamesRead(source) {
     throw new Error('Cannot parse an environment inventory source file.');
 
   const names = new Set();
-  const isEnvironment = (node) =>
-    (ts.isIdentifier(node) && ['env', 'environment'].includes(node.text)) ||
-    (ts.isPropertyAccessExpression(node) &&
-      ts.isIdentifier(node.expression) &&
-      node.expression.text === 'process' &&
-      node.name.text === 'env');
+  function unwrap(node) {
+    while (
+      node &&
+      (ts.isParenthesizedExpression(node) ||
+        ts.isAsExpression(node) ||
+        ts.isTypeAssertionExpression(node) ||
+        ts.isSatisfiesExpression(node) ||
+        ts.isNonNullExpression(node))
+    )
+      node = node.expression;
+    return node;
+  }
+
+  function isEnvironment(expression) {
+    const node = unwrap(expression);
+    return (
+      node &&
+      ((ts.isIdentifier(node) && ['env', 'environment'].includes(node.text)) ||
+        (ts.isPropertyAccessExpression(node) &&
+          ts.isIdentifier(node.expression) &&
+          node.expression.text === 'process' &&
+          node.name.text === 'env'))
+    );
+  }
   const isLiteral = (node) =>
     node &&
     (ts.isStringLiteral(node) || ts.isNoSubstitutionTemplateLiteral(node));
 
+  function isProcessEnvType(type) {
+    return (
+      type &&
+      ts.isTypeReferenceNode(type) &&
+      ts.isQualifiedName(type.typeName) &&
+      ts.isIdentifier(type.typeName.left) &&
+      type.typeName.left.text === 'NodeJS' &&
+      type.typeName.right.text === 'ProcessEnv'
+    );
+  }
+
+  function addBindingName(key) {
+    const computed = ts.isComputedPropertyName(key);
+    const literal = computed ? unwrap(key.expression) : key;
+    if (!isLiteral(literal) && (computed || !ts.isIdentifier(literal)))
+      throw new Error('Cannot inventory a computed environment binding.');
+    names.add(literal.text);
+  }
+
   function visit(node) {
     if (
-      ts.isVariableDeclaration(node) &&
+      (ts.isVariableDeclaration(node) || ts.isParameter(node)) &&
       ts.isObjectBindingPattern(node.name) &&
-      node.initializer &&
-      isEnvironment(node.initializer)
+      (isEnvironment(node.initializer) || isProcessEnvType(node.type))
     ) {
       for (const element of node.name.elements) {
         if (element.dotDotDotToken)
           throw new Error('Cannot inventory an environment rest binding.');
-        const key = element.propertyName ?? element.name;
-        const literal = ts.isComputedPropertyName(key) ? key.expression : key;
-        if (!ts.isIdentifier(literal) && !isLiteral(literal))
-          throw new Error('Cannot inventory a computed environment binding.');
-        if (ts.isComputedPropertyName(key) && !isLiteral(literal))
-          throw new Error('Cannot inventory a computed environment binding.');
-        names.add(literal.text);
+        addBindingName(element.propertyName ?? element.name);
+      }
+    } else if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      ts.isObjectLiteralExpression(node.left) &&
+      isEnvironment(node.right)
+    ) {
+      for (const property of node.left.properties) {
+        if (ts.isSpreadAssignment(property))
+          throw new Error('Cannot inventory an environment rest binding.');
+        addBindingName(property.name);
       }
     } else if (
       ts.isPropertyAccessExpression(node) &&
