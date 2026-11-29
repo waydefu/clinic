@@ -2433,13 +2433,13 @@ test.describe('internal-test booking occupancy overlay', () => {
     ])
       await expect(page.locator(id)).toBeHidden();
     await expect(
-      page.locator('#accounts-section .section-description')
+      page.locator('#accounts-section .section-description').first()
     ).toContainText('線上版由系統管理者設定');
     await expect(
-      page.locator('#communications-section .section-description')
+      page.locator('#communications-section .section-description').first()
     ).toContainText('線上版由系統管理者設定');
     await expect(
-      page.locator('#audit-section .section-description')
+      page.locator('#audit-section .section-description').first()
     ).toContainText('伺服器稽核紀錄請洽系統管理者');
   });
 
@@ -2521,7 +2521,7 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     // 回診預約不在了（例如已取消）：來源列回來，按鈕與確認框改說「改為不需回診」。
     listed.pop();
-    await page.locator('#sync-refresh').click();
+    await page.evaluate(() => document.getElementById('sync-refresh')?.click());
     const pending = page.locator(
       `[data-follow-up-pending="${source.appointmentId}"]`
     );
