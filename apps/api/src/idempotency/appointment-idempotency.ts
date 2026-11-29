@@ -34,12 +34,15 @@ export function createAppointmentIdempotency(input: {
   readonly slotId: string;
   readonly bookingKind: BookingKind;
   readonly itemId: string;
+  readonly itemIds?: readonly string[];
 }): IdempotencyContext {
   return contextFor(input.key, input.actorId, CREATE_SCOPE, [
     input.patientId,
     input.slotId,
     input.bookingKind,
-    input.itemId
+    input.itemId,
+    // Single-item hashes stay as they were; extras only widen a multi-item one.
+    ...(input.itemIds === undefined ? [] : [input.itemIds.join(',')])
   ]);
 }
 

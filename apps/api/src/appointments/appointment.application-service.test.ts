@@ -496,6 +496,39 @@ describe('AppointmentApplicationService', () => {
     );
   });
 
+  it('stores the full multi-select only when several distinct items were chosen', () => {
+    const context = {
+      appointmentId: 'appointment_multi_001',
+      patientId: 'patient_opaque_001',
+      requestedAt: '2026-07-23T14:30:00.000Z',
+      audit: {
+        actorId: 'actor_verified_001',
+        actorRole: 'test_front_desk',
+        correlationId: 'corr_multi_001',
+        source: 'api' as const,
+        reasonCode: null,
+        policyVersion: null
+      }
+    };
+    const multi = toBookingRequest(
+      { ...COMMAND, serviceIds: ['service_consult', 'procedure_septum'] },
+      context
+    );
+    expect(multi.itemId).toBe('service_consult');
+    expect(multi.itemIds).toEqual(['service_consult', 'procedure_septum']);
+    expect(multi.idempotency.requestHash).not.toBe(
+      toBookingRequest(COMMAND, context).idempotency.requestHash
+    );
+    const same = toBookingRequest(
+      { ...COMMAND, serviceIds: ['service_consult'] },
+      context
+    );
+    expect(same).not.toHaveProperty('itemIds');
+    expect(same.idempotency).toEqual(
+      toBookingRequest(COMMAND, context).idempotency
+    );
+  });
+
   it('keeps retry identity stable when server execution metadata changes', () => {
     const first = toBookingRequest(COMMAND, {
       appointmentId: 'appointment_server_001',
@@ -2248,6 +2281,120 @@ describe('AppointmentApplicationService list reads only the rows it will return'
       'appointment_now_a',
       'appointment_now_b'
     ]);
+  });
+});
+
+// The week before today used to share one ordered list with the days after it,
+// so a full week of past visits pushed today's and later bookings off the end.
+// The clock is 2026-07-23T14:30:00Z, which is 22:30 on 23 July in Taipei.
+describe('AppointmentApplicationService list ranges', () => {
+  const STAFF: AuthenticationContext = {
+    actorId: 'actor_verified_001',
+    actorRole: 'test_front_desk'
+  };
+  const pastRows = (count: number): AppointmentRecord[] =>
+    Array.from({ length: count }, (_, index) => ({
+      appointmentId: `appointment_past_${String(index).padStart(3, '0')}`,
+      patientId: 'patient_opaque_101',
+      slotId: `slot_past_${index}`,
+      bookingKind: 'initial' as const,
+      status: 'completed' as const,
+      startsAt: new Date(
+        Date.parse('2026-07-17T00:00:00.000Z') + index * 30 * 60_000
+      ).toISOString()
+    }));
+  const upcomingRows: AppointmentRecord[] = [
+    // 00:00 Taipei today, i.e. the first instant of the upcoming range.
+    ['appointment_today_early', '2026-07-22T16:00:00.000Z'],
+    ['appointment_today_late', '2026-07-23T14:30:00.000Z'],
+    ['appointment_next_month', '2026-08-20T04:00:00.000Z']
+  ].map(([appointmentId, startsAt]) => ({
+    appointmentId: appointmentId as string,
+    patientId: 'patient_opaque_101',
+    slotId: `slot_${appointmentId}`,
+    bookingKind: 'initial' as const,
+    status: 'confirmed' as const,
+    startsAt: startsAt as string
+  }));
+
+  function seeded() {
+    const patients = new InMemoryPatientDirectory();
+    patients.appointments.push(...pastRows(120), ...upcomingRows);
+    return { patients, ...createBoundService(patients) };
+  }
+
+  it('lists every upcoming row even when the past week fills more than a page', async () => {
+    const { service } = seeded();
+
+    const page = await service.listPage('clinic', STAFF, {
+      range: 'upcoming'
+    });
+
+    expect(
+      page.response.appointments.map((item) => item.appointmentId)
+    ).toEqual(upcomingRows.map((row) => row.appointmentId));
+    expect(page.nextCursor).toBeUndefined();
+  });
+
+  it('lists the past week on its own, newest rows reachable by cursor', async () => {
+    const { service } = seeded();
+    const ids: string[] = [];
+    let cursor: string | undefined;
+    do {
+      const page = await service.listPage('clinic', STAFF, {
+        range: 'past',
+        ...(cursor === undefined ? {} : { cursor })
+      });
+      ids.push(...page.response.appointments.map((item) => item.appointmentId));
+      cursor = page.nextCursor;
+    } while (cursor !== undefined);
+
+    expect(ids).toEqual(pastRows(120).map((row) => row.appointmentId));
+  });
+
+  it('asks the directory for Taipei-midnight-split windows', async () => {
+    const { patients, service } = seeded();
+    const listClinic = vi.spyOn(patients, 'listClinic');
+
+    await service.listPage('clinic', STAFF, { range: 'upcoming' });
+    await service.listPage('clinic', STAFF, { range: 'past' });
+
+    expect(listClinic).toHaveBeenNthCalledWith(
+      1,
+      51,
+      { from: '2026-07-22T16:00:00.000Z', to: '2026-08-23T14:30:00.000Z' },
+      undefined
+    );
+    expect(listClinic).toHaveBeenNthCalledWith(
+      2,
+      51,
+      { from: '2026-07-16T14:30:00.000Z', to: '2026-07-22T15:59:59.999Z' },
+      undefined
+    );
+  });
+
+  it('returns the item ids to staff and keeps them off the patient list', async () => {
+    const patients = new InMemoryPatientDirectory();
+    patients.appointments.push({
+      ...upcomingRows[0]!,
+      itemId: 'procedure_septum',
+      itemIds: ['procedure_septum', 'procedure_soft_palate']
+    });
+    const { service } = createBoundService(patients);
+
+    const clinic = await service.list('clinic', STAFF);
+    const mine = await service.list('mine', {
+      actorId: 'patient_opaque_101',
+      actorRole: 'patient',
+      verifiedPatientId: 'patient_opaque_101'
+    });
+
+    expect(clinic.appointments[0]).toMatchObject({
+      serviceId: 'procedure_septum',
+      serviceIds: ['procedure_septum', 'procedure_soft_palate']
+    });
+    expect(mine.appointments[0]).not.toHaveProperty('serviceId');
+    expect(mine.appointments[0]).not.toHaveProperty('serviceIds');
   });
 });
 
