@@ -2670,3 +2670,12 @@ details[open] > summary .workflow-summary-chevron {
   top: 8rem;
   z-index: 6;
 }
+
+/* 線上模式：只存在本機瀏覽器的欄位不顯示（modules/online-panels.js）。 */
+[data-online-hide],
+[data-online] .follow-up-medical,
+[data-online] .follow-up-tags,
+[data-online] .follow-up-certificate,
+[data-online] .follow-up-note {
+  display: none !important;
+}

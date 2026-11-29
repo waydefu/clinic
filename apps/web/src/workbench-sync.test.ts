@@ -1,7 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import { applyEditWrite } from '../public/modules/internal-test-booking-transport.js';
-import { createWorkbenchSync } from '../public/modules/workbench-sync.js';
+import {
+  createWorkbenchSync,
+  hasUnsentEdits
+} from '../public/modules/workbench-sync.js';
 
 function setup(editing = false) {
   const state = { editing };
@@ -145,5 +148,40 @@ describe('applyEditWrite', () => {
     expect(applyEditWrite(make(), '/bookings/a1/cancel', {}, {}, 'T')).toBe(
       false
     );
+  });
+});
+
+describe('hasUnsentEdits with select elements', () => {
+  const fakeDoc = (select: object) =>
+    ({
+      activeElement: null,
+      querySelector: () => null,
+      querySelectorAll: () => [
+        { querySelectorAll: () => [{ tagName: 'SELECT', ...select }] }
+      ]
+    }) as unknown as Document;
+  const options = (flags: boolean[]) =>
+    flags.map((defaultSelected) => ({ defaultSelected }));
+
+  it('does not treat the browser auto-selected first option as an edit', () => {
+    expect(
+      hasUnsentEdits(fakeDoc({ selectedIndex: 0, options: options([false]) }))
+    ).toBe(false);
+  });
+
+  it('treats a changed choice as an unsent edit', () => {
+    expect(
+      hasUnsentEdits(
+        fakeDoc({ selectedIndex: 1, options: options([false, false]) })
+      )
+    ).toBe(true);
+  });
+
+  it('compares against the option marked selected in the markup', () => {
+    expect(
+      hasUnsentEdits(
+        fakeDoc({ selectedIndex: 1, options: options([false, true]) })
+      )
+    ).toBe(false);
   });
 });

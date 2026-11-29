@@ -6,6 +6,7 @@ async function clearCalendarPilotClientAuthState(storage) {
 import { DEFAULT_BLOCKED_TIMES, WORKBENCH_PROCEDURES } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { validateSchedule } from './schedule-engine.js';
+import { applyOnlineStateLimits } from './online-panels.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
 
 const STAGE_F_SCHEDULE_IDEMPOTENCY = 'stagef_c1_schedule_publish_v0';
@@ -879,7 +880,7 @@ export function createInternalTestBookingTransport({
         listed.appointments
       );
       const decided = new Set(followUps.map((entry) => entry.appointmentId));
-      return {
+      return applyOnlineStateLimits({
         ...withSchedule,
         followUps,
         // 首頁待辦也以伺服器清單為準（本機 store 在線上模式沒有這些預約）。
@@ -925,7 +926,7 @@ export function createInternalTestBookingTransport({
             ? { noteText: item.noteText }
             : {})
         }))
-      };
+      });
     }
     const fp = stickyKey(mapped);
     let payload;

@@ -1013,6 +1013,7 @@ window.setInterval(() => {
 // 線上模式：其他櫃台或患者自助的預約，這台要看得到（見 workbench-sync.js）。
 let sync;
 if (isInternalTestBookingEnabled()) {
+  (await import('./modules/online-panels.js')).limitOnlinePanels();
   const { startWorkbenchSync } = await import('./modules/workbench-sync.js');
   sync = startWorkbenchSync({
     elements,
@@ -1720,16 +1721,23 @@ elements.appointments.addEventListener('click', async (event) => {
   const button = event.target.closest('[data-follow-up-cancel]');
   if (button === null) return;
   const id = button.dataset.followUpCancel;
+  const online = isInternalTestBookingEnabled();
+  const panels = online
+    ? await import('./modules/online-panels.js')
+    : undefined;
   const confirmed = await confirmDialog(
-    '確定取消這筆回診安排？日曆上的回診提醒會一併移除，已完成的到診紀錄仍會保留。',
-    { danger: true, confirmLabel: '取消回診' }
+    panels?.notRequiredPrompt(state, id) ??
+      '確定取消這筆回診安排？日曆上的回診提醒會一併移除，已完成的到診紀錄仍會保留。',
+    { danger: true, confirmLabel: online ? '改為不需回診' : '取消回診' }
   );
   if (!confirmed) return;
   const decision = state.followUps.find((item) => item.appointmentId === id);
   await runUiAction({
     control: button,
-    pendingLabel: '取消中…',
-    pendingMessage: '正在取消回診安排，請稍候。',
+    pendingLabel: online ? '更新中…' : '取消中…',
+    pendingMessage: online
+      ? '正在改為不需回診，請稍候。'
+      : '正在取消回診安排，請稍候。',
     action: () =>
       post(`/follow-ups/${id}`, {
         status: 'not_required',
@@ -1738,7 +1746,11 @@ elements.appointments.addEventListener('click', async (event) => {
         noteText: decision?.noteText ?? '',
         certificateCopies: decision?.certificateCopies ?? 0
       }),
-    onSuccess: () => message('回診已取消，日曆上的回診提醒已移除。', 'success'),
+    onSuccess: () =>
+      message(
+        online ? '已改為不需回診。' : '回診已取消，日曆上的回診提醒已移除。',
+        'success'
+      ),
     failureMessage: (error) => `未取消：${error.message}`
   });
 });

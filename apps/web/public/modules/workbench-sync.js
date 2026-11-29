@@ -10,8 +10,17 @@ export function hasUnsentEdits(doc = document) {
   if (doc.activeElement?.matches?.('input, textarea, select')) return true;
   if (doc.querySelector(OPEN_FORM) !== null) return true;
   return [...doc.querySelectorAll(FIELDS)].some((root) =>
-    [...root.querySelectorAll('input, textarea, option')].some((el) => {
-      if (el.tagName === 'OPTION') return el.selected !== el.defaultSelected;
+    [...root.querySelectorAll('input, textarea, select')].some((el) => {
+      // 單選的 <select> 沒有 selected 屬性時，瀏覽器會自動選第一項；那不是使用者
+      // 改的，所以拿「預設選項（沒有就第一項）」來比，而不是逐項比 defaultSelected。
+      if (el.tagName === 'SELECT')
+        return (
+          el.selectedIndex !==
+          Math.max(
+            [...el.options].findIndex((option) => option.defaultSelected),
+            0
+          )
+        );
       return /^(checkbox|radio)$/.test(el.type)
         ? el.checked !== el.defaultChecked
         : el.value !== el.defaultValue;
