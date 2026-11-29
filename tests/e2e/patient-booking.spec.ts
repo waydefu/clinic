@@ -501,8 +501,8 @@ test.describe('患者線上預約', () => {
     expect(await page.evaluate(() => (window as any).__patientSaveCalls)).toBe(
       1
     );
-    // The result lazily imports exactly one same-origin static asset. It is
-    // not a booking request and carries no patient fields. Keep denying every
+    // The result and confirmation dialog load their exact same-origin static
+    // assets lazily; neither carries patient fields. Keep denying every
     // API, mutation, external origin, query string or other network request.
     expect(
       requests.filter(({ method, url }) => {
@@ -511,7 +511,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^\/modules\/calendar-export(?:\.[a-f0-9]+)?\.js$/.test(
+          /^\/modules\/(?:calendar-export|confirm-dialog)(?:\.[a-f0-9]+)?\.js$/.test(
             target.pathname
           )
         );

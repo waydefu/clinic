@@ -935,6 +935,186 @@ describe('booking write path in a Firestore transaction', () => {
     ]);
   });
 
+  it.each([
+    { status: 'completed' },
+    { status: 'cancelled', patientId: 'foreign_patient' },
+    { status: 'cancelled', bookingKind: 'initial' },
+    { status: 'confirmed', sourceAppointmentId: 'different_source' },
+    { status: 'unknown' }
+  ])(
+    'effective follow-up rejects stale consumed or contradictory input with no writes %j',
+    async (patch) => {
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc('appointment_previous_follow_up')
+        .set({
+          slotId: 'slot_20300102_1245',
+          startsAt: '2030-01-02T04:45:00.000Z',
+          patientId: 'patient_001',
+          bookingKind: 'follow_up',
+          ...patch
+        });
+      await db.collection(COLLECTIONS.followUpState).doc('patient_001').set({
+        required: true,
+        sourceAppointmentId: 'appointment_source_001',
+        activeFollowUpAppointmentId: 'appointment_previous_follow_up'
+      });
+      const snapshot = async () =>
+        Promise.all(
+          Object.values(COLLECTIONS).map(async (name) =>
+            (await db.collection(name).get()).docs.map((doc) => ({
+              id: doc.id,
+              data: doc.data()
+            }))
+          )
+        );
+      const before = await snapshot();
+      await expect(
+        repository.reserve(
+          bookingRequest({
+            appointmentId: 'appointment_follow_new',
+            slotId: 'slot_20300102_1215',
+            bookingKind: 'follow_up',
+            idempotencyKey: 'idem_follow_new'
+          })
+        )
+      ).rejects.toMatchObject({ code: 'FOLLOW_UP_NOT_ENTITLED' });
+      expect(await snapshot()).toEqual(before);
+    }
+  );
+
+  it('source owner fence preserves legitimate deletion without cross-patient reminder', async () => {
+    const sourceId = 'appointment_foreign_source';
+    const appointmentId = 'appointment_follow_to_delete';
+    const stateRef = db
+      .collection(COLLECTIONS.followUpState)
+      .doc('patient_001');
+    await stateRef.set({ required: true });
+    await repository.reserve(
+      bookingRequest({
+        appointmentId,
+        slotId: 'slot_20300102_1215',
+        bookingKind: 'follow_up',
+        idempotencyKey: 'idem_follow_to_delete'
+      })
+    );
+    await db.collection(COLLECTIONS.appointments).doc(sourceId).set({
+      patientId: 'patient_002',
+      bookingKind: 'initial',
+      status: 'completed'
+    });
+    await stateRef.update({ sourceAppointmentId: sourceId });
+    const audit = { ...bookingRequest().audit, reasonCode: 'created_in_error' };
+    await repository.deleteAppointment({
+      appointmentId,
+      audit,
+      requestedAt: REQUESTED_AT,
+      idempotency: deleteAppointmentIdempotency({
+        key: 'idem_delete_follow',
+        actorId: audit.actorId,
+        appointmentId,
+        reasonCode: 'created_in_error'
+      })
+    });
+    expect(
+      (await db.collection(COLLECTIONS.appointments).doc(appointmentId).get())
+        .exists
+    ).toBe(false);
+    expect(
+      (
+        await db.collection(COLLECTIONS.slots).doc('slot_20300102_1215').get()
+      ).data()?.['reservationId']
+    ).toBeUndefined();
+    expect(
+      (await stateRef.get()).data()?.['activeFollowUpAppointmentId']
+    ).toBeUndefined();
+    expect(
+      (
+        await db
+          .collection(COLLECTIONS.outboxJobs)
+          .where('followUpSourceId', '==', sourceId)
+          .get()
+      ).size
+    ).toBe(0);
+  });
+
+  it('source owner fence rejects foreign source before any reservation writes', async () => {
+    const sourceId = 'appointment_foreign_source';
+    await db.collection(COLLECTIONS.appointments).doc(sourceId).set({
+      patientId: 'patient_002',
+      bookingKind: 'initial',
+      status: 'completed',
+      startsAt: '2030-01-01T04:00:00.000Z'
+    });
+    await db.collection(COLLECTIONS.followUpState).doc('patient_001').set({
+      required: true,
+      sourceAppointmentId: sourceId
+    });
+    const snapshot = async () =>
+      Promise.all(
+        Object.values(COLLECTIONS).map(async (name) =>
+          (await db.collection(name).get()).docs.map((doc) => ({
+            id: doc.id,
+            data: doc.data()
+          }))
+        )
+      );
+    const before = await snapshot();
+    await expect(
+      repository.reserve(
+        bookingRequest({
+          appointmentId: 'appointment_follow_new',
+          slotId: 'slot_20300102_1215',
+          bookingKind: 'follow_up',
+          idempotencyKey: 'idem_follow_new'
+        })
+      )
+    ).rejects.toMatchObject({ code: 'FOLLOW_UP_NOT_ENTITLED' });
+    expect(await snapshot()).toEqual(before);
+  });
+
+  it('effective follow-up permits a completed visit which is the next round source', async () => {
+    const sourceId = 'appointment_previous_follow_up';
+    await db.collection(COLLECTIONS.appointments).doc(sourceId).set({
+      slotId: 'slot_20300102_1245',
+      startsAt: '2030-01-02T04:45:00.000Z',
+      patientId: 'patient_001',
+      bookingKind: 'follow_up',
+      status: 'completed',
+      sourceAppointmentId: 'appointment_source_001'
+    });
+    await db.collection(COLLECTIONS.followUpState).doc('patient_001').set({
+      required: true,
+      sourceAppointmentId: sourceId,
+      activeFollowUpAppointmentId: sourceId
+    });
+    await repository.reserve(
+      bookingRequest({
+        appointmentId: 'appointment_follow_new',
+        slotId: 'slot_20300102_1215',
+        bookingKind: 'follow_up',
+        idempotencyKey: 'idem_follow_new'
+      })
+    );
+    expect(
+      (
+        await db
+          .collection(COLLECTIONS.appointments)
+          .doc('appointment_follow_new')
+          .get()
+      ).data()
+    ).toMatchObject({ sourceAppointmentId: sourceId });
+    expect(
+      (
+        await db.collection(COLLECTIONS.followUpState).doc('patient_001').get()
+      ).data()
+    ).toMatchObject({
+      required: true,
+      sourceAppointmentId: sourceId,
+      activeFollowUpAppointmentId: 'appointment_follow_new'
+    });
+  });
+
   it('allows only one concurrent follow_up reservation per entitled patient', async () => {
     await db.collection(COLLECTIONS.followUpState).doc('patient_001').set({
       required: true,

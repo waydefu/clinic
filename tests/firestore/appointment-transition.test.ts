@@ -162,6 +162,45 @@ describe('appointment transitions in a Firestore transaction', () => {
     }
   );
 
+  it.each(['cancel', 'no_show'] as const)(
+    'source owner fence preserves legitimate %s without cross-patient reminder',
+    async (kind) => {
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc(APPOINTMENT)
+        .update({ bookingKind: 'follow_up' });
+      const sourceId = 'appointment_foreign_source';
+      await db.collection(COLLECTIONS.appointments).doc(sourceId).set({
+        patientId: 'patient_foreign',
+        bookingKind: 'initial',
+        status: 'completed'
+      });
+      const stateRef = db
+        .collection(COLLECTIONS.followUpState)
+        .doc('patient_001');
+      await stateRef.set({
+        required: true,
+        sourceAppointmentId: sourceId,
+        activeFollowUpAppointmentId: APPOINTMENT
+      });
+      await transition(kind);
+      expect((await appointmentState())?.['status']).toBe(
+        kind === 'cancel' ? 'cancelled' : 'no_show'
+      );
+      expect(
+        (await stateRef.get()).data()?.['activeFollowUpAppointmentId']
+      ).toBeUndefined();
+      expect(
+        (
+          await db
+            .collection(COLLECTIONS.outboxJobs)
+            .where('followUpSourceId', '==', sourceId)
+            .get()
+        ).size
+      ).toBe(0);
+    }
+  );
+
   it('keeps a follow-up pointer that names another appointment', async () => {
     await db.collection(COLLECTIONS.followUpState).doc('patient_001').set({
       required: true,
@@ -175,6 +214,25 @@ describe('appointment transitions in a Firestore transaction', () => {
         await db.collection(COLLECTIONS.followUpState).doc('patient_001').get()
       ).data()?.['activeFollowUpAppointmentId']
     ).toBe('appointment_follow_up_other');
+  });
+
+  it('effective follow-up preserves a newer active pointer when an older follow-up completes', async () => {
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(APPOINTMENT)
+      .update({ bookingKind: 'follow_up' });
+    const stateRef = db
+      .collection(COLLECTIONS.followUpState)
+      .doc('patient_001');
+    const newerRound = {
+      required: true,
+      sourceAppointmentId: 'appointment_newer_source',
+      activeFollowUpAppointmentId: 'appointment_newer_follow_up'
+    };
+    await stateRef.set(newerRound);
+    await transition('arrive');
+    await transition('complete');
+    expect((await stateRef.get()).data()).toEqual(newerRound);
   });
 
   it('marks no_show and returns the slot to the pool', async () => {

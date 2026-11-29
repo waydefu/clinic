@@ -165,7 +165,11 @@ for (const [name, rules] of [
 describe('worker stored follow-up UTC boundary', () => {
   const entitlement = {
     sourceAppointmentId: 'synthetic-source',
-    state: { required: true, sourceAppointmentId: 'synthetic-source' }
+    state: domain.resolveEffectiveFollowUpState(
+      { required: true, sourceAppointmentId: 'synthetic-source' },
+      'synthetic-patient',
+      undefined
+    )
   };
 
   it.each(validTimes)('preserves a legal stored dueAt: %s', (value) => {
@@ -186,7 +190,7 @@ describe('worker stored follow-up UTC boundary', () => {
         { decision: 'required', dueAt: value },
         entitlement
       )
-    ).toThrow();
+    ).toThrow(/due date is unreadable/);
   });
 });
 

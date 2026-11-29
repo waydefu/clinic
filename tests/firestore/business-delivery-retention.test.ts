@@ -836,6 +836,49 @@ describe('pending-deletion list paging (A03)', () => {
     });
   });
 
+  it('continues by value after a same-time cursor document no longer exists', async () => {
+    const time = '2030-10-10T00:00:00.000Z';
+    for (const id of [
+      'patient_pd_a',
+      'patient_pd_b',
+      'patient_pd_c',
+      'patient_pd_d'
+    ])
+      await seedArchived(id, time);
+    const first = await repository.pendingDeletion(NOW, { limit: 2 });
+    expect(first.patients.map((patient) => patient.patientId)).toEqual([
+      'patient_pd_a',
+      'patient_pd_b'
+    ]);
+    // Synthetic fixture deletion simulates the cursor record no longer existing.
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc('patient_pd_b')
+      .delete();
+    const second = await repository.pendingDeletion(NOW, {
+      limit: 2,
+      after: first.next!
+    });
+    expect(second.patients.map((patient) => patient.patientId)).toEqual([
+      'patient_pd_c',
+      'patient_pd_d'
+    ]);
+    expect(second.next).toBeUndefined();
+  });
+
+  it('fails closed if persisted cursor metadata is not a valid UTC time', async () => {
+    await seedArchived('patient_pd_bad', '2030-02-31T00:00:00Z');
+    await seedArchived('patient_pd_ok', '2030-10-10T00:00:00.000Z');
+    const ref = db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc('patient_pd_bad');
+    const before = (await ref.get()).data();
+    await expect(
+      repository.pendingDeletion(NOW, { limit: 1 })
+    ).rejects.toThrow();
+    expect((await ref.get()).data()).toEqual(before);
+  });
+
   it('never deletes or changes what it lists', async () => {
     await seedArchived('patient_pd_a', '2030-10-10T00:00:00.000Z');
     const before = (

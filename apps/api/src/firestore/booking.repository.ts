@@ -7,6 +7,8 @@ import {
   planAuditEvent,
   planIdempotencyRecord,
   DomainError,
+  followUpActivePointerId,
+  resolveEffectiveFollowUpState,
   parseAppointmentSnapshot,
   parsePatientBookingGuard,
   parsePublishedScheduleSnapshot,
@@ -47,7 +49,7 @@ import {
   assertFollowUpBookable,
   assertPatientNotArchived,
   followUpConsumedByCompletion,
-  isLiveFollowUp,
+  followUpSourceOwnerCompatible,
   PATIENT_COLLECTIONS
 } from '../patients/patient-directory.js';
 import type {
@@ -231,24 +233,32 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         this.patientGuardSnapshotOf(patientGuardDocument);
       const followUpStateData = followUpStateDocument.data() ?? {};
       if (request.bookingKind === 'follow_up') {
-        const activeId: unknown =
-          followUpStateData['activeFollowUpAppointmentId'];
-        const activeStillHolds =
-          typeof activeId === 'string' &&
-          isLiveFollowUp(
-            (
-              await transaction.get(
-                this.db.collection(COLLECTIONS.appointments).doc(activeId)
-              )
-            ).data()
-          );
+        const activeId = followUpActivePointerId(followUpStateData);
+        const activeAppointment =
+          activeId === undefined
+            ? undefined
+            : (
+                await transaction.get(
+                  this.db.collection(COLLECTIONS.appointments).doc(activeId)
+                )
+              ).data();
+        const effective = resolveEffectiveFollowUpState(
+          followUpStateDocument.data(),
+          request.patientId,
+          activeAppointment
+        );
+        const state =
+          effective.kind === 'resolved' ? effective.state : undefined;
+        const sourceId = state?.sourceAppointmentId;
+        const sourceOwnerCompatible =
+          sourceId === undefined ||
+          (await this.followUpSourceOwnerMatches(
+            transaction,
+            sourceId,
+            request.patientId
+          ));
         assertFollowUpBookable(
-          {
-            required: followUpStateData['required'] === true,
-            ...(activeStillHolds && typeof activeId === 'string'
-              ? { activeFollowUpAppointmentId: activeId }
-              : {})
-          },
+          sourceOwnerCompatible ? state : undefined,
           request.bookingKind
         );
       }
@@ -487,6 +497,53 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     });
   }
 
+  /** Source ids from the effective-state resolver are canonical document ids. */
+  private async followUpSourceOwnerMatches(
+    transaction: Transaction,
+    sourceId: string,
+    patientId: string
+  ): Promise<boolean> {
+    const source = await transaction.get(
+      this.db.collection(COLLECTIONS.appointments).doc(sourceId)
+    );
+    return followUpSourceOwnerCompatible(source.data(), patientId);
+  }
+
+  /**
+   * Resolve a reopening projection before any transaction writes. A bad
+   * source must not stop somebody from cancelling or deleting their own visit;
+   * it must never cause another patient's reminder to be projected.
+   */
+  private async readReopenFollowUpSource(
+    transaction: Transaction,
+    stateDocument: DocumentSnapshot | undefined,
+    appointmentDocument: DocumentSnapshot,
+    appointment: AppointmentSnapshot | undefined
+  ): Promise<string | undefined> {
+    if (appointment === undefined) return undefined;
+    const stored = stateDocument?.data();
+    if (stored?.['activeFollowUpAppointmentId'] !== appointment.id)
+      return undefined;
+    const effective = resolveEffectiveFollowUpState(
+      stored,
+      appointment.patientId,
+      appointmentDocument.data()
+    );
+    if (effective.kind !== 'resolved' || !effective.state.required)
+      return undefined;
+    const sourceId = effective.state.sourceAppointmentId;
+    if (
+      sourceId === undefined ||
+      !(await this.followUpSourceOwnerMatches(
+        transaction,
+        sourceId,
+        appointment.patientId
+      ))
+    )
+      return undefined;
+    return sourceId;
+  }
+
   /**
    * A follow-up that ends without being attended no longer blocks the
    * patient's entitlement. Only a pointer that still names this appointment
@@ -497,6 +554,7 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     followUpStateDocument: DocumentSnapshot | undefined,
     appointmentId: string,
     updatedAt: string,
+    verifiedSourceId: string | undefined,
     projection: {
       correlationId: string;
       causationId: string;
@@ -514,12 +572,10 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       activeFollowUpAppointmentId: FieldValue.delete(),
       updatedAt
     });
-    const state = followUpStateDocument.data();
-    const sourceId: unknown = state?.['sourceAppointmentId'];
-    if (state?.['required'] === true && typeof sourceId === 'string') {
+    if (verifiedSourceId !== undefined) {
       this.writeFollowUpProjection(
         transaction,
-        sourceId,
+        verifiedSourceId,
         'follow_up_required',
         updatedAt,
         projection.correlationId,
@@ -657,6 +713,16 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         this.patientGuardSnapshotOf(patientGuardDocument)
       );
 
+      const reopenSourceId =
+        plan.releaseSlotId === undefined
+          ? undefined
+          : await this.readReopenFollowUpSource(
+              transaction,
+              followUpStateDocument,
+              appointmentDocument,
+              appointment
+            );
+
       // --- writes -------------------------------------------------------
       transaction.update(appointmentRef, {
         status: plan.nextStatus,
@@ -675,6 +741,7 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
           followUpStateDocument,
           plan.appointmentId,
           plan.updatedAt,
+          reopenSourceId,
           {
             correlationId: request.audit.correlationId,
             causationId: plan.auditEvent.eventId,
@@ -776,6 +843,13 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         this.patientGuardSnapshotOf(patientGuardDocument)
       );
 
+      const reopenSourceId = await this.readReopenFollowUpSource(
+        transaction,
+        followUpStateDocument,
+        appointmentDocument,
+        appointment
+      );
+
       transaction.delete(appointmentRef);
       if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
         this.releaseSlot(transaction, slotDocument, plan.appointmentId);
@@ -785,6 +859,7 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         followUpStateDocument,
         plan.appointmentId,
         request.requestedAt,
+        reopenSourceId,
         {
           correlationId: request.audit.correlationId,
           causationId: plan.auditEvent.eventId,
@@ -1091,7 +1166,32 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
                   .doc(appointment.patientId)
               )
             ).data();
-      const currentSourceId: unknown = state?.['sourceAppointmentId'];
+      const activeId = followUpActivePointerId(state);
+      const activeAppointment =
+        activeId === undefined
+          ? undefined
+          : (
+              await transaction.get(
+                this.db.collection(COLLECTIONS.appointments).doc(activeId)
+              )
+            ).data();
+      const effective =
+        appointment === undefined
+          ? undefined
+          : resolveEffectiveFollowUpState(
+              state,
+              appointment.patientId,
+              activeAppointment
+            );
+      if (effective?.kind === 'invalid') {
+        throw new DomainError(
+          'FOLLOW_UP_NOT_DECIDABLE',
+          'The current follow-up state is unreadable.'
+        );
+      }
+      const effectiveState =
+        effective?.kind === 'resolved' ? effective.state : undefined;
+      const currentSourceId = effectiveState?.sourceAppointmentId;
       if (appointment !== undefined) {
         if (
           typeof currentSourceId === 'string' &&
@@ -1102,17 +1202,9 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
               this.db.collection(COLLECTIONS.appointments).doc(currentSourceId)
             )
           );
-          const activeId: unknown = state?.['activeFollowUpAppointmentId'];
           const otherActive =
-            typeof activeId === 'string' &&
-            activeId !== appointment.id &&
-            isLiveFollowUp(
-              (
-                await transaction.get(
-                  this.db.collection(COLLECTIONS.appointments).doc(activeId)
-                )
-              ).data()
-            );
+            effectiveState?.activeFollowUpAppointmentId !== undefined &&
+            effectiveState.activeFollowUpAppointmentId !== appointment.id;
           // A different source may advance the entitlement only from a later
           // completed visit, never by revising a historical round. A live
           // scheduled appointment from another round cannot be displaced.

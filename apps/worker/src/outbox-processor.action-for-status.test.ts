@@ -1,4 +1,7 @@
-import { DomainError } from '@beauessence/domain';
+import {
+  DomainError,
+  resolveEffectiveFollowUpState
+} from '@beauessence/domain';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -72,7 +75,21 @@ describe('resolveFollowUpReminderProjection', () => {
       state: { required: true, sourceAppointmentId: 'source' } as
         Readonly<Record<string, unknown>> | undefined
     }
-  ) => resolveReminder(stored, entitlement);
+  ) =>
+    resolveReminder(stored, {
+      sourceAppointmentId: entitlement.sourceAppointmentId,
+      state: resolveEffectiveFollowUpState(
+        entitlement.state,
+        'patient',
+        typeof entitlement.state?.['activeFollowUpAppointmentId'] === 'string'
+          ? {
+              patientId: 'patient',
+              bookingKind: 'follow_up',
+              status: 'confirmed'
+            }
+          : undefined
+      )
+    });
 
   it('cancels when the decision document no longer exists', () => {
     const resolved = resolveFollowUpReminderProjection(undefined);
@@ -156,14 +173,14 @@ describe('resolveFollowUpReminderProjection', () => {
     ).toThrow(/entitlement is unreadable/);
   });
 
-  it('projects nothing dated for a required decision without a due date', () => {
+  it('cancels a dated projection when the current required decision has no due date', () => {
     for (const dueAt of [null, undefined]) {
       const resolved = resolveFollowUpReminderProjection({
         decision: 'required',
         dueAt
       });
       expect(resolved).toEqual({
-        projectionStatus: 'follow_up_required',
+        projectionStatus: 'follow_up_not_required',
         startsAt: ''
       });
       expect(
@@ -172,7 +189,7 @@ describe('resolveFollowUpReminderProjection', () => {
           action: actionForStatus(resolved.projectionStatus),
           startsAt: resolved.startsAt
         })
-      ).toBe(false);
+      ).toBe(true);
     }
   });
 

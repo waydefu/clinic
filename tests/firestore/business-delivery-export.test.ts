@@ -268,6 +268,58 @@ describe('stored job version admission', () => {
   });
 });
 
+describe('stored export data corruption', () => {
+  it.each([
+    { downloadCount: NaN },
+    { downloadCount: -1 },
+    { maxDownloads: 99 },
+    { chunkCount: 21 },
+    { exportId: 'exp_' + 'c'.repeat(40) },
+    { downloadExpiresAt: '2031-10-21T00:00:00Z' }
+  ])(
+    'refuses a corrupt version-one record without changing live synthetic data (%j)',
+    async (patch) => {
+      const job = await repository.create(command());
+      const record = db.collection(EXPORT_COLLECTIONS.jobs).doc(job.exportId);
+      await record.update(patch);
+      const before = (await record.get()).data();
+      const logsBefore = (await db.collection(EXPORT_COLLECTIONS.log).get())
+        .size;
+      const chunksBefore = await chunkCount();
+      await expect(repository.get(job.exportId, NOW)).rejects.toThrow();
+      await expect(repository.list(NOW, 20)).rejects.toThrow();
+      await expect(repository.create(command())).rejects.toThrow();
+      await expect(
+        repository.download(job.exportId, ACTOR, NOW)
+      ).rejects.toThrow();
+      await expect(
+        repository.revoke(job.exportId, 'revoke-corrupt-0001', ACTOR, NOW)
+      ).rejects.toThrow();
+      expect((await record.get()).data()).toEqual(before);
+      expect((await db.collection(EXPORT_COLLECTIONS.log).get()).size).toBe(
+        logsBefore
+      );
+      expect(await chunkCount()).toBe(chunksBefore);
+    }
+  );
+  it.each(['BD-POLICY-2026-09-29', 'BD-POLICY-2026-11-24'])(
+    'reads and downloads a valid persisted %s export',
+    async (version) => {
+      const job = await repository.create(
+        command({
+          policy: resolveApprovedBusinessDeliveryPolicy(
+            version,
+            'internal_synthetic'
+          )
+        })
+      );
+      await expect(
+        repository.download(job.exportId, ACTOR, NOW)
+      ).resolves.toMatchObject({ job: { downloadsRemaining: 2 } });
+    }
+  );
+});
+
 describe('download limits', () => {
   it('allows three downloads and then refuses', async () => {
     const job = await repository.create(command());
@@ -349,6 +401,42 @@ describe('download limits', () => {
     expect(
       (await repository.get(job.exportId, at(7 * 24 * HOUR)))?.status
     ).toBe('purged');
+  });
+
+  it('does not treat a surviving deterministic chunk with damaged export metadata as purged', async () => {
+    const job = await repository.create(command());
+    const chunk = db
+      .collection(EXPORT_COLLECTIONS.chunks)
+      .doc(job.exportId + '_0');
+    await chunk.update({ exportId: 'exp_' + 'd'.repeat(40) });
+    const jobRef = db.collection(EXPORT_COLLECTIONS.jobs).doc(job.exportId);
+    const before = (await jobRef.get()).data();
+    const logsBefore = (await db.collection(EXPORT_COLLECTIONS.log).get()).size;
+    await expect(
+      repository.download(job.exportId, ACTOR, NOW)
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect((await jobRef.get()).data()).toEqual(before);
+    expect((await db.collection(EXPORT_COLLECTIONS.log).get()).size).toBe(
+      logsBefore
+    );
+    const overdue = at(7 * 24 * HOUR);
+    expect((await repository.get(job.exportId, overdue))?.status).toBe(
+      'purge_pending'
+    );
+    await chunk.delete();
+    // Even a non-deterministic extra document linked to this export is proof
+    // that purge is not complete; check metadata only.
+    const orphan = db
+      .collection(EXPORT_COLLECTIONS.chunks)
+      .doc('opaque_extra_chunk');
+    await orphan.set({ exportId: job.exportId, content: 'synthetic' });
+    expect((await repository.get(job.exportId, overdue))?.status).toBe(
+      'purge_pending'
+    );
+    await orphan.delete();
+    expect((await repository.get(job.exportId, overdue))?.status).toBe(
+      'purged'
+    );
   });
 
   it('answers undefined for an unknown export', async () => {

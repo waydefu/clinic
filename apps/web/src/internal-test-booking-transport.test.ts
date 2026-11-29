@@ -165,6 +165,82 @@ describe('return-patient context isolation', () => {
     expect(memory.has('itrs')).toBe(false);
   });
 
+  const rejectedResponse = (status: number, code = 'UNAUTHENTICATED') => ({
+    ok: false,
+    status,
+    json: () => Promise.resolve({ error: { code } })
+  });
+
+  it.each([
+    ['/bookings/synthetic_booking_001', {}],
+    [
+      '/bookings',
+      { method: 'POST', body: JSON.stringify({ bookingKind: 'follow_up' }) }
+    ],
+    ['/patient/bookings/synthetic_booking_001/self-cancel', { method: 'POST' }],
+    [
+      '/patient/bookings/synthetic_booking_001/self-reschedule',
+      {
+        method: 'POST',
+        body: JSON.stringify({ targetSlotId: 'synthetic_slot_002' })
+      }
+    ]
+  ])(
+    'expires current return context on an actual authenticated 401: %s',
+    async (path, options) => {
+      const { transport, fetchImpl, memory } = setup();
+      memory.set('itrs', 'synthetic_return_001');
+      fetchImpl.mockResolvedValueOnce(rejectedResponse(401) as never);
+      await expect(transport(path, options)).rejects.toMatchObject({
+        returnSessionExpired: true
+      });
+      expect(memory.has('itrs')).toBe(false);
+    }
+  );
+
+  it.each([403, 429, 503])(
+    'preserves a session for HTTP %s even when the body claims unauthenticated',
+    async (status) => {
+      const { transport, fetchImpl, memory } = setup();
+      memory.set('itrs', 'synthetic_return_001');
+      fetchImpl.mockResolvedValueOnce(rejectedResponse(status) as never);
+      await expect(
+        transport('/bookings/synthetic_booking_001')
+      ).rejects.not.toHaveProperty('returnSessionExpired');
+      expect(memory.get('itrs')).toBe('synthetic_return_001');
+    }
+  );
+
+  it('does not clear a new context on a late rejected old request', async () => {
+    const { transport, fetchImpl, memory } = setup();
+    memory.set('itrs', 'synthetic_return_old');
+    let rejectOld!: (response: never) => void;
+    fetchImpl.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          rejectOld = resolve;
+        })
+    );
+    const oldRequest = transport('/bookings/synthetic_booking_001');
+    const oldResult = expect(oldRequest).rejects.not.toHaveProperty(
+      'returnSessionExpired'
+    );
+    await transport('/patient/bookings/lookup', lookup);
+    rejectOld(rejectedResponse(401) as never);
+    await oldResult;
+    expect(memory.get('itrs')).toBe('synthetic_return_001');
+  });
+
+  it('never invalidates the return context for an unauthenticated public slots request', async () => {
+    const { transport, fetchImpl, memory } = setup();
+    memory.set('itrs', 'synthetic_return_001');
+    fetchImpl.mockResolvedValueOnce(rejectedResponse(401) as never);
+    await expect(transport('/slots')).rejects.not.toHaveProperty(
+      'returnSessionExpired'
+    );
+    expect(memory.get('itrs')).toBe('synthetic_return_001');
+  });
+
   it('does not reinstate an in-flight lookup after the flow is reset', async () => {
     const { transport, fetchImpl, memory } = setup();
     let finish!: (response: {
@@ -1156,6 +1232,47 @@ describe('createInternalTestBookingTransport', () => {
           );
         else expect(init?.headers).not.toHaveProperty('x-return-session');
       }
+    });
+
+    it('does not attach a newer identity to an older pagination cursor', async () => {
+      const { transport, memory, fetchImpl } = publicSetup(
+        'synthetic_return_old'
+      );
+      const originalFetch = fetchImpl.getMockImplementation()!;
+      let finishPage!: (value: never) => void;
+      let pageStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        pageStarted = resolve;
+      });
+      fetchImpl.mockImplementation((url, init) => {
+        if (url === UPCOMING) {
+          pageStarted();
+          return new Promise((resolve) => {
+            finishPage = resolve;
+          });
+        }
+        if (url === PAST)
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ appointments: [] })
+          } as never);
+        return originalFetch(url, init);
+      });
+      const pending = transport('/state');
+      await started;
+      clearInternalTestReturnSession();
+      memory.set('itrs', 'synthetic_return_new');
+      finishPage({
+        ok: true,
+        headers: { get: () => 'synthetic_cursor_001' },
+        json: () =>
+          Promise.resolve({ appointments: [{ appointmentId: 'old_row' }] })
+      } as never);
+      await expect(pending).resolves.toMatchObject({ appointments: [] });
+      expect(
+        fetchImpl.mock.calls.filter(([url]) => url.includes('cursor='))
+      ).toHaveLength(0);
+      expect(memory.get('itrs')).toBe('synthetic_return_new');
     });
 
     it('does not mistake a service outage for an expired session', async () => {

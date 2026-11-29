@@ -10,6 +10,7 @@ import {
 } from '../../apps/api/src/firestore/booking.repository.js';
 import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/calendar-pilot.repository.js';
 import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
+import { ConflictError } from '../../apps/api/src/platform/errors/api-error.js';
 import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-sync/firestore-calendar-sync.repository.js';
 import {
   CalendarSyncEngine,
@@ -61,6 +62,7 @@ async function wipe(): Promise<void> {
     'calendar_pilot_configuration',
     'calendar_pilot_sources',
     'calendar_pilot_candidates',
+    'calendar_pilot_idempotency',
     'calendar_pilot_mirrors',
     'calendar_pilot_patients',
     'calendar_pilot_audit_events',
@@ -300,6 +302,62 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
       await db.collection(COLLECTIONS.slots).doc(SLOT_A).get()
     ).data();
     expect(slotA?.['reservationId']).toBeUndefined();
+  });
+
+  it('refuses both decisions on an older ETag and applies only the current edit', async () => {
+    const projected = await projectOutbound();
+    await runInbound(projected, SYNC_AT);
+    await runInbound(
+      {
+        ...projected,
+        etag: 'etag-first-edit',
+        start: { dateTime: '2030-01-02T12:30:00+08:00' },
+        end: { dateTime: '2030-01-02T13:30:00+08:00' }
+      },
+      SYNC_AGAIN_AT
+    );
+    const old = (await candidateDocuments())[0]!;
+    await runInbound(
+      {
+        ...projected,
+        etag: 'etag-latest-edit',
+        start: { dateTime: '2030-01-02T13:00:00+08:00' },
+        end: { dateTime: '2030-01-02T14:00:00+08:00' }
+      },
+      '2026-08-28T08:10:00.000Z'
+    );
+    const current = (await candidateDocuments()).find(
+      (candidate) => candidate.id !== old.id
+    )!;
+    const service = reviewService();
+    for (const action of ['accept', 'reject'] as const) {
+      await expect(
+        service.tryReview({
+          candidateId: old.id,
+          action,
+          command: { idempotencyKey: 'old_edit_' + action, expectedVersion: 1 },
+          authentication: manager
+        })
+      ).rejects.toBeInstanceOf(ConflictError);
+    }
+    expect(
+      (
+        await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).get()
+      ).data()
+    ).toMatchObject({ slotId: SLOT_A });
+    await expect(
+      service.tryReview({
+        candidateId: current.id,
+        action: 'accept',
+        command: { idempotencyKey: 'current_edit_accept', expectedVersion: 1 },
+        authentication: manager
+      })
+    ).resolves.toMatchObject({ candidate: { status: 'accepted' } });
+    expect(
+      (
+        await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).get()
+      ).data()
+    ).toMatchObject({ slotId: SLOT_C });
   });
 
   it('never stores contact fields or the Calendar title on a reschedule candidate', async () => {

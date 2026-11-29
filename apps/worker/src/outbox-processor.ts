@@ -1,13 +1,17 @@
 import {
   assertOutboxTraceContext,
   assertUtcTimestamp,
+  calendarEventIdForFollowUp,
   fullJitterBackoffMilliseconds,
+  followUpActivePointerId,
   isDue,
   isUtcIsoTimestamp,
   parseOutboxSnapshot,
   planOutboxAttempt,
+  resolveEffectiveFollowUpState,
   DomainError,
   type AttemptOutcome,
+  type EffectiveFollowUpState,
   type OutboxJob
 } from '@beauessence/domain';
 import {
@@ -170,38 +174,32 @@ export interface FollowUpReminderProjection {
  * - 決定文件不存在（永久刪除已移除它）→ 取消，絕不 upsert；
  * - `not_required` → 取消；
  * - `required` 且有 `dueAt` → 以目前儲存的 `dueAt` upsert；
- * - `required` 但未排定日期 → 沒有可投影的日期事件；
+ * - `required` 但未排定日期 → 保留回診資格，取消同一穩定 ID 的舊日期事件；
  * - 內容無法判讀 → DomainError（不可重試的死信），不碰日曆。
  */
 export function resolveFollowUpReminderProjection(
   stored: Readonly<Record<string, unknown>> | undefined,
   entitlement: {
     readonly sourceAppointmentId: string;
-    readonly state: Readonly<Record<string, unknown>> | undefined;
+    readonly state: EffectiveFollowUpState;
   }
 ): FollowUpReminderProjection {
   // The decision remains historical evidence even after its entitlement was
   // booked, consumed or replaced by a later completed visit. It cannot on its
   // own authorize recreation of the unscheduled reminder.
-  const { state } = entitlement;
-  if (state === undefined)
+  const effective = entitlement.state;
+  if (effective.kind === 'absent')
     return { projectionStatus: 'follow_up_not_required', startsAt: '' };
-  const required = state['required'];
-  const source = state['sourceAppointmentId'];
-  const active = state['activeFollowUpAppointmentId'];
-  if (
-    typeof required !== 'boolean' ||
-    (source !== undefined && typeof source !== 'string') ||
-    (active !== undefined && active !== null && typeof active !== 'string')
-  )
+  if (effective.kind === 'invalid')
     throw new DomainError(
       'INVALID_VALUE',
       'The stored follow-up entitlement is unreadable.'
     );
+  const { state } = effective;
   if (
-    !required ||
-    source !== entitlement.sourceAppointmentId ||
-    typeof active === 'string'
+    !state.required ||
+    state.sourceAppointmentId !== entitlement.sourceAppointmentId ||
+    state.activeFollowUpAppointmentId !== undefined
   )
     return { projectionStatus: 'follow_up_not_required', startsAt: '' };
 
@@ -217,7 +215,7 @@ export function resolveFollowUpReminderProjection(
     );
   const dueAt = stored['dueAt'];
   if (dueAt === undefined || dueAt === null)
-    return { projectionStatus: 'follow_up_required', startsAt: '' };
+    return { projectionStatus: 'follow_up_not_required', startsAt: '' };
   if (typeof dueAt !== 'string' || !isUtcIsoTimestamp(dueAt))
     throw new DomainError(
       'INVALID_VALUE',
@@ -496,18 +494,47 @@ export class OutboxProcessor {
   ): Promise<FollowUpReminderProjection> {
     return this.db.runTransaction(
       async (transaction) => {
+        const source = await transaction.get(
+          this.db.collection(APPOINTMENTS_COLLECTION).doc(sourceAppointmentId)
+        );
+        // Identity relinking can commit between the initial read and this
+        // transaction; retry rather than using a stale patient's entitlement.
+        if (source.data()?.['patientId'] !== patientId)
+          throw new CalendarError('Follow-up source ownership changed.', true);
         const decision = await transaction.get(
           this.db.collection(FOLLOW_UPS_COLLECTION).doc(sourceAppointmentId)
         );
-        const state =
+        const storedDecision = decision.data();
+        if (
+          storedDecision !== undefined &&
+          (storedDecision['appointmentId'] !== sourceAppointmentId ||
+            (patientId !== undefined &&
+              storedDecision['patientId'] !== patientId))
+        )
+          throw new DomainError(
+            'INVALID_VALUE',
+            'The stored follow-up decision identity is unreadable.'
+          );
+        const snapshot =
           patientId === undefined
             ? undefined
             : await transaction.get(
                 this.db.collection(FOLLOW_UP_STATE_COLLECTION).doc(patientId)
               );
-        return resolveFollowUpReminderProjection(decision.data(), {
+        const stored = snapshot?.data();
+        const activeId = followUpActivePointerId(stored);
+        const active =
+          activeId === undefined
+            ? undefined
+            : await transaction.get(
+                this.db.collection(APPOINTMENTS_COLLECTION).doc(activeId)
+              );
+        return resolveFollowUpReminderProjection(storedDecision, {
           sourceAppointmentId,
-          state: state?.data()
+          state:
+            patientId === undefined
+              ? { kind: 'absent' }
+              : resolveEffectiveFollowUpState(stored, patientId, active?.data())
         });
       },
       { readOnly: true }
@@ -587,6 +614,19 @@ export class OutboxProcessor {
           typeof recorded?.['patientId'] === 'string'
             ? recorded['patientId']
             : undefined;
+        if (
+          job.followUpSourceId !== undefined &&
+          (job.followUpSourceId !== job.appointmentId ||
+            job.idempotencyKey !==
+              calendarEventIdForFollowUp(job.appointmentId) ||
+            (appointment.exists &&
+              (patientId === undefined ||
+                !/^[A-Za-z0-9_-]{1,128}$/.test(patientId))))
+        )
+          throw new DomainError(
+            'INVALID_VALUE',
+            'The reminder job identity is unreadable.'
+          );
         const gate = decideRetentionProjection(job, {
           appointment: appointment.exists ? recorded : undefined,
           patient:

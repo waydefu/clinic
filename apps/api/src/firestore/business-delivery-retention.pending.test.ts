@@ -52,8 +52,15 @@ function repositoryOver(rows: Row[]) {
         operator === '<=' ? { ...state, lte: value } : { ...state, gte: value }
       ),
     orderBy: () => query(state),
-    startAfter: (document: { id: string }) =>
-      query({ ...state, after: rows.find((item) => item.id === document.id) }),
+    startAfter: (document: { id: string } | string, patientId?: string) =>
+      query({
+        ...state,
+        after:
+          typeof document === 'string'
+            ? { id: patientId!, data: { restorableUntil: document } }
+            : rows.find((item) => item.id === document.id)
+      }),
+    select: () => query(state),
     limit: (max: number) => query({ ...state, max }),
     get: () => {
       const list = sorted
@@ -163,5 +170,72 @@ describe('pending-deletion paging', () => {
     expect(page.patients).toHaveLength(100);
     expect(page.next).toBeDefined();
     expect(Math.max(...reads)).toBeLessThanOrEqual(101);
+  });
+
+  it('reads only limit+1 rows total for a deep same-timestamp continuation', async () => {
+    const many = Array.from({ length: 1000 }, (_, index) =>
+      row(`patient_${String(index).padStart(3, '0')}`, SAME)
+    );
+    const { repository, reads } = repositoryOver(many);
+    const page = await repository.pendingDeletion(NOW, {
+      limit: 5,
+      after: { restorableUntil: SAME, patientId: 'patient_899' }
+    });
+    expect(page.patients.map((patient) => patient.patientId)).toEqual([
+      'patient_900',
+      'patient_901',
+      'patient_902',
+      'patient_903',
+      'patient_904'
+    ]);
+    expect(reads).toEqual([6]);
+  });
+
+  it('does not restart the range if a cursor document no longer exists', async () => {
+    const { repository, reads } = repositoryOver([
+      row('patient_a', SAME),
+      row('patient_c', SAME),
+      row('patient_d', SAME)
+    ]);
+    const page = await repository.pendingDeletion(NOW, {
+      limit: 1,
+      after: { restorableUntil: SAME, patientId: 'patient_b' }
+    });
+    expect(page.patients.map((patient) => patient.patientId)).toEqual([
+      'patient_c'
+    ]);
+    expect(page.next?.patientId).toBe('patient_c');
+    expect(reads).toEqual([2]);
+  });
+
+  it('continues after a well-formed cursor on a row which is not archived', async () => {
+    const { repository } = repositoryOver([
+      row('patient_a', SAME, { archivedAt: null }),
+      row('patient_b', SAME),
+      row('patient_c', SAME)
+    ]);
+    const first = await repository.pendingDeletion(NOW, { limit: 1 });
+    expect(first.patients).toEqual([]);
+    expect(first.next).toEqual({
+      restorableUntil: SAME,
+      patientId: 'patient_a'
+    });
+    const second = await repository.pendingDeletion(NOW, {
+      limit: 1,
+      after: first.next!
+    });
+    expect(second.patients.map((patient) => patient.patientId)).toEqual([
+      'patient_b'
+    ]);
+  });
+
+  it('refuses malformed cursor metadata instead of reporting completion or an unusable cursor', async () => {
+    const { repository } = repositoryOver([
+      row('patient_a', '2030-02-31T00:00:00Z'),
+      row('patient_b', SAME)
+    ]);
+    await expect(
+      repository.pendingDeletion(NOW, { limit: 1 })
+    ).rejects.toThrow();
   });
 });

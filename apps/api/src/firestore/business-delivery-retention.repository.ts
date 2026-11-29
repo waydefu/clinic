@@ -4,6 +4,7 @@ import {
   ACTIVE_BOOKING_LIMIT,
   assertUtcTimestamp,
   DomainError,
+  isUtcIsoTimestamp,
   parsePatientBookingGuard,
   planExpiredPatientArchive,
   planRetentionCalendarProjections,
@@ -14,6 +15,7 @@ import {
   type ApprovedBusinessDeliveryPolicy,
   type RetentionOperation
 } from '@beauessence/domain';
+import { OpaqueIdentifierSchema } from '@beauessence/contracts';
 import type {
   PatientArchivedResponse,
   PatientIdentityCandidatesResponse,
@@ -32,7 +34,6 @@ import {
   type DocumentReference,
   type DocumentSnapshot,
   type Firestore,
-  type QueryDocumentSnapshot,
   type Transaction
 } from 'firebase-admin/firestore';
 
@@ -46,7 +47,7 @@ import {
 /** Rows per page of the pending-deletion list: the default and the most. */
 export const PENDING_DELETION_PAGE_SIZE = 100;
 
-/** Where a page stopped: the last record returned, by (restorableUntil, ID). */
+/** Where a page stopped: the last position scanned, by (restorableUntil, ID). */
 export interface PendingDeletionPosition {
   readonly restorableUntil: string;
   readonly patientId: string;
@@ -1180,13 +1181,11 @@ export class FirestoreBusinessRetentionRepository {
   }
 
   /**
-   * One page of the manual-review list, ordered by `restorableUntil` and, for
-   * records that share it, by patient ID (the order every Firestore index ends
-   * with), and read with `limit + 1` so "exactly one full page" is not
-   * reported as cut. The query stays on the one field `restorableUntil`, which
-   * the automatic single-field index serves, so no index is added: a position
-   * restarts the range at its time and skips the records of that time already
-   * returned. Nothing here deletes or reads a patient's name.
+   * One bounded page of the manual-review list: the single-field
+   * restorableUntil index already orders ties by document name in the same
+   * direction. A value cursor resumes even after its document was removed or
+   * restored, without rescanning a large equal-time prefix. Only read the
+   * fields needed for the list; never read a patient's name here.
    */
   public async pendingDeletion(
     now: string,
@@ -1195,68 +1194,71 @@ export class FirestoreBusinessRetentionRepository {
       readonly after?: PendingDeletionPosition;
     } = {}
   ): Promise<PendingDeletionPage> {
+    assertUtcTimestamp(now, 'now');
     const limit = page.limit ?? PENDING_DELETION_PAGE_SIZE;
+    if (
+      !Number.isInteger(limit) ||
+      limit < 1 ||
+      limit > PENDING_DELETION_PAGE_SIZE
+    )
+      throw new DomainError(
+        'INVALID_VALUE',
+        'Invalid pending deletion page size.'
+      );
     const after = page.after;
-    let expired = this.db
+    if (
+      after !== undefined &&
+      (!isUtcIsoTimestamp(after.restorableUntil) ||
+        !OpaqueIdentifierSchema.safeParse(after.patientId).success)
+    )
+      throw new ConflictError();
+    const ordered = this.db
       .collection(PATIENT_COLLECTIONS.patients)
-      .where('restorableUntil', '<=', now);
-    if (after !== undefined)
-      expired = expired.where('restorableUntil', '>=', after.restorableUntil);
-    const ordered = expired.orderBy('restorableUntil', 'asc');
-    const found: QueryDocumentSnapshot[] = [];
-    let cursor: QueryDocumentSnapshot | undefined;
-    let exhausted = false;
-    while (found.length <= limit && !exhausted) {
-      const snapshot = await (
-        cursor === undefined ? ordered : ordered.startAfter(cursor)
-      )
-        .limit(limit + 1)
-        .get();
-      for (const document of snapshot.docs) {
-        cursor = document;
-        // Already returned on an earlier page: same time, ID not after it.
-        if (
-          after !== undefined &&
-          stringField(document.data(), 'restorableUntil') ===
-            after.restorableUntil &&
-          document.id <= after.patientId
-        )
-          continue;
-        found.push(document);
-        if (found.length > limit) break;
-      }
-      exhausted = snapshot.size < limit + 1;
-    }
-    const pageDocs = found.slice(0, limit);
-    const patients = pageDocs.flatMap((document) => {
+      .where('restorableUntil', '<=', now)
+      .orderBy('restorableUntil', 'asc')
+      .orderBy('__name__', 'asc');
+    const snapshot = await (
+      after === undefined
+        ? ordered
+        : ordered.startAfter(after.restorableUntil, after.patientId)
+    )
+      .limit(limit + 1)
+      .select('restorableUntil', 'archivedAt', 'legalHold')
+      .get();
+
+    const patients: PendingPatientDeletionResponse['patients'] = [];
+    let last: PendingDeletionPosition | undefined;
+    for (const document of snapshot.docs.slice(0, limit)) {
       const data = document.data();
-      const archivedAt = stringField(data, 'archivedAt');
       const restorableUntil = stringField(data, 'restorableUntil');
       if (
-        archivedAt === undefined ||
         restorableUntil === undefined ||
-        restorableUntil > now
-      ) {
-        return [];
-      }
-      return [
-        {
-          patientId: document.id,
-          archivedAt,
-          restorableUntil,
-          legalHold: data['legalHold'] === true
-        }
-      ];
-    });
-    const last = pageDocs.at(-1);
-    const lastRestorableUntil = stringField(last?.data(), 'restorableUntil');
-    return found.length > limit &&
-      last !== undefined &&
-      lastRestorableUntil !== undefined
-      ? {
-          patients,
-          next: { restorableUntil: lastRestorableUntil, patientId: last.id }
-        }
+        !isUtcIsoTimestamp(restorableUntil) ||
+        !OpaqueIdentifierSchema.safeParse(document.id).success
+      )
+        throw new ConflictError();
+      last = { restorableUntil, patientId: document.id };
+      // A stale timestamp on a non-archived record is not eligibility. The
+      // valid position still allows a later page to continue.
+      if (!hasArchivedAt(data)) continue;
+      const archivedAt = stringField(data, 'archivedAt');
+      const legalHold: unknown = data['legalHold'];
+      if (
+        archivedAt === undefined ||
+        !isUtcIsoTimestamp(archivedAt) ||
+        (legalHold !== undefined && typeof legalHold !== 'boolean')
+      )
+        throw new ConflictError();
+      if (Date.parse(restorableUntil) > Date.parse(now)) continue;
+      patients.push({
+        patientId: document.id,
+        archivedAt,
+        restorableUntil,
+        legalHold: legalHold === true
+      });
+    }
+    return snapshot.size > limit && last !== undefined
+      ? { patients, next: last }
       : { patients };
   }
 }

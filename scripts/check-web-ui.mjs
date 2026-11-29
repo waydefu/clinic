@@ -5,7 +5,8 @@ import process from 'node:process';
 import {
   containsNormalized,
   duplicateIds,
-  reviewInjectedInputs
+  reviewInjectedInputs,
+  usesSharedConfirmDialog
 } from './web-ui-rules.mjs';
 import {
   DECISION_REGISTER_TEXT,
@@ -633,11 +634,8 @@ for (const url of externalUrls)
 if (/window\.confirm/.test(combinedClient))
   failures.push('window.confirm is banned; use modules/confirm-dialog.js.');
 for (const key of ['adminClient', 'patientClient'])
-  requireText(
-    files[key],
-    "from './modules/confirm-dialog.js'",
-    `${key} must use the shared confirm dialog.`
-  );
+  if (!usesSharedConfirmDialog(files[key]))
+    failures.push(`${key} must use the shared confirm dialog.`);
 
 // 整批置換內容的清單容器**不得**是 live region。掛上去的話，螢幕閱讀器會在每次
 // 重畫時把整份清單逐項重唸——搜尋框每打一個字就重唸一次結果集。正確做法是給一個

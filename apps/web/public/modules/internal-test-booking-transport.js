@@ -54,7 +54,22 @@ function rememberReturnSession(sessionId) {
     globalThis.sessionStorage?.setItem('itrs', sessionId);
 }
 
-function returnSessionForRequest(mapped) {
+function returnContext() {
+  return {
+    generation: returnContextGeneration,
+    session: storedReturnSession()
+  };
+}
+
+function sameReturnContext(context) {
+  return (
+    publicBookingLocation() &&
+    context.generation === returnContextGeneration &&
+    context.session === storedReturnSession()
+  );
+}
+
+function returnSessionForRequest(mapped, context) {
   if (!publicBookingLocation()) return undefined;
   const patientRead =
     mapped.method === 'GET' &&
@@ -70,7 +85,7 @@ function returnSessionForRequest(mapped) {
     mapped.body?.bookingKind === 'follow_up' &&
     mapped.body?.intake === undefined;
   return patientRead || patientWrite || returnBooking
-    ? storedReturnSession()
+    ? context.session
     : undefined;
 }
 
@@ -671,6 +686,7 @@ async function requestV1(
     toError,
     credentials,
     returnSession,
+    returnContext: context,
     onResponse
   }
 ) {
@@ -709,7 +725,7 @@ async function requestV1(
       payload !== null && typeof payload === 'object'
         ? payload.error
         : undefined;
-    throw toError({
+    const failure = toError({
       status: response.status,
       code: typeof error?.code === 'string' ? error.code : undefined,
       correlationId:
@@ -718,6 +734,16 @@ async function requestV1(
           : undefined,
       message: typeof error?.message === 'string' ? error.message : undefined
     });
+    if (
+      response.status === 401 &&
+      headers['x-return-session'] !== undefined &&
+      context !== undefined &&
+      sameReturnContext(context)
+    ) {
+      clearInternalTestReturnSession();
+      failure.returnSessionExpired = true;
+    }
+    throw failure;
   }
   onResponse?.(response);
   return payload;
@@ -810,15 +836,19 @@ export function createInternalTestBookingTransport({
         : (globalThis.sessionStorage?.getItem('calPilotCsrf') ?? undefined));
   globalThis.sessionStorage?.removeItem('internalTestIdToken');
   const resolvedAccess = accessToken ?? (() => undefined);
-  const v1 = async (mapped, onResponse) => {
+  const v1 = async (mapped, onResponse, context = returnContext()) => {
     const isPublic = publicBookingLocation();
+    const session = returnSessionForRequest(mapped, context);
+    if (session !== undefined && !sameReturnContext(context))
+      throw new DOMException('Booking context changed.', 'AbortError');
     return requestV1(fetchImpl, mapped, {
       signal: undefined,
       csrfToken: isPublic ? undefined : resolvedCsrf(),
       accessToken: isPublic ? undefined : resolvedAccess(),
       toError,
       credentials: isPublic ? 'omit' : resolvedCredentials,
-      returnSession: returnSessionForRequest(mapped),
+      returnSession: session,
+      returnContext: context,
       onResponse
     });
   };
@@ -832,7 +862,8 @@ export function createInternalTestBookingTransport({
       path === '/bookings' &&
       (body.bookingKind === 'initial' || body.intake !== undefined);
     if (isReturnLookup || isNewIntake) clearInternalTestReturnSession();
-    const lookupGeneration = returnContextGeneration;
+    const context = returnContext();
+    const lookupGeneration = context.generation;
     const mapped = mapInternalTestBookingRequest(
       path,
       options.method,
@@ -868,26 +899,26 @@ export function createInternalTestBookingTransport({
       });
       // 匿名可讀 slots/schedule；過期的回診 session 不應封鎖匿名預約。
       const patientRead = publicBookingLocation();
-      const session = storedReturnSession();
-      const generation = returnContextGeneration;
       let returnSessionExpired = false;
       let listed = { appointments: [], truncated: false };
-      if (!patientRead || session !== undefined) {
+      if (
+        !patientRead ||
+        (context.session !== undefined && sameReturnContext(context))
+      ) {
         try {
-          listed = await listBookingRanges(v1);
+          listed = await listBookingRanges((mapped, onResponse) =>
+            v1(mapped, onResponse, context)
+          );
         } catch (error) {
-          if (
-            !patientRead ||
-            session === undefined ||
-            error?.code !== 'UNAUTHENTICATED'
-          )
-            throw error;
-          if (generation === returnContextGeneration) {
-            clearInternalTestReturnSession();
-            returnSessionExpired = true;
-          }
+          if (!patientRead || sameReturnContext(context)) throw error;
+          // Only this confirmed expiry may reset the current UI, not an older
+          // request that was superseded by a new lookup.
+          returnSessionExpired =
+            error?.returnSessionExpired === true &&
+            returnContextGeneration === context.generation + 1 &&
+            storedReturnSession() === undefined;
         }
-        if (patientRead && generation !== returnContextGeneration)
+        if (patientRead && !sameReturnContext(context))
           listed = { appointments: [], truncated: false };
       }
       const withSchedule =
@@ -959,6 +990,7 @@ export function createInternalTestBookingTransport({
       });
     }
     const fp = stickyKey(mapped);
+    const session = returnSessionForRequest(mapped, context);
     let payload;
     try {
       payload = await requestV1(fetchImpl, mapped, {
@@ -967,9 +999,16 @@ export function createInternalTestBookingTransport({
         accessToken: resolvedAccess(),
         toError,
         credentials: resolvedCredentials,
-        returnSession: returnSessionForRequest(mapped)
+        returnSession: session,
+        returnContext: context
       });
       heldKeys.delete(fp);
+      if (
+        mapped.method === 'GET' &&
+        session !== undefined &&
+        !sameReturnContext(context)
+      )
+        throw new DOMException('Booking context changed.', 'AbortError');
     } catch (error) {
       // 逾時、斷線、5xx、429 結果不明，保留 key；其餘 4xx 是明確答覆，換新 key。
       if (error?.retryable === false) heldKeys.delete(fp);
