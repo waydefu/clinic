@@ -28,6 +28,10 @@ type ContractBooking = {
   bookingKind?: 'initial' | 'follow_up';
   slotId?: string;
   patientId?: string;
+  followUp?: {
+    decision: 'required' | 'not_required';
+    dueAt: string | null;
+  };
   patientNote?: string;
   identityReviewRequired?: boolean;
 };
@@ -2215,6 +2219,13 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     const form = page.locator('[data-follow-up-form="appointment_api_001"]');
     await expect(form).toBeVisible();
+    for (const name of [
+      'medicalRecordNumber',
+      'tags',
+      'certificateCopies',
+      'noteText'
+    ])
+      await expect(form.locator(`[name="${name}"]`).first()).toBeHidden();
     await form.locator('select[name="status"]').selectOption('required');
     await form.getByRole('button', { name: '儲存回診指示' }).click();
 
@@ -2404,5 +2415,123 @@ test.describe('internal-test booking occupancy overlay', () => {
       '服務暫時無法使用，請稍後再試。'
     );
     await expect(card).toBeVisible();
+  });
+
+  test('online supervisor panels hide browser-only controls and say why', async ({
+    page
+  }) => {
+    await stubV1(page, { slots: [] }, 'closed', {}, { listBookings: () => [] });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    for (const id of [
+      '#account-form',
+      '#delegation-form',
+      '#announcement-form',
+      '#maintenance-form'
+    ])
+      await expect(page.locator(id)).toBeHidden();
+    await expect(
+      page.locator('#accounts-section .section-description')
+    ).toContainText('線上版由系統管理者設定');
+    await expect(
+      page.locator('#communications-section .section-description')
+    ).toContainText('線上版由系統管理者設定');
+    await expect(
+      page.locator('#audit-section .section-description')
+    ).toContainText('伺服器稽核紀錄請洽系統管理者');
+  });
+
+  test('online front desk never sees the delete action', async ({ page }) => {
+    const startsAt = upcomingIso(48);
+    const row = {
+      appointmentId: 'appointment_online_fd_001',
+      status: 'confirmed' as const,
+      startsAt,
+      endsAt: upcomingIso(48.5),
+      bookingKind: 'initial' as const,
+      slotId: 'slot_overlay_open',
+      patientId: 'patient_opaque_fd_001'
+    };
+    await stubV1(
+      page,
+      { slots: [] },
+      'closed',
+      {},
+      { listBookings: () => [row] }
+    );
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await showAllAppointments(page);
+    const card = page.locator(`[data-appointment-card="${row.appointmentId}"]`);
+    await expect(card).toBeVisible();
+    await expect(
+      card.locator('[data-appointment-action="delete"]')
+    ).toHaveCount(0);
+  });
+
+  test('online follow-up row disappears once a follow-up is booked', async ({
+    page
+  }) => {
+    const source = {
+      appointmentId: 'appointment_online_src_001',
+      status: 'completed' as const,
+      startsAt: upcomingIso(-72),
+      endsAt: upcomingIso(-71.5),
+      bookingKind: 'initial' as const,
+      slotId: 'slot_src',
+      patientId: 'patient_opaque_fu_001',
+      followUp: { decision: 'required' as const, dueAt: null }
+    };
+    const followUp = {
+      appointmentId: 'appointment_online_fu_002',
+      status: 'confirmed' as const,
+      startsAt: upcomingIso(72),
+      endsAt: upcomingIso(72.5),
+      bookingKind: 'follow_up' as const,
+      slotId: 'slot_fu',
+      patientId: 'patient_opaque_fu_001'
+    };
+    const listed = [source, followUp];
+    await stubV1(
+      page,
+      { slots: [] },
+      'closed',
+      {},
+      { listBookings: () => listed }
+    );
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await showAllAppointments(page);
+    await expect(
+      page.locator(`[data-appointment-card="${followUp.appointmentId}"]`)
+    ).toBeVisible();
+    await expect(page.locator('[data-follow-up-pending]')).toHaveCount(0);
+
+    // 回診預約不在了（例如已取消）：來源列回來，按鈕與確認框改說「改為不需回診」。
+    listed.pop();
+    await page.locator('#sync-refresh').click();
+    const pending = page.locator(
+      `[data-follow-up-pending="${source.appointmentId}"]`
+    );
+    await expect(pending).toBeVisible();
+    await expect(pending.locator('[data-follow-up-cancel]')).toHaveText(
+      /改為不需回診/
+    );
+    await pending.locator('[data-follow-up-cancel]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await expect(dialog).toContainText('確定改為不需回診');
+    await expect(dialog).not.toContainText('取消這筆回診安排');
   });
 });
