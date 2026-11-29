@@ -1452,8 +1452,7 @@ elements['booking-form'].addEventListener('submit', async (event) => {
     pendingMessage: '正在建立預約，請稍候。',
     anchorId: 'booking-form-status',
     action: () => {
-      const patientId =
-        followUpPatient ?? upsertPatient(state, patient).id;
+      const patientId = followUpPatient ?? upsertPatient(state, patient).id;
       return post('/bookings', {
         slotId: bookedSlotId,
         bookingKind: elements['booking-kind'].value,

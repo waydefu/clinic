@@ -111,8 +111,7 @@ export function assertTransitionAllowed(transition, status) {
 }
 export function assertReschedulable(currentStatus, currentSlotId, targetSlot, bookingKind) {
     // 已到診不能改期：改期會把狀態寫回 confirmed。
-    if (currentStatus === 'arrived' ||
-        !OPEN_STATUSES.includes(currentStatus)) {
+    if (currentStatus === 'arrived' || !OPEN_STATUSES.includes(currentStatus)) {
         throw new DomainError('TRANSITION_NOT_ALLOWED', 'Only an appointment that has not finished can be rescheduled.');
     }
     if (targetSlot === undefined || isSlotOccupied(targetSlot.reservationId)) {
