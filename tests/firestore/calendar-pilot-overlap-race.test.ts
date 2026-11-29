@@ -89,7 +89,13 @@ beforeAll(() => {
 });
 
 afterAll(async () => {
-  await deleteApp(app);
+  // The suite shares the guarded local emulator with whole-collection scans.
+  // Remove its final synthetic appointments and outbox jobs before handoff.
+  try {
+    await wipe();
+  } finally {
+    await deleteApp(app);
+  }
 });
 
 beforeEach(async () => {
