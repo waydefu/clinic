@@ -4,7 +4,11 @@ import type {
   ApiErrorReason,
   BusinessTerminationMissingStep
 } from '@beauessence/contracts';
-import { DomainError, type DomainErrorCode } from '@beauessence/domain';
+import {
+  DomainError,
+  EARLIEST_BOOKING_LEAD_MS,
+  type DomainErrorCode
+} from '@beauessence/domain';
 import { HttpException } from '@nestjs/common';
 import { ZodError } from 'zod';
 
@@ -104,10 +108,95 @@ export class ConflictError extends PlatformError {
   }
 }
 
+/**
+ * A DomainError that also names the specific, client-explainable reason, for
+ * the places that know more than the code alone says (which slot rule failed,
+ * why a follow-up intake was refused). `detail` is a ready-made safe message
+ * built only from counts and times, never from a name, phone or id.
+ */
+export class DomainReasonError extends DomainError {
+  public constructor(
+    code: DomainErrorCode,
+    message: string,
+    public readonly reason: ApiErrorReason,
+    public readonly detail?: string
+  ) {
+    super(code, message);
+  }
+}
+
+/**
+ * Runs a booking decision and, when it refuses the slot, says whether the slot
+ * is merely too close or already past (the slot's start is under the 2-hour
+ * lead) instead of "taken". Judged from the slot, not from the error message.
+ */
+export function withSlotReason<T>(
+  slot: { readonly startsAt: string } | undefined,
+  requestedAt: string,
+  run: () => T
+): T {
+  try {
+    return run();
+  } catch (error) {
+    if (
+      error instanceof DomainError &&
+      error.code === 'SLOT_UNAVAILABLE' &&
+      slot !== undefined &&
+      Date.parse(slot.startsAt) <
+        Date.parse(requestedAt) + EARLIEST_BOOKING_LEAD_MS
+    ) {
+      throw new DomainReasonError(error.code, error.message, 'SLOT_TOO_SOON');
+    }
+    throw error;
+  }
+}
+
 const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   PATIENT_HAS_UPCOMING_APPOINTMENT:
-    '這位患者還有未來的預約，請先取消或完成預約再封存。'
+    '這位患者還有未來的預約，請先取消或完成預約再封存。',
+  SLOT_TAKEN: '這個時段剛被預約走或已無法預約，請另選時段。',
+  SLOT_TOO_SOON: '這個時段已過或距現在不足 2 小時，請另選時段。',
+  SLOT_KIND_MISMATCH: '這個時段與掛號別不符，請改選對應的時段。',
+  FOLLOW_UP_NEEDS_PATIENT_LIST: '回診要從患者清單選取患者，不能直接填寫資料。',
+  ACTIVE_BOOKING_LIMIT:
+    '這位患者已有 2 筆尚未完成的預約，請先完成或取消其中一筆。',
+  PATIENT_IDENTITY_AMBIGUOUS:
+    '已有相同電話與生日的患者，但姓名不同，請確認姓名是否打錯。',
+  FOLLOW_UP_ALREADY_SCHEDULED: '這位患者已有一筆未完成的回診預約。',
+  FOLLOW_UP_NOT_ENTITLED: '這位患者目前沒有回診資格（醫師尚未登錄需要回診）。',
+  SCHEDULE_ORPHANS_APPOINTMENTS: '有預約落在要關閉的時段，請先改期或取消。'
 };
+
+/**
+ * Reasons that reveal something about a patient (that they exist, how many
+ * bookings they hold, their follow-up state). Only a signed-in staff member
+ * gets them; anonymous and patient callers keep the generic message, so "no
+ * such patient" and "no follow-up needed" stay indistinguishable to them.
+ */
+const STAFF_ONLY_REASONS: ReadonlySet<ApiErrorReason> = new Set([
+  'ACTIVE_BOOKING_LIMIT',
+  'PATIENT_IDENTITY_AMBIGUOUS',
+  'FOLLOW_UP_ALREADY_SCHEDULED',
+  'FOLLOW_UP_NOT_ENTITLED',
+  'FOLLOW_UP_NEEDS_PATIENT_LIST'
+]);
+
+const DEFAULT_REASON_BY_DOMAIN_CODE: Partial<
+  Record<DomainErrorCode, ApiErrorReason>
+> = {
+  SLOT_UNAVAILABLE: 'SLOT_TAKEN',
+  BOOKING_KIND_MISMATCH: 'SLOT_KIND_MISMATCH',
+  DUPLICATE_ACTIVE_BOOKING: 'ACTIVE_BOOKING_LIMIT',
+  PATIENT_IDENTITY_AMBIGUOUS: 'PATIENT_IDENTITY_AMBIGUOUS',
+  FOLLOW_UP_ALREADY_SCHEDULED: 'FOLLOW_UP_ALREADY_SCHEDULED',
+  FOLLOW_UP_NOT_ENTITLED: 'FOLLOW_UP_NOT_ENTITLED',
+  SCHEDULE_ORPHANS_APPOINTMENTS: 'SCHEDULE_ORPHANS_APPOINTMENTS'
+};
+
+export interface MapErrorOptions {
+  /** True only for a signed-in manager or front-desk caller. */
+  readonly staff?: boolean;
+}
 
 const BUSINESS_TERMINATION_MISSING_STEP_LABELS: Record<
   BusinessTerminationMissingStep,
@@ -250,17 +339,35 @@ function safeCorrelationId(value: string): string {
   return OPAQUE_CORRELATION.test(value) ? value : 'unknown';
 }
 
+function reasonOf(
+  error: unknown,
+  staff: boolean
+): { reason?: ApiErrorReason; detail?: string } {
+  let reason: ApiErrorReason | undefined;
+  let detail: string | undefined;
+  if (error instanceof ConflictError) reason = error.reason;
+  else if (error instanceof DomainReasonError) {
+    reason = error.reason;
+    detail = error.detail;
+  } else if (error instanceof DomainError)
+    reason = DEFAULT_REASON_BY_DOMAIN_CODE[error.code];
+  if (reason === undefined) return {};
+  if (!staff && STAFF_ONLY_REASONS.has(reason)) return {};
+  return detail === undefined ? { reason } : { reason, detail };
+}
+
 export function mapErrorToApiResponse(
   error: unknown,
-  correlationId: string
+  correlationId: string,
+  options: MapErrorOptions = {}
 ): MappedApiError {
   const code = classify(error);
   const missingSteps =
     error instanceof ConflictError ? error.missingSteps : undefined;
-  const reason = error instanceof ConflictError ? error.reason : undefined;
+  const { reason, detail } = reasonOf(error, options.staff === true);
   const safeMessage =
     reason !== undefined
-      ? MESSAGE_BY_REASON[reason]
+      ? (detail ?? MESSAGE_BY_REASON[reason])
       : missingSteps === undefined || missingSteps.length === 0
         ? (SAFE_MESSAGE_BY_API_CODE[code] ??
           SAFE_MESSAGE_BY_API_CODE.INTERNAL_ERROR)

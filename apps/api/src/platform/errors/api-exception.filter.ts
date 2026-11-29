@@ -119,7 +119,12 @@ export class ApiExceptionFilter implements ExceptionFilter {
     const reply = host.switchToHttp().getResponse<HttpReply>();
     const request = host.switchToHttp().getRequest<HttpRequest>();
     const correlationId = randomUUID();
-    const mapped = mapErrorToApiResponse(error, correlationId);
+    // Only a signed-in manager or front-desk caller may be told which patient
+    // state caused a conflict; anonymous and patient callers get the generic text.
+    const role = request.authentication?.actorRole;
+    const mapped = mapErrorToApiResponse(error, correlationId, {
+      staff: role === 'manager' || role === 'front_desk'
+    });
     const path = request.routerPath ?? request.routeOptions?.url ?? 'unknown';
     this.metrics?.recordHttp(
       httpMetricFromRequest({

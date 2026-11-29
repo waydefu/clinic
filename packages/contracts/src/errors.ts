@@ -17,7 +17,16 @@ export const ApiErrorCodeSchema = z.enum([
 
 // Stable machine-readable cause for a conflict the client can explain specifically.
 export const ApiErrorReasonSchema = z.enum([
-  'PATIENT_HAS_UPCOMING_APPOINTMENT'
+  'PATIENT_HAS_UPCOMING_APPOINTMENT',
+  'SLOT_TAKEN',
+  'SLOT_TOO_SOON',
+  'SLOT_KIND_MISMATCH',
+  'FOLLOW_UP_NEEDS_PATIENT_LIST',
+  'ACTIVE_BOOKING_LIMIT',
+  'PATIENT_IDENTITY_AMBIGUOUS',
+  'FOLLOW_UP_ALREADY_SCHEDULED',
+  'FOLLOW_UP_NOT_ENTITLED',
+  'SCHEDULE_ORPHANS_APPOINTMENTS'
 ]);
 
 export const ApiErrorResponseSchema = z
