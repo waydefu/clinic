@@ -408,6 +408,10 @@ export function findMissingPaths({ paths, isReadable }) {
   return paths.filter((candidate) => !isReadable(candidate));
 }
 
+// 缺檔時後面的區塊會讀 package.json 等檔案；先回報缺檔，不要再讓 ENOENT 讓程序崩潰，
+// 否則崩潰輸出會蓋過／截掉尚在緩衝的 stderr 缺檔清單（B-19）。
+let requiredFilesMissing = false;
+
 if (isDirectInvocation) {
   const readable = new Set();
   await Promise.all(
@@ -428,6 +432,7 @@ if (isDirectInvocation) {
   if (missing.length > 0) {
     console.error('Missing required project files:');
     for (const requiredPath of missing) console.error(`- ${requiredPath}`);
+    requiredFilesMissing = true;
     process.exitCode = 1;
   } else {
     console.log(
@@ -827,7 +832,7 @@ export function reviewVerifyOrdering(packageJson) {
   return errors;
 }
 
-if (isDirectInvocation) {
+if (isDirectInvocation && !requiredFilesMissing) {
   const packageJson = JSON.parse(await readFile('package.json', 'utf8'));
   const verifyOrderErrors = reviewVerifyOrdering(packageJson);
   const nodeEngineErrors = reviewNodeEngine({
