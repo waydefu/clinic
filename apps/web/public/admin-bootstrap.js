@@ -1459,7 +1459,7 @@ elements['booking-form'].addEventListener('submit', async (event) => {
         itemIds,
         noteTags,
         noteText: elements['booking-note'].value,
-        ...(followUpPatient === undefined ? { patient } : {}),
+        ...(bookingSuggestion === undefined ? { patient } : {}),
         onBehalfPatientId: patientId,
         origin: 'staff'
       });

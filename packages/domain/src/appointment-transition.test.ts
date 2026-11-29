@@ -618,7 +618,12 @@ describe('lifecycle state matrix', () => {
     }
   );
 
-  it.each(cases)(
+  // 已到診改期會把狀態寫回 confirmed，所以 arrived 不可改期。
+  const rescheduleCases = cases.map((item) =>
+    item.status === 'arrived' ? { ...item, allowed: false } : item
+  );
+
+  it.each(rescheduleCases)(
     'reschedule from $status has allowed=$allowed without mutating inputs',
     ({ status, allowed }) => {
       const stored = { ...appointment, status };
