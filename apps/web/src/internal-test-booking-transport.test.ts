@@ -2320,3 +2320,64 @@ describe('staff follow-up booking and arrived reschedule', () => {
     );
   });
 });
+
+describe('idempotency key reuse after an unknown outcome', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  function setup(replies: Array<() => Promise<unknown>>) {
+    vi.stubGlobal('location', { pathname: '/booking' });
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => null,
+      setItem: () => undefined,
+      removeItem: () => undefined
+    });
+    const fetchImpl = vi.fn((..._args: unknown[]) => replies.shift()!());
+    const transport = createInternalTestBookingTransport({
+      local: vi.fn(() => Promise.resolve({})),
+      toError: httpTransportError,
+      fetchImpl
+    });
+    const keys = () =>
+      fetchImpl.mock.calls.map(
+        (call) => JSON.parse((call[1] as { body: string }).body).idempotencyKey
+      );
+    return { transport, keys };
+  }
+  const ok = () =>
+    Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+  const timeout = () =>
+    Promise.reject(new DOMException('timed out', 'AbortError'));
+  const conflict = () =>
+    Promise.resolve({
+      ok: false,
+      status: 409,
+      json: () => Promise.resolve({ error: { code: 'SLOT_UNAVAILABLE' } })
+    });
+  const create = (slotId = 'slot_a') => ({
+    method: 'POST',
+    body: JSON.stringify({ slotId, serviceId: 'svc_a', bookingKind: 'initial' })
+  });
+
+  it('resends a timed-out create with the same key, then uses a new one after success', async () => {
+    const { transport, keys } = setup([timeout, ok, ok]);
+    await expect(transport('/bookings', create())).rejects.toBeDefined();
+    await transport('/bookings', create());
+    await transport('/bookings', create());
+    const [first, second, third] = keys();
+    expect(second).toBe(first);
+    expect(third).not.toBe(first);
+  });
+
+  it('drops the key after a definite 4xx answer and keys by request content', async () => {
+    const { transport, keys } = setup([conflict, ok, timeout, ok]);
+    await expect(transport('/bookings', create())).rejects.toBeDefined();
+    await transport('/bookings', create());
+    await expect(
+      transport('/bookings', create('slot_b'))
+    ).rejects.toBeDefined();
+    await transport('/bookings', create('slot_c'));
+    const [a, b, c, d] = keys();
+    expect(b).not.toBe(a);
+    expect(d).not.toBe(c);
+  });
+});
