@@ -1025,7 +1025,10 @@ test.describe('商務與驗收工作區', () => {
       if (path.endsWith('/pending-deletion'))
         return json(route, { patients: [] });
       if (path.endsWith('/patient-search')) {
-        searches.push(url.searchParams.get('q'));
+        expect(request.method()).toBe('POST');
+        expect(url.search).toBe('');
+        expect(request.headers()['x-csrf-token']).toBe('csrf_synthetic_test');
+        searches.push(request.postDataJSON().q);
         return json(route, {
           patients: [
             {

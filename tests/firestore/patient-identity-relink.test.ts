@@ -240,7 +240,9 @@ beforeAll(() => {
     `patient-identity-relink-${Date.now()}`
   );
   db = getFirestore(app);
-  bookings = new FirestoreBookingRepository(db);
+  bookings = new FirestoreBookingRepository(db, {
+    syntheticUnpublishedSlots: true
+  });
   retention = new FirestoreBusinessRetentionRepository(db);
   directory = new FirestorePatientDirectory(db);
 });

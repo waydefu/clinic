@@ -9,7 +9,7 @@ import {
   AuthorizationDeniedError,
   mapErrorToApiResponse
 } from '../errors/api-error.js';
-import type { CandidateRole } from './rbac.js';
+import { CANDIDATE_ROLE_PERMISSIONS, type CandidateRole } from './rbac.js';
 
 const COMMAND = {} as never;
 
@@ -225,18 +225,25 @@ describe('createRbacAppointmentPolicy', () => {
 });
 
 describe('createScheduleAuthorizationPolicy grid read', () => {
-  it('uses its own permission, not create_appointment (A04)', async () => {
-    for (const role of ['patient', 'front_desk', 'manager'] as const)
-      await expect(
-        createScheduleAuthorizationPolicy(() => role).assertCanReadGrid(
-          context()
-        )
-      ).resolves.toBeUndefined();
-    for (const role of ['consultant', 'physician', 'auditor'] as const)
-      await expect(
-        createScheduleAuthorizationPolicy(() => role).assertCanReadGrid(
-          context()
-        )
-      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+  it('keeps the WP-B5-1A create_appointment gate, with no independent grid-read permission', async () => {
+    for (const role of Object.keys(
+      CANDIDATE_ROLE_PERMISSIONS
+    ) as CandidateRole[]) {
+      const permissions = CANDIDATE_ROLE_PERMISSIONS[role];
+      const allowed = [
+        'patient',
+        'front_desk',
+        'manager',
+        'system_admin'
+      ].includes(role);
+      expect(permissions).not.toContain('read_schedule_grid');
+      expect(permissions.includes('create_appointment')).toBe(allowed);
+      const outcome = createScheduleAuthorizationPolicy(
+        () => role
+      ).assertCanReadGrid(context());
+      if (allowed) await expect(outcome).resolves.toBeUndefined();
+      else
+        await expect(outcome).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    }
   });
 });

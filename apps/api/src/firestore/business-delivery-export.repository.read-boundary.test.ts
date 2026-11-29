@@ -5,6 +5,7 @@ import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  EXPORT_COLLECTIONS,
   FirestoreBusinessExportRepository,
   type CreateExportCommand
 } from './business-delivery-export.repository.js';
@@ -162,4 +163,68 @@ describe('export create read bound (A09)', () => {
     expect(limit).toHaveBeenCalledWith(5001);
     expect(transaction.create).not.toHaveBeenCalled();
   });
+});
+
+describe('export purge status proof', () => {
+  it.each([false, true])(
+    'reads only live chunk existence when overdue (absent=%s)',
+    async (empty) => {
+      const now = '2030-10-27T00:00:00.000Z';
+      const document = { exists: true, data: () => JOB };
+      const snapshot = { empty };
+      const chunkQuery = {
+        where: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        get: vi.fn().mockResolvedValue(snapshot)
+      };
+      const jobs = {
+        doc: vi.fn(() => ({ get: vi.fn().mockResolvedValue(document) })),
+        where: vi.fn().mockReturnThis(),
+        orderBy: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        get: vi.fn().mockResolvedValue({ docs: [document] })
+      };
+      const transaction = {
+        get: vi
+          .fn()
+          .mockResolvedValueOnce(document)
+          .mockResolvedValueOnce(snapshot)
+      };
+      const db = {
+        collection: vi.fn((name: string) =>
+          name === EXPORT_COLLECTIONS.chunks ? chunkQuery : jobs
+        ),
+        runTransaction: vi.fn(
+          async (operation: (value: typeof transaction) => Promise<unknown>) =>
+            operation(transaction)
+        )
+      } as unknown as Firestore;
+      const repository = new FirestoreBusinessExportRepository(db);
+      const status = empty ? 'purged' : 'purge_pending';
+      await expect(repository.get(JOB.exportId, now)).resolves.toMatchObject({
+        status
+      });
+      await expect(repository.list(now, 20)).resolves.toMatchObject([
+        { status }
+      ]);
+      await expect(
+        repository.create({ ...COMMAND, now })
+      ).resolves.toMatchObject({ status, replayed: true });
+      expect(chunkQuery.where).toHaveBeenCalledWith(
+        'exportId',
+        '==',
+        JOB.exportId
+      );
+      expect(chunkQuery.limit).toHaveBeenCalledWith(1);
+      expect(chunkQuery.select).toHaveBeenCalledTimes(3);
+      expect(chunkQuery.select).toHaveBeenCalledWith();
+      expect(chunkQuery.get).toHaveBeenCalledTimes(2);
+      expect(transaction.get).toHaveBeenNthCalledWith(2, chunkQuery);
+      chunkQuery.get.mockRejectedValueOnce(new Error('synthetic read failure'));
+      await expect(repository.get(JOB.exportId, now)).rejects.toThrow(
+        'synthetic read failure'
+      );
+    }
+  );
 });

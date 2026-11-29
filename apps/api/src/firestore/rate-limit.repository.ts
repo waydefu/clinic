@@ -22,10 +22,27 @@ function documentId(key: string): string {
 export class FirestoreDurableRateLimitStore implements DurableRateLimitStore {
   public constructor(private readonly db: Firestore) {}
 
-  public async consume(
+  public check(
     key: string,
     policy: RateLimitPolicy,
     nowMs: number
+  ): Promise<DurableRateLimitConsumeResult> {
+    return this.evaluate(key, policy, nowMs, false);
+  }
+
+  public consume(
+    key: string,
+    policy: RateLimitPolicy,
+    nowMs: number
+  ): Promise<DurableRateLimitConsumeResult> {
+    return this.evaluate(key, policy, nowMs, true);
+  }
+
+  private async evaluate(
+    key: string,
+    policy: RateLimitPolicy,
+    nowMs: number,
+    consume: boolean
   ): Promise<DurableRateLimitConsumeResult> {
     return this.db.runTransaction(async (transaction) => {
       const ref = this.db
@@ -54,6 +71,7 @@ export class FirestoreDurableRateLimitStore implements DurableRateLimitStore {
         policy,
         nowMs
       );
+      if (!consume) return planned.result;
       transaction.set(ref, {
         count: planned.record.count,
         windowStartMs: planned.record.windowStartMs,

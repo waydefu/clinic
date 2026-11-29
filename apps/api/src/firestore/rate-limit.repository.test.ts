@@ -65,6 +65,31 @@ describe('durable full-key quota and conservative legacy cutover', () => {
     expect(rows.has(hashed(b))).toBe(true);
   });
 
+  it('checks existing and legacy locks without changing counters or TTL', async () => {
+    const { store, rows } = database();
+    const key = 'opaque:read-only';
+    expect((await store.check(key, policy, NOW)).allowed).toBe(true);
+    expect(rows.size).toBe(0);
+    const old = {
+      count: policy.limit,
+      windowStartMs: NOW,
+      lockedUntilMs: NOW + policy.lockMs
+    };
+    rows.set(legacy(key), old);
+    expect(await store.check(key, policy, NOW + 1000)).toEqual({
+      allowed: false,
+      retryAfterSeconds: (policy.lockMs - 1000) / 1000
+    });
+    expect(rows.size).toBe(1);
+    expect(rows.get(legacy(key))).toEqual(old);
+    await store.consume(key, policy, NOW + policy.lockMs);
+    const before = rows.get(hashed(key));
+    expect(
+      (await store.check(key, policy, NOW + policy.lockMs + 1000)).allowed
+    ).toBe(true);
+    expect(rows.get(hashed(key))).toEqual(before);
+  });
+
   it('inherits a colliding legacy lock conservatively without sharing new rows', async () => {
     const { store, rows } = database();
     const a = `opaque_${'a'.repeat(160)}_x`;

@@ -2,6 +2,7 @@ import { Inject, Module, type OnModuleInit } from '@nestjs/common';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
+import { ApiSafetyModule } from '../firestore/api-safety.module.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import {
   CalendarPilotModule,
@@ -42,7 +43,7 @@ import {
  * configuration; every route then still needs the manager staff session.
  */
 @Module({
-  imports: [CalendarPilotModule],
+  imports: [CalendarPilotModule, ApiSafetyModule],
   controllers: [
     BusinessDeliveryController,
     BusinessExportController,

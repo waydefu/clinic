@@ -58,7 +58,8 @@ export interface PlannedFollowUpProjection {
   readonly followUpSourceId: string;
   readonly correlationId: string;
   readonly causationId: string;
-  readonly appointmentStatus: 'follow_up_required' | 'follow_up_not_required';
+  readonly appointmentStatus:
+    'follow_up_required' | 'follow_up_not_required' | 'follow_up_scheduled';
   readonly startsAt?: string;
   readonly idempotencyKey: string;
   readonly status: 'pending';
@@ -93,6 +94,34 @@ export function taipeiInstant(date: string, time: string): string {
     );
   }
   return new Date(`${date}T${time}:00${CLINIC_UTC_OFFSET}`).toISOString();
+}
+
+/** A reminder is separate from a real appointment but always uses the same
+ * stable event id for the source visit. Every occurrence has its own job id. */
+export function planFollowUpProjection(input: {
+  readonly sourceAppointmentId: string;
+  readonly status: PlannedFollowUpProjection['appointmentStatus'];
+  readonly requestedAt: string;
+  readonly correlationId: string;
+  readonly causationId: string;
+  readonly occurrence: string;
+  readonly startsAt?: string;
+}): PlannedFollowUpProjection {
+  return {
+    id: `outbox_followup_${input.sourceAppointmentId}_${input.occurrence}`,
+    type: 'calendar_projection_requested',
+    appointmentId: input.sourceAppointmentId,
+    followUpSourceId: input.sourceAppointmentId,
+    correlationId: input.correlationId,
+    causationId: input.causationId,
+    appointmentStatus: input.status,
+    ...(input.startsAt === undefined ? {} : { startsAt: input.startsAt }),
+    idempotencyKey: calendarEventIdForFollowUp(input.sourceAppointmentId),
+    status: 'pending',
+    attempts: 0,
+    createdAt: input.requestedAt,
+    nextAttemptAt: input.requestedAt
+  };
 }
 
 export function planFollowUpDecision(
@@ -194,25 +223,18 @@ export function planFollowUpDecision(
     dueAt,
     decidedAt: request.requestedAt,
     auditEvent,
-    outboxJob: {
-      id: `outbox_followup_${appointment.id}_${request.decision}_${request.idempotency.recordId}`,
-      type: 'calendar_projection_requested',
-      appointmentId: appointment.id,
-      followUpSourceId: appointment.id,
-      correlationId: request.audit.correlationId,
-      causationId: auditEvent.eventId,
-      appointmentStatus:
+    outboxJob: planFollowUpProjection({
+      sourceAppointmentId: appointment.id,
+      status:
         request.decision === 'required'
           ? 'follow_up_required'
           : 'follow_up_not_required',
-      ...(dueAt === null ? {} : { startsAt: dueAt }),
-      // 回診提醒是與原就診分開的事件，因此是另一把鑰匙。
-      idempotencyKey: calendarEventIdForFollowUp(appointment.id),
-      status: 'pending',
-      attempts: 0,
-      createdAt: request.requestedAt,
-      nextAttemptAt: request.requestedAt
-    },
+      requestedAt: request.requestedAt,
+      correlationId: request.audit.correlationId,
+      causationId: auditEvent.eventId,
+      occurrence: `${request.decision}_${request.idempotency.recordId}`,
+      ...(dueAt === null ? {} : { startsAt: dueAt })
+    }),
     idempotencyRecord: planIdempotencyRecord(
       request.idempotency,
       appointment.id,

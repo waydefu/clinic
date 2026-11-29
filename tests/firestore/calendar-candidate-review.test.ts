@@ -276,7 +276,8 @@ describe('Calendar candidate rejection transaction', () => {
           db,
           new FirestoreBookingRepository(db)
         ),
-        clock.nowUtc
+        clock.nowUtc,
+        () => undefined
       )
     );
     const request = {

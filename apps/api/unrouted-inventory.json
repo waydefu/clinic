@@ -15,8 +15,7 @@
         "create_appointment",
         "read_appointment",
         "reschedule_appointment",
-        "publish_schedule",
-        "read_schedule_grid"
+        "publish_schedule"
       ],
       "approvedPolicyDependencies": ["D-006"],
       "remainingBlockers": [

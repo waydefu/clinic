@@ -58,7 +58,7 @@ function returnSessionForRequest(mapped) {
   if (!publicBookingLocation()) return undefined;
   const patientRead =
     mapped.method === 'GET' &&
-    /^\/v1\/bookings(?:\/[A-Za-z0-9_-]+|\?cursor=[A-Za-z0-9_-]+)?$/.test(
+    /^\/v1\/bookings(?:\/[A-Za-z0-9_-]+|\?(?:cursor=[A-Za-z0-9_-]+|range=(?:upcoming|past)(?:&cursor=[A-Za-z0-9_%=-]+)?))?$/.test(
       mapped.url
     );
   const patientWrite =
@@ -357,39 +357,33 @@ function taipeiClock(iso) {
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
-// 伺服器清單帶回的回診決定併進本機 state.followUps：狀態與日期以伺服器為準，
-// 瀏覽器自己存的項目標籤、備註等細節保留，另一台電腦登錄的決定也看得到。
-export function mergeServerFollowUps(local, listed) {
-  const merged = Array.isArray(local) ? [...local] : [];
-  for (const item of listed) {
+// 線上回診決定及現役來源一律由伺服器清單提供；不疊加本機臨床資料。
+export function mergeServerFollowUps(_local, listed) {
+  return listed.flatMap((item) => {
     const decision = item.followUp;
-    if (decision === undefined) continue;
-    const index = merged.findIndex(
-      (entry) => entry.appointmentId === item.appointmentId
-    );
-    const base = index === -1 ? {} : { ...merged[index] };
-    delete base.dueDate;
-    delete base.dueTime;
-    const entry = {
-      ...base,
-      appointmentId: item.appointmentId,
-      ...(item.patientId === undefined ? {} : { patientId: item.patientId }),
-      status: decision.decision,
-      followUpDecisionBy: 'doctor_instruction',
-      ...(decision.recordedByRole === undefined
-        ? {}
-        : { followUpRecordedByRole: decision.recordedByRole }),
-      ...(decision.decision === 'required' && decision.dueAt !== null
-        ? {
-            dueDate: taipeiDate(decision.dueAt),
-            dueTime: taipeiClock(decision.dueAt)
-          }
-        : {})
-    };
-    if (index === -1) merged.push(entry);
-    else merged[index] = entry;
-  }
-  return merged;
+    if (decision === undefined) return [];
+    return [
+      {
+        appointmentId: item.appointmentId,
+        ...(item.patientId === undefined ? {} : { patientId: item.patientId }),
+        status: decision.decision,
+        current: decision.current === true,
+        ...(typeof decision.scheduledAppointmentId === 'string'
+          ? { scheduledAppointmentId: decision.scheduledAppointmentId }
+          : {}),
+        followUpDecisionBy: 'doctor_instruction',
+        ...(decision.recordedByRole === undefined
+          ? {}
+          : { followUpRecordedByRole: decision.recordedByRole }),
+        ...(decision.decision === 'required' && decision.dueAt != null
+          ? {
+              dueDate: taipeiDate(decision.dueAt),
+              dueTime: taipeiClock(decision.dueAt)
+            }
+          : {})
+      }
+    ];
+  });
 }
 
 export function applyFollowUpContractWrite(state, path, body, result) {
@@ -421,6 +415,23 @@ export function applyFollowUpContractWrite(state, path, body, result) {
   const existing = followUps.find(
     (item) => item.appointmentId === appointmentId
   );
+  if (state.online) {
+    // The mutation response has no current source/active pointer. Keep the
+    // affected patient's historical decisions, but do not offer a guessed
+    // entitlement while the authoritative list refresh is pending.
+    for (const entry of followUps) {
+      if (
+        entry.appointmentId === appointmentId ||
+        (appointment?.patientId !== undefined &&
+          entry.patientId === appointment.patientId)
+      ) {
+        entry.current = false;
+        delete entry.scheduledAppointmentId;
+      }
+    }
+    next.current = false;
+  }
+
   if (existing === undefined) followUps.push(next);
   else {
     Object.assign(existing, next);
@@ -855,12 +866,30 @@ export function createInternalTestBookingTransport({
         url: '/v1/schedule',
         method: 'GET'
       });
-      // 公開預約頁且沒有回診 session：匿名病患本來就不能列預約（API 回 401），不呼叫。
-      // 員工頁與已回診查詢的公開頁維持原樣，失敗照常往上拋。
-      const listed =
-        publicBookingLocation() && storedReturnSession() === undefined
-          ? { appointments: [], truncated: false }
-          : await listBookingRanges(v1);
+      // 匿名可讀 slots/schedule；過期的回診 session 不應封鎖匿名預約。
+      const patientRead = publicBookingLocation();
+      const session = storedReturnSession();
+      const generation = returnContextGeneration;
+      let returnSessionExpired = false;
+      let listed = { appointments: [], truncated: false };
+      if (!patientRead || session !== undefined) {
+        try {
+          listed = await listBookingRanges(v1);
+        } catch (error) {
+          if (
+            !patientRead ||
+            session === undefined ||
+            error?.code !== 'UNAUTHENTICATED'
+          )
+            throw error;
+          if (generation === returnContextGeneration) {
+            clearInternalTestReturnSession();
+            returnSessionExpired = true;
+          }
+        }
+        if (patientRead && generation !== returnContextGeneration)
+          listed = { appointments: [], truncated: false };
+      }
       const withSchedule =
         published === undefined
           ? next
@@ -883,6 +912,7 @@ export function createInternalTestBookingTransport({
       return applyOnlineStateLimits({
         ...withSchedule,
         followUps,
+        ...(returnSessionExpired ? { returnSessionExpired: true } : {}),
         // 首頁待辦也以伺服器清單為準（本機 store 在線上模式沒有這些預約）。
         tasks: {
           ...withSchedule.tasks,
@@ -893,7 +923,7 @@ export function createInternalTestBookingTransport({
             )
             .map((item) => item.appointmentId)
         },
-        ...(listedPatients.size > 0
+        ...(patientRead || listedPatients.size > 0
           ? { patients: [...listedPatients.values()] }
           : {}),
         ...(listed.truncated

@@ -108,12 +108,14 @@ function stringField(
 
 export function exportStatus(
   job: StoredExportJob,
-  now: string
+  now: string,
+  chunksVerifiedAbsent = false
 ): BusinessExportJob['status'] {
   if (job.revokedAt !== null) return 'revoked';
   assertUtcTimestamp(now, 'now');
   const nowMs = Date.parse(now);
-  if (nowMs >= job.purgeAt.toMillis()) return 'purged';
+  if (nowMs >= job.purgeAt.toMillis())
+    return chunksVerifiedAbsent ? 'purged' : 'purge_pending';
   assertUtcTimestamp(job.downloadExpiresAt, 'downloadExpiresAt');
   if (nowMs >= Date.parse(job.downloadExpiresAt)) return 'expired';
   if (job.downloadCount >= job.maxDownloads) return 'exhausted';
@@ -123,11 +125,12 @@ export function exportStatus(
 function view(
   job: StoredExportJob,
   now: string,
-  replayed?: boolean
+  replayed?: boolean,
+  chunksVerifiedAbsent = false
 ): BusinessExportJob {
   return {
     exportId: job.exportId,
-    status: exportStatus(job, now),
+    status: exportStatus(job, now, chunksVerifiedAbsent),
     format: job.format,
     from: job.from,
     to: job.to,
@@ -172,7 +175,7 @@ export class FirestoreBusinessExportRepository {
       if (existing.exists) {
         const stored = versionOneJob(existing.data());
         if (stored.requestHash !== requestHash) throw new ConflictError();
-        return view(stored, command.now, true);
+        return this.verifiedView(stored, command.now, true, transaction);
       }
 
       const appointments = await transaction.get(appointmentsQuery);
@@ -312,8 +315,10 @@ export class FirestoreBusinessExportRepository {
       .orderBy('createdAt', 'desc')
       .limit(limit)
       .get();
-    return snapshot.docs.map((document) =>
-      view(versionOneJob(document.data()), now)
+    return Promise.all(
+      snapshot.docs.map((document) =>
+        this.verifiedView(versionOneJob(document.data()), now)
+      )
     );
   }
 
@@ -326,7 +331,7 @@ export class FirestoreBusinessExportRepository {
       .doc(exportId)
       .get();
     return snapshot.exists
-      ? view(versionOneJob(snapshot.data()), now)
+      ? this.verifiedView(versionOneJob(snapshot.data()), now)
       : undefined;
   }
 
@@ -399,6 +404,30 @@ export class FirestoreBusinessExportRepository {
       this.appendLog(transaction, exportId, 'revoked', actorRef, now);
       return view(next, now, false);
     });
+  }
+
+  /** Elapsed time is not evidence of TTL completion. Check only document
+   * existence in the live chunk collection, never load the expired CSV.
+   * This does not prove deletion from backups or establish who deleted it.
+   */
+  private async verifiedView(
+    job: StoredExportJob,
+    now: string,
+    replayed?: boolean,
+    transaction?: Transaction
+  ): Promise<BusinessExportJob> {
+    if (exportStatus(job, now) !== 'purge_pending')
+      return view(job, now, replayed);
+    const query = this.db
+      .collection(EXPORT_COLLECTIONS.chunks)
+      .where('exportId', '==', job.exportId)
+      .limit(1)
+      .select();
+    const snapshot =
+      transaction === undefined
+        ? await query.get()
+        : await transaction.get(query);
+    return view(job, now, replayed, snapshot.empty);
   }
 
   private appendLog(

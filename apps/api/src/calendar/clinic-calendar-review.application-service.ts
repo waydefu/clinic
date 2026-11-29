@@ -35,6 +35,7 @@ export interface ClinicCalendarCandidateRecord {
   readonly startsAt: string | null;
   readonly endsAt: string | null;
   readonly sourceVersion: number;
+  readonly sourceId?: string;
   readonly expectedVersion: number;
   readonly validationErrors: CalendarChangeCandidate['validationErrors'];
   readonly createdAt: string;
@@ -180,7 +181,8 @@ function liveFrom(record: AppointmentRecord): {
 export class ClinicCalendarReviewApplicationService {
   public constructor(
     private readonly candidates: ClinicCalendarCandidateStore,
-    private readonly nowUtc: () => string
+    private readonly nowUtc: () => string,
+    private readonly assertBookingWritable: (nowUtc: string) => void
   ) {}
 
   public async tryReview(input: {
@@ -238,7 +240,10 @@ export class ClinicCalendarReviewApplicationService {
     // effect. Different content under the same key is refused by `replay`.
     const replayed = await reads.replay();
     if (replayed !== undefined) return { kind: 'replay', response: replayed };
-    if (stored.expectedVersion !== command.expectedVersion)
+    if (
+      stored.expectedVersion !== command.expectedVersion ||
+      !['pending', 'conflict', 'unmatched'].includes(stored.status)
+    )
       throw new ConflictError();
 
     if (linked === undefined) {
@@ -260,6 +265,8 @@ export class ClinicCalendarReviewApplicationService {
       stored.appointmentStatusAtDetection
     );
     const targetSlot =
+      command.action !== 'accept' ||
+      stored.kind !== 'update_appointment' ||
       stored.startsAt === null
         ? undefined
         : await reads.findSlot(stored.startsAt, live.bookingKind);
@@ -307,6 +314,10 @@ export class ClinicCalendarReviewApplicationService {
         restoreCalendar: plan.restoreCalendar
       };
     }
+
+    // Calendar approval is another entry to the same internal-test booking
+    // mutation surface. It must not bypass the booking window.
+    this.assertBookingWritable(command.occurredAt);
 
     const audit = {
       actorId: authentication.actorId,

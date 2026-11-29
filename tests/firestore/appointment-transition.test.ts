@@ -8,6 +8,7 @@ import {
 } from '../../apps/api/src/firestore/booking.repository.js';
 import {
   createAppointmentIdempotency,
+  followUpAppointmentIdempotency,
   rescheduleAppointmentIdempotency,
   transitionAppointmentIdempotency
 } from '../../apps/api/src/idempotency/appointment-idempotency.js';
@@ -40,6 +41,10 @@ async function wipe(): Promise<void> {
 }
 
 async function seed(): Promise<void> {
+  await db
+    .collection('patients')
+    .doc('patient_001')
+    .set({ patientId: 'patient_001' });
   await db.collection(COLLECTIONS.slots).doc(SLOT_A).set({
     kind: 'initial',
     startsAt: '2030-01-02T04:00:00.000Z',
@@ -104,7 +109,9 @@ const patientGuardState = async () =>
 beforeAll(() => {
   app = initializeApp({ projectId }, `transition-${Date.now()}`);
   db = getFirestore(app);
-  repository = new FirestoreBookingRepository(db);
+  repository = new FirestoreBookingRepository(db, {
+    syntheticUnpublishedSlots: true
+  });
 });
 
 afterAll(async () => {
@@ -145,6 +152,13 @@ describe('appointment transitions in a Firestore transaction', () => {
       ).data();
       expect(state?.['activeFollowUpAppointmentId']).toBeUndefined();
       expect(state?.['required']).toBe(true);
+      const jobs = await db
+        .collection(COLLECTIONS.outboxJobs)
+        .where('followUpSourceId', '==', 'appointment_source_001')
+        .get();
+      expect(jobs.docs.map((doc) => doc.data())).toEqual([
+        expect.objectContaining({ appointmentStatus: 'follow_up_required' })
+      ]);
     }
   );
 
@@ -291,6 +305,12 @@ describe('appointment transitions in a Firestore transaction', () => {
     expect(first.replayed).toBe(false);
     expect(second.replayed).toBe(true);
     expect((await db.collection(COLLECTIONS.auditEvents).get()).size).toBe(1);
+  });
+
+  it('replays arrival as arrived after completion', async () => {
+    const first = await transition('arrive');
+    await transition('complete');
+    expect(await transition('arrive')).toEqual({ ...first, replayed: true });
   });
 
   it('rejects the same transition-scoped key when the command changes', async () => {
@@ -509,6 +529,15 @@ describe('reschedule in a Firestore transaction', () => {
     expect(first.replayed).toBe(false);
     expect(second.replayed).toBe(true);
     expect((await db.collection(COLLECTIONS.auditEvents).get()).size).toBe(1);
+  });
+
+  it('replays the first move time after moving again', async () => {
+    const first = await reschedule(SLOT_B, 'move_first');
+    await reschedule(SLOT_A, 'move_next');
+    expect(await reschedule(SLOT_B, 'move_first')).toEqual({
+      ...first,
+      replayed: true
+    });
   });
 
   it('rejects the same reschedule-scoped key for another target', async () => {
@@ -795,5 +824,114 @@ describe('patient self-service cancel window in a Firestore transaction', () => 
       cancelAs('staff', 'idem_cancel_window_staff', AFTER_CUTOFF_AT)
     ).resolves.toMatchObject({ replayed: true });
     expect((await appointmentState())?.['status']).toBe('cancelled');
+  });
+});
+
+describe('current follow-up lineage and decision replay', () => {
+  const prior = 'appointment_prior_visit';
+  const patientId = 'patient_001';
+  const decide = (
+    appointmentId: string,
+    decision: 'required' | 'not_required',
+    key: string
+  ) =>
+    repository.recordFollowUp({
+      appointmentId,
+      decision,
+      requestedAt: NOW,
+      audit: {
+        actorId: 'doctor_opaque',
+        actorRole: 'test_doctor',
+        correlationId: `corr_${key}`,
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      },
+      idempotency: followUpAppointmentIdempotency({
+        appointmentId,
+        decision,
+        actorId: 'doctor_opaque',
+        key
+      })
+    });
+  beforeEach(async () => {
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(APPOINTMENT)
+      .update({ status: 'completed' });
+    await db.collection(COLLECTIONS.appointments).doc(prior).set({
+      slotId: 'slot_prior_visit',
+      startsAt: '2029-12-31T04:00:00.000Z',
+      patientId,
+      bookingKind: 'initial',
+      status: 'completed'
+    });
+  });
+  it('refuses a stale doctor decision when the newer visit owns the entitlement', async () => {
+    await decide(prior, 'required', 'prior_decision');
+    await decide(APPOINTMENT, 'required', 'current_decision');
+    const stateRef = db.collection(COLLECTIONS.followUpState).doc(patientId);
+    await stateRef.update({
+      activeFollowUpAppointmentId: 'appointment_current_scheduled'
+    });
+    const before = (await stateRef.get()).data();
+    await expect(
+      decide(prior, 'not_required', 'obsolete_edit')
+    ).rejects.toMatchObject({ code: 'FOLLOW_UP_NOT_DECIDABLE' });
+    expect((await stateRef.get()).data()).toEqual(before);
+    expect(
+      (await db.collection(COLLECTIONS.followUps).doc(prior).get()).data()?.[
+        'decision'
+      ]
+    ).toBe('required');
+  });
+  it('supersedes the previous reminder when a newer visit records a decision', async () => {
+    await decide(prior, 'required', 'prior_decision');
+    await decide(APPOINTMENT, 'required', 'current_decision');
+    const jobs = (
+      await db
+        .collection(COLLECTIONS.outboxJobs)
+        .where('followUpSourceId', '==', prior)
+        .get()
+    ).docs.map((doc) => doc.data());
+    expect(jobs).toEqual(
+      expect.arrayContaining([
+        expect.objectContaining({ appointmentStatus: 'follow_up_required' }),
+        expect.objectContaining({ appointmentStatus: 'follow_up_not_required' })
+      ])
+    );
+    expect(new Set(jobs.map((job) => job['idempotencyKey'])).size).toBe(1);
+  });
+  it('changing an instruction is not cancellation of a scheduled visit', async () => {
+    await decide(APPOINTMENT, 'required', 'first_decision');
+    const state = db.collection(COLLECTIONS.followUpState).doc(patientId);
+    const scheduledId = 'appointment_follow_up_scheduled';
+    await db.collection(COLLECTIONS.appointments).doc(scheduledId).set({
+      slotId: 'slot_follow_up_scheduled',
+      startsAt: '2030-01-02T04:15:00.000Z',
+      patientId,
+      bookingKind: 'follow_up',
+      status: 'confirmed'
+    });
+    await state.update({ activeFollowUpAppointmentId: scheduledId });
+    await decide(APPOINTMENT, 'not_required', 'changed_decision');
+    await decide(APPOINTMENT, 'required', 'changed_again');
+    expect((await state.get()).data()).toMatchObject({
+      required: true,
+      activeFollowUpAppointmentId: scheduledId
+    });
+    expect(
+      (
+        await db.collection(COLLECTIONS.appointments).doc(scheduledId).get()
+      ).data()
+    ).toMatchObject({ status: 'confirmed' });
+  });
+  it('returns the original decision after the same source is edited', async () => {
+    const first = await decide(APPOINTMENT, 'required', 'first_decision');
+    await decide(APPOINTMENT, 'not_required', 'next_decision');
+    expect(await decide(APPOINTMENT, 'required', 'first_decision')).toEqual({
+      ...first,
+      replayed: true
+    });
   });
 });

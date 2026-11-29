@@ -3,7 +3,8 @@ import type { ReviewCalendarCandidateResponse } from '@beauessence/contracts';
 
 import {
   AuthorizationDeniedError,
-  ConflictError
+  ConflictError,
+  ServiceUnavailableError
 } from '../platform/errors/api-error.js';
 import {
   ClinicCalendarReviewApplicationService,
@@ -57,6 +58,7 @@ function harness(
   overrides: {
     readonly live?: AppointmentRecord | undefined;
     readonly candidate?: ClinicCalendarCandidateRecord;
+    readonly assertBookingWritable?: (nowUtc: string) => void;
   } = {}
 ) {
   const appointment = 'live' in overrides ? overrides.live : live;
@@ -141,7 +143,8 @@ function harness(
   const candidates: ClinicCalendarCandidateStore = { review };
   const service = new ClinicCalendarReviewApplicationService(
     candidates,
-    () => NOW
+    () => NOW,
+    overrides.assertBookingWritable ?? (() => undefined)
   );
   return {
     service,
@@ -177,6 +180,27 @@ describe('ClinicCalendarReviewApplicationService', () => {
       })
     );
     expect(transition).not.toHaveBeenCalled();
+  });
+
+  it('refuses a Calendar approval when the booking window is closed', async () => {
+    const { service, reschedule, committed } = harness({
+      assertBookingWritable: () => {
+        throw new ServiceUnavailableError();
+      }
+    });
+    await expect(
+      service.tryReview({
+        candidateId: 'candidate_001',
+        action: 'accept',
+        command: {
+          idempotencyKey: 'closed_booking_gate_0001',
+          expectedVersion: 1
+        },
+        authentication: { actorId: 'manager_001', actorRole: 'manager' }
+      })
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+    expect(reschedule).not.toHaveBeenCalled();
+    expect(committed).not.toHaveBeenCalled();
   });
 
   it('commits the appointment change and the candidate decision as one store request', async () => {
@@ -454,6 +478,25 @@ describe('ClinicCalendarReviewApplicationService idempotent retries', () => {
     expect(reschedule).toHaveBeenCalledOnce();
     expect(committed).toHaveBeenCalledOnce();
   });
+
+  it.each(['accepted', 'rejected', 'superseded'] as const)(
+    'cannot change a %s candidate even with a fresh key and current version',
+    async (status) => {
+      const { service, committed, reschedule } = harness({
+        candidate: { ...pending, status, expectedVersion: 2 }
+      });
+      for (const action of ['accept', 'reject'] as const) {
+        await expect(
+          service.tryReview({
+            ...approve('calendar_candidate_terminal_' + action, 2),
+            action
+          })
+        ).rejects.toBeInstanceOf(ConflictError);
+      }
+      expect(committed).not.toHaveBeenCalled();
+      expect(reschedule).not.toHaveBeenCalled();
+    }
+  );
 
   it('replays a rejection and an unmatched rejection the same way', async () => {
     const rejecting = harness();

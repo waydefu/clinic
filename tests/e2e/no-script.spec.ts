@@ -66,3 +66,19 @@ test.describe('JavaScript 未執行時的後備', () => {
     expect(text.length).toBeGreaterThan(40);
   });
 });
+
+test.describe('模組載入失敗', () => {
+  test.use({ javaScriptEnabled: true });
+  test('主模組被阻擋仍保留靜態後備與電話，查詢不可按', async ({ page }) => {
+    // build 會雜湊入口檔名；依資源型態與入口前綴攔截。
+    await page.route(/patient-app(?:\.[a-z0-9-]+)?\.js/i, (route) =>
+      route.abort()
+    );
+    await page.goto('/booking');
+    await expect(page.locator('#booking-fallback')).toBeVisible();
+    await expect(
+      page.locator('#booking-fallback a[href="tel:+886225771314"]')
+    ).toBeVisible();
+    await expect(page.locator('#booking-management-open')).toBeDisabled();
+  });
+});

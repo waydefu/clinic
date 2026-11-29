@@ -9,10 +9,6 @@ import {
   WEEKDAY_LABELS
 } from './modules/constants.js';
 import { renderTagOptions } from './modules/tag-picker.js';
-import {
-  buildGoogleCalendarUrl,
-  downloadIcs
-} from './modules/calendar-export.js';
 import { confirmDialog } from './modules/confirm-dialog.js';
 import { openPolicyDialog } from './modules/policy-dialog.js';
 import { fieldErrors } from './modules/patient-registry.js';
@@ -67,14 +63,14 @@ let selectedServiceId;
 let selectedSlotId;
 let completedAppointmentId;
 let completedAppointment;
+let calendarExport;
 let activeSlotDate;
 let activeSlotMonth;
 let managedAppointments = [];
 let lastLookupVerification;
 let bookingManagementReturnFocus;
 let verifiedReturnBooking = false;
-// 診所資料（門診時段、公告）是非同步載入的。在它到達之前，選項可以先畫出來
-// 佔住版面，但**不能可按**：按下去會走進需要 state 的路徑。
+// 先繪製固定選項預留版面；資料到達才啟用。
 let dataReady = false;
 let stateReadPending = false;
 let stateReadGeneration = 0;
@@ -138,12 +134,15 @@ async function refreshPublishedGrid() {
   );
 }
 
-// 頂端 #patient-status 是唯一的 aria-live 播報點；anchorId 把同一句話放到
-// 送出鈕旁，避免使用者在表單位置看不到失敗原因。
+// 主流程 status 唯一播報；modal 內改由 lookup status 播報。
 let inlineStatus;
 function message(text, tone = 'info', anchorId, retry) {
-  elements['patient-status'].textContent = text;
-  elements['patient-status'].dataset.state = tone;
+  const dialog = elements['booking-management-dialog'];
+  const inLookup = dialog.open && anchorId === 'booking-lookup-status';
+  if (!inLookup) {
+    elements['patient-status'].textContent = text;
+    elements['patient-status'].dataset.state = tone;
+  }
   const target = anchorId === undefined ? undefined : elements[anchorId];
   if (inlineStatus !== undefined && inlineStatus !== target) {
     inlineStatus.hidden = true;
@@ -207,8 +206,7 @@ function showStep(step, { focusHeading = true, scroll = true } = {}) {
   document.body.dataset.bookingFlowStep = String(step);
   elements['patient-hero'].hidden = step !== 1;
   elements['patient-preview-warning'].hidden = step !== 1;
-  // 第二、三步已經由步驟標題與就地錯誤提供視覺回饋；頂端 aria-live 留在
-  // 無障礙樹中播報即可，不再用兩條重複訊息把主要操作往下推。
+  // 步驟二、三就地顯示狀態；上方只供報讀。
   elements['patient-status'].classList.toggle('visually-hidden', step !== 1);
   panels.forEach((panel) => {
     panel.hidden = Number(panel.dataset.bookingStep) !== step;
@@ -374,13 +372,14 @@ function scheduleMaintenanceResume() {
   );
 }
 
-// 回診狀態自 2026-07-27 起顯示在按鈕**外面**（P1b）。因此這句話必須自己說得
-// 完整——先前它是 `<small>` 夾在按鈕裡，靠位置就知道在講回診。
-//
-// 兩顆按鈕都以 aria-describedby 指向它，所以這一句同時要交代「為什麼現在不能
-// 選回診」與「為什麼現在不能選初診」（P2）。
+// 狀態在按鈕外，兩顆按鈕共用 aria-describedby（P1b/P2）。
 function renderFollowUpChoice() {
-  const followUp = latestFollowUp();
+  const followUp = apiMode ? undefined : latestFollowUp();
+  if (apiMode && !verifiedReturnBooking) {
+    elements['follow-up-choice-status'].textContent =
+      '回診狀態：請先確認身分，系統才會確認是否可安排回診。';
+    return;
+  }
   elements['follow-up-choice-status'].textContent =
     followUp === undefined && !verifiedReturnBooking
       ? '回診狀態：目前沒有可預約的回診。醫師看診後若安排回診，這裡會自動開放。'
@@ -398,20 +397,10 @@ function renderServices() {
   );
 }
 
-// P2（業主 2026-07-27）：醫師已登錄回診指示時，這位患者這一次要走的是回診，
-// 初診鍵停用。讀法採規劃文件的「A 為主」：判準是 `latestFollowUp()` 有值，
-// 而不是「已經訂到回診時段」——後者由既有的 ensureWithinActiveBookingLimit 擋。
-//
-// 停用之後還要把已選類型換掉，否則畫面停在一個按不到的選擇上：使用者按下看診
-// 項目時會拿到初診的時段，而初診那顆是灰的。
+// P2：已確認需回診者停用初診；資料載入前一律禁用按鈕。
 function bookingTypeAvailability() {
-  // 這個函式會在**資料到達之前**被呼叫一次：第一次繪製刻意先把常數內容畫出來
-  // 佔住版面（見檔案末端關於 CLS 的註解）。此時 `state` 還是 undefined，而
-  // `latestFollowUp()` 會去讀 `state.followUps`——對回訪的患者（本機已記著
-  // patientId）那是一個會炸掉整個模組初始化的存取，症狀是「頁面看起來畫好了，
-  // 但所有按鈕都沒有反應」。兩顆按鈕在 dataReady 之前本來就一律停用，所以這裡
-  // 回什麼都不影響使用者。
   if (state === undefined) return { initial: true, follow_up: true };
+  if (apiMode) return { initial: !verifiedReturnBooking, follow_up: true };
   const hasFollowUp =
     latestFollowUp() !== undefined || verifiedReturnBooking === true;
   return { initial: !hasFollowUp, follow_up: hasFollowUp };
@@ -637,7 +626,13 @@ function selectedService() {
 
 function renderConfirmation() {
   const slot = state.slots.find((item) => item.id === selectedSlotId);
-  if (slot === undefined) return;
+  if (slot === undefined) {
+    elements['booking-confirmation-summary'].textContent =
+      '尚未選擇有效時段，請返回上一步重新選擇。';
+    return;
+  }
+  elements['booking-confirmation-summary'].textContent =
+    `${CLINIC.name} · ${BOOKING_KIND_LABELS[selectedBookingType]} · ${selectedService()?.label ?? ''} · ${formatFullDate(slot.startsAt)} ${formatTime(slot.startsAt)}（Asia/Taipei）`;
   updateSubmitState();
 }
 
@@ -737,12 +732,17 @@ function showFieldErrors(only = touched) {
 // 改為按下後把問題逐欄指出來，並把焦點帶到第一個要修正的地方。
 function updateSubmitState() {
   showFieldErrors();
+  const { name, phone } = patientInput();
+  elements['booking-contact-summary'].textContent = hasReturnSession()
+    ? '聯絡資料：已確認回診身分，沿用原聯絡資料。'
+    : `聯絡資料：${name.trim() ? '已填寫姓名' : '尚未填寫姓名'}；${phone.trim() ? '電話末四碼 ' + phone.replace(/\D/g, '').slice(-4) : '尚未填寫電話'}`;
 }
 
 function statusLabel(status) {
   return (
     {
       confirmed: '預約成立',
+      arrived: '已到診',
       completed: '已完成到診',
       cancelled: '已取消',
       no_show: '未到',
@@ -762,6 +762,7 @@ function renderAll() {
   renderBookingTypeButtons();
   renderServices();
   renderSlots();
+  if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
 }
 
 function stateReadStatusAnchor() {
@@ -793,6 +794,11 @@ async function requestPatientState({ retry = false } = {}) {
     state = loaded;
     stateReadPending = false;
     dataReady = true;
+    if (loaded.returnSessionExpired === true) {
+      restartBooking({ focusHeading: false });
+      message('回診身分確認已過期，請重新確認身分。', 'info');
+      return state;
+    }
     renderAll();
     if (apiMode && retry) message('已重新載入診所預約資料。', 'success');
     return state;
@@ -829,9 +835,12 @@ document.querySelectorAll('[data-booking-type]').forEach((button) =>
     const type = button.dataset.bookingType;
     if (type === 'follow_up') {
       if (isInternalTestBookingEnabled()) {
-        selectedBookingType = 'follow_up';
         openBookingManagement(button);
-        message('請先以手機號碼與生日確認回診身分。', 'success');
+        message(
+          '請先以手機號碼與生日確認回診身分。',
+          'info',
+          'booking-lookup-status'
+        );
         return;
       }
       if (latestFollowUp() === undefined) {
@@ -1120,8 +1129,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
             slotId: selectedSlotId
           })
         );
-        elements['add-to-google-calendar'].href =
-          buildGoogleCalendarUrl(completedAppointment);
+        await setCalendarExports(completedAppointment);
         elements['booking-complete-mark'].textContent = '✓';
         elements['booking-complete-eyebrow'].textContent = 'BOOKING COMPLETE';
         elements['booking-complete-heading'].textContent = '預約已建立';
@@ -1152,8 +1160,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         startsAt: appointment.startsAt,
         kindLabel: BOOKING_KIND_LABELS[appointment.bookingKind]
       };
-      elements['add-to-google-calendar'].href =
-        buildGoogleCalendarUrl(completedAppointment);
+      await setCalendarExports(completedAppointment);
       rememberPatient(appointment.patientId);
       elements['booking-complete-mark'].textContent = '✓';
       elements['booking-complete-eyebrow'].textContent = 'BOOKING COMPLETE';
@@ -1176,18 +1183,49 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
 });
 
 elements['add-to-calendar'].addEventListener('click', () => {
-  if (completedAppointment === undefined) return;
-  downloadIcs(completedAppointment);
+  if (completedAppointment === undefined || calendarExport === undefined)
+    return;
+  calendarExport.downloadIcs(completedAppointment);
   message('行事曆檔案已下載，開啟後即可加入。', 'success');
 });
 
-function restartBooking() {
-  if (apiMode) {
-    client.clearPatientContext?.();
-    managedAppointments = [];
-    lastLookupVerification = undefined;
-    renderManagedAppointments();
+// Export is needed only after a successful booking. A missing optional module
+// must not turn a committed booking into an apparent failure.
+async function setCalendarExports(appointment) {
+  completedAppointment = appointment;
+  const google = elements['add-to-google-calendar'];
+  const download = elements['add-to-calendar'];
+  google.hidden = true;
+  download.hidden = true;
+  download.disabled = true;
+  google.removeAttribute('href');
+  if (appointment === undefined) return;
+  try {
+    calendarExport ??= await import('./modules/calendar-export.js');
+    if (completedAppointment !== appointment) return;
+    google.href = calendarExport.buildGoogleCalendarUrl(appointment);
+    google.hidden = false;
+    download.hidden = false;
+    download.disabled = false;
+    elements['booking-complete-reminder'].textContent =
+      '若未加入行事曆，系統不會再發出任何提醒。';
+  } catch {
+    elements['booking-complete-reminder'].textContent =
+      '行事曆目前無法加入，請自行記下預約時間。';
   }
+}
+
+function restartBooking({ focusHeading = true } = {}) {
+  if (apiMode) client.clearPatientContext?.();
+  managedAppointments = [];
+  lastLookupVerification = undefined;
+  renderManagedAppointments();
+  completedAppointmentId = undefined;
+  setCalendarExports(undefined);
+  elements['booking-lookup-form'].reset();
+  elements['booking-lookup-status'].hidden = true;
+  elements['booking-lookup-status'].textContent = '';
+  elements['booking-result'].textContent = '';
   elements['patient-booking-form'].reset();
   touched.clear();
   verifiedReturnBooking = false;
@@ -1198,7 +1236,7 @@ function restartBooking() {
   activeSlotMonth = undefined;
   syncSelectedBookingType();
   renderAll();
-  showStep(1);
+  showStep(1, { focusHeading });
 }
 
 elements['book-another'].addEventListener('click', restartBooking);
@@ -1291,6 +1329,21 @@ function opaqueAppointmentId(value) {
 elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   const verification = lookupVerification();
+  // 新一次身份查詢不得留下前一次的卡片與授權，即使表單在本地驗證失敗。
+  managedAppointments = [];
+  lastLookupVerification = undefined;
+  renderManagedAppointments();
+  if (apiMode) {
+    client.clearPatientContext?.();
+    verifiedReturnBooking = false;
+    if (selectedBookingType === 'follow_up') {
+      selectedBookingType = 'initial';
+      selectedSlotId = undefined;
+      if (bookingResultPanel.hidden)
+        showStep(1, { focusHeading: false, scroll: false });
+    }
+    if (state !== undefined) renderAll();
+  }
   const appointmentId = opaqueAppointmentId(verification.phone);
   const canQueryById =
     appointmentId !== undefined && isInternalTestBookingEnabled();
@@ -1311,14 +1364,23 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     pendingLabel: '查詢中…',
     pendingMessage: '正在查詢預約。',
     anchorId: 'booking-lookup-status',
-    action: () =>
-      canQueryById
-        ? client.request(`/bookings/${appointmentId}`)
-        : client.request('/patient/bookings/lookup', {
-            method: 'POST',
-            body: JSON.stringify(verification)
-          }),
-    onSuccess: (result) => {
+    action: async () => {
+      if (canQueryById) return client.request(`/bookings/${appointmentId}`);
+      const result = await client.request('/patient/bookings/lookup', {
+        method: 'POST',
+        body: JSON.stringify(verification)
+      });
+      if (result?.outcome === 'existing' && result.appointmentId) {
+        try {
+          return await client.request(`/bookings/${result.appointmentId}`);
+        } catch (error) {
+          client.clearPatientContext?.();
+          throw error;
+        }
+      }
+      return result;
+    },
+    onSuccess: async (result) => {
       if (result?.outcome === 'schedule') {
         verifiedReturnBooking = true;
         selectedBookingType = 'follow_up';
@@ -1328,26 +1390,24 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
         if (selectedServiceId === undefined && PATIENT_SERVICES.length === 1) {
           selectedServiceId = PATIENT_SERVICES[0].id;
         }
+        if (
+          state === undefined &&
+          (await requestPatientState()) === undefined
+        ) {
+          bookingManagementReturnFocus = undefined;
+          elements['booking-management-dialog'].close();
+          showStep(1);
+          return;
+        }
+        if (!verifiedReturnBooking) return;
         renderAll();
+        bookingManagementReturnFocus = undefined;
+        elements['booking-management-dialog'].close();
+        showStep(selectedServiceId === undefined ? 1 : 2);
         message(
           '已確認回診身分，請選擇時段。不必再填寫姓名或電話。',
-          'success',
-          'booking-lookup-status'
+          'success'
         );
-        showStep(selectedServiceId === undefined ? 1 : 2);
-        return;
-      }
-      if (result?.outcome === 'existing' && result.appointmentId) {
-        lastLookupVerification = {};
-        rememberManagedAppointment(
-          managedFromContract({
-            appointmentId: result.appointmentId,
-            startsAt: result.startsAt,
-            status: 'confirmed',
-            bookingKind: 'follow_up'
-          })
-        );
-        message('找到 1 筆預約。', 'success', 'booking-lookup-status');
         return;
       }
       if (isContractBooking(result)) {
@@ -1415,6 +1475,7 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
         elements['booking-complete-description'].textContent =
           '取消已完成，原時段已釋出。';
         elements['booking-complete-reminder'].hidden = true;
+        setCalendarExports(undefined);
         elements['booking-result'].innerHTML = assertRenderable(
           `<strong>預約末碼：${escapeHtml(completedAppointmentId.slice(-4))}</strong><span>狀態：已取消</span>`
         );
@@ -1489,8 +1550,7 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
           (item) => item.id === appointment.id
         );
         completedAppointment = { ...completedAppointment, startsAt };
-        elements['add-to-google-calendar'].href =
-          buildGoogleCalendarUrl(completedAppointment);
+        await setCalendarExports(completedAppointment);
         elements['booking-complete-mark'].textContent = '✓';
         elements['booking-complete-eyebrow'].textContent = 'BOOKING UPDATED';
         elements['booking-complete-heading'].textContent = '預約已改期';
@@ -1536,16 +1596,15 @@ if (apiMode) {
   elements['patient-preview-warning'].textContent = API_STORAGE_NOTICE.warning;
   elements['synthetic-confirmation-text'].textContent =
     API_STORAGE_NOTICE.confirmation;
+  elements['booking-lookup-guidance'].textContent =
+    '回診查詢請輸入預約時留的電話與生日（月、日）；查無結果時不會指出是哪一項不相符。若一般初診無法在此查詢、取消或改期，請直接來電診所。';
 } else if (isOnline) {
   environmentBadge.lastChild.textContent = 'ONLINE PREVIEW';
   elements['patient-env-boundary'].textContent =
     '公開網址持有人可存取 · 資料只保存在本機瀏覽器';
 }
 
-// 不依賴資料的內容先畫（但停用）：看診項目與看診類型是常數，沒有理由等一次
-// 往返。等資料回來才畫，第一步的選項會在載入完成的那一刻突然長出來，把底下
-// 整段往下推——這正是效能預算裡 CLS 那條在量的東西（修正前實測 0.28，遠超
-// 0.1 的良好界線）。先畫佔住版面、載入完成才啟用，兩個問題一起解決。
+// 載入前先留版面，避免資料到達時跳動（CLS）。
 renderServices();
 renderBookingTypeButtons();
 // 標籤是常數，只畫一次：重畫會清掉使用者已經勾好的選擇。
@@ -1557,10 +1616,15 @@ showStep(1, { focusHeading: false, scroll: false });
 try {
   client = await resolveApiClient();
   const loadedState = await requestPatientState();
-  if (loadedState !== undefined && !loadedState.maintenanceActive) {
+  elements['booking-management-open'].disabled = false;
+  elements['booking-fallback'].hidden = true;
+  if (
+    loadedState !== undefined &&
+    !loadedState.maintenanceActive &&
+    loadedState.returnSessionExpired !== true
+  ) {
     message('已載入診所發布的門診時段。', 'success');
-    // 放在載入成功之後：`?notice-read=1` 的公告要蓋掉上面那句，讓使用者知道
-    // 已套用測試用閱讀確認，同時明說系統沒有保存正式同意紀錄。
+    // 測試閱讀確認需覆寫載入成功訊息。
     applyNoticeReadFromUrl();
   }
 } catch (error) {

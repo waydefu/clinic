@@ -30,7 +30,8 @@ const EXPORT_STATUS_TEXT: Record<BusinessExportJob['status'], string> = {
   exhausted: '下載次數已用完',
   expired: '已到期',
   revoked: '已撤銷',
-  purged: '檔案已清除'
+  purge_pending: '檔案已到清除期限，尚未確認清除',
+  purged: '已確認主資料庫無檔案分塊'
 };
 
 function authorizeExport(authentication: AuthenticationContext): void {

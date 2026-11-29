@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   IDENTIFIED_WRITE_LIMIT,
   LOOKUP_FAILURE_THRESHOLD,
@@ -9,6 +9,8 @@ import {
 } from '@beauessence/domain';
 
 import {
+  AuthenticationRequiredError,
+  DisabledAccountError,
   RateLimitedError,
   ServiceUnavailableError
 } from '../errors/api-error.js';
@@ -97,6 +99,60 @@ describe('WpB2RateLimiter', () => {
     await limiter.assertLookupFailure('rlk_synthetic_001', '198.51.100.202');
   });
 
+  it('checks auth failure locks before verification; successes do not consume the failure bucket', async () => {
+    let now = 1000;
+    const shared = new Map();
+    const input = { ip: '198.51.100.10', identity: 'synthetic_digest' };
+    const store = new InMemoryDurableRateLimitStore(shared);
+    const limiter = new WpB2RateLimiter(store, { now: () => now });
+    const success = vi.fn(() => Promise.resolve('verified'));
+    for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD + 1; i++) {
+      await expect(limiter.authenticateAttempt(input, success)).resolves.toBe(
+        'verified'
+      );
+    }
+    expect(shared.size).toBe(0);
+
+    const verify = vi.fn(() => Promise.reject(new DisabledAccountError()));
+    for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD; i++) {
+      await expect(
+        limiter.authenticateAttempt(input, verify)
+      ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    }
+    const restarted = new WpB2RateLimiter(store, { now: () => now });
+    await expect(
+      restarted.authenticateAttempt(input, success)
+    ).rejects.toMatchObject({ retryAfterSeconds: LOOKUP_LOCK_MS / 1000 });
+    expect(success).toHaveBeenCalledTimes(LOOKUP_FAILURE_THRESHOLD + 1);
+    expect(verify).toHaveBeenCalledTimes(LOOKUP_FAILURE_THRESHOLD);
+    expect(shared.get('unauthenticated_general:ip:198.51.100.10')?.count).toBe(
+      LOOKUP_FAILURE_THRESHOLD
+    );
+    now += LOOKUP_LOCK_MS;
+    await expect(restarted.authenticateAttempt(input, success)).resolves.toBe(
+      'verified'
+    );
+  });
+
+  it('does not re-consume the IP quota for a session exchange which counted the request already', async () => {
+    const shared = new Map();
+    const ip = '198.51.100.11';
+    const limiter = new WpB2RateLimiter(
+      new InMemoryDurableRateLimitStore(shared),
+      { now: () => 1000 }
+    );
+    await limiter.assertUnauthenticatedIp(ip);
+    await expect(
+      limiter.authenticateAttempt(
+        { ip, identity: 'synthetic_digest', ipAlreadyCounted: true },
+        () => Promise.reject(new AuthenticationRequiredError())
+      )
+    ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    expect(shared.get('unauthenticated_general:ip:198.51.100.11')?.count).toBe(
+      1
+    );
+  });
+
   it('serializes concurrent consumes so the durable counter is not under-counted', async () => {
     const store = new InMemoryDurableRateLimitStore();
     const limiter = new WpB2RateLimiter(store, { now: () => 1_000 });
@@ -117,6 +173,7 @@ describe('WpB2RateLimiter', () => {
   it('fails closed with 503 when the durable store cannot persist', async () => {
     const limiter = new WpB2RateLimiter(
       {
+        check: () => Promise.reject(new Error('unavailable')),
         consume: () =>
           Promise.reject(new Error('Could not load the default credentials.'))
       },
@@ -125,5 +182,16 @@ describe('WpB2RateLimiter', () => {
     await expect(
       limiter.assertUnauthenticatedIp('198.51.100.10')
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
+    const verify = vi.fn(() => Promise.resolve('verified'));
+    await expect(
+      limiter.authenticateAttempt(
+        { ip: '198.51.100.10', identity: 'synthetic' },
+        verify
+      )
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+    await expect(
+      limiter.assertLookupAllowed('rlk_synthetic_001', '198.51.100.10')
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+    expect(verify).not.toHaveBeenCalled();
   });
 });

@@ -283,6 +283,16 @@ export function planBooking(
   assertUtcTimestamp(request.requestedAt, 'requestedAt');
   assertIdempotencyContext(request.idempotency, request.audit.actorId);
 
+  if (
+    (request.itemIds?.length ?? 0) > 5 ||
+    new Set([request.itemId, ...(request.itemIds ?? [])]).size > 5
+  ) {
+    throw new DomainError(
+      'INVALID_VALUE',
+      'At most five distinct services are allowed.'
+    );
+  }
+
   // The slot/request-id mismatch is specific to this write path (the caller
   // passed a slot that is not the one it named), so it stays here. The booking
   // rules themselves come from the shared assertions.

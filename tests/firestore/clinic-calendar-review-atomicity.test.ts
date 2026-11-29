@@ -21,7 +21,10 @@ import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/c
 import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
 import { rescheduleAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import { PATIENT_COLLECTIONS } from '../../apps/api/src/patients/patient-directory.js';
-import { ConflictError } from '../../apps/api/src/platform/errors/api-error.js';
+import {
+  ConflictError,
+  ServiceUnavailableError
+} from '../../apps/api/src/platform/errors/api-error.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -62,7 +65,8 @@ function reviewService(firestore: Firestore) {
       firestore,
       new FirestoreBookingRepository(firestore)
     ),
-    () => NOW
+    () => NOW,
+    () => undefined
   );
 }
 
@@ -126,6 +130,34 @@ async function wipe(): Promise<void> {
 }
 
 async function seed(): Promise<void> {
+  await db.collection('calendar_pilot_configuration').doc('active').set({
+    activeSourceId: 'calendar_source_synthetic',
+    version: 1,
+    expiresAt: '2030-01-01T00:00:00.000Z',
+    health: 'healthy',
+    inboundEnabled: true,
+    outboundEnabled: true,
+    synthetic: true
+  });
+  await db
+    .collection(BOOKING_COLLECTIONS.schedules)
+    .doc('current')
+    .set({
+      schemaVersion: 1,
+      publishedVersion: 1,
+      publishedAt: NOW,
+      schedule: {
+        timeZone: 'Asia/Taipei',
+        weeklyAvailability: [
+          {
+            weekday: 3,
+            intervals: [{ startLocalTime: '12:00', endLocalTime: '20:30' }]
+          }
+        ],
+        dateExceptions: [],
+        blockedTimes: { initial: [], follow_up: [] }
+      }
+    });
   await db.collection(BOOKING_COLLECTIONS.slots).doc(SLOT_FROM).set({
     kind: 'initial',
     startsAt: FROM_STARTS_AT,
@@ -252,6 +284,90 @@ afterAll(async () => {
 });
 
 describe('clinic Calendar review commits the whole decision or nothing (AUD-03)', () => {
+  it.each([
+    ['expired', { expiresAt: NOW }],
+    ['inbound disabled', { inboundEnabled: false }],
+    ['outbound disabled', { outboundEnabled: false }],
+    ['corrupt expiry', { expiresAt: 'not-a-time' }]
+  ] as const)(
+    'refuses a new decision with %s Calendar configuration',
+    async (_, update) => {
+      await db
+        .collection('calendar_pilot_configuration')
+        .doc('active')
+        .update(update);
+      const state = await snapshot();
+      await expect(
+        review(reviewService(db), 'accept', 'calendar_gate_0001')
+      ).rejects.toBeInstanceOf(ServiceUnavailableError);
+      expect(await snapshot()).toEqual(state);
+      expect(await writeCounts()).toEqual({
+        appointmentAudits: 0,
+        outboxJobs: 0,
+        candidateAudits: 0
+      });
+    }
+  );
+
+  it('refuses a stale source version but preserves an exact replay after expiry', async () => {
+    const config = db.collection('calendar_pilot_configuration').doc('active');
+    const service = reviewService(db);
+    await config.update({ version: 2 });
+    await expect(
+      review(service, 'accept', 'calendar_gate_stale_0001')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await config.update({ version: 1 });
+    const first = await review(service, 'accept', 'calendar_gate_replay_0001');
+    const state = await snapshot();
+    await config.update({ expiresAt: NOW });
+    await expect(
+      review(service, 'accept', 'calendar_gate_replay_0001')
+    ).resolves.toEqual(first);
+    expect(await snapshot()).toEqual(state);
+  });
+
+  it.each(['missing', 'unpublished'] as const)(
+    'does not approve a materialized slot when the published grid is %s',
+    async (kind) => {
+      const schedule = db
+        .collection(BOOKING_COLLECTIONS.schedules)
+        .doc('current');
+      if (kind === 'missing') await schedule.delete();
+      else await schedule.set({ schemaVersion: 1, publishedVersion: 0 });
+      const before = await snapshot();
+      const rejected = await review(
+        reviewService(db),
+        'accept',
+        'calendar_no_grid_0001'
+      );
+      expect(rejected?.candidate.status).toBe('conflict');
+      const after = await snapshot();
+      expect(after.appointment).toEqual(before.appointment);
+      expect(after.reservation).toEqual(before.reservation);
+      expect((await writeCounts()).appointmentAudits).toBe(0);
+    }
+  );
+
+  it('accepts a valid published-grid target before its occupancy document exists', async () => {
+    await db.collection(BOOKING_COLLECTIONS.slots).doc(SLOT_TO).delete();
+
+    const accepted = await review(
+      reviewService(db),
+      'accept',
+      'sparse_grid_0001'
+    );
+
+    expect(accepted?.candidate.status).toBe('accepted');
+    expect((await snapshot()).reservation).toEqual({
+      from: undefined,
+      to: APPOINTMENT_ID,
+      other: undefined
+    });
+    expect(
+      (await db.collection(BOOKING_COLLECTIONS.slots).doc(SLOT_TO).get()).data()
+    ).toMatchObject({ kind: 'initial', startsAt: TO_STARTS_AT });
+  });
+
   it('does not leave a moved appointment behind when a reject wins between the steps of an approval', async () => {
     const rival = reviewService(db);
     let rivalOutcome: unknown;
@@ -392,6 +508,25 @@ describe('clinic Calendar review replays the original result for the same key (A
       expectedVersion: 2
     });
     expect(replay).toEqual(first);
+    expect(await writeCounts()).toEqual(written);
+    expect(await snapshot()).toEqual(state);
+  });
+
+  it('refuses a fresh key and current version after acceptance, without any writes', async () => {
+    const service = reviewService(db);
+    const first = await review(service, 'accept', 'terminal_accept_0001');
+    const written = await writeCounts();
+    const state = await snapshot();
+
+    await expect(
+      review(service, 'reject', 'terminal_reject_0001', MANAGER, 2)
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      review(service, 'accept', 'terminal_accept_0002', MANAGER, 2)
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      review(service, 'accept', 'terminal_accept_0001')
+    ).resolves.toEqual(first);
     expect(await writeCounts()).toEqual(written);
     expect(await snapshot()).toEqual(state);
   });

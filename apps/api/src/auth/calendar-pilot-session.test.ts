@@ -251,6 +251,10 @@ describe('CAL-PILOT Hosting-forwarded session cookie contract', () => {
     await new CalendarPilotSessionController(
       sessions as CalendarPilotSessionService,
       {
+        authenticateAttempt: (
+          _input: unknown,
+          verify: () => Promise<unknown>
+        ) => verify(),
         assertUnauthenticatedIp: async () => {},
         assertIdentifiedWrite: async () => {}
       } as never

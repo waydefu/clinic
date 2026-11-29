@@ -42,6 +42,7 @@ import {
   INTERNAL_TEST_BOOKING_SETTINGS,
   type InternalTestBookingClock
 } from '../internal-test-booking/internal-test-booking.tokens.js';
+import { authenticateRequest } from '../auth/authentication-rate-limit.js';
 import { deriveClientIp } from '../platform/runtime/client-ip.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import {
@@ -110,7 +111,11 @@ export class AppointmentController {
     request: AuthenticatableRequest,
     write: boolean
   ): Promise<AuthenticationContext> {
-    const authentication = await this.authenticator.authenticate(request);
+    const authentication = await authenticateRequest(
+      this.rateLimiter,
+      request,
+      () => this.authenticator.authenticate(request)
+    );
     request.authentication = authentication;
     await this.rateLimiter.assertRequest({
       ip: deriveClientIp(request),

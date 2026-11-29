@@ -718,8 +718,6 @@ export class FirestoreBusinessRetentionRepository {
         patientId: '',
         actorRef: input.actorRef,
         at: input.now,
-        requestHash: sha256(input.query),
-        queryLength: input.query.length,
         result: { count: rows.length }
       });
     return { patients: rows };

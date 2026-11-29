@@ -39,52 +39,41 @@ const SRC = appt('src', '2030-01-01T02:00:00.000Z');
 const FU = (status: string, startsAt = '2030-01-08T02:00:00.000Z') =>
   appt('fu', startsAt, { bookingKind: 'follow_up', status });
 
-describe('online follow-up inference', () => {
-  it.each(['confirmed', 'arrived', 'cancellation_requested'])(
-    'a %s follow-up after the source counts as scheduled',
-    (status) => {
-      const state = applyOnlineStateLimits(build([SRC, FU(status)]));
-      expect(state.followUps[0].scheduledAppointmentId).toBe('fu');
-    }
-  );
+describe('authoritative online follow-up lineage', () => {
+  const render = (current?: boolean, scheduledAppointmentId?: string) =>
+    renderAppointments(
+      applyOnlineStateLimits({
+        ...initialState(),
+        ...build([SRC, FU('confirmed')]),
+        followUps: [
+          {
+            appointmentId: 'src',
+            status: 'required',
+            current,
+            scheduledAppointmentId
+          }
+        ],
+        session: {
+          permissions: [PERMISSIONS.MANAGE_FOLLOW_UP],
+          delegatable: []
+        }
+      }),
+      { status: 'all', kind: 'all', query: '' }
+    );
 
-  it.each(['completed', 'cancelled', 'no_show'])(
-    'a %s follow-up does not count',
-    (status) => {
-      const state = applyOnlineStateLimits(build([SRC, FU(status)]));
-      expect(state.followUps[0].scheduledAppointmentId).toBeUndefined();
+  it('never infers a live entitlement from historical or missing lineage', () => {
+    for (const current of [undefined, false]) {
+      const html = render(current);
+      expect(html).not.toContain('data-follow-up-pending');
+      expect(html).toContain('data-appointment-card="src"');
     }
-  );
-
-  it('ignores earlier, other-patient and initial bookings, and clears stale marks', () => {
-    const state = build([
-      SRC,
-      FU('confirmed', '2029-12-01T02:00:00.000Z'),
-      { ...FU('confirmed'), id: 'x', patientId: 'p2' },
-      { ...FU('confirmed'), id: 'y', bookingKind: 'initial' }
-    ]);
-    (state.followUps[0] as Row).scheduledAppointmentId = 'stale';
-    applyOnlineStateLimits(state);
-    expect(state.followUps[0]).not.toHaveProperty('scheduledAppointmentId');
   });
 
-  it('hides the source row once a follow-up is booked', () => {
-    const render = (rows: Row[]) =>
-      renderAppointments(
-        applyOnlineStateLimits({
-          ...initialState(),
-          ...build(rows),
-          session: {
-            permissions: [PERMISSIONS.MANAGE_FOLLOW_UP],
-            delegatable: []
-          }
-        }),
-        { status: 'all', kind: 'all', query: '' }
-      );
-    expect(render([SRC])).toContain('改為不需回診');
-    expect(render([SRC, FU('confirmed')])).not.toContain(
-      'data-follow-up-pending'
-    );
+  it('shows pending only for a current unscheduled entitlement', () => {
+    expect(render(true)).toContain('data-follow-up-pending="src"');
+    const scheduled = render(true, 'fu');
+    expect(scheduled).not.toContain('data-follow-up-pending');
+    expect(scheduled).toContain('data-appointment-card="src"');
   });
 });
 
@@ -113,21 +102,21 @@ describe('online state limits', () => {
 });
 
 describe('not-required prompt', () => {
-  it('only warns when an open follow-up exists', () => {
-    expect(notRequiredPrompt(build([SRC]), 'src')).not.toContain('回診預約');
-    const text = notRequiredPrompt(build([SRC, FU('confirmed')]), 'src');
+  it('warns only for the authoritative scheduled appointment', () => {
+    const input = build([SRC, FU('confirmed')]);
+    expect(notRequiredPrompt(input, 'src')).not.toContain('回診預約');
+    Object.assign(input.followUps[0], {
+      current: true,
+      scheduledAppointmentId: 'fu'
+    });
+    const text = notRequiredPrompt(input, 'src');
     expect(text).toContain(
       '這位患者還有一筆回診預約（01/08 10:00），請另外取消。'
     );
-    expect(text).not.toContain('取消這筆回診安排');
-  });
-
-  it('finds the nearest open follow-up', () => {
-    const state = build([
-      SRC,
-      FU('confirmed', '2030-02-01T02:00:00.000Z'),
-      { ...FU('confirmed'), id: 'near' }
-    ]);
-    expect(scheduledFollowUp(state, 'src')?.id).toBe('near');
+    expect(scheduledFollowUp(input, 'src')?.id).toBe('fu');
+    input.appointments.pop();
+    expect(notRequiredPrompt(input, 'src')).toContain(
+      '這位患者還有一筆回診預約，請另外取消。'
+    );
   });
 });

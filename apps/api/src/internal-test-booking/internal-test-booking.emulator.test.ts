@@ -23,6 +23,7 @@ import {
 } from '@nestjs/platform-fastify';
 
 import { INTERNAL_TEST_PRIVACY_POLICY_VERSION } from '@beauessence/contracts';
+import { LOOKUP_FAILURE_THRESHOLD } from '@beauessence/domain';
 
 import {
   CALENDAR_PILOT_COOKIE,
@@ -30,6 +31,7 @@ import {
 } from '../auth/calendar-pilot-session.js';
 import { ApiExceptionFilter } from '../platform/errors/api-exception.filter.js';
 import { ApiSafetyModule } from '../firestore/api-safety.module.js';
+import { RATE_LIMIT_COLLECTION } from '../firestore/rate-limit.repository.js';
 import { COLLECTIONS } from '../firestore/booking.repository.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
@@ -228,6 +230,7 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
   let db: Firestore;
   let nestApp: NestFastifyApplication | undefined;
   let fake: FakeAuth;
+  let sessions: CalendarPilotSessionService;
   let managerCookie: string;
   let managerCsrf: string;
   let managerSessionId: string;
@@ -261,26 +264,11 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       disabled: false,
       refreshTokensRevoked: false
     });
-    const sessions = new CalendarPilotSessionService(
+    sessions = new CalendarPilotSessionService(
       fake as unknown as Auth,
       db,
       process.env
     );
-    const instance = await NestFactory.create<NestFastifyApplication>(
-      composingModule(fake as unknown as Auth, sessions),
-      new FastifyAdapter({ logger: false }),
-      { logger: false }
-    );
-    instance.setGlobalPrefix('v1');
-    await instance.init();
-    await instance.getHttpAdapter().getInstance().ready();
-    nestApp = instance;
-    // Explicit synthetic trusted association for this injected SDK harness.
-    // Production has no UID association adapter and therefore fails closed.
-    Object.assign(instance.get('PatientDirectory'), {
-      readVerifiedPatientId: (uid: string) =>
-        Promise.resolve(uid === PATIENT_UID ? PATIENT_UID : undefined)
-    });
     const created = await sessions.create(fake.mintIdToken(MANAGER_UID));
     fake.linkSessionCookie(created.cookieValue, MANAGER_UID);
     managerCookie = `${CALENDAR_PILOT_COOKIE}=${created.cookieValue}`;
@@ -302,6 +290,35 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
   beforeEach(async () => {
     nowUtc = NOW;
     await wipeCollections(db);
+    await db
+      .collection('patients')
+      .doc(PATIENT_UID)
+      .set({ patientId: PATIENT_UID });
+    // These independent scenarios deliberately reuse the same synthetic
+    // credentials. Fresh limiter state needs both the durable emulator rows
+    // and a fresh Nest process-local burst limiter; never reset either during
+    // a scenario, including the logical restore performed inside a test.
+    await nestApp?.close();
+    nestApp = undefined;
+    const limiterRows = await db
+      .collection(RATE_LIMIT_COLLECTION)
+      .listDocuments();
+    await Promise.all(limiterRows.map((row) => row.delete()));
+    const instance = await NestFactory.create<NestFastifyApplication>(
+      composingModule(fake as unknown as Auth, sessions),
+      new FastifyAdapter({ logger: false }),
+      { logger: false }
+    );
+    instance.setGlobalPrefix('v1');
+    await instance.init();
+    await instance.getHttpAdapter().getInstance().ready();
+    nestApp = instance;
+    // Explicit synthetic trusted association for this injected SDK harness.
+    // Production has no UID association adapter and therefore fails closed.
+    Object.assign(instance.get('PatientDirectory'), {
+      readVerifiedPatientId: (uid: string) =>
+        Promise.resolve(uid === PATIENT_UID ? PATIENT_UID : undefined)
+    });
   });
 
   function requireHarness(): NestFastifyApplication {
@@ -327,6 +344,27 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       payload: CREATE_BODY
     });
     expect(unauthenticated.statusCode).toBe(401);
+  });
+
+  it('enforces the auth failure lock within one independent scenario', async () => {
+    const harness = requireHarness();
+    for (let attempt = 0; attempt < LOOKUP_FAILURE_THRESHOLD; attempt += 1) {
+      const denied = await harness.inject({
+        method: 'POST',
+        url: '/v1/schedule/publish',
+        headers: managerHeaders(false),
+        payload: PUBLISH_BODY
+      });
+      expect(denied.statusCode).toBe(401);
+    }
+    const locked = await harness.inject({
+      method: 'POST',
+      url: '/v1/schedule/publish',
+      headers: managerHeaders(),
+      payload: PUBLISH_BODY
+    });
+    expect(locked.statusCode).toBe(429);
+    expect(locked.headers['retry-after']).toMatch(/^\d+$/);
   });
 
   it.each(['missing', 'invalid'])(

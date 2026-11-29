@@ -2,6 +2,9 @@ import { glob, readFile } from 'node:fs/promises';
 import { sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+import { WEBKIT_SPECS } from './e2e-webkit-specs.mjs';
+
+export { WEBKIT_SPECS };
 
 // E2E 從單一 job 拆成六個之後，多了一個單一 job 不會有的失敗模式：**新增的 spec
 // 沒有被分進任何一組，於是不再執行，而 CI 仍然全綠**。漏跑的測試比紅叉危險，因為
@@ -55,8 +58,20 @@ export const E2E_GROUPS = {
   ]
 };
 
+export function browsersFor(
+  group,
+  groups = E2E_GROUPS,
+  webkitSpecs = WEBKIT_SPECS
+) {
+  const files = Object.hasOwn(groups, group) ? groups[group] : undefined;
+  if (files === undefined) return null;
+  return files.some((file) => webkitSpecs.includes(file))
+    ? ['chromium', 'webkit']
+    : ['chromium'];
+}
+
 export function filesFor(group, groups = E2E_GROUPS) {
-  const files = groups[group];
+  const files = Object.hasOwn(groups, group) ? groups[group] : undefined;
   if (files === undefined) return null;
   return files.map((file) => `${SPEC_DIRECTORY}/${file}`);
 }
@@ -85,7 +100,8 @@ export function matrixGroupsIn(workflowText) {
 export function reviewGroups({
   specFiles,
   groups = E2E_GROUPS,
-  matrixGroups
+  matrixGroups,
+  webkitSpecs = groups === E2E_GROUPS ? WEBKIT_SPECS : []
 } = {}) {
   const failures = [];
   const assigned = new Map();
@@ -98,6 +114,12 @@ export function reviewGroups({
       else
         failures.push(`Spec is in two groups (${owner} and ${group}): ${path}`);
     }
+
+  for (const spec of webkitSpecs) {
+    const path = `${SPEC_DIRECTORY}/${spec}`;
+    if (!assigned.has(path))
+      failures.push(`WebKit spec belongs to no E2E group: ${path}`);
+  }
 
   const present = new Set(specFiles);
 
@@ -131,12 +153,17 @@ export function reviewGroups({
 }
 
 async function main() {
-  // `--files <group>`：workflow 用這個取得該組的 spec 路徑。
-  const requested = process.argv.indexOf('--files');
+  // workflow 用 --files 取得該組的 spec 路徑，--browsers 取得所需引擎。
+  const requested = process.argv.findIndex(
+    (argument) => argument === '--files' || argument === '--browsers'
+  );
   if (requested !== -1) {
     const group = process.argv[requested + 1];
-    const files = filesFor(group);
-    if (files === null) {
+    const values =
+      process.argv[requested] === '--browsers'
+        ? browsersFor(group)
+        : filesFor(group);
+    if (values === null) {
       console.error(
         `Unknown E2E group: ${group}. Known groups: ${Object.keys(
           E2E_GROUPS
@@ -145,7 +172,7 @@ async function main() {
       process.exitCode = 1;
       return;
     }
-    console.log(files.join(' '));
+    console.log(values.join(' '));
     return;
   }
 

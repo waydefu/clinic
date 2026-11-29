@@ -18,6 +18,10 @@ import {
   type CalendarPilotSessionService
 } from './calendar-pilot-session.js';
 import type { AuthenticatableRequest } from '../appointments/appointment.controller.js';
+import {
+  authenticateRequest,
+  opaqueAuthenticationIdentity
+} from './authentication-rate-limit.js';
 import { deriveClientIp } from '../platform/runtime/client-ip.js';
 import {
   WP_B2_RATE_LIMITER,
@@ -73,14 +77,31 @@ export class CalendarPilotSessionController {
   @Get('me')
   public async me(
     @Headers('cookie') cookie: string | undefined,
-    @Headers('x-csrf-token') csrf: string | undefined
+    @Headers('x-csrf-token') csrf: string | undefined,
+    @Req() request: AuthenticatableRequest
   ) {
-    const value = readCalendarPilotSessionCookie(cookie);
-    if (value === undefined || csrf === undefined)
-      throw new AuthenticationRequiredError();
-    const context = await this.sessions.authenticate(value);
-    await this.sessions.assertCsrf(context.sessionId, csrf);
-    return { actorId: context.actorId, actorRole: context.actorRole };
+    return authenticateRequest(
+      this.rateLimiter,
+      request,
+      async () => {
+        if (
+          request.headers['authorization'] !== undefined ||
+          request.headers['x-return-session'] !== undefined
+        )
+          throw new AuthenticationRequiredError();
+        const value = readCalendarPilotSessionCookie(cookie);
+        if (value === undefined || csrf === undefined)
+          throw new AuthenticationRequiredError();
+        const context = await this.sessions.authenticate(value);
+        await this.sessions.assertCsrf(context.sessionId, csrf);
+        request.authentication = {
+          actorId: context.actorId,
+          actorRole: context.actorRole
+        };
+        return request.authentication;
+      },
+      { requiresCredential: true }
+    );
   }
 
   @Post()
@@ -98,11 +119,20 @@ export class CalendarPilotSessionController {
     } catch {
       previousCookie = undefined;
     }
-    const session = await this.sessions.create(
-      SessionRequestSchema.parse(body).idToken,
-      undefined,
-      (actorId) => this.rateLimiter.assertIdentifiedWrite(actorId),
-      previousCookie
+    const idToken = SessionRequestSchema.parse(body).idToken;
+    const session = await this.rateLimiter.authenticateAttempt(
+      {
+        ip: deriveClientIp(request),
+        identity: opaqueAuthenticationIdentity('bearer', idToken),
+        ipAlreadyCounted: true
+      },
+      () =>
+        this.sessions.create(
+          idToken,
+          undefined,
+          (actorId) => this.rateLimiter.assertIdentifiedWrite(actorId),
+          previousCookie
+        )
     );
     reply.header(
       'Set-Cookie',

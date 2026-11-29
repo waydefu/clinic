@@ -122,7 +122,13 @@ function harnessModule(store: FirestoreDeniedAccessAuditStore) {
       // 稽核寫入，因此明確給一個全部放行的合成 limiter；配額本身由限流測試驗證。
       {
         provide: WP_B2_RATE_LIMITER,
-        useValue: { assertRequest: () => Promise.resolve() }
+        useValue: {
+          authenticateAttempt: (
+            _input: unknown,
+            verify: () => Promise<unknown>
+          ) => verify(),
+          assertRequest: () => Promise.resolve()
+        }
       }
     ]
   })

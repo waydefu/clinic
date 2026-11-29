@@ -336,6 +336,18 @@ describe('download limits', () => {
     );
     expect(
       (await repository.get(job.exportId, at(7 * 24 * HOUR)))?.status
+    ).toBe('purge_pending');
+    await expect(
+      repository.download(job.exportId, ACTOR, at(7 * 24 * HOUR))
+    ).rejects.toBeInstanceOf(ConflictError);
+    const chunks = await db
+      .collection(EXPORT_COLLECTIONS.chunks)
+      .where('exportId', '==', job.exportId)
+      .get();
+    expect(chunks.size).toBeGreaterThan(0);
+    await Promise.all(chunks.docs.map((chunk) => chunk.ref.delete()));
+    expect(
+      (await repository.get(job.exportId, at(7 * 24 * HOUR)))?.status
     ).toBe('purged');
   });
 

@@ -1,13 +1,20 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { ReviewCalendarCandidateResponseSchema } from '@beauessence/contracts';
+import {
+  CalendarPilotSourceConfigurationSchema,
+  ReviewCalendarCandidateResponseSchema
+} from '@beauessence/contracts';
 import type {
   CalendarChangeCandidate,
   ReviewCalendarCandidateResponse
 } from '@beauessence/contracts';
 import {
   calendarEventIdForAppointment,
+  internalTestSlotGeneration,
+  parsePublishedScheduleSnapshot,
   parseSlotSnapshot,
+  planSlots,
+  resolvePublishedSlot,
   type BookingKind,
   type SlotSnapshot
 } from '@beauessence/domain';
@@ -28,7 +35,10 @@ import {
   type FirestoreBookingRepository
 } from './booking.repository.js';
 import { parsePilotIdempotencyRecord } from './calendar-pilot.repository.js';
-import { ConflictError } from '../platform/errors/api-error.js';
+import {
+  ConflictError,
+  ServiceUnavailableError
+} from '../platform/errors/api-error.js';
 
 const CANDIDATES = 'calendar_pilot_candidates';
 const AUDITS = 'calendar_pilot_audit_events';
@@ -124,7 +134,7 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
         readAppointment: (appointmentId) =>
           this.bookings.readWithin(transaction, appointmentId),
         findSlot: (startsAt, bookingKind) =>
-          this.findSlot(transaction, startsAt, bookingKind),
+          this.findSlot(transaction, startsAt, bookingKind, command.occurredAt),
         replay: async () => {
           const document = await transaction.get(idempotencyRef);
           if (!document.exists) return undefined;
@@ -138,6 +148,27 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
       });
       if (decision.kind === 'defer') return undefined;
       if (decision.kind === 'replay') return decision.response;
+
+      // C1 has its own approved Calendar window, persisted independently of
+      // the historical CAL-PILOT staging project. Check that live authority
+      // in this transaction (not a hard-coded staging expiry), before writes.
+      const configuration = await transaction.get(
+        this.db.collection('calendar_pilot_configuration').doc('active')
+      );
+      const data = configuration.data();
+      const parsed = CalendarPilotSourceConfigurationSchema.safeParse(data);
+      if (
+        !parsed.success ||
+        data?.['inboundEnabled'] !== true ||
+        data?.['outboundEnabled'] !== true ||
+        Date.parse(command.occurredAt) >= Date.parse(parsed.data.expiresAt)
+      )
+        throw new ServiceUnavailableError();
+      if (
+        stored.sourceVersion !== parsed.data.version ||
+        stored.sourceId !== parsed.data.activeSourceId
+      )
+        throw new ConflictError();
 
       // The appointment change reads what it needs and then writes. Every read
       // the decision made is already done, so it must run before the writes
@@ -206,21 +237,31 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
   private async findSlot(
     transaction: Transaction,
     startsAt: string,
-    bookingKind: BookingKind
+    bookingKind: BookingKind,
+    requestedAt: string
   ): Promise<SlotSnapshot | undefined> {
-    const snapshot = await transaction.get(
-      this.db
-        .collection(COLLECTIONS.slots)
-        .where('startsAt', '==', startsAt)
-        .where('kind', '==', bookingKind)
-        .limit(1)
+    const scheduleDocument = await transaction.get(
+      this.db.collection(COLLECTIONS.schedules).doc('current')
     );
-    if (snapshot.empty) return undefined;
-    const document = snapshot.docs[0]!;
-    try {
-      return parseSlotSnapshot(document.id, document.data());
-    } catch {
-      return undefined;
-    }
+    // Occupancy rows alone are never authority for a clinic review. A
+    // missing/unpublished grid cannot authorize a new booking target.
+    if (!scheduleDocument.exists) return undefined;
+    const { schedule } = parsePublishedScheduleSnapshot(
+      scheduleDocument.data()
+    );
+    if (schedule === null) return undefined;
+    const target = planSlots(
+      schedule,
+      [],
+      internalTestSlotGeneration(requestedAt)
+    ).find((slot) => slot.startsAt === startsAt && slot.kind === bookingKind);
+    if (target === undefined) return undefined;
+    const document = await transaction.get(
+      this.db.collection(COLLECTIONS.slots).doc(target.id)
+    );
+    const existing = document.exists
+      ? parseSlotSnapshot(document.id, document.data())
+      : undefined;
+    return resolvePublishedSlot(schedule, target.id, existing, requestedAt);
   }
 }

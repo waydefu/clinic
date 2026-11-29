@@ -304,6 +304,8 @@ describe('SOL29 session proof and allowlist regressions', () => {
       ) => b.service.create(token, NOW, beforeIssue)
     };
     const limits = {
+      authenticateAttempt: (_input: unknown, verify: () => Promise<unknown>) =>
+        verify(),
       assertUnauthenticatedIp: vi.fn(async () => {}),
       assertIdentifiedWrite: vi.fn(async (_uid: string) => {})
     };

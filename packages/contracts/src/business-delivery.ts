@@ -185,6 +185,7 @@ export const BusinessExportStatusSchema = z.enum([
   'exhausted',
   'expired',
   'revoked',
+  'purge_pending',
   'purged'
 ]);
 

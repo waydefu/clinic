@@ -22,7 +22,13 @@ type ListedSlot = {
 
 type ContractBooking = {
   appointmentId: string;
-  status: 'confirmed' | 'arrived' | 'cancelled' | 'completed' | 'no_show';
+  status:
+    | 'confirmed'
+    | 'arrived'
+    | 'cancelled'
+    | 'completed'
+    | 'no_show'
+    | 'cancellation_requested';
   startsAt: string;
   endsAt?: string;
   bookingKind?: 'initial' | 'follow_up';
@@ -31,6 +37,8 @@ type ContractBooking = {
   followUp?: {
     decision: 'required' | 'not_required';
     dueAt: string | null;
+    current?: boolean;
+    scheduledAppointmentId?: string;
   };
   patientNote?: string;
   identityReviewRequired?: boolean;
@@ -81,10 +89,14 @@ type PublishStub =
       schedule: Record<string, unknown>;
     };
 
-type ReturnLookupStub = {
-  outcome: 'schedule';
-  sessionId: string;
-};
+type ReturnLookupStub =
+  | { outcome: 'schedule'; sessionId: string }
+  | {
+      outcome: 'existing';
+      sessionId: string;
+      appointmentId: string;
+      startsAt: string;
+    };
 
 const MUTATION_ROUTES: Array<{ kind: MutationKind; pattern: RegExp }> = [
   { kind: 'cancel', pattern: /^\/v1\/bookings\/[^/]+\/cancel$/ },
@@ -294,6 +306,13 @@ async function stubV1(
             cancel: { status: 'cancelled' },
             completeWithoutCard: { status: 'completed', nhiCardMissing: true },
             notes: { noteTags: detail.noteTags, noteText: detail.noteText },
+            followUp: {
+              followUp: {
+                decision: detail.decision,
+                dueAt: detail.dueAt ?? null,
+                current: detail.decision === 'required'
+              }
+            },
             reschedule: { startsAt: detail.startsAt, slotId: body.targetSlotId }
           };
         if (row !== undefined) Object.assign(row, effects[matched.kind]);
@@ -1905,10 +1924,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-lookup-birth-month').fill('01');
     await page.locator('#booking-lookup-birth-day').fill('15');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
-    await expect(page.locator('#booking-lookup-status')).toContainText(
+    await expect(page.locator('#patient-status')).toContainText(
       '已確認回診身分'
     );
-    await page.locator('#booking-management-close').click();
+    await expect(page.locator('#booking-management-dialog')).toBeHidden();
 
     await expect(page.locator('#slot-choice-description')).toContainText(
       '回診開放每小時 15 分與 45 分'
@@ -1961,11 +1980,21 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-lookup-birth-month').fill('01');
     await page.locator('#booking-lookup-birth-day').fill('15');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
-    await expect(page.locator('#booking-lookup-status')).toContainText(
+    await expect(page.locator('#patient-status')).toContainText(
       '已確認回診身分'
     );
-    await page.locator('#booking-management-close').click();
+    await expect(page.locator('#booking-management-dialog')).toBeHidden();
+    await expect(page.locator('#slot-choice-heading')).toBeFocused();
     await page.locator('[data-patient-slot="slot_follow_up_open"]').click();
+    await expect(page.locator('#booking-confirmation-summary')).toContainText(
+      '一森渼診所'
+    );
+    await expect(page.locator('#booking-confirmation-summary')).toContainText(
+      'Asia/Taipei'
+    );
+    await expect(page.locator('#booking-contact-summary')).toContainText(
+      '已確認回診身分'
+    );
     await expect(page.locator('#patient-identity-section')).toBeHidden();
     await expect(page.locator('#patient-name')).toBeHidden();
     await expect(page.locator('#patient-phone')).toBeHidden();
@@ -1983,6 +2012,104 @@ test.describe('internal-test booking occupancy overlay', () => {
     expect(posted.createHeaders?.['x-return-session']).toBe(
       'return_session_test_001'
     );
+  });
+
+  for (const [actualStatus, statusText, canCancel] of [
+    ['arrived', '已到診', false],
+    ['cancellation_requested', '取消處理中', true]
+  ] as const) {
+    test(`existing return booking displays ${actualStatus} from verified details`, async ({
+      page
+    }) => {
+      const startsAt = upcomingIso(48);
+      const appointmentId = 'synthetic_existing_001';
+      const posted = await stubV1(
+        page,
+        { slots: [] },
+        'closed',
+        {},
+        {
+          returnLookup: {
+            outcome: 'existing',
+            appointmentId,
+            startsAt,
+            sessionId: 'synthetic_return_001'
+          },
+          getBooking: {
+            appointmentId,
+            startsAt,
+            bookingKind: 'follow_up',
+            slotId: 'synthetic_slot_001',
+            status: actualStatus
+          }
+        }
+      );
+      const headers: Record<string, string>[] = [];
+      await page.route(
+        '**/v1/bookings/synthetic_existing_001',
+        async (route) => {
+          headers.push(route.request().headers());
+          await route.fallback();
+        }
+      );
+      await page.goto('/booking?internalTestBooking=1');
+      await page.locator('[data-booking-type="follow_up"]').click();
+      await page.locator('#booking-lookup-phone').fill('0912000001');
+      await page.locator('#booking-lookup-birth-month').fill('01');
+      await page.locator('#booking-lookup-birth-day').fill('15');
+      await page.locator('#booking-lookup-form button[type="submit"]').click();
+      await expect(page.locator('.booking-lookup-card')).toContainText(
+        statusText
+      );
+      expect(posted.query.path).toBe('/v1/bookings/synthetic_existing_001');
+      expect(headers[0]?.['x-return-session']).toBe('synthetic_return_001');
+      await expect(page.locator('[data-managed-cancel]')).toHaveCount(
+        canCancel ? 1 : 0
+      );
+      await page.locator('#booking-lookup-birth-day').fill('');
+      await page.locator('#booking-lookup-form button[type="submit"]').click();
+      await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
+      expect(
+        await page.evaluate(() => sessionStorage.getItem('itrs'))
+      ).toBeNull();
+    });
+  }
+
+  test('an expired return session does not prevent anonymous booking', async ({
+    page
+  }) => {
+    await stubV1(
+      page,
+      {
+        slots: [
+          {
+            slotId: 'synthetic_initial_001',
+            kind: 'initial',
+            startsAt: upcomingIso(48),
+            available: true
+          }
+        ]
+      },
+      'closed',
+      {},
+      { readFailures: { bookings: 401 } }
+    );
+    await page.addInitScript(() =>
+      sessionStorage.setItem('itrs', 'synthetic_expired_001')
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await expect(page.locator('#patient-status')).toContainText(
+      '回診身分確認已過期'
+    );
+    expect(
+      await page.evaluate(() => sessionStorage.getItem('itrs'))
+    ).toBeNull();
+    await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
+    await expect(page.locator('[data-booking-type="follow_up"]')).toBeEnabled();
+    await openPatientSlotStep(page);
+    await expect(
+      page.locator('[data-patient-slot="synthetic_initial_001"]')
+    ).toBeVisible();
   });
 
   test('restart after return booking isolates the next initial intake', async ({
@@ -2023,10 +2150,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-lookup-birth-month').fill('01');
     await page.locator('#booking-lookup-birth-day').fill('15');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
-    await expect(page.locator('#booking-lookup-status')).toContainText(
+    await expect(page.locator('#patient-status')).toContainText(
       '已確認回診身分'
     );
-    await page.locator('#booking-management-close').click();
+    await expect(page.locator('#booking-management-dialog')).toBeHidden();
     await page.locator('[data-patient-slot="slot_return_001"]').click();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#booking-result')).toContainText(
@@ -2075,7 +2202,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-lookup-birth-month').fill('01');
     await page.locator('#booking-lookup-birth-day').fill('15');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
-    await expect(page.locator('#booking-lookup-status')).toContainText(
+    await expect(page.locator('#patient-status')).toContainText(
       '已確認回診身分'
     );
     expect(await page.evaluate(() => sessionStorage.getItem('itrs'))).toBe(
@@ -2476,7 +2603,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     ).toHaveCount(0);
   });
 
-  test('online follow-up row disappears once a follow-up is booked', async ({
+  test('online follow-up history stays visible once a follow-up is booked', async ({
     page
   }) => {
     const source = {
@@ -2487,7 +2614,13 @@ test.describe('internal-test booking occupancy overlay', () => {
       bookingKind: 'initial' as const,
       slotId: 'slot_src',
       patientId: 'patient_opaque_fu_001',
-      followUp: { decision: 'required' as const, dueAt: null }
+      followUp: {
+        decision: 'required' as const,
+        dueAt: null,
+        current: true,
+        scheduledAppointmentId: 'appointment_online_fu_002' as
+          string | undefined
+      }
     };
     const followUp = {
       appointmentId: 'appointment_online_fu_002',
@@ -2519,8 +2652,12 @@ test.describe('internal-test booking occupancy overlay', () => {
     ).toBeVisible();
     await expect(page.locator('[data-follow-up-pending]')).toHaveCount(0);
 
-    // 回診預約不在了（例如已取消）：來源列回來，按鈕與確認框改說「改為不需回診」。
+    await expect(
+      page.locator(`[data-appointment-card="${source.appointmentId}"]`)
+    ).toBeVisible();
+    // 回診預約不在了（例如已取消）：來源列回到待安排，按鈕與確認框改說「改為不需回診」。
     listed.pop();
+    source.followUp.scheduledAppointmentId = undefined;
     // 篩選下拉還有焦點時，同步機制會暫不重畫（避免洗掉輸入）；先離開焦點再重讀。
     await page.evaluate(() => {
       (document.activeElement as HTMLElement | null)?.blur();

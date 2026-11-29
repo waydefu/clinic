@@ -21,6 +21,7 @@ import {
   INTERNAL_TEST_BOOKING_SETTINGS,
   type InternalTestBookingClock
 } from './internal-test-booking.tokens.js';
+import { authenticateRequest } from '../auth/authentication-rate-limit.js';
 import { deriveClientIp } from '../platform/runtime/client-ip.js';
 import {
   WP_B2_RATE_LIMITER,
@@ -52,15 +53,16 @@ export class ReturnLookupController {
       this.internalTestSettings
     );
     const ip = deriveClientIp(request);
-    const authentication = await this.authenticator
-      .authenticate(request)
-      .catch(() => undefined);
-    const actorId = authentication?.actorId;
-    await this.rateLimiter.assertRequest(
-      actorId === undefined
-        ? { ip, write: false }
-        : { ip, actorId, write: false }
+    // Every lookup is an IP-counted read, so consume its quota before any
+    // credential provider work, even for a subsequently denied credential.
+    await this.rateLimiter.assertUnauthenticatedIp(ip);
+    const authentication = await authenticateRequest(
+      this.rateLimiter,
+      request,
+      () => this.authenticator.authenticate(request),
+      { ipAlreadyCounted: true }
     );
+    request.authentication = authentication;
     return admitResponse(
       ReturnLookupResponseSchema,
       await this.appointments.lookupReturn(

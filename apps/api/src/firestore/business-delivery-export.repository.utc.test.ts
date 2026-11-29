@@ -58,6 +58,7 @@ describe('export status UTC consumption', () => {
   it('does not interpret unused expiry after revocation or purge', () => {
     const job = { ...JOB, downloadExpiresAt: 'not-a-timestamp' };
     expect(exportStatus({ ...job, revokedAt: NOW }, NOW)).toBe('revoked');
-    expect(exportStatus(job, '2030-10-27T00:00:00.000Z')).toBe('purged');
+    expect(exportStatus(job, '2030-10-27T00:00:00.000Z')).toBe('purge_pending');
+    expect(exportStatus(job, '2030-10-27T00:00:00.000Z', true)).toBe('purged');
   });
 });

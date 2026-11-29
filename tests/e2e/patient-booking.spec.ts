@@ -501,9 +501,23 @@ test.describe('患者線上預約', () => {
     expect(await page.evaluate(() => (window as any).__patientSaveCalls)).toBe(
       1
     );
-    expect(requests, '建立與取消只能使用瀏覽器內的 synthetic store').toEqual(
-      []
-    );
+    // The result lazily imports exactly one same-origin static asset. It is
+    // not a booking request and carries no patient fields. Keep denying every
+    // API, mutation, external origin, query string or other network request.
+    expect(
+      requests.filter(({ method, url }) => {
+        const target = new URL(url);
+        return !(
+          method === 'GET' &&
+          target.origin === origin &&
+          target.search === '' &&
+          /^\/modules\/calendar-export(?:\.[a-f0-9]+)?\.js$/.test(
+            target.pathname
+          )
+        );
+      }),
+      '建立與取消只能使用瀏覽器內的 synthetic store'
+    ).toEqual([]);
   });
 
   test('同一時段的第二筆預約在寫入前被拒絕', async ({ page }) => {
@@ -693,6 +707,13 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('.booking-lookup-card')).toContainText(
       '預約成立'
     );
+    // A failed new lookup must never leave the former person's card/actions.
+    await page.locator('#booking-lookup-birth-day').fill('');
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
+    await expect(page.locator('#booking-lookup-status')).toHaveText(
+      '查無符合的可管理預約。'
+    );
   });
 
   test('自助改期占用新時段並釋出原時段', async ({ page }) => {
@@ -866,6 +887,12 @@ test.describe('患者線上預約', () => {
       '預約已取消'
     );
     await expect(page.locator('#booking-complete-reminder')).toBeHidden();
+    await expect(page.locator('#add-to-calendar')).toBeHidden();
+    await expect(page.locator('#add-to-calendar')).toBeDisabled();
+    await expect(page.locator('#add-to-google-calendar')).toBeHidden();
+    expect(
+      await page.locator('#add-to-google-calendar').getAttribute('href')
+    ).toBeNull();
   });
 
   // P1b：回診狀態自 2026-07-27 起顯示在按鈕**外**。留在按鈕裡的話，這段會變的

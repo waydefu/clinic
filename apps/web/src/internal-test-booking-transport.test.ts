@@ -762,7 +762,7 @@ describe('createInternalTestBookingTransport', () => {
     expect(consumeNoteSaveFailure()).toBe(false);
   });
 
-  it('merges server follow-up decisions into the local list', () => {
+  it('uses only server follow-up decisions and authoritative lineage', () => {
     const merged = mergeServerFollowUps(
       [
         { appointmentId: 'appointment_a', status: 'required', tags: ['x'] },
@@ -775,7 +775,9 @@ describe('createInternalTestBookingTransport', () => {
           followUp: {
             decision: 'required',
             dueAt: '2030-01-02T04:15:00.000Z',
-            recordedByRole: 'manager'
+            recordedByRole: 'manager',
+            current: true,
+            scheduledAppointmentId: 'appointment_fu'
           }
         },
         {
@@ -785,23 +787,23 @@ describe('createInternalTestBookingTransport', () => {
         { appointmentId: 'appointment_c' }
       ]
     );
-    expect(merged).toHaveLength(3);
+    expect(merged).toHaveLength(2);
     expect(merged[0]).toMatchObject({
       appointmentId: 'appointment_a',
       status: 'required',
-      tags: ['x'],
+      current: true,
+      scheduledAppointmentId: 'appointment_fu',
       dueDate: '2030-01-02',
       dueTime: '12:15',
       followUpRecordedByRole: 'manager'
     });
+    expect(merged[0]).not.toHaveProperty('tags');
     expect(merged[1]).toMatchObject({
-      appointmentId: 'appointment_local_only'
-    });
-    expect(merged[2]).toMatchObject({
       appointmentId: 'appointment_b',
-      status: 'not_required'
+      status: 'not_required',
+      current: false
     });
-    expect(merged[2]).not.toHaveProperty('dueDate');
+    expect(merged[1]).not.toHaveProperty('dueDate');
   });
 
   it('queries by appointment id without a body', async () => {
@@ -1079,7 +1081,7 @@ describe('createInternalTestBookingTransport', () => {
   describe('public /booking page /state', () => {
     afterEach(() => vi.unstubAllGlobals());
 
-    function publicSetup(returnSession?: string) {
+    function publicSetup(returnSession?: string, status = 401) {
       const memory = new Map<string, string>();
       if (returnSession !== undefined) memory.set('itrs', returnSession);
       vi.stubGlobal('location', { pathname: '/booking' });
@@ -1089,35 +1091,43 @@ describe('createInternalTestBookingTransport', () => {
         removeItem: (key: string) => memory.delete(key)
       });
       const reads: string[] = [];
-      const fetchImpl = vi.fn((url: string) => {
-        reads.push(url);
-        if (url.startsWith('/v1/bookings'))
-          return Promise.resolve({
-            ok: false,
-            status: 401,
-            json: () => Promise.resolve({ error: { code: 'UNAUTHENTICATED' } })
-          });
-        if (url === '/v1/schedule')
+      const fetchImpl = vi.fn(
+        (url: string, _init?: { headers?: Record<string, string> }) => {
+          reads.push(url);
+          if (url.startsWith('/v1/bookings'))
+            return Promise.resolve({
+              ok: false,
+              status,
+              json: () =>
+                Promise.resolve({
+                  error: {
+                    code:
+                      status === 401 ? 'UNAUTHENTICATED' : 'SERVICE_UNAVAILABLE'
+                  }
+                })
+            });
+          if (url === '/v1/schedule')
+            return Promise.resolve({
+              ok: true,
+              json: () =>
+                Promise.resolve({
+                  publishedVersion: 1,
+                  publishedAt: '2030-01-01T00:00:00.000Z',
+                  schedule: initialState().schedule
+                })
+            });
           return Promise.resolve({
             ok: true,
-            json: () =>
-              Promise.resolve({
-                publishedVersion: 1,
-                publishedAt: '2030-01-01T00:00:00.000Z',
-                schedule: initialState().schedule
-              })
+            json: () => Promise.resolve({ slots: [] })
           });
-        return Promise.resolve({
-          ok: true,
-          json: () => Promise.resolve({ slots: [] })
-        });
-      });
+        }
+      );
       const transport = createInternalTestBookingTransport({
         local: vi.fn(() => Promise.resolve({ version: 8, slots: [] })),
         toError: httpTransportError,
         fetchImpl
       });
-      return { reads, transport };
+      return { reads, transport, memory, fetchImpl };
     }
 
     it('loads /state without GET /v1/bookings when there is no return session', async () => {
@@ -1128,12 +1138,32 @@ describe('createInternalTestBookingTransport', () => {
       expect(reads).toEqual(['/v1/slots', '/v1/schedule']);
     });
 
-    it('still rejects a bookings 401 on /state once a return session exists', async () => {
-      const { reads, transport } = publicSetup('synthetic_return_001');
-      await expect(transport('/state')).rejects.toMatchObject({
-        code: 'UNAUTHENTICATED'
+    it('authenticates both ranges and recovers anonymous availability on expiry', async () => {
+      const { reads, transport, memory, fetchImpl } = publicSetup(
+        'synthetic_return_001'
+      );
+      await expect(transport('/state')).resolves.toMatchObject({
+        appointments: [],
+        returnSessionExpired: true
       });
       expect(reads).toContain(UPCOMING);
+      expect(memory.has('itrs')).toBe(false);
+      for (const [url, init] of fetchImpl.mock.calls) {
+        if (url.startsWith('/v1/bookings?'))
+          expect(init?.headers).toHaveProperty(
+            'x-return-session',
+            'synthetic_return_001'
+          );
+        else expect(init?.headers).not.toHaveProperty('x-return-session');
+      }
+    });
+
+    it('does not mistake a service outage for an expired session', async () => {
+      const { transport, memory } = publicSetup('synthetic_return_001', 503);
+      await expect(transport('/state')).rejects.toMatchObject({
+        code: 'SERVICE_UNAVAILABLE'
+      });
+      expect(memory.has('itrs')).toBe(true);
     });
   });
 

@@ -181,7 +181,9 @@ beforeAll(() => {
     `booking-patient-archived-${Date.now()}`
   );
   db = getFirestore(app);
-  bookings = new FirestoreBookingRepository(db);
+  bookings = new FirestoreBookingRepository(db, {
+    syntheticUnpublishedSlots: true
+  });
   retention = new FirestoreBusinessRetentionRepository(db);
   directory = new FirestorePatientDirectory(db);
 });
@@ -283,7 +285,7 @@ describe('booking create against an archived patient (AUD-07, partial)', () => {
     }
   });
 
-  it('keeps booking for a patient that has no patient record (legacy fixtures)', async () => {
+  it('rejects a booking whose patient record does not exist', async () => {
     await expect(
       bookings.reserve(
         bookingRequest({
@@ -292,7 +294,16 @@ describe('booking create against an archived patient (AUD-07, partial)', () => {
           idempotencyKey: 'idem_arch_book_4'
         })
       )
-    ).resolves.toMatchObject({ replayed: false });
+    ).rejects.toMatchObject({ code: 'APPOINTMENT_NOT_FOUND' });
+    for (const collection of [
+      COLLECTIONS.appointments,
+      COLLECTIONS.auditEvents,
+      COLLECTIONS.outboxJobs,
+      COLLECTIONS.patientBookingGuards,
+      COLLECTIONS.idempotencyKeys
+    ]) {
+      expect((await db.collection(collection).get()).empty).toBe(true);
+    }
   });
 
   it('replays an already committed booking even after the patient is archived', async () => {
@@ -778,6 +789,10 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
   });
 
   it('keeps rescheduling for a patient that has no patient record (legacy fixtures)', async () => {
+    const patient = db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc('patient_without_record');
+    await patient.set({ patientId: patient.id });
     await bookings.reserve(
       bookingRequest({
         patientId: 'patient_without_record',
@@ -785,6 +800,7 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
         idempotencyKey: 'idem_appointment_arch_move_6'
       })
     );
+    await patient.delete();
 
     await expect(
       bookings.reschedule(

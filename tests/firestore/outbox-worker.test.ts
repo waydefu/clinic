@@ -28,6 +28,7 @@ import type { CalendarTitleSource } from '../../apps/worker/src/calendar-title-s
 import {
   APPOINTMENTS_COLLECTION,
   FOLLOW_UPS_COLLECTION,
+  FOLLOW_UP_STATE_COLLECTION,
   OUTBOX_COLLECTION,
   OutboxProcessor
 } from '../../apps/worker/src/outbox-processor.js';
@@ -60,7 +61,8 @@ async function wipe(): Promise<void> {
   for (const collection of [
     OUTBOX_COLLECTION,
     APPOINTMENTS_COLLECTION,
-    FOLLOW_UPS_COLLECTION
+    FOLLOW_UPS_COLLECTION,
+    FOLLOW_UP_STATE_COLLECTION
   ]) {
     const documents = await db.collection(collection).listDocuments();
     await Promise.all(documents.map((document) => document.delete()));
@@ -77,14 +79,26 @@ async function seedFollowUpDecision(
   dueAt: string | null,
   appointmentId = 'appointment_001'
 ): Promise<void> {
-  await db.collection(FOLLOW_UPS_COLLECTION).doc(appointmentId).set({
+  const source = await db
+    .collection(APPOINTMENTS_COLLECTION)
+    .doc(appointmentId)
+    .get();
+  const patientId =
+    (source.data()?.['patientId'] as string | undefined) ?? 'patient_001';
+  const batch = db.batch();
+  batch.set(db.collection(FOLLOW_UPS_COLLECTION).doc(appointmentId), {
     schemaVersion: 1,
     appointmentId,
-    patientId: 'patient_001',
+    patientId,
     decision,
     dueAt,
     decidedAt: NOW
   });
+  batch.set(db.collection(FOLLOW_UP_STATE_COLLECTION).doc(patientId), {
+    required: decision === 'required',
+    sourceAppointmentId: appointmentId
+  });
+  await batch.commit();
 }
 
 // 種子鍵一律走與正式路徑相同的產生器：手寫字串會悄悄退回舊格式。
@@ -431,6 +445,13 @@ describe('outbox worker', () => {
       // A real decision change rewrites the decision document with its job.
       if (projectionStatus === 'follow_up_not_required')
         await seedFollowUpDecision('not_required', null);
+      else
+        await db
+          .collection(FOLLOW_UP_STATE_COLLECTION)
+          .doc('patient_001')
+          .update({
+            activeFollowUpAppointmentId: 'appointment_formal_follow_up'
+          });
       await db
         .collection(OUTBOX_COLLECTION)
         .doc(`outbox_${projectionStatus}`)
@@ -1358,6 +1379,10 @@ describe('follow-up reminder projection follows the latest stored decision', () 
       .collection(FOLLOW_UPS_COLLECTION)
       .doc('appointment_001')
       .set({ decision: 'maybe', dueAt: DUE_NEW });
+    await db.collection(FOLLOW_UP_STATE_COLLECTION).doc('patient_001').set({
+      required: true,
+      sourceAppointmentId: 'appointment_001'
+    });
     await seedReminderJob('outbox_old_required', 'follow_up_required', {
       startsAt: DUE_OLD
     });
@@ -1371,10 +1396,90 @@ describe('follow-up reminder projection follows the latest stored decision', () 
     });
   });
 
+  it('never re-creates a historical reminder if the current entitlement row is missing', async () => {
+    await seedCompletedVisit();
+    await projectExistingReminder(DUE_OLD);
+    await seedFollowUpDecision('required', DUE_OLD);
+    await db.collection(FOLLOW_UP_STATE_COLLECTION).doc('patient_001').delete();
+    await seedReminderJob('outbox_missing_entitlement', 'follow_up_required');
+    await processor.processDue(NOW);
+    expect(calendar.events.has(FOLLOW_UP_KEY)).toBe(false);
+  });
+
+  it('does not resurrect a booked reminder when its older required job retries', async () => {
+    await seedCompletedVisit();
+    await projectExistingReminder(DUE_OLD);
+    await seedFollowUpDecision('required', DUE_OLD);
+    await seedReminderJob('outbox_old_required', 'follow_up_required', {
+      startsAt: DUE_OLD
+    });
+    calendar.failNext(1);
+    await processor.processDue(NOW);
+    const state = db.collection(FOLLOW_UP_STATE_COLLECTION).doc('patient_001');
+    await state.set({
+      required: true,
+      sourceAppointmentId: 'appointment_001',
+      activeFollowUpAppointmentId: 'appointment_formal_follow_up'
+    });
+    await seedReminderJob('outbox_new_scheduled', 'follow_up_scheduled');
+    await processor.processDue(later(1));
+    expect(calendar.events.has(FOLLOW_UP_KEY)).toBe(false);
+    await processor.processDue(later(60));
+    expect(calendar.events.has(FOLLOW_UP_KEY)).toBe(false);
+    expect((await jobState('outbox_old_required'))?.['status']).toBe(
+      'completed'
+    );
+  });
+
+  it('does not cancel a restored reminder when the old scheduled job retries', async () => {
+    await seedCompletedVisit();
+    await seedFollowUpDecision('required', DUE_NEW);
+    await db.collection(FOLLOW_UP_STATE_COLLECTION).doc('patient_001').set({
+      required: true,
+      sourceAppointmentId: 'appointment_001'
+    });
+    await seedReminderJob('outbox_old_scheduled', 'follow_up_scheduled');
+    await processor.processDue(NOW);
+    expect(calendar.events.get(FOLLOW_UP_KEY)).toMatchObject({
+      action: 'upsert',
+      startsAt: DUE_NEW
+    });
+  });
+
+  it('takes back a reminder upsert when a formal booking commits during the provider call', async () => {
+    const state = db.collection(FOLLOW_UP_STATE_COLLECTION).doc('patient_001');
+    class BookingMidFlightCalendar extends InMemoryCalendar {
+      public override async project(
+        request: CalendarProjectionRequest,
+        options?: CalendarProjectionOptions
+      ) {
+        if (request.action === 'upsert') {
+          await state.update({
+            activeFollowUpAppointmentId: 'appointment_formal_follow_up'
+          });
+        }
+        await super.project(request, options);
+      }
+    }
+    const racing = new BookingMidFlightCalendar();
+    await seedCompletedVisit();
+    await seedFollowUpDecision('required', DUE_OLD);
+    await state.set({ required: true, sourceAppointmentId: 'appointment_001' });
+    await seedReminderJob('outbox_race_required', 'follow_up_required');
+    const summary = await new OutboxProcessor(db, racing).processDue(NOW);
+    expect(summary).toMatchObject({ completed: 1 });
+    expect(racing.insertCount).toBe(1);
+    expect(racing.cancelCount).toBe(1);
+    expect(racing.events.has(FOLLOW_UP_KEY)).toBe(false);
+  });
+
   it('keeps a scheduled follow-up cancelling the reminder even while the decision stays required', async () => {
     await seedCompletedVisit();
     await projectExistingReminder(DUE_OLD);
     await seedFollowUpDecision('required', DUE_OLD);
+    await db.collection(FOLLOW_UP_STATE_COLLECTION).doc('patient_001').update({
+      activeFollowUpAppointmentId: 'appointment_formal_follow_up'
+    });
     await seedReminderJob('outbox_scheduled', 'follow_up_scheduled');
 
     await processor.processDue(NOW);

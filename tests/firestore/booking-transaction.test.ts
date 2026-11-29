@@ -126,7 +126,9 @@ async function seedSlots(): Promise<void> {
 beforeAll(() => {
   app = initializeApp({ projectId }, `booking-${Date.now()}`);
   db = getFirestore(app);
-  repository = new FirestoreBookingRepository(db);
+  repository = new FirestoreBookingRepository(db, {
+    syntheticUnpublishedSlots: true
+  });
 });
 
 afterAll(async () => {
@@ -136,9 +138,44 @@ afterAll(async () => {
 beforeEach(async () => {
   await wipe();
   await seedSlots();
+  await Promise.all(
+    Array.from({ length: 8 }, (_, index) => {
+      const patientId = `patient_${String(index).padStart(3, '0')}`;
+      return db
+        .collection(PATIENT_COLLECTIONS.patients)
+        .doc(patientId)
+        .set({ patientId });
+    })
+  );
 });
 
 describe('booking write path in a Firestore transaction', () => {
+  it.each(['missing', 'unpublished'] as const)(
+    'strict default refuses an existing slot when the published grid is %s',
+    async (mode) => {
+      if (mode === 'unpublished')
+        await db
+          .collection(COLLECTIONS.schedules)
+          .doc('current')
+          .set({ publishedVersion: 0 });
+      const strictRepo = new FirestoreBookingRepository(db);
+      const readEffects = async () =>
+        Promise.all(
+          Object.values(COLLECTIONS).map(async (collection) =>
+            (await db.collection(collection).get()).docs.map((doc) => [
+              doc.id,
+              doc.data()
+            ])
+          )
+        );
+      const before = await readEffects();
+      await expect(strictRepo.reserve(bookingRequest())).rejects.toBeInstanceOf(
+        ServiceUnavailableError
+      );
+      expect(await readEffects()).toEqual(before);
+    }
+  );
+
   const INTAKE = {
     name: 'opaque_intake_fixture',
     phone: '0000000000',
@@ -201,9 +238,9 @@ describe('booking write path in a Firestore transaction', () => {
         prepared
       )
     ).rejects.toThrow();
-    expect(
-      (await db.collection(PATIENT_COLLECTIONS.patients).get()).empty
-    ).toBe(true);
+    expect((await db.collection(PATIENT_COLLECTIONS.patients).get()).size).toBe(
+      8
+    );
     expect(
       (await db.collection(PATIENT_COLLECTIONS.lookupIndex).get()).empty
     ).toBe(true);
@@ -260,7 +297,7 @@ describe('booking write path in a Firestore transaction', () => {
       )
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
     expect((await db.collection(PATIENT_COLLECTIONS.patients).get()).size).toBe(
-      1
+      9
     );
     expect((await db.collection(COLLECTIONS.appointments).get()).size).toBe(1);
     const retry = await directory.prepareIntake(
@@ -886,6 +923,16 @@ describe('booking write path in a Firestore transaction', () => {
         await db.collection(COLLECTIONS.followUpState).doc('patient_001').get()
       ).data()?.['activeFollowUpAppointmentId']
     ).toBe('appointment_follow_new');
+    const jobs = await db
+      .collection(COLLECTIONS.outboxJobs)
+      .where('followUpSourceId', '==', 'appointment_source_001')
+      .get();
+    expect(jobs.docs.map((doc) => doc.data())).toEqual([
+      expect.objectContaining({
+        appointmentStatus: 'follow_up_scheduled',
+        appointmentId: 'appointment_source_001'
+      })
+    ]);
   });
 
   it('allows only one concurrent follow_up reservation per entitled patient', async () => {

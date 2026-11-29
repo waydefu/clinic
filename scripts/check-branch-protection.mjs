@@ -20,12 +20,18 @@ const BRANCH = process.env.BRANCH_PROTECTION_BRANCH ?? 'main';
 // 注意是 job 的 `name:` 而不是 job id。verify.yml 的 job id 是 `evidence`，但它
 // 設了 `name: Verification evidence`，而 GitHub 的 status check context 用的是
 // 顯示名稱——拿 job id 去設必要檢查會設到一個永遠不會出現的名字。
-const REQUIRED_CHECKS = (
-  process.env.BRANCH_PROTECTION_CHECKS ?? 'Verification evidence'
-)
-  .split(',')
-  .map((value) => value.trim())
-  .filter((value) => value !== '');
+// D-013 is a named owner decision, not a configurable allowlist. A local
+// environment override must not be able to bless a different required context.
+const REQUIRED_CHECKS = ['Verification evidence'];
+
+function classicChecks(parsed) {
+  return new Set([
+    ...(parsed?.required_status_checks?.checks ?? []).map(
+      (check) => check.context
+    ),
+    ...(parsed?.required_status_checks?.contexts ?? [])
+  ]);
+}
 
 /**
  * 純核心：把兩支 API 的回應收斂成「目前實際被強制的檢查」。匯出以便測試——
@@ -37,10 +43,7 @@ export function enforcedChecks({ protection, rulesets }) {
   const enforced = new Set();
 
   if (protection.status === 200) {
-    const parsed = JSON.parse(protection.body);
-    for (const check of parsed.required_status_checks?.checks ?? [])
-      enforced.add(check.context);
-    for (const context of parsed.required_status_checks?.contexts ?? [])
+    for (const context of classicChecks(JSON.parse(protection.body)))
       enforced.add(context);
   } else if (protection.status !== 404) {
     return { unreadable: protection.status };
@@ -60,6 +63,10 @@ export function missingChecks(enforced, required = REQUIRED_CHECKS) {
   return required.filter((check) => !enforced.has(check));
 }
 
+export function unexpectedChecks(enforced, required = REQUIRED_CHECKS) {
+  return [...enforced].filter((check) => !required.includes(check));
+}
+
 /**
  * D-013 amended 2026-09-09: administrators are bound by the same required
  * checks. Fail closed if the payload omits a field rather than treating
@@ -70,6 +77,26 @@ export function missingChecks(enforced, required = REQUIRED_CHECKS) {
  */
 export function protectionPolicyFailures(parsed) {
   const failures = [];
+  if (parsed?.required_status_checks?.strict !== true) {
+    failures.push('required_status_checks.strict must be true');
+  }
+  const classic = classicChecks(parsed);
+  if (
+    missingChecks(classic).length > 0 ||
+    unexpectedChecks(classic).length > 0
+  ) {
+    failures.push(
+      'classic required status checks must exactly match the approved set'
+    );
+  }
+  if (
+    parsed?.required_pull_request_reviews?.required_approving_review_count !== 0
+  ) {
+    failures.push('required_approving_review_count must be 0');
+  }
+  if (parsed?.required_conversation_resolution?.enabled !== true) {
+    failures.push('required_conversation_resolution must be enabled');
+  }
   if (parsed?.enforce_admins?.enabled !== true) {
     failures.push('enforce_admins must be true (administrators cannot bypass)');
   }
@@ -107,15 +134,16 @@ async function main() {
     );
     console.error(
       `手動確認路徑：https://github.com/${REPOSITORY}/settings/branches → ${BRANCH} → ` +
-        'Require status checks to pass before merging → 清單中必須有：' +
-        REQUIRED_CHECKS.join('、')
+        'Require status checks to pass before merging → 清單必須完全等於：' +
+        REQUIRED_CHECKS.join('、') +
+        '；另確認 strict=true、review count=0、conversation resolution=true、enforce_admins=true、force push/deletion=false。'
     );
     process.exit(2);
   }
 
   const api = (path) => fetchGitHubApi(path, { token });
 
-  // classic branch protection 與 ruleset 兩種設定方式都要看，任一達成即可。
+  // 兩種設定都要看；D-013 的 classic protection 本身必須符合，ruleset 也不能新增未核准 context。
   let protection;
   let rulesets;
   try {
@@ -140,12 +168,11 @@ async function main() {
 
   const enforced = evaluated.enforced;
   const missing = missingChecks(enforced);
+  const unexpected = unexpectedChecks(enforced);
   const policyFailures =
     protection.status === 200
       ? protectionPolicyFailures(JSON.parse(protection.body))
-      : [
-          'classic branch protection is required to assert D-013 enforce_admins'
-        ];
+      : ['classic branch protection is required to assert D-013 policy'];
   if (missing.length > 0) {
     console.error(
       `${REPOSITORY}@${BRANCH}：以下檢查沒有被設為必要 → ${missing.join('、')}`
@@ -158,15 +185,25 @@ async function main() {
     );
     process.exitCode = 1;
   }
+  if (unexpected.length > 0) {
+    console.error(
+      `${REPOSITORY}@${BRANCH}：以下必要檢查未獲 D-013 核准 → ${unexpected.join('、')}`
+    );
+    process.exitCode = 1;
+  }
   if (policyFailures.length > 0) {
     console.error(
       `${REPOSITORY}@${BRANCH}：D-013 保護政策不符 → ${policyFailures.join('；')}`
     );
     process.exitCode = 1;
   }
-  if (missing.length === 0 && policyFailures.length === 0) {
+  if (
+    missing.length === 0 &&
+    unexpected.length === 0 &&
+    policyFailures.length === 0
+  ) {
     console.log(
-      `Branch protection OK：${REPOSITORY}@${BRANCH} 必要檢查包含 ${REQUIRED_CHECKS.join('、')}，且 administrators 同樣受約束（enforce_admins=true；force push／deletion 關閉）。`
+      `Branch protection OK：${REPOSITORY}@${BRANCH} 必要檢查完全等於 ${REQUIRED_CHECKS.join('、')}；strict=true、review count=0、conversation resolution=true、enforce_admins=true、force push/deletion=false。`
     );
   }
 }

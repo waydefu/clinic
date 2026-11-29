@@ -10,10 +10,17 @@ import {
   type CalendarPilotSessionService
 } from './calendar-pilot-session.js';
 import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
+import type { AuthenticationContext } from './authentication-context.js';
+import { authenticateRequest } from './authentication-rate-limit.js';
+import {
+  WP_B2_RATE_LIMITER,
+  WpB2RateLimiter
+} from '../platform/runtime/wp-b2-rate-limiter.js';
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
 
 interface ProtectedRequest extends CalendarPilotAuthenticatedRequest {
   readonly method: string;
+  authentication?: AuthenticationContext;
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
   calendarPilotAuthentication: CalendarPilotAuthenticatedRequest['calendarPilotAuthentication'];
 }
@@ -21,25 +28,38 @@ interface ProtectedRequest extends CalendarPilotAuthenticatedRequest {
 export class CalendarPilotSessionGuard implements CanActivate {
   public constructor(
     @Inject(CALENDAR_PILOT_SESSIONS)
-    private readonly sessions: CalendarPilotSessionService
+    private readonly sessions: CalendarPilotSessionService,
+    @Inject(WP_B2_RATE_LIMITER) private readonly rateLimiter: WpB2RateLimiter
   ) {}
 
   public async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<ProtectedRequest>();
-    const sessionCookie = readCalendarPilotSessionCookie(
-      request.headers['cookie']
+    const authentication = await authenticateRequest(
+      this.rateLimiter,
+      request,
+      async () => {
+        if (
+          request.headers['authorization'] !== undefined ||
+          request.headers['x-return-session'] !== undefined
+        )
+          throw new AuthenticationRequiredError();
+        const sessionCookie = readCalendarPilotSessionCookie(
+          request.headers['cookie']
+        );
+        if (sessionCookie === undefined)
+          throw new AuthenticationRequiredError();
+        const verified = await this.sessions.authenticate(sessionCookie);
+        if (request.method.toUpperCase() !== 'GET') {
+          const csrf = request.headers['x-csrf-token'];
+          if (typeof csrf !== 'string') throw new AuthenticationRequiredError();
+          await this.sessions.assertCsrf(verified.sessionId, csrf);
+        }
+        return { actorId: verified.actorId, actorRole: verified.actorRole };
+      },
+      { requiresCredential: true }
     );
-    if (sessionCookie === undefined) throw new AuthenticationRequiredError();
-    const authentication = await this.sessions.authenticate(sessionCookie);
-    if (request.method.toUpperCase() !== 'GET') {
-      const csrf = request.headers['x-csrf-token'];
-      if (typeof csrf !== 'string') throw new AuthenticationRequiredError();
-      await this.sessions.assertCsrf(authentication.sessionId, csrf);
-    }
-    request.calendarPilotAuthentication = {
-      actorId: authentication.actorId,
-      actorRole: authentication.actorRole
-    };
+    request.authentication = authentication;
+    request.calendarPilotAuthentication = authentication;
     return true;
   }
 }

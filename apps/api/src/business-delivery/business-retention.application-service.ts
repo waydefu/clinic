@@ -129,12 +129,12 @@ export class BusinessRetentionApplicationService {
    * empty or over-long query is refused before anything is read.
    */
   public async searchPatients(
-    query: unknown,
+    body: unknown,
     authentication: AuthenticationContext
   ): Promise<PatientSearchResponse> {
     this.enabledConfig();
     authorizeRetention(authentication);
-    const parsed = PatientSearchQuerySchema.parse({ q: query });
+    const parsed = PatientSearchQuerySchema.parse(body);
     return this.repository.searchPatients({
       query: parsed.q,
       actorRef: actorRefForUid(authentication.actorId),

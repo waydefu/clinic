@@ -73,6 +73,25 @@ async function wipe(): Promise<void> {
 }
 
 async function seed(): Promise<void> {
+  await db
+    .collection(COLLECTIONS.schedules)
+    .doc('current')
+    .set({
+      schemaVersion: 1,
+      publishedVersion: 1,
+      publishedAt: REVIEW_AT,
+      schedule: {
+        timeZone: 'Asia/Taipei',
+        weeklyAvailability: [
+          {
+            weekday: 3,
+            intervals: [{ startLocalTime: '12:00', endLocalTime: '20:30' }]
+          }
+        ],
+        dateExceptions: [],
+        blockedTimes: { initial: [], follow_up: [] }
+      }
+    });
   await db.collection(COLLECTIONS.slots).doc(SLOT_A).set({
     kind: 'initial',
     startsAt: '2030-01-02T04:00:00.000Z',
@@ -111,7 +130,7 @@ async function seed(): Promise<void> {
   await db.collection('calendar_pilot_configuration').doc('active').set({
     activeSourceId: SOURCE,
     version: 1,
-    expiresAt: '2026-12-31T04:51:37Z',
+    expiresAt: '2030-01-01T04:51:37Z',
     health: 'healthy',
     inboundEnabled: true,
     outboundEnabled: true
@@ -186,7 +205,8 @@ function reviewService(): ClinicCalendarReviewApplicationService {
       db,
       new FirestoreBookingRepository(db)
     ),
-    () => REVIEW_AT
+    () => REVIEW_AT,
+    () => undefined
   );
 }
 

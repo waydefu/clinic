@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { readFile } from 'node:fs/promises';
+import process from 'node:process';
+import { describe, expect, it, vi } from 'vitest';
 import {
   E2E_GROUPS,
+  WEBKIT_SPECS,
+  browsersFor,
   filesFor,
   matrixGroupsIn,
   reviewGroups,
@@ -144,5 +149,73 @@ describe('the real group list', () => {
   it('never claims the same spec twice', () => {
     const all = Object.values(E2E_GROUPS).flat();
     expect(all.length).toBe(new Set(all).size);
+  });
+});
+
+describe('critical workflow browser and retry policy', () => {
+  it('includes booking and staff paths in WebKit without running unrelated projects', () => {
+    expect(WEBKIT_SPECS).toEqual(
+      expect.arrayContaining([
+        'clinic-site.spec.ts',
+        'patient-booking.spec.ts',
+        'internal-test-booking.spec.ts',
+        'legacy-login-flash.spec.ts',
+        'workbench-lifecycle.spec.ts'
+      ])
+    );
+    for (const spec of WEBKIT_SPECS) {
+      expect(Object.values(E2E_GROUPS).flat()).toContain(spec);
+    }
+    expect(browsersFor('patient-portal')).toEqual(['chromium', 'webkit']);
+    expect(browsersFor('appointments')).toEqual(['chromium', 'webkit']);
+    expect(browsersFor('ui')).toEqual(['chromium']);
+    expect(browsersFor('unknown')).toBeNull();
+  });
+
+  it('detects a WebKit spec that would never be exercised by the matrix', () => {
+    expect(
+      review({
+        specFiles: paths('one.spec.ts', 'two.spec.ts', 'three.spec.ts'),
+        webkitSpecs: ['missing.spec.ts']
+      })
+    ).toContain(
+      'WebKit spec belongs to no E2E group: tests/e2e/missing.spec.ts'
+    );
+  });
+
+  it('loads the real Playwright config and lists every WebKit spec', () => {
+    const result = spawnSync(
+      process.execPath,
+      [
+        'node_modules/@playwright/test/cli.js',
+        'test',
+        '--project=webkit',
+        '--list'
+      ],
+      { encoding: 'utf8', timeout: 15_000 }
+    );
+    expect(result.status, result.stderr).toBe(0);
+    for (const spec of WEBKIT_SPECS) {
+      expect(result.stdout).toContain(`[webkit] › ${spec}:`);
+    }
+    expect(result.stdout).toContain(`in ${WEBKIT_SPECS.length} files`);
+  }, 20_000);
+
+  it('uses the same WebKit list for config and CI install, preserving first-failure evidence', async () => {
+    vi.stubEnv('CI', 'true');
+    try {
+      const { default: config } = await import('../playwright.config.ts');
+      expect(
+        config.projects.find((project) => project.name === 'webkit').testMatch
+      ).toEqual(WEBKIT_SPECS.map((spec) => `**/${spec}`));
+      expect(config.retries).toBe(1);
+      expect(config.failOnFlakyTests).toBe(true);
+      expect(config.use.trace).toBe('retain-on-failure');
+      const workflow = await readFile('.github/workflows/verify.yml', 'utf8');
+      expect(workflow).toContain('node scripts/e2e-groups.mjs --browsers ');
+      expect(workflow).toContain('playwright install --with-deps $browsers');
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });
