@@ -2250,11 +2250,11 @@ describe('staff follow-up booking and arrived reschedule', () => {
     expect(mapped?.body).not.toHaveProperty('intake');
   });
 
-  it('reads the server list back after a staff booking so patient ids match the server', async () => {
-    const state: any = { appointments: [], slots: [], patients: [] };
-    const serverState = {
-      appointments: [{ id: 'appointment_server_001', patientId: 'p_server' }],
-      slots: []
+  it('repoints a staff booking at the server patient id read back after create', async () => {
+    const state: any = {
+      appointments: [],
+      slots: [],
+      patients: [{ id: 'patient_local_001', name: '王小明' }]
     };
     const request = vi.fn((path: string) => {
       if (path === '/bookings')
@@ -2262,7 +2262,13 @@ describe('staff follow-up booking and arrived reschedule', () => {
           appointmentId: 'appointment_server_001',
           startsAt: '2030-01-02T04:00:00.000Z'
         });
-      if (path === '/state') return Promise.resolve(serverState);
+      if (path === '/state')
+        return Promise.resolve({
+          appointments: [
+            { id: 'appointment_server_001', patientId: 'patient_server_001' }
+          ],
+          patients: [{ id: 'patient_server_001', name: '王小明' }]
+        });
       return Promise.reject(new Error(`Unexpected request: ${path}`));
     });
     const next = await commitInternalTestBookingWrite({
@@ -2270,13 +2276,21 @@ describe('staff follow-up booking and arrived reschedule', () => {
       body: { slotId: 'slot_001', origin: 'staff', bookingKind: 'initial' },
       state,
       request,
-      applyContractWrite: vi.fn(),
+      applyContractWrite: (_path: string, _body: unknown, result: any) => {
+        state.appointments.push({
+          id: result.appointmentId,
+          patientId: 'patient_local_001'
+        });
+      },
       refreshOccupancy: vi.fn((_request: unknown, current: unknown) =>
         Promise.resolve(current)
       ),
       onCommitted: vi.fn()
     });
-    expect(next).toBe(serverState);
+    expect(next.appointments[0].patientId).toBe('patient_server_001');
+    expect(next.patients.map((item: any) => item.id)).toContain(
+      'patient_server_001'
+    );
   });
 
   it('offers reschedule for a confirmed appointment but not an arrived one', () => {
