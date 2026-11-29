@@ -268,6 +268,8 @@ const BATCH_ELIGIBLE_STATUS = {
 let slotKind = 'initial';
 let selectedSlotId;
 let bookingSuggestion;
+// 「確認回診」帶入的伺服器患者 id：回診身分只認這個，不送 intake。
+let followUpPatientId;
 let prefilledBookingPhone;
 // 已決定回診但被「調整回診」重新開啟編輯的預約 id；讓它暫時回到逐筆回診確認。
 const editingFollowUps = new Set();
@@ -1217,6 +1219,7 @@ elements['booking-form'].addEventListener('reset', clearPrefilledBookingPhone);
 
 function openOrdinaryBookingWorkflow(options = {}) {
   clearPrefilledBookingPhone();
+  followUpPatientId = undefined;
   if (bookingSuggestion !== undefined) clearBookingSuggestion();
   openBookingWorkflow(options);
 }
@@ -1272,6 +1275,7 @@ function setBookingSuggestion(detail) {
 function clearBookingSuggestion() {
   clearPrefilledBookingPhone();
   bookingSuggestion = undefined;
+  followUpPatientId = undefined;
   const patientFieldset =
     elements['booking-form'].querySelector('.field-group');
   patientFieldset.hidden = false;
@@ -1418,6 +1422,22 @@ elements['booking-form'].addEventListener('submit', async (event) => {
       'error',
       'booking-form-status'
     );
+  // 回診用伺服器患者 id 預約；沒有就不送，免得被當成新患者資料而讓伺服器拒絕。
+  const followUpPatient =
+    bookingSuggestion?.patientId ??
+    (elements['booking-kind'].value === 'follow_up'
+      ? followUpPatientId
+      : undefined);
+  if (
+    isInternalTestBookingEnabled() &&
+    elements['booking-kind'].value === 'follow_up' &&
+    followUpPatient === undefined
+  )
+    return message(
+      '尚未建立：回診請從患者的看診紀錄按「確認回診」，系統才找得到這位患者。',
+      'error',
+      'booking-form-status'
+    );
   const bookedSlotId = selectedSlotId;
   const patient = {
     name: elements['booking-name'].value,
@@ -1433,14 +1453,14 @@ elements['booking-form'].addEventListener('submit', async (event) => {
     anchorId: 'booking-form-status',
     action: () => {
       const patientId =
-        bookingSuggestion?.patientId ?? upsertPatient(state, patient).id;
+        followUpPatient ?? upsertPatient(state, patient).id;
       return post('/bookings', {
         slotId: bookedSlotId,
         bookingKind: elements['booking-kind'].value,
         itemIds,
         noteTags,
         noteText: elements['booking-note'].value,
-        ...(bookingSuggestion === undefined ? { patient } : {}),
+        ...(followUpPatient === undefined ? { patient } : {}),
         onBehalfPatientId: patientId,
         origin: 'staff'
       });
@@ -1630,6 +1650,7 @@ elements.appointments.addEventListener('click', (event) => {
   if (decision === undefined || source === undefined) return;
   const record = state.patients.find((item) => item.id === source.patientId);
   if (bookingSuggestion !== undefined) clearBookingSuggestion();
+  followUpPatientId = source.patientId;
 
   elements['booking-workflow'].open = true;
   slotKind = 'follow_up';

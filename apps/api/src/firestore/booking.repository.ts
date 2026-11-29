@@ -41,6 +41,7 @@ import {
   type PreparedPatientIntake,
   assertFollowUpBookable,
   assertPatientNotArchived,
+  followUpConsumedByCompletion,
   isLiveFollowUp,
   PATIENT_COLLECTIONS
 } from '../patients/patient-directory.js';
@@ -439,6 +440,29 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
   }
 
   /**
+   * Attending a follow-up uses up the round the doctor registered: clear the
+   * pointer and set required=false, unless the doctor already registered a new
+   * round from this very visit (it is the recorded source), which stays open.
+   */
+  private consumeActiveFollowUp(
+    transaction: Transaction,
+    followUpStateDocument: DocumentSnapshot | undefined,
+    appointmentId: string,
+    updatedAt: string
+  ): void {
+    const consumed = followUpConsumedByCompletion(
+      followUpStateDocument?.data(),
+      appointmentId
+    );
+    if (followUpStateDocument === undefined || consumed === undefined) return;
+    transaction.update(followUpStateDocument.ref, {
+      activeFollowUpAppointmentId: FieldValue.delete(),
+      ...(consumed.closeRequired ? { required: false } : {}),
+      updatedAt
+    });
+  }
+
+  /**
    * A terminal transition may release only the appointment named in this
    * mutation. It must never delete or overwrite a guard that no longer lists
    * that appointment — another unfinished booking may still hold the lock.
@@ -551,6 +575,14 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       }
       if (plan.releaseSlotId !== undefined) {
         this.releaseActiveFollowUp(
+          transaction,
+          followUpStateDocument,
+          plan.appointmentId,
+          plan.updatedAt
+        );
+      }
+      if (plan.nextStatus === 'completed') {
+        this.consumeActiveFollowUp(
           transaction,
           followUpStateDocument,
           plan.appointmentId,

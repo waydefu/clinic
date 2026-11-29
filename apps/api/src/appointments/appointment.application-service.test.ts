@@ -1193,6 +1193,24 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     expect(patients.sessions.size).toBe(0);
   });
 
+  it('answers a signed-in staff follow-up intake with a 4xx domain error, not 401', async () => {
+    const patients = new InMemoryPatientDirectory();
+    const { reserve, service } = createBoundService(patients);
+    const staff: AuthenticationContext = {
+      actorId: 'staff_opaque_001',
+      actorRole: 'front_desk'
+    };
+    const failure = await service
+      .create(
+        { ...COMMAND, bookingKind: 'follow_up', intake: SYNTHETIC_INTAKE },
+        staff
+      )
+      .catch((error: unknown) => error);
+    expect(failure).toMatchObject({ code: 'BOOKING_KIND_MISMATCH' });
+    expect(failure).not.toBeInstanceOf(MissingVerifiedPatientError);
+    expect(reserve).not.toHaveBeenCalled();
+  });
+
   it('requires existing verified identity before resolving follow-up intake', async () => {
     const patients = new InMemoryPatientDirectory();
     const resolveFromIntake = vi.spyOn(patients, 'resolveFromIntake');

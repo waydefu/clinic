@@ -822,6 +822,16 @@ describe('planReschedule', () => {
       );
   });
 
+  // 到診後改期會把狀態寫回 confirmed，等於把已到診的人退回尚未到診。
+  it('refuses to reschedule an arrived appointment but allows a pending cancellation', () => {
+    expect(codeOf(() => reschedule(target, { status: 'arrived' }))).toBe(
+      'TRANSITION_NOT_ALLOWED'
+    );
+    expect(
+      reschedule(target, { status: 'cancellation_requested' }).nextStatus
+    ).toBe('confirmed');
+  });
+
   it('rejects a missing or mismatched patient booking guard', () => {
     const requestInput = {
       appointmentId: appointment.id,

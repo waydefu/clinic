@@ -2227,3 +2227,82 @@ describe('commitInternalTestBookingWrite', () => {
     ).rejects.toBe(timeoutError);
   });
 });
+
+describe('staff follow-up booking and arrived reschedule', () => {
+  it('sends a follow-up on the server patient id, never as an intake', () => {
+    const mapped = mapInternalTestBookingRequest('/bookings', 'POST', {
+      slotId: 'slot_001',
+      itemIds: ['service_consult'],
+      bookingKind: 'follow_up',
+      origin: 'staff',
+      onBehalfPatientId: 'patient_server_001',
+      patient: {
+        name: '王小明',
+        phone: '0912345678',
+        birthDate: '--03-08',
+        nationality: 'domestic'
+      }
+    });
+    expect(mapped?.body).toMatchObject({
+      bookingKind: 'follow_up',
+      onBehalfPatientId: 'patient_server_001'
+    });
+    expect(mapped?.body).not.toHaveProperty('intake');
+  });
+
+  it('reads the server list back after a staff booking so patient ids match the server', async () => {
+    const state: any = { appointments: [], slots: [], patients: [] };
+    const serverState = {
+      appointments: [{ id: 'appointment_server_001', patientId: 'p_server' }],
+      slots: []
+    };
+    const request = vi.fn((path: string) => {
+      if (path === '/bookings')
+        return Promise.resolve({
+          appointmentId: 'appointment_server_001',
+          startsAt: '2030-01-02T04:00:00.000Z'
+        });
+      if (path === '/state') return Promise.resolve(serverState);
+      return Promise.reject(new Error(`Unexpected request: ${path}`));
+    });
+    const next = await commitInternalTestBookingWrite({
+      path: '/bookings',
+      body: { slotId: 'slot_001', origin: 'staff', bookingKind: 'initial' },
+      state,
+      request,
+      applyContractWrite: vi.fn(),
+      refreshOccupancy: vi.fn((_request: unknown, current: unknown) =>
+        Promise.resolve(current)
+      ),
+      onCommitted: vi.fn()
+    });
+    expect(next).toBe(serverState);
+  });
+
+  it('offers reschedule for a confirmed appointment but not an arrived one', () => {
+    const render: any = initialState();
+    const row = (id: string, status: string) => ({
+      id,
+      slotId: `slot_${id}`,
+      startsAt: '2030-01-02T04:00:00.000Z',
+      patientId: 'patient_001',
+      bookingKind: 'initial',
+      status
+    });
+    render.appointments = [
+      row('appointment_a', 'confirmed'),
+      row('appointment_b', 'arrived')
+    ];
+    const html = renderAppointments(render, {
+      status: 'all',
+      kind: 'all',
+      query: ''
+    });
+    expect(html).toContain(
+      'data-appointment-action="reschedule" data-appointment-id="appointment_a"'
+    );
+    expect(html).not.toContain(
+      'data-appointment-action="reschedule" data-appointment-id="appointment_b"'
+    );
+  });
+});

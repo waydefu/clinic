@@ -211,7 +211,11 @@ export function assertReschedulable(
   targetSlot: SlotSnapshot | undefined,
   bookingKind: BookingKind
 ): asserts targetSlot is SlotSnapshot {
-  if (!OPEN_STATUSES.includes(currentStatus)) {
+  // 已到診不能改期：改期會把狀態寫回 confirmed。
+  if (
+    currentStatus === 'arrived' ||
+    !OPEN_STATUSES.includes(currentStatus)
+  ) {
     throw new DomainError(
       'TRANSITION_NOT_ALLOWED',
       'Only an appointment that has not finished can be rescheduled.'
