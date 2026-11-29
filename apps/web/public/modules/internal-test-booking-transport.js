@@ -148,6 +148,8 @@ function staffIntake(body) {
   if (body.intake !== undefined && body.intake !== null)
     return { intake: body.intake };
   const patient = body.patient;
+  // 回診身分只認伺服器患者 id；intake 會被伺服器拒絕。
+  if (body.bookingKind === 'follow_up') return undefined;
   if (body.origin !== 'staff' || patient === undefined || patient === null)
     return undefined;
   if (typeof patient !== 'object') return undefined;
@@ -601,6 +603,28 @@ export async function commitInternalTestBookingWrite({
           );
         } catch {
           nextState = { ...nextState, slots: [] };
+        }
+        // 櫃台代建：本機患者 id 與伺服器不同，改用伺服器清單的 id，
+        // 之後從這筆看診按「確認回診」才找得到患者。讀不到就維持原狀。
+        if (path === '/bookings' && body.origin === 'staff') {
+          const listed = await request('/state').catch(() => undefined);
+          const row = listed?.appointments?.find(
+            (item) => item.id === result.appointmentId
+          );
+          const own = nextState.appointments?.find(
+            (item) => item.id === result.appointmentId
+          );
+          if (typeof row?.patientId === 'string' && own !== undefined) {
+            own.patientId = row.patientId;
+            const patient = listed.patients?.find(
+              (item) => item.id === row.patientId
+            );
+            if (
+              patient !== undefined &&
+              !nextState.patients?.some((item) => item.id === patient.id)
+            )
+              nextState.patients = [...(nextState.patients ?? []), patient];
+          }
         }
       } else if (/^\/follow-ups\/[A-Za-z0-9_-]+$/.test(path)) {
         applyFollowUpContractWrite(nextState, path, body, result);

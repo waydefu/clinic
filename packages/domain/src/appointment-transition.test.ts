@@ -618,7 +618,12 @@ describe('lifecycle state matrix', () => {
     }
   );
 
-  it.each(cases)(
+  // 已到診改期會把狀態寫回 confirmed，所以 arrived 不可改期。
+  const rescheduleCases = cases.map((item) =>
+    item.status === 'arrived' ? { ...item, allowed: false } : item
+  );
+
+  it.each(rescheduleCases)(
     'reschedule from $status has allowed=$allowed without mutating inputs',
     ({ status, allowed }) => {
       const stored = { ...appointment, status };
@@ -820,6 +825,16 @@ describe('planReschedule', () => {
       expect(codeOf(() => reschedule(target, { status }))).toBe(
         'TRANSITION_NOT_ALLOWED'
       );
+  });
+
+  // 到診後改期會把狀態寫回 confirmed，等於把已到診的人退回尚未到診。
+  it('refuses to reschedule an arrived appointment but allows a pending cancellation', () => {
+    expect(codeOf(() => reschedule(target, { status: 'arrived' }))).toBe(
+      'TRANSITION_NOT_ALLOWED'
+    );
+    expect(
+      reschedule(target, { status: 'cancellation_requested' }).nextStatus
+    ).toBe('confirmed');
   });
 
   it('rejects a missing or mismatched patient booking guard', () => {

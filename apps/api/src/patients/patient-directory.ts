@@ -199,15 +199,36 @@ function isMonthDay(birthDate: string): boolean {
 }
 
 /**
- * A follow-up that was cancelled, marked no-show, or removed no longer holds
- * the patient's entitlement, even if a stale pointer still names it.
+ * A follow-up that was cancelled, marked no-show, completed, or removed no
+ * longer holds the patient's entitlement, even if a stale pointer still names
+ * it. Completed means this round's follow-up is used up; the doctor registers
+ * a new one when another is needed.
  */
 export function isLiveFollowUp(appointment: unknown): boolean {
   if (typeof appointment !== 'object' || appointment === null) return false;
   const status = (appointment as Record<string, unknown>)['status'];
   return (
-    typeof status === 'string' && status !== 'cancelled' && status !== 'no_show'
+    typeof status === 'string' &&
+    status !== 'cancelled' &&
+    status !== 'no_show' &&
+    status !== 'completed'
   );
+}
+
+/**
+ * Attending a follow-up uses up the round the doctor registered. Returns what
+ * the follow-up state must change when the appointment completes,
+ * or undefined when the pointer names another appointment (nothing to do).
+ * `required` stays open only when this visit is the recorded source, i.e. the
+ * doctor already registered a new round from it.
+ */
+export function followUpConsumedByCompletion(
+  state: Record<string, unknown> | undefined,
+  appointmentId: string
+): { readonly closeRequired: boolean } | undefined {
+  if (state?.['activeFollowUpAppointmentId'] !== appointmentId)
+    return undefined;
+  return { closeRequired: state['sourceAppointmentId'] !== appointmentId };
 }
 
 export function assertFollowUpBookable(

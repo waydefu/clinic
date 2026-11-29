@@ -142,6 +142,9 @@ function actionEnabled(actionId, appointment) {
   switch (actionId) {
     case 'follow_up_confirm':
       return appointment.status === 'completed';
+    // 已到診不能改期：改期會把狀態寫回「預約成立」。
+    case 'reschedule':
+      return active && appointment.status !== 'arrived';
     case 'complete':
     case 'complete_without_card':
       return appointment.status === 'arrived';

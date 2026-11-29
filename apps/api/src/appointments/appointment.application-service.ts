@@ -325,6 +325,15 @@ export class AppointmentApplicationService {
       return { authentication };
     // Intake is initial-booking identity, not proof for a return/follow-up.
     if (command.bookingKind === 'follow_up' && command.intake !== undefined) {
+      // A signed-in staff member is already authenticated: answering 401 here
+      // makes the workbench drop their session. Tell them the patient must be
+      // chosen from the patient list instead (4xx that keeps the login).
+      if (authentication.actorId !== 'anonymous') {
+        throw new DomainError(
+          'BOOKING_KIND_MISMATCH',
+          'A follow-up must reference an existing patient, not an intake.'
+        );
+      }
       throw new MissingVerifiedPatientError();
     }
     if (command.intake !== undefined) {

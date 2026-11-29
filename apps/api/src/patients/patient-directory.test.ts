@@ -5,6 +5,8 @@ import { DomainError } from '@beauessence/domain';
 
 import {
   assertFollowUpBookable,
+  followUpConsumedByCompletion,
+  isLiveFollowUp,
   FirestorePatientDirectory,
   InMemoryPatientDirectory,
   opaqueLookupIdentity,
@@ -910,5 +912,53 @@ describe('toListRecord staff note and follow-up read-back', () => {
     expect(record).not.toHaveProperty('noteTags');
     expect(record).not.toHaveProperty('noteText');
     expect(record).not.toHaveProperty('followUp');
+  });
+});
+
+describe('follow-up round is used up by attending it', () => {
+  it('does not treat a completed follow-up as holding the entitlement', () => {
+    expect(isLiveFollowUp({ status: 'confirmed' })).toBe(true);
+    expect(isLiveFollowUp({ status: 'arrived' })).toBe(true);
+    expect(isLiveFollowUp({ status: 'cancellation_requested' })).toBe(true);
+    expect(isLiveFollowUp({ status: 'completed' })).toBe(false);
+    expect(isLiveFollowUp({ status: 'cancelled' })).toBe(false);
+  });
+
+  it('closes required when the completed visit is not the recorded source', () => {
+    expect(
+      followUpConsumedByCompletion(
+        {
+          required: true,
+          sourceAppointmentId: 'appointment_first',
+          activeFollowUpAppointmentId: 'appointment_follow_001'
+        },
+        'appointment_follow_001'
+      )
+    ).toEqual({ closeRequired: true });
+  });
+
+  it('keeps required when the doctor already registered a new round from this visit', () => {
+    expect(
+      followUpConsumedByCompletion(
+        {
+          required: true,
+          sourceAppointmentId: 'appointment_follow_001',
+          activeFollowUpAppointmentId: 'appointment_follow_001'
+        },
+        'appointment_follow_001'
+      )
+    ).toEqual({ closeRequired: false });
+  });
+
+  it('leaves the state alone when the pointer names another appointment', () => {
+    expect(
+      followUpConsumedByCompletion(
+        { required: true, activeFollowUpAppointmentId: 'appointment_other' },
+        'appointment_follow_001'
+      )
+    ).toBeUndefined();
+    expect(
+      followUpConsumedByCompletion(undefined, 'appointment_follow_001')
+    ).toBeUndefined();
   });
 });

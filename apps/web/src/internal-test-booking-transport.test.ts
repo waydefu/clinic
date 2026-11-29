@@ -2227,3 +2227,96 @@ describe('commitInternalTestBookingWrite', () => {
     ).rejects.toBe(timeoutError);
   });
 });
+
+describe('staff follow-up booking and arrived reschedule', () => {
+  it('sends a follow-up on the server patient id, never as an intake', () => {
+    const mapped = mapInternalTestBookingRequest('/bookings', 'POST', {
+      slotId: 'slot_001',
+      itemIds: ['service_consult'],
+      bookingKind: 'follow_up',
+      origin: 'staff',
+      onBehalfPatientId: 'patient_server_001',
+      patient: {
+        name: '王小明',
+        phone: '0912345678',
+        birthDate: '--03-08',
+        nationality: 'domestic'
+      }
+    });
+    expect(mapped?.body).toMatchObject({
+      bookingKind: 'follow_up',
+      onBehalfPatientId: 'patient_server_001'
+    });
+    expect(mapped?.body).not.toHaveProperty('intake');
+  });
+
+  it('repoints a staff booking at the server patient id read back after create', async () => {
+    const state: any = {
+      appointments: [],
+      slots: [],
+      patients: [{ id: 'patient_local_001', name: '王小明' }]
+    };
+    const request = vi.fn((path: string) => {
+      if (path === '/bookings')
+        return Promise.resolve({
+          appointmentId: 'appointment_server_001',
+          startsAt: '2030-01-02T04:00:00.000Z'
+        });
+      if (path === '/state')
+        return Promise.resolve({
+          appointments: [
+            { id: 'appointment_server_001', patientId: 'patient_server_001' }
+          ],
+          patients: [{ id: 'patient_server_001', name: '王小明' }]
+        });
+      return Promise.reject(new Error(`Unexpected request: ${path}`));
+    });
+    const next = await commitInternalTestBookingWrite({
+      path: '/bookings',
+      body: { slotId: 'slot_001', origin: 'staff', bookingKind: 'initial' },
+      state,
+      request,
+      applyContractWrite: (_path: string, _body: unknown, result: any) => {
+        state.appointments.push({
+          id: result.appointmentId,
+          patientId: 'patient_local_001'
+        });
+      },
+      refreshOccupancy: vi.fn((_request: unknown, current: unknown) =>
+        Promise.resolve(current)
+      ),
+      onCommitted: vi.fn()
+    });
+    expect(next.appointments[0].patientId).toBe('patient_server_001');
+    expect(next.patients.map((item: any) => item.id)).toContain(
+      'patient_server_001'
+    );
+  });
+
+  it('offers reschedule for a confirmed appointment but not an arrived one', () => {
+    const render: any = initialState();
+    const row = (id: string, status: string) => ({
+      id,
+      slotId: `slot_${id}`,
+      startsAt: '2030-01-02T04:00:00.000Z',
+      patientId: 'patient_001',
+      bookingKind: 'initial',
+      status
+    });
+    render.appointments = [
+      row('appointment_a', 'confirmed'),
+      row('appointment_b', 'arrived')
+    ];
+    const html = renderAppointments(render, {
+      status: 'all',
+      kind: 'all',
+      query: ''
+    });
+    expect(html).toContain(
+      'data-appointment-action="reschedule" data-appointment-id="appointment_a"'
+    );
+    expect(html).not.toContain(
+      'data-appointment-action="reschedule" data-appointment-id="appointment_b"'
+    );
+  });
+});
