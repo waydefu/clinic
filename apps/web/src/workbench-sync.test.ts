@@ -1,0 +1,149 @@
+import { describe, expect, it, vi } from 'vitest';
+
+import { applyEditWrite } from '../public/modules/internal-test-booking-transport.js';
+import { createWorkbenchSync } from '../public/modules/workbench-sync.js';
+
+function setup(editing = false) {
+  const state = { editing };
+  const read = vi.fn(() => Promise.resolve({ rows: 2 }));
+  const apply = vi.fn();
+  const onStatus = vi.fn();
+  const sync = createWorkbenchSync({
+    read,
+    apply,
+    isEditing: () => state.editing,
+    enabled: () => true,
+    onStatus
+  });
+  return { state, read, apply, onStatus, sync };
+}
+
+describe('workbench sync', () => {
+  it('holds fresh data while a form is open and redraws once it closes', async () => {
+    const { state, apply, sync } = setup(true);
+    await sync.refresh();
+    expect(apply).not.toHaveBeenCalled();
+    state.editing = false;
+    sync.flush();
+    expect(apply).toHaveBeenCalledWith({ rows: 2 });
+  });
+
+  it('redraws at once when nothing is being edited', async () => {
+    const { apply, sync } = setup();
+    await sync.refresh();
+    expect(apply).toHaveBeenCalledTimes(1);
+  });
+
+  it('never runs two reads at the same time', async () => {
+    const { read, sync } = setup();
+    await Promise.all([sync.refresh(), sync.refresh()]);
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('rereads after a 409 conflict but not after other errors', async () => {
+    const { read, sync } = setup();
+    await sync.afterFailure({ code: 'VALIDATION_FAILED' });
+    expect(read).not.toHaveBeenCalled();
+    await sync.afterFailure({ code: 'CONFLICT' });
+    expect(read).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the screen and says so when the read fails', async () => {
+    const apply = vi.fn();
+    const onStatus = vi.fn();
+    const failing = createWorkbenchSync({
+      read: () => Promise.reject(new Error('down')),
+      apply,
+      isEditing: () => false,
+      enabled: () => true,
+      onStatus
+    });
+    await failing.refresh();
+    expect(apply).not.toHaveBeenCalled();
+    expect(onStatus).toHaveBeenCalledWith({ ok: false, at: 0 });
+  });
+
+  it('only rereads on visibility when the last read is older than the limit', async () => {
+    let clock = 1_000_000;
+    const read = vi.fn(() => Promise.resolve({}));
+    const sync = createWorkbenchSync({
+      read,
+      apply: vi.fn(),
+      isEditing: () => false,
+      enabled: () => true,
+      onStatus: vi.fn(),
+      now: () => clock
+    });
+    await sync.refresh();
+    clock += 10_000;
+    await sync.refreshIfStale(30_000);
+    expect(read).toHaveBeenCalledTimes(1);
+    clock += 25_000;
+    await sync.refreshIfStale(30_000);
+    expect(read).toHaveBeenCalledTimes(2);
+  });
+
+  it('drops a read that a local write overtook and reads again', async () => {
+    const replies = [{ n: 'old' }, { n: 'new' }];
+    const apply = vi.fn();
+    const holder: { sync?: ReturnType<typeof createWorkbenchSync> } = {};
+    const read = vi.fn(() => {
+      if (read.mock.calls.length === 1) holder.sync?.discard();
+      return Promise.resolve(replies.shift());
+    });
+    holder.sync = createWorkbenchSync({
+      read,
+      apply,
+      isEditing: () => false,
+      enabled: () => true,
+      onStatus: vi.fn()
+    });
+    await holder.sync.refresh();
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply).toHaveBeenCalledWith({ n: 'new' });
+  });
+});
+
+describe('applyEditWrite', () => {
+  const make = () => ({
+    appointments: [{ id: 'a1', status: 'confirmed', noteTags: [] }]
+  });
+
+  it('applies saved notes to the card', () => {
+    const state = make();
+    const handled = applyEditWrite(
+      state,
+      '/bookings/a1/notes',
+      { noteTags: ['x'], noteText: ' hi ' },
+      { appointmentId: 'a1', noteTags: ['x'], noteText: 'hi' },
+      'T'
+    );
+    expect(handled).toBe(true);
+    expect(state.appointments[0]).toMatchObject({
+      noteTags: ['x'],
+      noteText: 'hi',
+      updatedAt: 'T'
+    });
+  });
+
+  it('marks a visit completed without the NHI card', () => {
+    const state = make();
+    applyEditWrite(
+      state,
+      '/bookings/a1/complete-without-card',
+      {},
+      { appointmentId: 'a1' },
+      'T'
+    );
+    expect(state.appointments[0]).toMatchObject({
+      status: 'completed',
+      nhiCardMissing: true
+    });
+  });
+
+  it('leaves other paths to the caller', () => {
+    expect(applyEditWrite(make(), '/bookings/a1/cancel', {}, {}, 'T')).toBe(
+      false
+    );
+  });
+});

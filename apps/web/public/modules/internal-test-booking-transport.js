@@ -133,6 +133,20 @@ function idempotencyKey() {
   return `idem_${crypto.randomUUID().replaceAll('-', '')}`;
 }
 
+// 逾時後重送要沿用同一把 key，伺服器才會回放原結果，而不是當成新請求撞到自己。
+// shortcut: 只記在本頁記憶體 5 分鐘；重新整理頁面後就是新請求。
+const heldKeys = new Map();
+
+function stickyKey({ method, url, body }) {
+  const key = body?.idempotencyKey;
+  if (method !== 'POST' || !key || key === STAGE_F_SCHEDULE_IDEMPOTENCY) return;
+  const fp = JSON.stringify([url, { ...body, idempotencyKey: 0 }]);
+  const held = heldKeys.get(fp);
+  if (held && Date.now() - held.at < 3e5) body.idempotencyKey = held.key;
+  else heldKeys.set(fp, { key, at: Date.now() });
+  return fp;
+}
+
 function firstServiceId(body) {
   if (typeof body.serviceId === 'string') return body.serviceId;
   if (Array.isArray(body.itemIds) && typeof body.itemIds[0] === 'string') {
@@ -234,36 +248,13 @@ export function mapInternalTestBookingRequest(
       }
     };
   }
-  const complete = /^\/bookings\/([A-Za-z0-9_-]+)\/complete$/.exec(path);
-  if (verb === 'POST' && complete !== null) {
+  const step =
+    /^\/bookings\/([A-Za-z0-9_-]+)\/(complete|complete-without-card|arrive|no-show)$/.exec(
+      path
+    );
+  if (verb === 'POST' && step !== null) {
     return {
-      url: `/v1/bookings/${complete[1]}/complete`,
-      method: 'POST',
-      body: { idempotencyKey: idempotencyKey() }
-    };
-  }
-  const noCard = /^\/bookings\/([A-Za-z0-9_-]+)\/complete-without-card$/.exec(
-    path
-  );
-  if (verb === 'POST' && noCard !== null) {
-    return {
-      url: `/v1/bookings/${noCard[1]}/complete-without-card`,
-      method: 'POST',
-      body: { idempotencyKey: idempotencyKey() }
-    };
-  }
-  const arrive = /^\/bookings\/([A-Za-z0-9_-]+)\/arrive$/.exec(path);
-  if (verb === 'POST' && arrive !== null) {
-    return {
-      url: `/v1/bookings/${arrive[1]}/arrive`,
-      method: 'POST',
-      body: { idempotencyKey: idempotencyKey() }
-    };
-  }
-  const noShow = /^\/bookings\/([A-Za-z0-9_-]+)\/no-show$/.exec(path);
-  if (verb === 'POST' && noShow !== null) {
-    return {
-      url: `/v1/bookings/${noShow[1]}/no-show`,
+      url: `/v1/bookings/${step[1]}/${step[2]}`,
       method: 'POST',
       body: { idempotencyKey: idempotencyKey() }
     };
@@ -639,6 +630,25 @@ export async function commitInternalTestBookingWrite({
   }
 }
 
+// 線上寫入成功後，本機只套用能從回應推得出的欄位：備註、未帶健保卡。
+export function applyEditWrite(state, path, body, result, now) {
+  const edit = /^\/bookings\/([^/]+)\/(notes|complete-without-card)$/.exec(
+    path
+  );
+  if (edit === null) return false;
+  const appointment = state.appointments.find((item) => item.id === edit[1]);
+  if (appointment === undefined) return true;
+  if (edit[2] === 'notes') {
+    appointment.noteTags = result.noteTags ?? body.noteTags ?? [];
+    appointment.noteText = result.noteText ?? String(body.noteText ?? '');
+  } else {
+    appointment.status = result.status ?? 'completed';
+    appointment.nhiCardMissing = true;
+  }
+  appointment.updatedAt = now;
+  return true;
+}
+
 async function requestV1(
   fetchImpl,
   mapped,
@@ -917,14 +927,23 @@ export function createInternalTestBookingTransport({
         }))
       };
     }
-    const payload = await requestV1(fetchImpl, mapped, {
-      signal: options.signal,
-      csrfToken: resolvedCsrf(),
-      accessToken: resolvedAccess(),
-      toError,
-      credentials: resolvedCredentials,
-      returnSession: returnSessionForRequest(mapped)
-    });
+    const fp = stickyKey(mapped);
+    let payload;
+    try {
+      payload = await requestV1(fetchImpl, mapped, {
+        signal: options.signal,
+        csrfToken: resolvedCsrf(),
+        accessToken: resolvedAccess(),
+        toError,
+        credentials: resolvedCredentials,
+        returnSession: returnSessionForRequest(mapped)
+      });
+      heldKeys.delete(fp);
+    } catch (error) {
+      // 逾時、斷線、5xx、429 結果不明，保留 key；其餘 4xx 是明確答覆，換新 key。
+      if (error?.retryable === false) heldKeys.delete(fp);
+      throw error;
+    }
     if (isReturnLookup) {
       if (
         lookupGeneration !== returnContextGeneration ||

@@ -381,6 +381,8 @@ async function runUiAction({
             failureMessage
           });
   message(failureMessage(outcome.error), 'error', anchorId, retry);
+  // 409：別台已改過資料，立刻重讀，畫面才不會停在舊狀態。
+  void sync?.afterFailure(outcome.error);
   return false;
 }
 
@@ -444,7 +446,7 @@ async function post(path, body = {}) {
   let committed = false;
   try {
     if (isInternalTestBookingEnabled()) {
-      const { commitInternalTestBookingWrite } =
+      const { applyEditWrite, commitInternalTestBookingWrite } =
         await import('./modules/internal-test-booking-transport.js');
       state = await commitInternalTestBookingWrite({
         path,
@@ -453,7 +455,16 @@ async function post(path, body = {}) {
         request: (nextPath, nextOptions) =>
           client.request(nextPath, nextOptions),
         applyContractWrite: (writePath, writeBody, writeResult) => {
-          applyContractWrite(writePath, writeBody, writeResult);
+          if (
+            !applyEditWrite(
+              state,
+              writePath,
+              writeBody,
+              writeResult,
+              new Date().toISOString()
+            )
+          )
+            applyContractWrite(writePath, writeBody, writeResult);
           committed = true;
         },
         onCommitted: (nextState) => {
@@ -491,6 +502,11 @@ async function post(path, body = {}) {
       if (!['/workspace/logout', '/reset'].includes(path)) {
         enforceRoleDomBoundary();
         render();
+        // 線上寫入只套用本機能推得出的欄位；背景重讀一次，與伺服器最終對齊。
+        if (isInternalTestBookingEnabled() && !path.startsWith('/workspace/')) {
+          sync?.discard();
+          void sync?.refresh();
+        }
       }
     }
   }
@@ -505,6 +521,13 @@ function releaseOverlaySlot(slot, appointmentId) {
     delete slot.reservationId;
   }
 }
+
+const STEP_STATUS = {
+  cancel: 'cancelled',
+  'no-show': 'no_show',
+  arrive: 'arrived',
+  complete: 'completed'
+};
 
 function applyContractWrite(path, body, result) {
   if (typeof result?.appointmentId !== 'string') return;
@@ -535,39 +558,19 @@ function applyContractWrite(path, body, result) {
     if (slot !== undefined) slot.reservationId = result.appointmentId;
     return;
   }
-  const cancel = /^\/bookings\/([^/]+)\/cancel$/.exec(path);
-  if (cancel !== null) {
-    const appointment = state.appointments.find(
-      (item) => item.id === cancel[1]
-    );
+  const step = /^\/bookings\/([^/]+)\/(cancel|no-show|arrive|complete)$/.exec(
+    path
+  );
+  if (step !== null) {
+    const appointment = state.appointments.find((item) => item.id === step[1]);
     if (appointment === undefined) return;
-    appointment.status = result.status ?? 'cancelled';
+    appointment.status = result.status ?? STEP_STATUS[step[2]];
     appointment.updatedAt = now;
-    const slot = state.slots.find((item) => item.id === appointment.slotId);
-    releaseOverlaySlot(slot, appointment.id);
-    return;
-  }
-  const statusOnly = /^\/bookings\/([^/]+)\/(arrive|complete)$/.exec(path);
-  if (statusOnly !== null) {
-    const appointment = state.appointments.find(
-      (item) => item.id === statusOnly[1]
-    );
-    if (appointment === undefined) return;
-    appointment.status =
-      result.status ?? (statusOnly[2] === 'arrive' ? 'arrived' : 'completed');
-    appointment.updatedAt = now;
-    return;
-  }
-  const noShow = /^\/bookings\/([^/]+)\/no-show$/.exec(path);
-  if (noShow !== null) {
-    const appointment = state.appointments.find(
-      (item) => item.id === noShow[1]
-    );
-    if (appointment === undefined) return;
-    appointment.status = result.status ?? 'no_show';
-    appointment.updatedAt = now;
-    const slot = state.slots.find((item) => item.id === appointment.slotId);
-    releaseOverlaySlot(slot, appointment.id);
+    if (step[2] === 'cancel' || step[2] === 'no-show')
+      releaseOverlaySlot(
+        state.slots.find((item) => item.id === appointment.slotId),
+        appointment.id
+      );
     return;
   }
   const reschedule = /^\/bookings\/([^/]+)\/reschedule$/.exec(path);
@@ -1006,6 +1009,22 @@ window.setInterval(() => {
   syncBell();
   renderSummary();
 }, OVERDUE_POLL_MS);
+
+// 線上模式：其他櫃台或患者自助的預約，這台要看得到（見 workbench-sync.js）。
+let sync;
+if (isInternalTestBookingEnabled()) {
+  const { startWorkbenchSync } = await import('./modules/workbench-sync.js');
+  sync = startWorkbenchSync({
+    elements,
+    read: () => client.request('/state'),
+    apply: (next) => {
+      state = next;
+      enforceRoleDomBoundary();
+      render();
+    },
+    enabled: () => state?.session?.authenticated === true
+  });
+}
 
 elements['nav-bell'].addEventListener('click', () => {
   const opening = elements['notification-popover'].hidden;
