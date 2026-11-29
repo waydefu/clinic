@@ -627,6 +627,25 @@ export async function commitInternalTestBookingWrite({
   }
 }
 
+// 線上寫入成功後，本機只套用能從回應推得出的欄位：備註、未帶健保卡。
+export function applyEditWrite(state, path, body, result, now) {
+  const edit = /^\/bookings\/([^/]+)\/(notes|complete-without-card)$/.exec(
+    path
+  );
+  if (edit === null) return false;
+  const appointment = state.appointments.find((item) => item.id === edit[1]);
+  if (appointment === undefined) return true;
+  if (edit[2] === 'notes') {
+    appointment.noteTags = result.noteTags ?? body.noteTags ?? [];
+    appointment.noteText = result.noteText ?? String(body.noteText ?? '');
+  } else {
+    appointment.status = result.status ?? 'completed';
+    appointment.nhiCardMissing = true;
+  }
+  appointment.updatedAt = now;
+  return true;
+}
+
 async function requestV1(
   fetchImpl,
   mapped,

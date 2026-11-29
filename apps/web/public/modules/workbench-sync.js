@@ -1,6 +1,8 @@
 // 線上模式的工作臺資料同步：重讀伺服器資料，但不能在櫃台正在輸入時重畫清單
 // （重畫會收掉展開中的改期、備註表單，並洗掉尚未送出的輸入）。
 
+import { formatTime } from './ui-format.js';
+
 const OPEN_FORM = '#appointments [data-client-form]:not([hidden])';
 const FIELDS = '#appointments, #follow-up-list';
 
@@ -77,21 +79,31 @@ export function createWorkbenchSync({
   };
 }
 
-// 線上寫入成功後，本機只套用能從回應推得出的欄位：備註、未帶健保卡。
-export function applyEditWrite(state, path, body, result, now) {
-  const edit = /^\/bookings\/([^/]+)\/(notes|complete-without-card)$/.exec(
-    path
-  );
-  if (edit === null) return false;
-  const appointment = state.appointments.find((item) => item.id === edit[1]);
-  if (appointment === undefined) return true;
-  if (edit[2] === 'notes') {
-    appointment.noteTags = result.noteTags ?? body.noteTags ?? [];
-    appointment.noteText = result.noteText ?? String(body.noteText ?? '');
-  } else {
-    appointment.status = result.status ?? 'completed';
-    appointment.nhiCardMissing = true;
-  }
-  appointment.updatedAt = now;
-  return true;
+// 接上頁面事件：重新可見、每 2 分鐘、表單關閉後補畫、手動按鈕。
+export function startWorkbenchSync({ elements, read, apply, enabled }) {
+  const sync = createWorkbenchSync({
+    read,
+    apply,
+    enabled,
+    isEditing: () => hasUnsentEdits(document),
+    onStatus: ({ ok, at }) => {
+      elements['sync-line'].hidden = false;
+      const when =
+        at > 0 ? `資料更新於 ${formatTime(new Date(at).toISOString())}` : '';
+      elements['sync-text'].textContent = ok
+        ? when
+        : `暫時無法更新資料。${when}`;
+    }
+  });
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') sync.refreshIfStale(30_000);
+  });
+  window.setInterval(() => {
+    if (document.visibilityState === 'visible') sync.refresh();
+  }, 120_000);
+  for (const type of ['click', 'focusout'])
+    document.addEventListener(type, () => window.setTimeout(sync.flush, 0));
+  elements['sync-refresh'].addEventListener('click', () => sync.refresh());
+  sync.markFresh();
+  return sync;
 }

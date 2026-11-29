@@ -42,11 +42,6 @@ import { overdueAppointments } from './modules/case-management.js';
 import { renderTagOptions } from './modules/tag-picker.js';
 import { taipeiTodayDate } from './modules/taipei-time.js';
 import {
-  applyEditWrite,
-  createWorkbenchSync,
-  hasUnsentEdits
-} from './modules/workbench-sync.js';
-import {
   hydrateWeekView,
   initialWeekStart,
   renderAgendaView,
@@ -387,7 +382,7 @@ async function runUiAction({
           });
   message(failureMessage(outcome.error), 'error', anchorId, retry);
   // 409：別台已改過資料，立刻重讀，畫面才不會停在舊狀態。
-  void sync.afterFailure(outcome.error);
+  void sync?.afterFailure(outcome.error);
   return false;
 }
 
@@ -451,7 +446,7 @@ async function post(path, body = {}) {
   let committed = false;
   try {
     if (isInternalTestBookingEnabled()) {
-      const { commitInternalTestBookingWrite } =
+      const { applyEditWrite, commitInternalTestBookingWrite } =
         await import('./modules/internal-test-booking-transport.js');
       state = await commitInternalTestBookingWrite({
         path,
@@ -460,7 +455,16 @@ async function post(path, body = {}) {
         request: (nextPath, nextOptions) =>
           client.request(nextPath, nextOptions),
         applyContractWrite: (writePath, writeBody, writeResult) => {
-          applyContractWrite(writePath, writeBody, writeResult);
+          if (
+            !applyEditWrite(
+              state,
+              writePath,
+              writeBody,
+              writeResult,
+              new Date().toISOString()
+            )
+          )
+            applyContractWrite(writePath, writeBody, writeResult);
           committed = true;
         },
         onCommitted: (nextState) => {
@@ -500,8 +504,8 @@ async function post(path, body = {}) {
         render();
         // 線上寫入只套用本機能推得出的欄位；背景重讀一次，與伺服器最終對齊。
         if (isInternalTestBookingEnabled() && !path.startsWith('/workspace/')) {
-          sync.discard();
-          void sync.refresh();
+          sync?.discard();
+          void sync?.refresh();
         }
       }
     }
@@ -569,7 +573,6 @@ function applyContractWrite(path, body, result) {
       );
     return;
   }
-  if (applyEditWrite(state, path, body, result, now)) return;
   const reschedule = /^\/bookings\/([^/]+)\/reschedule$/.exec(path);
   if (reschedule === null) return;
   const appointment = state.appointments.find(
@@ -1008,37 +1011,19 @@ window.setInterval(() => {
 }, OVERDUE_POLL_MS);
 
 // 線上模式：其他櫃台或患者自助的預約，這台要看得到（見 workbench-sync.js）。
-const syncOnline = isInternalTestBookingEnabled();
-const sync = createWorkbenchSync({
-  read: () => client.request('/state'),
-  apply: (next) => {
-    state = next;
-    enforceRoleDomBoundary();
-    render();
-  },
-  isEditing: () => hasUnsentEdits(document),
-  enabled: () => syncOnline && state?.session?.authenticated === true,
-  onStatus: ({ ok, at }) => {
-    const line = elements['sync-line'];
-    if (line === undefined || !syncOnline) return;
-    line.hidden = false;
-    const when =
-      at > 0 ? `資料更新於 ${formatTime(new Date(at).toISOString())}` : '';
-    elements['sync-text'].textContent = ok ? when : `暫時無法更新資料。${when}`;
-  }
-});
-if (syncOnline) {
-  document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible')
-      void sync.refreshIfStale(30_000);
+let sync;
+if (isInternalTestBookingEnabled()) {
+  const { startWorkbenchSync } = await import('./modules/workbench-sync.js');
+  sync = startWorkbenchSync({
+    elements,
+    read: () => client.request('/state'),
+    apply: (next) => {
+      state = next;
+      enforceRoleDomBoundary();
+      render();
+    },
+    enabled: () => state?.session?.authenticated === true
   });
-  window.setInterval(() => {
-    if (document.visibilityState === 'visible') void sync.refresh();
-  }, 120_000);
-  // 表單關閉、焦點離開後，補畫先前暫存的新資料。
-  for (const type of ['click', 'focusout'])
-    document.addEventListener(type, () => window.setTimeout(sync.flush, 0));
-  elements['sync-refresh'].addEventListener('click', () => void sync.refresh());
 }
 
 elements['nav-bell'].addEventListener('click', () => {
@@ -2434,4 +2419,3 @@ await bootStaffWorkbench({
   elements,
   activateBusinessView
 });
-if (syncOnline) sync.markFresh();

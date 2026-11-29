@@ -1,9 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import {
-  applyEditWrite,
-  createWorkbenchSync
-} from '../public/modules/workbench-sync.js';
+import { applyEditWrite } from '../public/modules/internal-test-booking-transport.js';
+import { createWorkbenchSync } from '../public/modules/workbench-sync.js';
 
 function setup(editing = false) {
   const state = { editing };
