@@ -65,6 +65,11 @@ const LIST_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
 const LIST_HORIZON_MS = 31 * 24 * 60 * 60 * 1000;
 /** Rows per list page: the default and the most a caller may ask for. */
 export const LIST_PAGE_SIZE = 50;
+const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000;
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** `upcoming` is Taipei today onward, `past` is before it, none is both. */
+export type AppointmentListRange = 'upcoming' | 'past';
 
 export interface AppointmentListPage {
   readonly response: ListAppointmentsResponse;
@@ -151,12 +156,16 @@ export function toBookingRequest(
     readonly audit: AuditContext;
   }
 ): BookingRequest {
+  // `serviceId` is always the first item; a lone item adds nothing to store.
+  const all = [...new Set([command.serviceId, ...(command.serviceIds ?? [])])];
+  const itemIds = all.length > 1 ? all : undefined;
   return {
     appointmentId: context.appointmentId,
     slotId: command.slotId,
     patientId: context.patientId,
     bookingKind: command.bookingKind,
     itemId: command.serviceId,
+    ...(itemIds === undefined ? {} : { itemIds }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     ...(command.intake === undefined
@@ -173,7 +182,8 @@ export function toBookingRequest(
       patientId: context.patientId,
       slotId: command.slotId,
       bookingKind: command.bookingKind,
-      itemId: command.serviceId
+      itemId: command.serviceId,
+      ...(itemIds === undefined ? {} : { itemIds })
     })
   };
 }
@@ -496,6 +506,7 @@ export class AppointmentApplicationService {
     query: {
       readonly limit?: number | undefined;
       readonly cursor?: string | undefined;
+      readonly range?: AppointmentListRange | undefined;
     } = {}
   ): Promise<AppointmentListPage> {
     if (this.patients === undefined) {
@@ -520,7 +531,7 @@ export class AppointmentApplicationService {
     }
     const after =
       query.cursor === undefined ? undefined : decodeListCursor(query.cursor);
-    const window = this.listWindow();
+    const window = this.listWindow(query.range);
     const fetched =
       patientId === undefined
         ? await this.patients.listClinic(limit + 1, window, after)
@@ -542,7 +553,7 @@ export class AppointmentApplicationService {
         : undefined;
     const response = {
       appointments: records.flatMap((record) =>
-        this.toListItem(record, scope === 'mine').map((item) => {
+        this.toListItem(record, scope === 'mine', window).map((item) => {
           const contact = contacts?.get(record.patientId);
           return contact === undefined ? item : { ...item, patient: contact };
         })
@@ -608,26 +619,35 @@ export class AppointmentApplicationService {
    * for the oldest rows and dropping the ones outside the window afterwards
    * left the page with nothing once enough old appointments existed.
    */
-  private listWindow(): AppointmentListWindow {
+  private listWindow(range?: AppointmentListRange): AppointmentListWindow {
     const nowMs = Date.parse(this.nowUtc());
+    const from = nowMs - LIST_LOOKBACK_MS;
+    const to = nowMs + LIST_HORIZON_MS;
+    // Taipei has no DST, so local midnight is a fixed offset from UTC.
+    const today =
+      Math.floor((nowMs + TAIPEI_OFFSET_MS) / DAY_MS) * DAY_MS -
+      TAIPEI_OFFSET_MS;
+    const [start, end] =
+      range === 'upcoming'
+        ? [today, to]
+        : range === 'past'
+          ? [from, today - 1]
+          : [from, to];
     return {
-      from: new Date(nowMs - LIST_LOOKBACK_MS).toISOString(),
-      to: new Date(nowMs + LIST_HORIZON_MS).toISOString()
+      from: new Date(start).toISOString(),
+      to: new Date(end).toISOString()
     };
   }
 
   private toListItem(
     record: AppointmentRecord,
-    patientScope = false
+    patientScope: boolean,
+    window: AppointmentListWindow
   ): GetAppointmentResponse[] {
     if (record.startsAt === undefined) return [];
     assertUtcTimestamp(record.startsAt, 'appointment.startsAt');
     const startMs = Date.parse(record.startsAt);
-    const nowMs = Date.parse(this.nowUtc());
-    if (
-      startMs < nowMs - LIST_LOOKBACK_MS ||
-      startMs > nowMs + LIST_HORIZON_MS
-    ) {
+    if (startMs < Date.parse(window.from) || startMs > Date.parse(window.to)) {
       return [];
     }
     return [
@@ -643,6 +663,12 @@ export class AppointmentApplicationService {
         // Nationality is a staff-only visit fact (ADR-0007): like patientId it
         // is never returned on a patient's own list.
         ...(patientScope ? {} : { patientId: record.patientId }),
+        ...(patientScope || record.itemId === undefined
+          ? {}
+          : { serviceId: record.itemId }),
+        ...(patientScope || record.itemIds === undefined
+          ? {}
+          : { serviceIds: [...record.itemIds] }),
         ...(patientScope || record.intakeNationality === undefined
           ? {}
           : { intakeNationality: record.intakeNationality }),

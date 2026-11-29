@@ -1,5 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { SERVICE_LABELS } from '@beauessence/domain';
+
 import {
   ApiClientError,
   httpTransportError,
@@ -10,7 +12,10 @@ import {
   appointmentPageLabels,
   renderAppointments
 } from '../public/modules/admin-view.js';
-import { DEFAULT_BLOCKED_TIMES } from '../public/modules/constants.js';
+import {
+  DEFAULT_BLOCKED_TIMES,
+  WORKBENCH_PROCEDURES
+} from '../public/modules/constants.js';
 import { initialState } from '../public/modules/state-schema.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../public/vendor/domain/calendar-sync.js';
 import {
@@ -25,6 +30,14 @@ import {
   mapInternalTestBookingRequest,
   refreshPublishedOccupancy
 } from '../public/modules/internal-test-booking-transport.js';
+
+const UPCOMING = '/v1/bookings?range=upcoming';
+const PAST = '/v1/bookings?range=past';
+const emptyBookings = () =>
+  Promise.resolve({
+    ok: true,
+    json: () => Promise.resolve({ appointments: [] })
+  });
 
 describe('return-patient context isolation', () => {
   afterEach(() => vi.unstubAllGlobals());
@@ -279,6 +292,27 @@ describe('isStageFM11Enabled', () => {
 });
 
 describe('mapInternalTestBookingRequest', () => {
+  it('sends the whole multi-select beside the primary serviceId', () => {
+    const body = {
+      slotId: 'slot_001',
+      bookingKind: 'initial',
+      itemIds: ['procedure_septum', 'procedure_soft_palate']
+    };
+    const sent = mapInternalTestBookingRequest('/bookings', 'POST', body)?.body;
+    expect(sent.serviceId).toBe('procedure_septum');
+    expect(sent.serviceIds).toEqual(body.itemIds);
+    const single = mapInternalTestBookingRequest('/bookings', 'POST', {
+      ...body,
+      itemIds: ['procedure_septum']
+    })?.body;
+    expect(single).not.toHaveProperty('serviceIds');
+  });
+
+  it('keeps the export labels identical to the workbench procedure list', () => {
+    for (const { id, label } of WORKBENCH_PROCEDURES)
+      expect(SERVICE_LABELS[id]).toBe(label);
+  });
+
   it('maps create, cancel, reschedule and return lookup', () => {
     const create = mapInternalTestBookingRequest('/bookings', 'POST', {
       slotId: 'slot_001',
@@ -960,11 +994,11 @@ describe('createInternalTestBookingTransport', () => {
       label: 'schedule network failure',
       network: true
     },
-    { endpoint: '/v1/bookings', label: 'bookings HTTP 401', status: 401 },
-    { endpoint: '/v1/bookings', label: 'bookings HTTP 403', status: 403 },
-    { endpoint: '/v1/bookings', label: 'bookings HTTP 503', status: 503 },
+    { endpoint: UPCOMING, label: 'bookings HTTP 401', status: 401 },
+    { endpoint: UPCOMING, label: 'bookings HTTP 403', status: 403 },
+    { endpoint: UPCOMING, label: 'bookings HTTP 503', status: 503 },
     {
-      endpoint: '/v1/bookings',
+      endpoint: UPCOMING,
       label: 'bookings network failure',
       network: true
     }
@@ -1033,10 +1067,12 @@ describe('createInternalTestBookingTransport', () => {
         name: network ? 'TypeError' : 'ApiClientError'
       });
       expect(local).toHaveBeenCalledOnce();
-      const orderedReads = ['/v1/slots', '/v1/schedule', '/v1/bookings'];
-      expect(reads).toEqual(
-        orderedReads.slice(0, orderedReads.indexOf(endpoint) + 1)
-      );
+      const orderedReads = ['/v1/slots', '/v1/schedule', UPCOMING];
+      // The past range is read in parallel with the upcoming one.
+      expect(reads).toEqual([
+        ...orderedReads.slice(0, orderedReads.indexOf(endpoint) + 1),
+        ...(endpoint === UPCOMING ? [PAST] : [])
+      ]);
     }
   );
 
@@ -1055,7 +1091,7 @@ describe('createInternalTestBookingTransport', () => {
       const reads: string[] = [];
       const fetchImpl = vi.fn((url: string) => {
         reads.push(url);
-        if (url === '/v1/bookings')
+        if (url.startsWith('/v1/bookings'))
           return Promise.resolve({
             ok: false,
             status: 401,
@@ -1097,11 +1133,11 @@ describe('createInternalTestBookingTransport', () => {
       await expect(transport('/state')).rejects.toMatchObject({
         code: 'UNAUTHENTICATED'
       });
-      expect(reads).toContain('/v1/bookings');
+      expect(reads).toContain(UPCOMING);
     });
   });
 
-  it('keeps valid empty arrays from the three reads as a successful empty state', async () => {
+  it('keeps valid empty arrays from the four reads as a successful empty state', async () => {
     const local = vi.fn(() => Promise.resolve({ version: 8, slots: [] }));
     const fetchImpl = vi.fn((url: string) => {
       if (url === '/v1/slots') {
@@ -1139,7 +1175,8 @@ describe('createInternalTestBookingTransport', () => {
       schedule: initialState().schedule,
       scheduleMeta: { publishedVersion: 1 }
     });
-    expect(fetchImpl).toHaveBeenCalledTimes(3);
+    // slots, schedule, then the upcoming and past booking lists.
+    expect(fetchImpl).toHaveBeenCalledTimes(4);
   });
 
   it('lets the server list replace inconsistent local appointments, and a timeout never looks like an empty list', async () => {
@@ -1152,7 +1189,8 @@ describe('createInternalTestBookingTransport', () => {
     );
     const readsFor = (bookings: () => Promise<unknown>) =>
       vi.fn((url: string) => {
-        if (url === '/v1/bookings') return bookings();
+        if (url === UPCOMING) return bookings();
+        if (url === PAST) return emptyBookings();
         return Promise.resolve({
           ok: true,
           json: () =>
@@ -1314,6 +1352,7 @@ describe('createInternalTestBookingTransport', () => {
             })
         });
       }
+      if (String(url) === PAST) return emptyBookings();
       if (String(url).startsWith('/v1/bookings')) {
         return Promise.resolve({
           ok: true,
@@ -1443,7 +1482,8 @@ describe('createInternalTestBookingTransport', () => {
               })
           });
         }
-        if (url === '/v1/bookings') {
+        if (url === PAST) return emptyBookings();
+        if (url === UPCOMING) {
           return Promise.resolve({
             ok: true,
             json: () =>
@@ -1749,11 +1789,27 @@ describe('staff list follows the continuation cursor', () => {
       endsAt: '2030-01-02T04:30:00.000Z',
       bookingKind: 'initial',
       slotId: `slot_page_${from + index}`,
-      patientId: 'patient_opaque_001'
+      patientId: 'patient_opaque_001',
+      ...(index === 0 ? { serviceId: 'procedure_septum' } : {}),
+      ...(index === 1
+        ? {
+            serviceId: 'procedure_septum',
+            serviceIds: ['procedure_septum', 'procedure_soft_palate']
+          }
+        : {}),
+      ...(index === 2 ? { serviceId: 'service_raw_code_001' } : {})
     }));
 
-  /** `pages` rows-per-page; every page except the last carries a cursor. */
-  function stateWithBookingPages(pageSizes: number[], neverEnding = false) {
+  type Range = 'upcoming' | 'past';
+
+  /**
+   * Rows per page for each range; every page except a range's last carries a
+   * cursor, and a range in `endless` never runs out. Past rows get ids from 1000.
+   */
+  function stateWithBookingPages(
+    sizes: { upcoming?: number[]; past?: number[] },
+    endless: Range[] = []
+  ) {
     vi.stubGlobal('location', { pathname: '/clinic' });
     vi.stubGlobal('sessionStorage', {
       getItem: () => null,
@@ -1761,6 +1817,7 @@ describe('staff list follows the continuation cursor', () => {
       removeItem: () => undefined
     });
     const bookingUrls: string[] = [];
+    const seen: Record<Range, number> = { upcoming: 0, past: 0 };
     const fetchImpl = vi.fn((url: string) => {
       if (url === '/v1/slots')
         return Promise.resolve(Response.json({ slots: [] }));
@@ -1773,13 +1830,20 @@ describe('staff list follows the continuation cursor', () => {
           })
         );
       if (url.startsWith('/v1/bookings')) {
-        const index = bookingUrls.length;
         bookingUrls.push(url);
-        const size = pageSizes[Math.min(index, pageSizes.length - 1)] ?? 0;
-        const more = neverEnding || index < pageSizes.length - 1;
+        const range: Range = url.includes('range=past') ? 'past' : 'upcoming';
+        const pages = sizes[range] ?? [];
+        const index = seen[range]++;
+        const size = pages[Math.min(index, pages.length - 1)] ?? 0;
+        const more = endless.includes(range) || index < pages.length - 1;
         return Promise.resolve(
           Response.json(
-            { appointments: bookingRows(index * 50, size) },
+            {
+              appointments: bookingRows(
+                (range === 'past' ? 1000 : 0) + index * 50,
+                size
+              )
+            },
             more ? { headers: { 'x-next-cursor': `cursor_${index}` } } : {}
           )
         );
@@ -1796,34 +1860,76 @@ describe('staff list follows the continuation cursor', () => {
     return { state: state as Promise<any>, bookingUrls };
   }
 
-  it('merges every page without omissions or repeats and does not flag a complete list', async () => {
-    const { state, bookingUrls } = stateWithBookingPages([50, 50, 20]);
+  it('merges every page of both ranges without omissions or repeats and does not flag a complete list', async () => {
+    const { state, bookingUrls } = stateWithBookingPages({
+      upcoming: [50, 50, 20],
+      past: [10]
+    });
 
     const loaded = await state;
 
-    expect(bookingUrls).toEqual([
-      '/v1/bookings',
-      '/v1/bookings?cursor=cursor_0',
-      '/v1/bookings?cursor=cursor_1'
+    expect([...bookingUrls].sort()).toEqual([
+      '/v1/bookings?range=past',
+      '/v1/bookings?range=upcoming',
+      '/v1/bookings?range=upcoming&cursor=cursor_0',
+      '/v1/bookings?range=upcoming&cursor=cursor_1'
     ]);
     expect(loaded.appointments.map((item: any) => item.id)).toEqual(
-      bookingRows(0, 120).map((row) => row.appointmentId)
+      [...bookingRows(1000, 10), ...bookingRows(0, 120)].map(
+        (row) => row.appointmentId
+      )
     );
     expect(loaded).not.toHaveProperty('appointmentsTruncated');
   });
 
-  it('stops after five pages and marks the list truncated', async () => {
-    const { state, bookingUrls } = stateWithBookingPages([50], true);
+  it('stops after five upcoming pages and says only the upcoming range is cut', async () => {
+    const { state, bookingUrls } = stateWithBookingPages({ upcoming: [50] }, [
+      'upcoming'
+    ]);
 
     const loaded = await state;
 
-    expect(bookingUrls).toHaveLength(5);
+    expect(bookingUrls.filter((url) => url.includes('upcoming'))).toHaveLength(
+      5
+    );
     expect(loaded.appointments).toHaveLength(250);
     expect(loaded.appointmentsTruncated).toBe(true);
+    expect(loaded.appointmentsTruncatedRanges).toEqual(['upcoming']);
+  });
+
+  it('restores Chinese item labels from the listed ids and never shows a raw code', async () => {
+    const { state } = stateWithBookingPages({ upcoming: [3] });
+
+    const loaded = await state;
+
+    expect(loaded.appointments.map((item: any) => item.itemLabel)).toEqual([
+      '鼻中膈彎曲',
+      '鼻中膈彎曲、軟顎懸壅垂',
+      '其他項目'
+    ]);
+    expect(loaded.appointments[1].itemIds).toEqual([
+      'procedure_septum',
+      'procedure_soft_palate'
+    ]);
+  });
+
+  it('keeps every upcoming row when the past week fills its pages', async () => {
+    const { state } = stateWithBookingPages(
+      { upcoming: [50, 20], past: [50] },
+      ['past']
+    );
+
+    const loaded = await state;
+    const ids = new Set(loaded.appointments.map((item: any) => item.id));
+
+    for (const row of bookingRows(0, 50))
+      expect(ids).toContain(row.appointmentId);
+    expect(loaded.appointments).toHaveLength(70 + 150);
+    expect(loaded.appointmentsTruncatedRanges).toEqual(['past']);
   });
 
   it('keeps the loaded count a count of loaded rows when the list is truncated', async () => {
-    const { state } = stateWithBookingPages([50], true);
+    const { state } = stateWithBookingPages({ upcoming: [50] }, ['upcoming']);
     const loaded = await state;
     const render: any = initialState();
     render.appointments = loaded.appointments;

@@ -962,3 +962,36 @@ describe('follow-up round is used up by attending it', () => {
     ).toBeUndefined();
   });
 });
+
+describe('toListRecord service items', () => {
+  const row = {
+    patientId: 'patient_001',
+    slotId: 'slot_001',
+    bookingKind: 'initial',
+    status: 'confirmed',
+    startsAt: '2026-09-29T04:00:00.000Z'
+  };
+
+  it('reads the primary item and the multi-select', () => {
+    expect(
+      toListRecord('appointment_001', {
+        ...row,
+        itemId: 'procedure_septum',
+        itemIds: ['procedure_septum', 'procedure_soft_palate']
+      })
+    ).toMatchObject({
+      itemId: 'procedure_septum',
+      itemIds: ['procedure_septum', 'procedure_soft_palate']
+    });
+  });
+
+  it('drops values that are not opaque ids and a one-item array', () => {
+    const record = toListRecord('appointment_001', {
+      ...row,
+      itemId: 'has space',
+      itemIds: ['procedure_septum']
+    });
+    expect(record).not.toHaveProperty('itemId');
+    expect(record).not.toHaveProperty('itemIds');
+  });
+});

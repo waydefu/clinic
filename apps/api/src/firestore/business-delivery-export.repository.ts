@@ -225,6 +225,10 @@ export class FirestoreBusinessExportRepository {
         const startsAt = stringField(data, 'startsAt');
         const bookingKind = stringField(data, 'bookingKind');
         const itemId = stringField(data, 'itemId');
+        const rawItemIds: unknown = data['itemIds'];
+        const itemIds = Array.isArray(rawItemIds)
+          ? rawItemIds.filter((v): v is string => typeof v === 'string')
+          : [];
         const status = stringField(data, 'status');
         const patientNote = stringField(data, 'patientNote');
         return toBusinessExportRow({
@@ -235,6 +239,7 @@ export class FirestoreBusinessExportRepository {
           ...(startsAt === undefined ? {} : { startsAt }),
           ...(bookingKind === undefined ? {} : { bookingKind }),
           ...(itemId === undefined ? {} : { itemId }),
+          ...(itemIds.length > 1 ? { itemIds } : {}),
           ...(status === undefined ? {} : { status }),
           ...(patientNote === undefined ? {} : { patientNote })
         });

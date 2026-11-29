@@ -3,7 +3,7 @@ async function clearCalendarPilotClientAuthState(storage) {
   const session = await import('./pilot-google-totp-session.js');
   session.clearCalendarPilotClientAuthState(storage);
 }
-import { DEFAULT_BLOCKED_TIMES } from './constants.js';
+import { DEFAULT_BLOCKED_TIMES, WORKBENCH_PROCEDURES } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { validateSchedule } from './schedule-engine.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
@@ -179,6 +179,9 @@ export function mapInternalTestBookingRequest(
         idempotencyKey: idempotencyKey(),
         slotId: body.slotId,
         serviceId: firstServiceId(body),
+        ...(Array.isArray(body.itemIds) && body.itemIds.length > 1
+          ? { serviceIds: body.itemIds }
+          : {}),
         bookingKind: body.bookingKind,
         ...(staffIntake(body) ?? {}),
         ...(body.intake === undefined &&
@@ -698,22 +701,20 @@ async function requestV1(
   return payload;
 }
 
-// Five pages of 50 bound what one workbench load costs. If the server still has
-// more after that, the list says so (appointmentsTruncated) instead of passing
-// the loaded rows off as everything.
-const MAX_BOOKING_PAGES = 5;
+// Today onward and the week before are listed apart so past rows never crowd out
+// upcoming ones. Past the page caps the list says so (appointmentsTruncated).
+const MAX_BOOKING_PAGES = { upcoming: 5, past: 3 };
 
-async function listBookingPages(v1) {
+async function listBookingPages(v1, range) {
   const appointments = [];
   let cursor;
-  for (let page = 0; page < MAX_BOOKING_PAGES; page += 1) {
+  for (let page = 0; page < MAX_BOOKING_PAGES[range]; page += 1) {
     let next;
     const body = await v1(
       {
         url:
-          cursor === undefined
-            ? '/v1/bookings'
-            : `/v1/bookings?cursor=${encodeURIComponent(cursor)}`,
+          `/v1/bookings?range=${range}` +
+          (cursor === undefined ? '' : `&cursor=${encodeURIComponent(cursor)}`),
         method: 'GET'
       },
       (response) => {
@@ -726,6 +727,35 @@ async function listBookingPages(v1) {
     cursor = next;
   }
   return { appointments, truncated: true };
+}
+
+async function listBookingRanges(v1) {
+  const [upcoming, past] = await Promise.all(
+    ['upcoming', 'past'].map((range) => listBookingPages(v1, range))
+  );
+  const truncatedRanges = [
+    ...(upcoming.truncated ? ['upcoming'] : []),
+    ...(past.truncated ? ['past'] : [])
+  ];
+  return {
+    appointments: [...past.appointments, ...upcoming.appointments],
+    truncated: truncatedRanges.length > 0,
+    truncatedRanges
+  };
+}
+
+// 清單只回療程 id；中文標籤由工作台療程表還原，不認得的顯示「其他項目」。
+function listedItems(item) {
+  const ids = item.serviceIds ?? (item.serviceId ? [item.serviceId] : []);
+  return {
+    itemIds: ids,
+    itemLabel: ids
+      .map(
+        (id) =>
+          WORKBENCH_PROCEDURES.find((p) => p.id === id)?.label ?? '其他項目'
+      )
+      .join('、')
+  };
 }
 
 /**
@@ -819,7 +849,7 @@ export function createInternalTestBookingTransport({
       const listed =
         publicBookingLocation() && storedReturnSession() === undefined
           ? { appointments: [], truncated: false }
-          : await listBookingPages(v1);
+          : await listBookingRanges(v1);
       const withSchedule =
         published === undefined
           ? next
@@ -855,11 +885,17 @@ export function createInternalTestBookingTransport({
         ...(listedPatients.size > 0
           ? { patients: [...listedPatients.values()] }
           : {}),
-        ...(listed.truncated ? { appointmentsTruncated: true } : {}),
+        ...(listed.truncated
+          ? {
+              appointmentsTruncated: true,
+              appointmentsTruncatedRanges: listed.truncatedRanges
+            }
+          : {}),
         appointments: listed.appointments.map((item) => ({
           id: item.appointmentId,
           slotId: item.slotId ?? item.appointmentId,
           startsAt: item.startsAt,
+          ...listedItems(item),
           patientId: item.patientId,
           bookingKind: item.bookingKind,
           status: item.status,

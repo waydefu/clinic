@@ -32,6 +32,32 @@ const unapprovedFields: ReadonlyArray<[string, Record<string, unknown>]> = [
 ];
 
 describe('v1 API contracts', () => {
+  it('accepts a multi-item list and a list range, and bounds both', () => {
+    const base = {
+      idempotencyKey: 'booking_request_0001',
+      slotId: 'slot-001',
+      serviceId: 'service-001',
+      bookingKind: 'initial'
+    };
+    expect(
+      CreateAppointmentRequestSchema.parse({
+        ...base,
+        serviceIds: ['service-001', 'service-002']
+      }).serviceIds
+    ).toEqual(['service-001', 'service-002']);
+    for (const serviceIds of [[], ['a', 'b', 'c', 'd', 'e', 'f'], ['bad id']])
+      expect(
+        CreateAppointmentRequestSchema.safeParse({ ...base, serviceIds })
+          .success
+      ).toBe(false);
+    expect(ListAppointmentsQuerySchema.parse({ range: 'upcoming' }).range).toBe(
+      'upcoming'
+    );
+    expect(
+      ListAppointmentsQuerySchema.safeParse({ range: 'all' }).success
+    ).toBe(false);
+  });
+
   it('accepts only the appointment command fields', () => {
     expect(
       CreateAppointmentRequestSchema.parse({

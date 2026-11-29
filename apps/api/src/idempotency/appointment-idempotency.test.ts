@@ -72,3 +72,21 @@ describe('appointment idempotency hashing', () => {
     ).toBe(5);
   });
 });
+
+describe('multi-item create fingerprint', () => {
+  it('keeps the single-item hash unchanged and tells item sets apart', () => {
+    const single = createAppointmentIdempotency(createInput);
+    expect(createAppointmentIdempotency({ ...createInput })).toEqual(single);
+    const two = createAppointmentIdempotency({
+      ...createInput,
+      itemIds: ['service_consult', 'procedure_septum']
+    });
+    const other = createAppointmentIdempotency({
+      ...createInput,
+      itemIds: ['service_consult', 'procedure_soft_palate']
+    });
+    expect(two.requestHash).not.toBe(single.requestHash);
+    expect(other.requestHash).not.toBe(two.requestHash);
+    expect(two.recordId).toBe(single.recordId);
+  });
+});

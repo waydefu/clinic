@@ -182,3 +182,30 @@ describe('taipeiDateRange', () => {
       expect(() => taipeiDateRange({ from, to, maxDays: 366 })).toThrow();
   });
 });
+
+describe('service labels in the export', () => {
+  it('shows Chinese labels for counter procedures and never a raw code', () => {
+    expect(
+      toBusinessExportRow({ ...FULL, itemId: 'procedure_septum' }).service
+    ).toBe('鼻中膈彎曲');
+    expect(
+      toBusinessExportRow({ ...FULL, itemId: 'procedure_turbinate_rf' }).service
+    ).toBe('下鼻甲 RF');
+    expect(
+      toBusinessExportRow({ ...FULL, itemId: 'procedure_made_up_001' }).service
+    ).toBe('其他項目');
+    expect(
+      toBusinessExportRow({ ...FULL, itemId: 'constructor' }).service
+    ).toBe('其他項目');
+  });
+
+  it('joins every selected item into the one service cell', () => {
+    expect(
+      toBusinessExportRow({
+        ...FULL,
+        itemId: 'procedure_septum',
+        itemIds: ['procedure_septum', 'procedure_soft_palate', 'unknown_x']
+      }).service
+    ).toBe('鼻中膈彎曲、軟顎懸壅垂、其他項目');
+  });
+});

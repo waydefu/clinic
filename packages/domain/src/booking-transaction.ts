@@ -71,6 +71,8 @@ export interface BookingRequest {
   readonly patientId: string;
   readonly bookingKind: BookingKind;
   readonly itemId: string;
+  /** Full multi-select (2..5) when several; `itemId` stays the primary. */
+  readonly itemIds?: readonly string[];
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;
@@ -87,6 +89,7 @@ export interface PlannedAppointment {
   readonly patientId: string;
   readonly bookingKind: BookingKind;
   readonly itemId: string;
+  readonly itemIds?: readonly string[];
   readonly status: 'confirmed';
   readonly createdAt: string;
   readonly updatedAt: string;
@@ -309,6 +312,7 @@ export function planBooking(
     patientId: request.patientId,
     bookingKind: request.bookingKind,
     itemId: request.itemId,
+    ...(request.itemIds === undefined ? {} : { itemIds: request.itemIds }),
     status: 'confirmed',
     createdAt: request.requestedAt,
     updatedAt: request.requestedAt,

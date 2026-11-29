@@ -133,10 +133,27 @@ export const BUSINESS_EXPORT_COLUMNS = Object.freeze([
     Object.freeze({ field: 'patientNote', label: '備註' })
 ]);
 export const BUSINESS_EXPORT_FIELDS = Object.freeze(BUSINESS_EXPORT_COLUMNS.map((column) => column.field));
-const SERVICE_LABELS = Object.freeze({
+/**
+ * Item ids to display labels. The `procedure_*` ids are the counter workbench's
+ * `WORKBENCH_PROCEDURES`; a test keeps the two lists identical.
+ */
+// Marked pure so the browser bundles that pull in this barrel can drop it.
+export const SERVICE_LABELS = 
+/* @__PURE__ */ Object.freeze({
     service_snoring: '止鼾',
-    service_aesthetic: '醫美'
+    service_aesthetic: '醫美',
+    procedure_septum: '鼻中膈彎曲',
+    procedure_turbinate_rf: '下鼻甲 RF',
+    procedure_turbinate_cautery: '下鼻甲電燒',
+    procedure_posterior_nasal_nerve: '後鼻神經阻斷',
+    procedure_soft_palate: '軟顎懸壅垂'
 });
+/** An unknown id never reaches a file or screen as a raw code. */
+export function serviceLabel(itemId) {
+    return Object.hasOwn(SERVICE_LABELS, itemId)
+        ? (SERVICE_LABELS[itemId] ?? '其他項目')
+        : '其他項目';
+}
 const STATUS_LABELS = Object.freeze({
     confirmed: '已預約',
     arrived: '已到診',
@@ -195,7 +212,11 @@ export function toBusinessExportRow(input) {
                 : null,
         service: input.itemId === undefined
             ? null
-            : (SERVICE_LABELS[input.itemId] ?? input.itemId),
+            : (input.itemIds !== undefined && input.itemIds.length > 1
+                ? input.itemIds
+                : [input.itemId])
+                .map(serviceLabel)
+                .join('、'),
         status: input.status === undefined
             ? null
             : (STATUS_LABELS[input.status] ?? input.status),

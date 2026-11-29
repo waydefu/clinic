@@ -135,6 +135,7 @@ export function planBooking(request, slot, patientBookingGuard) {
         patientId: request.patientId,
         bookingKind: request.bookingKind,
         itemId: request.itemId,
+        ...(request.itemIds === undefined ? {} : { itemIds: request.itemIds }),
         status: 'confirmed',
         createdAt: request.requestedAt,
         updatedAt: request.requestedAt,

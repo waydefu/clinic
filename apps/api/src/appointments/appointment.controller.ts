@@ -150,7 +150,8 @@ export class AppointmentController {
       (authentication.actorRole === 'patient' ? 'mine' : 'clinic');
     const page = await this.appointments.listPage(scope, authentication, {
       limit: parsed.limit,
-      cursor: parsed.cursor
+      cursor: parsed.cursor,
+      range: parsed.range
     });
     if (page.nextCursor !== undefined)
       reply.header(LIST_NEXT_CURSOR_HEADER, page.nextCursor);
