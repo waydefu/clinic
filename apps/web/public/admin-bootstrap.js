@@ -518,6 +518,13 @@ function releaseOverlaySlot(slot, appointmentId) {
   }
 }
 
+const STEP_STATUS = {
+  cancel: 'cancelled',
+  'no-show': 'no_show',
+  arrive: 'arrived',
+  complete: 'completed'
+};
+
 function applyContractWrite(path, body, result) {
   if (typeof result?.appointmentId !== 'string') return;
   const now = new Date().toISOString();
@@ -547,39 +554,19 @@ function applyContractWrite(path, body, result) {
     if (slot !== undefined) slot.reservationId = result.appointmentId;
     return;
   }
-  const cancel = /^\/bookings\/([^/]+)\/cancel$/.exec(path);
-  if (cancel !== null) {
-    const appointment = state.appointments.find(
-      (item) => item.id === cancel[1]
-    );
+  const step = /^\/bookings\/([^/]+)\/(cancel|no-show|arrive|complete)$/.exec(
+    path
+  );
+  if (step !== null) {
+    const appointment = state.appointments.find((item) => item.id === step[1]);
     if (appointment === undefined) return;
-    appointment.status = result.status ?? 'cancelled';
+    appointment.status = result.status ?? STEP_STATUS[step[2]];
     appointment.updatedAt = now;
-    const slot = state.slots.find((item) => item.id === appointment.slotId);
-    releaseOverlaySlot(slot, appointment.id);
-    return;
-  }
-  const statusOnly = /^\/bookings\/([^/]+)\/(arrive|complete)$/.exec(path);
-  if (statusOnly !== null) {
-    const appointment = state.appointments.find(
-      (item) => item.id === statusOnly[1]
-    );
-    if (appointment === undefined) return;
-    appointment.status =
-      result.status ?? (statusOnly[2] === 'arrive' ? 'arrived' : 'completed');
-    appointment.updatedAt = now;
-    return;
-  }
-  const noShow = /^\/bookings\/([^/]+)\/no-show$/.exec(path);
-  if (noShow !== null) {
-    const appointment = state.appointments.find(
-      (item) => item.id === noShow[1]
-    );
-    if (appointment === undefined) return;
-    appointment.status = result.status ?? 'no_show';
-    appointment.updatedAt = now;
-    const slot = state.slots.find((item) => item.id === appointment.slotId);
-    releaseOverlaySlot(slot, appointment.id);
+    if (step[2] === 'cancel' || step[2] === 'no-show')
+      releaseOverlaySlot(
+        state.slots.find((item) => item.id === appointment.slotId),
+        appointment.id
+      );
     return;
   }
   if (applyEditWrite(state, path, body, result, now)) return;
