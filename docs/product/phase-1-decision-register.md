@@ -1041,6 +1041,7 @@ merge、部署、secret、IAM、資料轉換與其他受保護動作，仍各自
     [2026-10-18 Sol／Luna 一路跑完](../plans/2026-10-18-sol-luna-autorun-prompts.md)。
 - **相關到期日（事實，不是決定）**：CAL-PILOT 合成子範圍 2026-11-28T04:51:37Z 到期，braces 例外
   2026-11-30 到期；沒有修補版或仍需要時，到期前需要業主另行決定。
+  （2026-11-28 註記：依 2026-11-25 釐清，「11/28 不延期」只指 CAL-PILOT 專案（staging）；C1 日曆照 APPROVAL-RC-2026-11-14 續到 2026-12-31，見本檔第 125 行。本條原文不改。）
 
 ## 2026-10-12 官網視覺方向 A+B 與「點了才載入」的 Google 地圖
 
@@ -2210,6 +2211,8 @@ secrets, manager allowlist or rollback baseline stops the deployment.
 The project owner approved a 60-day extension of the already deployed narrow
 CAL-PILOT sub-scope, from `2026-09-29T04:51:37Z` to
 `2026-11-28T04:51:37Z`, with these explicit conditions:
+
+> 2026-11-28 note (zh): the 11/28 expiry applies to the CAL-PILOT staging project only; the C1 calendar continues to 2026-12-31 under APPROVAL-RC-2026-11-14 (see the 2026-11-25 clarification on line 125). Original text unchanged.
 
 - the existing API／Worker revisions, two-calendar allowlist, secrets, manager
   allowlist, five-minute Scheduler and synthetic A01～A30 boundary remain
