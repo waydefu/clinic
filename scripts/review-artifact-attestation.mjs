@@ -2,7 +2,8 @@ import { createHash } from 'node:crypto';
 import { mkdir, readFile, writeFile } from 'node:fs/promises';
 import { dirname } from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 // 這份模組不呼叫 GitHub，也不產生簽章。它只做兩件本機可證明的事：
 //   1. 對產物算 SHA-256；
@@ -164,4 +165,4 @@ async function main() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await main();

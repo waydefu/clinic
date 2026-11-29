@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
 
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
+import { isDirectRun } from './direct-run.mjs';
 import {
   validateExtensionRequest,
   validateExtensionState
@@ -100,8 +100,4 @@ async function main() {
   );
 }
 
-if (
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-)
-  await main();
+if (isDirectRun(import.meta.url)) await main();

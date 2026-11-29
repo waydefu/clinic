@@ -4,6 +4,7 @@ import { dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import {
   defaultEntryRoutes,
   validatePerformanceArtifact
@@ -309,9 +310,7 @@ async function runCli() {
   );
 }
 
-const invokedAsCli =
-  process.argv[1] !== undefined &&
-  fileURLToPath(import.meta.url) === process.argv[1];
+const invokedAsCli = isDirectRun(import.meta.url);
 if (invokedAsCli) {
   await runCli();
 }

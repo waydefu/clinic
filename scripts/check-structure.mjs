@@ -2,14 +2,11 @@ import { createHash } from 'node:crypto';
 import { access, readFile, readdir } from 'node:fs/promises';
 import { constants } from 'node:fs';
 import process from 'node:process';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import { reviewNodeEngine } from './check-node-engine.mjs';
 
-const isDirectInvocation =
-  process.argv[1] !== undefined &&
-  fileURLToPath(import.meta.url) === resolve(process.argv[1]);
+const isDirectInvocation = isDirectRun(import.meta.url);
 
 const requiredPaths = [
   'README.md',

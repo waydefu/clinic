@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import {
   isIsolatedC1ProjectId,
   isolatedC1ProjectIdError
@@ -245,13 +245,7 @@ export function assembleC1SmokeEvidence(snapshot) {
   };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const snapshotPath = process.argv[2];
   if (!snapshotPath) {
     process.stderr.write(

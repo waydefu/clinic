@@ -1,9 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
 
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
+import { isDirectRun } from './direct-run.mjs';
 import { isUtcIsoTimestamp } from '../apps/web/public/vendor/domain/timestamp.js';
 import { ISOLATED_C1_PROJECT_ID } from './internal-test-c1-identity.mjs';
 
@@ -207,16 +207,7 @@ export async function renewC1CalendarSync(
   };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  return (
-    typeof invoked === 'string' &&
-    invoked !== '' &&
-    import.meta.url === pathToFileURL(invoked).href
-  );
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   (process.argv.includes('--renew-expired')
     ? renewC1CalendarSync()
     : bootstrapC1CalendarSync()

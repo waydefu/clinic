@@ -1,7 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+
+import { isDirectRun } from './direct-run.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -331,13 +333,7 @@ export function planFirestoreIndexDeploy() {
   };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const plan = planFirestoreIndexDeploy();
   process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
   process.exit(plan.evaluation.ok ? 0 : 1);

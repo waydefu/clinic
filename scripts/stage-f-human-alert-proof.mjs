@@ -1,7 +1,6 @@
-import { pathToFileURL } from 'node:url';
-
 import { OUTBOX_AGE_ALERT_SECONDS } from '@beauessence/domain';
 
+import { isDirectRun } from './direct-run.mjs';
 import { FORBIDDEN_STAGING_PROJECT } from './isolated-c1-project-id.mjs';
 import { ISOLATED_C1_PROJECT_ID } from './internal-test-c1-identity.mjs';
 import { inspectWpB4AlertDefinitions } from './wp-b4-alert-definitions.mjs';
@@ -66,13 +65,7 @@ export function planStageFHumanAlertProof(options = {}) {
   };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const execute = process.argv.includes('--execute');
   const plan = planStageFHumanAlertProof({
     execute,
