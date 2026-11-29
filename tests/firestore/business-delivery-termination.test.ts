@@ -1,11 +1,23 @@
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
-import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import {
+  getFirestore,
+  Timestamp,
+  type Firestore
+} from 'firebase-admin/firestore';
 import {
   DomainError,
   resolveApprovedBusinessDeliveryPolicy
 } from '@beauessence/domain';
 import type { BusinessTerminationResponse } from '@beauessence/contracts';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import {
+  afterAll,
+  beforeAll,
+  beforeEach,
+  describe,
+  expect,
+  it,
+  vi
+} from 'vitest';
 
 import { BusinessTerminationResponseSchema } from '../../packages/contracts/src/business-delivery.js';
 import {
@@ -128,6 +140,25 @@ async function wipe(): Promise<void> {
     const documents = await db.collection(collection).listDocuments();
     await Promise.all(documents.map((document) => document.delete()));
   }
+}
+
+// Compare complete synthetic documents and their write timestamps, not merely
+// counts. A refused acknowledgement must leave no receipt, claim, log or
+// export mutation, including a write that happens to preserve the same data.
+async function storedDeliveryState() {
+  return Promise.all(
+    [
+      ...Object.values(TERMINATION_COLLECTIONS),
+      ...Object.values(EXPORT_COLLECTIONS)
+    ].map(async (collection) => ({
+      collection,
+      documents: (await db.collection(collection).get()).docs.map((doc) => ({
+        id: doc.id,
+        data: doc.data(),
+        updateTime: doc.updateTime
+      }))
+    }))
+  );
 }
 
 beforeAll(() => {
@@ -374,6 +405,166 @@ describe('business termination notice and receipts', () => {
 });
 
 describe('business termination data-return receipt coverage', () => {
+  it('does not translate a Firestore read failure into a corrupt-export conflict', async () => {
+    const created = await terminations.create(createTerminationCommand());
+    const job = await downloadedExport();
+    const before = await storedDeliveryState();
+    const failure = new Error('synthetic Firestore getAll failure');
+    const transaction = {
+      getAll: vi.fn().mockRejectedValueOnce(failure),
+      create: vi.fn(),
+      update: vi.fn()
+    };
+    const failingDb = {
+      collection: db.collection.bind(db),
+      runTransaction: (
+        operation: (value: typeof transaction) => Promise<unknown>
+      ) => operation(transaction)
+    } as unknown as Firestore;
+    const failingRepository = new FirestoreBusinessTerminationRepository(
+      failingDb
+    );
+    await expect(
+      failingRepository.acknowledge(
+        acknowledgement(
+          created.terminationId,
+          {
+            idempotencyKey: 'termination-ack-read-failure',
+            receiptKind: 'data_return',
+            exportId: job.exportId
+          },
+          NOTICE_DUE
+        )
+      )
+    ).rejects.toBe(failure);
+    expect(transaction.getAll).toHaveBeenCalledTimes(1);
+    expect(transaction.create).not.toHaveBeenCalled();
+    expect(transaction.update).not.toHaveBeenCalled();
+    expect(await storedDeliveryState()).toEqual(before);
+  });
+
+  it.each([
+    ['excess download count', { downloadCount: 99 }],
+    ['non-integer download count', { downloadCount: NaN }],
+    ['unknown recorded policy', { policyVersion: 'synthetic_unknown' }],
+    ['invalid range', { from: 'not-a-date' }],
+    [
+      'purge later than approved',
+      { purgeAt: Timestamp.fromMillis(Date.parse(NOTICE_DUE) + 8 * 24 * HOUR) }
+    ],
+    ['different export identity', { exportId: `exp_${'f'.repeat(40)}` }]
+  ])('refuses %s before any receipt, log or export write', async (_, patch) => {
+    const created = await terminations.create(createTerminationCommand());
+    const job = await downloadedExport();
+    await db
+      .collection(EXPORT_COLLECTIONS.jobs)
+      .doc(job.exportId)
+      .update(patch);
+    const before = await storedDeliveryState();
+
+    await expect(
+      terminations.acknowledge(
+        acknowledgement(
+          created.terminationId,
+          {
+            idempotencyKey: 'termination-ack-corrupt-0001',
+            receiptKind: 'data_return',
+            exportId: job.exportId
+          },
+          NOTICE_DUE
+        )
+      )
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await storedDeliveryState()).toEqual(before);
+  });
+
+  it.each([
+    ['BD-POLICY-2026-09-29', 1],
+    ['BD-POLICY-2026-09-29', 3],
+    ['BD-POLICY-2026-11-24', 1],
+    ['BD-POLICY-2026-11-24', 3]
+  ] as const)(
+    'accepts a %s export with %i download(s) after download expiry but before purge',
+    async (policyVersion, count) => {
+      const created = await terminations.create(createTerminationCommand());
+      const job = await downloadedExport({
+        policy: resolveApprovedBusinessDeliveryPolicy(
+          policyVersion,
+          'internal_synthetic'
+        )
+      });
+      for (let i = 1; i < count; i++) {
+        await exports.download(job.exportId, ACTOR, NOTICE_DUE);
+      }
+      const command = acknowledgement(
+        created.terminationId,
+        {
+          idempotencyKey: 'termination-ack-expired-0001',
+          receiptKind: 'data_return',
+          exportId: job.exportId
+        },
+        at(NOTICE_DUE, 25 * HOUR)
+      );
+      const result = await terminations.acknowledge(command);
+      expect(result).toMatchObject({
+        state: 'controlled_retention',
+        version: 2,
+        receipts: [
+          {
+            receiptKind: 'data_return',
+            exportId: job.exportId,
+            sha256: job.sha256,
+            from: job.from,
+            to: job.to,
+            rowCount: job.rowCount,
+            byteLength: job.byteLength
+          }
+        ]
+      });
+      expect(
+        await terminations.acknowledge({
+          ...command,
+          request: {
+            ...command.request,
+            idempotencyKey: 'termination-ack-duplicate-0001'
+          }
+        })
+      ).toMatchObject({
+        replayed: true,
+        version: result.version,
+        receipts: result.receipts
+      });
+
+      // Simulate the physical removal of the export chunks in the disposable
+      // emulator. Exact acknowledgement replay must not require file contents
+      // or another download and must not write again.
+      for (const chunk of (await db.collection(EXPORT_COLLECTIONS.chunks).get())
+        .docs) {
+        await chunk.ref.delete();
+      }
+      const afterPurge = at(NOTICE_DUE, 8 * 24 * HOUR);
+      expect((await exports.get(job.exportId, afterPurge))?.status).toBe(
+        'purged'
+      );
+      const beforeReplay = await storedDeliveryState();
+      expect(
+        await terminations.acknowledge({ ...command, now: afterPurge })
+      ).toEqual({ ...result, replayed: true });
+      expect(await storedDeliveryState()).toEqual(beforeReplay);
+      await expect(
+        terminations.acknowledge({
+          ...command,
+          now: afterPurge,
+          request: {
+            ...command.request,
+            idempotencyKey: 'termination-ack-new-key-0001'
+          }
+        })
+      ).rejects.toBeInstanceOf(ConflictError);
+      expect(await storedDeliveryState()).toEqual(beforeReplay);
+    }
+  );
+
   it('records the range, row count and byte length so a narrow or empty export is visible', async () => {
     const created = await terminations.create(createTerminationCommand());
     // A one-day export of an empty database is accepted (completeness is an

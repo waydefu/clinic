@@ -3,20 +3,18 @@
 **適用範圍：** `beauessence-clinic-staging` 的 synthetic-only 測試。
 **不適用：** 正式專案、正式日曆、真實姓名、電話、病歷、臨床內容或金流。
 
-**目前狀態（2026-10-30 文件對帳）：** 以下只整理授權與期限的來源，不證明線上現況
-（`UNVERIFIED`；現況須以較新的 dated 讀回為準）。
+**授權狀態（2026-11-29 文件對帳）：** CAL-PILOT staging 的合成子範圍已於
+`2026-11-28T04:51:37Z` 到期。負責人 2026-11-24 決定不續期，且 `cal-pilot`
+預覽已於 10/01 到期，決定不重建。以下部署、續期及操作步驟供歷史查核，重新啟用須另獲核准。
 
-- 授權與期限：[決策登記簿](../product/phase-1-decision-register.md)的
-  「CAL-PILOT synthetic-only extension approval — 2026-08-31」把 synthetic-only
-  子範圍延長至 `2026-11-28T04:51:37Z`；production 的 D-009／D-016 仍待核准，
-  本手冊不是 production 授權。
-- 受控修正：已依
-  [受控修正部署紀錄](../reviews/2026-08-31-cal-pilot-controlled-correction-deployment.md)
-  部署並讀回（2026-09-01）；該紀錄是 dated 證據，不代表今天的狀態。
-- 之後的狀態以較新的紀錄為準，例如
-  [Stage F 交接（2026-09-17）](../reviews/2026-09-17-stage-f-cal-pilot-handoff.md)
-  （當時 Scheduler 為 `PAUSED`）。接入真實 worker runtime 的 LEASE gate 2 尚未核准
-  （登記簿 2026-10-29 節）。
+- 依[決策登記簿](../product/phase-1-decision-register.md)及
+  [RC 交付計畫](../plans/2026-11-08-phase1-rc-delivery-plan.md)，
+  `APPROVAL-RC-2026-11-14` 的 12/31 是 C1 合成日曆設定的核准上限。
+  [11/26 C1 凍結窗口讀回](../reviews/2026-11-26-c1-freeze-window-readback.md)仍記錄到期日為 12/16；
+  後續實際期限及排程狀態以更新的讀回紀錄為準。正式 D-009／D-016 仍待核准。
+- [受控修正部署紀錄](../reviews/2026-08-31-cal-pilot-controlled-correction-deployment.md)
+  記錄 2026-09-01 部署及讀回，[Stage F 交接](../reviews/2026-09-17-stage-f-cal-pilot-handoff.md)
+  記錄當時 Scheduler 為 `PAUSED`。
 
 > **歷史（2026-08-31 原狀態，保留作紀錄）：** 既有 30 天候選已啟用；業主已核准延長至
 > `2026-11-28T04:51:37Z`，並在 stacked-PR 狀態釐清後指示將受控修正透過
@@ -40,22 +38,16 @@
 
 ### 受控修正的部署狀態
 
-> **2026-10-30 註記：** 下段「在該 exact main 候選完成 CI 與部署紀錄前，它仍不是線上操作步驟」
-> 是 2026-08-31 的原文，保留作歷史。該候選已依
-> [部署紀錄](../reviews/2026-08-31-cal-pilot-controlled-correction-deployment.md) §5
-> 部署並讀回；現況仍以較新的讀回為準。
-
-後續功能 PR 增加 `POST /v1/calendar/candidates/{candidateId}/correct`。它原本只供
-本機與 CI review；業主現已核准透過 integration PR 部署至同一合成測試環境。
-在該 exact main 候選完成 CI 與部署紀錄前，它仍不是線上操作步驟。該端點只
-接受封閉選項，核准時重新跑版本、source generation、時段重疊與患者重複檢查，並
+2026-09-01 的[部署紀錄](../reviews/2026-08-31-cal-pilot-controlled-correction-deployment.md)
+§5 記錄 `POST /v1/calendar/candidates/{candidateId}/correct` 已在當時的 staging 候選部署並讀回。
+該端點只接受封閉選項，核准時重新跑版本、source generation、時段重疊與患者重複檢查，並
 由 Worker 更新同一個 Google 事件；candidate 建立時會在 server-side 封存 Google
 `etag`，交易再次核對 mirror 後，Worker 的 `PATCH` 仍以 `If-Match` 防止審核後到寫回前
 的競態。PATCH body 不帶 insert-only `event.id`，`etag` 也不回傳瀏覽器；不存在
 「強制覆蓋」參數。
 
-既有舊候選缺少上述版本快照，因此功能會 fail closed。部署必須在 Scheduler
-暫停、inbound／outbound 關閉時，受控 supersede 精確 29 筆 legacy candidate、
+既有舊候選缺少上述版本快照，因此功能會 fail closed。2026-09-01 的遷移在 Scheduler
+暫停、inbound／outbound 關閉時執行，受控 supersede 精確 29 筆 legacy candidate、
 刪除它們對應的未連結無效 mirror，清除 active source cursor 後完整重新同步。
 重建後要驗證每筆新 candidate 的 server-side `expectedEtag` 與新 mirror 相等；
 不得把目前 mirror `etag` 直接補到舊候選。
@@ -189,7 +181,7 @@ Scheduler paused 與雙開關關閉。
 ## 8. 到期、續期與費用
 
 應用程式在核准的精確 UTC 時間 fail closed；Scheduler 與 Hosting channel 也須
-停止／到期。延長套用後的 kill switch 是 `2026-12-31T04:51:37Z`（2026-11-14 延長，見 APPROVAL-RC-2026-11-14；原 2026-11-28T04:51:37Z 為歷史）。
+停止／到期。CAL-PILOT staging 的 kill switch 期限為 `2026-11-28T04:51:37Z`。
 NT$30 的 50%／80%／100% 通知（約 NT$15／24／30）使用
 2026-08-30～2026-11-28 的單一 custom period，不按月重設；Cloud Billing API
 使用不含尾日的 `endDate`，所以 Terraform 寫入 `2026-11-29`。它是告警，不是硬上限。低流量可能接近
@@ -198,7 +190,7 @@ NT$30 的 50%／80%／100% 通知（約 NT$15／24／30）使用
 
 延長測試、增加帳號、改 Calendar 白名單或接正式資料，全部視為新核准。
 
-### 延期套用
+### 歷史延期套用程序
 
 1. 不可重跑 `seed-cal-pilot.mjs`，避免重設來源、游標或合成資料。
 2. 以 `cal-pilot-extend.ps1` 核對精確 commit、API／Worker revision 與 digest、
@@ -212,11 +204,11 @@ NT$30 的 50%／80%／100% 通知（約 NT$15／24／30）使用
 5. Hosting 文案 release 只允許移除「30 天」字樣。發布前後都重新比對 81 個既有
    檔案，除 hashed client／對應 HTML manifest 外不得有功能差異。
 
-### Hosting metadata-only 續期
+### 歷史 Hosting metadata-only 續期程序
 
 - Preview channel 一次最多延長 30 天。只在剩餘七天內執行
   `cal-pilot-renew-hosting.ps1`；下一期限固定為
-  `min(now + 30 days, 2026-12-31T04:51:37Z)`。（2026-11-14 延長，見 APPROVAL-RC-2026-11-14；原 2026-11-28T04:51:37Z 為歷史）
+  `min(now + 30 days, 2026-11-28T04:51:37Z)`。
 - 續期前後必須是同一 Hosting version；腳本只 PATCH `expireTime`，不得建立
   release、重建網站或改 Identity authorized domain。
 - 若續期失敗或過期，不改 live channel；讓 preview fail closed，依緊急停止流程

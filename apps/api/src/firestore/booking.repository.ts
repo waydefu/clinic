@@ -7,6 +7,8 @@ import {
   planAuditEvent,
   planIdempotencyRecord,
   DomainError,
+  followUpActivePointerId,
+  resolveEffectiveFollowUpState,
   parseAppointmentSnapshot,
   parsePatientBookingGuard,
   parsePublishedScheduleSnapshot,
@@ -14,6 +16,9 @@ import {
   planBooking,
   planDeletion,
   planFollowUpDecision,
+  planFollowUpProjection,
+  taipeiInstant,
+  transitionResultStatus,
   planReschedule,
   planTransition,
   resolveIdempotencyReplay,
@@ -40,12 +45,11 @@ import { FieldValue } from 'firebase-admin/firestore';
 
 import {
   FirestorePatientDirectory,
-  noteFieldsOf,
   type PreparedPatientIntake,
   assertFollowUpBookable,
   assertPatientNotArchived,
   followUpConsumedByCompletion,
-  isLiveFollowUp,
+  followUpSourceOwnerCompatible,
   PATIENT_COLLECTIONS
 } from '../patients/patient-directory.js';
 import type {
@@ -90,7 +94,22 @@ export const COLLECTIONS = {
  * no external service is called from inside it (ADR-0002).
  */
 export class FirestoreBookingRepository implements AppointmentRepositoryPort {
-  public constructor(private readonly db: Firestore) {}
+  public constructor(
+    private readonly db: Firestore,
+    private readonly options: { readonly syntheticUnpublishedSlots?: true } = {}
+  ) {
+    // Legacy synthetic occupancy fixtures use deliberately arbitrary slot ids.
+    // Never enable their special path for a deployed process or remote target.
+    if (
+      options.syntheticUnpublishedSlots === true &&
+      (process.env['NODE_ENV'] !== 'test' ||
+        !/^(?:127\.0\.0\.1|localhost|\[::1\]):[0-9]{1,5}$/.test(
+          process.env['FIRESTORE_EMULATOR_HOST'] ?? ''
+        ))
+    ) {
+      throw new Error('Synthetic slot fixtures require a local test emulator.');
+    }
+  }
 
   public async patientIdOf(appointmentId: string): Promise<string | undefined> {
     const record = await this.read(appointmentId);
@@ -156,7 +175,8 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       const replay = await this.reservationFromReplay(
         transaction,
         await transaction.get(idempotencyRef),
-        request.idempotency
+        request.idempotency,
+        request.slotId
       );
       if (replay !== undefined) return replay;
 
@@ -182,6 +202,14 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       // fail before anything is written (ADR-0010; archive and this
       // transaction conflict on the patient document).
       const patientDocument = await transaction.get(patientRef);
+      // Only an intake plan can create a new patient in this same transaction.
+      // Staff and returning-patient paths must reference an existing record.
+      if (!patientDocument.exists && intakePlan === undefined) {
+        throw new DomainError(
+          'APPOINTMENT_NOT_FOUND',
+          'The appointment does not exist.'
+        );
+      }
       assertPatientNotArchived(patientDocument.data());
 
       const patientGuardDocument = await transaction.get(patientGuardRef);
@@ -205,24 +233,32 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         this.patientGuardSnapshotOf(patientGuardDocument);
       const followUpStateData = followUpStateDocument.data() ?? {};
       if (request.bookingKind === 'follow_up') {
-        const activeId: unknown =
-          followUpStateData['activeFollowUpAppointmentId'];
-        const activeStillHolds =
-          typeof activeId === 'string' &&
-          isLiveFollowUp(
-            (
-              await transaction.get(
-                this.db.collection(COLLECTIONS.appointments).doc(activeId)
-              )
-            ).data()
-          );
+        const activeId = followUpActivePointerId(followUpStateData);
+        const activeAppointment =
+          activeId === undefined
+            ? undefined
+            : (
+                await transaction.get(
+                  this.db.collection(COLLECTIONS.appointments).doc(activeId)
+                )
+              ).data();
+        const effective = resolveEffectiveFollowUpState(
+          followUpStateDocument.data(),
+          request.patientId,
+          activeAppointment
+        );
+        const state =
+          effective.kind === 'resolved' ? effective.state : undefined;
+        const sourceId = state?.sourceAppointmentId;
+        const sourceOwnerCompatible =
+          sourceId === undefined ||
+          (await this.followUpSourceOwnerMatches(
+            transaction,
+            sourceId,
+            request.patientId
+          ));
         assertFollowUpBookable(
-          {
-            required: followUpStateData['required'] === true,
-            ...(activeStillHolds && typeof activeId === 'string'
-              ? { activeFollowUpAppointmentId: activeId }
-              : {})
-          },
+          sourceOwnerCompatible ? state : undefined,
           request.bookingKind
         );
       }
@@ -297,6 +333,18 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         usageEvent
       );
       if (request.bookingKind === 'follow_up') {
+        const sourceId: unknown = followUpStateData['sourceAppointmentId'];
+        if (typeof sourceId === 'string') {
+          this.writeFollowUpProjection(
+            transaction,
+            sourceId,
+            'follow_up_scheduled',
+            request.requestedAt,
+            request.audit.correlationId,
+            plan.auditEvent.eventId,
+            `scheduled_${request.idempotency.recordId}`
+          );
+        }
         transaction.set(
           followUpStateRef,
           {
@@ -332,21 +380,46 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
   private async reservationFromReplay(
     transaction: Transaction,
     snapshot: DocumentSnapshot,
-    context: IdempotencyContext
+    context: IdempotencyContext,
+    originalSlotId: string
   ): Promise<ReservationResult | undefined> {
     const replay = this.replayOf(snapshot, context);
     if (replay === undefined) return undefined;
-    const appointment = this.snapshotOf(
-      await transaction.get(
-        this.db.collection(COLLECTIONS.appointments).doc(replay.appointmentId)
-      )
+    // The validated command fingerprint includes the original target slot.
+    // Slot timestamps are immutable; the appointment's startsAt is not.
+    const slot = await transaction.get(
+      this.db.collection(COLLECTIONS.slots).doc(originalSlotId)
     );
     return {
       ...replay,
-      ...(appointment?.startsAt === undefined
-        ? {}
-        : { startsAt: appointment.startsAt })
+      ...(slot.exists
+        ? { startsAt: parseSlotSnapshot(slot.id, slot.data()).startsAt }
+        : {})
     };
+  }
+
+  private writeFollowUpProjection(
+    transaction: Transaction,
+    sourceAppointmentId: string,
+    status:
+      'follow_up_scheduled' | 'follow_up_required' | 'follow_up_not_required',
+    requestedAt: string,
+    correlationId: string,
+    causationId: string,
+    occurrence: string
+  ): void {
+    const job = planFollowUpProjection({
+      sourceAppointmentId,
+      status,
+      requestedAt,
+      correlationId,
+      causationId,
+      occurrence
+    });
+    transaction.create(
+      this.db.collection(COLLECTIONS.outboxJobs).doc(job.id),
+      job
+    );
   }
 
   private snapshotOf(
@@ -364,9 +437,9 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
   }
 
   /**
-   * When a published grid exists, a missing slot document is materialised
-   * from that grid. Emulator tests that seed slot rows without a schedule
-   * keep the previous occupancy-only path.
+   * Every real booking write requires a verified published grid, read in the
+   * same transaction as slot occupancy. Sparse rows alone cannot authorize a
+   * write. Only explicitly enabled synthetic fixtures may bypass this gate.
    */
   private slotForWrite(
     scheduleDocument: DocumentSnapshot,
@@ -374,9 +447,13 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     existing: SlotSnapshot | undefined,
     requestedAt: string
   ): SlotSnapshot | undefined {
-    if (!scheduleDocument.exists) return existing;
-    const published = parsePublishedScheduleSnapshot(scheduleDocument.data());
-    if (published.schedule === null) return existing;
+    const published = scheduleDocument.exists
+      ? parsePublishedScheduleSnapshot(scheduleDocument.data())
+      : undefined;
+    if (published === undefined || published.schedule === null) {
+      if (this.options.syntheticUnpublishedSlots === true) return existing;
+      throw new ServiceUnavailableError();
+    }
     return resolvePublishedSlot(
       published.schedule,
       slotId,
@@ -420,6 +497,53 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     });
   }
 
+  /** Source ids from the effective-state resolver are canonical document ids. */
+  private async followUpSourceOwnerMatches(
+    transaction: Transaction,
+    sourceId: string,
+    patientId: string
+  ): Promise<boolean> {
+    const source = await transaction.get(
+      this.db.collection(COLLECTIONS.appointments).doc(sourceId)
+    );
+    return followUpSourceOwnerCompatible(source.data(), patientId);
+  }
+
+  /**
+   * Resolve a reopening projection before any transaction writes. A bad
+   * source must not stop somebody from cancelling or deleting their own visit;
+   * it must never cause another patient's reminder to be projected.
+   */
+  private async readReopenFollowUpSource(
+    transaction: Transaction,
+    stateDocument: DocumentSnapshot | undefined,
+    appointmentDocument: DocumentSnapshot,
+    appointment: AppointmentSnapshot | undefined
+  ): Promise<string | undefined> {
+    if (appointment === undefined) return undefined;
+    const stored = stateDocument?.data();
+    if (stored?.['activeFollowUpAppointmentId'] !== appointment.id)
+      return undefined;
+    const effective = resolveEffectiveFollowUpState(
+      stored,
+      appointment.patientId,
+      appointmentDocument.data()
+    );
+    if (effective.kind !== 'resolved' || !effective.state.required)
+      return undefined;
+    const sourceId = effective.state.sourceAppointmentId;
+    if (
+      sourceId === undefined ||
+      !(await this.followUpSourceOwnerMatches(
+        transaction,
+        sourceId,
+        appointment.patientId
+      ))
+    )
+      return undefined;
+    return sourceId;
+  }
+
   /**
    * A follow-up that ends without being attended no longer blocks the
    * patient's entitlement. Only a pointer that still names this appointment
@@ -429,7 +553,13 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     transaction: Transaction,
     followUpStateDocument: DocumentSnapshot | undefined,
     appointmentId: string,
-    updatedAt: string
+    updatedAt: string,
+    verifiedSourceId: string | undefined,
+    projection: {
+      correlationId: string;
+      causationId: string;
+      occurrence: string;
+    }
   ): void {
     if (followUpStateDocument === undefined || !followUpStateDocument.exists)
       return;
@@ -442,6 +572,17 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       activeFollowUpAppointmentId: FieldValue.delete(),
       updatedAt
     });
+    if (verifiedSourceId !== undefined) {
+      this.writeFollowUpProjection(
+        transaction,
+        verifiedSourceId,
+        'follow_up_required',
+        updatedAt,
+        projection.correlationId,
+        projection.causationId,
+        projection.occurrence
+      );
+    }
   }
 
   /**
@@ -462,7 +603,13 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     if (followUpStateDocument === undefined || consumed === undefined) return;
     transaction.update(followUpStateDocument.ref, {
       activeFollowUpAppointmentId: FieldValue.delete(),
-      ...(consumed.closeRequired ? { required: false } : {}),
+      ...(consumed.closeRequired
+        ? {
+            required: false,
+            sourceAppointmentId: appointmentId,
+            sourceFollowUpId: FieldValue.delete()
+          }
+        : {}),
       updatedAt
     });
   }
@@ -525,15 +672,15 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         await transaction.get(idempotencyRef),
         request.idempotency
       );
-      const appointmentDocument = await transaction.get(appointmentRef);
-      const appointment = this.snapshotOf(appointmentDocument);
       if (replay !== undefined) {
         return {
           appointmentId: replay.appointmentId,
           replayed: true,
-          status: appointment?.status ?? 'cancelled'
+          status: transitionResultStatus(request.transition)
         };
       }
+      const appointmentDocument = await transaction.get(appointmentRef);
+      const appointment = this.snapshotOf(appointmentDocument);
       const patientGuardDocument =
         appointment === undefined
           ? undefined
@@ -566,6 +713,16 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         this.patientGuardSnapshotOf(patientGuardDocument)
       );
 
+      const reopenSourceId =
+        plan.releaseSlotId === undefined
+          ? undefined
+          : await this.readReopenFollowUpSource(
+              transaction,
+              followUpStateDocument,
+              appointmentDocument,
+              appointment
+            );
+
       // --- writes -------------------------------------------------------
       transaction.update(appointmentRef, {
         status: plan.nextStatus,
@@ -583,7 +740,13 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
           transaction,
           followUpStateDocument,
           plan.appointmentId,
-          plan.updatedAt
+          plan.updatedAt,
+          reopenSourceId,
+          {
+            correlationId: request.audit.correlationId,
+            causationId: plan.auditEvent.eventId,
+            occurrence: `reopened_${request.idempotency.recordId}`
+          }
         );
       }
       if (plan.nextStatus === 'completed') {
@@ -680,6 +843,13 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         this.patientGuardSnapshotOf(patientGuardDocument)
       );
 
+      const reopenSourceId = await this.readReopenFollowUpSource(
+        transaction,
+        followUpStateDocument,
+        appointmentDocument,
+        appointment
+      );
+
       transaction.delete(appointmentRef);
       if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
         this.releaseSlot(transaction, slotDocument, plan.appointmentId);
@@ -688,7 +858,13 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         transaction,
         followUpStateDocument,
         plan.appointmentId,
-        request.requestedAt
+        request.requestedAt,
+        reopenSourceId,
+        {
+          correlationId: request.audit.correlationId,
+          causationId: plan.auditEvent.eventId,
+          occurrence: `reopened_${request.idempotency.recordId}`
+        }
       );
       this.applyPatientGuardMutation(
         transaction,
@@ -747,7 +923,8 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       const replay = await this.reservationFromReplay(
         transaction,
         await transaction.get(idempotencyRef),
-        request.idempotency
+        request.idempotency,
+        request.targetSlotId
       );
       if (replay !== undefined) return replay;
 
@@ -803,8 +980,8 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       );
       // After the plan, so an ownership mismatch is still the same
       // `APPOINTMENT_NOT_FOUND` as a missing row and never reveals an archive.
-      // A missing patient record is not refused: this closes the archive gap,
-      // nothing more (same as `reserve`).
+      // Existing legacy orphan rows keep their previous behavior here. New
+      // orphan reservations are refused by reserve().
       assertPatientNotArchived(patientDocument?.data());
 
       // --- writes -------------------------------------------------------
@@ -874,17 +1051,16 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         await transaction.get(idempotencyRef),
         request.idempotency
       );
-      const document = await transaction.get(appointmentRef);
-      const appointment = this.snapshotOf(document);
       if (replay !== undefined) {
-        const stored = noteFieldsOf(document.data());
         return {
           appointmentId: replay.appointmentId,
           replayed: true,
-          noteTags: stored.noteTags ?? [],
-          noteText: stored.noteText ?? ''
+          noteTags: [...request.noteTags],
+          noteText: request.noteText
         };
       }
+      const document = await transaction.get(appointmentRef);
+      const appointment = this.snapshotOf(document);
       if (appointment === undefined) {
         throw new DomainError(
           'APPOINTMENT_NOT_FOUND',
@@ -964,30 +1140,87 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         await transaction.get(idempotencyRef),
         request.idempotency
       );
-      const appointmentDocument = await transaction.get(appointmentRef);
-      const followUpDocument = await transaction.get(followUpRef);
-      const appointmentPeek = this.snapshotOf(appointmentDocument);
-      if (appointmentPeek !== undefined) {
-        await transaction.get(
-          this.db
-            .collection(COLLECTIONS.followUpState)
-            .doc(appointmentPeek.patientId)
-        );
-      }
       if (replay !== undefined) {
-        const stored = this.followUpSnapshotOf(followUpDocument);
-        if (stored === undefined) {
-          throw new DomainError(
-            'INVALID_VALUE',
-            'The follow-up decision is unreadable.'
-          );
-        }
+        // The validated fingerprint binds decision and target. Replaying never
+        // reads a decision that may since have been edited or removed.
         return {
           appointmentId: replay.appointmentId,
           replayed: true,
-          decision: stored.decision,
-          dueAt: stored.dueAt
+          decision: request.decision,
+          dueAt:
+            request.dueDate === undefined || request.dueTime === undefined
+              ? null
+              : taipeiInstant(request.dueDate, request.dueTime)
         };
+      }
+      const appointmentDocument = await transaction.get(appointmentRef);
+      const followUpDocument = await transaction.get(followUpRef);
+      const appointment = this.snapshotOf(appointmentDocument);
+      const state =
+        appointment === undefined
+          ? undefined
+          : (
+              await transaction.get(
+                this.db
+                  .collection(COLLECTIONS.followUpState)
+                  .doc(appointment.patientId)
+              )
+            ).data();
+      const activeId = followUpActivePointerId(state);
+      const activeAppointment =
+        activeId === undefined
+          ? undefined
+          : (
+              await transaction.get(
+                this.db.collection(COLLECTIONS.appointments).doc(activeId)
+              )
+            ).data();
+      const effective =
+        appointment === undefined
+          ? undefined
+          : resolveEffectiveFollowUpState(
+              state,
+              appointment.patientId,
+              activeAppointment
+            );
+      if (effective?.kind === 'invalid') {
+        throw new DomainError(
+          'FOLLOW_UP_NOT_DECIDABLE',
+          'The current follow-up state is unreadable.'
+        );
+      }
+      const effectiveState =
+        effective?.kind === 'resolved' ? effective.state : undefined;
+      const currentSourceId = effectiveState?.sourceAppointmentId;
+      if (appointment !== undefined) {
+        if (
+          typeof currentSourceId === 'string' &&
+          currentSourceId !== appointment.id
+        ) {
+          const current = this.snapshotOf(
+            await transaction.get(
+              this.db.collection(COLLECTIONS.appointments).doc(currentSourceId)
+            )
+          );
+          const otherActive =
+            effectiveState?.activeFollowUpAppointmentId !== undefined &&
+            effectiveState.activeFollowUpAppointmentId !== appointment.id;
+          // A different source may advance the entitlement only from a later
+          // completed visit, never by revising a historical round. A live
+          // scheduled appointment from another round cannot be displaced.
+          if (
+            otherActive ||
+            current?.patientId !== appointment.patientId ||
+            current.startsAt === undefined ||
+            appointment.startsAt === undefined ||
+            Date.parse(appointment.startsAt) <= Date.parse(current.startsAt)
+          ) {
+            throw new DomainError(
+              'FOLLOW_UP_NOT_DECIDABLE',
+              'The visit is not the current follow-up source.'
+            );
+          }
+        }
       }
 
       const scheduleDocument = await transaction.get(scheduleRef);
@@ -1006,7 +1239,6 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         );
       }
 
-      const appointment = this.snapshotOf(appointmentDocument);
       const plan = planFollowUpDecision(
         request,
         appointment === undefined
@@ -1020,6 +1252,22 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         this.followUpSnapshotOf(followUpDocument)
       );
 
+      if (
+        typeof currentSourceId === 'string' &&
+        currentSourceId !== plan.appointmentId
+      ) {
+        // The previous reminder may already have been projected. Cancel that
+        // stable event as part of advancing the authoritative source.
+        this.writeFollowUpProjection(
+          transaction,
+          currentSourceId,
+          'follow_up_not_required',
+          request.requestedAt,
+          request.audit.correlationId,
+          plan.auditEvent.eventId,
+          `superseded_${request.idempotency.recordId}`
+        );
+      }
       transaction.set(followUpRef, {
         schemaVersion: 1,
         appointmentId: plan.appointmentId,
@@ -1044,9 +1292,12 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
             sourceAppointmentId: appointment.id,
             sourceFollowUpId: plan.appointmentId,
             updatedAt: request.requestedAt,
-            ...(plan.decision === 'required'
-              ? {}
-              : { activeFollowUpAppointmentId: FieldValue.delete() })
+            // Changing an instruction is not a cancellation of any booked visit.
+            // Its pointer is released by the real appointment lifecycle instead.
+            ...(typeof currentSourceId === 'string' &&
+            currentSourceId !== appointment.id
+              ? { activeFollowUpAppointmentId: FieldValue.delete() }
+              : {})
           },
           { merge: true }
         );

@@ -76,7 +76,16 @@ async function boot() {
           emulatorHost: undefined
         }
       },
-      { provide: WP_B2_RATE_LIMITER, useValue: { assertRequest: limit } },
+      {
+        provide: WP_B2_RATE_LIMITER,
+        useValue: {
+          authenticateAttempt: (
+            _input: unknown,
+            verify: () => Promise<unknown>
+          ) => verify(),
+          assertRequest: limit
+        }
+      },
       {
         provide: CALENDAR_PILOT_APPLICATION,
         useValue: { sourcePreflight: get }

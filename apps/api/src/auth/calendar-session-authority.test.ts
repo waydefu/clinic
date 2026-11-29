@@ -12,6 +12,8 @@ const context = {
   sessionId: 'opaque_session_fixture'
 };
 const limiter = () => ({
+  authenticateAttempt: (_input: unknown, verify: () => Promise<unknown>) =>
+    verify(),
   assertUnauthenticatedIp: vi.fn(async () => {}),
   assertIdentifiedWrite: vi.fn(async () => {})
 });
@@ -26,7 +28,9 @@ describe('controller-owned authenticated principal and issuance quotas', () => {
       limiter() as never
     );
     await expect(
-      controller.me('__session=opaque_cookie_fixture', 'opaque_csrf_fixture')
+      controller.me('__session=opaque_cookie_fixture', 'opaque_csrf_fixture', {
+        headers: { cookie: '__session=opaque_cookie_fixture' }
+      })
     ).resolves.toEqual({ actorId: UID, actorRole: context.actorRole });
     expect(sessions.authenticate).toHaveBeenCalledWith('opaque_cookie_fixture');
     expect(sessions.assertCsrf).toHaveBeenCalledWith(
@@ -42,7 +46,7 @@ describe('controller-owned authenticated principal and issuance quotas', () => {
         new CalendarPilotSessionController(
           sessions as never,
           limiter() as never
-        ).me(cookie, 'opaque_csrf_fixture')
+        ).me(cookie, 'opaque_csrf_fixture', { headers: { cookie } })
       ).rejects.toBeInstanceOf(AuthenticationRequiredError);
       expect(sessions.authenticate).not.toHaveBeenCalled();
     }
@@ -58,7 +62,9 @@ describe('controller-owned authenticated principal and issuance quotas', () => {
       new CalendarPilotSessionController(
         sessions as never,
         limiter() as never
-      ).me('__session=opaque_cookie_fixture', 'opaque_wrong_fixture')
+      ).me('__session=opaque_cookie_fixture', 'opaque_wrong_fixture', {
+        headers: { cookie: '__session=opaque_cookie_fixture' }
+      })
     ).rejects.toBeInstanceOf(AuthenticationRequiredError);
   });
   it('IP quota denial precedes all SDK/cookie issue work', async () => {

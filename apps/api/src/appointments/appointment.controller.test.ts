@@ -186,7 +186,13 @@ const harnessRepository: AppointmentRepositoryPort = {
     },
     {
       provide: WP_B2_RATE_LIMITER,
-      useValue: { assertRequest: () => Promise.resolve() }
+      useValue: {
+        authenticateAttempt: (
+          _input: unknown,
+          verify: () => Promise<unknown>
+        ) => verify(),
+        assertRequest: () => Promise.resolve()
+      }
     },
     {
       provide: INTERNAL_TEST_BOOKING_CLOCK,
@@ -219,7 +225,13 @@ class AppointmentRbacHarnessModule {}
     },
     {
       provide: WP_B2_RATE_LIMITER,
-      useValue: { assertRequest: () => Promise.resolve() }
+      useValue: {
+        authenticateAttempt: (
+          _input: unknown,
+          verify: () => Promise<unknown>
+        ) => verify(),
+        assertRequest: () => Promise.resolve()
+      }
     }
   ]
 })
@@ -252,7 +264,13 @@ class AppointmentMissingSettingsModule {}
     },
     {
       provide: WP_B2_RATE_LIMITER,
-      useValue: { assertRequest: () => Promise.resolve() }
+      useValue: {
+        authenticateAttempt: (
+          _input: unknown,
+          verify: () => Promise<unknown>
+        ) => verify(),
+        assertRequest: () => Promise.resolve()
+      }
     },
     {
       provide: INTERNAL_TEST_BOOKING_CLOCK,

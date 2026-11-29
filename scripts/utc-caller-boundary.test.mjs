@@ -163,9 +163,21 @@ for (const [name, rules] of [
 }
 
 describe('worker stored follow-up UTC boundary', () => {
+  const entitlement = {
+    sourceAppointmentId: 'synthetic-source',
+    state: domain.resolveEffectiveFollowUpState(
+      { required: true, sourceAppointmentId: 'synthetic-source' },
+      'synthetic-patient',
+      undefined
+    )
+  };
+
   it.each(validTimes)('preserves a legal stored dueAt: %s', (value) => {
     expect(
-      resolveFollowUpReminderProjection({ decision: 'required', dueAt: value })
+      resolveFollowUpReminderProjection(
+        { decision: 'required', dueAt: value },
+        entitlement
+      )
     ).toEqual({
       projectionStatus: 'follow_up_required',
       startsAt: value
@@ -174,8 +186,11 @@ describe('worker stored follow-up UTC boundary', () => {
 
   it.each(invalidTimes)('does not project an invalid dueAt: %s', (value) => {
     expect(() =>
-      resolveFollowUpReminderProjection({ decision: 'required', dueAt: value })
-    ).toThrow();
+      resolveFollowUpReminderProjection(
+        { decision: 'required', dueAt: value },
+        entitlement
+      )
+    ).toThrow(/due date is unreadable/);
   });
 });
 

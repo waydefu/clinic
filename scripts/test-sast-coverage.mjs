@@ -2,8 +2,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdtemp, mkdir, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 export const entrypointPaths = [
   'apps/web/public/admin-bootstrap.js',
@@ -125,9 +127,6 @@ export async function runCoverageProof({
   }
 }
 
-if (
-  process.argv[1] &&
-  pathToFileURL(resolve(process.argv[1])).href === import.meta.url
-) {
+if (isDirectRun(import.meta.url)) {
   await runCoverageProof();
 }

@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 const digest = /^[a-f0-9]{64}$/u;
 
@@ -71,10 +72,7 @@ export function checkCalendarPilotObservations(input) {
   };
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (isDirectRun(import.meta.url)) {
   try {
     if (process.argv.length !== 3)
       throw new Error('Provide one sanitized JSON observation file.');

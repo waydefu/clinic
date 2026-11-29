@@ -1,7 +1,9 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, join, posix } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 import ts from 'typescript';
+
+import { isDirectRun } from './direct-run.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 
@@ -233,7 +235,27 @@ export function findUnlistedQueryShapes(sources, matrix) {
       }
     }
     const fields = [...new Set([...equality, ...range, ...order])];
-    if (analysable && fields.length < 2) return;
+    // An inequality on one field ordered by that same field and an
+    // explicit document-name tiebreaker in the same direction uses the
+    // automatic single-field index. Do not waive checks for extra equality
+    // fields, a reversed tiebreaker, or unresolved ordering directions.
+    const direction = queryCalls
+      .filter((call) => call.name === 'orderBy')
+      .map((call) =>
+        call.args[1] === undefined ? 'asc' : literalText(call.args[1])
+      );
+    const singleFieldNameTail =
+      fields.length === 2 &&
+      fields[1] === '__name__' &&
+      equality.length === 0 &&
+      range.length > 0 &&
+      range.every((field) => field === fields[0]) &&
+      order.length === 2 &&
+      order[0] === fields[0] &&
+      order[1] === '__name__' &&
+      (direction[0] === 'asc' || direction[0] === 'desc') &&
+      direction[0] === direction[1];
+    if (analysable && (fields.length < 2 || singleFieldNameTail)) return;
     const lastCollection = calls.findLastIndex(
       (call) => call.name === 'collection' || call.name === 'collectionGroup'
     );
@@ -331,13 +353,7 @@ export function planFirestoreIndexDeploy() {
   };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const plan = planFirestoreIndexDeploy();
   process.stdout.write(`${JSON.stringify(plan, null, 2)}\n`);
   process.exit(plan.evaluation.ok ? 0 : 1);

@@ -5,35 +5,18 @@ import { PERMISSIONS } from './constants.js';
 import { initialState } from './state-schema.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 
-const OPEN_STATUSES = ['confirmed', 'arrived', 'cancellation_requested'];
-
-// 同一患者在來源就診之後、仍未完成的回診預約；已完成的不算（名額已用掉）。
+// 既有回診必須是伺服器指向的有效來源，不可依患者與日期推測。
 export function scheduledFollowUp(state, sourceId) {
-  const source = state.appointments.find((item) => item.id === sourceId);
-  if (source === undefined || source.patientId === undefined) return undefined;
-  const after = Date.parse(source.startsAt);
-  return state.appointments
-    .filter(
-      (item) =>
-        item.patientId === source.patientId &&
-        item.bookingKind === 'follow_up' &&
-        OPEN_STATUSES.includes(item.status) &&
-        Date.parse(item.startsAt) > after
-    )
-    .sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt))[0];
+  const decision = state.followUps?.find(
+    (entry) => entry.appointmentId === sourceId && entry.current === true
+  );
+  return state.appointments.find(
+    (item) => item.id === decision?.scheduledAppointmentId
+  );
 }
 
-// 伺服器回來的狀態疊上本機 store 的資料：公告、維護狀態、授權碼都是本機的，
-// 線上一律不採用；回診「已安排」由預約清單推算。
+// 線上公告、維護、授權碼不採本機 store；回診來源及已安排指標由 API 提供。
 export function applyOnlineStateLimits(state) {
-  for (const decision of state.followUps ?? []) {
-    const next =
-      decision.status === 'required'
-        ? scheduledFollowUp(state, decision.appointmentId)
-        : undefined;
-    if (next === undefined) delete decision.scheduledAppointmentId;
-    else decision.scheduledAppointmentId = next.id;
-  }
   const defaults = initialState().workspace;
   const session = state.session;
   return {
@@ -64,7 +47,14 @@ export function notRequiredPrompt(state, sourceId) {
   const next = scheduledFollowUp(state, sourceId);
   const base =
     '確定改為不需回診？這只會把回診決定改成「不需回診」，已完成的到診紀錄仍會保留。';
-  if (next === undefined) return base;
+  const decision = state.followUps?.find(
+    (entry) => entry.appointmentId === sourceId && entry.current === true
+  );
+  if (next === undefined) {
+    return decision?.scheduledAppointmentId === undefined
+      ? base
+      : `${base}這位患者還有一筆回診預約，請另外取消。`;
+  }
   const clock = (minutes) =>
     `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
   const when = `${taipeiDate(next.startsAt).slice(5).replace('-', '/')} ${clock(taipeiMinutes(next.startsAt))}`;

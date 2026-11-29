@@ -78,3 +78,13 @@ export function duplicateIds(html) {
   }
   return [...duplicates];
 }
+
+// The policy requires the same shared implementation, not eager loading it.
+// Only its literal path is admissible; retain the native confirm prohibition.
+export function usesSharedConfirmDialog(source) {
+  return (
+    !/window\.confirm/.test(source) &&
+    (containsNormalized(source, "from './modules/confirm-dialog.js'") ||
+      containsNormalized(source, "await import('./modules/confirm-dialog.js')"))
+  );
+}

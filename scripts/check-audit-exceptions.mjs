@@ -14,6 +14,8 @@ import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
+
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..'
@@ -315,7 +317,7 @@ export function renderReviewLines(reviewed) {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   const [workspaceYaml, registryRaw] = await Promise.all([
     readFile(WORKSPACE_FILE, 'utf8'),
     readFile(REGISTRY_FILE, 'utf8')

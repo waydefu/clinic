@@ -1,7 +1,8 @@
 import { execFileSync } from 'node:child_process';
 import { lstat, readFile } from 'node:fs/promises';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 // 這支腳本決定「版控裡有沒有混進密鑰」，是 `check:supply-chain` 的第一道。
 // 判斷邏輯全部匯出且不碰檔案系統，因為它自己曾經在髒工作區崩潰，把「有人刪了
@@ -193,4 +194,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await main();

@@ -112,6 +112,65 @@ describe('patient lookup v2 on the Firestore emulator', () => {
     await session.delete();
   });
 
+  it('source owner fence denies lookup without allocating or writing a session', async () => {
+    const directory = new FirestorePatientDirectory(db);
+    const patientId = 'synthetic_source_owner_patient';
+    const phone = '0900000199';
+    const index = db
+      .collection(PATIENT_COLLECTIONS.lookupIndex)
+      .doc(opaqueLookupIdentity(phone, '--02-29'));
+    const patient = db.collection(PATIENT_COLLECTIONS.patients).doc(patientId);
+    const state = db
+      .collection(PATIENT_COLLECTIONS.followUpState)
+      .doc(patientId);
+    const source = db
+      .collection('appointments')
+      .doc('synthetic_other_patient_source');
+    await patient.set({ patientId });
+    await index.set({ patientIds: [patientId] });
+    await source.set({
+      patientId: 'another_synthetic_patient',
+      status: 'completed',
+      bookingKind: 'initial'
+    });
+    await state.set({ required: true, sourceAppointmentId: source.id });
+    const sessionsBefore = (
+      await db.collection(PATIENT_COLLECTIONS.returnSessions).get()
+    ).size;
+    let allocations = 0;
+    const allocate = () => {
+      allocations += 1;
+      return 'synthetic_source_owner_session';
+    };
+    try {
+      await expect(
+        directory.readFollowUpState(patientId)
+      ).resolves.toBeUndefined();
+      await expect(
+        directory.lookupReturn(phone, '--02-29', NOW, allocate)
+      ).resolves.toBeUndefined();
+      expect(allocations).toBe(0);
+      expect(
+        (await db.collection(PATIENT_COLLECTIONS.returnSessions).get()).size
+      ).toBe(sessionsBefore);
+      await source.update({ patientId });
+      await expect(
+        directory.lookupReturn(phone, '--02-29', NOW, allocate)
+      ).resolves.toMatchObject({ outcome: 'schedule', patientId });
+    } finally {
+      await Promise.all([
+        patient.delete(),
+        index.delete(),
+        state.delete(),
+        source.delete(),
+        db
+          .collection(PATIENT_COLLECTIONS.returnSessions)
+          .doc('rs_synthetic_source_owner_session')
+          .delete()
+      ]);
+    }
+  });
+
   it('lets concurrent creates for the same person converge on one patient', async () => {
     const directory = new FirestorePatientDirectory(db);
     const phone = '0900000101';

@@ -3,6 +3,8 @@ import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
+
 const REPO_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 
 export function resolveCiEvidenceOutputDir(rawDir, rootDir = REPO_ROOT) {
@@ -165,4 +167,4 @@ async function main() {
   if (evidence.conclusion !== 'success') process.exitCode = 1;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await main();

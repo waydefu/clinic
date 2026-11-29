@@ -12,7 +12,7 @@ export const PENDING_DELETION_NEXT_CURSOR_HEADER = 'x-next-cursor';
 
 /**
  * Continuation token for the pending-deletion list: the
- * `(restorableUntil, patientId)` of the last record a page returned. It is only
+ * `(restorableUntil, patientId)` of the last position scanned by a page. It is only
  * a position. The list's own condition (archived and past `restorableUntil`)
  * and the manager-only access check run on every page, so a forged cursor can
  * move the start point but never widen what is listed.

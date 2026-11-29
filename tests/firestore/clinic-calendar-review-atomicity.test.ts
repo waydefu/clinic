@@ -1,3 +1,7 @@
+import {
+  calendarEventIdForAppointment,
+  calendarEventIdForFollowUp
+} from '@beauessence/domain';
 import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
 import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import {
@@ -21,7 +25,10 @@ import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/c
 import { FirestoreClinicCalendarCandidateStore } from '../../apps/api/src/firestore/clinic-calendar-review.repository.js';
 import { rescheduleAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import { PATIENT_COLLECTIONS } from '../../apps/api/src/patients/patient-directory.js';
-import { ConflictError } from '../../apps/api/src/platform/errors/api-error.js';
+import {
+  ConflictError,
+  ServiceUnavailableError
+} from '../../apps/api/src/platform/errors/api-error.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -34,6 +41,8 @@ requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 const NOW = '2029-12-15T09:00:00.000Z';
 const APPOINTMENT_ID = 'appointment_001';
 const CANDIDATE_ID = 'candidate_clinic_001';
+const MIRROR_ID = 'mirror_clinic_001';
+const ETAG = 'etag_current_candidate';
 const SLOT_FROM = 'slot_20300102_1200';
 const SLOT_TO = 'slot_20300102_1230';
 const SLOT_OTHER = 'slot_20300102_1300';
@@ -43,6 +52,7 @@ const OTHER_STARTS_AT = '2030-01-02T05:00:00.000Z';
 const PILOT_COLLECTIONS = [
   'calendar_pilot_configuration',
   'calendar_pilot_candidates',
+  'calendar_pilot_mirrors',
   'calendar_pilot_idempotency',
   'calendar_pilot_audit_events',
   'calendar_pilot_outbox'
@@ -62,7 +72,8 @@ function reviewService(firestore: Firestore) {
       firestore,
       new FirestoreBookingRepository(firestore)
     ),
-    () => NOW
+    () => NOW,
+    () => undefined
   );
 }
 
@@ -126,6 +137,34 @@ async function wipe(): Promise<void> {
 }
 
 async function seed(): Promise<void> {
+  await db.collection('calendar_pilot_configuration').doc('active').set({
+    activeSourceId: 'calendar_source_synthetic',
+    version: 1,
+    expiresAt: '2030-01-01T00:00:00.000Z',
+    health: 'healthy',
+    inboundEnabled: true,
+    outboundEnabled: true,
+    synthetic: true
+  });
+  await db
+    .collection(BOOKING_COLLECTIONS.schedules)
+    .doc('current')
+    .set({
+      schemaVersion: 1,
+      publishedVersion: 1,
+      publishedAt: NOW,
+      schedule: {
+        timeZone: 'Asia/Taipei',
+        weeklyAvailability: [
+          {
+            weekday: 3,
+            intervals: [{ startLocalTime: '12:00', endLocalTime: '20:30' }]
+          }
+        ],
+        dateExceptions: [],
+        blockedTimes: { initial: [], follow_up: [] }
+      }
+    });
   await db.collection(BOOKING_COLLECTIONS.slots).doc(SLOT_FROM).set({
     kind: 'initial',
     startsAt: FROM_STARTS_AT,
@@ -158,10 +197,27 @@ async function seed(): Promise<void> {
       updatedAt: '2029-12-01T08:00:00.000Z'
     });
   await db
+    .collection('calendar_pilot_mirrors')
+    .doc(MIRROR_ID)
+    .set({
+      mirrorId: MIRROR_ID,
+      sourceId: 'calendar_source_synthetic',
+      externalEventId: calendarEventIdForAppointment(APPOINTMENT_ID),
+      etag: ETAG,
+      externalStatus: 'confirmed',
+      sourceVersion: 1,
+      parsed: { ok: false, errors: ['title_missing'] },
+      linkId: APPOINTMENT_ID,
+      localDirty: false,
+      updatedAt: NOW
+    });
+  await db
     .collection('calendar_pilot_candidates')
     .doc(CANDIDATE_ID)
     .set({
       candidateId: CANDIDATE_ID,
+      mirrorId: MIRROR_ID,
+      expectedEtag: ETAG,
       kind: 'update_appointment',
       status: 'pending',
       displayLabel: '合成診所預約',
@@ -252,6 +308,90 @@ afterAll(async () => {
 });
 
 describe('clinic Calendar review commits the whole decision or nothing (AUD-03)', () => {
+  it.each([
+    ['expired', { expiresAt: NOW }],
+    ['inbound disabled', { inboundEnabled: false }],
+    ['outbound disabled', { outboundEnabled: false }],
+    ['corrupt expiry', { expiresAt: 'not-a-time' }]
+  ] as const)(
+    'refuses a new decision with %s Calendar configuration',
+    async (_, update) => {
+      await db
+        .collection('calendar_pilot_configuration')
+        .doc('active')
+        .update(update);
+      const state = await snapshot();
+      await expect(
+        review(reviewService(db), 'accept', 'calendar_gate_0001')
+      ).rejects.toBeInstanceOf(ServiceUnavailableError);
+      expect(await snapshot()).toEqual(state);
+      expect(await writeCounts()).toEqual({
+        appointmentAudits: 0,
+        outboxJobs: 0,
+        candidateAudits: 0
+      });
+    }
+  );
+
+  it('refuses a stale source version but preserves an exact replay after expiry', async () => {
+    const config = db.collection('calendar_pilot_configuration').doc('active');
+    const service = reviewService(db);
+    await config.update({ version: 2 });
+    await expect(
+      review(service, 'accept', 'calendar_gate_stale_0001')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await config.update({ version: 1 });
+    const first = await review(service, 'accept', 'calendar_gate_replay_0001');
+    const state = await snapshot();
+    await config.update({ expiresAt: NOW });
+    await expect(
+      review(service, 'accept', 'calendar_gate_replay_0001')
+    ).resolves.toEqual(first);
+    expect(await snapshot()).toEqual(state);
+  });
+
+  it.each(['missing', 'unpublished'] as const)(
+    'does not approve a materialized slot when the published grid is %s',
+    async (kind) => {
+      const schedule = db
+        .collection(BOOKING_COLLECTIONS.schedules)
+        .doc('current');
+      if (kind === 'missing') await schedule.delete();
+      else await schedule.set({ schemaVersion: 1, publishedVersion: 0 });
+      const before = await snapshot();
+      const rejected = await review(
+        reviewService(db),
+        'accept',
+        'calendar_no_grid_0001'
+      );
+      expect(rejected?.candidate.status).toBe('conflict');
+      const after = await snapshot();
+      expect(after.appointment).toEqual(before.appointment);
+      expect(after.reservation).toEqual(before.reservation);
+      expect((await writeCounts()).appointmentAudits).toBe(0);
+    }
+  );
+
+  it('accepts a valid published-grid target before its occupancy document exists', async () => {
+    await db.collection(BOOKING_COLLECTIONS.slots).doc(SLOT_TO).delete();
+
+    const accepted = await review(
+      reviewService(db),
+      'accept',
+      'sparse_grid_0001'
+    );
+
+    expect(accepted?.candidate.status).toBe('accepted');
+    expect((await snapshot()).reservation).toEqual({
+      from: undefined,
+      to: APPOINTMENT_ID,
+      other: undefined
+    });
+    expect(
+      (await db.collection(BOOKING_COLLECTIONS.slots).doc(SLOT_TO).get()).data()
+    ).toMatchObject({ kind: 'initial', startsAt: TO_STARTS_AT });
+  });
+
   it('does not leave a moved appointment behind when a reject wins between the steps of an approval', async () => {
     const rival = reviewService(db);
     let rivalOutcome: unknown;
@@ -378,6 +518,157 @@ async function writeCounts() {
   };
 }
 
+describe('clinic review fences current mirror identity (D-33)', () => {
+  it.each([
+    ['newer ETag', { etag: 'newer' }],
+    ['wrong source', { sourceId: 'different_source' }],
+    ['wrong source version', { sourceVersion: 2 }],
+    ['different patient appointment link', { linkId: 'different_appointment' }],
+    [
+      'different canonical event',
+      {
+        externalEventId: calendarEventIdForAppointment('different_appointment')
+      }
+    ],
+    [
+      'reminder not appointment',
+      { externalEventId: calendarEventIdForFollowUp(APPOINTMENT_ID) }
+    ],
+    ['cancelled instead of updated', { externalStatus: 'cancelled' }]
+  ] as const)(
+    'refuses fresh accept and reject for %s without any writes',
+    async (_, changed) => {
+      await db
+        .collection('calendar_pilot_mirrors')
+        .doc(MIRROR_ID)
+        .update(changed);
+      const before = await snapshot();
+      const counts = await writeCounts();
+      const idempotencyCount = (
+        await db.collection('calendar_pilot_idempotency').get()
+      ).size;
+      for (const action of ['accept', 'reject'] as const) {
+        await expect(
+          review(reviewService(db), action, 'stale_mirror_' + action)
+        ).rejects.toBeInstanceOf(ConflictError);
+      }
+      expect(await snapshot()).toEqual(before);
+      expect(await writeCounts()).toEqual(counts);
+      expect(
+        (await db.collection('calendar_pilot_idempotency').get()).size
+      ).toBe(idempotencyCount);
+    }
+  );
+
+  it('fails closed on missing mirror, missing ETag, and inconsistent candidate links', async () => {
+    const service = reviewService(db);
+    const mirrorRef = db.collection('calendar_pilot_mirrors').doc(MIRROR_ID);
+    const mirror = (await mirrorRef.get()).data()!;
+    const candidateRef = db
+      .collection('calendar_pilot_candidates')
+      .doc(CANDIDATE_ID);
+    const seedCandidate = (await candidateRef.get()).data()!;
+    await mirrorRef.delete();
+    await expect(
+      review(service, 'reject', 'missing_mirror_0001')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await mirrorRef.set(mirror);
+    await candidateRef.set({ ...seedCandidate, expectedEtag: '' });
+    await expect(
+      review(service, 'accept', 'missing_etag_0001')
+    ).rejects.toBeInstanceOf(ConflictError);
+    await candidateRef.set({
+      ...seedCandidate,
+      localRecordId: 'different_appointment'
+    });
+    await expect(
+      review(service, 'reject', 'wrong_link_0001')
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await writeCounts()).toEqual({
+      appointmentAudits: 0,
+      outboxJobs: 0,
+      candidateAudits: 0
+    });
+    expect((await db.collection('calendar_pilot_idempotency').get()).size).toBe(
+      0
+    );
+  });
+
+  it.each([
+    { candidateId: 'different_legacy_candidate' },
+    { appointmentId: 'invalid/document/path' },
+    { localRecordId: 'invalid/document/path' }
+  ])(
+    'refuses a fresh review of inconsistent document identity %j',
+    async (patch) => {
+      await db
+        .collection('calendar_pilot_candidates')
+        .doc(CANDIDATE_ID)
+        .update(patch);
+      const before = await snapshot();
+      for (const action of ['accept', 'reject'] as const) {
+        await expect(
+          review(reviewService(db), action, `candidate_identity_${action}`)
+        ).rejects.toBeInstanceOf(ConflictError);
+      }
+      expect(await snapshot()).toEqual(before);
+      expect(await writeCounts()).toEqual({
+        appointmentAudits: 0,
+        outboxJobs: 0,
+        candidateAudits: 0
+      });
+      expect(
+        (await db.collection('calendar_pilot_idempotency').get()).size
+      ).toBe(0);
+    }
+  );
+
+  it('returns an exact stored replay without reading a now-malformed appointment path', async () => {
+    const service = reviewService(db);
+    const first = await review(service, 'accept', 'candidate_path_replay_0001');
+    await db
+      .collection('calendar_pilot_candidates')
+      .doc(CANDIDATE_ID)
+      .update({ appointmentId: 'invalid/document/path' });
+    const before = await snapshot();
+    const counts = await writeCounts();
+    await expect(
+      review(service, 'accept', 'candidate_path_replay_0001')
+    ).resolves.toEqual(first);
+    expect(await snapshot()).toEqual(before);
+    expect(await writeCounts()).toEqual(counts);
+  });
+
+  it('retains an existing opaque legacy event ID with a matching persisted link', async () => {
+    await db
+      .collection('calendar_pilot_mirrors')
+      .doc(MIRROR_ID)
+      .update({ externalEventId: 'legacy_linked_event' });
+    const result = await review(
+      reviewService(db),
+      'accept',
+      'legacy_event_0001'
+    );
+    expect(result?.candidate.status).toBe('accepted');
+  });
+
+  it.each(['accept', 'reject'] as const)(
+    'preserves exact %s replay after the mirror disappears',
+    async (action) => {
+      const service = reviewService(db);
+      const first = await review(service, action, 'mirror_replay_0001');
+      const before = await snapshot();
+      const counts = await writeCounts();
+      await db.collection('calendar_pilot_mirrors').doc(MIRROR_ID).delete();
+      await expect(
+        review(service, action, 'mirror_replay_0001')
+      ).resolves.toEqual(first);
+      expect(await snapshot()).toEqual(before);
+      expect(await writeCounts()).toEqual(counts);
+    }
+  );
+});
+
 describe('clinic Calendar review replays the original result for the same key (AUD-09)', () => {
   it('answers a retried approval with the first result and writes nothing again', async () => {
     const service = reviewService(db);
@@ -392,6 +683,25 @@ describe('clinic Calendar review replays the original result for the same key (A
       expectedVersion: 2
     });
     expect(replay).toEqual(first);
+    expect(await writeCounts()).toEqual(written);
+    expect(await snapshot()).toEqual(state);
+  });
+
+  it('refuses a fresh key and current version after acceptance, without any writes', async () => {
+    const service = reviewService(db);
+    const first = await review(service, 'accept', 'terminal_accept_0001');
+    const written = await writeCounts();
+    const state = await snapshot();
+
+    await expect(
+      review(service, 'reject', 'terminal_reject_0001', MANAGER, 2)
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      review(service, 'accept', 'terminal_accept_0002', MANAGER, 2)
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      review(service, 'accept', 'terminal_accept_0001')
+    ).resolves.toEqual(first);
     expect(await writeCounts()).toEqual(written);
     expect(await snapshot()).toEqual(state);
   });
@@ -497,10 +807,26 @@ describe('clinic Calendar review replays the original result for the same key (A
 
   it('replays a retried rejection of an unmatched Calendar event', async () => {
     await db
+      .collection('calendar_pilot_mirrors')
+      .doc(MIRROR_ID)
+      .set({
+        mirrorId: MIRROR_ID,
+        sourceId: 'calendar_source_synthetic',
+        externalEventId: 'legacy_manual_event',
+        etag: ETAG,
+        externalStatus: 'confirmed',
+        sourceVersion: 1,
+        parsed: { ok: false, errors: ['title_missing'] },
+        localDirty: false,
+        updatedAt: NOW
+      });
+    await db
       .collection('calendar_pilot_candidates')
       .doc(CANDIDATE_ID)
       .set({
         candidateId: CANDIDATE_ID,
+        mirrorId: MIRROR_ID,
+        expectedEtag: ETAG,
         kind: 'unmatched',
         status: 'unmatched',
         displayLabel: '合成未對應事件',
@@ -637,6 +963,10 @@ describe('clinic Calendar review compares the appointment status the candidate s
   );
 
   it('supersedes a Calendar delete candidate whose appointment was already cancelled', async () => {
+    await db
+      .collection('calendar_pilot_mirrors')
+      .doc(MIRROR_ID)
+      .update({ externalStatus: 'cancelled' });
     await db.collection('calendar_pilot_candidates').doc(CANDIDATE_ID).update({
       kind: 'cancel_appointment',
       startsAt: null,
@@ -822,6 +1152,10 @@ describe('clinic Calendar review compares the appointment start the candidate sa
   });
 
   it('supersedes a first-seen Calendar delete candidate when the appointment was moved after it was created', async () => {
+    await db
+      .collection('calendar_pilot_mirrors')
+      .doc(MIRROR_ID)
+      .update({ externalStatus: 'cancelled' });
     await db.collection('calendar_pilot_candidates').doc(CANDIDATE_ID).update({
       kind: 'cancel_appointment',
       startsAt: null,

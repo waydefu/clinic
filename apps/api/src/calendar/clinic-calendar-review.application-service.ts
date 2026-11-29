@@ -7,6 +7,7 @@ import {
 import {
   CALENDAR_INBOUND_AUDIT_ACTIONS,
   canReviewCalendarCandidate,
+  isUtcIsoTimestamp,
   planCalendarCandidateReview,
   type BookingKind,
   type CalendarReviewRole,
@@ -35,6 +36,9 @@ export interface ClinicCalendarCandidateRecord {
   readonly startsAt: string | null;
   readonly endsAt: string | null;
   readonly sourceVersion: number;
+  readonly sourceId?: string;
+  readonly mirrorId?: string;
+  readonly expectedEtag?: string;
   readonly expectedVersion: number;
   readonly validationErrors: CalendarChangeCandidate['validationErrors'];
   readonly createdAt: string;
@@ -49,11 +53,9 @@ export interface ClinicCalendarCandidateRecord {
    */
   readonly appointmentStatusAtDetection?: string;
   /**
-   * The appointment's start time when the worker detected the Calendar change.
-   * Internal: never part of the staff-facing candidate. It is the baseline for
-   * a candidate with no earlier Calendar entry (`before`), which would
-   * otherwise have nothing to compare the live start with. Absent on candidates
-   * written before it was recorded.
+   * Authoritative appointment start when the worker detected the change.
+   * Earlier Calendar times are not a SoT baseline for successive edits.
+   * Absent on candidates written before the field existed.
    */
   readonly appointmentStartsAtAtDetection?: string;
 }
@@ -129,26 +131,18 @@ export interface ClinicCalendarCandidateStore {
 }
 
 /**
- * The start time the appointment must still have for the candidate to be
- * current. The earlier Calendar entry decides when there is one, exactly as it
- * always did. A candidate made from an event the mirror had never seen has none,
- * and comparing the live start with itself could never show a change, so it is
- * judged against the start the appointment had at detection. A candidate that
- * recorded no start (written before the field existed) is judged as before: with
- * nothing to compare it cannot show a change. An unreadable recorded value is
- * treated like a missing one.
+ * Compare the current appointment with its authoritative detection snapshot.
+ * If a legacy candidate recorded no valid snapshot, preserve the existing
+ * fallback to the earlier Calendar entry (or the live start if none exists).
  */
 function expectedStartsAtOf(
   stored: ClinicCalendarCandidateRecord,
   liveStartsAt: string
 ): string {
   const atDetection = stored.appointmentStartsAtAtDetection;
-  return (
-    stored.before?.startsAt ??
-    (typeof atDetection === 'string' && atDetection !== ''
-      ? atDetection
-      : liveStartsAt)
-  );
+  return typeof atDetection === 'string' && isUtcIsoTimestamp(atDetection)
+    ? atDetection
+    : (stored.before?.startsAt ?? liveStartsAt);
 }
 
 function liveFrom(record: AppointmentRecord): {
@@ -180,7 +174,8 @@ function liveFrom(record: AppointmentRecord): {
 export class ClinicCalendarReviewApplicationService {
   public constructor(
     private readonly candidates: ClinicCalendarCandidateStore,
-    private readonly nowUtc: () => string
+    private readonly nowUtc: () => string,
+    private readonly assertBookingWritable: (nowUtc: string) => void
   ) {}
 
   public async tryReview(input: {
@@ -238,7 +233,10 @@ export class ClinicCalendarReviewApplicationService {
     // effect. Different content under the same key is refused by `replay`.
     const replayed = await reads.replay();
     if (replayed !== undefined) return { kind: 'replay', response: replayed };
-    if (stored.expectedVersion !== command.expectedVersion)
+    if (
+      stored.expectedVersion !== command.expectedVersion ||
+      !['pending', 'conflict', 'unmatched'].includes(stored.status)
+    )
       throw new ConflictError();
 
     if (linked === undefined) {
@@ -260,6 +258,8 @@ export class ClinicCalendarReviewApplicationService {
       stored.appointmentStatusAtDetection
     );
     const targetSlot =
+      command.action !== 'accept' ||
+      stored.kind !== 'update_appointment' ||
       stored.startsAt === null
         ? undefined
         : await reads.findSlot(stored.startsAt, live.bookingKind);
@@ -307,6 +307,10 @@ export class ClinicCalendarReviewApplicationService {
         restoreCalendar: plan.restoreCalendar
       };
     }
+
+    // Calendar approval is another entry to the same internal-test booking
+    // mutation surface. It must not bypass the booking window.
+    this.assertBookingWritable(command.occurredAt);
 
     const audit = {
       actorId: authentication.actorId,

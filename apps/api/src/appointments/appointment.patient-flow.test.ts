@@ -32,6 +32,7 @@ import type {
   AppointmentRecord,
   AppointmentRepositoryPort
 } from './appointment.repository-port.js';
+import { InternalTestBookingAuthenticator } from '../internal-test-booking/internal-test-booking.authenticator.js';
 import { ReturnLookupController } from '../internal-test-booking/return-lookup.controller.js';
 import {
   INTERNAL_TEST_BOOKING_CLOCK,
@@ -137,6 +138,7 @@ describe('accountless booking and return lookup HTTP', () => {
   async function start(options?: {
     patients?: InMemoryPatientDirectory;
     limiter?: WpB2RateLimiter;
+    authenticator?: AppointmentAuthenticator;
   }): Promise<{
     harness: NestFastifyApplication;
     patients: InMemoryPatientDirectory;
@@ -253,7 +255,10 @@ describe('accountless booking and return lookup HTTP', () => {
         { provide: APP_FILTER, useClass: ApiExceptionFilter },
         { provide: DENIED_AUTHORIZATION_AUDIT, useValue: denials },
         { provide: WP_B2_RATE_LIMITER, useValue: limiter },
-        { provide: APPOINTMENT_AUTHENTICATOR, useValue: authenticator },
+        {
+          provide: APPOINTMENT_AUTHENTICATOR,
+          useValue: options?.authenticator ?? authenticator
+        },
         {
           provide: APPOINTMENT_AUTHORIZATION,
           useValue: createRbacAppointmentPolicy(
@@ -532,7 +537,8 @@ describe('accountless booking and return lookup HTTP', () => {
     const shared = new Map();
     const store = new InMemoryDurableRateLimitStore(shared);
     const limiter = new WpB2RateLimiter(store, { now: () => 1_000 });
-    const { harness } = await start({ limiter });
+    const { harness, patients } = await start({ limiter });
+    const directoryLookup = vi.spyOn(patients, 'lookupReturn');
     for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD; i += 1) {
       const miss = await harness.inject({
         method: 'POST',
@@ -542,12 +548,14 @@ describe('accountless booking and return lookup HTTP', () => {
       expect(miss.statusCode).toBe(404);
       expectPrivateErrorDataRedacted(miss.body, /0912|01-15|exists/i);
     }
+    directoryLookup.mockClear();
     const locked = await harness.inject({
       method: 'POST',
       url: '/v1/return-lookup',
       payload: { phone: '0912000001', birthDate: '--01-15' }
     });
     expect(locked.statusCode).toBe(429);
+    expect(directoryLookup).not.toHaveBeenCalled();
     expect(locked.headers['retry-after']).toEqual(
       expect.stringMatching(/^\d+$/)
     );
@@ -568,6 +576,66 @@ describe('accountless booking and return lookup HTTP', () => {
         1_000
       )
     ).resolves.toMatchObject({ allowed: false });
+  });
+
+  it('rejects bad and mixed credentials before accountless directory lookup and checks auth lock before validation', async () => {
+    const patients = new InMemoryPatientDirectory();
+    const lookup = vi.spyOn(patients, 'lookupReturn');
+    const sessionReads = vi.spyOn(patients, 'readReturnSession');
+    const { harness } = await start({
+      patients,
+      authenticator: new InternalTestBookingAuthenticator(
+        {} as never,
+        {} as never,
+        patients
+      )
+    });
+    const payload = { phone: '0912000001', birthDate: '--01-15' };
+    const malformed = await harness.inject({
+      method: 'POST',
+      url: '/v1/return-lookup',
+      payload,
+      headers: { authorization: 'Basic synthetic' }
+    });
+    expect(malformed.statusCode).toBe(401);
+    const mixed = await harness.inject({
+      method: 'POST',
+      url: '/v1/return-lookup',
+      payload,
+      headers: {
+        'x-return-session': 'synthetic_invalid',
+        authorization: 'Bearer synthetic'
+      }
+    });
+    expect(mixed.statusCode).toBe(401);
+    const invalid = { 'x-return-session': 'synthetic_invalid' };
+    for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD; i++) {
+      const denied = await harness.inject({
+        method: 'POST',
+        url: '/v1/return-lookup',
+        payload,
+        headers: invalid
+      });
+      expect(denied.statusCode).toBe(401);
+    }
+    expect(sessionReads).toHaveBeenCalledTimes(LOOKUP_FAILURE_THRESHOLD);
+    const blocked = await harness.inject({
+      method: 'POST',
+      url: '/v1/return-lookup',
+      payload,
+      headers: invalid
+    });
+    expect(blocked.statusCode).toBe(429);
+    expect(blocked.headers['retry-after']).toBe('900');
+    expect(sessionReads).toHaveBeenCalledTimes(LOOKUP_FAILURE_THRESHOLD);
+    expect(lookup).not.toHaveBeenCalled();
+    const anonymous = await harness.inject({
+      method: 'POST',
+      url: '/v1/return-lookup',
+      payload
+    });
+    expect(anonymous.statusCode).toBe(404);
+    expect(lookup).toHaveBeenCalledOnce();
   });
 
   it('bounds one source even when return lookup identities change', async () => {
@@ -595,7 +663,8 @@ describe('accountless booking and return lookup HTTP', () => {
     const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
       now: () => 1_000
     });
-    const { harness } = await start({ limiter });
+    const { harness, patients } = await start({ limiter });
+    const lookup = vi.spyOn(patients, 'lookupReturn');
     for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
       const miss = await harness.inject({
         method: 'POST',
@@ -612,6 +681,7 @@ describe('accountless booking and return lookup HTTP', () => {
       payload: { phone: '0912000001', birthDate: '--01-15' }
     });
     expect(blocked.statusCode).toBe(429);
+    expect(lookup).toHaveBeenCalledTimes(LOOKUP_IDENTITY_LIMIT);
     expect(blocked.headers['retry-after']).toEqual(
       expect.stringMatching(/^\d+$/)
     );

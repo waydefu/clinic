@@ -4,7 +4,8 @@ import {
   duplicateIds,
   normalizeWhitespace,
   reviewInjectedInputs,
-  reviewTextRequirements
+  reviewTextRequirements,
+  usesSharedConfirmDialog
 } from './web-ui-rules.mjs';
 
 // 這道守衛擋的是「介面悄悄退步」：少一個 aria 屬性、多一個撞名的 id、多一個
@@ -158,4 +159,26 @@ describe('duplicateIds', () => {
   it('does not treat a substring like data-id as an id attribute', () => {
     expect(duplicateIds('<i data-id="a"><i data-id="a">')).toEqual([]);
   });
+});
+
+describe('usesSharedConfirmDialog', () => {
+  it.each([
+    "import { confirmDialog } from './modules/confirm-dialog.js';",
+    "const { confirmDialog } = await import( './modules/confirm-dialog.js' );"
+  ])('accepts the exact static or deferred shared module: %s', (source) => {
+    expect(usesSharedConfirmDialog(source)).toBe(true);
+  });
+
+  it.each([
+    "const { confirmDialog } = await import('./modules/another-dialog.js');",
+    'const { confirmDialog } = await import(dialogPath);',
+    "const { confirmDialog } = await import('https://example.invalid/confirm-dialog.js');",
+    'confirmDialog("message");',
+    "import { confirmDialog } from './modules/confirm-dialog.js'; window.confirm('message');"
+  ])(
+    'rejects missing, nonliteral, wrong or native confirmation: %s',
+    (source) => {
+      expect(usesSharedConfirmDialog(source)).toBe(false);
+    }
+  );
 });

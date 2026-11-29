@@ -76,7 +76,14 @@ export async function createBooking(
   // 永遠有一個預設值，所以這個 helper 從來不必碰它。
   await page.locator('#booking-items [data-booking-item]').first().check();
   await page.locator('#slots [data-select-slot]').first().click();
-  await page.locator('#booking-form button[type="submit"]').click();
+  const submit = page.locator('#booking-form button[type="submit"]');
+  // Bring the button into view without an in-flight smooth scroll. WebKit's
+  // sticky status banner can cover the auto-scrolled click target mid-scroll.
+  // Still use a real, actionability-checked click (not force or dispatch).
+  await submit.evaluate((element) =>
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  );
+  await submit.click();
   await expect(page.locator('#status')).toContainText(`預約已建立：${name}`);
   // 畫面不能出現亂碼編號（預約 id、hash）。
   await expect(page.locator('#status')).not.toHaveText(

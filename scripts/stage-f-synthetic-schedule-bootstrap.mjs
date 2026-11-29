@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import {
   CALENDAR_PILOT_SCHEDULE,
@@ -9,6 +9,7 @@ import {
   planSlots
 } from '@beauessence/domain';
 
+import { isDirectRun } from './direct-run.mjs';
 import { FORBIDDEN_STAGING_PROJECT } from './isolated-c1-project-id.mjs';
 import {
   INTERNAL_TEST_WORKER_SERVICE,
@@ -201,13 +202,7 @@ export function planStageFSyntheticScheduleBootstrap(options = {}) {
   };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const execute = process.argv.includes('--execute');
   const plan = planStageFSyntheticScheduleBootstrap({
     execute,

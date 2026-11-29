@@ -231,6 +231,44 @@ describe('InternalTestBookingAuthenticator', () => {
     expect(auth.verifyIdToken).not.toHaveBeenCalled();
   });
 
+  it.each([
+    'a/sub/b',
+    '/appointments/opaque',
+    '',
+    'a b',
+    'a\n',
+    'é',
+    'x'.repeat(129),
+    123,
+    null
+  ])(
+    'refuses a malformed patient identity from the return-session adapter (%j)',
+    async (patientId) => {
+      const readReturnSession = vi.fn(() =>
+        Promise.resolve(patientId as string)
+      );
+      const sessions = { authenticate: vi.fn() };
+      const auth = { verifyIdToken: vi.fn(), getUser: vi.fn() };
+      const authenticator = new InternalTestBookingAuthenticator(
+        sessions as unknown as CalendarPilotSessionService,
+        auth as unknown as Auth,
+        { readReturnSession } as PatientDirectoryPort
+      );
+      await expect(
+        authenticator.authenticate(
+          request({ headers: { 'x-return-session': 'return_opaque_001' } })
+        )
+      ).rejects.toMatchObject({
+        name: 'AuthenticationRequiredError',
+        message: 'Authentication is required.'
+      });
+      expect(readReturnSession).toHaveBeenCalledOnce();
+      expect(sessions.authenticate).not.toHaveBeenCalled();
+      expect(auth.verifyIdToken).not.toHaveBeenCalled();
+      expect(auth.getUser).not.toHaveBeenCalled();
+    }
+  );
+
   // NEW-05 (SOL-TTL): the header is bounded to an opaque ID before any lookup,
   // so text that is not one never reaches the directory or a document path.
   it.each([

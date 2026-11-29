@@ -33,7 +33,7 @@ production booking route.
 | CAL-PILOT session / calendar | `/v1/calendar-session/*`, `/v1/calendar/*` | CAL-PILOT contracts in `@beauessence/contracts` | Decision Register synthetic-only sub-scope: Google+TOTP, closed synthetic fields, expiry and exclusions in the register. Not production D-009/D-016, not public production booking. |
 | IP-001 internal-test booking | `POST /v1/bookings`, `GET /v1/bookings` (list, see below), `GET /v1/bookings/:id`, `POST /v1/bookings/:id/cancel`, `POST /v1/bookings/:id/reschedule`, `POST /v1/bookings/:id/complete`, `POST /v1/bookings/:id/no-show`, `POST /v1/bookings/:id/follow-up`, `POST /v1/bookings/:id/delete` | Appointment command/query schemas, `RecordFollowUpRequestSchema` / `RecordFollowUpResponseSchema`, and `DeleteAppointmentRequestSchema` / `DeleteAppointmentResponseSchema` | Fail-closed isolated-test reads/writes. Default 503. Follow-up is scheduling-only (`required` / `not_required` + target time); clinical notes, certificate count and case-manager assignment stay off this command. Delete is administrator record hygiene with a closed `reasonCode` list; the appointment row is removed and the audit event survives. Front-desk delegated codes stay unrouted. Patient-initiated erasure is not this endpoint. Not public production. |
 | IP-001 arrival | `POST /v1/bookings/:id/arrive` | `CancelAppointmentRequestSchema` / `TransitionAppointmentResponseSchema` | `AppointmentController` in `InternalTestBookingModule`; internal-test gate, authenticated and authorized transition. Default 503. Not public production. |
-| IP-001 return lookup | `POST /v1/return-lookup` | `ReturnLookupRequestSchema` / `ReturnLookupResponseSchema` | `ReturnLookupController` in `InternalTestBookingModule`; internal-test gate. Authentication is attempted but absence or failure does not itself deny lookup. Optional limiter and its limitations are described below. Default 503. Not public production. |
+| IP-001 return lookup | `POST /v1/return-lookup` | `ReturnLookupRequestSchema` / `ReturnLookupResponseSchema` | `ReturnLookupController` in `InternalTestBookingModule`; internal-test gate. A request without credentials may use accountless lookup; presented invalid or mixed credentials deny lookup. Durable rate limits are applied before lookup. Default 503. Not public production. |
 | IP-001 internal-test schedule | `GET /v1/slots`, `GET /v1/schedule`, `POST /v1/schedule/publish` | `ListSlotsResponseSchema`, `GetPublishedScheduleResponseSchema`, `PublishScheduleRequestSchema` / `PublishScheduleResponseSchema` | Fail-closed published grid. Slot occupancy is lazy. Default 503. Not public production. |
 
 ## Business-delivery routed inventory
@@ -57,7 +57,7 @@ Routes being mounted is not production, real-data or deployment authority.
 - `POST /v1/business-delivery/retention/restore`
 - `GET /v1/business-delivery/retention/identity-candidates`
 - `GET /v1/business-delivery/retention/identity-reviews`
-- `GET /v1/business-delivery/retention/patient-search`
+- `POST /v1/business-delivery/retention/patient-search` (manager-only session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter)
 - `POST /v1/business-delivery/retention/confirm-identity`
 - `POST /v1/business-delivery/retention/permanent-delete`
 - `POST /v1/business-delivery/retention/legal-hold`
@@ -262,14 +262,26 @@ production launch authority:
 | Failed lookup, per opaque lookup identity and source IP | 5 | 15 minutes | 15 minutes after the fifth failure |
 | Failed lookup, per opaque lookup identity across source IPs | 10 | 15 minutes | none beyond the window |
 
-`ReturnLookupController` applies the source boundary before parsing and lookup;
-`AppointmentApplicationService.lookupReturn` applies both failure boundaries
-only after a lookup miss. The failure boundaries run in the order above; a
-rejection from the first prevents consuming the second for that request.
+`ReturnLookupController` consumes its source quota before authentication,
+parsing and lookup; presented credentials must pass authentication.
+`AppointmentApplicationService.lookupReturn` checks both durable failure buckets
+before directory access and consumes them only after a lookup miss. The
+failure boundaries run in the order above; a rejection from the first prevents consuming the second for that request.
 `WpB2RateLimiter` combines a process-local burst limiter with durable state;
-when the limiter is present, storage failure fails closed as
-`SERVICE_UNAVAILABLE`. The controller's limiter is optional, so these source
-parameters alone do not prove that every assembly has the limiter wired.
+storage failure fails closed as `SERVICE_UNAVAILABLE`. The routed controller
+requires the limiter. Session and credential failures use the same approved
+5/15-minute policy per opaque credential identity and source IP, with lock
+checks before authentication and failed authentication contributing to the
+source quota. Credential identity is a one-way digest; malformed or ambiguous
+credentials use a shared opaque failure bucket rather than a caller's asserted
+actor. Successful authentication does not spend a failure bucket, and successful
+identified writes retain the separate actor quota. Before verification the
+source-IP quota is consulted even for a prospective identified write: a
+saturated shared IP may therefore be denied before its actor can be verified.
+Read-only checks do not increment counters, renew locks or move TTL. A check
+consults committed counters (including a legacy lock), and does not reserve a
+failure slot: concurrent requests already admitted before a failure is recorded
+may still be in flight. Failure consumption remains transactional.
 A rate limit is `RATE_LIMITED` (429), with `Retry-After` when supplied by the
 limiter. The derived IP depends on the configured trusted-proxy chain and is
 not a substitute for the identity boundary or proof of an individual's identity.

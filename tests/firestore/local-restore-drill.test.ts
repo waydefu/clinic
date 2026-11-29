@@ -71,7 +71,7 @@ function bookingRequest(input: {
 }
 
 async function wipe(db: Firestore): Promise<void> {
-  for (const collection of Object.values(COLLECTIONS)) {
+  for (const collection of [...Object.values(COLLECTIONS), 'patients']) {
     const documents = await db.collection(collection).listDocuments();
     await Promise.all(documents.map((document) => document.delete()));
   }
@@ -80,7 +80,7 @@ async function wipe(db: Firestore): Promise<void> {
 async function takeLogicalSnapshot(db: Firestore): Promise<LogicalSnapshot> {
   return Object.fromEntries(
     await Promise.all(
-      Object.values(COLLECTIONS).map(async (collection) => {
+      [...Object.values(COLLECTIONS), 'patients'].map(async (collection) => {
         const documents = await db.collection(collection).get();
         return [
           collection,
@@ -126,7 +126,9 @@ beforeEach(async () => {
 
 describe('local logical restore drill', () => {
   it('restores a clean database and verifies data, audit, idempotency, outbox and a new command', async () => {
-    const sourceRepository = new FirestoreBookingRepository(source);
+    const sourceRepository = new FirestoreBookingRepository(source, {
+      syntheticUnpublishedSlots: true
+    });
     const firstRequest = bookingRequest({
       appointmentId: 'appointment_restore_001',
       slotId: 'slot_restore_001',
@@ -149,6 +151,12 @@ describe('local logical restore drill', () => {
         startsAt: '2030-01-02T05:00:00.000Z'
       })
     ]);
+    for (const patientId of [
+      'patient_restore_001',
+      'patient_restore_002',
+      'patient_restore_003'
+    ])
+      await source.collection('patients').doc(patientId).set({ patientId });
     await sourceRepository.reserve(firstRequest);
 
     const beforeIncident = await takeLogicalSnapshot(source);
@@ -184,7 +192,9 @@ describe('local logical restore drill', () => {
     expect(
       (await restored.collection(COLLECTIONS.idempotencyKeys).get()).size
     ).toBe(1);
-    const restoredRepository = new FirestoreBookingRepository(restored);
+    const restoredRepository = new FirestoreBookingRepository(restored, {
+      syntheticUnpublishedSlots: true
+    });
     await expect(restoredRepository.reserve(firstRequest)).resolves.toEqual({
       appointmentId: 'appointment_restore_001',
       replayed: true,

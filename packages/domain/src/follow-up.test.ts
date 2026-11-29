@@ -6,6 +6,8 @@ import { DomainError } from './errors.js';
 import type { IdempotencyContext } from './idempotency.js';
 import {
   planFollowUpDecision,
+  resolveEffectiveFollowUpState,
+  followUpActivePointerId,
   taipeiInstant,
   type FollowUpSourceSnapshot
 } from './follow-up.js';
@@ -310,5 +312,112 @@ describe('planFollowUpDecision', () => {
     expect(codeOf(() => taipeiInstant('2030-02-30', '12:15'))).toBe(
       'INVALID_VALUE'
     );
+  });
+});
+
+describe('effective follow-up state', () => {
+  const patientId = 'patient_opaque';
+  const activeId = 'appointment_active';
+  const sourceId = 'appointment_source';
+  const state = {
+    required: true,
+    sourceAppointmentId: sourceId,
+    activeFollowUpAppointmentId: activeId
+  };
+  const row = {
+    patientId,
+    bookingKind: 'follow_up',
+    sourceAppointmentId: sourceId,
+    status: 'confirmed'
+  };
+  it.each(['confirmed', 'arrived', 'cancellation_requested'])(
+    'retains a valid %s booking, regardless of new instructions',
+    (status) => {
+      expect(
+        resolveEffectiveFollowUpState(
+          { ...state, required: false },
+          patientId,
+          { ...row, status }
+        )
+      ).toEqual({ kind: 'resolved', state: { ...state, required: false } });
+    }
+  );
+  it.each(['cancelled', 'no_show'])(
+    'releases a stale %s pointer without consuming the entitlement',
+    (status) => {
+      expect(
+        resolveEffectiveFollowUpState(state, patientId, { ...row, status })
+      ).toEqual({
+        kind: 'resolved',
+        state: { required: true, sourceAppointmentId: sourceId }
+      });
+    }
+  );
+  it('releases a removed valid pointer, allows optional legacy source, and distinguishes absent state', () => {
+    expect(resolveEffectiveFollowUpState(state, patientId, undefined)).toEqual({
+      kind: 'resolved',
+      state: { required: true, sourceAppointmentId: sourceId }
+    });
+    expect(
+      resolveEffectiveFollowUpState(
+        { required: true, activeFollowUpAppointmentId: null },
+        patientId,
+        undefined
+      )
+    ).toEqual({ kind: 'resolved', state: { required: true } });
+    expect(
+      resolveEffectiveFollowUpState(undefined, patientId, undefined)
+    ).toEqual({ kind: 'absent' });
+  });
+  it('consumes a completed old-round pointer and keeps a decision for a new round from that visit', () => {
+    const completed = { ...row, status: 'completed' };
+    expect(resolveEffectiveFollowUpState(state, patientId, completed)).toEqual({
+      kind: 'resolved',
+      state: { required: false, sourceAppointmentId: sourceId }
+    });
+    expect(
+      resolveEffectiveFollowUpState(
+        { ...state, sourceAppointmentId: activeId },
+        patientId,
+        completed
+      )
+    ).toEqual({
+      kind: 'resolved',
+      state: { required: true, sourceAppointmentId: activeId }
+    });
+  });
+  it.each([
+    { ...row, patientId: 'patient_other' },
+    { ...row, bookingKind: 'initial' },
+    { ...row, status: 'unknown_status' },
+    { ...row, sourceAppointmentId: 'other_source' },
+    { ...row, sourceAppointmentId: 'other_source', status: 'completed' },
+    null
+  ])('rejects a corrupted or foreign pointer target (%o)', (target) => {
+    expect(resolveEffectiveFollowUpState(state, patientId, target)).toEqual({
+      kind: 'invalid'
+    });
+  });
+  it.each([
+    { ...state, activeFollowUpAppointmentId: 'a/b' },
+    { ...state, activeFollowUpAppointmentId: 123 },
+    { ...state, sourceAppointmentId: 'bad/source' },
+    { ...state, required: 'true' },
+    null
+  ])('rejects malformed stored state before exposing it (%o)', (corrupt) => {
+    expect(resolveEffectiveFollowUpState(corrupt, patientId, row)).toEqual({
+      kind: 'invalid'
+    });
+  });
+  it('admits only canonical opaque document IDs before any storage read', () => {
+    expect(followUpActivePointerId(state)).toBe(activeId);
+    for (const value of ['bad/path', 'x'.repeat(129), null, 123, '']) {
+      expect(
+        followUpActivePointerId({
+          ...state,
+          activeFollowUpAppointmentId: value
+        })
+      ).toBeUndefined();
+    }
   });
 });

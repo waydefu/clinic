@@ -131,7 +131,13 @@ const harnessRepository: ScheduleRepositoryPort = {
     },
     {
       provide: WP_B2_RATE_LIMITER,
-      useValue: { assertRequest: () => Promise.resolve() }
+      useValue: {
+        authenticateAttempt: (
+          _input: unknown,
+          verify: () => Promise<unknown>
+        ) => verify(),
+        assertRequest: () => Promise.resolve()
+      }
     }
   ]
 })

@@ -20,6 +20,10 @@ const NEXT_STATUS = {
     complete: 'completed',
     no_show: 'no_show'
 };
+/** The successful response is determined by the command, not by a later lifecycle state. */
+export function transitionResultStatus(transition) {
+    return NEXT_STATUS[transition];
+}
 function assertIdentifier(value, fieldName) {
     if (!/^[A-Za-z0-9_:-]{1,128}$/.test(value)) {
         throw new DomainError('INVALID_VALUE', `${fieldName} must be an opaque identifier.`);
@@ -137,7 +141,7 @@ export function planTransition(request, appointment, patientBookingGuard) {
     }
     assertTransitionAllowed(request.transition, appointment.status);
     assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
-    const nextStatus = NEXT_STATUS[request.transition];
+    const nextStatus = transitionResultStatus(request.transition);
     // 取消與未到會把時段還給其他患者；提出取消只是等櫃台確認，到診與完成
     // 都是已經發生的事實，兩者都不釋出時段、也不刪日曆事件。
     const releasesSlot = request.transition === 'cancel' || request.transition === 'no_show';

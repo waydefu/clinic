@@ -168,8 +168,14 @@ export function roleForCalendarPilotEmail(
 }
 
 export function tokenHasTotpSecondFactor(token: DecodedIdToken): boolean {
-  const firebase = token.firebase as unknown as Record<string, unknown>;
-  return firebase['sign_in_second_factor'] === 'totp';
+  const firebase: unknown = token.firebase;
+  return (
+    typeof firebase === 'object' &&
+    firebase !== null &&
+    !Array.isArray(firebase) &&
+    'sign_in_second_factor' in firebase &&
+    firebase['sign_in_second_factor'] === 'totp'
+  );
 }
 
 export function isCalendarPilotSessionActive(
@@ -504,7 +510,8 @@ export class CalendarPilotSessionService {
     if (
       decoded.email_verified !== true ||
       role === undefined ||
-      !tokenHasTotpSecondFactor(decoded)
+      !tokenHasTotpSecondFactor(decoded) ||
+      decoded.firebase?.sign_in_provider !== 'google.com'
     )
       throw new AuthenticationRequiredError();
     const user = await this.auth.getUser(decoded.uid).catch(sdkDenial);

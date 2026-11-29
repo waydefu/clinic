@@ -3,6 +3,8 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
+import { isDirectRun } from './direct-run.mjs';
+
 // 診所官網「門診時間與交通」區塊的底圖產生器。
 //
 // 為什麼自己畫 SVG，而不是嵌 Google Maps 或貼地圖截圖：官網的 CSP 是
@@ -1225,6 +1227,6 @@ function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   main();
 }

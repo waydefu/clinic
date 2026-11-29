@@ -2,7 +2,7 @@ import { execFileSync } from 'node:child_process';
 import { writeFileSync } from 'node:fs';
 import { dirname, isAbsolute, relative, resolve, sep } from 'node:path';
 import process from 'node:process';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
 import {
   AUTH_SPIKE_ALERT_THRESHOLD,
@@ -19,6 +19,7 @@ import {
   sanitizeStructuredLog
 } from '@beauessence/domain';
 
+import { isDirectRun } from './direct-run.mjs';
 import { inspectWpB4AlertDefinitions } from './wp-b4-alert-definitions.mjs';
 import { evaluateHistoricalArtifacts } from './historical-artifacts.mjs';
 
@@ -281,11 +282,7 @@ export function runStageEEvidenceCli({
   }
 }
 
-const entryArg = process.argv[1];
-if (
-  entryArg !== undefined &&
-  import.meta.url === pathToFileURL(resolve(entryArg)).href
-) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = runStageEEvidenceCli({
     argv: process.argv.slice(2),
     stdout: process.stdout,

@@ -34,9 +34,20 @@ function stageFM11Schedule() {
 }
 
 let returnContextGeneration = 0;
+// Return-session retry keys are memory-only and exist only for the current
+// identity context. Do not put the credential itself into fingerprints.
+let returnHeldKeys = new Map();
+let returnHeldKeySession;
+
+function resetReturnHeldKeys() {
+  returnHeldKeys.clear();
+  returnHeldKeys = new Map();
+  returnHeldKeySession = undefined;
+}
 
 export function clearInternalTestReturnSession() {
   returnContextGeneration += 1;
+  resetReturnHeldKeys();
   globalThis.sessionStorage?.removeItem('itrs');
 }
 
@@ -54,11 +65,26 @@ function rememberReturnSession(sessionId) {
     globalThis.sessionStorage?.setItem('itrs', sessionId);
 }
 
-function returnSessionForRequest(mapped) {
+function returnContext() {
+  return {
+    generation: returnContextGeneration,
+    session: storedReturnSession()
+  };
+}
+
+function sameReturnContext(context) {
+  return (
+    publicBookingLocation() &&
+    context.generation === returnContextGeneration &&
+    context.session === storedReturnSession()
+  );
+}
+
+function returnSessionForRequest(mapped, context) {
   if (!publicBookingLocation()) return undefined;
   const patientRead =
     mapped.method === 'GET' &&
-    /^\/v1\/bookings(?:\/[A-Za-z0-9_-]+|\?cursor=[A-Za-z0-9_-]+)?$/.test(
+    /^\/v1\/bookings(?:\/[A-Za-z0-9_-]+|\?(?:cursor=[A-Za-z0-9_-]+|range=(?:upcoming|past)(?:&cursor=[A-Za-z0-9_%=-]+)?))?$/.test(
       mapped.url
     );
   const patientWrite =
@@ -70,7 +96,7 @@ function returnSessionForRequest(mapped) {
     mapped.body?.bookingKind === 'follow_up' &&
     mapped.body?.intake === undefined;
   return patientRead || patientWrite || returnBooking
-    ? storedReturnSession()
+    ? context.session
     : undefined;
 }
 
@@ -138,14 +164,38 @@ function idempotencyKey() {
 // shortcut: 只記在本頁記憶體 5 分鐘；重新整理頁面後就是新請求。
 const heldKeys = new Map();
 
-function stickyKey({ method, url, body }) {
+function heldKeysFor(returnSession) {
+  if (typeof returnSession !== 'string' || returnSession === '')
+    return heldKeys;
+  if (returnHeldKeySession !== returnSession) {
+    resetReturnHeldKeys();
+    returnHeldKeySession = returnSession;
+  }
+  return returnHeldKeys;
+}
+
+function stickyKey({ method, url, body }, returnSession) {
   const key = body?.idempotencyKey;
   if (method !== 'POST' || !key || key === STAGE_F_SCHEDULE_IDEMPOTENCY) return;
+  // Scope only actual return-authenticated requests. Anonymous intake clears
+  // the previous return context on every attempt; its retry key must survive.
+  const keys = heldKeysFor(returnSession);
   const fp = JSON.stringify([url, { ...body, idempotencyKey: 0 }]);
-  const held = heldKeys.get(fp);
-  if (held && Date.now() - held.at < 3e5) body.idempotencyKey = held.key;
-  else heldKeys.set(fp, { key, at: Date.now() });
-  return fp;
+  let held = keys.get(fp);
+  if (held && Date.now() - held.at < 3e5) {
+    body.idempotencyKey = held.key;
+  } else {
+    held = { key, at: Date.now() };
+    keys.set(fp, held);
+  }
+  return { keys, fp, held };
+}
+
+function releaseStickyKey(request) {
+  // A definitive response releases only its own entry, not a newer key that
+  // replaced the old one after five minutes (nor another identity's map).
+  if (request !== undefined && request.keys.get(request.fp) === request.held)
+    request.keys.delete(request.fp);
 }
 
 function firstServiceId(body) {
@@ -357,39 +407,33 @@ function taipeiClock(iso) {
   return `${pad(Math.floor(minutes / 60))}:${pad(minutes % 60)}`;
 }
 
-// 伺服器清單帶回的回診決定併進本機 state.followUps：狀態與日期以伺服器為準，
-// 瀏覽器自己存的項目標籤、備註等細節保留，另一台電腦登錄的決定也看得到。
-export function mergeServerFollowUps(local, listed) {
-  const merged = Array.isArray(local) ? [...local] : [];
-  for (const item of listed) {
+// 線上回診決定及現役來源一律由伺服器清單提供；不疊加本機臨床資料。
+export function mergeServerFollowUps(_local, listed) {
+  return listed.flatMap((item) => {
     const decision = item.followUp;
-    if (decision === undefined) continue;
-    const index = merged.findIndex(
-      (entry) => entry.appointmentId === item.appointmentId
-    );
-    const base = index === -1 ? {} : { ...merged[index] };
-    delete base.dueDate;
-    delete base.dueTime;
-    const entry = {
-      ...base,
-      appointmentId: item.appointmentId,
-      ...(item.patientId === undefined ? {} : { patientId: item.patientId }),
-      status: decision.decision,
-      followUpDecisionBy: 'doctor_instruction',
-      ...(decision.recordedByRole === undefined
-        ? {}
-        : { followUpRecordedByRole: decision.recordedByRole }),
-      ...(decision.decision === 'required' && decision.dueAt !== null
-        ? {
-            dueDate: taipeiDate(decision.dueAt),
-            dueTime: taipeiClock(decision.dueAt)
-          }
-        : {})
-    };
-    if (index === -1) merged.push(entry);
-    else merged[index] = entry;
-  }
-  return merged;
+    if (decision === undefined) return [];
+    return [
+      {
+        appointmentId: item.appointmentId,
+        ...(item.patientId === undefined ? {} : { patientId: item.patientId }),
+        status: decision.decision,
+        current: decision.current === true,
+        ...(typeof decision.scheduledAppointmentId === 'string'
+          ? { scheduledAppointmentId: decision.scheduledAppointmentId }
+          : {}),
+        followUpDecisionBy: 'doctor_instruction',
+        ...(decision.recordedByRole === undefined
+          ? {}
+          : { followUpRecordedByRole: decision.recordedByRole }),
+        ...(decision.decision === 'required' && decision.dueAt != null
+          ? {
+              dueDate: taipeiDate(decision.dueAt),
+              dueTime: taipeiClock(decision.dueAt)
+            }
+          : {})
+      }
+    ];
+  });
 }
 
 export function applyFollowUpContractWrite(state, path, body, result) {
@@ -421,6 +465,23 @@ export function applyFollowUpContractWrite(state, path, body, result) {
   const existing = followUps.find(
     (item) => item.appointmentId === appointmentId
   );
+  if (state.online) {
+    // The mutation response has no current source/active pointer. Keep the
+    // affected patient's historical decisions, but do not offer a guessed
+    // entitlement while the authoritative list refresh is pending.
+    for (const entry of followUps) {
+      if (
+        entry.appointmentId === appointmentId ||
+        (appointment?.patientId !== undefined &&
+          entry.patientId === appointment.patientId)
+      ) {
+        entry.current = false;
+        delete entry.scheduledAppointmentId;
+      }
+    }
+    next.current = false;
+  }
+
   if (existing === undefined) followUps.push(next);
   else {
     Object.assign(existing, next);
@@ -660,6 +721,7 @@ async function requestV1(
     toError,
     credentials,
     returnSession,
+    returnContext: context,
     onResponse
   }
 ) {
@@ -698,7 +760,7 @@ async function requestV1(
       payload !== null && typeof payload === 'object'
         ? payload.error
         : undefined;
-    throw toError({
+    const failure = toError({
       status: response.status,
       code: typeof error?.code === 'string' ? error.code : undefined,
       correlationId:
@@ -707,6 +769,16 @@ async function requestV1(
           : undefined,
       message: typeof error?.message === 'string' ? error.message : undefined
     });
+    if (
+      response.status === 401 &&
+      headers['x-return-session'] !== undefined &&
+      context !== undefined &&
+      sameReturnContext(context)
+    ) {
+      clearInternalTestReturnSession();
+      failure.returnSessionExpired = true;
+    }
+    throw failure;
   }
   onResponse?.(response);
   return payload;
@@ -799,15 +871,19 @@ export function createInternalTestBookingTransport({
         : (globalThis.sessionStorage?.getItem('calPilotCsrf') ?? undefined));
   globalThis.sessionStorage?.removeItem('internalTestIdToken');
   const resolvedAccess = accessToken ?? (() => undefined);
-  const v1 = async (mapped, onResponse) => {
+  const v1 = async (mapped, onResponse, context = returnContext()) => {
     const isPublic = publicBookingLocation();
+    const session = returnSessionForRequest(mapped, context);
+    if (session !== undefined && !sameReturnContext(context))
+      throw new DOMException('Booking context changed.', 'AbortError');
     return requestV1(fetchImpl, mapped, {
       signal: undefined,
       csrfToken: isPublic ? undefined : resolvedCsrf(),
       accessToken: isPublic ? undefined : resolvedAccess(),
       toError,
       credentials: isPublic ? 'omit' : resolvedCredentials,
-      returnSession: returnSessionForRequest(mapped),
+      returnSession: session,
+      returnContext: context,
       onResponse
     });
   };
@@ -821,7 +897,8 @@ export function createInternalTestBookingTransport({
       path === '/bookings' &&
       (body.bookingKind === 'initial' || body.intake !== undefined);
     if (isReturnLookup || isNewIntake) clearInternalTestReturnSession();
-    const lookupGeneration = returnContextGeneration;
+    const context = returnContext();
+    const lookupGeneration = context.generation;
     const mapped = mapInternalTestBookingRequest(
       path,
       options.method,
@@ -855,12 +932,30 @@ export function createInternalTestBookingTransport({
         url: '/v1/schedule',
         method: 'GET'
       });
-      // 公開預約頁且沒有回診 session：匿名病患本來就不能列預約（API 回 401），不呼叫。
-      // 員工頁與已回診查詢的公開頁維持原樣，失敗照常往上拋。
-      const listed =
-        publicBookingLocation() && storedReturnSession() === undefined
-          ? { appointments: [], truncated: false }
-          : await listBookingRanges(v1);
+      // 匿名可讀 slots/schedule；過期的回診 session 不應封鎖匿名預約。
+      const patientRead = publicBookingLocation();
+      let returnSessionExpired = false;
+      let listed = { appointments: [], truncated: false };
+      if (
+        !patientRead ||
+        (context.session !== undefined && sameReturnContext(context))
+      ) {
+        try {
+          listed = await listBookingRanges((mapped, onResponse) =>
+            v1(mapped, onResponse, context)
+          );
+        } catch (error) {
+          if (!patientRead || sameReturnContext(context)) throw error;
+          // Only this confirmed expiry may reset the current UI, not an older
+          // request that was superseded by a new lookup.
+          returnSessionExpired =
+            error?.returnSessionExpired === true &&
+            returnContextGeneration === context.generation + 1 &&
+            storedReturnSession() === undefined;
+        }
+        if (patientRead && !sameReturnContext(context))
+          listed = { appointments: [], truncated: false };
+      }
       const withSchedule =
         published === undefined
           ? next
@@ -883,6 +978,7 @@ export function createInternalTestBookingTransport({
       return applyOnlineStateLimits({
         ...withSchedule,
         followUps,
+        ...(returnSessionExpired ? { returnSessionExpired: true } : {}),
         // 首頁待辦也以伺服器清單為準（本機 store 在線上模式沒有這些預約）。
         tasks: {
           ...withSchedule.tasks,
@@ -893,7 +989,7 @@ export function createInternalTestBookingTransport({
             )
             .map((item) => item.appointmentId)
         },
-        ...(listedPatients.size > 0
+        ...(patientRead || listedPatients.size > 0
           ? { patients: [...listedPatients.values()] }
           : {}),
         ...(listed.truncated
@@ -928,7 +1024,8 @@ export function createInternalTestBookingTransport({
         }))
       });
     }
-    const fp = stickyKey(mapped);
+    const session = returnSessionForRequest(mapped, context);
+    const held = stickyKey(mapped, session);
     let payload;
     try {
       payload = await requestV1(fetchImpl, mapped, {
@@ -937,12 +1034,19 @@ export function createInternalTestBookingTransport({
         accessToken: resolvedAccess(),
         toError,
         credentials: resolvedCredentials,
-        returnSession: returnSessionForRequest(mapped)
+        returnSession: session,
+        returnContext: context
       });
-      heldKeys.delete(fp);
+      releaseStickyKey(held);
+      if (
+        mapped.method === 'GET' &&
+        session !== undefined &&
+        !sameReturnContext(context)
+      )
+        throw new DOMException('Booking context changed.', 'AbortError');
     } catch (error) {
       // 逾時、斷線、5xx、429 結果不明，保留 key；其餘 4xx 是明確答覆，換新 key。
-      if (error?.retryable === false) heldKeys.delete(fp);
+      if (error?.retryable === false) releaseStickyKey(held);
       throw error;
     }
     if (isReturnLookup) {

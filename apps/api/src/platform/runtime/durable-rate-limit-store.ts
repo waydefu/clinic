@@ -16,6 +16,13 @@ export interface DurableRateLimitConsumeResult {
 }
 
 export interface DurableRateLimitStore {
+  /** Read-only admission check; successes must never consume a failure bucket. */
+  check(
+    key: string,
+    policy: RateLimitPolicy,
+    nowMs: number
+  ): Promise<DurableRateLimitConsumeResult>;
+
   consume(
     key: string,
     policy: RateLimitPolicy,
@@ -107,6 +114,16 @@ export class InMemoryDurableRateLimitStore implements DurableRateLimitStore {
   public constructor(
     private readonly records: Map<string, DurableRateLimitRecord> = new Map()
   ) {}
+
+  public check(
+    key: string,
+    policy: RateLimitPolicy,
+    nowMs: number
+  ): Promise<DurableRateLimitConsumeResult> {
+    return Promise.resolve(
+      planDurableRateLimit(this.records.get(key), policy, nowMs).result
+    );
+  }
 
   public consume(
     key: string,

@@ -4,6 +4,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
+
 export const GENERATOR = 'scripts/generate-governance-state.mjs';
 export const GENERATOR_VERSION = '1';
 export const SCHEMA_VERSION = 1;
@@ -201,11 +203,7 @@ export function reviewStateArtifacts({ existingJson, existingMd, artifacts }) {
   return problems;
 }
 
-const isDirectRun =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isDirectRun) {
+if (isDirectRun(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const checkOnly = process.argv.includes('--check');
   const hashedSourceTexts = [];

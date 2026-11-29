@@ -1,3 +1,4 @@
+import { OPEN_STATUSES } from './appointment-rules.js';
 import {
   planAuditEvent,
   type AuditContext,
@@ -24,6 +25,120 @@ import { assertUtcTimestamp } from './timestamp.js';
  */
 
 export type FollowUpDecisionValue = 'required' | 'not_required';
+
+/** Effective entitlement and its independently booked visit. */
+export interface PatientFollowUpState {
+  readonly required: boolean;
+  readonly sourceAppointmentId?: string;
+  readonly sourceFollowUpId?: string;
+  readonly activeFollowUpAppointmentId?: string;
+}
+
+export type EffectiveFollowUpState =
+  | { readonly kind: 'absent' }
+  | { readonly kind: 'invalid' }
+  | { readonly kind: 'resolved'; readonly state: PatientFollowUpState };
+
+function followUpRecord(
+  value: unknown
+): Readonly<Record<string, unknown>> | undefined {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+    ? (value as Readonly<Record<string, unknown>>)
+    : undefined;
+}
+
+function isFollowUpReference(value: unknown): value is string {
+  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value);
+}
+
+/** Validate a stored pointer before an adapter uses it as a document path. */
+export function followUpActivePointerId(stored: unknown): string | undefined {
+  const active = followUpRecord(stored)?.['activeFollowUpAppointmentId'];
+  return isFollowUpReference(active) ? active : undefined;
+}
+
+/**
+ * WP-B8/B11: a real, active same-patient follow-up is independent of the
+ * latest instruction. A completed visit consumes its previous round, unless
+ * the visit is itself the source of the next round. A cancelled, no-show or
+ * deleted visit does not use up the entitlement. Contradictory data must not
+ * authorize a new reservation or disclose another patient's visit.
+ *
+ * Adapters read the appointment named by followUpActivePointerId in the same
+ * operation; undefined denotes a genuinely absent document, not a failed read.
+ * This is a read/decision model only; it does not rewrite historical rows.
+ */
+export function resolveEffectiveFollowUpState(
+  stored: unknown,
+  patientId: string,
+  activeAppointment: unknown
+): EffectiveFollowUpState {
+  if (stored === undefined) return { kind: 'absent' };
+  const record = followUpRecord(stored);
+  if (record === undefined || !isFollowUpReference(patientId))
+    return { kind: 'invalid' };
+  const required = record['required'];
+  const source = record['sourceAppointmentId'];
+  const sourceFollowUp = record['sourceFollowUpId'];
+  const active = record['activeFollowUpAppointmentId'];
+  if (
+    typeof required !== 'boolean' ||
+    (source !== undefined && !isFollowUpReference(source)) ||
+    (sourceFollowUp !== undefined && !isFollowUpReference(sourceFollowUp)) ||
+    (active !== undefined && active !== null && !isFollowUpReference(active))
+  ) {
+    return { kind: 'invalid' };
+  }
+  const state: PatientFollowUpState = {
+    required,
+    ...(source === undefined ? {} : { sourceAppointmentId: source }),
+    ...(sourceFollowUp === undefined
+      ? {}
+      : { sourceFollowUpId: sourceFollowUp })
+  };
+  if (typeof active !== 'string' || activeAppointment === undefined)
+    return { kind: 'resolved', state };
+  const appointment = followUpRecord(activeAppointment);
+  if (
+    appointment === undefined ||
+    appointment['patientId'] !== patientId ||
+    appointment['bookingKind'] !== 'follow_up'
+  ) {
+    return { kind: 'invalid' };
+  }
+  const appointmentSource = appointment['sourceAppointmentId'];
+  const appointmentSourceFollowUp = appointment['sourceFollowUpId'];
+  if (
+    (appointmentSource !== undefined &&
+      !isFollowUpReference(appointmentSource)) ||
+    (appointmentSourceFollowUp !== undefined &&
+      !isFollowUpReference(appointmentSourceFollowUp)) ||
+    (source !== undefined &&
+      source !== active &&
+      appointmentSource !== undefined &&
+      appointmentSource !== source) ||
+    (source !== active &&
+      sourceFollowUp !== undefined &&
+      appointmentSourceFollowUp !== undefined &&
+      appointmentSourceFollowUp !== sourceFollowUp)
+  ) {
+    return { kind: 'invalid' };
+  }
+  const status = appointment['status'];
+  if (OPEN_STATUSES.some((open) => open === status))
+    return {
+      kind: 'resolved',
+      state: { ...state, activeFollowUpAppointmentId: active }
+    };
+  if (status === 'cancelled' || status === 'no_show')
+    return { kind: 'resolved', state };
+  if (status === 'completed')
+    return {
+      kind: 'resolved',
+      state: { ...state, required: required && source === active }
+    };
+  return { kind: 'invalid' };
+}
 
 export interface FollowUpDecisionRequest {
   readonly appointmentId: string;
@@ -58,7 +173,8 @@ export interface PlannedFollowUpProjection {
   readonly followUpSourceId: string;
   readonly correlationId: string;
   readonly causationId: string;
-  readonly appointmentStatus: 'follow_up_required' | 'follow_up_not_required';
+  readonly appointmentStatus:
+    'follow_up_required' | 'follow_up_not_required' | 'follow_up_scheduled';
   readonly startsAt?: string;
   readonly idempotencyKey: string;
   readonly status: 'pending';
@@ -93,6 +209,34 @@ export function taipeiInstant(date: string, time: string): string {
     );
   }
   return new Date(`${date}T${time}:00${CLINIC_UTC_OFFSET}`).toISOString();
+}
+
+/** A reminder is separate from a real appointment but always uses the same
+ * stable event id for the source visit. Every occurrence has its own job id. */
+export function planFollowUpProjection(input: {
+  readonly sourceAppointmentId: string;
+  readonly status: PlannedFollowUpProjection['appointmentStatus'];
+  readonly requestedAt: string;
+  readonly correlationId: string;
+  readonly causationId: string;
+  readonly occurrence: string;
+  readonly startsAt?: string;
+}): PlannedFollowUpProjection {
+  return {
+    id: `outbox_followup_${input.sourceAppointmentId}_${input.occurrence}`,
+    type: 'calendar_projection_requested',
+    appointmentId: input.sourceAppointmentId,
+    followUpSourceId: input.sourceAppointmentId,
+    correlationId: input.correlationId,
+    causationId: input.causationId,
+    appointmentStatus: input.status,
+    ...(input.startsAt === undefined ? {} : { startsAt: input.startsAt }),
+    idempotencyKey: calendarEventIdForFollowUp(input.sourceAppointmentId),
+    status: 'pending',
+    attempts: 0,
+    createdAt: input.requestedAt,
+    nextAttemptAt: input.requestedAt
+  };
 }
 
 export function planFollowUpDecision(
@@ -194,25 +338,18 @@ export function planFollowUpDecision(
     dueAt,
     decidedAt: request.requestedAt,
     auditEvent,
-    outboxJob: {
-      id: `outbox_followup_${appointment.id}_${request.decision}_${request.idempotency.recordId}`,
-      type: 'calendar_projection_requested',
-      appointmentId: appointment.id,
-      followUpSourceId: appointment.id,
-      correlationId: request.audit.correlationId,
-      causationId: auditEvent.eventId,
-      appointmentStatus:
+    outboxJob: planFollowUpProjection({
+      sourceAppointmentId: appointment.id,
+      status:
         request.decision === 'required'
           ? 'follow_up_required'
           : 'follow_up_not_required',
-      ...(dueAt === null ? {} : { startsAt: dueAt }),
-      // 回診提醒是與原就診分開的事件，因此是另一把鑰匙。
-      idempotencyKey: calendarEventIdForFollowUp(appointment.id),
-      status: 'pending',
-      attempts: 0,
-      createdAt: request.requestedAt,
-      nextAttemptAt: request.requestedAt
-    },
+      requestedAt: request.requestedAt,
+      correlationId: request.audit.correlationId,
+      causationId: auditEvent.eventId,
+      occurrence: `${request.decision}_${request.idempotency.recordId}`,
+      ...(dueAt === null ? {} : { startsAt: dueAt })
+    }),
     idempotencyRecord: planIdempotencyRecord(
       request.idempotency,
       appointment.id,

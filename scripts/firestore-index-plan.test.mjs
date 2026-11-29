@@ -92,6 +92,28 @@ describe('code -> matrix direction (B-44)', () => {
     ).toEqual([]);
   });
 
+  it('recognizes a single-field range with its same-direction document-name tiebreaker', () => {
+    expect(
+      issuesFor(`
+      this.db.collection('widgets').where('at','<=',now).orderBy('at','asc').orderBy('__name__','asc');
+      this.db.collection('widgets').where('at','<=',now).orderBy('at','desc').orderBy(FieldPath.documentId(),'desc');
+    `)
+    ).toEqual([]);
+  });
+
+  it('does not waive composite checks for opposite directions or a distinct equality field', () => {
+    expect(
+      issuesFor(
+        `this.db.collection('widgets').where('at','<=',now).orderBy('at','asc').orderBy('__name__','desc');`
+      )
+    ).toHaveLength(1);
+    expect(
+      issuesFor(
+        `this.db.collection('widgets').where('owner','==',x).where('at','<=',now).orderBy('at','asc').orderBy('__name__','asc');`
+      )
+    ).toHaveLength(1);
+  });
+
   it('accepts a listing that omits the implicit trailing document-name tiebreaker', () => {
     const text = `this.db.collection('widgets').where('s','==',1).orderBy('at').orderBy(FieldPath.documentId())`;
     expect(issuesFor(text, entry('widgets', ['s', 'at'], true))).toEqual([]);

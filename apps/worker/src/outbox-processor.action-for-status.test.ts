@@ -1,9 +1,12 @@
-import { DomainError } from '@beauessence/domain';
+import {
+  DomainError,
+  resolveEffectiveFollowUpState
+} from '@beauessence/domain';
 import { describe, expect, it } from 'vitest';
 
 import {
   actionForStatus,
-  resolveFollowUpReminderProjection,
+  resolveFollowUpReminderProjection as resolveReminder,
   shouldProjectFollowUpReminder
 } from './outbox-processor.js';
 
@@ -65,6 +68,28 @@ describe('actionForStatus', () => {
 
 describe('resolveFollowUpReminderProjection', () => {
   const DUE = '2030-03-05T06:45:00.000Z';
+  const resolveFollowUpReminderProjection = (
+    stored: Parameters<typeof resolveReminder>[0],
+    entitlement = {
+      sourceAppointmentId: 'source',
+      state: { required: true, sourceAppointmentId: 'source' } as
+        Readonly<Record<string, unknown>> | undefined
+    }
+  ) =>
+    resolveReminder(stored, {
+      sourceAppointmentId: entitlement.sourceAppointmentId,
+      state: resolveEffectiveFollowUpState(
+        entitlement.state,
+        'patient',
+        typeof entitlement.state?.['activeFollowUpAppointmentId'] === 'string'
+          ? {
+              patientId: 'patient',
+              bookingKind: 'follow_up',
+              status: 'confirmed'
+            }
+          : undefined
+      )
+    });
 
   it('cancels when the decision document no longer exists', () => {
     const resolved = resolveFollowUpReminderProjection(undefined);
@@ -98,14 +123,64 @@ describe('resolveFollowUpReminderProjection', () => {
     expect(actionForStatus(resolved.projectionStatus)).toBe('upsert');
   });
 
-  it('projects nothing dated for a required decision without a due date', () => {
+  it.each([
+    {
+      required: true,
+      sourceAppointmentId: 'source',
+      activeFollowUpAppointmentId: 'active'
+    },
+    { required: false, sourceAppointmentId: 'source' },
+    { required: true, sourceAppointmentId: 'newer' }
+  ])('cancels an old required job when current entitlement is %j', (state) => {
+    expect(
+      resolveFollowUpReminderProjection(
+        { decision: 'required', dueAt: DUE },
+        { sourceAppointmentId: 'source', state }
+      )
+    ).toEqual({ projectionStatus: 'follow_up_not_required', startsAt: '' });
+  });
+
+  it('reprojects current required entitlement when the scheduled job itself is stale', () => {
+    expect(
+      resolveFollowUpReminderProjection(
+        { decision: 'required', dueAt: DUE },
+        {
+          sourceAppointmentId: 'source',
+          state: { required: true, sourceAppointmentId: 'source' }
+        }
+      )
+    ).toEqual({ projectionStatus: 'follow_up_required', startsAt: DUE });
+  });
+
+  it('cancels a historical required decision when the entitlement row is missing', () => {
+    expect(
+      resolveFollowUpReminderProjection(
+        { decision: 'required', dueAt: DUE },
+        { sourceAppointmentId: 'source', state: undefined }
+      )
+    ).toEqual({ projectionStatus: 'follow_up_not_required', startsAt: '' });
+  });
+
+  it('does not guess or delete a reminder when current entitlement is unreadable', () => {
+    expect(() =>
+      resolveFollowUpReminderProjection(
+        { decision: 'required', dueAt: DUE },
+        {
+          sourceAppointmentId: 'source',
+          state: { required: 'yes' }
+        }
+      )
+    ).toThrow(/entitlement is unreadable/);
+  });
+
+  it('cancels a dated projection when the current required decision has no due date', () => {
     for (const dueAt of [null, undefined]) {
       const resolved = resolveFollowUpReminderProjection({
         decision: 'required',
         dueAt
       });
       expect(resolved).toEqual({
-        projectionStatus: 'follow_up_required',
+        projectionStatus: 'follow_up_not_required',
         startsAt: ''
       });
       expect(
@@ -114,7 +189,7 @@ describe('resolveFollowUpReminderProjection', () => {
           action: actionForStatus(resolved.projectionStatus),
           startsAt: resolved.startsAt
         })
-      ).toBe(false);
+      ).toBe(true);
     }
   });
 

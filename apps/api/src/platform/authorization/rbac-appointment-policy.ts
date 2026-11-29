@@ -176,7 +176,8 @@ export function createScheduleAuthorizationPolicy(
         evaluateAccess(context, {
           role: resolveRole(context),
           accountActive: true,
-          permission: 'read_schedule_grid',
+          // WP-B5-1A: schedule-grid reads use the existing create gate.
+          permission: 'create_appointment',
           scope: { kind: 'any' }
         });
         resolve();

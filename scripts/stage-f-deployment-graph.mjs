@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import { evaluateC1ConfigContract } from './c1-config-contract.mjs';
 import { inspectC1FirebaseAuthDomainSource } from './c1-firebase-auth-domain.mjs';
 import { planFirestoreIndexDeploy } from './firestore-index-plan.mjs';
@@ -311,13 +312,7 @@ export function renderStageFAuthorityPacketMarkdown(status, identity = {}) {
   ].join('\n');
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const source = inspectStageFSourceGaps();
   const status = generateStageFAuthorityPacketStatus({
     originMainSha: process.env['INTERNAL_TEST_ORIGIN_MAIN_SHA'] ?? '',
