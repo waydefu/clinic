@@ -230,6 +230,7 @@ Newest first. Each entry is dated evidence, not a plan.
 | Date | Review | Result |
 | --- | --- | --- |
 | 2026-11-30 | [全倉庫零基準稽核：已確認事項](reviews/2026-11-30-full-repo-debt-baseline.md) | #617 六檔維護性量測、留存交易限制及整合待辦；全倉庫複審與新測試尚未執行，HOLD |
+| 2026-11-30 | [UI／預約體驗深化研究與臺灣隱私合規審查](reviews/2026-11-30-ui-booking-privacy-review.md) | Two source-based review rounds and six legal perspectives; proposal only, no new runtime measurements or legal sign-off |
 | 2026-11-17 | [C1 IAM 讀回、CI 帳號停用與 E4-14 判斷](reviews/2026-11-17-iam-readback.md) | CI 帳號 13 個角色與來源一致但過大（B-01），WIF 條件落後來源（B-02）且無 workflow 使用，經核准停用該帳號；E4-14 權威來源為 Identity Platform 停用／撤銷，逐請求檢查；B-01、B-02、NEW-10 與 E4-14 實測仍待辦 |
 | 2026-11-18 | [C1 窗口：C2～C5 補測與 C6 合成整合](reviews/2026-11-18-c1-window-c2-c6.md) | C2 停權、C3 登出、C4 櫃台角色、C5 稽核筆數通過；C6 投影與補償通過（行事曆事件已移除），calendar-sync 服務回 500 無日誌，同步收斂與衝突未證明；關窗讀回全部回到 stage1 |
 | 2026-11-19 | [Gemini 長跑紀錄：CI 解鎖、calendar-sync、取消畫面、權限收斂](reviews/2026-11-19-gemini-long-run-record.md) | 合併 #530～#535：CI 開發依賴稽核改成「有修補版才擋」；calendar-sync 加防崩潰與日誌但根因待開窗重現；修好 `previousSourceId: null` 必現 503；取消後誤報是冷啟動逾時，已修；B-01／B-02／NEW-10 原始碼收斂（未 apply）；下次開窗要重建映像並認出 IAM plan 差異 |
