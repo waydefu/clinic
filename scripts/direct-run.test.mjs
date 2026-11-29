@@ -1,5 +1,11 @@
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -56,6 +62,37 @@ describe('isDirectRun', () => {
     expect(run(cli)).toMatch(/tests\/e2e\/.*\.spec\.ts/);
     expect(run(join('scripts', 'importer.mjs'))).toBe('');
   });
+
+  // A Windows host may require elevated privileges or Developer Mode to create
+  // file symlinks. The CI Linux runner exercises the actual Node entrypoint.
+  it.skipIf(process.platform === 'win32')(
+    'runs the main block via a file symlink, including an escaped path',
+    () => {
+      const folder = join(base, 'linked folder 診所');
+      mkdirSync(folder);
+      const helper = new URL('./direct-run.mjs', import.meta.url).href;
+      const main = join(folder, 'main.mjs');
+      const link = join(folder, 'link with space.mjs');
+      writeFileSync(
+        main,
+        `import { isDirectRun } from '${helper}'; if (isDirectRun(import.meta.url)) console.log('direct');`
+      );
+      symlinkSync(main, link, 'file');
+      expect(isDirectRun(pathToFileURL(main).href, link)).toBe(true);
+      const run = (args) =>
+        execFileSync(process.execPath, args, { encoding: 'utf8' }).trim();
+      expect(run([link])).toBe('direct');
+      expect(run(['--preserve-symlinks-main', link])).toBe('direct');
+
+      // Merely importing the symlink must not execute its main block.
+      const importer = join(folder, 'importer.mjs');
+      writeFileSync(
+        importer,
+        `import '${pathToFileURL(link).href}'; console.log('imported');`
+      );
+      expect(run([importer])).toBe('imported');
+    }
+  );
 
   it('runs the main block only when started directly (real node process)', () => {
     const folder = join(base, 'run folder 診所');
