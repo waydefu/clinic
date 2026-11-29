@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import ts from 'typescript';
 
 import { API_CLOUD_ALWAYS_REQUIRED_ENV } from '../apps/api/src/platform/runtime/c1-required-config.js';
 import {
@@ -33,9 +34,7 @@ function runtimeSources(directory) {
 function runtimeInventory() {
   const bySurface = new Map();
   for (const surface of ['api', 'worker']) {
-    const names = new Set(
-      surface === 'api' ? API_CLOUD_ALWAYS_REQUIRED_ENV : []
-    );
+    const names = new Set();
     for (const path of runtimeSources(join(root, 'apps', surface, 'src'))) {
       for (const name of envNamesRead(readFileSync(path, 'utf8')))
         names.add(name);
@@ -97,6 +96,55 @@ describe('environment inventory (B-45): code and contract, no values read', () =
     ]);
   });
 
+  it('finds a literal process bracket, lexical const aliases, and typed parameters', () => {
+    const source = [
+      "process['env']['BRACKET_VALUE'];",
+      "const config = process['env'];",
+      'const alias = (config as NodeJS.ProcessEnv);',
+      'alias.INDIRECT_VALUE;',
+      'const { ALIAS_BINDING } = alias;',
+      'function read(cfg: NodeJS.ProcessEnv) { cfg.TYPED_PARAMETER; }',
+      'function shadow(config: { NOT_ENV: string }) { config.NOT_ENV; }',
+      'let mutable = process.env; mutable.MUTABLE_OUT_OF_SCOPE;',
+      'const lookalike = {}; lookalike.NOT_ENV_EITHER;'
+    ].join('\n');
+    expect([...envNamesRead(source)].sort()).toEqual([
+      'ALIAS_BINDING',
+      'BRACKET_VALUE',
+      'INDIRECT_VALUE',
+      'TYPED_PARAMETER'
+    ]);
+  });
+
+  it('finds only statically finite key expressions in a local environment alias', () => {
+    const source = [
+      'const config = process.env;',
+      "const one = 'ONE';",
+      "const two = flag ? one : 'TWO';",
+      'config[two];',
+      'config[(flag ? "THREE" : "FOUR")];',
+      'function useUnknown(key: string) { config[key]; }',
+      'let mutable = "MUTABLE"; config[mutable];',
+      'function shadow(one: string) { config[one]; }'
+    ].join('\n');
+    expect([...envNamesRead(source)].sort()).toEqual([
+      'FOUR',
+      'ONE',
+      'THREE',
+      'TWO'
+    ]);
+  });
+
+  it('finds the names of a local literal readonly every callback, not arbitrary dynamic collections', () => {
+    const source = [
+      "const required = ['FIRST', 'SECOND'] as const;",
+      'required.every((name) => env[name] !== undefined);',
+      'const unknown = externalSource();',
+      'unknown.every((name) => env[name] !== undefined);'
+    ].join('\n');
+    expect([...envNamesRead(source)].sort()).toEqual(['FIRST', 'SECOND']);
+  });
+
   it.each([
     'const { [variable]: value } = process.env;',
     'const { FIRST, ...remaining } = env;',
@@ -132,7 +180,10 @@ describe('environment inventory (B-45): code and contract, no values read', () =
     );
   });
 
-  it('lists every variable apps/api and apps/worker read, each with a class', () => {
+  // Bounded static inventory, not arbitrary cross-file/indirect or computed
+  // accesses. Read forms outside the scanner's declared scope need separate
+  // source review; the gate must not claim universal coverage.
+  it('classifies each statically inventoried API and worker environment name', () => {
     const read = new Set(
       [...runtimeInventory().values()].flatMap((names) => [...names])
     );
@@ -165,13 +216,63 @@ describe('environment inventory (B-45): code and contract, no values read', () =
   });
 
   it('keeps the API always-required list (read by name at run time) in the contract', () => {
+    const names = envNamesRead(
+      readFileSync(
+        join(root, 'apps/api/src/platform/runtime/c1-required-config.ts'),
+        'utf8'
+      )
+    );
     expect(API_CLOUD_ALWAYS_REQUIRED_ENV.length).toBeGreaterThan(5);
     for (const name of API_CLOUD_ALWAYS_REQUIRED_ENV) {
+      expect(names.has(name), name).toBe(true);
       const entry = contract.entries.find((item) => item.name === name);
       expect(entry, name).toBeDefined();
       expect(entry.cloudRequired, name).toBe(true);
       expect(entry.requiredFor, name).toContain('api');
     }
+  });
+
+  it('keeps the worker pilot import required helper local and called only with literal names', () => {
+    // This is a review of the one existing helper convention, not a general
+    // call graph or a path-wide exemption for unrelated computed reads.
+    const source = readFileSync(
+      join(root, 'apps/worker/src/pilot/pilot-import.ts'),
+      'utf8'
+    );
+    const file = ts.createSourceFile(
+      'pilot-import.ts',
+      source,
+      ts.ScriptTarget.Latest,
+      true,
+      ts.ScriptKind.TS
+    );
+    let declarations = 0;
+    const calls = [];
+    function visit(node) {
+      if (ts.isIdentifier(node) && node.text === 'required') {
+        if (
+          ts.isVariableDeclaration(node.parent) &&
+          node.parent.name === node &&
+          node.parent.initializer &&
+          ts.isArrowFunction(node.parent.initializer)
+        ) {
+          declarations++;
+        } else {
+          expect(ts.isCallExpression(node.parent)).toBe(true);
+          expect(node.parent.expression).toBe(node);
+          expect(node.parent.arguments).toHaveLength(1);
+          const argument = node.parent.arguments[0];
+          expect(ts.isStringLiteral(argument)).toBe(true);
+          calls.push(argument.text);
+        }
+      }
+      ts.forEachChild(node, visit);
+    }
+    visit(file);
+    expect(declarations).toBe(1);
+    expect(calls.length).toBeGreaterThan(0);
+    const names = envNamesRead(source);
+    for (const name of calls) expect(names.has(name), name).toBe(true);
   });
 
   it('classifies the synthetic Calendar worker identity as non-secret', () => {
