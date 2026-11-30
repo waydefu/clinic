@@ -22,7 +22,7 @@ const PASSWORDS: Record<WorkbenchRole, string> = {
 /**
  * 以指定角色登入。
  *
- * `fresh` 會先清掉 localStorage 再重載：合成狀態存在瀏覽器裡，跨測試殘留會讓
+ * `fresh` 會清掉殘留的 localStorage 並重載（沒有殘留就不重載）：合成狀態存在瀏覽器裡，跨測試殘留會讓
  * 斷言依賴執行順序。需要延續前一步狀態的測試才傳 false。
  *
  * `awaitBoot` 只用在 `fresh` 的未登入開機：工作臺開機的最後一步（bootStaffWorkbench）
@@ -40,10 +40,16 @@ export async function login(
 ): Promise<void> {
   await page.goto(path);
   if (fresh) {
-    await page.evaluate(() => window.localStorage.clear());
-    await page.reload();
-    if (awaitBoot) await expect(page.locator('#login-account')).toBeFocused();
+    // 每支測試的 context 本來就是空的；只有真的有殘留（例如 addInitScript 寫入）
+    // 才清掉並重載。開機尚未結束就 reload，WebKit 會報 internal error。
+    const dirty = await page.evaluate(() => window.localStorage.length > 0);
+    if (dirty) {
+      await page.evaluate(() => window.localStorage.clear());
+      await page.reload();
+    }
   }
+  if (fresh && awaitBoot)
+    await expect(page.locator('#login-account')).toBeFocused();
   await page.locator('#login-account').fill(role);
   await page.locator('#login-password').fill(PASSWORDS[role]);
   await page.locator('#login-view button[type="submit"]').click();
