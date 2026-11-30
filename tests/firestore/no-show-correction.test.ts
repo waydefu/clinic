@@ -349,4 +349,31 @@ describe('FirestoreBookingRepository.correctNoShow (C-03)', () => {
       'no_show'
     );
   });
+
+  it('reports a confirmed follow-up as not a no-show, not as already scheduled', async () => {
+    await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({
+      bookingKind: 'follow_up',
+      status: 'confirmed',
+      slotId: 'slot_20300102_1215',
+      startsAt: '2030-01-02T04:15:00.000Z'
+    });
+    await db
+      .collection(COLLECTIONS.followUpState)
+      .doc(PATIENT)
+      .set({ required: true, activeFollowUpAppointmentId: APPOINTMENT });
+    await expect(correct()).rejects.toMatchObject({
+      code: 'TRANSITION_NOT_ALLOWED'
+    });
+  });
+
+  it('reports a previous-day follow-up no-show as wrong day, not as not entitled', async () => {
+    await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({
+      bookingKind: 'follow_up',
+      slotId: 'slot_20300102_1215',
+      startsAt: '2030-01-02T04:15:00.000Z'
+    });
+    await expect(
+      correct({ requestedAt: '2030-01-02T16:30:00.000Z' })
+    ).rejects.toMatchObject({ code: 'NO_SHOW_CORRECTION_NOT_SAME_DAY' });
+  });
 });

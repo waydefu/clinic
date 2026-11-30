@@ -863,6 +863,13 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
           : await transaction.get(followUpStateRef);
       const followUpStateData = followUpStateDocument?.data() ?? {};
       let followUpSourceId: string | undefined;
+      let followUpState: ReturnType<
+        typeof resolveEffectiveFollowUpState
+      > extends infer R
+        ? R extends { kind: 'resolved'; state: infer S }
+          ? S | undefined
+          : never
+        : never;
       if (appointment !== undefined && followUpStateDocument !== undefined) {
         const activeId = followUpActivePointerId(followUpStateData);
         const activeAppointment =
@@ -888,10 +895,7 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
             sourceId,
             appointment.patientId
           ));
-        assertFollowUpBookable(
-          sourceOwnerCompatible ? state : undefined,
-          'follow_up'
-        );
+        followUpState = sourceOwnerCompatible ? state : undefined;
         if (sourceOwnerCompatible) followUpSourceId = sourceId;
       }
 
@@ -942,6 +946,10 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
           );
         }
         throw error;
+      }
+      // After the planner so a wrong status or day is reported before entitlement.
+      if (followUpStateRef !== undefined) {
+        assertFollowUpBookable(followUpState, 'follow_up');
       }
       assertPatientNotArchived(patientDocument?.data());
 
