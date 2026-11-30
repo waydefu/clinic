@@ -1,5 +1,4 @@
 import {
-  APPOINTMENT_ACTIONS,
   APPOINTMENT_STATUS_LABELS,
   BOOKING_KIND_LABELS,
   BOOKING_NOTE_TAGS,
@@ -27,6 +26,30 @@ import {
   activeOperationalTasks,
   isWorkbenchCapabilityEnabled
 } from './workbench-scope-policy.js';
+
+// 處置清單放這裡而不在 constants.js：constants.js 在患者頁的靜態載入鏈上。
+// 櫃台對一筆預約可執行的處置。帶 permission 的項目只對具備該權限的帳號顯示。
+const APPOINTMENT_ACTIONS = Object.freeze([
+  { id: 'follow_up_confirm', label: '回診確認' },
+  { id: 'reschedule', label: '改期' },
+  { id: 'cancel', label: '取消' },
+  { id: 'no_show', label: '未到' },
+  { id: 'complete', label: '完成看診' },
+  { id: 'complete_without_card', label: '完成看診（未帶卡）' },
+  // W7（業主 2026-07-27）：把線上填過的資料印在紙本初診表的大框裡，其餘欄位
+  // 留白讓患者到診時手寫。這是一張**排版頁**，不是電子病歷——不儲存任何病歷內容。
+  { id: 'print_intake', label: '列印初診基本資料' },
+  {
+    id: 'delete',
+    label: '刪除紀錄',
+    permission: PERMISSIONS.DELETE_APPOINTMENT
+  },
+  {
+    id: 'correct_no_show',
+    label: '更正爽約',
+    permission: PERMISSIONS.CORRECT_NO_SHOW
+  }
+]);
 
 const auditLabels = {
   appointment_confirmed: '建立預約',

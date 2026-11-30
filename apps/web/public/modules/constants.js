@@ -157,29 +157,6 @@ export const PERMISSIONS = Object.freeze({
   CORRECT_NO_SHOW: 'correct_no_show'
 });
 
-// 櫃台對一筆預約可執行的處置。帶 permission 的項目只對具備該權限的帳號顯示。
-export const APPOINTMENT_ACTIONS = Object.freeze([
-  { id: 'follow_up_confirm', label: '回診確認' },
-  { id: 'reschedule', label: '改期' },
-  { id: 'cancel', label: '取消' },
-  { id: 'no_show', label: '未到' },
-  { id: 'complete', label: '完成看診' },
-  { id: 'complete_without_card', label: '完成看診（未帶卡）' },
-  // W7（業主 2026-07-27）：把線上填過的資料印在紙本初診表的大框裡，其餘欄位
-  // 留白讓患者到診時手寫。這是一張**排版頁**，不是電子病歷——不儲存任何病歷內容。
-  { id: 'print_intake', label: '列印初診基本資料' },
-  {
-    id: 'delete',
-    label: '刪除紀錄',
-    permission: PERMISSIONS.DELETE_APPOINTMENT
-  },
-  {
-    id: 'correct_no_show',
-    label: '更正爽約',
-    permission: PERMISSIONS.CORRECT_NO_SHOW
-  }
-]);
-
 // 刪除理由是封閉清單而非自由文字：理由會寫進比預約活得更久的稽核事件，
 // 自由文字既無法複核，也是病患資料最容易滲進去的地方。
 // 「患者要求刪除」刻意不在此列——那是 D-002 的資料權利流程，不是櫃台按鈕。
