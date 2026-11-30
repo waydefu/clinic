@@ -163,7 +163,6 @@ function actionEnabled(actionId, appointment) {
     // 都可以刪；能不能刪由權限決定，不由狀態決定。
     case 'delete':
       return true;
-    // C-03: only a no-show that started today (Asia/Taipei); the server re-checks.
     case 'correct_no_show':
       return (
         appointment.status === 'no_show' &&

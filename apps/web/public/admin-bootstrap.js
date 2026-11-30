@@ -33,8 +33,6 @@ import { runPendingAction } from './modules/async-action.js';
 import { confirmDialog, confirmWithReason } from './modules/confirm-dialog.js';
 import {
   DELETE_APPOINTMENT_REASONS,
-  NO_SHOW_CORRECTION_REASONS,
-  NO_SHOW_RESTORE_TARGETS,
   PERMISSIONS,
   WORKBENCH_PROCEDURES
 } from './modules/constants.js';
@@ -799,11 +797,10 @@ function renderBookingForm() {
       'beforeend',
       assertRenderable(renderTagPicker())
     );
-  // C-05: staff-created bookings never show the patient the privacy notice.
   if (document.getElementById('booking-privacy-note') === null)
     elements['booking-slot-hint'].insertAdjacentHTML(
       'beforebegin',
-      '<p id="booking-privacy-note" class="section-description">代患者建立預約時，請口頭告知患者並提供<a href="/privacy" target="_blank" rel="noopener">隱私政策</a>網址（/privacy）。</p>'
+      '<p id="booking-privacy-note" class="section-description">代患者建立預約時，請口頭告知患者並提供<a href="/privacy">隱私政策</a>網址。</p>'
     );
   const slot = state.slots.find((item) => item.id === selectedSlotId);
   elements['booking-slot-hint'].textContent =
@@ -1818,38 +1815,9 @@ elements.appointments.addEventListener('click', async (event) => {
     return;
   }
 
-  // C-03: a manager restores today's no-show. Two closed-list prompts, then the
-  // server decides (role, same-day, slot still free).
   if (action === 'correct_no_show') {
-    const target = await confirmWithReason('把這筆爽約恢復為哪個狀態？', {
-      reasons: NO_SHOW_RESTORE_TARGETS,
-      label: '恢復為',
-      danger: false,
-      confirmLabel: '下一步'
-    });
-    if (target === undefined) return;
-    const answer = await confirmWithReason(
-      '確定更正這筆爽約？原時段若仍可預約會重新占用，並寫入稽核。',
-      {
-        reasons: NO_SHOW_CORRECTION_REASONS,
-        label: '更正理由',
-        danger: false,
-        confirmLabel: '更正爽約'
-      }
-    );
-    if (answer === undefined) return;
-    await runUiAction({
-      control: button,
-      pendingLabel: '處理中…',
-      pendingMessage: '正在更正爽約，請稍候。',
-      action: () =>
-        post(`/bookings/${id}/correct-no-show`, {
-          restoreTo: target.reasonCode,
-          reasonCode: answer.reasonCode
-        }),
-      onSuccess: () => message('已更正爽約，稽核已留存。', 'success'),
-      failureMessage: (error) => `未更正：${error.message}`
-    });
+    const { correctNoShow } = await import('./modules/no-show-correction.js');
+    await correctNoShow({ id, button, post, runUiAction, message });
     return;
   }
 

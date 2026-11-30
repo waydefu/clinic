@@ -301,27 +301,19 @@ export function mapInternalTestBookingRequest(
     };
   }
   const step =
-    /^\/bookings\/([A-Za-z0-9_-]+)\/(complete|complete-without-card|arrive|no-show)$/.exec(
+    /^\/bookings\/([A-Za-z0-9_-]+)\/(complete|complete-without-card|arrive|no-show|correct-no-show)$/.exec(
       path
     );
   if (verb === 'POST' && step !== null) {
     return {
       url: `/v1/bookings/${step[1]}/${step[2]}`,
       method: 'POST',
-      body: { idempotencyKey: idempotencyKey() }
-    };
-  }
-  const correction = /^\/bookings\/([A-Za-z0-9_-]+)\/correct-no-show$/.exec(
-    path
-  );
-  if (verb === 'POST' && correction !== null) {
-    return {
-      url: `/v1/bookings/${correction[1]}/correct-no-show`,
-      method: 'POST',
       body: {
         idempotencyKey: idempotencyKey(),
-        restoreTo: body.restoreTo,
-        reasonCode: body.reasonCode
+        ...(step[2] === 'correct-no-show' && {
+          restoreTo: body.restoreTo,
+          reasonCode: body.reasonCode
+        })
       }
     };
   }
@@ -999,7 +991,6 @@ export function createInternalTestBookingTransport({
         // 首頁待辦也以伺服器清單為準（本機 store 在線上模式沒有這些預約）。
         tasks: {
           ...withSchedule.tasks,
-          // C-07: server list, not the browser's local state.
           overdueArrivals: overdueAppointments({
             appointments: listed.appointments.map((item) => ({
               id: item.appointmentId,
