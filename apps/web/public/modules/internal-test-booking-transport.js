@@ -6,6 +6,7 @@ async function clearCalendarPilotClientAuthState(storage) {
 import { DEFAULT_BLOCKED_TIMES, WORKBENCH_PROCEDURES } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { validateSchedule } from './schedule-engine.js';
+import { overdueAppointments } from './case-management.js';
 import { applyOnlineStateLimits } from './online-panels.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
 
@@ -982,6 +983,17 @@ export function createInternalTestBookingTransport({
         // 首頁待辦也以伺服器清單為準（本機 store 在線上模式沒有這些預約）。
         tasks: {
           ...withSchedule.tasks,
+          // C-07: server list, not the browser's local state.
+          overdueArrivals: overdueAppointments({
+            appointments: listed.appointments.map((item) => ({
+              id: item.appointmentId,
+              startsAt: item.startsAt,
+              status: item.status
+            }))
+          }),
+          cancellationRequests: listed.appointments
+            .filter((item) => item.status === 'cancellation_requested')
+            .map((item) => item.appointmentId),
           pendingFollowUps: listed.appointments
             .filter(
               (item) =>
