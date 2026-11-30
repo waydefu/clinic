@@ -134,12 +134,25 @@ function openIntervals(schedule, dateText) {
   const weekly =
     schedule.weeklyAvailability.find((entry) => entry.weekday === sunday0)
       ?.intervals ?? [];
-  return [
+  // 與 packages/domain/src/schedule.ts effectiveIntervals 同為「併入」；伺服器
+  // 不接受重疊，這裡仍把重疊或相接的區間合併，避免重複顯示。
+  const merged = [];
+  for (const interval of [
     ...weekly,
     ...(exception?.kind === 'extra_open' ? (exception.intervals ?? []) : [])
   ].sort((left, right) =>
     left.startLocalTime.localeCompare(right.startLocalTime)
-  );
+  )) {
+    const last = merged.at(-1);
+    if (last === undefined || interval.startLocalTime > last.endLocalTime)
+      merged.push(interval);
+    else if (interval.endLocalTime > last.endLocalTime)
+      merged[merged.length - 1] = {
+        ...last,
+        endLocalTime: interval.endLocalTime
+      };
+  }
+  return merged;
 }
 
 /**

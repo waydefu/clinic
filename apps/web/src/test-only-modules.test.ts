@@ -215,6 +215,23 @@ describe('週曆事件排版', () => {
     expect(html).toContain('加開 · 09:00–11:00、12:00–20:00');
   });
 
+  it('加開時段與固定門診重疊或相接時合併，不重複顯示', () => {
+    const state: any = initialState();
+    state.schedule.dateExceptions = [
+      {
+        date: '2030-01-02',
+        kind: 'extra_open',
+        intervals: [
+          { startLocalTime: '11:00', endLocalTime: '13:00' },
+          { startLocalTime: '20:00', endLocalTime: '21:00' }
+        ]
+      }
+    ];
+    const html = renderWeekView(state, '2029-12-31', '2029-12-31');
+    expect(html).toContain('加開 · 11:00–21:00');
+    expect(html).not.toContain('12:00–20:00');
+  });
+
   it('明示 extra_open 例外加入欄位並標示加開，closed 例外移除正常開放日', () => {
     const state: any = initialState();
     state.schedule.dateExceptions = [
