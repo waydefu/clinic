@@ -275,7 +275,7 @@ checks before authentication and failed authentication contributing to the
 source quota. Credential identity is a one-way digest; malformed or ambiguous
 credentials use a shared opaque failure bucket rather than a caller's asserted
 actor. Successful authentication does not spend a failure bucket, and successful
-identified writes retain the separate actor quota Verified staff reads use the separate `identified_read` actor quota (role
+identified writes retain the separate actor quota. Verified staff reads use the separate `identified_read` actor quota (role
 taken only from the authentication result); patient and anonymous reads still
 spend the source-IP quota. Before verification the
 source-IP quota is consulted even for a prospective identified write: a
