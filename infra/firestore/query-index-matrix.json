@@ -86,6 +86,14 @@
       "rationale": "Document-id keyed follow-up entitlement. required + unscheduled stays valid."
     },
     {
+      "id": "patients-pending-deletion-page",
+      "collection": "patients",
+      "fields": ["restorableUntil"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/business-delivery-retention.repository.ts",
+      "rationale": "Bounded restorableUntil range scan with the implicit same-direction document-name tiebreaker; value cursor and field projection."
+    },
+    {
       "id": "return-session-by-id",
       "collection": "return_sessions",
       "fields": [],

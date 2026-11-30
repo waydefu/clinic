@@ -1114,6 +1114,8 @@ textarea {
   font-size: var(--text-body);
 }
 #patient-main {
+  /* Keep the fallback card margin inside main when the app takes over. */
+  display: flow-root;
   margin: 0 auto;
   max-width: 76rem;
   padding: var(--space-xl) var(--space-lg) var(--space-3xl);

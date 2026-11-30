@@ -139,7 +139,7 @@ describe('FirestoreBusinessRetentionRepository.searchPatients', () => {
     ]);
   });
 
-  it('writes an audit record without the query text', async () => {
+  it('writes an audit record without the query text or fingerprint', async () => {
     const { repository, logs } = setup();
     await repository.searchPatients({
       query: '王小明',
@@ -147,15 +147,17 @@ describe('FirestoreBusinessRetentionRepository.searchPatients', () => {
       now: NOW
     });
     expect(logs).toHaveLength(1);
-    expect(logs[0]?.data).toMatchObject({
+    expect(logs[0]?.data).toEqual({
+      schemaVersion: 1,
+      patientId: '',
       action: 'patient_search',
       actorRef: 'actor_ref',
       at: NOW,
-      queryLength: 3,
       result: { count: 1 }
     });
     expect(JSON.stringify(logs[0]?.data)).not.toContain('王小明');
-    expect(String(logs[0]?.data['requestHash'])).toMatch(/^[a-f0-9]{64}$/);
+    expect(logs[0]?.data).not.toHaveProperty('requestHash');
+    expect(logs[0]?.data).not.toHaveProperty('queryLength');
   });
 
   it('caps the query at 20 rows', async () => {

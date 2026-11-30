@@ -24,6 +24,7 @@ const EXPORT_STATUS_LABELS = Object.freeze({
   exhausted: '下載次數已用完',
   expired: '已到期',
   revoked: '已撤銷',
+  purge_pending: '檔案已到清除期限，尚未確認清除',
   purged: '檔案已清除'
 });
 const MILESTONE_STATUS_LABELS = Object.freeze({
@@ -1028,9 +1029,10 @@ export function initializeBusinessView({
     searchOutput.replaceChildren();
     searchSubmit.disabled = true;
     try {
-      const data = await api(
-        `/v1/business-delivery/retention/patient-search?q=${encodeURIComponent(q)}`
-      );
+      const data = await api('/v1/business-delivery/retention/patient-search', {
+        method: 'POST',
+        body: { q }
+      });
       if (disposed) return;
       searchOutput.append(
         element(

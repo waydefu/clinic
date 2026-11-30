@@ -240,7 +240,9 @@ beforeAll(() => {
     `patient-identity-relink-${Date.now()}`
   );
   db = getFirestore(app);
-  bookings = new FirestoreBookingRepository(db);
+  bookings = new FirestoreBookingRepository(db, {
+    syntheticUnpublishedSlots: true
+  });
   retention = new FirestoreBusinessRetentionRepository(db);
   directory = new FirestorePatientDirectory(db);
 });
@@ -514,6 +516,90 @@ describe('manager-confirmed archived identity restore and relink', () => {
 });
 
 describe('stale or unsafe confirmations fail closed and change nothing', () => {
+  it.each([
+    [NEW_APPOINTMENT_ID, OLD_ID],
+    [OLD_APPOINTMENT_ID, PENDING_ID]
+  ])(
+    'refuses relinking a decision %s tagged with the other candidate owner',
+    async (sourceId, owner) => {
+      await seedFlagged();
+      await db.collection(COLLECTIONS.followUps).doc(sourceId).set({
+        appointmentId: sourceId,
+        patientId: owner,
+        decision: 'required',
+        dueAt: '2030-01-03T04:15:00.000Z'
+      });
+      await expectRejectedUnchanged(confirmCommand());
+    }
+  );
+
+  it.each([OLD_ID, PENDING_ID])(
+    'refuses relink involving a decision tagged %s but belonging to a third patient',
+    async (owner) => {
+      await seedFlagged();
+      const sourceId = 'appointment_relink_foreign';
+      await db.collection(COLLECTIONS.appointments).doc(sourceId).set({
+        patientId: 'patient_relink_foreign',
+        status: 'completed',
+        startsAt: '2028-12-01T04:00:00.000Z'
+      });
+      await db.collection(COLLECTIONS.followUps).doc(sourceId).set({
+        appointmentId: sourceId,
+        patientId: owner,
+        decision: 'required',
+        dueAt: null
+      });
+      await expectRejectedUnchanged(confirmCommand());
+    }
+  );
+
+  it('refuses relinking a decision with a contradictory explicit source id', async () => {
+    await seedFlagged();
+    await db.collection(COLLECTIONS.followUps).doc(NEW_APPOINTMENT_ID).set({
+      appointmentId: OLD_APPOINTMENT_ID,
+      patientId: PENDING_ID,
+      decision: 'required',
+      dueAt: null
+    });
+    await expectRejectedUnchanged(confirmCommand());
+  });
+
+  it('moves a legal legacy orphan without guessing an appointment owner', async () => {
+    await seedFlagged();
+    const orphan = db
+      .collection(COLLECTIONS.followUps)
+      .doc('historical_relink_orphan');
+    await orphan.set({
+      patientId: PENDING_ID,
+      decision: 'required',
+      dueAt: null
+    });
+    await expect(
+      retention.confirmArchivedIdentity(confirmCommand())
+    ).resolves.toMatchObject({ patientId: OLD_ID });
+    expect((await orphan.get()).data()).toEqual({
+      patientId: OLD_ID,
+      decision: 'required',
+      dueAt: null
+    });
+  });
+
+  it('preserves the exact confirmation replay after a contradictory source arrives', async () => {
+    await seedFlagged();
+    const first = await retention.confirmArchivedIdentity(confirmCommand());
+    await db.collection(COLLECTIONS.followUps).doc(NEW_APPOINTMENT_ID).set({
+      appointmentId: NEW_APPOINTMENT_ID,
+      patientId: PENDING_ID,
+      decision: 'required',
+      dueAt: null
+    });
+    const before = await snapshotAll();
+    await expect(
+      retention.confirmArchivedIdentity(confirmCommand())
+    ).resolves.toEqual(first);
+    expect(await snapshotAll()).toEqual(before);
+  });
+
   it('refuses a candidate that was permanently deleted after the review', async () => {
     await seedFlagged();
     await retention.permanentlyDelete({

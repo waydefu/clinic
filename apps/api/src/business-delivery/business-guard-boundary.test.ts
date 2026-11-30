@@ -10,7 +10,19 @@ import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
-import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
+import {
+  AuthenticationRequiredError,
+  AuthorizationDeniedError
+} from '../platform/errors/api-error.js';
+import {
+  DENIED_AUTHORIZATION_AUDIT,
+  InMemoryDeniedAccessAuditSink
+} from '../platform/authorization/denied-access-audit.port.js';
+import {
+  WP_B2_RATE_LIMITER,
+  WpB2RateLimiter
+} from '../platform/runtime/wp-b2-rate-limiter.js';
+import { InMemoryDurableRateLimitStore } from '../platform/runtime/durable-rate-limit-store.js';
 import { ApiExceptionFilter } from '../platform/errors/api-exception.filter.js';
 import { BusinessDeliveryController } from './business-delivery.controller.js';
 import { BusinessExportController } from './business-export.controller.js';
@@ -23,6 +35,7 @@ import {
   BUSINESS_TERMINATION_APPLICATION
 } from './business-delivery.tokens.js';
 
+const denials = new InMemoryDeniedAccessAuditSink();
 const actor = { actorId: 'opaque_staff', actorRole: OPERATIONAL_ROLES[0] };
 const authenticate = vi.fn(() =>
   Promise.resolve({ ...actor, sessionId: 'opaque_session' })
@@ -39,6 +52,11 @@ const action = vi.fn((..._args: unknown[]) => Promise.resolve({ ok: true }));
   ],
   providers: [
     CalendarPilotSessionGuard,
+    { provide: DENIED_AUTHORIZATION_AUDIT, useValue: denials },
+    {
+      provide: WP_B2_RATE_LIMITER,
+      useValue: new WpB2RateLimiter(new InMemoryDurableRateLimitStore())
+    },
     {
       provide: CALENDAR_PILOT_SESSIONS,
       useValue: { authenticate, assertCsrf }
@@ -103,6 +121,7 @@ describe('business routes require an authenticated session', () => {
 
   it('requires CSRF before a business write reaches its service', async () => {
     const url = '/v1/business-delivery/milestones/synthetic/acknowledgements';
+    const headers = { cookie: '__session=synthetic-write-session' };
     action.mockClear();
     const denied = await app.inject({
       method: 'POST',
@@ -134,5 +153,29 @@ describe('business routes require an authenticated session', () => {
     expect(invalid.statusCode).toBe(401);
     expect(assertCsrf).toHaveBeenCalledWith('opaque_session', 'invalid-csrf');
     expect(action).not.toHaveBeenCalled();
+  });
+
+  it('preserves the verified actor for the denial audit while invalid credentials remain anonymous', async () => {
+    const url = '/v1/business-delivery/milestones';
+    const headers = { cookie: '__session=synthetic-audit-session' };
+    action.mockRejectedValueOnce(new AuthorizationDeniedError());
+    const denied = await app.inject({ method: 'GET', url, headers });
+    expect(denied.statusCode).toBe(403);
+    expect(denials.list().at(-1)).toMatchObject({
+      actorId: actor.actorId,
+      actorType: actor.actorRole
+    });
+    action.mockClear();
+    const mixed = await app.inject({
+      method: 'GET',
+      url,
+      headers: { ...headers, authorization: 'Bearer synthetic' }
+    });
+    expect(mixed.statusCode).toBe(401);
+    expect(action).not.toHaveBeenCalled();
+    expect(denials.list().at(-1)).toMatchObject({
+      actorId: 'anonymous',
+      actorType: 'unauthenticated'
+    });
   });
 });

@@ -4,7 +4,17 @@ import {
   assertFails,
   initializeTestEnvironment
 } from '@firebase/rules-unit-testing';
-import { doc, getDoc, setDoc, type Firestore } from 'firebase/firestore';
+import {
+  collection,
+  deleteDoc,
+  doc,
+  getDoc,
+  getDocs,
+  setDoc,
+  updateDoc,
+  type Firestore
+} from 'firebase/firestore';
+import { OPERATIONAL_ROLES } from '@beauessence/domain';
 import { afterAll, beforeAll, describe, it } from 'vitest';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
@@ -19,6 +29,22 @@ const rulesPath = fileURLToPath(
   new URL('../../firestore.rules', import.meta.url)
 );
 
+// Only synthetic documents in the local emulator. Positive fixture creation
+// is explicitly outside the client rules, not a claim about cloud IAM.
+const privateCollections = [
+  'appointments',
+  'patients',
+  'return_sessions',
+  'bd_export_jobs',
+  'bd_export_chunks',
+  'bd_retention_log',
+  'calendar_pilot_candidates',
+  'calendar_pilot_configuration',
+  'patients/opaque_parent/private_nested'
+];
+const existingId = 'opaque_existing_fixture';
+const newId = 'opaque_new_fixture';
+
 let unauthenticatedFirestore: Firestore;
 let testEnvironment: Awaited<ReturnType<typeof initializeTestEnvironment>>;
 
@@ -30,6 +56,15 @@ beforeAll(async () => {
       port: emulatorTarget.port,
       rules: await readFile(rulesPath, 'utf8')
     }
+  });
+  await testEnvironment.withSecurityRulesDisabled(async (context) => {
+    await Promise.all(
+      privateCollections.map((path) =>
+        setDoc(doc(context.firestore(), path, existingId), {
+          opaque: 'synthetic'
+        })
+      )
+    );
   });
   unauthenticatedFirestore = testEnvironment
     .unauthenticatedContext()
@@ -72,4 +107,36 @@ describe('Firestore direct-client deny-by-default baseline', () => {
       )
     );
   });
+});
+
+describe('authenticated direct clients still cannot access private Firestore', () => {
+  const cases = [
+    ...OPERATIONAL_ROLES.map((role) => ({
+      label: role,
+      claims: { role }
+    })),
+    { label: 'ordinary authenticated client', claims: {} },
+    {
+      label: 'forged privileged role claims',
+      claims: { role: OPERATIONAL_ROLES[0], admin: true }
+    }
+  ];
+  it.each(cases)(
+    'denies all direct CRUD operations for $label',
+    async ({ claims }) => {
+      const store = testEnvironment
+        .authenticatedContext('opaque_synthetic_uid', claims)
+        .firestore();
+      for (const path of privateCollections) {
+        const existing = doc(store, path, existingId);
+        await assertFails(getDoc(existing));
+        await assertFails(getDocs(collection(store, path)));
+        await assertFails(
+          setDoc(doc(store, path, newId), { opaque: 'synthetic' })
+        );
+        await assertFails(updateDoc(existing, { opaque: 'changed' }));
+        await assertFails(deleteDoc(existing));
+      }
+    }
+  );
 });

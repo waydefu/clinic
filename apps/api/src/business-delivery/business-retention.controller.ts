@@ -3,6 +3,7 @@ import {
   Controller,
   Get,
   Headers,
+  HttpCode,
   Inject,
   Post,
   Query,
@@ -52,13 +53,15 @@ export class BusinessRetentionController {
     return this.application.restore(body, request.calendarPilotAuthentication);
   }
 
-  @Get('patient-search')
+  // POST keeps patient search text out of URLs and requires the session CSRF token.
+  @Post('patient-search')
+  @HttpCode(200)
   public searchPatients(
-    @Query('q') q: unknown,
+    @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     return this.application.searchPatients(
-      q,
+      body,
       request.calendarPilotAuthentication
     );
   }

@@ -1,4 +1,5 @@
 import { defineConfig, devices } from '@playwright/test';
+import { WEBKIT_SPECS } from './scripts/e2e-webkit-specs.mjs';
 
 // E2E 跑在**打包後的最終產物**上（WEB_ROOT=dist），不是原始 public/：這樣測到
 // 實際會部署的雜湊模組圖，test-only server 也模擬 Firebase 的 CSP 與快取語意。
@@ -10,16 +11,18 @@ export default defineConfig({
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 1 : 0,
+  // A retry is for diagnosis, not permission to pass the required CI gate.
+  failOnFlakyTests: !!process.env['CI'],
   reporter: process.env['CI']
     ? [['list'], ['html', { open: 'never' }]]
     : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
-    trace: 'on-first-retry',
+    trace: 'retain-on-failure',
     locale: 'zh-TW',
     timezoneId: 'Asia/Taipei'
   },
-  // 兩個 project，但**不是**把每一支測試都跑兩遍。
+  // 多個 project，但**不是**把每一支測試都跑多遍。
   //
   // 2026-08-06 查到的缺口：先前只有 `Desktop Chrome` 一個 project，於是所有「手機
   // 版」測試其實都是把桌機 Chrome 的視窗縮小——沒有 touch、沒有行動 UA、
@@ -46,15 +49,15 @@ export default defineConfig({
       // 而 descriptor 與 engine 是兩件事——套上 iPhone descriptor 跑的仍然是
       // Chromium。所以「沒有 WebKit 覆蓋」是這份設定的選擇，不是工具的限制。
       //
-      // 只跑官網的結構那一支。字級與版面那支（typography）帶著工作臺的登入
-      // 流程，把整條 auth 拉進 WebKit 的代價與收穫不成比例；官網才是患者用
-      // iPhone 開的東西。比照 mobile-device 已有的 testMatch 收斂手法。
+      // 官網、患者預約（本機與 mock internal API）、員工 session handoff
+      // 與工作臺生命週期使用相同的跨引擎 spec 清單；CI 依清單安裝 WebKit。
+      // 這是合成資料／mock 邊界的測試，不是第三方 OAuth 或實際雲端驗收。
       //
       // **它不是實體 iOS Safari。** 涵蓋不到真實軟鍵盤、OS 層 Dynamic Type
       // 與系統字級、瀏覽器 chrome、安全區域，以及平台輔助科技整合。
       // 規則書 §5.3 的實體裝置矩陣不會因為這個 project 而被滿足。
       name: 'webkit',
-      testMatch: /[\\/]clinic-site\.spec\.ts$/,
+      testMatch: WEBKIT_SPECS.map((spec) => `**/${spec}`),
       use: { ...devices['Desktop Safari'] }
     }
   ],

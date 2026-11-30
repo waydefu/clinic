@@ -314,6 +314,121 @@ describe('calendar projection on retention', () => {
   });
 });
 
+describe('retention follow-up source ownership', () => {
+  const FOREIGN_SOURCE = 'appointment_ret_foreign_source';
+  const ORPHAN_SOURCE = 'appointment_ret_historical_orphan';
+  const OWN_SOURCE = 'appointment_ret_titled';
+  const collectionNames = [
+    PATIENT_COLLECTIONS.patients,
+    PATIENT_COLLECTIONS.lookupIndex,
+    PATIENT_COLLECTIONS.returnSessions,
+    PATIENT_COLLECTIONS.followUpState,
+    COLLECTIONS.appointments,
+    COLLECTIONS.patientBookingGuards,
+    COLLECTIONS.followUps,
+    COLLECTIONS.outboxJobs,
+    RETENTION_COLLECTIONS.log
+  ];
+
+  async function snapshotAll() {
+    return Object.fromEntries(
+      await Promise.all(
+        collectionNames.map(async (collection) => [
+          collection,
+          Object.fromEntries(
+            (await db.collection(collection).get()).docs.map((document) => [
+              document.id,
+              document.data()
+            ])
+          )
+        ])
+      )
+    );
+  }
+
+  async function seedForeignSource() {
+    await db.collection(COLLECTIONS.appointments).doc(FOREIGN_SOURCE).set({
+      patientId: 'patient_ret_foreign',
+      status: 'completed',
+      startsAt: '2030-09-02T02:00:00.000Z'
+    });
+    await db.collection(COLLECTIONS.followUps).doc(FOREIGN_SOURCE).set({
+      schemaVersion: 1,
+      appointmentId: FOREIGN_SOURCE,
+      patientId: PATIENT_ID,
+      decision: 'required',
+      dueAt: '2030-11-02T02:00:00.000Z',
+      decidedAt: '2030-09-02T03:00:00.000Z'
+    });
+  }
+
+  function perform(operation: 'archive' | 'restore' | 'permanent_delete') {
+    if (operation === 'archive') return repository.archive(baseCommand());
+    if (operation === 'restore') return repository.restore(baseCommand());
+    return repository.permanentlyDelete({
+      ...baseCommand({ now: RESTORABLE_UNTIL }),
+      reasonCode: 'patient_request'
+    });
+  }
+
+  for (const operation of ['archive', 'restore', 'permanent_delete'] as const) {
+    it(`refuses ${operation} with a foreign-owned completed reminder source and writes nothing`, async () => {
+      await seedPatient({ archived: operation !== 'archive' });
+      await seedTitledHistory(operation !== 'archive');
+      await seedForeignSource();
+      const before = await snapshotAll();
+      await expect(perform(operation)).rejects.toBeInstanceOf(ConflictError);
+      expect(await snapshotAll()).toEqual(before);
+    });
+
+    it(`refuses ${operation} with a contradictory explicit source id, including undated decisions`, async () => {
+      await seedPatient({ archived: operation !== 'archive' });
+      await seedTitledHistory(operation !== 'archive');
+      await db.collection(COLLECTIONS.followUps).doc(OWN_SOURCE).update({
+        appointmentId: FOREIGN_SOURCE,
+        dueAt: null
+      });
+      const before = await snapshotAll();
+      await expect(perform(operation)).rejects.toBeInstanceOf(ConflictError);
+      expect(await snapshotAll()).toEqual(before);
+    });
+
+    it(`preserves legal missing historical source handling on ${operation}`, async () => {
+      await seedPatient({ archived: operation !== 'archive' });
+      // A legacy decision may predate the stored appointmentId field, and its
+      // completed source may already have been removed; neither is a foreign owner.
+      await db.collection(COLLECTIONS.followUps).doc(ORPHAN_SOURCE).set({
+        patientId: PATIENT_ID,
+        decision: 'required',
+        dueAt: '2030-11-02T02:00:00.000Z'
+      });
+      const result = await perform(operation);
+      expect(result.patientId).toBe(PATIENT_ID);
+      const jobs = await retentionJobs();
+      expect(jobs).toHaveLength(1);
+      expect(jobs[0]).toMatchObject({
+        appointmentId: ORPHAN_SOURCE,
+        followUpSourceId: ORPHAN_SOURCE
+      });
+      const stored = await db
+        .collection(COLLECTIONS.followUps)
+        .doc(ORPHAN_SOURCE)
+        .get();
+      expect(stored.exists).toBe(operation !== 'permanent_delete');
+    });
+
+    it(`preserves the exact ${operation} replay after a contradictory source arrives later`, async () => {
+      await seedPatient({ archived: operation !== 'archive' });
+      await seedTitledHistory(operation !== 'archive');
+      const first = await perform(operation);
+      await seedForeignSource();
+      const before = await snapshotAll();
+      await expect(perform(operation)).resolves.toEqual(first);
+      expect(await snapshotAll()).toEqual(before);
+    });
+  }
+});
+
 describe('archive and restore', () => {
   it('archives the patient and hides archived appointments and return lookup', async () => {
     await seedPatient();
@@ -834,6 +949,49 @@ describe('pending-deletion list paging (A03)', () => {
       restorableUntil: '2030-10-10T00:00:00.000Z',
       patientId: 'patient_pd_b'
     });
+  });
+
+  it('continues by value after a same-time cursor document no longer exists', async () => {
+    const time = '2030-10-10T00:00:00.000Z';
+    for (const id of [
+      'patient_pd_a',
+      'patient_pd_b',
+      'patient_pd_c',
+      'patient_pd_d'
+    ])
+      await seedArchived(id, time);
+    const first = await repository.pendingDeletion(NOW, { limit: 2 });
+    expect(first.patients.map((patient) => patient.patientId)).toEqual([
+      'patient_pd_a',
+      'patient_pd_b'
+    ]);
+    // Synthetic fixture deletion simulates the cursor record no longer existing.
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc('patient_pd_b')
+      .delete();
+    const second = await repository.pendingDeletion(NOW, {
+      limit: 2,
+      after: first.next!
+    });
+    expect(second.patients.map((patient) => patient.patientId)).toEqual([
+      'patient_pd_c',
+      'patient_pd_d'
+    ]);
+    expect(second.next).toBeUndefined();
+  });
+
+  it('fails closed if persisted cursor metadata is not a valid UTC time', async () => {
+    await seedArchived('patient_pd_bad', '2030-02-31T00:00:00Z');
+    await seedArchived('patient_pd_ok', '2030-10-10T00:00:00.000Z');
+    const ref = db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc('patient_pd_bad');
+    const before = (await ref.get()).data();
+    await expect(
+      repository.pendingDeletion(NOW, { limit: 1 })
+    ).rejects.toThrow();
+    expect((await ref.get()).data()).toEqual(before);
   });
 
   it('never deletes or changes what it lists', async () => {

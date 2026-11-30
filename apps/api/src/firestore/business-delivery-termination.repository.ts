@@ -23,7 +23,10 @@ import {
 } from 'firebase-admin/firestore';
 
 import { ConflictError } from '../platform/errors/api-error.js';
-import { EXPORT_COLLECTIONS } from './business-delivery-export.repository.js';
+import {
+  decodeStoredExportJob,
+  EXPORT_COLLECTIONS
+} from './business-delivery-export.repository.js';
 
 export const TERMINATION_COLLECTIONS = {
   records: 'bd_terminations',
@@ -113,20 +116,6 @@ interface StoredOperationLog {
   readonly result: BusinessTerminationResponse;
 }
 
-interface StoredExportJob {
-  readonly schemaVersion: 1;
-  readonly exportId: string;
-  readonly format: string;
-  readonly from?: unknown;
-  readonly to?: unknown;
-  readonly rowCount?: unknown;
-  readonly byteLength?: unknown;
-  readonly sha256: string;
-  readonly downloadCount: number;
-  readonly revokedAt: string | null;
-  readonly purgeAt: { toMillis(): number };
-}
-
 function sha256(value: string): string {
   return createHash('sha256').update(value, 'utf8').digest('hex');
 }
@@ -174,29 +163,15 @@ function replay<T>(
   return { found: true, result: existing.result as T };
 }
 
-interface ExportCoverage {
-  readonly from: string;
-  readonly to: string;
-  readonly rowCount: number;
-  readonly byteLength: number;
-}
-
-/** The facts an export job records about itself; undefined when malformed. */
-function exportCoverage(job: StoredExportJob): ExportCoverage | undefined {
-  const { from, to, rowCount, byteLength } = job;
-  if (
-    typeof from !== 'string' ||
-    typeof to !== 'string' ||
-    typeof rowCount !== 'number' ||
-    !Number.isInteger(rowCount) ||
-    rowCount < 0 ||
-    typeof byteLength !== 'number' ||
-    !Number.isInteger(byteLength) ||
-    byteLength < 0
-  ) {
-    return undefined;
+function exportForAcknowledgement(data: unknown, exportId: string) {
+  try {
+    return decodeStoredExportJob(data, exportId);
+  } catch (error) {
+    // Preserve this receipt boundary's conflict contract for unreadable
+    // persisted facts. Firestore reads happen outside this decoder catch.
+    if (error instanceof DomainError) throw new ConflictError();
+    throw error;
   }
-  return { from, to, rowCount, byteLength };
 }
 
 function receiptsFor(record: StoredTermination): BusinessTerminationReceipt[] {
@@ -590,24 +565,24 @@ export class FirestoreBusinessTerminationRepository {
         return response;
       }
 
-      const exportData = exportSnapshot?.data() as StoredExportJob | undefined;
+      // New acknowledgement evidence uses the same persisted-job decoder as
+      // export reads and writes. The exact operation replay above stays valid
+      // even after the file is purged; no new download is required to sign an
+      // already downloaded export whose download window has expired.
+      if (!exportSnapshot?.exists) throw new ConflictError();
+      const exportData = exportForAcknowledgement(
+        exportSnapshot.data(),
+        request.exportId
+      );
       if (
-        !exportSnapshot?.exists ||
-        exportData === undefined ||
-        exportData.schemaVersion !== 1 ||
-        exportData.exportId !== request.exportId ||
-        exportData.format !== 'csv' ||
-        !/^[a-f0-9]{64}$/.test(exportData.sha256) ||
-        !Number.isInteger(exportData.downloadCount) ||
         exportData.downloadCount < 1 ||
         exportData.revokedAt !== null ||
-        typeof exportData.purgeAt?.toMillis !== 'function' ||
-        Date.parse(command.now) >= exportData.purgeAt.toMillis() ||
-        exportCoverage(exportData) === undefined
+        Date.parse(command.now) >= exportData.purgeAt.toMillis()
       ) {
         throw new ConflictError();
       }
-      const coverage = exportCoverage(exportData)!;
+      const { from, to, rowCount, byteLength } = exportData;
+      const coverage = { from, to, rowCount, byteLength };
 
       const existingReceipt = record.receipts.find(
         (receipt) => receipt.receiptKind === 'data_return'

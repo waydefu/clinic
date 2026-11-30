@@ -108,8 +108,11 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 | `update_appointment_notes` | ✔ | ✔ | △ 自己個案 | △ 自己相關 | |
 | `decide_follow_up` | ✔ | ✔ | △ 自己個案 | ✔ | |
 | `publish_schedule` | ✔ | | | | |
-| `read_schedule_grid` | ✔ | ✔ | | | ✔ |
 | `read_appointment` | ✔ | ✔ | △ 自己個案 | △ 自己相關 | △ 自己 |
+
+依 WP-B5-1A（2026-09-27），日程格讀取沿用 `create_appointment` 的角色門檻，
+不另設日程讀取權限。患者可讀診所的時段可用性，但建立及讀取自身預約仍依 §4 的資源範圍限制。
+此處不改變 D-006 的角色權限或接線範圍。
 
 ※ 委派刪除是**另一條路徑**，不是把權限搬進 `front_desk`。櫃檯憑管理者自訂的授權碼
 才能刪除，規則在 [`packages/domain/src/delegated-authorization`](../../packages/domain/src/delegated-authorization.ts)。

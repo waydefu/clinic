@@ -114,30 +114,55 @@ describe.each(['firestore', 'memory'] as const)(
 
     function setup(
       startsAt = NOW,
-      status: 'confirmed' | 'cancelled' = 'confirmed'
+      status: 'confirmed' | 'cancelled' | 'completed' | 'no_show' = 'confirmed',
+      options: {
+        required?: boolean;
+        owner?: string;
+        bookingKind?: 'initial' | 'follow_up';
+        source?: string;
+        sourceOwner?: string;
+        pointer?: string;
+      } = {}
     ) {
+      const patientId = 'synthetic_patient';
       const appointment = {
         appointmentId: 'synthetic_appointment',
-        patientId: 'synthetic_patient',
+        patientId: options.owner ?? patientId,
         slotId: 'synthetic_slot',
-        bookingKind: 'follow_up' as const,
+        bookingKind: options.bookingKind ?? ('follow_up' as const),
         status,
         startsAt
       };
       const followUp = {
-        required: true,
-        activeFollowUpAppointmentId: appointment.appointmentId
+        required: options.required ?? true,
+        activeFollowUpAppointmentId:
+          options.pointer ?? appointment.appointmentId,
+        ...(options.source === undefined
+          ? {}
+          : { sourceAppointmentId: options.source })
       };
+      const source =
+        options.sourceOwner === undefined || options.source === undefined
+          ? undefined
+          : {
+              appointmentId: options.source,
+              patientId: options.sourceOwner,
+              slotId: 'synthetic_source_slot',
+              bookingKind: 'initial' as const,
+              status: 'completed' as const,
+              startsAt: NOW
+            };
       const allocateId = vi.fn(() => 'synthetic_session');
       if (adapter === 'memory') {
         const directory = new InMemoryPatientDirectory();
         directory.lookup.set(
           opaqueLookupIdentity(INTAKE.phone, INTAKE.birthDate),
-          [appointment.patientId]
+          [patientId]
         );
-        directory.patients.set(appointment.patientId, { name: INTAKE.name });
-        directory.followUp.set(appointment.patientId, followUp);
+        directory.patients.set(patientId, { name: INTAKE.name });
+        directory.followUp.set(patientId, followUp);
         directory.appointments.push(appointment);
+        if (source !== undefined) directory.appointments.push(source);
         return {
           directory,
           allocateId,
@@ -148,22 +173,26 @@ describe.each(['firestore', 'memory'] as const)(
         };
       }
       const values = new Map<string, Record<string, unknown>>([
-        [
-          PATIENT_COLLECTIONS.lookupIndex,
-          { patientIds: [appointment.patientId] }
-        ],
+        [PATIENT_COLLECTIONS.lookupIndex, { patientIds: [patientId] }],
         [PATIENT_COLLECTIONS.patients, { name: INTAKE.name }],
         [PATIENT_COLLECTIONS.followUpState, followUp],
         ['appointments', appointment]
       ]);
       const writes: Record<string, unknown>[] = [];
       const collection = vi.fn((name: string) => ({
-        doc: vi.fn(() => ({
-          get: () =>
-            Promise.resolve({
-              exists: values.has(name),
-              data: () => values.get(name)
-            }),
+        doc: vi.fn((id: string) => ({
+          get: () => {
+            const value =
+              name === 'appointments' && id !== appointment.appointmentId
+                ? id === source?.appointmentId
+                  ? source
+                  : undefined
+                : values.get(name);
+            return Promise.resolve({
+              exists: value !== undefined,
+              data: () => value
+            });
+          },
           create: (data: Record<string, unknown>) => {
             writes.push(data);
             values.set(name, data);
@@ -182,6 +211,97 @@ describe.each(['firestore', 'memory'] as const)(
         writeData: () => writes[0]
       };
     }
+
+    it('source owner fence denies foreign source even when active visit is same-patient', async () => {
+      const fixture = setup(NOW, 'confirmed', {
+        source: 'synthetic_other_source',
+        sourceOwner: 'synthetic_other_patient'
+      });
+      await expect(
+        fixture.directory.lookupReturn(
+          INTAKE.phone,
+          INTAKE.birthDate,
+          NOW,
+          fixture.allocateId
+        )
+      ).resolves.toBeUndefined();
+      expect(fixture.sessionCount()).toBe(0);
+      expect(fixture.allocateId).not.toHaveBeenCalled();
+    });
+
+    it('source owner fence preserves an absent historical source', async () => {
+      const fixture = setup(NOW, 'confirmed', {
+        source: 'synthetic_historical_source'
+      });
+      await expect(
+        fixture.directory.lookupReturn(
+          INTAKE.phone,
+          INTAKE.birthDate,
+          NOW,
+          fixture.allocateId
+        )
+      ).resolves.toMatchObject({
+        outcome: 'existing',
+        appointmentId: 'synthetic_appointment'
+      });
+      expect(fixture.sessionCount()).toBe(1);
+    });
+
+    it('return lookup effective state permits management of an active visit even after not_required', async () => {
+      const fixture = setup(NOW, 'confirmed', { required: false });
+      await expect(
+        fixture.directory.lookupReturn(
+          INTAKE.phone,
+          INTAKE.birthDate,
+          NOW,
+          fixture.allocateId
+        )
+      ).resolves.toMatchObject({
+        outcome: 'existing',
+        appointmentId: 'synthetic_appointment',
+        startsAt: NOW
+      });
+      expect(fixture.sessionCount()).toBe(1);
+    });
+
+    it.each([
+      ['confirmed', { owner: 'synthetic_other_patient' }],
+      ['confirmed', { bookingKind: 'initial' }],
+      ['confirmed', { pointer: 'invalid/path' }],
+      ['completed', { source: 'synthetic_previous_source' }],
+      ['cancelled', { required: false }]
+    ] as const)(
+      'return lookup effective state denies invalid or used entitlement (%s %j)',
+      async (status, options) => {
+        const fixture = setup(NOW, status, options);
+        await expect(
+          fixture.directory.lookupReturn(
+            INTAKE.phone,
+            INTAKE.birthDate,
+            NOW,
+            fixture.allocateId
+          )
+        ).resolves.toBeUndefined();
+        expect(fixture.sessionCount()).toBe(0);
+        expect(fixture.allocateId).not.toHaveBeenCalled();
+      }
+    );
+
+    it.each(['completed', 'no_show', 'cancelled'] as const)(
+      'return lookup effective state permits a new round after %s',
+      async (status) => {
+        const fixture = setup(NOW, status, { source: 'synthetic_appointment' });
+        await expect(
+          fixture.directory.lookupReturn(
+            INTAKE.phone,
+            INTAKE.birthDate,
+            NOW,
+            fixture.allocateId
+          )
+        ).resolves.toMatchObject({ outcome: 'schedule' });
+        expect(fixture.sessionCount()).toBe(1);
+      }
+    );
 
     it.each(invalidTimes)(
       'rejects clock %s before patient access',

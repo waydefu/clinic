@@ -5,6 +5,7 @@ import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  EXPORT_COLLECTIONS,
   FirestoreBusinessExportRepository,
   type CreateExportCommand
 } from './business-delivery-export.repository.js';
@@ -49,16 +50,22 @@ const JOB = {
   requestHash: createHash('sha256')
     .update(JSON.stringify(['csv', COMMAND.from, COMMAND.to]))
     .digest('hex'),
-  policyVersion: COMMAND.policy.policyVersion
+  policyVersion: COMMAND.policy.version
 };
 const MISSING_VERSION: Record<string, unknown> = { ...JOB };
 delete MISSING_VERSION['schemaVersion'];
 
 function boundary(record: unknown) {
-  const read = vi.fn().mockResolvedValue({ exists: true, data: () => record });
-  const chunks = vi
+  const read = vi
     .fn()
-    .mockResolvedValue([{ exists: true, data: () => ({ content: CONTENT }) }]);
+    .mockResolvedValue({ exists: true, id: JOB.exportId, data: () => record });
+  const chunks = vi.fn().mockResolvedValue([
+    {
+      exists: true,
+      id: JOB.exportId + '_0',
+      data: () => ({ content: CONTENT, exportId: JOB.exportId, index: 0 })
+    }
+  ]);
   const transaction = {
     get: read,
     getAll: chunks,
@@ -126,6 +133,17 @@ describe.each(OPERATIONS)(
       });
     });
 
+    it('preserves read failures rather than reporting an invalid export', async () => {
+      const { repository, chunks, transaction } = boundary(JOB);
+      const readFailure = new Error('synthetic Firestore read failure');
+      transaction.get.mockRejectedValueOnce(readFailure);
+      await expect(perform(repository, operation)).rejects.toBe(readFailure);
+      expect(chunks).not.toHaveBeenCalled();
+      expect(transaction.create).not.toHaveBeenCalled();
+      expect(transaction.update).not.toHaveBeenCalled();
+      expect(transaction.delete).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['missing', MISSING_VERSION],
       ['zero', { ...JOB, schemaVersion: 0 }],
@@ -160,6 +178,175 @@ describe('export create read bound (A09)', () => {
       code: 'INVALID_VALUE'
     });
     expect(limit).toHaveBeenCalledWith(5001);
+    expect(transaction.create).not.toHaveBeenCalled();
+  });
+});
+
+describe('export purge status proof', () => {
+  it.each([false, true])(
+    'reads only live chunk existence when overdue (absent=%s)',
+    async (empty) => {
+      const now = '2030-10-27T00:00:00.000Z';
+      const document = { exists: true, id: JOB.exportId, data: () => JOB };
+      const snapshot = { empty };
+      const expectedChunks = vi.fn().mockResolvedValue([{ exists: false }]);
+      const chunkRef = { id: JOB.exportId + '_0' };
+      const chunkQuery = {
+        doc: vi.fn(() => chunkRef),
+        where: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        select: vi.fn().mockReturnThis(),
+        get: vi.fn().mockResolvedValue(snapshot)
+      };
+      const jobs = {
+        doc: vi.fn(() => ({ get: vi.fn().mockResolvedValue(document) })),
+        where: vi.fn().mockReturnThis(),
+        orderBy: vi.fn().mockReturnThis(),
+        limit: vi.fn().mockReturnThis(),
+        get: vi.fn().mockResolvedValue({ docs: [document] })
+      };
+      const transaction = {
+        get: vi
+          .fn()
+          .mockResolvedValueOnce(document)
+          .mockResolvedValueOnce(snapshot),
+        getAll: expectedChunks
+      };
+      const db = {
+        collection: vi.fn((name: string) =>
+          name === EXPORT_COLLECTIONS.chunks ? chunkQuery : jobs
+        ),
+        getAll: expectedChunks,
+        runTransaction: vi.fn(
+          async (operation: (value: typeof transaction) => Promise<unknown>) =>
+            operation(transaction)
+        )
+      } as unknown as Firestore;
+      const repository = new FirestoreBusinessExportRepository(db);
+      const status = empty ? 'purged' : 'purge_pending';
+      await expect(repository.get(JOB.exportId, now)).resolves.toMatchObject({
+        status
+      });
+      await expect(repository.list(now, 20)).resolves.toMatchObject([
+        { status }
+      ]);
+      await expect(
+        repository.create({ ...COMMAND, now })
+      ).resolves.toMatchObject({ status, replayed: true });
+      expect(expectedChunks).toHaveBeenCalledTimes(3);
+      expect(expectedChunks).toHaveBeenCalledWith(chunkRef, {
+        fieldMask: ['exportId']
+      });
+      expect(chunkQuery.where).toHaveBeenCalledWith(
+        'exportId',
+        '==',
+        JOB.exportId
+      );
+      expect(chunkQuery.limit).toHaveBeenCalledWith(1);
+      expect(chunkQuery.select).toHaveBeenCalledTimes(3);
+      expect(chunkQuery.select).toHaveBeenCalledWith();
+      expect(chunkQuery.get).toHaveBeenCalledTimes(2);
+      expect(transaction.get).toHaveBeenNthCalledWith(2, chunkQuery);
+      expectedChunks.mockResolvedValueOnce([{ exists: true }]);
+      await expect(repository.get(JOB.exportId, now)).resolves.toMatchObject({
+        status: 'purge_pending'
+      });
+      chunkQuery.get.mockRejectedValueOnce(new Error('synthetic read failure'));
+      await expect(repository.get(JOB.exportId, now)).rejects.toThrow(
+        'synthetic read failure'
+      );
+    }
+  );
+});
+
+describe('export stored version-one field admission', () => {
+  it.each([
+    ['missing count', { ...JOB, downloadCount: undefined }],
+    ['NaN count', { ...JOB, downloadCount: NaN }],
+    ['fraction count', { ...JOB, downloadCount: 1.5 }],
+    ['infinite count', { ...JOB, downloadCount: Infinity }],
+    ['negative count', { ...JOB, downloadCount: -1 }],
+    ['count beyond maximum', { ...JOB, downloadCount: 4 }],
+    ['widened maximum', { ...JOB, maxDownloads: 99 }],
+    ['zero chunks', { ...JOB, chunkCount: 0 }],
+    ['unbounded chunks', { ...JOB, chunkCount: 21 }],
+    ['different document id', { ...JOB, exportId: 'exp_' + 'c'.repeat(40) }],
+    ['unknown policy', { ...JOB, policyVersion: 'synthetic_unknown' }],
+    ['invalid hash', { ...JOB, sha256: 'invalid' }],
+    ['invalid row count', { ...JOB, rowCount: -1 }],
+    ['excessive rows', { ...JOB, rowCount: 5001 }],
+    ['incorrect expiry', { ...JOB, downloadExpiresAt: '2031-10-21T00:00:00Z' }],
+    [
+      'incorrect purge',
+      {
+        ...JOB,
+        purgeAt: Timestamp.fromDate(new Date('2031-10-27T00:00:00.000Z'))
+      }
+    ]
+  ])(
+    'rejects %s before reading chunks or mutating any document',
+    async (_, record) => {
+      for (const operation of OPERATIONS) {
+        const { repository, chunks, transaction } = boundary(record);
+        await expect(perform(repository, operation)).rejects.toThrow();
+        expect(chunks).not.toHaveBeenCalled();
+        expect(transaction.create).not.toHaveBeenCalled();
+        expect(transaction.update).not.toHaveBeenCalled();
+        expect(transaction.delete).not.toHaveBeenCalled();
+      }
+    }
+  );
+  it.each(['BD-POLICY-2026-09-29', 'BD-POLICY-2026-11-24'])(
+    'accepts valid persisted %s evidence and UTC spelling',
+    async (policyVersion) => {
+      const { repository } = boundary({
+        ...JOB,
+        policyVersion,
+        downloadExpiresAt: '2030-10-21T00:00:00Z'
+      });
+      await expect(
+        repository.download(JOB.exportId, COMMAND.actorRef, NOW)
+      ).resolves.toMatchObject({ job: { downloadsRemaining: 2 } });
+    }
+  );
+  it.each([
+    { exportId: 'exp_' + 'c'.repeat(40), index: 0 },
+    { exportId: JOB.exportId, index: 1 }
+  ])(
+    'rejects corrupt persisted chunk ownership or index before spending a download',
+    async (metadata) => {
+      const { repository, chunks, transaction } = boundary(JOB);
+      chunks.mockResolvedValueOnce([
+        {
+          exists: true,
+          id: JOB.exportId + '_0',
+          data: () => ({ content: CONTENT, ...metadata })
+        }
+      ]);
+      await expect(
+        repository.download(JOB.exportId, COMMAND.actorRef, NOW)
+      ).rejects.toThrow();
+      expect(transaction.update).not.toHaveBeenCalled();
+      expect(transaction.create).not.toHaveBeenCalled();
+    }
+  );
+  it('rejects a non-string chunk even if coercion matches hash, before spending a download', async () => {
+    const { repository, chunks, transaction } = boundary({
+      ...JOB,
+      byteLength: 1,
+      sha256: createHash('sha256').update('1').digest('hex')
+    });
+    chunks.mockResolvedValueOnce([
+      {
+        exists: true,
+        id: JOB.exportId + '_0',
+        data: () => ({ content: 1, exportId: JOB.exportId, index: 0 })
+      }
+    ]);
+    await expect(
+      repository.download(JOB.exportId, COMMAND.actorRef, NOW)
+    ).rejects.toThrow();
+    expect(transaction.update).not.toHaveBeenCalled();
     expect(transaction.create).not.toHaveBeenCalled();
   });
 });

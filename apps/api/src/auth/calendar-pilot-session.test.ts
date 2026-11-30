@@ -81,6 +81,13 @@ describe('CAL-PILOT session policy', () => {
     ).toBe(false);
   });
 
+  it.each([undefined, null, [], 123, 'malformed-claims'])(
+    'treats malformed Firebase claims as no TOTP proof (%j)',
+    (firebase) => {
+      expect(tokenHasTotpSecondFactor({ firebase } as never)).toBe(false);
+    }
+  );
+
   it('enforces absolute, disabled and revocation boundaries without idle expiry', () => {
     const issuedAt = '2026-08-28T00:00:00.000Z';
     const issuedMs = Date.parse(issuedAt);
@@ -251,6 +258,10 @@ describe('CAL-PILOT Hosting-forwarded session cookie contract', () => {
     await new CalendarPilotSessionController(
       sessions as CalendarPilotSessionService,
       {
+        authenticateAttempt: (
+          _input: unknown,
+          verify: () => Promise<unknown>
+        ) => verify(),
         assertUnauthenticatedIp: async () => {},
         assertIdentifiedWrite: async () => {}
       } as never

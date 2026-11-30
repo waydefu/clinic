@@ -4,6 +4,7 @@ import {
 } from '@beauessence/domain';
 
 import {
+  AuthenticationRequiredError,
   RateLimitedError,
   ServiceUnavailableError
 } from '../errors/api-error.js';
@@ -59,6 +60,72 @@ export class WpB2RateLimiter {
       if (error instanceof RateLimitedError) throw error;
       throw new ServiceUnavailableError();
     }
+  }
+
+  private async assertAvailable(
+    name: RateLimitPolicyName,
+    key: string
+  ): Promise<void> {
+    try {
+      const result = await this.store.check(
+        `${name}:${key}`,
+        RATE_LIMIT_POLICIES[name],
+        this.clock.now()
+      );
+      if (!result.allowed) throw new RateLimitedError(result.retryAfterSeconds);
+    } catch (error) {
+      if (error instanceof RateLimitedError) throw error;
+      throw new ServiceUnavailableError();
+    }
+  }
+
+  /**
+   * Verify credentials only after checking existing failure locks.
+   * Failed verification also consumes the unauthenticated IP quota, limiting
+   * attackers rotating credentials to evade the per-identity failure lock.
+   */
+  public async authenticateAttempt<T>(
+    input: {
+      readonly ip: string;
+      readonly identity?: string;
+      readonly ipAlreadyCounted?: boolean;
+    },
+    verify: () => Promise<T>
+  ): Promise<T> {
+    const key = `auth:${input.identity ?? 'missing'}:${input.ip}`;
+    // A presented credential is not charged to the shared IP quota up front, so
+    // a valid staff session behind a shared IP is never blocked by it; failures
+    // still consume the quota below. Requests with no credential keep the check.
+    if (!input.ipAlreadyCounted && input.identity === undefined) {
+      await this.assertAvailable('unauthenticated_general', `ip:${input.ip}`);
+    }
+    if (input.identity !== undefined) {
+      await this.assertAvailable('lookup_or_auth_failure', key);
+    }
+    try {
+      return await verify();
+    } catch (error) {
+      if (error instanceof AuthenticationRequiredError) {
+        if (!input.ipAlreadyCounted)
+          await this.assertUnauthenticatedIp(input.ip);
+        await this.assertPolicy('lookup_or_auth_failure', key);
+      }
+      throw error;
+    }
+  }
+
+  public async assertLookupAllowed(
+    lookupIdentity: string,
+    ip: string
+  ): Promise<void> {
+    await this.assertAvailable(
+      'lookup_or_auth_failure',
+      `lookup:${lookupIdentity}:${ip}`
+    );
+    await this.assertAvailable(
+      'lookup_identity_failure',
+      `lookup:${lookupIdentity}`
+    );
   }
 
   public async assertUnauthenticatedIp(ip: string): Promise<void> {

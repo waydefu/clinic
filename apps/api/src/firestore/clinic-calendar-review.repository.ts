@@ -1,13 +1,23 @@
 import { createHash, randomUUID } from 'node:crypto';
 
-import { ReviewCalendarCandidateResponseSchema } from '@beauessence/contracts';
+import {
+  CalendarPilotMirrorRecordSchema,
+  CalendarPilotSourceConfigurationSchema,
+  OpaqueIdentifierSchema,
+  ReviewCalendarCandidateResponseSchema
+} from '@beauessence/contracts';
 import type {
   CalendarChangeCandidate,
   ReviewCalendarCandidateResponse
 } from '@beauessence/contracts';
 import {
   calendarEventIdForAppointment,
+  internalTestSlotGeneration,
+  parsePublishedScheduleSnapshot,
   parseSlotSnapshot,
+  planSlots,
+  resolvePublishedSlot,
+  resolveCalendarEventIdentity,
   type BookingKind,
   type SlotSnapshot
 } from '@beauessence/domain';
@@ -28,9 +38,13 @@ import {
   type FirestoreBookingRepository
 } from './booking.repository.js';
 import { parsePilotIdempotencyRecord } from './calendar-pilot.repository.js';
-import { ConflictError } from '../platform/errors/api-error.js';
+import {
+  ConflictError,
+  ServiceUnavailableError
+} from '../platform/errors/api-error.js';
 
 const CANDIDATES = 'calendar_pilot_candidates';
+const MIRRORS = 'calendar_pilot_mirrors';
 const AUDITS = 'calendar_pilot_audit_events';
 const APPOINTMENT_OUTBOX = 'outbox_jobs';
 // Shared with the CAL-PILOT review path on purpose: the key, the fingerprint
@@ -118,26 +132,69 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
 
     return this.db.runTransaction(async (transaction) => {
       // --- reads -------------------------------------------------------
-      const stored = candidateOf(await transaction.get(candidateRef));
-      if (stored === undefined) return undefined;
+      const document = await transaction.get(candidateRef);
+      if (!document.exists) return undefined;
+      const replay = async () => {
+        const saved = await transaction.get(idempotencyRef);
+        if (!saved.exists) return undefined;
+        const record = parsePilotIdempotencyRecord(
+          saved.data(),
+          ReviewCalendarCandidateResponseSchema
+        );
+        if (record.fingerprint !== fingerprint) throw new ConflictError();
+        return record.response;
+      };
+      const stored = candidateOf(document);
+      // Opaque legacy IDs remain valid. A contradictory stored ID or a
+      // nested document path is not a clinic appointment reference. Refuse
+      // before a decider can use either field as a Firestore path. Preserve
+      // the original exact replay without reading a now-corrupt target.
+      if (
+        stored === undefined ||
+        stored.candidateId !== document.id ||
+        !OpaqueIdentifierSchema.safeParse(stored.candidateId).success ||
+        (stored.appointmentId !== undefined &&
+          stored.appointmentId !== null &&
+          !OpaqueIdentifierSchema.safeParse(stored.appointmentId).success) ||
+        (stored.localRecordId !== undefined &&
+          !OpaqueIdentifierSchema.safeParse(stored.localRecordId).success)
+      ) {
+        const original = await replay();
+        if (original !== undefined) return original;
+        throw new ConflictError();
+      }
       const decision = await decide(stored, {
         readAppointment: (appointmentId) =>
           this.bookings.readWithin(transaction, appointmentId),
         findSlot: (startsAt, bookingKind) =>
-          this.findSlot(transaction, startsAt, bookingKind),
-        replay: async () => {
-          const document = await transaction.get(idempotencyRef);
-          if (!document.exists) return undefined;
-          const record = parsePilotIdempotencyRecord(
-            document.data(),
-            ReviewCalendarCandidateResponseSchema
-          );
-          if (record.fingerprint !== fingerprint) throw new ConflictError();
-          return record.response;
-        }
+          this.findSlot(transaction, startsAt, bookingKind, command.occurredAt),
+        replay
       });
       if (decision.kind === 'defer') return undefined;
       if (decision.kind === 'replay') return decision.response;
+
+      // C1 has its own approved Calendar window, persisted independently of
+      // the historical CAL-PILOT staging project. Check that live authority
+      // in this transaction (not a hard-coded staging expiry), before writes.
+      const configuration = await transaction.get(
+        this.db.collection('calendar_pilot_configuration').doc('active')
+      );
+      const data = configuration.data();
+      const parsed = CalendarPilotSourceConfigurationSchema.safeParse(data);
+      if (
+        !parsed.success ||
+        data?.['inboundEnabled'] !== true ||
+        data?.['outboundEnabled'] !== true ||
+        Date.parse(command.occurredAt) >= Date.parse(parsed.data.expiresAt)
+      )
+        throw new ServiceUnavailableError();
+      if (
+        stored.sourceVersion !== parsed.data.version ||
+        stored.sourceId !== parsed.data.activeSourceId
+      )
+        throw new ConflictError();
+
+      await this.assertCurrentMirror(transaction, stored);
 
       // The appointment change reads what it needs and then writes. Every read
       // the decision made is already done, so it must run before the writes
@@ -203,24 +260,94 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
     });
   }
 
+  /**
+   * A candidate describes precisely one observed event revision. Source
+   * generation alone is not an ETag fence: a second external edit in the
+   * same generation can replace the mirror while the first candidate is
+   * still pending. Never restore or mutate an appointment from that stale
+   * candidate. Exact replay has already returned before this check.
+   */
+  private async assertCurrentMirror(
+    transaction: Transaction,
+    stored: ClinicCalendarCandidateRecord
+  ): Promise<void> {
+    const mirrorId = OpaqueIdentifierSchema.safeParse(stored.mirrorId);
+    if (
+      !mirrorId.success ||
+      typeof stored.expectedEtag !== 'string' ||
+      stored.expectedEtag.trim() === ''
+    )
+      throw new ConflictError();
+
+    const snapshot = await transaction.get(
+      this.db.collection(MIRRORS).doc(mirrorId.data)
+    );
+    const parsed = CalendarPilotMirrorRecordSchema.safeParse(snapshot.data());
+    if (!parsed.success) throw new ConflictError();
+    const mirror = parsed.data;
+    const candidateLink = stored.appointmentId ?? stored.localRecordId;
+    if (
+      mirror.mirrorId !== mirrorId.data ||
+      mirror.sourceId !== stored.sourceId ||
+      mirror.sourceVersion !== stored.sourceVersion ||
+      mirror.etag !== stored.expectedEtag ||
+      (stored.appointmentId !== undefined &&
+        stored.appointmentId !== null &&
+        stored.localRecordId !== undefined &&
+        stored.appointmentId !== stored.localRecordId) ||
+      mirror.linkId !== candidateLink ||
+      (stored.kind === 'cancel_appointment' &&
+        mirror.externalStatus !== 'cancelled') ||
+      (stored.kind === 'update_appointment' &&
+        mirror.externalStatus === 'cancelled')
+    )
+      throw new ConflictError();
+
+    // Recognizable clinic event IDs are an independent identity proof. A
+    // forged private link must not redirect a stable event for another
+    // appointment (or a reminder) to this booking. Existing opaque legacy
+    // IDs still use their persisted mirror link; do not rewrite those IDs.
+    if (candidateLink !== undefined) {
+      const identity = resolveCalendarEventIdentity({
+        id: mirror.externalEventId
+      });
+      if (
+        identity.logicalKind !== undefined &&
+        (identity.logicalKind !== 'appointment' ||
+          identity.appointmentId !== candidateLink)
+      )
+        throw new ConflictError();
+    }
+  }
+
   private async findSlot(
     transaction: Transaction,
     startsAt: string,
-    bookingKind: BookingKind
+    bookingKind: BookingKind,
+    requestedAt: string
   ): Promise<SlotSnapshot | undefined> {
-    const snapshot = await transaction.get(
-      this.db
-        .collection(COLLECTIONS.slots)
-        .where('startsAt', '==', startsAt)
-        .where('kind', '==', bookingKind)
-        .limit(1)
+    const scheduleDocument = await transaction.get(
+      this.db.collection(COLLECTIONS.schedules).doc('current')
     );
-    if (snapshot.empty) return undefined;
-    const document = snapshot.docs[0]!;
-    try {
-      return parseSlotSnapshot(document.id, document.data());
-    } catch {
-      return undefined;
-    }
+    // Occupancy rows alone are never authority for a clinic review. A
+    // missing/unpublished grid cannot authorize a new booking target.
+    if (!scheduleDocument.exists) return undefined;
+    const { schedule } = parsePublishedScheduleSnapshot(
+      scheduleDocument.data()
+    );
+    if (schedule === null) return undefined;
+    const target = planSlots(
+      schedule,
+      [],
+      internalTestSlotGeneration(requestedAt)
+    ).find((slot) => slot.startsAt === startsAt && slot.kind === bookingKind);
+    if (target === undefined) return undefined;
+    const document = await transaction.get(
+      this.db.collection(COLLECTIONS.slots).doc(target.id)
+    );
+    const existing = document.exists
+      ? parseSlotSnapshot(document.id, document.data())
+      : undefined;
+    return resolvePublishedSlot(schedule, target.id, existing, requestedAt);
   }
 }

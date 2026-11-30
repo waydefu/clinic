@@ -2129,14 +2129,19 @@ elements['follow-up-list'].addEventListener('submit', async (event) => {
     pendingLabel: '儲存中…',
     pendingMessage: '正在儲存回診指示，請稍候。',
     action: () =>
-      post(`/follow-ups/${appointmentId}`, {
-        status: data.get('status'),
-        tags: data.getAll('tags'),
-        noteText: data.get('noteText'),
-        certificateCopies: Number(data.get('certificateCopies') ?? 0),
-        medicalRecordNumber: data.get('medicalRecordNumber') ?? '',
-        managerId
-      }),
+      post(
+        `/follow-ups/${appointmentId}`,
+        state.online
+          ? { status: data.get('status') }
+          : {
+              status: data.get('status'),
+              tags: data.getAll('tags'),
+              noteText: data.get('noteText'),
+              certificateCopies: Number(data.get('certificateCopies') ?? 0),
+              medicalRecordNumber: data.get('medicalRecordNumber') ?? '',
+              managerId
+            }
+      ),
     onSuccess: () => {
       message(
         managerId ? '回診指示與個管指派已登錄。' : '回診指示已登錄。',

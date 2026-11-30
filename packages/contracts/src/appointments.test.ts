@@ -45,7 +45,12 @@ describe('v1 API contracts', () => {
         serviceIds: ['service-001', 'service-002']
       }).serviceIds
     ).toEqual(['service-001', 'service-002']);
-    for (const serviceIds of [[], ['a', 'b', 'c', 'd', 'e', 'f'], ['bad id']])
+    for (const serviceIds of [
+      [],
+      ['a', 'b', 'c', 'd', 'e', 'f'],
+      ['a', 'b', 'c', 'd', 'e'],
+      ['bad id']
+    ])
       expect(
         CreateAppointmentRequestSchema.safeParse({ ...base, serviceIds })
           .success

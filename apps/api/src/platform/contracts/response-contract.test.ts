@@ -230,6 +230,15 @@ Object.assign(service, {
     {
       provide: WP_B2_RATE_LIMITER,
       useValue: {
+        authenticateAttempt: (
+          _input: unknown,
+          verify: () => Promise<unknown>
+        ) => verify(),
+        assertUnauthenticatedIp: vi.fn(() =>
+          quotaDenied
+            ? Promise.reject(new RateLimitedError(17))
+            : Promise.resolve(undefined)
+        ),
         assertRequest: vi.fn(() =>
           quotaDenied
             ? Promise.reject(new RateLimitedError(17))

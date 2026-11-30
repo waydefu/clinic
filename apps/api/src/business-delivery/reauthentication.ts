@@ -39,6 +39,7 @@ export class FreshReauthenticationVerifier {
       decoded.uid !== input.actorId ||
       decoded.email_verified !== true ||
       !tokenHasTotpSecondFactor(decoded) ||
+      decoded.firebase?.sign_in_provider !== 'google.com' ||
       !Number.isFinite(ageSeconds) ||
       ageSeconds < -60 ||
       ageSeconds > input.maxAgeSeconds

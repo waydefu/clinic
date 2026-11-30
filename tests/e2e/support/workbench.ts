@@ -24,16 +24,25 @@ const PASSWORDS: Record<WorkbenchRole, string> = {
  *
  * `fresh` 會先清掉 localStorage 再重載：合成狀態存在瀏覽器裡，跨測試殘留會讓
  * 斷言依賴執行順序。需要延續前一步狀態的測試才傳 false。
+ *
+ * `awaitBoot` 只用在 `fresh` 的未登入開機：工作臺開機的最後一步（bootStaffWorkbench）
+ * 會把焦點放到帳號欄，在那之前登入，開機收尾的無錨點訊息會清掉之後才出現的
+ * 表單狀態列（WebKit 較慢時才現形）。焦點在帳號欄就是開機完成。
  */
 export async function login(
   page: Page,
   role: WorkbenchRole = 'admin',
-  { fresh = true, path = '/staff' }: { fresh?: boolean; path?: string } = {}
+  {
+    fresh = true,
+    path = '/staff',
+    awaitBoot = false
+  }: { fresh?: boolean; path?: string; awaitBoot?: boolean } = {}
 ): Promise<void> {
   await page.goto(path);
   if (fresh) {
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();
+    if (awaitBoot) await expect(page.locator('#login-account')).toBeFocused();
   }
   await page.locator('#login-account').fill(role);
   await page.locator('#login-password').fill(PASSWORDS[role]);
@@ -76,7 +85,14 @@ export async function createBooking(
   // 永遠有一個預設值，所以這個 helper 從來不必碰它。
   await page.locator('#booking-items [data-booking-item]').first().check();
   await page.locator('#slots [data-select-slot]').first().click();
-  await page.locator('#booking-form button[type="submit"]').click();
+  const submit = page.locator('#booking-form button[type="submit"]');
+  // Bring the button into view without an in-flight smooth scroll. WebKit's
+  // sticky status banner can cover the auto-scrolled click target mid-scroll.
+  // Still use a real, actionability-checked click (not force or dispatch).
+  await submit.evaluate((element) =>
+    element.scrollIntoView({ block: 'center', behavior: 'instant' })
+  );
+  await submit.click();
   await expect(page.locator('#status')).toContainText(`預約已建立：${name}`);
   // 畫面不能出現亂碼編號（預約 id、hash）。
   await expect(page.locator('#status')).not.toHaveText(

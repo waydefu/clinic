@@ -75,7 +75,16 @@ export const CreateAppointmentRequestSchema = z
      */
     patientNote: z.string().max(120).optional()
   })
-  .strict();
+  .strict()
+  .refine(
+    (request) =>
+      new Set([request.serviceId, ...(request.serviceIds ?? [])]).size <= 5,
+    {
+      path: ['serviceIds'],
+      message:
+        'At most five distinct services are allowed, including the primary service.'
+    }
+  );
 
 export const CreateAppointmentResponseSchema = z
   .object({
@@ -165,7 +174,10 @@ export const GetAppointmentResponseSchema = z
       .object({
         decision: z.enum(['required', 'not_required']),
         dueAt: UtcIsoTimestampSchema.nullable(),
-        recordedByRole: OpaqueIdentifierSchema.optional()
+        recordedByRole: OpaqueIdentifierSchema.optional(),
+        /** True only for the current entitlement source; older decisions are history. */
+        current: z.boolean().optional(),
+        scheduledAppointmentId: OpaqueIdentifierSchema.optional()
       })
       .strict()
       .optional(),

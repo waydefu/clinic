@@ -483,6 +483,8 @@ describe('CAL-PILOT R5 superseded session on re-login (new tab)', () => {
       }
     } as unknown as CalendarPilotSessionService;
     const controller = new CalendarPilotSessionController(sessions, {
+      authenticateAttempt: (_input: unknown, verify: () => Promise<unknown>) =>
+        verify(),
       assertUnauthenticatedIp: async () => {},
       assertIdentifiedWrite: async () => {}
     } as never);

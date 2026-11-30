@@ -114,7 +114,9 @@ beforeAll(() => {
     `business-delivery-${Date.now()}`
   );
   db = getFirestore(app);
-  bookings = new FirestoreBookingRepository(db);
+  bookings = new FirestoreBookingRepository(db, {
+    syntheticUnpublishedSlots: true
+  });
   repository = new FirestoreBusinessDeliveryRepository(db);
 });
 
@@ -125,6 +127,10 @@ afterAll(async () => {
 
 beforeEach(async () => {
   await wipe();
+  await db
+    .collection('patients')
+    .doc('patient_bd_001')
+    .set({ patientId: 'patient_bd_001' });
   await db.collection(COLLECTIONS.slots).doc(SLOT_ID).set({
     kind: 'initial',
     startsAt: '2030-01-02T04:00:00.000Z'

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // 這一頁在 JavaScript 沒有執行時必須還能用。
 //
@@ -64,5 +64,67 @@ test.describe('JavaScript 未執行時的後備', () => {
     expect(text).toContain('JavaScript');
     // 先前這裡的 innerText 只有 skip link。
     expect(text.length).toBeGreaterThan(40);
+  });
+});
+
+test.describe('模組載入失敗', () => {
+  test.use({ javaScriptEnabled: true });
+  test('主模組被阻擋仍保留靜態後備與電話，查詢不可按', async ({ page }) => {
+    // build 會雜湊入口檔名；依資源型態與入口前綴攔截。
+    await page.route(/patient-app(?:\.[a-z0-9-]+)?\.js/i, (route) =>
+      route.abort()
+    );
+    await page.goto('/booking');
+    await expect(page.locator('#booking-fallback')).toBeVisible();
+    await expect(
+      page.locator('#booking-fallback a[href="tel:+886225771314"]')
+    ).toBeVisible();
+    await expect(page.locator('#booking-management-open')).toBeDisabled();
+  });
+});
+
+test.describe('預約後備文案不閃現', () => {
+  test.use({ javaScriptEnabled: true });
+  // 記錄 #booking-fallback 的 hidden 屬性每次變化；正常載入時只能出現 true。
+  const recordFallback = () => {
+    const log: boolean[] = [];
+    Reflect.set(window, '__fallbackLog', log);
+    const observer = new MutationObserver((records) => {
+      for (const record of records) {
+        const target = record.target as HTMLElement;
+        if (target.id === 'booking-fallback') log.push(target.hidden);
+      }
+    });
+    observer.observe(document, {
+      attributes: true,
+      attributeFilter: ['hidden'],
+      subtree: true
+    });
+  };
+  const fallbackLog = (page: Page) =>
+    page.evaluate(() => Reflect.get(window, '__fallbackLog') as boolean[]);
+
+  test('JS 正常載入時患者看不到後備文案', async ({ page }) => {
+    await page.addInitScript(recordFallback);
+    await page.goto('/booking');
+    await expect(page.locator('#patient-title')).toBeVisible();
+    await expect(page.locator('#booking-fallback')).toBeHidden();
+    const log = await fallbackLog(page);
+    expect(log.length).toBeGreaterThan(0);
+    expect(log.every((hidden) => hidden)).toBe(true);
+  });
+
+  test('JS 有執行但載入失敗時顯示後備文案與電話', async ({ page }) => {
+    await page.route('**/v1/**', (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+      })
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await expect(page.locator('#booking-fallback')).toBeVisible();
+    await expect(
+      page.locator('#booking-fallback a[href="tel:+886225771314"]')
+    ).toBeVisible();
   });
 });

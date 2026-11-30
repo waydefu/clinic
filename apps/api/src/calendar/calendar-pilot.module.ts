@@ -2,6 +2,10 @@ import { Module } from '@nestjs/common';
 import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
+import {
+  assertInternalTestBookingWritable,
+  internalTestBookingSettingsFromEnv
+} from '../internal-test-booking/internal-test-booking.gate.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import { CalendarPilotSessionService } from '../auth/calendar-pilot-session.js';
 import { CalendarPilotSessionController } from '../auth/calendar-pilot-session.controller.js';
@@ -72,7 +76,12 @@ export { defaultFirebaseApp, vitestWithoutFirestoreEmulator };
             db,
             new FirestoreBookingRepository(db)
           ),
-          clock.nowUtc
+          clock.nowUtc,
+          (nowUtc) =>
+            assertInternalTestBookingWritable(
+              nowUtc,
+              internalTestBookingSettingsFromEnv()
+            )
         );
         return new CalendarPilotApplicationService(
           repository,

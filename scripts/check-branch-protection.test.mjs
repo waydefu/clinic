@@ -3,7 +3,8 @@ import {
   enforcedChecks,
   fetchGitHubApi,
   missingChecks,
-  protectionPolicyFailures
+  protectionPolicyFailures,
+  unexpectedChecks
 } from './check-branch-protection.mjs';
 import { REQUEST_TIMEOUT_MS } from './request-deadline.mjs';
 
@@ -154,11 +155,112 @@ describe('D-013 protection policy', () => {
   const compliant = {
     enforce_admins: { enabled: true },
     allow_force_pushes: { enabled: false },
-    allow_deletions: { enabled: false }
+    allow_deletions: { enabled: false },
+    required_status_checks: {
+      strict: true,
+      contexts: ['Verification evidence']
+    },
+    required_pull_request_reviews: { required_approving_review_count: 0 },
+    required_conversation_resolution: { enabled: true }
   };
 
   it('accepts administrators bound by required checks with force push and deletion off', () => {
     expect(protectionPolicyFailures(compliant)).toEqual([]);
+  });
+
+  it('requires strict status checks, zero approvals and conversation resolution', () => {
+    expect(
+      protectionPolicyFailures({
+        ...compliant,
+        required_status_checks: {
+          ...compliant.required_status_checks,
+          strict: false
+        },
+        required_pull_request_reviews: { required_approving_review_count: 1 },
+        required_conversation_resolution: { enabled: false }
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        'required_status_checks.strict must be true',
+        'required_approving_review_count must be 0',
+        'required_conversation_resolution must be enabled'
+      ])
+    );
+  });
+
+  it('fails closed when an approved field is missing', () => {
+    expect(
+      protectionPolicyFailures({
+        ...compliant,
+        required_status_checks: { contexts: ['Verification evidence'] },
+        required_pull_request_reviews: {},
+        required_conversation_resolution: {}
+      })
+    ).toEqual(
+      expect.arrayContaining([
+        'required_status_checks.strict must be true',
+        'required_approving_review_count must be 0',
+        'required_conversation_resolution must be enabled'
+      ])
+    );
+  });
+
+  it('requires the exact approved classic context independently of rulesets', () => {
+    expect(
+      protectionPolicyFailures({
+        ...compliant,
+        required_status_checks: { strict: true, contexts: ['Other'] }
+      })
+    ).toContain(
+      'classic required status checks must exactly match the approved set'
+    );
+    expect(
+      protectionPolicyFailures({
+        ...compliant,
+        required_status_checks: {
+          strict: true,
+          contexts: ['Verification evidence', 'Other']
+        }
+      })
+    ).toContain(
+      'classic required status checks must exactly match the approved set'
+    );
+    expect(
+      protectionPolicyFailures({
+        ...compliant,
+        required_status_checks: {
+          strict: true,
+          checks: [{ context: 'Verification evidence' }]
+        }
+      })
+    ).toEqual([]);
+  });
+
+  it('cannot override the named D-013 check set through the local environment', async () => {
+    vi.stubEnv('BRANCH_PROTECTION_CHECKS', '');
+    try {
+      vi.resetModules();
+      const { missingChecks: freshMissingChecks } =
+        await import('./check-branch-protection.mjs');
+      expect(freshMissingChecks(new Set())).toEqual(['Verification evidence']);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
+  it('rejects extra required checks introduced by rulesets, not just missing ones', () => {
+    const { enforced } = enforcedChecks({
+      protection: classic(compliant),
+      rulesets: classic([
+        {
+          type: 'required_status_checks',
+          parameters: {
+            required_status_checks: [{ context: 'Other' }]
+          }
+        }
+      ])
+    });
+    expect(unexpectedChecks(enforced)).toEqual(['Other']);
   });
 
   it('rejects an administrator bypass', () => {

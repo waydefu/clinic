@@ -1,13 +1,17 @@
 import {
   assertOutboxTraceContext,
   assertUtcTimestamp,
+  calendarEventIdForFollowUp,
   fullJitterBackoffMilliseconds,
+  followUpActivePointerId,
   isDue,
   isUtcIsoTimestamp,
   parseOutboxSnapshot,
   planOutboxAttempt,
+  resolveEffectiveFollowUpState,
   DomainError,
   type AttemptOutcome,
+  type EffectiveFollowUpState,
   type OutboxJob
 } from '@beauessence/domain';
 import {
@@ -45,6 +49,7 @@ export const APPOINTMENTS_COLLECTION = 'appointments';
 export const PATIENTS_COLLECTION = 'patients';
 /** Latest stored follow-up decision, keyed by the completed source visit. */
 export const FOLLOW_UPS_COLLECTION = 'follow_ups';
+export const FOLLOW_UP_STATE_COLLECTION = 'patient_follow_up_states';
 
 function awaitWithAbort<T>(
   startOperation: () => Promise<T>,
@@ -150,7 +155,8 @@ export function shouldProjectFollowUpReminder(input: {
 
 const FOLLOW_UP_DECISION_JOB_STATUSES = new Set([
   'follow_up_required',
-  'follow_up_not_required'
+  'follow_up_not_required',
+  'follow_up_scheduled'
 ]);
 
 export interface FollowUpReminderProjection {
@@ -160,19 +166,43 @@ export interface FollowUpReminderProjection {
 }
 
 /**
- * 回診提醒投影的依據是 `follow_ups/{來源就診}` 裡**目前**的決定，不是工作建立時
- * 帶的狀態與日期。舊工作可能等到退避結束、或由病人資料保存期處理排入，執行時
- * 決定早已改變或被刪除：
+ * 回診提醒投影的依據是目前的 `patient_follow_up_states/{patientId}` 與
+ * `follow_ups/{來源就診}`，不是工作建立時帶的狀態與日期。舊工作可能等到
+ * 退避結束、或由病人資料保存期處理排入，執行時決定早已改變或被刪除：
  *
- * - 文件不存在（永久刪除已移除它）→ 取消，絕不 upsert；
+ * - entitlement 不存在、已關閉、來源已換或正式預約已建立 → 取消；
+ * - 決定文件不存在（永久刪除已移除它）→ 取消，絕不 upsert；
  * - `not_required` → 取消；
  * - `required` 且有 `dueAt` → 以目前儲存的 `dueAt` upsert；
- * - `required` 但未排定日期 → 沒有可投影的日期事件；
+ * - `required` 但未排定日期 → 保留回診資格，取消同一穩定 ID 的舊日期事件；
  * - 內容無法判讀 → DomainError（不可重試的死信），不碰日曆。
  */
 export function resolveFollowUpReminderProjection(
-  stored: Readonly<Record<string, unknown>> | undefined
+  stored: Readonly<Record<string, unknown>> | undefined,
+  entitlement: {
+    readonly sourceAppointmentId: string;
+    readonly state: EffectiveFollowUpState;
+  }
 ): FollowUpReminderProjection {
+  // The decision remains historical evidence even after its entitlement was
+  // booked, consumed or replaced by a later completed visit. It cannot on its
+  // own authorize recreation of the unscheduled reminder.
+  const effective = entitlement.state;
+  if (effective.kind === 'absent')
+    return { projectionStatus: 'follow_up_not_required', startsAt: '' };
+  if (effective.kind === 'invalid')
+    throw new DomainError(
+      'INVALID_VALUE',
+      'The stored follow-up entitlement is unreadable.'
+    );
+  const { state } = effective;
+  if (
+    !state.required ||
+    state.sourceAppointmentId !== entitlement.sourceAppointmentId ||
+    state.activeFollowUpAppointmentId !== undefined
+  )
+    return { projectionStatus: 'follow_up_not_required', startsAt: '' };
+
   if (stored === undefined)
     return { projectionStatus: 'follow_up_not_required', startsAt: '' };
   const decision = stored['decision'];
@@ -185,7 +215,7 @@ export function resolveFollowUpReminderProjection(
     );
   const dueAt = stored['dueAt'];
   if (dueAt === undefined || dueAt === null)
-    return { projectionStatus: 'follow_up_required', startsAt: '' };
+    return { projectionStatus: 'follow_up_not_required', startsAt: '' };
   if (typeof dueAt !== 'string' || !isUtcIsoTimestamp(dueAt))
     throw new DomainError(
       'INVALID_VALUE',
@@ -458,6 +488,59 @@ export class OutboxProcessor {
     return 'retried';
   }
 
+  private readFollowUpProjection(
+    sourceAppointmentId: string,
+    patientId: string | undefined
+  ): Promise<FollowUpReminderProjection> {
+    return this.db.runTransaction(
+      async (transaction) => {
+        const source = await transaction.get(
+          this.db.collection(APPOINTMENTS_COLLECTION).doc(sourceAppointmentId)
+        );
+        // Identity relinking can commit between the initial read and this
+        // transaction; retry rather than using a stale patient's entitlement.
+        if (source.data()?.['patientId'] !== patientId)
+          throw new CalendarError('Follow-up source ownership changed.', true);
+        const decision = await transaction.get(
+          this.db.collection(FOLLOW_UPS_COLLECTION).doc(sourceAppointmentId)
+        );
+        const storedDecision = decision.data();
+        if (
+          storedDecision !== undefined &&
+          (storedDecision['appointmentId'] !== sourceAppointmentId ||
+            (patientId !== undefined &&
+              storedDecision['patientId'] !== patientId))
+        )
+          throw new DomainError(
+            'INVALID_VALUE',
+            'The stored follow-up decision identity is unreadable.'
+          );
+        const snapshot =
+          patientId === undefined
+            ? undefined
+            : await transaction.get(
+                this.db.collection(FOLLOW_UP_STATE_COLLECTION).doc(patientId)
+              );
+        const stored = snapshot?.data();
+        const activeId = followUpActivePointerId(stored);
+        const active =
+          activeId === undefined
+            ? undefined
+            : await transaction.get(
+                this.db.collection(APPOINTMENTS_COLLECTION).doc(activeId)
+              );
+        return resolveFollowUpReminderProjection(storedDecision, {
+          sourceAppointmentId,
+          state:
+            patientId === undefined
+              ? { kind: 'absent' }
+              : resolveEffectiveFollowUpState(stored, patientId, active?.data())
+        });
+      },
+      { readOnly: true }
+    );
+  }
+
   /**
    * 處理到沒有到期工作為止，或到達 maxJobs 上限。
    *
@@ -531,6 +614,19 @@ export class OutboxProcessor {
           typeof recorded?.['patientId'] === 'string'
             ? recorded['patientId']
             : undefined;
+        if (
+          job.followUpSourceId !== undefined &&
+          (job.followUpSourceId !== job.appointmentId ||
+            job.idempotencyKey !==
+              calendarEventIdForFollowUp(job.appointmentId) ||
+            (appointment.exists &&
+              (patientId === undefined ||
+                !/^[A-Za-z0-9_-]{1,128}$/.test(patientId))))
+        )
+          throw new DomainError(
+            'INVALID_VALUE',
+            'The reminder job identity is unreadable.'
+          );
         const gate = decideRetentionProjection(job, {
           appointment: appointment.exists ? recorded : undefined,
           patient:
@@ -545,12 +641,9 @@ export class OutboxProcessor {
           job.followUpSourceId !== undefined &&
           FOLLOW_UP_DECISION_JOB_STATUSES.has(job.appointmentStatus ?? '')
         ) {
-          const decision = await this.db
-            .collection(FOLLOW_UPS_COLLECTION)
-            .doc(job.followUpSourceId)
-            .get();
-          ({ projectionStatus, startsAt } = resolveFollowUpReminderProjection(
-            decision.exists ? decision.data() : undefined
+          ({ projectionStatus, startsAt } = await this.readFollowUpProjection(
+            job.followUpSourceId,
+            patientId
           ));
         }
         if (gate === 'remove') {
@@ -627,8 +720,12 @@ export class OutboxProcessor {
           // The patient may have been archived while the upsert was in flight;
           // the archive's own delete could already have run. Re-read and take
           // the event back so a late upsert never outlives the archive.
-          if (
-            action === 'upsert' &&
+          const reminderDecisionJob =
+            gate === 'proceed' &&
+            job.followUpSourceId !== undefined &&
+            FOLLOW_UP_DECISION_JOB_STATUSES.has(job.appointmentStatus ?? '');
+          const archivedDuringProjection =
+            (action === 'upsert' || reminderDecisionJob) &&
             patientId !== undefined &&
             decideRetentionProjection(
               {},
@@ -636,25 +733,68 @@ export class OutboxProcessor {
                 appointment: recorded,
                 patient: await this.readPatient(patientId)
               }
-            ) === 'remove'
+            ) === 'remove';
+          if (archivedDuringProjection) {
+            if (action === 'upsert')
+              await this.calendar.project(
+                {
+                  idempotencyKey: job.idempotencyKey,
+                  action: 'cancel',
+                  appointmentId: job.appointmentId,
+                  correlationId: job.correlationId,
+                  causationId: job.causationId,
+                  appointmentStatus: isFollowUpProjection
+                    ? 'follow_up_not_required'
+                    : 'deleted',
+                  startsAt: '',
+                  endsAt: '',
+                  colorId: CLINIC_EVENT_COLOR_ID,
+                  bookingKind
+                },
+                projectionOptions
+              );
+          } else if (
+            reminderDecisionJob &&
+            job.followUpSourceId !== undefined
           ) {
-            await this.calendar.project(
-              {
-                idempotencyKey: job.idempotencyKey,
-                action: 'cancel',
-                appointmentId: job.appointmentId,
-                correlationId: job.correlationId,
-                causationId: job.causationId,
-                appointmentStatus: isFollowUpProjection
-                  ? 'follow_up_not_required'
-                  : 'deleted',
-                startsAt: '',
-                endsAt: '',
-                colorId: CLINIC_EVENT_COLOR_ID,
-                bookingKind
-              },
-              projectionOptions
+            // A booking/release can commit while the provider call is in
+            // flight. Re-read the current entitlement before settling: an
+            // older upsert or cancellation must not win over the newer state.
+            const latest = await this.readFollowUpProjection(
+              job.followUpSourceId,
+              patientId
             );
+            if (
+              latest.projectionStatus !== projectionStatus ||
+              latest.startsAt !== startsAt
+            ) {
+              const latestAction =
+                latest.startsAt === ''
+                  ? 'cancel'
+                  : actionForStatus(latest.projectionStatus);
+              await this.calendar.project(
+                {
+                  idempotencyKey: job.idempotencyKey,
+                  action: latestAction,
+                  appointmentId: job.appointmentId,
+                  correlationId: job.correlationId,
+                  causationId: job.causationId,
+                  appointmentStatus:
+                    latestAction === 'cancel'
+                      ? 'follow_up_not_required'
+                      : latest.projectionStatus,
+                  startsAt: latest.startsAt,
+                  endsAt:
+                    latest.startsAt === ''
+                      ? ''
+                      : clinicEventEnd(latest.startsAt),
+                  colorId: CLINIC_EVENT_COLOR_ID,
+                  bookingKind,
+                  ...(title === undefined ? {} : { title })
+                },
+                projectionOptions
+              );
+            }
           }
         }
         outcome = { kind: 'succeeded' };

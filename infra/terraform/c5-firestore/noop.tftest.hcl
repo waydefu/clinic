@@ -131,6 +131,16 @@ run "named_sha_enables_native_firestore" {
     condition     = google_firestore_field.export_chunk_ttl.field == "purgeAt"
     error_message = "C5 export TTL must use the purgeAt field."
   }
+
+  assert {
+    condition     = google_firestore_field.return_session_ttl.collection == "return_sessions"
+    error_message = "C5 return-session TTL must target only return_sessions."
+  }
+
+  assert {
+    condition     = google_firestore_field.return_session_ttl.field == "purgeAt"
+    error_message = "C5 return-session TTL must use the purgeAt field."
+  }
 }
 
 run "oversized_project_id_is_rejected" {

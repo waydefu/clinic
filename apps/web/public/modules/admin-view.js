@@ -472,8 +472,19 @@ function queueEntry(state, appointment) {
   const decision = state.followUps.find(
     (item) => item.appointmentId === appointment.id
   );
-  if (appointment.status === 'completed' && decision?.status === 'required') {
-    if (decision.scheduledAppointmentId !== undefined) return undefined;
+  if (
+    !state.online &&
+    appointment.status === 'completed' &&
+    decision?.status === 'required' &&
+    decision.scheduledAppointmentId !== undefined
+  )
+    return undefined;
+  if (
+    appointment.status === 'completed' &&
+    decision?.status === 'required' &&
+    (!state.online || decision.current === true) &&
+    decision.scheduledAppointmentId === undefined
+  ) {
     const hasTarget = decision.dueDate && decision.dueTime;
     return {
       appointment,
@@ -856,12 +867,27 @@ export function renderFollowUps(state, editingIds = new Set()) {
       const decision = state.followUps.find(
         (item) => item.appointmentId === appointment.id
       );
+      const recordedBy =
+        decision === undefined
+          ? '尚未登錄'
+          : (state.workspace.accounts.find(
+              (account) =>
+                account.id ===
+                (decision.followUpRecordedBy ?? decision.decidedBy)
+            )?.label ??
+            (decision.followUpRecordedByRole === undefined
+              ? '合成帳號'
+              : roleLabel(decision.followUpRecordedByRole)));
+      const context = `<div data-client-form class="decision-card follow-up-decision-card" data-follow-up-form="${escapeHtml(appointment.id)}"><div class="follow-up-context"><span class="status-chip ${decision ? 'is-available' : 'is-reserved'}">${decision ? (decision.status === 'required' ? '依醫師指示需回診' : '依醫師指示目前無需回診') : '待登錄醫師指示'}</span><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong><span>${escapeHtml(appointment.itemLabel ?? '')}</span><span class="field-hint">回診決定者：醫師 · 資料登錄者：${escapeHtml(recordedBy)}</span></div>`;
+      const statusField = `<label class="follow-up-field follow-up-status">醫師指示<select name="status"><option value="required" ${decision?.status === 'required' ? 'selected' : ''}>依醫師指示需要回診</option><option value="not_required" ${decision?.status === 'not_required' ? 'selected' : ''}>依醫師指示目前無需回診</option></select></label>`;
+      if (state.online)
+        return `${context}<div class="follow-up-row follow-up-row-primary">${statusField}</div><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div>`;
       const tags = FOLLOW_UP_NOTE_TAGS.map(
         (tag) =>
           `<label class="tag-option"><input type="checkbox" name="tags" value="${escapeHtml(tag.id)}" ${decision?.tags?.includes(tag.id) ? 'checked' : ''} />${escapeHtml(tag.label)}</label>`
       ).join('');
       let managerField = '';
-      if (isWorkbenchCapabilityEnabled('CASE_MANAGEMENT')) {
+      if (!state.online && isWorkbenchCapabilityEnabled('CASE_MANAGEMENT')) {
         const assignment = state.caseAssignments.find(
           (item) =>
             item.appointmentId === appointment.id && item.status === 'active'
@@ -883,17 +909,6 @@ export function renderFollowUps(state, editingIds = new Set()) {
           ? `<label class="follow-up-field follow-up-manager">個管師<select name="managerId"><option value="">${assignment ? '維持目前指派' : '暫不指派'}</option>${managerOptions}</select><span class="field-hint">${assignment ? `目前個管師：${escapeHtml(managerLabel(state, assignment.managerId))}` : '可在此首次指派，後續改派限主管'}</span></label>`
           : `<div class="read-only-field follow-up-field follow-up-manager"><span>目前個管師</span><strong>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '尚未指派')}</strong></div>`;
       }
-      const recordedBy =
-        decision === undefined
-          ? '尚未登錄'
-          : (state.workspace.accounts.find(
-              (account) =>
-                account.id ===
-                (decision.followUpRecordedBy ?? decision.decidedBy)
-            )?.label ??
-            (decision.followUpRecordedByRole === undefined
-              ? '合成帳號'
-              : roleLabel(decision.followUpRecordedByRole)));
       // W4（業主 2026-07-27）：病歷號碼填在這裡。這是櫃台第一次真的拿得到號碼的
       // 時機——患者已經到診、病歷已經開出來了。號碼掛在**患者**身上（回診時是
       // 同一個），所以欄位的預設值讀的是患者紀錄，不是這一筆預約。
@@ -901,7 +916,7 @@ export function renderFollowUps(state, editingIds = new Set()) {
         state,
         appointment.patientId
       )?.medicalRecordNumber;
-      return `<div data-client-form class="decision-card follow-up-decision-card" data-follow-up-form="${escapeHtml(appointment.id)}"><div class="follow-up-context"><span class="status-chip ${decision ? 'is-available' : 'is-reserved'}">${decision ? (decision.status === 'required' ? '依醫師指示需回診' : '依醫師指示目前無需回診') : '待登錄醫師指示'}</span><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong><span>${escapeHtml(appointment.itemLabel ?? '')}</span><span class="field-hint">回診決定者：醫師 · 資料登錄者：${escapeHtml(recordedBy)}</span></div><div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">診所自編的號碼，可用它搜尋預約。沒有固定格式，照病歷上的填。</span></label><label class="follow-up-field follow-up-status">醫師指示<select name="status"><option value="required" ${decision?.status === 'required' ? 'selected' : ''}>依醫師指示需要回診</option><option value="not_required" ${decision?.status === 'not_required' ? 'selected' : ''}>依醫師指示目前無需回診</option></select></label></div><div class="follow-up-row follow-up-row-secondary">${managerField}<fieldset class="tag-picker follow-up-tags"><legend>回診項目（可複選）</legend>${tags}</fieldset><label class="follow-up-field follow-up-certificate">診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
+      return `${context}<div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">診所自編的號碼，可用它搜尋預約。沒有固定格式，照病歷上的填。</span></label>${statusField}</div><div class="follow-up-row follow-up-row-secondary">${managerField}<fieldset class="tag-picker follow-up-tags"><legend>回診項目（可複選）</legend>${tags}</fieldset><label class="follow-up-field follow-up-certificate">診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
     })
     .join('');
 }

@@ -40,9 +40,13 @@
 - 下載在一個交易內讀完全部檔塊、核對 SHA-256、再扣一次次數；讀取失敗不扣次數，
   兩個同時請求搶最後一次只會成功一個。
 - 狀態：`ready`／`exhausted`（3 次用完）／`expired`（超過 24 小時）／`revoked`／
-  `purged`（超過 7 天）。只有 `ready` 可以下載。
+  `purge_pending`（已達 7 天但尚未確認無檔塊）／
+  `purged`（已達期限且已確認主 Firestore 查無此匯出的檔塊）。只有 `ready` 可以下載。
 - 檔塊帶 `purgeAt`，Firestore TTL（`infra/terraform/c5-firestore`，隨批次部署套用）在 7 天後刪除；
   TTL 不是即時的，所以 API 在 `purgeAt` 之後也一律拒絕。
+  到期的列表、詳細與建立重播回應只查檔塊文件是否存在，不讀取 CSV；
+  尚有檔塊維持 `purge_pending`，讀取失敗不回報 `purged`。此證據只限主資料庫，
+  不證明 TTL 執行原因或備份清除；自動清除失敗的監控與告警仍須獨立驗證。
 - 撤銷在同一交易內刪除所有檔塊。
 - `bd_export_log` 只記匯出 ID、動作、操作人雜湊與時間，不記任何病患值。
 

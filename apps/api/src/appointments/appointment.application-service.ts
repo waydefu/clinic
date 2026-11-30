@@ -158,6 +158,12 @@ export function toBookingRequest(
 ): BookingRequest {
   // `serviceId` is always the first item; a lone item adds nothing to store.
   const all = [...new Set([command.serviceId, ...(command.serviceIds ?? [])])];
+  if (all.length > 5) {
+    throw new DomainError(
+      'INVALID_VALUE',
+      'At most five distinct services are allowed.'
+    );
+  }
   const itemIds = all.length > 1 ? all : undefined;
   return {
     appointmentId: context.appointmentId,
@@ -551,11 +557,54 @@ export class AppointmentApplicationService {
             records.map((record) => record.patientId)
           )
         : undefined;
+    // Read each displayed patient's current entitlement once, independently of
+    // the appointment list window. Historical decisions are not entitlements.
+    const followUpStates = new Map(
+      scope === 'clinic'
+        ? await Promise.all(
+            [
+              ...new Set(
+                records
+                  .filter((record) => record.followUp !== undefined)
+                  .map((record) => record.patientId)
+              )
+            ].map(
+              async (patientId) =>
+                [
+                  patientId,
+                  await this.patients?.readFollowUpState(patientId)
+                ] as const
+            )
+          )
+        : []
+    );
     const response = {
       appointments: records.flatMap((record) =>
         this.toListItem(record, scope === 'mine', window).map((item) => {
           const contact = contacts?.get(record.patientId);
-          return contact === undefined ? item : { ...item, patient: contact };
+          const state = followUpStates.get(record.patientId);
+          const current =
+            state?.required === true &&
+            state.sourceAppointmentId === record.appointmentId;
+          return {
+            ...item,
+            ...(contact === undefined ? {} : { patient: contact }),
+            ...(item.followUp === undefined
+              ? {}
+              : {
+                  followUp: {
+                    ...item.followUp,
+                    current,
+                    ...(current &&
+                    state.activeFollowUpAppointmentId !== undefined
+                      ? {
+                          scheduledAppointmentId:
+                            state.activeFollowUpAppointmentId
+                        }
+                      : {})
+                  }
+                })
+          };
         })
       )
     };
@@ -576,7 +625,10 @@ export class AppointmentApplicationService {
   public async lookupReturn(
     command: ReturnLookupRequest,
     ip: string,
-    limiter?: { assertLookupFailure(id: string, ip: string): Promise<void> }
+    limiter?: {
+      assertLookupAllowed(id: string, ip: string): Promise<void>;
+      assertLookupFailure(id: string, ip: string): Promise<void>;
+    }
   ): Promise<ReturnLookupResponse> {
     if (this.patients === undefined) {
       throw new DomainError(
@@ -584,6 +636,8 @@ export class AppointmentApplicationService {
         'The appointment does not exist.'
       );
     }
+    const identity = opaqueLookupIdentity(command.phone, command.birthDate);
+    await limiter?.assertLookupAllowed(identity, ip);
     const result = await this.patients.lookupReturn(
       command.phone,
       command.birthDate,
@@ -592,10 +646,7 @@ export class AppointmentApplicationService {
     );
     if (result === undefined) {
       if (limiter !== undefined) {
-        await limiter.assertLookupFailure(
-          opaqueLookupIdentity(command.phone, command.birthDate),
-          ip
-        );
+        await limiter.assertLookupFailure(identity, ip);
       }
       throw new DomainError(
         'APPOINTMENT_NOT_FOUND',

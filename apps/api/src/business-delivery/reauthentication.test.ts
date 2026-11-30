@@ -12,7 +12,7 @@ function token(overrides: Partial<Record<string, unknown>> = {}) {
     uid: 'staff_uid_01',
     email_verified: true,
     auth_time: NOW_SECONDS - 60,
-    firebase: { sign_in_second_factor: 'totp' },
+    firebase: { sign_in_provider: 'google.com', sign_in_second_factor: 'totp' },
     ...overrides
   } as unknown as DecodedIdToken;
 }
@@ -104,6 +104,28 @@ describe('FreshReauthenticationVerifier', () => {
       instance.assertFresh({ ...input, idToken })
     ).rejects.toBeInstanceOf(AuthenticationRequiredError);
   });
+
+  it.each([
+    { sign_in_provider: 'password', sign_in_second_factor: 'totp' },
+    { sign_in_provider: 'custom', sign_in_second_factor: 'totp' },
+    { sign_in_provider: 'GOOGLE.COM', sign_in_second_factor: 'totp' },
+    { sign_in_provider: 123, sign_in_second_factor: 'totp' },
+    { sign_in_second_factor: 'totp' },
+    undefined,
+    null,
+    [],
+    'invalid-claims'
+  ])(
+    'denies a fresh same-user proof without exact Google + TOTP claims (%j)',
+    async (firebase) => {
+      const { instance, calls } = verifier(token({ firebase }));
+      await expect(instance.assertFresh(input)).rejects.toMatchObject({
+        name: 'AuthenticationRequiredError',
+        message: 'Authentication is required.'
+      });
+      expect(calls).toEqual([{ idToken: input.idToken, checkRevoked: true }]);
+    }
+  );
 
   it('rejects a revoked or invalid token', async () => {
     const { instance } = verifier(new Error('auth/id-token-revoked'));

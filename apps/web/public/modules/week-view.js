@@ -124,18 +124,36 @@ export function initialWeekStart(state, prior) {
   return weekStartOf(taipeiDate(earliest));
 }
 
-/** 某一天的營業時段。`extra_open` 例外自帶 intervals，優先於每週排班。 */
+/** 某一天的營業時段。`extra_open` 例外自帶 intervals，併入每週排班。 */
 function openIntervals(schedule, dateText) {
   const exception = schedule.dateExceptions.find(
     (entry) => entry.date === dateText
   );
   if (exception?.kind === 'closed') return [];
-  if (exception?.kind === 'extra_open') return exception.intervals ?? [];
   const sunday0 = new Date(`${dateText}T12:00:00Z`).getUTCDay();
-  return (
+  const weekly =
     schedule.weeklyAvailability.find((entry) => entry.weekday === sunday0)
-      ?.intervals ?? []
+      ?.intervals ?? [];
+  // 與 packages/domain/src/schedule.ts effectiveIntervals 同為「併入」；伺服器
+  // 不接受重疊，這裡仍把重疊或相接的區間合併，避免重複顯示。
+  const combined = [
+    ...weekly,
+    ...(exception?.kind === 'extra_open' ? (exception.intervals ?? []) : [])
+  ].sort((left, right) =>
+    left.startLocalTime.localeCompare(right.startLocalTime)
   );
+  const merged = [];
+  for (const interval of combined) {
+    const last = merged.at(-1);
+    if (last === undefined || interval.startLocalTime > last.endLocalTime)
+      merged.push(interval);
+    else if (interval.endLocalTime > last.endLocalTime)
+      merged[merged.length - 1] = {
+        ...last,
+        endLocalTime: interval.endLocalTime
+      };
+  }
+  return merged;
 }
 
 /**

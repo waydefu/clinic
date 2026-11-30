@@ -4,10 +4,17 @@ import {
   assertUtcTimestamp,
   DomainError,
   renderBusinessExportCsvFile,
+  resolveApprovedBusinessDeliveryPolicy,
+  taipeiDateRange,
   toBusinessExportRow,
   type ApprovedBusinessDeliveryPolicy
 } from '@beauessence/domain';
-import type { BusinessExportJob } from '@beauessence/contracts';
+import {
+  IdempotencyKeySchema,
+  LocalDateSchema,
+  type BusinessExportJob
+} from '@beauessence/contracts';
+import { z } from 'zod';
 import {
   Timestamp,
   type Firestore,
@@ -33,40 +40,63 @@ const MAX_CHUNKS = 20;
 const MAX_EXPORT_APPOINTMENTS = 5000;
 const HOUR_MS = 3_600_000;
 
-interface StoredExportJob {
-  readonly schemaVersion: 1;
-  readonly exportId: string;
-  readonly format: 'csv';
-  readonly from: string;
-  readonly to: string;
-  readonly rowCount: number;
-  readonly byteLength: number;
-  readonly sha256: string;
-  readonly chunkCount: number;
-  readonly createdAt: string;
-  readonly createdByRef: string;
-  readonly downloadExpiresAt: string;
-  readonly maxDownloads: number;
-  readonly downloadCount: number;
-  readonly purgeAt: Timestamp;
-  readonly revokedAt: string | null;
-  readonly idempotencyKey: string;
-  readonly requestHash: string;
-  readonly revokeIdempotencyKey?: string;
-  readonly policyVersion: string;
-}
+// Decode only the existing version-one writer's fields; unknown historical
+// fields are not used and do not change admission. Never allocate chunks or
+// spend a download from unvalidated persisted metadata.
+const sha256Schema = z.string().regex(/^[a-f0-9]{64}$/);
+const storedExportJobSchema = z.object({
+  schemaVersion: z.literal(1),
+  exportId: z.string().regex(/^exp_[a-f0-9]{40}$/),
+  format: z.literal('csv'),
+  from: LocalDateSchema,
+  to: LocalDateSchema,
+  rowCount: z.number().int().min(0).max(MAX_EXPORT_APPOINTMENTS),
+  byteLength: z.number().int().min(0),
+  sha256: sha256Schema,
+  chunkCount: z.number().int().min(1).max(MAX_CHUNKS),
+  createdAt: z.string(),
+  createdByRef: sha256Schema,
+  downloadExpiresAt: z.string(),
+  maxDownloads: z.number().int().min(1),
+  downloadCount: z.number().int().min(0),
+  purgeAt: z.instanceof(Timestamp),
+  revokedAt: z.string().nullable(),
+  idempotencyKey: IdempotencyKeySchema,
+  requestHash: sha256Schema,
+  revokeIdempotencyKey: IdempotencyKeySchema.optional(),
+  policyVersion: z.string()
+});
+type StoredExportJob = z.infer<typeof storedExportJobSchema>;
 
-function versionOneJob(data: unknown): StoredExportJob {
+export function decodeStoredExportJob(
+  data: unknown,
+  documentId: string
+): StoredExportJob {
+  const parsed = storedExportJobSchema.safeParse(data);
+  if (!parsed.success) throw new ConflictError();
+  const job = parsed.data;
+  if (job.exportId !== documentId) throw new ConflictError();
+
+  // The recorded policy, not today's configuration, defines this export.
+  const policy = resolveApprovedBusinessDeliveryPolicy(
+    job.policyVersion,
+    'internal_synthetic'
+  ).export;
+  taipeiDateRange({ from: job.from, to: job.to, maxDays: policy.maxRangeDays });
+  assertUtcTimestamp(job.createdAt, 'createdAt');
+  assertUtcTimestamp(job.downloadExpiresAt, 'downloadExpiresAt');
+  if (job.revokedAt !== null) assertUtcTimestamp(job.revokedAt, 'revokedAt');
+  const createdAt = Date.parse(job.createdAt);
   if (
-    typeof data !== 'object' ||
-    data === null ||
-    !('schemaVersion' in data) ||
-    data.schemaVersion !== 1
-  ) {
+    job.maxDownloads !== policy.maxDownloads ||
+    job.downloadCount > job.maxDownloads ||
+    Date.parse(job.downloadExpiresAt) !==
+      createdAt + policy.downloadWindowHours * HOUR_MS ||
+    job.purgeAt.toMillis() !==
+      createdAt + policy.fileRetentionDays * 24 * HOUR_MS
+  )
     throw new ConflictError();
-  }
-  // shortcut: version gate only; replace the cast when E4-15 field decoding is completed.
-  return data as StoredExportJob;
+  return job;
 }
 
 export interface CreateExportCommand {
@@ -108,12 +138,14 @@ function stringField(
 
 export function exportStatus(
   job: StoredExportJob,
-  now: string
+  now: string,
+  chunksVerifiedAbsent = false
 ): BusinessExportJob['status'] {
   if (job.revokedAt !== null) return 'revoked';
   assertUtcTimestamp(now, 'now');
   const nowMs = Date.parse(now);
-  if (nowMs >= job.purgeAt.toMillis()) return 'purged';
+  if (nowMs >= job.purgeAt.toMillis())
+    return chunksVerifiedAbsent ? 'purged' : 'purge_pending';
   assertUtcTimestamp(job.downloadExpiresAt, 'downloadExpiresAt');
   if (nowMs >= Date.parse(job.downloadExpiresAt)) return 'expired';
   if (job.downloadCount >= job.maxDownloads) return 'exhausted';
@@ -123,11 +155,12 @@ export function exportStatus(
 function view(
   job: StoredExportJob,
   now: string,
-  replayed?: boolean
+  replayed?: boolean,
+  chunksVerifiedAbsent = false
 ): BusinessExportJob {
   return {
     exportId: job.exportId,
-    status: exportStatus(job, now),
+    status: exportStatus(job, now, chunksVerifiedAbsent),
     format: job.format,
     from: job.from,
     to: job.to,
@@ -170,9 +203,9 @@ export class FirestoreBusinessExportRepository {
     return this.db.runTransaction(async (transaction) => {
       const existing = await transaction.get(jobRef);
       if (existing.exists) {
-        const stored = versionOneJob(existing.data());
+        const stored = decodeStoredExportJob(existing.data(), existing.id);
         if (stored.requestHash !== requestHash) throw new ConflictError();
-        return view(stored, command.now, true);
+        return this.verifiedView(stored, command.now, true, transaction);
       }
 
       const appointments = await transaction.get(appointmentsQuery);
@@ -312,8 +345,13 @@ export class FirestoreBusinessExportRepository {
       .orderBy('createdAt', 'desc')
       .limit(limit)
       .get();
-    return snapshot.docs.map((document) =>
-      view(versionOneJob(document.data()), now)
+    return Promise.all(
+      snapshot.docs.map((document) =>
+        this.verifiedView(
+          decodeStoredExportJob(document.data(), document.id),
+          now
+        )
+      )
     );
   }
 
@@ -326,7 +364,10 @@ export class FirestoreBusinessExportRepository {
       .doc(exportId)
       .get();
     return snapshot.exists
-      ? view(versionOneJob(snapshot.data()), now)
+      ? this.verifiedView(
+          decodeStoredExportJob(snapshot.data(), snapshot.id),
+          now
+        )
       : undefined;
   }
 
@@ -344,18 +385,34 @@ export class FirestoreBusinessExportRepository {
     return this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(jobRef);
       if (!snapshot.exists) return undefined;
-      const job = versionOneJob(snapshot.data());
+      const job = decodeStoredExportJob(snapshot.data(), snapshot.id);
       if (exportStatus(job, now) !== 'ready') throw new ConflictError();
+      const ids = chunkIds(exportId, job.chunkCount);
       const chunks = await transaction.getAll(
-        ...chunkIds(exportId, job.chunkCount).map((id) =>
+        ...ids.map((id) =>
           this.db.collection(EXPORT_COLLECTIONS.chunks).doc(id)
         )
       );
-      if (chunks.some((chunk) => !chunk.exists)) throw new ConflictError();
+      if (chunks.length !== ids.length || chunks.some((chunk) => !chunk.exists))
+        throw new ConflictError();
       const content = chunks
-        .map((chunk) => String(chunk.data()?.['content'] ?? ''))
+        .map((chunk, index) => {
+          const data = chunk.data();
+          const value: unknown = data?.['content'];
+          if (
+            chunk.id !== ids[index] ||
+            data?.['exportId'] !== job.exportId ||
+            data['index'] !== index ||
+            typeof value !== 'string'
+          )
+            throw new ConflictError();
+          return value;
+        })
         .join('');
-      if (sha256(content) !== job.sha256) {
+      if (
+        Buffer.byteLength(content, 'utf8') !== job.byteLength ||
+        sha256(content) !== job.sha256
+      ) {
         throw new Error('Export content does not match its recorded hash.');
       }
       const next = { ...job, downloadCount: job.downloadCount + 1 };
@@ -376,7 +433,7 @@ export class FirestoreBusinessExportRepository {
     return this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(jobRef);
       if (!snapshot.exists) return undefined;
-      const job = versionOneJob(snapshot.data());
+      const job = decodeStoredExportJob(snapshot.data(), snapshot.id);
       if (job.revokedAt !== null) {
         if (job.revokeIdempotencyKey !== idempotencyKey)
           throw new ConflictError();
@@ -399,6 +456,44 @@ export class FirestoreBusinessExportRepository {
       this.appendLog(transaction, exportId, 'revoked', actorRef, now);
       return view(next, now, false);
     });
+  }
+
+  /** Elapsed time is not evidence of TTL completion. Check only document
+   * existence in the live chunk collection, never load the expired CSV.
+   * This does not prove deletion from backups or establish who deleted it.
+   */
+  private async verifiedView(
+    job: StoredExportJob,
+    now: string,
+    replayed?: boolean,
+    transaction?: Transaction
+  ): Promise<BusinessExportJob> {
+    if (exportStatus(job, now) !== 'purge_pending')
+      return view(job, now, replayed);
+    // A damaged exportId field must not hide a surviving chunk at a
+    // deterministic writer path. Read only one metadata field, not content.
+    const collection = this.db.collection(EXPORT_COLLECTIONS.chunks);
+    const refs = chunkIds(job.exportId, job.chunkCount).map((id) =>
+      collection.doc(id)
+    );
+    const options = { fieldMask: ['exportId'] };
+    const expected =
+      transaction === undefined
+        ? await this.db.getAll(...refs, options)
+        : await transaction.getAll(...refs, options);
+    if (expected.length !== refs.length) throw new ConflictError();
+    if (expected.some((chunk) => chunk.exists)) return view(job, now, replayed);
+
+    // Also reject linked extras beyond the recorded deterministic paths.
+    const query = collection
+      .where('exportId', '==', job.exportId)
+      .limit(1)
+      .select();
+    const snapshot =
+      transaction === undefined
+        ? await query.get()
+        : await transaction.get(query);
+    return view(job, now, replayed, snapshot.empty);
   }
 
   private appendLog(

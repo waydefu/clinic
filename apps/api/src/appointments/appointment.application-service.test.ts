@@ -1324,6 +1324,7 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
         { phone: '0912000001', birthDate: '--01-15' },
         '198.51.100.10',
         {
+          assertLookupAllowed: () => Promise.resolve(),
           assertLookupFailure: (id, ip) => {
             failures.push(`${id}:${ip}`);
             return Promise.resolve();
@@ -2218,6 +2219,59 @@ describe('AppointmentApplicationService list reads only the rows it will return'
     // The page is 50 rows; the directory is asked for one more to know
     // whether the page was cut.
     expect(listClinic).toHaveBeenCalledWith(51, WINDOW, undefined);
+  });
+
+  it('labels only the authoritative follow-up source as current on the staff list', async () => {
+    const patientId = 'patient_opaque_lineage';
+    const patients = new InMemoryPatientDirectory();
+    for (const [index, appointmentId] of [
+      'old_source',
+      'current_source'
+    ].entries()) {
+      patients.appointments.push({
+        appointmentId,
+        patientId,
+        slotId: `slot_${index}`,
+        bookingKind: 'initial',
+        status: 'completed',
+        startsAt: `2026-07-2${index}T04:00:00.000Z`,
+        followUp: { decision: 'required', dueAt: null }
+      });
+    }
+    patients.appointments.push({
+      appointmentId: 'scheduled_follow_up',
+      patientId,
+      slotId: 'slot_3',
+      bookingKind: 'follow_up',
+      status: 'confirmed',
+      startsAt: '2026-07-25T04:15:00.000Z'
+    });
+    patients.followUp.set(patientId, {
+      required: true,
+      sourceAppointmentId: 'current_source',
+      activeFollowUpAppointmentId: 'scheduled_follow_up'
+    });
+    const { service } = createBoundService(patients);
+    const clinic = await service.list('clinic', STAFF);
+    expect(clinic.appointments[0]?.followUp).toEqual({
+      decision: 'required',
+      dueAt: null,
+      current: false
+    });
+    expect(clinic.appointments[1]?.followUp).toEqual({
+      decision: 'required',
+      dueAt: null,
+      current: true,
+      scheduledAppointmentId: 'scheduled_follow_up'
+    });
+    const mine = await service.list('mine', {
+      actorId: patientId,
+      actorRole: 'patient',
+      verifiedPatientId: patientId
+    });
+    expect(mine.appointments.every((item) => item.followUp === undefined)).toBe(
+      true
+    );
   });
 
   it('passes the same window to the patient list query', async () => {
