@@ -6,6 +6,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
+import { isDirectRun } from './direct-run.mjs';
+
 // 產生 **CycloneDX 1.6** 的 SBOM，並對授權政策把關。
 //
 // 這取代先前 CI 的 `pnpm list --json > dependency-inventory.json`：那份清單只有
@@ -489,6 +491,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   await main();
 }

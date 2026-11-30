@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import {
   FORBIDDEN_STAGING_PROJECT,
   isIsolatedC1ProjectId,
@@ -143,13 +143,7 @@ export function runInternalTestMonitoringCli({
   }
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = runInternalTestMonitoringCli({
     argv: process.argv.slice(2),
     stdout: process.stdout,

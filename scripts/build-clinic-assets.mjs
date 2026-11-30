@@ -5,6 +5,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
+import { isDirectRun } from './direct-run.mjs';
+
 // 診所官網素材產生器。
 //
 // 來源是從官網取回的原始 PNG／JPG（`apps/web/clinic-source/`，不會出貨）。這個
@@ -643,6 +645,6 @@ export async function main() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   await main();
 }

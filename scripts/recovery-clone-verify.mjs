@@ -1,8 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
+import { isDirectRun } from './direct-run.mjs';
 import { isUtcIsoTimestamp } from '../apps/web/public/vendor/domain/timestamp.js';
 
 import { isIsolatedC1ProjectId } from './isolated-c1-project-id.mjs';
@@ -342,8 +342,7 @@ export function recoveryFailureReport(error, now = () => new Date()) {
   };
 }
 
-const invokedPath = process.argv[1] ? pathToFileURL(process.argv[1]).href : '';
-if (import.meta.url === invokedPath) {
+if (isDirectRun(import.meta.url)) {
   try {
     const report = await runRecoveryCloneVerifier();
     process.stdout.write(`${JSON.stringify(report, null, 2)}\n`);

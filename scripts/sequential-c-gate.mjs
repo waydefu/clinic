@@ -1,8 +1,9 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import {
   evaluateC1Smoke,
   loadC0EngineeringRecs
@@ -465,13 +466,7 @@ function readJsonIfPresent(path) {
   return JSON.parse(readFileSync(path, 'utf8'));
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const args = parseArgs(process.argv.slice(2));
   const gateValue = JSON.parse(readFileSync(args.gateStatusPath, 'utf8'));
   const sources = loadLiveSources();

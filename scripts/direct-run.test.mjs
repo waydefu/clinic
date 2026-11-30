@@ -36,6 +36,27 @@ describe('isDirectRun', () => {
     expect(isDirectRun(url, '')).toBe(false);
   });
 
+  it('lets the E2E group CLI resolve a relative entry path', () => {
+    const cli = join('scripts', 'e2e-groups.mjs');
+    const moduleUrl = new URL('./e2e-groups.mjs', import.meta.url).href;
+    const run = (entry) =>
+      execFileSync(
+        process.execPath,
+        [
+          '--input-type=module',
+          '--eval',
+          'process.argv.splice(1, 0, ' +
+            JSON.stringify(entry) +
+            ', "--files", "ui"); await import(' +
+            JSON.stringify(moduleUrl) +
+            ');'
+        ],
+        { encoding: 'utf8' }
+      );
+    expect(run(cli)).toMatch(/tests\/e2e\/.*\.spec\.ts/);
+    expect(run(join('scripts', 'importer.mjs'))).toBe('');
+  });
+
   it('runs the main block only when started directly (real node process)', () => {
     const folder = join(base, 'run folder 診所');
     mkdirSync(folder);

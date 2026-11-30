@@ -3,6 +3,8 @@ import { access, readFile, readdir } from 'node:fs/promises';
 import { dirname, join, posix, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
+
+import { isDirectRun } from './direct-run.mjs';
 import {
   cssAssetReferences,
   resolveCssReference
@@ -658,6 +660,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   await main();
 }
