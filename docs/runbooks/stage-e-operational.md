@@ -318,8 +318,8 @@ label 以外的 PII。
 
 **Detection.** metric `return_lookup_rate_limited`；weekday summary。
 
-**Immediate containment.** 維持 5 次／15 分失敗、15 分 lock、generic miss。
-不要改成「帳號不存在」枚舉。
+**Immediate containment.** 維持 generic miss 與[回診限流契約](../architecture/api-v1-contract.md#internal-test-return-lookup-rate-limits)的三道門檻。來源每分鐘 60 次，同一身分與來源 15 分鐘內 5 次失敗並鎖 15 分鐘，同一身分跨來源 15 分鐘內 10 次失敗。
+交易重試耗盡的 503 按 durable store 異常處理。
 
 **Diagnosis.** 單一 IP／actor 掃描 phone+DOB。
 

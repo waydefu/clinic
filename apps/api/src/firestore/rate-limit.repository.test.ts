@@ -2,6 +2,8 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { RATE_LIMIT_POLICIES } from '@beauessence/domain';
 import { Timestamp } from 'firebase-admin/firestore';
+import { mapErrorToApiResponse } from '../platform/errors/api-error.js';
+import { WpB2RateLimiter } from '../platform/runtime/wp-b2-rate-limiter.js';
 import {
   planDurableRateLimit,
   type DurableRateLimitRecord
@@ -13,6 +15,7 @@ import { FirestoreDurableRateLimitStore } from './rate-limit.repository.js';
 function database() {
   const rows = new Map<string, Record<string, unknown>>();
   let queue = Promise.resolve();
+  let abortNextCommit = false;
   const db = {
     collection: () => ({ doc: (id: string) => ({ id }) }),
     runTransaction: <T>(work: (tx: unknown) => Promise<T>): Promise<T> => {
@@ -31,6 +34,10 @@ function database() {
             pending.set(ref.id, data);
           }
         });
+        if (abortNextCommit) {
+          abortNextCommit = false;
+          throw new Error('synthetic Firestore ABORTED');
+        }
         for (const [id, row] of pending) rows.set(id, row);
         return value;
       });
@@ -41,7 +48,14 @@ function database() {
       return result;
     }
   };
-  return { rows, db, store: new FirestoreDurableRateLimitStore(db as never) };
+  return {
+    rows,
+    db,
+    store: new FirestoreDurableRateLimitStore(db as never),
+    abortNextCommit: () => {
+      abortNextCommit = true;
+    }
+  };
 }
 const policy = RATE_LIMIT_POLICIES.lookup_or_auth_failure;
 const NOW = 1_790_812_800_000;
@@ -166,6 +180,35 @@ describe('durable full-key quota and conservative legacy cutover', () => {
     expect(rows.get(hashed(alias))?.count).toBe(1);
   });
 
+  it('returns 503 for exhausted contention and 429 only for an exhausted quota', async () => {
+    const { store, rows, abortNextCommit } = database();
+    const key = 'lookup:synthetic:192.0.2.1';
+    const id = hashed(policy.name + ':' + key);
+    // A new limiter models independent instances sharing the Firestore bucket.
+    const consume = () =>
+      new WpB2RateLimiter(store, { now: () => NOW }).assertPolicy(
+        policy.name,
+        key
+      );
+    const response = (error: unknown) =>
+      mapErrorToApiResponse(error, 'synthetic-contention');
+
+    for (let n = 1; n < policy.limit; n++) await consume();
+    abortNextCommit();
+    await expect(consume().catch(response)).resolves.toMatchObject({
+      status: 503,
+      headers: {},
+      body: { error: { code: 'SERVICE_UNAVAILABLE' } }
+    });
+    expect(rows.get(id)?.['count']).toBe(policy.limit - 1);
+    await expect(consume()).resolves.toBeUndefined();
+    await expect(consume().catch(response)).resolves.toMatchObject({
+      status: 429,
+      headers: { 'Retry-After': String(policy.lockMs / 1000) },
+      body: { error: { code: 'RATE_LIMITED' } }
+    });
+  });
+
   it('serializes competing consumers without exceeding quota and survives restart', async () => {
     const { store, db } = database();
     const results = await Promise.all(
@@ -235,6 +278,32 @@ describe('rate limiter documents carry a typed purgeAt (B-04)', () => {
       await expect(
         store.consume('opaque:ttl-timing', policy, NOW + offset)
       ).resolves.toEqual(expected.result);
+    }
+  });
+
+  it('allows the same new window whether an eligible row was purged or retained', async () => {
+    const { store, rows } = database();
+    const keys = ['opaque:ttl-purged', 'opaque:ttl-retained'];
+    const expiry = NOW + policy.limit - 1 + policy.lockMs;
+    for (const key of keys) {
+      for (let n = 0; n < policy.limit; n++)
+        await store.consume(key, policy, NOW + n);
+      const purgeAt = rows.get(hashed(key))?.['purgeAt'] as Timestamp;
+      expect(purgeAt.toMillis()).toBe(expiry);
+      expect((await store.consume(key, policy, expiry - 1)).allowed).toBe(
+        false
+      );
+    }
+
+    rows.delete(hashed(keys[0]));
+    for (const key of keys) {
+      await expect(store.consume(key, policy, expiry)).resolves.toEqual({
+        allowed: true
+      });
+      expect(rows.get(hashed(key))).toMatchObject({
+        count: 1,
+        windowStartMs: expiry
+      });
     }
   });
 
