@@ -238,7 +238,7 @@ describe('BusinessRetentionApplicationService authorization', () => {
     async (role) => {
       const { service, repository } = setup();
       await expect(
-        service.searchPatients({ q: 'synthetic' }, staff(role))
+        service.searchPatients({ q: '陳雅婷' }, staff(role))
       ).rejects.toBeInstanceOf(AuthorizationDeniedError);
       await expect(service.identityReviews(staff(role))).rejects.toBeInstanceOf(
         AuthorizationDeniedError
@@ -250,9 +250,9 @@ describe('BusinessRetentionApplicationService authorization', () => {
 
   it('lets a manager search, rejecting an empty or over-long query first', async () => {
     const { service, repository } = setup();
-    await service.searchPatients({ q: 'synthetic' }, staff(MANAGER));
+    await service.searchPatients({ q: '陳雅婷' }, staff(MANAGER));
     expect(repository.searchPatients).toHaveBeenCalledWith({
-      query: 'synthetic',
+      query: '陳雅婷',
       actorRef: expect.stringMatching(/^[a-f0-9]{64}$/),
       now: NOW
     });
@@ -262,7 +262,7 @@ describe('BusinessRetentionApplicationService authorization', () => {
       undefined,
       { q: 'x'.repeat(31) },
       'synthetic',
-      { q: 'synthetic', extra: true }
+      { q: '陳雅婷', extra: true }
     ]) {
       await expect(
         service.searchPatients(bad, staff(MANAGER))

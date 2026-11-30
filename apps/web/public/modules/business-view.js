@@ -25,7 +25,7 @@ const EXPORT_STATUS_LABELS = Object.freeze({
   expired: '已到期',
   revoked: '已撤銷',
   purge_pending: '檔案已到清除期限，尚未確認清除',
-  purged: '已確認主資料庫無檔案分塊'
+  purged: '檔案已清除'
 });
 const MILESTONE_STATUS_LABELS = Object.freeze({
   not_started: '尚未開始',

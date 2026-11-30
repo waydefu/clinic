@@ -729,7 +729,7 @@ function renderConfirmation() {
     return;
   }
   elements['booking-confirmation-summary'].textContent =
-    `${CLINIC.name} · ${BOOKING_KIND_LABELS[selectedBookingType]} · ${selectedService()?.label ?? ''} · ${formatFullDate(slot.startsAt)} ${formatTime(slot.startsAt)}（Asia/Taipei）`;
+    `${CLINIC.name} · ${BOOKING_KIND_LABELS[selectedBookingType]} · ${selectedService()?.label ?? ''} · ${formatFullDate(slot.startsAt)} ${formatTime(slot.startsAt)}（台北時間）`;
   updateSubmitState();
 }
 
@@ -1448,7 +1448,7 @@ function renderManagedAppointments() {
           eligibility.allowed && !canManage
             ? `<p>目前沒有可用的線上身分確認，取消或改期請<a href="${escapeHtml(CLINIC.phoneHref)}">來電診所 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
             : eligibility.allowed
-              ? `<button class="button button-primary" type="button" data-managed-cancel="${escapeHtml(appointment.id)}" ${pending && 'disabled'}>取消這筆預約</button>`
+              ? `<button class="button button-primary" type="button" data-managed-cancel="${escapeHtml(appointment.id)}" ${pending ? 'disabled' : ''}>取消這筆預約</button>`
               : ['phone_required', 'time_unavailable'].includes(
                     eligibility.code
                   )
@@ -1460,14 +1460,14 @@ function renderManagedAppointments() {
             : [];
         const rescheduleAction =
           eligibility.allowed && targets.length > 0
-            ? `<div class="booking-lookup-reschedule"><label>改期時段<select name="targetSlotId" data-managed-reschedule-slot="${escapeHtml(appointment.id)}" ${pending && 'disabled'}><option value="">請選擇新時段</option>${targets
+            ? `<div class="booking-lookup-reschedule"><label>改期時段<select name="targetSlotId" data-managed-reschedule-slot="${escapeHtml(appointment.id)}" ${pending ? 'disabled' : ''}><option value="">請選擇新時段</option>${targets
                 .map(
                   (slot) =>
                     `<option value="${escapeHtml(slot.id)}">${escapeHtml(formatFullDate(slot.startsAt))} ${escapeHtml(formatTime(slot.startsAt))}</option>`
                 )
                 .join(
                   ''
-                )}</select></label><button class="button button-secondary" type="button" data-managed-reschedule="${escapeHtml(appointment.id)}" ${pending && 'disabled'}>改期</button></div>`
+                )}</select></label><button class="button button-secondary" type="button" data-managed-reschedule="${escapeHtml(appointment.id)}" ${pending ? 'disabled' : ''}>改期</button></div>`
             : '';
         return `<article class="booking-lookup-card"><div class="booking-lookup-card-heading"><strong>${escapeHtml(formatFullDate(appointment.startsAt))} ${escapeHtml(formatTime(appointment.startsAt))}</strong><span class="status-chip status-${escapeHtml(appointment.status)}">${escapeHtml(status)}</span></div><span>${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')} · ${escapeHtml(appointment.itemLabel)}</span><span class="code">預約末碼 ${escapeHtml(appointment.id.slice(-4))}</span>${rescheduleAction}${cancelAction}</article>`;
       })
