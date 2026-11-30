@@ -68,7 +68,10 @@ const storedExportJobSchema = z.object({
 });
 type StoredExportJob = z.infer<typeof storedExportJobSchema>;
 
-function versionOneJob(data: unknown, documentId: string): StoredExportJob {
+export function decodeStoredExportJob(
+  data: unknown,
+  documentId: string
+): StoredExportJob {
   const parsed = storedExportJobSchema.safeParse(data);
   if (!parsed.success) throw new ConflictError();
   const job = parsed.data;
@@ -200,7 +203,7 @@ export class FirestoreBusinessExportRepository {
     return this.db.runTransaction(async (transaction) => {
       const existing = await transaction.get(jobRef);
       if (existing.exists) {
-        const stored = versionOneJob(existing.data(), existing.id);
+        const stored = decodeStoredExportJob(existing.data(), existing.id);
         if (stored.requestHash !== requestHash) throw new ConflictError();
         return this.verifiedView(stored, command.now, true, transaction);
       }
@@ -344,7 +347,10 @@ export class FirestoreBusinessExportRepository {
       .get();
     return Promise.all(
       snapshot.docs.map((document) =>
-        this.verifiedView(versionOneJob(document.data(), document.id), now)
+        this.verifiedView(
+          decodeStoredExportJob(document.data(), document.id),
+          now
+        )
       )
     );
   }
@@ -358,7 +364,10 @@ export class FirestoreBusinessExportRepository {
       .doc(exportId)
       .get();
     return snapshot.exists
-      ? this.verifiedView(versionOneJob(snapshot.data(), snapshot.id), now)
+      ? this.verifiedView(
+          decodeStoredExportJob(snapshot.data(), snapshot.id),
+          now
+        )
       : undefined;
   }
 
@@ -376,7 +385,7 @@ export class FirestoreBusinessExportRepository {
     return this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(jobRef);
       if (!snapshot.exists) return undefined;
-      const job = versionOneJob(snapshot.data(), snapshot.id);
+      const job = decodeStoredExportJob(snapshot.data(), snapshot.id);
       if (exportStatus(job, now) !== 'ready') throw new ConflictError();
       const ids = chunkIds(exportId, job.chunkCount);
       const chunks = await transaction.getAll(
@@ -424,7 +433,7 @@ export class FirestoreBusinessExportRepository {
     return this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(jobRef);
       if (!snapshot.exists) return undefined;
-      const job = versionOneJob(snapshot.data(), snapshot.id);
+      const job = decodeStoredExportJob(snapshot.data(), snapshot.id);
       if (job.revokedAt !== null) {
         if (job.revokeIdempotencyKey !== idempotencyKey)
           throw new ConflictError();

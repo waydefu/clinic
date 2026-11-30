@@ -34,9 +34,20 @@ function stageFM11Schedule() {
 }
 
 let returnContextGeneration = 0;
+// Return-session retry keys are memory-only and exist only for the current
+// identity context. Do not put the credential itself into fingerprints.
+let returnHeldKeys = new Map();
+let returnHeldKeySession;
+
+function resetReturnHeldKeys() {
+  returnHeldKeys.clear();
+  returnHeldKeys = new Map();
+  returnHeldKeySession = undefined;
+}
 
 export function clearInternalTestReturnSession() {
   returnContextGeneration += 1;
+  resetReturnHeldKeys();
   globalThis.sessionStorage?.removeItem('itrs');
 }
 
@@ -153,14 +164,38 @@ function idempotencyKey() {
 // shortcut: 只記在本頁記憶體 5 分鐘；重新整理頁面後就是新請求。
 const heldKeys = new Map();
 
-function stickyKey({ method, url, body }) {
+function heldKeysFor(returnSession) {
+  if (typeof returnSession !== 'string' || returnSession === '')
+    return heldKeys;
+  if (returnHeldKeySession !== returnSession) {
+    resetReturnHeldKeys();
+    returnHeldKeySession = returnSession;
+  }
+  return returnHeldKeys;
+}
+
+function stickyKey({ method, url, body }, returnSession) {
   const key = body?.idempotencyKey;
   if (method !== 'POST' || !key || key === STAGE_F_SCHEDULE_IDEMPOTENCY) return;
+  // Scope only actual return-authenticated requests. Anonymous intake clears
+  // the previous return context on every attempt; its retry key must survive.
+  const keys = heldKeysFor(returnSession);
   const fp = JSON.stringify([url, { ...body, idempotencyKey: 0 }]);
-  const held = heldKeys.get(fp);
-  if (held && Date.now() - held.at < 3e5) body.idempotencyKey = held.key;
-  else heldKeys.set(fp, { key, at: Date.now() });
-  return fp;
+  let held = keys.get(fp);
+  if (held && Date.now() - held.at < 3e5) {
+    body.idempotencyKey = held.key;
+  } else {
+    held = { key, at: Date.now() };
+    keys.set(fp, held);
+  }
+  return { keys, fp, held };
+}
+
+function releaseStickyKey(request) {
+  // A definitive response releases only its own entry, not a newer key that
+  // replaced the old one after five minutes (nor another identity's map).
+  if (request !== undefined && request.keys.get(request.fp) === request.held)
+    request.keys.delete(request.fp);
 }
 
 function firstServiceId(body) {
@@ -989,8 +1024,8 @@ export function createInternalTestBookingTransport({
         }))
       });
     }
-    const fp = stickyKey(mapped);
     const session = returnSessionForRequest(mapped, context);
+    const held = stickyKey(mapped, session);
     let payload;
     try {
       payload = await requestV1(fetchImpl, mapped, {
@@ -1002,7 +1037,7 @@ export function createInternalTestBookingTransport({
         returnSession: session,
         returnContext: context
       });
-      heldKeys.delete(fp);
+      releaseStickyKey(held);
       if (
         mapped.method === 'GET' &&
         session !== undefined &&
@@ -1011,7 +1046,7 @@ export function createInternalTestBookingTransport({
         throw new DOMException('Booking context changed.', 'AbortError');
     } catch (error) {
       // 逾時、斷線、5xx、429 結果不明，保留 key；其餘 4xx 是明確答覆，換新 key。
-      if (error?.retryable === false) heldKeys.delete(fp);
+      if (error?.retryable === false) releaseStickyKey(held);
       throw error;
     }
     if (isReturnLookup) {

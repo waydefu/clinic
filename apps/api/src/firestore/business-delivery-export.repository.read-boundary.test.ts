@@ -133,6 +133,17 @@ describe.each(OPERATIONS)(
       });
     });
 
+    it('preserves read failures rather than reporting an invalid export', async () => {
+      const { repository, chunks, transaction } = boundary(JOB);
+      const readFailure = new Error('synthetic Firestore read failure');
+      transaction.get.mockRejectedValueOnce(readFailure);
+      await expect(perform(repository, operation)).rejects.toBe(readFailure);
+      expect(chunks).not.toHaveBeenCalled();
+      expect(transaction.create).not.toHaveBeenCalled();
+      expect(transaction.update).not.toHaveBeenCalled();
+      expect(transaction.delete).not.toHaveBeenCalled();
+    });
+
     it.each([
       ['missing', MISSING_VERSION],
       ['zero', { ...JOB, schemaVersion: 0 }],
