@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
 import { renderWeekdayOperationalSummary } from '@beauessence/domain';
+
+import { isDirectRun } from './direct-run.mjs';
 
 export const WEEKDAY_USAGE =
   'Usage: pnpm render:weekday-summary -- <payload.json>\nRenders a PII-free weekday operational summary. Does not send email.\n';
@@ -45,7 +46,7 @@ export function runWeekdaySummaryCli({ argv, stdout, stderr, readFile }) {
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = runWeekdaySummaryCli({
     argv: process.argv.slice(2),
     stdout: process.stdout,

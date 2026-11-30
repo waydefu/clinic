@@ -1,7 +1,8 @@
 import { existsSync, readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import { terraformCliStatus } from './cli-on-path.mjs';
 import { ISOLATED_C1_FIREBASE_AUTH_DOMAIN } from './internal-test-c1-identity.mjs';
 
@@ -740,13 +741,7 @@ export function evaluateAllStageFTerraform(repoRoot = root) {
   };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const cSlices = evaluateAllCSliceTerraform();
   const stageF = evaluateAllStageFTerraform();
   const report = {

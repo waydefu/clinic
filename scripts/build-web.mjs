@@ -3,6 +3,8 @@ import { dirname, join, relative, sep } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
+import { isDirectRun } from './direct-run.mjs';
+
 // 把 apps/web/public 產出成內容雜湊過的 apps/web/dist。
 //
 // 為什麼要打包／雜湊：Phase 1 刻意讓 public/ 維持未打包的原始 ES module，方便
@@ -346,6 +348,6 @@ async function main() {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   await main();
 }

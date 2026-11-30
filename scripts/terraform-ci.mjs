@@ -2,6 +2,8 @@ import { spawnSync } from 'node:child_process';
 import { dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
+
 export const TERRAFORM_MODULES = Object.freeze([
   'c1-foundation',
   'c1-internal-test-run',
@@ -95,7 +97,7 @@ export function runTerraformMockTests({
   return result;
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   try {
     runTerraformMockTests();
   } catch (error) {

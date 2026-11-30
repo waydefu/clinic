@@ -1,9 +1,10 @@
 import { readFile } from 'node:fs/promises';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 import ts from 'typescript';
 
+import { isDirectRun } from './direct-run.mjs';
 import {
   ISOLATED_AUTH_FRAME,
   STAGING_AUTH_FRAME,
@@ -1576,9 +1577,4 @@ async function runCli() {
   }
 }
 
-const invokedPath = process.argv[1];
-if (
-  invokedPath !== undefined &&
-  resolve(invokedPath) === fileURLToPath(import.meta.url)
-)
-  await runCli();
+if (isDirectRun(import.meta.url)) await runCli();

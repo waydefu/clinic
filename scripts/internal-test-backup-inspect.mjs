@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { pathToFileURL } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import { isUtcIsoTimestamp } from '../apps/web/public/vendor/domain/timestamp.js';
 
 import {
@@ -282,13 +282,7 @@ export function runInternalTestBackupCli({
   }
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   process.exitCode = runInternalTestBackupCli({
     argv: process.argv.slice(2),
     env: process.env,

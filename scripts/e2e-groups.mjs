@@ -1,7 +1,8 @@
 import { glob, readFile } from 'node:fs/promises';
 import { sep } from 'node:path';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 // E2E 從單一 job 拆成六個之後，多了一個單一 job 不會有的失敗模式：**新增的 spec
 // 沒有被分進任何一組，於是不再執行，而 CI 仍然全綠**。漏跑的測試比紅叉危險，因為
@@ -173,4 +174,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await main();
