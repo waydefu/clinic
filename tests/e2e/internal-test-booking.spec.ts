@@ -2101,7 +2101,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       '一森渼診所'
     );
     await expect(page.locator('#booking-confirmation-summary')).toContainText(
-      'Asia/Taipei'
+      '台北時間'
     );
     await expect(page.locator('#booking-contact-summary')).toContainText(
       '已確認回診身分'

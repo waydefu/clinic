@@ -439,7 +439,7 @@ function renderWorkspace() {
     elements['maintenance-page-title'].textContent = m.title;
     elements['maintenance-page-body'].textContent = m.body;
     elements['maintenance-page-resume'].textContent = m.resumeAt
-      ? `預計恢復：${m.resumeAt.replace('T', ' ')}（Asia/Taipei）`
+      ? `預計恢復：${m.resumeAt.replace('T', ' ')}（台北時間）`
       : '恢復時間尚待診所確認。';
     if (!maintenanceWasActive) {
       elements['maintenance-page-title'].setAttribute('tabindex', '-1');
@@ -651,8 +651,8 @@ function renderSlots() {
   const slots = availableSlots();
   elements['slot-choice-description'].textContent =
     selectedBookingType === 'follow_up'
-      ? '回診開放每小時 15 分與 45 分，時間以 Asia/Taipei（台北時間）顯示。'
-      : '初診開放整點與 30 分，時間以 Asia/Taipei（台北時間）顯示。';
+      ? '回診開放每小時 15 分與 45 分，時間以台北時間顯示。'
+      : '初診開放整點與 30 分，時間以台北時間顯示。';
 
   const groups = groupSlotsByDate(slots);
 
