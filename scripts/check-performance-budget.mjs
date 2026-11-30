@@ -132,7 +132,13 @@ function referencesOf(path, content, { includeDynamicImports = false } = {}) {
   const extension = extensionOf(path);
 
   if (extension === '.html') {
-    for (const match of source.matchAll(HTML_REFERENCE)) {
+    // apple-touch-icon 只在「加到主畫面」時由 iOS 抓，不在載入頁面的路徑上，
+    // 與 OG 圖同理（見上）；不排除的話主畫面捷徑會吃掉 image 預算。
+    const renderSource = source.replace(
+      /<link\b[^>]*\brel="apple-touch-icon"[^>]*>/gi,
+      ''
+    );
+    for (const match of renderSource.matchAll(HTML_REFERENCE)) {
       const target = match[1].slice(1);
       // 導覽不是子資源。兩種形式都要排除：指向另一個頁面（document），以及
       // 沒有副檔名而認不出型別的對外網址（other）。
