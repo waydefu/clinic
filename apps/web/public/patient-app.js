@@ -51,6 +51,8 @@ const API_STORAGE_NOTICE = {
 const elements = Object.fromEntries(
   [...document.querySelectorAll('[id]')].map((element) => [element.id, element])
 );
+// 後備文案只給「JS 沒跑」與「載入失敗」；模組一執行就先收起來，失敗時再打開。
+elements['booking-fallback'].hidden = true;
 const panels = [...document.querySelectorAll('[data-booking-step]')];
 const indicators = [...document.querySelectorAll('[data-step-indicator]')];
 const bookingResultPanel = document.querySelector('[data-booking-result]');
@@ -890,6 +892,7 @@ async function requestPatientState({ retry = false } = {}) {
     state = loaded;
     stateReadPending = false;
     dataReady = true;
+    elements['booking-fallback'].hidden = true;
     if (loaded.returnSessionExpired === true && !currentReturnSession()) {
       recoverExpiredReturnSession();
 
@@ -901,6 +904,7 @@ async function requestPatientState({ retry = false } = {}) {
   } catch (error) {
     if (generation !== stateReadGeneration) return undefined;
     stateReadPending = false;
+    elements['booking-fallback'].hidden = false;
     if (!apiMode) throw error;
     dataReady = false;
     if (state !== undefined) {
@@ -1865,7 +1869,6 @@ try {
   client = await resolveApiClient();
   const loadedState = await requestPatientState();
   elements['booking-management-open'].disabled = false;
-  elements['booking-fallback'].hidden = true;
   if (
     loadedState !== undefined &&
     !loadedState.maintenanceActive &&
@@ -1876,6 +1879,7 @@ try {
     applyNoticeReadFromUrl();
   }
 } catch (error) {
+  elements['booking-fallback'].hidden = false;
   message(
     error instanceof Error ? error.message : '無法載入預約資料。',
     'error'
