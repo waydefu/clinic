@@ -998,9 +998,7 @@ export function createInternalTestBookingTransport({
               status: item.status
             }))
           }),
-          cancellationRequests: listed.appointments
-            .filter((item) => item.status === 'cancellation_requested')
-            .map((item) => item.appointmentId),
+          // Patient self-cancel (C-07) needs the backend to record who cancelled; pending owner decision.
           pendingFollowUps: listed.appointments
             .filter(
               (item) =>

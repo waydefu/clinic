@@ -800,7 +800,7 @@ function renderBookingForm() {
   if (document.getElementById('booking-privacy-note') === null)
     elements['booking-slot-hint'].insertAdjacentHTML(
       'beforebegin',
-      '<p id="booking-privacy-note" class="section-description">代患者建立預約時，請口頭告知患者並提供<a href="/privacy">隱私政策</a>網址。</p>'
+      '<p id="booking-privacy-note" class="section-description">代患者建立預約時，請口頭告知患者並提供<a href="/privacy" target="_blank" rel="noopener">隱私政策</a>網址。</p>'
     );
   const slot = state.slots.find((item) => item.id === selectedSlotId);
   elements['booking-slot-hint'].textContent =
@@ -1816,7 +1816,13 @@ elements.appointments.addEventListener('click', async (event) => {
   }
 
   if (action === 'correct_no_show') {
-    const { correctNoShow } = await import('./modules/no-show-correction.js');
+    let correctNoShow;
+    try {
+      ({ correctNoShow } = await import('./modules/no-show-correction.js'));
+    } catch {
+      message('更正功能目前無法載入，請稍後再試。', 'error');
+      return;
+    }
     await correctNoShow({ id, button, post, runUiAction, message });
     return;
   }

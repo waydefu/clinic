@@ -1702,20 +1702,19 @@ describe('createInternalTestBookingTransport', () => {
       expect(state.appointments[2]).not.toHaveProperty('patientNote');
     });
 
-    it('computes overdue and cancellation tasks from the server list (C-07)', async () => {
+    it('computes overdue tasks from the server list (C-07)', async () => {
       const state: any = await stateWithListedNotes(
         [undefined, undefined, undefined, undefined],
         [],
         [],
         [
           { startsAt: '2020-01-02T04:00:00.000Z' },
-          { status: 'cancellation_requested' },
+          {},
           {},
           { startsAt: '2020-01-02T04:00:00.000Z', status: 'completed' }
         ]
       );
       expect(state.tasks.overdueArrivals).toEqual(['appointment_api_001']);
-      expect(state.tasks.cancellationRequests).toEqual(['appointment_api_002']);
     });
 
     it('turns the listed patient block into state.patients entries', async () => {

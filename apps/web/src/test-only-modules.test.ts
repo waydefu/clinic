@@ -1536,12 +1536,16 @@ describe('C-03 更正爽約入口', () => {
     );
     Object.assign(state.appointments[0], { status: 'no_show', startsAt });
     state.session = { account: state.workspace.accounts[0], permissions };
+    state.online = true;
     return state;
   }
 
   it('只有主管、且爽約發生在今天（台北）才出現', () => {
     const action = 'data-appointment-action="correct_no_show"';
     const now = new Date().toISOString();
+    const local = noShowState(now, [PERMISSIONS.CORRECT_NO_SHOW]);
+    local.online = false;
+    expect(renderAppointments(local, filters)).not.toContain(action);
     expect(
       renderAppointments(
         noShowState(now, [PERMISSIONS.CORRECT_NO_SHOW]),

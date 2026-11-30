@@ -162,7 +162,7 @@ function detailRow(state, appointment) {
 }
 
 // 哪些處置在什麼狀態下可用，集中在這裡，避免選單與 domain 規則各說各話。
-function actionEnabled(actionId, appointment) {
+function actionEnabled(actionId, appointment, online) {
   const active = ACTIVE_BOOKING_STATUSES.includes(appointment.status);
   switch (actionId) {
     case 'follow_up_confirm':
@@ -187,7 +187,9 @@ function actionEnabled(actionId, appointment) {
     case 'delete':
       return true;
     case 'correct_no_show':
+      // The local demo store has no correction route, so offer it online only.
       return (
+        online === true &&
         appointment.status === 'no_show' &&
         taipeiDate(appointment.startsAt) === taipeiTodayDate()
       );
@@ -226,7 +228,7 @@ function primaryAction(appointment, decided, canManageFollowUp) {
   };
 }
 
-function actionMenu(appointment, primaryActionId, permissions) {
+function actionMenu(appointment, primaryActionId, permissions, online) {
   const items = APPOINTMENT_ACTIONS.filter(
     (action) =>
       action.id !== primaryActionId &&
@@ -235,7 +237,7 @@ function actionMenu(appointment, primaryActionId, permissions) {
       // requirePermission，隱藏按鈕從來不是授權。
       (action.permission === undefined ||
         permissions.includes(action.permission)) &&
-      actionEnabled(action.id, appointment)
+      actionEnabled(action.id, appointment, online)
   );
   if (items.length === 0) return '';
   // 只剩一個選項時不要包成下拉選單：把一個動作藏在「更多處置」後面，等於多一次
@@ -792,7 +794,7 @@ export function renderAppointments(
         rescheduleForm === '' && notesForm === ''
           ? ''
           : `<tr role="row" class="appointment-forms" data-appointment-forms="${escapeHtml(appointment.id)}"><td role="cell" colspan="7">${rescheduleForm}${notesForm}</td></tr>`;
-      return `<tr role="row" class="appointment-row" data-appointment-card="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間"><span class="cell-date">${escapeHtml(formatFullDate(appointment.startsAt))}</span><strong class="cell-time">${escapeHtml(formatTime(appointment.startsAt))}</strong></td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')}</span></td><td role="cell" data-label="療程">${escapeHtml(appointment.itemLabel ?? '')}</td><td role="cell" data-label="狀態"><span class="status-chip status-${escapeHtml(appointment.status)}"><span class="status-icon" aria-hidden="true">${statusIcons[appointment.status] ?? ''}</span>${escapeHtml(APPOINTMENT_STATUS_LABELS[appointment.status] ?? appointment.status)}</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${primary.html}${notesControl}${actionMenu(appointment, primary.id, permissions)}</div></td></tr>${forms}`;
+      return `<tr role="row" class="appointment-row" data-appointment-card="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間"><span class="cell-date">${escapeHtml(formatFullDate(appointment.startsAt))}</span><strong class="cell-time">${escapeHtml(formatTime(appointment.startsAt))}</strong></td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')}</span></td><td role="cell" data-label="療程">${escapeHtml(appointment.itemLabel ?? '')}</td><td role="cell" data-label="狀態"><span class="status-chip status-${escapeHtml(appointment.status)}"><span class="status-icon" aria-hidden="true">${statusIcons[appointment.status] ?? ''}</span>${escapeHtml(APPOINTMENT_STATUS_LABELS[appointment.status] ?? appointment.status)}</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${primary.html}${notesControl}${actionMenu(appointment, primary.id, permissions, state.online)}</div></td></tr>${forms}`;
     })
     .join('');
 
