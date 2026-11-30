@@ -65,9 +65,9 @@ describe('WpB2RateLimiter', () => {
       for (let i = 0; i < UNAUTHENTICATED_GENERAL_LIMIT; i += 1) {
         await limiter.assertUnauthenticatedIp(ip);
       }
-      await expect(
-        limiter.assertUnauthenticatedIp(ip)
-      ).rejects.toBeInstanceOf(RateLimitedError);
+      await expect(limiter.assertUnauthenticatedIp(ip)).rejects.toBeInstanceOf(
+        RateLimitedError
+      );
       for (const actorRole of ['manager', 'front_desk', 'system_admin']) {
         await limiter.assertRequest({
           ip,
@@ -87,7 +87,9 @@ describe('WpB2RateLimiter', () => {
           actorRole: 'front_desk',
           write: false
         });
-      for (let i = 0; i < IDENTIFIED_READ_LIMIT; i += 1) await read('staff_a');
+      for (let i = 0; i < IDENTIFIED_READ_LIMIT; i += 1) {
+        await read('staff_a');
+      }
       await expect(read('staff_a')).rejects.toBeInstanceOf(RateLimitedError);
       await read('staff_b');
       await limiter.assertUnauthenticatedIp(ip);
