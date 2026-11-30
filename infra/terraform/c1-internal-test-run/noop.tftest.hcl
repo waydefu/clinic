@@ -453,7 +453,12 @@ run "calendar_sync_is_opt_in_keyless_and_paused" {
 
   assert {
     condition     = google_cloud_scheduler_job.calendar_sync["enabled"].paused == true
-    error_message = "C1 inbound sync scheduler must remain paused."
+    error_message = "C1 inbound sync scheduler must remain paused by default."
+  }
+
+  assert {
+    condition     = google_cloud_scheduler_job.calendar_sync["enabled"].schedule == "*/5 * * * *"
+    error_message = "C1 inbound sync scheduler must poll every 5 minutes."
   }
 
   assert {

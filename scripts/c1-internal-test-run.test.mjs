@@ -127,6 +127,20 @@ describe('C1 internal-test Cloud Run Terraform source', () => {
     expect(main).toContain(
       'paused           = var.calendar_sync_schedule_paused'
     );
+    const variablesTf = read(
+      'infra/terraform/c1-internal-test-run/variables.tf'
+    );
+    const pausedVariable = variablesTf.slice(
+      variablesTf.indexOf('variable "calendar_sync_schedule_paused"'),
+      variablesTf.indexOf('variable "calendar_sync_pseudonym_secret_version"')
+    );
+    // Paused by default; an approved window tfvars may set it to false.
+    expect(pausedVariable).toContain('default     = true');
+    expect(pausedVariable).not.toContain('validation');
+    const schedulerBlock = main.slice(
+      main.indexOf('resource "google_cloud_scheduler_job" "calendar_sync"')
+    );
+    expect(schedulerBlock).toContain('schedule         = "*/5 * * * *"');
     expect(main).not.toContain('CALENDAR_PILOT_READER_SERVICE_ACCOUNT_JSON');
     expect(main).not.toContain('CALENDAR_PILOT_WRITER_SERVICE_ACCOUNT_JSON');
     expect(main).toContain('ignore_changes = [traffic]');

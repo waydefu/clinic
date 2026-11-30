@@ -257,12 +257,8 @@ variable "calendar_sync_prerequisites_enabled" {
 
 variable "calendar_sync_schedule_paused" {
   type        = bool
-  description = "Inbound sync scheduler remains paused; bounded verification invokes it explicitly."
+  description = "Inbound sync scheduler (every 5 minutes) is paused by default; only an approved window tfvars may set false."
   default     = true
-  validation {
-    condition     = var.calendar_sync_schedule_paused == true
-    error_message = "C1 inbound Calendar scheduler must remain paused."
-  }
 }
 
 variable "calendar_sync_pseudonym_secret_version" {

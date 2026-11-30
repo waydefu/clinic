@@ -733,7 +733,7 @@ resource "google_cloud_scheduler_job" "calendar_sync" {
   project          = var.project_id
   region           = var.region
   name             = "internal-test-calendar-sync"
-  description      = "Bounded C1 synthetic inbound sync; remains paused and is invoked explicitly by an authorized packet."
+  description      = "Bounded C1 synthetic inbound sync every 5 minutes; paused unless an approved window sets calendar_sync_schedule_paused=false."
   schedule         = "*/5 * * * *"
   time_zone        = "UTC"
   paused           = var.calendar_sync_schedule_paused
