@@ -564,20 +564,18 @@ function patientContactIcon(label, { round = false } = {}) {
   );
 }
 
-function renderPatientContactLinks() {
-  const compact = matchMedia('(hover: hover) and (pointer: fine)').matches;
-  const socialLinks = CLINIC.socialLinks
-    .map(({ label, href }) =>
-      compact
-        ? `<a class="brand patient-contact-link patient-contact-link--${SOCIAL_KEYS[label] ?? 'other'}" href="${escapeHtml(href)}" target="_blank" rel="noreferrer" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${patientContactIcon(label, { round: true })}</a>`
-        : `<a class="button button-secondary patient-contact-link patient-contact-link--${SOCIAL_KEYS[label] ?? 'other'}" href="${escapeHtml(href)}" target="_blank" rel="noreferrer" aria-label="${escapeHtml(label)}">${patientContactIcon(label)}&nbsp;<span>${escapeHtml(label)}</span></a>`
+function socialIconLinks() {
+  return CLINIC.socialLinks
+    .map(
+      ({ label, href }) =>
+        `<a class="brand patient-contact-link patient-contact-link--${SOCIAL_KEYS[label] ?? 'other'}" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer" aria-label="${escapeHtml(label)}" title="${escapeHtml(label)}">${patientContactIcon(label, { round: true })}</a>`
     )
     .join('');
-  const socialLayout = compact
-    ? 'booking-social-fallback patient-contact-socials'
-    : 'patient-contact-grid patient-contact-socials';
+}
+
+function renderPatientContactLinks() {
   elements['patient-contact-options'].innerHTML = assertRenderable(
-    `<strong>需要其他協助？</strong><p>急事請直接來電；社群訊息可能無法即時回覆，也不會自動送出或更改預約。</p><a class="button button-primary patient-contact-link patient-contact-phone" href="${escapeHtml(CLINIC.phoneHref)}">${patientContactIcon('電話')}&nbsp;<span>${escapeHtml(CLINIC.phoneDisplay)}</span></a><span>其他聯絡方式</span><div class="${socialLayout}" data-contact-layout="${compact ? 'compact' : 'labeled'}" aria-label="其他聯絡方式">${socialLinks}</div>`
+    `<strong>需要其他協助？</strong><p>急事請直接來電；社群訊息可能無法即時回覆，也不會自動送出或更改預約。</p><a class="button button-primary patient-contact-link patient-contact-phone" href="${escapeHtml(CLINIC.phoneHref)}">${patientContactIcon('電話')}&nbsp;<span>${escapeHtml(CLINIC.phoneDisplay)}</span></a><span>其他聯絡方式</span><div class="booking-social-fallback patient-contact-socials" data-contact-layout="icons" role="group" aria-label="其他聯絡方式">${socialIconLinks()}</div>`
   );
 }
 
@@ -1502,13 +1500,7 @@ async function confirmManagedAction(context, control, text, options) {
 }
 
 function cancellationContactFallback() {
-  const social = CLINIC.socialLinks
-    .map(
-      ({ label, href }) =>
-        `<a class="button button-tertiary" href="${escapeHtml(href)}" target="_blank" rel="noopener noreferrer">${escapeHtml(label)}</a>`
-    )
-    .join('');
-  return `<div class="booking-cancel-contact"><strong>預約當日 10:00 後如需取消或更改，建議直接來電診所。</strong><a class="button button-primary booking-phone-fallback" href="${escapeHtml(CLINIC.phoneHref)}">立即撥打 ${escapeHtml(CLINIC.phoneDisplay)}</a><span>其他聯絡方式：</span><div class="booking-social-fallback" aria-label="其他聯絡方式">${social}</div><p class="booking-contact-disclaimer">社群訊息不保證即時回覆；急件請直接來電。以上連結會開啟外部網站，且不會自動取消預約。</p></div>`;
+  return `<div class="booking-cancel-contact"><strong>預約當日 10:00 後如需取消或更改，建議直接來電診所。</strong><a class="button button-primary booking-phone-fallback" href="${escapeHtml(CLINIC.phoneHref)}">立即撥打 ${escapeHtml(CLINIC.phoneDisplay)}</a><span>其他聯絡方式：</span><div class="booking-social-fallback patient-contact-socials" role="group" aria-label="其他聯絡方式">${socialIconLinks()}</div><p class="booking-contact-disclaimer">社群訊息不保證即時回覆；急件請直接來電。以上連結會開啟外部網站，且不會自動取消預約。</p></div>`;
 }
 
 function openBookingManagement(trigger) {

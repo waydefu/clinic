@@ -747,8 +747,20 @@ html {
   padding: var(--space-3xs);
 }
 
+/* 圖示沒有文字可靠，圓底與白色圖樣、圓底與頁面底色都要達非文字 3:1：官方 LINE 綠
+   #06c755 對白色只有 2.26:1，改用同色相的深一階（對白 4.18:1）。 */
+.patient-contact-socials {
+  gap: var(--space-xs);
+}
+
+.patient-contact-socials .patient-contact-link {
+  justify-content: center;
+  min-height: 44px;
+  min-width: 44px;
+}
+
 .patient-contact-link--line svg {
-  background: var(--brand-social-line);
+  background: #0a8f43;
 }
 
 .patient-contact-link--facebook svg {
