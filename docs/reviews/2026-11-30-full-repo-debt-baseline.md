@@ -32,7 +32,7 @@
 | TD-08 | 確認硬上限；長期可用性風險，P2 候選 | [寫入限制](https://github.com/waydefu/clinic/blob/2796af9b7b521425685b7a5d6f4306ad8ddf1dee/apps/api/src/firestore/business-delivery-retention.repository.ts#L271-L273)：MAX_TRANSACTION_WRITES 為 400，超額以 ConflictError 拒絕；封存、復原、合併、刪除均有上限檢查 | 測試 399/400/401 寫入與重播、零部分寫入、法定保留、恢復路徑；若需分階段處理，先設計具恢復能力的持久狀態機 |
 | TD-09 | 確認治理覆蓋限制；改善候選 | [RC-08](https://github.com/waydefu/clinic/blob/2796af9b7b521425685b7a5d6f4306ad8ddf1dee/scripts/maintainability-baseline.mjs) 僅六個目標檔，且結果為 informational，不是 merge gate | 擴至全倉庫，建立複雜度、重複及變動趨勢基準，先量測再制定有證據門檻 |
 | TD-10 | 依賴維護候選，未證明當前漏洞 | [pnpm workspace overrides](https://github.com/waydefu/clinic/blob/2796af9b7b521425685b7a5d6f4306ad8ddf1dee/pnpm-workspace.yaml) 有多筆相依修補及解除條件 | 逐筆確認父套件 range、lockfile、安全版本與相容性；不得為清除 override 引入回歸 |
-| TD-11 | 未結案的整合工作 | [#609](https://github.com/waydefu/clinic/pull/609) 與 [#617](https://github.com/waydefu/clinic/pull/617) 仍 open；整合候選已有衝突解法，但尚未在正式依賴鏈完成 | 正式 PR 依賴重定向、保留 CLI 與 WebKit 配置，實際 main SHA 重新驗證 |
+| TD-11 | 未結案的整合工作 | [#609](https://github.com/waydefu/clinic/pull/609) 與 [#617](https://github.com/waydefu/clinic/pull/617) 仍 open；整合候選已有衝突解法，但尚未在正式依賴鏈完成（2026-12-01 已結案，見文末更新） | 正式 PR 依賴重定向、保留 CLI 與 WebKit 配置，實際 main SHA 重新驗證 |
 
 TD-07/08 是已讀原始碼確認的限制；未在本輪重現實際使用者失敗，不列為已實證 bug。其他項目也不得以猜測填補證據。
 
@@ -60,3 +60,14 @@ TD-07/08 是已讀原始碼確認的限制；未在本輪重現實際使用者�
 | 正式 main 合併、現場、RC、業主及部署驗收 | NOT_RUN |
 
 **HOLD：不得宣告零技術債或零 bug。** 本次只交付已確認事項及後續稽核工作包，不改產品程式、不合併、不部署、不使用真實患者資料。當前對話未提供獨立子代理調度，不能將單一助手的抽查冒充六代理審查。
+
+## 2026-12-01 更新（第一期範圍變更後）
+
+本節只追加，不改上面的量測。
+
+- **TD-11 結案**：#609 已在 11/30 合併；#617 已在 12/1 關閉，因為內容已由 #611 合入 main。
+- **TD-04 與任務包 D 的官網部分不列入第一期**：`clinic-site.css` 只給官網 `clinic.html` 用。第一期不做官網，見決定登記簿 `PHASE1-SCOPE-2026-11-30`。
+- **複雜度**：`scripts/maintainability-baseline.mjs` 本身也會輸出複雜度。在 main 2c0a5582 重跑，`calendar-pilot.repository.ts` 最大值是 43；六檔的重複率和本文相同。
+- **後續審查的基準**：
+  - TD-01（日曆 repository 重複 18.4%、最大複雜度 43）作為日曆雙向程式審查的基準之一。
+  - 六代理任務包都沒有涵蓋 2026-12-01 的新規則：`booking_assistant` 權限、C-02 前置時限、C-03 爽約更正、5 分鐘輪詢、手建事件接手、拒絕後還原日曆、PWA。第一期的 UI/UX 審查與日曆審查，改依登記簿 `PHASE1-DECISIONS-2026-12-01`、`PHASE1-BOOKING-ASSISTANT-2026-12-01`、`PHASE1-CALENDAR-DELIVERY-2026-12-01` 另訂範圍。
