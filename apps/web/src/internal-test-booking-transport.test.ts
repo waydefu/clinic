@@ -551,6 +551,21 @@ describe('mapInternalTestBookingRequest', () => {
     ).toBe('/v1/bookings/appointment_001/no-show');
     expect(
       mapInternalTestBookingRequest(
+        '/bookings/appointment_001/correct-no-show',
+        'POST',
+        { restoreTo: 'arrived', reasonCode: 'no_show_staff_error' }
+      )
+    ).toMatchObject({
+      url: '/v1/bookings/appointment_001/correct-no-show',
+      method: 'POST',
+      body: {
+        idempotencyKey: expect.stringMatching(/^idem_/),
+        restoreTo: 'arrived',
+        reasonCode: 'no_show_staff_error'
+      }
+    });
+    expect(
+      mapInternalTestBookingRequest(
         '/bookings/appointment_001/delete',
         'POST',
         {

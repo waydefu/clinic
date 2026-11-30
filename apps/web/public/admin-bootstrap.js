@@ -33,6 +33,8 @@ import { runPendingAction } from './modules/async-action.js';
 import { confirmDialog, confirmWithReason } from './modules/confirm-dialog.js';
 import {
   DELETE_APPOINTMENT_REASONS,
+  NO_SHOW_CORRECTION_REASONS,
+  NO_SHOW_RESTORE_TARGETS,
   PERMISSIONS,
   WORKBENCH_PROCEDURES
 } from './modules/constants.js';
@@ -423,6 +425,8 @@ async function post(path, body = {}) {
       return PERMISSIONS.CREATE_BOOKING;
     if (/\/bookings\/.+\/delete$/.test(path))
       return PERMISSIONS.DELETE_APPOINTMENT;
+    if (/\/bookings\/.+\/correct-no-show$/.test(path))
+      return PERMISSIONS.CORRECT_NO_SHOW;
     if (
       /\/bookings\/.+\/(cancel|no-show|complete|complete-without-card)$/.test(
         path
@@ -558,9 +562,10 @@ function applyContractWrite(path, body, result) {
     if (slot !== undefined) slot.reservationId = result.appointmentId;
     return;
   }
-  const step = /^\/bookings\/([^/]+)\/(cancel|no-show|arrive|complete)$/.exec(
-    path
-  );
+  const step =
+    /^\/bookings\/([^/]+)\/(cancel|no-show|arrive|complete|correct-no-show)$/.exec(
+      path
+    );
   if (step !== null) {
     const appointment = state.appointments.find((item) => item.id === step[1]);
     if (appointment === undefined) return;
@@ -794,17 +799,17 @@ function renderBookingForm() {
       'beforeend',
       assertRenderable(renderTagPicker())
     );
-  const slot = state.slots.find((item) => item.id === selectedSlotId);
-  elements['booking-slot-hint'].textContent =
-    slot === undefined
-      ? '請先於下方「可預約時段」選擇一個時間點。'
-      : // 走共用的格式化器：時區與格式只有 taipei-time／ui-format 一個來源，
   // C-05: staff-created bookings never show the patient the privacy notice.
   if (document.getElementById('booking-privacy-note') === null)
     elements['booking-slot-hint'].insertAdjacentHTML(
       'beforebegin',
       '<p id="booking-privacy-note" class="section-description">代患者建立預約時，請口頭告知患者並提供<a href="/privacy" target="_blank" rel="noopener">隱私政策</a>網址（/privacy）。</p>'
     );
+  const slot = state.slots.find((item) => item.id === selectedSlotId);
+  elements['booking-slot-hint'].textContent =
+    slot === undefined
+      ? '請先於下方「可預約時段」選擇一個時間點。'
+      : // 走共用的格式化器：時區與格式只有 taipei-time／ui-format 一個來源，
         // 這裡先前自己拼 `toLocaleString('zh-TW', { timeZone: … })`，於是同一個
         // 時間在櫃台的兩處顯示成兩種樣子。
         `已選擇時段：${formatFullDate(slot.startsAt)} ${formatTime(slot.startsAt)}`;
@@ -1810,6 +1815,41 @@ elements.appointments.addEventListener('click', async (event) => {
     sheet.setAttribute('aria-hidden', 'true');
     sheet.innerHTML = '';
     message('已送出列印。未填的欄位請於到診時手寫補齊。', 'success');
+    return;
+  }
+
+  // C-03: a manager restores today's no-show. Two closed-list prompts, then the
+  // server decides (role, same-day, slot still free).
+  if (action === 'correct_no_show') {
+    const target = await confirmWithReason('把這筆爽約恢復為哪個狀態？', {
+      reasons: NO_SHOW_RESTORE_TARGETS,
+      label: '恢復為',
+      danger: false,
+      confirmLabel: '下一步'
+    });
+    if (target === undefined) return;
+    const answer = await confirmWithReason(
+      '確定更正這筆爽約？原時段若仍可預約會重新占用，並寫入稽核。',
+      {
+        reasons: NO_SHOW_CORRECTION_REASONS,
+        label: '更正理由',
+        danger: false,
+        confirmLabel: '更正爽約'
+      }
+    );
+    if (answer === undefined) return;
+    await runUiAction({
+      control: button,
+      pendingLabel: '處理中…',
+      pendingMessage: '正在更正爽約，請稍候。',
+      action: () =>
+        post(`/bookings/${id}/correct-no-show`, {
+          restoreTo: target.reasonCode,
+          reasonCode: answer.reasonCode
+        }),
+      onSuccess: () => message('已更正爽約，稽核已留存。', 'success'),
+      failureMessage: (error) => `未更正：${error.message}`
+    });
     return;
   }
 

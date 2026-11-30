@@ -37,6 +37,7 @@ const auditLabels = {
   appointment_completed: '完成到診',
   appointment_completed_without_nhi_card: '完成到診（未帶健保卡）',
   appointment_no_show: '標記未到',
+  appointment_no_show_corrected: '更正爽約',
   appointment_rescheduled: '改期',
   appointment_deleted: '刪除預約紀錄',
   follow_up_decided: '登錄回診指示',
@@ -62,6 +63,7 @@ const appointmentActions = new Set([
   'appointment_completed',
   'appointment_completed_without_nhi_card',
   'appointment_no_show',
+  'appointment_no_show_corrected',
   'appointment_rescheduled',
   'appointment_deleted'
 ]);
@@ -161,6 +163,12 @@ function actionEnabled(actionId, appointment) {
     // 都可以刪；能不能刪由權限決定，不由狀態決定。
     case 'delete':
       return true;
+    // C-03: only a no-show that started today (Asia/Taipei); the server re-checks.
+    case 'correct_no_show':
+      return (
+        appointment.status === 'no_show' &&
+        taipeiDate(appointment.startsAt) === taipeiTodayDate()
+      );
     default:
       return active;
   }

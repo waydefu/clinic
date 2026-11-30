@@ -311,6 +311,20 @@ export function mapInternalTestBookingRequest(
       body: { idempotencyKey: idempotencyKey() }
     };
   }
+  const correction = /^\/bookings\/([A-Za-z0-9_-]+)\/correct-no-show$/.exec(
+    path
+  );
+  if (verb === 'POST' && correction !== null) {
+    return {
+      url: `/v1/bookings/${correction[1]}/correct-no-show`,
+      method: 'POST',
+      body: {
+        idempotencyKey: idempotencyKey(),
+        restoreTo: body.restoreTo,
+        reasonCode: body.reasonCode
+      }
+    };
+  }
   const notes = /^\/bookings\/([A-Za-z0-9_-]+)\/notes$/.exec(path);
   if (verb === 'POST' && notes !== null) {
     return {
@@ -513,7 +527,9 @@ const RECOVERABLE_BOOKING_TRANSITION =
 function isOccupancyWritePath(path) {
   return (
     path === '/bookings' ||
-    /\/bookings\/.+\/(cancel|reschedule|no-show|delete)$/.test(path)
+    /\/bookings\/.+\/(cancel|reschedule|no-show|delete|correct-no-show)$/.test(
+      path
+    )
   );
 }
 

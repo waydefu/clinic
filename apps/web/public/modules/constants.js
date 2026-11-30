@@ -153,7 +153,9 @@ export const PERMISSIONS = Object.freeze({
   COMPLETE_VISIT: 'complete_visit',
   // 2026-07-24 負責人方向（D-006）：管理者可刪除紀錄。刻意與 CANCEL_BOOKING
   // 分開——取消是櫃台的日常動作，刪除會讓紀錄從營運清單消失，只留稽核。
-  DELETE_APPOINTMENT: 'delete_appointment'
+  DELETE_APPOINTMENT: 'delete_appointment',
+  // C-03: manager-only; the server decides, this only shows the button.
+  CORRECT_NO_SHOW: 'correct_no_show'
 });
 
 // 櫃台對一筆預約可執行的處置。帶 permission 的項目只對具備該權限的帳號顯示。
@@ -171,7 +173,22 @@ export const APPOINTMENT_ACTIONS = Object.freeze([
     id: 'delete',
     label: '刪除紀錄',
     permission: PERMISSIONS.DELETE_APPOINTMENT
+  },
+  {
+    id: 'correct_no_show',
+    label: '更正爽約',
+    permission: PERMISSIONS.CORRECT_NO_SHOW
   }
+]);
+
+// C-03: closed lists; `id` is the contract value the server expects.
+export const NO_SHOW_RESTORE_TARGETS = Object.freeze([
+  { id: 'confirmed', label: '已確認' },
+  { id: 'arrived', label: '已到診' }
+]);
+export const NO_SHOW_CORRECTION_REASONS = Object.freeze([
+  { id: 'no_show_staff_error', label: '誤按' },
+  { id: 'no_show_patient_arrived_late', label: '患者遲到但已到' }
 ]);
 
 // 刪除理由是封閉清單而非自由文字：理由會寫進比預約活得更久的稽核事件，
