@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // 這一頁在 JavaScript 沒有執行時必須還能用。
 //
@@ -88,22 +88,21 @@ test.describe('預約後備文案不閃現', () => {
   // 記錄 #booking-fallback 的 hidden 屬性每次變化；正常載入時只能出現 true。
   const recordFallback = () => {
     const log: boolean[] = [];
-    (window as unknown as { __fallbackLog: boolean[] }).__fallbackLog = log;
-    new MutationObserver((records) => {
+    Reflect.set(window, '__fallbackLog', log);
+    const observer = new MutationObserver((records) => {
       for (const record of records) {
         const target = record.target as HTMLElement;
         if (target.id === 'booking-fallback') log.push(target.hidden);
       }
-    }).observe(document, {
+    });
+    observer.observe(document, {
       attributes: true,
       attributeFilter: ['hidden'],
       subtree: true
     });
   };
-  const fallbackLog = (page: import('@playwright/test').Page) =>
-    page.evaluate(
-      () => (window as unknown as { __fallbackLog: boolean[] }).__fallbackLog
-    );
+  const fallbackLog = (page: Page) =>
+    page.evaluate(() => Reflect.get(window, '__fallbackLog') as boolean[]);
 
   test('JS 正常載入時患者看不到後備文案', async ({ page }) => {
     await page.addInitScript(recordFallback);
@@ -115,7 +114,7 @@ test.describe('預約後備文案不閃現', () => {
     expect(log.every((hidden) => hidden)).toBe(true);
   });
 
-  test('JS 有執行但預約資料載入失敗時顯示後備文案與電話', async ({ page }) => {
+  test('JS 有執行但載入失敗時顯示後備文案與電話', async ({ page }) => {
     await page.route('**/v1/**', (route) =>
       route.fulfill({
         status: 503,

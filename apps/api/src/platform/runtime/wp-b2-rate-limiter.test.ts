@@ -144,35 +144,26 @@ describe('WpB2RateLimiter', () => {
     for (let i = 0; i < UNAUTHENTICATED_GENERAL_LIMIT; i += 1) {
       await limiter.assertUnauthenticatedIp(ip);
     }
-    await expect(limiter.assertUnauthenticatedIp(ip)).rejects.toBeInstanceOf(
-      RateLimitedError
-    );
+    const overLimit = limiter.assertUnauthenticatedIp(ip);
+    await expect(overLimit).rejects.toBeInstanceOf(RateLimitedError);
     const valid = vi.fn(() => Promise.resolve('verified'));
-    await expect(
-      limiter.authenticateAttempt({ ip, identity: 'valid_digest' }, valid)
-    ).resolves.toBe('verified');
-    await expect(
-      limiter.authenticateAttempt(
-        { ip, identity: 'invalid_digest' },
-        () => Promise.reject(new AuthenticationRequiredError())
-      )
-    ).rejects.toBeInstanceOf(RateLimitedError);
-    await expect(
-      limiter.authenticateAttempt({ ip }, valid)
-    ).rejects.toBeInstanceOf(RateLimitedError);
+    const fail = () => Promise.reject(new AuthenticationRequiredError());
+    const ok = limiter.authenticateAttempt({ ip, identity: 'ok' }, valid);
+    await expect(ok).resolves.toBe('verified');
+    const bad = limiter.authenticateAttempt({ ip, identity: 'bad' }, fail);
+    await expect(bad).rejects.toBeInstanceOf(RateLimitedError);
+    const anon = limiter.authenticateAttempt({ ip }, valid);
+    await expect(anon).rejects.toBeInstanceOf(RateLimitedError);
     expect(valid).toHaveBeenCalledTimes(1);
 
-    const lockedIp = '198.51.100.13';
-    const locked = { ip: lockedIp, identity: 'locked_digest' };
-    const verify = vi.fn(() => Promise.reject(new AuthenticationRequiredError()));
+    const locked = { ip: '198.51.100.13', identity: 'locked_digest' };
+    const verify = vi.fn(fail);
     for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD; i += 1) {
-      await expect(
-        limiter.authenticateAttempt(locked, verify)
-      ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+      const attempt = limiter.authenticateAttempt(locked, verify);
+      await expect(attempt).rejects.toBeInstanceOf(AuthenticationRequiredError);
     }
-    await expect(
-      limiter.authenticateAttempt(locked, verify)
-    ).rejects.toBeInstanceOf(RateLimitedError);
+    const blocked = limiter.authenticateAttempt(locked, verify);
+    await expect(blocked).rejects.toBeInstanceOf(RateLimitedError);
     expect(verify).toHaveBeenCalledTimes(LOOKUP_FAILURE_THRESHOLD);
   });
 
