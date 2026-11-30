@@ -651,8 +651,8 @@ function renderSlots() {
   const slots = availableSlots();
   elements['slot-choice-description'].textContent =
     selectedBookingType === 'follow_up'
-      ? '回診開放每小時 15 分與 45 分，時間以台北時間顯示。'
-      : '初診開放整點與 30 分，時間以台北時間顯示。';
+      ? '回診開放每小時 15 分與 45 分（台北時間）。'
+      : '初診開放整點與 30 分（台北時間）。';
 
   const groups = groupSlotsByDate(slots);
 
