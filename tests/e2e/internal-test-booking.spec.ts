@@ -2571,7 +2571,8 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     await login(page, 'admin', {
       fresh: true,
-      path: '/staff?internalTestBooking=1'
+      path: '/staff?internalTestBooking=1',
+      awaitBoot: true
     });
     await page.evaluate(() => {
       window.location.hash = 'schedule-section';
