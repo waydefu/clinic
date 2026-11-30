@@ -275,7 +275,9 @@ checks before authentication and failed authentication contributing to the
 source quota. Credential identity is a one-way digest; malformed or ambiguous
 credentials use a shared opaque failure bucket rather than a caller's asserted
 actor. Successful authentication does not spend a failure bucket, and successful
-identified writes retain the separate actor quota. Before verification the
+identified writes retain the separate actor quota. Verified staff reads use the separate `identified_read` actor quota (role
+taken only from the authentication result); patient and anonymous reads still
+spend the source-IP quota. Before verification the
 source-IP quota is consulted even for a prospective identified write: a
 saturated shared IP may therefore be denied before its actor can be verified.
 Read-only checks do not increment counters, renew locks or move TTL. A check
@@ -348,6 +350,7 @@ of D-006's authorization-code control and do not weaken it:
 | --- | --- | --- |
 | Unauthenticated canonical source IP | 60 requests / 60 seconds | None |
 | Verified account writes | 30 writes / 60 seconds | None |
+| Verified staff reads (`manager`, `front_desk`, `system_admin`), per actor; no shared-IP quota (STAFF-READ-QUOTA-2026-11-30) | 60 reads / 60 seconds | None |
 | Failed lookup/auth, canonical source IP | 5 failures / 15 minutes | 15 minutes |
 | Failed lookup, opaque lookup identity across source IPs | 10 failures / 15 minutes | None |
 

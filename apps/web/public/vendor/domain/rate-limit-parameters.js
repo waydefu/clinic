@@ -9,6 +9,12 @@ export const UNAUTHENTICATED_GENERAL_LIMIT = 60;
 export const UNAUTHENTICATED_GENERAL_WINDOW_MS = 60_000;
 export const IDENTIFIED_WRITE_LIMIT = 30;
 export const IDENTIFIED_WRITE_WINDOW_MS = 60_000;
+/**
+ * STAFF-READ-QUOTA-2026-11-30: verified staff reads use their own per-actor
+ * quota, not the shared clinic IP quota. Patients and anonymous are unchanged.
+ */
+export const IDENTIFIED_READ_LIMIT = 60;
+export const IDENTIFIED_READ_WINDOW_MS = 60_000;
 export const LOOKUP_FAILURE_THRESHOLD = 5;
 export const LOOKUP_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 export const LOOKUP_LOCK_MS = 15 * 60 * 1000;
@@ -31,6 +37,12 @@ export const RATE_LIMIT_POLICIES = {
         name: 'identified_write',
         limit: IDENTIFIED_WRITE_LIMIT,
         windowMs: IDENTIFIED_WRITE_WINDOW_MS,
+        lockMs: 0
+    },
+    identified_read: {
+        name: 'identified_read',
+        limit: IDENTIFIED_READ_LIMIT,
+        windowMs: IDENTIFIED_READ_WINDOW_MS,
         lockMs: 0
     },
     lookup_or_auth_failure: {

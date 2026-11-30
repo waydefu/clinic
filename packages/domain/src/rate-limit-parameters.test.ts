@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { AUTHORIZATION_LOCK_FAILURE_THRESHOLD } from './staff-auth-parameters.js';
 import {
+  IDENTIFIED_READ_LIMIT,
   IDENTIFIED_WRITE_LIMIT,
   LOOKUP_FAILURE_THRESHOLD,
   LOOKUP_IDENTITY_LIMIT,
@@ -31,5 +32,15 @@ describe('WP-B2 rate-limit parameters', () => {
     });
     expect(LOOKUP_IDENTITY_LIMIT).toBe(10);
     expect(LOOKUP_IDENTITY_LIMIT).toBeGreaterThan(LOOKUP_FAILURE_THRESHOLD);
+  });
+
+  it('gives verified staff reads their own 60 / minute per-actor policy', () => {
+    expect(IDENTIFIED_READ_LIMIT).toBe(60);
+    expect(RATE_LIMIT_POLICIES.identified_read).toEqual({
+      name: 'identified_read',
+      limit: 60,
+      windowMs: 60_000,
+      lockMs: 0
+    });
   });
 });

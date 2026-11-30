@@ -120,6 +120,7 @@ export class AppointmentController {
     await this.rateLimiter.assertRequest({
       ip: deriveClientIp(request),
       actorId: authentication.actorId,
+      actorRole: authentication.actorRole,
       write
     });
     return authentication;

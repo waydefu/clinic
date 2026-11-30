@@ -15,6 +15,8 @@ import {
 } from './durable-rate-limit-store.js';
 
 const ANONYMOUS_ACTORS = new Set(['anonymous', 'unauthenticated']);
+// Verified staff roles only; patients keep the shared IP quota for reads.
+const STAFF_ROLES = new Set(['manager', 'front_desk', 'system_admin']);
 
 export const RATE_LIMIT_STORE = 'DurableRateLimitStore';
 export const WP_B2_RATE_LIMITER = 'WpB2RateLimiter';
@@ -136,6 +138,10 @@ export class WpB2RateLimiter {
     await this.assertPolicy('identified_write', `actor:${actorId}`);
   }
 
+  public async assertIdentifiedRead(actorId: string): Promise<void> {
+    await this.assertPolicy('identified_read', `actor:${actorId}`);
+  }
+
   public async assertLookupFailure(
     lookupIdentity: string,
     ip: string
@@ -153,6 +159,8 @@ export class WpB2RateLimiter {
   public async assertRequest(input: {
     readonly ip: string;
     readonly actorId?: string;
+    /** Role from the verified authentication context, never from the request. */
+    readonly actorRole?: string;
     readonly write: boolean;
   }): Promise<void> {
     const actorId = input.actorId;
@@ -160,6 +168,14 @@ export class WpB2RateLimiter {
       actorId !== undefined && actorId !== '' && !ANONYMOUS_ACTORS.has(actorId);
     if (identified && input.write) {
       await this.assertIdentifiedWrite(actorId);
+      return;
+    }
+    if (
+      identified &&
+      input.actorRole !== undefined &&
+      STAFF_ROLES.has(input.actorRole)
+    ) {
+      await this.assertIdentifiedRead(actorId);
       return;
     }
     await this.assertUnauthenticatedIp(input.ip);
