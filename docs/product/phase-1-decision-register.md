@@ -96,7 +96,7 @@
 | 決定 D-001 | 對外用診所登記全名；窗口＝診所電話＋公用角色信箱（不用個人信箱）；請求由負責人受理並留紀錄 | 登記全名與信箱地址待負責人提供；在此之前隱私政策不得發布 |
 | 決定 D-003 | 委由 Claude 定稿隱私政策 v1.0：[docs/legal/privacy-policy-draft.md](../legal/privacy-policy-draft.md) | 審查方式由負責人指定為 Claude＋Haiku 研究，非律師審閱；正式發布 12 月，依該文末發布前清單 |
 | 決定 D-009 | 正式日曆歸診所帳號（非個人帳號）；最小 scope（只讀寫事件）；RC 沿用專用測試日曆 | 不授權接正式日曆 |
-| 決定 D-016 | 採 2026-09-11 CAL-SYNC-DIR 方案；衝突以系統為準，日曆端改動只告警不回寫 | 不授權 Calendar 回寫上線 |
+| 決定 D-016 | 採 2026-09-11 CAL-SYNC-DIR 方案；衝突以系統為準，日曆端改動只告警不回寫（2026-12-01 此 RC 答案已被取代，見 `PHASE1-CALENDAR-DELIVERY-2026-12-01`） | 不授權 Calendar 回寫上線 |
 | Q-BACKUP | Firestore 排程匯出到同區域；只有負責人可讀；保存期跟 D-002；成本納入費用上限 | 實際設定在 C5 窗口讀回；還原演練仍屬 12 月 |
 | #268 [H] | 告知版本 v1.0；生效日＝正式上線日；文字由診所審定（已委由 D-003 定稿） | 無 |
 | CP-10 A-10 | Claude 列 Drive 與 repo 規則差異表，負責人逐條選；歸屬 RC | 差異表待交 |
@@ -116,7 +116,7 @@ RC 答案以本節為準。
 | --- | --- | --- | --- |
 | 決定 D-004 | 同一時段容量 1；預約期間 1 個月；多項療程時長不加總 | 止鼾等療程時長仍「到診後確認」（見 OR-37）；休診日見 OR-48；不含正式法律／production 核准 | 無新增 |
 | 決定 D-005 | 取消截止：預約當日 10:00；爽約只記錄、不自動限制後續預約 | 不含爽約收費（維持內測 IP-001 不收費，正式費用另議）；本表另需 legal owner，法律審查依交付計畫「法律審查安排」於正式上線前完成 | 爽約是否限制預約，法律審查時一併確認 |
-| 決定 D-011 | 正式網址 `beauessence.com.tw/booking`；系統異常時改電話預約 | 不授權 DNS 變更、網域設定或上線；無障礙／語言需求未涵蓋；公開預約寫入仍屬 12 月（需 D-001～D-005 全數核准與五方簽核） | 電話窗口號碼待 D-001 定案 |
+| 決定 D-011 | 正式網址 `beauessence.com.tw/booking`；系統異常時改電話預約（2026-12-01 正式網址改回待定，電話備援保留，見 `PHASE1-DECISIONS-2026-12-01`） | 不授權 DNS 變更、網域設定或上線；無障礙／語言需求未涵蓋；公開預約寫入仍屬 12 月（需 D-001～D-005 全數核准與五方簽核） | 電話窗口號碼待 D-001 定案 |
 | OR-22 | 同一手機號碼視為同一人；同時最多 1 筆尚未到診的預約 | 只定義判定規則；手機號碼屬個資，儲存與比對方式須符合 D-003 隱私政策（參考 `scripts/owner-personal-contact.test.mjs:12` 的指紋空間限制） | 家人共用同一支手機會被擋；例外處理另案決定 |
 | OR-48 | 休診日與國定假日預設不開放預約；僅管理者可個別開放 | 與「營業時間外僅管理者可 override」一致；不含國定假日清單的維護者與來源 | 假日清單由誰維護，後續另案 |
 | OR-37 | 止鼾療程時長改為到診後確認，不再回頭 | 結案題目 | 無 |
@@ -170,6 +170,8 @@ trusted-html 對導向語法預設拒絕；拒絕 meta refresh、base、form／f
 - 需要法律、隱私、醫療專業審查的項目，RC 只要求「答案定案＋審查安排」，審查完成列為正式上線前條件。
 - 既有規則不變：不得以合成、Emulator、預覽站或文件冒充正式環境證據；部署、雲端狀態、IAM、金鑰、業務決定與 C1～C6 每批仍需負責人明確同意。
 
+- 2026-12-01：交付日期與內容已部分取代，見 `PHASE1-SCOPE-2026-11-30`、`PHASE1-CALENDAR-DELIVERY-2026-12-01`。
+
 ## 2026-11-06：合成日曆 reconciler 正本與刪除邊界
 
 決策人：Claude（依負責人授權做的技術判斷，非負責人業務決定）。未另提供 approval ID，不另造。
@@ -192,6 +194,8 @@ trusted-html 對導向語法預設拒絕；拒絕 meta refresh、base、form／f
 - 有界 T 的定義為「排程間隔 × 掃完一輪所需的 slice 數上限」；須先證明資料量、
   分頁及每個 slice 的進度上限，且排程可用與 provider 有回應，才可宣稱該 T。
   blocked（包括 503 保留 owner 與 stuck owner）不計收斂，不能用 lease 過期接管。
+
+- 2026-12-01：入向排程「維持 PAUSED」已由 `PHASE1-CALENDAR-DELIVERY-2026-12-01` 取代（第一期改每 5 分鐘輪詢）；同條「手建事件由系統接手原格」為本條刪除邊界的有限放寬。
 
 ## 2026-11-04 官網按鈕改淺綠框白底
 
@@ -1529,12 +1533,12 @@ production, not public booking, and not a D-series close.
 | D-008 | Payroll metric/rule version, period-lock owner, review and adjustment approval | Finance owner + case-management owner | pending; period-close and adjustment sub-items deferred (owner direction recorded 2026-08-16) | Payroll-credit persistence |
 | D-009 | Calendar owner, selected calendar, authorization model, scopes and minimum event fields | Clinic owner + security owner | pending for production; CAL-PILOT synthetic-only sub-scope approved 2026-08-28 and extended through 2026-11-28 by the owner on 2026-08-31 (dedicated allowlisted calendars, closed synthetic fields, no real data). The 2026-08-31 controlled-correction apply is dated evidence; any new apply still needs a fresh exact SHA. 2026-09-11 C0-DIR records Phase 1 *product* bidirectional-sync direction (not production D-009) | Outbound Calendar integration review |
 | D-010 | Environments, Firebase-project ownership, IAM, backups and monitoring owner | Technical owner + security owner | approved (target architecture and SLO, 2026-07-28) | Cloud deployment |
-| D-011 | Booking-site URL, accessibility/language needs and manual-booking fallback | Clinic operations owner | pending (GO_LIVE_DEFERRED for internal-preproduction; 2026-09-13). Production URL still undecided; Firebase preview / `.web.app` is the current internal-test entry. 2026-09-11 FS-001 hostnames are not DNS mutation authority. RC answer approved 2026-11-14, see APPROVAL-RC-2026-11-14 | Public production booking UX / official DNS |
+| D-011 | Booking-site URL, accessibility/language needs and manual-booking fallback | Clinic operations owner | pending (GO_LIVE_DEFERRED for internal-preproduction; 2026-09-13). Production URL still undecided; Firebase preview / `.web.app` is the current internal-test entry. 2026-09-11 FS-001 hostnames are not DNS mutation authority. RC answer approved 2026-11-14, see APPROVAL-RC-2026-11-14 | Public production booking UX / official DNS （2026-12-01：C1 第一期 RC 答案改回待定，見 `PHASE1-DECISIONS-2026-12-01`） |
 | D-012 | Displaying the NHI contracted-institution mark on a publicly reachable page | Clinic owner | approved (preview scope only, 2026-07-26) | Showing the mark outside the clinic's own domain |
 | D-013 | Branch protection on `main`: required checks and who may bypass them | Technical owner | approved (2026-07-26; amended 2026-09-09: administrators also bound; WP-B5-2 2026-09-15 keeps `required_approving_review_count=0`) | Treating a green CI run as a merge gate |
 | D-014 | Clinical/surgical record boundary, accountable medical owner, fields, retention, correction and export | Medical owner + privacy/legal owner | deferred (DEFERRED_OUTSIDE_CURRENT_PHASE1_DELIVERY; owner 2026-09-13) | Storing surgery, anesthesia or clinical follow-up data |
 | D-015 | Patient payment/refund ledger, accounting authority, reconciliation and staff-settlement source | Finance/accounting owner + clinic owner | deferred (DEFERRED_OUTSIDE_CURRENT_PHASE1_DELIVERY; owner 2026-09-13) | Persisting money or settlement amounts |
-| D-016 | Inbound Google Calendar edits, matching, reviewer authority, conflict/delete semantics and sync SLO | Clinic owner + security owner + operations | pending for production; CAL-PILOT synthetic-only sub-scope approved 2026-08-28 and extended through 2026-11-28 by the owner on 2026-08-31 (manager/front desk review, private link ID, five-minute target). The 2026-08-31 controlled-correction apply is dated evidence; any new apply still needs a fresh exact SHA. 2026-09-11 CAL-SYNC-DIR supersedes the earlier 30-minute *product* SLO with push-then-incremental plus 1–5 minute compensation; production D-016 stays pending | Calendar-to-system writes |
+| D-016 | Inbound Google Calendar edits, matching, reviewer authority, conflict/delete semantics and sync SLO | Clinic owner + security owner + operations | pending for production; CAL-PILOT synthetic-only sub-scope approved 2026-08-28 and extended through 2026-11-28 by the owner on 2026-08-31 (manager/front desk review, private link ID, five-minute target). The 2026-08-31 controlled-correction apply is dated evidence; any new apply still needs a fresh exact SHA. 2026-09-11 CAL-SYNC-DIR supersedes the earlier 30-minute *product* SLO with push-then-incremental plus 1–5 minute compensation; production D-016 stays pending | Calendar-to-system writes （2026-12-01：C1 第一期 RC 答案見 `PHASE1-CALENDAR-DELIVERY-2026-12-01`；production 仍 pending） |
 
 ## Recorded inputs
 
@@ -1857,6 +1861,8 @@ permissions that reopen D-006.
 Approved by: clinic owner
 Approval date (Asia/Taipei): 2026-09-15 01:54
 ```
+
+2026-12-01：IN_SCOPE 角色另加 `booking_assistant`，見 `PHASE1-BOOKING-ASSISTANT-2026-12-01`。
 
 ```text
 Recorded input ID: WP-B5-2-2026-09-15
@@ -3158,7 +3164,7 @@ clinic's own site. The owner selected the repository schedule later on
 
 ## 2026-11-25 Drive 交付文件對照決定
 
-- 診所負責人與主管是同一人。系統只有 `manager`／`front_desk` 兩種角色，`manager` 帳號即診所負責人；永久刪除、legal hold 仍只限此帳號，且要重新驗證並填理由（規則不變，見 [商務交付政策決定](2026-09-29-business-delivery-policy-decisions.md) 第 2 節）。外部交付文件已同步更正。
+- 診所負責人與主管是同一人。系統只有 `manager`／`front_desk` 兩種角色（2026-12-01 起另有 `booking_assistant`，見 `PHASE1-BOOKING-ASSISTANT-2026-12-01`），`manager` 帳號即診所負責人；永久刪除、legal hold 仍只限此帳號，且要重新驗證並填理由（規則不變，見 [商務交付政策決定](2026-09-29-business-delivery-policy-decisions.md) 第 2 節）。外部交付文件已同步更正。
 - 獨立備份（AWS）：外部交付文件要求正式上線前完成另一家雲端的獨立加密副本並實際演練。RC（11/30）不需要；改列為 `GATE-03`（PRODUCTION_READY）前置條件：正式上線前要把 `requireIndependentCopy`、`requireDistinctLocation` 改為 true，並完成一次獨立副本與還原。
 - 合作終止後的資料返還：照外部交付文件，終止後最長 30 日內，診所負責人帳號保留僅限資料查閱、下載、簽收與交接所需的限制性使用權；簽收完成或 30 日期滿後才撤銷。其他員工與開發者權限仍於終止時撤銷。現行程式在終止時撤銷全部權限、返還又只能登入下載，兩者會卡住；程式修正排 2026-12，RC 只測拒絕路徑，不受影響。
 - 登入：每次登入都要 Google＋TOTP，session 絕對 7 天、不因閒置登出（2026-11-09 決定不變）；外部文件 07 的舊寫法已更正。
@@ -3188,55 +3194,134 @@ clinic's own site. The owner selected the repository schedule later on
 - 負責人 2026-11-30 轉達業主決定：第一期只交付三項：
   1. 患者預約頁（`/booking`）；
   2. 員工工作台；
-  3. Google 日曆與工作台雙向同步：工作台的預約變更寫到日曆，日曆上的變更回到工作台。
-- 官網：延續「2026-11-28 第一期不做官網」。既有官網由原廠商續約維護；既有官網的預約入口改連到本系統的預約頁，由官網廠商設定，本 repo 不改官網。
-- 網域：未定。可選診所網域的子網域或新網域；診所網域疑似由官網廠商管理，負責人協調中。定案前不改 Hosting 自訂網域、DNS 或 OAuth 授權網域。
-- RC 包去留：見下一條 `PHASE1-DECISIONS-2026-12-01`。日曆雙向同步相關工作（calendar-sync、watch 掛載、Gate 2 收斂、D-33／D-41／D-11／D-17）列為第一期核心。
-- 不變：正式上線前條件照既有決定，包括隱私政策發布前須完成 D-001／D-002 補件、`GATE-03` 獨立副本與還原演練，以及真實資料、部署與雲端變更逐批核准。本條只定交付範圍，不授權部署、雲端變更、DNS、IAM、金鑰或真實資料。
+  3. Google 日曆與工作台雙向同步：工作台的預約變更寫到日曆；日曆上的變更經員工核准後回到工作台（規則見 `PHASE1-CALENDAR-DELIVERY-2026-12-01`）。
+- 日曆雙向同步的第一期範圍：出向投影、入向輪詢、候選核准與拒絕回寫、Gate 2 收斂、D-33／D-41／D-11／D-17。watch 推播不在第一期。
+- 官網：延續「2026-11-28 第一期不做官網」。既有官網由原廠商續約維護，它的預約入口改連到本系統的預約頁，由官網廠商設定；本 repo 不改官網。
+- 網域：未定。子網域與新網域兩案都準備，網域管理權由負責人協調；最晚決定日見 `PHASE1-CALENDAR-DELIVERY-2026-12-01`。定案前不改 Hosting 自訂網域、DNS 或 OAuth 授權網域。
+- 取代與待決：
+  - 部分取代「2026-11-08 第一階段 11/30 目標定義」的交付日期與內容，交付定義見 `PHASE1-CALENDAR-DELIVERY-2026-12-01`。
+  - RC 計畫第一節的 RC 完成條件（含 CP-08、CP-10）與 RC tag 是否沿用，待負責人另定。
+- 連動待辦：`docs/roadmap.md` 仍把 Calendar inbound 列為 Expansion S／P3，與本條衝突。以本條為準，roadmap 待同步。
+- 不變：正式上線前的條件照既有決定，包括隱私政策發布前須完成 D-001／D-002 補件、`GATE-03` 獨立副本與還原演練，以及真實資料、部署與雲端變更逐批核准。本條只定交付範圍，不授權部署、雲端變更、DNS、IAM、金鑰或真實資料。
 - Status: approved（網域：pending）
 
 ## PHASE1-DECISIONS-2026-12-01 第一期員工邏輯、告知、告警與 RC 包去留
 
-決策人：負責人（2026-12-01，回覆「照建議」）。未另提供 approval ID，不另造。本條只定規則與範圍，不授權部署、雲端變更、DNS、IAM、金鑰或真實資料。
+決策人：負責人（2026-12-01，回覆「照建議」，同日依審查補充）。未另提供 approval ID，不另造。本條只定規則與範圍，不授權部署、雲端變更、DNS、IAM、金鑰或真實資料。
 
-- **C-02 員工預約不受 2 小時前置限制**：驗證後角色為 `manager`、`front_desk`、`system_admin` 的建立與改期，不套用「至少 2 小時前」（`EARLIEST_BOOKING_LEAD_MS`），只拒絕已經開始或過去的時段。患者自助預約仍維持 2 小時。角色只取自驗證結果。
-- **C-03 爽約可由主管更正**：`no_show` 只能由 `manager` 改回 `confirmed` 或 `arrived`，必須填理由並寫稽核紀錄；`front_desk` 不可更正。D-005「爽約只記錄、不自動限制後續預約」不變。
-- **C-07 首頁待辦改用伺服器資料**：員工首頁的「患者自行取消」與「已過開始時間尚未報到」待辦，由伺服器的預約資料計算，不再用瀏覽器本機資料。不做推播或對外通知。
-- **C-05 櫃台代建維持自動同意，加告知提醒**：櫃台或主管代建預約時，`privacyConsent` 維持自動 `true`（延續 `STAFF-PRIVACY-CONSENT-2026-11-28`），代建畫面加一行提醒：請口頭告知患者並提供隱私政策網址。患者自助預約的同意流程不變。
-- **C-11 告警收件**：主要收件人是負責人；備援是診所主管，只收「預約系統無法使用」等重大告警；管道為 email。日誌保留維持預設 30 天（B-25 不變）。實際信箱只寫在私有設定，不進 repo。`B-08`（告警 Pub/Sub 外證與 ADR）隨本項在上線前處理。
-- **RC 包去留（部分取代 2026-11-22「34 包全做」）**：移出第一期、改排 12 月以後的有 `B-44`（雲端索引部署，上游為商務匯出）、`E3-07`（worker 停寫排空外證）、合作終止後資料返還（原已排 12 月）、24a 故障注入、`c1-foundation` R2 apply、`SOL-INTEGRATION`。`E3-24`、`E3-35`（#608）在第一期內收尾。其餘未結項目維持第一期。
-- 未決：正式網址。D-011 的 `beauessence.com.tw/booking` 依 `PHASE1-SCOPE-2026-11-30` 網域待定，子網域與新網域兩案都準備，定案時另以新條目取代 D-011。
+- **C-02 員工預約不受 2 小時前置限制**
+  - 驗證後角色為 `manager`、`front_desk`、`system_admin`、`booking_assistant` 的建立與改期，不套用「至少 2 小時前」（`EARLIEST_BOOKING_LEAD_MS`），只拒絕已經開始或過去的時段。
+  - 患者自助預約仍維持 2 小時。
+  - 實作規則：
+    - 建立、改期與可約時段格網都要依驗證後角色放寬；
+    - 角色只取自驗證結果，不採信請求本文的來源欄位；
+    - 時段被別人訂走時，不得誤報成「不足 2 小時」。
+- **C-03 爽約可由主管更正**
+  - 只有 `manager` 能把 `no_show` 改回 `confirmed` 或 `arrived`；`front_desk`、`booking_assistant` 不可。
+  - 只能更正當天（台北時間）的爽約，避免完成時間落到別的結算期間。
+  - 理由用封閉代碼，不收自由文字：`no_show_staff_error`（誤按）、`no_show_patient_arrived_late`（患者遲到但已到）。
+  - 改回時，必須在同一筆交易內重新佔位。原時段已被別人訂走、患者已達未結預約上限，或時段不在可約格網時，拒絕並說明原因。
+  - 要冪等，並寫入稽核紀錄。
+  - D-005「爽約只記錄、不自動限制後續預約」不變。
+- **C-07 首頁待辦改用伺服器資料**：員工首頁的「患者自行取消」與「已過開始時間尚未報到」兩種待辦，改由伺服器的預約資料計算，不再用瀏覽器本機資料。不做推播或對外通知。
+- **C-05 櫃台代建維持自動同意，加告知提醒**：員工代建預約時，`privacyConsent` 維持自動 `true`（延續 `STAFF-PRIVACY-CONSENT-2026-11-28`）；代建畫面加一行提醒，請口頭告知患者並提供隱私政策網址。患者自助預約的同意流程不變。
+- **C-11 告警收件**
+  - 主要收件人是負責人；備援是診所主管，只收「預約系統無法使用」等重大告警；管道為 email。
+  - 日誌保留維持預設 30 天（B-25 不變）。
+  - 實際信箱只寫在私有設定，不進 repo。
+  - 告警部署前，須先核准 `B-08`（告警 Pub/Sub）的 ADR。
+- **RC 包去留**（部分取代 2026-11-22「34 包全做」）：
+  - 12/10 驗收前：
+    - `E3-24`、`E3-35`（#608）；
+    - `D-33`、`D-41`、`D-11`、`D-17`、`NEW-09`；
+    - `K7`、`C07`、`E4-24` 與 #605 對照；
+    - `E1-04`、`E1-14`、`K6`、`X-C06`、`NEW-05` 讀程式判定；
+    - 員工後台走查的剩餘項目。
+  - 正式上線前：
+    - `D-08`（回診識別鍵金鑰保護）；
+    - `E4-10`（D-001／D-002 補件）；
+    - `B-22`、`B-03`、`B-08`（ADR 與外證）；
+    - `GATE-03`；
+    - 隱私政策發布。
+  - 移出第一期、排到 12 月以後：
+    - `B-44`（雲端索引部署，上游為商務匯出）；
+    - `E3-07`（worker 停寫排空外證）；
+    - 合作終止後資料返還（原已排 12 月）；
+    - 24a 故障注入；
+    - `c1-foundation` R2 apply；
+    - `SOL-INTEGRATION` 尚未完成的整合驗證與外證（#584～#586 已合併的程式不受影響）。
+- **D-011 改回待定**：D-011 的 RC 答案（正式網址 `beauessence.com.tw/booking`）改回待定，等網域定案時另立新條目。「系統異常時改電話預約」的備援保留。
 - Status: approved
 
 ## PHASE1-BOOKING-ASSISTANT-2026-12-01 約診小編角色與主畫面捷徑
 
-決策人：負責人（2026-12-01，回覆「同意」）。未另提供 approval ID，不另造。本條只定規則與排程，不授權部署、雲端變更、IAM、金鑰、帳號開通或真實資料。
+決策人：負責人（2026-12-01，回覆「同意」，同日依審查補充）。未另提供 approval ID，不另造。本條只定規則與排程，不授權部署、雲端變更、IAM、金鑰、帳號開通或真實資料。
 
-- **新增角色「約診小編」**（`booking_assistant`）：負責透過 LINE、IG 等私訊替患者約診。它是獨立角色，不沿用 `consultant`、`physician`（兩者仍受 D-014／D-015 阻擋）。
-- **可以**：
-  - 在工作台新建初診、回診預約，與櫃台同一個表單與檢查，送出當下佔位、撞期即拒絕；
-  - 建立時寫預約備註；
-  - 檢視全部患者的預約清單與詳情，含全名與完整手機（延伸 `STAFF-LIST-PATIENT-DISPLAY-2026-11-23` 的可見角色）。
-  - 預約時間同 `PHASE1-DECISIONS-2026-12-01` C-02，不受 2 小時前置限制，只拒絕已開始或過去的時段。
-- **不可以**：改期、取消、到診、完成看診、爽約與更正爽約、報表、CSV 匯出、班表、帳號管理、日曆候選審核、稽核頁。需要改期或取消時轉給櫃台，或請患者來電。
-- **權限在伺服器端檢查**，角色只取自驗證結果。工作台隱藏不可用功能只是介面，不作為權限依據。登入與員工相同：Google＋TOTP，session 絕對 7 天。
-- **隱私告知**：同 C-05，代建時 `privacyConsent` 自動 `true`，代建畫面顯示告知提醒；小編回覆患者時附上隱私政策網址。
-- **Google 日曆**：小編可由診所在 Google 日曆端給唯讀檢視，用來看空檔。日曆上手建的事件仍只是候選，要員工審核，D-016 與 WP-B10 不變，不做「日曆建事件自動成立預約」。
-- **主畫面捷徑（PWA）**：工作台加 manifest、主畫面圖示與 iOS 對應設定，讓 Android 與 iPhone 都能「加到主畫面」並以全螢幕開啟。不加 service worker 與離線快取，員工資料不存在裝置上。不做原生 app。
-- **排程**：P1，目標 12/10 前完成並在 C1 第二窗驗收。若來不及，過渡期小編在日曆登記、櫃台確認，回覆患者「已登記，櫃台確認後通知」。
-- Status: approved
+- **新增角色「約診小編」（`booking_assistant`）**
+  - 外包人員，透過 LINE、IG 等私訊替患者約診。
+  - 延伸「2026-11-25 Drive 交付文件對照」的角色範圍（原本只有 `manager`／`front_desk`），也延伸 WP-B5-1 的 IN_SCOPE 角色。
+  - `consultant`、`physician` 仍不開放（D-014／D-015、WP-B5-1 不變）。
+- **可以**
+  - 在工作台新建初診、回診預約：與櫃台同一個表單與檢查，送出當下佔位，撞期即拒絕。
+  - 寫備註：只能在建立的同一次送出寫入，只限那一筆；不能改任何預約的備註。
+  - 查看患者資料：範圍由主管設定的開關決定，開關有三段：
+    1. 凍結：不能使用；
+    2. 只能用手機號碼查單一患者，加上看可約空檔（預設）；
+    3. 可瀏覽全部預約清單，含全名與完整手機（延伸 `STAFF-LIST-PATIENT-DISPLAY-2026-11-23`）。
+  - 開關可隨時切換，伺服器端依開關判斷，每次切換都寫稽核。可見範圍只適用 C1 合成資料，直到正式上線另行核准。
+  - 預約時間規則同 `PHASE1-DECISIONS-2026-12-01` C-02。
+  - 讀取額度比照 `STAFF-READ-QUOTA-2026-11-30` 的員工每人額度。
+- **不可以**：改期、取消、到診、完成看診、爽約與更正爽約、修改既有備註、報表、CSV 匯出、班表、帳號管理、日曆候選審核、稽核頁。需要改期或取消時轉給櫃台，或請患者來電。
+- **權限在伺服器端檢查**
+  - 角色只取自驗證結果。工作台隱藏不可用的功能只是介面，不作為權限依據。
+  - 登入與員工相同：Google＋TOTP，session 絕對 7 天。
+- **帳號開通**
+  - 使用診所提供的公務 Google 帳號，不用個人帳號。
+  - 角色名單放在私有設定（Secret），新增或移除都要列入窗口核准清單套用。人數與帳號待負責人提供。
+  - 緊急停用用上面的凍結開關，不必等窗口。
+- **委外與隱私**
+  - 小編是外包，屬委外處理個人資料。
+  - 隱私政策草稿（`docs/legal/privacy-policy-draft.md`）要補上委外說明。
+  - 診所應對受託者適當監督（個資法第 4 條、施行細則第 8 條），建議與小編簽保密約定。
+  - 代建時同 C-05：`privacyConsent` 自動 `true`，畫面顯示告知提醒；小編回覆患者時附上隱私政策網址。
+- **Google 日曆**
+  - 不給小編日曆權限，因為日曆標題含姓名、電話、生日，等於繞過權限與稽核；空檔在工作台看。
+  - 日曆上手建的事件仍只是候選，須由員工審核。
+- **主畫面捷徑（PWA）**
+  - 工作台加 manifest、主畫面圖示與 iOS 對應設定，三份 Hosting 設定一致，讓 Android 與 iPhone 都能「加到主畫面」並以全螢幕開啟。
+  - 不加 service worker 與離線快取，員工資料不存在裝置上。不做原生 app。
+- **連動待辦**：`roles.ts`、`staff-idp-mapping.ts`、`rbac.ts`、`rbac-matrix.md`、限流角色清單、衝突原因顯示的角色判斷、`unrouted-inventory.json`、隱私政策草稿、手機遺失時撤銷 session 的程序。
+- **排程**
+  - P1，目標 12/10 前在 C1 驗收。
+  - 若來不及，過渡期由小編把約診資料傳給櫃台，由櫃台建立；回覆患者「已登記，櫃台確認後通知」。
+- Status: approved（帳號與人數：pending）
 
 ## PHASE1-CALENDAR-DELIVERY-2026-12-01 交付定義、日曆回寫與網域期限
 
-決策人：負責人（2026-12-01，回覆「照建議」）。未另提供 approval ID，不另造。本條只定規則與期限，不授權部署、雲端變更、DNS、IAM、金鑰、帳號開通或真實資料。
+決策人：負責人（2026-12-01，回覆「照建議」，同日依審查補充）。未另提供 approval ID，不另造。本條只定規則與期限，不授權部署、雲端變更、DNS、IAM、金鑰、帳號開通或真實資料。
 
-- **12/10 交付定義**：在 C1 測試環境用合成資料完整跑通三項核心（預約頁、工作台、日曆雙向同步），交業主驗收。正式上線（正式環境、正式日曆、真實資料、隱私政策發布、網域切換）另排日期，不在 12/10。
-- **日曆端改動回寫（取代 D-016「日曆端改動只告警不回寫」）**：日曆上移動或刪除既有預約事件，產生待確認候選；員工核准才改預約（走正式改期或取消交易），拒絕則把日曆還原成系統版本。與 WP-B10「人工修改一律進審核」一致。
-- **入向頻率**：第一期以每 5 分鐘輪詢為準，watch 推播移到第一期之後（CAL-SYNC-DIR 的 watch 優先順延）。改輪詢需要改 Terraform 並經窗口核准才部署。
-- **手建事件由系統接手原格**：員工把日曆上手建的事件交接成正式預約後，系統接手那一格：寫入我方連結標記，並改成標準格式，不另建新格，避免同一時段出現兩格。這是 2026-11-06 邊界的有限放寬：只限員工已明確核准轉換、且已連結成預約的那一格；其他手建事件一律不改不刪。若系統帳號無法修改該事件，交接仍完成，並提示員工手動刪除原格。開工前先在測試日曆驗證修改權限。
-- **約診小編帳號**：使用診所公務 Google 帳號，不用個人帳號，由主管開通。人數未定。
-- **網域**：子網域與新網域的最晚決定日為 2026-12-08，以便事先登記 OAuth 授權網域。
-- **實機驗證**：12/8 C1 第二窗用 iPhone 與 Android 實機各一支，驗主畫面捷徑與 Google 登入。
+- **12/10 交付定義**
+  - 在 C1 測試環境，用合成資料完整跑通三項核心（預約頁、工作台、日曆雙向同步），交業主驗收。
+  - 這部分取代「2026-11-08 第一階段 11/30 目標定義」的 11/30 RC 日期。
+  - 正式上線（正式環境、正式日曆、真實資料、隱私政策發布、網域切換）另排日期，不在 12/10。
+- **日曆端改動回寫**
+  - 取代 D-016 在 APPROVAL-RC-2026-11-15 的 RC 答案「日曆端改動只告警不回寫」。正式環境的 D-016 仍為 pending，不受本條影響。
+  - 日曆上移動或刪除既有預約事件，會產生待確認候選。員工核准才改預約（走正式改期或取消交易）；拒絕則把日曆還原成系統版本。
+  - 與 WP-B10「人工修改一律進審核」一致。
+- **入向頻率**
+  - 第一期以每 5 分鐘輪詢為準。這部分取代 2026-11-06 條目中「排程仍維持 PAUSED」對入向排程的限制。
+  - 改輪詢需要改 Terraform（入向排程的 validation）與對應測試，並經窗口核准才部署。
+  - 常開前須先完成 `D-11`、`D-17`（同步容量與快照時序）。
+  - watch 推播移出第一期，CAL-SYNC-DIR 的 watch 優先順延。
+  - C1 日曆設定的核准上限是 2026-12-31（APPROVAL-RC-2026-11-14）。12/10 之後的驗收期是否續期，另行決定。
+- **手建事件由系統接手原格**：員工把日曆上手建的事件交接成正式預約後，系統接手那一格，不另建新格。這是 2026-11-06 刪除邊界的有限放寬，規則如下：
+  - 只限員工已明確核准轉換、並已連結成預約的那一格；其他手建事件一律不改、不刪。
+  - 預約與原事件的連結，必須在建立預約的同一筆交易內寫入，不靠瀏覽器串接。
+  - 接手時寫入我方 private 連結標記、改成標準格式，並清除原事件的說明與邀請對象。週期性事件、全天事件不接手，改為提示員工手動處理。
+  - 接手後該格視同我方正本：預約改期時移動它，預約取消或爽約時可以 `If-Match` 條件刪除。
+  - 系統帳號無法修改該事件時，交接仍完成，並提示員工手動刪除原格。開工前先在測試日曆驗證修改權限。
+- **網域**：子網域與新網域的最晚決定日是 2026-12-08，以便事先登記 OAuth 授權網域。
+- **實機驗證**：主畫面捷徑合併後的第一個 C1 窗口，用 iPhone 與 Android 實機各一支，驗證主畫面開啟與 Google 登入。
 - Status: approved
 
 ## Approval record template
