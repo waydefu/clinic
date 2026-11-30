@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   FirestorePatientDirectory,
+  PATIENT_COLLECTIONS,
   InMemoryPatientDirectory,
   returnSessionPurgeAt
 } from './patient-directory.js';
@@ -116,6 +117,105 @@ describe('FirestorePatientDirectory.readReturnSession', () => {
         directory.readReturnSession(sessionId, NOW)
       ).resolves.toBeUndefined();
       expect(doc).not.toHaveBeenCalled();
+    }
+  );
+});
+
+describe('return-session persisted patient identity admission', () => {
+  const malformedPatientIds = [
+    'a/sub/b',
+    '/appointments/opaque',
+    '',
+    'a b',
+    'a\n',
+    'é',
+    'x'.repeat(129),
+    123,
+    null
+  ];
+
+  it.each(malformedPatientIds)(
+    'never constructs a patient path from a malformed stored identity (%j)',
+    async (patientId) => {
+      const sessionDoc = vi.fn(() => ({
+        get: () =>
+          Promise.resolve({
+            exists: true,
+            data: () => ({ patientId, expiresAt: EXPIRES_AT })
+          })
+      }));
+      const patientDoc = vi.fn(() => {
+        throw new Error('Patient path must not be built for the corrupt row.');
+      });
+      const collection = vi.fn((name: string) => ({
+        doc:
+          name === PATIENT_COLLECTIONS.returnSessions ? sessionDoc : patientDoc
+      }));
+      const directory = new FirestorePatientDirectory({
+        collection
+      } as unknown as Firestore);
+      await expect(
+        directory.readReturnSession('rs_ttl_001', NOW)
+      ).resolves.toBeUndefined();
+      expect(collection).toHaveBeenCalledExactlyOnceWith(
+        PATIENT_COLLECTIONS.returnSessions
+      );
+      expect(sessionDoc).toHaveBeenCalledExactlyOnceWith('rs_ttl_001');
+      expect(patientDoc).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each(malformedPatientIds)(
+    'refuses malformed identities even when a corrupt in-memory patient map has that key (%j)',
+    async (patientId) => {
+      const directory = new InMemoryPatientDirectory();
+      directory.patients.set(patientId as string, { name: '合成患者甲' });
+      directory.sessions.set('rs_ttl_001', {
+        patientId: patientId as string,
+        expiresAt: EXPIRES_AT
+      });
+      await expect(
+        directory.readReturnSession('rs_ttl_001', NOW)
+      ).resolves.toBeUndefined();
+    }
+  );
+
+  it.each([
+    {
+      exists: true,
+      data: { name: '合成患者甲' },
+      expected: 'patient_opaque_001'
+    },
+    { exists: true, data: { archivedAt: NOW }, expected: undefined },
+    { exists: false, data: undefined, expected: undefined }
+  ])(
+    'keeps the live-patient boundary for a valid opaque identity (%j)',
+    async ({ exists, data, expected }) => {
+      const patientDoc = vi.fn(() => ({
+        get: () => Promise.resolve({ exists, data: () => data })
+      }));
+      const collection = vi.fn((name: string) => ({
+        doc:
+          name === PATIENT_COLLECTIONS.returnSessions
+            ? () => ({
+                get: () =>
+                  Promise.resolve({
+                    exists: true,
+                    data: () => ({
+                      patientId: 'patient_opaque_001',
+                      expiresAt: EXPIRES_AT
+                    })
+                  })
+              })
+            : patientDoc
+      }));
+      const directory = new FirestorePatientDirectory({
+        collection
+      } as unknown as Firestore);
+      await expect(
+        directory.readReturnSession('rs_ttl_001', NOW)
+      ).resolves.toBe(expected);
+      expect(patientDoc).toHaveBeenCalledExactlyOnceWith('patient_opaque_001');
     }
   );
 });

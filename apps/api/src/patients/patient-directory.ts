@@ -1,6 +1,10 @@
 import {
   assertUtcTimestamp,
   DomainError,
+  followUpActivePointerId,
+  OPEN_STATUSES,
+  resolveEffectiveFollowUpState,
+  type PatientFollowUpState,
   isUtcIsoTimestamp,
   normalisePatientIdentity,
   PATIENT_NATIONALITIES,
@@ -47,7 +51,7 @@ export const PATIENT_COLLECTIONS = {
 const RETURN_SESSION_MS = 15 * 60 * 1000;
 /** A return session's row stays 24 hours past its expiry (decision register). */
 const RETURN_SESSION_RETENTION_MS = 24 * 60 * 60 * 1000;
-const RETURN_SESSION_ID = /^[A-Za-z0-9_-]{1,128}$/;
+const OPAQUE_RETURN_ID = /^[A-Za-z0-9_-]{1,128}$/;
 
 /**
  * The typed field a Firestore TTL policy would act on (A05): a Timestamp, which
@@ -101,12 +105,7 @@ export interface ReturnLookupResult {
   readonly patientId: string;
 }
 
-export interface PatientFollowUpState {
-  readonly required: boolean;
-  readonly sourceAppointmentId?: string;
-  readonly sourceFollowUpId?: string;
-  readonly activeFollowUpAppointmentId?: string;
-}
+export type { PatientFollowUpState } from '@beauessence/domain';
 
 /**
  * Inclusive UTC bounds on `startsAt` (ISO-8601, as stored). A list that only
@@ -207,12 +206,7 @@ function isMonthDay(birthDate: string): boolean {
 export function isLiveFollowUp(appointment: unknown): boolean {
   if (typeof appointment !== 'object' || appointment === null) return false;
   const status = (appointment as Record<string, unknown>)['status'];
-  return (
-    typeof status === 'string' &&
-    status !== 'cancelled' &&
-    status !== 'no_show' &&
-    status !== 'completed'
-  );
+  return OPEN_STATUSES.some((open) => open === status);
 }
 
 /**
@@ -229,6 +223,24 @@ export function followUpConsumedByCompletion(
   if (state?.['activeFollowUpAppointmentId'] !== appointmentId)
     return undefined;
   return { closeRequired: state['sourceAppointmentId'] !== appointmentId };
+}
+
+/**
+ * A historical source row may have been deleted. If it still exists it must
+ * name the same patient; a missing/malformed owner on a present row is not
+ * evidence of that patient's entitlement.
+ */
+export function followUpSourceOwnerCompatible(
+  sourceAppointment: unknown,
+  patientId: string
+): boolean {
+  return (
+    sourceAppointment === undefined ||
+    (typeof sourceAppointment === 'object' &&
+      sourceAppointment !== null &&
+      !Array.isArray(sourceAppointment) &&
+      (sourceAppointment as Record<string, unknown>)['patientId'] === patientId)
+  );
 }
 
 export function assertFollowUpBookable(
@@ -630,30 +642,26 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       })
     );
     if (patientId === undefined) return undefined;
-    const state = await this.readFollowUpState(patientId);
-    if (state?.required !== true) {
-      return undefined;
-    }
+    const { state, activeAppointment } =
+      await this.effectiveFollowUp(patientId);
+    if (state === undefined) return undefined;
     let existing:
       | Pick<ReturnLookupResult, 'appointmentId' | 'startsAt' | 'endsAt'>
       | undefined;
-    const activeId = state?.activeFollowUpAppointmentId;
-    if (typeof activeId === 'string') {
-      const appointment = await this.db
-        .collection('appointments')
-        .doc(activeId)
-        .get();
-      const startsAt = stringField(appointment.data(), 'startsAt');
-      if (typeof startsAt === 'string' && isLiveFollowUp(appointment.data())) {
-        assertUtcTimestamp(startsAt, 'appointment.startsAt');
-        existing = {
-          appointmentId: activeId,
-          startsAt,
-          endsAt: new Date(
-            Date.parse(startsAt) + SLOT_DURATION_MINUTES * 60_000
-          ).toISOString()
-        };
-      }
+    const activeId = state.activeFollowUpAppointmentId;
+    if (activeId !== undefined) {
+      const startsAt = stringField(activeAppointment, 'startsAt');
+      if (startsAt === undefined) return undefined;
+      assertUtcTimestamp(startsAt, 'appointment.startsAt');
+      existing = {
+        appointmentId: activeId,
+        startsAt,
+        endsAt: new Date(
+          Date.parse(startsAt) + SLOT_DURATION_MINUTES * 60_000
+        ).toISOString()
+      };
+    } else if (!state.required) {
+      return undefined;
     }
     const expiresAt = new Date(
       Date.parse(nowUtc) + RETURN_SESSION_MS
@@ -686,7 +694,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     assertUtcTimestamp(nowUtc, 'nowUtc');
     // Defence in depth (NEW-05): the authenticator already bounds the header;
     // never let other text become a document path.
-    if (!RETURN_SESSION_ID.test(sessionId)) return undefined;
+    if (!OPAQUE_RETURN_ID.test(sessionId)) return undefined;
     const snapshot = await this.db
       .collection(PATIENT_COLLECTIONS.returnSessions)
       .doc(sessionId)
@@ -697,7 +705,8 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       return undefined;
     }
     const patientId = stringField(data, 'patientId');
-    if (patientId === undefined) return undefined;
+    if (patientId === undefined || !OPAQUE_RETURN_ID.test(patientId))
+      return undefined;
     const patient = await this.db
       .collection(PATIENT_COLLECTIONS.patients)
       .doc(patientId)
@@ -710,29 +719,44 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
   public async readFollowUpState(
     patientId: string
   ): Promise<PatientFollowUpState | undefined> {
+    return (await this.effectiveFollowUp(patientId)).state;
+  }
+
+  private async effectiveFollowUp(patientId: string): Promise<{
+    state: PatientFollowUpState | undefined;
+    activeAppointment: Record<string, unknown> | undefined;
+  }> {
     const snapshot = await this.db
       .collection(PATIENT_COLLECTIONS.followUpState)
       .doc(patientId)
       .get();
-    if (!snapshot.exists) return undefined;
-    const data = snapshot.data() ?? {};
-    const activeId: unknown = data['activeFollowUpAppointmentId'];
-    const activeHolds =
-      typeof activeId === 'string' &&
-      isLiveFollowUp(
-        (await this.db.collection('appointments').doc(activeId).get()).data()
-      );
+    const stored = snapshot.data();
+    const activeId = followUpActivePointerId(stored);
+    const activeAppointment =
+      activeId === undefined
+        ? undefined
+        : (await this.db.collection('appointments').doc(activeId).get()).data();
+    const effective = resolveEffectiveFollowUpState(
+      stored,
+      patientId,
+      activeAppointment
+    );
+    const state = effective.kind === 'resolved' ? effective.state : undefined;
+    // The resolver validates the source identifier before it becomes a path.
+    const sourceId = state?.sourceAppointmentId;
+    const source =
+      sourceId === undefined
+        ? undefined
+        : sourceId === activeId
+          ? activeAppointment
+          : (
+              await this.db.collection('appointments').doc(sourceId).get()
+            ).data();
     return {
-      required: data['required'] === true,
-      ...(typeof data['sourceAppointmentId'] === 'string'
-        ? { sourceAppointmentId: data['sourceAppointmentId'] }
-        : {}),
-      ...(typeof data['sourceFollowUpId'] === 'string'
-        ? { sourceFollowUpId: data['sourceFollowUpId'] }
-        : {}),
-      ...(activeHolds && typeof activeId === 'string'
-        ? { activeFollowUpAppointmentId: activeId }
-        : {})
+      state: followUpSourceOwnerCompatible(source, patientId)
+        ? state
+        : undefined,
+      activeAppointment
     };
   }
 
@@ -958,28 +982,25 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
       )
     );
     if (patientId === undefined) return undefined;
-    const state = this.followUp.get(patientId);
-    if (state?.required !== true) {
-      return undefined;
-    }
+    const { state, activeAppointment } = this.effectiveFollowUp(patientId);
+    if (state === undefined) return undefined;
     let existing:
       | Pick<ReturnLookupResult, 'appointmentId' | 'startsAt' | 'endsAt'>
       | undefined;
-    const activeId = state?.activeFollowUpAppointmentId;
-    if (typeof activeId === 'string') {
-      const appointment = this.appointments.find(
-        (item) => item.appointmentId === activeId
-      );
-      if (appointment?.startsAt !== undefined && isLiveFollowUp(appointment)) {
-        assertUtcTimestamp(appointment.startsAt, 'appointment.startsAt');
-        existing = {
-          appointmentId: activeId,
-          startsAt: appointment.startsAt,
-          endsAt: new Date(
-            Date.parse(appointment.startsAt) + SLOT_DURATION_MINUTES * 60_000
-          ).toISOString()
-        };
-      }
+    const activeId = state.activeFollowUpAppointmentId;
+    if (activeId !== undefined) {
+      const startsAt = activeAppointment?.startsAt;
+      if (startsAt === undefined) return undefined;
+      assertUtcTimestamp(startsAt, 'appointment.startsAt');
+      existing = {
+        appointmentId: activeId,
+        startsAt,
+        endsAt: new Date(
+          Date.parse(startsAt) + SLOT_DURATION_MINUTES * 60_000
+        ).toISOString()
+      };
+    } else if (!state.required) {
+      return undefined;
     }
     const expiresAt = new Date(
       Date.parse(nowUtc) + RETURN_SESSION_MS
@@ -1003,11 +1024,13 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
   ): Promise<string | undefined> {
     assertUtcTimestamp(nowUtc, 'nowUtc');
     await Promise.resolve();
-    if (!RETURN_SESSION_ID.test(sessionId)) return undefined;
+    if (!OPAQUE_RETURN_ID.test(sessionId)) return undefined;
     const session = this.sessions.get(sessionId);
     if (
       session === undefined ||
-      !isUnexpiredReturnSession(session.expiresAt, nowUtc)
+      !isUnexpiredReturnSession(session.expiresAt, nowUtc) ||
+      typeof session.patientId !== 'string' ||
+      !OPAQUE_RETURN_ID.test(session.patientId)
     )
       return undefined;
     return this.patients.has(session.patientId) &&
@@ -1020,15 +1043,38 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
     patientId: string
   ): Promise<PatientFollowUpState | undefined> {
     await Promise.resolve();
-    const state = this.followUp.get(patientId);
-    const activeId = state?.activeFollowUpAppointmentId;
-    if (state === undefined || activeId === undefined) return state;
-    const active = this.appointments.find(
-      (item) => item.appointmentId === activeId
+    return this.effectiveFollowUp(patientId).state;
+  }
+
+  private effectiveFollowUp(patientId: string): {
+    state: PatientFollowUpState | undefined;
+    activeAppointment: AppointmentRecord | undefined;
+  } {
+    const stored = this.followUp.get(patientId);
+    const activeId = followUpActivePointerId(stored);
+    const activeAppointment =
+      activeId === undefined
+        ? undefined
+        : this.appointments.find((item) => item.appointmentId === activeId);
+    const effective = resolveEffectiveFollowUpState(
+      stored,
+      patientId,
+      activeAppointment
     );
-    if (isLiveFollowUp(active)) return state;
-    const { activeFollowUpAppointmentId: _stale, ...rest } = state;
-    return rest;
+    const state = effective.kind === 'resolved' ? effective.state : undefined;
+    const sourceId = state?.sourceAppointmentId;
+    const source =
+      sourceId === undefined
+        ? undefined
+        : sourceId === activeId
+          ? activeAppointment
+          : this.appointments.find((item) => item.appointmentId === sourceId);
+    return {
+      state: followUpSourceOwnerCompatible(source, patientId)
+        ? state
+        : undefined,
+      activeAppointment
+    };
   }
 
   public async listByPatient(

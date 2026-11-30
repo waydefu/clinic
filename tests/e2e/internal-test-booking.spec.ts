@@ -179,6 +179,16 @@ async function stubV1(
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
+    const verifiedPatient =
+      extras.returnLookup !== undefined &&
+      route.request().headers()['x-return-session'] ===
+        extras.returnLookup.sessionId;
+    const patientPage = new URL(page.url()).pathname === '/booking';
+    const denyUnverified = () =>
+      route.fulfill({
+        status: 401,
+        json: { error: { code: 'UNAUTHENTICATED' } }
+      });
     // The workbench reads the past week as a second list; the stub keeps the
     // rows and the injected failures on the upcoming one.
     const pastRange =
@@ -250,6 +260,10 @@ async function stubV1(
         return;
       }
       const sent = posted.body ?? {};
+      if (patientPage && sent.bookingKind === 'follow_up' && !verifiedPatient) {
+        await denyUnverified();
+        return;
+      }
       const intake = sent.intake as
         { name?: string; phone?: string } | undefined;
       server.push({
@@ -275,7 +289,10 @@ async function stubV1(
         path,
         body: route.request().postDataJSON() as Record<string, unknown>
       };
-      await route.fulfill({ status: 200, json: extras.returnLookup });
+      await route.fulfill({
+        status: 200,
+        json: { ...extras.returnLookup, expiresAt: upcomingIso(0.25) }
+      });
       return;
     }
     if (method === 'POST') {
@@ -287,6 +304,10 @@ async function stubV1(
           path,
           body: route.request().postDataJSON() as Record<string, unknown>
         };
+        if (patientPage && !verifiedPatient) {
+          await denyUnverified();
+          return;
+        }
         const stub = mutations[matched.kind];
         if (stub === 'closed') {
           await route.fulfill({
@@ -325,6 +346,10 @@ async function stubV1(
     const query = /^\/v1\/bookings\/[^/]+$/.exec(path);
     if (method === 'GET' && query !== null && extras.getBooking !== undefined) {
       posted.query = { path };
+      if (patientPage && !verifiedPatient) {
+        await denyUnverified();
+        return;
+      }
       await route.fulfill({ json: extras.getBooking });
       return;
     }
@@ -377,6 +402,27 @@ async function createOptInBooking(page: Page, slotId: string): Promise<void> {
   await openPatientSlotStep(page);
   await page.locator(`[data-patient-slot="${slotId}"]`).click();
   await fillPatientCreateForm(page);
+  await page.locator('#confirm-patient-booking').click();
+  await expect(page.locator('#booking-result')).toContainText(
+    /\d{4}年\d{1,2}月\d{1,2}日/
+  );
+}
+
+async function verifyReturnPatient(page: Page): Promise<void> {
+  await page.locator('#booking-management-open').click();
+  await page.locator('#booking-lookup-phone').fill('0912000001');
+  await page.locator('#booking-lookup-birth-month').fill('01');
+  await page.locator('#booking-lookup-birth-day').fill('15');
+  await page.locator('#booking-lookup-form button[type="submit"]').click();
+}
+
+async function createVerifiedReturnBooking(
+  page: Page,
+  slotId: string
+): Promise<void> {
+  await page.goto('/booking?internalTestBooking=1');
+  await verifyReturnPatient(page);
+  await page.locator(`[data-patient-slot="${slotId}"]`).click();
   await page.locator('#confirm-patient-booking').click();
   await expect(page.locator('#booking-result')).toContainText(
     /\d{4}年\d{1,2}月\d{1,2}日/
@@ -866,6 +912,42 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
   });
 
+  test('initial booking remains read-only for patient management without verified identity', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    const posted = await stubV1(
+      page,
+      {
+        slots: [
+          {
+            slotId: 'slot_initial_readonly',
+            kind: 'initial',
+            startsAt,
+            available: true
+          }
+        ]
+      },
+      {
+        appointmentId: 'appointment_initial_readonly',
+        status: 'confirmed',
+        startsAt
+      }
+    );
+    await createOptInBooking(page, 'slot_initial_readonly');
+    await openCreatedBookingManagement(page);
+    await expect(page.locator('.booking-lookup-card')).toContainText('初診');
+    await expect(page.locator('.booking-lookup-card')).toContainText(
+      '來電診所'
+    );
+    await expect(
+      page.locator('[data-managed-cancel], [data-managed-reschedule]')
+    ).toHaveCount(0);
+    expect(posted.cancel.path).toBeUndefined();
+    expect(posted.reschedule.path).toBeUndefined();
+    expect(posted.createHeaders?.['x-return-session']).toBeUndefined();
+  });
+
   test('opt-in cancel posts /v1/bookings/:id/cancel without patient fields', async ({
     page
   }) => {
@@ -877,7 +959,7 @@ test.describe('internal-test booking occupancy overlay', () => {
         slots: [
           {
             slotId: 'slot_overlay_open',
-            kind: 'initial',
+            kind: 'follow_up',
             startsAt,
             available: true
           }
@@ -896,10 +978,16 @@ test.describe('internal-test booking occupancy overlay', () => {
           startsAt,
           endsAt
         }
+      },
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_test_001'
+        }
       }
     );
 
-    await createOptInBooking(page, 'slot_overlay_open');
+    await createVerifiedReturnBooking(page, 'slot_overlay_open');
     await openCreatedBookingManagement(page);
     await page.locator('[data-managed-cancel]').click();
     await page.getByRole('button', { name: '確認取消' }).click();
@@ -917,32 +1005,32 @@ test.describe('internal-test booking occupancy overlay', () => {
   test('opt-in cancel after the day-10:00 cutoff stays local and asks to call', async ({
     page
   }) => {
-    const bookableStartsAt = upcomingIso(48);
+    const startsAt = '2020-01-02T04:00:00.000Z';
+    const appointmentId = 'appointment_api_cutoff';
     const posted = await stubV1(
       page,
+      { slots: [] },
+      'closed',
+      { cancel: 'closed' },
       {
-        slots: [
-          {
-            slotId: 'slot_overlay_open',
-            kind: 'initial',
-            startsAt: bookableStartsAt,
-            available: true
-          }
-        ]
-      },
-      {
-        appointmentId: 'appointment_api_cutoff',
-        status: 'confirmed',
-        startsAt: '2020-01-02T04:00:00.000Z',
-        endsAt: '2020-01-02T04:30:00.000Z'
-      },
-      {
-        cancel: 'closed'
+        returnLookup: {
+          outcome: 'existing',
+          sessionId: 'return_session_test_001',
+          appointmentId,
+          startsAt
+        },
+        getBooking: {
+          appointmentId,
+          status: 'confirmed',
+          startsAt,
+          bookingKind: 'follow_up',
+          slotId: 'slot_cutoff'
+        }
       }
     );
-
-    await createOptInBooking(page, 'slot_overlay_open');
-    await openCreatedBookingManagement(page);
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    await expect(page.locator('.booking-lookup-card')).toBeVisible();
 
     await expect(page.locator('[data-managed-cancel]')).toHaveCount(0);
     await expect(page.locator('#booking-management-dialog')).toContainText(
@@ -964,7 +1052,7 @@ test.describe('internal-test booking occupancy overlay', () => {
         slots: [
           {
             slotId: 'slot_overlay_open',
-            kind: 'initial',
+            kind: 'follow_up',
             startsAt,
             available: true
           }
@@ -976,10 +1064,16 @@ test.describe('internal-test booking occupancy overlay', () => {
         startsAt,
         endsAt: upcomingIso(48.5)
       },
-      { cancel: 'closed' }
+      { cancel: 'closed' },
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_test_001'
+        }
+      }
     );
 
-    await createOptInBooking(page, 'slot_overlay_open');
+    await createVerifiedReturnBooking(page, 'slot_overlay_open');
     await openCreatedBookingManagement(page);
     await page.locator('[data-managed-cancel]').click();
     await page.getByRole('button', { name: '確認取消' }).click();
@@ -1004,13 +1098,13 @@ test.describe('internal-test booking occupancy overlay', () => {
         slots: [
           {
             slotId: 'slot_overlay_open',
-            kind: 'initial',
+            kind: 'follow_up',
             startsAt,
             available: true
           },
           {
             slotId: 'slot_overlay_alt',
-            kind: 'initial',
+            kind: 'follow_up',
             startsAt: altStartsAt,
             available: true
           }
@@ -1029,10 +1123,16 @@ test.describe('internal-test booking occupancy overlay', () => {
           startsAt: altStartsAt,
           endsAt: upcomingIso(72.5)
         }
+      },
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_test_001'
+        }
       }
     );
 
-    await createOptInBooking(page, 'slot_overlay_open');
+    await createVerifiedReturnBooking(page, 'slot_overlay_open');
     await openCreatedBookingManagement(page);
     await page
       .locator('[data-managed-reschedule-slot="appointment_api_001"]')
@@ -1508,7 +1608,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
   });
 
-  test('opt-in lookup by opaque id queries /v1/bookings/:id without PII', async ({
+  test('opaque-only input does not bypass phone and birthday verification', async ({
     page
   }) => {
     const startsAt = upcomingIso(48);
@@ -1535,15 +1635,16 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-lookup-form button[type="submit"]').click();
 
     await expect(page.locator('#booking-lookup-status')).toContainText(
-      '找到 1 筆預約'
+      '查無符合的可管理預約。'
     );
-    await expect(page.locator('.booking-lookup-card')).toBeVisible();
-    expect(posted.query.path).toBe('/v1/bookings/appointment_api_001');
+    await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
+    expect(posted.query.path).toBeUndefined();
+    expect(posted.returnLookup.path).toBeUndefined();
   });
 
   // AUD-11：GET /v1/bookings/:id 的回應帶 bookingKind 與 slotId，但查詢卡沒有
   // 把它們留下來，於是改期選項（同掛號別、排除原時段）整個消失。
-  test('lookup by opaque id keeps the booking kind and slot so reschedule options remain', async ({
+  test('verified return lookup keeps the booking kind and slot so reschedule options remain', async ({
     page
   }) => {
     const startsAt = upcomingIso(48);
@@ -1582,6 +1683,12 @@ test.describe('internal-test booking occupancy overlay', () => {
         }
       },
       {
+        returnLookup: {
+          outcome: 'existing',
+          sessionId: 'return_session_test_001',
+          appointmentId: 'appointment_api_001',
+          startsAt
+        },
         getBooking: {
           appointmentId: 'appointment_api_001',
           status: 'confirmed',
@@ -1596,9 +1703,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.goto('/booking?internalTestBooking=1');
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();
-    await page.locator('#booking-management-open').click();
-    await page.locator('#booking-lookup-phone').fill('appointment_api_001');
-    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await verifyReturnPatient(page);
 
     await expect(page.locator('#booking-lookup-status')).toContainText(
       '找到 1 筆預約'
@@ -1642,13 +1747,13 @@ test.describe('internal-test booking occupancy overlay', () => {
         slots: [
           {
             slotId: 'slot_overlay_open',
-            kind: 'initial',
+            kind: 'follow_up',
             startsAt,
             available: true
           },
           {
             slotId: 'slot_overlay_alt',
-            kind: 'initial',
+            kind: 'follow_up',
             startsAt: altStartsAt,
             available: true
           }
@@ -1667,10 +1772,16 @@ test.describe('internal-test booking occupancy overlay', () => {
           startsAt: altStartsAt,
           endsAt: upcomingIso(72.5)
         }
+      },
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_test_001'
+        }
       }
     );
 
-    await createOptInBooking(page, 'slot_overlay_open');
+    await createVerifiedReturnBooking(page, 'slot_overlay_open');
     await openCreatedBookingManagement(page);
     const cardTime = page.locator('.booking-lookup-card-heading strong');
     const oldWhen = await cardTime.innerText();
@@ -2074,6 +2185,216 @@ test.describe('internal-test booking occupancy overlay', () => {
       ).toBeNull();
     });
   }
+
+  test('a 401 on confirmed return booking reopens identity verification', async ({
+    page
+  }) => {
+    const posted = await stubV1(
+      page,
+      {
+        slots: [
+          {
+            slotId: 'return_expired_slot',
+            kind: 'follow_up',
+            startsAt: upcomingIso(48),
+            available: true
+          },
+          {
+            slotId: 'initial_recovery_slot',
+            kind: 'initial',
+            startsAt: upcomingIso(72),
+            available: true
+          }
+        ]
+      },
+      'closed',
+      {},
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_expiring_fixture'
+        }
+      }
+    );
+    const headers: Record<string, string>[] = [];
+    await page.route('**/v1/bookings', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      headers.push(route.request().headers());
+      await route.fulfill({
+        status: 401,
+        json: { error: { code: 'UNAUTHENTICATED' } }
+      });
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    await page.locator('[data-booking-type="follow_up"]').click();
+    await page.locator('#booking-lookup-phone').fill('0912000001');
+    await page.locator('#booking-lookup-birth-month').fill('01');
+    await page.locator('#booking-lookup-birth-day').fill('15');
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await page.locator('[data-patient-slot="return_expired_slot"]').click();
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#patient-status')).toContainText(
+      '回診身分確認已過期'
+    );
+    await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+    await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
+    expect(
+      await page.evaluate(() => sessionStorage.getItem('itrs'))
+    ).toBeNull();
+    expect(headers).toHaveLength(1);
+    expect(headers[0]?.['x-return-session']).toBe('return_expiring_fixture');
+    expect(posted.returnLookup.path).toBe('/v1/return-lookup');
+  });
+
+  for (const mutation of ['cancel', 'reschedule'] as const) {
+    test(`a 401 on return ${mutation} clears the card but preserves the confirmed result`, async ({
+      page
+    }) => {
+      const startsAt = upcomingIso(48);
+      await stubV1(
+        page,
+        {
+          slots: [
+            {
+              slotId: 'return_current_slot',
+              kind: 'follow_up',
+              startsAt,
+              available: true
+            },
+            {
+              slotId: 'return_later_slot',
+              kind: 'follow_up',
+              startsAt: upcomingIso(72),
+              available: true
+            }
+          ]
+        },
+        {
+          appointmentId: 'return_result_001',
+          status: 'confirmed',
+          startsAt
+        },
+        {},
+        {
+          returnLookup: {
+            outcome: 'schedule',
+            sessionId: 'return_session_test_001'
+          }
+        }
+      );
+      const sent: string[] = [];
+      await page.route(
+        `**/v1/bookings/return_result_001/${mutation}`,
+        async (route) => {
+          sent.push(route.request().headers()['x-return-session'] ?? '');
+          await route.fulfill({
+            status: 401,
+            json: { error: { code: 'UNAUTHENTICATED' } }
+          });
+        }
+      );
+      await createVerifiedReturnBooking(page, 'return_current_slot');
+      await openCreatedBookingManagement(page);
+      if (mutation === 'reschedule')
+        await page
+          .locator('[data-managed-reschedule-slot]')
+          .selectOption('return_later_slot');
+      await page.locator(`[data-managed-${mutation}]`).click();
+      await page
+        .getByRole('button', {
+          name: mutation === 'cancel' ? '確認取消' : '確認改期'
+        })
+        .click();
+      await expect(page.locator('#booking-lookup-status')).toContainText(
+        '回診身分確認已過期'
+      );
+      await expect(page.locator('#booking-lookup-phone')).toBeFocused();
+      await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
+      await expect(page.locator('#booking-complete-heading')).toHaveText(
+        '預約已建立'
+      );
+      expect(
+        await page.evaluate(() => sessionStorage.getItem('itrs'))
+      ).toBeNull();
+      expect(sent).toEqual(['return_session_test_001']);
+    });
+  }
+
+  test('pending create preserves the submitted flow and snapshot', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    const posted = await stubV1(
+      page,
+      {
+        slots: [
+          {
+            slotId: 'pending_initial_slot',
+            kind: 'initial',
+            startsAt,
+            available: true
+          }
+        ]
+      },
+      {
+        appointmentId: 'pending_booking_fixture',
+        status: 'confirmed',
+        startsAt
+      }
+    );
+    let release!: () => void;
+    let started!: () => void;
+    const requestStarted = new Promise<void>((resolve) => {
+      started = resolve;
+    });
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route('**/v1/bookings', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      started();
+      await pending;
+      await route.fallback();
+    });
+    try {
+      await page.goto('/booking?internalTestBooking=1');
+      await openPatientSlotStep(page);
+      await page.locator('[data-patient-slot="pending_initial_slot"]').click();
+      await fillPatientCreateForm(page);
+      await page.locator('#confirm-patient-booking').click();
+      await requestStarted;
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        '正在送出預約'
+      );
+      for (const selector of [
+        '#booking-restart',
+        '[data-booking-back="2"]',
+        '#booking-management-open'
+      ]) {
+        const action = page.locator(selector);
+        await expect(action).toHaveAttribute('aria-disabled', 'true');
+        await action.focus();
+        await action.press('Enter');
+        await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+        await expect(page.locator('#booking-management-dialog')).toBeHidden();
+      }
+      await expect(page.locator('#patient-name')).toBeDisabled();
+    } finally {
+      release();
+    }
+    await expect(page.locator('#booking-complete-heading')).toHaveText(
+      '預約已建立'
+    );
+    expect(posted.body).toMatchObject({
+      bookingKind: 'initial',
+      slotId: 'pending_initial_slot',
+      intake: { name: '測試患者甲' }
+    });
+    await expect(page.locator('#booking-management-open')).not.toHaveAttribute(
+      'aria-disabled',
+      'true'
+    );
+  });
 
   test('an expired return session does not prevent anonymous booking', async ({
     page
@@ -2674,5 +2995,511 @@ test.describe('internal-test booking occupancy overlay', () => {
     const dialog = page.locator('.confirm-dialog');
     await expect(dialog).toContainText('確定改為不需回診');
     await expect(dialog).not.toContainText('取消這筆回診安排');
+  });
+});
+
+// Return lookup is an identity boundary, not merely a navigation action.
+// All identities and responses below are synthetic. Delay the response, not
+// the click, so the first write can have committed before the second lookup.
+test.describe('managed return booking context isolation', () => {
+  type SyntheticReturn = {
+    phone: string;
+    month: string;
+    day: string;
+    session: string;
+    booking: ContractBooking;
+  };
+
+  function setupIdentity(suffix: 'A001' | 'B002'): SyntheticReturn {
+    const first = suffix === 'A001';
+    return {
+      phone: first ? '0912000001' : '0912000002',
+      month: first ? '01' : '02',
+      day: first ? '11' : '12',
+      session: `synthetic_return_${suffix}`,
+      booking: {
+        appointmentId: `synthetic_return_appointment_${suffix}`,
+        slotId: `synthetic_slot_${suffix}`,
+        startsAt: upcomingIso(first ? 48 : 72),
+        status: 'confirmed',
+        bookingKind: 'follow_up'
+      }
+    };
+  }
+
+  async function lookup(page: Page, patient: SyntheticReturn) {
+    await page.locator('#booking-lookup-phone').fill(patient.phone);
+    await page.locator('#booking-lookup-birth-month').fill(patient.month);
+    await page.locator('#booking-lookup-birth-day').fill(patient.day);
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '找到 1 筆預約'
+    );
+    await expect(page.locator('.booking-lookup-card')).toHaveCount(1);
+    await expect(page.locator('.booking-lookup-card')).toContainText(
+      patient.booking.appointmentId.slice(-4)
+    );
+    expect(await page.evaluate(() => sessionStorage.getItem('itrs'))).toBe(
+      patient.session
+    );
+  }
+
+  for (const scenario of [
+    { mutation: 'cancel', status: 200, next: 'identity' },
+    { mutation: 'reschedule', status: 200, next: 'identity' },
+    { mutation: 'cancel', status: 503, next: 'identity' },
+    { mutation: 'cancel', status: 401, next: 'identity' },
+    { mutation: 'cancel', status: 200, next: 'invalid' },
+    { mutation: 'reschedule', status: 200, next: 'after-refresh-start' },
+    { mutation: 'cancel', status: 503, next: 'same-identity' }
+  ] as const) {
+    const { mutation, status, next } = scenario;
+    test(`return ${mutation} HTTP ${status} respects ${next} context`, async ({
+      page
+    }) => {
+      const a = setupIdentity('A001');
+      const b = setupIdentity('B002');
+      const target = {
+        slotId: 'synthetic_slot_target',
+        kind: 'follow_up',
+        startsAt: upcomingIso(96),
+        available: true
+      };
+      let release!: () => void;
+      let started!: () => void;
+      const pending = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const requestStarted = new Promise<void>((resolve) => {
+        started = resolve;
+      });
+      let releaseRefresh!: () => void;
+      let refreshStarted!: () => void;
+      const pendingRefresh = new Promise<void>((resolve) => {
+        releaseRefresh = resolve;
+      });
+      const refreshRequestStarted = new Promise<void>((resolve) => {
+        refreshStarted = resolve;
+      });
+      const requests: Array<{ identity: string; key: string }> = [];
+      let committed = false;
+      let heldRefresh = false;
+      const path = `/v1/bookings/${a.booking.appointmentId}/${mutation}`;
+      const success = {
+        ...a.booking,
+        ...(mutation === 'cancel'
+          ? { status: 'cancelled' }
+          : { startsAt: target.startsAt, slotId: target.slotId })
+      };
+
+      // No provider or external network is needed for this browser test.
+      await page.route('**/*', (route) => {
+        const url = new URL(route.request().url());
+        return ['127.0.0.1', 'localhost'].includes(url.hostname)
+          ? route.continue()
+          : route.abort();
+      });
+      await page.route('**/v1/**', async (route) => {
+        const url = new URL(route.request().url()).pathname;
+        const method = route.request().method();
+        const header = route.request().headers()['x-return-session'];
+        const deny = (code: number, error: string) =>
+          route.fulfill({ status: code, json: { error: { code: error } } });
+        if (url === '/v1/slots' && method === 'GET') {
+          if (next === 'after-refresh-start' && committed && !heldRefresh) {
+            heldRefresh = true;
+            refreshStarted();
+            await pendingRefresh;
+          }
+          return route.fulfill({
+            json: {
+              slots: [
+                ...[a, b].map(({ booking }) => ({
+                  slotId: booking.slotId,
+                  startsAt: booking.startsAt,
+                  kind: booking.bookingKind,
+                  available: false
+                })),
+                target
+              ]
+            }
+          });
+        }
+        if (url === '/v1/schedule' && method === 'GET') {
+          return route.fulfill({
+            json: {
+              publishedVersion: 1,
+              publishedAt: upcomingIso(0),
+              schedule: initialState().schedule
+            }
+          });
+        }
+        if (url === '/v1/return-lookup' && method === 'POST') {
+          const body = route.request().postDataJSON();
+          const patient = [a, b].find(
+            (p) =>
+              body.phone === p.phone &&
+              body.birthDate === `--${p.month}-${p.day}`
+          );
+          if (patient === undefined) return deny(404, 'NOT_FOUND');
+          return route.fulfill({
+            json: {
+              outcome: 'existing',
+              sessionId: patient.session,
+              appointmentId: patient.booking.appointmentId,
+              startsAt: patient.booking.startsAt,
+              expiresAt: upcomingIso(0.25)
+            }
+          });
+        }
+        if (method === 'GET') {
+          const patient = [a, b].find(
+            (p) => url === `/v1/bookings/${p.booking.appointmentId}`
+          );
+          if (patient !== undefined) {
+            return header === patient.session
+              ? route.fulfill({ json: patient.booking })
+              : deny(401, 'UNAUTHENTICATED');
+          }
+        }
+        if (url === path && method === 'POST') {
+          const body = route.request().postDataJSON();
+          requests.push({
+            identity:
+              header === a.session ? 'A' : header === b.session ? 'B' : 'other',
+            key: body.idempotencyKey
+          });
+          if (header !== a.session) return deny(403, 'FORBIDDEN');
+          expect(body.idempotencyKey).toMatch(/^idem_/);
+          if (mutation === 'reschedule')
+            expect(body.targetSlotId).toBe(target.slotId);
+          if (requests.length > 1 && next === 'same-identity') {
+            committed = true;
+            return route.fulfill({ json: success });
+          }
+          if (status === 200) committed = true;
+          started();
+          await pending;
+          if (status === 200) return route.fulfill({ json: success });
+          return deny(
+            status,
+            status === 401 ? 'UNAUTHENTICATED' : 'SERVICE_UNAVAILABLE'
+          );
+        }
+        return deny(404, 'NOT_FOUND');
+      });
+
+      try {
+        await page.goto('/booking?internalTestBooking=1');
+        await page.locator('#booking-management-open').click();
+        await lookup(page, a);
+        if (mutation === 'reschedule')
+          await page
+            .locator('[data-managed-reschedule-slot]')
+            .selectOption(target.slotId);
+        const button = page.locator(`[data-managed-${mutation}]`);
+        const control = await button.elementHandle();
+        if (control === null) throw new Error('Missing mutation control.');
+        await button.click();
+        await page
+          .getByRole('button', {
+            name: mutation === 'cancel' ? '確認取消' : '確認改期'
+          })
+          .click();
+        await requestStarted;
+        expect(requests.map((request) => request.identity)).toEqual(['A']);
+        await expect(button).toBeDisabled();
+
+        const settled = page.waitForResponse(
+          (response) =>
+            new URL(response.url()).pathname === path &&
+            response.request().method() === 'POST'
+        );
+        // A second lookup may happen without closing the dialog. The
+        // response from the first identity must not enter the new context.
+        if (next === 'after-refresh-start') {
+          release();
+          await refreshRequestStarted;
+          await lookup(page, b);
+          const refreshSettled = page.waitForResponse(
+            (response) =>
+              new URL(response.url()).pathname === '/v1/slots' &&
+              response.request().method() === 'GET'
+          );
+          releaseRefresh();
+          await (await refreshSettled).finished();
+          // Wait for the fetch continuation and its UI rendering, not just
+          // the earlier mutation response (which has already settled).
+          await page.evaluate(
+            () =>
+              new Promise<void>((resolve) =>
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() => resolve())
+                )
+              )
+          );
+        } else {
+          if (next === 'identity') await lookup(page, b);
+          if (next === 'invalid') {
+            await page.locator('#booking-lookup-birth-day').fill('');
+            await page
+              .locator('#booking-lookup-form button[type="submit"]')
+              .click();
+            await expect(page.locator('#booking-lookup-status')).toContainText(
+              '查無符合的可管理預約'
+            );
+          }
+          release();
+        }
+
+        const response = await settled;
+        expect(response.status()).toBe(status);
+        await response.finished();
+        await expect
+          .poll(() => control.evaluate((element) => element.dataset.busy))
+          .toBeUndefined();
+
+        const retry = page.locator('#booking-lookup-status .inline-retry');
+        if (next === 'same-identity') {
+          await expect(retry).toBeVisible();
+          await retry.click();
+          await expect(page.locator('#booking-lookup-status')).toContainText(
+            '預約已取消'
+          );
+          expect(committed).toBe(true);
+          expect(requests.map((request) => request.identity)).toEqual([
+            'A',
+            'A'
+          ]);
+          expect(requests[1]?.key).toBe(requests[0]?.key);
+          return;
+        }
+
+        // If the old uncertain result displays a retry, invoke that real
+        // control: it must not send A's operation using B's current session.
+        if (await retry.isVisible()) {
+          const second = page.waitForResponse(
+            (result) =>
+              new URL(result.url()).pathname === path &&
+              result.request().method() === 'POST'
+          );
+          await retry.click();
+          expect((await second).status()).toBe(403);
+        }
+        expect(requests.map((request) => request.identity)).toEqual(['A']);
+        expect(committed).toBe(status === 200);
+        await expect(retry).toHaveCount(0);
+        if (next === 'invalid') {
+          await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
+          expect(
+            await page.evaluate(() => sessionStorage.getItem('itrs'))
+          ).toBeNull();
+          await expect(page.locator('#booking-lookup-status')).toContainText(
+            '查無符合的可管理預約'
+          );
+        } else {
+          await expect(page.locator('.booking-lookup-card')).toHaveCount(1);
+          await expect(page.locator('.booking-lookup-card')).toContainText(
+            'B002'
+          );
+          await expect(page.locator('.booking-lookup-card')).not.toContainText(
+            'A001'
+          );
+          expect(
+            await page.evaluate(() => sessionStorage.getItem('itrs'))
+          ).toBe(b.session);
+          await expect(page.locator('#booking-lookup-status')).toContainText(
+            '找到 1 筆預約'
+          );
+        }
+      } finally {
+        release();
+        releaseRefresh();
+      }
+    });
+  }
+
+  test('same-appointment actions stay locked through occupancy refresh and can resume after settlement', async ({
+    page
+  }) => {
+    const patient = setupIdentity('A001');
+    const slots = ['first', 'second', 'third'].map((name, index) => ({
+      slotId: `synthetic_grid_slot_${name}`,
+      kind: 'follow_up',
+      startsAt: upcomingIso(48 + 24 * index)
+    }));
+    let active = slots[0]!;
+    const detail = () => ({
+      ...patient.booking,
+      startsAt: active.startsAt,
+      slotId: active.slotId
+    });
+    const listed = () => ({
+      slots: slots.map((slot) => ({
+        ...slot,
+        available: slot.slotId !== active.slotId
+      }))
+    });
+    let releaseOld!: () => void;
+    let oldStarted!: () => void;
+    let newSettled!: () => void;
+    const holdOld = new Promise<void>((resolve) => {
+      releaseOld = resolve;
+    });
+    const started = new Promise<void>((resolve) => {
+      oldStarted = resolve;
+    });
+    const settled = new Promise<void>((resolve) => {
+      newSettled = resolve;
+    });
+    const writes: string[] = [];
+    let oldHeld = false;
+    await page.route('**/*', (route) => {
+      const url = new URL(route.request().url());
+      return ['127.0.0.1', 'localhost'].includes(url.hostname)
+        ? route.continue()
+        : route.abort();
+    });
+    await page.route('**/v1/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const method = route.request().method();
+      const header = route.request().headers()['x-return-session'];
+      if (path === '/v1/schedule' && method === 'GET')
+        return route.fulfill({
+          json: {
+            publishedVersion: 1,
+            publishedAt: upcomingIso(0),
+            schedule: initialState().schedule
+          }
+        });
+      if (path === '/v1/slots' && method === 'GET') {
+        const snapshot = listed();
+        if (writes.length === 1 && !oldHeld) {
+          oldHeld = true;
+          oldStarted();
+          await holdOld;
+          return route.fulfill({
+            headers: { 'x-synthetic-grid': 'older' },
+            json: snapshot
+          });
+        }
+        await route.fulfill({ json: snapshot });
+        if (writes.length === 2) newSettled();
+        return;
+      }
+      if (path === '/v1/return-lookup' && method === 'POST') {
+        expect(route.request().postDataJSON()).toEqual({
+          phone: patient.phone,
+          birthDate: `--${patient.month}-${patient.day}`
+        });
+        return route.fulfill({
+          json: {
+            outcome: 'existing',
+            sessionId: patient.session,
+            appointmentId: patient.booking.appointmentId,
+            startsAt: active.startsAt,
+            expiresAt: upcomingIso(0.25)
+          }
+        });
+      }
+      if (
+        path === `/v1/bookings/${patient.booking.appointmentId}` &&
+        method === 'GET'
+      ) {
+        expect(header).toBe(patient.session);
+        return route.fulfill({ json: detail() });
+      }
+      if (
+        path === `/v1/bookings/${patient.booking.appointmentId}/cancel` &&
+        method === 'POST'
+      ) {
+        writes.push('unexpected_cancel');
+        return route.fulfill({
+          status: 409,
+          json: { error: { code: 'CONFLICT' } }
+        });
+      }
+      if (
+        path === `/v1/bookings/${patient.booking.appointmentId}/reschedule` &&
+        method === 'POST'
+      ) {
+        expect(header).toBe(patient.session);
+        const target = route.request().postDataJSON().targetSlotId;
+        const index = writes.length + 1;
+        expect(target).toBe(slots[index]?.slotId);
+        active = slots[index]!;
+        writes.push(target);
+        return route.fulfill({ json: detail() });
+      }
+      return route.fulfill({
+        status: 404,
+        json: { error: { code: 'NOT_FOUND' } }
+      });
+    });
+    try {
+      await page.goto('/booking?internalTestBooking=1');
+      await page.locator('#booking-management-open').click();
+      await lookup(page, patient);
+      const select = page.locator('[data-managed-reschedule-slot]');
+      const change = async (slotId: string) => {
+        await select.selectOption(slotId);
+        await page.locator('[data-managed-reschedule]').click();
+        await page.getByRole('button', { name: '確認改期' }).click();
+      };
+      // First write commits, but its slots snapshot is held in flight.
+      // Until its presentation settles, neither cancel nor another move
+      // of the same appointment may dispatch, even after a dialog rerender.
+      await change(slots[1]!.slotId);
+      await started;
+      const cancel = page.locator('[data-managed-cancel]');
+      const reschedule = page.locator('[data-managed-reschedule]');
+      for (const reopen of [false, true]) {
+        if (reopen) {
+          await page.locator('#booking-management-close').click();
+          await page.locator('#booking-management-open').click();
+        }
+        await expect(select).toBeDisabled();
+        for (const button of [cancel, reschedule]) {
+          await expect(button).toBeDisabled();
+          // Disabled native controls cannot dispatch a keyboard-triggered
+          // mutation; this proves both pointer and keyboard suppression.
+          await button.press('Enter');
+          await expect(page.locator('.confirm-dialog')).not.toBeVisible();
+        }
+        expect(writes).toEqual([slots[1]!.slotId]);
+      }
+
+      const previous = page.waitForResponse(
+        async (response) =>
+          new URL(response.url()).pathname === '/v1/slots' &&
+          (await response.headerValue('x-synthetic-grid')) === 'older'
+      );
+      releaseOld();
+      await (await previous).finished();
+      await expect(select).toBeEnabled();
+      await expect(reschedule).not.toHaveAttribute('aria-disabled', 'true');
+      await expect(page.locator('#booking-lookup-status')).toContainText(
+        '預約已改期'
+      );
+
+      // The now-settled appointment can be moved a second time normally.
+      await change(slots[2]!.slotId);
+      await settled;
+      await expect(page.locator('#booking-lookup-status')).toContainText(
+        '預約已改期'
+      );
+      await expect(select).toBeEnabled();
+      await page.locator('#booking-management-close').click();
+      await page.locator('#booking-management-open').click();
+      expect(writes).toEqual([slots[1]!.slotId, slots[2]!.slotId]);
+      await expect(
+        select.locator(`option[value="${slots[1]!.slotId}"]`)
+      ).toHaveCount(1);
+      await expect(
+        select.locator(`option[value="${slots[2]!.slotId}"]`)
+      ).toHaveCount(0);
+    } finally {
+      releaseOld();
+    }
   });
 });

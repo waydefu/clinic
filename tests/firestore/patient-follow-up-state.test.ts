@@ -68,6 +68,54 @@ describe('FirestorePatientDirectory follow-up state', () => {
     }
   );
 
+  it('effective follow-up consumes a completed previous round', async () => {
+    await seed('completed');
+    await expect(
+      new FirestorePatientDirectory(db).readFollowUpState(PATIENT)
+    ).resolves.toEqual({
+      required: false,
+      sourceAppointmentId: 'appointment_source_001'
+    });
+  });
+
+  it('effective follow-up preserves a completed visit as source of a new round', async () => {
+    await seed('completed');
+    await db
+      .collection(COLLECTIONS.followUpState)
+      .doc(PATIENT)
+      .update({ sourceAppointmentId: FOLLOW_UP });
+    await expect(
+      new FirestorePatientDirectory(db).readFollowUpState(PATIENT)
+    ).resolves.toEqual({
+      required: true,
+      sourceAppointmentId: FOLLOW_UP
+    });
+  });
+
+  it.each([
+    { patientId: 'foreign_patient' },
+    { bookingKind: 'initial' },
+    { status: 'unknown' },
+    { sourceAppointmentId: 'different_source' }
+  ])('effective follow-up denies contradictory pointer %j', async (patch) => {
+    await seed('confirmed');
+    await db.collection(COLLECTIONS.appointments).doc(FOLLOW_UP).update(patch);
+    await expect(
+      new FirestorePatientDirectory(db).readFollowUpState(PATIENT)
+    ).resolves.toBeUndefined();
+  });
+
+  it('effective follow-up preserves entitlement for a deleted visit', async () => {
+    await seed('confirmed');
+    await db.collection(COLLECTIONS.appointments).doc(FOLLOW_UP).delete();
+    await expect(
+      new FirestorePatientDirectory(db).readFollowUpState(PATIENT)
+    ).resolves.toEqual({
+      required: true,
+      sourceAppointmentId: 'appointment_source_001'
+    });
+  });
+
   it('keeps the pointer while the follow-up is still confirmed', async () => {
     await seed('confirmed');
 

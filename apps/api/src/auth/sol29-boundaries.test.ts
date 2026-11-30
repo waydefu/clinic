@@ -73,7 +73,7 @@ function fixture(patch: Record<string, unknown> = {}) {
     db as never,
     ENV
   );
-  return { auth, rows, service, update };
+  return { auth, rows, service, update, decoded };
 }
 
 describe('SOL29 session proof and allowlist regressions', () => {
@@ -198,6 +198,53 @@ describe('SOL29 session proof and allowlist regressions', () => {
         b.service.create('opaque_token', NOW)
       ).rejects.toBeInstanceOf(AuthenticationRequiredError);
       expect(b.auth.createSessionCookie).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([undefined, null, [], 'malformed-claims'])(
+    'denies malformed Firebase claims (%j) before cookie issuance',
+    async (firebase) => {
+      const b = fixture({ firebase });
+      await expect(
+        b.service.create('opaque_token', NOW)
+      ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+      expect(b.auth.createSessionCookie).not.toHaveBeenCalled();
+      expect(b.rows.size).toBe(0);
+    }
+  );
+
+  it.each([
+    { sign_in_provider: 'password', sign_in_second_factor: 'totp' },
+    { sign_in_provider: 'custom', sign_in_second_factor: 'totp' },
+    { sign_in_provider: 'GOOGLE.COM', sign_in_second_factor: 'totp' },
+    { sign_in_provider: 123, sign_in_second_factor: 'totp' },
+    { sign_in_second_factor: 'totp' },
+    undefined,
+    null,
+    [],
+    'malformed-claims'
+  ])(
+    'rejects a cookie proof without exact Google + TOTP claims (%j), even with an active stored session',
+    async (firebase) => {
+      const b = fixture();
+      const issued = await b.service.create('opaque_token', NOW);
+      const originalRows = [...b.rows.entries()];
+      b.auth.getUser.mockClear();
+      b.auth.createSessionCookie.mockClear();
+      b.auth.verifySessionCookie.mockResolvedValue({ ...b.decoded, firebase });
+      await expect(
+        b.service.authenticate(
+          issued.cookieValue,
+          new Date(Date.parse(NOW) + 60_000).toISOString()
+        )
+      ).rejects.toMatchObject({
+        name: 'AuthenticationRequiredError',
+        message: 'Authentication is required.'
+      });
+      expect(b.auth.getUser).not.toHaveBeenCalled();
+      expect(b.auth.createSessionCookie).not.toHaveBeenCalled();
+      expect(b.update).not.toHaveBeenCalled();
+      expect([...b.rows.entries()]).toEqual(originalRows);
     }
   );
 

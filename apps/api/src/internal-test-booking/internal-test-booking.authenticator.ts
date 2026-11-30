@@ -85,7 +85,8 @@ export class InternalTestBookingAuthenticator implements AppointmentAuthenticato
         returnSession,
         this.nowUtc()
       );
-      if (patientId === undefined) throw new AuthenticationRequiredError();
+      if (typeof patientId !== 'string' || !OPAQUE_ID.test(patientId))
+        throw new AuthenticationRequiredError();
       return {
         actorId: patientId,
         actorRole: 'patient',

@@ -165,6 +165,82 @@ describe('return-patient context isolation', () => {
     expect(memory.has('itrs')).toBe(false);
   });
 
+  const rejectedResponse = (status: number, code = 'UNAUTHENTICATED') => ({
+    ok: false,
+    status,
+    json: () => Promise.resolve({ error: { code } })
+  });
+
+  it.each([
+    ['/bookings/synthetic_booking_001', {}],
+    [
+      '/bookings',
+      { method: 'POST', body: JSON.stringify({ bookingKind: 'follow_up' }) }
+    ],
+    ['/patient/bookings/synthetic_booking_001/self-cancel', { method: 'POST' }],
+    [
+      '/patient/bookings/synthetic_booking_001/self-reschedule',
+      {
+        method: 'POST',
+        body: JSON.stringify({ targetSlotId: 'synthetic_slot_002' })
+      }
+    ]
+  ])(
+    'expires current return context on an actual authenticated 401: %s',
+    async (path, options) => {
+      const { transport, fetchImpl, memory } = setup();
+      memory.set('itrs', 'synthetic_return_001');
+      fetchImpl.mockResolvedValueOnce(rejectedResponse(401) as never);
+      await expect(transport(path, options)).rejects.toMatchObject({
+        returnSessionExpired: true
+      });
+      expect(memory.has('itrs')).toBe(false);
+    }
+  );
+
+  it.each([403, 429, 503])(
+    'preserves a session for HTTP %s even when the body claims unauthenticated',
+    async (status) => {
+      const { transport, fetchImpl, memory } = setup();
+      memory.set('itrs', 'synthetic_return_001');
+      fetchImpl.mockResolvedValueOnce(rejectedResponse(status) as never);
+      await expect(
+        transport('/bookings/synthetic_booking_001')
+      ).rejects.not.toHaveProperty('returnSessionExpired');
+      expect(memory.get('itrs')).toBe('synthetic_return_001');
+    }
+  );
+
+  it('does not clear a new context on a late rejected old request', async () => {
+    const { transport, fetchImpl, memory } = setup();
+    memory.set('itrs', 'synthetic_return_old');
+    let rejectOld!: (response: never) => void;
+    fetchImpl.mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          rejectOld = resolve;
+        })
+    );
+    const oldRequest = transport('/bookings/synthetic_booking_001');
+    const oldResult = expect(oldRequest).rejects.not.toHaveProperty(
+      'returnSessionExpired'
+    );
+    await transport('/patient/bookings/lookup', lookup);
+    rejectOld(rejectedResponse(401) as never);
+    await oldResult;
+    expect(memory.get('itrs')).toBe('synthetic_return_001');
+  });
+
+  it('never invalidates the return context for an unauthenticated public slots request', async () => {
+    const { transport, fetchImpl, memory } = setup();
+    memory.set('itrs', 'synthetic_return_001');
+    fetchImpl.mockResolvedValueOnce(rejectedResponse(401) as never);
+    await expect(transport('/slots')).rejects.not.toHaveProperty(
+      'returnSessionExpired'
+    );
+    expect(memory.get('itrs')).toBe('synthetic_return_001');
+  });
+
   it('does not reinstate an in-flight lookup after the flow is reset', async () => {
     const { transport, fetchImpl, memory } = setup();
     let finish!: (response: {
@@ -1156,6 +1232,47 @@ describe('createInternalTestBookingTransport', () => {
           );
         else expect(init?.headers).not.toHaveProperty('x-return-session');
       }
+    });
+
+    it('does not attach a newer identity to an older pagination cursor', async () => {
+      const { transport, memory, fetchImpl } = publicSetup(
+        'synthetic_return_old'
+      );
+      const originalFetch = fetchImpl.getMockImplementation()!;
+      let finishPage!: (value: never) => void;
+      let pageStarted!: () => void;
+      const started = new Promise<void>((resolve) => {
+        pageStarted = resolve;
+      });
+      fetchImpl.mockImplementation((url, init) => {
+        if (url === UPCOMING) {
+          pageStarted();
+          return new Promise((resolve) => {
+            finishPage = resolve;
+          });
+        }
+        if (url === PAST)
+          return Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ appointments: [] })
+          } as never);
+        return originalFetch(url, init);
+      });
+      const pending = transport('/state');
+      await started;
+      clearInternalTestReturnSession();
+      memory.set('itrs', 'synthetic_return_new');
+      finishPage({
+        ok: true,
+        headers: { get: () => 'synthetic_cursor_001' },
+        json: () =>
+          Promise.resolve({ appointments: [{ appointmentId: 'old_row' }] })
+      } as never);
+      await expect(pending).resolves.toMatchObject({ appointments: [] });
+      expect(
+        fetchImpl.mock.calls.filter(([url]) => url.includes('cursor='))
+      ).toHaveLength(0);
+      expect(memory.get('itrs')).toBe('synthetic_return_new');
     });
 
     it('does not mistake a service outage for an expired session', async () => {
@@ -2491,14 +2608,22 @@ describe('staff follow-up booking and arrived reschedule', () => {
 });
 
 describe('idempotency key reuse after an unknown outcome', () => {
-  afterEach(() => vi.unstubAllGlobals());
+  afterEach(() => {
+    clearInternalTestReturnSession();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
 
-  function setup(replies: Array<() => Promise<unknown>>) {
-    vi.stubGlobal('location', { pathname: '/booking' });
+  function setup(
+    replies: Array<() => Promise<unknown>>,
+    pathname = '/booking'
+  ) {
+    const memory = new Map<string, string>();
+    vi.stubGlobal('location', { pathname });
     vi.stubGlobal('sessionStorage', {
-      getItem: () => null,
-      setItem: () => undefined,
-      removeItem: () => undefined
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => memory.set(key, value),
+      removeItem: (key: string) => memory.delete(key)
     });
     const fetchImpl = vi.fn((..._args: unknown[]) => replies.shift()!());
     const transport = createInternalTestBookingTransport({
@@ -2506,11 +2631,22 @@ describe('idempotency key reuse after an unknown outcome', () => {
       toError: httpTransportError,
       fetchImpl
     });
-    const keys = () =>
-      fetchImpl.mock.calls.map(
-        (call) => JSON.parse((call[1] as { body: string }).body).idempotencyKey
-      );
-    return { transport, keys };
+    const requests = () =>
+      fetchImpl.mock.calls
+        .filter(([url]) => url === '/v1/bookings')
+        .map((call) => {
+          const options = call[1] as {
+            body: string;
+            headers: Record<string, string>;
+          };
+          return {
+            key: (JSON.parse(options.body) as { idempotencyKey: string })
+              .idempotencyKey,
+            session: options.headers['x-return-session']
+          };
+        });
+    const keys = () => requests().map(({ key }) => key);
+    return { transport, keys, requests, memory };
   }
   const ok = () =>
     Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
@@ -2525,6 +2661,279 @@ describe('idempotency key reuse after an unknown outcome', () => {
   const create = (slotId = 'slot_a') => ({
     method: 'POST',
     body: JSON.stringify({ slotId, serviceId: 'svc_a', bookingKind: 'initial' })
+  });
+
+  const response = (status: number) => ({
+    ok: status === 200,
+    status,
+    json: () =>
+      Promise.resolve(
+        status === 200
+          ? { appointmentId: 'synthetic_delayed_booking', status: 'confirmed' }
+          : {
+              error: {
+                code:
+                  status === 401
+                    ? 'UNAUTHENTICATED'
+                    : status === 409
+                      ? 'SLOT_UNAVAILABLE'
+                      : 'SERVICE_UNAVAILABLE'
+              }
+            }
+      )
+  });
+  const followUp = (slotId: string) => ({
+    method: 'POST',
+    body: JSON.stringify({
+      slotId,
+      serviceId: 'svc_a',
+      bookingKind: 'follow_up'
+    })
+  });
+  const deferredResponse = () => {
+    let finish!: (value: ReturnType<typeof response>) => void;
+    const pending = new Promise<ReturnType<typeof response>>((resolve) => {
+      finish = resolve;
+    });
+    return { pending, finish };
+  };
+
+  it.each([200, 409, 401])(
+    'isolates same-body return-session retries from a late %s in another context',
+    async (status) => {
+      const late = deferredResponse();
+      const { transport, requests, memory } = setup([
+        () => late.pending,
+        () =>
+          Promise.resolve({
+            ok: true,
+            json: () => Promise.resolve({ sessionId: 'synthetic_return_b' })
+          }),
+        () => Promise.resolve(response(503)),
+        ok
+      ]);
+      memory.set('itrs', 'synthetic_return_a');
+      const command = followUp(`synthetic_cross_context_${status}`);
+      const old = transport('/bookings', command);
+      const outcome =
+        status === 200
+          ? expect(old).resolves.toMatchObject({
+              appointmentId: 'synthetic_delayed_booking'
+            })
+          : expect(old).rejects.not.toHaveProperty('returnSessionExpired');
+      await transport('/patient/bookings/lookup', {
+        method: 'POST',
+        body: JSON.stringify({
+          phone: 'synthetic_phone_b',
+          birthDate: '--02-02'
+        })
+      });
+      await expect(transport('/bookings', command)).rejects.toMatchObject({
+        retryable: true
+      });
+      late.finish(response(status));
+      await outcome;
+      expect(memory.get('itrs')).toBe('synthetic_return_b');
+      await transport('/bookings', command);
+      const [a, b, retry] = requests();
+      expect(a.session).toBe('synthetic_return_a');
+      expect(b.session).toBe('synthetic_return_b');
+      expect(retry.session).toBe('synthetic_return_b');
+      expect(b.key).not.toBe(a.key);
+      expect(retry.key).toBe(b.key);
+    }
+  );
+
+  it('does not retain an old key when the same opaque value is issued in a new logical context', async () => {
+    const late = deferredResponse();
+    const { transport, requests, memory } = setup([
+      () => late.pending,
+      () =>
+        Promise.resolve({
+          ok: true,
+          json: () =>
+            Promise.resolve({ sessionId: 'synthetic_reissued_session' })
+        }),
+      () => Promise.resolve(response(503)),
+      ok
+    ]);
+    memory.set('itrs', 'synthetic_reissued_session');
+    const command = followUp('synthetic_generation_reset');
+    const old = transport('/bookings', command);
+    const oldResult = expect(old).rejects.not.toHaveProperty(
+      'returnSessionExpired'
+    );
+    await transport('/patient/bookings/lookup', {
+      method: 'POST',
+      body: JSON.stringify({ phone: 'synthetic_phone', birthDate: '--02-02' })
+    });
+    await expect(transport('/bookings', command)).rejects.toMatchObject({
+      retryable: true
+    });
+    late.finish(response(401));
+    await oldResult;
+    expect(memory.get('itrs')).toBe('synthetic_reissued_session');
+    await transport('/bookings', command);
+    const [a, b, retry] = requests();
+    expect(a.session).toBe(b.session);
+    expect(a.key).not.toBe(b.key);
+    expect(retry.key).toBe(b.key);
+  });
+
+  it('also partitions an outstanding key if the attached opaque session changes', async () => {
+    const { transport, requests, memory } = setup([
+      () => Promise.resolve(response(503)),
+      ok
+    ]);
+    const command = followUp('synthetic_token_reset');
+    memory.set('itrs', 'synthetic_token_a');
+    await expect(transport('/bookings', command)).rejects.toMatchObject({
+      retryable: true
+    });
+    memory.set('itrs', 'synthetic_token_b');
+    await transport('/bookings', command);
+    const [a, b] = requests();
+    expect(a.session).not.toBe(b.session);
+    expect(a.key).not.toBe(b.key);
+  });
+
+  it.each([200, 409])(
+    'does not discard a newer same-context key when an expired request settles with %s',
+    async (status) => {
+      const late = deferredResponse();
+      const { transport, keys, memory } = setup([
+        () => late.pending,
+        () => Promise.resolve(response(503)),
+        ok
+      ]);
+      memory.set('itrs', 'synthetic_return_same');
+      const clock = vi.spyOn(Date, 'now').mockReturnValue(1000);
+      const command = followUp(`synthetic_key_replacement_${status}`);
+      const old = transport('/bookings', command);
+      const outcome =
+        status === 200
+          ? expect(old).resolves.toBeDefined()
+          : expect(old).rejects.toBeDefined();
+      clock.mockReturnValue(1000 + 300_001);
+      await expect(transport('/bookings', command)).rejects.toMatchObject({
+        retryable: true
+      });
+      late.finish(response(status));
+      await outcome;
+      await transport('/bookings', command);
+      const [a, b, retry] = keys();
+      expect(b).not.toBe(a);
+      expect(retry).toBe(b);
+    }
+  );
+
+  it('retains one key for same-return-context unknown outcomes but releases on a definitive response', async () => {
+    const { transport, keys, memory } = setup([
+      timeout,
+      () => Promise.resolve(response(503)),
+      () => Promise.resolve(response(429)),
+      ok,
+      conflict,
+      ok
+    ]);
+    memory.set('itrs', 'synthetic_return_retry');
+    const command = followUp('synthetic_same_context_retry');
+    for (let i = 0; i < 3; i++)
+      await expect(transport('/bookings', command)).rejects.toBeDefined();
+    await transport('/bookings', command);
+    await expect(transport('/bookings', command)).rejects.toMatchObject({
+      retryable: false
+    });
+    await transport('/bookings', command);
+    const [a, b, c, d, e, f] = keys();
+    expect([b, c, d]).toEqual([a, a, a]);
+    expect(e).not.toBe(a);
+    expect(f).not.toBe(e);
+  });
+
+  it('clears exactly the expired current return session and starts a fresh context after verification', async () => {
+    const { transport, requests, memory } = setup([
+      () => Promise.resolve(response(503)),
+      () => Promise.resolve(response(401)),
+      () =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ sessionId: 'synthetic_return_renewed' })
+        }),
+      ok
+    ]);
+    const command = followUp('synthetic_expiration_retry');
+    memory.set('itrs', 'synthetic_return_expiring');
+    await expect(transport('/bookings', command)).rejects.toMatchObject({
+      retryable: true
+    });
+    await expect(transport('/bookings', command)).rejects.toMatchObject({
+      returnSessionExpired: true
+    });
+    expect(memory.has('itrs')).toBe(false);
+    await transport('/patient/bookings/lookup', {
+      method: 'POST',
+      body: JSON.stringify({ phone: 'synthetic_phone', birthDate: '--02-02' })
+    });
+    await transport('/bookings', command);
+    const [a, retry, fresh] = requests();
+    expect(retry.key).toBe(a.key);
+    expect(fresh.key).not.toBe(a.key);
+    expect(fresh.session).toBe('synthetic_return_renewed');
+  });
+
+  it('preserves anonymous intake replay even though its context is cleared on every attempt', async () => {
+    const { transport, requests, memory } = setup([
+      timeout,
+      () => Promise.resolve(response(503)),
+      ok
+    ]);
+    memory.set('itrs', 'synthetic_old_return');
+    const command = {
+      method: 'POST',
+      body: JSON.stringify({
+        slotId: 'synthetic_anon_retry_slot',
+        serviceId: 'svc_a',
+        bookingKind: 'initial',
+        intake: {
+          name: 'synthetic_intake',
+          phone: 'synthetic_phone',
+          birthDate: '--02-02',
+          nationality: 'domestic',
+          privacyConsent: true
+        }
+      })
+    };
+    await expect(transport('/bookings', command)).rejects.toBeDefined();
+    await expect(transport('/bookings', command)).rejects.toMatchObject({
+      retryable: true
+    });
+    await transport('/bookings', command);
+    const [a, b, c] = requests();
+    expect([b.key, c.key]).toEqual([a.key, a.key]);
+    expect([a.session, b.session, c.session]).toEqual([
+      undefined,
+      undefined,
+      undefined
+    ]);
+    expect(memory.has('itrs')).toBe(false);
+  });
+
+  it('keeps the existing staff unknown-outcome retry semantics without a return session', async () => {
+    const { transport, requests, memory } = setup(
+      [() => Promise.resolve(response(503)), ok],
+      '/staff'
+    );
+    memory.set('itrs', 'synthetic_wrong_context');
+    const command = create('synthetic_staff_retry_slot');
+    await expect(transport('/bookings', command)).rejects.toMatchObject({
+      retryable: true
+    });
+    await transport('/bookings', command);
+    const [a, b] = requests();
+    expect(b.key).toBe(a.key);
+    expect(a.session).toBeUndefined();
+    expect(b.session).toBeUndefined();
   });
 
   it('resends a timed-out create with the same key, then uses a new one after success', async () => {
