@@ -3,6 +3,7 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
+import { API_CLOUD_ALWAYS_REQUIRED_ENV } from '../apps/api/src/platform/runtime/c1-required-config.js';
 import {
   loadC1ConfigContract,
   redactConfigForLogs
@@ -19,9 +20,6 @@ const CLASSES = new Set([
 ]);
 const LOGGABLE = new Set(['NON_SECRET_CONFIG', 'RUNTIME_DERIVED']);
 
-// Static literal reads and destructuring only; computed access remains outside
-// the scanner's coverage and requires separate review.
-
 function runtimeSources(directory) {
   return readdirSync(directory, { withFileTypes: true }).flatMap((entry) => {
     const path = join(directory, entry.name);
@@ -32,7 +30,22 @@ function runtimeSources(directory) {
   });
 }
 
-describe('environment inventory (B-45): code -> contract, no values read', () => {
+function runtimeInventory() {
+  const bySurface = new Map();
+  for (const surface of ['api', 'worker']) {
+    const names = new Set(
+      surface === 'api' ? API_CLOUD_ALWAYS_REQUIRED_ENV : []
+    );
+    for (const path of runtimeSources(join(root, 'apps', surface, 'src'))) {
+      for (const name of envNamesRead(readFileSync(path, 'utf8')))
+        names.add(name);
+    }
+    bySurface.set(surface, names);
+  }
+  return bySurface;
+}
+
+describe('environment inventory (B-45): code and contract, no values read', () => {
   it('finds each supported read form and ignores lookalikes', () => {
     const names = envNamesRead(
       [
@@ -86,9 +99,31 @@ describe('environment inventory (B-45): code -> contract, no values read', () =>
 
   it.each([
     'const { [variable]: value } = process.env;',
-    'const { FIRST, ...remaining } = env;'
+    'const { FIRST, ...remaining } = env;',
+    'const { FIRST, ...remaining } = (process.env as NodeJS.ProcessEnv);',
+    'function read({ [variable]: value }: NodeJS.ProcessEnv) {}',
+    'function read({ FIRST, ...remaining } = process.env) {}',
+    '({ FIRST, ...remaining } = process.env);',
+    '({ [variable]: value } = environment);'
   ])('rejects an unbounded destructuring form: %s', (source) => {
     expect(() => envNamesRead(source)).toThrow(/Cannot inventory/u);
+  });
+
+  it('lists literal keys in assignment and typed or default parameter patterns', () => {
+    const source = [
+      '({ FIRST, ["SECOND"]: other } = (process.env));',
+      'function typed({ THIRD: alias }: NodeJS.ProcessEnv) {}',
+      'function withDefault({ FOURTH = "fallback" } = process.env) {}',
+      'const { FIFTH } = (environment as NodeJS.ProcessEnv);',
+      '({ IGNORED, ...rest } = unrelated);'
+    ].join('\n');
+    expect([...envNamesRead(source)].sort()).toEqual([
+      'FIFTH',
+      'FIRST',
+      'FOURTH',
+      'SECOND',
+      'THIRD'
+    ]);
   });
 
   it('fails closed when source cannot be parsed', () => {
@@ -98,14 +133,9 @@ describe('environment inventory (B-45): code -> contract, no values read', () =>
   });
 
   it('lists every variable apps/api and apps/worker read, each with a class', () => {
-    const read = new Map();
-    for (const directory of ['apps/api/src', 'apps/worker/src']) {
-      for (const path of runtimeSources(join(root, directory))) {
-        for (const name of envNamesRead(readFileSync(path, 'utf8'))) {
-          read.set(name, path);
-        }
-      }
-    }
+    const read = new Set(
+      [...runtimeInventory().values()].flatMap((names) => [...names])
+    );
     // Guards against the scanner silently seeing nothing.
     expect(read.has('GOOGLE_CLOUD_PROJECT')).toBe(true);
     expect(read.has('GOOGLE_CALENDAR_ID')).toBe(true);
@@ -121,18 +151,22 @@ describe('environment inventory (B-45): code -> contract, no values read', () =>
     expect(unclassified.sort()).toEqual([]);
   });
 
+  it('maps each contracted API or worker environment variable back to its declared consumer', () => {
+    const read = runtimeInventory();
+    const missing = [];
+    for (const entry of contract.entries) {
+      if (!/^[A-Z][A-Z0-9_]*$/.test(entry.name)) continue;
+      for (const surface of entry.requiredFor) {
+        if (read.has(surface) && !read.get(surface).has(entry.name))
+          missing.push(surface + ':' + entry.name);
+      }
+    }
+    expect(missing.sort()).toEqual([]);
+  });
+
   it('keeps the API always-required list (read by name at run time) in the contract', () => {
-    const source = readFileSync(
-      join(root, 'apps/api/src/platform/runtime/c1-required-config.ts'),
-      'utf8'
-    );
-    const list = /API_CLOUD_ALWAYS_REQUIRED_ENV = \[([^\]]*)\]/.exec(source);
-    expect(list).not.toBeNull();
-    const names = [...list[1].matchAll(/'([A-Z0-9_]+)'/g)].map(
-      (match) => match[1]
-    );
-    expect(names.length).toBeGreaterThan(5);
-    for (const name of names) {
+    expect(API_CLOUD_ALWAYS_REQUIRED_ENV.length).toBeGreaterThan(5);
+    for (const name of API_CLOUD_ALWAYS_REQUIRED_ENV) {
       const entry = contract.entries.find((item) => item.name === name);
       expect(entry, name).toBeDefined();
       expect(entry.cloudRequired, name).toBe(true);
