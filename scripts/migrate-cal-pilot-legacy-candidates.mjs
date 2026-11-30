@@ -1,8 +1,9 @@
 import { randomUUID } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
 
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
+
+import { isDirectRun } from './direct-run.mjs';
 
 const APPROVED_PROJECT = 'beauessence-clinic-staging';
 const APPROVED_EXPIRY = '2026-12-31T04:51:37Z';
@@ -360,8 +361,4 @@ async function main() {
   throw new Error('Unknown CAL-PILOT legacy migration mode.');
 }
 
-if (
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-)
-  await main();
+if (isDirectRun(import.meta.url)) await main();

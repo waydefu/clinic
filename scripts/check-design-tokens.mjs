@@ -3,6 +3,8 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
+import { isDirectRun } from './direct-run.mjs';
+
 // 設計 token 的把關。
 //
 // 為什麼需要它：`--text-sm` 曾經被用了五次卻從未定義過。CSS 對這種錯誤是沉默的
@@ -920,6 +922,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   await main();
 }

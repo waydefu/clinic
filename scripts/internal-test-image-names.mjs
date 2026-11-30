@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import { isIsolatedC1ProjectId } from './isolated-c1-project-id.mjs';
 import {
   FORBIDDEN_STAGING_PROJECT,
@@ -155,13 +156,7 @@ export function evaluateStageFImageGuard({
   };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const report = inspectInternalTestImageSource();
   process.stdout.write(
     `${JSON.stringify({ execute: false, ...report }, null, 2)}\n`

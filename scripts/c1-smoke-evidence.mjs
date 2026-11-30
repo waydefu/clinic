@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import { isIsolatedC1ProjectId } from './isolated-c1-project-id.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -120,13 +121,7 @@ export function evaluateC1Smoke(evidence, recs) {
   return { ok: issues.length === 0, issues };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const path = process.argv[2];
   if (!path) {
     process.stderr.write(

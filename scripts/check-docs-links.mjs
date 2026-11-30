@@ -5,6 +5,8 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { parsers } from 'prettier/plugins/markdown';
 
+import { isDirectRun } from './direct-run.mjs';
+
 // This project carries more governance documentation than code, and a stale
 // cross-reference is as misleading as stale code. Two rules are enforced:
 //   1. every relative markdown link resolves to a file that exists;
@@ -462,4 +464,4 @@ function staleClaimSources(documents) {
   );
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await main();

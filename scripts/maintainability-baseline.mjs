@@ -1,6 +1,7 @@
 import { readFile, appendFile } from 'node:fs/promises';
-import { pathToFileURL } from 'node:url';
 import ts from 'typescript';
+
+import { isDirectRun } from './direct-run.mjs';
 
 export const TARGETS = [
   'apps/api/src/firestore/calendar-pilot.repository.ts',
@@ -136,10 +137,7 @@ async function main() {
   }
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (isDirectRun(import.meta.url)) {
   main().catch((error) => {
     console.error(error);
     process.exitCode = 1;

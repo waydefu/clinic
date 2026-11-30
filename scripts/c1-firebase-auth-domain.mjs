@@ -1,8 +1,9 @@
 import ts from 'typescript';
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import { inspectC1AuthDomainHcl } from './c1-firebase-auth-domain-hcl.mjs';
 import {
   C1_AUTHORIZED_FIREBASE_AUTH_DOMAINS,
@@ -666,13 +667,7 @@ function inspectApiComparatorSyntax(apiSource) {
   return issues;
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const result = inspectC1FirebaseAuthDomainSource();
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   process.exit(result.ok ? 0 : 1);
