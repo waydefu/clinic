@@ -229,26 +229,33 @@ export class FirestoreCalendarSyncRepository
   public async matchesManagedProjection(
     linkId: string,
     parsed: ParsedCalendarEntry
-  ): Promise<boolean> {
+  ) {
     const appointment = await this.db
       .collection(APPOINTMENTS)
       .doc(linkId)
       .get();
-    if (!appointment.exists) return false;
+    if (!appointment.exists) return { matches: false };
+    const readVersion =
+      appointment.updateTime === undefined
+        ? undefined
+        : {
+            seconds: appointment.updateTime.seconds,
+            nanoseconds: appointment.updateTime.nanoseconds
+          };
     const data = parseCalendarPilotRecord(
       CalendarPilotAppointmentRecordSchema,
       appointment.data()
     );
-    if (!parsed.ok) return data['status'] === 'cancelled';
-    if (parsed.kind !== 'appointment') return false;
-    return (
-      data['status'] === 'confirmed' &&
-      data['patientCode'] === parsed.patientCode &&
-      data['bookingKind'] === parsed.bookingKind &&
-      data['serviceId'] === parsed.serviceId &&
-      data['startsAt'] === parsed.startsAt &&
-      data['endsAt'] === parsed.endsAt
-    );
+    const matches = !parsed.ok
+      ? data['status'] === 'cancelled'
+      : parsed.kind === 'appointment' &&
+        data['status'] === 'confirmed' &&
+        data['patientCode'] === parsed.patientCode &&
+        data['bookingKind'] === parsed.bookingKind &&
+        data['serviceId'] === parsed.serviceId &&
+        data['startsAt'] === parsed.startsAt &&
+        data['endsAt'] === parsed.endsAt;
+    return { matches, ...(readVersion === undefined ? {} : { readVersion }) };
   }
 
   public async loadAuthoritativeAppointment(
@@ -304,14 +311,11 @@ export class FirestoreCalendarSyncRepository
       )
         throw new Error('CAL-PILOT source generation changed.');
 
-      const guards = commit.mutations.flatMap((mutation) => [
-        ...(mutation.appointmentGuard === undefined
+      const guards = commit.mutations.flatMap((mutation) =>
+        mutation.appointmentGuard === undefined
           ? []
-          : [mutation.appointmentGuard]),
-        ...(mutation.managedLinkGuard === undefined
-          ? []
-          : [mutation.managedLinkGuard])
-      ]);
+          : [mutation.appointmentGuard]
+      );
       const appointmentIds = [
         ...new Set(guards.map((guard) => guard.appointmentId))
       ];
@@ -342,6 +346,39 @@ export class FirestoreCalendarSyncRepository
                 expected.readVersion?.nanoseconds;
         if (!unchanged)
           throw new Error('Calendar appointment changed before sync commit.');
+      }
+      // Revalidate the exact pilot documents the projection match read.
+      const projectionGuards = [
+        ...new Map(
+          commit.mutations.flatMap((mutation) =>
+            mutation.managedProjectionGuard === undefined
+              ? []
+              : [
+                  [
+                    mutation.managedProjectionGuard.linkId,
+                    mutation.managedProjectionGuard
+                  ] as const
+                ]
+          )
+        ).values()
+      ];
+      if (projectionGuards.length > 0) {
+        const projections = await transaction.getAll(
+          ...projectionGuards.map((guard) =>
+            this.db.collection(APPOINTMENTS).doc(guard.linkId)
+          )
+        );
+        projectionGuards.forEach((guard, index) => {
+          const live = projections[index];
+          const unchanged =
+            guard.readVersion === undefined
+              ? live?.exists === false
+              : live?.exists === true &&
+                live.updateTime?.seconds === guard.readVersion.seconds &&
+                live.updateTime?.nanoseconds === guard.readVersion.nanoseconds;
+          if (!unchanged)
+            throw new Error('Calendar appointment changed before sync commit.');
+        });
       }
       const candidateDocuments = await Promise.all(
         commit.mutations

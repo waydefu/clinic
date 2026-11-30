@@ -134,12 +134,15 @@ export interface CalendarMirrorMutation {
     readonly expected?: AuthoritativeAppointmentProjection;
   };
   /**
-   * Baseline of the appointment read for the managed-projection match when it
-   * is not the one behind `appointmentGuard`. Revalidated inside the commit.
+   * Version of the `calendar_pilot_appointments` document the managed-projection
+   * match read (absent: it did not exist). Revalidated inside the commit.
    */
-  readonly managedLinkGuard?: {
-    readonly appointmentId: string;
-    readonly expected?: AuthoritativeAppointmentProjection;
+  readonly managedProjectionGuard?: {
+    readonly linkId: string;
+    readonly readVersion?: {
+      readonly seconds: number;
+      readonly nanoseconds: number;
+    };
   };
   readonly candidate?: CalendarCandidateDraft;
   /** Transient contact data for a server-side lookup; never persisted. */
@@ -190,7 +193,13 @@ export interface CalendarSyncRepository {
   matchesManagedProjection(
     linkId: string,
     parsed: ParsedCalendarEntry
-  ): Promise<boolean>;
+  ): Promise<{
+    readonly matches: boolean;
+    readonly readVersion?: {
+      readonly seconds: number;
+      readonly nanoseconds: number;
+    };
+  }>;
   loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<AuthoritativeAppointmentProjection | undefined>;
@@ -461,26 +470,27 @@ export class CalendarSyncEngine {
         );
         const linkId = parseLinkId(event) ?? identity.linkId;
         const managedLink = linkId ?? existing?.linkId ?? clinicAppointmentId;
-        // The projection match below reads outside the commit transaction;
-        // snapshot that appointment first so the commit can revalidate it.
-        const linkAppointment =
-          managedLink === undefined || managedLink === clinicAppointmentId
+        const projection =
+          managedLink === undefined
             ? undefined
-            : await this.repository.loadAuthoritativeAppointment(managedLink);
-        const managedLinkGuard =
-          managedLink === undefined || managedLink === clinicAppointmentId
+            : await this.repository.matchesManagedProjection(
+                managedLink,
+                parsed
+              );
+        const managedProjectionMatch = projection?.matches === true;
+        // The match read happened outside the commit transaction; carry its
+        // version so the commit can revalidate the same document.
+        const managedProjectionGuard =
+          managedLink === undefined || projection === undefined
             ? {}
             : {
-                managedLinkGuard: {
-                  appointmentId: managedLink,
-                  ...(linkAppointment === undefined
+                managedProjectionGuard: {
+                  linkId: managedLink,
+                  ...(projection.readVersion === undefined
                     ? {}
-                    : { expected: linkAppointment })
+                    : { readVersion: projection.readVersion })
                 }
               };
-        const managedProjectionMatch =
-          managedLink !== undefined &&
-          (await this.repository.matchesManagedProjection(managedLink, parsed));
         const mirror: CalendarMirrorRecord = {
           mirrorId,
           sourceId: configuration.activeSourceId,
@@ -497,7 +507,11 @@ export class CalendarSyncEngine {
           updatedAt: now
         };
         if (kind === undefined || managedProjectionMatch || selfProjectedEcho) {
-          mutations.push({ mirror, ...appointmentGuard, ...managedLinkGuard });
+          mutations.push({
+            mirror,
+            ...appointmentGuard,
+            ...managedProjectionGuard
+          });
           skipped += 1;
           continue;
         }
@@ -540,7 +554,7 @@ export class CalendarSyncEngine {
         mutations.push({
           mirror,
           ...appointmentGuard,
-          ...managedLinkGuard,
+          ...managedProjectionGuard,
           candidate,
           ...(suggestionContact === undefined ? {} : { suggestionContact }),
           ...(kind === 'unmatched' && range !== undefined
