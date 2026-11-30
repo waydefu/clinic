@@ -229,7 +229,7 @@ describe('週曆事件排版', () => {
     ];
     const html = renderWeekView(state, '2029-12-31', '2029-12-31');
     expect(html).toContain('加開 · 11:00–21:00');
-    expect(html).not.toContain('12:00–20:00');
+    expect(html).not.toContain('11:00–13:00');
   });
 
   it('明示 extra_open 例外加入欄位並標示加開，closed 例外移除正常開放日', () => {
