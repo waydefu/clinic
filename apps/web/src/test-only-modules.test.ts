@@ -27,6 +27,7 @@ import {
   renderAudit,
   renderFollowUps,
   renderNextUp,
+  renderSlots,
   summaryCounts
 } from '../public/modules/admin-view.js';
 import { renderIntakeSheet } from '../public/modules/intake-sheet.js';
@@ -1503,6 +1504,19 @@ describe('刪除預約紀錄', () => {
     };
     expect(renderAppointments(state, filters)).toContain(
       'data-appointment-action="delete"'
+    );
+  });
+});
+
+describe('C-02 員工時段不自行擋 2 小時', () => {
+  it('30 分鐘後開始的時段仍可在櫃台挑選（格網由伺服器決定）', () => {
+    const state: any = initialState();
+    const startsAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    state.slots = [
+      { id: 'slot_soon', kind: 'initial', startsAt, endsAt: startsAt }
+    ];
+    expect(renderSlots(state, 'initial', undefined)).toContain(
+      'data-select-slot="slot_soon"'
     );
   });
 });
