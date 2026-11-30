@@ -90,6 +90,12 @@ const harnessAuthenticator: AppointmentAuthenticator = {
 };
 
 const harnessRepository: AppointmentRepositoryPort = {
+  correctNoShow: (request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false,
+      status: request.restoreTo
+    }),
   reserve: () =>
     Promise.resolve({
       appointmentId: 'appointment_harness_001',

@@ -8,6 +8,7 @@ import type {
   DeleteAppointmentRequest,
   FollowUpDecisionRequest,
   FollowUpDecisionValue,
+  NoShowCorrectionRequest,
   IdempotencyContext,
   PatientNationality,
   RescheduleRequest,
@@ -97,6 +98,7 @@ export interface AppointmentRepositoryPort {
   ): Promise<ReservationResult>;
   reschedule(request: RescheduleRequest): Promise<ReservationResult>;
   transition(request: TransitionRequest): Promise<TransitionResult>;
+  correctNoShow(request: NoShowCorrectionRequest): Promise<TransitionResult>;
   updateNotes(request: NotesUpdateRequest): Promise<NotesUpdateResult>;
   recordFollowUp(request: FollowUpDecisionRequest): Promise<FollowUpResult>;
   deleteAppointment(request: DeleteAppointmentRequest): Promise<DeletionResult>;

@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   ApiErrorCodeSchema,
   ApiErrorResponseSchema,
+  CorrectNoShowRequestSchema,
   CreateAppointmentRequestSchema,
   DeleteAppointmentReasonSchema,
   DeleteAppointmentRequestSchema,
@@ -618,5 +619,32 @@ describe('counter note command', () => {
       UpdateAppointmentNotesRequestSchema.safeParse({ ...valid, ...override })
         .success
     ).toBe(false);
+  });
+});
+
+describe('correct no-show command (C-03)', () => {
+  const valid = {
+    idempotencyKey: 'correct_no_show_0001',
+    restoreTo: 'confirmed',
+    reasonCode: 'no_show_patient_arrived_late'
+  };
+
+  it('accepts only the closed reasons and the two target statuses', () => {
+    expect(CorrectNoShowRequestSchema.parse(valid)).toEqual(valid);
+    expect(
+      CorrectNoShowRequestSchema.parse({ ...valid, restoreTo: 'arrived' })
+        .restoreTo
+    ).toBe('arrived');
+    for (const patch of [
+      { reasonCode: 'patient said sorry 王小明' },
+      { reasonCode: 'other' },
+      { reasonCode: undefined },
+      { restoreTo: 'completed' },
+      { restoreTo: 'cancelled' },
+      { origin: 'manager' }
+    ])
+      expect(
+        CorrectNoShowRequestSchema.safeParse({ ...valid, ...patch }).success
+      ).toBe(false);
   });
 });

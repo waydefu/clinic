@@ -98,6 +98,12 @@ function resolveRole(context: AuthenticationContext): CandidateRole {
 let ownerPatientId: string | undefined = 'patient_001';
 
 const harnessRepository: AppointmentRepositoryPort = {
+  correctNoShow: (request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false,
+      status: request.restoreTo
+    }),
   reserve: () =>
     Promise.resolve({
       appointmentId: 'appointment_harness_001',
@@ -591,6 +597,37 @@ describe('unrouted AppointmentController RBAC harness', () => {
       deleted: true,
       auditEventId: 'audit_appointment_harness_001_deleted_key'
     });
+  });
+
+  it('lets only a manager correct a no-show (C-03)', async () => {
+    const harness = await startHarness();
+    const payload = {
+      idempotencyKey: 'correct_no_show_0001',
+      restoreTo: 'confirmed',
+      reasonCode: 'no_show_staff_error'
+    };
+    const call = (role: string, body: unknown = payload) =>
+      harness.inject({
+        method: 'POST',
+        url: '/v1/bookings/appointment_harness_001/correct-no-show',
+        payload: body as Record<string, unknown>,
+        headers: actorHeaders(role)
+      });
+    for (const role of ['front_desk', 'system_admin', 'patient'])
+      expect((await call(role)).statusCode).toBe(403);
+    const ok = await call('manager');
+    expect(ok.statusCode).toBeLessThan(300);
+    expect(ok.json()).toEqual({
+      appointmentId: 'appointment_harness_001',
+      status: 'confirmed'
+    });
+    // Free text and an `origin` field are both refused as validation failures.
+    expect(
+      (await call('manager', { ...payload, reasonCode: 'oops' })).statusCode
+    ).toBe(400);
+    expect(
+      (await call('manager', { ...payload, origin: 'manager' })).statusCode
+    ).toBe(400);
   });
 
   it('lets a manager reschedule with 2xx', async () => {

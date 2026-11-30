@@ -11,6 +11,8 @@ export type AuditAction =
   | 'appointment_cancelled'
   | 'appointment_completed'
   | 'appointment_no_show'
+  /** C-03: a manager restored a `no_show` appointment; `reasonCode` is the closed reason. */
+  | 'appointment_no_show_corrected'
   | 'appointment_rescheduled'
   /**
    * Deleting a record removes it from the operational view; the audit event is

@@ -41,7 +41,8 @@ describe('AuditEventV2Schema', () => {
       'case_manager_assigned',
       'case_manager_reassigned',
       'payroll_period_closed',
-      'payroll_adjustment_recorded'
+      'payroll_adjustment_recorded',
+      'appointment_no_show_corrected'
     ]);
   });
 
@@ -295,6 +296,20 @@ describe('AuditEventV2Schema', () => {
         ...EVENT,
         policyVersion: 'not-a-policy-version'
       }).success
+    ).toBe(false);
+  });
+
+  it('accepts a no-show correction with its closed reason code', () => {
+    const event = {
+      ...EVENT,
+      action: 'appointment_no_show_corrected',
+      before: { status: 'no_show', slotId: 'slot_001' },
+      after: { status: 'arrived', slotId: 'slot_001' },
+      reasonCode: 'no_show_staff_error'
+    };
+    expect(AuditEventV2Schema.parse(event)).toEqual(event);
+    expect(
+      AuditEventV2Schema.safeParse({ ...event, after: null }).success
     ).toBe(false);
   });
 });

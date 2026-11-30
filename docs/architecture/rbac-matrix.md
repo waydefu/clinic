@@ -105,6 +105,7 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 | `confirm_cancellation` | ✔ | ✔ | | | |
 | `complete_visit` | ✔ | ✔ | | ✔ | |
 | `delete_appointment` | ✔ | 委派※ | | | |
+| `correct_no_show` | ✔ | | | | |
 | `update_appointment_notes` | ✔ | ✔ | △ 自己個案 | △ 自己相關 | |
 | `decide_follow_up` | ✔ | ✔ | △ 自己個案 | ✔ | |
 | `publish_schedule` | ✔ | | | | |
