@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { DomainError } from './errors.js';
 import {
   assertSlotMeetsEarliestLead,
+  earliestBookingLeadMsFor,
   EARLIEST_BOOKING_LEAD_MS,
   isWithinSelfCancelWindow,
   selfCancelCutoffAt
@@ -63,4 +64,36 @@ describe('assertSlotMeetsEarliestLead', () => {
       assertSlotMeetsEarliestLead('not-a-time', requestedAt)
     ).toThrow(/parseable/);
   });
+});
+
+describe('earliestBookingLeadMsFor (C-02)', () => {
+  const requestedAt = '2026-07-21T09:00:00.000Z';
+  const oneHour = '2026-07-21T10:00:00.000Z';
+
+  it.each(['manager', 'front_desk', 'system_admin'])(
+    'exempts %s from the lead but not from the past',
+    (role) => {
+      expect(earliestBookingLeadMsFor(role)).toBe(0);
+      expect(() =>
+        assertSlotMeetsEarliestLead(oneHour, requestedAt, role)
+      ).not.toThrow();
+      expect(() =>
+        assertSlotMeetsEarliestLead(
+          '2026-07-21T08:59:00.000Z',
+          requestedAt,
+          role
+        )
+      ).toThrow(expect.objectContaining({ code: 'SLOT_UNAVAILABLE' }));
+    }
+  );
+
+  it.each(['patient', 'consultant', 'auditor', 'unknown_role', ''])(
+    'keeps 2 hours for %s',
+    (role) => {
+      expect(earliestBookingLeadMsFor(role)).toBe(EARLIEST_BOOKING_LEAD_MS);
+      expect(() =>
+        assertSlotMeetsEarliestLead(oneHour, requestedAt, role)
+      ).toThrow(expect.objectContaining({ code: 'SLOT_UNAVAILABLE' }));
+    }
+  );
 });

@@ -7,6 +7,7 @@ import type {
 import {
   DomainError,
   EARLIEST_BOOKING_LEAD_MS,
+  earliestBookingLeadMsFor,
   type DomainErrorCode
 } from '@beauessence/domain';
 import { HttpException } from '@nestjs/common';
@@ -133,7 +134,8 @@ export class DomainReasonError extends DomainError {
 export function withSlotReason<T>(
   slot: { readonly startsAt: string } | undefined,
   requestedAt: string,
-  run: () => T
+  run: () => T,
+  actorRole?: string
 ): T {
   try {
     return run();
@@ -143,7 +145,10 @@ export function withSlotReason<T>(
       error.code === 'SLOT_UNAVAILABLE' &&
       slot !== undefined &&
       Date.parse(slot.startsAt) <
-        Date.parse(requestedAt) + EARLIEST_BOOKING_LEAD_MS
+        Date.parse(requestedAt) +
+          (actorRole === undefined
+            ? EARLIEST_BOOKING_LEAD_MS
+            : earliestBookingLeadMsFor(actorRole))
     ) {
       throw new DomainReasonError(error.code, error.message, 'SLOT_TOO_SOON');
     }

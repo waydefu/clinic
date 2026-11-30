@@ -264,8 +264,11 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       }
 
       // --- decision (pure) ---------------------------------------------
-      const plan = withSlotReason(slot, request.requestedAt, () =>
-        planBooking(request, slot, patientBookingGuard)
+      const plan = withSlotReason(
+        slot,
+        request.requestedAt,
+        () => planBooking(request, slot, patientBookingGuard),
+        request.audit.actorRole
       );
       // Recomputed in this callback, never copied from read-only preparation.
       // Candidate archive references remain only on the private patient record.
@@ -970,13 +973,17 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       );
 
       // --- decision (pure) ---------------------------------------------
-      const plan = withSlotReason(targetSlot, request.requestedAt, () =>
-        planReschedule(
-          request,
-          appointment,
-          targetSlot,
-          this.patientGuardSnapshotOf(patientGuardDocument)
-        )
+      const plan = withSlotReason(
+        targetSlot,
+        request.requestedAt,
+        () =>
+          planReschedule(
+            request,
+            appointment,
+            targetSlot,
+            this.patientGuardSnapshotOf(patientGuardDocument)
+          ),
+        request.audit.actorRole
       );
       // After the plan, so an ownership mismatch is still the same
       // `APPOINTMENT_NOT_FOUND` as a missing row and never reveals an archive.

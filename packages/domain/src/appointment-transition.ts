@@ -565,7 +565,11 @@ export function planReschedule(
     appointment.bookingKind
   );
   assertSlotNotInPast(targetSlot.startsAt, request.requestedAt);
-  assertSlotMeetsEarliestLead(targetSlot.startsAt, request.requestedAt);
+  assertSlotMeetsEarliestLead(
+    targetSlot.startsAt,
+    request.requestedAt,
+    request.audit.actorRole
+  );
   assertSlotWithinBookingHorizon(targetSlot.startsAt, request.requestedAt);
   assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
   const auditEvent = planAuditEvent({

@@ -713,6 +713,33 @@ describe('planReschedule', () => {
     });
   });
 
+  it('lets a manager reschedule inside 2 hours but a patient-like role cannot', () => {
+    const soon: SlotSnapshot = {
+      ...target,
+      startsAt: '2029-12-15T10:00:00.000Z'
+    };
+    const as = (actorRole: string) => () =>
+      planReschedule(
+        {
+          appointmentId: 'appointment_001',
+          targetSlotId: soon.id,
+          audit: { ...audit, actorRole },
+          requestedAt: '2029-12-15T09:00:00.000Z',
+          idempotency: {
+            ...idempotencyFor(),
+            scope: `appointment:${appointment.id}:reschedule`
+          }
+        },
+        appointment,
+        soon,
+        patientBookingGuard
+      );
+    expect(as('manager')().startsAt).toBe(soon.startsAt);
+    expect(() => as('patient')()).toThrow(
+      expect.objectContaining({ code: 'SLOT_UNAVAILABLE' })
+    );
+  });
+
   it('keeps a sibling active appointment while rescheduling', () => {
     const plan = planReschedule(
       {

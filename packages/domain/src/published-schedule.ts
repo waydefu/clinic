@@ -136,7 +136,8 @@ export function listPublishedGrid(
   schedule: Schedule,
   existingSlots: readonly SlotSnapshot[],
   requestedAt: string,
-  kind?: BookingKind
+  kind?: BookingKind,
+  actorRole?: string
 ): SlotSnapshot[] {
   return planSlots(
     schedule,
@@ -147,7 +148,7 @@ export function listPublishedGrid(
     if (isSlotOccupied(slot.reservationId)) return true;
     try {
       assertSlotNotInPast(slot.startsAt, requestedAt);
-      assertSlotMeetsEarliestLead(slot.startsAt, requestedAt);
+      assertSlotMeetsEarliestLead(slot.startsAt, requestedAt, actorRole);
       assertSlotWithinBookingHorizon(slot.startsAt, requestedAt);
       return true;
     } catch (error) {

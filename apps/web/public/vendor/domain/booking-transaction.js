@@ -125,7 +125,7 @@ export function planBooking(request, slot, patientBookingGuard) {
     }
     assertSlotBookable(slot, request.bookingKind);
     assertSlotNotInPast(slot.startsAt, request.requestedAt);
-    assertSlotMeetsEarliestLead(slot.startsAt, request.requestedAt);
+    assertSlotMeetsEarliestLead(slot.startsAt, request.requestedAt, request.audit.actorRole);
     assertSlotWithinBookingHorizon(slot.startsAt, request.requestedAt);
     const activeIds = patientBookingGuard?.activeAppointmentIds ?? [];
     assertWithinActiveBookingLimit(activeIds.length);

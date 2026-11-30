@@ -118,6 +118,16 @@ describe.each([
     ).not.toThrow();
   });
 
+  it('exempts staff from the 2-hour lead identically in both runtimes', () => {
+    const inOneHour = '2030-01-02T01:00:00.000Z';
+    expect(() =>
+      rules.assertSlotMeetsEarliestLead(inOneHour, now, 'front_desk')
+    ).not.toThrow();
+    expect(() =>
+      rules.assertSlotMeetsEarliestLead(inOneHour, now, 'patient')
+    ).toThrow(expect.objectContaining({ code: 'SLOT_UNAVAILABLE' }));
+  });
+
   it('keeps non-finite cancellation clocks denied', () => {
     expect(rules.isWithinSelfCancelWindow(startsAt, Number.NaN)).toBe(false);
   });

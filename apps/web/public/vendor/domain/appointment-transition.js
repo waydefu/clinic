@@ -258,7 +258,7 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
     // assertReschedulable 是 assertion 函式，通過後 targetSlot 已窄化為 SlotSnapshot。
     assertReschedulable(appointment.status, appointment.slotId, targetSlot, appointment.bookingKind);
     assertSlotNotInPast(targetSlot.startsAt, request.requestedAt);
-    assertSlotMeetsEarliestLead(targetSlot.startsAt, request.requestedAt);
+    assertSlotMeetsEarliestLead(targetSlot.startsAt, request.requestedAt, request.audit.actorRole);
     assertSlotWithinBookingHorizon(targetSlot.startsAt, request.requestedAt);
     assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
     const auditEvent = planAuditEvent({

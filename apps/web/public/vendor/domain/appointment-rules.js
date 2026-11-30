@@ -1,4 +1,5 @@
 import { DomainError } from './errors.js';
+import { BOOKING_LEAD_EXEMPT_ROLES } from './roles.js';
 import { isUtcIsoTimestamp } from './timestamp.js';
 /** 尚未結束、仍佔用時段的狀態。到診不是完成；完成才是終局。 */
 export const OPEN_STATUSES = [
@@ -94,13 +95,25 @@ export function assertWithinSelfCancelWindow(appointmentStartsAt, requestedAt) {
     assertWithinSelfServiceWindow(appointmentStartsAt, requestedAt, 'The self-cancellation window has closed.');
 }
 export const EARLIEST_BOOKING_LEAD_MS = 7_200_000;
-export function assertSlotMeetsEarliestLead(slotStartsAt, requestedAt) {
+/**
+ * The minimum lead time for the verified actor role (C-02). Any role not on the
+ * exempt list, including an unknown one, keeps the patient's 2 hours.
+ */
+export function earliestBookingLeadMsFor(actorRole) {
+    return BOOKING_LEAD_EXEMPT_ROLES.includes(actorRole)
+        ? 0
+        : EARLIEST_BOOKING_LEAD_MS;
+}
+export function assertSlotMeetsEarliestLead(slotStartsAt, requestedAt, actorRole) {
     if (!isUtcIsoTimestamp(slotStartsAt) || !isUtcIsoTimestamp(requestedAt)) {
         throw new DomainError('INVALID_VALUE', 'The appointment start must be a parseable timestamp.');
     }
     const startMs = Date.parse(slotStartsAt);
     const requestedMs = Date.parse(requestedAt);
-    if (startMs < requestedMs + EARLIEST_BOOKING_LEAD_MS) {
+    const leadMs = actorRole === undefined
+        ? EARLIEST_BOOKING_LEAD_MS
+        : earliestBookingLeadMsFor(actorRole);
+    if (startMs < requestedMs + leadMs) {
         throw new DomainError('SLOT_UNAVAILABLE', 'The slot does not exist or is already reserved.');
     }
 }

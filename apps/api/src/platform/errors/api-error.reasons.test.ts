@@ -129,6 +129,34 @@ describe('conflict reasons for signed-in staff', () => {
     expect(far).not.toBeInstanceOf(DomainReasonError);
   });
 
+  it('does not call a taken slot too soon for staff, but still flags a past one', () => {
+    const now = '2030-01-01T00:00:00.000Z';
+    const refuse = () => {
+      throw new DomainError('SLOT_UNAVAILABLE', 'x');
+    };
+    const taken = caught(() =>
+      withSlotReason(
+        { startsAt: '2030-01-01T01:00:00.000Z' },
+        now,
+        refuse,
+        'front_desk'
+      )
+    );
+    expect(taken).not.toBeInstanceOf(DomainReasonError);
+    expect(map(taken, false).body.error).toMatchObject({
+      reason: 'SLOT_TAKEN'
+    });
+    const past = caught(() =>
+      withSlotReason(
+        { startsAt: '2029-12-31T23:00:00.000Z' },
+        now,
+        refuse,
+        'manager'
+      )
+    );
+    expect(past).toBeInstanceOf(DomainReasonError);
+  });
+
   it('explains the follow-up intake refusal for staff', () => {
     const mapped = map(
       new DomainReasonError(
