@@ -2,6 +2,7 @@
   "name": "一森渼診所預約營運工作臺",
   "short_name": "一森渼工作臺",
   "lang": "zh-Hant",
+  "id": "/staff",
   "start_url": "/staff",
   "scope": "/staff",
   "display": "standalone",

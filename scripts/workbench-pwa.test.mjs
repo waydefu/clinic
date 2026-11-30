@@ -21,6 +21,7 @@ const CONFIGS = [
 describe('workbench home-screen shortcut (PWA)', () => {
   it('declares a standalone manifest scoped to the staff workbench', () => {
     const m = manifest();
+    expect(m.id).toBe('/staff');
     expect(m.display).toBe('standalone');
     expect(m.start_url).toBe('/staff');
     expect(m.scope).toBe('/staff');
@@ -35,6 +36,25 @@ describe('workbench home-screen shortcut (PWA)', () => {
       expect(read(`apps/web/public${icon.src}`).subarray(1, 4).toString()).toBe(
         'PNG'
       );
+    }
+  });
+
+  // apple-touch-icon is excluded from check-performance-budget (like the OG
+  // image), so its size and the other icons' are guarded here instead.
+  it('keeps every icon at its declared size and under its byte cap', () => {
+    const caps = {
+      'pwa/apple-touch-icon.png': [180, 10 * 1024],
+      'pwa/icon-192.png': [192, 12 * 1024],
+      'pwa/icon-512.png': [512, 40 * 1024],
+      'pwa/icon-maskable-512.png': [512, 40 * 1024]
+    };
+    for (const [path, [side, cap]] of Object.entries(caps)) {
+      const png = read(`apps/web/public/${path}`);
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)], path).toEqual([
+        side,
+        side
+      ]);
+      expect(png.length, path).toBeLessThanOrEqual(cap);
     }
   });
 
