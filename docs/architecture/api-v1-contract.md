@@ -256,19 +256,20 @@ The gated internal-test route applies the following existing fixed-window
 policies from `packages/domain/src/rate-limit-parameters.ts`; these are not
 production launch authority:
 
-| Boundary | Limit | Window | Additional lock |
-| --- | ---: | ---: | ---: |
-| Every lookup request, per derived source IP | 60 | 1 minute | none |
-| Failed lookup, per opaque lookup identity and source IP | 5 | 15 minutes | 15 minutes after the fifth failure |
-| Failed lookup, per opaque lookup identity across source IPs | 10 | 15 minutes | none beyond the window |
+| Boundary | Limit | Window | Additional lock | First denial in a fresh bucket |
+| --- | ---: | ---: | --- | --- |
+| Every lookup request, per derived source IP | 60 | 1 minute | None | 61st request |
+| Failed lookup, per opaque lookup identity and source IP | 5 | 15 minutes | 15 minutes from the fifth failure | 6th eligible failure |
+| Failed lookup, per opaque lookup identity across source IPs | 10 | 15 minutes | None beyond the window | 11th eligible failure |
 
 `ReturnLookupController` consumes its source quota before authentication,
 parsing and lookup; presented credentials must pass authentication.
 `AppointmentApplicationService.lookupReturn` checks both durable failure buckets
 before directory access and consumes them only after a lookup miss. The
 failure boundaries run in the order above; a rejection from the first prevents consuming the second for that request.
-`WpB2RateLimiter` combines a process-local burst limiter with durable state;
-storage failure fails closed as `SERVICE_UNAVAILABLE`. The routed controller
+A successful lookup consumes only the source bucket.
+`WpB2RateLimiter` combines a process-local burst limiter with durable state.
+The routed controller
 requires the limiter. Session and credential failures use the same approved
 5/15-minute policy per opaque credential identity and source IP, with lock
 checks before authentication and failed authentication contributing to the
@@ -284,11 +285,30 @@ Read-only checks do not increment counters, renew locks or move TTL. A check
 consults committed counters (including a legacy lock), and does not reserve a
 failure slot: concurrent requests already admitted before a failure is recorded
 may still be in flight. Failure consumption remains transactional.
-A rate limit is `RATE_LIMITED` (429), with `Retry-After` when supplied by the
-limiter. The derived IP depends on the configured trusted-proxy chain and is
-not a substitute for the identity boundary or proof of an individual's identity.
-The existing opaque lookup key is not a claim of keyed HMAC protection; D-08's
-keyed design and any migration remain separate work.
+
+An exhausted quota returns `RATE_LIMITED` (429) with `Retry-After` in whole
+seconds when available. After the Firestore SDK's transaction retries, exhausted transaction contention
+or another durable store error fails closed as `SERVICE_UNAVAILABLE` (503)
+without provider details or a limiter retry-duration header. The derived IP
+depends on the configured trusted-proxy chain and is not a substitute for the
+identity boundary or proof of an individual's identity.
+
+Durable entries in `rate_limit_state` use `v2.` followed by SHA-256 of the
+full policy-qualified bucket key. A first v2 write can carry forward a legacy
+counter or lock. Full keys that shared a legacy alias can inherit the same active
+legacy state, then advance independently. The legacy document stays untouched.
+
+`purgeAt` is a Firestore Timestamp at the later of the fixed-window end and the lock end.
+Logical expiry follows the window and lock timestamps even if the document is
+still present. Physical deletion depends on a separately authorised Firestore TTL
+policy and its asynchronous processing. Legacy rows without `purgeAt` remain
+outside this TTL field contract.
+
+The [2026-11-26 C1 readback](../reviews/2026-11-26-c1-freeze-window-readback.md)
+recorded a 429 on the eighth consecutive failed lookup for one identity. The
+table above defines the individual buckets. The existing opaque lookup key is
+not a claim of keyed HMAC protection; D-08's keyed design and any migration of
+that index remain separate work.
 
 ## Error envelope
 
