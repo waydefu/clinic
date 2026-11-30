@@ -93,7 +93,10 @@ export class WpB2RateLimiter {
     verify: () => Promise<T>
   ): Promise<T> {
     const key = `auth:${input.identity ?? 'missing'}:${input.ip}`;
-    if (!input.ipAlreadyCounted) {
+    // A presented credential is not charged to the shared IP quota up front, so
+    // a valid staff session behind a shared IP is never blocked by it; failures
+    // still consume the quota below. Requests with no credential keep the check.
+    if (!input.ipAlreadyCounted && input.identity === undefined) {
       await this.assertAvailable('unauthenticated_general', `ip:${input.ip}`);
     }
     if (input.identity !== undefined) {

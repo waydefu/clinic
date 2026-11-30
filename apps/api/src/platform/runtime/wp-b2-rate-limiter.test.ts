@@ -134,6 +134,48 @@ describe('WpB2RateLimiter', () => {
     );
   });
 
+  it('does not block a verified credential on an exhausted shared IP quota, but still counts failures and honours identity locks', async () => {
+    const shared = new Map();
+    const ip = '198.51.100.12';
+    const limiter = new WpB2RateLimiter(
+      new InMemoryDurableRateLimitStore(shared),
+      { now: () => 1000 }
+    );
+    for (let i = 0; i < UNAUTHENTICATED_GENERAL_LIMIT; i += 1) {
+      await limiter.assertUnauthenticatedIp(ip);
+    }
+    await expect(limiter.assertUnauthenticatedIp(ip)).rejects.toBeInstanceOf(
+      RateLimitedError
+    );
+    const valid = vi.fn(() => Promise.resolve('verified'));
+    await expect(
+      limiter.authenticateAttempt({ ip, identity: 'valid_digest' }, valid)
+    ).resolves.toBe('verified');
+    await expect(
+      limiter.authenticateAttempt(
+        { ip, identity: 'invalid_digest' },
+        () => Promise.reject(new AuthenticationRequiredError())
+      )
+    ).rejects.toBeInstanceOf(RateLimitedError);
+    await expect(
+      limiter.authenticateAttempt({ ip }, valid)
+    ).rejects.toBeInstanceOf(RateLimitedError);
+    expect(valid).toHaveBeenCalledTimes(1);
+
+    const lockedIp = '198.51.100.13';
+    const locked = { ip: lockedIp, identity: 'locked_digest' };
+    const verify = vi.fn(() => Promise.reject(new AuthenticationRequiredError()));
+    for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD; i += 1) {
+      await expect(
+        limiter.authenticateAttempt(locked, verify)
+      ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    }
+    await expect(
+      limiter.authenticateAttempt(locked, verify)
+    ).rejects.toBeInstanceOf(RateLimitedError);
+    expect(verify).toHaveBeenCalledTimes(LOOKUP_FAILURE_THRESHOLD);
+  });
+
   it('does not re-consume the IP quota for a session exchange which counted the request already', async () => {
     const shared = new Map();
     const ip = '198.51.100.11';
