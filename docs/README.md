@@ -240,6 +240,8 @@ Newest first. Each entry is dated evidence, not a plan.
 | 2026-11-29 | [六代理五輪加速交叉複審](reviews/2026-11-29-six-agent-acceleration.md) | 日期化來源複審，六位各五輪意見；修復回診、認證、Calendar、患者端、資料與本機驗收前置工具，無部署或新增業主授權。 |
 | 2026-11-29 | [OR-22 來源層驗收矩陣](reviews/2026-11-29-or22-source-test-matrix.md) | PLAN-ONLY：14 項合成測試設計，含手機跨患者競爭、到診狀態、冪等與隱私；未執行 OR-22 runtime、secret、舊資料轉換或部署，不是核准。 |
 | 2026-11-28 | [C1 窗口讀回（11/26 晚～11/28）](reviews/2026-11-28-c1-window-readback.md) | 第二、第三次開窗：部署、BKG、CP-03／05／07、櫃台實測皆 PASS；F-1128-01～05 已由 #593～#600 修正但未部署；教訓：部署要延長 booking 到期值、Cloud Run 變更要重部署 Hosting；窗口未正式收尾，維護與 booking 到期值已過期（fail-closed），待部署 307f47f4 以上並收尾 |
+| 2026-11-29 | [16 包 RC finding 盤點](reviews/2026-11-29-rc-16-pack-finding-audit.md) | 唯讀：49 件 finding 分 A 已修 25、B 只差外證 4、C 只差決定 3、E 仍有程式 12、F 待查 5；附 11/30 進度（E2-05、E2-07、B-45 已合併，#608 待修，批 4～6 未交） |
+| 2026-11-30 | [#611 逐行審查彙整](reviews/2026-11-30-pr611-line-review.md) | 六組逐 hunk 審查：要修 5 項已隨 #611 合併、WebKit 偶發由 #635 修好；員工讀取改帳號額度由 #636 實作；main `ff0e5a8c` 綠，未部署 |
 | 2026-11-16 | [MAINTENANCE、SECRETS、C2、C5 唯讀讀回](reviews/2026-11-16-maintenance-secrets-c2-c5-readback.md) | C2、C5 plan 無差異，TOTP、PITR、每日備份、TTL 與 repo 一致；API 與兩個 worker 都讀維護控制（11/17 更正原「只有 API 讀」），worker 端未實測，不能宣稱全域停寫；疑似 SA JSON 密鑰版本與兩個舊版本已於當天停用（#526） |
 | 2026-11-16 | [C1 員工端窗口：RC-06、C3 七天登入、C4 Business Delivery](reviews/2026-11-16-c1-window-rc06-c3-c4.md) | main `df63bb85` 部署；RC-06 改期／到診／完成／取消通過；session 7 天；Stage 2b 報表、CSV、封存復原通過；已關窗。發現：到診可提前、CSV 缺 BOM、vendor 副本過舊、API apply 後須重部署 Hosting |
 | 2026-11-16 | [INGRESS 唯讀讀回與 RC-06 前提檢查](reviews/2026-11-16-ingress-and-rc06-readback.md) | 三個服務入口與 Terraform 一致；RC-06 因預約閘門過期、Hosting 無 /v1 轉送而未執行 |
