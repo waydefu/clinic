@@ -800,7 +800,9 @@ function renderBookingForm() {
   if (document.getElementById('booking-privacy-note') === null)
     elements['booking-slot-hint'].insertAdjacentHTML(
       'beforebegin',
-      '<p id="booking-privacy-note" class="section-description">代患者建立預約時，請口頭告知患者並提供<a href="/privacy" target="_blank" rel="noopener">隱私政策</a>網址。</p>'
+      assertRenderable(
+        '<p id="booking-privacy-note" class="section-description">代患者建立預約時，請口頭告知患者並提供<a href="/privacy" target="_blank" rel="noopener">隱私政策</a>網址。</p>'
+      )
     );
   const slot = state.slots.find((item) => item.id === selectedSlotId);
   elements['booking-slot-hint'].textContent =
