@@ -348,6 +348,8 @@ export class FirestoreCalendarSyncRepository
           throw new Error('Calendar appointment changed before sync commit.');
       }
       // Revalidate the exact pilot documents the projection match read.
+      // Keyed by version too: two events reading different versions of one
+      // document must both be revalidated, so the stale one fails the commit.
       const projectionGuards = [
         ...new Map(
           commit.mutations.flatMap((mutation) =>
@@ -355,21 +357,28 @@ export class FirestoreCalendarSyncRepository
               ? []
               : [
                   [
-                    mutation.managedProjectionGuard.linkId,
+                    `${mutation.managedProjectionGuard.linkId}:${mutation.managedProjectionGuard.readVersion?.seconds}:${mutation.managedProjectionGuard.readVersion?.nanoseconds}`,
                     mutation.managedProjectionGuard
                   ] as const
                 ]
           )
         ).values()
       ];
+      const projectionIds = [
+        ...new Set(projectionGuards.map((guard) => guard.linkId))
+      ];
       if (projectionGuards.length > 0) {
-        const projections = await transaction.getAll(
-          ...projectionGuards.map((guard) =>
-            this.db.collection(APPOINTMENTS).doc(guard.linkId)
-          )
+        const projections = new Map(
+          (
+            await transaction.getAll(
+              ...projectionIds.map((id) =>
+                this.db.collection(APPOINTMENTS).doc(id)
+              )
+            )
+          ).map((document) => [document.id, document])
         );
-        projectionGuards.forEach((guard, index) => {
-          const live = projections[index];
+        projectionGuards.forEach((guard) => {
+          const live = projections.get(guard.linkId);
           const unchanged =
             guard.readVersion === undefined
               ? live?.exists === false
