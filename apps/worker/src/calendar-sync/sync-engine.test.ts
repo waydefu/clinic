@@ -1085,9 +1085,44 @@ describe('bounded inbound commit and terminal checkpoint protocol', () => {
       ]),
       repository
     ).run(NOW);
-    expect(summary).toMatchObject({ seen: 2, candidates: 1, skipped: 1 });
+    expect(summary).toMatchObject({
+      seen: 2,
+      candidates: 1,
+      skipped: 1,
+      parseFailures: 1,
+      malformed: 1
+    });
     expect(repository.commits[0]?.mutations[0]?.candidate?.kind).toBe(
       'invalid_format'
+    );
+  });
+  it('guards the appointment behind a managed link read outside the transaction', async () => {
+    const repository = new MemoryRepository();
+    repository.managedLinks.add('appointment_link');
+    repository.clinicAppointments.set('appointment_link', {
+      appointmentId: 'appointment_link',
+      status: 'confirmed',
+      startsAt: '2026-09-02T06:00:00.000Z',
+      bookingKind: 'initial'
+    });
+    await new CalendarSyncEngine(
+      new FakeReader([
+        {
+          events: [
+            {
+              ...appointment('plain_event_id', 'etag_link'),
+              extendedProperties: {
+                private: { beauessenceLinkId: 'appointment_link' }
+              }
+            }
+          ],
+          nextSyncToken: 'guarded'
+        }
+      ]),
+      repository
+    ).run(NOW);
+    expect(repository.commits[0]?.mutations[0]?.managedLinkGuard).toMatchObject(
+      { appointmentId: 'appointment_link', expected: { status: 'confirmed' } }
     );
   });
 });

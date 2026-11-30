@@ -304,11 +304,14 @@ export class FirestoreCalendarSyncRepository
       )
         throw new Error('CAL-PILOT source generation changed.');
 
-      const guards = commit.mutations.flatMap((mutation) =>
-        mutation.appointmentGuard === undefined
+      const guards = commit.mutations.flatMap((mutation) => [
+        ...(mutation.appointmentGuard === undefined
           ? []
-          : [mutation.appointmentGuard]
-      );
+          : [mutation.appointmentGuard]),
+        ...(mutation.managedLinkGuard === undefined
+          ? []
+          : [mutation.managedLinkGuard])
+      ]);
       const appointmentIds = [
         ...new Set(guards.map((guard) => guard.appointmentId))
       ];
