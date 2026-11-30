@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { DomainError } from './errors.js';
 import {
+  assertSlotMeetsLeadFor,
+  earliestBookingLeadMsFor
+} from './booking-lead.js';
+import {
   assertSlotMeetsEarliestLead,
-  earliestBookingLeadMsFor,
   EARLIEST_BOOKING_LEAD_MS,
   isWithinSelfCancelWindow,
   selfCancelCutoffAt
@@ -75,14 +78,10 @@ describe('earliestBookingLeadMsFor (C-02)', () => {
     (role) => {
       expect(earliestBookingLeadMsFor(role)).toBe(0);
       expect(() =>
-        assertSlotMeetsEarliestLead(oneHour, requestedAt, role)
+        assertSlotMeetsLeadFor(oneHour, requestedAt, role)
       ).not.toThrow();
       expect(() =>
-        assertSlotMeetsEarliestLead(
-          '2026-07-21T08:59:00.000Z',
-          requestedAt,
-          role
-        )
+        assertSlotMeetsLeadFor('2026-07-21T08:59:00.000Z', requestedAt, role)
       ).toThrow(expect.objectContaining({ code: 'SLOT_UNAVAILABLE' }));
     }
   );
@@ -91,9 +90,9 @@ describe('earliestBookingLeadMsFor (C-02)', () => {
     'keeps 2 hours for %s',
     (role) => {
       expect(earliestBookingLeadMsFor(role)).toBe(EARLIEST_BOOKING_LEAD_MS);
-      expect(() =>
-        assertSlotMeetsEarliestLead(oneHour, requestedAt, role)
-      ).toThrow(expect.objectContaining({ code: 'SLOT_UNAVAILABLE' }));
+      expect(() => assertSlotMeetsLeadFor(oneHour, requestedAt, role)).toThrow(
+        expect.objectContaining({ code: 'SLOT_UNAVAILABLE' })
+      );
     }
   );
 });

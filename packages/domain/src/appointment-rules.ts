@@ -1,6 +1,5 @@
 import type { BookingKind, SlotSnapshot } from './booking-transaction.js';
 import { DomainError } from './errors.js';
-import { BOOKING_LEAD_EXEMPT_ROLES } from './roles.js';
 import { isUtcIsoTimestamp } from './timestamp.js';
 
 /**
@@ -174,20 +173,9 @@ export function assertWithinSelfCancelWindow(
 
 export const EARLIEST_BOOKING_LEAD_MS = 7_200_000;
 
-/**
- * The minimum lead time for the verified actor role (C-02). Any role not on the
- * exempt list, including an unknown one, keeps the patient's 2 hours.
- */
-export function earliestBookingLeadMsFor(actorRole: string): number {
-  return BOOKING_LEAD_EXEMPT_ROLES.includes(actorRole)
-    ? 0
-    : EARLIEST_BOOKING_LEAD_MS;
-}
-
 export function assertSlotMeetsEarliestLead(
   slotStartsAt: string,
-  requestedAt: string,
-  actorRole?: string
+  requestedAt: string
 ): void {
   if (!isUtcIsoTimestamp(slotStartsAt) || !isUtcIsoTimestamp(requestedAt)) {
     throw new DomainError(
@@ -197,11 +185,7 @@ export function assertSlotMeetsEarliestLead(
   }
   const startMs = Date.parse(slotStartsAt);
   const requestedMs = Date.parse(requestedAt);
-  const leadMs =
-    actorRole === undefined
-      ? EARLIEST_BOOKING_LEAD_MS
-      : earliestBookingLeadMsFor(actorRole);
-  if (startMs < requestedMs + leadMs) {
+  if (startMs < requestedMs + EARLIEST_BOOKING_LEAD_MS) {
     throw new DomainError(
       'SLOT_UNAVAILABLE',
       'The slot does not exist or is already reserved.'

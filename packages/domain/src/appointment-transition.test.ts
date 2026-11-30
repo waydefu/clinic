@@ -3,13 +3,13 @@ import { describe, expect, it } from 'vitest';
 import {
   parseAppointmentSnapshot,
   planDeletion,
-  planNoShowCorrection,
   planReschedule,
   planTransition,
   type AppointmentSnapshot,
   type AppointmentStatusValue,
   type AppointmentTransition
 } from './appointment-transition.js';
+import { planNoShowCorrection } from './no-show-correction.js';
 import type { AuditContext } from './audit.js';
 import type { SlotSnapshot } from './booking-transaction.js';
 import type { PatientBookingGuardSnapshot } from './booking-transaction.js';

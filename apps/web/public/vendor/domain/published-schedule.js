@@ -1,5 +1,6 @@
-import { assertSlotMeetsEarliestLead, isSlotOccupied } from './appointment-rules.js';
+import { isSlotOccupied } from './appointment-rules.js';
 import { assertSlotNotInPast, assertSlotWithinBookingHorizon, bookingHorizonEndExclusive, taipeiCalendarDate } from './booking-horizon.js';
+import { assertSlotMeetsLeadFor } from './booking-lead.js';
 import { DomainError } from './errors.js';
 import { assertScheduleValid, planSlots } from './schedule.js';
 import { assertUtcTimestamp } from './timestamp.js';
@@ -76,7 +77,7 @@ export function listPublishedGrid(schedule, existingSlots, requestedAt, kind, ac
             return true;
         try {
             assertSlotNotInPast(slot.startsAt, requestedAt);
-            assertSlotMeetsEarliestLead(slot.startsAt, requestedAt, actorRole);
+            assertSlotMeetsLeadFor(slot.startsAt, requestedAt, actorRole);
             assertSlotWithinBookingHorizon(slot.startsAt, requestedAt);
             return true;
         }

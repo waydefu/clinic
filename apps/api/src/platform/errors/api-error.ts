@@ -6,7 +6,6 @@ import type {
 } from '@beauessence/contracts';
 import {
   DomainError,
-  EARLIEST_BOOKING_LEAD_MS,
   earliestBookingLeadMsFor,
   type DomainErrorCode
 } from '@beauessence/domain';
@@ -145,10 +144,7 @@ export function withSlotReason<T>(
       error.code === 'SLOT_UNAVAILABLE' &&
       slot !== undefined &&
       Date.parse(slot.startsAt) <
-        Date.parse(requestedAt) +
-          (actorRole === undefined
-            ? EARLIEST_BOOKING_LEAD_MS
-            : earliestBookingLeadMsFor(actorRole))
+        Date.parse(requestedAt) + earliestBookingLeadMsFor(actorRole)
     ) {
       throw new DomainReasonError(error.code, error.message, 'SLOT_TOO_SOON');
     }
