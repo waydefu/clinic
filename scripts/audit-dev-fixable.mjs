@@ -26,6 +26,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
+
 const repositoryRoot = path.resolve(
   path.dirname(fileURLToPath(import.meta.url)),
   '..'
@@ -897,9 +899,7 @@ export async function runAuditDevFixable({
   };
 }
 
-const isDirectInvocation =
-  process.argv[1] !== undefined &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
+const isDirectInvocation = isDirectRun(import.meta.url);
 
 if (isDirectInvocation) {
   const result = await runAuditDevFixable();

@@ -1,6 +1,6 @@
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import { withRequestDeadline } from './request-deadline.mjs';
 
 // 分支保護是整套證據設計的最後一哩：verify.yml 會跑、evidence job 會在任一上游
@@ -208,4 +208,4 @@ async function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) await main();
+if (isDirectRun(import.meta.url)) await main();

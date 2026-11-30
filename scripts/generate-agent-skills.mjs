@@ -3,6 +3,8 @@ import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
+
 export const GENERATOR = 'scripts/generate-agent-skills.mjs';
 export const CANONICAL_ROOT = '.claude/skills';
 export const ADAPTER_ROOT = '.agents/skills';
@@ -231,11 +233,7 @@ export async function reviewAgentSkills(root, files) {
   return problems;
 }
 
-const isDirectRun =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-
-if (isDirectRun) {
+if (isDirectRun(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const checkOnly = process.argv.includes('--check');
   const files = await generateAgentSkills(root);

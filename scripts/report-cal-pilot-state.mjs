@@ -1,6 +1,7 @@
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
-import { pathToFileURL } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 const APPROVED_PROJECT = 'beauessence-clinic-staging';
 
@@ -59,10 +60,7 @@ export async function reportCalendarPilotState({ db, projectId }) {
   };
 }
 
-if (
-  process.argv[1] !== undefined &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (isDirectRun(import.meta.url)) {
   const projectId = process.env['GOOGLE_CLOUD_PROJECT'];
   if (getApps().length === 0) initializeApp({ projectId });
   const report = await reportCalendarPilotState({

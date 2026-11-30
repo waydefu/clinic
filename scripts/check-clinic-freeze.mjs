@@ -1,7 +1,8 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import process from 'node:process';
-import { fileURLToPath } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 /**
  * Clinic freeze guard: all 30 files remain protected.
@@ -206,6 +207,6 @@ async function main() {
   }
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) {
+if (isDirectRun(import.meta.url)) {
   await main();
 }

@@ -687,10 +687,12 @@ describe('documentation CLI filesystem boundary', () => {
       '[target](../../target.txt)\n'
     );
     mkdirSync(join(root, 'scripts'), { recursive: true });
-    copyFileSync(
-      fileURLToPath(new URL('./check-docs-links.mjs', import.meta.url)),
-      join(root, 'scripts/check-docs-links.mjs')
-    );
+    for (const file of ['check-docs-links.mjs', 'direct-run.mjs']) {
+      copyFileSync(
+        fileURLToPath(new URL(file, import.meta.url)),
+        join(root, 'scripts', file)
+      );
+    }
     mkdirSync(join(root, 'node_modules'), { recursive: true });
     symlinkSync(
       dirname(fileURLToPath(import.meta.resolve('prettier/package.json'))),

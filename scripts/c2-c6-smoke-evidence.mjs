@@ -1,7 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
 import {
   bookingAndWatchRemainUnrouted,
   classifyBookingRouting,
@@ -283,13 +284,7 @@ export function evaluateC6Smoke(evidence) {
   return { ok: issues.length === 0, issues };
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const evaluators = {
     C2: evaluateC2Smoke,
     C5: evaluateC5Smoke,

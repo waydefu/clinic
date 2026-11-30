@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
@@ -8,9 +9,15 @@ import { pathToFileURL } from 'node:url';
  * script's main block never ran there (E2-05).
  */
 export function isDirectRun(moduleUrl, argv1 = process.argv[1]) {
-  return (
-    typeof argv1 === 'string' &&
-    argv1 !== '' &&
-    moduleUrl === pathToFileURL(resolve(argv1)).href
-  );
+  if (typeof argv1 !== 'string' || argv1 === '') return false;
+  const entry = resolve(argv1);
+  // Node normally dereferences the main script's symlink for import.meta.url
+  // but retains the invoked path in argv[1]. Preserve the literal match too,
+  // including --preserve-symlinks-main and synthetic path-only unit fixtures.
+  if (moduleUrl === pathToFileURL(entry).href) return true;
+  try {
+    return moduleUrl === pathToFileURL(realpathSync(entry)).href;
+  } catch {
+    return false;
+  }
 }

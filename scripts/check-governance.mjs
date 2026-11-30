@@ -3,6 +3,8 @@ import { constants } from 'node:fs';
 import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 import {
   generateAgentSkills,
   reviewAgentSkills
@@ -250,12 +252,7 @@ export async function fileExists(root, relative) {
   }
 }
 
-const isDirectRun =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) ===
-    path.resolve(fileURLToPath(import.meta.url));
-
-if (isDirectRun) {
+if (isDirectRun(import.meta.url)) {
   const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
   const today = new Date().toISOString().slice(0, 10);
   const problems = [];

@@ -1,6 +1,8 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { fileURLToPath, pathToFileURL } from 'node:url';
+import { fileURLToPath } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 // Native Node uses the tracked pure-domain build; check:sync binds it to TS.
 import { isUtcIsoTimestamp } from '../apps/web/public/vendor/domain/timestamp.js';
@@ -235,13 +237,7 @@ export function redactConfigForLogs(env, contract = loadC1ConfigContract()) {
   return redacted;
 }
 
-function isDirectRun() {
-  const invoked = process.argv[1];
-  if (typeof invoked !== 'string' || invoked === '') return false;
-  return import.meta.url === pathToFileURL(invoked).href;
-}
-
-if (isDirectRun()) {
+if (isDirectRun(import.meta.url)) {
   const result = evaluateC1ConfigContract();
   process.stdout.write(`${JSON.stringify(result, null, 2)}\n`);
   process.exit(result.ok ? 0 : 1);

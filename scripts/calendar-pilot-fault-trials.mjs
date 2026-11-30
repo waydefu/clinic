@@ -3,6 +3,8 @@ import { existsSync, readFileSync, renameSync, writeFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
+import { isDirectRun } from './direct-run.mjs';
+
 // Operator-only. Not run by CI or any repo script. Defaults to a dry run that touches nothing.
 export const REQUIRED_PROJECT_ID = 'beauessence-clinic-stg-c1a01';
 // Format checks only. "Synthetic" is guaranteed by the isolated project, the live ports'
@@ -178,10 +180,7 @@ async function main() {
   await executeTrials(options, (item) => driver.runTrial(item));
 }
 
-if (
-  process.argv[1] &&
-  import.meta.url === pathToFileURL(process.argv[1]).href
-) {
+if (isDirectRun(import.meta.url)) {
   main().catch(() => {
     process.stderr.write('Synthetic fault trials refused or failed.\n');
     process.exitCode = 1;

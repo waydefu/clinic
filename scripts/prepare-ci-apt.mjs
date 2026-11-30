@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 const mirrorPriorities = new Map([
   ['https://archive.ubuntu.com/ubuntu/', 1],
@@ -90,10 +90,7 @@ function prepareCiApt() {
   console.log(config);
 }
 
-const isDirectRun =
-  process.argv[1] &&
-  path.resolve(process.argv[1]) === fileURLToPath(import.meta.url);
-if (isDirectRun) {
+if (isDirectRun(import.meta.url)) {
   try {
     prepareCiApt();
   } catch (error) {
