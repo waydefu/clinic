@@ -3174,6 +3174,15 @@ clinic's own site. The owner selected the repository schedule later on
 - 不變：預約頁仍用 `clinic-booking.css`、品牌 token 與診所標誌素材；隱私頁與 404 頁照舊提供。
 - Status: approved
 
+## STAFF-READ-QUOTA-2026-11-30 已登入員工讀取改用自己的額度
+
+- 負責人 2026-11-30 決定：已登入員工的讀取請求改用自己帳號的額度，不再和同一個對外 IP 的匿名流量共用。
+- 理由：診所的櫃台、主管與候診患者共用同一個 Wi-Fi，對外是同一個 IP。工作台每次載入最多約 8 個請求、每 2 分鐘自動更新，忙時可能超過每 IP 每分鐘 60 次，員工畫面會 429。
+- 新政策 `identified_read`：以驗證後的員工 actor 為單位（`actor:<actorId>`），每 actor 每分鐘 60 次（`IDENTIFIED_READ_LIMIT = 60`、`IDENTIFIED_READ_WINDOW_MS = 60_000`），沒有額外鎖定（`lockMs: 0`）。
+- 適用：驗證後角色為 `manager`、`front_desk`、`system_admin` 的讀取。角色與 actor 只取自驗證結果，不取自請求本文或 header。
+- 不變：員工寫入仍為每 actor 每分鐘 30 次（`identified_write`）；患者（含回診 session）與匿名讀取仍計入每 IP 每分鐘 60 次；所有既有限流數值、IP 額度與失敗鎖行為不動。
+- Status: approved
+
 ## Approval record template
 
 ```text

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import {
+  IDENTIFIED_READ_LIMIT,
   IDENTIFIED_WRITE_LIMIT,
   LOOKUP_FAILURE_THRESHOLD,
   LOOKUP_IDENTITY_LIMIT,
@@ -50,6 +51,105 @@ describe('WpB2RateLimiter', () => {
     ).rejects.toBeInstanceOf(RateLimitedError);
     await limiter.assertIdentifiedWrite('staff_002');
     await limiter.assertUnauthenticatedIp('198.51.100.10');
+  });
+
+  describe('assertRequest staff read quota', () => {
+    const ip = '198.51.100.10';
+    const make = () =>
+      new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
+        now: () => 1_000
+      });
+
+    it('lets staff reads succeed after the shared IP quota is exhausted', async () => {
+      const limiter = make();
+      for (let i = 0; i < UNAUTHENTICATED_GENERAL_LIMIT; i += 1) {
+        await limiter.assertUnauthenticatedIp(ip);
+      }
+      await expect(
+        limiter.assertUnauthenticatedIp(ip)
+      ).rejects.toBeInstanceOf(RateLimitedError);
+      for (const actorRole of ['manager', 'front_desk', 'system_admin']) {
+        await limiter.assertRequest({
+          ip,
+          actorId: `staff_${actorRole}`,
+          actorRole,
+          write: false
+        });
+      }
+    });
+
+    it('429s the 61st staff read per actor without affecting another staff member', async () => {
+      const limiter = make();
+      const read = (actorId: string) =>
+        limiter.assertRequest({
+          ip,
+          actorId,
+          actorRole: 'front_desk',
+          write: false
+        });
+      for (let i = 0; i < IDENTIFIED_READ_LIMIT; i += 1) await read('staff_a');
+      await expect(read('staff_a')).rejects.toBeInstanceOf(RateLimitedError);
+      await read('staff_b');
+      await limiter.assertUnauthenticatedIp(ip);
+    });
+
+    it('keeps patient and anonymous reads on the IP quota', async () => {
+      const limiter = make();
+      for (let i = 0; i < UNAUTHENTICATED_GENERAL_LIMIT; i += 1) {
+        await limiter.assertRequest({
+          ip,
+          actorId: 'patient_1',
+          actorRole: 'patient',
+          write: false
+        });
+      }
+      await expect(
+        limiter.assertRequest({
+          ip,
+          actorId: 'patient_1',
+          actorRole: 'patient',
+          write: false
+        })
+      ).rejects.toBeInstanceOf(RateLimitedError);
+      await expect(
+        limiter.assertRequest({ ip, actorId: 'anonymous', write: false })
+      ).rejects.toBeInstanceOf(RateLimitedError);
+      await expect(
+        limiter.assertRequest({
+          ip,
+          actorId: 'anonymous',
+          actorRole: 'manager',
+          write: false
+        })
+      ).rejects.toBeInstanceOf(RateLimitedError);
+    });
+
+    it('keeps staff writes on identified_write', async () => {
+      const limiter = make();
+      for (let i = 0; i < IDENTIFIED_WRITE_LIMIT; i += 1) {
+        await limiter.assertRequest({
+          ip,
+          actorId: 'staff_w',
+          actorRole: 'manager',
+          write: true
+        });
+      }
+      await expect(
+        limiter.assertRequest({
+          ip,
+          actorId: 'staff_w',
+          actorRole: 'manager',
+          write: true
+        })
+      ).rejects.toBeInstanceOf(RateLimitedError);
+      // The read quota for the same actor is a separate bucket.
+      await limiter.assertRequest({
+        ip,
+        actorId: 'staff_w',
+        actorRole: 'manager',
+        write: false
+      });
+    });
   });
 
   it('locks lookup failures for 15 minutes and keeps the lock across a new limiter instance', async () => {
