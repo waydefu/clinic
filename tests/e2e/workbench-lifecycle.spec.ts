@@ -234,6 +234,16 @@ test.describe('待處理狀態', () => {
   });
 });
 
+test('C-05 員工代建預約畫面提醒口頭告知並提供隱私政策網址', async ({
+  page
+}) => {
+  await login(page);
+  await page.locator('#booking-workflow > summary').click();
+  const note = page.locator('#booking-privacy-note');
+  await expect(note).toContainText('口頭告知');
+  await expect(note.locator('a')).toHaveAttribute('href', '/privacy');
+});
+
 test.describe('櫃台處理清單', () => {
   test('是一張欄位對齊的資料表，不是一疊卡片', async ({ page }) => {
     await login(page);

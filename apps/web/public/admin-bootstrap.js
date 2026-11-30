@@ -799,6 +799,12 @@ function renderBookingForm() {
     slot === undefined
       ? '請先於下方「可預約時段」選擇一個時間點。'
       : // 走共用的格式化器：時區與格式只有 taipei-time／ui-format 一個來源，
+  // C-05: staff-created bookings never show the patient the privacy notice.
+  if (document.getElementById('booking-privacy-note') === null)
+    elements['booking-slot-hint'].insertAdjacentHTML(
+      'beforebegin',
+      '<p id="booking-privacy-note" class="section-description">代患者建立預約時，請口頭告知患者並提供<a href="/privacy" target="_blank" rel="noopener">隱私政策</a>網址（/privacy）。</p>'
+    );
         // 這裡先前自己拼 `toLocaleString('zh-TW', { timeZone: … })`，於是同一個
         // 時間在櫃台的兩處顯示成兩種樣子。
         `已選擇時段：${formatFullDate(slot.startsAt)} ${formatTime(slot.startsAt)}`;
