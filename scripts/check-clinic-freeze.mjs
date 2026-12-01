@@ -74,6 +74,10 @@ import { isDirectRun } from './direct-run.mjs';
  * 2026-11-16: third batch (mobile-only help phone line on the booking page);
  * the owner answered "可以重算" (same register entry). One more rebaseline of
  * clinic-booking.css only.
+ * 2026-12-01: the owner asked to drop the text after the booking page's social
+ * icons, keep the official icons and brand colours, and answered "授權重算"
+ * (register entry BOOKING-SOCIAL-ICONS-2026-12-01). One more rebaseline of
+ * clinic-booking.css only.
  */
 export const CLINIC_FREEZE_BASELINE = {
   'apps/web/public/clinic.html':
@@ -85,7 +89,7 @@ export const CLINIC_FREEZE_BASELINE = {
   'apps/web/public/clinic-content.js':
     '64b434c15c942ac2f183a3b177c89e431d38d502c24727aefb3d836dba8006c4',
   'apps/web/public/clinic-booking.css':
-    '38c41e2bedbfd834e19e0a6ce27caa3cdd02091e6047657c13531bd50d6adf71',
+    'f818d8a988de5ffa48063897223bf135efb1859639ef3b7a17f76ef7591c91f7',
   'apps/web/clinic-assets.manifest.json':
     '56bce15f8632fd5309689d953e9a0a92a67e6f9c604120fd4ce32e0151ada633',
   'apps/web/public/clinic-assets/care-aftercare.webp':

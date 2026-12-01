@@ -203,8 +203,9 @@ test.describe('患者線上預約', () => {
     ]);
     await expect(page.locator('.patient-contact-socials')).toHaveAttribute(
       'data-contact-layout',
-      'compact'
+      'icons'
     );
+    await expect(socialLinks).toHaveText(['', '', '', '']);
     const socialBox = await socialLinks.first().boundingBox();
     expect(
       Math.abs((socialBox?.width ?? 0) - (socialBox?.height ?? 0))
