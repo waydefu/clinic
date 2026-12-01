@@ -9,6 +9,7 @@ import {
   type AppointmentStatusValue,
   type AppointmentTransition
 } from './appointment-transition.js';
+import { planNoShowCorrection } from './no-show-correction.js';
 import type { AuditContext } from './audit.js';
 import type { SlotSnapshot } from './booking-transaction.js';
 import type { PatientBookingGuardSnapshot } from './booking-transaction.js';
@@ -713,6 +714,33 @@ describe('planReschedule', () => {
     });
   });
 
+  it('lets a manager reschedule inside 2 hours but a patient-like role cannot', () => {
+    const soon: SlotSnapshot = {
+      ...target,
+      startsAt: '2029-12-15T10:00:00.000Z'
+    };
+    const as = (actorRole: string) => () =>
+      planReschedule(
+        {
+          appointmentId: 'appointment_001',
+          targetSlotId: soon.id,
+          audit: { ...audit, actorRole },
+          requestedAt: '2029-12-15T09:00:00.000Z',
+          idempotency: {
+            ...idempotencyFor(),
+            scope: `appointment:${appointment.id}:reschedule`
+          }
+        },
+        appointment,
+        soon,
+        patientBookingGuard
+      );
+    expect(as('manager')().startsAt).toBe(soon.startsAt);
+    expect(() => as('patient')()).toThrow(
+      expect.objectContaining({ code: 'SLOT_UNAVAILABLE' })
+    );
+  });
+
   it('keeps a sibling active appointment while rescheduling', () => {
     const plan = planReschedule(
       {
@@ -1106,5 +1134,140 @@ describe('complete without NHI card', () => {
       'TRANSITION_NOT_ALLOWED'
     );
     expect(codeOf(() => plan('cancel', 'confirmed'))).toBe('INVALID_VALUE');
+  });
+});
+
+describe('planNoShowCorrection (C-03)', () => {
+  const noShow: AppointmentSnapshot = {
+    ...appointment,
+    status: 'no_show',
+    startsAt: '2030-01-02T04:00:00.000Z'
+  };
+  const freeSlot: SlotSnapshot = {
+    id: noShow.slotId,
+    kind: 'initial',
+    startsAt: '2030-01-02T04:00:00.000Z'
+  };
+  const sameDay = '2030-01-02T10:00:00.000Z';
+  const oneOther: PatientBookingGuardSnapshot = {
+    activeAppointmentIds: ['appointment_other'],
+    updatedAt: NOW
+  };
+  const correct = (
+    patch: {
+      appointment?: AppointmentSnapshot | undefined;
+      slot?: SlotSnapshot | undefined;
+      guard?: PatientBookingGuardSnapshot | undefined;
+      requestedAt?: string;
+      reasonCode?: string | null;
+      restoreTo?: 'confirmed' | 'arrived';
+    } = {}
+  ) =>
+    planNoShowCorrection(
+      {
+        appointmentId: noShow.id,
+        restoreTo: patch.restoreTo ?? 'arrived',
+        audit: {
+          ...audit,
+          reasonCode:
+            patch.reasonCode === undefined
+              ? 'no_show_staff_error'
+              : patch.reasonCode
+        },
+        requestedAt: patch.requestedAt ?? sameDay,
+        idempotency: {
+          ...idempotencyFor(),
+          scope: `appointment:${noShow.id}:correct-no-show`
+        }
+      },
+      'appointment' in patch ? patch.appointment : noShow,
+      'slot' in patch ? patch.slot : freeSlot,
+      'guard' in patch ? patch.guard : oneOther
+    );
+
+  it('re-takes the slot and the guard entry and projects the restored status', () => {
+    const plan = correct();
+    expect(plan).toMatchObject({
+      nextStatus: 'arrived',
+      reserveSlotId: noShow.slotId
+    });
+    expect(plan.patientBookingGuard).toEqual({
+      action: 'retain',
+      guard: {
+        activeAppointmentIds: ['appointment_other', noShow.id],
+        updatedAt: sameDay
+      }
+    });
+    expect(plan.auditEvent).toMatchObject({
+      action: 'appointment_no_show_corrected',
+      reasonCode: 'no_show_staff_error',
+      before: { status: 'no_show', slotId: noShow.slotId },
+      after: { status: 'arrived', slotId: noShow.slotId }
+    });
+    expect(plan.outboxJob.appointmentStatus).toBe('arrived');
+  });
+
+  it('works when the guard document is gone and when the slot is still named for it', () => {
+    expect(correct({ guard: undefined }).patientBookingGuard).toMatchObject({
+      guard: { activeAppointmentIds: [noShow.id] }
+    });
+    expect(
+      correct({ slot: { ...freeSlot, reservationId: noShow.id } }).nextStatus
+    ).toBe('arrived');
+  });
+
+  it.each([
+    [
+      'not a no-show',
+      { appointment: { ...noShow, status: 'confirmed' as const } },
+      'TRANSITION_NOT_ALLOWED'
+    ],
+    ['missing', { appointment: undefined }, 'APPOINTMENT_NOT_FOUND'],
+    [
+      'previous Taipei day',
+      { requestedAt: '2030-01-03T16:30:00.000Z' },
+      'NO_SHOW_CORRECTION_NOT_SAME_DAY'
+    ],
+    [
+      'next Taipei day',
+      { requestedAt: '2030-01-02T16:30:00.000Z' },
+      'NO_SHOW_CORRECTION_NOT_SAME_DAY'
+    ],
+    [
+      'no start time',
+      { appointment: { ...noShow, startsAt: undefined } },
+      'NO_SHOW_CORRECTION_NOT_SAME_DAY'
+    ],
+    [
+      'slot taken by someone else',
+      { slot: { ...freeSlot, reservationId: 'appointment_other' } },
+      'SLOT_UNAVAILABLE'
+    ],
+    ['slot off the grid', { slot: undefined }, 'SLOT_UNAVAILABLE'],
+    [
+      'kind mismatch',
+      { slot: { ...freeSlot, kind: 'follow_up' as const } },
+      'BOOKING_KIND_MISMATCH'
+    ],
+    [
+      'patient at the limit',
+      { guard: { activeAppointmentIds: ['a_1', 'a_2'], updatedAt: NOW } },
+      'DUPLICATE_ACTIVE_BOOKING'
+    ],
+    ['free text reason', { reasonCode: 'oops I pressed it' }, 'INVALID_VALUE'],
+    ['unknown reason', { reasonCode: 'other' }, 'INVALID_VALUE'],
+    ['no reason', { reasonCode: null }, 'INVALID_VALUE'],
+    ['bad target', { restoreTo: 'completed' as never }, 'INVALID_VALUE']
+  ])('rejects %s', (_name, patch, code) => {
+    expect(codeOf(() => correct(patch))).toBe(code);
+  });
+
+  it('accepts both closed reasons', () => {
+    for (const reasonCode of [
+      'no_show_staff_error',
+      'no_show_patient_arrived_late'
+    ]) {
+      expect(correct({ reasonCode }).auditEvent.reasonCode).toBe(reasonCode);
+    }
   });
 });

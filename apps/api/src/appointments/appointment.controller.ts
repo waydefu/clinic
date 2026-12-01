@@ -12,6 +12,8 @@ import {
 } from '@nestjs/common';
 import {
   CancelAppointmentRequestSchema,
+  CorrectNoShowRequestSchema,
+  CorrectNoShowResponseSchema,
   CreateAppointmentRequestSchema,
   ListAppointmentsQuerySchema,
   RecordFollowUpRequestSchema,
@@ -280,6 +282,24 @@ export class AppointmentController {
       await this.appointments.markNoShow(
         identifier(appointmentId),
         CancelAppointmentRequestSchema.parse(body),
+        authentication
+      )
+    );
+  }
+
+  @Post(':appointmentId/correct-no-show')
+  public async correctNoShow(
+    @Param('appointmentId') appointmentId: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatableRequest
+  ) {
+    this.assertInternalTestGate();
+    const authentication = await this.authenticateAndLimit(request, true);
+    return admitResponse(
+      CorrectNoShowResponseSchema,
+      await this.appointments.correctNoShow(
+        identifier(appointmentId),
+        CorrectNoShowRequestSchema.parse(body),
         authentication
       )
     );

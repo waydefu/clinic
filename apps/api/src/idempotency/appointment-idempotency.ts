@@ -104,6 +104,21 @@ export function deleteAppointmentIdempotency(input: {
   ]);
 }
 
+export function correctNoShowIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly appointmentId: string;
+  readonly restoreTo: string;
+  readonly reasonCode: string;
+}): IdempotencyContext {
+  const scope = `appointment:${input.appointmentId}:correct-no-show`;
+  return contextFor(input.key, input.actorId, scope, [
+    input.appointmentId,
+    input.restoreTo,
+    input.reasonCode
+  ]);
+}
+
 export function notesAppointmentIdempotency(input: {
   readonly key: string;
   readonly actorId: string;

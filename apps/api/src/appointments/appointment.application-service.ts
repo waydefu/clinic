@@ -2,6 +2,8 @@ import {
   INTERNAL_TEST_PRIVACY_POLICY_VERSION,
   type CancelAppointmentRequest,
   type CancelAppointmentResponse,
+  type CorrectNoShowRequest,
+  type CorrectNoShowResponse,
   type CreateAppointmentRequest,
   type CreateAppointmentResponse,
   type DeleteAppointmentRequest,
@@ -42,6 +44,7 @@ import type {
 import {
   createAppointmentIdempotency,
   deleteAppointmentIdempotency,
+  correctNoShowIdempotency,
   followUpAppointmentIdempotency,
   notesAppointmentIdempotency,
   rescheduleAppointmentIdempotency,
@@ -917,6 +920,46 @@ export class AppointmentApplicationService {
       decision: result.decision,
       dueAt: result.dueAt
     };
+  }
+
+  /**
+   * C-03. Manager only; the role comes from the verified authentication
+   * context. The same-day rule, slot, booking-limit and guard checks are the
+   * domain planner's, judged inside the repository transaction.
+   */
+  public async correctNoShow(
+    appointmentId: string,
+    command: CorrectNoShowRequest,
+    authentication: AuthenticationContext
+  ): Promise<CorrectNoShowResponse> {
+    await this.authorization.assertCanCorrectNoShow(authentication);
+    const result = await this.repository.correctNoShow({
+      appointmentId,
+      restoreTo: command.restoreTo,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: authentication.actorId,
+        actorRole: authentication.actorRole,
+        correlationId: this.correlations.next(),
+        source: 'api',
+        reasonCode: command.reasonCode,
+        policyVersion: null
+      },
+      idempotency: correctNoShowIdempotency({
+        key: command.idempotencyKey,
+        actorId: authentication.actorId,
+        appointmentId,
+        restoreTo: command.restoreTo,
+        reasonCode: command.reasonCode
+      })
+    });
+    if (result.status !== 'confirmed' && result.status !== 'arrived') {
+      throw new DomainError(
+        'TRANSITION_NOT_ALLOWED',
+        'The no-show could not be corrected.'
+      );
+    }
+    return { appointmentId: result.appointmentId, status: result.status };
   }
 
   public async delete(

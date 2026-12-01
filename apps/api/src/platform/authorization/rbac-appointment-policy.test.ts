@@ -209,6 +209,25 @@ describe('createRbacAppointmentPolicy', () => {
     ).rejects.toBeInstanceOf(AuthorizationDeniedError);
   });
 
+  it('lets only a manager correct a no-show (C-03)', async () => {
+    await expect(
+      policyFor('manager').assertCanCorrectNoShow(context())
+    ).resolves.toBeUndefined();
+    for (const role of [
+      'front_desk',
+      'system_admin',
+      'consultant',
+      'physician',
+      'patient',
+      'auditor',
+      'service_account'
+    ] as const) {
+      await expect(
+        policyFor(role).assertCanCorrectNoShow(context())
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    }
+  });
+
   it('resolves the opaque role through the injected resolver rather than guessing', async () => {
     const resolveRole = vi.fn<
       (context: AuthenticationContext) => CandidateRole

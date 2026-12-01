@@ -150,7 +150,8 @@ export class ScheduleApplicationService {
         published.schedule,
         occupied,
         requestedAt,
-        kind
+        kind,
+        authentication.actorRole
       ).map((slot) => ({
         slotId: slot.id,
         kind: slot.kind,

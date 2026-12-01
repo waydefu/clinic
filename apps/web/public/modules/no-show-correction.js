@@ -1,0 +1,51 @@
+import { confirmWithReason } from './confirm-dialog.js';
+
+// C-03: closed lists; `id` is the contract value the server expects.
+const RESTORE_TARGETS = [
+  { id: 'confirmed', label: '已確認' },
+  { id: 'arrived', label: '已到診' }
+];
+const REASONS = [
+  { id: 'no_show_staff_error', label: '誤按' },
+  { id: 'no_show_patient_arrived_late', label: '患者遲到但已到' }
+];
+
+// A manager restores today's no-show. Two closed-list prompts, then the
+// server decides (role, same day, slot still free).
+export async function correctNoShow({
+  id,
+  button,
+  post,
+  runUiAction,
+  message
+}) {
+  const target = await confirmWithReason('把這筆爽約恢復為哪個狀態？', {
+    reasons: RESTORE_TARGETS,
+    label: '恢復為',
+    danger: false,
+    confirmLabel: '下一步'
+  });
+  if (target === undefined) return;
+  const answer = await confirmWithReason(
+    '確定更正這筆爽約？原時段若仍可預約會重新占用，並寫入稽核。',
+    {
+      reasons: REASONS,
+      label: '更正理由',
+      danger: false,
+      confirmLabel: '更正爽約'
+    }
+  );
+  if (answer === undefined) return;
+  await runUiAction({
+    control: button,
+    pendingLabel: '處理中…',
+    pendingMessage: '正在更正爽約，請稍候。',
+    action: () =>
+      post(`/bookings/${id}/correct-no-show`, {
+        restoreTo: target.reasonCode,
+        reasonCode: answer.reasonCode
+      }),
+    onSuccess: () => message('已更正爽約，稽核已留存。', 'success'),
+    failureMessage: (error) => `未更正：${error.message}`
+  });
+}
