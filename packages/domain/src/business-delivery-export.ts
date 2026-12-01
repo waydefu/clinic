@@ -213,7 +213,9 @@ export const BUSINESS_EXPORT_COLUMNS = Object.freeze([
   Object.freeze({ field: 'bookingKind', label: '初診／回診' }),
   Object.freeze({ field: 'service', label: '服務' }),
   Object.freeze({ field: 'status', label: '狀態' }),
-  Object.freeze({ field: 'patientNote', label: '備註' })
+  Object.freeze({ field: 'patientNote', label: '患者備註' }),
+  // CSV-STAFF-NOTE-2026-12-01: the counter's operational note, C1 only.
+  Object.freeze({ field: 'staffNote', label: '櫃台備註' })
 ] as const);
 
 export const BUSINESS_EXPORT_FIELDS: readonly string[] = Object.freeze(
@@ -241,6 +243,33 @@ export function serviceLabel(itemId: string): string {
     ? (SERVICE_LABELS[itemId] ?? '其他項目')
     : '其他項目';
 }
+/**
+ * Counter note tags (STAFF-NOTE-2026-11-28) to display labels; a test keeps
+ * them identical to the workbench's `BOOKING_NOTE_TAGS`.
+ */
+export const STAFF_NOTE_TAG_LABELS: Readonly<Record<string, string>> =
+  /* @__PURE__ */ Object.freeze({
+    same_day: '當天到',
+    overseas: '國外客',
+    long_distance: '遠距離'
+  });
+
+/** Tags first, then the free text; blank when the counter wrote nothing. */
+function staffNoteCell(
+  tags: readonly string[] | undefined,
+  text: string | undefined
+): string | null {
+  const tagText = (tags ?? [])
+    .map((tag) =>
+      Object.hasOwn(STAFF_NOTE_TAG_LABELS, tag)
+        ? (STAFF_NOTE_TAG_LABELS[tag] ?? '其他註記')
+        : '其他註記'
+    )
+    .join('、');
+  const parts = [tagText, (text ?? '').trim()].filter((part) => part !== '');
+  return parts.length === 0 ? null : parts.join('；');
+}
+
 const STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
   confirmed: '已預約',
   arrived: '已到診',
@@ -293,6 +322,9 @@ export function toBusinessExportRow(input: {
   readonly itemIds?: readonly string[];
   readonly status?: string;
   readonly patientNote?: string;
+  /** The counter's operational note tags and text (STAFF-NOTE-2026-11-28). */
+  readonly noteTags?: readonly string[];
+  readonly noteText?: string;
 }): Readonly<Record<string, BusinessExportCell>> {
   const monthDay = /^--(\d{2})-(\d{2})$/.exec(input.birthMonthDay ?? '');
   return {
@@ -328,7 +360,8 @@ export function toBusinessExportRow(input: {
       input.status === undefined
         ? null
         : (STATUS_LABELS[input.status] ?? input.status),
-    patientNote: input.patientNote ?? null
+    patientNote: input.patientNote ?? null,
+    staffNote: staffNoteCell(input.noteTags, input.noteText)
   };
 }
 
