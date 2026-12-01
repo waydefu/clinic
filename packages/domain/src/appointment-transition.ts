@@ -1,6 +1,5 @@
 import {
   assertReschedulable,
-  assertSlotMeetsEarliestLead,
   assertTransitionAllowed,
   assertWithinSelfCancelWindow,
   assertWithinSelfRescheduleWindow,
@@ -18,6 +17,7 @@ import {
   assertSlotNotInPast,
   assertSlotWithinBookingHorizon
 } from './booking-horizon.js';
+import { assertSlotMeetsLeadFor } from './booking-lead.js';
 import {
   patientBookingGuardHolds,
   type BookingKind,
@@ -287,7 +287,7 @@ export function parseAppointmentSnapshot(
   }
 }
 
-function outboxFor(
+export function outboxFor(
   appointmentId: string,
   status: CalendarProjectionStatus,
   at: string,
@@ -565,7 +565,11 @@ export function planReschedule(
     appointment.bookingKind
   );
   assertSlotNotInPast(targetSlot.startsAt, request.requestedAt);
-  assertSlotMeetsEarliestLead(targetSlot.startsAt, request.requestedAt);
+  assertSlotMeetsLeadFor(
+    targetSlot.startsAt,
+    request.requestedAt,
+    request.audit.actorRole
+  );
   assertSlotWithinBookingHorizon(targetSlot.startsAt, request.requestedAt);
   assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
   const auditEvent = planAuditEvent({

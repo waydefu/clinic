@@ -152,6 +152,17 @@ export function createRbacAppointmentPolicy(
         });
         resolve();
       });
+    },
+    assertCanCorrectNoShow(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'correct_no_show',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
     }
   };
 }

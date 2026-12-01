@@ -345,6 +345,31 @@ export const DeleteAppointmentResponseSchema = z
   })
   .strict();
 
+/**
+ * C-03: a manager restores a no-show. The reason is a closed code, never free
+ * text; the server writes it to the audit `reasonCode`. Who is calling, the
+ * clock and the slot all come from the server.
+ */
+export const NoShowCorrectionReasonSchema = z.enum([
+  'no_show_staff_error',
+  'no_show_patient_arrived_late'
+]);
+
+export const CorrectNoShowRequestSchema = z
+  .object({
+    idempotencyKey: IdempotencyKeySchema,
+    restoreTo: z.enum(['confirmed', 'arrived']),
+    reasonCode: NoShowCorrectionReasonSchema
+  })
+  .strict();
+
+export const CorrectNoShowResponseSchema = z
+  .object({
+    appointmentId: OpaqueIdentifierSchema,
+    status: z.enum(['confirmed', 'arrived'])
+  })
+  .strict();
+
 export type CreateAppointmentRequest = z.infer<
   typeof CreateAppointmentRequestSchema
 >;
@@ -375,6 +400,8 @@ export type RescheduleAppointmentRequest = z.infer<
 export type RescheduleAppointmentResponse = z.infer<
   typeof RescheduleAppointmentResponseSchema
 >;
+export type CorrectNoShowRequest = z.infer<typeof CorrectNoShowRequestSchema>;
+export type CorrectNoShowResponse = z.infer<typeof CorrectNoShowResponseSchema>;
 export type DeleteAppointmentReason = z.infer<
   typeof DeleteAppointmentReasonSchema
 >;

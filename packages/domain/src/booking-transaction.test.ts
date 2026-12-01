@@ -206,6 +206,27 @@ describe('planBooking', () => {
     );
   });
 
+  it('lets front desk book a slot inside 2 hours but not a started one', () => {
+    const staffRequest: BookingRequest = {
+      ...request,
+      audit: { ...request.audit, actorRole: 'front_desk' }
+    };
+    const oneHourOut: SlotSnapshot = {
+      ...openSlot,
+      startsAt: '2029-12-15T10:00:00.000Z'
+    };
+    expect(
+      planBooking(staffRequest, oneHourOut, undefined).appointment.startsAt
+    ).toBe(oneHourOut.startsAt);
+    const started: SlotSnapshot = {
+      ...openSlot,
+      startsAt: '2029-12-15T08:00:00.000Z'
+    };
+    expect(codeOf(() => planBooking(staffRequest, started, undefined))).toBe(
+      'SLOT_UNAVAILABLE'
+    );
+  });
+
   it('rejects a slot that has already started', () => {
     const past: SlotSnapshot = {
       ...openSlot,

@@ -24,8 +24,10 @@ import {
   DEFAULT_APPOINTMENT_PAGE_SIZE,
   isTodayWork,
   renderAppointments,
+  renderAudit,
   renderFollowUps,
   renderNextUp,
+  renderSlots,
   summaryCounts
 } from '../public/modules/admin-view.js';
 import { renderIntakeSheet } from '../public/modules/intake-sheet.js';
@@ -1503,6 +1505,77 @@ describe('刪除預約紀錄', () => {
     expect(renderAppointments(state, filters)).toContain(
       'data-appointment-action="delete"'
     );
+  });
+});
+
+describe('C-02 員工時段不自行擋 2 小時', () => {
+  it('30 分鐘後開始的時段仍可在櫃台挑選（格網由伺服器決定）', () => {
+    const state: any = initialState();
+    const startsAt = new Date(Date.now() + 30 * 60_000).toISOString();
+    state.slots = [
+      { id: 'slot_soon', kind: 'initial', startsAt, endsAt: startsAt }
+    ];
+    expect(renderSlots(state, 'initial', undefined)).toContain(
+      'data-select-slot="slot_soon"'
+    );
+  });
+});
+
+describe('C-03 更正爽約入口', () => {
+  const filters = { status: 'all', kind: 'all', query: '' };
+  function noShowState(startsAt: string, permissions: string[]) {
+    const state: any = initialState();
+    createBooking(
+      state,
+      {
+        slotId: openSlot(state, 'initial').id,
+        patient: PATIENT_A,
+        itemIds: ['service_snoring']
+      },
+      'front_desk_test_001'
+    );
+    Object.assign(state.appointments[0], { status: 'no_show', startsAt });
+    state.session = { account: state.workspace.accounts[0], permissions };
+    state.online = true;
+    return state;
+  }
+
+  it('只有主管、且爽約發生在今天（台北）才出現', () => {
+    const action = 'data-appointment-action="correct_no_show"';
+    const now = new Date().toISOString();
+    const local = noShowState(now, [PERMISSIONS.CORRECT_NO_SHOW]);
+    local.online = false;
+    expect(renderAppointments(local, filters)).not.toContain(action);
+    expect(
+      renderAppointments(
+        noShowState(now, [PERMISSIONS.CORRECT_NO_SHOW]),
+        filters
+      )
+    ).toContain(action);
+    expect(
+      renderAppointments(
+        noShowState(now, [PERMISSIONS.CANCEL_BOOKING]),
+        filters
+      )
+    ).not.toContain(action);
+    expect(
+      renderAppointments(
+        noShowState('2020-01-02T04:00:00.000Z', [PERMISSIONS.CORRECT_NO_SHOW]),
+        filters
+      )
+    ).not.toContain(action);
+  });
+
+  it('稽核標籤認得 appointment_no_show_corrected', () => {
+    const state: any = initialState();
+    state.auditEvents = [
+      {
+        action: 'appointment_no_show_corrected',
+        appointmentId: 'appointment_x',
+        occurredAt: new Date().toISOString()
+      }
+    ];
+    expect(renderAudit(state, 'appointment')).toContain('更正爽約');
   });
 });
 

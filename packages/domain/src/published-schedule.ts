@@ -1,13 +1,11 @@
-import {
-  assertSlotMeetsEarliestLead,
-  isSlotOccupied
-} from './appointment-rules.js';
+import { isSlotOccupied } from './appointment-rules.js';
 import {
   assertSlotNotInPast,
   assertSlotWithinBookingHorizon,
   bookingHorizonEndExclusive,
   taipeiCalendarDate
 } from './booking-horizon.js';
+import { assertSlotMeetsLeadFor } from './booking-lead.js';
 import type { BookingKind, SlotSnapshot } from './booking-transaction.js';
 import { DomainError } from './errors.js';
 import {
@@ -136,7 +134,8 @@ export function listPublishedGrid(
   schedule: Schedule,
   existingSlots: readonly SlotSnapshot[],
   requestedAt: string,
-  kind?: BookingKind
+  kind?: BookingKind,
+  actorRole?: string
 ): SlotSnapshot[] {
   return planSlots(
     schedule,
@@ -147,7 +146,7 @@ export function listPublishedGrid(
     if (isSlotOccupied(slot.reservationId)) return true;
     try {
       assertSlotNotInPast(slot.startsAt, requestedAt);
-      assertSlotMeetsEarliestLead(slot.startsAt, requestedAt);
+      assertSlotMeetsLeadFor(slot.startsAt, requestedAt, actorRole);
       assertSlotWithinBookingHorizon(slot.startsAt, requestedAt);
       return true;
     } catch (error) {
