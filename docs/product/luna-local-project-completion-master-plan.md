@@ -1,6 +1,6 @@
 # Luna remaining-work playbook (Grok rests)
 
-**Type:** current local execution book. Not a production grant.
+**Type:** 2026-09-12 的 Luna 執行地圖；執行者指派以 [decision register](phase-1-decision-register.md) 為準。Not a production grant. §8 由 [C1 packet](../runbooks/c1-local-execution-packet.md) 引用。
 **Audience:** GPT-5.6 Luna on the owner’s laptop. **Start**
 [luna-local-authorized-playbook.md](luna-local-authorized-playbook.md).
 **Status:** `LUNA_SOLE_EXECUTOR` / `GROK_RESTS` (2026-09-12). Luna does

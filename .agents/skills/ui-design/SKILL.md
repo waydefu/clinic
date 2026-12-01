@@ -1,6 +1,6 @@
 ---
 name: "ui-design"
-description: "Lead the clinic website's visual design from brief to polished pages - concept, inspected references, style tiles, grayscale layout, token system, programmatic scoring plus visual critique, and a dedicated polish pass. Use for design direction, redesigns, visual hierarchy, reference comparison and visual review. Concrete values live in reference/visual-foundations.md, scoring in ui-score, implementation verification in ui-check."
+description: "Lead the clinic's visual design from brief to polished pages - concept, inspected references, style tiles, grayscale layout, token system, programmatic scoring plus visual critique, and a dedicated polish pass. Use for design direction, redesigns, visual hierarchy, reference comparison and visual review. Concrete values live in reference/visual-foundations.md, scoring in ui-score, implementation verification in ui-check."
 metadata:
   generated: "true"
   generator: "scripts/generate-agent-skills.mjs"

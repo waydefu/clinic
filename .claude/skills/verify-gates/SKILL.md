@@ -36,10 +36,7 @@ them here risks filling the disk, exhausting RAM, or destabilising the workspace
 **do not** smash the environment to obtain a local green. Delegate execution to
 required PR CI. That is a change of venue, not a skip.
 
-Authoritative full verification remains the PR's clean GitHub Actions matrix:
-applicable `pnpm verify`, Firestore Emulator, E2E groups, supply-chain, SAST,
-and commit-bound `Verification evidence`. Do not remove or cheapen CI jobs
-because the laptop is weak. Do not deploy or mutate cloud to obtain evidence.
+Authoritative full verification remains the PR's clean GitHub Actions run: commit-bound `Verification evidence` and every job its `needs:` lists in `.github/workflows/verify.yml`.
 
 ## Decide what is already covered
 
@@ -118,10 +115,7 @@ you classify it as a repository defect or an environment/resource failure. If
 it is environmental, report that truthfully and obtain clean CI on this
 commit. Never convert it to `PASS`. Never change `FAIL` to `NOT_RUN`.
 
-Targeted local gates that pass, with required CI not yet run, are at most
-`GATE-VERIFIED`. After this exact commit's required jobs and `Verification
-evidence` pass, `CI-VERIFIED` is allowed. Earlier-commit CI is not this
-commit's evidence.
+Rung ceiling: CLAUDE.md "Verification" section (rung table and Resource-aware verification).
 
 ## Fail-safe
 
@@ -137,8 +131,7 @@ exception.
 
 Emit exactly this, and nothing softer:
 
-- **Evidence rung** — one of `CODE-ONLY`, `TEST-VERIFIED`, `GATE-VERIFIED`,
-  `CI-VERIFIED`, `DEPLOYED-NOT-SMOKED`, `VERIFIED-PRODUCTION`.
+- **Evidence rung** — the one rung actually reached, from the CLAUDE.md "Verification" table.
 - **Gate table** — every gate you selected above, each `PASS`, `FAIL`, `NOT_RUN`
   or `UNAVAILABLE`, with the real counts (files, tests, findings) rather than the
   word "passed", and a reason for every `NOT_RUN` / `UNAVAILABLE`.

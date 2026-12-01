@@ -1,36 +1,17 @@
 # 後續規劃書
 
-**2026-09-28 現行補充：** P1-09 已在隔離的 C1 合成環境關帳，見 [P1-09 關帳紀錄](reviews/2026-09-28-p1-09-closeout.md)。
-業主指示提早關閉 C1 的內部測試預約開關。下一步是業主新預約欄位；關帳不構成 production、
-正式 Hosting、真實資料或任何 D-series 的核准。下方 9/22 補充中「P1-09 尚未關帳」一句已過時。
-
-**2026-09-22 補充（已過時）：** fresh main `e387f2522ea010848f41a4f34778ffc50d83fef3`；
-C1 已有真實 isolated API／outbox，下面「C1 仍無 API」只保留為 9/15 歷史。
-P1-09 尚未關帳；目前 runtime 仍為 `4f31b00…`，不能將 #159～161 合併當部署完成。
-後續順序為 P1-09 → 業主新預約欄位 → BD runtime／Google 真還原 → 完整回歸 →
-Drive 現行文件同步 → 業主驗收；`CURRENT_PROJECT_ACCEPTANCE = PASS` 後才 AWS，再官網。
-詳[完整主計畫](plans/2026-09-22-current-project-acceptance-master-plan.md)及其逐包入口。
-本補充只更新規劃與已觀察狀態，不續期舊 cloud gate、不改 D-series production 核准。
+第一期範圍與 12/10 交付定義見[決策登記簿](product/phase-1-decision-register.md) `PHASE1-SCOPE-2026-11-30`、`PHASE1-CALENDAR-DELIVERY-2026-12-01`，各包去留見 `PHASE1-DECISIONS-2026-12-01`；第二期候選見 `PHASE2-BACKLOG-2026-12-01`。
 
 **撰寫日期：** 2026-07-21
 
 **整合更新：** 2026-09-15（WP-B signed; 2026-09-11 C0 text retained below）
-
-**2026-09-15 現況（live Canon，覆蓋下方較舊的「目前狀態」敘述）：**
-signed WP-B1～B11 + `IP-001-SCOPE-2026-09-15`。本 stage 交付 Booking Page、
-Staff Workbench、isolated API、isolated Firestore、Calendar 投影、staff
-Auth/RBAC、audit/outbox/monitoring；公開行銷官網
-`DELIVERY_DEFERRED_DUE_TO_EXISTING_VENDOR_LEASE`；
-`PUBLIC_PRODUCTION_LAUNCH = DEFERRED`；
-`INTERNAL_PREPRODUCTION_COMPLETE = FAIL`（C1 仍無 API）。詳
-[2026-09-15 WP-B / F closure](reviews/2026-09-15-wp-b1-b11-signed-authority-and-f-closure.md)。
 
 **39 題業主答案已於 2026-08-16 全數回收**，逐題對帳見
 [2026-08-17 對帳紀錄](reviews/2026-08-17-owner-decision-reconciliation.md)。答案是
 有記錄的業主輸入，**不是核准**（缺核准人、日期、範圍與排除項，D-001～D-003、D-014
 另缺專業審查），因此所有 D-series 狀態值不變。Stage 仍為 Stage 1。
 
-**目前狀態：** 既定中文 synthetic 瀏覽器流程已實作；**D-011 英文版已於 2026-08-16
+**2026-08 狀態（歷史）：** 既定中文 synthetic 瀏覽器流程已實作；**D-011 英文版已於 2026-08-16
 確認不做，不再是待辦需求**。2026-08-22 的 PR #23 exact C3
 `d9b6965c0e3ae62df33e89744f12c6d7fcc16480` 已通過 11/11 required jobs；
 BOOK-MVP-003～009 均 PASS（007 僅為 spec/governance）。C3 的
@@ -50,8 +31,6 @@ CAL-SYNC-DIR、C0-ENG-ACCEPT）。那是 `OWNER_AUTHORITY_CONFIRMED`。機器狀
 見 [stage-2-gate-status.json](architecture/stage-2-gate-status.json)：
 C0～C6 `completed`，C1～C6 `granted`（隔離專案 `beauessence-clinic-stg-c1a01`）。
 那不是 production、不是 live Hosting、不是官方 DNS、不是 `/v1/bookings`。
-Grok 休息；剩餘身分與剩餘工程由 Luna 執行，見
-[Luna local authorized playbook](product/luna-local-authorized-playbook.md)。
 見 [first-stage C0 authority](architecture/first-stage-c0-authority.md)。
 
 > **目前 gate：Stage 1 決策與治理核准。** Stage 0 架構硬化與 Checkpoint A 已於
@@ -100,7 +79,7 @@ Grok 休息；剩餘身分與剩餘工程由 Luna 執行，見
 >
 > 這**不**表示 Semgrep CE 等同 CodeQL 跨檔分析。當時 `SCM-R02` 尚未進行。
 >
-> 兩件不因此成立的事：(1) `SCM-R04` 未關閉——2026-09-10 fresh-check 後仍留
+> 兩件不因此成立的事：(1) `SCM-R04` 未關閉——2026-09-10 fresh-check 當時仍留
 > `stream-json@1`／`csv-parse@5`（firebase-tools 15 載不了 patched major），見
 > [2026-09-10 upgrade](reviews/2026-09-10-scm-r04-upgrade.md)；(2) 稽核對
 > `SCM-R05` 的驗收條文另含「逐筆 triage 殘留 alert」，該子句與 `SCM-R04` 範圍重疊，
@@ -188,7 +167,7 @@ Grok 休息；剩餘身分與剩餘工程由 Luna 執行，見
 > **維運設計全部是文件，沒有建立任何雲端資源。**
 >
 > **2026-08-11 supersession note：** 上述 CodeQL 敘述只保留當日歷史。CodeQL 已於
-> 2026-08-01 被 Semgrep CE 取代；SAST workflow 目前獨立執行，但未納唯一 required
+> 2026-08-01 被 Semgrep CE 取代；SAST workflow 當時獨立執行，但未納唯一 required
 > `Verification evidence`。本次未重跑 gate，故 dated pass 不代表目前 HEAD。
 >
 > **2026-07-25 視覺方向定案：Boutique Clinical Command。** 完整方向、六階段順序、
@@ -296,8 +275,8 @@ foundation 本身仍不解鎖 production IdP、Firestore、backup/PITR 或 runti
 | 面向 | 狀態 |
 | --- | --- |
 | Delivery plan | **Stage 0／Checkpoint A 已完成；目前 Stage 1 owner decisions；C0～C6 synthetic execution 已完成，production／公開能力仍待各自 gate** |
-| Repository 相依風險可見性 | **2026-07-30 已啟用 dependency graph 與 Dependabot alerts**；2026-08-01 合併後當時 3 筆 moderate 已 fixed，且 SEC-03 source audit 例外已解除。2026-08-11 14:32 +08:00 唯讀 API 另確認 `main` 有 9 筆 open development-scope alerts（8 medium、1 low）；同日讀取 PR #14 的 CI log 則顯示稽核基準 `cf597af` 的 `pnpm audit --audit-level high` 是 10 筆、含 1 筆 high（`postcss` 帶入的 `nanoid 3.3.16`），required `Verification evidence` 因此為紅、branch 無法 merge。「無 audit 例外」不等於「無遠端 alert」，兩個數字不一致時以 CI 為準；須由 `SCM-R05` 修綠並逐筆 triage，長期 SLA 為 `SCM-R04`。**2026-08-17 於 commit `fc15bfd`（CI run `31994942617`）重新驗證：仍是 10 筆／1 high，且 advisory 門檻已由 `>=3.3.17` 上移為 `>=3.3.18`——`SCM-R05` 照舊值提版不會轉綠**。Dependabot 的數字當日在 repository 轉為公開前後大幅跳動（10 筆含 1 high → 8 筆不含 high → API 只回報 1 筆 open），同日 `corepack pnpm run audit:all` 實測仍是 10 筆含該 high。**兩者不一致時以 CI／實測為準的原則不變**；Dependabot 計數受 repository 可見性影響，不能用來宣稱 `SCM-006` 已解除。**2026-08-17 稍後由 `SCM-R05`（PR #16、merge `cf3b87b`）解除：`nanoid` 提至 `3.3.18`，`audit:all` 由 10 筆／1 high 降為 9 筆／0 high，`main` 在 `b05da66`（run `32027293936`）全綠。上述紅燈敘述自此為歷史。** 殘留 9 筆的逐筆 triage 與長期 SLA 仍屬 `SCM-R04` |
-| `main` 分支保護 | **2026-09-09 D-013 修訂：** `enforce_admins=true`，administrators 同樣受 `Verification evidence` 約束；force push／deletion 關閉；必填 review 數 0。Live GitHub API 於 2026-09-08T16:44:40Z 與 2026-09-08T18:05:00Z 與該政策一致。[GC-002](state/conflicts.md) 已關閉。2026-08-11／2026-08-18 寫成 `enforce_admins=false` 的句子是日期證據，不是現行 Canon。不得降低 required checks、允許 force push 或新增 GitHub required context，除非另有具名決定。 |
+| Repository 相依風險可見性 | Dependabot open alert 以 GitHub API 即時讀取，不在此記數；audit 例外只登記在 [security/audit-exceptions.json](../security/audit-exceptions.json)；日期化紀錄見 [2026-09-09 triage](reviews/2026-09-09-scm-r04-dependabot-triage.md)。 |
+| `main` 分支保護 | 政策見[決策登錄](product/phase-1-decision-register.md) D-013；現場設定以 `check:branch-protection` 讀取。 |
 | 預約流程（初診／回診分流、備註、回診確認、櫃台處置） | 完成，實機驗證 |
 | 患者端預約（四步驟、逐欄驗證、行事曆匯出） | 完成，實機驗證 |
 | 排班（門診時間、固定不開放時間、草稿／發布） | 完成 |
@@ -462,7 +441,7 @@ google-calendar.ts`，測試授權見決策登錄，非 D-009 核准）。憑證
 | Stage 2（舊稱 B） | C1 isolated foundation 後，由 C2～C6 分別建立 IdP、Firestore 與 runtime（全程測試資料） | D-006/D-010 是前置；C0 review 後每個 slice 仍需獨立 request、deployment authority 與 apply approval |
 | Stage 3（舊稱 C） | Stage 2 上的 Google 日曆投影（專用測試日曆） | D-009，且 Stage 2 完成 |
 | Stage 4（舊稱 D） | 公開預約與開始處理真實病患資料 | D-001～D-006、D-010、D-011 |
-| Expansion S | 手術／臨床時間軸、付款／結算、Calendar inbound | 既有相關 gate＋D-014～D-016；不自動納入 Phase 1 release |
+| Expansion S | 手術／臨床時間軸、付款／結算、Calendar inbound（正式環境；C1 第一期見[登記簿](product/phase-1-decision-register.md) PHASE1-CALENDAR-DELIVERY-2026-12-01） | 既有相關 gate＋D-014～D-016；不自動納入 Phase 1 release |
 
 三項決策的中文核准表已備妥，可直接交給診所填寫。
 
@@ -512,7 +491,7 @@ google-calendar.ts`，測試授權見決策登錄，非 D-009 核准）。憑證
               ▼
         Stage 5：個管／薪資正式化 ──► Stage 6 Production Go/No-Go
 
-Expansion S（獨立）：手術／臨床／付款／Calendar inbound
+Expansion S（獨立）：手術／臨床／付款／正式環境 Calendar inbound
               └── 先完成 D-014～D-016 與各自既有 gate，再決定 release
 ```
 
@@ -541,14 +520,11 @@ Expansion S（獨立）：手術／臨床／付款／Calendar inbound
 | **P0** | 現況盤點與角色收斂 | Stage 1（現在） | 無 | ✅ **可以** |
 | **P1** | App Shell 與 Design System 擴充 | Stage 1 | 無 | ✅ **可以** |
 | **P2** | 日程管理工作區 | Stage 1→2 | D-004（slot／capacity） | ⚠️ 部分 |
-| **P3** | Google Calendar inbound review／同步 | Stage 3＋Expansion S | D-009、D-016；manual-review/system-authority design須遵守 ADR-0002，只有 co-authority 才需新 ADR 取代 | ❌ |
+| **P3** | Google Calendar inbound review／同步 | Stage 3＋Expansion S | C1 第一期見登記簿 PHASE1-CALENDAR-DELIVERY-2026-12-01；正式環境：D-009、D-016；manual-review/system-authority design須遵守 ADR-0002，只有 co-authority 才需新 ADR 取代 | ⚠️ 部分 |
 | **P4** | 手術與醫療資源管理 | Expansion S | D-014、D-015 | ❌ |
 | **P5** | 患者端重構 | Stage 4 | D-001～D-003、D-005、D-011 | ❌ |
 | **P6** | 多分院與進階營運 | 新 | 需新決策（尚未編號） | ❌ |
 | **P7** | 全通路與 App | 新 | D-011＋新決策 | ❌ |
-
-**八個階段中只有兩個現在能動。** 其餘六個卡在尚未核准的決策，不是卡在工程排期。
-這張表的價值在於讓「為什麼還沒開始」有一個具名的答案。
 
 ### Now／Next／Later
 
@@ -559,7 +535,7 @@ Now    P0 角色收斂 ＋ 現況盤點文件化
 Next   P2 日程管理工作區（需 D-004 才能定案 slot 規則）
        P5 患者端 Shell 分離（結構可先做，資料流受 D-001～D-003 擋）
 
-Later  P3 日曆 inbound review／同步 ← D-009、D-016；ADR-0002保持 authority
+Later  P3 正式環境日曆 inbound ← D-009、D-016；ADR-0002保持 authority
        P4 手術與資源     ← D-014、D-015
        P6 多分院         ← 需新決策
        P7 LIFF／App／FCM ← D-011＋新決策
@@ -638,7 +614,7 @@ Later  P3 日曆 inbound review／同步 ← D-009、D-016；ADR-0002保持 auth
 
 ### P2～P7 概要
 
-以下六個階段全部受決策阻擋，**目前只做規劃**。完整的目標／範圍／非範圍／依賴／
+以下六個階段的正式環境範圍全部受決策阻擋，**目前只做規劃**。完整的目標／範圍／非範圍／依賴／
 技術方案／資料模型／migration／測試／驗收／回滾／風險，於對應決策核准後、進入該
 階段前補齊；提前寫死會在決策答案出來時全部作廢。
 
@@ -663,7 +639,7 @@ Later  P3 日曆 inbound review／同步 ← D-009、D-016；ADR-0002保持 auth
 - [角色權限矩陣](architecture/rbac-matrix.md) — 三套角色定義的收斂提案與六個實施位置
 - [App Shell 與日程工作區重構規劃](design/ui-shell-and-scheduling-redesign-plan.md) — P1／P2 設計
 - [行動版 UX 規劃](design/mobile-ux-plan.md) — 導覽、卡片化與 viewport 驗收
-- [日曆雙向同步規劃](architecture/calendar-bidirectional-sync-plan.md) — P3 plan-only；manual-review candidate queue須遵守 ADR-0002，任何 co-authority 提案才需新 ADR 取代
+- [日曆雙向同步規劃](architecture/calendar-bidirectional-sync-plan.md) — production plan-only；manual-review candidate queue須遵守 ADR-0002，任何 co-authority 提案才需新 ADR 取代
 - [測試策略](architecture/test-strategy.md) — 十個測試層級與 E2E 分組
 - [企業級上線前審查](reviews/2026-07-23-enterprise-production-readiness-review.md) — 2026-07-23 的歷史評分、當時阻擋項與驗證證據
 - [正式環境目標架構](architecture/production-target-architecture-2026-07-23.md) — 保留與修改邊界、目標資料流、交易與資料模型

@@ -1,6 +1,6 @@
 # 2026-11-16 RC 雲端窗口執行單
 
-狀態：**草稿／執行前清單**。本文件不授權任何雲端操作。每一項動手前，Claude 先列出「要動什麼、怎麼退回、會不會花錢」，負責人對該項明確同意後才執行；同意不延伸到其他項。不得使用真實資料、正式日曆或正式網域。
+狀態：**已於 11/16 執行（部分完成）**，各項結果與未完成項見 [RC-05](../reviews/2026-11-16-rc05-traffic-readback.md)、[INGRESS／RC-06 前提](../reviews/2026-11-16-ingress-and-rc06-readback.md)、[RC-06](../reviews/2026-11-16-c1-window-rc06-c3-c4.md)、[RC-07](../reviews/2026-11-16-calendar-gate2-readback.md)。本文件不授權任何雲端操作。每一項動手前，Claude 先列出「要動什麼、怎麼退回、會不會花錢」，負責人對該項明確同意後才執行；同意不延伸到其他項。不得使用真實資料、正式日曆或正式網域。
 
 依據：[RC 交付計畫](../plans/2026-11-08-phase1-rc-delivery-plan.md)第三節窗口表、[細部包](../plans/2026-11-08-phase1-rc-packets.md) RC-05／RC-06／RC-07／SOL-INGRESS、[C1 批次部署包](../plans/2026-10-01-c1-batch-deployment-packet.md)。
 

@@ -9,7 +9,7 @@ second source of truth that drifts.
 
 | Layer | Loads | Cost | Holds |
 | --- | --- | --- | --- |
-| [`../CLAUDE.md`](../CLAUDE.md) | Every session | Always paid | How to work, plus a non-canonical three-line fail-safe mirror of the AGENTS Safety Floor |
+| [`../CLAUDE.md`](../CLAUDE.md) | Every session | Always paid | How to work, plus a non-canonical fail-safe mirror of the AGENTS Safety Floor |
 | [`rules/`](rules) | When a file matching its `paths:` is read | Near zero until relevant | Domain invariants per area, and the gates that fail for non-obvious reasons |
 | [`skills/`](skills) | Only when invoked | Zero until used | Repeated procedures. Canonical for Claude, Grok compatibility, and Kimi |
 | [`hooks/`](hooks) + [`settings.json`](settings.json) | Every matching tool call | Zero context | What must not depend on the model deciding correctly |

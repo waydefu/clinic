@@ -51,14 +51,7 @@ A gate decides what reaches `main`. Treat everything here as product code.
 - `Verification evidence` is the single required check and aggregates the matrix
   jobs. `e2e` runs `fail-fast: false` and per-group artifact names on purpose —
   reverting either returns CI to "something broke, unknown what".
-- **SAST is part of that aggregate since `SCM-R01` (2026-08-18).** Actions has no
-  cross-workflow `needs`, so the scan lives in `sast-scan.yml` as a `workflow_call`
-  workflow, `verify.yml` invokes it as the `sast` job in the same run, and
-  `evidence` needs it. Same-commit is a property of the call: a `./`-prefixed
-  reusable workflow comes from the caller’s commit. `sast.yml` is now only the
-  weekly/manual wrapper over the same implementation — do not give it back its
-  `push`/`pull_request` triggers, that scans each commit twice and puts a second,
-  non-required SAST result next to the one that actually blocks.
+- `sast` is a job in `verify.yml` that calls `sast-scan.yml` (`workflow_call`), so `Verification evidence` needs it on the same commit. `sast.yml` is only the weekly/manual wrapper — do not give it `push`/`pull_request` triggers; the reasoning lives in the header comments of `sast-scan.yml` and `sast.yml`.
 - Changing any of that changes the merge gate. Re-prove it the way it was proven:
   an intentional-failure pull request that trips an existing rule, showing `sast`
   **and** `Verification evidence` red on the same commit while everything else is

@@ -17,7 +17,7 @@
 > [2026-08-30 部署紀錄](../reviews/2026-08-30-cal-pilot-30-day-deployment.md)。
 > 這次部署沒有核准 production、真實資料或臨床欄位。
 
-**狀態：** production plan-only。**production 仍被 D-009 與 D-016 阻擋，且
+**狀態：** production plan-only。C1 第一期入向見[登記簿](../product/phase-1-decision-register.md) `PHASE1-CALENDAR-DELIVERY-2026-12-01`「入向頻率」。**production 仍被 D-009 與 D-016 阻擋，且
 必須遵守現行已接受的 ADR-0002。** 本文件不授權正式連線、正式 credential、
 正式 worker 部署或真實 Calendar-to-system write path。
 

@@ -22,7 +22,7 @@ own reading of the tree:
 | Kind of closeout | Where the set is defined |
 | --- | --- |
 | Modernization / audit findings | The dated review's ID table — for example [the 2026-08-11 modernization audit](../../../docs/reviews/2026-08-11-enterprise-modernization-audit.md), whose §6 issue list and §14 Roadmap carry the IDs |
-| Stage or delivery closure | [The execution book](../../../docs/product/full-project-execution-book-2026-07-31.md) step list for that stage |
+| Stage or delivery closure | The packet table of [the Phase 1 RC delivery plan](../../../docs/plans/2026-11-08-phase1-rc-delivery-plan.md)；各包去留以決策登記簿 `PHASE1-DECISIONS-2026-12-01` 為準 |
 | Owner requests | The OR numbers in [the consolidated list](../../../docs/product/owner-requests-consolidated-2026-07-31.md) |
 | A defect class you found | Every sibling occurrence — see step 3 |
 
