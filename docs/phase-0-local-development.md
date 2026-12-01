@@ -69,11 +69,11 @@ machines only at a Git boundary:
    SSH host-key configuration, but it does not bypass repository permissions;
    an unauthenticated request can appear as `404`.
 4. Recreate dependencies from `pnpm-lock.yaml`, download the Playwright
-   Chromium for that computer and rerun the local gates:
+   browsers for that computer and rerun the local gates:
 
    ```powershell
    corepack pnpm install --frozen-lockfile
-   corepack pnpm exec playwright install chromium
+   corepack pnpm exec playwright install chromium webkit
    corepack pnpm verify
    corepack pnpm test:rules
    corepack pnpm test:e2e

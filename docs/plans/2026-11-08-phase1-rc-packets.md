@@ -1,6 +1,6 @@
 # 第一階段 RC 細部包（2026-11-08）
 
-**狀態：** PLAN-ONLY／CURRENT（2026-11-08 起算）。這份是計畫，不是核准、不是證據；所有「下一步」都尚未執行，不得引用本檔當作任何環境、IAM、部署或實測已完成的依據。
+**狀態：** PLAN-ONLY（各包去留見登記簿 `PHASE1-DECISIONS-2026-12-01`「RC 包去留」）。這份是計畫，不是核准、不是證據；所有「下一步」都尚未執行，不得引用本檔當作任何環境、IAM、部署或實測已完成的依據。
 **上層：** [總計畫](2026-11-08-phase1-rc-delivery-plan.md)（目標、時程、決策、台帳）。
 **機器權威：** `2026-10-06-sol00-safe-manifest.json`（`activeCloseout.executionGraph.packets`）與 [finding 清單](2026-10-06-sol00-finding-manifest.md)。本檔的骨架由腳本從這兩份產生；人工補「現況、下一步、波次、執行者、核准」。衝突時以 manifest 為準。
 

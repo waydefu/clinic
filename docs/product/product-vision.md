@@ -23,8 +23,7 @@
   外加止鼾好眠牙套；醫師團隊為耳鼻喉專科與麻醉科。
 - [`tests/e2e/clinic-site.spec.ts`](../../tests/e2e/clinic-site.spec.ts) 有一條**主動
   斷言**，要求診所網站導覽不得出現「微整形｜整形手術｜光電注射」。
-- [根 README](../../README.md) 記載：「Plastic-surgery and injectable/medical-aesthetic
-  category pages are excluded.」
+- [診所網站整合紀錄](../design/clinic-site-integration-2026-07-27.md) 記載：「Plastic-surgery and injectable/medical-aesthetic category pages are explicitly excluded.」
 
 也就是說，排除醫美類別是**刻意設下的內容邊界**，很可能涉及醫療廣告法規。把產品
 定位改寫成醫美，會與這條邊界正面牴觸，而且會使一條現行測試變成必須拆除的障礙。

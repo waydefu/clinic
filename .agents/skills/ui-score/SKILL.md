@@ -20,7 +20,7 @@ Pages are served from the built site (`corepack pnpm run build:web`, then the
 test-only server on port 3210), or from any URL.
 
 ```bash
-node scripts/design-score/score.mjs url http://127.0.0.1:3210/clinic --name clinic-home --out output/design-score
+node scripts/design-score/score.mjs url http://127.0.0.1:3210/booking --name booking --out output/design-score
 node scripts/design-score/score.mjs corpus scripts/design-score/corpus.json --out output/design-score
 node scripts/design-score/score.mjs report --out output/design-score
 ```

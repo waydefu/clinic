@@ -28,8 +28,7 @@ For a substantial visual revision, first inspect the rendered result with
 `ui-design` at the affected desktop/mobile widths. A mechanical PASS cannot
 override visual FAIL. Keep that judgement separate from the engineering matrix
 below; neither screenshot quality nor prototype checks replace built-artifact
-verification. Include all eight clinic routes for shared shell/CSS regression,
-even when only the six principal pages are redesigned.
+verification.
 
 From the repository root:
 
@@ -46,8 +45,7 @@ grant authority to change the freeze record.
   reference forms it follows; see the web rule for what it still cannot see.
 - `corepack pnpm run check:e2e-groups` — a spec in no group never runs in CI.
 - `corepack pnpm run test:e2e $(node scripts/e2e-groups.mjs --files ui)` and the
-  same for `mobile` and `accessibility`. Add `patient-portal` when the clinic
-  site changed — that is the only group covering WebKit.
+  same for `mobile` and `accessibility`. Add `patient-portal` when a patient-facing page changed; WebKit specs: `scripts/e2e-webkit-specs.mjs`.
 
 That E2E example uses POSIX argument splitting. In PowerShell, pass each path
 as a separate argument and retain each group's exit code:
@@ -117,7 +115,7 @@ first-screen screenshot claim to the whole page or flow.
 
 ### Measured visual evidence
 
-For a visible change on the clinic site, run [ui-score](../ui-score/SKILL.md)
+For a visible change on a public page, run [ui-score](../ui-score/SKILL.md)
 on the affected routes before and after. Its motion lint (compositor-only
 properties, duration limits, no infinite loops) and its contrast and target
 counts are evidence for this matrix; its aesthetic composite is advisory and

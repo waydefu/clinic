@@ -10,9 +10,8 @@ policy disagree, AGENTS.md Safety Floor and the register win on policy; this
 file wins on procedure.
 
 Layered on top: [`.claude/rules/`](.claude/rules) loads per path, and
-[`.claude/skills/`](.claude/skills) load only when invoked. That skill tree is
-canonical for Claude, Grok compatibility, and Kimi. `.agents/skills/` is a
-generated Codex-compatible adapter, not a second Canon. See
+[`.claude/skills/`](.claude/skills) load only when invoked. Skill authority:
+[GOVERNANCE.md](GOVERNANCE.md#conflict-resolution). See
 [`.claude/README.md`](.claude/README.md).
 
 ## The floor, which holds in a session that never opens AGENTS.md
@@ -165,9 +164,6 @@ The dangerous forms above are blocked or escalated by
 block as information, not as an obstacle to route around.
 
 ## Production safety
-
-`CODE-ONLY` is not `DEPLOYED`, and `DEPLOYED` is not `VERIFIED-PRODUCTION`. Say
-the rung you reached and nothing more.
 
 Deployment, `terraform apply`, live-channel Hosting, Firestore import/export and
 making any repository public are outside what any session may decide. They

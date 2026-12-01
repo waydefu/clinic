@@ -1,26 +1,11 @@
 # 專案後續執行與核准清單
 
 **狀態：核准清單（仍可用）。**  
-**最後更新：2026-09-15（Asia/Taipei）** — 只更新本頁現行 overlay；下方 2026-09-12 清單本文保留為歷史路徑。
+核准狀態以[決策登記簿](phase-1-decision-register.md)為準；第一期範圍見登記簿 `PHASE1-SCOPE-2026-11-30`、`PHASE1-CALENDAR-DELIVERY-2026-12-01`。下方 2026-09-12 清單本文保留為歷史路徑。
 
-**2026-09-15 live overlay（指揮新工作時以此段為準）：**
-signed WP-B1～B11 與 `IP-001-SCOPE-2026-09-15` 見
-[decision register](phase-1-decision-register.md)。Cloud closer 是
-`GROK_UNRESTED`／`GROK_PROJECT_CLOSER`（2026-09-13），不是本頁舊的
-`GROK_RESTS` 禁令。本 stage 交付 Booking Page + Staff Workbench +
-fail-closed isolated API（IP-001 已掛 `InternalTestBookingModule`，預設
-503，不是 public production）。公開行銷官網
-`DELIVERY_DEFERRED_DUE_TO_EXISTING_VENDOR_LEASE`。
-`PUBLIC_PRODUCTION_LAUNCH = DEFERRED`。
-`INTERNAL_PREPRODUCTION_COMPLETE = FAIL`（C1 仍無 API）。詳
-[2026-09-15 WP-B / F closure](../reviews/2026-09-15-wp-b1-b11-signed-authority-and-f-closure.md)。
 本文件**不**授權 production、真實資料、官方 DNS、live Hosting、production
 Calendar，也**不**把 signed WP-B1 A 讀成 Cloud Run exact-SHA 封包。
 
-**Luna remaining-work spec（筆電 Luna 卡，2026-09-12 原文）：**
-[Luna local authorized playbook](luna-local-authorized-playbook.md)；
-地圖見
-[Luna remaining-work map](luna-local-project-completion-master-plan.md)。
 C0～C6 合成切片的機器狀態以
 [stage-2-gate-status.json](../architecture/stage-2-gate-status.json)
 為準（PR #112 後為 `completed`／`granted`，隔離專案
@@ -144,8 +129,7 @@ Gitleaks 8.30.1 進入同一 `verify` run；`Verification evidence` `schemaVersi
 `SCM-R04` 未關閉：2026-09-08T19:10Z fresh-check 為 10 筆 open（9 moderate／1 low，
 0 high）。同 major patch（`hono`／`postcss`／`undici@6`／`re2`）見
 [2026-09-09 triage](../reviews/2026-09-09-scm-r04-dependabot-triage.md)。
-`stream-json@1` 與 `csv-parse@5` 的修補版是 3.x／7.x，而 `firebase-tools` 15.x
-仍宣告 `^1.7.3`／`^5.0.4`，不得為清帳而 dismiss。**gate 綠不等於 patch SLA 結束。**
+**gate 綠不等於 patch SLA 結束。**
 
 每項的完成定義、回滾與證據格式以[執行書 §1A](full-project-execution-book-2026-07-31.md)
 為準。
@@ -196,9 +180,7 @@ Calendar 仍只是投影，不是預約量能或衝突的 source of truth。
 
 先核准 D-001～D-005、D-011，並完成已核准 D-006/D-010 的實作證據及 Stage 2。
 然後才能發布正式隱私政策、建立患者身分／權利請求／保存刪除流程、開 public API，
-並把完整 PII 從 `localStorage` 移除。診所官網另須完成 **C1 業主實機接受**才可併入
-public release；C2 已於 2026-08-02 全部完成——WebP／responsive 壓縮到位、影像預算改為
-180 KiB／14 檔（實測 127.3 KiB／13 檔），圖片來源與授權確認為診所自有。
+並把完整 PII 從 `localStorage` 移除。
 
 **SEO／隱私 fail-closed（WEB-P0-01 已實作）：** `/privacy` 的技術
 `indexable` 仍可為 true，但 `requiresDecision: D-003` 在決策未核准前強制
@@ -255,7 +237,7 @@ production 的告警、secret rotation、restore、DR、法規／vendor 重審�
 | D-011 | 正式 URL、無障礙與人工預約備援 | 正式網址是什麼？（英文版已於 2026-08-16 確認不做） | Clinic operations |
 | D-014 | 手術／臨床紀錄邊界 | 哪些是正式醫療紀錄、由哪位 medical owner 負責、保存／更正／匯出多久？ | Medical＋privacy/legal |
 | D-015 | 付款／退款／結算權威 | 哪一套帳是錢的 source of truth、誰對帳、員工結算依什麼資料？ | Finance/accounting＋clinic |
-| D-016 | Calendar inbound review | 2026-08-16 已輸入「先人工審、系統權威、30 分鐘目標」；仍須核准誰審、如何 matching、刪除語意、scope 與 exclusions | Clinic＋security＋operations |
+| D-016 | Calendar inbound review | C1 第一期答案見登記簿 PHASE1-CALENDAR-DELIVERY-2026-12-01；正式環境仍須核准誰審、如何 matching、刪除語意、scope 與 exclusions | Clinic＋security＋operations |
 
 D-006 與 D-010 已核准的是目標；仍須 C0 與各切片 deployment authority 才能實作。
 D-012 只核准合成 preview 上的健保署署徽；production domain 前要重評。D-013 已

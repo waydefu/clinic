@@ -66,9 +66,8 @@ Update `docs/product/phase-1-decision-register.md` table row for this D-XXX:
 
 ---
 
-## Post-Approval Actions (Luna)
+## Post-Approval Actions
 
 - [ ] Regenerate `docs/state/current.*` via `corepack pnpm run generate:governance-state`
 - [ ] Run `corepack pnpm run check:architecture` and `check:docs`
-- [ ] If engineering impact includes code: open PR on `cursor/luna-dXXX-<topic>`
-- [ ] Update checkpoint with new `BLOCKERS` status
+- [ ] If engineering impact includes code: open a PR (branch naming: CLAUDE.md, Working tree)

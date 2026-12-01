@@ -7,7 +7,7 @@
       "audience": "staff",
       "indexable": false,
       "scans": ["axe", "responsive", "affordance", "mobile-layout"],
-      "note": "營運工作臺（Q4 front-door 分離後 canonical 路由）。永遠不對外索引；根 `/` 302 到 `/clinic`。",
+      "note": "營運工作臺（Q4 front-door 分離後 canonical 路由）。永遠不對外索引。",
       "routing": {
         "kind": "exact",
         "entryRedirect": { "status": 301 }

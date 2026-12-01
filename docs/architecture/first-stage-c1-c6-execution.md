@@ -102,12 +102,11 @@ Machine: `scripts/sequential-c-gate.mjs`. Live tree with C1～C6 smoke is
 | Authority | `granted` |
 | Status | `AUTHORIZED` / `DEPLOYED` / smoke `PASS` / C6 packet booking+watch **UNROUTED** / `PRODUCTION_AUTHORIZED=NO`. IP-001 internal-test composing module is a later grant, not this C6 apply. |
 
-## DATA-R03 / SCM-R04 (this packet)
+## DATA-R03 (this packet)
 
 | ID | Class | Action now |
 | --- | --- | --- |
 | DATA-R03 remaining codecs / worker casts / alerting | C6 blocker *if* C6 uses those collections | unwired `calendar_watch_channels` retains its schemaVersion 1 parser; the merged read-guard source covers existing CAL-PILOT configuration/source/preflight/mirror/candidate/appointment/outbox/availability/guard/health reads and idempotent responses, including lease-fenced worker reads before dispatch or persistence. Consumed-field projections preserve existing optional/null fields, generation zero, retry scheduling and invalid-expiry disable behavior. Synthetic regressions cover unreadable records, unknown versions, malformed UTC, denied claims and transaction rollback. Baseline `a70c854fc87f21c15db49d7fd5d662dcba4bdd5f` passed [main verification run 40377461035](https://github.com/waydefu/clinic/actions/runs/40377461035), including unit tests and Firestore Emulator; this is source/synthetic evidence, not deployed alerting or target-provider acceptance. No new collection, writer, persisted version, migration or provider connection. Deployed alerting and historical E4-15 evidence remain OPEN / NOT_VERIFIED; the verified read-guard source is not whole SOL-CONTRACTS acceptance. |
-| SCM-R04 `stream-json@1` / `csv-parse@5` | delayable debt; not C6 synthetic blocker | no force-upgrade |
 
 ### E4-15 existing session read boundary
 

@@ -355,9 +355,6 @@ jobs:
     # `needs.sast.result` 同樣是被呼叫 workflow 的整體結論。因此不論拆成幾組或幾層，
     # 證據的判斷不變，branch protection 也仍然只綁 `Verification evidence` 這一個
     # check。要看是哪一組壞掉，看 PR 上的 `e2e-<group>` 或 `sast / …`。
-    #
-    # required job 清單自 `SCM-R03` 起是六項——第六項是 `gitleaks`。
-    # GitHub branch protection 仍然只綁 `Verification evidence` 這一個 check。
     needs: [verify, rules, e2e, supply-chain, sast, gitleaks]
     runs-on: ubuntu-latest
     timeout-minutes: 5

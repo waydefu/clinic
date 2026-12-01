@@ -300,7 +300,7 @@ ledger 的捷徑。
 | **S2 合成手術排程** | 手術資源、到診目的、時間軸 projection | Stage 2 auth/API 完成；只用 synthetic data | 交易競態、改期釋放、patient/surgeon/room conflict E2E |
 | **S3 臨床時間軸** | 手術、麻醉、實際時間、回診鏈 | D-001～D-003、D-014；隱私／醫療責任核准 | 欄位 inventory、access log、correction、retention/DSR drill |
 | **S4 付款與結算** | payment ledger、refund、settlement、lock/adjustment | D-008、D-015；財務／會計核准 | 金額不變量、退款、period lock、field-level BOLA tests |
-| **S5 Calendar inbound** | watch、incremental/full sync、review queue、reconciliation | D-009、D-016；Stage 3 outbound 穩定 | channel renewal、410、delete candidate、duplicate/lost notification rehearsal |
+| **S5 Calendar inbound** | watch、incremental/full sync、review queue、reconciliation | D-009、D-016；Stage 3 outbound 穩定；第一期 C1 範圍見登記簿 `PHASE1-CALENDAR-DELIVERY-2026-12-01` | channel renewal、410、delete candidate、duplicate/lost notification rehearsal |
 
 S3～S5 是否進同一個 production release，要在 S0 結束時另外做 release-scope
 決定；不得因為資料模型已規劃就自動一起上線。

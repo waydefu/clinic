@@ -18,28 +18,15 @@ cross-reference misleads exactly as much as stale code does.
 - A short list of known-obsolete claims is rejected by name. If you are
   correcting one of those, update the check as well.
 
-## Dated facts are not approvals
+## Dated facts and policy answers
 
-A recorded state ("branch protection was verified on 2026-07-31", "Dependabot
-reports 9 open alerts") is evidence with a date on it. It never becomes
-permission. When you cite one, cite the date with it, and never restate a
-snapshot as a decision that has been approved.
-
-Policy answers live in
-[`docs/product/phase-1-decision-register.md`](../../docs/product/phase-1-decision-register.md).
-If the answer is not there, it has not been decided — record the question and its
-owner rather than implementing a guess.
+Not restated here: [GOVERNANCE.md](../../GOVERNANCE.md) Conflict resolution 4,
+[document-lifecycle.md](../../docs/document-lifecycle.md) §2, and AGENTS.md
+Safety Floor 7 (policy answers live only in the decision register).
 
 ## Evidence vocabulary
 
-In any review, handoff or delivery record, each gate is reported as `PASS`,
-`FAIL`, `NOT_RUN` or `UNAVAILABLE`, with a reason for the last two, and with the
-real numbers rather than the word "passed". Never run a gate purely to fill a
-number in during read-only or unauthorised work — write `NOT_RUN` and why.
-
-A document cannot cite its own commit hash. Say so and give
-`git log -- <path>` as the lookup, instead of inventing a hash that an amend
-would invalidate.
-
-A stage is not complete until its dated handoff record exists and is indexed.
-Run `/handoff-record` rather than assembling one by hand.
+Gate reporting and own-commit-hash citation in any review, handoff or delivery
+record follow [CONTRIBUTING.md](../../CONTRIBUTING.md) item 10; status semantics:
+[document-lifecycle.md](../../docs/document-lifecycle.md) §2; rung: CLAUDE.md
+"Verification". Close a stage with `/handoff-record`.
