@@ -1,6 +1,7 @@
-import { assertReschedulable, assertSlotMeetsEarliestLead, assertTransitionAllowed, assertWithinSelfCancelWindow, assertWithinSelfRescheduleWindow, OPEN_STATUSES } from './appointment-rules.js';
+import { assertReschedulable, assertTransitionAllowed, assertWithinSelfCancelWindow, assertWithinSelfRescheduleWindow, OPEN_STATUSES } from './appointment-rules.js';
 import { planAuditEvent } from './audit.js';
 import { assertSlotNotInPast, assertSlotWithinBookingHorizon } from './booking-horizon.js';
+import { assertSlotMeetsLeadFor } from './booking-lead.js';
 import { patientBookingGuardHolds } from './booking-transaction.js';
 import { calendarEventIdForAppointment } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
@@ -83,7 +84,7 @@ export function parseAppointmentSnapshot(id, data) {
         throw new DomainError('INVALID_VALUE', 'The appointment is unreadable.');
     }
 }
-function outboxFor(appointmentId, status, at, correlationId, causationId, recordId) {
+export function outboxFor(appointmentId, status, at, correlationId, causationId, recordId) {
     return {
         id: `outbox_${appointmentId}_${status}_${recordId}`,
         type: 'calendar_projection_requested',
@@ -258,7 +259,7 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
     // assertReschedulable 是 assertion 函式，通過後 targetSlot 已窄化為 SlotSnapshot。
     assertReschedulable(appointment.status, appointment.slotId, targetSlot, appointment.bookingKind);
     assertSlotNotInPast(targetSlot.startsAt, request.requestedAt);
-    assertSlotMeetsEarliestLead(targetSlot.startsAt, request.requestedAt);
+    assertSlotMeetsLeadFor(targetSlot.startsAt, request.requestedAt, request.audit.actorRole);
     assertSlotWithinBookingHorizon(targetSlot.startsAt, request.requestedAt);
     assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
     const auditEvent = planAuditEvent({

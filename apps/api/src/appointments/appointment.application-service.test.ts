@@ -15,12 +15,14 @@ import type {
 } from '@beauessence/domain';
 import {
   DomainError,
+  NO_SHOW_CORRECTION_REASONS,
   planIdempotencyRecord,
   planReschedule,
   planTransition,
   resolveIdempotencyReplay,
   type PlannedIdempotencyRecord
 } from '@beauessence/domain';
+import { NoShowCorrectionReasonSchema } from '@beauessence/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
@@ -307,7 +309,19 @@ function createBoundService(
   const assertCanDelete = vi.fn<
     AppointmentAuthorizationPolicy['assertCanDelete']
   >(() => Promise.resolve());
+  const correctNoShow = vi.fn(
+    (request: { appointmentId: string; restoreTo: 'confirmed' | 'arrived' }) =>
+      Promise.resolve({
+        appointmentId: request.appointmentId,
+        replayed: false,
+        status: request.restoreTo
+      })
+  );
+  const assertCanCorrectNoShow = vi.fn<
+    AppointmentAuthorizationPolicy['assertCanCorrectNoShow']
+  >(() => Promise.resolve());
   const repository: AppointmentRepositoryPort = {
+    correctNoShow,
     reserve,
     reschedule,
     patientIdOf,
@@ -318,6 +332,7 @@ function createBoundService(
     deleteAppointment
   };
   const authorization: AppointmentAuthorizationPolicy = {
+    assertCanCorrectNoShow,
     assertCanCreate,
     assertCanReschedule,
     assertCanCancel,
@@ -337,6 +352,8 @@ function createBoundService(
   );
 
   return {
+    assertCanCorrectNoShow,
+    correctNoShow,
     assertCanCreate,
     assertCanReschedule,
     assertCanCancel,
@@ -1084,6 +1101,55 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
       appointmentId: 'appointment_server_001',
       audit: { reasonCode: 'created_in_error' }
     });
+  });
+
+  it('corrects a no-show with the server role, the closed reason and a scoped idempotency key', async () => {
+    const { assertCanCorrectNoShow, correctNoShow, service } = createBoundary();
+    const command = {
+      idempotencyKey: 'correct_no_show_0001',
+      restoreTo: 'confirmed' as const,
+      reasonCode: 'no_show_staff_error' as const
+    };
+
+    await expect(
+      service.correctNoShow('appointment_server_001', command, STAFF)
+    ).resolves.toEqual({
+      appointmentId: 'appointment_server_001',
+      status: 'confirmed'
+    });
+    expect(assertCanCorrectNoShow).toHaveBeenCalledWith(STAFF);
+    const request = correctNoShow.mock.calls[0]?.[0] as unknown as {
+      audit: { actorRole: string; reasonCode: string };
+      idempotency: { scope: string };
+    };
+    expect(request.audit).toMatchObject({
+      actorRole: STAFF.actorRole,
+      reasonCode: 'no_show_staff_error'
+    });
+    expect(request.idempotency.scope).toBe(
+      'appointment:appointment_server_001:correct-no-show'
+    );
+    expect(NoShowCorrectionReasonSchema.options).toEqual([
+      ...NO_SHOW_CORRECTION_REASONS
+    ]);
+  });
+
+  it('does not touch storage when the no-show correction is denied', async () => {
+    const { assertCanCorrectNoShow, correctNoShow, service } = createBoundary();
+    assertCanCorrectNoShow.mockRejectedValueOnce(new Error('denied'));
+
+    await expect(
+      service.correctNoShow(
+        'appointment_server_001',
+        {
+          idempotencyKey: 'correct_no_show_0002',
+          restoreTo: 'arrived',
+          reasonCode: 'no_show_patient_arrived_late'
+        },
+        STAFF
+      )
+    ).rejects.toThrow('denied');
+    expect(correctNoShow).not.toHaveBeenCalled();
   });
 
   it('does not persist deletion when authorization denies', async () => {

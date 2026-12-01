@@ -31,7 +31,9 @@ export const AuditActionSchema = z.enum([
   // Payroll governance; the resource is the period. An adjustment is the only
   // action that changes a closed total, so it always carries a reasonCode.
   'payroll_period_closed',
-  'payroll_adjustment_recorded'
+  'payroll_adjustment_recorded',
+  // C-03: a manager restored a no-show; reasonCode is the closed correction reason.
+  'appointment_no_show_corrected'
 ]);
 
 export const AuditResourceTypeSchema = z.enum([
@@ -227,6 +229,7 @@ export const AuditEventV2Schema = z
       case 'appointment_arrived':
       case 'appointment_completed':
       case 'appointment_no_show':
+      case 'appointment_no_show_corrected':
       case 'appointment_rescheduled':
         requireResourceType('appointment');
         requireAppointmentState(event.before, 'before');

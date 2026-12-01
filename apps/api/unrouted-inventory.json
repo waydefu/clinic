@@ -60,6 +60,25 @@
       ],
       "note": "IP-001 允許內部測試可達；D-004/D-005 pending 仍擋住 public production。"
     },
+    "no_show_correction": {
+      "permissions": ["correct_no_show"],
+      "approvedPolicyDependencies": ["D-006"],
+      "remainingBlockers": [
+        {
+          "kind": "decision",
+          "id": "D-004",
+          "description": "更正爽約會重新佔用時段；正式公開的 slot 占用與逾時規則尚未核定。",
+          "blocks": "public_production_route"
+        },
+        {
+          "kind": "decision",
+          "id": "D-005",
+          "description": "正式公開 no-show 流程與費用規則尚未核定。",
+          "blocks": "public_production_route"
+        }
+      ],
+      "note": "PHASE1-DECISIONS-2026-12-01 C-03：只有 manager 可把當天（台北時間）的 no_show 改回 confirmed 或 arrived，理由為封閉代碼，改回時同一筆交易重新佔位。IP-001 允許內部測試可達；D-005 pending 仍擋住 public production。"
+    },
     "appointment_deletion": {
       "permissions": ["delete_appointment"],
       "approvedPolicyDependencies": ["D-006"],

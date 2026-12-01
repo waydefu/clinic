@@ -1,5 +1,6 @@
-import { assertSlotMeetsEarliestLead, isSlotOccupied } from './appointment-rules.js';
+import { isSlotOccupied } from './appointment-rules.js';
 import { assertSlotNotInPast, assertSlotWithinBookingHorizon, bookingHorizonEndExclusive, taipeiCalendarDate } from './booking-horizon.js';
+import { assertSlotMeetsLeadFor } from './booking-lead.js';
 import { DomainError } from './errors.js';
 import { assertScheduleValid, planSlots } from './schedule.js';
 import { assertUtcTimestamp } from './timestamp.js';
@@ -68,7 +69,7 @@ export function resolvePublishedSlot(schedule, slotId, existing, requestedAt) {
  * Internal-test bookable grid: horizon plus earliest-lead for free slots;
  * occupied slots stay visible so the workbench can show taken times.
  */
-export function listPublishedGrid(schedule, existingSlots, requestedAt, kind) {
+export function listPublishedGrid(schedule, existingSlots, requestedAt, kind, actorRole) {
     return planSlots(schedule, existingSlots, internalTestSlotGeneration(requestedAt)).filter((slot) => {
         if (kind !== undefined && slot.kind !== kind)
             return false;
@@ -76,7 +77,7 @@ export function listPublishedGrid(schedule, existingSlots, requestedAt, kind) {
             return true;
         try {
             assertSlotNotInPast(slot.startsAt, requestedAt);
-            assertSlotMeetsEarliestLead(slot.startsAt, requestedAt);
+            assertSlotMeetsLeadFor(slot.startsAt, requestedAt, actorRole);
             assertSlotWithinBookingHorizon(slot.startsAt, requestedAt);
             return true;
         }
