@@ -3364,6 +3364,15 @@ clinic's own site. The owner selected the repository schedule later on
 - **Firestore 匯入匯出與 repository 公開**：補進 AGENTS.md Safety Floor「Remain disabled」，與 CLAUDE.md「Production safety」及指令攔截器一致。登記簿 Q-BACKUP 已核准的排程備份匯出不受影響。
 - Status: approved
 
+## BOOKING-SOCIAL-ICONS-2026-12-01 預約頁社群連結只留官方圖示
+
+決策人：負責人（2026-12-01）。未另提供 approval ID，不另造。本條不授權部署或真實資料。
+
+- 業主要求移除預約頁社群圖示後面的文字，並優化圖示；負責人選擇維持官方圖示與官方品牌色。
+- 官方色在白底上的非文字對比不足 3:1（LINE、Instagram），屬既有已知限制；本條依品牌規範維持官方色，延續 2026-10-25「官方社群配色」的決定。
+- 負責人回覆「授權重算」：授權 BOOK-MVP-002 凍結基準重算一次，只限 `apps/web/public/clinic-booking.css`；其餘 29 個凍結檔與 guard 行為不變。
+- Status: approved
+
 ## Approval record template
 
 ```text
