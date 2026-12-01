@@ -11,7 +11,7 @@ clinical, payroll or payment records do. Authority scopes:
 2. [docs/INDEX.md](docs/INDEX.md) — minimum Canon for this task's scope.
 3. [docs/state/current.md](docs/state/current.md) — generated projection, not Canon.
 4. Full catalogue: [docs/README.md](docs/README.md).
-5. How to work: [CLAUDE.md](CLAUDE.md). Canonical skills: `.claude/skills/`.
+5. How to work (incl. completion report): [CLAUDE.md](CLAUDE.md). Canonical skills: `.claude/skills/`.
 
 ## Safety Floor (normative)
 

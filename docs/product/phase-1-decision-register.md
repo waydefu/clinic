@@ -3204,7 +3204,7 @@ clinic's own site. The owner selected the repository schedule later on
 - 取代與待決：
   - 部分取代「2026-11-08 第一階段 11/30 目標定義」的交付日期與內容，交付定義見 `PHASE1-CALENDAR-DELIVERY-2026-12-01`。
   - RC 計畫第一節的 RC 完成條件（含 CP-08、CP-10）與 RC tag 是否沿用，待負責人另定。
-- 連動待辦：`docs/roadmap.md` 仍把 Calendar inbound 列為 Expansion S／P3，與本條衝突。以本條為準，roadmap 待同步。
+- 連動待辦：`docs/roadmap.md` 仍把 Calendar inbound 列為 Expansion S／P3，與本條衝突。以本條為準，roadmap 待同步（2026-12-01 已同步）。
 - 不變：正式上線前的條件照既有決定，包括隱私政策發布前須完成 D-001／D-002 補件、`GATE-03` 獨立副本與還原演練，以及真實資料、部署與雲端變更逐批核准。本條只定交付範圍，不授權部署、雲端變更、DNS、IAM、金鑰或真實資料。
 - Status: approved（網域：pending）
 

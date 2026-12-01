@@ -129,8 +129,7 @@ Gitleaks 8.30.1 進入同一 `verify` run；`Verification evidence` `schemaVersi
 `SCM-R04` 未關閉：2026-09-08T19:10Z fresh-check 為 10 筆 open（9 moderate／1 low，
 0 high）。同 major patch（`hono`／`postcss`／`undici@6`／`re2`）見
 [2026-09-09 triage](../reviews/2026-09-09-scm-r04-dependabot-triage.md)。
-`stream-json@1` 與 `csv-parse@5` 的修補版是 3.x／7.x，而 `firebase-tools` 15.x
-仍宣告 `^1.7.3`／`^5.0.4`，不得為清帳而 dismiss。**gate 綠不等於 patch SLA 結束。**
+**gate 綠不等於 patch SLA 結束。**
 
 每項的完成定義、回滾與證據格式以[執行書 §1A](full-project-execution-book-2026-07-31.md)
 為準。

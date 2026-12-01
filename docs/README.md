@@ -49,8 +49,8 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Phase 1 decision register](product/phase-1-decision-register.md) — the live status of every decision
 - [商務交付政策封板（2026-09-29）](product/2026-09-29-business-delivery-policy-decisions.md) — `BD-POLICY-2026-09-29`：業主對匯出、保存刪除、月用量、驗收尾款、還原演練、終止返還及測試期天數的回答；只適用 C1 合成環境，production 仍需專業審閱與另行授權
 - [商務交付政策對齊外部合約（2026-11-24）](product/2026-11-24-business-delivery-policy-contract-alignment.md) — `BD-POLICY-2026-11-24`：A-10 六項對齊結果；尾款 25,000 元、維護費自正式上線日起算、試用與調整期各 30 天；取代 09-29 版的對應項目
-- [Luna local authorized playbook](product/luna-local-authorized-playbook.md) — 歷史執行入口（2026-09-12 筆電 Luna 卡）；不指揮新工作，現行入口見本頁 §1。Not production authority
-- [Luna remaining-work map](product/luna-local-project-completion-master-plan.md) — 歷史執行地圖（2026-09-12）；只有 §8 身分／憑證規則仍由 C1／C2～C6 local execution packet 引用，其餘不指揮新工作。Not production authority
+- [Luna local authorized playbook](product/luna-local-authorized-playbook.md) — 2026-09-12 的筆電 Luna 執行卡；執行者指派以決策登記簿為準。Not production authority
+- [Luna remaining-work map](product/luna-local-project-completion-master-plan.md) — 2026-09-12 的 Luna 執行地圖；執行者指派以決策登記簿為準；§8 由 C1 packet 引用。Not production authority
 - [Current execution and approval plan](product/current-execution-and-approval-plan.md) — human approval-packet checklist
 - [2026-07-27 owner request batch](product/2026-07-27-owner-request-batch.md) — the 19 owner requests of 2026-07-27 turned into scoped items, the decisions already taken, the paper intake form they map onto, and a batched execution sheet
 - [Full-project master plan (2026-07-31)](product/full-project-master-plan-2026-07-31.md) — historical technical-strategy and open-work baseline
@@ -194,6 +194,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 ## 5. Operations
 
 - [管理者操作手冊（繁體中文，source-readiness draft）](runbooks/manager-operations-manual.md) — merged L3 UI 的操作標籤與 fresh reauth 邊界；C1 runtime、盲走、CP-08 captures 與 owner acceptance 仍待完成
+- [Luna 開發環境與額度使用流程](runbooks/luna-development-environment.md) — 固定工具、明確依賴安裝、cache／網路準備；已從官方 GitHub 查證 Luna 定位並試派有界文件工作。
 - [Stage E operational runbook](runbooks/stage-e-operational.md) — API outage, booking write, Firestore, Calendar 410/watch, dead-letter, backup verbs, auth, rate-limit, IAM, rollback, isolated preview; not apply
 - [CAL-PILOT synthetic fault observations](runbooks/calendar-pilot-synthetic-fault-observations.md) — unexecuted 50-trial observation protocol and offline sanitized-evidence checker; no authority to operate real services
 - [Public mirror sync runbook](runbooks/public-mirror-sync.md) — what the mirror actually is, the transform each file class needs, the patterns the public gate rejects outright, the default disposition table and the stop conditions; read this before touching the public repository
@@ -384,4 +385,3 @@ Kept for history. Do not use as a basis for work.
 
 - [Open product decisions](product/open-decisions.md) — superseded for active tracking by the [decision register](product/phase-1-decision-register.md)
 - [Zero-cost proposal](archive/clinic-zerocost-proposal.md) — the Firebase Spark / Vercel Hobby / Apps Script proposal, superseded by the enterprise project plan. Kept verbatim for history; its data handling does not meet the current privacy baseline.
-- [Luna 開發環境與額度使用流程（2026-09-30）](runbooks/luna-development-environment.md) — 2026-09-30 Luna 環境紀錄；環境準備見根目錄 README.md「Commands」，版本以 package.json engines 為準，協作程序見 CLAUDE.md
