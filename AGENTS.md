@@ -98,26 +98,10 @@ repository must not be public — is retired. Closed-item evidence lives in
 not grant production, deployment, real-data, cloud, or secret / IAM /
 traffic authority, and does not grant an open-source licence.
 
-`waydefu/clinic` is the canonical project record. The separately curated
+The separately curated
 [`waydefu/appointment-platform-public`](https://github.com/waydefu/appointment-platform-public)
 repository is a code-only reference with its own clean Git history. It is not
 a backup, fork, deployment target or source of project-stage authority.
-
-1. Move code to the public mirror only through an explicit allowlist export
-   into an isolated workspace. Exclude clinic and people content, brand assets,
-   portraits, screenshots, UI, internal governance/review/delivery documents,
-   deployment identifiers, private URLs, logs, credentials, personal data and
-   realistic identity fields.
-2. Apply an approved public delta to a fresh clone of the public mirror, inspect
-   every changed file, and scan both the candidate tree and the complete public
-   Git object/ref set for secrets, personal data and internal identifiers.
-3. Before a public pull request, run the public repository's tracked-secret and
-   public-safety checks, format/build/lint/tests, production and full dependency
-   audits, Gitleaks, TruffleHog and a second fresh-clone verification. Required
-   GitHub checks must pass before merge.
-4. Public availability does not grant an open-source licence, production
-   readiness, deployment authority or permission to use real data. A public
-   mirror change cannot alter this repository's Phase or D-series gates.
 
 Procedure: [CONTRIBUTING.md](CONTRIBUTING.md) and
 `docs/reviews/2026-07-29-sanitized-public-mirror-publication.md`.
@@ -143,9 +127,3 @@ lines.
    prerequisite instead.
 7. Keep existing user changes intact and report every intentionally modified
    file. Do not reformat or rewrite unrelated files.
-
-## Completion
-
-State what changed by file, the evidence rung, every relevant gate as `PASS`,
-`FAIL`, `NOT_RUN` or `UNAVAILABLE`, and what remains unresolved. Full contract:
-[CLAUDE.md](CLAUDE.md).

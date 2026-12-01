@@ -17,7 +17,7 @@ override Canon**. They only detect drift from it.
 | Current execution scope / stage | `docs/roadmap.md` and `docs/phase-1-execution-plan.md` | Dated reviews, generated state |
 | Document / evidence semantics | `docs/document-lifecycle.md` | CI job implementation details |
 | Contribution procedure | `CONTRIBUTING.md` | Skill bodies |
-| Immutable safety boundaries | `AGENTS.md` **Safety Floor** | The CLAUDE.md three-line fail-safe mirror; hooks; tests |
+| Immutable safety boundaries | `AGENTS.md` **Safety Floor** | The CLAUDE.md fail-safe mirror; hooks; tests |
 | Machine enforcement | tests, policy checks, CI, `.claude/hooks` | Not Canon |
 | Generated current state | `docs/state/current.json` and `docs/state/current.md` | Projection only |
 | Dated evidence | `docs/reviews/` | Must not override live Canon |

@@ -6,12 +6,12 @@
 
 ```text
 HUMAN BLOCKER
-PHASE: <Phase letter + Card number, e.g., "Phase B Card 13" or "Phase C Card 14">
+PHASE: <phase, card or work-package ID>
 DECISION OR RESOURCE: <What specific decision, approval, or resource is needed>
 ONE QUESTION: <Single, answerable question — no multiple choice unless options are mutually exclusive and exhaustive>
 WHY I CANNOT PROCEED: <Which Safety Floor rule, register gate, or authority boundary blocks this work>
 WHAT I WILL NOT DO UNTIL ANSWERED: <Exact engineering action that stays paused>
-SAFE OPTIONS (if any): <What Luna can safely continue on other tracks while this blocks>
+SAFE OPTIONS (if any): <What the executing agent can safely continue on other tracks while this blocks>
 ```
 
 ---
@@ -69,6 +69,6 @@ SAFE OPTIONS (if any): Generate anonymised fixture; dry-run import scripts
 1. **One question only** — if you have multiple, split into separate blockers
 2. **Never ask the human to paste secrets** (passwords, tokens, ADC JSON, keys)
 3. **Never ask the human to choose engineering implementations** when a domain planner, ADR, or existing packet already decides it
-4. **SAFE OPTIONS must be real** — something Luna can actually do without the blocked resource
+4. **SAFE OPTIONS must be real** — something the executing agent can actually do without the blocked resource
 5. **Stop the blocked phase** — do not "continue anyway" or work around the blocker
 6. **Copy this template verbatim** — keep formatting exactly as shown

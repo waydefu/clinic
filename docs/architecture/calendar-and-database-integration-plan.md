@@ -9,7 +9,7 @@ Stage 1 owner decisions。舊稱階段 B／C 分別對應目前 Stage 2／Stage 
 ## 1. 目前位置與目標位置
 
 **2026-07 撰寫時的現況（歷史快照，非今日現況）**是一個沒有後端的瀏覽器原型；
-今日的實作範圍以 [docs/state/current.md](../state/current.md) 與 [AGENTS.md](../../AGENTS.md) 為準（`apps/api`、`apps/worker` 已存在，僅限隔離合成環境的內部測試）：
+今日的實作範圍以 [AGENTS.md](../../AGENTS.md) 為準（`apps/api`、`apps/worker` 已存在，僅限隔離合成環境的內部測試）：
 
 ```text
 瀏覽器 ──► store.js ──► localStorage

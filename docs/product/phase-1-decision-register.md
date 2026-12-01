@@ -21,6 +21,7 @@
 - 只帶 `name` 與電話數字；生日、國籍以外的欄位不帶。國籍仍以預約上的 `intakeNationality` 為準。
 - 找不到患者資料時，維持「患者 · 末 4 碼」的退路。通知列的手機遮罩不在此決定範圍，維持原樣。
 - 2026-11-23 負責人延伸到初診列印頁的「手機」欄與建立預約表單的手機提示（placeholder），一律顯示完整手機；證件號碼遮罩不變。
+- 2026-12-01：延伸到 `booking_assistant`，見 `PHASE1-BOOKING-ASSISTANT-2026-12-01`。
 
 ## 2026-11-15 官網六項評分修正（第一、二批）
 
@@ -2152,6 +2153,8 @@ The 2026-08-16 recorded 30-minute inbound target is superseded as
 *product SLO direction* only; production D-016 remains pending.
 ```
 
+2026-12-01：第一期入向方式與 watch 優先順延，見 `PHASE1-CALENDAR-DELIVERY-2026-12-01`。
+
 ### GC-001 repository visibility — 2026-09-09
 
 The clinic owner recorded that `waydefu/clinic` remains public and that
@@ -3185,7 +3188,7 @@ clinic's own site. The owner selected the repository schedule later on
 - 負責人 2026-11-30 決定：已登入員工的讀取請求改用自己帳號的額度，不再和同一個對外 IP 的匿名流量共用。
 - 理由：診所的櫃台、主管與候診患者共用同一個 Wi-Fi，對外是同一個 IP。工作台每次載入最多約 8 個請求、每 2 分鐘自動更新，忙時可能超過每 IP 每分鐘 60 次，員工畫面會 429。
 - 新政策 `identified_read`：以驗證後的員工 actor 為單位（`actor:<actorId>`），每 actor 每分鐘 60 次（`IDENTIFIED_READ_LIMIT = 60`、`IDENTIFIED_READ_WINDOW_MS = 60_000`），沒有額外鎖定（`lockMs: 0`）。
-- 適用：驗證後角色為 `manager`、`front_desk`、`system_admin` 的讀取。角色與 actor 只取自驗證結果，不取自請求本文或 header。
+- 適用：驗證後角色為 `manager`、`front_desk`、`system_admin` 的讀取。角色與 actor 只取自驗證結果，不取自請求本文或 header。（2026-12-01：`booking_assistant` 比照，見 `PHASE1-BOOKING-ASSISTANT-2026-12-01`）
 - 不變：員工寫入仍為每 actor 每分鐘 30 次（`identified_write`）；患者（含回診 session）與匿名讀取仍計入每 IP 每分鐘 60 次；所有既有限流數值、IP 額度與失敗鎖行為不動。
 - Status: approved
 
@@ -3236,7 +3239,7 @@ clinic's own site. The owner selected the repository schedule later on
   - 日誌保留維持預設 30 天（B-25 不變）。
   - 實際信箱只寫在私有設定，不進 repo。
   - 告警部署前，須先核准 `B-08`（告警 Pub/Sub）的 ADR。
-- **RC 包去留**（部分取代 2026-11-22「34 包全做」）：
+- **RC 包去留**（部分取代 2026-11-22「34 包全做」，原決定記於 [RC 計畫 §10.4](../plans/2026-11-08-phase1-rc-delivery-plan.md)）：
   - 12/10 驗收前：
     - `E3-24`、`E3-35`（#608）；
     - `D-33`、`D-41`、`D-11`、`D-17`、`NEW-09`；

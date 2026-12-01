@@ -24,10 +24,7 @@ These are routing and projection files, not a second decision register.
 
 ## 1. Start here
 
-Read in this order before changing a boundary or enabling a capability. For
-current delivery sequencing and the current/historical plan index, use the
-[Phase 1 RC delivery plan](plans/2026-11-08-phase1-rc-delivery-plan.md);
-it is plan-only and does not replace the Canon below.
+Read in this order before changing a boundary or enabling a capability.
 
 | # | Document | Why |
 | --- | --- | --- |
@@ -35,16 +32,15 @@ it is plan-only and does not replace the Canon below.
 | 1 | [Roadmap](roadmap.md) | Where the project actually stands, what can be built without any approval, and what is blocked |
 | 2 | [Phase 1 execution plan](phase-1-execution-plan.md) | Current scope, permitted and prohibited work, exit criteria |
 | 3 | [Phase 1 decision register](product/phase-1-decision-register.md) | Live status of all D-series decisions, including the separate D-014～D-016 expansion gates; nothing policy-dependent may be built ahead of them |
-| 4 | [Luna local authorized playbook](product/luna-local-authorized-playbook.md) | Laptop Luna card (`GROK_RESTS` / `LUNA_SOLE_EXECUTOR` 2026-09-12). Cloud-agent closer is `GROK_UNRESTED` (2026-09-13) plus signed WP-B (2026-09-15). Does **not** grant production, DNS, real data, or public `/v1/bookings` |
-| 5 | [Current execution and approval plan](product/current-execution-and-approval-plan.md) | Human approval-packet index; **not** the live C-slice status (machine file + Luna remaining-work spec win if they conflict) |
-| 6 | [Production target architecture (2026-07-23)](architecture/production-target-architecture-2026-07-23.md) | The retained boundaries, required architecture changes and target data flows |
-| 7 | [Production-readiness delivery plan (2026-07-23)](product/production-readiness-delivery-plan-2026-07-23.md) | The gated implementation sequence from the synthetic preview to production evidence |
-| 8 | [Domain boundaries](architecture/domain-boundaries.md) | Which package owns which rule |
-| 9 | [Enterprise readiness review (2026-07-23)](reviews/2026-07-23-enterprise-production-readiness-review.md) | The verified baseline, scores, findings and limitations before Stage 0 |
-| 10 | [Enterprise project plan](enterprise-appointment-project-plan.md) | The whole programme background, data model, privacy and historical gap register |
-| 11 | [Phase 1 approval gate](reviews/phase-1-approval-gate.md) | The single start/stop record |
-| 12 | [產品定位與長期方向](product/product-vision.md) | Plan-only product positioning, the roles it serves, the twelve core capabilities with what blocks each, and the current boundary that none of it may be read as built |
-| 13 | [2026-08-11 enterprise modernization audit](reviews/2026-08-11-enterprise-modernization-audit.md) | Read-only 20-section evidence: 47 issues, 29 capability decisions, 38 Roadmap items, limits and official sources; not implementation authority |
+| 4 | [Current execution and approval plan](product/current-execution-and-approval-plan.md) | Human approval-packet index; **not** the live C-slice status (machine file wins if they conflict) |
+| 5 | [Production target architecture (2026-07-23)](architecture/production-target-architecture-2026-07-23.md) | The retained boundaries, required architecture changes and target data flows |
+| 6 | [Production-readiness delivery plan (2026-07-23)](product/production-readiness-delivery-plan-2026-07-23.md) | The gated implementation sequence from the synthetic preview to production evidence |
+| 7 | [Domain boundaries](architecture/domain-boundaries.md) | Which package owns which rule |
+| 8 | [Enterprise readiness review (2026-07-23)](reviews/2026-07-23-enterprise-production-readiness-review.md) | The verified baseline, scores, findings and limitations before Stage 0 |
+| 9 | [Enterprise project plan](enterprise-appointment-project-plan.md) | The whole programme background, data model, privacy and historical gap register |
+| 10 | [Phase 1 approval gate](reviews/phase-1-approval-gate.md) | Live gate path exception (document-lifecycle §1); its dashboards are 2026-08-11 snapshots — D-series status is in the register (#3) |
+| 11 | [產品定位與長期方向](product/product-vision.md) | Plan-only product positioning, the roles it serves, the twelve core capabilities with what blocks each, and the current boundary that none of it may be read as built |
+| 12 | [2026-08-11 enterprise modernization audit](reviews/2026-08-11-enterprise-modernization-audit.md) | Read-only 20-section evidence: 47 issues, 29 capability decisions, 38 Roadmap items, limits and official sources; not implementation authority |
 
 ## 2. Decisions and approval packets
 
@@ -53,21 +49,21 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Phase 1 decision register](product/phase-1-decision-register.md) — the live status of every decision
 - [商務交付政策封板（2026-09-29）](product/2026-09-29-business-delivery-policy-decisions.md) — `BD-POLICY-2026-09-29`：業主對匯出、保存刪除、月用量、驗收尾款、還原演練、終止返還及測試期天數的回答；只適用 C1 合成環境，production 仍需專業審閱與另行授權
 - [商務交付政策對齊外部合約（2026-11-24）](product/2026-11-24-business-delivery-policy-contract-alignment.md) — `BD-POLICY-2026-11-24`：A-10 六項對齊結果；尾款 25,000 元、維護費自正式上線日起算、試用與調整期各 30 天；取代 09-29 版的對應項目
-- [Luna local authorized playbook](product/luna-local-authorized-playbook.md) — Luna starts here; `GROK_RESTS` / `LUNA_SOLE_EXECUTOR`. Not production authority
-- [Luna remaining-work map](product/luna-local-project-completion-master-plan.md) — Phases 0 and A–L for Luna after playbook Card 8 PASS. Not production authority
-- [Current execution and approval plan](product/current-execution-and-approval-plan.md) — human approval-packet checklist; for delivery sequencing use the [RC plan](plans/2026-11-08-phase1-rc-delivery-plan.md)
+- [Luna local authorized playbook](product/luna-local-authorized-playbook.md) — 歷史執行入口（2026-09-12 筆電 Luna 卡）；不指揮新工作，現行入口見本頁 §1。Not production authority
+- [Luna remaining-work map](product/luna-local-project-completion-master-plan.md) — 歷史執行地圖（2026-09-12）；只有 §8 身分／憑證規則仍由 C1／C2～C6 local execution packet 引用，其餘不指揮新工作。Not production authority
+- [Current execution and approval plan](product/current-execution-and-approval-plan.md) — human approval-packet checklist
 - [2026-07-27 owner request batch](product/2026-07-27-owner-request-batch.md) — the 19 owner requests of 2026-07-27 turned into scoped items, the decisions already taken, the paper intake form they map onto, and a batched execution sheet
-- [Full-project master plan (2026-07-31)](product/full-project-master-plan-2026-07-31.md) — historical technical-strategy and open-work baseline; current delivery sequencing is in the [RC plan](plans/2026-11-08-phase1-rc-delivery-plan.md)
+- [Full-project master plan (2026-07-31)](product/full-project-master-plan-2026-07-31.md) — historical technical-strategy and open-work baseline
 - [Full-project execution book (2026-07-31)](product/full-project-execution-book-2026-07-31.md) — historical status board and execution path; it is not the current delivery ledger
 - [Consolidated owner-request index (2026-07-31)](product/owner-requests-consolidated-2026-07-31.md) — every owner request from the 2026-07-26～28 desktop notes numbered OR-01…OR-69 with its current state, the four contradictions still needing an owner answer, and the decision blocking each unbuilt item
 - [Surgery, follow-up, payment and settlement expansion plan (2026-07-28)](product/2026-07-28-surgery-follow-up-expansion-plan.md) — plan-only normalization of the owner-provided surgery workflow into a separate Expansion S track, including Calendar inbound review, clinical/financial data boundaries and D-014～D-016
 - [Stage 2 identity and cloud change plan (2026-07-28)](architecture/stage-2-identity-and-cloud-change-plan-2026-07-28.md) — plan-only translation of approved D-006/D-010 values into reviewable identity, MFA, session, revocation, delegation-code and isolated-staging slices
-- [第一階段 RC 交付計畫（2026-11-08）](plans/2026-11-08-phase1-rc-delivery-plan.md) — PLAN-ONLY／現行唯一計畫入口與進度台帳：11/30 目標為上線候選版（RC），含 CP-10 歸屬、待決期限、時程與 59 包總表；不是核准或證據。
-- [C2～C6 RC 部署申請草稿（2026-11-15）](plans/2026-11-15-c2-c6-rc-deployment-requests.md) — DRAFT／逐片申請，不是核准；每片部署前負責人逐片同意
+- [第一階段 RC 交付計畫（2026-11-08）](plans/2026-11-08-phase1-rc-delivery-plan.md) — PLAN-ONLY／進度台帳（交付定義與 RC 條件現況見登記簿 `PHASE1-SCOPE-2026-11-30`），含 CP-10 歸屬、待決期限、時程與 59 包總表；不是核准或證據。
+- [C2～C6 RC 部署申請草稿（2026-11-15）](plans/2026-11-15-c2-c6-rc-deployment-requests.md) — 草稿（歷史）：狀態停在 2026-11-20 盤點；不是核准
 - [11/18 C1 窗口計畫：補齊 C2～C5 並做 C6（2026-11-18）](plans/2026-11-18-c2-c6-window-plan.md) — 已於 11/18 執行，見[窗口報告](reviews/2026-11-18-c1-window-c2-c6.md)
-- [11/21 C1 窗口計畫：重建映像、C6 同步與衝突重測、#532～#535 驗證與 Gate 2 規劃（2026-11-21）](plans/2026-11-21-c1-window-plan.md) — PLAN-ONLY／待負責人核准：11/21 晚上開窗計畫（含映像重建、`c1-internal-test-run`／`c1-foundation`／C5 備份 plan 清單與 Gate 2 50 次正常收斂規劃）；不授權任何雲端操作
+- [11/21 C1 窗口計畫：重建映像、C6 同步與衝突重測、#532～#535 驗證與 Gate 2 規劃（2026-11-21）](plans/2026-11-21-c1-window-plan.md) — 已於 11/21～11/22 執行（部分延後），見[讀回](reviews/2026-11-21-c1-window-readback.md)；不授權任何雲端操作
 - [11/26 凍結準備：CP-08 凍結回歸執行計畫與 CP-10 A-10 商務差異選擇表（2026-11-26）](plans/2026-11-26-freeze-cp08-cp10-readiness.md) — PLAN-ONLY／待負責人核准：11/26 凍結版 CP-08 四階段回歸分工與時程（完整核對 88 個矩陣 ID）及去識別 CP-10 A-10 逐條選擇表；不是核准、不是證據、不覆寫既有政策
-- [2026-11-16 RC 雲端窗口執行單](runbooks/2026-11-16-rc-window-runsheet.md) — DRAFT／執行前清單：RC-05、RC-07、INGRESS、RC-06；不授權雲端操作
+- [2026-11-16 RC 雲端窗口執行單](runbooks/2026-11-16-rc-window-runsheet.md) — 已於 11/16 執行（部分完成）；不授權雲端操作
 - [第一階段 RC 細部包（2026-11-08）](plans/2026-11-08-phase1-rc-packets.md) — PLAN-ONLY：70 包（manifest 59＋RC-01～RC-11）逐包作法與 254 個 finding 對照。
 - [RC-11 治理分工與每週讀回](plans/2026-11-09-rc11-governance-review.md) — 待負責人審閱的角色分工提案與每週檢查清單；不授權部署或雲端操作。
 - [E3-07 共用停寫來源候選（2026-11-02）](plans/2026-11-02-sol-maintenance-source-control.md) — SOURCE-ONLY：共用到期 reader、unknown-default 拒絕、API／worker／排程准入及在途 callback 計數；不建 store、不接 provider，計數不是全域零寫入或還原授權。
@@ -96,11 +92,11 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [現有專案驗收矩陣（2026-09-22）](plans/2026-09-22-current-project-acceptance-matrix.md) — 88 項分層證據、原 F-01～14 對帳與技術／現有專案／production 的獨立 gate，不以 CI 代替現場或人證。
 - [PR 全歷史與目前有效性（2026-09-22）](plans/2026-09-22-current-project-pr-history.md) — #1～161 狀態與 #112～161 current-path 判讀；#122 已合併，舊 evidence 不自動升級。
 
-- [GPT-6 Luna 逐步執行計畫（2026-09-30）](plans/2026-09-30-luna-execution-plan.md) — L1 封存刪除、L2 日曆新格式、L3 工作臺商務分頁與重新登入、L4 還原驗證工具、L5 合作終止、L6 批次部署清單、L7 回歸／手冊／驗收；每包寫明檔案、規則、測試與停止條件
-- [2026-10-05 外部稽核後續逐步計畫](plans/2026-10-05-audit-followup-luna-plan.md) — 歷史執行入口；保留 244 項稽核對照。現行交付順序見 [RC 計畫](plans/2026-11-08-phase1-rc-delivery-plan.md)。
+- [GPT-6 Luna 逐步執行計畫（2026-09-30）](plans/2026-09-30-luna-execution-plan.md) — L1 封存刪除、L2 日曆新格式、L3 工作臺商務分頁與重新登入、L4 還原驗證工具、L5 合作終止、L6 批次部署清單、L7 回歸／手冊／驗收；每包寫明檔案、規則、測試與停止條件；歷史執行入口，不指揮新工作。
+- [2026-10-05 外部稽核後續逐步計畫](plans/2026-10-05-audit-followup-luna-plan.md) — 歷史執行入口；保留 244 項稽核對照。
 - [2026-10-05 稽核漏網複核與 Sol／Luna 執行圖補充計畫](plans/2026-10-05-audit-gap-sol-luna-execution-plan.md) — 歷史執行入口；保留增量複核與候選脈絡，不授權修復、merge 或雲端操作。
 - [SOL-00 current-evidence closeout](plans/2026-10-06-sol00-safe-manifest-closeout-plan.md) — CLOSED_PENDING_PROTECTED_MERGE：254唯一primary，31 provenance永久closed-with-gap／historical claims未驗；40原Sol與全部舊rows保留，3 Luna-ready／cap2／parent不並行；只docs，不施工。
-- [2026-10-18 Sol／Luna 一路跑完：設定與提示詞](plans/2026-10-18-sol-luna-autorun-prompts.md) — 歷史執行入口；設定與提示詞保留當時脈絡，現行交付順序見 [RC 計畫](plans/2026-11-08-phase1-rc-delivery-plan.md)。不授權 merge／部署。
+- [2026-10-18 Sol／Luna 一路跑完：設定與提示詞](plans/2026-10-18-sol-luna-autorun-prompts.md) — 歷史執行入口；設定與提示詞保留當時脈絡。不授權 merge／部署。
 - [Sol v2 外部驗收測試單（2026-10-25）](plans/2026-10-25-external-acceptance-runsheet.md) — PLAN-ONLY／NOT_RUN：INGRESS、NOTIFICATION、MAINTENANCE、LEASE、SECRETS 的逐項人工操作、反例、停止／回復與安全證據；附不含 secret 的 publisher／topic／subscription 來源清單及未審定隱私草稿，不授權任何實測或部署。
 - [SOL-CALENDAR-LEASE 嚴格零派送協調設計（2026-10-22）](plans/2026-10-22-sol-calendar-lease-coordination.md) — design-proposed：D-05／D-12 保留零派送承諾；排空後生效、未知狀態停止的 admission 邊界待核，既有一次窗口與文件 CI 不是 provider 證據。
 - [SOL-00 逐 ID 安全摘要索引](plans/2026-10-06-sol00-finding-manifest.md) — 244 原列與 NEW 去重／精確 blocker 表；不將 source 閱讀當 runtime 驗證。
@@ -162,7 +158,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Test-only operations UI guide](design/test-only-operations-ui.md) — safety, accessibility and layout rules for the browser harness
 - [Boutique Clinical Command (2026-07-25)](design/boutique-clinical-command-2026-07-25.md) — the approved visual direction, the six-stage sequence, what is done, and the rules a new implementer must follow
 - [Clinic website and booking integration (2026-07-27)](design/clinic-site-integration-2026-07-27.md) — clinic/doctor/nasal-function route scope, visual bridge to `/booking`, medical-content boundary and implementation structure
-- [Clinic homepage restructure and SEO handoff (2026-08-10)](reviews/2026-08-10-clinic-homepage-restructure.md) — current nasal-function/snoring homepage structure, official content sources, accessibility decisions, metadata/JSON-LD ownership and the explicit conditions that keep preview indexing disabled
+- [Clinic homepage restructure and SEO handoff (2026-08-10)](reviews/2026-08-10-clinic-homepage-restructure.md) — retired (register 2026-11-28) nasal-function/snoring homepage structure, official content sources, accessibility decisions, metadata/JSON-LD ownership and the explicit conditions that keep preview indexing disabled
 - [介面規則書 (UI/UX rules)](design/ui-ux-rules.md) — **binding** rules on buttons versus links, clickable affordance, target size, label wrapping and when layouts may stack, each with its authority and the test that enforces it
 - [第一階段 Booking MVP 施工日誌與決策清冊](implementation/phase-1-booking-mvp-execution-log.md) — canonical ledger and step-by-step records for Phase 1 Booking MVP convergence (BOOK-MVP-001～009)
 - [VERIFIED STAGING 施工計畫 v1.3（FROZEN）](plans/verified-staging-execution-plan-v1.3-frozen.md) — execution context only：最短合法路徑到 VERIFIED STAGING 的雙線任務契約；repository authority／Decision Register／Governance 高於本計畫；不產生核准或部署授權
@@ -170,9 +166,9 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Phase 1 completion packets（2026-09-17）](plans/2026-09-17-phase1-completion-packets.md) — plan-only：以 #139 merged main 為起點的 P1-00～P1-09 critical path、共用 context capsule、CHAIN_STATE 與嚴格 completion matrix；不授權施工、merge、cloud 或 human actions
 - [Agent 工具導入評估與計畫（2026-09-14）](plans/2026-09-14-agent-tooling-adoption.md) — 多 agent（Claude Code／Codex／Cursor／Grok／Kimi／Luna）省 token 工具的日期化評估：原版 repo 與 fork 查證、本 repo 的 gate 影響、guard `rtk` 前綴繞過修正（T-00）與導入順序；不授權安裝
 - [Booking web vendor evaluation package](integration/booking-web-vendor-evaluation.md) — dated C6 vendor handoff. **2026-09-15 current-vs-stale banner:** Widget+API remains current; `/reservations/` as this-stage delivery, localStorage SoT, identity-document lookup, and expired C6 URL are stale. Live Canon is signed WP-B / `IP-001-SCOPE-2026-09-15`
-- [Booking frontend payload report](integration/booking-frontend-payload-report.md) — authoritative GitHub-build gzip payload, resource counts, budgets, content hashing and cache behavior for `/booking`, `/clinic` and the staff workbench
+- [Booking frontend payload report](integration/booking-frontend-payload-report.md) — 2026-08-22 exact-C4 GitHub-build gzip payload, resource counts, budgets, content hashing and cache behavior for `/booking`, `/clinic` and the staff workbench
 - [CAL-PILOT-001 Google Calendar controlled-pilot readiness](integration/google-calendar-pilot-readiness.md) — historical real-data readiness boundary; the 2026-08-29 banner separates it from the approved synthetic-only 30-day implementation
-- [2026-08-23 C6 owner acceptance](reviews/2026-08-23-booking-final-c6-owner-acceptance.md) — **the current handoff**: exact-C6 preview/expiry, what happened to the rejected C5 candidate, what changed since C4, booking/workbench acceptance sequence, vendor boundary, no-Calendar/no-real-data state and three items awaiting an owner decision
+- [2026-08-23 C6 owner acceptance](reviews/2026-08-23-booking-final-c6-owner-acceptance.md) — dated 2026-08-23 handoff, kept as history: exact-C6 preview/expiry, what happened to the rejected C5 candidate, what changed since C4, booking/workbench acceptance sequence, vendor boundary, no-Calendar/no-real-data state and three items awaiting an owner decision
 - [2026-08-23 C6 synthetic preview deployment](reviews/2026-08-23-booking-final-c6-synthetic-preview-deployment.md) — exact C6/authority CI, release/version/expiry, why C5 was deployed then rejected with measured evidence, the unchanged channel URL, local environment findings, 474/474 online verification and Hosting-only rollback evidence
 - [2026-08-22 C4 owner acceptance](reviews/2026-08-22-booking-final-c4-owner-acceptance.md) — superseded by C6 and kept unchanged as historical exact-C4 evidence
 - [2026-08-22 C4 synthetic preview deployment](reviews/2026-08-22-booking-final-c4-synthetic-preview-deployment.md) — superseded by C6 and kept unchanged as historical exact-C4 deployment evidence
@@ -198,7 +194,6 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 ## 5. Operations
 
 - [管理者操作手冊（繁體中文，source-readiness draft）](runbooks/manager-operations-manual.md) — merged L3 UI 的操作標籤與 fresh reauth 邊界；C1 runtime、盲走、CP-08 captures 與 owner acceptance 仍待完成
-- [Luna 開發環境與額度使用流程](runbooks/luna-development-environment.md) — 固定工具、明確依賴安裝、cache／網路準備；已從官方 GitHub 查證 Luna 定位並試派有界文件工作。
 - [Stage E operational runbook](runbooks/stage-e-operational.md) — API outage, booking write, Firestore, Calendar 410/watch, dead-letter, backup verbs, auth, rate-limit, IAM, rollback, isolated preview; not apply
 - [CAL-PILOT synthetic fault observations](runbooks/calendar-pilot-synthetic-fault-observations.md) — unexecuted 50-trial observation protocol and offline sanitized-evidence checker; no authority to operate real services
 - [Public mirror sync runbook](runbooks/public-mirror-sync.md) — what the mirror actually is, the transform each file class needs, the patterns the public gate rejects outright, the default disposition table and the stop conditions; read this before touching the public repository
@@ -325,11 +320,11 @@ Newest first. Each entry is dated evidence, not a plan.
 | 2026-08-30 | [CAL-PILOT 30 天 synthetic-only 部署紀錄](reviews/2026-08-30-cal-pilot-30-day-deployment.md) | Exact authority, candidate commit, immutable image digests, Cloud Run revisions, Scheduler／Identity／Firestore／Hosting state, 30-day kill switch, NT$30 alerts, first sync (1 valid pending block and 29 invalid-format candidates), browser leak checks, the post-click Firebase Auth CSP repair proven through the Google account chooser, and honest first-release safe-stop evidence. Production and real personal／clinical data remain unapproved |
 | 2026-08-23 | [Booking C6 交付與資安草稿交接紀錄](reviews/2026-08-23-booking-c6-delivery-and-security-draft-handoff.md) | Stage handoff for the PR #24 closeout: the eight-commit drift audit after C4, the rejected C5 candidate and the mobile success-screen defect proven by negative control, exact C6 `3a01e07` at 11/11 with 474/474 preview verification, the 21-item technical/security draft, and the corrected 2026-08-16 attribution. Records six local environment traps, seven unhandled items including the untouched staging live channel and the broad `auth/calendar` scope, and two residual risks needing a named signature. Stage position unchanged |
 | 2026-08-23 | [Booking final C6 synthetic preview deployment](reviews/2026-08-23-booking-final-c6-synthetic-preview-deployment.md) | Exact C6 `3a01e07` passed same-SHA 11/11 CI, was deployed only to the expiring `synthetic-review` Hosting channel as release `1787463112831000` / version `7476ea2e8cd6419b`, and passed 474/474 online checks with an evidence commit equal to C6. Also records why candidate C5 `a9c5256` was deployed and then rejected before acceptance, that the channel URL string is unchanged across C4/C5/C6, and the live-channel/freeze/check-run observations left for owner decision |
-| 2026-08-23 | [Booking final C6 owner acceptance](reviews/2026-08-23-booking-final-c6-owner-acceptance.md) | Current owner handoff for exact C6: the rejected C5 candidate explained in plain language, the five patient-visible changes since the C4 preview including the restored mobile success header, 60-day command boundary, compact Step 3 with the clinic contact section, strict `>20 minutes` self-cancel, open-day/exception calendar, preserved Case, frozen Payroll, `/booking`-only vendor scope and CAL-PILOT-001 stopped state |
+| 2026-08-23 | [Booking final C6 owner acceptance](reviews/2026-08-23-booking-final-c6-owner-acceptance.md) | Owner handoff for exact C6: the rejected C5 candidate explained in plain language, the five patient-visible changes since the C4 preview including the restored mobile success header, 60-day command boundary, compact Step 3 with the clinic contact section, strict `>20 minutes` self-cancel, open-day/exception calendar, preserved Case, frozen Payroll, `/booking`-only vendor scope and CAL-PILOT-001 stopped state |
 | 2026-09-29 | [CP-01 UI visual reference set](reviews/ui-visual-cp01-2026-09-29.md) | Seventeen warm-theme reference PNGs and manifest retaken after CP-01. Step 3 shows birth month/day only and 本國／外國 with no ID/source fields; the fallback scenario uses the same-day 10:00 cutoff. The capture spec was repaired for the `/staff` front door and the new cutoff, and now allows only the documented CAL-PILOT probe 404, counted in the manifest |
 | 2026-08-23 | [C6 final runtime visual evidence](reviews/ui-visual-c6-2026-08-23.md) | Seventeen warm-theme reference PNGs and a hash-bound manifest captured on exact C6. Adds the required mobile success scenario, whose helper asserts `data-booking-flow-step` is `result`, the header is visible and 查詢／取消預約 is reachable before the screenshot is taken — the state the rejected C5 runtime could not reach at all. Console counts are zero in every scenario; C4 and C3 evidence remain unchanged |
 | 2026-08-22 | [Booking final C4 synthetic preview deployment](reviews/2026-08-22-booking-final-c4-synthetic-preview-deployment.md) | Exact C4 `b3bc477` passed same-SHA 11/11 CI, deployed only to the expiring `synthetic-review` Hosting channel as release `1787386261863000` / version `11f4ad12b13c1512`, and passed 474/474 online checks. Exact authority, dependency/build boundary, expiry, warning, rollback and no-live/no-backend/no-Calendar/no-real-data limits are recorded |
-| 2026-08-22 | [Booking final C4 owner acceptance](reviews/2026-08-22-booking-final-c4-owner-acceptance.md) | Current owner handoff for exact C4 records Step-1-only hero, 60-day command boundary, month/period selection, compact Step 3, full cancellation contacts, open-day/exception calendar, preserved Case, frozen Payroll, `/booking`-only vendor scope and CAL-PILOT-001's stopped state |
+| 2026-08-22 | [Booking final C4 owner acceptance](reviews/2026-08-22-booking-final-c4-owner-acceptance.md) | Owner handoff for exact C4 records Step-1-only hero, 60-day command boundary, month/period selection, compact Step 3, full cancellation contacts, open-day/exception calendar, preserved Case, frozen Payroll, `/booking`-only vendor scope and CAL-PILOT-001's stopped state |
 | 2026-08-22 | [C4 final owner-correction visual evidence](reviews/ui-visual-c4-2026-08-22.md) | Sixteen separately named warm-theme reference PNGs and a hash-bound manifest cover compact booking Steps 1–3, month navigation, 上午／中午／晚間 grouping, full phone/social cancellation fallback, normal/exception open-day calendars, actual appointments, desktop/mobile Case and the privacy dialog. All console counts are zero, manual clipping/overflow/hierarchy inspection passed, and C3 evidence remains unchanged |
 | 2026-08-22 | [Booking MVP final UI synthetic preview deployment](reviews/2026-08-22-booking-mvp-final-ui-synthetic-preview-deployment.md) | Historical C3 deployment: exact `d9b6965`, release `1787375393029000` / version `58e6d865767e79cf`, and its then-current 474/474 online evidence; superseded by C4 and retained unchanged |
 | 2026-08-22 | [Booking MVP final UI owner acceptance](reviews/2026-08-22-booking-mvp-final-ui-owner-acceptance.md) | Historical exact-C3 owner handoff, superseded by the C4 acceptance document and retained unchanged |
@@ -389,3 +384,4 @@ Kept for history. Do not use as a basis for work.
 
 - [Open product decisions](product/open-decisions.md) — superseded for active tracking by the [decision register](product/phase-1-decision-register.md)
 - [Zero-cost proposal](archive/clinic-zerocost-proposal.md) — the Firebase Spark / Vercel Hobby / Apps Script proposal, superseded by the enterprise project plan. Kept verbatim for history; its data handling does not meet the current privacy baseline.
+- [Luna 開發環境與額度使用流程（2026-09-30）](runbooks/luna-development-environment.md) — 2026-09-30 Luna 環境紀錄；環境準備見根目錄 README.md「Commands」，版本以 package.json engines 為準，協作程序見 CLAUDE.md

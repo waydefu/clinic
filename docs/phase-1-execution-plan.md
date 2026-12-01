@@ -1,28 +1,9 @@
 # Phase 1 Execution Plan
 
-**2026-09-28 current overlay:** P1-09 is CLOSED on the isolated synthetic C1
-environment — see the [P1-09 closeout record](reviews/2026-09-28-p1-09-closeout.md).
-The C1 internal-test booking gate was closed early at the owner's direction.
-Closure grants no production, live Hosting, real-data or D-series approval;
-the next current-project step is the owner booking-data change.
-
-**2026-09-22 overlay (dated):** C1 now has a real isolated API and outbox;
-the older “until that API exists” statement below is dated, not the current blocker.
-P1-09 remains NOT_CLOSED; source through #161 is not yet the deployed `4f31b00…` runtime.
-The [current-project master plan](plans/2026-09-22-current-project-acceptance-master-plan.md)
-separates P1-09 closure from later owner booking-data changes, BD runtime, Google restore,
-regression, Drive document reconciliation, and owner acceptance. AWS and the public website
-follow current-project acceptance. This does not renew cloud authority, alter D-series
-production status, or silently add later Business Delivery work to P1-09.
+**2026-12-01 overlay:** Current Phase 1 scope and the 12/10 delivery definition: [decision register](product/phase-1-decision-register.md) `PHASE1-SCOPE-2026-11-30` and `PHASE1-CALENDAR-DELIVERY-2026-12-01`. The browser-local preview wording under Objective and Permitted work is pre-2026-09 history, not current delivery.
 
 Status: Active  
 Started: 2026-07-20  
-**2026-09-15 live overlay:** internal-preproduction owner-visible delivery is
-Booking Page + Staff Workbench against a real isolated API (signed WP-B /
-`IP-001-SCOPE-2026-09-15`). Public marketing site remains vendor-leased and
-deferred. `INTERNAL_PREPRODUCTION_COMPLETE = FAIL` until that API exists on
-C1. This file's older “browser-local preview only” sentences are **stale as
-current delivery**, not deleted.
 
 Scope: Synthetic-only design and preparation. An explicitly authorised static
 Firebase Hosting preview is permitted. Production data, general cloud backends,
@@ -87,8 +68,7 @@ D-series decision changed status.
   deployment action are explicitly approved.
 - Maintain the
   [Expansion S plan](product/2026-07-28-surgery-follow-up-expansion-plan.md)
-  as requirements/decision work only. Do not add surgery, clinical, money or
-  Calendar-inbound routes before D-014～D-016 and their mapped existing gates.
+  as requirements/decision work only. Do not add surgery, clinical or money routes before D-014／D-015 and their mapped existing gates. Calendar inbound: C1 Phase 1 per register `PHASE1-CALENDAR-DELIVERY-2026-12-01`; production stays gated by D-009／D-016.
 - Deploy the documented static synthetic site to the expiring
   `synthetic-review` channel of `beauessence-clinic-staging`; it must use only
   browser-local synthetic state and follow the online-preview runbook.
@@ -99,7 +79,7 @@ D-series decision changed status.
 - Enable any cloud Firebase backend, Authentication, Calendar, LINE, Meta,
   email or NAS, except (1) the static Hosting preview recorded in the AGENTS.md
   Safety Floor and (2) the Decision Register's CAL-PILOT synthetic-only
-  sub-scope. Neither exception is production, real data, or Stage 2 authority.
+  sub-scope. Neither exception is production, real data, or Stage 2 authority. Isolated C1 internal-test work follows the AGENTS.md Safety Floor “Internal test (IP-001)” section.
 - Deploy the Firebase Hosting live channel or enter real data in the preview.
 - Relax Firestore deny-by-default Rules or add a direct client path.
 - Treat the privacy-policy draft as published or infer an unresolved policy.

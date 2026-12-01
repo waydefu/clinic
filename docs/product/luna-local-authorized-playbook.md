@@ -1,6 +1,6 @@
 # Luna local authorized playbook
 
-**Type:** current local execution card. Not a production grant.
+**Type:** 歷史執行入口（2026-09-12 筆電 Luna 卡）；執行者指派以 [decision register](phase-1-decision-register.md) 為準。Not a production grant.
 **Audience:** GPT-5.6 Luna on the owner’s laptop. Read **this file only**
 until Card 8 PASSes.
 **Authority id:** `LUNA_SOLE_EXECUTOR` / `GROK_RESTS` (2026-09-12).

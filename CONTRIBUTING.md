@@ -49,8 +49,10 @@ sanitized candidate，再套用到公開 repository 的 fresh clone。
   review／交付文件、部署識別碼、私有網址、log、credential、個資或擬真的
   身分欄位。
 - 每次更新都必須重新檢查候選 diff、tracked files、完整 public Git
-  objects/refs、secret、個資與內部識別碼；並通過 build、test、dependency
-  audit、Gitleaks、TruffleHog、fresh-clone 與 public PR required checks。
+  objects/refs、secret、個資與內部識別碼；並通過公開 repository 的
+  tracked-secret 與 public-safety 檢查、format／build／lint／test、production
+  與完整 dependency audit、Gitleaks、TruffleHog、第二次 fresh-clone 驗證與
+  public PR required checks。
 - 公開 mirror 不是 production release，也不改變 Phase、D-series 或部署／
   真實資料權限。公開可見不代表授予開源授權。
 
