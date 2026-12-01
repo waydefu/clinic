@@ -67,6 +67,14 @@ test('工作臺首次載入不下載患者自助管理模組', async ({ page }) 
 
 // 階段 4：首頁從「功能目錄」改成「情境式指揮中心」。這一組驗的是三條原則本身
 // ——零筆不出現、依急迫性排序、全部清空時保持安靜——而不是某一張卡片的文案。
+// Every createBooking submit and other below-the-fold click in this file can
+// hit the same WebKit race: a retry's element.scrollIntoView() is animated by
+// `html { scroll-behavior: smooth }` and mouseup misses the button, so the form
+// never submits. Reduced motion makes that scroll instant (styles.css).
+test.beforeEach(async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+});
+
 test.describe('營運首頁指揮中心', () => {
   test('沒有待辦時保持安靜，不顯示一排零', async ({ page }) => {
     await login(page);
@@ -504,14 +512,6 @@ test.describe('櫃台快捷鍵', () => {
 });
 
 test.describe('批次選取與批次操作', () => {
-  // createBooking's submit click can hit the same WebKit race as the schedule
-  // publish test: a retry's element.scrollIntoView() is animated by
-  // `html { scroll-behavior: smooth }` and mouseup misses the button.
-  // Reduced motion makes that scroll instant (styles.css).
-  test.beforeEach(async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: 'reduce' });
-  });
-
   test('全選在表格外、每列名稱各不相同、狀態不符時停用', async ({ page }) => {
     await login(page);
     await createBooking(page);
