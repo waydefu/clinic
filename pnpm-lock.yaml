@@ -35,6 +35,7 @@ overrides:
   proxy-addr@^2: 2.0.8
   source-map-js@^1: 1.2.2
   compression@^1: 1.8.2
+  cross-spawn@^7: 7.1.2
   rimraf@5.0.10>glob: 14.0.6
   glob@14.0.6>minimatch: 11.0.5
   minimatch@11.0.5>brace-expansion: 5.0.12
@@ -1731,8 +1732,8 @@ packages:
     engines: {node: '>=10.14', npm: '>=6', yarn: '>=1'}
     hasBin: true
 
-  cross-spawn@7.0.6:
-    resolution: {integrity: sha512-uV2QOWP2nWzsy2aMp8aRibhi9dlzF5Hgh5SHaB9OiTGEyDTiJJyx0uy51QXdyWbtAHNua4XJzUKca3OzKUd3vA==}
+  cross-spawn@7.1.2:
+    resolution: {integrity: sha512-8BPK2r+sKWC8sDinRwLwrFMq2lXTBBwzYYEB9LiCznfMurOi4FOvQflq3XOLGG+HPdMSVpe+k/s96+AtDEOgPg==}
     engines: {node: '>= 8'}
 
   crypto-random-string@2.0.0:
@@ -4656,7 +4657,7 @@ snapshots:
       ajv-formats: 3.0.1(ajv@8.20.0)
       content-type: 1.0.5
       cors: 2.8.6
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       eventsource: 3.0.7
       eventsource-parser: 3.1.0
       express: 5.2.1
@@ -5487,9 +5488,9 @@ snapshots:
 
   cross-env@7.0.3:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
 
-  cross-spawn@7.0.6:
+  cross-spawn@7.1.2:
     dependencies:
       path-key: 3.1.1
       shebang-command: 2.0.0
@@ -5657,7 +5658,7 @@ snapshots:
       '@humanwhocodes/retry': 0.4.3
       '@types/estree': 1.0.9
       ajv: 6.15.0
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       debug: 4.4.3
       escape-string-regexp: 4.0.0
       eslint-scope: 9.1.2
@@ -6015,7 +6016,7 @@ snapshots:
       configstore: 5.0.1
       cors: 2.8.6
       cross-env: 7.0.3
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       csv-parse: 7.0.3
       exegesis: 4.3.0
       exegesis-express: 4.0.0
@@ -6117,7 +6118,7 @@ snapshots:
 
   foreground-child@3.3.1:
     dependencies:
-      cross-spawn: 7.0.6
+      cross-spawn: 7.1.2
       signal-exit: 4.1.0
 
   form-data@2.5.6:
