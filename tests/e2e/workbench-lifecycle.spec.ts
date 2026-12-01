@@ -504,6 +504,14 @@ test.describe('櫃台快捷鍵', () => {
 });
 
 test.describe('批次選取與批次操作', () => {
+  // createBooking's submit click can hit the same WebKit race as the schedule
+  // publish test: a retry's element.scrollIntoView() is animated by
+  // `html { scroll-behavior: smooth }` and mouseup misses the button.
+  // Reduced motion makes that scroll instant (styles.css).
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+  });
+
   test('全選在表格外、每列名稱各不相同、狀態不符時停用', async ({ page }) => {
     await login(page);
     await createBooking(page);
