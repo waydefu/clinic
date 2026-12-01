@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { SERVICE_LABELS } from '@beauessence/domain';
+import { SERVICE_LABELS, STAFF_NOTE_TAG_LABELS } from '@beauessence/domain';
 
 import {
   ApiClientError,
@@ -13,6 +13,7 @@ import {
   renderAppointments
 } from '../public/modules/admin-view.js';
 import {
+  BOOKING_NOTE_TAGS,
   DEFAULT_BLOCKED_TIMES,
   WORKBENCH_PROCEDURES
 } from '../public/modules/constants.js';
@@ -387,6 +388,12 @@ describe('mapInternalTestBookingRequest', () => {
   it('keeps the export labels identical to the workbench procedure list', () => {
     for (const { id, label } of WORKBENCH_PROCEDURES)
       expect(SERVICE_LABELS[id]).toBe(label);
+  });
+
+  it('keeps the export counter-note labels identical to the workbench tags', () => {
+    expect(STAFF_NOTE_TAG_LABELS).toEqual(
+      Object.fromEntries(BOOKING_NOTE_TAGS.map(({ id, label }) => [id, label]))
+    );
   });
 
   it('maps create, cancel, reschedule and return lookup', () => {

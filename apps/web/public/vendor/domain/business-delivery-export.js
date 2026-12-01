@@ -130,7 +130,9 @@ export const BUSINESS_EXPORT_COLUMNS = Object.freeze([
     Object.freeze({ field: 'bookingKind', label: '初診／回診' }),
     Object.freeze({ field: 'service', label: '服務' }),
     Object.freeze({ field: 'status', label: '狀態' }),
-    Object.freeze({ field: 'patientNote', label: '備註' })
+    Object.freeze({ field: 'patientNote', label: '患者備註' }),
+    // CSV-STAFF-NOTE-2026-12-01: the counter's operational note, C1 only.
+    Object.freeze({ field: 'staffNote', label: '櫃台備註' })
 ]);
 export const BUSINESS_EXPORT_FIELDS = Object.freeze(BUSINESS_EXPORT_COLUMNS.map((column) => column.field));
 /**
@@ -153,6 +155,26 @@ export function serviceLabel(itemId) {
     return Object.hasOwn(SERVICE_LABELS, itemId)
         ? (SERVICE_LABELS[itemId] ?? '其他項目')
         : '其他項目';
+}
+/**
+ * Counter note tags (STAFF-NOTE-2026-11-28) to display labels; a test keeps
+ * them identical to the workbench's `BOOKING_NOTE_TAGS`.
+ */
+export const STAFF_NOTE_TAG_LABELS = 
+/* @__PURE__ */ Object.freeze({
+    same_day: '當天到',
+    overseas: '國外客',
+    long_distance: '遠距離'
+});
+/** Tags first, then the free text; blank when the counter wrote nothing. */
+function staffNoteCell(tags, text) {
+    const tagText = (tags ?? [])
+        .map((tag) => Object.hasOwn(STAFF_NOTE_TAG_LABELS, tag)
+        ? (STAFF_NOTE_TAG_LABELS[tag] ?? '其他註記')
+        : '其他註記')
+        .join('、');
+    const parts = [tagText, (text ?? '').trim()].filter((part) => part !== '');
+    return parts.length === 0 ? null : parts.join('；');
 }
 const STATUS_LABELS = Object.freeze({
     confirmed: '已預約',
@@ -220,7 +242,8 @@ export function toBusinessExportRow(input) {
         status: input.status === undefined
             ? null
             : (STATUS_LABELS[input.status] ?? input.status),
-        patientNote: input.patientNote ?? null
+        patientNote: input.patientNote ?? null,
+        staffNote: staffNoteCell(input.noteTags, input.noteText)
     };
 }
 /**

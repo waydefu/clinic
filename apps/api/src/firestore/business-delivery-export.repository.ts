@@ -264,6 +264,11 @@ export class FirestoreBusinessExportRepository {
           : [];
         const status = stringField(data, 'status');
         const patientNote = stringField(data, 'patientNote');
+        const rawNoteTags: unknown = data['noteTags'];
+        const noteTags = Array.isArray(rawNoteTags)
+          ? rawNoteTags.filter((v): v is string => typeof v === 'string')
+          : [];
+        const noteText = stringField(data, 'noteText');
         return toBusinessExportRow({
           ...(name === undefined ? {} : { name }),
           ...(phoneDigits === undefined ? {} : { phoneDigits }),
@@ -274,7 +279,9 @@ export class FirestoreBusinessExportRepository {
           ...(itemId === undefined ? {} : { itemId }),
           ...(itemIds.length > 1 ? { itemIds } : {}),
           ...(status === undefined ? {} : { status }),
-          ...(patientNote === undefined ? {} : { patientNote })
+          ...(patientNote === undefined ? {} : { patientNote }),
+          ...(noteTags.length > 0 ? { noteTags } : {}),
+          ...(noteText === undefined ? {} : { noteText })
         });
       });
 

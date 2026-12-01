@@ -83,7 +83,9 @@ async function seed(): Promise<void> {
     itemId: 'service_snoring',
     status: 'confirmed',
     intakeNationality: 'domestic',
-    patientNote: '合成備註'
+    patientNote: '合成備註',
+    noteTags: ['same_day'],
+    noteText: '合成櫃台註記'
   });
   await appointments.doc('appointment_exp_in_2').set({
     patientId: 'patient_exp_2',
@@ -171,12 +173,12 @@ describe('export creation', () => {
     const file = await repository.download(job.exportId, ACTOR, NOW);
     const lines = file!.content.split('\r\n');
     expect(lines[0]).toBe(
-      '﻿姓名,電話,生日（月-日）,國籍,預約時間（台北）,初診／回診,服務,狀態,備註'
+      '﻿姓名,電話,生日（月-日）,國籍,預約時間（台北）,初診／回診,服務,狀態,患者備註,櫃台備註'
     );
     expect(lines[1]).toBe(
-      '合成患者甲,0912-000-001,05-20,本國,2030-10-02 12:00,初診,止鼾,已預約,合成備註'
+      '合成患者甲,0912-000-001,05-20,本國,2030-10-02 12:00,初診,止鼾,已預約,合成備註,當天到；合成櫃台註記'
     );
-    expect(lines[2]).toBe('合成患者乙,,,,2030-10-31 23:59,回診,醫美,已完成,');
+    expect(lines[2]).toBe('合成患者乙,,,,2030-10-31 23:59,回診,醫美,已完成,,');
     expect(lines).toHaveLength(4);
   });
 

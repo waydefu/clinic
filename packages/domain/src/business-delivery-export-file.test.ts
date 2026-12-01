@@ -18,7 +18,9 @@ const FULL = {
   bookingKind: 'initial',
   itemId: 'service_snoring',
   status: 'confirmed',
-  patientNote: '合成備註'
+  patientNote: '合成備註',
+  noteTags: ['same_day', 'overseas'],
+  noteText: '合成櫃台註記'
 };
 
 describe('BD-POLICY-2026-09-29 export limits', () => {
@@ -48,11 +50,12 @@ describe('BUSINESS_EXPORT_COLUMNS', () => {
       'bookingKind',
       'service',
       'status',
-      'patientNote'
+      'patientNote',
+      'staffNote'
     ]);
-    expect(BUSINESS_EXPORT_COLUMNS.map((column) => column.label)).toContain(
-      '備註'
-    );
+    expect(
+      BUSINESS_EXPORT_COLUMNS.map((column) => column.label).slice(-2)
+    ).toEqual(['患者備註', '櫃台備註']);
   });
 
   it('is a valid allowlist for the existing export planner', () => {
@@ -85,7 +88,8 @@ describe('toBusinessExportRow', () => {
       bookingKind: '初診',
       service: '止鼾',
       status: '已預約',
-      patientNote: '合成備註'
+      patientNote: '合成備註',
+      staffNote: '當天到、國外客；合成櫃台註記'
     });
   });
 
@@ -105,7 +109,8 @@ describe('toBusinessExportRow', () => {
       bookingKind: null,
       service: null,
       status: null,
-      patientNote: null
+      patientNote: null,
+      staffNote: null
     });
   });
 
@@ -125,10 +130,10 @@ describe('renderBusinessExportCsvFile', () => {
     const lines = csv.split('\r\n');
     expect(csv.startsWith('﻿')).toBe(true);
     expect(lines[0]).toBe(
-      '﻿姓名,電話,生日（月-日）,國籍,預約時間（台北）,初診／回診,服務,狀態,備註'
+      '﻿姓名,電話,生日（月-日）,國籍,預約時間（台北）,初診／回診,服務,狀態,患者備註,櫃台備註'
     );
     expect(lines[1]).toBe(
-      '合成患者甲,0912-000-001,05-20,本國,2030-01-02 12:00,初診,止鼾,已預約,合成備註'
+      '合成患者甲,0912-000-001,05-20,本國,2030-01-02 12:00,初診,止鼾,已預約,合成備註,當天到、國外客；合成櫃台註記'
     );
     expect(lines).toHaveLength(3);
     expect(lines[2]).toBe('');
@@ -207,5 +212,32 @@ describe('service labels in the export', () => {
         itemIds: ['procedure_septum', 'procedure_soft_palate', 'unknown_x']
       }).service
     ).toBe('鼻中膈彎曲、軟顎懸壅垂、其他項目');
+  });
+});
+
+describe('counter note in the export (CSV-STAFF-NOTE-2026-12-01)', () => {
+  const row = (noteTags?: readonly string[], noteText?: string) =>
+    toBusinessExportRow({
+      name: '合成患者丙',
+      ...(noteTags === undefined ? {} : { noteTags }),
+      ...(noteText === undefined ? {} : { noteText })
+    });
+
+  it('prints tags alone, text alone, or nothing', () => {
+    expect(row(['long_distance']).staffNote).toBe('遠距離');
+    expect(row([], '  合成註記  ').staffNote).toBe('合成註記');
+    expect(row([], '   ').staffNote).toBeNull();
+    expect(row().staffNote).toBeNull();
+  });
+
+  it('never prints a raw tag code', () => {
+    expect(row(['made_up_tag', 'constructor']).staffNote).toBe(
+      '其他註記、其他註記'
+    );
+  });
+
+  it('neutralises a formula-like counter note', () => {
+    const csv = renderBusinessExportCsvFile({ rows: [row([], '=1+1')] });
+    expect(csv).toContain(",'=1+1\r\n");
   });
 });
