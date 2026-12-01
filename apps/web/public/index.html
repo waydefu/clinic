@@ -11,6 +11,12 @@
     />
     <meta name="theme-color" content="#155c48" />
     <link rel="icon" href="/favicon.svg" type="image/svg+xml" />
+    <!-- 主畫面捷徑（PWA）：只有 manifest 與圖示，刻意不註冊 service worker，
+         員工資料不會存在裝置上。 -->
+    <link rel="manifest" href="/manifest.webmanifest" />
+    <link rel="apple-touch-icon" href="/pwa/apple-touch-icon.png" />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-title" content="一森渼工作臺" />
     <title>預約營運工作臺｜一森渼診所</title>
     <link rel="stylesheet" href="/styles.css" />
     <link rel="stylesheet" href="/workbench.css" />
