@@ -6,6 +6,7 @@ async function clearCalendarPilotClientAuthState(storage) {
 import { DEFAULT_BLOCKED_TIMES, WORKBENCH_PROCEDURES } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { validateSchedule } from './schedule-engine.js';
+import { overdueAppointments } from './case-management.js';
 import { applyOnlineStateLimits } from './online-panels.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
 
@@ -300,14 +301,20 @@ export function mapInternalTestBookingRequest(
     };
   }
   const step =
-    /^\/bookings\/([A-Za-z0-9_-]+)\/(complete|complete-without-card|arrive|no-show)$/.exec(
+    /^\/bookings\/([A-Za-z0-9_-]+)\/(complete|complete-without-card|arrive|no-show|correct-no-show)$/.exec(
       path
     );
   if (verb === 'POST' && step !== null) {
     return {
       url: `/v1/bookings/${step[1]}/${step[2]}`,
       method: 'POST',
-      body: { idempotencyKey: idempotencyKey() }
+      body: {
+        idempotencyKey: idempotencyKey(),
+        ...(step[2] === 'correct-no-show' && {
+          restoreTo: body.restoreTo,
+          reasonCode: body.reasonCode
+        })
+      }
     };
   }
   const notes = /^\/bookings\/([A-Za-z0-9_-]+)\/notes$/.exec(path);
@@ -512,7 +519,9 @@ const RECOVERABLE_BOOKING_TRANSITION =
 function isOccupancyWritePath(path) {
   return (
     path === '/bookings' ||
-    /\/bookings\/.+\/(cancel|reschedule|no-show|delete)$/.test(path)
+    /\/bookings\/.+\/(cancel|reschedule|no-show|delete|correct-no-show)$/.test(
+      path
+    )
   );
 }
 
@@ -982,6 +991,14 @@ export function createInternalTestBookingTransport({
         // 首頁待辦也以伺服器清單為準（本機 store 在線上模式沒有這些預約）。
         tasks: {
           ...withSchedule.tasks,
+          overdueArrivals: overdueAppointments({
+            appointments: listed.appointments.map((item) => ({
+              id: item.appointmentId,
+              startsAt: item.startsAt,
+              status: item.status
+            }))
+          }),
+          // Patient self-cancel (C-07) needs the backend to record who cancelled; pending owner decision.
           pendingFollowUps: listed.appointments
             .filter(
               (item) =>

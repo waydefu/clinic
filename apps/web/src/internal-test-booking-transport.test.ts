@@ -551,6 +551,21 @@ describe('mapInternalTestBookingRequest', () => {
     ).toBe('/v1/bookings/appointment_001/no-show');
     expect(
       mapInternalTestBookingRequest(
+        '/bookings/appointment_001/correct-no-show',
+        'POST',
+        { restoreTo: 'arrived', reasonCode: 'no_show_staff_error' }
+      )
+    ).toMatchObject({
+      url: '/v1/bookings/appointment_001/correct-no-show',
+      method: 'POST',
+      body: {
+        idempotencyKey: expect.stringMatching(/^idem_/),
+        restoreTo: 'arrived',
+        reasonCode: 'no_show_staff_error'
+      }
+    });
+    expect(
+      mapInternalTestBookingRequest(
         '/bookings/appointment_001/delete',
         'POST',
         {
@@ -1608,7 +1623,8 @@ describe('createInternalTestBookingTransport', () => {
     function stateWithListedNotes(
       notes: Array<string | undefined>,
       identityReviewValues: unknown[] = [],
-      patientBlocks: unknown[] = []
+      patientBlocks: unknown[] = [],
+      overrides: Array<Record<string, unknown> | undefined> = []
     ) {
       const local = vi.fn(() => Promise.resolve({ version: 8, slots: [] }));
       const fetchImpl = vi.fn((url) => {
@@ -1641,6 +1657,7 @@ describe('createInternalTestBookingTransport', () => {
                   startsAt: '2030-01-02T04:00:00.000Z',
                   endsAt: '2030-01-02T04:30:00.000Z',
                   bookingKind: 'initial',
+                  ...overrides[index],
                   slotId: `slot_20300102_120${index}`,
                   patientId: `patient_opaque_00${index + 1}`,
                   ...(patientNote === undefined ? {} : { patientNote }),
@@ -1683,6 +1700,21 @@ describe('createInternalTestBookingTransport', () => {
       expect(state.appointments[0].patientNote).toBe(SYNTHETIC_NOTE);
       expect(state.appointments[1]).not.toHaveProperty('patientNote');
       expect(state.appointments[2]).not.toHaveProperty('patientNote');
+    });
+
+    it('computes overdue tasks from the server list (C-07)', async () => {
+      const state: any = await stateWithListedNotes(
+        [undefined, undefined, undefined, undefined],
+        [],
+        [],
+        [
+          { startsAt: '2020-01-02T04:00:00.000Z' },
+          {},
+          {},
+          { startsAt: '2020-01-02T04:00:00.000Z', status: 'completed' }
+        ]
+      );
+      expect(state.tasks.overdueArrivals).toEqual(['appointment_api_001']);
     });
 
     it('turns the listed patient block into state.patients entries', async () => {
