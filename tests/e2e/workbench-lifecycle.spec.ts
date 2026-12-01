@@ -5,6 +5,7 @@ import {
   createBooking,
   finishVisit,
   login,
+  openDisclosure,
   markVisitArrived,
   seedAppointmentCopies,
   showAllAppointments,
@@ -232,6 +233,17 @@ test.describe('待處理狀態', () => {
       'polite'
     );
   });
+});
+
+test('C-05 員工代建預約畫面提醒口頭告知並提供隱私政策網址', async ({
+  page
+}) => {
+  await login(page);
+  await page.goto('/staff#appointments-section');
+  await openDisclosure(page, '#booking-workflow');
+  const note = page.locator('#booking-privacy-note');
+  await expect(note).toContainText('口頭告知');
+  await expect(note.locator('a')).toHaveAttribute('href', '/privacy');
 });
 
 test.describe('櫃台處理清單', () => {

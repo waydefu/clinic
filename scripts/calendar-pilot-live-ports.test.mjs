@@ -221,6 +221,7 @@ describe('calendar pilot live ports', () => {
     const ok = make();
     await (await ok.ports).triggerScan();
     expect(ok.commands.map((argv) => argv[2])).toEqual([
+      'describe',
       'resume',
       'run',
       'pause'
@@ -245,7 +246,19 @@ describe('calendar pilot live ports', () => {
       }
     });
     await expect((await failing.ports).triggerScan()).rejects.toThrow();
-    expect(verbs).toEqual(['resume', 'run', 'pause']);
+    expect(verbs).toEqual(['describe', 'resume', 'run', 'pause']);
+  });
+
+  it('does not pause a scheduler that is already ENABLED', async () => {
+    const verbs = [];
+    const enabled = make({
+      run: (argv) => {
+        verbs.push(argv[2]);
+        return Promise.resolve(argv[2] === 'describe' ? 'ENABLED\n' : '');
+      }
+    });
+    await (await enabled.ports).triggerScan();
+    expect(verbs).toEqual(['describe', 'run']);
   });
 });
 

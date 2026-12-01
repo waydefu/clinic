@@ -229,26 +229,33 @@ export class FirestoreCalendarSyncRepository
   public async matchesManagedProjection(
     linkId: string,
     parsed: ParsedCalendarEntry
-  ): Promise<boolean> {
+  ) {
     const appointment = await this.db
       .collection(APPOINTMENTS)
       .doc(linkId)
       .get();
-    if (!appointment.exists) return false;
+    if (!appointment.exists) return { matches: false };
+    const readVersion =
+      appointment.updateTime === undefined
+        ? undefined
+        : {
+            seconds: appointment.updateTime.seconds,
+            nanoseconds: appointment.updateTime.nanoseconds
+          };
     const data = parseCalendarPilotRecord(
       CalendarPilotAppointmentRecordSchema,
       appointment.data()
     );
-    if (!parsed.ok) return data['status'] === 'cancelled';
-    if (parsed.kind !== 'appointment') return false;
-    return (
-      data['status'] === 'confirmed' &&
-      data['patientCode'] === parsed.patientCode &&
-      data['bookingKind'] === parsed.bookingKind &&
-      data['serviceId'] === parsed.serviceId &&
-      data['startsAt'] === parsed.startsAt &&
-      data['endsAt'] === parsed.endsAt
-    );
+    const matches = !parsed.ok
+      ? data['status'] === 'cancelled'
+      : parsed.kind === 'appointment' &&
+        data['status'] === 'confirmed' &&
+        data['patientCode'] === parsed.patientCode &&
+        data['bookingKind'] === parsed.bookingKind &&
+        data['serviceId'] === parsed.serviceId &&
+        data['startsAt'] === parsed.startsAt &&
+        data['endsAt'] === parsed.endsAt;
+    return { matches, ...(readVersion === undefined ? {} : { readVersion }) };
   }
 
   public async loadAuthoritativeAppointment(
@@ -339,6 +346,48 @@ export class FirestoreCalendarSyncRepository
                 expected.readVersion?.nanoseconds;
         if (!unchanged)
           throw new Error('Calendar appointment changed before sync commit.');
+      }
+      // Revalidate the exact pilot documents the projection match read.
+      // Keyed by version too: two events reading different versions of one
+      // document must both be revalidated, so the stale one fails the commit.
+      const projectionGuards = [
+        ...new Map(
+          commit.mutations.flatMap((mutation) =>
+            mutation.managedProjectionGuard === undefined
+              ? []
+              : [
+                  [
+                    `${mutation.managedProjectionGuard.linkId}:${mutation.managedProjectionGuard.readVersion?.seconds}:${mutation.managedProjectionGuard.readVersion?.nanoseconds}`,
+                    mutation.managedProjectionGuard
+                  ] as const
+                ]
+          )
+        ).values()
+      ];
+      const projectionIds = [
+        ...new Set(projectionGuards.map((guard) => guard.linkId))
+      ];
+      if (projectionGuards.length > 0) {
+        const projections = new Map(
+          (
+            await transaction.getAll(
+              ...projectionIds.map((id) =>
+                this.db.collection(APPOINTMENTS).doc(id)
+              )
+            )
+          ).map((document) => [document.id, document])
+        );
+        projectionGuards.forEach((guard) => {
+          const live = projections.get(guard.linkId);
+          const unchanged =
+            guard.readVersion === undefined
+              ? live?.exists === false
+              : live?.exists === true &&
+                live.updateTime?.seconds === guard.readVersion.seconds &&
+                live.updateTime?.nanoseconds === guard.readVersion.nanoseconds;
+          if (!unchanged)
+            throw new Error('Calendar appointment changed before sync commit.');
+        });
       }
       const candidateDocuments = await Promise.all(
         commit.mutations

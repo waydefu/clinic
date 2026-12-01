@@ -75,6 +75,16 @@ export const COMPLETION_ACTOR_ROLES = [
 export type CompletionActorRole = (typeof COMPLETION_ACTOR_ROLES)[number];
 
 /**
+ * PHASE1-DECISIONS-2026-12-01 C-02：這些角色建立與改期預約時不受「至少 2 小時前」
+ * 限制，只拒絕已開始或過去的時段。新增 `booking_assistant` 時只改這一處。
+ */
+export const BOOKING_LEAD_EXEMPT_ROLES: readonly string[] = [
+  'manager',
+  'front_desk',
+  'system_admin'
+];
+
+/**
  * **未經核准的假設，集中在這一個地方。**
  *
  * rbac-matrix.md §7 Q1：現行伺服器程式有 `case_manager`（個管師），而負責人的

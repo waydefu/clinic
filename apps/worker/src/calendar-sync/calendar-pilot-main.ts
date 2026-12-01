@@ -108,7 +108,14 @@ function safeSyncMetrics(
     const syncRecord = sync as Record<string, unknown>;
     if (syncRecord['mode'] === 'full' || syncRecord['mode'] === 'incremental')
       metrics['syncMode'] = syncRecord['mode'];
-    for (const key of ['pages', 'seen', 'candidates', 'skipped'] as const) {
+    for (const key of [
+      'pages',
+      'seen',
+      'candidates',
+      'skipped',
+      'parseFailures',
+      'malformed'
+    ] as const) {
       const value = syncRecord[key];
       if (typeof value === 'number' && Number.isFinite(value))
         metrics[key] = value;

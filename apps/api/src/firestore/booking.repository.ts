@@ -1,4 +1,5 @@
 import {
+  DomainReasonError,
   ServiceUnavailableError,
   withSlotReason
 } from '../platform/errors/api-error.js';
@@ -17,6 +18,7 @@ import {
   planDeletion,
   planFollowUpDecision,
   planFollowUpProjection,
+  planNoShowCorrection,
   taipeiInstant,
   transitionResultStatus,
   planReschedule,
@@ -29,6 +31,7 @@ import {
   type ExistingFollowUpSnapshot,
   type FollowUpDecisionRequest,
   type IdempotencyContext,
+  type NoShowCorrectionRequest,
   type PatientBookingGuardSnapshot,
   type PlannedPatientBookingGuardMutation,
   type RescheduleRequest,
@@ -264,8 +267,11 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       }
 
       // --- decision (pure) ---------------------------------------------
-      const plan = withSlotReason(slot, request.requestedAt, () =>
-        planBooking(request, slot, patientBookingGuard)
+      const plan = withSlotReason(
+        slot,
+        request.requestedAt,
+        () => planBooking(request, slot, patientBookingGuard),
+        request.audit.actorRole
       );
       // Recomputed in this callback, never copied from read-only preparation.
       // Candidate archive references remain only on the private patient record.
@@ -784,6 +790,236 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
   }
 
   /**
+   * C-03: a manager restores a no-show. The no-show released the slot, the
+   * patient's booking-guard entry and (for a follow-up) the active follow-up
+   * pointer, so all three are taken back here, in the same transaction as the
+   * status change, audit event, outbox job and idempotency record. A slot that
+   * someone else holds, a full booking guard or a slot off the grid rejects the
+   * whole transaction and leaves the no-show untouched.
+   */
+  public async correctNoShow(
+    request: NoShowCorrectionRequest
+  ): Promise<TransitionResult> {
+    assertIdempotencyContext(request.idempotency, request.audit.actorId);
+    const idempotencyRef = this.db
+      .collection(COLLECTIONS.idempotencyKeys)
+      .doc(request.idempotency.recordId);
+    const appointmentRef = this.db
+      .collection(COLLECTIONS.appointments)
+      .doc(request.appointmentId);
+    const scheduleRef = this.db
+      .collection(COLLECTIONS.schedules)
+      .doc('current');
+
+    return this.db.runTransaction(async (transaction) => {
+      // --- reads -------------------------------------------------------
+      const replay = this.replayOf(
+        await transaction.get(idempotencyRef),
+        request.idempotency
+      );
+      if (replay !== undefined) {
+        return {
+          appointmentId: replay.appointmentId,
+          replayed: true,
+          status: request.restoreTo
+        };
+      }
+      const appointmentDocument = await transaction.get(appointmentRef);
+      const appointment = this.snapshotOf(appointmentDocument);
+      const slotRef =
+        appointment === undefined
+          ? undefined
+          : this.db.collection(COLLECTIONS.slots).doc(appointment.slotId);
+      const slotDocument =
+        slotRef === undefined ? undefined : await transaction.get(slotRef);
+      const scheduleDocument = await transaction.get(scheduleRef);
+      const patientGuardRef =
+        appointment === undefined
+          ? undefined
+          : this.db
+              .collection(COLLECTIONS.patientBookingGuards)
+              .doc(appointment.patientId);
+      const patientGuardDocument =
+        patientGuardRef === undefined
+          ? undefined
+          : await transaction.get(patientGuardRef);
+      const patientDocument =
+        appointment === undefined
+          ? undefined
+          : await transaction.get(
+              this.db
+                .collection(PATIENT_COLLECTIONS.patients)
+                .doc(appointment.patientId)
+            );
+      const followUpStateRef =
+        appointment?.bookingKind === 'follow_up'
+          ? this.db
+              .collection(COLLECTIONS.followUpState)
+              .doc(appointment.patientId)
+          : undefined;
+      const followUpStateDocument =
+        followUpStateRef === undefined
+          ? undefined
+          : await transaction.get(followUpStateRef);
+      const followUpStateData = followUpStateDocument?.data() ?? {};
+      let followUpSourceId: string | undefined;
+      let followUpState: ReturnType<
+        typeof resolveEffectiveFollowUpState
+      > extends infer R
+        ? R extends { kind: 'resolved'; state: infer S }
+          ? S | undefined
+          : never
+        : never;
+      if (appointment !== undefined && followUpStateDocument !== undefined) {
+        const activeId = followUpActivePointerId(followUpStateData);
+        const activeAppointment =
+          activeId === undefined
+            ? undefined
+            : (
+                await transaction.get(
+                  this.db.collection(COLLECTIONS.appointments).doc(activeId)
+                )
+              ).data();
+        const effective = resolveEffectiveFollowUpState(
+          followUpStateDocument.data(),
+          appointment.patientId,
+          activeAppointment
+        );
+        const state =
+          effective.kind === 'resolved' ? effective.state : undefined;
+        const sourceId = state?.sourceAppointmentId;
+        const sourceOwnerCompatible =
+          sourceId === undefined ||
+          (await this.followUpSourceOwnerMatches(
+            transaction,
+            sourceId,
+            appointment.patientId
+          ));
+        followUpState = sourceOwnerCompatible ? state : undefined;
+        if (sourceOwnerCompatible) followUpSourceId = sourceId;
+      }
+
+      let slot: SlotSnapshot | undefined;
+      let offGrid = false;
+      if (appointment !== undefined && slotDocument !== undefined) {
+        try {
+          slot = this.slotForWrite(
+            scheduleDocument,
+            appointment.slotId,
+            slotDocument.exists
+              ? parseSlotSnapshot(slotDocument.id, slotDocument.data())
+              : undefined,
+            request.requestedAt
+          );
+        } catch (error) {
+          // Judged after the planner so a wrong day or status is reported first.
+          if (
+            !(error instanceof DomainError) ||
+            error.code !== 'SLOT_UNAVAILABLE'
+          ) {
+            throw error;
+          }
+          offGrid = true;
+        }
+      }
+
+      // --- decision (pure) ---------------------------------------------
+      let plan: ReturnType<typeof planNoShowCorrection>;
+      try {
+        plan = planNoShowCorrection(
+          request,
+          appointment,
+          slot,
+          this.patientGuardSnapshotOf(patientGuardDocument)
+        );
+      } catch (error) {
+        // Off the published grid is a different answer from "taken".
+        if (
+          offGrid &&
+          error instanceof DomainError &&
+          error.code === 'SLOT_UNAVAILABLE'
+        ) {
+          throw new DomainReasonError(
+            error.code,
+            error.message,
+            'SLOT_NOT_ON_GRID'
+          );
+        }
+        throw error;
+      }
+      // After the planner so a wrong status or day is reported before entitlement.
+      if (followUpStateRef !== undefined) {
+        assertFollowUpBookable(followUpState, 'follow_up');
+      }
+      assertPatientNotArchived(patientDocument?.data());
+
+      // --- writes -------------------------------------------------------
+      if (slotDocument !== undefined) {
+        this.writeSlotReservation(
+          transaction,
+          slotDocument,
+          slot,
+          plan.appointmentId
+        );
+      }
+      transaction.update(appointmentRef, {
+        status: plan.nextStatus,
+        updatedAt: plan.updatedAt
+      });
+      if (
+        patientGuardRef !== undefined &&
+        plan.patientBookingGuard.action === 'retain'
+      ) {
+        // The no-show may have deleted the guard document with its last entry.
+        if (patientGuardDocument?.exists === true) {
+          transaction.set(patientGuardRef, plan.patientBookingGuard.guard);
+        } else {
+          transaction.create(patientGuardRef, plan.patientBookingGuard.guard);
+        }
+      }
+      if (followUpStateRef !== undefined) {
+        transaction.set(
+          followUpStateRef,
+          {
+            required: true,
+            activeFollowUpAppointmentId: plan.appointmentId,
+            updatedAt: plan.updatedAt
+          },
+          { merge: true }
+        );
+        if (followUpSourceId !== undefined) {
+          this.writeFollowUpProjection(
+            transaction,
+            followUpSourceId,
+            'follow_up_scheduled',
+            plan.updatedAt,
+            request.audit.correlationId,
+            plan.auditEvent.eventId,
+            `corrected_${request.idempotency.recordId}`
+          );
+        }
+      }
+      transaction.create(
+        this.db
+          .collection(COLLECTIONS.auditEvents)
+          .doc(plan.auditEvent.eventId),
+        plan.auditEvent
+      );
+      transaction.set(
+        this.db.collection(COLLECTIONS.outboxJobs).doc(plan.outboxJob.id),
+        plan.outboxJob
+      );
+      transaction.create(idempotencyRef, plan.idempotencyRecord);
+
+      return {
+        appointmentId: plan.appointmentId,
+        replayed: false,
+        status: plan.nextStatus
+      };
+    });
+  }
+
+  /**
    * Administrator record hygiene. The appointment row is removed in the same
    * transaction as the surviving audit event, slot release, and Calendar
    * cancel outbox. Delegated front-desk codes stay off this path.
@@ -970,13 +1206,17 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       );
 
       // --- decision (pure) ---------------------------------------------
-      const plan = withSlotReason(targetSlot, request.requestedAt, () =>
-        planReschedule(
-          request,
-          appointment,
-          targetSlot,
-          this.patientGuardSnapshotOf(patientGuardDocument)
-        )
+      const plan = withSlotReason(
+        targetSlot,
+        request.requestedAt,
+        () =>
+          planReschedule(
+            request,
+            appointment,
+            targetSlot,
+            this.patientGuardSnapshotOf(patientGuardDocument)
+          ),
+        request.audit.actorRole
       );
       // After the plan, so an ownership mismatch is still the same
       // `APPOINTMENT_NOT_FOUND` as a missing row and never reveals an archive.

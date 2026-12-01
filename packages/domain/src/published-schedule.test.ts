@@ -148,4 +148,15 @@ describe('resolvePublishedSlot and listPublishedGrid', () => {
     expect(listed.some((slot) => slot.id === 'slot_20300102_1200')).toBe(false);
     expect(listed.some((slot) => slot.id === 'slot_20300102_1230')).toBe(true);
   });
+
+  it('shows staff the free slots inside the lead but still not past ones', () => {
+    const now = '2030-01-02T03:00:00.000Z';
+    const staff = listPublishedGrid(schedule, [], now, 'initial', 'front_desk');
+    expect(staff.some((slot) => slot.id === 'slot_20300102_1200')).toBe(true);
+    expect(staff.every((slot) => slot.startsAt >= now)).toBe(true);
+    const patient = listPublishedGrid(schedule, [], now, 'initial', 'patient');
+    expect(patient.some((slot) => slot.id === 'slot_20300102_1200')).toBe(
+      false
+    );
+  });
 });

@@ -159,8 +159,9 @@ synthetic Calendar. Then apply with `calendar_sync_enabled=true` and that
 numeric `calendar_sync_pseudonym_secret_version`. This deploys
 `internal-test-calendar-sync` from the same digest-pinned worker image and
 overrides only the process entrypoint. The outbox worker gains no new secret
-access. Its Scheduler remains paused and has no automatic retry; an authorized
-packet invokes individual runs. The C1 bootstrap script creates one bounded
+access. Its Scheduler runs every 5 minutes, is paused by default (an approved
+window tfvars may set `calendar_sync_schedule_paused=false`), and has no
+automatic retry. The C1 bootstrap script creates one bounded
 synthetic source and refuses to overwrite existing state.
 
 Do not `terraform apply` until a post-merge exact-SHA packet names this

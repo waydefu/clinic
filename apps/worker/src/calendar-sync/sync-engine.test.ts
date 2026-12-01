@@ -70,11 +70,22 @@ class MemoryRepository implements CalendarSyncRepository {
   ): Promise<CalendarMirrorRecord | undefined> {
     return Promise.resolve(this.mirrors.get(externalEventId));
   }
+  public readonly projectionVersions = new Map<
+    string,
+    { readonly seconds: number; readonly nanoseconds: number }
+  >();
   public matchesManagedProjection(
     linkId: string,
     _parsed: import('@beauessence/domain').ParsedCalendarEntry
-  ): Promise<boolean> {
-    return Promise.resolve(this.managedLinks.has(linkId));
+  ): Promise<{
+    readonly matches: boolean;
+    readonly readVersion?: { seconds: number; nanoseconds: number };
+  }> {
+    const readVersion = this.projectionVersions.get(linkId);
+    return Promise.resolve({
+      matches: this.managedLinks.has(linkId),
+      ...(readVersion === undefined ? {} : { readVersion })
+    });
   }
   public loadAuthoritativeAppointment(appointmentId: string): Promise<
     | {
@@ -1085,9 +1096,45 @@ describe('bounded inbound commit and terminal checkpoint protocol', () => {
       ]),
       repository
     ).run(NOW);
-    expect(summary).toMatchObject({ seen: 2, candidates: 1, skipped: 1 });
+    expect(summary).toMatchObject({
+      seen: 2,
+      candidates: 1,
+      skipped: 1,
+      parseFailures: 1,
+      malformed: 1
+    });
     expect(repository.commits[0]?.mutations[0]?.candidate?.kind).toBe(
       'invalid_format'
+    );
+  });
+  it('carries the version of the projection document the match read', async () => {
+    const repository = new MemoryRepository();
+    repository.managedLinks.add('appointment_link');
+    repository.projectionVersions.set('appointment_link', {
+      seconds: 7,
+      nanoseconds: 9
+    });
+    await new CalendarSyncEngine(
+      new FakeReader([
+        {
+          events: [
+            {
+              ...appointment('plain_event_id', 'etag_link'),
+              extendedProperties: {
+                private: { beauessenceLinkId: 'appointment_link' }
+              }
+            }
+          ],
+          nextSyncToken: 'guarded'
+        }
+      ]),
+      repository
+    ).run(NOW);
+    expect(repository.commits[0]?.mutations[0]?.managedProjectionGuard).toEqual(
+      {
+        linkId: 'appointment_link',
+        readVersion: { seconds: 7, nanoseconds: 9 }
+      }
     );
   });
 });

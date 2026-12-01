@@ -231,9 +231,28 @@ export async function createPorts({
       return events;
     },
 
-    // resume -> run -> pause; the job is always paused again, even when run fails.
+    // PAUSED job: resume -> run -> pause (always paused again, even when run fails).
+    // ENABLED job (always-on schedule): run only; never pause a scheduler the window enabled.
     async triggerScan() {
       assertScope();
+      const state = String(
+        await run([
+          'scheduler',
+          'jobs',
+          'describe',
+          SCHEDULER_JOB,
+          '--project',
+          REQUIRED_PROJECT_ID,
+          '--location',
+          LOCATION,
+          '--format=value(state)'
+        ])
+      ).trim();
+      if (state === 'ENABLED') {
+        await scheduler('run');
+        await wait(RUN_WINDOW_MS);
+        return;
+      }
       await scheduler('resume');
       try {
         await scheduler('run');

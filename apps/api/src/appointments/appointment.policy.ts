@@ -35,4 +35,5 @@ export interface AppointmentAuthorizationPolicy {
     command: { readonly appointmentPatientId?: string }
   ): Promise<void>;
   assertCanDelete(context: AuthenticationContext): Promise<void>;
+  assertCanCorrectNoShow(context: AuthenticationContext): Promise<void>;
 }

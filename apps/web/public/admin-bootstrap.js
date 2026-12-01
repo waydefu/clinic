@@ -423,6 +423,8 @@ async function post(path, body = {}) {
       return PERMISSIONS.CREATE_BOOKING;
     if (/\/bookings\/.+\/delete$/.test(path))
       return PERMISSIONS.DELETE_APPOINTMENT;
+    if (/\/bookings\/.+\/correct-no-show$/.test(path))
+      return PERMISSIONS.CORRECT_NO_SHOW;
     if (
       /\/bookings\/.+\/(cancel|no-show|complete|complete-without-card)$/.test(
         path
@@ -558,9 +560,10 @@ function applyContractWrite(path, body, result) {
     if (slot !== undefined) slot.reservationId = result.appointmentId;
     return;
   }
-  const step = /^\/bookings\/([^/]+)\/(cancel|no-show|arrive|complete)$/.exec(
-    path
-  );
+  const step =
+    /^\/bookings\/([^/]+)\/(cancel|no-show|arrive|complete|correct-no-show)$/.exec(
+      path
+    );
   if (step !== null) {
     const appointment = state.appointments.find((item) => item.id === step[1]);
     if (appointment === undefined) return;
@@ -793,6 +796,13 @@ function renderBookingForm() {
     elements['booking-tags'].insertAdjacentHTML(
       'beforeend',
       assertRenderable(renderTagPicker())
+    );
+  if (document.getElementById('booking-privacy-note') === null)
+    elements['booking-slot-hint'].insertAdjacentHTML(
+      'beforebegin',
+      assertRenderable(
+        '<p id="booking-privacy-note" class="section-description">代患者建立預約時，請口頭告知患者並提供<a href="/privacy" target="_blank" rel="noopener">隱私政策</a>網址。</p>'
+      )
     );
   const slot = state.slots.find((item) => item.id === selectedSlotId);
   elements['booking-slot-hint'].textContent =
@@ -1804,6 +1814,18 @@ elements.appointments.addEventListener('click', async (event) => {
     sheet.setAttribute('aria-hidden', 'true');
     sheet.innerHTML = '';
     message('已送出列印。未填的欄位請於到診時手寫補齊。', 'success');
+    return;
+  }
+
+  if (action === 'correct_no_show') {
+    let correctNoShow;
+    try {
+      ({ correctNoShow } = await import('./modules/no-show-correction.js'));
+    } catch {
+      message('更正功能目前無法載入，請稍後再試。', 'error');
+      return;
+    }
+    await correctNoShow({ id, button, post, runUiAction, message });
     return;
   }
 

@@ -53,6 +53,8 @@ export type Permission =
   | 'complete_visit'
   | 'reschedule_appointment'
   | 'delete_appointment'
+  // C-03: only the manager may restore a no-show.
+  | 'correct_no_show'
   | 'update_appointment_notes'
   | 'decide_follow_up'
   | 'publish_schedule'
@@ -113,6 +115,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'complete_visit',
     'reschedule_appointment',
     'delete_appointment',
+    'correct_no_show',
     'update_appointment_notes',
     'decide_follow_up',
     'publish_schedule',

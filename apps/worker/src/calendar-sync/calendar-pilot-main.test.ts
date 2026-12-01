@@ -346,6 +346,8 @@ describe('calendar-pilot structured logging and crash safety', () => {
             seen: 2,
             candidates: 1,
             skipped: 1,
+            parseFailures: 1,
+            malformed: 0,
             rebuiltAfterExpiredToken: false,
             completedAt: '2026-11-18T15:43:50.000Z'
           }
@@ -375,6 +377,8 @@ describe('calendar-pilot structured logging and crash safety', () => {
         seen: 2,
         candidates: 1,
         skipped: 1,
+        parseFailures: 1,
+        malformed: 0,
         rebuiltAfterExpiredToken: false
       });
       expect(typeof completed.durationMs).toBe('number');

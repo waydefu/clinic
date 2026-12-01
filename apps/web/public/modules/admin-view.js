@@ -1,5 +1,4 @@
 import {
-  APPOINTMENT_ACTIONS,
   APPOINTMENT_STATUS_LABELS,
   BOOKING_KIND_LABELS,
   BOOKING_NOTE_TAGS,
@@ -28,6 +27,30 @@ import {
   isWorkbenchCapabilityEnabled
 } from './workbench-scope-policy.js';
 
+// 處置清單放這裡而不在 constants.js：constants.js 在患者頁的靜態載入鏈上。
+// 櫃台對一筆預約可執行的處置。帶 permission 的項目只對具備該權限的帳號顯示。
+const APPOINTMENT_ACTIONS = Object.freeze([
+  { id: 'follow_up_confirm', label: '回診確認' },
+  { id: 'reschedule', label: '改期' },
+  { id: 'cancel', label: '取消' },
+  { id: 'no_show', label: '未到' },
+  { id: 'complete', label: '完成看診' },
+  { id: 'complete_without_card', label: '完成看診（未帶卡）' },
+  // W7（業主 2026-07-27）：把線上填過的資料印在紙本初診表的大框裡，其餘欄位
+  // 留白讓患者到診時手寫。這是一張**排版頁**，不是電子病歷——不儲存任何病歷內容。
+  { id: 'print_intake', label: '列印初診基本資料' },
+  {
+    id: 'delete',
+    label: '刪除紀錄',
+    permission: PERMISSIONS.DELETE_APPOINTMENT
+  },
+  {
+    id: 'correct_no_show',
+    label: '更正爽約',
+    permission: PERMISSIONS.CORRECT_NO_SHOW
+  }
+]);
+
 const auditLabels = {
   appointment_confirmed: '建立預約',
   appointment_notes_updated: '修改備註',
@@ -37,6 +60,7 @@ const auditLabels = {
   appointment_completed: '完成到診',
   appointment_completed_without_nhi_card: '完成到診（未帶健保卡）',
   appointment_no_show: '標記未到',
+  appointment_no_show_corrected: '更正爽約',
   appointment_rescheduled: '改期',
   appointment_deleted: '刪除預約紀錄',
   follow_up_decided: '登錄回診指示',
@@ -62,6 +86,7 @@ const appointmentActions = new Set([
   'appointment_completed',
   'appointment_completed_without_nhi_card',
   'appointment_no_show',
+  'appointment_no_show_corrected',
   'appointment_rescheduled',
   'appointment_deleted'
 ]);
@@ -137,7 +162,7 @@ function detailRow(state, appointment) {
 }
 
 // 哪些處置在什麼狀態下可用，集中在這裡，避免選單與 domain 規則各說各話。
-function actionEnabled(actionId, appointment) {
+function actionEnabled(actionId, appointment, online) {
   const active = ACTIVE_BOOKING_STATUSES.includes(appointment.status);
   switch (actionId) {
     case 'follow_up_confirm':
@@ -161,6 +186,13 @@ function actionEnabled(actionId, appointment) {
     // 都可以刪；能不能刪由權限決定，不由狀態決定。
     case 'delete':
       return true;
+    case 'correct_no_show':
+      // The local demo store has no correction route, so offer it online only.
+      return (
+        online === true &&
+        appointment.status === 'no_show' &&
+        taipeiDate(appointment.startsAt) === taipeiTodayDate()
+      );
     default:
       return active;
   }
@@ -196,7 +228,7 @@ function primaryAction(appointment, decided, canManageFollowUp) {
   };
 }
 
-function actionMenu(appointment, primaryActionId, permissions) {
+function actionMenu(appointment, primaryActionId, permissions, online) {
   const items = APPOINTMENT_ACTIONS.filter(
     (action) =>
       action.id !== primaryActionId &&
@@ -205,7 +237,7 @@ function actionMenu(appointment, primaryActionId, permissions) {
       // requirePermission，隱藏按鈕從來不是授權。
       (action.permission === undefined ||
         permissions.includes(action.permission)) &&
-      actionEnabled(action.id, appointment)
+      actionEnabled(action.id, appointment, online)
   );
   if (items.length === 0) return '';
   // 只剩一個選項時不要包成下拉選單：把一個動作藏在「更多處置」後面，等於多一次
@@ -762,7 +794,7 @@ export function renderAppointments(
         rescheduleForm === '' && notesForm === ''
           ? ''
           : `<tr role="row" class="appointment-forms" data-appointment-forms="${escapeHtml(appointment.id)}"><td role="cell" colspan="7">${rescheduleForm}${notesForm}</td></tr>`;
-      return `<tr role="row" class="appointment-row" data-appointment-card="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間"><span class="cell-date">${escapeHtml(formatFullDate(appointment.startsAt))}</span><strong class="cell-time">${escapeHtml(formatTime(appointment.startsAt))}</strong></td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')}</span></td><td role="cell" data-label="療程">${escapeHtml(appointment.itemLabel ?? '')}</td><td role="cell" data-label="狀態"><span class="status-chip status-${escapeHtml(appointment.status)}"><span class="status-icon" aria-hidden="true">${statusIcons[appointment.status] ?? ''}</span>${escapeHtml(APPOINTMENT_STATUS_LABELS[appointment.status] ?? appointment.status)}</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${primary.html}${notesControl}${actionMenu(appointment, primary.id, permissions)}</div></td></tr>${forms}`;
+      return `<tr role="row" class="appointment-row" data-appointment-card="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間"><span class="cell-date">${escapeHtml(formatFullDate(appointment.startsAt))}</span><strong class="cell-time">${escapeHtml(formatTime(appointment.startsAt))}</strong></td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')}</span></td><td role="cell" data-label="療程">${escapeHtml(appointment.itemLabel ?? '')}</td><td role="cell" data-label="狀態"><span class="status-chip status-${escapeHtml(appointment.status)}"><span class="status-icon" aria-hidden="true">${statusIcons[appointment.status] ?? ''}</span>${escapeHtml(APPOINTMENT_STATUS_LABELS[appointment.status] ?? appointment.status)}</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${primary.html}${notesControl}${actionMenu(appointment, primary.id, permissions, state.online)}</div></td></tr>${forms}`;
     })
     .join('');
 

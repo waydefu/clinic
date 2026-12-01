@@ -137,6 +137,22 @@ describe('budget report', () => {
     expect(report.violations.length).toBeGreaterThan(0);
   });
 
+  it('does not count apple-touch-icon as a page-load image', () => {
+    const files = new Map([
+      [
+        'index.html',
+        '<link rel="apple-touch-icon" href="/pwa/a.png" /><script type="module" src="/a.js"></script>'
+      ],
+      ['a.js', 'x'],
+      ['pwa/a.png', Buffer.alloc(8192)]
+    ]);
+
+    const report = planBudgetReport(files, budgets, rawSize);
+
+    expect(JSON.stringify(report)).not.toContain('a.png');
+    expect(report.violations ?? []).toEqual([]);
+  });
+
   it('reports a reference that resolves to no built file', () => {
     const files = new Map([['index.html', html({ modules: ['missing.js'] })]]);
 

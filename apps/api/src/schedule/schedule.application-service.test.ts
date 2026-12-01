@@ -187,4 +187,22 @@ describe('ScheduleApplicationService', () => {
     expect(occupied).not.toHaveProperty('reservationId');
     expect(listed.slots.every((slot) => slot.kind === 'initial')).toBe(true);
   });
+
+  it('shows the verified staff role slots inside 2 hours, not a patient', async () => {
+    const published = {
+      publishedVersion: 1,
+      publishedAt: '2029-12-15T09:00:00.000Z',
+      schedule: SCHEDULE
+    };
+    const nowUtc = '2030-01-02T03:00:00.000Z';
+    const { service } = createBoundary(published, [], nowUtc);
+    const ids = async (auth: AuthenticationContext) =>
+      (await service.listSlots(auth, 'initial')).slots.map(
+        (slot) => slot.slotId
+      );
+    expect(await ids(AUTH)).toContain('slot_20300102_1200');
+    expect(await ids({ ...AUTH, actorRole: 'patient' })).not.toContain(
+      'slot_20300102_1200'
+    );
+  });
 });

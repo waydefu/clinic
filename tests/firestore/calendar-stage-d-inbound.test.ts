@@ -194,6 +194,7 @@ describe('Stage D Calendar inbound emulator', () => {
       'calendar_pilot_mirrors',
       'calendar_pilot_patients',
       'calendar_pilot_audit_events',
+      'calendar_pilot_appointments',
       'appointments'
     ]);
     await db.collection('calendar_pilot_configuration').doc('active').set({
@@ -295,6 +296,89 @@ describe('Stage D Calendar inbound emulator', () => {
       ).toHaveLength(1);
     }
   );
+
+  it('rejects a pilot appointment changed after the managed projection match', async () => {
+    const linkId = 'managed_pilot_appointment';
+    const pilot = db.collection('calendar_pilot_appointments').doc(linkId);
+    await pilot.set({
+      appointmentId: linkId,
+      patientCode: 'A17',
+      bookingKind: 'initial',
+      serviceId: 'service_snoring',
+      startsAt: '2026-09-02T06:00:00.000Z',
+      endsAt: '2026-09-02T06:30:00.000Z',
+      status: 'confirmed',
+      version: 1
+    });
+    const repository = new FirestoreCalendarSyncRepository(
+      db,
+      'synthetic-pseudonym-key-32-characters-min'
+    );
+    const original = repository.commitSync.bind(repository);
+    vi.spyOn(repository, 'commitSync').mockImplementationOnce(
+      async (commit) => {
+        await pilot.update({ startsAt: '2026-09-02T07:00:00.000Z' });
+        await original(commit);
+      }
+    );
+    const reader = {
+      listEvents: () =>
+        Promise.resolve({
+          events: [
+            {
+              id: 'plain_managed_event',
+              etag: 'managed-etag',
+              status: 'confirmed' as const,
+              summary: '[預約] A17｜初診｜止鼾',
+              start: { dateTime: '2026-09-02T14:00:00+08:00' },
+              end: { dateTime: '2026-09-02T14:30:00+08:00' },
+              extendedProperties: { private: { beauessenceLinkId: linkId } }
+            }
+          ],
+          nextSyncToken: 'sync-managed-race'
+        })
+    };
+    await expect(
+      new CalendarSyncEngine(reader, repository).run(NOW)
+    ).rejects.toThrow('changed before sync commit');
+    expect(
+      (await db.collection('calendar_pilot_sources').doc(SOURCE).get()).data()
+    ).not.toHaveProperty('syncToken');
+    expect((await db.collection('calendar_pilot_mirrors').get()).size).toBe(0);
+  });
+
+  it('revalidates every distinct projection version read for one link in a chunk', async () => {
+    const linkId = 'managed_pilot_two_reads';
+    const pilot = db.collection('calendar_pilot_appointments').doc(linkId);
+    await pilot.set({ appointmentId: linkId, status: 'confirmed' });
+    const live = (await pilot.get()).updateTime!;
+    const repository = new FirestoreCalendarSyncRepository(
+      db,
+      'synthetic-pseudonym-key-32-characters-min'
+    );
+    const mutation = (
+      id: string,
+      readVersion: { seconds: number; nanoseconds: number }
+    ) =>
+      ({
+        mirror: { mirrorId: id },
+        managedProjectionGuard: { linkId, readVersion }
+      }) as never;
+    await expect(
+      repository.commitSync({
+        sourceId: SOURCE,
+        expectedSourceVersion: 1,
+        fullSync: false,
+        mutations: [
+          mutation('stale_mirror', { seconds: 1, nanoseconds: 0 }),
+          mutation('fresh_mirror', {
+            seconds: live.seconds,
+            nanoseconds: live.nanoseconds
+          })
+        ]
+      })
+    ).rejects.toThrow('changed before sync commit');
+  });
 
   it('keeps committed page prefixes idempotent across an interrupted later chunk', async () => {
     const repository = new FirestoreCalendarSyncRepository(

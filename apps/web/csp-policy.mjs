@@ -140,6 +140,16 @@ export function firebaseHostingHeaderBlocks(authFrame) {
       headers: [...COMMON_SECURITY_HEADERS, HSTS_HEADER]
     },
     ...pathCspHeaders(authFrame),
+    // Pin the manifest MIME instead of relying on the host's extension table.
+    {
+      source: '/manifest.webmanifest',
+      headers: [
+        {
+          key: 'Content-Type',
+          value: 'application/manifest+json; charset=utf-8'
+        }
+      ]
+    },
     {
       source: '**/*.@(js|css)',
       headers: [

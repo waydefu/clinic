@@ -6,7 +6,7 @@ import type {
 } from '@beauessence/contracts';
 import {
   DomainError,
-  EARLIEST_BOOKING_LEAD_MS,
+  earliestBookingLeadMsFor,
   type DomainErrorCode
 } from '@beauessence/domain';
 import { HttpException } from '@nestjs/common';
@@ -133,7 +133,8 @@ export class DomainReasonError extends DomainError {
 export function withSlotReason<T>(
   slot: { readonly startsAt: string } | undefined,
   requestedAt: string,
-  run: () => T
+  run: () => T,
+  actorRole?: string
 ): T {
   try {
     return run();
@@ -143,7 +144,7 @@ export function withSlotReason<T>(
       error.code === 'SLOT_UNAVAILABLE' &&
       slot !== undefined &&
       Date.parse(slot.startsAt) <
-        Date.parse(requestedAt) + EARLIEST_BOOKING_LEAD_MS
+        Date.parse(requestedAt) + earliestBookingLeadMsFor(actorRole)
     ) {
       throw new DomainReasonError(error.code, error.message, 'SLOT_TOO_SOON');
     }
@@ -164,7 +165,9 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
     '已有相同電話與生日的患者，但姓名不同，請確認姓名是否打錯。',
   FOLLOW_UP_ALREADY_SCHEDULED: '這位患者已有一筆未完成的回診預約。',
   FOLLOW_UP_NOT_ENTITLED: '這位患者目前沒有回診資格（醫師尚未登錄需要回診）。',
-  SCHEDULE_ORPHANS_APPOINTMENTS: '有預約落在要關閉的時段，請先改期或取消。'
+  SCHEDULE_ORPHANS_APPOINTMENTS: '有預約落在要關閉的時段，請先改期或取消。',
+  NO_SHOW_CORRECTION_NOT_SAME_DAY: '只能更正今天（台北時間）的爽約。',
+  SLOT_NOT_ON_GRID: '原時段已不在可約時段內，無法恢復這筆預約。'
 };
 
 /**
@@ -190,7 +193,8 @@ const DEFAULT_REASON_BY_DOMAIN_CODE: Partial<
   PATIENT_IDENTITY_AMBIGUOUS: 'PATIENT_IDENTITY_AMBIGUOUS',
   FOLLOW_UP_ALREADY_SCHEDULED: 'FOLLOW_UP_ALREADY_SCHEDULED',
   FOLLOW_UP_NOT_ENTITLED: 'FOLLOW_UP_NOT_ENTITLED',
-  SCHEDULE_ORPHANS_APPOINTMENTS: 'SCHEDULE_ORPHANS_APPOINTMENTS'
+  SCHEDULE_ORPHANS_APPOINTMENTS: 'SCHEDULE_ORPHANS_APPOINTMENTS',
+  NO_SHOW_CORRECTION_NOT_SAME_DAY: 'NO_SHOW_CORRECTION_NOT_SAME_DAY'
 };
 
 export interface MapErrorOptions {
@@ -244,6 +248,7 @@ export const DOMAIN_TO_API_CODE: Record<DomainErrorCode, ApiErrorCode> = {
   SCHEDULE_ORPHANS_APPOINTMENTS: 'CONFLICT',
   SCHEDULE_VERSION_CONFLICT: 'CONFLICT',
   SCHEDULE_WEEKDAY_DUPLICATED: 'VALIDATION_FAILED',
+  NO_SHOW_CORRECTION_NOT_SAME_DAY: 'CONFLICT',
   SLOT_NOT_FOUND: 'NOT_FOUND',
   SLOT_UNAVAILABLE: 'CONFLICT',
   TRANSITION_NOT_ALLOWED: 'CONFLICT'
