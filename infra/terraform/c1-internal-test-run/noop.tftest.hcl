@@ -453,7 +453,12 @@ run "calendar_sync_is_opt_in_keyless_and_paused" {
 
   assert {
     condition     = google_cloud_scheduler_job.calendar_sync["enabled"].paused == true
-    error_message = "C1 inbound sync scheduler must remain paused."
+    error_message = "C1 inbound sync scheduler must remain paused by default."
+  }
+
+  assert {
+    condition     = google_cloud_scheduler_job.calendar_sync["enabled"].schedule == "*/5 * * * *"
+    error_message = "C1 inbound sync scheduler must poll every 5 minutes."
   }
 
   assert {
@@ -475,6 +480,39 @@ run "calendar_sync_is_opt_in_keyless_and_paused" {
       "calendar_sync"
     ])
     error_message = "With calendar_sync enabled, CI serviceAccountUser must bind to the five runtime service accounts only."
+  }
+}
+
+run "calendar_sync_scheduler_may_be_unpaused" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha              = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_id                             = "beauessence-clinic-stg-c1a01"
+    api_image                              = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    worker_image                           = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    firebase_auth_domain                   = "beauessence-clinic-stg-c1a01.web.app"
+    calendar_sync_enabled                  = true
+    calendar_sync_schedule_paused          = false
+    calendar_sync_pseudonym_secret_version = "1"
+    api_secret_versions = {
+      CALENDAR_PILOT_FIREBASE_WEB_API_KEY = "1"
+      CALENDAR_PILOT_MANAGER_EMAILS       = "1"
+      CALENDAR_PILOT_FRONT_DESK_EMAILS    = "1"
+    }
+    worker_secret_versions = {
+      GOOGLE_CALENDAR_ID = "2"
+    }
+  }
+
+  assert {
+    condition     = google_cloud_scheduler_job.calendar_sync["enabled"].paused == false
+    error_message = "An approved window must be able to unpause the inbound sync scheduler."
+  }
+
+  assert {
+    condition     = google_cloud_scheduler_job.calendar_sync["enabled"].schedule == "*/5 * * * *"
+    error_message = "Unpaused inbound sync scheduler must poll every 5 minutes."
   }
 }
 

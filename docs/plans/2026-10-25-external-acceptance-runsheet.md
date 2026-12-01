@@ -49,16 +49,16 @@ Sol v2 四項決定已逐字登記在 [#268](https://github.com/waydefu/clinic/p
 ### 2.1 C1 Stage 1：數字版本必填清單（僅名稱與 variables.tf 行號）
 
 Stage 1 填入 `exact_apply_authority_sha` 啟用 apply 時，以下 mount 各自需要數字版本；
-API 必填驗證在 `variables.tf:313–326`，worker 在 `variables.tf:344–350`。
+API 必填驗證在 `variables.tf:309–322`，worker 在 `variables.tf:340–346`。
 名稱只取自 [main.tf 的 api_secret_env／worker_secret_env](../../infra/terraform/c1-internal-test-run/main.tf)，
 下表連到每項的 [variables.tf](../../infra/terraform/c1-internal-test-run/variables.tf) 必填驗證行。
 
 | Secret 名稱 | variables.tf 行號 |
 | --- | --- |
-| `c1-staff-firebase-web-api-key` | [variables.tf:318](../../infra/terraform/c1-internal-test-run/variables.tf#L318) |
-| `c1-staff-manager-allowlist` | [variables.tf:319](../../infra/terraform/c1-internal-test-run/variables.tf#L319) |
-| `c1-staff-front-desk-allowlist` | [variables.tf:320](../../infra/terraform/c1-internal-test-run/variables.tf#L320) |
-| `c1-synthetic-calendar-id` | [variables.tf:347](../../infra/terraform/c1-internal-test-run/variables.tf#L347) |
+| `c1-staff-firebase-web-api-key` | [variables.tf:314](../../infra/terraform/c1-internal-test-run/variables.tf#L314) |
+| `c1-staff-manager-allowlist` | [variables.tf:315](../../infra/terraform/c1-internal-test-run/variables.tf#L315) |
+| `c1-staff-front-desk-allowlist` | [variables.tf:316](../../infra/terraform/c1-internal-test-run/variables.tf#L316) |
+| `c1-synthetic-calendar-id` | [variables.tf:343](../../infra/terraform/c1-internal-test-run/variables.tf#L343) |
 
 各項數字版本均為 UNKNOWN；不從描述、舊 fixture 或已退役共享 pin 猜版本。
 本輪沒有讀本機參數檔、Secret Manager 或 secret 值，也沒有確認部署的 mount。

@@ -133,6 +133,17 @@ export interface CalendarMirrorMutation {
     readonly appointmentId: string;
     readonly expected?: AuthoritativeAppointmentProjection;
   };
+  /**
+   * Version of the `calendar_pilot_appointments` document the managed-projection
+   * match read (absent: it did not exist). Revalidated inside the commit.
+   */
+  readonly managedProjectionGuard?: {
+    readonly linkId: string;
+    readonly readVersion?: {
+      readonly seconds: number;
+      readonly nanoseconds: number;
+    };
+  };
   readonly candidate?: CalendarCandidateDraft;
   /** Transient contact data for a server-side lookup; never persisted. */
   readonly suggestionContact?: CalendarContactSuggestion;
@@ -182,7 +193,13 @@ export interface CalendarSyncRepository {
   matchesManagedProjection(
     linkId: string,
     parsed: ParsedCalendarEntry
-  ): Promise<boolean>;
+  ): Promise<{
+    readonly matches: boolean;
+    readonly readVersion?: {
+      readonly seconds: number;
+      readonly nanoseconds: number;
+    };
+  }>;
   loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<AuthoritativeAppointmentProjection | undefined>;
@@ -200,6 +217,10 @@ export interface CalendarSyncSummary {
   readonly seen: number;
   readonly candidates: number;
   readonly skipped: number;
+  /** Non-cancelled events whose title or time did not parse (invalid_format). */
+  readonly parseFailures: number;
+  /** Events dropped because id or etag was blank; they cannot be mirrored. */
+  readonly malformed: number;
   readonly rebuiltAfterExpiredToken: boolean;
   readonly completedAt: string;
 }
@@ -296,6 +317,8 @@ export class CalendarSyncEngine {
     let seen = 0;
     let candidates = 0;
     let skipped = 0;
+    let parseFailures = 0;
+    let malformed = 0;
     let finalSyncToken: string | undefined;
 
     do {
@@ -350,6 +373,7 @@ export class CalendarSyncEngine {
         seen += 1;
         if (event.id.trim() === '' || event.etag.trim() === '') {
           skipped += 1;
+          malformed += 1;
           continue;
         }
         const existing = await this.repository.findMirror(
@@ -368,6 +392,7 @@ export class CalendarSyncEngine {
           event.status === 'cancelled'
             ? (existing?.parsed ?? invalidCancelledEntry())
             : parseCalendarEntry(event, configuration.knownPatientCodes);
+        if (event.status !== 'cancelled' && !parsed.ok) parseFailures += 1;
         const identity = resolveCalendarEventIdentity(event);
         const clinicAppointmentId =
           identity.logicalKind === 'appointment'
@@ -445,9 +470,27 @@ export class CalendarSyncEngine {
         );
         const linkId = parseLinkId(event) ?? identity.linkId;
         const managedLink = linkId ?? existing?.linkId ?? clinicAppointmentId;
-        const managedProjectionMatch =
-          managedLink !== undefined &&
-          (await this.repository.matchesManagedProjection(managedLink, parsed));
+        const projection =
+          managedLink === undefined
+            ? undefined
+            : await this.repository.matchesManagedProjection(
+                managedLink,
+                parsed
+              );
+        const managedProjectionMatch = projection?.matches === true;
+        // The match read happened outside the commit transaction; carry its
+        // version so the commit can revalidate the same document.
+        const managedProjectionGuard =
+          managedLink === undefined || projection === undefined
+            ? {}
+            : {
+                managedProjectionGuard: {
+                  linkId: managedLink,
+                  ...(projection.readVersion === undefined
+                    ? {}
+                    : { readVersion: projection.readVersion })
+                }
+              };
         const mirror: CalendarMirrorRecord = {
           mirrorId,
           sourceId: configuration.activeSourceId,
@@ -464,7 +507,11 @@ export class CalendarSyncEngine {
           updatedAt: now
         };
         if (kind === undefined || managedProjectionMatch || selfProjectedEcho) {
-          mutations.push({ mirror, ...appointmentGuard });
+          mutations.push({
+            mirror,
+            ...appointmentGuard,
+            ...managedProjectionGuard
+          });
           skipped += 1;
           continue;
         }
@@ -507,6 +554,7 @@ export class CalendarSyncEngine {
         mutations.push({
           mirror,
           ...appointmentGuard,
+          ...managedProjectionGuard,
           candidate,
           ...(suggestionContact === undefined ? {} : { suggestionContact }),
           ...(kind === 'unmatched' && range !== undefined
@@ -545,6 +593,8 @@ export class CalendarSyncEngine {
       seen,
       candidates,
       skipped,
+      parseFailures,
+      malformed,
       rebuiltAfterExpiredToken,
       completedAt: now
     };
