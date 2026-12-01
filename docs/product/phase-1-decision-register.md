@@ -3347,6 +3347,35 @@ clinic's own site. The owner selected the repository schedule later on
     - 依 12/10 交付後業主的實際使用方式，判斷是否仍需要。
 - Status: deferred（第二期候選）
 
+## PHASE1-GOVERNANCE-2026-12-01 治理審查後的負責人決定
+
+決策人：負責人（2026-12-01，回覆「全照建議，第 9 題選 A」）。未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。
+
+- **12/10 驗收門檻**：回答 `PHASE1-SCOPE-2026-11-30`「取代與待決」中 RC 完成條件與 RC tag 的待決事項。
+  - CP-10 A-01～A-11 沿用為業主驗收清單，只就第一期三項核心與 C1 合成環境簽署。
+  - CP-08 回歸只把與三項核心相關的列定為必過；其他列標 N/A 並寫明原因。
+  - RC tag 打在 12/10 驗收通過的精確 commit；驗收以明確 SHA 為準，不以「當時的 main」代替。
+- **依賴安全修補（Q-SCM-R04）**：2026-09-09 負責人答覆原本只記在 [日期化交接](../reviews/2026-09-09-non-ui-max-authorized-handoff.md)，本條照原文登記。
+  - 原文要點：逐筆 fresh-check；同 major 可修；不得以 dismiss 清除警示；Dev Moderate 30 日、Low 90 日；High／Critical 升級處理。
+  - 原定 2026-10-09 的跨 major 重審日已過，改為 2026-12-24。
+  - 目前開著的 Dependabot 警示（含唯一的 runtime 項）排在 12/10 驗收之後修補，以免驗收用的 SHA 變動；需要跨 major 的項目另案。已逾 30 日的 moderate 屬負責人接受的延後，期限同為 2026-12-24。
+- **核准紀錄樣板**：改為下方 8 欄版本，與 D-013 等條目的實際格式一致。D-series 核准封包樣板屬核准前程序，不合併。
+- **Stage 標示**：roadmap 與執行計畫維持「目前在 Stage 1」的寫法（C0～C6 合成切片已完成，D-001～D-005 仍 pending）。
+- **官網凍結檢查與原始碼**：12/10 驗收後另立條目，決定凍結範圍與原始碼去留；在那之前維持現狀。
+- **site-audit 技能**：退役。評分標準移到文件索引的 Superseded，刪除該技能並重產 `.agents/skills`；預約頁評分改由 ui-score 與 ui-check 涵蓋。治理優化 PR 合併後另開 PR 執行。
+- **CLAUDE.md 的安全底線副本**：保留，因為 Claude Code 不保證會載入 AGENTS.md。
+- **Firestore 匯入匯出與 repository 公開**：補進 AGENTS.md Safety Floor「Remain disabled」，與 CLAUDE.md「Production safety」及指令攔截器一致。登記簿 Q-BACKUP 已核准的排程備份匯出不受影響。
+- Status: approved
+
+## BOOKING-SOCIAL-ICONS-2026-12-01 預約頁社群連結只留官方圖示
+
+決策人：負責人（2026-12-01）。未另提供 approval ID，不另造。本條不授權部署或真實資料。
+
+- 業主要求移除預約頁社群圖示後面的文字，並優化圖示；負責人選擇維持官方圖示與官方品牌色。
+- 官方色在白底上的非文字對比不足 3:1（LINE、Instagram），屬既有已知限制；本條依品牌規範維持官方色，延續 2026-10-25「官方社群配色」的決定。
+- 負責人回覆「授權重算」：授權 BOOK-MVP-002 凍結基準重算一次，只限 `apps/web/public/clinic-booking.css`；其餘 29 個凍結檔與 guard 行為不變。
+- Status: approved
+
 ## Approval record template
 
 ```text
@@ -3354,6 +3383,8 @@ Decision ID:
 Answer:
 Approved by:
 Approval date (Asia/Taipei):
+Scope and explicit exclusions:
+Accepted residual risk:
 Evidence / policy reference:
 Follow-up implementation issue:
 ```

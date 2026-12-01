@@ -500,36 +500,18 @@ test.describe('患者預約頁手機版', () => {
       })
     );
     expect(socialBoxes).toHaveLength(4);
-    if (
-      await page.evaluate(
-        () => matchMedia('(hover: hover) and (pointer: fine)').matches
-      )
-    ) {
-      await expect(page.locator('.patient-contact-socials')).toHaveAttribute(
-        'data-contact-layout',
-        'compact'
-      );
-      for (const box of socialBoxes)
-        expect(Math.abs(box.width - box.height)).toBeLessThan(2);
-    } else {
-      await expect(page.locator('.patient-contact-socials')).toHaveAttribute(
-        'data-contact-layout',
-        'labeled'
-      );
-      await expect(socialLinks).toHaveText([
-        'LINE',
-        'Instagram',
-        'Messenger',
-        'Facebook'
-      ]);
-      expect(Math.abs(socialBoxes[0].y - socialBoxes[1].y)).toBeLessThan(2);
-      expect(Math.abs(socialBoxes[2].y - socialBoxes[3].y)).toBeLessThan(2);
-      expect(
-        Math.abs(socialBoxes[0].width - socialBoxes[1].width)
-      ).toBeLessThan(2);
-      for (const box of socialBoxes)
-        expect(box.height).toBeGreaterThanOrEqual(44);
+    await expect(page.locator('.patient-contact-socials')).toHaveAttribute(
+      'data-contact-layout',
+      'icons'
+    );
+    // 只顯示圖示：連結內不得有文字，名稱靠 aria-label／title。
+    await expect(socialLinks).toHaveText(['', '', '', '']);
+    for (const box of socialBoxes) {
+      expect(Math.abs(box.width - box.height)).toBeLessThan(2);
+      expect(box.width).toBeGreaterThanOrEqual(44);
+      expect(box.height).toBeGreaterThanOrEqual(44);
     }
+    expect(Math.abs(socialBoxes[0].y - socialBoxes[3].y)).toBeLessThan(2);
     expect(await pageOverflow(page), 'step 3').toBeLessThanOrEqual(1);
   });
 

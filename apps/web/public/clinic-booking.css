@@ -733,18 +733,21 @@ html {
   text-decoration: none;
 }
 
-/* 「其他聯絡方式」的社群圖示：圓底用各平台官方色，圖示白色（2026-10-25，負責人：
-   「預約頁社群圖補上顏色」）。色值定義在 brand-tokens.css 的 --brand-social-*；
-   Instagram 漸層底下另鋪實心色作後備。圓底畫在 svg 本身，所以
-   電腦版的圓形圖示與手機版帶文字的按鈕都適用。 */
-.patient-contact-socials .patient-contact-link svg {
-  color: var(--brand-social-glyph);
-  border-radius: var(--radius-circle);
+/* 「其他聯絡方式」的社群圖示（只有圖示，名稱在 aria-label／title）：圓底用各平台
+   官方色，圖示白色（2026-10-25，負責人：「預約頁社群圖補上顏色」）。色值定義在
+   brand-tokens.css 的 --brand-social-*；Instagram 漸層底下另鋪實心色作後備。圓底畫在
+   svg 本身；svg 48px，連結另有 .brand 的 --control-height-md 底線，可點範圍 ≥44px。 */
+.patient-contact-socials {
+  gap: var(--space-xs);
 }
 
-.patient-contact-socials .button svg {
-  box-sizing: content-box;
-  padding: var(--space-3xs);
+.patient-contact-socials .patient-contact-link {
+  justify-content: center;
+}
+
+.patient-contact-socials .patient-contact-link svg {
+  border-radius: var(--radius-circle);
+  color: var(--brand-social-glyph);
 }
 
 .patient-contact-link--line svg {
