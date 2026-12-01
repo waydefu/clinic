@@ -65,7 +65,8 @@ production**. Do not collapse those two.
   recorded production-Calendar exception and is not production launch.
 - Real patient data. Functional completeness is not real-data authority.
 - Official DNS, custom domains, live-channel Hosting, production Terraform
-  apply, or production credential use.
+  apply, production credential use, Firestore import/export, or making any
+  repository public.
 - Clinic public marketing / corporate website takeover (vendor lease;
   `DELIVERY_DEFERRED_DUE_TO_EXISTING_VENDOR_LEASE`).
 
