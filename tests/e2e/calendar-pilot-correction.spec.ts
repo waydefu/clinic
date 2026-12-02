@@ -378,12 +378,12 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     await expect(page.getByText('建議對應：合成患者甲')).toBeVisible();
     // CAL-UI-2: the suggestion reads before the button, which names the
     // patient; the tab title follows the page and returns on handoff.
-    const suggestion = page.getByText('建議對應：合成患者甲');
+    const suggestedText = page.getByText('建議對應：合成患者甲');
     const createBooking = page.getByRole('button', {
       name: '為合成患者甲建立預約'
     });
     expect(
-      await suggestion.evaluate(
+      await suggestedText.evaluate(
         (text, button) =>
           Boolean(
             button &&
