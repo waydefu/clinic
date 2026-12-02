@@ -5,7 +5,8 @@ import { syntheticOpenMaintenanceControl } from '../../../../tests/helpers/synth
 
 import {
   GoogleCalendarEventReader,
-  GoogleCalendarEventWriter
+  GoogleCalendarEventWriter,
+  type CalendarWriteEvent
 } from './google-sync-client.js';
 import {
   assertExpectedMirrorEtag,
@@ -16,6 +17,22 @@ import {
   calendarWriteEventForMirror,
   resolveCalendarPilotRuntimeConfiguration
 } from './calendar-pilot-runtime.js';
+import { calendarEventId } from './calendar-pilot-event-id.js';
+import { FirestoreCalendarSyncRepository } from './firestore-calendar-sync.repository.js';
+import { CalendarSyncEngine } from './sync-engine.js';
+import { runCalendarPilotFullScanRound } from './calendar-pilot-full-scan.js';
+import { CalendarPilotLeaseLostError } from './calendar-pilot-worker-lease.js';
+
+type FullScanModule = typeof import('./calendar-pilot-full-scan.js');
+
+// Pass-through; a test may replace one round to drive the reconciler's writer.
+vi.mock('./calendar-pilot-full-scan.js', async (importOriginal) => {
+  const actual = await importOriginal<FullScanModule>();
+  return {
+    ...actual,
+    runCalendarPilotFullScanRound: vi.fn(actual.runCalendarPilotFullScanRound)
+  };
+});
 
 describe('calendar pilot preflight fresh clock admission', () => {
   afterEach(() => vi.restoreAllMocks());
@@ -959,5 +976,405 @@ describe('calendar pilot lease health restore', () => {
     configuration['health'] = 'degraded';
     await runtime['release']('owner_1', true);
     expect(configuration['health']).toBe('degraded');
+  });
+});
+
+describe('calendar pilot lease after a failed Calendar request', () => {
+  const NOW = '2026-12-02T01:00:00.000Z';
+  const LINK = 'synthetic_appt_1';
+
+  afterEach(() => vi.restoreAllMocks());
+
+  /** In-memory synthetic Firestore: equality filters only, writes apply at once. */
+  function memoryFirestore(initial: Record<string, Record<string, unknown>>) {
+    const store = new Map(
+      Object.entries(initial).map(([path, data]) => [path, { ...data }])
+    );
+    const failingCollections = new Map<string, Error>();
+    const ref = (path: string) => ({ id: path.split('/')[1] ?? '', path });
+    const snap = (target: { id: string; path: string }) => {
+      const data = store.get(target.path);
+      return {
+        id: target.id,
+        ref: target,
+        exists: data !== undefined,
+        data: () => (data === undefined ? undefined : { ...data })
+      };
+    };
+    interface Query {
+      where(field: string, op: string, value: unknown): Query;
+      orderBy(): Query;
+      limit(): Query;
+      startAfter(): Query;
+      select(): Query;
+      get(): Promise<{ docs: ReturnType<typeof snap>[]; size: number }>;
+    }
+    const query = (
+      name: string,
+      filters: readonly (readonly [string, unknown])[]
+    ): Query => {
+      const same = () => query(name, filters);
+      return {
+        where: (field, op, value) =>
+          query(name, op === '==' ? [...filters, [field, value]] : filters),
+        orderBy: same,
+        limit: same,
+        startAfter: same,
+        select: same,
+        get: () => {
+          const failure = failingCollections.get(name);
+          if (failure !== undefined) return Promise.reject(failure);
+          const docs = [...store.entries()]
+            .filter(
+              ([path, data]) =>
+                path.startsWith(`${name}/`) &&
+                filters.every(([field, value]) => data[field] === value)
+            )
+            .map(([path]) => snap(ref(path)));
+          return Promise.resolve({ docs, size: docs.length });
+        }
+      };
+    };
+    const db = {
+      collection: (name: string) => ({
+        doc: (id: string) => {
+          const target = ref(`${name}/${id}`);
+          return { ...target, get: () => Promise.resolve(snap(target)) };
+        },
+        where: (field: string, op: string, value: unknown) =>
+          query(name, []).where(field, op, value)
+      }),
+      runTransaction: (callback: (transaction: never) => unknown) =>
+        Promise.resolve(
+          callback({
+            get: (target: { id: string; path: string }) =>
+              Promise.resolve(snap(target)),
+            update: (
+              target: { path: string },
+              fields: Record<string, unknown>
+            ) =>
+              store.set(target.path, { ...store.get(target.path), ...fields }),
+            set: (
+              target: { path: string },
+              data: Record<string, unknown>,
+              options?: { merge?: boolean }
+            ) =>
+              store.set(
+                target.path,
+                options?.merge === true
+                  ? { ...store.get(target.path), ...data }
+                  : { ...data }
+              ),
+            create: (target: { path: string }, data: Record<string, unknown>) =>
+              store.set(target.path, { ...data })
+          } as never)
+        )
+    } as unknown as Firestore;
+    return { db, store, failingCollections };
+  }
+
+  function setup(jobs: Record<string, Record<string, unknown>> = {}) {
+    const memory = memoryFirestore({
+      'calendar_pilot_configuration/active': {
+        activeSourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
+        version: 0,
+        expiresAt: '2099-01-01T00:00:00.000Z',
+        inboundEnabled: true,
+        outboundEnabled: true,
+        workerLeaseOwner: null,
+        workerLeaseExpiresAt: null,
+        health: 'healthy'
+      },
+      ...Object.fromEntries(
+        Object.entries(jobs).map(([id, job]) => [
+          `calendar_pilot_outbox/${id}`,
+          job
+        ])
+      )
+    });
+    const clock = { monotonic: 1_000 };
+    const runtime = new CalendarPilotRuntime(
+      memory.db,
+      {
+        CALENDAR_PILOT_RUNTIME_MODE: 'C1_SYNTHETIC_ADC',
+        GOOGLE_CLOUD_PROJECT: 'beauessence-clinic-stg-c1a01',
+        CALENDAR_PILOT_PSEUDONYM_KEY: 'p'.repeat(32),
+        GOOGLE_CALENDAR_AUTH: 'CLOUD_ADC',
+        GOOGLE_CALENDAR_ID: 'synthetic-calendar-id',
+        CALENDAR_PILOT_WORKER_SERVICE_ACCOUNT_EMAIL: 'worker@synthetic.invalid'
+      },
+      () => NOW,
+      syntheticOpenMaintenanceControl(),
+      () => clock.monotonic
+    );
+    const token = () => Promise.resolve('synthetic-token');
+    Object.assign(runtime, { readToken: token, writeToken: token });
+    const configuration = () =>
+      memory.store.get('calendar_pilot_configuration/active') ?? {};
+    return { ...memory, runtime, configuration, clock };
+  }
+
+  /** The reconciler's own writer and uncertain-write hook, reached through one round. */
+  function reconcilerWrites(
+    drive: (reconciler: {
+      readonly writer: GoogleCalendarEventWriter;
+      readonly onUncertainWrite: (error: unknown) => void;
+    }) => Promise<void>
+  ) {
+    vi.mocked(runCalendarPilotFullScanRound).mockImplementationOnce(
+      async (port) => {
+        const options = Reflect.get(port, 'options') as object;
+        const reconciler = Reflect.get(options, 'reconciler') as object;
+        await drive(
+          Reflect.get(reconciler, 'options') as Parameters<typeof drive>[0]
+        );
+        throw new Error('The synthetic round must stop in drive().');
+      }
+    );
+  }
+
+  /** Same shape as the adapter's write step: report, then rethrow. */
+  async function reconcilerWrite(
+    reconciler: Parameters<Parameters<typeof reconcilerWrites>[0]>[0],
+    event: CalendarWriteEvent
+  ) {
+    try {
+      await reconciler.writer.upsert(event);
+    } catch (error) {
+      reconciler.onUncertainWrite(error);
+      throw error;
+    }
+  }
+
+  const syntheticWrite = (linkId: string): CalendarWriteEvent => ({
+    eventId: calendarEventId(linkId),
+    title: 'Synthetic event',
+    startsAt: '2026-12-02T04:00:00.000Z',
+    endsAt: '2026-12-02T04:30:00.000Z',
+    linkId
+  });
+
+  /** Inbound sync whose only Calendar call is the reader's GET listEvents. */
+  function inboundListEvents() {
+    return vi
+      .spyOn(CalendarSyncEngine.prototype, 'run')
+      .mockImplementation(async function (this: CalendarSyncEngine) {
+        const reader = Reflect.get(this, 'reader') as GoogleCalendarEventReader;
+        await reader.listEvents({
+          timeMin: '2026-12-01T00:00:00.000Z',
+          timeMax: '2026-12-03T00:00:00.000Z'
+        });
+        return {} as Awaited<ReturnType<CalendarSyncEngine['run']>>;
+      });
+  }
+
+  const deleteJob = {
+    kind: 'calendar_projection_delete',
+    status: 'pending',
+    localRecordId: LINK,
+    generation: 0,
+    createdAt: '2026-12-02T00:00:00.000Z'
+  };
+  const syntheticEvent = () =>
+    new Response(
+      JSON.stringify({
+        id: calendarEventId(LINK),
+        etag: '"synthetic-etag"',
+        extendedProperties: { private: { beauessenceLinkId: LINK } }
+      })
+    );
+
+  it('releases the lease after an inbound GET timeout so the next run acquires', async () => {
+    const { runtime, configuration } = setup();
+    inboundListEvents();
+    const transport = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(
+        new DOMException('Synthetic timeout.', 'TimeoutError')
+      );
+
+    await expect(runtime.run()).rejects.toThrow();
+    expect(configuration()).toMatchObject({
+      workerLeaseOwner: null,
+      workerLeaseExpiresAt: null,
+      health: 'degraded'
+    });
+
+    transport.mockResolvedValueOnce(
+      new Response(JSON.stringify({ items: [] }))
+    );
+    await expect(runtime.run()).resolves.toMatchObject({ acquired: true });
+  });
+
+  it('releases the lease after a retryable GET failure inside an outbound job', async () => {
+    const { runtime, configuration, store } = setup({ job_1: deleteJob });
+    inboundListEvents();
+    vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+      new Response('{}', { status: 503 })
+    );
+
+    await expect(runtime.run()).rejects.toThrow(/lease/iu);
+    expect(store.get('calendar_pilot_outbox/job_1')).toMatchObject({
+      status: 'failed',
+      lastErrorCode: 'needs_reconcile'
+    });
+    expect(configuration()).toMatchObject({
+      workerLeaseOwner: null,
+      health: 'degraded',
+      lastErrorCode: 'calendar_api_error'
+    });
+  });
+
+  it.each([
+    {
+      name: 'transport rejection',
+      reply: () => Promise.reject(new TypeError('Synthetic reset.')),
+      code: 'worker_error'
+    },
+    {
+      name: 'retryable status',
+      reply: () => Promise.resolve(new Response('{}', { status: 503 })),
+      code: 'calendar_api_error'
+    }
+  ])(
+    'keeps the owner after a write with an unknown outcome: $name',
+    async ({
+      reply,
+      code
+    }: {
+      reply: () => Promise<Response>;
+      code: string;
+    }) => {
+      const { runtime, configuration, store } = setup({ job_1: deleteJob });
+      const transport = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(syntheticEvent())
+        .mockImplementationOnce(reply);
+
+      await expect(runtime.run()).rejects.toThrow(/lease/iu);
+      expect(transport.mock.calls[1]?.[1]).toMatchObject({ method: 'DELETE' });
+      expect(store.get('calendar_pilot_outbox/job_1')).toMatchObject({
+        status: 'failed',
+        lastErrorCode: 'needs_reconcile'
+      });
+      const owner = configuration()['workerLeaseOwner'];
+      expect(owner).toEqual(expect.any(String));
+      expect(configuration()['health']).toBe('degraded');
+      expect(configuration()['lastErrorCode']).toBe(code);
+
+      // The stuck owner still refuses the next run.
+      await expect(runtime.run()).resolves.toMatchObject({ acquired: false });
+      expect(configuration()['workerLeaseOwner']).toBe(owner);
+      expect(transport).toHaveBeenCalledTimes(2);
+    }
+  );
+
+  it('marks health degraded when claiming jobs fails before the sync stage', async () => {
+    const { runtime, configuration, failingCollections } = setup();
+    failingCollections.set(
+      'calendar_pilot_outbox',
+      new Error('Synthetic query failure.')
+    );
+
+    await expect(runtime.run()).rejects.toThrow(/Synthetic query failure/u);
+    expect(configuration()).toMatchObject({
+      workerLeaseOwner: null,
+      health: 'degraded',
+      lastErrorCode: 'worker_error'
+    });
+  });
+
+  it('marks health degraded when loading the sync configuration fails', async () => {
+    const { runtime, configuration } = setup();
+    vi.spyOn(
+      FirestoreCalendarSyncRepository.prototype,
+      'loadConfiguration'
+    ).mockRejectedValueOnce(new Error('Synthetic configuration failure.'));
+
+    await expect(runtime.run()).rejects.toThrow(/Synthetic configuration/u);
+    expect(configuration()).toMatchObject({
+      workerLeaseOwner: null,
+      health: 'degraded'
+    });
+  });
+
+  it('puts health back when an activation in progress skips inbound sync', async () => {
+    const { runtime, configuration } = setup({
+      activation_1: {
+        kind: 'calendar_source_activated',
+        status: 'processing',
+        generation: 0,
+        leaseOwner: 'synthetic_other_worker',
+        leaseExpiresAt: '2099-01-01T00:00:00.000Z',
+        createdAt: '2026-12-02T00:00:00.000Z'
+      }
+    });
+    const sync = inboundListEvents();
+
+    await expect(runtime.run()).resolves.toEqual({
+      acquired: true,
+      processedJobs: 0,
+      failedJobs: 0
+    });
+    expect(sync).not.toHaveBeenCalled();
+    expect(configuration()).toMatchObject({
+      workerLeaseOwner: null,
+      health: 'healthy'
+    });
+  });
+  it('marks health degraded when a reconciliation read fails', async () => {
+    const { runtime, configuration } = setup();
+    const transport = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('Synthetic reset.'));
+
+    await expect(runtime.runReconciliationRound()).rejects.toThrow();
+    expect(transport.mock.calls[0]?.[1]).toMatchObject({ method: 'GET' });
+    expect(configuration()).toMatchObject({
+      workerLeaseOwner: null,
+      health: 'degraded',
+      lastErrorCode: 'calendar_api_error'
+    });
+  });
+
+  it('keeps the reconciliation owner and marks health degraded after an unknown write outcome', async () => {
+    const { runtime, configuration } = setup();
+    const transport = vi
+      .spyOn(globalThis, 'fetch')
+      .mockRejectedValueOnce(new TypeError('Synthetic reset.'));
+    reconcilerWrites((reconciler) =>
+      reconcilerWrite(reconciler, syntheticWrite('synthetic_appt_1'))
+    );
+
+    await expect(runtime.runReconciliationRound()).rejects.toThrow(/lease/iu);
+    expect(transport.mock.calls[0]?.[1]).toMatchObject({ method: 'POST' });
+    expect(configuration()['workerLeaseOwner']).toEqual(expect.any(String));
+    expect(configuration()['health']).toBe('degraded');
+    await expect(runtime.runReconciliationRound()).resolves.toMatchObject({
+      acquired: false,
+      blocked: 'owner_present'
+    });
+  });
+
+  it('releases the reconciliation owner when a write after a successful one never dispatches', async () => {
+    const { runtime, configuration, clock } = setup();
+    const transport = vi
+      .spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(Response.json({}));
+    reconcilerWrites(async (reconciler) => {
+      await reconcilerWrite(reconciler, syntheticWrite('synthetic_appt_1'));
+      // The reconciliation deadline passes before the next write is sent.
+      clock.monotonic += 15_000;
+      await reconcilerWrite(reconciler, syntheticWrite('synthetic_appt_2'));
+    });
+
+    await expect(runtime.runReconciliationRound()).rejects.toThrow(
+      CalendarPilotLeaseLostError
+    );
+    expect(transport).toHaveBeenCalledOnce();
+    expect(configuration()).toMatchObject({
+      workerLeaseOwner: null,
+      health: 'degraded'
+    });
   });
 });
