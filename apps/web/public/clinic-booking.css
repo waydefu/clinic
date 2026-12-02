@@ -18,6 +18,8 @@
  * ------------------------------------------------------------------ */
 :root {
   --patient-header-height: 4.5rem;
+  /* 頁首實際高度；patient-app.js 以 ResizeObserver 覆寫（窄寬會折成兩列）。 */
+  --patient-header-actual: var(--patient-header-height);
 
   --canvas: var(--brand-mist-soft);
   --surface-soft: var(--brand-mist-soft);
@@ -93,9 +95,7 @@
  * 底色維持畫布色，axe 與 theme.spec 量到的對比不受影響。
  * ------------------------------------------------------------------ */
 html {
-  scroll-padding-top: calc(
-    var(--patient-header-actual, var(--patient-header-height)) + var(--space-xs)
-  );
+  scroll-padding-top: calc(var(--patient-header-actual) + var(--space-xs));
 }
 
 .patient-body {
@@ -416,10 +416,7 @@ html {
 
 /* 狀態訊息停在頁首下方，而不是被頁首壓住。 */
 #patient-status.status-message {
-  top: calc(
-    var(--patient-header-actual, var(--patient-header-height)) +
-      var(--space-2xs)
-  );
+  top: calc(var(--patient-header-actual) + var(--space-2xs));
 }
 
 .booking-stepper {
