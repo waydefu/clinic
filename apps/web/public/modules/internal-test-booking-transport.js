@@ -673,9 +673,9 @@ export async function commitInternalTestBookingWrite({
     try {
       refreshed = await request('/state');
     } catch {
-      // 發布已被伺服器接受；之後的重讀失敗不可回報成「未發布」。先把回應裡的
+      // 發布已被伺服器接受；之後的重讀失敗不可回報成「未發布」。先把送出並已被接受的
       // 已發布版本套到畫面，其餘交給工作臺寫入後的背景重讀（N3-1）。
-      const schedule = result?.schedule ?? state.schedule;
+      const schedule = body.schedule ?? state.schedule;
       refreshed = {
         ...state,
         schedule,

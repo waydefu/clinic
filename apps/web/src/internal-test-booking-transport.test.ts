@@ -2785,10 +2785,11 @@ describe('commitInternalTestBookingWrite', () => {
     };
     const request = vi.fn((path: string) =>
       path === '/schedule/publish'
-        ? Promise.resolve({
+        ? // PublishScheduleResponseSchema（strict）只有這三欄，沒有 schedule。
+          Promise.resolve({
             publishedVersion: 4,
             publishedAt: '2030-01-01T01:00:00.000Z',
-            schedule: published
+            slotCount: 0
           })
         : Promise.reject(serviceUnavailableError())
     );
