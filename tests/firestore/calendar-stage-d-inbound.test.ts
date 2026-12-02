@@ -1006,4 +1006,181 @@ describe('Stage D Calendar inbound emulator', () => {
       )
     ).toBe(true);
   });
+
+  // api-calendar-2: review is fenced to the mirror's current ETag, so the
+  // pending candidate of a replaced revision must not stay in the queue.
+  // F-1201-03: a clinic candidate is not a title the staff must correct.
+  it('supersedes the pending candidate of the replaced revision in the same commit', async () => {
+    const appointmentId = 'appointment_revision_001';
+    await db.collection('appointments').doc(appointmentId).set({
+      appointmentId,
+      status: 'confirmed',
+      startsAt: '2030-01-02T06:15:00.000Z',
+      bookingKind: 'follow_up'
+    });
+    const repository = new FirestoreCalendarSyncRepository(
+      db,
+      'synthetic-pseudonym-key-32-characters-min'
+    );
+    const moved = (etag: string, startsAt: string, endsAt: string) =>
+      new CalendarSyncEngine(
+        {
+          listEvents: () =>
+            Promise.resolve({
+              events: [
+                {
+                  id: calendarEventIdForAppointment(appointmentId),
+                  etag,
+                  status: 'confirmed' as const,
+                  summary: '醫美回診/合成患者乙0900000002 0611',
+                  start: { dateTime: startsAt },
+                  end: { dateTime: endsAt }
+                }
+              ],
+              nextSyncToken: `sync-${etag}`
+            })
+        },
+        repository
+      ).run(NOW);
+    const candidates = async () =>
+      (await db.collection('calendar_pilot_candidates').get()).docs.map(
+        (document) => document.data()
+      );
+
+    await moved(
+      'revision-etag-1',
+      '2030-01-02T06:45:00.000Z',
+      '2030-01-02T07:15:00.000Z'
+    );
+    const [first] = await candidates();
+    expect(first).toMatchObject({
+      kind: 'update_appointment',
+      status: 'pending',
+      displayLabel: '診所預約',
+      validationErrors: []
+    });
+
+    await moved(
+      'revision-etag-2',
+      '2030-01-02T07:15:00.000Z',
+      '2030-01-02T07:45:00.000Z'
+    );
+    const second = await candidates();
+    expect(second).toHaveLength(2);
+    expect(
+      second.find(
+        (candidate) => candidate['candidateId'] === first?.['candidateId']
+      )
+    ).toMatchObject({
+      status: 'superseded',
+      expectedVersion: (first?.['expectedVersion'] as number) + 1,
+      supersededReason: 'newer_event_revision'
+    });
+    const current = second.find(
+      (candidate) => candidate['candidateId'] !== first?.['candidateId']
+    );
+    expect(current).toMatchObject({
+      status: 'pending',
+      expectedEtag: 'revision-etag-2'
+    });
+    const audits = (
+      await db.collection('calendar_pilot_audit_events').get()
+    ).docs.map((document) => document.data());
+    expect(audits).toContainEqual(
+      expect.objectContaining({
+        action: 'calendar_candidate_superseded',
+        candidateId: first?.['candidateId']
+      })
+    );
+
+    // A decided candidate keeps its decision when a later revision arrives.
+    await db
+      .collection('calendar_pilot_candidates')
+      .doc(current?.['candidateId'] as string)
+      .update({ status: 'rejected' });
+    await moved(
+      'revision-etag-3',
+      '2030-01-02T07:45:00.000Z',
+      '2030-01-02T08:15:00.000Z'
+    );
+    expect(
+      (await candidates()).find(
+        (candidate) => candidate['candidateId'] === current?.['candidateId']
+      )?.['status']
+    ).toBe('rejected');
+  });
+
+  // The clinic review fences unmatched and conflict candidates to the
+  // mirror's current ETag too, so a replaced revision must not leave either
+  // one open in the queue.
+  it('supersedes an open unmatched or conflict candidate of the replaced revision', async () => {
+    const repository = new FirestoreCalendarSyncRepository(
+      db,
+      'synthetic-pseudonym-key-32-characters-min'
+    );
+    const revision = (etag: string, startsAt: string, endsAt: string) =>
+      new CalendarSyncEngine(
+        {
+          listEvents: () =>
+            Promise.resolve({
+              events: [
+                {
+                  id: 'manual_event_revision',
+                  etag,
+                  status: 'confirmed' as const,
+                  summary: '合成手建事件',
+                  start: { dateTime: startsAt },
+                  end: { dateTime: endsAt }
+                }
+              ],
+              nextSyncToken: `sync-${etag}`
+            })
+        },
+        repository
+      ).run(NOW);
+    const byEtag = async (etag: string) =>
+      (await db.collection('calendar_pilot_candidates').get()).docs
+        .map((document) => document.data())
+        .find((candidate) => candidate['expectedEtag'] === etag);
+
+    await revision(
+      'manual-rev-1',
+      '2026-09-02T14:00:00+08:00',
+      '2026-09-02T14:30:00+08:00'
+    );
+    expect(await byEtag('manual-rev-1')).toMatchObject({
+      kind: 'unmatched',
+      status: 'unmatched'
+    });
+    await revision(
+      'manual-rev-2',
+      '2026-09-02T15:00:00+08:00',
+      '2026-09-02T15:30:00+08:00'
+    );
+    expect(await byEtag('manual-rev-1')).toMatchObject({
+      status: 'superseded',
+      supersededReason: 'newer_event_revision'
+    });
+    expect(await byEtag('manual-rev-2')).toMatchObject({
+      status: 'unmatched'
+    });
+
+    // An unlinked unmatched candidate a reviewer accepted becomes `conflict`
+    // and stays open behind the same fence.
+    await db
+      .collection('calendar_pilot_candidates')
+      .doc((await byEtag('manual-rev-2'))?.['candidateId'] as string)
+      .update({ status: 'conflict' });
+    await revision(
+      'manual-rev-3',
+      '2026-09-02T16:00:00+08:00',
+      '2026-09-02T16:30:00+08:00'
+    );
+    expect(await byEtag('manual-rev-2')).toMatchObject({
+      status: 'superseded'
+    });
+    expect(await byEtag('manual-rev-3')).toMatchObject({
+      status: 'unmatched'
+    });
+  });
 });

@@ -111,6 +111,15 @@ export type CalendarInboundDetection =
       readonly changedFields: readonly [];
     };
 
+/**
+ * Appointment statuses whose Calendar projection is a delete. The outbox
+ * worker deletes the event for these; the inbound planner skips that delete.
+ */
+export const DELETE_PROJECTED_STATUSES: readonly string[] = [
+  'cancelled',
+  'no_show'
+];
+
 export function planCalendarInboundDetection(input: {
   readonly selfProjectedEcho: boolean;
   readonly appointmentId?: string;
@@ -118,10 +127,29 @@ export function planCalendarInboundDetection(input: {
   readonly eventCancelled: boolean;
   readonly liveAppointment?: {
     readonly appointmentId: string;
+    readonly status: string;
     readonly startsAt: string;
   };
   readonly proposedStartsAt?: string;
 }): CalendarInboundDetection {
+  // A delete is judged against the database, never by the markers a deleted
+  // event may or may not still carry. Deleting a reminder, or the event of a
+  // booking the clinic ended or removed, is the projection converging.
+  if (input.eventCancelled) {
+    if (input.logicalKind === 'follow_up_reminder')
+      return { action: 'skip_echo' };
+    if (input.appointmentId !== undefined)
+      return input.liveAppointment === undefined ||
+        DELETE_PROJECTED_STATUSES.includes(input.liveAppointment.status)
+        ? { action: 'skip_echo' }
+        : {
+            action: 'candidate',
+            status: 'pending',
+            changeType: 'delete',
+            appointmentId: input.appointmentId,
+            changedFields: []
+          };
+  }
   if (input.selfProjectedEcho) return { action: 'skip_echo' };
   if (
     input.appointmentId === undefined ||
@@ -132,15 +160,6 @@ export function planCalendarInboundDetection(input: {
       action: 'candidate',
       status: 'unmatched',
       changeType: 'unmatched',
-      changedFields: []
-    };
-  }
-  if (input.eventCancelled) {
-    return {
-      action: 'candidate',
-      status: 'pending',
-      changeType: 'delete',
-      appointmentId: input.appointmentId,
       changedFields: []
     };
   }
@@ -161,20 +180,22 @@ export function planCalendarInboundDetection(input: {
 }
 
 /**
- * Whether the appointment's status moved on since the candidate was created.
- * A candidate that recorded the status is stale as soon as the live status
- * differs. One that recorded none (written before the status was recorded)
- * cannot show a change, so it fails closed: it stays approvable only while the
- * appointment is in a status that reschedule and cancel accept, the open
- * statuses. A finished or cancelled appointment is never moved from Calendar.
+ * Whether the candidate can no longer be applied to the appointment's status.
+ * A finished or cancelled appointment is never moved from Calendar, so only
+ * the open statuses that reschedule and cancel accept stay approvable, even
+ * when the candidate recorded that same terminal status. A candidate that
+ * recorded a status is also stale as soon as the live status differs; one
+ * that recorded none (written before the status was recorded) cannot show a
+ * change and relies on the open-status rule alone.
  */
 function isAppointmentStatusStale(
   expectedStatus: AppointmentStatusValue | undefined,
   liveStatus: AppointmentStatusValue
 ): boolean {
-  return expectedStatus === undefined
-    ? !OPEN_STATUSES.includes(liveStatus)
-    : liveStatus !== expectedStatus;
+  return (
+    !OPEN_STATUSES.includes(liveStatus) ||
+    (expectedStatus !== undefined && liveStatus !== expectedStatus)
+  );
 }
 
 export type CalendarCandidateReviewPlan =
