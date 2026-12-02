@@ -467,8 +467,8 @@ function loginView() {
     <main class="cp-login" aria-labelledby="cp-login-heading">
       <section class="cp-login-card">
         <img src="/assets/brand-mark.webp" alt="" width="57" height="80" />
-        <h1 id="cp-login-heading">CAL-PILOT 安全登入</h1>
-        <p>CAL-PILOT 合成日曆測試。只有已核准的 Google 帳號可以登入，登入時需要手機驗證器的驗證碼。</p>
+        <h1 id="cp-login-heading">日曆審核登入</h1>
+        <p>日曆同步測試，只使用測試資料。只有已核准的 Google 帳號可以登入，登入時需要手機驗證器的驗證碼。</p>
         <p class="cp-alert">禁止輸入姓名、電話、病歷或任何正式日曆資料。</p>
         <button class="cp-button cp-button-primary" data-google-login type="button">使用 Google 帳號登入</button>
         <p data-login-status role="status" aria-live="polite"></p>
