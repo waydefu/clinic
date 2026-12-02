@@ -137,7 +137,7 @@ v8～v14 使用 `--home-only`，沒有順手重產五個內頁。不要把 10/06
 
 上述檢視日期為 2026-10-08，本次交接沒有重新逛第三方網站或補稱完整播放。
 詳細 agreement／conflict／採用與拒絕項在原型 `multi-source-review.json`；canon 在
-[award-benchmarks](../../.claude/skills/ui-design/reference/award-benchmarks.md)。
+`.claude/skills/ui-design/reference/award-benchmarks.md`（已刪除，見 git 歷史）。
 沒有複製外部 images、fonts、code 或醫療效果文案進網站／repo。
 
 ## 8. 素材與醫療來源

@@ -14,8 +14,8 @@
 `ede751bd64d1ba213e5584908033aa51d8ee5ec9`（#241）。docs/README 同位置新增紀錄
 造成 PR 衝突，已保留兩邊紀錄及 main 更新的 SDK 狀態；本地分支整合不是合併 PR。
 
-- [ui-design](../../.claude/skills/ui-design/SKILL.md)：加入中文字體、比例、色彩與動作層級，
-  以及[獲獎作品研究](../../.claude/skills/ui-design/reference/award-benchmarks.md)。
+- `ui-design`（已刪除，見 git 歷史）：加入中文字體、比例、色彩與動作層級，
+  以及獲獎作品研究（`award-benchmarks.md`，已刪除）。
 - [ui-motion](../../.claude/skills/ui-motion/SKILL.md)：以內容關係及正常播放研究選動效；
   相容性測試與現有輪播不代表達到視覺標準。既有 Anime.js 模組成本、CSP／Trusted Types
   與生命週期研究仍保留，沒有安裝框架或加入網站依賴。

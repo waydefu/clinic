@@ -1,13 +1,13 @@
 #!/usr/bin/env node
 /**
- * 網站稽核：節流後的實驗室載入量測（研究工具，不是 gate）。
+ * 節流後的實驗室載入量測（研究工具，不是 gate）。
  *
- *   node scripts/site-audit/lab-vitals.mjs <url>... [--runs 3] [--out FILE]
+ *   node scripts/lab-vitals.mjs <url>... [--runs 3] [--out FILE]
  *
  * 用 Pixel 7 手機視窗，加上與 Lighthouse 行動版預設相同的節流：CPU 4 倍降速、
  * Slow 4G（RTT 150ms、下行 1.6Mbps、上行 750kbps）。每次都開新 context（冷快取），
  * 量 runs 次取中位數。CI 的 tests/e2e/performance.spec.ts 不節流，只能抓退步；
- * 評 docs/design/site-audit-rubric.md 的 B 項要用這支的數字。
+ * 要看手機實際載入（LCP 等）用這支的數字。
  */
 import { writeFileSync } from 'node:fs';
 import process from 'node:process';
