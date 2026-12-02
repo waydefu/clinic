@@ -1481,9 +1481,11 @@ test.describe('E2b 確認框、選單與對話框', () => {
       const status = page.locator('#status');
       await expect(status).toBeFocused();
       await expect(status).toBeInViewport();
-      // 日期、星期、時間各自不斷行（#9）。
-      await expect(status.locator('.nowrap').first()).toHaveText(
-        /^\d{4}年\d{1,2}月\d{1,2}日$/
+      // 年、月日、星期、時間各自不斷行（#9）；年與月日分段，320 寬放大文字時才放得下
+      // （E2b 第六輪）。
+      await expect(status.locator('.nowrap').first()).toHaveText(/^\d{4}年$/);
+      await expect(status.locator('.nowrap').nth(1)).toHaveText(
+        /^\d{1,2}月\d{1,2}日$/
       );
       await expect(status.locator('.nowrap').first()).toHaveCSS(
         'white-space',
@@ -1696,8 +1698,22 @@ test.describe('E2b 確認框、選單與對話框', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await login(page);
     await createBooking(page);
+    // 最長的完整日期（兩位數月、日）是最容易把表格撐寬的一列（比照 ui-redesign）。
+    await page.evaluate((key) => {
+      const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      const source = state.appointments.at(-1);
+      state.appointments.push({
+        ...source,
+        id: 'appointment_long_date',
+        startsAt: '2026-12-31T04:00:00.000Z'
+      });
+      window.localStorage.setItem(key, JSON.stringify(state));
+    }, STORAGE_KEY);
+    await page.reload();
     await showAllAppointments(page);
-    const row = page.locator('[data-appointment-card]').first();
+    const row = page
+      .locator('[data-appointment-card]')
+      .filter({ hasText: '12月31日' });
     // 每個片段都只有一個行框；只能在片段之間換行。
     const pieces = await row.evaluate((element) =>
       [
@@ -1710,17 +1726,27 @@ test.describe('E2b 確認框、選單與對話框', () => {
       }))
     );
     const texts = pieces.map((piece) => piece.text);
-    expect(texts.some((text) => /^\d{4}年\d{1,2}月\d{1,2}日$/.test(text))).toBe(
-      true
-    );
+    expect(texts).toContain('2026年');
+    expect(texts).toContain('12月31日');
     expect(texts.some((text) => /^星期.$/.test(text))).toBe(true);
     expect(texts).toContain('國籍：本國');
     for (const piece of pieces) expect(piece.lines, piece.text).toBe(1);
-    // 不因此把清單撐出橫捲。
+    // 不因此把表格撐出清單外，也不撐出整頁橫捲（E2b 第六輪：曾凸出 31px）。
     expect(
       await page
         .locator('#appointments')
-        .evaluate((element) => element.scrollWidth - element.clientWidth)
+        .evaluate(
+          (element) =>
+            element.querySelector('table')!.getBoundingClientRect().right -
+            element.getBoundingClientRect().right
+        )
+    ).toBeLessThanOrEqual(1);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
     ).toBeLessThanOrEqual(1);
   });
 

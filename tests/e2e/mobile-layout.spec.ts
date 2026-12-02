@@ -344,12 +344,23 @@ test.describe('手機 sticky #status 不蓋住焦點與下一個可點目標', (
           getComputedStyle(document.querySelector('#status')!).position ===
           'sticky';
         // 退到第一個控制項之前焦點會落在 <body>，那是離開頁面，不是被遮住。
+        // 「被遮住」是 #status 畫在焦點元素上面：取兩者重疊區的中心點，看最上層是不是
+        // #status。只比矩形會把疊在它上面的元素（例如 fixed、z-index 較高的「跳至主要
+        // 內容」）也算成被遮住；焦點繞過頁尾回到它時頁面仍停在底部，#status 正黏在頂端。
+        const top = Math.max(r.top, status.top);
+        const bottom = Math.min(r.bottom, status.bottom);
+        const left = Math.max(r.left, status.left);
+        const right = Math.min(r.right, status.right);
+        const hit =
+          bottom > top && right > left
+            ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+            : null;
         const overlaps =
           sticky &&
           el !== document.body &&
-          r.bottom > status.top &&
-          r.top < status.bottom &&
-          r.height > 0;
+          r.height > 0 &&
+          hit !== null &&
+          document.querySelector('#status')!.contains(hit);
         return {
           overlaps,
           tag: el.tagName + '#' + el.id,

@@ -1258,10 +1258,15 @@ details[open] > summary .workflow-summary-chevron {
   .app-shell {
     padding-inline: var(--space-2xs);
   }
-  /* 品牌名不再一字一行（#1）：頂列可換行，放不下時通知與設定移到下一列。 */
+  /* 品牌名不再一字一行（#1）：頂列可換行，放不下時通知與設定移到下一列。
+     styles.css 的 ≤48rem 把 .topbar 設成直向 flex（工作臺在那個寬度改用 grid，所以
+     先前沒影響）；這裡改回 flex 要一併改回橫向，否則 390 寬時品牌與通知被拆成兩列
+     （E2b 第六輪）。 */
   .topbar {
+    align-items: center;
     column-gap: var(--space-xs);
     display: flex;
+    flex-direction: row;
     flex-wrap: wrap;
   }
   .topbar .brand {

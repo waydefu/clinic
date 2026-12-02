@@ -74,7 +74,8 @@
   - `/patient.html` stylesheet 12,321 B（原上限 12 KiB＝12,288 B，超 33 B）：共用對話框規則在 `styles.css`，患者頁查詢框與工作臺確認框一起用。`/patient.html` total 80,484 B 仍在 78.6 KiB（80,486 B）內，不調整。
 - **第四輪實測（同日，盲測第三輪的修正：清單日期與短值不拆行、回診欄位容器、錯誤說明的 ⚠ 改為 aria-hidden 標記、WebKit 下拉文字不撐出橫捲、手機處置鍵撐滿整列）**：`/index.html` 靜態 script 70,602 B＋517 B＝71,119 B，仍在 69.5 KiB（71,168 B）內；靜態 total 100,461 B＋517 B＝100,978 B，超過 98.5 KiB（100,864 B）114 B。新增規則放在只有工作臺載入的 `workbench.css`，`/patient.html` 不變（stylesheet 12,319 B、total 80,479 B）。
 - **第五輪實測（同日，程式複核的修正：WebKit／iPhone Safari 的 `focus()` 不理會 `scroll-padding-top`，手機上聚焦時自己讓開黏住的結果訊息；篩選列最多兩欄；錯誤圖示改用修飾 class）**：`/index.html` 靜態 script 70,844 B＋517 B＝71,361 B，超過 69.5 KiB（71,168 B）193 B；靜態 total 100,709 B＋517 B＝101,226 B，超過 98.7 KiB（101,068 B）158 B。`/patient.html` 不變（stylesheet 12,319 B、total 80,480 B）。
-- **新數字**：`/index.html` script 67 → 69.7 KiB、total 96 → 98.9 KiB（第二輪定 69.5／98.5，第四輪 total 改 98.7，第五輪照上列實測取放得下的最小值 69.7／98.9）；`/patient.html` stylesheet 12 → 12.1 KiB。
+- **第六輪實測（同日，CI 失敗的修正：訊息與清單的日期把「年」切成一段、在 `<wbr>` 換行，320 寬放大文字與 1280 寬清單才不撐出橫捲；≤30rem 頂列改回橫向）**：`/index.html` 靜態 script 70,915 B＋517 B＝71,432 B，超過 69.7 KiB（71,372 B）60 B；靜態 total 100,783 B＋517 B＝101,300 B，超過 98.9 KiB（101,273 B）27 B。`/patient.html` 不變（stylesheet 12,319 B、total 80,480 B）。
+- **新數字**：`/index.html` script 67 → 69.8 KiB、total 96 → 99.0 KiB（第二輪定 69.5／98.5，第四輪 total 改 98.7，第五輪 69.7／98.9，第六輪照上列實測取放得下的最小值 69.8／99.0）；`/patient.html` stylesheet 12 → 12.1 KiB。
 - **不變**：其他分項（document、image、font）、請求數、timings、module depth，以及兩個延後載入桶的上限。
 - 往後再放寬，需另立一條帶日期的條目。
 - Status: approved（數字隨 E2b 的 PR）
