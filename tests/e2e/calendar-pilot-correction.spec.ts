@@ -376,8 +376,27 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
 
     await page.goto('/staff?calendarPilot=1&internalTestBooking=1');
     await expect(page.getByText('建議對應：合成患者甲')).toBeVisible();
-    await page.getByRole('button', { name: '為此病患建立預約' }).click();
+    // CAL-UI-2: the suggestion reads before the button, which names the
+    // patient; the tab title follows the page and returns on handoff.
+    const suggestion = page.getByText('建議對應：合成患者甲');
+    const createBooking = page.getByRole('button', {
+      name: '為合成患者甲建立預約'
+    });
+    expect(
+      await suggestion.evaluate(
+        (text, button) =>
+          Boolean(
+            button &&
+            text.compareDocumentPosition(button) &
+              Node.DOCUMENT_POSITION_FOLLOWING
+          ),
+        await createBooking.elementHandle()
+      )
+    ).toBe(true);
+    await expect(page).toHaveTitle('日曆同步工作臺｜一森渼診所');
+    await createBooking.click();
     await expect(page.locator('#booking-suggestion')).toBeVisible();
+    await expect(page).toHaveTitle('預約營運工作臺｜一森渼診所');
     await expect(page.locator('#booking-suggestion-label')).toContainText(
       '合成患者甲'
     );
@@ -1325,5 +1344,334 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     expect(
       await page.evaluate(() => sessionStorage.getItem('calPilotOut'))
     ).toBeNull();
+  });
+});
+
+// CAL-UI-2: readability of the review page. Synthetic candidates only; every
+// route is mocked. Line counts use a Range over the element's text, the same
+// probe the 12/2 review used.
+const readabilityProbe = () => {
+  const lines = (node: Element) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return new Set(
+      [...range.getClientRects()].map((rect) => Math.round(rect.top))
+    ).size;
+  };
+  const shown = (selector: string) =>
+    [...document.querySelectorAll(`.calendar-pilot-root ${selector}`)].filter(
+      (node) => (node as HTMLElement).offsetParent !== null
+    );
+  const size = (node: Element) => parseFloat(getComputedStyle(node).fontSize);
+  return {
+    overflow:
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth,
+    brokenDatesOrTimes: shown('.cp-when')
+      .filter((node) => lines(node) > 1)
+      .map((node) => node.textContent),
+    brokenButtons: shown('.cp-button')
+      .filter((node) => lines(node) > 1)
+      .map((node) => node.textContent),
+    shortButtons: shown('.cp-button')
+      .filter((node) => node.getBoundingClientRect().height < 44)
+      .map((node) => node.textContent),
+    under16: shown(
+      '.cp-subtle, .cp-diff dd, .cp-validation li, .cp-form label, .cp-filter'
+    )
+      .filter((node) => size(node) < 16)
+      .map((node) => node.textContent),
+    under14: shown('.cp-metric span, .cp-diff dt, .cp-badge')
+      .filter((node) => size(node) < 14)
+      .map((node) => node.textContent)
+  };
+};
+
+test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.addInitScript((role) => {
+      if (sessionStorage.getItem('calPilotCsrf') === null)
+        sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', role);
+    }, calendarBookingRole);
+  });
+
+  for (const width of [320, 390, 600, 1280])
+    test(`compares each field with its source and keeps dates, times and buttons whole at ${width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      const update = card(page, 'A17 初診 止鼾');
+      const time = update.locator('.cp-diff-field').first();
+      // The two values sit next to each other, each with its source, and the
+      // difference is written out, not only coloured.
+      await expect(time).toHaveAttribute('data-changed', '');
+      await expect(time.locator('dt')).toHaveText('時間（台北） 兩邊不同');
+      await expect(time.locator('dd')).toHaveText([
+        '診所目前 9/8（週日）14:00–14:30',
+        'Google 日曆 9/9（週一）10:00–10:30'
+      ]);
+      // The line under the title no longer repeats the Google time without a
+      // source, and shows no internal id.
+      await expect(update.locator('.cp-subtle').first()).toHaveText(
+        '修改預約・變更 開始時間、結束時間・偵測 9/1（週六）08:00'
+      );
+      await expect(update).not.toContainText('apt_opaque_002');
+      // A create has no clinic side: say so instead of leaving it out.
+      await expect(
+        card(page, '忙碌・會議').locator('.cp-diff dd').first()
+      ).toHaveText('診所目前 診所沒有這筆');
+      expect(await page.evaluate(readabilityProbe)).toEqual({
+        overflow: 0,
+        brokenDatesOrTimes: [],
+        brokenButtons: [],
+        shortButtons: [],
+        under16: [],
+        under14: []
+      });
+    });
+
+  test('a phone sees the first candidate before the calendar sources', async ({
+    page
+  }) => {
+    await mockReview(page);
+    // 390×664 is the iPhone's visible height with the Safari toolbar shown.
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.goto('/staff?calendarPilot=1');
+    const first = page.locator('[data-candidates] > li').first();
+    await expect(first).toBeVisible();
+    expect(
+      await first
+        .locator('[data-candidate-diff]')
+        .evaluate((node) => node.getBoundingClientRect().bottom)
+    ).toBeLessThanOrEqual(664);
+    expect(
+      await page.evaluate(() => {
+        const list = document.querySelector('[data-candidates]');
+        const sources = document.querySelector('[data-sources]');
+        return Boolean(
+          list &&
+          sources &&
+          list.compareDocumentPosition(sources) &
+            Node.DOCUMENT_POSITION_FOLLOWING
+        );
+      })
+    ).toBe(true);
+    // 320×568: the first candidate starts within 1.25 screens (was 2.02).
+    await page.setViewportSize({ width: 320, height: 568 });
+    expect(
+      await first.evaluate(
+        (node) => node.getBoundingClientRect().top + window.scrollY
+      )
+    ).toBeLessThanOrEqual(568 * 1.25);
+  });
+
+  test('shows the last and next sync in Taipei time and reads the list again on request', async ({
+    page
+  }) => {
+    const state = await mockReview(page, {
+      statusGet: async (_count, route) => {
+        await route.fulfill({
+          json: {
+            health: 'healthy',
+            activeSource: null,
+            lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
+            nextScheduledSyncAt: '2030-09-04T01:05:00.000Z',
+            pendingCandidateCount: state.candidates.length,
+            conflictCount: 0,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const metrics = page.locator('[data-status-grid]');
+    await expect(metrics).toContainText('上次同步 9/4（週三）09:00');
+    await expect(metrics).toContainText('下次同步 9/4（週三）09:05');
+    const reads = state.candidateReads;
+    await page.getByRole('button', { name: '重新整理' }).click();
+    await expect.poll(() => state.candidateReads).toBe(reads + 1);
+    await expect(page.getByRole('status')).toHaveText(
+      '已讀取最新的同步狀態與待審清單。'
+    );
+    await expect(page.getByRole('button', { name: '重新整理' })).toBeFocused();
+  });
+
+  test('names the page, offers a skip link and says how many candidates a filter shows', async ({
+    page
+  }) => {
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(
+      page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
+    ).toBeVisible();
+    await expect(page).toHaveTitle('日曆同步工作臺｜一森渼診所');
+    await page.keyboard.press('Tab');
+    const skip = page.getByRole('link', { name: '跳至主要內容' });
+    await expect(skip).toBeFocused();
+    await expect(skip).toHaveAttribute('href', '#cp-main');
+    const count = page.locator('[data-filter-count]');
+    await expect(count).toHaveAttribute('aria-live', 'polite');
+    await expect(count).toHaveText('共 9 筆');
+    await page.locator('[data-candidate-filter]').selectOption('conflict');
+    await expect(count).toHaveText('衝突：3 筆');
+    await page.locator('[data-candidate-filter]').selectOption('invalid');
+    await expect(count).toHaveText('格式需修正：0 筆');
+  });
+
+  test('the result message stays clear of the next card and the thumb zone on a phone', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const decided = card(page, '忙碌・會議');
+    // Put the decision button at the very top of the screen, where the message
+    // appears: the next card's button lands there after the decision.
+    const approve = decided.getByRole('button', { name: '新增忙碌時段' });
+    await approve.evaluate((node) =>
+      window.scrollTo({
+        top: window.scrollY + node.getBoundingClientRect().top - 20,
+        behavior: 'instant'
+      })
+    );
+    await approve.click();
+    await expect(page.getByRole('status')).toHaveText(
+      '已新增忙碌時段，可用時段已重新檢查。'
+    );
+    await expect(
+      card(page, 'A17 初診 止鼾').getByRole('button', {
+        name: '採用 Google 的時間'
+      })
+    ).toBeFocused();
+    await expect
+      .poll(() =>
+        page.evaluate(() => {
+          const message = document
+            .querySelector('.cp-sr-status')!
+            .getBoundingClientRect();
+          const focused = document.activeElement!.getBoundingClientRect();
+          return {
+            belowMessage: focused.top >= message.bottom,
+            upperQuarter: message.bottom <= window.innerHeight / 4,
+            margins:
+              message.left >= 16 && message.right <= window.innerWidth - 16
+          };
+        })
+      )
+      .toEqual({ belowMessage: true, upperQuarter: true, margins: true });
+  });
+
+  test('the correction dialog picks a day first, groups the times and keeps 關閉 reachable', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_inv_011',
+              kind: 'invalid_format',
+              status: 'pending',
+              displayLabel: '格式需修正',
+              ...slot(15, 3),
+              validationErrors: ['title_format_invalid'],
+              before: null
+            }
+          ]
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    // The card does not repeat 格式需修正 in its own subtitle.
+    await expect(
+      card(page, '格式需修正').locator('.cp-subtle').first()
+    ).not.toContainText('格式需修正');
+    await page.getByRole('button', { name: '修正格式' }).click();
+    const dialog = page.getByRole('dialog', { name: '修正格式' });
+    await expect(dialog).toContainText('Google 日曆：9/15（週日）11:00–11:30');
+    const day = dialog.getByLabel('日期', { exact: true });
+    const time = dialog.getByLabel('可預約的 30 分鐘時段（台北）');
+    const shape = (select: typeof day) =>
+      select.evaluate((node) => ({
+        options: node.querySelectorAll('option').length,
+        ungrouped: node.querySelectorAll(':scope > option').length,
+        groups: [...node.querySelectorAll('optgroup')].map(
+          (group) => group.label
+        )
+      }));
+    expect((await shape(day)).ungrouped).toBe(0);
+    const times = await shape(time);
+    expect(times.ungrouped).toBe(0);
+    expect(times.options).toBeGreaterThan(0);
+    expect(times.options).toBeLessThanOrEqual(20);
+    for (const group of times.groups)
+      expect(['上午', '下午', '晚上']).toContain(group);
+    const box = await dialog.boundingBox();
+    expect(box!.height).toBeLessThanOrEqual(664 * 0.9 + 1);
+    expect(box!.width).toBeLessThanOrEqual(390 - 32 + 1);
+    await dialog.evaluate((node) => {
+      node.scrollTop = node.scrollHeight;
+    });
+    await expect(dialog.getByRole('button', { name: '關閉' })).toBeInViewport();
+  });
+
+  test('the reschedule field has a visible label and unmatched cards are not green', async ({
+    page
+  }) => {
+    await mockReview(page, {
+      appointments: [
+        {
+          appointmentId: 'apt_synthetic_020',
+          patientCode: 'A17',
+          bookingKind: 'initial',
+          serviceId: 'service_snoring',
+          ...slot(20, 2),
+          status: 'confirmed',
+          version: 0
+        }
+      ]
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const appointment = page.locator('[data-appointments] > li').first();
+    await appointment.getByRole('button', { name: '改期' }).click();
+    const field = appointment.locator('label.cp-inline-field');
+    await expect(field).toBeVisible();
+    await expect(field).toContainText('新的日期時間（台北）');
+    await expect(appointment.getByLabel('新的日期時間（台北）')).toBeFocused();
+    const edge = (locator: typeof appointment) =>
+      locator.evaluate((node) => getComputedStyle(node).borderInlineStartColor);
+    const unmatched = await edge(card(page, '未對應事件'));
+    expect(unmatched).not.toBe(await edge(appointment));
+    expect(unmatched).not.toBe(await edge(card(page, '忙碌・會議')));
+  });
+
+  test('at 200% text on a phone the top bar wraps and keeps 登出 on screen', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 375, height: 812 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(card(page, 'A17 初診 止鼾')).toBeVisible();
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    const logout = await page
+      .getByRole('button', { name: '登出' })
+      .boundingBox();
+    expect(logout!.x + logout!.width).toBeLessThanOrEqual(375);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+    ).toBeLessThanOrEqual(0);
   });
 });

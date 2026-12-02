@@ -41,6 +41,16 @@ import {
   createCandidateReview,
   lockButton
 } from './calendar-pilot-actions.js';
+import {
+  compareRows,
+  displayTime,
+  fillSlotPicker,
+  rangeParts,
+  renderComparison,
+  syncMetrics,
+  timeParts,
+  whenSpans
+} from './calendar-pilot-review.js';
 
 const API = '/v1';
 const CALENDAR_PILOT_FIREBASE_APP = 'calendar-pilot';
@@ -50,6 +60,7 @@ let root;
 let statusTimer;
 let logoutBusy = false;
 let candidateAwaitingBooking;
+let workbenchTitle;
 
 function calendarPilotFirebaseApp(config) {
   const existing = getApps().find(
@@ -203,20 +214,25 @@ function announce(text, tone = 'info') {
   }, 5000);
 }
 
-function idempotency(prefix) {
-  return `${prefix}_${crypto.randomUUID().replaceAll('-', '')}`;
+/**
+ * 結果訊息固定在畫面上緣。焦點（Tab 或決定後移到下一張卡）落在它底下時，
+ * 把頁面往下讓開；WebKit 的 focus() 不理會 scroll-padding，所以自己量。
+ */
+function keepFocusClearOfStatus(event) {
+  const status = root.querySelector(':scope > .cp-sr-status');
+  if (status === null || status.hidden || event.target.closest('dialog'))
+    return;
+  requestAnimationFrame(() => {
+    const overlap =
+      status.getBoundingClientRect().bottom +
+      8 -
+      event.target.getBoundingClientRect().top;
+    if (overlap > 0) window.scrollBy({ top: -overlap, behavior: 'instant' });
+  });
 }
 
-function displayTime(iso) {
-  return new Intl.DateTimeFormat('zh-TW', {
-    timeZone: 'Asia/Taipei',
-    month: 'numeric',
-    day: 'numeric',
-    weekday: 'short',
-    hour: '2-digit',
-    minute: '2-digit',
-    hour12: false
-  }).format(new Date(iso));
+function idempotency(prefix) {
+  return `${prefix}_${crypto.randomUUID().replaceAll('-', '')}`;
 }
 
 function taipeiLocalValue(iso) {
@@ -278,22 +294,19 @@ function availableAppointmentSlots(availability, bookingKind, expiresAt) {
   });
 }
 
-function renderSlotOptions(select, availability, bookingKind, expiresAt) {
-  select.replaceChildren();
-  const slots = availableAppointmentSlots(availability, bookingKind, expiresAt);
-  for (const slot of slots) {
-    const option = document.createElement('option');
-    option.value = slot.startsAt;
-    option.textContent = displayTime(slot.startsAt);
-    select.append(option);
-  }
-  if (slots.length === 0) {
-    const option = document.createElement('option');
-    option.value = '';
-    option.textContent = '目前沒有可預約時段';
-    select.append(option);
-    select.disabled = true;
-  } else select.disabled = false;
+function renderSlotOptions(
+  form,
+  availability,
+  bookingKind,
+  expiresAt,
+  preferredIso
+) {
+  fillSlotPicker(
+    form.querySelector('[data-slot-day]'),
+    form.querySelector('[name="startsAt"]'),
+    availableAppointmentSlots(availability, bookingKind, expiresAt),
+    preferredIso
+  );
 }
 
 function promptTotp({ enrollmentKey } = {}) {
@@ -806,31 +819,33 @@ function candidateItem(candidate, correctionContext) {
     `<div class="cp-row"><div><strong></strong><p class="cp-subtle"></p><dl class="cp-diff" data-candidate-diff></dl><ul class="cp-validation" data-validation-errors></ul></div><div class="cp-actions"></div></div>`
   );
   item.querySelector('strong').textContent = candidate.displayLabel;
-  const range =
-    candidate.startsAt === null
-      ? candidate.kind === 'unmatched' || candidate.status === 'unmatched'
-        ? '無正式預約對應'
-        : candidate.kind === 'cancel_appointment'
-          ? 'Google 日曆上已刪除'
-          : '格式需修正'
-      : `${displayTime(candidate.startsAt)}–${displayTime(candidate.endsAt)}`;
+  // 時間只在下面的逐欄比對出現（標明來源）；這一行只寫類型與偵測時間。
+  const kindLabel = CANDIDATE_KIND_LABELS[candidate.kind] ?? '待審變更';
   const changed =
     Array.isArray(candidate.changedFields) && candidate.changedFields.length > 0
-      ? `・變更 ${candidate.changedFields.map((field) => FIELD_LABELS[field] ?? '其他欄位').join('、')}`
+      ? `變更 ${candidate.changedFields.map((field) => FIELD_LABELS[field] ?? '其他欄位').join('、')}`
       : '';
-  item.querySelector('p').textContent =
-    `${CANDIDATE_KIND_LABELS[candidate.kind] ?? '待審變更'}・${range}${changed}・偵測 ${displayTime(candidate.createdAt)}`;
+  item.querySelector('p').textContent = [
+    kindLabel === candidate.displayLabel ? '' : kindLabel,
+    changed,
+    `偵測 ${displayTime(candidate.createdAt)}`
+  ]
+    .filter(Boolean)
+    .join('・');
+  const diff = item.querySelector('[data-candidate-diff]');
+  renderComparison(diff, compareRows(candidate));
   if (
     typeof candidate.suggestedPatientId === 'string' &&
     typeof candidate.suggestedPatientName === 'string'
   ) {
+    // 建議的病患寫在按鈕之前，按鈕本身也寫出是誰。
     const suggestion = document.createElement('p');
     suggestion.className = 'cp-subtle';
     suggestion.textContent = `建議對應：${candidate.suggestedPatientName}`;
-    item.append(suggestion);
+    diff.after(suggestion);
     const createBooking = document.createElement('button');
     createBooking.className = 'cp-button cp-button-primary';
-    createBooking.textContent = '為此病患建立預約';
+    createBooking.textContent = `為${candidate.suggestedPatientName}建立預約`;
     createBooking.disabled =
       candidate.startsAt === null ||
       Number.isNaN(Date.parse(String(candidate.startsAt)));
@@ -838,19 +853,6 @@ function candidateItem(candidate, correctionContext) {
       handOffCandidate(candidate, createBooking)
     );
     item.querySelector('.cp-actions').append(createBooking);
-  }
-  const diff = item.querySelector('[data-candidate-diff]');
-  if (candidate.before === null) diff.remove();
-  else {
-    const beforeLabel = document.createElement('dt');
-    beforeLabel.textContent = '修改前';
-    const beforeValue = document.createElement('dd');
-    beforeValue.textContent = `${candidate.before.displayLabel}・${displayTime(candidate.before.startsAt)}–${displayTime(candidate.before.endsAt)}`;
-    const afterLabel = document.createElement('dt');
-    afterLabel.textContent = 'Google 變更';
-    const afterValue = document.createElement('dd');
-    afterValue.textContent = `${candidate.displayLabel}・${range}`;
-    diff.append(beforeLabel, beforeValue, afterLabel, afterValue);
   }
   const validation = item.querySelector('[data-validation-errors]');
   for (const code of candidate.validationErrors) {
@@ -1020,15 +1022,21 @@ function openCorrectionDrawer(candidate, context, opener) {
       <div class="cp-row"><div><p class="cp-kicker">格式需修正</p><h2>修正格式</h2></div><button class="cp-button" type="button" data-close-correction>關閉</button></div>
       <p class="cp-alert">只能從選單選擇合成代碼與時段；不能輸入姓名、電話、來源、麻醉或任何病歷文字。</p>
       <label>修正類型<select name="kind"><option value="appointment">預約</option><option value="busy">忙碌</option></select></label>
-      <fieldset data-appointment-correction><legend>預約</legend><div class="cp-form"><label>合成患者<select name="patientCode"></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>可預約的 30 分鐘時段<select name="startsAt"></select></label></div></fieldset>
+      <fieldset data-appointment-correction><legend>預約</legend><div class="cp-form"><label>合成患者<select name="patientCode"></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label>可預約的 30 分鐘時段（台北）<select name="startsAt"></select></label></div></fieldset>
       <fieldset data-busy-correction hidden><legend>忙碌</legend><div class="cp-form"><label>原因<select name="busyReason"><option value="meeting">會議</option><option value="leave">休假</option><option value="training">教育訓練</option><option value="other">其他</option></select></label><label>時間類型<select name="timeKind"><option value="timed">指定起訖</option><option value="all_day">整天／跨日</option></select></label><label data-timed-field>開始時間（台北）<input name="busyStartsAt" type="datetime-local" step="60" required /></label><label data-timed-field>結束時間（台北）<input name="busyEndsAt" type="datetime-local" step="60" required /></label><label data-all-day-field hidden>開始日期<input name="startDate" type="date" required disabled /></label><label data-all-day-field hidden>結束日期（不含）<input name="endDate" type="date" required disabled /></label></div></fieldset>
       <p class="cp-alert" data-tone="error" role="alert" id="cp-correction-error" data-correction-error hidden></p>
       <button class="cp-button cp-button-primary" type="submit">重新檢查並核准</button>
     </div>`);
   activateFormPlaceholders(dialog);
+  // 寫出 Google 日曆上的原始時間，看得出要修的是哪一筆。
   dialog
     .querySelector('h2')
-    .insertAdjacentText('afterend', `目前：${candidate.displayLabel}`);
+    .insertAdjacentText(
+      'afterend',
+      candidate.startsAt === null || candidate.endsAt === null
+        ? 'Google 日曆上的時間無法判讀'
+        : `Google 日曆：${rangeParts(candidate.startsAt, candidate.endsAt).join('')}`
+    );
   const form = dialog.querySelector('[data-correction-form]');
   const patientSelect = form.querySelector('[name="patientCode"]');
   for (const patient of context.patients) {
@@ -1038,13 +1046,13 @@ function openCorrectionDrawer(candidate, context, opener) {
     patientSelect.append(option);
   }
   const booking = form.querySelector('[name="bookingKind"]');
-  const startsAt = form.querySelector('[name="startsAt"]');
   const refreshCorrectionSlots = () =>
     renderSlotOptions(
-      startsAt,
+      form,
       context.availability,
       booking.value,
-      context.expiresAt
+      context.expiresAt,
+      candidate.startsAt
     );
   booking.addEventListener('change', refreshCorrectionSlots);
   refreshCorrectionSlots();
@@ -1228,8 +1236,12 @@ function appointmentItem(appointment) {
   );
   item.querySelector('strong').textContent =
     `${appointment.patientCode}・${appointment.bookingKind === 'initial' ? '初診' : '回診'}・${appointment.serviceId === 'service_snoring' ? '止鼾' : '醫美'}`;
-  item.querySelector('p').textContent =
-    `${displayTime(appointment.startsAt)}・${appointment.status === 'confirmed' ? '已成立' : '已取消'}`;
+  item
+    .querySelector('p')
+    .append(
+      ...whenSpans(timeParts(appointment.startsAt)),
+      `・${appointment.status === 'confirmed' ? '已成立' : '已取消'}`
+    );
   if (appointment.status === 'confirmed') {
     const reschedule = document.createElement('button');
     reschedule.className = 'cp-button';
@@ -1237,10 +1249,14 @@ function appointmentItem(appointment) {
     reschedule.addEventListener('click', () => {
       const actions = item.querySelector('.cp-actions');
       if (actions.querySelector('input') !== null) return;
+      // 看得到的標籤，不只給報讀器的 aria-label。
+      const field = document.createElement('label');
+      field.className = 'cp-inline-field';
+      field.textContent = '新的日期時間（台北）';
       const input = document.createElement('input');
       input.type = 'datetime-local';
       input.step = '900';
-      input.setAttribute('aria-label', '新的日期時間（台北）');
+      field.append(input);
       const confirm = document.createElement('button');
       confirm.className = 'cp-button cp-button-primary';
       confirm.textContent = '確認改期';
@@ -1267,7 +1283,7 @@ function appointmentItem(appointment) {
           confirm.focus();
         }
       });
-      actions.append(input, confirm);
+      actions.append(field, confirm);
       input.focus();
     });
     const cancel = document.createElement('button');
@@ -1304,7 +1320,10 @@ function availabilityItem(block) {
       : block.bookingKind === 'follow_up'
         ? '預約・回診線'
         : '預約・初診線';
-  time.textContent = `${kind}・${displayTime(block.startsAt)}–${displayTime(block.endsAt)}`;
+  time.append(
+    `${kind}・`,
+    ...whenSpans(rangeParts(block.startsAt, block.endsAt))
+  );
   item.append(strong, time);
   return item;
 }
@@ -1321,16 +1340,18 @@ function toUtc(localValue) {
  */
 function applicationShell(isPatient) {
   const template = document.createElement('div');
+  // 待審清單排在日曆來源之前：手機上先看到要決定的那一筆（A1）。
   template.innerHTML = assertRenderable(`
     <div class="cp-shell">
+      <a class="skip-link" href="#cp-main">跳至主要內容</a>
       <header class="cp-topbar">
         <div class="cp-brand"><img src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆同步測試</span></div></div>
         <div class="cp-actions"><span class="cp-badge">測試資料</span><button class="cp-button" data-logout>登出</button></div>
       </header>
-      <main class="cp-grid" id="cp-main">
-        <section class="cp-card"><div class="cp-row"><div><h1>${isPatient ? '合成患者預約測試' : '日曆同步工作臺'}</h1><p>Google 與網頁共用同一份可用時段；外部變更必須審核後才會占用。</p></div><p class="cp-alert">不得輸入真實資料</p></div><div class="cp-status" data-status-grid></div></section>
-        ${isPatient ? '' : '<section class="cp-card cp-two"><h2>日曆來源</h2><p>切換前會驗證讀寫與格式；失敗時維持舊來源。</p><ul class="cp-list" data-sources></ul></section><section class="cp-card cp-two"><h2 id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><p>預約、忙碌、修改、刪除與衝突都不會自動寫入；核准後才會寫入診所預約。</p><label class="cp-filter">候選類型<select data-candidate-filter><option value="all">全部</option><option value="appointment">預約</option><option value="busy">忙碌</option><option value="invalid">格式需修正</option><option value="conflict">衝突</option><option value="unmatched">未對應</option></select></label><ul class="cp-list" data-candidates></ul></section>'}
-        <section class="cp-card cp-two"><h2>建立合成預約</h2><div data-client-form class="cp-form" data-appointment-form><label>合成患者<select name="patientCode" required></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>可用時段（台北）<select name="startsAt" required></select></label><button class="cp-button cp-button-primary cp-full" type="submit">建立並同步到 Google 日曆</button></div></section>
+      <main class="cp-grid" id="cp-main" tabindex="-1">
+        <section class="cp-card"><div class="cp-row"><div><h1>${pageHeading(isPatient)}</h1>${isPatient ? '<p>Google 與網頁共用同一份可用時段；外部變更必須審核後才會占用。</p>' : ''}</div><p class="cp-alert">不得輸入真實資料</p></div><div class="cp-status" data-status-grid></div></section>
+        ${isPatient ? '' : '<section class="cp-card cp-two"><h2 id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><p>核准後才會寫入診所預約，不會自動寫入。</p><div class="cp-list-tools"><label class="cp-filter">候選類型<select data-candidate-filter><option value="all">全部</option><option value="appointment">預約</option><option value="busy">忙碌</option><option value="invalid">格式需修正</option><option value="conflict">衝突</option><option value="unmatched">未對應</option></select></label><button class="cp-button" type="button" data-refresh>重新整理</button></div><p class="cp-filter-count" aria-live="polite" data-filter-count></p><ul class="cp-list" data-candidates></ul></section><section class="cp-card cp-two"><h2>日曆來源</h2><p>切換前會驗證讀寫與格式；失敗時維持舊來源。</p><ul class="cp-list" data-sources></ul></section>'}
+        <section class="cp-card cp-two"><h2>建立合成預約</h2><div data-client-form class="cp-form" data-appointment-form><label>合成患者<select name="patientCode" required></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label>可用時段（台北）<select name="startsAt" required></select></label><button class="cp-button cp-button-primary cp-full" type="submit">建立並同步到 Google 日曆</button></div></section>
         <section class="cp-card cp-two"><h2>合成預約</h2><ul class="cp-list" data-appointments></ul></section>
         <section class="cp-card"><h2>已核准的時段</h2><p>文字標籤同時區分預約與忙碌，不只依靠顏色。</p><ul class="cp-list" data-availability></ul></section>
       </main>
@@ -1339,6 +1360,10 @@ function applicationShell(isPatient) {
   const shell = template.firstElementChild;
   activateFormPlaceholders(shell);
   return shell;
+}
+
+function pageHeading(isPatient) {
+  return isPatient ? '合成患者預約測試' : '日曆同步工作臺';
 }
 
 function empty(list, text) {
@@ -1390,21 +1415,21 @@ async function renderApplication() {
       if (control !== null) control.disabled = false;
     }
   });
-  const metrics = [
-    ['同步狀態', HEALTH_LABELS[sync.health] ?? '未知'],
-    ['待審', String(sync.pendingCandidateCount)],
-    ['衝突', String(sync.conflictCount)],
-    ['測試結束', displayTime(sync.expiresAt)]
-  ];
+  // 分頁標題跟著畫面標題，不沿用工作臺的 <title>；交回工作臺時還原。
+  workbenchTitle ??= document.title;
+  document.title = `${pageHeading(isPatient)}｜一森渼診所`;
   const statusGrid = shell.querySelector('[data-status-grid]');
-  for (const [label, value] of metrics) {
+  for (const [label, value] of syncMetrics(
+    sync,
+    HEALTH_LABELS[sync.health] ?? '未知'
+  )) {
     const metric = document.createElement('div');
     metric.className = 'cp-metric';
     const labelNode = document.createElement('span');
     labelNode.textContent = label;
     const valueNode = document.createElement('strong');
-    valueNode.textContent = value;
-    metric.append(labelNode, valueNode);
+    valueNode.append(...whenSpans(value));
+    metric.append(labelNode, ' ', valueNode);
     statusGrid.append(metric);
   }
   if (!isPatient) {
@@ -1423,6 +1448,18 @@ async function renderApplication() {
       );
     if (candidates.length === 0) empty(candidateList, '目前沒有待審變更。');
     const candidateFilter = shell.querySelector('[data-candidate-filter]');
+    const filterCount = shell.querySelector('[data-filter-count]');
+    // 篩選結果寫在清單上方的 polite 區域：看得到，報讀器也會唸。
+    const countFiltered = (visible) => {
+      filterCount.textContent =
+        candidateFilter.value === 'all'
+          ? `共 ${candidates.length} 筆`
+          : `${candidateFilter.selectedOptions[0]?.textContent}：${visible} 筆`;
+    };
+    countFiltered(candidates.length);
+    shell
+      .querySelector('[data-refresh]')
+      .addEventListener('click', (event) => refreshAll(event.currentTarget));
     candidateFilter.addEventListener('change', () => {
       let visible = 0;
       for (const item of candidateList.querySelectorAll(
@@ -1443,6 +1480,7 @@ async function renderApplication() {
           candidateList.append(filteredEmpty);
         }
       } else filteredEmpty?.remove();
+      countFiltered(visible);
     });
   }
   const appointmentList = shell.querySelector('[data-appointments]');
@@ -1465,10 +1503,9 @@ async function renderApplication() {
   const bookingKindSelect = appointmentForm.querySelector(
     '[name="bookingKind"]'
   );
-  const startsAtSelect = appointmentForm.querySelector('[name="startsAt"]');
   const refreshSlots = () =>
     renderSlotOptions(
-      startsAtSelect,
+      appointmentForm,
       availability,
       bookingKindSelect.value,
       sync.expiresAt
@@ -1516,6 +1553,27 @@ async function renderApplication() {
   }
 }
 
+/** 重新整理：重讀同步狀態與清單；401／403 回登入，其他失敗留在按鈕旁。 */
+async function refreshAll(button) {
+  const release = lockButton(button, '正在讀取…');
+  if (release === undefined) return;
+  try {
+    await renderApplication();
+  } catch (error) {
+    release();
+    if (!isRecoverableLoadError(error)) {
+      location.reload();
+      return;
+    }
+    showInlineError(button.parentElement, error);
+    button.focus();
+    return;
+  }
+  // 先顯示訊息再移焦點：焦點落在訊息底下時才會被讓開。
+  announce('已讀取最新的同步狀態與待審清單。');
+  root.querySelector('[data-refresh]')?.focus();
+}
+
 async function handoffToStaffWorkbench() {
   const verified =
     calendarPilotVerifiedActor() ??
@@ -1530,6 +1588,7 @@ async function handoffToStaffWorkbench() {
   }
   document.documentElement.classList.remove('calendar-pilot-active');
   document.documentElement.classList.add('synthetic-workbench-ready');
+  if (workbenchTitle !== undefined) document.title = workbenchTitle;
   root?.remove();
 }
 
@@ -1539,6 +1598,7 @@ void bootCalendarPilot({
   mountRoot: () => {
     root = document.createElement('div');
     root.className = 'calendar-pilot-root';
+    root.addEventListener('focusin', keepFocusClearOfStatus);
     document.body.append(root);
   },
   setCsrfToken: (value) => {

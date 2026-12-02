@@ -1,0 +1,209 @@
+import { readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+
+import {
+  definedTokens,
+  planTokenReview
+} from '../../../scripts/check-design-tokens.mjs';
+import {
+  compareRows,
+  displayTime,
+  rangeParts,
+  slotDays,
+  syncMetrics
+} from './calendar-pilot-review.js';
+
+// Synthetic candidates only (CAL-UI-2).
+const base = {
+  candidateId: 'cand_synthetic_001',
+  status: 'pending',
+  displayLabel: 'A17 初診 止鼾',
+  startsAt: '2030-09-09T02:00:00.000Z',
+  endsAt: '2030-09-09T02:30:00.000Z',
+  before: null as null | {
+    displayLabel: string;
+    startsAt: string;
+    endsAt: string;
+  }
+};
+
+describe('calendar review time wording', () => {
+  it('writes a same-day range with one date and keeps date and time as separate unbreakable parts', () => {
+    expect(
+      rangeParts('2030-09-09T02:00:00.000Z', '2030-09-09T02:30:00.000Z')
+    ).toEqual(['9/9（週一）', '10:00–10:30']);
+  });
+
+  it('gives each side of an overnight range its own Taipei date', () => {
+    expect(
+      rangeParts('2030-09-04T15:30:00.000Z', '2030-09-04T16:30:00.000Z')
+    ).toEqual(['9/4（週三）', '23:30–', '9/5（週四）', '00:30']);
+  });
+
+  it('uses one spelling without a stray space and never writes midnight as 24:00', () => {
+    expect(displayTime('2030-09-04T16:00:00.000Z')).toBe('9/5（週四）00:00');
+  });
+});
+
+describe('calendar review per-field comparison', () => {
+  it('puts the clinic and Google times side by side and marks the difference', () => {
+    const [time, ...rest] = compareRows({
+      ...base,
+      kind: 'update_appointment',
+      before: {
+        displayLabel: 'A17 初診 止鼾',
+        startsAt: '2030-09-08T06:00:00.000Z',
+        endsAt: '2030-09-08T06:30:00.000Z'
+      }
+    });
+    expect(time).toEqual({
+      field: '時間（台北）',
+      clinic: ['9/8（週日）', '14:00–14:30'],
+      google: ['9/9（週一）', '10:00–10:30'],
+      same: false
+    });
+    // The title is already the card heading when both sides agree.
+    expect(rest).toEqual([]);
+  });
+
+  it('lists the title as its own row only when the two sides differ', () => {
+    const rows = compareRows({
+      ...base,
+      kind: 'conflict',
+      before: {
+        displayLabel: 'A17 回診 止鼾',
+        startsAt: base.startsAt,
+        endsAt: base.endsAt
+      }
+    });
+    expect(rows[0]?.same).toBe(true);
+    expect(rows[1]).toEqual({
+      field: '內容',
+      clinic: ['A17 回診 止鼾'],
+      google: ['A17 初診 止鼾'],
+      same: false
+    });
+  });
+
+  it('says plainly when one side has nothing to compare', () => {
+    expect(compareRows({ ...base, kind: 'create_block' })[0]).toMatchObject({
+      clinic: ['診所沒有這筆'],
+      same: false
+    });
+    expect(
+      compareRows({
+        ...base,
+        kind: 'cancel_appointment',
+        startsAt: null,
+        endsAt: null,
+        before: {
+          displayLabel: 'A22 初診 醫美',
+          startsAt: base.startsAt,
+          endsAt: base.endsAt
+        }
+      })[0]
+    ).toMatchObject({
+      clinic: ['9/9（週一）', '10:00–10:30'],
+      google: ['Google 日曆上已刪除']
+    });
+    expect(
+      compareRows({
+        ...base,
+        kind: 'invalid_format',
+        startsAt: null,
+        endsAt: null
+      })[0]?.google
+    ).toEqual(['時間無法判讀']);
+  });
+});
+
+describe('calendar review sync metrics', () => {
+  const sync = {
+    health: 'healthy',
+    pendingCandidateCount: 6,
+    conflictCount: 1,
+    expiresAt: '2030-09-30T00:00:00.000Z'
+  };
+
+  it('shows the last and next sync in Taipei time', () => {
+    const metrics = Object.fromEntries(
+      syncMetrics(
+        {
+          ...sync,
+          lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
+          nextScheduledSyncAt: '2030-09-04T01:05:00.000Z'
+        },
+        '正常'
+      )
+    );
+    expect(metrics['上次同步']).toEqual(['9/4（週三）', '09:00']);
+    expect(metrics['下次同步']).toEqual(['9/4（週三）', '09:05']);
+    expect(metrics['待審']).toEqual(['6']);
+  });
+
+  it('says when nothing has synced or been scheduled yet', () => {
+    const metrics = Object.fromEntries(
+      syncMetrics(
+        { ...sync, lastSuccessfulSyncAt: null, nextScheduledSyncAt: null },
+        '待命'
+      )
+    );
+    expect(metrics['上次同步']).toEqual(['尚未同步']);
+    expect(metrics['下次同步']).toEqual(['尚未排定']);
+  });
+});
+
+describe('calendar review slot picker data', () => {
+  it('groups slots by Taipei day, then morning, afternoon and evening', () => {
+    const days = slotDays([
+      { startsAt: '2030-09-04T01:00:00.000Z' },
+      { startsAt: '2030-09-04T06:30:00.000Z' },
+      { startsAt: '2030-09-04T10:00:00.000Z' },
+      // 00:30 Taipei on the 5th, although the UTC date is the 4th.
+      { startsAt: '2030-09-04T16:30:00.000Z' }
+    ]);
+    expect(days.map((day) => day.label)).toEqual([
+      '9/4（週三）',
+      '9/5（週四）'
+    ]);
+    expect(
+      days[0]?.slots.map((slot) => `${slot.period} ${slot.clock}`)
+    ).toEqual(['上午 09:00', '下午 14:30', '晚上 18:00']);
+    expect(days[1]?.slots[0]?.period).toBe('上午');
+  });
+});
+
+describe('calendar-pilot.css follows the shared design tokens', () => {
+  const read = (path: string) =>
+    readFileSync(fileURLToPath(new URL(path, import.meta.url)), 'utf8');
+
+  it('has no hard-coded colour, weight, radius, shadow, off-scale breakpoint, font size or spacing', () => {
+    const styles = read('../public/styles.css');
+    const workbench = read('../public/workbench.css');
+    const pilot = read('../public/calendar-pilot.css');
+    // The pilot sheet always loads after styles.css and workbench.css.
+    const scope = new Set([
+      ...definedTokens(styles),
+      ...definedTokens(workbench),
+      ...definedTokens(pilot)
+    ]);
+    const { violations, debt } = planTokenReview(
+      new Map([['calendar-pilot.css', { source: pilot, scope, full: true }]])
+    );
+    expect(violations).toEqual([]);
+    expect(Object.values(debt).flat()).toEqual([]);
+  });
+
+  it('never relies on bare vh, and the fixed result message clears the notch', () => {
+    const pilot = read('../public/calendar-pilot.css');
+    expect(pilot).toMatch(/\.cp-sr-status \{[^}]*env\(safe-area-inset-top/);
+    const lines = pilot.split('\n');
+    lines.forEach((line, index) => {
+      if (/\d+vh\b/.test(line))
+        expect(lines[index + 1], `line ${index + 1}: ${line}`).toMatch(
+          /\d+[ds]vh\b/
+        );
+    });
+  });
+});

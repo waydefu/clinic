@@ -811,7 +811,12 @@ for (const theme of THEMES) {
           ),
           `${width} .cp-form 字級`
         ).toBeGreaterThanOrEqual(16);
-        expect(field.background).toBe('rgb(255, 255, 255)');
+        // CAL-UI-2 A10：審核頁跟著主題，欄位底色就是該主題的卡片底色。
+        expect(field.background).toBe(
+          (await measure(page, '.cp-card')).background
+        );
+        if (theme === 'dark')
+          expect(field.background).not.toBe('rgb(255, 255, 255)');
         expectFocus(
           await focusByKeyboard(page, '[data-candidate-filter]'),
           `${width} 篩選下拉`
@@ -842,7 +847,7 @@ for (const theme of THEMES) {
       );
     });
 
-    test('審核頁文字固定淺色主題：標籤與篩選 >=4.5:1，對話框欄位字級 >=16px', async ({
+    test('審核頁跟著主題：頁面底色、標籤與篩選 >=4.5:1，對話框標題與欄位字級 >=16px', async ({
       page
     }) => {
       await mockCalendarPilot(page);
@@ -850,6 +855,16 @@ for (const theme of THEMES) {
       await expect(
         page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
       ).toBeVisible();
+      // CAL-UI-2 A10：頁面底色就是該主題的畫布，不再寫死淺色。
+      expect(
+        await page
+          .locator('.calendar-pilot-root')
+          .evaluate((node) => getComputedStyle(node).backgroundColor)
+      ).toBe(
+        await page.evaluate(
+          () => getComputedStyle(document.documentElement).backgroundColor
+        )
+      );
       for (const selector of ['.cp-form label', '.cp-filter']) {
         const m = await measure(page, selector);
         expect(
@@ -864,6 +879,12 @@ for (const theme of THEMES) {
       expect(
         contrast(label.color, label.background),
         '.cp-correction > label'
+      ).toBeGreaterThanOrEqual(4.5);
+      // 深色主題下對話框標題曾只有 1.41:1（對話框是暗底、標題沿用淺色字）。
+      const title = await measure(page, '.cp-correction h2');
+      expect(
+        contrast(title.color, title.background),
+        '.cp-correction h2'
       ).toBeGreaterThanOrEqual(4.5);
       const sizes = await dialog
         .locator('.cp-correction select, .cp-correction input')
