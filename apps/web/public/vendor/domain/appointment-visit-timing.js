@@ -1,3 +1,4 @@
+import { taipeiCalendarDate } from './booking-horizon.js';
 import { DomainError } from './errors.js';
 import { isUtcIsoTimestamp } from './timestamp.js';
 /*
@@ -6,35 +7,30 @@ import { isUtcIsoTimestamp } from './timestamp.js';
  * page loads appointment-rules.js and its /patient.html transfer budget has no
  * room, while only staff screens need this rule.
  */
-function taipeiDateOf(ms) {
-    return new Intl.DateTimeFormat('en-CA', {
-        timeZone: 'Asia/Taipei',
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit'
-    }).format(new Date(ms));
-}
 /**
  * Whether a visit-status transition may be recorded at `nowMs`. A no-show
  * releases the slot, so it is due only from the appointment start (C-03
  * corrects only a same-day no-show, past its start by definition). An arrival
  * is due from the start of the appointment's Asia/Taipei day. A missing or
- * unparseable start, or a non-finite clock, fails closed (false). Other
+ * unparseable start, or a clock that is not a plain UTC instant (non-finite,
+ * outside the Date range, or past year 9999), fails closed (false). Other
  * transitions carry no time rule here and are always due. Browser modules
  * call this to hide or filter actions; planTransition asserts it.
  */
 export function isVisitTransitionDue(transition, appointmentStartsAt, nowMs) {
     if (transition !== 'no_show' && transition !== 'arrive')
         return true;
+    // An out-of-range clock gives an Invalid Date, whose toISOString throws.
+    const now = new Date(nowMs);
+    const nowIso = Number.isNaN(now.getTime()) ? '' : now.toISOString();
     if (appointmentStartsAt === undefined ||
         !isUtcIsoTimestamp(appointmentStartsAt) ||
-        !Number.isFinite(nowMs)) {
+        !isUtcIsoTimestamp(nowIso)) {
         return false;
     }
-    const startsAtMs = Date.parse(appointmentStartsAt);
     return transition === 'no_show'
-        ? nowMs >= startsAtMs
-        : taipeiDateOf(nowMs) >= taipeiDateOf(startsAtMs);
+        ? nowMs >= Date.parse(appointmentStartsAt)
+        : taipeiCalendarDate(nowIso) >= taipeiCalendarDate(appointmentStartsAt);
 }
 export function assertVisitTransitionTimely(transition, appointmentStartsAt, requestedAt) {
     const nowMs = isUtcIsoTimestamp(requestedAt)
