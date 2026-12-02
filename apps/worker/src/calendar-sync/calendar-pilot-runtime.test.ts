@@ -1,4 +1,8 @@
-import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
+import {
+  Timestamp,
+  type DocumentSnapshot,
+  type Firestore
+} from 'firebase-admin/firestore';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 import { syntheticOpenMaintenanceControl } from '../../../../tests/helpers/synthetic-maintenance.js';
@@ -1377,4 +1381,323 @@ describe('calendar pilot lease after a failed Calendar request', () => {
       health: 'degraded'
     });
   });
+});
+
+describe('calendar pilot worker lease automatic unlock (D2)', () => {
+  const CONFIG = 'calendar_pilot_configuration/active';
+  const MARKER = 'calendar_pilot_lease_recovery/active';
+  const AUDITS = 'calendar_pilot_audit_events/';
+  const STARTED = '2026-12-02T01:00:00.000Z';
+  const at = (minutes: number) =>
+    new Date(Date.parse(STARTED) + minutes * 60_000).toISOString();
+
+  interface Write {
+    readonly op: 'update' | 'set' | 'create';
+    readonly path: string;
+    readonly data: Record<string, unknown>;
+  }
+
+  /**
+   * Synthetic Firestore whose transaction writes commit together, and whose
+   * snapshots carry `readTime` (the server clock) from `server.now`.
+   */
+  function leaseStore(lease: Record<string, unknown> = {}) {
+    const configuration: Record<string, unknown> = {
+      activeSourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
+      version: 0,
+      expiresAt: '2099-01-01T00:00:00.000Z',
+      inboundEnabled: true,
+      outboundEnabled: true,
+      health: 'syncing',
+      workerLeaseOwner: 'synthetic_stuck_owner',
+      workerLeaseExpiresAt: at(4),
+      workerLeaseAcquiredAt: STARTED,
+      ...lease
+    };
+    for (const [field, value] of Object.entries(configuration))
+      if (value === undefined) delete configuration[field];
+    const store = new Map<string, Record<string, unknown>>([
+      [CONFIG, configuration]
+    ]);
+    const server: { now: string | undefined } = { now: at(19) };
+    const commits: Write[][] = [];
+    const db = {
+      collection: (name: string) => ({
+        doc: (id: string) => ({ id, path: `${name}/${id}` })
+      }),
+      runTransaction: async (callback: (transaction: never) => unknown) => {
+        const writes: Write[] = [];
+        const write =
+          (op: Write['op']) =>
+          (target: { path: string }, data: Record<string, unknown>) => {
+            writes.push({ op, path: target.path, data });
+          };
+        const result = await callback({
+          get: (target: { path: string }) => {
+            const data = store.get(target.path);
+            return Promise.resolve({
+              exists: data !== undefined,
+              data: () => (data === undefined ? undefined : { ...data }),
+              readTime:
+                server.now === undefined
+                  ? undefined
+                  : Timestamp.fromMillis(Date.parse(server.now))
+            });
+          },
+          update: write('update'),
+          set: write('set'),
+          create: write('create')
+        } as never);
+        if (writes.some(({ op, path }) => op === 'create' && store.has(path)))
+          throw new Error('Synthetic ALREADY_EXISTS.');
+        for (const { op, path, data } of writes)
+          store.set(
+            path,
+            op === 'update' ? { ...store.get(path), ...data } : { ...data }
+          );
+        if (writes.length > 0) commits.push(writes);
+        return result;
+      }
+    } as unknown as Firestore;
+    // A new instance per call: nothing survives in process memory.
+    const worker = () =>
+      new CalendarPilotRuntime(db, {
+        CALENDAR_PILOT_RUNTIME_MODE: 'C1_SYNTHETIC_ADC',
+        GOOGLE_CLOUD_PROJECT: 'beauessence-clinic-stg-c1a01',
+        CALENDAR_PILOT_PSEUDONYM_KEY: 'p'.repeat(32),
+        GOOGLE_CALENDAR_AUTH: 'CLOUD_ADC',
+        GOOGLE_CALENDAR_ID: 'synthetic-calendar-id'
+      });
+    const acquire = (localNow = at(0)) =>
+      worker()['acquire']('synthetic_next_owner', localNow);
+    const audits = () =>
+      [...store.keys()].filter((path) => path.startsWith(AUDITS));
+    return { store, server, commits, worker, acquire, audits };
+  }
+
+  it('keeps a stuck owner until the lease plus the 15-minute GRACE has passed', async () => {
+    const lease = leaseStore();
+    lease.server.now = new Date(Date.parse(at(19)) - 1).toISOString();
+    await expect(lease.acquire()).resolves.toBeUndefined();
+    expect(lease.store.get(CONFIG)).toMatchObject({
+      workerLeaseOwner: 'synthetic_stuck_owner',
+      health: 'syncing'
+    });
+    expect(lease.commits).toEqual([]);
+  });
+
+  it('unlocks after the lease plus GRACE, and the next acquire takes over', async () => {
+    const lease = leaseStore();
+    await expect(lease.acquire()).resolves.toBeUndefined();
+    expect(lease.store.get(CONFIG)).toMatchObject({
+      workerLeaseOwner: null,
+      workerLeaseExpiresAt: null,
+      workerLeaseAcquiredAt: null,
+      health: 'degraded',
+      lastErrorCode: 'worker_lease_auto_unlocked'
+    });
+    expect(lease.store.get(MARKER)).toEqual({ lastAutoUnlockAt: at(19) });
+
+    await expect(lease.acquire()).resolves.toBe(0);
+    expect(lease.store.get(CONFIG)).toMatchObject({
+      workerLeaseOwner: 'synthetic_next_owner',
+      workerLeaseAcquiredAt: at(19),
+      health: 'syncing'
+    });
+  });
+
+  it('writes degraded health, the marker and one created audit record in one transaction', async () => {
+    const lease = leaseStore();
+    await lease.acquire();
+    expect(lease.commits).toHaveLength(1);
+    const [writes] = lease.commits;
+    expect(writes).toHaveLength(3);
+    expect(writes).toEqual(
+      expect.arrayContaining([
+        {
+          op: 'update',
+          path: CONFIG,
+          data: {
+            workerLeaseOwner: null,
+            workerLeaseExpiresAt: null,
+            workerLeaseAcquiredAt: null,
+            health: 'degraded',
+            lastErrorCode: 'worker_lease_auto_unlocked'
+          }
+        },
+        { op: 'set', path: MARKER, data: { lastAutoUnlockAt: at(19) } },
+        {
+          op: 'create',
+          path: expect.stringMatching(
+            /^calendar_pilot_audit_events\/worker_lease_auto_unlock_[0-9a-f]{64}$/u
+          ),
+          data: {
+            action: 'calendar_worker_lease_auto_unlocked',
+            actorId: 'calendar_sync_worker',
+            previousOwner: 'synthetic_stuck_owner',
+            leaseAcquiredAt: STARTED,
+            leaseExpiresAt: at(4),
+            occurredAt: at(19)
+          }
+        }
+      ])
+    );
+  });
+
+  it('creates the audit record and writes nothing if it already exists', async () => {
+    const first = leaseStore();
+    await first.acquire();
+    const [auditPath] = first.audits();
+    expect(auditPath).toBeDefined();
+
+    const second = leaseStore();
+    second.store.set(auditPath as string, { action: 'synthetic_existing' });
+    await expect(second.acquire()).rejects.toThrow(/ALREADY_EXISTS/u);
+    expect(second.store.get(CONFIG)).toMatchObject({
+      workerLeaseOwner: 'synthetic_stuck_owner',
+      health: 'syncing'
+    });
+    expect(second.store.has(MARKER)).toBe(false);
+    expect(second.store.get(auditPath as string)).toEqual({
+      action: 'synthetic_existing'
+    });
+  });
+
+  it('judges the GRACE by Firestore read time, not the worker clock', async () => {
+    // The worker clock is long past GRACE; the server is still inside it.
+    const inside = leaseStore();
+    inside.server.now = at(10);
+    await expect(inside.acquire(at(600))).resolves.toBeUndefined();
+    expect(inside.store.get(CONFIG)).toMatchObject({
+      workerLeaseOwner: 'synthetic_stuck_owner'
+    });
+    expect(inside.commits).toEqual([]);
+
+    // The worker clock is still inside the lease; the server is past GRACE.
+    const past = leaseStore();
+    past.server.now = at(20);
+    await past.acquire(at(1));
+    expect(past.store.get(CONFIG)).toMatchObject({ workerLeaseOwner: null });
+  });
+
+  it('records the lease start from Firestore read time and clears it on release', async () => {
+    const lease = leaseStore({
+      workerLeaseOwner: null,
+      workerLeaseExpiresAt: null,
+      workerLeaseAcquiredAt: null
+    });
+    lease.server.now = at(7);
+    const runtime = lease.worker();
+    await expect(
+      runtime['acquire']('synthetic_next_owner', at(0))
+    ).resolves.toBe(0);
+    expect(lease.store.get(CONFIG)).toMatchObject({
+      workerLeaseOwner: 'synthetic_next_owner',
+      workerLeaseExpiresAt: at(4),
+      workerLeaseAcquiredAt: at(7)
+    });
+    await runtime['release']('synthetic_next_owner', true);
+    expect(lease.store.get(CONFIG)).toMatchObject({
+      workerLeaseOwner: null,
+      workerLeaseExpiresAt: null,
+      workerLeaseAcquiredAt: null
+    });
+  });
+
+  it.each([
+    { workerLeaseAcquiredAt: null },
+    { workerLeaseAcquiredAt: undefined },
+    { workerLeaseAcquiredAt: 'not-a-time' },
+    { workerLeaseAcquiredAt: '2026-02-30T00:00:00Z' },
+    { workerLeaseAcquiredAt: '2026-12-02T09:00:00+08:00' },
+    { workerLeaseAcquiredAt: Date.parse(STARTED) },
+    { workerLeaseExpiresAt: null },
+    { workerLeaseExpiresAt: undefined },
+    { workerLeaseExpiresAt: 'not-a-time' },
+    { workerLeaseOwner: null },
+    { workerLeaseOwner: '' }
+  ])(
+    'never unlocks when a lease field is null, missing or malformed: %j',
+    async (field) => {
+      const lease = leaseStore(field);
+      lease.server.now = at(24 * 60);
+      await expect(lease.acquire()).resolves.toBeUndefined();
+      expect(lease.commits).toEqual([]);
+      expect(lease.audits()).toEqual([]);
+    }
+  );
+
+  it('never unlocks without a Firestore read time', async () => {
+    const lease = leaseStore();
+    lease.server.now = undefined;
+    await expect(lease.acquire(at(600))).resolves.toBeUndefined();
+    expect(lease.commits).toEqual([]);
+  });
+
+  it('allows one automatic unlock in 24 hours, then alerts and leaves the owner', async () => {
+    const lease = leaseStore();
+    await lease.acquire();
+    const second = {
+      workerLeaseOwner: 'synthetic_second_stuck_owner',
+      workerLeaseAcquiredAt: at(30),
+      workerLeaseExpiresAt: at(34)
+    };
+    Object.assign(lease.store.get(CONFIG) ?? {}, second, { health: 'syncing' });
+
+    lease.server.now = at(19 + 24 * 60 - 1);
+    await expect(lease.acquire()).resolves.toBeUndefined();
+    expect(lease.store.get(CONFIG)).toMatchObject({
+      ...second,
+      health: 'degraded',
+      lastErrorCode: 'worker_lease_auto_unlock_limited'
+    });
+    expect(lease.store.get(MARKER)).toEqual({ lastAutoUnlockAt: at(19) });
+    expect(lease.audits()).toHaveLength(1);
+
+    // The alert is written once, not on every scheduled attempt.
+    const commits = lease.commits.length;
+    await expect(lease.acquire()).resolves.toBeUndefined();
+    expect(lease.commits).toHaveLength(commits);
+
+    lease.server.now = at(19 + 24 * 60);
+    await expect(lease.acquire()).resolves.toBeUndefined();
+    expect(lease.store.get(CONFIG)).toMatchObject({
+      workerLeaseOwner: null,
+      lastErrorCode: 'worker_lease_auto_unlocked'
+    });
+    expect(lease.audits()).toHaveLength(2);
+  });
+
+  it('keeps the unlock marker in Firestore across a worker restart', async () => {
+    const lease = leaseStore();
+    await lease.worker()['acquire']('synthetic_next_owner', at(0));
+    expect(lease.store.get(MARKER)).toEqual({ lastAutoUnlockAt: at(19) });
+    Object.assign(lease.store.get(CONFIG) ?? {}, {
+      workerLeaseOwner: 'synthetic_second_stuck_owner',
+      workerLeaseAcquiredAt: at(30),
+      workerLeaseExpiresAt: at(34)
+    });
+    lease.server.now = at(60);
+    // A fresh runtime has no memory of the first unlock; only the marker does.
+    await lease.worker()['acquire']('synthetic_after_restart', at(0));
+    expect(lease.store.get(CONFIG)).toMatchObject({
+      workerLeaseOwner: 'synthetic_second_stuck_owner',
+      lastErrorCode: 'worker_lease_auto_unlock_limited'
+    });
+    expect(lease.audits()).toHaveLength(1);
+  });
+
+  it.each([null, 'not-a-time', 12])(
+    'treats an unreadable unlock marker %j as the limit reached',
+    async (lastAutoUnlockAt) => {
+      const lease = leaseStore();
+      lease.store.set(MARKER, { lastAutoUnlockAt });
+      await expect(lease.acquire()).resolves.toBeUndefined();
+      expect(lease.store.get(CONFIG)).toMatchObject({
+        workerLeaseOwner: 'synthetic_stuck_owner',
+        lastErrorCode: 'worker_lease_auto_unlock_limited'
+      });
+      expect(lease.audits()).toEqual([]);
+    }
+  );
 });

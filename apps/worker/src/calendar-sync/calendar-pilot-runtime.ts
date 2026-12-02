@@ -4,6 +4,7 @@ import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-contro
 
 import type {
   CollectionReference,
+  DocumentReference,
   DocumentSnapshot,
   Firestore,
   Transaction
@@ -77,8 +78,27 @@ const LEASE_MS = 4 * 60_000;
 const DISPATCH_SAFETY_MARGIN_MS = 1_000;
 const JOB_BATCH_SIZE = 20;
 const RECONCILIATION_CURSOR_MAX_AGE_MS = 24 * 60 * 60_000;
+// D2 (register PHASE1-FIX-PLAN-DECISIONS-2026-12-02): stuck worker lease recovery.
+const AUTO_UNLOCK_GRACE_MS = 15 * 60_000;
+const AUTO_UNLOCK_LIMIT_MS = 24 * 60 * 60_000;
 
 class CalendarPilotOutcomeUnknownError extends CalendarPilotLeaseLostError {}
+
+/** Firestore's read time for a snapshot: the server clock, never this worker's. */
+function serverReadTime(snapshot: DocumentSnapshot): number {
+  const readTime = snapshot.readTime as
+    { readonly toMillis?: () => number } | undefined;
+  const millis = readTime?.toMillis?.();
+  return typeof millis === 'number' && Number.isFinite(millis)
+    ? millis
+    : Number.NaN;
+}
+
+function utcTime(value: unknown): number {
+  return typeof value === 'string' && isUtcIsoTimestamp(value)
+    ? Date.parse(value)
+    : Number.NaN;
+}
 
 interface SourceSecret {
   readonly calendarId: string;
@@ -786,8 +806,12 @@ export class CalendarPilotRuntime {
         configuration['outboundEnabled'] !== true
       )
         return undefined;
-      // Expiry alone cannot prove that the previous dispatcher has stopped.
-      if (hasCalendarPilotWorkerLease(configuration)) return undefined;
+      // Expiry alone cannot prove that the previous dispatcher has stopped;
+      // only D2's server-time GRACE may release it, and not in this run.
+      if (hasCalendarPilotWorkerLease(configuration)) {
+        await this.recoverStuckLease(transaction, ref, document, configuration);
+        return undefined;
+      }
       const version = configuration['version'];
       if (
         typeof version !== 'number' ||
@@ -795,11 +819,16 @@ export class CalendarPilotRuntime {
         version < 0
       )
         throw new CalendarPilotLeaseLostError();
+      const started = serverReadTime(document);
       transaction.update(ref, {
         workerLeaseOwner: owner,
         workerLeaseExpiresAt: new Date(
           Date.parse(now) + LEASE_MS
         ).toISOString(),
+        // Server time: D2 measures the GRACE from here, not from a worker clock.
+        workerLeaseAcquiredAt: Number.isFinite(started)
+          ? new Date(started).toISOString()
+          : null,
         health: 'syncing'
       });
       // Remember what to put back; a prior 'syncing' (a failed earlier run) stays as it is.
@@ -808,6 +837,78 @@ export class CalendarPilotRuntime {
         this.healthBeforeLease.set(owner, previous);
       return version;
     });
+  }
+
+  /**
+   * D2: release a stuck owner once its lease plus GRACE has passed by
+   * Firestore time, at most once per 24 hours (a persisted marker). A second
+   * case in that window alerts and leaves the owner for a person. Any null,
+   * missing or malformed time fails closed: nothing is released.
+   */
+  private async recoverStuckLease(
+    transaction: Transaction,
+    ref: DocumentReference,
+    document: DocumentSnapshot,
+    configuration: Readonly<Record<string, unknown>>
+  ): Promise<void> {
+    const owner = configuration['workerLeaseOwner'];
+    const acquiredAt = configuration['workerLeaseAcquiredAt'];
+    const expiresAt = configuration['workerLeaseExpiresAt'];
+    const now = serverReadTime(document);
+    if (
+      typeof owner !== 'string' ||
+      owner.trim() === '' ||
+      typeof acquiredAt !== 'string' ||
+      typeof expiresAt !== 'string' ||
+      !(now >= utcTime(acquiredAt) + LEASE_MS + AUTO_UNLOCK_GRACE_MS) ||
+      !(now >= utcTime(expiresAt) + AUTO_UNLOCK_GRACE_MS)
+    )
+      return;
+    const markerRef = this.db
+      .collection('calendar_pilot_lease_recovery')
+      .doc('active');
+    const marker = await transaction.get(markerRef);
+    const lastUnlock = marker.exists
+      ? utcTime(marker.data()?.['lastAutoUnlockAt'])
+      : Number.NEGATIVE_INFINITY;
+    if (!(now - lastUnlock >= AUTO_UNLOCK_LIMIT_MS)) {
+      const alert = {
+        health: 'degraded',
+        lastErrorCode: 'worker_lease_auto_unlock_limited'
+      };
+      if (
+        configuration['health'] !== alert.health ||
+        configuration['lastErrorCode'] !== alert.lastErrorCode
+      )
+        transaction.update(ref, alert);
+      return;
+    }
+    const occurredAt = new Date(now).toISOString();
+    transaction.update(ref, {
+      workerLeaseOwner: null,
+      workerLeaseExpiresAt: null,
+      workerLeaseAcquiredAt: null,
+      health: 'degraded',
+      lastErrorCode: 'worker_lease_auto_unlocked'
+    });
+    transaction.set(markerRef, { lastAutoUnlockAt: occurredAt });
+    // create, never set: one record per stuck lease, and no overwrite.
+    transaction.create(
+      this.db
+        .collection('calendar_pilot_audit_events')
+        .doc(
+          'worker_lease_auto_unlock_' +
+            createHash('sha256').update(`${owner}|${acquiredAt}`).digest('hex')
+        ),
+      {
+        action: 'calendar_worker_lease_auto_unlocked',
+        actorId: 'calendar_sync_worker',
+        previousOwner: owner,
+        leaseAcquiredAt: acquiredAt,
+        leaseExpiresAt: expiresAt,
+        occurredAt
+      }
+    );
   }
 
   /**
@@ -839,7 +940,11 @@ export class CalendarPilotRuntime {
       const fields = {
         ...(failure?.retainOwner === true
           ? {}
-          : { workerLeaseOwner: null, workerLeaseExpiresAt: null }),
+          : {
+              workerLeaseOwner: null,
+              workerLeaseExpiresAt: null,
+              workerLeaseAcquiredAt: null
+            }),
         ...(syncing && failure !== undefined
           ? { health: 'degraded', lastErrorCode: failure.code }
           : syncing && restore !== undefined
