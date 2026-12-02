@@ -7,7 +7,7 @@ import { WEBKIT_SPECS } from './e2e-webkit-specs.mjs';
 
 export { WEBKIT_SPECS };
 
-// E2E 從單一 job 拆成六個之後，多了一個單一 job 不會有的失敗模式：**新增的 spec
+// E2E 從單一 job 拆成多組之後，多了一個單一 job 不會有的失敗模式：**新增的 spec
 // 沒有被分進任何一組，於是不再執行，而 CI 仍然全綠**。漏跑的測試比紅叉危險，因為
 // 它看起來像通過。這份清單因此是分組的唯一真實來源——workflow 用 `--files` 從這裡
 // 取檔案列表，這個 gate 再反過來驗證三件事對得起來：

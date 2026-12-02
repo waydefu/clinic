@@ -53,6 +53,8 @@ output/playwright/
 !*.tfvars.example
 # Machine-readable verification evidence is generated per run/deployment.
 output/evidence/
+# scripts/phone-matrix-measure.mjs 的量測輸出
+output/phone-matrix/
 # 設計方向樣板（原型，不出貨）。
 output/style-tiles/
 # 地圖產生器的 OpenStreetMap 原始資料（scripts/build-visit-map.mjs 的輸入，約 480 KB）。

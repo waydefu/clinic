@@ -56,14 +56,6 @@ export async function login(
   await expect(page.locator('#login-view')).toBeHidden();
 }
 
-/**
- * 建立一筆預約，走與操作者相同的表單流程。
- *
- * 等的是「預約已建立」這句真的出現，而不是表單狀態列現身。成功處理器會在收尾時
- * 把建立表單的 <details> 關起來，那一步在送出之後的非同步流程裡；太早返回的話，
- * 下一次呼叫會先展開表單、填到一半才被前一筆的收尾關掉——症狀是欄位突然
- * 「不可見」。
- */
 /** Resolve once the page has not scrolled for three animation frames. */
 export async function waitForScrollIdle(page: Page): Promise<void> {
   await page.waitForFunction(
@@ -82,6 +74,14 @@ export async function waitForScrollIdle(page: Page): Promise<void> {
   );
 }
 
+/**
+ * 建立一筆預約，走與操作者相同的表單流程。
+ *
+ * 等的是「預約已建立」這句真的出現，而不是表單狀態列現身。成功處理器會在收尾時
+ * 把建立表單的 <details> 關起來，那一步在送出之後的非同步流程裡；太早返回的話，
+ * 下一次呼叫會先展開表單、填到一半才被前一筆的收尾關掉——症狀是欄位突然
+ * 「不可見」。
+ */
 export async function createBooking(
   page: Page,
   {

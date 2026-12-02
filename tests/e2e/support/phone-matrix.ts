@@ -41,6 +41,33 @@ export const CHECKS = [
 export type Check = (typeof CHECKS)[number];
 
 /**
+ * 次要文字：可以用 14px、不必到任務文字字級的元素（自己或祖先符合即算）。
+ * 依 docs/design/ui-ux-rules.md R-6「14px 只用於代碼、徽章、eyebrow、極次要
+ * metadata 等不影響任務完成的短文字」，以及 art-layout-standard 對任務文字的
+ * 定義（不含眉標、環境徽章、內部代碼、次要時間戳）。表單標籤、選項、時段、
+ * 日期、狀態、錯誤、格式說明（`.field-hint`）、電話都是任務文字，不在這裡。
+ * 要加一筆，先確定它在 R-6 的範圍內。
+ */
+export const SECONDARY_TEXT = [
+  // 代碼
+  'code',
+  '.code',
+  '.policy-code',
+  // 徽章
+  '.environment-badge',
+  '.cp-badge',
+  // eyebrow／kicker
+  '.eyebrow',
+  '.eyebrow-brand',
+  '.cp-kicker',
+  // 極次要 metadata：指標的名稱（數值本身是 strong，仍是任務文字）、比對清單的
+  // 欄名。筆數摘要（`.result-summary`）不算：typography.spec.ts 要求它 16px；
+  // 同步摘要列是 role=status，狀態屬於任務文字。
+  '.cp-metric > span',
+  'dt'
+];
+
+/**
  * 一項發現。`key` 是穩定的識別：元素的 tag、id 與 class（不含 is-／has- 狀態
  * class），控制項另加它的名稱，數字一律換成 0——日期與時間每天不同，不能拿來
  * 比對。`detail` 是給人看的量測值（px、文字片段），不參與比對。
@@ -60,7 +87,11 @@ export type PhoneProbe = {
  * 在頁面裡量一次。只量 `rootSelector` 底下（日曆審核蓋在工作臺上）；找不到
  * root 就丟錯，不退回量整個 body——量錯地方的綠燈比紅燈更糟。
  */
-function probe([rootSelector, minText]: [string, number]): PhoneProbe {
+function probe([rootSelector, minText, secondary]: [
+  string,
+  number,
+  string
+]): PhoneProbe {
   const root = document.querySelector<HTMLElement>(rootSelector);
   if (root === null) throw new Error(`手機矩陣找不到量測範圍 ${rootSelector}`);
   const viewportWidth = document.documentElement.clientWidth;
@@ -218,17 +249,19 @@ function probe([rootSelector, minText]: [string, number]): PhoneProbe {
       });
   }
 
-  // 低於這個介面任務文字字級的可見文字，一種元素記一筆。
+  // 低於門檻的可見文字，一種元素記一筆。次要文字（SECONDARY_TEXT）的門檻是
+  // 14px，其餘是這個介面的任務文字字級。
   const small = new Map<string, Finding>();
   for (const node of visibleTexts(root)) {
     const host = node.parentElement!;
     const size = Number.parseFloat(getComputedStyle(host).fontSize);
-    if (size >= minText) continue;
+    const isSecondary = host.closest(secondary) !== null;
+    if (size >= (isSecondary ? 14 : minText)) continue;
     const key = keyOf(host);
     if (!small.has(key))
       small.set(key, {
         key,
-        detail: `${size}px「${(node.textContent ?? '').trim().slice(0, 12)}」`
+        detail: `${size}px${isSecondary ? '（次要，下限 14px）' : ''}「${(node.textContent ?? '').trim().slice(0, 12)}」`
       });
   }
 
@@ -249,7 +282,11 @@ export async function measure(
   rootSelector: string,
   minText: number
 ): Promise<PhoneProbe> {
-  return page.evaluate(probe, [rootSelector, minText] as [string, number]);
+  return page.evaluate(probe, [
+    rootSelector,
+    minText,
+    SECONDARY_TEXT.join(', ')
+  ] as [string, number, string]);
 }
 
 /**

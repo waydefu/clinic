@@ -2,10 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   containsNormalized,
   duplicateIds,
+  linkedStylesheets,
   normalizeWhitespace,
   reviewInjectedInputs,
   reviewSafeArea,
   reviewTextRequirements,
+  safeAreaPages,
+  tagAttributes,
   usesSharedConfirmDialog
 } from './web-ui-rules.mjs';
 
@@ -225,5 +228,91 @@ describe('reviewSafeArea', () => {
       )
     ]);
     expect(failures).toEqual([expect.stringContaining('black-translucent')]);
+  });
+});
+
+describe('safe-area hardening', () => {
+  const sticky = '.bar { position: -webkit-sticky; top: 0; }';
+  const page = (head, css) => ({
+    name: 'index.html',
+    html: `<html><head>${head}</head></html>`,
+    stylesheets: [{ name: 'workbench.css', css }]
+  });
+
+  it('reads attributes in any quoting and never mistakes data-name for name', () => {
+    const attributes = tagAttributes(
+      "<meta data-name='x' name='viewport' content='width=device-width, viewport-fit=cover'>"
+    );
+    expect(attributes.get('name')).toBe('viewport');
+    expect(attributes.get('data-name')).toBe('x');
+    expect(
+      reviewSafeArea([
+        page(
+          '<meta data-name="viewport" content="viewport-fit=cover" />',
+          sticky
+        )
+      ])
+    ).toEqual([]);
+  });
+
+  it('finds same-site stylesheets whatever the attribute order, quoting or path', () => {
+    expect(
+      linkedStylesheets(
+        `<link href="./a.css?v=1" media="print" rel=stylesheet>
+         <link rel='alternate stylesheet' href='/b.css#x'>
+         <link rel="preload" href="/c.css">
+         <link rel="stylesheet" href="https://cdn.example/d.css">`
+      )
+    ).toEqual(['a.css', 'b.css']);
+  });
+
+  it('treats -webkit-sticky as sticky and accepts env() reached through var()', () => {
+    const covered =
+      "<meta name='viewport' content='width=device-width, viewport-fit=cover'>";
+    expect(reviewSafeArea([page(covered, sticky)])).toEqual([
+      expect.stringContaining('`.bar`')
+    ]);
+    expect(
+      reviewSafeArea([
+        page(
+          covered,
+          `:root { --inset: env(safe-area-inset-top, 0px); --top: max(0px, var(--inset)); }
+           .bar { position: -webkit-sticky; top: var(--top); }`
+        )
+      ])
+    ).toEqual([]);
+  });
+
+  it('reports a linked stylesheet that does not exist instead of crashing', () => {
+    const { pages, failures } = safeAreaPages(
+      [
+        {
+          name: 'index.html',
+          html: '<meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/gone.css">'
+        }
+      ],
+      new Map([['styles.css', 'body {}']]),
+      { 'index.html': ['calendar-pilot.css'] }
+    );
+    expect(pages[0].stylesheets.map((sheet) => sheet.name)).toEqual([
+      'styles.css'
+    ]);
+    expect(failures).toEqual([
+      expect.stringContaining('gone.css 不存在'),
+      expect.stringContaining('calendar-pilot.css 不存在')
+    ]);
+  });
+
+  it('fails a page that has a viewport but no stylesheet to scan', () => {
+    expect(
+      safeAreaPages(
+        [{ name: 'a.html', html: '<meta name="viewport" content="x">' }],
+        new Map()
+      ).failures
+    ).toEqual([expect.stringContaining('找不到任何樣式表')]);
+    expect(
+      safeAreaPages([{ name: 'b.html', html: '<p>no viewport</p>' }], new Map())
+        .failures
+    ).toEqual([]);
   });
 });

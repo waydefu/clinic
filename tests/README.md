@@ -23,15 +23,23 @@ sibling write.
 `tests/e2e/phone-matrix.spec.ts` walks the booking page, the workbench and the
 calendar review page through their state list (`docs/design/art-layout-standard.md`
 §4.3) at 320×568, 390×664, 390×844, 600×900, 1024×768 and 667×375, in Chromium
-and WebKit (CI group `e2e-phone`). It only holds cells that already pass on CI;
-a fix that makes another cell pass adds that cell.
+and WebKit (CI group `e2e-phone`), and measures six checks in every cell. A cell
+that passes is asserted to pass. A cell that does not yet pass is registered in
+`tests/e2e/support/phone-matrix-debt.json` (NOT_YET) with its owning package,
+date and the exact findings; the matrix asserts it still fails in exactly that
+way. A partial or full fix turns the matrix red until the entry is updated or
+removed, and a new kind of finding in a registered cell turns it red too.
+States of §4.3 the matrix cannot reach yet are listed as NOT_RUN, with owner, in
+the spec header: the booking page "loading" state (E3) and the workbench
+business section (W2 or later).
 
 Layout numbers depend on fonts. The GitHub Ubuntu runner resolves `sans-serif`
 and `system-ui` to DejaVu Sans, whose digits are wider than the Noto CJK default
 on a local PRoot machine, so a row that fits locally can overflow by 7–20px on
-CI. Reproduce the CI fonts with
-`FONTCONFIG_FILE="$PWD/tests/support/ci-fonts.conf"` (absolute path; the
-browsers inherit it). `node scripts/phone-matrix-measure.mjs` runs the matrix
-with that configuration by default and prints every cell's measurements
-(`--project=webkit`, `--grep=<pattern>`, `--system-fonts`). It launches
-browsers; on a memory-constrained machine run one `--project` at a time.
+CI. `FONTCONFIG_FILE="$PWD/tests/support/ci-fonts.conf"` (absolute path; the
+browsers inherit it) switches only Latin letters and digits to DejaVu Sans; CJK
+text locally still renders in Noto CJK, so CI remains the reference.
+`node scripts/phone-matrix-measure.mjs` runs the matrix with that configuration
+by default and prints every cell's measurements (`--project=webkit`,
+`--grep=<pattern>`, `--system-fonts`). It launches browsers; on a
+memory-constrained machine run one `--project` at a time.

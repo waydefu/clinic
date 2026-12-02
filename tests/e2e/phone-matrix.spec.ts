@@ -819,6 +819,38 @@ test('量測：label 包住的控制項照樣量 44px 與形狀，句中連結�
   );
 });
 
+test('量測：次要文字依 R-6 可以 14px，任務文字用該介面的字級', async ({
+  page
+}) => {
+  await page.setContent(`<main id="root">
+    <p class="eyebrow" style="font-size:14px">BOOKING</p>
+    <span class="cp-badge" style="font-size:14px">測試資料</span>
+    <code style="font-size:14px">A17</code>
+    <dl><dt style="font-size:14px">修改前</dt><dd style="font-size:14px">9/8</dd></dl>
+    <div class="cp-metric"><span style="font-size:14px">待審</span><strong style="font-size:14px">3</strong></div>
+    <label style="font-size:14px">電話<input style="font-size:16px"></label>
+    <span class="environment-badge" style="font-size:13px">內部測試</span>
+    <p class="field-hint" style="font-size:14px">格式：0912345678</p>
+    <span class="status-chip" style="font-size:14px">已確認</span>
+    <p class="body" style="font-size:16px">請於門診時間前十分鐘抵達。</p>
+  </main>`);
+  const keys = async (minText: number) =>
+    (await measure(page, '#root', minText)).text.map((finding) => finding.key);
+  // 欄位標籤、格式說明、狀態、比對的值、指標的數值是任務文字；徽章低於 14px
+  // 也不行。
+  const task = [
+    'main#root > dl > dd',
+    'div.cp-metric > strong',
+    'main#root > label',
+    'span.environment-badge',
+    'p.field-hint',
+    'span.status-chip'
+  ];
+  expect(await keys(16)).toEqual(task);
+  // 預約頁的任務文字是 17px（ART-T1★）。
+  expect(await keys(17)).toEqual([...task, 'p.body']);
+});
+
 // ---------------------------------------------------------------- 矩陣
 
 for (const viewport of VIEWPORTS) {
