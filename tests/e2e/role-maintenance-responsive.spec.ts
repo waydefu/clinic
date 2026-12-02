@@ -122,6 +122,8 @@ test.describe('角色邊界', () => {
     await expect(followUp.locator('.follow-up-row-notes')).toContainText(
       '自填備註'
     );
+    // D10：醫師指示不預選，必須自己選。
+    await followUp.locator('select[name="status"]').selectOption('required');
     await followUp
       .locator('select[name="managerId"]')
       .selectOption('manager_test_002');

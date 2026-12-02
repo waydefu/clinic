@@ -892,7 +892,7 @@ test.describe('internal-test booking on a phone', () => {
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
 
-  test('opt-in /staff labels INTERNAL TEST and does not overflow', async ({
+  test('opt-in /staff labels 內部測試 and does not overflow', async ({
     page
   }) => {
     await failClosedV1(page, true);
@@ -900,9 +900,7 @@ test.describe('internal-test booking on a phone', () => {
       fresh: true,
       path: '/staff?internalTestBooking=1'
     });
-    await expect(page.locator('#environment-label')).toHaveText(
-      'INTERNAL TEST'
-    );
+    await expect(page.locator('#environment-label')).toHaveText('內部測試');
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
 });

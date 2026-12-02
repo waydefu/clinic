@@ -9,7 +9,8 @@ import {
   markVisitArrived,
   seedAppointmentCopies,
   showAllAppointments,
-  switchRole
+  switchRole,
+  travelPastAppointmentStart
 } from './support/workbench.js';
 
 // 工作臺的完整生命週期：登入 → 建立 → 到診 → 回診 → 刪除，跑在打包後的產物上。
@@ -534,6 +535,15 @@ test.describe('批次選取與批次操作', () => {
     const batchNoShow = page.locator('#appointment-batch-no-show');
     await expect(batchNoShow).toBeDisabled();
 
+    // 未到只能在預約開始後記（VISIT-TRANSITION-TIMING-2026-12-02）：還沒開始時，
+    // 選了也不能批次標記未到。
+    await firstBox.check();
+    await expect(batchNoShow).toBeDisabled();
+    await firstBox.uncheck();
+    await travelPastAppointmentStart(
+      page,
+      page.locator('[data-appointment-card]')
+    );
     await firstBox.check();
     await expect(page.locator('#appointment-selection-summary')).toHaveText(
       '本頁已選取 1 筆'
@@ -559,6 +569,10 @@ test.describe('批次選取與批次操作', () => {
 
     const boxes = page.locator('[data-appointment-select]');
     await expect(boxes).toHaveCount(2);
+    await travelPastAppointmentStart(
+      page,
+      page.locator('[data-appointment-card]')
+    );
 
     // 只勾第一筆。
     await boxes.first().check();
@@ -570,6 +584,12 @@ test.describe('批次選取與批次操作', () => {
     ).toBe(true);
 
     await page.locator('#appointment-batch-no-show').click();
+    // 批次確認句寫出是哪一位、哪個時段；關閉鍵是「返回」（N7）。
+    const dialog = page.locator('dialog.confirm-dialog');
+    await expect(dialog.locator('.confirm-dialog-message')).toContainText(
+      /測試患者(甲|乙) .+\d{2}:\d{2}/
+    );
+    await expect(dialog.locator('.button-secondary')).toHaveText('返回');
     await page.locator('.confirm-dialog button.button-danger').click();
 
     // 選到的那筆變成「未到」，另一筆完全沒被動到——批次不該波及沒勾的列。
@@ -750,7 +770,10 @@ test.describe('工作臺預約生命週期', () => {
     expect(targetSlotId).not.toBe('');
     expect(targetSlotId).not.toBe(before.originalSlotId);
     await form.locator('button[type="submit"]').click();
-    await expect(page.locator('#status')).toContainText('預約已改期');
+    // 成功訊息寫出是誰、改到哪個時段（N2）。
+    await expect(page.locator('#status')).toContainText(
+      '預約已改期：測試患者甲'
+    );
 
     const after = await page.evaluate(
       ({ appointmentId, key, originalSlotId, targetSlotId }) => {
@@ -1183,4 +1206,215 @@ test.describe('C1 線上登出', () => {
       ).toBeFocused();
     });
   }
+});
+
+// E2b：確認框、選單、對話框。手機優先，三個寬度在 Chromium 與 WebKit 都跑。
+test.describe('E2b 確認框、選單與對話框', () => {
+  for (const width of [320, 390, 600]) {
+    test(`更多處置：Esc、點外面、選完即收，不超出視窗，危險項目分組（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await login(page);
+      await createBooking(page);
+      await showAllAppointments(page);
+      const menu = page.locator('[data-appointment-card] .action-menu').first();
+      const summary = menu.locator('summary');
+
+      // 鍵盤打開、Esc 收起，焦點回到開關（workbench-4）。
+      await summary.focus();
+      await page.keyboard.press('Enter');
+      await expect(menu).toHaveAttribute('open', '');
+      // 卡片內就地展開，320 寬也不超出視窗（F-1201-08、workbench-A3）。
+      const list = await menu.locator('.action-menu-list').boundingBox();
+      expect(list).not.toBeNull();
+      expect(list!.x).toBeGreaterThanOrEqual(0);
+      expect(list!.x + list!.width).toBeLessThanOrEqual(width);
+      // 危險處置自成一組排在最後，和常用項目至少隔 16px（workbench-A5）。
+      await expect(
+        menu.locator('.action-menu-danger [data-appointment-action]')
+      ).toHaveText(['取消預約', '刪除紀錄']);
+      const gap = await menu.evaluate((element) => {
+        const group = element.querySelector('.action-menu-danger');
+        const common = group?.previousElementSibling;
+        const first = group?.querySelector('button');
+        if (!common || !first) return -1;
+        return (
+          first.getBoundingClientRect().top -
+          common.getBoundingClientRect().bottom
+        );
+      });
+      expect(gap).toBeGreaterThanOrEqual(16);
+      await page.keyboard.press('Escape');
+      await expect(menu).not.toHaveAttribute('open');
+      await expect(summary).toBeFocused();
+
+      // 點外面就收。
+      await summary.click();
+      await expect(menu).toHaveAttribute('open', '');
+      await page.locator('#appointments-heading').dispatchEvent('pointerdown');
+      await expect(menu).not.toHaveAttribute('open');
+
+      // 選完一項就收：改期表單打開、選單不再蓋在上面。
+      await summary.click();
+      await menu.locator('[data-appointment-action="reschedule"]').click();
+      await expect(menu).not.toHaveAttribute('open');
+      await expect(
+        page.locator('[data-reschedule-form]').first()
+      ).toBeVisible();
+    });
+
+    test(`到診確認寫出患者與時段，開著時背景不捲；還沒到當天先說明（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await login(page);
+      await createBooking(page, { name: '測試患者丙' });
+      await showAllAppointments(page);
+      const card = page.locator('[data-appointment-card]').first();
+      const arrive = card.locator('[data-appointment-action="arrive"]');
+      const dialog = page.locator('dialog.confirm-dialog');
+
+      // VISIT-TRANSITION-TIMING-2026-12-02：撥到預約前兩天，到診不可記；按鈕標成停用，
+      // 按下只說明原因、不開確認框。
+      const startsAt = await page.evaluate(
+        (key) =>
+          JSON.parse(
+            window.localStorage.getItem(key) ?? 'null'
+          ).appointments.at(-1).startsAt as string,
+        STORAGE_KEY
+      );
+      await page.clock.setSystemTime(Date.parse(startsAt) - 2 * 86_400_000);
+      // 換一次篩選讓清單以撥過的時間重畫。
+      await page
+        .locator('#appointment-status-filter')
+        .selectOption('confirmed');
+      await page.locator('#appointment-status-filter').selectOption('all');
+      await expect(arrive).toHaveAttribute('aria-disabled', 'true');
+      await arrive.click();
+      await expect(page.locator('#status')).toContainText('看診當天才能記到診');
+      await expect(dialog).toBeHidden();
+
+      await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
+      await arrive.click();
+      await expect(dialog).toBeVisible();
+      // D9、workbench-5：標題寫動作，問句寫患者與時段，關閉鍵是「返回」。
+      await expect(dialog.locator('.confirm-dialog-title')).toHaveText(
+        '記錄到診？'
+      );
+      await expect(dialog.locator('.confirm-dialog-message')).toContainText(
+        /測試患者丙 .+\d{2}:\d{2}/
+      );
+      await expect(dialog.locator('.button-secondary')).toHaveText('返回');
+      // 共用對話框規則：頁面不捲、框高不超過可見高；手機靠上（workbench-A8、booking-A11）。
+      expect(
+        await page.evaluate(
+          () => getComputedStyle(document.documentElement).overflowY
+        )
+      ).toBe('hidden');
+      const box = await dialog.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.y + box!.height).toBeLessThanOrEqual(700);
+      expect(box!.y).toBeLessThanOrEqual(32);
+      await dialog.locator('.button-secondary').click();
+      await expect(dialog).toBeHidden();
+      expect(
+        await page.evaluate(
+          () => getComputedStyle(document.documentElement).overflowY
+        )
+      ).not.toBe('hidden');
+    });
+
+    test(`取消預約的確認鍵與關閉鍵不再都叫「取消」（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await login(page);
+      await createBooking(page);
+      await showAllAppointments(page);
+      const menu = page.locator('[data-appointment-card] .action-menu').first();
+      await menu.locator('summary').click();
+      await menu.locator('[data-appointment-action="cancel"]').click();
+      const dialog = page.locator('dialog.confirm-dialog');
+      await expect(dialog.locator('.confirm-dialog-title')).toHaveText(
+        '取消這筆預約？'
+      );
+      await expect(dialog.locator('.confirm-dialog-message')).toContainText(
+        '測試患者甲'
+      );
+      await expect(dialog.locator('.button-danger')).toHaveText('確定取消這筆');
+      await expect(dialog.locator('.button-secondary')).toHaveText('返回');
+      await dialog.locator('.button-secondary').click();
+      await expect(dialog).toBeHidden();
+      await expect(
+        page.locator('[data-appointment-card]').first()
+      ).toContainText('預約成立');
+    });
+
+    test(`建立預約後焦點在結果訊息、週切換鍵 44px、設定選單可收（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await login(page);
+      await createBooking(page);
+      // workbench-A1：表單收起後焦點不掉到 body，訊息看得到，日期時間不拆行。
+      const status = page.locator('#status');
+      await expect(status).toBeFocused();
+      await expect(status).toBeInViewport();
+      expect(await status.textContent()).toContain('\u00a0');
+
+      // workbench-13：上一週／下一週至少 44×44。
+      await openDisclosure(page, '#week-calendar-disclosure');
+      for (const id of ['#week-prev', '#week-next']) {
+        const size = await page.locator(id).boundingBox();
+        expect(size!.width).toBeGreaterThanOrEqual(44);
+        expect(size!.height).toBeGreaterThanOrEqual(44);
+      }
+
+      // F-1201-16、workbench-A2：手機的設定鈕寫出「設定」，Esc、點外面、換主題都會收，
+      // 登出排在最後。
+      const tools = page.locator('.topbar-tools');
+      const toggle = tools.locator('summary');
+      await expect(toggle).toContainText('設定');
+      await toggle.focus();
+      await page.keyboard.press('Enter');
+      await expect(tools).toHaveAttribute('open', '');
+      await expect(tools.locator('.topbar-actions > *').last()).toHaveId(
+        'logout'
+      );
+      await page.keyboard.press('Escape');
+      await expect(tools).not.toHaveAttribute('open');
+      await expect(toggle).toBeFocused();
+      await toggle.click();
+      await page.locator('#status').dispatchEvent('pointerdown');
+      await expect(tools).not.toHaveAttribute('open');
+      await toggle.click();
+      await page.locator('#theme-picker').selectOption('warm');
+      await expect(tools).not.toHaveAttribute('open');
+    });
+  }
+
+  test('回診表單不預選醫師指示，不選不能存（D10、N4）', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
+    const status = form.locator('select[name="status"]');
+    await expect(status).toHaveValue('');
+    await form.locator('button[type="submit"]').click();
+    expect(
+      await status.evaluate(
+        (select) => (select as HTMLSelectElement).validity.valueMissing
+      )
+    ).toBe(true);
+    expect(
+      await page.evaluate(
+        (key) =>
+          JSON.parse(window.localStorage.getItem(key) ?? 'null').followUps
+            .length,
+        STORAGE_KEY
+      )
+    ).toBe(0);
+  });
 });

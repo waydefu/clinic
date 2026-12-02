@@ -807,7 +807,9 @@ test.describe('internal-test booking occupancy overlay', () => {
       path: '/staff?internalTestBooking=1'
     });
     await page.reload();
-    await expect(page.locator('#status')).toHaveText('預約依測試服務。');
+    await expect(page.locator('#status')).toHaveText(
+      '已載入診所測試伺服器的預約資料。'
+    );
   });
 
   test('staff opt-in with a valid empty slot list hides the synthetic bookable grid', async ({
@@ -824,9 +826,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await openDisclosure(page, '#booking-workflow');
     await expect(page.locator('#slots')).toContainText('目前沒有可預約時段');
     await expect(page.locator('#slots [data-select-slot]')).toHaveCount(0);
-    await expect(page.locator('#environment-label')).toHaveText(
-      'INTERNAL TEST'
-    );
+    await expect(page.locator('#environment-label')).toHaveText('內部測試');
   });
 
   test('opt-in create posts /v1/bookings without patient fields', async ({
@@ -1220,6 +1220,8 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
+    // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
+    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -1277,6 +1279,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_002"]');
+    // 未到只能在預約開始後記（VISIT-TRANSITION-TIMING-2026-12-02）。
+    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
     await card.locator('.action-menu summary').click();
     await card.locator('[data-appointment-action="no_show"]').click();
     await page.getByRole('button', { name: '標記未到', exact: true }).click();
@@ -1329,6 +1333,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
+    // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
+    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -1386,6 +1392,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
+    // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
+    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -2727,6 +2735,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
+    // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
+    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -2816,6 +2826,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
+    // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
+    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -2825,6 +2837,7 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     const form = page.locator('[data-follow-up-form="appointment_api_001"]');
     await expect(form).toBeVisible();
+    await form.locator('select[name="status"]').selectOption('required');
     await form.getByRole('button', { name: '儲存回診指示' }).click();
 
     await expect(page.locator('#status')).toContainText(

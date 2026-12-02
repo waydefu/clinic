@@ -1,4 +1,4 @@
-import { expect, type Page } from '@playwright/test';
+import { expect, type Locator, type Page } from '@playwright/test';
 
 /**
  * 工作臺 E2E 的共用操作。
@@ -175,14 +175,50 @@ export async function showAllAppointments(page: Page): Promise<void> {
   await page.locator('#appointment-status-filter').selectOption('all');
 }
 
+/**
+ * 到診只能在預約當天、未到只能在開始之後記（VISIT-TRANSITION-TIMING-2026-12-02）。
+ * 合成預約都排在未來，所以先把頁面的時鐘撥到這幾筆裡最晚的開始時間後一分鐘；
+ * 處置完用 `travelBackToNow` 撥回來，其餘步驟照真實時間走。
+ */
+export async function travelPastAppointmentStart(
+  page: Page,
+  cards: Locator
+): Promise<void> {
+  const ids = await cards.evaluateAll((rows) =>
+    rows.map((row) => row.getAttribute('data-appointment-card'))
+  );
+  const latest = await page.evaluate(
+    ({ key, wanted }) => {
+      const state = JSON.parse(window.localStorage.getItem(key) ?? 'null') as {
+        appointments: { id: string; startsAt: string }[];
+      } | null;
+      return Math.max(
+        ...(state?.appointments ?? [])
+          .filter((item) => wanted.includes(item.id))
+          .map((item) => Date.parse(item.startsAt))
+      );
+    },
+    { key: STORAGE_KEY, wanted: ids }
+  );
+  if (!Number.isFinite(latest))
+    throw new Error('找不到這幾筆合成預約的開始時間。');
+  await page.clock.setSystemTime(latest + 60_000);
+}
+
+export async function travelBackToNow(page: Page): Promise<void> {
+  await page.clock.setSystemTime(Date.now());
+}
+
 /** 櫃台把已確認預約記成到診。到診不是完成看診。 */
 export async function markVisitArrived(
   page: Page,
   card = page.locator('[data-appointment-card]').first()
 ): Promise<void> {
+  await travelPastAppointmentStart(page, card);
   await card.locator('[data-appointment-action="arrive"]').click();
   await page.locator('.confirm-dialog button.button-primary').click();
   await expect(page.locator('#status')).toContainText('已記錄到診');
+  await travelBackToNow(page);
 }
 
 /** 櫃台把已到診預約記成完成看診。必須先經過 arrived。 */
