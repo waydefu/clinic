@@ -1118,7 +1118,9 @@ test.describe('C1 線上登出', () => {
       await logout(page);
       const recovery = page.getByRole('main', { name: '登出未完成' });
       await expect(recovery).toBeVisible();
-      await expect(recovery.getByRole('alert')).toContainText('登出未完成');
+      await expect(recovery.getByRole('alert')).toContainText(
+        '登出還沒完成，請按重試登出'
+      );
       const retry = recovery.getByRole('button', { name: '重試登出' });
       await expect(retry).toBeFocused();
       await expect(page.locator('#login-form')).toBeHidden();
@@ -1132,6 +1134,25 @@ test.describe('C1 線上登出', () => {
       await recovery.getByRole('button', { name: '重試登出' }).click();
       await expect(googleLogin(page)).toBeVisible();
       await expect(recovery).toHaveCount(0);
+    });
+
+    test(`重試時登出模組載不到，提示是中文而不是瀏覽器原文（${viewport.width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      await openC1Workbench(page);
+      await logout(page);
+      const recovery = page.getByRole('main', { name: '登出未完成' });
+      await expect(recovery).toBeVisible();
+      await page.reload();
+      await expect(recovery).toBeVisible();
+      await page.route('**/modules/pilot-google-totp-session*.js', (route) =>
+        route.abort()
+      );
+      await recovery.getByRole('button', { name: '重試登出' }).click();
+      const alert = recovery.getByRole('alert');
+      await expect(alert).toHaveText('暫時無法登出，請稍後再試。');
+      await expect(page.locator('#status')).not.toContainText(/[A-Za-z]{4,}/);
     });
   }
 });

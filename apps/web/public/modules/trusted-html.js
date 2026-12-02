@@ -24,19 +24,17 @@
  */
 
 /**
- * 兩種樣式都要求 `<` 在前，因為逸出過的文字不可能產生它——命中就代表真的有標記
- * 混進來，不是某段文字剛好長得像。屬性層級的檢查（on*、formaction、URL）交給
- * 下面的 ATTRIBUTE，只看真正的屬性名，不看引號內的值。
+ * 標籤層級的樣式要求 `<` 在前，因為逸出過的文字不可能產生它——命中就代表真的
+ * 有標記混進來，不是某段文字剛好長得像。自動導向、全域 URL 基底與表單不屬於
+ * 已核准的動態標記；script、iframe、object、embed 是直接的執行面。屬性層級的
+ * 檢查（on*、formaction、URL）交給下面的 ATTRIBUTE，只看真正的屬性名，不看
+ * 引號內的值。
  *
  * 這一點很重要：如果只找 `onclick=` 這種字樣，一段寫著「sign on = yes」的備註
  * 就會被擋下來。那種假警報會讓人乾脆把檢查關掉，於是保護歸零。
  */
-const EXECUTABLE_MARKUP = [
-  // 自動導向、全域 URL 基底與表單不屬於已核准的動態標記。
-  /<\s*(?:meta|base|form)(?:[\s/>]|$)/i,
-  // 直接的執行面。
-  /<\s*(?:script|iframe|object|embed)\b/i
-];
+const EXECUTABLE_MARKUP =
+  /<\s*(?:(?:meta|base|form)(?:[\s/>]|$)|(?:script|iframe|object|embed)\b)/i;
 
 /**
  * 假設某個 `<` 開始一個標籤，照 HTML tokenizer 的屬性規則一次讀一個屬性：
@@ -50,31 +48,27 @@ const ATTRIBUTE =
 
 export function assertRenderable(html) {
   const text = String(html);
-  for (const pattern of EXECUTABLE_MARKUP) {
-    if (pattern.test(text)) {
-      throw new TypeError('Unsafe HTML; check escapeHtml().');
-    }
-  }
+  if (EXECUTABLE_MARKUP.test(text))
+    throw new TypeError('Unsafe HTML; check escapeHtml().');
   // shortcut: attribute tokenizer only, not a full HTML parser; upgrade before treating this as complete sanitization.
   for (const tag of text.matchAll(/<[^\t\n\f\r />]*/g)) {
     ATTRIBUTE.lastIndex = tag.index + tag[0].length;
     for (let match; (match = ATTRIBUTE.exec(text)) !== null;) {
-      const name = match[1].toLowerCase();
       // 瀏覽器解析 URL 前會略過控制字元與空白（碼位 0–32、127），比對前先拿掉。
       const value = (match[2] ?? match[3] ?? match[4] ?? '').replace(
         /[^!-~\u0080-\uffff]/g,
         ''
       );
-      const head = value.split(/[/:?]/, 1)[0];
-      const scheme = /^([a-z][a-z\d+.-]*):/i.exec(value)?.[1].toLowerCase();
       if (
         // 行內事件處理器（onclick、onerror…）與覆寫表單送出目的地的 formaction。
-        name.startsWith('on') ||
-        name === 'formaction' ||
-        (['href', 'src', 'xlink:href'].includes(name) &&
-          (/[&%]/.test(head) ||
-            (scheme !== undefined &&
-              !['http', 'https', 'mailto', 'tel'].includes(scheme))))
+        // 瀏覽器只把 ASCII 大寫轉小寫，用 /i 比對不會比它寬鬆。
+        /^(?:on|formaction$)/i.test(match[1]) ||
+        // URL 屬性：第一個 / : ? 之前不可有 & 或 %（編碼過的 scheme），且
+        // scheme 只能是 http、https、mailto、tel。
+        (/^(?:href|src|xlink:href)$/i.test(match[1]) &&
+          (/^[^/:?]*[&%]/.test(value) ||
+            (/^[a-z][a-z\d+.-]*:/i.test(value) &&
+              !/^(?:https?|mailto|tel):/i.test(value))))
       )
         throw new TypeError('Unsafe HTML; check escapeHtml().');
     }

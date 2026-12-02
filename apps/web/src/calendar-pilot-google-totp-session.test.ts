@@ -255,9 +255,73 @@ describe('completeGoogleSignIn', () => {
     await expect(completeGoogleSignIn(ports)).rejects.toMatchObject({
       code: 'auth/invalid-verification-code'
     });
-    expect(resolveSignIn).toHaveBeenCalledTimes(1);
+    // 輸錯可以重試，但次數有上限；用完才回到重新登入。
+    expect(resolveSignIn).toHaveBeenCalledTimes(3);
     expect(ports.getIdToken).not.toHaveBeenCalled();
     expect(ports.createCalendarSession).not.toHaveBeenCalled();
+  });
+
+  // hosting-2：輸錯動態驗證碼後，用同一個 MFA resolver 再問一次，不必整個
+  // 重新走 Google 登入。
+  it('re-prompts and retries the same resolver after a wrong TOTP code', async () => {
+    const mfaError = Object.assign(new Error('mfa'), {
+      code: 'auth/multi-factor-auth-required'
+    });
+    const wrongCode = Object.assign(new Error('invalid code'), {
+      code: 'auth/invalid-verification-code'
+    });
+    const user = {
+      syntheticId: 'staff_synthetic_001',
+      enrolledFactors: [{ factorId: 'totp' }]
+    };
+    const resolveSignIn = vi
+      .fn()
+      .mockRejectedValueOnce(wrongCode)
+      .mockResolvedValueOnce({ user });
+    const getMultiFactorResolver = vi.fn(() => ({
+      hints: [{ factorId: 'totp', uid: 'factor_synthetic_001' }],
+      resolveSignIn
+    }));
+    const { ports, promptTotp, createCalendarSession } = portsWith({
+      getRedirectResult: vi.fn(() => Promise.reject(mfaError)),
+      getMultiFactorResolver,
+      resolveBootUser: vi.fn(
+        ({ redirectResult }: { redirectResult?: { user?: unknown } }) =>
+          Promise.resolve(redirectResult?.user ?? null)
+      )
+    });
+
+    await expect(completeGoogleSignIn(ports)).resolves.toMatchObject({
+      outcome: CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED
+    });
+    expect(getMultiFactorResolver).toHaveBeenCalledTimes(1);
+    expect(promptTotp).toHaveBeenCalledTimes(2);
+    expect(resolveSignIn).toHaveBeenCalledTimes(2);
+    expect(createCalendarSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a TOTP failure that is not a wrong code', async () => {
+    const mfaError = Object.assign(new Error('mfa'), {
+      code: 'auth/multi-factor-auth-required'
+    });
+    const resolveSignIn = vi.fn(() =>
+      Promise.reject(
+        Object.assign(new Error('throttled'), {
+          code: 'auth/too-many-requests'
+        })
+      )
+    );
+    const { ports, promptTotp } = portsWith({
+      getRedirectResult: vi.fn(() => Promise.reject(mfaError)),
+      getMultiFactorResolver: vi.fn(() => ({
+        hints: [{ factorId: 'totp', uid: 'factor_synthetic_001' }],
+        resolveSignIn
+      }))
+    });
+    await expect(completeGoogleSignIn(ports)).rejects.toMatchObject({
+      code: 'auth/too-many-requests'
+    });
+    expect(promptTotp).toHaveBeenCalledTimes(1);
   });
 
   it('returns not_authenticated when no Firebase user is present', async () => {

@@ -1618,10 +1618,8 @@ describe('createInternalTestBookingTransport', () => {
       publishedVersion: 1,
       slots: []
     });
-    // 發布只走 /v1；本機只被要求清掉草稿旗標，不會退回本機發布。
-    expect(local.mock.calls).toEqual([
-      ['/schedule/discard', { method: 'POST' }]
-    ]);
+    // 發布只走 /v1；本機只被讀一次草稿（決定要不要清旗標），不會退回本機發布。
+    expect(local.mock.calls).toEqual([['/state']]);
   });
 
   // AUD-13：伺服器依 BOOKING-NOTE-STORAGE-2026-09-29 只在櫃台清單回傳患者備註；
@@ -1796,7 +1794,10 @@ describe('online schedule draft against the published schedule', () => {
     dateExceptions: [{ date, kind: 'closed' }]
   });
 
-  function onlineStaff(published: () => Record<string, unknown>) {
+  function onlineStaff(
+    published: () => Record<string, unknown>,
+    publishGate: Promise<unknown> = Promise.resolve()
+  ) {
     const memory = new Map<string, string>();
     vi.stubGlobal('localStorage', {
       getItem: (key: string) => memory.get(key) ?? null,
@@ -1817,14 +1818,15 @@ describe('online schedule draft against the published schedule', () => {
             )
       )
     );
-    const fetchImpl = vi.fn((url: string) => {
+    const fetchImpl = vi.fn(async (url: string) => {
+      if (url === '/v1/schedule/publish') await publishGate;
       const json =
         url === '/v1/slots'
           ? { slots: [] }
           : url === '/v1/schedule' || url === '/v1/schedule/publish'
             ? published()
             : { appointments: [] };
-      return Promise.resolve({ ok: true, json: () => Promise.resolve(json) });
+      return { ok: true, json: () => Promise.resolve(json) };
     });
     const transport = createInternalTestBookingTransport({
       local,
@@ -1910,6 +1912,115 @@ describe('online schedule draft against the published schedule', () => {
     const later: any = await transport('/state');
     expect(later.scheduleMeta.draftDirty).toBe(false);
     expect(later.scheduleDraft).toEqual(theirs);
+  });
+
+  // SF-1：發布還在路上時主管又存了一版草稿（D2）。發布成功後不可把 D2 當成
+  // 「已發布」清掉；D2 要保留並標為有未發布變更。
+  it('keeps a draft saved while the publish was still in flight', async () => {
+    let published: Record<string, unknown> = {
+      publishedVersion: 3,
+      publishedAt: '2030-01-01T00:00:00.000Z',
+      schedule: initialState().schedule
+    };
+    let release: (value?: unknown) => void = () => undefined;
+    const { transport } = onlineStaff(
+      () => published,
+      new Promise((resolve) => {
+        release = resolve;
+      })
+    );
+    await transport('/state');
+    const d1 = withException('2030-01-02');
+    await transport('/schedule/draft', {
+      method: 'POST',
+      body: JSON.stringify(d1)
+    });
+    const publishing = transport('/schedule/publish', {
+      method: 'POST',
+      body: JSON.stringify({ expectedVersion: 3, schedule: d1 })
+    });
+    const d2 = withException('2030-01-09');
+    await transport('/schedule/draft', {
+      method: 'POST',
+      body: JSON.stringify(d2)
+    });
+    published = {
+      publishedVersion: 4,
+      publishedAt: '2030-01-01T01:00:00.000Z',
+      schedule: d1
+    };
+    release();
+    await publishing;
+
+    const after: any = await transport('/state');
+    expect(after.scheduleDraft).toEqual(d2);
+    expect(after.scheduleMeta.draftDirty).toBe(true);
+    expect(after.scheduleMeta.publishedVersion).toBe(4);
+  });
+
+  // SF-2：改了又改回，草稿與已發布版本一樣但仍標著「編輯過」。另一位主管發布
+  // 新版後，這一頁不可把舊草稿當成未發布變更，再用新版本號送出蓋回去。
+  it('takes a newer publish from another manager instead of the stale draft', async () => {
+    const p1 = initialState().schedule;
+    let published: Record<string, unknown> = {
+      publishedVersion: 3,
+      publishedAt: '2030-01-01T00:00:00.000Z',
+      schedule: p1
+    };
+    const { transport } = onlineStaff(() => published);
+    await transport('/state');
+    for (const draft of [withException('2030-01-02'), p1])
+      await transport('/schedule/draft', {
+        method: 'POST',
+        body: JSON.stringify(draft)
+      });
+    expect(((await transport('/state')) as any).scheduleMeta.draftDirty).toBe(
+      false
+    );
+
+    const p2 = withException('2030-01-16');
+    published = {
+      publishedVersion: 4,
+      publishedAt: '2030-01-01T01:00:00.000Z',
+      schedule: p2
+    };
+    const later: any = await transport('/state');
+    expect(later.scheduleDraft).toEqual(p2);
+    expect(later.scheduleMeta.draftDirty).toBe(false);
+    expect(later.scheduleMeta.draftConflict).toBe(true);
+    // 衝突只提示一次；之後的草稿以 P2 為準。
+    const again: any = await transport('/state');
+    expect(again.scheduleDraft).toEqual(p2);
+    expect(again.scheduleMeta.draftConflict).toBeUndefined();
+  });
+
+  it('rejects saving a draft based on a version another manager has replaced', async () => {
+    let published: Record<string, unknown> = {
+      publishedVersion: 3,
+      publishedAt: '2030-01-01T00:00:00.000Z',
+      schedule: initialState().schedule
+    };
+    const { transport } = onlineStaff(() => published);
+    await transport('/state');
+    await transport('/schedule/draft', {
+      method: 'POST',
+      body: JSON.stringify(withException('2030-01-02'))
+    });
+    const p2 = withException('2030-01-16');
+    published = {
+      publishedVersion: 4,
+      publishedAt: '2030-01-01T01:00:00.000Z',
+      schedule: p2
+    };
+    await expect(
+      transport('/schedule/draft', {
+        method: 'POST',
+        body: JSON.stringify(withException('2030-01-23'))
+      })
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const after: any = await transport('/state');
+    expect(after.scheduleDraft).toEqual(p2);
+    expect(after.scheduleMeta.draftDirty).toBe(false);
   });
 });
 

@@ -207,7 +207,7 @@ export async function abandonFirebaseClientSession(ports) {
 
 function calendarPilotLogoutIncomplete(cause, evidence) {
   const error = new Error(
-    '登出未完成。工作臺已鎖定，請不要假設伺服器工作階段已結束。',
+    '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。',
     {
       cause
     }
@@ -356,9 +356,18 @@ export async function completeGoogleSignIn(ports) {
     );
     if (factor === undefined)
       throw new Error('此帳號沒有可用的 TOTP 驗證器。', { cause: error });
-    const code = await ports.promptTotp();
-    const assertion = ports.totp.assertionForSignIn(factor.uid, code);
-    redirectResult = await resolver.resolveSignIn(assertion);
+    // 輸錯驗證碼時沿用同一個 resolver 再問，最多三次，不必整個重新登入。
+    for (let attempt = 1; ; attempt += 1) {
+      try {
+        redirectResult = await resolver.resolveSignIn(
+          ports.totp.assertionForSignIn(factor.uid, await ports.promptTotp())
+        );
+        break;
+      } catch (failure) {
+        if (failure?.code !== 'auth/invalid-verification-code' || attempt > 2)
+          throw failure;
+      }
+    }
   }
 
   const user = await ports.resolveBootUser({ redirectResult });

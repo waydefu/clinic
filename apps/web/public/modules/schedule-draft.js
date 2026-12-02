@@ -14,8 +14,11 @@ export function editDraft(state, path, body, snapshotState) {
   // Publication remains separately authorized by the API.
   requirePermission(hydrateStaff(state), PERMISSIONS.MANAGE_SCHEDULE);
   if (path === '/schedule/draft') {
-    validateSchedule(body);
-    state.scheduleDraft = cloneSchedule(body);
+    // 線上 transport 會包成 { draft, baseVersion }，記下草稿根據的已發布版本。
+    const draft = body.draft ?? body;
+    validateSchedule(draft);
+    state.scheduleDraft = cloneSchedule(draft);
+    state.scheduleMeta.draftBaseVersion = body.baseVersion;
     state.scheduleMeta.draftDirty = !schedulesEqual(
       state.schedule,
       state.scheduleDraft

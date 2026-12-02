@@ -126,7 +126,7 @@ export async function refreshPublishedOccupancy(request, currentState) {
   }
 }
 
-function overlayPublishedSchedule(state, published) {
+function overlayPublishedSchedule(state, published, ownPublishPending) {
   if (typeof published?.publishedVersion !== 'number') return state;
   const meta = state.scheduleMeta ?? {};
   const hasSchedule =
@@ -136,8 +136,17 @@ function overlayPublishedSchedule(state, published) {
   // 預設，會被誤判成沒改而讓伺服器版本蓋回來（F-1201-17）。線上改看「編輯過」
   // 且「與已發布版本不同」。舊資料沒有 draftEdited 時沿用 draftDirty。
   const edited = meta.draftEdited ?? meta.draftDirty === true;
+  // 草稿根據的版本已被別人的發布取代：以新版本為準，不可拿新版本號送出舊草稿。
+  // 自己的發布還在路上時，伺服器版本前進可能就是它，先不判衝突。
+  const draftConflict =
+    !ownPublishPending &&
+    hasSchedule &&
+    edited &&
+    published.publishedVersion > (meta.draftBaseVersion ?? Infinity);
   const draftDirty = hasSchedule
-    ? edited && !schedulesEqual(published.schedule, state.scheduleDraft)
+    ? edited &&
+      !draftConflict &&
+      !schedulesEqual(published.schedule, state.scheduleDraft)
     : meta.draftDirty === true;
   const next = {
     ...state,
@@ -145,7 +154,8 @@ function overlayPublishedSchedule(state, published) {
       ...meta,
       publishedVersion: published.publishedVersion,
       publishedAt: published.publishedAt,
-      draftDirty
+      draftDirty,
+      ...(draftConflict ? { draftConflict } : {})
     }
   };
   if (hasSchedule) {
@@ -888,6 +898,9 @@ export function createInternalTestBookingTransport({
         : (globalThis.sessionStorage?.getItem('calPilotCsrf') ?? undefined));
   globalThis.sessionStorage?.removeItem('internalTestIdToken');
   const resolvedAccess = accessToken ?? (() => undefined);
+  // 這個分頁最後看到的已發布版本；存草稿時記成草稿的根據（draftBaseVersion）。
+  let seenPublishedVersion;
+  let publishing = 0;
   const v1 = async (mapped, onResponse, context = returnContext()) => {
     const isPublic = publicBookingLocation();
     const session = returnSessionForRequest(mapped, context);
@@ -934,7 +947,20 @@ export function createInternalTestBookingTransport({
           code: 'SERVICE_UNAVAILABLE'
         });
       }
-      const localResult = await local(path, options);
+      const localResult = await local(
+        path,
+        isPost &&
+          path === '/schedule/draft' &&
+          seenPublishedVersion !== undefined
+          ? {
+              ...options,
+              body: JSON.stringify({
+                draft: body,
+                baseVersion: seenPublishedVersion
+              })
+            }
+          : options
+      );
       const overlay =
         (path === '/state' &&
           String(options.method ?? 'GET').toUpperCase() === 'GET') ||
@@ -976,7 +1002,22 @@ export function createInternalTestBookingTransport({
       const withSchedule =
         published === undefined
           ? next
-          : overlayPublishedSchedule(next, published);
+          : overlayPublishedSchedule(next, published, publishing > 0);
+      if (typeof published?.publishedVersion === 'number')
+        seenPublishedVersion = published.publishedVersion;
+      if (withSchedule.scheduleMeta?.draftConflict === true) {
+        // 舊草稿作廢、改以新版本為準；存草稿當下撞到就讓呼叫端看到衝突。
+        await local('/schedule/discard', { method: 'POST' }).catch(
+          () => undefined
+        );
+        if (isPost && path === '/schedule/draft')
+          throw toError({
+            status: 409,
+            code: 'CONFLICT',
+            message:
+              '營業時間已被其他主管發布新版本，草稿已改為最新版本，請重新編輯。'
+          });
+      }
       // 員工清單隨預約帶回患者全名與手機（STAFF-LIST-PATIENT-DISPLAY-2026-11-23）。
       const listedPatients = new Map();
       for (const item of listed.appointments) {
@@ -1052,6 +1093,8 @@ export function createInternalTestBookingTransport({
     const session = returnSessionForRequest(mapped, context);
     const held = stickyKey(mapped, session);
     let payload;
+    const isPublish = path === '/schedule/publish';
+    if (isPublish) publishing += 1;
     try {
       payload = await requestV1(fetchImpl, mapped, {
         signal: options.signal,
@@ -1072,8 +1115,10 @@ export function createInternalTestBookingTransport({
     } catch (error) {
       // 逾時、斷線、5xx、429 結果不明，保留 key；其餘 4xx 是明確答覆，換新 key。
       if (error?.retryable === false) releaseStickyKey(held);
+      if (isPublish) publishing -= 1;
       throw error;
     }
+    if (isPublish && payload === undefined) publishing -= 1;
     if (isReturnLookup) {
       if (
         lookupGeneration !== returnContextGeneration ||
@@ -1104,10 +1149,25 @@ export function createInternalTestBookingTransport({
     if (path === '/schedule/publish' && payload !== undefined) {
       // 已發布：清掉本機草稿的「編輯過」旗標，之後的 /state 才會以伺服器版本為
       // 草稿，晶片也回到「一致」（web-workbench-3-2）。清不掉只是晶片多亮一次。
+      // 只有本機草稿仍是剛發布的那份才清掉；發布途中又存的草稿（SF-1）要保留，
+      // 並改記成以這次發布的版本為根據。
+      seenPublishedVersion = payload.publishedVersion;
       try {
-        await local('/schedule/discard', { method: 'POST' });
+        const current = await local('/state');
+        if (schedulesEqual(current?.scheduleDraft, body.schedule))
+          await local('/schedule/discard', { method: 'POST' });
+        else if (current?.scheduleMeta?.draftEdited === true)
+          await local('/schedule/draft', {
+            method: 'POST',
+            body: JSON.stringify({
+              draft: current.scheduleDraft,
+              baseVersion: payload.publishedVersion
+            })
+          });
       } catch {
         // 本機草稿清不掉不影響已完成的發布。
+      } finally {
+        publishing -= 1;
       }
       try {
         payload.slots = (await v1({ url: '/v1/slots', method: 'GET' })).slots;

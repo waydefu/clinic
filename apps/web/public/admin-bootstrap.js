@@ -206,12 +206,13 @@ function renderGate() {
   const serverLogin = isOnline && isInternalTestBookingEnabled();
   elements['login-view'].hidden = authenticated || serverLogin;
   appShell.hidden = !authenticated;
-  // 線上登出沒完成時，分頁留著登出鎖（calPilotOut，見 pilot-google-totp-session.js
-  // 的 CALENDAR_PILOT_LOGOUT_GUARD_KEY），開機也不會掛上 Google 登入。這裡給一個
+  // 線上登出沒完成時，分頁留著登出鎖，開機也不會掛上 Google 登入。這裡給一個
   // 重試入口，不讓畫面停在空白（web-workbench-3-8）。
   const locked =
     !authenticated &&
     serverLogin &&
+    // 'calPilotOut' 即 pilot-google-totp-session.js 的 CALENDAR_PILOT_LOGOUT_GUARD_KEY；
+    // 這裡不靜態 import 那個模組，以免它進入工作臺首次載入的閉包。
     sessionStorage.getItem('calPilotOut') === '1';
   // 重試進行中保留入口；第一次登出進行中不提早宣稱「未完成」。
   if (locked && (!logoutPending || logoutRecovery?.hidden === false))
@@ -224,7 +225,7 @@ function logoutRecoveryView() {
   elements['login-view'].insertAdjacentHTML(
     'afterend',
     assertRenderable(
-      '<main class="login-view" aria-label="登出未完成"><div class="login-card"><h1>登出未完成</h1><p class="login-lead">伺服器工作階段可能仍有效，此分頁已鎖定。請重試登出。</p><p class="login-error" role="alert" hidden></p><button class="button button-primary" type="button">重試登出</button></div></main>'
+      '<main class="login-view" aria-label="登出未完成"><div class="login-card"><h1>登出未完成</h1><p class="login-lead" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary" type="button">重試登出</button></div></main>'
     )
   );
   logoutRecovery = elements['login-view'].nextElementSibling;
@@ -256,15 +257,17 @@ function runCalendarPilotLogout(control) {
     },
     failureMessage: (failure) => {
       logoutPending = false;
+      // 模組載入失敗等瀏覽器英文原文不給櫃台看，換成中文。
+      const text =
+        failure.code === 'CALENDAR_PILOT_LOGOUT_INCOMPLETE'
+          ? failure.message
+          : '暫時無法登出，請稍後再試。';
       // 登出鎖住時工作臺已隱藏，原因寫在重試入口，焦點也移過去。
       if (logoutRecovery?.hidden === false) {
-        const [error, retry] =
-          logoutRecovery.querySelectorAll('p[role], button');
-        error.textContent = failure.message;
-        error.hidden = false;
-        retry.focus();
+        logoutRecovery.querySelector('p').textContent = text;
+        logoutRecovery.querySelector('button').focus();
       }
-      return failure.message;
+      return text;
     }
   });
 }
@@ -962,10 +965,13 @@ function render() {
       renderSchedule(state.scheduleDraft, true)
     );
     renderBlockedTimesForm();
+    // 另一位主管發布了新版：草稿已改為新版，告訴主管原本的編輯沒有保留。
     elements['schedule-draft-status'].textContent = state.scheduleMeta
-      .draftDirty
-      ? '有未發布變更'
-      : '草稿與發布版本一致';
+      .draftConflict
+      ? '已改為其他主管發布的新版'
+      : state.scheduleMeta.draftDirty
+        ? '有未發布變更'
+        : '草稿與發布版本一致';
     elements['schedule-draft-status'].className =
       `status-chip ${state.scheduleMeta.draftDirty ? 'is-reserved' : 'is-available'}`;
     elements['publish-schedule'].disabled = !state.scheduleMeta.draftDirty;
