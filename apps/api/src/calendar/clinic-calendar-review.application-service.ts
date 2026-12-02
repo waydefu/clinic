@@ -62,7 +62,8 @@ export interface ClinicCalendarCandidateRecord {
 
 export interface ClinicCalendarReviewCommand {
   readonly candidateId: string;
-  readonly action: 'accept' | 'reject';
+  /** Resolve actions are fingerprinted as sent, like the CAL-PILOT path. */
+  readonly action: 'accept' | 'reject' | 'resolve_system' | 'resolve_google';
   readonly expectedVersion: number;
   readonly idempotencyKey: string;
   readonly actorId: string;
@@ -186,7 +187,9 @@ export class ClinicCalendarReviewApplicationService {
   }): Promise<ReviewCalendarCandidateResponse | undefined> {
     const role = input.authentication.actorRole as Role;
     if (!canReviewCalendarCandidate(role)) throw new AuthorizationDeniedError();
-    const command: ClinicCalendarReviewCommand = {
+    const command: ClinicCalendarReviewCommand & {
+      readonly action: 'accept' | 'reject';
+    } = {
       candidateId: input.candidateId,
       action: input.action,
       expectedVersion: input.command.expectedVersion,
@@ -200,8 +203,54 @@ export class ClinicCalendarReviewApplicationService {
     );
   }
 
+  /**
+   * A clinic conflict has no Google side to adopt: the appointment only moves
+   * through review. Keeping the system time is the reject decision with its
+   * Calendar restore; anything that would not queue that restore is refused
+   * rather than recorded as accepted (api-calendar-1).
+   */
+  public async tryResolve(input: {
+    readonly candidateId: string;
+    readonly resolution: 'system' | 'google';
+    readonly command: ReviewCalendarCandidateRequest;
+    readonly authentication: AuthenticationContext;
+  }): Promise<ReviewCalendarCandidateResponse | undefined> {
+    const role = input.authentication.actorRole as Role;
+    if (!canReviewCalendarCandidate(role)) throw new AuthorizationDeniedError();
+    const command: ClinicCalendarReviewCommand = {
+      candidateId: input.candidateId,
+      action:
+        input.resolution === 'system' ? 'resolve_system' : 'resolve_google',
+      expectedVersion: input.command.expectedVersion,
+      idempotencyKey: input.command.idempotencyKey,
+      actorId: input.authentication.actorId,
+      actorRole: role,
+      occurredAt: this.nowUtc()
+    };
+    return this.candidates.review(command, async (stored, reads) => {
+      const decision = await this.decide(
+        { ...command, action: 'reject' },
+        input.authentication,
+        stored,
+        reads
+      );
+      if (decision.kind !== 'decide') return decision;
+      if (
+        input.resolution !== 'system' ||
+        stored.status !== 'conflict' ||
+        stored.kind === 'unmatched' ||
+        !decision.restoreCalendar ||
+        stored.localRecordId === undefined
+      )
+        throw new ConflictError();
+      return decision;
+    });
+  }
+
   private async decide(
-    command: ClinicCalendarReviewCommand,
+    command: ClinicCalendarReviewCommand & {
+      readonly action: 'accept' | 'reject';
+    },
     authentication: AuthenticationContext,
     stored: ClinicCalendarCandidateRecord,
     reads: ClinicCalendarReviewReads

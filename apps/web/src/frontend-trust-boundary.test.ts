@@ -237,6 +237,21 @@ describe('frontend trust boundary regressions', () => {
     ).toBe(false);
   });
 
+  // Review controls lock with aria-disabled (focus stays on them) and hand
+  // failures to the card; the same control must come back usable.
+  const reviewButton = () => {
+    const attributes = new Map<string, string>();
+    return {
+      textContent: '合成動作',
+      getAttribute: (name: string) => attributes.get(name) ?? null,
+      setAttribute: (name: string, value: string) =>
+        attributes.set(name, value),
+      removeAttribute: (name: string) => attributes.delete(name),
+      closest: () => null
+    };
+  };
+  const reviewWording = { pending: '正在處理…', done: '已處理。' };
+
   it('candidate review failure restores the same control and remains single-flight', async () => {
     let reject!: (error: Error) => void;
     const request = vi.fn(
@@ -245,54 +260,57 @@ describe('frontend trust boundary regressions', () => {
           reject = fail;
         })
     );
-    const announce = vi.fn();
-    const renderApplication = vi.fn();
+    const onDecided = vi.fn();
+    const onFailed = vi.fn();
     const review = createCandidateReview({
       request,
-      announce,
-      renderApplication,
-      idempotency: () => 'synthetic_key'
+      idempotency: () => 'synthetic_key',
+      confirmAction: vi.fn(),
+      onDecided,
+      onFailed
     });
-    const button = { disabled: false };
+    const button = reviewButton();
     const candidate = {
       candidateId: 'synthetic_candidate',
       expectedVersion: 3
     };
-    const pending = review(candidate, 'resolve', {}, button);
-    expect(button.disabled).toBe(true);
-    const repeated = review(candidate, 'resolve', {}, button);
+    const pending = review(candidate, 'resolve', {}, button, reviewWording);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    const repeated = review(candidate, 'resolve', {}, button, reviewWording);
     expect(request).toHaveBeenCalledTimes(1);
-    reject(new Error('Synthetic request failure'));
+    const failure = new Error('Synthetic request failure');
+    reject(failure);
     await Promise.all([pending, repeated]);
-    expect(button.disabled).toBe(false);
-    expect(announce).toHaveBeenCalledWith('Synthetic request failure', 'error');
-    expect(renderApplication).not.toHaveBeenCalled();
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    expect(onFailed).toHaveBeenCalledWith(candidate, failure, button);
+    expect(onDecided).not.toHaveBeenCalled();
   });
 
   it('successful candidate review keeps the expected version and refreshes the view', async () => {
     const request = vi.fn(async (_path: string, _options: { body: string }) =>
       Promise.resolve({})
     );
-    const announce = vi.fn();
-    const renderApplication = vi.fn(async () => {});
+    const onDecided = vi.fn(async () => {});
     const review = createCandidateReview({
       request,
-      announce,
-      renderApplication,
-      idempotency: () => 'synthetic_key'
+      idempotency: () => 'synthetic_key',
+      confirmAction: vi.fn(),
+      onDecided,
+      onFailed: vi.fn()
     });
     await review(
       { candidateId: 'synthetic_candidate', expectedVersion: 3 },
       'resolve',
       { resolution: 'synthetic_resolution' },
-      { disabled: false }
+      reviewButton(),
+      reviewWording
     );
     expect(JSON.parse(request.mock.calls[0]?.[1]?.body)).toEqual({
       idempotencyKey: 'synthetic_key',
       expectedVersion: 3,
       resolution: 'synthetic_resolution'
     });
-    expect(renderApplication).toHaveBeenCalledOnce();
+    expect(onDecided).toHaveBeenCalledOnce();
   });
 
   it('appointment cancel failure restores the same control and remains single-flight', async () => {
@@ -303,39 +321,46 @@ describe('frontend trust boundary regressions', () => {
           reject = fail;
         })
     );
-    const announce = vi.fn();
-    const renderApplication = vi.fn();
+    const onDone = vi.fn();
+    const onFailed = vi.fn();
     const cancel = createAppointmentCancel({
       request,
-      announce,
-      renderApplication,
-      idempotency: () => 'synthetic_key'
+      idempotency: () => 'synthetic_key',
+      confirmAction: vi.fn(),
+      onDone,
+      onFailed
     });
-    const button = { disabled: false };
+    const button = reviewButton();
     const appointment = { appointmentId: 'synthetic_appointment', version: 4 };
-    const pending = cancel(appointment, button);
-    expect(button.disabled).toBe(true);
-    const repeated = cancel(appointment, button);
+    const pending = cancel(appointment, button, reviewWording);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
+    const repeated = cancel(appointment, button, reviewWording);
     expect(request).toHaveBeenCalledTimes(1);
-    reject(new Error('Synthetic cancel failure'));
+    const failure = new Error('Synthetic cancel failure');
+    reject(failure);
     await Promise.all([pending, repeated]);
-    expect(button.disabled).toBe(false);
-    expect(announce).toHaveBeenCalledWith('Synthetic cancel failure', 'error');
-    expect(renderApplication).not.toHaveBeenCalled();
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+    expect(onFailed).toHaveBeenCalledWith(failure, button);
+    expect(onDone).not.toHaveBeenCalled();
   });
 
   it('successful appointment cancel keeps the expected version and refreshes the view', async () => {
     const request = vi.fn(async (_path: string, _options: { body: string }) =>
       Promise.resolve({})
     );
-    const renderApplication = vi.fn(async () => {});
-    const button = { disabled: false };
+    const onDone = vi.fn(async () => {});
+    const button = reviewButton();
     await createAppointmentCancel({
       request,
-      announce: vi.fn(),
-      renderApplication,
-      idempotency: () => 'synthetic_key'
-    })({ appointmentId: 'synthetic_appointment', version: 4 }, button);
+      idempotency: () => 'synthetic_key',
+      confirmAction: vi.fn(),
+      onDone,
+      onFailed: vi.fn()
+    })(
+      { appointmentId: 'synthetic_appointment', version: 4 },
+      button,
+      reviewWording
+    );
     expect(request.mock.calls[0]?.[0]).toBe(
       '/calendar/synthetic-appointments/synthetic_appointment/cancel'
     );
@@ -343,8 +368,8 @@ describe('frontend trust boundary regressions', () => {
       idempotencyKey: 'synthetic_key',
       expectedVersion: 4
     });
-    expect(renderApplication).toHaveBeenCalledOnce();
-    expect(button.disabled).toBe(false);
+    expect(onDone).toHaveBeenCalledOnce();
+    expect(button.getAttribute('aria-disabled')).toBeNull();
   });
 
   it('a failed workbench handoff restores the booking control and sends no suggestion', async () => {
