@@ -1,4 +1,7 @@
 .calendar-pilot-root {
+  /* 審核頁固定淺色（窗口前）：不跟 data-theme，焦點框也用淺底可見的深琥珀。 */
+  color-scheme: light;
+  --focus-ring: #7a5400;
   min-height: 100vh;
   background: linear-gradient(145deg, #f5f8f4, #e8f1ed);
   color: #18352d;
@@ -188,12 +191,13 @@
 .cp-form select {
   min-height: 44px;
   width: 100%;
-  border: 1px solid #b9cec5;
+  border: 1px solid #74897f;
   border-radius: 10px;
   padding: 0.55rem 0.65rem;
   background: #fff;
   color: #18352d;
   font: inherit;
+  font-size: 1rem;
 }
 .cp-form .cp-full {
   grid-column: 1/-1;
@@ -283,7 +287,7 @@
 }
 .cp-filter select {
   min-height: 44px;
-  border: 1px solid #b9cec5;
+  border: 1px solid #74897f;
   border-radius: 10px;
   padding: 0.55rem 0.65rem;
   background: #fff;
@@ -311,9 +315,10 @@
 }
 .cp-dialog {
   width: min(680px, calc(100% - 1rem));
-  max-height: calc(100vh - 2rem);
+  max-height: calc(100svh - 2rem);
   overflow: auto;
-  border: 1px solid #b9cec5;
+  background: #fff;
+  border: 1px solid #74897f;
   border-radius: 18px;
   padding: 0;
   color: #18352d;
@@ -337,12 +342,13 @@
 .cp-correction input {
   min-height: 44px;
   width: 100%;
-  border: 1px solid #b9cec5;
+  border: 1px solid #74897f;
   border-radius: 10px;
   padding: 0.55rem 0.65rem;
   background: #fff;
   color: #18352d;
   font: inherit;
+  font-size: 1rem;
 }
 .cp-correction fieldset {
   margin: 0;

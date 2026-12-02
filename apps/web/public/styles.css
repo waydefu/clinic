@@ -67,6 +67,8 @@
   --ink-muted: #54665d;
   --line: #dbe5df;
   --line-strong: #c3d3ca;
+  /* 欄位邊框：WCAG 1.4.11 要求 >=3:1，只用在輸入、下拉、多行輸入與時段按鈕。 */
+  --field-border: #74897f;
   --line-accent: #91c1a9;
   /* --forest / --forest-dark 是「文字與框線」的品牌色，深色主題會調亮；
    * --accent-solid 系列是「白字襯底」的實心色，任何主題都維持深綠。 */
@@ -76,6 +78,8 @@
   --accent-solid: #184f40;
   --accent-solid-strong: #103b30;
   --accent-solid-soft: #2f7f68;
+  /* 白字襯底的危險色：--danger 在深色主題會調亮，不能配白字。 */
+  --danger-solid: #a83737;
   --on-accent: #ffffff;
   --success-soft: #f1faf4;
   --neutral-soft: #eff2f0;
@@ -91,7 +95,7 @@
   --danger: #a83737;
   --danger-light: #fff0f0;
   --danger-line: #f0cbcb;
-  --focus-ring: #e6a84b;
+  --focus-ring: #7a5400;
 
   /* ---------------------------------------------------------------
    * 間距：4px 網格，十階，**沒有例外**。
@@ -319,6 +323,7 @@
   --ink-muted: #6b675a;
   --line: #e2dac7;
   --line-strong: #cdc3ab;
+  --field-border: #857a62;
   --line-accent: #a8bd9c;
   --forest-light: #e9efdf;
   --success-soft: #eff3e2;
@@ -364,6 +369,7 @@
   --ink-muted: #9db0a6;
   --line: #2b3a33;
   --line-strong: #3c4f45;
+  --field-border: #6f8a7c;
   --line-accent: #3f6b58;
   --forest: #5cc39c;
   --forest-dark: #8ad9ba;
@@ -376,6 +382,7 @@
   --amber: #dfa957;
   --amber-light: #2e2415;
   --danger: #e08f8f;
+  --danger-solid: #a83737;
   --danger-light: #34201f;
   --danger-line: #5c3532;
   --focus-ring: #ecb662;
@@ -849,7 +856,7 @@ label {
 input:not([type='checkbox']):not([type='radio']),
 select {
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   color: var(--ink);
   font: inherit;
@@ -859,7 +866,7 @@ select {
 }
 textarea {
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   color: var(--ink);
   font: inherit;
@@ -1465,7 +1472,7 @@ textarea {
 }
 .patient-slot-month {
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-pill);
   color: var(--ink);
   flex: 0 0 auto;
@@ -1482,7 +1489,7 @@ textarea {
 .patient-slot-date {
   align-items: flex-start;
   background: var(--surface);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-md);
   color: var(--ink);
   display: grid;
@@ -2309,7 +2316,7 @@ label:has(> input[type='radio']) {
   .events-grid,
   .schedule-display,
   .governance-grid {
-    grid-template-columns: 1fr;
+    grid-template-columns: minmax(0, 1fr);
   }
 }
 
@@ -2364,7 +2371,7 @@ label:has(> input[type='radio']) {
   justify-content: center;
   gap: var(--space-3xs);
   padding: var(--space-xs) var(--space-2xs);
-  border: 1px solid var(--line-strong);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   background: none;
   font: inherit;
@@ -2757,7 +2764,7 @@ label.has-error input {
   justify-content: flex-end;
 }
 .confirm-dialog .button-danger {
-  background: var(--danger);
+  background: var(--danger-solid);
   color: var(--on-accent);
 }
 

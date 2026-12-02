@@ -283,6 +283,29 @@ test.describe('工作臺在最窄的常見螢幕', () => {
   });
 });
 
+test.describe('手機建立預約後結果訊息留在視窗內', () => {
+  for (const size of [
+    { width: 390, height: 664 },
+    { width: 320, height: 568 },
+    { width: 600, height: 800 }
+  ]) {
+    test(`${size.width}×${size.height}：#status 在視窗內且不產生水平捲軸`, async ({
+      page
+    }) => {
+      await page.setViewportSize(size);
+      await login(page);
+      await createBooking(page);
+      const box = await page.locator('#status').boundingBox();
+      expect(box, '#status 沒有版面').not.toBeNull();
+      expect(box!.y, '#status 頂端').toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height, '#status 底端').toBeLessThanOrEqual(
+        size.height
+      );
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
+    });
+  }
+});
+
 test.describe('改期表面在 360 與 390 不溢位', () => {
   for (const width of [360, 390] as const) {
     test(`/staff 改期表單在 ${width}px 不產生水平捲軸`, async ({ page }) => {

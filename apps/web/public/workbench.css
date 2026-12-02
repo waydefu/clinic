@@ -354,6 +354,16 @@ html.synthetic-workbench-ready .cp-boot-status {
   grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 0.6fr);
   padding: var(--space-sm) var(--space-lg);
 }
+/* hero 是深色底（任何主題都是）：重新整理鈕不能用 --forest（深色主題 1.37:1）。 */
+.environment-card .text-button {
+  border-color: var(--on-inverse-line);
+  color: var(--on-inverse-accent);
+}
+.environment-card .text-button:hover {
+  background: var(--on-inverse-line);
+  border-color: var(--on-inverse-accent);
+  color: var(--on-inverse);
+}
 /* 2026-11-16：原 h1#workspace-title 改成 p（頁面 h1 只留 visually-hidden 那個），樣式照 h1 搬過來。 */
 #workspace-title {
   font-family: var(--font-serif);
@@ -1050,12 +1060,19 @@ details[open] > summary .workflow-summary-chevron {
     padding-left: 0;
     padding-top: var(--space-2xs);
   }
+  /* 成功或錯誤的結果訊息要留在視窗內（建立預約後表單收起、頁面停在頁尾，
+     static 的訊息會在畫面外）；info 狀態維持 static。 */
   .status-banner {
     position: static;
   }
+  .status-banner[data-state='success'],
+  .status-banner[data-state='error'] {
+    position: sticky;
+    top: 0;
+  }
   /* 手機版的表頭收成一列，錨點跟著縮。 */
   :root {
-    --scroll-anchor-offset: 5rem;
+    --scroll-anchor-offset: 8rem;
   }
   .workspace-section {
     margin-top: var(--space-lg);
@@ -1258,7 +1275,7 @@ details[open] > summary .workflow-summary-chevron {
   display: none;
 }
 .action-menu > summary:focus-visible {
-  outline: 2px solid currentColor;
+  outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 .action-menu-list {
@@ -1833,7 +1850,7 @@ details[open] > summary .workflow-summary-chevron {
   font-weight: var(--weight-bold);
 }
 .wv-agenda-day.wv-today .wv-agenda-date b {
-  background: var(--forest);
+  background: var(--accent-solid);
   border-radius: var(--radius-pill);
   color: var(--on-accent);
   min-width: 1.75rem;
@@ -2009,7 +2026,7 @@ details[open] > summary .workflow-summary-chevron {
 }
 .summary-action-icon {
   align-items: center;
-  background: var(--forest);
+  background: var(--accent-solid);
   border-radius: var(--radius-circle);
   color: var(--on-accent);
   display: inline-flex;
@@ -2065,16 +2082,16 @@ details[open] > summary .workflow-summary-chevron {
   width: 1.25rem;
 }
 .appointment-arrival-button {
-  background: var(--forest);
-  border-color: var(--forest);
+  background: var(--accent-solid);
+  border-color: var(--accent-solid);
   color: var(--on-accent);
 }
 .appointment-arrival-button:hover {
-  background: var(--forest-dark);
+  background: var(--accent-solid-strong);
 }
 .appointment-arrival-button > span {
   background: var(--on-accent);
-  color: var(--forest-dark);
+  color: var(--accent-solid-strong);
 }
 .appointment-cancel-button {
   background: var(--danger-light);
@@ -2085,7 +2102,7 @@ details[open] > summary .workflow-summary-chevron {
   filter: brightness(0.97);
 }
 .appointment-cancel-button > span {
-  background: var(--danger);
+  background: var(--danger-solid);
   color: var(--on-accent);
 }
 .appointment-follow-up-button {
@@ -2120,10 +2137,10 @@ details[open] > summary .workflow-summary-chevron {
 }
 .action-menu > summary {
   align-items: center;
-  background: var(--forest);
-  border: 1px solid var(--forest);
+  background: var(--surface-tint);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
-  color: var(--on-accent);
+  color: var(--forest-dark);
   display: flex;
   font-size: var(--text-body);
   font-weight: var(--weight-bold);
@@ -2134,7 +2151,7 @@ details[open] > summary .workflow-summary-chevron {
 }
 .action-menu > summary:hover,
 .action-menu[open] > summary {
-  background: var(--forest-dark);
+  background: var(--forest-light);
 }
 .action-menu-icon {
   font-size: var(--text-md);
@@ -2294,7 +2311,7 @@ details[open] > summary .workflow-summary-chevron {
   background: var(--forest-light);
 }
 .wv-date-head.wv-today b {
-  background: var(--forest);
+  background: var(--accent-solid);
   border-radius: var(--radius-pill);
   color: var(--on-accent);
   padding: var(--space-4xs) var(--space-3xs);
