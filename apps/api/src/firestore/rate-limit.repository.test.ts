@@ -2,7 +2,10 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { RATE_LIMIT_POLICIES } from '@beauessence/domain';
 import { Timestamp } from 'firebase-admin/firestore';
-import { mapErrorToApiResponse } from '../platform/errors/api-error.js';
+import {
+  mapErrorToApiResponse,
+  ServiceUnavailableError
+} from '../platform/errors/api-error.js';
 import { WpB2RateLimiter } from '../platform/runtime/wp-b2-rate-limiter.js';
 import {
   planDurableRateLimit,
@@ -207,6 +210,40 @@ describe('durable full-key quota and conservative legacy cutover', () => {
       headers: { 'Retry-After': String(policy.lockMs / 1000) },
       body: { error: { code: 'RATE_LIMITED' } }
     });
+  });
+
+  it('counts a request whose clock is behind a concurrent window opener', async () => {
+    const { store, rows } = database();
+    const key = 'opaque:skew';
+    // B captured T+3 and committed first; A captured T and commits second.
+    await expect(store.consume(key, policy, NOW + 3)).resolves.toEqual({
+      allowed: true
+    });
+    await expect(store.check(key, policy, NOW)).resolves.toEqual({
+      allowed: true
+    });
+    await expect(store.consume(key, policy, NOW)).resolves.toEqual({
+      allowed: true
+    });
+    expect(rows.get(hashed(key))).toMatchObject({
+      count: 2,
+      windowStartMs: NOW + 3
+    });
+    // The skewed requests still share one quota; no window is reopened.
+    for (let n = 2; n < policy.limit; n++) {
+      expect((await store.consume(key, policy, NOW)).allowed).toBe(true);
+    }
+    expect((await store.consume(key, policy, NOW)).allowed).toBe(false);
+  });
+
+  it('still refuses a window that starts implausibly far in the future', () => {
+    expect(() =>
+      planDurableRateLimit(
+        { count: 1, windowStartMs: NOW + policy.windowMs, lockedUntilMs: null },
+        policy,
+        NOW
+      )
+    ).toThrow(ServiceUnavailableError);
   });
 
   it('serializes competing consumers without exceeding quota and survives restart', async () => {
