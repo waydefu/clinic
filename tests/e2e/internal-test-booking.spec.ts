@@ -4318,7 +4318,7 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
   });
 
-  // 320／390／600：電話不斷行、確認句自然、第二次開確認框焦點在「取消」。
+  // 320／390／600：電話不斷行、確認句自然、第二次開確認框焦點在「保留預約」。
   for (const [width, height] of [
     [320, 568],
     [390, 664],
@@ -4342,9 +4342,13 @@ test.describe('patient booking page failure and result states', () => {
       for (const round of [1, 2]) {
         await page.locator('[data-managed-cancel]').click();
         await expect(
-          confirm.getByRole('button', { name: '取消', exact: true })
+          confirm.getByRole('button', { name: '保留預約', exact: true })
         ).toBeFocused();
         if (round === 1) {
+          // booking-2：標題說清楚動作，關閉鍵不叫「取消」，免得和「確認取消」混淆。
+          await expect(confirm.locator('.confirm-dialog-title')).toHaveText(
+            '取消這筆預約？'
+          );
           await expect(confirm).toContainText(
             /確定取消 \d+月\d+日（.） \d{2}:\d{2} 的回診？/
           );
@@ -4361,9 +4365,25 @@ test.describe('patient booking page failure and result states', () => {
             expect(boxes[1]!.top).toBeGreaterThan(boxes[0]!.top);
         }
         await confirm
-          .getByRole('button', { name: '取消', exact: true })
+          .getByRole('button', { name: '保留預約', exact: true })
           .click();
       }
+
+      // booking-2：改期確認框的標題與關閉鍵也寫出動作。
+      await page
+        .locator('[data-managed-reschedule-slot]')
+        .selectOption('slot_alt');
+      await page.locator('[data-managed-reschedule]').click();
+      await expect(confirm.locator('.confirm-dialog-title')).toHaveText(
+        '改期這筆預約？'
+      );
+      await expect(
+        confirm.getByRole('button', { name: '不改期', exact: true })
+      ).toBeFocused();
+      await confirm
+        .getByRole('button', { name: '不改期', exact: true })
+        .click();
+      await expect(confirm).toBeHidden();
     });
   }
 });

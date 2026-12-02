@@ -119,6 +119,19 @@ export function asApiClientError(error) {
 }
 
 /**
+ * 任何錯誤 → 給人看的白話中文：斷線、逾時、5xx、429、CONFLICT 各有一句。
+ * 已是中文（伺服器的安全訊息、本模組造的錯誤）就照用；英文或空白的瀏覽器原文
+ * （Failed to fetch、signal timed out）依錯誤種類換掉，不讓使用者讀到。
+ */
+export function userErrorMessage(error) {
+  const { message, code } =
+    error?.name === 'TimeoutError' ? timeoutError() : asApiClientError(error);
+  return /[一-鿿]/.test(message)
+    ? message
+    : (SAFE_MESSAGE_BY_CODE[code] ?? '目前無法完成操作，請稍後再試。');
+}
+
+/**
  * Builds the client error for a non-2xx HTTP response. A future `/v1` fetch
  * transport calls this after reading the response: `code` comes from the parsed
  * ApiErrorResponse body when present, otherwise from the status; `retryable` is

@@ -31,9 +31,11 @@ import {
 import { apiClient } from './modules/api-client.js';
 import {
   isInternalTestBookingEnabled,
-  resolveApiClient
+  resolveApiClient,
+  userErrorMessage
 } from './modules/api-client.js';
 import { runPendingAction } from './modules/async-action.js';
+import { scrollToElement } from './modules/scroll-motion.js';
 
 const identityKeyStorage = 'beauessence_patient_last_identity';
 const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
@@ -57,6 +59,11 @@ elements['booking-fallback'].hidden = true;
 const panels = [...document.querySelectorAll('[data-booking-step]')];
 const indicators = [...document.querySelectorAll('[data-step-indicator]')];
 const bookingResultPanel = document.querySelector('[data-booking-result]');
+// 黏在頂端的頁首：程式捲動交給 scroll-motion 讓開它（WebKit 不一定理 scroll-padding）。
+const header = document.querySelector('.patient-header');
+// 鍵盤觸發（detail 0）不做捲動動畫（booking-19）；undefined 交回減少動態偏好。
+const instantIfKeyboard = (event) =>
+  event.detail === 0 ? 'instant' : undefined;
 
 let client = apiClient;
 let state;
@@ -206,16 +213,9 @@ function message(text, tone = 'info', anchorId, retry) {
   }
 }
 
-// 英文或空的錯誤（例如 Failed to fetch）一律換成中文，不讓患者讀到原文。
-function safeMessage(error) {
-  return /[\u4e00-\u9fff]/.test(error?.message ?? '')
-    ? error.message
-    : '目前無法連線';
-}
-
 // 結果出現後把焦點與畫面帶到訊息：重畫卡片會讓按鈕消失，焦點不能掉到 body。
 function reveal(anchorId, control) {
-  elements[anchorId].scrollIntoView({ block: 'center' });
+  scrollToElement(elements[anchorId], 'center', header);
   // 焦點不放在 live region（同一則訊息會被唸兩次）：查詢對話框移到結果卡，
   // 其餘回到剛按的控制項。finally 會重畫卡片，所以等它做完再移。
   queueMicrotask(() => {
@@ -237,7 +237,7 @@ async function runUiAction({
   anchorId,
   action,
   onSuccess,
-  failureMessage = safeMessage,
+  failureMessage = userErrorMessage,
   lockBooking = false,
   context,
   managedId
@@ -364,7 +364,7 @@ function recoverExpiredReturnSession(anchorId) {
   }
 }
 
-function showStep(step, { focusHeading = true, scroll = true } = {}) {
+function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
   // 回診 session 有效時第 3 步不要身分欄位（送出時本來就略過）。
   elements['patient-identity-section'].hidden = hasReturnSession();
   bookingResultPanel.hidden = true;
@@ -389,14 +389,8 @@ function showStep(step, { focusHeading = true, scroll = true } = {}) {
     const bounds = panel.getBoundingClientRect();
     const outsideUsefulViewport =
       bounds.top < 0 || bounds.top > window.innerHeight * 0.72;
-    if (outsideUsefulViewport) {
-      panel.scrollIntoView({
-        behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
-          ? 'auto'
-          : 'smooth',
-        block: 'start'
-      });
-    }
+    if (outsideUsefulViewport)
+      scrollToElement(panel, 'start', header, behavior);
   }
   if (!focusHeading || panel === null) return;
   // 換步驟後把鍵盤焦點帶到新步驟的標題，鍵盤與報讀使用者才不會停在原地。
@@ -427,12 +421,7 @@ function showBookingResult() {
   bookingResultPanel.hidden = false;
   elements['booking-complete-heading'].setAttribute('tabindex', '-1');
   elements['booking-complete-heading'].focus({ preventScroll: true });
-  bookingResultPanel.scrollIntoView({
-    behavior: window.matchMedia('(prefers-reduced-motion: reduce)').matches
-      ? 'auto'
-      : 'smooth',
-    block: 'start'
-  });
+  scrollToElement(bookingResultPanel, 'start', header);
 }
 
 function latestFollowUp() {
@@ -949,7 +938,7 @@ function stateReadStatusAnchor() {
 }
 
 const loadFailure = (error) =>
-  `無法載入診所預約資料：${safeMessage(error).replace(/。$/, '')}。請重試或來電 ${CLINIC.phoneDisplay}。`;
+  `無法載入診所預約資料：${userErrorMessage(error).replace(/。$/, '')}。請重試或來電 ${CLINIC.phoneDisplay}。`;
 
 async function requestPatientState({ retry = false } = {}) {
   if (bookingSubmissionPending) return undefined;
@@ -1042,13 +1031,16 @@ elements['patient-services'].addEventListener('click', (event) => {
   selectedServiceId = button.dataset.service;
   renderServices();
   renderSlots();
-  showStep(2);
+  showStep(2, { behavior: instantIfKeyboard(event) });
   message('請選擇看診時段。', 'success');
 });
 
 document.querySelectorAll('[data-booking-back]').forEach((button) =>
-  button.addEventListener('click', () => {
-    if (!bookingSubmissionPending) showStep(Number(button.dataset.bookingBack));
+  button.addEventListener('click', (event) => {
+    if (!bookingSubmissionPending)
+      showStep(Number(button.dataset.bookingBack), {
+        behavior: instantIfKeyboard(event)
+      });
   })
 );
 
@@ -1059,7 +1051,7 @@ elements['patient-slots'].addEventListener('click', (event) => {
   selectedSlotId = button.dataset.patientSlot;
   renderSlots();
   renderConfirmation();
-  showStep(3);
+  showStep(3, { behavior: instantIfKeyboard(event) });
 });
 
 // 日期與月份分頁共用同一組點擊與左右鍵行為。
@@ -1255,8 +1247,8 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     const [firstProblem] = Object.keys(errors);
     if (firstProblem !== undefined) {
       const target = elements[fieldUi(firstProblem).input];
-      target.focus();
-      target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      target.focus({ preventScroll: true });
+      scrollToElement(target, 'center', header);
       message(
         '尚未送出：有欄位需要修正，請看欄位下方的提示。',
         'error',
@@ -1402,7 +1394,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
               ? '，或先用「查詢／取消預約」確認。'
               : `；若已離開此頁，請來電 ${CLINIC.phoneDisplay} 確認。`
           }`
-        : `未送出預約：${safeMessage(error)}`
+        : `未送出預約：${userErrorMessage(error)}`
   });
 });
 
@@ -1568,7 +1560,7 @@ const managedFailure = (verb) => (error) =>
         // 其餘 CONFLICT（例如截止後）請來電。transport 帶出 reason 後改比對 reason。
         /另選時段|改選對應/.test(error.message) ||
         error.message.includes('1 個月')
-      ? safeMessage(error)
+      ? userErrorMessage(error)
       : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
 
 async function confirmManagedAction(context, control, text, options) {
@@ -1765,7 +1757,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     },
     // 逾時、429、5xx 是服務問題，不是「查無預約」。
     failureMessage: (error) =>
-      error.retryable ? safeMessage(error) : PATIENT_LOOKUP_ERROR
+      error.retryable ? userErrorMessage(error) : PATIENT_LOOKUP_ERROR
   });
 });
 
@@ -1785,7 +1777,9 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
       button,
       `確定取消 ${original(appointment)}？取消後時段會立即釋出。`,
       {
+        title: '取消這筆預約？',
         confirmLabel: '確認取消',
+        cancelLabel: '保留預約',
         danger: true
       }
     ))
@@ -1866,7 +1860,9 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
       button,
       `確定把 ${original(appointment)}改到 ${shortWhen(targetOption.dataset.at)}？原時段會立即釋出。`,
       {
-        confirmLabel: '確認改期'
+        title: '改期這筆預約？',
+        confirmLabel: '確認改期',
+        cancelLabel: '不改期'
       }
     ))
   )
@@ -1963,7 +1959,7 @@ new ResizeObserver(([entry]) =>
     '--patient-header-actual',
     `${entry.target.offsetHeight}px`
   )
-).observe(document.querySelector('.patient-header'));
+).observe(header);
 
 // 載入前先留版面，避免資料到達時跳動（CLS）：線上模式先顯示流程與預設公告
 //（標題與內文和資料到達後同高）。

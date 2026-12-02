@@ -94,6 +94,19 @@
 - 往後再放寬，需另立一條帶日期的條目。
 - Status: approved（數字隨 M 的 PR）
 
+## PERF-E3-BUDGET-2026-12-03：E3 預約頁收尾後重評 /patient.html total 與 /index.html script／total
+
+決策人：負責人（2026-12-02 原話：「幾kb是可放的吧，要不重新評估效能預算」）；數字由 E3 收尾依實測提出，主代理工作單同意「超出上限就照實調整，並在登記簿另立一筆有日期的新條目」。未另提供 approval ID，不另造。本條不改 `PERF-E2B-BUDGET-2026-12-03`、`PERF-M-MOTION-BUDGET-2026-12-03`，不授權部署、雲端操作或真實資料。
+
+- **原因**：E3（`PHASE1-FIX-PLAN-DECISIONS-2026-12-02` 第 3 波；F-11、web-booking-1-1～1-5、booking-2／3／5／6／7／8／18／19、A2（前兩步）、A3、A5、A7、A8、A9，以及審查與盲測的修正）加進患者頁首屏閉包的是：送出結果不明、名額被搶、截止後請來電的中文說明；結果頁的預約末碼與（台北時間）；結果與錯誤的焦點與捲動；查詢漏填指出欄位；「重新開始」防呆；確認句寫出原時段與項目、確認框的標題與關閉文字；頁首實際高度與捲動留白；手機首屏瘦身。另外接上 M 的共用捲動模組 `modules/scroll-motion.js`（減少動態與鍵盤換步驟時瞬間到位、捲動讓開黏住的頁首），並在 `api-client.js` 新增共用的錯誤轉中文 `userErrorMessage`（斷線、逾時、5xx、429、CONFLICT；工作臺之後由 W2 接上），斷線的 `TypeError` 改為可重試的中文 `SERVICE_UNAVAILABLE`。聯絡圖示與社群連結已改成第 3 步才動態載入（`modules/patient-contact.js`），不在首屏閉包。
+- **實測（gzip，M 合併後的 main 加上 E3）**：
+  - `/patient.html` total 81,498 B，超過 78.6 KiB（80,486 B）1,012 B。其中 document 7,619 B（仍在 7.5 KiB 內）、script 50,624 B（31 個，仍在 50 KiB 與 38 個內）、stylesheet 12,293 B（仍在 12.1 KiB 內）、image 10,962 B。只合併 main、尚未接上捲動模組與共用錯誤函式時是 80,825 B，已超 339 B。
+  - `/index.html` 靜態 script 71,525 B，加上 `PERF-E2B-BUDGET-2026-12-03` 的動態載入 517 B＝72,042 B，超過 70.3 KiB（71,987 B）55 B；靜態 total 101,334 B＋517 B＝101,851 B，超過 99.4 KiB（101,786 B）65 B。增加的都在 `api-client.js`（工作臺與患者頁共用）。
+- **新數字**：`/patient.html` total 78.6 → 79.6 KiB；`/index.html` script 70.3 → 70.4 KiB、total 99.4 → 99.5 KiB（照上列實測取放得下的最小值）。
+- **不變**：其他分項（兩頁的 document、stylesheet、image、font，`/patient.html` 的 script）、請求數、timings、module depth、其他頁面，以及兩個延後載入桶的上限。
+- 往後再放寬，需另立一條帶日期的條目。
+- Status: approved（數字隨 E3 的 PR）
+
 ## PERF-DEFERRED-BUDGET-2026-12-02：延後載入預算拆成日曆 session 與商務分頁兩桶
 
 決策人：負責人（2026-12-02）。原話：「幾kb是可放的吧，要不重新評估效能預算」、「毫秒完全沒差」。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。

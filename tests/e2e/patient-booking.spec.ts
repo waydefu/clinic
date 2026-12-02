@@ -410,6 +410,11 @@ test.describe('患者線上預約', () => {
     );
     expect(await confirm.innerText()).not.toMatch(/ · |，？/);
     await expect(confirm).not.toContainText('，？');
+    // booking-2：標題寫出動作，關閉鍵寫「不改期」。
+    await expect(confirm.locator('.confirm-dialog-title')).toHaveText(
+      '改期這筆預約？'
+    );
+    await expect(confirm.getByRole('button', { name: '不改期' })).toBeFocused();
     await confirm.getByRole('button', { name: '確認改期' }).click();
     await expect(page.locator('#booking-lookup-status')).toContainText(
       '預約已改期'
@@ -608,6 +613,97 @@ test.describe('患者線上預約', () => {
           .locator('#booking-type-heading')
           .evaluate((element) => element.getBoundingClientRect().top)
       ).toBeGreaterThanOrEqual((await headerBottom()) - 1);
+    });
+  }
+
+  // M 留給 E3：患者頁的程式捲動經過 modules/scroll-motion.js。鍵盤換步驟不做捲動動畫
+  // （booking-19）；減少動態時送出漏填也瞬間到位（web-booking-1-5，先前寫死 smooth）。
+  // 包住 window.scrollTo 記下每次的 behavior：helper 最後一次呼叫就是實際捲動。
+  for (const [width, height] of [
+    [320, 568],
+    [390, 664],
+    [600, 800]
+  ] as const) {
+    test(`捲動 ${width}px：鍵盤換步驟與減少動態時的送出漏填都瞬間到位`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.locator('[data-booking-type="initial"]').click();
+      await page.locator('#patient-services [data-service]').first().click();
+      await page.evaluate(() => {
+        const calls: Array<string | undefined> = [];
+        (window as unknown as { scrollCalls: typeof calls }).scrollCalls =
+          calls;
+        const scrollTo = window.scrollTo.bind(window);
+        window.scrollTo = ((options: ScrollToOptions) => {
+          calls.push(options.behavior);
+          scrollTo(options);
+        }) as typeof window.scrollTo;
+        // 頁面加長，第二步面板才能捲到視窗上方：換到第三步時一定要捲。
+        document.body.style.paddingBottom = '3000px';
+        const panel = document.querySelector('[data-booking-step="2"]')!;
+        window.scrollTo({
+          top: panel.getBoundingClientRect().top + window.scrollY + 200,
+          behavior: 'instant'
+        });
+        calls.length = 0;
+      });
+      const scrolls = () =>
+        page.evaluate(() => ({
+          calls: (window as unknown as { scrollCalls: string[] }).scrollCalls,
+          y: window.scrollY,
+          panelTop: document
+            .querySelector('[data-booking-step="3"]')!
+            .getBoundingClientRect().top,
+          headerBottom: document
+            .querySelector('.patient-header')!
+            .getBoundingClientRect().bottom
+        }));
+
+      await page
+        .locator('[data-patient-slot]')
+        .first()
+        .evaluate((element: HTMLElement) =>
+          element.focus({ preventScroll: true })
+        );
+      await page.keyboard.press('Enter');
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      const keyboard = await scrolls();
+      expect(keyboard.calls.at(-1), JSON.stringify(keyboard)).toBe('instant');
+      expect(
+        keyboard.panelTop,
+        JSON.stringify(keyboard)
+      ).toBeGreaterThanOrEqual(keyboard.headerBottom - 1);
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const submitted = await page.evaluate(() => {
+        const calls = (window as unknown as { scrollCalls: string[] })
+          .scrollCalls;
+        window.scrollTo({
+          top: document.documentElement.scrollHeight,
+          behavior: 'instant'
+        });
+        calls.length = 0;
+        const before = window.scrollY;
+        document
+          .querySelector<HTMLFormElement>('#patient-booking-form')!
+          .requestSubmit();
+        const field = document.activeElement!.getBoundingClientRect();
+        return {
+          calls: [...calls],
+          before,
+          after: window.scrollY,
+          fieldTop: field.top,
+          fieldBottom: field.bottom,
+          viewport: window.innerHeight
+        };
+      });
+      expect(submitted.calls.at(-1), JSON.stringify(submitted)).toBe('instant');
+      expect(submitted.after, JSON.stringify(submitted)).toBeLessThan(
+        submitted.before
+      );
+      expect(submitted.fieldTop).toBeGreaterThanOrEqual(0);
+      expect(submitted.fieldBottom).toBeLessThanOrEqual(submitted.viewport);
     });
   }
 
