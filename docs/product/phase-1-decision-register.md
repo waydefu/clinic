@@ -1,5 +1,17 @@
 # Phase 1 Decision Register
 
+## PERF-DEFERRED-BUDGET-2026-12-02：延後載入預算拆成日曆 session 與商務分頁兩桶
+
+決策人：負責人（2026-12-02）。原話：「幾kb是可放的吧，要不重新評估效能預算」、「毫秒完全沒差」。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
+
+- **68 KiB 的來歷**：`apps/web/deferred-asset-budget.json` 與 `scripts/check-performance-budget.mjs` 的 `DEFERRED_BUSINESS_GZIP_BUDGET_BYTES = 68 * KIB`（69,632 B）是 2026-10-01 L3（commit `091d808e`、`0299a706`）加入：當時實測 65,327 B，再加約 6.6% 當保守上限。它不是從使用體驗推導，當時登記簿也沒有核准紀錄。
+- **拆分理由**：該桶混了兩種東西。員工登入／日曆審核 client（`calendar-pilot-client.js`、`calendar-pilot.css`、`modules/calendar-pilot-authority.js`）在 server 模式工作臺開機就載入；真正點商務分頁才載入的只有 `modules/business-view.js`、`modules/business-reauth.js`。兩者拆成各自的 gate：
+  - `CALENDAR_SESSION_GZIP_BUDGET_BYTES = 66 * KIB`（67,584 B）：日曆 client 三個來源的傳遞閉包，扣掉 `/index.html` initial。
+  - `BUSINESS_TAB_GZIP_BUDGET_BYTES = 14 * KIB`（14,336 B）：business-view 與 business-reauth 的閉包，扣掉 initial 與日曆桶（不重複計入）。
+- **推導（實測）**：main 上日曆桶 57,530 B、商務桶 12,071 B。C（#659）縮減後日曆桶約 59.1 KB（main 加約 1.58 KB）；再加第 4 波 CAL-UI-2 預留的 4 KiB，日曆桶約 63.2 KB，距 66 KiB 剩約 4.3 KB；商務桶距 14 KiB 剩約 2.2 KB。餘裕仍遠小於誤打包一個 SDK 子套件的量，所以仍擋得住誤打包。上限寫在腳本常數，json 只能更嚴，雙鑰匙設計不變。
+- **不變**：首屏 `/index.html` 的各項數字（document／script／stylesheet／image／total、counts、timings），以及 `/booking`、`/patient.html` 與所有其他頁面的預算。2026-09-30 計畫與 2026-10-01 審查為帶日期的歷史紀錄，不改。
+- 往後再放寬，需另立一條帶日期的條目。
+
 ## 2026-11-23 RC 剩餘項目負責人決定（B-35／B-25／B-20／RC-04）
 
 決策人：負責人（2026-11-23，回覆「照建議」）。未另提供 approval ID，不另造。本節只記錄範圍與技術方向，不授權部署、雲端操作、權限變更或真實資料。
