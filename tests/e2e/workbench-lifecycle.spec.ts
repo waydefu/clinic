@@ -2018,14 +2018,17 @@ test.describe('M 捲動與動效', () => {
           };
         });
       const createdCard = '[data-appointment-card]:has-text("測試患者乙")';
+      // 失敗時的 diff 會帶出實際的 top／statusBottom，看得出是被蓋住還是沒捲到。
       await expect
         .poll(async () => {
           const box = await placement(createdCard);
-          return box.top >= box.statusBottom && box.top < box.viewport;
+          return {
+            ...box,
+            covered: box.top < box.statusBottom,
+            inView: box.top < box.viewport
+          };
         })
-        .toBe(true);
-      const created = await placement(createdCard);
-      expect(created.sticky, JSON.stringify(created)).toBe(true);
+        .toMatchObject({ sticky: true, covered: false, inView: true });
 
       // 點週檢視事件 → 捲到清單裡那一列。減少動態時點下去當下就到位；平滑捲動要
       // 下一格才開始動，先前寫死 smooth 時這裡仍是 0（約 600ms 內經過 30 個位置）。
