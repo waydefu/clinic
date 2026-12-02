@@ -36,11 +36,14 @@ firebase-admin 使用），並以 `gcloud auth login` 登入（讀回指令用 `
   同時成立時，才在同一筆交易把兩個開關打開、`health` 改 `idle`，稽核記 `switchesRestored: true`：
   `C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES`；`health` 是 `expired`；兩個開關都是 `false`；
   沒有 `disabledAt`。
+- 帶了 `YES` 時，新到期可以等於目前到期（只打開、不延長），稽核照寫。帶了 `YES` 但四項有任何
+  一項不符，在寫入前就拒絕，不會先把到期延到上限。
 - `disabledAt` 是人工停用的紀錄，但 **C1 沒有任何工具會寫它**（`scripts/disable-cal-pilot.mjs`
   只允許 staging）。人工停用時必須在同一次更新寫入它（見第 5 節），否則腳本無法分辨。
 - 拒絕且不寫入：不是 synthetic C1 設定或來源；有 worker lease（`workerLeaseOwner` 或
   `workerLeaseExpiresAt` 任一不是 `null`，與 worker 的判定相同）；版本與
-  `C1_CALENDAR_SYNC_EXPECTED_VERSION` 不符；目前到期不是合法 UTC；新到期沒有晚於目前到期；
+  `C1_CALENDAR_SYNC_EXPECTED_VERSION` 不符；帶了 `YES` 但上述四項不全成立；目前到期不是合法 UTC；
+  新到期沒有晚於目前到期（帶 `YES` 時可以相等）；
   新到期的小數秒超過 3 位、超過 31 天或超過上限（見第 4 節）。
 - 交易後讀回：`expiresAt` 與 `version` 不符就失敗；兩個開關不是都 `true` 時，以非零狀態結束並
   印出讀回值（`sync is still disabled`）。到期日此時已經延長。
@@ -55,7 +58,10 @@ firebase-admin 使用），並以 `gcloud auth login` 登入（讀回指令用 `
    outbox 工作仍會送出；腳本會在交易前印出兩個數量，確認數量合理。
 3. `sourceVersion` 早於目前 `version` 的舊候選（11/16 續期把版本從 1 改成 2 留下的）本來就會 409，
    續期不會修好也不會變多；另案處理，不在本手冊範圍。
-4. 兩個 lease 欄位有值時，等 worker 這一輪結束再讀一次；不要手動清 lease。
+4. `workerLeaseOwner` 或 `workerLeaseExpiresAt` 有值時，等一個排程週期（約 5 分鐘）再讀一次。
+   設定已過期或開關已關時，lease 不會自己清掉，等多久都一樣：`acquire` 在判斷 lease 之前就返回，
+   D2 自動解鎖也不運作。過了一個週期仍有值，照
+   [calendar-sync-failure.md](calendar-sync-failure.md)「人工清除 owner」，由負責人核准後清除。
 5. 開關：
    - 兩個開關都是 `true`：照第 2 節續期，不加 `C1_CALENDAR_SYNC_RESTORE_SWITCHES`。
    - `health: expired` 且兩個開關都是 `false`：可能是單純到期，也可能是到期前有人人工停用。
@@ -80,6 +86,7 @@ node scripts/c1-calendar-sync-bootstrap.mjs --renew-expired
 ```
 
 - 只有第 1 節第 5 步負責人另外核准打開開關時，才在指令前加 `C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES \`。
+  這時 `C1_CALENDAR_SYNC_EXPIRES_AT` 也可以等於目前到期（只打開、不延長）。
 - 必須從含本修補的 main checkout 執行；舊版腳本會把 `version` 加 1，而且到期前一律拒絕。
 - 沒有 dry-run。指令前先完成第 1 節。
 - 成功時 stdout 是一行 JSON：`expiresAt`、`version`、`health`、`inboundEnabled`、
@@ -95,7 +102,7 @@ node scripts/c1-calendar-sync-bootstrap.mjs --renew-expired
 | `version` | 與續期前相同（不加 1） |
 | `inboundEnabled`、`outboundEnabled` | 都是 `true` |
 | `health` | 到期前續期：與續期前相同；有核准打開開關：`idle` |
-| `workerLeaseOwner`、`workerLeaseExpiresAt` | 都是 `null`（剛好遇到排程在跑時，等該輪結束再讀） |
+| `workerLeaseOwner`、`workerLeaseExpiresAt`、`workerLeaseAcquiredAt` | 都是 `null`（剛好遇到排程在跑時，等該輪結束再讀） |
 | 稽核 | 新增一筆 `c1_calendar_sync_renewed`，`previousExpiresAt` 是續期前的值，`switchesRestored` 與核准一致 |
 
 再確認排程沒有暫停（應為 `ENABLED`）：
@@ -139,11 +146,11 @@ curl -sS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
 
 | 情況 | 狀態 | 做法 |
 | --- | --- | --- |
-| 續期前驗證失敗（SHA、到期、上限、版本、操作者、lease、非 C1） | 沒有寫入 | 修正輸入、重讀第 1 節，或等 lease 結束後重跑 |
+| 續期前驗證失敗（SHA、到期、上限、版本、操作者、lease、非 C1） | 沒有寫入 | 修正輸入、重讀第 1 節；lease 有值時照第 1 節第 4 步 |
 | 數待審候選或待送工作失敗 | 交易前就中止，沒有寫入 | 查 ADC、權限與網路後重跑 |
 | 交易失敗或中斷 | Firestore 交易不寫部分結果 | 讀回確認未變後重跑 |
 | 讀回 `expiresAt`／`version` 不符 | 可能有人同時改設定 | 停止，讀稽核與設定，回報主代理，不要重跑 |
-| 非零結束且提示 `sync is still disabled` | 到期日已延長，開關仍關（沒有核准打開，或有 `disabledAt`、只關一個、`health` 不是 `expired`） | 查清楚停用原因。要打開須負責人另外核准：到期還沒到上限時，以 `C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES` 和更晚的到期重跑；已在上限時腳本不能再跑，改由核准的人工更新把兩個開關改 `true`、`health` 改 `idle`，並記進讀回紀錄。所以開關要在續期前（第 1 節第 5 步）就決定 |
+| 非零結束且提示 `sync is still disabled` | 到期日已延長，開關仍關（沒有帶 `YES`；帶了 `YES` 但條件不符時，腳本在寫入前就拒絕） | 查清楚停用原因。要打開須負責人另外核准，優先用腳本：帶 `C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES` 重跑，`C1_CALENDAR_SYNC_EXPIRES_AT` 可沿用目前到期（已在上限時只打開、不延長），四項不全成立時腳本會在寫入前拒絕。真的必須人工寫入時，同一筆交易裡要建立一筆 `calendar_pilot_audit_events`，欄位比照腳本的 `c1_calendar_sync_renewed`（含續期前的 `health` 與兩個開關、`switchesRestored`、操作者、原因） |
 | 需要人工停用同步 | — | 經負責人核准，在同一次更新寫入 `inboundEnabled: false`、`outboundEnabled: false`、`disabledAt: <UTC 時間>`。少了 `disabledAt`，之後到期再續期時腳本無法分辨人工停用 |
 | 續期後要撤回 | 到期日已延長 | 經負責人核准，把 `expiresAt` 改回稽核裡的 `previousExpiresAt`，或改成現在時間讓同步立刻 fail closed；要停用就照上一列。`version` 沒動，候選與 outbox 不受影響 |
 | 錯過 12/16 12:51（台北）才續期 | 到期期間同步與審核停擺（審核回 503）；worker 跑過後兩個開關已是 `false` | 照第 1、2 節續期；要打開開關須照第 1 節第 5 步另外核准 |
