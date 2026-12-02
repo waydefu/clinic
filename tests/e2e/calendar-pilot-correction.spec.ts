@@ -959,6 +959,8 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect
       .poll(() => state.decisions)
       .toMatchObject([{ candidateId: 'cand_upd_002', action: 'reject' }]);
+    // Wait for the reread to land before clicking further down the list.
+    await expect(update).toHaveCount(0);
 
     // A Calendar conflict offers both sides; a clinic appointment that
     // review turned into a conflict can only keep the clinic time.
