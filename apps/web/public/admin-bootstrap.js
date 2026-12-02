@@ -190,6 +190,10 @@ function enforceRoleDomBoundary() {
   for (const element of restrictedDom) element.remove();
 }
 
+// 線上登出進行中（避免把還在跑的登出當成失敗）與登出未完成時的重試入口。
+let logoutPending = false;
+let logoutRecovery;
+
 // 合成登入閘門：未登入時只顯示登入頁，登入後才顯示工作臺。這是 UX 原型、
 // 不是安全邊界——權限仍由帳號角色決定，`state` 也已在瀏覽器內，登出不等於
 // 伺服器端撤銷（AUTH-001／D-006）。
@@ -199,9 +203,76 @@ function renderGate() {
     credentialHint.hidden = serverAuthority !== undefined;
   const authenticated = state.session.authenticated === true;
   // 有後端（C1）時登入只走 CAL-PILOT 安全登入；合成帳密表單不可在登出後露出。
-  elements['login-view'].hidden =
-    authenticated || (isOnline && isInternalTestBookingEnabled());
+  const serverLogin = isOnline && isInternalTestBookingEnabled();
+  elements['login-view'].hidden = authenticated || serverLogin;
   appShell.hidden = !authenticated;
+  // 線上登出沒完成時，分頁留著登出鎖，開機也不會掛上 Google 登入。這裡給一個
+  // 重試入口，不讓畫面停在空白（web-workbench-3-8）。
+  const locked =
+    !authenticated &&
+    serverLogin &&
+    // 'calPilotOut' 即 pilot-google-totp-session.js 的 CALENDAR_PILOT_LOGOUT_GUARD_KEY；
+    // 這裡不靜態 import 那個模組，以免它進入工作臺首次載入的閉包。
+    sessionStorage.getItem('calPilotOut') === '1';
+  // 重試進行中保留入口；第一次登出進行中不提早宣稱「未完成」。
+  if (locked && (!logoutPending || logoutRecovery?.hidden === false))
+    logoutRecoveryView().hidden = false;
+  else if (logoutRecovery) logoutRecovery.hidden = true;
+}
+
+function logoutRecoveryView() {
+  if (logoutRecovery) return logoutRecovery;
+  elements['login-view'].insertAdjacentHTML(
+    'afterend',
+    assertRenderable(
+      '<main class="login-view" aria-labelledby="logout-recovery-heading"><div class="login-card"><h1 id="logout-recovery-heading">登出未完成</h1><p class="login-lead" id="logout-recovery-reason" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary" type="button" aria-describedby="logout-recovery-reason">重試登出</button></div></main>'
+    )
+  );
+  logoutRecovery = elements['login-view'].nextElementSibling;
+  const retry = logoutRecovery.querySelector('button');
+  retry.addEventListener('click', () => runCalendarPilotLogout(retry));
+  return logoutRecovery;
+}
+
+function runCalendarPilotLogout(control) {
+  logoutPending = true;
+  return runUiAction({
+    control,
+    pendingLabel: '登出中…',
+    action: async () => {
+      const { runWorkbenchCalendarPilotLogout } =
+        await import('./modules/pilot-google-totp-session.js');
+      return runWorkbenchCalendarPilotLogout({
+        post,
+        render: () => {
+          logoutPending = false;
+          render();
+        },
+        importClient: () => import('./calendar-pilot-client.js')
+      });
+    },
+    onSuccess: () => {
+      window.location.hash = 'overview';
+      window.location.reload();
+    },
+    failureMessage: (failure) => {
+      logoutPending = false;
+      // 給櫃台看的原因一律是中文：登出未完成就用它自己的說明，其他失敗不放
+      // 瀏覽器的英文原文（例如模組載入失敗），改成固定的中文。
+      const text =
+        failure.code === 'CALENDAR_PILOT_LOGOUT_INCOMPLETE'
+          ? failure.message
+          : '登出功能目前無法載入，請稍後再試。';
+      // 登出鎖住時工作臺（含 #status）整個隱藏：原因寫進看得到的重試入口
+      // role=alert 才會顯示與播報，焦點也移過去（S-1）。文字可能與原本相同而
+      // 不重唸，所以按鈕以 aria-describedby 指向它，聚焦時連同原因一起唸。
+      if (logoutRecovery?.hidden === false) {
+        logoutRecovery.querySelector('p').textContent = text;
+        logoutRecovery.querySelector('button').focus();
+      }
+      return text;
+    }
+  });
 }
 
 function syncResponsiveDisclosures() {
@@ -897,12 +968,13 @@ function render() {
       renderSchedule(state.scheduleDraft, true)
     );
     renderBlockedTimesForm();
-    elements['schedule-draft-status'].textContent = state.scheduleMeta
-      .draftDirty
-      ? '有未發布變更'
-      : '草稿與發布版本一致';
+    // 另一位主管發布了新版：草稿已改為新版，晶片顯示 transport 給的提示句，
+    // 並用既有的琥珀提示色（N-3），不新增色碼。
+    elements['schedule-draft-status'].textContent =
+      state.scheduleMeta.draftConflict ??
+      (state.scheduleMeta.draftDirty ? '有未發布變更' : '草稿與發布版本一致');
     elements['schedule-draft-status'].className =
-      `status-chip ${state.scheduleMeta.draftDirty ? 'is-reserved' : 'is-available'}`;
+      `status-chip ${state.scheduleMeta.draftConflict ? 'status-cancellation_requested' : state.scheduleMeta.draftDirty ? 'is-reserved' : 'is-available'}`;
     elements['publish-schedule'].disabled = !state.scheduleMeta.draftDirty;
     elements['discard-schedule'].disabled = !state.scheduleMeta.draftDirty;
     elements['account-list'].innerHTML = assertRenderable(
@@ -1133,7 +1205,15 @@ async function updateDraft(
     control,
     pendingLabel: '儲存中…',
     anchorId,
-    action: () => post('/schedule/draft', draft),
+    // 一併送畫面草稿所根據的已發布版本：背景重讀看到的新版本可能還沒套用到
+    // 畫面（N-d）。有未發布變更時沿用草稿原本的根據，否則就是畫面上的已發布版本。
+    action: () =>
+      post('/schedule/draft', {
+        draft,
+        baseVersion: state.scheduleMeta.draftDirty
+          ? state.scheduleMeta.draftBaseVersion
+          : state.scheduleMeta.publishedVersion
+      }),
     onSuccess: () => message(text, 'success', anchorId),
     failureMessage: (error) => `${failurePrefix}：${error.message}`
   });
@@ -1178,23 +1258,7 @@ elements['login-form'].addEventListener('submit', async (event) => {
 
 elements['logout'].addEventListener('click', async () => {
   clearBookingSuggestion();
-  await runUiAction({
-    control: elements['logout'],
-    pendingLabel: '登出中…',
-    action: async () => {
-      const { runWorkbenchCalendarPilotLogout } =
-        await import('./modules/pilot-google-totp-session.js');
-      return runWorkbenchCalendarPilotLogout({
-        post,
-        render,
-        importClient: () => import('./calendar-pilot-client.js')
-      });
-    },
-    onSuccess: () => {
-      window.location.hash = 'overview';
-      window.location.reload();
-    }
-  });
+  await runCalendarPilotLogout(elements['logout']);
 });
 
 elements['reset-state'].addEventListener('click', async () => {
