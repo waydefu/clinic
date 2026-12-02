@@ -47,7 +47,8 @@ const BUSINESS_EXPORT_ROLE = ROLES.find((role) =>
 if (BUSINESS_EXPORT_ROLE === undefined)
   throw new Error('No candidate role is authorized for business data export.');
 
-const DEFERRED_CHUNKS_GZIP_CEILING_BYTES = 68 * 1024;
+const CALENDAR_SESSION_GZIP_CEILING_BYTES = 66 * 1024;
+const BUSINESS_TAB_GZIP_CEILING_BYTES = 14 * 1024;
 
 type BusinessListenerSnapshot = Record<
   'beauessence:workbench-access-change' | 'hashchange' | 'pagehide',
@@ -336,12 +337,12 @@ test.describe('商務與驗收工作區', () => {
     const stylesheetBytes = stylesheetBody.byteLength;
     const clientBytes = clientBody.byteLength;
     const businessBytes = businessBody.byteLength;
-    const deferredGzipBytes = [
-      reauthBody,
-      stylesheetBody,
-      clientBody,
-      businessBody
-    ].reduce((total, body) => total + gzipSync(body).byteLength, 0);
+    const gzipTotal = (bodies: Buffer[]) =>
+      bodies.reduce((total, body) => total + gzipSync(body).byteLength, 0);
+    // The client and stylesheet are the boot-time calendar bucket; the authority
+    // module is not requested in this flow, so this is a lower bound of that bucket.
+    const calendarGzipBytes = gzipTotal([stylesheetBody, clientBody]);
+    const businessGzipBytes = gzipTotal([reauthBody, businessBody]);
     expect(reauthResponse.ok()).toBe(true);
     expect(stylesheetResponse.ok()).toBe(true);
     expect(clientResponse.ok()).toBe(true);
@@ -358,12 +359,15 @@ test.describe('商務與驗收工作區', () => {
     expect(stylesheetBytes).toBeGreaterThan(0);
     expect(clientBytes).toBeGreaterThan(0);
     expect(businessBytes).toBeGreaterThan(0);
-    expect(deferredGzipBytes).toBeLessThanOrEqual(
-      DEFERRED_CHUNKS_GZIP_CEILING_BYTES
+    expect(calendarGzipBytes).toBeLessThanOrEqual(
+      CALENDAR_SESSION_GZIP_CEILING_BYTES
+    );
+    expect(businessGzipBytes).toBeLessThanOrEqual(
+      BUSINESS_TAB_GZIP_CEILING_BYTES
     );
     testInfo.annotations.push({
       type: 'deferred-business-and-reauth-chunks',
-      description: `aggregate gzip of boot auth client/CSS and deferred business/reauth=${deferredGzipBytes} bytes (ceiling ${DEFERRED_CHUNKS_GZIP_CEILING_BYTES}); reauth=${reauthBytes} raw bytes (${reauthRequest.url()}); CSS=${stylesheetBytes} raw bytes (${stylesheetRequest.url()}); client=${clientBytes} raw bytes (${clientRequest.url()}); business=${businessBytes} raw bytes (${businessRequest.url()})`
+      description: `gzip of boot calendar client/CSS=${calendarGzipBytes} bytes (ceiling ${CALENDAR_SESSION_GZIP_CEILING_BYTES}); deferred business/reauth=${businessGzipBytes} bytes (ceiling ${BUSINESS_TAB_GZIP_CEILING_BYTES}); reauth=${reauthBytes} raw bytes (${reauthRequest.url()}); CSS=${stylesheetBytes} raw bytes (${stylesheetRequest.url()}); client=${clientBytes} raw bytes (${clientRequest.url()}); business=${businessBytes} raw bytes (${businessRequest.url()})`
     });
   });
 
