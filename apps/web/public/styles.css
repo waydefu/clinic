@@ -2725,7 +2725,7 @@ dialog {
 }
 @media (max-width: 48rem) {
   dialog[open] {
-    margin-block: var(--space-lg) auto;
+    margin-top: var(--space-lg);
   }
 }
 /* 彈窗進場：淡入＋非常小幅的上移。
