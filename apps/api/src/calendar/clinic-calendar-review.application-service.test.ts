@@ -818,3 +818,72 @@ describe('ClinicCalendarReviewApplicationService appointment start drift', () =>
     });
   });
 });
+
+describe('ClinicCalendarReviewApplicationService resolve (api-calendar-1)', () => {
+  const conflicted: ClinicCalendarCandidateRecord = {
+    ...pending,
+    status: 'conflict'
+  };
+  const resolve = (resolution: 'system' | 'google') => ({
+    candidateId: 'candidate_001',
+    resolution,
+    command: { idempotencyKey: 'calendar_candidate_0090', expectedVersion: 1 },
+    authentication: { actorId: 'manager_001', actorRole: 'manager' as const }
+  });
+
+  it('keeps the system time of a clinic conflict by rejecting with a Calendar restore', async () => {
+    const { service, review, reschedule, committed } = harness({
+      candidate: conflicted
+    });
+    const result = await service.tryResolve(resolve('system'));
+    expect(result?.candidate.status).toBe('rejected');
+    expect(reschedule).not.toHaveBeenCalled();
+    expect(committed).toHaveBeenCalledWith(
+      expect.objectContaining({ restoreCalendar: true, status: 'rejected' })
+    );
+    expect(review.mock.calls[0]?.[0]).toMatchObject({
+      action: 'resolve_system'
+    });
+  });
+
+  it.each([
+    ['google', conflicted],
+    ['system', pending],
+    ['system', { ...pending, status: 'unmatched', kind: 'unmatched' }],
+    ['system', { ...conflicted, localRecordId: undefined }],
+    [
+      'system',
+      {
+        ...pending,
+        kind: 'unmatched',
+        status: 'conflict',
+        appointmentId: null,
+        localRecordId: undefined
+      }
+    ]
+  ] as const)(
+    'refuses resolve %s on a clinic candidate it cannot restore and commits nothing',
+    async (resolution, candidate) => {
+      const { service, committed } = harness({ candidate });
+      await expect(
+        service.tryResolve(resolve(resolution))
+      ).rejects.toBeInstanceOf(ConflictError);
+      expect(committed).not.toHaveBeenCalled();
+    }
+  );
+
+  it('leaves a candidate that is not a clinic appointment to CAL-PILOT', async () => {
+    const { service, committed } = harness({
+      candidate: {
+        ...conflicted,
+        kind: 'conflict',
+        appointmentId: null,
+        localRecordId: undefined
+      }
+    });
+    await expect(
+      service.tryResolve(resolve('system'))
+    ).resolves.toBeUndefined();
+    expect(committed).not.toHaveBeenCalled();
+  });
+});
