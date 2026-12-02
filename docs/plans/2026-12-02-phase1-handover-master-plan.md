@@ -4,7 +4,7 @@
 **取代關係：** 整合 [RC 交付計畫](2026-11-08-phase1-rc-delivery-plan.md)（第八節、第九節 11/30 總讀回）與 12/2 修補規劃（主代理工作檔，未入庫；以下稱「修補規劃」）。兩份原文不改；本檔只排時程、驗收與交接，不重抄修補細節。
 **基準：** `origin/main` `b63e207e`（2026-12-02 19:35 合併 #661 後）。
 
-來源縮寫：〔RC〕RC 交付計畫｜〔登 X〕[決策登記簿](../product/phase-1-decision-register.md) 條目 X｜〔修〕修補規劃｜〔1201〕[12/1 窗口讀回](../reviews/2026-12-01-c1-window-readback.md)｜〔CP10〕[CP-10 清單](2026-10-01-cp-10-current-project-acceptance-checklist.md)｜〔外〕[外部驗收測試單](2026-10-25-external-acceptance-runsheet.md)｜〔介〕三介面美術標準 app-surfaces v1.2（未入庫）｜〔官〕官網標準 official-site v1.2（未入庫）｜〔主〕主代理轉達的負責人決定（12/2）；D1–D13 與交付日期已登記於決策登記簿 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02`、`PHASE1-DELIVERY-2026-12-02`。
+來源縮寫：〔RC〕RC 交付計畫｜〔登 X〕[決策登記簿](../product/phase-1-decision-register.md) 條目 X｜〔修〕修補規劃｜〔1201〕[12/1 窗口讀回](../reviews/2026-12-01-c1-window-readback.md)｜〔CP10〕[CP-10 清單](2026-10-01-cp-10-current-project-acceptance-checklist.md)｜〔外〕[外部驗收測試單](2026-10-25-external-acceptance-runsheet.md)｜〔介〕三介面美術標準 [art-layout-standard](../design/art-layout-standard.md)｜〔官〕官網標準 [official-site-standard](../design/official-site-standard.md)｜〔主〕主代理轉達的負責人決定（12/2）；D1–D13 與交付日期已登記於決策登記簿 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02`、`PHASE1-DELIVERY-2026-12-02`。
 
 ---
 

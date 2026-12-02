@@ -447,7 +447,7 @@ iPhone Safari 與 Android Chrome 各走一次預約全流程，看鍵盤打開�
 
 **不採用**：得獎相似度與任何擬合模型、由 AI 自評的美感量表、單一總分、拇指區圖、APCA、依賴 `auto-phrase`／`text-spacing-trim`／`hanging-punctuation`、固定底部主按鈕。
 
-**待負責人或實機決定**：時間制（裁決 13）；D7（裁決 8）；LINE、Facebook、Instagram 內建瀏覽器的實際高度與行為；輸入框邊框對比已量測成立並裁決為 P1（ART-C8）；預約頁按鈕的膠囊外形要不要登記成變體（裁決 20）。
+**待負責人或實機決定**：時間制（裁決 13）；D7（裁決 8）已決定（見登記簿 PHASE1-FIX-PLAN-DECISIONS-2026-12-02 的 D7）；LINE、Facebook、Instagram 內建瀏覽器的實際高度與行為；輸入框邊框對比已量測成立並裁決為 P1（ART-C8）；預約頁按鈕的膠囊外形要不要登記成變體（裁決 20）。
 
 ---
 
