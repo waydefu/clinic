@@ -2331,22 +2331,30 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
         });
       for (const line of headingLines)
         expect(line.trim().length, headingLines.join('／')).toBeGreaterThan(1);
-      // 1024 寬起，處置欄不蓋住狀態欄（盲測：曾寬 398px、蓋住療程與狀態）。
-      if (width >= 1024)
-        expect(
-          await page
-            .locator('[data-appointment-card]')
-            .first()
-            .evaluate(
-              (row) =>
-                row
-                  .querySelector('td[data-label="狀態"]')!
-                  .getBoundingClientRect().right -
-                row
-                  .querySelector('td[data-label="處置"]')!
-                  .getBoundingClientRect().left
-            )
-        ).toBeLessThanOrEqual(1);
+      // 1024 寬起，處置欄窄到只剩最寬那顆鍵，不蓋住狀態欄（盲測：曾寬 398px、蓋住
+      // 療程與狀態）。表格仍比清單寬時，捲到底就看得到，而且有「右邊還有」的提示。
+      if (width >= 1024) {
+        const columns = await page.locator('#appointments').evaluate((list) => {
+          const row = list.querySelector('[data-appointment-card]')!;
+          const action = row.querySelector('td[data-label="處置"]')!;
+          const overflow = list.scrollWidth - list.clientWidth;
+          list.scrollLeft = list.scrollWidth;
+          return {
+            overflow,
+            actionWidth: action.getBoundingClientRect().width,
+            hint: getComputedStyle(action, '::before').content,
+            covered:
+              row
+                .querySelector('td[data-label="狀態"]')!
+                .getBoundingClientRect().right -
+              action.getBoundingClientRect().left
+          };
+        });
+        // 1280 寬表格放得下，處置鍵維持一排；清單不到 64rem 時才改上下排。
+        if (width < 1280) expect(columns.actionWidth).toBeLessThan(220);
+        expect(columns.covered).toBeLessThanOrEqual(1);
+        if (columns.overflow > 1) expect(columns.hint).toBe('""');
+      }
       // 320 寬患者資訊一定會換行：換到行首的那一段，「·」被裁掉而不是擠在行首。
       if (width === 320)
         expect(layout.some((row) => row.wrappedPieces > 0)).toBe(true);
