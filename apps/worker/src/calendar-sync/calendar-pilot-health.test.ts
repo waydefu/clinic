@@ -162,6 +162,32 @@ describe('evaluateCalendarPilotHealth', () => {
       })
     ).toEqual({ health: 'ok', alerts: [] });
   });
+
+  // Source activation resets lastSuccessfulSyncAt to null; the previous
+  // success is still nextScheduledSyncAt minus the 5-minute interval.
+  it.each([
+    {
+      anchor: { nextScheduledSyncAt: '2026-09-14T00:54:59.000Z' },
+      stale: true
+    },
+    {
+      anchor: { nextScheduledSyncAt: '2026-09-14T00:55:00.000Z' },
+      stale: false
+    },
+    { anchor: { createdAt: '2026-09-14T00:49:59.000Z' }, stale: true },
+    { anchor: { createdAt: '2026-09-14T00:50:00.000Z' }, stale: false }
+  ])(
+    'falls back to another stored time without a last successful sync: %j',
+    ({ anchor, stale }) => {
+      expect(
+        evaluateCalendarPilotHealth({
+          ...enabled,
+          lastSuccessfulSyncAt: null,
+          ...anchor
+        }).alerts
+      ).toEqual(stale ? [{ code: 'sync_stale', severity: 'immediate' }] : []);
+    }
+  );
 });
 
 describe('inspectCalendarPilotHealth', () => {
@@ -300,6 +326,26 @@ describe('inspectCalendarPilotHealth', () => {
     );
     expect(inspection.alerts).toEqual([
       { code: 'worker_lease_stuck', severity: 'immediate' },
+      { code: 'sync_stale', severity: 'immediate' }
+    ]);
+  });
+
+  it('reads the fallback sync anchors from configuration', async () => {
+    const inspection = await inspectCalendarPilotHealth(
+      fakeStore({
+        config: {
+          health: 'syncing',
+          expiresAt: '2026-11-28T00:00:00.000Z',
+          inboundEnabled: true,
+          outboundEnabled: true,
+          lastSuccessfulSyncAt: null,
+          nextScheduledSyncAt: null,
+          createdAt: '2026-09-14T00:30:00.000Z'
+        }
+      }),
+      NOW
+    );
+    expect(inspection.alerts).toEqual([
       { code: 'sync_stale', severity: 'immediate' }
     ]);
   });

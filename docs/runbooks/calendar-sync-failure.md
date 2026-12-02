@@ -31,12 +31,19 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 
 - 唯讀 Calendar GET 失敗（逾時、連線中斷、5xx）不會留下 worker lease：該輪寫
   `health: degraded` 後釋放，下一輪照常取得。
-- 寫入（insert／patch／delete）送出後結果不明時，owner 保留、該輪寫
-  `health: degraded`，job 標 `failed`／`needs_reconcile`；不因 lease 到期自動接管，
-  依決策登記簿與 [合成故障作業單](calendar-pilot-synthetic-fault-observations.md)
-  處理，不自行清除 owner。
+- 寫入（insert／patch／delete）已送出、但結果不明（傳輸中斷或 retryable 回應）
+  時，同步輪與 reconciliation 輪都保留 owner、寫 `health: degraded`，該 job 或
+  link 標 `needs_reconcile`；不因 lease 到期自動接管，依決策登記簿與
+  [合成故障作業單](calendar-pilot-synthetic-fault-observations.md) 處理，不自行
+  清除 owner。寫入在送出前就被擋下（期限、lease、token）時不保留 owner。
+- 其他提早結束的輪次（含 reconciliation 讀取失敗）釋放 owner 並寫
+  `health: degraded`。
 - `/health` 告警：`worker_lease_stuck`＝owner 過了 `workerLeaseExpiresAt` 仍在；
-  `sync_stale`＝`lastSuccessfulSyncAt` 超過 10 分鐘（同上方觸發條件）。
+  `sync_stale`＝最後一次成功同步超過 10 分鐘（同上方觸發條件）。
+  `lastSuccessfulSyncAt` 為空（例如切換來源後）時，改用 `nextScheduledSyncAt`
+  減 5 分鐘，再不行用設定的 `createdAt`。
+- 排程暫停或維護期間，若 `inboundEnabled`／`outboundEnabled` 仍為 true，出現
+  `sync_stale` 屬預期，不代表新故障。
 
 ## 410 gone
 

@@ -1171,6 +1171,7 @@ export class CalendarPilotRuntime {
         timing: { wall: Date.parse(anchor), monotonic },
         reconciliationDeadline: monotonic + 15_000
       };
+      let failureCode: string | undefined;
       try {
         await this.withLease(lease);
         const configuration = await this.repository.loadConfiguration();
@@ -1202,11 +1203,13 @@ export class CalendarPilotRuntime {
           deadline,
           now: this.monotonicClock,
           onUncertainWrite: (error) => {
+            // Only a provider reply to a write can leave its effect unknown.
+            // A transport loss already holds its slot (OutcomeUnknown), and a
+            // write stopped before dispatch must not keep the owner.
             if (
-              lease.dispatch.lastWrite === true &&
-              !(
-                error instanceof GoogleCalendarSyncError && error.status === 412
-              )
+              error instanceof GoogleCalendarSyncError &&
+              error.status !== 412 &&
+              lease.dispatch.lastWrite === true
             )
               lease.dispatch.pending += 1;
           },
@@ -1264,10 +1267,26 @@ export class CalendarPilotRuntime {
             converged: false
           };
         }
+      } catch (error) {
+        failureCode = safeFailureCode(error);
+        throw error;
       } finally {
-        if (lease.dispatch.pending === 0) await this.release(owner, true);
+        await this.release(owner, true, this.leaseFailure(lease, failureCode));
       }
     });
+  }
+
+  /** How release() settles a run: undefined restores health, else degraded. */
+  private leaseFailure(
+    lease: PilotLeaseContext,
+    failureCode: string | undefined
+  ) {
+    return failureCode === undefined && lease.dispatch.pending === 0
+      ? undefined
+      : {
+          code: failureCode ?? 'worker_error',
+          retainOwner: lease.dispatch.pending !== 0
+        };
   }
 
   public run(now = this.clock()): Promise<CalendarPilotRunSummary> {
@@ -1337,6 +1356,8 @@ export class CalendarPilotRuntime {
               'failed',
               'needs_reconcile'
             );
+            // Keep the provider cause for health; the rethrow only stops the run.
+            failureCode = safeFailureCode(error);
             throw new CalendarPilotLeaseLostError();
           }
           if (error instanceof CalendarPilotLeaseLostError) throw error;
@@ -1376,19 +1397,10 @@ export class CalendarPilotRuntime {
       }
       return { acquired: true, processedJobs, failedJobs, sync };
     } catch (error) {
-      failureCode = safeFailureCode(error);
+      failureCode ??= safeFailureCode(error);
       throw error;
     } finally {
-      await this.release(
-        owner,
-        true,
-        failureCode === undefined && lease.dispatch.pending === 0
-          ? undefined
-          : {
-              code: failureCode ?? 'worker_error',
-              retainOwner: lease.dispatch.pending !== 0
-            }
-      );
+      await this.release(owner, true, this.leaseFailure(lease, failureCode));
     }
   }
 }
