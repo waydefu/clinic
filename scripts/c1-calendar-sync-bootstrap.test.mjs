@@ -1,7 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { hasCalendarPilotWorkerLease as runtimeHasLease } from '@beauessence/contracts';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  C1_CALENDAR_SYNC_MAX_EXPIRES_AT,
   C1_CALENDAR_SYNC_SOURCE_ID,
+  hasCalendarPilotWorkerLease,
   planC1CalendarSyncBootstrap,
   renewC1CalendarSync
 } from './c1-calendar-sync-bootstrap.mjs';
@@ -87,6 +90,7 @@ describe('C1 Calendar sync renewal', () => {
       C1_CALENDAR_SYNC_EXPIRES_AT: '2026-12-07T12:00:00.000Z',
       C1_CALENDAR_SYNC_OPERATOR: 'operator-a',
       C1_CALENDAR_SYNC_RENEW_REASON: 'owner approved C1 window',
+      C1_CALENDAR_SYNC_EXPECTED_VERSION: '1',
       ...overrides
     });
   const config = (overrides = {}) => ({
@@ -94,12 +98,16 @@ describe('C1 Calendar sync renewal', () => {
     activeSourceId: C1_CALENDAR_SYNC_SOURCE_ID,
     expiresAt: '2026-09-30T00:00:00.000Z',
     workerLeaseOwner: null,
+    workerLeaseExpiresAt: null,
     version: 1,
     health: 'idle',
+    inboundEnabled: true,
+    outboundEnabled: true,
     ...overrides
   });
 
-  function fakeDb(docs) {
+  // Updates are applied to `docs`, so the post-transaction readback sees them.
+  function fakeDb(docs, counts = {}) {
     const writes = [];
     const snap = (key) => ({
       exists: docs[key] !== undefined,
@@ -107,13 +115,25 @@ describe('C1 Calendar sync renewal', () => {
     });
     return {
       writes,
+      docs,
       collection: (name) => ({
-        doc: (id) => ({ key: `${name}/${id}` })
+        doc: (id) => ({
+          key: `${name}/${id}`,
+          get: async () => snap(`${name}/${id}`)
+        }),
+        where: () => ({
+          count: () => ({
+            get: async () => ({ data: () => ({ count: counts[name] ?? 0 }) })
+          })
+        })
       }),
       runTransaction: async (callback) =>
         callback({
           get: async (ref) => snap(ref.key),
-          update: (ref, data) => writes.push(['update', ref.key, data]),
+          update: (ref, data) => {
+            writes.push(['update', ref.key, data]);
+            docs[ref.key] = { ...docs[ref.key], ...data };
+          },
           create: (ref, data) => writes.push(['create', ref.key, data])
         })
     };
@@ -122,17 +142,22 @@ describe('C1 Calendar sync renewal', () => {
     'calendar_pilot_configuration/active': config(configOverrides),
     [`calendar_pilot_sources/${C1_CALENDAR_SYNC_SOURCE_ID}`]: source
   });
-  const renew = (db, overrides) =>
-    renewC1CalendarSync(renewEnv(overrides), RENEW_NOW, db);
+  const renew = (db, overrides, now = RENEW_NOW) =>
+    renewC1CalendarSync(renewEnv(overrides), now, db);
+  let stderr;
+  beforeEach(() => {
+    stderr = vi.spyOn(process.stderr, 'write').mockImplementation(() => true);
+  });
+  afterEach(() => vi.restoreAllMocks());
 
-  it('renews only expiry and version, and writes an audit', async () => {
+  it('renews expiry only, keeps the version fence, and writes an audit', async () => {
     const db = fakeDb(state());
-    await renew(db);
+    const result = await renew(db);
     expect(db.writes).toHaveLength(2);
     expect(db.writes[0]).toEqual([
       'update',
       'calendar_pilot_configuration/active',
-      { expiresAt: '2026-12-07T12:00:00.000Z', version: 2 }
+      { expiresAt: '2026-12-07T12:00:00.000Z' }
     ]);
     expect(db.writes[1][0]).toBe('create');
     expect(db.writes[1][2]).toMatchObject({
@@ -140,15 +165,208 @@ describe('C1 Calendar sync renewal', () => {
       previousExpiresAt: '2026-09-30T00:00:00.000Z',
       expiresAt: '2026-12-07T12:00:00.000Z',
       operator: 'operator-a',
-      reason: 'owner approved C1 window'
+      reason: 'owner approved C1 window',
+      previousInboundEnabled: true,
+      previousOutboundEnabled: true,
+      switchesRestored: false
+    });
+    expect(result).toMatchObject({
+      expiresAt: '2026-12-07T12:00:00.000Z',
+      version: 1,
+      inboundEnabled: true,
+      outboundEnabled: true
+    });
+  });
+
+  it('renews before expiry without touching version, switches or health', async () => {
+    const db = fakeDb(
+      state({ expiresAt: '2026-12-01T00:00:00.000Z', health: 'healthy' })
+    );
+    const result = await renew(db);
+    expect(db.writes[0][2]).toEqual({ expiresAt: '2026-12-07T12:00:00.000Z' });
+    expect(result).toMatchObject({ version: 1, health: 'healthy' });
+  });
+
+  it('prints pending candidates and queued outbox jobs before renewing', async () => {
+    const db = fakeDb(state(), {
+      calendar_pilot_candidates: 2,
+      calendar_pilot_outbox: 3
+    });
+    const result = await renew(db);
+    expect(stderr).toHaveBeenCalledWith(
+      `${JSON.stringify({ pendingCandidates: 2, queuedOutboxJobs: 3 })}\n`
+    );
+    expect(result).toMatchObject({ pendingCandidates: 2, queuedOutboxJobs: 3 });
+  });
+
+  // What calendar-pilot-runtime acquire() writes on its first run after expiry,
+  // whatever the switches were before: a manual stop without disabledAt looks
+  // exactly like this.
+  const expiredByWorker = {
+    health: 'expired',
+    inboundEnabled: false,
+    outboundEnabled: false
+  };
+
+  it('does not re-enable an expired-by-worker config without explicit consent', async () => {
+    const db = fakeDb(state(expiredByWorker));
+    await expect(renew(db)).rejects.toThrow(/sync is still disabled/u);
+    expect(db.writes[0][2]).toEqual({ expiresAt: '2026-12-07T12:00:00.000Z' });
+    expect(db.writes[1][2]).toMatchObject({
+      previousHealth: 'expired',
+      previousInboundEnabled: false,
+      previousOutboundEnabled: false,
+      switchesRestored: false
+    });
+    expect(db.docs['calendar_pilot_configuration/active']).toMatchObject({
+      inboundEnabled: false,
+      outboundEnabled: false
+    });
+  });
+
+  it('re-enables sync in the same transaction only with C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES', async () => {
+    const db = fakeDb(state(expiredByWorker));
+    const result = await renew(db, {
+      C1_CALENDAR_SYNC_RESTORE_SWITCHES: 'YES'
+    });
+    expect(db.writes[0][2]).toEqual({
+      expiresAt: '2026-12-07T12:00:00.000Z',
+      inboundEnabled: true,
+      outboundEnabled: true,
+      health: 'idle'
+    });
+    expect(db.writes[1][2]).toMatchObject({
+      action: 'c1_calendar_sync_renewed',
+      previousHealth: 'expired',
+      previousInboundEnabled: false,
+      previousOutboundEnabled: false,
+      switchesRestored: true
+    });
+    expect(result).toMatchObject({
+      version: 1,
+      health: 'idle',
+      inboundEnabled: true,
+      outboundEnabled: true
     });
   });
 
   it.each([
-    ['still-active config', { expiresAt: '2026-12-01T00:00:00.000Z' }],
+    ['a recorded disabledAt', { disabledAt: '2026-09-29T00:00:00.000Z' }],
+    ['health that is not expired', { health: 'degraded' }],
+    ['only one switch off', { outboundEnabled: true }]
+  ])(
+    'refuses consent before writing when the config has %s',
+    async (_name, overrides) => {
+      // Writing first would spend the ceiling and leave no scripted way back.
+      const db = fakeDb(state({ ...expiredByWorker, ...overrides }));
+      await expect(
+        renew(db, { C1_CALENDAR_SYNC_RESTORE_SWITCHES: 'YES' })
+      ).rejects.toThrow(/C1_CALENDAR_SYNC_RESTORE_SWITCHES/u);
+      expect(db.writes).toEqual([]);
+    }
+  );
+
+  it('reopens switches at an unchanged expiry only with consent', async () => {
+    // A renewal without consent already reached the ceiling and left sync off.
+    const now = new Date('2026-12-20T00:00:00.000Z');
+    const atCeiling = {
+      ...expiredByWorker,
+      expiresAt: '2026-12-31T04:51:37.000Z'
+    };
+    const ceilingEnv = { C1_CALENDAR_SYNC_EXPIRES_AT: '2026-12-31T04:51:37Z' };
+    const refused = fakeDb(state(atCeiling));
+    await expect(renew(refused, ceilingEnv, now)).rejects.toThrow(/later/u);
+    expect(refused.writes).toEqual([]);
+
+    const db = fakeDb(state(atCeiling));
+    const result = await renew(
+      db,
+      { ...ceilingEnv, C1_CALENDAR_SYNC_RESTORE_SWITCHES: 'YES' },
+      now
+    );
+    expect(db.writes[0][2]).toEqual({
+      expiresAt: '2026-12-31T04:51:37Z',
+      inboundEnabled: true,
+      outboundEnabled: true,
+      health: 'idle'
+    });
+    expect(db.writes[1][2]).toMatchObject({
+      action: 'c1_calendar_sync_renewed',
+      previousExpiresAt: '2026-12-31T04:51:37.000Z',
+      previousInboundEnabled: false,
+      previousOutboundEnabled: false,
+      switchesRestored: true
+    });
+    expect(result).toMatchObject({
+      inboundEnabled: true,
+      outboundEnabled: true
+    });
+  });
+
+  it('fails on a manual stop without disabledAt renewed before expiry', async () => {
+    const db = fakeDb(
+      state({
+        expiresAt: '2026-12-01T00:00:00.000Z',
+        health: 'healthy',
+        inboundEnabled: false,
+        outboundEnabled: false
+      })
+    );
+    await expect(renew(db)).rejects.toThrow(/sync is still disabled/u);
+    expect(db.writes[0][2]).toEqual({ expiresAt: '2026-12-07T12:00:00.000Z' });
+  });
+
+  it('keeps a manual kill switch off and fails when sync stays disabled', async () => {
+    const db = fakeDb(
+      state({
+        health: 'expired',
+        inboundEnabled: false,
+        outboundEnabled: false,
+        disabledAt: '2026-09-29T00:00:00.000Z'
+      })
+    );
+    await expect(renew(db)).rejects.toThrow(/sync is still disabled/u);
+    expect(db.writes[0][2]).toEqual({ expiresAt: '2026-12-07T12:00:00.000Z' });
+    expect(db.docs['calendar_pilot_configuration/active']).toMatchObject({
+      inboundEnabled: false,
+      outboundEnabled: false
+    });
+  });
+
+  it('refuses an expiry past the approved 2026-12-31 ceiling', async () => {
+    const now = new Date('2026-12-08T00:00:00.000Z');
+    expect(C1_CALENDAR_SYNC_MAX_EXPIRES_AT).toBe('2026-12-31T04:51:37Z');
+    const atCeiling = fakeDb(state({ expiresAt: '2026-12-16T04:51:37.000Z' }));
+    await renew(
+      atCeiling,
+      { C1_CALENDAR_SYNC_EXPIRES_AT: '2026-12-31T04:51:37Z' },
+      now
+    );
+    expect(atCeiling.writes).toHaveLength(2);
+    for (const expiresAt of ['2026-12-31T04:51:38Z', '2027-01-07T00:00:00Z']) {
+      const db = fakeDb(state({ expiresAt: '2026-12-16T04:51:37.000Z' }));
+      await expect(
+        renew(db, { C1_CALENDAR_SYNC_EXPIRES_AT: expiresAt }, now)
+      ).rejects.toThrow(/approved ceiling/u);
+      expect(db.writes).toEqual([]);
+    }
+  });
+
+  it('refuses a renewal that does not move expiry later', async () => {
+    const db = fakeDb(state({ expiresAt: '2026-12-07T12:00:00.000Z' }));
+    await expect(renew(db)).rejects.toThrow(/later/u);
+    expect(db.writes).toEqual([]);
+  });
+
+  it.each([
     ['non-synthetic config', { synthetic: false }],
     ['other source', { activeSourceId: 'other' }],
-    ['held lease', { workerLeaseOwner: 'worker-1' }]
+    ['held lease', { workerLeaseOwner: 'worker-1' }],
+    [
+      'a lease expiry without an owner',
+      { workerLeaseExpiresAt: '2026-11-07T12:05:00.000Z' }
+    ],
+    ['another version than the one read', { version: 2 }]
   ])('refuses %s without writing', async (_name, overrides) => {
     const db = fakeDb(state(overrides));
     await expect(renew(db)).rejects.toThrow();
@@ -162,7 +380,7 @@ describe('C1 Calendar sync renewal', () => {
 
     for (const expiresAt of [undefined, '', '2026-02-30T12:00:00Z']) {
       const db = fakeDb(state({ expiresAt }));
-      await expect(renew(db)).rejects.toThrow(/unexpired config/u);
+      await expect(renew(db)).rejects.toThrow(/valid current expiry/u);
       expect(db.writes).toEqual([]);
     }
   });
@@ -173,6 +391,48 @@ describe('C1 Calendar sync renewal', () => {
     const none = fakeDb({});
     await expect(renew(none)).rejects.toThrow(/existing state/u);
     expect(bad.writes.concat(none.writes)).toEqual([]);
+  });
+
+  it('matches the runtime worker-lease predicate', () => {
+    for (const workerLeaseOwner of [null, undefined, 'worker-1', ''])
+      for (const workerLeaseExpiresAt of [
+        null,
+        undefined,
+        '2026-11-07T12:05:00Z'
+      ])
+        // An extra lease-like field turns this red if the runtime starts reading it.
+        for (const workerLeaseAcquiredAt of [undefined, 'x']) {
+          const configuration = {
+            workerLeaseOwner,
+            workerLeaseExpiresAt,
+            workerLeaseAcquiredAt
+          };
+          expect(hasCalendarPilotWorkerLease(configuration)).toBe(
+            runtimeHasLease(configuration)
+          );
+        }
+  });
+
+  it('requires an exact expected version', async () => {
+    for (const expectedVersion of [undefined, '', '1.0', '-1', 'one']) {
+      const db = fakeDb(state());
+      await expect(
+        renew(db, { C1_CALENDAR_SYNC_EXPECTED_VERSION: expectedVersion })
+      ).rejects.toThrow(/C1_CALENDAR_SYNC_EXPECTED_VERSION/u);
+      expect(db.writes).toEqual([]);
+    }
+  });
+
+  it('refuses more than millisecond precision in the renewal expiry', async () => {
+    const db = fakeDb(state());
+    await expect(
+      renew(db, { C1_CALENDAR_SYNC_EXPIRES_AT: '2026-12-07T12:00:00.0009Z' })
+    ).rejects.toThrow(/millisecond/u);
+    expect(db.writes).toEqual([]);
+    await renew(db, {
+      C1_CALENDAR_SYNC_EXPIRES_AT: '2026-12-07T12:00:00.123Z'
+    });
+    expect(db.writes).toHaveLength(2);
   });
 
   it('refuses an expiry beyond 31 days or a missing operator', async () => {
