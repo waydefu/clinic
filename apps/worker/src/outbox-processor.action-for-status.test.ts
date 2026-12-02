@@ -1,4 +1,5 @@
 import {
+  DELETE_PROJECTED_STATUSES,
   DomainError,
   resolveEffectiveFollowUpState
 } from '@beauessence/domain';
@@ -25,6 +26,14 @@ describe('actionForStatus', () => {
     expect(actionForStatus('deleted')).toBe('cancel');
     expect(actionForStatus('follow_up_not_required')).toBe('cancel');
     expect(actionForStatus('follow_up_scheduled')).toBe('cancel');
+  });
+
+  // The inbound planner skips the deletes of these statuses as the clinic's
+  // own projection; both sides must read the same list.
+  it('cancels every appointment status the inbound planner treats as a clinic delete', () => {
+    expect(DELETE_PROJECTED_STATUSES).toEqual(['cancelled', 'no_show']);
+    for (const status of DELETE_PROJECTED_STATUSES)
+      expect(actionForStatus(status)).toBe('cancel');
   });
 
   it('does not project an unscheduled follow-up entitlement as a Calendar appointment', () => {

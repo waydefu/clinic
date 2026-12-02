@@ -1318,7 +1318,7 @@ test.describe('Booking Page stays accountless', () => {
     ).toHaveCount(0);
     await expect(page.locator('.calendar-pilot-root')).toHaveCount(0);
     await expect(
-      page.getByRole('heading', { name: 'CAL-PILOT 安全登入' })
+      page.getByRole('heading', { name: '日曆審核登入' })
     ).toHaveCount(0);
   });
 });

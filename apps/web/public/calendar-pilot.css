@@ -8,6 +8,25 @@
     'Segoe UI',
     sans-serif;
 }
+/* 固定淺色：頁面底色寫死為白，文字與欄位 token 不能吃深色主題的值。這組
+ * --light-* 只有審核頁用（與 styles.css 淺色 :root 同值），所以跟著這個延後
+ * 載入的樣式表，不佔工作臺首屏；白色沿用不隨主題變的 --on-accent。 */
+.calendar-pilot-root {
+  --light-focus-ring: #7a5400;
+  --light-ink-muted: #54665d;
+  --light-surface: var(--on-accent);
+  --light-field-border: #74897f;
+  color-scheme: light;
+  --focus-ring: var(--light-focus-ring);
+  --ink-muted: var(--light-ink-muted);
+  --surface: var(--light-surface);
+  --field-border: var(--light-field-border);
+}
+/* 權重要壓過 styles.css 的 input:not(...)（它的 font: inherit 會還原成 0.82rem）。 */
+.calendar-pilot-root input:not([type='checkbox']):not([type='radio']),
+.calendar-pilot-root select:not([multiple]) {
+  font-size: 1rem;
+}
 .calendar-pilot-root[hidden] {
   display: none;
 }
