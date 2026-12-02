@@ -2127,8 +2127,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
   });
 
   // PHONE-GATE cells for this page (#678): every control at least 44px, no
-  // text under 14px (16px on the sign-in and load-error pages, all task text)
-  // and no button label folded onto a second line, in the dialogs too.
+  // text under 14px (16px on the sign-in and load-error pages, all task text),
+  // no button label folded onto a second line and every control drawn with an
+  // edge, fill or underline (the sync summary too), in the dialogs as well.
   for (const width of [320, 390, 600, 1024])
     test(`sign-in, load error, list and dialogs keep 44px targets, readable text and one-line buttons at ${width}px`, async ({
       page
@@ -2159,7 +2160,8 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         expect(await page.evaluate(phoneCellProbe, minText), where).toEqual({
           target44: [],
           smallText: [],
-          foldedButtons: []
+          foldedButtons: [],
+          shapeless: []
         });
 
       await page.goto('/staff?calendarPilot=1');
@@ -2272,6 +2274,20 @@ const phoneCellProbe = (minText: number) => {
     smallText: [...smallText],
     foldedButtons: controls
       .filter((control) => control.tagName === 'BUTTON' && lines(control) > 1)
-      .map((control) => control.textContent?.trim() ?? '')
+      .map((control) => control.textContent?.trim() ?? ''),
+    shapeless: controls
+      .filter((control) => {
+        const style = getComputedStyle(control);
+        const painted = (color: string) =>
+          color !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(color);
+        return !(
+          (parseFloat(style.borderTopWidth) > 0 &&
+            painted(style.borderTopColor)) ||
+          painted(style.backgroundColor) ||
+          style.textDecorationLine.includes('underline') ||
+          control instanceof HTMLInputElement
+        );
+      })
+      .map((control) => control.textContent?.trim().slice(0, 12) ?? '')
   };
 };

@@ -508,9 +508,12 @@
     display: none;
   }
 }
+/* R-2：收合鈕一直看得出能點：外框＋原生三角形（不改 display，三角形才留著）。 */
 .cp-sync > summary {
   min-height: var(--control-height-md);
-  padding-block: var(--space-2xs);
+  padding: var(--space-2xs) var(--space-xs);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
   color: var(--ink-muted);
   font-size: var(--text-micro);
   font-weight: var(--weight-bold);
