@@ -8,7 +8,7 @@
 - **拆分理由**：該桶混了兩種東西。員工登入／日曆審核 client（`calendar-pilot-client.js`、`calendar-pilot.css`、`modules/calendar-pilot-authority.js`）在 server 模式工作臺開機就載入；真正點商務分頁才載入的只有 `modules/business-view.js`、`modules/business-reauth.js`。兩者拆成各自的 gate：
   - `CALENDAR_SESSION_GZIP_BUDGET_BYTES = 66 * KIB`（67,584 B）：日曆 client 三個來源的傳遞閉包，扣掉 `/index.html` initial。
   - `BUSINESS_TAB_GZIP_BUDGET_BYTES = 14 * KIB`（14,336 B）：business-view 與 business-reauth 的閉包，扣掉 initial 與日曆桶（不重複計入）。
-- **推導**：合併後預估日曆約 61,030 B、商務 12,073 B，各加第 4 波 CAL-UI-2 的 4 KiB 額度後取整為 66 KiB／14 KiB；兩桶各剩約 2.4 KB／2.2 KB 餘裕，仍能擋住誤打包。上限寫在腳本常數，json 只能更嚴，雙鑰匙設計不變。
+- **推導（實測）**：main 上日曆桶 57,530 B、商務桶 12,071 B。C（#659）縮減後日曆桶約 59.1 KB（main 加約 1.58 KB）；再加第 4 波 CAL-UI-2 預留的 4 KiB，日曆桶約 63.2 KB，距 66 KiB 剩約 4.3 KB；商務桶距 14 KiB 剩約 2.2 KB。餘裕仍遠小於誤打包一個 SDK 子套件的量，所以仍擋得住誤打包。上限寫在腳本常數，json 只能更嚴，雙鑰匙設計不變。
 - **不變**：首屏 `/index.html` 的各項數字（document／script／stylesheet／image／total、counts、timings），以及 `/booking`、`/patient.html` 與所有其他頁面的預算。2026-09-30 計畫與 2026-10-01 審查為帶日期的歷史紀錄，不改。
 - 往後再放寬，需另立一條帶日期的條目。
 
