@@ -24,7 +24,7 @@ GOOGLE_CLOUD_PROJECT=beauessence-clinic-stg-c1a01 C1_CALENDAR_SYNC_BOOTSTRAP_CON
 逐次在獲准範圍內完成至少 50 次有唯一流水號的操作與獨立觀察，包含上述有授權的故障案例，並等待完整一輪掃描；不要把一次掃描的多個 slice 當成多次操作。每次逐 linkId 核對 Calendar 全部分頁與 Firestore 正本：
 
 1. `converged`：恰有一筆有效事件、正本 ID 正確，且 title、start、end 與 Firestore 的合成期望一致；重跑完整一輪沒有 provider mutation。
-2. `conflict` 或 `blocked`：記錄該狀態與原因，**不得計入收斂**。503 的保留 owner、結果不明與 stuck owner 不因 lease 到期而接管。異常寫入當輪不重試、不重新 GET ETag 後重寫。
+2. `conflict` 或 `blocked`：記錄該狀態與原因，**不得計入收斂**。503 的保留 owner、結果不明與 stuck owner 不因 lease 一到期就接管；只有 D2 自動解鎖（lease 加 GRACE 15 分鐘、伺服器時間、24 小時最多 1 次，見 [calendar-sync-failure.md](calendar-sync-failure.md)）會釋放 owner。異常寫入當輪不重試、不重新 GET ETag 後重寫。
 3. 一旦發現非合成資料、目標不符、未授權操作、資料損毀或無法確認效果，立即停止；保留證據，依另行核准的 runbook 處置，不自行清除 owner 或資料。
 
 每個成功 link 的 expectedDigest 與 observedDigest 應由操作者分別對 Firestore 合成期望與 provider 觀察，以相同順序、相同 UTF-8 JSON 序列化下列欄位後計算 SHA-256：`id`、`linkId`、`status`、`title`、`startsAt`、`endsAt`；時間先換成 UTC ISO 字串。對每次操作分別統計完整分頁中有效事件數。這是摘要比對，不取代原始來源、ownership、If-Match 及獨立證據檢查。
