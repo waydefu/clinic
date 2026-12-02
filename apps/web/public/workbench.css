@@ -2700,3 +2700,18 @@ details[open] > summary .workflow-summary-chevron {
 [data-online] .follow-up-note {
   display: none !important;
 }
+
+/* 日曆審核頁（calendar-pilot.css 延後載入，這裡先放，省下延後載入的預算）：
+ * 固定淺色——頁面底色寫死為白，文字與欄位 token 不能吃深色主題的值。 */
+.calendar-pilot-root {
+  color-scheme: light;
+  --focus-ring: var(--light-focus-ring);
+  --ink-muted: var(--light-ink-muted);
+  --surface: var(--light-surface);
+  --field-border: var(--light-field-border);
+}
+/* 權重要壓過 styles.css 的 input:not(...)（它的 font: inherit 會還原成 0.82rem）。 */
+.calendar-pilot-root input:not([type='checkbox']):not([type='radio']),
+.calendar-pilot-root select:not([multiple]) {
+  font-size: 1rem;
+}

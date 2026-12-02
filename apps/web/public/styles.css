@@ -80,6 +80,11 @@
   --accent-solid-soft: #2f7f68;
   /* 白字襯底的危險色：--danger 在深色主題會調亮，不能配白字。 */
   --danger-solid: #a83737;
+  /* 不隨主題變的淺色值：日曆審核頁底色寫死為白，用這組釘住（workbench.css）。 */
+  --light-focus-ring: #7a5400;
+  --light-ink-muted: #54665d;
+  --light-surface: #ffffff;
+  --light-field-border: #74897f;
   --on-accent: #ffffff;
   --success-soft: #f1faf4;
   --neutral-soft: #eff2f0;

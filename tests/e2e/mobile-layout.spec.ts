@@ -314,6 +314,22 @@ test.describe('手機 sticky #status 不蓋住焦點與下一個可點目標', (
     await login(page);
     await createBooking(page);
     const covered = async (label: string) => {
+      // html 是 scroll-behavior: smooth，等捲動停穩再量。
+      await page.evaluate(
+        () =>
+          new Promise<void>((resolve) => {
+            let last = -1;
+            let stable = 0;
+            const tick = () => {
+              const y = window.scrollY;
+              stable = y === last ? stable + 1 : 0;
+              last = y;
+              if (stable >= 5) resolve();
+              else requestAnimationFrame(tick);
+            };
+            tick();
+          })
+      );
       const result = await page.evaluate(() => {
         const status = document
           .querySelector('#status')!
