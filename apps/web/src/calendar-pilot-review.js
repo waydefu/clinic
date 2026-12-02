@@ -1,0 +1,286 @@
+// 日曆審核頁的時間寫法、兩邊逐欄比對、同步指標與時段分組（CAL-UI-2）。
+// DOM 只用 createElement／textContent：HTML 字串只允許在受審的進入點。
+
+const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  year: 'numeric',
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short'
+});
+// h23 而不是 hour12: false：後者在部分引擎把午夜寫成 24:00。
+const CLOCK_FORMAT = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: 'Asia/Taipei',
+  hour: '2-digit',
+  minute: '2-digit',
+  hourCycle: 'h23'
+});
+
+function parts(format, iso) {
+  return Object.fromEntries(
+    format.formatToParts(new Date(iso)).map((part) => [part.type, part.value])
+  );
+}
+
+/** 台北日期：key 比較是否同一天，label 是畫面寫法「12/9（週三）」。 */
+export function taipeiDay(iso) {
+  const p = parts(DAY_FORMAT, iso);
+  return {
+    key: `${p.year}-${p.month}-${p.day}`,
+    month: p.month,
+    label: `${p.month}/${p.day}（${p.weekday}）`
+  };
+}
+
+export function taipeiClock(iso) {
+  const p = parts(CLOCK_FORMAT, iso);
+  return `${p.hour}:${p.minute}`;
+}
+
+/** 整頁唯一的日期時間寫法：「12/9（週三）10:00」；拆成日期與時間兩段。 */
+export function timeParts(iso) {
+  return [taipeiDay(iso).label, taipeiClock(iso)];
+}
+
+export function displayTime(iso) {
+  return timeParts(iso).join('');
+}
+
+/**
+ * 時間範圍拆成不可斷開的片段，片段之間才可換行。同一天不重複日期：
+ * 「12/9（週三）」「10:00–10:30」；跨日各帶自己的日期。
+ */
+export function rangeParts(startsAt, endsAt) {
+  const start = taipeiDay(startsAt);
+  const end = taipeiDay(endsAt);
+  if (start.key === end.key)
+    return [start.label, `${taipeiClock(startsAt)}–${taipeiClock(endsAt)}`];
+  return [
+    start.label,
+    `${taipeiClock(startsAt)}–`,
+    end.label,
+    taipeiClock(endsAt)
+  ];
+}
+
+export const CLINIC_SOURCE = '診所目前';
+export const GOOGLE_SOURCE = 'Google 日曆';
+
+function timed(item) {
+  return item?.startsAt && item?.endsAt
+    ? rangeParts(item.startsAt, item.endsAt)
+    : null;
+}
+
+/**
+ * 逐欄比對：每列一個欄位，診所與 Google 的值各標來源；兩邊相同時只列一次。
+ * 時間一定列出；內容（標題）只在兩邊不同時列出，相同時卡片標題已經寫了。
+ * 值是時間片段陣列，或一般文字（一般文字可以照常換行）。
+ */
+export function compareRows(candidate) {
+  const clinic = timed(candidate.before) ?? '診所沒有這筆';
+  const google =
+    timed(candidate) ??
+    (candidate.kind === 'cancel_appointment' ||
+    candidate.kind === 'release_block'
+      ? 'Google 日曆上已刪除'
+      : '時間無法判讀');
+  // 比時間本身，不比畫面字串：字串沒有年份，跨年同月日會被當成相同。
+  const sameTime = (left, right) =>
+    Date.parse(left.startsAt) === Date.parse(right.startsAt) &&
+    Date.parse(left.endsAt) === Date.parse(right.endsAt);
+  const rows = [
+    {
+      field: '時間（台北）',
+      clinic,
+      google,
+      same:
+        Array.isArray(clinic) && Array.isArray(google)
+          ? sameTime(candidate.before, candidate)
+          : clinic === google
+    }
+  ];
+  if (
+    candidate.before &&
+    candidate.before.displayLabel !== candidate.displayLabel
+  )
+    rows.push({
+      field: '內容',
+      clinic: candidate.before.displayLabel,
+      google: candidate.displayLabel,
+      same: false
+    });
+  return rows;
+}
+
+function textNode(tag, className, text) {
+  const node = document.createElement(tag);
+  node.className = className;
+  node.textContent = text;
+  return node;
+}
+
+/**
+ * 一段日期或時間再切成更小、不可斷開的塊：「9/4」「（週三）」、「09:00」「–09:30」。
+ * 放大字級連整段都放不下時，只在這些塊之間換行，「09:」「9/」這種斷法不會出現。
+ */
+export function whenChunks(piece) {
+  return piece.split(/(?=（)|(?=–.)/);
+}
+
+const withBreaks = (nodes) =>
+  nodes.flatMap((node, index) =>
+    index === 0 ? [node] : [document.createElement('wbr'), node]
+  );
+
+/**
+ * 每段日期或時間一個整塊的 span（.cp-when），塊與塊之間放 <wbr>（keep-all 下
+ * 仍可在此換行）；塊裡再分成不斷行的小塊。一般文字原樣，放大字級時仍可換行。
+ */
+export function whenSpans(value) {
+  if (!Array.isArray(value)) return [value];
+  return withBreaks(
+    value.map((piece) => {
+      const block = document.createElement('span');
+      block.className = 'cp-when';
+      block.append(
+        ...withBreaks(
+          whenChunks(piece).map((chunk) =>
+            Object.assign(document.createElement('span'), {
+              textContent: chunk
+            })
+          )
+        )
+      );
+      return block;
+    })
+  );
+}
+
+/** 把 compareRows 畫進 <dl>：不同的欄位有「兩邊不同」字樣，不只靠顏色。 */
+export function renderComparison(list, rows) {
+  for (const row of rows) {
+    const group = document.createElement('div');
+    group.className = 'cp-diff-field';
+    const term = document.createElement('dt');
+    // 「時間（台北）」整個不斷行；「兩邊不同」放不下時才換到下一行。
+    term.append(textNode('span', 'cp-nowrap', row.field));
+    if (!row.same) {
+      group.dataset.changed = '';
+      term.append(' ', textNode('span', 'cp-changed', '兩邊不同'));
+    }
+    group.append(term);
+    const sides = row.same
+      ? [['兩邊相同', row.google]]
+      : [
+          [CLINIC_SOURCE, row.clinic],
+          [GOOGLE_SOURCE, row.google]
+        ];
+    for (const [source, text] of sides) {
+      const detail = document.createElement('dd');
+      const value = document.createElement('span');
+      value.className = 'cp-value';
+      value.append(...whenSpans(text));
+      detail.append(textNode('span', 'cp-source', source), ' ', value);
+      group.append(detail);
+    }
+    list.append(group);
+  }
+}
+
+/** 同步指標：API 回的上次與下次同步時間也要看得到（台北時間）。 */
+export function syncMetrics(sync, healthLabel) {
+  return [
+    ['同步狀態', healthLabel],
+    ['待審', String(sync.pendingCandidateCount)],
+    ['衝突', String(sync.conflictCount)],
+    [
+      '上次同步（台北）',
+      sync.lastSuccessfulSyncAt
+        ? timeParts(sync.lastSuccessfulSyncAt)
+        : '尚未同步'
+    ],
+    [
+      '下次同步（台北）',
+      sync.nextScheduledSyncAt
+        ? timeParts(sync.nextScheduledSyncAt)
+        : '尚未排定'
+    ],
+    ['測試結束（台北）', timeParts(sync.expiresAt)]
+  ];
+}
+
+/** 時段依台北日期分天，每天再分上午、下午、晚上。 */
+export function slotDays(slots) {
+  const days = new Map();
+  for (const slot of slots) {
+    const day = taipeiDay(slot.startsAt);
+    if (!days.has(day.key)) days.set(day.key, { ...day, slots: [] });
+    const clock = taipeiClock(slot.startsAt);
+    const hour = Number(clock.slice(0, 2));
+    days.get(day.key).slots.push({
+      startsAt: slot.startsAt,
+      clock,
+      period: hour < 12 ? '上午' : hour < 18 ? '下午' : '晚上'
+    });
+  }
+  return [...days.values()];
+}
+
+function grouped(select, items, groupOf, fill) {
+  let group;
+  for (const item of items) {
+    if (group?.label !== groupOf(item)) {
+      group = document.createElement('optgroup');
+      group.label = groupOf(item);
+      select.append(group);
+    }
+    const option = document.createElement('option');
+    fill(option, item);
+    group.append(option);
+  }
+}
+
+/**
+ * 先選日期、再選當天時段，取代一個 200 多項的下拉。preferredIso 所在那天
+ * 有時段就預設選它（例如候選原本的日期）。
+ */
+export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
+  const days = slotDays(slots);
+  daySelect.replaceChildren();
+  grouped(
+    daySelect,
+    days,
+    (day) => `${day.month} 月`,
+    (option, day) => {
+      option.value = day.key;
+      option.textContent = day.label;
+    }
+  );
+  const preferred = preferredIso ? taipeiDay(preferredIso).key : undefined;
+  daySelect.value =
+    (days.find((day) => day.key === preferred) ?? days[0])?.key ?? '';
+  const renderTimes = () => {
+    timeSelect.replaceChildren();
+    const day = days.find((item) => item.key === daySelect.value);
+    if (day === undefined) {
+      const option = document.createElement('option');
+      option.value = '';
+      option.textContent = '目前沒有可預約時段';
+      timeSelect.append(option);
+    } else
+      grouped(
+        timeSelect,
+        day.slots,
+        (slot) => slot.period,
+        (option, slot) => {
+          option.value = slot.startsAt;
+          option.textContent = slot.clock;
+        }
+      );
+    timeSelect.disabled = day === undefined;
+    daySelect.disabled = day === undefined;
+  };
+  daySelect.onchange = renderTimes;
+  renderTimes();
+}

@@ -3,18 +3,42 @@
 // 正在做什麼；任何失敗都放開同一顆按鈕，交給 onFailed 把錯誤留在該張卡片內。
 
 /**
- * 鎖住按鈕並換成處理中文字；回傳解鎖函式，已鎖住時回傳 undefined。
+ * 這顆按鈕現在不能動作：本身停用、已鎖住，或同一張卡已有決定在處理中。
+ * 處理中的卡只用 aria-disabled／aria-busy 標示，按了仍會收到 click，要自己擋。
+ */
+export function isLocked(button) {
+  return (
+    button.disabled === true ||
+    button.getAttribute('aria-disabled') === 'true' ||
+    button.closest('li')?.getAttribute('aria-busy') === 'true'
+  );
+}
+
+/**
+ * 鎖住按鈕並換成處理中文字；同一張卡的其他決定按鈕一起鎖住，不能在處理中
+ * 再送出另一個決定。回傳解鎖函式，已鎖住（或同卡處理中）時回傳 undefined。
  */
 export function lockButton(button, pendingLabel) {
-  if (button.getAttribute('aria-disabled') === 'true') return undefined;
-  const label = button.textContent;
   const card = button.closest('li');
+  if (
+    button.getAttribute('aria-disabled') === 'true' ||
+    card?.getAttribute('aria-busy') === 'true'
+  )
+    return undefined;
+  const label = button.textContent;
+  const others = [...(card?.querySelectorAll('.cp-actions button') ?? [])]
+    .filter((other) => other !== button)
+    .filter((other) => other.getAttribute('aria-disabled') !== 'true');
   button.setAttribute('aria-disabled', 'true');
+  button.setAttribute('data-pending', '');
   button.textContent = pendingLabel;
+  for (const other of others) other.setAttribute('aria-disabled', 'true');
   card?.setAttribute('aria-busy', 'true');
   return () => {
     button.removeAttribute('aria-disabled');
+    button.removeAttribute('data-pending');
     button.textContent = label;
+    for (const other of others) other.removeAttribute('aria-disabled');
     card?.removeAttribute('aria-busy');
   };
 }
@@ -31,7 +55,8 @@ async function runAction({
   onDone,
   onFailed
 }) {
-  if (button.getAttribute('aria-disabled') === 'true') return;
+  // 同一張卡已有決定在處理中（或這顆已鎖住）：不再確認、不再送出。
+  if (isLocked(button)) return;
   if (
     wording.confirm !== undefined &&
     !(await confirmAction(wording.confirm, button))
@@ -124,7 +149,8 @@ export function createBookingHandoff({
   target
 }) {
   return async function handOffCandidate(candidate, button) {
-    if (button.disabled) return;
+    // 同卡的「標記已處理」還在送出時不交接，免得預約建立後候選又被處理掉。
+    if (isLocked(button)) return;
     button.disabled = true;
     setAwaitingCandidate(candidate.candidateId);
     try {

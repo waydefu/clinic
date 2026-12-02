@@ -59,6 +59,7 @@ describe('pilot handoff regressions', () => {
     };
     const root = {
       innerHTML: '',
+      addEventListener: vi.fn(),
       querySelectorAll: () => [],
       querySelector(selector: string) {
         if (selector === '[data-otp-region]') {
