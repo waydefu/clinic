@@ -46,6 +46,10 @@ requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 const projectId = LOCAL_FIREBASE_PROJECT_ID;
 const NOW = '2029-12-15T09:00:00.000Z';
 const SLOT_ID = 'slot_20300102_1200';
+// The visit (SLOT_ID, 12:00 Taipei on 2030-01-02) is arrived at 11:45 and
+// completed at 12:30 that day; neither is recorded before the visit day.
+const VISIT_ARRIVED_AT = '2030-01-02T03:45:00.000Z';
+const VISIT_COMPLETED_AT = '2030-01-02T04:30:00.000Z';
 const EXPIRES_AT = '2099-01-01T00:00:00.000Z';
 const MANAGER_EMAIL = 'manager@example.com';
 const MANAGER_UID = 'pilot_user_001';
@@ -700,6 +704,7 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       appointmentId: string;
     };
 
+    nowUtc = VISIT_ARRIVED_AT;
     const arrived = await harness.inject({
       method: 'POST',
       url: `/v1/bookings/${createdBody.appointmentId}/arrive`,
@@ -708,6 +713,7 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     });
     expect(arrived.statusCode).toBe(201);
 
+    nowUtc = VISIT_COMPLETED_AT;
     const completed = await harness.inject({
       method: 'POST',
       url: `/v1/bookings/${createdBody.appointmentId}/complete`,
@@ -715,6 +721,9 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       payload: { idempotencyKey: 'complete-idempotency-0013' }
     });
     expect(completed.statusCode).toBe(201);
+    // The follow-up steps below keep the suite baseline; the outbox runtime
+    // further down runs on that same NOW.
+    nowUtc = NOW;
 
     const denied = await harness.inject({
       method: 'POST',
@@ -837,6 +846,7 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       ).payload
     ) as { appointmentId: string };
     for (const step of ['arrive', 'complete'] as const) {
+      nowUtc = step === 'arrive' ? VISIT_ARRIVED_AT : VISIT_COMPLETED_AT;
       expect(
         (
           await harness.inject({
@@ -848,6 +858,8 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
         ).statusCode
       ).toBe(201);
     }
+    // Back to the baseline: the follow-up bookings below need the 2-hour lead.
+    nowUtc = NOW;
     expect(
       (
         await harness.inject({
@@ -1309,8 +1321,10 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     // Not arrived yet: the arrived-only rule of `complete` still applies.
     const early = await noCard('booking-idempotency-0022');
     expect(early.statusCode).toBe(409);
+    nowUtc = VISIT_ARRIVED_AT;
     const arrived = await post('arrive', 'booking-idempotency-0023');
     expect(arrived.statusCode).toBe(201);
+    nowUtc = VISIT_COMPLETED_AT;
     const denied = await noCard('booking-idempotency-0024', patientHeaders());
     expect(denied.statusCode).toBe(403);
     const done = await noCard('booking-idempotency-0025');
@@ -1328,7 +1342,8 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       .get();
     expect(stored.data()).toMatchObject({
       status: 'completed',
-      nhiCardMissing: true
+      nhiCardMissing: true,
+      completedAt: VISIT_COMPLETED_AT
     });
     const actions = (await db.collection(COLLECTIONS.auditEvents).get()).docs
       .map((document) => document.data()['action'])

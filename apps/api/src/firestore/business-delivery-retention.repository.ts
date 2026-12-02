@@ -5,6 +5,7 @@ import {
   assertUtcTimestamp,
   DomainError,
   isUtcIsoTimestamp,
+  OPEN_STATUSES,
   parsePatientBookingGuard,
   planExpiredPatientArchive,
   planRetentionCalendarProjections,
@@ -437,7 +438,9 @@ export class FirestoreBusinessRetentionRepository {
         !wasArchived &&
         appointments.docs.some((appointment) => {
           const data = appointment.data();
-          if (data['status'] !== 'confirmed' && data['status'] !== 'arrived')
+          // Every slot-holding status: a cancellation_requested row still
+          // reserves its slot, and archive would hide it from staff review.
+          if (!OPEN_STATUSES.some((open) => open === data['status']))
             return false;
           const startsAt = stringField(data, 'startsAt') ?? '';
           assertUtcTimestamp(startsAt, 'startsAt');

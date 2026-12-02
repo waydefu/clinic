@@ -24,7 +24,9 @@ const appointment: AppointmentSnapshot = {
   slotId: 'slot_20300102_1200',
   patientId: 'patient_001',
   bookingKind: 'initial',
-  status: 'confirmed'
+  status: 'confirmed',
+  // 12:00 Taipei on NOW's day, so a staff no-show or arrival at NOW is timely.
+  startsAt: '2026-07-21T04:00:00.000Z'
 };
 
 const patientBookingGuard: PatientBookingGuardSnapshot = {
@@ -944,11 +946,12 @@ describe('planReschedule patient self-service window', () => {
   });
 
   it('fails closed for a patient when the appointment has no start time', () => {
+    const { startsAt: _omitted, ...withoutStart } = appointment;
     expect(
       codeOf(() =>
         planReschedule(
           request(BEFORE_CUTOFF, { expectedPatientId: 'patient_001' }),
-          appointment,
+          withoutStart,
           target,
           patientBookingGuard
         )
@@ -1041,6 +1044,7 @@ describe('planTransition patient self-service window', () => {
   });
 
   it('fails closed for a patient when the appointment has no start time', () => {
+    const { startsAt: _omitted, ...withoutStart } = appointment;
     expect(
       codeOf(() =>
         planTransition(
@@ -1052,7 +1056,7 @@ describe('planTransition patient self-service window', () => {
             requestedAt: BEFORE_CUTOFF,
             idempotency: idempotencyFor()
           },
-          appointment,
+          withoutStart,
           patientBookingGuard
         )
       )
@@ -1060,13 +1064,59 @@ describe('planTransition patient self-service window', () => {
   });
 
   it('does not apply the patient window to a request that is not patient self-service', () => {
-    for (const transition of [
-      'cancel',
-      'request_cancellation',
-      'no_show'
-    ] as const) {
+    for (const transition of ['cancel', 'request_cancellation'] as const) {
       expect(() => plan(transition, AT_CUTOFF)).not.toThrow();
       expect(() => plan(transition, '2030-01-02T02:30:00.000Z')).not.toThrow();
+    }
+    // A staff no-show is judged by the start time instead (see below).
+    expect(() => plan('no_show', '2030-01-02T04:30:00.000Z')).not.toThrow();
+  });
+
+  it('refuses a no-show before the appointment starts and allows it from the start', () => {
+    for (const requestedAt of [
+      '2030-01-01T04:00:00.000Z',
+      AT_CUTOFF,
+      '2030-01-02T03:59:59.999Z'
+    ]) {
+      expect(codeOf(() => plan('no_show', requestedAt))).toBe(
+        'TRANSITION_NOT_ALLOWED'
+      );
+    }
+    expect(plan('no_show', startsAt).releaseSlotId).toBe(appointment.slotId);
+    expect(plan('no_show', '2030-01-03T04:00:00.000Z').nextStatus).toBe(
+      'no_show'
+    );
+  });
+
+  it('refuses an arrival before the appointment day (Asia/Taipei) and allows it that day', () => {
+    // 23:59 Taipei the day before, then 00:00 Taipei on the appointment day.
+    expect(codeOf(() => plan('arrive', '2030-01-01T15:59:59.999Z'))).toBe(
+      'TRANSITION_NOT_ALLOWED'
+    );
+    expect(plan('arrive', '2030-01-01T16:00:00.000Z').nextStatus).toBe(
+      'arrived'
+    );
+    expect(plan('arrive', AT_CUTOFF).nextStatus).toBe('arrived');
+  });
+
+  it('fails closed for a no-show or arrival without a start time', () => {
+    const { startsAt: _omitted, ...withoutStart } = appointment;
+    for (const transition of ['no_show', 'arrive'] as const) {
+      expect(
+        codeOf(() =>
+          planTransition(
+            {
+              appointmentId: appointment.id,
+              transition,
+              audit,
+              requestedAt: NOW,
+              idempotency: idempotencyFor()
+            },
+            withoutStart,
+            patientBookingGuard
+          )
+        )
+      ).toBe('TRANSITION_NOT_ALLOWED');
     }
   });
 

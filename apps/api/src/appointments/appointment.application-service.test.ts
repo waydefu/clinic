@@ -1346,6 +1346,50 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     expect(reserve).not.toHaveBeenCalled();
   });
 
+  it('denies a signed-in actor without create permission before reading the directory', async () => {
+    const staff: AuthenticationContext = {
+      actorId: 'actor_verified_003',
+      actorRole: 'test_unpermitted_role'
+    };
+    const outcomes: unknown[] = [];
+    for (const seeded of [false, true]) {
+      const patients = new InMemoryPatientDirectory();
+      if (seeded) {
+        // Same phone and month-day under another name: an anonymous intake
+        // would answer 409 PATIENT_IDENTITY_AMBIGUOUS here.
+        await patients.resolveFromIntake(
+          { ...SYNTHETIC_INTAKE, name: '合成患者乙' },
+          '2026-07-23T14:30:00.000Z',
+          () => 'patient_seed_002'
+        );
+      }
+      const before = {
+        patients: patients.patients.size,
+        lookup: patients.lookup.size
+      };
+      const prepareIntake = vi.spyOn(patients, 'prepareIntake');
+      const resolveFromIntake = vi.spyOn(patients, 'resolveFromIntake');
+      const { assertCanCreate, reserve, service } =
+        createBoundService(patients);
+      assertCanCreate.mockRejectedValue(new AuthorizationDeniedError());
+
+      outcomes.push(
+        await service
+          .create({ ...COMMAND, intake: SYNTHETIC_INTAKE }, staff)
+          .catch((error: unknown) => error)
+      );
+      expect(prepareIntake).not.toHaveBeenCalled();
+      expect(resolveFromIntake).not.toHaveBeenCalled();
+      expect(reserve).not.toHaveBeenCalled();
+      expect({
+        patients: patients.patients.size,
+        lookup: patients.lookup.size
+      }).toEqual(before);
+    }
+    expect(outcomes[0]).toBeInstanceOf(AuthorizationDeniedError);
+    expect(outcomes[1]).toBeInstanceOf(AuthorizationDeniedError);
+  });
+
   it('still resolves intake for a staff-only new booking', async () => {
     const patients = new InMemoryPatientDirectory();
     let n = 0;

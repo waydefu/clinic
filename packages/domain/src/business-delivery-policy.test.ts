@@ -4,6 +4,7 @@ import {
   assertMilestoneAcknowledgementAllowed,
   assessMonthlyUsageCompleteness,
   evaluateBusinessMilestones,
+  monthlyMaintenanceFeeTwd,
   resolveApprovedBusinessDeliveryPolicy,
   taipeiMonthRange
 } from './business-delivery-policy.js';
@@ -267,6 +268,50 @@ describe('evaluateBusinessMilestones', () => {
       status: 'acknowledged',
       acknowledgedDate: '2030-11-20'
     });
+  });
+});
+
+describe('monthlyMaintenanceFeeTwd', () => {
+  const fee = (
+    month: string,
+    maintenance: Parameters<typeof monthlyMaintenanceFeeTwd>[0]['maintenance'],
+    usageClassification: 'used' | 'unused' | 'insufficient_evidence' = 'used'
+  ) =>
+    monthlyMaintenanceFeeTwd({
+      month,
+      usageClassification,
+      maintenance,
+      fees: POLICY.maintenanceFeesTwd
+    });
+
+  it('quotes no fee before maintenance has started', () => {
+    expect(fee('2030-10', { status: 'not_started' })).toBeNull();
+    expect(fee('2030-10', { status: 'not_started' }, 'unused')).toBeNull();
+    expect(
+      fee('2030-10', { status: 'scheduled', startDate: '2030-11-01' })
+    ).toBeNull();
+  });
+
+  it('leaves the month a mid-month start falls in to a person', () => {
+    expect(
+      fee('2030-10', { status: 'active', startDate: '2030-10-02' })
+    ).toBeNull();
+  });
+
+  it('quotes the classified fee for a month wholly after the start', () => {
+    const started = { status: 'active', startDate: '2030-10-01' } as const;
+    expect(fee('2030-10', started)).toBe(1800);
+    expect(fee('2030-10', started, 'unused')).toBe(500);
+    expect(fee('2030-10', started, 'insufficient_evidence')).toBeNull();
+    expect(fee('2030-11', { status: 'active', startDate: '2030-10-15' })).toBe(
+      1800
+    );
+  });
+
+  it('rejects a malformed month', () => {
+    expect(() => fee('2030-13', { status: 'not_started' })).toThrow(
+      DomainError
+    );
   });
 });
 

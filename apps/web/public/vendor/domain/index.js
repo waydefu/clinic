@@ -1,5 +1,6 @@
 export * from './appointment.js';
 export * from './appointment-rules.js';
+export * from './appointment-visit-timing.js';
 export * from './appointment-transition.js';
 export * from './no-show-correction.js';
 export * from './audit.js';

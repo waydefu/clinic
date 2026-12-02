@@ -359,6 +359,14 @@ export class AppointmentApplicationService {
     }
     if (command.intake !== undefined) {
       if (this.patients === undefined) throw new MissingVerifiedPatientError();
+      // A signed-in actor is authorized before the patient directory is read:
+      // otherwise a role without create_appointment learns from a 409 versus
+      // a 403 whether an identity exists. Staff scope is clinic-wide, so the
+      // role check needs no patient id; the anonymous intake (ADR-0007) is
+      // authorized once the identity is resolved, below in create().
+      if (authentication.actorId !== 'anonymous') {
+        await this.authorization.assertCanCreate(authentication, command);
+      }
       const intake = await this.patients.prepareIntake(
         command.intake,
         this.nowUtc(),

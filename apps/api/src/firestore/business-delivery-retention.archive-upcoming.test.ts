@@ -45,7 +45,7 @@ function archiveWith(appointments: Array<Record<string, unknown>>) {
 }
 
 describe('patient archive with upcoming appointments', () => {
-  it.each(['confirmed', 'arrived'])(
+  it.each(['confirmed', 'arrived', 'cancellation_requested'])(
     'rejects a %s future appointment with the stable reason',
     async (status) => {
       const error = await archiveWith([
