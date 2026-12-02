@@ -13,7 +13,7 @@ The acceptance criteria are **already written**:
 R-26 and the mandatory matrix in §5. This skill executes that matrix. Do not
 substitute a checklist of your own.
 
-Design direction and visual refinement use [ui-design](../ui-design/SKILL.md).
+Art and layout review uses [ui-art](../ui-art/SKILL.md).
 This skill validates the implemented result; it does not select a new style.
 Read the current brief/handoff so intentional changes are distinguished from
 regressions. A visual score does not establish a gate PASS.
@@ -27,7 +27,7 @@ follow the existing capture procedure; a legacy screenshot is not a style mandat
 ## 1. Automated gates
 
 For a substantial visual revision, first inspect the rendered result with
-`ui-design` at the affected desktop/mobile widths. A mechanical PASS cannot
+`ui-art` at the affected desktop/mobile widths. A mechanical PASS cannot
 override visual FAIL. Keep that judgement separate from the engineering matrix
 below; neither screenshot quality nor prototype checks replace built-artifact
 verification.
@@ -115,13 +115,13 @@ prototype can supply bounded design evidence but cannot substitute for built
 artifact verification. Identify untested matrix rows instead of extending a
 first-screen screenshot claim to the whole page or flow.
 
-### Measured visual evidence
+### Art and layout evidence
 
-For a visible change on a public page, run [ui-score](../ui-score/SKILL.md)
-on the affected routes before and after. Its motion lint (compositor-only
-properties, duration limits, no infinite loops) and its contrast and target
-counts are evidence for this matrix; its aesthetic composite is advisory and
-never a PASS or FAIL. Report a motion-lint violation as a finding against R-17.
+For a visible change, use [ui-art](../ui-art/SKILL.md) on the affected
+surfaces: it applies `docs/design/art-layout-standard.md` phone first and
+reports PASS, PARTIAL or FAIL per criterion with measurements. Its results are
+review evidence, never a gate and never a single score. Motion is verified as
+[ui-motion](../ui-motion/SKILL.md) describes.
 
 ## 3. Say what you could not verify
 
