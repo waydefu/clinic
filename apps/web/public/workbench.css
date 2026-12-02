@@ -998,10 +998,16 @@ details[open] > summary .workflow-summary-chevron {
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-md);
     display: flex;
+    /* 圖示下方寫出「設定」：只有圖示時看不出是什麼（F-1201-16）。上下排，
+       寬度仍是原本的 44px，320 寬放大文字時頂列不會被撐寬。 */
+    flex-direction: column;
+    font-size: var(--text-micro);
+    gap: 0;
     justify-content: center;
+    line-height: var(--leading-tight);
     min-height: 2.75rem;
-    /* 圖示旁寫出「設定」：只有圖示時看不出是什麼（F-1201-16）。 */
-    padding: var(--space-2xs) var(--space-xs);
+    min-width: 2.75rem;
+    padding: var(--space-3xs);
   }
   /* 登出排最後並隔開，不緊貼主題選單（workbench-A2）。 */
   .topbar-tools #logout {
