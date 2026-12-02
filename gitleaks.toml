@@ -27,6 +27,7 @@ description = """
   scripts/stage-f-synthetic-schedule-bootstrap.mjs
     stagef_c1_schedule_publish_v0
     (inspect-only Stage F publish idempotency id; not a credential)
+  tests/firestore/appointment-transition.test.ts  idem_other_slot_NNN（Firestore rules 測試的合成冪等鍵）
 
 這些是具名且可回溯至測試來源的合成固定形狀。匯出測試的例外要求完整 body 行符合
 固定請求形狀；若該行多出任何 token，例外就不會命中。若日後測試改用別的前綴或
@@ -46,7 +47,8 @@ regexes = [
   '''^arrive-idempotency-\d{4}$''',
   '''^complete-idempotency-\d{4}$''',
   '''^follow-up-idempotency-\d{4}$''',
-  '''^stagef_c1_schedule_publish_v0$'''
+  '''^stagef_c1_schedule_publish_v0$''',
+  '''^idem_other_slot_\d{3}$'''
 ]
 
 [[allowlists]]
