@@ -203,6 +203,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [C1 local execution packet](runbooks/c1-local-execution-packet.md) — ADC/CLI commands for the new isolated C1 project; no secrets; C1 foundation smoke PASSed on `beauessence-clinic-stg-c1a01`
 - [C2～C6 local execution packet](runbooks/c2-c6-local-execution-packet.md) — sequential Identity/session/RBAC/Firestore/Calendar dry-run and apply packets; SHA-gated; booking stays UNROUTED
 - [歷史日曆搬運工具（已停用）](runbooks/cal-pilot-import.md) — retired real-data/key-file CLI; rejects before credential or source reads; archived instructions are not current authority
+- [C1 日曆設定續期手冊](runbooks/c1-calendar-config-renewal.md) — C1 `calendar_pilot_configuration/active` 到期前或到期後續期、版本不變、讀回與回復；上限 2026-12-31；不授權雲端操作
 - [CAL-PILOT 合成雙向同步操作手冊](runbooks/cal-pilot-30-day-bidirectional-sync.md) — synthetic-only event format, shared availability, Google＋TOTP, source switching, immutable release sequence, rollback, expiry and budget boundaries
 - [Calendar sync failure runbook](runbooks/calendar-sync-failure.md) — outbox retry, dead letter and manual recovery
 - [Calendar 合成接線邊界](runbooks/calendar-go-live.md) — current CLOUD_ADC versus local compatibility contract; historical credential steps are retired, not current operation instructions

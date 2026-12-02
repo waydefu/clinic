@@ -5,10 +5,13 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { isDirectRun } from './direct-run.mjs';
 import { isUtcIsoTimestamp } from '../apps/web/public/vendor/domain/timestamp.js';
+import { CAL_PILOT_EXTENDED_EXPIRY } from './cal-pilot-extension-policy.mjs';
 import { ISOLATED_C1_PROJECT_ID } from './internal-test-c1-identity.mjs';
 
 export const C1_CALENDAR_SYNC_PROJECT = ISOLATED_C1_PROJECT_ID;
 export const C1_CALENDAR_SYNC_SOURCE_ID = 'c1_synthetic_calendar';
+// APPROVAL-RC-2026-11-14 ceiling; the runbooks name this constant as the C1 limit.
+export const C1_CALENDAR_SYNC_MAX_EXPIRES_AT = CAL_PILOT_EXTENDED_EXPIRY;
 
 function utc(value, name) {
   if (!isUtcIsoTimestamp(value))
@@ -120,6 +123,13 @@ function requiredText(environment, name) {
 
 export function planC1CalendarSyncRenewal(environment, now = new Date()) {
   const plan = planC1CalendarSyncBootstrap(environment, now);
+  if (
+    Date.parse(plan.configuration.expiresAt) >
+    Date.parse(C1_CALENDAR_SYNC_MAX_EXPIRES_AT)
+  )
+    throw new Error(
+      `C1 Calendar sync renewal cannot pass the approved ceiling ${C1_CALENDAR_SYNC_MAX_EXPIRES_AT}.`
+    );
   return {
     sourceSha: plan.sourceSha,
     expiresAt: plan.configuration.expiresAt,
@@ -131,7 +141,7 @@ export function planC1CalendarSyncRenewal(environment, now = new Date()) {
 export function assertC1CalendarSyncRenewable(
   configuration,
   source,
-  now = new Date()
+  requestedExpiresAt
 ) {
   if (!configuration.exists || !source.exists)
     throw new Error('C1 Calendar sync renewal requires existing state.');
@@ -146,15 +156,23 @@ export function assertC1CalendarSyncRenewable(
   if (config['workerLeaseOwner'] != null)
     throw new Error('C1 Calendar sync renewal refuses a held worker lease.');
   const expiresAt = config['expiresAt'];
-  if (
-    typeof expiresAt !== 'string' ||
-    !isUtcIsoTimestamp(expiresAt) ||
-    Date.parse(expiresAt) > now.getTime()
-  )
-    throw new Error('C1 Calendar sync renewal refuses an unexpired config.');
+  if (typeof expiresAt !== 'string' || !isUtcIsoTimestamp(expiresAt))
+    throw new Error(
+      'C1 Calendar sync renewal requires a valid current expiry.'
+    );
+  if (Date.parse(requestedExpiresAt) <= Date.parse(expiresAt))
+    throw new Error('C1 Calendar sync renewal must move expiry later.');
   if (typeof config['version'] !== 'number')
     throw new Error('C1 Calendar sync renewal requires a numeric version.');
-  return { previousExpiresAt: expiresAt, version: config['version'] };
+  return {
+    previousExpiresAt: expiresAt,
+    version: config['version'],
+    previousHealth: config['health'] ?? null,
+    // The worker's first run after expiry sets health 'expired' and turns both
+    // switches off; a manual kill switch also leaves disabledAt and stays off.
+    restoreSwitches:
+      config['health'] === 'expired' && config['disabledAt'] == null
+  };
 }
 
 export async function renewC1CalendarSync(
@@ -179,31 +197,75 @@ export async function renewC1CalendarSync(
     .collection('calendar_pilot_audit_events')
     .doc(randomUUID());
 
-  await db.runTransaction(async (transaction) => {
+  // Version stays put, so these stay reviewable/dispatchable; shown for the record.
+  const [pendingCandidates, queuedOutboxJobs] = await Promise.all([
+    db
+      .collection('calendar_pilot_candidates')
+      .where('status', '==', 'pending')
+      .count()
+      .get(),
+    db
+      .collection('calendar_pilot_outbox')
+      .where('status', 'in', ['pending', 'processing'])
+      .count()
+      .get()
+  ]).then((snapshots) => snapshots.map((snapshot) => snapshot.data().count));
+  process.stderr.write(
+    `${JSON.stringify({ pendingCandidates, queuedOutboxJobs })}\n`
+  );
+
+  const current = await db.runTransaction(async (transaction) => {
     const [configuration, source] = await Promise.all([
       transaction.get(configurationRef),
       transaction.get(sourceRef)
     ]);
-    const current = assertC1CalendarSyncRenewable(configuration, source, now);
+    const renewable = assertC1CalendarSyncRenewable(
+      configuration,
+      source,
+      plan.expiresAt
+    );
+    // Expiry only: version is the source-generation fence (candidates, outbox).
     transaction.update(configurationRef, {
       expiresAt: plan.expiresAt,
-      version: current.version + 1
+      ...(renewable.restoreSwitches
+        ? { inboundEnabled: true, outboundEnabled: true, health: 'idle' }
+        : {})
     });
     transaction.create(auditRef, {
       action: 'c1_calendar_sync_renewed',
       sourceId: C1_CALENDAR_SYNC_SOURCE_ID,
       sourceSha: plan.sourceSha,
       occurredAt: now.toISOString(),
-      previousExpiresAt: current.previousExpiresAt,
+      previousExpiresAt: renewable.previousExpiresAt,
       expiresAt: plan.expiresAt,
+      previousHealth: renewable.previousHealth,
+      switchesRestored: renewable.restoreSwitches,
       operator: plan.operator,
       reason: plan.reason
     });
+    return renewable;
   });
+
+  const after = (await configurationRef.get()).data();
+  if (after?.expiresAt !== plan.expiresAt || after?.version !== current.version)
+    throw new Error('C1 Calendar sync renewal readback failed.');
+  const readback = {
+    expiresAt: after.expiresAt,
+    version: after.version,
+    health: after.health,
+    inboundEnabled: after.inboundEnabled,
+    outboundEnabled: after.outboundEnabled
+  };
+  if (after.inboundEnabled !== true || after.outboundEnabled !== true)
+    throw new Error(
+      `C1 Calendar sync expiry renewed, but sync is still disabled: ${JSON.stringify(readback)}`
+    );
   return {
     projectId: C1_CALENDAR_SYNC_PROJECT,
     sourceId: C1_CALENDAR_SYNC_SOURCE_ID,
-    expiresAt: plan.expiresAt
+    ...readback,
+    pendingCandidates,
+    queuedOutboxJobs
   };
 }
 

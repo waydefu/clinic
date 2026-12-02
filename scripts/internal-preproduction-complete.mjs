@@ -242,7 +242,7 @@ export function evaluateInternalPreproduction(snapshot) {
   }
   if (!hosting.ok) {
     humanBlockers.push(
-      'named Safety Floor 8 preview packet plus isolated C1 preview channel (not live)'
+      'named Safety Floor 8 preview packet plus isolated C1 preview channel, or the fixed C1 host (no other live channel)'
     );
   }
   if (!smoke.ok) {
