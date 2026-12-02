@@ -944,19 +944,13 @@ test.describe('商務與驗收工作區', () => {
       'patient_test_archived_001'
     );
     await expect(page.locator('#business-section')).not.toContainText('王小明');
-    await page
-      .getByLabel('患者不透明識別碼')
-      .first()
-      .fill('patient_test_conflict_001');
+    await page.getByLabel('患者代碼').first().fill('patient_test_conflict_001');
     await page.getByRole('button', { name: '重新登入並封存' }).click();
     await expect(page.locator('#business-section')).toContainText(
       '有未來的有效預約'
     );
 
-    await page
-      .getByLabel('患者不透明識別碼')
-      .first()
-      .fill('patient_test_archive_001');
+    await page.getByLabel('患者代碼').first().fill('patient_test_archive_001');
     await page.getByRole('button', { name: '重新登入並封存' }).click();
     await expect(page.locator('#business-section')).toContainText(
       '管理者可復原'
@@ -967,35 +961,26 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).not.toContainText(
       '可復原至'
     );
-    await page
-      .getByLabel('患者不透明識別碼')
-      .nth(1)
-      .fill('patient_test_archive_001');
+    await page.getByLabel('患者代碼').nth(1).fill('patient_test_archive_001');
     await page.getByRole('button', { name: '復原封存患者' }).click();
     await expect(page.locator('#business-section')).toContainText(
       '封存資料已復原'
     );
 
-    await page
-      .getByLabel('患者不透明識別碼')
-      .nth(2)
-      .fill('patient_test_archived_001');
-    await page.getByLabel('legal hold').selectOption('true');
-    await page.getByRole('button', { name: '更新 legal hold' }).click();
+    await page.getByLabel('患者代碼').nth(2).fill('patient_test_archived_001');
+    await page.locator('select[name="hold"]').selectOption('true');
+    await page.getByRole('button', { name: '更新法律保全' }).click();
     await expect(page.locator('#business-section')).toContainText(
-      'legal hold 已設定'
+      '法律保全已設定'
     );
-    await page
-      .getByLabel('患者不透明識別碼')
-      .nth(3)
-      .fill('patient_test_archived_001');
+    await page.getByLabel('患者代碼').nth(3).fill('patient_test_archived_001');
     await page.getByLabel('我確認永久刪除此患者資料').check();
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
     await expect(page.locator('#business-section')).toContainText(
       'legal hold 生效中'
     );
-    await page.getByLabel('legal hold').selectOption('false');
-    await page.getByRole('button', { name: '更新 legal hold' }).click();
+    await page.locator('select[name="hold"]').selectOption('false');
+    await page.getByRole('button', { name: '更新法律保全' }).click();
     await page.getByLabel('我確認永久刪除此患者資料').check();
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
     await expect(page.locator('#business-section')).toContainText(

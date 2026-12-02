@@ -129,12 +129,12 @@
             decoding="async"
           /><span
             ><strong>一森渼診所</strong
-            ><small>Appointment operations</small></span
+            ><small>預約營運<wbr />工作臺</small></span
           ></a
         >
         <div class="topbar-context">
           <span class="environment-badge"
-            ><span></span><b id="environment-label">ONLINE PREVIEW</b></span
+            ><span></span><b id="environment-label">線上預覽</b></span
           >
         </div>
         <div class="topbar-command">
@@ -194,19 +194,24 @@
                 <path
                   d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"
                 /></svg
-              ><strong>工作臺設定</strong>
+              ><strong>設定</strong>
             </summary>
             <div class="topbar-actions">
-              <button id="logout" class="button button-secondary" type="button">
-                登出</button
-              ><label class="session-picker theme-picker-label"
+              <label class="session-picker theme-picker-label"
                 >主題<select id="theme-picker" aria-label="顯示主題">
                   <option value="auto">跟隨系統</option>
                   <option value="light">淺色</option>
                   <option value="warm">護眼</option>
                   <option value="dark">深色</option>
                 </select></label
-              ><a class="button button-secondary" href="/booking">患者預約頁</a>
+              ><a class="button button-secondary" href="/booking">患者預約頁</a
+              ><button
+                id="logout"
+                class="button button-secondary"
+                type="button"
+              >
+                登出
+              </button>
             </div>
           </details>
         </div>
@@ -404,7 +409,6 @@
         >
           <div class="section-heading">
             <div>
-              <p class="eyebrow">APPOINTMENTS & FOLLOW-UP</p>
               <h2 id="appointments-heading">預約與回診管理</h2>
             </div>
             <p class="section-description">
@@ -544,7 +548,12 @@
             <div class="subsection-title week-view-heading">
               <h3>本週預約</h3>
               <div>
-                <button id="week-prev" type="button" aria-label="上一週">
+                <button
+                  id="week-prev"
+                  class="button button-secondary"
+                  type="button"
+                  aria-label="上一週"
+                >
                   ‹
                 </button>
                 <button
@@ -554,7 +563,12 @@
                 >
                   本週
                 </button>
-                <button id="week-next" type="button" aria-label="下一週">
+                <button
+                  id="week-next"
+                  class="button button-secondary"
+                  type="button"
+                  aria-label="下一週"
+                >
                   ›
                 </button>
                 <span id="week-range" class="week-range"></span>
@@ -593,7 +607,6 @@
             class="subsection-title list-section-heading"
           >
             <div>
-              <p class="eyebrow">FRONT DESK QUEUE</p>
               <h3>櫃台處理清單</h3>
             </div>
             <p class="section-description">
@@ -760,7 +773,6 @@
         >
           <div class="section-heading">
             <div>
-              <p class="eyebrow">SCHEDULE</p>
               <h2 id="schedule-heading">營業時間草稿與發布</h2>
             </div>
             <p class="section-description">
@@ -929,7 +941,6 @@
         >
           <div class="section-heading">
             <div>
-              <p class="eyebrow">CASE MANAGEMENT</p>
               <h2 id="case-heading">個管指派</h2>
             </div>
             <p class="section-description">
@@ -951,7 +962,6 @@
         >
           <div class="section-heading">
             <div>
-              <p class="eyebrow">ACCESS</p>
               <h2 id="accounts-heading">員工帳號與權限</h2>
             </div>
             <p class="section-description">
@@ -1035,7 +1045,6 @@
         >
           <div class="section-heading">
             <div>
-              <p class="eyebrow">PATIENT & SYSTEM</p>
               <h2 id="communications-heading">患者公告、維護與發布紀錄</h2>
             </div>
             <p class="section-description">
@@ -1157,7 +1166,6 @@
         >
           <div class="section-heading">
             <div>
-              <p class="eyebrow">TRACEABILITY</p>
               <h2 id="audit-heading">稽核與投影意圖</h2>
             </div>
             <p class="section-description">
@@ -1182,8 +1190,8 @@
             <article class="event-panel">
               <h3>日曆投影意圖</h3>
               <p class="section-description">
-                合成示範：工作臺不真的呼叫 Google，權威的重試與死信在
-                <code>apps/worker</code>。此處示範操作者的死信補回入口。
+                示範用：這裡不會真的連到 Google
+                日曆。同步失敗的項目可按「重新排入」再試一次。
               </p>
               <div class="outbox-toolbar">
                 <label class="switch-row"

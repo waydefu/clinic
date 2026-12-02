@@ -199,6 +199,17 @@ describe('existing workbench calendar anchor counter-evidence', () => {
       })
     ).toBe('2026-11-16');
   });
+  it('server mode opens on the current Taipei week, not the earliest past row (F-1201-13)', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-11T16:30:00Z'));
+    expect(
+      initialWeekStart({
+        online: true,
+        appointments: [{ startsAt: '2026-07-08T01:00:00Z' }],
+        slots: [{ startsAt: '2026-11-18T01:00:00Z' }]
+      })
+    ).toBe('2026-10-12');
+  });
   it('no rows use Taipei today across UTC midnight, and explicit navigation survives rerender', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date('2026-10-11T16:30:00Z'));

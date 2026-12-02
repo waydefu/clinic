@@ -63,6 +63,23 @@
 - **月報維護費**：維護起算前的月份，以及起算日落在月中的月份，維護費顯示為空、交人工確認，不按比例計算。
 - Status: approved（實作隨 H 的 PR）
 
+## PERF-E2B-BUDGET-2026-12-03：E2b 後重評 /index.html script／total 與 /patient.html stylesheet
+
+決策人：負責人（2026-12-02 原話：「幾kb是可放的吧，要不重新評估效能預算」）；數字由 E2b 依實測提出，主代理工作單同意「幾 KB 等級可以重評」。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
+
+- **原因**：E2b（工作臺確認框、選單、對話框與文案；`PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D9、D10 與 `VISIT-TRANSITION-TIMING-2026-12-02` 的畫面端）加進首屏閉包的是確認句與標題、選單收合、到診與未到的停用與說明、對話框與表單的頁內中文驗證、放大文字與觸控尺寸的修正、白話文案。確認框維持靜態載入：改成延後載入只省約 1,014 B、仍超出，且會讓第一次開框變成非同步，動到 E1 連按防護的時序。
+- **動態載入的部分照實計入**：到診／未到的判斷（`vendor/domain/appointment-visit-timing.js`，gzip 517 B；它引用的 `booking-horizon.js` 等已在首屏閉包）在登入後第一次畫清單時以動態 `import()` 載入，未登入不下載。`check:perf` 只量靜態閉包、看不到這 517 B，所以直接加進 script 與 total 的上限，不宣稱它在預算外。
+- **實測（gzip，E1 合併後的 main 加上 E2b 第二輪）**：
+  - `/index.html` 靜態 script 70,258 B，加上 517 B＝70,775 B（原上限 67 KiB＝68,608 B）；靜態 total 99,989 B，加上 517 B＝100,506 B（原上限 96 KiB＝98,304 B）。
+  - `/patient.html` stylesheet 12,321 B（原上限 12 KiB＝12,288 B，超 33 B）：共用對話框規則在 `styles.css`，患者頁查詢框與工作臺確認框一起用。`/patient.html` total 80,484 B 仍在 78.6 KiB（80,486 B）內，不調整。
+- **第四輪實測（同日，盲測第三輪的修正：清單日期與短值不拆行、回診欄位容器、錯誤說明的 ⚠ 改為 aria-hidden 標記、WebKit 下拉文字不撐出橫捲、手機處置鍵撐滿整列）**：`/index.html` 靜態 script 70,602 B＋517 B＝71,119 B，仍在 69.5 KiB（71,168 B）內；靜態 total 100,461 B＋517 B＝100,978 B，超過 98.5 KiB（100,864 B）114 B。新增規則放在只有工作臺載入的 `workbench.css`，`/patient.html` 不變（stylesheet 12,319 B、total 80,479 B）。
+- **第五輪實測（同日，程式複核的修正：WebKit／iPhone Safari 的 `focus()` 不理會 `scroll-padding-top`，手機上聚焦時自己讓開黏住的結果訊息；篩選列最多兩欄；錯誤圖示改用修飾 class）**：`/index.html` 靜態 script 70,844 B＋517 B＝71,361 B，超過 69.5 KiB（71,168 B）193 B；靜態 total 100,709 B＋517 B＝101,226 B，超過 98.7 KiB（101,068 B）158 B。`/patient.html` 不變（stylesheet 12,319 B、total 80,480 B）。
+- **第六輪實測（同日，CI 失敗的修正：訊息與清單的日期把「年」切成一段、在 `<wbr>` 換行，320 寬放大文字與 1280 寬清單才不撐出橫捲；≤30rem 頂列改回橫向）**：`/index.html` 靜態 script 70,915 B＋517 B＝71,432 B，超過 69.7 KiB（71,372 B）60 B；靜態 total 100,783 B＋517 B＝101,300 B，超過 98.9 KiB（101,273 B）27 B。`/patient.html` 不變（stylesheet 12,319 B、total 80,480 B）。
+- **新數字**：`/index.html` script 67 → 69.8 KiB、total 96 → 99.0 KiB（第二輪定 69.5／98.5，第四輪 total 改 98.7，第五輪 69.7／98.9，第六輪照上列實測取放得下的最小值 69.8／99.0）；`/patient.html` stylesheet 12 → 12.1 KiB。
+- **不變**：其他分項（document、image、font）、請求數、timings、module depth，以及兩個延後載入桶的上限。
+- 往後再放寬，需另立一條帶日期的條目。
+- Status: approved（數字隨 E2b 的 PR）
+
 ## PERF-DEFERRED-BUDGET-2026-12-02：延後載入預算拆成日曆 session 與商務分頁兩桶
 
 決策人：負責人（2026-12-02）。原話：「幾kb是可放的吧，要不重新評估效能預算」、「毫秒完全沒差」。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。

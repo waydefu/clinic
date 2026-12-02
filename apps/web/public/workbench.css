@@ -75,6 +75,10 @@ html.synthetic-workbench-ready .cp-boot-status {
 .topbar-context {
   justify-self: center;
 }
+/* 副標只在 <wbr> 處換行，放大文字時不留孤字（ART-T7）。 */
+.topbar .brand small {
+  word-break: keep-all;
+}
 .topbar-command {
   align-items: center;
   display: flex;
@@ -930,6 +934,10 @@ details[open] > summary .workflow-summary-chevron {
 .follow-up-tags {
   align-self: stretch;
 }
+/* 欄位和同列最高的欄位等高，但標籤與控制項靠上，不被拉高（E2b 第四輪 #3）。 */
+.follow-up-field {
+  align-content: start;
+}
 .follow-up-submit {
   align-self: end;
   justify-self: stretch;
@@ -998,13 +1006,20 @@ details[open] > summary .workflow-summary-chevron {
     border: 1px solid var(--line-strong);
     border-radius: var(--radius-md);
     display: flex;
+    /* 圖示下方寫出「設定」：只有圖示時看不出是什麼（F-1201-16）。上下排，
+       寬度仍是原本的 44px，320 寬放大文字時頂列不會被撐寬。 */
+    flex-direction: column;
+    font-size: var(--text-micro);
+    gap: 0;
     justify-content: center;
+    line-height: var(--leading-tight);
     min-height: 2.75rem;
-    padding: var(--space-2xs);
-    width: 2.75rem;
+    min-width: 2.75rem;
+    padding: var(--space-3xs);
   }
-  .topbar-tools > summary strong {
-    display: none;
+  /* 登出排最後並隔開，不緊貼主題選單（workbench-A2）。 */
+  .topbar-tools #logout {
+    margin-top: var(--space-sm);
   }
   .topbar-tools[open] > summary {
     background: var(--forest-light);
@@ -1071,12 +1086,17 @@ details[open] > summary .workflow-summary-chevron {
     top: 0;
   }
   /* 手機版：sticky 的 #status 約 3–5rem，錨點與鍵盤焦點捲動都要讓出這段
-     （只有工作臺載入 workbench.css，預約頁不受影響）。 */
+     （只有工作臺載入 workbench.css，預約頁不受影響）。長句或放大文字時訊息更高，
+     改讓出它的實際高度（--status-height 由 admin-bootstrap.js 量，E2b 第三輪 #2）。 */
   :root {
     --scroll-anchor-offset: 8rem;
+    --status-height: 0px;
   }
   html {
-    scroll-padding-top: var(--scroll-anchor-offset);
+    scroll-padding-top: max(
+      var(--scroll-anchor-offset),
+      calc(var(--status-height) + var(--space-xs))
+    );
   }
   .workspace-section {
     margin-top: var(--space-lg);
@@ -1088,11 +1108,16 @@ details[open] > summary .workflow-summary-chevron {
     grid-template-columns: 1fr;
   }
   /* 手機上三個篩選各佔一整列會吃掉整個畫面：改 2 欄格線，
-     奇數個時最後一個跨滿（單一篩選的 filter-bar 也適用）。 */
+     奇數個時最後一個跨滿（單一篩選的 filter-bar 也適用）。每欄至少 40% 寬，所以
+     最多兩欄（600–768 寬不會排成四、五欄，第五輪 N-1）；放大文字時一欄放不下 7rem
+     就改一欄一個，選項文字不被裁掉（第四輪 #1）。 */
   .filter-bar {
     display: grid;
     gap: var(--space-xs);
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(7rem, 40%)), 1fr)
+    );
   }
   .filter-bar label:last-child:nth-child(odd) {
     grid-column: 1 / -1;
@@ -1124,7 +1149,7 @@ details[open] > summary .workflow-summary-chevron {
     display: grid;
     gap: var(--space-3xs);
     grid-column: 1 / -1;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
     margin-left: 0;
     width: 100%;
   }
@@ -1233,10 +1258,23 @@ details[open] > summary .workflow-summary-chevron {
   .app-shell {
     padding-inline: var(--space-2xs);
   }
+  /* 品牌名不再一字一行（#1）：頂列可換行，放不下時通知與設定移到下一列。
+     styles.css 的 ≤48rem 把 .topbar 設成直向 flex（工作臺在那個寬度改用 grid，所以
+     先前沒影響）；這裡改回 flex 要一併改回橫向，否則 390 寬時品牌與通知被拆成兩列
+     （E2b 第六輪）。 */
   .topbar {
+    align-items: center;
     column-gap: var(--space-xs);
+    display: flex;
+    flex-direction: row;
+    flex-wrap: wrap;
   }
-  .topbar .brand,
+  .topbar .brand {
+    flex: 1 1 auto;
+  }
+  .topbar .brand strong {
+    white-space: nowrap;
+  }
   .topbar .brand > span {
     min-width: 0;
   }
@@ -1314,6 +1352,69 @@ details[open] > summary .workflow-summary-chevron {
 .action-menu-list button:focus-visible {
   outline: 2px solid currentColor;
   outline-offset: -2px;
+}
+/* 危險處置自成一組，和常用項目隔一條線與 16px（workbench-A5）。 */
+.action-menu-danger {
+  border-top: 1px solid var(--line);
+  display: flex;
+  flex-direction: column;
+  margin-top: var(--space-2xs);
+  padding-top: var(--space-2xs);
+}
+/* 還沒到時間的到診、未到（VISIT-TRANSITION-TIMING-2026-12-02）：按了會說明原因。 */
+.appointment-table [aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+@media (max-width: 48rem) {
+  /* 「更多處置」就地展開、把下方內容往下推：浮層會蓋住下一張卡片（E2b 第三輪 #4），
+     浮在開關下面又會超出 320 寬的右緣（workbench-A3、F-1201-08）。開關自己佔一整列
+     （見下方手機卡片的單欄排列），展開前後位置不變（#7）。選完、Esc、點外面、焦點
+     離開都會收起。 */
+  .appointment-table .action-menu-list {
+    margin-top: var(--space-3xs);
+    min-width: 0;
+    position: static;
+  }
+  /* 勾選項目的可點區域撐到 44px（#10）。 */
+  .tag-option,
+  .batch-bar > label {
+    min-height: var(--control-height-md);
+  }
+}
+/* 日期、時間片段不斷行（#9、#4）。 */
+.nowrap {
+  white-space: nowrap;
+}
+/* styles.css 讓下拉可以比選項文字窄（min-width: 0）；WebKit 不會自己裁掉放不下的
+   選項文字，它會撐出頁面的水平捲動（320 寬、文字 200% 時多出 34px，E2b 第四輪 #1）。 */
+select {
+  overflow: hidden;
+}
+/* 圖示已寫在標記裡（aria-hidden）就不再補：::before 的字會被讀進錯誤描述（第四輪 #5）。
+   用修飾 class，不靠 :has()——不支援的瀏覽器會出現兩個 ⚠（第五輪 N-2）。 */
+.field-error--icon::before {
+  content: none;
+}
+/* 漏填時頁內的中文說明（#8）。放在 label 外、以 aria-describedby 連到欄位，
+   不併進欄位名稱（N-b）。 */
+#follow-up-list .field-error,
+.confirm-dialog .field-error {
+  color: var(--danger);
+}
+/* 說明在欄位容器裡、欄位正下方，左緣和欄位對齊；間距大於聚焦框的外擴（3px＋3px）。 */
+.follow-up-field > .field-error {
+  margin-top: var(--space-2xs);
+}
+.confirm-dialog-reason:has(+ .field-error:not([hidden])) {
+  margin-bottom: 0;
+}
+.confirm-dialog > .field-error {
+  margin: var(--space-2xs) 0 var(--space-md);
+}
+#follow-up-list [aria-invalid='true'],
+.confirm-dialog-reason [aria-invalid='true'] {
+  border: 2px solid var(--danger);
 }
 /* `.tag-picker` 與 `.tag-option` 自 2026-07-27 起搬到 styles.css：患者頁也要用
    同一組樣式，而它不載入 workbench.css。 */
@@ -1704,6 +1805,12 @@ details[open] > summary .workflow-summary-chevron {
   flex-wrap: wrap;
   gap: var(--space-2xs);
 }
+/* 上一週／下一週是一般次要按鈕，至少 44×44（workbench-13）。 */
+#week-prev,
+#week-next {
+  min-width: 2.75rem;
+  padding-inline: var(--space-2xs);
+}
 .week-range {
   color: var(--ink-muted);
   font-size: var(--text-body);
@@ -1829,13 +1936,14 @@ details[open] > summary .workflow-summary-chevron {
   gap: var(--space-xs);
   list-style: none;
   margin: 0;
-  padding: 0;
+  /* 右側也留內距，事件卡不貼外框（E2b 第三輪 #6）。 */
+  padding: 0 var(--space-2xs) var(--space-xs);
 }
 .wv-agenda-day {
   border-top: 1px solid var(--line);
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2xs);
-  grid-template-columns: 3.25rem 1fr;
   padding-top: var(--space-xs);
 }
 .wv-agenda-day:first-child {
@@ -1845,12 +1953,14 @@ details[open] > summary .workflow-summary-chevron {
 .wv-agenda-date {
   color: var(--ink-muted);
   display: grid;
+  /* 日期欄放得下「12月2日」與營業時段；放大文字時事件改排到下一列（#4）。 */
+  flex: 0 0 5.5rem;
   font-size: var(--text-body);
   justify-items: center;
   line-height: 1.2;
 }
 .wv-agenda-date b {
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   font-weight: var(--weight-bold);
 }
 .wv-agenda-day.wv-today .wv-agenda-date b {
@@ -1863,9 +1973,11 @@ details[open] > summary .workflow-summary-chevron {
 }
 .wv-agenda-events {
   display: grid;
+  flex: 1 1 10rem;
   gap: var(--space-3xs);
   list-style: none;
   margin: 0;
+  min-width: 0;
   padding: 0;
 }
 .wv-agenda-empty {
@@ -1883,6 +1995,8 @@ details[open] > summary .workflow-summary-chevron {
   border-radius: var(--radius-sm);
   cursor: pointer;
   display: flex;
+  /* 窄時姓名與療程換到時間下一列，整句換行、不截字（E2b 第三輪 #6）。 */
+  flex-wrap: wrap;
   gap: var(--space-2xs);
   min-height: 2.75rem;
   padding: var(--space-2xs);
@@ -1898,20 +2012,16 @@ details[open] > summary .workflow-summary-chevron {
 }
 .wv-agenda-copy {
   display: grid;
+  flex: 1 1 6rem;
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 .wv-agenda-copy strong {
   font-size: var(--text-body);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .wv-agenda-copy > span {
   color: var(--ink-muted);
   font-size: var(--text-body);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 .wv-agenda-event.wv-follow-up {
   border-left-color: var(--info-text);
@@ -2056,9 +2166,9 @@ details[open] > summary .workflow-summary-chevron {
 }
 .status-icon {
   align-items: center;
-  background: currentColor;
+  /* 字形沿用膠囊的狀態色、外圈一條線；先前底色與字形同色，圖示看不見（workbench-14）。 */
+  border: 1px solid currentColor;
   border-radius: var(--radius-circle);
-  color: var(--surface);
   display: inline-flex;
   font-size: var(--text-micro);
   height: 1rem;
@@ -2207,9 +2317,8 @@ details[open] > summary .workflow-summary-chevron {
 }
 .wv-event-icon {
   align-items: center;
-  background: currentColor;
+  border: 1px solid currentColor;
   border-radius: var(--radius-circle);
-  color: var(--surface);
   display: inline-flex;
   flex: 0 0 auto;
   font-size: var(--text-micro);
@@ -2346,14 +2455,28 @@ details[open] > summary .workflow-summary-chevron {
   .appointment-primary-action {
     flex-basis: 100%;
   }
-  /* 手機卡片採「主要處置一整列、次要處置兩欄」；比三顆按鈕逐列堆疊少一列，
-     又保留 44px 目標與明確的動作層級。 */
+  /* 手機卡片的處置鍵一個一列、撐滿整列。「更多處置」就地展開，開關若和修改備註並排，
+     展開時會被擠到下一列跳動；自己佔一整列就不會（E2b 第三輪 #4、第四輪 #2）。 */
   .appointment-table .appointment-controls {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    max-width: none;
   }
+  /* 窄寬放大文字時，按鈕裡的圖示與字可以換列，不溢出按鈕、不撐出橫捲；字本身
+     不拆開（E2b 第三輪 #3、ART-T7）。 */
+  .appointment-table .appointment-controls > .button,
+  .appointment-table .appointment-note-button,
+  .appointment-table .action-menu > summary {
+    flex-wrap: wrap;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    word-break: keep-all;
+  }
+  /* 欄寬是整格寬：td 的 justify-content: space-between 會讓自動欄縮到內容寬，處置鍵
+     只剩最寬那顆的寬度，展開選單時三顆一起變寬（E2b 第四輪 #2）。 */
   .appointment-table td[data-label='處置'] {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     inline-size: auto;
     white-space: normal;
   }

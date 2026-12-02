@@ -45,6 +45,10 @@ async function openDeleteDialog(page: Page) {
       (element as HTMLDetailsElement).open = true;
     });
   await page.locator('[data-appointment-action="delete"]').first().click();
+  // 刪除理由不預選（比照 D10），選第一個真正的理由。
+  await page
+    .locator('.confirm-dialog-reason select')
+    .selectOption({ index: 1 });
 }
 
 test.describe('刪除預約的委派授權', () => {
@@ -187,6 +191,9 @@ test.describe('刪除預約的委派授權', () => {
     expect(injected).toBe(true);
 
     await page.locator('#injected-delete').click();
+    await page
+      .locator('.confirm-dialog-reason select')
+      .selectOption({ index: 1 });
     await page.locator('.confirm-dialog-actions .button-danger').click();
     await expect(page.locator('#status')).toContainText('沒有執行此動作的權限');
   });

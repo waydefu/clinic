@@ -406,6 +406,34 @@ describe('requestPendingDeletionPage', () => {
   });
 });
 
+describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
+  it('clears 正在重新登入… when the re-authentication is abandoned', async () => {
+    const setStatus = vi.fn();
+    const run = createBusinessWriteRunner({
+      writeLock: { controller: undefined },
+      isViewActive: vi.fn().mockReturnValueOnce(true).mockReturnValue(false),
+      nextKey: () => 'key_1',
+      clearKey: vi.fn(),
+      setStatus,
+      api: vi.fn(),
+      target: {} as never,
+      loadPendingDeletion: vi.fn(),
+      requestToken: () => Promise.resolve('token')
+    });
+    const control = { disabled: false };
+    await run(
+      control,
+      'archive',
+      '/x',
+      { patientId: 'patient_wang_1' },
+      { reauthenticate: true }
+    );
+    expect(setStatus).toHaveBeenNthCalledWith(1, '正在重新登入…');
+    expect(setStatus).toHaveBeenLastCalledWith('');
+    expect(control.disabled).toBe(false);
+  });
+});
+
 describe('createBusinessWriteRunner conflict feedback', () => {
   it('shows the server reason without an HTTP code prefix and re-enables the control', async () => {
     const message = '這位患者還有未來的預約，請先取消或完成預約再封存。';

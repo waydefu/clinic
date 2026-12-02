@@ -25,7 +25,12 @@ export function applyOnlineStateLimits(state) {
     maintenanceActive: false,
     workspace: {
       ...state.workspace,
-      announcement: defaults.announcement,
+      // 預設公告寫的是本機模式「資料只留在這台裝置」，線上版不實（F-1201-12）；
+      // 字句與患者頁 API 模式的公告相同。
+      announcement: {
+        ...defaults.announcement,
+        body: '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
+      },
       maintenance: defaults.maintenance
     },
     // 伺服器只准主管刪除；櫃台不能憑授權碼刪。
@@ -85,6 +90,23 @@ export function limitOnlinePanels(doc = document) {
   );
   describe(
     '#audit-section .section-description',
-    '只含這個瀏覽器的操作；伺服器稽核紀錄請洽系統管理者。'
+    '線上版的稽核紀錄由伺服器保存，不在這裡列出；需要查詢請洽系統管理者。'
   );
+  // 日曆同步由伺服器在背景處理；這裡的模擬同步與重新排入只對本機資料有用，按了只會
+  // 看到失敗，讓人誤以為同步故障（WS-4）。
+  doc
+    .getElementById('outbox-jobs')
+    ?.closest('.event-panel')
+    ?.setAttribute('data-online-hide', '');
+  // 首頁「測試環境」清單原本描述本機模式（F-1201-12）。
+  const notes = [
+    '資料存在診所的測試伺服器，不在這台裝置',
+    '只限核准的員工帳號登入',
+    '只用測試資料，勿填真實患者資料'
+  ];
+  doc
+    .querySelectorAll('[aria-label="測試安全界線"] li')
+    .forEach((item, index) => {
+      item.textContent = notes[index];
+    });
 }
