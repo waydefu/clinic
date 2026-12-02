@@ -546,7 +546,10 @@ textarea:focus-visible {
   /* 44px：WCAG 2.2 的下限是 24px，此處採用通用觸控目標建議值。 */
   min-height: 2.75rem;
   padding: var(--space-xs) var(--space-sm);
-  transition: background-color var(--motion-fast) var(--ease-standard);
+  /* 只做顏色回饋（primary／tertiary 換底色、secondary 換框色），不位移。 */
+  transition:
+    background-color var(--motion-fast) var(--ease-standard),
+    border-color var(--motion-fast) var(--ease-standard);
 }
 .button-primary {
   background: var(--accent-solid);

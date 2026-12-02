@@ -148,4 +148,12 @@ describe('clearCoverForFocus', () => {
       expect(scrolls).toEqual([]);
     }
   });
+
+  it('目標還在視窗上方時不讓開，不打斷正在平滑捲過去的 scrollToElement', () => {
+    // focus({ preventScroll: true }) 之後才平滑捲動：下一個 frame 目標仍在上方。
+    const { target, cover, scrolls, frames } = harness({ targetTop: -500 });
+    clearCoverForFocus(target, cover);
+    for (const frame of frames) frame();
+    expect(scrolls).toEqual([]);
+  });
 });

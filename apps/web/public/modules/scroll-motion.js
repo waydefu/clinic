@@ -44,10 +44,15 @@ export function scrollToElement(
   window.scrollTo({ top, behavior });
 }
 
-/** 聚焦後讓開 cover。瀏覽器自己的聚焦捲動在 focusin 之後才發生，等下一個 frame 再量。 */
+/**
+ * 聚焦後讓開 cover。瀏覽器自己的聚焦捲動在 focusin 之後才發生，等下一個 frame 再量。
+ * 目標上緣還在視窗上方，表示是 focus({ preventScroll }) 加上 scrollToElement 正在
+ * 平滑捲過去：不插手，到終點時 scrollToElement 已經讓開。
+ */
 export function clearCoverForFocus(target, cover) {
   window.requestAnimationFrame(() => {
     const overlap = coveredBy(target, cover);
-    if (overlap > 0) window.scrollBy({ top: -overlap, behavior: 'instant' });
+    if (overlap > 0 && target.getBoundingClientRect().top >= 0)
+      window.scrollBy({ top: -overlap, behavior: 'instant' });
   });
 }
