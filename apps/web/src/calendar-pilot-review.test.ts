@@ -86,6 +86,21 @@ describe('calendar review per-field comparison', () => {
     });
   });
 
+  it('compares the instants, so the same month and day a year apart is a difference', () => {
+    const [time] = compareRows({
+      ...base,
+      kind: 'update_appointment',
+      before: {
+        displayLabel: base.displayLabel,
+        startsAt: '2024-09-09T02:00:00.000Z',
+        endsAt: '2024-09-09T02:30:00.000Z'
+      }
+    });
+    // Same text on screen (no year), different instants.
+    expect(time?.clinic).toEqual(time?.google);
+    expect(time?.same).toBe(false);
+  });
+
   it('says plainly when one side has nothing to compare', () => {
     expect(compareRows({ ...base, kind: 'create_block' })[0]).toMatchObject({
       clinic: '診所沒有這筆',
@@ -137,8 +152,8 @@ describe('calendar review sync metrics', () => {
         '正常'
       )
     );
-    expect(metrics['上次同步']).toEqual(['9/4（週三）', '09:00']);
-    expect(metrics['下次同步']).toEqual(['9/4（週三）', '09:05']);
+    expect(metrics['上次同步（台北）']).toEqual(['9/4（週三）', '09:00']);
+    expect(metrics['下次同步（台北）']).toEqual(['9/4（週三）', '09:05']);
     expect(metrics['待審']).toBe('6');
   });
 
@@ -149,8 +164,8 @@ describe('calendar review sync metrics', () => {
         '待命'
       )
     );
-    expect(metrics['上次同步']).toBe('尚未同步');
-    expect(metrics['下次同步']).toBe('尚未排定');
+    expect(metrics['上次同步（台北）']).toBe('尚未同步');
+    expect(metrics['下次同步（台北）']).toBe('尚未排定');
   });
 });
 
@@ -171,6 +186,16 @@ describe('calendar review slot picker data', () => {
       days[0]?.slots.map((slot) => `${slot.period} ${slot.clock}`)
     ).toEqual(['上午 09:00', '下午 14:30', '晚上 18:00']);
     expect(days[1]?.slots[0]?.period).toBe('上午');
+  });
+});
+
+describe('calendar-pilot-review.js stays outside the HTML sinks', () => {
+  it('builds its DOM with textContent only', () => {
+    const source = readFileSync(
+      fileURLToPath(new URL('./calendar-pilot-review.js', import.meta.url)),
+      'utf8'
+    );
+    expect(source).not.toMatch(/innerHTML|outerHTML|insertAdjacentHTML/);
   });
 });
 
@@ -195,9 +220,11 @@ describe('calendar-pilot.css follows the shared design tokens', () => {
     expect(Object.values(debt).flat()).toEqual([]);
   });
 
-  it('never relies on bare vh, and the fixed result message clears the notch', () => {
+  it('never relies on bare vh, and the pinned status line clears the notch', () => {
     const pilot = read('../public/calendar-pilot.css');
-    expect(pilot).toMatch(/\.cp-sr-status \{[^}]*env\(safe-area-inset-top/);
+    expect(pilot).toMatch(
+      /\.cp-status-line\[data-tone\] \{[^}]*env\(safe-area-inset-top/
+    );
     const lines = pilot.split('\n');
     lines.forEach((line, index) => {
       if (/\d+vh\b/.test(line))

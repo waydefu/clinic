@@ -6,6 +6,9 @@
   min-height: 100dvh;
   background: var(--canvas);
   color: var(--ink);
+  /* 中文詞不在字中間斷開（候選類型、結束時間、日曆）；放不下時才強制換行。 */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 /* 權重要壓過 styles.css 的 input:not(...)：欄位 16px，iOS 聚焦才不會整頁放大。 */
 .calendar-pilot-root input:not([type='checkbox']):not([type='radio']),
@@ -47,8 +50,8 @@
   min-width: 0;
 }
 .cp-brand img {
-  width: 36px;
-  height: auto;
+  width: auto;
+  height: 36px;
   filter: var(--brand-mark-filter);
 }
 .cp-brand strong,
@@ -79,6 +82,7 @@
 }
 .cp-grid {
   display: grid;
+  align-items: start;
   grid-template-columns: repeat(12, minmax(0, 1fr));
   gap: var(--space-sm);
   margin-top: var(--space-sm);
@@ -153,12 +157,17 @@
   justify-content: space-between;
   gap: var(--space-xs);
 }
+.cp-row > *,
+.cp-list-tools > * {
+  min-width: 0;
+}
 .cp-row > div:first-child {
   flex: 1 1 16rem;
   min-width: 0;
 }
 .cp-actions {
   display: flex;
+  min-width: 0;
   flex-wrap: wrap;
   gap: var(--space-2xs);
 }
@@ -166,6 +175,8 @@
  * keep-all：短標籤整顆換行，不在字中間斷開。 */
 .cp-button {
   display: inline-flex;
+  min-width: 0;
+  max-width: 100%;
   align-items: center;
   justify-content: center;
   min-height: var(--control-height-md);
@@ -181,6 +192,18 @@
 }
 .cp-button:not(:disabled):hover {
   border-color: var(--forest);
+}
+/* 處理中：同卡其他決定按鈕停用並淡化（停用元件不受對比規範），卡片換底色。 */
+.cp-button[aria-disabled='true']:not([data-pending]) {
+  cursor: not-allowed;
+  opacity: 0.56;
+}
+.cp-list-item[aria-busy='true'] {
+  background: var(--surface-tint);
+  cursor: progress;
+}
+.cp-topbar .cp-button {
+  padding-block: 0;
 }
 .cp-button-primary {
   border-color: var(--accent-solid);
@@ -276,6 +299,11 @@
 .cp-row > .cp-alert {
   margin: 0;
 }
+.cp-alert[data-tone='success'] {
+  border-color: var(--line-strong);
+  background: var(--success-soft);
+  color: var(--forest-dark);
+}
 .cp-alert[data-tone='error'] {
   border-color: var(--danger-line);
   background: var(--danger-light);
@@ -291,6 +319,9 @@
 }
 .cp-event[data-status='pending'] {
   border-inline-start-color: var(--info-text);
+}
+.cp-event[data-candidate-type='busy'] {
+  border-inline-start-color: var(--neutral-text);
 }
 .cp-event[data-status='conflict'] {
   border-inline-start-color: var(--danger);
@@ -331,9 +362,6 @@
 .cp-filter select {
   flex: 1 1 auto;
   width: 100%;
-}
-.cp-filter-count {
-  margin: var(--space-2xs) 0 0;
 }
 /* 逐欄比對：每列一個欄位，診所與 Google 的值相鄰、各標來源；不同的欄位有
  * 「兩邊不同」字樣並加粗，不只靠顏色。 */
@@ -378,9 +406,9 @@
   border-radius: var(--radius-pill);
   color: var(--amber);
 }
-/* 日期、時間各自不斷開；只在片段之間換行。 */
+/* 日期、時間各自不斷開（keep-all），只在片段之間換行；放大文字放不下時才強制換行。 */
 .cp-when {
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .cp-validation {
   margin: var(--space-2xs) 0 0;
@@ -390,8 +418,15 @@
 .cp-inline-field {
   display: grid;
   flex-basis: 100%;
+  gap: var(--space-2xs);
+}
+.cp-inline-field label {
+  display: grid;
   gap: var(--space-3xs);
   font-weight: var(--weight-bold);
+}
+.cp-inline-field select {
+  width: 100%;
 }
 /* 手機上接近滿版：svh 不會被網址列收合騙到；內容可捲、標題列（含關閉）固定。 */
 .cp-dialog {
@@ -416,6 +451,8 @@
   padding: var(--space-md);
 }
 .cp-correction > .cp-row:first-child {
+  flex-wrap: nowrap;
+  align-items: flex-start;
   position: sticky;
   top: 0;
   z-index: 1;
@@ -423,6 +460,12 @@
   padding: var(--space-sm) var(--space-md);
   border-bottom: 1px solid var(--line);
   background: var(--surface);
+}
+.cp-correction > .cp-row:first-child > div:first-child {
+  flex: 1 1 0;
+}
+.cp-correction > .cp-row:first-child > .cp-button {
+  flex: none;
 }
 .cp-correction fieldset {
   margin: 0;
@@ -436,26 +479,43 @@
   font-size: var(--text-micro);
   font-weight: var(--weight-bold);
 }
-/* 結果訊息：固定在畫面上緣、不在拇指區，不會蓋住剛按的決定按鈕；左右留邊、
- * 避開瀏海。焦點落到它底下時，entry 會把頁面讓開。 */
-.cp-sr-status {
-  position: fixed;
-  inset: max(var(--space-xs), env(safe-area-inset-top, 0px)) 0 auto;
-  z-index: 8;
+/* 同步指標：手機上收成一行摘要（點開看時間），桌機預設展開。 */
+.cp-sync {
+  margin-top: var(--space-2xs);
+}
+.cp-sync > summary {
+  min-height: var(--control-height-md);
+  padding-block: var(--space-2xs);
+  color: var(--ink-muted);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-bold);
+  cursor: pointer;
+}
+/* 狀態列：預留一行（平時是篩選筆數），有結果時換成結果並黏在畫面上緣。它排在
+ * 篩選列之後，黏住時也不會蓋到登出或重新整理；兩種狀態的框與內距相同，換字
+ * 不會推動下面的清單。 */
+.cp-status-line {
   display: flex;
   align-items: center;
   gap: var(--space-2xs);
-  width: min(36rem, calc(100% - 2rem));
-  margin: 0 auto;
-  padding: var(--space-xs) var(--space-sm);
-  border: 1px solid var(--line-strong);
+  min-height: var(--control-height-md);
+  margin: var(--space-2xs) 0 0;
+  padding: var(--space-2xs);
+  border: 1px solid transparent;
   border-radius: var(--radius-md);
-  background: var(--surface);
-  color: var(--ink);
-  font-weight: var(--weight-bold);
-  box-shadow: var(--elevation-2);
+  color: var(--ink-muted);
 }
-.cp-sr-status::before {
+.cp-status-line[data-tone] {
+  position: sticky;
+  top: max(0px, env(safe-area-inset-top, 0px));
+  z-index: 2;
+  border-color: var(--line-strong);
+  background: var(--success-soft);
+  color: var(--forest-dark);
+  font-weight: var(--weight-bold);
+  box-shadow: var(--elevation-1);
+}
+.cp-status-line[data-tone]::before {
   content: '';
   flex: none;
   width: 0.5rem;
@@ -463,21 +523,28 @@
   border-radius: var(--radius-circle);
   background: var(--forest);
 }
-.cp-sr-status[data-tone='error'] {
+.cp-status-line[data-tone='error'] {
   border-color: var(--danger-line);
   background: var(--danger-light);
   color: var(--danger);
 }
-.cp-sr-status[data-tone='error']::before {
+.cp-status-line[data-tone='error']::before {
   background: var(--danger);
-}
-.cp-sr-status[hidden] {
-  display: none;
 }
 @media (max-width: 48rem) {
   .cp-shell {
     width: calc(100% - 1.5rem);
     padding-top: var(--space-2xs);
+  }
+  .cp-topbar {
+    padding: var(--space-2xs) var(--space-sm);
+  }
+  /* 標題與「不得輸入真實資料」同一列；第一張待審卡才進得了第一屏。 */
+  .cp-overview .cp-row > div:first-child {
+    flex: 0 1 auto;
+  }
+  .cp-overview .cp-row > .cp-alert {
+    padding: var(--space-3xs) var(--space-2xs);
   }
   .cp-card {
     padding: var(--space-sm);
@@ -508,6 +575,8 @@
   /* 單欄：12 欄的 11 個間距在放大文字時會比容器寬，撐出橫捲。 */
   .cp-grid {
     grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-xs);
+    margin-top: var(--space-xs);
   }
   .cp-card,
   .cp-two {

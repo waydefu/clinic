@@ -2,19 +2,30 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { createCandidateReview } from './calendar-pilot-actions.js';
 
-// A button stand-in: attributes, text and the card it sits in. No DOM needed.
-function fakeButton(label: string) {
-  const attributes = new Map<string, string>();
+// Button and card stand-ins: attributes, text and the card the buttons sit
+// in. No DOM needed.
+function fakeCard() {
+  const buttons: ReturnType<typeof fakeButton>[] = [];
   const card = {
     attributes: new Map<string, string>(),
+    buttons,
+    getAttribute(name: string) {
+      return this.attributes.get(name) ?? null;
+    },
     setAttribute(name: string, value: string) {
       this.attributes.set(name, value);
     },
     removeAttribute(name: string) {
       this.attributes.delete(name);
-    }
+    },
+    querySelectorAll: () => buttons
   };
-  return {
+  return card;
+}
+
+function fakeButton(label: string, card = fakeCard()) {
+  const attributes = new Map<string, string>();
+  const button = {
     card,
     textContent: label,
     disabled: false,
@@ -23,6 +34,8 @@ function fakeButton(label: string) {
     removeAttribute: (name: string) => attributes.delete(name),
     closest: () => card
   };
+  card.buttons.push(button);
+  return button;
 }
 
 const candidate = { candidateId: 'cand_synthetic_001', expectedVersion: 3 };
@@ -70,6 +83,34 @@ describe('createCandidateReview', () => {
     expect(deps.onDecided).toHaveBeenCalledWith(candidate, '已核准。', {});
     expect(button.textContent).toBe('新增忙碌時段');
     expect(button.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('locks the other decision on the same card until the first one finishes', async () => {
+    let finish: () => void = () => undefined;
+    const { deps, review } = setup({
+      request: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({});
+          })
+      )
+    });
+    const accept = fakeButton('採用 Google 的時間');
+    const keep = fakeButton('保留診所的時間', accept.card);
+    const pending = review(candidate, 'accept', {}, accept, wording);
+    await vi.waitFor(() => expect(deps.request).toHaveBeenCalledOnce());
+    expect(keep.getAttribute('aria-disabled')).toBe('true');
+    // The other button neither asks for confirmation nor sends anything.
+    await review(candidate, 'reject', {}, keep, {
+      ...wording,
+      confirm: { title: 't', detail: 'd', confirmLabel: 'c' }
+    });
+    expect(deps.confirmAction).not.toHaveBeenCalled();
+    expect(deps.request).toHaveBeenCalledOnce();
+    finish();
+    await pending;
+    expect(keep.getAttribute('aria-disabled')).toBeNull();
+    expect(accept.getAttribute('data-pending')).toBeNull();
   });
 
   it('sends nothing when the confirmation is declined', async () => {

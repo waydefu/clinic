@@ -1,5 +1,5 @@
 // 日曆審核頁的時間寫法、兩邊逐欄比對、同步指標與時段分組（CAL-UI-2）。
-// DOM 只用 createElement／textContent：innerHTML 只允許在受審的進入點。
+// DOM 只用 createElement／textContent：HTML 字串只允許在受審的進入點。
 
 const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei',
@@ -85,12 +85,19 @@ export function compareRows(candidate) {
     candidate.kind === 'release_block'
       ? 'Google 日曆上已刪除'
       : '時間無法判讀');
+  // 比時間本身，不比畫面字串：字串沒有年份，跨年同月日會被當成相同。
+  const sameTime = (left, right) =>
+    Date.parse(left.startsAt) === Date.parse(right.startsAt) &&
+    Date.parse(left.endsAt) === Date.parse(right.endsAt);
   const rows = [
     {
       field: '時間（台北）',
       clinic,
       google,
-      same: [clinic].flat().join('') === [google].flat().join('')
+      same:
+        Array.isArray(clinic) && Array.isArray(google)
+          ? sameTime(candidate.before, candidate)
+          : clinic === google
     }
   ];
   if (
@@ -157,18 +164,18 @@ export function syncMetrics(sync, healthLabel) {
     ['待審', String(sync.pendingCandidateCount)],
     ['衝突', String(sync.conflictCount)],
     [
-      '上次同步',
+      '上次同步（台北）',
       sync.lastSuccessfulSyncAt
         ? timeParts(sync.lastSuccessfulSyncAt)
         : '尚未同步'
     ],
     [
-      '下次同步',
+      '下次同步（台北）',
       sync.nextScheduledSyncAt
         ? timeParts(sync.nextScheduledSyncAt)
         : '尚未排定'
     ],
-    ['測試結束', timeParts(sync.expiresAt)]
+    ['測試結束（台北）', timeParts(sync.expiresAt)]
   ];
 }
 

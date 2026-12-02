@@ -3,18 +3,30 @@
 // 正在做什麼；任何失敗都放開同一顆按鈕，交給 onFailed 把錯誤留在該張卡片內。
 
 /**
- * 鎖住按鈕並換成處理中文字；回傳解鎖函式，已鎖住時回傳 undefined。
+ * 鎖住按鈕並換成處理中文字；同一張卡的其他決定按鈕一起鎖住，不能在處理中
+ * 再送出另一個決定。回傳解鎖函式，已鎖住（或同卡處理中）時回傳 undefined。
  */
 export function lockButton(button, pendingLabel) {
-  if (button.getAttribute('aria-disabled') === 'true') return undefined;
-  const label = button.textContent;
   const card = button.closest('li');
+  if (
+    button.getAttribute('aria-disabled') === 'true' ||
+    card?.getAttribute('aria-busy') === 'true'
+  )
+    return undefined;
+  const label = button.textContent;
+  const others = [...(card?.querySelectorAll('.cp-actions button') ?? [])]
+    .filter((other) => other !== button)
+    .filter((other) => other.getAttribute('aria-disabled') !== 'true');
   button.setAttribute('aria-disabled', 'true');
+  button.setAttribute('data-pending', '');
   button.textContent = pendingLabel;
+  for (const other of others) other.setAttribute('aria-disabled', 'true');
   card?.setAttribute('aria-busy', 'true');
   return () => {
     button.removeAttribute('aria-disabled');
+    button.removeAttribute('data-pending');
     button.textContent = label;
+    for (const other of others) other.removeAttribute('aria-disabled');
     card?.removeAttribute('aria-busy');
   };
 }
@@ -31,7 +43,12 @@ async function runAction({
   onDone,
   onFailed
 }) {
-  if (button.getAttribute('aria-disabled') === 'true') return;
+  // 同一張卡已有決定在處理中（或這顆已鎖住）：不再確認、不再送出。
+  if (
+    button.getAttribute('aria-disabled') === 'true' ||
+    button.closest('li')?.getAttribute('aria-busy') === 'true'
+  )
+    return;
   if (
     wording.confirm !== undefined &&
     !(await confirmAction(wording.confirm, button))
