@@ -1,63 +1,114 @@
-// CAL-PILOT 按鈕動作。按鈕本身就是單一進行中的鎖：處理中再按不會重送；任何失敗
-// 都放開同一顆按鈕並公告錯誤，不會讓控制項停在停用狀態。
+// CAL-PILOT 按鈕動作。按鈕本身就是單一進行中的鎖：處理中再按不會重送。用
+// aria-disabled 而不是 disabled，焦點才不會在送出時掉到 <body>。處理中按鈕寫出
+// 正在做什麼；任何失敗都放開同一顆按鈕，交給 onFailed 把錯誤留在該張卡片內。
 
-/** 候選變更的審核。成功才重新整理畫面；expectedVersion 原樣送出。 */
-export function createCandidateReview({
-  request,
-  announce,
-  renderApplication,
-  idempotency
-}) {
-  return async function reviewCandidate(candidate, action, extra, button) {
-    if (button.disabled) return;
-    button.disabled = true;
-    try {
-      await request(`/calendar/candidates/${candidate.candidateId}/${action}`, {
-        method: 'POST',
-        body: JSON.stringify({
-          idempotencyKey: idempotency(`candidate_${action}`),
-          expectedVersion: candidate.expectedVersion,
-          ...extra
-        })
-      });
-      announce('候選變更已處理；可用時段已重新檢查。');
-      await renderApplication();
-    } catch (error) {
-      announce(error.message, 'error');
-    } finally {
-      button.disabled = false;
-    }
+/**
+ * 鎖住按鈕並換成處理中文字；回傳解鎖函式，已鎖住時回傳 undefined。
+ */
+export function lockButton(button, pendingLabel) {
+  if (button.getAttribute('aria-disabled') === 'true') return undefined;
+  const label = button.textContent;
+  const card = button.closest('li');
+  button.setAttribute('aria-disabled', 'true');
+  button.textContent = pendingLabel;
+  card?.setAttribute('aria-busy', 'true');
+  return () => {
+    button.removeAttribute('aria-disabled');
+    button.textContent = label;
+    card?.removeAttribute('aria-busy');
   };
 }
 
-/** 取消合成預約。成功才重新整理畫面；version 原樣送出。 */
-export function createAppointmentCancel({
-  request,
-  announce,
-  renderApplication,
-  idempotency
+/**
+ * 送出一個不可分割的動作：wording.confirm 存在時先確認，確認後才鎖按鈕並送出。
+ * 成功交給 onDone(wording.done, response)，失敗交給 onFailed(error, button)。
+ */
+async function runAction({
+  button,
+  wording,
+  confirmAction,
+  send,
+  onDone,
+  onFailed
 }) {
-  return async function cancelAppointment(appointment, button) {
-    if (button.disabled) return;
-    button.disabled = true;
-    try {
-      await request(
-        `/calendar/synthetic-appointments/${appointment.appointmentId}/cancel`,
-        {
+  if (button.getAttribute('aria-disabled') === 'true') return;
+  if (
+    wording.confirm !== undefined &&
+    !(await confirmAction(wording.confirm, button))
+  )
+    return;
+  const release = lockButton(button, wording.pending);
+  if (release === undefined) return;
+  let response;
+  try {
+    response = await send();
+  } catch (error) {
+    release();
+    await onFailed(error, button);
+    return;
+  }
+  try {
+    await onDone(wording.done, response);
+  } finally {
+    release();
+  }
+}
+
+/** 候選變更的審核。expectedVersion 原樣送出。 */
+export function createCandidateReview({
+  request,
+  idempotency,
+  confirmAction,
+  onDecided,
+  onFailed
+}) {
+  return function reviewCandidate(candidate, action, extra, button, wording) {
+    return runAction({
+      button,
+      wording,
+      confirmAction,
+      send: () =>
+        request(`/calendar/candidates/${candidate.candidateId}/${action}`, {
           method: 'POST',
           body: JSON.stringify({
-            idempotencyKey: idempotency('cancel'),
-            expectedVersion: appointment.version
+            idempotencyKey: idempotency(`candidate_${action}`),
+            expectedVersion: candidate.expectedVersion,
+            ...extra
           })
-        }
-      );
-      announce('合成預約已取消，Google 刪除已排入同步。');
-      await renderApplication();
-    } catch (error) {
-      announce(error.message, 'error');
-    } finally {
-      button.disabled = false;
-    }
+        }),
+      onDone: (message, response) => onDecided(candidate, message, response),
+      onFailed: (error, control) => onFailed(candidate, error, control)
+    });
+  };
+}
+
+/** 取消合成預約。version 原樣送出。 */
+export function createAppointmentCancel({
+  request,
+  idempotency,
+  confirmAction,
+  onDone,
+  onFailed
+}) {
+  return function cancelAppointment(appointment, button, wording) {
+    return runAction({
+      button,
+      wording,
+      confirmAction,
+      send: () =>
+        request(
+          `/calendar/synthetic-appointments/${appointment.appointmentId}/cancel`,
+          {
+            method: 'POST',
+            body: JSON.stringify({
+              idempotencyKey: idempotency('cancel'),
+              expectedVersion: appointment.version
+            })
+          }
+        ),
+      onDone: (message) => onDone(message, button),
+      onFailed
+    });
   };
 }
 

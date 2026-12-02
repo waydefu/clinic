@@ -87,7 +87,7 @@ test.describe('legacy synthetic login flash', () => {
 
     await page.goto('/staff');
     await expect(
-      page.getByRole('heading', { name: 'Calendar 待確認變更' })
+      page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
     ).toHaveCount(0);
     await expect(
       page.getByRole('button', { name: '使用 Google 帳號登入' })

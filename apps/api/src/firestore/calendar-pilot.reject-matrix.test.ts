@@ -308,6 +308,38 @@ describe('CAL-PILOT candidate reject decision matrix (D-33)', () => {
     });
   });
 
+  describe('resolve is only for a Calendar conflict', () => {
+    it.each([
+      ['resolve_system', 'conflict'],
+      ['resolve_google', 'conflict'],
+      ['resolve_system', 'pending']
+    ] as const)(
+      'refuses %s on a %s update_appointment candidate and writes nothing',
+      async (action, status) => {
+        const { db, repository } = fixture({ candidate: { status } });
+        const before = db.snapshot();
+        await expect(
+          repository.reviewCandidate(command({ action }))
+        ).rejects.toBeInstanceOf(ConflictError);
+        expect(db.snapshot()).toEqual(before);
+        expect(db.writes).toEqual([]);
+      }
+    );
+
+    it('still queues the restore job when the system side wins a conflict', async () => {
+      const { db, repository } = fixture({
+        candidate: { kind: 'conflict', status: 'conflict' }
+      });
+      const response = await repository.reviewCandidate(
+        command({ action: 'resolve_system' })
+      );
+      expect(response.candidate.status).toBe('accepted');
+      expect(
+        Object.keys(db.collections['calendar_pilot_outbox'] ?? {})
+      ).toEqual([jobId('restore')]);
+    });
+  });
+
   describe('legal reject keeps the source of truth', () => {
     it('queues an ETag guarded restore of the linked appointment, the audit event and the status change in one transaction', async () => {
       const { db, repository } = fixture();

@@ -175,12 +175,24 @@ export class CalendarPilotApplicationService {
     });
   }
 
-  public resolveCandidate(
+  public async resolveCandidate(
     candidateId: string,
     command: ResolveCalendarCandidateRequest,
     authentication: AuthenticationContext
   ): Promise<ReviewCalendarCandidateResponse> {
     const role = requireRole(authentication, ['manager', 'front_desk']);
+    if (this.clinicReview !== undefined) {
+      const clinic = await this.clinicReview.tryResolve({
+        candidateId,
+        resolution: command.resolution,
+        command: {
+          expectedVersion: command.expectedVersion,
+          idempotencyKey: command.idempotencyKey
+        },
+        authentication
+      });
+      if (clinic !== undefined) return clinic;
+    }
     return this.repository.reviewCandidate({
       candidateId,
       action:
