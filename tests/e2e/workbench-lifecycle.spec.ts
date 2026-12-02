@@ -1246,6 +1246,14 @@ test.describe('E2b 確認框、選單與對話框', () => {
         );
       });
       expect(gap).toBeGreaterThanOrEqual(16);
+      // 展開時版面不跳、頁面不被撐出橫向捲動（#7、#2）。
+      expect(
+        await page.evaluate(
+          () =>
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth
+        )
+      ).toBeLessThanOrEqual(1);
       await page.keyboard.press('Escape');
       await expect(menu).not.toHaveAttribute('open');
       await expect(summary).toBeFocused();
@@ -1348,6 +1356,25 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await expect(
         page.locator('[data-appointment-card]').first()
       ).toContainText('預約成立');
+
+      // 刪除理由不預選；漏選時框內有中文說明與 aria-invalid，不關框（#6、#8）。
+      await menu.locator('summary').click();
+      await menu.locator('[data-appointment-action="delete"]').click();
+      const reason = dialog.locator('.confirm-dialog-reason select');
+      await expect(reason).toHaveValue('');
+      await dialog.locator('.button-danger').click();
+      await expect(dialog).toBeVisible();
+      await expect(reason).toHaveAttribute('aria-invalid', 'true');
+      await expect(
+        dialog.locator('.confirm-dialog-reason .field-error')
+      ).toHaveText('請選擇刪除理由。');
+      await reason.selectOption({ index: 1 });
+      await expect(reason).not.toHaveAttribute('aria-invalid');
+      await expect(
+        dialog.locator('.confirm-dialog-reason .field-error')
+      ).toBeHidden();
+      await dialog.locator('.button-secondary').click();
+      await expect(dialog).toBeHidden();
     });
 
     test(`建立預約後焦點在結果訊息、週切換鍵 44px、設定選單可收（${width}px）`, async ({
@@ -1360,7 +1387,14 @@ test.describe('E2b 確認框、選單與對話框', () => {
       const status = page.locator('#status');
       await expect(status).toBeFocused();
       await expect(status).toBeInViewport();
-      expect(await status.textContent()).toContain('\u00a0');
+      // 日期、星期、時間各自不斷行（#9）。
+      await expect(status.locator('.nowrap').first()).toHaveText(
+        /^\d{4}年\d{1,2}月\d{1,2}日$/
+      );
+      await expect(status.locator('.nowrap').first()).toHaveCSS(
+        'white-space',
+        'nowrap'
+      );
 
       // workbench-13：上一週／下一週至少 44×44。
       await openDisclosure(page, '#week-calendar-disclosure');
@@ -1415,6 +1449,95 @@ test.describe('E2b 確認框、選單與對話框', () => {
         (select) => (select as HTMLSelectElement).validity.valueMissing
       )
     ).toBe(true);
+    // 頁內的中文說明與 aria-invalid，不靠瀏覽器（可能是英文）的提示（#8）。
+    await expect(status).toHaveAttribute('aria-invalid', 'true');
+    await expect(status).toBeFocused();
+    await expect(form.locator('.field-error')).toHaveText('請選擇醫師指示。');
     expect(await decisions()).toBe(before);
+    await status.selectOption('required');
+    await expect(status).not.toHaveAttribute('aria-invalid');
+    await expect(form.locator('.field-error')).toHaveCount(0);
+  });
+
+  for (const width of [320, 390, 600]) {
+    test(`手機週檢視帶掛號別圖示、日期寫法一致；勾選項目 44px（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await login(page);
+      await createBooking(page);
+      // 錨定到被渲染的那一週（理由見 seedAppointmentCopies 的註解）。
+      await seedAppointmentCopies(page, 1);
+      await page.goto('/staff#appointments-section');
+      await showAllAppointments(page);
+      await openDisclosure(page, '#week-calendar-disclosure');
+      // #7：手機行程表的事件也有圖示，而且看得見。
+      const icon = page.locator('.wv-agenda .wv-event-icon').first();
+      await expect(icon).toBeVisible();
+      const iconBox = await icon.boundingBox();
+      expect(iconBox!.width).toBeGreaterThanOrEqual(12);
+      // #3：日期是「12月2日」「星期三」，不再是「02」「週三」。
+      await expect(page.locator('.wv-agenda-date b').first()).toHaveText(
+        /^\d{1,2}月\d{1,2}日$/
+      );
+      await expect(page.locator('.wv-agenda-date span').first()).toHaveText(
+        /^星期./
+      );
+      // #10：勾選項目的可點區域至少 44px。
+      for (const selector of [
+        '.batch-bar > label',
+        '#booking-items .tag-option'
+      ]) {
+        const target = page.locator(selector).first();
+        await target.evaluate((element) =>
+          element.closest('details')?.setAttribute('open', '')
+        );
+        const box = await target.boundingBox();
+        expect(box!.height, selector).toBeGreaterThanOrEqual(44);
+      }
+    });
+  }
+
+  test('320 寬、文字 200%：選單與刪除確認框都不撐出橫捲、按鈕不拆字（#1、#2）', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await page.evaluate(() => {
+      document.documentElement.style.fontSize = '200%';
+    });
+    const overflow = () =>
+      page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      );
+    // 批次列的按鈕不比列本身寬（先前溢出 12px）。
+    const bar = await page
+      .locator('#appointment-batch-bar')
+      .evaluate((element) => element.scrollWidth - element.clientWidth);
+    expect(bar).toBeLessThanOrEqual(1);
+    // 品牌名維持一行。
+    const brand = await page.locator('.brand strong').boundingBox();
+    expect(brand!.width).toBeGreaterThan(brand!.height);
+    // 展開選單不再把頁寬撐大（先前 417）。
+    const before = await overflow();
+    const menu = page.locator('[data-appointment-card] .action-menu').first();
+    await menu.locator('summary').click();
+    expect(await overflow()).toBeLessThanOrEqual(Math.max(before, 1));
+    await menu.locator('[data-appointment-action="delete"]').click();
+    const dialog = page.locator('dialog.confirm-dialog');
+    const frame = await dialog.boundingBox();
+    for (const button of await dialog
+      .locator('.confirm-dialog-actions .button')
+      .all()) {
+      const box = await button.boundingBox();
+      expect(box!.x + box!.width).toBeLessThanOrEqual(
+        frame!.x + frame!.width + 1
+      );
+      expect(box!.width).toBeGreaterThan(box!.height);
+    }
   });
 });

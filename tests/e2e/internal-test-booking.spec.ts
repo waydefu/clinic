@@ -2940,6 +2940,9 @@ test.describe('internal-test booking occupancy overlay', () => {
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     await card.locator('.action-menu summary').click();
     await card.locator('[data-appointment-action="delete"]').click();
+    await page
+      .locator('.confirm-dialog-reason select')
+      .selectOption('created_in_error');
     await page.locator('.confirm-dialog-actions .button-danger').click();
 
     await expect(page.locator('#status')).toContainText(
@@ -2971,7 +2974,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     ).toContainText('線上版由系統管理者設定');
     await expect(
       page.locator('#audit-section .section-description').first()
-    ).toContainText('伺服器稽核紀錄請洽系統管理者');
+    ).toContainText('稽核紀錄由伺服器保存');
   });
 
   test('online front desk never sees the delete action', async ({ page }) => {

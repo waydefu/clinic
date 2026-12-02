@@ -339,8 +339,10 @@ test.describe('手機 sticky #status 不蓋住焦點與下一個可點目標', (
         const sticky =
           getComputedStyle(document.querySelector('#status')!).position ===
           'sticky';
+        // 退到第一個控制項之前焦點會落在 <body>，那是離開頁面，不是被遮住。
         const overlaps =
           sticky &&
+          el !== document.body &&
           r.bottom > status.top &&
           r.top < status.bottom &&
           r.height > 0;

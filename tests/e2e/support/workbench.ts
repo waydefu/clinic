@@ -177,6 +177,8 @@ export async function showAllAppointments(page: Page): Promise<void> {
 
 /**
  * 把頁面時鐘撥到 `time`，再換一次狀態篩選、換回原值，讓清單用新的時間重畫。
+ * 注意：這會裝上 Playwright 的假時鐘，之後 `performance.getEntriesByType` 一律回
+ * 空陣列；要找打包後的模組網址，改看 `link[rel="modulepreload"]`。
  * 到診、未到還沒到時間時是 aria-disabled（VISIT-TRANSITION-TIMING-2026-12-02），
  * 工作臺每分鐘才重新判斷一次；不重畫的話 Playwright 會一直等那顆按鈕變成可按。
  */

@@ -968,7 +968,7 @@ test.describe('商務與驗收工作區', () => {
     );
 
     await page.getByLabel('患者代碼').nth(2).fill('patient_test_archived_001');
-    await page.getByLabel('法律保全', { exact: true }).selectOption('true');
+    await page.locator('select[name="hold"]').selectOption('true');
     await page.getByRole('button', { name: '更新法律保全' }).click();
     await expect(page.locator('#business-section')).toContainText(
       '法律保全已設定'
@@ -979,7 +979,7 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).toContainText(
       'legal hold 生效中'
     );
-    await page.getByLabel('法律保全', { exact: true }).selectOption('false');
+    await page.locator('select[name="hold"]').selectOption('false');
     await page.getByRole('button', { name: '更新法律保全' }).click();
     await page.getByLabel('我確認永久刪除此患者資料').check();
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
