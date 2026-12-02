@@ -1576,6 +1576,8 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       }
     });
     await page.goto('/staff?calendarPilot=1');
+    // Switch the mock only after the first read has finished.
+    await expect(card(page, 'A17 初診 止鼾')).toBeVisible();
     const refresh = page.getByRole('button', { name: '重新整理' });
     mode = 'offline';
     await refresh.click();

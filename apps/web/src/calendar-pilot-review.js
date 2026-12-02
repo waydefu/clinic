@@ -120,11 +120,16 @@ function textNode(tag, className, text) {
   return node;
 }
 
-/** 每段日期或時間一個不斷行的 span；一般文字原樣，放大字級時仍可換行。 */
+/**
+ * 每段日期或時間一個整塊的 span，塊與塊之間放 <wbr>（keep-all 下仍可在此換行）；
+ * 一般文字原樣，放大字級時仍可換行。
+ */
 export function whenSpans(value) {
-  return Array.isArray(value)
-    ? value.map((piece) => textNode('span', 'cp-when', piece))
-    : [value];
+  if (!Array.isArray(value)) return [value];
+  return value.flatMap((piece, index) => [
+    ...(index === 0 ? [] : [document.createElement('wbr')]),
+    textNode('span', 'cp-when', piece)
+  ]);
 }
 
 /** 把 compareRows 畫進 <dl>：不同的欄位有「兩邊不同」字樣，不只靠顏色。 */

@@ -136,6 +136,7 @@
 }
 .cp-list {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-xs);
   margin: var(--space-xs) 0 0;
   padding: 0;
@@ -143,6 +144,7 @@
 }
 .cp-list-item {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2xs);
   min-width: 0;
   padding: var(--space-xs);
@@ -232,6 +234,7 @@
 .cp-form label,
 .cp-correction > label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3xs);
   font-weight: var(--weight-bold);
 }
@@ -367,11 +370,13 @@
  * 「兩邊不同」字樣並加粗，不只靠顏色。 */
 .cp-diff {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2xs);
   margin: var(--space-2xs) 0 0;
 }
 .cp-diff-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-4xs);
 }
 .cp-diff dt {
@@ -400,14 +405,17 @@
 }
 .cp-changed {
   display: inline-block;
-  margin-inline-start: var(--space-3xs);
+  max-width: 100%;
   padding: 0 var(--space-2xs);
   border: 1px solid currentColor;
   border-radius: var(--radius-pill);
   color: var(--amber);
 }
-/* 日期、時間各自不斷開（keep-all），只在片段之間換行；放大文字放不下時才強制換行。 */
+/* 日期與時間各是一整塊：放不下就整塊換到下一行；只有比整行還寬時（放大文字）
+ * 才在塊內換行。 */
 .cp-when {
+  display: inline-block;
+  max-width: 100%;
   overflow-wrap: anywhere;
 }
 .cp-validation {
@@ -417,11 +425,13 @@
 }
 .cp-inline-field {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   flex-basis: 100%;
   gap: var(--space-2xs);
 }
 .cp-inline-field label {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-3xs);
   font-weight: var(--weight-bold);
 }
@@ -447,6 +457,7 @@
 }
 .cp-correction {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   gap: var(--space-sm);
   padding: var(--space-md);
 }

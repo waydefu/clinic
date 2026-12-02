@@ -1614,12 +1614,14 @@ async function renderApplication() {
     paintStatus();
     return;
   }
-  const line = previous.querySelector('[data-status-line]');
-  if (line !== null)
-    shell.querySelector('[data-status-line]')?.replaceWith(line);
   // 保留員工選好的候選類型，清單才不會在決定後突然變長、跳到別處。
   const filterValue = previous.querySelector('[data-candidate-filter]')?.value;
+  // 先換畫面再搬狀態列：從還在頁面上的舊畫面抽走它，上方內容會先少一行，
+  // Chromium 的捲動錨定就把整頁往上捲，決定後下一張卡跟著偏移。
+  const line = previous.querySelector('[data-status-line]');
   previous.replaceWith(shell);
+  if (line !== null)
+    shell.querySelector('[data-status-line]')?.replaceWith(line);
   const filter = shell.querySelector('[data-candidate-filter]');
   if (filter !== null && filterValue !== undefined && filterValue !== 'all') {
     filter.value = filterValue;
