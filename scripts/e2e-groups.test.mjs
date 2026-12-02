@@ -214,6 +214,18 @@ describe('critical workflow browser and retry policy', () => {
       const workflow = await readFile('.github/workflows/verify.yml', 'utf8');
       expect(workflow).toContain('node scripts/e2e-groups.mjs --browsers ');
       expect(workflow).toContain('playwright install --with-deps $browsers');
+      // Browser download timed out in CI; cache it without loosening the bound.
+      const step = workflow.split('\n      - name: ');
+      const install = step.find((x) =>
+        x.startsWith('Install Playwright browsers')
+      );
+      expect(install).toContain('timeout-minutes: 5');
+      expect(install).toContain('playwright install-deps $browsers');
+      const cache = step.find((x) => x.startsWith('Cache Playwright browsers'));
+      expect(cache).toMatch(/uses: actions\/cache@[0-9a-f]{40} /);
+      expect(cache).toContain('path: ~/.cache/ms-playwright');
+      expect(cache).toContain('steps.playwright.outputs.key');
+      expect(workflow).toContain('pnpm exec playwright --version');
     } finally {
       vi.unstubAllEnvs();
     }

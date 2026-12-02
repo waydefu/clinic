@@ -169,11 +169,32 @@ jobs:
         timeout-minutes: 1
         run: node scripts/prepare-ci-apt.mjs
 
+      # 瀏覽器二進位（~114 MB）每次重抓會因下載速度接近 0 而逾時；以確切的
+      # Playwright 版本＋瀏覽器清單為 key 快取 ~/.cache/ms-playwright。
+      # 命中時只裝系統相依（apt），未命中才完整下載。timeout 不放寬。
+      - name: Resolve Playwright browser cache key
+        id: playwright
+        run: |
+          browsers="$(node scripts/e2e-groups.mjs --browsers ${{ matrix.group }})"
+          version="$(pnpm exec playwright --version | awk '{print $2}')"
+          echo "key=playwright-${{ runner.os }}-${version}-$(echo $browsers | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+
+      - name: Cache Playwright browsers
+        id: playwright-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright.outputs.key }}
+
       - name: Install Playwright browsers and system dependencies
         timeout-minutes: 5
         run: |
           browsers="$(node scripts/e2e-groups.mjs --browsers ${{ matrix.group }})"
-          pnpm exec playwright install --with-deps $browsers
+          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
+            pnpm exec playwright install-deps $browsers
+          else
+            pnpm exec playwright install --with-deps $browsers
+          fi
 
       # playwright.config 的 webServer 會先 build（含 content-hash 的 dist）再
       # 以 WEB_ROOT=dist 啟動 server.mjs，因此 E2E 跑的是實際會部署的產物。
