@@ -428,6 +428,31 @@ new ResizeObserver(() =>
   )
 ).observe(elements.status);
 
+// shortcut: WebKit（含 iPhone Safari）的 focus() 不理會 scroll-padding-top，聚焦的欄位
+// 仍會落在黏住的結果訊息底下；手機上自己讓開（E2b 第五輪 B2）。M 統一捲動 helper 時
+// 併進去。等下一個 frame 才量：瀏覽器自己的聚焦捲動在 focusin 之後才發生。instant 不做
+// 動畫，所以也不必另外看 reduce motion。
+const FOCUS_CLEARANCE = 8; // 聚焦框外擴 3px＋3px，再留 2px
+function clearStatusForFocus(target) {
+  const status = elements.status;
+  if (
+    !mobileViewport.matches ||
+    status.textContent.trim() === '' ||
+    status.contains(target) ||
+    target.closest('dialog') !== null ||
+    !(status.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)
+  )
+    return;
+  window.requestAnimationFrame(() => {
+    if (getComputedStyle(status).position !== 'sticky') return;
+    const overlap =
+      status.getBoundingClientRect().bottom +
+      FOCUS_CLEARANCE -
+      target.getBoundingClientRect().top;
+    if (overlap > 0) window.scrollBy({ top: -overlap, behavior: 'instant' });
+  });
+}
+
 let inlineStatus;
 function message(text, tone = 'info', anchorId, retry) {
   setText(elements.status, text);
@@ -1309,6 +1334,7 @@ document.addEventListener('pointerdown', (event) => {
 });
 document.addEventListener('focusin', (event) => {
   closeMenus(event.target);
+  clearStatusForFocus(event.target);
   if (
     !elements['notification-popover'].hidden &&
     !elements['notification-popover'].contains(event.target) &&
@@ -2373,7 +2399,7 @@ elements['follow-up-list'].addEventListener(
     label?.classList.add('has-error');
     if (document.getElementById(id) === null) {
       const error = Object.assign(document.createElement('span'), {
-        className: 'field-error',
+        className: 'field-error field-error--icon',
         id
       });
       const icon = Object.assign(document.createElement('span'), {

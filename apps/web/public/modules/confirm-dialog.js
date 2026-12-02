@@ -45,7 +45,7 @@ function ensureDialog() {
   // select 的名稱（N-b）。
   // ⚠ 是 aria-hidden：描述只讀「請選擇…」（styles.css 不再補 ::before）。
   reasonError = document.createElement('span');
-  reasonError.className = 'field-error';
+  reasonError.className = 'field-error field-error--icon';
   reasonError.id = 'confirm-dialog-reason-error';
   reasonError.setAttribute('role', 'alert');
   const reasonErrorIcon = document.createElement('span');

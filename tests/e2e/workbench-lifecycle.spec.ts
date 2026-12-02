@@ -1489,16 +1489,36 @@ test.describe('E2b 確認框、選單與對話框', () => {
         'white-space',
         'nowrap'
       );
-      // 整句是一般行內排版：片段不是 flex 項目，彼此之間的空格還在，前半句不被擠成
-      // 一兩字一行，320／390 寬回到兩三行（E2b 第三輪 #1）。
+      // 整句是 #status 唯一的文字子元素（重試鈕另計）＝一個 flex 項目，片段在它裡面
+      // 行內排版：彼此之間的空格還在，前半句不被擠成一兩字一行，320／390 寬回到兩三行
+      // （E2b 第三輪 #1）。flex 項目的 computed display 一律是 block，所以不量 display；
+      // 行數用 Range 的行框依 top 去重計（第五輪 B1）。
       const sentence = status.locator('.nowrap').first().locator('..');
-      await expect(sentence).toHaveCSS('display', 'inline');
+      expect(
+        await status.evaluate(
+          (element) =>
+            [...element.children].filter((child) => !child.matches('button'))
+              .length
+        )
+      ).toBe(1);
+      expect(
+        await sentence.evaluate((element) => element.parentElement?.id ?? '')
+      ).toBe('status');
       await expect(sentence).toHaveText(
         /\d{4}年\d{1,2}月\d{1,2}日 星期. \d{1,2}:\d{2}/
       );
-      expect(
-        await sentence.evaluate((element) => element.getClientRects().length)
-      ).toBeLessThanOrEqual(3);
+      const lines = await sentence.evaluate((element) => {
+        const range = document.createRange();
+        range.selectNodeContents(element);
+        const tops = [...range.getClientRects()]
+          .map((rect) => rect.top)
+          .sort((a, b) => a - b);
+        return tops.filter(
+          (top, index) => index === 0 || top - tops[index - 1]! > 2
+        ).length;
+      });
+      expect(lines).toBeGreaterThanOrEqual(1);
+      expect(lines).toBeLessThanOrEqual(3);
       // 捲動與焦點定位讓出黏在頂端的訊息的實際高度（E2b 第三輪 #2）。
       await expect
         .poll(() =>
@@ -1619,6 +1639,54 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await expect(status).not.toHaveAttribute('aria-invalid');
       await expect(status).not.toHaveAttribute('aria-describedby');
       await expect(form.locator('.field-error')).toHaveCount(0);
+    });
+  }
+
+  for (const width of [390, 600]) {
+    test(`篩選列最多兩欄，下拉放得下最長的選項文字（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await login(page);
+      await page.goto('/staff#appointments-section');
+      await page.locator('#appointment-status-filter').selectOption('today');
+      await page.locator('#appointment-kind-filter').selectOption('all');
+      // E2b 第五輪 N-1：auto-fit 曾在 600–768 排成四、五欄，下拉只剩 1/4 寬、
+      // 選項文字被裁掉。兩個下拉並排在同一列，各自放得下目前選項的文字＋箭頭。
+      const selects = await page
+        .locator('#appointment-filters select')
+        .evaluateAll((elements) =>
+          elements.map((element) => {
+            const select = element as HTMLSelectElement;
+            const style = getComputedStyle(select);
+            const probe = document.createElement('span');
+            probe.style.fontFamily = style.fontFamily;
+            probe.style.fontSize = style.fontSize;
+            probe.style.fontWeight = style.fontWeight;
+            probe.style.letterSpacing = style.letterSpacing;
+            probe.style.whiteSpace = 'pre';
+            probe.textContent = select.selectedOptions[0]?.textContent ?? '';
+            document.body.append(probe);
+            const text = probe.getBoundingClientRect().width;
+            probe.remove();
+            return {
+              id: select.id,
+              top: select.getBoundingClientRect().top,
+              text,
+              room:
+                select.clientWidth -
+                parseFloat(style.paddingLeft) -
+                parseFloat(style.paddingRight)
+            };
+          })
+        );
+      expect(selects).toHaveLength(2);
+      expect(Math.abs(selects[0]!.top - selects[1]!.top)).toBeLessThanOrEqual(
+        1
+      );
+      // 箭頭約 16px。
+      for (const select of selects)
+        expect(select.room, select.id).toBeGreaterThanOrEqual(select.text + 16);
     });
   }
 
@@ -1778,7 +1846,9 @@ test.describe('E2b 確認框、選單與對話框', () => {
       const form = page
         .locator('#follow-up-list [data-follow-up-form]')
         .first();
-      // E2b 第三輪 #2：個管師、自填備註先捲到訊息底下，再聚焦，欄位要露出來。
+      // E2b 第三輪 #2：個管師、自填備註先捲到訊息底下，再聚焦，欄位要露出來，
+      // 連聚焦框（外擴 6px）也不被蓋住。WebKit 的 focus() 不理會 scroll-padding，
+      // 靠工作臺自己的 focusin 讓開（第五輪 B2），所以兩個引擎都要過。
       for (const field of [
         form.locator('select[name="managerId"]'),
         form.locator('input[name="noteText"]')
@@ -1801,7 +1871,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
             });
             return covered;
           })
-          .toBeLessThanOrEqual(0);
+          .toBeLessThanOrEqual(-6);
       }
     });
   }

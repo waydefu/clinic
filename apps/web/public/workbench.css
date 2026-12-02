@@ -1108,12 +1108,16 @@ details[open] > summary .workflow-summary-chevron {
     grid-template-columns: 1fr;
   }
   /* 手機上三個篩選各佔一整列會吃掉整個畫面：改 2 欄格線，
-     奇數個時最後一個跨滿（單一篩選的 filter-bar 也適用）。放大文字時一欄放不下
-     7rem 就改一欄一個，選項文字不被裁掉（E2b 第四輪 #1）。 */
+     奇數個時最後一個跨滿（單一篩選的 filter-bar 也適用）。每欄至少 40% 寬，所以
+     最多兩欄（600–768 寬不會排成四、五欄，第五輪 N-1）；放大文字時一欄放不下 7rem
+     就改一欄一個，選項文字不被裁掉（第四輪 #1）。 */
   .filter-bar {
     display: grid;
     gap: var(--space-xs);
-    grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr));
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(7rem, 40%)), 1fr)
+    );
   }
   .filter-bar label:last-child:nth-child(odd) {
     grid-column: 1 / -1;
@@ -1382,8 +1386,9 @@ details[open] > summary .workflow-summary-chevron {
 select {
   overflow: hidden;
 }
-/* 圖示已寫在標記裡（aria-hidden）就不再補：::before 的字會被讀進錯誤描述（第四輪 #5）。 */
-.field-error:has(> [aria-hidden='true'])::before {
+/* 圖示已寫在標記裡（aria-hidden）就不再補：::before 的字會被讀進錯誤描述（第四輪 #5）。
+   用修飾 class，不靠 :has()——不支援的瀏覽器會出現兩個 ⚠（第五輪 N-2）。 */
+.field-error--icon::before {
   content: none;
 }
 /* 漏填時頁內的中文說明（#8）。放在 label 外、以 aria-describedby 連到欄位，
