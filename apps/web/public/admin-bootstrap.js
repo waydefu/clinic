@@ -225,7 +225,7 @@ function logoutRecoveryView() {
   elements['login-view'].insertAdjacentHTML(
     'afterend',
     assertRenderable(
-      '<main class="login-view" aria-label="登出未完成"><div class="login-card"><h1>登出未完成</h1><p class="login-lead" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary" type="button">重試登出</button></div></main>'
+      '<main class="login-view" aria-labelledby="logout-recovery-heading"><div class="login-card"><h1 id="logout-recovery-heading">登出未完成</h1><p class="login-lead" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary" type="button">重試登出</button></div></main>'
     )
   );
   logoutRecovery = elements['login-view'].nextElementSibling;
@@ -257,12 +257,18 @@ function runCalendarPilotLogout(control) {
     },
     failureMessage: (failure) => {
       logoutPending = false;
-      // 登出鎖住時工作臺已隱藏，焦點移到重試入口；入口的提示固定是中文，
       // 不放瀏覽器的英文原文（例如模組載入失敗）。
-      logoutRecovery?.querySelector('button').focus();
-      return failure.code === 'CALENDAR_PILOT_LOGOUT_INCOMPLETE'
-        ? failure.message
-        : '登出功能目前無法載入，請稍後再試。';
+      const text =
+        failure.code === 'CALENDAR_PILOT_LOGOUT_INCOMPLETE'
+          ? failure.message
+          : '登出功能目前無法載入，請稍後再試。';
+      // 登出鎖住時工作臺（含 #status）整個隱藏：原因寫進看得到的重試入口
+      // role=alert 才會顯示與播報，焦點也移過去（S-1）。
+      if (logoutRecovery?.hidden === false) {
+        logoutRecovery.querySelector('p').textContent = text;
+        logoutRecovery.querySelector('button').focus();
+      }
+      return text;
     }
   });
 }
@@ -1197,7 +1203,15 @@ async function updateDraft(
     control,
     pendingLabel: '儲存中…',
     anchorId,
-    action: () => post('/schedule/draft', draft),
+    // 一併送畫面草稿所根據的已發布版本：背景重讀看到的新版本可能還沒套用到
+    // 畫面（N-d）。有未發布變更時沿用草稿原本的根據，否則就是畫面上的已發布版本。
+    action: () =>
+      post('/schedule/draft', {
+        draft,
+        baseVersion: state.scheduleMeta.draftDirty
+          ? state.scheduleMeta.draftBaseVersion
+          : state.scheduleMeta.publishedVersion
+      }),
     onSuccess: () => message(text, 'success', anchorId),
     failureMessage: (error) => `${failurePrefix}：${error.message}`
   });

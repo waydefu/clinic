@@ -2034,10 +2034,16 @@ describe('online schedule draft against the published schedule', () => {
     expect(later.scheduleDraft).toEqual(p2);
     expect(later.scheduleMeta.draftDirty).toBe(false);
     expect(later.scheduleMeta.draftConflict).toBe('已改為其他主管發布的新版');
-    // 衝突只提示一次；之後的草稿以 P2 為準。
+    // 提示留到這個分頁下一次動草稿為止，不會被下一次背景重讀洗掉；草稿以 P2 為準。
     const again: any = await transport('/state');
     expect(again.scheduleDraft).toEqual(p2);
-    expect(again.scheduleMeta.draftConflict).toBeUndefined();
+    expect(again.scheduleMeta.draftConflict).toBe('已改為其他主管發布的新版');
+    const edited: any = await transport(
+      '/schedule/draft',
+      post(withException('2030-01-30'))
+    );
+    expect(edited.scheduleMeta).not.toHaveProperty('draftConflict');
+    expect(edited.scheduleMeta.draftDirty).toBe(true);
   });
 
   it('rejects saving a draft based on a version another manager has replaced', async () => {
@@ -2205,6 +2211,141 @@ describe('online schedule draft against the published schedule', () => {
       )
     ).rejects.toBeDefined();
     expect(publishBodies.map((body) => body.expectedVersion)).toEqual([3, 3]);
+  });
+
+  // 多個分頁共用同一份 localStorage 草稿，但各自記得自己畫面上的草稿。假伺服器
+  // 依 expectedVersion 做樂觀鎖：版本不符就 409。
+  function twoTabs(initial: unknown) {
+    const memory = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => memory.set(key, value),
+      removeItem: (key: string) => memory.delete(key)
+    });
+    const state: any = initialState();
+    state.workspace.authenticated = true;
+    const local = vi.fn((path: string, options: any = {}) =>
+      Promise.resolve(
+        path === '/state'
+          ? structuredClone(state)
+          : editDraft(
+              state,
+              path,
+              options.body === undefined ? {} : JSON.parse(options.body),
+              (value: any) => structuredClone(value)
+            )
+      )
+    );
+    const server = { version: 1, schedule: initial, sent: [] as unknown[] };
+    const current = () => ({
+      publishedVersion: server.version,
+      publishedAt: '2030-01-01T00:00:00.000Z',
+      schedule: server.schedule
+    });
+    const fetchImpl = vi.fn((url: string, init: any = {}) => {
+      if (url === '/v1/schedule/publish') {
+        const sent = JSON.parse(init.body);
+        server.sent.push(sent.expectedVersion);
+        if (sent.expectedVersion !== server.version)
+          return Promise.resolve({
+            ok: false,
+            status: 409,
+            json: () => Promise.resolve({ error: { code: 'CONFLICT' } })
+          });
+        server.version += 1;
+        server.schedule = sent.schedule;
+      }
+      const json =
+        url === '/v1/slots'
+          ? { slots: [] }
+          : url.startsWith('/v1/schedule')
+            ? current()
+            : { appointments: [] };
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(json) });
+    });
+    const tab = () =>
+      createInternalTestBookingTransport({
+        local,
+        toError: httpTransportError,
+        fetchImpl
+      });
+    return { server, tabA: tab(), tabB: tab() };
+  }
+
+  // B-1：A 畫面上的 D_A 根據 v1；別處發布 v2 後，B 在 v2 上存了 D_B（共用草稿
+  // 的根據版本變成 2）。A 按發布時不可借用 D_B 的根據版本，把 D_A 蓋過 v2。
+  it("does not publish this tab's stale draft under another tab's base version", async () => {
+    const p1 = initialState().schedule;
+    const { server, tabA, tabB } = twoTabs(p1);
+    await tabA('/state');
+    const screenA: any = await tabA(
+      '/schedule/draft',
+      post(withException('2030-01-02'))
+    );
+    const p2 = withException('2030-01-16');
+    server.version = 2;
+    server.schedule = p2;
+    await tabB('/state');
+    await tabB('/schedule/draft', post(withException('2030-01-23')));
+
+    await expect(
+      tabA(
+        '/schedule/publish',
+        post({
+          expectedVersion: screenA.scheduleMeta.publishedVersion,
+          schedule: screenA.scheduleDraft
+        })
+      )
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    expect(server.sent).toEqual([1]);
+    expect(server.version).toBe(2);
+    expect(server.schedule).toEqual(p2);
+  });
+
+  // B-1 後段：A 的發布成功後，共用草稿若是 B 存的（根據 v1），不可被記成根據
+  // A 剛發布的版本；B 要看到衝突，而不是把 D_B 當成可直接發布的草稿。
+  it("does not rebase another tab's draft onto this tab's publish", async () => {
+    const p1 = initialState().schedule;
+    const { server, tabA, tabB } = twoTabs(p1);
+    await tabA('/state');
+    await tabB('/state');
+    const screenA: any = await tabA(
+      '/schedule/draft',
+      post(withException('2030-01-02'))
+    );
+    await tabB('/schedule/draft', post(withException('2030-01-23')));
+    await tabA(
+      '/schedule/publish',
+      post({ expectedVersion: 1, schedule: screenA.scheduleDraft })
+    );
+    expect(server.version).toBe(2);
+
+    const seenB: any = await tabB('/state');
+    expect(seenB.scheduleMeta.draftConflict).toBeTruthy();
+    expect(seenB.scheduleDraft).toEqual(screenA.scheduleDraft);
+    expect(seenB.scheduleMeta.draftDirty).toBe(false);
+  });
+
+  // N-d：背景重讀已看到 v2，但畫面因編輯中延後套用，仍停在 v1。存草稿時要記
+  // 畫面草稿所根據的 v1（工作臺會一併送來），不可記成背景看到的 v2。
+  it('records the base version the screen sent, not a newer background read', async () => {
+    const p1 = initialState().schedule;
+    const { server, tabA } = twoTabs(p1);
+    await tabA('/state');
+    const p2 = withException('2030-01-16');
+    server.version = 2;
+    server.schedule = p2;
+    await tabA('/state');
+
+    await expect(
+      tabA(
+        '/schedule/draft',
+        post({ draft: withException('2030-01-02'), baseVersion: 1 })
+      )
+    ).rejects.toMatchObject({ code: 'CONFLICT' });
+    const after: any = await tabA('/state');
+    expect(after.scheduleDraft).toEqual(p2);
+    expect(after.scheduleMeta.draftDirty).toBe(false);
   });
 });
 

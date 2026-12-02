@@ -904,6 +904,10 @@ export function createInternalTestBookingTransport({
   // 這個分頁最後看到的已發布版本；存草稿時記成草稿的根據（draftBaseVersion）。
   let seenPublishedVersion;
   let publishing = 0;
+  // 這個分頁最後存的草稿。共用的本機草稿若不是它，就是別的分頁存的（B-1）。
+  let ownDraft;
+  // 衝突提示留到這個分頁下一次存草稿、捨棄或發布為止，不被背景重讀洗掉。
+  let conflictNotice;
   const v1 = async (mapped, onResponse, context = returnContext()) => {
     const isPublic = publicBookingLocation();
     const session = returnSessionForRequest(mapped, context);
@@ -932,15 +936,22 @@ export function createInternalTestBookingTransport({
     if (isReturnLookup || isNewIntake) clearInternalTestReturnSession();
     const context = returnContext();
     const lookupGeneration = context.generation;
+    if (isPost && /^\/schedule\/(?:draft|discard|publish)$/.test(path))
+      conflictNotice = undefined;
     // 送出草稿所根據的已發布版本，而不是畫面最後看到的版本：別人已發布新版時
-    // 讓伺服器擋下，不可用新版本號送出舊草稿（SF-B）。
+    // 讓伺服器擋下，不可用新版本號送出舊草稿（SF-B）。本機草稿與其他分頁共用，
+    // 它的根據版本可能屬於別的分頁的草稿，所以只能把版本往舊的方向收，不可
+    // 拿來放行這個分頁畫面上的草稿（B-1）。
     if (isPost && path === '/schedule/publish') {
       const meta = (await local('/state'))?.scheduleMeta;
       if (
         meta?.draftEdited === true &&
         typeof meta.draftBaseVersion === 'number'
       )
-        body.expectedVersion = meta.draftBaseVersion;
+        body.expectedVersion = Math.min(
+          body.expectedVersion ?? Infinity,
+          meta.draftBaseVersion
+        );
     }
     const mapped = mapInternalTestBookingRequest(
       path,
@@ -960,20 +971,24 @@ export function createInternalTestBookingTransport({
           code: 'SERVICE_UNAVAILABLE'
         });
       }
-      const localResult = await local(
-        path,
-        isPost &&
-          path === '/schedule/draft' &&
-          seenPublishedVersion !== undefined
-          ? {
-              ...options,
-              body: JSON.stringify({
-                draft: body,
-                baseVersion: seenPublishedVersion
-              })
-            }
-          : options
-      );
+      let localOptions = options;
+      if (isPost && path === '/schedule/draft') {
+        // 工作臺會一併送畫面草稿所根據的版本；背景重讀可能已看到更新的版本、
+        // 畫面卻因編輯中延後套用，兩者取較舊的（N-d）。
+        ownDraft = body.draft ?? body;
+        const baseVersion = Math.min(
+          body.baseVersion ?? Infinity,
+          seenPublishedVersion ?? Infinity
+        );
+        localOptions = {
+          ...options,
+          body: JSON.stringify({
+            draft: ownDraft,
+            ...(baseVersion === Infinity ? {} : { baseVersion })
+          })
+        };
+      }
+      const localResult = await local(path, localOptions);
       const overlay =
         (path === '/state' &&
           String(options.method ?? 'GET').toUpperCase() === 'GET') ||
@@ -1037,6 +1052,7 @@ export function createInternalTestBookingTransport({
         await local('/schedule/discard', { method: 'POST' }).catch(
           () => undefined
         );
+        conflictNotice = withSchedule.scheduleMeta.draftConflict;
         if (isPost && path === '/schedule/draft')
           throw toError({
             status: 409,
@@ -1044,7 +1060,11 @@ export function createInternalTestBookingTransport({
             message:
               '營業時間已被其他主管發布新版本，草稿已改為最新版本，請重新編輯。'
           });
-      }
+      } else if (
+        conflictNotice !== undefined &&
+        withSchedule.scheduleMeta?.draftDirty === false
+      )
+        withSchedule.scheduleMeta.draftConflict = conflictNotice;
       // 員工清單隨預約帶回患者全名與手機（STAFF-LIST-PATIENT-DISPLAY-2026-11-23）。
       const listedPatients = new Map();
       for (const item of listed.appointments) {
@@ -1176,14 +1196,18 @@ export function createInternalTestBookingTransport({
     if (path === '/schedule/publish' && payload !== undefined) {
       // 已發布：清掉本機草稿的「編輯過」旗標，之後的 /state 才會以伺服器版本為
       // 草稿，晶片也回到「一致」（web-workbench-3-2）。清不掉只是晶片多亮一次。
-      // 只有本機草稿仍是剛發布的那份才清掉；發布途中又存的草稿（SF-1）要保留，
-      // 並改記成以這次發布的版本為根據。
+      // 只有本機草稿仍是剛發布的那份才清掉；這個分頁在發布途中又存的草稿
+      // （SF-1）要保留，並改記成以這次發布的版本為根據。別的分頁存的草稿維持
+      // 原本的根據版本，讓那個分頁看到衝突（B-1）。
       seenPublishedVersion = payload.publishedVersion;
       try {
         const current = await local('/state');
         if (schedulesEqual(current?.scheduleDraft, body.schedule))
           await local('/schedule/discard', { method: 'POST' });
-        else if (current?.scheduleMeta?.draftEdited === true)
+        else if (
+          current?.scheduleMeta?.draftEdited === true &&
+          schedulesEqual(current.scheduleDraft, ownDraft)
+        )
           await local('/schedule/draft', {
             method: 'POST',
             body: JSON.stringify({

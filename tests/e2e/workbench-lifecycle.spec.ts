@@ -1099,6 +1099,7 @@ test.describe('C1 線上登出', () => {
     page.getByRole('button', { name: '使用 Google 帳號登入' });
 
   for (const viewport of [
+    { width: 320, height: 640 },
     { width: 390, height: 664 },
     { width: 1280, height: 800 }
   ]) {
@@ -1133,6 +1134,16 @@ test.describe('C1 線上登出', () => {
       await expect(recovery).toBeVisible();
       await expect(googleLogin(page)).toHaveCount(0);
 
+      // 重試仍失敗：原因要出現在看得到、會播報的入口 alert，不是被隱藏的 #status。
+      await recovery.getByRole('button', { name: '重試登出' }).click();
+      await expect(recovery.getByRole('alert')).toBeVisible();
+      await expect(recovery.getByRole('alert')).toContainText(
+        '登出還沒完成，請按重試登出'
+      );
+      await expect(
+        recovery.getByRole('button', { name: '重試登出' })
+      ).toBeFocused();
+
       server.deleteStatus = 200;
       await recovery.getByRole('button', { name: '重試登出' }).click();
       await expect(googleLogin(page)).toBeVisible();
@@ -1153,15 +1164,12 @@ test.describe('C1 線上登出', () => {
         route.abort()
       );
       await recovery.getByRole('button', { name: '重試登出' }).click();
-      // 入口的 role=alert 維持中文提示，狀態列也是中文，不出現瀏覽器英文原文。
+      // 鎖住時 #status 在隱藏的工作臺裡；原因要寫進看得到的入口 alert，
+      // 而且是中文，不是瀏覽器的英文原文（S-1）。
       const alert = recovery.getByRole('alert');
-      await expect(page.locator('#status')).toContainText(
-        '登出功能目前無法載入，請稍後再試。'
-      );
-      await expect(page.locator('#status')).not.toContainText(/[A-Za-z]{4,}/);
-      await expect(alert).toHaveText(
-        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。'
-      );
+      await expect(alert).toBeVisible();
+      await expect(alert).toHaveText('登出功能目前無法載入，請稍後再試。');
+      await expect(alert).not.toContainText(/[A-Za-z]{4,}/);
       await expect(
         recovery.getByRole('button', { name: '重試登出' })
       ).toBeFocused();
