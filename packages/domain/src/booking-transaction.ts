@@ -15,6 +15,7 @@ import {
 } from './audit.js';
 import { calendarEventIdForAppointment } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
+import { outboxJobId } from './outbox.js';
 import {
   assertIdempotencyContext,
   planIdempotencyRecord,
@@ -365,7 +366,9 @@ export function planBooking(
     // The Calendar projection is only ever an intent recorded in the same
     // transaction. The worker performs the external effect afterwards.
     outboxJob: {
-      id: `outbox_${request.appointmentId}_confirmed_${request.idempotency.recordId}`,
+      id: outboxJobId(
+        `outbox_${request.appointmentId}_confirmed_${request.idempotency.recordId}`
+      ),
       type: 'calendar_projection_requested',
       appointmentId: request.appointmentId,
       correlationId: request.audit.correlationId,

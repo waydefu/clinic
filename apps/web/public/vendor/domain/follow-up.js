@@ -2,6 +2,7 @@ import { OPEN_STATUSES } from './appointment-rules.js';
 import { planAuditEvent } from './audit.js';
 import { calendarEventIdForFollowUp } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
+import { outboxJobId } from './outbox.js';
 import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
 import { followUpGridTimes, isValidLocalDate } from './schedule.js';
 import { assertUtcTimestamp } from './timestamp.js';
@@ -104,7 +105,7 @@ export function taipeiInstant(date, time) {
  * stable event id for the source visit. Every occurrence has its own job id. */
 export function planFollowUpProjection(input) {
     return {
-        id: `outbox_followup_${input.sourceAppointmentId}_${input.occurrence}`,
+        id: outboxJobId(`outbox_followup_${input.sourceAppointmentId}_${input.occurrence}`),
         type: 'calendar_projection_requested',
         appointmentId: input.sourceAppointmentId,
         followUpSourceId: input.sourceAppointmentId,

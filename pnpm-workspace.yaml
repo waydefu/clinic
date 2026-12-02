@@ -37,7 +37,14 @@ overrides:
   # <2.8.0 unbounded baggage memory; firebase-tools > @google-cloud/pubsub (dev-only). Pub/Sub 5.3.1 imports only the v2 W3CTraceContextPropagator; exact first patched version.
   '@opentelemetry/core': '2.8.0'
   # <=7.5.20 archive member selection stack overflow; firebase-tools and node-gyp.
-  tar@^7: '7.5.22'
+  # 2026-12-02: GHSA-ph3c-p786-j4rp, GHSA-72fp-85cc-g945 and the rest of the
+  # 7.x batch are only fixed in 8.x (ESM-only, Node >=22; repo pins Node 24,
+  # which supports require(esm)). Dev-only: firebase-tools uses tar only for
+  # App Hosting deploy archives; node-gyp for native rebuilds. 8.0.4 was
+  # published 2026-11-30, past the 24-hour maturity window.
+  tar@^7: '8.0.4'
+  # 2026-12-02: GHSA-37g9-w4hg-h9qr (dev-only ws <8.23.0); same-major patch.
+  ws@^8: '8.23.0'
   # GHSA-6qxp-vccf-f47h: bind OAuth credentials to their authorization issuer.
   # GHSA-22jm-h49p-29qw / GHSA-46jr-4wx8-v453: bind experimental tasks to
   # their session and bound validation memory. First shared patched floor 1.32.0.
@@ -103,8 +110,18 @@ overrides:
   cross-spawn@^7: '7.1.2'
   # GHSA-3g3m-2fjr-6pw4 / GHSA-g3hv-75wg-m249 / GHSA-qxr8-q827-836c: patch
   # only the gaxios/google-gax > rimraf branch, without upgrading either SDK.
-  # glob 14.0.6 requires minimatch ^11.0.5; both predate the maturity window.
+  # glob 14.0.6 requires minimatch ^11.0.5. 2026-12-02: GHSA-c859-jr93-m5j4 /
+  # GHSA-hqmv-qgp3-jx75 / GHSA-cf2h-pxjq-68xw affect minimatch <=11.0.7;
+  # 11.0.8 (2026-11-11) is the first shared patched release.
   'rimraf@5.0.10>glob': '14.0.6'
-  'glob@14.0.6>minimatch': '11.0.5'
+  'glob@14.0.6>minimatch': '11.0.8'
   # The new minimatch branch must not inherit the older global ^5 pin.
-  'minimatch@11.0.5>brace-expansion': '5.0.12'
+  'minimatch@11.0.8>brace-expansion': '5.0.12'
+  # 2026-12-02: GHSA-v36f-rjg3-3v46 (critical) / GHSA-c4gv-fww2-jp3r /
+  # GHSA-9g4r-f5gq-qjrr / GHSA-7487-9gcw-9w8w / GHSA-v674-7268-hvqh;
+  # firebase-admin > @firebase/database > faye-websocket (>=0.5.1).
+  # 0.8.1 (2026-11-26) is the first patched release for all five.
+  websocket-driver: '0.8.1'
+  # 2026-12-02: GHSA-7cfw-w2rf-f3jc; firebase-admin > @google-cloud/storage.
+  # Same-major patch, published 2026-11-13.
+  fast-xml-parser@^5: '5.12.1'
