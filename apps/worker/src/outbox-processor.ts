@@ -2,6 +2,7 @@ import {
   assertOutboxTraceContext,
   assertUtcTimestamp,
   calendarEventIdForFollowUp,
+  DELETE_PROJECTED_STATUSES,
   fullJitterBackoffMilliseconds,
   followUpActivePointerId,
   isDue,
@@ -112,8 +113,8 @@ const UPSERT_PROJECTION_STATUSES = new Set([
 ]);
 
 const CANCEL_PROJECTION_STATUSES = new Set([
-  'cancelled',
-  'no_show',
+  // Shared with the inbound planner, which skips these deletes as our own.
+  ...DELETE_PROJECTED_STATUSES,
   'deleted',
   'follow_up_not_required',
   // 正式回診預約已建立時，先前的「尚待安排」提醒必須刪掉。
