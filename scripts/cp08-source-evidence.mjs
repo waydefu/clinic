@@ -165,13 +165,15 @@ function checkVerify(verification, sha, nowUtc, issues) {
 function checkContainers(containers, verify, sha, nowUtc, issues) {
   const run = containers?.run;
   checkRun(run, 'Container source verification', issues);
+  // main 的 push run 建置的就是同一個精確 SHA，與手動 dispatch 等價；PR run 不算。
   if (
-    (run?.event !== undefined && run.event !== 'workflow_dispatch') ||
+    (run?.event !== undefined &&
+      !['push', 'workflow_dispatch'].includes(run.event)) ||
     (run?.head_sha !== undefined && run.head_sha !== sha) ||
     (run?.head_branch !== undefined && run.head_branch !== 'main')
   )
     issues.push(
-      'container: additional run provenance is not an exact-main dispatch.'
+      'container: additional run provenance is not an exact-main push or dispatch.'
     );
 
   const artifacts = Array.isArray(containers?.artifacts)

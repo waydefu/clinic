@@ -205,7 +205,7 @@ describe('Terraform mock tests are part of required verify CI', () => {
     );
     expect(workflow).toContain('permissions:\n  contents: read');
     expect(workflow).toContain(
-      'needs: [verify, rules, e2e, supply-chain, sast, gitleaks]'
+      'needs: [verify, rules, e2e, supply-chain, sast, gitleaks, containers]'
     );
   });
 
