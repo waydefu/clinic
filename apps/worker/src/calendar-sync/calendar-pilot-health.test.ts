@@ -73,7 +73,8 @@ describe('evaluateCalendarPilotHealth', () => {
         expiresAt: '2026-11-28T00:00:00.000Z',
         inboundEnabled: true,
         outboundEnabled: true,
-        failedJobs: 0
+        failedJobs: 0,
+        lastSuccessfulSyncAt: '2026-09-14T00:55:00.000Z'
       })
     ).toEqual({ health: 'ok', alerts: [] });
   });
@@ -116,7 +117,8 @@ describe('evaluateCalendarPilotHealth', () => {
     expiresAt: '2026-11-28T00:00:00.000Z',
     inboundEnabled: true,
     outboundEnabled: true,
-    failedJobs: 0
+    failedJobs: 0,
+    lastSuccessfulSyncAt: '2026-09-14T00:55:00.000Z'
   };
 
   it('keeps a run in progress ok while its worker lease is unexpired', () => {
@@ -188,6 +190,25 @@ describe('evaluateCalendarPilotHealth', () => {
       ).toEqual(stale ? [{ code: 'sync_stale', severity: 'immediate' }] : []);
     }
   );
+
+  // Without any readable time there is no proof of a success: fail closed.
+  it.each([
+    { lastSuccessfulSyncAt: null },
+    {
+      lastSuccessfulSyncAt: null,
+      nextScheduledSyncAt: null,
+      createdAt: null
+    },
+    {
+      lastSuccessfulSyncAt: 'not-a-time',
+      nextScheduledSyncAt: 'not-a-time',
+      createdAt: 1_757_811_600_000
+    }
+  ])('alerts when no stored time proves a recent sync: %j', (anchors) => {
+    expect(
+      evaluateCalendarPilotHealth({ ...enabled, ...anchors }).alerts
+    ).toEqual([{ code: 'sync_stale', severity: 'immediate' }]);
+  });
 });
 
 describe('inspectCalendarPilotHealth', () => {
@@ -216,7 +237,12 @@ describe('inspectCalendarPilotHealth', () => {
     async (now) => {
       await expect(
         inspectCalendarPilotHealth(
-          fakeStore({ config: healthyConfiguration }),
+          fakeStore({
+            config: {
+              ...healthyConfiguration,
+              lastSuccessfulSyncAt: '2028-02-29T00:00:00Z'
+            }
+          }),
           now
         )
       ).resolves.toMatchObject({ health: 'ok', alerts: [] });
@@ -291,7 +317,8 @@ describe('inspectCalendarPilotHealth', () => {
           health: 'degraded',
           expiresAt: '2026-11-28T00:00:00.000Z',
           inboundEnabled: true,
-          outboundEnabled: true
+          outboundEnabled: true,
+          lastSuccessfulSyncAt: '2026-09-14T00:55:00.000Z'
         },
         jobs: { pending: 2, processing: 1, failed: 3 }
       }),
