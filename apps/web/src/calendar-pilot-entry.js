@@ -970,12 +970,14 @@ function focusCandidateAt(index) {
     root.querySelector('[data-candidates-heading]')?.focus();
     return;
   }
-  // 按鈕已露出一部分就不捲動：focus() 會把它整顆捲進畫面，在頁首決定時頁面
-  // 因此往下捲約 20px、頂列被切掉。完全不在畫面上時才讓瀏覽器捲過去。
+  // 整顆都在畫面內才不捲動。只露出一截（包括上緣藏在黏住的狀態列底下）時，
+  // 立刻捲到整顆看得見，再由 keepFocusClearOfStatus 讓出狀態列：焦點看得見比
+  // 頁面不動優先（WCAG 2.4.11）。不用 focus() 自己捲：平滑捲動還沒停時，
+  // 讓開邏輯量到的位置不準。
   const box = control.getBoundingClientRect();
-  control.focus({
-    preventScroll: box.bottom > 0 && box.top < window.innerHeight
-  });
+  control.focus({ preventScroll: true });
+  if (box.top < 0 || box.bottom > window.innerHeight)
+    control.scrollIntoView({ block: 'nearest', behavior: 'instant' });
 }
 
 /** 伺服器沒有照按鈕的意思完成時（例如核准後轉為衝突），說出實際結果。 */

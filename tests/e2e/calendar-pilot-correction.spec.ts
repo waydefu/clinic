@@ -1888,7 +1888,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     ]);
   });
 
-  test('deciding the first card at the top of the page does not scroll the page', async ({
+  test('deciding the first card at the top brings the next button whole into view, clear of the status line', async ({
     page
   }) => {
     await page.setViewportSize({ width: 390, height: 664 });
@@ -1896,24 +1896,61 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await page.goto('/staff?calendarPilot=1');
     const first = card(page, '忙碌・會議');
     await expect(first).toBeVisible();
-    expect(await settledScroll(page)).toBe(0);
     await first.getByRole('button', { name: '新增忙碌時段' }).click();
     await expect(page.getByRole('status')).toHaveText(
       '已新增忙碌時段，可用時段已重新檢查。'
     );
-    // The next card's button sits partly below the fold; focusing it must not
-    // pull the page (and the top bar) up by the rest of its height.
-    const next = card(page, 'A17 初診 止鼾').getByRole('button', {
-      name: '採用 Google 的時間'
+    // The next card's button sits partly below the fold: the page scrolls it
+    // whole into view (the top bar may leave the screen; nothing sticky may
+    // cover it).
+    await expect(
+      card(page, 'A17 初診 止鼾').getByRole('button', {
+        name: '採用 Google 的時間'
+      })
+    ).toBeFocused();
+    await settledScroll(page);
+    expect(await page.evaluate(focusPlacementProbe)).toEqual({
+      whole: true,
+      underStatus: false,
+      topbarUnderStatus: false
     });
-    await expect(next).toBeFocused();
-    expect(await settledScroll(page)).toBe(0);
-    expect(
-      (await page.getByRole('button', { name: '登出' }).boundingBox())!.y
-    ).toBeGreaterThanOrEqual(0);
-    expect(
-      await next.evaluate((node) => node.getBoundingClientRect().top)
-    ).toBeLessThan(664);
+  });
+
+  test('a next button half under the pinned status line is brought out from under it', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const approve = card(page, '忙碌・教育訓練').getByRole('button', {
+      name: '新增忙碌時段'
+    });
+    await expect(approve).toBeVisible();
+    // Its top 20px above the screen. The next card takes its place, so the
+    // button that gets focus starts there too, under the pinned message.
+    await approve.evaluate((node) =>
+      window.scrollTo({
+        top: window.scrollY + node.getBoundingClientRect().top + 20,
+        behavior: 'instant'
+      })
+    );
+    await settledScroll(page);
+    // Click it where it is; Playwright would scroll it into view first.
+    await approve.evaluate((node) => (node as HTMLButtonElement).click());
+    await expect(page.getByRole('status')).toHaveText(
+      '已新增忙碌時段，可用時段已重新檢查。'
+    );
+    await expect(
+      card(page, '忙碌・休假').getByRole('button', { name: '新增忙碌時段' })
+    ).toBeFocused();
+    await settledScroll(page);
+    await expect
+      .poll(() => page.evaluate(focusPlacementProbe))
+      .toEqual({
+        whole: true,
+        underStatus: false,
+        topbarUnderStatus: false
+      });
   });
 
   test('the correction dialog picks a day first, groups the times and keeps 關閉 beside the title', async ({
@@ -2202,6 +2239,26 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await check('result message', 14);
     });
 });
+
+// Where the focused control sits after a decision: whole inside the
+// viewport, not under the status line, and the top bar not under it either.
+const focusPlacementProbe = () => {
+  const box = (selector: string) =>
+    document.querySelector(selector)!.getBoundingClientRect();
+  const focused = document.activeElement!.getBoundingClientRect();
+  const line = box('[data-status-line]');
+  const topbar = box('.cp-topbar');
+  const overlap = (a: DOMRect, b: DOMRect) =>
+    a.left < b.right &&
+    b.left < a.right &&
+    a.top < b.bottom &&
+    b.top < a.bottom;
+  return {
+    whole: focused.top >= -0.5 && focused.bottom <= window.innerHeight + 0.5,
+    underStatus: overlap(focused, line),
+    topbarUnderStatus: overlap(topbar, line)
+  };
+};
 
 // Every M/D, HH:MM and （…） on the page sits on one line: a Range per match,
 // counted by distinct line tops (hidden text has no rects).
