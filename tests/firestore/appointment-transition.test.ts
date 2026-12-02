@@ -943,6 +943,30 @@ describe('current follow-up lineage and decision replay', () => {
       ]
     ).toBe('required');
   });
+  it('lets a later visit decide after the current source visit was deleted', async () => {
+    await decide(prior, 'not_required', 'prior_decision');
+    // An administrator deletes the source row; the state still names it.
+    await db.collection(COLLECTIONS.appointments).doc(prior).delete();
+    const stateRef = db.collection(COLLECTIONS.followUpState).doc(patientId);
+    expect((await stateRef.get()).data()).toMatchObject({
+      sourceAppointmentId: prior
+    });
+
+    await expect(
+      decide(APPOINTMENT, 'required', 'after_source_deleted')
+    ).resolves.toMatchObject({ decision: 'required', replayed: false });
+    expect((await stateRef.get()).data()).toMatchObject({
+      required: true,
+      sourceAppointmentId: APPOINTMENT
+    });
+    const superseded = (
+      await db
+        .collection(COLLECTIONS.outboxJobs)
+        .where('followUpSourceId', '==', prior)
+        .get()
+    ).docs.map((doc) => doc.data()['appointmentStatus']);
+    expect(superseded).toContain('follow_up_not_required');
+  });
   it('supersedes the previous reminder when a newer visit records a decision', async () => {
     await decide(prior, 'required', 'prior_decision');
     await decide(APPOINTMENT, 'required', 'current_decision');

@@ -1448,12 +1448,17 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
           // A different source may advance the entitlement only from a later
           // completed visit, never by revising a historical round. A live
           // scheduled appointment from another round cannot be displaced.
+          // A deleted source row is not a later round (as in
+          // followUpSourceOwnerCompatible): refusing it locked the patient
+          // out of every new decision.
           if (
             otherActive ||
-            current?.patientId !== appointment.patientId ||
-            current.startsAt === undefined ||
             appointment.startsAt === undefined ||
-            Date.parse(appointment.startsAt) <= Date.parse(current.startsAt)
+            (current !== undefined &&
+              (current.patientId !== appointment.patientId ||
+                current.startsAt === undefined ||
+                Date.parse(appointment.startsAt) <=
+                  Date.parse(current.startsAt)))
           ) {
             throw new DomainError(
               'FOLLOW_UP_NOT_DECIDABLE',
