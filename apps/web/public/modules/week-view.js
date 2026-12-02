@@ -18,15 +18,26 @@ import { escapeHtml } from './ui-format.js';
  * 捲到對應的卡片，讓視覺總覽與可操作清單分工。
  */
 
+// 與清單、週範圍同一種寫法：「12月2日」「星期三」（#3、ART-T8）。
 const WEEK_DAY_LABELS = [
-  '週一',
-  '週二',
-  '週三',
-  '週四',
-  '週五',
-  '週六',
-  '週日'
+  '星期一',
+  '星期二',
+  '星期三',
+  '星期四',
+  '星期五',
+  '星期六',
+  '星期日'
 ];
+const monthDay = (date) =>
+  `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
+// 營業時段一段一行、各自不斷行（#4）。
+const hoursHtml = (intervals) =>
+  intervals
+    .map(
+      (interval) =>
+        `<span class="nowrap">${escapeHtml(interval.startLocalTime)}–${escapeHtml(interval.endLocalTime)}</span>`
+    )
+    .join('、');
 // 日曆只顯示尚未發生的預約；到診／取消／未到都已成事實，事件已從日曆刪除。
 const SHOWN_STATUSES = ['confirmed', 'cancellation_requested'];
 
@@ -251,13 +262,7 @@ export function renderWeekView(state, weekStart, todayDate) {
   const header = visibleDays
     .map(({ date, label, intervals, extraOpen }) => {
       const today = date === todayDate;
-      const hours = intervals
-        .map(
-          (interval) =>
-            `${escapeHtml(interval.startLocalTime)}–${escapeHtml(interval.endLocalTime)}`
-        )
-        .join('、');
-      return `<th scope="col" class="wv-date-head${extraOpen ? ' wv-extra-open' : ''}${today ? ' wv-today' : ''}"><span>${label}</span><b>${date.slice(5)}</b><small>${extraOpen ? '加開 · ' : ''}${hours}</small></th>`;
+      return `<th scope="col" class="wv-date-head${extraOpen ? ' wv-extra-open' : ''}${today ? ' wv-today' : ''}"><span>${label}</span><b>${monthDay(date)}</b><small>${extraOpen ? '加開 · ' : ''}${hoursHtml(intervals)}</small></th>`;
     })
     .join('');
   const cells = visibleDays
@@ -270,7 +275,7 @@ export function renderWeekView(state, weekStart, todayDate) {
           eventBlock(layout, patientName(layout.appointment.patientId))
         )
         .join('');
-      const cellLabel = `${label} ${date.slice(5)}，${appointments.length === 0 ? '無預約' : `${appointments.length} 筆預約`}`;
+      const cellLabel = `${monthDay(date)} ${label}，${appointments.length === 0 ? '無預約' : `${appointments.length} 筆預約`}`;
       return `<td class="wv-date-cell" aria-label="${escapeHtml(cellLabel)}">${events}</td>`;
     })
     .join('');
@@ -322,14 +327,16 @@ export function renderAgendaView(state, weekStart, todayDate) {
                   : 'wv-initial';
               // 與網格檢視同一句完整標籤：兩種畫法，讀螢幕聽到的內容要一致。
               const fullLabel = `${name}，${time}，${kind}，${item}，${status}`;
-              return `<li><button type="button" class="wv-agenda-event ${kindClass} ${itemToneClass(appointment)} wv-status-${escapeHtml(appointment.status)}" data-week-event="${escapeHtml(appointment.id)}" aria-label="${escapeHtml(fullLabel)}"><span class="wv-agenda-time">${time}</span><span class="wv-agenda-copy"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(kind)}${item ? ` · ${escapeHtml(item)}` : ''}</span></span></button></li>`;
+              // 與桌機週格同一個掛號別圖示（#7）。
+              const kindIcon =
+                appointment.bookingKind === 'follow_up'
+                  ? '&#8635;'
+                  : '&#10010;';
+              return `<li><button type="button" class="wv-agenda-event ${kindClass} ${itemToneClass(appointment)} wv-status-${escapeHtml(appointment.status)}" data-week-event="${escapeHtml(appointment.id)}" aria-label="${escapeHtml(fullLabel)}"><span class="wv-event-icon" aria-hidden="true">${kindIcon}</span><span class="wv-agenda-time">${time}</span><span class="wv-agenda-copy"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(kind)}${item ? ` · ${escapeHtml(item)}` : ''}</span></span></button></li>`;
             })
             .join('');
 
-    const hours = intervals
-      .map((interval) => `${interval.startLocalTime}–${interval.endLocalTime}`)
-      .join('、');
-    return `<li class="wv-agenda-day${extraOpen ? ' wv-extra-open' : ''}${today ? ' wv-today' : ''}"><div class="wv-agenda-date"><span>${label}${extraOpen ? ' · 加開' : ''}</span><b>${date.slice(8)}</b><small>${escapeHtml(hours)}</small></div><ul class="wv-agenda-events">${rows}</ul></li>`;
+    return `<li class="wv-agenda-day${extraOpen ? ' wv-extra-open' : ''}${today ? ' wv-today' : ''}"><div class="wv-agenda-date"><b>${monthDay(date)}</b><span>${label}${extraOpen ? ' · 加開' : ''}</span><small>${hoursHtml(intervals)}</small></div><ul class="wv-agenda-events">${rows}</ul></li>`;
   });
 
   return `<ol class="wv-agenda">${days.join('')}</ol>`;

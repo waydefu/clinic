@@ -398,9 +398,26 @@ compactCalendar.addEventListener('change', () => {
 
 // 頂端 #status 是唯一的 aria-live 播報點；anchorId 則把同一句話放到剛按下的
 // 按鈕旁邊。長頁面上只寫頂端等於沒有回饋——操作者看不到成功或失敗的原因。
+// 日期、星期、時間各自不斷行（#9、workbench-A1）：中文任兩字之間都能換行。
+const DATE_PART = /((?:\d{4}年)?\d{1,2}月\d{1,2}日|星期.|\d{1,2}:\d{2})/;
+function setText(node, text) {
+  node.replaceChildren(
+    ...String(text)
+      .split(DATE_PART)
+      .map((part, index) =>
+        index % 2 === 0
+          ? part
+          : Object.assign(document.createElement('span'), {
+              className: 'nowrap',
+              textContent: part
+            })
+      )
+  );
+}
+
 let inlineStatus;
 function message(text, tone = 'info', anchorId, retry) {
-  elements.status.textContent = text;
+  setText(elements.status, text);
   elements.status.dataset.state = tone;
   const target = anchorId === undefined ? undefined : elements[anchorId];
   if (inlineStatus !== undefined && inlineStatus !== target) {
@@ -409,7 +426,7 @@ function message(text, tone = 'info', anchorId, retry) {
   }
   inlineStatus = target;
   if (target !== undefined) {
-    target.textContent = text;
+    setText(target, text);
     target.dataset.state = tone;
     target.hidden = false;
   }
@@ -702,27 +719,31 @@ function renderFilters() {
 }
 
 // 到診、未到的時間規則（VISIT-TRANSITION-TIMING-2026-12-02）由 domain 共用模組判斷；
-// 動態載入，不進首屏預算。工作臺沒有伺服器校正的時鐘，用 Date.now()。按鈕先標成
-// 停用的樣子並說明原因，按下時再用當下時間判斷一次（畫面可能開了一整天）。
+// 登入後第一次畫清單才動態載入（未登入不下載）。工作臺沒有伺服器校正的時鐘，用
+// Date.now()。按鈕先標成停用的樣子並說明原因，按下時再用當下時間判斷一次。
 const VISIT_NOT_DUE = {
   arrive: '看診當天才能記到診。',
   no_show: '預約開始後才能記未到。'
 };
 let isVisitDue;
-const visitTiming = import('./vendor/domain/appointment-visit-timing.js')
-  .then((module) => {
-    isVisitDue = (transition, id) =>
-      module.isVisitTransitionDue(
-        transition,
-        state?.appointments.find((item) => item.id === id)?.startsAt,
-        Date.now()
-      );
-    if (state !== undefined) applyVisitTiming();
-  })
-  .catch(() => {});
+let visitTiming;
+function loadVisitTiming() {
+  visitTiming ??= import('./vendor/domain/appointment-visit-timing.js')
+    .then((module) => {
+      isVisitDue = (transition, id) =>
+        module.isVisitTransitionDue(
+          transition,
+          state?.appointments.find((item) => item.id === id)?.startsAt,
+          Date.now()
+        );
+      applyVisitTiming();
+    })
+    .catch(() => {});
+  return visitTiming;
+}
 // 沒載入成功就不放行（fail closed），並講清楚是載入問題、不是時間未到。
 async function visitNotDueReason(transition, ids) {
-  await visitTiming;
+  await loadVisitTiming();
   if (isVisitDue === undefined)
     return '這項功能目前無法載入，請重新整理後再試。';
   return ids.every((id) => isVisitDue(transition, id))
@@ -731,7 +752,10 @@ async function visitNotDueReason(transition, ids) {
 }
 
 function applyVisitTiming() {
-  if (isVisitDue === undefined) return;
+  if (isVisitDue === undefined) {
+    if (state?.session?.authenticated === true) void loadVisitTiming();
+    return;
+  }
   for (const button of elements.appointments.querySelectorAll(
     '[data-appointment-action="arrive"], [data-appointment-action="no_show"]'
   )) {
@@ -1655,11 +1679,10 @@ elements['booking-form'].addEventListener('submit', async (event) => {
       clearBookingSuggestion();
       elements['booking-form'].reset();
       render();
-      // 日期時間用不斷行空白，手機上不會拆成兩行（workbench-A1）。
       const successMessage =
         created === undefined
           ? '預約已建立，可於「櫃台處理清單」查看。'
-          : `預約已建立：${patient.name ? `${patient.name} · ` : ''}${`${formatFullDate(created.startsAt)} ${formatTime(created.startsAt)}`.replaceAll(' ', '\u00a0')}。`;
+          : `預約已建立：${patient.name ? `${patient.name} · ` : ''}${formatFullDate(created.startsAt)} ${formatTime(created.startsAt)}。`;
       elements['booking-workflow'].open = false;
       const noteLost =
         isInternalTestBookingEnabled() &&
@@ -1677,9 +1700,10 @@ elements['booking-form'].addEventListener('submit', async (event) => {
       elements.status.focus({ preventScroll: true });
       if (created !== undefined)
         window.setTimeout(() => {
+          // start 才會套 scroll-padding-top，卡片頂端落在 sticky 結果訊息下方（#5）。
           document
             .querySelector(`[data-appointment-card="${created.id}"]`)
-            ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
         }, 0);
       if (suggestedCandidateId !== undefined)
         window.dispatchEvent(
@@ -2004,6 +2028,7 @@ elements.appointments.addEventListener('click', async (event) => {
       {
         reasons: DELETE_APPOINTMENT_REASONS,
         label: '刪除理由',
+        placeholder: '請選擇刪除理由',
         title: '刪除預約紀錄？',
         confirmLabel: '刪除紀錄',
         cancelLabel: '返回',
@@ -2317,6 +2342,36 @@ elements['discard-schedule'].addEventListener('click', async () => {
       ),
     failureMessage: (error) => `未能捨棄：${error.message}`
   });
+});
+
+// 漏選時用頁內的中文說明與 aria-invalid，不用瀏覽器的驗證氣泡——瀏覽器是英文時
+// 氣泡就是英文（#8、D10）。
+elements['follow-up-list'].addEventListener(
+  'invalid',
+  (event) => {
+    event.preventDefault();
+    const field = event.target;
+    const label = field.closest('label');
+    field.setAttribute('aria-invalid', 'true');
+    label?.classList.add('has-error');
+    if (label?.querySelector('.field-error') === null)
+      label.append(
+        Object.assign(document.createElement('span'), {
+          className: 'field-error',
+          textContent:
+            field.name === 'status' ? '請選擇醫師指示。' : '請確認這一欄。'
+        })
+      );
+    if (field.form?.querySelector(':invalid') === field) field.focus();
+  },
+  true
+);
+elements['follow-up-list'].addEventListener('change', (event) => {
+  const field = event.target;
+  if (field.getAttribute('aria-invalid') !== 'true') return;
+  field.removeAttribute('aria-invalid');
+  field.closest('label')?.classList.remove('has-error');
+  field.closest('label')?.querySelector('.field-error')?.remove();
 });
 
 elements['follow-up-list'].addEventListener('submit', async (event) => {

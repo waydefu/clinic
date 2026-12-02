@@ -8,6 +8,7 @@ let confirmButton;
 let cancelButton;
 let reasonField;
 let reasonSelect;
+let reasonError;
 let secretField;
 let secretInput;
 // 目前這次詢問的 resolve。按鈕點擊當下就 settle，不等 close 事件——
@@ -38,7 +39,15 @@ function ensureDialog() {
   reasonField = document.createElement('label');
   reasonField.className = 'confirm-dialog-reason';
   reasonSelect = document.createElement('select');
-  reasonField.append(reasonSelect);
+  // 有預設空白選項時理由是必選；漏選時在框內用中文說明，不靠瀏覽器的提示（#6、#8）。
+  reasonError = document.createElement('span');
+  reasonError.className = 'field-error';
+  reasonError.setAttribute('role', 'alert');
+  reasonSelect.addEventListener('change', () => {
+    reasonSelect.removeAttribute('aria-invalid');
+    reasonError.hidden = true;
+  });
+  reasonField.append(reasonSelect, reasonError);
   reasonField.hidden = true;
 
   const actions = document.createElement('div');
@@ -60,6 +69,12 @@ function ensureDialog() {
   confirmButton.addEventListener('click', (event) => {
     // 連按的第二下會落在下一個確認框同一位置的按鈕上，不能替使用者確認下一步。
     if (event.detail > 1) return;
+    if (!reasonField.hidden && reasonSelect.value === '') {
+      reasonSelect.setAttribute('aria-invalid', 'true');
+      reasonError.hidden = false;
+      reasonSelect.focus();
+      return;
+    }
     dialog.close('confirm');
     settleOnce(true);
   });
@@ -126,10 +141,20 @@ export function confirmDialog(message, { danger = false, ...labels } = {}) {
  */
 export function confirmWithReason(
   message,
-  { reasons, label = '理由', danger = true, secret, ...labels } = {}
+  {
+    reasons,
+    label = '理由',
+    danger = true,
+    secret,
+    placeholder,
+    ...labels
+  } = {}
 ) {
   ensureDialog();
   reasonField.hidden = false;
+  reasonSelect.removeAttribute('aria-invalid');
+  reasonError.hidden = true;
+  reasonError.textContent = `請選擇${label}。`;
   secretField.hidden = secret === undefined;
   secretInput.value = '';
   if (secret !== undefined) {
@@ -141,7 +166,9 @@ export function confirmWithReason(
   if (reasonField.firstChild === reasonSelect)
     reasonField.prepend(document.createTextNode(label));
   else reasonField.firstChild.textContent = label;
+  // placeholder 是選填：給了就不預選理由（比照 D10），沒給維持選第一項。
   reasonSelect.replaceChildren(
+    ...(placeholder === undefined ? [] : [new Option(placeholder, '')]),
     ...reasons.map((reason) => {
       const option = document.createElement('option');
       option.value = reason.id;

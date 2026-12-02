@@ -203,7 +203,13 @@ export async function verifyCalendarPilotClientSession(
     });
     return calendarPilotVerifiedActor();
   } catch (error) {
-    if (error?.transient === true) throw error;
+    // 只有同一輪登入、沒有登出中，暫時性失敗才保留狀態往外丟；否則照舊視為未驗證。
+    if (
+      error?.transient === true &&
+      generation === calendarPilotAuthenticationGeneration() &&
+      !isCalendarPilotLogoutInProgress(storage)
+    )
+      throw error;
     if (generation === calendarPilotAuthenticationGeneration())
       clearCalendarPilotClientAuthState(storage);
     return undefined;

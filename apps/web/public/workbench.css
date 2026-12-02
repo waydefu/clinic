@@ -1131,7 +1131,7 @@ details[open] > summary .workflow-summary-chevron {
     display: grid;
     gap: var(--space-3xs);
     grid-column: 1 / -1;
-    grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
     margin-left: 0;
     width: 100%;
   }
@@ -1240,10 +1240,18 @@ details[open] > summary .workflow-summary-chevron {
   .app-shell {
     padding-inline: var(--space-2xs);
   }
+  /* 品牌名不再一字一行（#1）：頂列可換行，放不下時通知與設定移到下一列。 */
   .topbar {
     column-gap: var(--space-xs);
+    display: flex;
+    flex-wrap: wrap;
   }
-  .topbar .brand,
+  .topbar .brand {
+    flex: 1 1 auto;
+  }
+  .topbar .brand strong {
+    white-space: nowrap;
+  }
   .topbar .brand > span {
     min-width: 0;
   }
@@ -1336,15 +1344,40 @@ details[open] > summary .workflow-summary-chevron {
   opacity: 0.55;
 }
 @media (max-width: 48rem) {
-  /* 卡片內就地展開，不浮在上面：浮動清單在 320 寬超出右緣，也會蓋住下一列
-     （workbench-A3、F-1201-08）。 */
-  .appointment-table .action-menu[open] {
-    grid-column: 1 / -1;
+  /* 清單掛在整組處置鍵下方、和卡片同寬：浮在「更多處置」下面會超出 320 寬的右緣
+     （workbench-A3、F-1201-08）；就地展開又會讓按鈕換列跳動（#7）。選完、Esc、
+     點外面都會收起。 */
+  .appointment-table .appointment-controls {
+    position: relative;
+  }
+  .appointment-table .action-menu {
+    position: static;
   }
   .appointment-table .action-menu-list {
-    position: static;
+    inset-inline: 0;
+    margin-top: var(--space-3xs);
     max-width: none;
+    min-width: 0;
+    top: 100%;
   }
+  /* 勾選項目的可點區域撐到 44px（#10）。 */
+  .tag-option,
+  .batch-bar > label {
+    min-height: var(--control-height-md);
+  }
+}
+/* 日期、時間片段不斷行（#9、#4）。 */
+.nowrap {
+  white-space: nowrap;
+}
+/* 漏填時頁內的中文說明（#8）。 */
+#follow-up-list .field-error,
+.confirm-dialog-reason .field-error {
+  color: var(--danger);
+}
+#follow-up-list [aria-invalid='true'],
+.confirm-dialog-reason [aria-invalid='true'] {
+  border: 2px solid var(--danger);
 }
 /* `.tag-picker` 與 `.tag-option` 自 2026-07-27 起搬到 styles.css：患者頁也要用
    同一組樣式，而它不載入 workbench.css。 */
@@ -1866,13 +1899,13 @@ details[open] > summary .workflow-summary-chevron {
   gap: var(--space-xs);
   list-style: none;
   margin: 0;
-  padding: 0;
+  padding: 0 0 var(--space-xs);
 }
 .wv-agenda-day {
   border-top: 1px solid var(--line);
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-2xs);
-  grid-template-columns: 3.25rem 1fr;
   padding-top: var(--space-xs);
 }
 .wv-agenda-day:first-child {
@@ -1882,12 +1915,14 @@ details[open] > summary .workflow-summary-chevron {
 .wv-agenda-date {
   color: var(--ink-muted);
   display: grid;
+  /* 日期欄放得下「12月2日」與營業時段；放大文字時事件改排到下一列（#4）。 */
+  flex: 0 0 5.5rem;
   font-size: var(--text-body);
   justify-items: center;
   line-height: 1.2;
 }
 .wv-agenda-date b {
-  font-size: var(--text-lg);
+  font-size: var(--text-md);
   font-weight: var(--weight-bold);
 }
 .wv-agenda-day.wv-today .wv-agenda-date b {
@@ -1900,9 +1935,11 @@ details[open] > summary .workflow-summary-chevron {
 }
 .wv-agenda-events {
   display: grid;
+  flex: 1 1 10rem;
   gap: var(--space-3xs);
   list-style: none;
   margin: 0;
+  min-width: 0;
   padding: 0;
 }
 .wv-agenda-empty {

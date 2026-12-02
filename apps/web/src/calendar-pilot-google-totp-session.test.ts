@@ -1,3 +1,4 @@
+import { invalidateCalendarPilotAuthority } from '../public/modules/calendar-pilot-authority.js';
 import { verifyCalendarPilotClientSession } from '../public/modules/pilot-google-totp-session.js';
 import { OPERATIONAL_ROLES } from '@beauessence/domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -484,6 +485,35 @@ describe('verifyCalendarPilotClientSession transient failures (web-workbench-3-4
       })
     ).resolves.toBeUndefined();
     expect(storage.getItem('calPilotCsrf')).toBeNull();
+  });
+
+  it('does not keep a session once a logout or a newer sign-in started during the request', async () => {
+    const loggingOut = session();
+    await expect(
+      verifyCalendarPilotClientSession('opaque_staff', {
+        storage: loggingOut,
+        fetchImpl: () => {
+          loggingOut.setItem(CALENDAR_PILOT_LOGOUT_GUARD_KEY, '1');
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+      })
+    ).resolves.toBeUndefined();
+    expect(loggingOut.getItem('calPilotCsrf')).toBeNull();
+
+    const superseded = session();
+    await expect(
+      verifyCalendarPilotClientSession('opaque_staff', {
+        storage: superseded,
+        fetchImpl: () => {
+          invalidateCalendarPilotAuthority();
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            json: () => Promise.resolve({})
+          });
+        }
+      })
+    ).resolves.toBeUndefined();
   });
 });
 

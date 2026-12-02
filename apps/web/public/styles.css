@@ -2717,8 +2717,10 @@ label.has-error input {
    欄位仍捲得到上半部（booking-A11）。 */
 html:has(dialog[open]) {
   overflow: hidden;
+  scrollbar-gutter: stable;
 }
 dialog {
+  max-height: calc(100vh - var(--space-2xl));
   max-height: calc(100svh - var(--space-2xl));
   overflow-y: auto;
   overscroll-behavior: contain;
@@ -2782,10 +2784,21 @@ dialog {
   padding: var(--space-2xs) var(--space-xs);
   width: 100%;
 }
+/* 放大文字時按鈕換列，不擠成一字一行（#2）。 */
 .confirm-dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-xs);
   justify-content: flex-end;
+}
+.confirm-dialog-actions .button {
+  white-space: nowrap;
+}
+@media (max-width: 30rem) {
+  .confirm-dialog {
+    padding: var(--space-sm);
+    width: calc(100vw - var(--space-sm));
+  }
 }
 .confirm-dialog .button-danger {
   background: var(--danger-solid);

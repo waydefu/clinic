@@ -97,6 +97,10 @@ describe('Calendar boot requires authoritative server identity', () => {
       'server denial',
       { ok: false, status: 401, json: () => Promise.resolve({}) }
     ],
+    [
+      'server forbidden',
+      { ok: false, status: 403, json: () => Promise.resolve({}) }
+    ],
     ['missing identity', { ok: true, json: () => Promise.resolve({}) }],
     [
       'wrong UID',
