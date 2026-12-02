@@ -474,9 +474,29 @@ async function runUiAction({
   failureMessage = (error) => error.message
 }) {
   if (pendingMessage !== undefined) message(pendingMessage, 'info', anchorId);
+  const row = control?.closest(
+    '[data-appointment-card], [data-appointment-forms]'
+  );
+  const id = row?.dataset.appointmentCard ?? row?.dataset.appointmentForms;
   const outcome = await runPendingAction({ control, pendingLabel, action });
+  // 按鈕停用或整列重畫後焦點掉到 body（workbench-3、N1、WS-2）：還給原按鈕；它被重畫
+  // 掉了就給同一筆那一列，該列被篩掉時給結果訊息。onSuccess 自己移過焦點就不動。
+  const restoreFocus = () => {
+    if (control === undefined || document.activeElement !== document.body)
+      return;
+    const target =
+      control.isConnected && !control.disabled
+        ? control
+        : rowControl(document.querySelector(`[data-appointment-card="${id}"]`));
+    if (target) target.focus();
+    else {
+      elements.status.tabIndex = -1;
+      elements.status.focus({ preventScroll: true });
+    }
+  };
   if (outcome.ok) {
     await onSuccess(outcome.value);
+    restoreFocus();
     return true;
   }
   const retry =
@@ -493,10 +513,16 @@ async function runUiAction({
             failureMessage
           });
   message(failureMessage(outcome.error), 'error', anchorId, retry);
+  restoreFocus();
   // 409：別台已改過資料，立刻重讀，畫面才不會停在舊狀態。
   void sync?.afterFailure(outcome.error);
   return false;
 }
+
+// 那一列的主要動作，沒有就第一個控制項（workbench-3、6）。
+const rowControl = (row) =>
+  row?.querySelector('.appointment-primary-action') ??
+  row?.querySelector('button, input');
 
 async function post(path, body = {}) {
   const previousSession = {
@@ -1317,8 +1343,9 @@ document.addEventListener('pointerdown', (event) => {
 });
 document.addEventListener('focusin', (event) => {
   closeMenus(event.target);
-  // 手機上聚焦的欄位不落在黏住的結果訊息底下（E2b 第五輪 B2，WebKit 的 focus()）。
-  if (mobileViewport.matches) clearCoverForFocus(event.target, elements.status);
+  // 聚焦的控制項不落在黏住的結果訊息底下（E2b 第五輪 B2，WebKit 的 focus()）。桌機的
+  // 訊息一直黏在頂端，Shift+Tab 往上時同樣會被蓋住（workbench-7）。
+  clearCoverForFocus(event.target, elements.status);
   if (
     !elements['notification-popover'].hidden &&
     !elements['notification-popover'].contains(event.target) &&
@@ -1585,6 +1612,8 @@ elements['week-view'].addEventListener('click', (event) => {
   });
   if (card === null) return;
   scrollToElement(card, 'center', elements.status);
+  // 焦點跟著到那一列，下一個 Tab 就在這一列上（workbench-6）。
+  rowControl(card)?.focus({ preventScroll: true });
   card.classList.add('is-flash');
   // 停留時間跟著 --motion-attention（樣式表寫成 ms），不在 JS 寫死。
   window.setTimeout(
@@ -1629,6 +1658,10 @@ elements.slots.addEventListener('click', (event) => {
   if (button === null) return;
   selectedSlotId = button.dataset.selectSlot;
   renderSlotList();
+  // 重畫換掉了剛按的那顆，焦點留在新的同一顆上（WS-3）。
+  elements.slots
+    .querySelector(`[data-select-slot="${selectedSlotId}"]`)
+    ?.focus();
   renderBookingForm();
   message(
     '已選擇時段，請確認上方預約資料後建立。',
@@ -1835,6 +1868,7 @@ elements['appointment-batch-bar'].addEventListener('click', async (event) => {
 
   const paths = { cancel: 'cancel', no_show: 'no-show' };
   const failures = [];
+  selectedAppointments.clear();
   await runUiAction({
     control: button,
     pendingLabel: '處理中…',
@@ -1845,25 +1879,35 @@ elements['appointment-batch-bar'].addEventListener('click', async (event) => {
           await post(`/bookings/${id}/${paths[action]}`);
         } catch (error) {
           // 一筆失敗不該讓其餘幾筆停下來，但也不能假裝全部成功——收集起來
-          // 一次照實回報。
+          // 一次照實回報；沒處理的那幾筆留著勾選，可以直接重試（N8）。
           failures.push(`${appointmentTarget(state, id)}：${error.message}`);
+          selectedAppointments.add(id);
         }
       }
     },
     onSuccess: () => {
-      selectedAppointments.clear();
       renderAppointmentList();
       if (failures.length === 0) {
         message(`${ids.length} 筆${done}。`, 'success');
         return;
       }
+      // 全數失敗不再以「0 筆已取消」開頭；還能再做時附「重試」（N8）。
       message(
-        `${ids.length - failures.length} 筆${done}；${failures.length} 筆未處理（${failures.join('、')}）。`,
-        'error'
+        `${failures.length === ids.length ? `${ids.length} 筆都` : `${ids.length - failures.length} 筆${done}；${failures.length} 筆`}未處理，仍保持勾選（${failures.join('、')}）。`,
+        'error',
+        undefined,
+        button.disabled ? undefined : () => button.click()
       );
     }
   });
 });
+
+// 捲到回診表單並把焦點帶進去：只捲不移焦點，鍵盤使用者還停在已捲出畫面的列上（N5）。
+function revealFollowUpForm(id) {
+  const form = document.querySelector(`[data-follow-up-form="${id}"]`);
+  scrollToElement(form, 'center', elements.status);
+  form?.querySelector('select, input, button')?.focus({ preventScroll: true });
+}
 
 elements.appointments.addEventListener('click', (event) => {
   const edit = event.target.closest('[data-follow-up-edit]');
@@ -1871,11 +1915,7 @@ elements.appointments.addEventListener('click', (event) => {
   const id = edit.dataset.followUpEdit;
   editingFollowUps.add(id);
   render();
-  scrollToElement(
-    document.querySelector(`[data-follow-up-form="${id}"]`),
-    'center',
-    elements.status
-  );
+  revealFollowUpForm(id);
   message('已重新開啟回診指示，依醫師指示調整後儲存即可。', 'info');
 });
 
@@ -1992,11 +2032,7 @@ elements.appointments.addEventListener('click', async (event) => {
   const id = button.dataset.appointmentId;
 
   if (action === 'follow_up_confirm') {
-    scrollToElement(
-      document.querySelector(`[data-follow-up-form="${id}"]`),
-      'center',
-      elements.status
-    );
+    revealFollowUpForm(id);
     message('請於下方「登錄回診指示」依醫師指示設定回診。', 'info');
     return;
   }
@@ -2145,11 +2181,7 @@ elements.appointments.addEventListener('click', async (event) => {
       };
       message(done[action], 'success');
       if (completing && !elements['follow-up-workflow'].hidden)
-        scrollToElement(
-          document.querySelector(`[data-follow-up-form="${id}"]`),
-          'center',
-          elements.status
-        );
+        revealFollowUpForm(id);
     }
   });
 });
@@ -2381,44 +2413,62 @@ elements['discard-schedule'].addEventListener('click', async () => {
 // 漏選時用頁內的中文說明與 aria-invalid，不用瀏覽器的驗證氣泡——瀏覽器是英文時
 // 氣泡就是英文（#8、D10）。說明放在 label 後面（同一個欄位容器裡、欄位正下方），
 // 用 aria-describedby 連到欄位：放在 label 裡會被併進欄位的名稱（N-b）。⚠ 是
-// aria-hidden，描述只讀「請選擇…」。
-elements['follow-up-list'].addEventListener(
-  'invalid',
-  (event) => {
-    event.preventDefault();
-    const field = event.target;
-    const label = field.closest('label');
-    const id = `follow-up-error-${field.form?.dataset.followUpForm}-${field.name}`;
-    field.setAttribute('aria-invalid', 'true');
-    field.setAttribute('aria-describedby', id);
-    label?.classList.add('has-error');
-    if (document.getElementById(id) === null) {
-      const error = Object.assign(document.createElement('span'), {
-        className: 'field-error field-error--icon',
-        id
-      });
-      const icon = Object.assign(document.createElement('span'), {
-        textContent: '⚠ '
-      });
-      icon.setAttribute('aria-hidden', 'true');
-      error.append(
-        icon,
-        field.name === 'status' ? '請選擇醫師指示。' : '請確認這一欄。'
-      );
-      (label ?? field).after(error);
-    }
-    if (field.form?.querySelector(':invalid') === field) field.focus();
-  },
-  true
-);
-elements['follow-up-list'].addEventListener('change', (event) => {
+// aria-hidden，描述只讀「請選擇…」。建立預約表單同一套：必填漏填時每欄寫出是哪一欄，
+// 並公告共幾欄（workbench-10、R-8）。
+function reportInvalid(event) {
+  event.preventDefault();
   const field = event.target;
-  if (field.getAttribute('aria-invalid') !== 'true') return;
+  const label = field.closest('label');
+  const id = `${field.id || `follow-up-error-${field.form?.dataset.followUpForm}-${field.name}`}-error`;
+  field.setAttribute('aria-invalid', 'true');
+  field.setAttribute('aria-describedby', id);
+  label?.classList.add('has-error');
+  if (document.getElementById(id) === null) {
+    const error = Object.assign(document.createElement('span'), {
+      className: 'field-error field-error--icon',
+      id
+    });
+    const icon = Object.assign(document.createElement('span'), {
+      textContent: '⚠ '
+    });
+    icon.setAttribute('aria-hidden', 'true');
+    error.append(
+      icon,
+      field.name === 'status'
+        ? '請選擇醫師指示。'
+        : field.id
+          ? `請${field.matches('select') ? '選擇' : '填寫'}${label.firstChild.textContent.trim()}。`
+          : '請確認這一欄。'
+    );
+    (label ?? field).after(error);
+  }
+  // 只在第一個漏填的欄位做一次；fieldset 也會符合 :invalid，所以逐欄算。
+  const invalid = [...(field.form?.elements ?? [])].filter(
+    (item) => item.willValidate && !item.validity.valid
+  );
+  if (invalid[0] !== field) return;
+  field.focus();
+  if (field.form === elements['booking-form'])
+    message(
+      `尚未建立：還有 ${invalid.length} 個欄位要填，請看欄位下方的說明。`,
+      'error',
+      'booking-form-status'
+    );
+}
+function clearInvalid(event) {
+  const field = event.target;
+  if (field.getAttribute('aria-invalid') !== 'true' || !field.validity.valid)
+    return;
   document.getElementById(field.getAttribute('aria-describedby'))?.remove();
   field.removeAttribute('aria-invalid');
   field.removeAttribute('aria-describedby');
   field.closest('label')?.classList.remove('has-error');
-});
+}
+for (const form of [elements['follow-up-list'], elements['booking-form']]) {
+  form.addEventListener('invalid', reportInvalid, true);
+  form.addEventListener('change', clearInvalid);
+  form.addEventListener('input', clearInvalid);
+}
 
 elements['follow-up-list'].addEventListener('submit', async (event) => {
   const form = event.target.closest('[data-follow-up-form]');

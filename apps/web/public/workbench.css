@@ -1109,14 +1109,15 @@ details[open] > summary .workflow-summary-chevron {
   }
   /* 手機上三個篩選各佔一整列會吃掉整個畫面：改 2 欄格線，
      奇數個時最後一個跨滿（單一篩選的 filter-bar 也適用）。每欄至少 40% 寬，所以
-     最多兩欄（600–768 寬不會排成四、五欄，第五輪 N-1）；放大文字時一欄放不下 7rem
-     就改一欄一個，選項文字不被裁掉（第四輪 #1）。 */
+     最多兩欄（600–768 寬不會排成四、五欄，第五輪 N-1）；一欄放不下 9rem（「當日
+     初診／回診」7 字加內距與箭頭）就改一欄一個，320 寬與放大文字時選項文字不被
+     裁掉（第四輪 #1、W2）。 */
   .filter-bar {
     display: grid;
     gap: var(--space-xs);
     grid-template-columns: repeat(
       auto-fit,
-      minmax(min(100%, max(7rem, 40%)), 1fr)
+      minmax(min(100%, max(9rem, 40%)), 1fr)
     );
   }
   .filter-bar label:last-child:nth-child(odd) {
@@ -1144,12 +1145,14 @@ details[open] > summary .workflow-summary-chevron {
   /* 欄數由可用空間決定，不是寫死三欄（介面規則書 R-5）。
      先前 `repeat(3, minmax(0, 1fr))` 在 390px 把三顆按鈕各壓到 103px，於是
      「批次確認取消」這種六個字的標籤被折成兩行——那正是 R-4 要擋的。
-     `auto-fit` + 9rem 下限讓它在放不下時自己收成兩欄或一欄，標籤保持單行。 */
+     `auto-fit` 加下限讓它在放不下時自己收成兩欄或一欄，標籤保持單行。下限 7.5rem
+     剛好放得下六個字加內距：320 寬排成兩欄，勾選後黏在頂端的批次列才不會佔掉
+     四成畫面（workbench-A9）。 */
   .batch-actions {
     display: grid;
     gap: var(--space-3xs);
     grid-column: 1 / -1;
-    grid-template-columns: repeat(auto-fit, minmax(min(9rem, 100%), 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr));
     margin-left: 0;
     width: 100%;
   }
@@ -1399,8 +1402,16 @@ select {
 /* 漏填時頁內的中文說明（#8）。放在 label 外、以 aria-describedby 連到欄位，
    不併進欄位名稱（N-b）。 */
 #follow-up-list .field-error,
+.booking-form .field-error,
 .confirm-dialog .field-error {
   color: var(--danger);
+}
+/* 建立預約的兩欄並排：說明排在那一組欄位下方、各佔一行，不把旁邊的欄位擠走
+   （workbench-10）。 */
+.booking-form .inline-fields > .field-error {
+  flex-basis: 100%;
+  margin-top: 0;
+  order: 1;
 }
 /* 說明在欄位容器裡、欄位正下方，左緣和欄位對齊；間距大於聚焦框的外擴（3px＋3px）。 */
 .follow-up-field > .field-error {
@@ -1413,6 +1424,7 @@ select {
   margin: var(--space-2xs) 0 var(--space-md);
 }
 #follow-up-list [aria-invalid='true'],
+.booking-form [aria-invalid='true'],
 .confirm-dialog-reason [aria-invalid='true'] {
   border: 2px solid var(--danger);
 }
@@ -1538,10 +1550,9 @@ select {
 .data-table td > form {
   min-width: 0;
 }
-/* 時間欄是掃描的起點，所以用等寬字讓數字逐位對齊。完整日期（「2026年12月31日
-   星期四」）不可再 nowrap：桌機 1280 已離開平板的 #appointments 橫向捲動，
-   auto 表格的 min-content 會把整頁推出 4px（CI Chromium，兩位數日）。時鐘仍
-   nowrap。 */
+/* 時間欄是掃描的起點，所以用等寬字讓數字逐位對齊。桌機排成「2026年12月31日」一行、
+   「星期四 14:00」一行（ART-D3 每格至多 2 行，W2）：日期與星期各自不斷行，內距收到
+   8px 讓出日期整段的寬度。時鐘仍 nowrap。 */
 #appointments {
   min-width: 0;
 }
@@ -1549,10 +1560,30 @@ select {
   max-width: 100%;
   min-width: 0;
 }
+.appointment-table th,
+.appointment-table td {
+  padding-inline: var(--space-2xs);
+}
 .appointment-table .cell-date {
   color: var(--ink-muted);
-  display: block;
-  overflow-wrap: anywhere;
+}
+/* 患者資訊的片段之間補「·」，畫在片段左側的間距裡；換行後落在行首的那一個被
+   overflow 裁掉，所以「·」不會出現在行首或行尾（W2）。 */
+.appointment-table .detail-line {
+  column-gap: var(--space-xs);
+  display: flex;
+  flex-wrap: wrap;
+  overflow: hidden;
+}
+.appointment-table .detail-line > span {
+  position: relative;
+}
+.appointment-table .detail-line > span + span::before {
+  content: '·';
+  position: absolute;
+  right: 100%;
+  text-align: center;
+  width: var(--space-xs);
 }
 .appointment-table .cell-time {
   font-family: var(--font-mono);
@@ -1592,15 +1623,40 @@ select {
   padding: var(--space-xs);
 }
 
-@media (max-width: 64rem) {
-  /* 中等寬度先讓寬表橫向捲動，而不是立刻拆成卡片：六欄在平板上還讀得完，
-     拆開反而變長。只有欄數多、放不下的表需要這個（目前是櫃台處理清單）；
-     欄數少的表在這個寬度本來就排得下，不必給 min-width。 */
-  #appointments {
-    overflow-x: auto;
-  }
-  .appointment-table {
-    min-width: 56rem;
+/* 中等寬度（清單不到 64rem，約 769～1279 寬）七欄放不下：先讓表在清單內橫向捲動，
+   而不是立刻拆成卡片；「處置」欄釘在右緣、左側一條分隔線，動作永遠看得到，被它
+   蓋住的欄位就是「右邊還有」的線索（workbench-A7、R-20）。以清單寬度判斷，1025～
+   1279 寬才不會撐出整頁橫捲；夠寬時不設捲動容器，最後幾列的選單才不被裁掉。 */
+#appointments-section {
+  container-type: inline-size;
+}
+@media (min-width: 48.0625rem) {
+  @container (width < 64rem) {
+    #appointments {
+      overflow-x: auto;
+    }
+    .appointment-table td[data-label='處置'],
+    .appointment-table th:last-child {
+      background: var(--surface);
+      box-shadow: inset 1px 0 var(--line-strong);
+      position: sticky;
+      right: 0;
+      z-index: 1;
+    }
+    .follow-up-pending > td[data-label='處置'] {
+      background: var(--surface-soft);
+    }
+    /* sticky 自成堆疊層：開著選單的那一格要壓過下面幾列的處置格。捲動容器會裁掉
+       超出表格下緣的選單，所以最後兩列（前面至少還有兩列時）往上開。 */
+    .appointment-table td:has(> .appointment-controls > .action-menu[open]) {
+      z-index: 2;
+    }
+    .appointment-table
+      tbody
+      > tr:nth-last-child(-n + 4):nth-child(n + 5)
+      .action-menu-list {
+      bottom: 100%;
+    }
   }
 }
 
@@ -1665,6 +1721,40 @@ select {
     flex: 0 0 auto;
     white-space: nowrap;
   }
+  /* 姓名過長時在值欄內換行：flex-wrap 先讓姓名自成一行，不會再被壓成直書；30 字
+     姓名曾撐出 185px 的整頁橫捲（workbench-12、PHONE-GATE）。 */
+  .appointment-table td > strong {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  /* 展開的備註、改期表單接在自己那張卡片下緣，看得出屬於上一位（workbench-A10）。 */
+  .data-table tbody > tr:has(+ .appointment-forms > td > :not([hidden])) {
+    border-end-end-radius: 0;
+    border-end-start-radius: 0;
+    margin-bottom: 0;
+  }
+  .data-table tbody > tr.appointment-forms:has(> td > :not([hidden])) {
+    border: 1px solid var(--line);
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+    border-top: 0;
+    margin-bottom: var(--space-xs);
+    padding: 0 var(--space-2xs) var(--space-2xs);
+  }
+  /* 勾選後批次列黏在頂端（結果訊息出現時排在它下方），不必捲回清單上方找
+     （workbench-A9）。 */
+  .batch-bar:has(:checked, :indeterminate) {
+    position: sticky;
+    top: 0;
+    z-index: 6;
+  }
+  .dashboard:has(
+      > .status-banner:is([data-state='success'], [data-state='error'])
+    )
+    .batch-bar {
+    top: var(--status-height);
+  }
   /* 只有帶欄位名的格子才補 ::before；跨欄的展開列（colspan、無 data-label）
      不硬塞一個空標籤。 */
   .data-table td[data-label]::before {
@@ -1672,6 +1762,38 @@ select {
     content: attr(data-label);
     flex: 0 0 auto;
     font-weight: var(--weight-bold);
+  }
+  /* 預約卡片：欄名固定一欄、值一律從同一條線靠左排；勾選框收到右上角，不再自佔
+     一列（workbench-A15）。門檻用 rem：放大文字時欄名欄太寬，退回上面的堆疊排法。 */
+  @container (width >= 18rem) {
+    .appointment-table tbody > tr,
+    .appointment-table td[data-label] {
+      position: relative;
+    }
+    .appointment-table td[data-label] {
+      justify-content: flex-start;
+      padding-inline-start: calc(4em + var(--space-xs));
+    }
+    .appointment-table td[data-label]::before {
+      inset-inline-start: var(--space-2xs);
+      position: absolute;
+    }
+    .appointment-table td[data-label='選取'] {
+      inset-block-start: var(--space-2xs);
+      inset-inline-end: var(--space-2xs);
+      padding: 0;
+      position: absolute;
+      /* 後面的格子也是 relative，滑過時的底色會蓋住它。 */
+      z-index: 1;
+    }
+    .appointment-table td[data-label='選取']::before {
+      content: none;
+    }
+    /* 時間照文字排：「2026年12月3日」一行、「星期四 12:00」一行。 */
+    .appointment-table td[data-label='時間'] {
+      display: block;
+      padding-inline-end: calc(var(--control-height-md) + var(--space-2xs));
+    }
   }
   /* 展開式表單那一列是上一筆的延伸，不自成一張卡片，也不吃內距——內距屬於
      表單本身。 */
@@ -1963,6 +2085,10 @@ select {
   font-size: var(--text-md);
   font-weight: var(--weight-bold);
 }
+/* 營業時段不吃瀏覽器預設的 smaller（13.33px），和桌機表頭同一級（workbench-18）。 */
+.wv-agenda-date small {
+  font-size: var(--text-micro);
+}
 .wv-agenda-day.wv-today .wv-agenda-date b {
   background: var(--accent-solid);
   border-radius: var(--radius-pill);
@@ -2031,6 +2157,13 @@ select {
 }
 .wv-agenda-event.wv-status-cancellation_requested {
   border-left-color: var(--danger);
+}
+/* 已到診、已完成、未到：留在原位但淡化，虛線框是顏色以外的線索（W2）。 */
+.wv-event.wv-done,
+.wv-agenda-event.wv-done {
+  background: var(--canvas);
+  border-style: dashed;
+  color: var(--ink-muted);
 }
 
 .week-view-legend {
@@ -2545,6 +2678,8 @@ select {
   border-radius: var(--radius-lg);
   box-shadow: var(--elevation-3);
   max-height: min(32rem, calc(100vh - 6rem));
+  /* 手機工具列收合／展開時跟著可見高（MB-02）；不支援 dvh 的瀏覽器用上一行。 */
+  max-height: min(32rem, calc(100dvh - 6rem));
   overflow-y: auto;
   padding: var(--space-sm);
   position: absolute;
@@ -2559,6 +2694,11 @@ select {
   gap: var(--space-xs);
   justify-content: space-between;
   margin-bottom: var(--space-xs);
+}
+/* 關閉鈕的可點區 44px（workbench-A14：原本 28×26）。 */
+#notification-close {
+  min-height: var(--control-height-md);
+  min-width: var(--control-height-md);
 }
 #notification-popover > div h2,
 .notification-popover > p {
@@ -2586,8 +2726,8 @@ select {
     max-height: calc(100dvh - var(--space-xl));
     overscroll-behavior: contain;
     position: fixed;
-    right: auto;
     top: var(--space-sm);
+    /* 左右同為 16px（inset-inline），寬是視窗減 32px（workbench-A14）。 */
     width: auto;
   }
 }
@@ -2705,6 +2845,7 @@ select {
   display: flex;
   justify-content: center;
   min-height: 100vh;
+  min-height: 100svh;
   overflow: clip;
   padding: var(--space-lg);
   position: relative;

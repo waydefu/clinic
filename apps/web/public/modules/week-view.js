@@ -38,8 +38,16 @@ const hoursHtml = (intervals) =>
         `<span class="nowrap">${escapeHtml(interval.startLocalTime)}–${escapeHtml(interval.endLocalTime)}</span>`
     )
     .join('、');
-// 日曆只顯示尚未發生的預約；到診／取消／未到都已成事實，事件已從日曆刪除。
-const SHOWN_STATUSES = ['confirmed', 'cancellation_requested'];
+// 待到診的預約照常顯示；已到診、已完成、未到淡化（虛線框）留在原位，那天才不會
+// 被當成「尚無預約」；已取消的不顯示（W2）。
+const PENDING_STATUSES = ['confirmed', 'cancellation_requested'];
+const doneClass = (appointment) =>
+  PENDING_STATUSES.includes(appointment.status) ? '' : ' wv-done';
+// 那天有預約、但都已處理：和「尚無預約」分開講。
+const emptyNote = (appointments) =>
+  appointments.some((item) => PENDING_STATUSES.includes(item.status))
+    ? ''
+    : '沒有待到診的預約';
 
 /**
  * 把同一天的預約排成「需要時才分欄」的視覺軌道。
@@ -197,7 +205,7 @@ function eventBlock(layout, patientName) {
     appointment.bookingKind === 'follow_up' ? 'wv-follow-up' : 'wv-initial';
   const kindIcon =
     appointment.bookingKind === 'follow_up' ? '&#8635;' : '&#10010;';
-  const statusClass = `wv-status-${escapeHtml(appointment.status)}`;
+  const statusClass = `wv-status-${escapeHtml(appointment.status)}${doneClass(appointment)}`;
   const itemClass = itemToneClass(appointment);
   const collisionClass = laneCount > 1 ? ' wv-event-collision' : '';
   const time = formatClock(start);
@@ -229,8 +237,8 @@ function weekModel(state, weekStart) {
   const patientName = (id) =>
     state.patients.find((item) => item.id === id)?.name ?? id;
 
-  const shown = state.appointments.filter((item) =>
-    SHOWN_STATUSES.includes(item.status)
+  const shown = state.appointments.filter(
+    (item) => item.status !== 'cancelled'
   );
 
   // C4 owner correction: only days that are actually open belong in the week
@@ -275,7 +283,7 @@ export function renderWeekView(state, weekStart, todayDate) {
           eventBlock(layout, patientName(layout.appointment.patientId))
         )
         .join('');
-      const cellLabel = `${monthDay(date)} ${label}，${appointments.length === 0 ? '無預約' : `${appointments.length} 筆預約`}`;
+      const cellLabel = `${monthDay(date)} ${label}，${appointments.length === 0 ? '無預約' : `${appointments.length} 筆預約${emptyNote(appointments) ? '，沒有待到診的預約' : ''}`}`;
       return `<td class="wv-date-cell" aria-label="${escapeHtml(cellLabel)}">${events}</td>`;
     })
     .join('');
@@ -309,32 +317,29 @@ export function renderAgendaView(state, weekStart, todayDate) {
       .filter((item) => taipeiDate(item.startsAt) === date)
       .sort((left, right) => left.startsAt.localeCompare(right.startsAt));
 
+    const note = events.length === 0 ? '尚無預約' : emptyNote(events);
     const rows =
-      events.length === 0
-        ? '<li class="wv-agenda-empty">尚無預約</li>'
-        : events
-            .map((appointment) => {
-              const name = patientName(appointment.patientId);
-              const minutes = taipeiMinutes(appointment.startsAt);
-              const time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-              const kind = BOOKING_KIND_LABELS[appointment.bookingKind] ?? '';
-              const item = appointment.itemLabel ?? '';
-              const status =
-                APPOINTMENT_STATUS_LABELS[appointment.status] ?? '';
-              const kindClass =
-                appointment.bookingKind === 'follow_up'
-                  ? 'wv-follow-up'
-                  : 'wv-initial';
-              // 與網格檢視同一句完整標籤：兩種畫法，讀螢幕聽到的內容要一致。
-              const fullLabel = `${name}，${time}，${kind}，${item}，${status}`;
-              // 與桌機週格同一個掛號別圖示（#7）。
-              const kindIcon =
-                appointment.bookingKind === 'follow_up'
-                  ? '&#8635;'
-                  : '&#10010;';
-              return `<li><button type="button" class="wv-agenda-event ${kindClass} ${itemToneClass(appointment)} wv-status-${escapeHtml(appointment.status)}" data-week-event="${escapeHtml(appointment.id)}" aria-label="${escapeHtml(fullLabel)}"><span class="wv-event-icon" aria-hidden="true">${kindIcon}</span><span class="wv-agenda-time">${time}</span><span class="wv-agenda-copy"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(kind)}${item ? ` · ${escapeHtml(item)}` : ''}</span></span></button></li>`;
-            })
-            .join('');
+      (note ? `<li class="wv-agenda-empty">${note}</li>` : '') +
+      events
+        .map((appointment) => {
+          const name = patientName(appointment.patientId);
+          const minutes = taipeiMinutes(appointment.startsAt);
+          const time = `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
+          const kind = BOOKING_KIND_LABELS[appointment.bookingKind] ?? '';
+          const item = appointment.itemLabel ?? '';
+          const status = APPOINTMENT_STATUS_LABELS[appointment.status] ?? '';
+          const kindClass =
+            appointment.bookingKind === 'follow_up'
+              ? 'wv-follow-up'
+              : 'wv-initial';
+          // 與網格檢視同一句完整標籤：兩種畫法，讀螢幕聽到的內容要一致。
+          const fullLabel = `${name}，${time}，${kind}，${item}，${status}`;
+          // 與桌機週格同一個掛號別圖示（#7）。
+          const kindIcon =
+            appointment.bookingKind === 'follow_up' ? '&#8635;' : '&#10010;';
+          return `<li><button type="button" class="wv-agenda-event ${kindClass} ${itemToneClass(appointment)} wv-status-${escapeHtml(appointment.status)}${doneClass(appointment)}" data-week-event="${escapeHtml(appointment.id)}" aria-label="${escapeHtml(fullLabel)}"><span class="wv-event-icon" aria-hidden="true">${kindIcon}</span><span class="wv-agenda-time">${time}</span><span class="wv-agenda-copy"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(kind)}${item ? ` · ${escapeHtml(item)}` : ''}</span></span></button></li>`;
+        })
+        .join('');
 
     return `<li class="wv-agenda-day${extraOpen ? ' wv-extra-open' : ''}${today ? ' wv-today' : ''}"><div class="wv-agenda-date"><b>${monthDay(date)}</b><span>${label}${extraOpen ? ' · 加開' : ''}</span><small>${hoursHtml(intervals)}</small></div><ul class="wv-agenda-events">${rows}</ul></li>`;
   });

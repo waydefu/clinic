@@ -196,6 +196,55 @@ describe('週曆事件排版', () => {
     }
   });
 
+  it('已到診、已完成、未到淡化顯示，已取消不顯示；全部處理完的那天不說「尚無預約」（W2）', () => {
+    const state: any = initialState();
+    state.patients.push({ id: 'patient_done', name: '合成患者' });
+    const at = (id: string, startsAt: string, status: string) => ({
+      id,
+      patientId: 'patient_done',
+      startsAt,
+      bookingKind: 'initial',
+      status,
+      itemLabel: ''
+    });
+    state.appointments.push(
+      // 1/2（三）只剩已處理的：完成、未到、已取消。
+      at('appointment_completed', '2030-01-02T04:00:00.000Z', 'completed'),
+      at('appointment_no_show', '2030-01-02T04:30:00.000Z', 'no_show'),
+      at('appointment_cancelled', '2030-01-02T05:00:00.000Z', 'cancelled'),
+      // 1/3（四）一筆待到診、一筆已到診。
+      at('appointment_waiting', '2030-01-03T04:00:00.000Z', 'confirmed'),
+      at('appointment_arrived', '2030-01-03T04:30:00.000Z', 'arrived')
+    );
+    const agenda = renderAgendaView(state, '2029-12-31', '2029-12-31');
+    const grid = renderWeekView(state, '2029-12-31', '2029-12-31');
+    for (const html of [agenda, grid]) {
+      expect(html).not.toContain('data-week-event="appointment_cancelled"');
+      for (const id of [
+        'appointment_completed',
+        'appointment_no_show',
+        'appointment_arrived'
+      ])
+        expect(html).toMatch(
+          new RegExp(`class="[^"]*wv-done"[^>]*data-week-event="${id}"`)
+        );
+      expect(html).toMatch(
+        /class="[^"]*wv-status-confirmed" data-week-event="appointment_waiting"/
+      );
+    }
+    const day = (date: string) =>
+      agenda
+        .split('<li class="wv-agenda-day')
+        .find((part) => part.includes(date))!;
+    expect(day('1月2日')).toContain('沒有待到診的預約');
+    expect(day('1月2日')).not.toContain('尚無預約');
+    expect(day('1月3日')).not.toContain('wv-agenda-empty');
+    // 沒有任何預約的門診日仍是「尚無預約」。
+    expect(day('1月4日')).toContain('尚無預約');
+    expect(grid).toContain('1月2日 星期三，2 筆預約，沒有待到診的預約');
+    expect(grid).toContain('1月3日 星期四，2 筆預約"');
+  });
+
   it('桌機只呈現正常開放日期，營業時間只在表頭且空 cell 不製造事件占位', () => {
     const html = renderWeekView(initialState(), '2029-12-31', '2029-12-31');
 
@@ -1214,8 +1263,11 @@ describe('櫃台處置', () => {
       )?.scheduledAppointmentId
     ).toBe(followUpVisit.id);
     const bookedCalendar = renderWeekView(state, '2029-12-31', '2029-12-31');
-    expect(bookedCalendar).not.toContain(
-      `data-week-event="${initialVisit.id}"`
+    // 已完成的初診淡化留在原位（W2），不是待到診的事件。
+    expect(bookedCalendar).toMatch(
+      new RegExp(
+        `class="[^"]*wv-done[^"]*" data-week-event="${initialVisit.id}"`
+      )
     );
     expect(bookedCalendar).toContain(`data-week-event="${followUpVisit.id}"`);
     expect(

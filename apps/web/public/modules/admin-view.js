@@ -129,19 +129,12 @@ const keepEach = (text, separator) =>
     .split(separator)
     .map((part) => keep(escapeHtml(part)))
     .join(separator);
-// 日期再把「年」切成一段：1280 寬時整個「2026年12月31日」太寬，清單會撐出表外
-// （E2b 第六輪）；只在年與月日之間（<wbr>）、日期與星期之間換行。
-const keepDate = (value) =>
-  formatFullDate(value)
-    .split(' ')
-    .map((part) =>
-      part
-        .split(/(\d+年)/)
-        .filter(Boolean)
-        .map((piece) => keep(escapeHtml(piece)))
-        .join('<wbr>')
-    )
-    .join(' ');
+// 「2026年12月31日」整段不斷行，只在日期與星期之間換行：桌機清單排成「日期／星期
+// 時間」兩行（ART-D3，W2；欄寬由 workbench.css 收窄的表格內距讓出來）。
+const keepDate = (value) => keepEach(formatFullDate(value), ' ');
+// 每段各自不斷行；段與段之間的「·」由 workbench.css 補上，換行時落在行首的那一個
+// 被裁掉，所以「·」不會出現在行首或行尾（W2）。
+const pieces = (list) => list.filter(Boolean).map(keep).join('');
 
 function patientDetail(state, appointment) {
   const record = patient(state, appointment.patientId);
@@ -149,12 +142,11 @@ function patientDetail(state, appointment) {
   // 清單只帶它、不帶病患資料，所以沒有病患紀錄時也要顯示。
   const nationality =
     NATIONALITY_LABELS[appointment.intakeNationality ?? record?.nationality];
-  const shownNationality = keep(nationality && `國籍：${nationality}`);
+  const shownNationality = nationality && `國籍：${nationality}`;
   const identityReview =
     appointment.identityReviewRequired === true ? '待櫃台確認' : undefined;
   // API 不帶舊病患資料；只顯示注意旗標，不讓工作臺自動取用封存身分。
-  if (record === undefined)
-    return [shownNationality, identityReview].filter(Boolean).join(' · ');
+  if (record === undefined) return pieces([shownNationality, identityReview]);
   // 新預約的生日只有月日（`--05-20`，BOOKING-MINIMIZATION-2026-09-22）。直接印
   // 出來櫃台會看到兩個減號，像是資料壞掉；換成「5/20」。舊紀錄可能帶年份。
   const birth = !record.birthDate
@@ -163,11 +155,11 @@ function patientDetail(state, appointment) {
       ? record.birthDate
       : record.birthDate.slice(2).replace('-', '/');
   // 沒有值的段落整段不出現（filter 掉 falsy），而不是印一個空欄位。
-  return [
+  return pieces([
     // 員工清單顯示完整手機（STAFF-LIST-PATIENT-DISPLAY-2026-11-23）。
-    keep(record.phone && escapeHtml(record.phone)),
+    record.phone && escapeHtml(record.phone),
     // C1 伺服器清單不帶生日，沒有就整段不出現。
-    keep(birth && escapeHtml(birth)),
+    birth && escapeHtml(birth),
     shownNationality,
     identityReview,
     // 證件與「預計攜帶健保卡」只存在於舊紀錄；新資料不再收集。
@@ -179,9 +171,7 @@ function patientDetail(state, appointment) {
       `病歷 ${escapeHtml(record.medicalRecordNumber)}`,
     typeof record.hasNhiCard === 'boolean' &&
       `健保卡：${record.hasNhiCard ? '預計攜帶' : '未登記攜帶'}`
-  ]
-    .filter(Boolean)
-    .join(' · ');
+  ]);
 }
 
 // 固定字串，不含使用者輸入，所以輸出時不必再跳脫。模組內部常數，沒有匯出，
@@ -573,8 +563,8 @@ function followUpQueueCard(state, entry, permissions, selectedIds) {
   const { appointment, decision, effectiveStart } = entry;
   const hasTarget = decision.dueDate && decision.dueTime;
   const timeCell = hasTarget
-    ? `<span class="cell-date">${keepDate(effectiveStart)}</span><strong class="cell-time">${escapeHtml(formatTime(effectiveStart))}</strong>`
-    : `<span class="cell-date">稍後再排期</span><strong class="cell-time">稍後再排期</strong>`;
+    ? `<span class="cell-date">${keepDate(effectiveStart)}</span> <strong class="cell-time">${escapeHtml(formatTime(effectiveStart))}</strong>`
+    : `<span class="cell-date">稍後再排期</span> <strong class="cell-time">稍後再排期</strong>`;
   const notes = tagLabels(decision.tags, FOLLOW_UP_NOTE_TAGS);
   if (decision.noteText) notes.push(decision.noteText);
   const noteRow =
@@ -828,7 +818,7 @@ export function renderAppointments(
         rescheduleForm === '' && notesForm === ''
           ? ''
           : `<tr role="row" class="appointment-forms" data-appointment-forms="${escapeHtml(appointment.id)}"><td role="cell" colspan="7">${rescheduleForm}${notesForm}</td></tr>`;
-      return `<tr role="row" class="appointment-row" data-appointment-card="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間"><span class="cell-date">${keepDate(appointment.startsAt)}</span><strong class="cell-time">${escapeHtml(formatTime(appointment.startsAt))}</strong></td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')}</span></td><td role="cell" data-label="療程">${keepEach(appointment.itemLabel ?? '', '、')}</td><td role="cell" data-label="狀態"><span class="status-chip status-${escapeHtml(appointment.status)}"><span class="status-icon" aria-hidden="true">${statusIcons[appointment.status] ?? ''}</span>${escapeHtml(APPOINTMENT_STATUS_LABELS[appointment.status] ?? appointment.status)}</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${primary.html}${notesControl}${actionMenu(appointment, primary.id, permissions, state.online)}</div></td></tr>${forms}`;
+      return `<tr role="row" class="appointment-row" data-appointment-card="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間"><span class="cell-date">${keepDate(appointment.startsAt)}</span> <strong class="cell-time">${escapeHtml(formatTime(appointment.startsAt))}</strong></td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')}</span></td><td role="cell" data-label="療程">${keepEach(appointment.itemLabel ?? '', '、')}</td><td role="cell" data-label="狀態"><span class="status-chip status-${escapeHtml(appointment.status)}"><span class="status-icon" aria-hidden="true">${statusIcons[appointment.status] ?? ''}</span>${escapeHtml(APPOINTMENT_STATUS_LABELS[appointment.status] ?? appointment.status)}</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${primary.html}${notesControl}${actionMenu(appointment, primary.id, permissions, state.online)}</div></td></tr>${forms}`;
     })
     .join('');
 
