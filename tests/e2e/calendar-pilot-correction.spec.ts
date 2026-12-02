@@ -1429,7 +1429,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     }, calendarBookingRole);
   });
 
-  for (const width of [320, 390, 600, 1280])
+  for (const width of [320, 390, 600, 1024, 1280])
     test(`compares each field with its source and keeps dates, times, labels and buttons whole at ${width}px`, async ({
       page
     }) => {
@@ -1466,6 +1466,22 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         under14: []
       });
       expect(await page.evaluate(cardOverflowProbe)).toEqual([]);
+      // 「共 9 筆」 starts where the list heading starts (no idle side padding).
+      await expect(page.getByRole('status')).toHaveText('共 9 筆');
+      expect(
+        await page.evaluate(() => {
+          const range = document.createRange();
+          range.selectNodeContents(
+            document.querySelector('[data-status-line]')!
+          );
+          return Math.abs(
+            range.getBoundingClientRect().left -
+              document
+                .querySelector('[data-candidates-heading]')!
+                .getBoundingClientRect().left
+          );
+        })
+      ).toBeLessThanOrEqual(1);
     });
 
   test('a phone sees the first decision before the calendar sources', async ({
@@ -1541,6 +1557,20 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(metrics).toContainText('上次同步（台北） 9/4（週三）09:00');
     await expect(metrics).toContainText('下次同步（台北） 9/4（週三）09:05');
     await expect(metrics).toContainText('測試結束（台北） 9/30（週一）08:00');
+    // Date and time share one line in every metric, with no blank line
+    // between them, and the one-line summary is not repeated above them.
+    expect(
+      await metrics.locator('.cp-metric > strong').evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return new Set(
+            [...range.getClientRects()].map((rect) => Math.round(rect.top))
+          ).size;
+        })
+      )
+    ).toEqual([1, 1, 1, 1, 1, 1]);
+    await expect(page.locator('[data-sync-summary]')).toBeHidden();
     const reads = state.candidateReads;
     await page.getByRole('button', { name: '重新整理' }).click();
     await expect.poll(() => state.candidateReads).toBe(reads + 1);
@@ -1548,6 +1578,26 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       '已讀取最新的同步狀態與待審清單。'
     );
     await expect(page.getByRole('button', { name: '重新整理' })).toBeFocused();
+    // The same message again: the live region is emptied first and the text
+    // returns a frame later, so a screen reader announces it a second time.
+    await page.evaluate(() => {
+      const line = document.querySelector('[data-status-line]')!;
+      const seen: string[] = [];
+      Object.assign(window, { statusTexts: seen });
+      new MutationObserver(() => seen.push(line.textContent ?? '')).observe(
+        line,
+        { childList: true, characterData: true, subtree: true }
+      );
+    });
+    const statusTexts = () =>
+      page.evaluate(
+        () => (window as unknown as { statusTexts: string[] }).statusTexts
+      );
+    await page.getByRole('button', { name: '重新整理' }).click();
+    await expect.poll(() => state.candidateReads).toBe(reads + 2);
+    await expect
+      .poll(statusTexts)
+      .toEqual(['', '已讀取最新的同步狀態與待審清單。']);
     // The calendar sources card is as tall as its content, not the list.
     const sources = page
       .locator('section')
@@ -1750,6 +1800,122 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     expect(state.decisions).toHaveLength(1);
   });
 
+  test('a decision in progress also holds 建立預約 and 修正格式 on that card', async ({
+    page
+  }) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const state = await mockReview(page, {
+      decide: async () => {
+        await held;
+        return false;
+      },
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_unm_012',
+              kind: 'unmatched',
+              status: 'unmatched',
+              displayLabel: '未對應事件',
+              ...slot(4, 6),
+              before: null,
+              suggestedPatientId: 'patient_opaque_001',
+              suggestedPatientName: '合成患者甲'
+            },
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_inv_013',
+              kind: 'invalid_format',
+              status: 'pending',
+              displayLabel: '格式需修正',
+              ...slot(15, 3),
+              validationErrors: ['title_format_invalid'],
+              before: null
+            }
+          ]
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const unmatched = card(page, '未對應事件');
+    const createBooking = unmatched.getByRole('button', {
+      name: '為合成患者甲建立預約'
+    });
+    await expect(createBooking).toBeEnabled();
+    await unmatched.getByRole('button', { name: '標記已處理' }).click();
+    await expect(unmatched).toHaveAttribute('aria-busy', 'true');
+    await expect(createBooking).toHaveAttribute('aria-disabled', 'true');
+    // aria-disabled controls are not actionable for Playwright; fire the
+    // click in the page. A handoff disables the button during that click.
+    expect(
+      await createBooking.evaluate((node) => {
+        node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+        return (node as HTMLButtonElement).disabled;
+      })
+    ).toBe(false);
+    await expect(page).toHaveTitle('日曆同步工作臺｜一森渼診所');
+    await expect(
+      page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
+    ).toBeVisible();
+
+    const invalid = card(page, '格式需修正');
+    await invalid.getByRole('button', { name: '不採用這筆事件' }).click();
+    await page
+      .getByRole('dialog', { name: '不採用這筆事件？' })
+      .getByRole('button', { name: '不採用這筆事件' })
+      .click();
+    await expect(invalid).toHaveAttribute('aria-busy', 'true');
+    expect(
+      await invalid
+        .getByRole('button', { name: '修正格式' })
+        .evaluate((node) => {
+          node.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+          return document
+            .querySelector('[data-correction-dialog]')!
+            .hasAttribute('open');
+        })
+    ).toBe(false);
+    release();
+    await expect.poll(() => state.decisions.length).toBe(2);
+    expect(state.decisions.map((decision) => decision.action)).toEqual([
+      'reject',
+      'reject'
+    ]);
+  });
+
+  test('deciding the first card at the top of the page does not scroll the page', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const first = card(page, '忙碌・會議');
+    await expect(first).toBeVisible();
+    expect(await settledScroll(page)).toBe(0);
+    await first.getByRole('button', { name: '新增忙碌時段' }).click();
+    await expect(page.getByRole('status')).toHaveText(
+      '已新增忙碌時段，可用時段已重新檢查。'
+    );
+    // The next card's button sits partly below the fold; focusing it must not
+    // pull the page (and the top bar) up by the rest of its height.
+    const next = card(page, 'A17 初診 止鼾').getByRole('button', {
+      name: '採用 Google 的時間'
+    });
+    await expect(next).toBeFocused();
+    expect(await settledScroll(page)).toBe(0);
+    expect(
+      (await page.getByRole('button', { name: '登出' }).boundingBox())!.y
+    ).toBeGreaterThanOrEqual(0);
+    expect(
+      await next.evaluate((node) => node.getBoundingClientRect().top)
+    ).toBeLessThan(664);
+  });
+
   test('the correction dialog picks a day first, groups the times and keeps 關閉 beside the title', async ({
     page
   }) => {
@@ -1816,6 +1982,25 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     expect((await header.boundingBox())!.height).toBeLessThanOrEqual(
       box!.height * 0.25
     );
+    // 320 wide: the Google time sits under the title row, which stays within
+    // a quarter of the dialog; date with weekday and the time range are each
+    // one unbroken block.
+    await page.setViewportSize({ width: 320, height: 568 });
+    const narrow = await dialog.boundingBox();
+    expect((await header.boundingBox())!.height).toBeLessThanOrEqual(
+      narrow!.height * 0.25
+    );
+    expect(
+      await dialog.locator('.cp-when').evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return new Set(
+            [...range.getClientRects()].map((rect) => Math.round(rect.top))
+          ).size;
+        })
+      )
+    ).toEqual([1, 1]);
     await dialog.evaluate((node) => {
       node.scrollTop = node.scrollHeight;
     });
@@ -1905,6 +2090,188 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         )
       ).toBeLessThanOrEqual(0);
       expect(await page.evaluate(cardOverflowProbe)).toEqual([]);
+      // Dates, times and bracketed labels split only between their pieces.
+      expect(await page.evaluate(splitTextProbe)).toEqual([]);
+      // Side padding no longer doubles with the text (was about 150px at 320).
+      expect(
+        await card(page, '忙碌・會議')
+          .locator('.cp-row > div')
+          .first()
+          .evaluate((node) => node.getBoundingClientRect().width)
+      ).toBeGreaterThanOrEqual(width === 320 ? 220 : 260);
+      // A long result message wraps inside the status line.
+      await page.getByRole('button', { name: '重新整理' }).click();
+      await expect(page.getByRole('status')).toHaveText(
+        '已讀取最新的同步狀態與待審清單。'
+      );
+      expect(
+        await page.evaluate(() => {
+          const line = document.querySelector('[data-status-line]')!;
+          const box = line.getBoundingClientRect();
+          const range = document.createRange();
+          range.selectNodeContents(line);
+          const text = range.getBoundingClientRect();
+          return {
+            page:
+              document.documentElement.scrollWidth -
+              document.documentElement.clientWidth,
+            text: Math.max(
+              0,
+              Math.round(text.right - box.right),
+              Math.round(box.left - text.left)
+            )
+          };
+        })
+      ).toEqual({ page: 0, text: 0 });
     }
   });
+
+  // PHONE-GATE cells for this page (#678): every control at least 44px, no
+  // text under 14px (16px on the sign-in and load-error pages, all task text)
+  // and no button label folded onto a second line, in the dialogs too.
+  for (const width of [320, 390, 600, 1024])
+    test(`sign-in, load error, list and dialogs keep 44px targets, readable text and one-line buttons at ${width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      let signedIn = false;
+      let listFails = false;
+      await mockReview(page, {
+        candidatesGet: async (_count, route) => {
+          if (!listFails) return false;
+          await route.fulfill({
+            status: 503,
+            json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+          });
+          return true;
+        }
+      });
+      // Registered last, so it answers before the signed-in mock.
+      await page.route('**/v1/calendar-session/me', async (route) => {
+        if (signedIn) await route.fallback();
+        else
+          await route.fulfill({
+            status: 401,
+            json: { error: { code: 'AUTHENTICATION_REQUIRED' } }
+          });
+      });
+      const check = async (where: string, minText: number) =>
+        expect(await page.evaluate(phoneCellProbe, minText), where).toEqual({
+          target44: [],
+          smallText: [],
+          foldedButtons: []
+        });
+
+      await page.goto('/staff?calendarPilot=1');
+      await expect(
+        page.getByRole('heading', { name: '日曆審核登入' })
+      ).toBeVisible({ timeout: 15_000 });
+      await check('sign-in', 16);
+
+      signedIn = true;
+      listFails = true;
+      await page.goto('/staff?calendarPilot=1');
+      await expect(
+        page.getByRole('button', { name: '重新讀取' })
+      ).toBeVisible();
+      await check('load error', 16);
+
+      listFails = false;
+      await page.getByRole('button', { name: '重新讀取' }).click();
+      await expect(card(page, 'A17 初診 止鼾')).toBeVisible();
+      await check('list', 14);
+
+      await card(page, 'A17 初診 止鼾')
+        .getByRole('button', { name: '保留診所的時間' })
+        .click();
+      await expect(
+        page.getByRole('dialog', { name: '保留診所的時間？' })
+      ).toBeVisible();
+      await check('decision confirm', 14);
+      await page.keyboard.press('Escape');
+      await expect(page.getByRole('dialog')).toHaveCount(0);
+
+      await card(page, '忙碌・會議')
+        .getByRole('button', { name: '新增忙碌時段' })
+        .click();
+      await expect(page.getByRole('status')).toHaveText(
+        '已新增忙碌時段，可用時段已重新檢查。'
+      );
+      await check('result message', 14);
+    });
 });
+
+// Every M/D, HH:MM and （…） on the page sits on one line: a Range per match,
+// counted by distinct line tops (hidden text has no rects).
+const splitTextProbe = () => {
+  const root = document.querySelector('.calendar-pilot-root')!;
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  const split: string[] = [];
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    if (node.parentElement?.closest('select') !== null) continue;
+    for (const match of (node.textContent ?? '').matchAll(
+      /\d{1,2}\/\d{1,2}|\d{2}:\d{2}|（[^）]*）/g
+    )) {
+      const range = document.createRange();
+      range.setStart(node, match.index ?? 0);
+      range.setEnd(node, (match.index ?? 0) + match[0].length);
+      const tops = new Set(
+        [...range.getClientRects()].map((rect) => Math.round(rect.top))
+      );
+      if (tops.size > 1) split.push(match[0]);
+    }
+  }
+  return split;
+};
+
+// The PHONE-GATE readability cells (tests/e2e/support/phone-matrix.ts on
+// #678), measured inside the review page only.
+const phoneCellProbe = (minText: number) => {
+  const root = document.querySelector('.calendar-pilot-root')!;
+  const shown = (node: Element) => {
+    const rect = node.getBoundingClientRect();
+    const style = getComputedStyle(node);
+    return (
+      rect.width >= 2 &&
+      rect.height >= 2 &&
+      style.visibility !== 'hidden' &&
+      Number(style.opacity) !== 0
+    );
+  };
+  const lines = (node: Node) => {
+    const range = document.createRange();
+    range.selectNodeContents(node);
+    return new Set(
+      [...range.getClientRects()].map((rect) => Math.round(rect.top))
+    ).size;
+  };
+  const controls = [
+    ...root.querySelectorAll<HTMLElement>(
+      'a[href], button, input:not([type="hidden"]), select, summary'
+    )
+  ].filter(shown);
+  const smallText = new Set<string>();
+  const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+  for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+    const host = node.parentElement;
+    if (host === null || (node.textContent ?? '').trim() === '') continue;
+    if (host.closest('select') !== null || !shown(host)) continue;
+    const size = parseFloat(getComputedStyle(host).fontSize);
+    if (size < minText)
+      smallText.add(
+        `${size}px ${(node.textContent ?? '').trim().slice(0, 12)}`
+      );
+  }
+  return {
+    target44: controls
+      .filter((control) => {
+        const box = control.getBoundingClientRect();
+        return Math.min(box.width, box.height) < 44;
+      })
+      .map((control) => control.textContent?.trim().slice(0, 12) ?? ''),
+    smallText: [...smallText],
+    foldedButtons: controls
+      .filter((control) => control.tagName === 'BUTTON' && lines(control) > 1)
+      .map((control) => control.textContent?.trim() ?? '')
+  };
+};

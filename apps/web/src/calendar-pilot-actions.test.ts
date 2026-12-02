@@ -1,6 +1,10 @@
 import { describe, expect, it, vi } from 'vitest';
 
-import { createCandidateReview } from './calendar-pilot-actions.js';
+import {
+  createBookingHandoff,
+  createCandidateReview,
+  isLocked
+} from './calendar-pilot-actions.js';
 
 // Button and card stand-ins: attributes, text and the card the buttons sit
 // in. No DOM needed.
@@ -163,5 +167,50 @@ describe('createCandidateReview', () => {
         })
       }
     );
+  });
+});
+
+describe('a card with a decision in progress', () => {
+  it('counts as locked through aria-disabled or the busy card, not only disabled', () => {
+    const button = fakeButton('修正格式');
+    expect(isLocked(button)).toBe(false);
+    button.card.setAttribute('aria-busy', 'true');
+    expect(isLocked(button)).toBe(true);
+    const other = fakeButton('為合成患者甲建立預約');
+    other.setAttribute('aria-disabled', 'true');
+    expect(isLocked(other)).toBe(true);
+    expect(isLocked({ ...fakeButton('x'), disabled: true })).toBe(true);
+  });
+
+  it('does not hand the candidate to the workbench while 標記已處理 is still sending', async () => {
+    let finish: () => void = () => undefined;
+    const { review } = setup({
+      request: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            finish = () => resolve({});
+          })
+      )
+    });
+    const handled = fakeButton('標記已處理');
+    const createBooking = fakeButton('為合成患者甲建立預約', handled.card);
+    const deps = {
+      handoffToStaffWorkbench: vi.fn(() => Promise.resolve()),
+      announce: vi.fn(),
+      setAwaitingCandidate: vi.fn(),
+      target: { dispatchEvent: vi.fn() }
+    };
+    const handOff = createBookingHandoff(deps);
+    const pending = review(candidate, 'reject', {}, handled, wording);
+    await vi.waitFor(() =>
+      expect(handled.card.getAttribute('aria-busy')).toBe('true')
+    );
+    await handOff(candidate, createBooking);
+    expect(createBooking.disabled).toBe(false);
+    expect(deps.setAwaitingCandidate).not.toHaveBeenCalled();
+    expect(deps.handoffToStaffWorkbench).not.toHaveBeenCalled();
+    expect(deps.target.dispatchEvent).not.toHaveBeenCalled();
+    finish();
+    await pending;
   });
 });

@@ -11,7 +11,8 @@ import {
   displayTime,
   rangeParts,
   slotDays,
-  syncMetrics
+  syncMetrics,
+  whenChunks
 } from './calendar-pilot-review.js';
 
 // Synthetic candidates only (CAL-UI-2).
@@ -39,6 +40,14 @@ describe('calendar review time wording', () => {
     expect(
       rangeParts('2030-09-04T15:30:00.000Z', '2030-09-04T16:30:00.000Z')
     ).toEqual(['9/4（週三）', '23:30–', '9/5（週四）', '00:30']);
+  });
+
+  it('splits each part into small pieces that a line may break between, never inside', () => {
+    expect(whenChunks('9/4（週三）')).toEqual(['9/4', '（週三）']);
+    expect(whenChunks('09:00–09:30')).toEqual(['09:00', '–09:30']);
+    // The start of an overnight range keeps its dash; a bare time stays whole.
+    expect(whenChunks('23:30–')).toEqual(['23:30–']);
+    expect(whenChunks('00:30')).toEqual(['00:30']);
   });
 
   it('uses one spelling without a stray space and never writes midnight as 24:00', () => {

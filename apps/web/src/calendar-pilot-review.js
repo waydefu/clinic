@@ -121,15 +121,40 @@ function textNode(tag, className, text) {
 }
 
 /**
- * 每段日期或時間一個整塊的 span，塊與塊之間放 <wbr>（keep-all 下仍可在此換行）；
- * 一般文字原樣，放大字級時仍可換行。
+ * 一段日期或時間再切成更小、不可斷開的塊：「9/4」「（週三）」、「09:00」「–09:30」。
+ * 放大字級連整段都放不下時，只在這些塊之間換行，「09:」「9/」這種斷法不會出現。
+ */
+export function whenChunks(piece) {
+  return piece.split(/(?=（)|(?=–.)/);
+}
+
+const withBreaks = (nodes) =>
+  nodes.flatMap((node, index) =>
+    index === 0 ? [node] : [document.createElement('wbr'), node]
+  );
+
+/**
+ * 每段日期或時間一個整塊的 span（.cp-when），塊與塊之間放 <wbr>（keep-all 下
+ * 仍可在此換行）；塊裡再分成不斷行的小塊。一般文字原樣，放大字級時仍可換行。
  */
 export function whenSpans(value) {
   if (!Array.isArray(value)) return [value];
-  return value.flatMap((piece, index) => [
-    ...(index === 0 ? [] : [document.createElement('wbr')]),
-    textNode('span', 'cp-when', piece)
-  ]);
+  return withBreaks(
+    value.map((piece) => {
+      const block = document.createElement('span');
+      block.className = 'cp-when';
+      block.append(
+        ...withBreaks(
+          whenChunks(piece).map((chunk) =>
+            Object.assign(document.createElement('span'), {
+              textContent: chunk
+            })
+          )
+        )
+      );
+      return block;
+    })
+  );
 }
 
 /** 把 compareRows 畫進 <dl>：不同的欄位有「兩邊不同」字樣，不只靠顏色。 */
@@ -138,7 +163,8 @@ export function renderComparison(list, rows) {
     const group = document.createElement('div');
     group.className = 'cp-diff-field';
     const term = document.createElement('dt');
-    term.textContent = row.field;
+    // 「時間（台北）」整個不斷行；「兩邊不同」放不下時才換到下一行。
+    term.append(textNode('span', 'cp-nowrap', row.field));
     if (!row.same) {
       group.dataset.changed = '';
       term.append(' ', textNode('span', 'cp-changed', '兩邊不同'));

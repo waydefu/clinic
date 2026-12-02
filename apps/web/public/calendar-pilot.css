@@ -120,11 +120,12 @@
   border-radius: var(--radius-md);
   background: var(--surface-soft);
 }
-.cp-metric span,
-.cp-metric strong {
+.cp-metric > span,
+.cp-metric > strong {
   display: block;
 }
-.cp-metric span {
+/* 只管標籤本身：值裡的日期、時間片段也是 span，不能跟著變成區塊（會多出一行空白）。 */
+.cp-metric > span {
   color: var(--ink-muted);
   font-size: var(--text-micro);
 }
@@ -412,11 +413,15 @@
   color: var(--amber);
 }
 /* 日期與時間各是一整塊：放不下就整塊換到下一行；只有比整行還寬時（放大文字）
- * 才在塊內換行。 */
+ * 才在塊內的 <wbr> 換行（「9/4」｜「（週三）」、「09:00」｜「–09:30」），小塊本身
+ * 不斷開。括號標籤（「時間（台北）」）同樣不斷開。 */
 .cp-when {
   display: inline-block;
   max-width: 100%;
-  overflow-wrap: anywhere;
+}
+.cp-when > span,
+.cp-nowrap {
+  white-space: nowrap;
 }
 .cp-validation {
   margin: var(--space-2xs) 0 0;
@@ -478,6 +483,9 @@
 .cp-correction > .cp-row:first-child > .cp-button {
   flex: none;
 }
+.cp-correction > .cp-subtle {
+  margin: 0;
+}
 .cp-correction fieldset {
   margin: 0;
   padding: var(--space-sm);
@@ -494,6 +502,12 @@
 .cp-sync {
   margin-top: var(--space-2xs);
 }
+/* 桌機展開時下面六格就是同樣的內容，摘要列不重複出現。 */
+@media not all and (max-width: 48rem) {
+  .cp-sync[open] > summary {
+    display: none;
+  }
+}
 .cp-sync > summary {
   min-height: var(--control-height-md);
   padding-block: var(--space-2xs);
@@ -503,23 +517,29 @@
   cursor: pointer;
 }
 /* 狀態列：預留一行（平時是篩選筆數），有結果時換成結果並黏在畫面上緣。它排在
- * 篩選列之後，黏住時也不會蓋到登出或重新整理；兩種狀態的框與內距相同，換字
- * 不會推動下面的清單。 */
+ * 篩選列之後，黏住時也不會蓋到登出或重新整理；兩種狀態的上下框與內距相同，
+ * 換字不會推動下面的清單。平時沒有左右內距與框，筆數與標題左緣對齊。
+ * anywhere：keep-all 下整句中文是一個詞，break-word 不會縮小 flex 項目的
+ * min-content，放大文字的窄螢幕上整句會撐出框外。 */
 .cp-status-line {
   display: flex;
   align-items: center;
   gap: var(--space-2xs);
   min-height: var(--control-height-md);
   margin: var(--space-2xs) 0 0;
-  padding: var(--space-2xs);
+  padding: var(--space-2xs) 0;
   border: 1px solid transparent;
+  border-inline-width: 0;
   border-radius: var(--radius-md);
   color: var(--ink-muted);
+  overflow-wrap: anywhere;
 }
 .cp-status-line[data-tone] {
   position: sticky;
   top: max(0px, env(safe-area-inset-top, 0px));
   z-index: 2;
+  padding-inline: var(--space-2xs);
+  border-inline-width: 1px;
   border-color: var(--line-strong);
   background: var(--success-soft);
   color: var(--forest-dark);
@@ -543,8 +563,10 @@
   background: var(--danger);
 }
 @media (max-width: 48rem) {
+  /* 左右邊距用 vw 封頂：放大文字時外框、卡片、清單項目的內距不跟著加倍，
+   * 320 寬、200% 字級時文字欄從約 150px 回到約 230px；100% 字級時數值不變。 */
   .cp-shell {
-    width: calc(100% - 1.5rem);
+    width: calc(100% - min(1.5rem, 7.5vw));
     padding-top: var(--space-2xs);
   }
   .cp-topbar {
@@ -558,7 +580,10 @@
     padding: var(--space-3xs) var(--space-2xs);
   }
   .cp-card {
-    padding: var(--space-sm);
+    padding: var(--space-sm) min(var(--space-sm), 5vw);
+  }
+  .cp-list-item {
+    padding-inline: min(var(--space-xs), 3.75vw);
   }
   .cp-card h1 {
     font-size: var(--text-lg);
@@ -576,8 +601,8 @@
     padding: 0;
     background: none;
   }
-  .cp-metric span,
-  .cp-metric strong {
+  .cp-metric > span,
+  .cp-metric > strong {
     display: inline;
   }
   .cp-metric strong {

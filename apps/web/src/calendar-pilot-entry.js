@@ -39,6 +39,7 @@ import {
   createAppointmentCancel,
   createBookingHandoff,
   createCandidateReview,
+  isLocked,
   lockButton
 } from './calendar-pilot-actions.js';
 import {
@@ -204,13 +205,29 @@ function confirmAction({ title, detail, confirmLabel }, opener) {
  */
 let statusMessage = null;
 let filterSummary = '';
+let statusPaint = 0;
 
+/** 隔一個畫面再做：先前的改變（例如清空）已經畫出來、報讀器也看得到之後。 */
+function afterNextFrame(callback) {
+  requestAnimationFrame(() => requestAnimationFrame(callback));
+}
+
+/**
+ * 樣式（黏住與否）馬上換，文字先清空、隔一個畫面才寫入：狀態列剛被搬進新畫面，
+ * 或和上一則訊息相同時，報讀器（尤其 VoiceOver）才會播報。
+ */
 function paintStatus() {
   const line = root.querySelector('[data-status-line]');
   if (line === null) return;
-  line.textContent = statusMessage?.text ?? filterSummary;
   if (statusMessage === null) delete line.dataset.tone;
   else line.dataset.tone = statusMessage.tone;
+  line.textContent = '';
+  // 同一段時間內連續更新只寫最後一次，同一則訊息不會被寫入兩遍。
+  const paint = ++statusPaint;
+  afterNextFrame(() => {
+    if (paint === statusPaint)
+      line.textContent = statusMessage?.text ?? filterSummary;
+  });
 }
 
 function announce(text, tone = 'info', near) {
@@ -241,7 +258,8 @@ function keepFocusClearOfStatus(event) {
     !(line.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)
   )
     return;
-  requestAnimationFrame(() => {
+  // 等狀態列的文字寫入（見 paintStatus）再量：兩行的訊息比空白時高。
+  afterNextFrame(() => {
     const top = target.getBoundingClientRect().top;
     if (top < 0 || getComputedStyle(line).position !== 'sticky') return;
     const overlap = line.getBoundingClientRect().bottom + 8 - top;
@@ -850,13 +868,14 @@ function candidateItem(candidate, correctionContext) {
     Array.isArray(candidate.changedFields) && candidate.changedFields.length > 0
       ? `變更 ${candidate.changedFields.map((field) => FIELD_LABELS[field] ?? '其他欄位').join('、')}`
       : '';
-  item.querySelector('p').textContent = [
-    kindLabel === candidate.displayLabel ? '' : kindLabel,
-    changed,
-    `偵測 ${displayTime(candidate.createdAt)}`
-  ]
-    .filter(Boolean)
-    .join('・');
+  item
+    .querySelector('p')
+    .append(
+      [kindLabel === candidate.displayLabel ? '' : kindLabel, changed, '偵測 ']
+        .filter(Boolean)
+        .join('・'),
+      ...whenSpans(timeParts(candidate.createdAt))
+    );
   const diff = item.querySelector('[data-candidate-diff]');
   renderComparison(diff, compareRows(candidate));
   if (
@@ -895,9 +914,11 @@ function candidateItem(candidate, correctionContext) {
     const correct = document.createElement('button');
     correct.className = 'cp-button cp-button-primary';
     correct.textContent = '修正格式';
-    correct.addEventListener('click', () =>
-      openCorrectionDrawer(candidate, correctionContext, correct)
-    );
+    // 同卡的決定還在送出時不開修正對話框（處理中只標 aria-disabled，仍收得到 click）。
+    correct.addEventListener('click', () => {
+      if (!isLocked(correct))
+        openCorrectionDrawer(candidate, correctionContext, correct);
+    });
     actions.append(correct);
   }
   for (const decision of candidateDecisions(candidate)) {
@@ -945,8 +966,16 @@ function focusCandidateAt(index) {
     cards[Math.min(index, cards.length - 1)]?.querySelector(
       '.cp-actions button'
     );
-  if (control) control.focus();
-  else root.querySelector('[data-candidates-heading]')?.focus();
+  if (!control) {
+    root.querySelector('[data-candidates-heading]')?.focus();
+    return;
+  }
+  // 按鈕已露出一部分就不捲動：focus() 會把它整顆捲進畫面，在頁首決定時頁面
+  // 因此往下捲約 20px、頂列被切掉。完全不在畫面上時才讓瀏覽器捲過去。
+  const box = control.getBoundingClientRect();
+  control.focus({
+    preventScroll: box.bottom > 0 && box.top < window.innerHeight
+  });
 }
 
 /** 伺服器沒有照按鈕的意思完成時（例如核准後轉為衝突），說出實際結果。 */
@@ -1047,21 +1076,24 @@ function openCorrectionDrawer(candidate, context, opener) {
       <div class="cp-row"><div><p class="cp-kicker">格式需修正</p><h2>修正格式</h2></div><button class="cp-button" type="button" data-close-correction>關閉</button></div>
       <p class="cp-alert">只能從選單選擇合成代碼與時段；不能輸入姓名、電話、來源、麻醉或任何病歷文字。</p>
       <label>修正類型<select name="kind"><option value="appointment">預約</option><option value="busy">忙碌</option></select></label>
-      <fieldset data-appointment-correction><legend>預約</legend><div class="cp-form"><label>合成患者<select name="patientCode"></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label>可預約的 30 分鐘時段（台北）<select name="startsAt"></select></label></div></fieldset>
-      <fieldset data-busy-correction hidden><legend>忙碌</legend><div class="cp-form"><label>原因<select name="busyReason"><option value="meeting">會議</option><option value="leave">休假</option><option value="training">教育訓練</option><option value="other">其他</option></select></label><label>時間類型<select name="timeKind"><option value="timed">指定起訖</option><option value="all_day">整天／跨日</option></select></label><label data-timed-field>開始時間（台北）<input name="busyStartsAt" type="datetime-local" step="60" required /></label><label data-timed-field>結束時間（台北）<input name="busyEndsAt" type="datetime-local" step="60" required /></label><label data-all-day-field hidden>開始日期<input name="startDate" type="date" required disabled /></label><label data-all-day-field hidden>結束日期（不含）<input name="endDate" type="date" required disabled /></label></div></fieldset>
+      <fieldset data-appointment-correction><legend>預約</legend><div class="cp-form"><label>合成患者<select name="patientCode"></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label><span>可預約的 30 分鐘時段<span class="cp-nowrap">（台北）</span></span><select name="startsAt"></select></label></div></fieldset>
+      <fieldset data-busy-correction hidden><legend>忙碌</legend><div class="cp-form"><label>原因<select name="busyReason"><option value="meeting">會議</option><option value="leave">休假</option><option value="training">教育訓練</option><option value="other">其他</option></select></label><label>時間類型<select name="timeKind"><option value="timed">指定起訖</option><option value="all_day">整天／跨日</option></select></label><label data-timed-field><span>開始時間<span class="cp-nowrap">（台北）</span></span><input name="busyStartsAt" type="datetime-local" step="60" required /></label><label data-timed-field><span>結束時間<span class="cp-nowrap">（台北）</span></span><input name="busyEndsAt" type="datetime-local" step="60" required /></label><label data-all-day-field hidden>開始日期<input name="startDate" type="date" required disabled /></label><label data-all-day-field hidden><span>結束日期<span class="cp-nowrap">（不含）</span></span><input name="endDate" type="date" required disabled /></label></div></fieldset>
       <p class="cp-alert" data-tone="error" role="alert" id="cp-correction-error" data-correction-error hidden></p>
       <button class="cp-button cp-button-primary" type="submit">重新檢查並核准</button>
     </div>`);
   activateFormPlaceholders(dialog);
-  // 寫出 Google 日曆上的原始時間，看得出要修的是哪一筆。
-  dialog
-    .querySelector('h2')
-    .insertAdjacentText(
-      'afterend',
-      candidate.startsAt === null || candidate.endsAt === null
-        ? 'Google 日曆上的時間無法判讀'
-        : `Google 日曆：${rangeParts(candidate.startsAt, candidate.endsAt).join('')}`
+  // 寫出 Google 日曆上的原始時間，看得出要修的是哪一筆。放在固定的標題列下面：
+  // 320 寬時它在標題列裡要占三行，標題列就超過對話框的四分之一。
+  const original = document.createElement('p');
+  original.className = 'cp-subtle';
+  if (candidate.startsAt === null || candidate.endsAt === null)
+    original.textContent = 'Google 日曆上的時間無法判讀';
+  else
+    original.append(
+      'Google 日曆：',
+      ...whenSpans(rangeParts(candidate.startsAt, candidate.endsAt))
     );
+  dialog.querySelector('[data-correction-form] > .cp-row').after(original);
   const form = dialog.querySelector('[data-correction-form]');
   const patientSelect = form.querySelector('[name="patientCode"]');
   for (const patient of context.patients) {
@@ -1288,7 +1320,12 @@ function appointmentItem(appointment, context) {
       day.dataset.slotDay = '';
       dayLabel.append(day);
       const timeLabel = document.createElement('label');
-      timeLabel.textContent = '新的時段（台北）';
+      const zone = document.createElement('span');
+      zone.className = 'cp-nowrap';
+      zone.textContent = '（台北）';
+      const timeName = document.createElement('span');
+      timeName.append('新的時段', zone);
+      timeLabel.append(timeName);
       const time = document.createElement('select');
       time.name = 'startsAt';
       timeLabel.append(time);
@@ -1399,7 +1436,7 @@ function applicationShell(isPatient) {
       <main class="cp-grid" id="cp-main">
         <section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(isPatient)}</h1>${isPatient ? '<p>Google 與網頁共用同一份可用時段；外部變更必須審核後才會占用。</p>' : ''}</div><p class="cp-alert">不得輸入真實資料</p></div><details class="cp-sync" data-sync-details><summary data-sync-summary></summary><div class="cp-status" data-status-grid></div></details>${isPatient ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>
         ${isPatient ? '' : '<section class="cp-card cp-two"><h2 id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><p>核准後才會寫入診所預約，不會自動寫入。</p><div class="cp-list-tools"><label class="cp-filter">候選類型<select data-candidate-filter><option value="all">全部</option><option value="appointment">預約</option><option value="busy">忙碌</option><option value="invalid">格式需修正</option><option value="conflict">衝突</option><option value="unmatched">未對應</option></select></label><button class="cp-button" type="button" data-refresh>重新整理</button></div><p class="cp-status-line" role="status" data-status-line></p><ul class="cp-list" data-candidates></ul></section><section class="cp-card cp-two"><h2>日曆來源</h2><p>切換前會驗證讀寫與格式；失敗時維持舊來源。</p><ul class="cp-list" data-sources></ul></section>'}
-        <section class="cp-card cp-two"><h2>建立合成預約</h2><div data-client-form class="cp-form" data-appointment-form><label>合成患者<select name="patientCode" required></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label>可用時段（台北）<select name="startsAt" required></select></label><button class="cp-button cp-button-primary cp-full" type="submit">建立並同步到 Google 日曆</button></div></section>
+        <section class="cp-card cp-two"><h2>建立合成預約</h2><div data-client-form class="cp-form" data-appointment-form><label>合成患者<select name="patientCode" required></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label><span>可用時段<span class="cp-nowrap">（台北）</span></span><select name="startsAt" required></select></label><button class="cp-button cp-button-primary cp-full" type="submit">建立並同步到 Google 日曆</button></div></section>
         <section class="cp-card cp-two"><h2>合成預約</h2><ul class="cp-list" data-appointments></ul></section>
         <section class="cp-card"><h2>已核准的時段</h2><p>文字標籤同時區分預約與忙碌，不只依靠顏色。</p><ul class="cp-list" data-availability></ul></section>
       </main>
@@ -1485,6 +1522,7 @@ async function renderApplication() {
     const metric = document.createElement('div');
     metric.className = 'cp-metric';
     const labelNode = document.createElement('span');
+    labelNode.className = 'cp-nowrap';
     labelNode.textContent = label;
     const valueNode = document.createElement('strong');
     valueNode.append(...whenSpans(value));

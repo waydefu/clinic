@@ -3,6 +3,18 @@
 // 正在做什麼；任何失敗都放開同一顆按鈕，交給 onFailed 把錯誤留在該張卡片內。
 
 /**
+ * 這顆按鈕現在不能動作：本身停用、已鎖住，或同一張卡已有決定在處理中。
+ * 處理中的卡只用 aria-disabled／aria-busy 標示，按了仍會收到 click，要自己擋。
+ */
+export function isLocked(button) {
+  return (
+    button.disabled === true ||
+    button.getAttribute('aria-disabled') === 'true' ||
+    button.closest('li')?.getAttribute('aria-busy') === 'true'
+  );
+}
+
+/**
  * 鎖住按鈕並換成處理中文字；同一張卡的其他決定按鈕一起鎖住，不能在處理中
  * 再送出另一個決定。回傳解鎖函式，已鎖住（或同卡處理中）時回傳 undefined。
  */
@@ -44,11 +56,7 @@ async function runAction({
   onFailed
 }) {
   // 同一張卡已有決定在處理中（或這顆已鎖住）：不再確認、不再送出。
-  if (
-    button.getAttribute('aria-disabled') === 'true' ||
-    button.closest('li')?.getAttribute('aria-busy') === 'true'
-  )
-    return;
+  if (isLocked(button)) return;
   if (
     wording.confirm !== undefined &&
     !(await confirmAction(wording.confirm, button))
@@ -141,7 +149,8 @@ export function createBookingHandoff({
   target
 }) {
   return async function handOffCandidate(candidate, button) {
-    if (button.disabled) return;
+    // 同卡的「標記已處理」還在送出時不交接，免得預約建立後候選又被處理掉。
+    if (isLocked(button)) return;
     button.disabled = true;
     setAwaitingCandidate(candidate.candidateId);
     try {
