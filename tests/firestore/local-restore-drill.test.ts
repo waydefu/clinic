@@ -243,7 +243,8 @@ describe('local logical restore drill', () => {
         reasonCode: 'local_restore_drill',
         policyVersion: null
       },
-      requestedAt: '2026-07-26T08:20:00.000Z',
+      // The visit (slot_restore_002) is on 2030-01-02; record it that day.
+      requestedAt: '2030-01-02T04:20:00.000Z',
       idempotency: transitionAppointmentIdempotency({
         key: 'restore-arrive-002',
         actorId: 'actor_restore_drill',
@@ -262,7 +263,7 @@ describe('local logical restore drill', () => {
         reasonCode: 'local_restore_drill',
         policyVersion: null
       },
-      requestedAt: '2026-07-26T08:30:00.000Z',
+      requestedAt: '2030-01-02T04:40:00.000Z',
       idempotency: transitionAppointmentIdempotency({
         key: 'restore-complete-002',
         actorId: 'actor_restore_drill',
