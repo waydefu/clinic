@@ -47,6 +47,17 @@ describe('isVisitTransitionDue', () => {
     }
   });
 
+  it('fails closed, without throwing, for a finite clock outside the Date range', () => {
+    for (const transition of ['no_show', 'arrive'] as const) {
+      for (const now of [9e15, -9e15]) {
+        expect(isVisitTransitionDue(transition, STARTS_AT, now)).toBe(false);
+      }
+    }
+    // Inside the Date range but past year 9999 the ISO form is not a plain
+    // UTC timestamp any more; arrival still fails closed instead of throwing.
+    expect(isVisitTransitionDue('arrive', STARTS_AT, 3e14)).toBe(false);
+  });
+
   it('puts no time rule on the other transitions', () => {
     const others: AppointmentTransition[] = [
       'cancel',

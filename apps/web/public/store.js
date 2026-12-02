@@ -129,6 +129,24 @@ function publishSchedule(state, actorId, expectedVersion) {
   appendWorkspaceAudit(state, 'schedule_published', actorId);
 }
 
+// 本機 store 也守到診、未到的時間規則（VISIT-TRANSITION-TIMING-2026-12-02），與伺服器同一個
+// 判斷；只在這兩條路徑動態載入，患者頁首屏不多帶它。模組在 loadState 之前載入，
+// 讀狀態到寫回之間不再 await（與患者自助路徑相同）。
+function assertVisitDue(timing, state, id, transition) {
+  const { isVisitTransitionDue } = timing;
+  const item = state.appointments.find((entry) => entry.id === id);
+  // 找不到的預約交給 transitionAppointment 回「找不到這筆預約」。
+  if (
+    item !== undefined &&
+    !isVisitTransitionDue(transition, item.startsAt, Date.now())
+  )
+    throw new Error(
+      transition === 'arrive'
+        ? '看診當天才能記到診。'
+        : '預約開始後才能記未到。'
+    );
+}
+
 function parseBody(options) {
   return options.body === undefined ? {} : JSON.parse(options.body);
 }
@@ -208,6 +226,9 @@ export async function stagingRequest(path, options = {}) {
     };
   }
 
+  const timing = /^\/bookings\/[A-Za-z0-9_-]+\/(?:arrive|no-show)$/.test(path)
+    ? await import('./vendor/domain/appointment-visit-timing.js')
+    : undefined;
   const state = loadState();
   const body = parseBody(options);
   if (path === '/schedule/draft' || path === '/schedule/discard') {
@@ -300,6 +321,7 @@ export async function stagingRequest(path, options = {}) {
     transitionAppointment(state, path.split('/')[2], 'cancel', actor.id);
   } else if (/^\/bookings\/[A-Za-z0-9_-]+\/arrive$/.test(path)) {
     const actor = requirePermission(state, PERMISSIONS.COMPLETE_VISIT);
+    assertVisitDue(timing, state, path.split('/')[2], 'arrive');
     transitionAppointment(state, path.split('/')[2], 'arrive', actor.id);
   } else if (/^\/bookings\/[A-Za-z0-9_-]+\/complete$/.test(path)) {
     const actor = requirePermission(state, PERMISSIONS.COMPLETE_VISIT);
@@ -316,6 +338,7 @@ export async function stagingRequest(path, options = {}) {
     );
   } else if (/^\/bookings\/[A-Za-z0-9_-]+\/no-show$/.test(path)) {
     const actor = requirePermission(state, PERMISSIONS.COMPLETE_VISIT);
+    assertVisitDue(timing, state, path.split('/')[2], 'no_show');
     transitionAppointment(state, path.split('/')[2], 'no_show', actor.id);
   } else if (/^\/bookings\/[A-Za-z0-9_-]+\/delete$/.test(path)) {
     // 刪除天生只認管理者；櫃台要走委派並帶授權碼（2026-07-27 負責人方向）。

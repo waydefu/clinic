@@ -46,6 +46,7 @@ import {
 import { initialState, isUsableState } from '../public/modules/state-schema.js';
 import {
   layoutCalendarEvents,
+  renderAgendaView,
   renderWeekView
 } from '../public/modules/week-view.js';
 import { createAccount } from '../public/modules/workspace-domain.js';
@@ -172,6 +173,29 @@ describe('週曆事件排版', () => {
     );
   });
 
+  it('手機行程表與桌機週格用同一種日期寫法，事件都帶掛號別圖示（#3、#7）', () => {
+    const state: any = initialState();
+    state.patients.push({ id: 'patient_agenda', name: '合成患者' });
+    state.appointments.push({
+      id: 'appointment_agenda',
+      patientId: 'patient_agenda',
+      startsAt: '2030-01-02T04:30:00.000Z',
+      bookingKind: 'initial',
+      status: 'confirmed',
+      itemLabel: ''
+    });
+    for (const html of [
+      renderAgendaView(state, '2029-12-31', '2029-12-31'),
+      renderWeekView(state, '2029-12-31', '2029-12-31')
+    ]) {
+      expect(html).toContain('1月2日');
+      expect(html).toContain('星期三');
+      expect(html).not.toContain('01-02');
+      expect(html).toContain('class="wv-event-icon"');
+      expect(html).toContain('<span class="nowrap">12:00–20:00</span>');
+    }
+  });
+
   it('桌機只呈現正常開放日期，營業時間只在表頭且空 cell 不製造事件占位', () => {
     const html = renderWeekView(initialState(), '2029-12-31', '2029-12-31');
 
@@ -214,7 +238,9 @@ describe('週曆事件排版', () => {
       }
     ];
     const html = renderWeekView(state, '2029-12-31', '2029-12-31');
-    expect(html).toContain('加開 · 09:00–11:00、12:00–20:00');
+    expect(html.replace(/<[^>]+>/g, '')).toContain(
+      '加開 · 09:00–11:00、12:00–20:00'
+    );
   });
 
   it('加開時段與固定門診重疊或相接時合併，不重複顯示', () => {
@@ -230,7 +256,7 @@ describe('週曆事件排版', () => {
       }
     ];
     const html = renderWeekView(state, '2029-12-31', '2029-12-31');
-    expect(html).toContain('加開 · 11:00–21:00');
+    expect(html.replace(/<[^>]+>/g, '')).toContain('加開 · 11:00–21:00');
     expect(html).not.toContain('11:00–13:00');
   });
 
@@ -249,7 +275,7 @@ describe('週曆事件排版', () => {
     expect(html.match(/class="wv-date-head/g)).toHaveLength(4);
     expect(html).toContain('加開');
     expect(html).toContain('09:00–12:00');
-    expect(html).not.toContain('01-02');
+    expect(html).not.toContain('1月2日');
   });
 });
 
