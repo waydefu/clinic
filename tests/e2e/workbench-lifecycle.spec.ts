@@ -1134,15 +1134,23 @@ test.describe('C1 線上登出', () => {
       await expect(recovery).toBeVisible();
       await expect(googleLogin(page)).toHaveCount(0);
 
-      // 重試仍失敗：原因要出現在看得到、會播報的入口 alert，不是被隱藏的 #status。
-      await recovery.getByRole('button', { name: '重試登出' }).click();
-      await expect(recovery.getByRole('alert')).toBeVisible();
-      await expect(recovery.getByRole('alert')).toContainText(
-        '登出還沒完成，請按重試登出'
+      // 重試仍失敗：原因要由失敗處理寫進看得到、會播報的入口 alert，不是被
+      // 隱藏的 #status。先換成哨兵文字，才證明得了失敗處理真的寫入了原因。
+      const reason = recovery.getByRole('alert');
+      await reason.evaluate((node) => {
+        node.textContent = 'E2E_SENTINEL';
+      });
+      const retryButton = recovery.getByRole('button', { name: '重試登出' });
+      await retryButton.click();
+      await expect(reason).toBeVisible();
+      await expect(reason).toHaveText(
+        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。'
       );
-      await expect(
-        recovery.getByRole('button', { name: '重試登出' })
-      ).toBeFocused();
+      await expect(retryButton).toBeFocused();
+      // 文字沒變時螢幕閱讀器不一定重唸；按鈕的描述保證聚焦時連同原因一起唸。
+      await expect(retryButton).toHaveAccessibleDescription(
+        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。'
+      );
 
       server.deleteStatus = 200;
       await recovery.getByRole('button', { name: '重試登出' }).click();

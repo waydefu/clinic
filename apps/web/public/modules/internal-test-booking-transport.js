@@ -669,7 +669,25 @@ export async function commitInternalTestBookingWrite({
     return result;
   }
   if (path === '/schedule/publish') {
-    const refreshed = await request('/state');
+    let refreshed;
+    try {
+      refreshed = await request('/state');
+    } catch {
+      // 發布已被伺服器接受；之後的重讀失敗不可回報成「未發布」。先把回應裡的
+      // 已發布版本套到畫面，其餘交給工作臺寫入後的背景重讀（N3-1）。
+      const schedule = result?.schedule ?? state.schedule;
+      refreshed = {
+        ...state,
+        schedule,
+        scheduleDraft: schedule,
+        scheduleMeta: {
+          ...state.scheduleMeta,
+          publishedVersion: result?.publishedVersion,
+          publishedAt: result?.publishedAt,
+          draftDirty: false
+        }
+      };
+    }
     onCommitted?.(refreshed);
     return refreshed;
   }
@@ -906,8 +924,6 @@ export function createInternalTestBookingTransport({
   let publishing = 0;
   // 這個分頁最後存的草稿。共用的本機草稿若不是它，就是別的分頁存的（B-1）。
   let ownDraft;
-  // 衝突提示留到這個分頁下一次存草稿、捨棄或發布為止，不被背景重讀洗掉。
-  let conflictNotice;
   const v1 = async (mapped, onResponse, context = returnContext()) => {
     const isPublic = publicBookingLocation();
     const session = returnSessionForRequest(mapped, context);
@@ -936,8 +952,6 @@ export function createInternalTestBookingTransport({
     if (isReturnLookup || isNewIntake) clearInternalTestReturnSession();
     const context = returnContext();
     const lookupGeneration = context.generation;
-    if (isPost && /^\/schedule\/(?:draft|discard|publish)$/.test(path))
-      conflictNotice = undefined;
     // 送出草稿所根據的已發布版本，而不是畫面最後看到的版本：別人已發布新版時
     // 讓伺服器擋下，不可用新版本號送出舊草稿（SF-B）。本機草稿與其他分頁共用，
     // 它的根據版本可能屬於別的分頁的草稿，所以只能把版本往舊的方向收，不可
@@ -1052,7 +1066,6 @@ export function createInternalTestBookingTransport({
         await local('/schedule/discard', { method: 'POST' }).catch(
           () => undefined
         );
-        conflictNotice = withSchedule.scheduleMeta.draftConflict;
         if (isPost && path === '/schedule/draft')
           throw toError({
             status: 409,
@@ -1060,11 +1073,7 @@ export function createInternalTestBookingTransport({
             message:
               '營業時間已被其他主管發布新版本，草稿已改為最新版本，請重新編輯。'
           });
-      } else if (
-        conflictNotice !== undefined &&
-        withSchedule.scheduleMeta?.draftDirty === false
-      )
-        withSchedule.scheduleMeta.draftConflict = conflictNotice;
+      }
       // 員工清單隨預約帶回患者全名與手機（STAFF-LIST-PATIENT-DISPLAY-2026-11-23）。
       const listedPatients = new Map();
       for (const item of listed.appointments) {

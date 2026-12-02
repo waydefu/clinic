@@ -2034,16 +2034,11 @@ describe('online schedule draft against the published schedule', () => {
     expect(later.scheduleDraft).toEqual(p2);
     expect(later.scheduleMeta.draftDirty).toBe(false);
     expect(later.scheduleMeta.draftConflict).toBe('已改為其他主管發布的新版');
-    // 提示留到這個分頁下一次動草稿為止，不會被下一次背景重讀洗掉；草稿以 P2 為準。
+    // 衝突只提示一次：提示跟著共用草稿的那次丟棄走，不留在單一分頁的記憶體裡
+    // （留著會在別的分頁、自己剛發布後誤報）。之後的草稿以 P2 為準。
     const again: any = await transport('/state');
     expect(again.scheduleDraft).toEqual(p2);
-    expect(again.scheduleMeta.draftConflict).toBe('已改為其他主管發布的新版');
-    const edited: any = await transport(
-      '/schedule/draft',
-      post(withException('2030-01-30'))
-    );
-    expect(edited.scheduleMeta).not.toHaveProperty('draftConflict');
-    expect(edited.scheduleMeta.draftDirty).toBe(true);
+    expect(again.scheduleMeta).not.toHaveProperty('draftConflict');
   });
 
   it('rejects saving a draft based on a version another manager has replaced', async () => {
@@ -2770,6 +2765,50 @@ describe('commitInternalTestBookingWrite', () => {
   function httpError(status: number): Error {
     return httpTransportError({ status });
   }
+
+  // N3-1：發布已被伺服器接受，之後的 /state 重讀失敗。不可回報成「未發布」，
+  // 也不可讓畫面停在舊版本（下一次存草稿會拿舊版本當根據而誤判衝突）。
+  it('treats a confirmed publish as committed even if the follow-up reread fails', async () => {
+    const published = {
+      ...initialState().schedule,
+      dateExceptions: [{ date: '2030-01-02', kind: 'closed' }]
+    };
+    const screen: any = {
+      ...sampleState(),
+      schedule: initialState().schedule,
+      scheduleDraft: published,
+      scheduleMeta: {
+        publishedVersion: 3,
+        draftDirty: true,
+        draftBaseVersion: 3
+      }
+    };
+    const request = vi.fn((path: string) =>
+      path === '/schedule/publish'
+        ? Promise.resolve({
+            publishedVersion: 4,
+            publishedAt: '2030-01-01T01:00:00.000Z',
+            schedule: published
+          })
+        : Promise.reject(serviceUnavailableError())
+    );
+    const onCommitted = vi.fn();
+    const next: any = await commitInternalTestBookingWrite({
+      path: '/schedule/publish',
+      body: { expectedVersion: 3, schedule: published },
+      state: screen,
+      request,
+      onCommitted
+    });
+    expect(next.scheduleMeta).toMatchObject({
+      publishedVersion: 4,
+      draftDirty: false
+    });
+    expect(next.schedule).toEqual(published);
+    expect(next.scheduleDraft).toEqual(published);
+    expect(next.appointments).toEqual(screen.appointments);
+    expect(onCommitted).toHaveBeenCalledWith(next);
+  });
 
   function applyLocalWrite(
     state: ReturnType<typeof sampleState>,

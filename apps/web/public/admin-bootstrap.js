@@ -225,7 +225,7 @@ function logoutRecoveryView() {
   elements['login-view'].insertAdjacentHTML(
     'afterend',
     assertRenderable(
-      '<main class="login-view" aria-labelledby="logout-recovery-heading"><div class="login-card"><h1 id="logout-recovery-heading">登出未完成</h1><p class="login-lead" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary" type="button">重試登出</button></div></main>'
+      '<main class="login-view" aria-labelledby="logout-recovery-heading"><div class="login-card"><h1 id="logout-recovery-heading">登出未完成</h1><p class="login-lead" id="logout-recovery-reason" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary" type="button" aria-describedby="logout-recovery-reason">重試登出</button></div></main>'
     )
   );
   logoutRecovery = elements['login-view'].nextElementSibling;
@@ -257,13 +257,15 @@ function runCalendarPilotLogout(control) {
     },
     failureMessage: (failure) => {
       logoutPending = false;
-      // 不放瀏覽器的英文原文（例如模組載入失敗）。
+      // 給櫃台看的原因一律是中文：登出未完成就用它自己的說明，其他失敗不放
+      // 瀏覽器的英文原文（例如模組載入失敗），改成固定的中文。
       const text =
         failure.code === 'CALENDAR_PILOT_LOGOUT_INCOMPLETE'
           ? failure.message
           : '登出功能目前無法載入，請稍後再試。';
       // 登出鎖住時工作臺（含 #status）整個隱藏：原因寫進看得到的重試入口
-      // role=alert 才會顯示與播報，焦點也移過去（S-1）。
+      // role=alert 才會顯示與播報，焦點也移過去（S-1）。文字可能與原本相同而
+      // 不重唸，所以按鈕以 aria-describedby 指向它，聚焦時連同原因一起唸。
       if (logoutRecovery?.hidden === false) {
         logoutRecovery.querySelector('p').textContent = text;
         logoutRecovery.querySelector('button').focus();

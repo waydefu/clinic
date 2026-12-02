@@ -2611,6 +2611,7 @@ test.describe('internal-test booking occupancy overlay', () => {
   // N-3：另一位主管發布新版、這一頁的草稿被改成新版時，晶片要用提示色，
   // 不可因為 draftDirty=false 就顯示成綠色「一致」。
   for (const viewport of [
+    { width: 320, height: 640 },
     { width: 390, height: 664 },
     { width: 1280, height: 800 }
   ]) {
@@ -2635,8 +2636,13 @@ test.describe('internal-test booking occupancy overlay', () => {
       const chip = page.locator('#schedule-draft-status');
       await expect(chip).toHaveText('有未發布變更');
 
-      await page.route('**/v1/schedule', (route) =>
-        route.fulfill({
+      // 衝突提示只出現一次（下一次重讀就回到一般狀態）。只回一次新版，之後的
+      // 背景重讀一律停在路上，斷言前不會有重讀把提示洗掉。
+      let conflictServed = false;
+      await page.route('**/v1/schedule', async (route) => {
+        if (conflictServed) return;
+        conflictServed = true;
+        await route.fulfill({
           json: {
             publishedVersion: 2,
             publishedAt: '2030-01-02T00:00:00.000Z',
@@ -2645,10 +2651,10 @@ test.describe('internal-test booking occupancy overlay', () => {
               dateExceptions: [{ date: '2030-12-25', kind: 'closed' }]
             }
           }
-        })
-      );
-      // 存草稿後工作臺會在背景重讀一次；那次重讀可能還在路上（讀到的是舊版），
-      // 重新整理會併進同一次。重按到真正讀到新版為止。
+        });
+      });
+      // 存草稿後的背景重讀若還沒讀伺服器版本，就是它拿到新版；若已讀過舊版，
+      // 重新整理會開新的一次。重按到讀到新版為止，之後的重讀都卡住不會套用。
       await expect(async () => {
         await page.evaluate(() =>
           document.getElementById('sync-refresh')?.click()
@@ -2660,6 +2666,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       await expect(chip).not.toHaveClass(/is-available/);
       await expect(chip).toHaveClass(/status-cancellation_requested/);
       await expect(page.locator('#publish-schedule')).toBeDisabled();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
     });
   }
 
