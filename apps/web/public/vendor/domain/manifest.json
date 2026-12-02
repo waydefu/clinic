@@ -1,7 +1,8 @@
 {
   "files": {
-    "appointment-rules.js": "3c13d2187cb54e3b0ee0206f583963092174274a45097992aee1ab88faa8aad9",
-    "appointment-transition.js": "3aebb568f2de491eb23ff8d07bd12322562a9571ed89cf2940314afe88106ff8",
+    "appointment-rules.js": "aa333be89a34e6f7acd1a6fd64d635c3725bd46ff0818faf254205150276e185",
+    "appointment-transition.js": "43c139f63b3c182b62c10edd74bd5c85d3a1f23e9c78ca86f63d0d6a79eb139d",
+    "appointment-visit-timing.js": "0018d3572f4f1a3853d09c4de5ced7b1458f0963c4be57ef46480d96e9847a61",
     "appointment.js": "88b30f3e8bf418659fc1db972a5fff9b53a73afdaff5d53e1f3f641600273998",
     "audit.js": "68a51f5d552201284ef2e8e7b652f2c012fe482d8a54ad7cfe671845cb2e4656",
     "booking-horizon.js": "4bedaa286ea0f8af9c8f276334c53417f2e31e79bbf41a2d63e779e176b3b922",
@@ -27,7 +28,7 @@
     "field-projection.js": "47c681035ccd8269aa5f84dd5d2a73c178317400abbfd9a2f62df92095f04005",
     "follow-up.js": "37c8c5d41dc32bb2d2c2ef3be1fad8a566a6da8991e7336aa764632b523da0b7",
     "idempotency.js": "b16ce5c3118c799ded30a1ab3930279e29f0212e40973a05e133fe1fc4d21a3a",
-    "index.js": "2de04e59df0a65bdc10490f17f9da25a334f72f31b0c02c8eaf70195395bf49f",
+    "index.js": "8d95b27ba53d17ffa71f955838b034dcd3f04b7416587225756c9424479e8294",
     "no-show-correction.js": "10199f5a36facac9e0050debec82306cbda630b2cffc0242bd8dba0cdc4df41b",
     "observability.js": "e34bc8d4ae1a6f21426d05478ff0578348dd17118fedc2201c2b3cccdbd34ef7",
     "outbox.js": "d60d8efca588421575b880881a0266383b42670ee852d5ff1dddc5b3b780339e",

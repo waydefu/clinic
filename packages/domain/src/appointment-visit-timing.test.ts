@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import type { AppointmentTransition } from './appointment-rules.js';
 import {
   assertVisitTransitionTimely,
-  isVisitTransitionDue,
-  type AppointmentTransition
-} from './appointment-rules.js';
+  isVisitTransitionDue
+} from './appointment-visit-timing.js';
 import { DomainError } from './errors.js';
 
 // 12:00 Asia/Taipei on 2030-01-02; that Taipei day starts at 2030-01-01T16:00Z.

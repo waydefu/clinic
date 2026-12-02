@@ -1,4 +1,5 @@
-import { assertReschedulable, assertTransitionAllowed, assertVisitTransitionTimely, assertWithinSelfCancelWindow, assertWithinSelfRescheduleWindow, OPEN_STATUSES } from './appointment-rules.js';
+import { assertReschedulable, assertTransitionAllowed, assertWithinSelfCancelWindow, assertWithinSelfRescheduleWindow, OPEN_STATUSES } from './appointment-rules.js';
+import { assertVisitTransitionTimely } from './appointment-visit-timing.js';
 import { planAuditEvent } from './audit.js';
 import { assertSlotNotInPast, assertSlotWithinBookingHorizon } from './booking-horizon.js';
 import { assertSlotMeetsLeadFor } from './booking-lead.js';

@@ -1,13 +1,13 @@
 import {
   assertReschedulable,
   assertTransitionAllowed,
-  assertVisitTransitionTimely,
   assertWithinSelfCancelWindow,
   assertWithinSelfRescheduleWindow,
   OPEN_STATUSES,
   type AppointmentStatusValue,
   type AppointmentTransition
 } from './appointment-rules.js';
+import { assertVisitTransitionTimely } from './appointment-visit-timing.js';
 import {
   planAuditEvent,
   type AuditAction,
