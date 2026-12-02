@@ -1,19 +1,26 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
+import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 import {
+  chooseNationality,
   createPatientInitialBooking,
+  fillBirthDate,
   lookupBooking,
   makeLatestBookingSelfCancellable
 } from './support/patient';
 import {
-  LAYOUT_CHECKS,
-  READABILITY_CHECKS,
+  CHECKS,
   VIEWPORTS,
   attachProbes,
+  debtFor,
   expectCell,
+  expectDebtsSettled,
   measure,
   type Check,
   type Debt,
@@ -21,6 +28,7 @@ import {
   type Viewport
 } from './support/phone-matrix';
 import {
+  STORAGE_KEY,
   createBooking,
   login,
   openDisclosure,
@@ -32,92 +40,26 @@ import {
 // PHONE-GATE：三個介面 × 狀態清單 × 六個視窗格，Chromium 與 WebKit 各跑一次
 // （WebKit 清單在 scripts/e2e-webkit-specs.mjs）。狀態清單是
 // docs/design/art-layout-standard.md §4.3；每個視窗格一支測試，依任務順序走過
-// 那個介面的狀態，每到一個狀態就量一次（tests/e2e/support/phone-matrix.ts）。
+// 那個介面的狀態，每到一個狀態就量六項（tests/e2e/support/phone-matrix.ts）。
 //
-// 這是**護欄**：已經在 CI 通過的格斷言「合格」。還沒通過的格列在下面的
-// NOT_YET，是棘輪而不是 skip：那幾格反過來斷言「仍然不合格」。修好的那一刻
-// 測試轉紅，提醒把那一格移出 NOT_YET、改成正式斷言；債務不會悄悄留在清單上。
-// 不得為了變綠而新增一筆。
+// 這是**護欄**：已經在 CI 通過的格斷言「合格」。還沒通過的格登記在
+// support/phone-matrix-debt.json（NOT_YET），是棘輪而不是 skip：那幾格斷言「仍然不合格，
+// 而且沒有比登記的更糟」；修好一部分或全部時測試轉紅，提醒更新或移出清單。
+// 每一筆都有負責的工作包與登記日期。沒有機制擋「為了變綠而新增一筆」，靠審查。
+//
+// §4.3 狀態清單裡還沒走到的（NOT_RUN）：
+// - 預約頁「載入中」：只在 API 模式資料未到時出現，本機模式一載入就有資料，
+//   沒有確定的方式停在那一刻。→ E3
+// - 工作臺 `#business-section`：要 C1 伺服器模式的 mock（business-tab.spec.ts
+//   那一套），尚未接進矩陣。→ W2 或後續
+//
+// 已知限制：用桌機裝置設定（Desktop Chrome／Desktop Safari）加視窗大小，不是
+// 觸控裝置（沒有 isMobile／hasTouch，hover 分支與 meta viewport 不會走到，已列
+// 待辦）；文字與折行依賴字型度量，CI 的字型才是基準。
 
-const ALL = VIEWPORTS.map((viewport) => viewport.name);
-const NARROW = ['M320', 'M390s', 'M390', 'W600', 'LS667'];
-const REVIEW_DATA = [
-  'list-one',
-  'correction-form',
-  'list-many',
-  'diff',
-  'decision-buttons',
-  'decision-confirm',
-  'filter',
-  'result-message',
-  'decision-error'
-];
-
-/**
- * 2026-12-03 第一輪 CI（PR #678）沒通過的格，Chromium 與 WebKit 結果相同。
- * `owner` 是負責修的工作包，`since` 是登記日期。
- */
-const NOT_YET: Debt[] = [
-  {
-    surface: 'booking',
-    states: [
-      'success',
-      'lookup-dialog',
-      'lookup-result-reschedule',
-      'cancel-confirm'
-    ],
-    check: 'labels',
-    viewports: ['M390s', 'M390'],
-    owner: 'E3',
-    since: '2026-12-03',
-    why: '頁首「查詢／取消預約」在 390 寬折成兩行（39px／字級 16px）'
-  },
-  {
-    surface: 'workbench',
-    states: ['appointments-longest-name'],
-    check: 'overflow',
-    viewports: ['M320', 'M390s', 'M390'],
-    owner: 'W2',
-    since: '2026-12-03',
-    why: '30 字姓名撐出水平捲軸（320：185px，390：115px）'
-  },
-  {
-    surface: 'calendar',
-    states: REVIEW_DATA,
-    check: 'labels',
-    viewports: NARROW,
-    owner: '#675',
-    since: '2026-12-03',
-    why: '「新增忙碌時段」「保留診所的時間」「不採用這筆事件」折成兩行'
-  },
-  {
-    surface: 'calendar',
-    states: ['list-zero', ...REVIEW_DATA],
-    check: 'text16',
-    viewports: ALL,
-    owner: '#675',
-    since: '2026-12-03',
-    why: '徽章、欄位標籤、卡片說明 12.48–13.12px'
-  },
-  {
-    surface: 'calendar',
-    states: ['login', 'list-zero', ...REVIEW_DATA, 'load-error'],
-    check: 'target44',
-    viewports: ALL,
-    owner: '#675',
-    since: '2026-12-03',
-    why: '按鈕 42px 高'
-  }
-];
-
-const debtFor = (surface: string, state: string, check: Check, at: string) =>
-  NOT_YET.find(
-    (entry) =>
-      entry.surface === surface &&
-      entry.check === check &&
-      entry.states.includes(state) &&
-      entry.viewports.includes(at)
-  );
+const NOT_YET: Debt[] = JSON.parse(
+  readFileSync(join(__dirname, 'support', 'phone-matrix-debt.json'), 'utf8')
+) as Debt[];
 
 type State = {
   id: string;
@@ -133,7 +75,8 @@ type State = {
 type Surface = {
   id: string;
   root: string;
-  checks: readonly Check[];
+  /** ART-T1★ 的任務文字字級下限。 */
+  minText: number;
   states: State[];
 };
 
@@ -149,31 +92,32 @@ async function walk(
     await test.step(`${surface.id}／${state.id}`, async () => {
       await state.enter(page);
       await expect(state.anchor(page)).toBeVisible();
-      const debts = surface.checks.flatMap((check) => {
-        const debt = debtFor(surface.id, state.id, check, viewport.name);
-        return debt === undefined ? [] : [{ ...debt, check }];
-      });
+      const cell = {
+        surface: surface.id,
+        state: state.id,
+        viewport: viewport.name,
+        project
+      };
+      const pending = CHECKS.filter(
+        (check) => debtFor(NOT_YET, cell, check) !== undefined
+      );
       expectCell(
         {
-          surface: surface.id,
-          state: state.id,
-          viewport: viewport.name,
-          project,
-          checks: surface.checks.filter(
-            (check) => !debts.some((debt) => debt.check === check)
-          ),
-          pending: debts.map(({ check, owner, since }) => ({
-            check,
-            owner,
-            since
-          })),
-          probe: await measure(page, surface.root)
+          ...cell,
+          checks: CHECKS.filter((check: Check) => !pending.includes(check)),
+          pending: pending.map((check) => {
+            const debt = debtFor(NOT_YET, cell, check)!;
+            return { check, owner: debt.owner, since: debt.since };
+          }),
+          probe: await measure(page, surface.root, surface.minText)
         },
-        records
+        records,
+        NOT_YET
       );
       await state.leave?.(page);
     });
   }
+  expectDebtsSettled(records, NOT_YET, surface.id, viewport.name, project);
 }
 
 const mobileWorkbench = (viewport: Viewport) => viewport.width <= 768;
@@ -186,18 +130,33 @@ const PATIENT = {
   birth: { month: '06', day: '15' }
 };
 
+/** 把合成狀態換成出廠狀態加上一處修改，下一次讀取（送出或重新載入）生效。 */
+async function storeState(
+  page: Page,
+  edit: (state: ReturnType<typeof initialState>) => void
+) {
+  const state = initialState();
+  edit(state);
+  await page.evaluate(
+    ([key, value]) => window.localStorage.setItem(key, value),
+    [STORAGE_KEY, JSON.stringify(state)] as const
+  );
+}
+
+const freshBooking = async (page: Page) => {
+  await page.goto('/booking');
+  await page.evaluate(() => window.localStorage.clear());
+  await page.reload();
+};
+
 const booking: Surface = {
   id: 'booking',
   root: 'body',
-  checks: LAYOUT_CHECKS,
+  minText: 17,
   states: [
     {
       id: 'step1-type',
-      enter: async (page) => {
-        await page.goto('/booking');
-        await page.evaluate(() => window.localStorage.clear());
-        await page.reload();
-      },
+      enter: freshBooking,
       anchor: (page) => page.locator('[data-booking-type="initial"]')
     },
     {
@@ -234,11 +193,47 @@ const booking: Surface = {
       anchor: (page) => page.locator('#patient-name-error')
     },
     {
+      // 填好之後、送出之前，時段被別人訂走（合成狀態裡已經沒有任何時段）。
+      id: 'submit-failure',
+      enter: async (page) => {
+        await page.locator('#patient-name').fill(PATIENT.name);
+        await page.locator('#patient-phone').fill(PATIENT.phone);
+        await fillBirthDate(page, PATIENT.birth);
+        await chooseNationality(page);
+        await page.locator('#privacy-consent').check();
+        await page.locator('#synthetic-confirmation').check();
+        await storeState(page, (state) => {
+          state.slots = [];
+        });
+        await page.locator('#confirm-patient-booking').click();
+      },
+      anchor: (page) =>
+        page.locator('#patient-submit-status').filter({ hasText: '未送出預約' })
+    },
+    {
+      id: 'step2-no-slots',
+      enter: async (page) => {
+        await page.reload();
+        await page.locator('[data-booking-type="initial"]').click();
+        await page.locator('#patient-services [data-service]').first().click();
+      },
+      anchor: (page) =>
+        page.locator('#patient-slots').getByText('目前沒有可預約時段')
+    },
+    {
+      id: 'maintenance',
+      enter: async (page) => {
+        await storeState(page, (state) => {
+          state.workspace.maintenance.enabled = true;
+        });
+        await page.reload();
+      },
+      anchor: (page) => page.locator('#patient-maintenance')
+    },
+    {
       id: 'success',
       enter: async (page) => {
-        await page.goto('/booking');
-        await page.evaluate(() => window.localStorage.clear());
-        await page.reload();
+        await freshBooking(page);
         await createPatientInitialBooking(page, PATIENT);
       },
       anchor: (page) => page.locator('#booking-result')
@@ -292,7 +287,7 @@ const firstCard = (page: Page) =>
 const workbench: Surface = {
   id: 'workbench',
   root: 'body',
-  checks: LAYOUT_CHECKS,
+  minText: 16,
   states: [
     {
       id: 'login',
@@ -681,7 +676,7 @@ function calendarSurface(review: Review): Surface {
   return {
     id: 'calendar',
     root: '.calendar-pilot-root',
-    checks: [...LAYOUT_CHECKS, ...READABILITY_CHECKS],
+    minText: 16,
     states: [
       {
         id: 'login',
@@ -796,6 +791,33 @@ function calendarSurface(review: Review): Surface {
     ]
   };
 }
+
+// ---------------------------------------------------------------- 量測自我檢查
+
+test('量測：label 包住的控制項照樣量 44px 與形狀，句中連結不量，找不到範圍就丟錯', async ({
+  page
+}) => {
+  await page.setContent(`<main id="root">
+    <p>請看<a href="#more">這裡</a>的說明。</p>
+    <label>類型<select style="height:30px;border:0;background:transparent;font-size:16px"><option>甲</option></select></label>
+    <label><input type="checkbox">同意</label>
+    <button style="height:30px;font-size:16px">送出</button>
+    <p class="note" style="font-size:12px">小字說明</p>
+  </main>`);
+  const result = await measure(page, '#root', 16);
+  const keys = (findings: { key: string }[]) =>
+    findings.map((finding) => finding.key);
+  expect(keys(result.target44)).toEqual([
+    'main#root > label > select「類型」',
+    'main#root > label > input「同意」',
+    'main#root > button「送出」'
+  ]);
+  expect(keys(result.shape)).toEqual(['main#root > label > select「類型」']);
+  expect(keys(result.text)).toEqual(['p.note']);
+  await expect(measure(page, '#missing', 16)).rejects.toThrow(
+    '找不到量測範圍 #missing'
+  );
+});
 
 // ---------------------------------------------------------------- 矩陣
 

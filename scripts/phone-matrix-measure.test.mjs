@@ -17,7 +17,7 @@ const record = (overrides = {}) => ({
     overflow: 0,
     clipped: [],
     labels: [],
-    text16: ['13.12px span「測試資料」'],
+    text: [{ key: 'span.cp-badge', detail: '13.12px「測試資料」' }],
     target44: [],
     shape: []
   },
@@ -80,17 +80,17 @@ describe('phone matrix measurement', () => {
   it('prints one line per cell, marks asserted checks and lists findings', () => {
     const text = formatRecords([record()]);
     expect(text).toContain(
-      'webkit calendar/list-many M320 overflow*=0 clipped*=0 labels*=0 text16=1 target44=0 shape=0'
+      'webkit calendar/list-many M320 overflow*=0 clipped*=0 labels*=0 text=1 target44=0 shape=0'
     );
-    expect(text).toContain('    text16: 13.12px span「測試資料」');
+    expect(text).toContain('    text: span.cp-badge 13.12px「測試資料」');
   });
 
   it('marks NOT_YET checks, which are asserted to still fail', () => {
     const text = formatRecords([
       record({
-        pending: [{ check: 'text16', owner: '#675', since: '2026-12-03' }]
+        pending: [{ check: 'text', owner: '#675', since: '2026-12-03' }]
       })
     ]);
-    expect(text).toContain('text16!=1 target44=0');
+    expect(text).toContain('text!=1 target44=0');
   });
 });

@@ -48,7 +48,7 @@ export function collectProbeRecords(report) {
   return records;
 }
 
-const FIELDS = ['clipped', 'labels', 'text16', 'target44', 'shape'];
+const FIELDS = ['clipped', 'labels', 'text', 'target44', 'shape'];
 
 /**
  * 一格一行；有問題的欄位逐項列在下面。斷言合格的欄位標 *，NOT_YET（斷言仍然
@@ -70,8 +70,8 @@ export function formatRecords(records) {
       `${record.project} ${record.surface}/${record.state} ${record.viewport} overflow${asserted('overflow')}=${record.probe.overflow} ${counts}`
     );
     for (const field of FIELDS)
-      for (const item of record.probe[field])
-        lines.push(`    ${field}: ${item}`);
+      for (const { key, detail } of record.probe[field])
+        lines.push(`    ${field}: ${key} ${detail}`.trimEnd());
   }
   return lines.join('\n');
 }
