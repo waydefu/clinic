@@ -213,7 +213,7 @@ export async function bootStaffWorkbench(workbench) {
     if (workbench.getState().session.authenticated === true && !accessDenied)
       workbench.message(
         workbench.isApi?.() === true
-          ? '預約依測試服務。'
+          ? '已載入診所測試伺服器的預約資料。'
           : '資料只存此瀏覽器。',
         'success'
       );

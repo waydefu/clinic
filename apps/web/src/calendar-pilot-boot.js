@@ -146,7 +146,15 @@ export async function bootCalendarPilot(ops) {
       }
       await ops.handoffToStaffWorkbench();
       return;
-    } catch {
+    } catch (error) {
+      // /me 暫時確認不了（斷線、5xx）：保留登入狀態，就地說明並提供重新整理。
+      if (error?.transient === true) {
+        ops.showLoadError(error, {
+          lead: '目前無法確認登入狀態，登入仍保留。',
+          retry: () => location.reload()
+        });
+        return;
+      }
       clearCalendarPilotClientAuthState(sessionStorage);
       ops.setCsrfToken(undefined);
       // renderApplication replaced the login DOM before its request failed.

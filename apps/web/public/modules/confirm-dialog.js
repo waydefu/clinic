@@ -2,6 +2,7 @@
 // 焦點陷阱、Esc 關閉與 inert 背景（WAI-ARIA APG dialog pattern），
 // 樣式與主題跟著頁面走。回傳 Promise<boolean>。
 let dialog;
+let titleNode;
 let messageNode;
 let confirmButton;
 let cancelButton;
@@ -25,10 +26,9 @@ function ensureDialog() {
   dialog.className = 'confirm-dialog';
   dialog.setAttribute('aria-labelledby', 'confirm-dialog-title');
 
-  const title = document.createElement('h2');
-  title.className = 'confirm-dialog-title';
-  title.id = 'confirm-dialog-title';
-  title.textContent = '操作確認';
+  titleNode = document.createElement('h2');
+  titleNode.className = 'confirm-dialog-title';
+  titleNode.id = 'confirm-dialog-title';
 
   messageNode = document.createElement('p');
   messageNode.className = 'confirm-dialog-message';
@@ -50,7 +50,6 @@ function ensureDialog() {
   cancelButton = document.createElement('button');
   cancelButton.type = 'button';
   cancelButton.className = 'button button-secondary';
-  cancelButton.textContent = '取消';
   cancelButton.addEventListener('click', () => {
     dialog.close('cancel');
     settleOnce(false);
@@ -86,11 +85,18 @@ function ensureDialog() {
   secretField.hidden = true;
 
   actions.append(cancelButton, confirmButton);
-  dialog.append(title, messageNode, reasonField, secretField, actions);
+  dialog.append(titleNode, messageNode, reasonField, secretField, actions);
   document.body.append(dialog);
 }
 
-function open(message, { danger, confirmLabel }) {
+// title 與 cancelLabel 是選填（booking-2）：不給時維持舊的「操作確認」與「取消」，
+// 既有呼叫端行為不變。取消預約之類的動作應傳「返回」，免得關閉鍵也叫「取消」。
+function open(
+  message,
+  { danger, confirmLabel, title = '操作確認', cancelLabel = '取消' }
+) {
+  titleNode.textContent = title;
+  cancelButton.textContent = cancelLabel;
   messageNode.textContent = message;
   confirmButton.textContent = confirmLabel ?? (danger ? '確定執行' : '確定');
   confirmButton.className = danger
@@ -106,10 +112,10 @@ function open(message, { danger, confirmLabel }) {
   });
 }
 
-export function confirmDialog(message, { danger = false, confirmLabel } = {}) {
+export function confirmDialog(message, { danger = false, ...labels } = {}) {
   ensureDialog();
   reasonField.hidden = true;
-  return open(message, { danger, confirmLabel });
+  return open(message, { danger, ...labels });
 }
 
 /**
@@ -120,7 +126,7 @@ export function confirmDialog(message, { danger = false, confirmLabel } = {}) {
  */
 export function confirmWithReason(
   message,
-  { reasons, label = '理由', danger = true, confirmLabel, secret } = {}
+  { reasons, label = '理由', danger = true, secret, ...labels } = {}
 ) {
   ensureDialog();
   reasonField.hidden = false;
@@ -143,7 +149,7 @@ export function confirmWithReason(
       return option;
     })
   );
-  return open(message, { danger, confirmLabel }).then((confirmed) =>
+  return open(message, { danger, ...labels }).then((confirmed) =>
     confirmed
       ? { reasonCode: reasonSelect.value, secret: secretInput.value }
       : undefined

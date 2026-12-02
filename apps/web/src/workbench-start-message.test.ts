@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bootStaffWorkbench } from '../public/modules/workspace-tabs.js';
 
 const localMessage = '資料只存此瀏覽器。';
-const apiMessage = '預約依測試服務。';
+const apiMessage = '已載入診所測試伺服器的預約資料。';
 
 function harness({
   apiMode = false,

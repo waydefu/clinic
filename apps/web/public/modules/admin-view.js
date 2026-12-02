@@ -32,13 +32,14 @@ import {
 const APPOINTMENT_ACTIONS = Object.freeze([
   { id: 'follow_up_confirm', label: '回診確認' },
   { id: 'reschedule', label: '改期' },
-  { id: 'cancel', label: '取消' },
   { id: 'no_show', label: '未到' },
   { id: 'complete', label: '完成看診' },
   { id: 'complete_without_card', label: '完成看診（未帶卡）' },
   // W7（業主 2026-07-27）：把線上填過的資料印在紙本初診表的大框裡，其餘欄位
   // 留白讓患者到診時手寫。這是一張**排版頁**，不是電子病歷——不儲存任何病歷內容。
   { id: 'print_intake', label: '列印初診基本資料' },
+  // 危險處置排最後、自成一組（workbench-A5）；文字寫全「取消預約」，不和確認框的關閉鍵混淆。
+  { id: 'cancel', label: '取消預約' },
   {
     id: 'delete',
     label: '刪除紀錄',
@@ -101,6 +102,14 @@ const statusIcons = {
 
 function patient(state, id) {
   return state.patients.find((item) => item.id === id);
+}
+
+// 確認句、稽核與日曆列寫「哪一位、哪個時段」，不露內部 id（workbench-5、workbench-8）。
+export function appointmentTarget(state, id) {
+  const item = state.appointments.find((entry) => entry.id === id);
+  if (item === undefined)
+    return id === 'workspace' ? '工作臺設定' : '已刪除的預約';
+  return `${patientLabel(state, item.patientId)} ${formatFullDate(item.startsAt)} ${formatTime(item.startsAt)}`;
 }
 
 // 清單只顯示遮罩後的身分證字號，避免在櫃台螢幕上完整外露。
@@ -242,17 +251,20 @@ function actionMenu(appointment, primaryActionId, permissions, online) {
   if (items.length === 0) return '';
   // 只剩一個選項時不要包成下拉選單：把一個動作藏在「更多處置」後面，等於多一次
   // 點擊卻沒有換到任何整理效果，使用者也看不出裡面有什麼。直接攤平成按鈕。
+  const danger = (action) => action.id === 'cancel' || action.id === 'delete';
   if (items.length === 1) {
     const action = items[0];
-    return `<button class="button button-tertiary${action.id === 'delete' ? ' danger-text' : ''}" type="button" data-appointment-action="${escapeHtml(action.id)}" data-appointment-id="${escapeHtml(appointment.id)}">${escapeHtml(action.label)}</button>`;
+    return `<button class="button button-tertiary${danger(action) ? ' danger-text' : ''}" type="button" data-appointment-action="${escapeHtml(action.id)}" data-appointment-id="${escapeHtml(appointment.id)}">${escapeHtml(action.label)}</button>`;
   }
-  const list = items
-    .map(
-      (action) =>
-        `<button type="button"${action.id === 'delete' ? ' class="danger-text"' : ''} data-appointment-action="${escapeHtml(action.id)}" data-appointment-id="${escapeHtml(appointment.id)}">${escapeHtml(action.label)}</button>`
-    )
-    .join('');
-  return `<details class="action-menu"><summary><span class="action-menu-icon" aria-hidden="true">&#8942;</span><span>更多處置</span><span class="action-menu-chevron" aria-hidden="true">&#8964;</span></summary><div class="action-menu-list">${list}</div></details>`;
+  const buttons = (group) =>
+    group
+      .map(
+        (action) =>
+          `<button type="button"${danger(action) ? ' class="danger-text"' : ''} data-appointment-action="${escapeHtml(action.id)}" data-appointment-id="${escapeHtml(appointment.id)}">${escapeHtml(action.label)}</button>`
+      )
+      .join('');
+  const risky = items.filter(danger);
+  return `<details class="action-menu"><summary><span class="action-menu-icon" aria-hidden="true">&#8942;</span><span>更多處置</span><span class="action-menu-chevron" aria-hidden="true">&#8964;</span></summary><div class="action-menu-list">${buttons(items.filter((action) => !danger(action)))}${risky.length === 0 ? '' : `<div class="action-menu-danger">${buttons(risky)}</div>`}</div></details>`;
 }
 function managerLabel(state, id) {
   return state.caseManagers.find((item) => item.id === id)?.label ?? id;
@@ -397,7 +409,7 @@ export function renderNextUp(state, now = Date.now()) {
     record?.phone === undefined
       ? ''
       : `<span class="code">${escapeHtml(record.phone)}</span>`;
-  return `<p class="eyebrow">NEXT UP · 下一位</p><p class="next-up-time"><strong>${escapeHtml(formatTime(next.startsAt))}</strong><span>${escapeHtml(formatFullDate(next.startsAt))}</span></p><p class="next-up-patient"><strong>${escapeHtml(patientLabel(state, next.patientId))}</strong><span>${escapeHtml(BOOKING_KIND_LABELS[next.bookingKind] ?? '')}${next.itemLabel ? ` · ${escapeHtml(next.itemLabel)}` : ''}</span>${phone}</p><a class="summary-action" href="#appointments-section"><span class="summary-action-icon" aria-hidden="true">&#8594;</span>前往處理清單</a>`;
+  return `<p class="eyebrow">下一位</p><p class="next-up-time"><strong>${escapeHtml(formatTime(next.startsAt))}</strong><span>${escapeHtml(formatFullDate(next.startsAt))}</span></p><p class="next-up-patient"><strong>${escapeHtml(patientLabel(state, next.patientId))}</strong><span>${escapeHtml(BOOKING_KIND_LABELS[next.bookingKind] ?? '')}${next.itemLabel ? ` · ${escapeHtml(next.itemLabel)}` : ''}</span>${phone}</p><a class="summary-action" href="#appointments-section"><span class="summary-action-icon" aria-hidden="true">&#8594;</span>前往處理清單</a>`;
 }
 
 /**
@@ -911,7 +923,8 @@ export function renderFollowUps(state, editingIds = new Set()) {
               ? '合成帳號'
               : roleLabel(decision.followUpRecordedByRole)));
       const context = `<div data-client-form class="decision-card follow-up-decision-card" data-follow-up-form="${escapeHtml(appointment.id)}"><div class="follow-up-context"><span class="status-chip ${decision ? 'is-available' : 'is-reserved'}">${decision ? (decision.status === 'required' ? '依醫師指示需回診' : '依醫師指示目前無需回診') : '待登錄醫師指示'}</span><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong><span>${escapeHtml(appointment.itemLabel ?? '')}</span><span class="field-hint">回診決定者：醫師 · 資料登錄者：${escapeHtml(recordedBy)}</span></div>`;
-      const statusField = `<label class="follow-up-field follow-up-status">醫師指示<select name="status"><option value="required" ${decision?.status === 'required' ? 'selected' : ''}>依醫師指示需要回診</option><option value="not_required" ${decision?.status === 'not_required' ? 'selected' : ''}>依醫師指示目前無需回診</option></select></label>`;
+      // 尚未登錄時不預選（D10、N4）：沒動這欄就儲存，會寫入一筆醫師沒下過的指示。
+      const statusField = `<label class="follow-up-field follow-up-status">醫師指示<select name="status" required>${decision ? '' : '<option value="">請選擇醫師指示</option>'}<option value="required" ${decision?.status === 'required' ? 'selected' : ''}>依醫師指示需要回診</option><option value="not_required" ${decision?.status === 'not_required' ? 'selected' : ''}>依醫師指示目前無需回診</option></select></label>`;
       if (state.online)
         return `${context}<div class="follow-up-row follow-up-row-primary">${statusField}</div><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div>`;
       const tags = FOLLOW_UP_NOTE_TAGS.map(
@@ -1115,7 +1128,7 @@ export function renderAudit(state, filter) {
         reason === undefined
           ? ''
           : `${escapeHtml(reason.label)}<span class="code detail-line">刪除前狀態 ${escapeHtml(APPOINTMENT_STATUS_LABELS[event.previousStatus] ?? event.previousStatus ?? '未知')}</span>`;
-      return `<tr role="row" class="audit-row" data-audit-row="${escapeHtml(event.appointmentId)}"><td role="cell" data-label="事件"><span class="event-dot" aria-hidden="true"></span><strong>${escapeHtml(auditLabels[event.action] ?? event.action)}</strong></td><td role="cell" data-label="對象"><span class="code">${escapeHtml(event.appointmentId)}</span></td><td role="cell" data-label="時間">${escapeHtml(formatDateTime(event.occurredAt))}</td><td role="cell" data-label="詳情">${detail}</td></tr>`;
+      return `<tr role="row" class="audit-row" data-audit-row="${escapeHtml(event.appointmentId)}"><td role="cell" data-label="事件"><span class="event-dot" aria-hidden="true"></span><strong>${escapeHtml(auditLabels[event.action] ?? event.action)}</strong></td><td role="cell" data-label="對象">${escapeHtml(appointmentTarget(state, event.appointmentId))}</td><td role="cell" data-label="時間">${escapeHtml(formatDateTime(event.occurredAt))}</td><td role="cell" data-label="詳情">${detail}</td></tr>`;
     })
     .join('');
   const columns = ['事件', '對象', '時間', '詳情']
@@ -1131,7 +1144,7 @@ const OUTBOX_STATUS = {
   pending: { label: '待同步', chip: 'is-reserved', dot: 'event-dot-neutral' },
   completed: { label: '已同步', chip: 'is-available', dot: '' },
   dead_letter: {
-    label: '死信 · 需人工',
+    label: '同步失敗 · 需人工',
     chip: 'status-cancellation_requested',
     dot: 'event-dot-neutral'
   }
@@ -1165,7 +1178,7 @@ export function renderOutbox(state) {
       const error = job.lastError
         ? `<span class="code detail-line">${escapeHtml(job.lastError)}</span>`
         : '';
-      return `<li class="outbox-row"><span class="event-dot ${status.dot}"></span><div><strong>${escapeHtml(kind)}</strong><span class="status-chip ${status.chip}">${status.label}</span><span class="code">${escapeHtml(job.appointmentId)}</span>${error}${requeued}</div>${action}</li>`;
+      return `<li class="outbox-row"><span class="event-dot ${status.dot}"></span><div><strong>${escapeHtml(kind)}</strong><span class="status-chip ${status.chip}">${status.label}</span><span class="code">${escapeHtml(appointmentTarget(state, job.appointmentId))}</span>${error}${requeued}</div>${action}</li>`;
     })
     .join('');
 }

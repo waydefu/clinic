@@ -5,6 +5,7 @@ import { activateFormPlaceholders } from './modules/form-placeholders.js';
 import {
   appointmentPage,
   appointmentPageLabels,
+  appointmentTarget,
   DEFAULT_APPOINTMENT_PAGE_SIZE,
   DEFAULT_APPOINTMENT_SORT,
   renderAccounts,
@@ -363,10 +364,12 @@ function renderWeek() {
   );
   hydrateWeekView(elements['week-view']);
   scrollWeekViewToNow();
-  const end = new Date(`${weekStart}T12:00:00Z`);
+  const end = new Date(`${weekStart}T04:00:00Z`);
   end.setUTCDate(end.getUTCDate() + 6);
+  // 與清單同一個日期格式，只去掉年份（workbench-A11）。
+  const day = (value) => formatFullDate(value).replace(/^\d+年/, '');
   elements['week-range'].textContent =
-    `${weekStart} – ${end.toISOString().slice(0, 10)}`;
+    `${day(`${weekStart}T04:00:00Z`)}～${day(end)}`;
 }
 
 /**
@@ -698,6 +701,52 @@ function renderFilters() {
   elements['slot-kind-filter'].value = slotKind;
 }
 
+// 到診、未到的時間規則（VISIT-TRANSITION-TIMING-2026-12-02）由 domain 共用模組判斷；
+// 動態載入，不進首屏預算。工作臺沒有伺服器校正的時鐘，用 Date.now()。按鈕先標成
+// 停用的樣子並說明原因，按下時再用當下時間判斷一次（畫面可能開了一整天）。
+const VISIT_NOT_DUE = {
+  arrive: '看診當天才能記到診。',
+  no_show: '預約開始後才能記未到。'
+};
+let isVisitDue;
+const visitTiming = import('./vendor/domain/appointment-visit-timing.js')
+  .then((module) => {
+    isVisitDue = (transition, id) =>
+      module.isVisitTransitionDue(
+        transition,
+        state?.appointments.find((item) => item.id === id)?.startsAt,
+        Date.now()
+      );
+    if (state !== undefined) applyVisitTiming();
+  })
+  .catch(() => {});
+// 沒載入成功就不放行（fail closed），並講清楚是載入問題、不是時間未到。
+async function visitNotDueReason(transition, ids) {
+  await visitTiming;
+  if (isVisitDue === undefined)
+    return '這項功能目前無法載入，請重新整理後再試。';
+  return ids.every((id) => isVisitDue(transition, id))
+    ? undefined
+    : VISIT_NOT_DUE[transition];
+}
+
+function applyVisitTiming() {
+  if (isVisitDue === undefined) return;
+  for (const button of elements.appointments.querySelectorAll(
+    '[data-appointment-action="arrive"], [data-appointment-action="no_show"]'
+  )) {
+    const action = button.dataset.appointmentAction;
+    if (isVisitDue(action, button.dataset.appointmentId)) {
+      button.removeAttribute('aria-disabled');
+      button.removeAttribute('title');
+    } else {
+      button.setAttribute('aria-disabled', 'true');
+      button.title = VISIT_NOT_DUE[action];
+    }
+  }
+  renderBatchBar();
+}
+
 function renderAppointmentList() {
   const page = appointmentPage(state, filters, appointmentSort, {
     page: appointmentPageNumber,
@@ -729,6 +778,7 @@ function renderAppointmentList() {
   elements['appointment-page-prev'].disabled = page.page <= 1;
   elements['appointment-page-next'].disabled = page.page >= page.totalPages;
   renderBatchBar();
+  applyVisitTiming();
 }
 
 function resetAppointmentPage() {
@@ -788,8 +838,10 @@ function renderBatchBar() {
     state.appointments.find((item) => item.id === id)?.status;
   const eligible = (action) =>
     selected.length > 0 &&
-    selected.every((id) =>
-      BATCH_ELIGIBLE_STATUS[action].includes(statusOf(id))
+    selected.every(
+      (id) =>
+        BATCH_ELIGIBLE_STATUS[action].includes(statusOf(id)) &&
+        (action !== 'no_show' || isVisitDue?.('no_show', id) === true)
     );
 
   elements['appointment-selection-summary'].textContent =
@@ -1090,6 +1142,7 @@ window.setInterval(() => {
   if (state === undefined) return;
   syncBell();
   renderSummary();
+  applyVisitTiming();
 }, OVERDUE_POLL_MS);
 
 // 線上模式：其他櫃台或患者自助的預約，這台要看得到（見 workbench-sync.js）。
@@ -1146,10 +1199,43 @@ function focusAppointmentSearch() {
   window.setTimeout(() => elements['appointment-search'].focus(), 0);
 }
 
+// 「更多處置」與手機的「工作臺設定」是 <details> 選單：Esc、點外面、焦點離開或選完
+// 一項就收起，焦點在選單裡時回到開關（workbench-4、workbench-A2）。桌機的設定列一直展開。
+function closeMenus(keep) {
+  let closed = false;
+  for (const menu of document.querySelectorAll(
+    '.action-menu[open], .topbar-tools[open]'
+  )) {
+    if (
+      menu.contains(keep) ||
+      (!mobileViewport.matches && menu.matches('.topbar-tools'))
+    )
+      continue;
+    const hadFocus = menu.contains(document.activeElement);
+    menu.open = false;
+    closed = true;
+    if (hadFocus) menu.querySelector('summary').focus();
+  }
+  return closed;
+}
+// capture：在處置開出確認框之前先收起並把焦點交回開關，確認框關閉後焦點才有地方回。
+document.addEventListener(
+  'click',
+  (event) => {
+    if (event.target.closest('.action-menu-list button') !== null) closeMenus();
+  },
+  true
+);
+elements['theme-picker'].addEventListener('change', () => closeMenus());
+
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !elements['notification-popover'].hidden) {
     event.preventDefault();
     setNotificationOpen(false, { returnFocus: true });
+    return;
+  }
+  if (event.key === 'Escape' && closeMenus()) {
+    event.preventDefault();
     return;
   }
   if (
@@ -1177,6 +1263,7 @@ document.addEventListener('keydown', (event) => {
   }
 });
 document.addEventListener('pointerdown', (event) => {
+  closeMenus(event.target);
   if (
     !elements['notification-popover'].hidden &&
     event.target.closest('.notification-center') === null
@@ -1184,6 +1271,7 @@ document.addEventListener('pointerdown', (event) => {
     setNotificationOpen(false);
 });
 document.addEventListener('focusin', (event) => {
+  closeMenus(event.target);
   if (
     !elements['notification-popover'].hidden &&
     !elements['notification-popover'].contains(event.target) &&
@@ -1567,10 +1655,11 @@ elements['booking-form'].addEventListener('submit', async (event) => {
       clearBookingSuggestion();
       elements['booking-form'].reset();
       render();
+      // 日期時間用不斷行空白，手機上不會拆成兩行（workbench-A1）。
       const successMessage =
         created === undefined
           ? '預約已建立，可於「櫃台處理清單」查看。'
-          : `預約已建立：${patient.name ? `${patient.name} · ` : ''}${formatFullDate(created.startsAt)} ${formatTime(created.startsAt)}。`;
+          : `預約已建立：${patient.name ? `${patient.name} · ` : ''}${`${formatFullDate(created.startsAt)} ${formatTime(created.startsAt)}`.replaceAll(' ', '\u00a0')}。`;
       elements['booking-workflow'].open = false;
       const noteLost =
         isInternalTestBookingEnabled() &&
@@ -1583,6 +1672,9 @@ elements['booking-form'].addEventListener('submit', async (event) => {
           : successMessage,
         'success'
       );
+      // 表單已收起，焦點不能掉到 body：帶到結果訊息（workbench-A1）。
+      elements.status.tabIndex = -1;
+      elements.status.focus({ preventScroll: true });
       if (created !== undefined)
         window.setTimeout(() => {
           document
@@ -1669,9 +1761,18 @@ elements['appointment-batch-bar'].addEventListener('click', async (event) => {
   const ids = [...selectedAppointments];
   if (ids.length === 0) return;
   const { verb, done } = BATCH_LABELS[action];
+  const notDue =
+    action === 'no_show' ? await visitNotDueReason('no_show', ids) : undefined;
+  if (notDue !== undefined) return message(`未處理：${notDue}`, 'error');
+  // 寫出是哪幾位、哪些時段：確認框的遮罩蓋住清單，無法對照（N7）。
   const confirmed = await confirmDialog(
-    `確定將選取的 ${ids.length} 筆預約全部${verb}？時段會一併釋放，此動作會逐筆寫入稽核。`,
-    { danger: true, confirmLabel: `${verb} ${ids.length} 筆` }
+    `${verb}以下 ${ids.length} 筆預約：${ids.map((id) => appointmentTarget(state, id)).join('、')}。時段會一併釋放，此動作會逐筆寫入稽核。`,
+    {
+      danger: true,
+      title: `${verb} ${ids.length} 筆預約？`,
+      confirmLabel: `${verb} ${ids.length} 筆`,
+      cancelLabel: '返回'
+    }
   );
   if (!confirmed) return;
 
@@ -1688,12 +1789,7 @@ elements['appointment-batch-bar'].addEventListener('click', async (event) => {
         } catch (error) {
           // 一筆失敗不該讓其餘幾筆停下來，但也不能假裝全部成功——收集起來
           // 一次照實回報。
-          const item = state.appointments.find((entry) => entry.id === id);
-          failures.push(
-            item === undefined
-              ? error.message
-              : `${state.patients.find((p) => p.id === item.patientId)?.name ?? ''} ${formatFullDate(item.startsAt)} ${formatTime(item.startsAt)}：${error.message}`.trim()
-          );
+          failures.push(`${appointmentTarget(state, id)}：${error.message}`);
         }
       }
     },
@@ -1802,7 +1898,11 @@ elements.appointments.addEventListener('click', async (event) => {
   const confirmed = await confirmDialog(
     panels?.notRequiredPrompt(state, id) ??
       '確定取消這筆回診安排？日曆上的回診提醒會一併移除，已完成的到診紀錄仍會保留。',
-    { danger: true, confirmLabel: online ? '改為不需回診' : '取消回診' }
+    {
+      danger: true,
+      confirmLabel: online ? '改為不需回診' : '取消回診',
+      cancelLabel: '返回'
+    }
   );
   if (!confirmed) return;
   const decision = state.followUps.find((item) => item.appointmentId === id);
@@ -1900,11 +2000,13 @@ elements.appointments.addEventListener('click', async (event) => {
       PERMISSIONS.DELETE_APPOINTMENT
     );
     const answer = await confirmWithReason(
-      '確定刪除這筆預約紀錄？時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（稽核仍會留下這次刪除）。此動作無法復原。',
+      `刪除 ${appointmentTarget(state, id)} 的預約紀錄？時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（稽核仍會留下這次刪除）。此動作無法復原。`,
       {
         reasons: DELETE_APPOINTMENT_REASONS,
         label: '刪除理由',
+        title: '刪除預約紀錄？',
         confirmLabel: '刪除紀錄',
+        cancelLabel: '返回',
         ...(needsAuthorization
           ? { secret: { label: '管理者提供的授權碼' } }
           : {})
@@ -1927,24 +2029,39 @@ elements.appointments.addEventListener('click', async (event) => {
     return;
   }
 
+  if (action === 'arrive' || action === 'no_show') {
+    const notDue = await visitNotDueReason(action, [id]);
+    if (notDue !== undefined) return message(notDue, 'error');
+  }
   const completing =
     action === 'complete' || action === 'complete_without_card';
-  const questions = {
-    cancel: '確認取消此預約並釋放時段？',
-    no_show: '確認將此預約標記為未到？時段會釋放。',
-    arrive: '確認患者已到診？',
-    complete: '確認已完成本次看診？',
-    complete_without_card: '確認已完成看診，且本次未帶健保卡？'
-  };
-  const confirmed = await confirmDialog(questions[action], {
+  // 確認句寫出是哪一位、哪個時段與後果；關閉鍵寫「返回」，不和「取消預約」混在一起
+  // （workbench-5、booking-2、D9）。
+  const who = appointmentTarget(state, id);
+  const [title, question, confirmLabel] = {
+    cancel: [
+      '取消這筆預約？',
+      `取消 ${who} 的預約，時段會釋放給其他患者。`,
+      '確定取消這筆'
+    ],
+    no_show: [
+      '標記未到？',
+      `把 ${who} 的預約標記為未到，時段會釋放。`,
+      '標記未到'
+    ],
+    arrive: ['記錄到診？', `確認 ${who} 已到診。`, '確認到診'],
+    complete: ['完成看診？', `確認 ${who} 已完成本次看診。`, '完成看診'],
+    complete_without_card: [
+      '完成看診（未帶卡）？',
+      `確認 ${who} 已完成看診，且本次未帶健保卡。`,
+      '完成看診（未帶卡）'
+    ]
+  }[action];
+  const confirmed = await confirmDialog(question, {
     danger: action === 'cancel' || action === 'no_show',
-    confirmLabel: {
-      cancel: '取消預約',
-      no_show: '標記未到',
-      arrive: '確認到診',
-      complete: '完成看診',
-      complete_without_card: '完成看診（未帶卡）'
-    }[action]
+    title,
+    confirmLabel,
+    cancelLabel: '返回'
   });
   if (!confirmed) return;
   const paths = {
@@ -2019,15 +2136,16 @@ elements.appointments.addEventListener('submit', async (event) => {
   event.preventDefault();
   const slotId = new FormData(form).get('slotId');
   if (!slotId) return message('沒有可改期的時段。', 'error');
+  const id = form.dataset.rescheduleForm;
   await runUiAction({
     control: event.submitter,
     pendingLabel: '改期中…',
     pendingMessage: '正在改期，請稍候。',
-    action: () =>
-      post(`/bookings/${form.dataset.rescheduleForm}/reschedule`, {
-        slotId
-      }),
-    onSuccess: () => message('預約已改期。', 'success')
+    action: () => post(`/bookings/${id}/reschedule`, { slotId }),
+    // 寫出是誰、改到哪個時段：這一列會因時間排序移位，員工要能核對（N2）。
+    onSuccess: () =>
+      message(`預約已改期：${appointmentTarget(state, id)}。`, 'success'),
+    failureMessage: (error) => `未改期：${error.message}`
   });
 });
 
@@ -2495,10 +2613,10 @@ document.querySelector('.skip-link').addEventListener('click', (event) => {
 });
 
 if (isInternalTestBookingEnabled()) {
-  elements['environment-label'].textContent = 'INTERNAL TEST';
+  elements['environment-label'].textContent = '內部測試';
   document.querySelector('.app-footer span:last-child').hidden = isOnline;
 } else if (!isOnline) {
-  elements['environment-label'].textContent = 'LOCAL TEST ONLY';
+  elements['environment-label'].textContent = '本機測試';
 }
 
 await bootStaffWorkbench({

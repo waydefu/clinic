@@ -166,10 +166,22 @@ export async function verifyCalendarPilotClientSession(
   try {
     if (!csrf || isCalendarPilotLogoutInProgress(storage))
       throw new Error('Missing session.');
+    // 斷線、5xx 或 429 只是「現在確認不了」，不是「沒登入」：不清登入狀態，丟出
+    // 開機流程認得的可重試錯誤（web-workbench-3-4）。
     const response = await fetchImpl('/v1/calendar-session/me', {
       credentials: 'same-origin',
       headers: { Accept: 'application/json', 'X-CSRF-Token': csrf }
+    }).catch((cause) => {
+      throw Object.assign(
+        new Error('網路連線中斷，請確認網路後再試一次。', { cause }),
+        { code: 'NETWORK_ERROR', transient: true }
+      );
     });
+    if (response.status >= 500 || response.status === 429)
+      throw Object.assign(new Error('服務暫時無法使用，請稍後再試。'), {
+        status: response.status,
+        transient: true
+      });
     const principal = await response.json();
     if (
       !response.ok ||
@@ -190,7 +202,8 @@ export async function verifyCalendarPilotClientSession(
       csrfToken: csrf
     });
     return calendarPilotVerifiedActor();
-  } catch {
+  } catch (error) {
+    if (error?.transient === true) throw error;
     if (generation === calendarPilotAuthenticationGeneration())
       clearCalendarPilotClientAuthState(storage);
     return undefined;

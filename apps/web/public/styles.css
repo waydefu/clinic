@@ -1639,9 +1639,7 @@ textarea {
   border-radius: var(--radius-xl);
   box-shadow: var(--elevation-3);
   color: var(--ink);
-  max-height: calc(100vh - var(--space-2xl));
   max-width: 42rem;
-  overflow-y: auto;
   padding: var(--space-lg);
   width: calc(100% - var(--space-xl));
 }
@@ -2713,6 +2711,22 @@ label.has-error input {
   max-width: 26rem;
   padding: var(--space-lg);
   width: calc(100vw - 2.5rem);
+}
+/* 共用對話框規則（workbench-A8、booking-A6、calendar-review-A5）：開著時頁面不跟著捲，
+   捲動留在框內；高度用 svh，網址列展開時也放得下（MB-02）。手機上靠上，鍵盤升起時
+   欄位仍捲得到上半部（booking-A11）。 */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+dialog {
+  max-height: calc(100svh - var(--space-2xl));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 48rem) {
+  dialog[open] {
+    margin-block: var(--space-lg) auto;
+  }
 }
 /* 彈窗進場：淡入＋非常小幅的上移。
    它要解釋的是「這是一層疊在畫面上的東西，等你回答」——所以有位移（空間類，

@@ -112,15 +112,18 @@ export function weekStartOf(dateText) {
 }
 
 /**
- * 週曆第一次顯示時停在哪一週。使用者已切換過的週（prior）原樣保留；否則取最早
+ * 週曆第一次顯示時停在哪一週。使用者已切換過的週（prior）原樣保留；伺服器模式
+ * 一律從本週開始——最早一筆常是早已過去的預約（F-1201-13）。本機模式取最早
  * 一筆預約或時段所在的週，兩者都沒有才用現在。以台北日期算週。
  */
 export function initialWeekStart(state, prior) {
   if (prior !== undefined) return prior;
   const earliest =
-    [...state.appointments, ...state.slots].sort((a, b) =>
-      (a.startsAt ?? '').localeCompare(b.startsAt ?? '')
-    )[0]?.startsAt ?? new Date().toISOString();
+    (state.online
+      ? undefined
+      : [...state.appointments, ...state.slots].sort((a, b) =>
+          (a.startsAt ?? '').localeCompare(b.startsAt ?? '')
+        )[0]?.startsAt) ?? new Date().toISOString();
   return weekStartOf(taipeiDate(earliest));
 }
 
