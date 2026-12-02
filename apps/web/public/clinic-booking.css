@@ -811,3 +811,8 @@ html {
 #patient-hours-footer {
   white-space: pre-line;
 }
+
+/* WebKit 不會把放不下的選項文字裁在 select 框內，會撐大頁面捲動範圍（styles.css 讓 select 可比文字窄）。 */
+select {
+  overflow: hidden;
+}

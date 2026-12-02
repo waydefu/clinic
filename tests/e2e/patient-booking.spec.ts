@@ -611,6 +611,33 @@ test.describe('患者線上預約', () => {
     });
   }
 
+  // WebKit：select 內放不下的選項文字不能撐出水平捲動（320 寬、文字 200%）。
+  for (const [width, height] of [
+    [320, 568],
+    [390, 664],
+    [600, 800]
+  ] as const) {
+    test(`改期下拉在 ${width}px、文字 200% 不造成水平捲動`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openPatientRescheduleControls(page);
+      await page
+        .addStyleTag({ content: 'html{font-size:200%}' })
+        .catch(() => {});
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+      expect(
+        await page
+          .locator('[data-managed-reschedule-slot]')
+          .evaluate((element) => getComputedStyle(element).overflow)
+      ).toBe('hidden');
+    });
+  }
+
   // AUD-12：結果畫面的 .ics 與 Google 日曆網址讀的是建立當下的預約；改期後
   // 沒更新，患者加入行事曆的仍是舊時間。
   test('改期後結果畫面與兩種行事曆匯出都是新時間', async ({ page }) => {
