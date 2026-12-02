@@ -2610,6 +2610,68 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
   });
 
+  // N-3：另一位主管發布新版、這一頁的草稿被改成新版時，晶片要用提示色，
+  // 不可因為 draftDirty=false 就顯示成綠色「一致」。
+  for (const viewport of [
+    { width: 320, height: 640 },
+    { width: 390, height: 664 },
+    { width: 1280, height: 800 }
+  ]) {
+    test(`schedule chip warns when another manager published a newer version (${viewport.width}px)`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      await stubV1(page, { slots: [] }, 'closed');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await login(page, 'admin', {
+        fresh: true,
+        path: '/staff?internalTestBooking=1',
+        awaitBoot: true
+      });
+      await page.evaluate(() => {
+        window.location.hash = 'schedule-section';
+      });
+      await expect(page.locator('#date-exception-form')).toBeVisible();
+      await page.locator('#exception-date').fill('2030-12-31');
+      await page.locator('#exception-kind').selectOption('closed');
+      await page.locator('#date-exception-form button[type="submit"]').click();
+      const chip = page.locator('#schedule-draft-status');
+      await expect(chip).toHaveText('有未發布變更');
+
+      // 衝突提示只出現一次（下一次重讀就回到一般狀態）。只回一次新版，之後的
+      // 背景重讀一律停在路上，斷言前不會有重讀把提示洗掉。
+      let conflictServed = false;
+      await page.route('**/v1/schedule', async (route) => {
+        if (conflictServed) return;
+        conflictServed = true;
+        await route.fulfill({
+          json: {
+            publishedVersion: 2,
+            publishedAt: '2030-01-02T00:00:00.000Z',
+            schedule: {
+              ...initialState().schedule,
+              dateExceptions: [{ date: '2030-12-25', kind: 'closed' }]
+            }
+          }
+        });
+      });
+      // 存草稿後的背景重讀若還沒讀伺服器版本，就是它拿到新版；若已讀過舊版，
+      // 重新整理會開新的一次。重按到讀到新版為止，之後的重讀都卡住不會套用。
+      await expect(async () => {
+        await page.evaluate(() =>
+          document.getElementById('sync-refresh')?.click()
+        );
+        await expect(chip).toHaveText('已改為其他主管發布的新版', {
+          timeout: 1_000
+        });
+      }).toPass();
+      await expect(chip).not.toHaveClass(/is-available/);
+      await expect(chip).toHaveClass(/status-cancellation_requested/);
+      await expect(page.locator('#publish-schedule')).toBeDisabled();
+      await page.unrouteAll({ behavior: 'ignoreErrors' });
+    });
+  }
+
   test('opt-in staff follow-up posts /v1/bookings/:id/follow-up without clinical extras', async ({
     page
   }) => {
@@ -2931,6 +2993,93 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(
       card.locator('[data-appointment-action="delete"]')
     ).toHaveCount(0);
+  });
+
+  // F-1201-07：兩步確認的第一步關閉時，close 事件是非同步派發的；它曾把緊接著
+  // 開啟的第二步結成取消，主管選完理由按「更正爽約」沒有任何作用。
+  async function openNoShowCorrection(page: Page) {
+    const row = {
+      appointmentId: 'appointment_online_ns_001',
+      status: 'no_show' as ContractBooking['status'],
+      startsAt: new Date(Date.now() - 60_000).toISOString(),
+      endsAt: new Date(Date.now() + 29 * 60_000).toISOString(),
+      bookingKind: 'initial' as const,
+      slotId: 'slot_overlay_open',
+      patientId: 'patient_opaque_ns_001'
+    };
+    await stubV1(
+      page,
+      { slots: [] },
+      'closed',
+      {},
+      { listBookings: () => [row] }
+    );
+    const corrections: Array<Record<string, unknown>> = [];
+    await page.route('**/v1/bookings/*/correct-no-show', async (route) => {
+      corrections.push(route.request().postDataJSON());
+      row.status = 'arrived';
+      await route.fulfill({
+        json: {
+          appointmentId: row.appointmentId,
+          status: 'arrived',
+          startsAt: row.startsAt,
+          endsAt: row.endsAt
+        }
+      });
+    });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await showAllAppointments(page);
+    const card = page.locator(`[data-appointment-card="${row.appointmentId}"]`);
+    await card.locator('.action-menu summary').click();
+    await card.locator('[data-appointment-action="correct_no_show"]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await expect(dialog).toContainText('恢復為哪個狀態');
+    await dialog.locator('select').selectOption('arrived');
+    return { dialog, corrections };
+  }
+
+  for (const viewport of [
+    { width: 390, height: 664 },
+    { width: 1280, height: 800 }
+  ]) {
+    test(`manager no-show correction submits through both confirmations (${viewport.width}px)`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      const { dialog, corrections } = await openNoShowCorrection(page);
+      await dialog.getByRole('button', { name: '下一步' }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText('確定更正這筆爽約');
+      await dialog
+        .locator('select')
+        .selectOption('no_show_patient_arrived_late');
+      await dialog.getByRole('button', { name: '更正爽約' }).click();
+
+      await expect(page.locator('#status')).toContainText('已更正爽約');
+      expect(corrections).toHaveLength(1);
+      expect(corrections[0]).toMatchObject({
+        restoreTo: 'arrived',
+        reasonCode: 'no_show_patient_arrived_late'
+      });
+    });
+  }
+
+  test('a double-click on the first step never confirms the second step', async ({
+    page
+  }) => {
+    const { dialog, corrections } = await openNoShowCorrection(page);
+    await dialog.getByRole('button', { name: '下一步' }).dblclick();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('確定更正這筆爽約');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(corrections).toHaveLength(0);
   });
 
   test('online follow-up history stays visible once a follow-up is booked', async ({

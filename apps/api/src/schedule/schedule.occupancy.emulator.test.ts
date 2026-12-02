@@ -384,6 +384,8 @@ describe('Nest HTTP publish then lazy slot reservation', () => {
     });
     expect(tooSoon.statusCode).toBe(409);
 
+    // An arrival is recorded on the visit's Taipei day.
+    nowUtc = AFTER_SELF_CANCEL_CUTOFF;
     const arrived = await harness.inject({
       method: 'POST',
       url: `/v1/bookings/${APPOINTMENT_ID}/arrive`,
@@ -496,6 +498,21 @@ describe('Nest HTTP publish then lazy slot reservation', () => {
     const created = await bookPublishedSlot(harness);
     expect(created.statusCode).toBe(201);
 
+    // Before the start the no-show is refused and the slot stays held.
+    const early = await harness.inject({
+      method: 'POST',
+      url: `/v1/bookings/${APPOINTMENT_ID}/no-show`,
+      headers: actorHeaders('manager'),
+      payload: { idempotencyKey: 'booking-idempotency-0012-early' }
+    });
+    expect(early.statusCode).toBe(409);
+    expect(
+      (await db.collection(COLLECTIONS.slots).doc(SLOT_ID).get()).data()?.[
+        'reservationId'
+      ]
+    ).toBe(APPOINTMENT_ID);
+
+    nowUtc = '2030-01-02T04:30:00.000Z';
     const recorded = await harness.inject({
       method: 'POST',
       url: `/v1/bookings/${APPOINTMENT_ID}/no-show`,

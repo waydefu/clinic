@@ -10,6 +10,7 @@ import {
   assessMonthlyUsageCompleteness,
   evaluateBusinessMilestones,
   isRole,
+  monthlyMaintenanceFeeTwd,
   type Role,
   summarizeMonthlyBusinessUsage,
   taipeiMonthRange
@@ -121,12 +122,13 @@ export class BusinessDeliveryApplicationService {
       uniqueStaffUsers: report.uniqueStaffUsers,
       bookingCreatedCount: report.bookingCreatedCount,
       usageClassification: report.usageClassification,
-      maintenanceFeeTwd:
-        report.usageClassification === 'used'
-          ? config.policy.maintenanceFeesTwd.normal
-          : report.usageClassification === 'unused'
-            ? config.policy.maintenanceFeesTwd.unused
-            : null
+      maintenanceFeeTwd: monthlyMaintenanceFeeTwd({
+        month,
+        usageClassification: report.usageClassification,
+        maintenance: this.view(config, await this.repository.milestoneState())
+          .maintenance,
+        fees: config.policy.maintenanceFeesTwd
+      })
     };
   }
 

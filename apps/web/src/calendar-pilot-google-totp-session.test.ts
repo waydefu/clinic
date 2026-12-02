@@ -255,9 +255,73 @@ describe('completeGoogleSignIn', () => {
     await expect(completeGoogleSignIn(ports)).rejects.toMatchObject({
       code: 'auth/invalid-verification-code'
     });
-    expect(resolveSignIn).toHaveBeenCalledTimes(1);
+    // 輸錯可以重試，但次數有上限；用完才回到重新登入。
+    expect(resolveSignIn).toHaveBeenCalledTimes(3);
     expect(ports.getIdToken).not.toHaveBeenCalled();
     expect(ports.createCalendarSession).not.toHaveBeenCalled();
+  });
+
+  // hosting-2：輸錯動態驗證碼後，用同一個 MFA resolver 再問一次，不必整個
+  // 重新走 Google 登入。
+  it('re-prompts and retries the same resolver after a wrong TOTP code', async () => {
+    const mfaError = Object.assign(new Error('mfa'), {
+      code: 'auth/multi-factor-auth-required'
+    });
+    const wrongCode = Object.assign(new Error('invalid code'), {
+      code: 'auth/invalid-verification-code'
+    });
+    const user = {
+      syntheticId: 'staff_synthetic_001',
+      enrolledFactors: [{ factorId: 'totp' }]
+    };
+    const resolveSignIn = vi
+      .fn()
+      .mockRejectedValueOnce(wrongCode)
+      .mockResolvedValueOnce({ user });
+    const getMultiFactorResolver = vi.fn(() => ({
+      hints: [{ factorId: 'totp', uid: 'factor_synthetic_001' }],
+      resolveSignIn
+    }));
+    const { ports, promptTotp, createCalendarSession } = portsWith({
+      getRedirectResult: vi.fn(() => Promise.reject(mfaError)),
+      getMultiFactorResolver,
+      resolveBootUser: vi.fn(
+        ({ redirectResult }: { redirectResult?: { user?: unknown } }) =>
+          Promise.resolve(redirectResult?.user ?? null)
+      )
+    });
+
+    await expect(completeGoogleSignIn(ports)).resolves.toMatchObject({
+      outcome: CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED
+    });
+    expect(getMultiFactorResolver).toHaveBeenCalledTimes(1);
+    expect(promptTotp).toHaveBeenCalledTimes(2);
+    expect(resolveSignIn).toHaveBeenCalledTimes(2);
+    expect(createCalendarSession).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not retry a TOTP failure that is not a wrong code', async () => {
+    const mfaError = Object.assign(new Error('mfa'), {
+      code: 'auth/multi-factor-auth-required'
+    });
+    const resolveSignIn = vi.fn(() =>
+      Promise.reject(
+        Object.assign(new Error('throttled'), {
+          code: 'auth/too-many-requests'
+        })
+      )
+    );
+    const { ports, promptTotp } = portsWith({
+      getRedirectResult: vi.fn(() => Promise.reject(mfaError)),
+      getMultiFactorResolver: vi.fn(() => ({
+        hints: [{ factorId: 'totp', uid: 'factor_synthetic_001' }],
+        resolveSignIn
+      }))
+    });
+    await expect(completeGoogleSignIn(ports)).rejects.toMatchObject({
+      code: 'auth/too-many-requests'
+    });
+    expect(promptTotp).toHaveBeenCalledTimes(1);
   });
 
   it('returns not_authenticated when no Firebase user is present', async () => {
@@ -570,6 +634,65 @@ describe('runWorkbenchCalendarPilotLogout', () => {
       headers: { Accept: 'application/json', 'X-CSRF-Token': 'csrf_test' }
     });
     expect(storage.getItem('calPilotCsrf')).toBeNull();
+  });
+
+  // F-1201-09：伺服器工作階段結束後，本機登出的線上重讀會 401。那個失敗曾讓
+  // 整個登出被當成失敗，呼叫端不重新載入，畫面停在空白。
+  it('resolves for a reload once the server session ended even if the local logout read fails', async () => {
+    const storage = memoryStorage({ calPilotCsrf: 'csrf_test' });
+    const post = vi.fn(() =>
+      Promise.reject(
+        Object.assign(new Error('unauthenticated'), {
+          code: 'UNAUTHENTICATED'
+        })
+      )
+    );
+    const render = vi.fn();
+    await expect(
+      runWorkbenchCalendarPilotLogout({
+        fetch: () => Promise.resolve({ ok: true }),
+        storage,
+        post,
+        render,
+        importClient: () =>
+          Promise.resolve({
+            signOutCalendarPilotFirebase: () => Promise.resolve()
+          })
+      })
+    ).resolves.toBeUndefined();
+    expect(post).toHaveBeenCalledWith('/workspace/logout');
+    expect(isCalendarPilotLogoutInProgress(storage)).toBe(false);
+  });
+
+  // web-workbench-3-8：失敗後分頁留著登出鎖；同一個流程再跑一次（伺服器 DELETE
+  // 只認 cookie、不需已被清掉的 CSRF）成功就解鎖。
+  it('can be retried after a failed teardown and then clears the logout guard', async () => {
+    const storage = memoryStorage({ calPilotCsrf: 'csrf_test' });
+    const ports = {
+      storage,
+      post: vi.fn(() => Promise.resolve()),
+      render: vi.fn(),
+      importClient: () =>
+        Promise.resolve({
+          signOutCalendarPilotFirebase: () => Promise.resolve()
+        })
+    };
+    await expect(
+      runWorkbenchCalendarPilotLogout({
+        ...ports,
+        fetch: () => Promise.reject(new Error('offline'))
+      })
+    ).rejects.toMatchObject({ code: 'CALENDAR_PILOT_LOGOUT_INCOMPLETE' });
+    expect(isCalendarPilotLogoutInProgress(storage)).toBe(true);
+
+    const fetch = vi.fn(() => Promise.resolve({ ok: true }));
+    await runWorkbenchCalendarPilotLogout({ ...ports, fetch });
+    expect(fetch).toHaveBeenCalledWith('/v1/calendar-session', {
+      method: 'DELETE',
+      credentials: 'same-origin',
+      headers: { Accept: 'application/json' }
+    });
+    expect(isCalendarPilotLogoutInProgress(storage)).toBe(false);
   });
 
   it('locks local chrome when DELETE fails and still signs out', async () => {

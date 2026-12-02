@@ -8,7 +8,8 @@ import {
 } from './business-delivery.js';
 import type {
   BusinessReportCompleteness,
-  BusinessReportScope
+  BusinessReportScope,
+  BusinessUsageClassification
 } from './business-delivery-reporting.js';
 import { DomainError } from './errors.js';
 import { assertUtcTimestamp } from './timestamp.js';
@@ -339,6 +340,28 @@ export function evaluateBusinessMilestones(input: {
       startDate
     }
   };
+}
+
+/**
+ * Display-only maintenance fee for one Taipei month. A fee is quoted only for
+ * a month that lies wholly on or after the maintenance start date. A month
+ * before the start, or the month the start falls in after its first day, is
+ * `null` (a person reviews it): no proration rule is recorded, and a month
+ * before maintenance started must never read as a fee (ADR-0008).
+ */
+export function monthlyMaintenanceFeeTwd(input: {
+  readonly month: string;
+  readonly usageClassification: BusinessUsageClassification;
+  readonly maintenance: BusinessMilestoneStatus['maintenance'];
+  readonly fees: ApprovedBusinessDeliveryPolicy['maintenanceFeesTwd'];
+}): number | null {
+  taipeiMonthRange(input.month);
+  if (input.maintenance.status === 'not_started') return null;
+  // Both are YYYY-MM-DD Taipei dates, so string order is date order.
+  if (input.maintenance.startDate > `${input.month}-01`) return null;
+  if (input.usageClassification === 'used') return input.fees.normal;
+  if (input.usageClassification === 'unused') return input.fees.unused;
+  return null;
 }
 
 /**
