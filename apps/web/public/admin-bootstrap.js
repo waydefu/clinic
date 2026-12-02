@@ -481,13 +481,16 @@ async function runUiAction({
   const outcome = await runPendingAction({ control, pendingLabel, action });
   // 按鈕停用或整列重畫後焦點掉到 body（workbench-3、N1、WS-2）：還給原按鈕；它被重畫
   // 掉了就給同一筆那一列，該列被篩掉時給結果訊息。onSuccess 自己移過焦點就不動。
-  const restoreFocus = () => {
+  const restoreFocus = (preferred) => {
     if (control === undefined || document.activeElement !== document.body)
       return;
     const target =
-      control.isConnected && !control.disabled
+      preferred ??
+      (control.isConnected && !control.disabled
         ? control
-        : rowControl(document.querySelector(`[data-appointment-card="${id}"]`));
+        : rowControl(
+            document.querySelector(`[data-appointment-card="${id}"]`)
+          ));
     if (target) target.focus();
     else {
       elements.status.tabIndex = -1;
@@ -513,7 +516,11 @@ async function runUiAction({
             failureMessage
           });
   message(failureMessage(outcome.error), 'error', anchorId, retry);
-  restoreFocus();
+  // 可以重試時焦點給「重試」：先前從 body 要按 33 次 Tab 才到（WS-2）。
+  restoreFocus(
+    retry &&
+      (elements[anchorId] ?? elements.status).querySelector('.inline-retry')
+  );
   // 409：別台已改過資料，立刻重讀，畫面才不會停在舊狀態。
   void sync?.afterFailure(outcome.error);
   return false;
