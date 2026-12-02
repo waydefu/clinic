@@ -1,0 +1,92 @@
+import { expect, it, vi } from 'vitest';
+
+// 最小的假 DOM：confirm-dialog 只用到建立節點、掛事件與幾個屬性。
+class FakeNode {
+  children: unknown[] = [];
+  listeners: Record<string, Array<() => void>> = {};
+  attributes = new Map<string, string>();
+  className = '';
+  hidden = false;
+  open = false;
+  returnValue = '';
+  value = '';
+  textContent = '';
+  constructor(readonly tag: string) {}
+  get firstChild() {
+    return this.children[0];
+  }
+  append(...nodes: unknown[]) {
+    this.children.push(...nodes);
+  }
+  prepend(node: unknown) {
+    this.children.unshift(node);
+  }
+  replaceChildren(...nodes: unknown[]) {
+    this.children = nodes;
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes.set(name, value);
+  }
+  removeAttribute(name: string) {
+    this.attributes.delete(name);
+  }
+  addEventListener(type: string, listener: () => void) {
+    (this.listeners[type] ??= []).push(listener);
+  }
+  click() {
+    for (const listener of this.listeners['click'] ?? []) listener();
+  }
+  showModal() {
+    this.open = true;
+  }
+  close(value: string) {
+    this.open = false;
+    this.returnValue = value;
+  }
+  focus() {}
+}
+
+it('授權碼欄在下一個一般確認框收起（委派刪除後不殘留）', async () => {
+  const nodes: FakeNode[] = [];
+  vi.stubGlobal('document', {
+    createElement: (tag: string) => {
+      const node = new FakeNode(tag);
+      nodes.push(node);
+      return node;
+    },
+    createTextNode: (data: string) => ({ data, textContent: data }),
+    body: new FakeNode('body')
+  });
+  vi.stubGlobal(
+    'Option',
+    class {
+      constructor(
+        readonly text: string,
+        readonly value: string
+      ) {}
+    }
+  );
+  const { confirmDialog, confirmWithReason } =
+    await import('../public/modules/confirm-dialog.js');
+  const secretField = () =>
+    nodes.find((node) => node.className === 'confirm-dialog-secret')!;
+  const cancel = () =>
+    nodes.find(
+      (node) =>
+        node.tag === 'button' && node.className === 'button button-secondary'
+    )!;
+
+  const deletion = confirmWithReason('刪除這筆？', {
+    reasons: [{ id: 'duplicate', label: '重複建立' }],
+    secret: { label: '管理者提供的授權碼' }
+  });
+  expect(secretField().hidden).toBe(false);
+  cancel().click();
+  await expect(deletion).resolves.toBeUndefined();
+
+  const arrival = confirmDialog('確認到診。');
+  expect(secretField().hidden).toBe(true);
+  cancel().click();
+  await expect(arrival).resolves.toBe(false);
+  vi.unstubAllGlobals();
+});
