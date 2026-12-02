@@ -270,7 +270,7 @@ function probe([rootSelector, minText, secondary]: [
     if (!small.has(key))
       small.set(key, {
         key,
-        detail: `${size}px${isSecondary ? '（次要，下限 14px）' : ''}「${(node.textContent ?? '').trim().slice(0, 12)}」`
+        detail: `${size}px${isSecondary ? '（次要，下限 14px）' : ''}「${(node.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 12)}」`
       });
   }
 
