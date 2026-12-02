@@ -7,6 +7,10 @@ import {
   isolatedC1ProjectIdError
 } from './isolated-c1-project-id.mjs';
 import { isolatedProjectIdFromPreviewHost } from './internal-test-booking-smoke.mjs';
+import {
+  ISOLATED_C1_FIREBASE_AUTH_DOMAIN,
+  ISOLATED_C1_PROJECT_ID
+} from './internal-test-c1-identity.mjs';
 import { ISOLATED_PREVIEW_CONFIG } from './internal-test-preview-plan.mjs';
 
 export { ISOLATED_PREVIEW_CONFIG };
@@ -89,11 +93,28 @@ export function assembleInternalTestHostingEvidence(
   const passing = usable.filter(
     (channel) => channel.expired === false && channel.urlMatchesIsolatedPreview
   );
+  // The register's fixed C1 host (2026-11-02) is the only live channel accepted.
+  const fixedHost =
+    projectId === ISOLATED_C1_PROJECT_ID
+      ? live.find((channel) => {
+          try {
+            const url = new URL(urlOf(channel));
+            return (
+              url.origin === `https://${ISOLATED_C1_FIREBASE_AUTH_DOMAIN}` &&
+              url.username === '' &&
+              url.password === ''
+            );
+          } catch {
+            return false;
+          }
+        })
+      : undefined;
   return {
     projectId,
     channelCount: channels.length,
     liveChannelCount: live.length,
     previewChannelCount: previews.length,
+    fixedHostUrl: fixedHost === undefined ? null : urlOf(fixedHost),
     usablePreviewCount: passing.length,
     previewChannelId: passing[0]?.channelId ?? null,
     previewUrl: passing[0]?.url ?? null,
@@ -118,16 +139,16 @@ export function evaluateInternalTestHosting(evidence) {
     issues.push(
       isolatedC1ProjectIdError(projectId, 'internal-test Hosting inspect')
     );
-  } else if (evidence.usablePreviewCount < 1) {
+  } else if (evidence.usablePreviewCount < 1 && !evidence.fixedHostUrl) {
     issues.push(
-      'internal-test Hosting requires a named preview channel (not live) with a future expiry on `{project}--{channel}.web.app`; Safety Floor 8 packet. Isolated C1 live-only Hosting is not this inspect pass.'
+      `internal-test Hosting requires a named preview channel with a future expiry on \`{project}--{channel}.web.app\` (Safety Floor 8 packet), or the live channel of the fixed C1 host ${ISOLATED_C1_FIREBASE_AUTH_DOMAIN}. Other live-only Hosting is not this inspect pass.`
     );
   }
   return { ok: issues.length === 0, issues };
 }
 
 export const INSPECT_USAGE =
-  'Usage: pnpm inspect:internal-test-hosting -- inspect <snapshot.json>\nDoes not deploy, delete, or mutate Hosting. Live channel, staging, and production are refused as the smoke target.\n';
+  'Usage: pnpm inspect:internal-test-hosting -- inspect <snapshot.json>\nDoes not deploy, delete, or mutate Hosting. Live channels other than the fixed C1 host, staging, and production are refused as the smoke target.\n';
 
 export function runInternalTestHostingCli({ argv, stdout, stderr, readFile }) {
   const reader = readFile ?? ((path) => readFileSync(path, 'utf8'));

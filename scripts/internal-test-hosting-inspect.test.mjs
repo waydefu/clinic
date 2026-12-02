@@ -64,18 +64,55 @@ describe('evaluateInternalTestHosting', () => {
     });
   });
 
-  it('fails closed when Hosting is live-only', () => {
+  it('passes live-only Hosting on the authorized fixed C1 host', () => {
     const evidence = assembleInternalTestHostingEvidence(
       passingSnapshot({
-        channels: [
-          {
-            name: 'live',
-            url: `https://${isolated}.web.app`
-          }
-        ]
+        channels: [{ name: 'live', url: `https://${isolated}.web.app` }]
       }),
       NOW
     );
+    expect(evidence.usablePreviewCount).toBe(0);
+    expect(evidence.fixedHostUrl).toBe(`https://${isolated}.web.app`);
+    expect(evaluateInternalTestHosting(evidence)).toEqual({
+      ok: true,
+      issues: []
+    });
+  });
+
+  it.each([
+    [
+      'another isolated project',
+      'beauessence-clinic-stg-c1a02',
+      'https://beauessence-clinic-stg-c1a02.web.app'
+    ],
+    [
+      'a C1 live channel on another host',
+      isolated,
+      `https://${isolated}.firebaseapp.com`
+    ],
+    [
+      'a project claiming the C1 host',
+      'beauessence-clinic-stg-c1a02',
+      `https://${isolated}.web.app`
+    ],
+    ['the C1 host over http', isolated, `http://${isolated}.web.app`],
+    ['the C1 host on another port', isolated, `https://${isolated}.web.app:9`],
+    [
+      'the C1 host with credentials and a port',
+      isolated,
+      `https://evil@${isolated}.web.app:9`
+    ],
+    [
+      'the C1 host with credentials',
+      isolated,
+      `https://evil@${isolated}.web.app`
+    ]
+  ])('fails closed when live-only Hosting is %s', (_name, projectId, url) => {
+    const evidence = assembleInternalTestHostingEvidence(
+      { projectId, channels: [{ name: 'live', url }] },
+      NOW
+    );
+    expect(evidence.fixedHostUrl).toBeNull();
     const result = evaluateInternalTestHosting(evidence);
     expect(result.ok).toBe(false);
     expect(result.issues.join('\n')).toMatch(/preview channel/);

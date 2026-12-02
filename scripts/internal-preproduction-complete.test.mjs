@@ -132,12 +132,14 @@ describe('evaluateInternalPreproduction', () => {
     expect(result.issues.join('\n')).toMatch(/run headSha/);
   });
 
-  it('fails closed on live-only Hosting without setting PROJECT_COMPLETE = HUMAN_BLOCKED', () => {
+  it('fails closed on unauthorized live-only Hosting without setting PROJECT_COMPLETE = HUMAN_BLOCKED', () => {
     const result = evaluateInternalPreproduction(
       passingSnapshot({
         hosting: {
           projectId: isolated,
-          channels: [{ name: 'live', url: `https://${isolated}.web.app` }]
+          channels: [
+            { name: 'live', url: `https://${isolated}.firebaseapp.com` }
+          ]
         }
       })
     );

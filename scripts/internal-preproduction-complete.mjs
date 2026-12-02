@@ -29,7 +29,7 @@ export const GO_LIVE_DEFERRED_ITEMS = Object.freeze([
   'clinic main-website takeover',
   'production Calendar D-009/D-016',
   'real patient data',
-  'live Hosting',
+  'production live Hosting (not the fixed C1 host)',
   'terraform apply to production'
 ]);
 
@@ -242,7 +242,7 @@ export function evaluateInternalPreproduction(snapshot) {
   }
   if (!hosting.ok) {
     humanBlockers.push(
-      'named Safety Floor 8 preview packet plus isolated C1 preview channel (not live)'
+      'named Safety Floor 8 preview packet plus isolated C1 preview channel, or the fixed C1 host (no other live channel)'
     );
   }
   if (!smoke.ok) {
