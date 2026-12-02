@@ -9,10 +9,12 @@ RUN CI=true corepack pnpm install --frozen-lockfile
 COPY packages/contracts packages/contracts
 COPY packages/domain packages/domain
 COPY apps/api apps/api
+# deploy keeps the submitter's file modes (umask 0077 -> 0600); USER node must read root-owned files it cannot write.
 RUN corepack pnpm --filter @beauessence/contracts build \
  && corepack pnpm --filter @beauessence/domain build \
  && corepack pnpm --filter @beauessence/api build \
- && corepack pnpm --filter @beauessence/api deploy --prod --legacy /runtime
+ && corepack pnpm --filter @beauessence/api deploy --prod --legacy /runtime \
+ && chmod -R u=rwX,go=rX /runtime
 
 FROM node:24.20.0-bookworm-slim@sha256:ba849c60be29959425b8734d57b8b4b7d56f98edd9504c9af091d5281095a71e
 ARG SOURCE_SHA

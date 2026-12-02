@@ -56,6 +56,8 @@ function bundle() {
           GITHUB_RUN_ID: '101',
           GITHUB_RUN_ATTEMPT: '1',
           CI_EVIDENCE_SAST_COMMIT: SHA,
+          // main 的 push run 不呼叫容器建置（ci-7），`needs.containers.result` 是 skipped。
+          CI_EVIDENCE_CONTAINERS_RESULT: 'skipped',
           ...Object.fromEntries(
             REQUIRED_JOBS.map(([, key]) => [key, 'success'])
           )
@@ -98,6 +100,23 @@ describe('CP-08 offline source evidence consistency, not authenticated acceptanc
     expect(result.limitations.length).toBeGreaterThan(0);
     expect(result).not.toHaveProperty('passed', true);
   });
+
+  // 決策 (a)：main 的 push run 建置的就是同一個精確 SHA，和手動 dispatch 等價。
+  it.each(['push', 'workflow_dispatch'])(
+    'accepts an exact-main %s container run',
+    (event) => {
+      const input = bundle();
+      Object.assign(input.containers.run, {
+        event,
+        head_sha: SHA,
+        head_branch: 'main'
+      });
+      expect(evaluate(input)).toMatchObject({
+        verdict: 'CONSISTENT_SOURCE_INPUTS',
+        issues: []
+      });
+    }
+  );
 
   it('keeps its container probe expectations aligned with the real workflow', () => {
     const workflow = readFileSync(
@@ -214,9 +233,30 @@ describe('CP-08 offline source evidence consistency, not authenticated acceptanc
       }
     ],
     [
-      'container event is not dispatch when provided',
+      'container event is a pull_request',
       (b) => {
         b.containers.run.event = 'pull_request';
+      }
+    ],
+    [
+      'container push run is not on main',
+      (b) => {
+        b.containers.run.event = 'push';
+        b.containers.run.head_branch = 'agent/synthetic';
+      }
+    ],
+    [
+      'container push run built another SHA',
+      (b) => {
+        b.containers.run.event = 'push';
+        b.containers.run.head_sha = OTHER;
+      }
+    ],
+    [
+      'container run is the verify run',
+      (b) => {
+        b.containers.run.event = 'push';
+        b.containers.run.id = 101;
       }
     ],
     [
