@@ -23,10 +23,11 @@ import { CalendarSyncEngine } from './sync-engine.js';
 import { runCalendarPilotFullScanRound } from './calendar-pilot-full-scan.js';
 import { CalendarPilotLeaseLostError } from './calendar-pilot-worker-lease.js';
 
+type FullScanModule = typeof import('./calendar-pilot-full-scan.js');
+
 // Pass-through; a test may replace one round to drive the reconciler's writer.
 vi.mock('./calendar-pilot-full-scan.js', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('./calendar-pilot-full-scan.js')>();
+  const actual = await importOriginal<FullScanModule>();
   return {
     ...actual,
     runCalendarPilotFullScanRound: vi.fn(actual.runCalendarPilotFullScanRound)
