@@ -863,25 +863,6 @@ export class OutboxProcessor {
   }
 
   /**
-   * `deadLetters()` 會略過無法解析的文件；這裡只回傳它們的文件 id（內含
-   * appointment id，不含病患資料），讓操作者看得到是哪幾筆，而不是靜默消失。
-   */
-  public async unreadableDeadLetterIds(): Promise<string[]> {
-    const snapshot = await this.db
-      .collection(OUTBOX_COLLECTION)
-      .where('status', '==', 'dead_letter')
-      .get();
-    return snapshot.docs.flatMap((document) => {
-      try {
-        parseOutboxSnapshot(document.id, document.data());
-        return [];
-      } catch {
-        return [document.id];
-      }
-    });
-  }
-
-  /**
    * 操作者在排除根因後，把一筆死信重新排入（runbook 步驟 3）。
    *
    * 刻意**只作用於死信**：正在重試或已完成的工作不該被人工插手，否則會與

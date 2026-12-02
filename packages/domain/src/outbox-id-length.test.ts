@@ -147,3 +147,46 @@ describe('outbox job ids at production id lengths', () => {
     }
   });
 });
+
+describe('write-side outbox id guard', () => {
+  it('rejects an over-long id at planning time instead of dead-lettering later', () => {
+    const longId = 'a'.repeat(128);
+    expect(() => outboxFor(longId, 'confirmed', AT, 'c', 'd', RECORD)).toThrow(
+      expect.objectContaining({ code: 'INVALID_VALUE' })
+    );
+    expect(() =>
+      planFollowUpProjection({
+        sourceAppointmentId: longId,
+        status: 'follow_up_required',
+        requestedAt: AT,
+        correlationId: 'c',
+        causationId: 'd',
+        occurrence: 'required_x'
+      })
+    ).toThrow(expect.objectContaining({ code: 'INVALID_VALUE' }));
+  });
+
+  it('planReschedule throws for a 128-char appointment id', () => {
+    const longId = 'a'.repeat(128);
+    expect(() =>
+      planReschedule(
+        {
+          appointmentId: longId,
+          targetSlotId: 'slot_20300102_1230',
+          audit,
+          requestedAt: AT,
+          idempotency
+        },
+        {
+          id: longId,
+          slotId: 'slot_20300102_1200',
+          patientId: 'patient_001',
+          bookingKind: 'initial',
+          status: 'confirmed'
+        },
+        slot('slot_20300102_1230'),
+        { activeAppointmentIds: [longId], updatedAt: AT }
+      )
+    ).toThrow(expect.objectContaining({ code: 'INVALID_VALUE' }));
+  });
+});
