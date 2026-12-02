@@ -54,7 +54,8 @@ const collections = [
   'calendar_pilot_sources',
   'calendar_pilot_preflights',
   'calendar_pilot_patients',
-  'calendar_pilot_audit_events'
+  'calendar_pilot_audit_events',
+  'calendar_pilot_lease_recovery'
 ];
 const environment = {
   CALENDAR_PILOT_RUNTIME_MODE: 'C1_SYNTHETIC_ADC',
@@ -1115,5 +1116,119 @@ describe('inbound persistence is fenced in the configuration-reading transaction
     expect(
       (await db.collection('calendar_pilot_audit_events').get()).empty
     ).toBe(true);
+  });
+});
+
+// D2: Firestore's read time is the clock. The emulator shares this machine's
+// clock, so lease times below are set relative to Date.now(), while the worker
+// clock (`clock`, NOW) stays months earlier.
+describe('D2 automatic unlock of a stuck worker lease', () => {
+  const marker = () =>
+    db.collection('calendar_pilot_lease_recovery').doc('active');
+  const unlockAudits = async () =>
+    (
+      await db
+        .collection('calendar_pilot_audit_events')
+        .where('action', '==', 'calendar_worker_lease_auto_unlocked')
+        .get()
+    ).docs.map((document) => document.data());
+  async function stick(owner: string, startedMinutesAgo: number) {
+    const started = Date.now() - startedMinutesAgo * 60_000;
+    const lease = {
+      workerLeaseOwner: owner,
+      workerLeaseAcquiredAt: new Date(started).toISOString(),
+      workerLeaseExpiresAt: new Date(started + 4 * 60_000).toISOString()
+    };
+    await configuration().update(lease);
+    return lease;
+  }
+
+  it('unlocks by server time while the worker clock still sees a live lease', async () => {
+    const before = Date.now();
+    const lease = await stick('synthetic_stuck_owner', 20);
+
+    await expect(run()).resolves.toMatchObject({ acquired: false });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect((await configuration().get()).data()).toMatchObject({
+      workerLeaseOwner: null,
+      workerLeaseExpiresAt: null,
+      workerLeaseAcquiredAt: null,
+      health: 'degraded',
+      lastErrorCode: 'worker_lease_auto_unlocked'
+    });
+    const unlockedAt = (await marker().get()).data()?.['lastAutoUnlockAt'];
+    expect(typeof unlockedAt).toBe('string');
+    expect(Date.parse(String(unlockedAt))).toBeGreaterThan(before - 5_000);
+    expect(Date.parse(String(unlockedAt))).toBeLessThan(Date.now() + 5_000);
+    expect(await unlockAudits()).toEqual([
+      {
+        action: 'calendar_worker_lease_auto_unlocked',
+        actorId: 'calendar_sync_worker',
+        previousOwner: 'synthetic_stuck_owner',
+        previousErrorCode: null,
+        leaseAcquiredAt: lease.workerLeaseAcquiredAt,
+        leaseExpiresAt: lease.workerLeaseExpiresAt,
+        occurredAt: unlockedAt
+      }
+    ]);
+
+    // The next scheduled run takes the lock over.
+    await expect(run()).resolves.toMatchObject({ acquired: true });
+  });
+
+  it('keeps a lease inside GRACE by server time when the worker clock is far past it', async () => {
+    const late = '2098-01-01T00:00:00.000Z';
+    await configuration().update({ expiresAt: '2099-01-01T00:00:00.000Z' });
+    await stick('synthetic_stuck_owner', 10);
+
+    await expect(
+      new CalendarPilotRuntime(
+        db,
+        environment,
+        () => late,
+        syntheticOpenMaintenanceControl()
+      ).run(late)
+    ).resolves.toMatchObject({ acquired: false });
+    expect((await configuration().get()).data()).toMatchObject({
+      workerLeaseOwner: 'synthetic_stuck_owner',
+      health: 'healthy'
+    });
+    expect((await marker().get()).exists).toBe(false);
+    expect(await unlockAudits()).toEqual([]);
+  });
+
+  it('commits neither the unlock nor degraded health when the audit create fails', async () => {
+    const lease = await stick('synthetic_stuck_owner', 20);
+    const auditId = createHash('sha256')
+      .update(`synthetic_stuck_owner|${lease.workerLeaseAcquiredAt}`)
+      .digest('hex');
+    await db
+      .collection('calendar_pilot_audit_events')
+      .doc(`worker_lease_auto_unlock_${auditId}`)
+      .set({ action: 'synthetic_existing' });
+
+    await expect(run()).rejects.toThrow();
+    const current = (await configuration().get()).data();
+    expect(current).toMatchObject({ ...lease, health: 'healthy' });
+    expect(current).not.toHaveProperty('lastErrorCode');
+    expect((await marker().get()).exists).toBe(false);
+  });
+
+  it('unlocks once in 24 hours across a restart, then alerts and keeps the owner', async () => {
+    await stick('synthetic_stuck_owner', 20);
+    await expect(run()).resolves.toMatchObject({ acquired: false });
+    const first = (await marker().get()).data();
+
+    // run() builds a new runtime: only the Firestore marker remembers.
+    await stick('synthetic_second_stuck_owner', 20);
+    await expect(run()).resolves.toMatchObject({ acquired: false });
+    expect((await configuration().get()).data()).toMatchObject({
+      workerLeaseOwner: 'synthetic_second_stuck_owner',
+      health: 'degraded',
+      lastErrorCode: 'worker_lease_auto_unlock_limited'
+    });
+    expect((await marker().get()).data()).toEqual(first);
+    expect(await unlockAudits()).toHaveLength(1);
+    expect(dispatch).not.toHaveBeenCalled();
   });
 });

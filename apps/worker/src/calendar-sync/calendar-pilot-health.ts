@@ -140,10 +140,11 @@ export function evaluateCalendarPilotHealth(input: CalendarPilotHealthInput): {
     !(Date.parse(input.nowUtc) < leaseExpiresAt)
   )
     alerts.push(immediate('worker_lease_stuck'));
+  // No readable anchor is no proof of a recent sync: alert (fail closed).
   if (
     input.inboundEnabled === true &&
     input.outboundEnabled === true &&
-    Date.parse(input.nowUtc) - lastSyncAnchor(input) > SYNC_STALE_AFTER_MS
+    !(Date.parse(input.nowUtc) - lastSyncAnchor(input) <= SYNC_STALE_AFTER_MS)
   )
     alerts.push(immediate('sync_stale'));
 
