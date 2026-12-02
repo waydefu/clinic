@@ -210,7 +210,8 @@ export async function claimCalendarPilotJobs(
 
 interface PilotLeaseContext extends CalendarPilotWorkerLease {
   readonly document?: DocumentSnapshot;
-  readonly dispatch: { pending: number };
+  /** `lastWrite`: the latest dispatched request could change the Calendar. */
+  readonly dispatch: { pending: number; lastWrite?: boolean };
   readonly timing: { readonly wall: number; readonly monotonic: number };
   readonly reconciliationDeadline?: number;
 }
@@ -684,23 +685,39 @@ export class CalendarPilotRuntime {
       )
         throw new CalendarPilotLeaseLostError();
       beforeDispatch(true);
+      const write =
+        (
+          init?.method ?? (input instanceof Request ? input.method : 'GET')
+        ).toUpperCase() !== 'GET';
       lease.dispatch.pending += 1;
+      lease.dispatch.lastWrite = write;
+      let response: Response;
       try {
-        const response = await fetch(
-          input instanceof Request ? input : url.href,
-          {
-            ...init,
-            redirect: 'error'
-          }
-        );
-        const afterResponse = await this.withLease(lease);
-        afterResponse();
-        lease.dispatch.pending -= 1;
-        return response;
+        response = await fetch(input instanceof Request ? input : url.href, {
+          ...init,
+          redirect: 'error'
+        });
       } catch {
         // An unknown transport outcome must not release this owner for reuse.
-        throw new CalendarPilotOutcomeUnknownError();
+        if (write) throw new CalendarPilotOutcomeUnknownError();
+        // A read cannot change the Calendar, so it gives its slot back.
+        lease.dispatch.pending -= 1;
+        throw new GoogleCalendarSyncError(
+          'Google Calendar read did not complete.',
+          0,
+          true
+        );
       }
+      try {
+        const afterResponse = await this.withLease(lease);
+        afterResponse();
+      } catch {
+        if (write) throw new CalendarPilotOutcomeUnknownError();
+        lease.dispatch.pending -= 1;
+        throw new CalendarPilotLeaseLostError();
+      }
+      lease.dispatch.pending -= 1;
+      return response;
     };
   }
 
@@ -793,7 +810,15 @@ export class CalendarPilotRuntime {
     });
   }
 
-  private async release(owner: string, restoreHealth = false): Promise<void> {
+  /**
+   * `failure` marks a run that ended early: its own 'syncing' becomes
+   * 'degraded'. `retainOwner` keeps the owner for an unknown write outcome.
+   */
+  private async release(
+    owner: string,
+    restoreHealth = false,
+    failure?: { readonly code: string; readonly retainOwner: boolean }
+  ): Promise<void> {
     const ref = this.db
       .collection('calendar_pilot_configuration')
       .doc('active');
@@ -809,14 +834,19 @@ export class CalendarPilotRuntime {
         ? this.healthBeforeLease.get(owner)
         : undefined;
       this.healthBeforeLease.delete(owner);
-      transaction.update(ref, {
-        workerLeaseOwner: null,
-        workerLeaseExpiresAt: null,
-        // Only undo our own 'syncing'; a sync commit or failure already set the real value.
-        ...(restore !== undefined && configuration['health'] === 'syncing'
-          ? { health: restore }
-          : {})
-      });
+      // Only replace our own 'syncing'; a sync commit or failure already set the real value.
+      const syncing = configuration['health'] === 'syncing';
+      const fields = {
+        ...(failure?.retainOwner === true
+          ? {}
+          : { workerLeaseOwner: null, workerLeaseExpiresAt: null }),
+        ...(syncing && failure !== undefined
+          ? { health: 'degraded', lastErrorCode: failure.code }
+          : syncing && restore !== undefined
+            ? { health: restore }
+            : {})
+      };
+      if (Object.keys(fields).length > 0) transaction.update(ref, fields);
     });
   }
 
@@ -1172,9 +1202,12 @@ export class CalendarPilotRuntime {
           deadline,
           now: this.monotonicClock,
           onUncertainWrite: (error) => {
-            if (!(
-              error instanceof GoogleCalendarSyncError && error.status === 412
-            ))
+            if (
+              lease.dispatch.lastWrite === true &&
+              !(
+                error instanceof GoogleCalendarSyncError && error.status === 412
+              )
+            )
               lease.dispatch.pending += 1;
           },
           compareBeforeApply: (expected) =>
@@ -1260,6 +1293,7 @@ export class CalendarPilotRuntime {
     let processedJobs = 0;
     let failedJobs = 0;
     let activationInProgress = false;
+    let failureCode: string | undefined;
     try {
       await this.withLease(lease);
       const jobs = await claimCalendarPilotJobs(this.db, owner, this.clock());
@@ -1289,8 +1323,13 @@ export class CalendarPilotRuntime {
             (error instanceof GoogleCalendarSyncError &&
               (error.status === 412 || error.retryable))
           ) {
-            // Retain the owner if a provider mutation may still take effect.
-            if (error instanceof GoogleCalendarSyncError && error.retryable)
+            // Retain the owner if a provider mutation may still take effect;
+            // a failed read cannot, so it does not hold the owner.
+            if (
+              error instanceof GoogleCalendarSyncError &&
+              error.retryable &&
+              lease.dispatch.lastWrite === true
+            )
               lease.dispatch.pending += 1;
             await this.completeJob(
               document,
@@ -1336,8 +1375,20 @@ export class CalendarPilotRuntime {
         throw error;
       }
       return { acquired: true, processedJobs, failedJobs, sync };
+    } catch (error) {
+      failureCode = safeFailureCode(error);
+      throw error;
     } finally {
-      if (lease.dispatch.pending === 0) await this.release(owner);
+      await this.release(
+        owner,
+        true,
+        failureCode === undefined && lease.dispatch.pending === 0
+          ? undefined
+          : {
+              code: failureCode ?? 'worker_error',
+              retainOwner: lease.dispatch.pending !== 0
+            }
+      );
     }
   }
 }

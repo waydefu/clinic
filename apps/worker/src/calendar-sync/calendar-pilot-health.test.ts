@@ -108,6 +108,60 @@ describe('evaluateCalendarPilotHealth', () => {
       }).health
     ).toBe('expired');
   });
+
+  const enabled = {
+    exists: true,
+    nowUtc: NOW,
+    health: 'syncing',
+    expiresAt: '2026-11-28T00:00:00.000Z',
+    inboundEnabled: true,
+    outboundEnabled: true,
+    failedJobs: 0
+  };
+
+  it('keeps a run in progress ok while its worker lease is unexpired', () => {
+    expect(
+      evaluateCalendarPilotHealth({
+        ...enabled,
+        workerLeaseOwner: 'synthetic_owner',
+        workerLeaseExpiresAt: '2026-09-14T01:03:00.000Z',
+        lastSuccessfulSyncAt: '2026-09-14T00:55:00.000Z'
+      })
+    ).toEqual({ health: 'ok', alerts: [] });
+  });
+
+  it.each([
+    { workerLeaseOwner: 'synthetic_owner', workerLeaseExpiresAt: NOW },
+    {
+      workerLeaseOwner: 'synthetic_owner',
+      workerLeaseExpiresAt: '2026-09-14T00:59:59.000Z'
+    },
+    { workerLeaseOwner: 'synthetic_owner', workerLeaseExpiresAt: null },
+    { workerLeaseOwner: null, workerLeaseExpiresAt: 'not-a-time' }
+  ])('alerts on a worker lease held past its expiry: %j', (lease) => {
+    expect(evaluateCalendarPilotHealth({ ...enabled, ...lease })).toEqual({
+      health: 'degraded',
+      alerts: [{ code: 'worker_lease_stuck', severity: 'immediate' }]
+    });
+  });
+
+  it('alerts when the last successful sync is older than 10 minutes', () => {
+    expect(
+      evaluateCalendarPilotHealth({
+        ...enabled,
+        lastSuccessfulSyncAt: '2026-09-14T00:49:59.000Z'
+      })
+    ).toEqual({
+      health: 'degraded',
+      alerts: [{ code: 'sync_stale', severity: 'immediate' }]
+    });
+    expect(
+      evaluateCalendarPilotHealth({
+        ...enabled,
+        lastSuccessfulSyncAt: '2026-09-14T00:50:00.000Z'
+      })
+    ).toEqual({ health: 'ok', alerts: [] });
+  });
 });
 
 describe('inspectCalendarPilotHealth', () => {
@@ -227,6 +281,27 @@ describe('inspectCalendarPilotHealth', () => {
         { code: 'failed_jobs_present', severity: 'immediate' }
       ]
     });
+  });
+
+  it('reads the worker lease and last successful sync from configuration', async () => {
+    const inspection = await inspectCalendarPilotHealth(
+      fakeStore({
+        config: {
+          health: 'syncing',
+          expiresAt: '2026-11-28T00:00:00.000Z',
+          inboundEnabled: true,
+          outboundEnabled: true,
+          workerLeaseOwner: 'synthetic_owner',
+          workerLeaseExpiresAt: '2026-09-14T00:30:00.000Z',
+          lastSuccessfulSyncAt: '2026-09-14T00:20:00.000Z'
+        }
+      }),
+      NOW
+    );
+    expect(inspection.alerts).toEqual([
+      { code: 'worker_lease_stuck', severity: 'immediate' },
+      { code: 'sync_stale', severity: 'immediate' }
+    ]);
   });
 
   it.each(['pending', 'processing', 'failed'])(

@@ -1,5 +1,6 @@
 import {
   CalendarPilotHealthRecordSchema,
+  hasCalendarPilotWorkerLease,
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
 import { assertUtcTimestamp } from '@beauessence/domain';
@@ -20,7 +21,12 @@ export type CalendarPilotHealthAlertCode =
   | 'configuration_expired'
   | 'inbound_outbound_disabled'
   | 'sync_degraded'
-  | 'failed_jobs_present';
+  | 'failed_jobs_present'
+  | 'worker_lease_stuck'
+  | 'sync_stale';
+
+// docs/runbooks/calendar-sync-failure.md: sync not successful for over 10 minutes.
+const SYNC_STALE_AFTER_MS = 10 * 60_000;
 
 export interface CalendarPilotHealthAlert {
   readonly code: CalendarPilotHealthAlertCode;
@@ -70,6 +76,13 @@ export interface CalendarPilotHealthInput {
   readonly inboundEnabled: unknown;
   readonly outboundEnabled: unknown;
   readonly failedJobs: number;
+  readonly workerLeaseOwner?: unknown;
+  readonly workerLeaseExpiresAt?: unknown;
+  readonly lastSuccessfulSyncAt?: unknown;
+}
+
+function time(value: unknown): number {
+  return typeof value === 'string' ? Date.parse(value) : Number.NaN;
 }
 
 function immediate(
@@ -101,6 +114,23 @@ export function evaluateCalendarPilotHealth(input: CalendarPilotHealthInput): {
     alerts.push(immediate('inbound_outbound_disabled'));
   if (input.health === 'degraded') alerts.push(immediate('sync_degraded'));
   if (input.failedJobs > 0) alerts.push(immediate('failed_jobs_present'));
+  // A run releases before its lease expires; an owner past it is stuck.
+  const leaseExpiresAt = time(input.workerLeaseExpiresAt);
+  if (
+    hasCalendarPilotWorkerLease({
+      workerLeaseOwner: input.workerLeaseOwner,
+      workerLeaseExpiresAt: input.workerLeaseExpiresAt
+    }) &&
+    !(Date.parse(input.nowUtc) < leaseExpiresAt)
+  )
+    alerts.push(immediate('worker_lease_stuck'));
+  if (
+    input.inboundEnabled === true &&
+    input.outboundEnabled === true &&
+    Date.parse(input.nowUtc) - time(input.lastSuccessfulSyncAt) >
+      SYNC_STALE_AFTER_MS
+  )
+    alerts.push(immediate('sync_stale'));
 
   const health: CalendarPilotHealthCode = alerts.some(
     (alert) => alert.code === 'configuration_expired'
@@ -152,7 +182,10 @@ export async function inspectCalendarPilotHealth(
     expiresAt: recordField(data, 'expiresAt'),
     inboundEnabled,
     outboundEnabled,
-    failedJobs: failedCount
+    failedJobs: failedCount,
+    workerLeaseOwner: recordField(data, 'workerLeaseOwner'),
+    workerLeaseExpiresAt: recordField(data, 'workerLeaseExpiresAt'),
+    lastSuccessfulSyncAt: recordField(data, 'lastSuccessfulSyncAt')
   });
   return {
     health: evaluated.health,
