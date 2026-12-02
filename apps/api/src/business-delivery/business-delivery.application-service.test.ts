@@ -153,8 +153,20 @@ describe('BusinessDeliveryApplicationService permissions', () => {
 });
 
 describe('monthlyUsage', () => {
+  // 09-29 policy: maintenance starts the Taipei day after the final payment,
+  // here 2030-09-21, so 2030-10 lies wholly inside maintenance.
+  const MAINTENANCE_STARTED: MilestoneState = {
+    revision: 2,
+    firstEligibleUseAt: '2030-07-01T01:00:00.000Z',
+    acknowledgements: {
+      formalLaunch: { launchDate: '2030-08-15' },
+      finalPayment: { acknowledgedAt: '2030-09-20T02:00:00.000Z' }
+    }
+  };
+
   it('queries the Taipei month and reports a complete used month at NT$1,800', async () => {
     const fake = fakeRepository({
+      state: MAINTENANCE_STARTED,
       events: [
         staffLogin('e1', '2030-10-02T01:00:00.000Z', 'a1'),
         staffLogin('e2', '2030-10-03T01:00:00.000Z', 'a1'),
@@ -188,13 +200,47 @@ describe('monthlyUsage', () => {
   });
 
   it('reports a complete empty month as unused at NT$500', async () => {
-    const report = await service('2030-12-01T00:00:00.000Z').monthlyUsage(
-      { month: '2030-10' },
-      staff(OWNER_ROLE)
-    );
+    const report = await service(
+      '2030-12-01T00:00:00.000Z',
+      fakeRepository({ state: MAINTENANCE_STARTED }).repository
+    ).monthlyUsage({ month: '2030-10' }, staff(OWNER_ROLE));
     expect(report.usageClassification).toBe('unused');
     expect(report.maintenanceFeeTwd).toBe(500);
   });
+
+  it.each([
+    ['no launch acknowledged', { revision: 0, acknowledgements: {} }],
+    [
+      'a launch after the month',
+      {
+        revision: 1,
+        acknowledgements: { formalLaunch: { launchDate: '2030-11-02' } }
+      }
+    ],
+    [
+      'a mid-month maintenance start',
+      {
+        revision: 2,
+        acknowledgements: {
+          formalLaunch: { launchDate: '2030-08-15' },
+          finalPayment: { acknowledgedAt: '2030-10-09T02:00:00.000Z' }
+        }
+      }
+    ]
+  ] as const)(
+    'quotes no maintenance fee for a used month with %s',
+    async (_case, state: MilestoneState) => {
+      const report = await service(
+        '2030-12-01T00:00:00.000Z',
+        fakeRepository({
+          state,
+          events: [staffLogin('e1', '2030-10-02T01:00:00.000Z', 'a1')]
+        }).repository
+      ).monthlyUsage({ month: '2030-10' }, staff(OWNER_ROLE));
+      expect(report.usageClassification).toBe('used');
+      expect(report.maintenanceFeeTwd).toBeNull();
+    }
+  );
 
   it('keeps a month with a known staff capture gap incomplete after the cutoff', async () => {
     const fake = fakeRepository({
