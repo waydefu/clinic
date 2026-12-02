@@ -90,13 +90,12 @@ class TransportTimeoutError extends Error {
 // Firefox「NetworkError…」）。結果不明，和 transport 保留冪等 key 的判斷一致：
 // 可重試的 SERVICE_UNAVAILABLE，畫面只給中文。
 // shortcut: 以訊息比對區分網路失敗與程式的 TypeError；有穩定的錯誤型別時改用型別。
-const NETWORK_FAILURE = /fetch|network|load failed|connection/i;
-export const isNetworkFailure = (error) =>
-  error instanceof TypeError && NETWORK_FAILURE.test(error.message);
-
 export function asApiClientError(error) {
   if (error instanceof ApiClientError) return error;
-  if (isNetworkFailure(error))
+  if (
+    error instanceof TypeError &&
+    /fetch|network|load failed|connection/i.test(error.message)
+  )
     return new ApiClientError('目前無法連線', {
       code: 'SERVICE_UNAVAILABLE',
       retryable: true,
@@ -290,7 +289,7 @@ export function createApiClient(
           method === 'GET' &&
           clientError.retryable &&
           // 斷線不自動重打，交給使用者按「重試」（既有行為）。
-          !isNetworkFailure(clientError.cause) &&
+          !(clientError.cause instanceof TypeError) &&
           attempt < readRetries;
         if (!canRetry) throw clientError;
         attempt += 1;
