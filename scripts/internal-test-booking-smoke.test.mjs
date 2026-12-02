@@ -45,12 +45,24 @@ describe('assertInternalTestSmokeTarget', () => {
     ).toThrow(/beauessence-clinic-staging/);
   });
 
-  it('refuses the isolated live channel and non-preview hosts', () => {
-    expect(() =>
-      assertInternalTestSmokeTarget(
-        'https://beauessence-clinic-stg-c1a01.web.app/'
-      )
-    ).toThrow(/live channel/);
+  it('accepts only the authorized fixed C1 host among live hosts', () => {
+    const url = assertInternalTestSmokeTarget(
+      'https://beauessence-clinic-stg-c1a01.web.app/'
+    );
+    expect(url.hostname).toBe('beauessence-clinic-stg-c1a01.web.app');
+    for (const other of [
+      'https://beauessence-clinic-stg-c1a02.web.app/',
+      'https://beauessence-clinic-stg-c1a01.firebaseapp.com/',
+      'https://beauessence-clinic-stg-c1a01.web.app:8443/',
+      'https://x.beauessence-clinic-stg-c1a01.web.app/',
+      'https://beauessence-clinic-stg-c1a01.web.app.example.com/'
+    ])
+      expect(() => assertInternalTestSmokeTarget(other)).toThrow(
+        /live channel/
+      );
+  });
+
+  it('refuses other live channels and non-preview hosts', () => {
     expect(() =>
       assertInternalTestSmokeTarget(
         'https://cal-pilot-api-abc-an.a.run.app/v1/bookings'
@@ -278,11 +290,11 @@ describe('smokeInternalTestBooking', () => {
     expect(paths).not.toContain('/v1/health');
   });
 
-  it('does not fetch when the host is the live channel', async () => {
+  it('does not fetch when the host is an unauthorized live channel', async () => {
     const fetchImpl = vi.fn();
     await expect(
       smokeInternalTestBooking(
-        'https://beauessence-clinic-stg-c1a01.web.app/',
+        'https://beauessence-clinic-stg-c1a02.web.app/',
         fetchImpl
       )
     ).rejects.toThrow(/live channel/);

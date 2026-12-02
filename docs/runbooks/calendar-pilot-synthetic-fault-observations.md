@@ -11,13 +11,9 @@
 
 ## 合成日曆設定過期時的續期
 
-`calendar_pilot_configuration/active` 的 `expiresAt` 過期後，所有日曆寫入路由（含 preflight／activate）都回 503，且 bootstrap 預設模式拒絕覆寫既有文件。續期須有負責人核准，且只能在已獲授權的 C1 視窗內進行；仍未過期的設定一律拒絕續期。
+`calendar_pilot_configuration/active` 的 `expiresAt` 過期後，所有日曆寫入路由（含 preflight／activate）都回 503，且 bootstrap 預設模式拒絕覆寫既有文件。續期須有負責人核准，且只能在已獲授權的 C1 視窗內進行。
 
-`--renew-expired` 只在同一個 transaction 內更新 `expiresAt`（須為未來且不超過 31 天）並把 `version` 加 1，另新增一筆 `c1_calendar_sync_renewed` 稽核紀錄（含前後到期時間、操作者、原因）。設定與來源不是 synthetic C1、`workerLeaseOwner` 有值、文件缺漏時，整筆不寫入。不改 health、啟用旗標、來源或 lease。
-
-```text
-GOOGLE_CLOUD_PROJECT=beauessence-clinic-stg-c1a01 C1_CALENDAR_SYNC_BOOTSTRAP_CONFIRM=YES C1_CALENDAR_SYNC_AUTHORITY_SHA=<40 位 exact SHA> C1_CALENDAR_SYNC_EXPIRES_AT=<未來 31 天內的 UTC，如 2026-12-07T12:00:00.000Z> C1_CALENDAR_SYNC_OPERATOR=<操作者> C1_CALENDAR_SYNC_RENEW_REASON=<原因與核准引用> node scripts/c1-calendar-sync-bootstrap.mjs --renew-expired
-```
+`--renew-expired` 的行為、指令、讀回與回復見 [C1 日曆設定續期手冊](c1-calendar-config-renewal.md)：到期前後都可續期、不改 `version`、上限 2026-12-31；開關預設不動，要打開須負責人另外核准並帶 `C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES`。
 
 ## 觀察與停止條件
 
