@@ -1,11 +1,30 @@
+import { spawnSync } from 'node:child_process';
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  statSync,
+  writeFileSync
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import {
+  NODE_IMAGE_TAG,
+  REJECTED_OLD_PATCH,
+  reviewNodeEngine
+} from './check-node-engine.mjs';
 import {
   CAPTURE_CONFIG_COMMAND,
   CHECK_LINT_COMMAND,
   CHECK_TYPES_COMMAND,
   EXPECTED_CAPTURE_CONFIG_SCRIPT,
+  RUNTIME_PERMISSION_MODE,
   findMissingPaths,
+  readContainerDockerfiles,
   requiredPaths,
+  reviewContainerPermissions,
   reviewVerifyOrdering
 } from './check-structure.mjs';
 
@@ -158,4 +177,143 @@ describe('clean-clone verify ordering', () => {
   it('treats a missing scripts block as a failure, not a pass', () => {
     expect(reviewVerifyOrdering({}).length).toBeGreaterThan(0);
   });
+});
+
+const scratch = (prefix) =>
+  mkdtempSync(join(process.env.TMPDIR ?? tmpdir(), prefix));
+
+// ci-6：映像清單取自目錄，不是手寫的兩個檔名；第三個映像降版也要被抓到。
+describe('container Dockerfile inventory', () => {
+  it('reads every shipped containers/*.Dockerfile', async () => {
+    expect(Object.keys(await readContainerDockerfiles()).sort()).toEqual([
+      'containers/api.Dockerfile',
+      'containers/internal-test-outbox.Dockerfile',
+      'containers/worker.Dockerfile'
+    ]);
+  });
+
+  it('lets the Node floor check see a downgraded internal-test-outbox image', async () => {
+    const dir = scratch('structure-dockerfiles-');
+    try {
+      writeFileSync(
+        join(dir, 'api.Dockerfile'),
+        `FROM node:${NODE_IMAGE_TAG}\n`
+      );
+      writeFileSync(
+        join(dir, 'internal-test-outbox.Dockerfile'),
+        `FROM node:${REJECTED_OLD_PATCH}-bookworm-slim\n`
+      );
+      writeFileSync(join(dir, 'internal-test.cloudbuild.yaml'), 'steps: []\n');
+      const dockerfileTexts = await readContainerDockerfiles(dir);
+      expect(Object.keys(dockerfileTexts).sort()).toEqual([
+        `${dir}/api.Dockerfile`,
+        `${dir}/internal-test-outbox.Dockerfile`
+      ]);
+      expect(
+        reviewNodeEngine({
+          enginesNode: '>=24.20.0 <25',
+          workflowText: '          node-version: 24.20.0\n',
+          dockerfileTexts
+        })
+      ).toEqual([
+        `${dir}/internal-test-outbox.Dockerfile FROM node:${REJECTED_OLD_PATCH}-bookworm-slim must be node:${NODE_IMAGE_TAG}`
+      ]);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});
+
+// F-1201-01：build context 帶著送出者的檔案權限（umask 0077 → 0600），映像以
+// `USER node` 執行時讀不到 root 擁有的 0600 package.json。
+const build = [
+  'FROM node:x AS build',
+  'RUN corepack pnpm --filter @beauessence/api deploy --prod --legacy /runtime \\',
+  ` && chmod -R ${RUNTIME_PERMISSION_MODE} /runtime`
+].join('\n');
+const runtime = ['FROM node:x', 'COPY --from=build /runtime/ ./', 'USER node'];
+const dockerfile = (buildStage, runtimeStage) =>
+  `${buildStage}\n\n${runtimeStage.join('\n')}\n`;
+
+describe('container runtime file permissions', () => {
+  it('normalises the runtime tree of every shipped image', async () => {
+    expect(
+      reviewContainerPermissions(await readContainerDockerfiles())
+    ).toEqual([]);
+  });
+
+  it('accepts the normalised build-stage pattern', () => {
+    expect(
+      reviewContainerPermissions({ 'x.Dockerfile': dockerfile(build, runtime) })
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      'no normaliser',
+      dockerfile(build.split('\n').slice(0, 2).join('\n'), runtime)
+    ],
+    [
+      'normaliser before deploy',
+      dockerfile(
+        [
+          'FROM node:x AS build',
+          `RUN chmod -R ${RUNTIME_PERMISSION_MODE} /runtime`,
+          'RUN corepack pnpm --filter @beauessence/api deploy --prod --legacy /runtime'
+        ].join('\n'),
+        runtime
+      )
+    ],
+    [
+      'context COPY into the runtime stage',
+      dockerfile(build, [
+        ...runtime.slice(0, 2),
+        'COPY apps/api/config ./config',
+        'USER node'
+      ])
+    ],
+    [
+      'runtime files owned by the runtime user',
+      dockerfile(build, [
+        'FROM node:x',
+        'COPY --from=build --chown=node:node /runtime/ ./',
+        'USER node'
+      ])
+    ],
+    [
+      'root runtime user',
+      dockerfile(build, [...runtime.slice(0, 2), 'USER root'])
+    ],
+    ['no runtime user', dockerfile(build, runtime.slice(0, 2))],
+    ['single stage', runtime.join('\n')]
+  ])('rejects %s', (_label, text) => {
+    expect(
+      reviewContainerPermissions({ 'x.Dockerfile': text }).length
+    ).toBeGreaterThan(0);
+  });
+
+  // 正規化指令本身：umask 0077 的樹（0600 檔、0700 目錄與執行檔）要變成其他人可讀、
+  // 可進入、可執行但不可寫。
+  it.skipIf(process.platform === 'win32')(
+    'turns a umask 0077 tree into read-only-for-others modes',
+    () => {
+      const dir = scratch('structure-runtime-modes-');
+      try {
+        mkdirSync(join(dir, 'pkg'));
+        writeFileSync(join(dir, 'pkg', 'package.json'), '{}\n');
+        writeFileSync(join(dir, 'pkg', 'cli.js'), '\n');
+        chmodSync(join(dir, 'pkg', 'package.json'), 0o600);
+        chmodSync(join(dir, 'pkg', 'cli.js'), 0o700);
+        chmodSync(join(dir, 'pkg'), 0o700);
+        const result = spawnSync('chmod', ['-R', RUNTIME_PERMISSION_MODE, dir]);
+        expect(result.status).toBe(0);
+        const mode = (path) => statSync(join(dir, path)).mode & 0o777;
+        expect(mode('pkg')).toBe(0o755);
+        expect(mode('pkg/package.json')).toBe(0o644);
+        expect(mode('pkg/cli.js')).toBe(0o755);
+      } finally {
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
 });

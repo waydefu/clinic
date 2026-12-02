@@ -829,25 +829,65 @@ export function reviewVerifyOrdering(packageJson) {
   return errors;
 }
 
+// ci-6：映像清單取自目錄，不再手寫檔名；新增的 Dockerfile 自動進入每一項映像檢查。
+export async function readContainerDockerfiles(dir = 'containers') {
+  const files = (await readdir(dir))
+    .filter((file) => /(?:^Dockerfile(?:\..+)?$|\.Dockerfile$)/.test(file))
+    .sort();
+  return Object.fromEntries(
+    await Promise.all(
+      files.map(async (file) => [
+        `${dir}/${file}`,
+        await readFile(`${dir}/${file}`, 'utf8')
+      ])
+    )
+  );
+}
+
+// F-1201-01：build context 帶著送出者的檔案權限。umask 0077 的機器送出 0600 檔，
+// `pnpm deploy` 照原權限複製進 /runtime，root 擁有的 0600 package.json 在 `USER node`
+// 下讀不到，映像一啟動就 ERR_MODULE_NOT_FOUND。每個映像都必須在 deploy 之後把
+// /runtime 正規化成 root 可寫、其他人唯讀，runtime stage 只能從那裡複製並以 node 執行。
+export const RUNTIME_PERMISSION_MODE = 'u=rwX,go=rX';
+const RUNTIME_NORMALIZER = `chmod -R ${RUNTIME_PERMISSION_MODE} /runtime`;
+const RUNTIME_COPY = 'COPY --from=build /runtime/ ./';
+
+export function reviewContainerPermissions(dockerfileTexts) {
+  const errors = [];
+  for (const [path, text] of Object.entries(dockerfileTexts)) {
+    const stages = text
+      .split(/^(?=FROM\s)/m)
+      .filter((stage) => /^FROM\s/.test(stage));
+    const runtime = stages.length > 1 ? stages.at(-1) : '';
+    const build = stages.slice(0, -1).join('');
+    const normalizerAt = build.indexOf(RUNTIME_NORMALIZER);
+    if (normalizerAt < 0 || normalizerAt < build.lastIndexOf(' deploy '))
+      errors.push(
+        `${path} build stage must run "${RUNTIME_NORMALIZER}" after its deploy step`
+      );
+    const copies = runtime.match(/^(?:COPY|ADD)\s.*$/gm) ?? [];
+    if (copies.length !== 1 || copies[0].trim() !== RUNTIME_COPY)
+      errors.push(
+        `${path} runtime stage may only "${RUNTIME_COPY}" (no build-context modes, no runtime-user ownership)`
+      );
+    if ((runtime.match(/^USER\s+\S+/gm) ?? []).at(-1) !== 'USER node')
+      errors.push(`${path} runtime stage must end as USER node`);
+  }
+  return errors;
+}
+
 if (isDirectInvocation && !requiredFilesMissing) {
   const packageJson = JSON.parse(await readFile('package.json', 'utf8'));
   const verifyOrderErrors = reviewVerifyOrdering(packageJson);
+  const dockerfileTexts = await readContainerDockerfiles();
   const nodeEngineErrors = reviewNodeEngine({
     enginesNode: packageJson.engines?.node,
     workflowText: await readFile('.github/workflows/verify.yml', 'utf8'),
-    dockerfileTexts: {
-      'containers/api.Dockerfile': await readFile(
-        'containers/api.Dockerfile',
-        'utf8'
-      ),
-      'containers/worker.Dockerfile': await readFile(
-        'containers/worker.Dockerfile',
-        'utf8'
-      )
-    },
+    dockerfileTexts,
     cursorInstallText: await readFile('.cursor/install.sh', 'utf8'),
     cursorEnvironmentText: await readFile('.cursor/environment.json', 'utf8')
   });
+  const containerPermissionErrors = reviewContainerPermissions(dockerfileTexts);
 
   if (verifyOrderErrors.length > 0) {
     console.error('Invalid clean-clone verify prerequisites:');
@@ -863,5 +903,15 @@ if (isDirectInvocation && !requiredFilesMissing) {
     process.exitCode = 1;
   } else {
     console.log('Node engine floor check passed.');
+  }
+
+  if (containerPermissionErrors.length > 0) {
+    console.error('Container runtime permission check failed:');
+    for (const error of containerPermissionErrors) console.error(`- ${error}`);
+    process.exitCode = 1;
+  } else {
+    console.log(
+      `Container runtime permission check passed (${Object.keys(dockerfileTexts).length} Dockerfiles).`
+    );
   }
 }

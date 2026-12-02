@@ -47,6 +47,21 @@ export const REQUIRED_JOBS = [
   ['gitleaks', 'CI_EVIDENCE_GITLEAKS_RESULT']
 ];
 
+// ci-7：容器建置由 `containers` job（可重用的 Container source verification）在 PR 上
+// 執行。PR 上它必須是 success，而且 scope 判定必須有回報：'true' 代表建置過、'false'
+// 代表沒動到容器輸入；拿不到判定就不算數。push／手動的 run 不呼叫它（main 由該
+// workflow 自己的 push 觸發獨立建置），只接受 skipped 或 success。事件不明時照 PR 嚴格判。
+const CONTAINER_WAIVED_EVENTS = ['push', 'workflow_dispatch'];
+
+export function evaluateContainers(env) {
+  const result = env.CI_EVIDENCE_CONTAINERS_RESULT || 'missing';
+  const required = env.CI_EVIDENCE_CONTAINERS_REQUIRED || 'missing';
+  const accepted = CONTAINER_WAIVED_EVENTS.includes(env.GITHUB_EVENT_NAME)
+    ? result === 'skipped' || result === 'success'
+    : result === 'success' && (required === 'true' || required === 'false');
+  return { result, required, accepted };
+}
+
 export const safeMarkdown = (value) =>
   String(value).replaceAll('|', '\\|').replaceAll('\n', ' ');
 
@@ -62,9 +77,11 @@ export function createCiEvidence({ env = {}, now = new Date() } = {}) {
   const sastReportedCommit = env.CI_EVIDENCE_SAST_COMMIT || 'missing';
   const sastCommitMatchesCandidate =
     commit !== 'unknown' && sastReportedCommit === commit;
+  const containers = evaluateContainers(env);
   const passed =
     jobs.every(({ result }) => result === 'success') &&
-    sastCommitMatchesCandidate;
+    sastCommitMatchesCandidate &&
+    containers.accepted;
   const serverUrl = env.GITHUB_SERVER_URL ?? 'https://github.com';
   const repository = env.GITHUB_REPOSITORY ?? 'unknown/unknown';
   const runId = env.GITHUB_RUN_ID ?? 'unknown';
@@ -93,6 +110,7 @@ export function createCiEvidence({ env = {}, now = new Date() } = {}) {
       reportedCommit: sastReportedCommit,
       commitMatchesCandidate: sastCommitMatchesCandidate
     },
+    containers,
     conclusion: passed ? 'success' : 'failure'
   };
 }
@@ -119,6 +137,11 @@ export function renderCiEvidenceSummary(evidence) {
         ? 'matches this candidate commit'
         : 'does not match this candidate commit'
     })`,
+    `- Container source verification: \`${safeMarkdown(
+      evidence.containers.result
+    )}\` (scope: \`${safeMarkdown(evidence.containers.required)}\`, ${
+      evidence.containers.accepted ? 'accepted' : 'not accepted'
+    })`,
     `- Generated: ${evidence.generatedAt}`,
     '',
     '| Required job | Result |',
@@ -130,9 +153,11 @@ export function renderCiEvidenceSummary(evidence) {
     '',
     passed
       ? 'All required verification jobs completed successfully, and the SAST evidence names this exact commit.'
-      : everyJobPassed
-        ? 'Every required job reported success, but the SAST evidence does not name this commit, so this run is not accepted.'
-        : 'At least one required verification job did not complete successfully.',
+      : !everyJobPassed
+        ? 'At least one required verification job did not complete successfully.'
+        : !evidence.sast.commitMatchesCandidate
+          ? 'Every required job reported success, but the SAST evidence does not name this commit, so this run is not accepted.'
+          : 'Every required job reported success, but container source verification is not accepted for this event, so this run is not accepted.',
     ''
   ].join('\n');
 }

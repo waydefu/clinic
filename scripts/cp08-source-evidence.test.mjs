@@ -56,6 +56,8 @@ function bundle() {
           GITHUB_RUN_ID: '101',
           GITHUB_RUN_ATTEMPT: '1',
           CI_EVIDENCE_SAST_COMMIT: SHA,
+          // main 的 push run 不呼叫容器建置（ci-7），`needs.containers.result` 是 skipped。
+          CI_EVIDENCE_CONTAINERS_RESULT: 'skipped',
           ...Object.fromEntries(
             REQUIRED_JOBS.map(([, key]) => [key, 'success'])
           )

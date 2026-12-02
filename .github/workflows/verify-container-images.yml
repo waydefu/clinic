@@ -1,19 +1,18 @@
 name: Container source verification
 
+# ci-7：PR 上由 `verify.yml` 以 `workflow_call` 在同一個 run 內呼叫，`Verification
+# evidence` 才拿得到結論（`needs` 不跨 workflow）。原本 `pull_request.paths` 的路徑
+# 清單搬進下面的 scope job：PR 沒動到容器輸入時只跑判定、不建置。push 到 main 與手動
+# 觸發一律建置，main 的每個精確 SHA 都有一個獨立的 run 可供凍結前置檢查讀回。
 on:
-  pull_request:
-    paths:
-      - 'containers/**'
-      - '.dockerignore'
-      - 'package.json'
-      - 'pnpm-lock.yaml'
-      - 'pnpm-workspace.yaml'
-      - 'tsconfig.base.json'
-      - 'packages/**'
-      - 'apps/api/**'
-      - 'apps/worker/**'
-      - '.github/workflows/verify-container-images.yml'
+  push:
+    branches: [main]
   workflow_dispatch:
+  workflow_call:
+    outputs:
+      required:
+        description: Whether this candidate touched a container input and was built ('true' or 'false').
+        value: ${{ jobs.scope.outputs.required }}
 
 permissions:
   contents: read
@@ -23,7 +22,36 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  scope:
+    name: container-input-scope
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      required: ${{ steps.scope.outputs.required }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+
+      # PR 的 HEAD 是 merge commit，HEAD^1 是 base。--no-renames 讓「搬出容器輸入」
+      # 的改名也列出舊路徑。判定失敗時 job 失敗，呼叫端的證據跟著失敗，不會當成沒改。
+      - name: Decide whether this candidate touches a container input
+        id: scope
+        run: |
+          set -euo pipefail
+          required=true
+          if [ "$GITHUB_EVENT_NAME" = pull_request ]; then
+            changed="$(git diff --no-renames --name-only HEAD^1 HEAD)"
+            if ! grep -qE '^(containers/|\.dockerignore$|package\.json$|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|tsconfig\.base\.json$|packages/|apps/api/|apps/worker/|\.github/workflows/verify-container-images\.yml$)' <<<"$changed"; then
+              required=false
+            fi
+          fi
+          echo "required=$required" >> "$GITHUB_OUTPUT"
+
   images:
+    needs: scope
+    if: ${{ needs.scope.outputs.required == 'true' }}
     name: container-${{ matrix.target }}
     runs-on: ubuntu-latest
     timeout-minutes: 25

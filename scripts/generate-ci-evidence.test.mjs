@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -15,7 +16,10 @@ const allGreen = {
   CI_EVIDENCE_E2E_RESULT: 'success',
   CI_EVIDENCE_SUPPLY_CHAIN_RESULT: 'success',
   CI_EVIDENCE_SAST_RESULT: 'success',
-  CI_EVIDENCE_GITLEAKS_RESULT: 'success'
+  CI_EVIDENCE_GITLEAKS_RESULT: 'success',
+  // push 的 run 不呼叫容器建置（main 由 Container source verification 自己的 push 觸發
+  // 建置），`needs.containers.result` 因此是 skipped。
+  CI_EVIDENCE_CONTAINERS_RESULT: 'skipped'
 };
 
 const runContext = {
@@ -182,6 +186,126 @@ describe('same-commit SAST binding', () => {
     expect(evidence.commit).toBe('unknown');
     expect(evidence.conclusion).toBe('failure');
     expect(evidence.sast.commitMatchesCandidate).toBe(false);
+  });
+});
+
+// ci-7：PR 上的容器建置進了合併閘門，push／手動 run 則交給獨立的 workflow。
+describe('container source verification', () => {
+  const pullRequest = {
+    ...runContext,
+    ...allGreen,
+    GITHUB_EVENT_NAME: 'pull_request',
+    GITHUB_REF: 'refs/pull/1/merge'
+  };
+
+  it.each(['true', 'false'])(
+    'accepts a successful PR container call whose scope reported %s',
+    (required) => {
+      const evidence = evidenceFor({
+        ...pullRequest,
+        CI_EVIDENCE_CONTAINERS_RESULT: 'success',
+        CI_EVIDENCE_CONTAINERS_REQUIRED: required
+      });
+      expect(evidence.conclusion).toBe('success');
+      expect(evidence.containers).toEqual({
+        result: 'success',
+        required,
+        accepted: true
+      });
+    }
+  );
+
+  it.each([
+    ['failure', 'true'],
+    ['cancelled', 'true'],
+    ['skipped', ''],
+    ['success', ''],
+    ['', ''],
+    ['success', 'maybe']
+  ])(
+    'fails a PR whose container result is %j with scope %j',
+    (result, required) => {
+      expect(
+        evidenceFor({
+          ...pullRequest,
+          CI_EVIDENCE_CONTAINERS_RESULT: result,
+          CI_EVIDENCE_CONTAINERS_REQUIRED: required
+        }).conclusion
+      ).toBe('failure');
+    }
+  );
+
+  it('treats an unknown event like a PR rather than waiving the container gate', () => {
+    const env = { ...runContext, ...allGreen };
+    delete env.GITHUB_EVENT_NAME;
+    expect(evidenceFor(env).conclusion).toBe('failure');
+  });
+
+  it.each(['push', 'workflow_dispatch'])(
+    'accepts the skipped container call on %s',
+    (event) => {
+      expect(
+        evidenceFor({ ...runContext, ...allGreen, GITHUB_EVENT_NAME: event })
+          .conclusion
+      ).toBe('success');
+    }
+  );
+
+  it.each(['failure', 'cancelled', ''])(
+    'fails a %j container result on push',
+    (result) => {
+      expect(
+        evidenceFor({
+          ...runContext,
+          ...allGreen,
+          CI_EVIDENCE_CONTAINERS_RESULT: result
+        }).conclusion
+      ).toBe('failure');
+    }
+  );
+
+  it('names the container gate when it alone rejects the run', () => {
+    const summary = renderCiEvidenceSummary(evidenceFor(pullRequest));
+    expect(summary).toContain('Conclusion: **failure**');
+    expect(summary).toContain(
+      '- Container source verification: `skipped` (scope: `missing`, not accepted)'
+    );
+    expect(summary).toContain(
+      'Every required job reported success, but container source verification is not accepted for this event, so this run is not accepted.'
+    );
+  });
+
+  // scope 判錯就是 fail-open：不改容器的判定只能放過與映像無關的路徑。
+  it('keeps the PR scope pattern on every container input', () => {
+    const workflow = readFileSync(
+      '.github/workflows/verify-container-images.yml',
+      'utf8'
+    );
+    expect(workflow).toContain('git diff --no-renames --name-only HEAD^1 HEAD');
+    const pattern = new RegExp(
+      /grep -qE '([^']+)'/u.exec(workflow)?.[1] ?? '^$'
+    );
+    for (const path of [
+      'containers/api.Dockerfile',
+      '.dockerignore',
+      'package.json',
+      'pnpm-lock.yaml',
+      'pnpm-workspace.yaml',
+      'tsconfig.base.json',
+      'packages/domain/src/roles.ts',
+      'apps/api/src/main.ts',
+      'apps/worker/package.json',
+      '.github/workflows/verify-container-images.yml'
+    ])
+      expect(pattern.test(path), path).toBe(true);
+    for (const path of [
+      'apps/web/index.html',
+      'apps/web/package.json',
+      'apps/api-docs/readme.md',
+      'docs/README.md',
+      'scripts/package.json'
+    ])
+      expect(pattern.test(path), path).toBe(false);
   });
 });
 

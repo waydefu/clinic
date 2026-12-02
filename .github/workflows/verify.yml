@@ -347,6 +347,13 @@ jobs:
       - name: Scan repository history with redaction
         run: gitleaks detect --source . --verbose --redact --config gitleaks.toml --exit-code 1
 
+  # ci-7：容器建置（Container source verification）進合併閘門，理由與 sast 相同：
+  # `needs` 不跨 workflow。只在 PR 呼叫；沒動到容器輸入的 PR 由被呼叫端的 scope job
+  # 判定後不建置。push 到 main 由該 workflow 自己的 push 觸發建置，這裡不重複。
+  containers:
+    if: ${{ github.event_name == 'pull_request' }}
+    uses: ./.github/workflows/verify-container-images.yml
+
   evidence:
     name: Verification evidence
     if: ${{ always() }}
@@ -355,7 +362,7 @@ jobs:
     # `needs.sast.result` 同樣是被呼叫 workflow 的整體結論。因此不論拆成幾組或幾層，
     # 證據的判斷不變，branch protection 也仍然只綁 `Verification evidence` 這一個
     # check。要看是哪一組壞掉，看 PR 上的 `e2e-<group>` 或 `sast / …`。
-    needs: [verify, rules, e2e, supply-chain, sast, gitleaks]
+    needs: [verify, rules, e2e, supply-chain, sast, gitleaks, containers]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -382,6 +389,8 @@ jobs:
           # 失敗的掃描同樣會回報它掃了誰，所以紅燈指名得出對象；真正拿不到值的情況
           # （被跳過、提早中斷）是空字串，而空字串判為不符。
           CI_EVIDENCE_SAST_COMMIT: ${{ needs.sast.outputs.commit }}
+          CI_EVIDENCE_CONTAINERS_RESULT: ${{ needs.containers.result }}
+          CI_EVIDENCE_CONTAINERS_REQUIRED: ${{ needs.containers.outputs.required }}
         run: node scripts/generate-ci-evidence.mjs
 
       - uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
