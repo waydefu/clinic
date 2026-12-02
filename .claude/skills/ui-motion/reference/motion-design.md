@@ -125,7 +125,7 @@ trace can expose speed, a flash, overlap or interruption; static frames can
 expose composition at intermediate moments. Use both for consequential motion.
 Do not call an animation reviewed merely because its count or duration is known.
 
-Use the visual-review format:
+Use the finding fields of `docs/design/art-layout-standard.md` section 3.5:
 
 > Route / viewport / element / observed temporal or spatial defect / why it
 > weakens attention or continuity / concrete revision / watched result.
@@ -149,14 +149,6 @@ assistive-technology acceptance. Record gaps instead of silently filling them.
 
 ## First-party reference lessons and limits
 
-- The [verified award benchmarks](../../ui-design/reference/award-benchmarks.md)
-  distinguish jury records, current live behaviour and published archival
-  stills. Praxis's loading/reveal/drag states were observed, but its opening
-  recording was not reviewed end to end. Hyoumankind's object/material motion
-  is a creator-described direction, not verified current playback. Treat it
-  as a research question, not a ready-made timing prescription. An award does
-  not make long loading intros, blurred copy or custom scrolling appropriate
-  for this clinic. Choose the useful spatial relationship before any effect.
 - [Anime.js homepage](https://animejs.com/): normal-mode time-separated rendered
   frames showed the changing circular illustration as one dominant stage, while
   the heading/navigation kept their spatial anchors. Learn temporal unity and
@@ -177,8 +169,5 @@ assistive-technology acceptance. Record gaps instead of silently filling them.
 
 Project-authored guidance, researched 2026-10-07; patterns and values added
 2026-10-12 from the motion research (Material 3 tokens, Carbon, NN/g, Kowalski,
-Comeau, Apple spring model, Chrome view-transition and scroll-driven docs). The owner's 2026-10-08
-international-level bar is routed through
-[verified award benchmarks](../../ui-design/reference/award-benchmarks.md).
-No unapproved teaching prototypes, fixed animation quota or automatic upstream
+Comeau, Apple spring model, Chrome view-transition and scroll-driven docs). No unapproved teaching prototypes, fixed animation quota or automatic upstream
 updates are included. Technical compatibility evidence is not visual acceptance.

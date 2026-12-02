@@ -1395,14 +1395,25 @@ test.describe('已確認回診時的掛號別', () => {
     // 櫃台端：標成到診，再登錄「需要回診」。用的是工作臺實際會走的兩條路徑，
     // 權限也照常檢查——所以必須先登入（保留剛才那筆合成狀態）。
     await login(page, 'admin', { fresh: false });
-    const recorded = await page.evaluate(async () => {
-      const storeUrl = performance
+    // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）：到診與完成看診時
+    // 先把時鐘撥到這筆的開始之後，登錄回診前撥回現在。時鐘裝上後 performance
+    // 是假的，所以先找好打包後的 store 網址。
+    const { storeUrl, startsAt } = await page.evaluate((key) => {
+      const url = performance
         .getEntriesByType('resource')
         .map((entry) => entry.name)
         .find((name) => /\/store\.[a-f0-9]+\.js$/.test(name));
-      if (storeUrl === undefined)
+      if (url === undefined)
         throw new Error('找不到打包後的 synthetic store module。');
-      const { stagingRequest } = await import(storeUrl);
+      const saved = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      return {
+        storeUrl: url,
+        startsAt: saved.appointments.at(-1).startsAt as string
+      };
+    }, STORAGE_KEY);
+    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
+    await page.evaluate(async (url) => {
+      const { stagingRequest } = await import(url);
       const state = await stagingRequest('/state');
       const appointment = state.appointments.at(-1);
       await stagingRequest(`/bookings/${appointment.id}/arrive`, {
@@ -1413,6 +1424,12 @@ test.describe('已確認回診時的掛號別', () => {
         method: 'POST',
         body: '{}'
       });
+    }, storeUrl);
+    await page.clock.setSystemTime(Date.now());
+    const recorded = await page.evaluate(async (url) => {
+      const { stagingRequest } = await import(url);
+      const state = await stagingRequest('/state');
+      const appointment = state.appointments.at(-1);
       // 回診網格只開每小時 :15 與 :45，所以目標時間直接取一個真的空回診時段，
       // 而不是自己湊一個時間字串。
       const slot = state.slots.find(
@@ -1430,7 +1447,7 @@ test.describe('已確認回診時的掛號別', () => {
         })
       });
       return taipei.slice(0, 10);
-    });
+    }, storeUrl);
     expect(recorded).toMatch(/^\d{4}-\d{2}-\d{2}$/);
 
     await page.goto('/booking');

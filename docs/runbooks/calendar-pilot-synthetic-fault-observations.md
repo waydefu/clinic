@@ -11,20 +11,16 @@
 
 ## 合成日曆設定過期時的續期
 
-`calendar_pilot_configuration/active` 的 `expiresAt` 過期後，所有日曆寫入路由（含 preflight／activate）都回 503，且 bootstrap 預設模式拒絕覆寫既有文件。續期須有負責人核准，且只能在已獲授權的 C1 視窗內進行；仍未過期的設定一律拒絕續期。
+`calendar_pilot_configuration/active` 的 `expiresAt` 過期後，所有日曆寫入路由（含 preflight／activate）都回 503，且 bootstrap 預設模式拒絕覆寫既有文件。續期須有負責人核准，且只能在已獲授權的 C1 視窗內進行。
 
-`--renew-expired` 只在同一個 transaction 內更新 `expiresAt`（須為未來且不超過 31 天）並把 `version` 加 1，另新增一筆 `c1_calendar_sync_renewed` 稽核紀錄（含前後到期時間、操作者、原因）。設定與來源不是 synthetic C1、`workerLeaseOwner` 有值、文件缺漏時，整筆不寫入。不改 health、啟用旗標、來源或 lease。
-
-```text
-GOOGLE_CLOUD_PROJECT=beauessence-clinic-stg-c1a01 C1_CALENDAR_SYNC_BOOTSTRAP_CONFIRM=YES C1_CALENDAR_SYNC_AUTHORITY_SHA=<40 位 exact SHA> C1_CALENDAR_SYNC_EXPIRES_AT=<未來 31 天內的 UTC，如 2026-12-07T12:00:00.000Z> C1_CALENDAR_SYNC_OPERATOR=<操作者> C1_CALENDAR_SYNC_RENEW_REASON=<原因與核准引用> node scripts/c1-calendar-sync-bootstrap.mjs --renew-expired
-```
+`--renew-expired` 的行為、指令、讀回與回復見 [C1 日曆設定續期手冊](c1-calendar-config-renewal.md)：到期前後都可續期、不改 `version`、上限 2026-12-31；開關預設不動，要打開須負責人另外核准並帶 `C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES`。
 
 ## 觀察與停止條件
 
 逐次在獲准範圍內完成至少 50 次有唯一流水號的操作與獨立觀察，包含上述有授權的故障案例，並等待完整一輪掃描；不要把一次掃描的多個 slice 當成多次操作。每次逐 linkId 核對 Calendar 全部分頁與 Firestore 正本：
 
 1. `converged`：恰有一筆有效事件、正本 ID 正確，且 title、start、end 與 Firestore 的合成期望一致；重跑完整一輪沒有 provider mutation。
-2. `conflict` 或 `blocked`：記錄該狀態與原因，**不得計入收斂**。503 的保留 owner、結果不明與 stuck owner 不因 lease 到期而接管。異常寫入當輪不重試、不重新 GET ETag 後重寫。
+2. `conflict` 或 `blocked`：記錄該狀態與原因，**不得計入收斂**。503 的保留 owner、結果不明與 stuck owner 不因 lease 一到期就接管；只有 D2 自動解鎖（lease 加 GRACE 15 分鐘、伺服器時間、24 小時最多 1 次，見 [calendar-sync-failure.md](calendar-sync-failure.md)）會釋放 owner。異常寫入當輪不重試、不重新 GET ETag 後重寫。
 3. 一旦發現非合成資料、目標不符、未授權操作、資料損毀或無法確認效果，立即停止；保留證據，依另行核准的 runbook 處置，不自行清除 owner 或資料。
 
 每個成功 link 的 expectedDigest 與 observedDigest 應由操作者分別對 Firestore 合成期望與 provider 觀察，以相同順序、相同 UTF-8 JSON 序列化下列欄位後計算 SHA-256：`id`、`linkId`、`status`、`title`、`startsAt`、`endsAt`；時間先換成 UTC ISO 字串。對每次操作分別統計完整分頁中有效事件數。這是摘要比對，不取代原始來源、ownership、If-Match 及獨立證據檢查。

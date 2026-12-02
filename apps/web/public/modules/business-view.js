@@ -324,7 +324,7 @@ function manualIdField(label, control, example = ID_EXAMPLE, hint = ID_HINT) {
 }
 
 const holdLabel = (p) =>
-  p.legalHold ? 'legal hold：已設定' : 'legal hold：未設定';
+  p.legalHold ? '法律保全：已設定' : '法律保全：未設定';
 
 function patientCard(patient, lines, label, onPick) {
   const item = element('article', 'event-panel');
@@ -435,6 +435,7 @@ export function createBusinessWriteRunner({
     writeLock.controller = controller;
     control.disabled = true;
     setStatus(reauthenticate ? '正在重新登入…' : '正在送出…');
+    let settled = false;
     try {
       // This is deliberately the first asynchronous operation. The request
       // event reaches Firebase synchronously from the user's submit gesture.
@@ -451,14 +452,20 @@ export function createBusinessWriteRunner({
       if (!isViewActive() || controller.signal.aborted) return false;
       clearKey(action, payload);
       setStatus(responseLabel(result), 'success');
+      settled = true;
       if (refresh) await loadPendingDeletion();
       return result;
     } catch (error) {
-      if (!controller.signal.aborted) setStatus(describeError(error), 'error');
+      if (!controller.signal.aborted) {
+        setStatus(describeError(error), 'error');
+        settled = true;
+      }
       return false;
     } finally {
       if (writeLock.controller === controller) writeLock.controller = undefined;
       control.disabled = false;
+      // 中途取消（例如關掉重新登入）時，「正在送出…」不可一直留著（F-1201-15）。
+      if (!settled) setStatus('');
     }
   };
 }
@@ -575,7 +582,7 @@ export function initializeBusinessView({
     element(
       'p',
       'section-description',
-      '僅顯示合計與不透明識別碼；稽核、權限與資料保存由伺服器執行。'
+      '只顯示合計與患者代碼，不顯示病歷內容；稽核、權限與資料保存由伺服器執行。'
     )
   );
   const monthPanel = element('article', 'event-panel');
@@ -628,7 +635,7 @@ export function initializeBusinessView({
     element(
       'p',
       'section-description',
-      '清單不含姓名。未永久刪除的封存資料，管理者皆可復原，不限 30 天；系統不會自動永久刪除。手動封存與永久刪除須重新登入，有 legal hold 時不能永久刪除。'
+      '清單不含姓名。未永久刪除的封存資料，管理者皆可復原，不限 30 天；系統不會自動永久刪除。手動封存與永久刪除須重新登入，設定法律保全時不能永久刪除。'
     )
   );
   const retentionForms = element('div', 'card-list');
@@ -858,9 +865,9 @@ export function initializeBusinessView({
     card.querySelector('[data-export-status]').textContent =
       EXPORT_STATUS_LABELS[job.status] ?? '狀態需人工確認';
     card.querySelector('[data-export-summary]').textContent =
-      `${job.from} 至 ${job.to} · ${job.rowCount} 列 · 剩餘 ${job.downloadsRemaining} 次下載 · ${job.byteLength} bytes · 下載期限 ${dateLabel(job.downloadExpiresAt)} · 清除期限 ${dateLabel(job.purgeAt)}`;
+      `${job.from} 至 ${job.to} · ${job.rowCount} 列 · 剩餘 ${job.downloadsRemaining} 次下載 · 約 ${Math.max(1, Math.round(job.byteLength / 1024))} KB · 下載期限 ${dateLabel(job.downloadExpiresAt)} · 清除期限 ${dateLabel(job.purgeAt)}`;
     card.querySelector('[data-export-hash]').textContent =
-      `SHA-256：${job.sha256}`;
+      `檔案驗證碼：${job.sha256}`;
     const download = card.querySelector('[data-export-download]');
     download.hidden = job.status !== 'ready' || job.downloadsRemaining === 0;
     const revoke = card.querySelector('[data-export-revoke]');
@@ -1023,6 +1030,10 @@ export function initializeBusinessView({
       field.value = patient.patientId;
     selectedLine.textContent = `已選：${patient.label ?? patient.patientId}`;
   };
+  // 手動改了代碼，「已選」就不再是那一位（F-1201-15）。
+  const manualEdit = () => {
+    selectedLine.textContent = '已改用手動輸入的代碼。';
+  };
   searchForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     const q = searchQuery.value.trim();
@@ -1060,10 +1071,7 @@ export function initializeBusinessView({
     'button button-primary',
     'submit'
   );
-  archiveForm.append(
-    manualIdField('患者不透明識別碼', archiveId),
-    archiveSubmit
-  );
+  archiveForm.append(manualIdField('患者代碼', archiveId), archiveSubmit);
   archiveForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (
@@ -1091,10 +1099,7 @@ export function initializeBusinessView({
     'button button-secondary',
     'submit'
   );
-  restoreForm.append(
-    manualIdField('患者不透明識別碼', restoreId),
-    restoreSubmit
-  );
+  restoreForm.append(manualIdField('患者代碼', restoreId), restoreSubmit);
   restoreForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (
@@ -1115,18 +1120,18 @@ export function initializeBusinessView({
   const hold = document.createElement('select');
   hold.name = 'hold';
   hold.append(
-    Object.assign(element('option', '', '設定 legal hold'), { value: 'true' }),
-    Object.assign(element('option', '', '解除 legal hold'), { value: 'false' })
+    Object.assign(element('option', '', '設定法律保全'), { value: 'true' }),
+    Object.assign(element('option', '', '解除法律保全'), { value: 'false' })
   );
   const holdReason = reasonSelect('reasonCode');
   const holdSubmit = button(
-    '更新 legal hold',
+    '更新法律保全',
     'button button-secondary',
     'submit'
   );
   holdForm.append(
-    manualIdField('患者不透明識別碼', holdId),
-    makeField('legal hold', hold),
+    manualIdField('患者代碼', holdId),
+    makeField('法律保全', hold),
     makeField('原因代碼', holdReason),
     holdSubmit
   );
@@ -1144,7 +1149,7 @@ export function initializeBusinessView({
       {
         refresh: true,
         responseLabel: (result) =>
-          result.legalHold ? 'legal hold 已設定。' : 'legal hold 已解除。'
+          result.legalHold ? '法律保全已設定。' : '法律保全已解除。'
       }
     );
   });
@@ -1152,6 +1157,8 @@ export function initializeBusinessView({
   const deleteForm = document.createElement('form');
   deleteForm.className = 'filter-bar';
   const deleteId = patientField('patientId');
+  for (const field of [archiveId, restoreId, holdId, deleteId])
+    field.addEventListener('input', manualEdit);
   const deleteReason = reasonSelect('reasonCode');
   const confirmationLabel = element('label');
   const confirmation = input('checkbox', 'confirmed');
@@ -1166,7 +1173,7 @@ export function initializeBusinessView({
     'submit'
   );
   deleteForm.append(
-    manualIdField('患者不透明識別碼', deleteId),
+    manualIdField('患者代碼', deleteId),
     makeField('原因代碼', deleteReason),
     confirmationLabel,
     deleteSubmit
@@ -1425,7 +1432,7 @@ export function initializeBusinessView({
       ];
       if (receipt.evidenceRef) details.push(`證據 ${receipt.evidenceRef}`);
       if (receipt.exportId) details.push(`匯出 ${receipt.exportId}`);
-      if (receipt.sha256) details.push(`SHA-256 ${receipt.sha256}`);
+      if (receipt.sha256) details.push(`檔案驗證碼 ${receipt.sha256}`);
       item.textContent = details.join(' · ');
       receipts.append(item);
     }

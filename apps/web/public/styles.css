@@ -416,9 +416,6 @@
 * {
   box-sizing: border-box;
 }
-html {
-  scroll-behavior: smooth;
-}
 body {
   background: var(--canvas);
   margin: 0;
@@ -456,7 +453,6 @@ textarea:focus-visible {
   text-decoration: none;
   top: 0;
   transform: translateY(-130%);
-  transition: transform var(--motion-fast) var(--ease-standard);
   z-index: 10;
 }
 .skip-link:focus-visible {
@@ -550,14 +546,10 @@ textarea:focus-visible {
   /* 44px：WCAG 2.2 的下限是 24px，此處採用通用觸控目標建議值。 */
   min-height: 2.75rem;
   padding: var(--space-xs) var(--space-sm);
+  /* 只做顏色回饋（primary／tertiary 換底色、secondary 換框色），不位移。 */
   transition:
     background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-standard);
-}
-.button:not(:disabled):hover {
-  transform: translateY(-1px);
+    border-color var(--motion-fast) var(--ease-standard);
 }
 .button-primary {
   background: var(--accent-solid);
@@ -1335,7 +1327,6 @@ textarea {
 .service-choice:hover {
   background: var(--surface-tint);
   border-color: var(--forest);
-  transform: translateY(-2px);
 }
 .service-icon {
   align-items: center;
@@ -1639,9 +1630,7 @@ textarea {
   border-radius: var(--radius-xl);
   box-shadow: var(--elevation-3);
   color: var(--ink);
-  max-height: calc(100vh - var(--space-2xl));
   max-width: 42rem;
-  overflow-y: auto;
   padding: var(--space-lg);
   width: calc(100% - var(--space-xl));
 }
@@ -2714,6 +2703,23 @@ label.has-error input {
   padding: var(--space-lg);
   width: calc(100vw - 2.5rem);
 }
+/* 共用對話框規則（workbench-A8、booking-A6、calendar-review-A5）：開著時頁面不跟著捲，
+   捲動留在框內；高度用 svh，網址列展開時也放得下（MB-02）。手機上靠上，鍵盤升起時
+   欄位仍捲得到上半部（booking-A11）。 */
+html:has(dialog[open]) {
+  overflow: hidden;
+}
+dialog {
+  max-height: calc(100vh - var(--space-2xl));
+  max-height: calc(100svh - var(--space-2xl));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+@media (max-width: 48rem) {
+  dialog[open] {
+    margin-top: var(--space-lg);
+  }
+}
 /* 彈窗進場：淡入＋非常小幅的上移。
    它要解釋的是「這是一層疊在畫面上的東西，等你回答」——所以有位移（空間類，
    用 base），但幅度刻意小（4px）。確認彈窗常常帶著破壞性動作，不該讓它彈跳、
@@ -2768,10 +2774,21 @@ label.has-error input {
   padding: var(--space-2xs) var(--space-xs);
   width: 100%;
 }
+/* 放大文字時按鈕換列，不擠成一字一行（#2）。 */
 .confirm-dialog-actions {
   display: flex;
+  flex-wrap: wrap;
   gap: var(--space-xs);
   justify-content: flex-end;
+}
+.confirm-dialog-actions .button {
+  white-space: nowrap;
+}
+@media (max-width: 30rem) {
+  .confirm-dialog {
+    padding: var(--space-sm);
+    width: calc(100vw - var(--space-sm));
+  }
 }
 .confirm-dialog .button-danger {
   background: var(--danger-solid);
@@ -2780,9 +2797,6 @@ label.has-error input {
 
 /* 尊重使用者的減少動態偏好（WCAG 2.3.3）。 */
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
   * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

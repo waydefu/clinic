@@ -595,8 +595,11 @@ async function prepareCalendarOpenedException(page: Page): Promise<void> {
   await expect(calendar.locator('thead th')).toHaveCount(4);
   await expect(calendar.locator('.wv-extra-open')).toContainText('加開');
   await expect(calendar.locator('.wv-extra-open')).toContainText('09:00–12:00');
-  await expect(calendar).toContainText(expected.openedDate.slice(5));
-  await expect(calendar).not.toContainText(expected.closedDate.slice(5));
+  // 表頭日期寫成「7月27日」，與清單同一種寫法（E2b #3、ART-T8）。
+  const monthDay = (date: string) =>
+    `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
+  await expect(calendar).toContainText(monthDay(expected.openedDate));
+  await expect(calendar).not.toContainText(monthDay(expected.closedDate));
 }
 
 async function prepareFollowUpWithCase(page: Page): Promise<void> {
@@ -884,8 +887,8 @@ async function captureScenario(
     });
     // 把游標移開，否則 `scenario.prepare` 最後一次點擊的位置會留下 `:hover`，
     // 而 hover 是有畫面的：`.button-primary:hover` 換成 `--accent-solid-strong`
-    // 並 `translateY(-1px)`。2026-08-07 重拍時實際踩到——工作臺手機版的「到診」
-    // 按鈕被拍成 `#0f4537`（hover）而不是 `#155c48`（預設），12457 個像素的差異
+    // （2026-12-03 M 起不再 `translateY(-1px)`，只換顏色）。2026-08-07 重拍時
+    // 實際踩到——工作臺手機版的「到診」按鈕被拍成 `#0f4537`（hover）而不是 `#155c48`（預設），12457 個像素的差異
     // 看起來像是有人改了顏色 token，其實只是游標停在那裡。
     //
     // 基線是 approval artifact，把可控的非決定性留在裡面，之後每一次 diff 都要

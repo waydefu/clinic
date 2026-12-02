@@ -499,7 +499,10 @@ function loginView() {
 }
 
 /** 讀取失敗（不是 401）時保留登入狀態，就地說明並提供重新讀取。 */
-function showLoadError(error) {
+function showLoadError(
+  error,
+  { lead = '目前無法讀取日曆資料。', retry = renderApplication } = {}
+) {
   root.innerHTML = assertRenderable(`
     <main class="cp-login" aria-labelledby="cp-load-heading">
       <section class="cp-login-card">
@@ -509,13 +512,13 @@ function showLoadError(error) {
       </section>
     </main>`);
   root.querySelector('[data-load-error]').textContent =
-    `目前無法讀取日曆資料。${error?.code === 'NETWORK_ERROR' ? NETWORK_ERROR_MESSAGE : '請稍後按「重新讀取」；若持續發生請通知管理者。'}`;
+    `${lead}${error?.code === 'NETWORK_ERROR' ? NETWORK_ERROR_MESSAGE : '請稍後按「重新讀取」；若持續發生請通知管理者。'}`;
   const button = root.querySelector('[data-reload]');
   button.addEventListener('click', async () => {
     const release = lockButton(button, '正在讀取…');
     if (release === undefined) return;
     try {
-      await renderApplication();
+      await retry();
     } catch (next) {
       // 與開機一致：401、403 與來歷不明的錯誤回到登入流程。
       if (!isRecoverableLoadError(next)) {
@@ -573,7 +576,7 @@ function sourceItem(source) {
   );
   item.querySelector('strong').textContent = source.displayName;
   item.querySelector('p').textContent = source.active
-    ? `目前來源・版本 ${source.version}`
+    ? '目前使用中的來源'
     : source.previous
       ? '上一個來源・可驗證後回滾'
       : '備用來源';

@@ -13,6 +13,7 @@
 // 邏輯搶同一個 hidden 屬性（櫃台帳號切過去會被導回營運首頁）。
 
 import { resolveScopedWorkbenchPanel } from './workbench-scope-policy.js';
+import { scrollBehavior, scrollToElement } from './scroll-motion.js';
 
 const DEFAULT_PANEL = 'overview';
 const ADMIN_PANEL_IDS = new Set([
@@ -53,7 +54,7 @@ function resolvePanelId() {
 
 export function applyWorkspacePanel({
   scroll = false,
-  behavior = 'smooth'
+  behavior = scrollBehavior()
 } = {}) {
   const activeId = resolvePanelId();
   for (const panel of panels())
@@ -77,7 +78,12 @@ export function applyWorkspacePanel({
   if (scroll && heading !== null) {
     heading.setAttribute('tabindex', '-1');
     heading.focus({ preventScroll: true });
-    activePanel.scrollIntoView({ behavior, block: 'start' });
+    scrollToElement(
+      activePanel,
+      'start',
+      document.getElementById('status'),
+      behavior
+    );
   }
   return activeId;
 }
@@ -213,7 +219,7 @@ export async function bootStaffWorkbench(workbench) {
     if (workbench.getState().session.authenticated === true && !accessDenied)
       workbench.message(
         workbench.isApi?.() === true
-          ? '預約依測試服務。'
+          ? '已載入診所測試伺服器的預約資料。'
           : '資料只存此瀏覽器。',
         'success'
       );

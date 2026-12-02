@@ -10,8 +10,14 @@
   - C-05 的資料記錄部分（「員工代建、已口頭告知」的契約、domain 與稽核欄位）；前端的告知提醒已由 #644 合併，不在延後範圍；
   - OR-22（同一手機號碼視為同一人）。
   - **取代**：本項取代 `PHASE1-BOOKING-ASSISTANT-2026-12-01`「排程」中「P1，目標 12/10 前在 C1 驗收」、`PHASE1-CALENDAR-DELIVERY-2026-12-01`「手建事件由系統接手原格」的 12/10 前排程、`PHASE1-DECISIONS-2026-12-01` C-05 資料記錄的第一期排程，以及 `APPROVAL-RC-2026-11-14` 中 OR-22 的第一期排程。這些條目的規則內容不變，只是不再排在 12/10 前。過渡做法沿用 `PHASE1-BOOKING-ASSISTANT-2026-12-01`：小編把約診資料傳給櫃台，由櫃台建立。
-- **D2 同步鎖寫入失敗後自動解鎖**：核准方向，**實作前提全部成立才生效**。
+- **D2 同步鎖寫入失敗後自動解鎖**：核准方向，**實作前提全部成立才生效**。前提已由 D2 的 PR #669 全部實作，**#669 合併起生效**；部署仍逐窗核准（D8）。
   - **取代**：`2026-11-06：合成日曆 reconciler 正本與刪除邊界` 中「正本和 stuck owner 的既有保護不變」與「blocked（包括 503 保留 owner 與 stuck owner）不計收斂，不能用 lease 過期接管」。在 D2 的 PR 合併前，上述舊規定照常適用。
+  - 實作對照（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts` 的 `acquire`／`recoverStuckLease`）：
+    - 伺服器時間＝Firestore 交易讀取的 `readTime`；取鎖時把它寫成 `workerLeaseAcquiredAt`，worker 本機時鐘不參與解鎖判斷；
+    - `workerLeaseAcquiredAt`＋4 分鐘 lease＋15 分鐘 GRACE，且 `workerLeaseExpiresAt`＋15 分鐘都已過，才在下一次取鎖時解鎖；該次不接手，由下一個取鎖者接手；
+    - 標記存在 `calendar_pilot_lease_recovery/active` 的 `lastAutoUnlockAt`。熔斷是從 `lastAutoUnlockAt` 起算 24 小時的暫停：期間再遇到卡住的 owner，只寫 `health: degraded`、`lastErrorCode: worker_lease_auto_unlock_limited` 告警，交人工；滿 24 小時仍無人處理，下一次取鎖會再自動解鎖一次（照前提「24 小時內最多 1 次」的字面）。標記讀不懂時一直不解鎖，直到人工修正；
+    - 解鎖時同一交易清 owner、寫 `health: degraded`／`lastErrorCode: worker_lease_auto_unlocked`、寫標記，並以 `create` 寫入一筆 `calendar_worker_lease_auto_unlocked` 稽核紀錄（ID 由舊 owner 與取鎖時間推導，已存在就整筆交易失敗）；
+    - owner、`workerLeaseAcquiredAt`、`workerLeaseExpiresAt`、讀取時間任一為 null、缺漏或格式錯誤就不解鎖。本版之前取得、沒有 `workerLeaseAcquiredAt` 的 lease 也不解鎖。
   - 前提：
     - 以伺服器時間判斷，不採信客戶端時間；
     - GRACE 至少 15 分鐘；
@@ -31,7 +37,7 @@
 - **D11 P3**：延到 12/10 後。
 - **D12 預約頁膠囊按鈕**：列為患者端變體。
 - **D13 實機驗收**：負責人以自己的手機回答 6 個實機是非題。
-- Status: approved（D2：方向核准，前提成立前不生效）
+- Status: approved（D2：前提已實作，#669 合併起生效）
 
 ## PHASE1-DELIVERY-2026-12-02：交接完成日 12/10、窗口就緒即開
 
@@ -57,6 +63,37 @@
 - **月報維護費**：維護起算前的月份，以及起算日落在月中的月份，維護費顯示為空、交人工確認，不按比例計算。
 - Status: approved（實作隨 H 的 PR）
 
+## PERF-E2B-BUDGET-2026-12-03：E2b 後重評 /index.html script／total 與 /patient.html stylesheet
+
+決策人：負責人（2026-12-02 原話：「幾kb是可放的吧，要不重新評估效能預算」）；數字由 E2b 依實測提出，主代理工作單同意「幾 KB 等級可以重評」。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
+
+- **原因**：E2b（工作臺確認框、選單、對話框與文案；`PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D9、D10 與 `VISIT-TRANSITION-TIMING-2026-12-02` 的畫面端）加進首屏閉包的是確認句與標題、選單收合、到診與未到的停用與說明、對話框與表單的頁內中文驗證、放大文字與觸控尺寸的修正、白話文案。確認框維持靜態載入：改成延後載入只省約 1,014 B、仍超出，且會讓第一次開框變成非同步，動到 E1 連按防護的時序。
+- **動態載入的部分照實計入**：到診／未到的判斷（`vendor/domain/appointment-visit-timing.js`，gzip 517 B；它引用的 `booking-horizon.js` 等已在首屏閉包）在登入後第一次畫清單時以動態 `import()` 載入，未登入不下載。`check:perf` 只量靜態閉包、看不到這 517 B，所以直接加進 script 與 total 的上限，不宣稱它在預算外。
+- **實測（gzip，E1 合併後的 main 加上 E2b 第二輪）**：
+  - `/index.html` 靜態 script 70,258 B，加上 517 B＝70,775 B（原上限 67 KiB＝68,608 B）；靜態 total 99,989 B，加上 517 B＝100,506 B（原上限 96 KiB＝98,304 B）。
+  - `/patient.html` stylesheet 12,321 B（原上限 12 KiB＝12,288 B，超 33 B）：共用對話框規則在 `styles.css`，患者頁查詢框與工作臺確認框一起用。`/patient.html` total 80,484 B 仍在 78.6 KiB（80,486 B）內，不調整。
+- **第四輪實測（同日，盲測第三輪的修正：清單日期與短值不拆行、回診欄位容器、錯誤說明的 ⚠ 改為 aria-hidden 標記、WebKit 下拉文字不撐出橫捲、手機處置鍵撐滿整列）**：`/index.html` 靜態 script 70,602 B＋517 B＝71,119 B，仍在 69.5 KiB（71,168 B）內；靜態 total 100,461 B＋517 B＝100,978 B，超過 98.5 KiB（100,864 B）114 B。新增規則放在只有工作臺載入的 `workbench.css`，`/patient.html` 不變（stylesheet 12,319 B、total 80,479 B）。
+- **第五輪實測（同日，程式複核的修正：WebKit／iPhone Safari 的 `focus()` 不理會 `scroll-padding-top`，手機上聚焦時自己讓開黏住的結果訊息；篩選列最多兩欄；錯誤圖示改用修飾 class）**：`/index.html` 靜態 script 70,844 B＋517 B＝71,361 B，超過 69.5 KiB（71,168 B）193 B；靜態 total 100,709 B＋517 B＝101,226 B，超過 98.7 KiB（101,068 B）158 B。`/patient.html` 不變（stylesheet 12,319 B、total 80,480 B）。
+- **第六輪實測（同日，CI 失敗的修正：訊息與清單的日期把「年」切成一段、在 `<wbr>` 換行，320 寬放大文字與 1280 寬清單才不撐出橫捲；≤30rem 頂列改回橫向）**：`/index.html` 靜態 script 70,915 B＋517 B＝71,432 B，超過 69.7 KiB（71,372 B）60 B；靜態 total 100,783 B＋517 B＝101,300 B，超過 98.9 KiB（101,273 B）27 B。`/patient.html` 不變（stylesheet 12,319 B、total 80,480 B）。
+- **新數字**：`/index.html` script 67 → 69.8 KiB、total 96 → 99.0 KiB（第二輪定 69.5／98.5，第四輪 total 改 98.7，第五輪 69.7／98.9，第六輪照上列實測取放得下的最小值 69.8／99.0）；`/patient.html` stylesheet 12 → 12.1 KiB。
+- **不變**：其他分項（document、image、font）、請求數、timings、module depth，以及兩個延後載入桶的上限。
+- 往後再放寬，需另立一條帶日期的條目。
+- Status: approved（數字隨 E2b 的 PR）
+
+## PERF-M-MOTION-BUDGET-2026-12-03：M 動效一致後重評 /index.html script／total
+
+決策人：負責人（2026-12-02 原話：「幾kb是可放的吧，要不重新評估效能預算」）；數字由 M 依實測提出，主代理工作單同意「真的放不下就照實測調整上限，517 B 照樣要算進去，並另立一筆有日期的新條目」。未另提供 approval ID，不另造。本條不改 `PERF-E2B-BUDGET-2026-12-03`，不授權部署、雲端操作或真實資料。
+
+- **原因**：M（`PHASE1-FIX-PLAN-DECISIONS-2026-12-02` 第 3 波；workbench-2／15／16／17、WS-5、N6、web-workbench-4-4）新增共用捲動模組 `modules/scroll-motion.js`：減少動態時不平滑捲動、捲動與聚焦都讓開黏住的結果訊息（桌機沒有 `scroll-padding-top`；WebKit 的 `focus()` 不理會它）。它取代 `admin-bootstrap.js` 7 處與 `workspace-tabs.js` 2 處寫死的平滑捲動，併入 E2b 的聚焦讓開；患者頁之後由 E3 接上同一個模組，所以獨立成檔，不放進工作臺專屬的檔案。
+- **實測（gzip，E2b 合併後的 main 加上 M）**：
+  - `/index.html` 靜態 script 71,370 B，加上 `PERF-E2B-BUDGET-2026-12-03` 的動態載入 517 B＝71,887 B，超過 69.8 KiB（71,475 B）412 B；靜態 total 101,179 B＋517 B＝101,696 B，超過 99.0 KiB（101,376 B）320 B。新模組單檔 557 B（gate 用的 `gzipSync`；esbuild 的 keepNames 包裝佔一部分），modulepreload 讓 document 多 21 B；樣式表拿掉全域平滑捲動、按鈕與週事件的 hover 上浮與多餘 transition，stylesheet 少 80 B。
+  - `/patient.html` stylesheet 12,266 B、total 80,428 B，都比 E2b 後少 53／52 B，不調整。
+  - 審查後修正（同一支 PR）：聚焦讓開在目標仍在視窗上方時不插手，script 多 6 B，超過第一次訂的 70.2 KiB（71,884 B）3 B。
+- **新數字**：`/index.html` script 69.8 → 70.3 KiB、total 99.0 → 99.4 KiB（照上列實測取放得下的最小值）。
+- **不變**：其他分項（document、stylesheet、image、font）、請求數（script 36／40、total 41／46）、timings、module depth、`/patient.html` 與其他頁面，以及兩個延後載入桶的上限。
+- 往後再放寬，需另立一條帶日期的條目。
+- Status: approved（數字隨 M 的 PR）
+
 ## PERF-DEFERRED-BUDGET-2026-12-02：延後載入預算拆成日曆 session 與商務分頁兩桶
 
 決策人：負責人（2026-12-02）。原話：「幾kb是可放的吧，要不重新評估效能預算」、「毫秒完全沒差」。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
@@ -68,6 +105,25 @@
 - **推導（實測）**：main 上日曆桶 57,530 B、商務桶 12,071 B。C（#659）縮減後日曆桶約 59.1 KB（main 加約 1.58 KB）；再加第 4 波 CAL-UI-2 預留的 4 KiB，日曆桶約 63.2 KB，距 66 KiB 剩約 4.3 KB；商務桶距 14 KiB 剩約 2.2 KB。餘裕仍遠小於誤打包一個 SDK 子套件的量，所以仍擋得住誤打包。上限寫在腳本常數，json 只能更嚴，雙鑰匙設計不變。
 - **不變**：首屏 `/index.html` 的各項數字（document／script／stylesheet／image／total、counts、timings），以及 `/booking`、`/patient.html` 與所有其他頁面的預算。2026-09-30 計畫與 2026-10-01 審查為帶日期的歷史紀錄，不改。
 - 往後再放寬，需另立一條帶日期的條目。
+
+## PHASE1-ART-STANDARD-2026-12-02：美術與版面標準重訂、舊美術技能刪除、手機版細項
+
+決策人：負責人（2026-12-02）。原話見 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D7、D9、D10、D12 的「全照建議開工」；未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。
+
+- **要求**：重新審查第一期三個介面（預約頁、工作臺、日曆審核）的美術與版面，手機優先；不沿用既有的美術標準與技能；同時訂官網的標準（只訂標準，官網由廠商維護，這一輪不審查）。
+- **新標準**：`docs/design/art-layout-standard.md`（三個介面）與 `docs/design/official-site-standard.md`（官網）。每條準則各自判定並附量測或截圖，不打總分。規則書 R-1～R-26 不變。技能為 `ui-art`。
+- **D7（細項）**：預約頁在手機上，第 2、3 步顯示精簡的「第 2 步，共 3 步」（取代只在桌機顯示的步驟列；規則書 R-21）。
+- **D9（細項）**：「到診」維持每筆確認框；確認句要寫出患者與時段。
+- **D10（細項）**：回診表單不預選，不再預設「需要回診」。
+- **D12（細項）**：預約頁按鈕保留膠囊外形，登記為患者端的變體。
+  - 工作臺維持方角（ART-K1 依受眾分開判）不在負責人逐項核准內，依 `art-layout-standard` 裁決採用，隨本 PR 生效。
+- **768 寬算窄版**：依已核准的修補規劃 v3.1（SK 工作包）；負責人 2026-12-02 回「全照建議開工」核准整份規劃，非逐項核准。「單欄、不拉滿」的細節出自標準 LAY-B3。
+- **刪除**：`.claude/skills/ui-design`、`ui-score`、`site-audit` 與 `.agents/skills` 的鏡像、`docs/design/site-audit-rubric.md`、`scripts/design-score/`、`scripts/site-audit/page-snapshot.mjs`。可學的內容已併入新標準；素材權利程序（`sources-and-rights`）搬到 `ui-content`；手機節流載入量測留為 `scripts/lab-vitals.mjs`。
+- **取代**：`PHASE1-GOVERNANCE-2026-12-01` 的「site-audit 技能」一項（原寫評分標準移到 Superseded、預約頁評分改由 ui-score 與 ui-check 涵蓋）。評分標準直接刪除，不歸檔；三個介面的美術與版面改由新標準與 `ui-art` 涵蓋。
+- **過期事實**：2026-10-12 條目所寫「評分工具在 `scripts/design-score/`」不再成立；2026-10-08 交接文件裡的「國際設計競賽等級」低標不再適用。
+- **出處記錄**：已刪除的 `ui-design` 技能曾改寫 MIT 授權的 oil-ui v0.15.4（2026-10-05 檢視）；新標準為重新撰寫，沒有沿用其文字。
+- **不變**：官網凍結檢查與原始碼維持現狀（12/10 驗收後另立條目）；本 repo 不改官網；官網標準經由廠商驗收落地。
+- Status: approved（D7、D9、D10、D12 為負責人 2026-12-02 逐項核准；768 寬依已核准的修補規劃 v3.1；標準本身與刪除範圍依標準裁決，隨本 PR 經 repo 審查採用）
 
 ## 2026-11-23 RC 剩餘項目負責人決定（B-35／B-25／B-20／RC-04）
 
@@ -257,15 +313,16 @@ trusted-html 對導向語法預設拒絕；拒絕 meta refresh、base、form／f
   等於 pilot 設定的 worker service account。任一條不足就視為 ownership 不明。
 - 獨立 reconciler 必須使用 `pageToken` 分頁掃描整個 pilot 日曆，對照 Firestore 全部
   `linkId`，並另外處理 `needs_reconcile` 的 failed job。每輪限制筆數與時間；未完成
-  整輪掃描時不算收斂證據。正本和 stuck owner 的既有保護不變。
+  整輪掃描時不算收斂證據。正本和 stuck owner 的既有保護不變（本句已由 D2 取代，見下方 2026-12-02 註記）。
 - 既有 `calendar_sync` tick 完成原工作後執行一個 slice，不使用 process-local timer；
   排程仍維持 PAUSED。cursor 與本輪起始時間在 pilot 文件以 lease/CAS 保存；24 小時
   到期、失效 pageToken 或中斷中的 cursor 重新掃描，原輪不計收斂。
 - 有界 T 的定義為「排程間隔 × 掃完一輪所需的 slice 數上限」；須先證明資料量、
   分頁及每個 slice 的進度上限，且排程可用與 provider 有回應，才可宣稱該 T。
-  blocked（包括 503 保留 owner 與 stuck owner）不計收斂，不能用 lease 過期接管。
+  blocked（包括 503 保留 owner 與 stuck owner）不計收斂，不能用 lease 過期接管（本句已由 D2 取代，見下方 2026-12-02 註記）。
 
 - 2026-12-01：入向排程「維持 PAUSED」已由 `PHASE1-CALENDAR-DELIVERY-2026-12-01` 取代（第一期改每 5 分鐘輪詢）；同條「手建事件由系統接手原格」為本條刪除邊界的有限放寬。
+- 2026-12-02：「正本和 stuck owner 的既有保護不變」與「blocked（包括 503 保留 owner 與 stuck owner）不計收斂，不能用 lease 過期接管」已由 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D2 取代，#669 合併起生效：stuck owner 在 lease 加 GRACE 15 分鐘後（以伺服器時間判斷）可自動解鎖，同一把鎖 24 小時內最多 1 次。本條其餘規定不變，包括正本判定與「只刪可證明由我方建立且非正本的事件」的刪除邊界。
 
 ## 2026-11-04 官網按鈕改淺綠框白底
 

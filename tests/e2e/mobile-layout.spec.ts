@@ -141,9 +141,13 @@ test.describe('工作臺手機版版面', () => {
           return { y: box.y, width: box.width };
         })
       );
+    // 處置鍵一個一列、同寬：「更多處置」就地展開，和修改備註並排的話展開時會換列
+    // 跳動，所以開關自己佔一整列（E2b 第三輪 #4）。
     expect(actionBoxes).toHaveLength(3);
-    expect(actionBoxes[0].width).toBeGreaterThan(actionBoxes[1].width * 1.8);
-    expect(Math.abs(actionBoxes[1].y - actionBoxes[2].y)).toBeLessThan(2);
+    for (const box of actionBoxes.slice(1))
+      expect(Math.abs(box.width - actionBoxes[0].width)).toBeLessThan(2);
+    expect(actionBoxes[1].y).toBeGreaterThan(actionBoxes[0].y);
+    expect(actionBoxes[2].y).toBeGreaterThan(actionBoxes[1].y);
 
     await page.locator('.row-select').first().check();
     await expect(page.locator('#appointment-batch-bar')).toBeVisible();
@@ -339,11 +343,24 @@ test.describe('手機 sticky #status 不蓋住焦點與下一個可點目標', (
         const sticky =
           getComputedStyle(document.querySelector('#status')!).position ===
           'sticky';
+        // 退到第一個控制項之前焦點會落在 <body>，那是離開頁面，不是被遮住。
+        // 「被遮住」是 #status 畫在焦點元素上面：取兩者重疊區的中心點，看最上層是不是
+        // #status。只比矩形會把疊在它上面的元素（例如 fixed、z-index 較高的「跳至主要
+        // 內容」）也算成被遮住；焦點繞過頁尾回到它時頁面仍停在底部，#status 正黏在頂端。
+        const top = Math.max(r.top, status.top);
+        const bottom = Math.min(r.bottom, status.bottom);
+        const left = Math.max(r.left, status.left);
+        const right = Math.min(r.right, status.right);
+        const hit =
+          bottom > top && right > left
+            ? document.elementFromPoint((left + right) / 2, (top + bottom) / 2)
+            : null;
         const overlaps =
           sticky &&
-          r.bottom > status.top &&
-          r.top < status.bottom &&
-          r.height > 0;
+          el !== document.body &&
+          r.height > 0 &&
+          hit !== null &&
+          document.querySelector('#status')!.contains(hit);
         return {
           overlaps,
           tag: el.tagName + '#' + el.id,
@@ -892,7 +909,7 @@ test.describe('internal-test booking on a phone', () => {
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
 
-  test('opt-in /staff labels INTERNAL TEST and does not overflow', async ({
+  test('opt-in /staff labels 內部測試 and does not overflow', async ({
     page
   }) => {
     await failClosedV1(page, true);
@@ -900,9 +917,7 @@ test.describe('internal-test booking on a phone', () => {
       fresh: true,
       path: '/staff?internalTestBooking=1'
     });
-    await expect(page.locator('#environment-label')).toHaveText(
-      'INTERNAL TEST'
-    );
+    await expect(page.locator('#environment-label')).toHaveText('內部測試');
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
 });

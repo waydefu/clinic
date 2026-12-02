@@ -6,6 +6,7 @@ import {
 } from '@beauessence/domain';
 
 import { isDirectRun } from './direct-run.mjs';
+import { ISOLATED_C1_FIREBASE_AUTH_DOMAIN } from './internal-test-c1-identity.mjs';
 import {
   FORBIDDEN_STAGING_PROJECT,
   isIsolatedC1ProjectId
@@ -14,8 +15,9 @@ import {
 export const FORBIDDEN_STAGING_HOST = `${FORBIDDEN_STAGING_PROJECT}.web.app`;
 
 /**
- * Isolated Hosting preview only: `{project}--{channel}.web.app`.
- * The live channel (`{project}.web.app`) is refused — Safety Floor 8.
+ * Isolated Hosting preview `{project}--{channel}.web.app`, or the one fixed
+ * C1 host the register authorised (2026-11-02). Every other live channel
+ * (`{project}.web.app`) is refused — Safety Floor 8.
  */
 const ISOLATED_PREVIEW_HOST =
   /^beauessence-clinic-stg-[a-z0-9]{1,7}--[a-z0-9-]+\.web\.app$/;
@@ -47,9 +49,11 @@ export function assertInternalTestSmokeTarget(input) {
       'internal-test smoke refuses beauessence-clinic-staging; earlier synthetic-review packets are not reusable.'
     );
   }
+  if (hostname === ISOLATED_C1_FIREBASE_AUTH_DOMAIN && url.port === '')
+    return url;
   if (!ISOLATED_PREVIEW_HOST.test(hostname)) {
     throw new Error(
-      'internal-test smoke requires an isolated preview host `{project}--{channel}.web.app`, not the live channel.'
+      `internal-test smoke requires an isolated preview host \`{project}--{channel}.web.app\` or the fixed C1 host ${ISOLATED_C1_FIREBASE_AUTH_DOMAIN}, not another live channel.`
     );
   }
   const projectId = isolatedProjectIdFromPreviewHost(hostname);
@@ -317,7 +321,7 @@ export async function smokeInternalTestBooking(
 }
 
 export const SMOKE_USAGE =
-  'Usage: pnpm smoke:internal-test-booking -- [--expect-api] https://{isolated-project}--{channel}.web.app\nDefault mode checks the existing fail-closed surface. --expect-api checks that an isolated preview has the API mounted without creating a booking.\nDoes not deploy. Requires a named Safety Floor 8 packet before any Hosting deploy.\n';
+  'Usage: pnpm smoke:internal-test-booking -- [--expect-api] https://{isolated-project}--{channel}.web.app | https://beauessence-clinic-stg-c1a01.web.app\nDefault mode checks the existing fail-closed surface. --expect-api checks that an isolated preview has the API mounted without creating a booking.\nDoes not deploy. Requires a named Safety Floor 8 packet before any Hosting deploy.\n';
 
 export async function runInternalTestBookingSmokeCli({
   argv,
