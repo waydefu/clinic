@@ -84,4 +84,13 @@ describe('phone matrix measurement', () => {
     );
     expect(text).toContain('    text16: 13.12px span「測試資料」');
   });
+
+  it('marks NOT_YET checks, which are asserted to still fail', () => {
+    const text = formatRecords([
+      record({
+        pending: [{ check: 'text16', owner: '#675', since: '2026-12-03' }]
+      })
+    ]);
+    expect(text).toContain('text16!=1 target44=0');
+  });
 });

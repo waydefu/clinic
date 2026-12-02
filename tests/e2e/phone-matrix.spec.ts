@@ -16,6 +16,7 @@ import {
   expectCell,
   measure,
   type Check,
+  type Debt,
   type ProbeRecord,
   type Viewport
 } from './support/phone-matrix';
@@ -33,9 +34,10 @@ import {
 // docs/design/art-layout-standard.md §4.3；每個視窗格一支測試，依任務順序走過
 // 那個介面的狀態，每到一個狀態就量一次（tests/e2e/support/phone-matrix.ts）。
 //
-// 這是**護欄**：只斷言已經在 CI 通過的格。還沒通過的格列在下面的 NOT_YET，
-// 不用 skip：狀態照走、量測照附在結果裡，只是那幾項不斷言。修好的工作包刪掉
-// 對應的那一行，那幾格就變成護欄；不得為了變綠而新增一行。
+// 這是**護欄**：已經在 CI 通過的格斷言「合格」。還沒通過的格列在下面的
+// NOT_YET，是棘輪而不是 skip：那幾格反過來斷言「仍然不合格」。修好的那一刻
+// 測試轉紅，提醒把那一格移出 NOT_YET、改成正式斷言；債務不會悄悄留在清單上。
+// 不得為了變綠而新增一筆。
 
 const ALL = VIEWPORTS.map((viewport) => viewport.name);
 const NARROW = ['M320', 'M390s', 'M390', 'W600', 'LS667'];
@@ -51,14 +53,11 @@ const REVIEW_DATA = [
   'decision-error'
 ];
 
-/** 2026-12-03 第一輪 CI（PR #678）沒通過的格，Chromium 與 WebKit 結果相同。 */
-const NOT_YET: {
-  surface: string;
-  states: string[];
-  check: Check;
-  viewports: string[];
-  why: string;
-}[] = [
+/**
+ * 2026-12-03 第一輪 CI（PR #678）沒通過的格，Chromium 與 WebKit 結果相同。
+ * `owner` 是負責修的工作包，`since` 是登記日期。
+ */
+const NOT_YET: Debt[] = [
   {
     surface: 'booking',
     states: [
@@ -69,40 +68,50 @@ const NOT_YET: {
     ],
     check: 'labels',
     viewports: ['M390s', 'M390'],
-    why: '頁首「查詢／取消預約」在 390 寬折成兩行（39px／字級 16px）；E3'
+    owner: 'E3',
+    since: '2026-12-03',
+    why: '頁首「查詢／取消預約」在 390 寬折成兩行（39px／字級 16px）'
   },
   {
     surface: 'workbench',
     states: ['appointments-longest-name'],
     check: 'overflow',
     viewports: ['M320', 'M390s', 'M390'],
-    why: '30 字姓名撐出水平捲軸（320：185px，390：115px）；W2'
+    owner: 'W2',
+    since: '2026-12-03',
+    why: '30 字姓名撐出水平捲軸（320：185px，390：115px）'
   },
   {
     surface: 'calendar',
     states: REVIEW_DATA,
     check: 'labels',
     viewports: NARROW,
-    why: '「新增忙碌時段」「保留診所的時間」「不採用這筆事件」折成兩行；CAL-UI-2 #675'
+    owner: '#675',
+    since: '2026-12-03',
+    why: '「新增忙碌時段」「保留診所的時間」「不採用這筆事件」折成兩行'
   },
   {
     surface: 'calendar',
     states: ['list-zero', ...REVIEW_DATA],
     check: 'text16',
     viewports: ALL,
-    why: '徽章、欄位標籤、卡片說明 12.48–13.12px；CAL-UI-2 #675'
+    owner: '#675',
+    since: '2026-12-03',
+    why: '徽章、欄位標籤、卡片說明 12.48–13.12px'
   },
   {
     surface: 'calendar',
     states: ['login', 'list-zero', ...REVIEW_DATA, 'load-error'],
     check: 'target44',
     viewports: ALL,
-    why: '按鈕 42px 高；CAL-UI-2 #675'
+    owner: '#675',
+    since: '2026-12-03',
+    why: '按鈕 42px 高'
   }
 ];
 
-const notYet = (surface: string, state: string, check: Check, at: string) =>
-  NOT_YET.some(
+const debtFor = (surface: string, state: string, check: Check, at: string) =>
+  NOT_YET.find(
     (entry) =>
       entry.surface === surface &&
       entry.check === check &&
@@ -140,6 +149,10 @@ async function walk(
     await test.step(`${surface.id}／${state.id}`, async () => {
       await state.enter(page);
       await expect(state.anchor(page)).toBeVisible();
+      const debts = surface.checks.flatMap((check) => {
+        const debt = debtFor(surface.id, state.id, check, viewport.name);
+        return debt === undefined ? [] : [{ ...debt, check }];
+      });
       expectCell(
         {
           surface: surface.id,
@@ -147,8 +160,13 @@ async function walk(
           viewport: viewport.name,
           project,
           checks: surface.checks.filter(
-            (check) => !notYet(surface.id, state.id, check, viewport.name)
+            (check) => !debts.some((debt) => debt.check === check)
           ),
+          pending: debts.map(({ check, owner, since }) => ({
+            check,
+            owner,
+            since
+          })),
           probe: await measure(page, surface.root)
         },
         records

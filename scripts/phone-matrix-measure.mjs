@@ -50,11 +50,19 @@ export function collectProbeRecords(report) {
 
 const FIELDS = ['clipped', 'labels', 'text16', 'target44', 'shape'];
 
-/** 一格一行；有問題的欄位逐項列在下面。斷言的欄位標 *。 */
+/**
+ * 一格一行；有問題的欄位逐項列在下面。斷言合格的欄位標 *，NOT_YET（斷言仍然
+ * 不合格）的欄位標 !。
+ */
 export function formatRecords(records) {
   const lines = [];
   for (const record of records) {
-    const asserted = (field) => (record.checks.includes(field) ? '*' : '');
+    const asserted = (field) =>
+      record.checks.includes(field)
+        ? '*'
+        : (record.pending ?? []).some((debt) => debt.check === field)
+          ? '!'
+          : '';
     const counts = FIELDS.map(
       (field) => `${field}${asserted(field)}=${record.probe[field].length}`
     ).join(' ');

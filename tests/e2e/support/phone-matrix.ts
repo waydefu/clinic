@@ -205,14 +205,33 @@ export async function measure(
   return page.evaluate(probe, rootSelector);
 }
 
+/** 還沒通過的格：哪幾個狀態、哪一項、哪幾個視窗格，誰負責修、哪天登記。 */
+export type Debt = {
+  surface: string;
+  states: string[];
+  check: Check;
+  viewports: string[];
+  owner: 'E3' | 'W2' | '#675';
+  since: string;
+  why: string;
+};
+
 export type ProbeRecord = {
   surface: string;
   state: string;
   viewport: string;
   project: string;
+  /** 斷言合格的項目。 */
   checks: Check[];
+  /** NOT_YET 的項目：斷言仍然不合格（棘輪）。 */
+  pending: { check: Check; owner: string; since: string }[];
   probe: PhoneProbe;
 };
+
+/** 這一項合格：水平捲軸不超過 1px，其餘項目沒有任何發現。 */
+export function passes(probe: PhoneProbe, check: Check): boolean {
+  return check === 'overflow' ? probe.overflow <= 1 : probe[check].length === 0;
+}
 
 /**
  * 斷言一格。用 soft：同一個視窗下一個狀態失敗，不該讓後面的狀態沒有結果。
@@ -228,6 +247,13 @@ export function expectCell(record: ProbeRecord, records: ProbeRecord[]): void {
         .toBeLessThanOrEqual(1);
     else expect.soft(record.probe[check], `${where} ${check}`).toEqual([]);
   }
+  for (const { check, owner, since } of record.pending)
+    expect
+      .soft(
+        passes(record.probe, check),
+        `${where} ${check} 已經合格：請把這一格移出 NOT_YET、改成正式斷言（${owner}，${since} 登記）`
+      )
+      .toBe(false);
 }
 
 export async function attachProbes(
