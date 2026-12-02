@@ -8,6 +8,7 @@ import {
   openDisclosure,
   markVisitArrived,
   seedAppointmentCopies,
+  setWorkbenchTime,
   showAllAppointments,
   switchRole,
   travelPastAppointmentStart
@@ -1284,18 +1285,16 @@ test.describe('E2b 確認框、選單與對話框', () => {
           ).appointments.at(-1).startsAt as string,
         STORAGE_KEY
       );
-      await page.clock.setSystemTime(Date.parse(startsAt) - 2 * 86_400_000);
-      // 換一次篩選讓清單以撥過的時間重畫。
-      await page
-        .locator('#appointment-status-filter')
-        .selectOption('confirmed');
-      await page.locator('#appointment-status-filter').selectOption('all');
+      await setWorkbenchTime(page, Date.parse(startsAt) - 2 * 86_400_000);
       await expect(arrive).toHaveAttribute('aria-disabled', 'true');
-      await arrive.click();
+      // aria-disabled 的按鈕仍可按（按了才看得到原因）；Playwright 預設會等它變成
+      // 可按，所以這一下用 force。
+      await arrive.click({ force: true });
       await expect(page.locator('#status')).toContainText('看診當天才能記到診');
       await expect(dialog).toBeHidden();
 
-      await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
+      await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
+      await expect(arrive).not.toHaveAttribute('aria-disabled');
       await arrive.click();
       await expect(dialog).toBeVisible();
       // D9、workbench-5：標題寫動作，問句寫患者與時段，關閉鍵是「返回」。
@@ -1402,19 +1401,20 @@ test.describe('E2b 確認框、選單與對話框', () => {
     const form = page.locator('#follow-up-list [data-follow-up-form]').first();
     const status = form.locator('select[name="status"]');
     await expect(status).toHaveValue('');
+    const decisions = () =>
+      page.evaluate(
+        (key) =>
+          JSON.parse(window.localStorage.getItem(key) ?? 'null').followUps
+            .length as number,
+        STORAGE_KEY
+      );
+    const before = await decisions();
     await form.locator('button[type="submit"]').click();
     expect(
       await status.evaluate(
         (select) => (select as HTMLSelectElement).validity.valueMissing
       )
     ).toBe(true);
-    expect(
-      await page.evaluate(
-        (key) =>
-          JSON.parse(window.localStorage.getItem(key) ?? 'null').followUps
-            .length,
-        STORAGE_KEY
-      )
-    ).toBe(0);
+    expect(await decisions()).toBe(before);
   });
 });

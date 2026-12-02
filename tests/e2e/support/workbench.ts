@@ -176,8 +176,23 @@ export async function showAllAppointments(page: Page): Promise<void> {
 }
 
 /**
- * 到診只能在預約當天、未到只能在開始之後記（VISIT-TRANSITION-TIMING-2026-12-02）。
- * 合成預約都排在未來，所以先把頁面的時鐘撥到這幾筆裡最晚的開始時間後一分鐘；
+ * 把頁面時鐘撥到 `time`，再換一次狀態篩選、換回原值，讓清單用新的時間重畫。
+ * 到診、未到還沒到時間時是 aria-disabled（VISIT-TRANSITION-TIMING-2026-12-02），
+ * 工作臺每分鐘才重新判斷一次；不重畫的話 Playwright 會一直等那顆按鈕變成可按。
+ */
+export async function setWorkbenchTime(
+  page: Page,
+  time: number
+): Promise<void> {
+  await page.clock.setSystemTime(time);
+  const filter = page.locator('#appointment-status-filter');
+  const current = await filter.inputValue();
+  await filter.selectOption(current === 'all' ? 'active' : 'all');
+  await filter.selectOption(current);
+}
+
+/**
+ * 合成預約都排在未來，到診、未到要先把時鐘撥到這幾筆裡最晚的開始時間後一分鐘；
  * 處置完用 `travelBackToNow` 撥回來，其餘步驟照真實時間走。
  */
 export async function travelPastAppointmentStart(
@@ -202,11 +217,11 @@ export async function travelPastAppointmentStart(
   );
   if (!Number.isFinite(latest))
     throw new Error('找不到這幾筆合成預約的開始時間。');
-  await page.clock.setSystemTime(latest + 60_000);
+  await setWorkbenchTime(page, latest + 60_000);
 }
 
 export async function travelBackToNow(page: Page): Promise<void> {
-  await page.clock.setSystemTime(Date.now());
+  await setWorkbenchTime(page, Date.now());
 }
 
 /** 櫃台把已確認預約記成到診。到診不是完成看診。 */

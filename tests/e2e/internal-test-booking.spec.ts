@@ -10,6 +10,7 @@ import { chooseNationality, fillBirthDate } from './support/patient';
 import {
   login,
   openDisclosure,
+  setWorkbenchTime,
   showAllAppointments
 } from './support/workbench';
 
@@ -1221,7 +1222,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
-    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
+    await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -1280,7 +1281,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_002"]');
     // 未到只能在預約開始後記（VISIT-TRANSITION-TIMING-2026-12-02）。
-    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
+    await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
     await card.locator('.action-menu summary').click();
     await card.locator('[data-appointment-action="no_show"]').click();
     await page.getByRole('button', { name: '標記未到', exact: true }).click();
@@ -1334,7 +1335,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
-    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
+    await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -1393,7 +1394,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
-    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
+    await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -2736,7 +2737,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
-    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
+    await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -2827,7 +2828,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
-    await page.clock.setSystemTime(Date.parse(startsAt) + 60_000);
+    await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
