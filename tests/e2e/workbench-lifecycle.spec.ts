@@ -1244,20 +1244,46 @@ test.describe('E2b 確認框、選單與對話框', () => {
           };
         });
 
+      // 處置鍵各佔一整列、撐滿整格（扣掉內距）；展開前後寬度與位置都不變
+      // （E2b 第三輪 #4、第四輪 #2）。
+      const controlBoxes = () =>
+        cards
+          .first()
+          .locator('.appointment-controls')
+          .evaluate((element) => {
+            const cell = element.closest('td')!;
+            const style = getComputedStyle(cell);
+            return {
+              inner:
+                cell.clientWidth -
+                parseFloat(style.paddingLeft) -
+                parseFloat(style.paddingRight),
+              boxes: [...element.children].map((child) => {
+                const box = child.getBoundingClientRect();
+                return { x: box.x + window.scrollX, width: box.width };
+              })
+            };
+          });
+
       // 鍵盤打開、Esc 收起，焦點回到開關（workbench-4）。
       await summary.focus();
       const closed = await pageBox(summary);
-      // 手機上開關自己佔一整列（E2b 第三輪 #4）。
-      const controls = await pageBox(
-        cards.first().locator('.appointment-controls')
-      );
-      expect(closed.width).toBeGreaterThanOrEqual(controls.width - 1);
+      const closedControls = await controlBoxes();
+      expect(closedControls.boxes.length).toBeGreaterThanOrEqual(2);
+      for (const box of closedControls.boxes)
+        expect(box.width).toBeGreaterThanOrEqual(closedControls.inner - 1);
       await page.keyboard.press('Enter');
       await expect(menu).toHaveAttribute('open', '');
       // 展開前後開關不動（#7）。
       const opened = await pageBox(summary);
       expect(Math.abs(opened.x - closed.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(opened.y - closed.y)).toBeLessThanOrEqual(1);
+      const openedControls = await controlBoxes();
+      openedControls.boxes.forEach((box, index) => {
+        const before = closedControls.boxes[index]!;
+        expect(Math.abs(box.width - before.width)).toBeLessThanOrEqual(1);
+        expect(Math.abs(box.x - before.x)).toBeLessThanOrEqual(1);
+      });
       // 清單在正常排版流裡，把下一張卡片往下推，不蓋住它（E2b 第三輪 #4）。
       await expect(menu.locator('.action-menu-list')).toHaveCSS(
         'position',
@@ -1426,7 +1452,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await expect(reason).toHaveAttribute('aria-invalid', 'true');
       // 說明在 label 外，用 aria-describedby 連到 select，不併進它的名稱（N-b）。
       const reasonError = dialog.locator('.field-error');
-      await expect(reasonError).toHaveText('請選擇刪除理由。');
+      await expect(reasonError).toContainText('請選擇刪除理由。');
       await expect(
         dialog.locator('.confirm-dialog-reason .field-error')
       ).toHaveCount(0);
@@ -1434,7 +1460,8 @@ test.describe('E2b 確認框、選單與對話框', () => {
         'aria-describedby',
         'confirm-dialog-reason-error'
       );
-      await expect(reason).toHaveAccessibleDescription(/請選擇刪除理由。/);
+      // ⚠ 是 aria-hidden，描述只有那句話（E2b 第四輪 #5）。
+      await expect(reason).toHaveAccessibleDescription('請選擇刪除理由。');
       await expect(reason).not.toHaveAccessibleName(/請選擇刪除理由。/);
       await reason.selectOption({ index: 1 });
       await expect(reason).not.toHaveAttribute('aria-invalid');
@@ -1515,44 +1542,118 @@ test.describe('E2b 確認框、選單與對話框', () => {
     });
   }
 
-  test('回診表單不預選醫師指示，不選不能存（D10、N4）', async ({ page }) => {
+  for (const width of [390, 1280]) {
+    test(`回診表單不預選醫師指示，不選不能存（D10、N4，${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      await login(page);
+      await createBooking(page);
+      await showAllAppointments(page);
+      await finishVisit(page);
+      const form = page
+        .locator('#follow-up-list [data-follow-up-form]')
+        .first();
+      const status = form.locator('select[name="status"]');
+      await expect(status).toHaveValue('');
+      const decisions = () =>
+        page.evaluate(
+          (key) =>
+            JSON.parse(window.localStorage.getItem(key) ?? 'null').followUps
+              .length as number,
+          STORAGE_KEY
+        );
+      const before = await decisions();
+      await form.locator('button[type="submit"]').click();
+      expect(
+        await status.evaluate(
+          (select) => (select as HTMLSelectElement).validity.valueMissing
+        )
+      ).toBe(true);
+      // 頁內的中文說明與 aria-invalid，不靠瀏覽器（可能是英文）的提示（#8）。
+      await expect(status).toHaveAttribute('aria-invalid', 'true');
+      await expect(status).toBeFocused();
+      await expect(form.locator('.field-error')).toContainText(
+        '請選擇醫師指示。'
+      );
+      // 說明在 label 外，用 aria-describedby 連到欄位，不併進欄位名稱（N-b）；⚠ 是
+      // aria-hidden，描述只有那句話（E2b 第四輪 #5）。
+      await expect(form.locator('label .field-error')).toHaveCount(0);
+      const errorId = await form.locator('.field-error').getAttribute('id');
+      expect(errorId).not.toBeNull();
+      await expect(status).toHaveAttribute('aria-describedby', errorId!);
+      await expect(status).toHaveAccessibleDescription('請選擇醫師指示。');
+      await expect(status).not.toHaveAccessibleName(/請選擇醫師指示。/);
+      // 說明和欄位在同一個欄位容器裡：左緣和下拉對齊、排在它正下方，間距大於聚焦框
+      // 外擴的 6px；下拉和同列的病歷號碼輸入框上緣對齊、不被拉高（E2b 第四輪 #3）。
+      await expect(
+        form.locator('.follow-up-status > .field-error')
+      ).toHaveCount(1);
+      const layout = await form.evaluate((element) => {
+        const box = (selector: string) => {
+          const rect = element.querySelector(selector)!.getBoundingClientRect();
+          return {
+            left: rect.left,
+            top: rect.top,
+            bottom: rect.bottom,
+            height: rect.height
+          };
+        };
+        return {
+          select: box('select[name="status"]'),
+          input: box('input[name="medicalRecordNumber"]'),
+          error: box('.field-error')
+        };
+      });
+      expect(
+        Math.abs(layout.error.left - layout.select.left)
+      ).toBeLessThanOrEqual(1);
+      expect(layout.error.top - layout.select.bottom).toBeGreaterThan(6);
+      expect(layout.select.height).toBeLessThan(64);
+      if (width >= 1024)
+        expect(
+          Math.abs(layout.select.top - layout.input.top)
+        ).toBeLessThanOrEqual(1);
+      expect(await decisions()).toBe(before);
+      await status.selectOption('required');
+      await expect(status).not.toHaveAttribute('aria-invalid');
+      await expect(status).not.toHaveAttribute('aria-describedby');
+      await expect(form.locator('.field-error')).toHaveCount(0);
+    });
+  }
+
+  test('1280 寬清單：日期、星期、療程與短值不被拆行（ART-D3、E2b 第四輪 #4）', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
     await login(page);
     await createBooking(page);
     await showAllAppointments(page);
-    await finishVisit(page);
-    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
-    const status = form.locator('select[name="status"]');
-    await expect(status).toHaveValue('');
-    const decisions = () =>
-      page.evaluate(
-        (key) =>
-          JSON.parse(window.localStorage.getItem(key) ?? 'null').followUps
-            .length as number,
-        STORAGE_KEY
-      );
-    const before = await decisions();
-    await form.locator('button[type="submit"]').click();
+    const row = page.locator('[data-appointment-card]').first();
+    // 每個片段都只有一個行框；只能在片段之間換行。
+    const pieces = await row.evaluate((element) =>
+      [
+        ...element.querySelectorAll(
+          '.cell-date .nowrap, .detail-line .nowrap, td[data-label="療程"] .nowrap'
+        )
+      ].map((piece) => ({
+        text: piece.textContent ?? '',
+        lines: piece.getClientRects().length
+      }))
+    );
+    const texts = pieces.map((piece) => piece.text);
+    expect(texts.some((text) => /^\d{4}年\d{1,2}月\d{1,2}日$/.test(text))).toBe(
+      true
+    );
+    expect(texts.some((text) => /^星期.$/.test(text))).toBe(true);
+    expect(texts).toContain('國籍：本國');
+    for (const piece of pieces) expect(piece.lines, piece.text).toBe(1);
+    // 不因此把清單撐出橫捲。
     expect(
-      await status.evaluate(
-        (select) => (select as HTMLSelectElement).validity.valueMissing
-      )
-    ).toBe(true);
-    // 頁內的中文說明與 aria-invalid，不靠瀏覽器（可能是英文）的提示（#8）。
-    await expect(status).toHaveAttribute('aria-invalid', 'true');
-    await expect(status).toBeFocused();
-    await expect(form.locator('.field-error')).toHaveText('請選擇醫師指示。');
-    // 說明在 label 外，用 aria-describedby 連到欄位，不併進欄位名稱（N-b）。
-    await expect(form.locator('label .field-error')).toHaveCount(0);
-    const errorId = await form.locator('.field-error').getAttribute('id');
-    expect(errorId).not.toBeNull();
-    await expect(status).toHaveAttribute('aria-describedby', errorId!);
-    await expect(status).toHaveAccessibleDescription(/請選擇醫師指示。/);
-    await expect(status).not.toHaveAccessibleName(/請選擇醫師指示。/);
-    expect(await decisions()).toBe(before);
-    await status.selectOption('required');
-    await expect(status).not.toHaveAttribute('aria-invalid');
-    await expect(status).not.toHaveAttribute('aria-describedby');
-    await expect(form.locator('.field-error')).toHaveCount(0);
+      await page
+        .locator('#appointments')
+        .evaluate((element) => element.scrollWidth - element.clientWidth)
+    ).toBeLessThanOrEqual(1);
   });
 
   for (const width of [320, 390, 600]) {
@@ -1743,6 +1844,12 @@ test.describe('E2b 確認框、選單與對話框', () => {
     expect(orphan).toBe(false);
     // 卡片處置列與展開的選單都不撐出橫捲（先前 417，第二輪 332／354）。
     expect(await overflow()).toBeLessThanOrEqual(1);
+    // WebKit 不會自己裁掉放不下的下拉文字，篩選列的「全部掛號別」曾撐出 34px
+    // （E2b 第四輪 #1）。最長的選項「當日初診／回診」也一樣不得撐出橫捲。
+    for (const value of ['today', 'all']) {
+      await page.locator('#appointment-status-filter').selectOption(value);
+      expect(await overflow(), value).toBeLessThanOrEqual(1);
+    }
     const menu = page.locator('[data-appointment-card] .action-menu').first();
     await menu.locator('summary').click();
     expect(await overflow()).toBeLessThanOrEqual(1);

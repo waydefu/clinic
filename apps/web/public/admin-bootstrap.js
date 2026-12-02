@@ -2358,8 +2358,9 @@ elements['discard-schedule'].addEventListener('click', async () => {
 });
 
 // 漏選時用頁內的中文說明與 aria-invalid，不用瀏覽器的驗證氣泡——瀏覽器是英文時
-// 氣泡就是英文（#8、D10）。說明放在 label 後面、用 aria-describedby 連到欄位：
-// 放在 label 裡會被併進欄位的名稱（N-b）。
+// 氣泡就是英文（#8、D10）。說明放在 label 後面（同一個欄位容器裡、欄位正下方），
+// 用 aria-describedby 連到欄位：放在 label 裡會被併進欄位的名稱（N-b）。⚠ 是
+// aria-hidden，描述只讀「請選擇…」。
 elements['follow-up-list'].addEventListener(
   'invalid',
   (event) => {
@@ -2370,15 +2371,21 @@ elements['follow-up-list'].addEventListener(
     field.setAttribute('aria-invalid', 'true');
     field.setAttribute('aria-describedby', id);
     label?.classList.add('has-error');
-    if (document.getElementById(id) === null)
-      (label ?? field).after(
-        Object.assign(document.createElement('span'), {
-          className: 'field-error',
-          id,
-          textContent:
-            field.name === 'status' ? '請選擇醫師指示。' : '請確認這一欄。'
-        })
+    if (document.getElementById(id) === null) {
+      const error = Object.assign(document.createElement('span'), {
+        className: 'field-error',
+        id
+      });
+      const icon = Object.assign(document.createElement('span'), {
+        textContent: '⚠ '
+      });
+      icon.setAttribute('aria-hidden', 'true');
+      error.append(
+        icon,
+        field.name === 'status' ? '請選擇醫師指示。' : '請確認這一欄。'
       );
+      (label ?? field).after(error);
+    }
     if (field.form?.querySelector(':invalid') === field) field.focus();
   },
   true

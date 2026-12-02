@@ -934,6 +934,10 @@ details[open] > summary .workflow-summary-chevron {
 .follow-up-tags {
   align-self: stretch;
 }
+/* 欄位和同列最高的欄位等高，但標籤與控制項靠上，不被拉高（E2b 第四輪 #3）。 */
+.follow-up-field {
+  align-content: start;
+}
 .follow-up-submit {
   align-self: end;
   justify-self: stretch;
@@ -1104,11 +1108,12 @@ details[open] > summary .workflow-summary-chevron {
     grid-template-columns: 1fr;
   }
   /* 手機上三個篩選各佔一整列會吃掉整個畫面：改 2 欄格線，
-     奇數個時最後一個跨滿（單一篩選的 filter-bar 也適用）。 */
+     奇數個時最後一個跨滿（單一篩選的 filter-bar 也適用）。放大文字時一欄放不下
+     7rem 就改一欄一個，選項文字不被裁掉（E2b 第四輪 #1）。 */
   .filter-bar {
     display: grid;
     gap: var(--space-xs);
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(min(7rem, 100%), 1fr));
   }
   .filter-bar label:last-child:nth-child(odd) {
     grid-column: 1 / -1;
@@ -1372,16 +1377,24 @@ details[open] > summary .workflow-summary-chevron {
 .nowrap {
   white-space: nowrap;
 }
+/* styles.css 讓下拉可以比選項文字窄（min-width: 0）；WebKit 不會自己裁掉放不下的
+   選項文字，它會撐出頁面的水平捲動（320 寬、文字 200% 時多出 34px，E2b 第四輪 #1）。 */
+select {
+  overflow: hidden;
+}
+/* 圖示已寫在標記裡（aria-hidden）就不再補：::before 的字會被讀進錯誤描述（第四輪 #5）。 */
+.field-error:has(> [aria-hidden='true'])::before {
+  content: none;
+}
 /* 漏填時頁內的中文說明（#8）。放在 label 外、以 aria-describedby 連到欄位，
    不併進欄位名稱（N-b）。 */
 #follow-up-list .field-error,
 .confirm-dialog .field-error {
   color: var(--danger);
 }
-/* 說明跨整列排在欄位那一列下方；拉近到和 label 內一樣的 3xs，不和下一列混在一起。 */
-.follow-up-row > .field-error {
-  grid-column: 1 / -1;
-  margin-top: calc(var(--space-3xs) - var(--space-sm));
+/* 說明在欄位容器裡、欄位正下方，左緣和欄位對齊；間距大於聚焦框的外擴（3px＋3px）。 */
+.follow-up-field > .field-error {
+  margin-top: var(--space-2xs);
 }
 .confirm-dialog-reason:has(+ .field-error:not([hidden])) {
   margin-bottom: 0;
@@ -2432,11 +2445,12 @@ details[open] > summary .workflow-summary-chevron {
   .appointment-primary-action {
     flex-basis: 100%;
   }
-  /* 手機卡片的處置鍵一個一列。「更多處置」就地展開，開關若和修改備註並排，展開時
-     會被擠到下一列跳動；自己佔一整列就不會（E2b 第三輪 #4）。 */
+  /* 手機卡片的處置鍵一個一列、撐滿整列。「更多處置」就地展開，開關若和修改備註並排，
+     展開時會被擠到下一列跳動；自己佔一整列就不會（E2b 第三輪 #4、第四輪 #2）。 */
   .appointment-table .appointment-controls {
     display: grid;
     grid-template-columns: minmax(0, 1fr);
+    max-width: none;
   }
   /* 窄寬放大文字時，按鈕裡的圖示與字可以換列，不溢出按鈕、不撐出橫捲；字本身
      不拆開（E2b 第三輪 #3、ART-T7）。 */
@@ -2448,8 +2462,11 @@ details[open] > summary .workflow-summary-chevron {
     overflow-wrap: anywhere;
     word-break: keep-all;
   }
+  /* 欄寬是整格寬：td 的 justify-content: space-between 會讓自動欄縮到內容寬，處置鍵
+     只剩最寬那顆的寬度，展開選單時三顆一起變寬（E2b 第四輪 #2）。 */
   .appointment-table td[data-label='處置'] {
     display: grid;
+    grid-template-columns: minmax(0, 1fr);
     inline-size: auto;
     white-space: normal;
   }

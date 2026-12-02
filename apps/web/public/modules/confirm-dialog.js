@@ -9,6 +9,7 @@ let cancelButton;
 let reasonField;
 let reasonSelect;
 let reasonError;
+let reasonErrorText;
 let secretField;
 let secretInput;
 // 目前這次詢問的 resolve。按鈕點擊當下就 settle，不等 close 事件——
@@ -42,10 +43,16 @@ function ensureDialog() {
   // 有預設空白選項時理由是必選；漏選時在框內用中文說明，不靠瀏覽器的提示（#6、#8）。
   // 說明放在 label 外、用 aria-describedby 連到 select：放在 label 裡會被併進
   // select 的名稱（N-b）。
+  // ⚠ 是 aria-hidden：描述只讀「請選擇…」（styles.css 不再補 ::before）。
   reasonError = document.createElement('span');
   reasonError.className = 'field-error';
   reasonError.id = 'confirm-dialog-reason-error';
   reasonError.setAttribute('role', 'alert');
+  const reasonErrorIcon = document.createElement('span');
+  reasonErrorIcon.setAttribute('aria-hidden', 'true');
+  reasonErrorIcon.textContent = '⚠ ';
+  reasonErrorText = document.createTextNode('');
+  reasonError.append(reasonErrorIcon, reasonErrorText);
   reasonSelect.addEventListener('change', () => showReasonError(false));
   reasonField.append(reasonSelect);
   reasonField.hidden = true;
@@ -171,7 +178,7 @@ export function confirmWithReason(
 ) {
   ensureDialog();
   reasonField.hidden = false;
-  reasonError.textContent = `請選擇${label}。`;
+  reasonErrorText.data = `請選擇${label}。`;
   secretField.hidden = secret === undefined;
   secretInput.value = '';
   if (secret !== undefined) {
