@@ -17,3 +17,21 @@ The transaction suites parse persisted audit documents through
 `AuditEventV2Schema`, assert privacy-minimised before/after states, and prove an
 existing audit event is not overwritten: its create conflict rolls back every
 sibling write.
+
+## Phone matrix (PHONE-GATE) and CI fonts
+
+`tests/e2e/phone-matrix.spec.ts` walks the booking page, the workbench and the
+calendar review page through their state list (`docs/design/art-layout-standard.md`
+§4.3) at 320×568, 390×664, 390×844, 600×900, 1024×768 and 667×375, in Chromium
+and WebKit (CI group `e2e-phone`). It only holds cells that already pass on CI;
+a fix that makes another cell pass adds that cell.
+
+Layout numbers depend on fonts. The GitHub Ubuntu runner resolves `sans-serif`
+and `system-ui` to DejaVu Sans, whose digits are wider than the Noto CJK default
+on a local PRoot machine, so a row that fits locally can overflow by 7–20px on
+CI. Reproduce the CI fonts with
+`FONTCONFIG_FILE="$PWD/tests/support/ci-fonts.conf"` (absolute path; the
+browsers inherit it). `node scripts/phone-matrix-measure.mjs` runs the matrix
+with that configuration by default and prints every cell's measurements
+(`--project=webkit`, `--grep=<pattern>`, `--system-fonts`). It launches
+browsers; on a memory-constrained machine run one `--project` at a time.

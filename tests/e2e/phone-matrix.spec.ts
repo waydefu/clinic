@@ -1,0 +1,738 @@
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
+import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
+import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
+import {
+  createPatientInitialBooking,
+  lookupBooking,
+  makeLatestBookingSelfCancellable
+} from './support/patient';
+import {
+  LAYOUT_CHECKS,
+  READABILITY_CHECKS,
+  VIEWPORTS,
+  attachProbes,
+  expectCell,
+  measure,
+  type Check,
+  type ProbeRecord,
+  type Viewport
+} from './support/phone-matrix';
+import {
+  createBooking,
+  login,
+  openDisclosure,
+  seedAppointmentCopies,
+  showAllAppointments,
+  waitForScrollIdle
+} from './support/workbench';
+
+// PHONE-GATE：三個介面 × 狀態清單 × 六個視窗格，Chromium 與 WebKit 各跑一次
+// （WebKit 清單在 scripts/e2e-webkit-specs.mjs）。狀態清單是
+// docs/design/art-layout-standard.md §4.3；每個視窗格一支測試，依任務順序走過
+// 那個介面的狀態，每到一個狀態就量一次（tests/e2e/support/phone-matrix.ts）。
+//
+// 這是**護欄**：只放已經在 CI 通過的格。還沒通過的格不用 skip 佔位，列在
+// 交付報告的待補清單，修好的工作包自己把那一格加進來。
+
+type State = {
+  id: string;
+  /** 走進這個狀態；回傳後 `anchor` 必須看得見。 */
+  enter: (page: Page) => Promise<void>;
+  anchor: (page: Page) => Locator;
+  /** 只在某些視窗格存在的狀態（例如手機才有的設定選單）。 */
+  appliesTo?: (viewport: Viewport) => boolean;
+  /** 離開這個狀態（關掉對話框、選單），讓下一個狀態從乾淨的畫面開始。 */
+  leave?: (page: Page) => Promise<void>;
+};
+
+type Surface = {
+  id: string;
+  root: string;
+  checks: readonly Check[];
+  states: State[];
+};
+
+async function walk(
+  page: Page,
+  surface: Surface,
+  viewport: Viewport,
+  records: ProbeRecord[],
+  project: string
+) {
+  for (const state of surface.states) {
+    if (state.appliesTo !== undefined && !state.appliesTo(viewport)) continue;
+    await test.step(`${surface.id}／${state.id}`, async () => {
+      await state.enter(page);
+      await expect(state.anchor(page)).toBeVisible();
+      expectCell(
+        {
+          surface: surface.id,
+          state: state.id,
+          viewport: viewport.name,
+          project,
+          checks: [...surface.checks],
+          probe: await measure(page, surface.root)
+        },
+        records
+      );
+      await state.leave?.(page);
+    });
+  }
+}
+
+const mobileWorkbench = (viewport: Viewport) => viewport.width <= 768;
+
+// ---------------------------------------------------------------- 預約頁
+
+const PATIENT = {
+  name: '手機矩陣患者',
+  phone: '0955123456',
+  birth: { month: '06', day: '15' }
+};
+
+const booking: Surface = {
+  id: 'booking',
+  root: 'body',
+  checks: LAYOUT_CHECKS,
+  states: [
+    {
+      id: 'step1-type',
+      enter: async (page) => {
+        await page.goto('/booking');
+        await page.evaluate(() => window.localStorage.clear());
+        await page.reload();
+      },
+      anchor: (page) => page.locator('[data-booking-type="initial"]')
+    },
+    {
+      id: 'announcement',
+      enter: async () => {},
+      anchor: (page) => page.locator('#patient-announcement')
+    },
+    {
+      id: 'step1-service',
+      enter: async (page) => {
+        await page.locator('[data-booking-type="initial"]').click();
+      },
+      anchor: (page) => page.locator('#patient-services [data-service]').first()
+    },
+    {
+      id: 'step2-slots',
+      enter: async (page) => {
+        await page.locator('#patient-services [data-service]').first().click();
+      },
+      anchor: (page) => page.locator('[data-booking-step="2"]')
+    },
+    {
+      id: 'step3-form',
+      enter: async (page) => {
+        await page.locator('[data-patient-slot]').first().click();
+      },
+      anchor: (page) => page.locator('[data-booking-step="3"]')
+    },
+    {
+      id: 'step3-errors',
+      enter: async (page) => {
+        await page.locator('#confirm-patient-booking').click();
+      },
+      anchor: (page) => page.locator('#patient-name-error')
+    },
+    {
+      id: 'success',
+      enter: async (page) => {
+        await page.goto('/booking');
+        await page.evaluate(() => window.localStorage.clear());
+        await page.reload();
+        await createPatientInitialBooking(page, PATIENT);
+      },
+      anchor: (page) => page.locator('#booking-result')
+    },
+    {
+      id: 'lookup-dialog',
+      enter: async (page) => {
+        await makeLatestBookingSelfCancellable(page);
+        await page.locator('#booking-management-open').click();
+      },
+      anchor: (page) => page.locator('#booking-lookup-form')
+    },
+    {
+      id: 'lookup-result-reschedule',
+      enter: async (page) => {
+        await page.locator('#booking-management-close').click();
+        await lookupBooking(page, PATIENT);
+      },
+      anchor: (page) => page.locator('[data-managed-reschedule-slot]')
+    },
+    {
+      id: 'cancel-confirm',
+      enter: async (page) => {
+        await page.locator('[data-managed-cancel]').click();
+      },
+      anchor: (page) => page.locator('.confirm-dialog'),
+      leave: async (page) => {
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.confirm-dialog')).toBeHidden();
+      }
+    }
+  ]
+};
+
+// ---------------------------------------------------------------- 工作臺
+
+/** 換工作區：hash 改變後該區標題取得焦點並平滑捲過去，等它停下來。 */
+async function openSection(page: Page, section: string, heading: string) {
+  await page.evaluate((hash) => {
+    window.location.hash = hash;
+  }, section);
+  await expect(page.locator(`#${heading}`)).toBeFocused();
+  await waitForScrollIdle(page);
+}
+
+const LONGEST_NAME = '手機矩陣最長姓名測試患者'.repeat(3).slice(0, 30);
+
+const firstCard = (page: Page) =>
+  page.locator('[data-appointment-card]').first();
+
+const workbench: Surface = {
+  id: 'workbench',
+  root: 'body',
+  checks: LAYOUT_CHECKS,
+  states: [
+    {
+      id: 'login',
+      enter: async (page) => {
+        await page.goto('/staff');
+      },
+      anchor: (page) => page.locator('#login-view')
+    },
+    {
+      id: 'overview',
+      enter: async (page) => {
+        await login(page, 'admin', { awaitBoot: true });
+      },
+      anchor: (page) => page.locator('#overview-heading')
+    },
+    {
+      id: 'settings-menu',
+      appliesTo: mobileWorkbench,
+      enter: async (page) => {
+        const tools = page.locator('.topbar-tools');
+        if (
+          !(await tools.evaluate((node) => (node as HTMLDetailsElement).open))
+        )
+          await tools.locator('summary').click();
+      },
+      anchor: (page) => page.locator('.topbar-actions'),
+      leave: async (page) => {
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.topbar-tools')).not.toHaveAttribute(
+          'open',
+          ''
+        );
+      }
+    },
+    {
+      id: 'notifications',
+      enter: async (page) => {
+        await page.locator('#nav-bell').click();
+      },
+      anchor: (page) => page.locator('#notification-popover'),
+      leave: async (page) => {
+        await page.locator('#notification-close').click();
+        await expect(page.locator('#notification-popover')).toBeHidden();
+      }
+    },
+    {
+      id: 'appointments-zero',
+      enter: async (page) => {
+        await openSection(page, 'appointments-section', 'appointments-heading');
+        await showAllAppointments(page);
+        await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
+      },
+      anchor: (page) => page.locator('#appointments-heading')
+    },
+    {
+      id: 'booking-form',
+      enter: async (page) => {
+        await openDisclosure(page, '#booking-workflow');
+      },
+      anchor: (page) => page.locator('#booking-form')
+    },
+    {
+      id: 'appointments-one-longest-name',
+      enter: async (page) => {
+        await createBooking(page, { name: LONGEST_NAME });
+        await showAllAppointments(page);
+        await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
+        await waitForScrollIdle(page);
+      },
+      anchor: firstCard
+    },
+    {
+      id: 'action-menu',
+      enter: async (page) => {
+        await firstCard(page).locator('.action-menu > summary').click();
+      },
+      anchor: (page) =>
+        firstCard(page).locator('.action-menu[open] .action-menu-list')
+    },
+    {
+      id: 'confirm-dialog',
+      enter: async (page) => {
+        await firstCard(page)
+          .locator('[data-appointment-action="cancel"]')
+          .click();
+      },
+      anchor: (page) => page.locator('dialog.confirm-dialog'),
+      leave: async (page) => {
+        await page.keyboard.press('Escape');
+        await expect(page.locator('dialog.confirm-dialog')).toBeHidden();
+      }
+    },
+    {
+      id: 'appointments-many',
+      enter: async (page) => {
+        await seedAppointmentCopies(page);
+        await showAllAppointments(page);
+        await waitForScrollIdle(page);
+        expect(
+          await page.locator('[data-appointment-card]').count()
+        ).toBeGreaterThan(1);
+      },
+      anchor: firstCard
+    },
+    {
+      id: 'week-view',
+      enter: async (page) => {
+        await openDisclosure(page, '#week-calendar-disclosure');
+      },
+      anchor: (page) => page.locator('#week-view')
+    },
+    {
+      id: 'schedule',
+      enter: (page) =>
+        openSection(page, 'schedule-section', 'schedule-heading'),
+      anchor: (page) => page.locator('#schedule-heading')
+    },
+    {
+      id: 'cases',
+      enter: (page) => openSection(page, 'case-section', 'case-heading'),
+      anchor: (page) => page.locator('#case-heading')
+    },
+    {
+      id: 'accounts',
+      enter: (page) =>
+        openSection(page, 'accounts-section', 'accounts-heading'),
+      anchor: (page) => page.locator('#accounts-heading')
+    },
+    {
+      id: 'audit',
+      enter: (page) => openSection(page, 'audit-section', 'audit-heading'),
+      anchor: (page) => page.locator('#audit-heading')
+    }
+  ]
+};
+
+// ---------------------------------------------------------------- 日曆審核
+
+const reviewRole = ROLES.map((role) => {
+  const accountId = `e2e-role-${role}`;
+  return {
+    role,
+    permissions: permissionsFor({
+      workspace: {
+        authenticated: true,
+        currentAccountId: accountId,
+        accounts: [{ id: accountId, role, status: 'active' }]
+      }
+    })
+  };
+})
+  .filter(({ permissions }) => permissions.includes(PERMISSIONS.CREATE_BOOKING))
+  .sort(
+    (left, right) => left.permissions.length - right.permissions.length
+  )[0]?.role;
+
+const REVIEW_BASE = {
+  sourceVersion: 1,
+  expectedVersion: 0,
+  validationErrors: [] as string[],
+  createdAt: '2030-09-01T00:00:00.000Z',
+  appointmentId: null as string | null
+};
+const at = (day: number, hour: number) => ({
+  startsAt: `2030-09-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:00:00.000Z`,
+  endsAt: `2030-09-${String(day).padStart(2, '0')}T${String(hour).padStart(2, '0')}:30:00.000Z`
+});
+const INVALID = {
+  ...REVIEW_BASE,
+  candidateId: 'cand_inv_001',
+  kind: 'invalid_format',
+  status: 'pending',
+  displayLabel: '格式需修正',
+  startsAt: null,
+  endsAt: null,
+  validationErrors: ['title_format_invalid', 'busy_reason_unknown'],
+  before: null
+};
+const MANY = [
+  {
+    ...REVIEW_BASE,
+    candidateId: 'cand_blk_001',
+    kind: 'create_block',
+    status: 'pending',
+    displayLabel: '忙碌・會議',
+    ...at(4, 1),
+    before: null
+  },
+  {
+    ...REVIEW_BASE,
+    candidateId: 'cand_upd_002',
+    kind: 'update_appointment',
+    status: 'pending',
+    displayLabel: 'A17 初診 止鼾',
+    appointmentId: 'apt_opaque_002',
+    changedFields: ['startsAt', 'endsAt'],
+    ...at(9, 2),
+    before: { kind: 'appointment', displayLabel: 'A17 初診 止鼾', ...at(8, 6) }
+  },
+  {
+    ...REVIEW_BASE,
+    candidateId: 'cand_blk_003',
+    kind: 'create_block',
+    status: 'pending',
+    displayLabel: '忙碌・休假',
+    ...at(11, 3),
+    before: null
+  },
+  {
+    ...REVIEW_BASE,
+    candidateId: 'cand_cnf_004',
+    kind: 'conflict',
+    status: 'conflict',
+    displayLabel: 'A19 初診 止鼾',
+    ...at(12, 2),
+    before: { kind: 'appointment', displayLabel: 'A19 初診 止鼾', ...at(12, 5) }
+  },
+  {
+    ...REVIEW_BASE,
+    candidateId: 'cand_unm_005',
+    kind: 'unmatched',
+    status: 'conflict',
+    displayLabel: '未對應事件',
+    startsAt: null,
+    endsAt: null,
+    before: null
+  },
+  {
+    ...REVIEW_BASE,
+    candidateId: 'cand_ccl_006',
+    kind: 'cancel_appointment',
+    status: 'conflict',
+    displayLabel: 'A22 初診 醫美',
+    appointmentId: 'apt_opaque_006',
+    startsAt: null,
+    endsAt: null,
+    before: { kind: 'appointment', displayLabel: 'A22 初診 醫美', ...at(17, 6) }
+  },
+  INVALID
+];
+
+type Review = {
+  signedIn: boolean;
+  candidates: unknown[];
+  listFails: boolean;
+  decisionFails: boolean;
+};
+
+/** 全部 /v1 都是合成回應；外部網址一律擋掉，量測不受網路影響。 */
+async function mockReview(page: Page, review: Review) {
+  await page.addInitScript((role) => {
+    if (sessionStorage.getItem('calPilotCsrf') === null)
+      sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+    sessionStorage.setItem('calPilotRole', role as string);
+  }, reviewRole);
+  await page.route(
+    (url) => url.hostname !== '127.0.0.1',
+    (route) => route.abort()
+  );
+  await page.route('**/v1/**', async (route) => {
+    const request = route.request();
+    const path = new URL(request.url()).pathname;
+    if (path === '/v1/calendar-session/me') {
+      if (review.signedIn)
+        await route.fulfill({
+          json: { actorId: 'opaque_server_staff', actorRole: reviewRole }
+        });
+      else
+        await route.fulfill({
+          status: 401,
+          json: { error: { code: 'AUTHENTICATION_REQUIRED' } }
+        });
+      return;
+    }
+    if (path === '/v1/calendar-session/client-config') {
+      await route.fulfill({
+        json: {
+          apiKey: 'test-api-key',
+          authDomain: 'example.invalid',
+          projectId: 'test-project',
+          appId: 'test-app-id'
+        }
+      });
+      return;
+    }
+    if (path === '/v1/calendar/status') {
+      await route.fulfill({
+        json: {
+          health: 'healthy',
+          activeSource: null,
+          lastSuccessfulSyncAt: null,
+          nextScheduledSyncAt: null,
+          pendingCandidateCount: review.candidates.length,
+          conflictCount: 0,
+          expiresAt: '2030-09-30T00:00:00.000Z'
+        }
+      });
+      return;
+    }
+    if (path === '/v1/calendar/candidates' && request.method() === 'GET') {
+      if (review.listFails)
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+        });
+      else await route.fulfill({ json: review.candidates });
+      return;
+    }
+    const decided = /^\/v1\/calendar\/candidates\/([^/]+)\/[a-z]+$/.exec(path);
+    if (decided !== null && request.method() === 'POST') {
+      if (review.decisionFails) {
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+        });
+        return;
+      }
+      review.candidates = review.candidates.filter(
+        (candidate) =>
+          (candidate as { candidateId: string }).candidateId !== decided[1]
+      );
+      await route.fulfill({ json: { candidate: {}, projection: null } });
+      return;
+    }
+    if (path === '/v1/calendar/availability') {
+      await route.fulfill({
+        json: {
+          generatedAt: '2030-09-01T00:00:00.000Z',
+          sourceVersion: 1,
+          blocks: []
+        }
+      });
+      return;
+    }
+    if (path === '/v1/calendar/synthetic-patients') {
+      await route.fulfill({ json: [{ patientCode: 'A17' }] });
+      return;
+    }
+    if (
+      path === '/v1/calendar/sources' ||
+      path === '/v1/calendar/synthetic-appointments'
+    ) {
+      await route.fulfill({ json: [] });
+      return;
+    }
+    await route.fulfill({ status: 404, json: {} });
+  });
+}
+
+const REVIEW_URL = '/staff?calendarPilot=1';
+const reviewHeading = (page: Page) =>
+  page.getByRole('heading', { name: '待確認的 Google 日曆變更' });
+const reviewCard = (page: Page, label: string) =>
+  page
+    .locator('[data-candidates] > li')
+    .filter({ has: page.locator('strong', { hasText: label }) });
+
+function calendarSurface(review: Review): Surface {
+  const show = async (page: Page, candidates: unknown[]) => {
+    Object.assign(review, {
+      signedIn: true,
+      candidates: [...candidates],
+      listFails: false,
+      decisionFails: false
+    });
+    await page.goto(REVIEW_URL);
+    await expect(reviewHeading(page)).toBeVisible();
+    await waitForScrollIdle(page);
+  };
+  return {
+    id: 'calendar',
+    root: '.calendar-pilot-root',
+    checks: [...LAYOUT_CHECKS, ...READABILITY_CHECKS],
+    states: [
+      {
+        id: 'login',
+        enter: async (page) => {
+          review.signedIn = false;
+          await page.goto(REVIEW_URL);
+        },
+        anchor: (page) => page.getByRole('heading', { name: '日曆審核登入' })
+      },
+      {
+        id: 'list-zero',
+        enter: (page) => show(page, []),
+        anchor: (page) => page.getByText('目前沒有待審變更。')
+      },
+      {
+        id: 'list-one',
+        enter: (page) => show(page, [INVALID]),
+        anchor: (page) => reviewCard(page, '格式需修正')
+      },
+      {
+        id: 'correction-form',
+        enter: async (page) => {
+          await page.getByRole('button', { name: '修正格式' }).click();
+        },
+        anchor: (page) => page.getByRole('dialog', { name: '修正格式' }),
+        leave: async (page) => {
+          await page
+            .getByRole('dialog', { name: '修正格式' })
+            .getByRole('button', { name: '關閉' })
+            .click();
+          await expect(
+            page.getByRole('dialog', { name: '修正格式' })
+          ).toBeHidden();
+        }
+      },
+      {
+        id: 'list-many',
+        enter: (page) => show(page, MANY),
+        anchor: (page) => reviewCard(page, '忙碌・會議')
+      },
+      {
+        id: 'diff',
+        enter: async (page) => {
+          await reviewCard(page, 'A17 初診 止鼾').scrollIntoViewIfNeeded();
+        },
+        anchor: (page) =>
+          reviewCard(page, 'A17 初診 止鼾').locator('[data-candidate-diff]')
+      },
+      {
+        id: 'decision-buttons',
+        enter: async () => {},
+        anchor: (page) =>
+          reviewCard(page, 'A17 初診 止鼾').getByRole('button', {
+            name: '保留診所的時間'
+          })
+      },
+      {
+        id: 'decision-confirm',
+        enter: async (page) => {
+          await reviewCard(page, 'A17 初診 止鼾')
+            .getByRole('button', { name: '保留診所的時間' })
+            .click();
+        },
+        anchor: (page) =>
+          page.getByRole('dialog', { name: '保留診所的時間？' }),
+        leave: async (page) => {
+          await page.keyboard.press('Escape');
+          await expect(
+            page.getByRole('dialog', { name: '保留診所的時間？' })
+          ).toHaveCount(0);
+        }
+      },
+      {
+        id: 'filter',
+        enter: async (page) => {
+          await page.locator('[data-candidate-filter]').selectOption('busy');
+        },
+        anchor: (page) => reviewCard(page, '忙碌・休假'),
+        leave: async (page) => {
+          await page.locator('[data-candidate-filter]').selectOption('all');
+        }
+      },
+      {
+        id: 'result-message',
+        enter: async (page) => {
+          await reviewCard(page, '忙碌・會議')
+            .getByRole('button', { name: '新增忙碌時段' })
+            .click();
+          await expect(reviewCard(page, '忙碌・會議')).toHaveCount(0);
+        },
+        anchor: (page) =>
+          page.getByRole('status').filter({ hasText: '已新增忙碌時段' })
+      },
+      {
+        id: 'decision-error',
+        enter: async (page) => {
+          review.decisionFails = true;
+          await reviewCard(page, '忙碌・休假')
+            .getByRole('button', { name: '新增忙碌時段' })
+            .click();
+        },
+        anchor: (page) => reviewCard(page, '忙碌・休假').getByRole('alert')
+      },
+      {
+        id: 'load-error',
+        enter: async (page) => {
+          review.listFails = true;
+          await page.goto(REVIEW_URL);
+        },
+        anchor: (page) => page.getByRole('button', { name: '重新讀取' })
+      }
+    ]
+  };
+}
+
+// ---------------------------------------------------------------- 矩陣
+
+for (const viewport of VIEWPORTS) {
+  test.describe(`手機矩陣 ${viewport.name}（${viewport.width}×${viewport.height}）`, () => {
+    test.use({
+      viewport: { width: viewport.width, height: viewport.height }
+    });
+
+    test('預約頁', async ({ page }, testInfo) => {
+      const records: ProbeRecord[] = [];
+      try {
+        await walk(page, booking, viewport, records, testInfo.project.name);
+      } finally {
+        await attachProbes(testInfo, records);
+      }
+    });
+
+    test('工作臺', async ({ page }, testInfo) => {
+      const records: ProbeRecord[] = [];
+      try {
+        await walk(page, workbench, viewport, records, testInfo.project.name);
+      } finally {
+        await attachProbes(testInfo, records);
+      }
+    });
+
+    test('日曆審核', async ({ page }, testInfo) => {
+      const review: Review = {
+        signedIn: true,
+        candidates: [],
+        listFails: false,
+        decisionFails: false
+      };
+      await mockReview(page, review);
+      const records: ProbeRecord[] = [];
+      try {
+        await walk(
+          page,
+          calendarSurface(review),
+          viewport,
+          records,
+          testInfo.project.name
+        );
+      } finally {
+        await attachProbes(testInfo, records);
+      }
+    });
+  });
+}

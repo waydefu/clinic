@@ -11,7 +11,8 @@ import {
   login,
   openDisclosure,
   setWorkbenchTime,
-  showAllAppointments
+  showAllAppointments,
+  waitForScrollIdle
 } from './support/workbench';
 
 type ListedSlot = {
@@ -3050,6 +3051,9 @@ test.describe('internal-test booking occupancy overlay', () => {
       window.location.hash = 'appointments-section';
     });
     await showAllAppointments(page);
+    // The hash change scrolls to the section smoothly; a summary click sent
+    // mid-scroll left the menu closed on WebKit CI (2026-12-02, twice on main).
+    await waitForScrollIdle(page);
     const card = page.locator(`[data-appointment-card="${row.appointmentId}"]`);
     await card.locator('.action-menu summary').click();
     await card.locator('[data-appointment-action="correct_no_show"]').click();

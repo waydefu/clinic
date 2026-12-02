@@ -4,6 +4,7 @@ import {
   duplicateIds,
   normalizeWhitespace,
   reviewInjectedInputs,
+  reviewSafeArea,
   reviewTextRequirements,
   usesSharedConfirmDialog
 } from './web-ui-rules.mjs';
@@ -181,4 +182,48 @@ describe('usesSharedConfirmDialog', () => {
       expect(usesSharedConfirmDialog(source)).toBe(false);
     }
   );
+});
+
+describe('reviewSafeArea', () => {
+  const page = (head, css) => ({
+    name: 'index.html',
+    html: `<html><head>${head}</head></html>`,
+    stylesheets: [{ name: 'workbench.css', css }]
+  });
+  const sticky = '.status-banner { position: sticky; top: 0; }';
+  const padded =
+    '.status-banner { position: sticky; top: max(0px, env(safe-area-inset-top, 0px)); }';
+
+  it('accepts fixed and sticky rules while Safari still insets the page', () => {
+    expect(
+      reviewSafeArea([
+        page('<meta name="viewport" content="width=device-width" />', sticky)
+      ])
+    ).toEqual([]);
+  });
+
+  it('requires env() on every fixed or sticky rule once the page covers the notch', () => {
+    const covered =
+      '<meta content="width=device-width, viewport-fit=cover" name="viewport" />';
+    const failures = reviewSafeArea([
+      page(
+        covered,
+        `/* .ignored { position: fixed; } */ ${sticky} @media (max-width: 48rem) { .bar { position: fixed; bottom: 0; } } .card { position: relative; }`
+      )
+    ]);
+    expect(failures).toHaveLength(2);
+    expect(failures[0]).toContain('`.status-banner`');
+    expect(failures[1]).toContain('`.bar`');
+    expect(reviewSafeArea([page(covered, padded)])).toEqual([]);
+  });
+
+  it('treats a translucent home-screen status bar like cover', () => {
+    const failures = reviewSafeArea([
+      page(
+        '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />',
+        sticky
+      )
+    ]);
+    expect(failures).toEqual([expect.stringContaining('black-translucent')]);
+  });
 });

@@ -65,7 +65,7 @@ export async function login(
  * 「不可見」。
  */
 /** Resolve once the page has not scrolled for three animation frames. */
-async function waitForScrollIdle(page: Page): Promise<void> {
+export async function waitForScrollIdle(page: Page): Promise<void> {
   await page.waitForFunction(
     () =>
       new Promise<boolean>((resolve) => {
@@ -97,6 +97,14 @@ export async function createBooking(
   } = {}
 ): Promise<void> {
   await page.goto('/staff#appointments-section');
+  // Boot ends with a status message, and the frame after it focuses the
+  // section heading for the hash (applyWorkspacePanel). Playwright's fill
+  // focuses the field and inserts the text in a second step, so a focus move
+  // in between drops the text: WebKit CI lost the name this way, then the
+  // native `required` check blocked the submit (workbench-lifecycle:551 on
+  // 2026-12-02). Wait for boot, then for that frame and its scroll.
+  await expect(page.locator('#status')).not.toHaveText('正在載入工作臺…');
+  await waitForScrollIdle(page);
   await openDisclosure(page, '#booking-workflow');
   await page.locator('#booking-name').fill(name);
   await page.locator('#booking-phone').fill(phone);

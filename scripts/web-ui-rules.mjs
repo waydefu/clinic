@@ -88,3 +88,47 @@ export function usesSharedConfirmDialog(source) {
       containsNormalized(source, "await import('./modules/confirm-dialog.js')"))
   );
 }
+
+function metaContent(html, name) {
+  for (const tag of String(html).matchAll(/<meta\b[^>]*>/giu)) {
+    const attribute = (key) =>
+      new RegExp(`\\b${key}\\s*=\\s*"([^"]*)"`, 'iu').exec(tag[0])?.[1];
+    if (attribute('name')?.toLowerCase() === name) return attribute('content');
+  }
+  return undefined;
+}
+
+/**
+ * 安全區（docs/design/art-layout-standard.md LAY-A1）。
+ *
+ * 沒有 `viewport-fit=cover` 時 Safari 自己把內容讓出瀏海與圓角，`env()` 可有可無；
+ * 頁面一旦宣告 cover，或把狀態列設成 `black-translucent`（主畫面模式），內容就會
+ * 延伸到那些區域底下。這時每一條固定或黏住的規則都必須在同一條規則裡用
+ * `env(safe-area-inset-*)`，否則頂列、底列、sticky 狀態列會被瀏海或狀態列蓋住。
+ *
+ * @param {{ name: string, html: string, stylesheets: { name: string, css: string }[] }[]} pages
+ */
+export function reviewSafeArea(pages) {
+  const failures = [];
+  for (const { name, html, stylesheets } of pages) {
+    const cover = /viewport-fit\s*=\s*cover/iu.test(
+      metaContent(html, 'viewport') ?? ''
+    );
+    const translucent =
+      metaContent(html, 'apple-mobile-web-app-status-bar-style') ===
+      'black-translucent';
+    if (!cover && !translucent) continue;
+    const reason = cover ? 'viewport-fit=cover' : 'black-translucent';
+    for (const sheet of stylesheets) {
+      const css = sheet.css.replace(/\/\*[\s\S]*?\*\//gu, '');
+      for (const [, selector, body] of css.matchAll(/([^{}]+)\{([^{}]*)\}/gu)) {
+        if (!/position\s*:\s*(?:fixed|sticky)\b/iu.test(body)) continue;
+        if (body.includes('env(safe-area-inset-')) continue;
+        failures.push(
+          `${name} 宣告了 ${reason}，但 ${sheet.name} 的 \`${selector.trim()}\` 固定或黏住卻沒有 env(safe-area-inset-*)；內容會被瀏海或狀態列蓋住（LAY-A1）。`
+        );
+      }
+    }
+  }
+  return failures;
+}

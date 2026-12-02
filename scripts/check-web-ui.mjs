@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { createHash } from 'node:crypto';
 import process from 'node:process';
 
@@ -6,6 +6,7 @@ import {
   containsNormalized,
   duplicateIds,
   reviewInjectedInputs,
+  reviewSafeArea,
   usesSharedConfirmDialog
 } from './web-ui-rules.mjs';
 import {
@@ -1243,6 +1244,33 @@ for (const [entry, decision] of publishDecisions) {
     );
   }
 }
+
+// LAY-A1 安全區：每一頁連同它載入的樣式表一起看。日曆審核的樣式表不在 <link>
+// 裡，而是 calendar-pilot-entry.js 在工作臺（index.html）上動態載入的。
+const DYNAMIC_STYLESHEETS = { 'index.html': ['calendar-pilot.css'] };
+const safeAreaPages = [];
+for (const page of (await readdir('apps/web/public')).filter((file) =>
+  file.endsWith('.html')
+)) {
+  const html = await readFile(`apps/web/public/${page}`, 'utf8');
+  const names = [
+    ...[...html.matchAll(/<link\s+rel="stylesheet"\s+href="\/([^"]+)"/g)].map(
+      (match) => match[1]
+    ),
+    ...(DYNAMIC_STYLESHEETS[page] ?? [])
+  ];
+  safeAreaPages.push({
+    name: page,
+    html,
+    stylesheets: await Promise.all(
+      names.map(async (name) => ({
+        name,
+        css: await readFile(`apps/web/public/${name}`, 'utf8')
+      }))
+    )
+  });
+}
+failures.push(...reviewSafeArea(safeAreaPages));
 
 // robots.txt 必須指向 sitemap，否則 sitemap 只有手動送交才會被發現。
 if (!files.robots.includes('Sitemap:')) {
