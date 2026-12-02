@@ -4,6 +4,7 @@ import { assertSlotMeetsLeadFor } from './booking-lead.js';
 import { planAuditEvent } from './audit.js';
 import { calendarEventIdForAppointment } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
+import { outboxJobId } from './outbox.js';
 import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
 import { assertUtcTimestamp } from './timestamp.js';
 export { ACTIVE_BOOKING_LIMIT, ACTIVE_BOOKING_STATUSES } from './appointment-rules.js';
@@ -178,7 +179,7 @@ export function planBooking(request, slot, patientBookingGuard) {
         // The Calendar projection is only ever an intent recorded in the same
         // transaction. The worker performs the external effect afterwards.
         outboxJob: {
-            id: `outbox_${request.appointmentId}_confirmed_${request.idempotency.recordId}`,
+            id: outboxJobId(`outbox_${request.appointmentId}_confirmed_${request.idempotency.recordId}`),
             type: 'calendar_projection_requested',
             appointmentId: request.appointmentId,
             correlationId: request.audit.correlationId,
