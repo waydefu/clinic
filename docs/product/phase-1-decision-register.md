@@ -102,7 +102,7 @@
 - **樣式放在共用的 `styles.css`**：`clinic-booking.css` 是官網凍結檔（`scripts/check-clinic-freeze.mjs` 鎖雜湊），E3 不改它。預約頁新增的樣式寫在 `styles.css`，選擇器權重高過凍結檔（凍結檔排在後面載入）；頁首實際高度改由 `patient-app.js` 寫成行內的 `scroll-padding-top` 與狀態列 `top`。`styles.css` 也是工作臺的樣式表，所以 `/index.html` 的 stylesheet 與 total 一起增加。
 - **實測（gzip，M 合併後的 main 加上 E3）**：
   - `/patient.html` stylesheet 12,434 B，超過 12.1 KiB（12,390 B）44 B；total 81,661 B，超過 78.6 KiB（80,486 B）1,175 B。其中 document 7,620 B（仍在 7.5 KiB 內）、script 50,645 B（31 個，仍在 50 KiB 與 38 個內）、image 10,962 B。只合併 main、尚未接上捲動模組與共用錯誤函式時 total 是 80,825 B，已超 339 B。
-  - `/index.html` 靜態 script 71,525 B，加上 `PERF-E2B-BUDGET-2026-12-03` 的動態載入 517 B＝72,042 B，超過 70.3 KiB（71,987 B）55 B；stylesheet 17,268 B（仍在 18 KiB 內）；靜態 total 101,502 B＋517 B＝102,019 B，超過 99.4 KiB（101,786 B）233 B。script 增加的在 `api-client.js`，stylesheet 增加的是上述預約頁樣式。
+  - `/index.html` 靜態 script 71,523 B，加上 `PERF-E2B-BUDGET-2026-12-03` 的動態載入 517 B＝72,040 B，超過 70.3 KiB（71,987 B）53 B；stylesheet 17,268 B（仍在 18 KiB 內）；靜態 total 101,497 B＋517 B＝102,014 B，超過 99.4 KiB（101,786 B）228 B。script 增加的在 `api-client.js`，stylesheet 增加的是上述預約頁樣式。
 - **新數字**：`/patient.html` stylesheet 12.1 → 12.2 KiB、total 78.6 → 79.8 KiB；`/index.html` script 70.3 → 70.4 KiB、total 99.4 → 99.7 KiB（照上列實測取放得下的最小值）。
 - **不變**：其他分項（兩頁的 document、image、font，`/patient.html` 的 script，`/index.html` 的 stylesheet）、請求數、timings、module depth、其他頁面，以及兩個延後載入桶的上限。
 - 往後再放寬，需另立一條帶日期的條目。
