@@ -244,6 +244,18 @@ describe('bootCalendarPilot load and sign-in failures', () => {
 });
 
 describe('signInErrorMessage', () => {
+  it.each([
+    ['auth/too-many-requests', '嘗試次數過多'],
+    ['auth/code-expired', '驗證碼已過期'],
+    ['auth/invalid-verification-code', '驗證碼不正確']
+  ])('says what happened in Chinese for %s', (code, expected) => {
+    const message = signInErrorMessage(
+      Object.assign(new Error(`Firebase: Error (${code}).`), { code })
+    );
+    expect(message).toContain(expected);
+    expect(message).not.toMatch(/Firebase|auth\//);
+  });
+
   it('keeps a Chinese pilot message and replaces anything else', () => {
     expect(signInErrorMessage(new Error('登出未完成。'))).toBe('登出未完成。');
     expect(signInErrorMessage(new TypeError('Failed to fetch'))).toMatch(

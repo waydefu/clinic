@@ -17,6 +17,9 @@ function wantsCalendarPilotOverlay(search = '') {
 const SIGN_IN_ERROR_MESSAGES = Object.freeze({
   'auth/invalid-verification-code':
     '驗證碼不正確或已過期。請重新登入，並輸入驗證器上最新的 6 位數字。',
+  'auth/code-expired':
+    '驗證碼已過期。請重新登入，並輸入驗證器上最新的 6 位數字。',
+  'auth/too-many-requests': '嘗試次數過多，請稍候幾分鐘再重新登入。',
   'auth/totp-challenge-timeout': '驗證逾時，請重新登入。',
   'auth/network-request-failed': '網路連線中斷，請確認網路後重新登入。'
 });
