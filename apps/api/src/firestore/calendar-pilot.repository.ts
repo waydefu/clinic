@@ -658,6 +658,14 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         command.action !== 'reject'
       )
         throw new ConflictError();
+      // Only a Calendar conflict has two sides to choose from. Any other kind
+      // would be marked accepted with no restore job (api-calendar-1).
+      if (
+        (command.action === 'resolve_system' ||
+          command.action === 'resolve_google') &&
+        candidate.kind !== 'conflict'
+      )
+        throw new ConflictError();
 
       let restoreAppointmentId: string | undefined;
       if (

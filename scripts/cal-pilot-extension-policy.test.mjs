@@ -244,8 +244,8 @@ describe('CAL-PILOT extension policy', () => {
     expect(terraform).not.toContain('30-days');
     expect(terraform).toContain('for_each = toset([0.5, 0.8, 1.0])');
     expect(terraform).toContain('paused           = false');
-    expect(client).toContain('CAL-PILOT 合成日曆測試');
-    expect(client).toContain('CAL-PILOT 合成同步測試');
+    expect(client).toContain('日曆同步測試，只使用測試資料');
+    expect(client).toContain('<span>日曆同步測試</span>');
     expect(client).not.toContain('30 天合成');
   });
 });

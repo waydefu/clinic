@@ -1214,3 +1214,114 @@ describe('clinic Calendar review compares the appointment start the candidate sa
     expect(response?.candidate.status).toBe('accepted');
   });
 });
+
+describe('clinic Calendar resolve goes through review (api-calendar-1)', () => {
+  // Every document the review or the CAL-PILOT path could write.
+  async function everything() {
+    const state: Record<string, Record<string, unknown>> = {};
+    for (const collection of [
+      ...Object.values(BOOKING_COLLECTIONS),
+      ...PILOT_COLLECTIONS
+    ]) {
+      const documents = await db.collection(collection).get();
+      state[collection] = Object.fromEntries(
+        documents.docs.map((document) => [document.id, document.data()])
+      );
+    }
+    return state;
+  }
+
+  function resolver() {
+    return new CalendarPilotApplicationService(
+      new FirestoreCalendarPilotRepository(db),
+      { nowUtc: () => NOW },
+      reviewService(db)
+    );
+  }
+
+  beforeEach(async () => {
+    // A configuration both the clinic and the CAL-PILOT path accept, so a
+    // refusal below comes from the decision, not from the pilot state.
+    await db.collection('calendar_pilot_configuration').doc('active').set({
+      activeSourceId: 'calendar_source_synthetic',
+      version: 1,
+      expiresAt: '2031-01-01T00:00:00.000Z',
+      health: 'healthy',
+      lastSuccessfulSyncAt: NOW,
+      nextScheduledSyncAt: NOW,
+      inboundEnabled: true,
+      outboundEnabled: true
+    });
+  });
+
+  it('keeps the clinic time of a conflicted appointment and queues its Calendar restore', async () => {
+    await db
+      .collection('calendar_pilot_candidates')
+      .doc(CANDIDATE_ID)
+      .update({ status: 'conflict' });
+
+    const response = await resolver().resolveCandidate(
+      CANDIDATE_ID,
+      {
+        idempotencyKey: 'resolve_system_0001',
+        expectedVersion: 1,
+        resolution: 'system'
+      },
+      MANAGER
+    );
+
+    expect(response.candidate).toMatchObject({
+      kind: 'update_appointment',
+      status: 'rejected',
+      expectedVersion: 2
+    });
+    const restore = await db
+      .collection(BOOKING_COLLECTIONS.outboxJobs)
+      .doc(`outbox_calendar_review_${CANDIDATE_ID}`)
+      .get();
+    expect(restore.data()).toMatchObject({
+      type: 'calendar_projection_requested',
+      appointmentId: APPOINTMENT_ID,
+      idempotencyKey: calendarEventIdForAppointment(APPOINTMENT_ID),
+      status: 'pending'
+    });
+    expect(await writeCounts()).toEqual({
+      appointmentAudits: 0,
+      outboxJobs: 1,
+      candidateAudits: 1
+    });
+    // The appointment itself never moves on a keep-system decision.
+    expect((await snapshot()).appointment).toMatchObject({
+      slotId: SLOT_FROM,
+      startsAt: FROM_STARTS_AT
+    });
+  });
+
+  it.each([
+    ['system', 'pending'],
+    ['google', 'conflict']
+  ] as const)(
+    'refuses resolve %s on a %s update_appointment candidate and writes nothing',
+    async (resolution, status) => {
+      await db
+        .collection('calendar_pilot_candidates')
+        .doc(CANDIDATE_ID)
+        .update({ status });
+      const before = await everything();
+
+      await expect(
+        resolver().resolveCandidate(
+          CANDIDATE_ID,
+          {
+            idempotencyKey: `resolve_refused_${resolution}_0001`,
+            expectedVersion: 1,
+            resolution
+          },
+          MANAGER
+        )
+      ).rejects.toBeInstanceOf(ConflictError);
+
+      expect(await everything()).toEqual(before);
+    }
+  );
+});

@@ -14,6 +14,58 @@ function wantsCalendarPilotOverlay(search = '') {
   return new URLSearchParams(String(search)).get('calendarPilot') === '1';
 }
 
+const SIGN_IN_ERROR_MESSAGES = Object.freeze({
+  'auth/invalid-verification-code':
+    '驗證碼不正確或已過期。請重新登入，並輸入驗證器上最新的 6 位數字。',
+  'auth/code-expired':
+    '驗證碼已過期。請重新登入，並輸入驗證器上最新的 6 位數字。',
+  'auth/too-many-requests': '嘗試次數過多，請稍候幾分鐘再重新登入。',
+  'auth/totp-challenge-timeout': '驗證逾時，請重新登入。',
+  'auth/network-request-failed': '網路連線中斷，請確認網路後重新登入。'
+});
+
+/**
+ * 登入卡只顯示中文。試點與 API 的訊息本來就是中文；Firebase SDK 與瀏覽器的英文
+ * 原文（例如 `Firebase: Error (auth/...)`、`Failed to fetch`）一律換成固定文字。
+ */
+export function signInErrorMessage(error) {
+  const code = typeof error?.code === 'string' ? error.code : '';
+  if (Object.hasOwn(SIGN_IN_ERROR_MESSAGES, code))
+    return SIGN_IN_ERROR_MESSAGES[code];
+  const message = typeof error?.message === 'string' ? error.message : '';
+  if (!code.startsWith('auth/') && /[\u4e00-\u9fff]/.test(message))
+    return message;
+  return '登入未完成，請重新登入；若持續發生請通知管理者。';
+}
+
+/** 驗證器 App 顯示「123 456」；去掉空白後必須剛好 6 位數字，否則回傳 undefined。 */
+export function normalizeTotpCode(value) {
+  const code = String(value ?? '').replace(/\s+/g, '');
+  return /^[0-9]{6}$/.test(code) ? code : undefined;
+}
+
+/**
+ * 只有網路中斷，或確知來自伺服器且與身分無關（不是 401／403）的讀取失敗，才保留
+ * 登入狀態並就地提供重新讀取；其餘照舊回到登入（fail closed）。
+ */
+export function isRecoverableLoadError(error) {
+  return (
+    error?.code === 'NETWORK_ERROR' ||
+    (typeof error?.status === 'number' &&
+      error.status !== 401 &&
+      error.status !== 403)
+  );
+}
+
+async function renderOrShowLoadError(ops) {
+  try {
+    await ops.renderApplication();
+  } catch (error) {
+    if (!isRecoverableLoadError(error)) throw error;
+    ops.showLoadError(error);
+  }
+}
+
 function failPendingReauthentication() {
   if (sessionStorage.getItem('calPilotCsrf') !== null) {
     window.__beauessenceReauthBridgeReady = false;
@@ -28,8 +80,9 @@ function failPendingReauthentication() {
  *
  * Firebase SDK 與畫面操作由入口檔透過 ops 注入：initializeAuth(config) 回傳 auth、
  * mountRoot()、setCsrfToken(value)、registerReauthBridge()、bootStatusView(message)、
- * showLogin(message)、renderApplication()、handoffToStaffWorkbench()、
- * awaitFirstAuthState(auth)、completeGoogleSignIn()。
+ * showLogin(message)、showLoadError(error)、showLogoutLocked()、
+ * renderApplication()、handoffToStaffWorkbench()、awaitFirstAuthState(auth)、
+ * completeGoogleSignIn()。
  */
 export async function bootCalendarPilot(ops) {
   const bootGeneration = calendarPilotAuthenticationGeneration();
@@ -39,6 +92,13 @@ export async function bootCalendarPilot(ops) {
   }
   if (isCalendarPilotLogoutInProgress(sessionStorage)) {
     failPendingReauthentication();
+    // 登出沒完成時重新登入一定會被這裡擋下；日曆畫面改提供重試登出。
+    if (wantsCalendarPilotOverlay(location.search)) {
+      document.documentElement.classList.add('calendar-pilot-active');
+      ops.mountRoot();
+      ops.showLogoutLocked();
+      return;
+    }
     document.documentElement.classList.add('synthetic-workbench-ready');
     return;
   }
@@ -81,7 +141,7 @@ export async function bootCalendarPilot(ops) {
       }
       if (bootGeneration !== calendarPilotAuthenticationGeneration()) return;
       if (calendarPilotWorkbench) {
-        await ops.renderApplication();
+        await renderOrShowLoadError(ops);
         return;
       }
       await ops.handoffToStaffWorkbench();
@@ -116,7 +176,7 @@ export async function bootCalendarPilot(ops) {
       }
       if (isCalendarPilotLogoutInProgress(sessionStorage)) return;
       if (calendarPilotWorkbench) {
-        await ops.renderApplication();
+        await renderOrShowLoadError(ops);
         return;
       }
       await ops.handoffToStaffWorkbench();
@@ -130,7 +190,7 @@ export async function bootCalendarPilot(ops) {
     }
   } catch (error) {
     ops.setCsrfToken(undefined);
-    ops.showLogin(error.message ?? '登入失敗，請重新嘗試。');
+    ops.showLogin(signInErrorMessage(error));
     return;
   }
   ops.showLogin();
