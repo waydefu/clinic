@@ -225,7 +225,7 @@ function logoutRecoveryView() {
   elements['login-view'].insertAdjacentHTML(
     'afterend',
     assertRenderable(
-      '<main class="login-view"><div class="login-card"><h1>登出未完成</h1><p class="login-lead" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary">重試登出</button></div></main>'
+      '<main class="login-view" aria-label="登出未完成"><div class="login-card"><h1>登出未完成</h1><p class="login-lead" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary" type="button">重試登出</button></div></main>'
     )
   );
   logoutRecovery = elements['login-view'].nextElementSibling;

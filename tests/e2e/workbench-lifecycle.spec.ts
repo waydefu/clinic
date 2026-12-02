@@ -1093,9 +1093,7 @@ test.describe('C1 線上登出', () => {
   }
 
   const recoveryPanel = (page: Page) =>
-    page
-      .getByRole('main')
-      .filter({ has: page.getByRole('heading', { name: '登出未完成' }) });
+    page.getByRole('main', { name: '登出未完成' });
 
   const googleLogin = (page: Page) =>
     page.getByRole('button', { name: '使用 Google 帳號登入' });
