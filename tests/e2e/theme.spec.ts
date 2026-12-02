@@ -1,5 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
+import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
+import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
+
+import { createBooking, login } from './support/workbench.js';
+
 // 三個主題必須真的覆蓋整個頁面。
 //
 // 這個測試的存在是因為一個實際發生過的缺陷：hero 漸層、公告帶、頁尾與環境標籤
@@ -516,3 +522,360 @@ test.describe('動效系統', () => {
     });
   });
 });
+
+// E2a：欄位邊框（1.4.11）、深色列內按鈕與危險鍵（1.4.3）、焦點框（1.4.11）。
+// 三主題 × 三介面（/booking、/staff、/staff?calendarPilot=1），手機寬度 320／390／600，
+// 工作臺另加 1024。主題用 data-theme 屬性直接切換（工作臺登入會清 localStorage）。
+
+const WIDTHS = [320, 390, 600] as const;
+const STAFF_WIDTHS = [...WIDTHS, 1024] as const;
+
+type Measured = {
+  color: string;
+  background: string;
+  parentBackground: string;
+  border: string;
+  outlineColor: string;
+  outlineWidth: string;
+};
+
+/** 往上找第一個不透明的底色；找不到就當白底。 */
+async function measure(page: Page, selector: string): Promise<Measured> {
+  return page
+    .locator(selector)
+    .first()
+    .evaluate((element) => {
+      const opaque = (node: Element | null): string => {
+        for (let n = node; n !== null; n = n.parentElement) {
+          const value = window.getComputedStyle(n).backgroundColor;
+          const alpha = value.match(/[\d.]+/g)?.[3];
+          if (alpha === undefined || Number(alpha) > 0.95) {
+            if (!value.startsWith('rgba(0, 0, 0, 0)')) return value;
+          }
+        }
+        return 'rgb(255, 255, 255)';
+      };
+      const style = window.getComputedStyle(element);
+      return {
+        color: style.color,
+        background: opaque(element),
+        parentBackground: opaque(element.parentElement),
+        border: style.borderTopColor,
+        outlineColor: style.outlineColor,
+        outlineWidth: style.outlineWidth
+      };
+    });
+}
+
+async function setTheme(page: Page, theme: string) {
+  await page.evaluate(
+    (value) => document.documentElement.setAttribute('data-theme', value),
+    theme
+  );
+}
+
+const calendarBookingRole = ROLES.map((role) => {
+  const accountId = `e2e-role-${role}`;
+  const permissions = permissionsFor({
+    workspace: {
+      authenticated: true,
+      currentAccountId: accountId,
+      accounts: [{ id: accountId, role, status: 'active' }]
+    }
+  });
+  return { role, permissions };
+})
+  .filter(({ permissions }) => permissions.includes(PERMISSIONS.CREATE_BOOKING))
+  .sort(
+    (left, right) => left.permissions.length - right.permissions.length
+  )[0]?.role;
+
+async function mockCalendarPilot(page: Page) {
+  await page.addInitScript((role) => {
+    sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+    sessionStorage.setItem('calPilotRole', role as string);
+  }, calendarBookingRole);
+  await page.route('**/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json: Record<string, unknown> | unknown[] =
+      path === '/v1/calendar-session/me'
+        ? { actorId: 'opaque_server_staff', actorRole: calendarBookingRole }
+        : path === '/v1/calendar-session/client-config'
+          ? {
+              apiKey: 'test-api-key',
+              authDomain: 'example.invalid',
+              projectId: 'test-project',
+              appId: 'test-app-id'
+            }
+          : path === '/v1/calendar/status'
+            ? {
+                health: 'healthy',
+                activeSource: null,
+                lastSuccessfulSyncAt: null,
+                nextScheduledSyncAt: null,
+                pendingCandidateCount: 0,
+                conflictCount: 0,
+                expiresAt: '2026-12-31T04:51:37Z'
+              }
+            : path === '/v1/calendar/candidates'
+              ? [
+                  {
+                    candidateId: 'candidate_invalid_001',
+                    kind: 'invalid_format',
+                    status: 'pending',
+                    displayLabel: '格式需修正',
+                    startsAt: null,
+                    endsAt: null,
+                    sourceVersion: 1,
+                    expectedVersion: 0,
+                    validationErrors: ['title_format_invalid'],
+                    createdAt: '2026-08-31T04:00:00.000Z',
+                    before: null
+                  }
+                ]
+              : path === '/v1/calendar/synthetic-patients'
+                ? [{ patientCode: 'A17' }]
+                : path === '/v1/calendar/availability'
+                  ? {
+                      generatedAt: '2026-08-31T04:00:00.000Z',
+                      sourceVersion: 1,
+                      blocks: []
+                    }
+                  : [];
+    await route.fulfill({ json });
+  });
+}
+
+function expectField(m: Measured, label: string) {
+  expect(
+    contrast(m.border, m.background),
+    `${label} 邊框對欄內底`
+  ).toBeGreaterThanOrEqual(3);
+  expect(
+    contrast(m.border, m.parentBackground),
+    `${label} 邊框對外圍底`
+  ).toBeGreaterThanOrEqual(3);
+}
+
+function expectFocus(m: Measured, label: string) {
+  expect(parseFloat(m.outlineWidth), `${label} 焦點框寬度`).toBeGreaterThan(0);
+  expect(
+    contrast(m.outlineColor, m.parentBackground),
+    `${label} 焦點框對相鄰底色`
+  ).toBeGreaterThanOrEqual(3);
+}
+
+async function focusByKeyboard(
+  page: Page,
+  selector: string
+): Promise<Measured> {
+  await page.keyboard.press('Shift'); // 讓程式focus 走 :focus-visible
+  await page.locator(selector).first().focus();
+  return measure(page, selector);
+}
+
+for (const theme of THEMES) {
+  test.describe(`E2a 對比與焦點：${theme}`, () => {
+    test('/booking：欄位邊框、危險鍵、焦點框', async ({ page }) => {
+      await applyTheme(page, '/booking', theme);
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const selector of [
+          '#patient-name',
+          '#patient-phone',
+          '#patient-note'
+        ])
+          expectField(await measure(page, selector), `${width} ${selector}`);
+        await page.evaluate(() => {
+          const host = document.createElement('div');
+          host.className = 'confirm-dialog';
+          host.id = 'e2a-danger-host';
+          host.innerHTML =
+            '<button class="button button-danger" type="button">確認取消</button>';
+          document.body.append(host);
+        });
+        const danger = await measure(page, '#e2a-danger-host .button-danger');
+        expect(
+          contrast(danger.color, danger.background),
+          `${width} 確認取消`
+        ).toBeGreaterThanOrEqual(4.5);
+        await page.locator('#e2a-danger-host').evaluate((el) => el.remove());
+        expectFocus(
+          await focusByKeyboard(page, '[data-booking-type="initial"]'),
+          `${width} 預約頁按鈕`
+        );
+        expectFocus(
+          await focusByKeyboard(page, '.patient-footer a'),
+          `${width} 頁尾連結（深底）`
+        );
+      }
+    });
+
+    test('/staff：欄位邊框、列內按鈕、重新整理鈕、焦點框', async ({ page }) => {
+      await login(page);
+      await createBooking(page);
+      await page.goto('/staff#appointments-section');
+      await page.locator('#appointment-status-filter').selectOption('all');
+      await expect(
+        page.locator('[data-appointment-card]').first()
+      ).toBeVisible();
+      await setTheme(page, theme);
+      await page.evaluate(() => {
+        document
+          .querySelector<HTMLElement>('#sync-line')
+          ?.removeAttribute('hidden');
+      });
+      for (const width of STAFF_WIDTHS) {
+        await page.setViewportSize({ width, height: 800 });
+        for (const selector of [
+          '#booking-name',
+          '#booking-phone',
+          '#booking-nationality',
+          '#appointment-search',
+          '#appointment-status-filter',
+          '#slots [data-select-slot]'
+        ])
+          expectField(await measure(page, selector), `${width} ${selector}`);
+        for (const selector of [
+          '.appointment-arrival-button',
+          '.action-menu > summary',
+          '#sync-refresh'
+        ]) {
+          const m = await measure(page, selector);
+          expect(
+            contrast(m.color, m.background),
+            `${width} ${selector}`
+          ).toBeGreaterThanOrEqual(4.5);
+        }
+        // :hover 與 [open] 狀態
+        await page
+          .locator('.action-menu')
+          .first()
+          .evaluate((el) => ((el as HTMLDetailsElement).open = true));
+        const open = await measure(page, '.action-menu > summary');
+        expect(
+          contrast(open.color, open.background),
+          `${width} 更多處置 [open]`
+        ).toBeGreaterThanOrEqual(4.5);
+        await page
+          .locator('.action-menu')
+          .first()
+          .evaluate((el) => ((el as HTMLDetailsElement).open = false));
+        const arrival = page.locator('.appointment-arrival-button').first();
+        await arrival.scrollIntoViewIfNeeded();
+        await arrival.hover();
+        const hover = await measure(page, '.appointment-arrival-button');
+        expect(
+          contrast(hover.color, hover.background),
+          `${width} 到診 :hover`
+        ).toBeGreaterThanOrEqual(4.5);
+        expectFocus(
+          await focusByKeyboard(page, '.appointment-arrival-button'),
+          `${width} 到診`
+        );
+        expectFocus(
+          await focusByKeyboard(page, '.action-menu > summary'),
+          `${width} 更多處置`
+        );
+        // 深底區（hero）內的可聚焦元素：焦點框要對深底 >=3:1。
+        for (const selector of [
+          '#sync-refresh',
+          '.compact-hero details > summary'
+        ])
+          expectFocus(
+            await focusByKeyboard(page, selector),
+            `${width} hero ${selector}`
+          );
+      }
+    });
+
+    test('/staff?calendarPilot=1：欄位邊框與焦點框', async ({ page }) => {
+      await mockCalendarPilot(page);
+      await applyTheme(page, '/staff?calendarPilot=1', theme);
+      await expect(
+        page.getByRole('heading', { name: 'Calendar 待確認變更' })
+      ).toBeVisible();
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 800 });
+        expectField(
+          await measure(page, '[data-candidate-filter]'),
+          `${width} 候選篩選`
+        );
+        const field = await measure(page, '[data-candidate-filter]');
+        expect(
+          parseFloat(
+            await page
+              .locator('.cp-form input, .cp-form select')
+              .first()
+              .evaluate((el) => getComputedStyle(el).fontSize)
+          ),
+          `${width} .cp-form 字級`
+        ).toBeGreaterThanOrEqual(16);
+        expect(field.background).toBe('rgb(255, 255, 255)');
+        expectFocus(
+          await focusByKeyboard(page, '[data-candidate-filter]'),
+          `${width} 篩選下拉`
+        );
+      }
+    });
+  });
+}
+
+for (const theme of THEMES) {
+  test.describe(`E2a 補強：${theme}`, () => {
+    test('確認框（真的 showModal）的理由下拉邊框 >=3:1', async ({ page }) => {
+      await login(page);
+      await createBooking(page);
+      await page.goto('/staff#appointments-section');
+      await page.locator('#appointment-status-filter').selectOption('all');
+      await setTheme(page, theme);
+      const card = page.locator('[data-appointment-card]').first();
+      await card.locator('.action-menu summary').click();
+      await card.locator('[data-appointment-action="delete"]').click();
+      const select = page.locator(
+        'dialog.confirm-dialog[open] .confirm-dialog-reason select'
+      );
+      await expect(select).toBeVisible();
+      expectField(
+        await measure(page, '.confirm-dialog-reason select'),
+        'confirm 理由下拉'
+      );
+    });
+
+    test('審核頁文字固定淺色主題：標籤與篩選 >=4.5:1，對話框欄位字級 >=16px', async ({
+      page
+    }) => {
+      await mockCalendarPilot(page);
+      await applyTheme(page, '/staff?calendarPilot=1', theme);
+      await expect(
+        page.getByRole('heading', { name: 'Calendar 待確認變更' })
+      ).toBeVisible();
+      for (const selector of ['.cp-form label', '.cp-filter']) {
+        const m = await measure(page, selector);
+        expect(
+          contrast(m.color, m.background),
+          `${selector} 文字`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      await page.getByRole('button', { name: '受控修正' }).click();
+      const dialog = page.getByRole('dialog', { name: '受控修正候選' });
+      await expect(dialog).toBeVisible();
+      const label = await measure(page, '.cp-correction > label');
+      expect(
+        contrast(label.color, label.background),
+        '.cp-correction > label'
+      ).toBeGreaterThanOrEqual(4.5);
+      const sizes = await dialog
+        .locator('.cp-correction select, .cp-correction input')
+        .evaluateAll((els) =>
+          els.map((el) => ({
+            name: el.getAttribute('name'),
+            size: parseFloat(getComputedStyle(el).fontSize)
+          }))
+        );
+      expect(sizes.length).toBeGreaterThan(0);
+      for (const { name, size } of sizes)
+        expect(size, `欄位 ${name} 字級`).toBeGreaterThanOrEqual(16);
+    });
+  });
+}

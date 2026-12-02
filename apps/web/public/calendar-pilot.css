@@ -178,17 +178,20 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 0.8rem;
 }
-.cp-form label {
+.cp-form label,
+.cp-correction > label {
   display: grid;
   gap: 0.3rem;
   font-size: 0.82rem;
   font-weight: 700;
 }
 .cp-form input,
-.cp-form select {
+.cp-form select,
+.cp-correction select,
+.cp-correction input {
   min-height: 44px;
   width: 100%;
-  border: 1px solid #b9cec5;
+  border: 1px solid #74897f;
   border-radius: 10px;
   padding: 0.55rem 0.65rem;
   background: #fff;
@@ -283,7 +286,7 @@
 }
 .cp-filter select {
   min-height: 44px;
-  border: 1px solid #b9cec5;
+  border: 1px solid #74897f;
   border-radius: 10px;
   padding: 0.55rem 0.65rem;
   background: #fff;
@@ -311,9 +314,9 @@
 }
 .cp-dialog {
   width: min(680px, calc(100% - 1rem));
-  max-height: calc(100vh - 2rem);
+  max-height: calc(100svh - 2rem);
   overflow: auto;
-  border: 1px solid #b9cec5;
+  border: 1px solid #74897f;
   border-radius: 18px;
   padding: 0;
   color: #18352d;
@@ -326,23 +329,6 @@
   display: grid;
   gap: 0.9rem;
   padding: 1.2rem;
-}
-.cp-correction > label {
-  display: grid;
-  gap: 0.3rem;
-  font-size: 0.82rem;
-  font-weight: 700;
-}
-.cp-correction select,
-.cp-correction input {
-  min-height: 44px;
-  width: 100%;
-  border: 1px solid #b9cec5;
-  border-radius: 10px;
-  padding: 0.55rem 0.65rem;
-  background: #fff;
-  color: #18352d;
-  font: inherit;
 }
 .cp-correction fieldset {
   margin: 0;
