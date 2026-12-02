@@ -97,8 +97,10 @@ function probe([rootSelector, minText, secondary]: [
   const viewportWidth = document.documentElement.clientWidth;
   const digits = (value: string) => value.replace(/\d+/g, '0');
   const keyOf = (element: Element): string => {
+    // 狀態與時間相依的 class（is-／has-、今天、現在）不進 key：同一個元素在
+    // 不同時刻跑會有不同的 class，比對就會失準。
     const classes = [...element.classList].filter(
-      (name) => !/^(?:is|has)-/.test(name)
+      (name) => !/^(?:is|has)-|^wv-(?:today|now)$/.test(name)
     );
     const own = `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${classes.map((name) => `.${name}`).join('')}`;
     if (element.id || classes.length > 0 || element.parentElement === null)
@@ -202,7 +204,14 @@ function probe([rootSelector, minText, secondary]: [
       painted(style.backgroundColor) ||
       style.textDecorationLine.includes('underline') ||
       control instanceof HTMLInputElement;
-    if (!looksClickable) shape.push({ key: controlKey(control), detail: '' });
+    // 與 affordance.spec.ts 相同的例外：導覽列靠位置表意、<summary> 由瀏覽器畫
+    // 展開標記、跳至內容連結平時藏起來、標誌就是「回首頁」。
+    const exempt =
+      control.closest('nav, .workspace-nav, .patient-nav, summary') !== null ||
+      control.classList.contains('skip-link') ||
+      control.classList.contains('brand');
+    if (!looksClickable && !exempt)
+      shape.push({ key: controlKey(control), detail: '' });
   }
 
   // 只看得見的文字：只給報讀器的隱藏文字（1px 外框）不算。
