@@ -132,6 +132,10 @@ Google push notification → proposed webhook → 驗證 channel token
 仍須執行正常 domain command、重查 slot/capacity 衝突並追加 audit/outbox——這正是
 D-016 尚未定案的 reviewer authority／matching／delete semantics 邊界。
 
+回診提醒是單向投影：Google 上人工移動或刪除提醒不會產生候選，也不會被還原。
+worker 對待審佇列只做維護（同一事件出現新版本時，把舊版本仍未決的候選標成
+superseded），不修改預約資料。
+
 ### 4.3 syncToken 與 410
 
 Google 的 `syncToken` 過期會回 `410 Gone`。處理方式：捨棄該 token，改做一次全量

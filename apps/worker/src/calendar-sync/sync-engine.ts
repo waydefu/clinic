@@ -4,6 +4,7 @@ import {
   extractCalendarContact,
   extractCalendarEventRange,
   isSelfProjectedCalendarEcho,
+  isSelfProjectedFollowUpReminder,
   isUtcIsoTimestamp,
   parseCalendarEntry,
   planCalendarInboundDetection,
@@ -161,6 +162,12 @@ export interface CalendarMirrorMutation {
     readonly startsAt: string;
     readonly endsAt: string;
   };
+  /**
+   * The candidate of the mirror revision this mutation replaces. Review is
+   * fenced to the mirror's current ETag, so a still-pending candidate for the
+   * replaced revision can never be decided; the commit marks it superseded.
+   */
+  readonly supersedesCandidateId?: string;
 }
 
 export interface CalendarSyncCommit {
@@ -416,13 +423,19 @@ export class CalendarSyncEngine {
                 }
               };
         const selfProjectedEcho =
-          liveAppointment !== undefined &&
-          isSelfProjectedCalendarEcho({
-            event,
-            appointmentId: liveAppointment.appointmentId,
-            appointmentStatus: liveAppointment.status,
-            startsAt: liveAppointment.startsAt
-          });
+          identity.logicalKind === 'follow_up_reminder'
+            ? identity.appointmentId !== undefined &&
+              isSelfProjectedFollowUpReminder({
+                event,
+                sourceAppointmentId: identity.appointmentId
+              })
+            : liveAppointment !== undefined &&
+              isSelfProjectedCalendarEcho({
+                event,
+                appointmentId: liveAppointment.appointmentId,
+                appointmentStatus: liveAppointment.status,
+                startsAt: liveAppointment.startsAt
+              });
         const range = extractCalendarEventRange(event);
         const detection = planCalendarInboundDetection({
           selfProjectedEcho,
@@ -438,6 +451,7 @@ export class CalendarSyncEngine {
             : {
                 liveAppointment: {
                   appointmentId: liveAppointment.appointmentId,
+                  status: liveAppointment.status,
                   startsAt: liveAppointment.startsAt
                 }
               }),
@@ -506,11 +520,22 @@ export class CalendarSyncEngine {
               : (existing?.localDirty ?? false),
           updatedAt: now
         };
+        const supersedes =
+          existing === undefined
+            ? {}
+            : {
+                supersedesCandidateId: opaqueId(
+                  configuration.pseudonymKey,
+                  'candidate',
+                  `${mirrorId}:${existing.etag}:${existing.externalStatus}`
+                )
+              };
         if (kind === undefined || managedProjectionMatch || selfProjectedEcho) {
           mutations.push({
             mirror,
             ...appointmentGuard,
-            ...managedProjectionGuard
+            ...managedProjectionGuard,
+            ...supersedes
           });
           skipped += 1;
           continue;
@@ -530,7 +555,10 @@ export class CalendarSyncEngine {
           sourceVersion: configuration.sourceVersion,
           expectedVersion: existing === undefined ? 0 : 1,
           parsed,
-          validationErrors: parsed.ok ? [] : parsed.errors,
+          // The errors describe the CAL-PILOT title grammar. Clinic events are
+          // identified by event id, never by their ADR-0002 title.
+          validationErrors:
+            kind === 'invalid_format' && !parsed.ok ? parsed.errors : [],
           createdAt: now,
           ...(existing?.parsed === undefined
             ? {}
@@ -555,6 +583,7 @@ export class CalendarSyncEngine {
           mirror,
           ...appointmentGuard,
           ...managedProjectionGuard,
+          ...supersedes,
           candidate,
           ...(suggestionContact === undefined ? {} : { suggestionContact }),
           ...(kind === 'unmatched' && range !== undefined

@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 
-import { calendarEventIdForAppointment } from './calendar-event-id.js';
+import {
+  calendarEventIdForAppointment,
+  calendarEventIdForFollowUp
+} from './calendar-event-id.js';
 import {
   assertClinicCalendarPayloadAllowlist,
   buildClinicCalendarEventBody,
@@ -12,6 +15,7 @@ import {
   inboundFieldAllowlist,
   isOnBookingKindGrid,
   isSelfProjectedCalendarEcho,
+  isSelfProjectedFollowUpReminder,
   resolveCalendarEventIdentity
 } from './calendar-projection.js';
 
@@ -253,6 +257,67 @@ describe('clinic Calendar identity and echo skip', () => {
       logicalKind: 'appointment',
       linkId: 'appointment_001'
     });
+  });
+
+  // worker-calendar-sync-1-1 / F-1201-04: Google keeps the last private
+  // properties and times on a deleted event; that delete is not our write.
+  it('never takes a deleted event for an echo, even with the projected body', () => {
+    const payload = body();
+    expect(
+      isSelfProjectedCalendarEcho({
+        event: {
+          id: payload.id,
+          status: 'cancelled',
+          start: payload.start,
+          end: payload.end,
+          extendedProperties: payload.extendedProperties
+        },
+        appointmentId: 'appointment_001',
+        appointmentStatus: 'confirmed',
+        startsAt: '2030-01-02T04:00:00.000Z'
+      })
+    ).toBe(false);
+  });
+
+  // domain-calendar-auth-2: a reminder links to the finished source visit, so
+  // it cannot be compared with a live appointment like a booking event.
+  it('recognises the worker-written follow-up reminder by its private markers', () => {
+    const reminder = buildClinicCalendarEventBody({
+      eventId: calendarEventIdForFollowUp('appointment_001'),
+      appointmentId: 'appointment_001',
+      appointmentStatus: 'follow_up_required',
+      bookingKind: 'follow_up',
+      startsAt: '2030-02-02T04:00:00.000Z',
+      endsAt: '2030-02-02T05:00:00.000Z',
+      colorId: '10',
+      clinicName: '一森渼診所',
+      clinicAddress: 'synthetic-location',
+      correlationId: 'corr_followup_001'
+    });
+    const event = {
+      id: reminder.id,
+      start: reminder.start,
+      end: reminder.end,
+      extendedProperties: reminder.extendedProperties
+    };
+    expect(
+      isSelfProjectedFollowUpReminder({
+        event,
+        sourceAppointmentId: 'appointment_001'
+      })
+    ).toBe(true);
+    expect(
+      isSelfProjectedFollowUpReminder({
+        event,
+        sourceAppointmentId: 'appointment_002'
+      })
+    ).toBe(false);
+    expect(
+      isSelfProjectedFollowUpReminder({
+        event: { id: reminder.id, start: reminder.start, end: reminder.end },
+        sourceAppointmentId: 'appointment_001'
+      })
+    ).toBe(false);
   });
 
   it('skips a self-projected outbound patch replay', () => {

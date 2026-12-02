@@ -90,6 +90,82 @@ describe('calendar inbound detection', () => {
       appointmentId: 'appointment_001'
     });
   });
+
+  // worker-calendar-sync-1-1 / F-1201-04: a deleted event can keep the
+  // projected markers of a still-open booking; a delete is never an echo then.
+  it('opens a delete candidate for a deleted event even when its markers still match the open booking', () => {
+    expect(
+      planCalendarInboundDetection({
+        selfProjectedEcho: true,
+        appointmentId: 'appointment_001',
+        logicalKind: 'appointment',
+        eventCancelled: true,
+        liveAppointment: APPOINTMENT
+      })
+    ).toMatchObject({
+      action: 'candidate',
+      status: 'pending',
+      changeType: 'delete',
+      appointmentId: 'appointment_001'
+    });
+  });
+
+  // worker-calendar-sync-1-2 / domain-calendar-auth-1: the clinic's own
+  // cancel, no-show and appointment removal delete the event.
+  it.each(['cancelled', 'no_show'] as const)(
+    'treats the delete of a %s appointment as the clinic projection, not a candidate',
+    (status) => {
+      for (const selfProjectedEcho of [false, true])
+        expect(
+          planCalendarInboundDetection({
+            selfProjectedEcho,
+            appointmentId: 'appointment_001',
+            logicalKind: 'appointment',
+            eventCancelled: true,
+            liveAppointment: { ...APPOINTMENT, status }
+          })
+        ).toEqual({ action: 'skip_echo' });
+    }
+  );
+
+  it('treats the delete of an appointment that no longer exists as the clinic projection', () => {
+    expect(
+      planCalendarInboundDetection({
+        selfProjectedEcho: false,
+        appointmentId: 'appointment_001',
+        logicalKind: 'appointment',
+        eventCancelled: true
+      })
+    ).toEqual({ action: 'skip_echo' });
+  });
+
+  it('still opens a delete candidate when a finished visit loses its event', () => {
+    expect(
+      planCalendarInboundDetection({
+        selfProjectedEcho: false,
+        appointmentId: 'appointment_001',
+        logicalKind: 'appointment',
+        eventCancelled: true,
+        liveAppointment: { ...APPOINTMENT, status: 'completed' }
+      })
+    ).toMatchObject({ action: 'candidate', changeType: 'delete' });
+  });
+
+  // domain-calendar-auth-2: reminders have no reviewable action, and the
+  // worker deletes them itself when the follow-up is booked or dropped.
+  it('does not open a candidate for a self-projected or deleted follow-up reminder', () => {
+    for (const [selfProjectedEcho, eventCancelled] of [
+      [true, false],
+      [false, true]
+    ] as const)
+      expect(
+        planCalendarInboundDetection({
+          selfProjectedEcho,
+          logicalKind: 'follow_up_reminder',
+          eventCancelled
+        })
+      ).toEqual({ action: 'skip_echo' });
+  });
 });
 
 describe('calendar candidate approve and reject', () => {
@@ -311,6 +387,23 @@ describe('calendar candidate review and the appointment status since detection',
       }
     );
   });
+
+  // domain-calendar-auth-1: a recorded terminal status equals itself, so the
+  // equality check alone would plan cancel/reschedule on a finished booking.
+  it.each(['cancelled', 'completed', 'no_show'] as const)(
+    'never applies a candidate that recorded the %s status it still has',
+    (status) => {
+      for (const candidate of [PENDING, DELETE])
+        expect(
+          plan(status, { ...candidate, expectedStatus: status })
+        ).toMatchObject({
+          outcome: 'conflict',
+          nextStatus: 'superseded',
+          reason: 'stale',
+          mutateAppointment: false
+        });
+    }
+  );
 
   it('does not let the status check change a rejection', () => {
     expect(
