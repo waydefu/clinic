@@ -2717,7 +2717,6 @@ label.has-error input {
    欄位仍捲得到上半部（booking-A11）。 */
 html:has(dialog[open]) {
   overflow: hidden;
-  scrollbar-gutter: stable;
 }
 dialog {
   max-height: calc(100vh - var(--space-2xl));

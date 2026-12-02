@@ -40,14 +40,14 @@ function ensureDialog() {
   reasonField.className = 'confirm-dialog-reason';
   reasonSelect = document.createElement('select');
   // 有預設空白選項時理由是必選；漏選時在框內用中文說明，不靠瀏覽器的提示（#6、#8）。
+  // 說明放在 label 外、用 aria-describedby 連到 select：放在 label 裡會被併進
+  // select 的名稱（N-b）。
   reasonError = document.createElement('span');
   reasonError.className = 'field-error';
+  reasonError.id = 'confirm-dialog-reason-error';
   reasonError.setAttribute('role', 'alert');
-  reasonSelect.addEventListener('change', () => {
-    reasonSelect.removeAttribute('aria-invalid');
-    reasonError.hidden = true;
-  });
-  reasonField.append(reasonSelect, reasonError);
+  reasonSelect.addEventListener('change', () => showReasonError(false));
+  reasonField.append(reasonSelect);
   reasonField.hidden = true;
 
   const actions = document.createElement('div');
@@ -70,8 +70,7 @@ function ensureDialog() {
     // 連按的第二下會落在下一個確認框同一位置的按鈕上，不能替使用者確認下一步。
     if (event.detail > 1) return;
     if (!reasonField.hidden && reasonSelect.value === '') {
-      reasonSelect.setAttribute('aria-invalid', 'true');
-      reasonError.hidden = false;
+      showReasonError(true);
       reasonSelect.focus();
       return;
     }
@@ -100,8 +99,27 @@ function ensureDialog() {
   secretField.hidden = true;
 
   actions.append(cancelButton, confirmButton);
-  dialog.append(titleNode, messageNode, reasonField, secretField, actions);
+  dialog.append(
+    titleNode,
+    messageNode,
+    reasonField,
+    reasonError,
+    secretField,
+    actions
+  );
   document.body.append(dialog);
+}
+
+// 說明藏起來時連 aria-describedby 一起拿掉：直接引用的隱藏元素仍會被讀成描述。
+function showReasonError(shown) {
+  reasonError.hidden = !shown;
+  if (shown) {
+    reasonSelect.setAttribute('aria-invalid', 'true');
+    reasonSelect.setAttribute('aria-describedby', reasonError.id);
+  } else {
+    reasonSelect.removeAttribute('aria-invalid');
+    reasonSelect.removeAttribute('aria-describedby');
+  }
 }
 
 // title 與 cancelLabel 是選填（booking-2）：不給時維持舊的「操作確認」與「取消」，
@@ -110,6 +128,7 @@ function open(
   message,
   { danger, confirmLabel, title = '操作確認', cancelLabel = '取消' }
 ) {
+  showReasonError(false);
   titleNode.textContent = title;
   cancelButton.textContent = cancelLabel;
   messageNode.textContent = message;
@@ -152,8 +171,6 @@ export function confirmWithReason(
 ) {
   ensureDialog();
   reasonField.hidden = false;
-  reasonSelect.removeAttribute('aria-invalid');
-  reasonError.hidden = true;
   reasonError.textContent = `請選擇${label}。`;
   secretField.hidden = secret === undefined;
   secretInput.value = '';

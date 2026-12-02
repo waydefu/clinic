@@ -141,9 +141,13 @@ test.describe('工作臺手機版版面', () => {
           return { y: box.y, width: box.width };
         })
       );
+    // 處置鍵一個一列、同寬：「更多處置」就地展開，和修改備註並排的話展開時會換列
+    // 跳動，所以開關自己佔一整列（E2b 第三輪 #4）。
     expect(actionBoxes).toHaveLength(3);
-    expect(actionBoxes[0].width).toBeGreaterThan(actionBoxes[1].width * 1.8);
-    expect(Math.abs(actionBoxes[1].y - actionBoxes[2].y)).toBeLessThan(2);
+    for (const box of actionBoxes.slice(1))
+      expect(Math.abs(box.width - actionBoxes[0].width)).toBeLessThan(2);
+    expect(actionBoxes[1].y).toBeGreaterThan(actionBoxes[0].y);
+    expect(actionBoxes[2].y).toBeGreaterThan(actionBoxes[1].y);
 
     await page.locator('.row-select').first().check();
     await expect(page.locator('#appointment-batch-bar')).toBeVisible();

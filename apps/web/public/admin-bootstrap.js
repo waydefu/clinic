@@ -399,10 +399,13 @@ compactCalendar.addEventListener('change', () => {
 // 頂端 #status 是唯一的 aria-live 播報點；anchorId 則把同一句話放到剛按下的
 // 按鈕旁邊。長頁面上只寫頂端等於沒有回饋——操作者看不到成功或失敗的原因。
 // 日期、星期、時間各自不斷行（#9、workbench-A1）：中文任兩字之間都能換行。
+// 整句包成一個 span：#status 是 flex，直接放多段文字會讓每段各成一個 flex 項目，
+// 前半句被擠成一兩字一行、片段之間的空格也不見（E2b 第三輪 #1）。
 const DATE_PART = /((?:\d{4}年)?\d{1,2}月\d{1,2}日|星期.|\d{1,2}:\d{2})/;
 function setText(node, text) {
-  node.replaceChildren(
-    ...String(text)
+  const line = document.createElement('span');
+  line.append(
+    ...String(text ?? '')
       .split(DATE_PART)
       .map((part, index) =>
         index % 2 === 0
@@ -413,7 +416,17 @@ function setText(node, text) {
             })
       )
   );
+  node.replaceChildren(line);
 }
+
+// 手機上成功、錯誤訊息黏在頂端；長句或放大文字時比預留的 8rem 高，捲動與焦點
+// 定位要讓出它的實際高度，否則蓋住下方欄位（E2b 第三輪 #2，見 workbench.css）。
+new ResizeObserver(() =>
+  document.documentElement.style.setProperty(
+    '--status-height',
+    `${elements.status.offsetHeight}px`
+  )
+).observe(elements.status);
 
 let inlineStatus;
 function message(text, tone = 'info', anchorId, retry) {
@@ -2345,19 +2358,23 @@ elements['discard-schedule'].addEventListener('click', async () => {
 });
 
 // 漏選時用頁內的中文說明與 aria-invalid，不用瀏覽器的驗證氣泡——瀏覽器是英文時
-// 氣泡就是英文（#8、D10）。
+// 氣泡就是英文（#8、D10）。說明放在 label 後面、用 aria-describedby 連到欄位：
+// 放在 label 裡會被併進欄位的名稱（N-b）。
 elements['follow-up-list'].addEventListener(
   'invalid',
   (event) => {
     event.preventDefault();
     const field = event.target;
     const label = field.closest('label');
+    const id = `follow-up-error-${field.form?.dataset.followUpForm}-${field.name}`;
     field.setAttribute('aria-invalid', 'true');
+    field.setAttribute('aria-describedby', id);
     label?.classList.add('has-error');
-    if (label?.querySelector('.field-error') === null)
-      label.append(
+    if (document.getElementById(id) === null)
+      (label ?? field).after(
         Object.assign(document.createElement('span'), {
           className: 'field-error',
+          id,
           textContent:
             field.name === 'status' ? '請選擇醫師指示。' : '請確認這一欄。'
         })
@@ -2369,9 +2386,10 @@ elements['follow-up-list'].addEventListener(
 elements['follow-up-list'].addEventListener('change', (event) => {
   const field = event.target;
   if (field.getAttribute('aria-invalid') !== 'true') return;
+  document.getElementById(field.getAttribute('aria-describedby'))?.remove();
   field.removeAttribute('aria-invalid');
+  field.removeAttribute('aria-describedby');
   field.closest('label')?.classList.remove('has-error');
-  field.closest('label')?.querySelector('.field-error')?.remove();
 });
 
 elements['follow-up-list'].addEventListener('submit', async (event) => {
