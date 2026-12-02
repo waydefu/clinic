@@ -1165,6 +1165,7 @@ describe('D2 automatic unlock of a stuck worker lease', () => {
         action: 'calendar_worker_lease_auto_unlocked',
         actorId: 'calendar_sync_worker',
         previousOwner: 'synthetic_stuck_owner',
+        previousErrorCode: null,
         leaseAcquiredAt: lease.workerLeaseAcquiredAt,
         leaseExpiresAt: lease.workerLeaseExpiresAt,
         occurredAt: unlockedAt

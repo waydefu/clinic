@@ -904,6 +904,8 @@ export class CalendarPilotRuntime {
         action: 'calendar_worker_lease_auto_unlocked',
         actorId: 'calendar_sync_worker',
         previousOwner: owner,
+        // The update above replaces it; keep why the owner was held.
+        previousErrorCode: configuration['lastErrorCode'] ?? null,
         leaseAcquiredAt: acquiredAt,
         leaseExpiresAt: expiresAt,
         occurredAt

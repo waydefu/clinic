@@ -15,7 +15,7 @@
   - 實作對照（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts` 的 `acquire`／`recoverStuckLease`）：
     - 伺服器時間＝Firestore 交易讀取的 `readTime`；取鎖時把它寫成 `workerLeaseAcquiredAt`，worker 本機時鐘不參與解鎖判斷；
     - `workerLeaseAcquiredAt`＋4 分鐘 lease＋15 分鐘 GRACE，且 `workerLeaseExpiresAt`＋15 分鐘都已過，才在下一次取鎖時解鎖；該次不接手，由下一個取鎖者接手；
-    - 標記存在 `calendar_pilot_lease_recovery/active` 的 `lastAutoUnlockAt`；24 小時內已解鎖過，或標記讀不懂，就只寫 `health: degraded`、`lastErrorCode: worker_lease_auto_unlock_limited`，owner 留給人工處理；
+    - 標記存在 `calendar_pilot_lease_recovery/active` 的 `lastAutoUnlockAt`。熔斷是從 `lastAutoUnlockAt` 起算 24 小時的暫停：期間再遇到卡住的 owner，只寫 `health: degraded`、`lastErrorCode: worker_lease_auto_unlock_limited` 告警，交人工；滿 24 小時仍無人處理，下一次取鎖會再自動解鎖一次（照前提「24 小時內最多 1 次」的字面）。標記讀不懂時一直不解鎖，直到人工修正；
     - 解鎖時同一交易清 owner、寫 `health: degraded`／`lastErrorCode: worker_lease_auto_unlocked`、寫標記，並以 `create` 寫入一筆 `calendar_worker_lease_auto_unlocked` 稽核紀錄（ID 由舊 owner 與取鎖時間推導，已存在就整筆交易失敗）；
     - owner、`workerLeaseAcquiredAt`、`workerLeaseExpiresAt`、讀取時間任一為 null、缺漏或格式錯誤就不解鎖。本版之前取得、沒有 `workerLeaseAcquiredAt` 的 lease 也不解鎖。
   - 前提：

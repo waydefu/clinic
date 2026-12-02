@@ -1535,6 +1535,7 @@ describe('calendar pilot worker lease automatic unlock (D2)', () => {
             action: 'calendar_worker_lease_auto_unlocked',
             actorId: 'calendar_sync_worker',
             previousOwner: 'synthetic_stuck_owner',
+            previousErrorCode: null,
             leaseAcquiredAt: STARTED,
             leaseExpiresAt: at(4),
             occurredAt: at(19)
@@ -1542,6 +1543,18 @@ describe('calendar pilot worker lease automatic unlock (D2)', () => {
         }
       ])
     );
+  });
+
+  it('keeps the error code that held the owner in the audit record', async () => {
+    const lease = leaseStore({ lastErrorCode: 'calendar_api_error' });
+    await lease.acquire();
+    const [auditPath] = lease.audits();
+    expect(lease.store.get(auditPath as string)).toMatchObject({
+      previousErrorCode: 'calendar_api_error'
+    });
+    expect(lease.store.get(CONFIG)).toMatchObject({
+      lastErrorCode: 'worker_lease_auto_unlocked'
+    });
   });
 
   it('creates the audit record and writes nothing if it already exists', async () => {
