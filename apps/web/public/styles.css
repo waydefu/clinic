@@ -416,9 +416,6 @@
 * {
   box-sizing: border-box;
 }
-html {
-  scroll-behavior: smooth;
-}
 body {
   background: var(--canvas);
   margin: 0;
@@ -456,7 +453,6 @@ textarea:focus-visible {
   text-decoration: none;
   top: 0;
   transform: translateY(-130%);
-  transition: transform var(--motion-fast) var(--ease-standard);
   z-index: 10;
 }
 .skip-link:focus-visible {
@@ -550,14 +546,7 @@ textarea:focus-visible {
   /* 44px：WCAG 2.2 的下限是 24px，此處採用通用觸控目標建議值。 */
   min-height: 2.75rem;
   padding: var(--space-xs) var(--space-sm);
-  transition:
-    background-color var(--motion-fast) var(--ease-standard),
-    border-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard),
-    transform var(--motion-fast) var(--ease-standard);
-}
-.button:not(:disabled):hover {
-  transform: translateY(-1px);
+  transition: background-color var(--motion-fast) var(--ease-standard);
 }
 .button-primary {
   background: var(--accent-solid);
@@ -1335,7 +1324,6 @@ textarea {
 .service-choice:hover {
   background: var(--surface-tint);
   border-color: var(--forest);
-  transform: translateY(-2px);
 }
 .service-icon {
   align-items: center;
@@ -2806,9 +2794,6 @@ dialog {
 
 /* 尊重使用者的減少動態偏好（WCAG 2.3.3）。 */
 @media (prefers-reduced-motion: reduce) {
-  html {
-    scroll-behavior: auto;
-  }
   * {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;

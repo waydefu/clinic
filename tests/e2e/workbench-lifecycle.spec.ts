@@ -70,9 +70,10 @@ test('工作臺首次載入不下載患者自助管理模組', async ({ page }) 
 // 階段 4：首頁從「功能目錄」改成「情境式指揮中心」。這一組驗的是三條原則本身
 // ——零筆不出現、依急迫性排序、全部清空時保持安靜——而不是某一張卡片的文案。
 // Every createBooking submit and other below-the-fold click in this file can
-// hit the same WebKit race: a retry's element.scrollIntoView() is animated by
-// `html { scroll-behavior: smooth }` and mouseup misses the button, so the form
-// never submits. Reduced motion makes that scroll instant (styles.css).
+// hit the same WebKit race: while a page scroll is still animating, mouseup
+// misses the button and the form never submits. `html { scroll-behavior:
+// smooth }` is gone (M), but the app's own scrolls stay smooth without reduced
+// motion (modules/scroll-motion.js). Reduced motion keeps every scroll instant.
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
 });
@@ -1967,4 +1968,114 @@ test.describe('E2b 確認框、選單與對話框', () => {
       expect(box!.width).toBeGreaterThan(box!.height);
     }
   });
+});
+
+// M：程式捲動一律經過 modules/scroll-motion.js（workbench-2/15/16/17、WS-5、N6、
+// 4-4）。本檔 beforeEach 已開減少動態；最後一步才切回一般模式量全域 scroll-behavior。
+test.describe('M 捲動與動效', () => {
+  for (const width of [320, 390, 600]) {
+    test(`減少動態時程式捲動瞬間到位、不上浮，捲到的目標不被 #status 蓋住（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await login(page);
+      // 新預約多半不在今天：先切到全部狀態，建立後清單才有那張卡片可捲。再換回
+      // 總覽，createBooking 的 goto 才是同頁的 hash 導覽，篩選不會被重設。
+      await page.evaluate(() => {
+        window.location.hash = 'appointments-section';
+      });
+      await showAllAppointments(page);
+      await page.evaluate(() => {
+        window.location.hash = 'overview';
+      });
+      await createBooking(page);
+
+      // 建立後捲到新卡片（block start）。WebKit 的 scrollIntoView 不理會
+      // scroll-padding-top，卡片上緣曾落在黏住的成功訊息底下。
+      const placement = (selector: string) =>
+        page.locator(selector).evaluate((element) => {
+          const status = document.querySelector('#status')!;
+          return {
+            sticky: getComputedStyle(status).position === 'sticky',
+            statusBottom: status.getBoundingClientRect().bottom,
+            top: element.getBoundingClientRect().top,
+            viewport: window.innerHeight
+          };
+        });
+      await expect
+        .poll(async () => {
+          const box = await placement('[data-appointment-card]');
+          return box.top >= box.statusBottom && box.top < box.viewport;
+        })
+        .toBe(true);
+      const created = await placement('[data-appointment-card]');
+      expect(created.sticky, JSON.stringify(created)).toBe(true);
+
+      // 點週檢視事件 → 捲到清單裡那一列。減少動態時點下去當下就到位；平滑捲動要
+      // 下一格才開始動，先前寫死 smooth 時這裡仍是 0（約 600ms 內經過 30 個位置）。
+      // 不比之後每一格是否相同：清單重畫時的捲動錨定會微調位置，與動效無關。
+      const ids = await seedAppointmentCopies(page, 12);
+      const targetId = ids.at(-1)!;
+      await openDisclosure(page, '#week-calendar-disclosure');
+      const [before, after] = await page.evaluate((id) => {
+        window.scrollTo(0, 0);
+        const start = window.scrollY;
+        document
+          .querySelector<HTMLButtonElement>(
+            `#week-view [data-week-event="${id}"]`
+          )!
+          .click();
+        return [start, window.scrollY];
+      }, targetId);
+      expect(after, `${before} → ${after}`).toBeGreaterThan(before);
+      const row = await placement(`[data-appointment-card="${targetId}"]`);
+      expect(row.top, JSON.stringify(row)).toBeGreaterThanOrEqual(
+        row.sticky ? row.statusBottom : 0
+      );
+      expect(row.top, JSON.stringify(row)).toBeLessThan(row.viewport);
+
+      // 滑鼠停在按鈕與週事件上不上浮（workbench-16、booking-20）。
+      for (const selector of ['#week-today', '#week-view [data-week-event]']) {
+        const target = page.locator(selector).first();
+        await target.hover();
+        expect(
+          await target.evaluate(
+            (element) => getComputedStyle(element).transform
+          ),
+          selector
+        ).toBe('none');
+      }
+
+      // 列提示的靜態底色不被表格 hover 底色蓋掉（workbench-17）。用沒有計時器
+      // 的另一列，免得 --motion-attention 到期把 class 拿掉。
+      const flashed = page
+        .locator(
+          `[data-appointment-card]:not([data-appointment-card="${targetId}"])`
+        )
+        .first();
+      await flashed.evaluate((element) => element.classList.add('is-flash'));
+      await flashed.locator('td').last().hover();
+      await expect
+        .poll(() =>
+          flashed.evaluate((element) => {
+            const probe = document.createElement('div');
+            probe.style.backgroundColor = 'var(--forest-light)';
+            document.body.append(probe);
+            const expected = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            const cell = element.querySelector('td')!;
+            return getComputedStyle(cell).backgroundColor === expected;
+          })
+        )
+        .toBe(true);
+
+      // 全域不再平滑捲動：Tab、Alt+N 與錨點都瞬間到位（workbench-15、booking-19）。
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      expect(
+        await page.evaluate(
+          () => getComputedStyle(document.documentElement).scrollBehavior
+        )
+      ).toBe('auto');
+    });
+  }
 });

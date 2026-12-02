@@ -80,6 +80,19 @@
 - 往後再放寬，需另立一條帶日期的條目。
 - Status: approved（數字隨 E2b 的 PR）
 
+## PERF-M-MOTION-BUDGET-2026-12-03：M 動效一致後重評 /index.html script／total
+
+決策人：負責人（2026-12-02 原話：「幾kb是可放的吧，要不重新評估效能預算」）；數字由 M 依實測提出，主代理工作單同意「真的放不下就照實測調整上限，517 B 照樣要算進去，並另立一筆有日期的新條目」。未另提供 approval ID，不另造。本條不改 `PERF-E2B-BUDGET-2026-12-03`，不授權部署、雲端操作或真實資料。
+
+- **原因**：M（`PHASE1-FIX-PLAN-DECISIONS-2026-12-02` 第 3 波；workbench-2／15／16／17、WS-5、N6、web-workbench-4-4）新增共用捲動模組 `modules/scroll-motion.js`：減少動態時不平滑捲動、捲動與聚焦都讓開黏住的結果訊息（WebKit 的 `scrollIntoView`／`focus()` 不理會 `scroll-padding-top`）。它取代 `admin-bootstrap.js` 7 處與 `workspace-tabs.js` 2 處寫死的平滑捲動，併入 E2b 的聚焦讓開；患者頁之後由 E3 接上同一個模組，所以獨立成檔，不放進工作臺專屬的檔案。
+- **實測（gzip，E2b 合併後的 main 加上 M）**：
+  - `/index.html` 靜態 script 71,364 B，加上 `PERF-E2B-BUDGET-2026-12-03` 的動態載入 517 B＝71,881 B，超過 69.8 KiB（71,475 B）406 B；靜態 total 101,174 B＋517 B＝101,691 B，超過 99.0 KiB（101,376 B）315 B。新模組單檔 580 B（esbuild 的 keepNames 包裝佔一部分），modulepreload 讓 document 多 22 B；樣式表拿掉全域平滑捲動、按鈕與週事件的 hover 上浮與多餘 transition，stylesheet 少 80 B。
+  - `/patient.html` stylesheet 12,266 B、total 80,427 B，都比 E2b 後少 53 B，不調整。
+- **新數字**：`/index.html` script 69.8 → 70.2 KiB、total 99.0 → 99.4 KiB（照上列實測取放得下的最小值）。
+- **不變**：其他分項（document、stylesheet、image、font）、請求數（script 36／40、total 41／46）、timings、module depth、`/patient.html` 與其他頁面，以及兩個延後載入桶的上限。
+- 往後再放寬，需另立一條帶日期的條目。
+- Status: approved（數字隨 M 的 PR）
+
 ## PERF-DEFERRED-BUDGET-2026-12-02：延後載入預算拆成日曆 session 與商務分頁兩桶
 
 決策人：負責人（2026-12-02）。原話：「幾kb是可放的吧，要不重新評估效能預算」、「毫秒完全沒差」。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
