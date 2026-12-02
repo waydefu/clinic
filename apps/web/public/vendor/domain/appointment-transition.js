@@ -5,6 +5,7 @@ import { assertSlotMeetsLeadFor } from './booking-lead.js';
 import { patientBookingGuardHolds } from './booking-transaction.js';
 import { calendarEventIdForAppointment } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
+import { outboxJobId } from './outbox.js';
 import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
 import { assertUtcTimestamp } from './timestamp.js';
 const AUDIT_ACTIONS = {
@@ -86,7 +87,7 @@ export function parseAppointmentSnapshot(id, data) {
 }
 export function outboxFor(appointmentId, status, at, correlationId, causationId, recordId) {
     return {
-        id: `outbox_${appointmentId}_${status}_${recordId}`,
+        id: outboxJobId(`outbox_${appointmentId}_${status}_${recordId}`),
         type: 'calendar_projection_requested',
         appointmentId,
         correlationId,
@@ -263,7 +264,7 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
     assertSlotWithinBookingHorizon(targetSlot.startsAt, request.requestedAt);
     assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
     const auditEvent = planAuditEvent({
-        eventId: `audit_${appointment.id}_rescheduled_${targetSlot.id}_${request.idempotency.recordId}`,
+        eventId: `audit_${appointment.id}_rescheduled_${request.idempotency.recordId}`,
         occurredAt: request.requestedAt,
         action: 'appointment_rescheduled',
         resourceType: 'appointment',
@@ -292,9 +293,11 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
         auditEvent,
         outboxJob: {
             ...outboxFor(appointment.id, 'confirmed', request.requestedAt, request.audit.correlationId, auditEvent.eventId, request.idempotency.recordId),
+            // recordId 每次請求唯一，故不再放 slot id：帶上它 id 會到 135 字元，超過
+            // outbox 的 128 上限而被 worker 判為無法讀取。
             // 工作本身要能與原本的成立工作區分（否則會被視為同一筆而覆蓋），但
             // 日曆事件仍是同一個——改期是把事件搬到新時間，不是再開一格。
-            id: `outbox_${appointment.id}_rescheduled_${targetSlot.id}_${request.idempotency.recordId}`
+            id: outboxJobId(`outbox_${appointment.id}_rescheduled_${request.idempotency.recordId}`)
         },
         idempotencyRecord: planIdempotencyRecord(request.idempotency, appointment.id, request.requestedAt)
     };

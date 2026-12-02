@@ -92,6 +92,16 @@ export function assertOutboxTraceContext(context: OutboxTraceContext): void {
   assertOpaqueTraceId(context.causationId, 'outbox.causationId', 512);
 }
 
+/** Write-side guard: the same rule the worker applies when it reads the job. */
+export function outboxJobId(id: string): string {
+  try {
+    assertOutboxIdentifier(id, 'id');
+  } catch {
+    throw new DomainError('INVALID_VALUE', 'The outbox job id is invalid.');
+  }
+  return id;
+}
+
 function isOutboxStatus(value: unknown): value is OutboxStatus {
   return (
     value === 'pending' ||
