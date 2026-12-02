@@ -53,8 +53,6 @@ output/playwright/
 !*.tfvars.example
 # Machine-readable verification evidence is generated per run/deployment.
 output/evidence/
-# 美學計分的量測結果與截圖（scripts/design-score）。不放 test-results：Playwright 每次執行都會清空那裡。
-output/design-score/
 # 設計方向樣板（原型，不出貨）。
 output/style-tiles/
 # 地圖產生器的 OpenStreetMap 原始資料（scripts/build-visit-map.mjs 的輸入，約 480 KB）。

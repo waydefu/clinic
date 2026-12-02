@@ -1,6 +1,6 @@
 ---
 name: "ui-motion"
-description: "Design, implement or review motion in the clinic's HTML/CSS/ES Modules interface with concrete duration and easing tokens, compositor-only properties, interruptible transitions, CSS springs, scroll-driven and view-transition enhancements and reduced-motion parity. Use when motion quality, an animation technique or an animation dependency is part of the task. Works with ui-design, ui-score (motion lint) and ui-check; does not grant installation, production or booking authority."
+description: "Design, implement or review motion in the clinic's HTML/CSS/ES Modules interface with concrete duration and easing tokens, compositor-only properties, interruptible transitions, CSS springs, scroll-driven and view-transition enhancements and reduced-motion parity. Use when motion quality, an animation technique or an animation dependency is part of the task. Works with ui-art and ui-check; does not grant installation, production or booking authority."
 metadata:
   generated: "true"
   generator: "scripts/generate-agent-skills.mjs"
@@ -8,8 +8,7 @@ metadata:
 ---
 # Compose and verify motion
 
-Use [ui-design](../ui-design/SKILL.md) for the page's direction,
-[ui-score](../ui-score/SKILL.md) for the motion lint and
+Use [ui-art](../ui-art/SKILL.md) for the page's art and layout and
 [ui-check](../ui-check/SKILL.md) for verification. Acceptance remains
 [ui-ux-rules.md](../../../docs/design/ui-ux-rules.md) R-17 and §5. Values and
 sources: [`docs/design/2026-10-12-design-research.md`](../../../docs/design/2026-10-12-design-research.md) §5.
@@ -43,7 +42,8 @@ motion is long, looping, autoplaying, decorative or scroll-hijacking.
 Never `linear` for UI movement; never the weak CSS keywords where a token
 exists. JavaScript reads durations from CSS custom properties
 (`getComputedStyle`), never literals. `check:tokens` only sees CSS `ms` values
-inside `transition`/`animation`; the ui-score motion lint covers what runs.
+inside `transition`/`animation`; what actually runs is checked after the
+interaction, as Verify describes.
 
 ## Rules for every animation
 
@@ -88,8 +88,13 @@ Keep focus and touch geometry stable; animation must not postpone an action.
 
 ## Verify
 
-Run the ui-score motion lint (properties, durations, loops) on the affected
-routes in both normal and reduced-motion modes. Then watch normal playback at
+After triggering each affected interaction, read `document.getAnimations()` in
+the page in both normal and reduced-motion modes and check every running
+effect: only compositor properties (transform, opacity, translate, scale,
+rotate, offset), general UI movement at most 450 ms, opacity-and-translate
+entrances at most 600 ms, no infinite iterations. Sampling at page load proves
+nothing; the earlier load-time lint returned zero animations on both pages.
+Then watch normal playback at
 1440 and 375 px; a recording is evidence only after someone watches it.
 Exercise rapid repeated input, keyboard, image failure and the lifecycle paths
 the change touches. Check console and CSP violations through completion and

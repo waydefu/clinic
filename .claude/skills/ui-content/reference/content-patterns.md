@@ -2,9 +2,7 @@
 
 Use this reference on the actual authorised content. The owner rejected
 self-manufactured teaching samples; none are retained here as copy or design
-authority. Reading structure should support the international-level visual
-brief in [award benchmarks](../../ui-design/reference/award-benchmarks.md),
-while medical meaning and review stay governed by the source procedure.
+authority. Medical meaning and review stay governed by the source procedure.
 
 ## Preserve meaning while making language familiar
 
