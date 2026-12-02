@@ -210,6 +210,46 @@ describe('bootCalendarPilot load and sign-in failures', () => {
     }
   );
 
+  it.each([
+    [
+      'a dropped network',
+      () => Promise.reject(new TypeError('Failed to fetch'))
+    ],
+    [
+      'a 503',
+      () =>
+        Promise.resolve({
+          ok: false,
+          status: 503,
+          json: () => Promise.reject(new SyntaxError('<html>'))
+        })
+    ]
+  ])(
+    'keeps the workbench session when /me fails with %s at boot (web-workbench-3-4)',
+    async (_label, me) => {
+      const run = bootHarness({ search: '' });
+      const reload = vi.fn();
+      vi.stubGlobal('location', { pathname: '/staff', search: '', reload });
+      vi.stubGlobal(
+        'fetch',
+        vi.fn((url: string) =>
+          url.endsWith('/me')
+            ? me()
+            : Promise.resolve({ ok: true, json: () => Promise.resolve({}) })
+        )
+      );
+      await run.boot();
+      expect(run.ops.showLoadError).toHaveBeenCalledOnce();
+      const [, options] = run.ops.showLoadError.mock.calls[0] ?? [];
+      options.retry();
+      expect(reload).toHaveBeenCalledOnce();
+      expect(run.ops.showLogin).not.toHaveBeenCalled();
+      expect(run.ops.completeGoogleSignIn).not.toHaveBeenCalled();
+      expect(run.ops.handoffToStaffWorkbench).not.toHaveBeenCalled();
+      expect(run.storage.getItem('calPilotCsrf')).toBe('synthetic_csrf');
+    }
+  );
+
   it('offers a logout retry instead of a dead Google login while a logout is unfinished', async () => {
     const run = bootHarness({ values: { calPilotOut: '1' } });
     await run.boot();
