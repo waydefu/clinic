@@ -1067,9 +1067,14 @@ test.describe('C1 線上登出', () => {
           await route.fulfill({ response });
         } catch (error) {
           // 登出會重新載入頁面：還在路上的靜態檔請求被瀏覽器取消後，fulfill
-          // 會丟 "disposed"、fetch 可能丟 ECONNRESET。請求已不存在，沒有東西
-          // 可回；其他錯誤照常丟出，不遮掉真正的失敗。
-          if (!/disposed|ECONNRESET|has been closed/.test(String(error)))
+          // 會丟 "disposed"、fetch 可能丟 ECONNRESET；測試已結束時 fetch 丟
+          // "Test ended."。請求已不存在，沒有東西可回；其他錯誤照常丟出，
+          // 不遮掉真正的失敗。
+          if (
+            !/disposed|ECONNRESET|has been closed|Test ended/.test(
+              String(error)
+            )
+          )
             throw error;
         }
         return;

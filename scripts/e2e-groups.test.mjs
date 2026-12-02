@@ -213,7 +213,73 @@ describe('critical workflow browser and retry policy', () => {
       expect(config.use.trace).toBe('retain-on-failure');
       const workflow = await readFile('.github/workflows/verify.yml', 'utf8');
       expect(workflow).toContain('node scripts/e2e-groups.mjs --browsers ');
-      expect(workflow).toContain('playwright install --with-deps $browsers');
+      // Install timed out in CI (apt download of WebKit deps, not the browser).
+      // Cache both, save even when the install fails, and keep the 5 min bound.
+      const steps = workflow.split('\n      - name: ');
+      const find = (prefix) => steps.find((x) => x.startsWith(prefix));
+      const install = find('Install Playwright browsers');
+      expect(install).toMatch(/^\s+timeout-minutes: 5$/m);
+      expect(install.indexOf('playwright install $browsers')).toBeGreaterThan(
+        -1
+      );
+      expect(
+        install.indexOf('playwright install-deps $browsers')
+      ).toBeGreaterThan(install.indexOf('playwright install $browsers'));
+      expect(install).not.toContain('--with-deps');
+      const resolve = find('Resolve Playwright');
+      expect(resolve).toContain('pnpm exec playwright --version');
+      // Image updates must not cold-start apt; distro and arch must not mix;
+      // `+` keeps `chromium-` from being a prefix of `chromium+webkit-`.
+      expect(resolve).not.toContain('ImageVersion');
+      expect(resolve).toContain('suffix="${ImageOS}-${{ runner.arch }}-');
+      expect(resolve).toContain("tr ' ' '+'");
+      const collect = find('Collect cache contents');
+      expect(collect).toContain(
+        "if: ${{ !cancelled() && steps.install.outcome != 'skipped' }}"
+      );
+      expect(collect).toContain('sudo apt-get autoclean || true\n');
+      // Rebuilt from archives each run, so seed-rejected debs never persist.
+      expect(collect).toMatch(
+        /\n\s+rm -rf ~\/apt-cache\n\s+mkdir -p ~\/apt-cache [^\n]*\n\s+find \/var\/cache\/apt\/archives [^\n]*-exec cp -t ~\/apt-cache \{\} \+\n/
+      );
+      for (const [name, path, id, output] of [
+        [
+          'Playwright browsers',
+          '~/.cache/ms-playwright',
+          'playwright-cache',
+          'browser'
+        ],
+        ['apt package downloads', '~/apt-cache', 'apt-cache', 'apt']
+      ]) {
+        const restore = find(`Restore ${name}`);
+        expect(restore).toMatch(/uses: actions\/cache\/restore@[0-9a-f]{40} /);
+        expect(restore).toContain(`id: ${id}\n`);
+        expect(restore).toContain(`path: ${path}`);
+        expect(restore).toContain(
+          `restore-keys: \${{ steps.playwright.outputs.${output} }}-\n`
+        );
+        // Key = prefix + content fingerprint, so a cache is saved whenever its
+        // content differs from what was restored (also after a failed install).
+        expect(collect).toContain(
+          `echo "${output}=\${{ steps.playwright.outputs.${output} }}-\${${output}}"`
+        );
+        const save = find(`Save ${name}`);
+        expect(save).toMatch(/uses: actions\/cache\/save@[0-9a-f]{40} /);
+        expect(save).toContain(
+          `if: \${{ !cancelled() && steps.collect.outcome == 'success' && steps.collect.outputs.${output} != steps.${id}.outputs.cache-matched-key }}`
+        );
+        expect(save).toContain(`key: \${{ steps.collect.outputs.${output} }}`);
+        expect(save).not.toContain('run_id');
+      }
+      // apt skips SHA256 for name+size matches; seed only signed bytes.
+      const seed = find('Seed apt archives');
+      expect(seed).toMatch(
+        /sudo apt-get update\n\s+node scripts\/ci-seed-apt-archives\.mjs ~\/apt-cache \/var\/cache\/apt\/archives\n/
+      );
+      expect(workflow).not.toMatch(/\bcp -n\b/);
+      // Seed is only an accelerator; nothing else may be non-blocking.
+      expect(seed).toContain('continue-on-error: true\n');
+      expect(workflow.match(/^\s+continue-on-error:/gm)).toHaveLength(1);
     } finally {
       vi.unstubAllEnvs();
     }
