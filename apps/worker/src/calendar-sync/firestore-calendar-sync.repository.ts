@@ -54,6 +54,8 @@ const PATIENT_LOOKUP_INDEX = 'patient_lookup_index_v2';
 const CLINIC_PATIENTS = 'patients';
 const MAX_SUGGESTION_PATIENT_READS = 100;
 const LEGACY_RESYNC_REASON = 'legacy_candidate_requires_resync';
+const NEWER_REVISION_REASON = 'newer_event_revision';
+const SYNC_WORKER_ACTOR = 'calendar_sync_worker';
 
 interface SuggestedPatient {
   readonly patientId: string;
@@ -94,11 +96,15 @@ function publicCandidate(
   return {
     ...candidate,
     status,
+    // A clinic event never parses as a CAL-PILOT title; only a real
+    // invalid_format candidate is a title the staff must correct.
     displayLabel: parsed.ok
       ? parsed.displayLabel
       : candidate.kind === 'unmatched'
         ? '未對應事件'
-        : '格式需修正',
+        : candidate.kind === 'invalid_format'
+          ? '格式需修正'
+          : '診所預約',
     startsAt: parsed.ok ? parsed.startsAt : (eventRange?.startsAt ?? null),
     endsAt: parsed.ok ? parsed.endsAt : (eventRange?.endsAt ?? null),
     appointmentId: candidate.localRecordId ?? null,
@@ -415,6 +421,24 @@ export class FirestoreCalendarSyncRepository
           )
       );
 
+      const supersededAt = new Map(
+        commit.mutations.flatMap((mutation) =>
+          mutation.supersedesCandidateId === undefined
+            ? []
+            : [
+                [
+                  mutation.supersedesCandidateId,
+                  mutation.mirror.updatedAt
+                ] as const
+              ]
+        )
+      );
+      const supersededDocuments = await Promise.all(
+        [...supersededAt.keys()].map((candidateId) =>
+          transaction.get(this.db.collection(CANDIDATES).doc(candidateId))
+        )
+      );
+
       const suggestionLookupReads = await Promise.all(
         commit.mutations.map(async (mutation) => {
           if (
@@ -493,6 +517,32 @@ export class FirestoreCalendarSyncRepository
           ),
           this.workerLease
         );
+      // Only a still-pending candidate is closed; a decided one keeps its
+      // decision, and conflict/unmatched items stay with their own review.
+      for (const document of supersededDocuments) {
+        const data = document.data();
+        if (
+          data?.['status'] !== 'pending' ||
+          typeof data['expectedVersion'] !== 'number' ||
+          typeof data['kind'] !== 'string'
+        )
+          continue;
+        const occurredAt = supersededAt.get(document.id)!;
+        transaction.update(document.ref, {
+          status: 'superseded',
+          expectedVersion: data['expectedVersion'] + 1,
+          reviewedBy: SYNC_WORKER_ACTOR,
+          reviewedAt: occurredAt,
+          supersededReason: NEWER_REVISION_REASON
+        });
+        transaction.create(this.db.collection(AUDITS).doc(randomUUID()), {
+          action: CALENDAR_INBOUND_AUDIT_ACTIONS.superseded,
+          actorId: SYNC_WORKER_ACTOR,
+          candidateId: document.id,
+          kind: data['kind'],
+          occurredAt
+        });
+      }
       for (const mutation of commit.mutations) {
         transaction.set(
           this.db.collection(MIRRORS).doc(mutation.mirror.mirrorId),

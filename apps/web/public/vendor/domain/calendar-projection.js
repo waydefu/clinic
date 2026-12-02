@@ -258,11 +258,26 @@ export function isSelfProjectedCalendarEcho(input) {
         appointmentStatus: input.appointmentStatus,
         startsAt: input.startsAt
     });
-    return (source === CALENDAR_PROJECTION_SOURCE &&
+    // A deleted event may still carry the last projected markers and times; our
+    // own deletes are judged against the live status by the inbound planner.
+    return (input.event.status !== 'cancelled' &&
+        source === CALENDAR_PROJECTION_SOURCE &&
         linkId === input.appointmentId &&
         version === expected &&
         status === input.appointmentStatus &&
         range?.startsAt === input.startsAt);
+}
+/**
+ * A follow-up reminder links to its finished source visit, so there is no live
+ * appointment to compare it with. The worker's private markers prove it is our
+ * own projection (the event id already proved the reminder namespace).
+ */
+export function isSelfProjectedFollowUpReminder(input) {
+    return (input.event.status !== 'cancelled' &&
+        privateCalendarProperty(input.event, CALENDAR_SOURCE_PROPERTY) ===
+            CALENDAR_PROJECTION_SOURCE &&
+        privateCalendarProperty(input.event, CALENDAR_LINK_PROPERTY) ===
+            input.sourceAppointmentId);
 }
 function taipeiMinute(iso) {
     return new Date(Date.parse(iso) + 8 * 60 * 60 * 1000).getUTCMinutes();
