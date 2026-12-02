@@ -38,8 +38,14 @@ export function assertCanReviewCalendarCandidate(role) {
         });
     }
 }
-/** Appointment statuses whose Calendar projection is a delete. */
-const DELETE_PROJECTED_STATUSES = ['cancelled', 'no_show'];
+/**
+ * Appointment statuses whose Calendar projection is a delete. The outbox
+ * worker deletes the event for these; the inbound planner skips that delete.
+ */
+export const DELETE_PROJECTED_STATUSES = [
+    'cancelled',
+    'no_show'
+];
 export function planCalendarInboundDetection(input) {
     // A delete is judged against the database, never by the markers a deleted
     // event may or may not still carry. Deleting a reminder, or the event of a

@@ -111,8 +111,14 @@ export type CalendarInboundDetection =
       readonly changedFields: readonly [];
     };
 
-/** Appointment statuses whose Calendar projection is a delete. */
-const DELETE_PROJECTED_STATUSES: readonly string[] = ['cancelled', 'no_show'];
+/**
+ * Appointment statuses whose Calendar projection is a delete. The outbox
+ * worker deletes the event for these; the inbound planner skips that delete.
+ */
+export const DELETE_PROJECTED_STATUSES: readonly string[] = [
+  'cancelled',
+  'no_show'
+];
 
 export function planCalendarInboundDetection(input: {
   readonly selfProjectedEcho: boolean;

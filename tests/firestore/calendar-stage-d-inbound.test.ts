@@ -1109,4 +1109,78 @@ describe('Stage D Calendar inbound emulator', () => {
       )?.['status']
     ).toBe('rejected');
   });
+
+  // The clinic review fences unmatched and conflict candidates to the
+  // mirror's current ETag too, so a replaced revision must not leave either
+  // one open in the queue.
+  it('supersedes an open unmatched or conflict candidate of the replaced revision', async () => {
+    const repository = new FirestoreCalendarSyncRepository(
+      db,
+      'synthetic-pseudonym-key-32-characters-min'
+    );
+    const revision = (etag: string, startsAt: string, endsAt: string) =>
+      new CalendarSyncEngine(
+        {
+          listEvents: () =>
+            Promise.resolve({
+              events: [
+                {
+                  id: 'manual_event_revision',
+                  etag,
+                  status: 'confirmed' as const,
+                  summary: '合成手建事件',
+                  start: { dateTime: startsAt },
+                  end: { dateTime: endsAt }
+                }
+              ],
+              nextSyncToken: `sync-${etag}`
+            })
+        },
+        repository
+      ).run(NOW);
+    const byEtag = async (etag: string) =>
+      (await db.collection('calendar_pilot_candidates').get()).docs
+        .map((document) => document.data())
+        .find((candidate) => candidate['expectedEtag'] === etag);
+
+    await revision(
+      'manual-rev-1',
+      '2026-09-02T14:00:00+08:00',
+      '2026-09-02T14:30:00+08:00'
+    );
+    expect(await byEtag('manual-rev-1')).toMatchObject({
+      kind: 'unmatched',
+      status: 'unmatched'
+    });
+    await revision(
+      'manual-rev-2',
+      '2026-09-02T15:00:00+08:00',
+      '2026-09-02T15:30:00+08:00'
+    );
+    expect(await byEtag('manual-rev-1')).toMatchObject({
+      status: 'superseded',
+      supersededReason: 'newer_event_revision'
+    });
+    expect(await byEtag('manual-rev-2')).toMatchObject({
+      status: 'unmatched'
+    });
+
+    // An unlinked unmatched candidate a reviewer accepted becomes `conflict`
+    // and stays open behind the same fence.
+    await db
+      .collection('calendar_pilot_candidates')
+      .doc((await byEtag('manual-rev-2'))?.['candidateId'] as string)
+      .update({ status: 'conflict' });
+    await revision(
+      'manual-rev-3',
+      '2026-09-02T16:00:00+08:00',
+      '2026-09-02T16:30:00+08:00'
+    );
+    expect(await byEtag('manual-rev-2')).toMatchObject({
+      status: 'superseded'
+    });
+    expect(await byEtag('manual-rev-3')).toMatchObject({
+      status: 'unmatched'
+    });
+  });
 });

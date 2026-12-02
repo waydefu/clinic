@@ -56,6 +56,11 @@ const MAX_SUGGESTION_PATIENT_READS = 100;
 const LEGACY_RESYNC_REASON = 'legacy_candidate_requires_resync';
 const NEWER_REVISION_REASON = 'newer_event_revision';
 const SYNC_WORKER_ACTOR = 'calendar_sync_worker';
+const OPEN_CANDIDATE_STATUSES: readonly unknown[] = [
+  'pending',
+  'conflict',
+  'unmatched'
+];
 
 interface SuggestedPatient {
   readonly patientId: string;
@@ -517,12 +522,13 @@ export class FirestoreCalendarSyncRepository
           ),
           this.workerLease
         );
-      // Only a still-pending candidate is closed; a decided one keeps its
-      // decision, and conflict/unmatched items stay with their own review.
+      // Every open status is fenced to the mirror's ETag at review, so each
+      // one is closed; a decided candidate keeps its decision.
       for (const document of supersededDocuments) {
         const data = document.data();
         if (
-          data?.['status'] !== 'pending' ||
+          data === undefined ||
+          !OPEN_CANDIDATE_STATUSES.includes(data['status']) ||
           typeof data['expectedVersion'] !== 'number' ||
           typeof data['kind'] !== 'string'
         )
