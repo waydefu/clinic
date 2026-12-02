@@ -306,6 +306,52 @@ test.describe('手機建立預約後結果訊息留在視窗內', () => {
   }
 });
 
+test.describe('手機 sticky #status 不蓋住焦點與下一個可點目標', () => {
+  test('320×568 建立預約後 Shift+Tab 回捲，焦點元素在 #status 之下', async ({
+    page
+  }) => {
+    await page.setViewportSize(NARROW);
+    await login(page);
+    await createBooking(page);
+    const covered = async (label: string) => {
+      const result = await page.evaluate(() => {
+        const status = document
+          .querySelector('#status')!
+          .getBoundingClientRect();
+        const el = document.activeElement as HTMLElement;
+        const r = el.getBoundingClientRect();
+        const sticky =
+          getComputedStyle(document.querySelector('#status')!).position ===
+          'sticky';
+        const overlaps =
+          sticky &&
+          r.bottom > status.top &&
+          r.top < status.bottom &&
+          r.height > 0;
+        return {
+          overlaps,
+          tag: el.tagName + '#' + el.id,
+          top: r.top,
+          statusBottom: status.bottom
+        };
+      });
+      expect(result.overlaps, `${label}：${JSON.stringify(result)}`).toBe(
+        false
+      );
+    };
+    for (let i = 0; i < 8; i++) {
+      await page.keyboard.press('Shift+Tab');
+      await page.waitForTimeout(150);
+      await covered(`Shift+Tab ${i}`);
+    }
+    for (let i = 0; i < 4; i++) {
+      await page.keyboard.press('Tab');
+      await page.waitForTimeout(150);
+      await covered(`Tab ${i}`);
+    }
+  });
+});
+
 test.describe('改期表面在 360 與 390 不溢位', () => {
   for (const width of [360, 390] as const) {
     test(`/staff 改期表單在 ${width}px 不產生水平捲軸`, async ({ page }) => {

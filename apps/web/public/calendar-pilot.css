@@ -2,6 +2,15 @@
   /* 審核頁固定淺色（窗口前）：不跟 data-theme，焦點框也用淺底可見的深琥珀。 */
   color-scheme: light;
   --focus-ring: #7a5400;
+  /* 文字與表面 token 釘成淺色主題的值：審核頁底色是寫死的白，不能吃深色主題的淺字。 */
+  --ink: #182e27;
+  --ink-muted: #54665d;
+  --neutral-text: #65756d;
+  --forest: #184f40;
+  --forest-dark: #103b30;
+  --danger: #a83737;
+  --surface: #ffffff;
+  --field-border: #74897f;
   min-height: 100vh;
   background: linear-gradient(145deg, #f5f8f4, #e8f1ed);
   color: #18352d;
@@ -411,4 +420,13 @@
   .cp-topbar .cp-subtle {
     display: none;
   }
+}
+
+/* styles.css 的 input:not([type=checkbox]):not([type=radio]) 權重較高，且 `font: inherit`
+   會把字級還原成 label 的 0.82rem（iOS 會放大頁面）；這裡用更高權重釘回 16px。 */
+.calendar-pilot-root .cp-form input:not([type='checkbox']):not([type='radio']),
+.calendar-pilot-root
+  .cp-correction
+  input:not([type='checkbox']):not([type='radio']) {
+  font-size: 1rem;
 }

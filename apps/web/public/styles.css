@@ -520,6 +520,8 @@ textarea:focus-visible {
   justify-content: flex-end;
 }
 .environment-badge {
+  /* 深底區：深琥珀焦點框在墨綠底只有 1.9:1，改用淺字色（同 .compact-hero summary）。 */
+  --focus-ring: var(--on-inverse);
   align-items: center;
   background: var(--surface-inverse-deep);
   border-radius: var(--radius-pill);
@@ -585,6 +587,8 @@ textarea:focus-visible {
   padding-top: var(--space-md);
 }
 .hero-panel {
+  /* 深底區：深琥珀焦點框在墨綠底只有 1.9:1，改用淺字色（同 .compact-hero summary）。 */
+  --focus-ring: var(--on-inverse);
   background: var(--surface-inverse);
   border-radius: var(--radius-xl);
   box-shadow: none;
@@ -1100,6 +1104,8 @@ textarea {
   color: var(--forest);
 }
 .patient-announcement {
+  /* 深底區：深琥珀焦點框在墨綠底只有 1.9:1，改用淺字色（同 .compact-hero summary）。 */
+  --focus-ring: var(--on-inverse);
   background: var(--surface-inverse);
   color: var(--on-inverse);
 }
@@ -1781,6 +1787,10 @@ textarea {
   font-weight: var(--weight-bold);
   min-height: 2.75rem;
   padding: var(--space-3xs) var(--space-2xs);
+}
+/* 預約頁的頁尾是淺色（clinic-booking.css），只有其他頁的頁尾是深底。 */
+body:not(.patient-body) .patient-footer {
+  --focus-ring: var(--on-inverse);
 }
 .patient-footer {
   align-items: center;
@@ -2751,7 +2761,7 @@ label.has-error input {
 .confirm-dialog-reason select,
 .confirm-dialog-secret input {
   background: var(--surface);
-  border: 1px solid var(--line);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   color: var(--ink);
   font: inherit;

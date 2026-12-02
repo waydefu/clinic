@@ -1070,9 +1070,13 @@ details[open] > summary .workflow-summary-chevron {
     position: sticky;
     top: 0;
   }
-  /* 手機版的表頭收成一列，錨點跟著縮。 */
+  /* 手機版：sticky 的 #status 約 3–5rem，錨點與鍵盤焦點捲動都要讓出這段
+     （只有工作臺載入 workbench.css，預約頁不受影響）。 */
   :root {
     --scroll-anchor-offset: 8rem;
+  }
+  html {
+    scroll-padding-top: var(--scroll-anchor-offset);
   }
   .workspace-section {
     margin-top: var(--space-lg);

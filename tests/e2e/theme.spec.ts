@@ -617,13 +617,31 @@ async function mockCalendarPilot(page: Page) {
                 conflictCount: 0,
                 expiresAt: '2026-12-31T04:51:37Z'
               }
-            : path === '/v1/calendar/availability'
-              ? {
-                  generatedAt: '2026-08-31T04:00:00.000Z',
-                  sourceVersion: 1,
-                  blocks: []
-                }
-              : [];
+            : path === '/v1/calendar/candidates'
+              ? [
+                  {
+                    candidateId: 'candidate_invalid_001',
+                    kind: 'invalid_format',
+                    status: 'pending',
+                    displayLabel: '格式需修正',
+                    startsAt: null,
+                    endsAt: null,
+                    sourceVersion: 1,
+                    expectedVersion: 0,
+                    validationErrors: ['title_format_invalid'],
+                    createdAt: '2026-08-31T04:00:00.000Z',
+                    before: null
+                  }
+                ]
+              : path === '/v1/calendar/synthetic-patients'
+                ? [{ patientCode: 'A17' }]
+                : path === '/v1/calendar/availability'
+                  ? {
+                      generatedAt: '2026-08-31T04:00:00.000Z',
+                      sourceVersion: 1,
+                      blocks: []
+                    }
+                  : [];
     await route.fulfill({ json });
   });
 }
@@ -685,6 +703,10 @@ for (const theme of THEMES) {
         expectFocus(
           await focusByKeyboard(page, '[data-booking-type="initial"]'),
           `${width} 預約頁按鈕`
+        );
+        expectFocus(
+          await focusByKeyboard(page, '.patient-footer a'),
+          `${width} 頁尾連結（深底）`
         );
       }
     });
@@ -755,6 +777,15 @@ for (const theme of THEMES) {
           await focusByKeyboard(page, '.action-menu > summary'),
           `${width} 更多處置`
         );
+        // 深底區（hero）內的可聚焦元素：焦點框要對深底 >=3:1。
+        for (const selector of [
+          '#sync-refresh',
+          '.compact-hero details > summary'
+        ])
+          expectFocus(
+            await focusByKeyboard(page, selector),
+            `${width} hero ${selector}`
+          );
       }
     });
 
@@ -786,6 +817,65 @@ for (const theme of THEMES) {
           `${width} 篩選下拉`
         );
       }
+    });
+  });
+}
+
+for (const theme of THEMES) {
+  test.describe(`E2a 補強：${theme}`, () => {
+    test('確認框（真的 showModal）的理由下拉邊框 >=3:1', async ({ page }) => {
+      await login(page);
+      await createBooking(page);
+      await page.goto('/staff#appointments-section');
+      await page.locator('#appointment-status-filter').selectOption('all');
+      await setTheme(page, theme);
+      const card = page.locator('[data-appointment-card]').first();
+      await card.locator('.action-menu summary').click();
+      await card.locator('[data-appointment-action="delete"]').click();
+      const select = page.locator(
+        'dialog.confirm-dialog[open] .confirm-dialog-reason select'
+      );
+      await expect(select).toBeVisible();
+      expectField(
+        await measure(page, '.confirm-dialog-reason select'),
+        'confirm 理由下拉'
+      );
+    });
+
+    test('審核頁文字固定淺色主題：標籤與篩選 >=4.5:1，對話框欄位字級 >=16px', async ({
+      page
+    }) => {
+      await mockCalendarPilot(page);
+      await applyTheme(page, '/staff?calendarPilot=1', theme);
+      await expect(
+        page.getByRole('heading', { name: 'Calendar 待確認變更' })
+      ).toBeVisible();
+      for (const selector of ['.cp-form label', '.cp-filter']) {
+        const m = await measure(page, selector);
+        expect(
+          contrast(m.color, m.background),
+          `${selector} 文字`
+        ).toBeGreaterThanOrEqual(4.5);
+      }
+      await page.getByRole('button', { name: '受控修正' }).click();
+      const dialog = page.getByRole('dialog', { name: '受控修正候選' });
+      await expect(dialog).toBeVisible();
+      const label = await measure(page, '.cp-correction > label');
+      expect(
+        contrast(label.color, label.background),
+        '.cp-correction > label'
+      ).toBeGreaterThanOrEqual(4.5);
+      const sizes = await dialog
+        .locator('.cp-correction select, .cp-correction input')
+        .evaluateAll((els) =>
+          els.map((el) => ({
+            name: el.getAttribute('name'),
+            size: parseFloat(getComputedStyle(el).fontSize)
+          }))
+        );
+      expect(sizes.length).toBeGreaterThan(0);
+      for (const { name, size } of sizes)
+        expect(size, `欄位 ${name} 字級`).toBeGreaterThanOrEqual(16);
     });
   });
 }
