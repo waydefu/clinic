@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest';
 
 import {
   buildClinicCalendarEventBody,
-  calendarEventIdForAppointment
+  calendarEventIdForAppointment,
+  calendarEventIdForFollowUp
 } from '@beauessence/domain';
 
 import {
@@ -15,7 +16,8 @@ import {
   type CalendarSyncCommit,
   type CalendarSyncConfiguration,
   type CalendarSyncRepository,
-  type CalendarSyncState
+  type CalendarSyncState,
+  type ExternalCalendarEvent
 } from './sync-engine.js';
 
 const NOW = '2026-08-28T08:00:00.000Z';
@@ -809,6 +811,260 @@ describe('CalendarSyncEngine', () => {
     expect(deleted?.proposedRange).toBeUndefined();
   });
 
+  describe('classifying a deleted clinic event against the live appointment', () => {
+    const appointmentId = 'appointment_001';
+    const eventId = calendarEventIdForAppointment(appointmentId);
+    const STARTS_AT = '2030-01-02T04:00:00.000Z';
+
+    /** Mirrors the confirmed projection, then sets the live status. */
+    async function projected(liveStatus: string) {
+      const repository = new MemoryRepository();
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status: 'confirmed',
+        startsAt: STARTS_AT,
+        bookingKind: 'initial'
+      });
+      const payload = buildClinicCalendarEventBody({
+        eventId,
+        appointmentId,
+        appointmentStatus: 'confirmed',
+        bookingKind: 'initial',
+        startsAt: STARTS_AT,
+        endsAt: '2030-01-02T05:00:00.000Z',
+        colorId: '10',
+        clinicName: '一森渼診所',
+        clinicAddress: 'synthetic-location',
+        correlationId: 'corr_calendar_001',
+        title: '醫美初診/合成患者甲0900000001 0520'
+      });
+      const baseline = {
+        id: eventId,
+        etag: 'etag-echo',
+        status: 'confirmed' as const,
+        summary: payload.summary,
+        start: payload.start,
+        end: payload.end,
+        extendedProperties: payload.extendedProperties
+      };
+      await new CalendarSyncEngine(
+        new FakeReader([{ events: [baseline], nextSyncToken: 'sync-echo' }]),
+        repository
+      ).run(NOW);
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status: liveStatus,
+        startsAt: STARTS_AT,
+        bookingKind: 'initial'
+      });
+      return { repository, baseline };
+    }
+
+    async function sync(
+      repository: MemoryRepository,
+      event: ExternalCalendarEvent
+    ) {
+      return new CalendarSyncEngine(
+        new FakeReader([{ events: [event], nextSyncToken: 'sync-next' }]),
+        repository
+      ).run(NOW);
+    }
+
+    // worker-calendar-sync-1-1 / F-1201-04
+    it('opens a cancel candidate when a still-confirmed booking loses its event with the projected body intact', async () => {
+      const { repository, baseline } = await projected('confirmed');
+      const summary = await sync(repository, {
+        ...baseline,
+        etag: 'etag-manual-delete',
+        status: 'cancelled'
+      });
+      expect(summary.candidates).toBe(1);
+      expect(repository.commits[1]?.mutations[0]?.candidate).toMatchObject({
+        kind: 'cancel_appointment',
+        localRecordId: appointmentId,
+        appointmentStatusAtDetection: 'confirmed'
+      });
+    });
+
+    it('opens a cancel candidate when the deleted event arrives with only its id', async () => {
+      const { repository } = await projected('confirmed');
+      await sync(repository, {
+        id: eventId,
+        etag: 'etag-bare-delete',
+        status: 'cancelled'
+      });
+      expect(repository.commits[1]?.mutations[0]?.candidate?.kind).toBe(
+        'cancel_appointment'
+      );
+    });
+
+    // worker-calendar-sync-1-2 / domain-calendar-auth-1 / F-1201-05: the
+    // outbox deletes the event after the clinic cancels or marks a no-show.
+    it.each(['cancelled', 'no_show'] as const)(
+      'opens no candidate when the clinic itself deleted the event of a %s booking',
+      async (status) => {
+        for (const bare of [false, true]) {
+          const { repository, baseline } = await projected(status);
+          const summary = await sync(
+            repository,
+            bare
+              ? { id: eventId, etag: 'etag-outbox-delete', status: 'cancelled' }
+              : { ...baseline, etag: 'etag-outbox-delete', status: 'cancelled' }
+          );
+          expect(summary.candidates).toBe(0);
+          expect(
+            repository.commits[1]?.mutations[0]?.candidate
+          ).toBeUndefined();
+          expect(repository.mirrors.get(eventId)?.externalStatus).toBe(
+            'cancelled'
+          );
+        }
+      }
+    );
+
+    it('opens no candidate when the deleted event belongs to an appointment that no longer exists', async () => {
+      const { repository } = await projected('confirmed');
+      repository.clinicAppointments.delete(appointmentId);
+      const summary = await sync(repository, {
+        id: eventId,
+        etag: 'etag-removed',
+        status: 'cancelled'
+      });
+      expect(summary.candidates).toBe(0);
+    });
+
+    // F-1201-03: the clinic title is not a CAL-PILOT title; identity comes
+    // from the event id, so its parse errors must not reach staff.
+    it('does not label clinic candidates with CAL-PILOT title errors', async () => {
+      const { repository, baseline } = await projected('confirmed');
+      await sync(repository, {
+        ...baseline,
+        etag: 'etag-moved',
+        start: { dateTime: '2030-01-03T12:30:00+08:00' },
+        end: { dateTime: '2030-01-03T13:30:00+08:00' }
+      });
+      await sync(repository, {
+        id: eventId,
+        etag: 'etag-deleted',
+        status: 'cancelled'
+      });
+      const moved = repository.commits[1]?.mutations[0]?.candidate;
+      const deleted = repository.commits[2]?.mutations[0]?.candidate;
+      expect(moved?.kind).toBe('update_appointment');
+      expect(moved?.validationErrors).toEqual([]);
+      expect(deleted?.kind).toBe('cancel_appointment');
+      expect(deleted?.validationErrors).toEqual([]);
+    });
+
+    // api-calendar-2: the commit closes the replaced revision's candidate.
+    it('names the candidate of the replaced mirror revision for the commit to supersede', async () => {
+      const { repository, baseline } = await projected('confirmed');
+      await sync(repository, {
+        ...baseline,
+        etag: 'etag-moved',
+        start: { dateTime: '2030-01-03T12:30:00+08:00' },
+        end: { dateTime: '2030-01-03T13:30:00+08:00' }
+      });
+      await sync(repository, { ...baseline, etag: 'etag-moved-back' });
+      expect(
+        repository.commits[0]?.mutations[0]?.supersedesCandidateId
+      ).toBeUndefined();
+      const moved = repository.commits[1]?.mutations[0];
+      const reverted = repository.commits[2]?.mutations[0];
+      expect(moved?.candidate?.candidateId).toBeDefined();
+      // The move back is an echo with no candidate of its own, yet it still
+      // replaces the revision the pending move candidate was fenced to.
+      expect(reverted?.candidate).toBeUndefined();
+      expect(reverted?.supersedesCandidateId).toBe(
+        moved?.candidate?.candidateId
+      );
+    });
+
+    it('does not label a manual clinic-format event with CAL-PILOT title errors', async () => {
+      const repository = new MemoryRepository();
+      await sync(repository, {
+        id: 'manual-clinic-format',
+        etag: 'etag-manual',
+        status: 'confirmed',
+        summary: '醫美初診/合成患者甲0900000001 0520',
+        start: { dateTime: '2026-09-02T14:00:00+08:00' },
+        end: { dateTime: '2026-09-02T14:30:00+08:00' }
+      });
+      const candidate = repository.commits[0]?.mutations[0]?.candidate;
+      expect(candidate?.kind).toBe('unmatched');
+      expect(candidate?.validationErrors).toEqual([]);
+    });
+  });
+
+  // domain-calendar-auth-2
+  describe('a worker-written follow-up reminder', () => {
+    const sourceId = 'appointment_visit_001';
+    const reminderId = calendarEventIdForFollowUp(sourceId);
+    const reminder = buildClinicCalendarEventBody({
+      eventId: reminderId,
+      appointmentId: sourceId,
+      appointmentStatus: 'follow_up_required',
+      bookingKind: 'follow_up',
+      startsAt: '2030-02-02T04:00:00.000Z',
+      endsAt: '2030-02-02T05:00:00.000Z',
+      colorId: '10',
+      clinicName: '一森渼診所',
+      clinicAddress: 'synthetic-location',
+      correlationId: 'corr_followup_001'
+    });
+
+    it('opens no candidate when the reminder is written and later deleted', async () => {
+      const repository = new MemoryRepository();
+      repository.clinicAppointments.set(sourceId, {
+        appointmentId: sourceId,
+        status: 'completed',
+        startsAt: '2030-01-02T04:00:00.000Z',
+        bookingKind: 'initial'
+      });
+      const written = await new CalendarSyncEngine(
+        new FakeReader([
+          {
+            events: [
+              {
+                id: reminderId,
+                etag: 'etag-reminder',
+                status: 'confirmed',
+                summary: reminder.summary,
+                start: reminder.start,
+                end: reminder.end,
+                extendedProperties: reminder.extendedProperties
+              }
+            ],
+            nextSyncToken: 'sync-reminder'
+          }
+        ]),
+        repository
+      ).run(NOW);
+      const deleted = await new CalendarSyncEngine(
+        new FakeReader([
+          {
+            events: [
+              {
+                id: reminderId,
+                etag: 'etag-reminder-gone',
+                status: 'cancelled'
+              }
+            ],
+            nextSyncToken: 'sync-reminder-gone'
+          }
+        ]),
+        repository
+      ).run(NOW);
+      expect(written.candidates).toBe(0);
+      expect(deleted.candidates).toBe(0);
+      expect(
+        repository.commits.flatMap((commit) =>
+          commit.mutations.map((mutation) => mutation.candidate)
+        )
+      ).toEqual([undefined, undefined]);
+    });
+  });
+
   it('marks an unknown manually created Calendar event unmatched', async () => {
     const repository = new MemoryRepository();
     const reader = new FakeReader([
@@ -1103,9 +1359,10 @@ describe('bounded inbound commit and terminal checkpoint protocol', () => {
       parseFailures: 1,
       malformed: 1
     });
-    expect(repository.commits[0]?.mutations[0]?.candidate?.kind).toBe(
-      'invalid_format'
-    );
+    expect(repository.commits[0]?.mutations[0]?.candidate).toMatchObject({
+      kind: 'invalid_format',
+      validationErrors: ['title_format_invalid']
+    });
   });
   it('carries the version of the projection document the match read', async () => {
     const repository = new MemoryRepository();
