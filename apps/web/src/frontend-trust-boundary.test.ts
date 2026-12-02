@@ -389,7 +389,12 @@ describe('frontend trust boundary regressions', () => {
         awaiting.push(candidateId),
       target
     });
-    const button = { disabled: false };
+    // Not in a busy card and not aria-disabled: only `disabled` locks it.
+    const button = {
+      disabled: false,
+      getAttribute: () => null,
+      closest: () => null
+    };
     await handOff({ candidateId: 'synthetic_candidate' }, button);
     expect(button.disabled).toBe(false);
     expect(awaiting).toEqual(['synthetic_candidate', undefined]);
@@ -416,7 +421,12 @@ describe('frontend trust boundary regressions', () => {
         awaiting.push(candidateId),
       target
     });
-    const button = { disabled: false };
+    // Not in a busy card and not aria-disabled: only `disabled` locks it.
+    const button = {
+      disabled: false,
+      getAttribute: () => null,
+      closest: () => null
+    };
     const candidate = {
       candidateId: 'synthetic_candidate',
       suggestedPatientId: 'synthetic_patient',
