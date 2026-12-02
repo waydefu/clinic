@@ -13,7 +13,10 @@ import {
   signInWithRedirect,
   signOut
 } from 'firebase/auth';
-import { CALENDAR_PILOT_SCHEDULE, planSlots } from '@beauessence/domain';
+// The exact vendored files, not the domain barrel: the barrel's side effects
+// would pull unrelated domain modules into this deferred bundle.
+import { CALENDAR_PILOT_SCHEDULE } from '../public/vendor/domain/calendar-sync.js';
+import { planSlots } from '../public/vendor/domain/schedule.js';
 import {
   firstAuthStateChanged,
   resolveBootUser
@@ -26,7 +29,11 @@ import {
   registerCalendarPilotReauthenticationBridge,
   teardownCalendarPilotSessions
 } from '../public/modules/pilot-google-totp-session.js';
-import { bootCalendarPilot, normalizeTotpCode } from './calendar-pilot-boot.js';
+import {
+  bootCalendarPilot,
+  isRecoverableLoadError,
+  normalizeTotpCode
+} from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
 import {
   createAppointmentCancel,
@@ -510,7 +517,8 @@ function showLoadError(error) {
     try {
       await renderApplication();
     } catch (next) {
-      if (next?.status === 401) {
+      // 與開機一致：401、403 與來歷不明的錯誤回到登入流程。
+      if (!isRecoverableLoadError(next)) {
         location.reload();
         return;
       }
@@ -636,6 +644,20 @@ const CANDIDATE_KIND_LABELS = Object.freeze({
   unmatched: '未對應'
 });
 
+const FIELD_LABELS = Object.freeze({
+  startsAt: '開始時間',
+  endsAt: '結束時間',
+  operationalStatus: '預約狀態'
+});
+
+const HEALTH_LABELS = Object.freeze({
+  idle: '待命',
+  syncing: '同步中',
+  healthy: '正常',
+  degraded: '異常，請通知管理者',
+  expired: '測試已結束'
+});
+
 const VALIDATION_LABELS = Object.freeze({
   title_missing: '缺少標題',
   title_format_invalid: '標題不符合統一格式',
@@ -661,123 +683,105 @@ function candidateCategory(candidate) {
 
 const UNDOABLE = '送出後無法復原。';
 
-/** 依候選種類寫出每顆按鈕的後果、處理中文字、完成訊息與確認內容。 */
-function candidateDecisions(candidate) {
-  const name = candidate.displayLabel;
-  const google =
-    candidate.startsAt === null ? undefined : displayTime(candidate.startsAt);
-  const clinic =
-    candidate.before === null
-      ? undefined
-      : displayTime(candidate.before.startsAt);
-  const keepClinic = {
-    label: '保留診所的時間',
-    pending: '正在保留…',
-    done: '已保留診所的時間，Google 日曆會改回原時間。',
-    confirm: {
-      title: '保留診所的時間？',
-      detail: `「${name}」維持診所的${clinic === undefined ? '版本' : ` ${clinic}`}；Google 日曆上的${google === undefined ? '變更' : ` ${google}`}會被改回。${UNDOABLE}`,
-      confirmLabel: '保留診所的時間'
+/** 一顆決定按鈕：有 detail 就先確認，確認框標題與按鈕都用同一個後果文字。 */
+function decision(action, label, done, detail) {
+  return {
+    action,
+    label,
+    done,
+    primary: action === 'accept',
+    pending: action === 'accept' ? '正在核准…' : '正在送出…',
+    confirm: detail && {
+      title: `${label}？`,
+      detail: detail + UNDOABLE,
+      confirmLabel: label
     }
   };
-  if (candidate.kind === 'unmatched' || candidate.status === 'unmatched') {
+}
+
+/** 依候選種類寫出每顆按鈕的後果、處理中文字、完成訊息與確認內容。 */
+function candidateDecisions(candidate) {
+  const name = `「${candidate.displayLabel}」`;
+  const google =
+    candidate.startsAt === null ? '' : ` ${displayTime(candidate.startsAt)}`;
+  const clinic =
+    candidate.before === null
+      ? ''
+      : ` ${displayTime(candidate.before.startsAt)}`;
+  const deleted = candidate.kind === 'cancel_appointment';
+  const keepClinic = deleted
+    ? decision(
+        'reject',
+        '保留診所預約',
+        '已保留診所預約，Google 日曆會重新建立這筆事件。',
+        `${name}的預約維持不變；Google 日曆會重新建立被刪除的事件。`
+      )
+    : decision(
+        'reject',
+        '保留診所的時間',
+        '已保留診所的時間，Google 日曆會改回原時間。',
+        `${name}維持診所的${clinic || '版本'}；Google 日曆上的${google || '變更'}會被改回。`
+      );
+  if (candidate.kind === 'unmatched' || candidate.status === 'unmatched')
     return [
       candidate.suggestedPatientId
-        ? {
-            action: 'reject',
-            label: '標記已處理',
-            pending: '正在送出…',
-            done: '已標記為已處理。'
-          }
-        : {
-            action: 'reject',
-            label: '移出待審清單',
-            pending: '正在送出…',
-            done: '已移出待審清單。',
-            confirm: {
-              title: '把這筆事件移出待審清單？',
-              detail: `Google 日曆上的「${name}」不會對應到任何預約，也不會寫入診所資料。${UNDOABLE}`,
-              confirmLabel: '移出待審清單'
-            }
-          }
+        ? decision('reject', '標記已處理', '已標記為已處理。')
+        : decision(
+            'reject',
+            '移出待審清單',
+            '已移出待審清單。',
+            `Google 日曆上的${name}不會對應到任何預約，也不會寫入診所資料。`
+          )
     ];
-  }
   if (candidate.kind === 'conflict' || candidate.status === 'conflict') {
     const keep = {
+      ...keepClinic,
       action: 'resolve',
-      extra: { resolution: 'system' },
-      ...keepClinic
+      extra: { resolution: 'system' }
     };
-    // 門診預約經審核變成衝突時，只能保留診所的時間（伺服器拒絕採用 Google）。
+    // 門診預約經審核變成衝突時，只能保留診所這一邊（伺服器拒絕採用 Google）。
     if (candidate.kind !== 'conflict') return [keep];
     return [
       keep,
       {
-        action: 'resolve',
-        extra: { resolution: 'google' },
-        label: '採用 Google 的時間',
-        pending: '正在採用…',
-        done: '已採用 Google 的版本。',
-        confirm: {
-          title: '採用 Google 的時間？',
-          detail:
-            google !== undefined && clinic !== undefined
-              ? `「${name}」將以 Google 的 ${google} 取代診所的 ${clinic}。${UNDOABLE}`
-              : `「${name}」將以 Google 日曆的版本取代診所資料。${UNDOABLE}`,
-          confirmLabel: '採用 Google 的時間'
-        }
+        ...decision(
+          'resolve',
+          '採用 Google 的時間',
+          '已採用 Google 的版本。',
+          google && clinic
+            ? `${name}將以 Google 的${google}取代診所的${clinic}。`
+            : `${name}將以 Google 日曆的版本取代診所資料。`
+        ),
+        extra: { resolution: 'google' }
       }
     ];
   }
-  const reject = (label, title) => ({
-    action: 'reject',
-    label,
-    pending: '正在送出…',
-    done: '已保留診所資料，這筆 Google 變更不會寫入。',
-    confirm: {
-      title,
-      detail: `Google 日曆上的「${name}」${google === undefined ? '' : ` ${google}`}不會寫入診所資料。${UNDOABLE}`,
-      confirmLabel: label
-    }
-  });
-  if (candidate.kind === 'invalid_format')
-    return [reject('不採用這筆事件', '不採用這筆事件？')];
+  const reject = (label) =>
+    decision(
+      'reject',
+      label,
+      '已保留診所資料，這筆 Google 變更不會寫入。',
+      `Google 日曆上的${name}${google}不會寫入診所資料。`
+    );
+  if (candidate.kind === 'invalid_format') return [reject('不採用這筆事件')];
   if (candidate.kind === 'update_appointment')
     return [
-      {
-        action: 'accept',
-        label: '採用 Google 的時間',
-        primary: true,
-        pending: '正在核准…',
-        done: '已採用 Google 的時間，預約已改期。'
-      },
-      { action: 'reject', ...keepClinic }
+      decision(
+        'accept',
+        '採用 Google 的時間',
+        '已採用 Google 的時間，預約已改期。'
+      ),
+      keepClinic
     ];
-  if (candidate.kind === 'cancel_appointment')
+  if (deleted)
     return [
-      {
-        action: 'accept',
-        label: '確認取消診所預約',
-        primary: true,
-        pending: '正在取消…',
-        done: '診所預約已取消。',
-        confirm: {
-          title: '取消這筆診所預約？',
-          detail: `「${name}」${clinic === undefined ? '' : ` ${clinic}`}的預約會被取消，時段會釋出。${UNDOABLE}`,
-          confirmLabel: '確認取消預約'
-        }
-      },
-      {
-        action: 'reject',
-        label: '保留診所預約',
-        pending: '正在保留…',
-        done: '已保留診所預約，Google 日曆會重新建立這筆事件。',
-        confirm: {
-          title: '保留這筆診所預約？',
-          detail: `「${name}」的預約維持不變；Google 日曆會重新建立被刪除的事件。${UNDOABLE}`,
-          confirmLabel: '保留診所預約'
-        }
-      }
+      decision(
+        'accept',
+        '確認取消診所預約',
+        '診所預約已取消。',
+        `${name}${clinic}的預約會被取消，時段會釋出。`
+      ),
+      keepClinic
     ];
   const [acceptLabel, rejectLabel] = {
     create_appointment: ['新增這筆預約', '不新增預約'],
@@ -786,14 +790,8 @@ function candidateDecisions(candidate) {
     release_block: ['解除忙碌時段', '保留忙碌時段']
   }[candidate.kind] ?? ['核准', '拒絕'];
   return [
-    {
-      action: 'accept',
-      label: acceptLabel,
-      primary: true,
-      pending: '正在核准…',
-      done: `已${acceptLabel}，可用時段已重新檢查。`
-    },
-    reject(rejectLabel, `${rejectLabel}？`)
+    decision('accept', acceptLabel, `已${acceptLabel}，可用時段已重新檢查。`),
+    reject(rejectLabel)
   ];
 }
 
@@ -802,6 +800,7 @@ function candidateItem(candidate, correctionContext) {
   item.className = 'cp-list-item cp-event';
   item.dataset.candidateId = candidate.candidateId;
   item.dataset.status = candidate.status;
+  item.dataset.version = String(candidate.expectedVersion);
   item.dataset.candidateType = candidateCategory(candidate);
   item.innerHTML = assertRenderable(
     `<div class="cp-row"><div><strong></strong><p class="cp-subtle"></p><dl class="cp-diff" data-candidate-diff></dl><ul class="cp-validation" data-validation-errors></ul></div><div class="cp-actions"></div></div>`
@@ -817,10 +816,10 @@ function candidateItem(candidate, correctionContext) {
       : `${displayTime(candidate.startsAt)}–${displayTime(candidate.endsAt)}`;
   const changed =
     Array.isArray(candidate.changedFields) && candidate.changedFields.length > 0
-      ? `・欄位 ${candidate.changedFields.join('、')}`
+      ? `・變更 ${candidate.changedFields.map((field) => FIELD_LABELS[field] ?? '其他欄位').join('、')}`
       : '';
   item.querySelector('p').textContent =
-    `${CANDIDATE_KIND_LABELS[candidate.kind] ?? '待審變更'}・${range}${candidate.appointmentId ? `・預約 ${candidate.appointmentId}` : ''}${changed}・偵測 ${displayTime(candidate.createdAt)}`;
+    `${CANDIDATE_KIND_LABELS[candidate.kind] ?? '待審變更'}・${range}${changed}・偵測 ${displayTime(candidate.createdAt)}`;
   if (
     typeof candidate.suggestedPatientId === 'string' &&
     typeof candidate.suggestedPatientName === 'string'
@@ -976,7 +975,16 @@ async function candidateFailed(candidate, error, button) {
     focusCandidateAt(index);
     return;
   }
-  showInlineError(card, message);
+  // 重讀後版本與狀態都沒變：不是別人處理了，而是伺服器一直拒絕這筆。
+  const unchanged =
+    card.dataset.version === String(candidate.expectedVersion) &&
+    card.dataset.status === candidate.status;
+  showInlineError(
+    card,
+    unchanged
+      ? '系統目前無法處理這筆變更（對應的預約可能已不存在或資料不一致），重試也不會成功。這筆變更不會寫入；請通知管理者處理。'
+      : message
+  );
   card.querySelector('.cp-actions button')?.focus();
 }
 
@@ -1186,8 +1194,16 @@ const cancelAppointment = createAppointmentCancel({
   request,
   idempotency,
   confirmAction,
-  onDone: async (message) => {
-    await renderApplication();
+  onDone: async (message, button) => {
+    try {
+      await renderApplication();
+    } catch (error) {
+      showInlineError(
+        button.closest('li'),
+        `預約已取消，但清單暫時無法重新讀取。${error?.message ?? GENERIC_ERROR_MESSAGE}`
+      );
+      return;
+    }
     announce(message);
   },
   onFailed: (error, button) => {
@@ -1375,7 +1391,7 @@ async function renderApplication() {
     }
   });
   const metrics = [
-    ['同步狀態', sync.health],
+    ['同步狀態', HEALTH_LABELS[sync.health] ?? '未知'],
     ['待審', String(sync.pendingCandidateCount)],
     ['衝突', String(sync.conflictCount)],
     ['測試結束', displayTime(sync.expiresAt)]

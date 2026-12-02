@@ -42,13 +42,15 @@ export function normalizeTotpCode(value) {
 }
 
 /**
- * 只有確知來自伺服器（有 HTTP 狀態且不是 401）或網路中斷的讀取失敗，才保留登入
- * 狀態並就地提供重新讀取；401 與來歷不明的錯誤照舊回到登入（fail closed）。
+ * 只有網路中斷，或確知來自伺服器且與身分無關（不是 401／403）的讀取失敗，才保留
+ * 登入狀態並就地提供重新讀取；其餘照舊回到登入（fail closed）。
  */
-function isRecoverableLoadError(error) {
+export function isRecoverableLoadError(error) {
   return (
     error?.code === 'NETWORK_ERROR' ||
-    (typeof error?.status === 'number' && error.status !== 401)
+    (typeof error?.status === 'number' &&
+      error.status !== 401 &&
+      error.status !== 403)
   );
 }
 

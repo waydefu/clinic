@@ -7,6 +7,7 @@ import {
 import { CALENDAR_PILOT_AUTH_OUTCOME } from '../public/modules/pilot-google-totp-session.js';
 import {
   bootCalendarPilot,
+  isRecoverableLoadError,
   normalizeTotpCode,
   signInErrorMessage
 } from './calendar-pilot-boot.js';
@@ -194,13 +195,20 @@ describe('bootCalendarPilot load and sign-in failures', () => {
     }
   );
 
-  it('still sends a real 401 back to sign-in and clears the cached session', async () => {
-    const run = bootHarness({ render: () => Promise.reject(httpError(401)) });
-    await run.boot();
-    expect(run.ops.showLoadError).not.toHaveBeenCalled();
-    expect(run.storage.getItem('calPilotCsrf')).toBeNull();
-    expect(run.ops.completeGoogleSignIn).toHaveBeenCalledOnce();
-  });
+  it.each([
+    ['a real 401', httpError(401)],
+    ['a 403', httpError(403)],
+    ['an error with no HTTP status', new Error('合成的非 HTTP 錯誤')]
+  ])(
+    'sends %s back to sign-in and clears the cached session',
+    async (_label, failure) => {
+      const run = bootHarness({ render: () => Promise.reject(failure) });
+      await run.boot();
+      expect(run.ops.showLoadError).not.toHaveBeenCalled();
+      expect(run.storage.getItem('calPilotCsrf')).toBeNull();
+      expect(run.ops.completeGoogleSignIn).toHaveBeenCalledOnce();
+    }
+  );
 
   it('offers a logout retry instead of a dead Google login while a logout is unfinished', async () => {
     const run = bootHarness({ values: { calPilotOut: '1' } });
@@ -256,5 +264,17 @@ describe('normalizeTotpCode', () => {
 
   it.each(['12345', '1234567', '12a456', ''])('refuses %j', (input) => {
     expect(normalizeTotpCode(input)).toBeUndefined();
+  });
+});
+
+describe('isRecoverableLoadError', () => {
+  it('keeps the session only for network failures and server errors other than 401/403', () => {
+    expect(isRecoverableLoadError({ code: 'NETWORK_ERROR' })).toBe(true);
+    expect(isRecoverableLoadError({ status: 503 })).toBe(true);
+    expect(isRecoverableLoadError({ status: 409 })).toBe(true);
+    expect(isRecoverableLoadError({ status: 401 })).toBe(false);
+    expect(isRecoverableLoadError({ status: 403 })).toBe(false);
+    expect(isRecoverableLoadError(new Error('x'))).toBe(false);
+    expect(isRecoverableLoadError(undefined)).toBe(false);
   });
 });

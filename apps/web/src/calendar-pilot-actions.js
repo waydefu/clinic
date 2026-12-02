@@ -106,7 +106,7 @@ export function createAppointmentCancel({
             })
           }
         ),
-      onDone,
+      onDone: (message) => onDone(message, button),
       onFailed
     });
   };

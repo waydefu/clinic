@@ -599,6 +599,7 @@ function reviewCandidates() {
       status: 'pending',
       displayLabel: 'A17 初診 止鼾',
       appointmentId: 'apt_opaque_002',
+      changedFields: ['startsAt', 'endsAt'],
       ...slot(9, 2),
       before: {
         kind: 'appointment',
@@ -669,6 +670,21 @@ function reviewCandidates() {
       displayLabel: '忙碌・其他',
       ...slot(14, 3),
       before: null
+    },
+    {
+      ...REVIEW_BASE,
+      candidateId: 'cand_ccl_010',
+      kind: 'cancel_appointment',
+      status: 'conflict',
+      displayLabel: 'A22 初診 醫美',
+      appointmentId: 'apt_opaque_010',
+      startsAt: null,
+      endsAt: null,
+      before: {
+        kind: 'appointment',
+        displayLabel: 'A22 初診 醫美',
+        ...slot(17, 6)
+      }
     }
   ];
 }
@@ -689,13 +705,20 @@ async function mockReview(
       count: number,
       route: import('@playwright/test').Route
     ) => Promise<boolean>;
+    statusGet?: (
+      count: number,
+      route: import('@playwright/test').Route
+    ) => Promise<boolean>;
+    appointments?: unknown[];
   } = {}
 ) {
   const state = {
     candidates: reviewCandidates(),
     decisions: [] as Decision[],
     candidateReads: 0,
-    deletes: 0
+    statusReads: 0,
+    deletes: 0,
+    appointments: options.appointments ?? []
   };
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
@@ -724,6 +747,8 @@ async function mockReview(
       return;
     }
     if (path === '/v1/calendar/status') {
+      state.statusReads += 1;
+      if (await options.statusGet?.(state.statusReads, route)) return;
       await route.fulfill({
         json: {
           health: 'healthy',
@@ -775,7 +800,18 @@ async function mockReview(
       return;
     }
     if (path === '/v1/calendar/synthetic-appointments') {
-      await route.fulfill({ json: [] });
+      await route.fulfill({ json: state.appointments });
+      return;
+    }
+    const cancel =
+      /^\/v1\/calendar\/synthetic-appointments\/([^/]+)\/cancel$/.exec(path);
+    if (cancel !== null && request.method() === 'POST') {
+      state.decisions.push({
+        candidateId: cancel[1] ?? '',
+        action: 'cancel',
+        body: request.postDataJSON()
+      });
+      await route.fulfill({ json: { appointment: {}, projection: null } });
       return;
     }
     if (path === '/v1/calendar/synthetic-patients') {
@@ -864,9 +900,13 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       await expect(approve).toHaveAttribute('aria-disabled', 'true');
       await expect(decided).toHaveAttribute('aria-busy', 'true');
       await expect(approve).toBeFocused();
+      // Pressing again while it runs sends nothing more.
+      await page.keyboard.press('Enter');
+      await page.keyboard.press('Space');
       release();
       await expect.poll(() => state.decisions.length).toBe(1);
       await expect(decided).toHaveCount(0);
+      expect(state.decisions).toHaveLength(1);
       const status = page.getByRole('status');
       await expect(status).toBeVisible();
       await expect(status).toHaveText('已新增忙碌時段，可用時段已重新檢查。');
@@ -946,7 +986,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
   }) => {
     let mode: 'unavailable' | 'offline' | 'conflict' = 'unavailable';
     const state = await mockReview(page, {
-      decide: async (_decision, route) => {
+      decide: async (decision, route) => {
         if (mode === 'offline') await route.abort('internetdisconnected');
         else if (mode === 'unavailable')
           await route.fulfill({
@@ -958,7 +998,13 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
               }
             }
           });
-        else
+        else {
+          // Someone else updated it: the reread shows a newer version.
+          state.candidates = state.candidates.map((candidate) =>
+            candidate.candidateId === decision.candidateId
+              ? { ...candidate, expectedVersion: candidate.expectedVersion + 1 }
+              : candidate
+          );
           await route.fulfill({
             status: 409,
             json: {
@@ -968,6 +1014,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
               }
             }
           });
+        }
         return true;
       }
     });
@@ -998,6 +1045,105 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(card(page, '忙碌・會議').getByRole('alert')).toContainText(
       '清單已重新讀取'
     );
+  });
+
+  test('cards and metrics read in Chinese, without raw ids or field names', async ({
+    page
+  }) => {
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const update = card(page, 'A17 初診 止鼾');
+    await expect(update).toContainText('開始時間、結束時間');
+    await expect(update).not.toContainText('apt_opaque_002');
+    await expect(update).not.toContainText(/startsAt|endsAt/);
+    const metrics = page.locator('[data-status-grid]');
+    await expect(metrics).toContainText('正常');
+    await expect(metrics).not.toContainText('healthy');
+  });
+
+  test('a clinic deletion conflict keeps the booking with wording about the deleted event', async ({
+    page
+  }) => {
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    const deleted = card(page, 'A22 初診 醫美');
+    await expect(deleted.getByRole('button')).toHaveText(['保留診所預約']);
+    await deleted.getByRole('button', { name: '保留診所預約' }).click();
+    const dialog = page.getByRole('dialog', { name: '保留診所預約？' });
+    await expect(dialog).toContainText('重新建立');
+    await expect(dialog).not.toContainText('改回');
+    await page.keyboard.press('Escape');
+  });
+
+  test('a candidate the server keeps refusing says to ask a manager, not that someone else handled it', async ({
+    page
+  }) => {
+    const state = await mockReview(page, {
+      decide: async (_decision, route) => {
+        await route.fulfill({
+          status: 409,
+          json: {
+            error: {
+              code: 'CONFLICT',
+              message: '資料狀態已變更，請重新整理後再試。'
+            }
+          }
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const stuck = card(page, 'A20 回診 止鼾');
+    await stuck.getByRole('button', { name: '保留診所的時間' }).click();
+    await page
+      .getByRole('dialog', { name: '保留診所的時間？' })
+      .getByRole('button', { name: '保留診所的時間' })
+      .click();
+    await expect.poll(() => state.decisions.length).toBe(1);
+    const alert = card(page, 'A20 回診 止鼾').getByRole('alert');
+    await expect(alert).toContainText('通知管理者');
+    await expect(alert).not.toContainText('其他人');
+  });
+
+  test('a cancelled appointment whose reload fails still says it was cancelled', async ({
+    page
+  }) => {
+    const errors: string[] = [];
+    page.on('pageerror', (error) => errors.push(error.message));
+    const state = await mockReview(page, {
+      appointments: [
+        {
+          appointmentId: 'apt_opaque_020',
+          patientCode: 'A17',
+          bookingKind: 'initial',
+          serviceId: 'service_snoring',
+          startsAt: '2030-09-20T02:00:00.000Z',
+          endsAt: '2030-09-20T02:30:00.000Z',
+          status: 'confirmed',
+          version: 1
+        }
+      ],
+      statusGet: async (count, route) => {
+        if (count === 1) return false;
+        await route.fulfill({
+          status: 503,
+          json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const appointment = page
+      .locator('[data-appointments] > li')
+      .filter({ hasText: 'A17' });
+    await appointment.getByRole('button', { name: '取消預約' }).click();
+    await page
+      .getByRole('dialog', { name: '取消這筆合成預約？' })
+      .getByRole('button', { name: '確認取消預約' })
+      .click();
+    await expect.poll(() => state.decisions.length).toBe(1);
+    await expect(appointment.getByRole('alert')).toContainText('已取消');
+    expect(errors).toEqual([]);
   });
 
   test('a Google deletion says it was deleted, not that the format needs fixing', async ({
