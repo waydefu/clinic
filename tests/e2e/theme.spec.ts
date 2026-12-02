@@ -793,7 +793,7 @@ for (const theme of THEMES) {
       await mockCalendarPilot(page);
       await applyTheme(page, '/staff?calendarPilot=1', theme);
       await expect(
-        page.getByRole('heading', { name: 'Calendar 待確認變更' })
+        page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
       ).toBeVisible();
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 800 });
@@ -848,7 +848,7 @@ for (const theme of THEMES) {
       await mockCalendarPilot(page);
       await applyTheme(page, '/staff?calendarPilot=1', theme);
       await expect(
-        page.getByRole('heading', { name: 'Calendar 待確認變更' })
+        page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
       ).toBeVisible();
       for (const selector of ['.cp-form label', '.cp-filter']) {
         const m = await measure(page, selector);
@@ -857,8 +857,8 @@ for (const theme of THEMES) {
           `${selector} 文字`
         ).toBeGreaterThanOrEqual(4.5);
       }
-      await page.getByRole('button', { name: '受控修正' }).click();
-      const dialog = page.getByRole('dialog', { name: '受控修正候選' });
+      await page.getByRole('button', { name: '修正格式' }).click();
+      const dialog = page.getByRole('dialog', { name: '修正格式' });
       await expect(dialog).toBeVisible();
       const label = await measure(page, '.cp-correction > label');
       expect(
