@@ -903,8 +903,9 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillPatientCreateForm(page);
     await page.locator('#confirm-patient-booking').click();
 
+    // 503 結果不明：不能說「未送出」，要請患者先確認（web-booking-1-1）。
     await expect(page.locator('#patient-submit-status')).toContainText(
-      '未送出預約'
+      '無法確認預約是否已建立'
     );
     await expect(page.locator('#booking-result')).not.toContainText(
       'appointment_'
@@ -1079,7 +1080,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.getByRole('button', { name: '確認取消' }).click();
 
     await expect(page.locator('#booking-lookup-status')).toContainText(
-      '此預約無法線上取消，請來電 02-2577-1314。'
+      '服務暫時無法使用，請稍後再試。'
     );
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已建立'
@@ -1634,8 +1635,9 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-lookup-phone').fill('appointment_api_001');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
 
+    // 漏填出生月日是本地就能判斷的：指出欄位，不送出請求。
     await expect(page.locator('#booking-lookup-status')).toContainText(
-      '查無符合的可管理預約。'
+      '請填寫出生的月份。'
     );
     await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
     expect(posted.query.path).toBeUndefined();
@@ -3253,7 +3255,7 @@ test.describe('managed return booking context isolation', () => {
               .locator('#booking-lookup-form button[type="submit"]')
               .click();
             await expect(page.locator('#booking-lookup-status')).toContainText(
-              '查無符合的可管理預約'
+              '請填寫出生的日期'
             );
           }
           release();
@@ -3302,7 +3304,7 @@ test.describe('managed return booking context isolation', () => {
             await page.evaluate(() => sessionStorage.getItem('itrs'))
           ).toBeNull();
           await expect(page.locator('#booking-lookup-status')).toContainText(
-            '查無符合的可管理預約'
+            '請填寫出生的日期'
           );
         } else {
           await expect(page.locator('.booking-lookup-card')).toHaveCount(1);
@@ -3508,5 +3510,365 @@ test.describe('managed return booking context isolation', () => {
     } finally {
       releaseOld();
     }
+  });
+});
+
+// E3：患者預約頁的失敗路徑、結果頁與焦點。stubV1 之後再註冊的 route 優先。
+test.describe('patient booking page failure and result states', () => {
+  const SLOT = 'slot_e3_open';
+  const slotsOf = (available: boolean, startsAt: string) => ({
+    slots: [{ slotId: SLOT, kind: 'initial', startsAt, available }]
+  });
+
+  async function reachSubmit(page: Page) {
+    await page.goto('/booking?internalTestBooking=1');
+    await page.evaluate(() => window.localStorage.clear());
+    await page.reload();
+    await openPatientSlotStep(page);
+    await page.locator(`[data-patient-slot="${SLOT}"]`).click();
+    await fillPatientCreateForm(page);
+  }
+
+  // web-booking-1-1＋booking-A7：逾時／5xx 結果不明，不能說「未送出」；
+  // 失敗訊息要在 320×568 的視窗內，而且焦點在訊息上。
+  test('uncertain create result says it cannot be confirmed and lands the focus on the message', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    await reachSubmit(page);
+    await page.locator('#confirm-patient-booking').click();
+    const status = page.locator('#patient-submit-status');
+    await expect(status).toContainText('無法確認預約是否已建立');
+    await expect(status).not.toContainText('未送出預約');
+    await expect(status.locator('.inline-retry')).toBeVisible();
+    await expect(status).toBeFocused();
+    const box = (await status.boundingBox())!;
+    expect(box.y).toBeGreaterThanOrEqual(0);
+    expect(box.y + box.height).toBeLessThanOrEqual(568);
+  });
+
+  test('a rejected create (4xx) still says it was not sent', async ({
+    page
+  }) => {
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    await page.route('**/v1/bookings', (route) =>
+      route.request().method() === 'POST'
+        ? route.fulfill({
+            status: 400,
+            json: {
+              error: { code: 'VALIDATION_FAILED', message: '輸入內容不正確。' }
+            }
+          })
+        : route.fallback()
+    );
+    await reachSubmit(page);
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#patient-submit-status')).toContainText(
+      '未送出預約：輸入內容不正確'
+    );
+  });
+
+  // web-booking-1-2：名額被搶後刷新時段表並清掉選取。
+  test('a taken slot refreshes the grid so it can no longer be picked', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    await stubV1(page, slotsOf(true, startsAt), 'closed');
+    let taken = false;
+    await page.route('**/v1/slots**', (route) =>
+      taken && route.request().method() === 'GET'
+        ? route.fulfill({ json: slotsOf(false, startsAt) })
+        : route.fallback()
+    );
+    await page.route('**/v1/bookings', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      taken = true;
+      return route.fulfill({
+        status: 409,
+        json: {
+          error: {
+            code: 'CONFLICT',
+            message: '這個時段剛被預約走或已無法預約，請另選時段。'
+          }
+        }
+      });
+    });
+    await reachSubmit(page);
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#patient-submit-status')).toContainText(
+      '請另選時段'
+    );
+    await page.locator('[data-booking-back="2"]').click();
+    await expect(page.locator(`[data-patient-slot="${SLOT}"]`)).toHaveCount(0);
+  });
+
+  // booking-6：預約末碼與（台北時間）。
+  test('the success page shows the booking code and Taipei time', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    await stubV1(page, slotsOf(true, startsAt), {
+      appointmentId: 'appointment_api_0042',
+      status: 'confirmed',
+      startsAt,
+      endsAt: upcomingIso(48.5)
+    });
+    await reachSubmit(page);
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#booking-result')).toContainText(
+      '預約末碼 0042'
+    );
+    await expect(page.locator('#booking-result')).toContainText('（台北時間）');
+    await expect(page.locator('#patient-status')).toContainText(
+      '預約末碼 0042'
+    );
+  });
+
+  // booking-7＋A8：JS 在跑卻載入失敗。
+  test('a failed load shows Chinese text with the phone, no JavaScript fallback and a one-line retry', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 664 });
+    await page.route('**/v1/**', (route) => route.abort());
+    await page.goto('/booking?internalTestBooking=1');
+    const status = page.locator('#patient-status');
+    await expect(status).toContainText('目前無法連線');
+    await expect(status).toContainText('02-2577-1314');
+    await expect(status).not.toContainText('Failed to fetch');
+    await expect(status).toBeVisible();
+    await expect(page.locator('#booking-fallback')).toBeHidden();
+    expect(await page.locator('body').innerText()).not.toContain('JavaScript');
+    const retry = status.locator('.inline-retry');
+    await expect(retry).toBeVisible();
+    const box = (await retry.boundingBox())!;
+    expect(box.width).toBeGreaterThanOrEqual(44);
+    expect(box.height).toBeLessThan(60);
+    await expect(page.locator('#follow-up-choice-status')).not.toContainText(
+      '讀取回診狀態中'
+    );
+    await expect(page.locator('#follow-up-choice-status')).toContainText(
+      '無法確認回診狀態'
+    );
+  });
+
+  test('loading shows one sentence with the phone instead of a blank page', async ({
+    page
+  }) => {
+    await page.route('**/v1/**', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.abort();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    const status = page.locator('#patient-status');
+    await expect(status).toBeVisible();
+    await expect(status).toContainText('正在載入');
+    await expect(status).toContainText('02-2577-1314');
+    await expect(page.locator('#booking-fallback')).toBeHidden();
+  });
+
+  // web-booking-1-3：服務錯誤不是「查無預約」。
+  test('a lookup service error is not reported as no matching booking', async ({
+    page
+  }) => {
+    await stubV1(page, 'closed', 'closed');
+    await page.route('**/v1/return-lookup', (route) =>
+      route.fulfill({
+        status: 503,
+        json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+      })
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    const status = page.locator('#booking-lookup-status');
+    await expect(status).toContainText('服務暫時無法使用', { timeout: 20_000 });
+    await expect(status).not.toContainText('查無符合');
+  });
+
+  // F-1201-11：確認回診身分後帶入的電話與生日，不因身分過期重新開始而被清掉。
+  test('verified return identity prefills contact fields and keeps them when the session expires', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    await stubV1(
+      page,
+      {
+        slots: [{ slotId: SLOT, kind: 'follow_up', startsAt, available: true }]
+      },
+      'closed',
+      {},
+      {
+        returnLookup: { outcome: 'schedule', sessionId: 'return_session_e3' }
+      }
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    await expect(page.locator(`[data-patient-slot="${SLOT}"]`)).toBeVisible();
+    await expect(page.locator('#patient-phone')).toHaveValue('0912000001');
+    await expect(page.locator('#patient-birth-month')).toHaveValue('01');
+    await page.locator(`[data-patient-slot="${SLOT}"]`).click();
+    await page.evaluate(() => sessionStorage.removeItem('itrs'));
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#patient-status')).toContainText(
+      '回診身分確認已過期'
+    );
+    await expect(page.locator('#patient-phone')).toHaveValue('0912000001');
+    await expect(page.locator('#patient-birth-day')).toHaveValue('15');
+  });
+
+  // 查詢卡（沒有項目名稱的線上卡）：焦點、確認句、失敗訊息。
+  async function openOnlineCard(
+    page: Page,
+    mutations: Parameters<typeof stubV1>[3] = {}
+  ) {
+    const startsAt = upcomingIso(48);
+    await stubV1(
+      page,
+      {
+        slots: [
+          { slotId: 'slot_cur', kind: 'follow_up', startsAt, available: true },
+          {
+            slotId: 'slot_alt',
+            kind: 'follow_up',
+            startsAt: upcomingIso(72),
+            available: true
+          }
+        ]
+      },
+      'closed',
+      mutations,
+      {
+        returnLookup: {
+          outcome: 'existing',
+          sessionId: 'return_session_card',
+          appointmentId: 'appointment_card_0007',
+          startsAt
+        },
+        getBooking: {
+          appointmentId: 'appointment_card_0007',
+          status: 'confirmed',
+          startsAt,
+          bookingKind: 'follow_up',
+          slotId: 'slot_cur'
+        }
+      }
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    await expect(page.locator('.booking-lookup-card')).toBeVisible();
+  }
+
+  test('lookup, reschedule and cancel each end with focus on the result; empty item labels leave no stray separators', async ({
+    page
+  }) => {
+    await openOnlineCard(page, {
+      reschedule: {
+        appointmentId: 'appointment_card_0007',
+        status: 'confirmed',
+        startsAt: upcomingIso(72)
+      },
+      cancel: {
+        appointmentId: 'appointment_card_0007',
+        status: 'cancelled',
+        startsAt: upcomingIso(72)
+      }
+    });
+    const status = page.locator('#booking-lookup-status');
+    await expect(status).toBeFocused();
+    const card = page.locator('.booking-lookup-card');
+    await expect(card).toContainText('回診');
+    expect((await card.innerText()).replace(/\s+/g, ' ')).not.toMatch(/·\s/);
+    await expect(card).toContainText('預約末碼 0007');
+
+    await page
+      .locator('[data-managed-reschedule-slot]')
+      .selectOption('slot_alt');
+    await page.locator('[data-managed-reschedule]').click();
+    const confirm = page.locator('.confirm-dialog');
+    await expect(confirm).toContainText(/確定把 \d{4}年.*回診 改期為/);
+    await expect(confirm).not.toContainText('，？');
+    await confirm.getByRole('button', { name: '確認改期' }).click();
+    await expect(status).toContainText('預約已改期');
+    await expect(status).toBeFocused();
+
+    await page.locator('[data-managed-cancel]').click();
+    await expect(confirm).not.toContainText(/，\s*？/);
+    await confirm.getByRole('button', { name: '確認取消' }).click();
+    await expect(status).toContainText('預約已取消');
+    await expect(status).toBeFocused();
+  });
+
+  // web-booking-1-4：暫時性錯誤與名額被搶不再說「請來電」。
+  test('reschedule and cancel failures show the server reason, not a blanket call-us message', async ({
+    page
+  }) => {
+    await openOnlineCard(page, { reschedule: 'closed', cancel: 'closed' });
+    const status = page.locator('#booking-lookup-status');
+    await page
+      .locator('[data-managed-reschedule-slot]')
+      .selectOption('slot_alt');
+    await page.locator('[data-managed-reschedule]').click();
+    await page
+      .locator('.confirm-dialog')
+      .getByRole('button', { name: '確認改期' })
+      .click();
+    await expect(status).toContainText('服務暫時無法使用', { timeout: 20_000 });
+    await expect(status).not.toContainText('請來電');
+    await expect(status).toBeFocused();
+
+    await page.locator('[data-managed-cancel]').click();
+    await page
+      .locator('.confirm-dialog')
+      .getByRole('button', { name: '確認取消' })
+      .click();
+    await expect(status).toContainText('服務暫時無法使用', { timeout: 20_000 });
+    await expect(status).not.toContainText('請來電');
+  });
+
+  test('a slot taken during reschedule is reported and removed from the selector', async ({
+    page
+  }) => {
+    await openOnlineCard(page, { reschedule: 'closed' });
+    let taken = false;
+    await page.route('**/v1/slots**', (route) =>
+      taken && route.request().method() === 'GET'
+        ? route.fulfill({
+            json: {
+              slots: [
+                {
+                  slotId: 'slot_alt',
+                  kind: 'follow_up',
+                  startsAt: upcomingIso(72),
+                  available: false
+                }
+              ]
+            }
+          })
+        : route.fallback()
+    );
+    await page.route('**/v1/bookings/*/reschedule', (route) => {
+      taken = true;
+      return route.fulfill({
+        status: 409,
+        json: {
+          error: {
+            code: 'CONFLICT',
+            message: '這個時段剛被預約走或已無法預約，請另選時段。'
+          }
+        }
+      });
+    });
+    await page
+      .locator('[data-managed-reschedule-slot]')
+      .selectOption('slot_alt');
+    await page.locator('[data-managed-reschedule]').click();
+    await page
+      .locator('.confirm-dialog')
+      .getByRole('button', { name: '確認改期' })
+      .click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '請另選時段'
+    );
+    await expect(page.locator('[data-managed-reschedule-slot]')).toHaveCount(0);
   });
 });

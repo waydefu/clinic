@@ -114,7 +114,11 @@ test.describe('預約後備文案不閃現', () => {
     expect(log.every((hidden) => hidden)).toBe(true);
   });
 
-  test('JS 有執行但載入失敗時顯示後備文案與電話', async ({ page }) => {
+  // booking-7：JS 已經在跑時，後備區塊那句「需要 JavaScript」是錯的；
+  // 改在狀態區用中文說明並給電話。
+  test('JS 有執行但載入失敗時不開後備文案，狀態區給中文說明與電話', async ({
+    page
+  }) => {
     await page.route('**/v1/**', (route) =>
       route.fulfill({
         status: 503,
@@ -122,9 +126,11 @@ test.describe('預約後備文案不閃現', () => {
       })
     );
     await page.goto('/booking?internalTestBooking=1');
-    await expect(page.locator('#booking-fallback')).toBeVisible();
-    await expect(
-      page.locator('#booking-fallback a[href="tel:+886225771314"]')
-    ).toBeVisible();
+    await expect(page.locator('#patient-status')).toContainText(
+      '無法載入診所預約資料'
+    );
+    await expect(page.locator('#patient-status')).toContainText('02-2577-1314');
+    await expect(page.locator('#booking-fallback')).toBeHidden();
+    expect(await page.locator('body').innerText()).not.toContain('JavaScript');
   });
 });

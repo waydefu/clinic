@@ -112,6 +112,9 @@
         ><span aria-hidden="true"></span>LOCAL TEST ONLY</span
       >
       <div id="patient-announcement" aria-live="polite"></div>
+      <span id="patient-preview-warning" class="patient-data-boundary"
+        >合成測試預覽｜勿填真實患者或健康資料；測試資料只存本機瀏覽器。</span
+      >
     </aside>
 
     <header class="patient-header">
@@ -240,19 +243,12 @@
         <div class="booking-layout">
           <div class="booking-flow">
             <p
-              id="patient-preview-warning"
-              class="patient-preview-warning patient-data-boundary"
-            >
-              合成測試預覽｜勿填真實患者或健康資料；測試資料只存本機瀏覽器。
-            </p>
-
-            <p
               id="patient-status"
               class="status-message"
               role="status"
               aria-live="polite"
             >
-              正在準備預約流程。
+              正在載入可預約時段，請稍候。需要協助請來電 02-2577-1314。
             </p>
 
             <ol class="booking-stepper" aria-label="預約步驟">

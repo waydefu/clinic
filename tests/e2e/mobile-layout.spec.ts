@@ -434,7 +434,7 @@ test.describe('患者預約頁手機版', () => {
       .locator('.patient-header')
       .evaluate((el) => el.getBoundingClientRect().height);
     expect(headerHeight).toBeLessThan(viewportHeight * 0.25);
-    await expect(page.locator('.patient-preview-warning')).toBeVisible();
+    await expect(page.locator('#patient-preview-warning')).toBeVisible();
     await expect(page.locator('#patient-status')).toBeVisible();
     await expect(page.locator('.booking-stepper strong')).toHaveCount(3);
     await firstVisit.scrollIntoViewIfNeeded();

@@ -131,11 +131,9 @@ html {
  * ------------------------------------------------------------------ */
 .patient-notice {
   align-items: center;
-  background: var(--surface-inverse);
-  color: var(--on-inverse);
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2xs) var(--space-xs);
+  gap: 0 var(--space-xs);
   justify-content: center;
   padding: var(--space-2xs) var(--space-sm);
 }
@@ -152,11 +150,8 @@ html {
 }
 
 .patient-notice #patient-announcement > div {
-  align-items: center;
-  display: flex;
   flex-wrap: wrap;
   gap: var(--space-3xs) var(--space-xs);
-  justify-content: center;
 }
 
 /* ------------------------------------------------------------------
@@ -388,12 +383,16 @@ html {
 /* ------------------------------------------------------------------
  * 7. 預約流程：面板、卡片、按鈕
  * ------------------------------------------------------------------ */
-.patient-preview-warning {
-  background: var(--surface-tint);
-  border: 1px solid var(--line);
-  border-left: 3px solid var(--line-accent);
-  border-radius: var(--radius-md);
-  margin: 0;
+/* 日期、時間各自綁成不換行的一段；重試鈕在窄訊息列不被擠成直排（重／試兩行）。 */
+.nowrap,
+.patient-body .inline-retry {
+  white-space: nowrap;
+}
+
+/* 取消是不可逆動作：外框加危險色字；與改期的間距由卡片的 gap 加按鈕 margin 共 16px。 */
+.button.booking-cancel {
+  border-color: var(--danger);
+  color: var(--danger);
 }
 
 /* 狀態訊息停在頁首下方，而不是被頁首壓住。 */
@@ -699,7 +698,6 @@ html {
 
   .patient-header,
   .booking-facts,
-  .patient-contact-card,
   .booking-panel,
   .service-choice,
   .patient-slot-date {
