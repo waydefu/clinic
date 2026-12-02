@@ -24,50 +24,52 @@
  */
 
 /**
- * 三種樣式都要求 `<` 在前，因為逸出過的文字不可能產生它——命中就代表真的有標記
- * 混進來，不是某段文字剛好長得像。
+ * 標籤層級的樣式要求 `<` 在前，因為逸出過的文字不可能產生它——命中就代表真的
+ * 有標記混進來，不是某段文字剛好長得像。自動導向、全域 URL 基底與表單不屬於
+ * 已核准的動態標記；script、iframe、object、embed 是直接的執行面。屬性層級的
+ * 檢查（on*、formaction、URL）交給下面的 ATTRIBUTE，只看真正的屬性名，不看
+ * 引號內的值。
  *
  * 這一點很重要：如果只找 `onclick=` 這種字樣，一段寫著「sign on = yes」的備註
  * 就會被擋下來。那種假警報會讓人乾脆把檢查關掉，於是保護歸零。
  */
-const EXECUTABLE_MARKUP = [
-  // 自動導向、全域 URL 基底與表單不屬於已核准的動態標記。
-  /<\s*(?:meta|base|form)(?:[\s/>]|$)/i,
-  // 直接的執行面。
-  /<\s*(?:script|iframe|object|embed)\b/i,
-  // 標籤內的行內事件處理器（onclick、onerror…）。CSP 本來就會擋下它們執行，
-  // 但它們出現在這裡就代表逸出漏了，應該更早失敗。
-  /<[^>]+\son\w+\s*=/i,
-  // 不允許透過按鈕覆寫表單的送出目的地。
-  /<[^>]+[\s/]formaction(?=[\s=/>]|$)/i
-];
+const EXECUTABLE_MARKUP =
+  /<\s*(?:(?:meta|base|form)(?:[\s/>]|$)|(?:script|iframe|object|embed)\b)/i;
+
+/**
+ * 假設某個 `<` 開始一個標籤，照 HTML tokenizer 的屬性規則一次讀一個屬性：
+ * 名稱（開頭的 `=` 也算名稱）、可有可無的 `=` 與值。引號內永遠是值，所以
+ * escapeHtml 過的資料（姓名裡的「 onx=1」「 href=…」）不會被當成屬性；
+ * `<img/onerror=…>` 這種以 `/` 分隔的真屬性照樣讀得到。每一個 `<` 都試，不判斷
+ * 它是否在註解或 RAWTEXT 裡，寧可多查也不讓上下文錯位藏住真屬性。
+ */
+const ATTRIBUTE =
+  /[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)[\t\n\f\r ]*(?:=[\t\n\f\r ]*(?:"([^"]*)"?|'([^']*)'?|([^\t\n\f\r >]*)))?/y;
 
 export function assertRenderable(html) {
   const text = String(html);
-  for (const pattern of EXECUTABLE_MARKUP) {
-    if (pattern.test(text)) {
-      throw new TypeError('Unsafe HTML; check escapeHtml().');
-    }
-  }
-  // shortcut: lexical tags are not a full HTML parser; upgrade before treating this as complete sanitization.
-  for (const [tag] of text.matchAll(/<(?:"[^"]*"|'[^']*'|[^'">])*>/g)) {
-    if (/[\s/]formaction(?=[\s=/>]|$)/i.test(tag))
-      throw new TypeError('Unsafe HTML; check escapeHtml().');
-    for (const match of tag.matchAll(
-      /[\s/](?:href|src|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'`=<>]+))/gi
-    )) {
-      const value = [...(match[1] ?? match[2] ?? match[3])]
-        .filter((character) => {
-          const code = character.charCodeAt(0);
-          return code > 32 && code !== 127;
-        })
-        .join('');
-      const head = value.split(/[/:?]/, 1)[0];
-      const scheme = /^([a-z][a-z\d+.-]*):/i.exec(value)?.[1].toLowerCase();
+  if (EXECUTABLE_MARKUP.test(text))
+    throw new TypeError('Unsafe HTML; check escapeHtml().');
+  // shortcut: attribute tokenizer only, not a full HTML parser; upgrade before treating this as complete sanitization.
+  for (const tag of text.matchAll(/<[^\t\n\f\r />]*/g)) {
+    ATTRIBUTE.lastIndex = tag.index + tag[0].length;
+    for (let match; (match = ATTRIBUTE.exec(text)) !== null;) {
+      // 三種寫法的值最多只有一個有內容。瀏覽器解析 URL 前會略過控制字元與空白
+      // （碼位 0–32、127），比對前先拿掉。
+      const value = match
+        .slice(2)
+        .join('')
+        .replace(/[^!-~\u0080-\uffff]/g, '');
       if (
-        /[&%]/.test(head) ||
-        (scheme !== undefined &&
-          !['http', 'https', 'mailto', 'tel'].includes(scheme))
+        // 行內事件處理器（onclick、onerror…）與覆寫表單送出目的地的 formaction。
+        // 瀏覽器只把 ASCII 大寫轉小寫，用 /i 比對不會比它寬鬆。
+        /^(?:on|formaction$)/i.test(match[1]) ||
+        // URL 屬性：第一個 / : ? 之前不可有 & 或 %（編碼過的 scheme），且
+        // scheme 只能是 http、https、mailto、tel。
+        (/^(?:href|src|xlink:href)$/i.test(match[1]) &&
+          (/^[^/:?]*[&%]/.test(value) ||
+            (/^[a-z][a-z\d+.-]*:/i.test(value) &&
+              !/^(?:https?|mailto|tel):/i.test(value))))
       )
         throw new TypeError('Unsafe HTML; check escapeHtml().');
     }
@@ -89,17 +91,14 @@ export function assertFirebaseAuthScriptUrl(value) {
   } catch {
     throw new TypeError('Refusing an invalid external script URL.');
   }
-  const parameters = [...url.searchParams.entries()];
-  const allowed =
-    url.origin === 'https://apis.google.com' &&
-    url.pathname === '/js/api.js' &&
-    url.hash === '' &&
-    parameters.length === 1 &&
-    parameters[0][0] === 'onload' &&
-    /^__iframefcb\d{1,6}$/.test(parameters[0][1]);
-  if (!allowed) {
+  // 比對正規化後的完整網址：只有它與 SDK 產生的形狀一字不差才放行。比逐一
+  // 檢查 origin／path／參數更嚴（帳密、多餘的 &、空 fragment、編碼過的參數都拒絕）。
+  if (
+    !/^https:\/\/apis\.google\.com\/js\/api\.js\?onload=__iframefcb\d{1,6}$/.test(
+      url.href
+    )
+  )
     throw new TypeError('Refusing an unaudited external script URL.');
-  }
   return text;
 }
 

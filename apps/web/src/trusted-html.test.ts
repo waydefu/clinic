@@ -6,6 +6,10 @@ import {
   assertFirebaseAuthScriptUrl,
   assertRenderable
 } from '../public/modules/trusted-html.js';
+import { renderAppointments } from '../public/modules/admin-view.js';
+import { initialState } from '../public/modules/state-schema.js';
+import { escapeHtml } from '../public/modules/ui-format.js';
+import { renderWeekView } from '../public/modules/week-view.js';
 
 const calendarPilotEntry = readFileSync(
   fileURLToPath(new URL('./calendar-pilot-entry.js', import.meta.url)),
@@ -50,6 +54,10 @@ describe('assertFirebaseAuthScriptUrl', () => {
     'https://apis.google.com/js/api.js?onload=alert',
     'https://apis.google.com/js/api.js?onload=__iframefcb1&extra=1',
     'https://apis.google.com/js/api.js?onload=__iframefcb1#fragment',
+    'https://apis.google.com/js/api.js?onload=__iframefcb1#',
+    'https://apis.google.com/js/api.js?onload=__iframefcb1&',
+    'https://user@apis.google.com/js/api.js?onload=__iframefcb1',
+    'https://apis.google.com/js/api.js?onload=__iframefcb%31',
     ['javascript', ':alert(1)'].join(''),
     'not a URL'
   ])('rejects %s', (url) => {
@@ -165,6 +173,79 @@ describe('assertRenderable', () => {
     ]) {
       expect(() => assertRenderable(html), html).not.toThrow();
     }
+  });
+
+  // web-workbench-1-1：患者姓名是 1–30 個任意字元。escapeHtml 不逸出空白與 `=`，
+  // 所以「陳 onx=1」會原樣出現在 aria-label 的引號內。引號內是值、不是屬性，
+  // 不可因此丟錯讓整個工作臺 render 失敗。
+  it.each([
+    '陳 onx=1',
+    'x href=javascript:1',
+    'a onx = b',
+    'b/onerror=1',
+    '王 formaction=/x'
+  ])(
+    'allows escaped patient data inside quoted attribute values: %s',
+    (name) => {
+      const safe = escapeHtml(name);
+      for (const html of [
+        `<button type="button" aria-label="${safe}" title="${safe}"><strong>${safe}</strong></button>`,
+        `<input type='checkbox' aria-label='${safe}'>`
+      ])
+        expect(() => assertRenderable(html), html).not.toThrow();
+    }
+  );
+
+  it('renders the week view and appointment list for such a patient', () => {
+    const state: any = initialState();
+    state.patients.push({ id: 'patient_crafted', name: '陳 onx=1 href=x:1' });
+    state.appointments.push({
+      id: 'appointment_crafted',
+      patientId: 'patient_crafted',
+      startsAt: '2030-01-02T04:00:00.000Z',
+      bookingKind: 'initial',
+      itemIds: ['service_snoring'],
+      itemLabel: '睡眠呼吸中止症',
+      status: 'confirmed'
+    });
+    const week = renderWeekView(state, '2029-12-31', '2029-12-31');
+    expect(week).toContain('data-week-event="appointment_crafted"');
+    expect(() => assertRenderable(week)).not.toThrow();
+    const list = renderAppointments(state, {
+      status: 'all',
+      kind: 'all',
+      query: ''
+    });
+    expect(list).toContain('appointment_crafted');
+    expect(() => assertRenderable(list)).not.toThrow();
+  });
+
+  // 反面：同樣的名字若漏了 escapeHtml 或沒加引號，就會變成真屬性，仍然要擋。
+  it.each([
+    ['未加引號的值', '<button aria-label=陳 onx=1>x</button>'],
+    ['跳出引號', '<button aria-label="陳" onclick="alert(1)">x</button>'],
+    ['單引號跳出', "<button aria-label='a' onfocus='x'>x</button>"],
+    ['斜線分隔', '<img/onerror=alert(1) src=x>'],
+    ['未逸出的引號穿插', '<button aria-label="a" x"y onclick=1 "z">x</button>'],
+    ['等號開頭的屬性名', '<a =" onclick=1 ">x</a>'],
+    ['未加引號值後的引號', '<a b=x="y onclick=1 "z>x</a>'],
+    ['屬性值內含角括號', '<a title="<b> y=" onclick=1 "">x</a>'],
+    ['註解錯位', '<!-- a=" --> <img onerror=x> " -->'],
+    [
+      'RCDATA 錯位',
+      '<textarea><a title="</textarea><img onerror=x>"></textarea>'
+    ],
+    ['未結束的標籤', '<img src=x onerror=alert(1)'],
+    [
+      '跳出引號的 javascript href',
+      '<a title="x" href="javascript:alert(1)">x</a>'
+    ],
+    [
+      '跳出引號的 formaction',
+      '<button title="x" formaction="/other">x</button>'
+    ]
+  ])('still rejects a real attribute: %s', (_label, html) => {
+    expect(() => assertRenderable(html), html).toThrow(TypeError);
   });
 
   // 真正要抓的迴歸：有人新增 render 函式時忘了 escapeHtml，而值裡帶著標記。

@@ -1013,3 +1013,174 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(page.locator('#permission-denied')).toHaveCount(0);
   });
 });
+
+// F-1201-09／web-workbench-3-8：C1 線上工作臺的登出。合成帳密登入在 C1 不可露出，
+// 登出後的登入只走 CAL-PILOT 的 Google 登入，那要靠重新載入開機才掛得上。
+// 這裡把 C1 主機名稱整個 route 到本機 dist，/v1 全部是合成 stub。
+test.describe('C1 線上登出', () => {
+  const C1 = 'https://beauessence-clinic-stg-c1a01.web.app';
+  const LOCAL = 'http://127.0.0.1:3210';
+
+  async function openC1Workbench(page: Page) {
+    const server = { deleteStatus: 503, sessionEnded: false };
+    await page.addInitScript(() => {
+      if (sessionStorage.getItem('e2eSeeded') !== null) return;
+      sessionStorage.setItem('e2eSeeded', '1');
+      sessionStorage.setItem('calPilotCsrf', 'csrf_c1_test');
+      sessionStorage.setItem('calPilotRole', 'manager');
+    });
+    await page.route('**/*', async (route) => {
+      const url = new URL(route.request().url());
+      if (url.origin !== C1) {
+        await route.abort();
+        return;
+      }
+      if (!url.pathname.startsWith('/v1/')) {
+        const response = await route.fetch({
+          url: `${LOCAL}${url.pathname}${url.search}`
+        });
+        await route.fulfill({ response });
+        return;
+      }
+      const method = route.request().method();
+      const json = (body: unknown, status = 200) =>
+        route.fulfill({ status, json: body });
+      if (url.pathname === '/v1/calendar-session/client-config')
+        return json({
+          apiKey: 'test-api-key',
+          authDomain: 'example.invalid',
+          projectId: 'test-project',
+          appId: 'test-app-id'
+        });
+      if (url.pathname === '/v1/calendar-session/me')
+        return server.sessionEnded ||
+          route.request().headers()['x-csrf-token'] !== 'csrf_c1_test'
+          ? json({ error: { code: 'AUTHENTICATION_REQUIRED' } }, 401)
+          : json({ actorId: 'opaque_c1_manager', actorRole: 'manager' });
+      if (url.pathname === '/v1/calendar-session' && method === 'DELETE') {
+        if (server.deleteStatus === 200) server.sessionEnded = true;
+        return json(
+          server.deleteStatus === 200
+            ? { signedOut: true }
+            : { error: { code: 'SERVICE_UNAVAILABLE', message: '合成失敗' } },
+          server.deleteStatus
+        );
+      }
+      if (url.pathname === '/v1/slots') return json({ slots: [] });
+      if (url.pathname === '/v1/schedule')
+        return json({
+          publishedVersion: 1,
+          publishedAt: '2030-01-01T00:00:00.000Z',
+          schedule: null
+        });
+      // 真伺服器在工作階段結束後，員工清單回 401。
+      if (url.pathname === '/v1/bookings' && method === 'GET')
+        return server.sessionEnded
+          ? json({ error: { code: 'UNAUTHENTICATED' } }, 401)
+          : json({ appointments: [] });
+      return json({}, 404);
+    });
+    await page.goto(`${C1}/staff#overview`);
+    await expect(page.locator('.app-shell')).toBeVisible();
+    return server;
+  }
+
+  async function logout(page: Page) {
+    const tools = page.locator('.topbar-tools');
+    if ((await tools.getAttribute('open')) === null)
+      await tools.locator('summary').click();
+    await page.locator('#logout').click();
+  }
+
+  const recoveryPanel = (page: Page) =>
+    page.getByRole('main', { name: '登出未完成' });
+
+  const googleLogin = (page: Page) =>
+    page.getByRole('button', { name: '使用 Google 帳號登入' });
+
+  for (const viewport of [
+    { width: 320, height: 640 },
+    { width: 390, height: 664 },
+    { width: 1280, height: 800 }
+  ]) {
+    test(`登出成功後不需手動重新整理就回到登入畫面（${viewport.width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      const server = await openC1Workbench(page);
+      server.deleteStatus = 200;
+      await logout(page);
+      await expect(googleLogin(page)).toBeVisible();
+      await expect(page.locator('#login-form')).toBeHidden();
+    });
+
+    test(`登出失敗留在可重試的畫面，重新整理後仍可重試（${viewport.width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      const server = await openC1Workbench(page);
+      await logout(page);
+      const recovery = recoveryPanel(page);
+      await expect(recovery).toBeVisible();
+      await expect(recovery.getByRole('alert')).toContainText(
+        '登出還沒完成，請按重試登出'
+      );
+      const retry = recovery.getByRole('button', { name: '重試登出' });
+      await expect(retry).toBeFocused();
+      await expect(page.locator('#login-form')).toBeHidden();
+      await expect(page.locator('.app-shell')).toBeHidden();
+
+      await page.reload();
+      await expect(recovery).toBeVisible();
+      await expect(googleLogin(page)).toHaveCount(0);
+
+      // 重試仍失敗：原因要由失敗處理寫進看得到、會播報的入口 alert，不是被
+      // 隱藏的 #status。先換成哨兵文字，才證明得了失敗處理真的寫入了原因。
+      const reason = recovery.getByRole('alert');
+      await reason.evaluate((node) => {
+        node.textContent = 'E2E_SENTINEL';
+      });
+      const retryButton = recovery.getByRole('button', { name: '重試登出' });
+      await retryButton.click();
+      await expect(reason).toBeVisible();
+      await expect(reason).toHaveText(
+        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。'
+      );
+      await expect(retryButton).toBeFocused();
+      // 文字沒變時螢幕閱讀器不一定重唸；按鈕的描述保證聚焦時連同原因一起唸。
+      await expect(retryButton).toHaveAccessibleDescription(
+        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。'
+      );
+
+      server.deleteStatus = 200;
+      await recovery.getByRole('button', { name: '重試登出' }).click();
+      await expect(googleLogin(page)).toBeVisible();
+      await expect(recovery).toHaveCount(0);
+    });
+
+    test(`重試時登出模組載不到，提示是中文而不是瀏覽器原文（${viewport.width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      await openC1Workbench(page);
+      await logout(page);
+      const recovery = recoveryPanel(page);
+      await expect(recovery).toBeVisible();
+      await page.reload();
+      await expect(recovery).toBeVisible();
+      await page.route('**/modules/pilot-google-totp-session*.js', (route) =>
+        route.abort()
+      );
+      await recovery.getByRole('button', { name: '重試登出' }).click();
+      // 鎖住時 #status 在隱藏的工作臺裡；原因要寫進看得到的入口 alert，
+      // 而且是中文，不是瀏覽器的英文原文（S-1）。
+      const alert = recovery.getByRole('alert');
+      await expect(alert).toBeVisible();
+      await expect(alert).toHaveText('登出功能目前無法載入，請稍後再試。');
+      await expect(alert).not.toContainText(/[A-Za-z]{4,}/);
+      await expect(
+        recovery.getByRole('button', { name: '重試登出' })
+      ).toBeFocused();
+    });
+  }
+});

@@ -58,15 +58,19 @@ function ensureDialog() {
 
   confirmButton = document.createElement('button');
   confirmButton.type = 'button';
-  confirmButton.addEventListener('click', () => {
+  confirmButton.addEventListener('click', (event) => {
+    // 連按的第二下會落在下一個確認框同一位置的按鈕上，不能替使用者確認下一步。
+    if (event.detail > 1) return;
     dialog.close('confirm');
     settleOnce(true);
   });
 
-  // Esc 或其他途徑關閉時由 close 事件收尾（按鈕路徑已先 settle，此處為 no-op）。
-  dialog.addEventListener('close', () =>
-    settleOnce(dialog.returnValue === 'confirm')
-  );
+  // Esc 或其他途徑關閉時由 close 事件收尾。close 事件是非同步派發的：按鈕路徑
+  // 已先 settle，若呼叫端隨即開了下一個確認框（兩步確認），這個遲到的事件
+  // 不可把下一個詢問結成取消（F-1201-07）。
+  dialog.addEventListener('close', () => {
+    if (!dialog.open) settleOnce(dialog.returnValue === 'confirm');
+  });
 
   // 被委派的動作要在同一步輸入授權碼。與理由一樣的理由：事後補問等於允許
   // 未經授權的動作先發生。用 type="password" 讓現場輸入時不會被旁邊的人看到，
