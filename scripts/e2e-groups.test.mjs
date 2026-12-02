@@ -237,7 +237,11 @@ describe('critical workflow browser and retry policy', () => {
       expect(collect).toContain(
         "if: ${{ !cancelled() && steps.install.outcome != 'skipped' }}"
       );
-      expect(collect).toContain('sudo apt-get autoclean');
+      expect(collect).toContain('sudo apt-get autoclean || true\n');
+      // Rebuilt from archives each run, so seed-rejected debs never persist.
+      expect(collect).toMatch(
+        /\n\s+rm -rf ~\/apt-cache\n\s+mkdir -p ~\/apt-cache [^\n]*\n\s+find \/var\/cache\/apt\/archives [^\n]*-exec cp -t ~\/apt-cache \{\} \+\n/
+      );
       for (const [name, path, id, output] of [
         [
           'Playwright browsers',
@@ -273,6 +277,9 @@ describe('critical workflow browser and retry policy', () => {
         /sudo apt-get update\n\s+node scripts\/ci-seed-apt-archives\.mjs ~\/apt-cache \/var\/cache\/apt\/archives\n/
       );
       expect(workflow).not.toMatch(/\bcp -n\b/);
+      // Seed is only an accelerator; nothing else may be non-blocking.
+      expect(seed).toContain('continue-on-error: true\n');
+      expect(workflow.match(/^\s+continue-on-error:/gm)).toHaveLength(1);
     } finally {
       vi.unstubAllEnvs();
     }

@@ -180,8 +180,10 @@ jobs:
       # 不存新的一份，所以 cache 用量只隨「Playwright 升版、相依變動、從中斷
       # 補齊」成長，不會每次失敗都多存一份約 500 MB；舊 entry 由 GitHub 的
       # 10 GB／7 天未使用規則淘汰。apt key 不含 ImageVersion：image 例行更新
-      # 不必冷啟動，過時的 .deb 由 autoclean 修剪、被竄改或對不上的 .deb 由
-      # 簽章索引比對擋下（scripts/ci-seed-apt-archives.mjs）。
+      # 不必冷啟動，過時的 .deb 由 autoclean 修剪；.deb 內容被竄改或對不上，由
+      # 簽章索引比對擋下（scripts/ci-seed-apt-archives.mjs）。比對只保護 .deb
+      # 內容：快取範圍本身仍是信任邊界，與 pnpm 快取同級——actions/cache 以
+      # `tar -P` 解壓，能寫入快取者可覆寫 runner 上可寫的檔案（所有快取既有風險）。
       - name: Resolve Playwright and apt cache keys
         id: playwright
         run: |
@@ -209,8 +211,11 @@ jobs:
 
       # apt 對 archives 裡「檔名＋大小相符」的檔案不驗 SHA256，所以先更新簽章
       # 索引，只把逐位元組對得上索引的 .deb 放回去。
+      # continue-on-error 不是放寬 gate：這步只是快取加速，失敗就退回直接下載；
+      # 安裝、E2E 與 evidence 步驟照舊阻斷。
       - name: Seed apt archives from verified cache
         if: ${{ steps.apt-cache.outputs.cache-matched-key != '' }}
+        continue-on-error: true
         timeout-minutes: 2
         run: |
           sudo apt-get update
@@ -226,11 +231,12 @@ jobs:
 
       # ~/apt-cache 每次從 archives 重建：只含已驗證或 apt 剛下載（已驗）的檔。
       # 瀏覽器指紋含第二層（INSTALLATION_COMPLETE），中斷的半成品補齊後會換 key。
+      # autoclean 只是修剪；安裝逾時後 apt lock 若仍被佔，不能因此存不到進度。
       - name: Collect cache contents and fingerprints
         id: collect
         if: ${{ !cancelled() && steps.install.outcome != 'skipped' }}
         run: |
-          sudo apt-get autoclean
+          sudo apt-get autoclean || true
           rm -rf ~/apt-cache
           mkdir -p ~/apt-cache ~/.cache/ms-playwright
           find /var/cache/apt/archives -maxdepth 1 -name '*.deb' -exec cp -t ~/apt-cache {} +
