@@ -63,7 +63,7 @@
 
 - **原因**：E2b（工作臺確認框、選單、對話框與文案；`PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D9、D10 與 `VISIT-TRANSITION-TIMING-2026-12-02` 的畫面端）加在首屏閉包裡的是確認句與標題、選單收合、到診與未到的停用與說明、白話文案。到診／未到的判斷本身（`vendor/domain/appointment-visit-timing.js`）用動態 `import()` 載入，不在首屏。確認框維持靜態載入：改成延後載入只省約 1,014 B、仍超出，且會讓第一次開框變成非同步，動到 E1 連按防護的時序。
 - **實測（gzip，E1 合併後的 main 加上 E2b）**：
-  - `/index.html` script 69,643 B（原上限 67 KiB＝68,608 B，超 1,035 B）、total 99,212 B（原上限 96 KiB＝98,304 B，超 908 B）。
+  - `/index.html` script 69,643 B（原上限 67 KiB＝68,608 B，超 1,035 B）、total 99,233 B（原上限 96 KiB＝98,304 B，超 929 B）。
   - `/patient.html` stylesheet 12,297 B（原上限 12 KiB＝12,288 B，超 9 B）：共用對話框規則在 `styles.css`，患者頁查詢框與工作臺確認框一起用。
 - **新數字**：`/index.html` script 67 → 68.5 KiB、total 96 → 97.5 KiB；`/patient.html` stylesheet 12 → 12.1 KiB。
 - **不變**：其他分項（document、image、font）、請求數、timings、module depth，以及兩個延後載入桶的上限。
