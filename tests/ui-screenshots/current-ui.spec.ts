@@ -595,8 +595,11 @@ async function prepareCalendarOpenedException(page: Page): Promise<void> {
   await expect(calendar.locator('thead th')).toHaveCount(4);
   await expect(calendar.locator('.wv-extra-open')).toContainText('加開');
   await expect(calendar.locator('.wv-extra-open')).toContainText('09:00–12:00');
-  await expect(calendar).toContainText(expected.openedDate.slice(5));
-  await expect(calendar).not.toContainText(expected.closedDate.slice(5));
+  // 表頭日期寫成「7月27日」，與清單同一種寫法（E2b #3、ART-T8）。
+  const monthDay = (date: string) =>
+    `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
+  await expect(calendar).toContainText(monthDay(expected.openedDate));
+  await expect(calendar).not.toContainText(monthDay(expected.closedDate));
 }
 
 async function prepareFollowUpWithCase(page: Page): Promise<void> {

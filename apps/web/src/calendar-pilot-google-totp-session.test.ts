@@ -1,3 +1,4 @@
+import { invalidateCalendarPilotAuthority } from '../public/modules/calendar-pilot-authority.js';
 import { verifyCalendarPilotClientSession } from '../public/modules/pilot-google-totp-session.js';
 import { OPERATIONAL_ROLES } from '@beauessence/domain';
 import { describe, expect, it, vi } from 'vitest';
@@ -433,6 +434,86 @@ describe('abandonFirebaseClientSession', () => {
       })
     ).rejects.toThrow('sign-out-failed');
     expect(storage.getItem('calPilotCsrf')).toBeNull();
+  });
+});
+
+describe('verifyCalendarPilotClientSession transient failures (web-workbench-3-4)', () => {
+  const session = () =>
+    memoryStorage({
+      calPilotCsrf: 'csrf_test',
+      calPilotRole: OPERATIONAL_ROLES[0]
+    });
+
+  it('keeps the session and throws a retryable error when the network drops', async () => {
+    const storage = session();
+    await expect(
+      verifyCalendarPilotClientSession('opaque_staff', {
+        storage,
+        fetchImpl: () => Promise.reject(new TypeError('Failed to fetch'))
+      })
+    ).rejects.toMatchObject({ code: 'NETWORK_ERROR', transient: true });
+    expect(storage.getItem('calPilotCsrf')).toBe('csrf_test');
+  });
+
+  it.each([502, 503, 429])(
+    'keeps the session on a %i without reading the body',
+    async (status) => {
+      const storage = session();
+      const json = vi.fn(() => Promise.reject(new SyntaxError('<html>')));
+      await expect(
+        verifyCalendarPilotClientSession('opaque_staff', {
+          storage,
+          fetchImpl: () => Promise.resolve({ ok: false, status, json })
+        })
+      ).rejects.toMatchObject({ status, transient: true });
+      expect(json).not.toHaveBeenCalled();
+      expect(storage.getItem('calPilotCsrf')).toBe('csrf_test');
+    }
+  );
+
+  it('still clears the session on a definitive 401', async () => {
+    const storage = session();
+    await expect(
+      verifyCalendarPilotClientSession('opaque_staff', {
+        storage,
+        fetchImpl: () =>
+          Promise.resolve({
+            ok: false,
+            status: 401,
+            json: () => Promise.resolve({})
+          })
+      })
+    ).resolves.toBeUndefined();
+    expect(storage.getItem('calPilotCsrf')).toBeNull();
+  });
+
+  it('does not keep a session once a logout or a newer sign-in started during the request', async () => {
+    const loggingOut = session();
+    await expect(
+      verifyCalendarPilotClientSession('opaque_staff', {
+        storage: loggingOut,
+        fetchImpl: () => {
+          loggingOut.setItem(CALENDAR_PILOT_LOGOUT_GUARD_KEY, '1');
+          return Promise.reject(new TypeError('Failed to fetch'));
+        }
+      })
+    ).resolves.toBeUndefined();
+    expect(loggingOut.getItem('calPilotCsrf')).toBeNull();
+
+    const superseded = session();
+    await expect(
+      verifyCalendarPilotClientSession('opaque_staff', {
+        storage: superseded,
+        fetchImpl: () => {
+          invalidateCalendarPilotAuthority();
+          return Promise.resolve({
+            ok: false,
+            status: 503,
+            json: () => Promise.resolve({})
+          });
+        }
+      })
+    ).resolves.toBeUndefined();
   });
 });
 

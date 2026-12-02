@@ -40,6 +40,7 @@ function harness(response: ResponseStub | Error) {
     return Promise.resolve(response);
   });
   const showLogin = vi.fn();
+  const showLoadError = vi.fn();
   const classList = { add: vi.fn(), remove: vi.fn() };
   const window = new EventTarget();
   vi.stubGlobal('location', {
@@ -60,6 +61,7 @@ function harness(response: ResponseStub | Error) {
       registerReauthBridge: vi.fn(),
       bootStatusView: vi.fn(),
       showLogin,
+      showLoadError,
       renderApplication: render,
       handoffToStaffWorkbench: handoff,
       awaitFirstAuthState: () => Promise.resolve(null),
@@ -68,7 +70,7 @@ function harness(response: ResponseStub | Error) {
           outcome: CALENDAR_PILOT_AUTH_OUTCOME.NOT_AUTHENTICATED
         })
     });
-  return { boot, storage, fetch, handoff, render, showLogin };
+  return { boot, storage, fetch, handoff, render, showLogin, showLoadError };
 }
 
 afterEach(() => {
@@ -95,7 +97,10 @@ describe('Calendar boot requires authoritative server identity', () => {
       'server denial',
       { ok: false, status: 401, json: () => Promise.resolve({}) }
     ],
-    ['network failure', new Error('Synthetic network failure')],
+    [
+      'server forbidden',
+      { ok: false, status: 403, json: () => Promise.resolve({}) }
+    ],
     ['missing identity', { ok: true, json: () => Promise.resolve({}) }],
     [
       'wrong UID',
@@ -132,6 +137,18 @@ describe('Calendar boot requires authoritative server identity', () => {
       expect(run.showLogin).toHaveBeenCalledOnce();
     }
   );
+
+  // web-workbench-3-4: a dropped network is not a sign-out. Identity is still
+  // unverified, so nothing is handed off, but the cached session survives.
+  it('network failure never hands cached identity to workbench and keeps the session', async () => {
+    const run = harness(new TypeError('Failed to fetch'));
+    await run.boot();
+    expect(run.handoff).not.toHaveBeenCalled();
+    expect(run.showLogin).not.toHaveBeenCalled();
+    expect(run.showLoadError).toHaveBeenCalledOnce();
+    expect(run.storage.getItem('calPilotCsrf')).toBe('synthetic_csrf');
+    expect(run.storage.getItem('calPilotRole')).toBe(actorRole);
+  });
 
   it('logout while a session-related fetch is pending prevents late handoff', async () => {
     const run = harness({ ok: false, json: () => Promise.resolve({}) });

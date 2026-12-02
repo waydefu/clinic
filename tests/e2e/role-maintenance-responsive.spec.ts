@@ -18,10 +18,11 @@ async function callSyntheticStore<T>(
 ): Promise<T> {
   return page.evaluate(
     async ({ requestPath, requestOptions }) => {
-      const storeUrl = performance
-        .getEntriesByType('resource')
-        .map((entry) => entry.name)
-        .find((name) => /\/store\.[a-f0-9]+\.js$/.test(name));
+      // 到診步驟會裝上 Playwright 的假時鐘，假的 performance.getEntriesByType
+      // 一律回 []；打包後的 store 在頁面上有 modulepreload，從那裡找。
+      const storeUrl = document.querySelector<HTMLLinkElement>(
+        'link[rel="modulepreload"][href*="/store."]'
+      )?.href;
       if (storeUrl === undefined)
         throw new Error('找不到打包後的 synthetic store module。');
       const { stagingRequest } = await import(storeUrl);
@@ -122,6 +123,8 @@ test.describe('角色邊界', () => {
     await expect(followUp.locator('.follow-up-row-notes')).toContainText(
       '自填備註'
     );
+    // D10：醫師指示不預選，必須自己選。
+    await followUp.locator('select[name="status"]').selectOption('required');
     await followUp
       .locator('select[name="managerId"]')
       .selectOption('manager_test_002');
@@ -338,10 +341,11 @@ test.describe('患者端維護隔離', () => {
 
   test('繞過畫面直接送出患者預約仍會被維護閘門拒絕', async ({ page }) => {
     const result = await page.evaluate(async () => {
-      const storeUrl = performance
-        .getEntriesByType('resource')
-        .map((entry) => entry.name)
-        .find((name) => /\/store\.[a-f0-9]+\.js$/.test(name));
+      // 到診步驟會裝上 Playwright 的假時鐘，假的 performance.getEntriesByType
+      // 一律回 []；打包後的 store 在頁面上有 modulepreload，從那裡找。
+      const storeUrl = document.querySelector<HTMLLinkElement>(
+        'link[rel="modulepreload"][href*="/store."]'
+      )?.href;
       if (storeUrl === undefined)
         throw new Error('找不到打包後的 synthetic store module。');
       const { stagingRequest } = await import(storeUrl);
