@@ -177,7 +177,25 @@ export function assertC1CalendarSyncRenewable(configuration, source, plan) {
     throw new Error(
       'C1 Calendar sync renewal requires a valid current expiry.'
     );
-  if (Date.parse(plan.expiresAt) <= Date.parse(expiresAt))
+  // The worker's expiry branch writes this same state whatever the switches
+  // were, so a manual stop is indistinguishable; reopen only with consent.
+  const restorable =
+    config['health'] === 'expired' &&
+    config['inboundEnabled'] === false &&
+    config['outboundEnabled'] === false &&
+    config['disabledAt'] == null;
+  // Refuse before writing, so a failed reopen does not spend the ceiling.
+  if (plan.restoreSwitches && !restorable)
+    throw new Error(
+      'C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES needs health expired, both switches off and no disabledAt; nothing written.'
+    );
+  const requestedMs = Date.parse(plan.expiresAt);
+  const currentMs = Date.parse(expiresAt);
+  // With consent an unchanged expiry is allowed: reopen without extending.
+  if (
+    requestedMs < currentMs ||
+    (requestedMs === currentMs && !plan.restoreSwitches)
+  )
     throw new Error('C1 Calendar sync renewal must move expiry later.');
   if (config['version'] !== plan.expectedVersion)
     throw new Error(
@@ -189,14 +207,7 @@ export function assertC1CalendarSyncRenewable(configuration, source, plan) {
     previousHealth: config['health'] ?? null,
     previousInboundEnabled: config['inboundEnabled'] ?? null,
     previousOutboundEnabled: config['outboundEnabled'] ?? null,
-    // The worker's expiry branch writes this same state whatever the switches
-    // were, so a manual stop is indistinguishable; reopen only with consent.
-    restoreSwitches:
-      plan.restoreSwitches &&
-      config['health'] === 'expired' &&
-      config['inboundEnabled'] === false &&
-      config['outboundEnabled'] === false &&
-      config['disabledAt'] == null
+    restoreSwitches: plan.restoreSwitches
   };
 }
 
