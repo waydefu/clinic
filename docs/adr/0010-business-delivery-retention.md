@@ -16,7 +16,7 @@ TTL 不能作為即時刪除保證；備份／PITR 也不能由一般病患操�
 1. 一筆病患及其所有預約是封存單位。只有 `manager` 可封存、復原、設定或解除
    legal hold，或永久刪除。
 2. 封存與永久刪除都要求 10 分鐘內重新 Google＋TOTP；復原及 legal hold 不要求
-   重新驗證。封存拒絕有未來 `confirmed`／`arrived` 預約的病患。
+   重新驗證。封存拒絕有未來 `confirmed`／`arrived`/`cancellation_requested` 預約的病患。
 3. `recoverableDays` 固定為 30 天。第 30 天整點起不得復原，也不會自動刪除；
    到期紀錄進入不含姓名的「待永久刪除」清單。
 4. 永久刪除要求封存已滿 30 天、無 legal hold、有效 `reasonCode`，並在單一
