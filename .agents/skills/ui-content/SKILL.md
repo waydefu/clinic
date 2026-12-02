@@ -1,6 +1,6 @@
 ---
 name: "ui-content"
-description: "Write and organise plain Traditional Chinese interface content for the clinic, including article reading order, action labels, source-preserving medical copy and accessible comparisons or complete-figure explanations. Use for wording and information design; use ui-design for composition and ui-check for implementation verification. Does not authorise new medical claims, booking flows or publication."
+description: "Write and organise plain Traditional Chinese interface content for the clinic, including article reading order, action labels, source-preserving medical copy and accessible comparisons or complete-figure explanations. Use for wording and information design; use ui-art for art and layout and ui-check for implementation verification. Does not authorise new medical claims, booking flows or publication."
 metadata:
   generated: "true"
   generator: "scripts/generate-agent-skills.mjs"
@@ -21,7 +21,7 @@ professionally inspected information design.
 
 Read [content patterns](../../../.claude/skills/ui-content/reference/content-patterns.md)
 for meaning-preserving rewrites, reading structures and comparison/figure handling.
-[Sources and rights](../../../.claude/skills/ui-design/reference/sources-and-rights.md)
+[Sources and rights](../../../.claude/skills/ui-content/reference/sources-and-rights.md)
 owns the existing medical-source, asset and authority boundaries; do not create
 a second clinical approval policy in this skill.
 
@@ -49,6 +49,10 @@ too; an animation must not show or suggest an outcome, such as an airway
 widening or a symptom disappearing. The owner reviews the copy first
 (2026-10-10); professional or legal review is still recommended before launch,
 so leave unreviewed claims marked pending.
+The full checklist of banned elements, banned wording, mandatory statements
+and their legal sources is section 6 of
+[`docs/design/official-site-standard.md`](../../../docs/design/official-site-standard.md);
+it also applies to booking-page copy and share previews.
 
 Translate unfamiliar terms near their first use only when their explanation
 has a source. Shorten sentence structure; do not strengthen “may” into “will”,
@@ -120,7 +124,7 @@ links, headings, table axes and full-figure equivalence. Check whether a visitor
 can find the topic, understand the first explanation and identify the next
 action. Test actionable labels against their real destinations.
 
-Hand [ui-design](../ui-design/SKILL.md) the content hierarchy and preserved
+Hand [ui-art](../ui-art/SKILL.md) the content hierarchy and preserved
 meaning constraints. Hand [ui-check](../ui-check/SKILL.md) implemented semantics
 and unverified states. Report changed copy, source/review gaps and what was
 actually inspected. This procedure does not replace R-1–R-26/§5 or create a

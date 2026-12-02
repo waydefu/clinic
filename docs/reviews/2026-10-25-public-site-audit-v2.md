@@ -1,6 +1,6 @@
 # 官網與預約頁綜合評分（v2 標準）— 2026-10-25
 
-依 [公開網站綜合評分標準 v2](../design/site-audit-rubric.md) 第一次評分。受評的是
+依 公開網站綜合評分標準 v2（`docs/design/site-audit-rubric.md`，已刪除，見 git 歷史） 第一次評分。受評的是
 [#302](https://github.com/waydefu/clinic/pull/302) 的程式（官網改進候選），不是 main，也不是 live。
 這是稽核紀錄，不是 gate、不是上線核准，也不是醫療或法律審閱。
 
