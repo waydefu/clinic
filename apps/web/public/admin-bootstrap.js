@@ -55,6 +55,10 @@ import {
   initWorkspaceTabs
 } from './modules/workspace-tabs.js';
 import {
+  clearCoverForFocus,
+  scrollToElement
+} from './modules/scroll-motion.js';
+import {
   escapeHtml,
   formatFullDate,
   formatTime,
@@ -431,31 +435,6 @@ new ResizeObserver(() =>
     `${elements.status.offsetHeight}px`
   )
 ).observe(elements.status);
-
-// shortcut: WebKit（含 iPhone Safari）的 focus() 不理會 scroll-padding-top，聚焦的欄位
-// 仍會落在黏住的結果訊息底下；手機上自己讓開（E2b 第五輪 B2）。M 統一捲動 helper 時
-// 併進去。等下一個 frame 才量：瀏覽器自己的聚焦捲動在 focusin 之後才發生。instant 不做
-// 動畫，所以也不必另外看 reduce motion。
-const FOCUS_CLEARANCE = 8; // 聚焦框外擴 3px＋3px，再留 2px
-function clearStatusForFocus(target) {
-  const status = elements.status;
-  if (
-    !mobileViewport.matches ||
-    status.textContent.trim() === '' ||
-    status.contains(target) ||
-    target.closest('dialog') !== null ||
-    !(status.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)
-  )
-    return;
-  window.requestAnimationFrame(() => {
-    if (getComputedStyle(status).position !== 'sticky') return;
-    const overlap =
-      status.getBoundingClientRect().bottom +
-      FOCUS_CLEARANCE -
-      target.getBoundingClientRect().top;
-    if (overlap > 0) window.scrollBy({ top: -overlap, behavior: 'instant' });
-  });
-}
 
 let inlineStatus;
 function message(text, tone = 'info', anchorId, retry) {
@@ -1338,7 +1317,8 @@ document.addEventListener('pointerdown', (event) => {
 });
 document.addEventListener('focusin', (event) => {
   closeMenus(event.target);
-  clearStatusForFocus(event.target);
+  // 手機上聚焦的欄位不落在黏住的結果訊息底下（E2b 第五輪 B2，WebKit 的 focus()）。
+  if (mobileViewport.matches) clearCoverForFocus(event.target, elements.status);
   if (
     !elements['notification-popover'].hidden &&
     !elements['notification-popover'].contains(event.target) &&
@@ -1436,15 +1416,19 @@ elements['reset-state'].addEventListener('click', async () => {
 function openBookingWorkflow({ focusFirstField = false } = {}) {
   window.location.hash = 'appointments-section';
   elements['booking-workflow'].open = true;
+  // 只捲一次（workbench-15）。Alt+N 是鍵盤操作，瞬間到位，交給 focus() 確保欄位在
+  // 畫面內；點擊時可平滑捲動，focus 就不能再捲，否則會打斷它。
   window.setTimeout(() => {
-    elements['booking-workflow'].scrollIntoView({
-      behavior: 'smooth',
-      block: 'start'
-    });
+    scrollToElement(
+      elements['booking-workflow'],
+      'start',
+      elements.status,
+      focusFirstField ? 'instant' : undefined
+    );
     const target = focusFirstField
       ? elements['booking-name']
       : elements['booking-workflow'].querySelector('summary');
-    target?.focus();
+    target?.focus({ preventScroll: !focusFirstField });
   }, 0);
 }
 
@@ -1600,9 +1584,13 @@ elements['week-view'].addEventListener('click', (event) => {
     resetFiltersIfMissing: true
   });
   if (card === null) return;
-  card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  scrollToElement(card, 'center', elements.status);
   card.classList.add('is-flash');
-  window.setTimeout(() => card.classList.remove('is-flash'), 1600);
+  // 停留時間跟著 --motion-attention（樣式表寫成 ms），不在 JS 寫死。
+  window.setTimeout(
+    () => card.classList.remove('is-flash'),
+    parseFloat(getComputedStyle(card).getPropertyValue('--motion-attention'))
+  );
 });
 
 elements['appointment-status-filter'].addEventListener('change', () => {
@@ -1743,10 +1731,12 @@ elements['booking-form'].addEventListener('submit', async (event) => {
       elements.status.focus({ preventScroll: true });
       if (created !== undefined)
         window.setTimeout(() => {
-          // start 才會套 scroll-padding-top，卡片頂端落在 sticky 結果訊息下方（#5）。
-          document
-            .querySelector(`[data-appointment-card="${created.id}"]`)
-            ?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+          // 卡片頂端落在 sticky 結果訊息下方（#5）。
+          scrollToElement(
+            document.querySelector(`[data-appointment-card="${created.id}"]`),
+            'start',
+            elements.status
+          );
         }, 0);
       if (suggestedCandidateId !== undefined)
         window.dispatchEvent(
@@ -1881,9 +1871,11 @@ elements.appointments.addEventListener('click', (event) => {
   const id = edit.dataset.followUpEdit;
   editingFollowUps.add(id);
   render();
-  document
-    .querySelector(`[data-follow-up-form="${id}"]`)
-    ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  scrollToElement(
+    document.querySelector(`[data-follow-up-form="${id}"]`),
+    'center',
+    elements.status
+  );
   message('已重新開啟回診指示，依醫師指示調整後儲存即可。', 'info');
 });
 
@@ -1935,10 +1927,7 @@ elements.appointments.addEventListener('click', (event) => {
   selectedSlotId = undefined;
   renderSlotList();
   renderBookingForm();
-  elements['booking-workflow'].scrollIntoView({
-    behavior: 'smooth',
-    block: 'start'
-  });
+  scrollToElement(elements['booking-workflow'], 'start', elements.status);
   message(
     `已帶入 ${record?.name ?? sourceId} 的回診資料，請從目前開放的回診時段中選擇後送出。`,
     'info'
@@ -2003,9 +1992,11 @@ elements.appointments.addEventListener('click', async (event) => {
   const id = button.dataset.appointmentId;
 
   if (action === 'follow_up_confirm') {
-    document
-      .querySelector(`[data-follow-up-form="${id}"]`)
-      ?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    scrollToElement(
+      document.querySelector(`[data-follow-up-form="${id}"]`),
+      'center',
+      elements.status
+    );
     message('請於下方「登錄回診指示」依醫師指示設定回診。', 'info');
     return;
   }
@@ -2153,12 +2144,12 @@ elements.appointments.addEventListener('click', async (event) => {
         complete_without_card: '看診已完成，並註記本次未帶健保卡。'
       };
       message(done[action], 'success');
-      if (completing && !elements['follow-up-workflow'].hidden) {
-        const followUpForm = document.querySelector(
-          `[data-follow-up-form="${id}"]`
+      if (completing && !elements['follow-up-workflow'].hidden)
+        scrollToElement(
+          document.querySelector(`[data-follow-up-form="${id}"]`),
+          'center',
+          elements.status
         );
-        followUpForm?.scrollIntoView({ behavior: 'smooth', block: 'center' });
-      }
     }
   });
 });
