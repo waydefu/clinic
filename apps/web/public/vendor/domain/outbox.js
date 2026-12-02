@@ -19,6 +19,16 @@ export function assertOutboxTraceContext(context) {
     // Causation names the Audit v2 event, whose executable contract allows 512.
     assertOpaqueTraceId(context.causationId, 'outbox.causationId', 512);
 }
+/** Write-side guard: the same rule the worker applies when it reads the job. */
+export function outboxJobId(id) {
+    try {
+        assertOutboxIdentifier(id, 'id');
+    }
+    catch {
+        throw new DomainError('INVALID_VALUE', 'The outbox job id is invalid.');
+    }
+    return id;
+}
 function isOutboxStatus(value) {
     return (value === 'pending' ||
         value === 'in_progress' ||

@@ -768,9 +768,11 @@ describe('planReschedule', () => {
 
   // 工作要能與原本的成立工作區分，否則會被當成同一筆而覆蓋；但日曆事件是
   // 同一個——改期是把事件搬到新時間，不是再開一格。
-  it('keys the job to the new slot but the calendar event to the appointment', () => {
+  it('keys the job to the request but the calendar event to the appointment', () => {
     const plan = reschedule(target);
-    expect(plan.outboxJob.id).toContain(target.id);
+    expect(plan.outboxJob.id).toBe(
+      `outbox_${appointment.id}_rescheduled_${'b'.repeat(64)}`
+    );
     expect(fromCalendarEventId(plan.outboxJob.idempotencyKey)).toBe(
       'calendar_appointment_001'
     );

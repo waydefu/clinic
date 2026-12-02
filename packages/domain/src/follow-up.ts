@@ -6,6 +6,7 @@ import {
 } from './audit.js';
 import { calendarEventIdForFollowUp } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
+import { outboxJobId } from './outbox.js';
 import {
   assertIdempotencyContext,
   planIdempotencyRecord,
@@ -223,7 +224,9 @@ export function planFollowUpProjection(input: {
   readonly startsAt?: string;
 }): PlannedFollowUpProjection {
   return {
-    id: `outbox_followup_${input.sourceAppointmentId}_${input.occurrence}`,
+    id: outboxJobId(
+      `outbox_followup_${input.sourceAppointmentId}_${input.occurrence}`
+    ),
     type: 'calendar_projection_requested',
     appointmentId: input.sourceAppointmentId,
     followUpSourceId: input.sourceAppointmentId,

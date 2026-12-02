@@ -1,6 +1,7 @@
 import { OPEN_STATUSES } from './appointment-rules.js';
 import { calendarEventIdForAppointment, calendarEventIdForFollowUp } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
+import { outboxJobId } from './outbox.js';
 import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
 const OPAQUE_IDENTIFIER = /^[A-Za-z0-9_-]{1,128}$/;
 function assertOpaque(value, fieldName) {
@@ -284,7 +285,7 @@ export function planRetentionCalendarProjections(input) {
         return [
             {
                 ...common,
-                id: `outbox_${appointment.id}_${tag}_${input.requestId}`,
+                id: outboxJobId(`outbox_${appointment.id}_${tag}_${input.requestId}`),
                 appointmentId: appointment.id,
                 appointmentStatus: deleting ? 'deleted' : appointment.status,
                 idempotencyKey: calendarEventIdForAppointment(appointment.id)
@@ -303,7 +304,7 @@ export function planRetentionCalendarProjections(input) {
         return [
             {
                 ...common,
-                id: `outbox_followup_${followUp.appointmentId}_${tag}_${input.requestId}`,
+                id: outboxJobId(`outbox_followup_${followUp.appointmentId}_${tag}_${input.requestId}`),
                 appointmentId: followUp.appointmentId,
                 followUpSourceId: followUp.appointmentId,
                 appointmentStatus: removing
