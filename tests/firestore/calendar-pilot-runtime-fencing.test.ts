@@ -426,17 +426,35 @@ describe('CAL-PILOT dispatch and completion use live lease state', () => {
     expect(await state('job_a')).toMatchObject({ status: 'pending' });
   });
 
-  it('keeps the owner after an unknown transport outcome and denies takeover', async () => {
-    dispatch.mockRejectedValue(new Error('synthetic transport failure'));
+  it('releases the owner after a read-only transport failure', async () => {
+    dispatch.mockRejectedValueOnce(new Error('synthetic transport failure'));
 
     await expect(run()).rejects.toThrow(/lease/iu);
-    const quarantined = (await configuration().get()).data();
-    expect(quarantined?.['workerLeaseOwner']).toEqual(expect.any(String));
+    expect(dispatch.mock.calls[0]?.[1]?.method).toBe('GET');
     expect(await state('job_a')).toMatchObject({
       status: 'failed',
       lastErrorCode: 'needs_reconcile'
     });
-    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect((await configuration().get()).data()).toMatchObject({
+      workerLeaseOwner: null,
+      workerLeaseExpiresAt: null,
+      health: 'degraded'
+    });
+    await expect(run()).resolves.toMatchObject({ acquired: true });
+  });
+
+  it('keeps the owner after an unknown transport outcome and denies takeover', async () => {
+    mutationFailure = { method: 'DELETE', unknown: true };
+
+    await expect(run()).rejects.toThrow(/lease/iu);
+    const quarantined = (await configuration().get()).data();
+    expect(quarantined?.['workerLeaseOwner']).toEqual(expect.any(String));
+    expect(quarantined?.['health']).toBe('degraded');
+    expect(await state('job_a')).toMatchObject({
+      status: 'failed',
+      lastErrorCode: 'needs_reconcile'
+    });
+    expect(dispatch).toHaveBeenCalledTimes(2);
 
     clock = '2026-09-01T00:05:00.000Z';
     const successor = new CalendarPilotRuntime(
@@ -451,7 +469,7 @@ describe('CAL-PILOT dispatch and completion use live lease state', () => {
     expect((await configuration().get()).data()).toMatchObject({
       workerLeaseOwner: quarantined?.['workerLeaseOwner']
     });
-    expect(dispatch).toHaveBeenCalledTimes(1);
+    expect(dispatch).toHaveBeenCalledTimes(2);
   });
 
   it('does not start cleanup after an uncertain preflight write', async () => {
@@ -786,7 +804,7 @@ describe('CAL-PILOT dispatch and completion use live lease state', () => {
     expect((await configuration().get()).data()).not.toHaveProperty(
       'lastSuccessfulSyncAt'
     );
-    expect((await configuration().get()).data()?.['health']).toBe('syncing');
+    expect((await configuration().get()).data()?.['health']).toBe('degraded');
     expect(dispatch).not.toHaveBeenCalled();
   });
 
