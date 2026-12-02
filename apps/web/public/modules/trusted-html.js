@@ -24,8 +24,9 @@
  */
 
 /**
- * 三種樣式都要求 `<` 在前，因為逸出過的文字不可能產生它——命中就代表真的有標記
- * 混進來，不是某段文字剛好長得像。
+ * 兩種樣式都要求 `<` 在前，因為逸出過的文字不可能產生它——命中就代表真的有標記
+ * 混進來，不是某段文字剛好長得像。屬性層級的檢查（on*、formaction、URL）交給
+ * 下面的 ATTRIBUTE，只看真正的屬性名，不看引號內的值。
  *
  * 這一點很重要：如果只找 `onclick=` 這種字樣，一段寫著「sign on = yes」的備註
  * 就會被擋下來。那種假警報會讓人乾脆把檢查關掉，於是保護歸零。
@@ -34,13 +35,18 @@ const EXECUTABLE_MARKUP = [
   // 自動導向、全域 URL 基底與表單不屬於已核准的動態標記。
   /<\s*(?:meta|base|form)(?:[\s/>]|$)/i,
   // 直接的執行面。
-  /<\s*(?:script|iframe|object|embed)\b/i,
-  // 標籤內的行內事件處理器（onclick、onerror…）。CSP 本來就會擋下它們執行，
-  // 但它們出現在這裡就代表逸出漏了，應該更早失敗。
-  /<[^>]+\son\w+\s*=/i,
-  // 不允許透過按鈕覆寫表單的送出目的地。
-  /<[^>]+[\s/]formaction(?=[\s=/>]|$)/i
+  /<\s*(?:script|iframe|object|embed)\b/i
 ];
+
+/**
+ * 假設某個 `<` 開始一個標籤，照 HTML tokenizer 的屬性規則一次讀一個屬性：
+ * 名稱（開頭的 `=` 也算名稱）、可有可無的 `=` 與值。引號內永遠是值，所以
+ * escapeHtml 過的資料（姓名裡的「 onx=1」「 href=…」）不會被當成屬性；
+ * `<img/onerror=…>` 這種以 `/` 分隔的真屬性照樣讀得到。每一個 `<` 都試，不判斷
+ * 它是否在註解或 RAWTEXT 裡，寧可多查也不讓上下文錯位藏住真屬性。
+ */
+const ATTRIBUTE =
+  /[\t\n\f\r /]*([^\t\n\f\r />][^\t\n\f\r />=]*)[\t\n\f\r ]*(?:=[\t\n\f\r ]*(?:"([^"]*)"?|'([^']*)'?|([^\t\n\f\r >]*)))?/y;
 
 export function assertRenderable(html) {
   const text = String(html);
@@ -49,25 +55,26 @@ export function assertRenderable(html) {
       throw new TypeError('Unsafe HTML; check escapeHtml().');
     }
   }
-  // shortcut: lexical tags are not a full HTML parser; upgrade before treating this as complete sanitization.
-  for (const [tag] of text.matchAll(/<(?:"[^"]*"|'[^']*'|[^'">])*>/g)) {
-    if (/[\s/]formaction(?=[\s=/>]|$)/i.test(tag))
-      throw new TypeError('Unsafe HTML; check escapeHtml().');
-    for (const match of tag.matchAll(
-      /[\s/](?:href|src|xlink:href)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'`=<>]+))/gi
-    )) {
-      const value = [...(match[1] ?? match[2] ?? match[3])]
-        .filter((character) => {
-          const code = character.charCodeAt(0);
-          return code > 32 && code !== 127;
-        })
-        .join('');
+  // shortcut: attribute tokenizer only, not a full HTML parser; upgrade before treating this as complete sanitization.
+  for (const tag of text.matchAll(/<[^\t\n\f\r />]*/g)) {
+    ATTRIBUTE.lastIndex = tag.index + tag[0].length;
+    for (let match; (match = ATTRIBUTE.exec(text)) !== null;) {
+      const name = match[1].toLowerCase();
+      // 瀏覽器解析 URL 前會略過控制字元與空白（碼位 0–32、127），比對前先拿掉。
+      const value = (match[2] ?? match[3] ?? match[4] ?? '').replace(
+        /[^!-~\u0080-\uffff]/g,
+        ''
+      );
       const head = value.split(/[/:?]/, 1)[0];
       const scheme = /^([a-z][a-z\d+.-]*):/i.exec(value)?.[1].toLowerCase();
       if (
-        /[&%]/.test(head) ||
-        (scheme !== undefined &&
-          !['http', 'https', 'mailto', 'tel'].includes(scheme))
+        // 行內事件處理器（onclick、onerror…）與覆寫表單送出目的地的 formaction。
+        name.startsWith('on') ||
+        name === 'formaction' ||
+        (['href', 'src', 'xlink:href'].includes(name) &&
+          (/[&%]/.test(head) ||
+            (scheme !== undefined &&
+              !['http', 'https', 'mailto', 'tel'].includes(scheme))))
       )
         throw new TypeError('Unsafe HTML; check escapeHtml().');
     }

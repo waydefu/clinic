@@ -2931,6 +2931,93 @@ test.describe('internal-test booking occupancy overlay', () => {
     ).toHaveCount(0);
   });
 
+  // F-1201-07：兩步確認的第一步關閉時，close 事件是非同步派發的；它曾把緊接著
+  // 開啟的第二步結成取消，主管選完理由按「更正爽約」沒有任何作用。
+  async function openNoShowCorrection(page: Page) {
+    const row = {
+      appointmentId: 'appointment_online_ns_001',
+      status: 'no_show' as ContractBooking['status'],
+      startsAt: new Date(Date.now() - 60_000).toISOString(),
+      endsAt: new Date(Date.now() + 29 * 60_000).toISOString(),
+      bookingKind: 'initial' as const,
+      slotId: 'slot_overlay_open',
+      patientId: 'patient_opaque_ns_001'
+    };
+    await stubV1(
+      page,
+      { slots: [] },
+      'closed',
+      {},
+      { listBookings: () => [row] }
+    );
+    const corrections: Array<Record<string, unknown>> = [];
+    await page.route('**/v1/bookings/*/correct-no-show', async (route) => {
+      corrections.push(route.request().postDataJSON());
+      row.status = 'arrived';
+      await route.fulfill({
+        json: {
+          appointmentId: row.appointmentId,
+          status: 'arrived',
+          startsAt: row.startsAt,
+          endsAt: row.endsAt
+        }
+      });
+    });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await showAllAppointments(page);
+    const card = page.locator(`[data-appointment-card="${row.appointmentId}"]`);
+    await card.locator('.action-menu summary').click();
+    await card.locator('[data-appointment-action="correct_no_show"]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await expect(dialog).toContainText('恢復為哪個狀態');
+    await dialog.locator('select').selectOption('arrived');
+    return { dialog, corrections };
+  }
+
+  for (const viewport of [
+    { width: 390, height: 664 },
+    { width: 1280, height: 800 }
+  ]) {
+    test(`manager no-show correction submits through both confirmations (${viewport.width}px)`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      const { dialog, corrections } = await openNoShowCorrection(page);
+      await dialog.getByRole('button', { name: '下一步' }).click();
+      await expect(dialog).toBeVisible();
+      await expect(dialog).toContainText('確定更正這筆爽約');
+      await dialog
+        .locator('select')
+        .selectOption('no_show_patient_arrived_late');
+      await dialog.getByRole('button', { name: '更正爽約' }).click();
+
+      await expect(page.locator('#status')).toContainText('已更正爽約');
+      expect(corrections).toHaveLength(1);
+      expect(corrections[0]).toMatchObject({
+        restoreTo: 'arrived',
+        reasonCode: 'no_show_patient_arrived_late'
+      });
+    });
+  }
+
+  test('a double-click on the first step never confirms the second step', async ({
+    page
+  }) => {
+    const { dialog, corrections } = await openNoShowCorrection(page);
+    await dialog.getByRole('button', { name: '下一步' }).dblclick();
+    await expect(dialog).toBeVisible();
+    await expect(dialog).toContainText('確定更正這筆爽約');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+    expect(corrections).toHaveLength(0);
+  });
+
   test('online follow-up history stays visible once a follow-up is booked', async ({
     page
   }) => {

@@ -17,6 +17,7 @@ import {
   DEFAULT_BLOCKED_TIMES,
   WORKBENCH_PROCEDURES
 } from '../public/modules/constants.js';
+import { editDraft } from '../public/modules/schedule-draft.js';
 import { initialState } from '../public/modules/state-schema.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../public/vendor/domain/calendar-sync.js';
 import {
@@ -1617,7 +1618,10 @@ describe('createInternalTestBookingTransport', () => {
       publishedVersion: 1,
       slots: []
     });
-    expect(local).not.toHaveBeenCalled();
+    // 發布只走 /v1；本機只被要求清掉草稿旗標，不會退回本機發布。
+    expect(local.mock.calls).toEqual([
+      ['/schedule/discard', { method: 'POST' }]
+    ]);
   });
 
   // AUD-13：伺服器依 BOOKING-NOTE-STORAGE-2026-09-29 只在櫃台清單回傳患者備註；
@@ -1778,6 +1782,134 @@ describe('createInternalTestBookingTransport', () => {
       expect(html.match(/待櫃台確認/g)).toHaveLength(1);
       expect(html).not.toContain('patient_private_archived_001');
     });
+  });
+});
+
+// F-1201-17／web-workbench-3-2：線上模式的本機 state.schedule 是瀏覽器預設，
+// 不是伺服器的已發布版本。草稿「有沒有改」必須以使用者編輯過、且與已發布版本
+// 不同來判斷；發布成功後旗標要清掉，之後別人發布的版本才會成為新草稿。
+describe('online schedule draft against the published schedule', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const withException = (date: string) => ({
+    ...initialState().schedule,
+    dateExceptions: [{ date, kind: 'closed' }]
+  });
+
+  function onlineStaff(published: () => Record<string, unknown>) {
+    const memory = new Map<string, string>();
+    vi.stubGlobal('localStorage', {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => memory.set(key, value),
+      removeItem: (key: string) => memory.delete(key)
+    });
+    const state: any = initialState();
+    state.workspace.authenticated = true;
+    const local = vi.fn((path: string, options: any = {}) =>
+      Promise.resolve(
+        path === '/state'
+          ? structuredClone(state)
+          : editDraft(
+              state,
+              path,
+              options.body === undefined ? {} : JSON.parse(options.body),
+              (value: any) => structuredClone(value)
+            )
+      )
+    );
+    const fetchImpl = vi.fn((url: string) => {
+      const json =
+        url === '/v1/slots'
+          ? { slots: [] }
+          : url === '/v1/schedule' || url === '/v1/schedule/publish'
+            ? published()
+            : { appointments: [] };
+      return Promise.resolve({ ok: true, json: () => Promise.resolve(json) });
+    });
+    const transport = createInternalTestBookingTransport({
+      local,
+      toError: httpTransportError,
+      fetchImpl
+    });
+    return { state, local, transport };
+  }
+
+  it('keeps a deleted date exception deleted when the draft equals the local default', async () => {
+    const server = withException('2030-01-02');
+    const { transport } = onlineStaff(() => ({
+      publishedVersion: 3,
+      publishedAt: '2030-01-01T00:00:00.000Z',
+      schedule: server
+    }));
+    const loaded: any = await transport('/state');
+    expect(loaded.scheduleDraft.dateExceptions).toHaveLength(1);
+    expect(loaded.scheduleMeta.draftDirty).toBe(false);
+
+    // 主管刪掉唯一的例外：草稿恰好等於本機預設。
+    await transport('/schedule/draft', {
+      method: 'POST',
+      body: JSON.stringify({ ...loaded.scheduleDraft, dateExceptions: [] })
+    });
+
+    const reloaded: any = await transport('/state');
+    expect(reloaded.scheduleDraft.dateExceptions).toEqual([]);
+    expect(reloaded.scheduleMeta.draftDirty).toBe(true);
+    expect(reloaded.schedule.dateExceptions).toHaveLength(1);
+  });
+
+  it('treats an edited draft that matches the published version as clean', async () => {
+    const server = withException('2030-01-02');
+    const { transport } = onlineStaff(() => ({
+      publishedVersion: 3,
+      publishedAt: '2030-01-01T00:00:00.000Z',
+      schedule: server
+    }));
+    await transport('/schedule/draft', {
+      method: 'POST',
+      body: JSON.stringify(server)
+    });
+    const reloaded: any = await transport('/state');
+    expect(reloaded.scheduleMeta.draftDirty).toBe(false);
+    expect(reloaded.scheduleDraft).toEqual(server);
+  });
+
+  it('clears the draft after an online publish so a later publish becomes the draft', async () => {
+    let published: Record<string, unknown> = {
+      publishedVersion: 3,
+      publishedAt: '2030-01-01T00:00:00.000Z',
+      schedule: initialState().schedule
+    };
+    const { local, transport } = onlineStaff(() => published);
+    const mine = withException('2030-01-02');
+    await transport('/schedule/draft', {
+      method: 'POST',
+      body: JSON.stringify(mine)
+    });
+    published = {
+      publishedVersion: 4,
+      publishedAt: '2030-01-01T01:00:00.000Z',
+      schedule: mine
+    };
+    await transport('/schedule/publish', {
+      method: 'POST',
+      body: JSON.stringify({ expectedVersion: 3, schedule: mine })
+    });
+    expect(local).toHaveBeenCalledWith('/schedule/discard', {
+      method: 'POST'
+    });
+    const afterPublish: any = await transport('/state');
+    expect(afterPublish.scheduleMeta.draftDirty).toBe(false);
+
+    // 另一位主管再發布一次：草稿要跟上，不可停在自己上次的版本。
+    const theirs = withException('2030-01-09');
+    published = {
+      publishedVersion: 5,
+      publishedAt: '2030-01-01T02:00:00.000Z',
+      schedule: theirs
+    };
+    const later: any = await transport('/state');
+    expect(later.scheduleMeta.draftDirty).toBe(false);
+    expect(later.scheduleDraft).toEqual(theirs);
   });
 });
 

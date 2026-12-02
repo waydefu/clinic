@@ -316,7 +316,9 @@ export async function runWorkbenchCalendarPilotLogout(ports) {
     ports.render();
     throw error;
   }
-  return ports.post('/workspace/logout');
+  // 伺服器工作階段已結束，本機登出之後的線上重讀會因此 401；那不能擋住呼叫端
+  // 重新載入回到登入畫面，否則畫面停在既無工作臺也無登入的空白（F-1201-09）。
+  await ports.post('/workspace/logout').catch(() => undefined);
 }
 
 /**

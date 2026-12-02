@@ -5,7 +5,7 @@ async function clearCalendarPilotClientAuthState(storage) {
 }
 import { DEFAULT_BLOCKED_TIMES, WORKBENCH_PROCEDURES } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
-import { validateSchedule } from './schedule-engine.js';
+import { schedulesEqual, validateSchedule } from './schedule-engine.js';
 import { overdueAppointments } from './case-management.js';
 import { applyOnlineStateLimits } from './online-panels.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
@@ -128,21 +128,29 @@ export async function refreshPublishedOccupancy(request, currentState) {
 
 function overlayPublishedSchedule(state, published) {
   if (typeof published?.publishedVersion !== 'number') return state;
+  const meta = state.scheduleMeta ?? {};
+  const hasSchedule =
+    published.schedule !== null && published.schedule !== undefined;
+  if (hasSchedule) validateSchedule(published.schedule);
+  // 本機的 draftDirty 是跟瀏覽器預設比的：刪掉最後一個日期例外時草稿恰好等於
+  // 預設，會被誤判成沒改而讓伺服器版本蓋回來（F-1201-17）。線上改看「編輯過」
+  // 且「與已發布版本不同」。舊資料沒有 draftEdited 時沿用 draftDirty。
+  const edited = meta.draftEdited ?? meta.draftDirty === true;
+  const draftDirty = hasSchedule
+    ? edited && !schedulesEqual(published.schedule, state.scheduleDraft)
+    : meta.draftDirty === true;
   const next = {
     ...state,
     scheduleMeta: {
-      ...state.scheduleMeta,
+      ...meta,
       publishedVersion: published.publishedVersion,
       publishedAt: published.publishedAt,
-      draftDirty: state.scheduleMeta?.draftDirty === true
+      draftDirty
     }
   };
-  if (published.schedule !== null && published.schedule !== undefined) {
-    validateSchedule(published.schedule);
+  if (hasSchedule) {
     next.schedule = published.schedule;
-    if (state.scheduleMeta?.draftDirty !== true) {
-      next.scheduleDraft = published.schedule;
-    }
+    if (!draftDirty) next.scheduleDraft = published.schedule;
   }
   return next;
 }
@@ -1094,6 +1102,13 @@ export function createInternalTestBookingTransport({
       });
     }
     if (path === '/schedule/publish' && payload !== undefined) {
+      // 已發布：清掉本機草稿的「編輯過」旗標，之後的 /state 才會以伺服器版本為
+      // 草稿，晶片也回到「一致」（web-workbench-3-2）。清不掉只是晶片多亮一次。
+      try {
+        await local('/schedule/discard', { method: 'POST' });
+      } catch {
+        // 本機草稿清不掉不影響已完成的發布。
+      }
       try {
         payload.slots = (await v1({ url: '/v1/slots', method: 'GET' })).slots;
       } catch {

@@ -190,6 +190,10 @@ function enforceRoleDomBoundary() {
   for (const element of restrictedDom) element.remove();
 }
 
+// 線上登出進行中（避免把還在跑的登出當成失敗）與登出未完成時的重試入口。
+let logoutPending = false;
+let logoutRecovery;
+
 // 合成登入閘門：未登入時只顯示登入頁，登入後才顯示工作臺。這是 UX 原型、
 // 不是安全邊界——權限仍由帳號角色決定，`state` 也已在瀏覽器內，登出不等於
 // 伺服器端撤銷（AUTH-001／D-006）。
@@ -199,9 +203,70 @@ function renderGate() {
     credentialHint.hidden = serverAuthority !== undefined;
   const authenticated = state.session.authenticated === true;
   // 有後端（C1）時登入只走 CAL-PILOT 安全登入；合成帳密表單不可在登出後露出。
-  elements['login-view'].hidden =
-    authenticated || (isOnline && isInternalTestBookingEnabled());
+  const serverLogin = isOnline && isInternalTestBookingEnabled();
+  elements['login-view'].hidden = authenticated || serverLogin;
   appShell.hidden = !authenticated;
+  // 線上登出沒完成時，分頁留著登出鎖（calPilotOut，見 pilot-google-totp-session.js
+  // 的 CALENDAR_PILOT_LOGOUT_GUARD_KEY），開機也不會掛上 Google 登入。這裡給一個
+  // 重試入口，不讓畫面停在空白（web-workbench-3-8）。
+  const locked =
+    !authenticated &&
+    serverLogin &&
+    sessionStorage.getItem('calPilotOut') === '1';
+  // 重試進行中保留入口；第一次登出進行中不提早宣稱「未完成」。
+  if (locked && (!logoutPending || logoutRecovery?.hidden === false))
+    logoutRecoveryView().hidden = false;
+  else if (logoutRecovery !== undefined) logoutRecovery.hidden = true;
+}
+
+function logoutRecoveryView() {
+  if (logoutRecovery !== undefined) return logoutRecovery;
+  elements['login-view'].insertAdjacentHTML(
+    'afterend',
+    assertRenderable(
+      '<main class="login-view" aria-label="登出未完成"><div class="login-card"><h1>登出未完成</h1><p class="login-lead">伺服器工作階段可能仍有效，此分頁已鎖定。請重試登出。</p><p class="login-error" role="alert" hidden></p><button class="button button-primary" type="button">重試登出</button></div></main>'
+    )
+  );
+  logoutRecovery = elements['login-view'].nextElementSibling;
+  const retry = logoutRecovery.querySelector('button');
+  retry.addEventListener('click', () => runCalendarPilotLogout(retry));
+  return logoutRecovery;
+}
+
+function runCalendarPilotLogout(control) {
+  logoutPending = true;
+  return runUiAction({
+    control,
+    pendingLabel: '登出中…',
+    action: async () => {
+      const { runWorkbenchCalendarPilotLogout } =
+        await import('./modules/pilot-google-totp-session.js');
+      return runWorkbenchCalendarPilotLogout({
+        post,
+        render: () => {
+          logoutPending = false;
+          render();
+        },
+        importClient: () => import('./calendar-pilot-client.js')
+      });
+    },
+    onSuccess: () => {
+      window.location.hash = 'overview';
+      window.location.reload();
+    },
+    failureMessage: (failure) => {
+      logoutPending = false;
+      // 登出鎖住時工作臺已隱藏，原因寫在重試入口，焦點也移過去。
+      if (logoutRecovery?.hidden === false) {
+        const [error, retry] =
+          logoutRecovery.querySelectorAll('p[role], button');
+        error.textContent = failure.message;
+        error.hidden = false;
+        retry.focus();
+      }
+      return failure.message;
+    }
+  });
 }
 
 function syncResponsiveDisclosures() {
@@ -1178,23 +1243,7 @@ elements['login-form'].addEventListener('submit', async (event) => {
 
 elements['logout'].addEventListener('click', async () => {
   clearBookingSuggestion();
-  await runUiAction({
-    control: elements['logout'],
-    pendingLabel: '登出中…',
-    action: async () => {
-      const { runWorkbenchCalendarPilotLogout } =
-        await import('./modules/pilot-google-totp-session.js');
-      return runWorkbenchCalendarPilotLogout({
-        post,
-        render,
-        importClient: () => import('./calendar-pilot-client.js')
-      });
-    },
-    onSuccess: () => {
-      window.location.hash = 'overview';
-      window.location.reload();
-    }
-  });
+  await runCalendarPilotLogout(elements['logout']);
 });
 
 elements['reset-state'].addEventListener('click', async () => {

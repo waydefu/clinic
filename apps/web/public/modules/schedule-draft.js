@@ -20,9 +20,13 @@ export function editDraft(state, path, body, snapshotState) {
       state.schedule,
       state.scheduleDraft
     );
+    // 線上模式的 state.schedule 是本機預設，不是伺服器的已發布版本；只記
+    // 「使用者編輯過」，與已發布版本的比較交給 transport 的 overlay。
+    state.scheduleMeta.draftEdited = true;
   } else {
     state.scheduleDraft = cloneSchedule(state.schedule);
     state.scheduleMeta.draftDirty = false;
+    state.scheduleMeta.draftEdited = false;
   }
   saveState(state);
   return hydrateStaff(snapshotState(state));
