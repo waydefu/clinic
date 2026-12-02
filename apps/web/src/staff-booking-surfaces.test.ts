@@ -161,7 +161,7 @@ describe('public booking vs staff surfaces', () => {
     );
     expect(client).toContain('handoffToStaffWorkbench');
     expect(client).toContain('使用 Google 帳號登入');
-    expect(client).toContain('CAL-PILOT 合成日曆測試');
+    expect(client).toContain('日曆同步測試，只使用測試資料');
     expect(client).toContain('pilot-google-totp-session.js');
     expect(client).toContain("from './calendar-pilot-boot.js'");
     expect(boot).toContain(

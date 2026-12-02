@@ -177,6 +177,39 @@ describe('CalendarPilotApplicationService role boundary', () => {
     expect(repo.reviewCandidate).not.toHaveBeenCalled();
   });
 
+  it('lets clinic review handle a resolve before CAL-PILOT marks it accepted', async () => {
+    const repo = repository();
+    const tryResolve = vi.fn().mockResolvedValue({
+      candidate: { candidateId: 'candidate_001', status: 'rejected' },
+      projection: null
+    });
+    const service = new CalendarPilotApplicationService(
+      repo.port,
+      { nowUtc: () => NOW },
+      { tryResolve } as never
+    );
+    await service.resolveCandidate(
+      'candidate_001',
+      {
+        idempotencyKey: 'calendar_candidate_0010',
+        expectedVersion: 1,
+        resolution: 'system'
+      },
+      { actorId: 'manager_001', actorRole: 'manager' }
+    );
+    expect(tryResolve).toHaveBeenCalledWith(
+      expect.objectContaining({
+        candidateId: 'candidate_001',
+        resolution: 'system',
+        command: {
+          idempotencyKey: 'calendar_candidate_0010',
+          expectedVersion: 1
+        }
+      })
+    );
+    expect(repo.reviewCandidate).not.toHaveBeenCalled();
+  });
+
   it('allows front desk to submit only server-attributed controlled corrections', async () => {
     const repo = repository();
     const service = new CalendarPilotApplicationService(repo.port, {

@@ -1,5 +1,6 @@
 import {
   CalendarPilotHealthRecordSchema,
+  hasCalendarPilotWorkerLease,
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
 import { assertUtcTimestamp } from '@beauessence/domain';
@@ -20,7 +21,15 @@ export type CalendarPilotHealthAlertCode =
   | 'configuration_expired'
   | 'inbound_outbound_disabled'
   | 'sync_degraded'
-  | 'failed_jobs_present';
+  | 'failed_jobs_present'
+  | 'worker_lease_stuck'
+  | 'sync_stale';
+
+// docs/runbooks/calendar-sync-failure.md: sync not successful for over 10 minutes.
+const SYNC_STALE_AFTER_MS = 10 * 60_000;
+// The sync commit sets nextScheduledSyncAt to its completion plus this interval
+// (firestore-calendar-sync.repository.ts).
+const SYNC_INTERVAL_MS = 5 * 60_000;
 
 export interface CalendarPilotHealthAlert {
   readonly code: CalendarPilotHealthAlertCode;
@@ -70,6 +79,26 @@ export interface CalendarPilotHealthInput {
   readonly inboundEnabled: unknown;
   readonly outboundEnabled: unknown;
   readonly failedJobs: number;
+  readonly workerLeaseOwner?: unknown;
+  readonly workerLeaseExpiresAt?: unknown;
+  readonly lastSuccessfulSyncAt?: unknown;
+  readonly nextScheduledSyncAt?: unknown;
+  readonly createdAt?: unknown;
+}
+
+function time(value: unknown): number {
+  return typeof value === 'string' ? Date.parse(value) : Number.NaN;
+}
+
+/**
+ * Last known successful sync. Source activation clears lastSuccessfulSyncAt,
+ * so fall back to the previous commit's schedule, then to document creation.
+ */
+function lastSyncAnchor(input: CalendarPilotHealthInput): number {
+  const last = time(input.lastSuccessfulSyncAt);
+  if (Number.isFinite(last)) return last;
+  const scheduled = time(input.nextScheduledSyncAt) - SYNC_INTERVAL_MS;
+  return Number.isFinite(scheduled) ? scheduled : time(input.createdAt);
 }
 
 function immediate(
@@ -101,6 +130,22 @@ export function evaluateCalendarPilotHealth(input: CalendarPilotHealthInput): {
     alerts.push(immediate('inbound_outbound_disabled'));
   if (input.health === 'degraded') alerts.push(immediate('sync_degraded'));
   if (input.failedJobs > 0) alerts.push(immediate('failed_jobs_present'));
+  // A run releases before its lease expires; an owner past it is stuck.
+  const leaseExpiresAt = time(input.workerLeaseExpiresAt);
+  if (
+    hasCalendarPilotWorkerLease({
+      workerLeaseOwner: input.workerLeaseOwner,
+      workerLeaseExpiresAt: input.workerLeaseExpiresAt
+    }) &&
+    !(Date.parse(input.nowUtc) < leaseExpiresAt)
+  )
+    alerts.push(immediate('worker_lease_stuck'));
+  if (
+    input.inboundEnabled === true &&
+    input.outboundEnabled === true &&
+    Date.parse(input.nowUtc) - lastSyncAnchor(input) > SYNC_STALE_AFTER_MS
+  )
+    alerts.push(immediate('sync_stale'));
 
   const health: CalendarPilotHealthCode = alerts.some(
     (alert) => alert.code === 'configuration_expired'
@@ -152,7 +197,12 @@ export async function inspectCalendarPilotHealth(
     expiresAt: recordField(data, 'expiresAt'),
     inboundEnabled,
     outboundEnabled,
-    failedJobs: failedCount
+    failedJobs: failedCount,
+    workerLeaseOwner: recordField(data, 'workerLeaseOwner'),
+    workerLeaseExpiresAt: recordField(data, 'workerLeaseExpiresAt'),
+    lastSuccessfulSyncAt: recordField(data, 'lastSuccessfulSyncAt'),
+    nextScheduledSyncAt: recordField(data, 'nextScheduledSyncAt'),
+    createdAt: recordField(data, 'createdAt')
   });
   return {
     health: evaluated.health,
