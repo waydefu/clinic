@@ -213,19 +213,37 @@ describe('critical workflow browser and retry policy', () => {
       expect(config.use.trace).toBe('retain-on-failure');
       const workflow = await readFile('.github/workflows/verify.yml', 'utf8');
       expect(workflow).toContain('node scripts/e2e-groups.mjs --browsers ');
-      expect(workflow).toContain('playwright install --with-deps $browsers');
-      // Browser download timed out in CI; cache it without loosening the bound.
-      const step = workflow.split('\n      - name: ');
-      const install = step.find((x) =>
-        x.startsWith('Install Playwright browsers')
-      );
+      // Install timed out in CI (apt download of WebKit deps, not the browser).
+      // Cache both, save even when the install fails, and keep the 5 min bound.
+      const steps = workflow.split('\n      - name: ');
+      const find = (prefix) => steps.find((x) => x.startsWith(prefix));
+      const install = find('Install Playwright browsers');
       expect(install).toContain('timeout-minutes: 5');
-      expect(install).toContain('playwright install-deps $browsers');
-      const cache = step.find((x) => x.startsWith('Cache Playwright browsers'));
-      expect(cache).toMatch(/uses: actions\/cache@[0-9a-f]{40} /);
-      expect(cache).toContain('path: ~/.cache/ms-playwright');
-      expect(cache).toContain('steps.playwright.outputs.key');
-      expect(workflow).toContain('pnpm exec playwright --version');
+      expect(install.indexOf('playwright install $browsers')).toBeGreaterThan(
+        -1
+      );
+      expect(
+        install.indexOf('playwright install-deps $browsers')
+      ).toBeGreaterThan(install.indexOf('playwright install $browsers'));
+      expect(install).not.toContain('--with-deps');
+      expect(find('Resolve Playwright')).toContain(
+        'pnpm exec playwright --version'
+      );
+      expect(find('Resolve Playwright')).toContain('${ImageVersion}');
+      for (const [name, path] of [
+        ['Playwright browsers', '~/.cache/ms-playwright'],
+        ['apt package downloads', '~/apt-cache']
+      ]) {
+        const restore = find(`Restore ${name}`);
+        expect(restore).toMatch(/uses: actions\/cache\/restore@[0-9a-f]{40} /);
+        expect(restore).toContain(`path: ${path}`);
+        expect(restore).toContain('restore-keys:');
+        const save = find(`Save ${name}`);
+        expect(save).toMatch(/uses: actions\/cache\/save@[0-9a-f]{40} /);
+        expect(save).toContain("steps.install.outcome == 'failure'");
+        expect(save).toContain('!cancelled()');
+      }
+      expect(find('Seed apt archives')).toContain('/var/cache/apt/archives/');
     } finally {
       vi.unstubAllEnvs();
     }

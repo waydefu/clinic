@@ -169,32 +169,69 @@ jobs:
         timeout-minutes: 1
         run: node scripts/prepare-ci-apt.mjs
 
-      # 瀏覽器二進位（~114 MB）每次重抓會因下載速度接近 0 而逾時；以確切的
-      # Playwright 版本＋瀏覽器清單為 key 快取 ~/.cache/ms-playwright。
-      # 命中時只裝系統相依（apt），未命中才完整下載。timeout 不放寬。
-      - name: Resolve Playwright browser cache key
+      # 安裝步驟逾時的實測瓶頸是 `--with-deps` 先跑的 apt 下載（約 139 MB，
+      # 單檔會停滯 60–100 秒），瀏覽器本身根本沒輪到下載。因此：
+      #   1. 快取 apt 的 .deb（/var/cache/apt/archives）與 ~/.cache/ms-playwright；
+      #   2. 安裝順序改成「先瀏覽器、後系統相依」（等同 --with-deps，只是順序不同）；
+      #   3. restore／save 分離，安裝失敗或逾時（非取消）也會把已下載完成的部分
+      #      存起來，下一次嘗試從中斷處接續。key 帶 run_id／run_attempt（cache 不可
+      #      覆寫），以前綴 restore-keys 取最近一份。timeout 不放寬。
+      - name: Resolve Playwright and apt cache keys
         id: playwright
         run: |
           browsers="$(node scripts/e2e-groups.mjs --browsers ${{ matrix.group }})"
           version="$(pnpm exec playwright --version | awk '{print $2}')"
-          echo "key=playwright-${{ runner.os }}-${version}-$(echo $browsers | tr ' ' '-')" >> "$GITHUB_OUTPUT"
+          suffix="${version}-$(echo $browsers | tr ' ' '-')"
+          echo "browser=playwright-${{ runner.os }}-${suffix}" >> "$GITHUB_OUTPUT"
+          echo "apt=apt-${{ runner.os }}-${ImageOS}-${ImageVersion}-${suffix}" >> "$GITHUB_OUTPUT"
 
-      - name: Cache Playwright browsers
+      - name: Restore Playwright browsers
         id: playwright-cache
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/.cache/ms-playwright
-          key: ${{ steps.playwright.outputs.key }}
+          key: ${{ steps.playwright.outputs.browser }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.playwright.outputs.browser }}-
+
+      - name: Restore apt package downloads
+        id: apt-cache
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-cache
+          key: ${{ steps.playwright.outputs.apt }}-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: ${{ steps.playwright.outputs.apt }}-
+
+      - name: Seed apt archives from cache
+        run: sudo cp -n ~/apt-cache/*.deb /var/cache/apt/archives/ || true
 
       - name: Install Playwright browsers and system dependencies
+        id: install
         timeout-minutes: 5
         run: |
           browsers="$(node scripts/e2e-groups.mjs --browsers ${{ matrix.group }})"
-          if [ "${{ steps.playwright-cache.outputs.cache-hit }}" = "true" ]; then
-            pnpm exec playwright install-deps $browsers
-          else
-            pnpm exec playwright install --with-deps $browsers
-          fi
+          pnpm exec playwright install $browsers
+          pnpm exec playwright install-deps $browsers
+
+      - name: Collect apt package downloads
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p ~/apt-cache
+          sudo cp -n /var/cache/apt/archives/*.deb ~/apt-cache/ || true
+          sudo chown -R "$USER" ~/apt-cache
+
+      - name: Save Playwright browsers
+        if: ${{ !cancelled() && (steps.install.outcome == 'failure' || steps.playwright-cache.outputs.cache-matched-key == '') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: ${{ steps.playwright.outputs.browser }}-${{ github.run_id }}-${{ github.run_attempt }}
+
+      - name: Save apt package downloads
+        if: ${{ !cancelled() && (steps.install.outcome == 'failure' || steps.apt-cache.outputs.cache-matched-key == '') }}
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/apt-cache
+          key: ${{ steps.playwright.outputs.apt }}-${{ github.run_id }}-${{ github.run_attempt }}
 
       # playwright.config 的 webServer 會先 build（含 content-hash 的 dist）再
       # 以 WEB_ROOT=dist 啟動 server.mjs，因此 E2E 跑的是實際會部署的產物。
