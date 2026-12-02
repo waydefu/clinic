@@ -10,7 +10,7 @@
   - C-05 的資料記錄部分（「員工代建、已口頭告知」的契約、domain 與稽核欄位）；前端的告知提醒已由 #644 合併，不在延後範圍；
   - OR-22（同一手機號碼視為同一人）。
   - **取代**：本項取代 `PHASE1-BOOKING-ASSISTANT-2026-12-01`「排程」中「P1，目標 12/10 前在 C1 驗收」、`PHASE1-CALENDAR-DELIVERY-2026-12-01`「手建事件由系統接手原格」的 12/10 前排程、`PHASE1-DECISIONS-2026-12-01` C-05 資料記錄的第一期排程，以及 `APPROVAL-RC-2026-11-14` 中 OR-22 的第一期排程。這些條目的規則內容不變，只是不再排在 12/10 前。過渡做法沿用 `PHASE1-BOOKING-ASSISTANT-2026-12-01`：小編把約診資料傳給櫃台，由櫃台建立。
-- **D2 同步鎖寫入失敗後自動解鎖**：核准方向，**實作前提全部成立才生效**。前提已由 D2 的 PR（分支 `agent/claude-p1-d2-lease-auto-unlock`）全部實作，**該 PR 合併起生效**；部署仍逐窗核准（D8）。
+- **D2 同步鎖寫入失敗後自動解鎖**：核准方向，**實作前提全部成立才生效**。前提已由 D2 的 PR #669 全部實作，**#669 合併起生效**；部署仍逐窗核准（D8）。
   - **取代**：`2026-11-06：合成日曆 reconciler 正本與刪除邊界` 中「正本和 stuck owner 的既有保護不變」與「blocked（包括 503 保留 owner 與 stuck owner）不計收斂，不能用 lease 過期接管」。在 D2 的 PR 合併前，上述舊規定照常適用。
   - 實作對照（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts` 的 `acquire`／`recoverStuckLease`）：
     - 伺服器時間＝Firestore 交易讀取的 `readTime`；取鎖時把它寫成 `workerLeaseAcquiredAt`，worker 本機時鐘不參與解鎖判斷；
@@ -37,7 +37,7 @@
 - **D11 P3**：延到 12/10 後。
 - **D12 預約頁膠囊按鈕**：列為患者端變體。
 - **D13 實機驗收**：負責人以自己的手機回答 6 個實機是非題。
-- Status: approved（D2：前提已實作，D2 的 PR 合併起生效）
+- Status: approved（D2：前提已實作，#669 合併起生效）
 
 ## PHASE1-DELIVERY-2026-12-02：交接完成日 12/10、窗口就緒即開
 
@@ -272,7 +272,7 @@ trusted-html 對導向語法預設拒絕；拒絕 meta refresh、base、form／f
   blocked（包括 503 保留 owner 與 stuck owner）不計收斂，不能用 lease 過期接管（本句已由 D2 取代，見下方 2026-12-02 註記）。
 
 - 2026-12-01：入向排程「維持 PAUSED」已由 `PHASE1-CALENDAR-DELIVERY-2026-12-01` 取代（第一期改每 5 分鐘輪詢）；同條「手建事件由系統接手原格」為本條刪除邊界的有限放寬。
-- 2026-12-02：「正本和 stuck owner 的既有保護不變」與「blocked（包括 503 保留 owner 與 stuck owner）不計收斂，不能用 lease 過期接管」已由 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D2 取代，D2 的 PR（分支 `agent/claude-p1-d2-lease-auto-unlock`）合併起生效：stuck owner 在 lease 加 GRACE 15 分鐘後（以伺服器時間判斷）可自動解鎖，同一把鎖 24 小時內最多 1 次。本條其餘規定不變，包括正本判定與「只刪可證明由我方建立且非正本的事件」的刪除邊界。
+- 2026-12-02：「正本和 stuck owner 的既有保護不變」與「blocked（包括 503 保留 owner 與 stuck owner）不計收斂，不能用 lease 過期接管」已由 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D2 取代，#669 合併起生效：stuck owner 在 lease 加 GRACE 15 分鐘後（以伺服器時間判斷）可自動解鎖，同一把鎖 24 小時內最多 1 次。本條其餘規定不變，包括正本判定與「只刪可證明由我方建立且非正本的事件」的刪除邊界。
 
 ## 2026-11-04 官網按鈕改淺綠框白底
 
