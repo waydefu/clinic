@@ -3,7 +3,8 @@
 // - 減少動態時一律瞬間到位。JS 寫明的 behavior 會蓋過 CSS 的 scroll-behavior，
 //   樣式表救不了，所以每個呼叫點都要經過這裡。
 // - 黏在頂端的結果訊息（工作臺的 #status）會蓋住捲到的目標：WebKit（含 iPhone
-//   Safari）的 scrollIntoView 與 focus() 不理會 scroll-padding-top，所以自己量、自己讓開。
+//   Safari）的 focus() 不理會 scroll-padding-top（E2b 實測），scrollIntoView 也只在
+//   部分版本套用，所以自己量、自己讓開，不靠 scroll-padding。
 // - 只在被呼叫時讀 window：工作臺的單元測試在 Node 裡匯入 workspace-tabs.js。
 
 const CLEARANCE = 8; // 聚焦框外擴 3px＋3px，再留 2px

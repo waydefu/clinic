@@ -1990,8 +1990,9 @@ test.describe('M 捲動與動效', () => {
       });
       await createBooking(page);
 
-      // 建立後捲到新卡片（block start）。WebKit 的 scrollIntoView 不理會
-      // scroll-padding-top，卡片上緣曾落在黏住的成功訊息底下。
+      // 建立後捲到新卡片（block start），上緣不得落在黏住的成功訊息底下。這一段是
+      // 守門：Playwright 的 WebKit 在 main 上也通過（它的 scrollIntoView 有套
+      // scroll-padding-top）；helper 自己讓開是為了 iPhone Safari 與 focus()。
       const placement = (selector: string) =>
         page.locator(selector).evaluate((element) => {
           const status = document.querySelector('#status')!;
@@ -2017,6 +2018,15 @@ test.describe('M 捲動與動效', () => {
       const ids = await seedAppointmentCopies(page, 12);
       const targetId = ids.at(-1)!;
       await openDisclosure(page, '#week-calendar-disclosure');
+      // 重新載入後工作臺開機是非同步的：先等週檢視畫出這筆事件。開機時依網址 hash
+      // 捲到分頁頂端的那一次排在同一個 task 的 rAF 裡（workspace-tabs.js）；再等一個
+      // rAF 讓它先跑完，否則它會在點擊之後把頁面捲回分頁頂端（WebKit 實測 y=194）。
+      await expect(
+        page.locator(`#week-view [data-week-event="${targetId}"]`)
+      ).toHaveCount(1);
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(resolve))
+      );
       const [before, after] = await page.evaluate((id) => {
         window.scrollTo(0, 0);
         const start = window.scrollY;
