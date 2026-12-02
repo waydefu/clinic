@@ -1,6 +1,7 @@
 import {
   assertReschedulable,
   assertTransitionAllowed,
+  assertVisitTransitionTimely,
   assertWithinSelfCancelWindow,
   assertWithinSelfRescheduleWindow,
   OPEN_STATUSES,
@@ -15,8 +16,7 @@ import {
 } from './audit.js';
 import {
   assertSlotNotInPast,
-  assertSlotWithinBookingHorizon,
-  taipeiCalendarDate
+  assertSlotWithinBookingHorizon
 } from './booking-horizon.js';
 import { assertSlotMeetsLeadFor } from './booking-lead.js';
 import {
@@ -355,33 +355,6 @@ function releaseGuardMutation(
       updatedAt
     }
   };
-}
-
-/**
- * A no-show releases the slot, so it cannot be recorded before the visit
- * starts (C-03 corrects only a same-day no-show, which is past its start by
- * definition). An arrival cannot precede the visit's Taipei day. A missing
- * start fails closed for both.
- */
-function assertVisitTransitionTimely(
-  transition: AppointmentTransition,
-  startsAt: string | undefined,
-  requestedAt: string
-): void {
-  if (transition !== 'no_show' && transition !== 'arrive') return;
-  const early =
-    startsAt === undefined ||
-    (transition === 'no_show'
-      ? Date.parse(requestedAt) < Date.parse(startsAt)
-      : taipeiCalendarDate(requestedAt) < taipeiCalendarDate(startsAt));
-  if (early) {
-    throw new DomainError(
-      'TRANSITION_NOT_ALLOWED',
-      transition === 'no_show'
-        ? 'A no-show cannot be recorded before the appointment starts.'
-        : 'An arrival cannot be recorded before the appointment day.'
-    );
-  }
 }
 
 export function planTransition(
