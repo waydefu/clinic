@@ -46,6 +46,8 @@ requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 const projectId = LOCAL_FIREBASE_PROJECT_ID;
 const NOW = '2029-12-15T09:00:00.000Z';
 const SLOT_ID = 'slot_20300102_1200';
+// 00:30 Taipei on the visit day: an arrival may be recorded from here on.
+const ARRIVAL_DAY_AT = '2030-01-01T16:30:00.000Z';
 const EXPIRES_AT = '2099-01-01T00:00:00.000Z';
 const MANAGER_EMAIL = 'manager@example.com';
 const MANAGER_UID = 'pilot_user_001';
@@ -700,12 +702,14 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       appointmentId: string;
     };
 
+    nowUtc = ARRIVAL_DAY_AT;
     const arrived = await harness.inject({
       method: 'POST',
       url: `/v1/bookings/${createdBody.appointmentId}/arrive`,
       headers: managerHeaders(),
       payload: { idempotencyKey: 'arrive-idempotency-0013' }
     });
+    nowUtc = NOW;
     expect(arrived.statusCode).toBe(201);
 
     const completed = await harness.inject({
@@ -837,6 +841,7 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       ).payload
     ) as { appointmentId: string };
     for (const step of ['arrive', 'complete'] as const) {
+      nowUtc = step === 'arrive' ? ARRIVAL_DAY_AT : NOW;
       expect(
         (
           await harness.inject({
@@ -1309,7 +1314,9 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     // Not arrived yet: the arrived-only rule of `complete` still applies.
     const early = await noCard('booking-idempotency-0022');
     expect(early.statusCode).toBe(409);
+    nowUtc = ARRIVAL_DAY_AT;
     const arrived = await post('arrive', 'booking-idempotency-0023');
+    nowUtc = NOW;
     expect(arrived.statusCode).toBe(201);
     const denied = await noCard('booking-idempotency-0024', patientHeaders());
     expect(denied.statusCode).toBe(403);

@@ -1,6 +1,6 @@
 import { assertReschedulable, assertTransitionAllowed, assertWithinSelfCancelWindow, assertWithinSelfRescheduleWindow, OPEN_STATUSES } from './appointment-rules.js';
 import { planAuditEvent } from './audit.js';
-import { assertSlotNotInPast, assertSlotWithinBookingHorizon } from './booking-horizon.js';
+import { assertSlotNotInPast, assertSlotWithinBookingHorizon, taipeiCalendarDate } from './booking-horizon.js';
 import { assertSlotMeetsLeadFor } from './booking-lead.js';
 import { patientBookingGuardHolds } from './booking-transaction.js';
 import { calendarEventIdForAppointment } from './calendar-event-id.js';
@@ -127,6 +127,25 @@ function releaseGuardMutation(guard, appointmentId, updatedAt) {
         }
     };
 }
+/**
+ * A no-show releases the slot, so it cannot be recorded before the visit
+ * starts (C-03 corrects only a same-day no-show, which is past its start by
+ * definition). An arrival cannot precede the visit's Taipei day. A missing
+ * start fails closed for both.
+ */
+function assertVisitTransitionTimely(transition, startsAt, requestedAt) {
+    if (transition !== 'no_show' && transition !== 'arrive')
+        return;
+    const early = startsAt === undefined ||
+        (transition === 'no_show'
+            ? Date.parse(requestedAt) < Date.parse(startsAt)
+            : taipeiCalendarDate(requestedAt) < taipeiCalendarDate(startsAt));
+    if (early) {
+        throw new DomainError('TRANSITION_NOT_ALLOWED', transition === 'no_show'
+            ? 'A no-show cannot be recorded before the appointment starts.'
+            : 'An arrival cannot be recorded before the appointment day.');
+    }
+}
 export function planTransition(request, appointment, patientBookingGuard) {
     assertUtcTimestamp(request.requestedAt, 'requestedAt');
     assertIdempotencyContext(request.idempotency, request.audit.actorId);
@@ -142,6 +161,7 @@ export function planTransition(request, appointment, patientBookingGuard) {
         throw new DomainError('INVALID_VALUE', 'Only a completion can record a missing NHI card.');
     }
     assertTransitionAllowed(request.transition, appointment.status);
+    assertVisitTransitionTimely(request.transition, appointment.startsAt, request.requestedAt);
     assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
     const nextStatus = transitionResultStatus(request.transition);
     // 取消與未到會把時段還給其他患者；提出取消只是等櫃台確認，到診與完成

@@ -32,6 +32,8 @@ const SLOT_A = 'slot_20300102_1200';
 const SLOT_B = 'slot_20300102_1230';
 const FOLLOW_UP_SLOT = 'slot_20300102_1215';
 const APPOINTMENT = 'appointment_001';
+// After APPOINTMENT's start, same Taipei day: when a no-show or arrival is timely.
+const VISIT_AT = '2030-01-02T04:30:00.000Z';
 
 async function wipe(): Promise<void> {
   for (const collection of Object.values(COLLECTIONS)) {
@@ -74,7 +76,8 @@ async function seed(): Promise<void> {
 
 const transition = (
   kind: AppointmentTransition,
-  key = `idem_${kind}`
+  key = `idem_${kind}`,
+  requestedAt = kind === 'arrive' || kind === 'no_show' ? VISIT_AT : NOW
 ): Promise<{ appointmentId: string; replayed: boolean }> =>
   repository.transition({
     appointmentId: APPOINTMENT,
@@ -87,7 +90,7 @@ const transition = (
       reasonCode: 'test_operator_action',
       policyVersion: null
     },
-    requestedAt: NOW,
+    requestedAt,
     idempotency: transitionAppointmentIdempotency({
       key,
       actorId: 'actor_front_desk_001',
@@ -241,6 +244,91 @@ describe('appointment transitions in a Firestore transaction', () => {
     expect((await appointmentState())?.['status']).toBe('no_show');
     expect((await slotState(SLOT_A))?.['reservationId']).toBeUndefined();
     expect((await patientGuardState()).exists).toBe(false);
+  });
+
+  it('refuses a no-show before the start and keeps the slot and guard held', async () => {
+    const before = {
+      appointment: await appointmentState(),
+      slot: await slotState(SLOT_A),
+      guard: (await patientGuardState()).data()
+    };
+    await expect(
+      transition('no_show', 'idem_early_no_show', NOW)
+    ).rejects.toMatchObject({ code: 'TRANSITION_NOT_ALLOWED' });
+    expect({
+      appointment: await appointmentState(),
+      slot: await slotState(SLOT_A),
+      guard: (await patientGuardState()).data()
+    }).toEqual(before);
+    for (const collection of [
+      COLLECTIONS.auditEvents,
+      COLLECTIONS.outboxJobs,
+      COLLECTIONS.idempotencyKeys
+    ]) {
+      expect((await db.collection(collection).get()).size).toBe(0);
+    }
+
+    // Same slot: another patient still meets the held reservation.
+    await db
+      .collection('patients')
+      .doc('patient_002')
+      .set({ patientId: 'patient_002' });
+    await expect(
+      repository.reserve({
+        appointmentId: 'appointment_contender',
+        slotId: SLOT_A,
+        patientId: 'patient_002',
+        bookingKind: 'initial',
+        itemId: 'service_snoring',
+        audit: {
+          actorId: 'actor_front_desk_001',
+          actorRole: 'test_front_desk',
+          correlationId: 'corr_contender_001',
+          source: 'api',
+          reasonCode: null,
+          policyVersion: null
+        },
+        requestedAt: WITHIN_HORIZON_AT,
+        idempotency: createAppointmentIdempotency({
+          key: 'idem_contender_001',
+          actorId: 'actor_front_desk_001',
+          patientId: 'patient_002',
+          slotId: SLOT_A,
+          bookingKind: 'initial',
+          itemId: 'service_snoring'
+        })
+      })
+    ).rejects.toMatchObject({ code: 'SLOT_UNAVAILABLE' });
+    expect((await slotState(SLOT_A))?.['reservationId']).toBe(APPOINTMENT);
+
+    // Same patient, other slot: the guard still counts the held appointment.
+    await repository.reserve({
+      appointmentId: 'appointment_other_slot',
+      slotId: SLOT_B,
+      patientId: 'patient_001',
+      bookingKind: 'initial',
+      itemId: 'service_snoring',
+      audit: {
+        actorId: 'actor_front_desk_001',
+        actorRole: 'test_front_desk',
+        correlationId: 'corr_other_slot_001',
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      },
+      requestedAt: WITHIN_HORIZON_AT,
+      idempotency: createAppointmentIdempotency({
+        key: 'idem_other_slot_001',
+        actorId: 'actor_front_desk_001',
+        patientId: 'patient_001',
+        slotId: SLOT_B,
+        bookingKind: 'initial',
+        itemId: 'service_snoring'
+      })
+    });
+    expect(
+      (await patientGuardState()).data()?.['activeAppointmentIds']
+    ).toEqual(expect.arrayContaining([APPOINTMENT, 'appointment_other_slot']));
   });
 
   it('lets the released slot be booked again', async () => {

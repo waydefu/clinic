@@ -728,7 +728,8 @@ describe('booking write path in a Firestore transaction', () => {
         reasonCode: 'test_visit_arrived',
         policyVersion: null
       },
-      requestedAt: '2026-07-21T09:30:00.000Z',
+      // An arrival is recorded on the visit's Taipei day (2030-01-02).
+      requestedAt: '2030-01-02T02:50:00.000Z',
       idempotency: transitionAppointmentIdempotency({
         key: 'idem_arrive_001',
         actorId: 'actor_front_desk_001',
@@ -804,7 +805,7 @@ describe('booking write path in a Firestore transaction', () => {
         reasonCode: 'test_visit_arrived',
         policyVersion: null
       },
-      requestedAt: '2026-07-21T09:30:00.000Z',
+      requestedAt: '2030-01-02T02:50:00.000Z',
       idempotency: transitionAppointmentIdempotency({
         key: 'idem_arrive_one_of_two',
         actorId: 'actor_front_desk_001',
