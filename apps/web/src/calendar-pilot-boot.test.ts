@@ -1,9 +1,15 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   firstAuthStateChanged,
   resolveBootUser
 } from '../public/modules/pilot-auth-state.js';
+import { CALENDAR_PILOT_AUTH_OUTCOME } from '../public/modules/pilot-google-totp-session.js';
+import {
+  bootCalendarPilot,
+  normalizeTotpCode,
+  signInErrorMessage
+} from './calendar-pilot-boot.js';
 
 function backendWith(overrides = {}) {
   return {
@@ -88,5 +94,167 @@ describe('resolveBootUser', () => {
     );
 
     expect(user).toBe(null);
+  });
+});
+
+// Synthetic storage and responses only; Firebase and the DOM are injected.
+function bootHarness(options: {
+  readonly render?: () => Promise<void>;
+  readonly signIn?: () => Promise<unknown>;
+  readonly values?: Record<string, string>;
+  readonly search?: string;
+}) {
+  const values: Record<string, string> = options.values ?? {
+    calPilotCsrf: 'synthetic_csrf',
+    calPilotRole: 'manager'
+  };
+  const storage = {
+    getItem: (key: string) => values[key] ?? null,
+    setItem: (key: string, value: string) => {
+      values[key] = value;
+    },
+    removeItem: (key: string) => {
+      delete values[key];
+    }
+  };
+  vi.stubGlobal('location', {
+    pathname: '/staff',
+    search: options.search ?? '?calendarPilot=1',
+    reload: vi.fn()
+  });
+  vi.stubGlobal('sessionStorage', storage);
+  vi.stubGlobal('window', new EventTarget());
+  vi.stubGlobal('document', {
+    documentElement: { classList: { add: vi.fn(), remove: vi.fn() } }
+  });
+  vi.stubGlobal(
+    'fetch',
+    vi.fn((url: string) =>
+      Promise.resolve({
+        ok: true,
+        json: () =>
+          Promise.resolve(
+            url.endsWith('/me')
+              ? { actorId: 'synthetic_actor', actorRole: 'manager' }
+              : {}
+          )
+      })
+    )
+  );
+  const ops = {
+    initializeAuth: () => ({ currentUser: { uid: 'synthetic_actor' } }),
+    mountRoot: vi.fn(),
+    setCsrfToken: vi.fn(),
+    registerReauthBridge: vi.fn(),
+    bootStatusView: vi.fn(),
+    showLogin: vi.fn(),
+    showLoadError: vi.fn(),
+    showLogoutLocked: vi.fn(),
+    renderApplication: vi.fn(options.render ?? (() => Promise.resolve())),
+    handoffToStaffWorkbench: vi.fn(() => Promise.resolve()),
+    awaitFirstAuthState: () => Promise.resolve(null),
+    completeGoogleSignIn: vi.fn(
+      options.signIn ??
+        (() =>
+          Promise.resolve({
+            outcome: CALENDAR_PILOT_AUTH_OUTCOME.NOT_AUTHENTICATED
+          }))
+    )
+  };
+  return { ops, storage, boot: () => bootCalendarPilot(ops) };
+}
+
+function httpError(status: number) {
+  return Object.assign(new Error('服務暫時無法使用，請稍後再試。'), {
+    status,
+    code: 'SERVICE_UNAVAILABLE'
+  });
+}
+
+describe('bootCalendarPilot load and sign-in failures', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  it.each([
+    ['a 503', httpError(503)],
+    [
+      'a network failure',
+      Object.assign(new Error('網路連線中斷'), { code: 'NETWORK_ERROR' })
+    ]
+  ])(
+    'keeps the verified session and shows a retry for %s (A7)',
+    async (_label, failure) => {
+      const run = bootHarness({ render: () => Promise.reject(failure) });
+      await run.boot();
+      expect(run.ops.showLoadError).toHaveBeenCalledOnce();
+      expect(run.ops.showLogin).not.toHaveBeenCalled();
+      expect(run.ops.completeGoogleSignIn).not.toHaveBeenCalled();
+      expect(run.storage.getItem('calPilotCsrf')).toBe('synthetic_csrf');
+    }
+  );
+
+  it('still sends a real 401 back to sign-in and clears the cached session', async () => {
+    const run = bootHarness({ render: () => Promise.reject(httpError(401)) });
+    await run.boot();
+    expect(run.ops.showLoadError).not.toHaveBeenCalled();
+    expect(run.storage.getItem('calPilotCsrf')).toBeNull();
+    expect(run.ops.completeGoogleSignIn).toHaveBeenCalledOnce();
+  });
+
+  it('offers a logout retry instead of a dead Google login while a logout is unfinished', async () => {
+    const run = bootHarness({ values: { calPilotOut: '1' } });
+    await run.boot();
+    expect(run.ops.mountRoot).toHaveBeenCalledOnce();
+    expect(run.ops.showLogoutLocked).toHaveBeenCalledOnce();
+    expect(run.ops.showLogin).not.toHaveBeenCalled();
+  });
+
+  it('leaves the workbench lock alone when the Calendar view was not asked for', async () => {
+    const run = bootHarness({ values: { calPilotOut: '1' }, search: '' });
+    await run.boot();
+    expect(run.ops.mountRoot).not.toHaveBeenCalled();
+    expect(run.ops.showLogoutLocked).not.toHaveBeenCalled();
+  });
+
+  it('never shows a raw Firebase message on the login card', async () => {
+    const run = bootHarness({
+      values: {},
+      signIn: () =>
+        Promise.reject(
+          Object.assign(
+            new Error('Firebase: Error (auth/invalid-verification-code).'),
+            { code: 'auth/invalid-verification-code' }
+          )
+        )
+    });
+    await run.boot();
+    const [message] = run.ops.showLogin.mock.calls[0] ?? [];
+    expect(message).toMatch(/驗證碼/);
+    expect(message).not.toMatch(/Firebase|auth\//);
+  });
+});
+
+describe('signInErrorMessage', () => {
+  it('keeps a Chinese pilot message and replaces anything else', () => {
+    expect(signInErrorMessage(new Error('登出未完成。'))).toBe('登出未完成。');
+    expect(signInErrorMessage(new TypeError('Failed to fetch'))).toMatch(
+      /^[^A-Za-z]*$/
+    );
+    expect(signInErrorMessage(undefined)).toMatch(/登入/);
+  });
+});
+
+describe('normalizeTotpCode', () => {
+  it.each([
+    ['123 456', '123456'],
+    [' 123456 ', '123456'],
+    ['12 34 56', '123456']
+  ])('accepts %j as the code an authenticator shows', (input, code) => {
+    expect(normalizeTotpCode(input)).toBe(code);
+  });
+
+  it.each(['12345', '1234567', '12a456', ''])('refuses %j', (input) => {
+    expect(normalizeTotpCode(input)).toBeUndefined();
   });
 });
