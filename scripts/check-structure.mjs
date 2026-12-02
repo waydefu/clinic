@@ -850,29 +850,80 @@ export async function readContainerDockerfiles(dir = 'containers') {
 // /runtime 正規化成 root 可寫、其他人唯讀，runtime stage 只能從那裡複製並以 node 執行。
 export const RUNTIME_PERMISSION_MODE = 'u=rwX,go=rX';
 const RUNTIME_NORMALIZER = `chmod -R ${RUNTIME_PERMISSION_MODE} /runtime`;
+// shortcut: 逐行字串比對而非完整解析 Dockerfile；指令不分大小寫、略過註解行，
+// /runtime 之後只能是行尾或續行符號。
+const RUNTIME_NORMALIZER_LINE = new RegExp(
+  `${RUNTIME_NORMALIZER}[ \\t]*(?:\\\\[ \\t]*)?$`,
+  'm'
+);
 const RUNTIME_COPY = 'COPY --from=build /runtime/ ./';
 
 export function reviewContainerPermissions(dockerfileTexts) {
   const errors = [];
-  for (const [path, text] of Object.entries(dockerfileTexts)) {
+  for (const [path, rawText] of Object.entries(dockerfileTexts)) {
+    const text = rawText
+      .split('\n')
+      .filter((line) => !/^\s*#/.test(line))
+      .join('\n');
     const stages = text
-      .split(/^(?=FROM\s)/m)
-      .filter((stage) => /^FROM\s/.test(stage));
+      .split(/^(?=FROM\s)/im)
+      .filter((stage) => /^FROM\s/i.test(stage));
     const runtime = stages.length > 1 ? stages.at(-1) : '';
     const build = stages.slice(0, -1).join('');
-    const normalizerAt = build.indexOf(RUNTIME_NORMALIZER);
+    const normalizerAt = RUNTIME_NORMALIZER_LINE.exec(build)?.index ?? -1;
     if (normalizerAt < 0 || normalizerAt < build.lastIndexOf(' deploy '))
       errors.push(
         `${path} build stage must run "${RUNTIME_NORMALIZER}" after its deploy step`
       );
-    const copies = runtime.match(/^(?:COPY|ADD)\s.*$/gm) ?? [];
-    if (copies.length !== 1 || copies[0].trim() !== RUNTIME_COPY)
+    const copies = [...runtime.matchAll(/^\s*(?:COPY|ADD)\s.*$/gim)].map(
+      ([line]) =>
+        line
+          .trim()
+          .replace(/^copy\b/i, 'COPY')
+          .replace(/\s+/g, ' ')
+    );
+    if (copies.length !== 1 || copies[0] !== RUNTIME_COPY)
       errors.push(
         `${path} runtime stage may only "${RUNTIME_COPY}" (no build-context modes, no runtime-user ownership)`
       );
-    if ((runtime.match(/^USER\s+\S+/gm) ?? []).at(-1) !== 'USER node')
+    if ([...runtime.matchAll(/^\s*USER\s+(\S+)/gim)].at(-1)?.[1] !== 'node')
       errors.push(`${path} runtime stage must end as USER node`);
   }
+  return errors;
+}
+
+// N2：Container source verification 的 matrix 必須正好建置 containers/ 下的每個映像；
+// 看起來像容器建置檔、但不叫 `<target>.Dockerfile` 的檔案（Containerfile、
+// *.dockerfile、裸 Dockerfile）直接報錯，不靜默略過。
+export function reviewContainerInventory({ fileNames, workflowText }) {
+  const errors = [];
+  const shipped = [];
+  for (const file of fileNames) {
+    const match = /^([a-z0-9-]+)\.Dockerfile$/.exec(file);
+    if (match) shipped.push(match[1]);
+    else if (/dockerfile|containerfile/i.test(file))
+      errors.push(`containers/${file} must be named <target>.Dockerfile`);
+  }
+  const matrix = /^\s+target:\s*\[([^\]]*)\]/m.exec(workflowText);
+  if (matrix === null)
+    return [
+      ...errors,
+      'verify-container-images.yml has no matrix target list to review'
+    ];
+  const built = matrix[1]
+    .split(',')
+    .map((target) => target.trim())
+    .filter(Boolean);
+  for (const target of shipped)
+    if (!built.includes(target))
+      errors.push(
+        `containers/${target}.Dockerfile is not built by the verify-container-images.yml matrix`
+      );
+  for (const target of built)
+    if (!shipped.includes(target))
+      errors.push(
+        `verify-container-images.yml matrix target ${target} has no containers/${target}.Dockerfile`
+      );
   return errors;
 }
 
@@ -887,7 +938,16 @@ if (isDirectInvocation && !requiredFilesMissing) {
     cursorInstallText: await readFile('.cursor/install.sh', 'utf8'),
     cursorEnvironmentText: await readFile('.cursor/environment.json', 'utf8')
   });
-  const containerPermissionErrors = reviewContainerPermissions(dockerfileTexts);
+  const containerPermissionErrors = [
+    ...reviewContainerPermissions(dockerfileTexts),
+    ...reviewContainerInventory({
+      fileNames: await readdir('containers'),
+      workflowText: await readFile(
+        '.github/workflows/verify-container-images.yml',
+        'utf8'
+      )
+    })
+  ];
 
   if (verifyOrderErrors.length > 0) {
     console.error('Invalid clean-clone verify prerequisites:');
@@ -906,12 +966,12 @@ if (isDirectInvocation && !requiredFilesMissing) {
   }
 
   if (containerPermissionErrors.length > 0) {
-    console.error('Container runtime permission check failed:');
+    console.error('Container image permission and inventory check failed:');
     for (const error of containerPermissionErrors) console.error(`- ${error}`);
     process.exitCode = 1;
   } else {
     console.log(
-      `Container runtime permission check passed (${Object.keys(dockerfileTexts).length} Dockerfiles).`
+      `Container image permission and inventory check passed (${Object.keys(dockerfileTexts).length} Dockerfiles).`
     );
   }
 }

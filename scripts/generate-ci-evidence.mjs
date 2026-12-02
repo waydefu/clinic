@@ -47,18 +47,20 @@ export const REQUIRED_JOBS = [
   ['gitleaks', 'CI_EVIDENCE_GITLEAKS_RESULT']
 ];
 
-// ci-7：容器建置由 `containers` job（可重用的 Container source verification）在 PR 上
-// 執行。PR 上它必須是 success，而且 scope 判定必須有回報：'true' 代表建置過、'false'
-// 代表沒動到容器輸入；拿不到判定就不算數。push／手動的 run 不呼叫它（main 由該
-// workflow 自己的 push 觸發獨立建置），只接受 skipped 或 success。事件不明時照 PR 嚴格判。
-const CONTAINER_WAIVED_EVENTS = ['push', 'workflow_dispatch'];
+// ci-7：容器建置由 `containers` job（可重用的 Container source verification）執行。
+// 它必須是 success，而且 scope 判定必須有回報：'true' 代表建置過、'false' 代表 PR
+// 沒動到容器輸入；拿不到判定就不算數。只有 push 的 run 不呼叫它（main 由該 workflow
+// 自己的 push 觸發獨立建置），此時只接受 skipped 或 success。手動觸發不豁免。
+const CONTAINER_WAIVED_EVENTS = ['push'];
 
 export function evaluateContainers(env) {
   const result = env.CI_EVIDENCE_CONTAINERS_RESULT || 'missing';
   const required = env.CI_EVIDENCE_CONTAINERS_REQUIRED || 'missing';
   const accepted = CONTAINER_WAIVED_EVENTS.includes(env.GITHUB_EVENT_NAME)
     ? result === 'skipped' || result === 'success'
-    : result === 'success' && (required === 'true' || required === 'false');
+    : result === 'success' &&
+      (required === 'true' ||
+        (required === 'false' && env.GITHUB_EVENT_NAME === 'pull_request'));
   return { result, required, accepted };
 }
 

@@ -1,15 +1,20 @@
 import { spawnSync } from 'node:child_process';
 import {
+  accessSync,
   chmodSync,
+  constants,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   rmSync,
   statSync,
   writeFileSync
 } from 'node:fs';
+import { readdir } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { parse } from 'yaml';
 import {
   NODE_IMAGE_TAG,
   REJECTED_OLD_PATCH,
@@ -24,6 +29,7 @@ import {
   findMissingPaths,
   readContainerDockerfiles,
   requiredPaths,
+  reviewContainerInventory,
   reviewContainerPermissions,
   reviewVerifyOrdering
 } from './check-structure.mjs';
@@ -248,6 +254,25 @@ describe('container runtime file permissions', () => {
     ).toEqual([]);
   });
 
+  // Dockerfile 指令不分大小寫；正規化後面接續行（`\`）也照樣成立。
+  it('accepts lowercase instructions and a continued normaliser line', () => {
+    expect(
+      reviewContainerPermissions({
+        'x.Dockerfile': [
+          'from node:x as build',
+          'run corepack pnpm --filter @beauessence/api deploy --prod --legacy /runtime \\',
+          ` && chmod -R ${RUNTIME_PERMISSION_MODE} /runtime \\`,
+          ' && true',
+          '',
+          'from node:x',
+          'copy --from=build /runtime/ ./',
+          'user node',
+          ''
+        ].join('\n')
+      })
+    ).toEqual([]);
+  });
+
   it.each([
     [
       'no normaliser',
@@ -285,7 +310,35 @@ describe('container runtime file permissions', () => {
       dockerfile(build, [...runtime.slice(0, 2), 'USER root'])
     ],
     ['no runtime user', dockerfile(build, runtime.slice(0, 2))],
-    ['single stage', runtime.join('\n')]
+    ['single stage', runtime.join('\n')],
+    // S3：註解掉的指令、只正規化子目錄、小寫指令都不能騙過字串檢查。
+    [
+      'a commented-out normaliser',
+      dockerfile(
+        [
+          'FROM node:x AS build',
+          'RUN corepack pnpm --filter @beauessence/api deploy --prod --legacy /runtime',
+          `# RUN chmod -R ${RUNTIME_PERMISSION_MODE} /runtime`
+        ].join('\n'),
+        runtime
+      )
+    ],
+    [
+      'a normaliser limited to a subdirectory',
+      dockerfile(build.replace(/\/runtime$/, '/runtime/dist'), runtime)
+    ],
+    [
+      'a lowercase context copy',
+      dockerfile(build, [
+        ...runtime.slice(0, 2),
+        'copy apps/api/config ./config',
+        'USER node'
+      ])
+    ],
+    [
+      'a lowercase root user after USER node',
+      dockerfile(build, [...runtime, 'user root'])
+    ]
   ])('rejects %s', (_label, text) => {
     expect(
       reviewContainerPermissions({ 'x.Dockerfile': text }).length
@@ -316,4 +369,158 @@ describe('container runtime file permissions', () => {
       }
     }
   );
+});
+
+// S3：F-1201-01 唯一能實際執行的證據在 CI——先把 checkout 收緊成 umask 0077 的權限再
+// 建置，然後以映像預設的 node 使用者走遍 /app。
+const containerWorkflow = () =>
+  parse(readFileSync('.github/workflows/verify-container-images.yml', 'utf8'));
+const probeScript = () => {
+  const run =
+    containerWorkflow().jobs.images.steps.find((step) =>
+      step.run?.includes("<<'JS'")
+    )?.run ?? '';
+  return /<<'JS'\n([\s\S]*?)\nJS\n/u.exec(run)?.[1] ?? '';
+};
+const runProbe = (root) =>
+  spawnSync(process.execPath, ['-', root], {
+    input: probeScript(),
+    encoding: 'utf8'
+  });
+
+describe('container runtime permission probe in CI', () => {
+  it('builds from a go-rwx checkout and probes as the image user', () => {
+    const steps = containerWorkflow().jobs.images.steps;
+    const index = (predicate) => steps.findIndex(predicate);
+    const checkout = index((step) =>
+      step.uses?.startsWith('actions/checkout@')
+    );
+    const tighten = index((step) =>
+      /^chmod -R go-rwx \.$/m.test(step.run ?? '')
+    );
+    const build = index((step) => step.run?.includes('docker build'));
+    const probe = index((step) => step.run?.includes("<<'JS'"));
+    expect(checkout).toBeGreaterThanOrEqual(0);
+    expect(tighten).toBeGreaterThan(checkout);
+    expect(build).toBeGreaterThan(tighten);
+    expect(probe).toBeGreaterThan(build);
+    const probeRun = steps[probe].run;
+    expect(probeRun).toContain(
+      'docker run --rm -i --network none --entrypoint node "clinic-${TARGET}:ci" - /app'
+    );
+    expect(probeRun).not.toMatch(/--user|-u\s/u);
+  });
+
+  it('fails closed when the tree cannot be walked', () => {
+    const result = runProbe(join(tmpdir(), 'structure-probe-missing-tree'));
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain('ENOENT');
+  });
+
+  it('rejects an entry the probing user can write', () => {
+    const dir = scratch('structure-probe-writable-');
+    try {
+      writeFileSync(join(dir, 'package.json'), '{}\n');
+      chmodSync(join(dir, 'package.json'), 0o644);
+      const result = runProbe(dir);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`${join(dir, 'package.json')}: writable`);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  // root（含 PRoot 的假 root）不受權限位元限制，這一段只在非 root 的環境（CI runner）
+  // 才有意義；偵測到不受限制就跳過，不假裝通過。
+  it.skipIf(process.platform === 'win32')(
+    'accepts a read-only tree and rejects unreadable entries',
+    (context) => {
+      const dir = scratch('structure-probe-modes-');
+      const chmodAll = (mode) => {
+        for (const path of ['pkg/package.json', 'pkg/secret.json', 'pkg', '.'])
+          chmodSync(join(dir, path), mode);
+      };
+      try {
+        mkdirSync(join(dir, 'pkg'));
+        writeFileSync(join(dir, 'pkg', 'package.json'), '{}\n');
+        writeFileSync(join(dir, 'pkg', 'secret.json'), '{}\n');
+        chmodSync(join(dir, 'pkg', 'secret.json'), 0o444);
+        let enforced = true;
+        try {
+          accessSync(join(dir, 'pkg', 'secret.json'), constants.W_OK);
+          enforced = false;
+        } catch {
+          /* permission bits are enforced for this user */
+        }
+        if (!enforced) context.skip();
+        chmodSync(join(dir, 'pkg', 'package.json'), 0o444);
+        chmodSync(join(dir, 'pkg'), 0o555);
+        chmodSync(dir, 0o555);
+        expect(runProbe(dir).status).toBe(0);
+        chmodSync(dir, 0o755);
+        chmodSync(join(dir, 'pkg'), 0o755);
+        chmodSync(join(dir, 'pkg', 'secret.json'), 0o000);
+        chmodSync(join(dir, 'pkg'), 0o555);
+        chmodSync(dir, 0o555);
+        const unreadable = runProbe(dir);
+        expect(unreadable.status).toBe(1);
+        expect(unreadable.stderr).toContain('secret.json: not readable');
+      } finally {
+        chmodAll(0o755);
+        rmSync(dir, { recursive: true, force: true });
+      }
+    }
+  );
+});
+
+// N2：matrix 必須正好建置 containers/ 下的每個映像；容器建置檔的命名不合
+// `<target>.Dockerfile` 時報錯，不靜默略過。
+describe('container image inventory', () => {
+  const matrix = (targets) => `      matrix:\n        target: [${targets}]\n`;
+
+  it('builds exactly the shipped Dockerfiles in the container workflow matrix', async () => {
+    expect(
+      reviewContainerInventory({
+        fileNames: await readdir('containers'),
+        workflowText: readFileSync(
+          '.github/workflows/verify-container-images.yml',
+          'utf8'
+        )
+      })
+    ).toEqual([]);
+  });
+
+  it('ignores the Cloud Build configs next to the Dockerfiles', () => {
+    expect(
+      reviewContainerInventory({
+        fileNames: ['api.Dockerfile', 'internal-test.cloudbuild.yaml'],
+        workflowText: matrix('api')
+      })
+    ).toEqual([]);
+  });
+
+  it.each([
+    [
+      'a Dockerfile missing from the matrix',
+      ['api.Dockerfile', 'cron.Dockerfile'],
+      matrix('api')
+    ],
+    [
+      'a matrix target without a Dockerfile',
+      ['api.Dockerfile'],
+      matrix('api, cron')
+    ],
+    [
+      'a lowercase .dockerfile',
+      ['api.Dockerfile', 'cron.dockerfile'],
+      matrix('api')
+    ],
+    ['a Containerfile', ['api.Dockerfile', 'Containerfile'], matrix('api')],
+    ['a bare Dockerfile', ['api.Dockerfile', 'Dockerfile'], matrix('api')],
+    ['a workflow without a target matrix', ['api.Dockerfile'], 'jobs: {}\n']
+  ])('rejects %s', (_label, fileNames, workflowText) => {
+    expect(
+      reviewContainerInventory({ fileNames, workflowText }).length
+    ).toBeGreaterThan(0);
+  });
 });

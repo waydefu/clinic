@@ -348,10 +348,11 @@ jobs:
         run: gitleaks detect --source . --verbose --redact --config gitleaks.toml --exit-code 1
 
   # ci-7：容器建置（Container source verification）進合併閘門，理由與 sast 相同：
-  # `needs` 不跨 workflow。只在 PR 呼叫；沒動到容器輸入的 PR 由被呼叫端的 scope job
-  # 判定後不建置。push 到 main 由該 workflow 自己的 push 觸發建置，這裡不重複。
+  # `needs` 不跨 workflow。PR 與手動觸發都呼叫；沒動到容器輸入的 PR 由被呼叫端的
+  # scope job 判定後不建置。只有 push 到 main 不呼叫——該 workflow 自己的 push 觸發
+  # 會建置同一個 SHA，這裡不重複。
   containers:
-    if: ${{ github.event_name == 'pull_request' }}
+    if: ${{ github.event_name != 'push' }}
     uses: ./.github/workflows/verify-container-images.yml
 
   evidence:
