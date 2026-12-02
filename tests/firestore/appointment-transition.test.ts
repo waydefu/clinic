@@ -1031,6 +1031,33 @@ describe('current follow-up lineage and decision replay', () => {
       ]
     ).toBe('required');
   });
+  it('refuses an older visit while the newer source row still exists', async () => {
+    await decide(APPOINTMENT, 'required', 'newer_decision');
+    const stateRef = db.collection(COLLECTIONS.followUpState).doc(patientId);
+    const before = (await stateRef.get()).data();
+    expect(before).toMatchObject({ sourceAppointmentId: APPOINTMENT });
+    expect(before?.['activeFollowUpAppointmentId']).toBeUndefined();
+
+    await expect(
+      decide(prior, 'not_required', 'older_round')
+    ).rejects.toMatchObject({ code: 'FOLLOW_UP_NOT_DECIDABLE' });
+    expect((await stateRef.get()).data()).toEqual(before);
+  });
+  it('deliberately lets an older visit decide once the newer source row was deleted', async () => {
+    await decide(APPOINTMENT, 'required', 'newer_decision');
+    await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).delete();
+
+    // With no row to date the deleted source, the older round may decide and
+    // becomes the new source (booking.repository.ts recordFollowUp).
+    await expect(
+      decide(prior, 'not_required', 'older_after_delete')
+    ).resolves.toMatchObject({ decision: 'not_required', replayed: false });
+    expect(
+      (
+        await db.collection(COLLECTIONS.followUpState).doc(patientId).get()
+      ).data()
+    ).toMatchObject({ required: false, sourceAppointmentId: prior });
+  });
   it('lets a later visit decide after the current source visit was deleted', async () => {
     await decide(prior, 'not_required', 'prior_decision');
     // An administrator deletes the source row; the state still names it.

@@ -1450,7 +1450,9 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
           // scheduled appointment from another round cannot be displaced.
           // A deleted source row is not a later round (as in
           // followUpSourceOwnerCompatible): refusing it locked the patient
-          // out of every new decision.
+          // out of every new decision. Deliberate trade-off: with no row to
+          // date, any visit of this patient (even an older round) may decide
+          // and becomes the new source.
           if (
             otherActive ||
             appointment.startsAt === undefined ||
