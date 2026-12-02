@@ -111,7 +111,12 @@
       <span class="environment-badge"
         ><span aria-hidden="true"></span>LOCAL TEST ONLY</span
       >
-      <div id="patient-announcement" aria-live="polite"></div>
+      <div id="patient-announcement" aria-live="polite">
+        <div>
+          <strong>線上預約測試中</strong
+          ><span>目前為測試版本，輸入的資料只會留在您這台裝置的瀏覽器。</span>
+        </div>
+      </div>
       <span id="patient-preview-warning" class="patient-data-boundary"
         >合成測試預覽｜勿填真實患者或健康資料；測試資料只存本機瀏覽器。</span
       >
@@ -187,7 +192,9 @@
             <h1 id="patient-title">線上門診預約</h1>
             <!-- 2026-11-16：手機不顯示資訊卡，卡住的人要捲到頁尾才找得到電話；
                  這行只在手機顯示，純文字不是連結（2026-10-20 決定）。 -->
-            <p class="booking-hero-phone">需要協助請來電 02-2577-1314</p>
+            <p class="booking-hero-phone">
+              需要協助請來電 <span class="nowrap">02-2577-1314</span>
+            </p>
             <!-- 診所資訊卡：門診時間、地址、電話與健保特約標章，放在標題下方。它在
                  標題帶（#patient-hero）裡，所以只在第一步出現——patient-app.js 在第二、
                  三步與結果頁會把整個標題帶設成 hidden（display:none），卡片跟著離開
@@ -248,7 +255,7 @@
               role="status"
               aria-live="polite"
             >
-              正在載入可預約時段，請稍候。需要協助請來電 02-2577-1314。
+              正在準備預約流程。
             </p>
 
             <ol class="booking-stepper" aria-label="預約步驟">
@@ -299,7 +306,8 @@
                   id="follow-up-choice-status"
                   class="field-hint booking-type-hint"
                 >
-                  讀取回診狀態中
+                  正在載入可預約時段，需要協助請來電
+                  <span class="nowrap">02-2577-1314</span>。
                 </p>
 
                 <div class="booking-panel-heading booking-panel-heading-spaced">
@@ -395,6 +403,9 @@
                     id="booking-confirmation-summary"
                     class="booking-context"
                   ></p>
+                  <p id="patient-test-note" class="field-hint">
+                    測試版本：請勿填真實患者或健康資料。
+                  </p>
                 </div>
               </div>
               <!-- novalidate：驗證由 patient-app.js 一次攤開全部錯誤並聚焦第一欄，

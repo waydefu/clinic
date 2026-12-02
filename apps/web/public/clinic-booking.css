@@ -93,7 +93,9 @@
  * 底色維持畫布色，axe 與 theme.spec 量到的對比不受影響。
  * ------------------------------------------------------------------ */
 html {
-  scroll-padding-top: calc(var(--patient-header-height) + var(--space-xs));
+  scroll-padding-top: calc(
+    var(--patient-header-actual, var(--patient-header-height)) + var(--space-xs)
+  );
 }
 
 .patient-body {
@@ -133,7 +135,7 @@ html {
   align-items: center;
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-xs);
+  gap: var(--space-3xs) var(--space-xs);
   justify-content: center;
   padding: var(--space-2xs) var(--space-sm);
 }
@@ -158,16 +160,14 @@ html {
  * 4. 頁首：半透明白到淡綠的漸層加背景模糊（官網同款）
  * ------------------------------------------------------------------ */
 .patient-header {
-  background: var(--surface);
+  /* 不透明：WebKit 的 backdrop blur 在黏頂時不可靠，半透明會透出底下文字。 */
   background: linear-gradient(
     100deg,
-    color-mix(in srgb, var(--surface) 82%, transparent),
-    color-mix(in srgb, var(--surface-tint-strong) 66%, transparent)
+    var(--surface),
+    color-mix(in srgb, var(--surface-tint-strong) 66%, var(--surface))
   );
   border-bottom: 0;
   box-shadow: var(--elevation-2);
-  -webkit-backdrop-filter: blur(1rem) saturate(1.4);
-  backdrop-filter: blur(1rem) saturate(1.4);
   position: sticky;
   top: 0;
 }
@@ -385,8 +385,27 @@ html {
  * ------------------------------------------------------------------ */
 /* 日期、時間各自綁成不換行的一段；重試鈕在窄訊息列不被擠成直排（重／試兩行）。 */
 .nowrap,
-.patient-body .inline-retry {
+.patient-body .button,
+.patient-body a[href^='tel:'],
+#booking-complete-eyebrow {
   white-space: nowrap;
+}
+
+/* 手機：成功頁與確認框的按鈕改單欄全寬，標籤不縮不拆字。 */
+@media (max-width: 48rem) {
+  .booking-complete .actions {
+    flex-direction: column;
+  }
+
+  .booking-complete .actions .button {
+    flex: none;
+  }
+}
+
+@media (max-width: 30rem) {
+  .confirm-dialog-actions {
+    flex-direction: column;
+  }
 }
 
 /* 取消是不可逆動作：外框加危險色字；與改期的間距由卡片的 gap 加按鈕 margin 共 16px。 */
@@ -397,7 +416,10 @@ html {
 
 /* 狀態訊息停在頁首下方，而不是被頁首壓住。 */
 #patient-status.status-message {
-  top: calc(var(--patient-header-height) + var(--space-2xs));
+  top: calc(
+    var(--patient-header-actual, var(--patient-header-height)) +
+      var(--space-2xs)
+  );
 }
 
 .booking-stepper {
@@ -689,8 +711,6 @@ html {
   }
 
   .patient-header {
-    -webkit-backdrop-filter: none;
-    backdrop-filter: none;
     background: Canvas;
     border-bottom: 1px solid CanvasText;
     box-shadow: none;

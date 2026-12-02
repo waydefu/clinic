@@ -129,7 +129,9 @@ test.describe('預約後備文案不閃現', () => {
     await expect(page.locator('#patient-status')).toContainText(
       '無法載入診所預約資料'
     );
-    await expect(page.locator('#patient-status')).toContainText('02-2577-1314');
+    await expect(
+      page.locator('#patient-status a[href="tel:+886225771314"]')
+    ).toBeVisible();
     await expect(page.locator('#booking-fallback')).toBeHidden();
     expect(await page.locator('body').innerText()).not.toContain('JavaScript');
   });
