@@ -121,8 +121,27 @@ function requiredText(environment, name) {
   return value.trim();
 }
 
+// Mirrors hasCalendarPilotWorkerLease in packages/contracts (parity-tested);
+// the contracts package is not resolvable from scripts at runtime.
+export function hasCalendarPilotWorkerLease(configuration) {
+  return (
+    configuration['workerLeaseOwner'] != null ||
+    configuration['workerLeaseExpiresAt'] != null
+  );
+}
+
 export function planC1CalendarSyncRenewal(environment, now = new Date()) {
   const plan = planC1CalendarSyncBootstrap(environment, now);
+  // Date.parse keeps milliseconds only, so finer digits would slip past the ceiling.
+  if (/\.\d{4,}/u.test(plan.configuration.expiresAt))
+    throw new Error(
+      'C1_CALENDAR_SYNC_EXPIRES_AT allows at most millisecond precision.'
+    );
+  const expectedVersion = environment['C1_CALENDAR_SYNC_EXPECTED_VERSION'];
+  if (typeof expectedVersion !== 'string' || !/^\d+$/u.test(expectedVersion))
+    throw new Error(
+      'C1_CALENDAR_SYNC_EXPECTED_VERSION must be the version read before renewal.'
+    );
   if (
     Date.parse(plan.configuration.expiresAt) >
     Date.parse(C1_CALENDAR_SYNC_MAX_EXPIRES_AT)
@@ -133,16 +152,14 @@ export function planC1CalendarSyncRenewal(environment, now = new Date()) {
   return {
     sourceSha: plan.sourceSha,
     expiresAt: plan.configuration.expiresAt,
+    expectedVersion: Number(expectedVersion),
+    restoreSwitches: environment['C1_CALENDAR_SYNC_RESTORE_SWITCHES'] === 'YES',
     operator: requiredText(environment, 'C1_CALENDAR_SYNC_OPERATOR'),
     reason: requiredText(environment, 'C1_CALENDAR_SYNC_RENEW_REASON')
   };
 }
 
-export function assertC1CalendarSyncRenewable(
-  configuration,
-  source,
-  requestedExpiresAt
-) {
+export function assertC1CalendarSyncRenewable(configuration, source, plan) {
   if (!configuration.exists || !source.exists)
     throw new Error('C1 Calendar sync renewal requires existing state.');
   const config = configuration.data();
@@ -153,25 +170,33 @@ export function assertC1CalendarSyncRenewable(
     sourceData['synthetic'] !== true
   )
     throw new Error('C1 Calendar sync renewal refuses non-C1 state.');
-  if (config['workerLeaseOwner'] != null)
+  if (hasCalendarPilotWorkerLease(config))
     throw new Error('C1 Calendar sync renewal refuses a held worker lease.');
   const expiresAt = config['expiresAt'];
   if (typeof expiresAt !== 'string' || !isUtcIsoTimestamp(expiresAt))
     throw new Error(
       'C1 Calendar sync renewal requires a valid current expiry.'
     );
-  if (Date.parse(requestedExpiresAt) <= Date.parse(expiresAt))
+  if (Date.parse(plan.expiresAt) <= Date.parse(expiresAt))
     throw new Error('C1 Calendar sync renewal must move expiry later.');
-  if (typeof config['version'] !== 'number')
-    throw new Error('C1 Calendar sync renewal requires a numeric version.');
+  if (config['version'] !== plan.expectedVersion)
+    throw new Error(
+      'C1 Calendar sync renewal refuses a version other than C1_CALENDAR_SYNC_EXPECTED_VERSION.'
+    );
   return {
     previousExpiresAt: expiresAt,
     version: config['version'],
     previousHealth: config['health'] ?? null,
-    // The worker's first run after expiry sets health 'expired' and turns both
-    // switches off; a manual kill switch also leaves disabledAt and stays off.
+    previousInboundEnabled: config['inboundEnabled'] ?? null,
+    previousOutboundEnabled: config['outboundEnabled'] ?? null,
+    // The worker's expiry branch writes this same state whatever the switches
+    // were, so a manual stop is indistinguishable; reopen only with consent.
     restoreSwitches:
-      config['health'] === 'expired' && config['disabledAt'] == null
+      plan.restoreSwitches &&
+      config['health'] === 'expired' &&
+      config['inboundEnabled'] === false &&
+      config['outboundEnabled'] === false &&
+      config['disabledAt'] == null
   };
 }
 
@@ -222,7 +247,7 @@ export async function renewC1CalendarSync(
     const renewable = assertC1CalendarSyncRenewable(
       configuration,
       source,
-      plan.expiresAt
+      plan
     );
     // Expiry only: version is the source-generation fence (candidates, outbox).
     transaction.update(configurationRef, {
@@ -239,6 +264,8 @@ export async function renewC1CalendarSync(
       previousExpiresAt: renewable.previousExpiresAt,
       expiresAt: plan.expiresAt,
       previousHealth: renewable.previousHealth,
+      previousInboundEnabled: renewable.previousInboundEnabled,
+      previousOutboundEnabled: renewable.previousOutboundEnabled,
       switchesRestored: renewable.restoreSwitches,
       operator: plan.operator,
       reason: plan.reason

@@ -29,7 +29,7 @@ export const GO_LIVE_DEFERRED_ITEMS = Object.freeze([
   'clinic main-website takeover',
   'production Calendar D-009/D-016',
   'real patient data',
-  'live Hosting',
+  'production live Hosting (not the fixed C1 host)',
   'terraform apply to production'
 ]);
 

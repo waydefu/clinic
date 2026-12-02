@@ -49,7 +49,8 @@ export function assertInternalTestSmokeTarget(input) {
       'internal-test smoke refuses beauessence-clinic-staging; earlier synthetic-review packets are not reusable.'
     );
   }
-  if (hostname === ISOLATED_C1_FIREBASE_AUTH_DOMAIN) return url;
+  if (hostname === ISOLATED_C1_FIREBASE_AUTH_DOMAIN && url.port === '')
+    return url;
   if (!ISOLATED_PREVIEW_HOST.test(hostname)) {
     throw new Error(
       `internal-test smoke requires an isolated preview host \`{project}--{channel}.web.app\` or the fixed C1 host ${ISOLATED_C1_FIREBASE_AUTH_DOMAIN}, not another live channel.`

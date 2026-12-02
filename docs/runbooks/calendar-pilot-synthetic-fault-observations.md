@@ -13,7 +13,7 @@
 
 `calendar_pilot_configuration/active` 的 `expiresAt` 過期後，所有日曆寫入路由（含 preflight／activate）都回 503，且 bootstrap 預設模式拒絕覆寫既有文件。續期須有負責人核准，且只能在已獲授權的 C1 視窗內進行。
 
-`--renew-expired` 的行為、指令、讀回與回復見 [C1 日曆設定續期手冊](c1-calendar-config-renewal.md)：到期前後都可續期、不改 `version`、上限 2026-12-31，到期後被 worker 關掉的開關會在同一筆交易打開。
+`--renew-expired` 的行為、指令、讀回與回復見 [C1 日曆設定續期手冊](c1-calendar-config-renewal.md)：到期前後都可續期、不改 `version`、上限 2026-12-31；開關預設不動，要打開須負責人另外核准並帶 `C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES`。
 
 ## 觀察與停止條件
 

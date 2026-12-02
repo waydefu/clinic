@@ -53,6 +53,7 @@ describe('assertInternalTestSmokeTarget', () => {
     for (const other of [
       'https://beauessence-clinic-stg-c1a02.web.app/',
       'https://beauessence-clinic-stg-c1a01.firebaseapp.com/',
+      'https://beauessence-clinic-stg-c1a01.web.app:8443/',
       'https://x.beauessence-clinic-stg-c1a01.web.app/',
       'https://beauessence-clinic-stg-c1a01.web.app.example.com/'
     ])

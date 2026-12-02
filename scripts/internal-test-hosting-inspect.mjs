@@ -98,9 +98,11 @@ export function assembleInternalTestHostingEvidence(
     projectId === ISOLATED_C1_PROJECT_ID
       ? live.find((channel) => {
           try {
+            const url = new URL(urlOf(channel));
             return (
-              new URL(urlOf(channel)).hostname ===
-              ISOLATED_C1_FIREBASE_AUTH_DOMAIN
+              url.origin === `https://${ISOLATED_C1_FIREBASE_AUTH_DOMAIN}` &&
+              url.username === '' &&
+              url.password === ''
             );
           } catch {
             return false;

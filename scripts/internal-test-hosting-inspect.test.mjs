@@ -94,6 +94,18 @@ describe('evaluateInternalTestHosting', () => {
       'a project claiming the C1 host',
       'beauessence-clinic-stg-c1a02',
       `https://${isolated}.web.app`
+    ],
+    ['the C1 host over http', isolated, `http://${isolated}.web.app`],
+    ['the C1 host on another port', isolated, `https://${isolated}.web.app:9`],
+    [
+      'the C1 host with credentials and a port',
+      isolated,
+      `https://evil@${isolated}.web.app:9`
+    ],
+    [
+      'the C1 host with credentials',
+      isolated,
+      `https://evil@${isolated}.web.app`
     ]
   ])('fails closed when live-only Hosting is %s', (_name, projectId, url) => {
     const evidence = assembleInternalTestHostingEvidence(
