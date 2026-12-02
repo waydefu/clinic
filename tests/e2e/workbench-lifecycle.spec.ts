@@ -1036,10 +1036,18 @@ test.describe('C1 線上登出', () => {
         return;
       }
       if (!url.pathname.startsWith('/v1/')) {
-        const response = await route.fetch({
-          url: `${LOCAL}${url.pathname}${url.search}`
-        });
-        await route.fulfill({ response });
+        try {
+          const response = await route.fetch({
+            url: `${LOCAL}${url.pathname}${url.search}`
+          });
+          await route.fulfill({ response });
+        } catch (error) {
+          // 登出會重新載入頁面：還在路上的靜態檔請求被瀏覽器取消後，fulfill
+          // 會丟 "disposed"、fetch 可能丟 ECONNRESET。請求已不存在，沒有東西
+          // 可回；其他錯誤照常丟出，不遮掉真正的失敗。
+          if (!/disposed|ECONNRESET|has been closed/.test(String(error)))
+            throw error;
+        }
         return;
       }
       const method = route.request().method();
