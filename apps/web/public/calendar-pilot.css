@@ -360,6 +360,7 @@
 }
 .cp-source {
   flex: 0 0 6.5em;
+  max-width: 100%;
   color: var(--ink-muted);
 }
 .cp-value {
@@ -504,8 +505,13 @@
   .cp-metric strong {
     font-size: var(--text-micro);
   }
+  /* 單欄：12 欄的 11 個間距在放大文字時會比容器寬，撐出橫捲。 */
+  .cp-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cp-card,
   .cp-two {
-    grid-column: span 12;
+    grid-column: 1 / -1;
   }
   .cp-form {
     grid-template-columns: minmax(0, 1fr);
