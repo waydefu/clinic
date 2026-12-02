@@ -80,15 +80,15 @@ describe('calendar review per-field comparison', () => {
     expect(rows[0]?.same).toBe(true);
     expect(rows[1]).toEqual({
       field: '內容',
-      clinic: ['A17 回診 止鼾'],
-      google: ['A17 初診 止鼾'],
+      clinic: 'A17 回診 止鼾',
+      google: 'A17 初診 止鼾',
       same: false
     });
   });
 
   it('says plainly when one side has nothing to compare', () => {
     expect(compareRows({ ...base, kind: 'create_block' })[0]).toMatchObject({
-      clinic: ['診所沒有這筆'],
+      clinic: '診所沒有這筆',
       same: false
     });
     expect(
@@ -105,7 +105,7 @@ describe('calendar review per-field comparison', () => {
       })[0]
     ).toMatchObject({
       clinic: ['9/9（週一）', '10:00–10:30'],
-      google: ['Google 日曆上已刪除']
+      google: 'Google 日曆上已刪除'
     });
     expect(
       compareRows({
@@ -114,7 +114,7 @@ describe('calendar review per-field comparison', () => {
         startsAt: null,
         endsAt: null
       })[0]?.google
-    ).toEqual(['時間無法判讀']);
+    ).toBe('時間無法判讀');
   });
 });
 
@@ -139,7 +139,7 @@ describe('calendar review sync metrics', () => {
     );
     expect(metrics['上次同步']).toEqual(['9/4（週三）', '09:00']);
     expect(metrics['下次同步']).toEqual(['9/4（週三）', '09:05']);
-    expect(metrics['待審']).toEqual(['6']);
+    expect(metrics['待審']).toBe('6');
   });
 
   it('says when nothing has synced or been scheduled yet', () => {
@@ -149,8 +149,8 @@ describe('calendar review sync metrics', () => {
         '待命'
       )
     );
-    expect(metrics['上次同步']).toEqual(['尚未同步']);
-    expect(metrics['下次同步']).toEqual(['尚未排定']);
+    expect(metrics['上次同步']).toBe('尚未同步');
+    expect(metrics['下次同步']).toBe('尚未排定');
   });
 });
 

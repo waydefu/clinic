@@ -75,21 +75,22 @@ function timed(item) {
 /**
  * 逐欄比對：每列一個欄位，診所與 Google 的值各標來源；兩邊相同時只列一次。
  * 時間一定列出；內容（標題）只在兩邊不同時列出，相同時卡片標題已經寫了。
+ * 值是時間片段陣列，或一般文字（一般文字可以照常換行）。
  */
 export function compareRows(candidate) {
-  const clinic = timed(candidate.before) ?? ['診所沒有這筆'];
-  const google = timed(candidate) ?? [
-    candidate.kind === 'cancel_appointment' ||
+  const clinic = timed(candidate.before) ?? '診所沒有這筆';
+  const google =
+    timed(candidate) ??
+    (candidate.kind === 'cancel_appointment' ||
     candidate.kind === 'release_block'
       ? 'Google 日曆上已刪除'
-      : '時間無法判讀'
-  ];
+      : '時間無法判讀');
   const rows = [
     {
       field: '時間（台北）',
       clinic,
       google,
-      same: clinic.join('') === google.join('')
+      same: [clinic].flat().join('') === [google].flat().join('')
     }
   ];
   if (
@@ -98,8 +99,8 @@ export function compareRows(candidate) {
   )
     rows.push({
       field: '內容',
-      clinic: [candidate.before.displayLabel],
-      google: [candidate.displayLabel],
+      clinic: candidate.before.displayLabel,
+      google: candidate.displayLabel,
       same: false
     });
   return rows;
@@ -112,9 +113,11 @@ function textNode(tag, className, text) {
   return node;
 }
 
-/** 每段日期或時間一個不斷行的 span。 */
-export function whenSpans(pieces) {
-  return pieces.map((piece) => textNode('span', 'cp-when', piece));
+/** 每段日期或時間一個不斷行的 span；一般文字原樣，放大字級時仍可換行。 */
+export function whenSpans(value) {
+  return Array.isArray(value)
+    ? value.map((piece) => textNode('span', 'cp-when', piece))
+    : [value];
 }
 
 /** 把 compareRows 畫進 <dl>：不同的欄位有「兩邊不同」字樣，不只靠顏色。 */
@@ -135,11 +138,11 @@ export function renderComparison(list, rows) {
           [CLINIC_SOURCE, row.clinic],
           [GOOGLE_SOURCE, row.google]
         ];
-    for (const [source, pieces] of sides) {
+    for (const [source, text] of sides) {
       const detail = document.createElement('dd');
       const value = document.createElement('span');
       value.className = 'cp-value';
-      value.append(...whenSpans(pieces));
+      value.append(...whenSpans(text));
       detail.append(textNode('span', 'cp-source', source), ' ', value);
       group.append(detail);
     }
@@ -147,23 +150,23 @@ export function renderComparison(list, rows) {
   }
 }
 
-/** 同步指標：API 回的上次與下次同步時間也要看得到（台北時間）。值是片段陣列。 */
+/** 同步指標：API 回的上次與下次同步時間也要看得到（台北時間）。 */
 export function syncMetrics(sync, healthLabel) {
   return [
-    ['同步狀態', [healthLabel]],
-    ['待審', [String(sync.pendingCandidateCount)]],
-    ['衝突', [String(sync.conflictCount)]],
+    ['同步狀態', healthLabel],
+    ['待審', String(sync.pendingCandidateCount)],
+    ['衝突', String(sync.conflictCount)],
     [
       '上次同步',
       sync.lastSuccessfulSyncAt
         ? timeParts(sync.lastSuccessfulSyncAt)
-        : ['尚未同步']
+        : '尚未同步'
     ],
     [
       '下次同步',
       sync.nextScheduledSyncAt
         ? timeParts(sync.nextScheduledSyncAt)
-        : ['尚未排定']
+        : '尚未排定'
     ],
     ['測試結束', timeParts(sync.expiresAt)]
   ];

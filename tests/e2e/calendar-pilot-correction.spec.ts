@@ -1416,7 +1416,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       // The line under the title no longer repeats the Google time without a
       // source, and shows no internal id.
       await expect(update.locator('.cp-subtle').first()).toHaveText(
-        '修改預約・變更 開始時間、結束時間・偵測 9/1（週六）08:00'
+        '修改預約・變更 開始時間、結束時間・偵測 9/1（週日）08:00'
       );
       await expect(update).not.toContainText('apt_opaque_002');
       // A create has no clinic side: say so instead of leaving it out.
@@ -1596,8 +1596,13 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await page.getByRole('button', { name: '修正格式' }).click();
     const dialog = page.getByRole('dialog', { name: '修正格式' });
     await expect(dialog).toContainText('Google 日曆：9/15（週日）11:00–11:30');
-    const day = dialog.getByLabel('日期', { exact: true });
-    const time = dialog.getByLabel('可預約的 30 分鐘時段（台北）');
+    // Both selects sit inside their own visible <label>.
+    const day = dialog.locator('label > select[data-slot-day]');
+    const time = dialog.locator('label > select[name="startsAt"]');
+    await expect(day.locator('xpath=..')).toContainText('日期');
+    await expect(time.locator('xpath=..')).toContainText(
+      '可預約的 30 分鐘時段（台北）'
+    );
     const shape = (select: typeof day) =>
       select.evaluate((node) => ({
         options: node.querySelectorAll('option').length,
