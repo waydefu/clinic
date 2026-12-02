@@ -64,6 +64,24 @@ export async function login(
  * 下一次呼叫會先展開表單、填到一半才被前一筆的收尾關掉——症狀是欄位突然
  * 「不可見」。
  */
+/** Resolve once the page has not scrolled for three animation frames. */
+async function waitForScrollIdle(page: Page): Promise<void> {
+  await page.waitForFunction(
+    () =>
+      new Promise<boolean>((resolve) => {
+        let last = window.scrollY;
+        let still = 0;
+        const tick = () => {
+          still = window.scrollY === last ? still + 1 : 0;
+          last = window.scrollY;
+          if (still >= 3) resolve(true);
+          else requestAnimationFrame(tick);
+        };
+        requestAnimationFrame(tick);
+      })
+  );
+}
+
 export async function createBooking(
   page: Page,
   {
@@ -92,12 +110,16 @@ export async function createBooking(
   await page.locator('#booking-items [data-booking-item]').first().check();
   await page.locator('#slots [data-select-slot]').first().click();
   const submit = page.locator('#booking-form button[type="submit"]');
-  // Bring the button into view without an in-flight smooth scroll. WebKit's
-  // sticky status banner can cover the auto-scrolled click target mid-scroll.
-  // Still use a real, actionability-checked click (not force or dispatch).
+  // Selecting a slot starts the app's own smooth scroll. If it is still in
+  // flight, WebKit keeps moving the page after our instant scroll, so the
+  // click lands beside the button and the booking is never submitted. Wait
+  // for that scroll to finish, then bring the button into view and click it
+  // with a real, actionability-checked click (not force or dispatch).
+  await waitForScrollIdle(page);
   await submit.evaluate((element) =>
     element.scrollIntoView({ block: 'center', behavior: 'instant' })
   );
+  await waitForScrollIdle(page);
   await submit.click();
   await expect(page.locator('#status')).toContainText(`預約已建立：${name}`);
   // 畫面不能出現亂碼編號（預約 id、hash）。
