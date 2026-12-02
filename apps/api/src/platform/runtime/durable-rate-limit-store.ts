@@ -44,23 +44,27 @@ function retryAfterSeconds(
 export function planDurableRateLimit(
   current: DurableRateLimitRecord | undefined,
   policy: RateLimitPolicy,
-  nowMs: number
+  requestNowMs: number
 ): { record: DurableRateLimitRecord; result: DurableRateLimitConsumeResult } {
   if (
-    !Number.isFinite(nowMs) ||
-    nowMs < 0 ||
+    !Number.isFinite(requestNowMs) ||
+    requestNowMs < 0 ||
     (current !== undefined &&
       (!Number.isSafeInteger(current.count) ||
         current.count < 0 ||
         !Number.isFinite(current.windowStartMs) ||
         current.windowStartMs < 0 ||
-        current.windowStartMs > nowMs ||
+        current.windowStartMs - requestNowMs >= policy.windowMs ||
         (current.lockedUntilMs !== null &&
           (!Number.isFinite(current.lockedUntilMs) ||
             current.lockedUntilMs < 0))))
   ) {
     throw new ServiceUnavailableError();
   }
+  // nowMs is captured before the transaction. A concurrent request (or a
+  // slightly skewed instance) may already have opened a window that starts a
+  // little later; count against that window instead of failing with 503.
+  const nowMs = Math.max(requestNowMs, current?.windowStartMs ?? 0);
   if (
     current?.lockedUntilMs !== undefined &&
     current.lockedUntilMs !== null &&

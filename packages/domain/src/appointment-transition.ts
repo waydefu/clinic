@@ -7,6 +7,7 @@ import {
   type AppointmentStatusValue,
   type AppointmentTransition
 } from './appointment-rules.js';
+import { assertVisitTransitionTimely } from './appointment-visit-timing.js';
 import {
   planAuditEvent,
   type AuditAction,
@@ -384,6 +385,11 @@ export function planTransition(
     );
   }
   assertTransitionAllowed(request.transition, appointment.status);
+  assertVisitTransitionTimely(
+    request.transition,
+    appointment.startsAt,
+    request.requestedAt
+  );
   assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
 
   const nextStatus = transitionResultStatus(request.transition);
