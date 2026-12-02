@@ -142,7 +142,9 @@ function overlayPublishedSchedule(state, published, ownPublishPending) {
     !ownPublishPending &&
     hasSchedule &&
     edited &&
-    published.publishedVersion > (meta.draftBaseVersion ?? Infinity);
+    // 修補前存下、沒有根據版本的舊草稿，以本機記錄的版本為根據（主代理決定）。
+    published.publishedVersion >
+      (meta.draftBaseVersion ?? meta.publishedVersion);
   const draftDirty = hasSchedule
     ? edited &&
       !draftConflict &&
@@ -155,7 +157,8 @@ function overlayPublishedSchedule(state, published, ownPublishPending) {
       publishedVersion: published.publishedVersion,
       publishedAt: published.publishedAt,
       draftDirty,
-      ...(draftConflict ? { draftConflict } : {})
+      // 晶片直接顯示這句（工作臺首屏預算很緊，文案放在延後載入的這裡）。
+      ...(draftConflict ? { draftConflict: '已改為其他主管發布的新版' } : {})
     }
   };
   if (hasSchedule) {
@@ -929,6 +932,16 @@ export function createInternalTestBookingTransport({
     if (isReturnLookup || isNewIntake) clearInternalTestReturnSession();
     const context = returnContext();
     const lookupGeneration = context.generation;
+    // 送出草稿所根據的已發布版本，而不是畫面最後看到的版本：別人已發布新版時
+    // 讓伺服器擋下，不可用新版本號送出舊草稿（SF-B）。
+    if (isPost && path === '/schedule/publish') {
+      const meta = (await local('/state'))?.scheduleMeta;
+      if (
+        meta?.draftEdited === true &&
+        typeof meta.draftBaseVersion === 'number'
+      )
+        body.expectedVersion = meta.draftBaseVersion;
+    }
     const mapped = mapInternalTestBookingRequest(
       path,
       options.method,
@@ -999,13 +1012,27 @@ export function createInternalTestBookingTransport({
         if (patientRead && !sameReturnContext(context))
           listed = { appointments: [], truncated: false };
       }
-      const withSchedule =
+      let withSchedule =
         published === undefined
           ? next
           : overlayPublishedSchedule(next, published, publishing > 0);
       if (typeof published?.publishedVersion === 'number')
         seenPublishedVersion = published.publishedVersion;
-      if (withSchedule.scheduleMeta?.draftConflict === true) {
+      if (withSchedule.scheduleMeta?.draftConflict) {
+        // 請求開頭的本機快照可能早於一次已完成的自己的發布（那時已改記新的根據
+        // 版本）。以最新的本機草稿再判一次，仍衝突才丟棄或回 409（SF-A）。
+        const latest = await local('/state');
+        withSchedule = overlayPublishedSchedule(
+          {
+            ...next,
+            scheduleDraft: latest?.scheduleDraft,
+            scheduleMeta: latest?.scheduleMeta
+          },
+          published,
+          publishing > 0
+        );
+      }
+      if (withSchedule.scheduleMeta?.draftConflict) {
         // 舊草稿作廢、改以新版本為準；存草稿當下撞到就讓呼叫端看到衝突。
         await local('/schedule/discard', { method: 'POST' }).catch(
           () => undefined

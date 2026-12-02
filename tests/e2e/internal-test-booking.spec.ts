@@ -2608,6 +2608,61 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
   });
 
+  // N-3：另一位主管發布新版、這一頁的草稿被改成新版時，晶片要用提示色，
+  // 不可因為 draftDirty=false 就顯示成綠色「一致」。
+  for (const viewport of [
+    { width: 390, height: 664 },
+    { width: 1280, height: 800 }
+  ]) {
+    test(`schedule chip warns when another manager published a newer version (${viewport.width}px)`, async ({
+      page
+    }) => {
+      await page.setViewportSize(viewport);
+      await stubV1(page, { slots: [] }, 'closed');
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await login(page, 'admin', {
+        fresh: true,
+        path: '/staff?internalTestBooking=1',
+        awaitBoot: true
+      });
+      await page.evaluate(() => {
+        window.location.hash = 'schedule-section';
+      });
+      await expect(page.locator('#date-exception-form')).toBeVisible();
+      await page.locator('#exception-date').fill('2030-12-31');
+      await page.locator('#exception-kind').selectOption('closed');
+      await page.locator('#date-exception-form button[type="submit"]').click();
+      const chip = page.locator('#schedule-draft-status');
+      await expect(chip).toHaveText('有未發布變更');
+
+      await page.route('**/v1/schedule', (route) =>
+        route.fulfill({
+          json: {
+            publishedVersion: 2,
+            publishedAt: '2030-01-02T00:00:00.000Z',
+            schedule: {
+              ...initialState().schedule,
+              dateExceptions: [{ date: '2030-12-25', kind: 'closed' }]
+            }
+          }
+        })
+      );
+      // 存草稿後工作臺會在背景重讀一次；那次重讀可能還在路上（讀到的是舊版），
+      // 重新整理會併進同一次。重按到真正讀到新版為止。
+      await expect(async () => {
+        await page.evaluate(() =>
+          document.getElementById('sync-refresh')?.click()
+        );
+        await expect(chip).toHaveText('已改為其他主管發布的新版', {
+          timeout: 1_000
+        });
+      }).toPass();
+      await expect(chip).not.toHaveClass(/is-available/);
+      await expect(chip).toHaveClass(/status-cancellation_requested/);
+      await expect(page.locator('#publish-schedule')).toBeDisabled();
+    });
+  }
+
   test('opt-in staff follow-up posts /v1/bookings/:id/follow-up without clinical extras', async ({
     page
   }) => {

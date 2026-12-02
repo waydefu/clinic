@@ -54,11 +54,12 @@ export function assertRenderable(html) {
   for (const tag of text.matchAll(/<[^\t\n\f\r />]*/g)) {
     ATTRIBUTE.lastIndex = tag.index + tag[0].length;
     for (let match; (match = ATTRIBUTE.exec(text)) !== null;) {
-      // 瀏覽器解析 URL 前會略過控制字元與空白（碼位 0–32、127），比對前先拿掉。
-      const value = (match[2] ?? match[3] ?? match[4] ?? '').replace(
-        /[^!-~\u0080-\uffff]/g,
-        ''
-      );
+      // 三種寫法的值最多只有一個有內容。瀏覽器解析 URL 前會略過控制字元與空白
+      // （碼位 0–32、127），比對前先拿掉。
+      const value = match
+        .slice(2)
+        .join('')
+        .replace(/[^!-~\u0080-\uffff]/g, '');
       if (
         // 行內事件處理器（onclick、onerror…）與覆寫表單送出目的地的 formaction。
         // 瀏覽器只把 ASCII 大寫轉小寫，用 /i 比對不會比它寬鬆。
@@ -90,17 +91,14 @@ export function assertFirebaseAuthScriptUrl(value) {
   } catch {
     throw new TypeError('Refusing an invalid external script URL.');
   }
-  const parameters = [...url.searchParams.entries()];
-  const allowed =
-    url.origin === 'https://apis.google.com' &&
-    url.pathname === '/js/api.js' &&
-    url.hash === '' &&
-    parameters.length === 1 &&
-    parameters[0][0] === 'onload' &&
-    /^__iframefcb\d{1,6}$/.test(parameters[0][1]);
-  if (!allowed) {
+  // 比對正規化後的完整網址：只有它與 SDK 產生的形狀一字不差才放行。比逐一
+  // 檢查 origin／path／參數更嚴（帳密、多餘的 &、空 fragment、編碼過的參數都拒絕）。
+  if (
+    !/^https:\/\/apis\.google\.com\/js\/api\.js\?onload=__iframefcb\d{1,6}$/.test(
+      url.href
+    )
+  )
     throw new TypeError('Refusing an unaudited external script URL.');
-  }
   return text;
 }
 

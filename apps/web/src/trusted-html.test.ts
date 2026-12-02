@@ -54,6 +54,10 @@ describe('assertFirebaseAuthScriptUrl', () => {
     'https://apis.google.com/js/api.js?onload=alert',
     'https://apis.google.com/js/api.js?onload=__iframefcb1&extra=1',
     'https://apis.google.com/js/api.js?onload=__iframefcb1#fragment',
+    'https://apis.google.com/js/api.js?onload=__iframefcb1#',
+    'https://apis.google.com/js/api.js?onload=__iframefcb1&',
+    'https://user@apis.google.com/js/api.js?onload=__iframefcb1',
+    'https://apis.google.com/js/api.js?onload=__iframefcb%31',
     ['javascript', ':alert(1)'].join(''),
     'not a URL'
   ])('rejects %s', (url) => {

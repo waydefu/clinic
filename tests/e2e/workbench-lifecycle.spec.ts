@@ -1092,6 +1092,11 @@ test.describe('C1 線上登出', () => {
     await page.locator('#logout').click();
   }
 
+  const recoveryPanel = (page: Page) =>
+    page
+      .getByRole('main')
+      .filter({ has: page.getByRole('heading', { name: '登出未完成' }) });
+
   const googleLogin = (page: Page) =>
     page.getByRole('button', { name: '使用 Google 帳號登入' });
 
@@ -1116,7 +1121,7 @@ test.describe('C1 線上登出', () => {
       await page.setViewportSize(viewport);
       const server = await openC1Workbench(page);
       await logout(page);
-      const recovery = page.getByRole('main', { name: '登出未完成' });
+      const recovery = recoveryPanel(page);
       await expect(recovery).toBeVisible();
       await expect(recovery.getByRole('alert')).toContainText(
         '登出還沒完成，請按重試登出'
@@ -1142,7 +1147,7 @@ test.describe('C1 線上登出', () => {
       await page.setViewportSize(viewport);
       await openC1Workbench(page);
       await logout(page);
-      const recovery = page.getByRole('main', { name: '登出未完成' });
+      const recovery = recoveryPanel(page);
       await expect(recovery).toBeVisible();
       await page.reload();
       await expect(recovery).toBeVisible();
@@ -1150,9 +1155,18 @@ test.describe('C1 線上登出', () => {
         route.abort()
       );
       await recovery.getByRole('button', { name: '重試登出' }).click();
+      // 入口的 role=alert 維持中文提示，狀態列也是中文，不出現瀏覽器英文原文。
       const alert = recovery.getByRole('alert');
-      await expect(alert).toHaveText('暫時無法登出，請稍後再試。');
+      await expect(page.locator('#status')).toContainText(
+        '登出功能目前無法載入，請稍後再試。'
+      );
       await expect(page.locator('#status')).not.toContainText(/[A-Za-z]{4,}/);
+      await expect(alert).toHaveText(
+        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。'
+      );
+      await expect(
+        recovery.getByRole('button', { name: '重試登出' })
+      ).toBeFocused();
     });
   }
 });

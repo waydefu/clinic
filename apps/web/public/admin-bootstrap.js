@@ -217,15 +217,15 @@ function renderGate() {
   // 重試進行中保留入口；第一次登出進行中不提早宣稱「未完成」。
   if (locked && (!logoutPending || logoutRecovery?.hidden === false))
     logoutRecoveryView().hidden = false;
-  else if (logoutRecovery !== undefined) logoutRecovery.hidden = true;
+  else if (logoutRecovery) logoutRecovery.hidden = true;
 }
 
 function logoutRecoveryView() {
-  if (logoutRecovery !== undefined) return logoutRecovery;
+  if (logoutRecovery) return logoutRecovery;
   elements['login-view'].insertAdjacentHTML(
     'afterend',
     assertRenderable(
-      '<main class="login-view" aria-label="登出未完成"><div class="login-card"><h1>登出未完成</h1><p class="login-lead" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary" type="button">重試登出</button></div></main>'
+      '<main class="login-view"><div class="login-card"><h1>登出未完成</h1><p class="login-lead" role="alert">登出還沒完成，請按重試登出；完成前請不要離開這台電腦。</p><button class="button button-primary">重試登出</button></div></main>'
     )
   );
   logoutRecovery = elements['login-view'].nextElementSibling;
@@ -257,17 +257,12 @@ function runCalendarPilotLogout(control) {
     },
     failureMessage: (failure) => {
       logoutPending = false;
-      // 模組載入失敗等瀏覽器英文原文不給櫃台看，換成中文。
-      const text =
-        failure.code === 'CALENDAR_PILOT_LOGOUT_INCOMPLETE'
-          ? failure.message
-          : '暫時無法登出，請稍後再試。';
-      // 登出鎖住時工作臺已隱藏，原因寫在重試入口，焦點也移過去。
-      if (logoutRecovery?.hidden === false) {
-        logoutRecovery.querySelector('p').textContent = text;
-        logoutRecovery.querySelector('button').focus();
-      }
-      return text;
+      // 登出鎖住時工作臺已隱藏，焦點移到重試入口；入口的提示固定是中文，
+      // 不放瀏覽器的英文原文（例如模組載入失敗）。
+      logoutRecovery?.querySelector('button').focus();
+      return failure.code === 'CALENDAR_PILOT_LOGOUT_INCOMPLETE'
+        ? failure.message
+        : '登出功能目前無法載入，請稍後再試。';
     }
   });
 }
@@ -965,15 +960,13 @@ function render() {
       renderSchedule(state.scheduleDraft, true)
     );
     renderBlockedTimesForm();
-    // 另一位主管發布了新版：草稿已改為新版，告訴主管原本的編輯沒有保留。
-    elements['schedule-draft-status'].textContent = state.scheduleMeta
-      .draftConflict
-      ? '已改為其他主管發布的新版'
-      : state.scheduleMeta.draftDirty
-        ? '有未發布變更'
-        : '草稿與發布版本一致';
+    // 另一位主管發布了新版：草稿已改為新版，晶片顯示 transport 給的提示句，
+    // 並用既有的琥珀提示色（N-3），不新增色碼。
+    elements['schedule-draft-status'].textContent =
+      state.scheduleMeta.draftConflict ??
+      (state.scheduleMeta.draftDirty ? '有未發布變更' : '草稿與發布版本一致');
     elements['schedule-draft-status'].className =
-      `status-chip ${state.scheduleMeta.draftDirty ? 'is-reserved' : 'is-available'}`;
+      `status-chip ${state.scheduleMeta.draftConflict ? 'status-cancellation_requested' : state.scheduleMeta.draftDirty ? 'is-reserved' : 'is-available'}`;
     elements['publish-schedule'].disabled = !state.scheduleMeta.draftDirty;
     elements['discard-schedule'].disabled = !state.scheduleMeta.draftDirty;
     elements['account-list'].innerHTML = assertRenderable(
