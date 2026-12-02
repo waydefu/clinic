@@ -70,9 +70,10 @@ test('工作臺首次載入不下載患者自助管理模組', async ({ page }) 
 // 階段 4：首頁從「功能目錄」改成「情境式指揮中心」。這一組驗的是三條原則本身
 // ——零筆不出現、依急迫性排序、全部清空時保持安靜——而不是某一張卡片的文案。
 // Every createBooking submit and other below-the-fold click in this file can
-// hit the same WebKit race: a retry's element.scrollIntoView() is animated by
-// `html { scroll-behavior: smooth }` and mouseup misses the button, so the form
-// never submits. Reduced motion makes that scroll instant (styles.css).
+// hit the same WebKit race: while a page scroll is still animating, mouseup
+// misses the button and the form never submits. `html { scroll-behavior:
+// smooth }` is gone (M), but the app's own scrolls stay smooth without reduced
+// motion (modules/scroll-motion.js). Reduced motion keeps every scroll instant.
 test.beforeEach(async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
 });
@@ -1967,4 +1968,133 @@ test.describe('E2b 確認框、選單與對話框', () => {
       expect(box!.width).toBeGreaterThan(box!.height);
     }
   });
+});
+
+// M：程式捲動一律經過 modules/scroll-motion.js（workbench-2/15/16/17、WS-5、N6、
+// 4-4）。本檔 beforeEach 已開減少動態；最後一步才切回一般模式量全域 scroll-behavior。
+test.describe('M 捲動與動效', () => {
+  for (const width of [320, 390, 600, 1280]) {
+    test(`減少動態時程式捲動瞬間到位、不上浮，捲到的目標不被 #status 蓋住（${width}px）`, async ({
+      page
+    }) => {
+      // 固定在週六早上（10:00 開診，state-schema.js）：seed 從當天 10:00 起排，新建
+      // 的那筆落在清單前段、下方還有十幾列，捲動才真的能把它帶到頂端。不固定的話，
+      // 下午跑時它會排在清單最後、停在頁尾，量不出有沒有被蓋住。
+      await page.clock.setFixedTime(new Date('2030-10-19T08:00:00+08:00'));
+      await page.setViewportSize({ width, height: 700 });
+      await login(page);
+      await createBooking(page);
+      const ids = await seedAppointmentCopies(page, 19);
+      const targetId = ids.at(-1)!;
+      // 重新載入後工作臺開機是非同步的：先等週檢視畫出事件。開機時依網址 hash
+      // 捲到分頁頂端的那一次排在同一個 task 的 rAF 裡（workspace-tabs.js）；再等一個
+      // rAF 讓它先跑完，否則它會在之後的操作途中把頁面捲回分頁頂端（WebKit 實測）。
+      await expect(
+        page.locator(`#week-view [data-week-event="${targetId}"]`)
+      ).toHaveCount(1);
+      await page.evaluate(
+        () => new Promise((resolve) => requestAnimationFrame(resolve))
+      );
+      // 切到全部狀態，建立後清單才有那張卡片可捲；再換回總覽，createBooking 的
+      // goto 才是同頁的 hash 導覽，篩選不會被重設。
+      await showAllAppointments(page);
+      await page.evaluate(() => {
+        window.location.hash = 'overview';
+      });
+      await createBooking(page, { name: '測試患者乙', phone: '0922333444' });
+
+      // 建立後捲到新卡片（block start），上緣不得落在黏住的結果訊息底下。桌機
+      // 沒有 scroll-padding-top、列也沒有 scroll-margin，而 #status 一直是 sticky：
+      // main 在 1280 會把卡片捲到 y=0、壓在訊息底下。手機寬度是守門（有
+      // scroll-padding-top，main 也會過）。
+      const placement = (selector: string) =>
+        page.locator(selector).evaluate((element) => {
+          const status = document.querySelector('#status')!;
+          return {
+            sticky: getComputedStyle(status).position === 'sticky',
+            statusBottom: status.getBoundingClientRect().bottom,
+            top: element.getBoundingClientRect().top,
+            viewport: window.innerHeight
+          };
+        });
+      const createdCard = '[data-appointment-card]:has-text("測試患者乙")';
+      // 失敗時的 diff 會帶出實際的 top／statusBottom，看得出是被蓋住還是沒捲到。
+      await expect
+        .poll(async () => {
+          const box = await placement(createdCard);
+          return {
+            ...box,
+            covered: box.top < box.statusBottom,
+            inView: box.top < box.viewport
+          };
+        })
+        .toMatchObject({ sticky: true, covered: false, inView: true });
+
+      // 點週檢視事件 → 捲到清單裡那一列。減少動態時點下去當下就到位；平滑捲動要
+      // 下一格才開始動，先前寫死 smooth 時這裡仍是 0（約 600ms 內經過 30 個位置）。
+      // 不比之後每一格是否相同：清單重畫時的捲動錨定會微調位置，與動效無關。
+      await openDisclosure(page, '#week-calendar-disclosure');
+      const [before, after] = await page.evaluate((id) => {
+        window.scrollTo(0, 0);
+        const start = window.scrollY;
+        document
+          .querySelector<HTMLButtonElement>(
+            `#week-view [data-week-event="${id}"]`
+          )!
+          .click();
+        return [start, window.scrollY];
+      }, targetId);
+      expect(after, `${before} → ${after}`).toBeGreaterThan(before);
+      const row = await placement(`[data-appointment-card="${targetId}"]`);
+      expect(row.top, JSON.stringify(row)).toBeGreaterThanOrEqual(
+        row.sticky ? row.statusBottom : 0
+      );
+      expect(row.top, JSON.stringify(row)).toBeLessThan(row.viewport);
+
+      // 滑鼠停在按鈕與週事件上不上浮（workbench-16、booking-20）。
+      // 週事件取最後一個：桌機日期欄裡相鄰時段的事件會並排重疊，最後畫的在最上層。
+      for (const selector of ['#week-today', '#week-view [data-week-event]']) {
+        const target = page.locator(selector).last();
+        await target.hover();
+        expect(
+          await target.evaluate(
+            (element) => getComputedStyle(element).transform
+          ),
+          selector
+        ).toBe('none');
+      }
+
+      // 列提示的靜態底色不被表格 hover 底色蓋掉（workbench-17）。用沒有計時器
+      // 的另一列，免得 --motion-attention 到期把 class 拿掉。
+      const flashed = page
+        .locator(
+          `[data-appointment-card]:not([data-appointment-card="${targetId}"])`
+        )
+        .first();
+      await flashed.evaluate((element) => element.classList.add('is-flash'));
+      await flashed.locator('td').last().hover();
+      await expect
+        .poll(() =>
+          flashed.evaluate((element) => {
+            const probe = document.createElement('div');
+            probe.style.backgroundColor = 'var(--forest-light)';
+            document.body.append(probe);
+            const expected = getComputedStyle(probe).backgroundColor;
+            probe.remove();
+            const cell = element.querySelector('td')!;
+            return getComputedStyle(cell).backgroundColor === expected;
+          })
+        )
+        .toBe(true);
+
+      // 全域不再平滑捲動（workbench-15、booking-19）：Tab 聚焦、Alt+N 與瀏覽器原生的
+      // fragment 捲動都瞬間到位；換分頁仍由 helper 依減少動態設定決定要不要平滑。
+      await page.emulateMedia({ reducedMotion: 'no-preference' });
+      expect(
+        await page.evaluate(
+          () => getComputedStyle(document.documentElement).scrollBehavior
+        )
+      ).toBe('auto');
+    });
+  }
 });

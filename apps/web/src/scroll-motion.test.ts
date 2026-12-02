@@ -1,0 +1,159 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  clearCoverForFocus,
+  scrollBehavior,
+  scrollToElement
+} from '../public/modules/scroll-motion.js';
+
+afterEach(() => vi.unstubAllGlobals());
+
+/**
+ * 假視窗：scrollIntoView 瞬間捲到 1,200，捲完目標上緣在 targetTop；黏住的結果訊息
+ * 下緣在 60。記下每一次 scrollTo／scrollBy。
+ */
+function harness({
+  reduce = false,
+  position = 'sticky',
+  text = '已記錄到診。',
+  inDialog = false,
+  following = true,
+  targetTop = 10
+} = {}) {
+  let scrollY = 300;
+  const scrolls: Array<{
+    top: number;
+    behavior?: string | undefined;
+    by?: boolean;
+  }> = [];
+  const frames: Array<() => void> = [];
+  vi.stubGlobal('window', {
+    get scrollY() {
+      return scrollY;
+    },
+    matchMedia: (query: string) => ({
+      matches: reduce && query === '(prefers-reduced-motion: reduce)'
+    }),
+    scrollTo: ({ top, behavior }: { top: number; behavior?: string }) => {
+      scrollY = top;
+      scrolls.push({ top, behavior });
+    },
+    scrollBy: ({ top, behavior }: { top: number; behavior?: string }) => {
+      scrollY += top;
+      scrolls.push({ top, behavior, by: true });
+    },
+    requestAnimationFrame: (callback: () => void) => frames.push(callback)
+  });
+  vi.stubGlobal('getComputedStyle', () => ({ position }));
+  vi.stubGlobal('Node', { DOCUMENT_POSITION_FOLLOWING: 4 });
+  const target = {
+    scrollIntoView: vi.fn(() => {
+      scrollY = 1200;
+    }),
+    getBoundingClientRect: () => ({ top: targetTop }),
+    closest: () => (inDialog ? {} : null)
+  };
+  const cover = {
+    textContent: text,
+    contains: () => false,
+    compareDocumentPosition: () => (following ? 4 : 2),
+    getBoundingClientRect: () => ({ bottom: 60 })
+  };
+  return { target, cover, scrolls, frames, scrollY: () => scrollY };
+}
+
+describe('scrollBehavior', () => {
+  it('減少動態時瞬間到位，其他時候平滑', () => {
+    harness({ reduce: true });
+    expect(scrollBehavior()).toBe('instant');
+    harness({ reduce: false });
+    expect(scrollBehavior()).toBe('smooth');
+  });
+});
+
+describe('scrollToElement', () => {
+  it('減少動態時最後一次捲動不平滑', () => {
+    const { target, scrolls } = harness({ reduce: true });
+    scrollToElement(target, 'center');
+    expect(target.scrollIntoView).toHaveBeenCalledWith({
+      block: 'center',
+      behavior: 'instant'
+    });
+    expect(scrolls.at(-1)?.behavior).toBe('instant');
+    expect(scrolls.some((scroll) => scroll.behavior === 'smooth')).toBe(false);
+  });
+
+  it('先量終點、退回原位，再平滑捲過去', () => {
+    const { target, scrolls } = harness({ position: 'static' });
+    scrollToElement(target);
+    expect(scrolls).toEqual([
+      { top: 300, behavior: 'instant' },
+      { top: 1200, behavior: 'smooth' }
+    ]);
+  });
+
+  it('呼叫端可指定瞬間到位（鍵盤操作）', () => {
+    const { target, scrolls } = harness();
+    scrollToElement(target, 'start', undefined, 'instant');
+    expect(scrolls.at(-1)).toEqual({ top: 1200, behavior: 'instant' });
+  });
+
+  it('目標上緣落在黏住的 #status 底下時讓開，並多留 8px', () => {
+    const { target, cover, scrolls } = harness({ targetTop: 10 });
+    scrollToElement(target, 'start', cover);
+    // 60（訊息下緣）＋8 − 10（目標上緣）＝ 往回 58。
+    expect(scrolls.at(-1)).toEqual({ top: 1142, behavior: 'smooth' });
+  });
+
+  it('沒有蓋住時不調整', () => {
+    const { target, cover, scrolls } = harness({ targetTop: 200 });
+    scrollToElement(target, 'start', cover);
+    expect(scrolls.at(-1)?.top).toBe(1200);
+  });
+
+  for (const [name, options] of [
+    ['訊息不是 sticky', { position: 'static' }],
+    ['訊息沒有字', { text: '  ' }],
+    ['目標在對話框裡', { inDialog: true }],
+    ['目標在訊息之前', { following: false }]
+  ] as const) {
+    it(`${name}時不讓開`, () => {
+      const { target, cover, scrolls } = harness(options);
+      scrollToElement(target, 'start', cover);
+      expect(scrolls.at(-1)?.top).toBe(1200);
+    });
+  }
+
+  it('找不到目標時什麼都不做', () => {
+    const { scrolls } = harness();
+    expect(() => scrollToElement(null)).not.toThrow();
+    expect(scrolls).toEqual([]);
+  });
+});
+
+describe('clearCoverForFocus', () => {
+  it('等下一個 frame 才量，蓋住時瞬間讓開 8px', () => {
+    const { target, cover, scrolls, frames } = harness({ targetTop: 10 });
+    clearCoverForFocus(target, cover);
+    expect(scrolls).toEqual([]);
+    for (const frame of frames) frame();
+    expect(scrolls).toEqual([{ top: -58, behavior: 'instant', by: true }]);
+  });
+
+  it('沒有蓋住、或訊息沒有字時不捲', () => {
+    for (const options of [{ targetTop: 200 }, { text: '' }]) {
+      const { target, cover, scrolls, frames } = harness(options);
+      clearCoverForFocus(target, cover);
+      for (const frame of frames) frame();
+      expect(scrolls).toEqual([]);
+    }
+  });
+
+  it('目標還在視窗上方時不讓開，不打斷正在平滑捲過去的 scrollToElement', () => {
+    // focus({ preventScroll: true }) 之後才平滑捲動：下一個 frame 目標仍在上方。
+    const { target, cover, scrolls, frames } = harness({ targetTop: -500 });
+    clearCoverForFocus(target, cover);
+    for (const frame of frames) frame();
+    expect(scrolls).toEqual([]);
+  });
+});
