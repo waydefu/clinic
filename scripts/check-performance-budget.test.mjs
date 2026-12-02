@@ -3,7 +3,10 @@ import { transform } from 'esbuild';
 import { gzipSync } from 'node:zlib';
 import { planHashedBuild } from './build-web.mjs';
 import {
-  DEFERRED_BUSINESS_ASSET_SOURCES,
+  BUSINESS_TAB_ASSET_SOURCES,
+  BUSINESS_TAB_GZIP_BUDGET_BYTES,
+  CALENDAR_SESSION_ASSET_SOURCES,
+  CALENDAR_SESSION_GZIP_BUDGET_BYTES,
   moduleGraphDepth,
   planBudgetReport,
   planDeferredBusinessAssetReport
@@ -270,16 +273,19 @@ describe('budget report', () => {
 
 function deferredBusinessFixture() {
   const manifest = Object.fromEntries(
-    DEFERRED_BUSINESS_ASSET_SOURCES.map((sourcePath) => {
-      const dot = sourcePath.lastIndexOf('.');
-      return [
-        sourcePath,
-        `built/${sourcePath.slice(0, dot)}.fixture${sourcePath.slice(dot)}`
-      ];
-    })
+    [...CALENDAR_SESSION_ASSET_SOURCES, ...BUSINESS_TAB_ASSET_SOURCES].map(
+      (sourcePath) => {
+        const dot = sourcePath.lastIndexOf('.');
+        return [
+          sourcePath,
+          `built/${sourcePath.slice(0, dot)}.fixture${sourcePath.slice(dot)}`
+        ];
+      }
+    )
   );
   const client = manifest['calendar-pilot-client.js'];
   const stylesheet = manifest['calendar-pilot.css'];
+  const authority = manifest['modules/calendar-pilot-authority.js'];
   const reauth = manifest['modules/business-reauth.js'];
   const businessView = manifest['modules/business-view.js'];
   const files = new Map([
@@ -290,6 +296,7 @@ function deferredBusinessFixture() {
     ['built/client-dependency.js', 'export const client = 1;'],
     [stylesheet, "body { background: url('./texture.svg'); }"],
     ['built/texture.svg', '<svg></svg>'],
+    [authority, 'export const authority = 1;'],
     [
       reauth,
       "import('../calendar-pilot-client.fixture.js'); import('../../shared.js');"
@@ -301,8 +308,18 @@ function deferredBusinessFixture() {
     files,
     manifest,
     config: {
-      budgetBytes: 68 * 1024,
-      justification: 'New conservative deferred business asset ceiling.'
+      budgetBytes: BUSINESS_TAB_GZIP_BUDGET_BYTES,
+      justification: 'Business tab ceiling.'
+    },
+    calendarConfig: {
+      budgetBytes: CALENDAR_SESSION_GZIP_BUDGET_BYTES,
+      justification: 'Calendar session ceiling.'
+    },
+    calendarOpts: {
+      ...rawSize,
+      sources: CALENDAR_SESSION_ASSET_SOURCES,
+      capBytes: CALENDAR_SESSION_GZIP_BUDGET_BYTES,
+      label: 'calendar session'
     },
     businessView,
     businessHelper: 'built/modules/business-helper.js'
@@ -310,7 +327,7 @@ function deferredBusinessFixture() {
 }
 
 describe('deferred business asset budget', () => {
-  it('accepts the inclusive 68 KiB limit and excludes initial/shared resources', () => {
+  it('accepts the inclusive 14 KiB business limit and excludes initial/shared/calendar resources', () => {
     const fixture = deferredBusinessFixture();
     const initial = planDeferredBusinessAssetReport(
       fixture.files,
@@ -333,15 +350,10 @@ describe('deferred business asset budget', () => {
       rawSize
     );
 
-    expect(report.bytes).toBe(68 * 1024);
+    expect(report.bytes).toBe(14 * 1024);
     expect(report.violations).toEqual([]);
     expect(report.resources).not.toContain('shared.js');
-    expect(report.resources).toContain('built/texture.svg');
-    expect(
-      report.resources.filter(
-        (path) => path === fixture.manifest['calendar-pilot-client.js']
-      )
-    ).toHaveLength(1);
+    expect(report.resources).not.toContain('built/texture.svg');
     expect(
       report.resources.filter(
         (path) => path === 'built/modules/business-helper.js'
@@ -371,10 +383,74 @@ describe('deferred business asset budget', () => {
       rawSize
     );
 
-    expect(report.bytes).toBe(68 * 1024 + 1);
+    expect(report.bytes).toBe(14 * 1024 + 1);
     expect(report.violations.join('\n')).toContain(
-      'exceeding the 69632-byte ceiling'
+      'exceeding the 14336-byte ceiling'
     );
+  });
+
+  it('does not count calendar-bucket resources again in the business bucket', () => {
+    const fixture = deferredBusinessFixture();
+    const calendar = planDeferredBusinessAssetReport(
+      fixture.files,
+      fixture.manifest,
+      fixture.calendarConfig,
+      fixture.calendarOpts
+    );
+    const unexcluded = planDeferredBusinessAssetReport(
+      fixture.files,
+      fixture.manifest,
+      fixture.config,
+      rawSize
+    );
+    const business = planDeferredBusinessAssetReport(
+      fixture.files,
+      fixture.manifest,
+      fixture.config,
+      { ...rawSize, exclude: new Set(calendar.resources) }
+    );
+
+    // business-reauth dynamically imports the calendar client: reachable, but
+    // owned by the calendar bucket.
+    expect(unexcluded.resources).toContain(
+      fixture.manifest['calendar-pilot-client.js']
+    );
+    expect(calendar.resources).toContain(
+      fixture.manifest['calendar-pilot-client.js']
+    );
+    expect(calendar.resources).toContain('built/texture.svg');
+    expect(business.resources).toEqual(
+      expect.arrayContaining([fixture.businessView, fixture.businessHelper])
+    );
+    for (const path of calendar.resources)
+      expect(business.resources).not.toContain(path);
+  });
+
+  it('flags each bucket independently when both exceed their ceilings', () => {
+    const fixture = deferredBusinessFixture();
+    fixture.files.set(fixture.businessHelper, 'x'.repeat(14 * 1024 + 1));
+    fixture.files.set('built/client-dependency.js', 'x'.repeat(66 * 1024 + 1));
+    const calendar = planDeferredBusinessAssetReport(
+      fixture.files,
+      fixture.manifest,
+      fixture.calendarConfig,
+      fixture.calendarOpts
+    );
+    const business = planDeferredBusinessAssetReport(
+      fixture.files,
+      fixture.manifest,
+      fixture.config,
+      { ...rawSize, exclude: new Set(calendar.resources) }
+    );
+
+    expect(calendar.violations.join('\n')).toContain(
+      'Deferred calendar session transfer'
+    );
+    expect(calendar.violations.join('\n')).toContain('67584-byte ceiling');
+    expect(business.violations.join('\n')).toContain(
+      'Deferred business transfer'
+    );
+    expect(business.violations.join('\n')).toContain('14336-byte ceiling');
   });
 
   it('fails closed when the L3 feature exists but the build manifest is missing', () => {
@@ -439,8 +515,8 @@ describe('deferred business asset budget', () => {
     const report = planDeferredBusinessAssetReport(
       fixture.files,
       fixture.manifest,
-      fixture.config,
-      rawSize
+      fixture.calendarConfig,
+      fixture.calendarOpts
     );
 
     expect(report.violations.join('\n')).toContain(
@@ -494,16 +570,19 @@ describe('deferred business asset budget', () => {
     const report = planDeferredBusinessAssetReport(
       fixture.files,
       fixture.manifest,
-      fixture.config,
-      { transferSizeOf: (content) => gzipSync(content).length }
+      fixture.calendarConfig,
+      {
+        ...fixture.calendarOpts,
+        transferSizeOf: (content) => gzipSync(content).length
+      }
     );
 
     expect(rootCss.code).toContain('@import"./existing.abc123.css"');
-    expect(largeGzipBytes).toBeGreaterThan(fixture.config.budgetBytes);
+    expect(largeGzipBytes).toBeGreaterThan(fixture.calendarConfig.budgetBytes);
     expect(report.resources).toContain('built/existing.abc123.css');
     expect(report.resources).toContain('built/nested.456def.css');
     expect(report.violations.join('\n')).toContain(
-      'exceeding the 69632-byte ceiling'
+      'exceeding the 67584-byte ceiling'
     );
   });
 
@@ -521,8 +600,8 @@ describe('deferred business asset budget', () => {
     const report = planDeferredBusinessAssetReport(
       fixture.files,
       fixture.manifest,
-      fixture.config,
-      rawSize
+      fixture.calendarConfig,
+      fixture.calendarOpts
     );
 
     expect(
@@ -540,8 +619,8 @@ describe('deferred business asset budget', () => {
     const report = planDeferredBusinessAssetReport(
       fixture.files,
       fixture.manifest,
-      fixture.config,
-      rawSize
+      fixture.calendarConfig,
+      fixture.calendarOpts
     );
 
     expect(report.violations).toEqual([]);
@@ -559,8 +638,8 @@ describe('deferred business asset budget', () => {
     const report = planDeferredBusinessAssetReport(
       fixture.files,
       fixture.manifest,
-      fixture.config,
-      rawSize
+      fixture.calendarConfig,
+      fixture.calendarOpts
     );
 
     expect(report.violations.join('\n')).toContain('missing.abc123.css');
@@ -604,7 +683,7 @@ describe('deferred business asset budget', () => {
     expect(violations).toContain('missing-dynamic.js');
   });
 
-  it('fails closed when the deferred budget config is incomplete or relaxes 68 KiB', () => {
+  it('fails closed when the deferred budget config is incomplete or relaxes 14 KiB', () => {
     const fixture = deferredBusinessFixture();
     const incomplete = planDeferredBusinessAssetReport(
       fixture.files,
@@ -623,7 +702,7 @@ describe('deferred business asset budget', () => {
     );
 
     expect(incomplete.violations.join('\n')).toContain('justification');
-    expect(relaxed.violations.join('\n')).toContain('no greater than 69632');
+    expect(relaxed.violations.join('\n')).toContain('no greater than 14336');
   });
 
   it('has no deferred group on a branch without the business-view feature', () => {
@@ -667,6 +746,10 @@ describe('deferred business asset budget', () => {
       ['calendar-pilot-client.js', 'export const clientReady = true;'],
       ['calendar-pilot.css', rootCss.code],
       ['extra.css', extraCss.code],
+      [
+        'modules/calendar-pilot-authority.js',
+        'export const authorityReady = true;'
+      ],
       ['modules/business-reauth.js', 'export const reauthReady = true;'],
       ['modules/business-view.js', 'export const viewReady = true;']
     ]);
@@ -677,10 +760,14 @@ describe('deferred business asset budget', () => {
       outputs,
       Object.fromEntries(manifest),
       {
-        budgetBytes: 68 * 1024,
-        justification: 'New conservative deferred business asset ceiling.'
+        budgetBytes: CALENDAR_SESSION_GZIP_BUDGET_BYTES,
+        justification: 'Calendar session ceiling.'
       },
-      rawSize
+      {
+        ...rawSize,
+        sources: CALENDAR_SESSION_ASSET_SOURCES,
+        capBytes: CALENDAR_SESSION_GZIP_BUDGET_BYTES
+      }
     );
 
     expect(String(outputs.get(rootOutput))).toContain(

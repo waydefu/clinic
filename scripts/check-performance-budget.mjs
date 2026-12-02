@@ -46,13 +46,20 @@ const RESOURCE_TYPE_BY_EXTENSION = new Map([
 ]);
 
 const KIB = 1024;
-const DEFERRED_BUSINESS_GZIP_BUDGET_BYTES = 68 * KIB;
+// Ceilings live here; the json may only tighten them (two-key design).
+// The calendar client loads at workbench boot in server mode; only the business
+// tab chunks are truly deferred until the tab is selected.
+export const CALENDAR_SESSION_GZIP_BUDGET_BYTES = 66 * KIB;
+export const BUSINESS_TAB_GZIP_BUDGET_BYTES = 14 * KIB;
 
 // Resolve these exact public-source roots through build-web's source → hashed
 // output manifest. The gate must not infer the current output hash from a name.
-export const DEFERRED_BUSINESS_ASSET_SOURCES = Object.freeze([
+export const CALENDAR_SESSION_ASSET_SOURCES = Object.freeze([
   'calendar-pilot-client.js',
   'calendar-pilot.css',
+  'modules/calendar-pilot-authority.js'
+]);
+export const BUSINESS_TAB_ASSET_SOURCES = Object.freeze([
   'modules/business-reauth.js',
   'modules/business-view.js'
 ]);
@@ -230,7 +237,11 @@ export function planDeferredBusinessAssetReport(
       (isPlainRecord(assetManifest) &&
         Object.hasOwn(assetManifest, DEFERRED_BUSINESS_FEATURE_SOURCE)) ||
       BUSINESS_SECTION_MARKER.test(String(files.get('index.html') ?? '')),
-    transferSizeOf = (content) => Buffer.byteLength(content)
+    transferSizeOf = (content) => Buffer.byteLength(content),
+    sources = BUSINESS_TAB_ASSET_SOURCES,
+    capBytes = BUSINESS_TAB_GZIP_BUDGET_BYTES,
+    exclude = new Set(),
+    label = 'business'
   } = {}
 ) {
   if (!featurePresent)
@@ -245,12 +256,12 @@ export function planDeferredBusinessAssetReport(
   const violations = [];
   if (!isPlainRecord(assetManifest)) {
     violations.push(
-      'Deferred business budget: apps/web/asset-manifest.json is missing or invalid.'
+      `Deferred ${label} budget: apps/web/asset-manifest.json is missing or invalid.`
     );
   }
   if (!isPlainRecord(budgetConfig)) {
     violations.push(
-      'Deferred business budget: apps/web/deferred-asset-budget.json is missing or invalid.'
+      `Deferred ${label} budget: apps/web/deferred-asset-budget.json is missing or invalid.`
     );
   }
 
@@ -260,10 +271,10 @@ export function planDeferredBusinessAssetReport(
     if (
       !Number.isSafeInteger(budgetBytes) ||
       budgetBytes <= 0 ||
-      budgetBytes > DEFERRED_BUSINESS_GZIP_BUDGET_BYTES
+      budgetBytes > capBytes
     ) {
       violations.push(
-        `Deferred business budget: budgetBytes must be a positive integer no greater than ${DEFERRED_BUSINESS_GZIP_BUDGET_BYTES}.`
+        `Deferred ${label} budget: budgetBytes must be a positive integer no greater than ${capBytes}.`
       );
     }
     if (
@@ -271,24 +282,24 @@ export function planDeferredBusinessAssetReport(
       budgetConfig.justification.trim() === ''
     ) {
       violations.push(
-        'Deferred business budget: justification must explain the configured ceiling.'
+        `Deferred ${label} budget: justification must explain the configured ceiling.`
       );
     }
   }
 
   const deferredResources = new Set();
   if (isPlainRecord(assetManifest)) {
-    for (const sourcePath of DEFERRED_BUSINESS_ASSET_SOURCES) {
+    for (const sourcePath of sources) {
       const builtPath = assetManifest[sourcePath];
       if (!isSafeBuiltAssetPath(builtPath)) {
         violations.push(
-          `Deferred business budget: manifest has no safe exact mapping for ${sourcePath}.`
+          `Deferred ${label} budget: manifest has no safe exact mapping for ${sourcePath}.`
         );
         continue;
       }
       if (!files.has(builtPath)) {
         violations.push(
-          `Deferred business budget: mapped asset ${sourcePath} → ${builtPath} is missing from apps/web/dist.`
+          `Deferred ${label} budget: mapped asset ${sourcePath} → ${builtPath} is missing from apps/web/dist.`
         );
         continue;
       }
@@ -298,7 +309,7 @@ export function planDeferredBusinessAssetReport(
       for (const resource of closure.reached) deferredResources.add(resource);
       for (const reference of closure.missing) {
         violations.push(
-          `Deferred business budget: deferred asset references a missing dist resource (${reference}).`
+          `Deferred ${label} budget: deferred asset references a missing dist resource (${reference}).`
         );
       }
     }
@@ -306,14 +317,14 @@ export function planDeferredBusinessAssetReport(
 
   if (!files.has('index.html')) {
     violations.push(
-      'Deferred business budget: initial /index.html asset closure is missing.'
+      `Deferred ${label} budget: initial /index.html asset closure is missing.`
     );
   }
   const initialResources = files.has('index.html')
     ? resourceClosure('index.html', files).reached
     : new Set();
   const resources = [...deferredResources]
-    .filter((path) => !initialResources.has(path))
+    .filter((path) => !initialResources.has(path) && !exclude.has(path))
     .sort();
   const bytes = resources.reduce(
     (sum, path) => sum + transferSizeOf(files.get(path)),
@@ -326,7 +337,7 @@ export function planDeferredBusinessAssetReport(
     bytes > budgetBytes
   ) {
     violations.push(
-      `Deferred business transfer is ${bytes} gzip bytes across ${resources.length} resources, exceeding the ${budgetBytes}-byte ceiling.`
+      `Deferred ${label} transfer is ${bytes} gzip bytes across ${resources.length} resources, exceeding the ${budgetBytes}-byte ceiling.`
     );
   }
 
@@ -606,21 +617,42 @@ async function main() {
   } catch {
     // A source branch without the L3 business tab has no deferred group.
   }
-  const deferredReport = planDeferredBusinessAssetReport(
+  const featurePresent =
+    businessViewSourcePresent ||
+    deferredBudgetSourcePresent ||
+    (isPlainRecord(assetManifest) &&
+      Object.hasOwn(assetManifest, DEFERRED_BUSINESS_FEATURE_SOURCE)) ||
+    BUSINESS_SECTION_MARKER.test(String(files.get('index.html') ?? ''));
+  const common = {
+    featurePresent,
+    transferSizeOf: (content) => gzipSync(content).length
+  };
+  const calendarReport = planDeferredBusinessAssetReport(
     files,
     assetManifest,
-    deferredBudget,
+    deferredBudget?.calendarSession,
     {
-      featurePresent:
-        businessViewSourcePresent ||
-        deferredBudgetSourcePresent ||
-        (isPlainRecord(assetManifest) &&
-          Object.hasOwn(assetManifest, DEFERRED_BUSINESS_FEATURE_SOURCE)) ||
-        BUSINESS_SECTION_MARKER.test(String(files.get('index.html') ?? '')),
-      transferSizeOf: (content) => gzipSync(content).length
+      ...common,
+      sources: CALENDAR_SESSION_ASSET_SOURCES,
+      capBytes: CALENDAR_SESSION_GZIP_BUDGET_BYTES,
+      label: 'calendar session'
     }
   );
-  const violations = [...pageViolations, ...deferredReport.violations];
+  const businessReport = planDeferredBusinessAssetReport(
+    files,
+    assetManifest,
+    deferredBudget?.businessTab,
+    { ...common, exclude: new Set(calendarReport.resources) }
+  );
+  const deferredReports = [
+    ['Calendar session', calendarReport],
+    ['Business tab', businessReport]
+  ];
+  const violations = [
+    ...pageViolations,
+    ...calendarReport.violations,
+    ...businessReport.violations
+  ];
 
   const report = process.argv.includes('--report');
   if (report || violations.length > 0) {
@@ -642,13 +674,14 @@ async function main() {
         `  ${'total'.padEnd(11)} ${String(entry.counts.get('total')).padStart(3)} 個 ${formatKib(entry.sizes.get('total')).padStart(10)}`
       );
     }
-    if (deferredReport.active) {
+    for (const [name, deferredReport] of deferredReports) {
+      if (!deferredReport.active) continue;
       const budgetLabel =
         deferredReport.budgetBytes === undefined
           ? 'invalid/missing ceiling'
           : `${deferredReport.budgetBytes} B ceiling`;
       console.log(
-        `\nDeferred business: ${deferredReport.bytes} gzip B across ${deferredReport.resources.length} resources (${budgetLabel})`
+        `\nDeferred ${name}: ${deferredReport.bytes} gzip B across ${deferredReport.resources.length} resources (${budgetLabel})`
       );
       for (const resource of deferredReport.resources)
         console.log(`  ${resource}`);
