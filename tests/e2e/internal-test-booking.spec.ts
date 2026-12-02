@@ -3713,9 +3713,8 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
     // N6：焦點回到送出鈕，不放在 live region（避免同一則訊息唸兩次）。
     await expect(page.locator('#confirm-patient-booking')).toBeFocused();
-    const box = (await status.boundingBox())!;
-    expect(box.y).toBeGreaterThanOrEqual(0);
-    expect(box.y + box.height).toBeLessThanOrEqual(568);
+    // 捲到訊息是平滑捲動（scroll-motion，未要求減少動態）：等它停下再量，整則都在視窗內。
+    await expect(status).toBeInViewport({ ratio: 1 });
   });
 
   test('a rejected create (4xx) still says it was not sent', async ({

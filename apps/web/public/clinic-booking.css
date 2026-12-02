@@ -18,8 +18,6 @@
  * ------------------------------------------------------------------ */
 :root {
   --patient-header-height: 4.5rem;
-  /* 頁首實際高度；patient-app.js 以 ResizeObserver 覆寫（窄寬會折成兩列）。 */
-  --patient-header-actual: var(--patient-header-height);
 
   --canvas: var(--brand-mist-soft);
   --surface-soft: var(--brand-mist-soft);
@@ -95,7 +93,7 @@
  * 底色維持畫布色，axe 與 theme.spec 量到的對比不受影響。
  * ------------------------------------------------------------------ */
 html {
-  scroll-padding-top: calc(var(--patient-header-actual) + var(--space-xs));
+  scroll-padding-top: calc(var(--patient-header-height) + var(--space-xs));
 }
 
 .patient-body {
@@ -133,9 +131,11 @@ html {
  * ------------------------------------------------------------------ */
 .patient-notice {
   align-items: center;
+  background: var(--surface-inverse);
+  color: var(--on-inverse);
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-3xs) var(--space-xs);
+  gap: var(--space-2xs) var(--space-xs);
   justify-content: center;
   padding: var(--space-2xs) var(--space-sm);
 }
@@ -152,22 +152,27 @@ html {
 }
 
 .patient-notice #patient-announcement > div {
+  align-items: center;
+  display: flex;
   flex-wrap: wrap;
   gap: var(--space-3xs) var(--space-xs);
+  justify-content: center;
 }
 
 /* ------------------------------------------------------------------
  * 4. 頁首：半透明白到淡綠的漸層加背景模糊（官網同款）
  * ------------------------------------------------------------------ */
 .patient-header {
-  /* 不透明：WebKit 的 backdrop blur 在黏頂時不可靠，半透明會透出底下文字。 */
+  background: var(--surface);
   background: linear-gradient(
     100deg,
-    var(--surface),
-    color-mix(in srgb, var(--surface-tint-strong) 66%, var(--surface))
+    color-mix(in srgb, var(--surface) 82%, transparent),
+    color-mix(in srgb, var(--surface-tint-strong) 66%, transparent)
   );
   border-bottom: 0;
   box-shadow: var(--elevation-2);
+  -webkit-backdrop-filter: blur(1rem) saturate(1.4);
+  backdrop-filter: blur(1rem) saturate(1.4);
   position: sticky;
   top: 0;
 }
@@ -383,40 +388,17 @@ html {
 /* ------------------------------------------------------------------
  * 7. 預約流程：面板、卡片、按鈕
  * ------------------------------------------------------------------ */
-/* 日期、時間各自綁成不換行的一段；重試鈕在窄訊息列不被擠成直排（重／試兩行）。 */
-.nowrap,
-.patient-body .button,
-.patient-body a[href^='tel:'],
-#booking-complete-eyebrow {
-  white-space: nowrap;
-}
-
-/* 手機：成功頁與確認框的按鈕改單欄全寬，標籤不縮不拆字。 */
-@media (max-width: 48rem) {
-  .booking-complete .actions {
-    flex-direction: column;
-  }
-
-  .booking-complete .actions .button {
-    flex: none;
-  }
-}
-
-@media (max-width: 30rem) {
-  .confirm-dialog-actions {
-    flex-direction: column;
-  }
-}
-
-/* 取消是不可逆動作：外框加危險色字；與改期的間距由卡片的 gap 加按鈕 margin 共 16px。 */
-.button.booking-cancel {
-  border-color: var(--danger);
-  color: var(--danger);
+.patient-preview-warning {
+  background: var(--surface-tint);
+  border: 1px solid var(--line);
+  border-left: 3px solid var(--line-accent);
+  border-radius: var(--radius-md);
+  margin: 0;
 }
 
 /* 狀態訊息停在頁首下方，而不是被頁首壓住。 */
 #patient-status.status-message {
-  top: calc(var(--patient-header-actual) + var(--space-2xs));
+  top: calc(var(--patient-header-height) + var(--space-2xs));
 }
 
 .booking-stepper {
@@ -708,6 +690,8 @@ html {
   }
 
   .patient-header {
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
     background: Canvas;
     border-bottom: 1px solid CanvasText;
     box-shadow: none;
@@ -715,6 +699,7 @@ html {
 
   .patient-header,
   .booking-facts,
+  .patient-contact-card,
   .booking-panel,
   .service-choice,
   .patient-slot-date {
@@ -810,9 +795,4 @@ html {
 /* 2026-11-15：頁尾門診時間改成與資訊卡相同的兩行，換行靠這條。 */
 #patient-hours-footer {
   white-space: pre-line;
-}
-
-/* WebKit 不會把放不下的選項文字裁在 select 框內，會撐大頁面捲動範圍（styles.css 讓 select 可比文字窄）。 */
-select {
-  overflow: hidden;
 }

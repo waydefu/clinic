@@ -1954,12 +1954,12 @@ if (apiMode) {
 }
 
 // 頁首在窄寬會折成兩列（320 寬 108px）：捲動對齊與黏頂狀態列用實際高度，焦點才不被蓋住。
-new ResizeObserver(([entry]) =>
-  document.documentElement.style.setProperty(
-    '--patient-header-actual',
-    `${entry.target.offsetHeight}px`
-  )
-).observe(header);
+// 寫成行內樣式：用固定高度的那兩條在 clinic-booking.css（官網凍結檔），不能改。
+new ResizeObserver(() => {
+  const height = header.offsetHeight;
+  document.documentElement.style.scrollPaddingTop = `calc(${height}px + var(--space-xs))`;
+  elements['patient-status'].style.top = `calc(${height}px + var(--space-2xs))`;
+}).observe(header);
 
 // 載入前先留版面，避免資料到達時跳動（CLS）：線上模式先顯示流程與預設公告
 //（標題與內文和資料到達後同高）。

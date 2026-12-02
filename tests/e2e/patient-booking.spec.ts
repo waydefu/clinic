@@ -548,6 +548,8 @@ test.describe('患者線上預約', () => {
       await page.locator('#patient-name').fill('版面測試患者');
       await page.getByRole('button', { name: '重新開始' }).click();
       const confirm = page.locator('.confirm-dialog');
+      // 確認框模組是點了才動態載入，evaluateAll 不會等它出現。
+      await expect(confirm).toBeVisible();
       const boxes = await confirm.locator('button').evaluateAll((buttons) =>
         buttons.map((button) => {
           const rect = button.getBoundingClientRect();
@@ -707,30 +709,64 @@ test.describe('患者線上預約', () => {
     });
   }
 
-  // WebKit：select 內放不下的選項文字不能撐出水平捲動（320 寬、文字 200%）。
+  // 改期下拉（選項是「2026年12月3日 星期四 12:30」這種長字串）在文字 200% 時不能把
+  // 查詢卡撐寬：下拉那一列的最小內容寬度不超過卡片可用的寬度。
+  // - 字級用 CSSOM 放大：CSP 擋 <style>，addStyleTag 會靜默失敗、量到的仍是 100%。
+  // - 不量 select 的 computed overflow：Chromium 與 WebKit 對 select 都固定回 visible，
+  //   `select { overflow: hidden }` 量不到、也沒有效果。
+  // - 600 寬時頁面與對話框都不橫捲。320／390 寬在 200% 時會橫捲，撐出的是不換行的按鈕、
+  //   日期與電話（「取消這筆預約」一顆就 290px），不是下拉；屬文字放大的工作包
+  //   （T200，booking-A10），這裡不斷言。
   for (const [width, height] of [
     [320, 568],
     [390, 664],
     [600, 800]
   ] as const) {
-    test(`改期下拉在 ${width}px、文字 200% 不造成水平捲動`, async ({
-      page
-    }) => {
+    test(`改期下拉在 ${width}px、文字 200% 不撐寬查詢卡`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await openPatientRescheduleControls(page);
-      await page
-        .addStyleTag({ content: 'html{font-size:200%}' })
-        .catch(() => {});
-      expect(
-        await page.evaluate(
-          () => document.documentElement.scrollWidth - window.innerWidth
-        )
-      ).toBeLessThanOrEqual(0);
-      expect(
-        await page
-          .locator('[data-managed-reschedule-slot]')
-          .evaluate((element) => getComputedStyle(element).overflow)
-      ).toBe('hidden');
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      const sizes = await page
+        .locator('[data-managed-reschedule-slot]')
+        .evaluate((select) => {
+          const dialog = select.closest('dialog')!;
+          const card = select.closest('.booking-lookup-card') as HTMLElement;
+          const label = select.closest('label')!;
+          const inline = (element: Element) => {
+            const style = getComputedStyle(element);
+            return (
+              parseFloat(style.paddingLeft) +
+              parseFloat(style.paddingRight) +
+              parseFloat(style.borderLeftWidth) +
+              parseFloat(style.borderRightWidth)
+            );
+          };
+          label.style.width = 'min-content';
+          const row = label.getBoundingClientRect().width;
+          label.style.width = '';
+          return {
+            root: parseFloat(
+              getComputedStyle(document.documentElement).fontSize
+            ),
+            row,
+            available:
+              dialog.getBoundingClientRect().width -
+              inline(dialog) -
+              inline(card),
+            page: document.documentElement.scrollWidth - window.innerWidth,
+            dialog: dialog.scrollWidth - dialog.clientWidth
+          };
+        });
+      expect(sizes.root, JSON.stringify(sizes)).toBe(32);
+      expect(sizes.row, JSON.stringify(sizes)).toBeLessThanOrEqual(
+        sizes.available
+      );
+      if (width >= 600) {
+        expect(sizes.page, JSON.stringify(sizes)).toBeLessThanOrEqual(0);
+        expect(sizes.dialog, JSON.stringify(sizes)).toBeLessThanOrEqual(0);
+      }
     });
   }
 
