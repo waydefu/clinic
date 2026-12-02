@@ -155,8 +155,9 @@ function open(
 
 export function confirmDialog(message, { danger = false, ...labels } = {}) {
   ensureDialog();
-  // 授權碼欄也要收：委派刪除後的下一個確認框不可多出它（E2b 回報）。
+  // 授權碼欄也要收、值也清掉：委派刪除後的下一個確認框不可多出它（E2b 回報）。
   reasonField.hidden = secretField.hidden = true;
+  secretInput.value = '';
   return open(message, { danger, ...labels });
 }
 

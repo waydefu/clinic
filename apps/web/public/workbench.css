@@ -93,8 +93,10 @@ html.synthetic-workbench-ready .cp-boot-status {
 .topbar-tools > summary {
   display: none;
 }
-/* 工作臺的固定表頭比患者頁高（多一列導覽），所以錨點要讓開更多。 */
+/* 工作臺的固定表頭比患者頁高（多一列導覽），所以錨點要讓開更多。精簡批次列的
+   高度＝一顆 44px 按鈕加上下內距（workbench-A9）。 */
 :root {
+  --batch-compact-height: 3.5rem;
   --scroll-anchor-offset: 8.5rem;
 }
 .workspace-section,
@@ -431,6 +433,12 @@ html.synthetic-workbench-ready .cp-boot-status {
     align-items: last baseline;
   }
 }
+/* 分區標題只在 <wbr> 與標點處換行，不留「管理」拆成「管／理」的孤字（ART-T7）；整行
+   都放不下時才在任意處斷，不撐出橫捲（break-word 不會縮小最小寬度）。 */
+.section-heading h2 {
+  overflow-wrap: break-word;
+  word-break: keep-all;
+}
 /* 摘要卡片幾張就分幾欄，不留第四欄的空位。 */
 #overview .summary-grid {
   grid-template-columns: repeat(auto-fit, minmax(min(12rem, 100%), 1fr));
@@ -679,6 +687,10 @@ html.synthetic-workbench-ready .cp-boot-status {
 /* 批次操作列。它是表格的工具列，所以貼著表格上緣、用比表面稍深的底色與表格
    本身分開；沒有選取任何一筆時按鈕是停用的，整條仍留在原位，版面才不會在
    勾第一筆的瞬間跳動。 */
+/* 精簡批次列只在手機、而且完整版離開畫面時出現（見手機區塊）。 */
+.batch-compact {
+  display: none;
+}
 .batch-bar {
   align-items: center;
   background: var(--surface-soft);
@@ -1406,16 +1418,21 @@ select {
 .confirm-dialog .field-error {
   color: var(--danger);
 }
-/* 建立預約的兩欄並排：說明排在那一組欄位下方、各佔一行，不把旁邊的欄位擠走
-   （workbench-10）。 */
-.booking-form .inline-fields > .field-error {
-  flex-basis: 100%;
-  margin-top: 0;
-  order: 1;
-}
-/* 說明在欄位容器裡、欄位正下方，左緣和欄位對齊；間距大於聚焦框的外擴（3px＋3px）。 */
-.follow-up-field > .field-error {
+/* 說明在欄位容器裡、欄位正下方，左緣和欄位對齊；間距大於聚焦框的外擴（3px＋3px）。
+   建立預約比照回診表單，每一欄一個容器（workbench-10）。 */
+.follow-up-field > .field-error,
+.booking-field > .field-error {
   margin-top: var(--space-2xs);
+}
+.booking-field {
+  align-content: start;
+  display: grid;
+}
+/* 療程、時段這兩組的說明在 legend 下方，自己佔一整行。 */
+#booking-form fieldset > .field-error {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  margin: 0;
 }
 .confirm-dialog-reason:has(+ .field-error:not([hidden])) {
   margin-bottom: 0;
@@ -1424,7 +1441,7 @@ select {
   margin: var(--space-2xs) 0 var(--space-md);
 }
 #follow-up-list [aria-invalid='true'],
-.booking-form [aria-invalid='true'],
+#booking-form [aria-invalid='true'],
 .confirm-dialog-reason [aria-invalid='true'] {
   border: 2px solid var(--danger);
 }
@@ -1568,18 +1585,22 @@ select {
   color: var(--ink-muted);
 }
 /* 患者資訊的片段之間補「·」，畫在片段左側的間距裡；換行後落在行首的那一個被
-   overflow 裁掉，所以「·」不會出現在行首或行尾（W2）。 */
+   overflow 裁掉，所以「·」不會出現在行首或行尾（W2）。報讀與複製用標記裡視覺隱藏的
+   「 · 」，這裡的「·」不重複讀。片段放大文字時可以換行，不被裁掉。 */
 .appointment-table .detail-line {
   column-gap: var(--space-xs);
   display: flex;
   flex-wrap: wrap;
   overflow: hidden;
 }
-.appointment-table .detail-line > span {
+.appointment-table .detail-line > .nowrap {
+  min-width: 0;
   position: relative;
+  white-space: normal;
 }
-.appointment-table .detail-line > span + span::before {
+.appointment-table .detail-line > .nowrap ~ .nowrap::before {
   content: '·';
+  content: '·' / '';
   position: absolute;
   right: 100%;
   text-align: center;
@@ -1623,10 +1644,11 @@ select {
   padding: var(--space-xs);
 }
 
-/* 中等寬度（清單不到 64rem，約 769～1279 寬）七欄放不下：先讓表在清單內橫向捲動，
-   而不是立刻拆成卡片；「處置」欄釘在右緣、左側一條分隔線，動作永遠看得到，被它
-   蓋住的欄位就是「右邊還有」的線索（workbench-A7、R-20）。以清單寬度判斷，1025～
-   1279 寬才不會撐出整頁橫捲；夠寬時不設捲動容器，最後幾列的選單才不被裁掉。 */
+/* 中等寬度（清單不到 64rem，約 769～1279 寬）七欄放不下：處置鍵改成上下排，欄寬只剩
+   最寬那顆，狀態欄才看得到；還放不下時表在清單內橫向捲動，「處置」欄釘在右緣，左側
+   的分隔線與漸層提示「右邊還有」（workbench-A7、R-20）。以清單寬度判斷，1025～1279
+   寬才不會撐出整頁橫捲；夠寬時不設捲動容器。捲動容器會裁掉超出下緣的選單，選單開著
+   時清單下方留出一個選單的高度。 */
 #appointments-section {
   container-type: inline-size;
 }
@@ -1634,6 +1656,13 @@ select {
   @container (width < 64rem) {
     #appointments {
       overflow-x: auto;
+    }
+    #appointments:has(.action-menu[open]) {
+      padding-bottom: calc(6 * var(--control-height-md));
+    }
+    .appointment-table .appointment-controls {
+      align-items: stretch;
+      flex-direction: column;
     }
     .appointment-table td[data-label='處置'],
     .appointment-table th:last-child {
@@ -1643,19 +1672,22 @@ select {
       right: 0;
       z-index: 1;
     }
+    .appointment-table td[data-label='處置']::before,
+    .appointment-table th:last-child::before {
+      background: linear-gradient(to left, var(--line), transparent);
+      content: '';
+      inset-block: 0;
+      pointer-events: none;
+      position: absolute;
+      right: 100%;
+      width: var(--space-xs);
+    }
     .follow-up-pending > td[data-label='處置'] {
       background: var(--surface-soft);
     }
-    /* sticky 自成堆疊層：開著選單的那一格要壓過下面幾列的處置格。捲動容器會裁掉
-       超出表格下緣的選單，所以最後兩列（前面至少還有兩列時）往上開。 */
+    /* sticky 自成堆疊層：開著選單的那一格要壓過下面幾列的處置格。 */
     .appointment-table td:has(> .appointment-controls > .action-menu[open]) {
       z-index: 2;
-    }
-    .appointment-table
-      tbody
-      > tr:nth-last-child(-n + 4):nth-child(n + 5)
-      .action-menu-list {
-      bottom: 100%;
     }
   }
 }
@@ -1742,17 +1774,37 @@ select {
     margin-bottom: var(--space-xs);
     padding: 0 var(--space-2xs) var(--space-2xs);
   }
-  /* 勾選後批次列黏在頂端（結果訊息出現時排在它下方），不必捲回清單上方找
-     （workbench-A9）。 */
-  .batch-bar:has(:checked, :indeterminate) {
+  /* 勾選後往下捲、完整的批次列離開畫面時，一行精簡版黏在頂端（結果訊息出現時排在
+     它下方）：已選筆數加兩個批次動作（workbench-A9）。負的下邊界抵掉自己的高度，
+     出現或收起都不推動下面的清單。 */
+  .batch-compact[data-away='true']:not([hidden]) {
+    align-items: center;
+    background: var(--surface-soft);
+    block-size: var(--batch-compact-height);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    box-sizing: border-box;
+    display: flex;
+    gap: var(--space-2xs);
+    margin-bottom: calc(-1 * var(--batch-compact-height));
+    padding: 0 var(--space-2xs);
     position: sticky;
     top: 0;
     z-index: 6;
   }
+  .batch-compact > span {
+    flex: 1 1 auto;
+    font-weight: var(--weight-bold);
+    white-space: nowrap;
+  }
+  .batch-compact .button {
+    padding-inline: var(--space-2xs);
+    white-space: nowrap;
+  }
   .dashboard:has(
       > .status-banner:is([data-state='success'], [data-state='error'])
     )
-    .batch-bar {
+    .batch-compact {
     top: var(--status-height);
   }
   /* 只有帶欄位名的格子才補 ::before；跨欄的展開列（colspan、無 data-label）
@@ -1855,7 +1907,7 @@ select {
   flex-wrap: wrap;
   gap: var(--space-xs);
 }
-.booking-form .inline-fields > label {
+.booking-form .inline-fields > .booking-field {
   flex: 1 1 12rem;
 }
 .detail-line {
@@ -2072,7 +2124,9 @@ select {
   border-top: 0;
   padding-top: 0;
 }
+/* 日期欄跟著當天的列拉高，但內容靠上：「今天」的膠囊不被拉成長條（盲測）。 */
 .wv-agenda-date {
+  align-content: start;
   color: var(--ink-muted);
   display: grid;
   /* 日期欄放得下「12月2日」與營業時段；放大文字時事件改排到下一列（#4）。 */

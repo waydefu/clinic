@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  idTail,
   renderCaseAssignments,
   renderFollowUps,
   renderTasks,
@@ -136,6 +137,15 @@ describe('Phase 1 workbench scope policy', () => {
     expect(html).toContain('合成個管師 A');
   });
 
+  // 和患者頁的「預約末碼」同一個規則：只取英數字、大寫、末 4 碼（E3、W2）。
+  it('shows the appointment tail as four uppercase letters or digits', () => {
+    expect(idTail('appointment_001')).toBe('T001');
+    expect(idTail('appointment_pagination_025')).toBe('N025');
+    expect(idTail('a1b2c3d4e5f60718293a4b5c6d7e8f90')).toBe('8F90');
+    expect(idTail('B7C5-3C95_640c')).toBe('640C');
+    expect(idTail(undefined)).toBe('');
+  });
+
   // C1 伺服器清單不帶病患紀錄：患者欄不能印 32 位雜湊，顯示「（未留姓名）」。
   it('shows a plain label instead of a raw hash when the patient record is absent', () => {
     const state = completedState();
@@ -148,7 +158,7 @@ describe('Phase 1 workbench scope policy', () => {
     state.tasks.pendingCaseAssignments = [appointmentId];
     const html = renderCaseAssignments(state);
     expect(html).toContain('（未留姓名）');
-    expect(html).toContain('預約 · 末 4 碼 8f90 · 回診 · 合成測試項目');
+    expect(html).toContain('預約 · 末 4 碼 8F90 · 回診 · 合成測試項目');
     expect(html).toContain('aria-label="（未留姓名） 的個管師"');
     expect(html).not.toContain(`>${patientId}<`);
     expect(html).not.toContain(`>${appointmentId}<`);

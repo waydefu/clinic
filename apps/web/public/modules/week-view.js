@@ -11,7 +11,7 @@ import { escapeHtml } from './ui-format.js';
  *
  * 設計呼應診所的真實規則，而非通用日曆：
  *   - 表頭直接取自該週每日的 weekly availability／date exception，不寫死時刻。
- *   - 沒有預約的 cell 保持空白；只有真實預約或回診提醒會產生事件按鈕。
+ *   - 沒有預約的 cell 只寫「尚無預約」（和手機一致，W2）；只有真實預約或回診提醒會產生事件按鈕。
  *   - 排班外仍存在的預約留在其日期欄，避免設定改變後資料從畫面消失。
  *
  * 這是**呈現層**：資料仍由 store 提供，處置動作留在下方的預約清單。點事件會
@@ -38,16 +38,20 @@ const hoursHtml = (intervals) =>
         `<span class="nowrap">${escapeHtml(interval.startLocalTime)}–${escapeHtml(interval.endLocalTime)}</span>`
     )
     .join('、');
-// 待到診的預約照常顯示；已到診、已完成、未到淡化（虛線框）留在原位，那天才不會
-// 被當成「尚無預約」；已取消的不顯示（W2）。
+// 已完成、未到淡化（虛線框）留在原位，那天才不會被當成「尚無預約」；已到診還要按
+// 「完成看診」，照常顯示；已取消的不顯示（W2）。
 const PENDING_STATUSES = ['confirmed', 'cancellation_requested'];
 const doneClass = (appointment) =>
-  PENDING_STATUSES.includes(appointment.status) ? '' : ' wv-done';
-// 那天有預約、但都已處理：和「尚無預約」分開講。
-const emptyNote = (appointments) =>
-  appointments.some((item) => PENDING_STATUSES.includes(item.status))
+  [...PENDING_STATUSES, 'arrived'].includes(appointment.status)
     ? ''
-    : '沒有待到診的預約';
+    : ' wv-done';
+// 那天沒有預約，或有預約、但沒有待到診的：兩種分開講（手機與桌機同一句）。
+const emptyNote = (appointments) =>
+  appointments.length === 0
+    ? '尚無預約'
+    : appointments.some((item) => PENDING_STATUSES.includes(item.status))
+      ? ''
+      : '沒有待到診的預約';
 
 /**
  * 把同一天的預約排成「需要時才分欄」的視覺軌道。
@@ -283,8 +287,9 @@ export function renderWeekView(state, weekStart, todayDate) {
           eventBlock(layout, patientName(layout.appointment.patientId))
         )
         .join('');
-      const cellLabel = `${monthDay(date)} ${label}，${appointments.length === 0 ? '無預約' : `${appointments.length} 筆預約${emptyNote(appointments) ? '，沒有待到診的預約' : ''}`}`;
-      return `<td class="wv-date-cell" aria-label="${escapeHtml(cellLabel)}">${events}</td>`;
+      const note = emptyNote(appointments);
+      const cellLabel = `${monthDay(date)} ${label}，${appointments.length === 0 ? '無預約' : `${appointments.length} 筆預約${note ? `，${note}` : ''}`}`;
+      return `<td class="wv-date-cell" aria-label="${escapeHtml(cellLabel)}">${note ? `<p class="wv-agenda-empty">${note}</p>` : ''}${events}</td>`;
     })
     .join('');
 
@@ -317,7 +322,7 @@ export function renderAgendaView(state, weekStart, todayDate) {
       .filter((item) => taipeiDate(item.startsAt) === date)
       .sort((left, right) => left.startsAt.localeCompare(right.startsAt));
 
-    const note = events.length === 0 ? '尚無預約' : emptyNote(events);
+    const note = emptyNote(events);
     const rows =
       (note ? `<li class="wv-agenda-empty">${note}</li>` : '') +
       events

@@ -114,9 +114,13 @@ export function appointmentTarget(state, id) {
 
 // 清單只顯示遮罩後的身分證字號，避免在櫃台螢幕上完整外露。
 // C1 伺服器清單不帶病患資料（ADR-0007），沒有姓名時顯示「（未留姓名）」，不印任何編號。
-function idTail(id) {
-  return String(id ?? '').slice(-4);
-}
+// 預約末碼：只取英數字、轉大寫、取末 4 碼，合成 id 的底線不上畫面。和患者頁的
+// 「預約末碼」同一個規則（patient-app.js，E3）；兩邊改一邊就要改另一邊。
+export const idTail = (id) =>
+  String(id ?? '')
+    .replace(/[^a-z0-9]/gi, '')
+    .slice(-4)
+    .toUpperCase();
 function patientLabel(state, id) {
   const record = patient(state, id);
   return record?.name ?? '（未留姓名）';
@@ -132,9 +136,14 @@ const keepEach = (text, separator) =>
 // 「2026年12月31日」整段不斷行，只在日期與星期之間換行：桌機清單排成「日期／星期
 // 時間」兩行（ART-D3，W2；欄寬由 workbench.css 收窄的表格內距讓出來）。
 const keepDate = (value) => keepEach(formatFullDate(value), ' ');
-// 每段各自不斷行；段與段之間的「·」由 workbench.css 補上，換行時落在行首的那一個
-// 被裁掉，所以「·」不會出現在行首或行尾（W2）。
-const pieces = (list) => list.filter(Boolean).map(keep).join('');
+// 段與段之間看得見的「·」由 workbench.css 畫，換行時落在行首的那一個被裁掉，所以
+// 「·」不會出現在行首或行尾（W2）；文字裡另留一個視覺隱藏的「 · 」，複製與搜尋時
+// 段落仍分得開。
+const pieces = (list) =>
+  list
+    .filter(Boolean)
+    .map(keep)
+    .join('<span class="visually-hidden"> · </span>');
 
 function patientDetail(state, appointment) {
   const record = patient(state, appointment.patientId);
@@ -818,7 +827,7 @@ export function renderAppointments(
         rescheduleForm === '' && notesForm === ''
           ? ''
           : `<tr role="row" class="appointment-forms" data-appointment-forms="${escapeHtml(appointment.id)}"><td role="cell" colspan="7">${rescheduleForm}${notesForm}</td></tr>`;
-      return `<tr role="row" class="appointment-row" data-appointment-card="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間"><span class="cell-date">${keepDate(appointment.startsAt)}</span> <strong class="cell-time">${escapeHtml(formatTime(appointment.startsAt))}</strong></td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')}</span></td><td role="cell" data-label="療程">${keepEach(appointment.itemLabel ?? '', '、')}</td><td role="cell" data-label="狀態"><span class="status-chip status-${escapeHtml(appointment.status)}"><span class="status-icon" aria-hidden="true">${statusIcons[appointment.status] ?? ''}</span>${escapeHtml(APPOINTMENT_STATUS_LABELS[appointment.status] ?? appointment.status)}</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${primary.html}${notesControl}${actionMenu(appointment, primary.id, permissions, state.online)}</div></td></tr>${forms}`;
+      return `<tr role="row" class="appointment-row" data-appointment-card="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間"><span class="cell-date">${keepDate(appointment.startsAt)}</span> <strong class="cell-time">${escapeHtml(formatTime(appointment.startsAt))}</strong></td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')}</span></td><td role="cell" data-label="療程"><span>${keepEach(appointment.itemLabel ?? '', '、')}</span></td><td role="cell" data-label="狀態"><span class="status-chip status-${escapeHtml(appointment.status)}"><span class="status-icon" aria-hidden="true">${statusIcons[appointment.status] ?? ''}</span>${escapeHtml(APPOINTMENT_STATUS_LABELS[appointment.status] ?? appointment.status)}</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${primary.html}${notesControl}${actionMenu(appointment, primary.id, permissions, state.online)}</div></td></tr>${forms}`;
     })
     .join('');
 

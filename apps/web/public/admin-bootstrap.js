@@ -484,17 +484,19 @@ async function runUiAction({
   const restoreFocus = (preferred) => {
     if (control === undefined || document.activeElement !== document.body)
       return;
-    const target =
-      preferred ??
-      (control.isConnected && !control.disabled
-        ? control
-        : rowControl(
-            document.querySelector(`[data-appointment-card="${id}"]`)
-          ));
-    if (target) target.focus();
-    else {
-      elements.status.tabIndex = -1;
-      elements.status.focus({ preventScroll: true });
+    elements.status.tabIndex = -1;
+    // 依序試，focus() 沒成功（隱藏、停用）就換下一個。
+    for (const target of [
+      preferred,
+      control,
+      id &&
+        rowControl(
+          document.querySelector(`[data-appointment-card="${CSS.escape(id)}"]`)
+        ),
+      elements.status
+    ]) {
+      target?.focus({ preventScroll: target === elements.status });
+      if (document.activeElement === target) return;
     }
   };
   if (outcome.ok) {
@@ -902,11 +904,12 @@ function revealAppointmentCard(id, { resetFiltersIfMissing = false } = {}) {
  */
 function renderBatchBar() {
   const bar = elements['appointment-batch-bar'];
+  const compact = elements['appointment-batch-compact'];
   const rows = [
     ...elements.appointments.querySelectorAll('[data-appointment-select]')
   ];
   // 沒有任何可選的列時整條收起來，畫面上不留一條空工具列。
-  bar.hidden = rows.length === 0;
+  bar.hidden = compact.hidden = rows.length === 0;
   if (bar.hidden) return;
 
   const rowIds = new Set(rows.map((row) => row.dataset.appointmentSelect));
@@ -935,7 +938,14 @@ function renderBatchBar() {
     // 沒有權限就整顆不出現，與單筆處置選單一致。
     button.hidden = !permissions.includes(PERMISSIONS.CANCEL_BOOKING);
     button.disabled = !eligible(action);
+    // 精簡版的同一個動作跟著停用或隱藏。
+    Object.assign(compact.querySelector(`[data-batch-action="${action}"]`), {
+      hidden: button.hidden,
+      disabled: button.disabled
+    });
   }
+  compact.hidden = selected.length === 0;
+  compact.firstElementChild.textContent = `已選 ${selected.length} 筆`;
 
   // 全選方塊的三態：全選、全不選、部分選取（indeterminate＝無障礙 API 的
   // mixed）。indeterminate 只能用 JS 設，HTML 屬性沒有這個狀態。
@@ -1008,7 +1018,7 @@ function renderBookingForm() {
   const slot = state.slots.find((item) => item.id === selectedSlotId);
   elements['booking-slot-hint'].textContent =
     slot === undefined
-      ? '請先於下方「可預約時段」選擇一個時間點。'
+      ? '請先在上方「可預約時段」選一個時間。'
       : // 走共用的格式化器：時區與格式只有 taipei-time／ui-format 一個來源，
         // 這裡先前自己拼 `toLocaleString('zh-TW', { timeZone: … })`，於是同一個
         // 時間在櫃台的兩處顯示成兩種樣子。
@@ -1350,9 +1360,15 @@ document.addEventListener('pointerdown', (event) => {
 });
 document.addEventListener('focusin', (event) => {
   closeMenus(event.target);
-  // 聚焦的控制項不落在黏住的結果訊息底下（E2b 第五輪 B2，WebKit 的 focus()）。桌機的
-  // 訊息一直黏在頂端，Shift+Tab 往上時同樣會被蓋住（workbench-7）。
-  clearCoverForFocus(event.target, elements.status);
+  // 聚焦的控制項不落在黏住的結果訊息或精簡批次列底下（E2b 第五輪 B2，WebKit 的
+  // focus()）。桌機的訊息一直黏在頂端，Shift+Tab 往上時同樣會被蓋住（workbench-7）；
+  // 桌機只在鍵盤聚焦時讓開，滑鼠點下去不捲走按鈕。
+  if (mobileViewport.matches || event.target.matches(':focus-visible'))
+    for (const cover of [
+      elements.status,
+      elements['appointment-batch-compact']
+    ])
+      clearCoverForFocus(event.target, cover);
   if (
     !elements['notification-popover'].hidden &&
     !elements['notification-popover'].contains(event.target) &&
@@ -1667,11 +1683,12 @@ elements.slots.addEventListener('click', (event) => {
   renderSlotList();
   // 重畫換掉了剛按的那顆，焦點留在新的同一顆上（WS-3）。
   elements.slots
-    .querySelector(`[data-select-slot="${selectedSlotId}"]`)
+    .querySelector(`[data-select-slot="${CSS.escape(selectedSlotId)}"]`)
     ?.focus();
   renderBookingForm();
+  showFieldError(elements['booking-slot-group']);
   message(
-    '已選擇時段，請確認上方預約資料後建立。',
+    '已選擇時段，確認資料後按下方「建立預約」。',
     'success',
     'booking-form-status'
   );
@@ -1679,26 +1696,29 @@ elements.slots.addEventListener('click', (event) => {
 
 elements['booking-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
-  if (selectedSlotId === undefined)
+  // 漏填、格式錯、沒勾療程、沒選時段一次列出：每一欄、每一組在自己下方寫出原因，
+  // 焦點到第一個錯處，公告共幾處（workbench-10、R-8）。
+  const issues = Object.keys(BOOKING_CHECKS).filter((id) =>
+    showFieldError(elements[id], bookingIssue(elements[id]))
+  );
+  if (issues.length > 0) {
+    const first = elements[issues[0]];
+    (first.matches('fieldset')
+      ? first.querySelector('button:not([disabled]), input')
+      : first
+    )?.focus();
     return message(
-      '尚未建立：請先於下方「可預約時段」選擇一個時間點。',
+      `尚未建立：有 ${issues.length} 處要補上或修正，請看欄位下方的說明。`,
       'error',
       'booking-form-status'
     );
+  }
   const noteTags = [
     ...elements['booking-tags'].querySelectorAll('[data-booking-tag]:checked')
   ].map((item) => item.dataset.bookingTag);
   const itemIds = [
     ...elements['booking-items'].querySelectorAll('[data-booking-item]:checked')
   ].map((item) => item.dataset.bookingItem);
-  // 在送出之前先講清楚，而不是讓 store 丟一句「請選擇看診項目」——那句話會出現
-  // 在表單狀態列上，但使用者要往回捲才看得到自己漏了哪一組勾選。
-  if (itemIds.length === 0)
-    return message(
-      '尚未建立：請至少勾選一個療程／看診項目。',
-      'error',
-      'booking-form-status'
-    );
   // 回診用伺服器患者 id 預約；沒有就不送，免得被當成新患者資料而讓伺服器拒絕。
   const followUpPatient =
     bookingSuggestion?.patientId ??
@@ -1851,7 +1871,7 @@ const BATCH_LABELS = {
   cancel: { verb: '確認取消', done: '已取消並釋放時段' },
   no_show: { verb: '標記未到', done: '已標記未到並釋放時段' }
 };
-elements['appointment-batch-bar'].addEventListener('click', async (event) => {
+async function runBatch(event) {
   const button = event.target.closest('[data-batch-action]');
   if (button === null) return;
   const action = button.dataset.batchAction;
@@ -1898,6 +1918,8 @@ elements['appointment-batch-bar'].addEventListener('click', async (event) => {
         message(`${ids.length} 筆${done}。`, 'success');
         return;
       }
+      // 伺服器模式：多半是別台先改過，重讀才看得到現在的狀態（N8）。
+      void sync?.refresh();
       // 全數失敗不再以「0 筆已取消」開頭；還能再做時附「重試」（N8）。
       message(
         `${failures.length === ids.length ? `${ids.length} 筆都` : `${ids.length - failures.length} 筆${done}；${failures.length} 筆`}未處理，仍保持勾選（${failures.join('、')}）。`,
@@ -1907,11 +1929,22 @@ elements['appointment-batch-bar'].addEventListener('click', async (event) => {
       );
     }
   });
-});
+}
+// 完整批次列與手機往下捲時黏在頂端的精簡版，按鈕走同一條路徑（workbench-A9）。
+for (const key of ['appointment-batch-bar', 'appointment-batch-compact'])
+  elements[key].addEventListener('click', runBatch);
+// 完整版離開畫面才顯示精簡版，兩者不同時出現。
+new IntersectionObserver(([entry]) => {
+  elements['appointment-batch-compact'].dataset.away = String(
+    !entry.isIntersecting
+  );
+}).observe(elements['appointment-batch-bar']);
 
 // 捲到回診表單並把焦點帶進去：只捲不移焦點，鍵盤使用者還停在已捲出畫面的列上（N5）。
 function revealFollowUpForm(id) {
-  const form = document.querySelector(`[data-follow-up-form="${id}"]`);
+  const form = document.querySelector(
+    `[data-follow-up-form="${CSS.escape(id)}"]`
+  );
   scrollToElement(form, 'center', elements.status);
   form?.querySelector('select, input, button')?.focus({ preventScroll: true });
 }
@@ -2417,65 +2450,99 @@ elements['discard-schedule'].addEventListener('click', async () => {
   });
 });
 
-// 漏選時用頁內的中文說明與 aria-invalid，不用瀏覽器的驗證氣泡——瀏覽器是英文時
-// 氣泡就是英文（#8、D10）。說明放在 label 後面（同一個欄位容器裡、欄位正下方），
-// 用 aria-describedby 連到欄位：放在 label 裡會被併進欄位的名稱（N-b）。⚠ 是
-// aria-hidden，描述只讀「請選擇…」。建立預約表單同一套：必填漏填時每欄寫出是哪一欄，
-// 並公告共幾欄（workbench-10、R-8）。
-function reportInvalid(event) {
-  event.preventDefault();
-  const field = event.target;
-  const label = field.closest('label');
-  const id = `${field.id || `follow-up-error-${field.form?.dataset.followUpForm}-${field.name}`}-error`;
-  field.setAttribute('aria-invalid', 'true');
-  field.setAttribute('aria-describedby', id);
-  label?.classList.add('has-error');
-  if (document.getElementById(id) === null) {
-    const error = Object.assign(document.createElement('span'), {
-      className: 'field-error field-error--icon',
-      id
-    });
-    const icon = Object.assign(document.createElement('span'), {
-      textContent: '⚠ '
-    });
-    icon.setAttribute('aria-hidden', 'true');
-    error.append(
-      icon,
-      field.name === 'status'
-        ? '請選擇醫師指示。'
-        : field.id
-          ? `請${field.matches('select') ? '選擇' : '填寫'}${label.firstChild.textContent.trim()}。`
-          : '請確認這一欄。'
-    );
-    (label ?? field).after(error);
-  }
-  // 只在第一個漏填的欄位做一次；fieldset 也會符合 :invalid，所以逐欄算。
-  const invalid = [...(field.form?.elements ?? [])].filter(
-    (item) => item.willValidate && !item.validity.valid
-  );
-  if (invalid[0] !== field) return;
-  field.focus();
-  if (field.form === elements['booking-form'])
-    message(
-      `尚未建立：還有 ${invalid.length} 個欄位要填，請看欄位下方的說明。`,
-      'error',
-      'booking-form-status'
-    );
-}
-function clearInvalid(event) {
-  const field = event.target;
-  if (field.getAttribute('aria-invalid') !== 'true' || !field.validity.valid)
-    return;
+// 欄位下方的中文說明，不用瀏覽器的驗證氣泡——瀏覽器是英文時氣泡就是英文（#8、D10）。
+// 說明放在欄位容器裡、label 後面（欄位正下方），用 aria-describedby 連到欄位：放在
+// label 裡會被併進欄位的名稱（N-b）。⚠ 是 aria-hidden，描述只讀說明文字。一組勾選
+// 或時段（fieldset）的說明放在 legend 下方、連到整組（workbench-10）。沒有 text 就收掉。
+function showFieldError(field, text, id = `${field.id}-error`) {
   document.getElementById(field.getAttribute('aria-describedby'))?.remove();
-  field.removeAttribute('aria-invalid');
-  field.removeAttribute('aria-describedby');
-  field.closest('label')?.classList.remove('has-error');
+  const label = field.closest('label');
+  label?.classList.toggle('has-error', Boolean(text));
+  if (!text) {
+    field.removeAttribute('aria-invalid');
+    field.removeAttribute('aria-describedby');
+    return false;
+  }
+  const error = Object.assign(document.createElement('span'), {
+    className: 'field-error field-error--icon',
+    id
+  });
+  const icon = Object.assign(document.createElement('span'), {
+    textContent: '⚠ '
+  });
+  icon.setAttribute('aria-hidden', 'true');
+  error.append(icon, text);
+  if (field.matches('fieldset')) field.querySelector('legend').after(error);
+  else {
+    (label ?? field).after(error);
+    field.setAttribute('aria-invalid', 'true');
+  }
+  field.setAttribute('aria-describedby', id);
+  return true;
 }
-for (const form of [elements['follow-up-list'], elements['booking-form']]) {
-  form.addEventListener('invalid', reportInvalid, true);
-  form.addEventListener('change', clearInvalid);
-  form.addEventListener('input', clearInvalid);
-}
+elements['follow-up-list'].addEventListener(
+  'invalid',
+  (event) => {
+    event.preventDefault();
+    const field = event.target;
+    showFieldError(
+      field,
+      field.name === 'status' ? '請選擇醫師指示。' : '請確認這一欄。',
+      `follow-up-error-${field.form?.dataset.followUpForm}-${field.name}`
+    );
+    if (field.form?.querySelector(':invalid') === field) field.focus();
+  },
+  true
+);
+elements['follow-up-list'].addEventListener('change', (event) => {
+  if (event.target.getAttribute('aria-invalid') === 'true')
+    showFieldError(event.target);
+});
+
+// 建立預約的檢查，依畫面由上到下的順序；規則和 domain 的病患資料檢查一致
+// （packages/domain/src/patient-identity.ts）。有 JS 時自己驗，沒有 JS 仍有原生驗證。
+const daysInMonth = () => {
+  const month = Number(elements['booking-birth-month'].value);
+  return month >= 1 && month <= 12
+    ? new Date(Date.UTC(2024, month, 0)).getUTCDate()
+    : 31;
+};
+const BOOKING_CHECKS = {
+  'booking-name': (value) => !value && '請填寫姓名。',
+  'booking-phone': (value, field) =>
+    value
+      ? (!/^[0-9+\-() ]{8,20}$/.test(value) ||
+          value.replace(/\D/g, '').length < 8) &&
+        '電話請填 8–20 位數字，例如 0912345678。'
+      : field.required && '請填寫電話。',
+  'booking-birth-month': (value) =>
+    !value
+      ? '請填寫生日的月份。'
+      : (!/^\d{1,2}$/.test(value) || value < 1 || value > 12) &&
+        '月份請填 1–12 的數字。',
+  'booking-birth-day': (value) =>
+    !value
+      ? '請填寫生日的日期。'
+      : (!/^\d{1,2}$/.test(value) || value < 1 || value > daysInMonth()) &&
+        `日期請填 1–${daysInMonth()} 的數字。`,
+  'booking-nationality': (value) => !value && '請選擇國籍。',
+  'booking-items': () =>
+    !elements['booking-items'].querySelector(':checked') &&
+    '請至少勾選一個療程／看診項目。',
+  'booking-slot-group': () =>
+    selectedSlotId === undefined && '請在上方「可預約時段」選一個時間。'
+};
+const bookingIssue = (field) =>
+  !field.disabled && BOOKING_CHECKS[field.id](field.value?.trim() ?? '', field);
+elements['booking-form'].noValidate = true;
+// 改過的欄位或勾選組修好了就收掉說明；還沒修好不搶先換字（R-8）。
+for (const type of ['input', 'change'])
+  elements['booking-form'].addEventListener(type, (event) => {
+    const field =
+      event.target.closest('fieldset[aria-describedby]') ?? event.target;
+    if (field.id in BOOKING_CHECKS && !bookingIssue(field))
+      showFieldError(field);
+  });
 
 elements['follow-up-list'].addEventListener('submit', async (event) => {
   const form = event.target.closest('[data-follow-up-form]');

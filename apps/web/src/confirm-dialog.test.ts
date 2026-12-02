@@ -81,11 +81,17 @@ it('授權碼欄在下一個一般確認框收起（委派刪除後不殘留）'
     secret: { label: '管理者提供的授權碼' }
   });
   expect(secretField().hidden).toBe(false);
+  const secretInput = secretField().children.find(
+    (node) => node instanceof FakeNode && node.tag === 'input'
+  ) as FakeNode;
+  secretInput.value = 'morning-key';
   cancel().click();
   await expect(deletion).resolves.toBeUndefined();
 
   const arrival = confirmDialog('確認到診。');
   expect(secretField().hidden).toBe(true);
+  // 收起時一併清掉，授權碼不留在頁面上。
+  expect(secretInput.value).toBe('');
   cancel().click();
   await expect(arrival).resolves.toBe(false);
   vi.unstubAllGlobals();

@@ -196,7 +196,7 @@ describe('週曆事件排版', () => {
     }
   });
 
-  it('已到診、已完成、未到淡化顯示，已取消不顯示；全部處理完的那天不說「尚無預約」（W2）', () => {
+  it('已完成、未到淡化顯示，已到診照常、已取消不顯示；全部處理完的那天不說「尚無預約」（W2）', () => {
     const state: any = initialState();
     state.patients.push({ id: 'patient_done', name: '合成患者' });
     const at = (id: string, startsAt: string, status: string) => ({
@@ -220,16 +220,16 @@ describe('週曆事件排版', () => {
     const grid = renderWeekView(state, '2029-12-31', '2029-12-31');
     for (const html of [agenda, grid]) {
       expect(html).not.toContain('data-week-event="appointment_cancelled"');
-      for (const id of [
-        'appointment_completed',
-        'appointment_no_show',
-        'appointment_arrived'
-      ])
+      for (const id of ['appointment_completed', 'appointment_no_show'])
         expect(html).toMatch(
           new RegExp(`class="[^"]*wv-done"[^>]*data-week-event="${id}"`)
         );
+      // 已到診還要按「完成看診」，不淡化。
       expect(html).toMatch(
         /class="[^"]*wv-status-confirmed" data-week-event="appointment_waiting"/
+      );
+      expect(html).toMatch(
+        /class="[^"]*wv-status-arrived" data-week-event="appointment_arrived"/
       );
     }
     const day = (date: string) =>
@@ -243,9 +243,12 @@ describe('週曆事件排版', () => {
     expect(day('1月4日')).toContain('尚無預約');
     expect(grid).toContain('1月2日 星期三，2 筆預約，沒有待到診的預約');
     expect(grid).toContain('1月3日 星期四，2 筆預約"');
+    // 桌機欄也寫出看得見的字，和手機一致。
+    expect(grid).toContain('<p class="wv-agenda-empty">沒有待到診的預約</p>');
+    expect(grid).toContain('<p class="wv-agenda-empty">尚無預約</p>');
   });
 
-  it('桌機只呈現正常開放日期，營業時間只在表頭且空 cell 不製造事件占位', () => {
+  it('桌機只呈現正常開放日期，營業時間只在表頭，空 cell 只寫「尚無預約」不製造事件', () => {
     const html = renderWeekView(initialState(), '2029-12-31', '2029-12-31');
 
     expect(html).toContain('class="wv-date-table"');
@@ -255,7 +258,9 @@ describe('週曆事件排版', () => {
     expect(html).not.toContain('休診');
     expect(html).not.toContain('data-week-session');
     expect(html).not.toContain('data-week-event');
-    expect(html).not.toContain('尚無預約');
+    expect(html.split('<p class="wv-agenda-empty">尚無預約</p>')).toHaveLength(
+      5
+    );
     expect(html).not.toContain('data-top');
     expect(html).not.toContain('wv-axis');
   });
