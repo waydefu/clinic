@@ -183,7 +183,7 @@ function idempotencyKey() {
 }
 
 // 逾時後重送要沿用同一把 key，伺服器才會回放原結果，而不是當成新請求撞到自己。
-// shortcut: 只記在本頁記憶體 5 分鐘；重新整理頁面後就是新請求。
+// shortcut: 只記在本頁記憶體，距上一次重送 5 分鐘內有效；重新整理頁面後就是新請求。
 const heldKeys = new Map();
 
 function heldKeysFor(returnSession) {
@@ -206,6 +206,8 @@ function stickyKey({ method, url, body }, returnSession) {
   let held = keys.get(fp);
   if (held && Date.now() - held.at < 3e5) {
     body.idempotencyKey = held.key;
+    // 從上一次重送起算：連續重送超過 5 分鐘也不換 key，否則前一次若其實成功會重複預約。
+    held.at = Date.now();
   } else {
     held = { key, at: Date.now() };
     keys.set(fp, held);

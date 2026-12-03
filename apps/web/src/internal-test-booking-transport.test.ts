@@ -3593,6 +3593,21 @@ describe('idempotency key reuse after an unknown outcome', () => {
     expect(third).not.toBe(first);
   });
 
+  it('keeps the key while unknown-outcome retries keep coming, even past five minutes from the first', async () => {
+    const now = vi.spyOn(Date, 'now');
+    const { transport, keys } = setup([timeout, timeout, ok]);
+    now.mockReturnValue(0);
+    await expect(transport('/bookings', create())).rejects.toBeDefined();
+    now.mockReturnValue(4 * 60_000);
+    await expect(transport('/bookings', create())).rejects.toBeDefined();
+    // 8 分鐘：離第一次已超過 5 分鐘，但離上一次重送只有 4 分鐘，仍是同一筆。
+    now.mockReturnValue(8 * 60_000);
+    await transport('/bookings', create());
+    const [first, second, third] = keys();
+    expect(second).toBe(first);
+    expect(third).toBe(first);
+  });
+
   it('drops the key after a definite 4xx answer and keys by request content', async () => {
     const { transport, keys } = setup([conflict, ok, timeout, ok]);
     await expect(transport('/bookings', create())).rejects.toBeDefined();
