@@ -1635,13 +1635,14 @@ textarea {
     backdrop-filter: none;
   }
 }
-/* 按鈕標籤：一般字級放得下就整個一行（keep-all 不在中文字之間斷），只有比可用
-   寬度還長（放大文字）時才在必要處換行，不撐寬頁面（#679，WCAG 1.4.10）。
+/* 按鈕與狀態標籤：一般字級放得下就整個一行（keep-all 不在中文字之間斷），只有比
+   可用寬度還長（放大文字）時才在必要處換行，不撐寬頁面（#679，WCAG 1.4.10）。
    - anywhere：keep-all 下整句中文是一個詞，break-word 縮不了按鈕裡文字的 min-content。
    - 不收縮、最寬 100%：同一列的標題或說明先讓位，按鈕不會在一般字級被擠成一字一行。 */
 .patient-body .button,
 .patient-body .confirm-dialog-actions .button,
-.patient-body .patient-header .patient-management-open {
+.patient-body .patient-header .patient-management-open,
+.patient-body .status-chip {
   flex-shrink: 0;
   max-width: 100%;
   min-width: 0;

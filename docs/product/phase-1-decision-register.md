@@ -100,11 +100,11 @@
 
 - **原因**：E3（`PHASE1-FIX-PLAN-DECISIONS-2026-12-02` 第 3 波；F-11、web-booking-1-1～1-5、booking-2／3／5／6／7／8／18／19、A2（前兩步）、A3、A5、A7、A8、A9，以及審查與盲測的修正）加進患者頁首屏閉包的是：送出結果不明、名額被搶、截止後請來電的中文說明；結果頁的預約末碼與（台北時間）；結果與錯誤的焦點與捲動；查詢漏填指出欄位；「重新開始」防呆；確認句寫出原時段與項目、確認框的標題與關閉文字；頁首實際高度與捲動留白；手機首屏瘦身。另外接上 M 的共用捲動模組 `modules/scroll-motion.js`（減少動態與鍵盤換步驟時瞬間到位、捲動讓開黏住的頁首），並在 `api-client.js` 新增共用的錯誤轉中文 `userErrorMessage`（斷線、逾時、5xx、429、CONFLICT；工作臺之後由 W2 接上），斷線的 `TypeError` 改為可重試的中文 `SERVICE_UNAVAILABLE`。聯絡圖示與社群連結已改成第 3 步才動態載入（`modules/patient-contact.js`），不在首屏閉包。
 - **樣式放在共用的 `styles.css`**：`clinic-booking.css` 是官網凍結檔（`scripts/check-clinic-freeze.mjs` 鎖雜湊），E3 不改它。預約頁新增的樣式寫在 `styles.css`，選擇器權重高過凍結檔（凍結檔排在後面載入）；頁首實際高度改由 `patient-app.js` 寫成行內的 `scroll-padding-top` 與狀態列 `top`。`styles.css` 也是工作臺的樣式表，所以 `/index.html` 的 stylesheet 與 total 一起增加。
-- **放大文字不橫捲（#679 裁定 1）**：E3 為盲測「不拆字」加的不換行，在 320／390 寬、文字 200% 時撐寬頁面（WCAG 1.4.10）。改成按鈕標籤 keep-all＋anywhere（一般字級放得下就一行，放不下才換行）、日期時間切成不斷開的小塊、電話與日期時間整塊換行，`styles.css` 與 `patient-app.js` 都再多幾十 B。
+- **放大文字不橫捲（#679 裁定 1）**：E3 為盲測「不拆字」加的不換行，在 320／390 寬、文字 200% 時撐寬頁面（WCAG 1.4.10）。改成按鈕與狀態標籤 keep-all＋anywhere（一般字級放得下就一行，放不下才換行）、日期時間切成不斷開的小塊、電話與日期時間整塊換行；查詢對話框的標題列可換行、生日兩格跟著欄寬縮、改期下拉以 paint 隔離把 WebKit 溢出的選項文字裁在框內。`styles.css` 與 `patient-app.js` 都再多幾十 B。
 - **實測（gzip，M 合併後的 main 加上 E3）**：
-  - `/patient.html` stylesheet 12,526 B，超過 12.1 KiB（12,390 B）136 B；total 81,805 B，超過 78.6 KiB（80,486 B）1,319 B。其中 document 7,616 B（仍在 7.5 KiB 內）、script 50,701 B（31 個，仍在 50 KiB 與 38 個內）、image 10,962 B。只合併 main、尚未接上捲動模組與共用錯誤函式時 total 是 80,825 B，已超 339 B。
-  - `/index.html` 靜態 script 71,523 B，加上 `PERF-E2B-BUDGET-2026-12-03` 的動態載入 517 B＝72,040 B，超過 70.3 KiB（71,987 B）53 B；stylesheet 17,360 B（仍在 18 KiB 內）；靜態 total 101,588 B＋517 B＝102,105 B，超過 99.4 KiB（101,786 B）319 B。script 增加的在 `api-client.js`，stylesheet 增加的是上述預約頁樣式。
-- **新數字**：`/patient.html` stylesheet 12.1 → 12.3 KiB、total 78.6 → 79.9 KiB；`/index.html` script 70.3 → 70.4 KiB、total 99.4 → 99.8 KiB（照上列實測取放得下的最小值）。
+  - `/patient.html` stylesheet 12,544 B，超過 12.1 KiB（12,390 B）154 B；total 81,824 B，超過 78.6 KiB（80,486 B）1,338 B。其中 document 7,617 B（仍在 7.5 KiB 內）、script 50,701 B（31 個，仍在 50 KiB 與 38 個內）、image 10,962 B。只合併 main、尚未接上捲動模組與共用錯誤函式時 total 是 80,825 B，已超 339 B。
+  - `/index.html` 靜態 script 71,523 B，加上 `PERF-E2B-BUDGET-2026-12-03` 的動態載入 517 B＝72,040 B，超過 70.3 KiB（71,987 B）53 B；stylesheet 17,378 B（仍在 18 KiB 內）；靜態 total 101,607 B＋517 B＝102,124 B，超過 99.4 KiB（101,786 B）338 B。script 增加的在 `api-client.js`，stylesheet 增加的是上述預約頁樣式。
+- **新數字**：`/patient.html` stylesheet 12.1 → 12.3 KiB、total 78.6 → 80.0 KiB；`/index.html` script 70.3 → 70.4 KiB、total 99.4 → 99.8 KiB（照上列實測取放得下的最小值）。
 - **不變**：其他分項（兩頁的 document、image、font，`/patient.html` 的 script，`/index.html` 的 stylesheet）、請求數、timings、module depth、其他頁面，以及兩個延後載入桶的上限。
 - 往後再放寬，需另立一條帶日期的條目。
 - Status: approved（數字隨 E3 的 PR）
