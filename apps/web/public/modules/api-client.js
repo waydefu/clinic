@@ -86,8 +86,21 @@ class TransportTimeoutError extends Error {
   }
 }
 
+// fetch 在斷線時丟 TypeError（Chromium「Failed to fetch」、WebKit「Load failed」、
+// Firefox「NetworkError…」）。結果不明，和 transport 保留冪等 key 的判斷一致：
+// 可重試的 SERVICE_UNAVAILABLE，畫面只給中文。
+// shortcut: 以訊息比對區分網路失敗與程式的 TypeError；有穩定的錯誤型別時改用型別。
 export function asApiClientError(error) {
   if (error instanceof ApiClientError) return error;
+  if (
+    error instanceof TypeError &&
+    /fetch|network|load failed|connection/i.test(error.message)
+  )
+    return new ApiClientError('目前無法連線', {
+      code: 'SERVICE_UNAVAILABLE',
+      retryable: true,
+      cause: error
+    });
   const message =
     error instanceof Error && error.message !== ''
       ? error.message
@@ -103,6 +116,19 @@ export function asApiClientError(error) {
       typeof correlationId === 'string' ? correlationId : undefined,
     cause: error
   });
+}
+
+/**
+ * 任何錯誤 → 給人看的白話中文：斷線、逾時、5xx、429、CONFLICT 各有一句。
+ * 已是中文（伺服器的安全訊息、本模組造的錯誤）就照用；英文或空白的瀏覽器原文
+ * （Failed to fetch、signal timed out）依錯誤種類換掉，不讓使用者讀到。
+ */
+export function userErrorMessage(error) {
+  const { message, code } =
+    error?.name === 'TimeoutError' ? timeoutError() : asApiClientError(error);
+  return /[一-鿿]/.test(message)
+    ? message
+    : (SAFE_MESSAGE_BY_CODE[code] ?? '目前無法完成操作，請稍後再試。');
 }
 
 /**
@@ -273,7 +299,11 @@ export function createApiClient(
           }
         }
         const canRetry =
-          method === 'GET' && clientError.retryable && attempt < readRetries;
+          method === 'GET' &&
+          clientError.retryable &&
+          // 斷線不自動重打，交給使用者按「重試」（既有行為）。
+          !(clientError.cause instanceof TypeError) &&
+          attempt < readRetries;
         if (!canRetry) throw clientError;
         attempt += 1;
         // 立刻重打等於在對方喘不過氣時補一刀。指數退避加上抖動，讓同時失敗的

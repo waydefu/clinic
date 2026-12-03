@@ -5,8 +5,10 @@ import { expect, test } from '@playwright/test';
 import {
   chooseNationality,
   fillBirthDate,
+  createPatientInitialBooking,
   lookupBooking,
   makeLatestBookingSelfCancellable,
+  openPatientRescheduleControls,
   submitBooking
 } from './support/patient';
 import { STORAGE_KEY, login } from './support/workbench';
@@ -18,6 +20,97 @@ async function syntheticState(page: import('@playwright/test').Page) {
       (key) => window.localStorage.getItem(key) ?? 'null',
       STORAGE_KEY
     )
+  );
+}
+
+/**
+ * 元素裡的字排成幾行：以文字矩形的垂直中心分群（WebKit 會把同一行的拉丁字與中文
+ * 拆成多個矩形）。不能用元素的 getClientRects().length：inline-block 永遠只有一個。
+ */
+function textLines(locator: import('@playwright/test').Locator) {
+  return locator.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const centers = [...range.getClientRects()]
+      .filter((rect) => rect.width > 0 && rect.height > 0)
+      .map((rect) => (rect.top + rect.bottom) / 2)
+      .sort((a, b) => a - b);
+    return centers.filter(
+      (center, index) => index === 0 || center - centers[index - 1]! > 10
+    ).length;
+  });
+}
+
+/**
+ * 頁面與開著的對話框各自橫捲多少 px，以及超出視窗或所在對話框的前幾個元素（失敗時
+ * 好找）。量的是捲動範圍，不是視覺：overflow: visible 撐出去的字也算。
+ */
+async function horizontalOverflow(page: import('@playwright/test').Page) {
+  return page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const offenders = [...document.querySelectorAll('body *')]
+      .filter((element) => {
+        if (element.getClientRects().length === 0) return false;
+        const rect = element.getBoundingClientRect();
+        const dialog = element.parentElement?.closest('dialog[open]');
+        const right = dialog
+          ? dialog.getBoundingClientRect().left +
+            dialog.clientLeft +
+            dialog.clientWidth
+          : width;
+        return rect.width > 0 && rect.right > right + 0.5;
+      })
+      .slice(0, 6)
+      .map(
+        (element) =>
+          `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.')} ` +
+          `${Math.round(element.getBoundingClientRect().right)} ` +
+          `${(element.textContent ?? '').trim().slice(0, 16)}`
+      );
+    // 盒子沒超出、字超出（例如 WebKit 的 select 選項文字）時，offenders 抓不到：
+    // 另列對話框裡 scrollWidth 比 clientWidth 大最多的幾個元素。
+    const textOverflow = [...document.querySelectorAll('dialog[open] *')]
+      .map((element) => ({
+        element,
+        excess: element.scrollWidth - element.clientWidth
+      }))
+      .filter(({ excess }) => excess > 1)
+      .sort((a, b) => b.excess - a.excess)
+      .slice(0, 4)
+      .map(
+        ({ element, excess }) =>
+          `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.')} +${excess}`
+      );
+    return {
+      page: document.documentElement.scrollWidth - width,
+      dialogs: [...document.querySelectorAll('dialog[open]')].map(
+        (dialog) => dialog.scrollWidth - dialog.clientWidth
+      ),
+      offenders,
+      textOverflow
+    };
+  });
+}
+
+/** 看得到的按鈕裡，標籤排成兩行以上的那幾顆（以文字矩形的垂直中心分行）。 */
+async function wrappedButtons(page: import('@playwright/test').Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('.button, button, a.patient-management-open')]
+      .filter((button) => button.getClientRects().length > 0)
+      .filter((button) => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const centers = [...range.getClientRects()]
+          .filter((rect) => rect.width > 0 && rect.height > 0)
+          .map((rect) => (rect.top + rect.bottom) / 2)
+          .sort((a, b) => a - b);
+        return (
+          centers.filter(
+            (center, index) => index === 0 || center - centers[index - 1]! > 10
+          ).length > 1
+        );
+      })
+      .map((button) => (button.textContent ?? '').trim().replace(/\s+/g, ' '))
   );
 }
 
@@ -316,13 +409,501 @@ test.describe('患者線上預約', () => {
     await page.locator('[data-patient-slot]').first().click();
     await page.locator('#patient-name').fill('不應保留');
 
+    // booking-5：已有輸入時先確認，「取消」是預設焦點；取消就什麼都不動。
     await page.getByRole('button', { name: '重新開始' }).click();
+    const confirm = page.locator('.confirm-dialog');
+    await expect(confirm).toBeVisible();
+    await expect(confirm).toContainText('清除已填的資料並重新開始');
+    await expect(confirm.getByRole('button', { name: '取消' })).toBeFocused();
+    await confirm.getByRole('button', { name: '取消' }).click();
+    await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+    await expect(page.locator('#patient-name')).toHaveValue('不應保留');
+
+    await page.getByRole('button', { name: '重新開始' }).click();
+    await confirm.getByRole('button', { name: '清除並重新開始' }).click();
 
     await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
     await expect(page.locator('#patient-hero')).toBeVisible();
     await expect(service).toHaveAttribute('aria-pressed', 'false');
     await expect(page.locator('#patient-name')).toHaveValue('');
+    // 狀態文字要跟著更新，不能停在舊的「請選擇看診時段。」。
+    await expect(page.locator('#patient-status')).toHaveText('已重新開始。');
   });
+
+  test('步驟三沒有輸入時重新開始不再多問一次', async ({ page }) => {
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await page.getByRole('button', { name: '重新開始' }).click();
+    await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+    await expect(page.locator('.confirm-dialog')).toHaveCount(0);
+  });
+
+  // E3：成功頁要有預約末碼與（台北時間），用詞和取消、改期頁一致。
+  test('成功頁寫出預約末碼與台北時間', async ({ page }) => {
+    await createPatientInitialBooking(page, {
+      name: '末碼測試患者',
+      phone: '0933000111',
+      birth: { month: '03', day: '09' }
+    });
+    const result = page.locator('#booking-result');
+    await expect(result).toContainText('（台北時間）');
+    await expect(result).toContainText(/預約末碼 \S{4}/);
+    await expect(result).toContainText('初診');
+    await expect(page.locator('#patient-status')).toContainText('預約末碼');
+  });
+
+  // booking-A5＋booking-3＋booking-18：查詢卡的取消鈕、結果後的焦點、確認句。
+  test('查詢卡：取消是危險外框鈕且排在改期之後；查詢、改期、取消後焦點在結果', async ({
+    page
+  }) => {
+    await openPatientRescheduleControls(page);
+    await expect(page.locator('.booking-lookup-card')).toBeFocused();
+
+    const cancel = page.locator('[data-managed-cancel]');
+    await expect(cancel).toHaveClass(/button-secondary/);
+    await expect(cancel).not.toHaveClass(/button-primary/);
+    const style = await cancel.evaluate((element) => {
+      const probe = document.createElement('span');
+      probe.style.color = 'var(--danger)';
+      document.body.append(probe);
+      const danger = getComputedStyle(probe).color;
+      probe.remove();
+      const own = getComputedStyle(element);
+      const query = getComputedStyle(
+        document.querySelector('#booking-lookup-form button[type="submit"]')!
+      );
+      return {
+        color: own.color,
+        danger,
+        background: own.backgroundColor,
+        queryBackground: query.backgroundColor
+      };
+    });
+    expect(style.color).toBe(style.danger);
+    expect(style.background).not.toBe(style.queryBackground);
+    const reschedule = (await page
+      .locator('.booking-lookup-reschedule')
+      .boundingBox())!;
+    const cancelBox = (await cancel.boundingBox())!;
+    expect(
+      cancelBox.y - (reschedule.y + reschedule.height)
+    ).toBeGreaterThanOrEqual(16);
+
+    // booking-18：確認句寫出原時段與項目。
+    await page
+      .locator('[data-managed-reschedule-slot]')
+      .selectOption({ index: 1 });
+    await page.locator('[data-managed-reschedule]').click();
+    const confirm = page.locator('.confirm-dialog');
+    await expect(confirm).toContainText(
+      /確定把 \d+月\d+日（.） \d{2}:\d{2} 的初診（.+）改到 \d+月\d+日（.） \d{2}:\d{2}？/
+    );
+    expect(await confirm.innerText()).not.toMatch(/ · |，？/);
+    await expect(confirm).not.toContainText('，？');
+    // booking-2：標題寫出動作，關閉鍵寫「不改期」。
+    await expect(confirm.locator('.confirm-dialog-title')).toHaveText(
+      '改期這筆預約？'
+    );
+    await expect(confirm.getByRole('button', { name: '不改期' })).toBeFocused();
+    await confirm.getByRole('button', { name: '確認改期' }).click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '預約已改期'
+    );
+    await expect(page.locator('.booking-lookup-card')).toBeFocused();
+
+    await cancel.click();
+    await expect(confirm).toContainText(
+      /確定取消 \d+月\d+日（.） \d{2}:\d{2} 的初診（.+）？/
+    );
+    await confirm.getByRole('button', { name: '確認取消' }).click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '預約已取消'
+    );
+    await expect(page.locator('.booking-lookup-card')).toBeFocused();
+  });
+
+  // booking-A2／A3／A9：手機首屏要露出第一個選項；成功狀態只給報讀器；
+  // 摘要的日期與時間不拆行。四個寬度都量。
+  for (const [width, height] of [
+    [320, 568],
+    [390, 664],
+    [600, 800],
+    [1280, 800]
+  ] as const) {
+    test(`版面 ${width}×${height}：首屏選項、狀態列不佔位、摘要日期不斷行`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.reload();
+      await expect(
+        page.locator('#patient-services [data-service]').first()
+      ).toBeEnabled();
+      // 測試預覽那句併進公告帶，而且「勿填真實資料」仍在。
+      const warning = page.locator('.patient-notice #patient-preview-warning');
+      await expect(warning).toBeVisible();
+      await expect(warning).toContainText('勿填真實患者或健康資料');
+      // 成功狀態只給報讀器：不佔版面（absolute＋clip），文字仍在。
+      const status = page.locator('#patient-status');
+      await expect(status).toHaveClass(/visually-hidden/);
+      expect(
+        await status.evaluate((element) => getComputedStyle(element).position)
+      ).toBe('absolute');
+      await expect(status).toContainText('已載入診所發布的門診時段');
+      if (width === 390)
+        expect(
+          await page
+            .locator('[data-booking-type="initial"]')
+            .evaluate((element) => element.getBoundingClientRect().bottom)
+        ).toBeLessThanOrEqual(height);
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+
+      await page.locator('[data-booking-type="initial"]').click();
+      await page.locator('#patient-services [data-service]').first().click();
+      await page.locator('[data-patient-slot]').first().click();
+      // 日期（「2026年12月3日 星期四」）與時間（「12:00（台北時間）」）各是一整塊。
+      const blocks = page.locator('#booking-confirmation-summary .when');
+      await expect(blocks.first()).toContainText(/\d{4}年\d{1,2}月\d{1,2}日/);
+      await expect(blocks.nth(1)).toContainText(/\d{1,2}:\d{2}（台北時間）/);
+      expect({
+        date: await textLines(blocks.first()),
+        time: await textLines(blocks.nth(1))
+      }).toEqual({ date: 1, time: 1 });
+    });
+  }
+
+  // 盲測修正：320／390／600 寬的按鈕、電話、標頭、確認框、提示。
+  for (const [width, height] of [
+    [320, 568],
+    [390, 664],
+    [600, 800]
+  ] as const) {
+    test(`成功頁與確認框在 ${width}px：不拆字、電話不斷行、焦點不被頂列蓋住`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.reload();
+      await expect(
+        page.locator('#patient-services [data-service]').first()
+      ).toBeEnabled();
+      const oneLine = (selector: string) =>
+        textLines(page.locator(selector).first());
+      // 頂列不透明（WebKit 的 backdrop blur 不可靠，半透明會透出文字）。
+      expect(
+        await page
+          .locator('.patient-header')
+          .evaluate((element) => getComputedStyle(element).backgroundImage)
+      ).not.toMatch(/rgba|transparent|\/ ?0?\.\d/);
+      if (width <= 768)
+        expect(await oneLine('.booking-hero-phone .phone')).toBe(1);
+
+      await page.locator('[data-booking-type="initial"]').click();
+      await page.locator('#patient-services [data-service]').first().click();
+      await page.locator('[data-patient-slot]').first().click();
+      // 步驟三要有精簡的測試提示。
+      await expect(page.locator('#patient-test-note')).toBeVisible();
+      await expect(page.locator('#patient-test-note')).toContainText(
+        '勿填真實'
+      );
+      await expect(
+        page.locator('#patient-contact-options a[href^="tel:"]')
+      ).toBeVisible();
+      expect(await oneLine('#patient-contact-options a[href^="tel:"]')).toBe(1);
+
+      // 重新開始確認框：按鈕不拆字，窄寬上下排列。
+      await page.locator('#patient-name').fill('版面測試患者');
+      await page.getByRole('button', { name: '重新開始' }).click();
+      const confirm = page.locator('.confirm-dialog');
+      // 確認框模組是點了才動態載入，evaluateAll 不會等它出現。
+      await expect(confirm).toBeVisible();
+      const boxes = await confirm.locator('button').evaluateAll((buttons) =>
+        buttons.map((button) => {
+          const rect = button.getBoundingClientRect();
+          return { top: rect.top, height: rect.height };
+        })
+      );
+      for (const box of boxes) expect(box.height).toBeLessThanOrEqual(56);
+      if (width <= 480) expect(boxes[1]!.top).toBeGreaterThan(boxes[0]!.top);
+      await confirm.getByRole('button', { name: '取消' }).click();
+
+      await page.locator('#patient-name').fill('');
+      await page.locator('#patient-phone').fill('0912345678');
+      await fillBirthDate(page, { month: '05', day: '20' });
+      await chooseNationality(page);
+      await page.locator('#privacy-consent').check();
+      await page.locator('#synthetic-confirmation').check();
+      await page.locator('#patient-name').fill('版面測試患者');
+      await submitBooking(page);
+
+      const headerBottom = () =>
+        page
+          .locator('.patient-header')
+          .evaluate((element) => element.getBoundingClientRect().bottom);
+      await page.waitForTimeout(700);
+      for (const selector of [
+        '#booking-complete-mark',
+        '#booking-complete-heading'
+      ])
+        expect(
+          await page
+            .locator(selector)
+            .evaluate((element) => element.getBoundingClientRect().top)
+        ).toBeGreaterThanOrEqual((await headerBottom()) - 1);
+      // 「預約末碼」只給可照唸的 4 碼。
+      await expect(page.locator('#booking-result')).toContainText(
+        /預約末碼 [A-Z0-9]{4}(?![A-Z0-9_])/
+      );
+      // BOOKING COMPLETE 單行；按鈕單行不拆字。
+      const eyebrow = await page
+        .locator('#booking-complete-eyebrow')
+        .evaluate((element) => {
+          const style = getComputedStyle(element);
+          return {
+            height: element.getBoundingClientRect().height,
+            line:
+              parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5
+          };
+        });
+      expect(eyebrow.height).toBeLessThanOrEqual(eyebrow.line * 1.3);
+      const heights = await page
+        .locator('.booking-complete .actions .button:visible')
+        .evaluateAll((buttons) =>
+          buttons.map((button) => button.getBoundingClientRect().height)
+        );
+      expect(heights.length).toBeGreaterThanOrEqual(3);
+      for (const value of heights) expect(value).toBeLessThanOrEqual(56);
+
+      // 再預約一筆：標題回到頂列下方。
+      await page.locator('#book-another').click();
+      await page.waitForTimeout(700);
+      expect(
+        await page
+          .locator('#booking-type-heading')
+          .evaluate((element) => element.getBoundingClientRect().top)
+      ).toBeGreaterThanOrEqual((await headerBottom()) - 1);
+    });
+  }
+
+  // M 留給 E3：患者頁的程式捲動經過 modules/scroll-motion.js。鍵盤換步驟不做捲動動畫
+  // （booking-19）；減少動態時送出漏填也瞬間到位（web-booking-1-5，先前寫死 smooth）。
+  // 包住 window.scrollTo 記下每次的 behavior：helper 最後一次呼叫就是實際捲動。
+  for (const [width, height] of [
+    [320, 568],
+    [390, 664],
+    [600, 800]
+  ] as const) {
+    test(`捲動 ${width}px：鍵盤換步驟與減少動態時的送出漏填都瞬間到位`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.locator('[data-booking-type="initial"]').click();
+      await page.locator('#patient-services [data-service]').first().click();
+      await page.evaluate(() => {
+        const calls: Array<string | undefined> = [];
+        (window as unknown as { scrollCalls: typeof calls }).scrollCalls =
+          calls;
+        const scrollTo = window.scrollTo.bind(window);
+        window.scrollTo = ((options: ScrollToOptions) => {
+          calls.push(options.behavior);
+          scrollTo(options);
+        }) as typeof window.scrollTo;
+        // 頁面加長，第二步面板才能捲到視窗上方：換到第三步時一定要捲。
+        document.body.style.paddingBottom = '3000px';
+        const panel = document.querySelector('[data-booking-step="2"]')!;
+        window.scrollTo({
+          top: panel.getBoundingClientRect().top + window.scrollY + 200,
+          behavior: 'instant'
+        });
+        calls.length = 0;
+      });
+      const scrolls = () =>
+        page.evaluate(() => ({
+          calls: (window as unknown as { scrollCalls: string[] }).scrollCalls,
+          y: window.scrollY,
+          panelTop: document
+            .querySelector('[data-booking-step="3"]')!
+            .getBoundingClientRect().top,
+          headerBottom: document
+            .querySelector('.patient-header')!
+            .getBoundingClientRect().bottom
+        }));
+
+      await page
+        .locator('[data-patient-slot]')
+        .first()
+        .evaluate((element: HTMLElement) =>
+          element.focus({ preventScroll: true })
+        );
+      await page.keyboard.press('Enter');
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      const keyboard = await scrolls();
+      expect(keyboard.calls.at(-1), JSON.stringify(keyboard)).toBe('instant');
+      expect(
+        keyboard.panelTop,
+        JSON.stringify(keyboard)
+      ).toBeGreaterThanOrEqual(keyboard.headerBottom - 1);
+
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      const submitted = await page.evaluate(() => {
+        const calls = (window as unknown as { scrollCalls: string[] })
+          .scrollCalls;
+        window.scrollTo({
+          top: document.documentElement.scrollHeight,
+          behavior: 'instant'
+        });
+        calls.length = 0;
+        const before = window.scrollY;
+        document
+          .querySelector<HTMLFormElement>('#patient-booking-form')!
+          .requestSubmit();
+        const field = document.activeElement!.getBoundingClientRect();
+        return {
+          calls: [...calls],
+          before,
+          after: window.scrollY,
+          fieldTop: field.top,
+          fieldBottom: field.bottom,
+          viewport: window.innerHeight
+        };
+      });
+      expect(submitted.calls.at(-1), JSON.stringify(submitted)).toBe('instant');
+      expect(submitted.after, JSON.stringify(submitted)).toBeLessThan(
+        submitted.before
+      );
+      expect(submitted.fieldTop).toBeGreaterThanOrEqual(0);
+      expect(submitted.fieldBottom).toBeLessThanOrEqual(submitted.viewport);
+    });
+  }
+
+  // 改期下拉（選項是「2026年12月3日 星期四 12:30」這種長字串）在文字 200% 時不能把
+  // 查詢卡撐寬：下拉那一列的最小內容寬度不超過卡片可用的寬度。
+  // - 字級用 CSSOM 放大：CSP 擋 <style>，addStyleTag 會靜默失敗、量到的仍是 100%。
+  // - 不量 select 的 computed overflow：Chromium 與 WebKit 對 select 都固定回 visible。
+  //   WebKit 有沒有把選項文字裁在框內，只看得到捲動範圍，由下面 200% 那條量對話框。
+  // - 600 寬時頁面與對話框都不橫捲。320／390 寬在 200% 時會橫捲，撐出的是不換行的按鈕、
+  //   日期與電話（「取消這筆預約」一顆就 290px），不是下拉；屬文字放大的工作包
+  //   （T200，booking-A10），這裡不斷言。
+  for (const [width, height] of [
+    [320, 568],
+    [390, 664],
+    [600, 800]
+  ] as const) {
+    test(`改期下拉在 ${width}px、文字 200% 不撐寬查詢卡`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openPatientRescheduleControls(page);
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      const sizes = await page
+        .locator('[data-managed-reschedule-slot]')
+        .evaluate((select) => {
+          const dialog = select.closest('dialog')!;
+          const card = select.closest('.booking-lookup-card') as HTMLElement;
+          const label = select.closest('label')!;
+          const inline = (element: Element) => {
+            const style = getComputedStyle(element);
+            return (
+              parseFloat(style.paddingLeft) +
+              parseFloat(style.paddingRight) +
+              parseFloat(style.borderLeftWidth) +
+              parseFloat(style.borderRightWidth)
+            );
+          };
+          label.style.width = 'min-content';
+          const row = label.getBoundingClientRect().width;
+          label.style.width = '';
+          return {
+            root: parseFloat(
+              getComputedStyle(document.documentElement).fontSize
+            ),
+            row,
+            available:
+              dialog.getBoundingClientRect().width -
+              inline(dialog) -
+              inline(card),
+            page: document.documentElement.scrollWidth - window.innerWidth,
+            dialog: dialog.scrollWidth - dialog.clientWidth
+          };
+        });
+      expect(sizes.root, JSON.stringify(sizes)).toBe(32);
+      expect(sizes.row, JSON.stringify(sizes)).toBeLessThanOrEqual(
+        sizes.available
+      );
+      if (width >= 600) {
+        expect(sizes.page, JSON.stringify(sizes)).toBeLessThanOrEqual(0);
+        expect(sizes.dialog, JSON.stringify(sizes)).toBeLessThanOrEqual(0);
+      }
+    });
+  }
+
+  // #679 裁定 1：E3 為「不拆字」加的不換行，不能讓放大文字的窄螢幕橫捲（WCAG
+  // 1.4.10）。一般字級時按鈕標籤各自一行；文字 200% 時才在必要處換行，成功頁、
+  // 查詢對話框、取消與改期確認框、頁尾都不撐出頁面或對話框。字級用 CSSOM 放大
+  // （CSP 擋 <style>），並確認根字級真的是 32px。
+  for (const [width, height] of [
+    [320, 568],
+    [390, 664]
+  ] as const) {
+    test(`文字 200% 在 ${width}px：成功頁、查詢與確認框、頁尾都不橫捲；一般字級按鈕不換行`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openPatientRescheduleControls(page);
+      const confirm = page.locator('.confirm-dialog');
+      const noScroll = async (state: string) => {
+        const result = await horizontalOverflow(page);
+        const message = `${state} ${JSON.stringify(result)}`;
+        // soft：每個狀態都量完再一起報，修一輪就看得到全部。
+        expect.soft(result.page, message).toBeLessThanOrEqual(0);
+        for (const dialog of result.dialogs)
+          expect.soft(dialog, message).toBeLessThanOrEqual(0);
+      };
+      const openCancel = async () => {
+        await page.locator('[data-managed-cancel]').click();
+        await expect(confirm).toBeVisible();
+      };
+      const openReschedule = async () => {
+        await page
+          .locator('[data-managed-reschedule-slot]')
+          .selectOption({ index: 1 });
+        await page.locator('[data-managed-reschedule]').click();
+        await expect(confirm).toBeVisible();
+      };
+
+      // 一般字級：頁首、成功頁、查詢卡與兩種確認框的按鈕都只佔一行。
+      expect(await wrappedButtons(page)).toEqual([]);
+      await openCancel();
+      expect(await wrappedButtons(page)).toEqual([]);
+      await confirm.getByRole('button', { name: '保留預約' }).click();
+      await openReschedule();
+      expect(await wrappedButtons(page)).toEqual([]);
+      await confirm.getByRole('button', { name: '不改期' }).click();
+
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      expect(
+        await page.evaluate(() =>
+          parseFloat(getComputedStyle(document.documentElement).fontSize)
+        )
+      ).toBe(32);
+      await noScroll('查詢對話框');
+      await openCancel();
+      await noScroll('取消確認框');
+      await confirm.getByRole('button', { name: '保留預約' }).click();
+      await openReschedule();
+      await noScroll('改期確認框');
+      await confirm.getByRole('button', { name: '不改期' }).click();
+      await page.locator('#booking-management-close').click();
+      await expect(page.locator('#booking-management-dialog')).toBeHidden();
+      await page.locator('#patient-hours-footer').scrollIntoViewIfNeeded();
+      await noScroll('成功頁與頁尾');
+    });
+  }
 
   // AUD-12：結果畫面的 .ics 與 Google 日曆網址讀的是建立當下的預約；改期後
   // 沒更新，患者加入行事曆的仍是舊時間。
@@ -453,7 +1034,13 @@ test.describe('患者線上預約', () => {
     expect(requests.filter((request) => request.method !== 'GET')).toEqual([]);
     requests.length = 0;
 
+    // 測試預覽那句併進公告帶後，邊界說明不再等資料載入才出現；press 也不等
+    // 按鈕啟用，所以明確等資料到齊（按鈕啟用）再用鍵盤操作。
+    await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
     await page.locator('[data-booking-type="initial"]').press('Enter');
+    await expect(
+      page.locator('#patient-services [data-service]').first()
+    ).toBeEnabled();
     await page
       .locator('#patient-services [data-service]')
       .first()
@@ -512,7 +1099,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^\/modules\/(?:calendar-export|confirm-dialog)(?:\.[a-f0-9]+)?\.js$/.test(
+          /^\/modules\/(?:calendar-export|confirm-dialog|patient-contact)(?:\.[a-f0-9]+)?\.js$/.test(
             target.pathname
           )
         );
@@ -686,10 +1273,29 @@ test.describe('患者線上預約', () => {
     );
     await page.locator('#booking-lookup-phone').fill('0922555666');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
+    // booking-8：漏填在本地指出是哪一欄，設 aria-invalid 並把焦點移過去。
     await expect(page.locator('#booking-lookup-status')).toHaveText(
-      '查無符合的可管理預約。'
+      '請填寫出生的月份。'
+    );
+    await expect(page.locator('#booking-lookup-birth-month')).toHaveAttribute(
+      'aria-invalid',
+      'true'
+    );
+    await expect(page.locator('#booking-lookup-birth-month')).toBeFocused();
+    // N6：欄位指到錯誤訊息，報讀器讀得到原因。
+    await expect(page.locator('#booking-lookup-birth-month')).toHaveAttribute(
+      'aria-describedby',
+      'booking-lookup-status'
     );
     await page.locator('#booking-lookup-birth-month').fill('07');
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(page.locator('#booking-lookup-status')).toHaveText(
+      '請填寫出生的日期。'
+    );
+    await expect(page.locator('#booking-lookup-birth-day')).toBeFocused();
+    await expect(
+      page.locator('#booking-lookup-birth-month')
+    ).not.toHaveAttribute('aria-invalid', 'true');
     await page.locator('#booking-lookup-birth-day').fill('17');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     await expect(page.locator('#booking-lookup-status')).toHaveText(
@@ -713,7 +1319,7 @@ test.describe('患者線上預約', () => {
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
     await expect(page.locator('#booking-lookup-status')).toHaveText(
-      '查無符合的可管理預約。'
+      '請填寫出生的日期。'
     );
   });
 
