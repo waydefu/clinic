@@ -67,12 +67,27 @@ async function horizontalOverflow(page: import('@playwright/test').Page) {
           `${Math.round(element.getBoundingClientRect().right)} ` +
           `${(element.textContent ?? '').trim().slice(0, 16)}`
       );
+    // 盒子沒超出、字超出（例如 WebKit 的 select 選項文字）時，offenders 抓不到：
+    // 另列對話框裡 scrollWidth 比 clientWidth 大最多的幾個元素。
+    const textOverflow = [...document.querySelectorAll('dialog[open] *')]
+      .map((element) => ({
+        element,
+        excess: element.scrollWidth - element.clientWidth
+      }))
+      .filter(({ excess }) => excess > 1)
+      .sort((a, b) => b.excess - a.excess)
+      .slice(0, 4)
+      .map(
+        ({ element, excess }) =>
+          `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.')} +${excess}`
+      );
     return {
       page: document.documentElement.scrollWidth - width,
       dialogs: [...document.querySelectorAll('dialog[open]')].map(
         (dialog) => dialog.scrollWidth - dialog.clientWidth
       ),
-      offenders
+      offenders,
+      textOverflow
     };
   });
 }

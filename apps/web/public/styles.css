@@ -1667,14 +1667,17 @@ textarea {
 .patient-body .booking-management-heading-row {
   flex-wrap: wrap;
 }
-/* 生日月、日兩格固定 5.5rem，放大文字時比對話框還寬：最寬到欄寬為止。 */
+/* 生日月、日兩格最寬 5.5rem（兩位數），放大文字時跟著欄寬縮：固定寬度的最小內容
+   寬度縮不下來，會把 fieldset 與對話框撐寬。 */
 .patient-body .date-input input {
-  max-width: 100%;
+  max-width: 5.5rem;
+  width: 100%;
 }
 /* WebKit 不會把放不下的選項文字裁在 select 框內，字會撐出所在的對話框（放大文字時
-   改期下拉）。computed overflow 仍回 visible，量不到，只看得到捲動範圍。 */
+   改期下拉）。overflow 對 select 無效（computed 固定回 visible）；paint 隔離把字裁在
+   框內，聚焦框畫在框外不受影響。 */
 .patient-body select {
-  overflow: hidden;
+  contain: paint;
 }
 .patient-body .when > span {
   white-space: nowrap;
