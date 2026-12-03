@@ -1635,13 +1635,39 @@ textarea {
     backdrop-filter: none;
   }
 }
-/* 日期、時間、電話與按鈕標籤不拆行（窄寬時重試鈕曾被擠成「重／試」兩行）。 */
-.patient-body .nowrap,
+/* 按鈕標籤：一般字級放得下就整個一行（keep-all 不在中文字之間斷），只有比可用
+   寬度還長（放大文字）時才在必要處換行，不撐寬頁面（#679，WCAG 1.4.10）。
+   - anywhere：keep-all 下整句中文是一個詞，break-word 縮不了按鈕裡文字的 min-content。
+   - 不收縮、最寬 100%：同一列的標題或說明先讓位，按鈕不會在一般字級被擠成一字一行。 */
 .patient-body .button,
-.patient-body .patient-header .patient-management-open,
-.patient-body a[href^='tel:'],
-#booking-complete-eyebrow {
+.patient-body .confirm-dialog-actions .button,
+.patient-body .patient-header .patient-management-open {
+  flex-shrink: 0;
+  max-width: 100%;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  white-space: normal;
+  word-break: keep-all;
+}
+/* 「重試」只有兩個字，排在訊息句子旁邊：整顆不斷開（曾被擠成「重／試」兩行）。 */
+.patient-body .inline-retry {
   white-space: nowrap;
+}
+/* 日期時間（.when）與電話各是一整塊：放不下就整塊換到下一行；只有比整行還寬（放大
+   文字）時才在塊內換行——日期時間在小塊之間，電話在連字號後。 */
+.patient-body .when,
+.patient-body .phone,
+.patient-body a[href^='tel:']:not(.button) {
+  display: inline-block;
+  max-width: 100%;
+}
+.patient-body .when > span {
+  white-space: nowrap;
+}
+/* 眉題撐滿成功卡、內容置中：縮成內容寬時，裝飾短線會把字擠成兩行。 */
+#booking-complete-eyebrow {
+  align-self: stretch;
+  justify-content: center;
 }
 /* 手機：成功頁與確認框的按鈕改單欄全寬，標籤不縮不拆字。 */
 @media (max-width: 48rem) {

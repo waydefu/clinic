@@ -4331,8 +4331,18 @@ test.describe('patient booking page failure and result states', () => {
       await page.goto('/booking?internalTestBooking=1');
       const link = page.locator('#patient-status a[href^="tel:"]');
       await expect(link).toBeVisible();
+      // 以文字矩形的垂直中心分行：電話連結是 inline-block，getClientRects 永遠只有一個。
       expect(
-        await link.evaluate((element) => element.getClientRects().length)
+        await link.evaluate((element) => {
+          const range = document.createRange();
+          range.selectNodeContents(element);
+          const centers = [...range.getClientRects()]
+            .map((rect) => (rect.top + rect.bottom) / 2)
+            .sort((a, b) => a - b);
+          return centers.filter(
+            (center, index) => index === 0 || center - centers[index - 1]! > 10
+          ).length;
+        })
       ).toBe(1);
       await page.unroute('**/v1/**');
 

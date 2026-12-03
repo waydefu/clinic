@@ -24,6 +24,24 @@ async function syntheticState(page: import('@playwright/test').Page) {
 }
 
 /**
+ * 元素裡的字排成幾行：以文字矩形的垂直中心分群（WebKit 會把同一行的拉丁字與中文
+ * 拆成多個矩形）。不能用元素的 getClientRects().length：inline-block 永遠只有一個。
+ */
+function textLines(locator: import('@playwright/test').Locator) {
+  return locator.evaluate((element) => {
+    const range = document.createRange();
+    range.selectNodeContents(element);
+    const centers = [...range.getClientRects()]
+      .filter((rect) => rect.width > 0 && rect.height > 0)
+      .map((rect) => (rect.top + rect.bottom) / 2)
+      .sort((a, b) => a - b);
+    return centers.filter(
+      (center, index) => index === 0 || center - centers[index - 1]! > 10
+    ).length;
+  });
+}
+
+/**
  * 頁面與開著的對話框各自橫捲多少 px，以及超出視窗的前幾個元素（失敗時好找）。
  * 量的是捲動範圍，不是視覺：overflow: visible 撐出去的字也算。
  */
@@ -526,32 +544,14 @@ test.describe('患者線上預約', () => {
       await page.locator('[data-booking-type="initial"]').click();
       await page.locator('#patient-services [data-service]').first().click();
       await page.locator('[data-patient-slot]').first().click();
-      const lines = await page
-        .locator('#booking-confirmation-summary')
-        .evaluate((element) => {
-          const [dateSpan, timeSpan] = element.querySelectorAll('.nowrap');
-          const dateNode = dateSpan!.firstChild as Text;
-          const timeNode = timeSpan!.firstChild as Text;
-          // 以垂直中心分群算「幾行」：WebKit 會把同一行的拉丁字與中文拆成多個矩形。
-          const rects = (text: Text, pattern: RegExp) => {
-            const match = pattern.exec(text.data)!;
-            const range = document.createRange();
-            range.setStart(text, match.index);
-            range.setEnd(text, match.index + match[0].length);
-            const centers = [...range.getClientRects()]
-              .map((rect) => (rect.top + rect.bottom) / 2)
-              .sort((a, b) => a - b);
-            return centers.filter(
-              (center, index) =>
-                index === 0 || center - centers[index - 1]! > 10
-            ).length;
-          };
-          return {
-            date: rects(dateNode, /\d{4}年\d{1,2}月\d{1,2}日/),
-            time: rects(timeNode, /\d{1,2}:\d{2}（台北時間）/)
-          };
-        });
-      expect(lines).toEqual({ date: 1, time: 1 });
+      // 日期（「2026年12月3日 星期四」）與時間（「12:00（台北時間）」）各是一整塊。
+      const blocks = page.locator('#booking-confirmation-summary .when');
+      await expect(blocks.first()).toContainText(/\d{4}年\d{1,2}月\d{1,2}日/);
+      await expect(blocks.nth(1)).toContainText(/\d{1,2}:\d{2}（台北時間）/);
+      expect({
+        date: await textLines(blocks.first()),
+        time: await textLines(blocks.nth(1))
+      }).toEqual({ date: 1, time: 1 });
     });
   }
 
@@ -570,10 +570,7 @@ test.describe('患者線上預約', () => {
         page.locator('#patient-services [data-service]').first()
       ).toBeEnabled();
       const oneLine = (selector: string) =>
-        page
-          .locator(selector)
-          .first()
-          .evaluate((element) => element.getClientRects().length);
+        textLines(page.locator(selector).first());
       // 頂列不透明（WebKit 的 backdrop blur 不可靠，半透明會透出文字）。
       expect(
         await page
@@ -581,7 +578,7 @@ test.describe('患者線上預約', () => {
           .evaluate((element) => getComputedStyle(element).backgroundImage)
       ).not.toMatch(/rgba|transparent|\/ ?0?\.\d/);
       if (width <= 768)
-        expect(await oneLine('.booking-hero-phone .nowrap')).toBe(1);
+        expect(await oneLine('.booking-hero-phone .phone')).toBe(1);
 
       await page.locator('[data-booking-type="initial"]').click();
       await page.locator('#patient-services [data-service]').first().click();

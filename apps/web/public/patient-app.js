@@ -878,9 +878,14 @@ function statusLabel(status) {
   );
 }
 
-// 日期與時間各自不換行；整句仍可在兩者之間折行（320 寬放不下一整行）。
-const whenHtml = (startsAt) =>
-  `<span class="nowrap">${escapeHtml(formatFullDate(startsAt))}</span> <span class="nowrap">${escapeHtml(formatTime(startsAt))}（台北時間）</span>`;
+// 日期與時間各是一整塊（.when）：放不下就整塊換到下一行；比整行還寬時（放大文字）
+// 才在小塊之間換行，「2026年」「12月3日」「星期四」「12:00」本身不斷開。
+const piece = (text) => `<span>${escapeHtml(text)}</span>`;
+const whenHtml = (startsAt) => {
+  const [date, weekday = ''] = formatFullDate(startsAt).split(' ');
+  const year = date.indexOf('年') + 1;
+  return `<span class="when">${piece(date.slice(0, year))}<wbr>${piece(date.slice(year))} ${piece(weekday)}</span> <span class="when">${piece(formatTime(startsAt))}<wbr>${piece('（台北時間）')}</span>`;
+};
 
 // 確認句寫出原時段與項目，患者才知道動的是哪一筆。
 // 「12月3日（四）12:00」；確認句用這個，不用「 · 」。
