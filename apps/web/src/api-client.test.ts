@@ -6,7 +6,8 @@ import {
   createApiClient,
   httpTransportError,
   INTERNAL_TEST_HTTP_TIMEOUT_MS,
-  resolveApiClient
+  resolveApiClient,
+  userErrorMessage
 } from '../public/modules/api-client.js';
 import { runPendingAction } from '../public/modules/async-action.js';
 
@@ -312,5 +313,72 @@ describe('pending UI action', () => {
       error: { retryable: false }
     });
     expect(denied).not.toHaveProperty('retry');
+  });
+});
+
+describe('fetch network failures', () => {
+  it('become a retryable Chinese SERVICE_UNAVAILABLE, not a rejected request', () => {
+    for (const message of ['Failed to fetch', 'Load failed']) {
+      const error = asApiClientError(new TypeError(message));
+      expect(error).toMatchObject({
+        code: 'SERVICE_UNAVAILABLE',
+        retryable: true,
+        message: '目前無法連線'
+      });
+    }
+    // 程式錯誤的 TypeError 不是斷線。
+    expect(
+      asApiClientError(new TypeError('x is not a function')).retryable
+    ).toBe(false);
+  });
+
+  it('are not retried automatically; the user presses retry', async () => {
+    const transport = vi
+      .fn()
+      .mockRejectedValue(new TypeError('Failed to fetch'));
+    const client = createApiClient(transport);
+    await expect(client.request('/slots')).rejects.toMatchObject({
+      retryable: true
+    });
+    expect(transport).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('userErrorMessage', () => {
+  it('gives plain Chinese for offline, timeout, 5xx, 429 and CONFLICT', () => {
+    expect(userErrorMessage(new TypeError('Failed to fetch'))).toBe(
+      '目前無法連線'
+    );
+    expect(
+      userErrorMessage(new DOMException('signal timed out', 'TimeoutError'))
+    ).toBe('服務暫時無法使用，請稍後再試。');
+    expect(userErrorMessage(httpTransportError({ status: 500 }))).toBe(
+      '系統發生非預期錯誤，請稍後再試。'
+    );
+    expect(userErrorMessage(httpTransportError({ status: 503 }))).toBe(
+      '服務暫時無法使用，請稍後再試。'
+    );
+    expect(userErrorMessage(httpTransportError({ status: 429 }))).toBe(
+      '操作過於頻繁，請稍後再試。'
+    );
+    expect(userErrorMessage(httpTransportError({ status: 409 }))).toBe(
+      '資料狀態已變更，請重新整理後再試。'
+    );
+  });
+
+  it('keeps a Chinese server message and replaces any English one', () => {
+    const taken = '這個時段剛被預約走或已無法預約，請另選時段。';
+    expect(
+      userErrorMessage(
+        httpTransportError({ status: 409, code: 'CONFLICT', message: taken })
+      )
+    ).toBe(taken);
+    expect(
+      userErrorMessage(
+        new ApiClientError('Rate exceeded', { code: 'RATE_LIMITED' })
+      )
+    ).toBe('操作過於頻繁，請稍後再試。');
+    for (const error of [new Error('boom'), undefined, 'x'])
+      expect(userErrorMessage(error)).toBe('目前無法完成操作，請稍後再試。');
   });
 });

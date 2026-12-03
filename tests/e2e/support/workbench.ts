@@ -124,6 +124,18 @@ export async function createBooking(
   // for that scroll to finish, then bring the button into view and click it
   // with a real, actionability-checked click (not force or dispatch).
   await waitForScrollIdle(page);
+  // WebKit 對同一個網址的 goto 偶爾整頁重載，開機收尾前填進的姓名會不見（W2 第二輪
+  // CI 1/279：送出時只缺姓名）。送出前確認文字欄位還在，不在就再填一次；只補測試的
+  // 時序，產品的檢查照樣會擋下真的漏填。
+  for (const [selector, value] of [
+    ['#booking-name', name],
+    ['#booking-phone', phone],
+    ['#booking-birth-month', birth.month],
+    ['#booking-birth-day', birth.day]
+  ] as const) {
+    const field = page.locator(selector);
+    if ((await field.inputValue()) !== value) await field.fill(value);
+  }
   await submit.evaluate((element) =>
     element.scrollIntoView({ block: 'center', behavior: 'instant' })
   );
