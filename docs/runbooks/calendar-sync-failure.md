@@ -62,7 +62,8 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
   - 設定停用（`inboundEnabled`／`outboundEnabled` 不是 true）或已過期：`acquire`
     在判斷 lease 之前就擋下，D2 不會運作。C1 續期腳本
     （`scripts/c1-calendar-sync-bootstrap.mjs --renew-expired`）也會拒絕有人持有的
-    lease（`workerLeaseOwner` 不是 null），所以續期前 owner 必須已清除。
+    lease（`workerLeaseOwner` 或 `workerLeaseExpiresAt` 任一不是 null），所以續期前
+    owner 與 `workerLeaseExpiresAt` 都必須已清除。
 
   這些情況依決策登記簿與
   [合成故障作業單](calendar-pilot-synthetic-fault-observations.md) 處理，不自行
