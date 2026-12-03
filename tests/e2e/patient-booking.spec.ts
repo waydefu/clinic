@@ -52,7 +52,7 @@ async function horizontalOverflow(page: import('@playwright/test').Page) {
       .filter((element) => {
         if (element.getClientRects().length === 0) return false;
         const rect = element.getBoundingClientRect();
-        const dialog = element.closest('dialog[open]');
+        const dialog = element.parentElement?.closest('dialog[open]');
         const right = dialog
           ? dialog.getBoundingClientRect().left +
             dialog.clientLeft +
@@ -767,8 +767,8 @@ test.describe('患者線上預約', () => {
   // 改期下拉（選項是「2026年12月3日 星期四 12:30」這種長字串）在文字 200% 時不能把
   // 查詢卡撐寬：下拉那一列的最小內容寬度不超過卡片可用的寬度。
   // - 字級用 CSSOM 放大：CSP 擋 <style>，addStyleTag 會靜默失敗、量到的仍是 100%。
-  // - 不量 select 的 computed overflow：Chromium 與 WebKit 對 select 都固定回 visible，
-  //   `select { overflow: hidden }` 量不到、也沒有效果。
+  // - 不量 select 的 computed overflow：Chromium 與 WebKit 對 select 都固定回 visible。
+  //   WebKit 有沒有把選項文字裁在框內，只看得到捲動範圍，由下面 200% 那條量對話框。
   // - 600 寬時頁面與對話框都不橫捲。320／390 寬在 200% 時會橫捲，撐出的是不換行的按鈕、
   //   日期與電話（「取消這筆預約」一顆就 290px），不是下拉；屬文字放大的工作包
   //   （T200，booking-A10），這裡不斷言。

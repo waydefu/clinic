@@ -1667,6 +1667,15 @@ textarea {
 .patient-body .booking-management-heading-row {
   flex-wrap: wrap;
 }
+/* 生日月、日兩格固定 5.5rem，放大文字時比對話框還寬：最寬到欄寬為止。 */
+.patient-body .date-input input {
+  max-width: 100%;
+}
+/* WebKit 不會把放不下的選項文字裁在 select 框內，字會撐出所在的對話框（放大文字時
+   改期下拉）。computed overflow 仍回 visible，量不到，只看得到捲動範圍。 */
+.patient-body select {
+  overflow: hidden;
+}
 .patient-body .when > span {
   white-space: nowrap;
 }
