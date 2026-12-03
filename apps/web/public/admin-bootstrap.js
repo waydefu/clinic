@@ -1363,12 +1363,21 @@ document.addEventListener('focusin', (event) => {
   // 聚焦的控制項不落在黏住的結果訊息或精簡批次列底下（E2b 第五輪 B2，WebKit 的
   // focus()）。桌機的訊息一直黏在頂端，Shift+Tab 往上時同樣會被蓋住（workbench-7）；
   // 桌機只在鍵盤聚焦時讓開，滑鼠點下去不捲走按鈕。
-  if (mobileViewport.matches || event.target.matches(':focus-visible'))
-    for (const cover of [
-      elements.status,
-      elements['appointment-batch-compact']
-    ])
-      clearCoverForFocus(event.target, cover);
+  if (mobileViewport.matches || event.target.matches(':focus-visible')) {
+    clearCoverForFocus(event.target, elements.status);
+    // 精簡批次列是 fixed，scroll-motion 只認 sticky 的遮擋物，這裡自己讓開（同樣留 8px）。
+    const compact = elements['appointment-batch-compact'];
+    window.requestAnimationFrame(() => {
+      const top = event.target.getBoundingClientRect().top;
+      const overlap =
+        getComputedStyle(compact).position === 'fixed' &&
+        !compact.contains(event.target)
+          ? compact.getBoundingClientRect().bottom + 8 - top
+          : 0;
+      if (overlap > 0 && top >= 0)
+        window.scrollBy({ top: -overlap, behavior: 'instant' });
+    });
+  }
   if (
     !elements['notification-popover'].hidden &&
     !elements['notification-popover'].contains(event.target) &&

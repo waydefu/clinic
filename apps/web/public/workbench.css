@@ -93,10 +93,8 @@ html.synthetic-workbench-ready .cp-boot-status {
 .topbar-tools > summary {
   display: none;
 }
-/* 工作臺的固定表頭比患者頁高（多一列導覽），所以錨點要讓開更多。精簡批次列的
-   高度＝一顆 44px 按鈕加上下內距（workbench-A9）。 */
+/* 工作臺的固定表頭比患者頁高（多一列導覽），所以錨點要讓開更多。 */
 :root {
-  --batch-compact-height: 3.5rem;
   --scroll-anchor-offset: 8.5rem;
 }
 .workspace-section,
@@ -1774,28 +1772,22 @@ select {
     margin-bottom: var(--space-xs);
     padding: 0 var(--space-2xs) var(--space-2xs);
   }
-  /* 勾選後往下捲、完整的批次列捲到畫面上方時，一行精簡版黏在頂端（結果訊息出現時排在
-     它下方）：已選筆數加兩個批次動作（workbench-A9）。精簡版排在完整版前面，平常看
-     不見、被上移同樣高度的完整版蓋住，所以出現或收起都不推動清單。 */
-  .batch-compact:not([hidden]) {
+  /* 勾選後往下捲、完整的批次列捲到畫面上方時，一行精簡版固定在頂端（結果訊息出現時
+     排在它下方）：已選筆數加兩個批次動作（workbench-A9）。用 fixed 不佔版面，出現或
+     收起都不推動清單；黏在區塊裡的 sticky 遇到相鄰的負邊界會被推到區塊底端（CI 兩種
+     引擎都量到）。 */
+  .batch-compact[data-away='true']:not([hidden]) {
     align-items: center;
     background: var(--surface-soft);
-    block-size: var(--batch-compact-height);
     border: 1px solid var(--line);
     border-radius: var(--radius-sm);
-    box-sizing: border-box;
     display: flex;
     gap: var(--space-2xs);
-    padding: 0 var(--space-2xs);
-    position: sticky;
+    inset-inline: var(--space-sm);
+    padding: var(--space-3xs) var(--space-2xs);
+    position: fixed;
     top: 0;
     z-index: 6;
-  }
-  .batch-compact:not([data-away='true']) {
-    visibility: hidden;
-  }
-  .batch-compact:not([hidden]) + .batch-bar {
-    margin-top: calc(-1 * var(--batch-compact-height));
   }
   .batch-compact > span {
     flex: 1 1 auto;
@@ -2134,8 +2126,9 @@ select {
   align-content: start;
   color: var(--ink-muted);
   display: grid;
-  /* 日期欄放得下「12月2日」與營業時段；放大文字時事件改排到下一列（#4）。 */
-  flex: 0 0 5.5rem;
+  /* 日期欄放得下「10月19日」這種兩位數月日的「今天」膠囊（不折成兩行）與營業時段；
+     放大文字時事件改排到下一列（#4）。 */
+  flex: 0 0 6rem;
   font-size: var(--text-body);
   justify-items: center;
   line-height: 1.2;
@@ -2143,6 +2136,7 @@ select {
 .wv-agenda-date b {
   font-size: var(--text-md);
   font-weight: var(--weight-bold);
+  white-space: nowrap;
 }
 /* 營業時段不吃瀏覽器預設的 smaller（13.33px），和桌機表頭同一級（workbench-18）。 */
 .wv-agenda-date small {
