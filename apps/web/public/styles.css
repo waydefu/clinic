@@ -1654,12 +1654,18 @@ textarea {
   white-space: nowrap;
 }
 /* 日期時間（.when）與電話各是一整塊：放不下就整塊換到下一行；只有比整行還寬（放大
-   文字）時才在塊內換行——日期時間在小塊之間，電話在連字號後。 */
+   文字）時才在塊內換行——日期時間在小塊之間，電話在連字號後。訊息列是 flex，連結會
+   變成 flex 項目：不收縮，讓旁邊的句子先換行。 */
 .patient-body .when,
 .patient-body .phone,
 .patient-body a[href^='tel:']:not(.button) {
   display: inline-block;
+  flex-shrink: 0;
   max-width: 100%;
+}
+/* 查詢對話框的標題與「關閉」：放大文字時關閉鍵換到下一行，不撐寬對話框。 */
+.patient-body .booking-management-heading-row {
+  flex-wrap: wrap;
 }
 .patient-body .when > span {
   white-space: nowrap;

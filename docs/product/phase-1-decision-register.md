@@ -102,9 +102,9 @@
 - **樣式放在共用的 `styles.css`**：`clinic-booking.css` 是官網凍結檔（`scripts/check-clinic-freeze.mjs` 鎖雜湊），E3 不改它。預約頁新增的樣式寫在 `styles.css`，選擇器權重高過凍結檔（凍結檔排在後面載入）；頁首實際高度改由 `patient-app.js` 寫成行內的 `scroll-padding-top` 與狀態列 `top`。`styles.css` 也是工作臺的樣式表，所以 `/index.html` 的 stylesheet 與 total 一起增加。
 - **放大文字不橫捲（#679 裁定 1）**：E3 為盲測「不拆字」加的不換行，在 320／390 寬、文字 200% 時撐寬頁面（WCAG 1.4.10）。改成按鈕標籤 keep-all＋anywhere（一般字級放得下就一行，放不下才換行）、日期時間切成不斷開的小塊、電話與日期時間整塊換行，`styles.css` 與 `patient-app.js` 都再多幾十 B。
 - **實測（gzip，M 合併後的 main 加上 E3）**：
-  - `/patient.html` stylesheet 12,504 B，超過 12.1 KiB（12,390 B）114 B；total 81,784 B，超過 78.6 KiB（80,486 B）1,298 B。其中 document 7,617 B（仍在 7.5 KiB 內）、script 50,701 B（31 個，仍在 50 KiB 與 38 個內）、image 10,962 B。只合併 main、尚未接上捲動模組與共用錯誤函式時 total 是 80,825 B，已超 339 B。
-  - `/index.html` 靜態 script 71,523 B，加上 `PERF-E2B-BUDGET-2026-12-03` 的動態載入 517 B＝72,040 B，超過 70.3 KiB（71,987 B）53 B；stylesheet 17,338 B（仍在 18 KiB 內）；靜態 total 101,567 B＋517 B＝102,084 B，超過 99.4 KiB（101,786 B）298 B。script 增加的在 `api-client.js`，stylesheet 增加的是上述預約頁樣式。
-- **新數字**：`/patient.html` stylesheet 12.1 → 12.3 KiB、total 78.6 → 79.9 KiB；`/index.html` script 70.3 → 70.4 KiB、total 99.4 → 99.7 KiB（照上列實測取放得下的最小值）。
+  - `/patient.html` stylesheet 12,513 B，超過 12.1 KiB（12,390 B）123 B；total 81,793 B，超過 78.6 KiB（80,486 B）1,307 B。其中 document 7,617 B（仍在 7.5 KiB 內）、script 50,701 B（31 個，仍在 50 KiB 與 38 個內）、image 10,962 B。只合併 main、尚未接上捲動模組與共用錯誤函式時 total 是 80,825 B，已超 339 B。
+  - `/index.html` 靜態 script 71,523 B，加上 `PERF-E2B-BUDGET-2026-12-03` 的動態載入 517 B＝72,040 B，超過 70.3 KiB（71,987 B）53 B；stylesheet 17,347 B（仍在 18 KiB 內）；靜態 total 101,576 B＋517 B＝102,093 B，超過 99.4 KiB（101,786 B）307 B。script 增加的在 `api-client.js`，stylesheet 增加的是上述預約頁樣式。
+- **新數字**：`/patient.html` stylesheet 12.1 → 12.3 KiB、total 78.6 → 79.9 KiB；`/index.html` script 70.3 → 70.4 KiB、total 99.4 → 99.8 KiB（照上列實測取放得下的最小值）。
 - **不變**：其他分項（兩頁的 document、image、font，`/patient.html` 的 script，`/index.html` 的 stylesheet）、請求數、timings、module depth、其他頁面，以及兩個延後載入桶的上限。
 - 往後再放寬，需另立一條帶日期的條目。
 - Status: approved（數字隨 E3 的 PR）

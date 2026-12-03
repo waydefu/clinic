@@ -42,8 +42,8 @@ function textLines(locator: import('@playwright/test').Locator) {
 }
 
 /**
- * 頁面與開著的對話框各自橫捲多少 px，以及超出視窗的前幾個元素（失敗時好找）。
- * 量的是捲動範圍，不是視覺：overflow: visible 撐出去的字也算。
+ * 頁面與開著的對話框各自橫捲多少 px，以及超出視窗或所在對話框的前幾個元素（失敗時
+ * 好找）。量的是捲動範圍，不是視覺：overflow: visible 撐出去的字也算。
  */
 async function horizontalOverflow(page: import('@playwright/test').Page) {
   return page.evaluate(() => {
@@ -52,7 +52,13 @@ async function horizontalOverflow(page: import('@playwright/test').Page) {
       .filter((element) => {
         if (element.getClientRects().length === 0) return false;
         const rect = element.getBoundingClientRect();
-        return rect.width > 0 && rect.right > width + 0.5;
+        const dialog = element.closest('dialog[open]');
+        const right = dialog
+          ? dialog.getBoundingClientRect().left +
+            dialog.clientLeft +
+            dialog.clientWidth
+          : width;
+        return rect.width > 0 && rect.right > right + 0.5;
       })
       .slice(0, 6)
       .map(
@@ -836,9 +842,10 @@ test.describe('患者線上預約', () => {
       const noScroll = async (state: string) => {
         const result = await horizontalOverflow(page);
         const message = `${state} ${JSON.stringify(result)}`;
-        expect(result.page, message).toBeLessThanOrEqual(0);
+        // soft：每個狀態都量完再一起報，修一輪就看得到全部。
+        expect.soft(result.page, message).toBeLessThanOrEqual(0);
         for (const dialog of result.dialogs)
-          expect(dialog, message).toBeLessThanOrEqual(0);
+          expect.soft(dialog, message).toBeLessThanOrEqual(0);
       };
       const openCancel = async () => {
         await page.locator('[data-managed-cancel]').click();
