@@ -491,9 +491,12 @@ test.describe('患者線上預約', () => {
     ).toBeGreaterThanOrEqual(16);
 
     // booking-18：確認句寫出原時段與項目。
-    await page
-      .locator('[data-managed-reschedule-slot]')
-      .selectOption({ index: 1 });
+    // 改到最晚的時段：最早的可能是今天，台北 10:00 後今天的預約不能線上取消（D-005），
+    // 下面的取消鍵就不會出現，測試會隨執行時刻失敗。
+    const rescheduleSlot = page.locator('[data-managed-reschedule-slot]');
+    await rescheduleSlot.selectOption({
+      index: (await rescheduleSlot.locator('option').count()) - 1
+    });
     await page.locator('[data-managed-reschedule]').click();
     const confirm = page.locator('.confirm-dialog');
     await expect(confirm).toContainText(
