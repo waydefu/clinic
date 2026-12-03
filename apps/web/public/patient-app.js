@@ -290,19 +290,25 @@ async function runUiAction({
               context,
               managedId
             });
-    // 名額被搶：重讀公開時段並清掉選取，否則已被占的時段仍可再選。
+    const failure = failureMessage(outcome.error);
+    const onSubmit = anchorId === 'patient-submit-status';
+    // shortcut: 前端拿不到 API 的 reason，以訊息「另選時段／改選對應」認出時段被搶。
+    const slotLost = onSubmit && /另選時段|改選對應/.test(failure);
+    // 名額被搶：重讀公開時段並清掉選取，否則已被占的時段仍可再選。其他衝突保留選取。
     if (outcome.error.code === 'CONFLICT') {
-      if (anchorId === 'patient-submit-status') selectedSlotId = undefined;
+      if (slotLost) selectedSlotId = undefined;
       await refreshPublishedGrid(context).catch(() => {});
       if (!currentPatientContext(context)) return false;
       renderSlots();
       renderManagedAppointments();
       if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
     }
-    const text = failureMessage(outcome.error);
+    // 不是時段被搶的送出衝突：病患不一定能自己排除，給來電的路。
+    const text =
+      onSubmit && !slotLost && outcome.error.code === 'CONFLICT'
+        ? `${failure.replace(/。$/, '')}，或來電 ${CLINIC.phoneDisplay}。`
+        : failure;
     // 送出時時段被搶：回到步驟二（時段表已刷新），訊息放在那裡。
-    const slotLost =
-      anchorId === 'patient-submit-status' && /另選時段|改選對應/.test(text);
     if (slotLost) showStep(2);
     const anchor = slotLost ? 'patient-read-status' : anchorId;
     message(text, 'error', anchor, retry);

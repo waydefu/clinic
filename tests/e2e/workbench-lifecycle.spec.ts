@@ -2371,17 +2371,18 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(
         Math.min(listBox!.x + listBox!.width, width) + 1
       );
-      const onTop = await menuList
-        .locator('button')
-        .last()
-        .evaluate((button) => {
-          const box = button.getBoundingClientRect();
-          const top = document.elementFromPoint(
-            box.left + box.width / 2,
-            box.top + box.height / 2
-          );
-          return top === button || button.contains(top);
-        });
+      const lastAction = menuList.locator('button').last();
+      // elementFromPoint 對視窗外的點一律回 null：選單在視窗下緣展開時，WebKit 捲動
+      // summary 的位置不同，最後一顆會落在視窗外而誤判（#678 CI flaky）。先捲進視窗再看。
+      await lastAction.scrollIntoViewIfNeeded();
+      const onTop = await lastAction.evaluate((button) => {
+        const box = button.getBoundingClientRect();
+        const top = document.elementFromPoint(
+          box.left + box.width / 2,
+          box.top + box.height / 2
+        );
+        return top === button || button.contains(top);
+      });
       expect(onTop).toBe(true);
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
     });

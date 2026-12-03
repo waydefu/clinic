@@ -3776,6 +3776,42 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator(`[data-patient-slot="${SLOT}"]`)).toHaveCount(0);
   });
 
+  // #679 審查 S-2：不是時段被搶的 CONFLICT，保留已選時段、留在步驟三，並提示可來電。
+  test('a non-slot conflict on submit keeps the chosen slot and offers the phone', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    await stubV1(page, slotsOf(true, startsAt), 'closed');
+    const sentSlots: unknown[] = [];
+    await page.route('**/v1/bookings', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      sentSlots.push(
+        (route.request().postDataJSON() as { slotId?: unknown }).slotId
+      );
+      return route.fulfill({
+        status: 409,
+        json: {
+          error: {
+            code: 'CONFLICT',
+            message: '資料狀態已變更，請重新整理後再試。'
+          }
+        }
+      });
+    });
+    await reachSubmit(page);
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#patient-submit-status')).toContainText(
+      '或來電'
+    );
+    await expect(page.locator('body')).toHaveAttribute(
+      'data-booking-flow-step',
+      '3'
+    );
+    await page.locator('#confirm-patient-booking').click();
+    await expect.poll(() => sentSlots.length).toBe(2);
+    expect(sentSlots[1]).toBe(sentSlots[0]);
+  });
+
   // booking-6：預約末碼與（台北時間）。
   test('the success page shows the booking code and Taipei time', async ({
     page
