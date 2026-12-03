@@ -107,6 +107,34 @@ test.describe('刪除預約的委派授權', () => {
     await expect(page.locator('#status')).toContainText('已刪除');
   });
 
+  test('委派刪除之後，同一頁的下一個一般確認框不再出現授權碼欄位', async ({
+    page
+  }) => {
+    await login(page, 'admin');
+    await addAuthorization(page, '早班櫃台', 'morning-key');
+    await enableDelegation(page);
+    await createBooking(page, { name: '委派測試庚' });
+    await createBooking(page, { name: '委派測試辛', phone: '0922333555' });
+
+    await switchRole(page, 'front');
+    await openDeleteDialog(page);
+    await page.locator('.confirm-dialog-secret input').fill('morning-key');
+    await page.locator('.confirm-dialog-actions .button-danger').click();
+    await expect(page.locator('#status')).toContainText('已刪除');
+
+    // 不重新載入，接著開另一筆的「取消預約」：確認框重用同一個 <dialog>，
+    // 授權碼欄位曾殘留下來（E2b 回報）。
+    const menu = page.locator('details.action-menu').first();
+    if ((await menu.count()) > 0)
+      await menu.evaluate((element) => {
+        (element as HTMLDetailsElement).open = true;
+      });
+    await page.locator('[data-appointment-action="cancel"]').first().click();
+    await expect(page.locator('dialog.confirm-dialog')).toBeVisible();
+    await expect(page.locator('.confirm-dialog-secret')).toBeHidden();
+    await expect(page.locator('.confirm-dialog-reason')).toBeHidden();
+  });
+
   test('稽核留下用了哪一組授權碼，但不留授權碼本身', async ({ page }) => {
     await login(page, 'admin');
     await addAuthorization(page, '早班櫃台', 'morning-key');

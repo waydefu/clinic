@@ -42,8 +42,11 @@ test.describe('桌機日期欄週曆', () => {
 
   test('空週只有乾淨日期欄，沒有假事件、條紋或空白占位卡', async ({ page }) => {
     await expect(page.locator('#week-view [data-week-event]')).toHaveCount(0);
-    await expect(page.locator('.wv-date-cell > *')).toHaveCount(0);
-    await expect(page.locator('.wv-date-table')).not.toContainText('尚無預約');
+    // 每個空日欄只有一句看得見的「尚無預約」，和手機行程表一致（W2）。
+    const cells = page.locator('.wv-date-cell');
+    await expect(cells.locator('> *')).toHaveCount(await cells.count());
+    for (const cell of await cells.all())
+      await expect(cell.locator('> .wv-agenda-empty')).toHaveText('尚無預約');
     const backgrounds = await page
       .locator('.wv-date-cell')
       .evaluateAll((cells) =>
