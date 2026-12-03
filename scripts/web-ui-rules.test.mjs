@@ -2,9 +2,13 @@ import { describe, expect, it } from 'vitest';
 import {
   containsNormalized,
   duplicateIds,
+  linkedStylesheets,
   normalizeWhitespace,
   reviewInjectedInputs,
+  reviewSafeArea,
   reviewTextRequirements,
+  safeAreaPages,
+  tagAttributes,
   usesSharedConfirmDialog
 } from './web-ui-rules.mjs';
 
@@ -181,4 +185,134 @@ describe('usesSharedConfirmDialog', () => {
       expect(usesSharedConfirmDialog(source)).toBe(false);
     }
   );
+});
+
+describe('reviewSafeArea', () => {
+  const page = (head, css) => ({
+    name: 'index.html',
+    html: `<html><head>${head}</head></html>`,
+    stylesheets: [{ name: 'workbench.css', css }]
+  });
+  const sticky = '.status-banner { position: sticky; top: 0; }';
+  const padded =
+    '.status-banner { position: sticky; top: max(0px, env(safe-area-inset-top, 0px)); }';
+
+  it('accepts fixed and sticky rules while Safari still insets the page', () => {
+    expect(
+      reviewSafeArea([
+        page('<meta name="viewport" content="width=device-width" />', sticky)
+      ])
+    ).toEqual([]);
+  });
+
+  it('requires env() on every fixed or sticky rule once the page covers the notch', () => {
+    const covered =
+      '<meta content="width=device-width, viewport-fit=cover" name="viewport" />';
+    const failures = reviewSafeArea([
+      page(
+        covered,
+        `/* .ignored { position: fixed; } */ ${sticky} @media (max-width: 48rem) { .bar { position: fixed; bottom: 0; } } .card { position: relative; }`
+      )
+    ]);
+    expect(failures).toHaveLength(2);
+    expect(failures[0]).toContain('`.status-banner`');
+    expect(failures[1]).toContain('`.bar`');
+    expect(reviewSafeArea([page(covered, padded)])).toEqual([]);
+  });
+
+  it('treats a translucent home-screen status bar like cover', () => {
+    const failures = reviewSafeArea([
+      page(
+        '<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />',
+        sticky
+      )
+    ]);
+    expect(failures).toEqual([expect.stringContaining('black-translucent')]);
+  });
+});
+
+describe('safe-area hardening', () => {
+  const sticky = '.bar { position: -webkit-sticky; top: 0; }';
+  const page = (head, css) => ({
+    name: 'index.html',
+    html: `<html><head>${head}</head></html>`,
+    stylesheets: [{ name: 'workbench.css', css }]
+  });
+
+  it('reads attributes in any quoting and never mistakes data-name for name', () => {
+    const attributes = tagAttributes(
+      "<meta data-name='x' name='viewport' content='width=device-width, viewport-fit=cover'>"
+    );
+    expect(attributes.get('name')).toBe('viewport');
+    expect(attributes.get('data-name')).toBe('x');
+    expect(
+      reviewSafeArea([
+        page(
+          '<meta data-name="viewport" content="viewport-fit=cover" />',
+          sticky
+        )
+      ])
+    ).toEqual([]);
+  });
+
+  it('finds same-site stylesheets whatever the attribute order, quoting or path', () => {
+    expect(
+      linkedStylesheets(
+        `<link href="./a.css?v=1" media="print" rel=stylesheet>
+         <link rel='alternate stylesheet' href='/b.css#x'>
+         <link rel="preload" href="/c.css">
+         <link rel="stylesheet" href="https://cdn.example/d.css">`
+      )
+    ).toEqual(['a.css', 'b.css']);
+  });
+
+  it('treats -webkit-sticky as sticky and accepts env() reached through var()', () => {
+    const covered =
+      "<meta name='viewport' content='width=device-width, viewport-fit=cover'>";
+    expect(reviewSafeArea([page(covered, sticky)])).toEqual([
+      expect.stringContaining('`.bar`')
+    ]);
+    expect(
+      reviewSafeArea([
+        page(
+          covered,
+          `:root { --inset: env(safe-area-inset-top, 0px); --top: max(0px, var(--inset)); }
+           .bar { position: -webkit-sticky; top: var(--top); }`
+        )
+      ])
+    ).toEqual([]);
+  });
+
+  it('reports a linked stylesheet that does not exist instead of crashing', () => {
+    const { pages, failures } = safeAreaPages(
+      [
+        {
+          name: 'index.html',
+          html: '<meta name="viewport" content="width=device-width"><link rel="stylesheet" href="/styles.css"><link rel="stylesheet" href="/gone.css">'
+        }
+      ],
+      new Map([['styles.css', 'body {}']]),
+      { 'index.html': ['calendar-pilot.css'] }
+    );
+    expect(pages[0].stylesheets.map((sheet) => sheet.name)).toEqual([
+      'styles.css'
+    ]);
+    expect(failures).toEqual([
+      expect.stringContaining('gone.css 不存在'),
+      expect.stringContaining('calendar-pilot.css 不存在')
+    ]);
+  });
+
+  it('fails a page that has a viewport but no stylesheet to scan', () => {
+    expect(
+      safeAreaPages(
+        [{ name: 'a.html', html: '<meta name="viewport" content="x">' }],
+        new Map()
+      ).failures
+    ).toEqual([expect.stringContaining('找不到任何樣式表')]);
+    expect(
+      safeAreaPages([{ name: 'b.html', html: '<p>no viewport</p>' }], new Map())
+        .failures
+    ).toEqual([]);
+  });
 });
