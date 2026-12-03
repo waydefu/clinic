@@ -2655,9 +2655,26 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await expect(compact).toContainText('已選 1 筆');
       await twoFrames(page);
       const bar = await compact.boundingBox();
-      expect(bar!.y).toBeGreaterThanOrEqual(-1);
-      expect(bar!.y).toBeLessThan(120);
-      expect(bar!.height).toBeLessThanOrEqual(60);
+      // 失敗時一併印出位置與樣式，看得出是沒黏住還是被推到別處。
+      const where = await page.evaluate(() => {
+        const element = document.querySelector('#appointment-batch-compact')!;
+        const style = getComputedStyle(element);
+        return JSON.stringify({
+          scrollY: window.scrollY,
+          position: style.position,
+          top: style.top,
+          visibility: style.visibility,
+          full: document
+            .querySelector('#appointment-batch-bar')!
+            .getBoundingClientRect().top,
+          section: document
+            .querySelector('#appointments-section')!
+            .getBoundingClientRect().bottom
+        });
+      });
+      expect(bar!.y, where).toBeGreaterThanOrEqual(-1);
+      expect(bar!.y, where).toBeLessThan(120);
+      expect(bar!.height, where).toBeLessThanOrEqual(60);
       // 精簡版的按鈕和完整版同一條路徑：可按、可點區 44px。
       const compactCancel = compact.locator('[data-batch-action="cancel"]');
       await expect(compactCancel).toBeEnabled();
@@ -2926,7 +2943,8 @@ test.describe('W2 第二輪', () => {
       await expect(today.locator('[data-week-event]')).toHaveCount(4);
       const [mark, weekday, day] = await Promise.all([
         today.locator('.wv-agenda-date b').boundingBox(),
-        today.locator('.wv-agenda-date span').boundingBox(),
+        // 直接子層的 span 是星期；營業時段在 <small> 裡。
+        today.locator('.wv-agenda-date > span').boundingBox(),
         today.boundingBox()
       ]);
       // 膠囊維持一行字的高度；星期緊接在下方，仍在當天那一列裡。

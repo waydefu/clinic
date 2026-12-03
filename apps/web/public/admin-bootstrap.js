@@ -1933,10 +1933,10 @@ async function runBatch(event) {
 // 完整批次列與手機往下捲時黏在頂端的精簡版，按鈕走同一條路徑（workbench-A9）。
 for (const key of ['appointment-batch-bar', 'appointment-batch-compact'])
   elements[key].addEventListener('click', runBatch);
-// 完整版離開畫面才顯示精簡版，兩者不同時出現。
+// 完整版捲到畫面上方之後才顯示精簡版，兩者不同時出現；還沒捲到清單時不出現。
 new IntersectionObserver(([entry]) => {
   elements['appointment-batch-compact'].dataset.away = String(
-    !entry.isIntersecting
+    !entry.isIntersecting && entry.boundingClientRect.top < 0
   );
 }).observe(elements['appointment-batch-bar']);
 

@@ -693,6 +693,31 @@
                分不出在勾誰（Adrian Roselli 2025 記錄過這個陷阱）。
                批次按鈕只在選取的每一列都能執行該處置時才啟用；權限與單筆處置
                走同一組規則，store 端仍各自 requirePermission。 -->
+          <!-- 手機往下捲、完整的批次列捲到畫面上方後，黏在頂端的一行精簡版（workbench-A9）。
+               排在完整版前面、平常被完整版蓋住，所以出現或收起都不推動清單。 -->
+          <div
+            id="appointment-batch-compact"
+            class="batch-compact"
+            role="group"
+            aria-label="已選取預約的批次操作"
+            hidden
+          >
+            <span></span>
+            <button
+              class="button button-danger-outline"
+              type="button"
+              data-batch-action="cancel"
+            >
+              確認取消
+            </button>
+            <button
+              class="button button-secondary"
+              type="button"
+              data-batch-action="no_show"
+            >
+              標記未到
+            </button>
+          </div>
           <div
             id="appointment-batch-bar"
             class="batch-bar"
@@ -737,30 +762,6 @@
                 清除選取
               </button>
             </div>
-          </div>
-          <!-- 手機往下捲、完整的批次列離開畫面後，黏在頂端的一行精簡版（workbench-A9）。 -->
-          <div
-            id="appointment-batch-compact"
-            class="batch-compact"
-            role="group"
-            aria-label="已選取預約的批次操作"
-            hidden
-          >
-            <span></span>
-            <button
-              class="button button-danger-outline"
-              type="button"
-              data-batch-action="cancel"
-            >
-              確認取消
-            </button>
-            <button
-              class="button button-secondary"
-              type="button"
-              data-batch-action="no_show"
-            >
-              標記未到
-            </button>
           </div>
           <div id="appointments" class="card-list"></div>
           <nav

@@ -1774,10 +1774,10 @@ select {
     margin-bottom: var(--space-xs);
     padding: 0 var(--space-2xs) var(--space-2xs);
   }
-  /* 勾選後往下捲、完整的批次列離開畫面時，一行精簡版黏在頂端（結果訊息出現時排在
-     它下方）：已選筆數加兩個批次動作（workbench-A9）。負的下邊界抵掉自己的高度，
-     出現或收起都不推動下面的清單。 */
-  .batch-compact[data-away='true']:not([hidden]) {
+  /* 勾選後往下捲、完整的批次列捲到畫面上方時，一行精簡版黏在頂端（結果訊息出現時排在
+     它下方）：已選筆數加兩個批次動作（workbench-A9）。精簡版排在完整版前面，平常看
+     不見、被上移同樣高度的完整版蓋住，所以出現或收起都不推動清單。 */
+  .batch-compact:not([hidden]) {
     align-items: center;
     background: var(--surface-soft);
     block-size: var(--batch-compact-height);
@@ -1786,11 +1786,16 @@ select {
     box-sizing: border-box;
     display: flex;
     gap: var(--space-2xs);
-    margin-bottom: calc(-1 * var(--batch-compact-height));
     padding: 0 var(--space-2xs);
     position: sticky;
     top: 0;
     z-index: 6;
+  }
+  .batch-compact:not([data-away='true']) {
+    visibility: hidden;
+  }
+  .batch-compact:not([hidden]) + .batch-bar {
+    margin-top: calc(-1 * var(--batch-compact-height));
   }
   .batch-compact > span {
     flex: 1 1 auto;
