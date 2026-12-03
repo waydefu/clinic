@@ -1,27 +1,6 @@
 [
   {
     "surface": "booking",
-    "check": "labels",
-    "owner": "E3",
-    "since": "2026-12-03",
-    "why": "頁首「查詢／取消預約」在 390 寬折成兩行（垂直 39px，字級 16px）",
-    "states": [
-      "success",
-      "lookup-dialog",
-      "lookup-result-reschedule",
-      "cancel-confirm"
-    ],
-    "known": {
-      "M390s": [
-        "button#booking-result-manage.button.button-tertiary「查詢／取消預約」"
-      ],
-      "M390": [
-        "button#booking-result-manage.button.button-tertiary「查詢／取消預約」"
-      ]
-    }
-  },
-  {
-    "surface": "booking",
     "check": "text",
     "owner": "E3／T200",
     "since": "2026-12-03",
@@ -42,6 +21,98 @@
       "cancel-confirm"
     ],
     "known": {
+      "LS667": [
+        "a#add-to-google-calendar.button.button-secondary",
+        "a#open-privacy-policy.inline-policy-link",
+        "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
+        "a.button.button-secondary",
+        "a.patient-site-link",
+        "a.skip-link",
+        "article.booking-lookup-card > span",
+        "button#add-to-calendar.button.button-primary",
+        "button#book-another.button.button-tertiary",
+        "button#booking-management-close.button.button-tertiary",
+        "button#booking-management-open.button.button-secondary.patient-management-open",
+        "button#booking-restart.button.button-secondary.booking-restart",
+        "button#booking-result-manage.button.button-tertiary",
+        "button#confirm-patient-booking.button.button-primary.booking-submit",
+        "button.booking-back",
+        "button.button.button-danger",
+        "button.button.button-primary",
+        "button.button.button-secondary",
+        "button.button.button-secondary.booking-cancel",
+        "button.patient-slot-date > small",
+        "button.patient-slot-date > span",
+        "button.patient-slot-date > strong",
+        "button.patient-slot-month",
+        "button.service-choice > span",
+        "button.slot-chip",
+        "div#booking-result.booking-result > span",
+        "div#patient-announcement > div > span",
+        "div#patient-announcement > div > strong",
+        "div.booking-footer__brand > p",
+        "div.booking-footer__grid > div > a",
+        "div.booking-footer__grid > div > address > a",
+        "div.booking-footer__grid > div > address > span",
+        "div.booking-footer__grid > div > h2",
+        "div.booking-lookup-card-heading > strong",
+        "div.booking-lookup-reschedule > label",
+        "div.booking-panel-heading.booking-panel-heading-spaced > p",
+        "div.date-input > label > span",
+        "div.empty-state > div > p",
+        "div.empty-state > div > strong",
+        "fieldset.patient-fieldset > legend",
+        "form#booking-lookup-form.booking-lookup-form > label",
+        "h3#active-slot-date-label",
+        "h3#patient-identity-heading",
+        "h3#visit-supplement-heading",
+        "label.consent-preview",
+        "label.consent-preview.consent-inline > span",
+        "label.tag-option",
+        "legend.field-legend",
+        "ol.booking-stepper > li > span",
+        "ol.booking-stepper > li > strong",
+        "p#booking-complete-description",
+        "p#booking-complete-reminder.booking-complete-reminder",
+        "p#booking-confirmation-summary.booking-context",
+        "p#booking-contact-summary.field-hint",
+        "p#booking-context.booking-context",
+        "p#booking-lookup-guidance",
+        "p#booking-lookup-status.form-status",
+        "p#follow-up-choice-status.field-hint.booking-type-hint",
+        "p#maintenance-page-body",
+        "p#patient-birth-hint.field-hint",
+        "p#patient-hours-footer",
+        "p#patient-status.status-message.visually-hidden",
+        "p#patient-submit-status.form-status",
+        "p#patient-test-note.field-hint",
+        "p#slot-choice-description",
+        "p.booking-hero-phone",
+        "p.confirm-dialog-message",
+        "p.field-hint",
+        "p.field-hint.booking-service-hint",
+        "p.form-required-note",
+        "section#patient-contact-options.booking-cancel-contact.patient-contact-options > p",
+        "section#patient-contact-options.booking-cancel-contact.patient-contact-options > span",
+        "section#patient-contact-options.booking-cancel-contact.patient-contact-options > strong",
+        "section.slot-period > h4",
+        "span#patient-birth-error.field-error",
+        "span#patient-env-boundary",
+        "span#patient-name-error.field-error",
+        "span#patient-nationality-error.field-error",
+        "span#patient-note-hint.field-hint",
+        "span#patient-phone-error.field-error",
+        "span#patient-preview-warning.patient-data-boundary",
+        "span#synthetic-confirmation-text",
+        "span.back-arrow",
+        "span.field-label",
+        "span.patient-credentials > span",
+        "span.phone",
+        "span.required-mark",
+        "span.status-chip.status-confirmed",
+        "span.theme-picker-text",
+        "span.when > span"
+      ],
       "M320": [
         "a#add-to-google-calendar.button.button-secondary",
         "a#open-privacy-policy.inline-policy-link",
@@ -61,6 +132,7 @@
         "button.button.button-danger",
         "button.button.button-primary",
         "button.button.button-secondary",
+        "button.button.button-secondary.booking-cancel",
         "button.patient-slot-date > small",
         "button.patient-slot-date > span",
         "button.patient-slot-date > strong",
@@ -68,7 +140,6 @@
         "button.service-choice > span",
         "button.slot-chip",
         "div#booking-result.booking-result > span",
-        "div#booking-result.booking-result > strong",
         "div#patient-announcement > div > span",
         "div#patient-announcement > div > strong",
         "div.booking-footer__brand > p",
@@ -104,10 +175,9 @@
         "p#maintenance-page-body",
         "p#patient-birth-hint.field-hint",
         "p#patient-hours-footer",
-        "p#patient-preview-warning.patient-preview-warning.patient-data-boundary",
-        "p#patient-status.status-message",
         "p#patient-status.status-message.visually-hidden",
         "p#patient-submit-status.form-status",
+        "p#patient-test-note.field-hint",
         "p#slot-choice-description",
         "p.booking-hero-phone",
         "p.confirm-dialog-message",
@@ -124,103 +194,16 @@
         "span#patient-nationality-error.field-error",
         "span#patient-note-hint.field-hint",
         "span#patient-phone-error.field-error",
+        "span#patient-preview-warning.patient-data-boundary",
         "span#synthetic-confirmation-text",
         "span.back-arrow",
         "span.field-label",
         "span.patient-credentials > span",
+        "span.phone",
         "span.required-mark",
         "span.status-chip.status-confirmed",
-        "span.theme-picker-text"
-      ],
-      "M390s": [
-        "a#add-to-google-calendar.button.button-secondary",
-        "a#open-privacy-policy.inline-policy-link",
-        "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
-        "a.button.button-secondary",
-        "a.patient-site-link",
-        "a.skip-link",
-        "article.booking-lookup-card > span",
-        "button#add-to-calendar.button.button-primary",
-        "button#book-another.button.button-tertiary",
-        "button#booking-management-close.button.button-tertiary",
-        "button#booking-management-open.button.button-secondary.patient-management-open",
-        "button#booking-restart.button.button-secondary.booking-restart",
-        "button#booking-result-manage.button.button-tertiary",
-        "button#confirm-patient-booking.button.button-primary.booking-submit",
-        "button.booking-back",
-        "button.button.button-danger",
-        "button.button.button-primary",
-        "button.button.button-secondary",
-        "button.patient-slot-date > small",
-        "button.patient-slot-date > span",
-        "button.patient-slot-date > strong",
-        "button.patient-slot-month",
-        "button.service-choice > span",
-        "button.slot-chip",
-        "div#booking-result.booking-result > span",
-        "div#booking-result.booking-result > strong",
-        "div#patient-announcement > div > span",
-        "div#patient-announcement > div > strong",
-        "div.booking-footer__brand > p",
-        "div.booking-footer__grid > div > a",
-        "div.booking-footer__grid > div > address > a",
-        "div.booking-footer__grid > div > address > span",
-        "div.booking-footer__grid > div > h2",
-        "div.booking-lookup-card-heading > strong",
-        "div.booking-lookup-reschedule > label",
-        "div.booking-panel-heading.booking-panel-heading-spaced > p",
-        "div.date-input > label > span",
-        "div.empty-state > div > p",
-        "div.empty-state > div > strong",
-        "fieldset.patient-fieldset > legend",
-        "form#booking-lookup-form.booking-lookup-form > label",
-        "h3#active-slot-date-label",
-        "h3#patient-identity-heading",
-        "h3#visit-supplement-heading",
-        "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
-        "label.tag-option",
-        "legend.field-legend",
-        "ol.booking-stepper > li > span",
-        "ol.booking-stepper > li > strong",
-        "p#booking-complete-description",
-        "p#booking-complete-reminder.booking-complete-reminder",
-        "p#booking-confirmation-summary.booking-context",
-        "p#booking-contact-summary.field-hint",
-        "p#booking-context.booking-context",
-        "p#booking-lookup-guidance",
-        "p#booking-lookup-status.form-status",
-        "p#follow-up-choice-status.field-hint.booking-type-hint",
-        "p#maintenance-page-body",
-        "p#patient-birth-hint.field-hint",
-        "p#patient-hours-footer",
-        "p#patient-preview-warning.patient-preview-warning.patient-data-boundary",
-        "p#patient-status.status-message",
-        "p#patient-status.status-message.visually-hidden",
-        "p#patient-submit-status.form-status",
-        "p#slot-choice-description",
-        "p.booking-hero-phone",
-        "p.confirm-dialog-message",
-        "p.field-hint",
-        "p.field-hint.booking-service-hint",
-        "p.form-required-note",
-        "section#patient-contact-options.booking-cancel-contact.patient-contact-options > p",
-        "section#patient-contact-options.booking-cancel-contact.patient-contact-options > span",
-        "section#patient-contact-options.booking-cancel-contact.patient-contact-options > strong",
-        "section.slot-period > h4",
-        "span#patient-birth-error.field-error",
-        "span#patient-env-boundary",
-        "span#patient-name-error.field-error",
-        "span#patient-nationality-error.field-error",
-        "span#patient-note-hint.field-hint",
-        "span#patient-phone-error.field-error",
-        "span#synthetic-confirmation-text",
-        "span.back-arrow",
-        "span.field-label",
-        "span.patient-credentials > span",
-        "span.required-mark",
-        "span.status-chip.status-confirmed",
-        "span.theme-picker-text"
+        "span.theme-picker-text",
+        "span.when > span"
       ],
       "M390": [
         "a#add-to-google-calendar.button.button-secondary",
@@ -241,6 +224,7 @@
         "button.button.button-danger",
         "button.button.button-primary",
         "button.button.button-secondary",
+        "button.button.button-secondary.booking-cancel",
         "button.patient-slot-date > small",
         "button.patient-slot-date > span",
         "button.patient-slot-date > strong",
@@ -248,7 +232,6 @@
         "button.service-choice > span",
         "button.slot-chip",
         "div#booking-result.booking-result > span",
-        "div#booking-result.booking-result > strong",
         "div#patient-announcement > div > span",
         "div#patient-announcement > div > strong",
         "div.booking-footer__brand > p",
@@ -284,10 +267,9 @@
         "p#maintenance-page-body",
         "p#patient-birth-hint.field-hint",
         "p#patient-hours-footer",
-        "p#patient-preview-warning.patient-preview-warning.patient-data-boundary",
-        "p#patient-status.status-message",
         "p#patient-status.status-message.visually-hidden",
         "p#patient-submit-status.form-status",
+        "p#patient-test-note.field-hint",
         "p#slot-choice-description",
         "p.booking-hero-phone",
         "p.confirm-dialog-message",
@@ -304,15 +286,18 @@
         "span#patient-nationality-error.field-error",
         "span#patient-note-hint.field-hint",
         "span#patient-phone-error.field-error",
+        "span#patient-preview-warning.patient-data-boundary",
         "span#synthetic-confirmation-text",
         "span.back-arrow",
         "span.field-label",
         "span.patient-credentials > span",
+        "span.phone",
         "span.required-mark",
         "span.status-chip.status-confirmed",
-        "span.theme-picker-text"
+        "span.theme-picker-text",
+        "span.when > span"
       ],
-      "W600": [
+      "M390s": [
         "a#add-to-google-calendar.button.button-secondary",
         "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
@@ -331,6 +316,7 @@
         "button.button.button-danger",
         "button.button.button-primary",
         "button.button.button-secondary",
+        "button.button.button-secondary.booking-cancel",
         "button.patient-slot-date > small",
         "button.patient-slot-date > span",
         "button.patient-slot-date > strong",
@@ -338,7 +324,6 @@
         "button.service-choice > span",
         "button.slot-chip",
         "div#booking-result.booking-result > span",
-        "div#booking-result.booking-result > strong",
         "div#patient-announcement > div > span",
         "div#patient-announcement > div > strong",
         "div.booking-footer__brand > p",
@@ -374,10 +359,9 @@
         "p#maintenance-page-body",
         "p#patient-birth-hint.field-hint",
         "p#patient-hours-footer",
-        "p#patient-preview-warning.patient-preview-warning.patient-data-boundary",
-        "p#patient-status.status-message",
         "p#patient-status.status-message.visually-hidden",
         "p#patient-submit-status.form-status",
+        "p#patient-test-note.field-hint",
         "p#slot-choice-description",
         "p.booking-hero-phone",
         "p.confirm-dialog-message",
@@ -394,13 +378,16 @@
         "span#patient-nationality-error.field-error",
         "span#patient-note-hint.field-hint",
         "span#patient-phone-error.field-error",
+        "span#patient-preview-warning.patient-data-boundary",
         "span#synthetic-confirmation-text",
         "span.back-arrow",
         "span.field-label",
         "span.patient-credentials > span",
+        "span.phone",
         "span.required-mark",
         "span.status-chip.status-confirmed",
-        "span.theme-picker-text"
+        "span.theme-picker-text",
+        "span.when > span"
       ],
       "T1024": [
         "a#add-to-google-calendar.button.button-secondary",
@@ -421,6 +408,7 @@
         "button.button.button-danger",
         "button.button.button-primary",
         "button.button.button-secondary",
+        "button.button.button-secondary.booking-cancel",
         "button.patient-slot-date > small",
         "button.patient-slot-date > span",
         "button.patient-slot-date > strong",
@@ -428,7 +416,6 @@
         "button.service-choice > span",
         "button.slot-chip",
         "div#booking-result.booking-result > span",
-        "div#booking-result.booking-result > strong",
         "div#patient-announcement > div > span",
         "div#patient-announcement > div > strong",
         "div.booking-footer__brand > p",
@@ -464,10 +451,9 @@
         "p#maintenance-page-body",
         "p#patient-birth-hint.field-hint",
         "p#patient-hours-footer",
-        "p#patient-preview-warning.patient-preview-warning.patient-data-boundary",
-        "p#patient-status.status-message",
         "p#patient-status.status-message.visually-hidden",
         "p#patient-submit-status.form-status",
+        "p#patient-test-note.field-hint",
         "p#slot-choice-description",
         "p.confirm-dialog-message",
         "p.field-hint",
@@ -483,6 +469,7 @@
         "span#patient-nationality-error.field-error",
         "span#patient-note-hint.field-hint",
         "span#patient-phone-error.field-error",
+        "span#patient-preview-warning.patient-data-boundary",
         "span#synthetic-confirmation-text",
         "span.back-arrow",
         "span.field-label",
@@ -490,10 +477,11 @@
         "span.required-mark",
         "span.status-chip.status-confirmed",
         "span.theme-picker-text",
+        "span.when > span",
         "ul.booking-facts > li > span",
         "ul.booking-facts > li > strong"
       ],
-      "LS667": [
+      "W600": [
         "a#add-to-google-calendar.button.button-secondary",
         "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
@@ -512,6 +500,7 @@
         "button.button.button-danger",
         "button.button.button-primary",
         "button.button.button-secondary",
+        "button.button.button-secondary.booking-cancel",
         "button.patient-slot-date > small",
         "button.patient-slot-date > span",
         "button.patient-slot-date > strong",
@@ -519,7 +508,6 @@
         "button.service-choice > span",
         "button.slot-chip",
         "div#booking-result.booking-result > span",
-        "div#booking-result.booking-result > strong",
         "div#patient-announcement > div > span",
         "div#patient-announcement > div > strong",
         "div.booking-footer__brand > p",
@@ -555,10 +543,9 @@
         "p#maintenance-page-body",
         "p#patient-birth-hint.field-hint",
         "p#patient-hours-footer",
-        "p#patient-preview-warning.patient-preview-warning.patient-data-boundary",
-        "p#patient-status.status-message",
         "p#patient-status.status-message.visually-hidden",
         "p#patient-submit-status.form-status",
+        "p#patient-test-note.field-hint",
         "p#slot-choice-description",
         "p.booking-hero-phone",
         "p.confirm-dialog-message",
@@ -575,27 +562,17 @@
         "span#patient-nationality-error.field-error",
         "span#patient-note-hint.field-hint",
         "span#patient-phone-error.field-error",
+        "span#patient-preview-warning.patient-data-boundary",
         "span#synthetic-confirmation-text",
         "span.back-arrow",
         "span.field-label",
         "span.patient-credentials > span",
+        "span.phone",
         "span.required-mark",
         "span.status-chip.status-confirmed",
-        "span.theme-picker-text"
+        "span.theme-picker-text",
+        "span.when > span"
       ]
-    }
-  },
-  {
-    "surface": "workbench",
-    "check": "overflow",
-    "owner": "W2",
-    "since": "2026-12-03",
-    "why": "30 字姓名撐出水平捲軸（320：185px，390：115px）",
-    "states": ["appointments-longest-name"],
-    "known": {
-      "M320": 185,
-      "M390s": 115,
-      "M390": 115
     }
   },
   {
@@ -622,7 +599,7 @@
       "audit"
     ],
     "known": {
-      "M320": [
+      "LS667": [
         "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
         "button.button.appointment-primary-action.appointment-arrival-button > span",
@@ -645,7 +622,7 @@
         "span.status-icon",
         "span.wv-event-icon"
       ],
-      "M390s": [
+      "M320": [
         "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
         "button.button.appointment-primary-action.appointment-arrival-button > span",
@@ -691,7 +668,7 @@
         "span.status-icon",
         "span.wv-event-icon"
       ],
-      "W600": [
+      "M390s": [
         "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
         "button.button.appointment-primary-action.appointment-arrival-button > span",
@@ -740,7 +717,7 @@
         "span.wv-event-copy > strong",
         "span.wv-event-icon"
       ],
-      "LS667": [
+      "W600": [
         "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
         "button.button.appointment-primary-action.appointment-arrival-button > span",
@@ -770,7 +747,7 @@
     "check": "target44",
     "owner": "W2／T200",
     "since": "2026-12-03",
-    "why": "15 種控制項小於 44px：通知面板「×」25×21、表頭排序鈕高 26px、療程與標籤核取方塊與全選高 21px",
+    "why": "小於 44px 的控制項（1024 寬 14 種、手機 5 種，W2 合併後重登）：通知面板「×」25×21、表頭排序鈕高 26px、療程與標籤核取方塊與全選高 21px",
     "states": [
       "notifications",
       "appointments-one",
@@ -783,16 +760,14 @@
       "booking-form"
     ],
     "known": {
-      "M320": [
-        "button#notification-close「關閉通知」",
+      "LS667": [
         "button.sort-button「患者」",
         "button.sort-button「掛號別」",
         "button.sort-button「時間▲」",
         "button.sort-button「狀態」",
         "button.sort-button「療程」"
       ],
-      "M390s": [
-        "button#notification-close「關閉通知」",
+      "M320": [
         "button.sort-button「患者」",
         "button.sort-button「掛號別」",
         "button.sort-button「時間▲」",
@@ -800,15 +775,13 @@
         "button.sort-button「療程」"
       ],
       "M390": [
-        "button#notification-close「關閉通知」",
         "button.sort-button「患者」",
         "button.sort-button「掛號別」",
         "button.sort-button「時間▲」",
         "button.sort-button「狀態」",
         "button.sort-button「療程」"
       ],
-      "W600": [
-        "button#notification-close「關閉通知」",
+      "M390s": [
         "button.sort-button「患者」",
         "button.sort-button「掛號別」",
         "button.sort-button「時間▲」",
@@ -816,7 +789,6 @@
         "button.sort-button「療程」"
       ],
       "T1024": [
-        "button#notification-close「關閉通知」",
         "button.sort-button「患者」",
         "button.sort-button「掛號別」",
         "button.sort-button「時間▲」",
@@ -832,8 +804,7 @@
         "label.tag-option > input「遠距離」",
         "label.tag-option > input「鼻中膈彎曲」"
       ],
-      "LS667": [
-        "button#notification-close「關閉通知」",
+      "W600": [
         "button.sort-button「患者」",
         "button.sort-button「掛號別」",
         "button.sort-button「時間▲」",
@@ -866,7 +837,7 @@
       "audit"
     ],
     "known": {
-      "M320": [
+      "LS667": [
         "button.danger-text「刪除紀錄」",
         "button.danger-text「取消預約」",
         "button.sort-button「患者」",
@@ -878,7 +849,7 @@
         "div.action-menu-list > button「改期」",
         "div.action-menu-list > button「未到」"
       ],
-      "M390s": [
+      "M320": [
         "button.danger-text「刪除紀錄」",
         "button.danger-text「取消預約」",
         "button.sort-button「患者」",
@@ -902,7 +873,7 @@
         "div.action-menu-list > button「改期」",
         "div.action-menu-list > button「未到」"
       ],
-      "W600": [
+      "M390s": [
         "button.danger-text「刪除紀錄」",
         "button.danger-text「取消預約」",
         "button.sort-button「患者」",
@@ -926,7 +897,7 @@
         "div.action-menu-list > button「改期」",
         "div.action-menu-list > button「未到」"
       ],
-      "LS667": [
+      "W600": [
         "button.danger-text「刪除紀錄」",
         "button.danger-text「取消預約」",
         "button.sort-button「患者」",
@@ -993,6 +964,24 @@
         "form.cp-correction > fieldset > legend",
         "span.cp-when > span"
       ]
+    }
+  },
+  {
+    "surface": "workbench",
+    "check": "clipped",
+    "owner": "W2 後續",
+    "since": "2026-12-03",
+    "why": "手機版表頭視覺隱藏成 1×1，但排序鈕仍可聚焦；W2 調整欄寬後，320 寬「狀態」排序鈕的版面位置跨在視窗右緣（298–332／320）。手機是否提供排序、隱藏表頭是否改成不可聚焦，另案決定",
+    "states": [
+      "action-menu",
+      "appointments-longest-name",
+      "appointments-many",
+      "appointments-one",
+      "confirm-dialog",
+      "week-view"
+    ],
+    "known": {
+      "M320": ["button.sort-button「狀態」"]
     }
   }
 ]
