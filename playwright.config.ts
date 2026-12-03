@@ -49,8 +49,9 @@ export default defineConfig({
       // 而 descriptor 與 engine 是兩件事——套上 iPhone descriptor 跑的仍然是
       // Chromium。所以「沒有 WebKit 覆蓋」是這份設定的選擇，不是工具的限制。
       //
-      // 官網、患者預約（本機與 mock internal API）、員工 session handoff
-      // 與工作臺生命週期使用相同的跨引擎 spec 清單；CI 依清單安裝 WebKit。
+      // 官網、患者預約（本機與 mock internal API）、員工 session handoff、
+      // 工作臺生命週期、日曆審核與手機矩陣（PHONE-GATE）使用同一份跨引擎 spec
+      // 清單（scripts/e2e-webkit-specs.mjs）；CI 依清單安裝 WebKit。
       // 這是合成資料／mock 邊界的測試，不是第三方 OAuth 或實際雲端驗收。
       //
       // **它不是實體 iOS Safari。** 涵蓋不到真實軟鍵盤、OS 層 Dynamic Type

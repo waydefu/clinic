@@ -124,7 +124,7 @@ jobs:
   # `fail-fast: false` — 預設的 true 會在第一組失敗時取消其餘各組，於是又回到
   # 「只知道有東西壞了」的狀態。拆開的唯一理由就是要一次看完所有組的結果。
   #
-  # artifact 名稱帶上組名 — upload-artifact v4 不允許同名 artifact，六組共用
+  # artifact 名稱帶上組名 — upload-artifact v4 不允許同名 artifact，各組共用
   # `playwright-report` 會讓後完成的組上傳失敗。
   #
   # 哪些 spec 屬於哪一組定義在 scripts/e2e-groups.mjs，不在這裡；`pnpm verify`
@@ -142,6 +142,7 @@ jobs:
           - appointments
           - patient-portal
           - mobile
+          - phone
           - accessibility
           - ui
     steps:

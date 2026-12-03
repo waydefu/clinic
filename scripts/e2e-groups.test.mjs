@@ -168,6 +168,7 @@ describe('critical workflow browser and retry policy', () => {
     }
     expect(browsersFor('patient-portal')).toEqual(['chromium', 'webkit']);
     expect(browsersFor('appointments')).toEqual(['chromium', 'webkit']);
+    expect(browsersFor('phone')).toEqual(['chromium', 'webkit']);
     expect(browsersFor('ui')).toEqual(['chromium']);
     expect(browsersFor('unknown')).toBeNull();
   });
