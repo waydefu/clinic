@@ -806,7 +806,8 @@ async function main() {
     clinicBooking,
     clinicSite,
     privacy,
-    brandTokens
+    brandTokens,
+    calendarPilot
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -814,7 +815,8 @@ async function main() {
     read('clinic-booking.css'),
     read('clinic-site.css'),
     read('privacy.css'),
-    read('brand-tokens.css')
+    read('brand-tokens.css'),
+    read('calendar-pilot.css')
   ]);
 
   const base = definedTokens(styles);
@@ -834,6 +836,18 @@ async function main() {
       {
         source: clinicBooking,
         scope: new Set([...withBase(clinicBooking), ...brand]),
+        full: true
+      }
+    ],
+    // calendar-pilot.css 與 workbench.css 一起載入，所以看得到 base 與 workbench 的 token。
+    [
+      'calendar-pilot.css',
+      {
+        source: calendarPilot,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(calendarPilot)
+        ]),
         full: true
       }
     ],
