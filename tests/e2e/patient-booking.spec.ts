@@ -23,6 +23,58 @@ async function syntheticState(page: import('@playwright/test').Page) {
   );
 }
 
+/**
+ * 頁面與開著的對話框各自橫捲多少 px，以及超出視窗的前幾個元素（失敗時好找）。
+ * 量的是捲動範圍，不是視覺：overflow: visible 撐出去的字也算。
+ */
+async function horizontalOverflow(page: import('@playwright/test').Page) {
+  return page.evaluate(() => {
+    const width = document.documentElement.clientWidth;
+    const offenders = [...document.querySelectorAll('body *')]
+      .filter((element) => {
+        if (element.getClientRects().length === 0) return false;
+        const rect = element.getBoundingClientRect();
+        return rect.width > 0 && rect.right > width + 0.5;
+      })
+      .slice(0, 6)
+      .map(
+        (element) =>
+          `${element.tagName.toLowerCase()}.${String(element.className).replace(/\s+/g, '.')} ` +
+          `${Math.round(element.getBoundingClientRect().right)} ` +
+          `${(element.textContent ?? '').trim().slice(0, 16)}`
+      );
+    return {
+      page: document.documentElement.scrollWidth - width,
+      dialogs: [...document.querySelectorAll('dialog[open]')].map(
+        (dialog) => dialog.scrollWidth - dialog.clientWidth
+      ),
+      offenders
+    };
+  });
+}
+
+/** 看得到的按鈕裡，標籤排成兩行以上的那幾顆（以文字矩形的垂直中心分行）。 */
+async function wrappedButtons(page: import('@playwright/test').Page) {
+  return page.evaluate(() =>
+    [...document.querySelectorAll('.button, button, a.patient-management-open')]
+      .filter((button) => button.getClientRects().length > 0)
+      .filter((button) => {
+        const range = document.createRange();
+        range.selectNodeContents(button);
+        const centers = [...range.getClientRects()]
+          .filter((rect) => rect.width > 0 && rect.height > 0)
+          .map((rect) => (rect.top + rect.bottom) / 2)
+          .sort((a, b) => a - b);
+        return (
+          centers.filter(
+            (center, index) => index === 0 || center - centers[index - 1]! > 10
+          ).length > 1
+        );
+      })
+      .map((button) => (button.textContent ?? '').trim().replace(/\s+/g, ' '))
+  );
+}
+
 // 患者端完整預約流程，跑在打包後的最終產物上。三個輸入步驟完成後顯示結果，
 // 結果本身不是第四步。
 
@@ -767,6 +819,70 @@ test.describe('患者線上預約', () => {
         expect(sizes.page, JSON.stringify(sizes)).toBeLessThanOrEqual(0);
         expect(sizes.dialog, JSON.stringify(sizes)).toBeLessThanOrEqual(0);
       }
+    });
+  }
+
+  // #679 裁定 1：E3 為「不拆字」加的不換行，不能讓放大文字的窄螢幕橫捲（WCAG
+  // 1.4.10）。一般字級時按鈕標籤各自一行；文字 200% 時才在必要處換行，成功頁、
+  // 查詢對話框、取消與改期確認框、頁尾都不撐出頁面或對話框。字級用 CSSOM 放大
+  // （CSP 擋 <style>），並確認根字級真的是 32px。
+  for (const [width, height] of [
+    [320, 568],
+    [390, 664]
+  ] as const) {
+    test(`文字 200% 在 ${width}px：成功頁、查詢與確認框、頁尾都不橫捲；一般字級按鈕不換行`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openPatientRescheduleControls(page);
+      const confirm = page.locator('.confirm-dialog');
+      const noScroll = async (state: string) => {
+        const result = await horizontalOverflow(page);
+        const message = `${state} ${JSON.stringify(result)}`;
+        expect(result.page, message).toBeLessThanOrEqual(0);
+        for (const dialog of result.dialogs)
+          expect(dialog, message).toBeLessThanOrEqual(0);
+      };
+      const openCancel = async () => {
+        await page.locator('[data-managed-cancel]').click();
+        await expect(confirm).toBeVisible();
+      };
+      const openReschedule = async () => {
+        await page
+          .locator('[data-managed-reschedule-slot]')
+          .selectOption({ index: 1 });
+        await page.locator('[data-managed-reschedule]').click();
+        await expect(confirm).toBeVisible();
+      };
+
+      // 一般字級：頁首、成功頁、查詢卡與兩種確認框的按鈕都只佔一行。
+      expect(await wrappedButtons(page)).toEqual([]);
+      await openCancel();
+      expect(await wrappedButtons(page)).toEqual([]);
+      await confirm.getByRole('button', { name: '保留預約' }).click();
+      await openReschedule();
+      expect(await wrappedButtons(page)).toEqual([]);
+      await confirm.getByRole('button', { name: '不改期' }).click();
+
+      await page.evaluate(() => {
+        document.documentElement.style.fontSize = '200%';
+      });
+      expect(
+        await page.evaluate(() =>
+          parseFloat(getComputedStyle(document.documentElement).fontSize)
+        )
+      ).toBe(32);
+      await noScroll('查詢對話框');
+      await openCancel();
+      await noScroll('取消確認框');
+      await confirm.getByRole('button', { name: '保留預約' }).click();
+      await openReschedule();
+      await noScroll('改期確認框');
+      await confirm.getByRole('button', { name: '不改期' }).click();
+      await page.locator('#booking-management-close').click();
+      await expect(page.locator('#booking-management-dialog')).toBeHidden();
+      await page.locator('#patient-hours-footer').scrollIntoViewIfNeeded();
+      await noScroll('成功頁與頁尾');
     });
   }
 
