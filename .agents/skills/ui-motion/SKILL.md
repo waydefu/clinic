@@ -49,6 +49,9 @@ interaction, as Verify describes.
 
 - Animate `transform` and `opacity` only; list properties explicitly, never
   `transition: all`; `will-change` only on an element about to move.
+  One exception, matching the first row of Tokens: hover and press feedback
+  may transition `color`, `background-color` and `border-color` at ≤ 150 ms.
+  It changes colour in place and never moves, resizes or reveals anything.
 - State-driven UI uses transitions (they retarget mid-flight); keyframes only
   for one-off sequences.
 - Never start from `scale(0)`; start at 0.93–0.97. Put `transform-origin` where
@@ -91,7 +94,9 @@ Keep focus and touch geometry stable; animation must not postpone an action.
 After triggering each affected interaction, read `document.getAnimations()` in
 the page in both normal and reduced-motion modes and check every running
 effect: only compositor properties (transform, opacity, translate, scale,
-rotate, offset), general UI movement at most 450 ms, opacity-and-translate
+rotate, offset), except hover/press colour feedback (`color`,
+`background-color`, `border-color`) at most 150 ms; general UI movement at
+most 450 ms, opacity-and-translate
 entrances at most 600 ms, no infinite iterations. Sampling at page load proves
 nothing; the earlier load-time lint returned zero animations on both pages.
 Then watch normal playback at
