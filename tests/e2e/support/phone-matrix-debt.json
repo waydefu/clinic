@@ -942,53 +942,10 @@
   },
   {
     "surface": "calendar",
-    "check": "labels",
-    "owner": "#675",
-    "since": "2026-12-03",
-    "why": "「新增忙碌時段」「保留診所的時間」「不採用這筆事件」「返回，不處理」在 1024 以下折成兩行（垂直 40px，字級 16px）",
-    "states": [
-      "list-one",
-      "correction-form",
-      "list-many",
-      "diff",
-      "decision-buttons",
-      "decision-confirm",
-      "filter",
-      "result-message",
-      "decision-error"
-    ],
-    "known": {
-      "M320": [
-        "button.cp-button.cp-button-danger「保留診所的時間」",
-        "button.cp-button.cp-button-primary「新增忙碌時段」",
-        "button.cp-button「不採用這筆事件」",
-        "button.cp-button「保留診所的時間」",
-        "button.cp-button「返回，不處理」"
-      ],
-      "M390s": [
-        "button.cp-button.cp-button-primary「新增忙碌時段」",
-        "button.cp-button「不採用這筆事件」"
-      ],
-      "M390": [
-        "button.cp-button.cp-button-primary「新增忙碌時段」",
-        "button.cp-button「不採用這筆事件」"
-      ],
-      "W600": [
-        "button.cp-button.cp-button-primary「新增忙碌時段」",
-        "button.cp-button「不採用這筆事件」"
-      ],
-      "LS667": [
-        "button.cp-button.cp-button-primary「新增忙碌時段」",
-        "button.cp-button「不採用這筆事件」"
-      ]
-    }
-  },
-  {
-    "surface": "calendar",
     "check": "text",
-    "owner": "#675",
+    "owner": "#675／T200",
     "since": "2026-12-03",
-    "why": "13 種元素低於門檻（次要 14px、任務文字 16px）：12.48px 5 種、12.8px 3 種、13.12px 5 種",
+    "why": "CAL-UI-2 最終版重新登記：手機與 600 寬剩 4 種元素低於門檻（同步摘要鈕、指標值、日期片段用 --text-micro，以及更正表單的 legend），1024 寬剩 2 種；字級由 T200 一併處理",
     "states": [
       "list-zero",
       "list-one",
@@ -1002,195 +959,39 @@
       "decision-error"
     ],
     "known": {
-      "M320": [
-        "div.cp-brand > div > span",
-        "div.cp-form > label",
-        "div.cp-metric > span",
-        "dl.cp-diff > dd",
-        "dl.cp-diff > dt",
+      "LS667": [
+        "details.cp-sync > summary",
+        "div.cp-metric > strong",
         "form.cp-correction > fieldset > legend",
-        "form.cp-correction > label",
-        "form.cp-form > label",
-        "label.cp-filter",
-        "p.cp-kicker",
-        "p.cp-subtle",
-        "span.cp-badge",
-        "ul.cp-validation > li"
+        "span.cp-when > span"
       ],
-      "M390s": [
-        "div.cp-brand > div > span",
-        "div.cp-form > label",
-        "div.cp-metric > span",
-        "dl.cp-diff > dd",
-        "dl.cp-diff > dt",
+      "M320": [
+        "details.cp-sync > summary",
+        "div.cp-metric > strong",
         "form.cp-correction > fieldset > legend",
-        "form.cp-correction > label",
-        "form.cp-form > label",
-        "label.cp-filter",
-        "p.cp-kicker",
-        "p.cp-subtle",
-        "span.cp-badge",
-        "ul.cp-validation > li"
+        "span.cp-when > span"
       ],
       "M390": [
-        "div.cp-brand > div > span",
-        "div.cp-form > label",
-        "div.cp-metric > span",
-        "dl.cp-diff > dd",
-        "dl.cp-diff > dt",
+        "details.cp-sync > summary",
+        "div.cp-metric > strong",
         "form.cp-correction > fieldset > legend",
-        "form.cp-correction > label",
-        "form.cp-form > label",
-        "label.cp-filter",
-        "p.cp-kicker",
-        "p.cp-subtle",
-        "span.cp-badge",
-        "ul.cp-validation > li"
+        "span.cp-when > span"
       ],
-      "W600": [
-        "div.cp-brand > div > span",
-        "div.cp-form > label",
-        "div.cp-metric > span",
-        "dl.cp-diff > dd",
-        "dl.cp-diff > dt",
+      "M390s": [
+        "details.cp-sync > summary",
+        "div.cp-metric > strong",
         "form.cp-correction > fieldset > legend",
-        "form.cp-correction > label",
-        "form.cp-form > label",
-        "label.cp-filter",
-        "p.cp-kicker",
-        "p.cp-subtle",
-        "span.cp-badge",
-        "ul.cp-validation > li"
+        "span.cp-when > span"
       ],
       "T1024": [
         "div.cp-brand > div > span",
-        "div.cp-form > label",
-        "div.cp-metric > span",
-        "dl.cp-diff > dd",
-        "dl.cp-diff > dt",
-        "form.cp-correction > fieldset > legend",
-        "form.cp-correction > label",
-        "form.cp-form > label",
-        "label.cp-filter",
-        "p.cp-kicker",
-        "p.cp-subtle",
-        "span.cp-badge",
-        "ul.cp-validation > li"
-      ],
-      "LS667": [
-        "div.cp-brand > div > span",
-        "div.cp-form > label",
-        "div.cp-metric > span",
-        "dl.cp-diff > dd",
-        "dl.cp-diff > dt",
-        "form.cp-correction > fieldset > legend",
-        "form.cp-correction > label",
-        "form.cp-form > label",
-        "label.cp-filter",
-        "p.cp-kicker",
-        "p.cp-subtle",
-        "span.cp-badge",
-        "ul.cp-validation > li"
-      ]
-    }
-  },
-  {
-    "surface": "calendar",
-    "check": "target44",
-    "owner": "#675",
-    "since": "2026-12-03",
-    "why": "17 種按鈕高 42px",
-    "states": [
-      "login",
-      "list-zero",
-      "list-one",
-      "correction-form",
-      "list-many",
-      "diff",
-      "decision-buttons",
-      "decision-confirm",
-      "filter",
-      "result-message",
-      "decision-error",
-      "load-error"
-    ],
-    "known": {
-      "M320": [
-        "button.cp-button.cp-button-primary.cp-full「建立並同步到 Google 日曆」",
-        "button.cp-button.cp-button-primary「使用 Google 帳號登入」",
-        "button.cp-button.cp-button-primary「重新檢查並核准」",
-        "button.cp-button.cp-button-primary「重新讀取」",
-        "button.cp-button「保留診所預約」",
-        "button.cp-button「登出」",
-        "button.cp-button「移出待審清單」",
-        "button.cp-button「關閉」"
-      ],
-      "M390s": [
-        "button.cp-button.cp-button-danger「保留診所的時間」",
-        "button.cp-button.cp-button-primary.cp-full「建立並同步到 Google 日曆」",
-        "button.cp-button.cp-button-primary「使用 Google 帳號登入」",
-        "button.cp-button.cp-button-primary「重新檢查並核准」",
-        "button.cp-button.cp-button-primary「重新讀取」",
-        "button.cp-button「保留診所預約」",
-        "button.cp-button「登出」",
-        "button.cp-button「移出待審清單」",
-        "button.cp-button「返回，不處理」",
-        "button.cp-button「關閉」"
-      ],
-      "M390": [
-        "button.cp-button.cp-button-danger「保留診所的時間」",
-        "button.cp-button.cp-button-primary.cp-full「建立並同步到 Google 日曆」",
-        "button.cp-button.cp-button-primary「使用 Google 帳號登入」",
-        "button.cp-button.cp-button-primary「重新檢查並核准」",
-        "button.cp-button.cp-button-primary「重新讀取」",
-        "button.cp-button「保留診所預約」",
-        "button.cp-button「登出」",
-        "button.cp-button「移出待審清單」",
-        "button.cp-button「返回，不處理」",
-        "button.cp-button「關閉」"
+        "form.cp-correction > fieldset > legend"
       ],
       "W600": [
-        "button.cp-button.cp-button-danger「保留診所的時間」",
-        "button.cp-button.cp-button-primary.cp-full「建立並同步到 Google 日曆」",
-        "button.cp-button.cp-button-primary「使用 Google 帳號登入」",
-        "button.cp-button.cp-button-primary「重新檢查並核准」",
-        "button.cp-button.cp-button-primary「重新讀取」",
-        "button.cp-button「保留診所預約」",
-        "button.cp-button「登出」",
-        "button.cp-button「移出待審清單」",
-        "button.cp-button「返回，不處理」",
-        "button.cp-button「關閉」"
-      ],
-      "T1024": [
-        "button.cp-button.cp-button-danger「保留診所的時間」",
-        "button.cp-button.cp-button-primary.cp-full「建立並同步到 Google 日曆」",
-        "button.cp-button.cp-button-primary「使用 Google 帳號登入」",
-        "button.cp-button.cp-button-primary「修正格式」",
-        "button.cp-button.cp-button-primary「採用 Google 的時間」",
-        "button.cp-button.cp-button-primary「新增忙碌時段」",
-        "button.cp-button.cp-button-primary「重新檢查並核准」",
-        "button.cp-button.cp-button-primary「重新讀取」",
-        "button.cp-button「不採用這筆事件」",
-        "button.cp-button「不新增忙碌」",
-        "button.cp-button「保留診所的時間」",
-        "button.cp-button「保留診所預約」",
-        "button.cp-button「採用 Google 的時間」",
-        "button.cp-button「登出」",
-        "button.cp-button「移出待審清單」",
-        "button.cp-button「返回，不處理」",
-        "button.cp-button「關閉」"
-      ],
-      "LS667": [
-        "button.cp-button.cp-button-danger「保留診所的時間」",
-        "button.cp-button.cp-button-primary.cp-full「建立並同步到 Google 日曆」",
-        "button.cp-button.cp-button-primary「使用 Google 帳號登入」",
-        "button.cp-button.cp-button-primary「重新檢查並核准」",
-        "button.cp-button.cp-button-primary「重新讀取」",
-        "button.cp-button「保留診所預約」",
-        "button.cp-button「登出」",
-        "button.cp-button「移出待審清單」",
-        "button.cp-button「返回，不處理」",
-        "button.cp-button「關閉」"
+        "details.cp-sync > summary",
+        "div.cp-metric > strong",
+        "form.cp-correction > fieldset > legend",
+        "span.cp-when > span"
       ]
     }
   }
