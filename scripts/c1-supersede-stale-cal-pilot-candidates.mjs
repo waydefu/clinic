@@ -17,6 +17,10 @@ const APPROVED_EXPIRY = '2026-12-16T15:59:59Z';
 const LISTED_STATUSES = ['pending', 'conflict', 'unmatched'];
 const SUPERSEDED_REASON = 'stale_source_generation';
 const AUDIT_ACTION = 'calendar_pilot_stale_candidates_superseded';
+// Rejecting these kinds queues a calendar_projection_restore (see the reject
+// transaction in calendar-pilot.repository.ts); superseding them here would
+// skip that restore and leave Calendar and the system permanently apart.
+const RESTORE_ON_REJECT_KINDS = ['cancel_appointment', 'update_appointment'];
 
 function assertNotExpired() {
   const now = Date.now();
@@ -54,6 +58,15 @@ function isStale(candidate, staleGeneration) {
   );
 }
 
+function tally(documents, field) {
+  const counts = {};
+  for (const document of documents) {
+    const value = String(document.data()[field]);
+    counts[value] = (counts[value] ?? 0) + 1;
+  }
+  return counts;
+}
+
 export async function inspectStaleCandidates({
   db,
   projectId,
@@ -82,16 +95,21 @@ export async function inspectStaleCandidates({
   const stale = listed.docs.filter((document) =>
     isStale(document.data(), staleGeneration)
   );
-  const byStatus = {};
-  for (const document of stale) {
-    const { status } = document.data();
-    byStatus[status] = (byStatus[status] ?? 0) + 1;
-  }
+  const byStatus = tally(stale, 'status');
+  const byKind = tally(stale, 'kind');
+  if (RESTORE_ON_REJECT_KINDS.some((kind) => byKind[kind] !== undefined))
+    throw new Error(
+      `Stale candidates include kinds that need a Calendar restore: ${JSON.stringify(byKind)}.`
+    );
   if (stale.length !== expectedCount)
     throw new Error(
       `Stale candidate count is ${stale.length}, expected ${expectedCount}.`
     );
-  return { candidateIds: stale.map((document) => document.id), byStatus };
+  return {
+    candidateIds: stale.map((document) => document.id),
+    byStatus,
+    byKind
+  };
 }
 
 export async function supersedeStaleCandidates({
@@ -137,6 +155,7 @@ export async function supersedeStaleCandidates({
       const candidate = document.data();
       if (
         !isStale(candidate, staleGeneration) ||
+        RESTORE_ON_REJECT_KINDS.includes(candidate.kind) ||
         !Number.isInteger(candidate.expectedVersion)
       )
         throw new Error('Stale candidate changed during the transaction.');
@@ -156,7 +175,8 @@ export async function supersedeStaleCandidates({
       occurredAt,
       sourceGeneration: staleGeneration,
       currentGeneration,
-      candidateCount: candidateDocuments.length
+      candidateCount: candidateDocuments.length,
+      candidateIds: inspection.candidateIds
     });
   });
 
@@ -179,12 +199,12 @@ async function main() {
 
   if (mode === 'plan') {
     // After apply, rerun plan with an expected count of 0 to verify.
-    const { candidateIds, byStatus } = await inspectStaleCandidates({
+    const { candidateIds, byStatus, byKind } = await inspectStaleCandidates({
       db,
       ...request
     });
     process.stdout.write(
-      `Stale candidate preflight passed: ${candidateIds.length} candidates ${JSON.stringify(byStatus)}; no changes made.\n`
+      `Stale candidate preflight passed: ${candidateIds.length} candidates ${JSON.stringify({ byStatus, byKind })}; no changes made.\n`
     );
     return;
   }

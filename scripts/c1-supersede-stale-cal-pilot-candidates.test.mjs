@@ -14,6 +14,7 @@ const request = {
 const expiry = Date.parse('2026-12-16T15:59:59Z');
 
 function fakeDb(candidates, { version = 2 } = {}) {
+  const config = { version };
   const store = new Map(
     Object.entries(candidates).map(([id, data]) => [id, { ...data }])
   );
@@ -26,7 +27,7 @@ function fakeDb(candidates, { version = 2 } = {}) {
   const transaction = {
     get: vi.fn(async (ref) =>
       ref.id === 'active'
-        ? snapshot('active', { version })
+        ? snapshot('active', { ...config })
         : snapshot(ref.id, store.get(ref.id))
     ),
     update: vi.fn(),
@@ -55,14 +56,34 @@ function fakeDb(candidates, { version = 2 } = {}) {
     })),
     runTransaction: vi.fn((callback) => callback(transaction))
   };
-  return { db, store, transaction };
+  return { db, store, transaction, config };
 }
 
 const staleAndCurrent = {
-  stale_a: { status: 'unmatched', sourceVersion: 1, expectedVersion: 3 },
-  stale_b: { status: 'pending', sourceVersion: 1, expectedVersion: 0 },
-  current: { status: 'unmatched', sourceVersion: 2, expectedVersion: 1 },
-  resolved: { status: 'rejected', sourceVersion: 1, expectedVersion: 2 }
+  stale_a: {
+    status: 'unmatched',
+    kind: 'unmatched',
+    sourceVersion: 1,
+    expectedVersion: 3
+  },
+  stale_b: {
+    status: 'pending',
+    kind: 'invalid_format',
+    sourceVersion: 1,
+    expectedVersion: 0
+  },
+  current: {
+    status: 'unmatched',
+    kind: 'cancel_appointment',
+    sourceVersion: 2,
+    expectedVersion: 1
+  },
+  resolved: {
+    status: 'rejected',
+    kind: 'update_appointment',
+    sourceVersion: 1,
+    expectedVersion: 2
+  }
 };
 
 afterEach(() => vi.restoreAllMocks());
@@ -74,6 +95,7 @@ describe('C1 stale candidate cleanup', () => {
     const result = await inspectStaleCandidates({ db, ...request });
     expect(result.candidateIds.sort()).toEqual(['stale_a', 'stale_b']);
     expect(result.byStatus).toEqual({ unmatched: 1, pending: 1 });
+    expect(result.byKind).toEqual({ unmatched: 1, invalid_format: 1 });
   });
 
   it('refuses a count drift, another project, bad generations and expiry', async () => {
@@ -133,7 +155,8 @@ describe('C1 stale candidate cleanup', () => {
       occurredAt: '2026-12-08T02:00:00.000Z',
       sourceGeneration: 1,
       currentGeneration: 2,
-      candidateCount: 2
+      candidateCount: 2,
+      candidateIds: expect.arrayContaining(['stale_a', 'stale_b'])
     });
   });
 
@@ -157,5 +180,58 @@ describe('C1 stale candidate cleanup', () => {
     await expect(
       supersedeStaleCandidates({ db, ...request, expectedCount: 0 })
     ).rejects.toThrow('at least one');
+  });
+
+  it.each(['cancel_appointment', 'update_appointment'])(
+    'refuses stale %s candidates, which need a Calendar restore on reject',
+    async (kind) => {
+      vi.spyOn(Date, 'now').mockReturnValue(expiry - 1);
+      const { db, transaction } = fakeDb({
+        ...staleAndCurrent,
+        stale_b: { ...staleAndCurrent.stale_b, kind }
+      });
+      await expect(
+        supersedeStaleCandidates({ db, ...request })
+      ).rejects.toThrow('need a Calendar restore');
+      expect(db.runTransaction).not.toHaveBeenCalled();
+      expect(transaction.update).not.toHaveBeenCalled();
+    }
+  );
+
+  it.each([
+    ['config generation moves', ({ config }) => (config.version = 3)],
+    ['a candidate disappears', ({ store }) => store.delete('stale_a')],
+    [
+      'a candidate becomes a restore kind',
+      ({ store }) => (store.get('stale_a').kind = 'cancel_appointment')
+    ],
+    [
+      'expectedVersion is not an integer',
+      ({ store }) => (store.get('stale_a').expectedVersion = '3')
+    ],
+    ['authority expires', () => vi.spyOn(Date, 'now').mockReturnValue(expiry)]
+  ])('writes nothing when %s inside the transaction', async (_name, mutate) => {
+    vi.spyOn(Date, 'now').mockReturnValue(expiry - 1);
+    const fake = fakeDb(staleAndCurrent);
+    fake.db.runTransaction.mockImplementation(async (callback) => {
+      mutate(fake);
+      return callback(fake.transaction);
+    });
+    await expect(
+      supersedeStaleCandidates({ db: fake.db, ...request })
+    ).rejects.toThrow();
+    expect(fake.transaction.update).not.toHaveBeenCalled();
+    expect(fake.transaction.create).not.toHaveBeenCalled();
+  });
+
+  it('refuses an expected count above 100', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(expiry - 1);
+    await expect(
+      inspectStaleCandidates({
+        db: fakeDb({}).db,
+        ...request,
+        expectedCount: 101
+      })
+    ).rejects.toThrow('count is invalid');
   });
 });
