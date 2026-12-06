@@ -127,6 +127,37 @@ describe('calendar sync contracts', () => {
     ).toBe(false);
   });
 
+  it('allows the linked patient name only on a linked clinic appointment candidate', () => {
+    const named = {
+      candidateId: 'candidate_003',
+      kind: 'cancel_appointment',
+      status: 'pending',
+      displayLabel: '診所預約',
+      startsAt: null,
+      endsAt: null,
+      sourceVersion: 2,
+      expectedVersion: 0,
+      validationErrors: [],
+      createdAt: '2026-08-28T08:00:00.000Z',
+      appointmentId: 'appointment_opaque_001',
+      appointmentPatientName: '合成患者甲',
+      before: null
+    };
+    expect(CalendarChangeCandidateSchema.parse(named)).toEqual(named);
+    for (const invalid of [
+      { appointmentId: null },
+      { appointmentId: undefined },
+      { kind: 'create_appointment' },
+      { kind: 'unmatched', status: 'unmatched' },
+      { appointmentPatientName: '' },
+      { appointmentPatientName: '名'.repeat(31) }
+    ])
+      expect(
+        CalendarChangeCandidateSchema.safeParse({ ...named, ...invalid })
+          .success
+      ).toBe(false);
+  });
+
   it('describes expiry and pending work without leaking connector state', () => {
     expect(
       CalendarSyncStatusSchema.parse({

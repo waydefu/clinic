@@ -175,6 +175,9 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     const dialog = page.getByRole('dialog', { name: '修正格式' });
     await expect(dialog).toBeVisible();
     await expect(dialog.getByLabel('合成患者')).toHaveValue('A17');
+    await expect(dialog.getByLabel('合成患者').locator('option')).toHaveText([
+      '測試患者 17'
+    ]);
     await expect(dialog.locator('input[type="text"]')).toHaveCount(0);
     for (const forbidden of ['name', 'phone', 'editor', 'source', 'anesthesia'])
       await expect(dialog.locator(`[name="${forbidden}"]`)).toHaveCount(0);
@@ -954,7 +957,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     const state = await mockReview(page);
     await page.goto('/staff?calendarPilot=1');
 
-    const update = card(page, 'A17 初診 止鼾');
+    const update = card(page, '測試患者 17 初診 止鼾');
     await expect(
       update.getByRole('button', { name: '採用 Google 的時間' })
     ).toBeVisible();
@@ -986,7 +989,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
 
     // A Calendar conflict offers both sides; a clinic appointment that
     // review turned into a conflict can only keep the clinic time.
-    const conflict = card(page, 'A19 初診 止鼾');
+    const conflict = card(page, '測試患者 19 初診 止鼾');
     await expect(conflict.getByRole('button')).toHaveText([
       '保留診所的時間',
       '採用 Google 的時間'
@@ -996,9 +999,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       page.getByRole('dialog', { name: '採用 Google 的時間？' })
     ).toContainText('取代');
     await page.keyboard.press('Escape');
-    await expect(card(page, 'A20 回診 止鼾').getByRole('button')).toHaveText([
-      '保留診所的時間'
-    ]);
+    await expect(
+      card(page, '測試患者 20 回診 止鼾').getByRole('button')
+    ).toHaveText(['保留診所的時間']);
     // An unmatched event is still dismissable whatever its status says.
     await expect(card(page, '未對應事件').getByRole('button')).toHaveText([
       '移出待審清單'
@@ -1077,7 +1080,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
   }) => {
     await mockReview(page);
     await page.goto('/staff?calendarPilot=1');
-    const update = card(page, 'A17 初診 止鼾');
+    const update = card(page, '測試患者 17 初診 止鼾');
     await expect(update).toContainText('開始時間、結束時間');
     await expect(update).not.toContainText('apt_opaque_002');
     await expect(update).not.toContainText(/startsAt|endsAt/);
@@ -1091,13 +1094,113 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
   }) => {
     await mockReview(page);
     await page.goto('/staff?calendarPilot=1');
-    const deleted = card(page, 'A22 初診 醫美');
+    const deleted = card(page, '測試患者 22 初診 醫美');
     await expect(deleted.getByRole('button')).toHaveText(['保留診所預約']);
     await deleted.getByRole('button', { name: '保留診所預約' }).click();
     const dialog = page.getByRole('dialog', { name: '保留診所預約？' });
     await expect(dialog).toContainText('重新建立');
     await expect(dialog).not.toContainText('改回');
     await page.keyboard.press('Escape');
+  });
+
+  test('clinic appointment cards name the patient and the clinic time, and the copy never repeats 「診所預約」 (F-W12-02)', async ({
+    page
+  }) => {
+    const clinicCancel = (
+      candidateId: string,
+      name: string | undefined,
+      day: number
+    ) => ({
+      ...REVIEW_BASE,
+      candidateId,
+      kind: 'cancel_appointment',
+      status: 'pending',
+      displayLabel: '診所預約',
+      appointmentId: `apt_opaque_${candidateId}`,
+      ...(name === undefined ? {} : { appointmentPatientName: name }),
+      startsAt: null,
+      endsAt: null,
+      before: { kind: 'appointment', displayLabel: '診所預約', ...slot(day, 2) }
+    });
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            clinicCancel('cand_clinic_01', '合成患者甲', 18),
+            clinicCancel('cand_clinic_02', '合成患者乙', 19),
+            { ...clinicCancel('cand_clinic_03', undefined, 20), before: null }
+          ]
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    // Two cancellations are told apart by patient and clinic time.
+    const first = card(page, '合成患者甲');
+    const second = card(page, '合成患者乙');
+    await expect(first.locator('.cp-diff dd').first()).toHaveText(
+      '診所目前 9/18（週三）10:00–10:30'
+    );
+    await expect(second.locator('.cp-diff dd').first()).toHaveText(
+      '診所目前 9/19（週四）10:00–10:30'
+    );
+    // Linked but unreadable: never 「診所沒有這筆」.
+    const unread = card(page, '這筆預約');
+    await expect(unread.locator('.cp-diff dd').first()).toHaveText(
+      '診所目前 診所預約時間無法讀取'
+    );
+    await expect(page.locator('[data-candidates]')).not.toContainText(
+      '診所沒有這筆'
+    );
+    await expect(
+      page.locator('[data-candidates] strong', { hasText: '診所預約' })
+    ).toHaveCount(0);
+    await expect(page.locator('[data-candidates]')).not.toContainText(
+      'apt_opaque_'
+    );
+
+    await first.getByRole('button', { name: '確認取消診所預約' }).click();
+    let dialog = page.getByRole('dialog', { name: '確認取消診所預約？' });
+    await expect(dialog).toContainText(
+      '「合成患者甲」的預約 9/18（週三）10:00'
+    );
+    await expect(dialog).not.toContainText('「診所預約」');
+    await page.keyboard.press('Escape');
+
+    await unread.getByRole('button', { name: '保留診所預約' }).click();
+    dialog = page.getByRole('dialog', { name: '保留診所預約？' });
+    await expect(dialog).toContainText('這筆預約維持不變');
+    await expect(dialog).not.toContainText('「診所預約」');
+    await page.keyboard.press('Escape');
+  });
+
+  test('the review page links back to the workbench, and only its own sign-in says calendar review', async ({
+    page
+  }) => {
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(
+      page.getByRole('link', { name: '返回工作臺' })
+    ).toHaveAttribute('href', '/staff');
+
+    // Signed out: the review entry keeps its title; the workbench says 員工登入.
+    await page.route('**/v1/calendar-session/me', (route) =>
+      route.fulfill({
+        status: 401,
+        json: { error: { code: 'AUTHENTICATION_REQUIRED' } }
+      })
+    );
+    await page.goto('/staff?calendarPilot=1');
+    await expect(
+      page.getByRole('heading', { name: '日曆審核登入' })
+    ).toBeVisible({ timeout: 15_000 });
+    await page.goto('/staff');
+    await expect(page.getByRole('heading', { name: '員工登入' })).toBeVisible({
+      timeout: 15_000
+    });
+    await expect(
+      page.getByRole('heading', { name: '日曆審核登入' })
+    ).toHaveCount(0);
   });
 
   test('a candidate the server keeps refusing says to ask a manager, not that someone else handled it', async ({
@@ -1118,14 +1221,14 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       }
     });
     await page.goto('/staff?calendarPilot=1');
-    const stuck = card(page, 'A20 回診 止鼾');
+    const stuck = card(page, '測試患者 20 回診 止鼾');
     await stuck.getByRole('button', { name: '保留診所的時間' }).click();
     await page
       .getByRole('dialog', { name: '保留診所的時間？' })
       .getByRole('button', { name: '保留診所的時間' })
       .click();
     await expect.poll(() => state.decisions.length).toBe(1);
-    const alert = card(page, 'A20 回診 止鼾').getByRole('alert');
+    const alert = card(page, '測試患者 20 回診 止鼾').getByRole('alert');
     await expect(alert).toContainText('通知管理者');
     await expect(alert).not.toContainText('其他人');
   });
@@ -1160,7 +1263,11 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await page.goto('/staff?calendarPilot=1');
     const appointment = page
       .locator('[data-appointments] > li')
-      .filter({ hasText: 'A17' });
+      .filter({ hasText: '測試患者 17' });
+    // F-1201-14: no raw patient code on screen.
+    await expect(appointment.locator('strong')).toHaveText(
+      '測試患者 17・初診・止鼾'
+    );
     await appointment.getByRole('button', { name: '取消預約' }).click();
     await page
       .getByRole('dialog', { name: '取消這筆合成預約？' })
@@ -1199,7 +1306,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       }
     });
     await page.goto('/staff?calendarPilot=1');
-    const deleted = card(page, 'A21 回診 醫美');
+    const deleted = card(page, '測試患者 21 回診 醫美');
     await expect(deleted).toContainText('Google 日曆上已刪除');
     await expect(deleted).not.toContainText('格式需修正');
   });
@@ -1227,10 +1334,10 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       }
     });
     await page.goto('/staff?calendarPilot=1');
-    await card(page, 'A17 初診 止鼾')
+    await card(page, '測試患者 17 初診 止鼾')
       .getByRole('button', { name: '採用 Google 的時間' })
       .click();
-    const updated = card(page, 'A17 初診 止鼾');
+    const updated = card(page, '測試患者 17 初診 止鼾');
     await expect(updated.getByRole('alert')).toContainText('已改列為衝突');
     await expect(updated.getByRole('button')).toHaveText(['保留診所的時間']);
     await expect(
@@ -1440,7 +1547,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await page.setViewportSize({ width, height: 900 });
       await mockReview(page);
       await page.goto('/staff?calendarPilot=1');
-      const update = card(page, 'A17 初診 止鼾');
+      const update = card(page, '測試患者 17 初診 止鼾');
       const time = update.locator('.cp-diff-field').first();
       // The two values sit next to each other, each with its source, and the
       // difference is written out, not only coloured.
@@ -1631,13 +1738,13 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     });
     await page.goto('/staff?calendarPilot=1');
     // Switch the mock only after the first read has finished.
-    await expect(card(page, 'A17 初診 止鼾')).toBeVisible();
+    await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
     const refresh = page.getByRole('button', { name: '重新整理' });
     mode = 'offline';
     await refresh.click();
     const tools = page.locator('.cp-list-tools');
     await expect(tools.getByRole('alert')).toContainText('網路連線中斷');
-    await expect(card(page, 'A17 初診 止鼾')).toBeVisible();
+    await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
     await expect(refresh).toBeFocused();
     expect(
       await page.evaluate(() => sessionStorage.getItem('calPilotCsrf'))
@@ -1790,7 +1897,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       }
     });
     await page.goto('/staff?calendarPilot=1');
-    const update = card(page, 'A17 初診 止鼾');
+    const update = card(page, '測試患者 17 初診 止鼾');
     await update.getByRole('button', { name: '採用 Google 的時間' }).click();
     await expect(update).toHaveAttribute('aria-busy', 'true');
     const keep = update.getByRole('button', { name: '保留診所的時間' });
@@ -1908,7 +2015,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     // whole into view (the top bar may leave the screen; nothing sticky may
     // cover it).
     await expect(
-      card(page, 'A17 初診 止鼾').getByRole('button', {
+      card(page, '測試患者 17 初診 止鼾').getByRole('button', {
         name: '採用 Google 的時間'
       })
     ).toBeFocused();
@@ -2101,7 +2208,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       locator.evaluate((node) => getComputedStyle(node).borderInlineStartColor);
     const colours = [
       await edge(page.locator('[data-appointments] > li').first()),
-      await edge(card(page, 'A17 初診 止鼾')),
+      await edge(card(page, '測試患者 17 初診 止鼾')),
       await edge(card(page, '忙碌・會議')),
       await edge(card(page, '未對應事件'))
     ];
@@ -2115,7 +2222,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await page.setViewportSize({ width, height: 812 });
       await mockReview(page);
       await page.goto('/staff?calendarPilot=1');
-      await expect(card(page, 'A17 初診 止鼾')).toBeVisible();
+      await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '200%';
       });
@@ -2221,10 +2328,10 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
 
       listFails = false;
       await page.getByRole('button', { name: '重新讀取' }).click();
-      await expect(card(page, 'A17 初診 止鼾')).toBeVisible();
+      await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
       await check('list', 14);
 
-      await card(page, 'A17 初診 止鼾')
+      await card(page, '測試患者 17 初診 止鼾')
         .getByRole('button', { name: '保留診所的時間' })
         .click();
       await expect(
