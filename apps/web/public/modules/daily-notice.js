@@ -4,17 +4,37 @@ import { noticeDialog } from './confirm-dialog.js';
 import { taipeiTodayDate } from './taipei-time.js';
 
 // 每個台北日第一次登入工作臺時，顯示一次「今日提醒」（F-W12-06，業主要求）。
-// 文字全部在 DAILY_NOTICE_COPY：業主要改措辭只改這個常數。
+// 文字全部在 DAILY_NOTICE_COPY：業主要改措辭只改這個常數（2026-12-06 負責人定稿）。
+// 0 筆的項目不列；三項都是 0 時只說沒有待處理事項。
 export const DAILY_NOTICE_COPY = Object.freeze({
-  title: '今日提醒',
+  title: (dateLabel) => `今日提醒（${dateLabel}）`,
   confirmLabel: '我知道了',
-  summary: ({ today, cancellations, overdue }) =>
-    `今天還有 ${today} 筆預約要處理；${cancellations} 筆取消要求待聯絡確認；${overdue} 筆已過時未處理。`,
-  note: '開診前請先看一下今日待辦與通知。'
+  items: Object.freeze([
+    ['today', (n) => `今天有 ${n} 筆預約待處理`],
+    ['cancellations', (n) => `${n} 筆取消要求待聯絡確認`],
+    ['overdue', (n) => `${n} 筆已過預約時間仍未處理`]
+  ]),
+  empty: '今天目前沒有待處理事項。',
+  note: '開診前請先看一下今日預約與右上角通知。'
 });
 
 export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
-  return `${copy.summary(counts)}\n${copy.note}`;
+  const lines = copy.items
+    .filter(([key]) => counts[key] > 0)
+    .map(([key, text]) => `・${text(counts[key])}`);
+  return `${lines.length > 0 ? lines.join('\n') : copy.empty}\n\n${copy.note}`;
+}
+
+// 「12月7日 星期一」：today 是台北日期字串 YYYY-MM-DD。
+export function dailyNoticeDateLabel(today) {
+  // 日期與星期分開格式化再以空格接起來：各版本 ICU 對兩者之間的空白不一致。
+  const date = new Date(`${today}T00:00:00+08:00`);
+  const part = (options) =>
+    new Intl.DateTimeFormat('zh-TW', {
+      timeZone: 'Asia/Taipei',
+      ...options
+    }).format(date);
+  return `${part({ month: 'long', day: 'numeric' })} ${part({ weekday: 'long' })}`;
 }
 
 // 以「帳號代號＋台北日期」為單位記一次；代號是不透明的，不含個人資料。
@@ -48,6 +68,9 @@ export async function showDailyNotice(state) {
       ).length,
       overdue: overdueAppointments(state).length
     }),
-    DAILY_NOTICE_COPY
+    {
+      title: DAILY_NOTICE_COPY.title(dailyNoticeDateLabel(today)),
+      confirmLabel: DAILY_NOTICE_COPY.confirmLabel
+    }
   );
 }

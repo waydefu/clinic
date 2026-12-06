@@ -3051,8 +3051,9 @@ test.describe('W12 workbench fixes', () => {
     await login(page, 'admin', { dailyNotice: true });
     const notice = page.getByRole('dialog', { name: '今日提醒' });
     await expect(notice).toBeVisible();
+    // 0 筆的項目不列；有沒有待辦，訊息都以「今天」開頭描述今日狀況。
     await expect(notice.locator('.confirm-dialog-message')).toContainText(
-      '筆預約'
+      '今天'
     );
     await expect(notice.getByRole('button')).toHaveCount(1);
     await notice.getByRole('button', { name: '我知道了' }).click();

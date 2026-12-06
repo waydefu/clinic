@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest';
 import {
   DAILY_NOTICE_COPY,
+  dailyNoticeDateLabel,
   dailyNoticeMessage,
   takeDailyNotice
 } from '../public/modules/daily-notice.js';
@@ -53,8 +54,21 @@ it('讀取 globalThis.localStorage 本身就丟錯（SecurityError）時照樣�
   }
 });
 
-it('提醒文字來自單一常數，內容含今日件數', () => {
-  const text = dailyNoticeMessage({ today: 3, cancellations: 1, overdue: 0 });
-  expect(text).toContain('3 筆預約');
-  expect(text).toContain(DAILY_NOTICE_COPY.note);
+it('提醒逐項列出待辦，0 筆的項目不列', () => {
+  const text = dailyNoticeMessage({ today: 8, cancellations: 2, overdue: 0 });
+  expect(text).toContain('・今天有 8 筆預約待處理');
+  expect(text).toContain('・2 筆取消要求待聯絡確認');
+  expect(text).not.toContain('已過預約時間');
+  expect(text.endsWith(DAILY_NOTICE_COPY.note)).toBe(true);
+});
+
+it('三項都是 0 時只說沒有待處理事項', () => {
+  const text = dailyNoticeMessage({ today: 0, cancellations: 0, overdue: 0 });
+  expect(text).toBe(`${DAILY_NOTICE_COPY.empty}\n\n${DAILY_NOTICE_COPY.note}`);
+});
+
+it('標題帶台北日期與星期', () => {
+  expect(DAILY_NOTICE_COPY.title(dailyNoticeDateLabel('2026-12-07'))).toBe(
+    '今日提醒（12月7日 星期一）'
+  );
 });
