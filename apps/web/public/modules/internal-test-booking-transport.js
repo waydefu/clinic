@@ -3,7 +3,11 @@ async function clearCalendarPilotClientAuthState(storage) {
   const session = await import('./pilot-google-totp-session.js');
   session.clearCalendarPilotClientAuthState(storage);
 }
-import { DEFAULT_BLOCKED_TIMES, WORKBENCH_PROCEDURES } from './constants.js';
+import {
+  DEFAULT_BLOCKED_TIMES,
+  PATIENT_SERVICES,
+  WORKBENCH_PROCEDURES
+} from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { schedulesEqual, validateSchedule } from './schedule-engine.js';
 import { overdueAppointments } from './case-management.js';
@@ -877,7 +881,7 @@ async function listBookingRanges(v1) {
   };
 }
 
-// 清單只回療程 id；中文標籤由工作台療程表還原，不認得的顯示「其他項目」。
+// 清單只回療程 id；中文標籤由病患服務表與工作台療程表還原，不認得的顯示「其他項目」。
 function listedItems(item) {
   const ids = item.serviceIds ?? (item.serviceId ? [item.serviceId] : []);
   return {
@@ -885,7 +889,9 @@ function listedItems(item) {
     itemLabel: ids
       .map(
         (id) =>
-          WORKBENCH_PROCEDURES.find((p) => p.id === id)?.label ?? '其他項目'
+          [...PATIENT_SERVICES, ...WORKBENCH_PROCEDURES].find(
+            (p) => p.id === id
+          )?.label ?? '其他項目'
       )
       .join('、')
   };

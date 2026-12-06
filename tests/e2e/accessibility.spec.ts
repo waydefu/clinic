@@ -19,7 +19,8 @@ import {
   login,
   openStaffRescheduleForm,
   seedAppointmentCopies,
-  showAllAppointments
+  showAllAppointments,
+  suppressDailyNotice
 } from './support/workbench.js';
 import { openPatientRescheduleControls } from './support/patient.js';
 
@@ -163,6 +164,7 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
 
 test.describe('無障礙掃描', () => {
   test('工作臺登入後的預約清單沒有未豁免違規', async ({ page }) => {
+    await suppressDailyNotice(page);
     await page.goto(WORKBENCH_ROUTE);
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();

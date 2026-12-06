@@ -1,5 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { suppressDailyNotice } from './support/workbench.js';
+
 export const PUBLIC_PAGE_SCAN_ROUTES = [
   '/staff',
   '/booking',
@@ -51,6 +53,7 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
   for (const width of WIDTHS) {
     test(`${route} 在 ${width}px 不出現水平捲軸`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
+      await suppressDailyNotice(page);
       await page.goto(route);
 
       if (route === WORKBENCH_ROUTE) {

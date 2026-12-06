@@ -271,7 +271,7 @@ describe('requestBusinessApi', () => {
         storage: storage(null),
         fetchImpl
       })
-    ).rejects.toThrow('此功能只在 C1 伺服器模式可用');
+    ).rejects.toThrow('商務與驗收需連線診所測試伺服器才能使用。');
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 

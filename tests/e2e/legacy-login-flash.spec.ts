@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test';
+import { suppressDailyNotice } from './support/workbench.js';
 
 const CLIENT_CONFIG = '**/v1/calendar-session/client-config';
 
@@ -54,6 +55,7 @@ test.describe('legacy synthetic login flash', () => {
   test('hands a staff session to the Workbench instead of the CAL-PILOT overlay', async ({
     page
   }) => {
+    await suppressDailyNotice(page);
     await page.addInitScript(() => {
       sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
       sessionStorage.setItem('calPilotRole', 'manager');

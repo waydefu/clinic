@@ -54,6 +54,7 @@ export function groupSlotsByDate(slots) {
   return [...groups.values()];
 }
 
-export function emptyState(title, description) {
-  return `<div class="empty-state"><span class="empty-state-icon" aria-hidden="true">○</span><div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(description)}</p></div></div>`;
+// mark 預設是文字圓圈（患者頁沒有線稿圖示樣式）；工作臺傳入 SVG。
+export function emptyState(title, description, mark = '○') {
+  return `<div class="empty-state"><span class="empty-state-icon" aria-hidden="true">${mark}</span><div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(description)}</p></div></div>`;
 }

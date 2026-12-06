@@ -10,6 +10,7 @@ import {
   seedAppointmentCopies,
   setWorkbenchTime,
   showAllAppointments,
+  suppressDailyNotice,
   switchRole,
   travelBackToNow,
   travelPastAppointmentStart
@@ -202,6 +203,7 @@ test.describe('工作臺深連結還原', () => {
 
 test.describe('待處理狀態', () => {
   test('送出期間按鈕會換成忙碌文字，且不設 aria-busy', async ({ page }) => {
+    await suppressDailyNotice(page);
     await page.goto('/staff');
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();
@@ -666,6 +668,37 @@ test.describe('工作臺其餘資料表', () => {
     ).toHaveText(['星期', '時段', '操作']);
   });
 
+  test('刪除營業時間草稿的時段前，確認句寫出星期與時間', async ({ page }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    const remove = page.locator('#draft-schedule [data-remove-weekly]').first();
+    const time = await remove
+      .locator('xpath=ancestor::tr')
+      .locator('.code')
+      .innerText();
+    await remove.click();
+    const message = page.locator('.confirm-dialog-message');
+    await expect(message).toContainText(time);
+    await expect(message).toContainText(/星期|週/);
+    await page.getByRole('button', { name: '取消' }).click();
+  });
+
+  test('刪除日期例外前，確認句寫出完整日期', async ({ page }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await page.locator('#exception-date').fill('2030-12-31');
+    await page.locator('#exception-kind').selectOption('closed');
+    await page.locator('#date-exception-form button[type="submit"]').click();
+    await expect(page.locator('#date-exception-form-status')).toContainText(
+      '日期例外已加入'
+    );
+    await page.locator('[data-remove-exception="2030-12-31"]').click();
+    await expect(page.locator('.confirm-dialog-message')).toContainText(
+      '2030年12月31日'
+    );
+    await page.getByRole('button', { name: '取消' }).click();
+  });
+
   test('Case UI 可發現且 direct route 可達，Payroll UI 仍不可發現', async ({
     page
   }) => {
@@ -1049,6 +1082,7 @@ test.describe('C1 線上登出', () => {
 
   async function openC1Workbench(page: Page) {
     const server = { deleteStatus: 503, sessionEnded: false };
+    await suppressDailyNotice(page);
     await page.addInitScript(() => {
       if (sessionStorage.getItem('e2eSeeded') !== null) return;
       sessionStorage.setItem('e2eSeeded', '1');
@@ -1378,6 +1412,10 @@ test.describe('E2b 確認框、選單與對話框', () => {
       );
       await setWorkbenchTime(page, Date.parse(startsAt) - 2 * 86_400_000);
       await expect(arrive).toHaveAttribute('aria-disabled', 'true');
+      // P3：原因直接寫在按鈕旁，手機沒有滑鼠停留的提示。
+      const arriveHint = card.locator('.visit-not-due-hint[id$="-arrive"]');
+      await expect(arriveHint).toBeVisible();
+      await expect(arriveHint).toHaveText('看診當天才能記到診。');
       // aria-disabled 的按鈕仍可按（按了才看得到原因）；Playwright 預設會等它變成
       // 可按，所以這一下用 force。
       await arrive.click({ force: true });
@@ -1386,6 +1424,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
 
       await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
       await expect(arrive).not.toHaveAttribute('aria-disabled');
+      await expect(arriveHint).toHaveCount(0);
       await arrive.click();
       await expect(dialog).toBeVisible();
       // D9、workbench-5：標題寫動作，問句寫患者與時段，關閉鍵是「返回」。
@@ -2957,4 +2996,156 @@ test.describe('W2 第二輪', () => {
       );
     });
   }
+});
+
+// W12 工作臺修補（2026-12-06 C1 窗口讀回）。
+test.describe('W12 workbench fixes', () => {
+  test('F-W12-05：961px 寬時主題、患者預約頁與登出都不被內容蓋住', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 961, height: 900 });
+    await login(page);
+    const hits = await page.evaluate(() => {
+      // 登入後頁面會把焦點與捲動帶到第一個區塊；頂欄不是 sticky，不回到頂端的話
+      // 三個控制項都在視窗外，elementFromPoint 回 null，量到的不是「被蓋住」。
+      window.scrollTo(0, 0);
+      const probe = (el: Element | null) => {
+        if (el === null) return 'missing';
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          r.left + r.width / 2,
+          r.top + r.height / 2
+        );
+        return hit !== null && el.contains(hit)
+          ? 'ok'
+          : `covered:${hit === null ? `null@${Math.round(r.left)},${Math.round(r.top)}` : `${hit.tagName}#${hit.id}`}`;
+      };
+      return {
+        logout: probe(document.querySelector('#logout')),
+        booking: probe(document.querySelector('.topbar a[href="/booking"]')),
+        theme: probe(document.querySelector('#theme-picker'))
+      };
+    });
+    expect(hits).toEqual({ logout: 'ok', booking: 'ok', theme: 'ok' });
+    // 三個控制項排在同一列，沒有換行往下堆。
+    const tops = await page.evaluate(() =>
+      ['#logout', '.topbar a[href="/booking"]', '#theme-picker'].map(
+        (selector) =>
+          Math.round(
+            document.querySelector(selector)!.getBoundingClientRect().top
+          )
+      )
+    );
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(12);
+  });
+
+  for (const role of ['admin', 'front'] as const) {
+    test(`F-1201-06：${role} 導覽有「日曆審核」入口`, async ({ page }) => {
+      await login(page, role);
+      const link = page.getByRole('link', { name: '日曆審核', exact: true });
+      await expect(link).toHaveAttribute('href', '/staff?calendarPilot=1');
+    });
+  }
+
+  test('F-W12-06：每個台北日第一次登入跳一次今日提醒', async ({ page }) => {
+    await login(page, 'admin', { dailyNotice: true });
+    const notice = page.getByRole('dialog', { name: '今日提醒' });
+    await expect(notice).toBeVisible();
+    // 0 筆的項目不列；有沒有待辦，訊息都以「今天」開頭描述今日狀況。
+    await expect(notice.locator('.confirm-dialog-message')).toContainText(
+      '今天'
+    );
+    await expect(notice.getByRole('button')).toHaveCount(1);
+    await notice.getByRole('button', { name: '我知道了' }).click();
+    await expect(notice).toBeHidden();
+
+    // 同一天再載入不再提醒。takeDailyNotice 讀鍵與（若要提醒）建立對話框在同一個
+    // 同步工作裡完成，所以「已讀過該鍵」就是決定已跑完的確定訊號；沒有它，
+    // 對話框數量 0 可能只是還沒輪到。
+    await page.addInitScript(() => {
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- 以 call 呼叫原函式
+      const original = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key: string) {
+        if (String(key).startsWith('beauessence_daily_notice:'))
+          (
+            window as unknown as { __dailyNoticeRead?: boolean }
+          ).__dailyNoticeRead = true;
+        return original.call(this, key);
+      };
+    });
+    await page.reload();
+    await expect(page.locator('#login-view')).toBeHidden();
+    await expect(page.locator('#workspace-title')).toBeVisible();
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __dailyNoticeRead?: boolean })
+          .__dailyNoticeRead === true
+    );
+    await expect(page.getByRole('dialog', { name: '今日提醒' })).toHaveCount(0);
+
+    // 記錄的日期早於今天，就是新的一天：再提醒一次。
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith('beauessence_daily_notice:'))
+          localStorage.setItem(key, '2000-01-01');
+    });
+    await page.reload();
+    await expect(page.getByRole('dialog', { name: '今日提醒' })).toBeVisible();
+  });
+
+  test('F-W12-08：圖示是 SVG 且在圓圈裡置中', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    const offsets = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          '.status-icon, .appointment-primary-action > span'
+        )
+      ].map((circle) => {
+        const svg = circle.querySelector('svg');
+        if (svg === null) return Number.POSITIVE_INFINITY;
+        const c = circle.getBoundingClientRect();
+        const s = svg.getBoundingClientRect();
+        return Math.max(
+          Math.abs(c.left + c.width / 2 - (s.left + s.width / 2)),
+          Math.abs(c.top + c.height / 2 - (s.top + s.height / 2))
+        );
+      })
+    );
+    expect(offsets.length).toBeGreaterThan(0);
+    for (const offset of offsets) expect(offset).toBeLessThanOrEqual(1);
+  });
+});
+
+// F-1201-14 盲測：「時間以台北時間為準」要橫跨營業時間卡片；草稿卡放不下兩欄時
+// 每週時段與日期例外上下排。否則 1280 寬的時段「12:00–20:00」被拆成四行。
+test('營業時間的台北時間說明橫跨兩欄，桌機每週時段一行放得下', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page, 'admin');
+  await page.goto('/staff#schedule-section');
+  // 草稿那張（有「刪除時段」操作欄）最窄：半欄寬、表格多一欄。
+  const display = page
+    .locator('.schedule-display', {
+      has: page.getByRole('button', { name: '刪除時段' })
+    })
+    .first();
+  await expect(display).toBeVisible();
+  const note = display.locator('> .section-description');
+  await expect(note).toHaveText('時間以台北時間為準');
+  const [noteBox, displayBox] = await Promise.all([
+    note.boundingBox(),
+    display.boundingBox()
+  ]);
+  expect(noteBox!.width).toBeGreaterThan(displayBox!.width * 0.8);
+  const time = display.locator('td', { hasText: '–' }).first();
+  await expect(time).toBeVisible();
+  const lines = await time.evaluate((cell) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    return new Set([...range.getClientRects()].map((rect) => rect.top)).size;
+  });
+  expect(lines).toBe(1);
 });
