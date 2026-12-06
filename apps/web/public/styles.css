@@ -1041,15 +1041,6 @@ textarea {
   min-height: var(--control-height-md);
   padding: var(--space-2xs) var(--space-xs);
 }
-.patient-menu-icon {
-  background:
-    linear-gradient(currentcolor, currentcolor) top / 100% 0.12rem no-repeat,
-    linear-gradient(currentcolor, currentcolor) center / 100% 0.12rem no-repeat,
-    linear-gradient(currentcolor, currentcolor) bottom / 100% 0.12rem no-repeat;
-  display: block;
-  height: 0.8rem;
-  width: 1.1rem;
-}
 /* 健保特約標章。放在頁首右上而不是頁尾——它是患者選診所時真的會找的資訊，
    而幾乎沒有人會捲到頁尾去找。
    官方標章襯在白色底板上，且三個主題都一樣：署徽的藍與綠是規定的顏色，
@@ -1174,41 +1165,6 @@ textarea {
   color: var(--ink-muted);
   line-height: 1.8;
   max-width: 42rem;
-}
-.patient-trust-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs);
-}
-.patient-trust-row span {
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-pill);
-  color: var(--forest-dark);
-  font-size: var(--text-micro);
-  font-weight: var(--weight-bold);
-  padding: var(--space-2xs) var(--space-xs);
-}
-.patient-contact-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--elevation-2);
-  display: grid;
-  gap: var(--space-2xs);
-  padding: var(--space-md);
-  position: relative;
-  z-index: 1;
-}
-.patient-contact-card strong {
-  color: var(--forest-dark);
-  font-size: var(--text-md);
-}
-/* 地址與電話是患者真的會讀、甚至會抄下來的資訊。 */
-.patient-contact-card span {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-  line-height: 1.55;
 }
 .booking-stepper {
   display: grid;
@@ -2132,9 +2088,6 @@ label:has(> input[type='radio']) {
   .patient-hero {
     grid-template-columns: 1fr;
   }
-  .patient-contact-card {
-    max-width: 30rem;
-  }
 }
 @media (max-width: 48rem) {
   .app-shell {
@@ -2197,6 +2150,12 @@ label:has(> input[type='radio']) {
   .patient-body:is([data-booking-flow-step='2'], [data-booking-flow-step='3'])
     .booking-stepper {
     display: none;
+  }
+  /* F-W12-13：clinic-booking.css 把 #patient-main 與 .booking-layout 的上內距都清成 0，
+     頁首收起後卡片會貼著視窗頂端。 */
+  .patient-body:is([data-booking-flow-step='2'], [data-booking-flow-step='3'])
+    .booking-layout {
+    padding-top: var(--space-sm);
   }
   /* P13（2026-07-27，負責人核可）：導覽收進漢堡選單。
      先前導覽是常駐的一整列（44px 的觸控列），加上環境徽章那一列，頁首在 375px
@@ -2300,9 +2259,7 @@ label:has(> input[type='radio']) {
   .patient-hero {
     gap: var(--space-xs);
   }
-  .patient-hero > div > p:last-of-type,
-  .patient-trust-row,
-  .patient-contact-card {
+  .patient-hero > div > p:last-of-type {
     display: none;
   }
   .patient-hero h1 {
@@ -2375,9 +2332,6 @@ label:has(> input[type='radio']) {
     flex-direction: column;
     padding: var(--space-lg) var(--space-sm);
   }
-  .developer-tools {
-    width: 100%;
-  }
 }
 @media (max-width: 30rem) {
   /* 320px: 查詢 144px + labelled theme 149px wrap. Hide duplicate「主題」. */
@@ -2414,25 +2368,6 @@ label:has(> input[type='radio']) {
   .governance-grid {
     grid-template-columns: minmax(0, 1fr);
   }
-}
-
-.developer-tools > summary {
-  color: inherit;
-  cursor: pointer;
-  font-weight: var(--weight-bold);
-  /* R-3 的 44px 行動門檻。`<summary>` 是原生 disclosure 控制項，但它既不是
-     `button` 也不是 `a[href]`，所以 2026-08-06 之前不在 `affordance.spec.ts`
-     的掃描選擇器裡——這一顆長期是 358×21。
-
-     用內距撐開可點區，不改字級。**刻意不碰 `display`**：`<summary>` 預設是
-     `list-item`，改成 `flex` 會讓原生的展開 marker 消失，那一行就只剩一句
-     粗體文字，看不出可以展開。 */
-  min-height: var(--control-height-md);
-  padding-block: var(--space-2xs);
-}
-.developer-tools > a {
-  display: inline-block;
-  margin-top: var(--space-2xs);
 }
 
 /* ---- 時段選擇：依日期分組，時間以 chip 呈現 ---- */
@@ -2655,11 +2590,6 @@ label.has-error input {
   border: 0;
   margin: 0;
   padding: 0;
-}
-.patient-line-link {
-  color: var(--forest);
-  text-decoration: underline;
-  text-underline-offset: 0.15em;
 }
 /* 生日的月、日兩格（GOV.UK date input），欄寬跟著兩位數的內容走。 */
 .date-input {
@@ -2972,5 +2902,80 @@ dialog {
   .patient-hero::after,
   .login-view::after {
     display: none;
+  }
+}
+
+/* ---- 患者預約頁（2026-12-06 C1 窗口 F-W12-09/11/12/13/14/16）----
+   clinic-booking.css 受凍結檢查保護，在此用 .patient-body 前綴壓過它（先例：決策登記）。
+   只放患者頁規則；此檔同時是工作臺樣式，不改既有規則。 */
+/* F-W12-09：結果頁只在患者送出後才出現（不在載入時的 CLS 量測內），
+   此時主區不撐滿視窗高；載入時維持原高度。 */
+.patient-body #patient-main:has(.booking-complete:not([hidden])) {
+  min-height: 0;
+}
+.patient-body .booking-layout {
+  padding-bottom: var(--space-xl);
+  /* prefers-reduced-motion 的 `* { transition-duration }` 讓 padding-top 變成 0.01ms 的過渡：
+     步驟換成 result 的那一幀仍量到 16px，結果卡被捲到頁首下。這裡不要過渡。 */
+  transition-property: none;
+}
+/* F-W12-12：標誌靠左、「回官網」緊接標誌的安靜文字連結、「查詢／取消預約」獨自靠右。 */
+.patient-body .patient-header .patient-site-link {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  margin-inline-start: var(--space-md);
+  text-decoration-line: underline;
+  text-underline-offset: 0.2em;
+}
+.patient-body .patient-header .patient-management-open {
+  margin-inline-start: auto;
+}
+/* F-W12-16：電話按鈕的字垂直置中（a[href^='tel:'] 的 inline-block 蓋掉了 inline-flex）。 */
+.patient-body .patient-footer > .booking-footer a[href^='tel:']:not(.button) {
+  align-items: center;
+  display: inline-flex;
+}
+/* F-W12-14：生日與國籍並排——每格至少 14rem（容得下月日並排與兩個國籍選項），欄寬不夠就整列堆疊。 */
+.patient-body #patient-identity-section .patient-form-section-fields {
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(14rem, calc((100% - var(--space-xs)) / 2))), 1fr)
+  );
+}
+.patient-body #patient-identity-section .patient-form-section-fields > label,
+.patient-body
+  #patient-identity-section
+  .patient-form-section-fields
+  > fieldset:last-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 48rem) {
+  .patient-body .patient-header .patient-site-link {
+    margin-inline-start: 0;
+  }
+  .patient-body .patient-footer .theme-picker-label {
+    flex-wrap: wrap;
+    white-space: normal;
+  }
+  /* F-W12-11：頁尾手機兩欄（欄寬下限 max(8rem,40%) 讓欄數不超過 2；文字放大時退回單欄）。 */
+  .patient-body .booking-footer__grid {
+    gap: var(--space-md);
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(8rem, 40%)), 1fr)
+    );
+  }
+  .patient-body .patient-footer select {
+    max-width: 100%;
+  }
+  .patient-body .booking-footer__grid > div {
+    overflow-wrap: anywhere;
+  }
+}
+/* 窄於 30rem 才讓品牌與聯絡整列；其上兩欄。 */
+@media (max-width: 30rem) {
+  .patient-body .booking-footer__grid > div:nth-child(-n + 2) {
+    grid-column: 1 / -1;
   }
 }

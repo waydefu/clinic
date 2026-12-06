@@ -11,7 +11,7 @@ import {
   openPatientRescheduleControls,
   submitBooking
 } from './support/patient';
-import { STORAGE_KEY, login } from './support/workbench';
+import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 
 /** 讀出瀏覽器裡的合成狀態。斷言「送出去的東西真的存下來了」時用。 */
 async function syntheticState(page: import('@playwright/test').Page) {
@@ -133,6 +133,85 @@ test.describe('患者線上預約', () => {
       /週三至週五 12:00–20:00\s+週六 10:00–18:00/
     );
     await expect(footer).not.toContainText('週四');
+  });
+
+  // F-W12-11：頁尾在 600px 品牌與聯絡同列。
+  test('600px 頁尾品牌與聯絡我們同一列', async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 900 });
+    const tops = await page
+      .locator('.booking-footer__grid > div')
+      .evaluateAll((els) =>
+        els.slice(0, 2).map((el) => el.getBoundingClientRect().top)
+      );
+    expect(tops[0]).toBe(tops[1]);
+  });
+
+  // F-W12-13／F-W12-14：手機第二步卡片不貼視窗頂；桌機窄欄的生日月日仍同列，600px 生日與國籍並排。
+  test('手機卡片與頂端有間距；生日月日、國籍版面隨寬度', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    // 量卡片在文件中的位置（頁首收起後它就是最上面的內容），不量捲動停在哪：
+    // WebKit 換步驟的平滑捲動在自動化下會停在半路，main 上也一樣，與這個間距無關。
+    const top = await page
+      .locator('[data-booking-step="2"]')
+      .evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
+    expect(top).toBeGreaterThanOrEqual(8);
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+    const rows = async () =>
+      page.evaluate(() => {
+        const top = (id: string) =>
+          document.getElementById(id)!.getBoundingClientRect().top;
+        return {
+          month: top('patient-birth-month'),
+          day: top('patient-birth-day'),
+          domestic: top('patient-nationality-domestic'),
+          foreign: top('patient-nationality-foreign'),
+          birth: document
+            .getElementById('patient-birth-month')!
+            .closest('fieldset')!
+            .getBoundingClientRect().top,
+          nationality: document
+            .getElementById('patient-nationality-domestic')!
+            .closest('fieldset')!
+            .getBoundingClientRect().top
+        };
+      });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    let r = await rows();
+    expect(r.month).toBe(r.day);
+    expect(r.domestic).toBe(r.foreign);
+    await page.setViewportSize({ width: 600, height: 900 });
+    r = await rows();
+    expect(r.birth).toBe(r.nationality);
+  });
+
+  // 結果卡不得被捲到黏頂的頁首之下（減少動態時 padding-top 過渡曾讓它被蓋住 8px）。
+  test('手機送出後結果卡不被頁首蓋住', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await page.locator('#patient-name').fill('測試患者甲');
+    await page.locator('#patient-phone').fill('0912345678');
+    await fillBirthDate(page, { month: '05', day: '20' });
+    await chooseNationality(page);
+    await page.locator('#privacy-consent').check();
+    await page.locator('#synthetic-confirmation').check();
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('.booking-complete')).toBeVisible();
+    await waitForScrollIdle(page);
+    const { card, headerBottom } = await page.evaluate(() => ({
+      card: document.querySelector('.booking-complete')!.getBoundingClientRect()
+        .top,
+      headerBottom: document
+        .querySelector('.patient-header')!
+        .getBoundingClientRect().bottom
+    }));
+    expect(card).toBeGreaterThanOrEqual(headerBottom);
   });
 
   // 2026-11-16：手機不放資訊卡，標題下要看得到求助電話；桌機有資訊卡就不重複。
@@ -261,6 +340,13 @@ test.describe('患者線上預約', () => {
   });
 
   test('走完三步驟並建立一筆初診預約，完成顯示為結果', async ({ page }) => {
+    // F-W12-09：載入時主區仍保有最小高度（頁尾不位移）；結果出現後才放掉。
+    await expect(page.locator('#patient-booking-app')).toBeVisible();
+    expect(
+      await page
+        .locator('#patient-main')
+        .evaluate((el) => getComputedStyle(el).minHeight)
+    ).not.toBe('0px');
     // 步驟 1：選初診，再選第一個看診項目（選項目會前進到步驟 2）。
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
@@ -322,6 +408,20 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已建立'
     );
+    // F-W12-09：結果卡與頁尾之間不留大片空白（先等結果卡真的顯示再量）。
+    await expect(page.locator('[data-booking-result]')).toBeVisible();
+    expect(
+      await page.evaluate(() => {
+        const card = document.querySelector('.booking-complete');
+        const footer = document.querySelector('footer.patient-footer');
+        const gap =
+          footer!.getBoundingClientRect().top -
+          card!.getBoundingClientRect().bottom;
+        return (
+          gap / parseFloat(getComputedStyle(document.documentElement).fontSize)
+        );
+      })
+    ).toBeLessThan(8);
     // 員工與患者畫面不顯示亂碼編號：成功區塊與訊息只有日期時間與療程。
     await expect(page.locator('#booking-result')).toContainText(
       /\d{4}年\d{1,2}月\d{1,2}日/
@@ -437,6 +537,44 @@ test.describe('患者線上預約', () => {
     await page.getByRole('button', { name: '重新開始' }).click();
     await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
     await expect(page.locator('.confirm-dialog')).toHaveCount(0);
+  });
+
+  // F-W12-10：選時段步驟不寫時間規則，也沒有「目前選擇」方塊。
+  test('選時段步驟沒有時間規則說明與目前選擇方塊', async ({ page }) => {
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    await expect(page.locator('#booking-context')).toHaveCount(0);
+    await expect(page.locator('[data-booking-step="2"]')).not.toContainText(
+      '目前選擇'
+    );
+    await expect(page.locator('#slot-choice-description')).not.toContainText(
+      /開放整點|開放每小時|15 分|30 分/
+    );
+  });
+
+  // F-W12-15：查詢／取消預約裡打的電話與生日，不得出現在初診表單，也不得留在查詢視窗。
+  test('查詢視窗填的電話與生日關閉後不殘留，也不進初診表單', async ({
+    page
+  }) => {
+    await page.locator('#booking-management-open').click();
+    await page.locator('#booking-lookup-phone').fill('0900111222');
+    await page.locator('#booking-lookup-birth-month').fill('03');
+    await page.locator('#booking-lookup-birth-day').fill('09');
+    await page.locator('#booking-management-close').click();
+
+    await page.locator('#booking-management-open').click();
+    await expect(page.locator('#booking-lookup-phone')).toHaveValue('');
+    await expect(page.locator('#booking-lookup-birth-month')).toHaveValue('');
+    await expect(page.locator('#booking-lookup-birth-day')).toHaveValue('');
+    await page.locator('#booking-management-close').click();
+
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('#patient-phone')).toHaveValue('');
+    await expect(page.locator('#patient-birth-month')).toHaveValue('');
+    await expect(page.locator('#patient-birth-day')).toHaveValue('');
   });
 
   // E3：成功頁要有預約末碼與（台北時間），用詞和取消、改期頁一致。
@@ -1732,6 +1870,20 @@ test.describe('已確認回診時的掛號別', () => {
     await expect(
       page.locator('[data-booking-type="follow_up"]')
     ).toHaveAttribute('aria-pressed', 'true');
+
+    // F-W12-15：本機回診沒有身分確認，電話與生日是患者自己打的；
+    // 中途查詢預約不得替他清掉（只清回診確認帶入的值）。
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await page.locator('#patient-phone').fill('0977888999');
+    await page.locator('#booking-management-open').click();
+    await page.locator('#booking-lookup-phone').fill('0977000444');
+    await page.locator('#booking-lookup-birth-month').fill('02');
+    await page.locator('#booking-lookup-birth-day').fill('20');
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(page.locator('#booking-lookup-status')).toBeVisible();
+    await page.locator('#booking-management-close').click();
+    await expect(page.locator('#patient-phone')).toHaveValue('0977888999');
   });
 });
 

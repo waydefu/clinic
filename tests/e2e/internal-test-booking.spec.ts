@@ -2052,9 +2052,11 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await expect(page.locator('#booking-management-dialog')).toBeHidden();
 
-    await expect(page.locator('#slot-choice-description')).toContainText(
-      '回診開放每小時 15 分與 45 分'
+    // F-W12-10：選時段步驟不再寫時間規則，也不再有「目前選擇」方塊。
+    await expect(page.locator('#slot-choice-description')).not.toContainText(
+      '15 分'
     );
+    await expect(page.locator('#booking-context')).toHaveCount(0);
     await expect(
       page.locator('[data-patient-slot="slot_follow_up_open"]')
     ).toBeVisible();
@@ -3895,8 +3897,8 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).not.toContainText('查無符合');
   });
 
-  // F-1201-11：確認回診身分後帶入的電話與生日，不因身分過期重新開始而被清掉。
-  test('verified return identity prefills contact fields and keeps them when the session expires', async ({
+  // F-1201-11 / F-W12-15：確認後帶入的電話與生日只在回診流程內有效；身分過期就清掉。
+  test('verified return identity prefills contact fields and clears them when the session expires', async ({
     page
   }) => {
     const startsAt = upcomingIso(48);
@@ -3922,8 +3924,47 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('#patient-status')).toContainText(
       '回診身分確認已過期'
     );
+    await expect(page.locator('#patient-phone')).toHaveValue('');
+    await expect(page.locator('#patient-birth-month')).toHaveValue('');
+    await expect(page.locator('#patient-birth-day')).toHaveValue('');
+  });
+
+  // F-W12-15：回診驗證後，下一個人再送一次沒通過的查詢（流程切回初診），
+  // 不得把前一位的電話與生日留在初診表單。
+  test('a failed second lookup after return verification leaves no carried contact in the initial form', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    await stubV1(
+      page,
+      {
+        slots: [{ slotId: SLOT, kind: 'follow_up', startsAt, available: true }]
+      },
+      'closed',
+      {},
+      {
+        returnLookup: { outcome: 'schedule', sessionId: 'return_session_e3' }
+      }
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
     await expect(page.locator('#patient-phone')).toHaveValue('0912000001');
-    await expect(page.locator('#patient-birth-day')).toHaveValue('15');
+    // 後註冊的 route 優先：第二次查詢不通過，dialog 留著、顯示通用的查無訊息。
+    await page.route('**/v1/return-lookup', (route) =>
+      route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } })
+    );
+    await page.locator('#booking-management-open').click();
+    await page.locator('#booking-lookup-phone').fill('0912000002');
+    await page.locator('#booking-lookup-birth-month').fill('02');
+    await page.locator('#booking-lookup-birth-day').fill('20');
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '查無符合的可管理預約'
+    );
+    await page.locator('#booking-management-close').click();
+    await expect(page.locator('#patient-phone')).toHaveValue('');
+    await expect(page.locator('#patient-birth-month')).toHaveValue('');
+    await expect(page.locator('#patient-birth-day')).toHaveValue('');
   });
 
   // 查詢卡（沒有項目名稱的線上卡）：焦點、確認句、失敗訊息。

@@ -35,7 +35,7 @@ import {
   userErrorMessage
 } from './modules/api-client.js';
 import { runPendingAction } from './modules/async-action.js';
-import { scrollToElement } from './modules/scroll-motion.js';
+import { scrollBehavior, scrollToElement } from './modules/scroll-motion.js';
 
 const identityKeyStorage = 'beauessence_patient_last_identity';
 const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
@@ -79,6 +79,8 @@ let managedAppointments = [];
 let lastLookupVerification;
 let bookingManagementReturnFocus;
 let verifiedReturnBooking = false;
+// 身分欄位的值是回診確認帶入的（不是使用者自己打的）；只有這時才能替他清掉。
+let carriedReturnContact = false;
 let bookingSubmissionPending = false;
 let managedConfirmationPending = false;
 let patientContextGeneration = 0;
@@ -354,6 +356,7 @@ function recoverExpiredReturnSession(anchorId) {
     verifiedReturnBooking = false;
     selectedBookingType = 'initial';
     selectedSlotId = undefined;
+    clearReturnContact();
     resetManagedContext();
     if (bookingResultPanel.hidden)
       showStep(1, { focusHeading: false, scroll: false });
@@ -365,7 +368,7 @@ function recoverExpiredReturnSession(anchorId) {
     );
     if (inLookup) elements['booking-lookup-phone'].focus();
   } else {
-    restartBooking({ keepContact: true });
+    restartBooking();
     message('回診身分確認已過期，請重新確認身分。', 'error');
   }
 }
@@ -392,11 +395,22 @@ function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
   if (step === 3) void fillContact();
   const panel = document.querySelector(`[data-booking-step="${step}"]`);
   if (scroll && panel !== null) {
-    const bounds = panel.getBoundingClientRect();
-    const outsideUsefulViewport =
-      bounds.top < 0 || bounds.top > window.innerHeight * 0.72;
-    if (outsideUsefulViewport)
-      scrollToElement(panel, 'start', header, behavior);
+    // F-W12-13：卡片上緣停在頁首底（手機二、三步沒有頁首時是視窗頂）下方 1.25rem。
+    // 自己量、自己捲：WebKit 不一定理 scroll-padding，各瀏覽器的空隙才會一致。
+    const style = getComputedStyle(header);
+    const headerBottom =
+      style.position === 'sticky'
+        ? parseFloat(style.top) + header.getBoundingClientRect().height
+        : 0;
+    const want =
+      headerBottom +
+      1.25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const top = panel.getBoundingClientRect().top;
+    if (top < want || top > window.innerHeight * 0.72)
+      window.scrollTo({
+        top: window.scrollY + top - want,
+        behavior: behavior ?? scrollBehavior()
+      });
   }
   if (!focusHeading || panel === null) return;
   // 換步驟後把鍵盤焦點帶到新步驟的標題，鍵盤與報讀使用者才不會停在原地。
@@ -636,14 +650,6 @@ function availableSlots() {
     );
 }
 
-// 第 2 步顯示目前的類型與項目：選錯的人在這裡就會發現，
-// 並知道可以按「返回類型與項目」重選，不必等到最後一步。
-function renderBookingContext() {
-  const service = selectedService();
-  elements['booking-context'].textContent =
-    `目前選擇：${BOOKING_KIND_LABELS[selectedBookingType]}${service ? ` · ${service.label}` : ''}。選錯了嗎？可按上方「返回類型與項目」重選。`;
-}
-
 function renderDayGroup(group) {
   const periods = [
     { label: '上午', accepts: (hour) => hour < 12 },
@@ -682,12 +688,7 @@ function compactDateLabel(dateKey) {
 }
 
 function renderSlots() {
-  renderBookingContext();
   const slots = availableSlots();
-  elements['slot-choice-description'].textContent =
-    selectedBookingType === 'follow_up'
-      ? '回診開放每小時 15 分與 45 分（台北時間）。'
-      : '初診開放整點與 30 分（台北時間）。';
 
   const groups = groupSlotsByDate(slots);
 
@@ -1022,6 +1023,7 @@ document.querySelectorAll('[data-booking-type]').forEach((button) =>
         return;
       }
     }
+    if (carriedReturnContact && type !== 'follow_up') clearReturnContact();
     selectedBookingType = type;
     // 換看診類型等於換一批時段，回到該類型的第一個可預約日期。
     activeSlotDate = undefined;
@@ -1370,6 +1372,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         if (!currentPatientContext(context)) return;
         renderAll();
         showBookingResult();
+        clearReturnContact();
         return;
       }
       state = result;
@@ -1396,6 +1399,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       );
       renderAll();
       showBookingResult();
+      clearReturnContact();
     },
     // 逾時、5xx、429 結果不明：伺服器可能已建立預約，不能說「未送出」。
     failureMessage: (error) =>
@@ -1446,14 +1450,20 @@ async function setCalendarExports(appointment, context) {
   }
 }
 
-function restartBooking({ focusHeading = true, keepContact = false } = {}) {
+// 回診確認帶入的電話與生日只屬於那一次回診流程；離開流程就清掉，
+// 免得共用裝置上的下一個人在初診表單看見前一位的資料（F-W12-15）。
+function clearReturnContact() {
+  for (const id of [
+    'patient-phone',
+    'patient-birth-month',
+    'patient-birth-day'
+  ])
+    elements[id].value = '';
+  carriedReturnContact = false;
+}
+
+function restartBooking({ focusHeading = true } = {}) {
   if (apiMode) client.clearPatientContext?.();
-  // 回診身分過期時，已帶入的電話與生日不該被一起清掉（F-1201-11）。
-  const kept = keepContact
-    ? ['patient-phone', 'patient-birth-month', 'patient-birth-day'].map(
-        (id) => [id, elements[id].value]
-      )
-    : [];
   resetManagedContext();
   completedAppointmentId = undefined;
   setCalendarExports(undefined);
@@ -1462,9 +1472,9 @@ function restartBooking({ focusHeading = true, keepContact = false } = {}) {
   elements['booking-lookup-status'].textContent = '';
   elements['booking-result'].textContent = '';
   elements['patient-booking-form'].reset();
-  for (const [id, value] of kept) elements[id].value = value;
   touched.clear();
   verifiedReturnBooking = false;
+  carriedReturnContact = false;
   selectedBookingType = 'initial';
   selectedSlotId = undefined;
   selectedServiceId = undefined;
@@ -1622,6 +1632,7 @@ elements['booking-management-close'].addEventListener('click', () => {
 });
 
 elements['booking-management-dialog'].addEventListener('close', () => {
+  elements['booking-lookup-form'].reset();
   bookingManagementReturnFocus?.focus({ preventScroll: true });
   bookingManagementReturnFocus = undefined;
 });
@@ -1630,8 +1641,19 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   if (bookingSubmissionPending) return;
   const verification = lookupVerification();
+  // 送出當下就記住：查詢途中關掉視窗會清空查詢表單，成功時不能再從欄位讀。
+  const typedContact = [
+    'booking-lookup-phone',
+    'booking-lookup-birth-month',
+    'booking-lookup-birth-day'
+  ].map((id) => elements[id].value);
   // 新一次身份查詢不得留下前一次的卡片與授權，即使表單在本地驗證失敗。
   resetManagedContext();
+  // 只清回診確認帶入的值；使用者自己打的電話與生日（初診、本機回診）要保留。
+  if (carriedReturnContact) {
+    clearReturnContact();
+    updateSubmitState();
+  }
   const context = capturePatientContext();
   if (apiMode) {
     client.clearPatientContext?.();
@@ -1717,12 +1739,12 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     onSuccess: async (result) => {
       if (result?.outcome === 'schedule') {
         verifiedReturnBooking = true;
-        for (const [to, from] of [
-          ['patient-phone', 'booking-lookup-phone'],
-          ['patient-birth-month', 'booking-lookup-birth-month'],
-          ['patient-birth-day', 'booking-lookup-birth-day']
-        ])
-          elements[to].value = elements[from].value;
+        ['patient-phone', 'patient-birth-month', 'patient-birth-day'].forEach(
+          (id, index) => {
+            elements[id].value = typedContact[index];
+          }
+        );
+        carriedReturnContact = true;
         selectedBookingType = 'follow_up';
         selectedSlotId = undefined;
         activeSlotDate = undefined;
