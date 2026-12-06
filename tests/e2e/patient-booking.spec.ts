@@ -261,6 +261,12 @@ test.describe('患者線上預約', () => {
   });
 
   test('走完三步驟並建立一筆初診預約，完成顯示為結果', async ({ page }) => {
+    // F-W12-09：載入時主區仍保有最小高度（頁尾不位移）；結果出現後才放掉。
+    expect(
+      await page
+        .locator('#patient-main')
+        .evaluate((el) => getComputedStyle(el).minHeight)
+    ).not.toBe('0px');
     // 步驟 1：選初診，再選第一個看診項目（選項目會前進到步驟 2）。
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
@@ -322,6 +328,19 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已建立'
     );
+    // F-W12-09：結果卡與頁尾之間不留大片空白。
+    expect(
+      await page.evaluate(() => {
+        const card = document.querySelector('.booking-complete');
+        const footer = document.querySelector('footer.patient-footer');
+        const gap =
+          footer!.getBoundingClientRect().top -
+          card!.getBoundingClientRect().bottom;
+        return (
+          gap / parseFloat(getComputedStyle(document.documentElement).fontSize)
+        );
+      })
+    ).toBeLessThan(8);
     // 員工與患者畫面不顯示亂碼編號：成功區塊與訊息只有日期時間與療程。
     await expect(page.locator('#booking-result')).toContainText(
       /\d{4}年\d{1,2}月\d{1,2}日/
