@@ -351,6 +351,15 @@ it('validates stored candidate and appointment fields before use', () => {
       parsed: { ok: true }
     })
   ).toThrow('Unreadable CAL-PILOT record.');
+  // The read-time patient name is never part of the stored record.
+  expect(() =>
+    parseCalendarPilotRecord(CalendarPilotCandidateRecordSchema, {
+      ...candidate,
+      kind: 'cancel_appointment',
+      appointmentId: 'appointment_synthetic',
+      appointmentPatientName: '合成患者甲'
+    })
+  ).toThrow('Unreadable CAL-PILOT record.');
 });
 
 it('retains the existing configuration lease fields without changing them', () => {
