@@ -270,16 +270,21 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         detectedStarts.set(publicRecord.candidateId, startsAtAtDetection);
       return publicRecord;
     });
-    // Clinic-managed update/cancel/conflict candidates: the linked appointment
-    // supplies the clinic time and patient name the review card shows.
+    // Clinic-managed update/cancel/conflict candidates (the worker labels them
+    // 診所預約; CAL-PILOT events link into calendar_pilot_appointments, not
+    // appointments) read the clinic time and patient name from the linked
+    // appointment.
+    const linkedAppointmentId = (
+      candidate: (typeof candidates)[number]
+    ): string | undefined =>
+      LINKED_APPOINTMENT_KINDS.has(candidate.kind) &&
+      candidate.displayLabel === '診所預約' &&
+      typeof candidate.appointmentId === 'string'
+        ? candidate.appointmentId
+        : undefined;
     const linkedAppointmentIds = [
       ...new Set(
-        candidates.flatMap((candidate) =>
-          LINKED_APPOINTMENT_KINDS.has(candidate.kind) &&
-          typeof candidate.appointmentId === 'string'
-            ? [candidate.appointmentId]
-            : []
-        )
+        candidates.flatMap((candidate) => linkedAppointmentId(candidate) ?? [])
       )
     ];
     // Enrichment reads are best-effort: a rejected read leaves the candidate
@@ -360,11 +365,9 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
           suggestionMethod: _suggestionMethod,
           ...withoutSuggestion
         } = candidate;
+        const linkedId = linkedAppointmentId(candidate);
         const appointment =
-          LINKED_APPOINTMENT_KINDS.has(candidate.kind) &&
-          typeof candidate.appointmentId === 'string'
-            ? linkedAppointments.get(candidate.appointmentId)
-            : undefined;
+          linkedId === undefined ? undefined : linkedAppointments.get(linkedId);
         if (appointment === undefined) return withoutSuggestion;
         const appointmentPatientName =
           appointment.patientId === undefined

@@ -606,6 +606,10 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
           appointmentStartsAtAtDetection: '2030-01-03T03:00:00.000Z'
         }),
         candidate('cand_archived', 'cancel_appointment', 'appointment_kept'),
+        // A CAL-PILOT event links into calendar_pilot_appointments, not here.
+        candidate('cand_pilot', 'update_appointment', 'appointment_kept', {
+          displayLabel: '測試標題'
+        }),
         candidate('cand_block', 'create_block', null)
       ],
       {
@@ -620,9 +624,11 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
         }
       }
     );
-    const [missing, archived, block] = await repository.listCandidates();
+    const [missing, archived, pilot, block] = await repository.listCandidates();
     expect(missing).toMatchObject({ before: null });
     expect(missing).not.toHaveProperty('appointmentPatientName');
+    expect(pilot).toMatchObject({ before: null });
+    expect(pilot).not.toHaveProperty('appointmentPatientName');
     expect(archived).toMatchObject({
       before: { startsAt: '2030-01-04T02:00:00.000Z' }
     });
