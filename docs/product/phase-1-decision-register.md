@@ -3571,6 +3571,15 @@ clinic's own site. The owner selected the repository schedule later on
   - 期滿後另開窗口，實際走一次返還：匯出、負責人登入簽收、逐項記錄後送人工結案審查。前提是「2026-11-25 Drive 交付文件對照決定」的返還權限修正（終止後負責人帳號保留限制性權限最長 30 日）先合併。
 - Status: approved
 
+## C1-W12-FOLLOWUP-2026-12-06 12/6 窗口後的介面決定
+
+決策人：負責人（2026-12-06 C1 窗口中與窗口後）。未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。背景見 [12/6 窗口讀回](../reviews/2026-12-06-c1-window-readback.md) 第 4 節。
+
+- **F-W12-10**：業主決定預約頁選時段步驟移除時段規則說明與「目前選擇」提示框。
+- **F-W12-17**：預約頁社群圖示改用官網（`clinic-content.js` 的 `ICONS`，尚未交付）同一份字形，負責人回覆「拿後面未交付官網的來」。Messenger 是官方圖示包原樣；LINE、Instagram、Facebook 仍是官網自繪的簡化字形，官方品牌色與圓底不變（延續 `BOOKING-SOCIAL-ICONS-2026-12-01`）。不另下載品牌檔。
+- **F-W12-06、F-W12-07**：工作臺每日第一次登入先跳通知視窗；驗證碼頁自動聚焦輸入框。通知內容的正式文字待負責人提供，先以當日營運摘要呈現。
+- Status: approved
+
 ## Approval record template
 
 ```text
