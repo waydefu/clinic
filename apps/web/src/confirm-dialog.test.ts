@@ -3,8 +3,9 @@ import { expect, it, vi } from 'vitest';
 // 最小的假 DOM：confirm-dialog 只用到建立節點、掛事件與幾個屬性。
 class FakeNode {
   children: unknown[] = [];
-  listeners: Record<string, Array<() => void>> = {};
+  listeners: Record<string, Array<(event?: unknown) => void>> = {};
   attributes = new Map<string, string>();
+  classList = { toggle: vi.fn() };
   className = '';
   hidden = false;
   open = false;
@@ -30,11 +31,12 @@ class FakeNode {
   removeAttribute(name: string) {
     this.attributes.delete(name);
   }
-  addEventListener(type: string, listener: () => void) {
+  addEventListener(type: string, listener: (event?: unknown) => void) {
     (this.listeners[type] ??= []).push(listener);
   }
   click() {
-    for (const listener of this.listeners['click'] ?? []) listener();
+    for (const listener of this.listeners['click'] ?? [])
+      listener({ detail: 1 });
   }
   showModal() {
     this.open = true;
@@ -94,5 +96,38 @@ it('授權碼欄在下一個一般確認框收起（委派刪除後不殘留）'
   expect(secretInput.value).toBe('');
   cancel().click();
   await expect(arrival).resolves.toBe(false);
+  vi.unstubAllGlobals();
+});
+
+it('提醒框只有一顆按鈕，按下即結束；下一個一般確認框恢復取消鍵', async () => {
+  const nodes: FakeNode[] = [];
+  vi.stubGlobal('document', {
+    createElement: (tag: string) => {
+      const node = new FakeNode(tag);
+      nodes.push(node);
+      return node;
+    },
+    createTextNode: (data: string) => ({ data, textContent: data }),
+    body: new FakeNode('body')
+  });
+  vi.resetModules();
+  const { confirmDialog, noticeDialog } =
+    await import('../public/modules/confirm-dialog.js');
+  const buttons = () => nodes.filter((node) => node.tag === 'button');
+  const cancel = () =>
+    buttons().find((n) => n.className === 'button button-secondary')!;
+  const confirm = () =>
+    buttons().find((n) => n.className === 'button button-primary')!;
+
+  const notice = noticeDialog('今天有 3 筆。', { title: '今日提醒' });
+  expect(cancel().hidden).toBe(true);
+  expect(confirm().textContent).toBe('我知道了');
+  confirm().click();
+  await expect(notice).resolves.toBeUndefined();
+
+  const next = confirmDialog('確認到診。');
+  expect(cancel().hidden).toBe(false);
+  cancel().click();
+  await expect(next).resolves.toBe(false);
   vi.unstubAllGlobals();
 });

@@ -1,0 +1,55 @@
+import { summaryCounts } from './admin-view.js';
+import { overdueAppointments } from './case-management.js';
+import { noticeDialog } from './confirm-dialog.js';
+import { taipeiTodayDate } from './taipei-time.js';
+
+// 每個台北日第一次登入工作臺時，顯示一次「今日提醒」（F-W12-06，業主要求）。
+// 文字全部在 DAILY_NOTICE_COPY：業主要改措辭只改這個常數。
+export const DAILY_NOTICE_COPY = Object.freeze({
+  title: '今日提醒',
+  confirmLabel: '我知道了',
+  summary: ({ today, cancellations, overdue }) =>
+    `今天還有 ${today} 筆預約要處理；${cancellations} 筆取消要求待聯絡確認；${overdue} 筆已過時未處理。`,
+  note: '開診前請先看一下今日待辦與通知。'
+});
+
+export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
+  return `${copy.summary(counts)}\n${copy.note}`;
+}
+
+// 以「帳號代號＋台北日期」為單位記一次；代號是不透明的，不含個人資料。
+// 存取 localStorage 失敗（無痕模式等）時照樣提醒，只是這次載入內不重複（呼叫端守住）。
+// 記的日期不早於今天就視為已看過（測試用遠未來日期預先封住）。
+export function takeDailyNotice(
+  accountId,
+  today,
+  storage = globalThis.localStorage
+) {
+  const key = `beauessence_daily_notice:${accountId}`;
+  try {
+    const seen = storage.getItem(key);
+    if (seen !== null && seen >= today) return false;
+    storage.setItem(key, today);
+  } catch {
+    // 無法記錄就仍然顯示。
+  }
+  return true;
+}
+
+export async function showDailyNotice(state) {
+  // 日曆審核頁（calendarPilot=1）蓋在工作臺上方，不在這裡跳提醒。
+  if (new URLSearchParams(location.search).get('calendarPilot') === '1') return;
+  if (state.session.authenticated !== true) return;
+  const today = taipeiTodayDate();
+  if (!takeDailyNotice(state.session.account.id, today)) return;
+  await noticeDialog(
+    dailyNoticeMessage({
+      today: summaryCounts(state, today).pending,
+      cancellations: state.appointments.filter(
+        (item) => item.status === 'cancellation_requested'
+      ).length,
+      overdue: overdueAppointments(state).length
+    }),
+    DAILY_NOTICE_COPY
+  );
+}

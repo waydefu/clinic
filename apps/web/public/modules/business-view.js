@@ -866,8 +866,7 @@ export function initializeBusinessView({
       EXPORT_STATUS_LABELS[job.status] ?? '狀態需人工確認';
     card.querySelector('[data-export-summary]').textContent =
       `${job.from} 至 ${job.to} · ${job.rowCount} 列 · 剩餘 ${job.downloadsRemaining} 次下載 · 約 ${Math.max(1, Math.round(job.byteLength / 1024))} KB · 下載期限 ${dateLabel(job.downloadExpiresAt)} · 清除期限 ${dateLabel(job.purgeAt)}`;
-    card.querySelector('[data-export-hash]').textContent =
-      `檔案驗證碼：${job.sha256}`;
+    card.querySelector('[data-export-hash]').textContent = job.sha256;
     const download = card.querySelector('[data-export-download]');
     download.hidden = job.status !== 'ready' || job.downloadsRemaining === 0;
     const revoke = card.querySelector('[data-export-revoke]');
@@ -885,8 +884,11 @@ export function initializeBusinessView({
     state.dataset.exportStatus = '';
     const summary = element('p', '', '');
     summary.dataset.exportSummary = '';
+    // 64 碼雜湊只有技術人員核對檔案時用得到，預設收合（F-1201-14）。
     const hash = element('p', 'code', '');
     hash.dataset.exportHash = '';
+    const verify = element('details');
+    verify.append(element('summary', '', '檔案驗證碼（技術人員用）'), hash);
     const actions = element('div', 'actions');
     const refresh = button('查詢狀態');
     const download = button('下載 CSV', 'button button-primary');
@@ -894,7 +896,7 @@ export function initializeBusinessView({
     const revoke = button('撤銷匯出', 'button button-danger-outline');
     revoke.dataset.exportRevoke = '';
     actions.append(refresh, download, revoke);
-    card.append(heading, state, summary, hash, actions);
+    card.append(heading, state, summary, verify, actions);
     updateExportCard(card, job);
     refresh.addEventListener('click', async () => {
       refresh.disabled = true;
@@ -1427,13 +1429,22 @@ export function initializeBusinessView({
       const item = element('p', 'section-description');
       const details = [
         label,
-        `操作者 ${receipt.actorRef ?? '未提供'}`,
         `時間 ${receipt.acknowledgedAt ? dateLabel(receipt.acknowledgedAt) : '未提供'}`
       ];
-      if (receipt.evidenceRef) details.push(`證據 ${receipt.evidenceRef}`);
-      if (receipt.exportId) details.push(`匯出 ${receipt.exportId}`);
-      if (receipt.sha256) details.push(`檔案驗證碼 ${receipt.sha256}`);
       item.textContent = details.join(' · ');
+      // 代號與驗證碼不直接攤在畫面上；技術人員需要時展開（F-1201-14）。
+      const technical = [
+        `操作者 ${receipt.actorRef ?? '未提供'}`,
+        receipt.evidenceRef ? `證據 ${receipt.evidenceRef}` : '',
+        receipt.exportId ? `匯出 ${receipt.exportId}` : '',
+        receipt.sha256 ? `檔案驗證碼 ${receipt.sha256}` : ''
+      ].filter((part) => part !== '');
+      const more = element('details');
+      more.append(
+        element('summary', '', '詳細資料（技術人員用）'),
+        element('p', 'code', technical.join(' · '))
+      );
+      item.append(more);
       receipts.append(item);
     }
     if (receipts.childElementCount === 0)
@@ -1643,6 +1654,7 @@ export function initializeBusinessView({
     content.replaceChildren();
     root.prepend(heading);
     content.hidden = true;
+    availability.textContent = '';
     availability.hidden = false;
     heading.classList.add('visually-hidden');
   };

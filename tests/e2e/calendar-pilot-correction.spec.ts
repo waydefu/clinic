@@ -5,6 +5,7 @@ import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 import { totpHelp } from '../../apps/web/src/totp-help.js';
+import { suppressDailyNotice } from './support/workbench.js';
 
 test('TOTP help is keyboard accessible', async ({ page }) => {
   await page.setContent(totpHelp);
@@ -56,6 +57,7 @@ if (calendarBookingRole === undefined)
 
 test.describe('CAL-PILOT controlled correction workbench', () => {
   test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
     await page.addInitScript((role) => {
       if (sessionStorage.getItem('calPilotCsrf') === null)
         sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
@@ -869,6 +871,7 @@ const card = (page: import('@playwright/test').Page, label: string) =>
 
 test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
   test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
     await page.addInitScript((role) => {
       if (sessionStorage.getItem('calPilotCsrf') === null)
         sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
@@ -1422,6 +1425,7 @@ const overlaps = (a: DOMRect | null, b: DOMRect | null) =>
 
 test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
   test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
     await page.addInitScript((role) => {
       if (sessionStorage.getItem('calPilotCsrf') === null)
         sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');

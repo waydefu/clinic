@@ -133,11 +133,20 @@ function showReasonError(shown) {
 // 既有呼叫端行為不變。取消預約之類的動作應傳「返回」，免得關閉鍵也叫「取消」。
 function open(
   message,
-  { danger, confirmLabel, title = '操作確認', cancelLabel = '取消' }
+  {
+    danger,
+    confirmLabel,
+    title = '操作確認',
+    cancelLabel = '取消',
+    notice = false
+  }
 ) {
   showReasonError(false);
   titleNode.textContent = title;
   cancelButton.textContent = cancelLabel;
+  // 提醒框只有一顆按鈕（沒有可取消的動作）；焦點直接給它。
+  cancelButton.hidden = notice;
+  dialog.classList.toggle('is-notice', notice);
   messageNode.textContent = message;
   confirmButton.textContent = confirmLabel ?? (danger ? '確定執行' : '確定');
   confirmButton.className = danger
@@ -149,8 +158,21 @@ function open(
     settle = resolve;
     dialog.returnValue = '';
     dialog.showModal();
-    cancelButton.focus();
+    (notice ? confirmButton : cancelButton).focus();
   });
+}
+
+/** 只有「我知道了」一顆按鈕的提醒框；Esc 或按鈕都算看過。回傳 Promise<void>。 */
+export function noticeDialog(
+  message,
+  { title = '提醒', confirmLabel = '我知道了' } = {}
+) {
+  ensureDialog();
+  reasonField.hidden = secretField.hidden = true;
+  secretInput.value = '';
+  return open(message, { title, confirmLabel, notice: true }).then(
+    () => undefined
+  );
 }
 
 export function confirmDialog(message, { danger = false, ...labels } = {}) {

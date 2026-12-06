@@ -186,15 +186,7 @@
           </div>
           <details class="topbar-tools" open>
             <summary aria-label="開啟工作臺設定">
-              <!-- 2026-11-16 文字符號改 inline SVG：各字型長相不同（S-A3）。 --><svg
-                viewBox="0 0 24 24"
-                aria-hidden="true"
-              >
-                <circle cx="12" cy="12" r="3" />
-                <path
-                  d="M12 2v3M12 19v3M2 12h3M19 12h3M5 5l2 2M17 17l2 2M5 19l2-2M17 7l2-2"
-                /></svg
-              ><strong>設定</strong>
+              <span data-icon="gear"></span><strong>設定</strong>
             </summary>
             <div class="topbar-actions">
               <label class="session-picker theme-picker-label"
@@ -243,6 +235,7 @@
               <a href="#appointments-section" data-workspace-nav>預約與回診</a>
             </li>
             <li><a href="#case-section" data-workspace-nav>個管指派</a></li>
+            <li><a href="/staff?calendarPilot=1">日曆審核</a></li>
           </ul>
         </div>
         <div data-admin-nav>
@@ -418,12 +411,20 @@
 
           <details id="booking-workflow" class="workflow-disclosure">
             <summary>
-              <span class="workflow-summary-icon" aria-hidden="true">＋</span>
+              <span
+                class="workflow-summary-icon"
+                data-icon="plus"
+                aria-hidden="true"
+              ></span>
               <span
                 ><strong>建立新預約</strong
                 ><small>輸入患者資料並選擇可預約時段</small></span
               >
-              <span class="workflow-summary-chevron" aria-hidden="true">⌄</span>
+              <span
+                class="workflow-summary-chevron"
+                data-icon="chevronDown"
+                aria-hidden="true"
+              ></span>
             </summary>
             <div>
               <h3 class="subsection-title">預約資料</h3>
@@ -557,13 +558,19 @@
             open
           >
             <summary>
-              <span class="workflow-summary-icon" aria-hidden="true">▦</span
+              <span
+                class="workflow-summary-icon"
+                data-icon="calendar"
+                aria-hidden="true"
+              ></span
               ><span
                 ><strong>本週排程</strong
                 ><small>查看每日預約時間軸</small></span
-              ><span class="workflow-summary-chevron" aria-hidden="true"
-                >⌄</span
-              >
+              ><span
+                class="workflow-summary-chevron"
+                data-icon="chevronDown"
+                aria-hidden="true"
+              ></span>
             </summary>
             <div class="subsection-title week-view-heading">
               <h3>本週預約</h3>
@@ -1155,11 +1162,11 @@
             <form id="release-form" class="control-card">
               <h3>發布紀錄</h3>
               <label
-                >版本<input
+                >更新名稱<input
                   id="release-version"
                   type="text"
                   maxlength="24"
-                  value="preview-6.1"
+                  value="日常更新"
                   required /></label
               ><label
                 >摘要<textarea
@@ -1266,7 +1273,7 @@
         >
           <h2 id="business-heading" class="visually-hidden">商務與驗收</h2>
           <p id="business-availability" role="status" aria-live="polite">
-            此功能只在 C1 伺服器模式可用
+            商務與驗收需連線診所測試伺服器才能使用。
           </p>
           <div id="business-content" hidden></div>
         </section>

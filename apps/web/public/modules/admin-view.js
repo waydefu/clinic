@@ -9,6 +9,7 @@ import {
   WEEKDAY_LABELS,
   ACTIVE_BOOKING_STATUSES
 } from './constants.js';
+import { icon } from './icons.js';
 import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
 import { renderTagOptions } from './tag-picker.js';
 import { isUpcomingSlot } from './schedule-engine.js';
@@ -92,12 +93,13 @@ const appointmentActions = new Set([
   'appointment_deleted'
 ]);
 
+// 未到用 ✕：實心圓點在空心圈裡看起來像單選鈕（F-W12-08）。
 const statusIcons = {
-  confirmed: '&#10003;',
-  cancellation_requested: '!',
-  completed: '&#10003;',
-  cancelled: '&#8212;',
-  no_show: '&#9679;'
+  confirmed: icon('check'),
+  cancellation_requested: icon('alert'),
+  completed: icon('check'),
+  cancelled: icon('minus'),
+  no_show: icon('x')
 };
 
 function patient(state, id) {
@@ -234,21 +236,21 @@ function primaryAction(appointment, decided, canManageFollowUp) {
     action = {
       id: appointment.status === 'confirmed' ? 'arrive' : 'complete',
       label: appointment.status === 'confirmed' ? '到診' : '完成看診',
-      icon: '&#10003;',
+      icon: icon('check'),
       className: 'appointment-arrival-button'
     };
   else if (appointment.status === 'cancellation_requested')
     action = {
       id: 'cancel',
       label: '確認取消',
-      icon: '&#10005;',
+      icon: icon('x'),
       className: 'appointment-cancel-button'
     };
   else if (appointment.status === 'completed' && canManageFollowUp)
     action = {
       id: 'follow_up_confirm',
       label: decided ? '查看回診指示' : '登錄回診指示',
-      icon: '&#8635;',
+      icon: icon('refresh'),
       className: 'appointment-follow-up-button'
     };
   if (action === undefined) return { id: undefined, html: '' };
@@ -285,7 +287,7 @@ function actionMenu(appointment, primaryActionId, permissions, online) {
       )
       .join('');
   const risky = items.filter(danger);
-  return `<details class="action-menu"><summary><span class="action-menu-icon" aria-hidden="true">&#8942;</span><span>更多處置</span><span class="action-menu-chevron" aria-hidden="true">&#8964;</span></summary><div class="action-menu-list">${buttons(items.filter((action) => !danger(action)))}${risky.length === 0 ? '' : `<div class="action-menu-danger">${buttons(risky)}</div>`}</div></details>`;
+  return `<details class="action-menu"><summary><span class="action-menu-icon" aria-hidden="true">${icon('dots')}</span><span>更多處置</span><span class="action-menu-chevron" aria-hidden="true">${icon('chevronDown')}</span></summary><div class="action-menu-list">${buttons(items.filter((action) => !danger(action)))}${risky.length === 0 ? '' : `<div class="action-menu-danger">${buttons(risky)}</div>`}</div></details>`;
 }
 function managerLabel(state, id) {
   return state.caseManagers.find((item) => item.id === id)?.label ?? id;
@@ -396,7 +398,7 @@ export function renderTasks(state) {
   // 一切正常時保持安靜。四個綠色的零跟三筆待辦佔一樣大的版面，等於什麼都
   // 沒說；這裡改成一句話講完，把注意力留給真的需要處理的事。
   if (pending.length === 0)
-    return `<p class="tasks-clear"><span class="tasks-clear-icon" aria-hidden="true">&#10003;</span>目前沒有待辦事項。</p>`;
+    return `<p class="tasks-clear"><span class="tasks-clear-icon" aria-hidden="true">${icon('check')}</span>目前沒有待辦事項。</p>`;
 
   return pending
     .map(
@@ -430,7 +432,7 @@ export function renderNextUp(state, now = Date.now()) {
     record?.phone === undefined
       ? ''
       : `<span class="code">${escapeHtml(record.phone)}</span>`;
-  return `<p class="eyebrow">下一位</p><p class="next-up-time"><strong>${escapeHtml(formatTime(next.startsAt))}</strong><span>${escapeHtml(formatFullDate(next.startsAt))}</span></p><p class="next-up-patient"><strong>${escapeHtml(patientLabel(state, next.patientId))}</strong><span>${escapeHtml(BOOKING_KIND_LABELS[next.bookingKind] ?? '')}${next.itemLabel ? ` · ${escapeHtml(next.itemLabel)}` : ''}</span>${phone}</p><a class="summary-action" href="#appointments-section"><span class="summary-action-icon" aria-hidden="true">&#8594;</span>前往處理清單</a>`;
+  return `<p class="eyebrow">下一位</p><p class="next-up-time"><strong>${escapeHtml(formatTime(next.startsAt))}</strong><span>${escapeHtml(formatFullDate(next.startsAt))}</span></p><p class="next-up-patient"><strong>${escapeHtml(patientLabel(state, next.patientId))}</strong><span>${escapeHtml(BOOKING_KIND_LABELS[next.bookingKind] ?? '')}${next.itemLabel ? ` · ${escapeHtml(next.itemLabel)}` : ''}</span>${phone}</p><a class="summary-action" href="#appointments-section"><span class="summary-action-icon" aria-hidden="true">${icon('arrowRight')}</span>前往處理清單</a>`;
 }
 
 /**
@@ -498,7 +500,7 @@ export function renderSlots(state, kind, selectedSlotId) {
       const buttons = group.slots
         .map((slot) => {
           const selected = slot.id === selectedSlotId;
-          return `<button class="slot-chip${selected ? ' is-selected' : ''}" type="button" data-select-slot="${escapeHtml(slot.id)}" aria-pressed="${selected}">${escapeHtml(formatTime(slot.startsAt))}${selected ? '<span class="slot-chip-mark" aria-hidden="true">✓</span>' : ''}</button>`;
+          return `<button class="slot-chip${selected ? ' is-selected' : ''}" type="button" data-select-slot="${escapeHtml(slot.id)}" aria-pressed="${selected}">${escapeHtml(formatTime(slot.startsAt))}${selected ? `<span class="slot-chip-mark" aria-hidden="true">${icon('check')}</span>` : ''}</button>`;
         })
         .join('');
       return `<section class="slot-day"><h4 class="slot-day-label">${escapeHtml(group.label)}<span class="slot-day-count">${group.slots.length} 個${escapeHtml(BOOKING_KIND_LABELS[kind])}時段</span></h4><div class="slot-chip-row">${buttons}</div></section>`;
@@ -584,15 +586,15 @@ function followUpQueueCard(state, entry, permissions, selectedIds) {
   const canManage = permissions.includes(PERMISSIONS.MANAGE_FOLLOW_UP);
   // 缺 session 時（測試夾具、登入前）不顯示這些動作，而非拋錯。
   const adjust = canManage
-    ? `<button class="button appointment-primary-action appointment-follow-up-button" type="button" data-follow-up-edit="${escapeHtml(appointment.id)}"><span aria-hidden="true">&#8635;</span>調整回診</button>`
+    ? `<button class="button appointment-primary-action appointment-follow-up-button" type="button" data-follow-up-edit="${escapeHtml(appointment.id)}"><span aria-hidden="true">${icon('refresh')}</span>調整回診</button>`
     : '';
   const confirmFollowUp = canManage
-    ? `<button class="button button-primary appointment-primary-action" type="button" data-follow-up-book="${escapeHtml(appointment.id)}"><span aria-hidden="true">&#10003;</span>確認回診</button>`
+    ? `<button class="button button-primary appointment-primary-action" type="button" data-follow-up-book="${escapeHtml(appointment.id)}"><span aria-hidden="true">${icon('check')}</span>確認回診</button>`
     : '';
   const cancelFollowUp = canManage
-    ? `<button class="button button-danger-outline" type="button" data-follow-up-cancel="${escapeHtml(appointment.id)}"><span aria-hidden="true">&#10005;</span>${state.online ? '改為不需回診' : '取消回診'}</button>`
+    ? `<button class="button button-danger-outline appointment-primary-action" type="button" data-follow-up-cancel="${escapeHtml(appointment.id)}"><span aria-hidden="true">${icon('x')}</span>${state.online ? '改為不需回診' : '取消回診'}</button>`
     : '';
-  return `<tr role="row" class="appointment-row follow-up-pending" data-appointment-card="${escapeHtml(appointment.id)}" data-follow-up-pending="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間">${timeCell}</td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">回診</span></td><td role="cell" data-label="療程">回診</td><td role="cell" data-label="狀態"><span class="status-chip is-reserved"><span class="status-icon" aria-hidden="true">&#8635;</span>待安排回診</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${confirmFollowUp}${adjust}${cancelFollowUp}</div></td></tr>`;
+  return `<tr role="row" class="appointment-row follow-up-pending" data-appointment-card="${escapeHtml(appointment.id)}" data-follow-up-pending="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間">${timeCell}</td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">回診</span></td><td role="cell" data-label="療程">回診</td><td role="cell" data-label="狀態"><span class="status-chip is-reserved"><span class="status-icon" aria-hidden="true">${icon('refresh')}</span>待安排回診</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${confirmFollowUp}${adjust}${cancelFollowUp}</div></td></tr>`;
 }
 
 // 櫃台清單的欄位定義。`sortKey` 有值的才可排序——「處置」是一堆按鈕，排它沒有
@@ -910,7 +912,7 @@ export function renderSchedule(schedule, editable) {
         `<tr role="row"><td role="cell" data-label="掛號別"><strong>${kind}</strong></td><td role="cell" data-label="不開放時間"><span class="code">${escapeHtml(times.join('、') || '無')}</span></td></tr>`
     )
     .join('');
-  return `<div class="schedule-display"><p class="code">TIME ZONE · ${escapeHtml(schedule.timeZone)}</p><div><h4>每週時段</h4>${scheduleTable(`${label}的每週固定看診時段`, ['星期', '時段', ...actionColumn], weekly, '尚未設定每週時段。')}</div><div><h4>日期例外</h4>${scheduleTable(`${label}的日期例外：休診與加開`, ['日期', '內容', ...actionColumn], exceptions, '尚無日期例外。')}</div><div><h4>固定不開放</h4>${scheduleTable(`${label}的固定不開放時間`, ['掛號別', '不開放時間'], blockedRows, '無')}</div></div>`;
+  return `<div class="schedule-display"><p class="section-description">時間以台北時間為準</p><div><h4>每週時段</h4>${scheduleTable(`${label}的每週固定看診時段`, ['星期', '時段', ...actionColumn], weekly, '尚未設定每週時段。')}</div><div><h4>日期例外</h4>${scheduleTable(`${label}的日期例外：休診與加開`, ['日期', '內容', ...actionColumn], exceptions, '尚無日期例外。')}</div><div><h4>固定不開放</h4>${scheduleTable(`${label}的固定不開放時間`, ['掛號別', '不開放時間'], blockedRows, '無')}</div></div>`;
 }
 
 // 逐筆回診確認只列「尚未決定」的已完成到診——存檔後即從這裡消失。已決定者
@@ -1118,7 +1120,7 @@ export function renderReleases(workspace) {
   return workspace.releases
     .map(
       (release) =>
-        `<article class="release-row"><span class="status-chip status-completed">${escapeHtml(release.version)}</span><div><strong>${escapeHtml(release.summary)}</strong><span>${escapeHtml(formatDateTime(release.publishedAt))}</span></div></article>`
+        `<article class="release-row"><div><strong>${escapeHtml(release.summary)}</strong><span>${escapeHtml(formatDateTime(release.publishedAt))}</span></div></article>`
     )
     .join('');
 }

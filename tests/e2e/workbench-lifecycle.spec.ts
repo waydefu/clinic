@@ -10,6 +10,7 @@ import {
   seedAppointmentCopies,
   setWorkbenchTime,
   showAllAppointments,
+  suppressDailyNotice,
   switchRole,
   travelBackToNow,
   travelPastAppointmentStart
@@ -1049,6 +1050,7 @@ test.describe('C1 線上登出', () => {
 
   async function openC1Workbench(page: Page) {
     const server = { deleteStatus: 503, sessionEnded: false };
+    await suppressDailyNotice(page);
     await page.addInitScript(() => {
       if (sessionStorage.getItem('e2eSeeded') !== null) return;
       sessionStorage.setItem('e2eSeeded', '1');
@@ -1378,6 +1380,10 @@ test.describe('E2b 確認框、選單與對話框', () => {
       );
       await setWorkbenchTime(page, Date.parse(startsAt) - 2 * 86_400_000);
       await expect(arrive).toHaveAttribute('aria-disabled', 'true');
+      // P3：原因直接寫在按鈕旁，手機沒有滑鼠停留的提示。
+      const arriveHint = card.locator('.visit-not-due-hint[id$="-arrive"]');
+      await expect(arriveHint).toBeVisible();
+      await expect(arriveHint).toHaveText('看診當天才能記到診。');
       // aria-disabled 的按鈕仍可按（按了才看得到原因）；Playwright 預設會等它變成
       // 可按，所以這一下用 force。
       await arrive.click({ force: true });
@@ -1386,6 +1392,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
 
       await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
       await expect(arrive).not.toHaveAttribute('aria-disabled');
+      await expect(arriveHint).toHaveCount(0);
       await arrive.click();
       await expect(dialog).toBeVisible();
       // D9、workbench-5：標題寫動作，問句寫患者與時段，關閉鍵是「返回」。
@@ -2957,4 +2964,100 @@ test.describe('W2 第二輪', () => {
       );
     });
   }
+});
+
+// W12 工作臺修補（2026-12-06 C1 窗口讀回）。
+test.describe('W12 workbench fixes', () => {
+  test('F-W12-05：961px 寬時主題、患者預約頁與登出都不被內容蓋住', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 961, height: 900 });
+    await login(page);
+    const hits = await page.evaluate(() => {
+      const probe = (el: Element | null) => {
+        if (el === null) return 'missing';
+        const r = el.getBoundingClientRect();
+        const hit = document.elementFromPoint(
+          r.left + r.width / 2,
+          r.top + r.height / 2
+        );
+        return hit !== null && el.contains(hit) ? 'ok' : `covered:${hit?.id}`;
+      };
+      return {
+        logout: probe(document.querySelector('#logout')),
+        booking: probe(document.querySelector('.topbar a[href="/booking"]')),
+        theme: probe(document.querySelector('#theme-picker'))
+      };
+    });
+    expect(hits).toEqual({ logout: 'ok', booking: 'ok', theme: 'ok' });
+    // 三個控制項排在同一列，沒有換行往下堆。
+    const tops = await page.evaluate(() =>
+      ['#logout', '.topbar a[href="/booking"]', '#theme-picker'].map(
+        (selector) =>
+          Math.round(
+            document.querySelector(selector)!.getBoundingClientRect().top
+          )
+      )
+    );
+    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(12);
+  });
+
+  for (const role of ['admin', 'front'] as const) {
+    test(`F-1201-06：${role} 導覽有「日曆審核」入口`, async ({ page }) => {
+      await login(page, role);
+      const link = page.getByRole('link', { name: '日曆審核', exact: true });
+      await expect(link).toHaveAttribute('href', '/staff?calendarPilot=1');
+    });
+  }
+
+  test('F-W12-06：每個台北日第一次登入跳一次今日提醒', async ({ page }) => {
+    await login(page, 'admin', { dailyNotice: true });
+    const notice = page.getByRole('dialog', { name: '今日提醒' });
+    await expect(notice).toBeVisible();
+    await expect(notice.locator('.confirm-dialog-message')).toContainText(
+      '筆預約'
+    );
+    await expect(notice.getByRole('button')).toHaveCount(1);
+    await notice.getByRole('button', { name: '我知道了' }).click();
+    await expect(notice).toBeHidden();
+
+    // 同一天再載入不再提醒。
+    await page.reload();
+    await expect(page.locator('#login-view')).toBeHidden();
+    await expect(page.locator('#workspace-title')).toBeVisible();
+    await expect(page.getByRole('dialog', { name: '今日提醒' })).toHaveCount(0);
+
+    // 記錄的日期早於今天，就是新的一天：再提醒一次。
+    await page.evaluate(() => {
+      for (const key of Object.keys(localStorage))
+        if (key.startsWith('beauessence_daily_notice:'))
+          localStorage.setItem(key, '2000-01-01');
+    });
+    await page.reload();
+    await expect(page.getByRole('dialog', { name: '今日提醒' })).toBeVisible();
+  });
+
+  test('F-W12-08：圖示是 SVG 且在圓圈裡置中', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    const offsets = await page.evaluate(() =>
+      [
+        ...document.querySelectorAll(
+          '.status-icon, .appointment-primary-action > span'
+        )
+      ].map((circle) => {
+        const svg = circle.querySelector('svg');
+        if (svg === null) return Number.POSITIVE_INFINITY;
+        const c = circle.getBoundingClientRect();
+        const s = svg.getBoundingClientRect();
+        return Math.max(
+          Math.abs(c.left + c.width / 2 - (s.left + s.width / 2)),
+          Math.abs(c.top + c.height / 2 - (s.top + s.height / 2))
+        );
+      })
+    );
+    expect(offsets.length).toBeGreaterThan(0);
+    for (const offset of offsets) expect(offset).toBeLessThanOrEqual(1);
+  });
 });

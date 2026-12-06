@@ -263,7 +263,7 @@ html.synthetic-workbench-ready .cp-boot-status {
 }
 /* 2026-11-20 內嵌 SVG 共用線稿樣式移進 CSS，讓 /index.html 維持在 10 KiB 預算內。 */
 .nav-bell > svg,
-.topbar-tools > summary > svg,
+.topbar-tools > summary > [data-icon] > svg,
 .workspace-nav-toggle > svg,
 .summary-action-icon > svg {
   fill: none;
@@ -3013,4 +3013,81 @@ select {
 [data-online] .follow-up-certificate,
 [data-online] .follow-up-note {
   display: none !important;
+}
+
+/* F-W12-08 圖示改 SVG：圓圈用 grid 置中，位置不再取決於字型的字形。 */
+:where(svg.icon) {
+  display: block;
+  height: 1em;
+  width: 1em;
+}
+.status-icon,
+.appointment-primary-action > span,
+.wv-event-icon,
+.summary-action-icon,
+.workflow-summary-icon,
+.slot-chip-mark,
+.tasks-clear-icon,
+.topbar-tools > summary > [data-icon] {
+  display: inline-grid;
+  place-items: center;
+}
+.status-icon > svg,
+.appointment-primary-action > span > svg,
+.wv-event-icon > svg {
+  height: 72%;
+  stroke-width: 2.6;
+  width: 72%;
+}
+.workflow-summary-icon > svg {
+  height: 1.1rem;
+  width: 1.1rem;
+}
+.workflow-summary-chevron {
+  display: inline-grid;
+}
+.action-menu-icon > svg {
+  height: 1.2rem;
+  width: 1.2rem;
+}
+.action-menu-chevron > svg {
+  height: 0.9rem;
+  width: 0.9rem;
+}
+.tasks-clear-icon {
+  margin-inline-end: var(--space-2xs);
+  vertical-align: middle;
+}
+.tasks-clear-icon > svg {
+  height: 1.1rem;
+  stroke-width: 2.6;
+  width: 1.1rem;
+}
+
+/* F-W12-05：769～1023px 沒有收合的設定選單，主題、患者預約頁與登出會換行、
+   蓋到主內容下方。這一段不讓它們換行，並讓出環境標籤的欄位。 */
+@media (min-width: 48.0625rem) and (max-width: 63.9375rem) {
+  .topbar {
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+  .topbar-context {
+    display: none;
+  }
+  .topbar-actions {
+    flex-wrap: nowrap;
+  }
+  .topbar-actions .session-picker select {
+    min-width: 0;
+    width: auto;
+  }
+}
+
+.confirm-dialog.is-notice .confirm-dialog-message {
+  white-space: pre-line;
+}
+
+.visit-not-due-hint {
+  color: var(--ink-muted);
+  flex-basis: 100%;
+  font-size: var(--text-micro);
 }

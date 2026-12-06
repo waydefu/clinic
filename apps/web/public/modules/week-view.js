@@ -5,6 +5,7 @@ import {
 } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { escapeHtml } from './ui-format.js';
+import { icon } from './icons.js';
 
 /**
  * 預約的週檢視：每個日期是一欄，營業時間只出現在日期表頭。
@@ -208,7 +209,7 @@ function eventBlock(layout, patientName) {
   const kindClass =
     appointment.bookingKind === 'follow_up' ? 'wv-follow-up' : 'wv-initial';
   const kindIcon =
-    appointment.bookingKind === 'follow_up' ? '&#8635;' : '&#10010;';
+    appointment.bookingKind === 'follow_up' ? icon('refresh') : icon('plus');
   const statusClass = `wv-status-${escapeHtml(appointment.status)}${doneClass(appointment)}`;
   const itemClass = itemToneClass(appointment);
   const collisionClass = laneCount > 1 ? ' wv-event-collision' : '';
@@ -341,7 +342,9 @@ export function renderAgendaView(state, weekStart, todayDate) {
           const fullLabel = `${name}，${time}，${kind}，${item}，${status}`;
           // 與桌機週格同一個掛號別圖示（#7）。
           const kindIcon =
-            appointment.bookingKind === 'follow_up' ? '&#8635;' : '&#10010;';
+            appointment.bookingKind === 'follow_up'
+              ? icon('refresh')
+              : icon('plus');
           return `<li><button type="button" class="wv-agenda-event ${kindClass} ${itemToneClass(appointment)} wv-status-${escapeHtml(appointment.status)}${doneClass(appointment)}" data-week-event="${escapeHtml(appointment.id)}" aria-label="${escapeHtml(fullLabel)}"><span class="wv-event-icon" aria-hidden="true">${kindIcon}</span><span class="wv-agenda-time">${time}</span><span class="wv-agenda-copy"><strong>${escapeHtml(name)}</strong><span>${escapeHtml(kind)}${item ? ` · ${escapeHtml(item)}` : ''}</span></span></button></li>`;
         })
         .join('');

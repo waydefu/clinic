@@ -31,10 +31,12 @@ import {
 } from './modules/api-client.js';
 import { upsertPatient } from './modules/patient-registry.js';
 import { runPendingAction } from './modules/async-action.js';
+import { icon } from './modules/icons.js';
 import { confirmDialog, confirmWithReason } from './modules/confirm-dialog.js';
 import {
   DELETE_APPOINTMENT_REASONS,
   PERMISSIONS,
+  WEEKDAY_LABELS,
   WORKBENCH_PROCEDURES
 } from './modules/constants.js';
 import { hasPermission } from './modules/permissions.js';
@@ -71,6 +73,9 @@ import {
 const elements = Object.fromEntries(
   [...document.querySelectorAll('[id]')].map((element) => [element.id, element])
 );
+// index.html 裡的圖示位置（data-icon）在這裡補上 SVG；不把線稿寫進 HTML，守文件預算。
+for (const el of document.querySelectorAll('[data-icon]'))
+  el.innerHTML = icon(el.dataset.icon);
 const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
 // D-007 延後：有後端的線上模式不提供個管指派（STAFF-CASE-DEFERRED-2026-11-28）。
 if (isOnline) {
@@ -166,7 +171,7 @@ async function activateBusinessView() {
     })
   });
   if (!sessionStorage.getItem('calPilotCsrf'))
-    availability.textContent = '此功能只在 C1 伺服器模式可用';
+    availability.textContent = '商務與驗收需連線診所測試伺服器才能使用。';
 }
 
 window.addEventListener('hashchange', () => {
@@ -176,6 +181,9 @@ window.addEventListener('hashchange', () => {
   }
   businessViewGeneration += 1;
   activeBusinessViewGeneration = 0;
+  // 載入到一半就切走時，不能把「正在載入」留在畫面上（F-1201-15）。
+  if (elements['business-availability'])
+    elements['business-availability'].textContent = '';
   disposeBusinessView();
   disposeBusinessView = () => {};
 });
@@ -816,12 +824,25 @@ function applyVisitTiming() {
     '[data-appointment-action="arrive"], [data-appointment-action="no_show"]'
   )) {
     const action = button.dataset.appointmentAction;
+    const hintId = `visit-hint-${button.dataset.appointmentId}-${action}`;
+    const hint = document.getElementById(hintId);
     if (isVisitDue(action, button.dataset.appointmentId)) {
       button.removeAttribute('aria-disabled');
       button.removeAttribute('title');
+      button.removeAttribute('aria-describedby');
+      hint?.remove();
     } else {
       button.setAttribute('aria-disabled', 'true');
       button.title = VISIT_NOT_DUE[action];
+      // 手機沒有滑鼠停留的提示，原因要直接寫在按鈕旁（P3）。
+      if (hint === null) {
+        const note = document.createElement('span');
+        note.className = 'visit-not-due-hint';
+        note.id = hintId;
+        note.textContent = VISIT_NOT_DUE[action];
+        button.after(note);
+      }
+      button.setAttribute('aria-describedby', hintId);
     }
   }
   renderBatchBar();
@@ -1141,9 +1162,21 @@ function render() {
     elements['outbox-jobs'].innerHTML = assertRenderable(renderOutbox(state));
   }
   syncBell();
+  maybeShowDailyNotice();
   // 某些 render helper 會依資料狀態更新 hidden；最後重新套用工作區可見性，
   // 確保首頁專用的主視覺／公告不會在建立預約等重新渲染後跑到其他工作區。
   applyWorkspacePanel();
+}
+
+// F-W12-06：每個台北日第一次登入時顯示一次「今日提醒」。模組在需要時才載入，
+// 每次載入頁面只判斷一次（不佔工作臺的初始傳輸量）。
+let dailyNoticeChecked = false;
+function maybeShowDailyNotice() {
+  if (dailyNoticeChecked || state?.session?.account?.id === undefined) return;
+  dailyNoticeChecked = true;
+  void import('./modules/daily-notice.js').then((module) =>
+    module.showDailyNotice(state)
+  );
 }
 
 // 導覽鈴鐺：有「取消待確認」或「已過時未處理」時亮紅點，提醒櫃台別忽略。
@@ -2377,8 +2410,13 @@ elements['draft-schedule'].addEventListener('click', async (event) => {
   const weekly = event.target.closest('[data-remove-weekly]');
   const exception = event.target.closest('[data-remove-exception]');
   if (weekly === null && exception === null) return;
+  // 確認句寫出要刪的是哪一天（P3），不是籠統的「此設定」。
+  const removalTarget =
+    weekly === null
+      ? ` ${exception.dataset.removeException} 的日期例外`
+      : `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]}的這個時段`;
   if (
-    !(await confirmDialog('確定從營業時間草稿刪除此設定？', {
+    !(await confirmDialog(`確定從營業時間草稿刪除${removalTarget}？`, {
       danger: true,
       confirmLabel: '刪除'
     }))

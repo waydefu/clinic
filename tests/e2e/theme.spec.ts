@@ -4,7 +4,11 @@ import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 
-import { createBooking, login } from './support/workbench.js';
+import {
+  createBooking,
+  login,
+  suppressDailyNotice
+} from './support/workbench.js';
 
 // 三個主題必須真的覆蓋整個頁面。
 //
@@ -591,6 +595,7 @@ const calendarBookingRole = ROLES.map((role) => {
   )[0]?.role;
 
 async function mockCalendarPilot(page: Page) {
+  await suppressDailyNotice(page);
   await page.addInitScript((role) => {
     sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
     sessionStorage.setItem('calPilotRole', role as string);
