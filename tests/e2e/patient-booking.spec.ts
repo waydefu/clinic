@@ -152,11 +152,11 @@ test.describe('患者線上預約', () => {
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
-    // 步驟換場的自動捲動（可能是平滑捲動）停下來後再量可見卡片的上緣。
-    await waitForScrollIdle(page);
+    // 量卡片在文件中的位置（頁首收起後它就是最上面的內容），不量捲動停在哪：
+    // WebKit 換步驟的平滑捲動在自動化下會停在半路，main 上也一樣，與這個間距無關。
     const top = await page
       .locator('[data-booking-step="2"]')
-      .evaluate((el) => el.getBoundingClientRect().top);
+      .evaluate((el) => el.getBoundingClientRect().top + window.scrollY);
     expect(top).toBeGreaterThanOrEqual(8);
     await page.locator('[data-patient-slot]').first().click();
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
