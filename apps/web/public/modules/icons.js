@@ -10,6 +10,11 @@ const paths = {
   alert: '<path d="M12 6v7M12 18h.01"/>',
   arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
+  chevronUp: '<path d="m6 15 6-6 6 6"/>',
+  chevronLeft: '<path d="m15 6-6 6 6 6"/>',
+  chevronRight: '<path d="m9 6 6 6-6 6"/>',
+  pencil: '<path d="M4 20l1-4L16 5l3 3L8 19zM14 7l3 3"/>',
+  circle: '<circle cx="12" cy="12" r="8"/>',
   dots: '<path d="M12 5h.01M12 12h.01M12 19h.01"/>',
   calendar:
     '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',

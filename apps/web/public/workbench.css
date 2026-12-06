@@ -395,12 +395,6 @@ html.synthetic-workbench-ready .cp-boot-status {
 .compact-hero details > summary::-webkit-details-marker {
   display: none;
 }
-.compact-hero details > summary::after {
-  content: '▾';
-}
-.compact-hero details[open] > summary::after {
-  content: '▴';
-}
 .compact-hero details > summary:focus-visible {
   outline: 3px solid var(--on-inverse);
   outline-offset: 3px;
@@ -1522,7 +1516,7 @@ select {
   color: var(--ink);
 }
 .sort-arrow {
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   line-height: 1;
 }
 /* 列的滑鼠停留回饋對所有資料表通用。展開式表單那一列（.appointment-forms）
@@ -2803,6 +2797,17 @@ select {
   border-radius: var(--radius-lg);
   margin-top: var(--space-lg);
 }
+/* 匯出卡的「檔案驗證碼」收合列：與其他收合列同樣至少 44px、鍵盤聚焦有框。 */
+.export-verify > summary {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  min-height: var(--control-height-md);
+}
+.export-verify > summary:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
 #communications-section > details > summary {
   cursor: pointer;
   font-weight: var(--weight-bold);
@@ -3034,6 +3039,11 @@ select {
 .slot-chip-mark,
 .tasks-clear-icon,
 .workflow-summary-chevron,
+.sort-arrow,
+.empty-state-icon,
+.appointment-note-button > span,
+#notification-close,
+.week-view-heading button > [data-icon],
 .topbar-tools > summary > [data-icon] {
   display: inline-grid;
   place-items: center;

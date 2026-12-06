@@ -170,7 +170,7 @@
                   type="button"
                   aria-label="關閉通知"
                 >
-                  ×
+                  <span data-icon="x" aria-hidden="true"></span>
                 </button>
               </div>
               <p id="notification-summary">目前沒有待確認的取消請求。</p>
@@ -289,7 +289,13 @@
             <p id="workspace-title">預約營運工作臺</p>
             <!-- 2026-11-16：流程句與測試環境清單收進摺疊區，主視覺縮矮、摘要卡進首屏。 -->
             <details>
-              <summary>工作說明與測試環境</summary>
+              <summary>
+                工作說明與測試環境<span
+                  class="workflow-summary-chevron"
+                  data-icon="chevronDown"
+                  aria-hidden="true"
+                ></span>
+              </summary>
               <p>
                 依照「今日待辦 → 預約與回診 → 營業時間 → 個管 →
                 系統治理」完成診所日常工作。
@@ -581,7 +587,7 @@
                   type="button"
                   aria-label="上一週"
                 >
-                  ‹
+                  <span data-icon="chevronLeft" aria-hidden="true"></span>
                 </button>
                 <button
                   id="week-today"
@@ -596,7 +602,7 @@
                   type="button"
                   aria-label="下一週"
                 >
-                  ›
+                  <span data-icon="chevronRight" aria-hidden="true"></span>
                 </button>
                 <span id="week-range" class="week-range"></span>
               </div>

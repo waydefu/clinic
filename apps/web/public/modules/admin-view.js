@@ -15,7 +15,7 @@ import { renderTagOptions } from './tag-picker.js';
 import { isUpcomingSlot } from './schedule-engine.js';
 import { taipeiDate, taipeiIso, taipeiTodayDate } from './taipei-time.js';
 import {
-  emptyState,
+  emptyState as renderEmptyState,
   escapeHtml,
   formatDateTime,
   formatFullDate,
@@ -27,6 +27,10 @@ import {
   activeOperationalTasks,
   isWorkbenchCapabilityEnabled
 } from './workbench-scope-policy.js';
+
+// 工作臺的空狀態用線稿圓圈（患者頁沿用文字圓圈，見 ui-format.js）。
+const emptyState = (title, description) =>
+  renderEmptyState(title, description, icon('circle'));
 
 // 處置清單放這裡而不在 constants.js：constants.js 在患者頁的靜態載入鏈上。
 // 櫃台對一筆預約可執行的處置。帶 permission 的項目只對具備該權限的帳號顯示。
@@ -817,7 +821,7 @@ export function renderAppointments(
       // 選單外面直接可按；已取消／未到的預約不再開放修改。
       const editable = notesEditable(appointment);
       const notesControl = editable
-        ? `<button class="text-button appointment-note-button" type="button" data-notes-toggle="${escapeHtml(appointment.id)}" aria-expanded="false"><span aria-hidden="true">&#9998;</span>修改備註</button>`
+        ? `<button class="text-button appointment-note-button" type="button" data-notes-toggle="${escapeHtml(appointment.id)}" aria-expanded="false"><span aria-hidden="true">${icon('pencil')}</span>修改備註</button>`
         : '';
       const primary = primaryAction(appointment, decided, canManageFollowUp);
       const notesForm = editable
@@ -855,7 +859,7 @@ export function renderAppointments(
     const active = sort.column === sortKey;
     const ariaSort = active ? ` aria-sort="${sort.direction}"` : '';
     const arrow = active
-      ? `<span class="sort-arrow" aria-hidden="true">${sort.direction === 'ascending' ? '&#9650;' : '&#9660;'}</span>`
+      ? `<span class="sort-arrow" aria-hidden="true">${icon(sort.direction === 'ascending' ? 'chevronUp' : 'chevronDown')}</span>`
       : '';
     return `<th scope="col" role="columnheader"${ariaSort}><button class="sort-button" type="button" data-sort-column="${escapeHtml(sortKey)}">${label}${arrow}</button></th>`;
   }).join('');
