@@ -7,10 +7,13 @@ import {
   planTokenReview
 } from '../../../scripts/check-design-tokens.mjs';
 import {
+  candidateSubject,
   compareRows,
   displayTime,
+  patientLabel,
   rangeParts,
   slotDays,
+  sourceLabel,
   syncMetrics,
   whenChunks
 } from './calendar-pilot-review.js';
@@ -139,6 +142,78 @@ describe('calendar review per-field comparison', () => {
         endsAt: null
       })[0]?.google
     ).toBe('時間無法判讀');
+  });
+
+  it('never says the clinic has no record for a linked clinic appointment (F-W12-02)', () => {
+    for (const kind of ['update_appointment', 'cancel_appointment'])
+      expect(
+        compareRows({ ...base, kind, appointmentId: 'apt_opaque_001' })[0]
+          ?.clinic
+      ).toBe('診所預約時間無法讀取');
+    expect(
+      compareRows({ ...base, kind: 'conflict', appointmentId: 'apt_1' })[0]
+        ?.clinic
+    ).toBe('診所預約時間無法讀取');
+    // Only a new event, or an unmatched one without a link, has no clinic side.
+    for (const kind of ['create_appointment', 'create_block', 'unmatched'])
+      expect(
+        compareRows({ ...base, kind, appointmentId: null })[0]?.clinic
+      ).toBe('診所沒有這筆');
+  });
+});
+
+describe('calendar review candidate subject (F-W12-02)', () => {
+  it('names the patient of a linked clinic appointment', () => {
+    expect(
+      candidateSubject({
+        displayLabel: '診所預約',
+        appointmentPatientName: '合成患者甲'
+      })
+    ).toEqual({
+      title: '合成患者甲',
+      who: '「合成患者甲」',
+      booking: '「合成患者甲」的預約'
+    });
+  });
+
+  it('never quotes the generic clinic label as if it were a name', () => {
+    const subject = candidateSubject({ displayLabel: '診所預約' });
+    expect(subject).toEqual({
+      title: '這筆預約',
+      who: '這筆預約',
+      booking: '這筆預約'
+    });
+    expect(Object.values(subject).join()).not.toContain('「診所預約」');
+  });
+
+  it('keeps a test calendar title as it is', () => {
+    expect(candidateSubject({ displayLabel: 'A17 初診 止鼾' })).toEqual({
+      title: 'A17 初診 止鼾',
+      who: '「A17 初診 止鼾」',
+      booking: '「A17 初診 止鼾」的預約'
+    });
+  });
+});
+
+describe('calendar review plain labels (F-1201-14)', () => {
+  it('writes a test patient code as a plain Chinese label', () => {
+    expect(patientLabel('A01')).toBe('測試患者 1');
+    expect(patientLabel('A17')).toBe('測試患者 17');
+    expect(patientLabel('')).toBe('測試患者');
+  });
+
+  it('replaces an English calendar source name and keeps a Chinese one', () => {
+    const english = { displayName: 'C1 synthetic Calendar' };
+    expect(sourceLabel({ ...english, active: true })).toBe('診所測試日曆');
+    expect(sourceLabel({ ...english, active: false, previous: true })).toBe(
+      '上一個測試日曆'
+    );
+    expect(sourceLabel({ ...english, active: false, previous: false })).toBe(
+      '備用測試日曆'
+    );
+    expect(sourceLabel({ displayName: 'CAL-PILOT 假來源', active: true })).toBe(
+      'CAL-PILOT 假來源'
+    );
   });
 });
 

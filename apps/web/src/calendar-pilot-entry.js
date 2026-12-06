@@ -43,11 +43,14 @@ import {
   lockButton
 } from './calendar-pilot-actions.js';
 import {
+  candidateSubject,
   compareRows,
   displayTime,
   fillSlotPicker,
+  patientLabel,
   rangeParts,
   renderComparison,
+  sourceLabel,
   syncMetrics,
   timeParts,
   whenSpans
@@ -362,6 +365,8 @@ function promptTotp({ enrollmentKey } = {}) {
       </div>`);
     activateFormPlaceholders(region);
     const form = region.querySelector('[data-otp-form]');
+    // 負責人要求（F-W12-07）：進到驗證碼這一步就能直接輸入。
+    region.querySelector('[name="code"]')?.focus();
     const onSubmit = (event) => {
       event.preventDefault();
       const code = normalizeTotpCode(
@@ -519,11 +524,14 @@ function bootStatusView(message) {
 }
 
 function loginView() {
+  // 同一張登入卡也用在工作臺：只有日曆審核的入口（?calendarPilot=1）才寫日曆。
+  const calendarReview =
+    new URLSearchParams(location.search).get('calendarPilot') === '1';
   root.innerHTML = assertRenderable(`
     <main class="cp-login" aria-labelledby="cp-login-heading">
       <section class="cp-login-card">
         <img src="/assets/brand-mark.webp" alt="" width="57" height="80" />
-        <h1 id="cp-login-heading">日曆審核登入</h1>
+        <h1 id="cp-login-heading">${calendarReview ? '日曆審核登入' : '員工登入'}</h1>
         <p>日曆同步測試，只使用測試資料。只有已核准的 Google 帳號可以登入，登入時需要手機驗證器的驗證碼。</p>
         <p class="cp-alert">禁止輸入姓名、電話、病歷或任何正式日曆資料。</p>
         <button class="cp-button cp-button-primary" data-google-login type="button">使用 Google 帳號登入</button>
@@ -623,7 +631,7 @@ function sourceItem(source) {
   item.innerHTML = assertRenderable(
     `<div class="cp-row"><div><strong></strong><p class="cp-subtle"></p></div><div class="cp-actions"></div></div>`
   );
-  item.querySelector('strong').textContent = source.displayName;
+  item.querySelector('strong').textContent = sourceLabel(source);
   item.querySelector('p').textContent = source.active
     ? '目前使用中的來源'
     : source.previous
@@ -757,7 +765,8 @@ function decision(action, label, done, detail) {
 
 /** 依候選種類寫出每顆按鈕的後果、處理中文字、完成訊息與確認內容。 */
 function candidateDecisions(candidate) {
-  const name = `「${candidate.displayLabel}」`;
+  const subject = candidateSubject(candidate);
+  const name = subject.who;
   const google =
     candidate.startsAt === null ? '' : ` ${displayTime(candidate.startsAt)}`;
   const clinic =
@@ -770,7 +779,7 @@ function candidateDecisions(candidate) {
         'reject',
         '保留診所預約',
         '已保留診所預約，Google 日曆會重新建立這筆事件。',
-        `${name}的預約維持不變；Google 日曆會重新建立被刪除的事件。`
+        `${subject.booking}維持不變；Google 日曆會重新建立被刪除的事件。`
       )
     : decision(
         'reject',
@@ -835,7 +844,7 @@ function candidateDecisions(candidate) {
         'accept',
         '確認取消診所預約',
         '診所預約已取消。',
-        `${name}${clinic}的預約會被取消，時段會釋出。`
+        `${subject.booking}${clinic}會被取消，時段會釋出。`
       ),
       keepClinic
     ];
@@ -861,7 +870,8 @@ function candidateItem(candidate, correctionContext) {
   item.innerHTML = assertRenderable(
     `<div class="cp-row"><div><strong></strong><p class="cp-subtle"></p><dl class="cp-diff" data-candidate-diff></dl><ul class="cp-validation" data-validation-errors></ul></div><div class="cp-actions"></div></div>`
   );
-  item.querySelector('strong').textContent = candidate.displayLabel;
+  const title = candidateSubject(candidate).title;
+  item.querySelector('strong').textContent = title;
   // 時間只在下面的逐欄比對出現（標明來源）；這一行只寫類型與偵測時間。
   const kindLabel = CANDIDATE_KIND_LABELS[candidate.kind] ?? '待審變更';
   const changed =
@@ -871,7 +881,7 @@ function candidateItem(candidate, correctionContext) {
   item
     .querySelector('p')
     .append(
-      [kindLabel === candidate.displayLabel ? '' : kindLabel, changed, '偵測 ']
+      [kindLabel === title ? '' : kindLabel, changed, '偵測 ']
         .filter(Boolean)
         .join('・'),
       ...whenSpans(timeParts(candidate.createdAt))
@@ -1101,7 +1111,7 @@ function openCorrectionDrawer(candidate, context, opener) {
   for (const patient of context.patients) {
     const option = document.createElement('option');
     option.value = patient.patientCode;
-    option.textContent = patient.patientCode;
+    option.textContent = patientLabel(patient.patientCode);
     patientSelect.append(option);
   }
   const booking = form.querySelector('[name="bookingKind"]');
@@ -1298,7 +1308,7 @@ function appointmentItem(appointment, context) {
     `<div class="cp-row"><div><strong></strong><p class="cp-subtle"></p></div><div class="cp-actions"></div></div>`
   );
   item.querySelector('strong').textContent =
-    `${appointment.patientCode}・${appointment.bookingKind === 'initial' ? '初診' : '回診'}・${appointment.serviceId === 'service_snoring' ? '止鼾' : '醫美'}`;
+    `${patientLabel(appointment.patientCode)}・${appointment.bookingKind === 'initial' ? '初診' : '回診'}・${appointment.serviceId === 'service_snoring' ? '止鼾' : '醫美'}`;
   item
     .querySelector('p')
     .append(
@@ -1433,7 +1443,7 @@ function applicationShell(isPatient) {
       <a class="skip-link" href="#cp-main">跳至主要內容</a>
       <header class="cp-topbar">
         <div class="cp-brand"><img src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆同步測試</span></div></div>
-        <div class="cp-actions"><span class="cp-badge">測試資料</span><button class="cp-button" data-logout>登出</button></div>
+        <div class="cp-actions"><span class="cp-badge">測試資料</span>${isPatient ? '' : '<a class="cp-button" href="/staff" data-back-to-workbench>返回工作臺</a>'}<button class="cp-button" data-logout>登出</button></div>
       </header>
       <main class="cp-grid" id="cp-main">
         <section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(isPatient)}</h1>${isPatient ? '<p>Google 與網頁共用同一份可用時段；外部變更必須審核後才會占用。</p>' : ''}</div><p class="cp-alert">不得輸入真實資料</p></div><details class="cp-sync" data-sync-details><summary data-sync-summary></summary><div class="cp-status" data-status-grid></div></details>${isPatient ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>
@@ -1596,7 +1606,7 @@ async function renderApplication() {
   for (const patient of patients) {
     const option = document.createElement('option');
     option.value = patient.patientCode;
-    option.textContent = patient.patientCode;
+    option.textContent = patientLabel(patient.patientCode);
     patientSelect.append(option);
   }
   const appointmentForm = shell.querySelector('[data-appointment-form]');

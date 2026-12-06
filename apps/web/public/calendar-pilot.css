@@ -193,6 +193,10 @@
   word-break: keep-all;
   overflow-wrap: anywhere;
 }
+/* 「返回工作臺」是連結，外觀與按鈕相同。 */
+a.cp-button {
+  text-decoration: none;
+}
 .cp-button:not(:disabled):hover {
   border-color: var(--forest);
 }

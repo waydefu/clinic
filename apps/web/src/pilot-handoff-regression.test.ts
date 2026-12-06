@@ -51,10 +51,12 @@ afterEach(() => {
 describe('pilot handoff regressions', () => {
   it('restores the OTP region after a cached calendar render fails', async () => {
     const otpForm = { addEventListener: vi.fn() };
+    const codeInput = { focus: vi.fn() };
     const otpRegion = {
       hidden: true,
       innerHTML: '',
-      querySelector: () => otpForm,
+      querySelector: (selector: string) =>
+        selector === '[name="code"]' ? codeInput : otpForm,
       querySelectorAll: () => []
     };
     const root = {
@@ -114,6 +116,8 @@ describe('pilot handoff regressions', () => {
     );
     expect(promptFailure).not.toHaveBeenCalled();
     expect(otpRegion.hidden).toBe(false);
+    // F-W12-07: the code step puts the cursor in the code field.
+    expect(codeInput.focus).toHaveBeenCalledOnce();
     expect(otpForm.addEventListener).toHaveBeenCalledWith(
       'submit',
       expect.any(Function),
