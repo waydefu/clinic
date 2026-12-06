@@ -3117,3 +3117,30 @@ test.describe('W12 workbench fixes', () => {
     for (const offset of offsets) expect(offset).toBeLessThanOrEqual(1);
   });
 });
+
+// F-1201-14 盲測：「時間以台北時間為準」要橫跨營業時間卡片的兩欄。只占一格時，
+// 每週時段表被擠進半欄，1280 寬的時段「12:00–20:00」被拆成四行。
+test('營業時間的台北時間說明橫跨兩欄，桌機每週時段一行放得下', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page, 'admin');
+  await page.goto('/staff#schedule-section');
+  const display = page.locator('.schedule-display').first();
+  await expect(display).toBeVisible();
+  const note = display.locator('> .section-description');
+  await expect(note).toHaveText('時間以台北時間為準');
+  const [noteBox, displayBox] = await Promise.all([
+    note.boundingBox(),
+    display.boundingBox()
+  ]);
+  expect(noteBox!.width).toBeGreaterThan(displayBox!.width * 0.8);
+  const time = display.locator('td', { hasText: '–' }).first();
+  await expect(time).toBeVisible();
+  const lines = await time.evaluate((cell) => {
+    const range = document.createRange();
+    range.selectNodeContents(cell);
+    return new Set([...range.getClientRects()].map((rect) => rect.top)).size;
+  });
+  expect(lines).toBe(1);
+});

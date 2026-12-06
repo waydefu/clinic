@@ -746,6 +746,12 @@ html.synthetic-workbench-ready .cp-boot-status {
   max-width: 34rem;
   text-align: right;
 }
+/* 營業時間的「時間以台北時間為準」橫跨兩欄，和它取代的 TIME ZONE 那行一樣；
+   占一格的話每週時段表被擠進半欄，桌機時段拆成四行（F-1201-14 盲測）。 */
+.schedule-display > .section-description {
+  grid-column: 1 / -1;
+  margin-bottom: 0;
+}
 .shortcut-hint {
   color: var(--ink-muted);
   display: block;
