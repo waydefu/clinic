@@ -113,8 +113,8 @@ export function compareRows(candidate) {
   )
     rows.push({
       field: '內容',
-      clinic: candidate.before.displayLabel,
-      google: candidate.displayLabel,
+      clinic: readableLabel(candidate.before.displayLabel),
+      google: readableLabel(candidate.displayLabel),
       same: false
     });
   return rows;
@@ -123,7 +123,7 @@ export function compareRows(candidate) {
 /**
  * 卡片標題與確認文字裡的「哪一筆」。連到診所預約時寫患者姓名；沒有姓名時，
  * 通用的「診所預約」改寫「這筆預約」，不會出現「「診所預約」的預約」。
- * 測試日曆自己的標題（例如「A17 初診 止鼾」）照原樣。
+ * 測試日曆自己的標題照原樣，只把開頭的代碼換掉（「測試患者 17 初診 止鼾」）。
  */
 export function candidateSubject(candidate) {
   const name = candidate.appointmentPatientName;
@@ -131,7 +131,7 @@ export function candidateSubject(candidate) {
     return { title: name, who: `「${name}」`, booking: `「${name}」的預約` };
   if (candidate.displayLabel === '診所預約')
     return { title: '這筆預約', who: '這筆預約', booking: '這筆預約' };
-  const label = candidate.displayLabel;
+  const label = readableLabel(candidate.displayLabel);
   return { title: label, who: `「${label}」`, booking: `「${label}」的預約` };
 }
 
@@ -143,6 +143,16 @@ export function patientLabel(patientCode) {
     : '測試患者';
 }
 
+/**
+ * 標題開頭的測試患者代碼（「A17，初診，止鼾」）換成「測試患者 17，初診，止鼾」。
+ * 只改顯示；存的資料與送出的值不變。
+ */
+export function readableLabel(label) {
+  return String(label).replace(/^A(?:0[1-9]|[12]\d|30)(?=，| |$)/, (code) =>
+    patientLabel(code)
+  );
+}
+
 /** 日曆來源名稱是設定時寫入的英文時，改用中文說明（不改存的資料）。 */
 export function sourceLabel(source) {
   if (/[\u4e00-\u9fff]/.test(String(source.displayName ?? '')))
@@ -152,6 +162,17 @@ export function sourceLabel(source) {
     : source.previous
       ? '上一個測試日曆'
       : '備用測試日曆';
+}
+
+/** 整份清單的來源名稱：同名的依清單順序加序號（「備用測試日曆 1」），切換時分得出來。 */
+export function sourceLabels(sources) {
+  const labels = sources.map(sourceLabel);
+  const seen = new Map();
+  return labels.map((label) => {
+    if (labels.filter((item) => item === label).length < 2) return label;
+    seen.set(label, (seen.get(label) ?? 0) + 1);
+    return `${label} ${seen.get(label)}`;
+  });
 }
 
 function textNode(tag, className, text) {

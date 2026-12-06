@@ -49,8 +49,9 @@ import {
   fillSlotPicker,
   patientLabel,
   rangeParts,
+  readableLabel,
   renderComparison,
-  sourceLabel,
+  sourceLabels,
   syncMetrics,
   timeParts,
   whenSpans
@@ -625,13 +626,13 @@ function showLogoutLocked(
   });
 }
 
-function sourceItem(source) {
+function sourceItem(source, label) {
   const item = document.createElement('li');
   item.className = 'cp-list-item';
   item.innerHTML = assertRenderable(
     `<div class="cp-row"><div><strong></strong><p class="cp-subtle"></p></div><div class="cp-actions"></div></div>`
   );
-  item.querySelector('strong').textContent = sourceLabel(source);
+  item.querySelector('strong').textContent = label;
   item.querySelector('p').textContent = source.active
     ? '目前使用中的來源'
     : source.previous
@@ -1408,7 +1409,7 @@ function availabilityItem(block) {
   item.className = 'cp-list-item cp-event';
   item.dataset.kind = block.kind;
   const strong = document.createElement('strong');
-  strong.textContent = block.displayLabel;
+  strong.textContent = readableLabel(block.displayLabel);
   const time = document.createElement('p');
   time.className = 'cp-subtle';
   const kind =
@@ -1543,7 +1544,10 @@ async function renderApplication() {
   }
   if (!isPatient) {
     const sourceList = shell.querySelector('[data-sources]');
-    for (const source of sources) sourceList.append(sourceItem(source));
+    const labels = sourceLabels(sources);
+    sources.forEach((source, index) =>
+      sourceList.append(sourceItem(source, labels[index]))
+    );
     if (sources.length === 0)
       empty(sourceList, '還沒有設定日曆來源，請通知管理者。');
     const candidateList = shell.querySelector('[data-candidates]');

@@ -534,9 +534,7 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
       [
         candidate('cand_open', 'cancel_appointment', 'appointment_open', {
           appointmentStatusAtDetection: 'confirmed',
-          appointmentStartsAtAtDetection: '2030-01-01T02:00:00.000Z',
-          // A stored copy is never forwarded; only the live patient counts.
-          appointmentPatientName: '舊的姓名'
+          appointmentStartsAtAtDetection: '2030-01-01T02:00:00.000Z'
         }),
         candidate('cand_done', 'cancel_appointment', 'appointment_done', {
           appointmentStatusAtDetection: 'confirmed',
@@ -592,8 +590,7 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
         'domestic',
         'patient_opaque',
         '合成備註',
-        'service_snoring',
-        '舊的姓名'
+        'service_snoring'
       ])
         expect(text).not.toContain(leaked);
       expect(item).not.toHaveProperty('appointmentStartsAtAtDetection');
@@ -632,5 +629,30 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     expect(archived).not.toHaveProperty('appointmentPatientName');
     expect(block).toMatchObject({ before: null });
     expect(block).not.toHaveProperty('appointmentPatientName');
+  });
+
+  it('refuses a stored candidate that carries the read-time patient name', async () => {
+    const { repository } = linkedStore(
+      [
+        candidate('cand_stored', 'cancel_appointment', 'appointment_open', {
+          appointmentPatientName: '舊的姓名'
+        })
+      ],
+      {}
+    );
+    await expect(repository.listCandidates()).rejects.toThrow(
+      'Unreadable CAL-PILOT record.'
+    );
+  });
+
+  it('still lists the candidates when the enrichment reads are rejected', async () => {
+    const { repository, getAll } = linkedStore(
+      [candidate('cand_linked', 'update_appointment', 'appointment_open')],
+      {}
+    );
+    getAll.mockRejectedValue(new Error('synthetic unavailable'));
+    const [linked] = await repository.listCandidates();
+    expect(linked).toMatchObject({ candidateId: 'cand_linked', before: null });
+    expect(linked).not.toHaveProperty('appointmentPatientName');
   });
 });

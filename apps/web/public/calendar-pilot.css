@@ -633,8 +633,10 @@ a.cp-button {
   }
 }
 @media (max-width: 30rem) {
-  /* 頂列只留標誌與登出；「不得輸入真實資料」仍在標題卡。 */
-  .cp-topbar .cp-badge {
+  /* 頂列只留標誌圖、「返回工作臺」與登出，320 寬也維持一列；
+   * 「不得輸入真實資料」仍在標題卡。 */
+  .cp-topbar .cp-badge,
+  .cp-brand strong {
     display: none;
   }
 }

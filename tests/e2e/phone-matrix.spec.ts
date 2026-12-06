@@ -720,23 +720,28 @@ function calendarSurface(review: Review): Surface {
       {
         id: 'diff',
         enter: async (page) => {
-          await reviewCard(page, 'A17 初診 止鼾').scrollIntoViewIfNeeded();
+          await reviewCard(
+            page,
+            '測試患者 17 初診 止鼾'
+          ).scrollIntoViewIfNeeded();
         },
         anchor: (page) =>
-          reviewCard(page, 'A17 初診 止鼾').locator('[data-candidate-diff]')
+          reviewCard(page, '測試患者 17 初診 止鼾').locator(
+            '[data-candidate-diff]'
+          )
       },
       {
         id: 'decision-buttons',
         enter: async () => {},
         anchor: (page) =>
-          reviewCard(page, 'A17 初診 止鼾').getByRole('button', {
+          reviewCard(page, '測試患者 17 初診 止鼾').getByRole('button', {
             name: '保留診所的時間'
           })
       },
       {
         id: 'decision-confirm',
         enter: async (page) => {
-          await reviewCard(page, 'A17 初診 止鼾')
+          await reviewCard(page, '測試患者 17 初診 止鼾')
             .getByRole('button', { name: '保留診所的時間' })
             .click();
         },

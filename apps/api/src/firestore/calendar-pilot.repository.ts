@@ -46,6 +46,7 @@ import {
 } from '@beauessence/domain';
 import type {
   DocumentData,
+  DocumentReference,
   DocumentSnapshot,
   Firestore,
   Transaction
@@ -281,14 +282,19 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         )
       )
     ];
-    const appointmentDocuments =
-      linkedAppointmentIds.length === 0
+    // Enrichment reads are best-effort: a rejected read leaves the candidate
+    // without a clinic time or name instead of failing the whole list.
+    const readAll = async (
+      references: DocumentReference[]
+    ): Promise<DocumentSnapshot[]> =>
+      references.length === 0
         ? []
-        : await this.db.getAll(
-            ...linkedAppointmentIds.map((appointmentId) =>
-              this.db.collection('appointments').doc(appointmentId)
-            )
-          );
+        : this.db.getAll(...references).catch(() => []);
+    const appointmentDocuments = await readAll(
+      linkedAppointmentIds.map((appointmentId) =>
+        this.db.collection('appointments').doc(appointmentId)
+      )
+    );
     const linkedAppointments = new Map(
       appointmentDocuments.flatMap((document) => {
         const data = document.data() as Record<string, unknown> | undefined;
@@ -328,14 +334,11 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         )
       ])
     ];
-    const patientDocuments =
-      patientIds.length === 0
-        ? []
-        : await this.db.getAll(
-            ...patientIds.map((patientId) =>
-              this.db.collection('patients').doc(patientId)
-            )
-          );
+    const patientDocuments = await readAll(
+      patientIds.map((patientId) =>
+        this.db.collection('patients').doc(patientId)
+      )
+    );
     const activePatientNames = new Map(
       patientDocuments.flatMap((document) => {
         const data = document.data() as Record<string, unknown> | undefined;

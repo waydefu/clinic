@@ -12,8 +12,10 @@ import {
   displayTime,
   patientLabel,
   rangeParts,
+  readableLabel,
   slotDays,
   sourceLabel,
+  sourceLabels,
   syncMetrics,
   whenChunks
 } from './calendar-pilot-review.js';
@@ -92,8 +94,8 @@ describe('calendar review per-field comparison', () => {
     expect(rows[0]?.same).toBe(true);
     expect(rows[1]).toEqual({
       field: '內容',
-      clinic: 'A17 回診 止鼾',
-      google: 'A17 初診 止鼾',
+      clinic: '測試患者 17 回診 止鼾',
+      google: '測試患者 17 初診 止鼾',
       same: false
     });
   });
@@ -186,11 +188,11 @@ describe('calendar review candidate subject (F-W12-02)', () => {
     expect(Object.values(subject).join()).not.toContain('「診所預約」');
   });
 
-  it('keeps a test calendar title as it is', () => {
-    expect(candidateSubject({ displayLabel: 'A17 初診 止鼾' })).toEqual({
-      title: 'A17 初診 止鼾',
-      who: '「A17 初診 止鼾」',
-      booking: '「A17 初診 止鼾」的預約'
+  it('keeps a test calendar title, with the patient code written plainly', () => {
+    expect(candidateSubject({ displayLabel: 'A17，初診，止鼾' })).toEqual({
+      title: '測試患者 17，初診，止鼾',
+      who: '「測試患者 17，初診，止鼾」',
+      booking: '「測試患者 17，初診，止鼾」的預約'
     });
   });
 });
@@ -214,6 +216,25 @@ describe('calendar review plain labels (F-1201-14)', () => {
     expect(sourceLabel({ displayName: 'CAL-PILOT 假來源', active: true })).toBe(
       'CAL-PILOT 假來源'
     );
+  });
+
+  it('numbers sources that would otherwise read the same', () => {
+    expect(
+      sourceLabels([
+        { displayName: 'Primary', active: true, previous: false },
+        { displayName: 'Backup A', active: false, previous: false },
+        { displayName: 'Backup B', active: false, previous: false }
+      ])
+    ).toEqual(['診所測試日曆', '備用測試日曆 1', '備用測試日曆 2']);
+  });
+
+  it('writes a leading test patient code plainly, in titles only', () => {
+    expect(readableLabel('A01，合成預約')).toBe('測試患者 1，合成預約');
+    expect(readableLabel('A30 回診 醫美')).toBe('測試患者 30 回診 醫美');
+    expect(readableLabel('A17')).toBe('測試患者 17');
+    // Not a contract code, or not at the start: unchanged.
+    for (const label of ['A31，初診', 'A00，初診', 'A170 初診', '忙碌・A17'])
+      expect(readableLabel(label)).toBe(label);
   });
 });
 
