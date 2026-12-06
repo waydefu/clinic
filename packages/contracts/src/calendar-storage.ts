@@ -156,13 +156,7 @@ export const CalendarPilotCandidateRecordSchema =
     localRecordId: OpaqueIdentifierSchema.optional(),
     appointmentStatusAtDetection: nonEmpty.optional(),
     appointmentStartsAtAtDetection: UtcIsoTimestampSchema.optional()
-  })
-    .passthrough()
-    // The patient name is added at read time only; a stored copy is malformed.
-    .refine((record) => record.appointmentPatientName === undefined, {
-      message: 'Stored candidates never carry the appointment patient name.',
-      path: ['appointmentPatientName']
-    });
+  }).passthrough();
 
 // Sync reads partial legacy candidates before regenerating them.
 export const CalendarPilotCandidateSyncRecordSchema = z

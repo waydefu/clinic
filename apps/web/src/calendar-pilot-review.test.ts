@@ -165,17 +165,13 @@ describe('calendar review per-field comparison', () => {
 });
 
 describe('calendar review candidate subject (F-W12-02)', () => {
-  it('names the patient of a linked clinic appointment', () => {
+  it('does not show a patient name even if one is present on the candidate', () => {
     expect(
       candidateSubject({
         displayLabel: '診所預約',
         appointmentPatientName: '合成患者甲'
-      })
-    ).toEqual({
-      title: '合成患者甲',
-      who: '「合成患者甲」',
-      booking: '「合成患者甲」的預約'
-    });
+      }).title
+    ).toBe('這筆預約');
   });
 
   it('never quotes the generic clinic label as if it were a name', () => {

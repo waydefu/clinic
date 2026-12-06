@@ -522,14 +522,7 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     return { repository: new FirestoreCalendarPilotRepository(db), getAll };
   }
 
-  const patient = {
-    name: '合成患者甲',
-    phoneDigits: '0900000001',
-    birthMonthDay: '--05-20',
-    nationality: 'domestic'
-  };
-
-  it('adds the clinic time and patient name, and nothing else from the records', async () => {
+  it('adds only the clinic time from the linked appointment', async () => {
     const { repository, getAll } = linkedStore(
       [
         candidate('cand_open', 'cancel_appointment', 'appointment_open', {
@@ -554,15 +547,17 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
           startsAt: '2030-01-05T06:00:00.000Z',
           patientId: 'patient_opaque_002'
         },
-        'patients/patient_opaque_001': patient,
-        'patients/patient_opaque_002': { ...patient, name: '合成患者乙' }
+        'patients/patient_opaque_001': {
+          name: '合成患者甲',
+          phoneDigits: '0900000001',
+          birthMonthDay: '--05-20'
+        }
       }
     );
     const listed = await repository.listCandidates();
     expect(listed).toEqual([
       expect.objectContaining({
         candidateId: 'cand_open',
-        appointmentPatientName: '合成患者甲',
         // Open: the live clinic time, one slot long.
         before: {
           kind: 'appointment',
@@ -573,7 +568,6 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
       }),
       expect.objectContaining({
         candidateId: 'cand_done',
-        appointmentPatientName: '合成患者乙',
         // Not open any more: the time the clinic had at detection.
         before: expect.objectContaining({
           startsAt: '2030-01-03T03:00:00.000Z',
@@ -585,9 +579,9 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
       expect(CalendarChangeCandidateSchema.safeParse(item).success).toBe(true);
       const text = JSON.stringify(item);
       for (const leaked of [
+        '合成患者',
         '0900000001',
         '05-20',
-        'domestic',
         'patient_opaque',
         '合成備註',
         'service_snoring'
@@ -595,57 +589,43 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
         expect(text).not.toContain(leaked);
       expect(item).not.toHaveProperty('appointmentStartsAtAtDetection');
     }
-    // One batched read per collection, not one per candidate.
-    expect(getAll).toHaveBeenCalledTimes(2);
+    // One batched appointment read; no patient record is read for these cards.
+    expect(getAll).toHaveBeenCalledTimes(1);
+    expect(getAll.mock.calls[0]?.map((reference) => reference.path)).toEqual([
+      'appointments/appointment_open',
+      'appointments/appointment_done'
+    ]);
   });
 
-  it('leaves the clinic side unread when the appointment is missing, and skips archived patients', async () => {
-    const { repository } = linkedStore(
+  it('leaves the clinic side unread when the appointment is missing or not clinic-managed', async () => {
+    const { repository, getAll } = linkedStore(
       [
         candidate('cand_missing', 'update_appointment', 'appointment_gone', {
           appointmentStartsAtAtDetection: '2030-01-03T03:00:00.000Z'
         }),
-        candidate('cand_archived', 'cancel_appointment', 'appointment_kept'),
+        // A CAL-PILOT event links into calendar_pilot_appointments, not here.
+        candidate('cand_pilot', 'update_appointment', 'appointment_kept', {
+          displayLabel: '測試標題'
+        }),
         candidate('cand_block', 'create_block', null)
       ],
       {
         'appointments/appointment_kept': {
           status: 'confirmed',
-          startsAt: '2030-01-04T02:00:00.000Z',
-          patientId: 'patient_opaque_003'
-        },
-        'patients/patient_opaque_003': {
-          ...patient,
-          archivedAt: '2030-01-01T00:00:00.000Z'
+          startsAt: '2030-01-04T02:00:00.000Z'
         }
       }
     );
-    const [missing, archived, block] = await repository.listCandidates();
+    const [missing, pilot, block] = await repository.listCandidates();
     expect(missing).toMatchObject({ before: null });
-    expect(missing).not.toHaveProperty('appointmentPatientName');
-    expect(archived).toMatchObject({
-      before: { startsAt: '2030-01-04T02:00:00.000Z' }
-    });
-    expect(archived).not.toHaveProperty('appointmentPatientName');
+    expect(pilot).toMatchObject({ before: null });
     expect(block).toMatchObject({ before: null });
-    expect(block).not.toHaveProperty('appointmentPatientName');
-  });
-
-  it('refuses a stored candidate that carries the read-time patient name', async () => {
-    const { repository } = linkedStore(
-      [
-        candidate('cand_stored', 'cancel_appointment', 'appointment_open', {
-          appointmentPatientName: '舊的姓名'
-        })
-      ],
-      {}
-    );
-    await expect(repository.listCandidates()).rejects.toThrow(
-      'Unreadable CAL-PILOT record.'
+    expect(getAll.mock.calls.flat().map((reference) => reference.path)).toEqual(
+      ['appointments/appointment_gone']
     );
   });
 
-  it('still lists the candidates when the enrichment reads are rejected', async () => {
+  it('still lists the candidates when the appointment read is rejected', async () => {
     const { repository, getAll } = linkedStore(
       [candidate('cand_linked', 'update_appointment', 'appointment_open')],
       {}
@@ -653,6 +633,5 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     getAll.mockRejectedValue(new Error('synthetic unavailable'));
     const [linked] = await repository.listCandidates();
     expect(linked).toMatchObject({ candidateId: 'cand_linked', before: null });
-    expect(linked).not.toHaveProperty('appointmentPatientName');
   });
 });

@@ -1100,21 +1100,16 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await page.keyboard.press('Escape');
   });
 
-  test('clinic appointment cards name the patient and the clinic time, and the copy never repeats 「診所預約」 (F-W12-02)', async ({
+  test('clinic appointment cards show the clinic time, no patient name, and the copy never repeats 「診所預約」 (F-W12-02)', async ({
     page
   }) => {
-    const clinicCancel = (
-      candidateId: string,
-      name: string | undefined,
-      day: number
-    ) => ({
+    const clinicCancel = (candidateId: string, day: number) => ({
       ...REVIEW_BASE,
       candidateId,
       kind: 'cancel_appointment',
       status: 'pending',
       displayLabel: '診所預約',
       appointmentId: `apt_opaque_${candidateId}`,
-      ...(name === undefined ? {} : { appointmentPatientName: name }),
       startsAt: null,
       endsAt: null,
       before: { kind: 'appointment', displayLabel: '診所預約', ...slot(day, 2) }
@@ -1123,18 +1118,19 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       candidatesGet: async (_count, route) => {
         await route.fulfill({
           json: [
-            clinicCancel('cand_clinic_01', '合成患者甲', 18),
-            clinicCancel('cand_clinic_02', '合成患者乙', 19),
-            { ...clinicCancel('cand_clinic_03', undefined, 20), before: null }
+            clinicCancel('cand_clinic_01', 18),
+            clinicCancel('cand_clinic_02', 19),
+            { ...clinicCancel('cand_clinic_03', 20), before: null }
           ]
         });
         return true;
       }
     });
     await page.goto('/staff?calendarPilot=1');
-    // Two cancellations are told apart by patient and clinic time.
-    const first = card(page, '合成患者甲');
-    const second = card(page, '合成患者乙');
+    // Two cancellations are told apart by the clinic time.
+    const cards = card(page, '這筆預約');
+    await expect(cards).toHaveCount(3);
+    const [first, second, unread] = [cards.nth(0), cards.nth(1), cards.nth(2)];
     await expect(first.locator('.cp-diff dd').first()).toHaveText(
       '診所目前 9/18（週三）10:00–10:30'
     );
@@ -1142,7 +1138,6 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       '診所目前 9/19（週四）10:00–10:30'
     );
     // Linked but unreadable: never 「診所沒有這筆」.
-    const unread = card(page, '這筆預約');
     await expect(unread.locator('.cp-diff dd').first()).toHaveText(
       '診所目前 診所預約時間無法讀取'
     );
@@ -1158,9 +1153,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
 
     await first.getByRole('button', { name: '確認取消診所預約' }).click();
     let dialog = page.getByRole('dialog', { name: '確認取消診所預約？' });
-    await expect(dialog).toContainText(
-      '「合成患者甲」的預約 9/18（週三）10:00'
-    );
+    await expect(dialog).toContainText('這筆預約 9/18（週三）10:00');
     await expect(dialog).not.toContainText('「診所預約」');
     await page.keyboard.press('Escape');
 
