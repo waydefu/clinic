@@ -135,6 +135,57 @@ test.describe('患者線上預約', () => {
     await expect(footer).not.toContainText('週四');
   });
 
+  // F-W12-11：頁尾在 600px 品牌與聯絡同列。
+  test('600px 頁尾品牌與聯絡我們同一列', async ({ page }) => {
+    await page.setViewportSize({ width: 600, height: 900 });
+    const tops = await page
+      .locator('.booking-footer__grid > div')
+      .evaluateAll((els) =>
+        els.slice(0, 2).map((el) => el.getBoundingClientRect().top)
+      );
+    expect(tops[0]).toBe(tops[1]);
+  });
+
+  // F-W12-13／F-W12-14：手機第二步卡片不貼視窗頂；桌機窄欄的生日月日仍同列，600px 生日與國籍並排。
+  test('手機卡片與頂端有間距；生日月日、國籍版面隨寬度', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    const top = await page
+      .locator('[data-booking-step="2"]')
+      .evaluate((el) => el.getBoundingClientRect().top);
+    expect(top).toBeGreaterThanOrEqual(8);
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+    const rows = async () =>
+      page.evaluate(() => {
+        const top = (id: string) =>
+          document.getElementById(id)!.getBoundingClientRect().top;
+        return {
+          month: top('patient-birth-month'),
+          day: top('patient-birth-day'),
+          domestic: top('patient-nationality-domestic'),
+          foreign: top('patient-nationality-foreign'),
+          birth: document
+            .getElementById('patient-birth-month')!
+            .closest('fieldset')!
+            .getBoundingClientRect().top,
+          nationality: document
+            .getElementById('patient-nationality-domestic')!
+            .closest('fieldset')!
+            .getBoundingClientRect().top
+        };
+      });
+    await page.setViewportSize({ width: 1280, height: 900 });
+    let r = await rows();
+    expect(r.month).toBe(r.day);
+    expect(r.domestic).toBe(r.foreign);
+    await page.setViewportSize({ width: 600, height: 900 });
+    r = await rows();
+    expect(r.birth).toBe(r.nationality);
+  });
+
   // 2026-11-16：手機不放資訊卡，標題下要看得到求助電話；桌機有資訊卡就不重複。
   // 曾被 styles.css 手機版「標題帶最後一段隱藏」規則蓋掉，這裡守住。
   test('手機標題下看得到求助電話，桌機不重複', async ({ page }) => {
