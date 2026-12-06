@@ -20,6 +20,7 @@ import {
   SyntheticAppointmentCommandResponseSchema,
   SyntheticPatientSummarySchema,
   hasCalendarPilotWorkerLease,
+  isUtcIsoTimestamp,
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
 import type {
@@ -36,6 +37,8 @@ import type {
   SyntheticPatientSummary
 } from '@beauessence/contracts';
 import {
+  OPEN_STATUSES,
+  SLOT_DURATION_MINUTES,
   formatBusyTitle,
   formatSyntheticAppointmentTitle,
   parseCalendarEntry,
@@ -74,6 +77,12 @@ const COLLECTIONS = {
   audits: 'calendar_pilot_audit_events',
   outbox: 'calendar_pilot_outbox'
 } as const;
+
+const LINKED_APPOINTMENT_KINDS: ReadonlySet<string> = new Set([
+  'update_appointment',
+  'cancel_appointment',
+  'conflict'
+]);
 
 type ConfigurationRecord = z.infer<
   typeof CalendarPilotConfigurationRecordSchema
@@ -242,6 +251,7 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
       .orderBy('createdAt', 'asc')
       .limit(100)
       .get();
+    const detectedStarts = new Map<string, string>();
     const candidates = documents.docs.map((document) => {
       const {
         mirrorId: _mirrorId,
@@ -250,38 +260,91 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         previousParsed: _previousParsed,
         localRecordId: _local,
         appointmentStatusAtDetection: _statusAtDetection,
-        appointmentStartsAtAtDetection: _startsAtAtDetection,
+        appointmentStartsAtAtDetection: startsAtAtDetection,
+        appointmentPatientName: _storedPatientName,
         sourceId: _sourceId,
         ...publicRecord
       } = documentData(CalendarPilotCandidateRecordSchema.strip(), document);
+      if (startsAtAtDetection !== undefined)
+        detectedStarts.set(publicRecord.candidateId, startsAtAtDetection);
       return publicRecord;
     });
-    const suggestedPatientIds = [
+    // Clinic-managed update/cancel/conflict candidates: the linked appointment
+    // supplies the clinic time and patient name the review card shows.
+    const linkedAppointmentIds = [
       ...new Set(
         candidates.flatMap((candidate) =>
-          candidate.kind === 'unmatched' &&
-          typeof candidate.suggestedPatientId === 'string'
-            ? [candidate.suggestedPatientId]
+          LINKED_APPOINTMENT_KINDS.has(candidate.kind) &&
+          typeof candidate.appointmentId === 'string'
+            ? [candidate.appointmentId]
             : []
         )
       )
     ];
-    const patientDocuments =
-      suggestedPatientIds.length === 0
+    const appointmentDocuments =
+      linkedAppointmentIds.length === 0
         ? []
         : await this.db.getAll(
-            ...suggestedPatientIds.map((patientId) =>
+            ...linkedAppointmentIds.map((appointmentId) =>
+              this.db.collection('appointments').doc(appointmentId)
+            )
+          );
+    const linkedAppointments = new Map(
+      appointmentDocuments.flatMap((document) => {
+        const data = document.data() as Record<string, unknown> | undefined;
+        const status = data?.['status'];
+        const startsAt = data?.['startsAt'];
+        const patientId = data?.['patientId'];
+        return document.exists &&
+          typeof status === 'string' &&
+          typeof startsAt === 'string' &&
+          isUtcIsoTimestamp(startsAt)
+          ? [
+              [
+                document.id,
+                {
+                  open: (OPEN_STATUSES as readonly string[]).includes(status),
+                  startsAt,
+                  patientId:
+                    typeof patientId === 'string' && patientId !== ''
+                      ? patientId
+                      : undefined
+                }
+              ] as const
+            ]
+          : [];
+      })
+    );
+    const patientIds = [
+      ...new Set([
+        ...candidates.flatMap((candidate) =>
+          candidate.kind === 'unmatched' &&
+          typeof candidate.suggestedPatientId === 'string'
+            ? [candidate.suggestedPatientId]
+            : []
+        ),
+        ...[...linkedAppointments.values()].flatMap((appointment) =>
+          appointment.patientId === undefined ? [] : [appointment.patientId]
+        )
+      ])
+    ];
+    const patientDocuments =
+      patientIds.length === 0
+        ? []
+        : await this.db.getAll(
+            ...patientIds.map((patientId) =>
               this.db.collection('patients').doc(patientId)
             )
           );
-    const activeSuggestedPatients = new Map(
+    const activePatientNames = new Map(
       patientDocuments.flatMap((document) => {
         const data = document.data() as Record<string, unknown> | undefined;
         const name = data?.['name'];
         return document.exists &&
           data?.['archivedAt'] == null &&
           typeof name === 'string' &&
-          name.trim() !== ''
+          name.trim() !== '' &&
+          name.length <= 30
           ? [[document.id, name] as const]
           : [];
       })
@@ -294,13 +357,44 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
           suggestionMethod: _suggestionMethod,
           ...withoutSuggestion
         } = candidate;
-        return withoutSuggestion;
+        const appointment =
+          LINKED_APPOINTMENT_KINDS.has(candidate.kind) &&
+          typeof candidate.appointmentId === 'string'
+            ? linkedAppointments.get(candidate.appointmentId)
+            : undefined;
+        if (appointment === undefined) return withoutSuggestion;
+        const appointmentPatientName =
+          appointment.patientId === undefined
+            ? undefined
+            : activePatientNames.get(appointment.patientId);
+        // An open appointment is still at its live time; otherwise show the
+        // time the clinic had when the Google change was detected.
+        const clinicStartsAt = appointment.open
+          ? appointment.startsAt
+          : detectedStarts.get(candidate.candidateId);
+        return {
+          ...withoutSuggestion,
+          ...(appointmentPatientName === undefined
+            ? {}
+            : { appointmentPatientName }),
+          before:
+            candidate.before !== null || clinicStartsAt === undefined
+              ? candidate.before
+              : {
+                  kind: 'appointment' as const,
+                  displayLabel: candidate.displayLabel,
+                  startsAt: clinicStartsAt,
+                  endsAt: new Date(
+                    Date.parse(clinicStartsAt) + SLOT_DURATION_MINUTES * 60_000
+                  ).toISOString()
+                }
+        };
       }
       const suggestedPatientId = candidate.suggestedPatientId;
       const suggestedPatientName =
         suggestedPatientId === undefined
           ? undefined
-          : activeSuggestedPatients.get(suggestedPatientId);
+          : activePatientNames.get(suggestedPatientId);
       if (suggestedPatientName === undefined) {
         const {
           suggestedPatientId: _suggestedPatientId,

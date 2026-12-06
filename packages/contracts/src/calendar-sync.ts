@@ -113,6 +113,12 @@ export const CalendarEventProjectionSchema = z
   })
   .strict();
 
+const APPOINTMENT_NAME_KINDS: ReadonlySet<string> = new Set([
+  'update_appointment',
+  'cancel_appointment',
+  'conflict'
+]);
+
 export const CalendarChangeCandidateSchema = z
   .object({
     candidateId: OpaqueIdentifierSchema,
@@ -129,6 +135,9 @@ export const CalendarChangeCandidateSchema = z
     suggestedPatientId: OpaqueIdentifierSchema.optional(),
     suggestedPatientName: z.string().min(1).max(30).optional(),
     suggestionMethod: z.literal('phone_month_day').optional(),
+    // Read-time only: the linked clinic appointment's patient name for staff
+    // review (STAFF-LIST-PATIENT-DISPLAY-2026-11-23). Never stored.
+    appointmentPatientName: z.string().min(1).max(30).optional(),
     changedFields: z
       .array(z.enum(['startsAt', 'endsAt', 'operationalStatus']))
       .max(8)
@@ -157,6 +166,17 @@ export const CalendarChangeCandidateSchema = z
         code: 'custom',
         message: 'Patient suggestions are only valid on unmatched candidates.',
         path: ['suggestedPatientId']
+      });
+    if (
+      candidate.appointmentPatientName !== undefined &&
+      (typeof candidate.appointmentId !== 'string' ||
+        !APPOINTMENT_NAME_KINDS.has(candidate.kind))
+    )
+      context.addIssue({
+        code: 'custom',
+        message:
+          'An appointment patient name needs a linked update, cancel or conflict candidate.',
+        path: ['appointmentPatientName']
       });
   });
 

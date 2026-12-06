@@ -1,4 +1,7 @@
-import { CalendarAvailabilityResponseSchema } from '@beauessence/contracts';
+import {
+  CalendarAvailabilityResponseSchema,
+  CalendarChangeCandidateSchema
+} from '@beauessence/contracts';
 import type { Firestore } from 'firebase-admin/firestore';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -454,5 +457,180 @@ describe('CAL-PILOT API stored read boundary', () => {
       repository.getSourcePreflight('synthetic_preflight')
     ).rejects.toThrow('Unreadable CAL-PILOT record.');
     expect(runTransaction).not.toHaveBeenCalled();
+  });
+});
+
+describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
+  const parsed = {
+    ok: false,
+    errors: ['title_format_invalid']
+  };
+  const candidate = (
+    candidateId: string,
+    kind: string,
+    appointmentId: string | null,
+    extra: Record<string, unknown> = {}
+  ) => ({
+    candidateId,
+    kind,
+    status: 'pending',
+    displayLabel: '診所預約',
+    startsAt: null,
+    endsAt: null,
+    sourceVersion: 1,
+    expectedVersion: 0,
+    validationErrors: [],
+    createdAt: '2030-01-02T00:00:00Z',
+    appointmentId,
+    before: null,
+    mirrorId: 'synthetic_mirror',
+    expectedEtag: 'synthetic_etag',
+    sourceId: 'synthetic_source',
+    parsed,
+    ...(appointmentId === null ? {} : { localRecordId: appointmentId }),
+    ...extra
+  });
+
+  function linkedStore(
+    candidates: readonly Record<string, unknown>[],
+    documents: Record<string, Record<string, unknown>>
+  ) {
+    const getAll = vi.fn((...refs: { path: string }[]) =>
+      Promise.resolve(
+        refs.map(({ path }) => ({
+          id: path.split('/')[1],
+          exists: documents[path] !== undefined,
+          data: () => documents[path]
+        }))
+      )
+    );
+    const query = {
+      get: () =>
+        Promise.resolve({
+          docs: candidates.map((record) => ({
+            id: record['candidateId'],
+            exists: true,
+            data: () => record
+          }))
+        })
+    };
+    const collection = vi.fn((name: string) => ({
+      doc: (id: string) => ({ path: `${name}/${id}` }),
+      where: () => ({ orderBy: () => ({ limit: () => query }) })
+    }));
+    const db = { collection, getAll } as unknown as Firestore;
+    return { repository: new FirestoreCalendarPilotRepository(db), getAll };
+  }
+
+  const patient = {
+    name: '合成患者甲',
+    phoneDigits: '0900000001',
+    birthMonthDay: '--05-20',
+    nationality: 'domestic'
+  };
+
+  it('adds the clinic time and patient name, and nothing else from the records', async () => {
+    const { repository, getAll } = linkedStore(
+      [
+        candidate('cand_open', 'cancel_appointment', 'appointment_open', {
+          appointmentStatusAtDetection: 'confirmed',
+          appointmentStartsAtAtDetection: '2030-01-01T02:00:00.000Z',
+          // A stored copy is never forwarded; only the live patient counts.
+          appointmentPatientName: '舊的姓名'
+        }),
+        candidate('cand_done', 'cancel_appointment', 'appointment_done', {
+          appointmentStatusAtDetection: 'confirmed',
+          appointmentStartsAtAtDetection: '2030-01-03T03:00:00.000Z'
+        })
+      ],
+      {
+        'appointments/appointment_open': {
+          status: 'confirmed',
+          startsAt: '2030-01-04T02:00:00.000Z',
+          patientId: 'patient_opaque_001',
+          note: '合成備註',
+          serviceId: 'service_snoring'
+        },
+        'appointments/appointment_done': {
+          status: 'completed',
+          startsAt: '2030-01-05T06:00:00.000Z',
+          patientId: 'patient_opaque_002'
+        },
+        'patients/patient_opaque_001': patient,
+        'patients/patient_opaque_002': { ...patient, name: '合成患者乙' }
+      }
+    );
+    const listed = await repository.listCandidates();
+    expect(listed).toEqual([
+      expect.objectContaining({
+        candidateId: 'cand_open',
+        appointmentPatientName: '合成患者甲',
+        // Open: the live clinic time, one slot long.
+        before: {
+          kind: 'appointment',
+          displayLabel: '診所預約',
+          startsAt: '2030-01-04T02:00:00.000Z',
+          endsAt: '2030-01-04T02:30:00.000Z'
+        }
+      }),
+      expect.objectContaining({
+        candidateId: 'cand_done',
+        appointmentPatientName: '合成患者乙',
+        // Not open any more: the time the clinic had at detection.
+        before: expect.objectContaining({
+          startsAt: '2030-01-03T03:00:00.000Z',
+          endsAt: '2030-01-03T03:30:00.000Z'
+        })
+      })
+    ]);
+    for (const item of listed) {
+      expect(CalendarChangeCandidateSchema.safeParse(item).success).toBe(true);
+      const text = JSON.stringify(item);
+      for (const leaked of [
+        '0900000001',
+        '05-20',
+        'domestic',
+        'patient_opaque',
+        '合成備註',
+        'service_snoring',
+        '舊的姓名'
+      ])
+        expect(text).not.toContain(leaked);
+      expect(item).not.toHaveProperty('appointmentStartsAtAtDetection');
+    }
+    // One batched read per collection, not one per candidate.
+    expect(getAll).toHaveBeenCalledTimes(2);
+  });
+
+  it('leaves the clinic side unread when the appointment is missing, and skips archived patients', async () => {
+    const { repository } = linkedStore(
+      [
+        candidate('cand_missing', 'update_appointment', 'appointment_gone', {
+          appointmentStartsAtAtDetection: '2030-01-03T03:00:00.000Z'
+        }),
+        candidate('cand_archived', 'cancel_appointment', 'appointment_kept'),
+        candidate('cand_block', 'create_block', null)
+      ],
+      {
+        'appointments/appointment_kept': {
+          status: 'confirmed',
+          startsAt: '2030-01-04T02:00:00.000Z',
+          patientId: 'patient_opaque_003'
+        },
+        'patients/patient_opaque_003': {
+          ...patient,
+          archivedAt: '2030-01-01T00:00:00.000Z'
+        }
+      }
+    );
+    const [missing, archived, block] = await repository.listCandidates();
+    expect(missing).toMatchObject({ before: null });
+    expect(missing).not.toHaveProperty('appointmentPatientName');
+    expect(archived).toMatchObject({
+      before: { startsAt: '2030-01-04T02:00:00.000Z' }
+    });
+    expect(archived).not.toHaveProperty('appointmentPatientName');
+    expect(block).toMatchObject({ before: null });
+    expect(block).not.toHaveProperty('appointmentPatientName');
   });
 });
