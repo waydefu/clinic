@@ -3118,15 +3118,20 @@ test.describe('W12 workbench fixes', () => {
   });
 });
 
-// F-1201-14 盲測：「時間以台北時間為準」要橫跨營業時間卡片的兩欄。只占一格時，
-// 每週時段表被擠進半欄，1280 寬的時段「12:00–20:00」被拆成四行。
+// F-1201-14 盲測：「時間以台北時間為準」要橫跨營業時間卡片；草稿卡放不下兩欄時
+// 每週時段與日期例外上下排。否則 1280 寬的時段「12:00–20:00」被拆成四行。
 test('營業時間的台北時間說明橫跨兩欄，桌機每週時段一行放得下', async ({
   page
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await login(page, 'admin');
   await page.goto('/staff#schedule-section');
-  const display = page.locator('.schedule-display').first();
+  // 草稿那張（有「刪除時段」操作欄）最窄：半欄寬、表格多一欄。
+  const display = page
+    .locator('.schedule-display', {
+      has: page.getByRole('button', { name: '刪除時段' })
+    })
+    .first();
   await expect(display).toBeVisible();
   const note = display.locator('> .section-description');
   await expect(note).toHaveText('時間以台北時間為準');

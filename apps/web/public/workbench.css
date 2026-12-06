@@ -752,6 +752,11 @@ html.synthetic-workbench-ready .cp-boot-status {
   grid-column: 1 / -1;
   margin-bottom: 0;
 }
+/* 「比較並發布」的草稿卡只有半欄寬，每週時段與日期例外再並排、加上操作欄，
+   時段「12:00–20:00」會拆成四行（main 上即如此，W12 盲測指出）。放不下兩欄就上下排。 */
+.schedule-display {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+}
 .shortcut-hint {
   color: var(--ink-muted);
   display: block;
