@@ -3062,12 +3062,12 @@ select {
    否則表格處置欄變寬，1280 寬放不下（那一欄是 nowrap、寬度跟內容走）。 */
 .action-menu-icon > svg {
   height: 1.2rem;
-  margin-inline: -0.45rem;
+  margin-inline: calc(-1 * var(--space-2xs));
   width: 1.2rem;
 }
 .action-menu-chevron > svg {
   height: 0.9rem;
-  margin-inline: -0.2rem;
+  margin-inline: calc(-1 * var(--space-3xs));
   width: 0.9rem;
 }
 .tasks-clear-icon {
