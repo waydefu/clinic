@@ -2978,13 +2978,10 @@ dialog {
 /* ---- 患者預約頁（2026-12-06 C1 窗口 F-W12-09/11/12/13/14/16）----
    clinic-booking.css 受凍結檢查保護，在此用 .patient-body 前綴壓過它（先例：決策登記）。
    只放患者頁規則；此檔同時是工作臺樣式，不改既有規則。 */
-/* F-W12-09：主區不再撐滿一個視窗高，結果卡與頁尾之間不留大片空白；
-   App 尚未顯示時保留高度，避免頁尾跳動。 */
-.patient-body #patient-main {
+/* F-W12-09：完成結果顯示後（使用者操作之後）主區不再撐滿一個視窗高，
+   結果卡與頁尾之間不留大片空白；載入時維持原高度，頁尾不位移（CLS）。 */
+.patient-body #patient-main:has(.booking-complete:not([hidden])) {
   min-height: 0;
-}
-.patient-body #patient-main:has(#patient-booking-app[hidden]) {
-  min-height: 60dvh;
 }
 .patient-body .booking-layout {
   padding-bottom: var(--space-xl);
