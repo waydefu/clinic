@@ -33,26 +33,6 @@ export function taipeiDate(iso) {
   return DATE_FORMAT.format(new Date(iso));
 }
 
-const MONTH_DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
-  month: 'long',
-  day: 'numeric',
-  timeZone: TIME_ZONE
-});
-
-const WEEKDAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
-  weekday: 'long',
-  timeZone: TIME_ZONE
-});
-
-/**
- * 台北日期（YYYY-MM-DD）的「12月7日 星期一」。日期與星期分開格式化再以空格接起來：
- * 各版本 ICU 對兩者之間的空白不一致。
- */
-export function taipeiDayLabel(date) {
-  const instant = new Date(`${date}T00:00:00${TAIPEI_OFFSET}`);
-  return `${MONTH_DAY_FORMAT.format(instant)} ${WEEKDAY_FORMAT.format(instant)}`;
-}
-
 /** 今天在台北的日期（YYYY-MM-DD）。 */
 export function taipeiTodayDate() {
   return DATE_FORMAT.format(new Date());

@@ -1,7 +1,8 @@
 import { summaryCounts } from './admin-view.js';
 import { overdueAppointments } from './case-management.js';
 import { noticeDialog } from './confirm-dialog.js';
-import { taipeiDayLabel, taipeiTodayDate } from './taipei-time.js';
+import { TIME_ZONE } from './constants.js';
+import { taipeiTodayDate } from './taipei-time.js';
 
 // 每個台北日第一次登入工作臺時，顯示一次「今日提醒」（F-W12-06，業主要求）。
 // 文字全部在 DAILY_NOTICE_COPY：業主要改措辭只改這個常數（2026-12-06 負責人定稿）。
@@ -25,8 +26,18 @@ export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
   return `${lines.length > 0 ? lines.join('\n') : copy.empty}\n\n${copy.note}`;
 }
 
-// 「12月7日 星期一」：today 是台北日期字串 YYYY-MM-DD。
-export { taipeiDayLabel as dailyNoticeDateLabel };
+// 「12月7日 星期一」：today 是台北日期字串 YYYY-MM-DD。日期與星期分開格式化再以空格
+// 接起來：各版本 ICU 對兩者之間的空白不一致。放在這個延遲載入的模組而不是
+// taipei-time.js：後者在預約頁的傳輸預算裡，只有工作臺用得到這個格式。
+export function dailyNoticeDateLabel(today) {
+  const date = new Date(`${today}T00:00:00+08:00`);
+  const part = (options) =>
+    new Intl.DateTimeFormat('zh-TW', {
+      timeZone: TIME_ZONE,
+      ...options
+    }).format(date);
+  return `${part({ month: 'long', day: 'numeric' })} ${part({ weekday: 'long' })}`;
+}
 
 // 以「帳號代號＋台北日期」為單位記一次；代號是不透明的，不含個人資料。
 // 存取 localStorage 失敗（無痕模式等）時照樣提醒，只是這次載入內不重複（呼叫端守住）。
@@ -60,7 +71,7 @@ export async function showDailyNotice(state) {
       overdue: overdueAppointments(state).length
     }),
     {
-      title: DAILY_NOTICE_COPY.title(taipeiDayLabel(today)),
+      title: DAILY_NOTICE_COPY.title(dailyNoticeDateLabel(today)),
       confirmLabel: DAILY_NOTICE_COPY.confirmLabel
     }
   );
