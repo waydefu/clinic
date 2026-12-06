@@ -213,7 +213,7 @@ export async function requestBusinessApi(
 ) {
   const csrf = storage?.getItem('calPilotCsrf');
   if (typeof csrf !== 'string' || csrf === '')
-    throw new Error('此功能只在 C1 伺服器模式可用');
+    throw new Error('商務與驗收需連線診所測試伺服器才能使用。');
 
   const verb = method.toUpperCase();
   const headers = {
@@ -305,7 +305,7 @@ function input(type, name, options = {}) {
   if (options.autocomplete) node.autocomplete = options.autocomplete;
   if (name === 'evidenceRef')
     Object.assign(node, {
-      placeholder: 'C1-2026-11-26-launch',
+      placeholder: 'launch-check-01',
       pattern: '([0-9A-Za-z_]|-)+',
       title: '只限英數字、- 與 _'
     });
@@ -887,7 +887,7 @@ export function initializeBusinessView({
     // 64 碼雜湊只有技術人員核對檔案時用得到，預設收合（F-1201-14）。
     const hash = element('p', 'code', '');
     hash.dataset.exportHash = '';
-    const verify = element('details');
+    const verify = element('details', 'export-verify');
     verify.append(element('summary', '', '檔案驗證碼（技術人員用）'), hash);
     const actions = element('div', 'actions');
     const refresh = button('查詢狀態');
