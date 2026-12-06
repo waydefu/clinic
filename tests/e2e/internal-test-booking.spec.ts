@@ -3929,8 +3929,9 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('#patient-birth-day')).toHaveValue('');
   });
 
-  // F-W12-15：回診驗證後再送一次查詢（流程切回初診）不得把前一位的電話與生日留在初診表單。
-  test('a second lookup after return verification leaves no carried contact in the initial form', async ({
+  // F-W12-15：回診驗證後，下一個人再送一次沒通過的查詢（流程切回初診），
+  // 不得把前一位的電話與生日留在初診表單。
+  test('a failed second lookup after return verification leaves no carried contact in the initial form', async ({
     page
   }) => {
     const startsAt = upcomingIso(48);
@@ -3948,11 +3949,18 @@ test.describe('patient booking page failure and result states', () => {
     await page.goto('/booking?internalTestBooking=1');
     await verifyReturnPatient(page);
     await expect(page.locator('#patient-phone')).toHaveValue('0912000001');
+    // 後註冊的 route 優先：第二次查詢不通過，dialog 留著、顯示通用的查無訊息。
+    await page.route('**/v1/return-lookup', (route) =>
+      route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } })
+    );
     await page.locator('#booking-management-open').click();
     await page.locator('#booking-lookup-phone').fill('0912000002');
     await page.locator('#booking-lookup-birth-month').fill('02');
     await page.locator('#booking-lookup-birth-day').fill('20');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '查無符合的可管理預約'
+    );
     await page.locator('#booking-management-close').click();
     await expect(page.locator('#patient-phone')).toHaveValue('');
     await expect(page.locator('#patient-birth-month')).toHaveValue('');

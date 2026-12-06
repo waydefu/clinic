@@ -1770,6 +1770,20 @@ test.describe('已確認回診時的掛號別', () => {
     await expect(
       page.locator('[data-booking-type="follow_up"]')
     ).toHaveAttribute('aria-pressed', 'true');
+
+    // F-W12-15：本機回診沒有身分確認，電話與生日是患者自己打的；
+    // 中途查詢預約不得替他清掉（只清回診確認帶入的值）。
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await page.locator('#patient-phone').fill('0977888999');
+    await page.locator('#booking-management-open').click();
+    await page.locator('#booking-lookup-phone').fill('0977000444');
+    await page.locator('#booking-lookup-birth-month').fill('02');
+    await page.locator('#booking-lookup-birth-day').fill('20');
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(page.locator('#booking-lookup-status')).toBeVisible();
+    await page.locator('#booking-management-close').click();
+    await expect(page.locator('#patient-phone')).toHaveValue('0977888999');
   });
 });
 

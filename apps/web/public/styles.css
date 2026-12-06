@@ -2989,10 +2989,6 @@ dialog {
 .patient-body .booking-layout {
   padding-bottom: var(--space-xl);
 }
-/* F-W12-13：換步驟自動捲動後，卡片上緣與頁首／視窗頂端之間留一段空隙。 */
-.patient-body .booking-panel {
-  scroll-margin-top: var(--space-md);
-}
 /* F-W12-12：標誌靠左、「回官網」緊接標誌的安靜文字連結、「查詢／取消預約」獨自靠右。 */
 .patient-body .patient-header .patient-site-link {
   background: none;

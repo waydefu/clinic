@@ -35,7 +35,7 @@ import {
   userErrorMessage
 } from './modules/api-client.js';
 import { runPendingAction } from './modules/async-action.js';
-import { scrollToElement } from './modules/scroll-motion.js';
+import { scrollBehavior, scrollToElement } from './modules/scroll-motion.js';
 
 const identityKeyStorage = 'beauessence_patient_last_identity';
 const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
@@ -79,6 +79,8 @@ let managedAppointments = [];
 let lastLookupVerification;
 let bookingManagementReturnFocus;
 let verifiedReturnBooking = false;
+// 身分欄位的值是回診確認帶入的（不是使用者自己打的）；只有這時才能替他清掉。
+let carriedReturnContact = false;
 let bookingSubmissionPending = false;
 let managedConfirmationPending = false;
 let patientContextGeneration = 0;
@@ -393,11 +395,22 @@ function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
   if (step === 3) void fillContact();
   const panel = document.querySelector(`[data-booking-step="${step}"]`);
   if (scroll && panel !== null) {
-    const bounds = panel.getBoundingClientRect();
-    const outsideUsefulViewport =
-      bounds.top < 0 || bounds.top > window.innerHeight * 0.72;
-    if (outsideUsefulViewport)
-      scrollToElement(panel, 'start', header, behavior);
+    // F-W12-13：卡片上緣停在頁首底（手機二、三步沒有頁首時是視窗頂）下方 1.25rem。
+    // 自己量、自己捲：WebKit 不一定理 scroll-padding，各瀏覽器的空隙才會一致。
+    const style = getComputedStyle(header);
+    const headerBottom =
+      style.position === 'sticky'
+        ? parseFloat(style.top) + header.getBoundingClientRect().height
+        : 0;
+    const want =
+      headerBottom +
+      1.25 * parseFloat(getComputedStyle(document.documentElement).fontSize);
+    const top = panel.getBoundingClientRect().top;
+    if (top < want || top > window.innerHeight * 0.72)
+      window.scrollTo({
+        top: window.scrollY + top - want,
+        behavior: behavior ?? scrollBehavior()
+      });
   }
   if (!focusHeading || panel === null) return;
   // 換步驟後把鍵盤焦點帶到新步驟的標題，鍵盤與報讀使用者才不會停在原地。
@@ -1010,8 +1023,7 @@ document.querySelectorAll('[data-booking-type]').forEach((button) =>
         return;
       }
     }
-    if (selectedBookingType === 'follow_up' && type !== 'follow_up')
-      clearReturnContact();
+    if (carriedReturnContact && type !== 'follow_up') clearReturnContact();
     selectedBookingType = type;
     // 換看診類型等於換一批時段，回到該類型的第一個可預約日期。
     activeSlotDate = undefined;
@@ -1447,6 +1459,7 @@ function clearReturnContact() {
     'patient-birth-day'
   ])
     elements[id].value = '';
+  carriedReturnContact = false;
 }
 
 function restartBooking({ focusHeading = true } = {}) {
@@ -1461,6 +1474,7 @@ function restartBooking({ focusHeading = true } = {}) {
   elements['patient-booking-form'].reset();
   touched.clear();
   verifiedReturnBooking = false;
+  carriedReturnContact = false;
   selectedBookingType = 'initial';
   selectedSlotId = undefined;
   selectedServiceId = undefined;
@@ -1627,10 +1641,16 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   if (bookingSubmissionPending) return;
   const verification = lookupVerification();
+  // 送出當下就記住：查詢途中關掉視窗會清空查詢表單，成功時不能再從欄位讀。
+  const typedContact = [
+    'booking-lookup-phone',
+    'booking-lookup-birth-month',
+    'booking-lookup-birth-day'
+  ].map((id) => elements[id].value);
   // 新一次身份查詢不得留下前一次的卡片與授權，即使表單在本地驗證失敗。
   resetManagedContext();
-  // 只在離開回診流程時清除；初診使用者自己打的電話與生日要保留。
-  if (selectedBookingType === 'follow_up' || verifiedReturnBooking) {
+  // 只清回診確認帶入的值；使用者自己打的電話與生日（初診、本機回診）要保留。
+  if (carriedReturnContact) {
     clearReturnContact();
     updateSubmitState();
   }
@@ -1719,12 +1739,12 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     onSuccess: async (result) => {
       if (result?.outcome === 'schedule') {
         verifiedReturnBooking = true;
-        for (const [to, from] of [
-          ['patient-phone', 'booking-lookup-phone'],
-          ['patient-birth-month', 'booking-lookup-birth-month'],
-          ['patient-birth-day', 'booking-lookup-birth-day']
-        ])
-          elements[to].value = elements[from].value;
+        ['patient-phone', 'patient-birth-month', 'patient-birth-day'].forEach(
+          (id, index) => {
+            elements[id].value = typedContact[index];
+          }
+        );
+        carriedReturnContact = true;
         selectedBookingType = 'follow_up';
         selectedSlotId = undefined;
         activeSlotDate = undefined;
