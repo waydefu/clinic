@@ -439,6 +439,44 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('.confirm-dialog')).toHaveCount(0);
   });
 
+  // F-W12-10：選時段步驟不寫時間規則，也沒有「目前選擇」方塊。
+  test('選時段步驟沒有時間規則說明與目前選擇方塊', async ({ page }) => {
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    await expect(page.locator('#booking-context')).toHaveCount(0);
+    await expect(page.locator('[data-booking-step="2"]')).not.toContainText(
+      '目前選擇'
+    );
+    await expect(page.locator('#slot-choice-description')).not.toContainText(
+      /開放整點|開放每小時|15 分|30 分/
+    );
+  });
+
+  // F-W12-15：查詢／取消預約裡打的電話與生日，不得出現在初診表單，也不得留在查詢視窗。
+  test('查詢視窗填的電話與生日關閉後不殘留，也不進初診表單', async ({
+    page
+  }) => {
+    await page.locator('#booking-management-open').click();
+    await page.locator('#booking-lookup-phone').fill('0900111222');
+    await page.locator('#booking-lookup-birth-month').fill('03');
+    await page.locator('#booking-lookup-birth-day').fill('09');
+    await page.locator('#booking-management-close').click();
+
+    await page.locator('#booking-management-open').click();
+    await expect(page.locator('#booking-lookup-phone')).toHaveValue('');
+    await expect(page.locator('#booking-lookup-birth-month')).toHaveValue('');
+    await expect(page.locator('#booking-lookup-birth-day')).toHaveValue('');
+    await page.locator('#booking-management-close').click();
+
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('#patient-phone')).toHaveValue('');
+    await expect(page.locator('#patient-birth-month')).toHaveValue('');
+    await expect(page.locator('#patient-birth-day')).toHaveValue('');
+  });
+
   // E3：成功頁要有預約末碼與（台北時間），用詞和取消、改期頁一致。
   test('成功頁寫出預約末碼與台北時間', async ({ page }) => {
     await createPatientInitialBooking(page, {

@@ -107,7 +107,7 @@ D-006/D-010 已核准；D-006 目前已有部分 server-side 委派授權碼證�
 | 確認一律走自製 `<dialog>` 彈窗，禁止 `window.confirm` | 原生 confirm 無法設樣式與主題；`showModal` 內建焦點陷阱與 Esc，取消鈕優先聚焦 | `modules/confirm-dialog.js`；`check:ui` 強制 |
 | 色彩一律用 design token，不得硬編碼 | 主題系統靠 token 覆蓋；硬編碼會在護眼／深色主題漏網 | `styles.css` 的 `:root` 與 `[data-theme]` 區塊 |
 | 主題四段：自動／淺色／護眼／深色；深色對比 ≥ WCAG AA | 尊重系統偏好與護眼需求；實測全配對 ≥ 6.19:1 | `theme.js`（head 同步載入防閃爍）＋ `#theme-picker` |
-| 患者端第 2 步顯示目前選擇並可返回；第 3 步可直達第 1 步重選 | 選錯類型的人要能發現並輕鬆重來（NN/g #3） | `#booking-context` 與雙返回鈕 |
+| 患者端第 2、3 步可返回上一步重選；第 3 步可直達第 1 步（第 2 步不再另列「目前選擇」方塊，2026-12-06 負責人決定） | 選錯類型的人要能輕鬆重來（NN/g #3） | 雙返回鈕 |
 | 二元選擇按鈕（類型／項目）帶 `aria-pressed` | 選取狀態不能只靠顏色 | `renderBookingTypeButtons`、`renderServices` |
 | 預約以**週檢視**呈現：左時間軸＋週一～週日七欄；單一事件使用完整日欄，只有時間實際重疊時才分成穩定並行欄，休診日斜線，可週導覽，點事件捲到清單卡片 | 固定半欄會讓內容無故截斷；按實際重疊分欄才同時保留可讀性與衝突辨識 | `modules/week-view.js` |
 | 週檢視的定位一律用 `data-top`／`data-height` ＋ CSSOM 套用，**不得用 inline `style` 屬性** | CSP 是 `style-src 'self'`（無 `'unsafe-inline'`），會擋掉 style 屬性——屬性在、但完全不生效（實機驗證） | `hydrateWeekView` |

@@ -2974,3 +2974,64 @@ dialog {
     display: none;
   }
 }
+
+/* ---- 患者預約頁（2026-12-06 C1 窗口 F-W12-09/11/12/13/14/16）----
+   clinic-booking.css 受凍結檢查保護，在此用 .patient-body 前綴壓過它（先例：決策登記）。
+   只放患者頁規則；此檔同時是工作臺樣式，不改既有規則。 */
+/* F-W12-09：主區不再撐滿一個視窗高，結果卡與頁尾之間不留大片空白；
+   App 尚未顯示時保留高度，避免頁尾跳動。 */
+.patient-body #patient-main {
+  min-height: 0;
+}
+.patient-body #patient-main:has(#patient-booking-app[hidden]) {
+  min-height: 60dvh;
+}
+.patient-body .booking-layout {
+  padding-bottom: var(--space-xl);
+}
+/* F-W12-13：換步驟自動捲動後，卡片上緣與頁首／視窗頂端之間留一段空隙。 */
+.patient-body .booking-panel {
+  scroll-margin-top: var(--space-md);
+}
+/* F-W12-12：標誌靠左、「回官網」緊接標誌的安靜文字連結、「查詢／取消預約」獨自靠右。 */
+.patient-body .patient-header .patient-site-link {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  margin-inline-start: var(--space-md);
+}
+.patient-body .patient-header .patient-management-open {
+  margin-inline-start: auto;
+}
+/* F-W12-16：電話按鈕的字垂直置中（a[href^='tel:'] 的 inline-block 蓋掉了 inline-flex）。 */
+.patient-body .patient-footer > .booking-footer a[href^='tel:']:not(.button) {
+  align-items: center;
+  display: inline-flex;
+}
+/* F-W12-14：生日與國籍並排（區塊夠寬時），其餘欄位整列；手機自動退回單欄。 */
+.patient-body #patient-identity-section .patient-form-section-fields {
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+}
+.patient-body #patient-identity-section .patient-form-section-fields > label,
+.patient-body
+  #patient-identity-section
+  .patient-form-section-fields
+  > fieldset:last-child {
+  grid-column: 1 / -1;
+}
+@media (max-width: 48rem) {
+  .patient-body .patient-site-link {
+    margin-inline-start: 0;
+  }
+  /* F-W12-11：頁尾手機兩欄；品牌與聯絡整列，門診時間與隱私與顯示並排。 */
+  .patient-body .booking-footer__grid {
+    gap: var(--space-md);
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .patient-body .booking-footer__grid > div {
+    overflow-wrap: anywhere;
+  }
+  .patient-body .booking-footer__grid > div:nth-child(-n + 2) {
+    grid-column: 1 / -1;
+  }
+}

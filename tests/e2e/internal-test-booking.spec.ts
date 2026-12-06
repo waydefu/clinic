@@ -2052,9 +2052,11 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await expect(page.locator('#booking-management-dialog')).toBeHidden();
 
-    await expect(page.locator('#slot-choice-description')).toContainText(
-      '回診開放每小時 15 分與 45 分'
+    // F-W12-10：選時段步驟不再寫時間規則，也不再有「目前選擇」方塊。
+    await expect(page.locator('#slot-choice-description')).not.toContainText(
+      '15 分'
     );
+    await expect(page.locator('#booking-context')).toHaveCount(0);
     await expect(
       page.locator('[data-patient-slot="slot_follow_up_open"]')
     ).toBeVisible();
@@ -3895,8 +3897,8 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).not.toContainText('查無符合');
   });
 
-  // F-1201-11：確認回診身分後帶入的電話與生日，不因身分過期重新開始而被清掉。
-  test('verified return identity prefills contact fields and keeps them when the session expires', async ({
+  // F-1201-11 / F-W12-15：確認後帶入的電話與生日只在回診流程內有效；身分過期就清掉。
+  test('verified return identity prefills contact fields and clears them when the session expires', async ({
     page
   }) => {
     const startsAt = upcomingIso(48);
@@ -3922,8 +3924,9 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('#patient-status')).toContainText(
       '回診身分確認已過期'
     );
-    await expect(page.locator('#patient-phone')).toHaveValue('0912000001');
-    await expect(page.locator('#patient-birth-day')).toHaveValue('15');
+    await expect(page.locator('#patient-phone')).toHaveValue('');
+    await expect(page.locator('#patient-birth-month')).toHaveValue('');
+    await expect(page.locator('#patient-birth-day')).toHaveValue('');
   });
 
   // 查詢卡（沒有項目名稱的線上卡）：焦點、確認句、失敗訊息。

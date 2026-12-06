@@ -354,6 +354,7 @@ function recoverExpiredReturnSession(anchorId) {
     verifiedReturnBooking = false;
     selectedBookingType = 'initial';
     selectedSlotId = undefined;
+    clearReturnContact();
     resetManagedContext();
     if (bookingResultPanel.hidden)
       showStep(1, { focusHeading: false, scroll: false });
@@ -365,7 +366,7 @@ function recoverExpiredReturnSession(anchorId) {
     );
     if (inLookup) elements['booking-lookup-phone'].focus();
   } else {
-    restartBooking({ keepContact: true });
+    restartBooking();
     message('回診身分確認已過期，請重新確認身分。', 'error');
   }
 }
@@ -636,14 +637,6 @@ function availableSlots() {
     );
 }
 
-// 第 2 步顯示目前的類型與項目：選錯的人在這裡就會發現，
-// 並知道可以按「返回類型與項目」重選，不必等到最後一步。
-function renderBookingContext() {
-  const service = selectedService();
-  elements['booking-context'].textContent =
-    `目前選擇：${BOOKING_KIND_LABELS[selectedBookingType]}${service ? ` · ${service.label}` : ''}。選錯了嗎？可按上方「返回類型與項目」重選。`;
-}
-
 function renderDayGroup(group) {
   const periods = [
     { label: '上午', accepts: (hour) => hour < 12 },
@@ -682,12 +675,7 @@ function compactDateLabel(dateKey) {
 }
 
 function renderSlots() {
-  renderBookingContext();
   const slots = availableSlots();
-  elements['slot-choice-description'].textContent =
-    selectedBookingType === 'follow_up'
-      ? '回診開放每小時 15 分與 45 分（台北時間）。'
-      : '初診開放整點與 30 分（台北時間）。';
 
   const groups = groupSlotsByDate(slots);
 
@@ -1022,6 +1010,8 @@ document.querySelectorAll('[data-booking-type]').forEach((button) =>
         return;
       }
     }
+    if (selectedBookingType === 'follow_up' && type !== 'follow_up')
+      clearReturnContact();
     selectedBookingType = type;
     // 換看診類型等於換一批時段，回到該類型的第一個可預約日期。
     activeSlotDate = undefined;
@@ -1370,6 +1360,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         if (!currentPatientContext(context)) return;
         renderAll();
         showBookingResult();
+        clearReturnContact();
         return;
       }
       state = result;
@@ -1396,6 +1387,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       );
       renderAll();
       showBookingResult();
+      clearReturnContact();
     },
     // 逾時、5xx、429 結果不明：伺服器可能已建立預約，不能說「未送出」。
     failureMessage: (error) =>
@@ -1446,14 +1438,19 @@ async function setCalendarExports(appointment, context) {
   }
 }
 
-function restartBooking({ focusHeading = true, keepContact = false } = {}) {
+// 回診確認帶入的電話與生日只屬於那一次回診流程；離開流程就清掉，
+// 免得共用裝置上的下一個人在初診表單看見前一位的資料（F-W12-15）。
+function clearReturnContact() {
+  for (const id of [
+    'patient-phone',
+    'patient-birth-month',
+    'patient-birth-day'
+  ])
+    elements[id].value = '';
+}
+
+function restartBooking({ focusHeading = true } = {}) {
   if (apiMode) client.clearPatientContext?.();
-  // 回診身分過期時，已帶入的電話與生日不該被一起清掉（F-1201-11）。
-  const kept = keepContact
-    ? ['patient-phone', 'patient-birth-month', 'patient-birth-day'].map(
-        (id) => [id, elements[id].value]
-      )
-    : [];
   resetManagedContext();
   completedAppointmentId = undefined;
   setCalendarExports(undefined);
@@ -1462,7 +1459,6 @@ function restartBooking({ focusHeading = true, keepContact = false } = {}) {
   elements['booking-lookup-status'].textContent = '';
   elements['booking-result'].textContent = '';
   elements['patient-booking-form'].reset();
-  for (const [id, value] of kept) elements[id].value = value;
   touched.clear();
   verifiedReturnBooking = false;
   selectedBookingType = 'initial';
@@ -1622,6 +1618,7 @@ elements['booking-management-close'].addEventListener('click', () => {
 });
 
 elements['booking-management-dialog'].addEventListener('close', () => {
+  elements['booking-lookup-form'].reset();
   bookingManagementReturnFocus?.focus({ preventScroll: true });
   bookingManagementReturnFocus = undefined;
 });
@@ -1632,6 +1629,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   const verification = lookupVerification();
   // 新一次身份查詢不得留下前一次的卡片與授權，即使表單在本地驗證失敗。
   resetManagedContext();
+  clearReturnContact();
   const context = capturePatientContext();
   if (apiMode) {
     client.clearPatientContext?.();
