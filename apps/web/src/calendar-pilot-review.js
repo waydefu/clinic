@@ -121,11 +121,14 @@ export function compareRows(candidate) {
 }
 
 /**
- * 卡片標題與確認文字裡的「哪一筆」。通用的「診所預約」寫「這筆預約」，不會出現
- * 「「診所預約」的預約」；不顯示患者姓名（沒有決策授權日曆審核卡顯示姓名）。
+ * 卡片標題與確認文字裡的「哪一筆」。連到診所預約時寫患者姓名；沒有姓名時，
+ * 通用的「診所預約」改寫「這筆預約」，不會出現「「診所預約」的預約」。
  * 測試日曆自己的標題照原樣，只把開頭的代碼換掉（「測試患者 17 初診 止鼾」）。
  */
 export function candidateSubject(candidate) {
+  const name = candidate.appointmentPatientName;
+  if (typeof name === 'string' && name !== '')
+    return { title: name, who: `「${name}」`, booking: `「${name}」的預約` };
   if (candidate.displayLabel === '診所預約')
     return { title: '這筆預約', who: '這筆預約', booking: '這筆預約' };
   const label = readableLabel(candidate.displayLabel);
