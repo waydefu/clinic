@@ -2949,10 +2949,13 @@ dialog {
     flex-wrap: wrap;
     white-space: normal;
   }
-  /* F-W12-11：頁尾手機兩欄（文字放大時 8rem 欄寬自動退回單欄）。 */
+  /* F-W12-11：頁尾手機兩欄（欄寬下限 max(8rem,40%) 讓欄數不超過 2；文字放大時退回單欄）。 */
   .patient-body .booking-footer__grid {
     gap: var(--space-md);
-    grid-template-columns: repeat(auto-fit, minmax(min(100%, 8rem), 1fr));
+    grid-template-columns: repeat(
+      auto-fit,
+      minmax(min(100%, max(8rem, 40%)), 1fr)
+    );
   }
   .patient-body .patient-footer select {
     max-width: 100%;

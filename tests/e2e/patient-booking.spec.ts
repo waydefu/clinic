@@ -262,6 +262,7 @@ test.describe('患者線上預約', () => {
 
   test('走完三步驟並建立一筆初診預約，完成顯示為結果', async ({ page }) => {
     // F-W12-09：載入時主區仍保有最小高度（頁尾不位移）；結果出現後才放掉。
+    await expect(page.locator('#patient-booking-app')).toBeVisible();
     expect(
       await page
         .locator('#patient-main')
@@ -328,7 +329,8 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已建立'
     );
-    // F-W12-09：結果卡與頁尾之間不留大片空白。
+    // F-W12-09：結果卡與頁尾之間不留大片空白（先等結果卡真的顯示再量）。
+    await expect(page.locator('[data-booking-result]')).toBeVisible();
     expect(
       await page.evaluate(() => {
         const card = document.querySelector('.booking-complete');
