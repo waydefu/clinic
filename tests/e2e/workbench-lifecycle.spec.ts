@@ -667,6 +667,21 @@ test.describe('工作臺其餘資料表', () => {
     ).toHaveText(['星期', '時段', '操作']);
   });
 
+  test('刪除營業時間草稿的時段前，確認句寫出星期與時間', async ({ page }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    const remove = page.locator('#draft-schedule [data-remove-weekly]').first();
+    const time = await remove
+      .locator('xpath=ancestor::tr')
+      .locator('.code')
+      .innerText();
+    await remove.click();
+    const message = page.locator('.confirm-dialog-message');
+    await expect(message).toContainText(time);
+    await expect(message).toContainText(/星期|週/);
+    await page.getByRole('button', { name: '取消' }).click();
+  });
+
   test('Case UI 可發現且 direct route 可達，Payroll UI 仍不可發現', async ({
     page
   }) => {

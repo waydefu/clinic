@@ -3018,7 +3018,12 @@ select {
 /* F-W12-08 圖示改 SVG：圓圈用 grid 置中，位置不再取決於字型的字形。 */
 :where(svg.icon) {
   display: block;
+  fill: none;
   height: 1em;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 2;
   width: 1em;
 }
 .status-icon,
@@ -3028,6 +3033,7 @@ select {
 .workflow-summary-icon,
 .slot-chip-mark,
 .tasks-clear-icon,
+.workflow-summary-chevron,
 .topbar-tools > summary > [data-icon] {
   display: inline-grid;
   place-items: center;
@@ -3042,9 +3048,6 @@ select {
 .workflow-summary-icon > svg {
   height: 1.1rem;
   width: 1.1rem;
-}
-.workflow-summary-chevron {
-  display: inline-grid;
 }
 .action-menu-icon > svg {
   height: 1.2rem;
@@ -3089,5 +3092,5 @@ select {
 .visit-not-due-hint {
   color: var(--ink-muted);
   flex-basis: 100%;
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
 }

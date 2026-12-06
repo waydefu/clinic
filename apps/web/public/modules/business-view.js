@@ -1429,22 +1429,13 @@ export function initializeBusinessView({
       const item = element('p', 'section-description');
       const details = [
         label,
+        `操作者 ${receipt.actorRef ?? '未提供'}`,
         `時間 ${receipt.acknowledgedAt ? dateLabel(receipt.acknowledgedAt) : '未提供'}`
       ];
+      if (receipt.evidenceRef) details.push(`證據 ${receipt.evidenceRef}`);
+      if (receipt.exportId) details.push(`匯出 ${receipt.exportId}`);
+      if (receipt.sha256) details.push(`檔案驗證碼 ${receipt.sha256}`);
       item.textContent = details.join(' · ');
-      // 代號與驗證碼不直接攤在畫面上；技術人員需要時展開（F-1201-14）。
-      const technical = [
-        `操作者 ${receipt.actorRef ?? '未提供'}`,
-        receipt.evidenceRef ? `證據 ${receipt.evidenceRef}` : '',
-        receipt.exportId ? `匯出 ${receipt.exportId}` : '',
-        receipt.sha256 ? `檔案驗證碼 ${receipt.sha256}` : ''
-      ].filter((part) => part !== '');
-      const more = element('details');
-      more.append(
-        element('summary', '', '詳細資料（技術人員用）'),
-        element('p', 'code', technical.join(' · '))
-      );
-      item.append(more);
       receipts.append(item);
     }
     if (receipts.childElementCount === 0)

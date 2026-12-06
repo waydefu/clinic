@@ -1,6 +1,6 @@
 // 工作臺的線稿圖示（inline SVG 字串）。取代「把 ✓ ✚ ↻ 這類文字符號塞進圓圈」：
 // 符號的墨色位置與大小隨字型而變，圓圈裡永遠偏一點；SVG 由 CSS 置中。
-// 慣例同 patient-contact.js：24x24 viewBox、不填色、stroke 走 currentColor。
+// 慣例同 patient-contact.js：24x24 viewBox、不填色、stroke 走 currentColor（這些屬性寫在 workbench.css 的 svg.icon，省傳輸量）。
 const paths = {
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
   x: '<path d="M6 6l12 12M18 6 6 18"/>',
@@ -17,5 +17,5 @@ const paths = {
 };
 
 export function icon(name) {
-  return `<svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${paths[name] ?? ''}</svg>`;
+  return `<svg class="icon" viewBox="0 0 24 24" aria-hidden="true">${paths[name]}</svg>`;
 }

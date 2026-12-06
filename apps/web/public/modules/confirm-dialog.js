@@ -163,16 +163,13 @@ function open(
 }
 
 /** 只有「我知道了」一顆按鈕的提醒框；Esc 或按鈕都算看過。回傳 Promise<void>。 */
-export function noticeDialog(
-  message,
-  { title = '提醒', confirmLabel = '我知道了' } = {}
-) {
-  ensureDialog();
-  reasonField.hidden = secretField.hidden = true;
-  secretInput.value = '';
-  return open(message, { title, confirmLabel, notice: true }).then(
-    () => undefined
-  );
+export function noticeDialog(message, labels = {}) {
+  return confirmDialog(message, {
+    title: '提醒',
+    confirmLabel: '我知道了',
+    ...labels,
+    notice: true
+  }).then(() => undefined);
 }
 
 export function confirmDialog(message, { danger = false, ...labels } = {}) {

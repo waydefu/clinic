@@ -32,7 +32,6 @@ import {
 import { upsertPatient } from './modules/patient-registry.js';
 import { runPendingAction } from './modules/async-action.js';
 import { icon } from './modules/icons.js';
-import { confirmDialog, confirmWithReason } from './modules/confirm-dialog.js';
 import {
   DELETE_APPOINTMENT_REASONS,
   PERMISSIONS,
@@ -67,6 +66,12 @@ import {
   roleLabel
 } from './modules/ui-format.js';
 
+// 確認框只在按下動作之後才需要；延後載入，不佔工作臺首次傳輸量。
+const confirmDialog = async (...args) =>
+  (await import('./modules/confirm-dialog.js')).confirmDialog(...args);
+const confirmWithReason = async (...args) =>
+  (await import('./modules/confirm-dialog.js')).confirmWithReason(...args);
+
 // 工作臺的標記與樣式直接寫在 index.html 裡，不再於執行期 fetch 一份 shell
 // 再抽換 document.body。那個做法多一次往返、會讓畫面從假骨架跳成真介面，
 // 而且是先前 CSP 事故的成因（connect-src 少了 'self' 就整頁掛掉）。
@@ -75,7 +80,7 @@ const elements = Object.fromEntries(
 );
 // index.html 裡的圖示位置（data-icon）在這裡補上 SVG；不把線稿寫進 HTML，守文件預算。
 for (const el of document.querySelectorAll('[data-icon]'))
-  el.innerHTML = icon(el.dataset.icon);
+  el.innerHTML = assertRenderable(icon(el.dataset.icon));
 const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
 // D-007 延後：有後端的線上模式不提供個管指派（STAFF-CASE-DEFERRED-2026-11-28）。
 if (isOnline) {
@@ -1172,7 +1177,7 @@ function render() {
 // 每次載入頁面只判斷一次（不佔工作臺的初始傳輸量）。
 let dailyNoticeChecked = false;
 function maybeShowDailyNotice() {
-  if (dailyNoticeChecked || state?.session?.account?.id === undefined) return;
+  if (dailyNoticeChecked || state?.session?.authenticated !== true) return;
   dailyNoticeChecked = true;
   void import('./modules/daily-notice.js').then((module) =>
     module.showDailyNotice(state)
@@ -2414,7 +2419,7 @@ elements['draft-schedule'].addEventListener('click', async (event) => {
   const removalTarget =
     weekly === null
       ? ` ${exception.dataset.removeException} 的日期例外`
-      : `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]}的這個時段`;
+      : `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent} 的時段`;
   if (
     !(await confirmDialog(`確定從營業時間草稿刪除${removalTarget}？`, {
       danger: true,
