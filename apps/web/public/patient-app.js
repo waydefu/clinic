@@ -1629,7 +1629,11 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   const verification = lookupVerification();
   // 新一次身份查詢不得留下前一次的卡片與授權，即使表單在本地驗證失敗。
   resetManagedContext();
-  clearReturnContact();
+  // 只在離開回診流程時清除；初診使用者自己打的電話與生日要保留。
+  if (selectedBookingType === 'follow_up' || verifiedReturnBooking) {
+    clearReturnContact();
+    updateSubmitState();
+  }
   const context = capturePatientContext();
   if (apiMode) {
     client.clearPatientContext?.();

@@ -2999,6 +2999,8 @@ dialog {
   border: 0;
   border-radius: 0;
   margin-inline-start: var(--space-md);
+  text-decoration-line: underline;
+  text-underline-offset: 0.2em;
 }
 .patient-body .patient-header .patient-management-open {
   margin-inline-start: auto;
@@ -3010,7 +3012,10 @@ dialog {
 }
 /* F-W12-14：生日與國籍並排（區塊夠寬時），其餘欄位整列；手機自動退回單欄。 */
 .patient-body #patient-identity-section .patient-form-section-fields {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(11rem, calc((100% - var(--space-xs)) / 2))), 1fr)
+  );
 }
 .patient-body #patient-identity-section .patient-form-section-fields > label,
 .patient-body
@@ -3020,8 +3025,12 @@ dialog {
   grid-column: 1 / -1;
 }
 @media (max-width: 48rem) {
-  .patient-body .patient-site-link {
+  .patient-body .patient-header .patient-site-link {
     margin-inline-start: 0;
+  }
+  .patient-body .patient-footer .theme-picker-label {
+    flex-wrap: wrap;
+    white-space: normal;
   }
   /* F-W12-11：頁尾手機兩欄；品牌與聯絡整列，門診時間與隱私與顯示並排。 */
   .patient-body .booking-footer__grid {

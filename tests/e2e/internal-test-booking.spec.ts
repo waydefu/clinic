@@ -3929,6 +3929,36 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('#patient-birth-day')).toHaveValue('');
   });
 
+  // F-W12-15：回診驗證後再送一次查詢（流程切回初診）不得把前一位的電話與生日留在初診表單。
+  test('a second lookup after return verification leaves no carried contact in the initial form', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    await stubV1(
+      page,
+      {
+        slots: [{ slotId: SLOT, kind: 'follow_up', startsAt, available: true }]
+      },
+      'closed',
+      {},
+      {
+        returnLookup: { outcome: 'schedule', sessionId: 'return_session_e3' }
+      }
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    await expect(page.locator('#patient-phone')).toHaveValue('0912000001');
+    await page.locator('#booking-management-open').click();
+    await page.locator('#booking-lookup-phone').fill('0912000002');
+    await page.locator('#booking-lookup-birth-month').fill('02');
+    await page.locator('#booking-lookup-birth-day').fill('20');
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await page.locator('#booking-management-close').click();
+    await expect(page.locator('#patient-phone')).toHaveValue('');
+    await expect(page.locator('#patient-birth-month')).toHaveValue('');
+    await expect(page.locator('#patient-birth-day')).toHaveValue('');
+  });
+
   // 查詢卡（沒有項目名稱的線上卡）：焦點、確認句、失敗訊息。
   async function openOnlineCard(
     page: Page,
