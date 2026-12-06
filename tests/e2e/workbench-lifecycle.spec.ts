@@ -3006,6 +3006,9 @@ test.describe('W12 workbench fixes', () => {
     await page.setViewportSize({ width: 961, height: 900 });
     await login(page);
     const hits = await page.evaluate(() => {
+      // 登入後頁面會把焦點與捲動帶到第一個區塊；頂欄不是 sticky，不回到頂端的話
+      // 三個控制項都在視窗外，elementFromPoint 回 null，量到的不是「被蓋住」。
+      window.scrollTo(0, 0);
       const probe = (el: Element | null) => {
         if (el === null) return 'missing';
         const r = el.getBoundingClientRect();
@@ -3013,7 +3016,9 @@ test.describe('W12 workbench fixes', () => {
           r.left + r.width / 2,
           r.top + r.height / 2
         );
-        return hit !== null && el.contains(hit) ? 'ok' : `covered:${hit?.id}`;
+        return hit !== null && el.contains(hit)
+          ? 'ok'
+          : `covered:${hit === null ? `null@${Math.round(r.left)},${Math.round(r.top)}` : `${hit.tagName}#${hit.id}`}`;
       };
       return {
         logout: probe(document.querySelector('#logout')),

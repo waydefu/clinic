@@ -86,8 +86,8 @@ try {
       await page.clock.setFixedTime(new Date(fixedTime));
       // 與 e2e 的 suppressDailyNotice 相同：讓「今日提醒」鍵一律回「已看過」。
       await page.addInitScript(() => {
-        const original = Storage.prototype.getItem;
-        Storage.prototype.getItem = function (key) {
+        const original = globalThis.Storage.prototype.getItem;
+        globalThis.Storage.prototype.getItem = function (key) {
           return String(key).startsWith('beauessence_daily_notice:')
             ? '9999-12-31'
             : original.call(this, key);

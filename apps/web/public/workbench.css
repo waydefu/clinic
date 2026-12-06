@@ -3039,7 +3039,6 @@ select {
 .slot-chip-mark,
 .tasks-clear-icon,
 .workflow-summary-chevron,
-.sort-arrow,
 .empty-state-icon,
 .appointment-note-button > span,
 #notification-close,
@@ -3059,12 +3058,16 @@ select {
   height: 1.1rem;
   width: 1.1rem;
 }
+/* 圖示外框（viewBox 的留白）不佔橫向空間：佔位寬度與先前的文字符號（⋮、⌄）相當，
+   否則表格處置欄變寬，1280 寬放不下（那一欄是 nowrap、寬度跟內容走）。 */
 .action-menu-icon > svg {
   height: 1.2rem;
+  margin-inline: -0.45rem;
   width: 1.2rem;
 }
 .action-menu-chevron > svg {
   height: 0.9rem;
+  margin-inline: -0.2rem;
   width: 0.9rem;
 }
 .tasks-clear-icon {
@@ -3103,4 +3106,14 @@ select {
   color: var(--ink-muted);
   flex-basis: 100%;
   font-size: var(--text-body);
+}
+/* 桌機寬表（清單 64rem 以上）的處置欄是 nowrap 的一排：一句說明會把整欄撐寬、
+   表放不下。這時原因仍留在按鈕的 title 與 aria-describedby；說明列只在換行排列時
+   顯示（手機卡片、中寬表的直排）。 */
+@media (min-width: 48.0625rem) {
+  @container (width >= 64rem) {
+    .appointment-table .visit-not-due-hint {
+      display: none;
+    }
+  }
 }

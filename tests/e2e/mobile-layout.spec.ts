@@ -134,13 +134,20 @@ test.describe('工作臺手機版版面', () => {
       .locator('[data-appointment-card] .appointment-controls')
       .first();
     const actionBoxes = await controls
-      .locator(':scope > *')
+      .locator(':scope > :not(.visit-not-due-hint)')
       .evaluateAll((items) =>
         items.map((item) => {
           const box = item.getBoundingClientRect();
           return { y: box.y, width: box.width };
         })
       );
+    // 到診還沒到時間時，原因（.visit-not-due-hint，P3）直接寫在到診鍵下面，不是處置鍵；
+    // 這裡只數處置鍵，並確認原因緊接在到診鍵之後。
+    await expect(
+      controls.locator(
+        '[data-appointment-action="arrive"] + .visit-not-due-hint'
+      )
+    ).toHaveCount(1);
     // 處置鍵一個一列、同寬：「更多處置」就地展開，和修改備註並排的話展開時會換列
     // 跳動，所以開關自己佔一整列（E2b 第三輪 #4）。
     expect(actionBoxes).toHaveLength(3);

@@ -859,7 +859,7 @@ export function renderAppointments(
     const active = sort.column === sortKey;
     const ariaSort = active ? ` aria-sort="${sort.direction}"` : '';
     const arrow = active
-      ? `<span class="sort-arrow" aria-hidden="true">${icon(sort.direction === 'ascending' ? 'chevronUp' : 'chevronDown')}</span>`
+      ? `<span class="sort-arrow" aria-hidden="true">${sort.direction === 'ascending' ? '&#9650;' : '&#9660;'}</span>`
       : '';
     return `<th scope="col" role="columnheader"${ariaSort}><button class="sort-button" type="button" data-sort-column="${escapeHtml(sortKey)}">${label}${arrow}</button></th>`;
   }).join('');
