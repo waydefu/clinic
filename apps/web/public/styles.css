@@ -2915,6 +2915,9 @@ dialog {
 }
 .patient-body .booking-layout {
   padding-bottom: var(--space-xl);
+  /* prefers-reduced-motion 的 `* { transition-duration }` 讓 padding-top 變成 0.01ms 的過渡：
+     步驟換成 result 的那一幀仍量到 16px，結果卡被捲到頁首下。這裡不要過渡。 */
+  transition-property: none;
 }
 /* F-W12-12：標誌靠左、「回官網」緊接標誌的安靜文字連結、「查詢／取消預約」獨自靠右。 */
 .patient-body .patient-header .patient-site-link {
@@ -2970,8 +2973,8 @@ dialog {
     overflow-wrap: anywhere;
   }
 }
-/* 窄於 28.5rem 才讓品牌與聯絡整列；其上兩欄。 */
-@media (max-width: 28.5rem) {
+/* 窄於 30rem 才讓品牌與聯絡整列；其上兩欄。 */
+@media (max-width: 30rem) {
   .patient-body .booking-footer__grid > div:nth-child(-n + 2) {
     grid-column: 1 / -1;
   }

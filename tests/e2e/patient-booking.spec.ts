@@ -11,7 +11,7 @@ import {
   openPatientRescheduleControls,
   submitBooking
 } from './support/patient';
-import { STORAGE_KEY, login } from './support/workbench';
+import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
 
 /** 讀出瀏覽器裡的合成狀態。斷言「送出去的東西真的存下來了」時用。 */
 async function syntheticState(page: import('@playwright/test').Page) {
@@ -152,6 +152,8 @@ test.describe('患者線上預約', () => {
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    // 步驟換場的自動捲動（可能是平滑捲動）停下來後再量可見卡片的上緣。
+    await waitForScrollIdle(page);
     const top = await page
       .locator('[data-booking-step="2"]')
       .evaluate((el) => el.getBoundingClientRect().top);
@@ -184,6 +186,32 @@ test.describe('患者線上預約', () => {
     await page.setViewportSize({ width: 600, height: 900 });
     r = await rows();
     expect(r.birth).toBe(r.nationality);
+  });
+
+  // 結果卡不得被捲到黏頂的頁首之下（減少動態時 padding-top 過渡曾讓它被蓋住 8px）。
+  test('手機送出後結果卡不被頁首蓋住', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await page.locator('#patient-name').fill('測試患者甲');
+    await page.locator('#patient-phone').fill('0912345678');
+    await fillBirthDate(page, { month: '05', day: '20' });
+    await chooseNationality(page);
+    await page.locator('#privacy-consent').check();
+    await page.locator('#synthetic-confirmation').check();
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('.booking-complete')).toBeVisible();
+    await waitForScrollIdle(page);
+    const { card, headerBottom } = await page.evaluate(() => ({
+      card: document.querySelector('.booking-complete')!.getBoundingClientRect()
+        .top,
+      headerBottom: document
+        .querySelector('.patient-header')!
+        .getBoundingClientRect().bottom
+    }));
+    expect(card).toBeGreaterThanOrEqual(headerBottom);
   });
 
   // 2026-11-16：手機不放資訊卡，標題下要看得到求助電話；桌機有資訊卡就不重複。
