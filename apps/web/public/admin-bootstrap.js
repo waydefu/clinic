@@ -67,10 +67,19 @@ import {
 } from './modules/ui-format.js';
 
 // 確認框只在按下動作之後才需要；延後載入，不佔工作臺首次傳輸量。
+// 載入失敗（診所網路不穩）時給中文提示並當作取消，不讓按鈕看起來沒反應。
+async function loadConfirmModule() {
+  try {
+    return await import('./modules/confirm-dialog.js');
+  } catch {
+    message('確認視窗載入失敗，請檢查網路後再試一次。', 'error');
+    return undefined;
+  }
+}
 const confirmDialog = async (...args) =>
-  (await import('./modules/confirm-dialog.js')).confirmDialog(...args);
+  (await loadConfirmModule())?.confirmDialog(...args) ?? false;
 const confirmWithReason = async (...args) =>
-  (await import('./modules/confirm-dialog.js')).confirmWithReason(...args);
+  (await loadConfirmModule())?.confirmWithReason(...args);
 
 // 工作臺的標記與樣式直接寫在 index.html 裡，不再於執行期 fetch 一份 shell
 // 再抽換 document.body。那個做法多一次往返、會讓畫面從假骨架跳成真介面，
@@ -1174,14 +1183,17 @@ function render() {
 }
 
 // F-W12-06：每個台北日第一次登入時顯示一次「今日提醒」。模組在需要時才載入，
-// 每次載入頁面只判斷一次（不佔工作臺的初始傳輸量）。
-let dailyNoticeChecked = false;
+// 每個帳號每次載入只判斷一次（同一次載入換帳號登入會再判斷；不佔工作臺的初始傳輸量）。
+let dailyNoticeAccountId;
 function maybeShowDailyNotice() {
-  if (dailyNoticeChecked || state?.session?.authenticated !== true) return;
-  dailyNoticeChecked = true;
-  void import('./modules/daily-notice.js').then((module) =>
-    module.showDailyNotice(state)
-  );
+  if (state?.session?.authenticated !== true) return;
+  const accountId = state.session.account.id;
+  if (dailyNoticeAccountId === accountId) return;
+  dailyNoticeAccountId = accountId;
+  // 提醒不是必要流程；模組載入失敗就略過，不留 unhandled rejection。
+  import('./modules/daily-notice.js')
+    .then((module) => module.showDailyNotice(state))
+    .catch(() => {});
 }
 
 // 導覽鈴鐺：有「取消待確認」或「已過時未處理」時亮紅點，提醒櫃台別忽略。
@@ -2418,7 +2430,7 @@ elements['draft-schedule'].addEventListener('click', async (event) => {
   // 確認句寫出要刪的是哪一天（P3），不是籠統的「此設定」。
   const removalTarget =
     weekly === null
-      ? ` ${exception.dataset.removeException} 的日期例外`
+      ? `${formatFullDate(`${exception.dataset.removeException}T00:00:00+08:00`)}的日期例外`
       : `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent} 的時段`;
   if (
     !(await confirmDialog(`確定從營業時間草稿刪除${removalTarget}？`, {

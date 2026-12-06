@@ -20,16 +20,14 @@ export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
 // 以「帳號代號＋台北日期」為單位記一次；代號是不透明的，不含個人資料。
 // 存取 localStorage 失敗（無痕模式等）時照樣提醒，只是這次載入內不重複（呼叫端守住）。
 // 記的日期不早於今天就視為已看過（測試用遠未來日期預先封住）。
-export function takeDailyNotice(
-  accountId,
-  today,
-  storage = globalThis.localStorage
-) {
+export function takeDailyNotice(accountId, today, storage) {
   const key = `beauessence_daily_notice:${accountId}`;
   try {
-    const seen = storage.getItem(key);
+    // 預設值在 try 內才取：存取 globalThis.localStorage 本身就可能丟 SecurityError。
+    const store = storage ?? globalThis.localStorage;
+    const seen = store.getItem(key);
     if (seen !== null && seen >= today) return false;
-    storage.setItem(key, today);
+    store.setItem(key, today);
   } catch {
     // 無法記錄就仍然顯示。
   }

@@ -33,6 +33,26 @@ it('儲存空間不能用時照樣提醒', () => {
   expect(takeDailyNotice('staff_a', '2026-12-06', broken)).toBe(true);
 });
 
+it('讀取 globalThis.localStorage 本身就丟錯（SecurityError）時照樣提醒', () => {
+  const descriptor = Object.getOwnPropertyDescriptor(
+    globalThis,
+    'localStorage'
+  );
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    get: () => {
+      throw new Error('SecurityError');
+    }
+  });
+  try {
+    expect(takeDailyNotice('staff_a', '2026-12-06')).toBe(true);
+  } finally {
+    if (descriptor)
+      Object.defineProperty(globalThis, 'localStorage', descriptor);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+});
+
 it('提醒文字來自單一常數，內容含今日件數', () => {
   const text = dailyNoticeMessage({ today: 3, cancellations: 1, overdue: 0 });
   expect(text).toContain('3 筆預約');
