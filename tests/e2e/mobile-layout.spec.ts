@@ -730,7 +730,7 @@ for (const width of [320, 360, 375, 390, 768]) {
     await expect(trigger).toBeFocused();
     await page.keyboard.press('Enter');
     await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await expect(nav.locator('a')).toHaveCount(8);
+    await expect(nav.locator('a')).toHaveCount(9);
     for (const id of WORKSPACE_DESTINATIONS) {
       const link = nav.locator(`a[href="#${id}"]`);
       await page.keyboard.press('Tab');
@@ -743,6 +743,17 @@ for (const width of [320, 360, 375, 390, 768]) {
       expect(
         await link.evaluate((el) => el.scrollWidth - el.clientWidth)
       ).toBeLessThanOrEqual(1);
+      if (id === 'case-section') {
+        // 「日曆審核」是整頁連結（不在 WORKSPACE_DESTINATIONS），緊接在個管指派之後。
+        const calendarLink = nav.locator('a[href="/staff?calendarPilot=1"]');
+        await page.keyboard.press('Tab');
+        await expect(calendarLink).toBeFocused();
+        await expect(calendarLink).toBeInViewport();
+        const calendarBox = await calendarLink.boundingBox();
+        expect(calendarBox!.height).toBeGreaterThanOrEqual(44);
+        expect(calendarBox!.x).toBeGreaterThanOrEqual(0);
+        expect(calendarBox!.x + calendarBox!.width).toBeLessThanOrEqual(width);
+      }
     }
     await page.keyboard.press('Escape');
     await expect(trigger).toBeFocused();

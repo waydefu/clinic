@@ -1,6 +1,11 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { createBooking, login, showAllAppointments } from './support/workbench';
+import {
+  createBooking,
+  login,
+  showAllAppointments,
+  suppressDailyNotice
+} from './support/workbench';
 
 export const PUBLIC_PAGE_SCAN_ROUTES = [
   '/staff',
@@ -283,6 +288,7 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
   test(`manifest public page 的互動元素都看得出可以按：${route}`, async ({
     page
   }) => {
+    await suppressDailyNotice(page);
     await page.goto(route);
 
     if (route === WORKBENCH_ROUTE) {
@@ -315,6 +321,7 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
 
 test.describe('可點擊性（affordance）', () => {
   test('工作臺每個工作區的互動元素都看得出可以按', async ({ page }) => {
+    await suppressDailyNotice(page);
     await page.goto(WORKBENCH_ROUTE);
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();
@@ -512,6 +519,7 @@ test.describe('可點擊性（affordance）', () => {
   });
 
   test('同一個 class 在不同容器裡長得一樣', async ({ page }) => {
+    await suppressDailyNotice(page);
     await page.goto(WORKBENCH_ROUTE);
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();

@@ -203,6 +203,7 @@ test.describe('工作臺深連結還原', () => {
 
 test.describe('待處理狀態', () => {
   test('送出期間按鈕會換成忙碌文字，且不設 aria-busy', async ({ page }) => {
+    await suppressDailyNotice(page);
     await page.goto('/staff');
     await page.evaluate(() => window.localStorage.clear());
     await page.reload();
@@ -679,6 +680,22 @@ test.describe('工作臺其餘資料表', () => {
     const message = page.locator('.confirm-dialog-message');
     await expect(message).toContainText(time);
     await expect(message).toContainText(/星期|週/);
+    await page.getByRole('button', { name: '取消' }).click();
+  });
+
+  test('刪除日期例外前，確認句寫出完整日期', async ({ page }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await page.locator('#exception-date').fill('2030-12-31');
+    await page.locator('#exception-kind').selectOption('closed');
+    await page.locator('#date-exception-form button[type="submit"]').click();
+    await expect(page.locator('#date-exception-form-status')).toContainText(
+      '日期例外已加入'
+    );
+    await page.locator('[data-remove-exception="2030-12-31"]').click();
+    await expect(page.locator('.confirm-dialog-message')).toContainText(
+      '2030年12月31日'
+    );
     await page.getByRole('button', { name: '取消' }).click();
   });
 
@@ -3036,10 +3053,28 @@ test.describe('W12 workbench fixes', () => {
     await notice.getByRole('button', { name: '我知道了' }).click();
     await expect(notice).toBeHidden();
 
-    // 同一天再載入不再提醒。
+    // 同一天再載入不再提醒。takeDailyNotice 讀鍵與（若要提醒）建立對話框在同一個
+    // 同步工作裡完成，所以「已讀過該鍵」就是決定已跑完的確定訊號；沒有它，
+    // 對話框數量 0 可能只是還沒輪到。
+    await page.addInitScript(() => {
+      // eslint-disable-next-line @typescript-eslint/unbound-method -- 以 call 呼叫原函式
+      const original = Storage.prototype.getItem;
+      Storage.prototype.getItem = function (key: string) {
+        if (String(key).startsWith('beauessence_daily_notice:'))
+          (
+            window as unknown as { __dailyNoticeRead?: boolean }
+          ).__dailyNoticeRead = true;
+        return original.call(this, key);
+      };
+    });
     await page.reload();
     await expect(page.locator('#login-view')).toBeHidden();
     await expect(page.locator('#workspace-title')).toBeVisible();
+    await page.waitForFunction(
+      () =>
+        (window as unknown as { __dailyNoticeRead?: boolean })
+          .__dailyNoticeRead === true
+    );
     await expect(page.getByRole('dialog', { name: '今日提醒' })).toHaveCount(0);
 
     // 記錄的日期早於今天，就是新的一天：再提醒一次。
