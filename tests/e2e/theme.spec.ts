@@ -4,7 +4,11 @@ import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 
-import { createBooking, login } from './support/workbench.js';
+import {
+  createBooking,
+  login,
+  suppressDailyNotice
+} from './support/workbench.js';
 
 // 三個主題必須真的覆蓋整個頁面。
 //
@@ -386,6 +390,7 @@ test.describe('動效系統', () => {
       // 用 emulateMedia 明確設定，不靠 test.use()——實測後者在這個設定檔下
       // **沒有生效**（頁面裡量到的 matchMedia 仍是 false），測試會因此驗錯前提。
       await page.emulateMedia({ reducedMotion: 'no-preference' });
+      await suppressDailyNotice(page);
       await applyTheme(page, '/staff', 'light');
       await page.locator('#login-account').fill('admin');
       await page.locator('#login-password').fill('beauessence-admin');
@@ -471,6 +476,7 @@ test.describe('動效系統', () => {
   test.describe('要求減少動效時', () => {
     test('動效關掉，但「哪一列變了」這個資訊不能跟著消失', async ({ page }) => {
       await page.emulateMedia({ reducedMotion: 'reduce' });
+      await suppressDailyNotice(page);
       await applyTheme(page, '/staff', 'light');
       await page.locator('#login-account').fill('admin');
       await page.locator('#login-password').fill('beauessence-admin');
@@ -591,6 +597,7 @@ const calendarBookingRole = ROLES.map((role) => {
   )[0]?.role;
 
 async function mockCalendarPilot(page: Page) {
+  await suppressDailyNotice(page);
   await page.addInitScript((role) => {
     sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
     sessionStorage.setItem('calPilotRole', role as string);

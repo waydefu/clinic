@@ -3,7 +3,7 @@ import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../../apps/api/src/platform/authorization/rbac.js';
 import { ROLES } from '../../packages/domain/src/roles.js';
-import { login, switchRole } from './support/workbench.js';
+import { login, suppressDailyNotice, switchRole } from './support/workbench.js';
 
 const FIREBASE_CONFIG = {
   apiKey: 'synthetic-browser-test-key',
@@ -60,6 +60,7 @@ type BusinessListenerTrackerWindow = Window & {
 };
 
 async function enableServerSession(page, role = BUSINESS_EXPORT_ROLE) {
+  await suppressDailyNotice(page);
   await page.addInitScript((initialRole) => {
     sessionStorage.setItem('calPilotCsrf', 'csrf_synthetic_test');
     sessionStorage.setItem('calPilotRole', initialRole);
@@ -482,7 +483,7 @@ test.describe('商務與驗收工作區', () => {
       })
       .toBe(2);
     await expect(page.locator('#business-section')).toContainText(
-      '此功能只在 C1 伺服器模式可用'
+      '商務與驗收需連線診所測試伺服器才能使用。'
     );
     await expect(page.locator('#business-content')).toBeHidden();
     expect(businessRequests).toEqual([]);
@@ -513,6 +514,35 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).toHaveCount(0);
     await page.goto('/staff#business-section');
     await expect(page).toHaveURL(/#overview$/);
+  });
+
+  // F-1201-15：載入到一半就切走，「正在載入」不能留在畫面上。
+  test('leaving the business tab mid-load clears the loading text', async ({
+    page
+  }) => {
+    await login(page, 'admin');
+    await page.goto('/staff');
+    await page.route(
+      /\/modules\/business-view\.[a-f0-9]+\.js$/,
+      async (route) => {
+        await new Promise((resolve) => setTimeout(resolve, 1500));
+        await route.continue();
+      }
+    );
+    await page.getByRole('link', { name: '商務與驗收' }).click();
+    await expect(page.locator('#business-availability')).toContainText(
+      '正在載入'
+    );
+    await page.evaluate(() => {
+      window.location.hash = '#overview';
+    });
+    await expect(page.locator('#business-availability')).not.toContainText(
+      '正在載入'
+    );
+    await page.waitForTimeout(2000);
+    await expect(page.locator('#business-availability')).not.toContainText(
+      '正在載入'
+    );
   });
 
   test('creates, checks, downloads, and revokes an audited CSV export', async ({
@@ -587,6 +617,12 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).toContainText(
       '剩餘 3 次下載'
     );
+    // F-1201-14：檔案驗證碼預設收合，不直接攤在畫面上。
+    const verification = page.locator('details', {
+      hasText: '檔案驗證碼（技術人員用）'
+    });
+    await expect(verification).toBeVisible();
+    await expect(verification.locator('[data-export-hash]')).toBeHidden();
     expect(writes[0]?.body).toEqual({
       idempotencyKey: expect.stringMatching(/^[a-f0-9]{32}$/),
       format: 'csv',

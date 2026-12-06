@@ -20,6 +20,23 @@ const PASSWORDS: Record<WorkbenchRole, string> = {
 };
 
 /**
+ * 「今日提醒」每個台北日第一次登入會跳出一次模態框（F-W12-06），背景會 inert，
+ * 會擋掉幾乎所有工作臺測試。這裡讓讀取該鍵時一律回「已看過」；不寫入 localStorage，
+ * 所以不影響各測試對 localStorage 內容與長度的斷言。要測提醒本身的測試不呼叫它。
+ */
+export async function suppressDailyNotice(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    // eslint-disable-next-line @typescript-eslint/unbound-method -- 以 call 呼叫原函式
+    const original = Storage.prototype.getItem;
+    Storage.prototype.getItem = function (key: string) {
+      return String(key).startsWith('beauessence_daily_notice:')
+        ? '9999-12-31'
+        : original.call(this, key);
+    };
+  });
+}
+
+/**
  * 以指定角色登入。
  *
  * `fresh` 會清掉殘留的 localStorage 並重載（沒有殘留就不重載）：合成狀態存在瀏覽器裡，跨測試殘留會讓
@@ -35,9 +52,16 @@ export async function login(
   {
     fresh = true,
     path = '/staff',
-    awaitBoot = false
-  }: { fresh?: boolean; path?: string; awaitBoot?: boolean } = {}
+    awaitBoot = false,
+    dailyNotice = false
+  }: {
+    fresh?: boolean;
+    path?: string;
+    awaitBoot?: boolean;
+    dailyNotice?: boolean;
+  } = {}
 ): Promise<void> {
+  if (!dailyNotice) await suppressDailyNotice(page);
   await page.goto(path);
   if (fresh) {
     // 每支測試的 context 本來就是空的；只有真的有殘留（例如 addInitScript 寫入）

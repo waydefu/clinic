@@ -2546,7 +2546,8 @@ describe('staff list follows the continuation cursor', () => {
             serviceIds: ['procedure_septum', 'procedure_soft_palate']
           }
         : {}),
-      ...(index === 2 ? { serviceId: 'service_raw_code_001' } : {})
+      ...(index === 2 ? { serviceId: 'service_raw_code_001' } : {}),
+      ...(index === 3 ? { serviceId: 'service_snoring' } : {})
     }));
 
   type Range = 'upcoming' | 'past';
@@ -2647,14 +2648,15 @@ describe('staff list follows the continuation cursor', () => {
   });
 
   it('restores Chinese item labels from the listed ids and never shows a raw code', async () => {
-    const { state } = stateWithBookingPages({ upcoming: [3] });
+    const { state } = stateWithBookingPages({ upcoming: [4] });
 
     const loaded = await state;
 
     expect(loaded.appointments.map((item: any) => item.itemLabel)).toEqual([
       '鼻中膈彎曲',
       '鼻中膈彎曲、軟顎懸壅垂',
-      '其他項目'
+      '其他項目',
+      '止鼾'
     ]);
     expect(loaded.appointments[1].itemIds).toEqual([
       'procedure_septum',

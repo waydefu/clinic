@@ -84,6 +84,15 @@ try {
         if (m.type() === 'warning') warnings.push(m.text());
       });
       await page.clock.setFixedTime(new Date(fixedTime));
+      // 與 e2e 的 suppressDailyNotice 相同：讓「今日提醒」鍵一律回「已看過」。
+      await page.addInitScript(() => {
+        const original = globalThis.Storage.prototype.getItem;
+        globalThis.Storage.prototype.getItem = function (key) {
+          return String(key).startsWith('beauessence_daily_notice:')
+            ? '9999-12-31'
+            : original.call(this, key);
+        };
+      });
       await page.goto(`/${surface}`);
       if (surface === 'staff') {
         await page.locator('#login-account').fill('admin');
