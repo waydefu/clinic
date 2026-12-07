@@ -325,7 +325,7 @@ test.describe('手機 sticky #status 不蓋住焦點與下一個可點目標', (
     await login(page);
     await createBooking(page);
     const covered = async (label: string) => {
-      // html 是 scroll-behavior: smooth，等捲動停穩再量。
+      // 程式捲動預設平滑（modules/scroll-motion.js），等捲動停穩再量。
       await page.evaluate(
         () =>
           new Promise<void>((resolve) => {
