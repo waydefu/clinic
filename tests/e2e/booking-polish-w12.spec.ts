@@ -1,7 +1,5 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { STORAGE_KEY } from './support/workbench';
-
 // W12 booking-page polish (F-W12-22/23/30 + reduced-motion result heading).
 // Synthetic values only.
 
@@ -67,15 +65,17 @@ for (const width of WIDTHS) {
   }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/booking');
-    // Seed a two-interval day so the 、-joined summary is exercised too.
-    await page.evaluate((key) => {
-      const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    // Seed a two-interval day so the 、-joined summary is exercised too. The
+    // booking page never persists state itself, so go through its own schema module.
+    await page.evaluate(async (url) => {
+      const { loadState, saveState } = await import(url);
+      const state = loadState();
       state.schedule.weeklyAvailability[0].intervals = [
         { startLocalTime: '09:00', endLocalTime: '12:00' },
         { startLocalTime: '14:00', endLocalTime: '18:00' }
       ];
-      window.localStorage.setItem(key, JSON.stringify(state));
-    }, STORAGE_KEY);
+      saveState(state);
+    }, '/modules/state-schema.js');
     await page.reload();
     const ranges = page.locator('#patient-hours-footer .hours-range');
     await expect(ranges).toHaveCount(4);
@@ -106,9 +106,9 @@ test.describe('F-W12-30: touch hover does not darken a non-selected slot', () =>
     await page.locator('#patient-services [data-service]').first().tap();
     const chips = page.locator('[data-patient-slot]');
     await expect(chips.nth(1)).toBeVisible();
-    // Tap one chip, then another: the first is non-selected but keeps :hover on touch.
-    await chips.nth(0).tap();
-    await chips.nth(1).tap();
+    // Under (hover: none) a lingering :hover must not darken an unselected chip;
+    // hover without selecting so every chip stays in the unselected state.
+    await chips.nth(0).hover();
     const colours = await chips.evaluateAll((els) =>
       els
         .filter((el) => !el.classList.contains('is-selected'))
