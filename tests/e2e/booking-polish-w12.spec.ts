@@ -21,8 +21,7 @@ async function applyTheme(page: Page, theme: string) {
 /** Contrast of an element's text colour against the first opaque ancestor background. */
 async function hintContrast(page: Page, selector: string): Promise<number> {
   return page.evaluate((sel) => {
-    const parse = (value: string) =>
-      (value.match(/[\d.]+/g) ?? []).map(Number);
+    const parse = (value: string) => (value.match(/[\d.]+/g) ?? []).map(Number);
     const lum = ([r, g, b]: number[]) => {
       const ch = (v: number) => {
         const c = v / 255;
