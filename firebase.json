@@ -15,7 +15,7 @@
       {
         "source": "/",
         "destination": "/booking",
-        "type": 302
+        "type": 301
       },
       {
         "source": "/index.html",
