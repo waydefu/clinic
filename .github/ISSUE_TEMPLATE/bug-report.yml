@@ -1,0 +1,74 @@
+name: 缺陷回報
+description: 重現得出的錯誤或不符預期的行為
+title: '[缺陷] '
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **不要貼真實資料。** 病患、薪資、行事曆、員工、社群訊息的內容，以及金鑰、token、服務帳號檔，一律不得出現在 issue、截圖或 log 裡；請改用合成資料，或只描述欄位與形狀。
+  - type: dropdown
+    id: classification
+    attributes:
+      label: 分類
+      description: 依 CLAUDE.md 的缺陷分類，選一個。
+      options:
+        - CONFIRMED
+        - LIKELY
+        - NEEDS-RUNTIME-REPRODUCTION
+        - NOT-A-BUG
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: 重現步驟
+      description: 失敗的測試、指令或 Playwright spec 最好；重現不出來就直接寫「無法重現」。
+      placeholder: |
+        1.
+        2.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: 預期行為
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: 實際行為
+      description: 附錯誤訊息或輸出（先移除任何真實資料與祕密）。
+    validations:
+      required: true
+  - type: input
+    id: surface
+    attributes:
+      label: 介面與寬度
+      description: 介面問題才填，例如「工作臺、手機 390px」。
+  - type: input
+    id: commit
+    attributes:
+      label: 發現時的 commit
+      placeholder: 例如 main 的 commit SHA
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: 影響程度
+      options:
+        - P0（安全底線或資料外洩）
+        - P1（主要流程壞掉）
+        - P2（次要流程或有替代做法）
+        - P3（外觀或文字）
+    validations:
+      required: true
+  - type: checkboxes
+    id: no-real-data
+    attributes:
+      label: 確認
+      options:
+        - label: 我確認此 issue 沒有真實資料或祕密。
+          required: true
