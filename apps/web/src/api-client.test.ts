@@ -326,6 +326,15 @@ describe('fetch network failures', () => {
         message: '目前無法連線'
       });
     }
+    // 訊息含 fetch／connection 字樣的程式 TypeError 也不是斷線。
+    for (const message of [
+      "Cannot read properties of undefined (reading 'connection')",
+      'this.fetchImpl is not a function'
+    ]) {
+      expect(asApiClientError(new TypeError(message)).code).not.toBe(
+        'SERVICE_UNAVAILABLE'
+      );
+    }
     // 程式錯誤的 TypeError 不是斷線。
     expect(
       asApiClientError(new TypeError('x is not a function')).retryable

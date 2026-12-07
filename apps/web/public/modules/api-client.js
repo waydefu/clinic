@@ -89,12 +89,15 @@ class TransportTimeoutError extends Error {
 // fetch 在斷線時丟 TypeError（Chromium「Failed to fetch」、WebKit「Load failed」、
 // Firefox「NetworkError…」）。結果不明，和 transport 保留冪等 key 的判斷一致：
 // 可重試的 SERVICE_UNAVAILABLE，畫面只給中文。
-// shortcut: 以訊息比對區分網路失敗與程式的 TypeError；有穩定的錯誤型別時改用型別。
+// shortcut: 瀏覽器對斷線沒有穩定的錯誤型別，只能整句比對已知訊息（不用子字串，
+// 以免程式的 TypeError 被當成斷線）；平台提供穩定訊號時改用該訊號。
 export function asApiClientError(error) {
   if (error instanceof ApiClientError) return error;
   if (
     error instanceof TypeError &&
-    /fetch|network|load failed|connection/i.test(error.message)
+    /^(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?|fetch failed)$/.test(
+      error.message
+    )
   )
     return new ApiClientError('目前無法連線', {
       code: 'SERVICE_UNAVAILABLE',
