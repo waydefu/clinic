@@ -1,6 +1,6 @@
 # ADR-0006: Index Release Requires Per-Page Publication Approval
 
-Status: Draft for review in WEB-P0-01; takes force on merge
+Status: Accepted — merged and in force since commit `a1220d7f` (WEB-P0-01)
 Date: 2026-09-07
 
 ## Context
