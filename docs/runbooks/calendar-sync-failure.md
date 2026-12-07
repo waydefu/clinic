@@ -8,6 +8,29 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 完整事故欄位見 [stage-e-operational.md](stage-e-operational.md)
 （Calendar sync failure、410 recovery、watch channel renewal）。
 
+## 第一期（C1 合成環境）怎麼運作
+
+適用 C1 合成環境（專用測試日曆、合成資料）；第一期交接範圍見
+[交接總規劃](../plans/2026-12-02-phase1-handover-master-plan.md)。
+
+- **輪詢**：Cloud Scheduler 工作 `internal-test-calendar-sync` 每 5 分鐘（`*/5 * * * *`，
+  UTC）呼叫一次入向同步，`retry_count = 0`，預設 **PAUSED**，只有核准窗口的設定才打開
+  （`infra/terraform/c1-internal-test-run/main.tf:731-742`、`variables.tf:258-262`）。
+  每輪取得 4 分鐘的 worker lease（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts:76`）。
+- **日曆端的修改不直接改預約**：同步輪偵測到日曆上被移動、刪除等變更，只產生「待審候選」
+  （`calendar_pilot_candidates`，狀態 `pending`），預約仍以 Firestore 為準。
+- **候選審核**：由 `manager` 或 `front_desk` 角色審核
+  （`packages/domain/src/calendar-inbound-review.ts:18`）。API 為
+  `GET /calendar/candidates` 及 `POST /calendar/candidates/:id/accept|reject|resolve|correct`
+  （`apps/api/src/calendar/calendar-pilot.controller.ts:116-170`）。候選狀態有 `pending`、
+  `accepted`、`rejected`、`conflict`、`superseded`、`unmatched`
+  （`packages/domain/src/calendar-inbound-review.ts:21-28`）。操作畫面步驟待窗口確認，
+  先看[主管操作手冊](manager-operations-manual.md)。
+- **已完成的預約不產生取消候選**：登記簿 `PHASE1-AUDIT-GOVERNANCE-2026-12-07` 建議案
+  F-W12-03（負責人 12/8「全照建議」）；實作是否已合併待窗口確認。
+- **告警無投遞管道**：C1 期間靠窗口讀回看 `/health`，不靠告警送達
+  （見 [incident-response](incident-response.md) 第 8 節）。
+
 ## 觸發條件
 
 - `outbox_job` 超過重試門檻。
@@ -81,8 +104,11 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
   `sync_stale`＝最後一次成功同步超過 10 分鐘（同上方觸發條件）。
   `lastSuccessfulSyncAt` 為空（例如切換來源後）時，改用 `nextScheduledSyncAt`
   減 5 分鐘，再不行用設定的 `createdAt`；三者都讀不到時直接告警。
-- 排程暫停或維護期間，若 `inboundEnabled`／`outboundEnabled` 仍為 true，出現
-  `sync_stale` 屬預期，不代表新故障。
+- **排程暫停（Scheduler PAUSED）或維護期間，若 `inboundEnabled`／`outboundEnabled` 仍為
+  true，出現 `sync_stale` 屬預期**，不代表新故障：判斷只看這兩個開關為 true 且最後一次成功
+  同步已超過 10 分鐘（`calendar-pilot-health.ts:29`、`:143-149`），不看排程是否開著。
+  要確認是不是真故障，先確認排程狀態；排程恢復後下一輪成功同步，告警自然消失。
+  兩個開關為 false 時不判 `sync_stale`。
 
 ### 部署 D2 的窗口檢查
 
