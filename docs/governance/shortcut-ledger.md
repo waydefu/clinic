@@ -8,10 +8,11 @@
 - 複查期限到時，升級（刪列）或延期並寫理由；不得靜默逾期。
 - `scripts/governance-locations.test.mjs` 鎖住本表：每個含 `shortcut:` 的檔案都要在表中出現。
 
-列出方式：`git grep -n "shortcut:" -- . ':!*.md'`。下列 2026-12-07 的初始期限為建議值，待負責人審閱。
+列出方式：`git grep -n "shortcut:" -- . ':!*.md'`。下列期限由負責人 2026-12-08 確認（登記簿 `PHASE1-AUDIT-GOVERNANCE-2026-12-07`「12/8 追加」）。
 
 | 檔案 | 限制（摘要） | 複查期限 |
 | --- | --- | --- |
+| `.claude/hooks/guard-commands.mjs` | 指令比對是字串正規化，不是 shell parser；變數、alias、`xargs` 等不展開（#704 加入） | 2027-03-31 |
 | `apps/web/public/modules/api-client.js` | 以訊息比對區分網路失敗與 TypeError | 2027-03-31 |
 | `apps/web/public/modules/internal-test-booking-transport.js` | 重送記錄只在頁面記憶體，5 分鐘內有效 | 2027-03-31 |
 | `apps/web/public/modules/policy-dialog-content.js` | 只認簡單的 main 起始標籤 | 2027-03-31 |
