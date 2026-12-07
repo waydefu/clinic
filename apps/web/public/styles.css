@@ -2160,9 +2160,8 @@ label:has(> input[type='radio']) {
     .booking-step-progress {
     color: var(--ink-muted);
     display: block;
-    font-size: var(
-      --text-md
-    ); /* 預約頁任務文字下限 17px，--text-body 只有 16px */
+    /* 預約頁任務文字下限 17px，--text-body 只有 16px */
+    font-size: var(--text-md);
     font-weight: var(--weight-bold);
     margin: 0 0 var(--space-xs);
   }
