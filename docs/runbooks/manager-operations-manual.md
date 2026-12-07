@@ -67,8 +67,8 @@
 
 CP-05 API 只接受單筆患者識別值；沒有 preview 或 fingerprint endpoint，也沒有 hash-bound confirm contract。表單確認勾選不能替代核對單一患者、權限與操作範圍。沒有經驗收的正式 UI、exact synthetic record 與完整前後讀回時停止，不改用 API client。
 
-1. **封存：** 由負責人核准一筆合成記錄與範圍。候選表單只收不透明患者識別碼，沒有 preview/fingerprint；必須先在同一核准 release 的受驗收 Workbench 讀回該 synthetic record 與其預約，確認沒有未來 `confirmed`／`arrived` 預約，否則停止。source 要求封存動作有 fresh Google＋TOTP。若畫面不能讓操作者把唯一對象對到本次核准並核對 30 日可復原期限，就不要執行。
-2. **復原：** 在封存後 30 日內，由 manager 核對同一合成記錄後申請復原。source contract 不要求此動作 fresh reauth；仍須 manager 登入並在畫面確認。已到期記錄不能復原；復原不會重啟已撤銷登入 session。沒有已驗證畫面時停止。
+1. **封存：** 由負責人核准一筆合成記錄與範圍。候選表單只收不透明患者識別碼，沒有 preview/fingerprint；必須先在同一核准 release 的受驗收 Workbench 讀回該 synthetic record 與其預約，確認沒有未來 `confirmed`／`arrived` 預約，否則停止。source 要求封存動作有 fresh Google＋TOTP。若畫面不能讓操作者把唯一對象對到本次核准並核對 30 日後才可送人工刪除審理的日期，就不要執行。
+2. **復原：** 未永久刪除前（不限 30 日，登記簿 2026-10-30 條），由 manager 核對同一合成記錄後申請復原。source contract 不要求此動作 fresh reauth；仍須 manager 登入並在畫面確認。30 日只決定何時可送人工刪除審理，不限制復原；復原不會重啟已撤銷登入 session。沒有已驗證畫面時停止。
 3. **Legal hold：** 由有 `manage_business_retention` 權限的 manager，依已核准理由及範圍設定或解除；source contract 不要求此動作 fresh reauth。確認狀態讀回；有 hold 的資料不可永久刪除。權限或讀回不明時停止。
 4. **永久刪除：** 不會自動發生。只可在封存滿 30 天、無 legal hold、依存關係已對帳、reason code 屬核准選項時，對另行核准的 exact synthetic record 重新 Google＋TOTP 後執行。UI 候選提供患者識別欄、原因與確認勾選，但 source 沒有 preview/fingerprint 確認步驟；沒有正式 UI 的單一對象核對與本次範圍核准前，禁止操作。不得用「全部」選擇或擴大 scope。
 5. 執行後按回傳結果確認患者及預約狀態；audit 記錄與備份／PITR 依政策保留，因此不可宣稱所有副本已即時刪除。還原備份時須依核准流程處理既有刪除紀錄。操作未完成、任何層 partial 或出現 hold 時保持未結，不重複操作、不把失敗改標 complete。
