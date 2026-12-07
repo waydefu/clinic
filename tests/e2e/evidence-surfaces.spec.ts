@@ -3,8 +3,6 @@ import { expect, test, type Request } from '@playwright/test';
 import {
   BOOKING,
   CALENDAR_REVIEW,
-  NOT_FOUND,
-  PRIVACY,
   THEMES,
   WORKBENCH
 } from './support/surfaces.js';

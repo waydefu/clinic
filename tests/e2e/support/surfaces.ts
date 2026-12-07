@@ -107,6 +107,8 @@ async function forceTheme(page: Page, theme: Theme) {
 export interface Surface {
   id: string;
   open: (page: Page, theme: Theme) => Promise<void>;
+  /** 這個介面實際會出現的主題；隱私頁與 404 是靜態 warm、零 script（見 privacy.html 檔頭）。 */
+  themes?: readonly Theme[];
 }
 
 export const BOOKING: Surface = {
@@ -137,6 +139,7 @@ export const CALENDAR_REVIEW: Surface = {
 };
 
 export const PRIVACY: Surface = {
+  themes: ['warm'],
   id: 'privacy',
   open: async (page, theme) => {
     await openPublic(page, '/privacy', theme);
@@ -147,6 +150,7 @@ export const PRIVACY: Surface = {
 };
 
 export const NOT_FOUND: Surface = {
+  themes: ['warm'],
   id: '404',
   open: (page, theme) => openPublic(page, '/404.html', theme)
 };

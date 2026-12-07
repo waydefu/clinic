@@ -26,7 +26,7 @@ const TAGS = [
 ];
 
 for (const surface of SURFACES) {
-  for (const theme of THEMES) {
+  for (const theme of surface.themes ?? THEMES) {
     const key = `${surface.id}@${theme}`;
     test(`axe 0 serious／critical：${key}`, async ({ page }) => {
       test.fail(KNOWN_FAILING.has(key), '已知違規，見回報');
