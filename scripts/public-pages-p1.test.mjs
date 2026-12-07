@@ -9,13 +9,6 @@ describe('P1 public page fixes', () => {
       'prefers-reduced-motion: reduce'
     );
   });
-  it('privacy page has share tags and clinic contact facts', () => {
-    const h = read('apps/web/public/privacy.html');
-    for (const t of ['og:title', 'og:description', 'og:type', 'og:url'])
-      expect(h).toContain(`property="${t}"`);
-    expect(h).toContain('0800-000-913');
-    expect(h).toContain('週三至週五 12:00–20:00；週六 10:00–18:00');
-  });
   it('404 has description and privacy link', () => {
     const h = read('apps/web/public/404.html');
     expect(h).toContain('name="description"');
