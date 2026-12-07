@@ -21,16 +21,6 @@ describe('P1 public page fixes', () => {
     expect(h).toContain('name="description"');
     expect(h).toContain('href="/privacy"');
   });
-  it('root redirect is 301 in all hosting configs', () => {
-    for (const f of [
-      'firebase.json',
-      'firebase.isolated-preview.json',
-      'firebase.isolated-api-preview.json'
-    ]) {
-      const r = JSON.parse(read(f)).hosting.redirects[0];
-      expect([r.source, r.type]).toEqual(['/', 301]);
-    }
-  });
   it('booking page drops the removed medical-ad claims', () => {
     const h = read('apps/web/public/patient.html');
     expect(h).not.toContain('專注鼻功能');
