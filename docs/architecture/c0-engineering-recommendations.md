@@ -71,7 +71,7 @@ email 不進公開 repository。
 
 Primary：`asia-east1`。Secondary：新 DR 專案（不是 C1、不是現有 staging）。
 Standby：cold。Failback：技術負責人手動驗證後切回，禁止自動 failback。
-台灣整區 GCP 中斷列為 Phase-1 **殘餘風險**；真實資料要進 `asia-east2` 前須
+台灣整區 GCP 中斷列為 Phase-1 **殘餘風險**；真實資料要進 `asia-east1` 前須
 D-001～D-003。演練前不得宣稱 RPO／RTO 已達成。
 
 ## 4. MFA／TOTP／授權碼
