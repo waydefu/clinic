@@ -239,7 +239,13 @@ html.synthetic-workbench-ready .cp-boot-status {
   border-radius: var(--radius-md);
   padding: var(--space-xs);
 }
-#schedule-section > h3 + div h4 {
+.control-card h4 {
+  color: var(--forest-dark);
+  font-size: var(--text-body);
+  line-height: var(--leading-tight);
+  margin: 0;
+}
+.schedule-compare h4 {
   align-items: baseline;
   display: flex;
   flex-wrap: wrap;
@@ -752,7 +758,7 @@ html.synthetic-workbench-ready .cp-boot-status {
   grid-column: 1 / -1;
   margin-bottom: 0;
 }
-/* 「比較並發布」的草稿卡只有半欄寬，每週時段與日期例外再並排、加上操作欄，
+/* 「② 比較差異」的草稿卡只有半欄寬，每週時段與日期例外再並排、加上操作欄，
    時段「12:00–20:00」會拆成四行（main 上即如此，W12 盲測指出）。放不下兩欄就上下排。 */
 .schedule-display {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -786,8 +792,6 @@ html.synthetic-workbench-ready .cp-boot-status {
   font-weight: var(--weight-bold);
   min-inline-size: 9rem;
   text-align: center;
-  /* F-W12-27：避免「（第 1 頁，共 1／頁）」孤字斷行。 */
-  text-wrap: balance;
 }
 
 /* 低頻建檔流程使用漸進揭露，避免大量欄位與時段把櫃台處理清單推到折線下方。 */
@@ -885,13 +889,13 @@ details[open] > summary .workflow-summary-chevron {
 .schedule-toolbar .status-chip {
   margin-right: auto;
 }
-#schedule-section > h3 + div {
+.schedule-compare {
   display: grid;
   gap: var(--space-sm);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: var(--space-sm);
 }
-#schedule-section > h3 + div > article {
+.schedule-compare > article {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -974,7 +978,7 @@ details[open] > summary .workflow-summary-chevron {
   #task-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  #schedule-section > h3 + div {
+  .schedule-compare {
     grid-template-columns: 1fr;
   }
   .decision-card {
@@ -1558,12 +1562,13 @@ select {
 .data-table .text-button {
   white-space: nowrap;
 }
-/* 表內按鈕不帶 .text-button 的 margin-bottom：它讓草稿卡的列比已發布卡高約 40px。 */
+/* .text-button 的 margin-bottom 讓草稿卡的列比已發布卡高約 40px。 */
 .schedule-table .text-button {
   margin-bottom: 0;
 }
 @media (min-width: 48.01rem) {
-  .schedule-table tbody td {
+  #published-schedule [data-weekly-row] td,
+  #draft-schedule [data-weekly-row] td {
     height: calc(var(--control-height-md) + 2 * var(--space-xs));
   }
 }
@@ -1571,8 +1576,6 @@ select {
 @media (min-width: 48.01rem) {
   .workspace-nav {
     background:
-      linear-gradient(to right, var(--surface) 30%, transparent) left / 2rem
-        100% no-repeat local,
       linear-gradient(to left, var(--surface) 30%, transparent) right / 2rem
         100% no-repeat local,
       linear-gradient(to left, var(--line-strong), transparent) right / 0.75rem

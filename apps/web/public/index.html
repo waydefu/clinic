@@ -836,8 +836,8 @@
               修改先進入草稿；發布後才會改變患者可預約時段。
             </p>
           </div>
-          <!-- 三步驟動線：① 這裡先說明狀態 → ② 下面編輯草稿 → ③ 最後在「比較並
-               發布」區看差異、按發布。發布鍵刻意**不放在最上面**：把動作和它影響
+          <!-- 三步驟動線：說明列的 ①②③ 與下方三個區段標題（① 編輯草稿、② 比較差異、
+               ③ 發布）一一對應。發布鍵刻意**不放在最上面**：把動作和它影響
                的東西分開放，使用者按下去之前看不到會發生什麼（Drupal 的草稿／
                發布 UX 討論記錄過同一個問題）。 -->
           <ol>
@@ -860,12 +860,9 @@
             >
           </p>
           <h3 class="subsection-title">① 編輯草稿</h3>
-          <p class="section-description">
-            下列表單的改動只進草稿，不影響患者現在看到的時段。
-          </p>
           <div class="schedule-controls">
             <form id="weekly-form" class="control-card">
-              <h3>批次加入每週時段</h3>
+              <h4>批次加入每週時段</h4>
               <fieldset class="weekday-picker">
                 <legend>選擇星期</legend>
                 <label
@@ -920,7 +917,7 @@
               <p id="weekly-form-status" class="form-status" hidden></p>
             </form>
             <form id="date-exception-form" class="control-card">
-              <h3>加開或休診日期</h3>
+              <h4>加開或休診日期</h4>
               <label
                 >日期<input id="exception-date" type="date" required /></label
               ><label
@@ -945,7 +942,7 @@
               <p id="date-exception-form-status" class="form-status" hidden></p>
             </form>
             <form id="blocked-times-form" class="control-card">
-              <h3>固定不開放時間</h3>
+              <h4>固定不開放時間</h4>
               <p class="section-description">
                 醫師固定行程，以逗號分隔。初診限整點／30 分，回診限 15 分／45
                 分。
@@ -964,7 +961,7 @@
             </form>
           </div>
           <h3 class="subsection-title">② 比較差異</h3>
-          <div>
+          <div class="schedule-compare">
             <article>
               <h4>已發布<span>患者現在看到的</span></h4>
               <div id="published-schedule"></div>
@@ -975,9 +972,6 @@
             </article>
           </div>
           <h3 class="subsection-title">③ 發布</h3>
-          <p class="section-description">
-            確認上方差異後再發布；發布後才會改變患者可預約的時段。
-          </p>
           <!-- 發布鍵就放在比較的正下方：要決定「發不發布」，眼睛必須先看得到
                差在哪裡。 -->
           <div class="schedule-toolbar">

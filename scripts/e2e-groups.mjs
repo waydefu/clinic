@@ -34,8 +34,7 @@ export const E2E_GROUPS = {
     'calendar-pilot-correction.spec.ts',
     'legacy-login-flash.spec.ts',
     'week-calendar.spec.ts',
-    'workbench-lifecycle.spec.ts',
-    'workbench-polish-w12.spec.ts'
+    'workbench-lifecycle.spec.ts'
   ],
   'patient-portal': [
     'clinic-site.spec.ts',
@@ -59,7 +58,8 @@ export const E2E_GROUPS = {
     'performance.spec.ts',
     'theme.spec.ts',
     'typography.spec.ts',
-    'ui-redesign.spec.ts'
+    'ui-redesign.spec.ts',
+    'workbench-polish-w12.spec.ts'
   ]
 };
 

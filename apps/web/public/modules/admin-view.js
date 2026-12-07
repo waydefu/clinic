@@ -28,7 +28,7 @@ import {
   isWorkbenchCapabilityEnabled
 } from './workbench-scope-policy.js';
 
-// 工作臺的空狀態用線稿圓圈（患者頁沿用文字圓圈，見 ui-format.js）。
+// 工作臺的空狀態用線稿日曆圖示（患者頁沿用文字圓圈，見 ui-format.js）。
 const emptyState = (title, description) =>
   renderEmptyState(title, description, icon('calendar'));
 
