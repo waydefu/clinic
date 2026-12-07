@@ -323,7 +323,7 @@ deadlinelane不讓A08跳過Q1，也不讓A09用override／skip碰弱gate。
 | G3 | allowlist必須disjoint？建議boot／readinessfailclosed並有清楚configdiagnostic；避免靜默升較高role | SOL-02。 |
 | G4 | download額度代表serveracceptedattempt或explicituserintent；傳輸失敗、prefetch、retry／double-click如何算；保留GET＋明示attempt，或CSRF-protectedPOST issuance＋shortlivedticket，均需ADR／compat評估 | SOL-09，不直接選POST。 |
 | G5 | listtruncation／pagination wirecompat、既有client失敗狀態，是否需contractversion | SOL-10；若breaking須freshapproval。 |
-| G6 | sessioncreation per-account／coarse-IP／failure成本與limits；touch觀測精度；保持12habsolute/noidle，不把IP當patient/staffidentity | SOL-02／03／05。 |
+| G6 | sessioncreation per-account／coarse-IP／failure成本與limits；touch觀測精度；（2026-11-09 起現行值為絕對 7 天、無閒置登出；12 小時為歷史值），不把IP當patient/staffidentity | SOL-02／03／05。 |
 | G7＋Q8／Q9 | sourcebucket必要範圍、runtimeSA最低角色、WIFbinding策略及無金鑰／舊keyretirement授權 | SOL-06；liveIAM／apply不在sourceauthority。 |
 | G8 | 若NEW09proof成立且需非原子pagechunk，checkpoint／token／lease／rollback設計；Calendar仍projection不可共同SoT | SOL-07；沒有proof不先改程式。 |
 | G9 | 若monitoringthreshold／SLO／healthcontract需改，由營運owner批准；先保留已定taxonomy | SOL-11。 |

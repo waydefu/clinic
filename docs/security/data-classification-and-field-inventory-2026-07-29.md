@@ -179,7 +179,7 @@ not by itself close the privacy packet.
 | Break-glass credential | `S` | Separate approved design, dual control, time-bound activation and post-use review | **NOT PROVISIONED**; remain fail closed |
 
 Expiry terms must not be conflated: D-006 approved 30 minutes idle and 8 hours
-absolute for a staff **session** (since 2026-10-03: absolute 12 h, no idle timeout, per `STAFF-SESSION-12H-2026-10-03`; 10-minute reauth for sensitive operations unchanged; original text kept as history). It did not approve password expiry or a fixed
+absolute for a staff **session** (since 2026-10-03: absolute 12 h, no idle timeout, per `STAFF-SESSION-12H-2026-10-03`, itself superseded on 2026-11-09 by an absolute 7-day session, no idle timeout, per the decision register entry "員工 session 時效"; 10-minute reauth for sensitive operations unchanged; original text kept as history). It did not approve password expiry or a fixed
 delegation-code lifetime. Those credential/code parameters remain proposed
 until named technical/security review; individual delegation-code revocation is
 already approved.
@@ -192,7 +192,17 @@ free text, third-party data, appointment/health inference or Expansion S.
 
 | Field/path | Exact purpose | Required or optional | Legal basis and notice category | Read/write roles and purpose | Retention trigger/period | Correction, export, deletion/anonymisation and backup exception | Processor/location | Decision/evidence |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| `[field]` | `[TBD]` | `[TBD]` | `[TBD — D-001/D-003]` | `[TBD]` | `[TBD — D-002]` | `[TBD — D-001/D-002]` | `[TBD — D-002]` | `pending` |
+| `intake.name`（`PatientIntakeSchema`） | 辨識病患、櫃台核對與預約聯絡 | 必填（新病患） | 待法律確認 | 依 `packages/domain/src/roles.ts` 與 API 授權檢查，不在此逐欄改寫 | 預約資料看診後保存 2 年，滿 2 年封存、不自動刪除（decision register D-002、2026-10-30 條） | 當事人請求更正／刪除須處理（register D-002）；備份與刪除語意依 `BACKUP-B-2026-11-15` | Firestore（`asia-east1`，D-010）；日曆標題欄位僅限 ADR-0002 修訂所列 | `pending`（逐欄核准未完成；register D-001／D-002／D-003） |
+| `intake.phone` | 聯絡預約與病患比對鍵（只存數字） | 必填（新病患） | 待法律確認 | 依 `packages/domain/src/roles.ts` 與 API 授權檢查，不在此逐欄改寫 | 預約資料看診後保存 2 年，滿 2 年封存、不自動刪除（decision register D-002、2026-10-30 條） | 當事人請求更正／刪除須處理（register D-002）；備份與刪除語意依 `BACKUP-B-2026-11-15` | Firestore（`asia-east1`，D-010）；日曆標題欄位僅限 ADR-0002 修訂所列 | `pending`（逐欄核准未完成；register D-001／D-002／D-003） |
+| `intake.birthDate`（只有月日，`--MM-DD`，無年份） | 同名同電話時的身分比對 | 必填（新病患） | 待法律確認 | 依 `packages/domain/src/roles.ts` 與 API 授權檢查，不在此逐欄改寫 | 預約資料看診後保存 2 年，滿 2 年封存、不自動刪除（decision register D-002、2026-10-30 條） | 當事人請求更正／刪除須處理（register D-002）；備份與刪除語意依 `BACKUP-B-2026-11-15` | Firestore（`asia-east1`，D-010）；日曆標題欄位僅限 ADR-0002 修訂所列 | `pending`（逐欄核准未完成；register D-001／D-002／D-003） |
+| `intake.nationality`（`domestic`／`foreign`） | 本國／外國分類（用途待負責人確認） | 必填（新病患） | 待法律確認 | 依 `packages/domain/src/roles.ts` 與 API 授權檢查，不在此逐欄改寫 | 預約資料看診後保存 2 年，滿 2 年封存、不自動刪除（decision register D-002、2026-10-30 條） | 當事人請求更正／刪除須處理（register D-002）；備份與刪除語意依 `BACKUP-B-2026-11-15` | Firestore（`asia-east1`，D-010）；日曆標題欄位僅限 ADR-0002 修訂所列 | `pending`（逐欄核准未完成；register D-001／D-002／D-003） |
+| `intake.privacyConsent`（只能為 `true`）及「已閱讀告知」版本與時間 | 留存已告知紀錄 | 必填 | 待法律確認 | 依 `packages/domain/src/roles.ts` 與 API 授權檢查，不在此逐欄改寫 | 舊告知版本與同意紀錄保存 2 年（register 2026-08-16 答案、privacy v1.0 第 4 節） | 當事人請求更正／刪除須處理（register D-002）；備份與刪除語意依 `BACKUP-B-2026-11-15` | Firestore（`asia-east1`，D-010）；日曆標題欄位僅限 ADR-0002 修訂所列 | `pending`（逐欄核准未完成；register D-001／D-002／D-003） |
+| `slotId`、`serviceId`、`serviceIds`（至多 5）、`bookingKind` | 指定時段與療程、初診／回診 | 必填（`serviceIds` 選填） | 待法律確認 | 依 `packages/domain/src/roles.ts` 與 API 授權檢查，不在此逐欄改寫 | 預約資料看診後保存 2 年，滿 2 年封存、不自動刪除（decision register D-002、2026-10-30 條） | 當事人請求更正／刪除須處理（register D-002）；備份與刪除語意依 `BACKUP-B-2026-11-15` | Firestore（`asia-east1`，D-010）；日曆標題欄位僅限 ADR-0002 修訂所列 | `pending`（逐欄核准未完成；register D-001／D-002／D-003） |
+| `patientNote`（至多 120 字，病患自填） | 病患自述的預約備註；依 `PHASE1-DECISIONS` 決定會寫入日曆標題 | 選填 | 待法律確認 | 依 `packages/domain/src/roles.ts` 與 API 授權檢查，不在此逐欄改寫 | 預約資料看診後保存 2 年，滿 2 年封存、不自動刪除（decision register D-002、2026-10-30 條） | 當事人請求更正／刪除須處理（register D-002）；備份與刪除語意依 `BACKUP-B-2026-11-15` | Firestore（`asia-east1`，D-010）；日曆標題欄位僅限 ADR-0002 修訂所列 | `pending`（逐欄核准未完成；register D-001／D-002／D-003） |
+| `appointments` 狀態與時間戳（`status`、建立／更新時間） | 預約流程與稽核 | 系統產生 | 待法律確認 | 依 `packages/domain/src/roles.ts` 與 API 授權檢查，不在此逐欄改寫 | 預約資料看診後保存 2 年，滿 2 年封存、不自動刪除（decision register D-002、2026-10-30 條） | 當事人請求更正／刪除須處理（register D-002）；備份與刪除語意依 `BACKUP-B-2026-11-15` | Firestore（`asia-east1`，D-010）；日曆標題欄位僅限 ADR-0002 修訂所列 | `pending`（逐欄核准未完成；register D-001／D-002／D-003） |
+| `audit_events`（actor／resource／trace ID、action、結果、原因碼，不含個資） | 安全稽核與權利請求稽核 | 系統產生 | 待法律確認 | 依 `packages/domain/src/roles.ts` 與 API 授權檢查，不在此逐欄改寫 | 稽核／安全紀錄 3 年（register「永久刪除後的稽核紀錄」） | 當事人請求更正／刪除須處理（register D-002）；備份與刪除語意依 `BACKUP-B-2026-11-15` | Firestore（`asia-east1`，D-010）；日曆標題欄位僅限 ADR-0002 修訂所列 | `pending`（逐欄核准未完成；register D-001／D-002／D-003） |
+
+上表依 `packages/contracts/src/appointments.ts`（`PatientIntakeSchema`、`CreateAppointmentRequestSchema`）與第 3 節的 collection 清單填寫，2026-12-07 建立；全部欄位僅為合成資料的設計紀錄，不含任何真實值。「法律依據」欄在負責人與法律確認前一律為「待法律確認」，不得視為已核准。
 
 For every approved field, record the schema version and map it to:
 
