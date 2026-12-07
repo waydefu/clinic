@@ -338,3 +338,9 @@ a:focus-visible {
     gap: 16px;
   }
 }
+
+@media (prefers-reduced-motion: reduce) {
+  * {
+    transition-duration: 0.01ms !important;
+  }
+}
