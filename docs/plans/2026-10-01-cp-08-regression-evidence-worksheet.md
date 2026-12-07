@@ -15,7 +15,7 @@ Current source readback (2026-10-03): main is `6131c7fc54f09369842f6edf73a26d42f
 | worker revision / image digest | `<NOT_RUN>` |
 | Hosting version / channel | `<NOT_RUN>` |
 | project / database / scope | C1 synthetic only；以部署 packet readback 填入 |
-| policy version | `BD-POLICY-2026-09-29`（若 CP-09 reconciliation 改版，填入 owner-approved value） |
+| policy version | `BD-POLICY-2026-11-24（窗口 2 讀回確認）` |
 | authority reference / UTC start-end | `<待 owner 核准 exact SHA、時窗、mutation budget>` |
 | startedAtUtc / endedAtUtc | `NOT_RUN` |
 | evidence manifest reference | `NOT_RUN` |
