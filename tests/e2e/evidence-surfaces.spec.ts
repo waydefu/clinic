@@ -71,7 +71,9 @@ test.describe('E4.5 公開頁網路請求清單', () => {
 test.describe('D2.1／D2.3 三主題 × 三介面截圖（附到報告，不比對）', () => {
   for (const surface of [BOOKING, WORKBENCH, CALENDAR_REVIEW]) {
     for (const theme of THEMES) {
-      test(`${surface.id}@${theme}：390 與 1280`, async ({ page }, testInfo) => {
+      test(`${surface.id}@${theme}：390 與 1280`, async ({
+        page
+      }, testInfo) => {
         await page.setViewportSize({ width: 390, height: 844 });
         await surface.open(page, theme);
         for (const width of [390, 1280]) {
@@ -129,6 +131,7 @@ test.describe('登記簿規則', () => {
     });
     expect(widths).toHaveLength(3);
     // 40em 以頁面基準字級換算；這裡的 em 用 body 字級。
-    for (const width of widths) expect(width).toBeLessThanOrEqual(40 * fontSize);
+    for (const width of widths)
+      expect(width).toBeLessThanOrEqual(40 * fontSize);
   });
 });
