@@ -12,21 +12,21 @@
 
 | 檔案 | 限制（摘要） | 複查期限 |
 | --- | --- | --- |
-| `.claude/hooks/guard-commands.mjs` | 指令比對是字串正規化，不是 shell parser；變數、alias、`xargs` 等不展開（#704 加入） | 2027-03-31 |
-| `apps/web/public/modules/api-client.js` | 以訊息比對區分網路失敗與 TypeError | 2027-03-31 |
-| `apps/web/public/modules/internal-test-booking-transport.js` | 重送記錄只在頁面記憶體，5 分鐘內有效 | 2027-03-31 |
-| `apps/web/public/modules/policy-dialog-content.js` | 只認簡單的 main 起始標籤 | 2027-03-31 |
-| `apps/web/public/modules/trusted-html.js` | 只做屬性斷詞，不是完整 HTML parser | 2027-03-31 |
-| `apps/web/public/patient-app.js` | 前端拿不到 API 的 reason，以訊息比對認出時段被搶 | 2027-03-31 |
-| `apps/web/src/calendar-pilot-entry.js` | 與其他入口各有一套讓開邏輯，待合併後統一 | 2027-03-31 |
-| `apps/worker/src/calendar-sync/calendar-pilot-lease-coordinator.synthetic.ts` | 只有合成 acknowledgement，接上執行期前需證明外部授權 | 2027-03-31 |
-| `apps/worker/src/calendar-sync/calendar-pilot-reconcile-adapter.ts` | 每頁 100 筆 job | 2027-03-31 |
-| `apps/worker/src/pilot/pilot-sanitizer.ts` | 標籤空間 2,400 個，標籤會碰撞，pilotId 才是 key | 2027-03-31 |
-| `scripts/check-structure.mjs` | 逐行字串比對 Dockerfile，不是完整解析 | 2027-03-31 |
-| `scripts/data-field-inventory.test.mjs` | 只認平面 ASCII 字串字面量與未加圍欄的表格列 | 2027-03-31 |
-| `scripts/firestore-index-plan.mjs` | 只認 collection 呼叫的參照，不處理作用域綁定 | 2027-03-31 |
-| `scripts/lab-vitals.mjs` | CLS 用簡單加總、TBT 用 FCP 後長任務近似 | 2027-03-31 |
-| `scripts/owner-personal-contact.test.mjs` | 10 碼手機號碼的雜湊空間小 | 2027-03-31 |
-| `scripts/wp-b4-alert-definitions.test.mjs` | 只支援 fixture 內的篩選語法 | 2027-03-31 |
-| `scripts/transaction-boundary.test.mjs` | 以括號配對找交易 callback，字串內括號不處理 | 2027-03-31 |
-| `tests/ui-screenshots/current-ui.spec.ts` | 只檢查 PNG chunk 與 metadata，不解碼像素 | 2027-03-31 |
+| `.claude/hooks/guard-commands.mjs` | 指令比對是字串正規化，不是 shell parser；變數、alias、`xargs` 等不展開（#704 加入） | 2026-12-30 |
+| `apps/web/public/modules/api-client.js` | 以訊息比對區分網路失敗與 TypeError | 2026-12-30 |
+| `apps/web/public/modules/internal-test-booking-transport.js` | 重送記錄只在頁面記憶體，5 分鐘內有效 | 2026-12-30 |
+| `apps/web/public/modules/policy-dialog-content.js` | 只認簡單的 main 起始標籤 | 2026-12-30 |
+| `apps/web/public/modules/trusted-html.js` | 只做屬性斷詞，不是完整 HTML parser | 2026-12-30 |
+| `apps/web/public/patient-app.js` | 前端拿不到 API 的 reason，以訊息比對認出時段被搶 | 2026-12-30 |
+| `apps/web/src/calendar-pilot-entry.js` | 與其他入口各有一套讓開邏輯，待合併後統一 | 2026-12-30 |
+| `apps/worker/src/calendar-sync/calendar-pilot-lease-coordinator.synthetic.ts` | 只有合成 acknowledgement，接上執行期前需證明外部授權 | 2026-12-30 |
+| `apps/worker/src/calendar-sync/calendar-pilot-reconcile-adapter.ts` | 每頁 100 筆 job | 2026-12-30 |
+| `apps/worker/src/pilot/pilot-sanitizer.ts` | 標籤空間 2,400 個，標籤會碰撞，pilotId 才是 key | 2026-12-30 |
+| `scripts/check-structure.mjs` | 逐行字串比對 Dockerfile，不是完整解析 | 2026-12-30 |
+| `scripts/data-field-inventory.test.mjs` | 只認平面 ASCII 字串字面量與未加圍欄的表格列 | 2026-12-30 |
+| `scripts/firestore-index-plan.mjs` | 只認 collection 呼叫的參照，不處理作用域綁定 | 2026-12-30 |
+| `scripts/lab-vitals.mjs` | CLS 用簡單加總、TBT 用 FCP 後長任務近似 | 2026-12-30 |
+| `scripts/owner-personal-contact.test.mjs` | 10 碼手機號碼的雜湊空間小 | 2026-12-30 |
+| `scripts/wp-b4-alert-definitions.test.mjs` | 只支援 fixture 內的篩選語法 | 2026-12-30 |
+| `scripts/transaction-boundary.test.mjs` | 以括號配對找交易 callback，字串內括號不處理 | 2026-12-30 |
+| `tests/ui-screenshots/current-ui.spec.ts` | 只檢查 PNG chunk 與 metadata，不解碼像素 | 2026-12-30 |
