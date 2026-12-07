@@ -13,7 +13,10 @@ import {
   shouldHydrateCalendarPilotWorkbench,
   teardownCalendarPilotSessions
 } from '../public/modules/pilot-google-totp-session.js';
-import { initialWeekStart } from '../public/modules/week-view.js';
+import {
+  currentWeekStart,
+  initialWeekStart
+} from '../public/modules/week-view.js';
 import { createBusinessWriteRunner } from '../public/modules/business-view.js';
 
 function storage(values: Record<string, string> = {}) {
@@ -220,6 +223,33 @@ describe('existing workbench calendar anchor counter-evidence', () => {
         '2026-10-19'
       )
     ).toBe('2026-10-19');
+  });
+});
+
+describe('Sunday default week (PHASE1-AUDIT-GOVERNANCE-2026-12-07)', () => {
+  const plain = { schedule: { dateExceptions: [] } };
+  const extra = {
+    schedule: {
+      dateExceptions: [{ date: '2026-10-11', kind: 'extra_open' }]
+    }
+  };
+  const server = (s: object) =>
+    initialWeekStart({ online: true, appointments: [], slots: [], ...s });
+  it('Sunday without extra hours shows next Monday week; with extra hours the current week', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-11T04:00:00Z'));
+    expect(server(plain)).toBe('2026-10-12');
+    expect(server(extra)).toBe('2026-10-05');
+    expect(currentWeekStart(plain, '2026-10-11')).toBe('2026-10-12');
+  });
+  it('Saturday and Monday show the current week', () => {
+    expect(currentWeekStart(plain, '2026-10-10')).toBe('2026-10-05');
+    expect(currentWeekStart(plain, '2026-10-12')).toBe('2026-10-12');
+  });
+  it('Sunday 00:30 Taipei (still Saturday UTC) counts as Sunday', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-10-10T16:30:00Z'));
+    expect(server(plain)).toBe('2026-10-12');
   });
 });
 
