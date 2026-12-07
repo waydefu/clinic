@@ -22,7 +22,7 @@ async function applyTheme(page: Page, theme: string) {
 async function hintContrast(page: Page, selector: string): Promise<number> {
   return page.evaluate((sel) => {
     const parse = (value: string) =>
-      (value.match(/[\d.]+/g) ?? []).map(Number) as number[];
+      (value.match(/[\d.]+/g) ?? []).map(Number);
     const lum = ([r, g, b]: number[]) => {
       const ch = (v: number) => {
         const c = v / 255;
