@@ -51,7 +51,8 @@ export const E2E_GROUPS = {
   accessibility: [
     'accessibility.spec.ts',
     'manual-accessibility-preconditions.spec.ts',
-    'no-script.spec.ts'
+    'no-script.spec.ts',
+    'evidence-themes-axe.spec.ts'
   ],
   // 版面、字體、動態與效能預算：不屬於任何一條業務流程，但拆組時最容易被遺漏。
   ui: [
@@ -60,7 +61,8 @@ export const E2E_GROUPS = {
     'theme.spec.ts',
     'typography.spec.ts',
     'ui-redesign.spec.ts',
-    'workbench-polish-w12.spec.ts'
+    'workbench-polish-w12.spec.ts',
+    'evidence-surfaces.spec.ts'
   ]
 };
 
