@@ -420,6 +420,8 @@ body {
   background: var(--canvas);
   margin: 0;
   min-width: 0;
+  /* F-W12-27: avoid one-character last lines (inherited; headings keep their own balance). */
+  text-wrap: pretty;
 }
 button,
 a {
@@ -2409,10 +2411,13 @@ label:has(> input[type='radio']) {
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-/* F-W12-30: touch browsers keep :hover after a tap, which drew a thicker border on a non-selected chip. */
-@media (hover: hover) {
-  .slot-chip:hover {
-    border-width: 2px;
+.slot-chip:hover {
+  border-width: 2px;
+}
+/* F-W12-30: touch keeps :hover after a tap; frozen clinic-booking.css then paints --forest. */
+@media (hover: none) {
+  .slot-chip:not(.is-selected):hover {
+    border-color: var(--field-border);
   }
 }
 .slot-chip:focus-visible {
@@ -2984,28 +2989,7 @@ dialog {
   }
 }
 
-/* F-W12-22: a time range never breaks across lines (patient-app.js wraps it in .hours-range). */
-.hours-range,
-.action-menu summary span,
-#appointment-page-status {
-  white-space: nowrap;
-}
-/* F-W12-27: avoid single-character last lines on narrow screens (shared by both pages). */
-.patient-body p,
-.field-hint,
-.result-summary,
-.booking-context {
-  text-wrap: pretty;
-}
 /* F-W12-30: dark footer shares its background with the page; add a divider. */
-:root[data-theme='dark'] .patient-body .patient-footer {
+[data-theme='dark'] .patient-footer {
   border-top: 1px solid var(--on-inverse-line);
-}
-/* F-W12-reduced-motion: the 0.01ms transition leaves layout mid-change when the result
-   panel scroll target is measured, so the heading ended up ~8px under the header. */
-@media (prefers-reduced-motion: reduce) {
-  .patient-body,
-  .patient-body * {
-    transition-property: none !important;
-  }
 }

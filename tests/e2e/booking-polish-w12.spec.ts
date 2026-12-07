@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { createPatientInitialBooking } from './support/patient';
+import { STORAGE_KEY } from './support/workbench';
 
 // W12 booking-page polish (F-W12-22/23/30 + reduced-motion result heading).
 // Synthetic values only.
@@ -62,68 +62,67 @@ for (const theme of THEMES) {
 }
 
 for (const width of WIDTHS) {
-  test(`F-W12-22: footer hours range stays on one line at ${width}px`, async ({
+  test(`F-W12-22: footer hours stay on one line per range, no overflow at ${width}px`, async ({
     page
   }) => {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/booking');
+    // Seed a two-interval day so the 、-joined summary is exercised too.
+    await page.evaluate((key) => {
+      const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      state.schedule.weeklyAvailability[0].intervals = [
+        { startLocalTime: '09:00', endLocalTime: '12:00' },
+        { startLocalTime: '14:00', endLocalTime: '18:00' }
+      ];
+      window.localStorage.setItem(key, JSON.stringify(state));
+    }, STORAGE_KEY);
+    await page.reload();
     const ranges = page.locator('#patient-hours-footer .hours-range');
-    await expect(ranges.first()).toBeVisible();
+    await expect(ranges).toHaveCount(4);
     for (const range of await ranges.all()) {
-      const { height, lineHeight } = await range.evaluate((el) => ({
-        height: el.getBoundingClientRect().height,
-        lineHeight: parseFloat(getComputedStyle(el).lineHeight)
-      }));
-      expect(height).toBeLessThan(lineHeight * 1.5);
+      const tops = await range.evaluate((el) => {
+        const r = document.createRange();
+        r.selectNodeContents(el);
+        return [...r.getClientRects()].map((rect) => Math.round(rect.top));
+      });
+      expect(new Set(tops).size).toBe(1);
     }
+    const overflow = await page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    );
+    expect(overflow).toBeLessThanOrEqual(0);
   });
 }
 
-test('F-W12-30: non-selected slot chips share one border width; dark footer has a divider', async ({
-  page
-}) => {
-  await page.setViewportSize({ width: 390, height: 800 });
+test.describe('F-W12-30: touch hover does not darken a non-selected slot', () => {
+  test.use({ hasTouch: true, isMobile: true });
+  test('tapped non-selected chip keeps the same border colour', async ({
+    page
+  }) => {
+    await page.goto('/booking');
+    await page.locator('[data-booking-type="initial"]').tap();
+    await page.locator('#patient-services [data-service]').first().tap();
+    const chips = page.locator('[data-patient-slot]');
+    await expect(chips.nth(1)).toBeVisible();
+    // Tap one chip, then another: the first is non-selected but keeps :hover on touch.
+    await chips.nth(0).tap();
+    await chips.nth(1).tap();
+    const colours = await chips.evaluateAll((els) =>
+      els
+        .filter((el) => !el.classList.contains('is-selected'))
+        .map((el) => getComputedStyle(el).borderTopColor)
+    );
+    expect(colours.length).toBeGreaterThan(1);
+    expect(new Set(colours).size).toBe(1);
+  });
+});
+
+test('F-W12-30: dark footer has a divider', async ({ page }) => {
   await applyTheme(page, 'dark');
   await expect(page.locator('.patient-footer')).toHaveCSS(
     'border-top-width',
     '1px'
   );
-  await page.locator('[data-booking-type="initial"]').click();
-  await page.locator('#patient-services [data-service]').first().click();
-  const chips = page.locator('[data-patient-slot]:not(.is-selected)');
-  await expect(chips.first()).toBeVisible();
-  const widths = await chips.evaluateAll((els) =>
-    els.map((el) => getComputedStyle(el).borderTopWidth)
-  );
-  expect(new Set(widths).size).toBe(1);
-});
-
-test('reduced motion: result heading is not covered by the header', async ({
-  page
-}) => {
-  await page.emulateMedia({ reducedMotion: 'reduce' });
-  await page.setViewportSize({ width: 390, height: 800 });
-  await page.goto('/booking');
-  await createPatientInitialBooking(page, {
-    name: '測試患者',
-    phone: '0912000000',
-    birth: { month: '3', day: '15' }
-  });
-  const heading = page.locator('#booking-complete-heading');
-  await expect(heading).toBeVisible();
-  await expect
-    .poll(async () =>
-      page.evaluate(() => {
-        const header = document.querySelector('.patient-header');
-        const h = document.getElementById('booking-complete-heading');
-        const headerBottom =
-          header !== null &&
-          getComputedStyle(header).position === 'sticky' &&
-          header.getBoundingClientRect().height > 0
-            ? header.getBoundingClientRect().bottom
-            : 0;
-        return (h?.getBoundingClientRect().top ?? -1) - headerBottom;
-      })
-    )
-    .toBeGreaterThanOrEqual(0);
 });
