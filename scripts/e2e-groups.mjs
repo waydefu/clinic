@@ -59,7 +59,8 @@ export const E2E_GROUPS = {
     'performance.spec.ts',
     'theme.spec.ts',
     'typography.spec.ts',
-    'ui-redesign.spec.ts'
+    'ui-redesign.spec.ts',
+    'workbench-polish-w12.spec.ts'
   ]
 };
 
