@@ -2160,6 +2160,7 @@ label:has(> input[type='radio']) {
     .booking-step-progress {
     color: var(--ink-muted);
     display: block;
+    font-size: var(--text-body);
     font-weight: var(--weight-bold);
     margin: 0 0 var(--space-xs);
   }
