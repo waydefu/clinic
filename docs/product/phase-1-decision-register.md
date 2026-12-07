@@ -41,7 +41,7 @@
 - **12/8 追加（負責人 2026-12-08「全照建議」）**
   - 指令攔截器 `guard-commands` 在 `.claude/settings.json` 設 `onFailure: "block"`：攔截器本身崩潰或逾時也擋下（Claude Code v2.1.295 起支援）。
   - `gh api` 合併 PR 的寫法（REST `…/pulls/N/merge`、GraphQL `mergePullRequest`）比照 `gh pr merge` 先問。
-  - `docs/governance/shortcut-ledger.md` 的複查期限定為 2027-03-31。
+  - `docs/governance/shortcut-ledger.md` 的複查期限定為 2026-12-30（負責人同日改自建議的 2027-03-31）。
   - `/privacy.html` 預算：document 4 → 4.25 KiB、total 8 → 8.25 KiB，放回分享標籤、0800 電話與門診時間（個資查詢與刪除的聯絡管道）。main 上原本只剩 26 B 餘裕。往後再放寬需另立條目。
 - Status: approved
 
