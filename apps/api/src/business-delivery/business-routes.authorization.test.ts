@@ -35,9 +35,9 @@ import { BusinessTerminationController } from './business-termination.controller
 
 // Wrap the real evaluator so each route's required permission can be observed.
 const evaluateAccessSpy = vi.hoisted(() => vi.fn());
+type RbacModule = typeof import('../platform/authorization/rbac.js');
 vi.mock('../platform/authorization/rbac.js', async (importOriginal) => {
-  const actual =
-    await importOriginal<typeof import('../platform/authorization/rbac.js')>();
+  const actual = await importOriginal<RbacModule>();
   evaluateAccessSpy.mockImplementation(actual.evaluateAccess);
   return { ...actual, evaluateAccess: evaluateAccessSpy };
 });
