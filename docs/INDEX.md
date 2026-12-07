@@ -26,26 +26,3 @@ Owner input is not approval. Do not guess.
 
 Fixed locations: [safety-floor-map](governance/safety-floor-map.md), [failure-log](governance/failure-log.md),
 [metrics](governance/metrics.md), [shortcut-ledger](governance/shortcut-ledger.md).
-
-## Phase 1 runbook 一覽（C1 合成環境、12/10 交接）
-
-`docs/runbooks/` 沒有自己的索引；完整目錄在 [README](README.md)，這裡只列第一期交接適用的。
-所有 runbook 都不授權部署或雲端變更；每次窗口仍須負責人逐窗核准。
-
-| Runbook | 第一期適用範圍 |
-| --- | --- |
-| [calendar-sync-failure](runbooks/calendar-sync-failure.md) | 5 分鐘輪詢、候選審核、`worker_lease_stuck`／`sync_stale`、D2 自動解鎖 |
-| [stage-e-operational](runbooks/stage-e-operational.md) | API、預約寫入、Firestore、Calendar、死信、回滾等事故動詞與處置 |
-| [incident-response](runbooks/incident-response.md) | 分級、角色、隱私事故路徑；告警收件人只寫角色，C1 沒有告警投遞 |
-| [c1-calendar-config-renewal](runbooks/c1-calendar-config-renewal.md) | C1 日曆設定續期（上限 2026-12-31） |
-| [manager-operations-manual](runbooks/manager-operations-manual.md) | 管理者操作（更新中） |
-| [backup-and-restore](runbooks/backup-and-restore.md) | 備份與還原；真實還原演練 NOT_RUN（GATE-03） |
-| [calendar-pilot-synthetic-fault-observations](runbooks/calendar-pilot-synthetic-fault-observations.md) | 日曆收斂 Gate 2 觀察作業單（至少 50 次） |
-| [manual-accessibility-test](runbooks/manual-accessibility-test.md)、[synthetic-online-preview](runbooks/synthetic-online-preview.md)、[public-mirror-sync](runbooks/public-mirror-sync.md)、[c1-local-execution-packet](runbooks/c1-local-execution-packet.md)、[c2-c6-local-execution-packet](runbooks/c2-c6-local-execution-packet.md) | 輔助：人工無障礙、預覽、公開鏡像、C1／C2～C6 本機封包 |
-
-**歷史，不適用第一期：** [cal-pilot-30-day-bidirectional-sync](runbooks/cal-pilot-30-day-bidirectional-sync.md)
-（CAL-PILOT 30 天 staging 已於 2026-11-28 到期、不續期）、
-[cal-pilot-import](runbooks/cal-pilot-import.md)（已停用）、
-[calendar-go-live](runbooks/calendar-go-live.md)（僅合成接線邊界）、
-[2026-11-16-rc-window-runsheet](runbooks/2026-11-16-rc-window-runsheet.md)（已執行）。
-`month-close`、`luna-development-environment` 不屬第一期三項核心。
