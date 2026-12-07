@@ -379,6 +379,6 @@ export function loadStaffServerAuthority() {
 const SLOT_REASONS = ['SLOT_TAKEN', 'SLOT_TOO_SOON', 'SLOT_KIND_MISMATCH'];
 // 時段被搶／太近／類型不符；無 reason 時退回訊息比對。
 export const isSlotLost = (error, text) =>
-  error.reason === undefined
+  error?.reason === undefined
     ? /另選時段|改選對應/.test(text)
-    : SLOT_REASONS.includes(error.reason);
+    : SLOT_REASONS.includes(error?.reason);
