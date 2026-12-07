@@ -8,26 +8,41 @@ import { fileURLToPath } from 'node:url';
 //
 // Two categories, and the difference matters:
 //
-//   deny     - nothing a session decides can authorise this. Deployment,
-//              publication and history rewriting are governed by AGENTS.md and
-//              need fresh, explicit, per-commit authority from the owner. The
-//              guard hands the command back so a human can run it deliberately.
-//   escalate - legitimate, but destroys work that may not be yours. This
-//              repository is worked on by more than one agent at a time, so the
-//              user gets to confirm rather than the model.
+//   deny - nothing a session decides can authorise this. Deployment,
+//          publication and history rewriting are governed by AGENTS.md and
+//          need fresh, explicit, per-commit authority from the owner. The
+//          guard hands the command back so a human can run it deliberately.
+//   ask  - legitimate, but destroys work that may not be yours or changes
+//          repository settings. This repository is worked on by more than one
+//          agent at a time, so the user gets to confirm rather than the model.
+//
+// Only the documented PreToolUse values are emitted: "deny" and "ask"
+// (https://code.claude.com/docs/en/hooks, PreToolUse decision control).
 //
 // It is deliberately small. A guard nobody can read is a guard nobody trusts,
 // and one that misfires on ordinary work gets disabled. Everything it cannot
 // decide, it lets through to the normal permission flow.
 //
-// Failure mode is open: a crashed guard must not block every shell command.
-// Permissions and the deny rules in settings.json still apply underneath.
+// Failure mode is closed: input it cannot read or parse is denied (JSON deny
+// plus exit 2, either of which blocks the call on its own). Permissions and the
+// deny rules in settings.json still apply underneath.
+//
+// Commands are normalised before matching: shell `-c` strings and `eval`,
+// absolute or relative paths to the executable, package-runner launches and
+// git global options all reduce to the bare command they run.
+// shortcut: this is string normalisation, not a shell parser. Variable or
+// alias expansion, `xargs`/`find -exec`, wrapper options such as `sudo -u`,
+// bare `pnpm <bin>` fallback and heredoc-fed shells are not unwrapped; the
+// permission rules in settings.json remain the layer underneath. Upgrade to a
+// real tokenizer if a bypass of that kind is ever observed.
 
-const SEPARATORS = /&&|\|\||;|\||&|\n|\r/;
+const SEPARATORS = /&&|\|\||;|\||&|\n|\r|\$\(|`/;
 const LEADING_ASSIGNMENT =
   /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/;
 const WRAPPERS =
-  /^(?:sudo|env|timeout(?:\s+\S+)?|time|nice(?:\s+-n\s+\S+)?|nohup|stdbuf(?:\s+\S+)?|command|builtin)\s+/;
+  /^(?:sudo|env|timeout(?:\s+\S+)?|time|nice(?:\s+-n\s+\S+)?|nohup|stdbuf(?:\s+\S+)?|command|builtin|exec|eval|(?:ba|da|z|k)?sh\s+(?:-[A-Za-z]+\s+)*?-[A-Za-z]*c[A-Za-z]*|(?:npx|pnpx|bunx|bun\s+x|npm\s+(?:exec|x)|(?:corepack\s+)?(?:pnpm|yarn)\s+(?:dlx|exec))(?:\s+(?:-p|--package)\s+\S+|\s+-\S+)*)\s+/;
+const GIT_GLOBAL_OPTIONS =
+  /^git\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace)\s+\S+\s+|--?[A-Za-z][\w-]*(?:=\S+)?\s+)+/;
 
 const DENY = [
   [
@@ -64,7 +79,7 @@ const DENY = [
   ]
 ];
 
-const ESCALATE = [
+const ASK = [
   [
     /^git\s+reset\b.*--hard\b/i,
     'reset --hard destroys uncommitted work. If the tree contains changes you did not make, they belong to the user or another agent.'
@@ -107,18 +122,31 @@ const ESCALATE = [
   ]
 ];
 
+function normalise(part) {
+  let current = part;
+  for (let i = 0; i < 8; i += 1) {
+    const before = current;
+    current = current
+      .trim()
+      .replace(/^[({\s"'\\]+/, '')
+      .replace(/[)}\s"']+$/, '')
+      .replace(LEADING_ASSIGNMENT, '')
+      .replace(/^(\S+)/, (word) => word.replace(/["'\\]/g, ''))
+      .replace(/^[^\s'"]*\//, '')
+      .replace(/^([^\s@]+)@\S+/, '$1')
+      .replace(/^firebase-tools\b/, 'firebase')
+      .replace(WRAPPERS, '')
+      .replace(GIT_GLOBAL_OPTIONS, 'git ');
+    if (current === before) break;
+  }
+  // Quotes and escapes go only after unwrapping, so `VAR="a b"` is still
+  // removed as one assignment. Every rule is anchored at the command name, so
+  // quoted text inside an argument (a commit message) cannot start a match.
+  return current.replace(/["'\\]/g, '').trim();
+}
+
 function segments(command) {
-  return command
-    .split(SEPARATORS)
-    .map((part) => part.trim().replace(/^[({\s]+/, ''))
-    .map((part) => part.replace(LEADING_ASSIGNMENT, ''))
-    .map((part) => {
-      let current = part;
-      for (let i = 0; i < 3 && WRAPPERS.test(current); i += 1)
-        current = current.replace(WRAPPERS, '');
-      return current.trim();
-    })
-    .filter(Boolean);
+  return command.split(SEPARATORS).map(normalise).filter(Boolean);
 }
 
 const GCLOUD_MUTATION_REASON =
@@ -210,6 +238,45 @@ function isMutatingGcloud(part) {
   return false;
 }
 
+const GH_API_REASON =
+  'This gh api call writes repository settings, branch protection, rulesets, secrets or variables, environments, or commit statuses/checks. The owner confirms these; read-only GET calls are not affected.';
+
+const GH_API_SETTINGS_PATH =
+  /^repos\/[^/]+\/[^/]+\/?$|\/branches\/.+\/protection|\/rulesets\b|\/(?:secrets|variables)(?:\/|$)|\/actions\/permissions|\/statuses\/|\/check-runs|\/environments\b/i;
+const GH_GRAPHQL_SETTINGS_MUTATION =
+  /\bmutation\b[\s\S]*\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset|Environment|CheckRun|CheckSuite)|updateRepository)\b/;
+
+// `gh api` defaults to GET and switches to POST once a field or body is given;
+// an explicit -X/--method wins either way.
+export function isGhApiSettingsWrite(part) {
+  const tokens = part
+    .split(/\s+/)
+    .map((token) => token.replace(/^["']+|["']+$/g, ''));
+  if (tokens[0] !== 'gh' || tokens[1] !== 'api') return false;
+  let method = null;
+  let hasBody = false;
+  for (let i = 2; i < tokens.length; i += 1) {
+    const flag = /^(?:-X|--method)=?(.*)$/.exec(tokens[i]);
+    if (flag) {
+      method = (flag[1] || tokens[(i += 1)] || '').toUpperCase();
+    } else if (/^(?:-[fF]|--field|--raw-field|--input)/.test(tokens[i])) {
+      hasBody = true;
+    }
+  }
+  const effective = method ?? (hasBody ? 'POST' : 'GET');
+  if (effective === 'GET' || effective === 'HEAD') return false;
+  const endpoints = tokens.map((token) =>
+    token
+      .replace(/^https?:\/\/[^/]+\//, '')
+      .replace(/^\//, '')
+      .replace(/\?.*$/, '')
+  );
+  return (
+    endpoints.some((endpoint) => GH_API_SETTINGS_PATH.test(endpoint)) ||
+    (endpoints.includes('graphql') && GH_GRAPHQL_SETTINGS_MUTATION.test(part))
+  );
+}
+
 // Rules that need to know which branch HEAD is on. `git push origin main` is
 // caught by the pattern above; these catch the forms that never name the branch
 // because it is implied — which is how work lands on main by accident.
@@ -221,28 +288,40 @@ const ON_MAIN = [
   ],
   [
     /^git\s+commit\b/i,
-    'escalate',
+    'ask',
     'HEAD is on main. Work belongs on an agent/* branch and reaches main through a reviewed pull request.'
   ]
 ];
 
+function classifyPart(part, branchOf) {
+  for (const [pattern, reason] of DENY)
+    if (pattern.test(part)) return { decision: 'deny', reason, part };
+  if (isMutatingGcloud(part)) {
+    return { decision: 'deny', reason: GCLOUD_MUTATION_REASON, part };
+  }
+  for (const [pattern, reason] of ASK)
+    if (pattern.test(part)) return { decision: 'ask', reason, part };
+  if (isGhApiSettingsWrite(part))
+    return { decision: 'ask', reason: GH_API_REASON, part };
+  for (const [pattern, decision, reason] of ON_MAIN)
+    if (pattern.test(part) && branchOf() === 'main')
+      return { decision, reason, part };
+  return null;
+}
+
 // `branchOf` is a function, not a value, so the subprocess only runs for the
-// handful of commands that actually depend on the answer.
+// handful of commands that actually depend on the answer. A deny anywhere in a
+// compound command wins over an earlier ask, so confirming the first part can
+// never carry a denied second part through with it.
 export function classify(command, branchOf = () => null) {
   if (typeof command !== 'string' || command.trim() === '') return null;
+  let ask = null;
   for (const part of segments(command)) {
-    for (const [pattern, reason] of DENY)
-      if (pattern.test(part)) return { decision: 'deny', reason, part };
-    if (isMutatingGcloud(part)) {
-      return { decision: 'deny', reason: GCLOUD_MUTATION_REASON, part };
-    }
-    for (const [pattern, reason] of ESCALATE)
-      if (pattern.test(part)) return { decision: 'escalate', reason, part };
-    for (const [pattern, decision, reason] of ON_MAIN)
-      if (pattern.test(part) && branchOf() === 'main')
-        return { decision, reason, part };
+    const verdict = classifyPart(part, branchOf);
+    if (verdict?.decision === 'deny') return verdict;
+    ask ??= verdict;
   }
-  return null;
+  return ask;
 }
 
 function currentBranch(cwd) {
@@ -257,10 +336,25 @@ function currentBranch(cwd) {
   }
 }
 
+function emit(decision, reason) {
+  process.stdout.write(
+    JSON.stringify({
+      hookSpecificOutput: {
+        hookEventName: 'PreToolUse',
+        permissionDecision: decision,
+        permissionDecisionReason: reason
+      }
+    })
+  );
+}
+
 async function main() {
   const chunks = [];
   for await (const chunk of process.stdin) chunks.push(chunk);
   const payload = JSON.parse(Buffer.concat(chunks).toString('utf8'));
+  const command = payload?.tool_input?.command;
+  if (typeof command !== 'string')
+    throw new Error('tool_input.command is missing or is not a string');
 
   let branch;
   const branchOf = () => {
@@ -269,17 +363,11 @@ async function main() {
     return branch;
   };
 
-  const verdict = classify(payload?.tool_input?.command, branchOf);
+  const verdict = classify(command, branchOf);
   if (!verdict) return;
-
-  process.stdout.write(
-    JSON.stringify({
-      hookSpecificOutput: {
-        hookEventName: 'PreToolUse',
-        permissionDecision: verdict.decision,
-        permissionDecisionReason: `[${verdict.decision === 'deny' ? 'blocked' : 'confirm'}] ${verdict.part}\n${verdict.reason}`
-      }
-    })
+  emit(
+    verdict.decision,
+    `[${verdict.decision === 'deny' ? 'blocked' : 'confirm'}] ${verdict.part}\n${verdict.reason}`
   );
 }
 
@@ -288,7 +376,11 @@ async function main() {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
     await main();
-  } catch {
-    // Fail open: a broken guard must not block every shell command.
+  } catch (error) {
+    // Fail closed: input the guard cannot read is not evidence the command is safe.
+    const reason = `[blocked] guard-commands could not read the hook input, so the command is denied.\n${error?.message ?? error}`;
+    emit('deny', reason);
+    process.stderr.write(`${reason}\n`);
+    process.exitCode = 2;
   }
 }
