@@ -1,5 +1,16 @@
 # Phase 1 Decision Register
 
+## PERF-W12-POLISH-BUDGET-2026-12-07：W12 外觀修補後重評 /patient.html 與 /index.html 的 stylesheet／total
+
+決策人：負責人（2026-12-07 原話：「預算同意加」）。數字由主代理依 CI 實測提出。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
+
+- **原因**：12/6 窗口讀回的 F-W12-18～30（預約頁 #698、工作臺 #699）。預約頁：說明小字改用 `--ink-muted` 達 WCAG AA、門診時間區間不斷行、觸控後時段框線不變深、深色頁尾分隔線、孤字斷行；工作臺：排序箭頭改 SVG、營業時間步驟標題對齊、分頁列捲動提示、空狀態圖示、基線對齊、深色停用鈕對比。兩頁原本餘裕只剩幾十 bytes（`/patient.html` stylesheet 13 B），精簡後（拿掉多餘規則、合併選擇器、刪兩段說明文字）仍超出。不採用把樣式搬進 JS inline style 之類只是轉移成本的做法。
+- **實測（CI `check:perf`，各自基於 `96844190`）**：#698 讓 `/index.html` stylesheet 到 18.1 KiB（上限 18）、`/patient.html` stylesheet 12.4 KiB（上限 12.3）、total 80.1 KiB（上限 80）；#699 讓 `/index.html` stylesheet 到 18.1 KiB。以 gate 同算法（esbuild minify＋gzip）量：預約頁三個樣式表合計 12,582 B → 約 12,640 B；兩包合併後 `/index.html` stylesheet 估計再加約 0.2 KiB。
+- **新數字**：`/patient.html` stylesheet 12.3 → 12.5 KiB、total 80 → 80.5 KiB；`/index.html` stylesheet 18 → 18.5 KiB、total 101.9 → 102.4 KiB。
+- **不變**：document、script、image、font、請求數、timings、module depth，以及兩個延後載入桶。
+- 往後再放寬，需另立一條帶日期的條目。
+- Status: approved
+
 ## PHASE1-PRICE-TWO-PAYMENTS-2026-12-07：第一期不含官網，總價 75,000 元、改兩期
 
 決策人：負責人（2026-12-07）。業主問「官網不做能否降價、不要分這麼多期」，負責人選「降為 75,000 元」與「第二期在正式上線滿一個月後」，並回覆「要，記進去」。未另提供 approval ID，不另造。本條只記商務數字與分期結構，不授權部署、雲端變更或真實資料。
