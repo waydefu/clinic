@@ -2990,6 +2990,10 @@ dialog {
 }
 
 /* F-W12-30: dark footer shares its background with the page; add a divider. */
-[data-theme='dark'] .patient-footer {
+:root[data-theme='dark'] .patient-body .patient-footer {
   border-top: 1px solid var(--on-inverse-line);
+}
+/* F-W12-22: a single time range never splits across lines. */
+.hours-range {
+  white-space: nowrap;
 }

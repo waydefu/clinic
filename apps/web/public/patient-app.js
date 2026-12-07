@@ -509,7 +509,6 @@ function renderHours() {
           if (i > 0) footer.append('、');
           const span = document.createElement('span');
           span.className = 'hours-range';
-          span.style.whiteSpace = 'nowrap';
           span.textContent = range;
           footer.append(span);
         });
