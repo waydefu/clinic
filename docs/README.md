@@ -239,6 +239,7 @@ Newest first. Each entry is dated evidence, not a plan.
 | Date | Review | Result |
 | --- | --- | --- |
 | 2026-12-08 | [隱私告知內容核對](reviews/2026-12-08-privacy-content-check.md) | 公開頁與草稿對程式、登記簿逐項核對（28 項）；不符 7 類、待負責人（D-001 蒐集者名稱與信箱）、待法律；未改公開頁與草稿；CODE-ONLY |
+| 2026-12-08 | [全倉庫維護性清冊](reviews/2026-12-08-maintainability-inventory.md) | 基準 `40f519b1`；最大 20 檔、拆分候選（交付後）、重複邏輯證據、RC-08 基線缺口；僅研究，不改程式碼 |
 | 2026-12-07 | [W12 修補階段交接](reviews/2026-12-07-w12-fix-stage-handoff.md) | #689～#694 合併、CI `verify` 全 success（CI-VERIFIED，未部署）；盲測回歸 2 項已修；次要觀察 F-W12-18～30；未決：網域名稱、F-W12-03、合約簽署、12/9 窗口補測 |
 | 2026-12-06 | [C1 窗口讀回（12/6 凌晨，窗口 1＋2 合併）](reviews/2026-12-06-c1-window-readback.md) | 凍結 b81f4544；部署、29 筆舊候選清理、實測、收尾完成；12/1 日曆同步 P1 回歸 PASS；新發現 F-W12-01～17（兩項 P1）；F-1201-06、14 仍 FAIL；F-1201-07、B-4 NOT_RUN |
 | 2026-12-01 | [C1 窗口讀回（12/1 晚）](reviews/2026-12-01-c1-window-readback.md) | 凍結 8601f12b；首次建置因建置機 umask 失敗、改 git archive 重建後部署；預約頁與工作臺主流程大致 PASS，日曆雙向不通過（改期 outbox id 超長 dead_letter、刪除不偵測、標題格式不一致）；C-03 介面送不出；18 項發現；已收尾（維護 true、stage1、靜態 Hosting、排程 PAUSED） |
