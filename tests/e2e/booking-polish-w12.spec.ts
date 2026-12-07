@@ -66,8 +66,14 @@ for (const width of WIDTHS) {
     await page.setViewportSize({ width, height: 800 });
     await page.goto('/booking');
     // Seed a two-interval day so the 、-joined summary is exercised too. The
-    // booking page never persists state itself, so go through its own schema module.
-    await page.evaluate(async (url) => {
+    // booking page never persists state itself, so go through its own schema
+    // module (content-hashed in the build, so find it among loaded resources).
+    await page.evaluate(async () => {
+      const url = performance
+        .getEntriesByType('resource')
+        .map((entry) => entry.name)
+        .find((name) => /\/state-schema[^/]*\.js$/.test(name));
+      if (url === undefined) throw new Error('state-schema module not loaded');
       const { loadState, saveState } = await import(url);
       const state = loadState();
       state.schedule.weeklyAvailability[0].intervals = [
@@ -75,7 +81,7 @@ for (const width of WIDTHS) {
         { startLocalTime: '14:00', endLocalTime: '18:00' }
       ];
       saveState(state);
-    }, '/modules/state-schema.js');
+    });
     await page.reload();
     const ranges = page.locator('#patient-hours-footer .hours-range');
     await expect(ranges).toHaveCount(4);
