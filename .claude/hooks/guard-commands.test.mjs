@@ -1,6 +1,14 @@
+import { spawnSync } from 'node:child_process';
+import process from 'node:process';
+import { fileURLToPath, URL } from 'node:url';
+
 import { describe, expect, it } from 'vitest';
 
 import { classify } from './guard-commands.mjs';
+
+const hookPath = fileURLToPath(
+  new URL('./guard-commands.mjs', import.meta.url)
+);
 
 // A guard that misfires on ordinary work gets switched off, and a guard that
 // misses the command it exists for is worse than none. Both directions are
@@ -57,8 +65,8 @@ describe('commands that destroy work someone else may own', () => {
     'gh pr merge 14 --squash',
     'rm -rf node_modules',
     'Remove-Item -Recurse -Force dist'
-  ])('escalates %s', (command) => {
-    expect(denied(command)).toBe('escalate');
+  ])('asks before %s', (command) => {
+    expect(denied(command)).toBe('ask');
   });
 });
 
@@ -74,7 +82,7 @@ describe('the branch-aware rules, which catch the forms that never say "main"', 
   });
 
   it('asks before committing while HEAD is on main', () => {
-    expect(classify('git commit -m "fix"', onMain).decision).toBe('escalate');
+    expect(classify('git commit -m "fix"', onMain).decision).toBe('ask');
   });
 
   it('leaves both alone on an agent branch', () => {
@@ -174,5 +182,122 @@ describe('gcloud mutation guard (B-18)', () => {
       expect(verdict?.reason).toContain('enforce_admins=true');
       expect(verdict?.reason).toContain('UNVERIFIED');
     }
+  });
+});
+
+describe('quoting and escapes do not change the verdict', () => {
+  it.each([
+    ['git push origin "main"', 'deny'],
+    ["git push origin 'main' -u", 'deny'],
+    ["'git' push --force", 'deny'],
+    ['\\git push --force', 'deny'],
+    ['git reset "--hard"', 'ask']
+  ])('%s -> %s', (command, decision) => {
+    expect(denied(command)).toBe(decision);
+  });
+
+  it.each([
+    'git commit -m "firebase deploy docs"',
+    "git commit -m 'terraform apply notes'",
+    'git commit -m "Document git push --force rules"',
+    'TF_LOG="debug trace" terraform plan'
+  ])('still lets %s through', (command) => {
+    expect(classify(command)).toBeNull();
+  });
+
+  it('removes a quoted leading assignment whole', () => {
+    expect(denied('TF_LOG="debug trace" terraform apply')).toBe('deny');
+  });
+});
+
+describe('only documented PreToolUse decisions are emitted', () => {
+  it('classify returns allow, deny, ask, defer or null for every sample', () => {
+    const samples = [
+      'git push origin main',
+      'git push',
+      'git commit -m "fix"',
+      'git stash',
+      'git status',
+      'gh api -X PATCH repos/o/r',
+      'gh api repos/o/r/pulls',
+      'gcloud run deploy x',
+      'rm -rf node_modules',
+      'git stash; terraform apply',
+      ''
+    ];
+    for (const command of samples)
+      for (const branch of ['main', 'agent/topic', null]) {
+        const verdict = classify(command, () => branch);
+        expect([null, 'allow', 'deny', 'ask', 'defer']).toContain(
+          verdict === null ? null : verdict.decision
+        );
+      }
+  });
+});
+
+describe('the hook process end to end', () => {
+  const run = (input) => {
+    const result = spawnSync(process.execPath, [hookPath], {
+      input,
+      encoding: 'utf8'
+    });
+    return {
+      status: result.status,
+      stdout: result.stdout,
+      decision: result.stdout
+        ? JSON.parse(result.stdout).hookSpecificOutput.permissionDecision
+        : null
+    };
+  };
+  const runCommand = (command) =>
+    run(JSON.stringify({ tool_name: 'Bash', tool_input: { command } }));
+
+  it.each([
+    ['git push origin main', 'deny'],
+    ['git push --force', 'deny'],
+    ['git reset --hard', 'ask'],
+    ['git stash', 'ask'],
+    ['gh pr merge', 'ask'],
+    ['firebase deploy', 'deny'],
+    ['terraform apply', 'deny'],
+    ['gh api -X PATCH repos/o/r/branches/main/protection', 'ask'],
+    ['gh api -X PATCH repos/o/r', 'ask'],
+    ['gh api repos/o/r/actions/secrets/X -X PUT', 'ask'],
+    ['gh api -X PUT repos/o/r/pulls/7/merge', 'ask'],
+    ['gh api repos/o/r/pulls/7/merge -f merge_method=merge', 'ask'],
+    [
+      "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+      'ask'
+    ],
+    ["bash -c 'git push --force'", 'deny'],
+    ['/usr/bin/git reset --hard', 'ask'],
+    ['npx firebase-tools deploy', 'deny'],
+    ['git stash; terraform apply', 'deny'],
+    ['git push origin "main"', 'deny']
+  ])('%s -> %s', (command, decision) => {
+    const result = runCommand(command);
+    expect(result.status).toBe(0);
+    expect(result.decision).toBe(decision);
+  });
+
+  it.each([
+    'git status',
+    'gh api repos/o/r/pulls',
+    'gh api repos/o/r/pulls/7/merge',
+    'gh api -X PUT repos/o/r/pulls/7/update-branch'
+  ])('lets %s through with no output', (command) => {
+    const result = runCommand(command);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('');
+  });
+
+  it.each([
+    ['malformed JSON', '{not json'],
+    ['a missing command', JSON.stringify({ tool_input: {} })],
+    ['empty stdin', '']
+  ])('denies and exits 2 on %s', (_label, input) => {
+    const result = run(input);
+    expect(result.status).toBe(2);
+    expect(result.decision).toBe('deny');
   });
 });
