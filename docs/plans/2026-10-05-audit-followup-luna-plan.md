@@ -202,7 +202,7 @@ skills、`docs/INDEX.md`、C1 部署 packet 與其測試，**報告列的程式�
 - **先確認：** `git grep -n "nationalId\|passportNumber\|hasNhiCard\|sourceTags\|referrerName" docs | grep -v "已移除\|historical"`；
   `git grep -nE "30 ?分鐘閒置|8 ?小時|8h" docs`。
 - **要改：** 搜尋到、且屬「現行」說明的文件（日期化 review 紀錄不改，只在 README 索引不需動）。
-- **步驟：** 已移除欄位改寫或加「歷史（2026-09-22 起停收）」標註；session 改為「絕對 12 小時、無閒置登出、敏感操作 10 分鐘再驗證」（`STAFF-SESSION-12H-2026-10-03`）；限流文件補「單一身分 10 次／15 分」那個桶（E3-19）。
+- **步驟：** 已移除欄位改寫或加「歷史（2026-09-22 起停收）」標註；session 改為「絕對 12 小時、無閒置登出、敏感操作 10 分鐘再驗證」（`STAFF-SESSION-12H-2026-10-03`；2026-11-09 起現行值為絕對 7 天，12 小時為歷史值）；限流文件補「單一身分 10 次／15 分」那個桶（E3-19）。
 - **測試：** 文件 gate；`node scripts/check-web-ui.mjs` 仍綠。
 - **停止：** 需要改 `docs/reviews/` 底下的日期紀錄本文。
 
