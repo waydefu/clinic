@@ -28,7 +28,8 @@ import {
   formatTime,
   groupSlotsByDate
 } from './modules/ui-format.js';
-import { apiClient, isSlotLost } from './modules/api-client.js';
+import { apiClient } from './modules/api-client.js';
+import { isSlotLost } from './modules/api-client.js';
 import {
   isInternalTestBookingEnabled,
   resolveApiClient,
