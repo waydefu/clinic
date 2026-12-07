@@ -50,11 +50,15 @@ export function planCalendarInboundDetection(input) {
     // A delete is judged against the database, never by the markers a deleted
     // event may or may not still carry. Deleting a reminder, or the event of a
     // booking the clinic ended or removed, is the projection converging.
+    // A completed visit keeps its event, but losing it never offers a cancel
+    // (F-W12-03, PHASE1-AUDIT-GOVERNANCE-2026-12-07): the sync records the
+    // delete on the mirror only.
     if (input.eventCancelled) {
         if (input.logicalKind === 'follow_up_reminder')
             return { action: 'skip_echo' };
         if (input.appointmentId !== undefined)
             return input.liveAppointment === undefined ||
+                input.liveAppointment.status === 'completed' ||
                 DELETE_PROJECTED_STATUSES.includes(input.liveAppointment.status)
                 ? { action: 'skip_echo' }
                 : {
