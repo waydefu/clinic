@@ -2409,8 +2409,11 @@ label:has(> input[type='radio']) {
   font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
-.slot-chip:hover {
-  border-width: 2px;
+/* F-W12-30: touch browsers keep :hover after a tap, which drew a thicker border on a non-selected chip. */
+@media (hover: hover) {
+  .slot-chip:hover {
+    border-width: 2px;
+  }
 }
 .slot-chip:focus-visible {
   outline: 3px solid currentColor;
@@ -2457,7 +2460,8 @@ label:has(> input[type='radio']) {
   display: block;
   margin-top: var(--space-3xs);
   font-size: var(--text-body);
-  opacity: 0.75;
+  /* F-W12-23: opacity .75 dropped light/warm hints to ~3.3:1; use the muted ink token instead. */
+  color: var(--ink-muted);
 }
 /* 可複選標籤。原本只在 workbench.css，患者頁載不到——2026-07-27 患者端也要用
    同一組樣式（P9b），因此移到共用樣式表。工作臺仍同時載入這兩份，行為不變。 */
@@ -2977,5 +2981,31 @@ dialog {
 @media (max-width: 30rem) {
   .patient-body .booking-footer__grid > div:nth-child(-n + 2) {
     grid-column: 1 / -1;
+  }
+}
+
+/* F-W12-22: a time range never breaks across lines (patient-app.js wraps it in .hours-range). */
+.hours-range,
+.action-menu summary span,
+#appointment-page-status {
+  white-space: nowrap;
+}
+/* F-W12-27: avoid single-character last lines on narrow screens (shared by both pages). */
+.patient-body p,
+.field-hint,
+.result-summary,
+.booking-context {
+  text-wrap: pretty;
+}
+/* F-W12-30: dark footer shares its background with the page; add a divider. */
+:root[data-theme='dark'] .patient-body .patient-footer {
+  border-top: 1px solid var(--on-inverse-line);
+}
+/* F-W12-reduced-motion: the 0.01ms transition leaves layout mid-change when the result
+   panel scroll target is measured, so the heading ended up ~8px under the header. */
+@media (prefers-reduced-motion: reduce) {
+  .patient-body,
+  .patient-body * {
+    transition-property: none !important;
   }
 }

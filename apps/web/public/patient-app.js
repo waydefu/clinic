@@ -494,8 +494,20 @@ function clinicHoursSummary() {
 function renderHours() {
   const summary = clinicHoursSummary();
   // 預約步驟只保留當下操作，門診時間統一由每一步都能到達的頁尾承接。
-  if (elements['patient-hours-footer'] !== undefined)
-    elements['patient-hours-footer'].textContent = summary;
+  if (elements['patient-hours-footer'] !== undefined) {
+    // F-W12-22: the time range is its own nowrap span so it cannot split at 390px.
+    const footer = elements['patient-hours-footer'];
+    footer.replaceChildren();
+    summary.split('\n').forEach((line, index) => {
+      if (index > 0) footer.append('\n');
+      const cut = line.lastIndexOf(' ') + 1;
+      footer.append(line.slice(0, cut));
+      const range = document.createElement('span');
+      range.className = 'hours-range';
+      range.textContent = line.slice(cut);
+      footer.append(range);
+    });
+  }
 }
 
 function renderWorkspace() {
