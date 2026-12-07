@@ -1,5 +1,15 @@
 # Phase 1 Decision Register
 
+## SCORECARD-STANDARD-V2-2026-12-07：六體系評估標準 v2.0 取代 v1
+
+決策人：負責人（2026-12-07 對凍結審閱的 10 項裁決回覆「那就都不改全照建議」）。未另提供 approval ID，不另造。本條只決定評分標準的版本，不授權部署、雲端變更或真實資料；標準位階低於 `AGENTS.md` 安全底線與本登記簿。
+
+- **內容**：[六體系評估標準 v2.0](../governance/enterprise-scorecard-standard-v2.md)（119 項）取代 [v1](../governance/enterprise-scorecard-standard-v1.md)；v1 留作歷史對照。
+- **附錄 B 基線**：三個原本「待量」的值（D2.2、D2.4、D3.3）填入 2026-12-07 對 `96844190` 的實測；調整基線屬標準改版，要另立條目。
+- **不入庫的部分**：逐項稽核結果、凍結審閱紀錄與修補路線圖含未修補的發現，修好前留在 repo 外（repo 公開）。
+- **已知待改寫候選**：E1.3 寫 `/` 單次 301，但 `server.mjs` 與 `check-public-pages.mjs` 刻意用 302（入口分流）；下次改版處理。
+- Status: proposed（負責人審閱本 PR 後改 approved）
+
 ## PERF-W12-POLISH-BUDGET-2026-12-07：W12 外觀修補後重評 /patient.html 與 /index.html 的 stylesheet／total
 
 決策人：負責人（2026-12-07 原話：「預算同意加」）。數字由主代理依 CI 實測提出。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
