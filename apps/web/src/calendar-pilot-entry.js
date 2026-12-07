@@ -247,10 +247,15 @@ function announce(text, tone = 'info', near) {
   near.after(note);
 }
 
-/** 焦點落在黏著的狀態列底下時讓開（共用 helper）；狀態列平常顯示篩選摘要，沒有 tone 時不處理。 */
+/**
+ * 焦點落在黏著的狀態列底下時讓開（共用 helper）；狀態列平常顯示篩選摘要，沒有
+ * tone 時不處理。paintStatus 隔一個畫面才寫入文字，先等它寫完，helper 才量得到高度。
+ */
 function keepFocusClearOfStatus(event) {
   const line = root.querySelector('[data-status-line]');
-  if (line?.dataset.tone !== undefined) clearCoverForFocus(event.target, line);
+  if (line?.dataset.tone === undefined) return;
+  const target = event.target;
+  afterNextFrame(() => clearCoverForFocus(target, line));
 }
 
 function idempotency(prefix) {
