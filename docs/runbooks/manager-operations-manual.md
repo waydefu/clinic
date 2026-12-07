@@ -1,7 +1,7 @@
 # 管理者操作手冊（C1 合成測試版）
 
 **適用對象：** 診所負責人與獲授權管理者。
-**狀態：** source-guided 草稿；登入與預約路徑已有 source，C1 當前版本的逐項現場行為尚待部署後驗證。L3 UI 已隨 #216 merge head `1197f0c43a6a8fb1ed01960e01e9a59cac151656` 進入 main，該 exact-head CI 12/12 通過；L5 CP-07 API/domain source 已在先前 main 合併。下文依 source 的實際標籤描述操作；使用前仍須對合併 release 完成 C1 runtime／盲走。
+**狀態：** 2026-12-08 更新：補上第一期交接用的 C-02、C-03、C-07、備註、CSV 兩欄備註、休診設定、日曆審核、主畫面捷徑與合成終止案（第 7～11 節）；截圖在窗口 2 補。以下仍是 source-guided 草稿；登入與預約路徑已有 source，C1 當前版本的逐項現場行為尚待部署後驗證。L3 UI 已隨 #216 merge head `1197f0c43a6a8fb1ed01960e01e9a59cac151656` 進入 main，該 exact-head CI 12/12 通過；L5 CP-07 API/domain source 已在先前 main 合併。下文依 source 的實際標籤描述操作；使用前仍須對合併 release 完成 C1 runtime／盲走。
 
 目前 source release readback（2026-10-03）：main `6131c7fc54f09369842f6edf73a26d42fed4c729` 已包含 #214、#215、#216；其新 head CI 分別為 12/12 PASS。這份手冊仍是 source-guided 草稿，C1 runtime、popup 走查、CP-08 fresh captures、CP-10 簽署與 owner acceptance 尚未完成；後文較早的 candidate/unmerged 文字是歷史 snapshot。
 **資料：** 目前只限 C1 synthetic test。請使用每次演練新建、完全虛構的姓名、電話、月日生日與預約；禁止真實病患、職員、行事曆、帳務或診療內容。不得用瀏覽器開發者工具、Postman 或自寫腳本繞過待完成的操作畫面。
@@ -57,7 +57,7 @@
 
 1. manager 登入 `/staff`，在「預約 CSV 匯出」選起訖台北日期並確認欄位說明。格式固定為 CSV；本期不提供 XLSX。
 2. 開始產檔前重新以 Google＋TOTP 驗證。重新驗證須屬同一登入者且在 10 分鐘內。逾時、視窗不回應或再次登入變成別人時，取消流程並回報；不要複製或儲存 token。
-3. 產檔狀態為 ready 後，仍在登入後的 Workbench 下載。白名單欄位是姓名、電話、生日（月-日）、國籍、預約時間、初診／回診、服務、狀態、備註；病歷及稽核資料不得匯出。沒有的舊資料值留空，不推算、不從 hash 還原。
+3. 產檔狀態為 ready 後，仍在登入後的 Workbench 下載。白名單欄位是姓名、電話、生日（月-日）、國籍、預約時間、初診／回診、服務、狀態、患者備註、櫃台備註（兩欄的規則見第 8 節）；病歷及稽核資料不得匯出。沒有的舊資料值留空，不推算、不從 hash 還原。
 4. 下載最多 3 次、24 小時失效；伺服器檔案最長 7 天後清除。若要提供診所工作檔，依核准流程由業主本人下載後放到其受控 Google Drive；本服務不寄 email、不產生公開分享網址、也不替使用者上傳 Drive。
 5. 檢查 CSV UTF-8 中文、日期、開頭為 0 的電話與欄位可讀性。僅在完成檔案檢查後通知負責人；若欄位超出清單、資料列不是本次 synthetic fixture、下載被重用或檔案不可讀，停止並回報。
 
@@ -77,6 +77,8 @@ CP-05 API 只接受單筆患者識別值；沒有 preview 或 fingerprint endpoi
 
 ## 6. 合作終止與資料返還收據
 
+> **合成終止案現況（登記簿 `TERMINATION-HOLD-2026-12-01`）：** C1 的合成終止案不提前結案。通知期 30 天，2026-12-28 期滿；期滿時系統不自動結案、不停用服務、不刪資料。結案須記錄資料返還、受控副本保存、備份處置、稽核紀錄處置、帳號權限撤銷五項，未實際執行就記錄等於留下不實紀錄，所以不提前記錄。期滿後另開窗口，實際走一次返還（匯出、負責人登入簽收、逐項記錄後送人工結案審查），前提是返還權限修正先合併。這一步在 12/10 屬 NOT_RUN，見[已知限制與延後清單](../plans/2026-12-08-phase1-known-limitations.md)。
+
 **候選畫面：** L3 source 的「合作終止與資料返還」區含台北通知日期與「重新登入並開啟終止通知」；「載入合作個案」欄位；收據種類「資料返還」、「備份處置」、「稽核紀錄處置」、「帳號權限撤銷」；資料返還欄位「已簽收匯出識別碼」，其他收據使用「人工核對證據編號」；並提供「重新登入並記錄確認」及「重新登入並送交結案審查」。個案畫面顯示通知日、通知期起迄、受控保留期限、狀態、就緒／缺項與收據。L3 UI 在 PR #216 head `91da1cce…`；gate-fix commit `c1658660` passed 32 focused tests and independent review, and CI800/run `36853002771` passed 12/12. PR READY, unmerged/undeployed; designated Claude review and owner merge remain pending. L5 CP-07 API/domain source is PR #213 head `e517f387…`; CI799/run `36852875693` passed 12/12. PR READY, unmerged/undeployed. These are candidate source UI controls, not accepted release behavior; C1 runtime and blind walk remain pending.
 
 1. 確認負責人已批准終止範圍，先建立 30 日通知。notice 起算後，在法定／約定到期日之前不可進入結案步驟；建立通知不等於立即終止服務。
@@ -85,30 +87,64 @@ CP-05 API 只接受單筆患者識別值；沒有 preview 或 fingerprint endpoi
 4. 所有要求步驟與期限完成後，提交 close review。系統只可轉為 `manual_close_review`，表示等待人工檢視；不代表合作已終止、服務已停用、資料已刪除或存取權已撤銷。缺少任何 receipt、期限未到或 version 不符時 close 應拒絕；不可當日通知並同日正向結案。
 5. PR #213 中每一個寫入動作都要求該操作者 fresh Google＋TOTP；若重新驗證失敗或超出 10 分鐘，停止並重新登入驗證。正式使用前還需要 CP-09 文件同步、專業審閱、CP-08 實測與另行授權。
 
-## 7. 截圖清單（目前全為空白 placeholder）
+## 7. 員工預約與爽約規則（C-02、C-03、C-07）
 
-下列表格是未來 fresh synthetic capture 的完整清單。本 repository 不含本次部署的畫面，所以不附假截圖。各檔名在 C1 runtime 操作當天由 reviewer 親自擷取；每張都需去識別 manifest 連結至 exact source SHA、Hosting version、browser／viewport、UTC 時間與 synthetic fixture reference。
+依據：決策登記簿 `PHASE1-DECISIONS-2026-12-01`；工作臺畫面 `apps/web/public/modules/admin-view.js:38-57`、`modules/no-show-correction.js`。
 
-| 預定檔名 | 必須呈現的狀態 | 遮蔽／禁止內容 |
-| --- | --- | --- |
-| `manager-01-login-google-totp.png` | C1 `/staff` Google + TOTP 登入畫面 | email、帳戶選擇內容、驗證碼、token |
-| `manager-02-workbench-session.png` | manager session 建立後的工作臺入口與角色 | staff email／UID、session cookie、真人名稱 |
-| `manager-03-booking-form.png` | `/booking` 只含姓名、電話、生日月日、國籍、服務、時間和備註的合成表單 | real-looking personal data、完整生日年份、憑證 |
-| `manager-04-booking-server-readback.png` | 成功畫面與對應 server readback 的合成預約代號 | request headers／tokens、真 Calendar ID |
-| `manager-05-monthly-usage.png` | 候選「商務與驗收」分頁的「月用量」、月份欄與「查看月報」；完整／不足證據兩種狀態 | 真實登入事件／信箱、未核准金額或付款 claim |
-| `manager-06-milestone-receipt.png` | 候選「里程碑與驗收」待確認／receipt 狀態；只在 policy 差異解決後測試確認操作 | reauth token、真 owner signature 或未核准 milestone |
-| `manager-07-export-request-reauth.png` | 候選「預約 CSV 匯出」日期範圍、欄位清單與 fresh reauth 提示 | Google email、TOTP、reauth token |
-| `manager-08-export-download-check.png` | 候選匯出卡的「下載 CSV」與已授權下載之單筆合成檔案的可讀性檢查；不假設 Workbench 有 CSV preview | 真實個資、病歷、稽核資料、完整匯出檔複本 |
-| `manager-09-archive-form.png` | 候選「封存與保存管理」表單中的不透明 patient ID 欄與「重新登入並封存」；不是 scope preview/fingerprint | 真患者 ID／姓名／電話／生日 |
-| `manager-10-restore-result.png` | 30 日內成功復原後的安全狀態讀回 | 真實記錄、session cookie |
-| `manager-11-legal-hold.png` | 負責人設定 hold 與永久刪除阻擋狀態 | 法律個案內容或非 synthetic 患者資訊 |
-| `manager-12-permanent-delete-confirm-result.png` | 合成記錄、核准範圍、理由代碼及分層結果 | 真實病患、私有 reauth token、任何未授權 scope |
-| `manager-13-termination-notice.png` | 候選「合作終止與資料返還」台北通知日期與 30 日通知狀態 | 真合作資料、真 owner 身分 |
-| `manager-14-termination-data-return-receipt.png` | 合成 export 的收件 receipt 與 server 記錄時間/hash | CSV 全文、Drive ID/連結、真 owner 身分 |
-| `manager-15-termination-controlled-retention.png` | receipt 後 30 日受控保留期限及未完成項目 | 真合作資料、私有證據連結 |
-| `manager-16-termination-manual-close-review.png` | 屆期、receipt 齊全後的 `manual_close_review`（不是已結束狀態） | 真合作資料、未公開權限／刪除證據 |
+- **C-02 員工預約不受 2 小時前置限制。** 櫃台與主管在工作臺建立或改期，不套用「至少 2 小時前」，只拒絕已經開始或過去的時段；患者自己在預約頁預約仍維持 2 小時。權限只取自登入驗證結果。時段被別人訂走時，系統應報「時段已被占用」，不應誤報成「不足 2 小時」。
+- **C-03 爽約只有主管能更正。** 在預約清單該列的 **更正爽約**（只有主管看得到），先選要恢復成「已確認」或「已到診」，再選理由：誤按、患者遲到但已到，按 **更正爽約**，結果會寫入稽核。限制：只能更正當天（台北時間）的爽約；原時段已被訂走、患者未結預約已達上限或時段不在可約格網時會被拒絕並說明原因；櫃台不可更正。「爽約只記錄、不自動限制後續預約」（D-005）不變。更正鍵只在連線到診所測試伺服器時出現（`admin-view.js:225-232`）。
+- **C-07 首頁待辦用伺服器資料。** 「患者自行取消」與「已過開始時間尚未報到」兩種待辦，由伺服器的預約資料計算，不用瀏覽器本機資料；不做推播或對外通知。每個台北日第一次登入會跳「今日提醒」視窗（登記簿 `C1-W12-FOLLOWUP-2026-12-06`）。若首頁數字和預約清單對不上，記下時間與畫面名稱，不要自行改資料。
 
-每次重新部署／SHA 變更都必須重拍受影響情境；舊版 UI 截圖不能充當新 SHA runtime evidence。只在所有安全檢查通過後才把去識別圖片納入後續經審核的文件變更；本次 placeholder 不可替代 CP08 或業主簽署。
+## 8. 備註與 CSV 的兩個備註欄
+
+依據：`modules/admin-view.js:483-828`、`packages/domain/src/business-delivery-export.ts:216-270`、登記簿 `CSV-STAFF-NOTE-2026-12-01`（在 `C1-WINDOW-FOLLOWUP-2026-12-01`）、`STAFF-NOTE-2026-11-28`。
+
+- 櫃台備註在預約清單每列的 **修改備註**：標籤（當天到、國外客、遠距離）可複選，另有自填文字（最多 120 字）。已取消或未到的預約不能再改。備註不寫病況。
+- 預約 CSV 的備註分兩欄：
+  - **患者備註**：患者在預約表單自己填的備註。
+  - **櫃台備註**（最後一欄）：標籤以「、」連接，再接自填文字，兩者之間以「；」分隔；沒有就留白；不認得的標籤印「其他註記」，不印代碼。
+- 原因：這份 CSV 也是合作終止時返還資料的檔案，少了櫃台備註，返還的資料不完整。只適用 C1 合成環境；正式環境的匯出範圍仍屬 D-002，備註「不進稽核、日誌、日曆標題」的限制不變。
+
+## 9. 休診設定（營業時間）
+
+依據：`apps/web/public/index.html:830-1000`、登記簿 `HOLIDAY-CLOSURE-2026-12-01`（在 `C1-WINDOW-FOLLOWUP-2026-12-01`）、`PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D4。
+
+位置：左側導覽「設定與管理」→ **營業時間**（只有主管看得到）。流程固定三步：
+
+1. **① 編輯草稿**：改動只進草稿，患者看到的仍是已發布版本。休診或加開用「加開或休診日期」：選日期、類型（休診或加開），按 **加入日期草稿**。設錯的日期例外可用該列的 **刪除例外** 移除。
+2. **② 比較差異**：對照「已發布」與「目前草稿」。
+3. **③ 發布**：按 **發布這份草稿**，發布後才改變患者可預約的時段；不要了按 **捨棄草稿**。
+
+規則：
+
+- 每年的休診日由負責人決定，逐日設定再發布；第一期不做自動假日清單。
+- 該日若已有預約，發布休診會被擋下，須先把那些預約改期或取消。發布時系統會阻擋影響既有預約的變更。
+- 2027 年 1～2 月已定日期：1/1、2/4、2/5、2/6、2/7、2/8、2/9、2/10；其中 2/6、2/7 只在該週末有開診時設定。補假日民間是否休診由負責人日後調整（D4）。設定在第一個就緒的 C1 窗口進行，是否已完成 **待窗口確認**。
+- 日期例外有 **刪除例外** 按鈕（`modules/admin-view.js:906`），設錯可以刪；F-1201-17（刪除不保存）已修的讀回 **待窗口確認**。
+
+## 10. 日曆審核（主管視角）
+
+依據：`apps/web/src/calendar-pilot-entry.js`、登記簿 `PHASE1-CALENDAR-DELIVERY-2026-12-01`；操作細節同[櫃台操作說明第 8 節](front-desk-guide.md)；故障處理見[日曆同步失敗 runbook](calendar-sync-failure.md)。
+
+- Google 日曆上移動或刪除既有預約事件，會產生待確認的候選；員工核准才改預約（走正式改期或取消），拒絕則把日曆還原成系統版本。入向每 5 分鐘輪詢一次。
+- 日曆上手建的事件只是候選，由員工審核；「手建事件由系統接手原格」已延後（D1）。不要給任何人日曆權限去繞過工作臺，因為日曆標題含個人資料。
+- C1 日曆設定的核准上限是 2026-12-31。續期前先清掉待審候選；步驟見[C1 日曆設定續期手冊](c1-calendar-config-renewal.md)。不續期就自然到期關閉。
+- 同步狀態顯示「異常，請通知管理者」時，先看 runbook 的 `worker_lease_stuck`、`sync_stale` 說明，不要重複送出。
+
+## 11. 主畫面捷徑與帳號
+
+依據：`apps/web/public/manifest.webmanifest`、登記簿 `PHASE1-BOOKING-ASSISTANT-2026-12-01`。
+
+- 工作臺可「加到主畫面」並以全螢幕開啟，登入方式不變。沒有離線快取，員工資料不存在手機裡。
+- 手機遺失：立刻撤銷該員工的登入 session（程序在窗口程序，私有，不入庫）。
+- 約診小編角色（`booking_assistant`）延後；過渡期由小編把約診資料傳給櫃台建立，見[櫃台操作說明第 4 節](front-desk-guide.md)。
+- iPhone 實機驗證為 NOT_RUN；Android 由負責人在窗口實測。
+
+## 12. 截圖
+
+本 repository 不附畫面截圖，避免提交帶有真實內容的圖片。每一節需要的畫面在窗口 2 以合成資料補拍、去識別後再放入；舊 SHA 的截圖不能充當新版本的證據。
+
+> 截圖：窗口 2 補（對應各節：登入、月用量、里程碑、CSV 匯出與下載、封存與復原、法律保留、終止通知與收據、營業時間草稿、日曆審核）
 
 ## 附錄 A：source contract 與技術操作界線（非診所日常操作步驟）
 
