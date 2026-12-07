@@ -847,7 +847,8 @@ async function mockReview(
   return state;
 }
 
-// styles.css scrolls smoothly; measure only once the page has stopped moving.
+// The app's own scrolls are smooth (modules/scroll-motion.js); measure only
+// once the page has stopped moving.
 const settledScroll = (page: import('@playwright/test').Page) =>
   page.evaluate(
     () =>

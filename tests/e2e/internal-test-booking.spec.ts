@@ -2583,11 +2583,10 @@ test.describe('internal-test booking occupancy overlay', () => {
       }
     );
 
-    // styles.css sets `html { scroll-behavior: smooth }`. When the submit
-    // click first finds the form still moving after the hash scroll,
-    // Playwright retries with element.scrollIntoView(), which WebKit then
-    // animates; mouseup lands after the button has moved, so the form never
-    // submits. Reduced motion switches that CSS to `auto` (instant scroll).
+    // When the submit click first finds the form still moving after the app's
+    // own smooth scroll, Playwright retries with element.scrollIntoView(),
+    // which WebKit then animates; mouseup lands after the button has moved, so
+    // the form never submits. Reduced motion makes the app's scrolls instant.
     await page.emulateMedia({ reducedMotion: 'reduce' });
     await login(page, 'admin', {
       fresh: true,
