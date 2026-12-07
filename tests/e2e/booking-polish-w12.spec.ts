@@ -54,9 +54,10 @@ for (const theme of THEMES) {
   test(`F-W12-23: hint text contrast >= 4.5 (${theme})`, async ({ page }) => {
     await applyTheme(page, theme);
     for (const selector of ['#patient-test-note', '#patient-note-hint']) {
-      expect(await hintContrast(page, selector), selector).toBeGreaterThanOrEqual(
-        4.5
-      );
+      expect(
+        await hintContrast(page, selector),
+        selector
+      ).toBeGreaterThanOrEqual(4.5);
     }
   });
 }
