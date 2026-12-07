@@ -31,7 +31,7 @@ Read in this order before changing a boundary or enabling a capability.
 | 0 | [Document lifecycle and evidence rules](document-lifecycle.md) | How to tell current authority from dated evidence, plan-only material and superseded history |
 | 1 | [Roadmap](roadmap.md) | Where the project actually stands, what can be built without any approval, and what is blocked |
 | 2 | [Phase 1 execution plan](phase-1-execution-plan.md) | Current scope, permitted and prohibited work, exit criteria |
-| 3 | [Phase 1 decision register](product/phase-1-decision-register.md) | Live status of all D-series decisions, including the separate D-014～D-016 expansion gates; nothing policy-dependent may be built ahead of them |
+| 3 | [Phase 1 decision register](product/phase-1-decision-register.md) | Live status of all D-series decisions (summary table) and of the other ID series (`PHASE1-*`, `APPROVAL-RC-*`, `BACKUP-B-*`, `PERF-*`, `STAFF-*`, `C1-*`, `BOOKING-*`, dated entries), which are tracked only as `##` sections, not in the table, including the separate D-014～D-016 expansion gates; nothing policy-dependent may be built ahead of them |
 | 4 | [Current execution and approval plan](product/current-execution-and-approval-plan.md) | Human approval-packet index; **not** the live C-slice status (machine file wins if they conflict) |
 | 5 | [Production target architecture (2026-07-23)](architecture/production-target-architecture-2026-07-23.md) | The retained boundaries, required architecture changes and target data flows |
 | 6 | [Production-readiness delivery plan (2026-07-23)](product/production-readiness-delivery-plan-2026-07-23.md) | The gated implementation sequence from the synthetic preview to production evidence |
@@ -46,7 +46,7 @@ Read in this order before changing a boundary or enabling a capability.
 
 Formal answers are recorded by the clinic, not inferred by implementers.
 
-- [Phase 1 decision register](product/phase-1-decision-register.md) — the live status of every decision
+- [Phase 1 decision register](product/phase-1-decision-register.md) — the live status of every decision; the summary table covers D-001～D-016 only, other series are the `##` sections of the same file
 - [商務交付政策封板（2026-09-29）](product/2026-09-29-business-delivery-policy-decisions.md) — `BD-POLICY-2026-09-29`：業主對匯出、保存刪除、月用量、驗收尾款、還原演練、終止返還及測試期天數的回答；只適用 C1 合成環境，production 仍需專業審閱與另行授權
 - [商務交付政策對齊外部合約（2026-11-24）](product/2026-11-24-business-delivery-policy-contract-alignment.md) — `BD-POLICY-2026-11-24`：A-10 六項對齊結果；尾款 25,000 元、維護費自正式上線日起算、試用與調整期各 30 天；取代 09-29 版的對應項目
 - [Luna local authorized playbook](product/luna-local-authorized-playbook.md) — 2026-09-12 的筆電 Luna 執行卡；執行者指派以決策登記簿為準。Not production authority
@@ -215,7 +215,8 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 
 ## 6. Privacy, security and legal
 
-- [Taiwan privacy legal baseline](security/taiwan-privacy-legal-baseline.md) — statutory baseline for Phase 1 design
+- [Threat model](security/threat-model.md) — CI/CD and deployment-plane assets, trust boundaries, threat classes and existing controls (other planes are not yet consolidated)
+- [Taiwan privacy legal baseline](security/taiwan-privacy-legal-baseline.md) — statutory baseline for Phase 1 design, including the Enforcement Rules Article 12 clause-by-clause control map
 - [Data classification and field inventory (2026-07-29)](security/data-classification-and-field-inventory-2026-07-29.md) — plan-only inventory of fields already present in the synthetic browser and local Emulator, conservative handling tiers and the blank approval worksheet; no production field or real-data flow is approved
 - [Privacy policy checklist](security/privacy-policy-checklist.md) — what a publishable policy must contain
 - [技術／資安決定事項回填草稿 (2026-08-23)](security/technical-security-decision-draft-2026-08-23.md) — draft answers for the previously blank 21-item technical/security list: nine回填 from repository evidence, eight recommendations bounded by approved D-006/D-010, and four explicitly left blank (test-environment pricing date, the non-existent regional-failure plan, the C0 approval switch and every approval signature). It approves nothing and does not move C0 out of `revise`

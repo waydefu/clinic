@@ -345,7 +345,7 @@ curl -sS -X PATCH \
 
 每一項只使用該次核准新建的 synthetic fixture；絕不直接寫 Firestore 或套用全選器。需在 private evidence manifest 記 `sourceSha`、API/worker revision＋digest、Hosting version/channel/expiry、UTC window、policy version、操作數、結果與 evidence hash。對外 PR 只放去識別 artifact 索引。
 
-各 checkpoint 共用 §3 已核准的同類額度，不是每列都新增一份上限。只跑已具備 prerequisites 的少量路徑；12h session、24h／30d 等真實時間到期與多階段 termination 不以短測、改系統時鐘或直接造 DB 狀態假裝完成。不能完成的 assertion 單獨列 `NOT_RUN`，不能整列標 PASS。既有 source CI／review 只屬歷史證據，最終 source 核驗依本次 freeze SHA。
+各 checkpoint 共用 §3 已核准的同類額度，不是每列都新增一份上限。只跑已具備 prerequisites 的少量路徑；12h session（歷史值；2026-11-09 起為 7 天）、24h／30d 等真實時間到期與多階段 termination 不以短測、改系統時鐘或直接造 DB 狀態假裝完成。不能完成的 assertion 單獨列 `NOT_RUN`，不能整列標 PASS。既有 source CI／review 只屬歷史證據，最終 source 核驗依本次 freeze SHA。
 
 | Checkpoint | 正向路徑 | 負向／邊界路徑與停損 | 數量預算 | 狀態 |
 | --- | --- | --- | --- | --- |

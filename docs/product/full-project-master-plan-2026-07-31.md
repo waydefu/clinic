@@ -496,7 +496,7 @@ TW-01～TW-05 可以與 Stage 1 決策並行；TW-06～TW-07 含政策值，必�
 | --- | --- | --- | --- |
 | C1 | 隔離 staging foundation | GOV-07＋C1 request／authority | remote state、WIF／IAM 負向測試、budget／alerts；Firestore／IdP／runtime／Calendar absence |
 | C2 | 合成 staff identity | C1＋IdP／recovery 核准 | Google＋local、email、MFA／recovery、抗釣魚選項或 AAL2 non-claim |
-| C3 | Server session | C2＋threat model | cookie／CSRF、8h／30m（2026-10-03 起改為絕對 12 小時、無閒置登出，見 `STAFF-SESSION-12H-2026-10-03`；敏感操作 10 分鐘再驗證不變；此為歷史原文）、logout／revocation 邊界測試 |
+| C3 | Server session | C2＋threat model | cookie／CSRF、8h／30m（2026-10-03 起改為絕對 12 小時、無閒置登出（見 `STAFF-SESSION-12H-2026-10-03`），2026-11-09 起再改為絕對 7 天、無閒置登出（以現行值為準，見 decision register「員工 session 時效」）；敏感操作 10 分鐘再驗證不變；此為歷史原文）、logout／revocation 邊界測試 |
 | C4 | Server authorization | C3＋role/action／KDF 參數 | default-deny RBAC、field projection、停權／限流負向矩陣 |
 | C5 | Firestore／audit／restore | C4＋D-002 對齊＋C5 authority | location／protection、direct-client deny、append-only audit、backup／PITR restore |
 | C6 | Staff-only synthetic staging | C1～C5＋C6 authority | digest-bound 0% revision、分段流量、E2E／效能／告警／rollback、無 public／真資料 |
