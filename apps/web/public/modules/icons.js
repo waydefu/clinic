@@ -9,6 +9,7 @@ const paths = {
   refresh: '<path d="M20 12a8 8 0 1 1-2.6-5.9"/><path d="M20 4v5h-5"/>',
   alert: '<path d="M12 6v7M12 18h.01"/>',
   arrowRight: '<path d="M5 12h14M13 6l6 6-6 6"/>',
+  chevronUp: '<path d="m6 15 6-6 6 6"/>',
   chevronDown: '<path d="m6 9 6 6 6-6"/>',
   chevronLeft: '<path d="m15 6-6 6 6 6"/>',
   chevronRight: '<path d="m9 6 6 6-6 6"/>',
