@@ -5,6 +5,7 @@ import {
   asApiClientError,
   createApiClient,
   httpTransportError,
+  isSlotLost,
   INTERNAL_TEST_HTTP_TIMEOUT_MS,
   resolveApiClient,
   userErrorMessage
@@ -389,5 +390,34 @@ describe('userErrorMessage', () => {
     ).toBe('操作過於頻繁，請稍後再試。');
     for (const error of [new Error('boom'), undefined, 'x'])
       expect(userErrorMessage(error)).toBe('目前無法完成操作，請稍後再試。');
+  });
+});
+
+describe('reason and isSlotLost', () => {
+  const slotMessage = '這個時段已被預約，請另選時段。';
+  it('carries reason from httpTransportError, undefined when absent', () => {
+    expect(
+      httpTransportError({ status: 409, reason: 'SLOT_TAKEN' }).reason
+    ).toBe('SLOT_TAKEN');
+    expect(httpTransportError({ status: 409 }).reason).toBeUndefined();
+  });
+  it('detects a taken slot by reason even if the message changed', () => {
+    for (const reason of ['SLOT_TAKEN', 'SLOT_TOO_SOON', 'SLOT_KIND_MISMATCH'])
+      expect(
+        isSlotLost(httpTransportError({ status: 409, reason }), '改過的文字')
+      ).toBe(true);
+  });
+  it('falls back to message text only when reason is absent', () => {
+    expect(isSlotLost(httpTransportError({ status: 409 }), slotMessage)).toBe(
+      true
+    );
+  });
+  it('does not treat an unrelated reason as a taken slot', () => {
+    expect(
+      isSlotLost(
+        httpTransportError({ status: 409, reason: 'CUTOFF_PASSED' }),
+        slotMessage
+      )
+    ).toBe(false);
   });
 });

@@ -67,6 +67,7 @@ export class ApiClientError extends Error {
       code = 'CLIENT_REQUEST_FAILED',
       retryable = false,
       correlationId,
+      reason,
       cause
     } = {}
   ) {
@@ -75,6 +76,7 @@ export class ApiClientError extends Error {
     this.code = code;
     this.retryable = retryable;
     this.correlationId = correlationId;
+    this.reason = reason;
   }
 }
 
@@ -145,7 +147,8 @@ export function httpTransportError({
   status,
   code,
   correlationId,
-  message
+  message,
+  reason
 } = {}) {
   const resolvedCode =
     typeof code === 'string' ? code : apiCodeForStatus(Number(status));
@@ -158,7 +161,8 @@ export function httpTransportError({
       code: resolvedCode,
       retryable: RETRYABLE_STATUSES.has(Number(status)),
       correlationId:
-        typeof correlationId === 'string' ? correlationId : undefined
+        typeof correlationId === 'string' ? correlationId : undefined,
+      reason: typeof reason === 'string' ? reason : undefined
     }
   );
 }
@@ -371,3 +375,10 @@ export async function resolveApiClient() {
 export function loadStaffServerAuthority() {
   return import('./hydrate-staff.js');
 }
+
+const SLOT_REASONS = ['SLOT_TAKEN', 'SLOT_TOO_SOON', 'SLOT_KIND_MISMATCH'];
+// 時段被搶／太近／類型不符；無 reason 時退回訊息比對。
+export const isSlotLost = (error, text) =>
+  error.reason === undefined
+    ? /另選時段|改選對應/.test(text)
+    : SLOT_REASONS.includes(error.reason);

@@ -1000,6 +1000,7 @@ describe('createInternalTestBookingTransport', () => {
       await expect(transport('/state')).rejects.toMatchObject({
         code,
         message,
+        reason: 'X',
         retryable: false
       });
     }
