@@ -60,6 +60,7 @@ export const E2E_GROUPS = {
     'theme.spec.ts',
     'typography.spec.ts',
     'ui-redesign.spec.ts',
+    'workbench-polish-w12.spec.ts',
     'evidence-surfaces.spec.ts'
   ]
 };

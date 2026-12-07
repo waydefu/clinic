@@ -1,0 +1,154 @@
+import { expect, test } from '@playwright/test';
+
+import {
+  createBooking,
+  login,
+  showAllAppointments
+} from './support/workbench.js';
+
+// W12 工作臺外觀修正（F-W12-18、19、20、21、28、29）的回歸斷言。合成資料，無真實個資。
+
+const WIDTHS = [320, 390, 600, 961, 1280] as const;
+
+for (const width of WIDTHS) {
+  test.describe(`工作臺外觀 ${width}px`, () => {
+    test.use({ viewport: { width, height: 900 } });
+
+    test('F-W12-18 排序箭頭是 SVG；F-W12-28 清單標題與說明基線對齊', async ({
+      page
+    }) => {
+      await login(page);
+      await createBooking(page);
+      await showAllAppointments(page);
+      const arrow = page.locator('th[aria-sort] .sort-arrow');
+      await expect(arrow).toHaveCount(1);
+      await expect(arrow.locator('svg')).toHaveCount(1);
+      expect((await arrow.textContent())?.trim()).toBe('');
+      await expect(arrow).toHaveAttribute('aria-hidden', 'true');
+
+      if (width >= 1280) {
+        // 兩邊第一個字元的底緣差：基線對齊時約 0，舊的 align-items:end 約 25px。
+        const gap = await page.evaluate(() => {
+          const firstCharBottom = (root: Element): number => {
+            const walker = document.createTreeWalker(
+              root,
+              NodeFilter.SHOW_TEXT
+            );
+            let node = walker.nextNode();
+            while (node !== null && (node.textContent ?? '').trim() === '')
+              node = walker.nextNode();
+            const range = document.createRange();
+            range.setStart(node!, 0);
+            range.setEnd(node!, 1);
+            return range.getBoundingClientRect().bottom;
+          };
+          const heading = document.querySelector('#appointment-list-heading')!;
+          return Math.abs(
+            firstCharBottom(heading.querySelector('h3')!) -
+              firstCharBottom(heading.querySelector('.section-description')!)
+          );
+        });
+        expect(gap).toBeLessThanOrEqual(2);
+      }
+    });
+
+    test('F-W12-21／29 空狀態沒有 ○、沒有「合成資料」字樣', async ({
+      page
+    }) => {
+      await login(page);
+      await page.goto('/staff#appointments-section');
+      const empty = page.locator('#appointments .empty-state');
+      await expect(empty).toBeVisible();
+      await page.goto('/staff#case-section');
+      const caseEmpty = page.locator('#case-section .empty-state').first();
+      await expect(caseEmpty).toBeVisible();
+      for (const box of [empty, caseEmpty]) {
+        const icon = box.locator('.empty-state-icon');
+        await expect(icon.locator('svg')).toHaveCount(1);
+        expect(await icon.textContent()).not.toContain('○');
+        expect(await box.textContent()).not.toContain('合成資料');
+      }
+    });
+
+    test('F-W12-19 營業時間步驟與區段標題編號對應', async ({ page }) => {
+      await login(page);
+      await page.goto('/staff#schedule-section');
+      await expect(page.locator('#weekly-form')).toBeVisible();
+      const steps = await page
+        .locator('#schedule-section > ol strong')
+        .allTextContents();
+      const headings = await page
+        .locator('#schedule-section > h3.subsection-title')
+        .allTextContents();
+      expect(steps.map((s) => s.slice(0, 1))).toEqual(['①', '②', '③']);
+      expect(headings.map((s) => s.slice(0, 1))).toEqual(['①', '②', '③']);
+      expect(headings.map((s) => s.slice(2))).toEqual(
+        steps.map((s) => s.slice(2))
+      );
+    });
+  });
+}
+
+test.describe('F-W12-19 桌機草稿卡與已發布卡列高一致', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test('每週時段列高相同', async ({ page }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await expect(page.locator('#weekly-form')).toBeVisible();
+    const heights = await page.evaluate(() =>
+      ['#published-schedule', '#draft-schedule'].map(
+        (id) =>
+          document
+            .querySelector(`${id} [data-weekly-row]`)
+            ?.getBoundingClientRect().height ?? 0
+      )
+    );
+    expect(heights[0]).toBeGreaterThan(0);
+    expect(Math.abs(heights[0] - heights[1])).toBeLessThanOrEqual(2);
+  });
+});
+
+test.describe('F-W12-20 吸附分頁列捲動提示', () => {
+  test.use({ viewport: { width: 961, height: 900 } });
+  test('溢出時有漸層遮罩，聚焦最後一項會捲入可視範圍', async ({ page }) => {
+    await login(page);
+    const nav = page.locator('.workspace-nav');
+    // 不依賴 CI 字型是否剛好溢出：把導覽列縮窄，確定有隱藏的項目。
+    await nav.evaluate((el) => {
+      el.style.maxWidth = '400px';
+    });
+    expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
+      true
+    );
+    expect(
+      await nav.evaluate((el) => getComputedStyle(el).backgroundImage)
+    ).toContain('linear-gradient');
+    const last = page.locator('[data-workspace-nav][href="#business-section"]');
+    await last.focus();
+    const box = await last.evaluate((el) => {
+      const a = el.getBoundingClientRect();
+      const n = el.closest('.workspace-nav')!.getBoundingClientRect();
+      return { right: a.right, navRight: n.right };
+    });
+    expect(box.right).toBeLessThanOrEqual(box.navRight + 1);
+  });
+});
+
+test.describe('F-W12-30 深色主題停用的到診鈕', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+  test('不透明度提高到 0.75', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await page.evaluate(() => {
+      document.documentElement.dataset.theme = 'dark';
+    });
+    await showAllAppointments(page);
+    const disabled = page
+      .locator('.appointment-table [aria-disabled="true"]')
+      .first();
+    await expect(disabled).toBeVisible();
+    expect(await disabled.evaluate((el) => getComputedStyle(el).opacity)).toBe(
+      '0.75'
+    );
+  });
+});

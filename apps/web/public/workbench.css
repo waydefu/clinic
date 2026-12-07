@@ -239,7 +239,13 @@ html.synthetic-workbench-ready .cp-boot-status {
   border-radius: var(--radius-md);
   padding: var(--space-xs);
 }
-#schedule-section > h3 + div h4 {
+.control-card h4 {
+  color: var(--forest-dark);
+  font-size: var(--text-body);
+  line-height: var(--leading-tight);
+  margin: 0;
+}
+.schedule-compare h4 {
   align-items: baseline;
   display: flex;
   flex-wrap: wrap;
@@ -734,7 +740,7 @@ html.synthetic-workbench-ready .cp-boot-status {
   padding-top: var(--space-md);
 }
 .list-section-heading {
-  align-items: end;
+  align-items: baseline;
   display: flex;
   justify-content: space-between;
 }
@@ -752,7 +758,7 @@ html.synthetic-workbench-ready .cp-boot-status {
   grid-column: 1 / -1;
   margin-bottom: 0;
 }
-/* 「比較並發布」的草稿卡只有半欄寬，每週時段與日期例外再並排、加上操作欄，
+/* 「② 比較差異」的草稿卡只有半欄寬，每週時段與日期例外再並排、加上操作欄，
    時段「12:00–20:00」會拆成四行（main 上即如此，W12 盲測指出）。放不下兩欄就上下排。 */
 .schedule-display {
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
@@ -883,13 +889,13 @@ details[open] > summary .workflow-summary-chevron {
 .schedule-toolbar .status-chip {
   margin-right: auto;
 }
-#schedule-section > h3 + div {
+.schedule-compare {
   display: grid;
   gap: var(--space-sm);
   grid-template-columns: repeat(2, minmax(0, 1fr));
   margin-top: var(--space-sm);
 }
-#schedule-section > h3 + div > article {
+.schedule-compare > article {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -972,7 +978,7 @@ details[open] > summary .workflow-summary-chevron {
   #task-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  #schedule-section > h3 + div {
+  .schedule-compare {
     grid-template-columns: 1fr;
   }
   .decision-card {
@@ -1384,6 +1390,10 @@ details[open] > summary .workflow-summary-chevron {
   cursor: not-allowed;
   opacity: 0.55;
 }
+/* F-W12-30：深色底上 0.55 不透明度的停用字對比偏低。 */
+:root[data-theme='dark'] .appointment-table [aria-disabled='true'] {
+  opacity: 0.75;
+}
 @media (max-width: 48rem) {
   /* 「更多處置」就地展開、把下方內容往下推：浮層會蓋住下一張卡片（E2b 第三輪 #4），
      浮在開關下面又會超出 320 寬的右緣（workbench-A3、F-1201-08）。開關自己佔一整列
@@ -1527,6 +1537,7 @@ select {
   color: var(--ink);
 }
 .sort-arrow {
+  display: inline-grid;
   font-size: var(--text-body);
   line-height: 1;
 }
@@ -1550,6 +1561,27 @@ select {
 .data-table .button,
 .data-table .text-button {
   white-space: nowrap;
+}
+/* .text-button 的 margin-bottom 讓草稿卡的列比已發布卡高約 40px。 */
+.schedule-table .text-button {
+  margin-bottom: 0;
+}
+@media (min-width: 48.01rem) {
+  #published-schedule [data-weekly-row] td,
+  #draft-schedule [data-weekly-row] td {
+    height: calc(var(--control-height-md) + 2 * var(--space-xs));
+  }
+}
+/* F-W12-20：導覽列放不下時，右緣漸層遮罩提示還有項目；背景色與 .workspace-nav 相同。 */
+@media (min-width: 48.01rem) {
+  .workspace-nav {
+    background:
+      linear-gradient(to left, var(--surface) 30%, transparent) right / 2rem
+        100% no-repeat local,
+      linear-gradient(to left, var(--line-strong), transparent) right / 0.75rem
+        100% no-repeat scroll,
+      var(--surface);
+  }
 }
 /* 跨欄的「目前沒有資料」那一格：它不是一筆資料，所以置中、用弱化的字色，
    不做成看起來可以點的資料列。 */
