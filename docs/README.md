@@ -21,6 +21,10 @@ These are routing and projection files, not a second decision register.
 - [Current state projection](state/current.md) — generated projection, not Canon
 - [Governance conflicts](state/conflicts.md) — live-state conflict record (open and closed)
 - [Security reporting](../SECURITY.md) — private intake procedure; not a second Safety Floor
+- [Safety Floor 對照表](governance/safety-floor-map.md) — 底線八條各由哪些機器護欄執行；由 `scripts/governance-locations.test.mjs` 鎖住
+- [失敗紀錄](governance/failure-log.md) — 回滾、被護欄擋下的嘗試、事故、不實回報，各有根因與後續
+- [Agent 工作指標](governance/metrics.md) — 五項指標的定義、資料來源與每期數字（待量測）
+- [shortcut 台帳](governance/shortcut-ledger.md) — 程式碼內 `shortcut:` 註解的清單與複查期限
 
 ## 1. Start here
 

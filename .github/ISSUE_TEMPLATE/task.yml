@@ -1,0 +1,49 @@
+name: 待辦或功能
+description: 要做的工作；政策未決的項目先寫成問題，不要寫成實作
+title: '[待辦] '
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        **不要貼真實資料或祕密。** 政策類問題以決策登記簿（docs/product/phase-1-decision-register.md）為準；沒有對應決策時，先寫缺哪一項決策，不要猜。
+  - type: textarea
+    id: goal
+    attributes:
+      label: 目標
+      description: 要達成什麼、為什麼。
+    validations:
+      required: true
+  - type: textarea
+    id: scope
+    attributes:
+      label: 影響範圍
+      description: 會動到的檔案、套件或介面；跨套件或改公開契約的屬於需先有計畫的工作。
+    validations:
+      required: true
+  - type: textarea
+    id: acceptance
+    attributes:
+      label: 驗收條件
+      description: 做到什麼才算完成，以及用哪個測試或 gate 證明。
+    validations:
+      required: true
+  - type: input
+    id: decision
+    attributes:
+      label: 對應的決策
+      description: 決策登記簿條目（例如 D-0xx），或寫「無」。
+    validations:
+      required: true
+  - type: textarea
+    id: dependencies
+    attributes:
+      label: 依賴
+      description: 需要先完成的 issue、PR 或外部授權；沒有就寫「無」。
+  - type: checkboxes
+    id: no-real-data
+    attributes:
+      label: 確認
+      options:
+        - label: 我確認此 issue 沒有真實資料或祕密。
+          required: true

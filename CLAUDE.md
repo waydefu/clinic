@@ -2,17 +2,15 @@
 
 Policy authority is scoped by [GOVERNANCE.md](GOVERNANCE.md). The designated
 safety Canon is the **Safety Floor in [AGENTS.md](AGENTS.md)**. D-series status
-lives only in
-[the decision register](docs/product/phase-1-decision-register.md). This file
-owns *how to work*: when to plan, how to debug, what counts as verified, what
-is safe to do to the working tree, and what "done" means. When procedure and
-policy disagree, AGENTS.md Safety Floor and the register win on policy; this
-file wins on procedure.
+lives only in [the decision register](docs/product/phase-1-decision-register.md).
+This file owns *how to work*: when to plan, how to debug, what counts as
+verified, what is safe to do to the working tree, and what "done" means. When
+procedure and policy disagree, AGENTS.md Safety Floor and the register win on
+policy; this file wins on procedure.
 
-Layered on top: [`.claude/rules/`](.claude/rules) loads per path, and
-[`.claude/skills/`](.claude/skills) load only when invoked. Skill authority:
-[GOVERNANCE.md](GOVERNANCE.md#conflict-resolution). See
-[`.claude/README.md`](.claude/README.md).
+Layered on top: [`.claude/rules/`](.claude/rules) loads per path and
+[`.claude/skills/`](.claude/skills) only when invoked (skill authority:
+[GOVERNANCE.md](GOVERNANCE.md#conflict-resolution); see [`.claude/README.md`](.claude/README.md)).
 
 ## The floor, which holds in a session that never opens AGENTS.md
 
@@ -48,10 +46,9 @@ re-read it. The path-scoped rules already carry the invariants you need.
 
 ## Task classes and the planning threshold
 
-**Direct.** Locate, change, test, report. Use this for a single-file fix, a
-localised bug with a clear reproduction, a doc correction, a test addition, a
-rename inside one package. Do not open a plan for these; a plan here costs the
-user more than it saves.
+**Direct.** Locate, change, test, report — a single-file fix, a localised bug
+with a clear reproduction, a doc correction, a test addition, a rename inside
+one package. Do not open a plan for these; it costs the user more than it saves.
 
 **Planned.** Write the plan first and get it approved. Required when the task
 crosses a package boundary, changes architecture or a public contract, migrates
@@ -73,11 +70,10 @@ confirm. "One PR per concern" bounds the pull request; it never bounds the
 closure. Run `/closeout`.
 
 Choose reasoning effort by remaining uncertainty and risk, not by task size
-alone. Direct work is the low-uncertainty case. That choice does not change
-the verification bar in [GOVERNANCE.md](GOVERNANCE.md).
-
-If no decision authorises the behaviour, stop at the plan and say which decision
-is missing. Do not implement a guess and leave the policy question in a comment.
+alone; that choice does not change the verification bar in
+[GOVERNANCE.md](GOVERNANCE.md). If no decision authorises the behaviour, stop at
+the plan and say which decision is missing. Do not implement a guess and leave
+the policy question in a comment.
 
 ## Debugging: root cause before patch
 
@@ -98,8 +94,8 @@ does not justify a refactor. Run `/root-cause` to work the loop.
 
 ## Verification: inspection is not verification
 
-Reading code proves nothing. Report exactly one rung, and never a higher one
-than you reached:
+Reading code proves nothing. Report exactly one rung, never a higher one than
+you reached:
 
 | Rung | Means |
 | --- | --- |
@@ -118,17 +114,11 @@ and run the right gates and produce this report.
 ### Resource-aware verification
 
 Local disk, memory, browser, JVM or environment limits may change **where** a
-required gate runs. They must not change **what** must be verified before
-merge, weaken a threshold, delete tests, register a waiver just to go green,
-or raise the evidence rung. Procedure: skill `verify-gates`.
-
-```text
-LOCAL RESOURCE LIMIT → change execution venue
-  → targeted local verification + full required CI → final evidence
-```
-
-Not: resource limit → skip required verification. Keep `PASS` / `FAIL` /
-`NOT_RUN` / `UNAVAILABLE`. Defer a heavy gate as `NOT_RUN` when it is
+required gate runs (targeted local verification plus full required CI). They
+must not change **what** must be verified before merge, weaken a threshold,
+delete tests, register a waiver just to go green, or raise the evidence rung;
+a resource limit never means skipping required verification. Procedure: skill
+`verify-gates`. Keep `PASS` / `FAIL` / `NOT_RUN` / `UNAVAILABLE`. Defer a heavy gate as `NOT_RUN` when it is
 intentionally delegated to CI, or `UNAVAILABLE` when this environment cannot
 execute it. `UNAVAILABLE` is not for slowness. Name the limitation and the CI
 job that replaces the local evidence. A local crash from disk or RAM is not a
@@ -173,10 +163,10 @@ hand the exact command to the user to run.
 
 ## Scope
 
-Deliver the change that was asked for and nothing else. `AGENTS.md` §"Minimal
-safe change" is the full rule — the operational consequence is: no opportunistic
-refactors, no drive-by formatting, no dependency bumps riding along. If you find
-an unrelated defect, record it in the completion report and leave it.
+Deliver the change that was asked for and nothing else (`AGENTS.md` §"Minimal
+safe change" is the full rule): no opportunistic refactors, no drive-by
+formatting, no dependency bumps riding along. If you find an unrelated defect,
+record it in the completion report and leave it.
 
 ## Decision challenge and simplification
 

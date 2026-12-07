@@ -1,0 +1,18 @@
+# Safety Floor 對照表
+
+[AGENTS.md](../../AGENTS.md) 的 Safety Floor 八條各由哪些機器護欄執行。本表**不是**第二份底線；條文以 AGENTS.md 為準，這裡只回答「哪個檔案在擋」。
+
+`scripts/governance-locations.test.mjs` 鎖住本表：八條各有一列，且「護欄」欄反引號內的每個路徑都必須存在於 repo。新增或搬動護欄時一併更新這裡，否則該測試失敗。
+
+「覆蓋」欄寫實話：機器只擋得住一部分時，寫明剩下的靠什麼。
+
+| # | 底線 | 護欄（hook／CI／腳本／測試） | 覆蓋 |
+| --- | --- | --- | --- |
+| 1 | 不用真實資料、不存祕密 | `.claude/settings.json`（deny）；`scripts/check-tracked-secrets.mjs`（`check:secrets`）；`scripts/run-gitleaks-fixtures.mjs`（CI `gitleaks` job） | 祕密：機器擋。真實資料：只能靠合成資料慣例與審查，無法用機器辨識 |
+| 2 | 瀏覽器等不直接存取 Firestore | `firestore.rules`；`tests/firestore/security-rules.test.ts`；`apps/web/csp-policy.mjs`；`security/semgrep/firestore-rules.yml`；`scripts/architecture-rules.mjs` | 機器擋 |
+| 3 | 交易內不呼叫外部服務 | `scripts/transaction-boundary.test.mjs` | 靜態掃 `runTransaction` callback；擋已知的外部呼叫形式，不證明沒有其他形式 |
+| 4 | Calendar 只是投影、只放核准欄位 | `packages/domain/src/calendar-projection.ts`（`assertClinicCalendarPayloadAllowlist`）；`apps/worker/src/google-calendar.ts`（送出前呼叫）；`scripts/calendar-projection-boundary.test.mjs` | 機器擋欄位名稱；標題字串內容只靠單元測試 |
+| 5 | 時間戳以 UTC 儲存 | `packages/contracts/src/common.ts`（`isUtcIsoTimestamp`）；`packages/domain/src/timestamp.ts` | 機器擋輸入格式 |
+| 6 | 只有授權角色能完成預約；薪資期間鎖定 | `packages/domain/src/roles.ts`；`packages/domain/src/appointment.ts`；`packages/domain/src/payroll.ts`；`apps/api/src/platform/authorization/rbac.ts` | 機器擋 |
+| 7 | 政策未決不得猜測 | `docs/product/phase-1-decision-register.md`；`scripts/check-architecture.mjs`（能力接線需登記簿條目） | 部分：機器只擋「能力被接線」；Agent 不得自行實作未決政策，靠指示與審查 |
+| 8 | 部署需逐次明確授權 | `.claude/hooks/guard-commands.mjs`；`.claude/hooks/guard-commands.test.mjs` | 部分：hook 擋已列舉的指令形式；覆蓋範圍以其測試為準，繞法與修補見[失敗紀錄](failure-log.md) |
