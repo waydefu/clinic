@@ -1,5 +1,6 @@
 import 'reflect-metadata';
 
+import { ROLES } from '@beauessence/domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, NestFactory } from '@nestjs/core';
@@ -255,6 +256,17 @@ describe('CalendarPilotController authorization', () => {
   );
 
   it.each(ROUTES)(
+    '$method $url rejects an x-return-session credential (401)',
+    async (route) => {
+      const response = await call(route, {
+        ...withSession('manager.m_001'),
+        'x-return-session': 'return_session_001'
+      });
+      expect(response.statusCode).toBe(401);
+    }
+  );
+
+  it.each(ROUTES)(
     '$method $url rejects bearer credentials (401)',
     async (route) => {
       const response = await call(route, {
@@ -265,13 +277,16 @@ describe('CalendarPilotController authorization', () => {
     }
   );
 
-  describe.each(['patient', 'therapist', 'unknown'])('role %s', (role) => {
-    it.each(ROUTES)('$method $url is forbidden (403)', async (route) => {
-      expect(
-        (await call(route, withSession(`${role}.actor_001`))).statusCode
-      ).toBe(403);
-    });
-  });
+  describe.each([...ROLES.filter((r) => !STAFF.includes(r)), 'unknown'])(
+    'role %s',
+    (role) => {
+      it.each(ROUTES)('$method $url is forbidden (403)', async (route) => {
+        expect(
+          (await call(route, withSession(`${role}.actor_001`))).statusCode
+        ).toBe(403);
+      });
+    }
+  );
 
   it.each(ROUTES.filter((r) => !r.allowed.includes('front_desk')))(
     '$method $url forbids front_desk (manager-only) (403)',

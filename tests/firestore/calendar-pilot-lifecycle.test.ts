@@ -354,10 +354,10 @@ describe('CAL-PILOT synthetic appointment reschedule and cancel', () => {
   it('refuses to reschedule or cancel an unknown appointment', async () => {
     await expect(
       repository.rescheduleSyntheticAppointment('missing_appointment', move())
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(ConflictError);
     await expect(
       repository.cancelSyntheticAppointment('missing_appointment', cancel())
-    ).rejects.toThrow();
+    ).rejects.toBeInstanceOf(ConflictError);
     expect(await count('calendar_pilot_outbox')).toBe(0);
   });
 

@@ -7,7 +7,9 @@ import {
 } from './appointment-rules.js';
 import { DomainError } from './errors.js';
 
-// Independent, hand-written full table: every (transition, status) cell.
+// Hand-written full table, pinned to the current rules (appointment-rules.ts
+// ALLOWED_FROM): every (transition, status) cell. A deliberate rule change
+// must update this table too.
 const ALLOWED: Record<
   AppointmentTransition,
   readonly AppointmentStatusValue[]
