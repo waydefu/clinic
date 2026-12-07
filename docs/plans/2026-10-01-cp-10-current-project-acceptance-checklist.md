@@ -36,6 +36,27 @@
 | A-10 | Drive 00～08 文件與規則 crosswalk | owner 已解決 CP-09 中 00 index 與 repo policy 的價格／分期／試用與調整期差異；逐份 remote file readback 和本地/執行行為一致 | BLOCKED — owner reconciliation | sanitized CP-09 discrepancy; private source details remain outside repo |
 | A-11 | AWS 與官網範圍 | 確認 AWS/網站排序仍在本次 CURRENT_PROJECT_ACCEPTANCE 之後；不以尚未做 AWS/網站阻擋本 gate，也不宣稱已建置 | RECORDED — 範圍聲明，無 runtime PASS | `CURRENT-PROJECT-SEQUENCE-2026-09-22` |
 
+## 2026-12-08 範圍更新（12/10 驗收；只記範圍與備註，不填結果）
+
+依據：[交接總規劃](2026-12-02-phase1-handover-master-plan.md) §4.1，決策登記簿 `PHASE1-GOVERNANCE-2026-12-01`（只就第一期三項核心與 C1 合成環境簽署）與 `PHASE1-AUDIT-GOVERNANCE-2026-12-07`。
+上表「狀態」欄維持 `NOT_RUN`／`BLOCKED`，**驗收時才填**，本節不代表任何一項已通過。
+簽署區仍留白；決議（ACCEPT／REJECT／DEFER）與業主核准分列，結果欄不等於業主簽署。付款數字以登記簿 `PHASE1-PRICE-TWO-PAYMENTS-2026-12-07` 為準，本清單不重述。
+
+| ID | 12/10 範圍 | 備註 |
+| --- | --- | --- |
+| A-01 | 在範圍 | 驗收 SHA、映像 digest、Hosting、排程、維護狀態以讀回為證 |
+| A-02 | 在範圍（只核心列） | CP-08 核心列必過、其他列 N/A 或 NOT_RUN，見[CP-08 worksheet](2026-10-01-cp-08-regression-evidence-worksheet.md)「12/10 範圍分類」；人工無障礙 NOT_RUN（#633），不以 axe 代替；原本「84 列全數」的通過條件改依登記簿 `PHASE1-GOVERNANCE-2026-12-01` |
+| A-03 | 在範圍 | |
+| A-04 | **在範圍** | `PHASE1-AUDIT-GOVERNANCE-2026-12-07` 建議案（負責人 12/8 確認）；屬工作台商務分頁 |
+| A-05 | 在範圍 | 驗收 SHA 上以合成資料核對 CSV 欄位、範圍及權限（含「患者備註」「櫃台備註」兩欄）；留判定與去識別證據；未執行標 NOT_RUN；不上傳原始 CSV、憑證或真實資料（總規劃 §6.3，#676） |
+| A-06 | **在範圍** | 同 A-04；備份在保存期內不宣稱已徹底刪除；現行 API 沒有 preview／fingerprint endpoint，不宣稱有預覽確認 |
+| A-07 | 不在 12/10 範圍，NOT_RUN | 正式上線前條件 GATE-03（#631） |
+| A-08 | 只含拒絕路徑 | 通知期 12/28 才滿；期滿路徑 NOT_RUN |
+| A-09 | 取決於手冊是否完成 | 未完成就 NOT_RUN，寫明缺哪一份 |
+| A-10 | 條件式 | 只有窗口 2 切換私有設定並讀回 Drive 文件時才可簽；否則 `BLOCKED`，寫「待私有設定切換與讀回」（#630）。簽署不由本清單代行 |
+| A-11 | 在範圍（文件） | 記錄「官網由原廠商維護，第一期不做」 |
+| 驗收列 1～3 | 同上表 | 試用期與真實營運月 NOT_STARTED；A-07 未做不得把工程驗收標 PASS |
+
 ## 測試期、調整期與付款驗收（彼此分開）
 
 > **2026-11-24 更新（A-10 已決定）**：負責人已決定外部合約優先，見[對齊紀錄](../product/2026-11-24-business-delivery-policy-contract-alignment.md)。

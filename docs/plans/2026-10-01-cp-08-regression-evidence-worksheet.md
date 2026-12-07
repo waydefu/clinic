@@ -139,6 +139,30 @@ Current source readback (2026-10-03): main is `6131c7fc54f09369842f6edf73a26d42f
 | MANUAL-HUMAN-AT | DOC-04/05/OPS-08/EXP-05/TERM-03 | 診所操作人盲走登入、建立/查閱預約、月用量/里程碑、CSV、封存/復原/legal hold/刪除、終止流程；L3 head `91da1cce…` provides candidate UI labels/forms, gate fix passed 32 focused tests and independent review, CI800 passed 12/12; PR is READY but unmerged/unreleased. 指出30日通知、receipt後30日保留、`manual_close_review` 非結案，及人工 backup/audit/access statements 不能代替 cloud 證據。reauth popup 若仍被擋或沒有回到原操作即停止並記錄；標頭與 popup 回傳依 MANUAL-COOP-DEPENDENCY 驗證。owner 另簽 CP-10，不用 agent 代簽。 | 逐項匿名觀察紀錄、問題清單、fresh synthetic captures、owner 簽名/日期欄（目前空白） | NOT_RUN | — |
 | MANUAL-COOP-DEPENDENCY | MILE-02/EXP-02/RET-02 | 驗證 reauth popup/window 完成後 callback 與動作結果。全域 COOP 依 `COOP-POPUP-REAUTH-2026-10-03` 為 `same-origin-allow-popups`；popup 仍被擋或沒有回到原操作即停並記錄。不得再放寬 security header。 | actual headers 與安全匿名化 popup result；無 secret | NOT_RUN | — |
 
+## 12/10 範圍分類（2026-12-08；只記範圍與備註，不填結果）
+
+依據：決策登記簿 `PHASE1-GOVERNANCE-2026-12-01`（CP-08 只把與三項核心相關的列定為必過，其他列標 N/A 並寫明原因）與 `PHASE1-AUDIT-GOVERNANCE-2026-12-07`（A-04、A-06 納入 12/10 驗收）；
+來源為[交接總規劃](2026-12-02-phase1-handover-master-plan.md) §4。上方各表的「CP-08 結果」欄維持 `NOT_RUN`，**驗收時才填**；本節不是結果，也不代表任何一列已通過。
+分類由主代理依列的內容整理，業主或負責人在驗收前可調整；歸類不明的列標「待窗口確認」。
+
+| 範圍 | 列 | 備註 |
+| --- | --- | --- |
+| 必過（預約頁） | BKG-01～05、BKG-07～12 | BKG-06 沿用既有 owner 決定 `NOT_APPLICABLE`，以 BKG-07 覆蓋 |
+| 必過（工作台登入與權限） | SEC-01～SEC-14、MANUAL-AUTH-01 | SEC-11、SEC-12 為雲端／邊界讀回，與 CP-10 A-01 讀回一併取證 |
+| 必過（工作台操作） | OPS-01～03、OPS-07 | |
+| 必過（日曆同步） | P09-01～10、P09-13 | P09-11（HTTP 429）、P09-12（Stage F 11 case）是否屬第一期三項核心：待窗口確認 |
+| 必過（A-04 月用量與里程碑，已納入） | MILE-01、MILE-02、USE-01～04、MANUAL-REAUTH-CP03 | USE-04 的正式財務用量依 owner-approved policy，C1 只驗分類邏輯 |
+| 必過（A-05 CSV） | EXP-01～05、MANUAL-REAUTH-CP04 | 合成資料；不上傳原始 CSV |
+| 必過（A-06 封存與資料權限，已納入） | RET-01～03、RET-06、MANUAL-REAUTH-CP05 | RET-04：現行 API 沒有 preview／fingerprint endpoint，記錄契約缺口，不捏造預覽測試；RET-05 是否必過：待窗口確認 |
+| 必過（A-08 拒絕路徑） | TERM-01、TERM-02 的拒絕路徑、MANUAL-REAUTH-CP07 的拒絕案例 | 期滿路徑（TERM-03～05）NOT_RUN：通知期 12/28 才滿，返還權限修正已移出第一期（`TERMINATION-HOLD-2026-12-01`） |
+| 必過（驗收與文件） | DOC-02、DOC-04、MANUAL-COOP-DEPENDENCY | DOC-04 取決於手冊在 12/8 前是否完成；未完成寫明缺哪一份 |
+| NOT_RUN（正式上線前，不列 N/A） | REC-03～07、MANUAL-HUMAN-AT | 對應 CP-10 A-07（GATE-03，#631）與人工無障礙（#633） |
+| N/A（原因：非第一期三項核心，或需正式環境） | OPS-04～06、OPS-08、REC-01～02、MILE-03、DOC-03、DOC-05、P09-14 | OPS-04～06：C1 沒有告警投遞（B-08 ADR 未核）；OPS-08：事故 tabletop 排正式上線前；REC-01～02：備份讀回是否併入 A-01 讀回，待窗口確認；MILE-03：真實營運月；P09-14、DOC-05：關帳與簽署程序，非 C1 操作列 |
+| BLOCKED（不變） | DOC-01、GATE-01、GATE-02 | DOC-01 待商務條款 owner 決定；GATE-01／02 在上列必過列完成前不可判定 |
+| OUT_OF_SCOPE（不變） | GATE-03、GATE-04、GATE-05 | 獨立 production gate |
+
+綁定：每一列的結果必須綁驗收 SHA，不以 CI 代替人工〔交接總規劃 §3 W-ACC〕。分類與正式簽署由驗收當天決定。
+
 ## CP-08 closure decision
 
 - CP-08 只有在同 release 的所有 current-applicable rows 均有可訪問證據、無 mandatory FAIL、manual reauth/human AT 完成、且 scope 與 signed owner packet 一致後才可提交 PASS。
