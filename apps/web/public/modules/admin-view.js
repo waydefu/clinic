@@ -30,7 +30,7 @@ import {
 
 // 工作臺的空狀態用線稿圓圈（患者頁沿用文字圓圈，見 ui-format.js）。
 const emptyState = (title, description) =>
-  renderEmptyState(title, description, icon('circle'));
+  renderEmptyState(title, description, icon('calendar'));
 
 // 處置清單放這裡而不在 constants.js：constants.js 在患者頁的靜態載入鏈上。
 // 櫃台對一筆預約可執行的處置。帶 permission 的項目只對具備該權限的帳號顯示。
@@ -773,7 +773,7 @@ export function renderAppointments(
     return emptyState(
       filters.status === 'today' ? '今日尚無預約' : '沒有符合條件的預約',
       filters.status === 'today'
-        ? '合成資料多在未來日期；改看「全部狀態」即可瀏覽。'
+        ? '今日以外的預約可改看「全部狀態」瀏覽。'
         : '可調整篩選，或展開下方「建立新預約」。'
     );
 
@@ -859,7 +859,7 @@ export function renderAppointments(
     const active = sort.column === sortKey;
     const ariaSort = active ? ` aria-sort="${sort.direction}"` : '';
     const arrow = active
-      ? `<span class="sort-arrow" aria-hidden="true">${sort.direction === 'ascending' ? '&#9650;' : '&#9660;'}</span>`
+      ? `<span class="sort-arrow" aria-hidden="true">${icon(sort.direction === 'ascending' ? 'chevronUp' : 'chevronDown')}</span>`
       : '';
     return `<th scope="col" role="columnheader"${ariaSort}><button class="sort-button" type="button" data-sort-column="${escapeHtml(sortKey)}">${label}${arrow}</button></th>`;
   }).join('');

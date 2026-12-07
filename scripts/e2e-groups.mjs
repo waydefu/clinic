@@ -34,7 +34,8 @@ export const E2E_GROUPS = {
     'calendar-pilot-correction.spec.ts',
     'legacy-login-flash.spec.ts',
     'week-calendar.spec.ts',
-    'workbench-lifecycle.spec.ts'
+    'workbench-lifecycle.spec.ts',
+    'workbench-polish-w12.spec.ts'
   ],
   'patient-portal': [
     'clinic-site.spec.ts',
