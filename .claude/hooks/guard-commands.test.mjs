@@ -263,6 +263,9 @@ describe('the hook process end to end', () => {
     ['gh api -X PATCH repos/o/r/branches/main/protection', 'ask'],
     ['gh api -X PATCH repos/o/r', 'ask'],
     ['gh api repos/o/r/actions/secrets/X -X PUT', 'ask'],
+    ['gh api -X PUT repos/o/r/pulls/7/merge', 'ask'],
+    ['gh api repos/o/r/pulls/7/merge -f merge_method=merge', 'ask'],
+    ["gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'", 'ask'],
     ["bash -c 'git push --force'", 'deny'],
     ['/usr/bin/git reset --hard', 'ask'],
     ['npx firebase-tools deploy', 'deny'],
@@ -274,7 +277,7 @@ describe('the hook process end to end', () => {
     expect(result.decision).toBe(decision);
   });
 
-  it.each(['git status', 'gh api repos/o/r/pulls'])(
+  it.each(['git status', 'gh api repos/o/r/pulls', 'gh api repos/o/r/pulls/7/merge', 'gh api -X PUT repos/o/r/pulls/7/update-branch'])(
     'lets %s through with no output',
     (command) => {
       const result = runCommand(command);

@@ -38,11 +38,12 @@ maintained. Each rule file states why it exists so a future reader can retire it
 Three, all Node so they run identically under Git Bash, PowerShell and CI, with
 no `jq` dependency and no shell quoting to get wrong. The two helper hooks fail
 open: a broken helper must never block ordinary work. `guard-commands.mjs` fails
-closed: input it cannot read or parse is denied.
+closed: input it cannot read or parse is denied, and its `onFailure: "block"`
+in `settings.json` also blocks the call if the hook crashes or times out.
 
 | Hook | Event | Does |
 | --- | --- | --- |
-| [`guard-commands.mjs`](hooks/guard-commands.mjs) | `PreToolUse` on Bash/PowerShell | Denies deployment, publication, history rewriting and anything that lands on `main`; asks before commands that destroy work another agent may own or that write repository settings through `gh api` |
+| [`guard-commands.mjs`](hooks/guard-commands.mjs) | `PreToolUse` on Bash/PowerShell | Denies deployment, publication, history rewriting and anything that lands on `main`; asks before commands that destroy work another agent may own or that merge a pull request or write repository settings through `gh api` |
 | [`session-context.mjs`](hooks/session-context.mjs) | `SessionStart` | Reports branch, uncommitted changes, live worktrees and whether gates can run at all |
 | [`docs-index-check.mjs`](hooks/docs-index-check.mjs) | `PostToolUse` on Write/Edit | Warns when a new `docs/` file is not yet in the index, at the moment it is written |
 

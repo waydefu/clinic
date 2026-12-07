@@ -239,12 +239,12 @@ function isMutatingGcloud(part) {
 }
 
 const GH_API_REASON =
-  'This gh api call writes repository settings, branch protection, rulesets, secrets or variables, environments, or commit statuses/checks. The owner confirms these; read-only GET calls are not affected.';
+  'This gh api call merges a pull request or writes repository settings, branch protection, rulesets, secrets or variables, environments, or commit statuses/checks. The owner confirms these (same as gh pr merge); read-only GET calls are not affected.';
 
 const GH_API_SETTINGS_PATH =
-  /^repos\/[^/]+\/[^/]+\/?$|\/branches\/.+\/protection|\/rulesets\b|\/(?:secrets|variables)(?:\/|$)|\/actions\/permissions|\/statuses\/|\/check-runs|\/environments\b/i;
+  /^repos\/[^/]+\/[^/]+\/?$|\/branches\/.+\/protection|\/rulesets\b|\/(?:secrets|variables)(?:\/|$)|\/actions\/permissions|\/statuses\/|\/check-runs|\/environments\b|\/pulls\/\d+\/merge\b/i;
 const GH_GRAPHQL_SETTINGS_MUTATION =
-  /\bmutation\b[\s\S]*\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset|Environment|CheckRun|CheckSuite)|updateRepository)\b/;
+  /\bmutation\b[\s\S]*\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset|Environment|CheckRun|CheckSuite)|updateRepository|mergePullRequest|enablePullRequestAutoMerge)\b/;
 
 // `gh api` defaults to GET and switches to POST once a field or body is given;
 // an explicit -X/--method wins either way.
