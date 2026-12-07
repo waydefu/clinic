@@ -1211,6 +1211,9 @@ textarea {
 .booking-stepper li.is-complete {
   border-color: var(--line-accent);
 }
+.booking-step-progress {
+  display: none;
+}
 .booking-panel {
   min-height: 0;
   scroll-margin-top: var(--scroll-anchor-offset);
@@ -2153,6 +2156,13 @@ label:has(> input[type='radio']) {
     .booking-stepper {
     display: none;
   }
+  .patient-body:is([data-booking-flow-step='2'], [data-booking-flow-step='3'])
+    .booking-step-progress {
+    color: var(--ink-muted);
+    display: block;
+    font-weight: var(--weight-bold);
+    margin: 0 0 var(--space-xs);
+  }
   /* F-W12-13：clinic-booking.css 把 #patient-main 與 .booking-layout 的上內距都清成 0，
      頁首收起後卡片會貼著視窗頂端。 */
   .patient-body:is([data-booking-flow-step='2'], [data-booking-flow-step='3'])
@@ -2450,6 +2460,7 @@ label:has(> input[type='radio']) {
   width: fit-content;
 }
 .patient-form-grid {
+  align-items: start; /* F-W12-30：左欄較短時不被拉高成空白 */
   display: grid;
   gap: var(--space-xs);
   min-width: 0;
