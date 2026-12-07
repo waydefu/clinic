@@ -131,11 +131,11 @@
   },
   {
     "path": "/privacy.html",
-    "justification": "法律文件頁，刻意零指令碼、零字型（privacy-policy.spec.ts 有斷言釘住）。document 4 KiB 是 2026-07-27 停止出貨 HTML 註解後的實測 3.2 KiB 加餘裕。",
+    "justification": "法律文件頁，刻意零指令碼、零字型（privacy-policy.spec.ts 有斷言釘住）。document 4 KiB 是 2026-07-27 停止出貨 HTML 註解後的實測 3.2 KiB 加餘裕；2026-12-08 放回分享標籤、0800 與門診時間，document 4.25、total 8.25 KiB（登記簿 PHASE1-AUDIT-GOVERNANCE-2026-12-07「12/8 追加」）。",
     "resourceSizes": [
       {
         "resourceType": "document",
-        "budget": 4
+        "budget": 4.25
       },
       {
         "resourceType": "script",
@@ -155,7 +155,7 @@
       },
       {
         "resourceType": "total",
-        "budget": 8
+        "budget": 8.25
       }
     ],
     "resourceCounts": [
