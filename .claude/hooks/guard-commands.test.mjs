@@ -265,7 +265,10 @@ describe('the hook process end to end', () => {
     ['gh api repos/o/r/actions/secrets/X -X PUT', 'ask'],
     ['gh api -X PUT repos/o/r/pulls/7/merge', 'ask'],
     ['gh api repos/o/r/pulls/7/merge -f merge_method=merge', 'ask'],
-    ["gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'", 'ask'],
+    [
+      "gh api graphql -f query='mutation { mergePullRequest(input: {}) { clientMutationId } }'",
+      'ask'
+    ],
     ["bash -c 'git push --force'", 'deny'],
     ['/usr/bin/git reset --hard', 'ask'],
     ['npx firebase-tools deploy', 'deny'],
@@ -277,14 +280,16 @@ describe('the hook process end to end', () => {
     expect(result.decision).toBe(decision);
   });
 
-  it.each(['git status', 'gh api repos/o/r/pulls', 'gh api repos/o/r/pulls/7/merge', 'gh api -X PUT repos/o/r/pulls/7/update-branch'])(
-    'lets %s through with no output',
-    (command) => {
-      const result = runCommand(command);
-      expect(result.status).toBe(0);
-      expect(result.stdout).toBe('');
-    }
-  );
+  it.each([
+    'git status',
+    'gh api repos/o/r/pulls',
+    'gh api repos/o/r/pulls/7/merge',
+    'gh api -X PUT repos/o/r/pulls/7/update-branch'
+  ])('lets %s through with no output', (command) => {
+    const result = runCommand(command);
+    expect(result.status).toBe(0);
+    expect(result.stdout).toBe('');
+  });
 
   it.each([
     ['malformed JSON', '{not json'],
