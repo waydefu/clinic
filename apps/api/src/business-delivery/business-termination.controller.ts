@@ -9,7 +9,11 @@ import {
   Req,
   UseGuards
 } from '@nestjs/common';
+import {
+  BusinessTerminationResponseSchema
+} from '@beauessence/contracts';
 
+import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import type { CalendarPilotAuthenticatedRequest } from '../calendar/calendar-pilot.controller.js';
 import { BUSINESS_TERMINATION_APPLICATION } from './business-delivery.tokens.js';
@@ -26,56 +30,68 @@ export class BusinessTerminationController {
   ) {}
 
   @Post()
-  public create(
+  public async create(
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.create(
-      body,
-      reauthenticationToken,
-      request.calendarPilotAuthentication
+    return admitResponse(
+      BusinessTerminationResponseSchema,
+      await this.application.create(
+        body,
+        reauthenticationToken,
+        request.calendarPilotAuthentication
+      )
     );
   }
 
   @Get(':terminationId')
-  public get(
+  public async get(
     @Param('terminationId') terminationId: string,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.get(
-      terminationId,
-      request.calendarPilotAuthentication
+    return admitResponse(
+      BusinessTerminationResponseSchema,
+      await this.application.get(
+        terminationId,
+        request.calendarPilotAuthentication
+      )
     );
   }
 
   @Post(':terminationId/acknowledgements')
-  public acknowledge(
+  public async acknowledge(
     @Param('terminationId') terminationId: string,
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.acknowledge(
-      terminationId,
-      body,
-      reauthenticationToken,
-      request.calendarPilotAuthentication
+    return admitResponse(
+      BusinessTerminationResponseSchema,
+      await this.application.acknowledge(
+        terminationId,
+        body,
+        reauthenticationToken,
+        request.calendarPilotAuthentication
+      )
     );
   }
 
   @Post(':terminationId/close')
-  public close(
+  public async close(
     @Param('terminationId') terminationId: string,
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.close(
-      terminationId,
-      body,
-      reauthenticationToken,
-      request.calendarPilotAuthentication
+    return admitResponse(
+      BusinessTerminationResponseSchema,
+      await this.application.close(
+        terminationId,
+        body,
+        reauthenticationToken,
+        request.calendarPilotAuthentication
+      )
     );
   }
 }

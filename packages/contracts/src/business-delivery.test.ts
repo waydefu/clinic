@@ -1,7 +1,21 @@
 import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
 
 import {
+  BusinessExportJobSchema,
+  BusinessExportListResponseSchema,
   BusinessTerminationAcknowledgementRequestSchema,
+  BusinessTerminationResponseSchema,
+  MilestoneAcknowledgementResponseSchema,
+  PatientArchivedResponseSchema,
+  PatientIdentityCandidatesResponseSchema,
+  PatientIdentityConfirmedResponseSchema,
+  PatientIdentityReviewsResponseSchema,
+  PatientLegalHoldResponseSchema,
+  PatientPermanentlyDeletedResponseSchema,
+  PatientRestoredResponseSchema,
+  PatientSearchResponseSchema,
+  PendingPatientDeletionResponseSchema,
   BusinessTerminationReceiptSchema,
   BusinessMilestonesResponseSchema,
   CloseBusinessTerminationRequestSchema,
@@ -280,5 +294,155 @@ describe('CreateBusinessExportRequestSchema (B-38)', () => {
         }).success
       ).toBe(false);
     }
+  });
+});
+
+describe('business-delivery response schemas (H1-6)', () => {
+  const sha = 'b'.repeat(64);
+  const samples: ReadonlyArray<readonly [string, z.ZodType, unknown]> = [
+    [
+      'MilestoneAcknowledgementResponse',
+      MilestoneAcknowledgementResponseSchema,
+      { milestoneId: 'formal_launch', revision: 1, replayed: false }
+    ],
+    [
+      'BusinessExportJob',
+      BusinessExportJobSchema,
+      {
+        exportId: 'exp_synthetic_01',
+        status: 'ready',
+        format: 'csv',
+        from: '2030-10-01',
+        to: '2030-10-31',
+        rowCount: 3,
+        byteLength: 120,
+        sha256: sha,
+        createdAt: '2030-11-01T00:00:00.000Z',
+        downloadExpiresAt: '2030-11-02T00:00:00.000Z',
+        downloadsRemaining: 2,
+        purgeAt: '2030-11-08T00:00:00.000Z'
+      }
+    ],
+    [
+      'BusinessExportListResponse',
+      BusinessExportListResponseSchema,
+      { exports: [{ exportId: 'exp_synthetic_01', label: 'synthetic label' }] }
+    ],
+    [
+      'BusinessTerminationResponse',
+      BusinessTerminationResponseSchema,
+      {
+        terminationId: 'term_synthetic_01',
+        state: 'termination_pending',
+        noticeDate: '2030-11-01',
+        noticeStartedAt: '2030-11-01T00:00:00.000Z',
+        noticeDueAt: '2030-12-01T00:00:00.000Z',
+        controlledRetentionUntil: null,
+        version: 1,
+        receipts: [],
+        closeReadiness: { ready: false, missingSteps: ['data_return'] }
+      }
+    ],
+    [
+      'PatientArchivedResponse',
+      PatientArchivedResponseSchema,
+      {
+        patientId: 'patient_synthetic_01',
+        state: 'archived',
+        restorableUntil: '2030-12-01T00:00:00.000Z'
+      }
+    ],
+    [
+      'PatientRestoredResponse',
+      PatientRestoredResponseSchema,
+      { patientId: 'patient_synthetic_01', state: 'active' }
+    ],
+    [
+      'PatientSearchResponse',
+      PatientSearchResponseSchema,
+      {
+        patients: [
+          { patientId: 'patient_synthetic_01', label: 'label', detail: 'detail' }
+        ]
+      }
+    ],
+    [
+      'PatientIdentityReviewsResponse',
+      PatientIdentityReviewsResponseSchema,
+      {
+        patients: [
+          { patientId: 'patient_synthetic_01', label: 'label', detail: 'detail' }
+        ]
+      }
+    ],
+    [
+      'PatientIdentityCandidatesResponse',
+      PatientIdentityCandidatesResponseSchema,
+      {
+        patientId: 'patient_synthetic_01',
+        candidates: [
+          {
+            patientId: 'patient_synthetic_02',
+            archivedAt: '2030-10-01T00:00:00.000Z',
+            legalHold: false
+          }
+        ]
+      }
+    ],
+    [
+      'PatientIdentityConfirmedResponse',
+      PatientIdentityConfirmedResponseSchema,
+      {
+        patientId: 'patient_synthetic_02',
+        provisionalPatientId: 'patient_synthetic_01',
+        state: 'active'
+      }
+    ],
+    [
+      'PatientPermanentlyDeletedResponse',
+      PatientPermanentlyDeletedResponseSchema,
+      {
+        patientId: 'patient_synthetic_01',
+        state: 'deleted',
+        layers: {
+          patients: 1,
+          appointments: 2,
+          patient_booking_guards: 1,
+          patient_follow_up_states: 0,
+          return_sessions: 0,
+          follow_ups: 0,
+          patient_lookup_index_v2: 1
+        }
+      }
+    ],
+    [
+      'PatientLegalHoldResponse',
+      PatientLegalHoldResponseSchema,
+      { patientId: 'patient_synthetic_01', legalHold: true }
+    ],
+    [
+      'PendingPatientDeletionResponse',
+      PendingPatientDeletionResponseSchema,
+      {
+        patients: [
+          {
+            patientId: 'patient_synthetic_01',
+            archivedAt: '2030-10-01T00:00:00.000Z',
+            restorableUntil: '2030-12-01T00:00:00.000Z',
+            legalHold: false
+          }
+        ]
+      }
+    ]
+  ];
+
+  it.each(samples)('%s accepts a synthetic sample', (_name, schema, sample) => {
+    expect(schema.safeParse(sample).success).toBe(true);
+  });
+
+  it.each(samples)('%s rejects an extra top-level field', (_name, schema, sample) => {
+    expect(
+      schema.safeParse({ ...(sample as object), extra: 'synthetic' }).success
+    ).toBe(false);
   });
 });

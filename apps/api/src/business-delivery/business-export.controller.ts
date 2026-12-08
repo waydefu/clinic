@@ -10,7 +10,12 @@ import {
   Res,
   UseGuards
 } from '@nestjs/common';
+import {
+  BusinessExportJobSchema,
+  BusinessExportListResponseSchema
+} from '@beauessence/contracts';
 
+import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import type { CalendarPilotAuthenticatedRequest } from '../calendar/calendar-pilot.controller.js';
 import type { BusinessExportApplicationService } from './business-export.application-service.js';
@@ -35,29 +40,38 @@ export class BusinessExportController {
   ) {}
 
   @Post()
-  public create(
+  public async create(
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.create(
-      body,
-      reauthenticationToken,
-      request.calendarPilotAuthentication
+    return admitResponse(
+      BusinessExportJobSchema,
+      await this.application.create(
+        body,
+        reauthenticationToken,
+        request.calendarPilotAuthentication
+      )
     );
   }
 
   @Get()
-  public list(@Req() request: CalendarPilotAuthenticatedRequest) {
-    return this.application.list(request.calendarPilotAuthentication);
+  public async list(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return admitResponse(
+      BusinessExportListResponseSchema,
+      await this.application.list(request.calendarPilotAuthentication)
+    );
   }
 
   @Get(':exportId')
-  public get(
+  public async get(
     @Param('exportId') exportId: string,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.get(exportId, request.calendarPilotAuthentication);
+    return admitResponse(
+      BusinessExportJobSchema,
+      await this.application.get(exportId, request.calendarPilotAuthentication)
+    );
   }
 
   @Get(':exportId/download')
@@ -81,15 +95,18 @@ export class BusinessExportController {
   }
 
   @Post(':exportId/revoke')
-  public revoke(
+  public async revoke(
     @Param('exportId') exportId: string,
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.revoke(
-      exportId,
-      body,
-      request.calendarPilotAuthentication
+    return admitResponse(
+      BusinessExportJobSchema,
+      await this.application.revoke(
+        exportId,
+        body,
+        request.calendarPilotAuthentication
+      )
     );
   }
 }
