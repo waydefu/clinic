@@ -1,5 +1,15 @@
 # Phase 1 Decision Register
 
+## SCORECARD-STANDARD-V2-2026-12-07：六體系評估標準 v2.0 取代 v1
+
+決策人：負責人（2026-12-07 對凍結審閱的 10 項裁決回覆「那就都不改全照建議」）。未另提供 approval ID，不另造。本條只決定評分標準的版本，不授權部署、雲端變更或真實資料；標準位階低於 `AGENTS.md` 安全底線與本登記簿。
+
+- **內容**：[六體系評估標準 v2.0](../governance/enterprise-scorecard-standard-v2.md)（119 項）取代 [v1](../governance/enterprise-scorecard-standard-v1.md)；v1 留作歷史對照。
+- **附錄 B 基線**：三個原本「待量」的值（D2.2、D2.4、D3.3）填入 2026-12-07 對 `96844190` 的實測；調整基線屬標準改版，要另立條目。
+- **不入庫的部分**：逐項稽核結果、凍結審閱紀錄與修補路線圖含未修補的發現，修好前留在 repo 外（repo 公開）。
+- **已知待改寫候選**：E1.3 寫 `/` 單次 301，但 `server.mjs` 與 `check-public-pages.mjs` 刻意用 302（入口分流）；下次改版處理。
+- Status: approved（負責人 2026-12-08 審閱 #714 後核准合併，含附錄 B 三個基線值）
+
 ## PERF-W12-POLISH-BUDGET-2026-12-07：W12 外觀修補後重評 /patient.html 與 /index.html 的 stylesheet／total
 
 決策人：負責人（2026-12-07 原話：「預算同意加」）。數字由主代理依 CI 實測提出。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
@@ -40,7 +50,7 @@
 - **期限內另立條目的**：官網凍結範圍與不出貨原始碼的去留（照 `PHASE1-GOVERNANCE-2026-12-01`，12/10 驗收後）；結構化資料與商家檔案（隨網域定案）；日曆同步容量數值的依據（`D-11`、`D-17`，常開輪詢前）。
 - **12/8 追加（負責人 2026-12-08「全照建議」）**
   - 指令攔截器 `guard-commands` 在 `.claude/settings.json` 設 `onFailure: "block"`：攔截器本身崩潰或逾時也擋下（Claude Code v2.1.295 起支援）。
-  - `gh api` 合併 PR 的寫法（REST `…/pulls/N/merge`、GraphQL `mergePullRequest`）比照 `gh pr merge` 先問。
+  - 合併 PR 不經攔截器詢問：`gh pr merge` 與 `gh api` 的合併寫法（REST `…/pulls/N/merge`、GraphQL `mergePullRequest`）都放行，Agent 照「自行合併維持」在必要檢查通過後自己合併。負責人同日先回「全照建議」（當時建議為比照 `gh pr merge` 先問），隨後指出與自行合併授權衝突，回覆「照建議改」改為放行；`gh pr merge` 先前雖列在先問清單，但輸出值 `escalate` 不是合法值、實際未生效。改 GitHub 設定、分支保護、secret 等仍先問。
   - `docs/governance/shortcut-ledger.md` 的複查期限定為 2026-12-30（負責人同日改自建議的 2027-03-31）。
   - `/privacy.html` 預算：document 4 → 4.25 KiB、total 8 → 8.25 KiB，放回分享標籤、0800 電話與門診時間（個資查詢與刪除的聯絡管道）。main 上原本只剩 26 B 餘裕。往後再放寬需另立條目。
 - Status: approved

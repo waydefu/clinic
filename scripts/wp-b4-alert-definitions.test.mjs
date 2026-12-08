@@ -84,9 +84,15 @@ describe('WP-B4 alert definitions', () => {
         )
       ].map(([, name, filter]) => [name, JSON.parse(filter)])
     );
-    // shortcut: supports only these fixture filter forms; upgrade for new syntax.
-    const matches = (filter, event) =>
-      filter
+    // shortcut: supports only these fixture filter forms, OR-of-AND with
+    // parentheses around one whole alternative; an unparenthesised AND/OR mix
+    // throws instead of guessing precedence. Upgrade with a real parser for new syntax.
+    const matches = (filter, event) => {
+      const outer = filter.replace(/\([^()]*\)/g, '()');
+      if (outer.includes(' AND ') && outer.includes(' OR ')) {
+        throw new Error(`Unsupported filter mix of AND and OR: ${filter}`);
+      }
+      return filter
         .split(' OR ')
         .map((alternative) => {
           if (alternative.startsWith('(') || alternative.endsWith(')')) {
@@ -119,6 +125,7 @@ describe('WP-B4 alert definitions', () => {
             .every(Boolean);
         })
         .some(Boolean);
+    };
     const cases = [
       {
         id: 'api_outage_or_5xx_burst',
@@ -295,6 +302,9 @@ describe('WP-B4 alert definitions', () => {
         jsonPayload: { errorCode: 'INTERNAL' }
       })
     ).toThrow(/Unsupported filter term/);
+    expect(() => matches('a="1" AND b="2" OR c="3"', {})).toThrow(
+      /Unsupported filter mix/
+    );
     expect(() => matches('(jsonPayload.errorCode="INTERNAL"', {})).toThrow(
       /Unsupported filter group/
     );
