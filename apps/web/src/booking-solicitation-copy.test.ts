@@ -54,8 +54,7 @@ const ATTRS = new RegExp(
     '(?:"([^"]*)"|\'([^\']*)\')',
   'gi'
 );
-const JSON_LD =
-  /<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
+const JSON_LD = /<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
 
 // Visible text, attribute values and JSON-LD; comments, other scripts and
 // styles are dropped.
@@ -64,9 +63,7 @@ function htmlChunks(html: string): string[] {
   const chunks = [...body.matchAll(ATTRS)].map((m) => m[1] ?? m[2] ?? '');
   for (const m of body.matchAll(JSON_LD)) chunks.push(m[1] ?? '');
   chunks.push(
-    body
-      .replace(/<(script|style)[\s\S]*?<\/\1>/gi, '')
-      .replace(/<[^>]+>/g, ' ')
+    body.replace(/<(script|style)[\s\S]*?<\/\1>/gi, '').replace(/<[^>]+>/g, ' ')
   );
   return chunks;
 }
@@ -74,9 +71,7 @@ function htmlChunks(html: string): string[] {
 // Whole source minus comments: no string-literal extraction, so nested
 // template literals cannot hide text.
 function jsSource(js: string): string {
-  return js
-    .replace(/\/\*[\s\S]*?\*\//g, '')
-    .replace(/(^|\s)\/\/[^\n]*/g, '$1');
+  return js.replace(/\/\*[\s\S]*?\*\//g, '').replace(/(^|\s)\/\/[^\n]*/g, '$1');
 }
 
 function hits(chunks: string[]): string[] {
