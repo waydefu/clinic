@@ -1,4 +1,3 @@
-import { DomainError } from '@beauessence/domain';
 import {
   Body,
   Controller,
@@ -26,6 +25,7 @@ import {
   DeleteAppointmentResponseSchema,
   GetAppointmentResponseSchema,
   ListAppointmentsResponseSchema,
+  OpaqueIdentifierSchema,
   RecordFollowUpResponseSchema,
   RescheduleAppointmentResponseSchema,
   TransitionAppointmentResponseSchema,
@@ -47,6 +47,7 @@ import {
 import { authenticateRequest } from '../auth/authentication-rate-limit.js';
 import { deriveClientIp } from '../platform/runtime/client-ip.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
+import { pathParam } from '../platform/contracts/path-param.js';
 import {
   WP_B2_RATE_LIMITER,
   WpB2RateLimiter
@@ -70,14 +71,6 @@ export interface AuthenticatableRequest {
 
 export interface AppointmentAuthenticator {
   authenticate(request: AuthenticatableRequest): Promise<AuthenticationContext>;
-}
-
-const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-
-function identifier(value: string): string {
-  if (!OPAQUE_ID.test(value))
-    throw new DomainError('INVALID_VALUE', 'Invalid opaque identifier.');
-  return value;
 }
 
 /**
@@ -175,7 +168,7 @@ export class AppointmentController {
     const authentication = await this.authenticateAndLimit(request, false);
     return admitResponse(
       GetAppointmentResponseSchema,
-      await this.appointments.get(identifier(appointmentId), authentication)
+      await this.appointments.get(pathParam(OpaqueIdentifierSchema, appointmentId), authentication)
     );
   }
 
@@ -190,7 +183,7 @@ export class AppointmentController {
     return admitResponse(
       CancelAppointmentResponseSchema,
       await this.appointments.cancel(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         CancelAppointmentRequestSchema.parse(body),
         authentication
       )
@@ -208,7 +201,7 @@ export class AppointmentController {
     return admitResponse(
       RescheduleAppointmentResponseSchema,
       await this.appointments.reschedule(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         RescheduleAppointmentRequestSchema.parse(body),
         authentication
       )
@@ -226,7 +219,7 @@ export class AppointmentController {
     return admitResponse(
       TransitionAppointmentResponseSchema,
       await this.appointments.arrive(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         CancelAppointmentRequestSchema.parse(body),
         authentication
       )
@@ -244,7 +237,7 @@ export class AppointmentController {
     return admitResponse(
       TransitionAppointmentResponseSchema,
       await this.appointments.complete(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         CancelAppointmentRequestSchema.parse(body),
         authentication
       )
@@ -262,7 +255,7 @@ export class AppointmentController {
     return admitResponse(
       TransitionAppointmentResponseSchema,
       await this.appointments.completeWithoutCard(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         CancelAppointmentRequestSchema.parse(body),
         authentication
       )
@@ -280,7 +273,7 @@ export class AppointmentController {
     return admitResponse(
       TransitionAppointmentResponseSchema,
       await this.appointments.markNoShow(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         CancelAppointmentRequestSchema.parse(body),
         authentication
       )
@@ -298,7 +291,7 @@ export class AppointmentController {
     return admitResponse(
       CorrectNoShowResponseSchema,
       await this.appointments.correctNoShow(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         CorrectNoShowRequestSchema.parse(body),
         authentication
       )
@@ -316,7 +309,7 @@ export class AppointmentController {
     return admitResponse(
       UpdateAppointmentNotesResponseSchema,
       await this.appointments.updateNotes(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         UpdateAppointmentNotesRequestSchema.parse(body),
         authentication
       )
@@ -334,7 +327,7 @@ export class AppointmentController {
     return admitResponse(
       RecordFollowUpResponseSchema,
       await this.appointments.recordFollowUp(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         RecordFollowUpRequestSchema.parse(body),
         authentication
       )
@@ -352,7 +345,7 @@ export class AppointmentController {
     return admitResponse(
       DeleteAppointmentResponseSchema,
       await this.appointments.delete(
-        identifier(appointmentId),
+        pathParam(OpaqueIdentifierSchema, appointmentId),
         DeleteAppointmentRequestSchema.parse(body),
         authentication
       )

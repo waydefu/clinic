@@ -1,4 +1,3 @@
-import { DomainError } from '@beauessence/domain';
 import {
   Body,
   Controller,
@@ -16,6 +15,7 @@ import {
   CancelSyntheticAppointmentRequestSchema,
   CompleteCalendarSourceSwitchRequestSchema,
   CorrectCalendarCandidateRequestSchema,
+  OpaqueIdentifierSchema,
   CreateSyntheticAppointmentRequestSchema,
   RescheduleSyntheticAppointmentRequestSchema,
   ResolveCalendarCandidateRequestSchema,
@@ -24,20 +24,13 @@ import {
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
+import { pathParam } from '../platform/contracts/path-param.js';
 import type { CalendarPilotApplicationService } from './calendar-pilot.application-service.js';
 import { CALENDAR_PILOT_APPLICATION } from './calendar-pilot.tokens.js';
 
 export interface CalendarPilotAuthenticatedRequest {
   /** Set only by the server-side Google+TOTP session guard. */
   readonly calendarPilotAuthentication: AuthenticationContext;
-}
-
-const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-
-function identifier(value: string): string {
-  if (!OPAQUE_ID.test(value))
-    throw new DomainError('INVALID_VALUE', 'Invalid opaque identifier.');
-  return value;
 }
 
 /**
@@ -72,7 +65,7 @@ export class CalendarPilotController {
     return this.application.preflightSource(
       ActivateCalendarSourceRequestSchema.parse({
         ...command,
-        sourceId: identifier(sourceId)
+        sourceId: pathParam(OpaqueIdentifierSchema, sourceId)
       }),
       request.calendarPilotAuthentication
     );
@@ -86,7 +79,7 @@ export class CalendarPilotController {
   ) {
     const command = CompleteCalendarSourceSwitchRequestSchema.parse(body);
     return this.application.activateSource(
-      { ...command, sourceId: identifier(sourceId) },
+      { ...command, sourceId: pathParam(OpaqueIdentifierSchema, sourceId) },
       request.calendarPilotAuthentication
     );
   }
@@ -97,7 +90,7 @@ export class CalendarPilotController {
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     return this.application.sourcePreflight(
-      identifier(preflightId),
+      pathParam(OpaqueIdentifierSchema, preflightId),
       request.calendarPilotAuthentication
     );
   }
@@ -125,7 +118,7 @@ export class CalendarPilotController {
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     return this.application.reviewCandidate(
-      identifier(candidateId),
+      pathParam(OpaqueIdentifierSchema, candidateId),
       'accept',
       ReviewCalendarCandidateRequestSchema.parse(body),
       request.calendarPilotAuthentication
@@ -139,7 +132,7 @@ export class CalendarPilotController {
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     return this.application.reviewCandidate(
-      identifier(candidateId),
+      pathParam(OpaqueIdentifierSchema, candidateId),
       'reject',
       ReviewCalendarCandidateRequestSchema.parse(body),
       request.calendarPilotAuthentication
@@ -153,7 +146,7 @@ export class CalendarPilotController {
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     return this.application.resolveCandidate(
-      identifier(candidateId),
+      pathParam(OpaqueIdentifierSchema, candidateId),
       ResolveCalendarCandidateRequestSchema.parse(body),
       request.calendarPilotAuthentication
     );
@@ -166,7 +159,7 @@ export class CalendarPilotController {
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     return this.application.correctCandidate(
-      identifier(candidateId),
+      pathParam(OpaqueIdentifierSchema, candidateId),
       CorrectCalendarCandidateRequestSchema.parse(body),
       request.calendarPilotAuthentication
     );
@@ -209,7 +202,7 @@ export class CalendarPilotController {
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     return this.application.rescheduleSyntheticAppointment(
-      identifier(appointmentId),
+      pathParam(OpaqueIdentifierSchema, appointmentId),
       RescheduleSyntheticAppointmentRequestSchema.parse(body),
       request.calendarPilotAuthentication
     );
@@ -222,7 +215,7 @@ export class CalendarPilotController {
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     return this.application.cancelSyntheticAppointment(
-      identifier(appointmentId),
+      pathParam(OpaqueIdentifierSchema, appointmentId),
       CancelSyntheticAppointmentRequestSchema.parse(body),
       request.calendarPilotAuthentication
     );

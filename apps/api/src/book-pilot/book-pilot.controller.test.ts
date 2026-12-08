@@ -237,6 +237,21 @@ describe('isolated BookPilotController harness', () => {
     expect(response.statusCode).toBe(403);
   });
 
+  it.each(['reschedule', 'delete'])(
+    'rejects a malformed path id on %s with 400, not 500',
+    async (action) => {
+      const harness = await startHarness();
+      const response = await harness.inject({
+        method: 'POST',
+        url: `/v1/book-pilot/bookings/bad%20id/${action}`,
+        payload: RESCHEDULE_BODY,
+        headers: actorHeaders('manager')
+      });
+      expect(response.statusCode).toBe(400);
+      expect(response.body).not.toContain('bad id');
+    }
+  );
+
   it('lets a manager reschedule with 2xx while the gate is open', async () => {
     const harness = await startHarness();
     const response = await harness.inject({
