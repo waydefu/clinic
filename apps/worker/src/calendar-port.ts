@@ -121,8 +121,7 @@ export interface TakeoverEventSnapshot {
   readonly privateMarkers: Readonly<Record<string, string>>;
 }
 export type TakeoverGetResult =
-  | TakeoverEventSnapshot
-  | { readonly kind: 'not_found' };
+  TakeoverEventSnapshot | { readonly kind: 'not_found' };
 export type TakeoverPatchResult =
   | { readonly kind: 'patched'; readonly etag: string }
   | { readonly kind: 'precondition_failed' }
@@ -175,9 +174,7 @@ export class CalendarError extends Error {
  *
  * 計數器供測試斷言「重試 N 次仍只有一個事件」與各動作各發生幾次。
  */
-export class InMemoryCalendar
-  implements CalendarPort, CalendarTakeoverPort
-{
+export class InMemoryCalendar implements CalendarPort, CalendarTakeoverPort {
   public readonly events = new Map<string, CalendarProjectionRequest>();
   public callCount = 0;
   /** 分別記錄新建、命中既有事件（409 路徑）、刪除與刪除不存在的次數。 */
@@ -336,8 +333,7 @@ export class InMemoryCalendar
     event.body = { ...event.body, ...body };
     const priv = (
       body['extendedProperties'] as
-        | { private?: Record<string, string> }
-        | undefined
+        { private?: Record<string, string> } | undefined
     )?.private;
     if (priv !== undefined)
       event.privateMarkers = { ...event.privateMarkers, ...priv };

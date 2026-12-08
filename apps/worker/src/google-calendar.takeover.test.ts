@@ -215,9 +215,9 @@ describe('InMemoryCalendar takeover primitives', () => {
     await expect(
       cal.patchTakenOverEvent(CAL, EVENT, {}, first)
     ).resolves.toEqual({ kind: 'precondition_failed' });
-    await expect(
-      cal.deleteTakenOverEvent(CAL, EVENT, first)
-    ).resolves.toEqual({ kind: 'precondition_failed' });
+    await expect(cal.deleteTakenOverEvent(CAL, EVENT, first)).resolves.toEqual({
+      kind: 'precondition_failed'
+    });
     const found = await cal.getEvent(CAL, EVENT);
     if (found.kind !== 'found') throw new Error('expected found');
     const patched = await cal.patchTakenOverEvent(
