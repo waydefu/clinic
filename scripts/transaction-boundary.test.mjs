@@ -8,8 +8,9 @@ import { stripComments } from './architecture-rules.mjs';
 // （Calendar、HTTP、寄信）會被重複執行，且回滾不了。外部效果只能經 outbox 在
 // 交易提交後由 worker 送出（ADR-0002）。此檔同時是護欄與它的違規樣本。
 
-// shortcut: 以括號配對找 callback（略過 '' "" `` 字面值；識別字引數則找同檔的
-// `const <id> = async`），callback 內呼叫的 helper 函式不追；改用 TypeScript AST 時再升級。
+// shortcut: 以括號配對找 callback（略過 '' "" `` 字面值；識別字引數則找呼叫點之前
+// 最近的 `const <id> = async`；其他形式的引數一律 fail closed），callback 內呼叫的
+// helper 函式不追；改用 TypeScript AST 時再升級。
 const EXTERNAL_CALL =
   /\bfetch\s*\(|googleapis|\bgoogle\.calendar\b|\bcalendar\.events\b|\bnodemailer\b|\bsendMail\s*\(|\baxios\b|\bhttps?\.request\s*\(|\bGoogleSyncClient\b/u;
 
@@ -36,17 +37,31 @@ function scanEnd(text, from, untilSemicolon) {
 export function externalCallsInTransactions(source) {
   const text = stripComments(source);
   const findings = [];
-  for (const match of text.matchAll(/\brunTransaction\s*\(/gu)) {
+  for (const match of text.matchAll(/\brunTransaction\s*(?:<[^>]*>)?\s*\(/gu)) {
     const start = match.index + match[0].length;
     const args = text.slice(start, scanEnd(text, start, false));
     const identifier = /^\s*([A-Za-z_$][\w$]*)\s*(?:,|$)/u.exec(args)?.[1];
     let body = args;
+    if (
+      identifier === undefined &&
+      !/^\s*(?:async\b|function\b|\()/u.test(args)
+    ) {
+      findings.push(`unresolved callback ${args.trim().slice(0, 40)}`);
+      continue;
+    }
     if (identifier !== undefined) {
-      const definition = new RegExp(
-        `\\bconst\\s+${identifier.replaceAll('$', '\\$')}\\s*(?::[^=]*)?=\\s*async\\b`,
-        'u'
-      ).exec(text);
-      if (definition === null) {
+      // The definition in scope is the nearest one before the call.
+      const definition = [
+        ...text.matchAll(
+          new RegExp(
+            `\\bconst\\s+${identifier.replaceAll('$', '\\$')}\\s*(?::[^=]*)?=\\s*async\\b`,
+            'gu'
+          )
+        )
+      ]
+        .filter((candidate) => candidate.index < match.index)
+        .at(-1);
+      if (definition === undefined) {
         findings.push(`unresolved callback ${identifier}`);
         continue;
       }
@@ -120,6 +135,28 @@ describe('boundary (c): no external call inside a transaction', () => {
       await this.db.runTransaction(work);
       await fetch('after');`;
     expect(externalCallsInTransactions(clean)).toEqual([]);
+  });
+
+  it('resolves a reused identifier to the nearest definition before each call', () => {
+    const sample = `function a() { const work = async (tx) => { tx.get(r); };
+        return db.runTransaction(work); }
+      function b() { const work = async (tx) => { await fetch('x'); };
+        return db.runTransaction(work); }`;
+    expect(externalCallsInTransactions(sample)).toEqual(['fetch(']);
+  });
+
+  it('matches a call with a type argument', () => {
+    const sample = `db.runTransaction<void>(async (tx) => { await fetch('x'); });`;
+    expect(externalCallsInTransactions(sample)).toEqual(['fetch(']);
+  });
+
+  it('fails closed on a callback it cannot follow', () => {
+    expect(externalCallsInTransactions('db.runTransaction(this.work)')).toEqual(
+      ['unresolved callback this.work']
+    );
+    expect(
+      externalCallsInTransactions('db.runTransaction(work.bind(this))')
+    ).toEqual(['unresolved callback work.bind(this)']);
   });
 
   it('fails closed when the identifier callback has no definition', () => {
