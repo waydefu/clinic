@@ -57,6 +57,7 @@ const elements = Object.fromEntries(
 // 線上模式載入中直接顯示（停用的）流程與載入說明，不留空白。
 elements['booking-fallback'].hidden = true;
 const panels = [...document.querySelectorAll('[data-booking-step]')];
+const progress = document.querySelector('[data-step-progress]');
 const indicators = [...document.querySelectorAll('[data-step-indicator]')];
 const bookingResultPanel = document.querySelector('[data-booking-result]');
 // 黏在頂端的頁首：程式捲動交給 scroll-motion 讓開它（WebKit 不一定理 scroll-padding）。
@@ -392,6 +393,8 @@ function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
     if (value === step) indicator.setAttribute('aria-current', 'step');
     else indicator.removeAttribute('aria-current');
   });
+  // D7：手機二、三步以這行取代被收起的步驟列；桌機以 CSS 隱藏。
+  progress.textContent = step > 1 ? `第 ${step} 步，共 3 步` : '';
   if (step === 3) void fillContact();
   const panel = document.querySelector(`[data-booking-step="${step}"]`);
   if (scroll && panel !== null) {

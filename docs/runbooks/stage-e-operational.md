@@ -157,6 +157,13 @@ plan → restore 到新 database → 驗證 V1–V6 → 才切連線。
 **Detection.** operational `calendar_sync=degraded`；WP-B4 與 weekday
 summary 的 candidate backlog。
 
+**第一期 C1 補充（詳見 [calendar-sync-failure](calendar-sync-failure.md)）。**
+入向同步由排程每 5 分鐘一輪（預設 PAUSED，窗口核准才開）；日曆端的變更只成為待審候選，
+由 `manager`／`front_desk` 審核。`/health` 告警 `worker_lease_stuck` 是 owner 超過
+`workerLeaseExpiresAt` 仍在；`sync_stale` 是兩個同步開關為 true 但最後一次成功同步超過
+10 分鐘，**排程暫停時出現屬預期**。卡住的 lease 依決策登記簿 D2 在約 19～24 分鐘後
+自動解鎖，24 小時內最多一次，之後交人工。告警在 C1 沒有投遞管道，靠窗口讀回判讀。
+
 **Immediate containment.** Calendar 是投影。不要把 Calendar 當鎖。不要註冊
 production `events.watch`。
 

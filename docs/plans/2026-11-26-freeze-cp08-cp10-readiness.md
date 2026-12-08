@@ -26,7 +26,7 @@
 | 容器映像 | 由同一凍結 SHA 透過 Cloud Build 重建之 `api` 與 `worker` 不可變 `@sha256:...` digest（雜湊指紋），三服務（`internal-test-api`、`internal-test-outbox`、`internal-test-calendar-sync`）100% 流量指向最新 revision（修訂版） | 禁止使用可變 tag（標籤），亦不得沿用 11/16 或 11/21 舊映像 |
 | 前端站點 | 由同一凍結 SHA 建置並部署之 C1 Hosting version／channel（`firebase.isolated-api-preview.json`） | API 每次 `apply` 後皆須以同一 SHA 重部署 Hosting，不可沿用舊版快取 |
 | 專案與資料 | C1 專案 `beauessence-clinic-stg-c1a01`（所有 `gcloud` 指令必帶 `--project beauessence-clinic-stg-c1a01`）、全程合成資料與專用測試行事曆 | 禁止使用真實病患資料、正式行事曆、正式網域或 `beauessence-clinic-staging` |
-| 政策版本 | `BD-POLICY-2026-09-29`（若負責人依本檔第二部改版，則改綁新日期核准版本並重新建置驗證） | 不可在未定案前以口頭或草稿值覆寫 runtime 設定 |
+| 政策版本 | `BD-POLICY-2026-11-24`（現行；見本檔 :185；`BD-POLICY-2026-09-29` 為歷史值） | 不可在未定案前以口頭或草稿值覆寫 runtime 設定 |
 | 時間與額度 | 所有開窗到期時間一律以 UTC 撰寫，事前先算剩餘時間；每階段寫入次數遵守負責人當窗核准上限 | 首次必要斷言失敗即記錄並停止受影響流程，禁止現場改程式或放寬斷言 |
 
 **前置檢查（開跑 CP-08 前必備）**：
