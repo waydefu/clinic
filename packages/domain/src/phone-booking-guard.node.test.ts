@@ -22,7 +22,13 @@ const plan = (
   });
 const appt = (
   id: string,
-  status: 'confirmed' | 'cancellation_requested' | 'arrived' | 'cancelled' | 'no_show' | 'completed',
+  status:
+    | 'confirmed'
+    | 'cancellation_requested'
+    | 'arrived'
+    | 'cancelled'
+    | 'no_show'
+    | 'completed',
   startsAt = FUTURE
 ) => ({ id, status, startsAt });
 
@@ -33,7 +39,9 @@ describe('OR-22 phone booking guard', () => {
       kind: 'allow',
       next: { pendingAppointmentIds: ['new'] }
     });
-    expect(plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', 'confirmed')])).toEqual({
+    expect(
+      plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', 'confirmed')])
+    ).toEqual({
       kind: 'reject',
       reason: 'PHONE_ACTIVE_BOOKING_LIMIT'
     });
@@ -41,7 +49,9 @@ describe('OR-22 phone booking guard', () => {
 
   it('OR22-T03 formatting variants share one key; different digits differ', () => {
     const a = opaquePhoneBookingGuardKey(patientPhoneDigits('0900-000-001'));
-    expect(a).toBe(opaquePhoneBookingGuardKey(patientPhoneDigits('0900000001')));
+    expect(a).toBe(
+      opaquePhoneBookingGuardKey(patientPhoneDigits('0900000001'))
+    );
     expect(a).toMatch(/^pbg1_[0-9a-f]{32}$/);
     expect(a).not.toBe(opaquePhoneBookingGuardKey('0900000002'));
     expect(() => opaquePhoneBookingGuardKey('')).toThrow();
@@ -50,12 +60,16 @@ describe('OR-22 phone booking guard', () => {
 
   it('OR22-T05 cancellation_requested in the future still occupies', () => {
     expect(
-      plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', 'cancellation_requested')])
+      plan({ pendingAppointmentIds: ['a1'] }, [
+        appt('a1', 'cancellation_requested')
+      ])
     ).toEqual({ kind: 'reject', reason: 'PHONE_ACTIVE_BOOKING_LIMIT' });
   });
 
   it('OR22-T06 arrived is pruned and does not block', () => {
-    expect(plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', 'arrived')])).toEqual({
+    expect(
+      plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', 'arrived')])
+    ).toEqual({
       kind: 'allow',
       next: { pendingAppointmentIds: ['new'] }
     });
@@ -64,7 +78,9 @@ describe('OR-22 phone booking guard', () => {
   it.each(['cancelled', 'no_show', 'completed'] as const)(
     'OR22-T07 terminal %s is pruned',
     (status) => {
-      expect(plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', status)])).toEqual({
+      expect(
+        plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', status)])
+      ).toEqual({
         kind: 'allow',
         next: { pendingAppointmentIds: ['new'] }
       });
@@ -74,7 +90,8 @@ describe('OR-22 phone booking guard', () => {
   it('OR22-T07 missing appointment and past (O8) confirmed are pruned', () => {
     expect(plan({ pendingAppointmentIds: ['gone'] }, []).kind).toBe('allow');
     expect(
-      plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', 'confirmed', PAST)]).kind
+      plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', 'confirmed', PAST)])
+        .kind
     ).toBe('allow');
   });
 
@@ -87,24 +104,41 @@ describe('OR-22 phone booking guard', () => {
 
   it('OR22-T11 follow_up under the same phone is limited the same way', () => {
     // The planner is kind-agnostic: a second booking of any kind is rejected.
-    expect(plan({ pendingAppointmentIds: ['initial'] }, [appt('initial', 'confirmed')])).toEqual({
+    expect(
+      plan({ pendingAppointmentIds: ['initial'] }, [
+        appt('initial', 'confirmed')
+      ])
+    ).toEqual({
       kind: 'reject',
       reason: 'PHONE_ACTIVE_BOOKING_LIMIT'
     });
   });
 
   it('OR22-T12 corrupt guard fails closed', () => {
-    for (const bad of [null, 'x', 5, {}, { pendingAppointmentIds: 'a' }, { pendingAppointmentIds: [1] }]) {
+    for (const bad of [
+      null,
+      'x',
+      5,
+      {},
+      { pendingAppointmentIds: 'a' },
+      { pendingAppointmentIds: [1] }
+    ]) {
       expect(plan(bad, [])).toEqual({
         kind: 'reject',
         reason: 'PHONE_GUARD_UNVERIFIABLE'
       });
     }
-    expect(plan(undefined, [appt('x', 'confirmed', 'not-a-date')]).kind).toBe('reject');
+    expect(plan(undefined, [appt('x', 'confirmed', 'not-a-date')]).kind).toBe(
+      'reject'
+    );
   });
 
   it('releasePhoneBookingGuard returns remaining ids or undefined', () => {
-    expect(releasePhoneBookingGuard({ pendingAppointmentIds: ['a'] }, 'a')).toBeUndefined();
-    expect(releasePhoneBookingGuard({ pendingAppointmentIds: ['a', 'b'] }, 'a')).toEqual(['b']);
+    expect(
+      releasePhoneBookingGuard({ pendingAppointmentIds: ['a'] }, 'a')
+    ).toBeUndefined();
+    expect(
+      releasePhoneBookingGuard({ pendingAppointmentIds: ['a', 'b'] }, 'a')
+    ).toEqual(['b']);
   });
 });
