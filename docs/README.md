@@ -203,6 +203,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 
 ## 5. Operations
 
+- [日曆格式統計（試營運遮罩讀回工具，第 1 級）](runbooks/trial-calendar-shape.md) — 負責人在 Google Cloud Shell 執行，只輸出筆數與格式樣式，不輸出任何真實內容
 - [Phase 1 runbook 一覽](runbooks/README.md) — 第一期（C1 合成環境、12/10 交接）適用的 runbook 與範圍；哪些已成歷史
 - [櫃台操作說明（繁體中文）](runbooks/front-desk-guide.md) — 櫃台登入、預約清單、建立、到診、改期取消、備註、日曆審核與主畫面捷徑；含約診小編過渡做法；截圖窗口 2 補
 - [管理者操作手冊（繁體中文，source-readiness draft）](runbooks/manager-operations-manual.md) — merged L3 UI 的操作標籤與 fresh reauth 邊界；C1 runtime、盲走、CP-08 captures 與 owner acceptance 仍待完成
