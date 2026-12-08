@@ -432,4 +432,19 @@ describe('CalendarPilotController authorization', () => {
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([APPOINTMENT]);
   });
+
+  it('returns 200 for a stored appointment that carries updatedAt', async () => {
+    const stored = { ...APPOINTMENT, updatedAt: '2026-12-09T00:00:00.000Z' };
+    vi.spyOn(repo, 'listSyntheticAppointments').mockResolvedValueOnce([
+      stored
+    ] as never);
+    const response = await call(
+      ROUTES.find(
+        (r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET'
+      )!,
+      withSession('manager.m_001')
+    );
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([stored]);
+  });
 });

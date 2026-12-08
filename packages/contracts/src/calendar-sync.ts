@@ -333,6 +333,15 @@ export const SyntheticAppointmentSchema = z
   })
   .strict();
 
+// Response variant: stored appointment documents carry an optional
+// `updatedAt` (written by the pilot repository and returned by the list
+// endpoint today). Kept off SyntheticAppointmentSchema, which is the
+// request/storage base.
+export const SyntheticAppointmentResponseSchema =
+  SyntheticAppointmentSchema.extend({
+    updatedAt: UtcIsoTimestampSchema.optional()
+  }).strict();
+
 export const CreateSyntheticAppointmentRequestSchema = z
   .object({
     idempotencyKey: IdempotencyKeySchema,
@@ -361,7 +370,7 @@ export const CancelSyntheticAppointmentRequestSchema = z
 
 export const SyntheticAppointmentCommandResponseSchema = z
   .object({
-    appointment: SyntheticAppointmentSchema,
+    appointment: SyntheticAppointmentResponseSchema,
     replayed: z.boolean()
   })
   .strict();
@@ -369,7 +378,7 @@ export const SyntheticAppointmentCommandResponseSchema = z
 // List endpoints return a bare JSON array (current wire format; the web client
 // reads it as an array), not an object envelope.
 export const SyntheticAppointmentListResponseSchema = z.array(
-  SyntheticAppointmentSchema
+  SyntheticAppointmentResponseSchema
 );
 
 export const CalendarSourceListResponseSchema = z.array(

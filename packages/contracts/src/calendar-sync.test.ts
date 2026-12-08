@@ -366,6 +366,24 @@ describe('calendar pilot response contracts', () => {
     expect(schema.safeParse(extra).success).toBe(false);
   });
 
+  it('keeps the stored updatedAt on appointment responses', () => {
+    const withUpdatedAt = { ...appointment, updatedAt: at };
+    expect(
+      SyntheticAppointmentListResponseSchema.safeParse([withUpdatedAt]).success
+    ).toBe(true);
+    expect(
+      SyntheticAppointmentCommandResponseSchema.safeParse({
+        appointment: withUpdatedAt,
+        replayed: true
+      }).success
+    ).toBe(true);
+    expect(
+      SyntheticAppointmentListResponseSchema.safeParse([
+        { ...withUpdatedAt, leaked: 'x' }
+      ]).success
+    ).toBe(false);
+  });
+
   it('rejects the old object envelope for the appointment list', () => {
     expect(
       SyntheticAppointmentListResponseSchema.safeParse({
