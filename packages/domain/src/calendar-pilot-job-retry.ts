@@ -12,9 +12,7 @@ import { DomainError } from './errors.js';
  */
 
 export type CalendarPilotFailureClass =
-  | 'transient'
-  | 'permanent'
-  | 'outcome_unknown';
+  'transient' | 'permanent' | 'outcome_unknown';
 
 export interface CalendarPilotJobRetryInput {
   /** Failed attempts so far, including the one that just failed (>= 1). */
