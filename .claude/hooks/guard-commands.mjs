@@ -101,7 +101,7 @@ const ASK = [
     'Deleting a branch can remove another agent unmerged work.'
   ],
   [
-    /^git\s+worktree\s+remove\b(?!\s+\/tmp\/claude-0\/(?!\S*\.\.)[\w.\/-]+\s*$)/i,
+    /^git\s+worktree\s+remove\b(?!\s+\/tmp\/claude-0\/(?!\S*\.\.)[\w./-]+\s*$)/i,
     'A worktree under .claude/worktrees/ is probably another session active checkout.'
   ],
   [
