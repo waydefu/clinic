@@ -575,6 +575,7 @@ describe('heredoc bodies are data unless they feed a shell', () => {
   });
   it.each([
     'cat <<EOF | bash\ngit push origin main\nEOF',
+    'cat <<EOF | $SHELL\ngit push origin main\nEOF',
     'bash -c "$(cat <<EOF\nfirebase deploy\nEOF\n)"',
     'eval "$(cat <<EOF\ngit push origin main\nEOF\n)"',
     'source /dev/stdin <<EOF\ngit push origin main\nEOF',
