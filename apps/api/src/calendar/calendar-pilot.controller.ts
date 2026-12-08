@@ -11,7 +11,13 @@ import {
 } from '@nestjs/common';
 import {
   ActivateCalendarSourceRequestSchema,
+  CalendarAvailabilityResponseSchema,
+  CalendarCandidateListResponseSchema,
   CalendarCommandBaseSchema,
+  CalendarSourceCommandResponseSchema,
+  CalendarSourceListResponseSchema,
+  CalendarSourcePreflightResponseSchema,
+  CalendarSyncStatusSchema,
   CancelSyntheticAppointmentRequestSchema,
   CompleteCalendarSourceSwitchRequestSchema,
   CorrectCalendarCandidateRequestSchema,
@@ -19,12 +25,17 @@ import {
   CreateSyntheticAppointmentRequestSchema,
   RescheduleSyntheticAppointmentRequestSchema,
   ResolveCalendarCandidateRequestSchema,
-  ReviewCalendarCandidateRequestSchema
+  ReviewCalendarCandidateRequestSchema,
+  ReviewCalendarCandidateResponseSchema,
+  SyntheticAppointmentCommandResponseSchema,
+  SyntheticAppointmentListResponseSchema,
+  SyntheticPatientListResponseSchema
 } from '@beauessence/contracts';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import { pathParam } from '../platform/contracts/path-param.js';
+import { admitResponse } from '../platform/contracts/response-contract.js';
 import type { CalendarPilotApplicationService } from './calendar-pilot.application-service.js';
 import { CALENDAR_PILOT_APPLICATION } from './calendar-pilot.tokens.js';
 
@@ -46,178 +57,229 @@ export class CalendarPilotController {
   ) {}
 
   @Get('status')
-  public status(@Req() request: CalendarPilotAuthenticatedRequest) {
-    return this.application.status(request.calendarPilotAuthentication);
+  public async status(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return admitResponse(
+      CalendarSyncStatusSchema,
+      await this.application.status(request.calendarPilotAuthentication)
+    );
   }
 
   @Get('sources')
-  public sources(@Req() request: CalendarPilotAuthenticatedRequest) {
-    return this.application.sources(request.calendarPilotAuthentication);
+  public async sources(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return admitResponse(
+      CalendarSourceListResponseSchema,
+      await this.application.sources(request.calendarPilotAuthentication)
+    );
   }
 
   @Post('sources/:sourceId/preflight')
-  public preflight(
+  public async preflight(
     @Param('sourceId') sourceId: string,
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     const command = CalendarCommandBaseSchema.parse(body);
-    return this.application.preflightSource(
+    return admitResponse(
+      CalendarSourcePreflightResponseSchema,
+      await this.application.preflightSource(
       ActivateCalendarSourceRequestSchema.parse({
         ...command,
         sourceId: pathParam(OpaqueIdentifierSchema, sourceId)
       }),
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Post('sources/:sourceId/activate')
-  public activate(
+  public async activate(
     @Param('sourceId') sourceId: string,
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
     const command = CompleteCalendarSourceSwitchRequestSchema.parse(body);
-    return this.application.activateSource(
+    return admitResponse(
+      CalendarSourceCommandResponseSchema,
+      await this.application.activateSource(
       { ...command, sourceId: pathParam(OpaqueIdentifierSchema, sourceId) },
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Get('sources/preflights/:preflightId')
-  public sourcePreflight(
+  public async sourcePreflight(
     @Param('preflightId') preflightId: string,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.sourcePreflight(
+    return admitResponse(
+      CalendarSourcePreflightResponseSchema,
+      await this.application.sourcePreflight(
       pathParam(OpaqueIdentifierSchema, preflightId),
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Post('sources/rollback')
-  public rollback(
+  public async rollback(
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.rollbackSource(
+    return admitResponse(
+      CalendarSourceCommandResponseSchema,
+      await this.application.rollbackSource(
       CompleteCalendarSourceSwitchRequestSchema.parse(body),
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Get('candidates')
-  public candidates(@Req() request: CalendarPilotAuthenticatedRequest) {
-    return this.application.candidates(request.calendarPilotAuthentication);
+  public async candidates(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return admitResponse(
+      CalendarCandidateListResponseSchema,
+      await this.application.candidates(request.calendarPilotAuthentication)
+    );
   }
 
   @Post('candidates/:candidateId/accept')
-  public accept(
+  public async accept(
     @Param('candidateId') candidateId: string,
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.reviewCandidate(
+    return admitResponse(
+      ReviewCalendarCandidateResponseSchema,
+      await this.application.reviewCandidate(
       pathParam(OpaqueIdentifierSchema, candidateId),
       'accept',
       ReviewCalendarCandidateRequestSchema.parse(body),
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Post('candidates/:candidateId/reject')
-  public reject(
+  public async reject(
     @Param('candidateId') candidateId: string,
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.reviewCandidate(
+    return admitResponse(
+      ReviewCalendarCandidateResponseSchema,
+      await this.application.reviewCandidate(
       pathParam(OpaqueIdentifierSchema, candidateId),
       'reject',
       ReviewCalendarCandidateRequestSchema.parse(body),
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Post('candidates/:candidateId/resolve')
-  public resolve(
+  public async resolve(
     @Param('candidateId') candidateId: string,
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.resolveCandidate(
+    return admitResponse(
+      ReviewCalendarCandidateResponseSchema,
+      await this.application.resolveCandidate(
       pathParam(OpaqueIdentifierSchema, candidateId),
       ResolveCalendarCandidateRequestSchema.parse(body),
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Post('candidates/:candidateId/correct')
-  public correct(
+  public async correct(
     @Param('candidateId') candidateId: string,
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.correctCandidate(
+    return admitResponse(
+      ReviewCalendarCandidateResponseSchema,
+      await this.application.correctCandidate(
       pathParam(OpaqueIdentifierSchema, candidateId),
       CorrectCalendarCandidateRequestSchema.parse(body),
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Get('availability')
-  public availability(
+  public async availability(
     @Query('from') _from: string | undefined,
     @Query('to') _to: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.availability(request.calendarPilotAuthentication);
+    return admitResponse(
+      CalendarAvailabilityResponseSchema,
+      await this.application.availability(request.calendarPilotAuthentication)
+    );
   }
 
   @Post('synthetic-appointments')
-  public createAppointment(
+  public async createAppointment(
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.createSyntheticAppointment(
+    return admitResponse(
+      SyntheticAppointmentCommandResponseSchema,
+      await this.application.createSyntheticAppointment(
       CreateSyntheticAppointmentRequestSchema.parse(body),
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Get('synthetic-appointments')
-  public appointments(@Req() request: CalendarPilotAuthenticatedRequest) {
-    return this.application.appointments(request.calendarPilotAuthentication);
+  public async appointments(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return admitResponse(
+      SyntheticAppointmentListResponseSchema,
+      await this.application.appointments(request.calendarPilotAuthentication)
+    );
   }
 
   @Get('synthetic-patients')
-  public patients(@Req() request: CalendarPilotAuthenticatedRequest) {
-    return this.application.patients(request.calendarPilotAuthentication);
+  public async patients(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return admitResponse(
+      SyntheticPatientListResponseSchema,
+      await this.application.patients(request.calendarPilotAuthentication)
+    );
   }
 
   @Post('synthetic-appointments/:appointmentId/reschedule')
-  public rescheduleAppointment(
+  public async rescheduleAppointment(
     @Param('appointmentId') appointmentId: string,
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.rescheduleSyntheticAppointment(
+    return admitResponse(
+      SyntheticAppointmentCommandResponseSchema,
+      await this.application.rescheduleSyntheticAppointment(
       pathParam(OpaqueIdentifierSchema, appointmentId),
       RescheduleSyntheticAppointmentRequestSchema.parse(body),
       request.calendarPilotAuthentication
+    )
     );
   }
 
   @Post('synthetic-appointments/:appointmentId/cancel')
-  public cancelAppointment(
+  public async cancelAppointment(
     @Param('appointmentId') appointmentId: string,
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return this.application.cancelSyntheticAppointment(
+    return admitResponse(
+      SyntheticAppointmentCommandResponseSchema,
+      await this.application.cancelSyntheticAppointment(
       pathParam(OpaqueIdentifierSchema, appointmentId),
       CancelSyntheticAppointmentRequestSchema.parse(body),
       request.calendarPilotAuthentication
+    )
     );
   }
 }

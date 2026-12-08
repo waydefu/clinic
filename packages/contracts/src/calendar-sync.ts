@@ -366,9 +366,23 @@ export const SyntheticAppointmentCommandResponseSchema = z
   })
   .strict();
 
-export const SyntheticAppointmentListResponseSchema = z
-  .object({ appointments: z.array(SyntheticAppointmentSchema) })
-  .strict();
+// List endpoints return a bare JSON array (current wire format; the web client
+// reads it as an array), not an object envelope.
+export const SyntheticAppointmentListResponseSchema = z.array(
+  SyntheticAppointmentSchema
+);
+
+export const CalendarSourceListResponseSchema = z.array(
+  CalendarSourceSummarySchema
+);
+
+export const CalendarCandidateListResponseSchema = z.array(
+  CalendarChangeCandidateSchema
+);
+
+export const SyntheticPatientListResponseSchema = z.array(
+  SyntheticPatientSummarySchema
+);
 
 export type CalendarSourceState = z.infer<typeof CalendarSourceStateSchema>;
 export type CalendarSyncHealth = z.infer<typeof CalendarSyncHealthSchema>;
@@ -437,4 +451,13 @@ export type SyntheticAppointmentCommandResponse = z.infer<
 >;
 export type SyntheticAppointmentListResponse = z.infer<
   typeof SyntheticAppointmentListResponseSchema
+>;
+export type CalendarSourceListResponse = z.infer<
+  typeof CalendarSourceListResponseSchema
+>;
+export type CalendarCandidateListResponse = z.infer<
+  typeof CalendarCandidateListResponseSchema
+>;
+export type SyntheticPatientListResponse = z.infer<
+  typeof SyntheticPatientListResponseSchema
 >;
