@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| SCORECARD-STANDARD-V2-2026-12-07：六體系評估標準 v2.0 取代 v1 | 2026-12-07 | approved（負責人 2026-12-08 審閱 #714 後核准合併，含附錄 B 三個基線值） |
 | PERF-W12-POLISH-BUDGET-2026-12-07：W12 外觀修補後重評 /patient.html 與 /index.html 的 stylesheet／total | 2026-12-07 | approved |
 | PHASE1-AUDIT-GOVERNANCE-2026-12-07：全面稽核後的負責人決定（自行合併、GitHub 身分、交付範圍） | 2026-12-07 | approved |
 | PHASE1-PRICE-TWO-PAYMENTS-2026-12-07：第一期不含官網，總價 75,000 元、改兩期 | 2026-12-07 | approved（外部合約待雙方簽署） |
