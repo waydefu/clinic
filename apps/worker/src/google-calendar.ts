@@ -731,6 +731,7 @@ export class GoogleCalendarClient
     const event = (
       typeof parsed === 'object' && parsed !== null ? parsed : {}
     ) as Record<string, unknown>;
+    if (event['status'] === 'cancelled') return { kind: 'not_found' };
     const etag = event['etag'];
     if (typeof etag !== 'string' || !ETAG_PATTERN.test(etag))
       throw new CalendarError('Calendar get returned no usable etag.', false);
@@ -759,6 +760,14 @@ export class GoogleCalendarClient
     body: Readonly<Record<string, unknown>>,
     ifMatchEtag: string
   ): Promise<TakeoverPatchResult> {
+    try {
+      assertClinicCalendarPayloadAllowlist(body);
+    } catch {
+      throw new CalendarError(
+        'Calendar patch body is outside the event allowlist.',
+        false
+      );
+    }
     const response = await this.takeoverRequest(calendarId, eventId, {
       method: 'PATCH',
       ifMatchEtag,
@@ -770,7 +779,7 @@ export class GoogleCalendarClient
     if (response.status === 403 && !this.isRetryable403(response.reason))
       return { kind: 'forbidden' };
     if (response.status < 200 || response.status >= 300)
-      throw this.toError('patch', response.status, response.reason);
+      throw this.toWriteError('patch', response.status, response.reason);
     let etag: unknown;
     try {
       etag = (JSON.parse(response.text) as { etag?: unknown }).etag;
@@ -798,8 +807,22 @@ export class GoogleCalendarClient
     if (response.status === 403 && !this.isRetryable403(response.reason))
       return { kind: 'forbidden' };
     if (response.status < 200 || response.status >= 300)
-      throw this.toError('delete', response.status, response.reason);
+      throw this.toWriteError('delete', response.status, response.reason);
     return { kind: 'deleted' };
+  }
+
+  /**
+   * A conditional takeover write whose outcome is unknown (5xx) must not be
+   * retried blindly: the event may already have changed. Definite rejections
+   * (429, quota 403) stay retryable.
+   */
+  private toWriteError(
+    operation: string,
+    status: number,
+    reason?: string
+  ): CalendarError {
+    const error = this.toError(operation, status, reason);
+    return status >= 500 ? new CalendarError(error.message, false) : error;
   }
 
   private isRetryable403(reason: string | undefined): boolean {
@@ -811,6 +834,10 @@ export class GoogleCalendarClient
     eventId: string,
     init: { method: string; ifMatchEtag?: string; body?: string }
   ): Promise<{ status: number; text: string; reason?: string }> {
+    if (calendarId !== this.calendarId)
+      throw new CalendarError('Calendar is not the configured one.', false);
+    if (eventId.trim() === '')
+      throw new CalendarError('Calendar event id is missing.', false);
     if (init.ifMatchEtag !== undefined && !ETAG_PATTERN.test(init.ifMatchEtag))
       throw new CalendarError('Calendar event version is unavailable.', false);
     const deadlineSignal = AbortSignal.timeout(this.projectionTimeoutMs);
@@ -857,7 +884,9 @@ export class GoogleCalendarClient
         ...(reason === undefined ? {} : { reason })
       };
     } catch {
-      throw new CalendarError('Calendar request failed.', true);
+      // A failed PATCH/DELETE may or may not have been applied: not retryable.
+      const readOnly = init.method === 'GET';
+      throw new CalendarError('Calendar request failed.', readOnly);
     }
   }
 

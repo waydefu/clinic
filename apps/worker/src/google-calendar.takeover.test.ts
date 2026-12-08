@@ -54,7 +54,7 @@ describe('GoogleCalendarClient takeover primitives', () => {
     const result = await c.patchTakenOverEvent(
       CAL,
       EVENT,
-      { description: '', attendees: [] },
+      { summary: 'x', colorId: '5' },
       '"v1"'
     );
     expect(result).toEqual({ kind: 'patched', etag: '"v2"' });
@@ -63,8 +63,8 @@ describe('GoogleCalendarClient takeover primitives', () => {
     expect(calls[0]?.headers['If-Match']).toBe('"v1"');
     expect(calls[0]?.url).toContain(`/events/${EVENT}`);
     expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({
-      description: '',
-      attendees: []
+      summary: 'x',
+      colorId: '5'
     });
   });
 
@@ -97,7 +97,7 @@ describe('GoogleCalendarClient takeover primitives', () => {
         {},
         '"v1"'
       )
-    ).rejects.toMatchObject({ retryable: true });
+    ).rejects.toMatchObject({ retryable: false });
     const quota = JSON.stringify({
       error: { errors: [{ reason: 'rateLimitExceeded' }] }
     });
@@ -204,6 +204,70 @@ describe('GoogleCalendarClient takeover primitives', () => {
         client([{ status }]).client.getEvent(CAL, EVENT)
       ).resolves.toEqual({ kind: 'not_found' });
     }
+  });
+});
+
+describe('GoogleCalendarClient takeover safety', () => {
+  it('patch refuses a non-allowlisted body and sends nothing', async () => {
+    for (const body of [
+      { attendees: [{ email: 'x@example.com' }] },
+      { diagnosis: 'synthetic' }
+    ]) {
+      const { client: c, calls } = client([{ status: 200 }]);
+      await expect(
+        c.patchTakenOverEvent(CAL, EVENT, body, '"v1"')
+      ).rejects.toMatchObject({ retryable: false });
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it('getEvent treats a cancelled event as not_found', async () => {
+    const { client: c } = client([
+      {
+        status: 200,
+        body: JSON.stringify({ etag: '"e1"', status: 'cancelled' })
+      }
+    ]);
+    await expect(c.getEvent(CAL, EVENT)).resolves.toEqual({
+      kind: 'not_found'
+    });
+  });
+
+  it('refuses another calendar or an empty event id, no request', async () => {
+    const { client: c, calls } = client([{ status: 200 }]);
+    await expect(c.getEvent('other@example.com', EVENT)).rejects.toMatchObject(
+      { retryable: false }
+    );
+    await expect(
+      c.patchTakenOverEvent('other@example.com', EVENT, {}, '"v1"')
+    ).rejects.toMatchObject({ retryable: false });
+    await expect(
+      c.deleteTakenOverEvent('other@example.com', EVENT, '"v1"')
+    ).rejects.toMatchObject({ retryable: false });
+    await expect(c.getEvent(CAL, '  ')).rejects.toMatchObject({
+      retryable: false
+    });
+    await expect(
+      c.deleteTakenOverEvent(CAL, '', '"v1"')
+    ).rejects.toMatchObject({ retryable: false });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('delete 5xx and transport failure are not retryable', async () => {
+    await expect(
+      client([{ status: 503 }]).client.deleteTakenOverEvent(CAL, EVENT, '"v1"')
+    ).rejects.toMatchObject({ retryable: false });
+    const failing = new GoogleCalendarClient({
+      calendarId: CAL,
+      getAccessToken: () => Promise.resolve('token_synthetic'),
+      fetchImpl: () => Promise.reject(new Error('socket'))
+    });
+    await expect(
+      failing.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
+    ).rejects.toMatchObject({ retryable: false });
+    await expect(failing.getEvent(CAL, EVENT)).rejects.toMatchObject({
+      retryable: true
+    });
   });
 });
 
