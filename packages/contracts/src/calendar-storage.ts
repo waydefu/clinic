@@ -262,7 +262,8 @@ const pilotJobStatus = z.enum([
   'processing',
   'completed',
   'failed',
-  'superseded'
+  'superseded',
+  'dead_letter'
 ]);
 
 // Backoff deliberately treats null/missing as immediately due and other
