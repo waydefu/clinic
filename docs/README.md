@@ -65,6 +65,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Stage 2 identity and cloud change plan (2026-07-28)](architecture/stage-2-identity-and-cloud-change-plan-2026-07-28.md) — plan-only translation of approved D-006/D-010 values into reviewable identity, MFA, session, revocation, delegation-code and isolated-staging slices
 - [第一期交接總規劃（2026-12-02）](plans/2026-12-02-phase1-handover-master-plan.md) — PLAN-ONLY：12/10 交接的窗口、驗收單、文件與交付後維運清單；決策見登記簿 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02`、`PHASE1-DELIVERY-2026-12-02`；不是核准或證據。
 - [正式環境 readiness 清單與審批包（2026-12-08）](plans/2026-12-08-production-readiness-checklist.md) — PLAN-ONLY：GO／HOLD／NO-GO 清單、各項證據與負責人、負責人簽核項；目前整體 NO-GO，不授權部署或真實資料
+- [副本試營運變更計畫（2026-12-08）](plans/2026-12-08-shadow-trial-plan.md) — PLAN-ONLY：診所名下新專案、日曆單向唯讀複製、只開員工工作臺；AI 只讀遮罩工具輸出；待負責人核准與業主確認，不授權真實資料
 - [第一期已知限制與延後清單（2026-12-08）](plans/2026-12-08-phase1-known-limitations.md) — 不交付、NOT_RUN／UNAVAILABLE、正式上線前條件與 12/10 後維運項目的彙整；不是核准或證據
 - [第一階段 RC 交付計畫（2026-11-08）](plans/2026-11-08-phase1-rc-delivery-plan.md) — PLAN-ONLY／進度台帳（交付定義與 RC 條件現況見登記簿 `PHASE1-SCOPE-2026-11-30`），含 CP-10 歸屬、待決期限、時程與 59 包總表；不是核准或證據。
 - [C2～C6 RC 部署申請草稿（2026-11-15）](plans/2026-11-15-c2-c6-rc-deployment-requests.md) — 草稿（歷史）：狀態停在 2026-11-20 盤點；不是核准
