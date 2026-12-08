@@ -290,15 +290,18 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
     // Enrichment reads are best-effort: a rejected read leaves the candidate
     // without a clinic time or name instead of failing the whole list.
     const readAll = async (
-      references: DocumentReference[]
+      references: DocumentReference[],
+      // Read only the fields the review card uses, not the whole document.
+      fieldMask: string[]
     ): Promise<DocumentSnapshot[]> =>
       references.length === 0
         ? []
-        : this.db.getAll(...references).catch(() => []);
+        : this.db.getAll(...references, { fieldMask }).catch(() => []);
     const appointmentDocuments = await readAll(
       linkedAppointmentIds.map((appointmentId) =>
         this.db.collection('appointments').doc(appointmentId)
-      )
+      ),
+      ['status', 'startsAt', 'patientId']
     );
     const linkedAppointments = new Map(
       appointmentDocuments.flatMap((document) => {
@@ -342,7 +345,8 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
     const patientDocuments = await readAll(
       patientIds.map((patientId) =>
         this.db.collection('patients').doc(patientId)
-      )
+      ),
+      ['name', 'archivedAt']
     );
     const activePatientNames = new Map(
       patientDocuments.flatMap((document) => {
