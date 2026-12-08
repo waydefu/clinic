@@ -51,6 +51,7 @@ Read in this order before changing a boundary or enabling a capability.
 Formal answers are recorded by the clinic, not inferred by implementers.
 
 - [Phase 1 decision register](product/phase-1-decision-register.md) — the live status of every decision; the summary table covers D-001～D-016 only, other series are the `##` sections of the same file
+- [Decision register index](product/decision-register-index.md) — generated one-row-per-section finding aid for every series in the register (title, date, first `Status` line); the register text stays the Canon
 - [商務交付政策封板（2026-09-29）](product/2026-09-29-business-delivery-policy-decisions.md) — `BD-POLICY-2026-09-29`：業主對匯出、保存刪除、月用量、驗收尾款、還原演練、終止返還及測試期天數的回答；只適用 C1 合成環境，production 仍需專業審閱與另行授權
 - [商務交付政策對齊外部合約（2026-11-24）](product/2026-11-24-business-delivery-policy-contract-alignment.md) — `BD-POLICY-2026-11-24`：A-10 六項對齊結果；尾款 25,000 元、維護費自正式上線日起算、試用與調整期各 30 天；取代 09-29 版的對應項目
 - [Luna local authorized playbook](product/luna-local-authorized-playbook.md) — 2026-09-12 的筆電 Luna 執行卡；執行者指派以決策登記簿為準。Not production authority
@@ -63,6 +64,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Surgery, follow-up, payment and settlement expansion plan (2026-07-28)](product/2026-07-28-surgery-follow-up-expansion-plan.md) — plan-only normalization of the owner-provided surgery workflow into a separate Expansion S track, including Calendar inbound review, clinical/financial data boundaries and D-014～D-016
 - [Stage 2 identity and cloud change plan (2026-07-28)](architecture/stage-2-identity-and-cloud-change-plan-2026-07-28.md) — plan-only translation of approved D-006/D-010 values into reviewable identity, MFA, session, revocation, delegation-code and isolated-staging slices
 - [第一期交接總規劃（2026-12-02）](plans/2026-12-02-phase1-handover-master-plan.md) — PLAN-ONLY：12/10 交接的窗口、驗收單、文件與交付後維運清單；決策見登記簿 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02`、`PHASE1-DELIVERY-2026-12-02`；不是核准或證據。
+- [正式環境 readiness 清單與審批包（2026-12-08）](plans/2026-12-08-production-readiness-checklist.md) — PLAN-ONLY：GO／HOLD／NO-GO 清單、各項證據與負責人、負責人簽核項；目前整體 NO-GO，不授權部署或真實資料
 - [第一期已知限制與延後清單（2026-12-08）](plans/2026-12-08-phase1-known-limitations.md) — 不交付、NOT_RUN／UNAVAILABLE、正式上線前條件與 12/10 後維運項目的彙整；不是核准或證據
 - [第一階段 RC 交付計畫（2026-11-08）](plans/2026-11-08-phase1-rc-delivery-plan.md) — PLAN-ONLY／進度台帳（交付定義與 RC 條件現況見登記簿 `PHASE1-SCOPE-2026-11-30`），含 CP-10 歸屬、待決期限、時程與 59 包總表；不是核准或證據。
 - [C2～C6 RC 部署申請草稿（2026-11-15）](plans/2026-11-15-c2-c6-rc-deployment-requests.md) — 草稿（歷史）：狀態停在 2026-11-20 盤點；不是核准
@@ -86,7 +88,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [D-series approval packet template](templates/d-series-approval-packet-template.md) — standardised metadata, ceremony checklist, and register update procedure for every D-series approval
 - [Human blocker template](templates/human-blocker-template.md) — exact format for every HUMAN BLOCKER; copy verbatim, do not improvise
 - [Stage F exact-SHA authority packet template](templates/stage-f-exact-sha-authority-packet.md) — post-merge artifact bound to `origin/main`; not a self-invalidating docs commit; owner checkbox stays unchecked
-- [企業級綜合評分標準 v1（2026-11-16）](governance/enterprise-scorecard-standard-v1.md) — 整個專案的 12 面向 100 分差距評分標準：每項外部標準的版本與一手／二手確認程度、DORA 五項指標、等級與證據綁定、上限與 N/A／NOT_RUN 規則、雙軸輸出；第七節列出未解決項目，定稿前不得對其給分
+- [六體系評估標準 v2.0（2026-12-07 凍結）](governance/enterprise-scorecard-standard-v2.md) — 稽核工具：六個獨立體系 119 項（產品與工程、專案治理、生產就緒、設計體驗、公開網站、Agent 自主治理）、逐項三級計分、上線阻擋清單與自主等級、附錄 B 基線；取代 v1
 
 ## 3. Architecture and contracts
 
@@ -237,6 +239,8 @@ Newest first. Each entry is dated evidence, not a plan.
 
 | Date | Review | Result |
 | --- | --- | --- |
+| 2026-12-08 | [隱私告知內容核對](reviews/2026-12-08-privacy-content-check.md) | 公開頁與草稿對程式、登記簿逐項核對（28 項）；不符 7 類、待負責人（D-001 蒐集者名稱與信箱）、待法律；未改公開頁與草稿；CODE-ONLY |
+| 2026-12-08 | [全倉庫維護性清冊](reviews/2026-12-08-maintainability-inventory.md) | 基準 `40f519b1`；最大 20 檔、拆分候選（交付後）、重複邏輯證據、RC-08 基線缺口；僅研究，不改程式碼 |
 | 2026-12-07 | [W12 修補階段交接](reviews/2026-12-07-w12-fix-stage-handoff.md) | #689～#694 合併、CI `verify` 全 success（CI-VERIFIED，未部署）；盲測回歸 2 項已修；次要觀察 F-W12-18～30；未決：網域名稱、F-W12-03、合約簽署、12/9 窗口補測 |
 | 2026-12-06 | [C1 窗口讀回（12/6 凌晨，窗口 1＋2 合併）](reviews/2026-12-06-c1-window-readback.md) | 凍結 b81f4544；部署、29 筆舊候選清理、實測、收尾完成；12/1 日曆同步 P1 回歸 PASS；新發現 F-W12-01～17（兩項 P1）；F-1201-06、14 仍 FAIL；F-1201-07、B-4 NOT_RUN |
 | 2026-12-01 | [C1 窗口讀回（12/1 晚）](reviews/2026-12-01-c1-window-readback.md) | 凍結 8601f12b；首次建置因建置機 umask 失敗、改 git archive 重建後部署；預約頁與工作臺主流程大致 PASS，日曆雙向不通過（改期 outbox id 超長 dead_letter、刪除不偵測、標題格式不一致）；C-03 介面送不出；18 項發現；已收尾（維護 true、stage1、靜態 Hosting、排程 PAUSED） |
@@ -398,5 +402,6 @@ Newest first. Each entry is dated evidence, not a plan.
 
 Kept for history. Do not use as a basis for work.
 
+- [企業級綜合評分標準 v1（2026-11-16）](governance/enterprise-scorecard-standard-v1.md) — 已由 v2.0 取代（`SCORECARD-STANDARD-V2-2026-12-07`），只供歷史對照
 - [Open product decisions](product/open-decisions.md) — superseded for active tracking by the [decision register](product/phase-1-decision-register.md)
 - [Zero-cost proposal](archive/clinic-zerocost-proposal.md) — the Firebase Spark / Vercel Hobby / Apps Script proposal, superseded by the enterprise project plan. Kept verbatim for history; its data handling does not meet the current privacy baseline.
