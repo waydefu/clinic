@@ -26,3 +26,32 @@ describe('patient env boundary default (P9)', () => {
     );
   });
 });
+
+describe('static storage notices are neutral (P9 review)', () => {
+  const OLD = [
+    '輸入的資料只會留在您這台裝置的瀏覽器',
+    '測試資料只存本機瀏覽器',
+    '填寫的資料只會保存在我這台裝置的瀏覽器'
+  ];
+
+  it('patient.html statics carry no storage-location claim', () => {
+    for (const sentence of OLD) expect(html).not.toContain(sentence);
+    expect(html).toContain('目前為測試版本，請勿輸入真實個人資料。');
+  });
+
+  it('local and online-preview modes set the local-only sentences', () => {
+    expect(script).toContain(
+      "warning: '合成測試預覽｜勿填真實患者或健康資料；測試資料只存本機瀏覽器。'"
+    );
+    expect(script).toContain(
+      "confirmation: '我了解此頁為測試版本，填寫的資料只會保存在我這台裝置的瀏覽器。'"
+    );
+    // Called in both non-API branches (online preview and local).
+    expect(script.match(/\n {2}applyLocalStorageNotices\(\);/g)).toHaveLength(
+      2
+    );
+    expect(script).toMatch(
+      /function applyLocalStorageNotices\(\) \{[^}]*patient-preview-warning[^}]*synthetic-confirmation-text/
+    );
+  });
+});
