@@ -93,15 +93,15 @@ const ASK = [
     'This discards every uncommitted change in the tree, not only yours.'
   ],
   [
-    /^git\s+stash\b/i,
+    /^git\s+stash\b(?!\s+(?:list|show)\b)/i,
     'Stashing hides changes that may belong to the user or another agent, and they are easy to lose track of.'
   ],
   [
-    /^git\s+branch\s+-[dD]\b/i,
+    /^git\s+branch\b.*\s(?:-D|-\w*f\w*|--force)\b/,
     'Deleting a branch can remove another agent unmerged work.'
   ],
   [
-    /^git\s+worktree\s+(?:remove|prune)\b/i,
+    /^git\s+worktree\s+remove\b(?!\s+\/tmp\/claude-0\/(?!\S*\.\.)[\w.\/-]+\s*$)/i,
     'A worktree under .claude/worktrees/ is probably another session active checkout.'
   ],
   [
