@@ -61,7 +61,9 @@ describe('shapeOf', () => {
   });
 
   it('never emits single Han characters from names, even next to keywords', () => {
-    expect(shapeOf('測試甲止鼾')).toBe('H3 「止鼾」');
+    expect(shapeOf('測試甲止鼾')).toBe('H5+');
+    expect(shapeOf('林保留 0900000001')).toBe('H3 _ D10');
+    expect(shapeOf('\u{20000}\u{20001}')).toBe('H2');
     expect(shapeOf('⚠ 12:00-13:00 保留時段(午休)')).toBe(
       '⚠ _ D2 : D2 - D2 : D2 _ 「保留」 「時段」 ( H2 )'
     );
@@ -97,20 +99,38 @@ describe('summarizeEvents', () => {
 
   it('counts times in Taipei and separates all-day events', () => {
     expect(report.allDay).toBe(1);
-    expect(report.durationMinutes).toEqual({ 30: 3, 60: 1 });
-    expect(report.startMinute).toEqual({ '00': 2, 15: 1, 30: 1 });
+    expect(report.durationMinutes).toEqual({ 30: 3, other: 1 });
+    expect(report.startMinute).toEqual({ '00': 2, other: 2 });
     expect(report.weekday).toEqual({ Thu: 2, Wed: 2 });
     expect(report.perDay).toEqual({ days: 2, max: 2, median: 2 });
     expect(report.description).toMatchObject({ events: 1, withPhone: 1 });
     expect(report.withLocation).toBe(1);
   });
+
+  it('folds small cells in every distribution and allowlists enum values', () => {
+    const odd = summarizeEvents(
+      [
+        ...EVENTS,
+        timed('x', '2030-01-04T09:00:00+08:00', 30, {
+          status: '測試甲0900000001',
+          colorId: '地點丁'
+        })
+      ],
+      { minCount: 2 }
+    );
+    const oddText = JSON.stringify(odd);
+    for (const secret of SECRET_TEXTS) expect(oddText).not.toContain(secret);
+    expect(odd.status).toEqual({ confirmed: 5, other: 1 });
+    expect(odd.colorIds).toEqual({ default: 5, other: 1 });
+    expect(odd.startHour).toEqual({ 14: 2, other: 3 });
+  });
 });
 
 describe('readRange', () => {
   it('converts Taipei dates and includes the end date', () => {
-    expect(readRange('2030-01-01', '2030-01-01')).toEqual({
+    expect(readRange('2030-01-01', '2030-01-28')).toEqual({
       timeMin: '2029-12-31T16:00:00.000Z',
-      timeMax: '2030-01-01T16:00:00.000Z'
+      timeMax: '2030-01-28T16:00:00.000Z'
     });
   });
 
@@ -119,6 +139,9 @@ describe('readRange', () => {
     expect(() => readRange('2030-01-02', '2030-01-01')).toThrow('BAD_RANGE');
     expect(() => readRange('2030-01-01', '2031-03-01')).toThrow(
       'RANGE_TOO_LONG'
+    );
+    expect(() => readRange('2030-01-01', '2030-01-01')).toThrow(
+      'RANGE_TOO_SHORT'
     );
   });
 });
@@ -132,9 +155,10 @@ describe('fetchEvents and run', () => {
 
   it('follows pages, asks only for the needed fields and sends the token as a header', async () => {
     const calls = [];
+    const many = Array.from({ length: 4 }, () => EVENTS).flat();
     const pages = [
-      { items: EVENTS.slice(0, 2), nextPageToken: 'p2' },
-      { items: EVENTS.slice(2) }
+      { items: many.slice(0, 8), nextPageToken: 'p2' },
+      { items: many.slice(8) }
     ];
     const fetchImpl = async (url, init) => {
       calls.push({ url, init });
@@ -145,7 +169,7 @@ describe('fetchEvents and run', () => {
       };
     };
     const report = await run({ argv, env, fetchImpl });
-    expect(report.events).toBe(5);
+    expect(report.events).toBe(20);
     expect(report.truncated).toBe(false);
     expect(calls).toHaveLength(2);
     expect(calls[1].url).toContain('pageToken=p2');
@@ -179,8 +203,19 @@ describe('fetchEvents and run', () => {
       run({ argv: ['dump'], env, fetchImpl: async () => ({}) })
     ).rejects.toThrow('UNKNOWN_COMMAND');
     await expect(
-      run({ argv: [...argv, '--min-count', '1'], env })
+      run({ argv: [...argv, '--min-count', '4'], env })
     ).rejects.toThrow('BAD_MIN_COUNT');
+  });
+
+  it('refuses to summarise too few events', async () => {
+    const fetchImpl = async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ items: EVENTS })
+    });
+    await expect(run({ argv, env, fetchImpl })).rejects.toThrow(
+      'TOO_FEW_EVENTS'
+    );
   });
 
   it('marks the result truncated after the page cap', async () => {
@@ -192,7 +227,7 @@ describe('fetchEvents and run', () => {
     const result = await fetchEvents({
       calendarId: 'x',
       token: 't',
-      range: readRange('2030-01-01', '2030-01-02'),
+      range: readRange('2030-01-01', '2030-01-31'),
       fetchImpl
     });
     expect(result.truncated).toBe(true);

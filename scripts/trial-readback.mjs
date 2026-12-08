@@ -2,6 +2,7 @@
 // 在資料所在處執行（負責人終端機），只輸出第 1 級統計：筆數、分布與「格式樣式」。
 // 樣式把文字換成字元類別（H3＝三個中文字、D10＝十位數字），只保留白名單內的固定詞，
 // 所以姓名、電話、生日、說明原文都不會出現在輸出。錯誤只輸出原因代碼，不帶任何內容。
+import { realpathSync } from 'node:fs';
 import { pathToFileURL } from 'node:url';
 
 import { extractCalendarContact } from '../apps/web/public/vendor/domain/calendar-sync.js';
@@ -9,11 +10,16 @@ import { extractCalendarContact } from '../apps/web/public/vendor/domain/calenda
 const API_BASE = 'https://www.googleapis.com/calendar/v3';
 const TIME_ZONE = 'Asia/Taipei';
 const MAX_RANGE_DAYS = 400;
+// 期間太短或筆數太少時，分布等於單筆紀錄，拒絕輸出。
+const MIN_RANGE_DAYS = 28;
+export const MIN_EVENTS = 20;
 const MAX_PAGES = 50;
-export const DEFAULT_MIN_COUNT = 3;
+export const DEFAULT_MIN_COUNT = 5;
+const STATUSES = new Set(['confirmed', 'tentative', 'cancelled']);
 const MAX_SHAPE_TOKENS = 30;
 
 // 只收兩字以上的服務與行政用語；單字會洩漏姓名用字，不收。
+// 樣式只在整段中文全由這些詞組成時才顯示用語，避免和姓名相鄰時帶出姓名用字。
 export const KEYWORDS = Object.freeze(
   [
     '初診',
@@ -58,23 +64,15 @@ export class SafeError extends Error {
 
 function hanRunTokens(run) {
   const tokens = [];
-  let plain = 0;
-  const flush = () => {
-    if (plain > 0) tokens.push(plain > 4 ? 'H5+' : `H${plain}`);
-    plain = 0;
-  };
   for (let index = 0; index < run.length;) {
     const keyword = KEYWORDS.find((word) => run.startsWith(word, index));
     if (keyword === undefined) {
-      plain += 1;
-      index += 1;
-    } else {
-      flush();
-      tokens.push(`「${keyword}」`);
-      index += keyword.length;
+      const length = Array.from(run).length;
+      return [length > 4 ? 'H5+' : `H${length}`];
     }
+    tokens.push(`「${keyword}」`);
+    index += keyword.length;
   }
-  flush();
   return tokens;
 }
 
@@ -146,8 +144,19 @@ function thresholded(map, minCount) {
   return { shown, other: { kinds: otherKinds, count: otherCount } };
 }
 
-const plainCounts = (map) =>
-  Object.fromEntries([...map].sort((a, b) => String(a[0]).localeCompare(b[0])));
+// 每個分布都一樣：少於 minCount 筆的格子合併成 other。
+function folded(map, minCount) {
+  const result = {};
+  let other = 0;
+  for (const [key, count] of [...map].sort((a, b) =>
+    String(a[0]).localeCompare(b[0])
+  )) {
+    if (count >= minCount) result[key] = count;
+    else other += count;
+  }
+  if (other > 0) result.other = (result.other ?? 0) + other;
+  return result;
+}
 
 function minuteBucket(minute) {
   return ['00', '15', '30', '45'].includes(minute) ? minute : 'other';
@@ -186,7 +195,7 @@ export function summarizeEvents(events, { minCount = DEFAULT_MIN_COUNT } = {}) {
   let timeUnreadable = 0;
 
   for (const event of events) {
-    bump(status, typeof event.status === 'string' ? event.status : 'unknown');
+    bump(status, STATUSES.has(event.status) ? event.status : 'other');
     if (typeof event.recurringEventId === 'string') recurring += 1;
     if (typeof event.location === 'string' && event.location.trim() !== '')
       withLocation += 1;
@@ -194,7 +203,14 @@ export function summarizeEvents(events, { minCount = DEFAULT_MIN_COUNT } = {}) {
       ? event.attendees.length
       : 0;
     bump(attendees, attendeeCount >= 3 ? '3+' : String(attendeeCount));
-    bump(colors, typeof event.colorId === 'string' ? event.colorId : 'default');
+    bump(
+      colors,
+      event.colorId === undefined
+        ? 'default'
+        : /^\d{1,2}$/u.test(String(event.colorId))
+          ? String(event.colorId)
+          : 'other'
+    );
 
     const title = typeof event.summary === 'string' ? event.summary : '';
     bump(titleShapes, title === '' ? '（空白）' : shapeOf(title));
@@ -237,29 +253,29 @@ export function summarizeEvents(events, { minCount = DEFAULT_MIN_COUNT } = {}) {
   return {
     level: 1,
     events: events.length,
-    status: plainCounts(status),
+    status: folded(status, minCount),
     allDay,
     recurringInstances: recurring,
     timeUnreadable,
     title: {
       shapes: thresholded(titleShapes, minCount),
-      segmentsBySlash: plainCounts(titleSegments),
-      phoneAndBirthday: plainCounts(contact),
-      keywords: plainCounts(keywordHits)
+      segmentsBySlash: folded(titleSegments, minCount),
+      phoneAndBirthday: folded(contact, minCount),
+      keywords: folded(keywordHits, minCount)
     },
     description: {
       events: withDescription,
       withPhone: phoneInDescription,
-      lines: plainCounts(descriptionLines),
+      lines: folded(descriptionLines, minCount),
       lineShapes: thresholded(descriptionLineShapes, minCount)
     },
     withLocation,
-    attendees: plainCounts(attendees),
-    colorIds: plainCounts(colors),
-    durationMinutes: plainCounts(durations),
-    startMinute: plainCounts(startMinute),
-    startHour: plainCounts(startHour),
-    weekday: plainCounts(weekday),
+    attendees: folded(attendees, minCount),
+    colorIds: folded(colors, minCount),
+    durationMinutes: folded(durations, minCount),
+    startMinute: folded(startMinute, minCount),
+    startHour: folded(startHour, minCount),
+    weekday: folded(weekday, minCount),
     perDay: {
       days: dayCounts.length,
       max: dayCounts.at(-1) ?? 0,
@@ -291,8 +307,9 @@ export function readRange(from, to) {
   const end = Date.parse(`${to}T00:00:00+08:00`) + 86_400_000;
   if (!Number.isFinite(start) || !Number.isFinite(end) || end <= start)
     throw new SafeError('BAD_RANGE');
-  if ((end - start) / 86_400_000 > MAX_RANGE_DAYS)
-    throw new SafeError('RANGE_TOO_LONG');
+  const days = (end - start) / 86_400_000;
+  if (days > MAX_RANGE_DAYS) throw new SafeError('RANGE_TOO_LONG');
+  if (days < MIN_RANGE_DAYS) throw new SafeError('RANGE_TOO_SHORT');
   return {
     timeMin: new Date(start).toISOString(),
     timeMax: new Date(end).toISOString()
@@ -360,7 +377,7 @@ export async function run({ argv, env, fetchImpl = fetch }) {
     args['min-count'] === undefined
       ? DEFAULT_MIN_COUNT
       : Number(args['min-count']);
-  if (!Number.isSafeInteger(minCount) || minCount < 2 || minCount > 100)
+  if (!Number.isSafeInteger(minCount) || minCount < 5 || minCount > 100)
     throw new SafeError('BAD_MIN_COUNT');
   const range = readRange(args.from, args.to);
   const { events, truncated } = await fetchEvents({
@@ -369,6 +386,7 @@ export async function run({ argv, env, fetchImpl = fetch }) {
     range,
     fetchImpl
   });
+  if (events.length < MIN_EVENTS) throw new SafeError('TOO_FEW_EVENTS');
   return {
     ...summarizeEvents(events, { minCount }),
     range: { from: args.from, to: args.to },
@@ -381,7 +399,17 @@ export function safeErrorOutput(error) {
   return { error: error instanceof SafeError ? error.code : 'INTERNAL' };
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1] ?? '').href) {
+function invokedDirectly() {
+  try {
+    return (
+      import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href
+    );
+  } catch {
+    return false;
+  }
+}
+
+if (invokedDirectly()) {
   const fail = (error) => {
     process.stdout.write(`${JSON.stringify(safeErrorOutput(error))}\n`);
     process.exit(1);

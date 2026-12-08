@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| TRIAL-CALENDAR-SHAPE-2026-12-08：診所日曆格式統計（第 1 級，AI 只看統計輸出） | 2026-12-08 | proposed（待負責人核准） |
 | SCHEDULE-EARLIEST-2026-12-08：計畫上的日期是最晚期限，可以提前做 | 2026-12-08 | approved |
 | E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08：WebKit 首次導覽逾時、重試通過時不擋 CI | 2026-12-08 | approved |
 | WEB-BUILD-PROFILE-2026-12-08：網頁建置加 `WEB_BUILD_PROFILE`，production 產物不得含合成模式 | 2026-12-08 | approved |
