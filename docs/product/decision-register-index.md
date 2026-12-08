@@ -7,6 +7,7 @@
 | 段落 | 日期 | Status |
 | --- | --- | --- |
 | E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08：WebKit 首次導覽逾時、重試通過時不擋 CI | 2026-12-08 | approved |
+| WEB-BUILD-PROFILE-2026-12-08：網頁建置加 `WEB_BUILD_PROFILE`，production 產物不得含合成模式 | 2026-12-08 | approved |
 | SCORECARD-STANDARD-V2-2026-12-07：六體系評估標準 v2.0 取代 v1 | 2026-12-07 | approved（負責人 2026-12-08 審閱 #714 後核准合併，含附錄 B 三個基線值） |
 | PERF-W12-POLISH-BUDGET-2026-12-07：W12 外觀修補後重評 /patient.html 與 /index.html 的 stylesheet／total | 2026-12-07 | approved |
 | PHASE1-AUDIT-GOVERNANCE-2026-12-07：全面稽核後的負責人決定（自行合併、GitHub 身分、交付範圍） | 2026-12-07 | approved |

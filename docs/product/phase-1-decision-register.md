@@ -11,6 +11,15 @@
 - **期限**：2026-12-31 前依存取紀錄判斷是否找到可修的根因；找到就修並撤銷本條，找不到則重新審視（延長要另立條目）。
 - Status: approved
 
+## WEB-BUILD-PROFILE-2026-12-08：網頁建置加 `WEB_BUILD_PROFILE`，production 產物不得含合成模式
+
+決策人：負責人 2026-12-08 於對話中指示依工程建議推進（「不用確認、回報繼續做」）。
+
+- `WEB_BUILD_PROFILE`：未設為 `synthetic`（既有行為，Hosting predeploy 不變）；`production` 時產物含合成模式、示範帳號或本機合成登入就拒絕建置，什麼都不寫出（既有 `dist` 也會移除）。
+- production 主機清單在 D-011 定案前維持空白，程式與測試不寫任何正式網域。
+- 依據：D-006、IP-001／IP-001-SCOPE、Safety Floor 8；本條不授權部署、Hosting 變更或真實資料。
+- Status: approved
+
 ## SCORECARD-STANDARD-V2-2026-12-07：六體系評估標準 v2.0 取代 v1
 
 決策人：負責人（2026-12-07 對凍結審閱的 10 項裁決回覆「那就都不改全照建議」）。未另提供 approval ID，不另造。本條只決定評分標準的版本，不授權部署、雲端變更或真實資料；標準位階低於 `AGENTS.md` 安全底線與本登記簿。
