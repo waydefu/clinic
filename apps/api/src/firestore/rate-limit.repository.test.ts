@@ -216,15 +216,10 @@ describe('durable full-key quota and conservative legacy cutover', () => {
     const { store, rows } = database();
     const key = 'opaque:skew';
     // B captured T+3 and committed first; A captured T and commits second.
-    await expect(store.consume(key, policy, NOW + 3)).resolves.toEqual({
-      allowed: true
-    });
-    await expect(store.check(key, policy, NOW)).resolves.toEqual({
-      allowed: true
-    });
-    await expect(store.consume(key, policy, NOW)).resolves.toEqual({
-      allowed: true
-    });
+    const opened = { allowed: true, windowStartMs: NOW + 3 };
+    await expect(store.consume(key, policy, NOW + 3)).resolves.toEqual(opened);
+    await expect(store.check(key, policy, NOW)).resolves.toEqual(opened);
+    await expect(store.consume(key, policy, NOW)).resolves.toEqual(opened);
     expect(rows.get(hashed(key))).toMatchObject({
       count: 2,
       windowStartMs: NOW + 3
@@ -244,6 +239,32 @@ describe('durable full-key quota and conservative legacy cutover', () => {
         NOW
       )
     ).toThrow(ServiceUnavailableError);
+  });
+
+  it('releases one slot in its own window inside a transaction and never writes a legacy row', async () => {
+    const phone = RATE_LIMIT_POLICIES.lookup_identity_failure;
+    const { store, rows } = database();
+    const key = 'opaque:release';
+    for (let n = 0; n < phone.limit; n++) await store.consume(key, phone, NOW);
+    expect((await store.consume(key, phone, NOW)).allowed).toBe(false);
+    await store.release(key, phone, NOW + 1, NOW);
+    expect(rows.get(hashed(key))).toMatchObject({
+      count: phone.limit - 1,
+      windowStartMs: NOW,
+      lockedUntilMs: null
+    });
+    expect(
+      (rows.get(hashed(key))?.['purgeAt'] as Timestamp).toMillis()
+    ).toBeGreaterThanOrEqual(NOW + phone.windowMs);
+    await store.release(key, phone, NOW + 1, NOW - 1);
+    expect(rows.get(hashed(key))?.['count']).toBe(phone.limit - 1);
+
+    const legacyKey = 'opaque:release-legacy';
+    const old = { count: 2, windowStartMs: NOW, lockedUntilMs: null };
+    rows.set(legacy(legacyKey), old);
+    await store.release(legacyKey, phone, NOW, NOW);
+    expect(rows.get(legacy(legacyKey))).toEqual(old);
+    expect(rows.has(hashed(legacyKey))).toBe(false);
   });
 
   it('serializes competing consumers without exceeding quota and survives restart', async () => {
@@ -335,7 +356,8 @@ describe('rate limiter documents carry a typed purgeAt (B-04)', () => {
     rows.delete(hashed(keys[0]));
     for (const key of keys) {
       await expect(store.consume(key, policy, expiry)).resolves.toEqual({
-        allowed: true
+        allowed: true,
+        windowStartMs: expiry
       });
       expect(rows.get(hashed(key))).toMatchObject({
         count: 1,

@@ -8,6 +8,10 @@ import {
   type NestFastifyApplication
 } from '@nestjs/platform-fastify';
 import { OPERATIONAL_ROLES } from '@beauessence/domain';
+import {
+  NOOP_STRUCTURED_LOGGER,
+  STRUCTURED_LOGGER
+} from '../../platform/runtime/structured-logger.js';
 import { ReturnLookupController } from '../../internal-test-booking/return-lookup.controller.js';
 
 import {
@@ -206,6 +210,7 @@ Object.assign(service, {
   ],
   providers: [
     { provide: APP_FILTER, useClass: ApiExceptionFilter },
+    { provide: STRUCTURED_LOGGER, useValue: NOOP_STRUCTURED_LOGGER },
     { provide: APPOINTMENT_APPLICATION, useValue: service },
     { provide: SCHEDULE_APPLICATION, useValue: service },
     { provide: APPOINTMENT_AUTHORIZATION, useValue: {} },

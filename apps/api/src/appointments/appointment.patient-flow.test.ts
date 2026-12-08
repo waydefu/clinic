@@ -45,7 +45,18 @@ import {
   WP_B2_RATE_LIMITER,
   WpB2RateLimiter
 } from '../platform/runtime/wp-b2-rate-limiter.js';
-import { InMemoryPatientDirectory } from '../patients/patient-directory.js';
+import {
+  InMemoryPatientDirectory,
+  opaqueLookupIdentity,
+  opaqueLookupPhoneIdentity
+} from '../patients/patient-directory.js';
+import {
+  NOOP_STRUCTURED_LOGGER,
+  STRUCTURED_LOGGER,
+  type StructuredLogger
+} from '../platform/runtime/structured-logger.js';
+import type { StructuredLog } from '@beauessence/domain';
+import { RateLimitedError } from '../platform/errors/api-error.js';
 import { DomainError } from '@beauessence/domain';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
@@ -139,6 +150,7 @@ describe('accountless booking and return lookup HTTP', () => {
     patients?: InMemoryPatientDirectory;
     limiter?: WpB2RateLimiter;
     authenticator?: AppointmentAuthenticator;
+    logger?: StructuredLogger;
   }): Promise<{
     harness: NestFastifyApplication;
     patients: InMemoryPatientDirectory;
@@ -261,6 +273,10 @@ describe('accountless booking and return lookup HTTP', () => {
         { provide: APP_FILTER, useClass: ApiExceptionFilter },
         { provide: DENIED_AUTHORIZATION_AUDIT, useValue: denials },
         { provide: WP_B2_RATE_LIMITER, useValue: limiter },
+        {
+          provide: STRUCTURED_LOGGER,
+          useValue: options?.logger ?? NOOP_STRUCTURED_LOGGER
+        },
         {
           provide: APPOINTMENT_AUTHENTICATOR,
           useValue: options?.authenticator ?? authenticator
@@ -545,7 +561,7 @@ describe('accountless booking and return lookup HTTP', () => {
     const limiter = new WpB2RateLimiter(store, { now: () => 1_000 });
     const { harness, patients } = await start({ limiter });
     const directoryLookup = vi.spyOn(patients, 'lookupReturn');
-    for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD; i += 1) {
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
       const miss = await harness.inject({
         method: 'POST',
         url: '/v1/return-lookup',
@@ -566,22 +582,180 @@ describe('accountless booking and return lookup HTTP', () => {
       expect.stringMatching(/^\d+$/)
     );
     expect(shared.size).toBeGreaterThan(0);
-    const persisted = [...shared.values()].find(
-      (record) => record.lockedUntilMs !== null
+    // WP-B2B: the phone-only count is durable and ignores the source IP.
+    const restarted = new WpB2RateLimiter(
+      new InMemoryDurableRateLimitStore(shared),
+      { now: () => 1_000 }
     );
-    expect(persisted?.lockedUntilMs).toBeGreaterThan(1_000);
-    const lockedEntry = [...shared.entries()].find(
-      ([, record]) => record.lockedUntilMs !== null
-    );
-    expect(lockedEntry).toBeDefined();
-    const restarted = new InMemoryDurableRateLimitStore(shared);
     await expect(
-      restarted.consume(
-        lockedEntry?.[0] ?? '',
-        RATE_LIMIT_POLICIES.lookup_or_auth_failure,
-        1_000
+      restarted.assertLookupAllowed(
+        opaqueLookupIdentity('0912000001', '--02-29'),
+        '203.0.113.9',
+        opaqueLookupPhoneIdentity('0912000001')
       )
-    ).resolves.toMatchObject({ allowed: false });
+    ).rejects.toBeInstanceOf(RateLimitedError);
+  });
+
+  it('reserves the phone slot before the directory lookup so concurrent lookups for one phone stop at the limit', async () => {
+    const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
+      now: () => 1_000
+    });
+    const { harness, patients } = await start({ limiter });
+    const created = await harness.inject({
+      method: 'POST',
+      url: '/v1/bookings',
+      payload: {
+        idempotencyKey: 'synthetic-concurrent-lookup',
+        slotId: 'slot_001',
+        serviceId: 'service_consult',
+        bookingKind: 'initial',
+        intake: INTAKE
+      }
+    });
+    expect(created.statusCode).toBe(201);
+    const patientId = patients.appointments[0]?.patientId as string;
+    patients.followUp.set(patientId, { required: true });
+    const original = patients.lookupReturn.bind(patients);
+    const directory = vi
+      .spyOn(patients, 'lookupReturn')
+      .mockImplementation(async (...args) => {
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        return original(...args);
+      });
+    const lookup = (birthDate: string) =>
+      harness.inject({
+        method: 'POST',
+        url: '/v1/return-lookup',
+        payload: { phone: INTAKE.phone, birthDate }
+      });
+    const responses = await Promise.all([
+      ...Array.from({ length: 10 }, (_, i) =>
+        lookup(`--02-${String(i + 1).padStart(2, '0')}`)
+      ),
+      lookup(INTAKE.birthDate)
+    ]);
+    const codes = responses.map((response) => response.statusCode);
+    expect(directory.mock.calls.length).toBeLessThanOrEqual(
+      LOOKUP_IDENTITY_LIMIT
+    );
+    expect(codes.filter((code) => code === 404)).toHaveLength(
+      LOOKUP_IDENTITY_LIMIT
+    );
+    expect(codes.filter((code) => code === 429)).toHaveLength(
+      codes.length - LOOKUP_IDENTITY_LIMIT
+    );
+    expect(codes.at(-1)).toBe(429);
+  });
+
+  it('releases the phone slot after a successful lookup so successes never count', async () => {
+    const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
+      now: () => 1_000
+    });
+    const { harness, patients } = await start({ limiter });
+    const created = await harness.inject({
+      method: 'POST',
+      url: '/v1/bookings',
+      payload: {
+        idempotencyKey: 'synthetic-repeat-lookup',
+        slotId: 'slot_001',
+        serviceId: 'service_consult',
+        bookingKind: 'initial',
+        intake: INTAKE
+      }
+    });
+    expect(created.statusCode).toBe(201);
+    const patientId = patients.appointments[0]?.patientId as string;
+    patients.followUp.set(patientId, { required: true });
+    const lookup = (birthDate: string) =>
+      harness.inject({
+        method: 'POST',
+        url: '/v1/return-lookup',
+        payload: { phone: INTAKE.phone, birthDate }
+      });
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT + 2; i += 1) {
+      expect((await lookup(INTAKE.birthDate)).statusCode).toBe(201);
+    }
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
+      expect((await lookup('--02-01')).statusCode).toBe(404);
+    }
+    const directory = vi.spyOn(patients, 'lookupReturn');
+    expect((await lookup(INTAKE.birthDate)).statusCode).toBe(429);
+    expect(directory).not.toHaveBeenCalled();
+  });
+
+  it('emits one low-cardinality return_lookup event per outcome with no private data', async () => {
+    const all: StructuredLog[] = [];
+    const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
+      now: () => 1_000
+    });
+    const { harness, patients } = await start({
+      limiter,
+      logger: { emit: (entry) => void all.push(entry) }
+    });
+    const lookup = (payload: object) =>
+      harness.inject({ method: 'POST', url: '/v1/return-lookup', payload });
+    const created = await harness.inject({
+      method: 'POST',
+      url: '/v1/bookings',
+      payload: {
+        idempotencyKey: 'synthetic-lookup-event',
+        slotId: 'slot_001',
+        serviceId: 'service_consult',
+        bookingKind: 'initial',
+        intake: INTAKE
+      }
+    });
+    expect(created.statusCode).toBe(201);
+    const patientId = patients.appointments[0]?.patientId as string;
+    patients.followUp.set(patientId, { required: true });
+
+    const hit = await lookup({ phone: INTAKE.phone, birthDate: '--01-15' });
+    expect(hit.statusCode).toBe(201);
+    const miss = await lookup({ phone: '0912000002', birthDate: '--01-15' });
+    expect(miss.statusCode).toBe(404);
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
+      await lookup({ phone: '0912000002', birthDate: '--01-15' });
+    }
+    const locked = await lookup({ phone: '0912000002', birthDate: '--01-15' });
+    expect(locked.statusCode).toBe(429);
+
+    // The exception filter shares this logger; isolate the lookup events.
+    const events = all.filter((e) => e.operation === 'return_lookup');
+    expect(events).toHaveLength(LOOKUP_IDENTITY_LIMIT + 3);
+    expect(events[0]).toMatchObject({ result: 'ok', errorCode: null });
+    expect(events[1]).toMatchObject({
+      result: 'error',
+      errorCode: 'APPOINTMENT_NOT_FOUND'
+    });
+    expect(events.at(-1)).toMatchObject({
+      result: 'rate_limited',
+      errorCode: 'RATE_LIMITED'
+    });
+    const serialized = JSON.stringify(events);
+    expect(serialized).not.toMatch(/091200000[12]|01-15|opaque_|203\.0\.113/);
+    for (const session of patients.sessions.keys()) {
+      expect(serialized).not.toContain(session);
+    }
+    expect(serialized).not.toContain(patientId);
+  });
+
+  it('rejects an invalid lookup request with 400 and emits no return_lookup event', async () => {
+    const all: StructuredLog[] = [];
+    const { harness, patients } = await start({
+      logger: { emit: (entry) => void all.push(entry) }
+    });
+    const directory = vi.spyOn(patients, 'lookupReturn');
+    const response = await harness.inject({
+      method: 'POST',
+      url: '/v1/return-lookup',
+      payload: { phone: 'abc' }
+    });
+    expect(response.statusCode).toBe(400);
+    expect(JSON.parse(response.body)).toMatchObject({
+      error: { code: 'VALIDATION_FAILED' }
+    });
+    expect(directory).not.toHaveBeenCalled();
+    expect(all.filter((e) => e.operation === 'return_lookup')).toEqual([]);
   });
 
   it('rejects bad and mixed credentials before accountless directory lookup and checks auth lock before validation', async () => {

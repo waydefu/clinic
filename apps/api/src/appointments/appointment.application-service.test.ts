@@ -1434,7 +1434,10 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
         { phone: '0912000001', birthDate: '--01-15' },
         '198.51.100.10',
         {
-          assertLookupAllowed: () => Promise.resolve(),
+          assertLookupAllowed: (id, ip, phoneId) => {
+            failures.push(`${id}:${ip}:${phoneId}`);
+            return Promise.resolve(() => Promise.resolve());
+          },
           assertLookupFailure: (id, ip) => {
             failures.push(`${id}:${ip}`);
             return Promise.resolve();
@@ -1442,8 +1445,37 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
         }
       )
     ).rejects.toMatchObject({ code: 'APPOINTMENT_NOT_FOUND' });
-    expect(failures).toHaveLength(1);
-    expect(failures[0]).not.toMatch(/0912|01-15/);
+    expect(failures).toHaveLength(2);
+    expect(failures.join()).not.toMatch(/0912|01-15/);
+  });
+
+  it('releases the phone slot only after a found lookup and ignores a release error', async () => {
+    const patients = new InMemoryPatientDirectory();
+    let n = 0;
+    const { service } = createBoundService(patients, () => `opaque_${++n}`);
+    await service.create({ ...COMMAND, intake: SYNTHETIC_INTAKE }, anonymous);
+    const patientId = [...patients.patients.keys()][0] ?? '';
+    patients.followUp.set(patientId, { required: true });
+    const release = vi.fn(() => Promise.reject(new Error('store unavailable')));
+    const limiter = {
+      assertLookupAllowed: () => Promise.resolve(release),
+      assertLookupFailure: () => Promise.resolve()
+    };
+    const command = { phone: '0912000001', birthDate: '--01-15' };
+
+    await expect(
+      service.lookupReturn(command, '198.51.100.10', limiter)
+    ).resolves.toMatchObject({ outcome: 'schedule' });
+    expect(release).toHaveBeenCalledOnce();
+
+    release.mockClear();
+    vi.spyOn(patients, 'lookupReturn').mockRejectedValueOnce(
+      new Error('directory unavailable')
+    );
+    await expect(
+      service.lookupReturn(command, '198.51.100.10', limiter)
+    ).rejects.toThrow('directory unavailable');
+    expect(release).not.toHaveBeenCalled();
   });
 
   it('returns schedule when follow-up is required and unscheduled', async () => {
