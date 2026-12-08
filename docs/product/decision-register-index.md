@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| SCHEDULE-EARLIEST-2026-12-08：計畫上的日期是最晚期限，可以提前做 | 2026-12-08 | approved |
 | E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08：WebKit 首次導覽逾時、重試通過時不擋 CI | 2026-12-08 | approved |
 | WEB-BUILD-PROFILE-2026-12-08：網頁建置加 `WEB_BUILD_PROFILE`，production 產物不得含合成模式 | 2026-12-08 | approved |
 | SCORECARD-STANDARD-V2-2026-12-07：六體系評估標準 v2.0 取代 v1 | 2026-12-07 | approved（負責人 2026-12-08 審閱 #714 後核准合併，含附錄 B 三個基線值） |
