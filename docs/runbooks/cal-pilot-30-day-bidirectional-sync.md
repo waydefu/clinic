@@ -189,11 +189,13 @@ Scheduler paused 與雙開關關閉。
 ### 失敗重試與死信
 
 `calendar_pilot_outbox` 工作失敗時依 `decideCalendarPilotJobRetry`（H1-2，#747）處理：
-可證明沒有送到 Google 的失敗回 `pending` 並以 30–3600 秒退避重試，最多 6 次，之後或遇不可重試
-錯誤轉 `dead_letter`；寫入結果不明者標 `failed`＋`needs_reconcile`，永不重試、交給
+可證明沒有送到 Google 的 `transient` 失敗回 `pending`，依序以 30、60、120、240、480 秒退避
+重試，第 6 次失敗轉 `dead_letter`；`permanent`（不可重試）錯誤第一次失敗就轉 `dead_letter`，
+重新排入後亦同；寫入結果不明者標 `failed`＋`needs_reconcile`，永不重試、交給
 reconciler。`/health` 以 `dead_letter_jobs_present` 告警。重新排入（`requeue(jobId,
 requestedBy)`）尚無 API 路由與指令，於窗口內由負責人執行維運腳本（待補）；來源 generation
-已更換的死信會標 `superseded` 而不重送。狀態表、錯誤分類與 requeue 語意見
+已更換、或 upsert 對應預約已取消的死信會標 `superseded` 而不重送，所以重排前先確認預約目前
+的狀態。狀態表、錯誤分類與 requeue 語意見
 [calendar-sync-failure.md](calendar-sync-failure.md)。
 
 ## 8. 到期、續期與費用

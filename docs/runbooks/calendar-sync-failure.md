@@ -62,10 +62,10 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 
 | 狀態 | 意義 | 下一步 |
 | --- | --- | --- |
-| `pending`，帶 `nextAttemptAt` | 這次失敗可證明沒有送到 Google，排入退避後重試。退避 `30 × 2^(n-1)` 秒、上限 3600 秒（`BASE_BACKOFF_SECONDS`＝30、`MAX_BACKOFF_SECONDS`＝3600）；`attemptCount` 為已失敗次數 | 自動重試，不需人工 |
+| `pending`，帶 `nextAttemptAt` | 這次失敗可證明沒有送到 Google，排入退避後重試。退避 `30 × 2^(n-1)` 秒，第 1～5 次失敗依序為 30、60、120、240、480 秒（`BASE_BACKOFF_SECONDS`＝30）；第 6 次失敗即轉 `dead_letter`，實際碰不到 `MAX_BACKOFF_SECONDS`＝3600 的上限；`attemptCount` 為已失敗次數 | 自動重試，不需人工 |
 | `dead_letter` | 不可重試的失敗，或失敗次數達 `MAX_ATTEMPTS`＝6。寫入 `deadLetteredAt`、`lastErrorCode`，`nextAttemptAt` 清為 null | 人工排除根因後由負責人重新排入（見下） |
 | `failed` ＋ `needs_reconcile` | **結果不明**：寫入可能已在 Google 生效。永不重試 | 交給 reconciler 全掃描處理；不要手動重送 |
-| `superseded` | 來源 generation 已不是現行的，工作作廢 | 無 |
+| `superseded` | 來源 generation 已不是現行的，或 upsert 工作的預約已取消（取消會另排 projection delete），工作作廢 | 無 |
 
 ### 錯誤分類（`classifyCalendarPilotJobFailure`）
 
@@ -80,7 +80,9 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 | 其他沒有 Calendar 寫入送出的失敗（驗證錯誤、讀取時不可重試的 Calendar 4xx、記錄無法解析） | `permanent` | 直接 `dead_letter` |
 
 `transient` 累計到第 6 次失敗也會轉 `dead_letter`。`attemptCount` 讀不出來時視為 `permanent`
-直接死信，避免無界重試。這些判斷與寫回都在工作 lease 的 fence 內做，lease 已失去則不寫入。
+直接死信，避免無界重試。執行期出現上表以外的分類值一律比照 `outcome_unknown`（fail closed）。
+upsert 工作重試時會重讀預約狀態：`confirmed` 才寫入 Google；`cancelled` 不寫入、工作標
+`superseded`；其他狀態值不寫入、視為 `permanent` 直接死信。這些判斷與寫回都在工作 lease 的 fence 內做，lease 已失去則不寫入。
 
 ### 怎麼看得到
 
@@ -106,7 +108,13 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
     清為 null，回傳 `pending`；下一輪排程即可 claim。
   - 兩種結果都寫稽核欄位 `requeuedBy`（操作者）與 `requeuedAt`（Firestore 交易讀取時間，不取
     worker 本機時鐘）。
-- 重新排入前先排除 `lastErrorCode` 對應的根因；根因未解而重排，會再走完 6 次退避後回到死信。
+  - upsert 工作會在同一筆交易內重讀預約（`calendar_pilot_appointments/<localRecordId>`）：已
+    `cancelled` 時不重送，同樣標 `superseded`；預約不存在或狀態值無法辨識則丟錯、不改資料。
+- 重新排入前：
+  1. 先確認預約目前的狀態。已取消的預約重排後會直接變 `superseded`，不會寫入 Google，這是
+     預期結果，不是失敗。
+  2. 排除 `lastErrorCode` 對應的根因。重排後只有 `transient` 失敗會再走一次退避（30～480
+     秒、共 6 次）後回到死信；`permanent` 失敗在重排後第一次失敗就再回到死信。
 - `failed`＋`needs_reconcile` 的工作不屬 `requeue` 範圍（會被拒絕），一律由 reconciler 處理。
 
 ## CAL-PILOT worker lease 與 `/health` 告警
