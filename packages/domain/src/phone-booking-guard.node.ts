@@ -12,12 +12,17 @@ export interface PhoneBookingGuard {
 
 export interface GuardedAppointment {
   id: string;
+  /** Typed as known, but legacy data may carry anything: checked at runtime. */
   status: AppointmentStatusValue;
   startsAt: string;
 }
 
 export interface PlanPhoneBookingGuardInput {
   guard: unknown;
+  /**
+   * ALL appointments currently linked to this phone, not only the ones the
+   * guard lists. A missing guard is not proof of "no occupancy".
+   */
   appointments: GuardedAppointment[];
   newAppointmentId: string;
   requestedAt: string;
@@ -47,37 +52,56 @@ function parseGuard(guard: unknown): string[] | undefined {
  * Proposed O8 (pending owner decision): confirmed / cancellation_requested
  * count only while startsAt is in the future; everything else is pruned.
  */
-function counts(
-  a: GuardedAppointment | undefined,
-  requestedAt: string
-): boolean {
-  if (!a) return false;
+function counts(a: GuardedAppointment, requestedAt: string): boolean {
   if (a.status !== 'confirmed' && a.status !== 'cancellation_requested')
     return false;
   return Date.parse(a.startsAt) > Date.parse(requestedAt);
 }
 
+const KNOWN_STATUSES: readonly string[] = [
+  'confirmed',
+  'arrived',
+  'cancellation_requested',
+  'cancelled',
+  'completed',
+  'no_show'
+] satisfies AppointmentStatusValue[];
+
 export function planPhoneBookingGuard(
   input: PlanPhoneBookingGuardInput
 ): PhoneBookingGuardPlan {
+  const unverifiable = {
+    kind: 'reject',
+    reason: 'PHONE_GUARD_UNVERIFIABLE'
+  } as const;
   const ids = parseGuard(input.guard);
   if (
     !ids ||
     !input.newAppointmentId ||
     !isUtcIsoTimestamp(input.requestedAt) ||
-    !input.appointments.every((a) => isUtcIsoTimestamp(a.startsAt))
+    !input.appointments.every(
+      (a) => isUtcIsoTimestamp(a.startsAt) && KNOWN_STATUSES.includes(a.status)
+    )
   )
-    return { kind: 'reject', reason: 'PHONE_GUARD_UNVERIFIABLE' };
-  const byId = new Map(input.appointments.map((a) => [a.id, a]));
-  const pruned = [...new Set(ids)].filter(
-    (id) =>
-      id !== input.newAppointmentId && counts(byId.get(id), input.requestedAt)
-  );
-  if (pruned.length >= PHONE_ACTIVE_BOOKING_LIMIT)
+    return unverifiable;
+  const known = new Set(input.appointments.map((a) => a.id));
+  // A guard id with no appointment is a dangling pointer, never pruned.
+  if (ids.some((id) => id !== input.newAppointmentId && !known.has(id)))
+    return unverifiable;
+  const occupying = [
+    ...new Set(
+      input.appointments
+        .filter(
+          (a) => a.id !== input.newAppointmentId && counts(a, input.requestedAt)
+        )
+        .map((a) => a.id)
+    )
+  ];
+  if (occupying.length >= PHONE_ACTIVE_BOOKING_LIMIT)
     return { kind: 'reject', reason: 'PHONE_ACTIVE_BOOKING_LIMIT' };
   return {
     kind: 'allow',
-    next: { pendingAppointmentIds: [...pruned, input.newAppointmentId] }
+    next: { pendingAppointmentIds: [...occupying, input.newAppointmentId] }
   };
 }
 

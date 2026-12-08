@@ -87,8 +87,7 @@ describe('OR-22 phone booking guard', () => {
     }
   );
 
-  it('OR22-T07 missing appointment and past (O8) confirmed are pruned', () => {
-    expect(plan({ pendingAppointmentIds: ['gone'] }, []).kind).toBe('allow');
+  it('OR22-T07 past (O8) confirmed is pruned', () => {
     expect(
       plan({ pendingAppointmentIds: ['a1'] }, [appt('a1', 'confirmed', PAST)])
         .kind
@@ -131,6 +130,52 @@ describe('OR-22 phone booking guard', () => {
     expect(plan(undefined, [appt('x', 'confirmed', 'not-a-date')]).kind).toBe(
       'reject'
     );
+  });
+
+  it('OR22-T12 no guard but existing future confirmed rejects', () => {
+    expect(plan(undefined, [appt('a1', 'confirmed')])).toEqual({
+      kind: 'reject',
+      reason: 'PHONE_ACTIVE_BOOKING_LIMIT'
+    });
+  });
+
+  it('OR22-T12 dangling guard pointer is unverifiable', () => {
+    expect(plan({ pendingAppointmentIds: ['gone'] }, [])).toEqual({
+      kind: 'reject',
+      reason: 'PHONE_GUARD_UNVERIFIABLE'
+    });
+  });
+
+  it('OR22-T12 unknown status is unverifiable', () => {
+    const odd = { id: 'a1', status: 'weird', startsAt: FUTURE };
+    expect(
+      plan(undefined, [odd as unknown as ReturnType<typeof appt>])
+    ).toEqual({ kind: 'reject', reason: 'PHONE_GUARD_UNVERIFIABLE' });
+  });
+
+  it('OR22-T12 startsAt === requestedAt is not counted', () => {
+    expect(plan(undefined, [appt('a1', 'confirmed', NOW)]).kind).toBe('allow');
+  });
+
+  it('OR22-T12 malformed requestedAt is unverifiable', () => {
+    expect(
+      planPhoneBookingGuard({
+        guard: undefined,
+        appointments: [],
+        newAppointmentId: 'new',
+        requestedAt: 'nope'
+      })
+    ).toEqual({ kind: 'reject', reason: 'PHONE_GUARD_UNVERIFIABLE' });
+  });
+
+  it('OR22-T12 retry with new id already in guard dedups', () => {
+    expect(plan({ pendingAppointmentIds: ['new'] }, [])).toEqual({
+      kind: 'allow',
+      next: { pendingAppointmentIds: ['new'] }
+    });
+    expect(
+      plan({ pendingAppointmentIds: ['new'] }, [appt('new', 'confirmed')])
+    ).toEqual({ kind: 'allow', next: { pendingAppointmentIds: ['new'] } });
   });
 
   it('releasePhoneBookingGuard returns remaining ids or undefined', () => {
