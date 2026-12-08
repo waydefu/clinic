@@ -2005,6 +2005,9 @@ if (apiMode) {
   environmentBadge.lastChild.textContent = 'ONLINE PREVIEW';
   elements['patient-env-boundary'].textContent =
     '公開網址持有人可存取 · 資料只保存在本機瀏覽器';
+} else {
+  // 靜態預設是中性文字（P9）：「只保存在本機」只在確定是本機模式時才說。
+  elements['patient-env-boundary'].textContent = '資料只保存在本機瀏覽器';
 }
 
 // 頁首在窄寬會折成兩列（320 寬 108px）：捲動對齊與黏頂狀態列用實際高度，焦點才不被蓋住。

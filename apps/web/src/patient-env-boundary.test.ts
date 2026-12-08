@@ -1,0 +1,28 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+// P9（2026-12-08 法律研究）：頁尾的靜態預設文字在腳本設定前、或 API 模式
+// 失敗時都可能被看到，不能宣稱資料「只保存在本機」。本機模式由
+// patient-app.js 明確設定這句。
+const html = readFileSync(
+  new URL('../public/patient.html', import.meta.url),
+  'utf8'
+);
+const script = readFileSync(
+  new URL('../public/patient-app.js', import.meta.url),
+  'utf8'
+);
+
+describe('patient env boundary default (P9)', () => {
+  it('static default is neutral and makes no storage claim', () => {
+    const match = /<span id="patient-env-boundary">([^<]*)<\/span>/.exec(html);
+    expect(match?.[1]).toBe('內部測試頁面 · 非正式上線');
+    expect(match?.[1]).not.toContain('本機');
+  });
+
+  it('local mode states the local-only storage explicitly', () => {
+    expect(script).toMatch(
+      /\} else \{\s*\/\/[^\n]*\n\s*elements\['patient-env-boundary'\]\.textContent = '資料只保存在本機瀏覽器';/
+    );
+  });
+});
