@@ -88,7 +88,22 @@ async function boot() {
       },
       {
         provide: CALENDAR_PILOT_APPLICATION,
-        useValue: { sourcePreflight: get }
+        useValue: {
+          sourcePreflight: async (id: string) =>
+            get(id).then(() => ({
+              preflightId: id,
+              sourceId: 'calendar_source_synthetic',
+              expectedVersion: 1,
+              status: 'passed',
+              readable: true,
+              writable: true,
+              scannedEvents: 0,
+              validEvents: 0,
+              invalidEvents: 0,
+              completedAt: '2026-10-15T01:00:00Z',
+              expiresAt: '2026-10-15T01:30:00Z'
+            }))
+        }
       },
       {
         provide: CALENDAR_PILOT_SESSIONS,
