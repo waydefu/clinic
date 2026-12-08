@@ -471,6 +471,24 @@ function classifyWorktreeRemove(part, command, env) {
   return null;
 }
 
+const LN_NODE_MODULES_REASON =
+  'Do not borrow another worktree node_modules: a write through a symlink triggers the built-in Claude Code safety check and a confirmation dialog (three sub-agent cases on 2026-12-08). Run `corepack pnpm install --frozen-lockfile` in your own worktree (the pnpm store is hard-linked, so it is cheap).';
+
+function isSymlinkIntoNodeModules(part) {
+  const tokens = part.split(/\s+/);
+  if (tokens[0] !== 'ln') return false;
+  const args = tokens.slice(1);
+  const symbolic = args.some(
+    (a) => a === '--symbolic' || /^-[A-Za-z]*s[A-Za-z]*$/.test(a)
+  );
+  return (
+    symbolic &&
+    args.some(
+      (a) => !a.startsWith('-') && a.split('/').includes('node_modules')
+    )
+  );
+}
+
 function classifyPart(part, command, env) {
   for (const [pattern, reason] of DENY)
     if (pattern.test(part)) return deny(part, reason);
@@ -478,6 +496,7 @@ function classifyPart(part, command, env) {
   for (const [pattern, reason] of DENY_WITH_ALTERNATIVE)
     if (pattern.test(part)) return deny(part, reason);
   if (isGhApiSettingsWrite(part)) return deny(part, GH_API_REASON);
+  if (isSymlinkIntoNodeModules(part)) return deny(part, LN_NODE_MODULES_REASON);
   for (const [pattern, reason] of NEEDS_CLEAN_TREE)
     if (pattern.test(part)) {
       const clean = probe(env.isClean);

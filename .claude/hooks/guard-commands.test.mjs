@@ -463,6 +463,28 @@ describe('the guard never asks (owner decision 2026-12-08)', () => {
   });
 });
 
+describe('symlinking a node_modules is denied', () => {
+  it.each([
+    'ln -s /root/projects/clinic/.claude/worktrees/w12p-booking/node_modules node_modules',
+    'ln -sfn $W/$d/node_modules $d/',
+    'ln -sf ../node_modules apps/web/node_modules',
+    'ln --symbolic /x/node_modules node_modules'
+  ])('denies %s', (command) => {
+    const verdict = classify(command);
+    expect(verdict.decision).toBe('deny');
+    expect(verdict.reason).toContain('pnpm install --frozen-lockfile');
+  });
+  it('lets other links and hard links through', () => {
+    expect(classify('ln -s a b')).toBeNull();
+    expect(classify('ln /x/node_modules/a b')).toBeNull();
+  });
+  it('ignores the text inside a heredoc fed to python', () => {
+    expect(
+      classify("python3 - <<'EOF'\nln -s a/node_modules node_modules\nEOF")
+    ).toBeNull();
+  });
+});
+
 describe('heredoc bodies are data unless they feed a shell', () => {
   it('does not classify the body of a python heredoc', () => {
     expect(
