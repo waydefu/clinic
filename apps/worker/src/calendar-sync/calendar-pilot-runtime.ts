@@ -1127,7 +1127,7 @@ export class CalendarPilotRuntime {
       .limit(limit)
       .get();
     return page.docs.map((document) => {
-      const data = document.data();
+      const data: Record<string, unknown> = document.data();
       return {
         jobId: document.id,
         kind: data['kind'],

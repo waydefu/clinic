@@ -137,6 +137,8 @@ beforeEach(async () => {
   mutationFailure = undefined;
   dispatch.mockReset();
   dispatch.mockImplementation(async (url, init) => {
+    // 讓下面的 throw 成為 rejected promise（fetch 的失敗形態），不是同步拋出。
+    await Promise.resolve();
     const target =
       typeof url === 'string' ? url : url instanceof URL ? url.href : url.url;
     expect(target.startsWith('https://www.googleapis.com/calendar/v3/')).toBe(
