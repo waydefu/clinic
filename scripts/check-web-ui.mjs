@@ -127,9 +127,13 @@ requireText(
 );
 requireText(
   files.adminShell,
-  'id="release-version" type="text" maxlength="24" value="preview-6.1"',
-  'The release form again suggests an obsolete preview generation.'
+  'id="release-version" type="text" maxlength="24"',
+  'The release form lost its version field.'
 );
+// 員工畫面不顯示內部代碼（F-1201-14）：版本欄不預填 preview-x.y，由主管自填。
+if (/id="release-version"[^>]*\bvalue="/u.test(files.adminShell)) {
+  failures.push('The release form pre-fills an internal version code again.');
+}
 
 requireText(
   files.adminShell,
