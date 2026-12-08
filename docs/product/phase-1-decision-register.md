@@ -2162,6 +2162,25 @@ Approval date (Asia/Taipei): 2026-09-15 01:54
 ```
 
 ```text
+Recorded input ID: WP-B7A-2026-12-08
+Answer: keep WP-B7 knowledge-based return lookup (phone + birth MM-DD, no
+OTP) as an accepted risk for Phase 1. The 2026-12-08 ASVS 5.0 grading
+(V6.3.3, V6.4.2) rates single-factor knowledge-based patient lookup
+below L1. Compensating controls: the WP-B2B phone-only failure bucket
+(3 failed attempts / 30 minutes) and a low-cardinality `return_lookup`
+security event for every lookup outcome (success, not found, rate
+limited, error) carrying no phone, birth date, hash, patient id, session
+id or IP.
+Re-evaluate OTP (SMS / LINE / email) as a second factor after public
+production launch.
+Does not: change WP-B2 / WP-B2A / WP-B2B limits, grant production, or
+approve any OTP provider or cost.
+Approved by: clinic owner (PROJECT_OWNER), choosing the engineering
+recommendation in-session
+Approval date (Asia/Taipei): 2026-12-08
+```
+
+```text
 Recorded input ID: WP-B8-2026-09-15
 Answer: if an active follow-up appointment exists, show it and do not
 create a duplicate. If follow-up is required but no appointment exists,

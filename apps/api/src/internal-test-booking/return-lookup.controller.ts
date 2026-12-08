@@ -1,8 +1,15 @@
-import { Body, Controller, Inject, Post, Req } from '@nestjs/common';
+import { randomUUID } from 'node:crypto';
+import { Body, Controller, Inject, Optional, Post, Req } from '@nestjs/common';
 import {
   ReturnLookupRequestSchema,
   ReturnLookupResponseSchema
 } from '@beauessence/contracts';
+import { DomainError, sanitizeStructuredLog } from '@beauessence/domain';
+import { RateLimitedError } from '../platform/errors/api-error.js';
+import {
+  STRUCTURED_LOGGER,
+  type StructuredLogger
+} from '../platform/runtime/structured-logger.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
 
 import {
@@ -40,8 +47,39 @@ export class ReturnLookupController {
     @Inject(INTERNAL_TEST_BOOKING_CLOCK)
     private readonly internalTestClock: InternalTestBookingClock,
     @Inject(WP_B2_RATE_LIMITER)
-    private readonly rateLimiter: WpB2RateLimiter
+    private readonly rateLimiter: WpB2RateLimiter,
+    @Inject(STRUCTURED_LOGGER)
+    private readonly logger: StructuredLogger
   ) {}
+
+  /**
+   * One low-cardinality security event per lookup that reaches the
+   * application call. Carries no phone, birth date, hash, patient id,
+   * session id or IP. Logging failure never changes the response.
+   */
+  private emitLookupEvent(
+    startedMs: number,
+    result: 'ok' | 'error' | 'rate_limited',
+    errorCode: string | null
+  ): void {
+    try {
+      this.logger.emit(
+        sanitizeStructuredLog({
+          timestamp: new Date().toISOString(),
+          environment: 'internal_test',
+          service: 'api',
+          correlationId: randomUUID(),
+          operation: 'return_lookup',
+          result,
+          errorCode,
+          durationMs: Math.max(0, Date.now() - startedMs),
+          retryState: 'none'
+        })
+      );
+    } catch {
+      // Logging must never change the lookup response.
+    }
+  }
 
   @Post()
   public async lookup(
@@ -63,13 +101,29 @@ export class ReturnLookupController {
       { ipAlreadyCounted: true }
     );
     request.authentication = authentication;
-    return admitResponse(
-      ReturnLookupResponseSchema,
-      await this.appointments.lookupReturn(
-        ReturnLookupRequestSchema.parse(body),
-        ip,
-        this.rateLimiter
-      )
-    );
+    const startedMs = Date.now();
+    try {
+      const response = admitResponse(
+        ReturnLookupResponseSchema,
+        await this.appointments.lookupReturn(
+          ReturnLookupRequestSchema.parse(body),
+          ip,
+          this.rateLimiter
+        )
+      );
+      this.emitLookupEvent(startedMs, 'ok', null);
+      return response;
+    } catch (error) {
+      if (error instanceof RateLimitedError) {
+        this.emitLookupEvent(startedMs, 'rate_limited', 'RATE_LIMITED');
+      } else {
+        this.emitLookupEvent(
+          startedMs,
+          'error',
+          error instanceof DomainError ? error.code : 'INTERNAL_ERROR'
+        );
+      }
+      throw error;
+    }
   }
 }
