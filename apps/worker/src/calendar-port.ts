@@ -105,6 +105,50 @@ export interface CalendarPort {
   ready(deadlineSignal?: AbortSignal): Promise<void>;
 }
 
+/**
+ * S3-3a: client primitives for taking over a hand-made calendar event
+ * (`PHASE1-CALENDAR-DELIVERY-2026-12-01`, 手建事件由系統接手原格). Not wired
+ * into any production path yet. Every mutation is conditional on `If-Match`;
+ * expected remote outcomes are typed results, not thrown errors.
+ */
+export interface TakeoverEventSnapshot {
+  readonly kind: 'found';
+  readonly etag: string;
+  /** Has `recurrence` or `recurringEventId`. */
+  readonly recurring: boolean;
+  /** `start.date` is present (all-day event). */
+  readonly allDay: boolean;
+  readonly privateMarkers: Readonly<Record<string, string>>;
+}
+export type TakeoverGetResult =
+  | TakeoverEventSnapshot
+  | { readonly kind: 'not_found' };
+export type TakeoverPatchResult =
+  | { readonly kind: 'patched'; readonly etag: string }
+  | { readonly kind: 'precondition_failed' }
+  | { readonly kind: 'forbidden' }
+  | { readonly kind: 'not_found' };
+export type TakeoverDeleteResult =
+  | { readonly kind: 'deleted' }
+  | { readonly kind: 'gone' }
+  | { readonly kind: 'precondition_failed' }
+  | { readonly kind: 'forbidden' };
+
+export interface CalendarTakeoverPort {
+  getEvent(calendarId: string, eventId: string): Promise<TakeoverGetResult>;
+  patchTakenOverEvent(
+    calendarId: string,
+    eventId: string,
+    body: Readonly<Record<string, unknown>>,
+    ifMatchEtag: string
+  ): Promise<TakeoverPatchResult>;
+  deleteTakenOverEvent(
+    calendarId: string,
+    eventId: string,
+    ifMatchEtag: string
+  ): Promise<TakeoverDeleteResult>;
+}
+
 export class CalendarError extends Error {
   public readonly name = 'CalendarError';
 
@@ -131,7 +175,9 @@ export class CalendarError extends Error {
  *
  * 計數器供測試斷言「重試 N 次仍只有一個事件」與各動作各發生幾次。
  */
-export class InMemoryCalendar implements CalendarPort {
+export class InMemoryCalendar
+  implements CalendarPort, CalendarTakeoverPort
+{
   public readonly events = new Map<string, CalendarProjectionRequest>();
   public callCount = 0;
   /** 分別記錄新建、命中既有事件（409 路徑）、刪除與刪除不存在的次數。 */
@@ -142,6 +188,18 @@ export class InMemoryCalendar implements CalendarPort {
   private failuresRemaining = 0;
   private failureRetryable = true;
   private writeThenFailRemaining = 0;
+  /** Takeover primitives: keyed by `${calendarId}/${eventId}`. */
+  private readonly takeoverEvents = new Map<
+    string,
+    {
+      version: number;
+      recurring: boolean;
+      allDay: boolean;
+      privateMarkers: Record<string, string>;
+      body: Record<string, unknown>;
+    }
+  >();
+  private readonly takeoverForbidden = new Set<string>();
 
   public failNext(times: number, retryable = true): void {
     this.failuresRemaining = times;
@@ -211,5 +269,94 @@ export class InMemoryCalendar implements CalendarPort {
 
   public ready(_deadlineSignal?: AbortSignal): Promise<void> {
     return Promise.resolve();
+  }
+
+  // --- S3-3a takeover primitives (etag is a counter: `"1"`, `"2"`, ...) ---
+
+  /** Seed a hand-made event; returns its first etag. */
+  public seedTakeoverEvent(
+    calendarId: string,
+    eventId: string,
+    init: {
+      recurring?: boolean;
+      allDay?: boolean;
+      privateMarkers?: Record<string, string>;
+    } = {}
+  ): string {
+    this.takeoverEvents.set(`${calendarId}/${eventId}`, {
+      version: 1,
+      recurring: init.recurring ?? false,
+      allDay: init.allDay ?? false,
+      privateMarkers: { ...(init.privateMarkers ?? {}) },
+      body: {}
+    });
+    return '"1"';
+  }
+
+  /** Simulate an external edit: bumps the etag so a held etag goes stale. */
+  public touchTakeoverEvent(calendarId: string, eventId: string): void {
+    const event = this.takeoverEvents.get(`${calendarId}/${eventId}`);
+    if (event !== undefined) event.version += 1;
+  }
+
+  /** Make the service account unable to modify this event (403). */
+  public forbidTakeoverWrites(calendarId: string, eventId: string): void {
+    this.takeoverForbidden.add(`${calendarId}/${eventId}`);
+  }
+
+  public getEvent(
+    calendarId: string,
+    eventId: string
+  ): Promise<TakeoverGetResult> {
+    const event = this.takeoverEvents.get(`${calendarId}/${eventId}`);
+    if (event === undefined) return Promise.resolve({ kind: 'not_found' });
+    return Promise.resolve({
+      kind: 'found',
+      etag: `"${event.version}"`,
+      recurring: event.recurring,
+      allDay: event.allDay,
+      privateMarkers: { ...event.privateMarkers }
+    });
+  }
+
+  public patchTakenOverEvent(
+    calendarId: string,
+    eventId: string,
+    body: Readonly<Record<string, unknown>>,
+    ifMatchEtag: string
+  ): Promise<TakeoverPatchResult> {
+    const key = `${calendarId}/${eventId}`;
+    const event = this.takeoverEvents.get(key);
+    if (event === undefined) return Promise.resolve({ kind: 'not_found' });
+    if (this.takeoverForbidden.has(key))
+      return Promise.resolve({ kind: 'forbidden' });
+    if (ifMatchEtag !== `"${event.version}"`)
+      return Promise.resolve({ kind: 'precondition_failed' });
+    event.version += 1;
+    event.body = { ...event.body, ...body };
+    const priv = (
+      body['extendedProperties'] as
+        | { private?: Record<string, string> }
+        | undefined
+    )?.private;
+    if (priv !== undefined)
+      event.privateMarkers = { ...event.privateMarkers, ...priv };
+    return Promise.resolve({ kind: 'patched', etag: `"${event.version}"` });
+  }
+
+  public deleteTakenOverEvent(
+    calendarId: string,
+    eventId: string,
+    ifMatchEtag: string
+  ): Promise<TakeoverDeleteResult> {
+    const key = `${calendarId}/${eventId}`;
+    const event = this.takeoverEvents.get(key);
+    if (event === undefined) return Promise.resolve({ kind: 'gone' });
+    if (this.takeoverForbidden.has(key))
+      return Promise.resolve({ kind: 'forbidden' });
+    if (ifMatchEtag !== `"${event.version}"`)
+      return Promise.resolve({ kind: 'precondition_failed' });
+    this.takeoverEvents.delete(key);
+    return Promise.resolve({ kind: 'deleted' });
   }
 }

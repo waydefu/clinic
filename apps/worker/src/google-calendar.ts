@@ -9,7 +9,11 @@ import {
   CalendarError,
   type CalendarPort,
   type CalendarProjectionOptions,
-  type CalendarProjectionRequest
+  type CalendarProjectionRequest,
+  type CalendarTakeoverPort,
+  type TakeoverDeleteResult,
+  type TakeoverGetResult,
+  type TakeoverPatchResult
 } from './calendar-port.js';
 import { InMemoryCalendar } from './calendar-port.js';
 import {
@@ -76,6 +80,7 @@ export const CALENDAR_AUTH_CLOUD_ADC = 'CLOUD_ADC';
 export const CALENDAR_AUTH_SERVICE_ACCOUNT_JSON = 'SERVICE_ACCOUNT_JSON';
 export const METADATA_TOKEN_URL =
   'http://metadata.google.internal/computeMetadata/v1/instance/service-accounts/default/token';
+const ETAG_PATTERN = /^"[\x21\x23-\x7e]*"$/u;
 const API_BASE = 'https://www.googleapis.com/calendar/v3';
 const DEFAULT_GOOGLE_HTTP_TIMEOUT_MS = 30_000;
 const MAX_GOOGLE_HTTP_TIMEOUT_MS = 60_000;
@@ -514,7 +519,9 @@ export function createCloudAdcTokenProvider(
   };
 }
 
-export class GoogleCalendarClient implements CalendarPort {
+export class GoogleCalendarClient
+  implements CalendarPort, CalendarTakeoverPort
+{
   private readonly calendarId: string;
   private readonly getAccessToken: (
     deadlineSignal?: AbortSignal
@@ -700,6 +707,158 @@ export class GoogleCalendarClient implements CalendarPort {
     if (response.ok || response.status === 404 || response.status === 410)
       return;
     throw this.toError('delete', response.status, response.reason);
+  }
+
+  // --- S3-3a takeover primitives (not wired into any production path yet) ---
+
+  public async getEvent(
+    calendarId: string,
+    eventId: string
+  ): Promise<TakeoverGetResult> {
+    const response = await this.takeoverRequest(calendarId, eventId, {
+      method: 'GET'
+    });
+    if (response.status === 404 || response.status === 410)
+      return { kind: 'not_found' };
+    if (response.status < 200 || response.status >= 300)
+      throw this.toError('get', response.status, response.reason);
+    let parsed: unknown;
+    try {
+      parsed = JSON.parse(response.text);
+    } catch {
+      throw new CalendarError('Calendar get returned unreadable body.', false);
+    }
+    const event = (
+      typeof parsed === 'object' && parsed !== null ? parsed : {}
+    ) as Record<string, unknown>;
+    const etag = event['etag'];
+    if (typeof etag !== 'string' || !ETAG_PATTERN.test(etag))
+      throw new CalendarError('Calendar get returned no usable etag.', false);
+    const start = event['start'] as { date?: unknown } | undefined;
+    const privateRaw = (
+      event['extendedProperties'] as { private?: unknown } | undefined
+    )?.private;
+    const privateMarkers: Record<string, string> = {};
+    if (typeof privateRaw === 'object' && privateRaw !== null)
+      for (const [key, value] of Object.entries(privateRaw))
+        if (typeof value === 'string') privateMarkers[key] = value;
+    return {
+      kind: 'found',
+      etag,
+      recurring:
+        event['recurrence'] !== undefined ||
+        event['recurringEventId'] !== undefined,
+      allDay: start?.date !== undefined,
+      privateMarkers
+    };
+  }
+
+  public async patchTakenOverEvent(
+    calendarId: string,
+    eventId: string,
+    body: Readonly<Record<string, unknown>>,
+    ifMatchEtag: string
+  ): Promise<TakeoverPatchResult> {
+    const response = await this.takeoverRequest(calendarId, eventId, {
+      method: 'PATCH',
+      ifMatchEtag,
+      body: JSON.stringify(body)
+    });
+    if (response.status === 412) return { kind: 'precondition_failed' };
+    if (response.status === 404 || response.status === 410)
+      return { kind: 'not_found' };
+    if (response.status === 403 && !this.isRetryable403(response.reason))
+      return { kind: 'forbidden' };
+    if (response.status < 200 || response.status >= 300)
+      throw this.toError('patch', response.status, response.reason);
+    let etag: unknown;
+    try {
+      etag = (JSON.parse(response.text) as { etag?: unknown }).etag;
+    } catch {
+      etag = undefined;
+    }
+    if (typeof etag !== 'string' || !ETAG_PATTERN.test(etag))
+      throw new CalendarError('Calendar patch returned no usable etag.', false);
+    return { kind: 'patched', etag };
+  }
+
+  /** Conditional delete. A 412 is never retried without If-Match. */
+  public async deleteTakenOverEvent(
+    calendarId: string,
+    eventId: string,
+    ifMatchEtag: string
+  ): Promise<TakeoverDeleteResult> {
+    const response = await this.takeoverRequest(calendarId, eventId, {
+      method: 'DELETE',
+      ifMatchEtag
+    });
+    if (response.status === 412) return { kind: 'precondition_failed' };
+    if (response.status === 404 || response.status === 410)
+      return { kind: 'gone' };
+    if (response.status === 403 && !this.isRetryable403(response.reason))
+      return { kind: 'forbidden' };
+    if (response.status < 200 || response.status >= 300)
+      throw this.toError('delete', response.status, response.reason);
+    return { kind: 'deleted' };
+  }
+
+  private isRetryable403(reason: string | undefined): boolean {
+    return reason !== undefined && RETRYABLE_CALENDAR_403_REASONS.has(reason);
+  }
+
+  private async takeoverRequest(
+    calendarId: string,
+    eventId: string,
+    init: { method: string; ifMatchEtag?: string; body?: string }
+  ): Promise<{ status: number; text: string; reason?: string }> {
+    if (init.ifMatchEtag !== undefined && !ETAG_PATTERN.test(init.ifMatchEtag))
+      throw new CalendarError('Calendar event version is unavailable.', false);
+    const deadlineSignal = AbortSignal.timeout(this.projectionTimeoutMs);
+    let token: string;
+    try {
+      token = await awaitWithAbort(
+        () => this.getAccessToken(deadlineSignal),
+        deadlineSignal
+      );
+    } catch (error) {
+      if (deadlineSignal.aborted && !(error instanceof CalendarError))
+        throw new CalendarError('Calendar request deadline exceeded.', true);
+      throw error;
+    }
+    const headers: Record<string, string> = {
+      Authorization: `Bearer ${token}`
+    };
+    if (init.body !== undefined) headers['Content-Type'] = 'application/json';
+    if (init.ifMatchEtag !== undefined) headers['If-Match'] = init.ifMatchEtag;
+    const url = `${API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+    const signal = requestSignal(this.requestTimeoutMs, deadlineSignal);
+    try {
+      const response = await awaitWithAbort(
+        () =>
+          this.fetchImpl(url, {
+            method: init.method,
+            headers,
+            ...(init.body === undefined ? {} : { body: init.body }),
+            signal
+          }),
+        signal
+      );
+      const needsBody =
+        response.status === 403 ||
+        (response.status >= 200 && response.status < 300);
+      const text = needsBody
+        ? await awaitWithAbort(() => response.text(), signal)
+        : '';
+      const reason =
+        response.status === 403 ? calendarErrorReason(text) : undefined;
+      return {
+        status: response.status,
+        text,
+        ...(reason === undefined ? {} : { reason })
+      };
+    } catch {
+      throw new CalendarError('Calendar request failed.', true);
+    }
   }
 
   private async call(
