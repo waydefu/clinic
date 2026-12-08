@@ -1,5 +1,16 @@
 # Phase 1 Decision Register
 
+## E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08：WebKit 首次導覽逾時、重試通過時不擋 CI
+
+決策人：負責人（2026-12-08 原話「登記並實作」，回覆主代理提出的「WebKit 測試可以自己重開一次頁面」）。實作改用不改測試流程、只在報告端判定的方式，範圍比原提案更窄。未另提供 approval ID，不另造。本條只放寬 CI 對一種已診斷偶發失敗的判定，不授權部署、雲端變更或真實資料。
+
+- **原因**：2026-12-05～12-08 的 verify run 中，WebKit 有 11 次失敗是新頁面第一次 `page.goto` 到本機測試伺服器 30 秒沒有回應；同一時段另一個 worker 對同一伺服器的請求都在數秒內完成，重試（新 worker）4～6 秒通過。卡住的位置在該 worker 的 WebKit 內，不是應用程式或伺服器。`failOnFlakyTests` 讓這類重試通過的 job 判紅，擋住合併。
+- **放行條件（全部成立才放行）**：project 是 `webkit`；測試結果是 flaky（重試通過）；每一次失敗的嘗試都是 `timedOut`，錯誤是 `page.goto` 逾時且導覽目標是 `http://127.0.0.1:<port>/`。同一次 run 放行超過 3 個就整個判失敗。
+- **其他一律照舊擋**：其他 project、其他錯誤（含斷言、外框量測、非本機網址、非逾時的失敗）、重試仍失敗的測試。實作是 `scripts/e2e-flaky-allowance.mjs` reporter（`playwright.config.ts` 關掉 `failOnFlakyTests`，由它在 CI 判定；它只能把通過改成失敗）。每次放行在 job log 印出 `[flaky-allowance] allowed WebKit goto stall`。
+- **同時補的診斷**：測試伺服器在 e2e 時寫存取紀錄（只有時間、方法、路徑、連接埠）到 CI 上傳的 `output/evidence/shards/`；手機矩陣外框量測記錄實際樣式值。
+- **期限**：2026-12-31 前依存取紀錄判斷是否找到可修的根因；找到就修並撤銷本條，找不到則重新審視（延長要另立條目）。
+- Status: approved
+
 ## SCORECARD-STANDARD-V2-2026-12-07：六體系評估標準 v2.0 取代 v1
 
 決策人：負責人（2026-12-07 對凍結審閱的 10 項裁決回覆「那就都不改全照建議」）。未另提供 approval ID，不另造。本條只決定評分標準的版本，不授權部署、雲端變更或真實資料；標準位階低於 `AGENTS.md` 安全底線與本登記簿。

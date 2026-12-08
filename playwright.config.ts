@@ -12,9 +12,16 @@ export default defineConfig({
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 1 : 0,
   // A retry is for diagnosis, not permission to pass the required CI gate.
-  failOnFlakyTests: !!process.env['CI'],
+  // The one exception (E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08) is enforced by
+  // scripts/e2e-flaky-allowance.mjs, which fails the run on every other flaky
+  // test; it must stay the last reporter.
+  failOnFlakyTests: false,
   reporter: process.env['CI']
-    ? [['list'], ['html', { open: 'never' }]]
+    ? [
+        ['list'],
+        ['html', { open: 'never' }],
+        ['./scripts/e2e-flaky-allowance.mjs']
+      ]
     : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
