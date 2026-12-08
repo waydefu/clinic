@@ -1,5 +1,6 @@
 import { appendFile, mkdir } from 'node:fs/promises';
 import { dirname } from 'node:path';
+import { URL } from 'node:url';
 
 // Test-only diagnostic: one line per request, pathname only. Never headers,
 // bodies or query strings (the pages handle personal data).
