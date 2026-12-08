@@ -240,6 +240,7 @@ Newest first. Each entry is dated evidence, not a plan.
 
 | Date | Review | Result |
 | --- | --- | --- |
+| 2026-12-08 | [AI 法律研究：副本試營運與正式上線](reviews/2026-12-08-ai-legal-research.md) | 依 LAUNCH-SIMPLIFY 代替律師：個資法、醫療法規、隱私草稿與實作審查，經反證；P1–P9 上線前必修缺口；不是律師意見；CODE-ONLY |
 | 2026-12-08 | [隱私告知內容核對](reviews/2026-12-08-privacy-content-check.md) | 公開頁與草稿對程式、登記簿逐項核對（28 項）；不符 7 類、待負責人（D-001 蒐集者名稱與信箱）、待法律；未改公開頁與草稿；CODE-ONLY |
 | 2026-12-08 | [全倉庫維護性清冊](reviews/2026-12-08-maintainability-inventory.md) | 基準 `40f519b1`；最大 20 檔、拆分候選（交付後）、重複邏輯證據、RC-08 基線缺口；僅研究，不改程式碼 |
 | 2026-12-07 | [W12 修補階段交接](reviews/2026-12-07-w12-fix-stage-handoff.md) | #689～#694 合併、CI `verify` 全 success（CI-VERIFIED，未部署）；盲測回歸 2 項已修；次要觀察 F-W12-18～30；未決：網域名稱、F-W12-03、合約簽署、12/9 窗口補測 |
