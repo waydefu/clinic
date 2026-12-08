@@ -29,19 +29,38 @@ describe('decision register index', () => {
       ].join('\n')
     );
     expect(sections).toEqual([
-      { title: 'A-2026-12-07：甲', status: 'approved' },
-      { title: '2026-11-06：乙', status: 'pending' }
+      { title: 'A-2026-12-07：甲', status: 'approved', subEntries: false },
+      { title: '2026-11-06：乙', status: 'pending', subEntries: true }
     ]);
+  });
+
+  it('ignores fenced lines, accepts CRLF and a BOM, and refuses an empty register', () => {
+    const sections = parseSections(
+      '\uFEFF## A\r\n```\r\n## fake\r\n- Status: fenced\r\n```\r\n- Status: real\r\n'
+    );
+    expect(sections).toEqual([
+      { title: 'A', status: 'real', subEntries: false }
+    ]);
+    expect(() => parseSections('no sections here')).toThrow(
+      /no "## " sections/
+    );
   });
 
   it('marks missing dates and statuses honestly and escapes pipes', () => {
     expect(sectionDate('Recorded inputs')).toBe('—');
-    const md = renderIndex([{ title: 'a | b', status: null }]);
-    expect(md).toContain('| 1 | a \\| b | — | （未標 Status） |');
+    const md = renderIndex([
+      { title: 'a | b', status: null, subEntries: false },
+      { title: 'c', status: 'pending', subEntries: true }
+    ]);
+    expect(md).toContain('| a \\| b | — | （未標 Status） |');
+    expect(md).toContain('| c | — | （見子條目） |');
   });
 
   it('committed index matches the current register', async () => {
     const committed = await readFile(path.join(root, INDEX), 'utf8');
-    expect(committed).toBe(await build(root));
+    expect(
+      committed,
+      'stale index: run node scripts/generate-decision-register-index.mjs'
+    ).toBe(await build(root));
   });
 });
