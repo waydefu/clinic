@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import type { z } from 'zod';
 
 import {
   ActivateCalendarSourceRequestSchema,
@@ -6,7 +7,16 @@ import {
   AvailabilityBlockSchema,
   CalendarSourceSummarySchema,
   CalendarSyncStatusSchema,
+  CalendarAvailabilityResponseSchema,
+  CalendarCandidateListResponseSchema,
+  CalendarSourceCommandResponseSchema,
+  CalendarSourceListResponseSchema,
+  CalendarSourcePreflightResponseSchema,
   CorrectCalendarCandidateRequestSchema,
+  ReviewCalendarCandidateResponseSchema,
+  SyntheticAppointmentCommandResponseSchema,
+  SyntheticAppointmentListResponseSchema,
+  SyntheticPatientListResponseSchema,
   CreateSyntheticAppointmentRequestSchema
 } from './index.js';
 
@@ -253,5 +263,132 @@ describe('calendar sync contracts', () => {
         displayLabel: 'A17，合成預約'
       }).bookingKind
     ).toBe('initial');
+  });
+});
+
+describe('calendar pilot response contracts', () => {
+  const at = '2026-08-28T08:00:00.000Z';
+  const status = {
+    health: 'healthy',
+    activeSource: source,
+    lastSuccessfulSyncAt: at,
+    nextScheduledSyncAt: null,
+    pendingCandidateCount: 1,
+    conflictCount: 0,
+    expiresAt: at
+  };
+  const candidate = {
+    candidateId: 'candidate_001',
+    kind: 'create_appointment',
+    status: 'pending',
+    displayLabel: '合成預約',
+    startsAt: at,
+    endsAt: '2026-08-28T08:30:00.000Z',
+    sourceVersion: 2,
+    expectedVersion: 1,
+    validationErrors: [],
+    createdAt: at,
+    before: null
+  };
+  const appointment = {
+    appointmentId: 'appointment_001',
+    patientCode: 'A01',
+    bookingKind: 'initial',
+    serviceId: 'service_snoring',
+    startsAt: at,
+    endsAt: '2026-08-28T08:30:00.000Z',
+    status: 'confirmed',
+    version: 1
+  };
+  const preflight = {
+    preflightId: 'preflight_001',
+    sourceId: 'calendar_source_b',
+    expectedVersion: 2,
+    status: 'passed',
+    readable: true,
+    writable: true,
+    scannedEvents: 3,
+    validEvents: 3,
+    invalidEvents: 0,
+    completedAt: at,
+    expiresAt: at
+  };
+
+  const cases: readonly [string, z.ZodType, unknown][] = [
+    ['status', CalendarSyncStatusSchema, status],
+    ['sources (bare array)', CalendarSourceListResponseSchema, [source]],
+    [
+      'candidates (bare array)',
+      CalendarCandidateListResponseSchema,
+      [candidate]
+    ],
+    [
+      'synthetic-patients (bare array)',
+      SyntheticPatientListResponseSchema,
+      [{ patientCode: 'A01' }]
+    ],
+    [
+      'synthetic-appointments (bare array)',
+      SyntheticAppointmentListResponseSchema,
+      [appointment]
+    ],
+    ['preflight', CalendarSourcePreflightResponseSchema, preflight],
+    [
+      'source command',
+      CalendarSourceCommandResponseSchema,
+      { activeSource: source, previousSource: null, version: 1 }
+    ],
+    [
+      'candidate review',
+      ReviewCalendarCandidateResponseSchema,
+      { candidate, projection: null }
+    ],
+    [
+      'availability',
+      CalendarAvailabilityResponseSchema,
+      { generatedAt: at, sourceVersion: 2, blocks: [] }
+    ],
+    [
+      'appointment command',
+      SyntheticAppointmentCommandResponseSchema,
+      { appointment, replayed: false }
+    ]
+  ];
+
+  it.each(cases)('%s accepts a synthetic sample', (_name, schema, sample) => {
+    expect(schema.safeParse(sample).success).toBe(true);
+  });
+
+  it.each(cases)('%s rejects an extra field', (_name, schema, sample) => {
+    const extra = Array.isArray(sample)
+      ? [{ ...(sample[0] as object), leaked: 'x' }]
+      : { ...(sample as object), leaked: 'x' };
+    expect(schema.safeParse(extra).success).toBe(false);
+  });
+
+  it('keeps the stored updatedAt on appointment responses', () => {
+    const withUpdatedAt = { ...appointment, updatedAt: at };
+    expect(
+      SyntheticAppointmentListResponseSchema.safeParse([withUpdatedAt]).success
+    ).toBe(true);
+    expect(
+      SyntheticAppointmentCommandResponseSchema.safeParse({
+        appointment: withUpdatedAt,
+        replayed: true
+      }).success
+    ).toBe(true);
+    expect(
+      SyntheticAppointmentListResponseSchema.safeParse([
+        { ...withUpdatedAt, leaked: 'x' }
+      ]).success
+    ).toBe(false);
+  });
+
+  it('rejects the old object envelope for the appointment list', () => {
+    expect(
+      SyntheticAppointmentListResponseSchema.safeParse({
+        appointments: [appointment]
+      }).success
+    ).toBe(false);
   });
 });

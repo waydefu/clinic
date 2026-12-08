@@ -126,24 +126,90 @@ const ROUTES: readonly Route[] = [
   }
 ];
 
+const SOURCE = {
+  sourceId: 'calendar_source_002',
+  displayName: 'CAL-PILOT 假來源',
+  state: 'active',
+  active: true,
+  previous: false,
+  version: 2,
+  lastSyncedAt: NOW,
+  lastErrorCode: null
+};
+const CANDIDATE = {
+  candidateId: 'candidate_001',
+  kind: 'create_appointment',
+  status: 'pending',
+  displayLabel: '合成預約',
+  startsAt: NOW,
+  endsAt: '2026-08-28T08:30:00.000Z',
+  sourceVersion: 2,
+  expectedVersion: 1,
+  validationErrors: [],
+  createdAt: NOW,
+  before: null
+};
+const APPOINTMENT = {
+  appointmentId: 'appointment_001',
+  patientCode: 'A01',
+  bookingKind: 'initial',
+  serviceId: 'service_snoring',
+  startsAt: NOW,
+  endsAt: '2026-08-28T08:30:00.000Z',
+  status: 'confirmed',
+  version: 1
+};
+const PREFLIGHT_RESULT = {
+  preflightId: 'preflight_001',
+  sourceId: 'calendar_source_002',
+  expectedVersion: 1,
+  status: 'passed',
+  readable: true,
+  writable: true,
+  scannedEvents: 1,
+  validEvents: 1,
+  invalidEvents: 0,
+  completedAt: NOW,
+  expiresAt: NOW
+};
+const SOURCE_COMMAND = {
+  activeSource: SOURCE,
+  previousSource: null,
+  version: 1
+};
+const REVIEW = { candidate: CANDIDATE, projection: null };
+const APPOINTMENT_COMMAND = { appointment: APPOINTMENT, replayed: false };
+
 function repository(): CalendarPilotRepositoryPort {
-  const ok = () => Promise.resolve({});
+  const resolve = (value: unknown) => () => Promise.resolve(value);
   return {
-    getStatus: ok,
-    listSources: () => Promise.resolve([]),
-    listCandidates: () => Promise.resolve([]),
-    getAvailability: ok,
-    listSyntheticAppointments: () => Promise.resolve([]),
-    listSyntheticPatients: () => Promise.resolve([]),
-    getSourcePreflight: ok,
-    requestSourcePreflight: ok,
-    activateSource: ok,
-    rollbackSource: ok,
-    reviewCandidate: ok,
-    correctCandidate: ok,
-    createSyntheticAppointment: ok,
-    rescheduleSyntheticAppointment: ok,
-    cancelSyntheticAppointment: ok
+    getStatus: resolve({
+      health: 'healthy',
+      activeSource: SOURCE,
+      lastSuccessfulSyncAt: NOW,
+      nextScheduledSyncAt: null,
+      pendingCandidateCount: 0,
+      conflictCount: 0,
+      expiresAt: NOW
+    }),
+    listSources: resolve([]),
+    listCandidates: resolve([]),
+    getAvailability: resolve({
+      generatedAt: NOW,
+      sourceVersion: 2,
+      blocks: []
+    }),
+    listSyntheticAppointments: resolve([]),
+    listSyntheticPatients: resolve([]),
+    getSourcePreflight: resolve(PREFLIGHT_RESULT),
+    requestSourcePreflight: resolve(PREFLIGHT_RESULT),
+    activateSource: resolve(SOURCE_COMMAND),
+    rollbackSource: resolve(SOURCE_COMMAND),
+    reviewCandidate: resolve(REVIEW),
+    correctCandidate: resolve(REVIEW),
+    createSyntheticAppointment: resolve(APPOINTMENT_COMMAND),
+    rescheduleSyntheticAppointment: resolve(APPOINTMENT_COMMAND),
+    cancelSyntheticAppointment: resolve(APPOINTMENT_COMMAND)
   } as unknown as CalendarPilotRepositoryPort;
 }
 
@@ -335,5 +401,50 @@ describe('CalendarPilotController authorization', () => {
       'appointment_001',
       expect.objectContaining({ actorId: 'front_001' })
     );
+  });
+
+  it('turns an application response that violates its schema into a bare 500', async () => {
+    vi.spyOn(repo, 'listSyntheticAppointments').mockResolvedValueOnce([
+      { ...APPOINTMENT, patientName: 'LEAK_MARKER' }
+    ] as never);
+    const response = await call(
+      ROUTES.find(
+        (r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET'
+      )!,
+      withSession('manager.m_001')
+    );
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain('LEAK_MARKER');
+    expect(response.body).not.toContain('patientName');
+    expect(response.body).not.toMatch(/unrecognized|issues|ZodError/i);
+  });
+
+  it('returns the bare array for a schema-valid appointment list', async () => {
+    vi.spyOn(repo, 'listSyntheticAppointments').mockResolvedValueOnce([
+      APPOINTMENT
+    ] as never);
+    const response = await call(
+      ROUTES.find(
+        (r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET'
+      )!,
+      withSession('manager.m_001')
+    );
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([APPOINTMENT]);
+  });
+
+  it('returns 200 for a stored appointment that carries updatedAt', async () => {
+    const stored = { ...APPOINTMENT, updatedAt: '2026-12-09T00:00:00.000Z' };
+    vi.spyOn(repo, 'listSyntheticAppointments').mockResolvedValueOnce([
+      stored
+    ] as never);
+    const response = await call(
+      ROUTES.find(
+        (r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET'
+      )!,
+      withSession('manager.m_001')
+    );
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual([stored]);
   });
 });
