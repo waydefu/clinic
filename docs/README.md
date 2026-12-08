@@ -63,6 +63,8 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Surgery, follow-up, payment and settlement expansion plan (2026-07-28)](product/2026-07-28-surgery-follow-up-expansion-plan.md) — plan-only normalization of the owner-provided surgery workflow into a separate Expansion S track, including Calendar inbound review, clinical/financial data boundaries and D-014～D-016
 - [Stage 2 identity and cloud change plan (2026-07-28)](architecture/stage-2-identity-and-cloud-change-plan-2026-07-28.md) — plan-only translation of approved D-006/D-010 values into reviewable identity, MFA, session, revocation, delegation-code and isolated-staging slices
 - [第一期交接總規劃（2026-12-02）](plans/2026-12-02-phase1-handover-master-plan.md) — PLAN-ONLY：12/10 交接的窗口、驗收單、文件與交付後維運清單；決策見登記簿 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02`、`PHASE1-DELIVERY-2026-12-02`；不是核准或證據。
+- [正式環境 readiness 清單與審批包（2026-12-08）](plans/2026-12-08-production-readiness-checklist.md) — PLAN-ONLY：GO／HOLD／NO-GO 清單、各項證據與負責人、負責人簽核項；目前整體 NO-GO，不授權部署或真實資料
+- [第一期已知限制與延後清單（2026-12-08）](plans/2026-12-08-phase1-known-limitations.md) — 不交付、NOT_RUN／UNAVAILABLE、正式上線前條件與 12/10 後維運項目的彙整；不是核准或證據
 - [第一階段 RC 交付計畫（2026-11-08）](plans/2026-11-08-phase1-rc-delivery-plan.md) — PLAN-ONLY／進度台帳（交付定義與 RC 條件現況見登記簿 `PHASE1-SCOPE-2026-11-30`），含 CP-10 歸屬、待決期限、時程與 59 包總表；不是核准或證據。
 - [C2～C6 RC 部署申請草稿（2026-11-15）](plans/2026-11-15-c2-c6-rc-deployment-requests.md) — 草稿（歷史）：狀態停在 2026-11-20 盤點；不是核准
 - [11/18 C1 窗口計畫：補齊 C2～C5 並做 C6（2026-11-18）](plans/2026-11-18-c2-c6-window-plan.md) — 已於 11/18 執行，見[窗口報告](reviews/2026-11-18-c1-window-c2-c6.md)
@@ -153,6 +155,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 
 - [第一期三個介面的美術與版面標準](design/art-layout-standard.md) — 預約頁、工作臺、日曆審核，手機優先；逐條準則判定、證據類別與嚴重度，不打總分；`ui-art` 技能照這份審查
 - [診所官網的美術、版面與醫療廣告標準](design/official-site-standard.md) — 官網的驗收標準（廠商維護）；醫療廣告不合格一律 P1
+- [官網廠商交接包](design/official-site-vendor-handover.md) — 官網與預約頁的一致項目（SITE-H）與廠商驗收清單 22 項；不含診所私有資料、價格或合約
 - [網頁設計、動效與美學評分研究（2026-10-12）](design/2026-10-12-design-research.md) — 得獎評審標準、第一印象證據、專業流程、繁中排版與動效的具體值、醫療網站模式，以及程式化美學評分的指標與使用紀律；評分工具已於 2026-12 刪除
 
 - [官網改版（2026-10-11～12）](design/2026-10-11-clinic-homepage-redesign.md) — 首頁品牌牆與相簿、內頁改版、療程插圖替換與素材權利、動效取捨、預算，以及待業主審的文案對照表；2026-10-20 起不等 C1，合併時機見決策登記簿同日條目
@@ -199,6 +202,8 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 
 ## 5. Operations
 
+- [Phase 1 runbook 一覽](runbooks/README.md) — 第一期（C1 合成環境、12/10 交接）適用的 runbook 與範圍；哪些已成歷史
+- [櫃台操作說明（繁體中文）](runbooks/front-desk-guide.md) — 櫃台登入、預約清單、建立、到診、改期取消、備註、日曆審核與主畫面捷徑；含約診小編過渡做法；截圖窗口 2 補
 - [管理者操作手冊（繁體中文，source-readiness draft）](runbooks/manager-operations-manual.md) — merged L3 UI 的操作標籤與 fresh reauth 邊界；C1 runtime、盲走、CP-08 captures 與 owner acceptance 仍待完成
 - [Luna 開發環境與額度使用流程](runbooks/luna-development-environment.md) — 固定工具、明確依賴安裝、cache／網路準備；已從官方 GitHub 查證 Luna 定位並試派有界文件工作。
 - [Stage E operational runbook](runbooks/stage-e-operational.md) — API outage, booking write, Firestore, Calendar 410/watch, dead-letter, backup verbs, auth, rate-limit, IAM, rollback, isolated preview; not apply
@@ -233,6 +238,8 @@ Newest first. Each entry is dated evidence, not a plan.
 
 | Date | Review | Result |
 | --- | --- | --- |
+| 2026-12-08 | [隱私告知內容核對](reviews/2026-12-08-privacy-content-check.md) | 公開頁與草稿對程式、登記簿逐項核對（28 項）；不符 7 類、待負責人（D-001 蒐集者名稱與信箱）、待法律；未改公開頁與草稿；CODE-ONLY |
+| 2026-12-08 | [全倉庫維護性清冊](reviews/2026-12-08-maintainability-inventory.md) | 基準 `40f519b1`；最大 20 檔、拆分候選（交付後）、重複邏輯證據、RC-08 基線缺口；僅研究，不改程式碼 |
 | 2026-12-07 | [W12 修補階段交接](reviews/2026-12-07-w12-fix-stage-handoff.md) | #689～#694 合併、CI `verify` 全 success（CI-VERIFIED，未部署）；盲測回歸 2 項已修；次要觀察 F-W12-18～30；未決：網域名稱、F-W12-03、合約簽署、12/9 窗口補測 |
 | 2026-12-06 | [C1 窗口讀回（12/6 凌晨，窗口 1＋2 合併）](reviews/2026-12-06-c1-window-readback.md) | 凍結 b81f4544；部署、29 筆舊候選清理、實測、收尾完成；12/1 日曆同步 P1 回歸 PASS；新發現 F-W12-01～17（兩項 P1）；F-1201-06、14 仍 FAIL；F-1201-07、B-4 NOT_RUN |
 | 2026-12-01 | [C1 窗口讀回（12/1 晚）](reviews/2026-12-01-c1-window-readback.md) | 凍結 8601f12b；首次建置因建置機 umask 失敗、改 git archive 重建後部署；預約頁與工作臺主流程大致 PASS，日曆雙向不通過（改期 outbox id 超長 dead_letter、刪除不偵測、標題格式不一致）；C-03 介面送不出；18 項發現；已收尾（維護 true、stage1、靜態 Hosting、排程 PAUSED） |

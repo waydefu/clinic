@@ -922,6 +922,27 @@ describe('CalendarSyncEngine', () => {
       }
     );
 
+    // F-W12-03 / PHASE1-AUDIT-GOVERNANCE-2026-12-07: a completed visit whose
+    // event disappears is recorded on the mirror, never offered as a cancel.
+    it('records the delete of a completed visit on the mirror without a cancel candidate', async () => {
+      for (const bare of [false, true]) {
+        const { repository, baseline } = await projected('completed');
+        const summary = await sync(
+          repository,
+          bare
+            ? { id: eventId, etag: 'etag-completed-gone', status: 'cancelled' }
+            : { ...baseline, etag: 'etag-completed-gone', status: 'cancelled' }
+        );
+        expect(summary.candidates).toBe(0);
+        expect(summary.skipped).toBe(1);
+        expect(repository.commits[1]?.mutations[0]?.candidate).toBeUndefined();
+        expect(repository.mirrors.get(eventId)).toMatchObject({
+          externalStatus: 'cancelled',
+          etag: 'etag-completed-gone'
+        });
+      }
+    });
+
     it('opens no candidate when the deleted event belongs to an appointment that no longer exists', async () => {
       const { repository } = await projected('confirmed');
       repository.clinicAppointments.delete(appointmentId);

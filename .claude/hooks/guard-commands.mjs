@@ -109,10 +109,6 @@ const ASK = [
     'This changes machine-wide Git configuration outside the repository.'
   ],
   [
-    /^gh\s+pr\s+merge\b/i,
-    'Merging a pull request is an outward-facing action; confirm the required checks passed on this exact commit first.'
-  ],
-  [
     /^rm\s+(?:-\w+\s+)*-\w*[rR]\w*f|^rm\s+(?:-\w+\s+)*-\w*f\w*[rR]/,
     'Recursive force delete. Never delete a shared pnpm store or a Playwright cache; repository-local node_modules only, and only when the user asked.'
   ],
@@ -239,12 +235,12 @@ function isMutatingGcloud(part) {
 }
 
 const GH_API_REASON =
-  'This gh api call merges a pull request or writes repository settings, branch protection, rulesets, secrets or variables, environments, or commit statuses/checks. The owner confirms these (same as gh pr merge); read-only GET calls are not affected.';
+  'This gh api call writes repository settings, branch protection, rulesets, secrets or variables, environments, or commit statuses/checks. The owner confirms these; read-only GET calls are not affected. Merging a pull request is not asked: agents self-merge once required checks pass (register PHASE1-AUDIT-GOVERNANCE-2026-12-07).';
 
 const GH_API_SETTINGS_PATH =
-  /^repos\/[^/]+\/[^/]+\/?$|\/branches\/.+\/protection|\/rulesets\b|\/(?:secrets|variables)(?:\/|$)|\/actions\/permissions|\/statuses\/|\/check-runs|\/environments\b|\/pulls\/\d+\/merge\b/i;
+  /^repos\/[^/]+\/[^/]+\/?$|\/branches\/.+\/protection|\/rulesets\b|\/(?:secrets|variables)(?:\/|$)|\/actions\/permissions|\/statuses\/|\/check-runs|\/environments\b/i;
 const GH_GRAPHQL_SETTINGS_MUTATION =
-  /\bmutation\b[\s\S]*\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset|Environment|CheckRun|CheckSuite)|updateRepository|mergePullRequest|enablePullRequestAutoMerge)\b/;
+  /\bmutation\b[\s\S]*\b(?:(?:create|update|delete)(?:BranchProtectionRule|RepositoryRuleset|Environment|CheckRun|CheckSuite)|updateRepository)\b/;
 
 // `gh api` defaults to GET and switches to POST once a field or body is given;
 // an explicit -X/--method wins either way.

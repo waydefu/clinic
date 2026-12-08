@@ -863,6 +863,67 @@ describe('idempotency and transaction bounds', () => {
   });
 });
 
+// permanentlyDelete counts every write and refuses above MAX_TRANSACTION_WRITES
+// = 400 via assertWriteLimit (business-delivery-retention.repository.ts, the
+// permanent-delete transaction), with no partial delete. Fixture: patient +
+// lookup index + booking guard + retention log = 4 fixed writes, plus 2 per
+// appointment (the delete and its calendar job).
+describe('permanent deletion write limit (E6)', () => {
+  const command = {
+    ...baseCommand(),
+    idempotencyKey: 'delete-limit-key-001',
+    now: '2030-10-31T00:00:00.000Z',
+    reasonCode: 'patient_request' as const
+  };
+
+  async function seedAtWriteCount(extraState: boolean): Promise<void> {
+    await seedPatient({ archived: true });
+    const batch = db.batch();
+    for (let index = 0; index < 198; index += 1) {
+      batch.set(
+        db
+          .collection(COLLECTIONS.appointments)
+          .doc(`appointment_ret_cap_${index}`),
+        { patientId: PATIENT_ID, patientArchived: true, status: 'completed' }
+      );
+    }
+    batch.set(db.collection(COLLECTIONS.patientBookingGuards).doc(PATIENT_ID), {
+      patientId: PATIENT_ID
+    });
+    if (extraState) {
+      batch.set(db.collection(COLLECTIONS.followUpState).doc(PATIENT_ID), {
+        patientId: PATIENT_ID,
+        required: false
+      });
+    }
+    await batch.commit();
+  }
+
+  it('deletes at exactly 400 writes', async () => {
+    await seedAtWriteCount(false); // 4 + 2 * 198 = 400
+    const result = await repository.permanentlyDelete(command);
+    expect(result.layers.appointments).toBe(198);
+    expect((await db.collection(COLLECTIONS.appointments).get()).size).toBe(0);
+    expect(await retentionJobs()).toHaveLength(198);
+  });
+
+  it('refuses at 401 writes and changes nothing', async () => {
+    await seedAtWriteCount(true); // 401
+    await expect(repository.permanentlyDelete(command)).rejects.toBeInstanceOf(
+      ConflictError
+    );
+    expect((await db.collection(COLLECTIONS.appointments).get()).size).toBe(
+      198
+    );
+    expect(
+      (await db.collection(PATIENT_COLLECTIONS.patients).doc(PATIENT_ID).get())
+        .exists
+    ).toBe(true);
+    expect((await db.collection(RETENTION_COLLECTIONS.log).get()).size).toBe(0);
+    expect(await retentionJobs()).toHaveLength(0);
+  });
+});
+
 // A03 (SOL-RETENTION): the pending-deletion list is read in bounded pages that
 // continue after the last record returned, ordered by (restorableUntil, ID),
 // so records with the same time are neither skipped nor repeated.
