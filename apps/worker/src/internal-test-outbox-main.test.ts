@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { request } from 'node:http';
@@ -316,6 +316,7 @@ describe('internal-test outbox response contract admission', () => {
           unexpectedEmail: 'synthetic-contact@example.invalid'
         })
     };
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
     const server = createInternalTestOutboxServer(runtime);
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
@@ -324,7 +325,18 @@ describe('internal-test outbox response contract admission', () => {
       const drain = await http(port, '/tasks/outbox-drain', 'POST');
       expect(drain.status).toBe(500);
       expect(drain.body).toBe('');
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const raw = String(errorSpy.mock.calls[0]![0]);
+      expect(JSON.parse(raw)).toEqual({
+        severity: 'ERROR',
+        service: 'internal-test-outbox-worker',
+        event: 'response_contract_mismatch',
+        route: '/tasks/outbox-drain',
+        errorCode: 'response_contract_mismatch'
+      });
+      expect(raw).not.toContain('example.invalid');
     } finally {
+      errorSpy.mockRestore();
       server.close();
       await once(server, 'close');
     }

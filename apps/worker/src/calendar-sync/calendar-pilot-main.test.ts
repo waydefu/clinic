@@ -331,7 +331,7 @@ describe('calendar-pilot structured logging and crash safety', () => {
     });
   });
 
-  it('logs low-cardinality completion metrics and rejects an extra summary field with a bare 500', async () => {
+  it('logs low-cardinality completion metrics for a valid summary', async () => {
     const lines: string[] = [];
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
       lines.push(String(chunk));
@@ -344,7 +344,6 @@ describe('calendar-pilot structured logging and crash safety', () => {
           acquired: true,
           processedJobs: 1,
           failedJobs: 0,
-          unexpectedEmail: 'synthetic-contact@example.invalid',
           sync: {
             mode: 'incremental',
             pages: 1,
@@ -364,8 +363,7 @@ describe('calendar-pilot structured logging and crash safety', () => {
     const port = (server.address() as AddressInfo).port;
     try {
       const sync = await http(port, '/tasks/calendar-sync', 'POST');
-      expect(sync.status).toBe(500);
-      expect(sync.body).toBe('');
+      expect(sync.status).toBe(200);
       const completed = lines
         .map((line) => JSON.parse(line.trim()))
         .find((entry) => entry.event === 'calendar_sync_completed');
@@ -464,6 +462,48 @@ describe('calendar pilot production wiring', () => {
 });
 
 describe('calendar-pilot response contract admission', () => {
+  it('logs one mismatch line and no completion for an invalid summary', async () => {
+    const lines: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const server = createCalendarPilotServer({
+      inspect: () => Promise.resolve(CLEAN_INSPECTION),
+      run: () =>
+        Promise.resolve({
+          acquired: true,
+          processedJobs: 1,
+          failedJobs: 0,
+          unexpectedEmail: 'synthetic-contact@example.invalid'
+        } as never)
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const sync = await http(port, '/tasks/calendar-sync', 'POST');
+      expect(sync.status).toBe(500);
+      expect(sync.body).toBe('');
+      expect(lines.join('')).not.toContain('calendar_sync_completed');
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const raw = String(errorSpy.mock.calls[0]![0]);
+      expect(JSON.parse(raw)).toEqual({
+        severity: 'ERROR',
+        service: 'calendar-pilot-worker',
+        event: 'response_contract_mismatch',
+        route: '/tasks/calendar-sync',
+        errorCode: 'response_contract_mismatch'
+      });
+      expect(raw).not.toContain('example.invalid');
+    } finally {
+      vi.restoreAllMocks();
+      server.close();
+      await once(server, 'close');
+    }
+  });
+
   it('answers 500 with no payload when health snapshot has an extra field', async () => {
     const server = createCalendarPilotServer({
       inspect: () =>

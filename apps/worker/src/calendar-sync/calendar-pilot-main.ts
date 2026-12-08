@@ -218,27 +218,42 @@ interface ResponseSchema {
   };
 }
 
-/** Validate a 200 body; a mismatch is a bare 500 with no payload or issues. */
+/**
+ * Validate a 200 body; a mismatch is a bare 500 with no payload or issues,
+ * plus one log line carrying only the event, route and error code.
+ * Returns whether the validated body was sent.
+ */
 function sendValidated(
   response: import('node:http').ServerResponse,
+  route: '/live' | '/health' | '/tasks/calendar-sync',
   schema: ResponseSchema,
   body: unknown,
   status = 200
-) {
+): boolean {
   const result = schema.safeParse(body);
   if (!result.success) {
-    if (response.writableEnded) return;
+    console.error(
+      JSON.stringify({
+        severity: 'ERROR',
+        service: SERVICE_NAME,
+        event: 'response_contract_mismatch',
+        route,
+        errorCode: 'response_contract_mismatch'
+      })
+    );
+    if (response.writableEnded) return false;
     response.writeHead(500);
     response.end();
-    return;
+    return false;
   }
   send(response, status, result.data);
+  return true;
 }
 
 export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
   return createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/live') {
-      sendValidated(response, CalendarPilotWorkerLiveResponseSchema, {
+      sendValidated(response, '/live', CalendarPilotWorkerLiveResponseSchema, {
         service: SERVICE_NAME,
         status: 'ok'
       });
@@ -250,19 +265,24 @@ export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
         .then(() => runtime.inspect())
         .then(
           (inspection) =>
-            sendValidated(response, CalendarPilotWorkerHealthResponseSchema, {
-              service: SERVICE_NAME,
-              status: inspection.alerts.some(
-                (alert) => alert.severity === 'immediate'
-              )
-                ? 'degraded'
-                : 'ok',
-              health: inspection.health,
-              snapshot: inspection.snapshot,
-              alerts: inspection.alerts,
-              inboundEnabled: inspection.inboundEnabled,
-              outboundEnabled: inspection.outboundEnabled
-            }),
+            sendValidated(
+              response,
+              '/health',
+              CalendarPilotWorkerHealthResponseSchema,
+              {
+                service: SERVICE_NAME,
+                status: inspection.alerts.some(
+                  (alert) => alert.severity === 'immediate'
+                )
+                  ? 'degraded'
+                  : 'ok',
+                health: inspection.health,
+                snapshot: inspection.snapshot,
+                alerts: inspection.alerts,
+                inboundEnabled: inspection.inboundEnabled,
+                outboundEnabled: inspection.outboundEnabled
+              }
+            ),
           (error: unknown) => {
             logError({
               event: 'calendar_health_failed',
@@ -293,6 +313,14 @@ export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
       })
       .then(
         (summary) => {
+          // Validate first: no success log for a response that then fails.
+          const sent = sendValidated(
+            response,
+            '/tasks/calendar-sync',
+            CalendarPilotWorkerSyncResponseSchema,
+            summary
+          );
+          if (!sent) return;
           logInfo({
             event: 'calendar_sync_completed',
             route: '/tasks/calendar-sync',
@@ -300,11 +328,6 @@ export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
             reconciled: runtime.reconcile !== undefined,
             ...safeSyncMetrics(summary)
           });
-          sendValidated(
-            response,
-            CalendarPilotWorkerSyncResponseSchema,
-            summary
-          );
         },
         (error: unknown) => {
           logError({

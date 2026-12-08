@@ -40,15 +40,28 @@ interface ResponseSchema {
   };
 }
 
-/** Validate a 200 body; a mismatch is a bare 500 with no payload or issues. */
+/**
+ * Validate a 200 body; a mismatch is a bare 500 with no payload or issues,
+ * plus one log line carrying only the event, route and error code.
+ */
 function sendValidated(
   response: import('node:http').ServerResponse,
+  route: '/live' | '/health' | '/ready' | '/tasks/outbox-drain',
   schema: ResponseSchema,
   body: unknown,
   status = 200
 ) {
   const result = schema.safeParse(body);
   if (!result.success) {
+    console.error(
+      JSON.stringify({
+        severity: 'ERROR',
+        service: 'internal-test-outbox-worker',
+        event: 'response_contract_mismatch',
+        route,
+        errorCode: 'response_contract_mismatch'
+      })
+    );
     if (response.writableEnded) return;
     response.writeHead(500);
     response.end();
@@ -68,7 +81,7 @@ export function createInternalTestOutboxServer(
   const processingEnabled = options.processingEnabled !== false;
   return createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/live') {
-      sendValidated(response, InternalTestOutboxLiveResponseSchema, {
+      sendValidated(response, '/live', InternalTestOutboxLiveResponseSchema, {
         service: 'internal-test-outbox-worker',
         status: 'ok'
       });
@@ -92,6 +105,7 @@ export function createInternalTestOutboxServer(
             );
             sendValidated(
               response,
+              request.url === '/ready' ? '/ready' : '/health',
               InternalTestOutboxHealthResponseSchema,
               {
                 service: 'internal-test-outbox-worker',
@@ -129,7 +143,12 @@ export function createInternalTestOutboxServer(
     }
     void runtime.run().then(
       (drain) =>
-        sendValidated(response, InternalTestOutboxDrainResponseSchema, drain),
+        sendValidated(
+          response,
+          '/tasks/outbox-drain',
+          InternalTestOutboxDrainResponseSchema,
+          drain
+        ),
       () => send(response, 503, { error: 'worker_unavailable' })
     );
   });
