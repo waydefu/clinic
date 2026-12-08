@@ -9,6 +9,7 @@ import { DomainError } from './errors.js';
  * defined here. `outcome_unknown` means a provider write may already have
  * taken effect, so it is never retried (a retry could double-write to Google
  * Calendar) and is left `failed` + `needs_reconcile` for reconciliation.
+ * An unrecognised failure class at runtime is treated the same way.
  */
 
 export type CalendarPilotFailureClass =
@@ -46,7 +47,10 @@ export function decideCalendarPilotJobRetry(
     );
   assertUtcTimestamp(now, 'now');
 
-  if (failureClass === 'outcome_unknown')
+  // Fail closed: any class other than the two known retry-safe ones
+  // (including outcome_unknown and an unrecognised runtime value) is held
+  // for reconciliation, never retried.
+  if (failureClass !== 'transient' && failureClass !== 'permanent')
     return { status: 'failed', attempts, failureCode: 'needs_reconcile' };
   if (failureClass === 'permanent' || attempts >= MAX_ATTEMPTS)
     return { status: 'dead_letter', attempts };
