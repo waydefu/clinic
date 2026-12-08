@@ -7,15 +7,18 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 import { syntheticOpenMaintenanceControl } from '../../../../tests/helpers/synthetic-maintenance.js';
 
+import { CalendarError } from '../calendar-port.js';
 import {
   GoogleCalendarEventReader,
   GoogleCalendarEventWriter,
+  GoogleCalendarSyncError,
   type CalendarWriteEvent
 } from './google-sync-client.js';
 import {
   assertExpectedMirrorEtag,
   CalendarPilotRuntime,
   claimCalendarPilotJobs,
+  classifyCalendarPilotJobFailure,
   C1_SYNTHETIC_CALENDAR_SOURCE_ID,
   calendarWriteEventForConfirmedAppointment,
   calendarWriteEventForMirror,
@@ -1713,4 +1716,51 @@ describe('calendar pilot worker lease automatic unlock (D2)', () => {
       expect(lease.audits()).toEqual([]);
     }
   );
+});
+
+describe('classifyCalendarPilotJobFailure (H1-2)', () => {
+  const unavailable = Object.assign(new Error('Synthetic unavailable.'), {
+    code: 14
+  });
+
+  it.each([
+    ['a validation error', new Error('Synthetic appointment is missing.')],
+    [
+      'a non-retryable Calendar reply',
+      new GoogleCalendarSyncError('x', 403, false)
+    ],
+    ['a non-retryable token failure', new CalendarError('x', false)],
+    ['a non-Error value', 'synthetic']
+  ])('treats %s before any Calendar write as permanent', (_name, error) => {
+    expect(classifyCalendarPilotJobFailure(error, false)).toBe('permanent');
+  });
+
+  it.each([
+    ['a retryable token exchange failure', new CalendarError('x', true)],
+    ['a Firestore UNAVAILABLE error', unavailable]
+  ])('treats %s before any Calendar write as transient', (_name, error) => {
+    expect(classifyCalendarPilotJobFailure(error, false)).toBe('transient');
+  });
+
+  it('does not read a gRPC-like code off a Calendar error as transient', () => {
+    expect(
+      classifyCalendarPilotJobFailure(
+        Object.assign(new GoogleCalendarSyncError('x', 400, false), {
+          code: 14
+        }),
+        false
+      )
+    ).toBe('permanent');
+  });
+
+  it.each([
+    new Error('Synthetic appointment is missing.'),
+    new CalendarError('x', true),
+    unavailable,
+    new GoogleCalendarSyncError('x', 200, false)
+  ])('never retries once a Calendar write was dispatched: %s', (error) => {
+    expect(classifyCalendarPilotJobFailure(error, true)).toBe(
+      'outcome_unknown'
+    );
+  });
 });

@@ -23,11 +23,13 @@ import {
   type CalendarPilotRuntimeJobRecord
 } from '@beauessence/contracts';
 import {
+  decideCalendarPilotJobRetry,
   formatBusyTitle,
   formatSyntheticAppointmentTitle,
   isUtcIsoTimestamp,
   parseCalendarEntry,
   type CalendarBookingKind,
+  type CalendarPilotFailureClass,
   type CalendarServiceId,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
@@ -35,6 +37,7 @@ import {
   createCloudAdcTokenProvider,
   createServiceAccountTokenProvider
 } from '../google-calendar.js';
+import { CalendarError } from '../calendar-port.js';
 import { calendarEventId } from './calendar-pilot-event-id.js';
 import { FirestoreCalendarPilotReconciliationAdapter } from './calendar-pilot-reconcile-adapter.js';
 import {
@@ -230,8 +233,12 @@ export async function claimCalendarPilotJobs(
 
 interface PilotLeaseContext extends CalendarPilotWorkerLease {
   readonly document?: DocumentSnapshot;
-  /** `lastWrite`: the latest dispatched request could change the Calendar. */
-  readonly dispatch: { pending: number; lastWrite?: boolean };
+  /**
+   * `lastWrite`: the latest dispatched request could change the Calendar.
+   * `writes`: non-GET requests dispatched so far in this run (H1-2 uses the
+   * per-job delta to tell whether a failed job may already have taken effect).
+   */
+  readonly dispatch: { pending: number; lastWrite?: boolean; writes?: number };
   readonly timing: { readonly wall: number; readonly monotonic: number };
   readonly reconciliationDeadline?: number;
 }
@@ -370,6 +377,67 @@ function safeFailureCode(error: unknown): string {
   if (error instanceof Error && error.name === 'GoogleCalendarSyncError')
     return 'calendar_api_error';
   return 'worker_error';
+}
+
+// Firestore/gRPC status codes that report a request that was not carried out
+// and may be retried: DEADLINE_EXCEEDED, RESOURCE_EXHAUSTED, ABORTED, UNAVAILABLE.
+const TRANSIENT_GRPC_CODES: ReadonlySet<unknown> = new Set([4, 8, 10, 14]);
+
+/**
+ * H1-2 failure classes for a job that reached the generic failure branch of
+ * `runAdmitted` (POSTACCEPT-EARLY-2026-12-09). Conservative by construction:
+ *
+ * | Condition (checked in order)                                   | Class           |
+ * | -------------------------------------------------------------- | --------------- |
+ * | (quarantine branch, unchanged) OutcomeUnknown, Calendar 412,   | outcome_unknown |
+ * |   retryable Calendar status (408/425/429/5xx) or read failure  |                 |
+ * | a non-GET Calendar request was dispatched in this attempt      | outcome_unknown |
+ * | retryable OAuth token exchange failure (no Calendar request)   | transient       |
+ * | Firestore DEADLINE_EXCEEDED / RESOURCE_EXHAUSTED / ABORTED /   | transient       |
+ * |   UNAVAILABLE, no Calendar write dispatched                    |                 |
+ * | anything else with no Calendar write dispatched (validation,   | permanent       |
+ * |   non-retryable Calendar 4xx on a read, unreadable records)    |                 |
+ *
+ * `transient` is only ever chosen when no Calendar write left this worker in
+ * the attempt, so a retry cannot double-write. `outcome_unknown` is never
+ * retried; it stays `failed` + `needs_reconcile` for the reconciler.
+ */
+export function classifyCalendarPilotJobFailure(
+  error: unknown,
+  writeDispatched: boolean
+): CalendarPilotFailureClass {
+  if (writeDispatched) return 'outcome_unknown';
+  if (error instanceof CalendarError && error.retryable) return 'transient';
+  const code =
+    typeof error === 'object' && error !== null
+      ? (error as { readonly code?: unknown }).code
+      : undefined;
+  if (
+    !(error instanceof GoogleCalendarSyncError) &&
+    !(error instanceof CalendarError) &&
+    TRANSIENT_GRPC_CODES.has(code)
+  )
+    return 'transient';
+  return 'permanent';
+}
+
+/**
+ * H1-2 review: an upsert job settles against the appointment's current
+ * status. A cancelled appointment is no longer projected (its cancel queues a
+ * projection delete), so the upsert is superseded rather than written. Any
+ * other status fails closed: the error is thrown before any Calendar request,
+ * so nothing reaches Google and the job dead-letters as a permanent failure.
+ */
+export function appointmentUpsertDisposition(
+  value: unknown
+): 'upsert' | 'superseded' {
+  const status =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)['status']
+      : undefined;
+  if (status === 'confirmed') return 'upsert';
+  if (status === 'cancelled') return 'superseded';
+  throw new Error('Synthetic appointment status is not recognised.');
 }
 
 function storedAppointment(value: unknown): StoredAppointment {
@@ -711,6 +779,7 @@ export class CalendarPilotRuntime {
         ).toUpperCase() !== 'GET';
       lease.dispatch.pending += 1;
       lease.dispatch.lastWrite = write;
+      if (write) lease.dispatch.writes = (lease.dispatch.writes ?? 0) + 1;
       let response: Response;
       try {
         response = await fetch(input instanceof Request ? input : url.href, {
@@ -1001,6 +1070,178 @@ export class CalendarPilotRuntime {
     });
   }
 
+  /**
+   * H1-2: settles a failed attempt with `decideCalendarPilotJobRetry` under
+   * the same job lease fence as completion; a lost lease throws and writes
+   * nothing. The attempt count comes from the authoritative job document.
+   */
+  private async settleFailedJob(
+    document: DocumentSnapshot,
+    lease: PilotLeaseContext,
+    failureClass: CalendarPilotFailureClass,
+    errorCode: string
+  ): Promise<void> {
+    if (failureClass === 'outcome_unknown') {
+      await this.completeJob(document, lease, 'failed', 'needs_reconcile');
+      return;
+    }
+    await this.withLease(
+      { ...lease, document },
+      (transaction, now, currentJob) => {
+        const stored: unknown = currentJob?.['attemptCount'] ?? 0;
+        const previous =
+          typeof stored === 'number' &&
+          Number.isSafeInteger(stored) &&
+          stored >= 0
+            ? stored
+            : undefined;
+        // An unreadable count cannot bound retries: stop instead of looping.
+        const decision = decideCalendarPilotJobRetry({
+          attempts: previous === undefined ? 1 : previous + 1,
+          failureClass: previous === undefined ? 'permanent' : failureClass,
+          now
+        });
+        const released = {
+          leaseOwner: null,
+          leaseExpiresAt: null,
+          lastErrorCode: errorCode,
+          attemptCount: decision.attempts
+        };
+        transaction.update(
+          document.ref,
+          decision.status === 'pending'
+            ? {
+                ...released,
+                status: 'pending',
+                nextAttemptAt: decision.nextAttemptAt
+              }
+            : {
+                ...released,
+                status: 'dead_letter',
+                nextAttemptAt: null,
+                deadLetteredAt: now
+              }
+        );
+      }
+    );
+  }
+
+  /** H1-2: dead-lettered jobs, oldest first (uses the (status, createdAt) index). */
+  public async deadLetters(limit = JOB_BATCH_SIZE): Promise<
+    readonly {
+      readonly jobId: string;
+      readonly kind: unknown;
+      readonly attemptCount: unknown;
+      readonly lastErrorCode: unknown;
+      readonly deadLetteredAt: unknown;
+      readonly generation: unknown;
+    }[]
+  > {
+    if (!Number.isInteger(limit) || limit < 1 || limit > JOB_BATCH_SIZE)
+      throw new Error('Calendar pilot dead-letter limit is invalid.');
+    const page = await this.db
+      .collection('calendar_pilot_outbox')
+      .where('status', '==', 'dead_letter')
+      .orderBy('createdAt', 'asc')
+      .limit(limit)
+      .get();
+    return page.docs.map((document) => {
+      const data: Record<string, unknown> = document.data();
+      return {
+        jobId: document.id,
+        kind: data['kind'],
+        attemptCount: data['attemptCount'],
+        lastErrorCode: data['lastErrorCode'],
+        deadLetteredAt: data['deadLetteredAt'],
+        generation: data['generation']
+      };
+    });
+  }
+
+  /**
+   * H1-2: puts a dead-lettered job back on the same document (never a new
+   * job). A job whose generation is no longer the active source generation is
+   * marked `superseded` instead of being resent, and so is an upsert whose
+   * appointment has since been cancelled (an unrecognised appointment status
+   * rejects the requeue). The transaction re-reads the
+   * job, so only a `dead_letter` job (which no worker holds) can change; the
+   * time recorded is Firestore's read time, not this worker's clock.
+   */
+  public async requeue(
+    jobId: string,
+    requestedBy: string
+  ): Promise<'pending' | 'superseded'> {
+    if (!/^[A-Za-z0-9_-]{1,128}$/.test(jobId))
+      throw new Error('Calendar pilot job ID is invalid.');
+    if (
+      requestedBy.trim() === '' ||
+      requestedBy !== requestedBy.trim() ||
+      requestedBy.length > 128
+    )
+      throw new Error('Calendar pilot requeue actor is invalid.');
+    return this.maintenanceControl.run(() =>
+      this.db.runTransaction(async (transaction) => {
+        const ref = this.db.collection('calendar_pilot_outbox').doc(jobId);
+        const current = await transaction.get(ref);
+        const configuration = await transaction.get(
+          this.db.collection('calendar_pilot_configuration').doc('active')
+        );
+        if (!current.exists) throw new Error('Calendar pilot job is missing.');
+        if (!configuration.exists)
+          throw new Error('CAL-PILOT configuration is missing.');
+        const job = parseCalendarPilotRecord(
+          CalendarPilotRuntimeJobRecordSchema,
+          current.data()
+        );
+        if (job.status !== 'dead_letter')
+          throw new Error('Calendar pilot job is not dead-lettered.');
+        let appointmentCancelled = false;
+        if (job.kind === 'calendar_projection_upsert') {
+          if (job.localRecordId === undefined)
+            throw new Error('Local record is missing.');
+          const appointment = await transaction.get(
+            this.db
+              .collection('calendar_pilot_appointments')
+              .doc(job.localRecordId)
+          );
+          if (!appointment.exists)
+            throw new Error('Synthetic appointment is missing.');
+          appointmentCancelled =
+            appointmentUpsertDisposition(appointment.data()) === 'superseded';
+        }
+        const version = parseCalendarPilotRecord(
+          CalendarPilotLeaseConfigurationRecordSchema,
+          configuration.data()
+        ).version;
+        const readTime = serverReadTime(current);
+        if (!Number.isFinite(readTime))
+          throw new Error('Firestore read time is unavailable.');
+        const requeuedAt = new Date(readTime).toISOString();
+        const audit = { requeuedBy: requestedBy, requeuedAt };
+        if (
+          appointmentCancelled ||
+          (job.generation !== undefined && job.generation !== version)
+        ) {
+          transaction.update(ref, {
+            ...audit,
+            status: 'superseded',
+            completedAt: requeuedAt
+          });
+          return 'superseded' as const;
+        }
+        transaction.update(ref, {
+          ...audit,
+          status: 'pending',
+          attemptCount: 0,
+          nextAttemptAt: null,
+          leaseOwner: null,
+          leaseExpiresAt: null
+        });
+        return 'pending' as const;
+      })
+    );
+  }
+
   private async preflight(
     job: PilotJob,
     document: DocumentSnapshot,
@@ -1196,6 +1437,8 @@ export class CalendarPilotRuntime {
       .get();
     if (!appointment.exists)
       throw new Error('Synthetic appointment is missing.');
+    if (appointmentUpsertDisposition(appointment.data()) === 'superseded')
+      return 'superseded';
     const data = storedAppointment(appointment.data());
     await writer.upsert({
       eventId: calendarEventId(job.localRecordId),
@@ -1429,6 +1672,7 @@ export class CalendarPilotRuntime {
           document.data()
         );
         const jobLease = { ...lease, document };
+        const writesBefore = lease.dispatch.writes ?? 0;
         try {
           await this.withLease(jobLease);
           if (job.kind === 'calendar_source_preflight')
@@ -1468,10 +1712,13 @@ export class CalendarPilotRuntime {
             throw new CalendarPilotLeaseLostError();
           }
           if (error instanceof CalendarPilotLeaseLostError) throw error;
-          await this.completeJob(
+          await this.settleFailedJob(
             document,
             lease,
-            'failed',
+            classifyCalendarPilotJobFailure(
+              error,
+              (lease.dispatch.writes ?? 0) !== writesBefore
+            ),
             safeFailureCode(error)
           );
           failedJobs += 1;
