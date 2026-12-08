@@ -697,6 +697,37 @@ describe('heredoc bodies are classified unless an allowlisted receiver reads the
     expect(verdict.reason).toContain('heredoc body');
     expect(verdict.reason).toContain('--body-file <file>');
   });
+  it.each([
+    "git commit -F - <<'EOF'\ngcloud run deploy svc\nEOF",
+    "git commit -F - <<'EOF'\ngh api -X PATCH repos/o/r\nEOF"
+  ])('applies every hard rule to a data body: %j', (command) => {
+    const verdict = classify(command, () => 'agent/t');
+    expect(verdict.decision).toBe('deny');
+    expect(verdict.reason).toContain('heredoc body');
+  });
+  it.each([
+    // something in the line can change what cat (or git, gh) runs
+    'cat() { "$SHELL"; }; @MSG@',
+    'function cat { "$SHELL"; }; @MSG@',
+    'alias cat=sh; @MSG@',
+    'hash -p /usr/bin/parallel cat; @MSG@',
+    'enable -n echo; @MSG@',
+    'shopt -s expand_aliases; @MSG@',
+    'PATH=/tmp/x:$PATH @MSG@',
+    'export PATH=/tmp/x; @MSG@',
+    'BASH_ENV=/tmp/x @MSG@',
+    // the substitution is not the whole quoted argument
+    'git commit -m "x$(cat <<\'EOF\'\nrm -rf src\nEOF\n)"',
+    'git commit -m " $(cat <<\'EOF\'\nrm -rf src\nEOF\n)"',
+    'git commit -m "$(cat <<\'EOF\'\nrm -rf src\nEOF\n)x"'
+  ])('treats no body as data: %j', (command) => {
+    const msg = 'git commit -m "$(cat <<\'EOF\'\nrm -rf src\nEOF\n)"';
+    // the plain message itself is data, so rm -rf src there is not judged
+    expect(classify(msg, () => 'agent/t')).toBeNull();
+    expect(
+      classify(command.replace('@MSG@', msg), () => 'agent/t').decision
+    ).toBe('deny');
+  });
   it('lets message text through that mentions a denied command mid-line', () => {
     const env = { branchOf: () => 'agent/t', isClean: () => true };
     expect(

@@ -154,6 +154,11 @@ const HEREDOC_OP = /<<(-?)[ \t]*(['"]?)([^\s;&|<>()'"\]}]+)\2(?=[\s;&|<>)]|$)/y;
 const SHELL_COMMAND =
   /(?:^|[\s/;&|(`])(?:(?:ba|da|z|k|c|tc|mk|a)?sh|fish|su|sudo|ssh|eval|source)(?=[\s;&|)`]|$)|(?:^|[;&|(`{]|\b(?:builtin|command|then|do|else))\s*\.(?=\s)/m;
 const TEE = /(?:^|[\s/;&|(`])tee(?=[\s;&|)`]|$)/m;
+// Anything that can change what `cat`, `git` or `gh` resolve to in this command
+// line: a function definition, alias/hash/enable/shopt/builtin, or PATH,
+// BASH_ENV or ENV assignments.
+const REDEFINES_COMMANDS =
+  /\w\s*\(\s*\)|(?:^|[\s;&|(`{])(?:function|alias|hash|enable|shopt|builtin)(?=[\s;&|)`]|$)|\b(?:PATH|BASH_ENV|ENV)\+?=/m;
 
 // The only commands whose heredoc body is treated as data (an allowlist): a
 // commit, tag or gh message read from stdin, and a bare `cat` that is the only
@@ -339,13 +344,17 @@ function scanHeredocs(command) {
 // word) or write it to a file (`>`, `>>`, tee) to be run later. Returns the
 // command without those bodies (`kept`) and the bodies themselves (`data`),
 // which classify still checks against the hard DENY rules.
+// shortcut: a stored message run later (`$(git log -1 --format=%B)` in a
+// later command) is not tracked; the hard rules above still apply to data
+// bodies. Track message provenance if that is ever observed.
 export function splitHeredocBodies(command) {
   const scan = scanHeredocs(command);
   if (
     !scan ||
     /(?<!\|)\|(?!\|)|>/.test(scan.ops) ||
     SHELL_COMMAND.test(scan.words) ||
-    TEE.test(scan.words)
+    TEE.test(scan.words) ||
+    REDEFINES_COMMANDS.test(scan.words)
   )
     return { kept: command, data: '' };
   let kept = '';
@@ -766,10 +775,16 @@ export function classify(command, env = {}) {
     const verdict = classifyPart(part, command, resolvedEnv);
     if (verdict) return verdict;
   }
-  for (const part of segments(data))
+  // The hard rules only: DENY, mutating gcloud, gh api settings writes.
+  for (const part of segments(data)) {
     for (const [pattern, reason] of DENY)
       if (pattern.test(part))
         return deny(part, `${reason} ${HEREDOC_DATA_NOTE}`);
+    if (isMutatingGcloud(part))
+      return deny(part, `${GCLOUD_MUTATION_REASON} ${HEREDOC_DATA_NOTE}`);
+    if (isGhApiSettingsWrite(part))
+      return deny(part, `${GH_API_REASON} ${HEREDOC_DATA_NOTE}`);
+  }
   return null;
 }
 
