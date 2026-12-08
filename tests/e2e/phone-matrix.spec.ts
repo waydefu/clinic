@@ -818,6 +818,18 @@ test('量測：label 包住的控制項照樣量 44px 與形狀，句中連結�
     'main#root > button「送出」'
   ]);
   expect(keys(result.shape)).toEqual(['main#root > label > select「類型」']);
+  for (const field of [
+    'borderTopStyle=',
+    'borderTopWidth=',
+    'borderTopColor=',
+    'backgroundColor=',
+    'appearance=',
+    '--surface=',
+    '--field-border=',
+    'styleSheets=',
+    'readyState='
+  ])
+    expect(result.shape[0]?.detail).toContain(field);
   expect(keys(result.text)).toEqual(['p.note']);
   await expect(measure(page, '#missing', 16)).rejects.toThrow(
     '找不到量測範圍 #missing'

@@ -194,6 +194,7 @@ function probe([rootSelector, minText, secondary]: [
       });
 
     const style = getComputedStyle(control);
+    const rootStyle = getComputedStyle(document.documentElement);
     const painted = (color: string) =>
       color !== 'transparent' && !/rgba\(.*,\s*0\)$/.test(color);
     const looksClickable =
@@ -211,7 +212,21 @@ function probe([rootSelector, minText, secondary]: [
       control.classList.contains('skip-link') ||
       control.classList.contains('brand');
     if (!looksClickable && !exempt)
-      shape.push({ key: controlKey(control), detail: '' });
+      shape.push({
+        key: controlKey(control),
+        detail: [
+          `borderTopStyle=${style.borderTopStyle}`,
+          `borderTopWidth=${style.borderTopWidth}`,
+          `borderTopColor=${style.borderTopColor}`,
+          `backgroundColor=${style.backgroundColor}`,
+          `appearance=${style.appearance}`,
+          `webkitAppearance=${(style as unknown as Record<string, string>)['webkitAppearance']}`,
+          `--surface=${rootStyle.getPropertyValue('--surface').trim()}`,
+          `--field-border=${rootStyle.getPropertyValue('--field-border').trim()}`,
+          `styleSheets=${document.styleSheets.length}`,
+          `readyState=${document.readyState}`
+        ].join(' ')
+      });
   }
 
   // 只看得見的文字：只給報讀器的隱藏文字（1px 外框）不算。

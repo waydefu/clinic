@@ -345,6 +345,47 @@ describe('container runtime file permissions', () => {
     ).toBeGreaterThan(0);
   });
 
+  it.each([
+    [
+      'deploy with a line continuation after a chmod',
+      [
+        'FROM node:x AS build',
+        `RUN chmod -R ${RUNTIME_PERMISSION_MODE} /runtime`,
+        'RUN corepack pnpm --filter x deploy\\',
+        ' --prod /runtime'
+      ].join('\n')
+    ],
+    [
+      'deploy at end of line after a chmod',
+      [
+        'FROM node:x AS build',
+        `RUN chmod -R ${RUNTIME_PERMISSION_MODE} /runtime`,
+        'RUN corepack pnpm --filter x deploy'
+      ].join('\n')
+    ],
+    [
+      'chmod before deploy on one line',
+      [
+        'FROM node:x AS build',
+        `RUN chmod -R ${RUNTIME_PERMISSION_MODE} /runtime \\`,
+        ' && pnpm deploy --prod /runtime'
+      ].join('\n')
+    ],
+    [
+      'no deploy step at all',
+      [
+        'FROM node:x AS build',
+        `RUN chmod -R ${RUNTIME_PERMISSION_MODE} /runtime`
+      ].join('\n')
+    ]
+  ])('rejects %s', (_label, buildStage) => {
+    const errors = reviewContainerPermissions({
+      'x.Dockerfile': dockerfile(buildStage, runtime)
+    });
+    expect(errors.length).toBeGreaterThan(0);
+    expect(errors.join('\n')).toContain('deploy');
+  });
+
   // 正規化指令本身：umask 0077 的樹（0600 檔、0700 目錄與執行檔）要變成其他人可讀、
   // 可進入、可執行但不可寫。
   it.skipIf(process.platform === 'win32')(
