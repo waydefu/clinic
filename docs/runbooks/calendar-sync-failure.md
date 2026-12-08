@@ -50,6 +50,73 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
    Calendar 建立未連結事件。（`requeue` 會寫入 `requeuedBy`／`requeuedAt`。）
 5. 通知技術負責人、記錄根因與修正，並確認死信工作已清除或已保留處理結果。
 
+## CAL-PILOT 工作重試、死信與重新排入（H1-2／H1-3）
+
+適用 `calendar_pilot_outbox` 的工作（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts`）。
+這與上方步驟引用的通用 `OutboxProcessor` 是兩條路徑，不要混用指令。決策函式是純函式
+`decideCalendarPilotJobRetry`（`packages/domain/src/calendar-pilot-job-retry.ts`），重試上限與
+退避沿用 `packages/domain/src/outbox.ts`，這裡不另訂數字。
+本機制隨 H1-2（#747）合併後才生效；排程啟用與否依 `POSTACCEPT-EARLY-2026-12-09`，12/10 驗收前不改現行行為。
+
+### 工作狀態的意義
+
+| 狀態 | 意義 | 下一步 |
+| --- | --- | --- |
+| `pending`，帶 `nextAttemptAt` | 這次失敗可證明沒有送到 Google，排入退避後重試。退避 `30 × 2^(n-1)` 秒，第 1～5 次失敗依序為 30、60、120、240、480 秒（`BASE_BACKOFF_SECONDS`＝30）；第 6 次失敗即轉 `dead_letter`，實際碰不到 `MAX_BACKOFF_SECONDS`＝3600 的上限；`attemptCount` 為已失敗次數 | 自動重試，不需人工 |
+| `dead_letter` | 不可重試的失敗，或失敗次數達 `MAX_ATTEMPTS`＝6。寫入 `deadLetteredAt`、`lastErrorCode`，`nextAttemptAt` 清為 null | 人工排除根因後由負責人重新排入（見下） |
+| `failed` ＋ `needs_reconcile` | **結果不明**：寫入可能已在 Google 生效。永不重試 | 交給 reconciler 全掃描處理；不要手動重送 |
+| `superseded` | 來源 generation 已不是現行的，或 upsert 工作的預約已取消（取消會另排 projection delete），工作作廢 | 無 |
+
+### 錯誤分類（`classifyCalendarPilotJobFailure`）
+
+原則：只有「可證明沒有送到 Google」的失敗才重試，避免重複寫入。
+
+| 條件（依序判斷） | 分類 | 結果 |
+| --- | --- | --- |
+| 本次嘗試已送出任何非 GET 的 Calendar 請求 | `outcome_unknown` | `failed`＋`needs_reconcile` |
+| 隔離分支原有判斷：`OutcomeUnknown`、Calendar 412、可重試的 Calendar 狀態（408／425／429／5xx）或讀取失敗 | `outcome_unknown` | 同上 |
+| 可重試的 OAuth token 交換失敗（沒有 Calendar 請求） | `transient` | `pending`＋退避 |
+| Firestore `DEADLINE_EXCEEDED`／`RESOURCE_EXHAUSTED`／`ABORTED`／`UNAVAILABLE`，且沒有 Calendar 寫入送出 | `transient` | `pending`＋退避 |
+| 其他沒有 Calendar 寫入送出的失敗（驗證錯誤、讀取時不可重試的 Calendar 4xx、記錄無法解析） | `permanent` | 直接 `dead_letter` |
+
+`transient` 累計到第 6 次失敗也會轉 `dead_letter`。`attemptCount` 讀不出來時視為 `permanent`
+直接死信，避免無界重試。執行期出現上表以外的分類值一律比照 `outcome_unknown`（fail closed）。
+upsert 工作重試時會重讀預約狀態：`confirmed` 才寫入 Google；`cancelled` 不寫入、工作標
+`superseded`；其他狀態值不寫入、視為 `permanent` 直接死信。這些判斷與寫回都在工作 lease 的 fence 內做，lease 已失去則不寫入。
+
+### 怎麼看得到
+
+- `/health` 出現 `dead_letter_jobs_present`（`calendar-pilot-health.ts`，立即告警）＝
+  `calendar_pilot_outbox` 至少有一筆 `dead_letter`。C1 期間無告警投遞，靠窗口讀回
+  （見上方「告警無投遞管道」）。
+- 清單：`deadLetters(limit)` 由舊到新回傳 `jobId`、`kind`、`attemptCount`、
+  `lastErrorCode`、`deadLetteredAt`、`generation`。目前沒有 API 路由，也尚無指令；
+  取得清單屬維運操作（待補）。
+
+### 重新排入（requeue）
+
+- **尚無 API 路由，也尚無指令，於窗口內由負責人執行維運腳本（待補）。** 重新排入是維運操作，
+  只在核准窗口內由負責人執行，員工與主管畫面沒有此功能。
+- 語意 `requeue(jobId, requestedBy)`：
+  - `jobId` 須符合 `^[A-Za-z0-9_-]{1,128}$`；`requestedBy` 為去除前後空白後非空、最長
+    128 字元的操作者識別，否則拒絕。
+  - 在同一筆交易內重讀工作，只接受 `dead_letter`；其他狀態、工作或設定不存在都丟錯，不改任何資料。
+  - 沿用同一份工作文件，不建立新工作，同一把 idempotency key。
+  - 工作的 `generation` 與現行來源 generation 不同（已切換來源）時，不重送，改標
+    `superseded` 並寫 `completedAt`，回傳 `superseded`。
+  - 否則設為 `pending`，`attemptCount` 歸 0、`nextAttemptAt`／`leaseOwner`／`leaseExpiresAt`
+    清為 null，回傳 `pending`；下一輪排程即可 claim。
+  - 兩種結果都寫稽核欄位 `requeuedBy`（操作者）與 `requeuedAt`（Firestore 交易讀取時間，不取
+    worker 本機時鐘）。
+  - upsert 工作會在同一筆交易內重讀預約（`calendar_pilot_appointments/<localRecordId>`）：已
+    `cancelled` 時不重送，同樣標 `superseded`；預約不存在或狀態值無法辨識則丟錯、不改資料。
+- 重新排入前：
+  1. 先確認預約目前的狀態。已取消的預約重排後會直接變 `superseded`，不會寫入 Google，這是
+     預期結果，不是失敗。
+  2. 排除 `lastErrorCode` 對應的根因。重排後只有 `transient` 失敗會再走一次退避（30～480
+     秒、共 6 次）後回到死信；`permanent` 失敗在重排後第一次失敗就再回到死信。
+- `failed`＋`needs_reconcile` 的工作不屬 `requeue` 範圍（會被拒絕），一律由 reconciler 處理。
+
 ## CAL-PILOT worker lease 與 `/health` 告警
 
 - 唯讀 Calendar GET 失敗（逾時、連線中斷、5xx）不會留下 worker lease：該輪寫
