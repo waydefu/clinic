@@ -4,6 +4,8 @@ import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 
 import {
   planDurableRateLimit,
+  planDurableRateLimitRelease,
+  type DurableRateLimitRecord,
   type DurableRateLimitConsumeResult,
   type DurableRateLimitStore
 } from '../platform/runtime/durable-rate-limit-store.js';
@@ -36,6 +38,60 @@ export class FirestoreDurableRateLimitStore implements DurableRateLimitStore {
     nowMs: number
   ): Promise<DurableRateLimitConsumeResult> {
     return this.evaluate(key, policy, nowMs, true);
+  }
+
+  public async release(
+    key: string,
+    policy: RateLimitPolicy,
+    nowMs: number,
+    windowStartMs: number
+  ): Promise<void> {
+    await this.db.runTransaction(async (transaction) => {
+      const ref = this.db
+        .collection(RATE_LIMIT_COLLECTION)
+        .doc(documentId(key));
+      // Only the current-version row holds a reservation; legacy rows are
+      // never written.
+      const snapshot = await transaction.get(ref);
+      const data = snapshot.exists
+        ? (snapshot.data() as Record<string, unknown> | undefined)
+        : undefined;
+      const next = planDurableRateLimitRelease(
+        data === undefined
+          ? undefined
+          : ({
+              count: data['count'],
+              windowStartMs: data['windowStartMs'],
+              lockedUntilMs: data['lockedUntilMs'] ?? null
+            } as DurableRateLimitRecord),
+        policy,
+        windowStartMs
+      );
+      if (next === undefined) return;
+      transaction.set(ref, this.row(next, policy, nowMs));
+    });
+  }
+
+  private row(
+    record: DurableRateLimitRecord,
+    policy: RateLimitPolicy,
+    nowMs: number
+  ): Record<string, unknown> {
+    return {
+      count: record.count,
+      windowStartMs: record.windowStartMs,
+      lockedUntilMs: record.lockedUntilMs,
+      updatedAt: new Date(nowMs).toISOString(),
+      // B-04: the typed field a Firestore TTL policy would act on. Enforcement
+      // above reads the counters, never this; it is never earlier than the end
+      // of the active window or lock, so purging it cannot free a live lock.
+      purgeAt: Timestamp.fromMillis(
+        Math.max(
+          record.windowStartMs + policy.windowMs,
+          record.lockedUntilMs ?? 0
+        )
+      )
+    };
   }
 
   private async evaluate(
@@ -72,21 +128,7 @@ export class FirestoreDurableRateLimitStore implements DurableRateLimitStore {
         nowMs
       );
       if (!consume) return planned.result;
-      transaction.set(ref, {
-        count: planned.record.count,
-        windowStartMs: planned.record.windowStartMs,
-        lockedUntilMs: planned.record.lockedUntilMs,
-        updatedAt: new Date(nowMs).toISOString(),
-        // B-04: the typed field a Firestore TTL policy would act on. Enforcement
-        // above reads the counters, never this; it is never earlier than the end
-        // of the active window or lock, so purging it cannot free a live lock.
-        purgeAt: Timestamp.fromMillis(
-          Math.max(
-            planned.record.windowStartMs + policy.windowMs,
-            planned.record.lockedUntilMs ?? 0
-          )
-        )
-      });
+      transaction.set(ref, this.row(planned.record, policy, nowMs));
       return planned.result;
     });
   }

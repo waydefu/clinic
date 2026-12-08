@@ -53,9 +53,10 @@ export class ReturnLookupController {
   ) {}
 
   /**
-   * One low-cardinality security event per lookup that reaches the
-   * application call. Carries no phone, birth date, hash, patient id,
-   * session id or IP. Logging failure never changes the response.
+   * One low-cardinality security event per request that reaches the lookup
+   * (after request validation and the per-IP admission). Carries no phone,
+   * birth date, hash, patient id, session id or IP. Logging failure never
+   * changes the response.
    */
   private emitLookupEvent(
     startedMs: number,
@@ -101,15 +102,13 @@ export class ReturnLookupController {
       { ipAlreadyCounted: true }
     );
     request.authentication = authentication;
+    // A request that fails validation is not a lookup and emits no event.
+    const command = ReturnLookupRequestSchema.parse(body);
     const startedMs = Date.now();
     try {
       const response = admitResponse(
         ReturnLookupResponseSchema,
-        await this.appointments.lookupReturn(
-          ReturnLookupRequestSchema.parse(body),
-          ip,
-          this.rateLimiter
-        )
+        await this.appointments.lookupReturn(command, ip, this.rateLimiter)
       );
       this.emitLookupEvent(startedMs, 'ok', null);
       return response;

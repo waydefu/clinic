@@ -642,12 +642,8 @@ export class AppointmentApplicationService {
         id: string,
         ip: string,
         phoneId: string
-      ): Promise<void>;
-      assertLookupFailure(
-        id: string,
-        ip: string,
-        phoneId: string
-      ): Promise<void>;
+      ): Promise<() => Promise<void>>;
+      assertLookupFailure(id: string, ip: string): Promise<void>;
     }
   ): Promise<ReturnLookupResponse> {
     if (this.patients === undefined) {
@@ -658,7 +654,13 @@ export class AppointmentApplicationService {
     }
     const identity = opaqueLookupIdentity(command.phone, command.birthDate);
     const phoneIdentity = opaqueLookupPhoneIdentity(command.phone);
-    await limiter?.assertLookupAllowed(identity, ip, phoneIdentity);
+    // The phone slot is reserved before the directory lookup and released on
+    // success; a not-found or a failed lookup keeps it.
+    const release = await limiter?.assertLookupAllowed(
+      identity,
+      ip,
+      phoneIdentity
+    );
     const result = await this.patients.lookupReturn(
       command.phone,
       command.birthDate,
@@ -667,13 +669,16 @@ export class AppointmentApplicationService {
     );
     if (result === undefined) {
       if (limiter !== undefined) {
-        await limiter.assertLookupFailure(identity, ip, phoneIdentity);
+        await limiter.assertLookupFailure(identity, ip);
       }
       throw new DomainError(
         'APPOINTMENT_NOT_FOUND',
         'The appointment does not exist.'
       );
     }
+    // No logger here; a release error only leaves one slot counted until the
+    // window ends and must not turn a found lookup into an error.
+    await release?.().catch(() => undefined);
     return {
       sessionId: result.sessionId,
       expiresAt: result.expiresAt,

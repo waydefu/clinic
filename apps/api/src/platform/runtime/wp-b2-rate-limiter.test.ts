@@ -156,21 +156,14 @@ describe('WpB2RateLimiter', () => {
 
   it('locks lookup failures for 15 minutes and keeps the lock across a new limiter instance', async () => {
     let now = 5_000;
-    // A fresh phone key per call isolates the pair + IP bucket under test.
-    let phones = 0;
-    const phone = (): string => `rlp_lock_${(phones += 1)}`;
     const shared = new Map();
     const store = new InMemoryDurableRateLimitStore(shared);
     const first = new WpB2RateLimiter(store, { now: () => now });
     for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD; i += 1) {
-      await first.assertLookupFailure(
-        'rlk_synthetic_001',
-        '198.51.100.10',
-        phone()
-      );
+      await first.assertLookupFailure('rlk_synthetic_001', '198.51.100.10');
     }
     await expect(
-      first.assertLookupFailure('rlk_synthetic_001', '198.51.100.10', phone())
+      first.assertLookupFailure('rlk_synthetic_001', '198.51.100.10')
     ).rejects.toBeInstanceOf(RateLimitedError);
 
     const restarted = new WpB2RateLimiter(
@@ -178,39 +171,27 @@ describe('WpB2RateLimiter', () => {
       { now: () => now }
     );
     await expect(
-      restarted.assertLookupFailure(
-        'rlk_synthetic_001',
-        '198.51.100.10',
-        phone()
-      )
+      restarted.assertLookupFailure('rlk_synthetic_001', '198.51.100.10')
     ).rejects.toBeInstanceOf(RateLimitedError);
 
     now += LOOKUP_LOCK_MS;
-    await restarted.assertLookupFailure(
-      'rlk_synthetic_001',
-      '198.51.100.10',
-      phone()
-    );
-    await restarted.assertLookupFailure(
-      'rlk_synthetic_002',
-      '198.51.100.10',
-      'rlp_synthetic_002'
-    );
+    await restarted.assertLookupFailure('rlk_synthetic_001', '198.51.100.10');
+    await restarted.assertLookupFailure('rlk_synthetic_002', '198.51.100.10');
   });
 
-  it('caps one lookup identity across rotating source IPs until its window ends', async () => {
+  it('caps one phone across rotating source IPs until its window ends', async () => {
     let now = 5_000;
     const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
       now: () => now
     });
     for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
-      await limiter.assertLookupFailure(
+      await limiter.assertLookupAllowed(
         'rlk_synthetic_001',
         `198.51.100.${i}`,
         'rlp_synthetic_001'
       );
     }
-    const blocked = limiter.assertLookupFailure(
+    const blocked = limiter.assertLookupAllowed(
       'rlk_synthetic_001',
       '198.51.100.200',
       'rlp_synthetic_001'
@@ -219,14 +200,14 @@ describe('WpB2RateLimiter', () => {
     await blocked.catch((error: RateLimitedError) => {
       expect(error.retryAfterSeconds).toBeGreaterThan(0);
     });
-    await limiter.assertLookupFailure(
+    await limiter.assertLookupAllowed(
       'rlk_synthetic_002',
       '198.51.100.201',
       'rlp_synthetic_002'
     );
 
     now += LOOKUP_IDENTITY_WINDOW_MS;
-    await limiter.assertLookupFailure(
+    await limiter.assertLookupAllowed(
       'rlk_synthetic_001',
       '198.51.100.202',
       'rlp_synthetic_001'
@@ -238,19 +219,16 @@ describe('WpB2RateLimiter', () => {
       now: () => 5_000
     });
     for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
-      await limiter.assertLookupFailure(
+      await limiter.assertLookupAllowed(
         `rlk_synthetic_${i}`,
         `198.51.100.${i}`,
         'rlp_synthetic_001'
       );
+      await limiter.assertLookupFailure(
+        `rlk_synthetic_${i}`,
+        `198.51.100.${i}`
+      );
     }
-    await expect(
-      limiter.assertLookupFailure(
-        'rlk_synthetic_new',
-        '198.51.100.99',
-        'rlp_synthetic_001'
-      )
-    ).rejects.toBeInstanceOf(RateLimitedError);
     await expect(
       limiter.assertLookupAllowed(
         'rlk_synthetic_other',
@@ -258,11 +236,50 @@ describe('WpB2RateLimiter', () => {
         'rlp_synthetic_001'
       )
     ).rejects.toBeInstanceOf(RateLimitedError);
-    await limiter.assertLookupFailure(
+    await limiter.assertLookupAllowed(
       'rlk_synthetic_new',
       '198.51.100.99',
       'rlp_synthetic_002'
     );
+  });
+
+  it('reserves phone slots atomically and frees a slot when its release runs', async () => {
+    const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
+      now: () => 5_000
+    });
+    const attempts = await Promise.allSettled(
+      Array.from({ length: 10 }, (_, i) =>
+        limiter.assertLookupAllowed(
+          `rlk_synthetic_${i}`,
+          '198.51.100.10',
+          'rlp_synthetic_001'
+        )
+      )
+    );
+    const reserved = attempts.flatMap((attempt) =>
+      attempt.status === 'fulfilled' ? [attempt.value] : []
+    );
+    expect(reserved).toHaveLength(LOOKUP_IDENTITY_LIMIT);
+    for (const attempt of attempts) {
+      if (attempt.status === 'rejected')
+        expect(attempt.reason).toBeInstanceOf(RateLimitedError);
+    }
+    // The rejected attempts marked the window full; every release reopens it.
+    for (const release of reserved) await release();
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
+      await limiter.assertLookupAllowed(
+        'rlk_synthetic_again',
+        '198.51.100.10',
+        'rlp_synthetic_001'
+      );
+    }
+    await expect(
+      limiter.assertLookupAllowed(
+        'rlk_synthetic_again',
+        '198.51.100.10',
+        'rlp_synthetic_001'
+      )
+    ).rejects.toBeInstanceOf(RateLimitedError);
   });
 
   it('checks auth failure locks before verification; successes do not consume the failure bucket', async () => {
@@ -374,7 +391,8 @@ describe('WpB2RateLimiter', () => {
       {
         check: () => Promise.reject(new Error('unavailable')),
         consume: () =>
-          Promise.reject(new Error('Could not load the default credentials.'))
+          Promise.reject(new Error('Could not load the default credentials.')),
+        release: () => Promise.reject(new Error('unavailable'))
       },
       { now: () => 1_000 }
     );
