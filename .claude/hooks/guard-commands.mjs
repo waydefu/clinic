@@ -53,7 +53,10 @@ const SEPARATORS = /&&|\|\||;|\||&|\n|\r|\$\(|`/;
 const LEADING_ASSIGNMENT =
   /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/;
 const WRAPPERS =
-  /^(?:sudo|env(?:\s+(?:-[uCSP]\s+\S+|-\S+))*|timeout(?:\s+\S+)?|time|nice(?:\s+-n\s+\S+)?|nohup|stdbuf(?:\s+\S+)?|command|builtin|exec|eval|(?:ba|da|z|k)?sh\s+(?:-[A-Za-z]+\s+)*?-[A-Za-z]*c[A-Za-z]*|(?:npx|pnpx|bunx|bun\s+x|npm\s+(?:exec|x)|(?:corepack\s+)?(?:pnpm|yarn)\s+(?:dlx|exec))(?:\s+(?:-p|--package)\s+\S+|\s+-\S+)*)\s+/;
+  /^(?:sudo|env(?:\s+(?:-[uCP]\s+\S+|-\S+))*|timeout(?:\s+\S+)?|time|nice(?:\s+-n\s+\S+)?|nohup|stdbuf(?:\s+\S+)?|command|builtin|exec|eval|(?:ba|da|z|k)?sh\s+(?:-[A-Za-z]+\s+)*?-[A-Za-z]*c[A-Za-z]*|(?:npx|pnpx|bunx|bun\s+x|npm\s+(?:exec|x)|(?:corepack\s+)?(?:pnpm|yarn)\s+(?:dlx|exec))(?:\s+(?:-p|--package)\s+\S+|\s+-\S+)*)\s+/;
+// `env -S STRING` / `--split-string` runs STRING as a command line: keep it.
+const ENV_SPLIT =
+  /^env\s+(?:(?:-[uCP]\s+\S+|--(?!sp)\S+|-[^\s\-S]+)\s+)*(?:-[^\s\-S]*S|--sp\S*?(?:=|\s+))/;
 const GIT_GLOBAL_OPTIONS =
   /^git\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace)\s+\S+\s+|--?[A-Za-z][\w-]*(?:=\S+)?\s+)+/;
 
@@ -133,6 +136,7 @@ function normalise(part) {
       .replace(/^[^\s'"]*\//, '')
       .replace(/^([^\s@]+)@\S+/, '$1')
       .replace(/^firebase-tools\b/, 'firebase')
+      .replace(ENV_SPLIT, '')
       .replace(WRAPPERS, '')
       .replace(GIT_GLOBAL_OPTIONS, 'git ');
     if (current === before) break;
@@ -144,36 +148,74 @@ function normalise(part) {
 }
 
 // `<<WORD` with the delimiter taken as the whole bash word.
-const HEREDOC_OP = /<<(-?)[ \t]*(['"]?)([^\s;&|<>()'"]+)\2(?=[\s;&|<>)]|$)/y;
+const HEREDOC_OP = /<<(-?)[ \t]*(['"]?)([^\s;&|<>()'"\]}]+)\2(?=[\s;&|<>)]|$)/y;
 // Words that make text reach a shell: a shell, eval, source or `.`, and the
 // commands that run one (su, sudo, ssh).
 const SHELL_COMMAND =
   /(?:^|[\s/;&|(`])(?:(?:ba|da|z|k|c|tc|mk|a)?sh|fish|su|sudo|ssh|eval|source)(?=[\s;&|)`]|$)|(?:^|[;&|(`{]|\b(?:builtin|command|then|do|else))\s*\.(?=\s)/m;
 const TEE = /(?:^|[\s/;&|(`])tee(?=[\s;&|)`]|$)/m;
 
-// Walks the command with a minimal quote/context scanner and returns the
-// heredoc body ranges plus the command-level text outside them: `ops` (unquoted
+// The only commands whose heredoc body is treated as data (an allowlist): a
+// bare `cat` (as in `"$(cat <<'EOF' ... )"`), and a commit, tag or gh message
+// read from stdin. Interpreters (python3 -, node -) are not data: the body is
+// code that can shell out.
+export function isDataReceiver(simpleCommand) {
+  const cmd = normalise(simpleCommand);
+  if (cmd === 'cat') return true;
+  if (/^git\s+(?:commit|tag)\b/.test(cmd))
+    return /(?:^|\s)(?:-F\s+-|--file(?:=|\s+)-)(?=\s|$)/.test(cmd);
+  if (/^gh\s+(?!api\b)/.test(cmd))
+    return /(?:^|\s)(?:-F\s+-|--body-file(?:=|\s+)-)(?=\s|$)/.test(cmd);
+  return false;
+}
+
+// Walks the command with a minimal quote/context scanner and returns every
+// heredoc (body range, and whether its receiving simple command is a data
+// receiver) plus the command-level text outside the bodies: `ops` (unquoted
 // text, where `|` and `>` are operators) and `words` (also quoted text, quote
 // characters removed, so `"ba"sh` still reads bash). Returns null for anything
 // it does not follow: an unparseable delimiter, an unterminated heredoc, quote
-// or substitution, an unbalanced `)`, a command substitution in the body of an
-// unquoted heredoc.
+// or substitution, an unbalanced `)`, a `<<` inside `((`, `$((`, `$[` or `${`
+// (not a heredoc in bash), a command substitution in the body of an unquoted
+// heredoc.
 function scanHeredocs(command) {
-  const stack = [{ t: 'cmd' }];
+  const newCmd = (close) => ({ t: 'cmd', close, simple: '', heredocs: [] });
+  const stack = [newCmd()];
   const pending = [];
-  const bodies = [];
+  const heredocs = [];
   let ops = '';
   let words = '';
   let i = 0;
   const n = command.length;
+  const cmdFrame = () => stack.findLast((f) => f.t === 'cmd');
+  const emit = (text, op = true) => {
+    if (op) ops += text;
+    words += text;
+    cmdFrame().simple += text;
+  };
+  const endSimple = (frame) => {
+    for (const h of frame.heredocs) h.data = isDataReceiver(frame.simple);
+    frame.simple = '';
+    frame.heredocs = [];
+  };
   while (i < n) {
     const top = stack[stack.length - 1];
     const c = command[i];
     const next = command[i + 1];
-    if (c === '\n' && pending.length) {
+    if (top.t === 'expr') {
+      if (command.startsWith('<<', i)) return null;
+      if (c === top.open) top.depth += 1;
+      else if (c === top.close[0] && top.depth > 0) top.depth -= 1;
+      else if (command.startsWith(top.close, i)) {
+        stack.pop();
+        i += top.close.length - 1;
+      } else if (c === top.close[0]) return null;
+      i += 1;
+    } else if (c === '\n' && pending.length) {
       if (top.t !== 'cmd') return null;
+      endSimple(top);
       let pos = i + 1;
-      for (const { dash, word, quoted } of pending) {
+      for (const h of pending) {
         const start = pos;
         for (;;) {
           if (pos >= n) return null;
@@ -181,50 +223,48 @@ function scanHeredocs(command) {
           const end = eol === -1 ? n : eol;
           const line = command.slice(pos, end);
           pos = end + 1;
-          if ((dash ? line.replace(/^\t+/, '') : line) === word) break;
+          if ((h.dash ? line.replace(/^\t+/, '') : line) === h.word) break;
         }
         // An unquoted delimiter runs $(...) and `...` inside the body.
-        if (!quoted && /\$\(|`/.test(command.slice(start, pos))) return null;
-        bodies.push([start, Math.min(pos, n)]);
+        if (!h.quoted && /\$\(|`/.test(command.slice(start, pos))) return null;
+        h.body = [start, Math.min(pos, n)];
       }
       pending.length = 0;
-      ops += '\n';
-      words += '\n';
+      emit('\n');
       i = pos;
-    } else if (top.t === 'arith') {
-      if (c === '(') top.depth += 1;
-      else if (c === ')' && top.depth > 0) top.depth -= 1;
-      else if (c === ')') {
-        if (next !== ')') return null;
-        stack.pop();
-        i += 1;
-      }
-      i += 1;
     } else if (c === '\\') {
-      words += next ?? '';
+      emit(next ?? '', false);
       i += 2;
     } else if (top.t === 'dq' && c === '"') {
       stack.pop();
       i += 1;
     } else if (c === '$' && next === '(' && command[i + 2] === '(') {
-      stack.push({ t: 'arith', depth: 0 });
+      stack.push({ t: 'expr', open: '(', close: '))', depth: 0 });
       i += 3;
+    } else if (c === '$' && (next === '[' || next === '{')) {
+      const close = next === '[' ? ']' : '}';
+      stack.push({ t: 'expr', open: next, close, depth: 0 });
+      i += 2;
     } else if (c === '$' && next === '(') {
-      stack.push({ t: 'cmd', close: ')' });
-      words += ' ';
+      emit(' $() ', false);
+      stack.push(newCmd(')'));
       i += 2;
     } else if (c === '`') {
-      if (top.close === '`') stack.pop();
-      else stack.push({ t: 'cmd', close: '`' });
-      words += ' ';
+      if (top.close === '`') {
+        endSimple(top);
+        stack.pop();
+      } else {
+        emit(' $() ', false);
+        stack.push(newCmd('`'));
+      }
       i += 1;
     } else if (top.t === 'dq') {
-      words += c;
+      emit(c, false);
       i += 1;
     } else if (c === "'") {
       const close = command.indexOf("'", i + 1);
       if (close === -1) return null;
-      words += command.slice(i + 1, close);
+      emit(command.slice(i + 1, close), false);
       i = close + 1;
     } else if (c === '"') {
       stack.push({ t: 'dq' });
@@ -232,53 +272,54 @@ function scanHeredocs(command) {
     } else if (c === '#' && (i === 0 || /[\s;&|(]/.test(command[i - 1]))) {
       const eol = command.indexOf('\n', i);
       i = eol === -1 ? n : eol;
+    } else if (c === '(' && next === '(') {
+      stack.push({ t: 'expr', open: '(', close: '))', depth: 0 });
+      i += 2;
     } else if (c === '(') {
-      stack.push({ t: 'cmd', close: ')' });
-      ops += c;
-      words += c;
+      emit(c);
+      endSimple(top);
+      stack.push(newCmd(')'));
       i += 1;
     } else if (c === ')') {
       if (top.close !== ')') return null;
+      endSimple(top);
       stack.pop();
-      ops += c;
-      words += c;
+      emit(c);
       i += 1;
     } else if (command.startsWith('<<<', i)) {
-      ops += '<<<';
-      words += '<<<';
+      emit('<<<');
       i += 3;
     } else if (command.startsWith('<<', i)) {
       HEREDOC_OP.lastIndex = i;
       const match = HEREDOC_OP.exec(command);
       if (!match) return null;
-      pending.push({
-        dash: match[1] === '-',
-        word: match[3],
-        quoted: !!match[2]
-      });
-      ops += ' ';
-      words += ' ';
+      const h = { dash: match[1] === '-', word: match[3], quoted: !!match[2] };
+      pending.push(h);
+      heredocs.push(h);
+      top.heredocs.push(h);
+      emit(' ');
       i = HEREDOC_OP.lastIndex;
     } else {
-      ops += c;
-      words += c;
+      emit(c);
+      if (/[;&|\n]/.test(c)) endSimple(top);
       i += 1;
     }
   }
   if (stack.length !== 1 || pending.length) return null;
-  return { bodies, ops, words };
+  endSimple(stack[0]);
+  return { heredocs, ops, words };
 }
 
 // A heredoc body is classified like any command line unless it is provably
-// data: every heredoc parses and terminates, and nothing in the command can
-// hand a body to a shell (a pipe, a shell/eval/source/`.` word, which also
-// covers `bash -c "$(cat <<EOF ...)"`) or write it to a file (`>`, `>>`, tee)
-// to be run later. Only then are bodies and terminator lines removed.
-// shortcut: other file writers (patch, git apply, dd) and interpreters are not
-// recognised; add them here if a body ever reaches a shell that way.
+// data: every heredoc in the command parses and terminates, the one at hand
+// goes to an allowlisted receiver (isDataReceiver), and, as a second line of
+// defence, nothing in the command can hand a body to a shell (a pipe, a
+// shell/eval/source/`.` word, which also covers `bash -c "$(cat <<EOF ...)"`)
+// or write it to a file (`>`, `>>`, tee) to be run later. Only then are that
+// body and its terminator line removed.
 export function stripHeredocBodies(command) {
   const scan = scanHeredocs(command);
-  if (!scan || scan.bodies.length === 0) return command;
+  if (!scan || scan.heredocs.length === 0) return command;
   if (
     /(?<!\|)\|(?!\|)|>/.test(scan.ops) ||
     SHELL_COMMAND.test(scan.words) ||
@@ -287,9 +328,10 @@ export function stripHeredocBodies(command) {
     return command;
   let out = '';
   let from = 0;
-  for (const [start, end] of scan.bodies) {
-    out += command.slice(from, start);
-    from = end;
+  for (const { body, data } of scan.heredocs) {
+    if (!data) continue;
+    out += command.slice(from, body[0]);
+    from = body[1];
   }
   return out + command.slice(from);
 }
@@ -477,11 +519,24 @@ const BASE_CHANGED =
 // ...and for git, these also point it at another repository or work tree.
 const TREE_CHANGED = /\bGIT_\w+=|core\.worktree/i;
 
-const RESET_HARD = /^git\s+reset\b/i;
-// The only arguments with which reset --hard does no more than drop tracked edits.
-const RESET_HARD_ONLY = new Set(['--hard', '-q', '--quiet', 'HEAD']);
-const RESET_REVISION_REASON =
-  'reset --hard to another revision moves the branch and drops its commits, which may not be yours. To look at an older state use `git switch -c <new-branch> <revision>`; to drop your own edits use `git restore <the paths you changed>`.';
+const REVISION_REASON =
+  'With a revision this moves the branch or overwrites files (untracked ones too) from another commit, which may not be yours. To look at an older state use `git switch -c <new-branch> <revision>`; to drop your own edits use `git restore <the paths you changed>` without --source.';
+
+// reset --hard, checkout and restore touch only the working tree when no
+// revision is named. git accepts abbreviations (--sou) and bundles (-sREV, -Ws).
+function namesRevision(part) {
+  const [, sub, ...args] = part.split(/\s+/);
+  if (sub === 'reset')
+    return !args.every((t) => ['--hard', '-q', '--quiet', 'HEAD'].includes(t));
+  if (sub === 'restore')
+    return args.some((t) => /^--so/.test(t) || /^-(?!-)[A-Za-z]*s/.test(t));
+  // checkout: only options before `--`; without `--`, only `.`
+  const dash = args.indexOf('--');
+  const rest = (dash === -1 ? args : args.slice(0, dash)).filter(
+    (t) => !t.startsWith('-')
+  );
+  return dash === -1 ? rest.some((t) => t !== '.') : rest.length > 0;
+}
 
 const RM_RECURSIVE_FORCE =
   /^rm\s+(?:-\w+\s+)*-\w*[rR]\w*f|^rm\s+(?:-\w+\s+)*-\w*f\w*[rR]/;
@@ -639,14 +694,7 @@ function classifyCleanTree(part, reason, command, env) {
       part,
       `${reason} The command may act on a tree other than the session working directory, whose state is the only one checked (cd, pushd, git -C, --git-dir, --work-tree or GIT_*=). Run \`git restore <path>\` inside the target tree instead.`
     );
-  if (
-    RESET_HARD.test(part) &&
-    !part
-      .split(/\s+/)
-      .slice(2)
-      .every((t) => RESET_HARD_ONLY.has(t))
-  )
-    return deny(part, RESET_REVISION_REASON);
+  if (namesRevision(part)) return deny(part, REVISION_REASON);
   const clean = probe(env.isClean);
   if (clean.error)
     return deny(

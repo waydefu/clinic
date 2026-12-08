@@ -54,6 +54,10 @@ describe('commands that no session may decide', () => {
     expect(denied('TF_LOG=debug terraform apply')).toBe('deny');
     expect(denied('env -i terraform apply')).toBe('deny');
     expect(denied('env -u HOME -C /x git push --force')).toBe('deny');
+    expect(denied('env -S "git push origin main"')).toBe('deny');
+    expect(denied("env -iS'git push --force'")).toBe('deny');
+    expect(denied('env --split-string="git push origin main"')).toBe('deny');
+    expect(denied('env --split-string "terraform apply"')).toBe('deny');
   });
 
   it('allows the lease-checked force push, which is the safe form', () => {
@@ -151,7 +155,27 @@ describe('reset --hard and restore of everything depend on the tracked tree', ()
     }
   );
 
+  it.each([
+    'git checkout HEAD~5 -- .',
+    'git checkout HEAD~5 .',
+    'git restore --source=HEAD~5 .',
+    'git restore --source=HEAD~5 --staged --worktree .',
+    'git restore -sHEAD~1 .',
+    'git restore -Ws HEAD~1 .',
+    'git restore --sou HEAD~1 .'
+  ])(
+    '%s: denied even when clean, because it restores from a revision',
+    (command) => {
+      const verdict = classify(command, clean);
+      expect(verdict.decision).toBe('deny');
+      expect(verdict.reason).toContain('git switch -c');
+    }
+  );
+
   it('lets git restore --staged through, since it only unstages', () => {
+    expect(
+      classify('git restore --staged --source=HEAD~1 .', dirty)
+    ).toBeNull();
     expect(classify('git restore --staged .', dirty)).toBeNull();
     expect(classify('git restore -S .', dirty)).toBeNull();
     expect(classify('git restore --staged --wor .', dirty).decision).toBe(
@@ -539,18 +563,22 @@ describe('symlinking a node_modules is denied', () => {
     expect(classify('ln -s a b')).toBeNull();
     expect(classify('ln /x/node_modules/a b')).toBeNull();
   });
-  it('ignores the text inside a heredoc fed to python', () => {
+  it('ignores the text inside a commit message heredoc', () => {
     expect(
-      classify("python3 - <<'EOF'\nln -s a/node_modules node_modules\nEOF")
+      classify(
+        "git commit -F - <<'EOF'\nln -s a/node_modules node_modules\nEOF",
+        () => 'agent/t'
+      )
     ).toBeNull();
   });
 });
 
-describe('heredoc bodies are data unless they feed a shell', () => {
-  it('does not classify the body of a python heredoc', () => {
+describe('heredoc bodies are classified unless an allowlisted receiver reads them', () => {
+  it('classifies the body of a python heredoc, which is code that can shell out', () => {
     expect(
       classify("python3 - <<'EOF'\nimport os\n# git stash\nrm -rf /\nEOF")
-    ).toBeNull();
+        .decision
+    ).toBe('deny');
   });
   it('classifies the body of a heredoc fed to a shell', () => {
     for (const head of [
@@ -592,13 +620,45 @@ describe('heredoc bodies are data unless they feed a shell', () => {
     'cat <<"EOF"x\ngit push origin main\nEOF"x',
     'cat <<EOF trailing\ngit push origin main\nEOF \nls',
     'cat <<EOF\n$(git push origin main)\nEOF',
-    'cat <<EOF\n`git push origin main`\nEOF'
+    'cat <<EOF\n`git push origin main`\nEOF',
+    // receivers outside the allowlist (review round 2)
+    ...[
+      '$SHELL',
+      '"$BASH"',
+      'rbash',
+      'script -q /dev/null',
+      'chroot /',
+      'xargs -L1 env',
+      'parallel',
+      "python3 -c 'import os,sys; os.system(sys.stdin.read())'",
+      'node -',
+      'cp /dev/stdin /tmp/claude-0/x.sh',
+      'cat -',
+      'gh api graphql --input -'
+    ].map((head) => `${head} <<'EOF'\ngit push origin main\nEOF`),
+    // `<<` inside (( )), $[ ] and ${ } is not a heredoc
+    '(( y = 1<<QQ ))\ngit push origin main\nQQ',
+    // receiver would be an allowlisted cat if (( were read as a subshell
+    '((cat <<QQ))\ngit push origin main\nQQ',
+    'echo $[1<<QQ]\ngit push origin main\nQQ]',
+    'echo ${y#<<QQ}\ngit push origin main\nQQ}'
   ])(
     'denies a body that can reach a shell or is not provably a heredoc: %j',
     (command) => {
       expect(classify(command, () => 'agent/t').decision).toBe('deny');
     }
   );
+  it.each([
+    "git tag -a v1 -F - <<'EOF'",
+    "git commit --file=- <<'EOF'",
+    "gh pr create --title t --body-file - <<'EOF'",
+    "gh pr comment 7 -F - <<'EOF'",
+    "cat <<'EOF'"
+  ])('lets the body of an allowlisted receiver through: %s', (head) => {
+    expect(
+      classify(`${head}\ngit push origin main\nEOF`, () => 'agent/t')
+    ).toBeNull();
+  });
   it('lets a commit or PR body through even when it mentions a denied command', () => {
     const env = { branchOf: () => 'agent/t', isClean: () => true };
     expect(
