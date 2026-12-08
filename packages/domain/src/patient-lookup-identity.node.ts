@@ -10,6 +10,14 @@ export function opaqueLookupIdentity(phone: string, birthDate: string): string {
     .slice(0, 32)}`;
 }
 
+/** Server-only phone-only rate-limit key (WP-B2B-2026-12-08); not a lookup index. */
+export function opaqueLookupPhoneIdentity(phone: string): string {
+  return `rlp1_${createHash('sha256')
+    .update(`return-phone-v1:${patientPhoneDigits(phone)}`)
+    .digest('hex')
+    .slice(0, 32)}`;
+}
+
 /** Offline keyed successor candidate. No live caller or key provisioning here.
  * Approve key rotation and legacy-index transition before production wiring.
  */

@@ -31,6 +31,10 @@ import {
   INTERNAL_TEST_BOOKING_CLOCK,
   INTERNAL_TEST_BOOKING_SETTINGS
 } from './internal-test-booking.tokens.js';
+import {
+  NOOP_STRUCTURED_LOGGER,
+  STRUCTURED_LOGGER
+} from '../platform/runtime/structured-logger.js';
 import { ReturnLookupController } from './return-lookup.controller.js';
 
 const source = readFileSync(
@@ -75,7 +79,8 @@ describe('InternalTestBookingModule clock wiring', () => {
     { provide: APPOINTMENT_APPLICATION, useValue: {} },
     { provide: APPOINTMENT_AUTHENTICATOR, useValue: {} },
     { provide: INTERNAL_TEST_BOOKING_SETTINGS, useValue: {} },
-    { provide: INTERNAL_TEST_BOOKING_CLOCK, useValue: {} }
+    { provide: INTERNAL_TEST_BOOKING_CLOCK, useValue: {} },
+    { provide: STRUCTURED_LOGGER, useValue: NOOP_STRUCTURED_LOGGER }
   ]
 })
 class ReturnLookupMissingLimiterModule {}

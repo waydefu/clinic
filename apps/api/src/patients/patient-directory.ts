@@ -15,7 +15,10 @@ import {
   SLOT_DURATION_MINUTES,
   type PatientCandidate
 } from '@beauessence/domain';
-import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
+import {
+  opaqueLookupIdentity,
+  opaqueLookupPhoneIdentity
+} from '@beauessence/domain/patient-lookup-identity.node';
 import {
   Timestamp,
   type Firestore,
@@ -32,7 +35,7 @@ import {
 import type { AppointmentRecord } from '../appointments/appointment.repository-port.js';
 import { ConflictError } from '../platform/errors/api-error.js';
 
-export { opaqueLookupIdentity };
+export { opaqueLookupIdentity, opaqueLookupPhoneIdentity };
 
 export const PATIENT_COLLECTIONS = {
   patients: 'patients',

@@ -116,18 +116,35 @@ export class WpB2RateLimiter {
     }
   }
 
+  /**
+   * Checks the pair + IP failure lock, then reserves one slot of the
+   * phone-only failure bucket before the directory lookup. The caller runs the
+   * returned release after a successful lookup, so only failures stay counted.
+   */
   public async assertLookupAllowed(
     lookupIdentity: string,
-    ip: string
-  ): Promise<void> {
+    ip: string,
+    phoneIdentity: string
+  ): Promise<() => Promise<void>> {
     await this.assertAvailable(
       'lookup_or_auth_failure',
       `lookup:${lookupIdentity}:${ip}`
     );
-    await this.assertAvailable(
-      'lookup_identity_failure',
-      `lookup:${lookupIdentity}`
-    );
+    const policy = RATE_LIMIT_POLICIES.lookup_identity_failure;
+    const key = `lookup_identity_failure:lookup-phone:${phoneIdentity}`;
+    let windowStartMs: number | undefined;
+    try {
+      const result = await this.store.consume(key, policy, this.clock.now());
+      if (!result.allowed) throw new RateLimitedError(result.retryAfterSeconds);
+      windowStartMs = result.windowStartMs;
+    } catch (error) {
+      if (error instanceof RateLimitedError) throw error;
+      throw new ServiceUnavailableError();
+    }
+    return async () => {
+      if (windowStartMs === undefined) return;
+      await this.store.release(key, policy, this.clock.now(), windowStartMs);
+    };
   }
 
   public async assertUnauthenticatedIp(ip: string): Promise<void> {
@@ -142,6 +159,7 @@ export class WpB2RateLimiter {
     await this.assertPolicy('identified_read', `actor:${actorId}`);
   }
 
+  /** Counts a not-found lookup; the phone slot was reserved before it. */
   public async assertLookupFailure(
     lookupIdentity: string,
     ip: string
@@ -149,10 +167,6 @@ export class WpB2RateLimiter {
     await this.assertPolicy(
       'lookup_or_auth_failure',
       `lookup:${lookupIdentity}:${ip}`
-    );
-    await this.assertPolicy(
-      'lookup_identity_failure',
-      `lookup:${lookupIdentity}`
     );
   }
 

@@ -179,26 +179,107 @@ describe('WpB2RateLimiter', () => {
     await restarted.assertLookupFailure('rlk_synthetic_002', '198.51.100.10');
   });
 
-  it('caps one lookup identity across rotating source IPs until its window ends', async () => {
+  it('caps one phone across rotating source IPs until its window ends', async () => {
     let now = 5_000;
     const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
       now: () => now
     });
     for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
-      await limiter.assertLookupFailure('rlk_synthetic_001', `198.51.100.${i}`);
+      await limiter.assertLookupAllowed(
+        'rlk_synthetic_001',
+        `198.51.100.${i}`,
+        'rlp_synthetic_001'
+      );
     }
-    const blocked = limiter.assertLookupFailure(
+    const blocked = limiter.assertLookupAllowed(
       'rlk_synthetic_001',
-      '198.51.100.200'
+      '198.51.100.200',
+      'rlp_synthetic_001'
     );
     await expect(blocked).rejects.toBeInstanceOf(RateLimitedError);
     await blocked.catch((error: RateLimitedError) => {
       expect(error.retryAfterSeconds).toBeGreaterThan(0);
     });
-    await limiter.assertLookupFailure('rlk_synthetic_002', '198.51.100.201');
+    await limiter.assertLookupAllowed(
+      'rlk_synthetic_002',
+      '198.51.100.201',
+      'rlp_synthetic_002'
+    );
 
     now += LOOKUP_IDENTITY_WINDOW_MS;
-    await limiter.assertLookupFailure('rlk_synthetic_001', '198.51.100.202');
+    await limiter.assertLookupAllowed(
+      'rlk_synthetic_001',
+      '198.51.100.202',
+      'rlp_synthetic_001'
+    );
+  });
+
+  it('counts one phone across different birth dates and IPs (WP-B2B)', async () => {
+    const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
+      now: () => 5_000
+    });
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
+      await limiter.assertLookupAllowed(
+        `rlk_synthetic_${i}`,
+        `198.51.100.${i}`,
+        'rlp_synthetic_001'
+      );
+      await limiter.assertLookupFailure(
+        `rlk_synthetic_${i}`,
+        `198.51.100.${i}`
+      );
+    }
+    await expect(
+      limiter.assertLookupAllowed(
+        'rlk_synthetic_other',
+        '198.51.100.98',
+        'rlp_synthetic_001'
+      )
+    ).rejects.toBeInstanceOf(RateLimitedError);
+    await limiter.assertLookupAllowed(
+      'rlk_synthetic_new',
+      '198.51.100.99',
+      'rlp_synthetic_002'
+    );
+  });
+
+  it('reserves phone slots atomically and frees a slot when its release runs', async () => {
+    const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
+      now: () => 5_000
+    });
+    const attempts = await Promise.allSettled(
+      Array.from({ length: 10 }, (_, i) =>
+        limiter.assertLookupAllowed(
+          `rlk_synthetic_${i}`,
+          '198.51.100.10',
+          'rlp_synthetic_001'
+        )
+      )
+    );
+    const reserved = attempts.flatMap((attempt) =>
+      attempt.status === 'fulfilled' ? [attempt.value] : []
+    );
+    expect(reserved).toHaveLength(LOOKUP_IDENTITY_LIMIT);
+    for (const attempt of attempts) {
+      if (attempt.status === 'rejected')
+        expect(attempt.reason).toBeInstanceOf(RateLimitedError);
+    }
+    // The rejected attempts marked the window full; every release reopens it.
+    for (const release of reserved) await release();
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
+      await limiter.assertLookupAllowed(
+        'rlk_synthetic_again',
+        '198.51.100.10',
+        'rlp_synthetic_001'
+      );
+    }
+    await expect(
+      limiter.assertLookupAllowed(
+        'rlk_synthetic_again',
+        '198.51.100.10',
+        'rlp_synthetic_001'
+      )
+    ).rejects.toBeInstanceOf(RateLimitedError);
   });
 
   it('checks auth failure locks before verification; successes do not consume the failure bucket', async () => {
@@ -310,7 +391,8 @@ describe('WpB2RateLimiter', () => {
       {
         check: () => Promise.reject(new Error('unavailable')),
         consume: () =>
-          Promise.reject(new Error('Could not load the default credentials.'))
+          Promise.reject(new Error('Could not load the default credentials.')),
+        release: () => Promise.reject(new Error('unavailable'))
       },
       { now: () => 1_000 }
     );
@@ -325,7 +407,11 @@ describe('WpB2RateLimiter', () => {
       )
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
     await expect(
-      limiter.assertLookupAllowed('rlk_synthetic_001', '198.51.100.10')
+      limiter.assertLookupAllowed(
+        'rlk_synthetic_001',
+        '198.51.100.10',
+        'rlp_synthetic_001'
+      )
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
     expect(verify).not.toHaveBeenCalled();
   });

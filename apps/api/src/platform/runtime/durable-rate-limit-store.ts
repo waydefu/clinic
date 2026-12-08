@@ -13,6 +13,8 @@ export interface DurableRateLimitRecord {
 export interface DurableRateLimitConsumeResult {
   readonly allowed: boolean;
   readonly retryAfterSeconds?: number;
+  /** Window the consumed slot was counted in; pass it back to `release`. */
+  readonly windowStartMs?: number;
 }
 
 export interface DurableRateLimitStore {
@@ -28,6 +30,17 @@ export interface DurableRateLimitStore {
     policy: RateLimitPolicy,
     nowMs: number
   ): Promise<DurableRateLimitConsumeResult>;
+
+  /**
+   * Returns one slot consumed in `windowStartMs`. A no-op once that window has
+   * been replaced; never goes below zero and never clears a `lockMs` lock.
+   */
+  release(
+    key: string,
+    policy: RateLimitPolicy,
+    nowMs: number,
+    windowStartMs: number
+  ): Promise<void>;
 }
 
 function retryAfterSeconds(
@@ -110,7 +123,35 @@ export function planDurableRateLimit(
       windowStartMs,
       lockedUntilMs
     },
-    result: { allowed: true }
+    result: { allowed: true, windowStartMs }
+  };
+}
+
+/** The record after returning one slot, or undefined when nothing changes. */
+export function planDurableRateLimitRelease(
+  current: DurableRateLimitRecord | undefined,
+  policy: RateLimitPolicy,
+  windowStartMs: number
+): DurableRateLimitRecord | undefined {
+  if (
+    current === undefined ||
+    current.windowStartMs !== windowStartMs ||
+    !Number.isSafeInteger(current.count) ||
+    current.count <= 0
+  ) {
+    return undefined;
+  }
+  const count = current.count - 1;
+  // With lockMs 0 the only lock is the "window full" marker a rejected consume
+  // sets at the window end; once a slot is free again it no longer applies.
+  const windowFull =
+    policy.lockMs === 0 &&
+    current.lockedUntilMs === current.windowStartMs + policy.windowMs;
+  return {
+    count,
+    windowStartMs: current.windowStartMs,
+    lockedUntilMs:
+      windowFull && count < policy.limit ? null : current.lockedUntilMs
   };
 }
 
@@ -137,6 +178,21 @@ export class InMemoryDurableRateLimitStore implements DurableRateLimitStore {
     const planned = planDurableRateLimit(this.records.get(key), policy, nowMs);
     this.records.set(key, { ...planned.record });
     return Promise.resolve(planned.result);
+  }
+
+  public release(
+    key: string,
+    policy: RateLimitPolicy,
+    _nowMs: number,
+    windowStartMs: number
+  ): Promise<void> {
+    const next = planDurableRateLimitRelease(
+      this.records.get(key),
+      policy,
+      windowStartMs
+    );
+    if (next !== undefined) this.records.set(key, next);
+    return Promise.resolve();
   }
 }
 

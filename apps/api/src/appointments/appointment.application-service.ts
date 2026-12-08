@@ -57,6 +57,7 @@ import {
 } from '../platform/errors/api-error.js';
 import {
   opaqueLookupIdentity,
+  opaqueLookupPhoneIdentity,
   type AppointmentListWindow,
   type PatientDirectoryPort
 } from '../patients/patient-directory.js';
@@ -637,7 +638,11 @@ export class AppointmentApplicationService {
     command: ReturnLookupRequest,
     ip: string,
     limiter?: {
-      assertLookupAllowed(id: string, ip: string): Promise<void>;
+      assertLookupAllowed(
+        id: string,
+        ip: string,
+        phoneId: string
+      ): Promise<() => Promise<void>>;
       assertLookupFailure(id: string, ip: string): Promise<void>;
     }
   ): Promise<ReturnLookupResponse> {
@@ -648,7 +653,14 @@ export class AppointmentApplicationService {
       );
     }
     const identity = opaqueLookupIdentity(command.phone, command.birthDate);
-    await limiter?.assertLookupAllowed(identity, ip);
+    const phoneIdentity = opaqueLookupPhoneIdentity(command.phone);
+    // The phone slot is reserved before the directory lookup and released on
+    // success; a not-found or a failed lookup keeps it.
+    const release = await limiter?.assertLookupAllowed(
+      identity,
+      ip,
+      phoneIdentity
+    );
     const result = await this.patients.lookupReturn(
       command.phone,
       command.birthDate,
@@ -664,6 +676,9 @@ export class AppointmentApplicationService {
         'The appointment does not exist.'
       );
     }
+    // No logger here; a release error only leaves one slot counted until the
+    // window ends and must not turn a found lookup into an error.
+    await release?.().catch(() => undefined);
     return {
       sessionId: result.sessionId,
       expiresAt: result.expiresAt,

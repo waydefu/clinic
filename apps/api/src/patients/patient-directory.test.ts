@@ -10,6 +10,7 @@ import {
   FirestorePatientDirectory,
   InMemoryPatientDirectory,
   opaqueLookupIdentity,
+  opaqueLookupPhoneIdentity,
   PATIENT_COLLECTIONS,
   toListRecord
 } from './patient-directory.js';
@@ -527,6 +528,15 @@ describe('opaque lookup identity', () => {
       opaqueLookupIdentity('0900000001', '--01-15')
     );
     expect(opaqueLookupIdentity('0900000001', '--01-15')).not.toMatch(/0900/);
+  });
+
+  it('keys the phone-only rate-limit bucket by normalised phone, not birth date', () => {
+    const key = opaqueLookupPhoneIdentity('0900000001');
+    expect(key).toMatch(/^rlp1_[0-9a-f]{32}$/);
+    expect(opaqueLookupPhoneIdentity('0900-000-001')).toBe(key);
+    expect(opaqueLookupPhoneIdentity('0900000002')).not.toBe(key);
+    expect(key).not.toBe(opaqueLookupIdentity('0900000001', '--01-15'));
+    expect(key).not.toMatch(/0900/);
   });
 });
 
