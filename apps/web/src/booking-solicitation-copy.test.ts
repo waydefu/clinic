@@ -59,7 +59,9 @@ const JSON_LD = /<script[^>]*application\/ld\+json[^>]*>([\s\S]*?)<\/script>/gi;
 // Visible text, attribute values and JSON-LD; comments, other scripts and
 // styles are dropped.
 function htmlChunks(html: string): string[] {
-  const body = html.replace(/<!--[\s\S]*?-->/g, '');
+  // 用字串拼出 HTML 註解樣式：regex 字面值裡的 HTML 註解開頭會讓 Semgrep 解析失敗
+  // （JS 舊語法把它當註解開頭），SAST 閘因此中斷。
+  const body = html.replace(new RegExp('<!' + '--[\\s\\S]*?--' + '>', 'g'), '');
   const chunks = [...body.matchAll(ATTRS)].map((m) => m[1] ?? m[2] ?? '');
   for (const m of body.matchAll(JSON_LD)) chunks.push(m[1] ?? '');
   chunks.push(
