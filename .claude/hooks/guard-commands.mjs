@@ -19,8 +19,9 @@ import { fileURLToPath } from 'node:url';
 // The owner decided on 2026-12-08 that this guard never raises a confirmation
 // dialog, so there is no `ask` output any more. What used to be `ask` is now
 // "allow when the guard can prove it harmless, otherwise deny with the
-// alternative": a reset --hard on a tree with no tracked changes, a rm -rf of
-// build output, a worktree remove of an idle listed worktree. Facts about the
+// alternative": a reset --hard (no revision) on a tree with no tracked
+// changes, a rm -rf of build output, a worktree remove of an idle listed
+// worktree. Facts about the
 // environment come through the injected `env` (see `classify`), so the rules
 // are testable with fakes and anything that cannot be read denies.
 //
@@ -36,19 +37,23 @@ import { fileURLToPath } from 'node:url';
 // deny rules in settings.json still apply underneath.
 //
 // Commands are normalised before matching: shell `-c` strings and `eval`,
-// absolute or relative paths to the executable, package-runner launches and
-// git global options all reduce to the bare command they run.
+// absolute or relative paths to the executable, package-runner launches,
+// `env` with its options and git global options all reduce to the bare command
+// they run.
+// Heredoc bodies are classified like command lines unless they are provably
+// data (see `stripHeredocBodies`).
 // shortcut: this is string normalisation, not a shell parser. Variable or
 // alias expansion, `xargs`/`find -exec`, wrapper options such as `sudo -u`,
-// bare `pnpm <bin>` fallback and heredoc-fed shells are not unwrapped; the
-// permission rules in settings.json remain the layer underneath. Upgrade to a
-// real tokenizer if a bypass of that kind is ever observed.
+// bare `pnpm <bin>` fallback and code run by other interpreters (python, node)
+// are not unwrapped; the permission rules in settings.json remain the layer
+// underneath. Upgrade to a real tokenizer if a bypass of that kind is ever
+// observed.
 
 const SEPARATORS = /&&|\|\||;|\||&|\n|\r|\$\(|`/;
 const LEADING_ASSIGNMENT =
   /^(?:[A-Za-z_][A-Za-z0-9_]*=(?:"[^"]*"|'[^']*'|\S*)\s+)+/;
 const WRAPPERS =
-  /^(?:sudo|env|timeout(?:\s+\S+)?|time|nice(?:\s+-n\s+\S+)?|nohup|stdbuf(?:\s+\S+)?|command|builtin|exec|eval|(?:ba|da|z|k)?sh\s+(?:-[A-Za-z]+\s+)*?-[A-Za-z]*c[A-Za-z]*|(?:npx|pnpx|bunx|bun\s+x|npm\s+(?:exec|x)|(?:corepack\s+)?(?:pnpm|yarn)\s+(?:dlx|exec))(?:\s+(?:-p|--package)\s+\S+|\s+-\S+)*)\s+/;
+  /^(?:sudo|env(?:\s+(?:-[uCSP]\s+\S+|-\S+))*|timeout(?:\s+\S+)?|time|nice(?:\s+-n\s+\S+)?|nohup|stdbuf(?:\s+\S+)?|command|builtin|exec|eval|(?:ba|da|z|k)?sh\s+(?:-[A-Za-z]+\s+)*?-[A-Za-z]*c[A-Za-z]*|(?:npx|pnpx|bunx|bun\s+x|npm\s+(?:exec|x)|(?:corepack\s+)?(?:pnpm|yarn)\s+(?:dlx|exec))(?:\s+(?:-p|--package)\s+\S+|\s+-\S+)*)\s+/;
 const GIT_GLOBAL_OPTIONS =
   /^git\s+(?:(?:-C|-c|--git-dir|--work-tree|--namespace)\s+\S+\s+|--?[A-Za-z][\w-]*(?:=\S+)?\s+)+/;
 
@@ -138,35 +143,155 @@ function normalise(part) {
   return current.replace(/["'\\]/g, '').trim();
 }
 
-const HEREDOC =
-  /(?<!<)<<(?!<)(-?)\s*(?:'([^']+)'|"([^"]+)"|\\?([A-Za-z_]\w*))/g;
-const SHELL_COMMAND = /^(?:ba|da|z|k)?sh(?:\s|$)/;
+// `<<WORD` with the delimiter taken as the whole bash word.
+const HEREDOC_OP = /<<(-?)[ \t]*(['"]?)([^\s;&|<>()'"]+)\2(?=[\s;&|<>)]|$)/y;
+// Words that make text reach a shell: a shell, eval, source or `.`, and the
+// commands that run one (su, sudo, ssh).
+const SHELL_COMMAND =
+  /(?:^|[\s/;&|(`])(?:(?:ba|da|z|k|c|tc|mk|a)?sh|fish|su|sudo|ssh|eval|source)(?=[\s;&|)`]|$)|(?:^|[;&|(`{]|\b(?:builtin|command|then|do|else))\s*\.(?=\s)/m;
+const TEE = /(?:^|[\s/;&|(`])tee(?=[\s;&|)`]|$)/m;
 
-// Heredoc body lines are data unless the heredoc feeds a shell. An unterminated
-// heredoc is treated as feeding a shell: classify too much rather than miss.
-export function stripHeredocBodies(command) {
-  const lines = command.split('\n');
-  const out = [];
-  for (let i = 0; i < lines.length; i += 1) {
-    const line = lines[i];
-    out.push(line);
-    for (const match of line.matchAll(HEREDOC)) {
-      const word = match[2] ?? match[3] ?? match[4];
-      const before = line.slice(0, match.index).split(SEPARATORS).pop();
-      const feedsShell = SHELL_COMMAND.test(normalise(before));
-      let end = i + 1;
-      while (
-        end < lines.length &&
-        (match[1] ? lines[end].replace(/^\t+/, '') : lines[end]).trimEnd() !==
-          word
-      )
-        end += 1;
-      const terminated = end < lines.length;
-      if (feedsShell || !terminated) out.push(...lines.slice(i + 1, end));
-      i = terminated ? end : lines.length;
+// Walks the command with a minimal quote/context scanner and returns the
+// heredoc body ranges plus the command-level text outside them: `ops` (unquoted
+// text, where `|` and `>` are operators) and `words` (also quoted text, quote
+// characters removed, so `"ba"sh` still reads bash). Returns null for anything
+// it does not follow: an unparseable delimiter, an unterminated heredoc, quote
+// or substitution, an unbalanced `)`, a command substitution in the body of an
+// unquoted heredoc.
+function scanHeredocs(command) {
+  const stack = [{ t: 'cmd' }];
+  const pending = [];
+  const bodies = [];
+  let ops = '';
+  let words = '';
+  let i = 0;
+  const n = command.length;
+  while (i < n) {
+    const top = stack[stack.length - 1];
+    const c = command[i];
+    const next = command[i + 1];
+    if (c === '\n' && pending.length) {
+      if (top.t !== 'cmd') return null;
+      let pos = i + 1;
+      for (const { dash, word, quoted } of pending) {
+        const start = pos;
+        for (;;) {
+          if (pos >= n) return null;
+          const eol = command.indexOf('\n', pos);
+          const end = eol === -1 ? n : eol;
+          const line = command.slice(pos, end);
+          pos = end + 1;
+          if ((dash ? line.replace(/^\t+/, '') : line) === word) break;
+        }
+        // An unquoted delimiter runs $(...) and `...` inside the body.
+        if (!quoted && /\$\(|`/.test(command.slice(start, pos))) return null;
+        bodies.push([start, Math.min(pos, n)]);
+      }
+      pending.length = 0;
+      ops += '\n';
+      words += '\n';
+      i = pos;
+    } else if (top.t === 'arith') {
+      if (c === '(') top.depth += 1;
+      else if (c === ')' && top.depth > 0) top.depth -= 1;
+      else if (c === ')') {
+        if (next !== ')') return null;
+        stack.pop();
+        i += 1;
+      }
+      i += 1;
+    } else if (c === '\\') {
+      words += next ?? '';
+      i += 2;
+    } else if (top.t === 'dq' && c === '"') {
+      stack.pop();
+      i += 1;
+    } else if (c === '$' && next === '(' && command[i + 2] === '(') {
+      stack.push({ t: 'arith', depth: 0 });
+      i += 3;
+    } else if (c === '$' && next === '(') {
+      stack.push({ t: 'cmd', close: ')' });
+      words += ' ';
+      i += 2;
+    } else if (c === '`') {
+      if (top.close === '`') stack.pop();
+      else stack.push({ t: 'cmd', close: '`' });
+      words += ' ';
+      i += 1;
+    } else if (top.t === 'dq') {
+      words += c;
+      i += 1;
+    } else if (c === "'") {
+      const close = command.indexOf("'", i + 1);
+      if (close === -1) return null;
+      words += command.slice(i + 1, close);
+      i = close + 1;
+    } else if (c === '"') {
+      stack.push({ t: 'dq' });
+      i += 1;
+    } else if (c === '#' && (i === 0 || /[\s;&|(]/.test(command[i - 1]))) {
+      const eol = command.indexOf('\n', i);
+      i = eol === -1 ? n : eol;
+    } else if (c === '(') {
+      stack.push({ t: 'cmd', close: ')' });
+      ops += c;
+      words += c;
+      i += 1;
+    } else if (c === ')') {
+      if (top.close !== ')') return null;
+      stack.pop();
+      ops += c;
+      words += c;
+      i += 1;
+    } else if (command.startsWith('<<<', i)) {
+      ops += '<<<';
+      words += '<<<';
+      i += 3;
+    } else if (command.startsWith('<<', i)) {
+      HEREDOC_OP.lastIndex = i;
+      const match = HEREDOC_OP.exec(command);
+      if (!match) return null;
+      pending.push({
+        dash: match[1] === '-',
+        word: match[3],
+        quoted: !!match[2]
+      });
+      ops += ' ';
+      words += ' ';
+      i = HEREDOC_OP.lastIndex;
+    } else {
+      ops += c;
+      words += c;
+      i += 1;
     }
   }
-  return out.join('\n');
+  if (stack.length !== 1 || pending.length) return null;
+  return { bodies, ops, words };
+}
+
+// A heredoc body is classified like any command line unless it is provably
+// data: every heredoc parses and terminates, and nothing in the command can
+// hand a body to a shell (a pipe, a shell/eval/source/`.` word, which also
+// covers `bash -c "$(cat <<EOF ...)"`) or write it to a file (`>`, `>>`, tee)
+// to be run later. Only then are bodies and terminator lines removed.
+// shortcut: other file writers (patch, git apply, dd) and interpreters are not
+// recognised; add them here if a body ever reaches a shell that way.
+export function stripHeredocBodies(command) {
+  const scan = scanHeredocs(command);
+  if (!scan || scan.bodies.length === 0) return command;
+  if (
+    /(?<!\|)\|(?!\|)|>/.test(scan.ops) ||
+    SHELL_COMMAND.test(scan.words) ||
+    TEE.test(scan.words)
+  )
+    return command;
+  let out = '';
+  let from = 0;
+  for (const [start, end] of scan.bodies) {
+    out += command.slice(from, start);
+    from = end;
+  }
+  return out + command.slice(from);
 }
 
 function segments(command) {
@@ -307,9 +432,6 @@ export function isGhApiSettingsWrite(part) {
 // Rules that need to know which branch HEAD is on. `git push origin main` is
 // caught by the pattern above; these catch the forms that never name the branch
 // because it is implied — which is how work lands on main by accident.
-// Rules that need to know which branch HEAD is on. `git push origin main` is
-// caught by the pattern above; these catch the forms that never name the branch
-// because it is implied — which is how work lands on main by accident.
 const ON_MAIN = [
   [
     /^git\s+push\b/i,
@@ -321,7 +443,9 @@ const ON_MAIN = [
   ]
 ];
 
-// Rules that are harmless when the tracked tree has no changes.
+// Rules that are harmless when the tracked tree has no changes. The tree
+// checked is the one in the payload cwd, so a command that may act on another
+// tree is denied (see classifyCleanTree).
 const NEEDS_CLEAN_TREE = [
   [
     /^git\s+reset\b.*--hard\b/i,
@@ -348,7 +472,16 @@ const BUILD_DIRS = new Set([
 ]);
 const NOT_LITERAL = /[$*?[\]~`{}]/;
 // A cd or git -C earlier in the command means a relative path has no known base.
-const BASE_CHANGED = /\bcd\b|\s-C\b|--git-dir|--work-tree/;
+const BASE_CHANGED =
+  /\b(?:cd|pushd|popd)\b|\s-C\b|--chdir|--git-dir|--work-tree/;
+// ...and for git, these also point it at another repository or work tree.
+const TREE_CHANGED = /\bGIT_\w+=|core\.worktree/i;
+
+const RESET_HARD = /^git\s+reset\b/i;
+// The only arguments with which reset --hard does no more than drop tracked edits.
+const RESET_HARD_ONLY = new Set(['--hard', '-q', '--quiet', 'HEAD']);
+const RESET_REVISION_REASON =
+  'reset --hard to another revision moves the branch and drops its commits, which may not be yours. To look at an older state use `git switch -c <new-branch> <revision>`; to drop your own edits use `git restore <the paths you changed>`.';
 
 const RM_RECURSIVE_FORCE =
   /^rm\s+(?:-\w+\s+)*-\w*[rR]\w*f|^rm\s+(?:-\w+\s+)*-\w*f\w*[rR]/;
@@ -446,11 +579,9 @@ function classifyWorktreeRemove(part, command, env) {
       `git worktree remove is only allowed for a listed, idle worktree given as a literal path without --force: ${text}.`
     );
   const args = part.split(/\s+/).slice(3);
-  if (
-    args.some((a) => a === '-f' || /^--force/.test(a)) ||
-    args.some((a) => /^-\w*f/.test(a))
-  )
-    return why('--force / -f is not allowed');
+  // git also accepts abbreviations of --force (--forc, --fo), so no option passes.
+  if (args.some((a) => a.startsWith('-')))
+    return why('no option is allowed (--force, -f or an abbreviation of it)');
   const paths = args.filter((a) => !a.startsWith('-'));
   if (paths.length !== 1) return why('exactly one path is required');
   const resolved = resolveLiteral(paths[0], command, env);
@@ -489,6 +620,42 @@ function isSymlinkIntoNodeModules(part) {
   );
 }
 
+// `git restore --staged` without --worktree/-W only unstages; the files stay.
+// Abbreviations of --staged are not recognised (they fall under the tree rule),
+// abbreviations of --worktree are.
+function onlyUnstages(part) {
+  const tokens = part.split(/\s+/);
+  if (tokens[1] !== 'restore') return false;
+  const short = tokens.filter((t) => /^-[A-Za-z]+$/.test(t)).join('');
+  const staged = tokens.includes('--staged') || short.includes('S');
+  const worktree =
+    tokens.some((t) => t.startsWith('--w')) || short.includes('W');
+  return staged && !worktree;
+}
+
+function classifyCleanTree(part, reason, command, env) {
+  if (BASE_CHANGED.test(command) || TREE_CHANGED.test(command))
+    return deny(
+      part,
+      `${reason} The command may act on a tree other than the session working directory, whose state is the only one checked (cd, pushd, git -C, --git-dir, --work-tree or GIT_*=). Run \`git restore <path>\` inside the target tree instead.`
+    );
+  if (
+    RESET_HARD.test(part) &&
+    !part
+      .split(/\s+/)
+      .slice(2)
+      .every((t) => RESET_HARD_ONLY.has(t))
+  )
+    return deny(part, RESET_REVISION_REASON);
+  const clean = probe(env.isClean);
+  if (clean.error)
+    return deny(
+      part,
+      `${reason} (The tracked tree state could not be read: ${clean.error}.)`
+    );
+  return clean.value === true ? null : deny(part, reason);
+}
+
 function classifyPart(part, command, env) {
   for (const [pattern, reason] of DENY)
     if (pattern.test(part)) return deny(part, reason);
@@ -498,15 +665,8 @@ function classifyPart(part, command, env) {
   if (isGhApiSettingsWrite(part)) return deny(part, GH_API_REASON);
   if (isSymlinkIntoNodeModules(part)) return deny(part, LN_NODE_MODULES_REASON);
   for (const [pattern, reason] of NEEDS_CLEAN_TREE)
-    if (pattern.test(part)) {
-      const clean = probe(env.isClean);
-      if (clean.error)
-        return deny(
-          part,
-          `${reason} (The tracked tree state could not be read: ${clean.error}.)`
-        );
-      return clean.value === true ? null : deny(part, reason);
-    }
+    if (pattern.test(part) && !onlyUnstages(part))
+      return classifyCleanTree(part, reason, command, env);
   if (RM_RECURSIVE_FORCE.test(part)) return classifyRm(part, command, env);
   if (WORKTREE_REMOVE.test(part) && !WORKTREE_REMOVE_TMP.test(part))
     return classifyWorktreeRemove(part, command, env);
@@ -554,9 +714,8 @@ function currentBranch(cwd) {
 }
 
 // Reads every /proc/<pid>/cwd; verified on this PRoot machine to see a child
-// started inside a worktree. A vanished process, or another user's whose cwd
-// this user may not read (EACCES/EPERM, e.g. pid 1 on CI), is skipped; any
-// other read error throws, which the caller turns into a deny.
+// started inside a worktree. Any read error other than a vanished process
+// throws, which the caller turns into a deny.
 export function pidWithCwdInside(dir, procDir = '/proc') {
   for (const entry of readdirSync(procDir)) {
     if (!/^\d+$/.test(entry)) continue;
@@ -564,7 +723,7 @@ export function pidWithCwdInside(dir, procDir = '/proc') {
     try {
       cwd = readlinkSync(`${procDir}/${entry}/cwd`);
     } catch (error) {
-      if (['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(error?.code)) continue;
+      if (error?.code === 'ENOENT' || error?.code === 'ESRCH') continue;
       throw error;
     }
     if (cwd === dir || cwd.startsWith(`${dir}/`)) return Number(entry);

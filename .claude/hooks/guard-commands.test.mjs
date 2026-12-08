@@ -1,5 +1,11 @@
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import process from 'node:process';
@@ -46,6 +52,8 @@ describe('commands that no session may decide', () => {
     expect(denied('pnpm run check:docs && terraform apply')).toBe('deny');
     expect(denied('sudo terraform destroy')).toBe('deny');
     expect(denied('TF_LOG=debug terraform apply')).toBe('deny');
+    expect(denied('env -i terraform apply')).toBe('deny');
+    expect(denied('env -u HOME -C /x git push --force')).toBe('deny');
   });
 
   it('allows the lease-checked force push, which is the safe form', () => {
@@ -92,10 +100,14 @@ describe('commands that destroy work someone else may own are denied with an alt
 
 describe('reset --hard and restore of everything depend on the tracked tree', () => {
   it.each([
-    'git reset --hard HEAD~1',
+    'git reset --hard',
+    'git reset --hard HEAD',
     'git reset "--hard"',
     'git checkout -- .',
-    'git restore .'
+    'git restore .',
+    'git restore --worktree .',
+    'git restore --staged --worktree .',
+    'git restore -SW .'
   ])('%s: allowed when clean, denied when dirty or unknown', (command) => {
     expect(classify(command, clean)).toBeNull();
     expect(classify(command, dirty).decision).toBe('deny');
@@ -108,6 +120,43 @@ describe('reset --hard and restore of everything depend on the tracked tree', ()
         }
       }).decision
     ).toBe('deny');
+  });
+
+  it.each([
+    'git reset --hard HEAD~3',
+    'git reset --hard HEAD~1',
+    'git reset --hard origin/main'
+  ])('%s: denied even when clean, because it moves the branch', (command) => {
+    const verdict = classify(command, clean);
+    expect(verdict.decision).toBe('deny');
+    expect(verdict.reason).toContain('git switch -c');
+  });
+
+  it.each([
+    `git -C ${REPO} reset --hard`,
+    `cd ${REPO} && git reset --hard`,
+    `pushd ${REPO} && git reset --hard`,
+    `git --work-tree=${REPO} checkout -- .`,
+    `GIT_WORK_TREE=${REPO} git checkout -- .`,
+    `GIT_DIR=${REPO}/.git git reset --hard`,
+    `git --git-dir=${REPO}/.git restore .`,
+    `git -c core.worktree=${REPO} reset --hard`
+  ])(
+    '%s: denied even when clean, because another tree may be acted on',
+    (command) => {
+      const verdict = classify(command, clean);
+      expect(verdict.decision).toBe('deny');
+      expect(verdict.reason).toContain('git restore <path>');
+      expect(verdict.reason).toContain('target tree');
+    }
+  );
+
+  it('lets git restore --staged through, since it only unstages', () => {
+    expect(classify('git restore --staged .', dirty)).toBeNull();
+    expect(classify('git restore -S .', dirty)).toBeNull();
+    expect(classify('git restore --staged --wor .', dirty).decision).toBe(
+      'deny'
+    );
   });
 
   it('does not ask the tree state for other commands', () => {
@@ -160,6 +209,14 @@ describe('rm -rf is limited to temp files and build output', () => {
     );
     expect(rm('cd /x; rm -rf node_modules').decision).toBe('deny');
     expect(rm('cd /somewhere && rm -rf /tmp/claude-0/x')).toBeNull();
+    for (const command of [
+      'pushd /root && rm -rf .cache',
+      'pushd /some/other && rm -rf node_modules',
+      'popd; rm -rf node_modules',
+      'env -C /x rm -rf node_modules',
+      'env --chdir=/x rm -rf node_modules'
+    ])
+      expect(rm(command).reason).toContain('absolute');
   });
 
   it('denies when the repository root or cwd is unknown or a probe fails', () => {
@@ -223,6 +280,10 @@ describe('git worktree remove needs a listed, idle worktree', () => {
     ['git worktree remove --force /tmp/claude-0/wt1', '--force'],
     [`git worktree remove -f ${WT}`, '--force'],
     [`git worktree remove --force ${WT}`, '--force'],
+    [`git worktree remove --forc ${WT}`, '--force'],
+    [`git worktree remove --fo ${WT}`, '--force'],
+    [`git worktree remove ${WT} -f`, '--force'],
+    [`git worktree remove -- ${WT}`, '--force'],
     ['git worktree remove /tmp/claude-0/../x', '..'],
     [`cd ${REPO} && git worktree remove .claude/worktrees/other`, 'absolute'],
     [`git -C ${REPO} worktree remove .claude/worktrees/other`, 'absolute'],
@@ -500,15 +561,63 @@ describe('heredoc bodies are data unless they feed a shell', () => {
     ])
       expect(classify(`${head}\ngit stash\nEOF`).decision).toBe('deny');
   });
-  it('does not classify cat, tee or git commit -F - bodies', () => {
-    for (const head of [
-      'cat > f <<EOF',
-      'tee f <<EOF',
-      'git commit -F - <<EOF'
-    ])
+  it('does not classify cat or git commit -F - bodies', () => {
+    for (const head of ['cat <<EOF', 'git commit -F - <<EOF'])
       expect(
         classify(`${head}\ngit reset --hard\nEOF`, () => 'agent/t')
       ).toBeNull();
+  });
+  it('classifies a body written to a file, which can be run later', () => {
+    for (const head of ['cat > f <<EOF', 'cat <<EOF >> f', 'tee f <<EOF'])
+      expect(
+        classify(`${head}\ngit reset --hard\nEOF`, () => 'agent/t').decision
+      ).toBe('deny');
+  });
+  it.each([
+    'cat <<EOF | bash\ngit push origin main\nEOF',
+    'bash -c "$(cat <<EOF\nfirebase deploy\nEOF\n)"',
+    'eval "$(cat <<EOF\ngit push origin main\nEOF\n)"',
+    'source /dev/stdin <<EOF\ngit push origin main\nEOF',
+    '. /dev/stdin <<EOF\ngit push origin main\nEOF',
+    'echo "<<X"\nterraform apply\nX',
+    '# <<X\nterraform apply\nX',
+    'echo $((1<<X))\nterraform apply\nX',
+    'cat <<A.B\nx\nA.B\ngit push origin main\nA',
+    'cat > x.sh <<EOF\ngit push origin main\nEOF\nbash x.sh',
+    '{ cat <<EOF\ngit push origin main\nEOF\n} | sh',
+    'x=$(cat <<EOF\ngit push origin main\nEOF\n); eval "$x"',
+    '"ba"sh <<EOF\ngit push origin main\nEOF',
+    'sudo -s <<EOF\ngit push origin main\nEOF',
+    'cat <<"EOF"x\ngit push origin main\nEOF"x',
+    'cat <<EOF trailing\ngit push origin main\nEOF \nls',
+    'cat <<EOF\n$(git push origin main)\nEOF',
+    'cat <<EOF\n`git push origin main`\nEOF'
+  ])(
+    'denies a body that can reach a shell or is not provably a heredoc: %j',
+    (command) => {
+      expect(classify(command, () => 'agent/t').decision).toBe('deny');
+    }
+  );
+  it('lets a commit or PR body through even when it mentions a denied command', () => {
+    const env = { branchOf: () => 'agent/t', isClean: () => true };
+    expect(
+      classify(
+        `git commit -m "$(cat <<'EOF'\nfix: mention git push origin main in text\nEOF\n)"`,
+        env
+      )
+    ).toBeNull();
+    expect(
+      classify(
+        `git commit -F - <<'EOF'\nquote $(git push origin main) literally\nEOF`,
+        env
+      )
+    ).toBeNull();
+    expect(
+      classify(
+        `gh pr create --title "Guard fix" --body "$(cat <<'EOF'\n## Summary\ngit push origin main\nterraform apply\nEOF\n)"`,
+        env
+      )
+    ).toBeNull();
   });
   it('resumes classification after the terminator line', () => {
     expect(classify('cat > f <<EOF\nx\nEOF\ngit stash').decision).toBe('deny');
@@ -528,9 +637,24 @@ describe('heredoc bodies are data unless they feed a shell', () => {
 
 describe('the process cwd scan', () => {
   it('finds a process whose cwd is inside the directory, and none otherwise', () => {
-    const here = process.cwd();
-    expect(pidWithCwdInside(here)).toEqual(expect.any(Number));
-    expect(pidWithCwdInside(`${here}/definitely-not-a-dir`)).toBeNull();
+    // A fake /proc, so the result does not depend on who may read the real one.
+    const tmp = mkdtempSync(path.join(tmpdir(), 'guard-proc-'));
+    const proc = path.join(tmp, 'proc');
+    mkdirSync(path.join(tmp, 'wt', 'sub'), { recursive: true });
+    mkdirSync(path.join(proc, '123'), { recursive: true });
+    mkdirSync(path.join(proc, '456'));
+    mkdirSync(path.join(proc, '789'));
+    mkdirSync(path.join(proc, 'self'));
+    symlinkSync(path.join(tmp, 'wt', 'sub'), path.join(proc, '123', 'cwd'));
+    symlinkSync(path.join(tmp, 'elsewhere'), path.join(proc, '456', 'cwd'));
+    symlinkSync(path.join(tmp, 'wt'), path.join(proc, 'self', 'cwd'));
+    try {
+      expect(pidWithCwdInside(path.join(tmp, 'wt'), proc)).toBe(123);
+      expect(pidWithCwdInside(path.join(tmp, 'w'), proc)).toBeNull();
+      expect(pidWithCwdInside(path.join(tmp, 'nowhere'), proc)).toBeNull();
+    } finally {
+      rmSync(tmp, { recursive: true });
+    }
   });
   it('throws when /proc cannot be read', () => {
     expect(() => pidWithCwdInside('/x', '/nonexistent-proc')).toThrow();
