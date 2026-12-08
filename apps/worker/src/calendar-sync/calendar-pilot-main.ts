@@ -212,7 +212,10 @@ function send(
 }
 
 interface ResponseSchema {
-  safeParse(value: unknown): { readonly success: boolean; readonly data?: unknown };
+  safeParse(value: unknown): {
+    readonly success: boolean;
+    readonly data?: unknown;
+  };
 }
 
 /** Validate a 200 body; a mismatch is a bare 500 with no payload or issues. */
@@ -297,7 +300,11 @@ export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
             reconciled: runtime.reconcile !== undefined,
             ...safeSyncMetrics(summary)
           });
-          sendValidated(response, CalendarPilotWorkerSyncResponseSchema, summary);
+          sendValidated(
+            response,
+            CalendarPilotWorkerSyncResponseSchema,
+            summary
+          );
         },
         (error: unknown) => {
           logError({
