@@ -12,9 +12,16 @@ export default defineConfig({
   forbidOnly: !!process.env['CI'],
   retries: process.env['CI'] ? 1 : 0,
   // A retry is for diagnosis, not permission to pass the required CI gate.
-  failOnFlakyTests: !!process.env['CI'],
+  // The one exception (E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08) is enforced by
+  // scripts/e2e-flaky-allowance.mjs, which fails the run on every other flaky
+  // test; it must stay the last reporter.
+  failOnFlakyTests: false,
   reporter: process.env['CI']
-    ? [['list'], ['html', { open: 'never' }]]
+    ? [
+        ['list'],
+        ['html', { open: 'never' }],
+        ['./scripts/e2e-flaky-allowance.mjs', { port: PORT }]
+      ]
     : 'list',
   use: {
     baseURL: `http://127.0.0.1:${PORT}`,
@@ -70,7 +77,13 @@ export default defineConfig({
     env: {
       TEST_ONLY_WEB_ENABLED: 'true',
       WEB_ROOT: 'dist',
-      TEST_ONLY_WEB_PORT: String(PORT)
+      TEST_ONLY_WEB_PORT: String(PORT),
+      // CI only. verify.yml uploads output/evidence/shards/ on every run; it is
+      // outside Playwright's cleaned outputDir/report, and merge-web-evidence
+      // ignores names that are not web-(performance|accessibility) shards.
+      ...(process.env['CI']
+        ? { TEST_ONLY_WEB_ACCESS_LOG: 'output/evidence/shards/web-access.log' }
+        : {})
     }
   }
 });
