@@ -15,6 +15,7 @@
     "check:clinic-freeze": "node scripts/check-clinic-freeze.mjs",
     "check:architecture": "node scripts/check-architecture.mjs",
     "check:branch-protection": "node scripts/check-branch-protection.mjs",
+    "check:github-settings": "node scripts/check-github-settings.mjs",
     "check:ui": "node scripts/check-web-ui.mjs",
     "check:pages": "node scripts/check-public-pages.mjs",
     "check:capture-config": "tsc --noEmit --skipLibCheck --module ESNext --moduleResolution Bundler --target ES2022 --types node playwright.screenshots.config.ts",
