@@ -235,9 +235,9 @@ describe('GoogleCalendarClient takeover safety', () => {
 
   it('refuses another calendar or an empty event id, no request', async () => {
     const { client: c, calls } = client([{ status: 200 }]);
-    await expect(c.getEvent('other@example.com', EVENT)).rejects.toMatchObject(
-      { retryable: false }
-    );
+    await expect(c.getEvent('other@example.com', EVENT)).rejects.toMatchObject({
+      retryable: false
+    });
     await expect(
       c.patchTakenOverEvent('other@example.com', EVENT, {}, '"v1"')
     ).rejects.toMatchObject({ retryable: false });
@@ -247,9 +247,9 @@ describe('GoogleCalendarClient takeover safety', () => {
     await expect(c.getEvent(CAL, '  ')).rejects.toMatchObject({
       retryable: false
     });
-    await expect(
-      c.deleteTakenOverEvent(CAL, '', '"v1"')
-    ).rejects.toMatchObject({ retryable: false });
+    await expect(c.deleteTakenOverEvent(CAL, '', '"v1"')).rejects.toMatchObject(
+      { retryable: false }
+    );
     expect(calls).toHaveLength(0);
   });
 
