@@ -6,6 +6,9 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| LEGAL-BASIS-2026-12-08：預約資料定性與蒐集依據（依法規原文） | 2026-12-08 | approved |
+| LAUNCH-SIMPLIFY-2026-12-08：法律審查、網域、委託契約與簽核方式 | 2026-12-08 | approved |
+| SHADOW-TRIAL-2026-12-08：副本試營運（真實資料、診所內部、日曆單向唯讀複製）與 AI 去識別讀取界線 | 2026-12-08 | proposed（待負責人核准） |
 | SCHEDULE-EARLIEST-2026-12-08：計畫上的日期是最晚期限，可以提前做 | 2026-12-08 | approved |
 | E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08：WebKit 首次導覽逾時、重試通過時不擋 CI | 2026-12-08 | approved |
 | WEB-BUILD-PROFILE-2026-12-08：網頁建置加 `WEB_BUILD_PROFILE`，production 產物不得含合成模式 | 2026-12-08 | approved |
