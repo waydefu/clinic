@@ -51,6 +51,7 @@ Read in this order before changing a boundary or enabling a capability.
 Formal answers are recorded by the clinic, not inferred by implementers.
 
 - [Phase 1 decision register](product/phase-1-decision-register.md) — the live status of every decision; the summary table covers D-001～D-016 only, other series are the `##` sections of the same file
+- [Decision register index](product/decision-register-index.md) — generated one-row-per-section finding aid for every series in the register (title, date, first `Status` line); the register text stays the Canon
 - [商務交付政策封板（2026-09-29）](product/2026-09-29-business-delivery-policy-decisions.md) — `BD-POLICY-2026-09-29`：業主對匯出、保存刪除、月用量、驗收尾款、還原演練、終止返還及測試期天數的回答；只適用 C1 合成環境，production 仍需專業審閱與另行授權
 - [商務交付政策對齊外部合約（2026-11-24）](product/2026-11-24-business-delivery-policy-contract-alignment.md) — `BD-POLICY-2026-11-24`：A-10 六項對齊結果；尾款 25,000 元、維護費自正式上線日起算、試用與調整期各 30 天；取代 09-29 版的對應項目
 - [Luna local authorized playbook](product/luna-local-authorized-playbook.md) — 2026-09-12 的筆電 Luna 執行卡；執行者指派以決策登記簿為準。Not production authority
@@ -87,7 +88,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [D-series approval packet template](templates/d-series-approval-packet-template.md) — standardised metadata, ceremony checklist, and register update procedure for every D-series approval
 - [Human blocker template](templates/human-blocker-template.md) — exact format for every HUMAN BLOCKER; copy verbatim, do not improvise
 - [Stage F exact-SHA authority packet template](templates/stage-f-exact-sha-authority-packet.md) — post-merge artifact bound to `origin/main`; not a self-invalidating docs commit; owner checkbox stays unchecked
-- [企業級綜合評分標準 v1（2026-11-16）](governance/enterprise-scorecard-standard-v1.md) — 整個專案的 12 面向 100 分差距評分標準：每項外部標準的版本與一手／二手確認程度、DORA 五項指標、等級與證據綁定、上限與 N/A／NOT_RUN 規則、雙軸輸出；第七節列出未解決項目，定稿前不得對其給分
+- [六體系評估標準 v2.0（2026-12-07 凍結）](governance/enterprise-scorecard-standard-v2.md) — 稽核工具：六個獨立體系 119 項（產品與工程、專案治理、生產就緒、設計體驗、公開網站、Agent 自主治理）、逐項三級計分、上線阻擋清單與自主等級、附錄 B 基線；取代 v1
 
 ## 3. Architecture and contracts
 
@@ -401,5 +402,6 @@ Newest first. Each entry is dated evidence, not a plan.
 
 Kept for history. Do not use as a basis for work.
 
+- [企業級綜合評分標準 v1（2026-11-16）](governance/enterprise-scorecard-standard-v1.md) — 已由 v2.0 取代（`SCORECARD-STANDARD-V2-2026-12-07`），只供歷史對照
 - [Open product decisions](product/open-decisions.md) — superseded for active tracking by the [decision register](product/phase-1-decision-register.md)
 - [Zero-cost proposal](archive/clinic-zerocost-proposal.md) — the Firebase Spark / Vercel Hobby / Apps Script proposal, superseded by the enterprise project plan. Kept verbatim for history; its data handling does not meet the current privacy baseline.

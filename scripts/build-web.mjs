@@ -4,6 +4,12 @@ import { fileURLToPath } from 'node:url';
 import process from 'node:process';
 
 import { isDirectRun } from './direct-run.mjs';
+import {
+  productionGuardMessage,
+  resolveBuildProfile,
+  syntheticArtifactFindings,
+  syntheticMarkers
+} from './web-artifact-profile.mjs';
 
 // 把 apps/web/public 產出成內容雜湊過的 apps/web/dist。
 //
@@ -192,7 +198,7 @@ export function planClinicRoutePages(clinicHtml, content, { origin } = {}) {
   return pages;
 }
 
-async function collectFiles(root) {
+export async function collectFiles(root) {
   const files = new Map();
   const walk = async (directory) => {
     for (const entry of await readdir(directory, { withFileTypes: true })) {
@@ -308,10 +314,11 @@ async function bundleCalendarPilot(files, repoRoot) {
   files.set('calendar-pilot-client.js', output.text);
 }
 
-async function main() {
+export async function main({ env = process.env, distDir: distOverride } = {}) {
+  const profile = resolveBuildProfile(env);
   const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
   const publicDir = join(repoRoot, 'apps', 'web', 'public');
-  const distDir = join(repoRoot, 'apps', 'web', 'dist');
+  const distDir = distOverride ?? join(repoRoot, 'apps', 'web', 'dist');
 
   const files = await collectFiles(publicDir);
   await bundleCalendarPilot(files, repoRoot);
@@ -321,6 +328,19 @@ async function main() {
   // 第一期不做官網（2026-11-28）：官網首頁與路由頁不出貨，/clinic 由 Hosting 301
   // 到診所既有官網。原始碼保留在 apps/web/public，只是不進 dist。
   outputs.delete('clinic.html');
+
+  if (profile === 'production') {
+    const findings = syntheticArtifactFindings(
+      outputs,
+      manifest,
+      await syntheticMarkers(publicDir)
+    );
+    if (findings.length > 0) {
+      // Remove any earlier output so a stale artifact cannot be deployed.
+      await rm(distDir, { recursive: true, force: true });
+      throw new Error(productionGuardMessage(findings));
+    }
+  }
 
   await rm(distDir, { recursive: true, force: true });
   for (const [outPath, content] of outputs) {

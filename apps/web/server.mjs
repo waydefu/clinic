@@ -4,6 +4,7 @@ import { extname, resolve, sep } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 
+import { appendAccessLog } from './access-log.mjs';
 import { STAGING_AUTH_FRAME, hostingHeadersForPath } from './csp-policy.mjs';
 
 if (process.env['TEST_ONLY_WEB_ENABLED'] !== 'true') {
@@ -83,6 +84,7 @@ const PRETTY_PATHS = new Map([
 ]);
 
 const server = createServer(async (request, response) => {
+  void appendAccessLog(process.env['TEST_ONLY_WEB_ACCESS_LOG'], request);
   if (request.method !== 'GET' && request.method !== 'HEAD') {
     response.writeHead(405, { Allow: 'GET, HEAD' }).end();
     return;

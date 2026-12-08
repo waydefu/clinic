@@ -495,15 +495,25 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     candidates: readonly Record<string, unknown>[],
     documents: Record<string, Record<string, unknown>>
   ) {
-    const getAll = vi.fn((...refs: { path: string }[]) =>
-      Promise.resolve(
+    // Like Firestore, honour the trailing `{ fieldMask }` option.
+    const getAll = vi.fn((...args: unknown[]) => {
+      const { fieldMask } = args.pop() as { fieldMask: string[] };
+      const refs = args as { path: string }[];
+      return Promise.resolve(
         refs.map(({ path }) => ({
           id: path.split('/')[1],
           exists: documents[path] !== undefined,
-          data: () => documents[path]
+          data: () =>
+            documents[path] === undefined
+              ? undefined
+              : Object.fromEntries(
+                  Object.entries(documents[path]).filter(([key]) =>
+                    fieldMask.includes(key)
+                  )
+                )
         }))
-      )
-    );
+      );
+    });
     const query = {
       get: () =>
         Promise.resolve({
@@ -597,6 +607,14 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     }
     // One batched read per collection, not one per candidate.
     expect(getAll).toHaveBeenCalledTimes(2);
+    // Allow-list: only the fields the review card renders are requested.
+    const masks = getAll.mock.calls.map(
+      (call) => (call.at(-1) as { fieldMask: string[] }).fieldMask
+    );
+    expect(masks).toEqual([
+      ['status', 'startsAt', 'patientId'],
+      ['name', 'archivedAt']
+    ]);
   });
 
   it('leaves the clinic side unread when the appointment is missing, and skips archived patients', async () => {
