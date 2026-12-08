@@ -65,6 +65,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Stage 2 identity and cloud change plan (2026-07-28)](architecture/stage-2-identity-and-cloud-change-plan-2026-07-28.md) — plan-only translation of approved D-006/D-010 values into reviewable identity, MFA, session, revocation, delegation-code and isolated-staging slices
 - [第一期交接總規劃（2026-12-02）](plans/2026-12-02-phase1-handover-master-plan.md) — PLAN-ONLY：12/10 交接的窗口、驗收單、文件與交付後維運清單；決策見登記簿 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02`、`PHASE1-DELIVERY-2026-12-02`；不是核准或證據。
 - [正式環境 readiness 清單與審批包（2026-12-08）](plans/2026-12-08-production-readiness-checklist.md) — PLAN-ONLY：GO／HOLD／NO-GO 清單、各項證據與負責人、負責人簽核項；目前整體 NO-GO，不授權部署或真實資料
+- [副本試營運變更計畫（2026-12-08）](plans/2026-12-08-shadow-trial-plan.md) — PLAN-ONLY：診所名下新專案、日曆單向唯讀複製、只開員工工作臺；AI 只讀遮罩工具輸出；待負責人核准與業主確認，不授權真實資料
 - [第一期已知限制與延後清單（2026-12-08）](plans/2026-12-08-phase1-known-limitations.md) — 不交付、NOT_RUN／UNAVAILABLE、正式上線前條件與 12/10 後維運項目的彙整；不是核准或證據
 - [第一階段 RC 交付計畫（2026-11-08）](plans/2026-11-08-phase1-rc-delivery-plan.md) — PLAN-ONLY／進度台帳（交付定義與 RC 條件現況見登記簿 `PHASE1-SCOPE-2026-11-30`），含 CP-10 歸屬、待決期限、時程與 59 包總表；不是核准或證據。
 - [C2～C6 RC 部署申請草稿（2026-11-15）](plans/2026-11-15-c2-c6-rc-deployment-requests.md) — 草稿（歷史）：狀態停在 2026-11-20 盤點；不是核准
@@ -240,6 +241,7 @@ Newest first. Each entry is dated evidence, not a plan.
 
 | Date | Review | Result |
 | --- | --- | --- |
+| 2026-12-08 | [AI 法律研究：副本試營運與正式上線](reviews/2026-12-08-ai-legal-research.md) | 依 LAUNCH-SIMPLIFY 代替律師：個資法、醫療法規、隱私草稿與實作審查，兩輪研究經反證、第三輪以法規原文定案（預約資料為一般個資，依第 19 條第 1 項第 2 款）；P1–P13 上線前必修缺口；不是律師意見；CODE-ONLY |
 | 2026-12-08 | [隱私告知內容核對](reviews/2026-12-08-privacy-content-check.md) | 公開頁與草稿對程式、登記簿逐項核對（28 項）；不符 7 類、待負責人（D-001 蒐集者名稱與信箱）、待法律；未改公開頁與草稿；CODE-ONLY |
 | 2026-12-08 | [全倉庫維護性清冊](reviews/2026-12-08-maintainability-inventory.md) | 基準 `40f519b1`；最大 20 檔、拆分候選（交付後）、重複邏輯證據、RC-08 基線缺口；僅研究，不改程式碼 |
 | 2026-12-07 | [W12 修補階段交接](reviews/2026-12-07-w12-fix-stage-handoff.md) | #689～#694 合併、CI `verify` 全 success（CI-VERIFIED，未部署）；盲測回歸 2 項已修；次要觀察 F-W12-18～30；未決：網域名稱、F-W12-03、合約簽署、12/9 窗口補測 |
