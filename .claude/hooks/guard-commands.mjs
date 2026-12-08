@@ -41,7 +41,7 @@ import { fileURLToPath } from 'node:url';
 // `env` with its options and git global options all reduce to the bare command
 // they run.
 // Heredoc bodies are classified like command lines unless they are provably
-// data (see `stripHeredocBodies`).
+// data (see `splitHeredocBodies`); those still meet the hard DENY rules.
 // shortcut: this is string normalisation, not a shell parser. Variable or
 // alias expansion, `xargs`/`find -exec`, wrapper options such as `sudo -u`,
 // bare `pnpm <bin>` fallback and code run by other interpreters (python, node)
@@ -156,12 +156,12 @@ const SHELL_COMMAND =
 const TEE = /(?:^|[\s/;&|(`])tee(?=[\s;&|)`]|$)/m;
 
 // The only commands whose heredoc body is treated as data (an allowlist): a
-// bare `cat` (as in `"$(cat <<'EOF' ... )"`), and a commit, tag or gh message
-// read from stdin. Interpreters (python3 -, node -) are not data: the body is
+// commit, tag or gh message read from stdin, and a bare `cat` that is the only
+// command of a `"$(...)"` passed as a message argument (MESSAGE_ARG), checked
+// in scanHeredocs. Interpreters (python3 -, node -) are not data: the body is
 // code that can shell out.
 export function isDataReceiver(simpleCommand) {
   const cmd = normalise(simpleCommand);
-  if (cmd === 'cat') return true;
   if (/^git\s+(?:commit|tag)\b/.test(cmd))
     return /(?:^|\s)(?:-F\s+-|--file(?:=|\s+)-)(?=\s|$)/.test(cmd);
   if (/^gh\s+(?!api\b)/.test(cmd))
@@ -178,8 +178,20 @@ export function isDataReceiver(simpleCommand) {
 // or substitution, an unbalanced `)`, a `<<` inside `((`, `$((`, `$[` or `${`
 // (not a heredoc in bash), a command substitution in the body of an unquoted
 // heredoc.
+// The command text before a `"$(cat <<EOF ...)"` that makes it a message.
+const MESSAGE_ARG =
+  /^git\s+(?:commit|tag)\b.*\s(?:-m|--message|-F|--file)=?$|^gh\s+(?!api\b).*\s(?:--body|-b|--title|-t)=?$/;
+
 function scanHeredocs(command) {
-  const newCmd = (close) => ({ t: 'cmd', close, simple: '', heredocs: [] });
+  const newCmd = (close, messageArg = false) => ({
+    t: 'cmd',
+    close,
+    messageArg,
+    simple: '',
+    heredocs: [],
+    cats: [],
+    count: 0
+  });
   const stack = [newCmd()];
   const pending = [];
   const heredocs = [];
@@ -194,7 +206,10 @@ function scanHeredocs(command) {
     cmdFrame().simple += text;
   };
   const endSimple = (frame) => {
-    for (const h of frame.heredocs) h.data = isDataReceiver(frame.simple);
+    if (frame.simple.trim()) frame.count += 1;
+    for (const h of frame.heredocs)
+      if (normalise(frame.simple) === 'cat') frame.cats.push(h);
+      else h.data = isDataReceiver(frame.simple);
     frame.simple = '';
     frame.heredocs = [];
   };
@@ -246,8 +261,13 @@ function scanHeredocs(command) {
       stack.push({ t: 'expr', open: next, close, depth: 0 });
       i += 2;
     } else if (c === '$' && next === '(') {
+      // Only a whole double-quoted argument right after a message flag.
+      const messageArg =
+        top.t === 'dq' &&
+        command[i - 1] === '"' &&
+        MESSAGE_ARG.test(normalise(cmdFrame().simple));
       emit(' $() ', false);
-      stack.push(newCmd(')'));
+      stack.push(newCmd(')', messageArg));
       i += 2;
     } else if (c === '`') {
       if (top.close === '`') {
@@ -283,6 +303,8 @@ function scanHeredocs(command) {
     } else if (c === ')') {
       if (top.close !== ')') return null;
       endSimple(top);
+      if (top.messageArg && top.count === 1 && command[i + 1] === '"')
+        for (const h of top.cats) h.data = true;
       stack.pop();
       emit(c);
       i += 1;
@@ -312,36 +334,37 @@ function scanHeredocs(command) {
 
 // A heredoc body is classified like any command line unless it is provably
 // data: every heredoc in the command parses and terminates, the one at hand
-// goes to an allowlisted receiver (isDataReceiver), and, as a second line of
-// defence, nothing in the command can hand a body to a shell (a pipe, a
-// shell/eval/source/`.` word, which also covers `bash -c "$(cat <<EOF ...)"`)
-// or write it to a file (`>`, `>>`, tee) to be run later. Only then are that
-// body and its terminator line removed.
-export function stripHeredocBodies(command) {
+// goes to an allowlisted receiver, and, as a second line of defence, nothing
+// in the command can hand a body to a shell (a pipe, a shell/eval/source/`.`
+// word) or write it to a file (`>`, `>>`, tee) to be run later. Returns the
+// command without those bodies (`kept`) and the bodies themselves (`data`),
+// which classify still checks against the hard DENY rules.
+export function splitHeredocBodies(command) {
   const scan = scanHeredocs(command);
-  if (!scan || scan.heredocs.length === 0) return command;
   if (
+    !scan ||
     /(?<!\|)\|(?!\|)|>/.test(scan.ops) ||
     SHELL_COMMAND.test(scan.words) ||
     TEE.test(scan.words)
   )
-    return command;
-  let out = '';
+    return { kept: command, data: '' };
+  let kept = '';
+  let data = '';
   let from = 0;
-  for (const { body, data } of scan.heredocs) {
-    if (!data) continue;
-    out += command.slice(from, body[0]);
+  for (const { body, data: isData } of scan.heredocs) {
+    if (isData !== true) continue;
+    kept += command.slice(from, body[0]);
+    data += `${command.slice(...body)}\n`;
     from = body[1];
   }
-  return out + command.slice(from);
+  return { kept: kept + command.slice(from), data };
 }
 
-function segments(command) {
-  return stripHeredocBodies(command)
-    .split(SEPARATORS)
-    .map(normalise)
-    .filter(Boolean);
-}
+const segments = (text) =>
+  text.split(SEPARATORS).map(normalise).filter(Boolean);
+
+const HEREDOC_DATA_NOTE =
+  'This line is in a heredoc body read as message text, and it still matches a rule that is never allowed. Write the text to a file with the Write tool and pass it with `-F <file>` / `--body-file <file>`.';
 
 const GCLOUD_MUTATION_REASON =
   'Mutating gcloud commands change live cloud state. AGENTS.md requires fresh, explicit, per-commit owner authority before any cloud mutation. Hand the exact command to the owner.';
@@ -738,10 +761,15 @@ function classifyPart(part, command, env) {
 export function classify(command, env = {}) {
   if (typeof command !== 'string' || command.trim() === '') return null;
   const resolvedEnv = typeof env === 'function' ? { branchOf: env } : env;
-  for (const part of segments(command)) {
+  const { kept, data } = splitHeredocBodies(command);
+  for (const part of segments(kept)) {
     const verdict = classifyPart(part, command, resolvedEnv);
     if (verdict) return verdict;
   }
+  for (const part of segments(data))
+    for (const [pattern, reason] of DENY)
+      if (pattern.test(part))
+        return deny(part, `${reason} ${HEREDOC_DATA_NOTE}`);
   return null;
 }
 

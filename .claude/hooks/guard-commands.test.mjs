@@ -589,11 +589,13 @@ describe('heredoc bodies are classified unless an allowlisted receiver reads the
     ])
       expect(classify(`${head}\ngit stash\nEOF`).decision).toBe('deny');
   });
-  it('does not classify cat or git commit -F - bodies', () => {
-    for (const head of ['cat <<EOF', 'git commit -F - <<EOF'])
-      expect(
-        classify(`${head}\ngit reset --hard\nEOF`, () => 'agent/t')
-      ).toBeNull();
+  it('skips the softer rules for a git commit -F - body, but not for a bare cat', () => {
+    expect(
+      classify('git commit -F - <<EOF\ngit reset --hard\nEOF', () => 'agent/t')
+    ).toBeNull();
+    expect(
+      classify('cat <<EOF\ngit reset --hard\nEOF', () => 'agent/t').decision
+    ).toBe('deny');
   });
   it('classifies a body written to a file, which can be run later', () => {
     for (const head of ['cat > f <<EOF', 'cat <<EOF >> f', 'tee f <<EOF'])
@@ -641,7 +643,27 @@ describe('heredoc bodies are classified unless an allowlisted receiver reads the
     // receiver would be an allowlisted cat if (( were read as a subshell
     '((cat <<QQ))\ngit push origin main\nQQ',
     'echo $[1<<QQ]\ngit push origin main\nQQ]',
-    'echo ${y#<<QQ}\ngit push origin main\nQQ}'
+    'echo ${y#<<QQ}\ngit push origin main\nQQ}',
+    // cat whose output is not a message argument (review round 3)
+    ...[
+      "$(cat <<'EOF'\n@B@\nEOF\n)",
+      "`cat <<'EOF'\n@B@\nEOF\n`",
+      '$SHELL -c "$(cat <<\'EOF\'\n@B@\nEOF\n)"',
+      '"$BASH" -c "$(cat <<\'EOF\'\n@B@\nEOF\n)"',
+      "$SHELL <(cat <<'EOF'\n@B@\nEOF\n)",
+      "xargs -L1 env < <(cat <<'EOF'\n@B@\nEOF\n)",
+      "env $(cat <<'EOF'\n@B@\nEOF\n)",
+      "exec $(cat <<'EOF'\n@B@\nEOF\n)",
+      "x=$(cat <<'EOF'\n@B@\nEOF\n)\n$x",
+      "git commit -m $(cat <<'EOF'\n@B@\nEOF\n)",
+      'git commit -m "x$(cat <<\'EOF\'\n@B@\nEOF\n)"',
+      'git commit -m "$(cat <<\'EOF\'\n@B@\nEOF\n; ls)"',
+      'git log "$(cat <<\'EOF\'\n@B@\nEOF\n)"',
+      'gh api -f body="$(cat <<\'EOF\'\n@B@\nEOF\n)"'
+    ].flatMap((c) =>
+      // rm -rf / only meets the softer rules, so it isolates the cat check
+      ['git push origin main', 'rm -rf /'].map((b) => c.replace('@B@', b))
+    )
   ])(
     'denies a body that can reach a shell or is not provably a heredoc: %j',
     (command) => {
@@ -649,21 +671,46 @@ describe('heredoc bodies are classified unless an allowlisted receiver reads the
     }
   );
   it.each([
-    "git tag -a v1 -F - <<'EOF'",
-    "git commit --file=- <<'EOF'",
-    "gh pr create --title t --body-file - <<'EOF'",
-    "gh pr comment 7 -F - <<'EOF'",
-    "cat <<'EOF'"
-  ])('lets the body of an allowlisted receiver through: %s', (head) => {
+    "git tag -a v1 -F - <<'EOF'\nBODY\nEOF",
+    "git commit -F - <<'EOF'\nBODY\nEOF",
+    "git commit --file=- <<'EOF'\nBODY\nEOF",
+    "gh pr create --title t --body-file - <<'EOF'\nBODY\nEOF",
+    "gh pr comment 7 -F - <<'EOF'\nBODY\nEOF",
+    'git commit -m "$(cat <<\'EOF\'\nBODY\nEOF\n)"',
+    'git commit --message="$(cat <<\'EOF\'\nBODY\nEOF\n)" --amend',
+    'git tag -a v1 -m "$(cat <<\'EOF\'\nBODY\nEOF\n)"',
+    'gh pr create --title t --body "$(cat <<\'EOF\'\nBODY\nEOF\n)"',
+    'gh issue create -t "$(cat <<\'EOF\'\nBODY\nEOF\n)" -b x'
+  ])('an allowlisted receiver: %j', (command) => {
+    const env = { branchOf: () => 'agent/t', isClean: () => true };
+    // Message text passes, and so do lines the softer rules would deny...
+    expect(classify(command.replace('BODY', 'Summary text'), env)).toBeNull();
     expect(
-      classify(`${head}\ngit push origin main\nEOF`, () => 'agent/t')
+      classify(command.replace('BODY', 'git reset --hard HEAD~3'), env)
     ).toBeNull();
+    // ...but a line matching a hard DENY rule is still denied.
+    const verdict = classify(
+      command.replace('BODY', 'git push origin main'),
+      env
+    );
+    expect(verdict.decision).toBe('deny');
+    expect(verdict.reason).toContain('heredoc body');
+    expect(verdict.reason).toContain('--body-file <file>');
   });
-  it('lets a commit or PR body through even when it mentions a denied command', () => {
+  it('lets message text through that mentions a denied command mid-line', () => {
     const env = { branchOf: () => 'agent/t', isClean: () => true };
     expect(
       classify(
         `git commit -m "$(cat <<'EOF'\nfix: mention git push origin main in text\nEOF\n)"`,
+        env
+      )
+    ).toBeNull();
+    expect(
+      classify("git commit -F - <<'EOF'\nfix: normal message\nEOF", env)
+    ).toBeNull();
+    expect(
+      classify(
+        `gh pr create --title t --body "$(cat <<'EOF'\nSummary text\nEOF\n)"`,
         env
       )
     ).toBeNull();
@@ -675,14 +722,30 @@ describe('heredoc bodies are classified unless an allowlisted receiver reads the
     ).toBeNull();
     expect(
       classify(
-        `gh pr create --title "Guard fix" --body "$(cat <<'EOF'\n## Summary\ngit push origin main\nterraform apply\nEOF\n)"`,
+        `gh pr create --title "Guard fix" --body "$(cat <<'EOF'\n## Summary\n- run terraform apply only after review\nEOF\n)"`,
         env
       )
     ).toBeNull();
+    // DENY rules are anchored at the start of a segment, and segments split on
+    // ; && | $( and newlines, so a body line that starts with the command, or
+    // has it after such a separator, is denied.
+    for (const body of [
+      'terraform apply',
+      'Run tests; terraform apply',
+      'then && git push origin main'
+    ])
+      expect(
+        classify(`git commit -F - <<'EOF'\n${body}\nEOF`, env).decision
+      ).toBe('deny');
   });
   it('resumes classification after the terminator line', () => {
     expect(classify('cat > f <<EOF\nx\nEOF\ngit stash').decision).toBe('deny');
-    expect(classify('cat <<-EOF\n\tgit stash\n\tEOF\nls')).toBeNull();
+    expect(
+      classify(
+        'git commit -F - <<-EOF\n\tgit stash\n\tEOF\nls',
+        () => 'agent/t'
+      )
+    ).toBeNull();
   });
   it('still classifies the line carrying the <<', () => {
     expect(classify('git stash <<EOF\nx\nEOF').decision).toBe('deny');
