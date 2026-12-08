@@ -13,12 +13,18 @@ export function accessLogLine({ method, url, remotePort }, date = new Date()) {
 // logging can never change a response. Returns the promise for tests only.
 export function appendAccessLog(logPath, request) {
   if (!logPath) return Promise.resolve();
-  const line = accessLogLine({
-    method: request.method,
-    url: request.url,
-    remotePort: request.socket?.remotePort
-  });
-  return mkdir(dirname(logPath), { recursive: true })
-    .then(() => appendFile(logPath, line))
+  // Formatting runs inside the chain: a malformed URL must not throw here.
+  return Promise.resolve()
+    .then(() =>
+      accessLogLine({
+        method: request.method,
+        url: request.url,
+        remotePort: request.socket?.remotePort
+      })
+    )
+    .then(async (line) => {
+      await mkdir(dirname(logPath), { recursive: true });
+      await appendFile(logPath, line);
+    })
     .catch(() => {});
 }

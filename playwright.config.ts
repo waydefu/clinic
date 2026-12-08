@@ -20,7 +20,7 @@ export default defineConfig({
     ? [
         ['list'],
         ['html', { open: 'never' }],
-        ['./scripts/e2e-flaky-allowance.mjs']
+        ['./scripts/e2e-flaky-allowance.mjs', { port: PORT }]
       ]
     : 'list',
   use: {
@@ -78,10 +78,12 @@ export default defineConfig({
       TEST_ONLY_WEB_ENABLED: 'true',
       WEB_ROOT: 'dist',
       TEST_ONLY_WEB_PORT: String(PORT),
-      // verify.yml uploads output/evidence/shards/ on every run; it is outside
-      // Playwright's cleaned outputDir/report, and merge-web-evidence ignores
-      // names that are not web-(performance|accessibility) shards.
-      TEST_ONLY_WEB_ACCESS_LOG: 'output/evidence/shards/web-access.log'
+      // CI only. verify.yml uploads output/evidence/shards/ on every run; it is
+      // outside Playwright's cleaned outputDir/report, and merge-web-evidence
+      // ignores names that are not web-(performance|accessibility) shards.
+      ...(process.env['CI']
+        ? { TEST_ONLY_WEB_ACCESS_LOG: 'output/evidence/shards/web-access.log' }
+        : {})
     }
   }
 });

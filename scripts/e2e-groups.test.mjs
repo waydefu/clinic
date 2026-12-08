@@ -210,10 +210,16 @@ describe('critical workflow browser and retry policy', () => {
         config.projects.find((project) => project.name === 'webkit').testMatch
       ).toEqual(WEBKIT_SPECS.map((spec) => `**/${spec}`));
       expect(config.retries).toBe(1);
-      expect(config.failOnFlakyTests).toBe(true);
+      // E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08: flaky tests are failed by the
+      // allowance reporter instead, which must stay the last CI reporter.
+      expect(config.failOnFlakyTests).toBe(false);
+      expect(config.reporter.at(-1)[0]).toBe(
+        './scripts/e2e-flaky-allowance.mjs'
+      );
       expect(config.use.trace).toBe('retain-on-failure');
       const workflow = await readFile('.github/workflows/verify.yml', 'utf8');
       expect(workflow).toContain('node scripts/e2e-groups.mjs --browsers ');
+      expect(workflow).not.toMatch(/--reporter\b/);
       // Install timed out in CI (apt download of WebKit deps, not the browser).
       // Cache both, save even when the install fails, and keep the 5 min bound.
       const steps = workflow.split('\n      - name: ');

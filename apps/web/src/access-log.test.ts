@@ -38,4 +38,11 @@ describe('test-only web access log', () => {
     expect(lines).toHaveLength(2);
     expect(lines[0]).toMatch(/^\S+ GET \/booking 4242$/);
   });
+  it('never throws for a malformed URL', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'access-log-'));
+    const file = join(dir, 'access.log');
+    const request = { method: 'POST', url: '//', socket: { remotePort: 1 } };
+    expect(() => appendAccessLog(file, request)).not.toThrow();
+    await appendAccessLog(file, request);
+  });
 });
