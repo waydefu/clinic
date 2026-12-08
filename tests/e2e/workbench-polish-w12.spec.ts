@@ -137,6 +137,10 @@ test.describe('F-W12-20 吸附分頁列捲動提示', () => {
 test.describe('F-W12-30 深色主題停用的到診鈕', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
   test('不透明度提高到 0.75', async ({ page }) => {
+    // 固定在關診後（週五 23:30，週六 10:00 開診，state-schema.js）：第一個可選時段
+    // 落在隔天，到診還沒到時間。不固定的話，台北開診日的白天跑時第一個時段在當天，
+    // 到診已可記，這裡要量的「未到時間」提示就不存在。
+    await page.clock.setFixedTime(new Date('2030-10-18T23:30:00+08:00'));
     await login(page);
     await createBooking(page);
     await page.evaluate(() => {
