@@ -81,7 +81,7 @@ describe('settingsDrift', () => {
   it('is unreadable on any non-200', () => {
     expect(
       settingsDrift({ ...inputs(), permissions: { status: 403, body: '' } })
-    ).toEqual({ unreadable: ['permissions'] });
+    ).toEqual({ unreadable: ['permissions (HTTP 403)'] });
   });
 
   it('is unreadable, not passing, when security_and_analysis is missing', () => {

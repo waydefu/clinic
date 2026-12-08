@@ -41,7 +41,7 @@ export function settingsDrift({ repo, permissions, selectedActions }) {
     'selected-actions': selectedActions
   })
     .filter(([, response]) => response.status !== 200)
-    .map(([name]) => name);
+    .map(([name, response]) => `${name} (HTTP ${response.status})`);
   if (unreadable.length > 0) return { unreadable };
 
   const repoBody = JSON.parse(repo.body);
@@ -79,8 +79,9 @@ export function settingsDrift({ repo, permissions, selectedActions }) {
 }
 
 async function main() {
-  const token = process.env.GITHUB_TOKEN ?? process.env.GH_TOKEN;
-  if (token === undefined) {
+  // An empty GITHUB_TOKEN counts as absent, so GH_TOKEN still applies.
+  const token = process.env.GITHUB_TOKEN || process.env.GH_TOKEN;
+  if (!token) {
     console.error(
       'No GITHUB_TOKEN/GH_TOKEN in the environment, so GitHub settings were NOT checked.'
     );
@@ -105,7 +106,7 @@ async function main() {
 
   if (result.unreadable !== undefined) {
     console.error(
-      `${REPOSITORY}：無法讀取／驗證 → ${result.unreadable.join('、')}（NOT checked；token 需要 admin 權限）。`
+      `${REPOSITORY}：無法讀取／驗證 → ${result.unreadable.join('、')}（NOT checked；401 是 token 無效，403／404 多半是 token 沒有 admin 權限）。`
     );
     process.exit(2);
   }
