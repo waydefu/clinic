@@ -1913,7 +1913,9 @@ Recorded input ID: WP-B2B-2026-12-08
 Answer: the second lookup-failure bucket is keyed by the opaque phone
 identity only, so changing the birth date or the source IP still counts,
 and its limit becomes 3 failed attempts / 30 minutes (was 10 / 15), no
-extended lock, HTTP 429 + Retry-After. Successful lookups do not count.
+extended lock, HTTP 429 + Retry-After. Successful lookups do not count:
+the phone slot is reserved before the lookup and released on success, so
+only failures stay counted.
 The first bucket (opaque lookup identity + source IP, 5 / 15 minutes, then
 15 minute lock) is unchanged.
 Accepted trade-off: a third party who knows only a phone number can block
@@ -1940,7 +1942,7 @@ Recorded input ID: WP-B2A-2026-09-26
 Answer: keep the WP-B2 lookup lock (5 failed attempts / 15 minutes / opaque
 lookup identity + source IP, then 15 minute lock) and add a second bucket:
 10 failed attempts / 15 minutes / opaque lookup identity only, no extended
-lock. Over-limit: HTTP 429 + Retry-After (remaining window).
+lock（已由 WP-B2B-2026-12-08 修訂）. Over-limit: HTTP 429 + Retry-After (remaining window).
 Accepted trade-off: a third party who knows a phone + birth date pair can
 block that pair's lookup for at most one 15 minute window at a time.
 P1-09 429 acceptance for this stage: with a stable lookup and a new spoofed
@@ -2198,9 +2200,10 @@ OTP) as an accepted risk for Phase 1. The 2026-12-08 ASVS 5.0 grading
 (V6.3.3, V6.4.2) rates single-factor knowledge-based patient lookup
 below L1. Compensating controls: the WP-B2B phone-only failure bucket
 (3 failed attempts / 30 minutes) and a low-cardinality `return_lookup`
-security event for every lookup outcome (success, not found, rate
-limited, error) carrying no phone, birth date, hash, patient id, session
-id or IP.
+security event for every request that reaches the lookup (after request
+validation and the per-IP admission) with its outcome (success, not
+found, rate limited, error), carrying no phone, birth date, hash,
+patient id, session id or IP.
 Re-evaluate OTP (SMS / LINE / email) as a second factor after public
 production launch.
 Does not: change WP-B2 / WP-B2A / WP-B2B limits, grant production, or
