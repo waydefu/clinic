@@ -10,6 +10,7 @@
 **/*service-account*.json
 **/*service_account*.json
 **/*credential*.json
+**/*secret*.json
 **/*.pem
 **/*.key
 **/*.p12

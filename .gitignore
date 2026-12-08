@@ -8,6 +8,8 @@ coverage/
 .firebase/
 
 # Local configuration and secrets
+# scripts/secret-file-patterns.test.mjs checks these against .gcloudignore and
+# the agent denies in .claude/settings.json.
 .env
 .env.*
 !.env.example
@@ -21,6 +23,10 @@ coverage/
 *.jks
 *.keystore
 service-account*.json
+*service-account*.json
+*service_account*.json
+*credential*.json
+*secret*.json
 # Safe local drop for Google service-account keys; nothing here is committed.
 secrets/
 cal-pilot-keys/
