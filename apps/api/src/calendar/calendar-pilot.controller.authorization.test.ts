@@ -1,7 +1,7 @@
 import 'reflect-metadata';
 
 import { ROLES } from '@beauessence/domain';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Module } from '@nestjs/common';
 import { APP_FILTER, NestFactory } from '@nestjs/core';
 import {
@@ -13,6 +13,7 @@ import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
 import { ApiExceptionFilter } from '../platform/errors/api-exception.filter.js';
 import { WP_B2_RATE_LIMITER } from '../platform/runtime/wp-b2-rate-limiter.js';
+import { CalendarPilotSyntheticSurfaceGuard } from './calendar-pilot-synthetic-surface.guard.js';
 import { CalendarPilotApplicationService } from './calendar-pilot.application-service.js';
 import { CalendarPilotController } from './calendar-pilot.controller.js';
 import type { CalendarPilotRepositoryPort } from './calendar-pilot.repository-port.js';
@@ -177,6 +178,7 @@ const repo = repository();
       }
     },
     CalendarPilotSessionGuard,
+    CalendarPilotSyntheticSurfaceGuard,
     {
       provide: CALENDAR_PILOT_APPLICATION,
       useFactory: () =>
@@ -189,7 +191,13 @@ class CalendarAuthzHarnessModule {}
 describe('CalendarPilotController authorization', () => {
   let app: NestFastifyApplication | undefined;
 
+  beforeEach(() => {
+    vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'beauessence-clinic-stg-c1a01');
+    vi.stubEnv('FIRESTORE_EMULATOR_HOST', '');
+  });
+
   afterEach(async () => {
+    vi.unstubAllEnvs();
     vi.restoreAllMocks();
     await app?.close();
     app = undefined;
@@ -317,6 +325,17 @@ describe('CalendarPilotController authorization', () => {
         withSession('manager.m_001')
       );
       expect(response.statusCode).toBe(400);
+    }
+  );
+
+  it.each(ROUTES.filter((r) => r.url.includes('/synthetic-')))(
+    '$method $url answers 503 outside the isolated project, before any handler work',
+    async (route) => {
+      vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'other-project');
+      const spy = vi.spyOn(repo, 'listSyntheticAppointments');
+      const response = await call(route, withSession('manager.m_001'));
+      expect(response.statusCode).toBe(503);
+      expect(spy).not.toHaveBeenCalled();
     }
   );
 
