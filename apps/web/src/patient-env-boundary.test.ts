@@ -36,7 +36,9 @@ describe('static storage notices are neutral (P9 review)', () => {
 
   it('patient.html statics carry no storage-location claim', () => {
     for (const sentence of OLD) expect(html).not.toContain(sentence);
-    expect(html).toContain('目前為測試版本，請勿輸入真實個人資料。');
+    expect(html).toContain(
+      '目前為測試版本，資料的存放位置依本頁測試模式而定。'
+    );
   });
 
   it('local and online-preview modes set the local-only sentences', () => {
