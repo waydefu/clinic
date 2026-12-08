@@ -169,9 +169,6 @@ export class BusinessRetentionController {
     );
     if (page.nextCursor !== undefined)
       reply.header(PENDING_DELETION_NEXT_CURSOR_HEADER, page.nextCursor);
-    return admitResponse(
-      PendingPatientDeletionResponseSchema,
-      page.response
-    );
+    return admitResponse(PendingPatientDeletionResponseSchema, page.response);
   }
 }

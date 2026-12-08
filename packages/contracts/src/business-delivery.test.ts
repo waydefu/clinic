@@ -362,7 +362,11 @@ describe('business-delivery response schemas (H1-6)', () => {
       PatientSearchResponseSchema,
       {
         patients: [
-          { patientId: 'patient_synthetic_01', label: 'label', detail: 'detail' }
+          {
+            patientId: 'patient_synthetic_01',
+            label: 'label',
+            detail: 'detail'
+          }
         ]
       }
     ],
@@ -371,7 +375,11 @@ describe('business-delivery response schemas (H1-6)', () => {
       PatientIdentityReviewsResponseSchema,
       {
         patients: [
-          { patientId: 'patient_synthetic_01', label: 'label', detail: 'detail' }
+          {
+            patientId: 'patient_synthetic_01',
+            label: 'label',
+            detail: 'detail'
+          }
         ]
       }
     ],
@@ -440,9 +448,12 @@ describe('business-delivery response schemas (H1-6)', () => {
     expect(schema.safeParse(sample).success).toBe(true);
   });
 
-  it.each(samples)('%s rejects an extra top-level field', (_name, schema, sample) => {
-    expect(
-      schema.safeParse({ ...(sample as object), extra: 'synthetic' }).success
-    ).toBe(false);
-  });
+  it.each(samples)(
+    '%s rejects an extra top-level field',
+    (_name, schema, sample) => {
+      expect(
+        schema.safeParse({ ...(sample as object), extra: 'synthetic' }).success
+      ).toBe(false);
+    }
+  );
 });

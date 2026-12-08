@@ -9,9 +9,7 @@ import {
   Req,
   UseGuards
 } from '@nestjs/common';
-import {
-  BusinessTerminationResponseSchema
-} from '@beauessence/contracts';
+import { BusinessTerminationResponseSchema } from '@beauessence/contracts';
 
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
