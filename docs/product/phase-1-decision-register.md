@@ -8,7 +8,7 @@
 - **附錄 B 基線**：三個原本「待量」的值（D2.2、D2.4、D3.3）填入 2026-12-07 對 `96844190` 的實測；調整基線屬標準改版，要另立條目。
 - **不入庫的部分**：逐項稽核結果、凍結審閱紀錄與修補路線圖含未修補的發現，修好前留在 repo 外（repo 公開）。
 - **已知待改寫候選**：E1.3 寫 `/` 單次 301，但 `server.mjs` 與 `check-public-pages.mjs` 刻意用 302（入口分流）；下次改版處理。
-- Status: proposed（負責人審閱本 PR 後改 approved）
+- Status: approved（負責人 2026-12-08 審閱 #714 後核准合併，含附錄 B 三個基線值）
 
 ## PERF-W12-POLISH-BUDGET-2026-12-07：W12 外觀修補後重評 /patient.html 與 /index.html 的 stylesheet／total
 
