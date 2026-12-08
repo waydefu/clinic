@@ -57,6 +57,7 @@ import {
 } from '../platform/errors/api-error.js';
 import {
   opaqueLookupIdentity,
+  opaqueLookupPhoneIdentity,
   type AppointmentListWindow,
   type PatientDirectoryPort
 } from '../patients/patient-directory.js';
@@ -637,8 +638,16 @@ export class AppointmentApplicationService {
     command: ReturnLookupRequest,
     ip: string,
     limiter?: {
-      assertLookupAllowed(id: string, ip: string): Promise<void>;
-      assertLookupFailure(id: string, ip: string): Promise<void>;
+      assertLookupAllowed(
+        id: string,
+        ip: string,
+        phoneId: string
+      ): Promise<void>;
+      assertLookupFailure(
+        id: string,
+        ip: string,
+        phoneId: string
+      ): Promise<void>;
     }
   ): Promise<ReturnLookupResponse> {
     if (this.patients === undefined) {
@@ -648,7 +657,8 @@ export class AppointmentApplicationService {
       );
     }
     const identity = opaqueLookupIdentity(command.phone, command.birthDate);
-    await limiter?.assertLookupAllowed(identity, ip);
+    const phoneIdentity = opaqueLookupPhoneIdentity(command.phone);
+    await limiter?.assertLookupAllowed(identity, ip, phoneIdentity);
     const result = await this.patients.lookupReturn(
       command.phone,
       command.birthDate,
@@ -657,7 +667,7 @@ export class AppointmentApplicationService {
     );
     if (result === undefined) {
       if (limiter !== undefined) {
-        await limiter.assertLookupFailure(identity, ip);
+        await limiter.assertLookupFailure(identity, ip, phoneIdentity);
       }
       throw new DomainError(
         'APPOINTMENT_NOT_FOUND',

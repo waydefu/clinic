@@ -160,10 +160,18 @@ describe('WpB2RateLimiter', () => {
     const store = new InMemoryDurableRateLimitStore(shared);
     const first = new WpB2RateLimiter(store, { now: () => now });
     for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD; i += 1) {
-      await first.assertLookupFailure('rlk_synthetic_001', '198.51.100.10');
+      await first.assertLookupFailure(
+        'rlk_synthetic_001',
+        '198.51.100.10',
+        'rlp_synthetic_001'
+      );
     }
     await expect(
-      first.assertLookupFailure('rlk_synthetic_001', '198.51.100.10')
+      first.assertLookupFailure(
+        'rlk_synthetic_001',
+        '198.51.100.10',
+        'rlp_synthetic_001'
+      )
     ).rejects.toBeInstanceOf(RateLimitedError);
 
     const restarted = new WpB2RateLimiter(
@@ -171,12 +179,24 @@ describe('WpB2RateLimiter', () => {
       { now: () => now }
     );
     await expect(
-      restarted.assertLookupFailure('rlk_synthetic_001', '198.51.100.10')
+      restarted.assertLookupFailure(
+        'rlk_synthetic_001',
+        '198.51.100.10',
+        'rlp_synthetic_001'
+      )
     ).rejects.toBeInstanceOf(RateLimitedError);
 
     now += LOOKUP_LOCK_MS;
-    await restarted.assertLookupFailure('rlk_synthetic_001', '198.51.100.10');
-    await restarted.assertLookupFailure('rlk_synthetic_002', '198.51.100.10');
+    await restarted.assertLookupFailure(
+      'rlk_synthetic_001',
+      '198.51.100.10',
+      'rlp_synthetic_001'
+    );
+    await restarted.assertLookupFailure(
+      'rlk_synthetic_002',
+      '198.51.100.10',
+      'rlp_synthetic_002'
+    );
   });
 
   it('caps one lookup identity across rotating source IPs until its window ends', async () => {
@@ -185,20 +205,65 @@ describe('WpB2RateLimiter', () => {
       now: () => now
     });
     for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
-      await limiter.assertLookupFailure('rlk_synthetic_001', `198.51.100.${i}`);
+      await limiter.assertLookupFailure(
+        'rlk_synthetic_001',
+        `198.51.100.${i}`,
+        'rlp_synthetic_001'
+      );
     }
     const blocked = limiter.assertLookupFailure(
       'rlk_synthetic_001',
-      '198.51.100.200'
+      '198.51.100.200',
+      'rlp_synthetic_001'
     );
     await expect(blocked).rejects.toBeInstanceOf(RateLimitedError);
     await blocked.catch((error: RateLimitedError) => {
       expect(error.retryAfterSeconds).toBeGreaterThan(0);
     });
-    await limiter.assertLookupFailure('rlk_synthetic_002', '198.51.100.201');
+    await limiter.assertLookupFailure(
+      'rlk_synthetic_002',
+      '198.51.100.201',
+      'rlp_synthetic_002'
+    );
 
     now += LOOKUP_IDENTITY_WINDOW_MS;
-    await limiter.assertLookupFailure('rlk_synthetic_001', '198.51.100.202');
+    await limiter.assertLookupFailure(
+      'rlk_synthetic_001',
+      '198.51.100.202',
+      'rlp_synthetic_001'
+    );
+  });
+
+  it('counts one phone across different birth dates and IPs (WP-B2B)', async () => {
+    const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
+      now: () => 5_000
+    });
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
+      await limiter.assertLookupFailure(
+        `rlk_synthetic_${i}`,
+        `198.51.100.${i}`,
+        'rlp_synthetic_001'
+      );
+    }
+    await expect(
+      limiter.assertLookupFailure(
+        'rlk_synthetic_new',
+        '198.51.100.99',
+        'rlp_synthetic_001'
+      )
+    ).rejects.toBeInstanceOf(RateLimitedError);
+    await expect(
+      limiter.assertLookupAllowed(
+        'rlk_synthetic_other',
+        '198.51.100.98',
+        'rlp_synthetic_001'
+      )
+    ).rejects.toBeInstanceOf(RateLimitedError);
+    await limiter.assertLookupFailure(
+      'rlk_synthetic_new',
+      '198.51.100.99',
+      'rlp_synthetic_002'
+    );
   });
 
   it('checks auth failure locks before verification; successes do not consume the failure bucket', async () => {
@@ -325,7 +390,11 @@ describe('WpB2RateLimiter', () => {
       )
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
     await expect(
-      limiter.assertLookupAllowed('rlk_synthetic_001', '198.51.100.10')
+      limiter.assertLookupAllowed(
+        'rlk_synthetic_001',
+        '198.51.100.10',
+        'rlp_synthetic_001'
+      )
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
     expect(verify).not.toHaveBeenCalled();
   });

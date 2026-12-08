@@ -19,10 +19,11 @@ export const LOOKUP_FAILURE_THRESHOLD = 5;
 export const LOOKUP_FAILURE_WINDOW_MS = 15 * 60 * 1000;
 export const LOOKUP_LOCK_MS = 15 * 60 * 1000;
 /**
- * WP-B2A-2026-09-26: a second lookup-failure bucket keyed only by the opaque
- * lookup identity, so rotating a spoofed source IP cannot reset the count.
+ * WP-B2A-2026-09-26: a second lookup-failure bucket, so rotating a spoofed
+ * source IP cannot reset the count. WP-B2B-2026-12-08: keyed by the phone
+ * only (not phone + birth date), so each birth-date guess still counts.
  * No extended lock: the window alone bounds how long a third party can
- * block one identity's lookup.
+ * block one phone's lookup.
  */
 export const LOOKUP_IDENTITY_LIMIT = 10;
 export const LOOKUP_IDENTITY_WINDOW_MS = 15 * 60 * 1000;

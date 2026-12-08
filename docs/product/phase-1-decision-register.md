@@ -1871,6 +1871,29 @@ recommendation in-session
 Approval date (Asia/Taipei): 2026-09-27 13:43
 ```
 
+### WP-B2B lookup identity bucket keyed by phone only — 2026-12-08
+
+The 2026-12-08 ASVS V2.4.1 grading found that the WP-B2A second bucket was
+keyed by phone + birth date, so each of the 366 birth-date guesses opened a
+fresh bucket and the count never accumulated. This input amends the WP-B2A
+bucket key only; it does not relax any limit.
+
+```text
+Recorded input ID: WP-B2B-2026-12-08
+Answer: the second lookup-failure bucket (10 failed attempts / 15 minutes,
+no extended lock, HTTP 429 + Retry-After) is keyed by the opaque phone
+identity only, so changing the birth date or the source IP still counts.
+The first bucket (opaque lookup identity + source IP, 5 / 15 minutes, then
+15 minute lock) is unchanged.
+Accepted trade-off: a third party who knows only a phone number can block
+that phone's lookup for at most one 15 minute window at a time.
+Does not: change the WP-B2 IP limits, the WP-B2 5/15 pair+IP lock, D-006,
+the WP-B2A go-live ingress prerequisite, or grant production.
+Approved by: clinic owner (PROJECT_OWNER), accepting the engineering
+recommendation in-session
+Approval date (Asia/Taipei): 2026-12-08
+```
+
 ### WP-B2A lookup limiter under a bypassable proxy chain — 2026-09-26
 
 The 2026-09-26 P1-09 429 run showed that `internal-test-api` accepts direct

@@ -1435,8 +1435,8 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
         '198.51.100.10',
         {
           assertLookupAllowed: () => Promise.resolve(),
-          assertLookupFailure: (id, ip) => {
-            failures.push(`${id}:${ip}`);
+          assertLookupFailure: (id, ip, phoneId) => {
+            failures.push(`${id}:${ip}:${phoneId}`);
             return Promise.resolve();
           }
         }

@@ -118,7 +118,8 @@ export class WpB2RateLimiter {
 
   public async assertLookupAllowed(
     lookupIdentity: string,
-    ip: string
+    ip: string,
+    phoneIdentity: string
   ): Promise<void> {
     await this.assertAvailable(
       'lookup_or_auth_failure',
@@ -126,7 +127,7 @@ export class WpB2RateLimiter {
     );
     await this.assertAvailable(
       'lookup_identity_failure',
-      `lookup:${lookupIdentity}`
+      `lookup-phone:${phoneIdentity}`
     );
   }
 
@@ -144,7 +145,8 @@ export class WpB2RateLimiter {
 
   public async assertLookupFailure(
     lookupIdentity: string,
-    ip: string
+    ip: string,
+    phoneIdentity: string
   ): Promise<void> {
     await this.assertPolicy(
       'lookup_or_auth_failure',
@@ -152,7 +154,7 @@ export class WpB2RateLimiter {
     );
     await this.assertPolicy(
       'lookup_identity_failure',
-      `lookup:${lookupIdentity}`
+      `lookup-phone:${phoneIdentity}`
     );
   }
 
