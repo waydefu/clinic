@@ -156,6 +156,9 @@ describe('WpB2RateLimiter', () => {
 
   it('locks lookup failures for 15 minutes and keeps the lock across a new limiter instance', async () => {
     let now = 5_000;
+    // A fresh phone key per call isolates the pair + IP bucket under test.
+    let phones = 0;
+    const phone = (): string => `rlp_lock_${(phones += 1)}`;
     const shared = new Map();
     const store = new InMemoryDurableRateLimitStore(shared);
     const first = new WpB2RateLimiter(store, { now: () => now });
@@ -163,15 +166,11 @@ describe('WpB2RateLimiter', () => {
       await first.assertLookupFailure(
         'rlk_synthetic_001',
         '198.51.100.10',
-        'rlp_synthetic_001'
+        phone()
       );
     }
     await expect(
-      first.assertLookupFailure(
-        'rlk_synthetic_001',
-        '198.51.100.10',
-        'rlp_synthetic_001'
-      )
+      first.assertLookupFailure('rlk_synthetic_001', '198.51.100.10', phone())
     ).rejects.toBeInstanceOf(RateLimitedError);
 
     const restarted = new WpB2RateLimiter(
@@ -182,7 +181,7 @@ describe('WpB2RateLimiter', () => {
       restarted.assertLookupFailure(
         'rlk_synthetic_001',
         '198.51.100.10',
-        'rlp_synthetic_001'
+        phone()
       )
     ).rejects.toBeInstanceOf(RateLimitedError);
 
@@ -190,7 +189,7 @@ describe('WpB2RateLimiter', () => {
     await restarted.assertLookupFailure(
       'rlk_synthetic_001',
       '198.51.100.10',
-      'rlp_synthetic_001'
+      phone()
     );
     await restarted.assertLookupFailure(
       'rlk_synthetic_002',

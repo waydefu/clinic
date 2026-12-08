@@ -23,15 +23,14 @@ describe('WP-B2 rate-limit parameters', () => {
     );
   });
 
-  it('caps one lookup identity per 15-minute window without an extended lock', () => {
+  it('caps one phone at 3 failures per 30-minute window without an extended lock', () => {
     expect(RATE_LIMIT_POLICIES.lookup_identity_failure).toEqual({
       name: 'lookup_identity_failure',
       limit: LOOKUP_IDENTITY_LIMIT,
-      windowMs: 15 * 60 * 1000,
+      windowMs: 30 * 60 * 1000,
       lockMs: 0
     });
-    expect(LOOKUP_IDENTITY_LIMIT).toBe(10);
-    expect(LOOKUP_IDENTITY_LIMIT).toBeGreaterThan(LOOKUP_FAILURE_THRESHOLD);
+    expect(LOOKUP_IDENTITY_LIMIT).toBe(3);
   });
 
   it('gives verified staff reads their own 60 / minute per-actor policy', () => {

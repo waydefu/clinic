@@ -1876,21 +1876,23 @@ Approval date (Asia/Taipei): 2026-09-27 13:43
 The 2026-12-08 ASVS V2.4.1 grading found that the WP-B2A second bucket was
 keyed by phone + birth date, so each of the 366 birth-date guesses opened a
 fresh bucket and the count never accumulated. This input amends the WP-B2A
-bucket key only; it does not relax any limit.
+bucket key and tightens its limit; it does not relax any limit.
 
 ```text
 Recorded input ID: WP-B2B-2026-12-08
-Answer: the second lookup-failure bucket (10 failed attempts / 15 minutes,
-no extended lock, HTTP 429 + Retry-After) is keyed by the opaque phone
-identity only, so changing the birth date or the source IP still counts.
+Answer: the second lookup-failure bucket is keyed by the opaque phone
+identity only, so changing the birth date or the source IP still counts,
+and its limit becomes 3 failed attempts / 30 minutes (was 10 / 15), no
+extended lock, HTTP 429 + Retry-After. Successful lookups do not count.
 The first bucket (opaque lookup identity + source IP, 5 / 15 minutes, then
 15 minute lock) is unchanged.
 Accepted trade-off: a third party who knows only a phone number can block
-that phone's lookup for at most one 15 minute window at a time.
+that phone's lookup for at most one 30 minute window at a time; the
+patient can still call the clinic front desk.
 Does not: change the WP-B2 IP limits, the WP-B2 5/15 pair+IP lock, D-006,
 the WP-B2A go-live ingress prerequisite, or grant production.
 Approved by: clinic owner (PROJECT_OWNER), accepting the engineering
-recommendation in-session
+recommendation in-session; the limit (3 / 30 minutes) set by the owner
 Approval date (Asia/Taipei): 2026-12-08
 ```
 

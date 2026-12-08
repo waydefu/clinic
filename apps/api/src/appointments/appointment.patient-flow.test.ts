@@ -45,7 +45,12 @@ import {
   WP_B2_RATE_LIMITER,
   WpB2RateLimiter
 } from '../platform/runtime/wp-b2-rate-limiter.js';
-import { InMemoryPatientDirectory } from '../patients/patient-directory.js';
+import {
+  InMemoryPatientDirectory,
+  opaqueLookupIdentity,
+  opaqueLookupPhoneIdentity
+} from '../patients/patient-directory.js';
+import { RateLimitedError } from '../platform/errors/api-error.js';
 import { DomainError } from '@beauessence/domain';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
@@ -545,7 +550,7 @@ describe('accountless booking and return lookup HTTP', () => {
     const limiter = new WpB2RateLimiter(store, { now: () => 1_000 });
     const { harness, patients } = await start({ limiter });
     const directoryLookup = vi.spyOn(patients, 'lookupReturn');
-    for (let i = 0; i < LOOKUP_FAILURE_THRESHOLD; i += 1) {
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1) {
       const miss = await harness.inject({
         method: 'POST',
         url: '/v1/return-lookup',
@@ -566,22 +571,18 @@ describe('accountless booking and return lookup HTTP', () => {
       expect.stringMatching(/^\d+$/)
     );
     expect(shared.size).toBeGreaterThan(0);
-    const persisted = [...shared.values()].find(
-      (record) => record.lockedUntilMs !== null
+    // WP-B2B: the phone-only count is durable and ignores the source IP.
+    const restarted = new WpB2RateLimiter(
+      new InMemoryDurableRateLimitStore(shared),
+      { now: () => 1_000 }
     );
-    expect(persisted?.lockedUntilMs).toBeGreaterThan(1_000);
-    const lockedEntry = [...shared.entries()].find(
-      ([, record]) => record.lockedUntilMs !== null
-    );
-    expect(lockedEntry).toBeDefined();
-    const restarted = new InMemoryDurableRateLimitStore(shared);
     await expect(
-      restarted.consume(
-        lockedEntry?.[0] ?? '',
-        RATE_LIMIT_POLICIES.lookup_or_auth_failure,
-        1_000
+      restarted.assertLookupAllowed(
+        opaqueLookupIdentity('0912000001', '--02-29'),
+        '203.0.113.9',
+        opaqueLookupPhoneIdentity('0912000001')
       )
-    ).resolves.toMatchObject({ allowed: false });
+    ).rejects.toBeInstanceOf(RateLimitedError);
   });
 
   it('rejects bad and mixed credentials before accountless directory lookup and checks auth lock before validation', async () => {
