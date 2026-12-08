@@ -175,6 +175,12 @@ SEV1／SEV2 一律要做，**在 5 個工作日內**。
 
 ## 8. 目前的限制
 
+- **告警收件人（C-11，決策登記簿 `PHASE1-PRICE-TWO-PAYMENTS-2026-12-07`）只記角色：**
+  主要收件人是負責人；備援是診所主管，只收「預約系統無法使用」等重大告警；管道為
+  email。實際信箱只存在私有設定，不進 repo。
+- **C1 沒有告警投遞。** 告警部署前須先核准 `B-08`（告警 Pub/Sub）的 ADR；C1 期間靠窗口
+  讀回（`/health`、排程與維護狀態），不靠告警送達（交接總規劃 §6.2 N8）。日曆端的
+  `worker_lease_stuck`、`sync_stale` 等也同樣送不出去。
 - **告警尚未接線。** D-010 target 已核准，但對應 monitoring/runtime slice 的
   request、deployment authority、apply approval、具名接收者、backend 與演練
   證據仍未完成；C1 foundation 本身不解鎖告警。在那之前，偵測幾乎完全依賴診所

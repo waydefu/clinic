@@ -139,17 +139,35 @@ describe('calendar inbound detection', () => {
     ).toEqual({ action: 'skip_echo' });
   });
 
-  it('still opens a delete candidate when a finished visit loses its event', () => {
-    expect(
-      planCalendarInboundDetection({
-        selfProjectedEcho: false,
-        appointmentId: 'appointment_001',
-        logicalKind: 'appointment',
-        eventCancelled: true,
-        liveAppointment: { ...APPOINTMENT, status: 'completed' }
-      })
-    ).toMatchObject({ action: 'candidate', changeType: 'delete' });
+  // F-W12-03 / PHASE1-AUDIT-GOVERNANCE-2026-12-07: a finished visit losing its
+  // event is recorded on the mirror only; it never becomes a cancel candidate.
+  it('opens no delete candidate when a completed visit loses its event', () => {
+    for (const selfProjectedEcho of [false, true])
+      expect(
+        planCalendarInboundDetection({
+          selfProjectedEcho,
+          appointmentId: 'appointment_001',
+          logicalKind: 'appointment',
+          eventCancelled: true,
+          liveAppointment: { ...APPOINTMENT, status: 'completed' }
+        })
+      ).toEqual({ action: 'skip_echo' });
   });
+
+  it.each(['confirmed', 'arrived', 'cancellation_requested'] as const)(
+    'still opens a delete candidate when a %s booking loses its event',
+    (status) => {
+      expect(
+        planCalendarInboundDetection({
+          selfProjectedEcho: false,
+          appointmentId: 'appointment_001',
+          logicalKind: 'appointment',
+          eventCancelled: true,
+          liveAppointment: { ...APPOINTMENT, status }
+        })
+      ).toMatchObject({ action: 'candidate', changeType: 'delete' });
+    }
+  );
 
   // domain-calendar-auth-2: reminders have no reviewable action, and the
   // worker deletes them itself when the follow-up is booked or dropped.
