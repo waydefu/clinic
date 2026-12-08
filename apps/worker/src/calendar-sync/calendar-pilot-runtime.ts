@@ -421,6 +421,25 @@ export function classifyCalendarPilotJobFailure(
   return 'permanent';
 }
 
+/**
+ * H1-2 review: an upsert job settles against the appointment's current
+ * status. A cancelled appointment is no longer projected (its cancel queues a
+ * projection delete), so the upsert is superseded rather than written. Any
+ * other status fails closed: the error is thrown before any Calendar request,
+ * so nothing reaches Google and the job dead-letters as a permanent failure.
+ */
+export function appointmentUpsertDisposition(
+  value: unknown
+): 'upsert' | 'superseded' {
+  const status =
+    typeof value === 'object' && value !== null && !Array.isArray(value)
+      ? (value as Record<string, unknown>)['status']
+      : undefined;
+  if (status === 'confirmed') return 'upsert';
+  if (status === 'cancelled') return 'superseded';
+  throw new Error('Synthetic appointment status is not recognised.');
+}
+
 function storedAppointment(value: unknown): StoredAppointment {
   return parseCalendarPilotRecord(
     CalendarPilotRuntimeAppointmentRecordSchema,
@@ -1142,7 +1161,9 @@ export class CalendarPilotRuntime {
   /**
    * H1-2: puts a dead-lettered job back on the same document (never a new
    * job). A job whose generation is no longer the active source generation is
-   * marked `superseded` instead of being resent. The transaction re-reads the
+   * marked `superseded` instead of being resent, and so is an upsert whose
+   * appointment has since been cancelled (an unrecognised appointment status
+   * rejects the requeue). The transaction re-reads the
    * job, so only a `dead_letter` job (which no worker holds) can change; the
    * time recorded is Firestore's read time, not this worker's clock.
    */
@@ -1174,6 +1195,20 @@ export class CalendarPilotRuntime {
         );
         if (job.status !== 'dead_letter')
           throw new Error('Calendar pilot job is not dead-lettered.');
+        let appointmentCancelled = false;
+        if (job.kind === 'calendar_projection_upsert') {
+          if (job.localRecordId === undefined)
+            throw new Error('Local record is missing.');
+          const appointment = await transaction.get(
+            this.db
+              .collection('calendar_pilot_appointments')
+              .doc(job.localRecordId)
+          );
+          if (!appointment.exists)
+            throw new Error('Synthetic appointment is missing.');
+          appointmentCancelled =
+            appointmentUpsertDisposition(appointment.data()) === 'superseded';
+        }
         const version = parseCalendarPilotRecord(
           CalendarPilotLeaseConfigurationRecordSchema,
           configuration.data()
@@ -1183,7 +1218,10 @@ export class CalendarPilotRuntime {
           throw new Error('Firestore read time is unavailable.');
         const requeuedAt = new Date(readTime).toISOString();
         const audit = { requeuedBy: requestedBy, requeuedAt };
-        if (job.generation !== undefined && job.generation !== version) {
+        if (
+          appointmentCancelled ||
+          (job.generation !== undefined && job.generation !== version)
+        ) {
           transaction.update(ref, {
             ...audit,
             status: 'superseded',
@@ -1399,6 +1437,8 @@ export class CalendarPilotRuntime {
       .get();
     if (!appointment.exists)
       throw new Error('Synthetic appointment is missing.');
+    if (appointmentUpsertDisposition(appointment.data()) === 'superseded')
+      return 'superseded';
     const data = storedAppointment(appointment.data());
     await writer.upsert({
       eventId: calendarEventId(job.localRecordId),

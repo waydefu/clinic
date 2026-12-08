@@ -100,6 +100,22 @@ async function seedJob(id: string, fields: Record<string, unknown> = {}) {
   });
 }
 
+const appointmentRef = (id: string) =>
+  db.collection('calendar_pilot_appointments').doc(id);
+
+async function seedAppointment(id: string, status: string) {
+  await appointmentRef(id).set({
+    appointmentId: id,
+    patientCode: 'A17',
+    bookingKind: 'initial',
+    serviceId: 'service_snoring',
+    startsAt: '2026-09-01T04:00:00.000Z',
+    endsAt: '2026-09-01T04:30:00.000Z',
+    status,
+    version: 1
+  });
+}
+
 function runtime() {
   return new CalendarPilotRuntime(
     db,
@@ -275,6 +291,40 @@ describe('CAL-PILOT job retry and dead-letter (H1-2)', () => {
     ]);
   });
 
+  it('supersedes a retried upsert once its appointment is cancelled', async () => {
+    await jobRef('job_a').update({ kind: 'calendar_projection_upsert' });
+    await seedAppointment('job_a', 'confirmed');
+    failNextTokenRequest();
+    await expect(run()).resolves.toMatchObject({ failedJobs: 1 });
+    const job = await state('job_a');
+    expect(job).toMatchObject({ status: 'pending', attemptCount: 1 });
+
+    await appointmentRef('job_a').update({ status: 'cancelled', version: 2 });
+    clock = String(job?.['nextAttemptAt']);
+    await expect(run()).resolves.toMatchObject({
+      processedJobs: 1,
+      failedJobs: 0
+    });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await state('job_a')).toMatchObject({
+      status: 'superseded',
+      attemptCount: 1,
+      leaseOwner: null
+    });
+  });
+
+  it('dead-letters an upsert whose appointment status is unrecognised', async () => {
+    await jobRef('job_a').update({ kind: 'calendar_projection_upsert' });
+    await seedAppointment('job_a', 'synthetic_unknown_status');
+    await expect(run()).resolves.toMatchObject({ failedJobs: 1 });
+    expect(dispatch).not.toHaveBeenCalled();
+    expect(await state('job_a')).toMatchObject({
+      status: 'dead_letter',
+      attemptCount: 1,
+      lastErrorCode: 'worker_error'
+    });
+  });
+
   it('leaves the job unchanged when its lease is lost before settling', async () => {
     failNextTokenRequest(async () => {
       await jobRef('job_a').update({ leaseOwner: 'synthetic_other_worker' });
@@ -364,6 +414,57 @@ describe('CAL-PILOT dead-letter requeue (H1-2)', () => {
     });
     await run();
     expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('supersedes a dead-lettered upsert whose appointment is cancelled', async () => {
+    await seedJob('job_a', {
+      kind: 'calendar_projection_upsert',
+      status: 'dead_letter',
+      attemptCount: 6,
+      deadLetteredAt: NOW,
+      leaseOwner: null
+    });
+    await seedAppointment('job_a', 'cancelled');
+    await expect(runtime().requeue('job_a', 'synthetic_staff_1')).resolves.toBe(
+      'superseded'
+    );
+    expect(await state('job_a')).toMatchObject({
+      status: 'superseded',
+      requeuedBy: 'synthetic_staff_1'
+    });
+    await run();
+    expect(dispatch).not.toHaveBeenCalled();
+  });
+
+  it('refuses to requeue an upsert whose appointment status is unrecognised', async () => {
+    await seedJob('job_a', {
+      kind: 'calendar_projection_upsert',
+      status: 'dead_letter',
+      attemptCount: 6,
+      leaseOwner: null
+    });
+    await seedAppointment('job_a', 'synthetic_unknown_status');
+    await expect(
+      runtime().requeue('job_a', 'synthetic_staff_1')
+    ).rejects.toThrow(/not recognised/u);
+    expect(await state('job_a')).toMatchObject({ status: 'dead_letter' });
+    expect(await state('job_a')).not.toHaveProperty('requeuedBy');
+  });
+
+  it('refuses to requeue a failed needs_reconcile job', async () => {
+    await seedJob('job_a', {
+      status: 'failed',
+      lastErrorCode: 'needs_reconcile',
+      leaseOwner: null
+    });
+    await expect(
+      runtime().requeue('job_a', 'synthetic_staff_1')
+    ).rejects.toThrow(/not dead-lettered/u);
+    expect(await state('job_a')).toMatchObject({
+      status: 'failed',
+      lastErrorCode: 'needs_reconcile'
+    });
+    expect(await state('job_a')).not.toHaveProperty('requeuedBy');
   });
 
   it('refuses to requeue a job that is not dead-lettered', async () => {
