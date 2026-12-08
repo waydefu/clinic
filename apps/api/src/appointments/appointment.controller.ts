@@ -168,7 +168,10 @@ export class AppointmentController {
     const authentication = await this.authenticateAndLimit(request, false);
     return admitResponse(
       GetAppointmentResponseSchema,
-      await this.appointments.get(pathParam(OpaqueIdentifierSchema, appointmentId), authentication)
+      await this.appointments.get(
+        pathParam(OpaqueIdentifierSchema, appointmentId),
+        authentication
+      )
     );
   }
 
