@@ -72,6 +72,7 @@ session 與時鐘決定，請求只帶證據參照與上線日期。
 - `BUSINESS_DELIVERY_ENABLED`、`_POLICY_VERSION`、`_SCOPE`、`_OBSERVED_SINCE`
   任一缺漏或不合法，路由一律回 404，並且在授權檢查之前就回。
 - 政策版本只有已核准的 `BD-POLICY-2026-09-29`，且只核准 `internal_synthetic`。
+  > 2026-12-08 更新：程式現允許 `BD-POLICY-2026-09-29` 與 `BD-POLICY-2026-11-24` 兩個版本，現行版本為 11-24（見[對齊紀錄](../product/2026-11-24-business-delivery-policy-contract-alignment.md)）；上句為 09-29 時的歷史原文。
 
 ## 不在本 ADR
 

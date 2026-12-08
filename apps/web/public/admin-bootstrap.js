@@ -45,10 +45,10 @@ import { renderTagOptions } from './modules/tag-picker.js';
 import { taipeiTodayDate } from './modules/taipei-time.js';
 import {
   hydrateWeekView,
+  currentWeekStart,
   initialWeekStart,
   renderAgendaView,
-  renderWeekView,
-  weekStartOf
+  renderWeekView
 } from './modules/week-view.js';
 import {
   applyWorkspacePanel,
@@ -1681,7 +1681,7 @@ function shiftWeek(days) {
 elements['week-prev'].addEventListener('click', () => shiftWeek(-7));
 elements['week-next'].addEventListener('click', () => shiftWeek(7));
 elements['week-today'].addEventListener('click', () => {
-  weekStart = weekStartOf(taipeiTodayDate());
+  weekStart = currentWeekStart(state, taipeiTodayDate());
   renderWeek();
 });
 
