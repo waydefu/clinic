@@ -82,12 +82,12 @@ export class CalendarPilotController {
     return admitResponse(
       CalendarSourcePreflightResponseSchema,
       await this.application.preflightSource(
-      ActivateCalendarSourceRequestSchema.parse({
-        ...command,
-        sourceId: pathParam(OpaqueIdentifierSchema, sourceId)
-      }),
-      request.calendarPilotAuthentication
-    )
+        ActivateCalendarSourceRequestSchema.parse({
+          ...command,
+          sourceId: pathParam(OpaqueIdentifierSchema, sourceId)
+        }),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -101,9 +101,9 @@ export class CalendarPilotController {
     return admitResponse(
       CalendarSourceCommandResponseSchema,
       await this.application.activateSource(
-      { ...command, sourceId: pathParam(OpaqueIdentifierSchema, sourceId) },
-      request.calendarPilotAuthentication
-    )
+        { ...command, sourceId: pathParam(OpaqueIdentifierSchema, sourceId) },
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -115,9 +115,9 @@ export class CalendarPilotController {
     return admitResponse(
       CalendarSourcePreflightResponseSchema,
       await this.application.sourcePreflight(
-      pathParam(OpaqueIdentifierSchema, preflightId),
-      request.calendarPilotAuthentication
-    )
+        pathParam(OpaqueIdentifierSchema, preflightId),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -129,9 +129,9 @@ export class CalendarPilotController {
     return admitResponse(
       CalendarSourceCommandResponseSchema,
       await this.application.rollbackSource(
-      CompleteCalendarSourceSwitchRequestSchema.parse(body),
-      request.calendarPilotAuthentication
-    )
+        CompleteCalendarSourceSwitchRequestSchema.parse(body),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -152,11 +152,11 @@ export class CalendarPilotController {
     return admitResponse(
       ReviewCalendarCandidateResponseSchema,
       await this.application.reviewCandidate(
-      pathParam(OpaqueIdentifierSchema, candidateId),
-      'accept',
-      ReviewCalendarCandidateRequestSchema.parse(body),
-      request.calendarPilotAuthentication
-    )
+        pathParam(OpaqueIdentifierSchema, candidateId),
+        'accept',
+        ReviewCalendarCandidateRequestSchema.parse(body),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -169,11 +169,11 @@ export class CalendarPilotController {
     return admitResponse(
       ReviewCalendarCandidateResponseSchema,
       await this.application.reviewCandidate(
-      pathParam(OpaqueIdentifierSchema, candidateId),
-      'reject',
-      ReviewCalendarCandidateRequestSchema.parse(body),
-      request.calendarPilotAuthentication
-    )
+        pathParam(OpaqueIdentifierSchema, candidateId),
+        'reject',
+        ReviewCalendarCandidateRequestSchema.parse(body),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -186,10 +186,10 @@ export class CalendarPilotController {
     return admitResponse(
       ReviewCalendarCandidateResponseSchema,
       await this.application.resolveCandidate(
-      pathParam(OpaqueIdentifierSchema, candidateId),
-      ResolveCalendarCandidateRequestSchema.parse(body),
-      request.calendarPilotAuthentication
-    )
+        pathParam(OpaqueIdentifierSchema, candidateId),
+        ResolveCalendarCandidateRequestSchema.parse(body),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -202,10 +202,10 @@ export class CalendarPilotController {
     return admitResponse(
       ReviewCalendarCandidateResponseSchema,
       await this.application.correctCandidate(
-      pathParam(OpaqueIdentifierSchema, candidateId),
-      CorrectCalendarCandidateRequestSchema.parse(body),
-      request.calendarPilotAuthentication
-    )
+        pathParam(OpaqueIdentifierSchema, candidateId),
+        CorrectCalendarCandidateRequestSchema.parse(body),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -229,9 +229,9 @@ export class CalendarPilotController {
     return admitResponse(
       SyntheticAppointmentCommandResponseSchema,
       await this.application.createSyntheticAppointment(
-      CreateSyntheticAppointmentRequestSchema.parse(body),
-      request.calendarPilotAuthentication
-    )
+        CreateSyntheticAppointmentRequestSchema.parse(body),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -260,10 +260,10 @@ export class CalendarPilotController {
     return admitResponse(
       SyntheticAppointmentCommandResponseSchema,
       await this.application.rescheduleSyntheticAppointment(
-      pathParam(OpaqueIdentifierSchema, appointmentId),
-      RescheduleSyntheticAppointmentRequestSchema.parse(body),
-      request.calendarPilotAuthentication
-    )
+        pathParam(OpaqueIdentifierSchema, appointmentId),
+        RescheduleSyntheticAppointmentRequestSchema.parse(body),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -276,10 +276,10 @@ export class CalendarPilotController {
     return admitResponse(
       SyntheticAppointmentCommandResponseSchema,
       await this.application.cancelSyntheticAppointment(
-      pathParam(OpaqueIdentifierSchema, appointmentId),
-      CancelSyntheticAppointmentRequestSchema.parse(body),
-      request.calendarPilotAuthentication
-    )
+        pathParam(OpaqueIdentifierSchema, appointmentId),
+        CancelSyntheticAppointmentRequestSchema.parse(body),
+        request.calendarPilotAuthentication
+      )
     );
   }
 }

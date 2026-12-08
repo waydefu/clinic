@@ -317,7 +317,11 @@ describe('calendar pilot response contracts', () => {
   const cases: readonly [string, z.ZodType, unknown][] = [
     ['status', CalendarSyncStatusSchema, status],
     ['sources (bare array)', CalendarSourceListResponseSchema, [source]],
-    ['candidates (bare array)', CalendarCandidateListResponseSchema, [candidate]],
+    [
+      'candidates (bare array)',
+      CalendarCandidateListResponseSchema,
+      [candidate]
+    ],
     [
       'synthetic-patients (bare array)',
       SyntheticPatientListResponseSchema,

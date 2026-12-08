@@ -194,7 +194,11 @@ function repository(): CalendarPilotRepositoryPort {
     }),
     listSources: resolve([]),
     listCandidates: resolve([]),
-    getAvailability: resolve({ generatedAt: NOW, sourceVersion: 2, blocks: [] }),
+    getAvailability: resolve({
+      generatedAt: NOW,
+      sourceVersion: 2,
+      blocks: []
+    }),
     listSyntheticAppointments: resolve([]),
     listSyntheticPatients: resolve([]),
     getSourcePreflight: resolve(PREFLIGHT_RESULT),
@@ -404,7 +408,9 @@ describe('CalendarPilotController authorization', () => {
       { ...APPOINTMENT, patientName: 'LEAK_MARKER' }
     ] as never);
     const response = await call(
-      ROUTES.find((r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET')!,
+      ROUTES.find(
+        (r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET'
+      )!,
       withSession('manager.m_001')
     );
     expect(response.statusCode).toBe(500);
@@ -418,7 +424,9 @@ describe('CalendarPilotController authorization', () => {
       APPOINTMENT
     ] as never);
     const response = await call(
-      ROUTES.find((r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET')!,
+      ROUTES.find(
+        (r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET'
+      )!,
       withSession('manager.m_001')
     );
     expect(response.statusCode).toBe(200);
