@@ -850,8 +850,9 @@ export async function readContainerDockerfiles(dir = 'containers') {
 // /runtime 正規化成 root 可寫、其他人唯讀，runtime stage 只能從那裡複製並以 node 執行。
 export const RUNTIME_PERMISSION_MODE = 'u=rwX,go=rX';
 const RUNTIME_NORMALIZER = `chmod -R ${RUNTIME_PERMISSION_MODE} /runtime`;
-// shortcut: 逐行字串比對而非完整解析 Dockerfile；指令不分大小寫、略過註解行，
-// /runtime 之後只能是行尾或續行符號。
+// shortcut: 仍是逐行／字串比對而非完整解析 Dockerfile；deploy 位置取 build 文字中最後一個
+// \bdeploy\b（含 `deploy\` 續行與行尾），找不到就 fail closed；指令不分大小寫、略過註解行，
+// /runtime 之後只能是行尾或續行符號。字串或 shell 變數裡的 deploy 字樣不會被區分。
 const RUNTIME_NORMALIZER_LINE = new RegExp(
   `${RUNTIME_NORMALIZER}[ \\t]*(?:\\\\[ \\t]*)?$`,
   'm'
@@ -871,7 +872,10 @@ export function reviewContainerPermissions(dockerfileTexts) {
     const runtime = stages.length > 1 ? stages.at(-1) : '';
     const build = stages.slice(0, -1).join('');
     const normalizerAt = RUNTIME_NORMALIZER_LINE.exec(build)?.index ?? -1;
-    if (normalizerAt < 0 || normalizerAt < build.lastIndexOf(' deploy '))
+    const deployAt = [...build.matchAll(/\bdeploy\b/g)].at(-1)?.index ?? -1;
+    if (deployAt < 0)
+      errors.push(`${path} build stage must contain a deploy step`);
+    else if (normalizerAt < 0 || normalizerAt < deployAt)
       errors.push(
         `${path} build stage must run "${RUNTIME_NORMALIZER}" after its deploy step`
       );
