@@ -43,7 +43,7 @@ in `settings.json` also blocks the call if the hook crashes or times out.
 
 | Hook | Event | Does |
 | --- | --- | --- |
-| [`guard-commands.mjs`](hooks/guard-commands.mjs) | `PreToolUse` on Bash/PowerShell | Denies deployment, publication, history rewriting and anything that lands on `main`; asks before commands that destroy work another agent may own or that write repository settings through `gh api`; merging a CI-green pull request is not asked |
+| [`guard-commands.mjs`](hooks/guard-commands.mjs) | `PreToolUse` on Bash/PowerShell | Denies deployment, publication, history rewriting and anything that lands on `main`; commands that could destroy work another agent may own (`reset --hard`, `rm -rf`, `worktree remove`, ...) are allowed only when provably harmless and otherwise denied with the alternative in the reason; `gh api` settings writes are denied. It never raises a confirmation dialog (owner decision 2026-12-08); merging a CI-green pull request is not blocked |
 | [`session-context.mjs`](hooks/session-context.mjs) | `SessionStart` | Reports branch, uncommitted changes, live worktrees and whether gates can run at all |
 | [`docs-index-check.mjs`](hooks/docs-index-check.mjs) | `PostToolUse` on Write/Edit | Warns when a new `docs/` file is not yet in the index, at the moment it is written |
 

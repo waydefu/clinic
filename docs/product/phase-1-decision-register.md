@@ -71,6 +71,7 @@
 - **12/8 追加（負責人 2026-12-08「全照建議」）**
   - 指令攔截器 `guard-commands` 在 `.claude/settings.json` 設 `onFailure: "block"`：攔截器本身崩潰或逾時也擋下（Claude Code v2.1.295 起支援）。
   - 合併 PR 不經攔截器詢問：`gh pr merge` 與 `gh api` 的合併寫法（REST `…/pulls/N/merge`、GraphQL `mergePullRequest`）都放行，Agent 照「自行合併維持」在必要檢查通過後自己合併。負責人同日先回「全照建議」（當時建議為比照 `gh pr merge` 先問），隨後指出與自行合併授權衝突，回覆「照建議改」改為放行；`gh pr merge` 先前雖列在先問清單，但輸出值 `escalate` 不是合法值、實際未生效。改 GitHub 設定、分支保護、secret 等仍先問。
+  - 診所不接受任何確認框（負責人 2026-12-08）：取代上列「指令攔截器…先問負責人（`ask`）」與 `.claude/settings.json` 的 `permissions.ask`。`guard-commands` 不再輸出 `ask`；原本會問的動作改為「能證明無害就放行，否則 `deny` 並在理由寫明替代做法」（`reset --hard`／還原全部只在已追蹤檔無變更時放行；`rm -rf` 只放行 `/tmp/claude-0` 底下與 repo 內建置產物；`git worktree remove` 只放行清單內、無程序使用、無 `--force` 的字面路徑；`git clean -f`、`git stash`、`git branch -D`、`git config --global`、`Remove-Item -Recurse`、`gh api` 設定寫入、在 `main` 上 commit、`npm install` 一律 `deny`）。所有既有 `deny` 規則與 `permissions.deny` 不變。改 GitHub 設定、分支保護、secret 仍須由負責人親自執行，Agent 把完整指令交給負責人。
   - `docs/governance/shortcut-ledger.md` 的複查期限定為 2026-12-30（負責人同日改自建議的 2027-03-31）。
   - `/privacy.html` 預算：document 4 → 4.25 KiB、total 8 → 8.25 KiB，放回分享標籤、0800 電話與門診時間（個資查詢與刪除的聯絡管道）。main 上原本只剩 26 B 餘裕。往後再放寬需另立條目。
 - Status: approved

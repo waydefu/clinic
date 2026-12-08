@@ -155,8 +155,9 @@ describe('filename boundaries without reading any credential content', () => {
       for (const pattern of patterns)
         expect(policy.permissions.deny).toContain(`${operation}(${pattern})`);
     }
-    // Strengthening file denies must not switch off pre-existing hooks or asks.
-    expect(policy.permissions.ask).toContain('Bash(pnpm install*)');
+    // Strengthening file denies must not switch off pre-existing hooks. The
+    // owner removed every `ask` rule on 2026-12-08 (guard never prompts).
+    expect(policy.permissions.ask).toBeUndefined();
     expect(policy.hooks.PreToolUse[0].hooks[0].args).toContain(
       '${CLAUDE_PROJECT_DIR}/.claude/hooks/guard-commands.mjs'
     );

@@ -1,10 +1,13 @@
 import { spawnSync } from 'node:child_process';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
 import process from 'node:process';
 import { fileURLToPath, URL } from 'node:url';
 
 import { describe, expect, it } from 'vitest';
 
-import { classify } from './guard-commands.mjs';
+import { classify, pidWithCwdInside } from './guard-commands.mjs';
 
 const hookPath = fileURLToPath(
   new URL('./guard-commands.mjs', import.meta.url)
@@ -52,26 +55,209 @@ describe('commands that no session may decide', () => {
   });
 });
 
-describe('commands that destroy work someone else may own', () => {
+const dirty = { isClean: () => false };
+const clean = { isClean: () => true };
+const REPO = '/root/projects/clinic';
+const fsEnv = (extra = {}) => ({
+  cwd: `${REPO}/.claude/worktrees/me`,
+  repoRoot: () => REPO,
+  ...extra
+});
+
+describe('commands that destroy work someone else may own are denied with an alternative', () => {
+  it.each([
+    ['git clean -fd', 'rm <'],
+    ['git stash', 'WIP commit'],
+    ['git stash pop', 'WIP commit'],
+    ['git branch -D agent/topic', 'git branch -d'],
+    ['git branch -d -f agent/topic', 'git branch -d'],
+    ['git branch --delete --force agent/topic', 'git branch -d'],
+    ['git config --global user.email a@b.c', 'git -c'],
+    ['Remove-Item -Recurse -Force dist', 'rm'],
+    ['npm install', 'pnpm install --frozen-lockfile'],
+    ['npm i left-pad', 'pnpm install --frozen-lockfile'],
+    ['npm ci', 'pnpm install --frozen-lockfile'],
+    ['gh api -X PATCH repos/o/r', 'owner']
+  ])('denies %s', (command, hint) => {
+    const verdict = classify(command, clean);
+    expect(verdict.decision).toBe('deny');
+    expect(verdict.reason).toContain(hint);
+  });
+
+  it('lets pnpm install through to the normal flow', () => {
+    expect(classify('corepack pnpm install --frozen-lockfile')).toBeNull();
+    expect(classify('pnpm install')).toBeNull();
+  });
+});
+
+describe('reset --hard and restore of everything depend on the tracked tree', () => {
   it.each([
     'git reset --hard HEAD~1',
-    'git clean -fd',
+    'git reset "--hard"',
     'git checkout -- .',
-    'git restore .',
-    'git stash',
-    'git stash pop',
-    'git branch -D agent/topic',
-    'git branch -d -f agent/topic',
-    'git branch --delete --force agent/topic',
-    'git worktree remove .claude/worktrees/other',
-    'git worktree remove --force /tmp/claude-0/wt1',
-    'git worktree remove /tmp/claude-0/../x',
-    'git worktree remove /tmp/claude-0/wt1 .claude/worktrees/other',
-    'git config --global user.email a@b.c',
+    'git restore .'
+  ])('%s: allowed when clean, denied when dirty or unknown', (command) => {
+    expect(classify(command, clean)).toBeNull();
+    expect(classify(command, dirty).decision).toBe('deny');
+    expect(classify(command, dirty).reason).toContain('git restore');
+    expect(classify(command).decision).toBe('deny');
+    expect(
+      classify(command, {
+        isClean: () => {
+          throw new Error('git failed');
+        }
+      }).decision
+    ).toBe('deny');
+  });
+
+  it('does not ask the tree state for other commands', () => {
+    const env = {
+      isClean: () => {
+        throw new Error('should not be called');
+      }
+    };
+    expect(classify('git checkout agent/topic', env)).toBeNull();
+  });
+});
+
+describe('rm -rf is limited to temp files and build output', () => {
+  const rm = (command, extra) => classify(command, fsEnv(extra));
+  it.each([
+    'rm -rf /tmp/claude-0/x',
+    'rm -rf /tmp/claude-0/a/b',
+    `rm -rf ${REPO}/apps/web/node_modules`,
+    `rm -rf ${REPO}/.claude/worktrees/me/apps/web/dist`,
     'rm -rf node_modules',
-    'Remove-Item -Recurse -Force dist'
-  ])('asks before %s', (command) => {
-    expect(denied(command)).toBe('ask');
+    'rm -rf apps/web/node_modules packages/domain/dist',
+    'rm -fr -- /tmp/claude-0/x'
+  ])('allows %s', (command) => {
+    expect(rm(command)).toBeNull();
+  });
+
+  it.each([
+    'rm -rf /tmp/claude-0',
+    'rm -rf /tmp/claude-0/',
+    'rm -rf /tmp/claude-0/../etc',
+    'rm -rf $D',
+    'rm -rf /tmp/claude-0/*',
+    'rm -rf ~/x/node_modules',
+    `rm -rf ${REPO}`,
+    `rm -rf ${REPO}/.git/x`,
+    `rm -rf ${REPO}/node_modules/../src`,
+    `rm -rf ${REPO}/.git/node_modules`,
+    'rm -rf /root/.cache/ms-playwright',
+    'rm -rf src',
+    'rm -rf src node_modules',
+    'rm -rf',
+    `rm -rf ${REPO}/.claude/worktrees/other`
+  ])('denies %s', (command) => {
+    expect(rm(command).decision).toBe('deny');
+  });
+
+  it('denies a relative path when the base may have changed', () => {
+    expect(rm('cd /somewhere && rm -rf node_modules').reason).toContain(
+      'absolute'
+    );
+    expect(rm('cd /x; rm -rf node_modules').decision).toBe('deny');
+    expect(rm('cd /somewhere && rm -rf /tmp/claude-0/x')).toBeNull();
+  });
+
+  it('denies when the repository root or cwd is unknown or a probe fails', () => {
+    expect(classify('rm -rf apps/web/node_modules').decision).toBe('deny');
+    expect(
+      rm('rm -rf apps/web/node_modules', {
+        repoRoot: () => {
+          throw new Error('no git');
+        }
+      }).decision
+    ).toBe('deny');
+    expect(
+      rm('rm -rf /tmp/claude-0/x', {
+        realpath: () => {
+          throw new Error('eacces');
+        }
+      }).decision
+    ).toBe('deny');
+  });
+
+  it('judges the symlink-resolved path as well', () => {
+    expect(
+      rm('rm -rf /tmp/claude-0/link/x', { realpath: () => '/etc/x' }).decision
+    ).toBe('deny');
+  });
+
+  it('does not consult the repository for /tmp/claude-0 paths', () => {
+    expect(
+      classify('rm -rf /tmp/claude-0/x', {
+        repoRoot: () => {
+          throw new Error('not needed');
+        }
+      })
+    ).toBeNull();
+  });
+
+  it('leaves non-recursive rm alone', () => {
+    expect(classify('rm tmp/scratch.txt')).toBeNull();
+  });
+});
+
+describe('git worktree remove needs a listed, idle worktree', () => {
+  const WT = `${REPO}/.claude/worktrees/other`;
+  const env = (extra = {}) =>
+    fsEnv({
+      worktrees: () => [REPO, WT],
+      worktreeInUse: () => null,
+      ...extra
+    });
+  const wt = (command, extra) => classify(command, env(extra));
+
+  it('allows the scratch exemption and a listed idle worktree', () => {
+    expect(classify('git worktree remove /tmp/claude-0/wt1')).toBeNull();
+    expect(wt(`git worktree remove ${WT}`)).toBeNull();
+    expect(
+      wt('git worktree remove other', { cwd: `${REPO}/.claude/worktrees` })
+    ).toBeNull();
+  });
+
+  it.each([
+    ['git worktree remove --force /tmp/claude-0/wt1', '--force'],
+    [`git worktree remove -f ${WT}`, '--force'],
+    [`git worktree remove --force ${WT}`, '--force'],
+    ['git worktree remove /tmp/claude-0/../x', '..'],
+    [`cd ${REPO} && git worktree remove .claude/worktrees/other`, 'absolute'],
+    [`git -C ${REPO} worktree remove .claude/worktrees/other`, 'absolute'],
+    [
+      `git worktree remove ${REPO}/.claude/worktrees/ghost`,
+      'not in git worktree list'
+    ],
+    ['git worktree remove $WT', 'literal'],
+    [`git worktree remove ${WT} ${REPO}`, 'exactly one path'],
+    ['git worktree remove', 'exactly one path']
+  ])('denies %s', (command, hint) => {
+    const verdict = wt(command);
+    expect(verdict.decision).toBe('deny');
+    expect(verdict.reason).toContain(hint);
+  });
+
+  it('denies when a process is using it, naming the pid', () => {
+    const verdict = wt(`git worktree remove ${WT}`, {
+      worktreeInUse: () => 4242
+    });
+    expect(verdict.decision).toBe('deny');
+    expect(verdict.reason).toContain('4242');
+  });
+
+  it('fails closed when the list or the process scan cannot be read', () => {
+    const boom = () => {
+      throw new Error('boom');
+    };
+    expect(wt(`git worktree remove ${WT}`, { worktrees: boom }).decision).toBe(
+      'deny'
+    );
+    expect(
+      wt(`git worktree remove ${WT}`, { worktreeInUse: boom }).decision
+    ).toBe('deny');
+    expect(classify(`git worktree remove ${WT}`).decision).toBe('deny');
   });
 });
 
@@ -86,8 +272,10 @@ describe('the branch-aware rules, which catch the forms that never say "main"', 
     ).toBe('deny');
   });
 
-  it('asks before committing while HEAD is on main', () => {
-    expect(classify('git commit -m "fix"', onMain).decision).toBe('ask');
+  it('denies committing while HEAD is on main and says how to branch', () => {
+    const verdict = classify('git commit -m "fix"', onMain);
+    expect(verdict.decision).toBe('deny');
+    expect(verdict.reason).toContain('git switch -c agent/');
   });
 
   it('leaves both alone on an agent branch', () => {
@@ -122,10 +310,11 @@ describe('ordinary work is not obstructed', () => {
     'git checkout agent/topic',
     'git switch main',
     'git worktree list',
-    // git itself refuses these when work would be lost, so they are not asked
+    // git itself refuses these when work would be lost, so they are not blocked
     'git branch -d agent/topic',
     'git worktree prune',
     'git worktree remove /tmp/claude-0/wt1',
+    'corepack pnpm install --frozen-lockfile',
     'git stash list',
     'git stash show -p',
     'corepack pnpm run check:docs',
@@ -202,9 +391,9 @@ describe('quoting and escapes do not change the verdict', () => {
     ["git push origin 'main' -u", 'deny'],
     ["'git' push --force", 'deny'],
     ['\\git push --force', 'deny'],
-    ['git reset "--hard"', 'ask']
+    ['git reset "--hard"', 'deny']
   ])('%s -> %s', (command, decision) => {
-    expect(denied(command)).toBe(decision);
+    expect(classify(command, dirty).decision).toBe(decision);
   });
 
   it.each([
@@ -221,28 +410,108 @@ describe('quoting and escapes do not change the verdict', () => {
   });
 });
 
-describe('only documented PreToolUse decisions are emitted', () => {
-  it('classify returns allow, deny, ask, defer or null for every sample', () => {
-    const samples = [
-      'git push origin main',
-      'git push',
-      'git commit -m "fix"',
-      'git stash',
-      'git status',
-      'gh api -X PATCH repos/o/r',
-      'gh api repos/o/r/pulls',
-      'gcloud run deploy x',
-      'rm -rf node_modules',
-      'git stash; terraform apply',
-      ''
-    ];
-    for (const command of samples)
-      for (const branch of ['main', 'agent/topic', null]) {
-        const verdict = classify(command, () => branch);
-        expect([null, 'allow', 'deny', 'ask', 'defer']).toContain(
+describe('the guard never asks (owner decision 2026-12-08)', () => {
+  const representative = [
+    'git reset --hard HEAD~1',
+    'git clean -fd',
+    'git checkout -- .',
+    'git restore .',
+    'git stash',
+    'git branch -D agent/topic',
+    'git worktree remove .claude/worktrees/other',
+    'git worktree remove /root/projects/clinic/.claude/worktrees/other',
+    'git config --global user.email a@b.c',
+    'rm -rf node_modules',
+    'rm -rf src',
+    'Remove-Item -Recurse -Force dist',
+    'gh api -X PATCH repos/o/r',
+    'gh api -X PUT repos/o/r/actions/secrets/X',
+    'git commit -m "fix"',
+    'npm install',
+    'pnpm install',
+    'git stash; terraform apply',
+    'git push origin main',
+    ''
+  ];
+  const envs = [
+    undefined,
+    () => 'main',
+    {
+      branchOf: () => 'main',
+      isClean: () => true,
+      cwd: '/root/projects/clinic',
+      repoRoot: () => '/root/projects/clinic',
+      worktrees: () => ['/root/projects/clinic/.claude/worktrees/other'],
+      worktreeInUse: () => null
+    },
+    { branchOf: () => 'agent/topic', isClean: () => false }
+  ];
+  it('classify returns only deny or null for every sample', () => {
+    for (const command of representative)
+      for (const env of envs) {
+        const verdict = classify(command, env);
+        expect([null, 'deny']).toContain(
           verdict === null ? null : verdict.decision
         );
       }
+  });
+  it('never emits the confirm prefix', () => {
+    for (const command of representative) {
+      const verdict = classify(command, envs[1]);
+      expect(`${verdict?.reason}`).not.toContain('[confirm]');
+    }
+  });
+});
+
+describe('heredoc bodies are data unless they feed a shell', () => {
+  it('does not classify the body of a python heredoc', () => {
+    expect(
+      classify("python3 - <<'EOF'\nimport os\n# git stash\nrm -rf /\nEOF")
+    ).toBeNull();
+  });
+  it('classifies the body of a heredoc fed to a shell', () => {
+    for (const head of [
+      "bash <<'EOF'",
+      'sh <<EOF',
+      'sudo /bin/bash -s <<"EOF"',
+      'zsh <<-EOF'
+    ])
+      expect(classify(`${head}\ngit stash\nEOF`).decision).toBe('deny');
+  });
+  it('does not classify cat, tee or git commit -F - bodies', () => {
+    for (const head of [
+      'cat > f <<EOF',
+      'tee f <<EOF',
+      'git commit -F - <<EOF'
+    ])
+      expect(
+        classify(`${head}\ngit reset --hard\nEOF`, () => 'agent/t')
+      ).toBeNull();
+  });
+  it('resumes classification after the terminator line', () => {
+    expect(classify('cat > f <<EOF\nx\nEOF\ngit stash').decision).toBe('deny');
+    expect(classify('cat <<-EOF\n\tgit stash\n\tEOF\nls')).toBeNull();
+  });
+  it('still classifies the line carrying the <<', () => {
+    expect(classify('git stash <<EOF\nx\nEOF').decision).toBe('deny');
+  });
+  it('treats an unterminated heredoc as shell input, whoever receives it', () => {
+    expect(classify('bash <<EOF\ngit stash').decision).toBe('deny');
+    expect(classify('python3 <<EOF\ngit stash').decision).toBe('deny');
+  });
+  it('does not treat a here-string as a heredoc', () => {
+    expect(classify('cat <<< x\ngit stash').decision).toBe('deny');
+  });
+});
+
+describe('the process cwd scan', () => {
+  it('finds a process whose cwd is inside the directory, and none otherwise', () => {
+    const here = process.cwd();
+    expect(pidWithCwdInside(here)).toEqual(expect.any(Number));
+    expect(pidWithCwdInside(`${here}/definitely-not-a-dir`)).toBeNull();
+  });
+  it('throws when /proc cannot be read', () => {
+    expect(() => pidWithCwdInside('/x', '/nonexistent-proc')).toThrow();
   });
 });
 
@@ -266,15 +535,15 @@ describe('the hook process end to end', () => {
   it.each([
     ['git push origin main', 'deny'],
     ['git push --force', 'deny'],
-    ['git reset --hard', 'ask'],
-    ['git stash', 'ask'],
+    ['git stash pop', 'deny'],
+    ['git clean -fd', 'deny'],
     ['firebase deploy', 'deny'],
     ['terraform apply', 'deny'],
-    ['gh api -X PATCH repos/o/r/branches/main/protection', 'ask'],
-    ['gh api -X PATCH repos/o/r', 'ask'],
-    ['gh api repos/o/r/actions/secrets/X -X PUT', 'ask'],
+    ['gh api -X PATCH repos/o/r/branches/main/protection', 'deny'],
+    ['gh api -X PATCH repos/o/r', 'deny'],
+    ['gh api repos/o/r/actions/secrets/X -X PUT', 'deny'],
     ["bash -c 'git push --force'", 'deny'],
-    ['/usr/bin/git reset --hard', 'ask'],
+    ['/usr/bin/git stash', 'deny'],
     ['npx firebase-tools deploy', 'deny'],
     ['git stash; terraform apply', 'deny'],
     ['git push origin "main"', 'deny']
@@ -282,6 +551,46 @@ describe('the hook process end to end', () => {
     const result = runCommand(command);
     expect(result.status).toBe(0);
     expect(result.decision).toBe(decision);
+  });
+
+  it('allows reset --hard on a clean tree and denies it on a dirty one', () => {
+    const dir = mkdtempSync(path.join(tmpdir(), 'guard-'));
+    const gitIn = (...args) =>
+      spawnSync('git', args, { cwd: dir, encoding: 'utf8' });
+    gitIn('init', '-q');
+    gitIn(
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@t',
+      'commit',
+      '-q',
+      '--allow-empty',
+      '-m',
+      'x'
+    );
+    writeFileSync(path.join(dir, 'f'), '1');
+    gitIn('add', 'f');
+    gitIn(
+      '-c',
+      'user.name=t',
+      '-c',
+      'user.email=t@t',
+      'commit',
+      '-q',
+      '-m',
+      'f'
+    );
+    const input = JSON.stringify({
+      cwd: dir,
+      tool_input: { command: 'git reset --hard' }
+    });
+    const cleanRun = run(input);
+    writeFileSync(path.join(dir, 'f'), '2');
+    const dirtyRun = run(input);
+    rmSync(dir, { recursive: true });
+    expect(cleanRun.stdout).toBe('');
+    expect(dirtyRun.decision).toBe('deny');
   });
 
   it.each([

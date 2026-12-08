@@ -60,11 +60,6 @@
       "Edit(**/cal-pilot-keys/**)",
       "Write(**/cal-pilot-keys/**)"
     ],
-    "ask": [
-      "Bash(corepack pnpm install*)",
-      "Bash(pnpm install*)",
-      "Bash(npm install*)"
-    ],
     "allow": [
       "Bash(corepack pnpm verify)",
       "Bash(corepack pnpm run verify)",
