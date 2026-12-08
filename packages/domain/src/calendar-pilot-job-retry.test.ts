@@ -16,7 +16,7 @@ describe('decideCalendarPilotJobRetry', () => {
     ).toEqual({ status: 'pending', attempts: 1, nextAttemptAt: secs(30) });
   });
 
-  it('backoff grows and caps', () => {
+  it('backoff doubles per attempt up to 480 s at attempt 5', () => {
     const at = (n: number) =>
       decideCalendarPilotJobRetry({
         attempts: n,
@@ -25,6 +25,16 @@ describe('decideCalendarPilotJobRetry', () => {
       });
     expect(at(2)).toMatchObject({ nextAttemptAt: secs(60) });
     expect(at(5)).toMatchObject({ nextAttemptAt: secs(480) });
+    // Attempt MAX_ATTEMPTS - 1 is the last one that still retries, so
+    // 480 s is the largest reachable backoff; the next failure dead-letters.
+    expect(at(MAX_ATTEMPTS - 1)).toMatchObject({
+      status: 'pending',
+      nextAttemptAt: secs(480)
+    });
+    expect(at(MAX_ATTEMPTS)).toEqual({
+      status: 'dead_letter',
+      attempts: MAX_ATTEMPTS
+    });
     // Policy numbers are reused from outbox.ts, not redefined.
     expect(MAX_ATTEMPTS).toBe(6);
     expect(MAX_BACKOFF_SECONDS).toBe(3600);
@@ -61,6 +71,18 @@ describe('decideCalendarPilotJobRetry', () => {
       ).toEqual({
         status: 'failed',
         attempts: n,
+        failureCode: 'needs_reconcile'
+      });
+    }
+  });
+
+  it('an unrecognised failure class fails closed to needs_reconcile', () => {
+    for (const failureClass of ['unknown' as never, undefined as never]) {
+      expect(
+        decideCalendarPilotJobRetry({ attempts: 1, failureClass, now })
+      ).toEqual({
+        status: 'failed',
+        attempts: 1,
         failureCode: 'needs_reconcile'
       });
     }
