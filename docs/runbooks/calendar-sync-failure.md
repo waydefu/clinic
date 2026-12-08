@@ -27,7 +27,8 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
   （`packages/domain/src/calendar-inbound-review.ts:21-28`）。操作畫面步驟待窗口確認，
   先看[主管操作手冊](manager-operations-manual.md)。
 - **已完成的預約不產生取消候選**：登記簿 `PHASE1-AUDIT-GOVERNANCE-2026-12-07` 建議案
-  F-W12-03（負責人 12/8「全照建議」）；實作是否已合併待窗口確認。
+  F-W12-03（負責人 12/8「全照建議」）；已於 #713 合併，已完成（`completed`）的預約不再產生取消候選
+  （`packages/domain/src/calendar-inbound-review.ts`，該情況回 `skip_echo`）。
 - **告警無投遞管道**：C1 期間靠窗口讀回看 `/health`，不靠告警送達
   （見 [incident-response](incident-response.md) 第 8 節）。
 

@@ -262,14 +262,21 @@ production launch authority:
 | --- | ---: | ---: | --- | --- |
 | Every lookup request, per derived source IP | 60 | 1 minute | None | 61st request |
 | Failed lookup, per opaque lookup identity and source IP | 5 | 15 minutes | 15 minutes from the fifth failure | 6th eligible failure |
-| Failed lookup, per opaque lookup identity across source IPs | 10 | 15 minutes | None beyond the window | 11th eligible failure |
+| Lookup attempt, per opaque phone identity only (any birth date, any source IP) | 3 | 30 minutes | None beyond the window | 4th attempt that is not released by a successful lookup |
 
 `ReturnLookupController` consumes its source quota before authentication,
 parsing and lookup; presented credentials must pass authentication.
-`AppointmentApplicationService.lookupReturn` checks both durable failure buckets
-before directory access and consumes them only after a lookup miss. The
-failure boundaries run in the order above; a rejection from the first prevents consuming the second for that request.
-A successful lookup consumes only the source bucket.
+`AppointmentApplicationService.lookupReturn` checks the pair + IP failure lock
+(row 2) and, before directory access, reserves one slot of the phone-only
+bucket (row 3); the slot is released only after a successful lookup, so a
+"not found" or a failed lookup stays counted (WP-B2B-2026-12-08;
+`LOOKUP_IDENTITY_LIMIT` and `LOOKUP_IDENTITY_WINDOW_MS` in
+`packages/domain/src/rate-limit-parameters.ts`;
+`WpB2RateLimiter.assertLookupAllowed`). Row 2 is consumed only after a lookup
+miss (`assertLookupFailure`). Row 3 is keyed by the phone alone, so it holds
+across source IPs, devices and birth-date guesses: from the 4th unreleased
+attempt within 30 minutes the route answers 429 with `Retry-After`. A
+successful lookup consumes only the source bucket; the row 3 slot is released.
 `WpB2RateLimiter` combines a process-local burst limiter with durable state.
 The routed controller
 requires the limiter. Session and credential failures use the same approved
