@@ -554,8 +554,9 @@ function currentBranch(cwd) {
 }
 
 // Reads every /proc/<pid>/cwd; verified on this PRoot machine to see a child
-// started inside a worktree. Any read error other than a vanished process
-// throws, which the caller turns into a deny.
+// started inside a worktree. A vanished process, or another user's whose cwd
+// this user may not read (EACCES/EPERM, e.g. pid 1 on CI), is skipped; any
+// other read error throws, which the caller turns into a deny.
 export function pidWithCwdInside(dir, procDir = '/proc') {
   for (const entry of readdirSync(procDir)) {
     if (!/^\d+$/.test(entry)) continue;
@@ -563,7 +564,7 @@ export function pidWithCwdInside(dir, procDir = '/proc') {
     try {
       cwd = readlinkSync(`${procDir}/${entry}/cwd`);
     } catch (error) {
-      if (error?.code === 'ENOENT' || error?.code === 'ESRCH') continue;
+      if (['ENOENT', 'ESRCH', 'EACCES', 'EPERM'].includes(error?.code)) continue;
       throw error;
     }
     if (cwd === dir || cwd.startsWith(`${dir}/`)) return Number(entry);
