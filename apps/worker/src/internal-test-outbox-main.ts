@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
+import {
+  InternalTestOutboxDrainResponseSchema,
+  InternalTestOutboxHealthResponseSchema,
+  InternalTestOutboxLiveResponseSchema
+} from '@beauessence/contracts';
 import { createFirestoreMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 
 import { InMemoryCalendar } from './calendar-port.js';
@@ -28,6 +33,27 @@ function send(
   response.end(JSON.stringify(body));
 }
 
+interface ResponseSchema {
+  safeParse(value: unknown): { readonly success: boolean; readonly data?: unknown };
+}
+
+/** Validate a 200 body; a mismatch is a bare 500 with no payload or issues. */
+function sendValidated(
+  response: import('node:http').ServerResponse,
+  schema: ResponseSchema,
+  body: unknown,
+  status = 200
+) {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    if (response.writableEnded) return;
+    response.writeHead(500);
+    response.end();
+    return;
+  }
+  send(response, status, result.data);
+}
+
 export interface InternalTestOutboxServerOptions {
   readonly processingEnabled?: boolean;
 }
@@ -39,7 +65,7 @@ export function createInternalTestOutboxServer(
   const processingEnabled = options.processingEnabled !== false;
   return createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/live') {
-      send(response, 200, {
+      sendValidated(response, InternalTestOutboxLiveResponseSchema, {
         service: 'internal-test-outbox-worker',
         status: 'ok'
       });
@@ -61,16 +87,21 @@ export function createInternalTestOutboxServer(
             const degraded = inspection.alerts.some(
               (alert) => alert.severity === 'immediate'
             );
-            send(response, request.url === '/ready' && degraded ? 503 : 200, {
-              service: 'internal-test-outbox-worker',
-              status: degraded ? 'degraded' : 'ok',
-              snapshot: inspection.snapshot,
-              alerts: inspection.alerts,
-              processingEnabled,
-              ...(typeof inspection.attemptFailRate10m === 'number'
-                ? { attemptFailRate10m: inspection.attemptFailRate10m }
-                : {})
-            });
+            sendValidated(
+              response,
+              InternalTestOutboxHealthResponseSchema,
+              {
+                service: 'internal-test-outbox-worker',
+                status: degraded ? 'degraded' : 'ok',
+                snapshot: inspection.snapshot,
+                alerts: inspection.alerts,
+                processingEnabled,
+                ...(typeof inspection.attemptFailRate10m === 'number'
+                  ? { attemptFailRate10m: inspection.attemptFailRate10m }
+                  : {})
+              },
+              request.url === '/ready' && degraded ? 503 : 200
+            );
           },
           (error: unknown) => {
             const calendarUnavailable =
@@ -94,7 +125,8 @@ export function createInternalTestOutboxServer(
       return;
     }
     void runtime.run().then(
-      (drain) => send(response, 200, drain),
+      (drain) =>
+        sendValidated(response, InternalTestOutboxDrainResponseSchema, drain),
       () => send(response, 503, { error: 'worker_unavailable' })
     );
   });

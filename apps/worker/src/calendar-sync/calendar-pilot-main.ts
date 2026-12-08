@@ -5,6 +5,11 @@ import { fileURLToPath } from 'node:url';
 import { getApps, initializeApp } from 'firebase-admin/app';
 import { getFirestore } from 'firebase-admin/firestore';
 
+import {
+  CalendarPilotWorkerHealthResponseSchema,
+  CalendarPilotWorkerLiveResponseSchema,
+  CalendarPilotWorkerSyncResponseSchema
+} from '@beauessence/contracts';
 import { createFirestoreMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 
 import {
@@ -206,10 +211,31 @@ function send(
   response.end(JSON.stringify(body));
 }
 
+interface ResponseSchema {
+  safeParse(value: unknown): { readonly success: boolean; readonly data?: unknown };
+}
+
+/** Validate a 200 body; a mismatch is a bare 500 with no payload or issues. */
+function sendValidated(
+  response: import('node:http').ServerResponse,
+  schema: ResponseSchema,
+  body: unknown,
+  status = 200
+) {
+  const result = schema.safeParse(body);
+  if (!result.success) {
+    if (response.writableEnded) return;
+    response.writeHead(500);
+    response.end();
+    return;
+  }
+  send(response, status, result.data);
+}
+
 export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
   return createServer((request, response) => {
     if (request.method === 'GET' && request.url === '/live') {
-      send(response, 200, {
+      sendValidated(response, CalendarPilotWorkerLiveResponseSchema, {
         service: SERVICE_NAME,
         status: 'ok'
       });
@@ -221,7 +247,7 @@ export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
         .then(() => runtime.inspect())
         .then(
           (inspection) =>
-            send(response, 200, {
+            sendValidated(response, CalendarPilotWorkerHealthResponseSchema, {
               service: SERVICE_NAME,
               status: inspection.alerts.some(
                 (alert) => alert.severity === 'immediate'
@@ -271,7 +297,7 @@ export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
             reconciled: runtime.reconcile !== undefined,
             ...safeSyncMetrics(summary)
           });
-          send(response, 200, summary);
+          sendValidated(response, CalendarPilotWorkerSyncResponseSchema, summary);
         },
         (error: unknown) => {
           logError({

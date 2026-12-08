@@ -50,7 +50,11 @@ describe('calendar-pilot HTTP surface (no watch webhook)', () => {
       inspect: () => Promise.resolve(CLEAN_INSPECTION),
       run: () => {
         calls.push('sync');
-        return Promise.resolve({ ok: true });
+        return Promise.resolve({
+          acquired: true,
+          processedJobs: 0,
+          failedJobs: 0
+        });
       },
       reconcile: () => {
         calls.push('reconcile');
@@ -275,7 +279,8 @@ describe('calendar-pilot structured logging and crash safety', () => {
 
     const reconcileFailServer = createCalendarPilotServer({
       inspect: () => Promise.resolve(CLEAN_INSPECTION),
-      run: () => Promise.resolve({ acquired: true, processedJobs: 0 }),
+      run: () =>
+        Promise.resolve({ acquired: true, processedJobs: 0, failedJobs: 0 }),
       reconcile: () => Promise.reject(reconcileError)
     });
     reconcileFailServer.listen(0, '127.0.0.1');
@@ -326,7 +331,7 @@ describe('calendar-pilot structured logging and crash safety', () => {
     });
   });
 
-  it('logs low-cardinality completion metrics on sync success without extra strings', async () => {
+  it('logs low-cardinality completion metrics and rejects an extra summary field with a bare 500', async () => {
     const lines: string[] = [];
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
       lines.push(String(chunk));
@@ -359,7 +364,8 @@ describe('calendar-pilot structured logging and crash safety', () => {
     const port = (server.address() as AddressInfo).port;
     try {
       const sync = await http(port, '/tasks/calendar-sync', 'POST');
-      expect(sync.status).toBe(200);
+      expect(sync.status).toBe(500);
+      expect(sync.body).toBe('');
       const completed = lines
         .map((line) => JSON.parse(line.trim()))
         .find((entry) => entry.event === 'calendar_sync_completed');
@@ -454,5 +460,32 @@ describe('calendar pilot production wiring', () => {
       'utf8'
     );
     expect(source).toContain('createFirestoreMaintenanceControl(db)');
+  });
+});
+
+describe('calendar-pilot response contract admission', () => {
+  it('answers 500 with no payload when health snapshot has an extra field', async () => {
+    const server = createCalendarPilotServer({
+      inspect: () =>
+        Promise.resolve({
+          ...CLEAN_INSPECTION,
+          snapshot: {
+            ...CLEAN_INSPECTION.snapshot,
+            unexpectedEmail: 'synthetic-contact@example.invalid'
+          }
+        } as CalendarPilotHealthInspection),
+      run: () => Promise.reject(new Error('sync must not run for health'))
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const health = await http(port, '/health', 'GET');
+      expect(health.status).toBe(500);
+      expect(health.body).toBe('');
+    } finally {
+      server.close();
+      await once(server, 'close');
+    }
   });
 });
