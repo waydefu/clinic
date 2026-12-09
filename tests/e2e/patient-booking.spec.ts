@@ -146,6 +146,47 @@ test.describe('患者線上預約', () => {
     expect(tops[0]).toBe(tops[1]);
   });
 
+  // 12/9 實機：手機第二步卡片與頁尾之間不留大半個螢幕的空白；頁尾各欄橫排，不留右半邊空白。
+  test('手機第二步卡片緊接頁尾，頁尾各欄內容橫排', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    const layout = await page.evaluate(() => {
+      const box = (selector: string) =>
+        document.querySelector(selector)!.getBoundingClientRect();
+      const rem = parseFloat(
+        getComputedStyle(document.documentElement).fontSize
+      );
+      const [privacy, theme] = [
+        box('.booking-footer a[href="/privacy"]'),
+        box('#theme-picker')
+      ];
+      const [office, freephone] = [
+        ...document.querySelectorAll('.booking-footer address a')
+      ].map((el) => el.getBoundingClientRect());
+      return {
+        gapRem:
+          (box('footer.patient-footer').top -
+            box('[data-booking-step="2"]').bottom) /
+          rem,
+        brandRow:
+          box('.booking-footer__brand > img').bottom >
+          box('.booking-footer .patient-credentials').top,
+        phonesRow: office!.bottom > freephone!.top,
+        privacyRow: privacy.bottom > theme.top,
+        overflow: document.documentElement.scrollWidth > window.innerWidth
+      };
+    });
+    expect(layout.gapRem).toBeLessThan(8);
+    expect(layout).toMatchObject({
+      brandRow: true,
+      phonesRow: true,
+      privacyRow: true,
+      overflow: false
+    });
+  });
+
   // F-W12-13／F-W12-14：手機第二步卡片不貼視窗頂；桌機窄欄的生日月日仍同列，600px 生日與國籍並排。
   test('手機卡片與頂端有間距；生日月日、國籍版面隨寬度', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
@@ -340,13 +381,18 @@ test.describe('患者線上預約', () => {
   });
 
   test('走完三步驟並建立一筆初診預約，完成顯示為結果', async ({ page }) => {
-    // F-W12-09：載入時主區仍保有最小高度（頁尾不位移）；結果出現後才放掉。
+    // F-W12-09：頁面不滿一屏時頁尾仍貼底（頁尾下方不露底色）。
     await expect(page.locator('#patient-booking-app')).toBeVisible();
     expect(
-      await page
-        .locator('#patient-main')
-        .evaluate((el) => getComputedStyle(el).minHeight)
-    ).not.toBe('0px');
+      await page.evaluate(
+        () =>
+          document
+            .querySelector('footer.patient-footer')!
+            .getBoundingClientRect().bottom +
+            window.scrollY >=
+          window.innerHeight - 1
+      )
+    ).toBe(true);
     // 步驟 1：選初診，再選第一個看診項目（選項目會前進到步驟 2）。
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();

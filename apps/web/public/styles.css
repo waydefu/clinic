@@ -2995,10 +2995,29 @@ dialog {
     overflow-wrap: anywhere;
   }
 }
-/* 窄於 30rem 才讓品牌與聯絡整列；其上兩欄。 */
+/* 窄於 30rem 每欄整列，欄內改橫排，不留右半邊空白（12/9 實機）：
+   標誌與健保章同一列、兩支電話同一列、隱私權政策與主題同一列。其上兩欄。 */
 @media (max-width: 30rem) {
-  .patient-body .booking-footer__grid > div:nth-child(-n + 2) {
+  .patient-body .booking-footer__grid > div {
     grid-column: 1 / -1;
+  }
+  .patient-body .booking-footer__grid > .booking-footer__brand,
+  .patient-body .booking-footer__grid > div:nth-child(4) {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs) var(--space-md);
+  }
+  .patient-body .booking-footer__grid > div:nth-child(4) > h2 {
+    flex-basis: 100%;
+  }
+  .patient-body .booking-footer address {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2xs) var(--space-xs);
+  }
+  .patient-body .booking-footer address > span {
+    flex-basis: 100%;
   }
 }
 
