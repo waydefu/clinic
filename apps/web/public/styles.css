@@ -2930,9 +2930,12 @@ dialog {
 /* ---- 患者預約頁（2026-12-06 C1 窗口 F-W12-09/11/12/13/14/16）----
    clinic-booking.css 受凍結檢查保護，在此用 .patient-body 前綴壓過它（先例：決策登記）。
    只放患者頁規則；此檔同時是工作臺樣式，不改既有規則。 */
-/* F-W12-09：結果頁只在患者送出後才出現（不在載入時的 CLS 量測內），
-   此時主區不撐滿視窗高；載入時維持原高度。 */
-.patient-body #patient-main:has(.booking-complete:not([hidden])) {
+/* F-W12-09：載入時主區撐滿視窗高，頁尾不在首屏內跳動（CLS 預算）。
+   患者離開第 1 步（第 2、3 步或結果頁，都在點擊之後，不計入 CLS）才放掉，
+   否則內容短時卡片與頁尾之間空出大半個螢幕（12/9 實機）。 */
+.patient-body #patient-main:has(.booking-complete:not([hidden])),
+.patient-body #patient-main:has([data-booking-step='2']:not([hidden])),
+.patient-body #patient-main:has([data-booking-step='3']:not([hidden])) {
   min-height: 0;
 }
 .patient-body .booking-layout {
@@ -2995,10 +2998,29 @@ dialog {
     overflow-wrap: anywhere;
   }
 }
-/* 窄於 30rem 才讓品牌與聯絡整列；其上兩欄。 */
+/* 窄於 30rem 每欄整列，欄內改橫排，不留右半邊空白（12/9 實機）：
+   標誌與健保章同一列、兩支電話同一列、隱私權政策與主題同一列。其上兩欄。 */
 @media (max-width: 30rem) {
-  .patient-body .booking-footer__grid > div:nth-child(-n + 2) {
+  .patient-body .booking-footer__grid > div {
     grid-column: 1 / -1;
+  }
+  .patient-body .booking-footer__grid > .booking-footer__brand,
+  .patient-body .booking-footer__grid > div:nth-child(4) {
+    align-items: center;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-xs) var(--space-md);
+  }
+  .patient-body .booking-footer__grid > div:nth-child(4) > h2 {
+    flex-basis: 100%;
+  }
+  .patient-body .booking-footer address {
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-2xs) var(--space-xs);
+  }
+  .patient-body .booking-footer address > span {
+    flex-basis: 100%;
   }
 }
 
