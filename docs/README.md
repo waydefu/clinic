@@ -244,6 +244,7 @@ Newest first. Each entry is dated evidence, not a plan.
 | 2026-12-08 | [隱私告知內容核對](reviews/2026-12-08-privacy-content-check.md) | 公開頁與草稿對程式、登記簿逐項核對（28 項）；不符 7 類、待負責人（D-001 蒐集者名稱與信箱）、待法律；未改公開頁與草稿；CODE-ONLY |
 | 2026-12-08 | [全倉庫維護性清冊](reviews/2026-12-08-maintainability-inventory.md) | 基準 `40f519b1`；最大 20 檔、拆分候選（交付後）、重複邏輯證據、RC-08 基線缺口；僅研究，不改程式碼 |
 | 2026-12-07 | [W12 修補階段交接](reviews/2026-12-07-w12-fix-stage-handoff.md) | #689～#694 合併、CI `verify` 全 success（CI-VERIFIED，未部署）；盲測回歸 2 項已修；次要觀察 F-W12-18～30；未決：網域名稱、F-W12-03、合約簽署、12/9 窗口補測 |
+| 2026-12-09 | [12/9 窗口後階段交接](reviews/2026-12-09-post-window-stage-handoff.md) | #757～#762 合併、`verify` 12 次 11 PASS／1 FAIL（時間依賴 e2e，#762 修）；未部署；內部試用 12/14 決定入庫（#761）；雲端文件 12 份更新、1 份退役；OR-22 程式仍 2 筆；待辦與負責人見第 5 節 |
 | 2026-12-09 | [C1 窗口讀回（12/9 下午，窗口 2）](reviews/2026-12-09-c1-window-readback.md) | 凍結 0781b358；部署、實測、Android 實機、收尾完成；F-1201-07、B-4 補測 PASS；日曆收斂 50/50、C-1、C-3 PASS，C-2 FAIL（F-W12-35）；新發現 F-W12-31～35；TalkBack 改 12/10；收尾維護 true、stage1、靜態 Hosting、排程 PAUSED |
 | 2026-12-06 | [C1 窗口讀回（12/6 凌晨，窗口 1＋2 合併）](reviews/2026-12-06-c1-window-readback.md) | 凍結 b81f4544；部署、29 筆舊候選清理、實測、收尾完成；12/1 日曆同步 P1 回歸 PASS；新發現 F-W12-01～17（兩項 P1）；F-1201-06、14 仍 FAIL；F-1201-07、B-4 NOT_RUN |
 | 2026-12-01 | [C1 窗口讀回（12/1 晚）](reviews/2026-12-01-c1-window-readback.md) | 凍結 8601f12b；首次建置因建置機 umask 失敗、改 git archive 重建後部署；預約頁與工作臺主流程大致 PASS，日曆雙向不通過（改期 outbox id 超長 dead_letter、刪除不偵測、標題格式不一致）；C-03 介面送不出；18 項發現；已收尾（維護 true、stage1、靜態 Hosting、排程 PAUSED） |
