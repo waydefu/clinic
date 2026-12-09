@@ -114,19 +114,11 @@ html {
   z-index: -1;
 }
 
-/* 頁尾貼底只在整頁不滿一屏時才需要：body 直排、main 吃剩餘高度。
-   以前 main 自己撐滿一屏（100dvh − 頁首），內容短時卡片與頁尾之間空出大半個螢幕（12/9 實機）。 */
-.patient-body {
-  display: flex;
-  flex-direction: column;
-  min-height: 100vh;
-  min-height: 100dvh;
-}
-
 #patient-main {
-  flex: 1 0 auto;
   margin: 0;
   max-width: none;
+  min-height: calc(100vh - var(--patient-header-height));
+  min-height: calc(100dvh - var(--patient-header-height));
   padding: 0;
 }
 

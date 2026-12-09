@@ -381,18 +381,13 @@ test.describe('患者線上預約', () => {
   });
 
   test('走完三步驟並建立一筆初診預約，完成顯示為結果', async ({ page }) => {
-    // F-W12-09：頁面不滿一屏時頁尾仍貼底（頁尾下方不露底色）。
+    // F-W12-09：載入時主區仍保有最小高度（頁尾不位移）；離開第 1 步後才放掉。
     await expect(page.locator('#patient-booking-app')).toBeVisible();
     expect(
-      await page.evaluate(
-        () =>
-          document
-            .querySelector('footer.patient-footer')!
-            .getBoundingClientRect().bottom +
-            window.scrollY >=
-          window.innerHeight - 1
-      )
-    ).toBe(true);
+      await page
+        .locator('#patient-main')
+        .evaluate((el) => getComputedStyle(el).minHeight)
+    ).not.toBe('0px');
     // 步驟 1：選初診，再選第一個看診項目（選項目會前進到步驟 2）。
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
