@@ -107,6 +107,10 @@ test.describe('F-W12-30: touch hover does not darken a non-selected slot', () =>
   test('tapped non-selected chip keeps the same border colour', async ({
     page
   }) => {
+    // Late in the Taipei evening today's remaining slots run out, so pin the
+    // wall clock (same fixture time as patient-booking.spec.ts) to keep at
+    // least two chips on the first day. Keep timers live.
+    await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
     await page.goto('/booking');
     await page.locator('[data-booking-type="initial"]').tap();
     await page.locator('#patient-services [data-service]').first().tap();
