@@ -147,6 +147,7 @@ test.describe('患者線上預約', () => {
   });
 
   // 12/9 實機：手機第二步卡片與頁尾之間不留大半個螢幕的空白；頁尾各欄橫排，不留右半邊空白。
+  // 兩支電話能否同列取決於字型寬度（CI 的 DejaVu 比手機字型寬，會換行），只驗不超出畫面。
   test('手機第二步卡片緊接頁尾，頁尾各欄內容橫排', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('[data-booking-type="initial"]').click();
@@ -162,9 +163,6 @@ test.describe('患者線上預約', () => {
         box('.booking-footer a[href="/privacy"]'),
         box('#theme-picker')
       ];
-      const [office, freephone] = [
-        ...document.querySelectorAll('.booking-footer address a')
-      ].map((el) => el.getBoundingClientRect());
       return {
         gapRem:
           (box('footer.patient-footer').top -
@@ -173,7 +171,9 @@ test.describe('患者線上預約', () => {
         brandRow:
           box('.booking-footer__brand > img').bottom >
           box('.booking-footer .patient-credentials').top,
-        phonesRow: office!.bottom > freephone!.top,
+        phonesFit: [
+          ...document.querySelectorAll('.booking-footer address a')
+        ].every((el) => el.getBoundingClientRect().right <= window.innerWidth),
         privacyRow: privacy.bottom > theme.top,
         overflow: document.documentElement.scrollWidth > window.innerWidth
       };
@@ -181,7 +181,7 @@ test.describe('患者線上預約', () => {
     expect(layout.gapRem).toBeLessThan(8);
     expect(layout).toMatchObject({
       brandRow: true,
-      phonesRow: true,
+      phonesFit: true,
       privacyRow: true,
       overflow: false
     });
