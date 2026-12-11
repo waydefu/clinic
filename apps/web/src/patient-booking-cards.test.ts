@@ -56,6 +56,18 @@ describe('managed booking card', () => {
     expect(html).not.toContain('data-managed-reschedule');
   });
 
+  it('explains when there is no other slot to move to', () => {
+    const none = { ...options, state: { slots: [] } };
+    expect(managedCardHtml(appointment, none)).toContain(
+      '目前沒有其他可改的時段。'
+    );
+    // 資料還沒載入，或不能線上管理時，不能說「沒有時段」。
+    expect(managedCardHtml(appointment, options)).not.toContain('可改的時段');
+    expect(
+      managedCardHtml(appointment, { ...none, canManage: false })
+    ).not.toContain('可改的時段');
+  });
+
   it('lists other open slots of the same kind once the data is loaded', () => {
     const slot = { kind: 'follow_up', startsAt: '2026-12-19T06:00:00Z' };
     const state = {

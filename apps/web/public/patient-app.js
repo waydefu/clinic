@@ -1365,7 +1365,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
             slotId: snapshot.slotId
           })
         );
-        await setCalendarExports(completedAppointment, context);
+        await atMost3s(setCalendarExports(completedAppointment, context));
         if (!currentPatientContext(context)) return;
         showBookingCreated(
           result.appointmentId,
@@ -1393,7 +1393,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         startsAt: appointment.startsAt,
         kindLabel: BOOKING_KIND_LABELS[appointment.bookingKind]
       };
-      await setCalendarExports(completedAppointment, context);
+      await atMost3s(setCalendarExports(completedAppointment, context));
       if (!currentPatientContext(context)) return;
       rememberPatient(appointment.patientId);
       showBookingCreated(
@@ -1528,6 +1528,10 @@ function lookupVerification() {
     )
   };
 }
+
+// 動態匯入沒有逾時：選用的模組最多等 3 秒，卡住時不擋結果畫面。
+const atMost3s = (pending) =>
+  Promise.race([pending, new Promise((resolve) => setTimeout(resolve, 3000))]);
 
 // 卡片內容在查詢或建立預約之後才用到，延後載入。
 let bookingCards;
@@ -1707,12 +1711,9 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     anchorId: 'booking-lookup-status',
     context,
     action: async () => {
-      // 與查詢同時下載卡片，通常結果一到就能畫出並移入焦點。動態匯入沒有逾時，
-      // 所以從按下算起最多等 3 秒，之後先顯示結果訊息；補畫與載不到由繪製那邊處理。
-      const cards = Promise.race([
-        loadBookingCards().catch(() => {}),
-        new Promise((resolve) => setTimeout(resolve, 3000))
-      ]);
+      // 與查詢同時下載卡片，通常結果一到就能畫出並移入焦點。3 秒沒到就先顯示
+      // 結果訊息；補畫與載不到由繪製那邊處理。
+      const cards = atMost3s(loadBookingCards().catch(() => {}));
       const result = await client.request('/patient/bookings/lookup', {
         method: 'POST',
         body: JSON.stringify(verification)
@@ -1967,7 +1968,7 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
           ? result.startsAt
           : result.appointment.startsAt;
         completedAppointment = { ...completedAppointment, startsAt };
-        await setCalendarExports(completedAppointment, context);
+        await atMost3s(setCalendarExports(completedAppointment, context));
         if (!currentPatientContext(context)) return;
         setComplete(
           'BOOKING UPDATED',
