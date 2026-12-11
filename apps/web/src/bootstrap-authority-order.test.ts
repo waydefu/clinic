@@ -45,6 +45,7 @@ function harness(hash = '') {
     documentElement: { dataset: { calendarSessionMode: 'server' } }
   });
   // 記錄每次啟動商務分頁當下的登入狀態（守門以此判斷）。
+  const message = vi.fn();
   const activations: boolean[] = [];
   const activateBusinessView = vi.fn(() => {
     activations.push(state?.session.authenticated === true);
@@ -64,11 +65,14 @@ function harness(hash = '') {
       enforceRoleDomBoundary: vi.fn(),
       render: vi.fn(),
       initWorkspaceTabs: vi.fn(),
-      message: vi.fn(),
-      elements: { 'login-account': { focus: vi.fn() } },
+      message,
+      elements: {
+        'login-view': { hidden: true },
+        'login-account': { focus: vi.fn() }
+      },
       activateBusinessView
     });
-  return { storage, boot, activations, read: () => state };
+  return { storage, boot, activations, message, read: () => state };
 }
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -119,16 +123,21 @@ describe('staff bootstrap and server revalidation', () => {
     });
   });
 
-  const verify = (h: ReturnType<typeof harness>) =>
+  const verify = (h: ReturnType<typeof harness>, ok = true) =>
     authority.verifyCalendarPilotClientSession(actorId, {
       storage: h.storage,
       fetchImpl: vi.fn(() =>
         Promise.resolve({
-          ok: true,
+          ok,
           json: () => Promise.resolve({ actorId, actorRole })
         })
       )
     });
+  // The verified principal lives at module level; sign it out between tests.
+  afterEach(async () => {
+    const h = harness();
+    await verify(h, false);
+  });
 
   it('activates the business tab again once /me arrives after /state', async () => {
     const h = harness('#business-section');
@@ -140,6 +149,15 @@ describe('staff bootstrap and server revalidation', () => {
     // 已登入後再驗證一次不重複啟動。
     await verify(h);
     expect(h.activations).toEqual([false, true]);
+  });
+
+  it('shows the loaded message once /me arrives after /state', async () => {
+    const h = harness();
+    await h.boot();
+    expect(h.message).not.toHaveBeenCalled();
+    await verify(h);
+    expect(h.message).toHaveBeenCalledTimes(1);
+    expect(h.message.mock.calls[0]?.[1]).toBe('success');
   });
 
   it('does not activate the business tab when the hash is elsewhere', async () => {

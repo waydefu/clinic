@@ -1726,7 +1726,7 @@ describe('createInternalTestBookingTransport', () => {
       expect(state.tasks.overdueArrivals).toEqual(['appointment_api_001']);
     });
 
-    it('puts only patient self-cancellations into tasks.patientCancellations (C-07)', async () => {
+    it('keeps patientCancelledAt only on patient self-cancellations (C-07)', async () => {
       const stamp = new Date().toISOString();
       const state: any = await stateWithListedNotes(
         [undefined, undefined, undefined],
@@ -1738,7 +1738,6 @@ describe('createInternalTestBookingTransport', () => {
           { status: 'cancelled', patientCancelledAt: 'not-a-time' }
         ]
       );
-      expect(state.tasks.patientCancellations).toEqual(['appointment_api_001']);
       expect(state.appointments[0].patientCancelledAt).toBe(stamp);
       expect(state.appointments[1]).not.toHaveProperty('patientCancelledAt');
     });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { patientCancelledAppointments } from '../public/modules/case-management.js';
-import { renderTasks } from '../public/modules/admin-view.js';
+import { appointmentPage, renderTasks } from '../public/modules/admin-view.js';
 
 // 2026-12-11 12:00 台北時間。
 const NOW = Date.parse('2026-12-11T04:00:00.000Z');
@@ -69,5 +69,36 @@ describe('patient cancellation task card', () => {
     expect(html).toContain('患者已自行取消');
     expect(html).toContain('task-warning');
     expect(html).toContain('<strong>2</strong>');
+  });
+});
+
+describe('overdue card target (C-07 review)', () => {
+  it("the active filter keeps today's overdue visit on page 1 behind many old rows", () => {
+    const old = Array.from({ length: 24 }, (_, n) =>
+      item(`old-${n}`, {
+        status: 'completed',
+        startsAt: new Date(NOW - (5 + (n % 5)) * 24 * HOUR).toISOString(),
+        patientCancelledAt: undefined
+      })
+    );
+    const overdue = item('late', {
+      status: 'confirmed',
+      startsAt: new Date(NOW - 11 * 60_000).toISOString(),
+      patientCancelledAt: undefined
+    });
+    const state = {
+      appointments: [...old, overdue],
+      session: {},
+      patients: [],
+      followUps: [],
+      caseAssignments: []
+    };
+    const page = (status: string) =>
+      appointmentPage(state, { status, kind: 'all', query: '' }, undefined, {
+        page: 1,
+        pageSize: 20
+      });
+    expect(page('all').allIds.indexOf('late')).toBeGreaterThanOrEqual(20);
+    expect(page('active').allIds.indexOf('late')).toBeLessThan(20);
   });
 });
