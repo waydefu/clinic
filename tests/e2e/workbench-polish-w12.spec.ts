@@ -247,6 +247,17 @@ test('患者自行取消：鈴鐺亮、首頁有待辦卡，點卡後清單篩�
     'cancelled'
   );
   await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
+  // 批次列三顆按鈕同高、上緣對齊。
+  const boxes = await page
+    .locator('.batch-actions > button')
+    .evaluateAll((nodes) =>
+      nodes.map((node) => {
+        const { top, height } = node.getBoundingClientRect();
+        return `${top}/${height}`;
+      })
+    );
+  expect(boxes).toHaveLength(3);
+  expect(new Set(boxes).size).toBe(1);
 });
 
 test('下一位：前次篩選停在「已取消」時，前往處理清單仍看得到那一筆', async ({
