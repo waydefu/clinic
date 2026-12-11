@@ -1,10 +1,11 @@
 // 只在整合驗證分支使用：拍下 W12 修復改過的畫面，供不看程式的視覺驗收。全為合成資料。
-import { expect, test, type Page } from '@playwright/test';
+import { expect, test, type Browser, type Page } from '@playwright/test';
 import { buildSync } from 'esbuild';
 import { mkdirSync } from 'node:fs';
 import { join } from 'node:path';
 import process from 'node:process';
 
+import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import {
   STORAGE_KEY,
   createBooking,
@@ -28,15 +29,32 @@ const bundle = buildSync({
   write: false
 }).outputFiles[0]!.text;
 
-test.use({ bypassCSP: true });
+// 手機寬度要連觸控一起模擬，(pointer: coarse) 的樣式才會套用。
+async function openSized(browser: Browser, size: typeof PHONE): Promise<Page> {
+  const phone = size.width < 768;
+  const context = await browser.newContext({
+    baseURL: 'http://127.0.0.1:3211',
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+    reducedMotion: 'reduce',
+    bypassCSP: true,
+    viewport: size,
+    hasTouch: phone,
+    isMobile: phone
+  });
+  return context.newPage();
+}
 test.beforeAll(() => void mkdirSync(OUT, { recursive: true }));
 
 const hours = (n: number) =>
   new Date(
     Math.ceil(Date.now() / 1_800_000) * 1_800_000 + n * 3_600_000
   ).toISOString();
-const shot = (page: Page, name: string, fullPage = false) =>
-  page.screenshot({ path: join(OUT, `${name}.png`), fullPage });
+const shot = async (page: Page, name: string, fullPage = false) => {
+  // 固定定位的元素在捲動後的整頁截圖會浮到畫面中間，先回頂端。
+  if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
+  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage });
+};
 
 async function setTheme(page: Page, theme: string) {
   await page.addInitScript(
@@ -69,6 +87,14 @@ async function stubPatient(page: Page, lookup: Record<string, unknown> | null) {
     const path = new URL(route.request().url()).pathname;
     if (path === '/v1/slots')
       return route.fulfill({ json: { slots: slots() } });
+    if (path === '/v1/schedule')
+      return route.fulfill({
+        json: {
+          publishedVersion: 1,
+          publishedAt: '2026-12-01T00:00:00.000Z',
+          schedule: initialState().schedule
+        }
+      });
     if (path === '/v1/return-lookup')
       return lookup === null
         ? route.fulfill({
@@ -114,8 +140,8 @@ for (const theme of THEMES)
     ['390', PHONE],
     ['1280', DESKTOP]
   ] as const)
-    test(`booking ${theme} ${label}`, async ({ page }) => {
-      await page.setViewportSize(size);
+    test(`booking ${theme} ${label}`, async ({ browser }) => {
+      const page = await openSized(browser, size);
       await setTheme(page, theme);
       await stubPatient(page, {
         outcome: 'schedule',
@@ -138,9 +164,9 @@ for (const theme of THEMES)
       await shot(page, `booking-step2-times-${theme}-${label}`, true);
     });
 
-test('booking 320 and other lookup results', async ({ page }) => {
+test('booking 320 and other lookup results', async ({ browser }) => {
+  const page = await openSized(browser, { width: 320, height: 640 });
   await setTheme(page, 'warm');
-  await page.setViewportSize({ width: 320, height: 640 });
   await stubPatient(page, {
     outcome: 'schedule',
     maskedName: '王○傑',
@@ -181,8 +207,8 @@ for (const theme of THEMES)
     ['390', PHONE],
     ['1280', DESKTOP]
   ] as const)
-    test(`reauth dialog ${theme} ${label}`, async ({ page }) => {
-      await page.setViewportSize(size);
+    test(`reauth dialog ${theme} ${label}`, async ({ browser }) => {
+      const page = await openSized(browser, size);
       await setTheme(page, theme);
       await page.goto('/staff');
       await page.addStyleTag({ path: 'apps/web/public/calendar-pilot.css' });
@@ -214,8 +240,8 @@ for (const theme of THEMES)
     ['390', PHONE],
     ['1280', DESKTOP]
   ] as const)
-    test(`workbench ${theme} ${label}`, async ({ page }) => {
-      await page.setViewportSize(size);
+    test(`workbench ${theme} ${label}`, async ({ browser }) => {
+      const page = await openSized(browser, size);
       await setTheme(page, theme);
       await login(page);
       await createBooking(page);
@@ -244,7 +270,7 @@ async function stubBusiness(page: Page) {
   await suppressDailyNotice(page);
   await page.addInitScript(() => {
     sessionStorage.setItem('calPilotCsrf', 'csrf_synthetic_test');
-    sessionStorage.setItem('calPilotRole', 'admin');
+    sessionStorage.setItem('calPilotRole', 'system_admin');
   });
   await page.route('**/v1/**', (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -258,7 +284,10 @@ async function stubBusiness(page: Page) {
         appId: '1:000000000:web:synthetic'
       });
     if (path.endsWith('/calendar-session/me'))
-      return json({ actorId: 'opaque_business_staff', actorRole: 'admin' });
+      return json({
+        actorId: 'opaque_business_staff',
+        actorRole: 'system_admin'
+      });
     if (path.endsWith('/monthly-usage'))
       return json({
         policyVersion: 'BD-POLICY-2026-09-29',
@@ -339,8 +368,8 @@ for (const theme of THEMES)
     ['390', PHONE],
     ['1280', DESKTOP]
   ] as const)
-    test(`business ${theme} ${label}`, async ({ page }) => {
-      await page.setViewportSize(size);
+    test(`business ${theme} ${label}`, async ({ browser }) => {
+      const page = await openSized(browser, size);
       await setTheme(page, theme);
       await stubBusiness(page);
       await page.goto('/staff#business-section');
