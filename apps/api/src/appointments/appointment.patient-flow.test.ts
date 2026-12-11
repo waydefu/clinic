@@ -430,7 +430,7 @@ describe('accountless booking and return lookup HTTP', () => {
         expect(patients.sessions.size).toBe(0);
       } else {
         expect(lookedUp.json().outcome).toBe('schedule');
-        expect(lookedUp.json().maskedName).toBe('合成患○甲');
+        expect(lookedUp.json().maskedName).toBe('合○');
         expect(lookedUp.body).not.toContain(INTAKE.name);
         expect(lookedUp.body).not.toContain(INTAKE.phone);
         expect(lookedUp.body).not.toContain('patientId');
