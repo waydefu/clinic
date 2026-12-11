@@ -57,11 +57,20 @@ describe('managed booking card', () => {
   });
 
   it('explains when there is no other slot to move to', () => {
-    const none = { ...options, state: { slots: [] } };
+    const taken = {
+      id: 'slot_taken',
+      kind: 'follow_up',
+      startsAt: '2026-12-19T06:00:00Z',
+      reservationId: 'reservation_1'
+    };
+    const none = { ...options, state: { slots: [taken] } };
     expect(managedCardHtml(appointment, none)).toContain(
       '目前沒有其他可改的時段。'
     );
-    // 資料還沒載入，或不能線上管理時，不能說「沒有時段」。
+    // 資料還沒載入、時段讀取失敗，或不能線上管理時，不能說「沒有時段」。
+    expect(
+      managedCardHtml(appointment, { ...options, state: { slots: [] } })
+    ).not.toContain('可改的時段');
     expect(managedCardHtml(appointment, options)).not.toContain('可改的時段');
     expect(
       managedCardHtml(appointment, { ...none, canManage: false })

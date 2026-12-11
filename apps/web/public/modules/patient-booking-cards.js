@@ -61,8 +61,9 @@ export function managedCardHtml(
           .join(
             ''
           )}</select></label><button class="button button-secondary" type="button" data-managed-reschedule="${id}" ${pending}>改期</button></div>`
-      : // 先說清楚，免得想改期的人先取消而失去名額。
-        eligibility.allowed && canManage && state !== undefined
+      : // 先說清楚，免得想改期的人先取消而失去名額。時段讀取失敗時清單是空的，
+        // 不能說「沒有時段」；真的額滿時清單裡仍有已占用的時段。
+        eligibility.allowed && canManage && state?.slots.length > 0
         ? `<p>目前沒有其他可改的時段。想改期請先不要取消，<a href="${escapeHtml(CLINIC.phoneHref)}">來電診所 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
         : '';
   const who = appointment.maskedName
