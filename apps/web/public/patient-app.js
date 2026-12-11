@@ -1542,16 +1542,22 @@ function renderManagedAppointments() {
     return;
   }
   if (bookingCards === undefined) {
-    // 載入後依當時的狀態重畫；查詢身分若已換人，畫的就是新的內容。
-    // 剛建立預約時對話框沒開：載不到也不能把成功訊息換成錯誤，打開時會再試。
-    loadBookingCards().then(renderManagedAppointments, () => {
-      if (elements['booking-management-dialog'].open)
+    // 只補畫同一次查詢、仍開著的對話框：期間換了查詢，或對話框沒開（含剛建立
+    // 預約時），畫面與訊息都不動；後一次查詢與重新打開時會各自再畫。
+    const context = capturePatientContext();
+    const onScreen = () =>
+      elements['booking-management-dialog'].open &&
+      currentPatientContext(context);
+    loadBookingCards().then(
+      () => onScreen() && renderManagedAppointments(),
+      () =>
+        onScreen() &&
         message(
           `無法顯示預約內容，請重新整理或來電 ${CLINIC.phoneDisplay}。`,
           'error',
           'booking-lookup-status'
-        );
-    });
+        )
+    );
     return;
   }
   // 有回診邀請時一定沒有預約卡：每次查詢都先清空兩者。
@@ -1701,8 +1707,12 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     anchorId: 'booking-lookup-status',
     context,
     action: async () => {
-      // 先備妥卡片，結果一到就能畫出並移入焦點；載不到時由繪製那邊說明。
-      await loadBookingCards().catch(() => {});
+      // 與查詢同時下載卡片，通常結果一到就能畫出並移入焦點。動態匯入沒有逾時，
+      // 所以從按下算起最多等 3 秒，之後先顯示結果訊息；補畫與載不到由繪製那邊處理。
+      const cards = Promise.race([
+        loadBookingCards().catch(() => {}),
+        new Promise((resolve) => setTimeout(resolve, 3000))
+      ]);
       const result = await client.request('/patient/bookings/lookup', {
         method: 'POST',
         body: JSON.stringify(verification)
@@ -1725,6 +1735,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
               typeof detail.startsAt !== 'string'
             )
               throw new Error(PATIENT_LOOKUP_ERROR);
+            await cards;
             return { ...detail, maskedName: result.maskedName };
           } catch (error) {
             if (
@@ -1743,6 +1754,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
           throw new Error(PATIENT_LOOKUP_ERROR);
         }
       }
+      await cards;
       return result;
     },
     onSuccess: async (result) => {

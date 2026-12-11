@@ -4460,6 +4460,80 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
   });
 
+  // 動態匯入沒有逾時：卡片檔停在半路時，查詢仍要先回報結果，卡片到了再補畫。
+  test('a stalled cards module neither holds back the result nor touches a later lookup', async ({
+    page
+  }) => {
+    await stubV1(
+      page,
+      'closed',
+      'closed',
+      {},
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_cards'
+        }
+      }
+    );
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/modules\/patient-booking-cards/, async (route) => {
+      await released;
+      await route.continue();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    const status = page.locator('#booking-lookup-status');
+    const card = page.locator('.booking-lookup-card');
+    await expect(status).toHaveText('找到您的回診資料。', { timeout: 10_000 });
+    await expect(card).toHaveCount(0);
+
+    // 後一次查詢漏填生日：前一次的卡片到了也不能畫回來。
+    await page.locator('#booking-lookup-birth-day').fill('');
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(status).toHaveText('請填寫出生的日期。');
+    const arrived = page.waitForResponse(/\/modules\/patient-booking-cards/);
+    release();
+    await (await arrived).finished();
+    await expect(status).toHaveText('請填寫出生的日期。');
+    await expect(card).toHaveCount(0);
+
+    await page.locator('#booking-lookup-birth-day').fill('15');
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(card).toBeVisible();
+  });
+
+  test('cards that arrive late are drawn under the result message', async ({
+    page
+  }) => {
+    await stubV1(
+      page,
+      'closed',
+      'closed',
+      {},
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_cards'
+        }
+      }
+    );
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/modules\/patient-booking-cards/, async (route) => {
+      await released;
+      await route.continue();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    const status = page.locator('#booking-lookup-status');
+    await expect(status).toHaveText('找到您的回診資料。', { timeout: 10_000 });
+    release();
+    await expect(page.locator('.booking-lookup-card')).toBeVisible();
+    await expect(status).toHaveText('找到您的回診資料。');
+  });
+
   // N7：成功頁列出初診或回診。
   test('the success page names the booking kind', async ({ page }) => {
     const startsAt = upcomingIso(48);

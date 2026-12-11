@@ -1283,9 +1283,10 @@ test.describe('患者線上預約', () => {
     expect(await page.evaluate(() => (window as any).__patientSaveCalls)).toBe(
       1
     );
-    // The result and confirmation dialog load their exact same-origin static
-    // assets lazily; neither carries patient fields. Keep denying every
-    // API, mutation, external origin, query string or other network request.
+    // The result, confirmation dialog, contact block and lookup cards load
+    // their exact same-origin static assets lazily; none of those requests
+    // carries patient fields. Keep denying every API, mutation, external
+    // origin, query string or other network request.
     expect(
       requests.filter(({ method, url }) => {
         const target = new URL(url);
@@ -1293,7 +1294,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^\/modules\/(?:calendar-export|confirm-dialog|patient-contact)(?:\.[a-f0-9]+)?\.js$/.test(
+          /^\/modules\/(?:calendar-export|confirm-dialog|patient-booking-cards|patient-contact)(?:\.[a-f0-9]+)?\.js$/.test(
             target.pathname
           )
         );
