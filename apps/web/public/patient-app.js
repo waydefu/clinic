@@ -29,6 +29,7 @@ import {
   groupSlotsByDate
 } from './modules/ui-format.js';
 import { apiClient } from './modules/api-client.js';
+import { isSlotLost } from './modules/api-client.js';
 import {
   isInternalTestBookingEnabled,
   resolveApiClient,
@@ -295,8 +296,8 @@ async function runUiAction({
             });
     const failure = failureMessage(outcome.error);
     const onSubmit = anchorId === 'patient-submit-status';
-    // shortcut: 前端拿不到 API 的 reason，以訊息「另選時段／改選對應」認出時段被搶。
-    const slotLost = onSubmit && /另選時段|改選對應/.test(failure);
+    // shortcut: 無 reason 時（本機 staging transport）退回以訊息「另選時段／改選對應」認出時段被搶。
+    const slotLost = onSubmit && isSlotLost(outcome.error, failure);
     // 名額被搶：重讀公開時段並清掉選取，否則已被占的時段仍可再選。其他衝突保留選取。
     if (outcome.error.code === 'CONFLICT') {
       if (slotLost) selectedSlotId = undefined;
@@ -1597,10 +1598,9 @@ const managedFailure = (verb) => (error) =>
   error.message.includes('已取消')
     ? '這筆預約已取消。'
     : error.retryable ||
-        // shortcut: 前端拿不到 API 的 reason（transport 沒帶）；以訊息比對 SLOT_TAKEN、
-        // SLOT_TOO_SOON、SLOT_KIND_MISMATCH 的「請另選時段／改選對應的時段」。
-        // 其餘 CONFLICT（例如截止後）請來電。transport 帶出 reason 後改比對 reason。
-        /另選時段|改選對應/.test(error.message) ||
+        // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
+        // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
+        isSlotLost(error, error.message) ||
         error.message.includes('1 個月')
       ? userErrorMessage(error)
       : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
