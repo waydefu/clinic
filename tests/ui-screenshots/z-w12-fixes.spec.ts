@@ -158,6 +158,10 @@ async function stubPatient(page: Page, lookup: Record<string, unknown> | null) {
 }
 
 async function lookUp(page: Page, trigger: string) {
+  // 等時段載入完，既有預約的卡片才會列出可改期的時段。
+  await expect(
+    page.locator('#patient-services [data-service]').first()
+  ).toBeEnabled();
   await page.locator(trigger).first().click();
   await page.locator('#booking-lookup-phone').fill('0912000001');
   await page.locator('#booking-lookup-birth-month').fill('01');
@@ -227,7 +231,7 @@ test('booking 320 and other lookup results', async ({ browser }) => {
   await stubPatient(page, null);
   await page.goto('/booking?internalTestBooking=1');
   await lookUp(page, '#booking-management-open');
-  await expect(page.locator('#booking-lookup-status')).toContainText('查無');
+  await expect(page.locator('#booking-lookup-status')).toContainText('找不到');
   await shot(page, 'booking-not-found-warm-390');
 });
 
@@ -300,7 +304,7 @@ async function stubBusiness(page: Page) {
   await suppressDailyNotice(page);
   await page.addInitScript(() => {
     sessionStorage.setItem('calPilotCsrf', 'csrf_synthetic_test');
-    sessionStorage.setItem('calPilotRole', 'system_admin');
+    sessionStorage.setItem('calPilotRole', 'manager');
   });
   // 與 business-tab.spec.ts 相同：只攔這三組，其餘照靜態伺服器回 404。
   await page.route('**/v1/calendar-session/client-config', (route) =>
@@ -316,7 +320,7 @@ async function stubBusiness(page: Page) {
   await page.route('**/v1/calendar-session/me', (route) =>
     route.request().headers()['x-csrf-token'] === 'csrf_synthetic_test'
       ? route.fulfill({
-          json: { actorId: 'opaque_business_staff', actorRole: 'system_admin' }
+          json: { actorId: 'opaque_business_staff', actorRole: 'manager' }
         })
       : route.fulfill({ status: 401, json: {} })
   );
