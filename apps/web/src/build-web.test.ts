@@ -78,6 +78,24 @@ describe('planHashedBuild', () => {
       expect(html).toContain('<p>內容</p>');
     });
 
+    it('拿掉行首縮排但保留換行，空白有意義的檔案整份不動', () => {
+      const build = (html: string) => {
+        const files = sampleFiles();
+        files.set('index.html', html);
+        return String(planHashedBuild(files).outputs.get('index.html'));
+      };
+      const page = (body: string) =>
+        `<head>\n  <title>x</title>\n</head>\n<body>\n    ${body}\n</body>`;
+      const built = build(page('<p>\n      甲\n      乙</p>'));
+      expect(built).toContain('<p>\n甲\n乙</p>');
+      expect(built).not.toMatch(/^[ \t]/m);
+      expect(
+        build(page('<textarea\n      rows="3"\n    >\n預設</textarea>'))
+      ).toContain('<textarea\nrows="3"\n>\n預設</textarea>');
+      expect(build(page('<pre>\n  a</pre>'))).toContain('<pre>\n  a</pre>');
+      expect(build(page('<textarea>a\n  b</textarea>'))).toContain('a\n  b');
+    });
+
     it('不動到 JSON-LD 這種內容像標記的區塊', () => {
       const files = sampleFiles();
       files.set(
