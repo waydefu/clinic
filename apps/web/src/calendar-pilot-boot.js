@@ -69,18 +69,21 @@ export function createReauthReuse(now = Date.now) {
 /**
  * 重新登入取憑證。popup() 開 Google 視窗並回傳 token；若要驗證碼會丟
  * multi-factor-auth-required，改由 mfa(error) 完成。
- * - 選到另一個帳號：不存、不回傳（Firebase 的驗證碼路徑不檢查 uid）。
+ * - actorId 是伺服器驗證過的工作階段帳號，也是唯一的比對基準。不能用 user.uid：
+ *   Firebase 的驗證碼路徑不檢查 uid，選錯一次就把 user 改成另一個帳號。
+ * - 選到另一個帳號：不存、不回傳。
  * - Google 視窗完成前就收到 reauth-cancel：直接拒絕，不開驗證碼框、不存。
  */
 export async function obtainFreshIdToken({
+  actorId,
   user,
   reuse,
   popup,
   mfa,
   events = globalThis.window
 }) {
-  const uid = user.uid;
-  const reused = reuse.get(uid);
+  if (!actorId) throw new Error('請先登入');
+  const reused = reuse.get(actorId);
   if (reused !== undefined) return reused;
   let cancelled = false;
   const onCancel = () => {
@@ -98,13 +101,13 @@ export async function obtainFreshIdToken({
       token = await mfa(error);
     }
     if (cancelled) throw cancelledError();
-    if (user.uid !== uid) {
+    if (user.uid !== actorId) {
       throw Object.assign(new Error('reauth account mismatch'), {
         userMessage:
           '選到的 Google 帳號和目前登入的不同，請再按一次並選回原本的帳號。'
       });
     }
-    reuse.save(uid, token);
+    reuse.save(actorId, token);
     return token;
   } finally {
     events.removeEventListener('beauessence:reauth-cancel', onCancel);
