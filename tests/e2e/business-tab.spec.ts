@@ -1081,6 +1081,10 @@ test.describe('商務與驗收工作區', () => {
         .click();
     };
 
+    // 寫入鎖到清單重讀完才放開，按鈕也到那時才恢復；先等它，下一次按才會被受理。
+    const settled = (name: string) =>
+      expect(page.getByRole('button', { name })).toBeEnabled();
+
     await search('測試甲');
     await page.getByRole('button', { name: '重新登入並封存' }).click();
     await expect(section).toContainText('有未來的有效預約');
@@ -1090,20 +1094,25 @@ test.describe('商務與驗收工作區', () => {
     await expect(section).toContainText('管理者可復原');
     await expect(section).toContainText('不會自動刪除');
     await expect(section).not.toContainText('可復原至');
+    await settled('重新登入並封存');
     // 封存後保留選取，直接復原。
     await page.getByRole('button', { name: '復原封存患者' }).click();
     await expect(section).toContainText('封存資料已復原');
+    await settled('復原封存患者');
 
     // 已封存的人也能用「找患者」選到，直接設保全。
     await search('測試丙');
     await page.locator('select[name="hold"]').selectOption('true');
     await page.getByRole('button', { name: '更新法律保全' }).click();
-    await expect(section).toContainText('法律保全已設定');
+    await expect(section).toContainText('法律保全已設定：測試丙');
+    await settled('更新法律保全');
     await page.getByLabel('我確認永久刪除此患者資料').check();
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
     await expect(section).toContainText('legal hold 生效中');
     await page.locator('select[name="hold"]').selectOption('false');
     await page.getByRole('button', { name: '更新法律保全' }).click();
+    await expect(section).toContainText('法律保全已解除：測試丙');
+    await settled('更新法律保全');
     await page.getByLabel('我確認永久刪除此患者資料').check();
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
     await expect(section).toContainText('永久刪除已完成');
@@ -1116,6 +1125,7 @@ test.describe('商務與驗收工作區', () => {
       'patient_test_archived_001',
       'patient_test_archived_001'
     ]);
+    await settled('重新登入並永久刪除');
     // 永久刪除成功後選取清空：再按封存不送出請求。
     const writeCount = writes.length;
     await page.getByRole('button', { name: '重新登入並封存' }).click();
@@ -1202,6 +1212,11 @@ test.describe('商務與驗收工作區', () => {
     expect(writes.map((write) => write.body.patientId)).toEqual([
       'patient_test_pending_b'
     ]);
+    // 「已完成」先出現，清單之後才重讀；重讀會清掉選取，所以等它結束再選下一位。
+    await expect(section).toContainText('2 位患者待處理');
+    await expect(
+      page.getByRole('button', { name: '重新登入並永久刪除' })
+    ).toBeEnabled();
 
     // 清單重讀後，來自清單的選取作廢：不會對重新排序後的人送出。
     await page
@@ -1240,6 +1255,40 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.getByLabel('我確認永久刪除此患者資料')).not.toBeChecked();
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
     await expect(section).toContainText('請先確認永久刪除');
+    expect(writes).toHaveLength(1);
+
+    // 等待重新登入時換人：登入完成後不可刪除原本那一位。
+    await page.evaluate(() => {
+      window.addEventListener(
+        'beauessence:reauth-result',
+        (event) => {
+          event.stopImmediatePropagation();
+          const { detail } = event as CustomEvent<unknown>;
+          window.addEventListener(
+            'test:finish-login',
+            () =>
+              window.dispatchEvent(
+                new CustomEvent('beauessence:reauth-result', { detail })
+              ),
+            { once: true }
+          );
+        },
+        { capture: true, once: true }
+      );
+    });
+    await page.getByLabel('我確認永久刪除此患者資料').check();
+    await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
+    await expect(section).toContainText('正在重新登入');
+    await page
+      .locator('article')
+      .filter({ hasText: '測試丁' })
+      .filter({ hasNot: page.locator('article') })
+      .getByRole('button', { name: '選這位' })
+      .click();
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('test:finish-login'))
+    );
+    await expect(section).toContainText('對象已變更，沒有送出');
     expect(writes).toHaveLength(1);
   });
 
@@ -1654,6 +1703,8 @@ test.describe('商務與驗收工作區', () => {
       await page.getByLabel('確認項目').selectOption(kind);
       await page.getByLabel('人工核對證據編號').fill(evidence);
       await page.getByRole('button', { name: '重新登入並記錄確認' }).click();
+      // 記錄完成並重讀後，收據列才會出現；在那之前再按會被寫入鎖擋下。
+      await expect(section).toContainText(`證據 ${evidence}`);
     }
     expect(record.controlledRetentionUntil).toBe('2026-11-30T00:00:00.000Z');
     expect(record.receipts[0]?.acknowledgedAt).toBe('2026-10-31T00:00:00.000Z');
