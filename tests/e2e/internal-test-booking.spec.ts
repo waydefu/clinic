@@ -4556,6 +4556,85 @@ test.describe('patient booking page failure and result states', () => {
     });
   });
 
+  test('an existing booking is announced while the cards are still stalled', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    const appointmentId = 'appointment_api_stalled';
+    await stubV1(
+      page,
+      'closed',
+      'closed',
+      {},
+      {
+        returnLookup: {
+          outcome: 'existing',
+          sessionId: 'return_session_cards',
+          appointmentId,
+          startsAt
+        },
+        getBooking: {
+          appointmentId,
+          status: 'confirmed',
+          startsAt,
+          bookingKind: 'follow_up',
+          slotId: 'slot_stalled'
+        }
+      }
+    );
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/modules\/patient-booking-cards/, async (route) => {
+      await released;
+      await route.continue();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    await expect(page.locator('#booking-lookup-status')).toHaveText(
+      '找到 1 筆預約。',
+      { timeout: 10_000 }
+    );
+    release();
+    await expect(page.locator('.booking-lookup-card')).toBeVisible();
+  });
+
+  test('cards that fail after the dialog was closed leave no error behind', async ({
+    page
+  }) => {
+    await stubV1(
+      page,
+      'closed',
+      'closed',
+      {},
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_cards'
+        }
+      }
+    );
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/modules\/patient-booking-cards/, async (route) => {
+      await released;
+      await route.abort();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    const status = page.locator('#booking-lookup-status');
+    await expect(status).toHaveText('找到您的回診資料。', { timeout: 10_000 });
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#booking-management-dialog')).toBeHidden();
+    const failed = page.waitForEvent('requestfailed', (request) =>
+      request.url().includes('/modules/patient-booking-cards')
+    );
+    release();
+    await failed;
+    // 讓載入失敗的 promise 先處理完，再確認沒有留下錯誤訊息。
+    await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
+    await expect(status).not.toContainText('無法顯示預約內容');
+  });
+
   test('cards that arrive after the dialog was closed are not drawn', async ({
     page
   }) => {
