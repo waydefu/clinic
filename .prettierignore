@@ -27,3 +27,7 @@ apps/web/public/vendor/
 # Prose and hand-aligned governance tables are authored by reviewers, not by a
 # formatter. Keeping them out avoids noisy diffs across ADRs and approval packets.
 *.md
+
+# 凍結的隱私告知全文（P5）：位元組本身就是證據，雜湊記在 contracts 的
+# PRIVACY_NOTICE_VERSIONS，排版器一動就對不上。
+docs/legal/privacy-notices/
