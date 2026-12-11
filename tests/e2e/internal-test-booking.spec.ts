@@ -4497,7 +4497,8 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).toHaveText('請填寫出生的日期。');
     const arrived = page.waitForResponse(/\/modules\/patient-booking-cards/);
     release();
-    await (await arrived).finished();
+    const url = (await arrived).url();
+    await page.evaluate((source) => import(source), url);
     await expect(status).toHaveText('請填寫出生的日期。');
     await expect(card).toHaveCount(0);
 
@@ -4586,7 +4587,9 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('#booking-management-dialog')).toBeHidden();
     const arrived = page.waitForResponse(/\/modules\/patient-booking-cards/);
     release();
-    await (await arrived).finished();
+    // 等模組真的執行完再看，否則卡片晚一步畫出來測試也會通過。
+    const url = (await arrived).url();
+    await page.evaluate((source) => import(source), url);
     await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
   });
 
