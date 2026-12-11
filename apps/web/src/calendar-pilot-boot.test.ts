@@ -9,6 +9,7 @@ import {
   REAUTH_REUSE_MS,
   bootCalendarPilot,
   createReauthReuse,
+  obtainFreshIdToken,
   isRecoverableLoadError,
   normalizeTotpCode,
   signInErrorMessage
@@ -362,6 +363,106 @@ describe('createReauthReuse (F-W12-32 A)', () => {
     expect(reuse.get('uid_a')).toBeUndefined();
     reuse.save('uid_a', 'token_2');
     reuse.clear();
+    expect(reuse.get('uid_a')).toBeUndefined();
+  });
+});
+
+describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
+  const MFA = Object.assign(new Error('mfa'), {
+    code: 'auth/multi-factor-auth-required'
+  });
+  const setup = () => {
+    const user = { uid: 'uid_a' };
+    const reuse = createReauthReuse();
+    const events = new EventTarget();
+    return { user, reuse, events };
+  };
+
+  it('does not store or return a token when another account was picked', async () => {
+    const { user, reuse, events } = setup();
+    await expect(
+      obtainFreshIdToken({
+        user,
+        reuse,
+        events,
+        popup: () => {
+          user.uid = 'uid_b';
+          return Promise.resolve('token_b');
+        },
+        mfa: () => Promise.resolve('unused')
+      })
+    ).rejects.toMatchObject({ userMessage: expect.stringContaining('不同') });
+    expect(reuse.get('uid_a')).toBeUndefined();
+    expect(reuse.get('uid_b')).toBeUndefined();
+  });
+
+  it('rejects the picked-wrong-account case on the MFA path too', async () => {
+    const { user, reuse, events } = setup();
+    await expect(
+      obtainFreshIdToken({
+        user,
+        reuse,
+        events,
+        popup: () => Promise.reject(MFA),
+        mfa: () => {
+          user.uid = 'uid_b';
+          return Promise.resolve('token_b');
+        }
+      })
+    ).rejects.toMatchObject({ userMessage: expect.stringContaining('不同') });
+    expect(reuse.get('uid_b')).toBeUndefined();
+  });
+
+  it('saves and returns the token for the same account', async () => {
+    const { user, reuse, events } = setup();
+    const token = await obtainFreshIdToken({
+      user,
+      reuse,
+      events,
+      popup: () => Promise.resolve('token_a'),
+      mfa: () => Promise.resolve('unused')
+    });
+    expect(token).toBe('token_a');
+    expect(reuse.get('uid_a')).toBe('token_a');
+  });
+
+  it('never opens the code dialog when cancelled before the Google window finished', async () => {
+    const { user, reuse, events } = setup();
+    const mfa = vi.fn(() => Promise.resolve('token_a'));
+    let finish!: () => void;
+    const pending = obtainFreshIdToken({
+      user,
+      reuse,
+      events,
+      popup: () =>
+        new Promise((_, reject) => {
+          finish = () => reject(MFA);
+        }),
+      mfa
+    });
+    events.dispatchEvent(new Event('beauessence:reauth-cancel'));
+    finish();
+    await expect(pending).rejects.toThrow('已取消重新登入');
+    expect(mfa).not.toHaveBeenCalled();
+    expect(reuse.get('uid_a')).toBeUndefined();
+  });
+
+  it('does not save a token that finished after a cancel', async () => {
+    const { user, reuse, events } = setup();
+    let finish!: () => void;
+    const pending = obtainFreshIdToken({
+      user,
+      reuse,
+      events,
+      popup: () =>
+        new Promise((resolve) => {
+          finish = () => resolve('token_a');
+        }),
+      mfa: () => Promise.resolve('unused')
+    });
+    events.dispatchEvent(new Event('beauessence:reauth-cancel'));
+    finish();
+    await expect(pending).rejects.toThrow('已取消重新登入');
     expect(reuse.get('uid_a')).toBeUndefined();
   });
 });

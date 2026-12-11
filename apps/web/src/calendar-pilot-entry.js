@@ -33,7 +33,8 @@ import {
   bootCalendarPilot,
   createReauthReuse,
   isRecoverableLoadError,
-  normalizeTotpCode
+  normalizeTotpCode,
+  obtainFreshIdToken
 } from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
 import { promptReauthTotp } from './reauth-totp-dialog.js';
@@ -407,34 +408,33 @@ async function freshIdToken() {
   const user = auth?.currentUser;
   if (!user) throw new Error('請先登入');
   // 同一帳號 8 分鐘內沿用上一次驗證，不再開 Google 視窗（伺服器上限 10 分鐘）。
-  const reused = reauthReuse.get(user.uid);
-  if (reused !== undefined) return reused;
-  let token;
-  try {
-    const result = await reauthenticateWithPopup(
-      user,
-      new GoogleAuthProvider()
-    );
-    token = await result.user.getIdToken(true);
-  } catch (error) {
-    if (error?.code !== 'auth/multi-factor-auth-required') throw error;
-    const resolver = getMultiFactorResolver(auth, error);
-    const hint = resolver.hints.find(
-      (item) => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
-    );
-    if (!hint) throw new Error('此帳號沒有設定動態驗證碼', { cause: error });
-    // 輸錯時沿用同一個 resolver 在框內重試，最多三次。
-    token = await promptReauthTotp({
-      verify: async (code) => {
-        const result = await resolver.resolveSignIn(
-          TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code)
-        );
-        return result.user.getIdToken(true);
-      }
-    });
-  }
-  reauthReuse.save(user.uid, token);
-  return token;
+  return obtainFreshIdToken({
+    user,
+    reuse: reauthReuse,
+    popup: async () => {
+      const result = await reauthenticateWithPopup(
+        user,
+        new GoogleAuthProvider()
+      );
+      return result.user.getIdToken(true);
+    },
+    mfa: async (error) => {
+      const resolver = getMultiFactorResolver(auth, error);
+      const hint = resolver.hints.find(
+        (item) => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
+      );
+      if (!hint) throw new Error('此帳號沒有設定動態驗證碼', { cause: error });
+      // 輸錯時沿用同一個 resolver 在框內重試，最多三次。
+      return promptReauthTotp({
+        verify: async (code) => {
+          const result = await resolver.resolveSignIn(
+            TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code)
+          );
+          return result.user.getIdToken(true);
+        }
+      });
+    }
+  });
 }
 
 async function completeGoogleSignIn() {
