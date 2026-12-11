@@ -158,6 +158,8 @@ export interface TransitionPlan {
   readonly updatedAt: string;
   readonly completedAt?: string;
   readonly nhiCardMissing?: true;
+  /** 患者本人自助取消的時間（C-07）；員工取消不帶。 */
+  readonly patientCancelledAt?: string;
   /** 需要釋出的時段；undefined 表示時段維持佔用。 */
   readonly releaseSlotId?: string;
   readonly patientBookingGuard: PlannedPatientBookingGuardMutation;
@@ -426,6 +428,11 @@ export function planTransition(
       ? { completedAt: request.requestedAt }
       : {}),
     ...(request.nhiCardMissing === true ? { nhiCardMissing: true } : {}),
+    // expectedPatientId 來自驗證結果，代表患者本人自助請求。
+    ...(request.transition === 'cancel' &&
+    request.expectedPatientId !== undefined
+      ? { patientCancelledAt: request.requestedAt }
+      : {}),
     ...(releasesSlot ? { releaseSlotId: appointment.slotId } : {}),
     patientBookingGuard:
       request.transition === 'request_cancellation' ||
