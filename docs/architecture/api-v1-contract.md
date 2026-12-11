@@ -338,7 +338,10 @@ A conflict may add an optional stable `reason` code (for example
 `PATIENT_HAS_UPCOMING_APPOINTMENT`) next to `code`; the status is unchanged.
 Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
 `PATIENT_IDENTITY_AMBIGUOUS`, `FOLLOW_UP_ALREADY_SCHEDULED`,
-`FOLLOW_UP_NOT_ENTITLED`, `FOLLOW_UP_NEEDS_PATIENT_LIST`) are sent only to a
+`FOLLOW_UP_NOT_ENTITLED`, `FOLLOW_UP_NEEDS_PATIENT_LIST`,
+`PATIENT_LEGAL_HOLD`, `PATIENT_NOT_ARCHIVED`,
+`PATIENT_RETENTION_PERIOD_ACTIVE`, `PATIENT_ALREADY_ARCHIVED`,
+`SYNTHETIC_PATIENT_ALREADY_BOOKED`) are sent only to a
 signed-in manager or front-desk caller; anonymous and patient callers keep the
 generic message and status. No message carries an id, name or phone.
 
