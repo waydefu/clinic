@@ -18,6 +18,7 @@ import {
 } from '@beauessence/domain';
 import { OpaqueIdentifierSchema } from '@beauessence/contracts';
 import type {
+  ApiErrorReason,
   PatientArchivedResponse,
   PatientIdentityCandidatesResponse,
   PatientIdentityConfirmedResponse,
@@ -311,9 +312,33 @@ function planRetention(input: {
       }
     });
   } catch (error) {
-    if (error instanceof DomainError) throw new ConflictError();
+    if (error instanceof DomainError)
+      throw new ConflictError(
+        undefined,
+        retentionRefusalReason(
+          input.operation,
+          input.patient,
+          input.command.now
+        )
+      );
     throw error;
   }
+}
+
+// Derived from stored state, never from the domain error text.
+function retentionRefusalReason(
+  operation: RetentionOperation,
+  patient: Record<string, unknown>,
+  now: string
+): ApiErrorReason | undefined {
+  if (operation === 'archive') return undefined;
+  if (!hasArchivedAt(patient)) return 'PATIENT_NOT_ARCHIVED';
+  if (operation !== 'permanent_delete') return undefined;
+  if (patient['legalHold'] === true) return 'PATIENT_LEGAL_HOLD';
+  const until = stringField(patient, 'restorableUntil');
+  return until !== undefined && Date.parse(now) < Date.parse(until)
+    ? 'PATIENT_RETENTION_PERIOD_ACTIVE'
+    : undefined;
 }
 
 function isActiveIdentity(data: Record<string, unknown> | undefined): boolean {
@@ -432,7 +457,8 @@ export class FirestoreBusinessRetentionRepository {
       if (!patientSnapshot.exists) throw new NotFoundException();
       const patient = patientSnapshot.data() ?? {};
       const wasArchived = hasArchivedAt(patient);
-      if (wasArchived && !automatic) throw new ConflictError();
+      if (wasArchived && !automatic)
+        throw new ConflictError(undefined, 'PATIENT_ALREADY_ARCHIVED');
       const appointments = await transaction.get(appointmentsQuery);
       if (
         !wasArchived &&
