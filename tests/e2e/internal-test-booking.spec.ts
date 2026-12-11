@@ -4534,6 +4534,41 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).toHaveText('找到您的回診資料。');
   });
 
+  test('cards that arrive after the dialog was closed are not drawn', async ({
+    page
+  }) => {
+    await stubV1(
+      page,
+      'closed',
+      'closed',
+      {},
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_cards'
+        }
+      }
+    );
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/modules\/patient-booking-cards/, async (route) => {
+      await released;
+      await route.continue();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    await expect(page.locator('#booking-lookup-status')).toHaveText(
+      '找到您的回診資料。',
+      { timeout: 10_000 }
+    );
+    await page.keyboard.press('Escape');
+    await expect(page.locator('#booking-management-dialog')).toBeHidden();
+    const arrived = page.waitForResponse(/\/modules\/patient-booking-cards/);
+    release();
+    await (await arrived).finished();
+    await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
+  });
+
   // N7：成功頁列出初診或回診。
   test('the success page names the booking kind', async ({ page }) => {
     const startsAt = upcomingIso(48);
