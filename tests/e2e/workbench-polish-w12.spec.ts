@@ -248,6 +248,7 @@ test('患者自行取消：鈴鐺亮、首頁有待辦卡，點卡後清單篩�
   );
   await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
   // 批次列三顆按鈕同高、上緣對齊。
+  await expect(page.locator('.batch-actions')).toBeVisible();
   const boxes = await page
     .locator('.batch-actions > button')
     .evaluateAll((nodes) =>
