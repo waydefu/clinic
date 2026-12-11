@@ -101,7 +101,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
             nextScheduledSyncAt: null,
             pendingCandidateCount: 1,
             conflictCount: 0,
-            expiresAt: '2026-12-31T04:51:37Z'
+            expiresAt: '2030-09-30T00:00:00.000Z'
           }
         });
         return;
