@@ -1,12 +1,12 @@
 const MASK = '○';
+const HAN = /\p{Script=Han}/u;
 // Latin, Cyrillic and other cased scripts write names as separate words.
 const CASED = /[\p{Lu}\p{Ll}]/u;
-// Spaces and invisible characters would otherwise be masked instead of a letter.
-const INVISIBLE = /[\s\p{Cf}]+/gu;
-// A title or note after the name shifts the masked position off the name.
-const TITLE = /(?:先生|小姐|女士|太太|媽媽|爸爸|醫師|老師)$/u;
-const NOT_A_LETTER = /[^\p{L}\p{M}]/u;
-const LONGEST_PLAIN_NAME = 4;
+const PLAIN_HAN_NAME = /^(?:\p{Script=Han}\p{M}*){2,3}$/u;
+// Four characters may be a two-character name plus a title (王傑醫生), so only a
+// known compound surname keeps the longer form.
+const COMPOUND_SURNAME_NAME =
+  /^(?:歐陽|司馬|上官|諸葛|司徒|司空|夏侯|皇甫|尉遲|公孫|慕容|令狐|宇文|長孫|東方|南宮|西門|端木|獨孤|張簡|范姜)(?:\p{Script=Han}\p{M}*){2}$/u;
 const segmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 function graphemes(text: string): string[] {
@@ -16,28 +16,24 @@ function graphemes(text: string): string[] {
 /**
  * Server-side display mask for the return lookup (PATIENT-LOOKUP-RESULT-
  * DISPLAY-2026-12-09): the full name never leaves the API on that route.
- * Cased scripts keep only each word's first letter; otherwise one grapheme is
- * hidden (the second of two, else the second from last). Anything that is not a
- * plain name of up to four characters keeps only its first character.
+ * Only a recognised plain name shows more than its first character: two or three
+ * Han characters, or a compound surname plus two, hide one character (the second
+ * of two, else the second from last). Names in a cased script keep each word's
+ * first letter. Anything else (titles, notes, mixed scripts) fails closed.
  */
 export function maskPatientName(name: string): string | undefined {
-  const trimmed = name.trim();
-  if (trimmed === '') return undefined;
-  if (CASED.test(trimmed)) {
-    return trimmed
+  const compact = name.replace(/[\s\p{Cf}]+/gu, '');
+  if (compact === '') return undefined;
+  if (!HAN.test(compact) && CASED.test(compact)) {
+    return name
+      .trim()
       .split(/\s+/u)
       .map((word) => `${graphemes(word)[0] ?? ''}${MASK}`)
       .join(' ');
   }
-  const compact = trimmed.replace(INVISIBLE, '');
-  if (compact === '') return undefined;
   const chars = graphemes(compact);
   if (chars.length === 1) return MASK;
-  if (
-    chars.length > LONGEST_PLAIN_NAME ||
-    NOT_A_LETTER.test(compact) ||
-    TITLE.test(compact)
-  )
+  if (!PLAIN_HAN_NAME.test(compact) && !COMPOUND_SURNAME_NAME.test(compact))
     return `${chars[0] ?? ''}${MASK}`;
   chars[chars.length === 2 ? 1 : chars.length - 2] = MASK;
   return chars.join('');
