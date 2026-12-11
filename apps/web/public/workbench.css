@@ -717,6 +717,15 @@ html.synthetic-workbench-ready .cp-boot-status {
 .batch-bar .result-summary {
   margin: 0;
 }
+/* 瀏覽器預設的提示字在深色主題只有 3.5:1。 */
+::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+/* .text-button 自帶下邊距，會把同排的按鈕撐高。 */
+.batch-actions .text-button {
+  margin-bottom: 0;
+}
 .batch-actions {
   display: flex;
   flex-wrap: wrap;
@@ -1187,7 +1196,7 @@ details[open] > summary .workflow-summary-chevron {
      四成畫面（workbench-A9）。 */
   .batch-actions {
     display: grid;
-    gap: var(--space-3xs);
+    gap: var(--space-2xs) var(--space-3xs);
     grid-column: 1 / -1;
     grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr));
     margin-left: 0;
@@ -2801,8 +2810,12 @@ select {
   justify-content: space-between;
   margin-bottom: var(--space-xs);
 }
-/* 關閉鈕的可點區 44px（workbench-A14：原本 28×26）。 */
+/* 關閉鈕的可點區 44px（workbench-A14：原本 28×26）；外觀同次要按鈕。 */
 #notification-close {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--forest-dark);
   min-height: var(--control-height-md);
   min-width: var(--control-height-md);
 }
