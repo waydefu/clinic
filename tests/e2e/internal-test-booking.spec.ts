@@ -4023,7 +4023,7 @@ test.describe('patient booking page failure and result states', () => {
     await verifyReturnPatient(page);
     const status = page.locator('#booking-lookup-status');
     await expect(status).toContainText('服務暫時無法使用', { timeout: 20_000 });
-    await expect(status).not.toContainText('查無符合');
+    await expect(status).not.toContainText('找不到符合');
   });
 
   // F-1201-11 / F-W12-15：確認後帶入的電話與生日只在回診流程內有效；身分過期就清掉。
@@ -4088,7 +4088,7 @@ test.describe('patient booking page failure and result states', () => {
     await page.locator('#booking-lookup-birth-day').fill('20');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     await expect(page.locator('#booking-lookup-status')).toContainText(
-      '查無符合的可管理預約'
+      '找不到符合的預約'
     );
     await page.locator('#booking-management-close').click();
     await expect(page.locator('#patient-phone')).toHaveValue('');
@@ -4283,7 +4283,7 @@ test.describe('patient booking page failure and result states', () => {
     await verifyReturnPatient(page);
     const status = page.locator('#booking-lookup-status');
     await expect(status).toContainText('目前無法連線');
-    await expect(status).not.toContainText('查無符合');
+    await expect(status).not.toContainText('找不到符合');
     await expect(status.locator('.inline-retry')).toBeVisible();
   });
 
@@ -4551,9 +4551,12 @@ test.describe('patient booking page failure and result states', () => {
     await page.route(/\/modules\/patient-booking-cards/, () => {});
     await page.goto('/booking?internalTestBooking=1');
     await verifyReturnPatient(page);
-    await expect(page.locator('#booking-lookup-status')).toContainText('查無', {
-      timeout: 2_500
-    });
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '找不到',
+      {
+        timeout: 2_500
+      }
+    );
   });
 
   test('an existing booking is announced while the cards are still stalled', async ({
@@ -4630,9 +4633,9 @@ test.describe('patient booking page failure and result states', () => {
     );
     release();
     await failed;
-    // 讓載入失敗的 promise 先處理完，再確認沒有留下錯誤訊息。
+    // 讓載入失敗的 promise 先處理完，再確認訊息沒有被換成錯誤。
     await page.evaluate(() => new Promise((done) => setTimeout(done, 100)));
-    await expect(status).not.toContainText('無法顯示預約內容');
+    await expect(status).toHaveText('找到您的回診資料。');
   });
 
   test('cards that arrive after the dialog was closed are not drawn', async ({

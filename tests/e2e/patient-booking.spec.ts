@@ -1494,7 +1494,7 @@ test.describe('患者線上預約', () => {
     await page.locator('#booking-lookup-birth-day').fill('17');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     await expect(page.locator('#booking-lookup-status')).toHaveText(
-      '查無符合的可管理預約。'
+      '找不到符合的預約。請確認電話與生日，或直接來電診所。'
     );
     await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
     expect(
