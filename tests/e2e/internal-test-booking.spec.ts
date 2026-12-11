@@ -4534,6 +4534,25 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).toHaveText('找到您的回診資料。');
   });
 
+  test('a failed lookup reports at once while the cards are still stalled', async ({
+    page
+  }) => {
+    await stubV1(page, 'closed');
+    await page.route('**/v1/return-lookup', (route) =>
+      route.fulfill({
+        status: 404,
+        json: { error: { code: 'NOT_FOUND', message: '找不到指定的資料。' } }
+      })
+    );
+    // 卡片檔永遠不回：失敗訊息不能等那 3 秒。
+    await page.route(/\/modules\/patient-booking-cards/, () => {});
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    await expect(page.locator('#booking-lookup-status')).toContainText('查無', {
+      timeout: 2_500
+    });
+  });
+
   test('cards that arrive after the dialog was closed are not drawn', async ({
     page
   }) => {
