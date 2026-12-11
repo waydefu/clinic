@@ -1,6 +1,5 @@
 import { taipeiTodayDate } from './taipei-time.js';
 import { formatDateTime } from './ui-format.js';
-import { userErrorMessage } from './api-client.js';
 
 const REAUTH_TIMEOUT_MS = 120_000;
 const RETENTION_REASONS = Object.freeze([
@@ -351,6 +350,22 @@ function dateLabel(value) {
   return Number.isNaN(parsed) ? '日期無法判讀' : formatDateTime(parsed);
 }
 
+// 封存時間到秒：清單改為「第 N 位」後，這是辨識同一分鐘封存兩人的唯一線索。
+function dateLabelSeconds(value) {
+  const parsed = Date.parse(value);
+  return Number.isNaN(parsed)
+    ? '日期無法判讀'
+    : new Intl.DateTimeFormat('zh-TW', {
+        dateStyle: 'medium',
+        timeStyle: 'medium',
+        hour12: false,
+        timeZone: 'Asia/Taipei'
+      }).format(new Date(parsed));
+}
+
+// 與伺服器列表的上限一致；達到時畫面註明只顯示最近這幾筆。
+const TERMINATION_LIST_LIMIT = 20;
+
 function monthStatus(data) {
   const lines = [
     ['月份', data.month],
@@ -390,9 +405,14 @@ function milestoneText(value) {
   return date ? `${status} · ${date}` : status;
 }
 
-// 斷線等瀏覽器原文（Failed to fetch）換成白話中文，與其他分頁共用同一份對照。
+// 伺服器的安全訊息（含中文）原樣顯示；瀏覽器英文原文（Failed to fetch）換成
+// 一句白話中文。不 import api-client.js：它會把整串依賴拉進延後載入的商務分頁。
 function reportError(error) {
-  return userErrorMessage(error);
+  const message = typeof error?.message === 'string' ? error.message : '';
+  if (/[一-鿿]/.test(message)) return message;
+  return error?.name === 'TypeError' || error?.name === 'TimeoutError'
+    ? '連線失敗，請稍後再試。'
+    : '操作未完成，請稍後再試。';
 }
 
 /**
@@ -1012,14 +1032,20 @@ export function initializeBusinessView({
 
   // 目前選取的患者（找患者或清單選取）；沒有手動輸入代碼的欄位。
   let selected;
+  // 選取來自「待永久刪除清單」時為 true：清單重讀後順位會變，這種選取一律作廢。
+  let selectedFromList = false;
+  let confirmation;
   const targets = [];
   const targetLine = () => {
     const line = element('p', 'result-summary', NO_PATIENT);
     targets.push(line);
     return line;
   };
-  const selectPatient = (patient, label = patient?.label) => {
+  const selectPatient = (patient, label = patient?.label, fromList = false) => {
     selected = patient && { patientId: patient.patientId };
+    selectedFromList = Boolean(patient) && fromList;
+    // 永久刪除的確認只對一個人有效：換人或清空就取消勾選。
+    if (confirmation) confirmation.checked = false;
     for (const line of targets)
       line.textContent = patient ? `已選：${label}` : NO_PATIENT;
   };
@@ -1151,7 +1177,7 @@ export function initializeBusinessView({
   deleteForm.className = 'filter-bar';
   const deleteReason = reasonSelect('reasonCode');
   const confirmationLabel = element('label');
-  const confirmation = input('checkbox', 'confirmed');
+  confirmation = input('checkbox', 'confirmed');
   confirmation.required = false;
   confirmationLabel.append(
     confirmation,
@@ -1249,7 +1275,8 @@ export function initializeBusinessView({
       const data = await api(
         `/v1/business-delivery/retention/identity-candidates?patientId=${encodeURIComponent(patientId)}`
       );
-      if (disposed) return;
+      // 連按兩筆新紀錄時，較慢的舊回應不可混進目前的候選。
+      if (disposed || provisional?.patientId !== patientId) return;
       identityOutput.append(
         element(
           'p',
@@ -1332,10 +1359,14 @@ export function initializeBusinessView({
     refreshPending.disabled = true;
     pendingMore.disabled = true;
     pendingSummary.textContent = '正在載入清單…';
+    // 重讀第一頁時，來自清單的舊選取立刻作廢（順位會變，不重新對號）。
+    if (cursor === undefined && selectedFromList) selectPatient(undefined);
     try {
       const { patients, next } = await requestPendingDeletionPage(api, cursor);
       if (disposed) return;
       if (cursor === undefined) {
+        // 讀取期間若又從舊清單選了人，也一併作廢。
+        if (selectedFromList) selectPatient(undefined);
         pendingList.replaceChildren();
         pendingShown = 0;
       }
@@ -1353,7 +1384,7 @@ export function initializeBusinessView({
           patientCard(
             patient,
             [
-              `封存時間：${dateLabel(patient.archivedAt)}`,
+              `封存時間：${dateLabelSeconds(patient.archivedAt)}`,
               `可送人工刪除審理日：${dateLabel(patient.restorableUntil)}`,
               holdLabel(patient)
             ],
@@ -1361,7 +1392,8 @@ export function initializeBusinessView({
             () =>
               selectPatient(
                 patient,
-                `待永久刪除清單第 ${position} 位（封存時間 ${dateLabel(patient.archivedAt)}）`
+                `待永久刪除清單第 ${position} 位（封存時間 ${dateLabelSeconds(patient.archivedAt)}）`,
+                true
               ),
             `封存患者 第 ${position} 位`
           )
@@ -1371,6 +1403,7 @@ export function initializeBusinessView({
       // A failed first load clears the list; a failed 載入更多 keeps what is
       // shown and leaves the button to try the same page again.
       if (cursor === undefined) {
+        if (selectedFromList) selectPatient(undefined);
         pendingList.replaceChildren();
         pendingMore.hidden = true;
       }
@@ -1433,11 +1466,19 @@ export function initializeBusinessView({
       const item = element('p', 'section-description');
       const details = [
         label,
-        `操作者 ${receipt.actorRef ?? '未提供'}`,
         `時間 ${receipt.acknowledgedAt ? dateLabel(receipt.acknowledgedAt) : '未提供'}`
       ];
       if (receipt.evidenceRef) details.push(`證據 ${receipt.evidenceRef}`);
-      if (receipt.exportId) details.push(`匯出 ${receipt.exportId}`);
+      if (receipt.exportId) {
+        const covered =
+          receipt.from && receipt.to ? `${receipt.from} 至 ${receipt.to}` : '';
+        const rows =
+          typeof receipt.rowCount === 'number' ? `${receipt.rowCount} 筆` : '';
+        details.push(
+          ['匯出', covered, rows].filter(Boolean).join(' ') ||
+            '匯出（期間未記錄）'
+        );
+      }
       if (receipt.sha256) details.push(`檔案驗證碼 ${receipt.sha256}`);
       item.textContent = details.join(' · ');
       receipts.append(item);
@@ -1449,18 +1490,26 @@ export function initializeBusinessView({
     closeSubmit.disabled = false;
   };
 
+  let terminationLoadSeq = 0;
   async function loadTermination(id, { preserveStatus = false } = {}) {
     const previousStatus = status.textContent;
+    const seq = ++terminationLoadSeq;
+    // 換成另一案時，舊案立刻作廢：載入中或失敗時不能再對舊案送出。
+    if (terminationCase?.terminationId !== id) {
+      terminationCase = undefined;
+      closeSubmit.disabled = true;
+    }
     terminationOutput.textContent = '正在載入合作個案…';
     try {
       const record = await api(
         `/v1/business-delivery/terminations/${encodeURIComponent(id)}`
       );
-      if (disposed) return undefined;
+      if (disposed || seq !== terminationLoadSeq) return undefined;
       renderTerminationCase(record);
       if (preserveStatus) status.textContent = previousStatus;
       return record;
     } catch (error) {
+      if (seq !== terminationLoadSeq) return undefined;
       terminationOutput.textContent = reportError(error);
       if (!preserveStatus) setStatus(reportError(error), 'error');
       return undefined;
@@ -1474,7 +1523,11 @@ export function initializeBusinessView({
       const { terminations } = await api('/v1/business-delivery/terminations');
       if (disposed) return;
       terminationListSummary.textContent =
-        terminations.length === 0 ? '目前沒有合作終止個案。' : '';
+        terminations.length === 0
+          ? '目前沒有合作終止個案。'
+          : terminations.length >= TERMINATION_LIST_LIMIT
+            ? `只顯示最近 ${TERMINATION_LIST_LIMIT} 筆。`
+            : '';
       terminationList.replaceChildren(
         ...terminations.map((record) => {
           const card = element('article', 'event-panel');
@@ -1559,6 +1612,11 @@ export function initializeBusinessView({
       return;
     }
     const kind = receiptKind.value;
+    if (kind === 'data_return' && recentExports.value === '') {
+      setStatus('請先選一筆已簽收的匯出。', 'error');
+      recentExports.focus();
+      return;
+    }
     const payload =
       kind === 'data_return'
         ? { receiptKind: kind, exportId: recentExports.value }
@@ -1575,7 +1633,7 @@ export function initializeBusinessView({
             response.receipt ??
             response.receipts?.find((item) => item.receiptKind === kind) ??
             response;
-          return `${TERMINATION_RECEIPT_LABELS[kind]}已記錄；操作者 ${receipt.actorRef ?? '未提供'}，時間 ${receipt.acknowledgedAt ? dateLabel(receipt.acknowledgedAt) : '未提供'}。`;
+          return `${TERMINATION_RECEIPT_LABELS[kind]}已記錄；時間 ${receipt.acknowledgedAt ? dateLabel(receipt.acknowledgedAt) : '未提供'}。`;
         }
       }
     );
