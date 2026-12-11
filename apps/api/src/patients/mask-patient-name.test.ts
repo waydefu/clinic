@@ -36,6 +36,7 @@ describe('maskPatientName', () => {
     ['さ く ら Amy', 'さ○'],
     ['김 수 Kim', '김○'],
     ['ㄨ ㄤ Amy', 'ㄨ○'],
+    ['\u2f8e \u2f29 \u2f5f Amy', '\u2f8e○'],
     ['Nguyễn Văn A', 'N○ V○ A○'],
     ['Иван Петров', 'И○ П○']
   ])('hides a letter, not a space or a note: %j as %s', (name, masked) => {

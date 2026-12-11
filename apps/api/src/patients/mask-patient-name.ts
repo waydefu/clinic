@@ -1,6 +1,6 @@
 const MASK = '○';
 // Han, kana, Hangul, Bopomofo and other scripts without letter case.
-const UNCASED = /\p{Lo}/u;
+const UNCASED = /[\p{Lo}\p{Script=Han}]/u;
 // Latin, Cyrillic and other cased scripts write names as separate words.
 const CASED = /[\p{Lu}\p{Ll}]/u;
 const PLAIN_HAN_NAME = /^(?:\p{Script=Han}\p{M}*){2,3}$/u;
