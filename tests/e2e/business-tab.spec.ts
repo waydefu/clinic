@@ -1256,6 +1256,11 @@ test.describe('商務與驗收工作區', () => {
       .getByRole('button', { name: '選這位' })
       .click();
     await expect(page.getByLabel('我確認永久刪除此患者資料')).not.toBeChecked();
+    // 勾選框和文字同一行：標籤只有一行高，不會看成兩個不相干的東西。
+    const confirmRow = await page
+      .locator('label', { hasText: '我確認永久刪除此患者資料' })
+      .boundingBox();
+    expect(confirmRow?.height).toBeLessThan(50);
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
     await expect(section).toContainText('請先確認永久刪除');
     expect(writes).toHaveLength(1);
@@ -1683,6 +1688,12 @@ test.describe('商務與驗收工作區', () => {
     expect(record.state).not.toBe('manual_close_review');
 
     serverNow = record.noticeDueAt;
+    // 兩個送出表單都寫明是哪一案。
+    await expect(
+      page
+        .locator('#business-section')
+        .getByText('對象：通知日 2026-10-01 的個案')
+    ).toHaveCount(2);
     await page.getByLabel('確認項目').selectOption('data_return');
     await page
       .getByLabel('已簽收的匯出（從最近的匯出選）')
