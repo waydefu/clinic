@@ -134,7 +134,10 @@ function harness(
               ? {}
               : { appointmentId: stored.appointmentId })
           },
-          projection: null
+          projection: null,
+          ...(decision.refusalReason === undefined
+            ? {}
+            : { refusalReason: decision.refusalReason })
         };
         idempotency.set(key, { fingerprint, response });
         return response;
@@ -885,5 +888,69 @@ describe('ClinicCalendarReviewApplicationService resolve (api-calendar-1)', () =
       service.tryResolve(resolve('system'))
     ).resolves.toBeUndefined();
     expect(committed).not.toHaveBeenCalled();
+  });
+});
+
+describe('ClinicCalendarReviewApplicationService refusalReason (F-W12-35-b)', () => {
+  const approve = (idempotencyKey: string) => ({
+    candidateId: 'candidate_001',
+    action: 'accept' as const,
+    command: { idempotencyKey, expectedVersion: 1 },
+    authentication: { actorId: 'manager_001', actorRole: 'manager' as const }
+  });
+
+  it('says wrong_minute when the Google start is off the booking-kind grid', async () => {
+    const { service } = harness({
+      candidate: { ...pending, startsAt: '2030-01-02T06:30:00.000Z' }
+    });
+    const result = await service.tryReview(approve('calendar_candidate_0200'));
+    expect(result?.candidate.status).toBe('conflict');
+    expect(result?.refusalReason).toBe('wrong_minute');
+  });
+
+  it('says slot_closed when the minute is fine but no open slot exists', async () => {
+    const { service, findSlot } = harness();
+    findSlot.mockResolvedValue(undefined);
+    const result = await service.tryReview(approve('calendar_candidate_0201'));
+    expect(result?.candidate.status).toBe('conflict');
+    expect(result?.refusalReason).toBe('slot_closed');
+  });
+
+  it('says slot_occupied when another booking holds the slot', async () => {
+    const { service, findSlot } = harness();
+    findSlot.mockResolvedValue({
+      id: 'slot_follow_up_0645',
+      kind: 'follow_up',
+      startsAt: '2030-01-02T06:45:00.000Z',
+      reservationId: 'appointment_other'
+    });
+    const result = await service.tryReview(approve('calendar_candidate_0202'));
+    expect(result?.candidate.status).toBe('conflict');
+    expect(result?.refusalReason).toBe('slot_occupied');
+  });
+
+  it('says appointment_changed when the appointment moved after detection', async () => {
+    const { service } = harness({
+      live: {
+        ...live,
+        startsAt: '2030-01-02T06:45:00.000Z',
+        slotId: 'slot_follow_up_0645'
+      }
+    });
+    const result = await service.tryReview(approve('calendar_candidate_0203'));
+    expect(result?.candidate.status).toBe('superseded');
+    expect(result?.refusalReason).toBe('appointment_changed');
+  });
+
+  it('gives no reason for a successful approval, and replays the same reason', async () => {
+    const ok = harness();
+    const accepted = await ok.service.tryReview(approve('calendar_candidate_0204'));
+    expect(accepted?.refusalReason).toBeUndefined();
+    const { service } = harness({
+      candidate: { ...pending, startsAt: '2030-01-02T06:30:00.000Z' }
+    });
+    const first = await service.tryReview(approve('calendar_candidate_0205'));
+    const again = await service.tryReview(approve('calendar_candidate_0205'));
+    expect(again?.refusalReason).toBe(first?.refusalReason);
   });
 });
