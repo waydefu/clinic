@@ -652,6 +652,7 @@ export function planHashedBuild(
    * 行首縮排自 2026-12-11 起也拿掉（工作臺 gzip 少約 1.1 KiB）：換行保留，所以
    * `diff -w` 仍能逐行對上原始碼；HTML 會把換行加縮排收成同一個空白，畫面不變。
    * 檔案含 `<pre>`，或 `<textarea>` 的內容有縮排時，空白是內容，整份不動。
+   * 屬性值內換行後的縮排也會去掉，需要保留時不要在屬性值裡換行。
    */
   const htmlCommentPattern = new RegExp('<!--[\\s\\S]*?-->', 'g');
   const significantWhitespace = /<pre[\s>]|<textarea[^>]*>[^<]*\n[ \t]+[^\s<]/i;

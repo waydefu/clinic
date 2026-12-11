@@ -443,7 +443,7 @@ export function renderNextUp(state, now = Date.now()) {
     record?.phone === undefined
       ? ''
       : `<span class="code">${escapeHtml(record.phone)}</span>`;
-  return `<p class="eyebrow">下一位</p><p class="next-up-time"><strong>${escapeHtml(formatTime(next.startsAt))}</strong><span>${escapeHtml(formatFullDate(next.startsAt))}</span></p><p class="next-up-patient"><strong>${escapeHtml(patientLabel(state, next.patientId))}</strong><span>${escapeHtml(BOOKING_KIND_LABELS[next.bookingKind] ?? '')}${next.itemLabel ? ` · ${escapeHtml(next.itemLabel)}` : ''}</span>${phone}</p><a class="summary-action" href="#appointments-section"><span class="summary-action-icon" aria-hidden="true">${icon('arrowRight')}</span>前往處理清單</a>`;
+  return `<p class="eyebrow">下一位</p><p class="next-up-time"><strong>${escapeHtml(formatTime(next.startsAt))}</strong><span>${escapeHtml(formatFullDate(next.startsAt))}</span></p><p class="next-up-patient"><strong>${escapeHtml(patientLabel(state, next.patientId))}</strong><span>${escapeHtml(BOOKING_KIND_LABELS[next.bookingKind] ?? '')}${next.itemLabel ? ` · ${escapeHtml(next.itemLabel)}` : ''}</span>${phone}</p><a class="summary-action" href="#appointments-section" data-next-id="${escapeHtml(next.id)}"><span class="summary-action-icon" aria-hidden="true">${icon('arrowRight')}</span>前往處理清單</a>`;
 }
 
 /**

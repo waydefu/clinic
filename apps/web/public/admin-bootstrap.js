@@ -1395,6 +1395,11 @@ elements['task-list'].addEventListener('click', (event) => {
 document
   .querySelector('[data-status-shortcut]')
   .addEventListener('click', () => showAppointmentsWithStatus('today'));
+// 下一位可能不在今天，清單要看得到他；點過別的待辦卡後篩選不會自己還原。
+elements['next-up'].addEventListener('click', (event) => {
+  const link = event.target.closest?.('[data-next-id]');
+  if (link) showAppointmentsWithStatus('active', link.dataset.nextId);
+});
 
 function isEditableShortcutTarget(target) {
   return (
