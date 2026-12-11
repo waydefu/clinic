@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createBusinessViewAccessInvalidationCleanup,
   createBusinessWriteRunner,
+  createLatestGuard,
   clearBusinessWriteIdempotencyKey,
   clearBusinessWriteIdempotencyKeys,
   getBusinessWriteIdempotencyKey,
@@ -497,6 +498,129 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
     );
     expect(setStatus).toHaveBeenLastCalledWith('');
     expect(control.disabled).toBe(false);
+  });
+});
+
+describe('createBusinessWriteRunner target check after re-authentication', () => {
+  const CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
+  const PATH = '/v1/business-delivery/retention/permanent-delete';
+
+  function mount() {
+    const screen = { patientId: 'patient_a', confirmed: true };
+    const tokens: Array<(token: string) => void> = [];
+    const writeLock = { controller: undefined };
+    const setStatus = vi.fn();
+    const api = vi
+      .fn<
+        (
+          path: string,
+          options: { body: { idempotencyKey: string; patientId: string } }
+        ) => Promise<unknown>
+      >()
+      .mockResolvedValue({ ok: true });
+    const run = createBusinessWriteRunner({
+      writeLock,
+      isViewActive: () => true,
+      nextKey: (action: string, payload: unknown) =>
+        getBusinessWriteIdempotencyKey(action, payload, 'csrf_test'),
+      clearKey: (action: string, payload: unknown) =>
+        clearBusinessWriteIdempotencyKey(action, payload, 'csrf_test'),
+      setStatus,
+      api,
+      target: {} as never,
+      loadPendingDeletion: vi.fn(),
+      requestToken: () => new Promise<string>((resolve) => tokens.push(resolve))
+    });
+    const control = { disabled: false };
+    const press = () => {
+      const { patientId } = screen;
+      return run(
+        control,
+        'retention-permanent-delete',
+        PATH,
+        { patientId },
+        {
+          reauthenticate: true,
+          stillValid: () => screen.patientId === patientId && screen.confirmed,
+          responseLabel: () => `已刪除：${patientId}`
+        }
+      );
+    };
+    const login = () => tokens.shift()?.('token');
+    return { screen, api, setStatus, control, writeLock, press, login };
+  }
+
+  afterEach(() => clearBusinessWriteIdempotencyKeys());
+
+  it.each([
+    ['another patient is picked', { patientId: 'patient_b' }],
+    ['the selection is cleared', { patientId: '' }],
+    ['the confirmation is unticked', { confirmed: false }]
+  ])('sends nothing when %s while signing in', async (_name, change) => {
+    const view = mount();
+    const pending = view.press();
+    Object.assign(view.screen, change);
+    view.login();
+    expect(await pending).toBe(false);
+    expect(view.api).not.toHaveBeenCalled();
+    expect(view.setStatus).toHaveBeenLastCalledWith(CHANGED, 'error');
+    expect(view.control.disabled).toBe(false);
+    expect(view.writeLock.controller).toBeUndefined();
+  });
+
+  it('sends the pressed target once when the screen is unchanged', async () => {
+    const view = mount();
+    const pending = view.press();
+    view.login();
+    expect(await pending).toEqual({ ok: true });
+    expect(view.api).toHaveBeenCalledTimes(1);
+    expect(view.api.mock.calls[0]?.[1].body.patientId).toBe('patient_a');
+    expect(view.setStatus).toHaveBeenLastCalledWith(
+      '已刪除：patient_a',
+      'success'
+    );
+  });
+
+  it('never carries an unsent key over to another patient, and keeps a lost attempt retryable', async () => {
+    const view = mount();
+    const attempt = async (during?: () => void) => {
+      const pending = view.press();
+      during?.();
+      view.login();
+      await pending;
+    };
+    const sent = () =>
+      view.api.mock.calls.map(([, { body }]) => [
+        body.patientId,
+        body.idempotencyKey
+      ]);
+    // A was sent but the response was lost; its retry is then blocked.
+    view.api.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await attempt();
+    await attempt(() => (view.screen.patientId = 'patient_b'));
+    expect(view.api).toHaveBeenCalledTimes(1);
+
+    await attempt();
+    view.screen.patientId = 'patient_a';
+    await attempt();
+
+    const [lostA, b, retryA] = sent();
+    expect(b?.[0]).toBe('patient_b');
+    expect(b?.[1]).not.toBe(lostA?.[1]);
+    expect(retryA).toEqual(lostA);
+  });
+});
+
+describe('createLatestGuard', () => {
+  it('accepts only the most recent overlapping read', () => {
+    const reads = createLatestGuard();
+    const first = reads();
+    expect(first()).toBe(true);
+    const second = reads();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+    expect(createLatestGuard()()()).toBe(true);
+    expect(second()).toBe(true);
   });
 });
 

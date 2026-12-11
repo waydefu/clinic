@@ -39,6 +39,7 @@ const MILESTONE_STATUS_LABELS = Object.freeze({
   reached: '已達成'
 });
 const NO_PATIENT = '尚未選擇患者，請先用上面的「找患者」。';
+const TARGET_CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
 const REAUTH_PENDING =
   '正在重新登入…會另外打開 Google 視窗。完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。';
 const TERMINATION_STATE_LABELS = Object.freeze({
@@ -352,15 +353,20 @@ function dateLabel(value) {
 
 // 封存時間到秒：清單改為「第 N 位」後，這是辨識同一分鐘封存兩人的唯一線索。
 function dateLabelSeconds(value) {
+  // 台北與 UTC 只差整數小時，秒數相同，不必另立一個格式化。
   const parsed = Date.parse(value);
   return Number.isNaN(parsed)
-    ? '日期無法判讀'
-    : new Intl.DateTimeFormat('zh-TW', {
-        dateStyle: 'medium',
-        timeStyle: 'medium',
-        hour12: false,
-        timeZone: 'Asia/Taipei'
-      }).format(new Date(parsed));
+    ? dateLabel(value)
+    : `${dateLabel(value)}:${new Date(parsed).toISOString().slice(17, 19)}`;
+}
+
+/** 同一份資料重疊讀取時只認最後一次：讀取前呼叫，回傳「這次仍是最新的嗎」。 */
+export function createLatestGuard() {
+  let latest = 0;
+  return () => {
+    const turn = ++latest;
+    return () => turn === latest;
+  };
 }
 
 // 與伺服器列表的上限一致；達到時畫面註明只顯示最近這幾筆。
@@ -418,6 +424,10 @@ function reportError(error) {
 /**
  * 商務寫入流程。writeLock 由整個分頁共用，同一時間只會有一筆寫入；失敗時保留
  * 冪等鍵並放開按鈕，重試沿用同一份 payload 與鍵，但每次都重新要求新的再驗證 token。
+ *
+ * 等待重新登入時畫面仍可操作。stillValid 在拿到驗證後、呼叫 API 前檢查畫面上的
+ * 對象仍是按下時那一個；不是就不送出。這時鍵也保留：鍵綁定含對象的 payload，別人
+ * 用不到；若同一對象先前有一次送出沒收到回應，清掉反而會讓重試變成第二次操作。
  */
 export function createBusinessWriteRunner({
   writeLock,
@@ -439,6 +449,7 @@ export function createBusinessWriteRunner({
     {
       reauthenticate = false,
       refresh = false,
+      stillValid = () => true,
       responseLabel = () => '操作已完成。'
     } = {}
   ) => {
@@ -459,6 +470,11 @@ export function createBusinessWriteRunner({
         ? await requestToken({ target, signal: controller.signal })
         : undefined;
       if (!isViewActive() || controller.signal.aborted) return false;
+      if (!stillValid()) {
+        setStatus(TARGET_CHANGED, 'error');
+        settled = true;
+        return false;
+      }
       const result = await api(path, {
         method: 'POST',
         body,
@@ -1042,12 +1058,34 @@ export function initializeBusinessView({
     return line;
   };
   const selectPatient = (patient, label = patient?.label, fromList = false) => {
-    selected = patient && { patientId: patient.patientId };
+    selected = patient && { patientId: patient.patientId, label };
     selectedFromList = Boolean(patient) && fromList;
     // 永久刪除的確認只對一個人有效：換人或清空就取消勾選。
     if (confirmation) confirmation.checked = false;
     for (const line of targets)
       line.textContent = patient ? `已選：${label}` : NO_PATIENT;
+  };
+  // 四種患者寫入的唯一入口：對象在按下時固定，送出前再核對，成功訊息寫明是誰。
+  const writePatient = (
+    control,
+    action,
+    fields,
+    responseLabel,
+    { reauthenticate = false, stillConfirmed = () => true } = {}
+  ) => {
+    const { patientId = '', label } = selected ?? {};
+    return runWrite(
+      control,
+      `retention-${action}`,
+      `/v1/business-delivery/retention/${action}`,
+      { patientId, ...fields },
+      {
+        reauthenticate,
+        refresh: true,
+        stillValid: () => selected?.patientId === patientId && stillConfirmed(),
+        responseLabel: (result) => responseLabel(result, label)
+      }
+    );
   };
   const searchForm = document.createElement('form');
   searchForm.className = 'filter-bar';
@@ -1101,17 +1139,13 @@ export function initializeBusinessView({
   archiveForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     // 封存成功後保留選取，方便立刻復原。
-    await runWrite(
+    await writePatient(
       archiveSubmit,
-      'retention-archive',
-      '/v1/business-delivery/retention/archive',
-      { patientId: selected?.patientId ?? '' },
-      {
-        reauthenticate: true,
-        refresh: true,
-        responseLabel: (result) =>
-          `已封存。資料不會自動刪除，管理者可復原；${dateLabel(result.restorableUntil)} 起列入人工審理清單。`
-      }
+      'archive',
+      {},
+      (result, who) =>
+        `已封存：${who}。資料不會自動刪除，管理者可復原；${dateLabel(result.restorableUntil)} 起列入人工審理清單。`,
+      { reauthenticate: true }
     );
   });
 
@@ -1125,12 +1159,11 @@ export function initializeBusinessView({
   restoreForm.append(targetLine(), restoreSubmit);
   restoreForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    await runWrite(
+    await writePatient(
       restoreSubmit,
-      'retention-restore',
-      '/v1/business-delivery/retention/restore',
-      { patientId: selected?.patientId ?? '' },
-      { refresh: true, responseLabel: () => '封存資料已復原。' }
+      'restore',
+      {},
+      (_, who) => `封存資料已復原：${who}。`
     );
   });
 
@@ -1156,20 +1189,12 @@ export function initializeBusinessView({
   );
   holdForm.addEventListener('submit', async (event) => {
     event.preventDefault();
-    await runWrite(
+    await writePatient(
       holdSubmit,
-      'retention-legal-hold',
-      '/v1/business-delivery/retention/legal-hold',
-      {
-        patientId: selected?.patientId ?? '',
-        hold: hold.value === 'true',
-        reasonCode: holdReason.value
-      },
-      {
-        refresh: true,
-        responseLabel: (result) =>
-          result.legalHold ? '法律保全已設定。' : '法律保全已解除。'
-      }
+      'legal-hold',
+      { hold: hold.value === 'true', reasonCode: holdReason.value },
+      (result, who) =>
+        `${result.legalHold ? '法律保全已設定' : '法律保全已解除'}：${who}。`
     );
   });
 
@@ -1201,26 +1226,22 @@ export function initializeBusinessView({
       confirmation.focus();
       return;
     }
+    const reasonCode = deleteReason.value;
     if (
-      await runWrite(
+      await writePatient(
         deleteSubmit,
-        'retention-permanent-delete',
-        '/v1/business-delivery/retention/permanent-delete',
-        {
-          patientId: selected?.patientId ?? '',
-          reasonCode: deleteReason.value
-        },
+        'permanent-delete',
+        { reasonCode },
+        (result, who) =>
+          `永久刪除已完成：${who}；伺服器回報 ${Object.keys(result.layers).length} 個資料層。`,
         {
           reauthenticate: true,
-          refresh: true,
-          responseLabel: (result) =>
-            `永久刪除已完成；伺服器回報 ${Object.keys(result.layers).length} 個資料層。`
+          stillConfirmed: () =>
+            confirmation.checked && deleteReason.value === reasonCode
         }
       )
-    ) {
+    )
       selectPatient(undefined);
-      confirmation.checked = false;
-    }
   });
 
   const identityForm = document.createElement('form');
@@ -1246,37 +1267,40 @@ export function initializeBusinessView({
     makeField('確認原因', identityReason),
     identitySubmit
   );
+  const reviewReads = createLatestGuard();
   async function loadIdentityReviews() {
+    const isLatest = reviewReads();
     try {
       const data = await api(
         '/v1/business-delivery/retention/identity-reviews'
       );
-      if (disposed) return;
+      if (disposed || !isLatest()) return;
       reviewsOutput.replaceChildren();
       reviewsSummary.textContent =
         data.patients.length === 0 ? '沒有待確認的新紀錄。' : '';
       for (const p of data.patients)
         reviewsOutput.append(
           patientCard(p, [p.detail], '查詢候選', () => {
-            provisional = { patientId: p.patientId };
+            provisional = { patientId: p.patientId, label: p.label };
             archivedCandidate = undefined;
             identityTarget.textContent = `新紀錄：${p.label}`;
             identityCandidate.textContent = '';
-            void lookupCandidates(p.patientId);
+            void lookupCandidates(provisional);
           })
         );
     } catch (error) {
-      if (!disposed) reviewsSummary.textContent = reportError(error);
+      if (!disposed && isLatest())
+        reviewsSummary.textContent = reportError(error);
     }
   }
-  async function lookupCandidates(patientId) {
+  async function lookupCandidates(record) {
     identityOutput.replaceChildren();
     try {
       const data = await api(
-        `/v1/business-delivery/retention/identity-candidates?patientId=${encodeURIComponent(patientId)}`
+        `/v1/business-delivery/retention/identity-candidates?patientId=${encodeURIComponent(record.patientId)}`
       );
-      // 連按兩筆新紀錄時，較慢的舊回應不可混進目前的候選。
-      if (disposed || provisional?.patientId !== patientId) return;
+      // 每按一次就是一個新物件：連按（含同一筆）時，只有最後一次的回應算數。
+      if (disposed || provisional !== record) return;
       identityOutput.append(
         element(
           'p',
@@ -1292,7 +1316,10 @@ export function initializeBusinessView({
             [`封存時間：${dateLabel(c.archivedAt)}`, holdLabel(c)],
             '選用此候選',
             () => {
-              archivedCandidate = { patientId: c.patientId };
+              archivedCandidate = {
+                patientId: c.patientId,
+                label: `候選 ${index + 1}`
+              };
               identityCandidate.textContent = `已選候選 ${index + 1}（${when}）`;
               identitySubmit.focus();
             },
@@ -1301,25 +1328,30 @@ export function initializeBusinessView({
         );
       });
     } catch (error) {
-      if (!disposed) setStatus(reportError(error), 'error');
+      if (!disposed && provisional === record)
+        setStatus(reportError(error), 'error');
     }
   }
   identityForm.addEventListener('submit', async (event) => {
     event.preventDefault();
+    const record = provisional;
+    const candidate = archivedCandidate;
     if (
       await runWrite(
         identitySubmit,
         'retention-confirm-identity',
         '/v1/business-delivery/retention/confirm-identity',
         {
-          provisionalPatientId: provisional?.patientId ?? '',
-          archivedPatientId: archivedCandidate?.patientId ?? '',
+          provisionalPatientId: record?.patientId ?? '',
+          archivedPatientId: candidate?.patientId ?? '',
           reasonCode: identityReason.value
         },
         {
           refresh: true,
+          stillValid: () =>
+            provisional === record && archivedCandidate === candidate,
           responseLabel: () =>
-            '身分已確認：封存資料已復原，新預約已連回原紀錄。'
+            `身分已確認（${record.label}，${candidate.label}）：封存資料已復原，新預約已連回原紀錄。`
         }
       )
     ) {
@@ -1355,7 +1387,9 @@ export function initializeBusinessView({
   // names the next page and 載入更多 fetches it without dropping what is shown.
   let pendingShown = 0;
   let pendingNextCursor;
+  const pendingReads = createLatestGuard();
   async function loadPendingDeletion(cursor) {
+    const isLatest = pendingReads();
     refreshPending.disabled = true;
     pendingMore.disabled = true;
     pendingSummary.textContent = '正在載入清單…';
@@ -1363,7 +1397,7 @@ export function initializeBusinessView({
     if (cursor === undefined && selectedFromList) selectPatient(undefined);
     try {
       const { patients, next } = await requestPendingDeletionPage(api, cursor);
-      if (disposed) return;
+      if (disposed || !isLatest()) return;
       if (cursor === undefined) {
         // 讀取期間若又從舊清單選了人，也一併作廢。
         if (selectedFromList) selectPatient(undefined);
@@ -1400,6 +1434,7 @@ export function initializeBusinessView({
         );
       });
     } catch (error) {
+      if (!isLatest()) return;
       // A failed first load clears the list; a failed 載入更多 keeps what is
       // shown and leaves the button to try the same page again.
       if (cursor === undefined) {
@@ -1409,8 +1444,10 @@ export function initializeBusinessView({
       }
       pendingSummary.textContent = reportError(error);
     } finally {
-      refreshPending.disabled = false;
-      pendingMore.disabled = false;
+      if (isLatest()) {
+        refreshPending.disabled = false;
+        pendingMore.disabled = false;
+      }
     }
   }
   refreshPending.addEventListener('click', () => void loadPendingDeletion());
@@ -1420,8 +1457,17 @@ export function initializeBusinessView({
   );
 
   let terminationCase;
-  const renderTerminationCase = (record) => {
+  // 最後一次要求顯示的個案；載入中或失敗時 terminationCase 是空的，這個仍在。
+  let openCaseId;
+  const caseReads = createLatestGuard();
+  const setTerminationCase = (record) => {
     terminationCase = record;
+    closeSubmit.disabled = acknowledgmentSubmit.disabled = !record;
+  };
+  const renderTerminationCase = (record) => {
+    caseReads(); // 還沒回來的讀取作廢，不能蓋掉剛顯示的這一案。
+    openCaseId = record.terminationId;
+    setTerminationCase(record);
     const card = element('article', 'event-panel');
     card.append(
       element(
@@ -1487,41 +1533,37 @@ export function initializeBusinessView({
       receipts.append(element('p', 'section-description', '尚無確認紀錄。'));
     card.append(element('h4', '', '已記錄的確認'), receipts);
     terminationOutput.replaceChildren(card);
-    closeSubmit.disabled = false;
   };
 
-  let terminationLoadSeq = 0;
   async function loadTermination(id, { preserveStatus = false } = {}) {
-    const previousStatus = status.textContent;
-    const seq = ++terminationLoadSeq;
-    // 換成另一案時，舊案立刻作廢：載入中或失敗時不能再對舊案送出。
-    if (terminationCase?.terminationId !== id) {
-      terminationCase = undefined;
-      closeSubmit.disabled = true;
-    }
+    const isLatest = caseReads();
+    // 載入中或失敗時畫面上沒有個案，就不能對舊資料送出（同一案重讀也一樣）。
+    openCaseId = id;
+    setTerminationCase(undefined);
     terminationOutput.textContent = '正在載入合作個案…';
     try {
       const record = await api(
         `/v1/business-delivery/terminations/${encodeURIComponent(id)}`
       );
-      if (disposed || seq !== terminationLoadSeq) return undefined;
+      if (disposed || !isLatest()) return undefined;
       renderTerminationCase(record);
-      if (preserveStatus) status.textContent = previousStatus;
       return record;
     } catch (error) {
-      if (seq !== terminationLoadSeq) return undefined;
+      if (disposed || !isLatest()) return undefined;
       terminationOutput.textContent = reportError(error);
       if (!preserveStatus) setStatus(reportError(error), 'error');
       return undefined;
     }
   }
 
+  const caseListReads = createLatestGuard();
   async function loadTerminationList() {
+    const isLatest = caseListReads();
     refreshTerminations.disabled = true;
     terminationListSummary.textContent = '正在載入清單…';
     try {
       const { terminations } = await api('/v1/business-delivery/terminations');
-      if (disposed) return;
+      if (disposed || !isLatest()) return;
       terminationListSummary.textContent =
         terminations.length === 0
           ? '目前沒有合作終止個案。'
@@ -1550,11 +1592,11 @@ export function initializeBusinessView({
         })
       );
     } catch (error) {
-      if (disposed) return;
+      if (disposed || !isLatest()) return;
       terminationList.replaceChildren();
       terminationListSummary.textContent = reportError(error);
     } finally {
-      refreshTerminations.disabled = false;
+      if (isLatest()) refreshTerminations.disabled = false;
     }
   }
   refreshTerminations.addEventListener(
@@ -1569,18 +1611,20 @@ export function initializeBusinessView({
     evidenceField.hidden = dataReturn;
     evidenceRef.disabled = dataReturn;
   };
+  const exportReads = createLatestGuard();
   async function loadRecentExports() {
+    const isLatest = exportReads();
     let jobs;
     try {
       ({ exports: jobs } = await api('/v1/business-delivery/exports'));
     } catch {
-      if (!disposed)
+      if (!disposed && isLatest())
         recentExports.replaceChildren(
           new Option('最近的匯出讀不到，請重新整理頁面', '')
         );
       return;
     }
-    if (disposed) return;
+    if (disposed || !isLatest()) return;
     recentExports.replaceChildren(new Option('請選擇', ''));
     for (const job of jobs)
       recentExports.append(new Option(job.label, job.exportId));
@@ -1617,30 +1661,35 @@ export function initializeBusinessView({
       recentExports.focus();
       return;
     }
-    const payload =
-      kind === 'data_return'
-        ? { receiptKind: kind, exportId: recentExports.value }
-        : { receiptKind: kind, evidenceRef: evidenceRef.value };
+    const readPayload = () =>
+      receiptKind.value === 'data_return'
+        ? { receiptKind: receiptKind.value, exportId: recentExports.value }
+        : { receiptKind: receiptKind.value, evidenceRef: evidenceRef.value };
+    const payload = readPayload();
+    const { terminationId: id, noticeDate: caseDate } = terminationCase;
     const result = await runWrite(
       acknowledgmentSubmit,
-      `termination-receipt-${terminationCase.terminationId}-${kind}`,
-      `/v1/business-delivery/terminations/${encodeURIComponent(terminationCase.terminationId)}/acknowledgements`,
+      `termination-receipt-${id}-${kind}`,
+      `/v1/business-delivery/terminations/${encodeURIComponent(id)}/acknowledgements`,
       payload,
       {
         reauthenticate: true,
+        // 確認的內容（項目、匯出、證據）也是對象的一部分。
+        stillValid: () =>
+          terminationCase?.terminationId === id &&
+          JSON.stringify(readPayload()) === JSON.stringify(payload),
         responseLabel: (response) => {
           const receipt =
             response.receipt ??
             response.receipts?.find((item) => item.receiptKind === kind) ??
             response;
-          return `${TERMINATION_RECEIPT_LABELS[kind]}已記錄；時間 ${receipt.acknowledgedAt ? dateLabel(receipt.acknowledgedAt) : '未提供'}。`;
+          return `${TERMINATION_RECEIPT_LABELS[kind]}已記錄（通知日 ${caseDate}）；時間 ${receipt.acknowledgedAt ? dateLabel(receipt.acknowledgedAt) : '未提供'}。`;
         }
       }
     );
-    if (result)
-      await loadTermination(terminationCase.terminationId, {
-        preserveStatus: true
-      });
+    // 等待期間換看另一案時，不把畫面拉回來。
+    if (result && openCaseId === id)
+      await loadTermination(id, { preserveStatus: true });
   });
   closeForm.addEventListener('submit', async (event) => {
     event.preventDefault();
@@ -1648,28 +1697,33 @@ export function initializeBusinessView({
       setStatus('請先從清單選一個合作個案。', 'error');
       return;
     }
-    const id = terminationCase.terminationId;
+    const {
+      terminationId: id,
+      noticeDate: caseDate,
+      version
+    } = terminationCase;
     const result = await runWrite(
       closeSubmit,
       `termination-close-${id}`,
       `/v1/business-delivery/terminations/${encodeURIComponent(id)}/close`,
-      { expectedVersion: terminationCase.version },
+      { expectedVersion: version },
       {
         reauthenticate: true,
+        stillValid: () =>
+          terminationCase?.terminationId === id &&
+          terminationCase.version === version,
         responseLabel: (record) =>
-          record.state === 'manual_close_review'
-            ? '已提交人工結案審查；未執行服務終止或資料刪除。'
-            : (TERMINATION_STATE_LABELS[record.state] ?? '結案狀態已更新。')
+          `${
+            record.state === 'manual_close_review'
+              ? '已提交人工結案審查；未執行服務終止或資料刪除'
+              : (TERMINATION_STATE_LABELS[record.state] ?? '結案狀態已更新')
+          }（通知日 ${caseDate}）。`
       }
     );
-    if (!result) {
-      const errorText = status.textContent;
-      await loadTermination(id, { preserveStatus: true });
-      setStatus(errorText, 'error');
-    } else {
-      await loadTermination(id, { preserveStatus: true });
-      void loadTerminationList();
-    }
+    // undefined＝另一筆寫入進行中，這次沒有開始；不可重讀而讓那一筆的對象失效。
+    if (result === undefined) return;
+    if (result) void loadTerminationList();
+    if (openCaseId === id) await loadTermination(id, { preserveStatus: true });
   });
 
   const onAccessChange = (event) => {

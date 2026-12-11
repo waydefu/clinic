@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { ServiceUnavailableError } from '../platform/errors/api-error.js';
 import { FirestoreBusinessTerminationRepository } from './business-delivery-termination.repository.js';
 
 type Scope = 'internal_synthetic' | 'production';
@@ -52,6 +53,31 @@ describe('termination list scope filtering', () => {
       fakeDatabase(rows)
     ).list('production', 20);
     expect(listed.map((item) => item.terminationId)).toEqual(['t1']);
+  });
+
+  const otherScope = (count: number) =>
+    Array.from({ length: count }, (_, i) => row(i + 2, 'internal_synthetic'));
+  const list = (rows: readonly Row[]) =>
+    new FirestoreBusinessTerminationRepository(fakeDatabase(rows)).list(
+      'production',
+      20
+    );
+
+  it('fails instead of returning a short list when records remain past the scan cap', async () => {
+    await expect(
+      list([row(1, 'production'), ...otherScope(500)])
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+    // One match found, but older records were never read: still incomplete.
+    await expect(
+      list([...otherScope(600), row(999, 'production')])
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+  });
+
+  it('returns an honest empty or short list when the collection ends at the cap', async () => {
+    await expect(list(otherScope(500))).resolves.toEqual([]);
+    await expect(
+      list([row(1, 'production'), ...otherScope(499)])
+    ).resolves.toHaveLength(1);
   });
 
   it('returns the newest limit cases of the scope, not the newest limit documents', async () => {

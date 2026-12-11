@@ -24,7 +24,10 @@ import {
   type Transaction
 } from 'firebase-admin/firestore';
 
-import { ConflictError } from '../platform/errors/api-error.js';
+import {
+  ConflictError,
+  ServiceUnavailableError
+} from '../platform/errors/api-error.js';
 import {
   decodeStoredExportJob,
   EXPORT_COLLECTIONS
@@ -456,7 +459,9 @@ export class FirestoreBusinessTerminationRepository {
   /**
    * Newest first, one-field order (no composite index). The scope is filtered
    * in memory, so the read continues page by page until `limit` cases of this
-   * scope are found, the collection ends, or LIST_SCAN_CAP documents were read.
+   * scope are found or the collection ends. When more records remain after
+   * LIST_SCAN_CAP documents it fails instead of returning a short (or empty)
+   * list that would read as "no such case".
    */
   public async list(
     scope: 'internal_synthetic' | 'production',
@@ -465,7 +470,7 @@ export class FirestoreBusinessTerminationRepository {
     const found: StoredTermination[] = [];
     let scanned = 0;
     let last: QueryDocumentSnapshot | undefined;
-    while (found.length < limit && scanned < LIST_SCAN_CAP) {
+    while (found.length < limit) {
       const ordered = this.db
         .collection(TERMINATION_COLLECTIONS.records)
         .orderBy('createdAt', 'desc');
@@ -474,6 +479,8 @@ export class FirestoreBusinessTerminationRepository {
       )
         .limit(LIST_PAGE)
         .get();
+      if (scanned >= LIST_SCAN_CAP && snapshot.docs.length > 0)
+        throw new ServiceUnavailableError();
       for (const doc of snapshot.docs) {
         scanned += 1;
         last = doc;
