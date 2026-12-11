@@ -1,7 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import type { StructuredLog } from '@beauessence/domain';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { ServiceUnavailableError } from '../platform/errors/api-error.js';
-import { FirestoreBusinessTerminationRepository } from './business-delivery-termination.repository.js';
+import {
+  FirestoreBusinessTerminationRepository,
+  TERMINATION_LIST_SCAN_CAPPED_CODE
+} from './business-delivery-termination.repository.js';
 
 type Scope = 'internal_synthetic' | 'production';
 interface Row {
@@ -57,20 +61,37 @@ describe('termination list scope filtering', () => {
 
   const otherScope = (count: number) =>
     Array.from({ length: count }, (_, i) => row(i + 2, 'internal_synthetic'));
+  const emit = vi.fn<(entry: StructuredLog) => void>();
+  afterEach(() => emit.mockReset());
   const list = (rows: readonly Row[]) =>
-    new FirestoreBusinessTerminationRepository(fakeDatabase(rows)).list(
-      'production',
-      20
-    );
+    new FirestoreBusinessTerminationRepository(fakeDatabase(rows), {
+      emit
+    }).list('production', 20);
 
-  it('fails instead of returning a short list when records remain past the scan cap', async () => {
+  it('fails when the scan cap is reached with no case found', async () => {
     await expect(
       list([row(1, 'production'), ...otherScope(500)])
     ).rejects.toBeInstanceOf(ServiceUnavailableError);
-    // One match found, but older records were never read: still incomplete.
-    await expect(
-      list([...otherScope(600), row(999, 'production')])
-    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+    expect(emit).not.toHaveBeenCalled();
+  });
+
+  it('returns the cases found before the scan cap and logs one code-only warning', async () => {
+    const rows = [...otherScope(600), row(999, 'production')];
+    const listed = await list(rows);
+    expect(listed.map((item) => item.terminationId)).toEqual(['t999']);
+    expect(emit).toHaveBeenCalledTimes(1);
+    const entry = emit.mock.calls[0]?.[0];
+    expect(entry).toMatchObject({
+      operation: 'business_termination_list',
+      errorCode: TERMINATION_LIST_SCAN_CAPPED_CODE
+    });
+    expect(JSON.stringify(entry)).not.toContain('t999');
+
+    // A logging failure must not turn the list into an error.
+    emit.mockImplementation(() => {
+      throw new Error('log sink down');
+    });
+    await expect(list(rows)).resolves.toHaveLength(1);
   });
 
   it('returns an honest empty or short list when the collection ends at the cap', async () => {
@@ -78,6 +99,7 @@ describe('termination list scope filtering', () => {
     await expect(
       list([row(1, 'production'), ...otherScope(499)])
     ).resolves.toHaveLength(1);
+    expect(emit).not.toHaveBeenCalled();
   });
 
   it('returns the newest limit cases of the scope, not the newest limit documents', async () => {
