@@ -622,7 +622,7 @@ async function mockCalendarPilot(page: Page) {
                 nextScheduledSyncAt: null,
                 pendingCandidateCount: 0,
                 conflictCount: 0,
-                expiresAt: '2026-12-31T04:51:37Z'
+                expiresAt: '2030-09-30T00:00:00.000Z'
               }
             : path === '/v1/calendar/candidates'
               ? [
