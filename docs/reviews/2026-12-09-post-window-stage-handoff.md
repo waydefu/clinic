@@ -23,7 +23,7 @@
 | #762 | e2e：F-W12-30 觸控 hover 測試固定時鐘 | `96fb270b` | 48292000464 success | `c6b7d4b0` | 12/9 19:43 | 48294286362 success |
 | #761 | 登記簿：內部試用 12/14 啟用、憑證放本機的界線 | `c4449413` | 48294627558 success | `a3f95852` | 12/9 19:59 | 48296956616 success |
 
-main 最新為 `a3f95852`。審查帳本：#758 與 #762 由 `f8-reviewer`（opus／high）審查，結果都是 APPROVE，沒有 BLOCKER 或 MAJOR。#758 有 3 個 MINOR，見第 5 節。其餘為文件 PR，`f8-ship` 判定免審。
+main 最新為 `a3f95852`。審查帳本：#758 與 #762 由 `f8-reviewer`（opus／high）審查，結果都是 APPROVE，沒有 BLOCKER 或 MAJOR。#758 有 3 個 MINOR，見第 5 節。（2026-12-11 補註：這 3 個 MINOR 的審查全文沒有留存，內容已無法查證；同一範圍於 2026-12-11 重新審查，以重審結果為準，見 waydefu/clinic#696。）其餘為文件 PR，`f8-ship` 判定免審。
 
 ## 3. Gate
 
