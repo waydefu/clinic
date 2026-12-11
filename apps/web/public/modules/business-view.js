@@ -483,8 +483,6 @@ export function createBusinessWriteRunner({
     if (!isViewActive() || writeLock.controller) return;
     if (Object.entries(payload).some(([k, v]) => /Id$/.test(k) && v === ''))
       return setStatus('請先選好對象（用「找患者」或清單選取）。', 'error');
-    const key = nextKey(action, payload);
-    const body = { idempotencyKey: key, ...payload };
     const controller = new AbortController();
     writeLock.controller = controller;
     control.disabled = true;
@@ -502,6 +500,8 @@ export function createBusinessWriteRunner({
         settled = true;
         return false;
       }
+      // 真的要送出才取鍵：取消重新登入時，不丟掉前一次待重試的鍵。
+      const body = { idempotencyKey: nextKey(action, payload), ...payload };
       const result = await api(path, {
         method: 'POST',
         body,
