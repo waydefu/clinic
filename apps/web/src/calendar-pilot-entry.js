@@ -1,4 +1,5 @@
 import { assertRenderable } from '../public/modules/trusted-html.js';
+import { clearCoverForFocus } from '../public/modules/scroll-motion.js';
 import { activateFormPlaceholders } from '../public/modules/form-placeholders.js';
 import { getApps, initializeApp } from 'firebase/app';
 import {
@@ -247,28 +248,14 @@ function announce(text, tone = 'info', near) {
 }
 
 /**
- * 狀態列黏在畫面上緣時，焦點（Tab 或決定後移到下一張卡）落在它底下就把頁面
- * 往下讓開；WebKit 的 focus() 不理會 scroll-padding，所以自己量。目標上緣已在
- * 畫面外（例如點了卡片文字）就不動，免得把頁面拉走。
- * shortcut: 與 E2b、M 各有一套讓開邏輯，M 合併後統一。
+ * 焦點落在黏著的狀態列底下時讓開（共用 helper）；狀態列平常顯示篩選摘要，沒有
+ * tone 時不處理。paintStatus 隔一個畫面才寫入文字，先等它寫完，helper 才量得到高度。
  */
 function keepFocusClearOfStatus(event) {
   const line = root.querySelector('[data-status-line]');
+  if (line?.dataset.tone === undefined) return;
   const target = event.target;
-  if (
-    line === null ||
-    line.dataset.tone === undefined ||
-    target.closest('dialog') !== null ||
-    !(line.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING)
-  )
-    return;
-  // 等狀態列的文字寫入（見 paintStatus）再量：兩行的訊息比空白時高。
-  afterNextFrame(() => {
-    const top = target.getBoundingClientRect().top;
-    if (top < 0 || getComputedStyle(line).position !== 'sticky') return;
-    const overlap = line.getBoundingClientRect().bottom + 8 - top;
-    if (overlap > 0) window.scrollBy({ top: -overlap, behavior: 'instant' });
-  });
+  afterNextFrame(() => clearCoverForFocus(target, line));
 }
 
 function idempotency(prefix) {
