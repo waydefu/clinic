@@ -61,7 +61,10 @@ export function managedCardHtml(
           .join(
             ''
           )}</select></label><button class="button button-secondary" type="button" data-managed-reschedule="${id}" ${pending}>改期</button></div>`
-      : '';
+      : // 先說清楚，免得想改期的人先取消而失去名額。
+        eligibility.allowed && canManage && state !== undefined
+        ? `<p>目前沒有其他可改的時段。想改期請先不要取消，<a href="${escapeHtml(CLINIC.phoneHref)}">來電診所 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
+        : '';
   const who = appointment.maskedName
     ? `<span>${escapeHtml(appointment.maskedName)}</span>`
     : '';

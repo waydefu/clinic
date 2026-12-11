@@ -4688,6 +4688,32 @@ test.describe('patient booking page failure and result states', () => {
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#booking-result')).toContainText('初診');
   });
+  // 預約已成立：行事曆檔卡住時仍要看得到成功畫面，否則患者會以為沒約到。
+  test('the success page appears while the calendar module is stalled', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    await stubV1(page, slotsOf(true, startsAt), {
+      appointmentId: 'appointment_api_0042',
+      status: 'confirmed',
+      startsAt,
+      endsAt: upcomingIso(48.5)
+    });
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route(/\/modules\/calendar-export/, async (route) => {
+      await released;
+      await route.continue();
+    });
+    await reachSubmit(page);
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#booking-result')).toContainText('初診', {
+      timeout: 10_000
+    });
+    await expect(page.locator('#add-to-calendar')).toBeHidden();
+    release();
+    await expect(page.locator('#add-to-calendar')).toBeVisible();
+  });
   // 盲測修正：預約末碼只給 4 碼英數（合成與正式 id 格式都要）。
   for (const [id, code] of [
     ['appointment_api_0042', '0042'],
