@@ -40,7 +40,10 @@ import {
 } from './modules/constants.js';
 import { hasPermission } from './modules/permissions.js';
 import { disableWorkbenchCapability } from './modules/workbench-scope-policy.js';
-import { overdueAppointments } from './modules/case-management.js';
+import {
+  overdueAppointments,
+  patientCancelledAppointments
+} from './modules/case-management.js';
 import { renderTagOptions } from './modules/tag-picker.js';
 import { taipeiTodayDate } from './modules/taipei-time.js';
 import {
@@ -188,7 +191,26 @@ async function activateBusinessView() {
     availability.textContent = '商務與驗收需連線診所測試伺服器才能使用。';
 }
 
+// 訊息列是常駐的：只有下一次 message() 才會換掉它。切換工作區或按「重新整理資料」
+// 之後，上一個動作的結果（例如「預約已建立」）不再相關，這裡清掉；錯誤要留著。
+// statusHash 記訊息是在哪個工作區出現的：登入成功是先設 hash 再顯示訊息，
+// hashchange 較晚才觸發，不比對會把剛顯示的「已登入為…」清掉。宣告放在監聽之前，
+// 避免開機的頂層 await 期間觸發 hashchange 時落入暫時性死區。
+let inlineStatus;
+let statusHash;
+function clearStatus() {
+  if (elements.status.dataset.state === 'error') return;
+  elements.status.textContent = '';
+  elements.status.dataset.state = 'info';
+  if (inlineStatus !== undefined) {
+    inlineStatus.hidden = true;
+    inlineStatus.textContent = '';
+    inlineStatus = undefined;
+  }
+}
+
 window.addEventListener('hashchange', () => {
+  if (statusHash !== window.location.hash) clearStatus();
   if (window.location.hash === '#business-section') {
     void activateBusinessView();
     return;
@@ -458,8 +480,8 @@ new ResizeObserver(() =>
   )
 ).observe(elements.status);
 
-let inlineStatus;
 function message(text, tone = 'info', anchorId, retry) {
+  statusHash = window.location.hash;
   setText(elements.status, text);
   elements.status.dataset.state = tone;
   const target = anchorId === undefined ? undefined : elements[anchorId];
@@ -1202,28 +1224,41 @@ function maybeShowDailyNotice() {
 // D-f（業主 2026-07-27）：過時未到**併入現有鈴鐺**，不新增第二個彈窗——櫃台已經
 // 有一個要看的地方，再加一個只會讓兩個都被忽略。
 const OVERDUE_REASON = '已過時未處理';
+const CANCEL_REQUEST_REASON = '取消待確認';
+// C-07：患者自行取消。時段已空出來，只是讓櫃台知道，到期自動消失（見 case-management）。
+const PATIENT_CANCELLED_REASON = '患者已自行取消';
+const BELL_REASON_RANK = [
+  OVERDUE_REASON,
+  CANCEL_REQUEST_REASON,
+  PATIENT_CANCELLED_REASON
+];
 
 function bellItems() {
   const overdue = new Set(overdueAppointments(state));
+  const patientCancelled = new Set(patientCancelledAppointments(state));
+  const reasonOf = (item) =>
+    overdue.has(item.id)
+      ? OVERDUE_REASON
+      : patientCancelled.has(item.id)
+        ? PATIENT_CANCELLED_REASON
+        : CANCEL_REQUEST_REASON;
   return (
     state.appointments
       .filter(
         (item) =>
-          item.status === 'cancellation_requested' || overdue.has(item.id)
+          item.status === 'cancellation_requested' ||
+          overdue.has(item.id) ||
+          patientCancelled.has(item.id)
       )
-      .map((item) => ({
-        appointment: item,
-        reason: overdue.has(item.id) ? OVERDUE_REASON : '取消待確認'
-      }))
-      // 過時的排前面：那是現場正在發生的事。
-      .sort((left, right) =>
-        left.reason === right.reason
-          ? String(left.appointment.startsAt).localeCompare(
-              String(right.appointment.startsAt)
-            )
-          : left.reason === OVERDUE_REASON
-            ? -1
-            : 1
+      .map((item) => ({ appointment: item, reason: reasonOf(item) }))
+      // 過時的排前面：那是現場正在發生的事；患者自行取消只是知會，排最後。
+      .sort(
+        (left, right) =>
+          BELL_REASON_RANK.indexOf(left.reason) -
+            BELL_REASON_RANK.indexOf(right.reason) ||
+          String(left.appointment.startsAt).localeCompare(
+            String(right.appointment.startsAt)
+          )
       )
   );
 }
@@ -1245,13 +1280,17 @@ function syncBell() {
   const overdueCount = pending.filter(
     (entry) => entry.reason === OVERDUE_REASON
   ).length;
-  const cancelCount = pending.length - overdueCount;
+  const patientCancelCount = pending.filter(
+    (entry) => entry.reason === PATIENT_CANCELLED_REASON
+  ).length;
+  const cancelCount = pending.length - overdueCount - patientCancelCount;
   elements['notification-summary'].textContent =
     pending.length === 0
       ? '目前沒有待處理的通知。'
       : `${[
           overdueCount > 0 ? `${overdueCount} 筆已過時未處理` : '',
-          cancelCount > 0 ? `${cancelCount} 筆取消要求待聯絡確認` : ''
+          cancelCount > 0 ? `${cancelCount} 筆取消要求待聯絡確認` : '',
+          patientCancelCount > 0 ? `${patientCancelCount} 筆患者已自行取消` : ''
         ]
           .filter((part) => part !== '')
           .join('；')}。`;
@@ -1300,6 +1339,8 @@ if (isInternalTestBookingEnabled()) {
   });
 }
 
+elements['sync-refresh'].addEventListener('click', clearStatus);
+
 elements['nav-bell'].addEventListener('click', () => {
   const opening = elements['notification-popover'].hidden;
   setNotificationOpen(opening);
@@ -1308,19 +1349,40 @@ elements['nav-bell'].addEventListener('click', () => {
 elements['notification-close'].addEventListener('click', () =>
   setNotificationOpen(false, { returnFocus: true })
 );
-elements['notification-goto'].addEventListener('click', () => {
-  // 鈴鐺自 2026-07-27 起有兩種通知。只篩「取消待確認」會把剛剛在鈴鐺裡看到的
-  // 過時未處理那幾筆藏起來——按下「前往處理」卻找不到那一筆，是最糟的結果。
-  const hasOverdue = overdueAppointments(state).length > 0;
-  filters = {
-    status: hasOverdue ? 'all' : 'cancellation_requested',
-    kind: 'all',
-    query: ''
-  };
-  setNotificationOpen(false);
+// 「前往處理」與首頁待辦卡共用：把清單篩選設成剛剛看到的那一類，找不到那一筆是最糟的結果。
+function showAppointmentsWithStatus(status) {
+  filters = { status, kind: 'all', query: '' };
   renderFilters();
   resetAppointmentPage();
   renderAppointmentList();
+}
+
+elements['notification-goto'].addEventListener('click', () => {
+  // 鈴鐺有三種通知。只篩其中一種會把剛剛在鈴鐺裡看到的其他幾筆藏起來；
+  // 只有一種時才縮到那一種，混合時看全部。
+  const reasons = new Set(bellItems().map((entry) => entry.reason));
+  const only = reasons.size === 1 ? [...reasons][0] : undefined;
+  showAppointmentsWithStatus(
+    only === CANCEL_REQUEST_REASON
+      ? 'cancellation_requested'
+      : only === PATIENT_CANCELLED_REASON
+        ? 'cancelled'
+        : 'all'
+  );
+  setNotificationOpen(false);
+});
+
+// 首頁待辦卡是連到清單的連結；篩選預設「當日」，昨天以前逾時的與患者自行取消的
+// 預約不會出現，所以點卡時一併把篩選設好（連結本身照常切換工作區）。
+elements['task-list'].addEventListener('click', (event) => {
+  const card =
+    event.target instanceof Element
+      ? event.target.closest('[data-task-key]')
+      : null;
+  if (card?.dataset.taskKey === 'patientCancellations')
+    showAppointmentsWithStatus('cancelled');
+  else if (card?.dataset.taskKey === 'overdueArrivals')
+    showAppointmentsWithStatus('all');
 });
 
 function isEditableShortcutTarget(target) {
@@ -2897,7 +2959,7 @@ elements['outbox-jobs'].addEventListener('click', async (event) => {
 
 document.querySelector('.skip-link').addEventListener('click', (event) => {
   event.preventDefault();
-  window.location.hash = 'main-content';
+  // 不改網址 hash：#main-content 不是工作區，hashchange 會把畫面退回營運首頁。
   elements['main-content'].focus({ preventScroll: true });
 });
 

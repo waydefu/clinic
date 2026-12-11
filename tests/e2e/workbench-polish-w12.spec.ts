@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import {
+  STORAGE_KEY,
   createBooking,
   login,
   showAllAppointments
@@ -155,4 +156,79 @@ test.describe('F-W12-30 深色主題停用的到診鈕', () => {
       '0.75'
     );
   });
+});
+
+// 手機的捷徑／書籤帶 hash 開啟：標題是程式聚焦的落點，不畫鍵盤焦點框；
+// 鍵盤快捷鍵提示在觸控裝置上用不到（ui-ux-rules R-11 的聚焦照舊）。
+for (const width of [320, 390]) {
+  test.describe(`觸控裝置 ${width}px`, () => {
+    test.use({
+      hasTouch: true,
+      isMobile: true,
+      viewport: { width, height: 800 }
+    });
+
+    test('帶 hash 重載：標題仍取得焦點但不畫外框，且沒有快捷鍵提示', async ({
+      page
+    }) => {
+      await login(page);
+      await page.goto('/staff#overview');
+      await page.reload();
+      const heading = page.locator('#overview-heading');
+      await expect(heading).toBeFocused();
+      await expect(heading).toHaveCSS('outline-style', 'none');
+      await expect(page.locator('.shortcut-hint').first()).toBeHidden();
+    });
+  });
+}
+
+test('桌機（非觸控）：標題焦點外框與快捷鍵提示維持不變', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  await page.goto('/staff#overview');
+  await page.reload();
+  const heading = page.locator('#overview-heading');
+  await expect(heading).toBeFocused();
+  await expect(heading).toHaveCSS('outline-style', 'solid');
+  await expect(page.locator('.shortcut-hint').first()).toBeVisible();
+});
+
+test('「跳至主要內容」只移動焦點，不改網址、不離開目前工作區', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  await page.goto('/staff#appointments-section');
+  await expect(page.locator('#appointments-section')).toBeVisible();
+  await page.locator('.skip-link').focus();
+  await page.keyboard.press('Enter');
+  await expect(page.locator('#main-content')).toBeFocused();
+  await expect(page).toHaveURL(/#appointments-section$/);
+  await expect(page.locator('#appointments-section')).toBeVisible();
+});
+
+// C-07：患者自行取消會亮鈴鐺並出現首頁待辦卡；點卡後清單看得到那一筆。
+// 本機合成狀態直接寫入 patientCancelledAt（線上模式由伺服器清單帶入）。
+test('患者自行取消：鈴鐺亮、首頁有待辦卡，點卡後清單篩到已取消', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  await createBooking(page);
+  await page.evaluate((key) => {
+    const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    state.appointments[0].status = 'cancelled';
+    state.appointments[0].patientCancelledAt = new Date().toISOString();
+    window.localStorage.setItem(key, JSON.stringify(state));
+  }, STORAGE_KEY);
+  await page.goto('/staff#overview');
+  await page.reload();
+  await expect(page.locator('#nav-bell')).toHaveClass(/has-alert/);
+  const card = page.locator('[data-task-key="patientCancellations"]');
+  await expect(card).toContainText('患者已自行取消');
+  await card.click();
+  await expect(page.locator('#appointment-status-filter')).toHaveValue(
+    'cancelled'
+  );
+  await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
 });
