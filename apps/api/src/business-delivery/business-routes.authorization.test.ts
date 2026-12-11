@@ -272,6 +272,12 @@ const ROUTES: readonly Route[] = [
   },
   {
     method: 'GET',
+    url: `${BD}/terminations`,
+    permission: 'manage_business_termination',
+    status: 200
+  },
+  {
+    method: 'GET',
     url: `${BD}/terminations/${TERMINATION_ID}`,
     permission: 'manage_business_termination',
     status: 404,

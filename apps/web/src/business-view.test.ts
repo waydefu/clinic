@@ -339,6 +339,69 @@ describe('requestBusinessApi', () => {
   });
 });
 
+describe('requestBusinessApi reauthentication discard', () => {
+  const denied = (code: string) =>
+    vi.fn(() =>
+      Promise.resolve({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ error: { code, message: '請先登入。' } })
+      })
+    );
+
+  it('tells the reauthentication bridge to drop its cached token on 401 AUTHENTICATION_REQUIRED', async () => {
+    const target = new EventTarget();
+    const seen = vi.fn();
+    target.addEventListener('beauessence:reauth-discard', seen);
+    await expect(
+      requestBusinessApi('/v1/business-delivery/exports', {
+        method: 'POST',
+        body: {},
+        storage: storage(),
+        fetchImpl: denied('AUTHENTICATION_REQUIRED'),
+        target: target as never
+      })
+    ).rejects.toThrow('請先登入。');
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not discard for other errors', async () => {
+    const target = new EventTarget();
+    const seen = vi.fn();
+    target.addEventListener('beauessence:reauth-discard', seen);
+    await expect(
+      requestBusinessApi('/v1/business-delivery/exports', {
+        method: 'POST',
+        body: {},
+        storage: storage(),
+        fetchImpl: denied('AUTHORIZATION_DENIED'),
+        target: target as never
+      })
+    ).rejects.toThrow();
+    expect(seen).not.toHaveBeenCalled();
+  });
+});
+
+describe('createBusinessWriteRunner offline message', () => {
+  it('never shows the browser English text when the network is down', async () => {
+    const setStatus = vi.fn();
+    const run = createBusinessWriteRunner({
+      writeLock: { controller: undefined },
+      isViewActive: () => true,
+      nextKey: () => 'key_1',
+      clearKey: vi.fn(),
+      setStatus,
+      api: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')),
+      target: {} as never,
+      loadPendingDeletion: vi.fn()
+    });
+    await run({ disabled: false }, 'archive', '/x', { patientId: 'p_1' });
+    const message = setStatus.mock.calls.at(-1)?.[0] as string;
+    expect(message).not.toMatch(/Failed to fetch/);
+    expect(message).toMatch(/[一-鿿]/);
+  });
+});
+
 // A03 (SOL-RETENTION): the pending-deletion list is read a page at a time; the
 // next page's cursor is the x-next-cursor response header, absent on the last.
 describe('requestPendingDeletionPage', () => {
@@ -428,7 +491,10 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
       { patientId: 'patient_wang_1' },
       { reauthenticate: true }
     );
-    expect(setStatus).toHaveBeenNthCalledWith(1, '正在重新登入…');
+    expect(setStatus).toHaveBeenNthCalledWith(
+      1,
+      '正在重新登入…會另外打開 Google 視窗。完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。'
+    );
     expect(setStatus).toHaveBeenLastCalledWith('');
     expect(control.disabled).toBe(false);
   });
