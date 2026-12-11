@@ -33,6 +33,10 @@ describe('maskPatientName', () => {
     ['林（Amy） 小 美', '林○'],
     ['王\u3164傑', '王○'],
     ['さくら', 'さ○'],
+    ['さ く ら Amy', 'さ○'],
+    ['김 수 Kim', '김○'],
+    ['ㄨ ㄤ Amy', 'ㄨ○'],
+    ['Nguyễn Văn A', 'N○ V○ A○'],
     ['Иван Петров', 'И○ П○']
   ])('hides a letter, not a space or a note: %j as %s', (name, masked) => {
     expect(maskPatientName(name)).toBe(masked);
