@@ -34,6 +34,7 @@ import {
 } from '@beauessence/contracts';
 import type { AppointmentRecord } from '../appointments/appointment.repository-port.js';
 import { ConflictError } from '../platform/errors/api-error.js';
+import { maskPatientName } from './mask-patient-name.js';
 
 export { opaqueLookupIdentity, opaqueLookupPhoneIdentity };
 
@@ -105,6 +106,10 @@ export interface ReturnLookupResult {
   readonly appointmentId?: string;
   readonly startsAt?: string;
   readonly endsAt?: string;
+  /** Display mask only (PATIENT-LOOKUP-RESULT-DISPLAY-2026-12-09); never the full name. */
+  readonly maskedName?: string;
+  /** Schedule outcome only: the doctor's recommended return-by date. */
+  readonly followUpDueAt?: string;
   readonly patientId: string;
 }
 
@@ -450,6 +455,10 @@ export function toListRecord(
     ...itemFieldsOf(data),
     ...noteFieldsOf(data),
     ...followUpFieldsOf(data),
+    ...(typeof data?.['patientCancelledAt'] === 'string' &&
+    isUtcIsoTimestamp(data['patientCancelledAt'])
+      ? { patientCancelledAt: data['patientCancelledAt'] }
+      : {}),
     ...(data?.['nhiCardMissing'] === true
       ? { nhiCardMissing: true as const }
       : {}),
@@ -645,9 +654,14 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       })
     );
     if (patientId === undefined) return undefined;
-    const { state, activeAppointment } =
+    const { state, activeAppointment, source } =
       await this.effectiveFollowUp(patientId);
     if (state === undefined) return undefined;
+    const patientIndex = candidateIds.indexOf(patientId);
+    const rawName = stringField(candidates[patientIndex]?.data(), 'name');
+    const maskedName =
+      rawName === undefined ? undefined : maskPatientName(rawName);
+    const dueAt = stringField(source, 'followUpDueAt');
     let existing:
       | Pick<ReturnLookupResult, 'appointmentId' | 'startsAt' | 'endsAt'>
       | undefined;
@@ -685,9 +699,19 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
         expiresAt,
         outcome: 'existing',
         ...existing,
+        ...(maskedName === undefined ? {} : { maskedName }),
         patientId
       };
-    return { sessionId, expiresAt, outcome: 'schedule', patientId };
+    return {
+      sessionId,
+      expiresAt,
+      outcome: 'schedule',
+      ...(maskedName === undefined ? {} : { maskedName }),
+      ...(state.required && dueAt !== undefined && isUtcIsoTimestamp(dueAt)
+        ? { followUpDueAt: dueAt }
+        : {}),
+      patientId
+    };
   }
 
   public async readReturnSession(
@@ -728,6 +752,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
   private async effectiveFollowUp(patientId: string): Promise<{
     state: PatientFollowUpState | undefined;
     activeAppointment: Record<string, unknown> | undefined;
+    source: Record<string, unknown> | undefined;
   }> {
     const snapshot = await this.db
       .collection(PATIENT_COLLECTIONS.followUpState)
@@ -759,7 +784,8 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       state: followUpSourceOwnerCompatible(source, patientId)
         ? state
         : undefined,
-      activeAppointment
+      activeAppointment,
+      source
     };
   }
 
@@ -985,8 +1011,13 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
       )
     );
     if (patientId === undefined) return undefined;
-    const { state, activeAppointment } = this.effectiveFollowUp(patientId);
+    const { state, activeAppointment, source } =
+      this.effectiveFollowUp(patientId);
     if (state === undefined) return undefined;
+    const rawName = this.patients.get(patientId)?.name;
+    const maskedName =
+      rawName === undefined ? undefined : maskPatientName(rawName);
+    const dueAt = source?.followUp?.dueAt ?? undefined;
     let existing:
       | Pick<ReturnLookupResult, 'appointmentId' | 'startsAt' | 'endsAt'>
       | undefined;
@@ -1016,9 +1047,19 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
         expiresAt,
         outcome: 'existing',
         ...existing,
+        ...(maskedName === undefined ? {} : { maskedName }),
         patientId
       };
-    return { sessionId, expiresAt, outcome: 'schedule', patientId };
+    return {
+      sessionId,
+      expiresAt,
+      outcome: 'schedule',
+      ...(maskedName === undefined ? {} : { maskedName }),
+      ...(state.required && dueAt !== undefined && isUtcIsoTimestamp(dueAt)
+        ? { followUpDueAt: dueAt }
+        : {}),
+      patientId
+    };
   }
 
   public async readReturnSession(
@@ -1052,6 +1093,7 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
   private effectiveFollowUp(patientId: string): {
     state: PatientFollowUpState | undefined;
     activeAppointment: AppointmentRecord | undefined;
+    source: AppointmentRecord | undefined;
   } {
     const stored = this.followUp.get(patientId);
     const activeId = followUpActivePointerId(stored);
@@ -1076,7 +1118,8 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
       state: followUpSourceOwnerCompatible(source, patientId)
         ? state
         : undefined,
-      activeAppointment
+      activeAppointment,
+      source
     };
   }
 

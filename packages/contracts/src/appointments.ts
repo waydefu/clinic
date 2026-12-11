@@ -167,6 +167,11 @@ export const GetAppointmentResponseSchema = z
     /** Staff clinic list only: the visit was completed without the NHI card. */
     nhiCardMissing: z.literal(true).optional(),
     /**
+     * Staff clinic list only (C-07): when the patient cancelled their own
+     * appointment. Absent for a staff cancellation and on the patient's list.
+     */
+    patientCancelledAt: UtcIsoTimestampSchema.optional(),
+    /**
      * Staff clinic list only: the follow-up decision already recorded on the
      * server, so a second counter stops listing the visit as still pending.
      */
@@ -237,7 +242,14 @@ export const ReturnLookupResponseSchema = z
     outcome: z.enum(['existing', 'schedule']),
     appointmentId: OpaqueIdentifierSchema.optional(),
     startsAt: UtcIsoTimestampSchema.optional(),
-    endsAt: UtcIsoTimestampSchema.optional()
+    endsAt: UtcIsoTimestampSchema.optional(),
+    /**
+     * Server-side display mask (PATIENT-LOOKUP-RESULT-DISPLAY-2026-12-09). The
+     * regex rejects a name that was not masked; the full name is never sent.
+     */
+    maskedName: z.string().min(1).max(60).regex(/○/u).optional(),
+    /** Schedule outcome only: the doctor's recommended return-by date. */
+    followUpDueAt: UtcIsoTimestampSchema.optional()
   })
   .strict();
 
