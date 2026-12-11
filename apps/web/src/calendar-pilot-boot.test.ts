@@ -382,6 +382,7 @@ describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
     const { user, reuse, events } = setup();
     await expect(
       obtainFreshIdToken({
+        actorId: 'uid_a',
         user,
         reuse,
         events,
@@ -400,6 +401,7 @@ describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
     const { user, reuse, events } = setup();
     await expect(
       obtainFreshIdToken({
+        actorId: 'uid_a',
         user,
         reuse,
         events,
@@ -416,6 +418,7 @@ describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
   it('saves and returns the token for the same account', async () => {
     const { user, reuse, events } = setup();
     const token = await obtainFreshIdToken({
+      actorId: 'uid_a',
       user,
       reuse,
       events,
@@ -431,6 +434,7 @@ describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
     const mfa = vi.fn(() => Promise.resolve('token_a'));
     let finish!: () => void;
     const pending = obtainFreshIdToken({
+      actorId: 'uid_a',
       user,
       reuse,
       events,
@@ -451,6 +455,7 @@ describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
     const { user, reuse, events } = setup();
     let finish!: () => void;
     const pending = obtainFreshIdToken({
+      actorId: 'uid_a',
       user,
       reuse,
       events,
@@ -464,5 +469,43 @@ describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
     finish();
     await expect(pending).rejects.toThrow('已取消重新登入');
     expect(reuse.get('uid_a')).toBeUndefined();
+  });
+
+  it('compares every attempt with the verified actor, not the mutated Firebase user', async () => {
+    const { user, reuse, events } = setup();
+    const pick = (uid: string) =>
+      obtainFreshIdToken({
+        actorId: 'uid_a',
+        user,
+        reuse,
+        events,
+        popup: () => Promise.reject(MFA),
+        mfa: () => {
+          user.uid = uid;
+          return Promise.resolve(`token_${uid}`);
+        }
+      });
+    const mismatch = { userMessage: expect.stringContaining('不同') };
+    await expect(pick('uid_b')).rejects.toMatchObject(mismatch);
+    await expect(pick('uid_b')).rejects.toMatchObject(mismatch);
+    expect(reuse.get('uid_b')).toBeUndefined();
+    await expect(pick('uid_a')).resolves.toBe('token_uid_a');
+    expect(reuse.get('uid_a')).toBe('token_uid_a');
+  });
+
+  it('opens nothing without a verified actor', async () => {
+    const { user, reuse, events } = setup();
+    const popup = vi.fn(() => Promise.resolve('token_a'));
+    await expect(
+      obtainFreshIdToken({
+        actorId: undefined,
+        user,
+        reuse,
+        events,
+        popup,
+        mfa: () => Promise.resolve('unused')
+      })
+    ).rejects.toThrow('請先登入');
+    expect(popup).not.toHaveBeenCalled();
   });
 });

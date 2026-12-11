@@ -409,13 +409,13 @@ async function freshIdToken() {
   if (!user) throw new Error('請先登入');
   // 同一帳號 8 分鐘內沿用上一次驗證，不再開 Google 視窗（伺服器上限 10 分鐘）。
   return obtainFreshIdToken({
+    actorId: calendarPilotVerifiedActor()?.actorId,
     user,
     reuse: reauthReuse,
     popup: async () => {
-      const result = await reauthenticateWithPopup(
-        user,
-        new GoogleAuthProvider()
-      );
+      const provider = new GoogleAuthProvider();
+      provider.setCustomParameters({ prompt: 'select_account' });
+      const result = await reauthenticateWithPopup(user, provider);
       return result.user.getIdToken(true);
     },
     mfa: async (error) => {
