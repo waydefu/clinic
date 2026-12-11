@@ -249,7 +249,7 @@ test('下一位：前次篩選停在「已取消」時，前往處理清單仍�
   await page.locator('#appointment-status-filter').selectOption('cancelled');
   await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
   await page.goto('/staff#overview');
-  await page.locator('#next-up [data-next-id]').click();
+  await page.locator('#next-up .summary-action').click();
   await expect(page.locator('#appointment-status-filter')).toHaveValue(
     'active'
   );

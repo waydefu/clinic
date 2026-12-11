@@ -426,8 +426,8 @@ export function renderTasks(state) {
  * 的最早一筆；時間字串自帶 +08:00 偏移，所以直接用毫秒比較就好（與
  * `isUpcomingSlot` 同一個做法），不必自己拆時區。
  */
-export function renderNextUp(state, now = Date.now()) {
-  const next = state.appointments
+export const nextUpAppointment = (state, now = Date.now()) =>
+  state.appointments
     .filter(
       (item) => item.status === 'confirmed' && Date.parse(item.startsAt) > now
     )
@@ -435,6 +435,8 @@ export function renderNextUp(state, now = Date.now()) {
       (left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt)
     )[0];
 
+export function renderNextUp(state, now = Date.now()) {
+  const next = nextUpAppointment(state, now);
   if (next === undefined)
     return '<p class="next-up-empty">目前沒有已確認的後續預約。</p>';
 
@@ -443,7 +445,7 @@ export function renderNextUp(state, now = Date.now()) {
     record?.phone === undefined
       ? ''
       : `<span class="code">${escapeHtml(record.phone)}</span>`;
-  return `<p class="eyebrow">下一位</p><p class="next-up-time"><strong>${escapeHtml(formatTime(next.startsAt))}</strong><span>${escapeHtml(formatFullDate(next.startsAt))}</span></p><p class="next-up-patient"><strong>${escapeHtml(patientLabel(state, next.patientId))}</strong><span>${escapeHtml(BOOKING_KIND_LABELS[next.bookingKind] ?? '')}${next.itemLabel ? ` · ${escapeHtml(next.itemLabel)}` : ''}</span>${phone}</p><a class="summary-action" href="#appointments-section" data-next-id="${escapeHtml(next.id)}"><span class="summary-action-icon" aria-hidden="true">${icon('arrowRight')}</span>前往處理清單</a>`;
+  return `<p class="eyebrow">下一位</p><p class="next-up-time"><strong>${escapeHtml(formatTime(next.startsAt))}</strong><span>${escapeHtml(formatFullDate(next.startsAt))}</span></p><p class="next-up-patient"><strong>${escapeHtml(patientLabel(state, next.patientId))}</strong><span>${escapeHtml(BOOKING_KIND_LABELS[next.bookingKind] ?? '')}${next.itemLabel ? ` · ${escapeHtml(next.itemLabel)}` : ''}</span>${phone}</p><a class="summary-action" href="#appointments-section"><span class="summary-action-icon" aria-hidden="true">${icon('arrowRight')}</span>前往處理清單</a>`;
 }
 
 /**
