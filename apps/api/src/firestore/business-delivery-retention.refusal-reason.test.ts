@@ -53,7 +53,19 @@ describe('retention refusals carry a stable reason', () => {
       reason: 'PATIENT_LEGAL_HOLD'
     });
   });
-  it('delete while still within the retention period, even under hold', async () => {
+  it('delete under legal hold, before archiving or within the retention period', async () => {
+    await expect(del({ legalHold: true })).rejects.toMatchObject({
+      reason: 'PATIENT_LEGAL_HOLD'
+    });
+    await expect(
+      del({
+        ...ARCHIVED,
+        restorableUntil: '2030-11-01T00:00:00.000Z',
+        legalHold: true
+      })
+    ).rejects.toMatchObject({ reason: 'PATIENT_LEGAL_HOLD' });
+  });
+  it('delete while still within the retention period', async () => {
     await expect(
       del({ ...ARCHIVED, restorableUntil: '2030-11-01T00:00:00.000Z' })
     ).rejects.toMatchObject({ reason: 'PATIENT_RETENTION_PERIOD_ACTIVE' });

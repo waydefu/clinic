@@ -332,9 +332,11 @@ function retentionRefusalReason(
   now: string
 ): ApiErrorReason | undefined {
   if (operation === 'archive') return undefined;
+  // Hold first: telling a manager to archive a held patient only adds a wasted step.
+  if (operation === 'permanent_delete' && patient['legalHold'] === true)
+    return 'PATIENT_LEGAL_HOLD';
   if (!hasArchivedAt(patient)) return 'PATIENT_NOT_ARCHIVED';
   if (operation !== 'permanent_delete') return undefined;
-  if (patient['legalHold'] === true) return 'PATIENT_LEGAL_HOLD';
   const until = stringField(patient, 'restorableUntil');
   return until !== undefined && Date.parse(now) < Date.parse(until)
     ? 'PATIENT_RETENTION_PERIOD_ACTIVE'
