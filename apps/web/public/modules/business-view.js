@@ -71,16 +71,6 @@ function synchronizePendingWriteKeyScope(csrf) {
   pendingWriteKeysCsrf = scope;
 }
 
-export function getBusinessWriteIdempotencyKey(action, payload, csrf) {
-  synchronizePendingWriteKeyScope(csrf);
-  const fingerprint = `${action}\u0000${JSON.stringify(payload)}`;
-  const existing = pendingWriteKeys.get(fingerprint);
-  if (existing) return existing;
-  const key = globalThis.crypto.randomUUID().replaceAll('-', '');
-  pendingWriteKeys.set(fingerprint, key);
-  return key;
-}
-
 /** 這筆寫入動到誰：患者代碼，或合作終止個案（個案代碼在 action 裡）。 */
 function writeTargets(fingerprint) {
   const [action, payload] = fingerprint.split('\u0000');
@@ -92,19 +82,27 @@ function writeTargets(fingerprint) {
 }
 
 /**
- * 寫入成功後呼叫。同一對象其他待重試的鍵也一起清掉：對象狀態已經變了，之後再做
- * 那些操作是新的操作，沿用舊鍵只會讓伺服器回放舊結果，實際上沒有執行。
+ * 內容相同的重試沿用原鍵。換成同一對象的另一個操作時，先丟掉該對象其他待重試的
+ * 鍵：對象狀態可能已經變了，之後再做那些操作是新的操作；沿用舊鍵只會讓伺服器回放
+ * 舊結果，畫面說成功、實際上沒有執行。
  */
+export function getBusinessWriteIdempotencyKey(action, payload, csrf) {
+  synchronizePendingWriteKeyScope(csrf);
+  const fingerprint = `${action}\u0000${JSON.stringify(payload)}`;
+  const existing = pendingWriteKeys.get(fingerprint);
+  if (existing) return existing;
+  const targets = writeTargets(fingerprint);
+  for (const pending of pendingWriteKeys.keys())
+    if (writeTargets(pending).some((id) => targets.includes(id)))
+      pendingWriteKeys.delete(pending);
+  const key = globalThis.crypto.randomUUID().replaceAll('-', '');
+  pendingWriteKeys.set(fingerprint, key);
+  return key;
+}
+
 export function clearBusinessWriteIdempotencyKey(action, payload, csrf) {
   synchronizePendingWriteKeyScope(csrf);
-  const done = `${action}\u0000${JSON.stringify(payload)}`;
-  const targets = writeTargets(done);
-  for (const pending of pendingWriteKeys.keys())
-    if (
-      pending === done ||
-      writeTargets(pending).some((id) => targets.includes(id))
-    )
-      pendingWriteKeys.delete(pending);
+  pendingWriteKeys.delete(`${action}\u0000${JSON.stringify(payload)}`);
 }
 
 export function clearBusinessWriteIdempotencyKeys() {

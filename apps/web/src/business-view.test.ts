@@ -122,7 +122,7 @@ describe('business write idempotency keys', () => {
   });
 });
 
-describe('pending keys after another write to the same target succeeds', () => {
+describe('pending keys after another write to the same target', () => {
   const key = (action: string, payload: object) =>
     getBusinessWriteIdempotencyKey(action, payload, 'csrf_test');
   const succeed = (action: string, payload: object) => {
@@ -156,6 +156,14 @@ describe('pending keys after another write to the same target succeeds', () => {
       expect(key(action, patient('patient_b', fields))).toBe(other);
     }
   );
+
+  it('uses a new key even when the opposite response is lost too', () => {
+    const first = key('retention-legal-hold', patient('patient_a', on));
+    const second = key('retention-legal-hold', patient('patient_a', off));
+    const third = key('retention-legal-hold', patient('patient_a', on));
+    expect(new Set([first, second, third]).size).toBe(3);
+    expect(key('retention-legal-hold', patient('patient_a', on))).toBe(third);
+  });
 
   it('treats both records of an identity confirmation as targets', () => {
     const lostA = key('retention-restore', patient('patient_a'));
