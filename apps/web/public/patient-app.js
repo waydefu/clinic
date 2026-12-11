@@ -50,6 +50,11 @@ const API_STORAGE_NOTICE = {
   confirmationError: '請勾選此項才能送出：確認資料會送到診所的測試伺服器。',
   announcement: '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
 };
+// 本機／線上預覽模式（資料只在這台瀏覽器）才明確設定的兩句；靜態預設是中性文字。
+const LOCAL_STORAGE_NOTICE = {
+  warning: '合成測試預覽｜勿填真實患者或健康資料；測試資料只存本機瀏覽器。',
+  confirmation: '我了解此頁為測試版本，填寫的資料只會保存在我這台裝置的瀏覽器。'
+};
 const elements = Object.fromEntries(
   [...document.querySelectorAll('[id]')].map((element) => [element.id, element])
 );
@@ -1992,6 +1997,13 @@ window.addEventListener('storage', async (event) => {
     message('預約系統已進入維護，請稍後再試。', 'info');
 });
 
+function applyLocalStorageNotices() {
+  elements['patient-preview-warning'].textContent =
+    LOCAL_STORAGE_NOTICE.warning;
+  elements['synthetic-confirmation-text'].textContent =
+    LOCAL_STORAGE_NOTICE.confirmation;
+}
+
 const environmentBadge = document.querySelector('.environment-badge');
 if (apiMode) {
   environmentBadge.lastChild.textContent = 'INTERNAL TEST';
@@ -2005,6 +2017,11 @@ if (apiMode) {
   environmentBadge.lastChild.textContent = 'ONLINE PREVIEW';
   elements['patient-env-boundary'].textContent =
     '公開網址持有人可存取 · 資料只保存在本機瀏覽器';
+  applyLocalStorageNotices();
+} else {
+  // 靜態預設是中性文字（P9）：「只保存在本機」只在確定是本機模式時才說。
+  elements['patient-env-boundary'].textContent = '資料只保存在本機瀏覽器';
+  applyLocalStorageNotices();
 }
 
 // 頁首在窄寬會折成兩列（320 寬 108px）：捲動對齊與黏頂狀態列用實際高度，焦點才不被蓋住。
