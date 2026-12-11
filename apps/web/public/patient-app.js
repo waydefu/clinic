@@ -1440,8 +1440,8 @@ async function setCalendarExports(appointment, context) {
   if (appointment === undefined) return;
   try {
     calendarExport ??= await import('./modules/calendar-export.js');
-    if (completedAppointment !== appointment || !currentPatientContext(context))
-      return;
+    // 模組可能在成功畫面之後才到；只要畫面上還是同一筆預約就補上按鈕。
+    if (completedAppointment !== appointment) return;
     google.href = calendarExport.buildGoogleCalendarUrl(appointment);
     google.hidden = false;
     download.hidden = false;
@@ -1449,8 +1449,7 @@ async function setCalendarExports(appointment, context) {
     elements['booking-complete-reminder'].textContent =
       '若未加入行事曆，系統不會再發出任何提醒。';
   } catch {
-    if (completedAppointment !== appointment || !currentPatientContext(context))
-      return;
+    if (completedAppointment !== appointment) return;
     elements['booking-complete-reminder'].textContent =
       '行事曆目前無法加入，請自行記下預約時間。';
   }
