@@ -66,6 +66,30 @@ describe('workbench sync', () => {
     expect(onStatus).toHaveBeenCalledWith({ ok: false, at: 0 });
   });
 
+  it('recovers after read throws synchronously', async () => {
+    const apply = vi.fn();
+    const onStatus = vi.fn();
+    const read = vi
+      .fn()
+      .mockImplementationOnce(() => {
+        throw new Error('sync boom');
+      })
+      .mockImplementationOnce(() => Promise.resolve({ rows: 7 }));
+    const sync = createWorkbenchSync({
+      read,
+      apply,
+      isEditing: () => false,
+      enabled: () => true,
+      onStatus
+    });
+    await sync.refresh();
+    await sync.refresh();
+    expect(read).toHaveBeenCalledTimes(2);
+    expect(apply).toHaveBeenCalledTimes(1);
+    expect(apply).toHaveBeenCalledWith({ rows: 7 });
+    expect(onStatus.mock.calls[0][0].ok).toBe(false);
+  });
+
   it('only rereads on visibility when the last read is older than the limit', async () => {
     let clock = 1_000_000;
     const read = vi.fn(() => Promise.resolve({}));
