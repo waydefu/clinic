@@ -358,6 +358,13 @@ const OPERATIONAL_TASKS = [
     tone: 'danger'
   },
   {
+    key: 'patientCancellations',
+    title: '患者已自行取消',
+    why: '時段已經空出來；需要時可聯絡患者另約',
+    href: '#appointments-section',
+    tone: 'warning'
+  },
+  {
     key: 'pendingFollowUps',
     title: '回診尚未決定',
     why: '患者離開前應確認是否需要回診',
@@ -407,7 +414,7 @@ export function renderTasks(state) {
   return pending
     .map(
       (task, index) =>
-        `<a class="task-card task-${task.tone}${index === 0 ? ' task-lead' : ''}" href="${task.href}"><strong>${task.count}</strong><span class="task-title">${escapeHtml(task.title)}</span><span class="task-why">${escapeHtml(task.why)}</span></a>`
+        `<a class="task-card task-${task.tone}${index === 0 ? ' task-lead' : ''}" data-task-key="${task.key}" href="${task.href}"><strong>${task.count}</strong><span class="task-title">${escapeHtml(task.title)}</span><span class="task-why">${escapeHtml(task.why)}</span></a>`
     )
     .join('');
 }

@@ -10,7 +10,10 @@ import {
 } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { schedulesEqual, validateSchedule } from './schedule-engine.js';
-import { overdueAppointments } from './case-management.js';
+import {
+  overdueAppointments,
+  patientCancelledAppointments
+} from './case-management.js';
 import { applyOnlineStateLimits } from './online-panels.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
 
@@ -1111,7 +1114,15 @@ export function createInternalTestBookingTransport({
               status: item.status
             }))
           }),
-          // Patient self-cancel (C-07) needs the backend to record who cancelled; pending owner decision.
+          // 患者自行取消（C-07）：伺服器只在患者本人取消時回 patientCancelledAt。
+          patientCancellations: patientCancelledAppointments({
+            appointments: listed.appointments.map((item) => ({
+              id: item.appointmentId,
+              startsAt: item.startsAt,
+              status: item.status,
+              patientCancelledAt: item.patientCancelledAt
+            }))
+          }),
           pendingFollowUps: listed.appointments
             .filter(
               (item) =>
@@ -1148,6 +1159,10 @@ export function createInternalTestBookingTransport({
           // 櫃台營運備註（STAFF-NOTE-2026-11-28）：同樣只在櫃台清單回傳。
           ...(Array.isArray(item.noteTags) ? { noteTags: item.noteTags } : {}),
           ...(item.nhiCardMissing === true ? { nhiCardMissing: true } : {}),
+          ...(typeof item.patientCancelledAt === 'string' &&
+          item.patientCancelledAt !== ''
+            ? { patientCancelledAt: item.patientCancelledAt }
+            : {}),
           ...(typeof item.noteText === 'string'
             ? { noteText: item.noteText }
             : {})
