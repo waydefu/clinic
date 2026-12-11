@@ -81,7 +81,9 @@ test('touch emulation during a full-page capture', async ({ browser }) => {
   const seen = await page.evaluate(
     () => (window as unknown as { seen: boolean[] }).seen
   );
-  console.warn(`coarse-pointer states around fullPage: ${JSON.stringify(seen)}`);
+  console.warn(
+    `coarse-pointer states around fullPage: ${JSON.stringify(seen)}`
+  );
 });
 
 async function setTheme(page: Page, theme: string) {
