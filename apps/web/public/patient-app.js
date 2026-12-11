@@ -11,11 +11,7 @@ import {
 import { renderTagOptions } from './modules/tag-picker.js';
 import { openPolicyDialog } from './modules/policy-dialog.js';
 import { fieldErrors } from './modules/patient-registry.js';
-import {
-  PATIENT_LOOKUP_ERROR,
-  patientCancellationEligibility,
-  patientRescheduleTargets
-} from './modules/patient-booking-management.js';
+import { PATIENT_LOOKUP_ERROR } from './modules/patient-booking-management.js';
 import { isUpcomingSlot } from './modules/schedule-engine.js';
 import {
   DEFAULT_ANNOUNCEMENT_BODY,
@@ -44,7 +40,9 @@ const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
 // 診所的測試伺服器，同樣那幾句就必須換掉，不能照樣說「只存瀏覽器」。
 const apiMode = isInternalTestBookingEnabled();
 const API_STORAGE_NOTICE = {
-  warning: '合成測試預覽｜勿填真實患者或健康資料。',
+  // 長度與 patient.html 的預設句相近：換字時橫幅行數不變，頁面不位移（CLS）。
+  warning:
+    '合成測試預覽｜勿填真實患者或健康資料；請只用虛構的姓名、電話與出生月日。',
   confirmation: '我了解此頁為測試版本，填寫的資料會送到診所的測試伺服器。',
   confirmationError: '請勾選此項才能送出：確認資料會送到診所的測試伺服器。',
   announcement: '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
@@ -77,7 +75,7 @@ let activeSlotDate;
 let activeSlotMonth;
 let managedAppointments = [];
 let lastLookupVerification;
-// 查到回診指示、還沒按「預約回診時段」：要顯示的句子與查詢時輸入的電話生日。
+// 查到回診指示、還沒按「預約回診時段」：查詢結果與查詢時輸入的電話生日。
 let returnInvite;
 let bookingManagementReturnFocus;
 let verifiedReturnBooking = false;
@@ -573,8 +571,10 @@ function scheduleMaintenanceResume() {
 function renderFollowUpChoice() {
   const followUp = apiMode ? undefined : latestFollowUp();
   if (apiMode && !verifiedReturnBooking) {
+    // 行數與 patient.html 的載入說明相同，資料到達時不位移（CLS）；
+    // 「已經約好的回診…」那句固定寫在 patient.html。
     elements['follow-up-choice-status'].textContent =
-      '醫師請您回診？按「回診」，輸入電話與生日，就能選時段預約。已經約好的回診，可以在「查詢／取消預約」查看、改期或取消。';
+      '醫師請您回診？按「回診」，輸入電話與生日，就能選時段預約。';
     return;
   }
   elements['follow-up-choice-status'].textContent =
@@ -895,19 +895,6 @@ function updateSubmitState() {
     : `聯絡資料：${name.trim() ? '已填寫姓名' : '尚未填寫姓名'}；${phone.trim() ? '電話末四碼 ' + phone.replace(/\D/g, '').slice(-4) : '尚未填寫電話'}`;
 }
 
-function statusLabel(status) {
-  return (
-    {
-      confirmed: '預約成立',
-      arrived: '已到診',
-      completed: '已完成到診',
-      cancelled: '已取消',
-      no_show: '未到',
-      cancellation_requested: '取消處理中'
-    }[status] ?? status
-  );
-}
-
 // 日期與時間各是一整塊（.when）：放不下就整塊換到下一行；比整行還寬時（放大文字）
 // 才在小塊之間換行，「2026年」「12月3日」「星期四」「12:00」本身不斷開。
 const piece = (text) => `<span>${escapeHtml(text)}</span>`;
@@ -925,22 +912,12 @@ const shortWhen = (startsAt) =>
     .replace(/ 星期(.)$/, '（$1）')} ${formatTime(startsAt)}`;
 const original = (appointment) =>
   `${shortWhen(appointment.startsAt)} 的${BOOKING_KIND_LABELS[appointment.bookingKind] ?? ''}${appointment.itemLabel ? `（${appointment.itemLabel}）` : ''}`;
-// 姓名由伺服器遮罩；舊版 API 沒給就不寫姓名。日期是台北日期，例如「12月20日」。
-const returnInviteText = ({ maskedName = '已確認身分', followUpDueAt }) =>
-  followUpDueAt === undefined
-    ? `${maskedName}，醫師請您回診，請選一個時段預約。`
-    : `${maskedName}，醫師建議 ${shortWhen(followUpDueAt).split('（')[0]}前回診。`;
 // 對外只給可照唸的 4 碼英數（去掉底線等符號、大寫），不露出內部 id 的樣子。
 const codeLabel = (id) =>
   `預約末碼 ${id
     .replace(/[^a-z0-9]/gi, '')
     .slice(-4)
     .toUpperCase()}`;
-const kindItem = (appointment) =>
-  [BOOKING_KIND_LABELS[appointment.bookingKind], appointment.itemLabel]
-    .filter(Boolean)
-    .join(' · ');
-
 function setComplete(eyebrow, heading, description) {
   elements['booking-complete-mark'].textContent = '✓';
   elements['booking-complete-eyebrow'].textContent = eyebrow;
@@ -1552,62 +1529,48 @@ function lookupVerification() {
   };
 }
 
+// 卡片內容在查詢或建立預約之後才用到，延後載入。
+let bookingCards;
+async function loadBookingCards() {
+  bookingCards ??= await import('./modules/patient-booking-cards.js');
+}
+
 function renderManagedAppointments() {
-  // 有回診邀請時一定沒有預約卡：每次查詢都先清空兩者。
-  if (returnInvite !== undefined) {
-    elements['booking-lookup-results'].innerHTML = assertRenderable(
-      `<article class="booking-lookup-card"><strong>${escapeHtml(returnInvite.text)}</strong><button class="button button-primary" type="button" data-return-book>預約回診時段</button></article>`
-    );
+  const box = elements['booking-lookup-results'];
+  if (returnInvite === undefined && managedAppointments.length === 0) {
+    box.replaceChildren();
     return;
   }
-  elements['booking-lookup-results'].innerHTML = assertRenderable(
-    managedAppointments
-      .map((appointment) => {
-        const eligibility = patientCancellationEligibility(
-          appointment,
-          Date.now()
+  if (bookingCards === undefined) {
+    // 載入後依當時的狀態重畫；查詢身分若已換人，畫的就是新的內容。
+    // 剛建立預約時對話框沒開：載不到也不能把成功訊息換成錯誤，打開時會再試。
+    loadBookingCards().then(renderManagedAppointments, () => {
+      if (elements['booking-management-dialog'].open)
+        message(
+          `無法顯示預約內容，請重新整理或來電 ${CLINIC.phoneDisplay}。`,
+          'error',
+          'booking-lookup-status'
         );
-        const status = statusLabel(appointment.status);
-        const canManage = !apiMode || Boolean(currentReturnSession());
-        const pending = managedOperationPending(appointment.id)
-          ? 'disabled'
-          : '';
-        const cancelAction =
-          eligibility.allowed && !canManage
-            ? `<p>目前沒有可用的線上身分確認，取消或改期請<a href="${escapeHtml(CLINIC.phoneHref)}">來電診所 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
-            : eligibility.allowed
-              ? `<button class="button button-secondary booking-cancel" type="button" data-managed-cancel="${escapeHtml(appointment.id)}" ${pending}>取消這筆預約</button>`
-              : ['phone_required', 'time_unavailable'].includes(
-                    eligibility.code
-                  )
-                ? '<div class="booking-cancel-contact" data-contact-fallback></div>'
-                : '';
-        const targets =
-          eligibility.allowed && canManage && dataReady
-            ? patientRescheduleTargets(state, appointment, Date.now())
-            : [];
-        const rescheduleAction =
-          eligibility.allowed && targets.length > 0
-            ? `<div class="booking-lookup-reschedule"><label>改期時段<select name="targetSlotId" data-managed-reschedule-slot="${escapeHtml(appointment.id)}" ${pending}><option value="">請選擇新時段</option>${targets
-                .map(
-                  (slot) =>
-                    `<option value="${escapeHtml(slot.id)}" data-at="${escapeHtml(slot.startsAt)}">${escapeHtml(formatFullDate(slot.startsAt))} ${escapeHtml(formatTime(slot.startsAt))}</option>`
-                )
-                .join(
-                  ''
-                )}</select></label><button class="button button-secondary" type="button" data-managed-reschedule="${escapeHtml(appointment.id)}" ${pending}>改期</button></div>`
-            : '';
-        const who = appointment.maskedName
-          ? `<span>${escapeHtml(appointment.maskedName)}</span>`
-          : '';
-        return `<article class="booking-lookup-card">${who}<div class="booking-lookup-card-heading"><strong>${escapeHtml(formatFullDate(appointment.startsAt))} ${escapeHtml(formatTime(appointment.startsAt))}</strong><span class="status-chip status-${escapeHtml(appointment.status)}">${escapeHtml(status)}</span></div><span>${escapeHtml(kindItem(appointment))}</span><span class="code">${escapeHtml(codeLabel(appointment.id))}</span>${rescheduleAction}${cancelAction}</article>`;
-      })
-      .join('')
+    });
+    return;
+  }
+  // 有回診邀請時一定沒有預約卡：每次查詢都先清空兩者。
+  box.innerHTML = assertRenderable(
+    returnInvite !== undefined
+      ? bookingCards.returnInviteHtml(returnInvite.result)
+      : managedAppointments
+          .map((appointment) =>
+            bookingCards.managedCardHtml(appointment, {
+              code: codeLabel(appointment.id),
+              state: dataReady ? state : undefined,
+              canManage: !apiMode || Boolean(currentReturnSession()),
+              busy: managedOperationPending(appointment.id),
+              nowMs: Date.now()
+            })
+          )
+          .join('')
   );
-  if (
-    elements['booking-lookup-results'].querySelector('[data-contact-fallback]')
-  )
-    void fillContact();
+  if (box.querySelector('[data-contact-fallback]')) void fillContact();
 }
 
 // 暫時性錯誤與名額被搶顯示伺服器的中文訊息；「請來電」只留給其餘被拒的情況。
@@ -1738,6 +1701,8 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     anchorId: 'booking-lookup-status',
     context,
     action: async () => {
+      // 先備妥卡片，結果一到就能畫出並移入焦點；載不到時由繪製那邊說明。
+      await loadBookingCards().catch(() => {});
       const result = await client.request('/patient/bookings/lookup', {
         method: 'POST',
         body: JSON.stringify(verification)
@@ -1782,7 +1747,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
     },
     onSuccess: async (result) => {
       if (result?.outcome === 'schedule') {
-        returnInvite = { typedContact, text: returnInviteText(result) };
+        returnInvite = { typedContact, result };
         renderManagedAppointments();
         message('找到您的回診資料。', 'success', 'booking-lookup-status');
         return;
