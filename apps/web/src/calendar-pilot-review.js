@@ -346,3 +346,26 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
   daySelect.onchange = renderTimes;
   renderTimes();
 }
+
+const CONFLICT_TAIL =
+  '這筆已改列為衝突；請按「保留診所的時間」，要改期請到工作臺選';
+/** 伺服器沒有照按鈕的意思完成時，說出實際結果與原因（原因只在按下當時回傳）。 */
+const REFUSAL_MESSAGES = Object.freeze({
+  wrong_minute: `沒有採用：Google 日曆上的開始時間不能預約。初診只能約整點或半點，回診只能約 15 分或 45 分。${CONFLICT_TAIL}時段。`,
+  slot_closed: `沒有採用：診所這個時段沒有開放預約（可能是休診、營業時間外、固定不開放的時段，或超過可預約的日期）。${CONFLICT_TAIL}時段。`,
+  slot_occupied: `沒有採用：這個時段已經有其他預約。${CONFLICT_TAIL}其他時段。`,
+  appointment_changed:
+    '沒有採用：Google 日曆變更之後，這筆預約在診所系統又改過時間或狀態。這筆 Google 變更已失效，不會寫入；請到工作臺確認目前的預約。'
+});
+const STATUS_MESSAGES = Object.freeze({
+  conflict:
+    '無法直接採用：這個時間不在可預約時段或已被占用，已改列為衝突。請改按「保留診所的時間」。',
+  superseded: '這筆預約在這段期間已有變動，這筆 Google 變更已失效，不會寫入。'
+});
+
+export function outcomeMessage(response) {
+  return (
+    REFUSAL_MESSAGES[response?.refusalReason] ??
+    STATUS_MESSAGES[response?.candidate?.status]
+  );
+}

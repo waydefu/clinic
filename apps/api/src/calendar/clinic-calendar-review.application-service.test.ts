@@ -944,7 +944,9 @@ describe('ClinicCalendarReviewApplicationService refusalReason (F-W12-35-b)', ()
 
   it('gives no reason for a successful approval, and replays the same reason', async () => {
     const ok = harness();
-    const accepted = await ok.service.tryReview(approve('calendar_candidate_0204'));
+    const accepted = await ok.service.tryReview(
+      approve('calendar_candidate_0204')
+    );
     expect(accepted?.refusalReason).toBeUndefined();
     const { service } = harness({
       candidate: { ...pending, startsAt: '2030-01-02T06:30:00.000Z' }
