@@ -422,7 +422,9 @@ test.describe('商務與驗收工作區', () => {
 
     await page.getByLabel('尾款證據編號').fill('evidence_synthetic_007');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();
-    await expect(page.locator('#business-section')).toContainText('操作已完成');
+    await expect(page.locator('#business-section')).toContainText(
+      '尾款已確認（證據 evidence_synthetic_007）'
+    );
     expect(writes).toHaveLength(1);
     expect(writes[0]?.body).toEqual({
       idempotencyKey: expect.stringMatching(/^[a-f0-9]{32}$/),
@@ -1205,10 +1207,11 @@ test.describe('商務與驗收工作區', () => {
       .filter({ hasNot: page.locator('article') })
       .getByRole('button', { name: '選這位' })
       .click();
-    await expect(section).toContainText('待永久刪除清單第 2 位');
+    await expect(section).toContainText('已選：待永久刪除清單第 2 位');
     await page.getByLabel('我確認永久刪除此患者資料').check();
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
-    await expect(section).toContainText('永久刪除已完成');
+    // 清單接著重新編號，成功訊息寫明是「原清單」的順位。
+    await expect(section).toContainText('永久刪除已完成：原清單第 2 位');
     expect(writes.map((write) => write.body.patientId)).toEqual([
       'patient_test_pending_b'
     ]);
@@ -1225,7 +1228,6 @@ test.describe('商務與驗收工作區', () => {
       .filter({ hasNot: page.locator('article') })
       .getByRole('button', { name: '選這位' })
       .click();
-    // 成功訊息也帶著同一個標籤，所以看「已選：」那一行，不看整區文字。
     await expect(section).toContainText('已選：待永久刪除清單第 2 位');
     pending = pending.filter(
       (item) => item.patientId !== 'patient_test_pending_a'

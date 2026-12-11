@@ -146,7 +146,8 @@ import {
     },
     {
       provide: BUSINESS_TERMINATION_APPLICATION,
-      useFactory: () => {
+      inject: [STRUCTURED_LOGGER],
+      useFactory: (logger: StructuredLogger) => {
         const config = readBusinessDeliveryConfig(process.env);
         const clock = () => new Date().toISOString();
         const refuse = () => Promise.reject(new Error('disabled'));
@@ -167,7 +168,7 @@ import {
         const app = defaultFirebaseApp();
         return new BusinessTerminationApplicationService(
           config,
-          new FirestoreBusinessTerminationRepository(getFirestore(app)),
+          new FirestoreBusinessTerminationRepository(getFirestore(app), logger),
           new FreshReauthenticationVerifier(getAuth(app)),
           clock
         );

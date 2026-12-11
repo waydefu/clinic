@@ -40,6 +40,7 @@ const MILESTONE_STATUS_LABELS = Object.freeze({
 });
 const NO_PATIENT = '尚未選擇患者，請先用上面的「找患者」。';
 const TARGET_CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
+const CONTENT_CHANGED = '欄位內容已變更，沒有送出，請核對後再按一次。';
 const REAUTH_PENDING =
   '正在重新登入…會另外打開 Google 視窗。完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。';
 const TERMINATION_STATE_LABELS = Object.freeze({
@@ -80,9 +81,30 @@ export function getBusinessWriteIdempotencyKey(action, payload, csrf) {
   return key;
 }
 
+/** 這筆寫入動到誰：患者代碼，或合作終止個案（個案代碼在 action 裡）。 */
+function writeTargets(fingerprint) {
+  const [action, payload] = fingerprint.split('\u0000');
+  const termination = /^termination-\w+-(\w+)/.exec(action)?.[1];
+  return Object.entries(JSON.parse(payload))
+    .filter(([name]) => /patientId$/i.test(name))
+    .map(([, id]) => id)
+    .concat(termination ?? []);
+}
+
+/**
+ * 寫入成功後呼叫。同一對象其他待重試的鍵也一起清掉：對象狀態已經變了，之後再做
+ * 那些操作是新的操作，沿用舊鍵只會讓伺服器回放舊結果，實際上沒有執行。
+ */
 export function clearBusinessWriteIdempotencyKey(action, payload, csrf) {
   synchronizePendingWriteKeyScope(csrf);
-  pendingWriteKeys.delete(`${action}\u0000${JSON.stringify(payload)}`);
+  const done = `${action}\u0000${JSON.stringify(payload)}`;
+  const targets = writeTargets(done);
+  for (const pending of pendingWriteKeys.keys())
+    if (
+      pending === done ||
+      writeTargets(pending).some((id) => targets.includes(id))
+    )
+      pendingWriteKeys.delete(pending);
 }
 
 export function clearBusinessWriteIdempotencyKeys() {
@@ -421,6 +443,12 @@ function reportError(error) {
     : '操作未完成，請稍後再試。';
 }
 
+/** 等待重新登入時欄位仍可編輯：送出前內容要與按下時相同，否則不送。 */
+const unchangedSince = (readPayload, payload) => ({
+  stillValid: () => JSON.stringify(readPayload()) === JSON.stringify(payload),
+  changedMessage: CONTENT_CHANGED
+});
+
 /**
  * 商務寫入流程。writeLock 由整個分頁共用，同一時間只會有一筆寫入；失敗時保留
  * 冪等鍵並放開按鈕，重試沿用同一份 payload 與鍵，但每次都重新要求新的再驗證 token。
@@ -450,6 +478,7 @@ export function createBusinessWriteRunner({
       reauthenticate = false,
       refresh = false,
       stillValid = () => true,
+      changedMessage = TARGET_CHANGED,
       responseLabel = () => '操作已完成。'
     } = {}
   ) => {
@@ -471,7 +500,7 @@ export function createBusinessWriteRunner({
         : undefined;
       if (!isViewActive() || controller.signal.aborted) return false;
       if (!stillValid()) {
-        setStatus(TARGET_CHANGED, 'error');
+        setStatus(changedMessage, 'error');
         settled = true;
         return false;
       }
@@ -837,18 +866,24 @@ export function initializeBusinessView({
         );
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
-          const payload = {
+          const readPayload = () => ({
             expectedVersion: data.revision,
             evidenceRef: evidenceRef.value,
             launchDate: launchDate.value
-          };
+          });
+          const payload = readPayload();
           if (
             await runWrite(
               submit,
               'formal_launch',
               '/v1/business-delivery/milestones/formal_launch/acknowledgements',
               payload,
-              { reauthenticate: true }
+              {
+                reauthenticate: true,
+                ...unchangedSince(readPayload, payload),
+                responseLabel: () =>
+                  `正式上線日已確認：${payload.launchDate}（證據 ${payload.evidenceRef}）。`
+              }
             )
           )
             await loadMilestones();
@@ -869,16 +904,23 @@ export function initializeBusinessView({
         form.append(makeField('尾款證據編號', evidenceRef), submit);
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
+          const readPayload = () => ({
+            expectedVersion: data.revision,
+            evidenceRef: evidenceRef.value
+          });
+          const payload = readPayload();
           if (
             await runWrite(
               submit,
               'final_payment',
               '/v1/business-delivery/milestones/final_payment/acknowledgements',
+              payload,
               {
-                expectedVersion: data.revision,
-                evidenceRef: evidenceRef.value
-              },
-              { reauthenticate: true }
+                reauthenticate: true,
+                ...unchangedSince(readPayload, payload),
+                responseLabel: () =>
+                  `尾款已確認（證據 ${payload.evidenceRef}）。`
+              }
             )
           )
             await loadMilestones();
@@ -1010,40 +1052,27 @@ export function initializeBusinessView({
       exportTo.focus();
       return;
     }
-    const payload = {
+    const readPayload = () => ({
       format: 'csv',
       from: exportFrom.value,
       to: exportTo.value
-    };
-    const key = nextKey('export-create', payload);
-    const controller = new AbortController();
-    if (writeLock.controller) return;
-    writeLock.controller = controller;
-    exportSubmit.disabled = true;
-    setStatus(REAUTH_PENDING);
-    try {
-      const reauthToken = await requestFreshIdToken({
-        target,
-        signal: controller.signal
-      });
-      if (!isViewActive() || controller.signal.aborted) return;
-      const job = await api('/v1/business-delivery/exports', {
-        method: 'POST',
-        body: { idempotencyKey: key, ...payload },
-        reauthToken,
-        signal: controller.signal
-      });
-      if (!isViewActive() || controller.signal.aborted) return;
-      clearKey('export-create', payload);
-      exportList.prepend(makeExportCard(job));
-      setStatus('匯出工作已建立。', 'success');
-      void loadRecentExports();
-    } catch (error) {
-      if (!controller.signal.aborted) setStatus(reportError(error), 'error');
-    } finally {
-      if (writeLock.controller === controller) writeLock.controller = undefined;
-      exportSubmit.disabled = false;
-    }
+    });
+    const payload = readPayload();
+    const job = await runWrite(
+      exportSubmit,
+      'export-create',
+      '/v1/business-delivery/exports',
+      payload,
+      {
+        reauthenticate: true,
+        ...unchangedSince(readPayload, payload),
+        responseLabel: () =>
+          `匯出工作已建立（${payload.from} 至 ${payload.to}）。`
+      }
+    );
+    if (!job) return;
+    exportList.prepend(makeExportCard(job));
+    void loadRecentExports();
   });
 
   // 目前選取的患者（找患者或清單選取）；沒有手動輸入代碼的欄位。
@@ -1074,6 +1103,10 @@ export function initializeBusinessView({
     { reauthenticate = false, stillConfirmed = () => true } = {}
   ) => {
     const { patientId = '', label } = selected ?? {};
+    // 成功後清單會重讀並重新編號，訊息裡的順位要寫明是原本那份清單的。
+    const who = selectedFromList
+      ? label.replace('待永久刪除清單', '原清單')
+      : label;
     return runWrite(
       control,
       `retention-${action}`,
@@ -1083,7 +1116,7 @@ export function initializeBusinessView({
         reauthenticate,
         refresh: true,
         stillValid: () => selected?.patientId === patientId && stillConfirmed(),
-        responseLabel: (result) => responseLabel(result, label)
+        responseLabel: (result) => responseLabel(result, who)
       }
     );
   };

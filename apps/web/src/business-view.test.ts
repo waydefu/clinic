@@ -122,6 +122,75 @@ describe('business write idempotency keys', () => {
   });
 });
 
+describe('pending keys after another write to the same target succeeds', () => {
+  const key = (action: string, payload: object) =>
+    getBusinessWriteIdempotencyKey(action, payload, 'csrf_test');
+  const succeed = (action: string, payload: object) => {
+    key(action, payload);
+    clearBusinessWriteIdempotencyKey(action, payload, 'csrf_test');
+  };
+  const patient = (patientId: string, fields = {}) => ({
+    patientId,
+    ...fields
+  });
+  const on = { hold: true, reasonCode: 'other' };
+  const off = { hold: false, reasonCode: 'other' };
+
+  afterEach(() => clearBusinessWriteIdempotencyKeys());
+
+  it.each([
+    ['hold', 'retention-legal-hold', on, 'retention-legal-hold', off],
+    ['archive', 'retention-archive', {}, 'retention-restore', {}],
+    ['restore', 'retention-restore', {}, 'retention-archive', {}]
+  ])(
+    '%s: lost response, then the opposite succeeds, then again uses a new key',
+    (_name, action, fields, opposite, oppositeFields) => {
+      const lost = key(action, patient('patient_a', fields));
+      const other = key(action, patient('patient_b', fields));
+      // 單純重試（中間沒有別的成功寫入）沿用原鍵。
+      expect(key(action, patient('patient_a', fields))).toBe(lost);
+
+      succeed(opposite, patient('patient_a', oppositeFields));
+
+      expect(key(action, patient('patient_a', fields))).not.toBe(lost);
+      expect(key(action, patient('patient_b', fields))).toBe(other);
+    }
+  );
+
+  it('treats both records of an identity confirmation as targets', () => {
+    const lostA = key('retention-restore', patient('patient_a'));
+    const lostB = key('retention-archive', patient('patient_b'));
+    const other = key('retention-archive', patient('patient_c'));
+    succeed('retention-confirm-identity', {
+      provisionalPatientId: 'patient_b',
+      archivedPatientId: 'patient_a',
+      reasonCode: 'other'
+    });
+    expect(key('retention-restore', patient('patient_a'))).not.toBe(lostA);
+    expect(key('retention-archive', patient('patient_b'))).not.toBe(lostB);
+    expect(key('retention-archive', patient('patient_c'))).toBe(other);
+  });
+
+  it('clears the same termination case only', () => {
+    const receipt = { receiptKind: 'data_return', exportId: 'exp_1' };
+    const version = { expectedVersion: 1 };
+    const lost = key('termination-receipt-term_a-data_return', receipt);
+    const lostClose = key('termination-close-term_a', version);
+    const other = key('termination-receipt-term_b-data_return', receipt);
+    const open = key('termination-open', { noticeDate: '2026-12-11' });
+    succeed('termination-receipt-term_a-access_revocation', {
+      receiptKind: 'access_revocation',
+      evidenceRef: 'ev-1'
+    });
+    expect(key('termination-receipt-term_a-data_return', receipt)).not.toBe(
+      lost
+    );
+    expect(key('termination-close-term_a', version)).not.toBe(lostClose);
+    expect(key('termination-receipt-term_b-data_return', receipt)).toBe(other);
+    expect(key('termination-open', { noticeDate: '2026-12-11' })).toBe(open);
+  });
+});
+
 describe('business view access invalidation cleanup', () => {
   it('releases only business bindings and resets the parent disposer once', () => {
     const heading = {};
@@ -566,6 +635,35 @@ describe('createBusinessWriteRunner target check after re-authentication', () =>
     expect(view.setStatus).toHaveBeenLastCalledWith(CHANGED, 'error');
     expect(view.control.disabled).toBe(false);
     expect(view.writeLock.controller).toBeUndefined();
+  });
+
+  it('explains edited fields with the message the caller gives', async () => {
+    const setStatus = vi.fn();
+    const api = vi.fn();
+    const run = createBusinessWriteRunner({
+      writeLock: { controller: undefined },
+      isViewActive: () => true,
+      nextKey: () => 'key_1',
+      clearKey: vi.fn(),
+      setStatus,
+      api,
+      target: {} as never,
+      loadPendingDeletion: vi.fn(),
+      requestToken: () => Promise.resolve('token')
+    });
+    await run(
+      { disabled: false },
+      'formal_launch',
+      '/x',
+      { launchDate: '2026-12-14' },
+      {
+        reauthenticate: true,
+        stillValid: () => false,
+        changedMessage: '欄位內容已變更'
+      }
+    );
+    expect(api).not.toHaveBeenCalled();
+    expect(setStatus).toHaveBeenLastCalledWith('欄位內容已變更', 'error');
   });
 
   it('sends the pressed target once when the screen is unchanged', async () => {
