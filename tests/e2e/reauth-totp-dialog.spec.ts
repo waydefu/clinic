@@ -11,10 +11,14 @@ const bundle = buildSync({
   write: false
 }).outputFiles[0]!.text;
 
+// 只有這個檔案放寬 CSP：要注入打包後的 inline script，/staff 的 script-src 與
+// Trusted Types 會擋掉。test.use 的範圍是本檔，不影響其他 spec。
+test.use({ bypassCSP: true });
+
 async function openDialog(page: Page, width: number) {
   await page.setViewportSize({ width, height: 800 });
   await page.goto('/staff');
-  await page.addStyleTag({ url: '/calendar-pilot.css' });
+  await page.addStyleTag({ path: 'apps/web/public/calendar-pilot.css' });
   await page.addScriptTag({ content: bundle });
   await page.evaluate(() => {
     const w = window as unknown as {
