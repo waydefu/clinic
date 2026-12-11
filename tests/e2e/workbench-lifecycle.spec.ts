@@ -1055,6 +1055,26 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(page.locator('#status')).toContainText('預約已建立');
   });
 
+  for (const width of [390, 1280]) {
+    test(`切換工作區後，上一個動作的成功訊息不再留在狀態列（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await login(page);
+      // 登入成功訊息是先設 hash 才寫入，不能被後到的 hashchange 清掉。
+      await expect(page.locator('#status')).toContainText('已登入為');
+      await createBooking(page);
+      await expect(page.locator('#status')).toContainText('預約已建立');
+      await page.evaluate(() => {
+        window.location.hash =
+          window.location.hash === '#appointments-section'
+            ? 'overview'
+            : 'appointments-section';
+      });
+      await expect(page.locator('#status')).toHaveText('');
+    });
+  }
+
   test('permission denied：不渲染無權限動作，受限 hash 走狀態列', async ({
     page
   }) => {

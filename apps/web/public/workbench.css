@@ -182,6 +182,14 @@ html.synthetic-workbench-ready .cp-boot-status {
     color var(--motion-fast) var(--ease-standard);
   z-index: 7;
 }
+/* 清空後的訊息列不留框和圓點，高度保留避免版面跳動。 */
+.status-banner:empty {
+  background: transparent;
+  border-color: transparent;
+}
+.status-banner:empty::before {
+  background: transparent;
+}
 .status-banner::before {
   background: var(--forest);
   border-radius: var(--radius-circle);
@@ -778,6 +786,16 @@ html.synthetic-workbench-ready .cp-boot-status {
   font: inherit;
   font-weight: var(--weight-bold);
   padding: var(--space-4xs) var(--space-3xs);
+}
+/* 主要用手指操作的裝置：標題只是程式給報讀器的落點，不能用 Tab 走到，不畫鍵盤焦點框；
+   鍵盤快捷鍵也用不到。有滑鼠或觸控板的電腦不變。 */
+@media (pointer: coarse) {
+  .section-heading [tabindex='-1']:focus-visible {
+    outline: none;
+  }
+  .shortcut-hint {
+    display: none;
+  }
 }
 .appointment-pagination {
   align-items: center;
