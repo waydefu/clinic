@@ -1692,6 +1692,33 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     }
   });
 
+  it('returns patientCancelledAt on the staff clinic list only', async () => {
+    const patients = new InMemoryPatientDirectory();
+    const { service } = createBoundService(patients);
+    patients.appointments.push({
+      appointmentId: 'appointment_self_cancel_001',
+      patientId: 'patient_opaque_101',
+      slotId: 'slot_001',
+      bookingKind: 'initial',
+      status: 'cancelled',
+      startsAt: '2026-07-25T04:00:00.000Z',
+      patientCancelledAt: '2026-07-24T04:00:00.000Z'
+    });
+    const clinic = await service.list('clinic', {
+      actorId: 'actor_verified_001',
+      actorRole: 'test_front_desk'
+    });
+    expect(clinic.appointments[0]?.patientCancelledAt).toBe(
+      '2026-07-24T04:00:00.000Z'
+    );
+    const mine = await service.list('mine', {
+      actorId: 'patient_opaque_101',
+      actorRole: 'patient',
+      verifiedPatientId: 'patient_opaque_101'
+    });
+    expect(mine.appointments[0]).not.toHaveProperty('patientCancelledAt');
+  });
+
   it('creates a follow-up when the stored active pointer names a cancelled follow-up', async () => {
     const patients = new InMemoryPatientDirectory();
     let n = 0;

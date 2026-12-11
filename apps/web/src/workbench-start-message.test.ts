@@ -35,6 +35,7 @@ function harness({
     message: vi.fn(),
     elements: {
       status: { setAttribute: vi.fn(), focus: vi.fn() },
+      'login-view': { hidden: false },
       'login-account': { focus: vi.fn() }
     }
   };

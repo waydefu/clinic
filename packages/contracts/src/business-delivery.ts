@@ -320,6 +320,24 @@ export const BusinessTerminationResponseSchema = z
   })
   .strict();
 
+/** List row only: no receipts, actor or hash; the single GET reads the rest. */
+export const BusinessTerminationListResponseSchema = z
+  .object({
+    terminations: z
+      .array(
+        z
+          .object({
+            terminationId: OpaqueIdentifierSchema,
+            state: BusinessTerminationStateSchema,
+            noticeDate: LocalDateSchema,
+            noticeDueAt: UtcIsoTimestampSchema
+          })
+          .strict()
+      )
+      .max(20)
+  })
+  .strict();
+
 export type CreateBusinessTerminationRequest = z.infer<
   typeof CreateBusinessTerminationRequestSchema
 >;
@@ -570,4 +588,7 @@ export type PendingPatientDeletionResponse = z.infer<
 >;
 export type PendingPatientDeletionQuery = z.infer<
   typeof PendingPatientDeletionQuerySchema
+>;
+export type BusinessTerminationListResponse = z.infer<
+  typeof BusinessTerminationListResponseSchema
 >;

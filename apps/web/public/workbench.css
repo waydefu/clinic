@@ -182,6 +182,10 @@ html.synthetic-workbench-ready .cp-boot-status {
     color var(--motion-fast) var(--ease-standard);
   z-index: 7;
 }
+/* 清空後的訊息列不顯示框和圓點，高度保留避免版面跳動。 */
+.status-banner:empty {
+  visibility: hidden;
+}
 .status-banner::before {
   background: var(--forest);
   border-radius: var(--radius-circle);
@@ -592,8 +596,10 @@ html.synthetic-workbench-ready .cp-boot-status {
 .task-card .task-why {
   font-weight: var(--weight-regular);
 }
-/* 最急的那一件放大成整列，讓版面自己說出「先處理這個」。 */
-.task-card.task-lead {
+/* 最急的那一件放大成整列，讓版面自己說出「先處理這個」。其餘兩張一列；
+   最後一列只剩一張時也撐滿，不留半列空白。 */
+.task-card.task-lead,
+.task-card:last-child:nth-child(even) {
   grid-column: 1 / -1;
 }
 .task-card.task-lead strong {
@@ -649,6 +655,22 @@ html.synthetic-workbench-ready .cp-boot-status {
 }
 .filter-bar label {
   flex: 1 1 13rem;
+}
+/* 表單的小標題、對象與確認勾選各占一整列；方塊和文字同一行，才看得出是一組。 */
+.filter-bar > h4,
+.filter-bar > .result-summary,
+.filter-bar > label:has(> input[type='checkbox']) {
+  flex: 1 0 100%;
+  grid-column: 1 / -1;
+  margin: 0;
+}
+.filter-bar > label:has(> input[type='checkbox']) {
+  align-items: center;
+  display: flex;
+  min-height: 2.75rem;
+}
+.filter-bar > label > input[type='checkbox'] {
+  width: 1.25rem;
 }
 .filter-actions {
   align-items: center;
@@ -710,6 +732,15 @@ html.synthetic-workbench-ready .cp-boot-status {
 }
 .batch-bar .result-summary {
   margin: 0;
+}
+/* 瀏覽器預設的提示字在深色主題只有 3.5:1。 */
+::placeholder {
+  color: var(--ink-muted);
+  opacity: 1;
+}
+/* .text-button 自帶下邊距，會把同排的按鈕撐高。 */
+.batch-actions .text-button {
+  margin-bottom: 0;
 }
 .batch-actions {
   display: flex;
@@ -778,6 +809,16 @@ html.synthetic-workbench-ready .cp-boot-status {
   font: inherit;
   font-weight: var(--weight-bold);
   padding: var(--space-4xs) var(--space-3xs);
+}
+/* 主要用手指操作的裝置：標題只是程式給報讀器的落點，不能用 Tab 走到，不畫鍵盤焦點框；
+   鍵盤快捷鍵也用不到。有滑鼠或觸控板的電腦不變。 */
+@media (pointer: coarse) {
+  .section-heading [tabindex='-1']:focus-visible {
+    outline: none;
+  }
+  .shortcut-hint {
+    display: none;
+  }
 }
 .appointment-pagination {
   align-items: center;
@@ -1171,7 +1212,7 @@ details[open] > summary .workflow-summary-chevron {
      四成畫面（workbench-A9）。 */
   .batch-actions {
     display: grid;
-    gap: var(--space-3xs);
+    gap: var(--space-2xs) var(--space-3xs);
     grid-column: 1 / -1;
     grid-template-columns: repeat(auto-fit, minmax(min(7.5rem, 100%), 1fr));
     margin-left: 0;
@@ -2785,8 +2826,12 @@ select {
   justify-content: space-between;
   margin-bottom: var(--space-xs);
 }
-/* 關閉鈕的可點區 44px（workbench-A14：原本 28×26）。 */
+/* 關閉鈕的可點區 44px（workbench-A14：原本 28×26）；外觀同次要按鈕。 */
 #notification-close {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--forest-dark);
   min-height: var(--control-height-md);
   min-width: var(--control-height-md);
 }
@@ -3052,6 +3097,12 @@ select {
   position: sticky;
   top: 8rem;
   z-index: 6;
+}
+/* 沒訊息時仍占位（出現時版面不跳），但看不見也不擋點擊。 */
+#business-content > .form-status:empty {
+  background: none;
+  box-shadow: none;
+  pointer-events: none;
 }
 
 /* 線上模式：只存在本機瀏覽器的欄位不顯示（modules/online-panels.js）。 */

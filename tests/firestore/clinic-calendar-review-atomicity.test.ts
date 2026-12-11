@@ -365,6 +365,10 @@ describe('clinic Calendar review commits the whole decision or nothing (AUD-03)'
         'calendar_no_grid_0001'
       );
       expect(rejected?.candidate.status).toBe('conflict');
+      expect(rejected?.refusalReason).toBe('slot_closed');
+      await expect(
+        review(reviewService(db), 'accept', 'calendar_no_grid_0001')
+      ).resolves.toEqual(rejected);
       const after = await snapshot();
       expect(after.appointment).toEqual(before.appointment);
       expect(after.reservation).toEqual(before.reservation);

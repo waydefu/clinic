@@ -15,6 +15,7 @@ import {
   RescheduleAppointmentRequestSchema,
   RescheduleAppointmentResponseSchema,
   ReturnLookupRequestSchema,
+  ReturnLookupResponseSchema,
   STAFF_TRANSITION_TO_DOMAIN,
   StaffAppointmentTransitionSchema,
   TransitionAppointmentRequestSchema,
@@ -646,5 +647,63 @@ describe('correct no-show command (C-03)', () => {
       expect(
         CorrectNoShowRequestSchema.safeParse({ ...valid, ...patch }).success
       ).toBe(false);
+  });
+});
+
+describe('return lookup response masking', () => {
+  const base = {
+    sessionId: 'rs_session_001',
+    expiresAt: '2030-01-02T04:15:00.000Z',
+    outcome: 'schedule' as const
+  };
+
+  it('accepts a masked name and a UTC follow-up date', () => {
+    expect(
+      ReturnLookupResponseSchema.parse({
+        ...base,
+        maskedName: '王○傑',
+        followUpDueAt: '2030-01-09T04:00:00.000Z'
+      })
+    ).toMatchObject({ maskedName: '王○傑' });
+  });
+
+  it('rejects a name that was not masked', () => {
+    expect(
+      ReturnLookupResponseSchema.safeParse({ ...base, maskedName: '王小傑' })
+        .success
+    ).toBe(false);
+  });
+
+  it('rejects a non-UTC follow-up date', () => {
+    expect(
+      ReturnLookupResponseSchema.safeParse({
+        ...base,
+        followUpDueAt: '2030-01-09'
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe('patientCancelledAt on the staff list item', () => {
+  const item = {
+    appointmentId: 'appointment_001',
+    status: 'cancelled',
+    startsAt: '2030-01-02T04:00:00.000Z',
+    endsAt: '2030-01-02T04:30:00.000Z'
+  };
+
+  it('accepts a UTC time and rejects anything else', () => {
+    expect(
+      GetAppointmentResponseSchema.safeParse({
+        ...item,
+        patientCancelledAt: '2030-01-01T04:00:00.000Z'
+      }).success
+    ).toBe(true);
+    expect(
+      GetAppointmentResponseSchema.safeParse({
+        ...item,
+        patientCancelledAt: '2030-01-01 04:00'
+      }).success
+    ).toBe(false);
   });
 });

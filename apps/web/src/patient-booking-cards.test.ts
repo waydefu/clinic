@@ -1,0 +1,126 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it } from 'vitest';
+
+import {
+  managedCardHtml,
+  returnInviteHtml
+} from '../public/modules/patient-booking-cards.js';
+
+const NOW = Date.parse('2026-12-11T02:00:00Z');
+const appointment = {
+  id: 'appointment_test_001',
+  startsAt: '2026-12-18T06:00:00Z',
+  status: 'confirmed',
+  bookingKind: 'follow_up',
+  itemLabel: '一般門診',
+  slotId: 'slot_old'
+};
+const options = {
+  code: '預約末碼 T001',
+  state: undefined,
+  canManage: true,
+  busy: false,
+  nowMs: NOW
+};
+
+describe('return invite card', () => {
+  it('names the masked patient and the Taipei due date', () => {
+    const html = returnInviteHtml({
+      maskedName: '王○傑',
+      followUpDueAt: '2026-12-19T16:15:00.000Z'
+    });
+    expect(html).toContain('王○傑，醫師建議 12月20日前回診。');
+    expect(html).toContain('data-return-book');
+  });
+
+  it('still reads correctly when an older API sends neither field', () => {
+    expect(returnInviteHtml({})).toContain(
+      '已確認身分，醫師請您回診，請選一個時段預約。'
+    );
+  });
+
+  it('escapes the name', () => {
+    expect(returnInviteHtml({ maskedName: '<b>○' })).not.toContain('<b>');
+  });
+});
+
+describe('managed booking card', () => {
+  it('shows the masked name, status, kind, code and a cancel button', () => {
+    const html = managedCardHtml(
+      { ...appointment, maskedName: '王○傑' },
+      options
+    );
+    for (const text of ['王○傑', '預約成立', '回診 · 一般門診', 'T001'])
+      expect(html).toContain(text);
+    expect(html).toContain('data-managed-cancel="appointment_test_001"');
+    expect(html).not.toContain('data-managed-reschedule');
+  });
+
+  it('explains when there is no other slot to move to', () => {
+    const taken = {
+      id: 'slot_taken',
+      kind: 'follow_up',
+      startsAt: '2026-12-19T06:00:00Z',
+      reservationId: 'reservation_1'
+    };
+    const none = { ...options, state: { slots: [taken] } };
+    expect(managedCardHtml(appointment, none)).toContain(
+      '目前沒有其他可改的時段。'
+    );
+    // 資料還沒載入、時段讀取失敗，或不能線上管理時，不能說「沒有時段」。
+    expect(
+      managedCardHtml(appointment, { ...options, state: { slots: [] } })
+    ).not.toContain('可改的時段');
+    expect(managedCardHtml(appointment, options)).not.toContain('可改的時段');
+    expect(
+      managedCardHtml(appointment, { ...none, canManage: false })
+    ).not.toContain('可改的時段');
+  });
+
+  it('lists other open slots of the same kind once the data is loaded', () => {
+    const slot = { kind: 'follow_up', startsAt: '2026-12-19T06:00:00Z' };
+    const state = {
+      slots: [
+        { ...slot, id: 'slot_new' },
+        { ...slot, id: 'slot_old' },
+        { ...slot, id: 'slot_taken', reservationId: 'r1' },
+        { ...slot, id: 'slot_initial', kind: 'initial' }
+      ]
+    };
+    const html = managedCardHtml(appointment, { ...options, state });
+    expect(html).toContain('value="slot_new"');
+    for (const id of ['slot_old', 'slot_taken', 'slot_initial'])
+      expect(html).not.toContain(`value="${id}"`);
+    expect(
+      managedCardHtml(appointment, { ...options, state, busy: true }).match(
+        / disabled>/g
+      )
+    ).toHaveLength(3);
+  });
+
+  it('offers the phone instead of buttons without a usable identity', () => {
+    const html = managedCardHtml(appointment, { ...options, canManage: false });
+    expect(html).toContain('href="tel:');
+    expect(html).not.toContain('data-managed-cancel');
+  });
+
+  it('keeps the patient wording for a pending cancellation', () => {
+    const html = managedCardHtml(
+      { ...appointment, status: 'cancellation_requested' },
+      options
+    );
+    expect(html).toContain('取消處理中');
+  });
+});
+
+// 卡片只在查詢或建立預約後才需要；靜態匯入會讓首屏多下載約 0.5 KiB。
+it('the booking page loads the cards on demand only', () => {
+  const source = readFileSync(
+    new URL('../public/patient-app.js', import.meta.url),
+    'utf8'
+  );
+  expect(source).toContain(
+    "await import('./modules/patient-booking-cards.js')"
+  );
+  expect(source).not.toMatch(/from '\.\/modules\/patient-booking-cards\.js'/);
+});
