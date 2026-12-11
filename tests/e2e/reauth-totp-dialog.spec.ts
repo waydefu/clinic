@@ -28,13 +28,15 @@ async function openDialog(page: Page, width: number) {
     };
     w.__attempts = [];
     w.__result = w.ReauthDialog.promptReauthTotp({
-      verify: async (code) => {
+      verify: (code) => {
         w.__attempts.push(code);
         if (code !== '123456')
-          throw Object.assign(new Error('raw'), {
-            code: 'auth/invalid-verification-code'
-          });
-        return 'synthetic-token';
+          return Promise.reject(
+            Object.assign(new Error('raw'), {
+              code: 'auth/invalid-verification-code'
+            })
+          );
+        return Promise.resolve('synthetic-token');
       }
     });
     w.__result.catch(() => undefined);
