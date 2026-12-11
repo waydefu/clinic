@@ -651,6 +651,14 @@ a.cp-button {
   min-height: 3rem;
   text-align: center;
 }
+.cp-reauth-help {
+  margin-bottom: var(--space-md);
+}
+/* 可點區 44px；說明與下方按鈕分開，不會誤按取消。 */
+.cp-reauth-help summary {
+  align-content: center;
+  min-height: 2.75rem;
+}
 .confirm-dialog-secret input.cp-otp-input[aria-invalid='true'] {
   border: 2px solid var(--danger);
 }
