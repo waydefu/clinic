@@ -462,7 +462,7 @@ describe.each(['firestore', 'memory'] as const)(
           sessionId: 'rs_synthetic_session',
           expiresAt: new Date(Date.parse(now) + 15 * 60_000).toISOString(),
           outcome: 'existing',
-          maskedName: '合成患○甲',
+          maskedName: '合○',
           appointmentId: 'synthetic_appointment',
           startsAt: now,
           endsAt: new Date(Date.parse(now) + 30 * 60_000).toISOString(),
@@ -528,7 +528,7 @@ describe.each(['firestore', 'memory'] as const)(
       );
       expect(result).toMatchObject({
         outcome: 'schedule',
-        maskedName: '合成患○甲',
+        maskedName: '合○',
         followUpDueAt: dueAt
       });
       expect(JSON.stringify(result)).not.toContain(INTAKE.name);
