@@ -3098,9 +3098,11 @@ select {
   top: 8rem;
   z-index: 6;
 }
+/* 沒訊息時仍占位（出現時版面不跳），但看不見也不擋點擊。 */
 #business-content > .form-status:empty {
   background: none;
   box-shadow: none;
+  pointer-events: none;
 }
 
 /* 線上模式：只存在本機瀏覽器的欄位不顯示（modules/online-panels.js）。 */
