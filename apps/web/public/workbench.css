@@ -182,13 +182,9 @@ html.synthetic-workbench-ready .cp-boot-status {
     color var(--motion-fast) var(--ease-standard);
   z-index: 7;
 }
-/* 清空後的訊息列不留框和圓點，高度保留避免版面跳動。 */
+/* 清空後的訊息列不顯示框和圓點，高度保留避免版面跳動。 */
 .status-banner:empty {
-  background: transparent;
-  border-color: transparent;
-}
-.status-banner:empty::before {
-  background: transparent;
+  visibility: hidden;
 }
 .status-banner::before {
   background: var(--forest);

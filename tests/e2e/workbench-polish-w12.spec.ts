@@ -177,7 +177,11 @@ for (const width of [320, 390]) {
       const heading = page.locator('#overview-heading');
       await expect(heading).toBeFocused();
       await expect(heading).toHaveCSS('outline-style', 'none');
-      await expect(page.locator('.shortcut-hint').first()).toBeHidden();
+      // 提示在預約工作區；要到看得到它的工作區驗，否則隱藏的斷言是空的通過。
+      await page.goto('/staff#appointments-section');
+      await expect(page.locator('#appointments-section')).toBeVisible();
+      await expect(page.locator('.shortcut-hint')).toHaveCount(1);
+      await expect(page.locator('.shortcut-hint')).toBeHidden();
     });
   });
 }
@@ -190,7 +194,9 @@ test('桌機（非觸控）：標題焦點外框與快捷鍵提示維持不變',
   const heading = page.locator('#overview-heading');
   await expect(heading).toBeFocused();
   await expect(heading).toHaveCSS('outline-style', 'solid');
-  await expect(page.locator('.shortcut-hint').first()).toBeVisible();
+  await page.goto('/staff#appointments-section');
+  await expect(page.locator('#appointments-section')).toBeVisible();
+  await expect(page.locator('.shortcut-hint')).toBeVisible();
 });
 
 test('「跳至主要內容」只移動焦點，不改網址、不離開目前工作區', async ({

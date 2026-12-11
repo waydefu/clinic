@@ -133,11 +133,11 @@ export function patientCancelledAppointments(state, now = Date.now()) {
   const today = taipeiDate(now);
   return state.appointments
     .filter((item) => {
-      if (item.status !== 'cancelled') return false;
-      const cancelledAt = Date.parse(item.patientCancelledAt ?? '');
+      // 缺漏或壞掉的時間戳解析成 NaN，比較為假，不算。
       return (
-        Number.isFinite(cancelledAt) &&
-        now - cancelledAt <= PATIENT_CANCEL_VISIBLE_MS &&
+        item.status === 'cancelled' &&
+        now - Date.parse(item.patientCancelledAt) <=
+          PATIENT_CANCEL_VISIBLE_MS &&
         taipeiDate(item.startsAt) >= today
       );
     })
@@ -162,7 +162,6 @@ export function buildOperationalTasks(state, now = Date.now()) {
     cancellationRequests: state.appointments
       .filter((item) => item.status === 'cancellation_requested')
       .map((item) => item.id),
-    patientCancellations: patientCancelledAppointments(state, now),
     outboxPending: state.outboxJobs.filter((item) => item.status === 'pending')
       .length
   };

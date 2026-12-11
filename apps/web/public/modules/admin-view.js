@@ -802,6 +802,8 @@ export function renderAppointments(
       // W3：這一次忘了帶健保卡。它是預約層級的事實，與患者的「預計攜帶」分開，
       // 所以顯示在這一列的備註區，而不是改寫患者那一行。
       if (appointment.nhiCardMissing === true) notes.push('本次未帶健保卡');
+      if (appointment.patientCancelledAt && appointment.status === 'cancelled')
+        notes.push('患者自行取消');
       // 患者自己在預約時寫的話與勾的標籤（P7／P9）。它們與櫃台的營運備註分開存，
       // 但在同一個地方顯示——櫃台要看的是「這一筆有什麼要注意的」，不是誰寫的。
       for (const label of tagLabels(
