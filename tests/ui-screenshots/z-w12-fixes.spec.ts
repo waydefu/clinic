@@ -46,15 +46,43 @@ async function openSized(browser: Browser, size: typeof PHONE): Promise<Page> {
 }
 test.beforeAll(() => void mkdirSync(OUT, { recursive: true }));
 
-const hours = (n: number) =>
-  new Date(
-    Math.ceil(Date.now() / 1_800_000) * 1_800_000 + n * 3_600_000
-  ).toISOString();
-const shot = async (page: Page, name: string, fullPage = false) => {
-  // 固定定位的元素在捲動後的整頁截圖會浮到畫面中間，先回頂端。
-  if (fullPage) await page.evaluate(() => window.scrollTo(0, 0));
-  await page.screenshot({ path: join(OUT, `${name}.png`), fullPage });
+const hours = (n: number) => {
+  const at = new Date(Date.now() + n * 3_600_000);
+  if (n >= 24) at.setUTCHours(6, 30, 0, 0); // 台北 14:30
+  return at.toISOString();
 };
+const coarse = (page: Page) =>
+  page.evaluate(() => matchMedia('(pointer: coarse)').matches);
+const shot = async (page: Page, name: string, fullPage = false) => {
+  const path = join(OUT, `${name}.png`);
+  const size = page.viewportSize()!;
+  if (!fullPage) {
+    await page.screenshot({ path });
+    return;
+  }
+  // 不用 fullPage 模式：把視窗拉到整頁高再拍，觸控模擬與固定定位才會照實呈現。
+  await page.evaluate(() => window.scrollTo(0, 0));
+  const height = await page.evaluate(
+    () => document.documentElement.scrollHeight
+  );
+  await page.setViewportSize({ width: size.width, height });
+  await page.waitForTimeout(150);
+  expect(await coarse(page), `${name}: touch emulation`).toBe(size.width < 768);
+  await page.screenshot({ path });
+  await page.setViewportSize(size);
+};
+
+test('touch emulation during a full-page capture', async ({ browser }) => {
+  const page = await openSized(browser, PHONE);
+  await page.setContent(
+    '<style>body{height:2000px}</style><script>window.seen=[matchMedia("(pointer: coarse)").matches];matchMedia("(pointer: coarse)").addEventListener("change",e=>window.seen.push(e.matches))</script>'
+  );
+  await page.screenshot({ fullPage: true });
+  const seen = await page.evaluate(
+    () => (window as unknown as { seen: boolean[] }).seen
+  );
+  console.warn(`coarse-pointer states around fullPage: ${JSON.stringify(seen)}`);
+});
 
 async function setTheme(page: Page, theme: string) {
   await page.addInitScript(
@@ -272,22 +300,28 @@ async function stubBusiness(page: Page) {
     sessionStorage.setItem('calPilotCsrf', 'csrf_synthetic_test');
     sessionStorage.setItem('calPilotRole', 'system_admin');
   });
-  await page.route('**/v1/**', (route) => {
-    const path = new URL(route.request().url()).pathname;
-    const json = (body: object, status = 200) =>
-      route.fulfill({ status, json: body });
-    if (path.endsWith('/client-config'))
-      return json({
+  // 與 business-tab.spec.ts 相同：只攔這三組，其餘照靜態伺服器回 404。
+  await page.route('**/v1/calendar-session/client-config', (route) =>
+    route.fulfill({
+      json: {
         apiKey: 'synthetic-browser-test-key',
         authDomain: 'beauessence-clinic-staging.firebaseapp.com',
         projectId: 'beauessence-clinic-staging',
         appId: '1:000000000:web:synthetic'
-      });
-    if (path.endsWith('/calendar-session/me'))
-      return json({
-        actorId: 'opaque_business_staff',
-        actorRole: 'system_admin'
-      });
+      }
+    })
+  );
+  await page.route('**/v1/calendar-session/me', (route) =>
+    route.request().headers()['x-csrf-token'] === 'csrf_synthetic_test'
+      ? route.fulfill({
+          json: { actorId: 'opaque_business_staff', actorRole: 'system_admin' }
+        })
+      : route.fulfill({ status: 401, json: {} })
+  );
+  await page.route('**/v1/business-delivery/**', (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const json = (body: object, status = 200) =>
+      route.fulfill({ status, json: body });
     if (path.endsWith('/monthly-usage'))
       return json({
         policyVersion: 'BD-POLICY-2026-09-29',
@@ -374,7 +408,12 @@ for (const theme of THEMES)
       await stubBusiness(page);
       await page.goto('/staff#business-section');
       const section = page.locator('#business-section');
-      await expect(section).toContainText('封存患者 第 1 位');
+      await expect(section)
+        .toContainText('封存患者 第 1 位')
+        .catch(async (error: unknown) => {
+          await shot(page, `business-failed-${theme}-${label}`);
+          throw error;
+        });
       await page.getByLabel('姓名或電話').fill('林');
       await page.getByRole('button', { name: '找患者' }).click();
       await expect(section).toContainText('林小美');
