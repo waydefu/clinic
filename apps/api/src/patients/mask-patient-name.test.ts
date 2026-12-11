@@ -15,7 +15,22 @@ describe('maskPatientName', () => {
     expect(maskPatientName(name)).toBe(masked);
   });
 
-  it.each(['', '   '])('returns undefined for blank %j', (name) => {
+  it.each([
+    ['王 傑', '王○'],
+    ['王\u3000傑', '王○'],
+    ['王\u200b傑', '王○'],
+    ['王 小 傑', '王○傑'],
+    ['歐陽 小明', '歐陽○明'],
+    ['王小傑先生', '王○'],
+    ['王傑 先生', '王○'],
+    ['王小傑（媽媽）', '王○'],
+    ['尤哈尼·伊斯卡卡夫特', '尤○'],
+    ['Иван Петров', 'И○ П○']
+  ])('hides a letter, not a space or a note: %j as %s', (name, masked) => {
+    expect(maskPatientName(name)).toBe(masked);
+  });
+
+  it.each(['', '   ', '\u200b'])('returns undefined for blank %j', (name) => {
     expect(maskPatientName(name)).toBeUndefined();
   });
 
