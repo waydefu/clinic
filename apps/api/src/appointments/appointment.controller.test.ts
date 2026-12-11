@@ -554,6 +554,18 @@ describe('unrouted AppointmentController RBAC harness', () => {
     expect(response.statusCode).toBe(403);
   });
 
+  it('rejects a malformed path appointment id with 400', async () => {
+    const harness = await startHarness();
+    const response = await harness.inject({
+      method: 'POST',
+      url: '/v1/bookings/bad%20id/reschedule',
+      payload: RESCHEDULE_BODY,
+      headers: actorHeaders('manager')
+    });
+    expect(response.statusCode).toBe(400);
+    expect(response.body).not.toContain('bad id');
+  });
+
   it('rejects a physician reschedule with 403', async () => {
     const harness = await startHarness();
     const response = await harness.inject({

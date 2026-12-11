@@ -1,6 +1,7 @@
 import { Body, Controller, Inject, Param, Post, Req } from '@nestjs/common';
 import {
   CreateAppointmentRequestSchema,
+  OpaqueIdentifierSchema,
   RescheduleAppointmentRequestSchema
 } from '@beauessence/contracts';
 
@@ -10,6 +11,7 @@ import type {
   AuthenticatableRequest
 } from '../appointments/appointment.controller.js';
 import type { AppointmentAuthorizationPolicy } from '../appointments/appointment.policy.js';
+import { pathParam } from '../platform/contracts/path-param.js';
 import { ServiceUnavailableError } from '../platform/errors/api-error.js';
 import {
   assertBookPilotWritable,
@@ -25,13 +27,6 @@ import {
 
 export interface BookPilotClock {
   nowUtc(): string;
-}
-
-const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
-
-function identifier(value: string): string {
-  if (!OPAQUE_ID.test(value)) throw new Error('Invalid opaque identifier.');
-  return value;
 }
 
 /**
@@ -82,7 +77,7 @@ export class BookPilotController {
     this.assertWritable();
     const authentication = await this.authenticator.authenticate(request);
     return this.appointments.reschedule(
-      identifier(appointmentId),
+      pathParam(OpaqueIdentifierSchema, appointmentId),
       RescheduleAppointmentRequestSchema.parse(body),
       authentication
     );
@@ -95,7 +90,7 @@ export class BookPilotController {
   ) {
     this.assertWritable();
     const authentication = await this.authenticator.authenticate(request);
-    identifier(appointmentId);
+    pathParam(OpaqueIdentifierSchema, appointmentId);
     await this.authorization.assertCanDelete(authentication);
     throw new ServiceUnavailableError();
   }
