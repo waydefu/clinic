@@ -124,6 +124,10 @@ overrides:
   # 2026-12-05: GHSA-j7r2-xppq-m353 (<0.8.2) / GHSA-mxfr-rg9v-vp3c /
   # GHSA-pgmr-8h6h-x8vv (<0.8.3), same path; 0.8.3 (2026-12-01) fixes all eight.
   websocket-driver: '0.8.3'
+  # 2026-12-10: GHSA-vr58-973w-rrxh (<=7.6.5, Any.fromObject recursion); runtime,
+  # firebase-admin > @google-cloud/firestore > google-gax and @grpc/proto-loader.
+  # Same-major patch. Remove once the parents normally resolve >=7.6.6.
+  protobufjs@^7: '7.6.6'
   # 2026-12-02: GHSA-7cfw-w2rf-f3jc; firebase-admin > @google-cloud/storage.
   # Same-major patch, published 2026-11-13.
   fast-xml-parser@^5: '5.12.1'
