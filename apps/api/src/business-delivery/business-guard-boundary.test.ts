@@ -43,6 +43,52 @@ const authenticate = vi.fn(() =>
 const assertCsrf = vi.fn(async () => {});
 const action = vi.fn((..._args: unknown[]) => Promise.resolve({ ok: true }));
 
+const SHA = 'a'.repeat(64);
+const MILESTONES = {
+  policyVersion: 'BD-POLICY-2026-09-29',
+  scope: 'internal_synthetic',
+  revision: 0,
+  trial: { status: 'not_started' },
+  formalLaunch: { status: 'awaiting_acknowledgement' },
+  formalOperation: { status: 'not_started' },
+  finalPayment: { status: 'blocked' },
+  maintenance: { status: 'not_started' }
+};
+const EXPORT_JOB = {
+  exportId: 'exp_synthetic_01',
+  status: 'ready',
+  format: 'csv',
+  from: '2030-10-01',
+  to: '2030-10-31',
+  rowCount: 3,
+  byteLength: 120,
+  sha256: SHA,
+  createdAt: '2030-11-01T00:00:00.000Z',
+  downloadExpiresAt: '2030-11-02T00:00:00.000Z',
+  downloadsRemaining: 2,
+  purgeAt: '2030-11-08T00:00:00.000Z'
+};
+const TERMINATION = {
+  terminationId: 'term_synthetic_01',
+  state: 'termination_pending',
+  noticeDate: '2030-11-01',
+  noticeStartedAt: '2030-11-01T00:00:00.000Z',
+  noticeDueAt: '2030-12-01T00:00:00.000Z',
+  controlledRetentionUntil: null,
+  version: 1,
+  receipts: [],
+  closeReadiness: { ready: false, missingSteps: ['data_return'] }
+};
+const RESPONSE_BY_URL: Record<string, unknown> = {
+  '/v1/business-delivery/milestones': MILESTONES,
+  '/v1/business-delivery/exports/synthetic': EXPORT_JOB,
+  '/v1/business-delivery/retention/identity-candidates': {
+    patientId: 'patient_synthetic_01',
+    candidates: []
+  },
+  '/v1/business-delivery/terminations/synthetic': TERMINATION
+};
+
 @Module({
   controllers: [
     BusinessDeliveryController,
@@ -105,6 +151,7 @@ describe('business routes require an authenticated session', () => {
     async (url: string) => {
       action.mockClear();
       authenticate.mockClear();
+      action.mockResolvedValueOnce(RESPONSE_BY_URL[url]);
       const allowed = await app.inject({ method: 'GET', url, headers });
       expect(allowed.statusCode).toBe(200);
       expect(authenticate).toHaveBeenCalledWith('synthetic-session');
@@ -132,6 +179,11 @@ describe('business routes require an authenticated session', () => {
     expect(denied.statusCode).toBe(401);
     expect(action).not.toHaveBeenCalled();
 
+    action.mockResolvedValueOnce({
+      milestoneId: 'formal_launch',
+      revision: 1,
+      replayed: false
+    });
     const allowed = await app.inject({
       method: 'POST',
       url,
@@ -177,5 +229,19 @@ describe('business routes require an authenticated session', () => {
       actorId: 'anonymous',
       actorType: 'unauthenticated'
     });
+  });
+
+  it('answers 500 without payload or issue text when the application returns an extra field (H1-6)', async () => {
+    const url = '/v1/business-delivery/exports/synthetic';
+    action.mockClear();
+    action.mockResolvedValueOnce({
+      ...EXPORT_JOB,
+      patientName: 'synthetic-private-value'
+    });
+    const response = await app.inject({ method: 'GET', url, headers });
+    expect(response.statusCode).toBe(500);
+    expect(response.body).not.toContain('synthetic-private-value');
+    expect(response.body).not.toContain('patientName');
+    expect(response.body).not.toContain('unrecognized');
   });
 });
