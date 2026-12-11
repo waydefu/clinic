@@ -1741,9 +1741,9 @@ test.describe('E2b 確認框、選單與對話框', () => {
   test('1280 寬清單：日期、星期、療程與短值不被拆行（ART-D3、E2b 第四輪 #4）', async ({
     page
   }) => {
-    // 固定在 12/31 已進入改期選單（最近 24 個時段）的日子：列內隱藏的 <option>
-    // 也含「12月31日」，用文字找列會同時找到兩列。
-    await page.clock.setFixedTime(new Date('2026-12-26T12:00:00+08:00'));
+    // 固定在第一個可選時段就是 12/31 的時刻：createBooking 那一列的日期也是
+    // 「12月31日」，用文字找列會同時找到兩列，所以下面用代碼找。
+    await page.clock.setFixedTime(new Date('2026-12-30T20:00:00+08:00'));
     await page.setViewportSize({ width: 1280, height: 800 });
     await login(page);
     await createBooking(page);
