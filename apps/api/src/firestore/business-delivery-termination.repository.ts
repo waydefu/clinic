@@ -19,6 +19,7 @@ import { NotFoundException } from '@nestjs/common';
 import {
   type DocumentReference,
   type DocumentSnapshot,
+  type QueryDocumentSnapshot,
   type Firestore,
   type Transaction
 } from 'firebase-admin/firestore';
@@ -174,6 +175,9 @@ function exportForAcknowledgement(data: unknown, exportId: string) {
     throw error;
   }
 }
+
+const LIST_PAGE = 50;
+const LIST_SCAN_CAP = 500;
 
 function receiptsFor(record: StoredTermination): BusinessTerminationReceipt[] {
   return record.receipts.map((receipt) =>
@@ -449,25 +453,41 @@ export class FirestoreBusinessTerminationRepository {
     return record.scope === scope ? view(record, now) : undefined;
   }
 
-  /** Newest first, one-field order (no composite index); scope filtered in memory. */
+  /**
+   * Newest first, one-field order (no composite index). The scope is filtered
+   * in memory, so the read continues page by page until `limit` cases of this
+   * scope are found, the collection ends, or LIST_SCAN_CAP documents were read.
+   */
   public async list(
     scope: 'internal_synthetic' | 'production',
     limit: number
   ): Promise<BusinessTerminationListResponse['terminations']> {
-    const snapshot = await this.db
-      .collection(TERMINATION_COLLECTIONS.records)
-      .orderBy('createdAt', 'desc')
-      .limit(limit)
-      .get();
-    return snapshot.docs
-      .map((doc) => doc.data() as StoredTermination)
-      .filter((record) => record.scope === scope)
-      .map((record) => ({
-        terminationId: record.terminationId,
-        state: record.state as BusinessTerminationResponse['state'],
-        noticeDate: record.noticeDate,
-        noticeDueAt: record.noticeDueAt
-      }));
+    const found: StoredTermination[] = [];
+    let scanned = 0;
+    let last: QueryDocumentSnapshot | undefined;
+    while (found.length < limit && scanned < LIST_SCAN_CAP) {
+      const ordered = this.db
+        .collection(TERMINATION_COLLECTIONS.records)
+        .orderBy('createdAt', 'desc');
+      const snapshot = await (
+        last === undefined ? ordered : ordered.startAfter(last)
+      )
+        .limit(LIST_PAGE)
+        .get();
+      for (const doc of snapshot.docs) {
+        scanned += 1;
+        last = doc;
+        const record = doc.data() as StoredTermination;
+        if (record.scope === scope && found.length < limit) found.push(record);
+      }
+      if (snapshot.docs.length < LIST_PAGE) break;
+    }
+    return found.map((record) => ({
+      terminationId: record.terminationId,
+      state: record.state as BusinessTerminationResponse['state'],
+      noticeDate: record.noticeDate,
+      noticeDueAt: record.noticeDueAt
+    }));
   }
 
   public async acknowledge(
