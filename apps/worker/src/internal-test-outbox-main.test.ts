@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { once } from 'node:events';
 import { request } from 'node:http';
@@ -55,7 +55,8 @@ describe('internal-test outbox HTTP surface', () => {
         Promise.resolve({
           summary: { claimed: 0, completed: 0, retried: 0, deadLettered: 0 },
           snapshot: EMPTY_SNAPSHOT,
-          alerts: []
+          alerts: [],
+          attemptFailRate10m: 0
         })
     };
     const server = createInternalTestOutboxServer(runtime);
@@ -297,5 +298,47 @@ describe('internal-test outbox production wiring', () => {
     expect(source).toContain(
       'maintenanceControl: createFirestoreMaintenanceControl(db)'
     );
+  });
+});
+
+describe('internal-test outbox response contract admission', () => {
+  it('answers 500 with no payload when the drain output has an extra field', async () => {
+    const runtime = {
+      calendar: {},
+      calendarReady: NOOP_CALENDAR_READY,
+      inspect: () => Promise.reject(new Error('inspect must not run')),
+      run: () =>
+        Promise.resolve({
+          summary: { claimed: 0, completed: 0, retried: 0, deadLettered: 0 },
+          snapshot: EMPTY_SNAPSHOT,
+          alerts: [],
+          attemptFailRate10m: 0,
+          unexpectedEmail: 'synthetic-contact@example.invalid'
+        })
+    };
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const server = createInternalTestOutboxServer(runtime);
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const drain = await http(port, '/tasks/outbox-drain', 'POST');
+      expect(drain.status).toBe(500);
+      expect(drain.body).toBe('');
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const raw = String(errorSpy.mock.calls[0]![0]);
+      expect(JSON.parse(raw)).toEqual({
+        severity: 'ERROR',
+        service: 'internal-test-outbox-worker',
+        event: 'response_contract_mismatch',
+        route: '/tasks/outbox-drain',
+        errorCode: 'response_contract_mismatch'
+      });
+      expect(raw).not.toContain('example.invalid');
+    } finally {
+      errorSpy.mockRestore();
+      server.close();
+      await once(server, 'close');
+    }
   });
 });
