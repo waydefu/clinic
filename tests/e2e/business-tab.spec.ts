@@ -1225,13 +1225,14 @@ test.describe('商務與驗收工作區', () => {
       .filter({ hasNot: page.locator('article') })
       .getByRole('button', { name: '選這位' })
       .click();
-    await expect(section).toContainText('待永久刪除清單第 2 位');
+    // 成功訊息也帶著同一個標籤，所以看「已選：」那一行，不看整區文字。
+    await expect(section).toContainText('已選：待永久刪除清單第 2 位');
     pending = pending.filter(
       (item) => item.patientId !== 'patient_test_pending_a'
     );
     // 終止案件區也有同名按鈕；待刪清單在前。
     await page.getByRole('button', { name: '重新整理清單' }).first().click();
-    await expect(section).not.toContainText('待永久刪除清單第 2 位');
+    await expect(section).not.toContainText('已選：待永久刪除清單第 2 位');
     await page.getByRole('button', { name: '更新法律保全' }).click();
     await expect(section).toContainText('請先選好對象');
     expect(writes).toHaveLength(1);
