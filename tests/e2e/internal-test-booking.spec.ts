@@ -92,10 +92,16 @@ type PublishStub =
     };
 
 type ReturnLookupStub =
-  | { outcome: 'schedule'; sessionId: string }
+  | {
+      outcome: 'schedule';
+      sessionId: string;
+      maskedName?: string;
+      followUpDueAt?: string;
+    }
   | {
       outcome: 'existing';
       sessionId: string;
+      maskedName?: string;
       appointmentId: string;
       startsAt: string;
     };
@@ -418,12 +424,19 @@ async function verifyReturnPatient(page: Page): Promise<void> {
   await page.locator('#booking-lookup-form button[type="submit"]').click();
 }
 
+/** 查到回診指示後還要按一次「預約回診時段」，才會關框進選時段。 */
+async function startVerifiedReturnBooking(page: Page): Promise<void> {
+  await verifyReturnPatient(page);
+  await page.locator('[data-return-book]').click();
+  await expect(page.locator('#booking-management-dialog')).toBeHidden();
+}
+
 async function createVerifiedReturnBooking(
   page: Page,
   slotId: string
 ): Promise<void> {
   await page.goto('/booking?internalTestBooking=1');
-  await verifyReturnPatient(page);
+  await startVerifiedReturnBooking(page);
   await page.locator(`[data-patient-slot="${slotId}"]`).click();
   await page.locator('#confirm-patient-booking').click();
   await expect(page.locator('#booking-result')).toContainText(
@@ -1987,12 +2000,16 @@ test.describe('internal-test booking occupancy overlay', () => {
     const sentToServer = '會送到診所的測試伺服器';
     const browserOnly =
       /只(?:會)?(?:存|保存|留)在?(?:本機|我這台|您這台|這台|目前)/;
+    // 資料去向只在公告說一次；另一句只提醒不要填真實資料。
     await expect(page.locator('#patient-preview-warning')).toContainText(
-      sentToServer
+      '勿填真實患者或健康資料'
     );
     await expect(page.locator('#patient-announcement')).toContainText(
-      sentToServer
+      `線上預約測試中：目前為測試版本，輸入的資料${sentToServer}。`
     );
+    expect(
+      (await page.locator('.patient-notice').innerText()).split(sentToServer)
+    ).toHaveLength(2);
 
     await openPatientSlotStep(page);
     await page.locator('[data-patient-slot="slot_overlay_open"]').click();
@@ -2042,15 +2059,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     await page.goto('/booking?internalTestBooking=1');
-    await page.locator('#booking-management-open').click();
-    await page.locator('#booking-lookup-phone').fill('0912000001');
-    await page.locator('#booking-lookup-birth-month').fill('01');
-    await page.locator('#booking-lookup-birth-day').fill('15');
-    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await startVerifiedReturnBooking(page);
     await expect(page.locator('#patient-status')).toContainText(
       '已確認回診身分'
     );
-    await expect(page.locator('#booking-management-dialog')).toBeHidden();
 
     // F-W12-10：選時段步驟不再寫時間規則，也不再有「目前選擇」方塊。
     await expect(page.locator('#slot-choice-description')).not.toContainText(
@@ -2067,6 +2079,129 @@ test.describe('internal-test booking occupancy overlay', () => {
       path: '/v1/return-lookup',
       body: { phone: '0912000001', birthDate: '--01-15' }
     });
+  });
+
+  // F-W12-31：查到回診指示先顯示是誰、建議何時回診；患者按按鈕才進選時段。
+  async function openReturnInvite(
+    page: Page,
+    fields: { maskedName?: string; followUpDueAt?: string }
+  ): Promise<void> {
+    const startsAt = upcomingIso(48);
+    await stubV1(
+      page,
+      {
+        slots: [
+          {
+            slotId: 'slot_invite_follow_up',
+            kind: 'follow_up',
+            startsAt,
+            available: true
+          },
+          {
+            slotId: 'slot_invite_initial',
+            kind: 'initial',
+            startsAt,
+            available: true
+          }
+        ]
+      },
+      'closed',
+      {},
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_invite',
+          ...fields
+        }
+      }
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '找到您的回診資料。'
+    );
+  }
+
+  test('a return lookup shows the masked name and due date before moving to the slot step', async ({
+    page
+  }) => {
+    // 台北時間是 12月20日 00:15，UTC 還在 19 日：不能直接切 UTC 字串。
+    await openReturnInvite(page, {
+      maskedName: '王○傑',
+      followUpDueAt: '2026-12-19T16:15:00.000Z'
+    });
+    const card = page.locator('.booking-lookup-card');
+    await expect(card).toContainText('王○傑，醫師建議 12月20日前回診。');
+    await expect(card).toBeFocused();
+    await expect(page.locator('#booking-management-dialog')).toBeVisible();
+    await expect(page.locator('[data-booking-step="2"]')).toBeHidden();
+
+    await page.getByRole('button', { name: '預約回診時段' }).click();
+    await expect(page.locator('#booking-management-dialog')).toBeHidden();
+    await expect(page.locator('#slot-choice-heading')).toBeFocused();
+    await expect(
+      page.locator('[data-patient-slot="slot_invite_follow_up"]')
+    ).toBeVisible();
+  });
+
+  test('a return lookup without a due date or name still offers the follow-up button', async ({
+    page
+  }) => {
+    await openReturnInvite(page, {});
+    await expect(page.locator('.booking-lookup-card')).toContainText(
+      '已確認身分，醫師請您回診，請選一個時段預約。'
+    );
+    await expect(page.locator('[data-return-book]')).toBeVisible();
+  });
+
+  test('closing the return card leaves the initial booking path untouched', async ({
+    page
+  }) => {
+    await openReturnInvite(page, { maskedName: '王○傑' });
+    await page.locator('#booking-management-close').click();
+    await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
+    await openPatientSlotStep(page);
+    await page.locator('[data-patient-slot="slot_invite_initial"]').click();
+    await expect(page.locator('#patient-phone')).toBeVisible();
+    await expect(page.locator('#patient-phone')).toHaveValue('');
+    await expect(page.locator('#patient-birth-month')).toHaveValue('');
+  });
+
+  test('the follow-up button asks to verify again once the session is gone', async ({
+    page
+  }) => {
+    await openReturnInvite(page, { maskedName: '王○傑' });
+    await page.evaluate(() => sessionStorage.removeItem('itrs'));
+    await page.locator('[data-return-book]').click();
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '回診身分確認已過期'
+    );
+    await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
+    await expect(page.locator('#booking-management-dialog')).toBeVisible();
+    await expect(page.locator('[data-booking-step="2"]')).toBeHidden();
+  });
+
+  // F-W12-36：第 1 步寫明要按哪裡；對話框標題跟著入口，每次打開都重設。
+  test('step one says which button to press and the dialog title follows its entry', async ({
+    page
+  }) => {
+    await stubV1(page, { slots: [] });
+    await page.goto('/booking?internalTestBooking=1');
+    await expect(page.locator('#follow-up-choice-status')).toContainText(
+      '按「回診」，輸入電話與生日'
+    );
+    const heading = page.locator('#booking-management-heading');
+    await page.locator('[data-booking-type="follow_up"]').click();
+    await expect(heading).toHaveText('確認回診身分');
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '請輸入電話與生日，確認回診身分。'
+    );
+    await page.getByRole('button', { name: '關閉確認回診身分' }).click();
+    await page.locator('#booking-management-open').click();
+    await expect(heading).toHaveText('查詢／取消預約');
+    await expect(
+      page.getByRole('button', { name: '關閉查詢／取消預約' })
+    ).toBeVisible();
   });
 
   test('verified return lookup books the follow-up without re-entering identity', async ({
@@ -2100,15 +2235,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     await page.goto('/booking?internalTestBooking=1');
-    await page.locator('#booking-management-open').click();
-    await page.locator('#booking-lookup-phone').fill('0912000001');
-    await page.locator('#booking-lookup-birth-month').fill('01');
-    await page.locator('#booking-lookup-birth-day').fill('15');
-    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await startVerifiedReturnBooking(page);
     await expect(page.locator('#patient-status')).toContainText(
       '已確認回診身分'
     );
-    await expect(page.locator('#booking-management-dialog')).toBeHidden();
     await expect(page.locator('#slot-choice-heading')).toBeFocused();
     await page.locator('[data-patient-slot="slot_follow_up_open"]').click();
     await expect(page.locator('#booking-confirmation-summary')).toContainText(
@@ -2158,7 +2288,8 @@ test.describe('internal-test booking occupancy overlay', () => {
             outcome: 'existing',
             appointmentId,
             startsAt,
-            sessionId: 'synthetic_return_001'
+            sessionId: 'synthetic_return_001',
+            maskedName: '王○傑'
           },
           getBooking: {
             appointmentId,
@@ -2186,6 +2317,8 @@ test.describe('internal-test booking occupancy overlay', () => {
       await expect(page.locator('.booking-lookup-card')).toContainText(
         statusText
       );
+      await expect(page.locator('.booking-lookup-card')).toContainText('王○傑');
+      await expect(page.locator('[data-return-book]')).toHaveCount(0);
       expect(posted.query.path).toBe('/v1/bookings/synthetic_existing_001');
       expect(headers[0]?.['x-return-session']).toBe('synthetic_return_001');
       await expect(page.locator('[data-managed-cancel]')).toHaveCount(
@@ -2245,6 +2378,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#booking-lookup-birth-month').fill('01');
     await page.locator('#booking-lookup-birth-day').fill('15');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await page.locator('[data-return-book]').click();
     await page.locator('[data-patient-slot="return_expired_slot"]').click();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-status')).toContainText(
@@ -2480,15 +2614,10 @@ test.describe('internal-test booking occupancy overlay', () => {
       }
     );
     await page.goto('/booking?internalTestBooking=1');
-    await page.locator('#booking-management-open').click();
-    await page.locator('#booking-lookup-phone').fill('0912000001');
-    await page.locator('#booking-lookup-birth-month').fill('01');
-    await page.locator('#booking-lookup-birth-day').fill('15');
-    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await startVerifiedReturnBooking(page);
     await expect(page.locator('#patient-status')).toContainText(
       '已確認回診身分'
     );
-    await expect(page.locator('#booking-management-dialog')).toBeHidden();
     await page.locator('[data-patient-slot="slot_return_001"]').click();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#booking-result')).toContainText(
@@ -2532,11 +2661,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       }
     );
     await page.goto('/booking?internalTestBooking=1');
-    await page.locator('#booking-management-open').click();
-    await page.locator('#booking-lookup-phone').fill('0912000001');
-    await page.locator('#booking-lookup-birth-month').fill('01');
-    await page.locator('#booking-lookup-birth-day').fill('15');
-    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await startVerifiedReturnBooking(page);
     await expect(page.locator('#patient-status')).toContainText(
       '已確認回診身分'
     );
@@ -3915,7 +4040,7 @@ test.describe('patient booking page failure and result states', () => {
       }
     );
     await page.goto('/booking?internalTestBooking=1');
-    await verifyReturnPatient(page);
+    await startVerifiedReturnBooking(page);
     await expect(page.locator(`[data-patient-slot="${SLOT}"]`)).toBeVisible();
     await expect(page.locator('#patient-phone')).toHaveValue('0912000001');
     await expect(page.locator('#patient-birth-month')).toHaveValue('01');
@@ -3948,7 +4073,7 @@ test.describe('patient booking page failure and result states', () => {
       }
     );
     await page.goto('/booking?internalTestBooking=1');
-    await verifyReturnPatient(page);
+    await startVerifiedReturnBooking(page);
     await expect(page.locator('#patient-phone')).toHaveValue('0912000001');
     // 後註冊的 route 優先：第二次查詢不通過，dialog 留著、顯示通用的查無訊息。
     await page.route('**/v1/return-lookup', (route) =>
@@ -4191,7 +4316,7 @@ test.describe('patient booking page failure and result states', () => {
       { returnLookup: { outcome: 'schedule', sessionId: 'return_session_e3' } }
     );
     await page.goto('/booking?internalTestBooking=1');
-    await verifyReturnPatient(page);
+    await startVerifiedReturnBooking(page);
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-submit-status')).toContainText(

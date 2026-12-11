@@ -178,13 +178,23 @@ test.describe('患者線上預約', () => {
         overflow: document.documentElement.scrollWidth > window.innerWidth
       };
     });
-    expect(layout.gapRem).toBeLessThan(8);
+    expect(layout.gapRem).toBeLessThan(4);
     expect(layout).toMatchObject({
       brandRow: true,
       phonesFit: true,
       privacyRow: true,
       overflow: false
     });
+
+    // 第三步同樣放掉一屏高；回到第一步要恢復（頁尾不在首屏內跳動）。
+    const main = page.locator('#patient-main');
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+    await expect(main).toHaveCSS('min-height', '0px');
+    await page.locator('[data-booking-back="2"]').click();
+    await page.locator('[data-booking-back="1"]').click();
+    await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+    await expect(main).not.toHaveCSS('min-height', '0px');
   });
 
   // F-W12-13／F-W12-14：手機第二步卡片不貼視窗頂；桌機窄欄的生日月日仍同列，600px 生日與國籍並排。
@@ -337,7 +347,7 @@ test.describe('患者線上預約', () => {
         dateIndex += 1
       ) {
         await saturdayDates.nth(dateIndex).click();
-        if ((await page.locator('.slot-period h4').count()) === 3) {
+        if ((await page.locator('.slot-period h4').count()) === 2) {
           foundFullSaturday = true;
           break;
         }
@@ -345,11 +355,13 @@ test.describe('患者線上預約', () => {
       if (foundFullSaturday) break;
     }
     expect(foundFullSaturday).toBe(true);
-    await expect(page.locator('.slot-period h4')).toHaveText([
-      '上午',
-      '中午',
-      '晚間'
-    ]);
+    await expect(page.locator('.slot-period h4')).toHaveText(['上午', '下午']);
+    // 下午到 18 點前都算：16:30 不是「中午」，週六 18:00 前也沒有「晚上」。
+    await expect(
+      page
+        .getByRole('region', { name: '下午時段' })
+        .getByRole('button', { name: '16:30', exact: true })
+    ).toBeVisible();
     const slot = page.locator('[data-patient-slot]').first();
     await slot.click();
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
