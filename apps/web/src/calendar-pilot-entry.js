@@ -31,10 +31,12 @@ import {
 } from '../public/modules/pilot-google-totp-session.js';
 import {
   bootCalendarPilot,
+  createReauthReuse,
   isRecoverableLoadError,
   normalizeTotpCode
 } from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
+import { promptReauthTotp } from './reauth-totp-dialog.js';
 import {
   createAppointmentCancel,
   createBookingHandoff,
@@ -75,6 +77,7 @@ function calendarPilotFirebaseApp(config) {
 }
 
 export async function signOutCalendarPilotFirebase() {
+  reauthReuse.clear();
   const configResponse = await fetch(`${API}/calendar-session/client-config`, {
     credentials: 'same-origin',
     headers: { Accept: 'application/json' }
@@ -394,79 +397,25 @@ function promptTotp({ enrollmentKey } = {}) {
   });
 }
 
-function promptReauthTotp() {
-  return new Promise((resolve, reject) => {
-    const dialog = document.createElement('dialog');
-    dialog.className = 'cp-dialog';
-    const form = document.createElement('form');
-    form.method = 'dialog';
-    form.className = 'cp-form';
-    const heading = document.createElement('h2');
-    heading.textContent = '輸入動態驗證碼';
-    const help = document.createElement('div');
-    help.className = 'cp-full';
-    help.innerHTML = assertRenderable(totpHelp);
-    const label = document.createElement('label');
-    label.className = 'cp-full';
-    label.append('6 位數驗證碼');
-    const input = document.createElement('input');
-    input.name = 'code';
-    input.inputMode = 'numeric';
-    input.autocomplete = 'one-time-code';
-    input.required = true;
-    const error = document.createElement('p');
-    error.className = 'cp-alert cp-full';
-    error.dataset.tone = 'error';
-    error.id = 'cp-reauth-otp-error';
-    error.setAttribute('role', 'alert');
-    error.hidden = true;
-    input.setAttribute('aria-describedby', error.id);
-    label.append(input);
-    const confirm = document.createElement('button');
-    confirm.className = 'cp-button cp-button-primary';
-    confirm.value = 'ok';
-    confirm.textContent = '確認';
-    const cancel = document.createElement('button');
-    cancel.className = 'cp-button';
-    cancel.value = 'cancel';
-    cancel.formNoValidate = true;
-    cancel.textContent = '取消';
-    form.append(heading, help, label, error, confirm, cancel);
-    dialog.append(form);
-    form.addEventListener('submit', (event) => {
-      if (event.submitter !== confirm || normalizeTotpCode(input.value)) return;
-      event.preventDefault();
-      error.textContent = '請輸入 6 位數字驗證碼。';
-      error.hidden = false;
-      input.setAttribute('aria-invalid', 'true');
-      input.focus();
-    });
-    dialog.addEventListener(
-      'close',
-      () => {
-        const code = normalizeTotpCode(input.value);
-        const accepted = dialog.returnValue === 'ok' && code !== undefined;
-        dialog.remove();
-        if (accepted) resolve(code);
-        else reject(new Error('已取消重新登入'));
-      },
-      { once: true }
-    );
-    document.body.append(dialog);
-    dialog.showModal();
-    input.focus();
-  });
-}
+const reauthReuse = createReauthReuse();
+// 商務區收到伺服器 401 時送出；沿用中的驗證已被拒絕，不能再給下一次。
+window.addEventListener('beauessence:reauth-discard', () =>
+  reauthReuse.clear()
+);
 
 async function freshIdToken() {
   const user = auth?.currentUser;
   if (!user) throw new Error('請先登入');
+  // 同一帳號 8 分鐘內沿用上一次驗證，不再開 Google 視窗（伺服器上限 10 分鐘）。
+  const reused = reauthReuse.get(user.uid);
+  if (reused !== undefined) return reused;
+  let token;
   try {
     const result = await reauthenticateWithPopup(
       user,
       new GoogleAuthProvider()
     );
-    return await result.user.getIdToken(true);
+    token = await result.user.getIdToken(true);
   } catch (error) {
     if (error?.code !== 'auth/multi-factor-auth-required') throw error;
     const resolver = getMultiFactorResolver(auth, error);
@@ -474,14 +423,18 @@ async function freshIdToken() {
       (item) => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
     );
     if (!hint) throw new Error('此帳號沒有設定動態驗證碼', { cause: error });
-    const code = await promptReauthTotp();
-    const assertion = TotpMultiFactorGenerator.assertionForSignIn(
-      hint.uid,
-      code
-    );
-    const result = await resolver.resolveSignIn(assertion);
-    return await result.user.getIdToken(true);
+    // 輸錯時沿用同一個 resolver 在框內重試，最多三次。
+    token = await promptReauthTotp({
+      verify: async (code) => {
+        const result = await resolver.resolveSignIn(
+          TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code)
+        );
+        return result.user.getIdToken(true);
+      }
+    });
   }
+  reauthReuse.save(user.uid, token);
+  return token;
 }
 
 async function completeGoogleSignIn() {
@@ -490,7 +443,10 @@ async function completeGoogleSignIn() {
     getMultiFactorResolver: (error) => getMultiFactorResolver(auth, error),
     totp: TotpMultiFactorGenerator,
     multiFactor,
-    signOut: () => signOut(auth),
+    signOut: () => {
+      reauthReuse.clear();
+      return signOut(auth);
+    },
     resolveBootUser: ({ redirectResult }) =>
       resolveBootUser({
         redirectResult,

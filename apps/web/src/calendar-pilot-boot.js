@@ -44,6 +44,28 @@ export function normalizeTotpCode(value) {
   return /^[0-9]{6}$/.test(code) ? code : undefined;
 }
 
+/** 伺服器接受 10 分鐘內的重新登入；留 2 分鐘餘裕（F-W12-32）。 */
+export const REAUTH_REUSE_MS = 8 * 60_000;
+
+/** 同一帳號 8 分鐘內沿用同一次重新登入的憑證。只存記憶體，不寫任何 storage。 */
+export function createReauthReuse(now = Date.now) {
+  let last;
+  return {
+    get: (uid) =>
+      last !== undefined &&
+      last.uid === uid &&
+      now() - last.at < REAUTH_REUSE_MS
+        ? last.token
+        : undefined,
+    save: (uid, token) => {
+      last = { uid, token, at: now() };
+    },
+    clear: () => {
+      last = undefined;
+    }
+  };
+}
+
 /**
  * 只有網路中斷，或確知來自伺服器且與身分無關（不是 401／403）的讀取失敗，才保留
  * 登入狀態並就地提供重新讀取；其餘照舊回到登入（fail closed）。
