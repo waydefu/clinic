@@ -2190,6 +2190,9 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#follow-up-choice-status')).toContainText(
       '按「回診」，輸入電話與生日'
     );
+    await expect(page.locator('[data-booking-step="1"]')).toContainText(
+      '已經約好的回診，可以在「查詢／取消預約」查看、改期或取消。'
+    );
     const heading = page.locator('#booking-management-heading');
     await page.locator('[data-booking-type="follow_up"]').click();
     await expect(heading).toHaveText('確認回診身分');
@@ -4430,6 +4433,31 @@ test.describe('patient booking page failure and result states', () => {
         '#booking-lookup-results .booking-cancel-contact a[href="tel:+886225771314"]'
       )
     ).toBeVisible();
+  });
+
+  test('a blocked cards module says so with a tel link instead of an empty result', async ({
+    page
+  }) => {
+    await stubV1(
+      page,
+      'closed',
+      'closed',
+      {},
+      {
+        returnLookup: {
+          outcome: 'schedule',
+          sessionId: 'return_session_cards'
+        }
+      }
+    );
+    await page.route(/\/modules\/patient-booking-cards/, (route) =>
+      route.abort()
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await verifyReturnPatient(page);
+    const status = page.locator('#booking-lookup-status');
+    await expect(status).toContainText('無法顯示預約內容');
+    await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
   });
 
   // N7：成功頁列出初診或回診。

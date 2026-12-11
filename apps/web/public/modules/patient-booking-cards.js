@@ -1,0 +1,75 @@
+// 查詢對話框裡的卡片內容：預約卡與回診邀請卡。只有查詢或建立預約之後才用到，
+// 由 patient-app.js 延後載入，不進首屏閉包。這裡只組字串，不碰畫面與狀態。
+import {
+  APPOINTMENT_STATUS_LABELS,
+  BOOKING_KIND_LABELS,
+  CLINIC
+} from './constants.js';
+import {
+  patientCancellationEligibility,
+  patientRescheduleTargets
+} from './patient-booking-management.js';
+import { escapeHtml, formatFullDate, formatTime } from './ui-format.js';
+
+// 患者端不說工作臺的「取消待確認」：對患者而言是診所在處理。
+const statusLabel = (status) =>
+  status === 'cancellation_requested'
+    ? '取消處理中'
+    : (APPOINTMENT_STATUS_LABELS[status] ?? status);
+
+const fullWhen = (startsAt) =>
+  escapeHtml(`${formatFullDate(startsAt)} ${formatTime(startsAt)}`);
+
+// 姓名由伺服器遮罩；舊版 API 沒給就不寫姓名。日期是台北日期，例如「12月20日」。
+export function returnInviteHtml({ maskedName = '已確認身分', followUpDueAt }) {
+  const text =
+    followUpDueAt === undefined
+      ? `${maskedName}，醫師請您回診，請選一個時段預約。`
+      : `${maskedName}，醫師建議 ${formatFullDate(followUpDueAt)
+          .split(' ')[0]
+          .replace(/^\d+年/, '')}前回診。`;
+  return `<article class="booking-lookup-card"><strong>${escapeHtml(text)}</strong><button class="button button-primary" type="button" data-return-book>預約回診時段</button></article>`;
+}
+
+// state 未給（資料還沒載入）時不列改期時段；canManage 為 false 表示沒有可用的線上身分。
+export function managedCardHtml(
+  appointment,
+  { code, state, canManage, busy, nowMs }
+) {
+  const id = escapeHtml(appointment.id);
+  const eligibility = patientCancellationEligibility(appointment, nowMs);
+  const pending = busy ? 'disabled' : '';
+  const cancelAction =
+    eligibility.allowed && !canManage
+      ? `<p>目前沒有可用的線上身分確認，取消或改期請<a href="${escapeHtml(CLINIC.phoneHref)}">來電診所 ${escapeHtml(CLINIC.phoneDisplay)}</a>。</p>`
+      : eligibility.allowed
+        ? `<button class="button button-secondary booking-cancel" type="button" data-managed-cancel="${id}" ${pending}>取消這筆預約</button>`
+        : ['phone_required', 'time_unavailable'].includes(eligibility.code)
+          ? '<div class="booking-cancel-contact" data-contact-fallback></div>'
+          : '';
+  const targets =
+    eligibility.allowed && canManage && state !== undefined
+      ? patientRescheduleTargets(state, appointment, nowMs)
+      : [];
+  const rescheduleAction =
+    targets.length > 0
+      ? `<div class="booking-lookup-reschedule"><label>改期時段<select name="targetSlotId" data-managed-reschedule-slot="${id}" ${pending}><option value="">請選擇新時段</option>${targets
+          .map(
+            (slot) =>
+              `<option value="${escapeHtml(slot.id)}" data-at="${escapeHtml(slot.startsAt)}">${fullWhen(slot.startsAt)}</option>`
+          )
+          .join(
+            ''
+          )}</select></label><button class="button button-secondary" type="button" data-managed-reschedule="${id}" ${pending}>改期</button></div>`
+      : '';
+  const who = appointment.maskedName
+    ? `<span>${escapeHtml(appointment.maskedName)}</span>`
+    : '';
+  const kindItem = [
+    BOOKING_KIND_LABELS[appointment.bookingKind],
+    appointment.itemLabel
+  ]
+    .filter(Boolean)
+    .join(' · ');
+  return `<article class="booking-lookup-card">${who}<div class="booking-lookup-card-heading"><strong>${fullWhen(appointment.startsAt)}</strong><span class="status-chip status-${escapeHtml(appointment.status)}">${escapeHtml(statusLabel(appointment.status))}</span></div><span>${escapeHtml(kindItem)}</span><span class="code">${escapeHtml(code)}</span>${rescheduleAction}${cancelAction}</article>`;
+}
