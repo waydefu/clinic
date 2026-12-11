@@ -7,7 +7,8 @@ import {
   CalendarSourceSummarySchema,
   CalendarSyncStatusSchema,
   CorrectCalendarCandidateRequestSchema,
-  CreateSyntheticAppointmentRequestSchema
+  CreateSyntheticAppointmentRequestSchema,
+  ReviewCalendarCandidateResponseSchema
 } from './index.js';
 
 const source = {
@@ -253,5 +254,50 @@ describe('calendar sync contracts', () => {
         displayLabel: 'A17，合成預約'
       }).bookingKind
     ).toBe('initial');
+  });
+});
+
+describe('review response refusalReason', () => {
+  const candidate = {
+    candidateId: 'candidate_001',
+    kind: 'update_appointment',
+    status: 'conflict',
+    displayLabel: '回診改期',
+    startsAt: '2030-01-02T06:45:00.000Z',
+    endsAt: '2030-01-02T07:15:00.000Z',
+    sourceVersion: 1,
+    expectedVersion: 2,
+    validationErrors: [],
+    createdAt: '2030-01-02T00:00:00.000Z',
+    before: null
+  };
+
+  it('accepts the four refusal reasons and rejects anything else', () => {
+    for (const refusalReason of [
+      'wrong_minute',
+      'slot_closed',
+      'slot_occupied',
+      'appointment_changed'
+    ])
+      expect(
+        ReviewCalendarCandidateResponseSchema.safeParse({
+          candidate,
+          projection: null,
+          refusalReason
+        }).success
+      ).toBe(true);
+    expect(
+      ReviewCalendarCandidateResponseSchema.safeParse({
+        candidate,
+        projection: null,
+        refusalReason: 'off_grid'
+      }).success
+    ).toBe(false);
+    expect(
+      ReviewCalendarCandidateResponseSchema.safeParse({
+        candidate,
+        projection: null
+      }).success
+    ).toBe(true);
   });
 });

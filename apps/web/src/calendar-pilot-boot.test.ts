@@ -6,7 +6,9 @@ import {
 } from '../public/modules/pilot-auth-state.js';
 import { CALENDAR_PILOT_AUTH_OUTCOME } from '../public/modules/pilot-google-totp-session.js';
 import {
+  REAUTH_REUSE_MS,
   bootCalendarPilot,
+  createReauthReuse,
   isRecoverableLoadError,
   normalizeTotpCode,
   signInErrorMessage
@@ -328,5 +330,38 @@ describe('isRecoverableLoadError', () => {
     expect(isRecoverableLoadError({ status: 403 })).toBe(false);
     expect(isRecoverableLoadError(new Error('x'))).toBe(false);
     expect(isRecoverableLoadError(undefined)).toBe(false);
+  });
+});
+
+describe('createReauthReuse (F-W12-32 A)', () => {
+  const clock = (start = 1_000_000) => {
+    let now = start;
+    return {
+      now: () => now,
+      advance: (ms: number) => {
+        now += ms;
+      }
+    };
+  };
+
+  it('reuses the same proof for the same account inside the window', () => {
+    const time = clock();
+    const reuse = createReauthReuse(time.now);
+    expect(reuse.get('uid_a')).toBeUndefined();
+    reuse.save('uid_a', 'token_1');
+    time.advance(REAUTH_REUSE_MS - 1);
+    expect(reuse.get('uid_a')).toBe('token_1');
+  });
+
+  it('stops reusing from minute 8, for another account, and after clear()', () => {
+    const time = clock();
+    const reuse = createReauthReuse(time.now);
+    reuse.save('uid_a', 'token_1');
+    expect(reuse.get('uid_b')).toBeUndefined();
+    time.advance(REAUTH_REUSE_MS);
+    expect(reuse.get('uid_a')).toBeUndefined();
+    reuse.save('uid_a', 'token_2');
+    reuse.clear();
+    expect(reuse.get('uid_a')).toBeUndefined();
   });
 });
