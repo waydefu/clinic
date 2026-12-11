@@ -638,7 +638,7 @@ export function planHashedBuild(
   }
 
   /**
-   * 移除 HTML 註解。
+   * 移除 HTML 註解與行首縮排。
    *
    * 這個專案的註解密度很高，而且是刻意的：規則與理由寫在它們生效的地方旁邊。
    * 但那些字對瀏覽器毫無用處，卻是**每一次載入**都要傳的位元組。2026-07-25 已經
@@ -646,11 +646,22 @@ export function planHashedBuild(
    * 一份那次沒有一起處理，也沒有任何檢查會指出它——直到 2026-07-27 加了幾段說明
    * 就撞破 document 預算，才被 `check:perf` 逼出來。
    *
-   * 只拿掉註解，**不動空白、不動屬性引號**：那類「壓縮」讓產物幾乎無法與原始碼
-   * 比對，而省下的量遠小於它帶來的除錯成本。`<!doctype html>` 不是註解，不受影響。
+   * **不合併行、不動屬性引號**：那類「壓縮」讓產物幾乎無法與原始碼比對。
+   * `<!doctype html>` 不是註解，不受影響。
+   *
+   * 行首縮排自 2026-12-11 起也拿掉（工作臺 gzip 少約 1.1 KiB）：換行保留，所以
+   * `diff -w` 仍能逐行對上原始碼；HTML 會把換行加縮排收成同一個空白，畫面不變。
+   * 檔案含 `<pre>`，或 `<textarea>` 的內容有縮排時，空白是內容，整份不動。
+   * 屬性值內換行後的縮排也會去掉，需要保留時不要在屬性值裡換行。
    */
   const htmlCommentPattern = new RegExp('<!--[\\s\\S]*?-->', 'g');
-  const stripHtmlComments = (html) => html.replace(htmlCommentPattern, '');
+  const significantWhitespace = /<pre[\s>]|<textarea[^>]*>[^<]*\n[ \t]+[^\s<]/i;
+  const stripHtmlComments = (html) => {
+    const bare = html.replace(htmlCommentPattern, '');
+    return significantWhitespace.test(bare)
+      ? bare
+      : bare.replace(/^[ \t]+/gm, '');
+  };
 
   // HTML 是穩定進入點：改寫它對 js/css 的 root-absolute 參照，其餘（HTML 內部
   // 連結、圖片、錨點）原封不動。

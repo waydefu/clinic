@@ -164,6 +164,21 @@ export async function bootStaffWorkbench(workbench) {
       document.documentElement.dataset.calendarSessionMode === 'server';
     let serverAuthority;
     let enablingAuthority;
+    let booted = false;
+    let accessDenied = false;
+    const finishBoot = () => {
+      if (window.location.hash === '#business-section')
+        void workbench.activateBusinessView();
+      if (workbench.getState().session.authenticated === true && !accessDenied)
+        workbench.message(
+          workbench.isApi?.() === true
+            ? '已載入診所測試伺服器的預約資料。'
+            : '資料只存此瀏覽器。',
+          'success'
+        );
+      else if (!workbench.elements['login-view'].hidden)
+        workbench.elements['login-account'].focus();
+    };
     const enableServerAuthority = () =>
       (enablingAuthority ??= (async () => {
         serverAuthority = await workbench.loadStaffServerAuthority();
@@ -172,9 +187,14 @@ export async function bootStaffWorkbench(workbench) {
         serverAuthority.bindCalendarPilotWorkbenchAuthority(
           () => workbench.getState(),
           (next) => {
+            const wasSignedIn =
+              workbench.getState()?.session?.authenticated === true;
             workbench.setState(next);
             workbench.enforceRoleDomBoundary();
             workbench.render();
+            // /me 比 /state 晚到時，開機收尾已在未登入下跑過；登入成立時補跑一次。
+            if (booted && !wasSignedIn && next.session.authenticated === true)
+              finishBoot();
           }
         );
         if (workbench.getState() !== undefined) {
@@ -201,7 +221,6 @@ export async function bootStaffWorkbench(workbench) {
       state = serverAuthority.applyCalendarPilotWorkbenchAuthority(state);
     workbench.setState(state);
     workbench.enforceRoleDomBoundary();
-    let accessDenied = false;
     workbench.initWorkspaceTabs({
       onDenied: () => {
         accessDenied = true;
@@ -214,16 +233,8 @@ export async function bootStaffWorkbench(workbench) {
       }
     });
     workbench.render();
-    if (window.location.hash === '#business-section')
-      void workbench.activateBusinessView();
-    if (workbench.getState().session.authenticated === true && !accessDenied)
-      workbench.message(
-        workbench.isApi?.() === true
-          ? '已載入診所測試伺服器的預約資料。'
-          : '資料只存此瀏覽器。',
-        'success'
-      );
-    else workbench.elements['login-account'].focus();
+    finishBoot();
+    booted = true;
   } catch (error) {
     workbench.message(
       error instanceof Error ? error.message : '無法載入工作臺。',

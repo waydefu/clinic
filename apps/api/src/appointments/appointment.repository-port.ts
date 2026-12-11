@@ -48,6 +48,8 @@ export interface AppointmentRecord {
   };
   /** Staff-only: the visit was completed without the NHI card. */
   readonly nhiCardMissing?: true;
+  /** Staff-only: when the patient cancelled their own appointment (C-07). */
+  readonly patientCancelledAt?: string;
   /** Attention only: no archive identity or history is disclosed. */
   readonly identityReviewRequired?: true;
 }
