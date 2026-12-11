@@ -330,12 +330,16 @@ function input(type, name, options = {}) {
   if (options.autocomplete) node.autocomplete = options.autocomplete;
   if (name === 'evidenceRef')
     Object.assign(node, {
-      placeholder: 'launch-check-01',
+      placeholder: '例：ACC-20261214',
       pattern: '([0-9A-Za-z_]|-)+',
       title: '只限英數字、- 與 _'
     });
   return node;
 }
+
+// 這一欄是使用者自己的文件編號，不是系統代碼。
+const EVIDENCE_HINT = '填簽收單、收據等文件上的編號。';
+const NO_CASE = '請先從清單選一個合作個案。';
 
 const holdLabel = (p) =>
   p.legalHold ? '法律保全：已設定' : '法律保全：未設定';
@@ -767,13 +771,20 @@ export function initializeBusinessView({
   exportField.append(
     makeField('已簽收的匯出（從最近的匯出選）', recentExports)
   );
-  const evidenceField = makeField('人工核對證據編號', evidenceRef);
+  const evidenceField = makeField(
+    '人工核對證據編號',
+    evidenceRef,
+    EVIDENCE_HINT
+  );
   const acknowledgmentSubmit = button(
     '重新登入並記錄確認',
     'button button-primary',
     'submit'
   );
+  // 兩個表單都寫明對象，多案並列時才不會送錯。
+  const caseLines = [1, 2].map(() => element('p', 'result-summary', NO_CASE));
   acknowledgmentForm.append(
+    caseLines[0],
     makeField('確認項目', receiptKind),
     exportField,
     evidenceField,
@@ -786,7 +797,7 @@ export function initializeBusinessView({
     'button button-danger-outline',
     'submit'
   );
-  closeForm.append(closeSubmit);
+  closeForm.append(caseLines[1], closeSubmit);
   terminationPanel.append(
     noticeForm,
     terminationListHeader,
@@ -859,7 +870,7 @@ export function initializeBusinessView({
         );
         form.append(
           makeField('正式上線日', launchDate),
-          makeField('證據編號', evidenceRef),
+          makeField('證據編號', evidenceRef, EVIDENCE_HINT),
           submit
         );
         form.addEventListener('submit', async (event) => {
@@ -899,7 +910,10 @@ export function initializeBusinessView({
           'button button-primary',
           'submit'
         );
-        form.append(makeField('尾款證據編號', evidenceRef), submit);
+        form.append(
+          makeField('尾款證據編號', evidenceRef, EVIDENCE_HINT),
+          submit
+        );
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
           const readPayload = () => ({
@@ -1163,10 +1177,10 @@ export function initializeBusinessView({
   archiveForm.className = 'filter-bar';
   const archiveSubmit = button(
     '重新登入並封存',
-    'button button-primary',
+    'button button-secondary',
     'submit'
   );
-  archiveForm.append(targetLine(), archiveSubmit);
+  archiveForm.append(element('h4', '', '封存'), targetLine(), archiveSubmit);
   archiveForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     // 封存成功後保留選取，方便立刻復原。
@@ -1187,7 +1201,7 @@ export function initializeBusinessView({
     'button button-secondary',
     'submit'
   );
-  restoreForm.append(targetLine(), restoreSubmit);
+  restoreForm.append(element('h4', '', '復原'), targetLine(), restoreSubmit);
   restoreForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     await writePatient(
@@ -1213,9 +1227,10 @@ export function initializeBusinessView({
     'submit'
   );
   holdForm.append(
+    element('h4', '', '法律保全'),
     targetLine(),
-    makeField('法律保全', hold),
-    makeField('原因代碼', holdReason),
+    makeField('要做的事', hold),
+    makeField('原因', holdReason),
     holdSubmit
   );
   holdForm.addEventListener('submit', async (event) => {
@@ -1245,8 +1260,9 @@ export function initializeBusinessView({
     'submit'
   );
   deleteForm.append(
+    element('h4', '', '永久刪除（無法復原）'),
     targetLine(),
-    makeField('原因代碼', deleteReason),
+    makeField('原因', deleteReason),
     confirmationLabel,
     deleteSubmit
   );
@@ -1494,6 +1510,10 @@ export function initializeBusinessView({
   const setTerminationCase = (record) => {
     terminationCase = record;
     closeSubmit.disabled = acknowledgmentSubmit.disabled = !record;
+    for (const line of caseLines)
+      line.textContent = record
+        ? `對象：通知日 ${record.noticeDate} 的個案`
+        : NO_CASE;
   };
   const renderTerminationCase = (record) => {
     caseReads(); // 還沒回來的讀取作廢，不能蓋掉剛顯示的這一案。
@@ -1683,7 +1703,7 @@ export function initializeBusinessView({
   acknowledgmentForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!terminationCase) {
-      setStatus('請先從清單選一個合作個案。', 'error');
+      setStatus(NO_CASE, 'error');
       return;
     }
     const kind = receiptKind.value;
@@ -1725,7 +1745,7 @@ export function initializeBusinessView({
   closeForm.addEventListener('submit', async (event) => {
     event.preventDefault();
     if (!terminationCase) {
-      setStatus('請先從清單選一個合作個案。', 'error');
+      setStatus(NO_CASE, 'error');
       return;
     }
     const {

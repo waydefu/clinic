@@ -609,11 +609,11 @@ describe('createBusinessWriteRunner target check after re-authentication', () =>
       requestToken: () => new Promise<string>((resolve) => tokens.push(resolve))
     });
     const control = { disabled: false };
-    const press = () => {
+    const press = (action = 'retention-permanent-delete') => {
       const { patientId } = screen;
       return run(
         control,
-        'retention-permanent-delete',
+        action,
         PATH,
         { patientId },
         {
@@ -714,6 +714,27 @@ describe('createBusinessWriteRunner target check after re-authentication', () =>
     expect(b?.[0]).toBe('patient_b');
     expect(b?.[1]).not.toBe(lostA?.[1]);
     expect(retryA).toEqual(lostA);
+  });
+
+  it('keeps a lost attempt retryable when another action is never sent', async () => {
+    const view = mount();
+    const attempt = async (action?: string, during?: () => void) => {
+      const pending = view.press(action);
+      during?.();
+      view.login();
+      await pending;
+    };
+    view.api.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await attempt();
+    await attempt('retention-restore', () => (view.screen.confirmed = false));
+    expect(view.api).toHaveBeenCalledTimes(1);
+
+    view.screen.confirmed = true;
+    await attempt();
+    const [lost, retry] = view.api.mock.calls.map(
+      ([, { body }]) => body.idempotencyKey
+    );
+    expect(retry).toBe(lost);
   });
 });
 
