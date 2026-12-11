@@ -232,6 +232,16 @@ test('患者自行取消：鈴鐺亮、首頁有待辦卡，點卡後清單篩�
   await expect(page.locator('#nav-bell')).toHaveClass(/has-alert/);
   const card = page.locator('[data-task-key="patientCancellations"]');
   await expect(card).toContainText('患者已自行取消');
+  // 兩張待辦卡：第一張佔整列，落單的第二張也要撐滿，左右緣對齊。
+  const cards = page.locator('#task-list .task-card');
+  await expect(cards).toHaveCount(2);
+  const [lead, last] = await cards.evaluateAll((nodes) =>
+    nodes.map((node) => {
+      const { left, right } = node.getBoundingClientRect();
+      return { left, right };
+    })
+  );
+  expect(last).toEqual(lead);
   await card.click();
   await expect(page.locator('#appointment-status-filter')).toHaveValue(
     'cancelled'

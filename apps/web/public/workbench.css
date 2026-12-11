@@ -596,8 +596,10 @@ html.synthetic-workbench-ready .cp-boot-status {
 .task-card .task-why {
   font-weight: var(--weight-regular);
 }
-/* 最急的那一件放大成整列，讓版面自己說出「先處理這個」。 */
-.task-card.task-lead {
+/* 最急的那一件放大成整列，讓版面自己說出「先處理這個」。其餘兩張一列；
+   最後一列只剩一張時也撐滿，不留半列空白。 */
+.task-card.task-lead,
+.task-card:last-child:nth-child(even) {
   grid-column: 1 / -1;
 }
 .task-card.task-lead strong {
