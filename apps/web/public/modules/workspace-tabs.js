@@ -172,9 +172,18 @@ export async function bootStaffWorkbench(workbench) {
         serverAuthority.bindCalendarPilotWorkbenchAuthority(
           () => workbench.getState(),
           (next) => {
+            const wasSignedIn =
+              workbench.getState()?.session?.authenticated === true;
             workbench.setState(next);
             workbench.enforceRoleDomBoundary();
             workbench.render();
+            // /me 比 /state 晚到時，開機那次啟動已被身分守門擋掉；登入成立時補一次。
+            if (
+              !wasSignedIn &&
+              next.session.authenticated === true &&
+              window.location.hash === '#business-section'
+            )
+              void workbench.activateBusinessView();
           }
         );
         if (workbench.getState() !== undefined) {

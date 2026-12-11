@@ -17,7 +17,7 @@ type WorkbenchState = {
     permissions: unknown[];
   };
 };
-function harness() {
+function harness(hash = '') {
   const values: Record<string, string> = {
     calPilotCsrf: 'opaque_csrf',
     calPilotRole: actorRole
@@ -38,11 +38,16 @@ function harness() {
   let state: WorkbenchState | undefined;
   vi.stubGlobal('sessionStorage', storage);
   vi.stubGlobal('window', {
-    location: { hash: '' },
+    location: { hash },
     addEventListener: vi.fn()
   });
   vi.stubGlobal('document', {
     documentElement: { dataset: { calendarSessionMode: 'server' } }
+  });
+  // 記錄每次啟動商務分頁當下的登入狀態（守門以此判斷）。
+  const activations: boolean[] = [];
+  const activateBusinessView = vi.fn(() => {
+    activations.push(state?.session.authenticated === true);
   });
   // The owning bootstrap module receives the workbench's real state accessors.
   const boot = () =>
@@ -61,9 +66,9 @@ function harness() {
       initWorkspaceTabs: vi.fn(),
       message: vi.fn(),
       elements: { 'login-account': { focus: vi.fn() } },
-      activateBusinessView: vi.fn()
+      activateBusinessView
     });
-  return { storage, boot, read: () => state };
+  return { storage, boot, activations, read: () => state };
 }
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -112,5 +117,35 @@ describe('staff bootstrap and server revalidation', () => {
       account: null,
       permissions: []
     });
+  });
+
+  const verify = (h: ReturnType<typeof harness>) =>
+    authority.verifyCalendarPilotClientSession(actorId, {
+      storage: h.storage,
+      fetchImpl: vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({ actorId, actorRole })
+        })
+      )
+    });
+
+  it('activates the business tab again once /me arrives after /state', async () => {
+    const h = harness('#business-section');
+    await h.boot();
+    // 開機那次啟動時身分尚未驗證；/me 通過後要補一次。
+    expect(h.activations).toEqual([false]);
+    await verify(h);
+    expect(h.activations).toEqual([false, true]);
+    // 已登入後再驗證一次不重複啟動。
+    await verify(h);
+    expect(h.activations).toEqual([false, true]);
+  });
+
+  it('does not activate the business tab when the hash is elsewhere', async () => {
+    const h = harness('');
+    await h.boot();
+    await verify(h);
+    expect(h.activations).toEqual([]);
   });
 });
