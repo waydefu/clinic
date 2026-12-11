@@ -908,3 +908,38 @@ describe('business termination close review', () => {
     });
   });
 });
+
+describe('business termination list', () => {
+  it('lists newest first, only the requested scope, without receipts', async () => {
+    const older = await terminations.create(
+      createTerminationCommand({ idempotencyKey: 'termination-list-000001' })
+    );
+    const newer = await terminations.create(
+      createTerminationCommand({
+        idempotencyKey: 'termination-list-000002',
+        now: at(NOTICE_AT, HOUR)
+      })
+    );
+    await terminations.create(
+      createTerminationCommand({
+        idempotencyKey: 'termination-list-000003',
+        scope: 'production',
+        policy: PRODUCTION_REPLAY_POLICY
+      })
+    );
+    const listed = await terminations.list('internal_synthetic', 20);
+    expect(listed.map((item) => item.terminationId)).toEqual([
+      newer.terminationId,
+      older.terminationId
+    ]);
+    expect(Object.keys(listed[0]!).sort()).toEqual([
+      'noticeDate',
+      'noticeDueAt',
+      'state',
+      'terminationId'
+    ]);
+    await expect(
+      terminations.list('internal_synthetic', 1)
+    ).resolves.toHaveLength(1);
+  });
+});

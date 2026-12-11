@@ -153,7 +153,13 @@ import {
         if (!config.enabled || vitestWithoutFirestoreEmulator()) {
           return new BusinessTerminationApplicationService(
             { enabled: false },
-            { create: refuse, get: refuse, acknowledge: refuse, close: refuse },
+            {
+              create: refuse,
+              get: refuse,
+              list: refuse,
+              acknowledge: refuse,
+              close: refuse
+            },
             { assertFresh: refuse },
             clock
           );

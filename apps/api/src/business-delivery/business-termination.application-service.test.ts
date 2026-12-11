@@ -76,9 +76,10 @@ function setup(
   const calls: {
     create: CreateTerminationCommand[];
     get: string[];
+    list: { scope: string; limit: number }[];
     acknowledge: AcknowledgeTerminationCommand[];
     close: CloseTerminationCommand[];
-  } = { create: [], get: [], acknowledge: [], close: [] };
+  } = { create: [], get: [], list: [], acknowledge: [], close: [] };
   const repository = {
     create: vi.fn((command: CreateTerminationCommand) => {
       calls.create.push(command);
@@ -89,6 +90,17 @@ function setup(
       return Promise.resolve(
         terminationId === TERMINATION_ID ? TERMINATION : undefined
       );
+    }),
+    list: vi.fn((scope: string, limit: number) => {
+      calls.list.push({ scope, limit });
+      return Promise.resolve([
+        {
+          terminationId: TERMINATION_ID,
+          state: TERMINATION.state,
+          noticeDate: TERMINATION.noticeDate,
+          noticeDueAt: TERMINATION.noticeDueAt
+        }
+      ]);
     }),
     acknowledge: vi.fn((command: AcknowledgeTerminationCommand) => {
       calls.acknowledge.push(command);
@@ -325,5 +337,33 @@ describe('BusinessTerminationApplicationService validation', () => {
     ).rejects.toBeInstanceOf(ZodError);
     expect(repository.get).not.toHaveBeenCalled();
     expect(repository.close).not.toHaveBeenCalled();
+  });
+});
+
+describe('BusinessTerminationApplicationService list', () => {
+  it('lists cases for the manager within the configured scope only', async () => {
+    const { service, calls } = setup();
+    const response = await service.list(staff(MANAGER));
+    expect(response.terminations).toHaveLength(1);
+    expect(response.terminations[0]).not.toHaveProperty('receipts');
+    expect(calls.list).toEqual([{ scope: 'internal_synthetic', limit: 20 }]);
+  });
+
+  it('refuses every other role before reading storage', async () => {
+    const { service, repository } = setup();
+    for (const role of ROLES.filter((candidate) => candidate !== MANAGER)) {
+      await expect(service.list(staff(role))).rejects.toBeInstanceOf(
+        AuthorizationDeniedError
+      );
+    }
+    expect(repository.list).not.toHaveBeenCalled();
+  });
+
+  it('is not found while the feature is off', async () => {
+    const { service, repository } = setup({ enabled: false });
+    await expect(service.list(staff(MANAGER))).rejects.toBeInstanceOf(
+      NotFoundException
+    );
+    expect(repository.list).not.toHaveBeenCalled();
   });
 });

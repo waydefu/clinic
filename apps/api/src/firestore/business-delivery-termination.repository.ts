@@ -12,6 +12,7 @@ import type {
   BusinessTerminationAcknowledgementRequest,
   BusinessTerminationChecklistItem,
   BusinessTerminationReceipt,
+  BusinessTerminationListResponse,
   BusinessTerminationResponse
 } from '@beauessence/contracts';
 import { NotFoundException } from '@nestjs/common';
@@ -446,6 +447,27 @@ export class FirestoreBusinessTerminationRepository {
     if (!snapshot.exists) return undefined;
     const record = snapshot.data() as StoredTermination;
     return record.scope === scope ? view(record, now) : undefined;
+  }
+
+  /** Newest first, one-field order (no composite index); scope filtered in memory. */
+  public async list(
+    scope: 'internal_synthetic' | 'production',
+    limit: number
+  ): Promise<BusinessTerminationListResponse['terminations']> {
+    const snapshot = await this.db
+      .collection(TERMINATION_COLLECTIONS.records)
+      .orderBy('createdAt', 'desc')
+      .limit(limit)
+      .get();
+    return snapshot.docs
+      .map((doc) => doc.data() as StoredTermination)
+      .filter((record) => record.scope === scope)
+      .map((record) => ({
+        terminationId: record.terminationId,
+        state: record.state as BusinessTerminationResponse['state'],
+        noticeDate: record.noticeDate,
+        noticeDueAt: record.noticeDueAt
+      }));
   }
 
   public async acknowledge(
