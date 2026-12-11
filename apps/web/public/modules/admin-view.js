@@ -426,8 +426,8 @@ export function renderTasks(state) {
  * 的最早一筆；時間字串自帶 +08:00 偏移，所以直接用毫秒比較就好（與
  * `isUpcomingSlot` 同一個做法），不必自己拆時區。
  */
-export function renderNextUp(state, now = Date.now()) {
-  const next = state.appointments
+export const nextUpAppointment = (state, now = Date.now()) =>
+  state.appointments
     .filter(
       (item) => item.status === 'confirmed' && Date.parse(item.startsAt) > now
     )
@@ -435,6 +435,8 @@ export function renderNextUp(state, now = Date.now()) {
       (left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt)
     )[0];
 
+export function renderNextUp(state, now = Date.now()) {
+  const next = nextUpAppointment(state, now);
   if (next === undefined)
     return '<p class="next-up-empty">目前沒有已確認的後續預約。</p>';
 

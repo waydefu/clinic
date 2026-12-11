@@ -238,3 +238,20 @@ test('患者自行取消：鈴鐺亮、首頁有待辦卡，點卡後清單篩�
   );
   await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
 });
+
+test('下一位：前次篩選停在「已取消」時，前往處理清單仍看得到那一筆', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  await createBooking(page);
+  await page.goto('/staff#appointments-section');
+  await page.locator('#appointment-status-filter').selectOption('cancelled');
+  await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
+  await page.goto('/staff#overview');
+  await page.locator('#next-up .summary-action').click();
+  await expect(page.locator('#appointment-status-filter')).toHaveValue(
+    'active'
+  );
+  await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
+});
