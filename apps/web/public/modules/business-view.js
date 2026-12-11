@@ -337,8 +337,8 @@ function input(type, name, options = {}) {
   return node;
 }
 
-// 這一欄是使用者自己的文件編號，不是系統代碼。
-const EVIDENCE_HINT = '填簽收單、收據等文件上的編號。';
+// 證據編號是使用者自己的文件編號，不是系統代碼。
+const EVIDENCE_LABEL = '證據編號（收據或簽收單上的編號）';
 const NO_CASE = '請先從清單選一個合作個案。';
 
 const holdLabel = (p) =>
@@ -771,11 +771,7 @@ export function initializeBusinessView({
   exportField.append(
     makeField('已簽收的匯出（從最近的匯出選）', recentExports)
   );
-  const evidenceField = makeField(
-    '人工核對證據編號',
-    evidenceRef,
-    EVIDENCE_HINT
-  );
+  const evidenceField = makeField(`人工核對${EVIDENCE_LABEL}`, evidenceRef);
   const acknowledgmentSubmit = button(
     '重新登入並記錄確認',
     'button button-primary',
@@ -870,7 +866,7 @@ export function initializeBusinessView({
         );
         form.append(
           makeField('正式上線日', launchDate),
-          makeField('證據編號', evidenceRef, EVIDENCE_HINT),
+          makeField(EVIDENCE_LABEL, evidenceRef),
           submit
         );
         form.addEventListener('submit', async (event) => {
@@ -910,10 +906,7 @@ export function initializeBusinessView({
           'button button-primary',
           'submit'
         );
-        form.append(
-          makeField('尾款證據編號', evidenceRef, EVIDENCE_HINT),
-          submit
-        );
+        form.append(makeField(`尾款${EVIDENCE_LABEL}`, evidenceRef), submit);
         form.addEventListener('submit', async (event) => {
           event.preventDefault();
           const readPayload = () => ({
@@ -1512,7 +1505,7 @@ export function initializeBusinessView({
     closeSubmit.disabled = acknowledgmentSubmit.disabled = !record;
     for (const line of caseLines)
       line.textContent = record
-        ? `對象：通知日 ${record.noticeDate} 的個案`
+        ? `對象：通知日 ${record.noticeDate}（${dateLabel(record.noticeStartedAt)} 建立）`
         : NO_CASE;
   };
   const renderTerminationCase = (record) => {
