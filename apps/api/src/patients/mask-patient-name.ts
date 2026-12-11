@@ -1,5 +1,6 @@
 const MASK = '○';
-const HAN = /\p{Script=Han}/u;
+// Han, kana, Hangul, Bopomofo and other scripts without letter case.
+const UNCASED = /\p{Lo}/u;
 // Latin, Cyrillic and other cased scripts write names as separate words.
 const CASED = /[\p{Lu}\p{Ll}]/u;
 const PLAIN_HAN_NAME = /^(?:\p{Script=Han}\p{M}*){2,3}$/u;
@@ -24,7 +25,7 @@ function graphemes(text: string): string[] {
 export function maskPatientName(name: string): string | undefined {
   const compact = name.replace(/[\s\p{Cf}]+/gu, '');
   if (compact === '') return undefined;
-  if (!HAN.test(compact) && CASED.test(compact)) {
+  if (!UNCASED.test(compact) && CASED.test(compact)) {
     return name
       .trim()
       .split(/\s+/u)
