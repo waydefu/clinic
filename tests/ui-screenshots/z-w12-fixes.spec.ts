@@ -140,6 +140,9 @@ async function stubPatient(page: Page, lookup: Record<string, unknown> | null) {
               ...lookup
             }
           });
+    // 已有回診身分時，重新開頁會先讀這份清單；少了它整頁都不會載入。
+    if (path === '/v1/bookings')
+      return route.fulfill({ json: { appointments: [] } });
     if (path.startsWith('/v1/bookings/'))
       return route.fulfill({
         json: {
