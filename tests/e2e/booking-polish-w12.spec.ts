@@ -135,4 +135,40 @@ test('F-W12-30: dark footer has a divider', async ({ page }) => {
     'border-top-width',
     '1px'
   );
+  // 頁尾與頁面底色幾乎相同，只靠這條線分隔：對兩邊底色都要看得出來。
+  const ratios = await page.locator('.patient-footer').evaluate((el) => {
+    const lum = (value: string) => {
+      const [r, g, b] = (value.match(/[\d.]+/g) ?? []).map((part) => {
+        const c = Number(part) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const line = getComputedStyle(el).borderTopColor;
+    return [el, document.body].map((side) => {
+      const [hi, lo] = [line, getComputedStyle(side).backgroundColor]
+        .map(lum)
+        .sort((a, b) => b - a);
+      return (hi! + 0.05) / (lo! + 0.05);
+    });
+  });
+  for (const ratio of ratios) expect(ratio).toBeGreaterThanOrEqual(2);
+});
+
+test('month pills wrap instead of being clipped at 320px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 720 });
+  // Mid-month, so the one-month horizon always spans two month pills.
+  await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
+  await page.goto('/booking');
+  await page.locator('[data-booking-type="initial"]').click();
+  await page.locator('#patient-services [data-service]').first().click();
+  const pills = page.locator('.patient-slot-month');
+  await expect(pills).toHaveCount(2);
+  const box = await page.locator('#patient-slot-months').evaluate((el) => ({
+    right: el.getBoundingClientRect().right,
+    overflow: el.scrollWidth - el.clientWidth,
+    pills: [...el.children].map((pill) => pill.getBoundingClientRect().right)
+  }));
+  expect(box.overflow).toBeLessThanOrEqual(0);
+  for (const right of box.pills) expect(right).toBeLessThanOrEqual(box.right);
 });

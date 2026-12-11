@@ -177,6 +177,11 @@ export function planTransition(request, appointment, patientBookingGuard) {
             ? { completedAt: request.requestedAt }
             : {}),
         ...(request.nhiCardMissing === true ? { nhiCardMissing: true } : {}),
+        // expectedPatientId 來自驗證結果，代表患者本人自助請求。
+        ...(request.transition === 'cancel' &&
+            request.expectedPatientId !== undefined
+            ? { patientCancelledAt: request.requestedAt }
+            : {}),
         ...(releasesSlot ? { releaseSlotId: appointment.slotId } : {}),
         patientBookingGuard: request.transition === 'request_cancellation' ||
             request.transition === 'arrive'

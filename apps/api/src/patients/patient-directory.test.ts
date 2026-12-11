@@ -122,6 +122,7 @@ describe.each(['firestore', 'memory'] as const)(
         bookingKind?: 'initial' | 'follow_up';
         source?: string;
         sourceOwner?: string;
+        sourceDueAt?: string;
         pointer?: string;
       } = {}
     ) {
@@ -151,7 +152,17 @@ describe.each(['firestore', 'memory'] as const)(
               slotId: 'synthetic_source_slot',
               bookingKind: 'initial' as const,
               status: 'completed' as const,
-              startsAt: NOW
+              startsAt: NOW,
+              ...(options.sourceDueAt === undefined
+                ? {}
+                : adapter === 'memory'
+                  ? {
+                      followUp: {
+                        decision: 'required' as const,
+                        dueAt: options.sourceDueAt
+                      }
+                    }
+                  : { followUpDueAt: options.sourceDueAt })
             };
       const allocateId = vi.fn(() => 'synthetic_session');
       if (adapter === 'memory') {
@@ -451,6 +462,7 @@ describe.each(['firestore', 'memory'] as const)(
           sessionId: 'rs_synthetic_session',
           expiresAt: new Date(Date.parse(now) + 15 * 60_000).toISOString(),
           outcome: 'existing',
+          maskedName: '合○',
           appointmentId: 'synthetic_appointment',
           startsAt: now,
           endsAt: new Date(Date.parse(now) + 30 * 60_000).toISOString(),
@@ -499,6 +511,60 @@ describe.each(['firestore', 'memory'] as const)(
       expect(fixture.reads).not.toHaveBeenCalled();
       expect(fixture.allocateId).not.toHaveBeenCalled();
       expect(fixture.sessionCount()).toBe(0);
+    });
+
+    it('returns a masked name, never the full name, and the source due date', async () => {
+      const dueAt = '2030-01-02T04:15:00.000Z';
+      const fixture = setup('not-a-time', 'cancelled', {
+        source: 'synthetic_source',
+        sourceOwner: 'synthetic_patient',
+        sourceDueAt: dueAt
+      });
+      const result = await fixture.directory.lookupReturn(
+        INTAKE.phone,
+        INTAKE.birthDate,
+        NOW,
+        fixture.allocateId
+      );
+      expect(result).toMatchObject({
+        outcome: 'schedule',
+        maskedName: '合○',
+        followUpDueAt: dueAt
+      });
+      expect(JSON.stringify(result)).not.toContain(INTAKE.name);
+    });
+
+    it.each(['not-a-timestamp', undefined])(
+      'omits followUpDueAt for source due date %s',
+      async (sourceDueAt) => {
+        const fixture = setup('not-a-time', 'cancelled', {
+          source: 'synthetic_source',
+          sourceOwner: 'synthetic_patient',
+          ...(sourceDueAt === undefined ? {} : { sourceDueAt })
+        });
+        const result = await fixture.directory.lookupReturn(
+          INTAKE.phone,
+          INTAKE.birthDate,
+          NOW,
+          fixture.allocateId
+        );
+        expect(result).toHaveProperty('maskedName');
+        expect(result).not.toHaveProperty('followUpDueAt');
+      }
+    );
+
+    it('omits followUpDueAt when the source row is gone', async () => {
+      const fixture = setup('not-a-time', 'cancelled', {
+        source: 'synthetic_gone'
+      });
+      const result = await fixture.directory.lookupReturn(
+        INTAKE.phone,
+        INTAKE.birthDate,
+        NOW,
+        fixture.allocateId
+      );
+      expect(result?.outcome).toBe('schedule');
+      expect(result).not.toHaveProperty('followUpDueAt');
     });
 
     it('keeps a cancelled follow-up on the scheduling path', async () => {
