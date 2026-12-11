@@ -3017,11 +3017,13 @@ test.describe('internal-test booking occupancy overlay', () => {
   // F-1201-07：兩步確認的第一步關閉時，close 事件是非同步派發的；它曾把緊接著
   // 開啟的第二步結成取消，主管選完理由按「更正爽約」沒有任何作用。
   async function openNoShowCorrection(page: Page) {
+    // 更正爽約只限台北當天；固定在中午，避免跨午夜那一分鐘落到昨天。
+    await page.clock.setFixedTime(new Date('2030-01-02T12:00:00+08:00'));
     const row = {
       appointmentId: 'appointment_online_ns_001',
       status: 'no_show' as ContractBooking['status'],
-      startsAt: new Date(Date.now() - 60_000).toISOString(),
-      endsAt: new Date(Date.now() + 29 * 60_000).toISOString(),
+      startsAt: '2030-01-02T03:59:00.000Z',
+      endsAt: '2030-01-02T04:29:00.000Z',
       bookingKind: 'initial' as const,
       slotId: 'slot_overlay_open',
       patientId: 'patient_opaque_ns_001'
