@@ -44,6 +44,76 @@ export function normalizeTotpCode(value) {
   return /^[0-9]{6}$/.test(code) ? code : undefined;
 }
 
+/** 伺服器接受 10 分鐘內的重新登入；留 2 分鐘餘裕（F-W12-32）。 */
+export const REAUTH_REUSE_MS = 8 * 60_000;
+
+/** 同一帳號 8 分鐘內沿用同一次重新登入的憑證。只存記憶體，不寫任何 storage。 */
+export function createReauthReuse(now = Date.now) {
+  let last;
+  return {
+    get: (uid) =>
+      last !== undefined &&
+      last.uid === uid &&
+      now() - last.at < REAUTH_REUSE_MS
+        ? last.token
+        : undefined,
+    save: (uid, token) => {
+      last = { uid, token, at: now() };
+    },
+    clear: () => {
+      last = undefined;
+    }
+  };
+}
+
+/**
+ * 重新登入取憑證。popup() 開 Google 視窗並回傳 token；若要驗證碼會丟
+ * multi-factor-auth-required，改由 mfa(error) 完成。
+ * - actorId 是伺服器驗證過的工作階段帳號，也是唯一的比對基準。不能用 user.uid：
+ *   Firebase 的驗證碼路徑不檢查 uid，選錯一次就把 user 改成另一個帳號。
+ * - 選到另一個帳號：不存、不回傳。
+ * - Google 視窗完成前就收到 reauth-cancel：直接拒絕，不開驗證碼框、不存。
+ */
+export async function obtainFreshIdToken({
+  actorId,
+  user,
+  reuse,
+  popup,
+  mfa,
+  events = globalThis.window
+}) {
+  if (!actorId) throw new Error('請先登入');
+  const reused = reuse.get(actorId);
+  if (reused !== undefined) return reused;
+  let cancelled = false;
+  const onCancel = () => {
+    cancelled = true;
+  };
+  const cancelledError = () => new Error('已取消重新登入');
+  events.addEventListener('beauessence:reauth-cancel', onCancel);
+  try {
+    let token;
+    try {
+      token = await popup();
+    } catch (error) {
+      if (error?.code !== 'auth/multi-factor-auth-required') throw error;
+      if (cancelled) throw cancelledError();
+      token = await mfa(error);
+    }
+    if (cancelled) throw cancelledError();
+    if (user.uid !== actorId) {
+      throw Object.assign(new Error('reauth account mismatch'), {
+        userMessage:
+          '選到的 Google 帳號和目前登入的不同，請再按一次並選回原本的帳號。'
+      });
+    }
+    reuse.save(actorId, token);
+    return token;
+  } finally {
+    events.removeEventListener('beauessence:reauth-cancel', onCancel);
+  }
+}
+
 /**
  * 只有網路中斷，或確知來自伺服器且與身分無關（不是 401／403）的讀取失敗，才保留
  * 登入狀態並就地提供重新讀取；其餘照舊回到登入（fail closed）。
