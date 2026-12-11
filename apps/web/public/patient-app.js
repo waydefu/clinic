@@ -44,8 +44,7 @@ const isOnline = !['127.0.0.1', 'localhost'].includes(window.location.hostname);
 // 診所的測試伺服器，同樣那幾句就必須換掉，不能照樣說「只存瀏覽器」。
 const apiMode = isInternalTestBookingEnabled();
 const API_STORAGE_NOTICE = {
-  warning:
-    '合成測試預覽｜勿填真實患者或健康資料；測試資料會送到診所的測試伺服器。',
+  warning: '合成測試預覽｜勿填真實患者或健康資料。',
   confirmation: '我了解此頁為測試版本，填寫的資料會送到診所的測試伺服器。',
   confirmationError: '請勾選此項才能送出：確認資料會送到診所的測試伺服器。',
   announcement: '目前為測試版本，輸入的資料會送到診所的測試伺服器。'
@@ -527,7 +526,7 @@ function renderWorkspace() {
   elements['patient-announcement'].hidden = a.status !== 'published';
   elements['patient-announcement'].innerHTML = assertRenderable(
     a.status === 'published'
-      ? `<div><strong>${escapeHtml(a.title)}</strong><span>${escapeHtml(apiMode && a.body === DEFAULT_ANNOUNCEMENT_BODY ? API_STORAGE_NOTICE.announcement : a.body)}</span></div>`
+      ? `<div><strong>${escapeHtml(a.title)}：</strong><span>${escapeHtml(apiMode && a.body === DEFAULT_ANNOUNCEMENT_BODY ? API_STORAGE_NOTICE.announcement : a.body)}</span></div>`
       : ''
   );
   const active = state.maintenanceActive === true;
@@ -677,8 +676,8 @@ function availableSlots() {
 function renderDayGroup(group) {
   const periods = [
     { label: '上午', accepts: (hour) => hour < 12 },
-    { label: '中午', accepts: (hour) => hour >= 12 && hour < 17 },
-    { label: '晚間', accepts: (hour) => hour >= 17 }
+    { label: '下午', accepts: (hour) => hour >= 12 && hour < 18 },
+    { label: '晚上', accepts: (hour) => hour >= 18 }
   ];
   return periods
     .map(({ label, accepts }) => {
@@ -2054,7 +2053,7 @@ new ResizeObserver(() => {
 if (apiMode) {
   elements['patient-booking-app'].hidden = false;
   elements['patient-announcement'].innerHTML = assertRenderable(
-    `<div><strong>線上預約測試中</strong><span>${API_STORAGE_NOTICE.announcement}</span></div>`
+    `<div><strong>線上預約測試中：</strong><span>${API_STORAGE_NOTICE.announcement}</span></div>`
   );
 }
 renderServices();

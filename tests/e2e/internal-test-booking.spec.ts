@@ -2000,12 +2000,16 @@ test.describe('internal-test booking occupancy overlay', () => {
     const sentToServer = '會送到診所的測試伺服器';
     const browserOnly =
       /只(?:會)?(?:存|保存|留)在?(?:本機|我這台|您這台|這台|目前)/;
+    // 資料去向只在公告說一次；另一句只提醒不要填真實資料。
     await expect(page.locator('#patient-preview-warning')).toContainText(
-      sentToServer
+      '勿填真實患者或健康資料'
     );
     await expect(page.locator('#patient-announcement')).toContainText(
-      sentToServer
+      `線上預約測試中：目前為測試版本，輸入的資料${sentToServer}。`
     );
+    expect(
+      (await page.locator('.patient-notice').innerText()).split(sentToServer)
+    ).toHaveLength(2);
 
     await openPatientSlotStep(page);
     await page.locator('[data-patient-slot="slot_overlay_open"]').click();

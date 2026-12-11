@@ -337,7 +337,7 @@ test.describe('患者線上預約', () => {
         dateIndex += 1
       ) {
         await saturdayDates.nth(dateIndex).click();
-        if ((await page.locator('.slot-period h4').count()) === 3) {
+        if ((await page.locator('.slot-period h4').count()) === 2) {
           foundFullSaturday = true;
           break;
         }
@@ -345,11 +345,13 @@ test.describe('患者線上預約', () => {
       if (foundFullSaturday) break;
     }
     expect(foundFullSaturday).toBe(true);
-    await expect(page.locator('.slot-period h4')).toHaveText([
-      '上午',
-      '中午',
-      '晚間'
-    ]);
+    await expect(page.locator('.slot-period h4')).toHaveText(['上午', '下午']);
+    // 下午到 18 點前都算：16:30 不是「中午」，週六 18:00 前也沒有「晚上」。
+    await expect(
+      page
+        .getByRole('region', { name: '下午時段' })
+        .getByRole('button', { name: '16:30', exact: true })
+    ).toBeVisible();
     const slot = page.locator('[data-patient-slot]').first();
     await slot.click();
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
