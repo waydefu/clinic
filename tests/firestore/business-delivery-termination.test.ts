@@ -932,7 +932,7 @@ describe('business termination list', () => {
       newer.terminationId,
       older.terminationId
     ]);
-    expect(Object.keys(listed[0]!).sort()).toEqual([
+    expect(Object.keys(listed[0]).sort()).toEqual([
       'noticeDate',
       'noticeDueAt',
       'state',
