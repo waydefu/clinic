@@ -27,5 +27,5 @@
 | `scripts/lab-vitals.mjs` | CLS 用簡單加總、TBT 用 FCP 後長任務近似 | 2026-12-30 |
 | `scripts/owner-personal-contact.test.mjs` | 10 碼手機號碼的雜湊空間小 | 2026-12-30 |
 | `scripts/wp-b4-alert-definitions.test.mjs` | 只支援 fixture 內的篩選語法 | 2026-12-30 |
-| `scripts/transaction-boundary.test.mjs` | 以括號配對找交易 callback，字串內括號不處理 | 2026-12-30 |
+| `scripts/transaction-boundary.test.mjs` | 經 path alias 或套件 import 的函式與動態分派不追（2026-12-13 起以 TypeScript AST 找 callback 並追掃描來源內的 helper） | 2026-12-30 |
 | `tests/ui-screenshots/current-ui.spec.ts` | 只檢查 PNG chunk 與 metadata，不解碼像素 | 2026-12-30 |
