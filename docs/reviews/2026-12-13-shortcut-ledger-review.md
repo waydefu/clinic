@@ -10,3 +10,4 @@
 
 | file | decision | reason | evidence | proposed deadline |
 | --- | --- | --- | --- | --- |
+| `.claude/hooks/guard-commands.mjs` | extend | 守門 hook 以字串正規化比對指令，不是 shell parser：變數與 alias 展開、`xargs`／`find -exec`、`sudo -u` 等包裝選項、其他直譯器執行的程式碼都不展開，第二處註解則是不追蹤之後才被執行的已存訊息。註解寫明的升級條件是「實際觀察到這類繞過」，目前沒有紀錄；底下還有 `settings.json` 的權限規則一層。換成真正的 tokenizer 是改寫一個阻擋型關卡，需要獨立的計畫與審查，不適合在夜間無人值守時做。 | `.claude/hooks/guard-commands.mjs:45`、`:347`；`vitest run .claude/hooks/guard-commands.test.mjs` 293 passed（2026-12-13，本分支） | 2027-03-31（或觀察到繞過時立即升級） |
