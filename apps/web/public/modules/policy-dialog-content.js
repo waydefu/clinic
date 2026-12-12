@@ -73,12 +73,21 @@ function ensureDialog() {
   document.body.append(dialog);
 }
 
+// main 起始標籤依 HTML 的標籤斷詞：屬性值加引號時可以含 >，未加引號的值不能含
+// >（規格上 > 就結束標籤）。所以引號內一律跳過，引號外第一個 > 才是標籤結尾。
+const MAIN_MARKUP =
+  /<main(?=[\s/>])(?:[^>"']|"[^"]*"|'[^']*')*>[\s\S]*?<\/main\s*>/i;
+
+/** 從整份政策頁取出第一個 main 元素的標記；沒有時回傳 undefined。 */
+export function findMainMarkup(html) {
+  return html.match(MAIN_MARKUP)?.[0];
+}
+
 /** 只取政策頁的主要內容，捨棄它自己的頁首頁尾——那些在彈窗裡是重複的。 */
 function extractPolicyBody(html) {
   // parseFromString 也是 Trusted Types 接收點；只檢查實際要匯入的 main，
   // 不把靜態頁面 head 的 meta 標記送進政策檢查。
-  // shortcut: expects a simple main start tag, upgrade to a structural parser if attributes contain >.
-  const mainMarkup = html.match(/<main(?:\s[^>]*)?>[\s\S]*?<\/main\s*>/i)?.[0];
+  const mainMarkup = findMainMarkup(html);
   if (mainMarkup === undefined) return undefined;
   const parsed = new DOMParser().parseFromString(mainMarkup, 'text/html');
   const main = parsed.querySelector('main');

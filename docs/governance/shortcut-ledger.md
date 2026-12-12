@@ -15,7 +15,6 @@
 | `.claude/hooks/guard-commands.mjs` | 指令比對是字串正規化，不是 shell parser；變數、alias、`xargs` 等不展開（#704 加入） | 2026-12-30 |
 | `apps/web/public/modules/api-client.js` | 以訊息比對區分網路失敗與 TypeError | 2026-12-30 |
 | `apps/web/public/modules/internal-test-booking-transport.js` | 重送記錄只在頁面記憶體，5 分鐘內有效 | 2026-12-30 |
-| `apps/web/public/modules/policy-dialog-content.js` | 只認簡單的 main 起始標籤 | 2026-12-30 |
 | `apps/web/public/modules/trusted-html.js` | 只做屬性斷詞，不是完整 HTML parser | 2026-12-30 |
 | `apps/web/public/patient-app.js` | 前端拿不到 API 的 reason，以訊息比對認出時段被搶 | 2026-12-30 |
 | `apps/web/src/calendar-pilot-entry.js` | 與其他入口各有一套讓開邏輯，待合併後統一 | 2026-12-30 |
