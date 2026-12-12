@@ -23,7 +23,7 @@
 | `apps/worker/src/pilot/pilot-sanitizer.ts` | 標籤空間 2,400 個，標籤會碰撞，pilotId 才是 key | 2026-12-30 |
 | `scripts/check-structure.mjs` | 逐行字串比對 Dockerfile，不是完整解析 | 2026-12-30 |
 | `scripts/data-field-inventory.test.mjs` | 只認平面 ASCII 字串字面量（圍欄程式碼內的表格列已於 2026-12-13 排除） | 2026-12-30 |
-| `scripts/firestore-index-plan.mjs` | 只認 collection 呼叫的參照，不處理作用域綁定 | 2026-12-30 |
+| `scripts/firestore-index-plan.mjs` | 只掃描傳入的來源；跨敘述或 helper 組成的查詢看不到（欄位兩個以上時 fail closed）（作用域綁定已於 2026-12-13 補上） | 2026-12-30 |
 | `scripts/lab-vitals.mjs` | CLS 用簡單加總、TBT 用 FCP 後長任務近似 | 2026-12-30 |
 | `scripts/owner-personal-contact.test.mjs` | 10 碼手機號碼的雜湊空間小 | 2026-12-30 |
 | `scripts/wp-b4-alert-definitions.test.mjs` | 只支援 fixture 內的篩選語法 | 2026-12-30 |
