@@ -1,6 +1,6 @@
 # shortcut 台帳複查（2026-12-13）
 
-- 狀態：提案，待負責人確認。本文件不改台帳任何期限；延期由負責人決定。
+- 狀態：負責人已於 2026-12-13 決定，見決策登記簿 [`SHORTCUT-LEDGER-2026-12-13`](../product/phase-1-decision-register.md#shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清)：期限不延，全部在 2026-12-30 前結清；第 3 筆同意升級、第 5 與 15 筆維持現狀。下表「建議期限」欄為當時的提案，已被該決定取代。
 - 範圍：[shortcut 台帳](../governance/shortcut-ledger.md) 的 18 筆（複查期限 2026-12-30），依台帳順序逐筆處理。
 - 起點：`331d81e0`（分支 `agent/shortcut-ledger-review-1213`，未推送）。
 - 證據等級：除表中明寫的單檔 vitest 結果外，皆為 `CODE-ONLY`。瀏覽器、Playwright、Emulator、雲端指令本次皆未執行（`NOT_RUN`，夜間工作單禁止）。
