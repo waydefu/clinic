@@ -239,6 +239,7 @@ Newest first. Each entry is dated evidence, not a plan.
 
 | Date | Review | Result |
 | --- | --- | --- |
+| 2026-12-13 | [shortcut 台帳逐筆審查](reviews/2026-12-13-shortcut-ledger-review.md) | 基準 `331d81e0`；18 筆：升級 1、縮小 3、提議延期 8、隨 PR 關閉 3、待負責人 3；期限未改；TEST-VERIFIED |
 | 2026-12-08 | [隱私告知內容核對](reviews/2026-12-08-privacy-content-check.md) | 公開頁與草稿對程式、登記簿逐項核對（28 項）；不符 7 類、待負責人（D-001 蒐集者名稱與信箱）、待法律；未改公開頁與草稿；CODE-ONLY |
 | 2026-12-08 | [全倉庫維護性清冊](reviews/2026-12-08-maintainability-inventory.md) | 基準 `40f519b1`；最大 20 檔、拆分候選（交付後）、重複邏輯證據、RC-08 基線缺口；僅研究，不改程式碼 |
 | 2026-12-07 | [W12 修補階段交接](reviews/2026-12-07-w12-fix-stage-handoff.md) | #689～#694 合併、CI `verify` 全 success（CI-VERIFIED，未部署）；盲測回歸 2 項已修；次要觀察 F-W12-18～30；未決：網域名稱、F-W12-03、合約簽署、12/9 窗口補測 |
