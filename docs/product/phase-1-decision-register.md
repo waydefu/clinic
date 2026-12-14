@@ -6,7 +6,7 @@
 
 - **驗收結果**：12/14 C1 演示中業主口頭同意，表示細節交由我方處理；委託契約未簽，驗收記 **DEFER**（待契約簽署後轉 ACCEPT）。不在 `0781b358` 打 RC 標籤。
 - **期限**：產品完善，含全面稽核、全面優化與 `DEMO-REQUESTS-2026-12-14` 的需求，最晚 2026-12-19（六）完成。依 `PHASE1-AUDIT-GOVERNANCE-2026-12-07`，日期是最晚完成日。
-- **合併**：`ACCEPT-DEMO-2026-12-14` 寫明「未 ACCEPT 時依演示結果另定」，本條即為另定。`POSTACCEPT-EARLY-2026-12-09`、`OWNER-S1S4-2026-12-09` 的 hold PR 與 W12 修補 PR 不再等 ACCEPT。每個 PR 先 rebase 到最新 main，`Verification evidence` 通過並經獨立審查 APPROVE 後即合併。內容仍照各原條目的規則。`POSTACCEPT-EARLY-2026-12-09` 要求 OR-22 的儲存與比對方式交負責人看過，`OWNER-S1S4-2026-12-09` O6 已經回答。#769 提議的預設值要負責人確認後，才合併 #769 和依賴這些預設值的實作。
+- **合併**：`ACCEPT-DEMO-2026-12-14` 寫明「未 ACCEPT 時依演示結果另定」，本條即為另定。`POSTACCEPT-EARLY-2026-12-09`、`OWNER-S1S4-2026-12-09` 的 hold PR 與 W12 修補 PR 不再等 ACCEPT。PR 先帶上最新 main（可多個 PR 併成一個整合 PR），`Verification evidence` 通過後即合併；合併後照 f8-ship 審查帳本由獨立審查複核，審查 BLOCK 就 revert。內容仍照各原條目的規則。`POSTACCEPT-EARLY-2026-12-09` 要求 OR-22 的儲存與比對方式交負責人看過，`OWNER-S1S4-2026-12-09` O6 已經回答。#769 提議的預設值要負責人確認後，才合併 #769 和依賴這些預設值的實作。
 - **取代**：`ACCEPT-DEMO-2026-12-14`「合併」一項；`POSTACCEPT-EARLY-2026-12-09`「合併順序不變」中「ACCEPT 之後才合併」；`OWNER-S1S4-2026-12-09` 開頭的「ACCEPT 後才合併」與「不授權」中的「hold PR 提前合併」。
 - **不授權**：部署、雲端變更、C1 開窗（照舊逐窗核准）、真實資料、試營運專案。
 - Status: approved
