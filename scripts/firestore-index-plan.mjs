@@ -48,9 +48,8 @@ export function loadQuerySources(
 // patient-directory queries stay matrix-only; a query built across
 // statements or helper functions is not
 // seen unless the chain itself carries two or more fields, and then it fails
-// closed; a collection name resolves from a literal, a top-level literal const
-// bound by scope and never assigned, or an object constant in the same or
-// another scanned file.
+// closed; a collection name resolves from a literal, a narrowly checked local
+// literal const, or an object constant in the same or another scanned file.
 const EQUALITY_OPERATORS = new Set([
   '==',
   'in',
@@ -119,47 +118,6 @@ function parseSource({ path, text }) {
   return { path, file, objects, imports };
 }
 
-// A type checker over this one file only (no lib, no module resolution): just
-// enough to bind each identifier to the declaration it refers to.
-function checkerFor(parsed) {
-  if (parsed.checker === undefined) {
-    const host = {
-      getSourceFile: (name) => (name === parsed.path ? parsed.file : undefined),
-      getDefaultLibFileName: () => 'lib.d.ts',
-      writeFile: () => {},
-      getCurrentDirectory: () => '/',
-      getCanonicalFileName: (name) => name,
-      useCaseSensitiveFileNames: () => true,
-      getNewLine: () => '\n',
-      fileExists: (name) => name === parsed.path,
-      readFile: () => undefined
-    };
-    parsed.checker = ts
-      .createProgram({
-        rootNames: [parsed.path],
-        options: { noLib: true, noResolve: true, types: [] },
-        host
-      })
-      .getTypeChecker();
-  }
-  return parsed.checker;
-}
-
-function isWriteTarget(identifier) {
-  const parent = identifier.parent;
-  return (
-    (ts.isBinaryExpression(parent) &&
-      parent.left === identifier &&
-      parent.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
-      parent.operatorToken.kind <= ts.SyntaxKind.LastAssignment) ||
-    ((ts.isPrefixUnaryExpression(parent) ||
-      ts.isPostfixUnaryExpression(parent)) &&
-      [ts.SyntaxKind.PlusPlusToken, ts.SyntaxKind.MinusMinusToken].includes(
-        parent.operator
-      ))
-  );
-}
-
 function resolveCollection(node, parsed, byPath) {
   const literal = literalText(node);
   if (literal !== undefined) return literal;
@@ -176,29 +134,31 @@ function resolveCollection(node, parsed, byPath) {
         : []
     );
     if (declarations.length !== 1) return undefined;
-    // Scope-aware: the argument must bind to this top-level const (not to a
-    // parameter or a shadowing local of the same name), and nothing may assign
-    // to it. Other reads of the constant cannot change its value.
-    const checker = checkerFor(parsed);
-    const symbol = checker.getSymbolAtLocation(declarations[0].name);
-    if (symbol === undefined || checker.getSymbolAtLocation(node) !== symbol)
-      return undefined;
-    let assigned = false;
+    let unambiguous = true;
+    // shortcut: only collection-call references; widen with scope-aware binding.
     const check = (current) => {
-      if (
-        ts.isIdentifier(current) &&
-        current.text === node.text &&
-        isWriteTarget(current) &&
-        checker.getSymbolAtLocation(current) === symbol
-      ) {
-        assigned = true;
+      if (ts.isIdentifier(current) && current.text === node.text) {
+        const parent = current.parent;
+        if (
+          current !== declarations[0].name &&
+          !(
+            ts.isCallExpression(parent) &&
+            parent.arguments[0] === current &&
+            ts.isPropertyAccessExpression(parent.expression) &&
+            ['collection', 'collectionGroup'].includes(
+              parent.expression.name.text
+            )
+          )
+        ) {
+          unambiguous = false;
+        }
       }
       ts.forEachChild(current, check);
     };
     check(parsed.file);
-    return assigned
-      ? undefined
-      : literalText(unwrap(declarations[0].initializer));
+    return unambiguous
+      ? literalText(unwrap(declarations[0].initializer))
+      : undefined;
   }
   if (
     node === undefined ||

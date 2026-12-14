@@ -146,21 +146,14 @@ import {
     },
     {
       provide: BUSINESS_TERMINATION_APPLICATION,
-      inject: [STRUCTURED_LOGGER],
-      useFactory: (logger: StructuredLogger) => {
+      useFactory: () => {
         const config = readBusinessDeliveryConfig(process.env);
         const clock = () => new Date().toISOString();
         const refuse = () => Promise.reject(new Error('disabled'));
         if (!config.enabled || vitestWithoutFirestoreEmulator()) {
           return new BusinessTerminationApplicationService(
             { enabled: false },
-            {
-              create: refuse,
-              get: refuse,
-              list: refuse,
-              acknowledge: refuse,
-              close: refuse
-            },
+            { create: refuse, get: refuse, acknowledge: refuse, close: refuse },
             { assertFresh: refuse },
             clock
           );
@@ -168,7 +161,7 @@ import {
         const app = defaultFirebaseApp();
         return new BusinessTerminationApplicationService(
           config,
-          new FirestoreBusinessTerminationRepository(getFirestore(app), logger),
+          new FirestoreBusinessTerminationRepository(getFirestore(app)),
           new FreshReauthenticationVerifier(getAuth(app)),
           clock
         );

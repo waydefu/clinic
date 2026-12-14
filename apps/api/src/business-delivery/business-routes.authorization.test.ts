@@ -60,8 +60,6 @@ const TERMINATION_ID = `term_${'a'.repeat(40)}`;
 const repositoryShapes: Record<string, unknown> = {
   milestoneState: { revision: 0, acknowledgements: {} },
   pendingDeletion: { patients: [] },
-  identityReviews: { patients: [] },
-  identityCandidates: { patientId: 'patient_synthetic_01', candidates: [] },
   list: []
 };
 const emptyRepository = new Proxy(
@@ -271,12 +269,6 @@ const ROUTES: readonly Route[] = [
     permission: 'manage_business_termination',
     status: 400,
     body: {}
-  },
-  {
-    method: 'GET',
-    url: `${BD}/terminations`,
-    permission: 'manage_business_termination',
-    status: 200
   },
   {
     method: 'GET',

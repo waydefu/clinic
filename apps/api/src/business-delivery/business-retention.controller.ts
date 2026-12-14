@@ -11,19 +11,7 @@ import {
   Res,
   UseGuards
 } from '@nestjs/common';
-import {
-  PatientArchivedResponseSchema,
-  PatientIdentityCandidatesResponseSchema,
-  PatientIdentityConfirmedResponseSchema,
-  PatientIdentityReviewsResponseSchema,
-  PatientLegalHoldResponseSchema,
-  PatientPermanentlyDeletedResponseSchema,
-  PatientRestoredResponseSchema,
-  PatientSearchResponseSchema,
-  PendingPatientDeletionResponseSchema
-} from '@beauessence/contracts';
 
-import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import type { CalendarPilotAuthenticatedRequest } from '../calendar/calendar-pilot.controller.js';
 import type { BusinessRetentionApplicationService } from './business-retention.application-service.js';
@@ -45,115 +33,89 @@ export class BusinessRetentionController {
   ) {}
 
   @Post('archive')
-  public async archive(
+  public archive(
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      PatientArchivedResponseSchema,
-      await this.application.archive(
-        body,
-        reauthenticationToken,
-        request.calendarPilotAuthentication
-      )
+    return this.application.archive(
+      body,
+      reauthenticationToken,
+      request.calendarPilotAuthentication
     );
   }
 
   @Post('restore')
-  public async restore(
+  public restore(
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      PatientRestoredResponseSchema,
-      await this.application.restore(body, request.calendarPilotAuthentication)
-    );
+    return this.application.restore(body, request.calendarPilotAuthentication);
   }
 
   // POST keeps patient search text out of URLs and requires the session CSRF token.
   @Post('patient-search')
   @HttpCode(200)
-  public async searchPatients(
+  public searchPatients(
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      PatientSearchResponseSchema,
-      await this.application.searchPatients(
-        body,
-        request.calendarPilotAuthentication
-      )
+    return this.application.searchPatients(
+      body,
+      request.calendarPilotAuthentication
     );
   }
 
   @Get('identity-reviews')
-  public async identityReviews(
-    @Req() request: CalendarPilotAuthenticatedRequest
-  ) {
-    return admitResponse(
-      PatientIdentityReviewsResponseSchema,
-      await this.application.identityReviews(
-        request.calendarPilotAuthentication
-      )
+  public identityReviews(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return this.application.identityReviews(
+      request.calendarPilotAuthentication
     );
   }
 
   @Get('identity-candidates')
-  public async identityCandidates(
+  public identityCandidates(
     @Query('patientId') patientId: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      PatientIdentityCandidatesResponseSchema,
-      await this.application.identityCandidates(
-        patientId,
-        request.calendarPilotAuthentication
-      )
+    return this.application.identityCandidates(
+      patientId,
+      request.calendarPilotAuthentication
     );
   }
 
   @Post('confirm-identity')
-  public async confirmArchivedIdentity(
+  public confirmArchivedIdentity(
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      PatientIdentityConfirmedResponseSchema,
-      await this.application.confirmArchivedIdentity(
-        body,
-        request.calendarPilotAuthentication
-      )
+    return this.application.confirmArchivedIdentity(
+      body,
+      request.calendarPilotAuthentication
     );
   }
 
   @Post('permanent-delete')
-  public async permanentlyDelete(
+  public permanentlyDelete(
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      PatientPermanentlyDeletedResponseSchema,
-      await this.application.permanentlyDelete(
-        body,
-        reauthenticationToken,
-        request.calendarPilotAuthentication
-      )
+    return this.application.permanentlyDelete(
+      body,
+      reauthenticationToken,
+      request.calendarPilotAuthentication
     );
   }
 
   @Post('legal-hold')
-  public async setLegalHold(
+  public setLegalHold(
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      PatientLegalHoldResponseSchema,
-      await this.application.setLegalHold(
-        body,
-        request.calendarPilotAuthentication
-      )
+    return this.application.setLegalHold(
+      body,
+      request.calendarPilotAuthentication
     );
   }
 
@@ -169,6 +131,6 @@ export class BusinessRetentionController {
     );
     if (page.nextCursor !== undefined)
       reply.header(PENDING_DELETION_NEXT_CURSOR_HEADER, page.nextCursor);
-    return admitResponse(PendingPatientDeletionResponseSchema, page.response);
+    return page.response;
   }
 }

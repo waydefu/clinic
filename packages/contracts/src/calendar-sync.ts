@@ -298,22 +298,10 @@ export const CorrectCalendarCandidateRequestSchema = z.discriminatedUnion(
   ]
 );
 
-/** Why an approval did not adopt the Google time (shown once, not stored). */
-export const CalendarCandidateRefusalReasonSchema = z.enum([
-  'wrong_minute',
-  'slot_closed',
-  'slot_occupied',
-  'appointment_changed'
-]);
-export type CalendarCandidateRefusalReason = z.infer<
-  typeof CalendarCandidateRefusalReasonSchema
->;
-
 export const ReviewCalendarCandidateResponseSchema = z
   .object({
     candidate: CalendarChangeCandidateSchema,
-    projection: CalendarEventProjectionSchema.nullable(),
-    refusalReason: CalendarCandidateRefusalReasonSchema.optional()
+    projection: CalendarEventProjectionSchema.nullable()
   })
   .strict();
 
@@ -345,15 +333,6 @@ export const SyntheticAppointmentSchema = z
   })
   .strict();
 
-// Response variant: stored appointment documents carry an optional
-// `updatedAt` (written by the pilot repository and returned by the list
-// endpoint today). Kept off SyntheticAppointmentSchema, which is the
-// request/storage base.
-export const SyntheticAppointmentResponseSchema =
-  SyntheticAppointmentSchema.extend({
-    updatedAt: UtcIsoTimestampSchema.optional()
-  }).strict();
-
 export const CreateSyntheticAppointmentRequestSchema = z
   .object({
     idempotencyKey: IdempotencyKeySchema,
@@ -382,28 +361,14 @@ export const CancelSyntheticAppointmentRequestSchema = z
 
 export const SyntheticAppointmentCommandResponseSchema = z
   .object({
-    appointment: SyntheticAppointmentResponseSchema,
+    appointment: SyntheticAppointmentSchema,
     replayed: z.boolean()
   })
   .strict();
 
-// List endpoints return a bare JSON array (current wire format; the web client
-// reads it as an array), not an object envelope.
-export const SyntheticAppointmentListResponseSchema = z.array(
-  SyntheticAppointmentResponseSchema
-);
-
-export const CalendarSourceListResponseSchema = z.array(
-  CalendarSourceSummarySchema
-);
-
-export const CalendarCandidateListResponseSchema = z.array(
-  CalendarChangeCandidateSchema
-);
-
-export const SyntheticPatientListResponseSchema = z.array(
-  SyntheticPatientSummarySchema
-);
+export const SyntheticAppointmentListResponseSchema = z
+  .object({ appointments: z.array(SyntheticAppointmentSchema) })
+  .strict();
 
 export type CalendarSourceState = z.infer<typeof CalendarSourceStateSchema>;
 export type CalendarSyncHealth = z.infer<typeof CalendarSyncHealthSchema>;
@@ -472,13 +437,4 @@ export type SyntheticAppointmentCommandResponse = z.infer<
 >;
 export type SyntheticAppointmentListResponse = z.infer<
   typeof SyntheticAppointmentListResponseSchema
->;
-export type CalendarSourceListResponse = z.infer<
-  typeof CalendarSourceListResponseSchema
->;
-export type CalendarCandidateListResponse = z.infer<
-  typeof CalendarCandidateListResponseSchema
->;
-export type SyntheticPatientListResponse = z.infer<
-  typeof SyntheticPatientListResponseSchema
 >;

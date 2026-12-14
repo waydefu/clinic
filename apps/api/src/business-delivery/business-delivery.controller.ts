@@ -10,13 +10,7 @@ import {
   Req,
   UseGuards
 } from '@nestjs/common';
-import {
-  BusinessMilestonesResponseSchema,
-  MilestoneAcknowledgementResponseSchema,
-  MonthlyUsageResponseSchema
-} from '@beauessence/contracts';
 
-import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import type { CalendarPilotAuthenticatedRequest } from '../calendar/calendar-pilot.controller.js';
 import type { BusinessDeliveryApplicationService } from './business-delivery.application-service.js';
@@ -37,42 +31,33 @@ export class BusinessDeliveryController {
   ) {}
 
   @Get('monthly-usage')
-  public async monthlyUsage(
+  public monthlyUsage(
     @Query() query: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      MonthlyUsageResponseSchema,
-      await this.application.monthlyUsage(
-        query,
-        request.calendarPilotAuthentication
-      )
+    return this.application.monthlyUsage(
+      query,
+      request.calendarPilotAuthentication
     );
   }
 
   @Get('milestones')
-  public async milestones(@Req() request: CalendarPilotAuthenticatedRequest) {
-    return admitResponse(
-      BusinessMilestonesResponseSchema,
-      await this.application.milestones(request.calendarPilotAuthentication)
-    );
+  public milestones(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return this.application.milestones(request.calendarPilotAuthentication);
   }
 
   @Post('milestones/:milestoneId/acknowledgements')
-  public async acknowledge(
+  public acknowledge(
     @Param('milestoneId') milestoneId: string,
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      MilestoneAcknowledgementResponseSchema,
-      await this.application.acknowledge(
-        milestoneId,
-        body,
-        reauthenticationToken,
-        request.calendarPilotAuthentication
-      )
+    return this.application.acknowledge(
+      milestoneId,
+      body,
+      reauthenticationToken,
+      request.calendarPilotAuthentication
     );
   }
 }

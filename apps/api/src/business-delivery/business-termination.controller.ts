@@ -9,9 +9,7 @@ import {
   Req,
   UseGuards
 } from '@nestjs/common';
-import { BusinessTerminationResponseSchema } from '@beauessence/contracts';
 
-import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import type { CalendarPilotAuthenticatedRequest } from '../calendar/calendar-pilot.controller.js';
 import { BUSINESS_TERMINATION_APPLICATION } from './business-delivery.tokens.js';
@@ -28,73 +26,56 @@ export class BusinessTerminationController {
   ) {}
 
   @Post()
-  public async create(
+  public create(
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      BusinessTerminationResponseSchema,
-      await this.application.create(
-        body,
-        reauthenticationToken,
-        request.calendarPilotAuthentication
-      )
+    return this.application.create(
+      body,
+      reauthenticationToken,
+      request.calendarPilotAuthentication
     );
   }
 
-  @Get()
-  public list(@Req() request: CalendarPilotAuthenticatedRequest) {
-    return this.application.list(request.calendarPilotAuthentication);
-  }
-
   @Get(':terminationId')
-  public async get(
+  public get(
     @Param('terminationId') terminationId: string,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      BusinessTerminationResponseSchema,
-      await this.application.get(
-        terminationId,
-        request.calendarPilotAuthentication
-      )
+    return this.application.get(
+      terminationId,
+      request.calendarPilotAuthentication
     );
   }
 
   @Post(':terminationId/acknowledgements')
-  public async acknowledge(
+  public acknowledge(
     @Param('terminationId') terminationId: string,
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      BusinessTerminationResponseSchema,
-      await this.application.acknowledge(
-        terminationId,
-        body,
-        reauthenticationToken,
-        request.calendarPilotAuthentication
-      )
+    return this.application.acknowledge(
+      terminationId,
+      body,
+      reauthenticationToken,
+      request.calendarPilotAuthentication
     );
   }
 
   @Post(':terminationId/close')
-  public async close(
+  public close(
     @Param('terminationId') terminationId: string,
     @Body() body: unknown,
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
-    return admitResponse(
-      BusinessTerminationResponseSchema,
-      await this.application.close(
-        terminationId,
-        body,
-        reauthenticationToken,
-        request.calendarPilotAuthentication
-      )
+    return this.application.close(
+      terminationId,
+      body,
+      reauthenticationToken,
+      request.calendarPilotAuthentication
     );
   }
 }

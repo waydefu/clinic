@@ -1108,10 +1108,7 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       .collection(COLLECTIONS.appointments)
       .doc(appointmentId)
       .get();
-    expect(cancelled.data()).toMatchObject({
-      status: 'cancelled',
-      patientCancelledAt: '2030-01-02T01:59:00.000Z'
-    });
+    expect(cancelled.data()).toMatchObject({ status: 'cancelled' });
     const untouched = await db
       .collection(COLLECTIONS.appointments)
       .doc(otherAppointmentId)

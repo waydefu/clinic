@@ -9,8 +9,7 @@ import {
   isWithinSyntheticBookingWindow
 } from './schedule-engine.js';
 
-export const PATIENT_LOOKUP_ERROR =
-  '找不到符合的預約。請確認電話與生日，或直接來電診所。';
+export const PATIENT_LOOKUP_ERROR = '查無符合的可管理預約。';
 
 export class PatientBookingManagementError extends Error {
   constructor(code, message) {

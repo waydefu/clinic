@@ -9,13 +9,7 @@ import {
   Req,
   Res
 } from '@nestjs/common';
-import {
-  StaffSessionClientConfigResponseSchema,
-  StaffSessionCreateResponseSchema,
-  StaffSessionDestroyResponseSchema,
-  StaffSessionMeResponseSchema,
-  StaffSessionRequestSchema
-} from '@beauessence/contracts';
+import { z } from 'zod';
 
 import {
   calendarPilotSessionClearCookie,
@@ -39,11 +33,14 @@ import {
   isIsolatedC1ProjectId
 } from '../platform/runtime/c1-firebase-auth-domain.js';
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
-import { admitResponse } from '../platform/contracts/response-contract.js';
 
 interface HeaderReply {
   header(name: string, value: string): void;
 }
+
+const SessionRequestSchema = z
+  .object({ idToken: z.string().min(100).max(20_000) })
+  .strict();
 
 @Controller('calendar-session')
 export class CalendarPilotSessionController {
@@ -70,11 +67,11 @@ export class CalendarPilotSessionController {
     ) {
       throw new AuthenticationRequiredError();
     }
-    return admitResponse(StaffSessionClientConfigResponseSchema, {
+    return {
       apiKey,
       authDomain: authDomain.trim(),
       projectId: projectId.trim()
-    });
+    };
   }
 
   @Get('me')
@@ -83,7 +80,7 @@ export class CalendarPilotSessionController {
     @Headers('x-csrf-token') csrf: string | undefined,
     @Req() request: AuthenticatableRequest
   ) {
-    const authentication = await authenticateRequest(
+    return authenticateRequest(
       this.rateLimiter,
       request,
       async () => {
@@ -105,7 +102,6 @@ export class CalendarPilotSessionController {
       },
       { requiresCredential: true }
     );
-    return admitResponse(StaffSessionMeResponseSchema, authentication);
   }
 
   @Post()
@@ -123,7 +119,7 @@ export class CalendarPilotSessionController {
     } catch {
       previousCookie = undefined;
     }
-    const idToken = StaffSessionRequestSchema.parse(body).idToken;
+    const idToken = SessionRequestSchema.parse(body).idToken;
     const session = await this.rateLimiter.authenticateAttempt(
       {
         ip: deriveClientIp(request),
@@ -145,10 +141,10 @@ export class CalendarPilotSessionController {
         session.cookieMaxAgeSeconds
       )
     );
-    return admitResponse(StaffSessionCreateResponseSchema, {
+    return {
       csrfToken: session.csrfToken,
       role: session.authentication.actorRole
-    });
+    };
   }
 
   @Delete()
@@ -167,8 +163,6 @@ export class CalendarPilotSessionController {
     if (sessionCookie !== undefined) await this.sessions.revoke(sessionCookie);
     // Preserve no-clear on failed server revocation and do not claim logout.
     reply.header('Set-Cookie', calendarPilotSessionClearCookie());
-    return admitResponse(StaffSessionDestroyResponseSchema, {
-      signedOut: true
-    });
+    return { signedOut: true };
   }
 }
