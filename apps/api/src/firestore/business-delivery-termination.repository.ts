@@ -1,9 +1,10 @@
-import { createHash } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 
 import {
   assertUtcTimestamp,
   DomainError,
   planBusinessTerminationOperation,
+  sanitizeStructuredLog,
   taipeiCalendarDateOf,
   type ApprovedBusinessDeliveryPolicy,
   type BusinessTerminationState
@@ -12,17 +13,26 @@ import type {
   BusinessTerminationAcknowledgementRequest,
   BusinessTerminationChecklistItem,
   BusinessTerminationReceipt,
+  BusinessTerminationListResponse,
   BusinessTerminationResponse
 } from '@beauessence/contracts';
 import { NotFoundException } from '@nestjs/common';
 import {
   type DocumentReference,
   type DocumentSnapshot,
+  type QueryDocumentSnapshot,
   type Firestore,
   type Transaction
 } from 'firebase-admin/firestore';
 
-import { ConflictError } from '../platform/errors/api-error.js';
+import {
+  ConflictError,
+  ServiceUnavailableError
+} from '../platform/errors/api-error.js';
+import {
+  NOOP_STRUCTURED_LOGGER,
+  type StructuredLogger
+} from '../platform/runtime/structured-logger.js';
 import {
   decodeStoredExportJob,
   EXPORT_COLLECTIONS
@@ -173,6 +183,11 @@ function exportForAcknowledgement(data: unknown, exportId: string) {
     throw error;
   }
 }
+
+const LIST_PAGE = 50;
+const LIST_SCAN_CAP = 500;
+/** Stable code: the case list stopped at the scan cap and may be incomplete. */
+export const TERMINATION_LIST_SCAN_CAPPED_CODE = 'TERMINATION_LIST_SCAN_CAPPED';
 
 function receiptsFor(record: StoredTermination): BusinessTerminationReceipt[] {
   return record.receipts.map((receipt) =>
@@ -336,7 +351,10 @@ function writeOperationLog(
 
 /** CP-07 state, receipts, optimistic version and append-only audit in Firestore transactions. */
 export class FirestoreBusinessTerminationRepository {
-  public constructor(private readonly db: Firestore) {}
+  public constructor(
+    private readonly db: Firestore,
+    private readonly logger: StructuredLogger = NOOP_STRUCTURED_LOGGER
+  ) {}
 
   public async create(
     command: CreateTerminationCommand
@@ -446,6 +464,72 @@ export class FirestoreBusinessTerminationRepository {
     if (!snapshot.exists) return undefined;
     const record = snapshot.data() as StoredTermination;
     return record.scope === scope ? view(record, now) : undefined;
+  }
+
+  /**
+   * Newest first, one-field order (no composite index). The scope is filtered
+   * in memory, so the read continues page by page until `limit` cases of this
+   * scope are found or the collection ends. When more records remain after
+   * LIST_SCAN_CAP documents it returns the cases found so far and logs that
+   * the list may be short; with none found it fails, because an empty list
+   * would read as "no such case".
+   */
+  public async list(
+    scope: 'internal_synthetic' | 'production',
+    limit: number
+  ): Promise<BusinessTerminationListResponse['terminations']> {
+    const found: StoredTermination[] = [];
+    let scanned = 0;
+    let last: QueryDocumentSnapshot | undefined;
+    while (found.length < limit) {
+      const ordered = this.db
+        .collection(TERMINATION_COLLECTIONS.records)
+        .orderBy('createdAt', 'desc');
+      const snapshot = await (
+        last === undefined ? ordered : ordered.startAfter(last)
+      )
+        .limit(LIST_PAGE)
+        .get();
+      if (scanned >= LIST_SCAN_CAP && snapshot.docs.length > 0) {
+        if (found.length === 0) throw new ServiceUnavailableError();
+        this.warnListCapped();
+        break;
+      }
+      for (const doc of snapshot.docs) {
+        scanned += 1;
+        last = doc;
+        const record = doc.data() as StoredTermination;
+        if (record.scope === scope && found.length < limit) found.push(record);
+      }
+      if (snapshot.docs.length < LIST_PAGE) break;
+    }
+    return found.map((record) => ({
+      terminationId: record.terminationId,
+      state: record.state as BusinessTerminationResponse['state'],
+      noticeDate: record.noticeDate,
+      noticeDueAt: record.noticeDueAt
+    }));
+  }
+
+  /** Stable code only: no case id, date or count. */
+  private warnListCapped(): void {
+    try {
+      this.logger.emit(
+        sanitizeStructuredLog({
+          timestamp: new Date().toISOString(),
+          environment: 'internal_test',
+          service: 'api',
+          correlationId: randomUUID(),
+          operation: 'business_termination_list',
+          result: 'error',
+          errorCode: TERMINATION_LIST_SCAN_CAPPED_CODE,
+          durationMs: 0,
+          retryState: 'none'
+        })
+      );
+    } catch {
+      // Logging must never change the list response.
+    }
   }
 
   public async acknowledge(

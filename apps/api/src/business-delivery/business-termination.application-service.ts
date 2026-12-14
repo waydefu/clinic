@@ -3,6 +3,7 @@ import {
   BusinessTerminationAcknowledgementRequestSchema,
   CloseBusinessTerminationRequestSchema,
   CreateBusinessTerminationRequestSchema,
+  type BusinessTerminationListResponse,
   type BusinessTerminationResponse
 } from '@beauessence/contracts';
 import { isRole } from '@beauessence/domain';
@@ -25,7 +26,7 @@ import { actorRefForUid } from './usage-events.js';
 
 export type BusinessTerminationRepositoryPort = Pick<
   FirestoreBusinessTerminationRepository,
-  'create' | 'get' | 'acknowledge' | 'close'
+  'create' | 'get' | 'list' | 'acknowledge' | 'close'
 >;
 
 const TERMINATION_ID = /^term_[a-f0-9]{40}$/;
@@ -98,6 +99,16 @@ export class BusinessTerminationApplicationService {
     );
     if (response === undefined) throw new NotFoundException();
     return response;
+  }
+
+  public async list(
+    authentication: AuthenticationContext
+  ): Promise<BusinessTerminationListResponse> {
+    const config = this.enabledConfig();
+    authorizeTermination(authentication);
+    return {
+      terminations: await this.repository.list(config.scope, 20)
+    };
   }
 
   public async acknowledge(

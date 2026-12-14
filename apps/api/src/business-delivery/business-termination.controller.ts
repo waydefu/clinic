@@ -43,6 +43,11 @@ export class BusinessTerminationController {
     );
   }
 
+  @Get()
+  public list(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return this.application.list(request.calendarPilotAuthentication);
+  }
+
   @Get(':terminationId')
   public async get(
     @Param('terminationId') terminationId: string,
