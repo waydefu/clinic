@@ -23,6 +23,7 @@ import {
 } from '@beauessence/contracts';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
+import { CalendarPilotSyntheticSurfaceGuard } from './calendar-pilot-synthetic-surface.guard.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import type { CalendarPilotApplicationService } from './calendar-pilot.application-service.js';
 import { CALENDAR_PILOT_APPLICATION } from './calendar-pilot.tokens.js';
@@ -182,6 +183,7 @@ export class CalendarPilotController {
   }
 
   @Post('synthetic-appointments')
+  @UseGuards(CalendarPilotSyntheticSurfaceGuard)
   public createAppointment(
     @Body() body: unknown,
     @Req() request: CalendarPilotAuthenticatedRequest
@@ -193,16 +195,19 @@ export class CalendarPilotController {
   }
 
   @Get('synthetic-appointments')
+  @UseGuards(CalendarPilotSyntheticSurfaceGuard)
   public appointments(@Req() request: CalendarPilotAuthenticatedRequest) {
     return this.application.appointments(request.calendarPilotAuthentication);
   }
 
   @Get('synthetic-patients')
+  @UseGuards(CalendarPilotSyntheticSurfaceGuard)
   public patients(@Req() request: CalendarPilotAuthenticatedRequest) {
     return this.application.patients(request.calendarPilotAuthentication);
   }
 
   @Post('synthetic-appointments/:appointmentId/reschedule')
+  @UseGuards(CalendarPilotSyntheticSurfaceGuard)
   public rescheduleAppointment(
     @Param('appointmentId') appointmentId: string,
     @Body() body: unknown,
@@ -216,6 +221,7 @@ export class CalendarPilotController {
   }
 
   @Post('synthetic-appointments/:appointmentId/cancel')
+  @UseGuards(CalendarPilotSyntheticSurfaceGuard)
   public cancelAppointment(
     @Param('appointmentId') appointmentId: string,
     @Body() body: unknown,
