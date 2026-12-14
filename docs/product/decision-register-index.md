@@ -6,6 +6,8 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| DELIVERY-DATE-2026-12-15：交付日由 12/19 改為 12/25 | 2026-12-15 | approved |
+| PRODUCT-DIRECTION-2026-12-15：第一期的定位、設計標準與文件瘦身 | 2026-12-15 | approved |
 | DEMO-FOLLOWUP-2026-12-15：演示需求的後續答覆（諮詢師、Google 日曆 App、到診確認框、敏感操作驗證） | 2026-12-15 | approved |
 | PERF-W12-FIXES-BUDGET-2026-12-14：W12 修復合併後 /index.html 的 script 預算 | 2026-12-14 | approved |
 | DEMO-RESULT-2026-12-14：演示驗收記 DEFER；12/19 前完成產品，hold PR 審查通過即合併 | 2026-12-14 | approved |
