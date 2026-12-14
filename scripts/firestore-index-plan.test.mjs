@@ -162,6 +162,30 @@ describe('code -> matrix direction (B-44)', () => {
     }
   });
 
+  it('binds a collection constant by scope, not by name', () => {
+    const query = `this.db.collection(COLLECTION).where('a','==',1).orderBy('b')`;
+    const listed = entry('widgets', ['a', 'b'], true);
+    for (const prefix of [
+      `const COLLECTION = 'widgets'; log(COLLECTION);`,
+      `const COLLECTION = 'widgets'; const o = { COLLECTION: 1 }; o.COLLECTION;`,
+      `const COLLECTION = 'widgets'; function f(COLLECTION) { COLLECTION = 'x'; }`,
+      `const COLLECTION = 'widgets'; function f() { const COLLECTION = 'other'; return COLLECTION; }`
+    ]) {
+      expect(issuesFor(`${prefix} ${query}`, listed)).toEqual([]);
+      expect(issuesFor(`${prefix} ${query}`).join('\n')).toContain(
+        'Unlisted Firestore query shape widgets'
+      );
+    }
+    for (const prefix of [
+      `const COLLECTION = 'widgets'; COLLECTION += 'x';`,
+      `const COLLECTION = 'widgets'; COLLECTION++;`
+    ]) {
+      expect(issuesFor(`${prefix} ${query}`, listed).join('\n')).toContain(
+        'Cannot resolve'
+      );
+    }
+  });
+
   it('fails closed when a multi-field chain cannot be analysed', () => {
     const unresolved = issuesFor(
       `this.db.collection(somewhereElse.name).where('a','==',1).orderBy('b')`

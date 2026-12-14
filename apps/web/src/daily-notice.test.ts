@@ -72,3 +72,17 @@ it('標題帶台北日期與星期', () => {
     '今日提醒（12月7日 星期一）'
   );
 });
+
+it('患者自行取消另列一項，0 筆不列', () => {
+  const text = dailyNoticeMessage({
+    today: 0,
+    cancellations: 0,
+    overdue: 0,
+    patientCancelled: 3
+  });
+  expect(text).toContain('・3 筆預約患者已自行取消');
+  expect(text).not.toContain(DAILY_NOTICE_COPY.empty);
+  expect(
+    dailyNoticeMessage({ today: 1, cancellations: 0, overdue: 0 })
+  ).not.toContain('患者已自行取消');
+});

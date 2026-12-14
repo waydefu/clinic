@@ -79,6 +79,28 @@ describe('evaluateCalendarPilotHealth', () => {
     ).toEqual({ health: 'ok', alerts: [] });
   });
 
+  it('raises dead_letter_jobs_present only when dead-lettered jobs exist', () => {
+    const input = {
+      exists: true,
+      nowUtc: NOW,
+      health: 'syncing',
+      expiresAt: '2026-11-28T00:00:00.000Z',
+      inboundEnabled: true,
+      outboundEnabled: true,
+      failedJobs: 0,
+      lastSuccessfulSyncAt: '2026-09-14T00:55:00.000Z'
+    };
+    expect(
+      evaluateCalendarPilotHealth({ ...input, deadLetterJobs: 0 })
+    ).toEqual({ health: 'ok', alerts: [] });
+    expect(
+      evaluateCalendarPilotHealth({ ...input, deadLetterJobs: 1 })
+    ).toEqual({
+      health: 'degraded',
+      alerts: [{ code: 'dead_letter_jobs_present', severity: 'immediate' }]
+    });
+  });
+
   it('fails closed when the configuration document is missing', () => {
     expect(
       evaluateCalendarPilotHealth({
@@ -328,7 +350,7 @@ describe('inspectCalendarPilotHealth', () => {
       health: 'degraded',
       inboundEnabled: true,
       outboundEnabled: true,
-      snapshot: { pending: 2, processing: 1, failed: 3 },
+      snapshot: { pending: 2, processing: 1, failed: 3, deadLetter: 0 },
       alerts: [
         { code: 'sync_degraded', severity: 'immediate' },
         { code: 'failed_jobs_present', severity: 'immediate' }
@@ -377,7 +399,27 @@ describe('inspectCalendarPilotHealth', () => {
     ]);
   });
 
-  it.each(['pending', 'processing', 'failed'])(
+  it('counts dead-lettered jobs and raises dead_letter_jobs_present', async () => {
+    const inspection = await inspectCalendarPilotHealth(
+      fakeStore({
+        config: {
+          ...healthyConfiguration,
+          lastSuccessfulSyncAt: '2026-09-14T00:55:00.000Z'
+        },
+        jobs: { dead_letter: 2 }
+      }),
+      NOW
+    );
+    expect(inspection).toEqual({
+      health: 'degraded',
+      inboundEnabled: true,
+      outboundEnabled: true,
+      snapshot: { pending: 0, processing: 0, failed: 0, deadLetter: 2 },
+      alerts: [{ code: 'dead_letter_jobs_present', severity: 'immediate' }]
+    });
+  });
+
+  it.each(['pending', 'processing', 'failed', 'dead_letter'])(
     'fails closed if the %s aggregate fails',
     async (failStatus) => {
       await expect(

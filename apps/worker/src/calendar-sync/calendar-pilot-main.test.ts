@@ -9,15 +9,57 @@ import {
   createCalendarPilotServer,
   installCalendarPilotProcessHandlers
 } from './calendar-pilot-main.js';
-import type { CalendarPilotHealthInspection } from './calendar-pilot-health.js';
+import { CalendarPilotWorkerHealthResponseSchema } from '@beauessence/contracts';
+import {
+  inspectCalendarPilotHealth,
+  type CalendarPilotHealthInspection,
+  type CalendarPilotHealthStore
+} from './calendar-pilot-health.js';
 
 const CLEAN_INSPECTION: CalendarPilotHealthInspection = {
   health: 'ok',
   inboundEnabled: true,
   outboundEnabled: true,
-  snapshot: { pending: 0, processing: 0, failed: 0 },
+  snapshot: { pending: 0, processing: 0, failed: 0, deadLetter: 0 },
   alerts: []
 };
+
+const HEALTH_NOW = '2026-09-14T01:00:00.000Z';
+
+/** In-memory data source; the inspection itself is built by production code. */
+function memoryHealthStore(
+  jobs: Readonly<Record<string, number>>
+): CalendarPilotHealthStore {
+  return {
+    collection(name: string) {
+      return {
+        doc: () => ({
+          get: () =>
+            Promise.resolve({
+              exists: name === 'calendar_pilot_configuration',
+              data: () => ({
+                health: 'syncing',
+                expiresAt: '2026-11-28T00:00:00.000Z',
+                inboundEnabled: true,
+                outboundEnabled: true,
+                lastSuccessfulSyncAt: '2026-09-14T00:55:00.000Z'
+              })
+            })
+        }),
+        where: (_field: string, _op: string, value: unknown) => ({
+          count: () => ({
+            get: () =>
+              Promise.resolve({
+                data: () => ({
+                  count: typeof value === 'string' ? (jobs[value] ?? 0) : 0
+                })
+              })
+          })
+        })
+      };
+    }
+  };
+}
 
 function http(
   port: number,
@@ -50,7 +92,11 @@ describe('calendar-pilot HTTP surface (no watch webhook)', () => {
       inspect: () => Promise.resolve(CLEAN_INSPECTION),
       run: () => {
         calls.push('sync');
-        return Promise.resolve({ ok: true });
+        return Promise.resolve({
+          acquired: true,
+          processedJobs: 0,
+          failedJobs: 0
+        });
       },
       reconcile: () => {
         calls.push('reconcile');
@@ -121,7 +167,7 @@ describe('calendar-pilot HTTP surface (no watch webhook)', () => {
       health: 'expired',
       inboundEnabled: false,
       outboundEnabled: false,
-      snapshot: { pending: 0, processing: 0, failed: 1 },
+      snapshot: { pending: 0, processing: 0, failed: 1, deadLetter: 0 },
       alerts: [
         { code: 'configuration_expired', severity: 'immediate' },
         { code: 'inbound_outbound_disabled', severity: 'immediate' },
@@ -275,7 +321,8 @@ describe('calendar-pilot structured logging and crash safety', () => {
 
     const reconcileFailServer = createCalendarPilotServer({
       inspect: () => Promise.resolve(CLEAN_INSPECTION),
-      run: () => Promise.resolve({ acquired: true, processedJobs: 0 }),
+      run: () =>
+        Promise.resolve({ acquired: true, processedJobs: 0, failedJobs: 0 }),
       reconcile: () => Promise.reject(reconcileError)
     });
     reconcileFailServer.listen(0, '127.0.0.1');
@@ -326,7 +373,7 @@ describe('calendar-pilot structured logging and crash safety', () => {
     });
   });
 
-  it('logs low-cardinality completion metrics on sync success without extra strings', async () => {
+  it('logs low-cardinality completion metrics for a valid summary', async () => {
     const lines: string[] = [];
     vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
       lines.push(String(chunk));
@@ -339,7 +386,6 @@ describe('calendar-pilot structured logging and crash safety', () => {
           acquired: true,
           processedJobs: 1,
           failedJobs: 0,
-          unexpectedEmail: 'synthetic-contact@example.invalid',
           sync: {
             mode: 'incremental',
             pages: 1,
@@ -455,4 +501,108 @@ describe('calendar pilot production wiring', () => {
     );
     expect(source).toContain('createFirestoreMaintenanceControl(db)');
   });
+});
+
+describe('calendar-pilot response contract admission', () => {
+  it('logs one mismatch line and no completion for an invalid summary', async () => {
+    const lines: string[] = [];
+    vi.spyOn(process.stdout, 'write').mockImplementation((chunk: unknown) => {
+      lines.push(String(chunk));
+      return true;
+    });
+    const errorSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const server = createCalendarPilotServer({
+      inspect: () => Promise.resolve(CLEAN_INSPECTION),
+      run: () =>
+        Promise.resolve({
+          acquired: true,
+          processedJobs: 1,
+          failedJobs: 0,
+          unexpectedEmail: 'synthetic-contact@example.invalid'
+        } as never)
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const sync = await http(port, '/tasks/calendar-sync', 'POST');
+      expect(sync.status).toBe(500);
+      expect(sync.body).toBe('');
+      expect(lines.join('')).not.toContain('calendar_sync_completed');
+      expect(errorSpy).toHaveBeenCalledTimes(1);
+      const raw = String(errorSpy.mock.calls[0]![0]);
+      expect(JSON.parse(raw)).toEqual({
+        severity: 'ERROR',
+        service: 'calendar-pilot-worker',
+        event: 'response_contract_mismatch',
+        route: '/tasks/calendar-sync',
+        errorCode: 'response_contract_mismatch'
+      });
+      expect(raw).not.toContain('example.invalid');
+    } finally {
+      vi.restoreAllMocks();
+      server.close();
+      await once(server, 'close');
+    }
+  });
+
+  it('answers 500 with no payload when health snapshot has an extra field', async () => {
+    const server = createCalendarPilotServer({
+      inspect: () =>
+        Promise.resolve({
+          ...CLEAN_INSPECTION,
+          snapshot: {
+            ...CLEAN_INSPECTION.snapshot,
+            unexpectedEmail: 'synthetic-contact@example.invalid'
+          }
+        } as CalendarPilotHealthInspection),
+      run: () => Promise.reject(new Error('sync must not run for health'))
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const health = await http(port, '/health', 'GET');
+      expect(health.status).toBe(500);
+      expect(health.body).toBe('');
+    } finally {
+      server.close();
+      await once(server, 'close');
+    }
+  });
+
+  it.each([
+    ['a clean state', {}, 0],
+    ['dead-lettered jobs', { dead_letter: 2 }, 2]
+  ])(
+    'serves /health with 200 from real producer output for %s',
+    async (_label, jobs, deadLetter) => {
+      const store = memoryHealthStore(jobs);
+      const server = createCalendarPilotServer({
+        inspect: () => inspectCalendarPilotHealth(store, HEALTH_NOW),
+        run: () => Promise.reject(new Error('sync must not run for health'))
+      });
+      server.listen(0, '127.0.0.1');
+      await once(server, 'listening');
+      const port = (server.address() as AddressInfo).port;
+      try {
+        const health = await http(port, '/health', 'GET');
+        expect(health.status).toBe(200);
+        const body = CalendarPilotWorkerHealthResponseSchema.parse(
+          JSON.parse(health.body)
+        );
+        expect(body.snapshot.deadLetter).toBe(deadLetter);
+        const codes = body.alerts.map((alert) => alert.code);
+        if (deadLetter > 0) {
+          expect(codes).toContain('dead_letter_jobs_present');
+          expect(body.snapshot.deadLetter).toBeGreaterThan(0);
+        } else {
+          expect(codes).toEqual([]);
+        }
+      } finally {
+        server.close();
+        await once(server, 'close');
+      }
+    }
+  );
 });

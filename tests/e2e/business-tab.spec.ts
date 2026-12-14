@@ -1,4 +1,4 @@
-import { expect, test, type Page, type Route } from '@playwright/test';
+import { expect, test, type Route } from '@playwright/test';
 import { readFile } from 'node:fs/promises';
 import { gzipSync } from 'node:zlib';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../../apps/api/src/platform/authorization/rbac.js';
@@ -194,19 +194,6 @@ async function openBusinessViewWithListenerBaseline(page) {
   expect(mounted.hashchange - baseline.hashchange).toBe(1);
   expect(mounted.pagehide - baseline.pagehide).toBe(1);
   return { baseline, mounted };
-}
-
-// 代碼欄位預設收在「進階：手動輸入代碼」；要手動輸入的測試先展開。
-async function openManualIdFields(page: Page) {
-  await page
-    .locator('details.manual-id')
-    .first()
-    .waitFor({ state: 'attached' });
-  await page
-    .locator('details.manual-id')
-    .evaluateAll((nodes) =>
-      nodes.forEach((node) => ((node as HTMLDetailsElement).open = true))
-    );
 }
 
 function json(route: Route, body: unknown, status = 200) {
@@ -423,9 +410,21 @@ test.describe('商務與驗收工作區', () => {
       '2026-08-01 至 2026-09-01'
     );
 
+    // 載入完成後，admin-bootstrap 寫的「正在載入…」要真的清掉（不只是隱藏）。
+    await expect(page.locator('#business-section')).toContainText('月用量');
+    await expect(page.locator('#business-availability')).toHaveText('');
+    await page.evaluate(() => {
+      window.location.hash = '#overview';
+    });
+    await page.getByRole('link', { name: '商務與驗收' }).click();
+    await expect(page.locator('#business-section')).toContainText('月用量');
+    await expect(page.locator('#business-availability')).toHaveText('');
+
     await page.getByLabel('尾款證據編號').fill('evidence_synthetic_007');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();
-    await expect(page.locator('#business-section')).toContainText('操作已完成');
+    await expect(page.locator('#business-section')).toContainText(
+      '尾款已確認（證據 evidence_synthetic_007）'
+    );
     expect(writes).toHaveLength(1);
     expect(writes[0]?.body).toEqual({
       idempotencyKey: expect.stringMatching(/^[a-f0-9]{32}$/),
@@ -650,6 +649,78 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).toContainText('已撤銷');
     expect(writes).toHaveLength(2);
     expect(writes[1]?.headers['x-csrf-token']).toBe('csrf_synthetic_test');
+  });
+
+  test('a new export shows up in the recent-export choices at once', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    const exportId = `exp_${'c'.repeat(40)}`;
+    let created = false;
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/pending-deletion'))
+        return json(route, { patients: [] });
+      if (path === '/v1/business-delivery/exports') {
+        if (request.method() === 'POST') {
+          created = true;
+          return json(route, {
+            exportId,
+            status: 'ready',
+            format: 'csv',
+            from: '2026-09-01',
+            to: '2026-09-30',
+            rowCount: 2,
+            byteLength: 100,
+            sha256: 'a'.repeat(64),
+            createdAt: '2026-10-01T00:00:00.000Z',
+            downloadExpiresAt: '2026-10-02T00:00:00.000Z',
+            downloadsRemaining: 3,
+            purgeAt: '2026-10-03T00:00:00.000Z'
+          });
+        }
+        return json(route, {
+          exports: created
+            ? [{ exportId, label: '2026-09-01 至 2026-09-30' }]
+            : []
+        });
+      }
+      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+    });
+    await page.goto('/staff#business-section');
+    const choices = page.locator('select[name="recentExport"] option');
+    await expect(choices).toHaveCount(1);
+    await page.getByLabel('起始日期（台北）').fill('2026-09-01');
+    await page.getByLabel('結束日期（台北）').fill('2026-09-30');
+    await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
+    await expect(choices).toHaveCount(2);
+  });
+
+  test('a network failure never shows the browser English text', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/pending-deletion'))
+        return json(route, { patients: [] });
+      if (path.endsWith('/patient-search')) return route.abort('failed');
+      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+    });
+    await page.goto('/staff#business-section');
+    await page.getByLabel('姓名或電話').fill('測試');
+    await page.getByRole('button', { name: '找患者' }).click();
+    await expect(
+      page.locator('#business-content [role="status"]')
+    ).toContainText(/[一-鿿]/);
+    await expect(page.locator('#business-section')).not.toContainText(
+      'Failed to fetch'
+    );
   });
 
   test('reuses an export key after a lost response and clears it after success', async ({
@@ -925,6 +996,26 @@ test.describe('商務與驗收工作區', () => {
             }
           ]
         });
+      if (path.endsWith('/patient-search'))
+        return json(route, {
+          patients: [
+            {
+              patientId: 'patient_test_conflict_001',
+              label: '測試甲　電話末 3 碼 111',
+              detail: '最近預約：2026-10-01 09:00 已完成'
+            },
+            {
+              patientId: 'patient_test_archive_001',
+              label: '測試乙　電話末 3 碼 222',
+              detail: '最近預約：2026-09-01 09:00 已完成'
+            },
+            {
+              patientId: 'patient_test_archived_001',
+              label: '測試丙（已封存）　電話末 3 碼 333',
+              detail: '最近預約：2026-08-01 09:00 已完成'
+            }
+          ]
+        });
       if (request.method() === 'POST') {
         const body = request.postDataJSON();
         writes.push({ path, body, headers: request.headers() });
@@ -975,53 +1066,73 @@ test.describe('商務與驗收工作區', () => {
     });
 
     await page.goto('/staff#business-section');
-    await openManualIdFields(page);
-    await expect(page.locator('#business-section')).toContainText(
-      'patient_test_archived_001'
-    );
-    await expect(page.locator('#business-section')).not.toContainText('王小明');
-    await page.getByLabel('患者代碼').first().fill('patient_test_conflict_001');
-    await page.getByRole('button', { name: '重新登入並封存' }).click();
-    await expect(page.locator('#business-section')).toContainText(
-      '有未來的有效預約'
-    );
+    const section = page.locator('#business-section');
+    // ADR-0010：待永久刪除清單不顯示姓名，也不顯示代碼，只用順序。
+    await expect(section).toContainText('封存患者 第 1 位');
+    await expect(section).not.toContainText('patient_test_archived_001');
+    await expect(section).not.toContainText('王小明');
+    const search = async (name: string) => {
+      await page.getByLabel('姓名或電話').fill('測試');
+      await page.getByRole('button', { name: '找患者' }).click();
+      // 只對最內層的結果小卡：外層面板本身也是 article。
+      await page
+        .locator('article')
+        .filter({ hasText: name })
+        .filter({ hasNot: page.locator('article') })
+        .getByRole('button', { name: '選這位' })
+        .click();
+    };
 
-    await page.getByLabel('患者代碼').first().fill('patient_test_archive_001');
+    // 寫入鎖到清單重讀完才放開，按鈕也到那時才恢復；先等它，下一次按才會被受理。
+    const settled = (name: string) =>
+      expect(page.getByRole('button', { name })).toBeEnabled();
+
+    await search('測試甲');
     await page.getByRole('button', { name: '重新登入並封存' }).click();
-    await expect(page.locator('#business-section')).toContainText(
-      '管理者可復原'
-    );
-    await expect(page.locator('#business-section')).toContainText(
-      '不會自動刪除'
-    );
-    await expect(page.locator('#business-section')).not.toContainText(
-      '可復原至'
-    );
-    await page.getByLabel('患者代碼').nth(1).fill('patient_test_archive_001');
+    await expect(section).toContainText('有未來的有效預約');
+
+    await search('測試乙');
+    await page.getByRole('button', { name: '重新登入並封存' }).click();
+    await expect(section).toContainText('管理者可復原');
+    await expect(section).toContainText('不會自動刪除');
+    await expect(section).not.toContainText('可復原至');
+    await settled('重新登入並封存');
+    // 封存後保留選取，直接復原。
     await page.getByRole('button', { name: '復原封存患者' }).click();
-    await expect(page.locator('#business-section')).toContainText(
-      '封存資料已復原'
-    );
+    await expect(section).toContainText('封存資料已復原');
+    await settled('復原封存患者');
 
-    await page.getByLabel('患者代碼').nth(2).fill('patient_test_archived_001');
+    // 已封存的人也能用「找患者」選到，直接設保全。
+    await search('測試丙');
     await page.locator('select[name="hold"]').selectOption('true');
     await page.getByRole('button', { name: '更新法律保全' }).click();
-    await expect(page.locator('#business-section')).toContainText(
-      '法律保全已設定'
-    );
-    await page.getByLabel('患者代碼').nth(3).fill('patient_test_archived_001');
+    await expect(section).toContainText('法律保全已設定：測試丙');
+    await settled('更新法律保全');
     await page.getByLabel('我確認永久刪除此患者資料').check();
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
-    await expect(page.locator('#business-section')).toContainText(
-      'legal hold 生效中'
-    );
+    await expect(section).toContainText('legal hold 生效中');
     await page.locator('select[name="hold"]').selectOption('false');
     await page.getByRole('button', { name: '更新法律保全' }).click();
+    await expect(section).toContainText('法律保全已解除：測試丙');
+    await settled('更新法律保全');
     await page.getByLabel('我確認永久刪除此患者資料').check();
     await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
-    await expect(page.locator('#business-section')).toContainText(
-      '永久刪除已完成'
-    );
+    await expect(section).toContainText('永久刪除已完成');
+    expect(writes.map((write) => write.body.patientId)).toEqual([
+      'patient_test_conflict_001',
+      'patient_test_archive_001',
+      'patient_test_archive_001',
+      'patient_test_archived_001',
+      'patient_test_archived_001',
+      'patient_test_archived_001',
+      'patient_test_archived_001'
+    ]);
+    await settled('重新登入並永久刪除');
+    // 永久刪除成功後選取清空：再按封存不送出請求。
+    const writeCount = writes.length;
+    await page.getByRole('button', { name: '重新登入並封存' }).click();
+    await expect(section).toContainText('請先選好對象');
+    expect(writes.length).toBe(writeCount);
 
     const protectedWrites = writes.filter(
       (write) =>
@@ -1033,6 +1144,166 @@ test.describe('商務與驗收工作區', () => {
       expect(write.headers['x-reauth-id-token']).toBe('synthetic-fresh-token');
       expect(write.headers['x-csrf-token']).toBe('csrf_synthetic_test');
     }
+  });
+
+  test('pending-deletion selection: sends the chosen position, drops after reload, unticks on switch', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    // 三人同一分鐘封存、只差幾秒；清單不顯示姓名與代碼。
+    const archived = (id: string, second: string) => ({
+      patientId: id,
+      archivedAt: `2026-09-01T00:00:${second}.000Z`,
+      restorableUntil: '2026-10-01T00:00:00.000Z',
+      legalHold: false
+    });
+    let pending = [
+      archived('patient_test_pending_a', '10'),
+      archived('patient_test_pending_b', '20'),
+      archived('patient_test_pending_c', '30')
+    ];
+    const writes: Array<{ path: string; body: { patientId: string } }> = [];
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/pending-deletion'))
+        return json(route, { patients: pending });
+      if (path.endsWith('/patient-search'))
+        return json(route, {
+          patients: [
+            {
+              patientId: 'patient_test_other_001',
+              label: '測試丁　電話末 3 碼 444',
+              detail: '最近預約：2026-09-01 09:00 已完成'
+            }
+          ]
+        });
+      if (request.method() === 'POST') {
+        const body = request.postDataJSON();
+        writes.push({ path, body });
+        if (path.endsWith('/permanent-delete'))
+          pending = pending.filter((item) => item.patientId !== body.patientId);
+        return json(route, {
+          patientId: body.patientId,
+          state: 'deleted',
+          layers: { patients: 1 }
+        });
+      }
+      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+    });
+
+    await page.goto('/staff#business-section');
+    const section = page.locator('#business-section');
+    await expect(section).toContainText('封存患者 第 3 位');
+    // 封存時間顯示到秒，同一分鐘的兩人才分得出來。
+    await expect(section).toContainText('08:00:20');
+
+    // 選第 2 位，永久刪除送出的是第 2 位的 patientId。
+    await page
+      .locator('article')
+      .filter({ hasText: '封存患者 第 2 位' })
+      .filter({ hasNot: page.locator('article') })
+      .getByRole('button', { name: '選這位' })
+      .click();
+    await expect(section).toContainText('已選：待永久刪除清單第 2 位');
+    await page.getByLabel('我確認永久刪除此患者資料').check();
+    await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
+    // 清單接著重新編號，成功訊息寫明是「原清單」的順位。
+    await expect(section).toContainText('永久刪除已完成：原清單第 2 位');
+    expect(writes.map((write) => write.body.patientId)).toEqual([
+      'patient_test_pending_b'
+    ]);
+    // 「已完成」先出現，清單之後才重讀；重讀會清掉選取，所以等它結束再選下一位。
+    await expect(section).toContainText('2 位患者待處理');
+    await expect(
+      page.getByRole('button', { name: '重新登入並永久刪除' })
+    ).toBeEnabled();
+
+    // 清單重讀後，來自清單的選取作廢：不會對重新排序後的人送出。
+    await page
+      .locator('article')
+      .filter({ hasText: '封存患者 第 2 位' })
+      .filter({ hasNot: page.locator('article') })
+      .getByRole('button', { name: '選這位' })
+      .click();
+    await expect(section).toContainText('已選：待永久刪除清單第 2 位');
+    pending = pending.filter(
+      (item) => item.patientId !== 'patient_test_pending_a'
+    );
+    // 終止案件區也有同名按鈕；待刪清單在前。
+    await page.getByRole('button', { name: '重新整理清單' }).first().click();
+    await expect(section).not.toContainText('已選：待永久刪除清單第 2 位');
+    await page.getByRole('button', { name: '更新法律保全' }).click();
+    await expect(section).toContainText('請先選好對象');
+    expect(writes).toHaveLength(1);
+
+    // 換人後，永久刪除的勾選取消，必須對新的人重新確認。
+    await page.getByLabel('姓名或電話').fill('測試');
+    await page.getByRole('button', { name: '找患者' }).click();
+    await page
+      .locator('article')
+      .filter({ hasText: '測試丁' })
+      .filter({ hasNot: page.locator('article') })
+      .getByRole('button', { name: '選這位' })
+      .click();
+    await page.getByLabel('我確認永久刪除此患者資料').check();
+    await page
+      .locator('article')
+      .filter({ hasText: '封存患者 第 1 位' })
+      .filter({ hasNot: page.locator('article') })
+      .getByRole('button', { name: '選這位' })
+      .click();
+    await expect(page.getByLabel('我確認永久刪除此患者資料')).not.toBeChecked();
+    // 勾選框和文字同一行：方塊與整個標籤的垂直中心一致。
+    const offset = await page
+      .getByLabel('我確認永久刪除此患者資料')
+      .evaluate((box) => {
+        const middle = (node: Element) => {
+          const { top, bottom } = node.getBoundingClientRect();
+          return (top + bottom) / 2;
+        };
+        return Math.abs(middle(box) - middle(box.closest('label')!));
+      });
+    expect(offset).toBeLessThan(2);
+    await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
+    await expect(section).toContainText('請先確認永久刪除');
+    expect(writes).toHaveLength(1);
+
+    // 等待重新登入時換人：登入完成後不可刪除原本那一位。
+    await page.evaluate(() => {
+      window.addEventListener(
+        'beauessence:reauth-result',
+        (event) => {
+          event.stopImmediatePropagation();
+          const { detail } = event as CustomEvent<unknown>;
+          window.addEventListener(
+            'test:finish-login',
+            () =>
+              window.dispatchEvent(
+                new CustomEvent('beauessence:reauth-result', { detail })
+              ),
+            { once: true }
+          );
+        },
+        { capture: true, once: true }
+      );
+    });
+    await page.getByLabel('我確認永久刪除此患者資料').check();
+    await page.getByRole('button', { name: '重新登入並永久刪除' }).click();
+    await expect(section).toContainText('正在重新登入');
+    await page
+      .locator('article')
+      .filter({ hasText: '測試丁' })
+      .filter({ hasNot: page.locator('article') })
+      .getByRole('button', { name: '選這位' })
+      .click();
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('test:finish-login'))
+    );
+    await expect(section).toContainText('對象已變更，沒有送出');
+    expect(writes).toHaveLength(1);
   });
 
   test('finds a patient by name and fills the archive form without typing an ID', async ({
@@ -1107,6 +1378,16 @@ test.describe('商務與驗收工作區', () => {
       if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
       if (path.endsWith('/pending-deletion'))
         return json(route, { patients: [] });
+      if (path.endsWith('/identity-reviews'))
+        return json(route, {
+          patients: [
+            {
+              patientId: 'patient_test_provisional_001',
+              label: '測試新紀錄　電話末 3 碼 444',
+              detail: '預約：2026-10-02 10:00 待櫃台確認'
+            }
+          ]
+        });
       if (path.endsWith('/identity-candidates')) {
         lookups.push(url.searchParams.get('patientId'));
         return json(route, {
@@ -1133,18 +1414,19 @@ test.describe('商務與驗收工作區', () => {
     });
 
     await page.goto('/staff#business-section');
-    await openManualIdFields(page);
-    await page
-      .getByLabel('待確認新紀錄 ID')
-      .fill('patient_test_provisional_001');
-    await page.getByRole('button', { name: '查詢候選封存身分' }).click();
+    await page.getByRole('button', { name: '查詢候選' }).click();
     await expect(page.locator('#business-section')).toContainText(
+      '新紀錄：測試新紀錄'
+    );
+    // ADR-0010：候選封存身分不顯示姓名或代碼，只用順序與封存時間。
+    await expect(page.locator('#business-section')).toContainText('候選 1');
+    await expect(page.locator('#business-section')).not.toContainText(
       'patient_test_candidate_001'
     );
     await expect(page.locator('#business-section')).not.toContainText('王小明');
     await page.getByRole('button', { name: '選用此候選' }).click();
-    await expect(page.getByLabel('候選封存紀錄 ID')).toHaveValue(
-      'patient_test_candidate_001'
+    await expect(page.locator('#business-section')).toContainText(
+      '已選候選 1（封存時間'
     );
     await page.getByLabel('確認原因').selectOption('duplicate_record');
     await expect(
@@ -1175,6 +1457,9 @@ test.describe('商務與驗收工作區', () => {
       evidenceRef?: string;
       exportId?: string;
       sha256?: string;
+      from?: string;
+      to?: string;
+      rowCount?: number;
       actorRef: string;
       acknowledgedAt: string;
     };
@@ -1272,7 +1557,13 @@ test.describe('商務與驗收工作區', () => {
         const evidenceRef = body.evidenceRef;
         const receiptEvidence =
           typeof exportId === 'string'
-            ? { exportId, sha256: 'b'.repeat(64) }
+            ? {
+                exportId,
+                sha256: 'b'.repeat(64),
+                from: '2026-09-01',
+                to: '2026-09-30',
+                rowCount: 12
+              }
             : typeof evidenceRef === 'string'
               ? { evidenceRef }
               : undefined;
@@ -1324,6 +1615,29 @@ test.describe('商務與驗收工作區', () => {
         };
         return json(route, record);
       }
+      if (
+        path === '/v1/business-delivery/terminations' &&
+        request.method() === 'GET'
+      )
+        return json(route, {
+          terminations: [
+            {
+              terminationId: record.terminationId,
+              state: record.state,
+              noticeDate: record.noticeDate,
+              noticeDueAt: record.noticeDueAt
+            }
+          ]
+        });
+      if (path.endsWith('/exports') && request.method() === 'GET')
+        return json(route, {
+          exports: [
+            {
+              exportId: `exp_${'a'.repeat(40)}`,
+              label: '2026-10-01 至 2026-10-01（已下載）'
+            }
+          ]
+        });
       if (path.includes('/terminations/') && request.method() === 'GET') {
         updateCloseReadiness();
         return json(route, record);
@@ -1333,7 +1647,16 @@ test.describe('商務與驗收工作區', () => {
 
     await page.clock.setFixedTime(new Date('2026-10-01T04:00:00.000Z'));
     await page.goto('/staff#business-section');
-    await openManualIdFields(page);
+    // F-W12-34：畫面上沒有任何要人手打代碼的欄位或說明。
+    const section = page.locator('#business-section');
+    await expect(section).toContainText('月用量');
+    await expect(section).not.toContainText('手動輸入代碼');
+    await expect(section).not.toContainText('識別碼');
+    await expect(page.locator('details.manual-id')).toHaveCount(0);
+    // 合作終止個案用清單選取（讀取合約：GET /terminations）。
+    await expect(page.getByRole('button', { name: '查看這一案' })).toHaveCount(
+      1
+    );
     const noticeDate = await page.getByLabel('通知日期（台北）').inputValue();
     expect(noticeDate).toBe('2026-10-01');
     await page.getByRole('button', { name: '重新登入並開啟終止通知' }).click();
@@ -1357,8 +1680,7 @@ test.describe('商務與驗收工作區', () => {
     expect(record.noticeStartedAt).toBe('2026-10-01T00:00:00.000Z');
     expect(record.noticeDueAt).toBe('2026-10-31T00:00:00.000Z');
 
-    await page.getByLabel('合作個案識別碼').fill('termination_synthetic_001');
-    await page.getByRole('button', { name: '載入合作個案' }).click();
+    await page.getByRole('button', { name: '查看這一案' }).click();
     await expect(page.locator('#business-section')).toContainText(
       '合作終止通知進行中'
     );
@@ -1372,11 +1694,24 @@ test.describe('商務與驗收工作區', () => {
     expect(record.state).not.toBe('manual_close_review');
 
     serverNow = record.noticeDueAt;
+    // 兩個送出表單都寫明是哪一案。
+    await expect(
+      page.locator('#business-section').getByText('對象：通知日 2026-10-01（')
+    ).toHaveCount(2);
     await page.getByLabel('確認項目').selectOption('data_return');
-    await page.getByLabel('已簽收匯出識別碼').fill('export_synthetic_001');
+    await page
+      .getByLabel('已簽收的匯出（從最近的匯出選）')
+      .selectOption({ index: 1 });
     await page.getByRole('button', { name: '重新登入並記錄確認' }).click();
+    // 收據只顯示期間與筆數，不顯示匯出代碼，也不顯示操作者代碼。
     await expect(page.locator('#business-section')).toContainText(
-      '操作者 actor_synthetic_001'
+      '匯出 2026-09-01 至 2026-09-30 12 筆'
+    );
+    await expect(page.locator('#business-section')).not.toContainText(
+      `exp_${'a'.repeat(40)}`
+    );
+    await expect(page.locator('#business-section')).not.toContainText(
+      'actor_synthetic_001'
     );
     for (const [kind, evidence] of [
       ['backup_disposition', 'backup_evidence_001'],
@@ -1386,6 +1721,8 @@ test.describe('商務與驗收工作區', () => {
       await page.getByLabel('確認項目').selectOption(kind);
       await page.getByLabel('人工核對證據編號').fill(evidence);
       await page.getByRole('button', { name: '重新登入並記錄確認' }).click();
+      // 記錄完成並重讀後，收據列才會出現；在那之前再按會被寫入鎖擋下。
+      await expect(section).toContainText(`證據 ${evidence}`);
     }
     expect(record.controlledRetentionUntil).toBe('2026-11-30T00:00:00.000Z');
     expect(record.receipts[0]?.acknowledgedAt).toBe('2026-10-31T00:00:00.000Z');
@@ -1397,7 +1734,7 @@ test.describe('商務與驗收工作區', () => {
     expect(record.state).not.toBe('manual_close_review');
 
     serverNow = '2026-11-30T00:00:00.001Z';
-    await page.getByRole('button', { name: '載入合作個案' }).click();
+    await page.getByRole('button', { name: '查看這一案' }).click();
     await expect(page.locator('#business-section')).toContainText(
       '必要步驟已記錄，可送交人工結案審查。'
     );
@@ -1410,6 +1747,10 @@ test.describe('商務與驗收工作區', () => {
       false
     );
 
+    expect(
+      writes.find((write) => write.body.receiptKind === 'data_return')?.body
+        .exportId
+    ).toBe(`exp_${'a'.repeat(40)}`);
     const posted = writes.slice(1);
     for (const write of posted) {
       expect(write.headers['x-reauth-id-token']).toBe('synthetic-fresh-token');

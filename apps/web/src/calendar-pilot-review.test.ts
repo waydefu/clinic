@@ -10,6 +10,7 @@ import {
   candidateSubject,
   compareRows,
   displayTime,
+  outcomeMessage,
   patientLabel,
   rangeParts,
   readableLabel,
@@ -337,5 +338,36 @@ describe('calendar-pilot.css follows the shared design tokens', () => {
           /\d+[ds]vh\b/
         );
     });
+  });
+});
+
+describe('outcomeMessage (F-W12-35-b)', () => {
+  const reasons = [
+    'wrong_minute',
+    'slot_closed',
+    'slot_occupied',
+    'appointment_changed'
+  ];
+  const messageFor = (refusalReason?: string, status = 'conflict') =>
+    outcomeMessage({ candidate: { status }, refusalReason });
+
+  it('gives each refusal reason its own plain-Chinese sentence', () => {
+    const texts = reasons.map((reason) => messageFor(reason));
+    expect(new Set(texts).size).toBe(4);
+    for (const text of texts) {
+      expect(text).toMatch(/^沒有採用：/);
+      expect(text).not.toMatch(
+        /wrong_minute|slot_closed|slot_occupied|appointment_changed/
+      );
+    }
+    expect(messageFor('slot_closed')).toContain('沒有開放預約');
+    expect(messageFor('slot_closed')).toContain('日期已過');
+    expect(messageFor('wrong_minute')).toContain('已改列為衝突');
+  });
+
+  it('keeps the old sentences when the server sends no reason', () => {
+    expect(messageFor(undefined)).toContain('已改列為衝突');
+    expect(messageFor(undefined, 'superseded')).toContain('已失效');
+    expect(messageFor(undefined, 'accepted')).toBeUndefined();
   });
 });

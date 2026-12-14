@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   createBusinessViewAccessInvalidationCleanup,
   createBusinessWriteRunner,
+  createLatestGuard,
   clearBusinessWriteIdempotencyKey,
   clearBusinessWriteIdempotencyKeys,
   getBusinessWriteIdempotencyKey,
@@ -118,6 +119,83 @@ describe('business write idempotency keys', () => {
     expect(
       getBusinessWriteIdempotencyKey('export-create', payload, csrf)
     ).not.toBe(priorSession);
+  });
+});
+
+describe('pending keys after another write to the same target', () => {
+  const key = (action: string, payload: object) =>
+    getBusinessWriteIdempotencyKey(action, payload, 'csrf_test');
+  const succeed = (action: string, payload: object) => {
+    key(action, payload);
+    clearBusinessWriteIdempotencyKey(action, payload, 'csrf_test');
+  };
+  const patient = (patientId: string, fields = {}) => ({
+    patientId,
+    ...fields
+  });
+  const on = { hold: true, reasonCode: 'other' };
+  const off = { hold: false, reasonCode: 'other' };
+
+  afterEach(() => clearBusinessWriteIdempotencyKeys());
+
+  it.each([
+    ['hold', 'retention-legal-hold', on, 'retention-legal-hold', off],
+    ['archive', 'retention-archive', {}, 'retention-restore', {}],
+    ['restore', 'retention-restore', {}, 'retention-archive', {}]
+  ])(
+    '%s: lost response, then the opposite succeeds, then again uses a new key',
+    (_name, action, fields, opposite, oppositeFields) => {
+      const lost = key(action, patient('patient_a', fields));
+      const other = key(action, patient('patient_b', fields));
+      // 單純重試（中間沒有別的成功寫入）沿用原鍵。
+      expect(key(action, patient('patient_a', fields))).toBe(lost);
+
+      succeed(opposite, patient('patient_a', oppositeFields));
+
+      expect(key(action, patient('patient_a', fields))).not.toBe(lost);
+      expect(key(action, patient('patient_b', fields))).toBe(other);
+    }
+  );
+
+  it('uses a new key even when the opposite response is lost too', () => {
+    const first = key('retention-legal-hold', patient('patient_a', on));
+    const second = key('retention-legal-hold', patient('patient_a', off));
+    const third = key('retention-legal-hold', patient('patient_a', on));
+    expect(new Set([first, second, third]).size).toBe(3);
+    expect(key('retention-legal-hold', patient('patient_a', on))).toBe(third);
+  });
+
+  it('treats both records of an identity confirmation as targets', () => {
+    const lostA = key('retention-restore', patient('patient_a'));
+    const lostB = key('retention-archive', patient('patient_b'));
+    const other = key('retention-archive', patient('patient_c'));
+    succeed('retention-confirm-identity', {
+      provisionalPatientId: 'patient_b',
+      archivedPatientId: 'patient_a',
+      reasonCode: 'other'
+    });
+    expect(key('retention-restore', patient('patient_a'))).not.toBe(lostA);
+    expect(key('retention-archive', patient('patient_b'))).not.toBe(lostB);
+    expect(key('retention-archive', patient('patient_c'))).toBe(other);
+  });
+
+  it('clears the same termination case only', () => {
+    const receipt = { receiptKind: 'data_return', exportId: 'exp_1' };
+    const version = { expectedVersion: 1 };
+    const lost = key('termination-receipt-term_a-data_return', receipt);
+    const lostClose = key('termination-close-term_a', version);
+    const other = key('termination-receipt-term_b-data_return', receipt);
+    const open = key('termination-open', { noticeDate: '2026-12-11' });
+    succeed('termination-receipt-term_a-access_revocation', {
+      receiptKind: 'access_revocation',
+      evidenceRef: 'ev-1'
+    });
+    expect(key('termination-receipt-term_a-data_return', receipt)).not.toBe(
+      lost
+    );
+    expect(key('termination-close-term_a', version)).not.toBe(lostClose);
+    expect(key('termination-receipt-term_b-data_return', receipt)).toBe(other);
+    expect(key('termination-open', { noticeDate: '2026-12-11' })).toBe(open);
   });
 });
 
@@ -339,6 +417,69 @@ describe('requestBusinessApi', () => {
   });
 });
 
+describe('requestBusinessApi reauthentication discard', () => {
+  const denied = (code: string) =>
+    vi.fn(() =>
+      Promise.resolve({
+        ok: false,
+        status: 401,
+        json: () => Promise.resolve({ error: { code, message: '請先登入。' } })
+      })
+    );
+
+  it('tells the reauthentication bridge to drop its cached token on 401 AUTHENTICATION_REQUIRED', async () => {
+    const target = new EventTarget();
+    const seen = vi.fn();
+    target.addEventListener('beauessence:reauth-discard', seen);
+    await expect(
+      requestBusinessApi('/v1/business-delivery/exports', {
+        method: 'POST',
+        body: {},
+        storage: storage(),
+        fetchImpl: denied('AUTHENTICATION_REQUIRED'),
+        target: target as never
+      })
+    ).rejects.toThrow('請先登入。');
+    expect(seen).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not discard for other errors', async () => {
+    const target = new EventTarget();
+    const seen = vi.fn();
+    target.addEventListener('beauessence:reauth-discard', seen);
+    await expect(
+      requestBusinessApi('/v1/business-delivery/exports', {
+        method: 'POST',
+        body: {},
+        storage: storage(),
+        fetchImpl: denied('AUTHORIZATION_DENIED'),
+        target: target as never
+      })
+    ).rejects.toThrow();
+    expect(seen).not.toHaveBeenCalled();
+  });
+});
+
+describe('createBusinessWriteRunner offline message', () => {
+  it('never shows the browser English text when the network is down', async () => {
+    const setStatus = vi.fn();
+    const run = createBusinessWriteRunner({
+      writeLock: { controller: undefined },
+      isViewActive: () => true,
+      nextKey: () => 'key_1',
+      clearKey: vi.fn(),
+      setStatus,
+      api: vi.fn().mockRejectedValue(new TypeError('Failed to fetch')),
+      target: {} as never,
+      loadPendingDeletion: vi.fn()
+    });
+    await run({ disabled: false }, 'archive', '/x', { patientId: 'p_1' });
+    const message = setStatus.mock.calls.at(-1)?.[0] as string;
+    expect(message).not.toMatch(/Failed to fetch/);
+    expect(message).toMatch(/[一-鿿]/);
+  });
+});
+
 // A03 (SOL-RETENTION): the pending-deletion list is read a page at a time; the
 // next page's cursor is the x-next-cursor response header, absent on the last.
 describe('requestPendingDeletionPage', () => {
@@ -428,9 +569,185 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
       { patientId: 'patient_wang_1' },
       { reauthenticate: true }
     );
-    expect(setStatus).toHaveBeenNthCalledWith(1, '正在重新登入…');
+    expect(setStatus).toHaveBeenNthCalledWith(
+      1,
+      '正在重新登入…會另外打開 Google 視窗。完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。'
+    );
     expect(setStatus).toHaveBeenLastCalledWith('');
     expect(control.disabled).toBe(false);
+  });
+});
+
+describe('createBusinessWriteRunner target check after re-authentication', () => {
+  const CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
+  const PATH = '/v1/business-delivery/retention/permanent-delete';
+
+  function mount() {
+    const screen = { patientId: 'patient_a', confirmed: true };
+    const tokens: Array<(token: string) => void> = [];
+    const writeLock = { controller: undefined };
+    const setStatus = vi.fn();
+    const api = vi
+      .fn<
+        (
+          path: string,
+          options: { body: { idempotencyKey: string; patientId: string } }
+        ) => Promise<unknown>
+      >()
+      .mockResolvedValue({ ok: true });
+    const run = createBusinessWriteRunner({
+      writeLock,
+      isViewActive: () => true,
+      nextKey: (action: string, payload: unknown) =>
+        getBusinessWriteIdempotencyKey(action, payload, 'csrf_test'),
+      clearKey: (action: string, payload: unknown) =>
+        clearBusinessWriteIdempotencyKey(action, payload, 'csrf_test'),
+      setStatus,
+      api,
+      target: {} as never,
+      loadPendingDeletion: vi.fn(),
+      requestToken: () => new Promise<string>((resolve) => tokens.push(resolve))
+    });
+    const control = { disabled: false };
+    const press = (action = 'retention-permanent-delete') => {
+      const { patientId } = screen;
+      return run(
+        control,
+        action,
+        PATH,
+        { patientId },
+        {
+          reauthenticate: true,
+          stillValid: () => screen.patientId === patientId && screen.confirmed,
+          responseLabel: () => `已刪除：${patientId}`
+        }
+      );
+    };
+    const login = () => tokens.shift()?.('token');
+    return { screen, api, setStatus, control, writeLock, press, login };
+  }
+
+  afterEach(() => clearBusinessWriteIdempotencyKeys());
+
+  it.each([
+    ['another patient is picked', { patientId: 'patient_b' }],
+    ['the selection is cleared', { patientId: '' }],
+    ['the confirmation is unticked', { confirmed: false }]
+  ])('sends nothing when %s while signing in', async (_name, change) => {
+    const view = mount();
+    const pending = view.press();
+    Object.assign(view.screen, change);
+    view.login();
+    expect(await pending).toBe(false);
+    expect(view.api).not.toHaveBeenCalled();
+    expect(view.setStatus).toHaveBeenLastCalledWith(CHANGED, 'error');
+    expect(view.control.disabled).toBe(false);
+    expect(view.writeLock.controller).toBeUndefined();
+  });
+
+  it('explains edited fields with the message the caller gives', async () => {
+    const setStatus = vi.fn();
+    const api = vi.fn();
+    const run = createBusinessWriteRunner({
+      writeLock: { controller: undefined },
+      isViewActive: () => true,
+      nextKey: () => 'key_1',
+      clearKey: vi.fn(),
+      setStatus,
+      api,
+      target: {} as never,
+      loadPendingDeletion: vi.fn(),
+      requestToken: () => Promise.resolve('token')
+    });
+    await run(
+      { disabled: false },
+      'formal_launch',
+      '/x',
+      { launchDate: '2026-12-14' },
+      {
+        reauthenticate: true,
+        stillValid: () => false,
+        changedMessage: '欄位內容已變更'
+      }
+    );
+    expect(api).not.toHaveBeenCalled();
+    expect(setStatus).toHaveBeenLastCalledWith('欄位內容已變更', 'error');
+  });
+
+  it('sends the pressed target once when the screen is unchanged', async () => {
+    const view = mount();
+    const pending = view.press();
+    view.login();
+    expect(await pending).toEqual({ ok: true });
+    expect(view.api).toHaveBeenCalledTimes(1);
+    expect(view.api.mock.calls[0]?.[1].body.patientId).toBe('patient_a');
+    expect(view.setStatus).toHaveBeenLastCalledWith(
+      '已刪除：patient_a',
+      'success'
+    );
+  });
+
+  it('never carries an unsent key over to another patient, and keeps a lost attempt retryable', async () => {
+    const view = mount();
+    const attempt = async (during?: () => void) => {
+      const pending = view.press();
+      during?.();
+      view.login();
+      await pending;
+    };
+    const sent = () =>
+      view.api.mock.calls.map(([, { body }]) => [
+        body.patientId,
+        body.idempotencyKey
+      ]);
+    // A was sent but the response was lost; its retry is then blocked.
+    view.api.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await attempt();
+    await attempt(() => (view.screen.patientId = 'patient_b'));
+    expect(view.api).toHaveBeenCalledTimes(1);
+
+    await attempt();
+    view.screen.patientId = 'patient_a';
+    await attempt();
+
+    const [lostA, b, retryA] = sent();
+    expect(b?.[0]).toBe('patient_b');
+    expect(b?.[1]).not.toBe(lostA?.[1]);
+    expect(retryA).toEqual(lostA);
+  });
+
+  it('keeps a lost attempt retryable when another action is never sent', async () => {
+    const view = mount();
+    const attempt = async (action?: string, during?: () => void) => {
+      const pending = view.press(action);
+      during?.();
+      view.login();
+      await pending;
+    };
+    view.api.mockRejectedValueOnce(new TypeError('Failed to fetch'));
+    await attempt();
+    await attempt('retention-restore', () => (view.screen.confirmed = false));
+    expect(view.api).toHaveBeenCalledTimes(1);
+
+    view.screen.confirmed = true;
+    await attempt();
+    const [lost, retry] = view.api.mock.calls.map(
+      ([, { body }]) => body.idempotencyKey
+    );
+    expect(retry).toBe(lost);
+  });
+});
+
+describe('createLatestGuard', () => {
+  it('accepts only the most recent overlapping read', () => {
+    const reads = createLatestGuard();
+    const first = reads();
+    expect(first()).toBe(true);
+    const second = reads();
+    expect(first()).toBe(false);
+    expect(second()).toBe(true);
+    expect(createLatestGuard()()()).toBe(true);
+    expect(second()).toBe(true);
   });
 });
 

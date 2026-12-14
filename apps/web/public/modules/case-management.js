@@ -1,4 +1,5 @@
 import { TIME_ZONE } from './constants.js';
+import { taipeiDate } from './taipei-time.js';
 
 function payrollPeriod(value) {
   const parts = new Intl.DateTimeFormat('en-CA', {
@@ -117,6 +118,29 @@ export function overdueAppointments(state, now = Date.now()) {
       (item) =>
         item.status === 'confirmed' && Date.parse(item.startsAt) < threshold
     )
+    .map((item) => item.id);
+}
+
+/**
+ * 患者自行取消（C-07；規則見登記簿 W12-FIX-DEFAULTS-2026-12-11）：時段已經空出來，櫃台只需要知道
+ * 有這件事，不需要按「已知悉」。原預約那天（台北）過完，或取消滿 72 小時，先到者
+ * 為準就自動消失；全由這個函式依 `now` 判斷，不寫本機資料，所以不會累積。
+ * `patientCancelledAt` 由伺服器只在患者本人取消時寫入，缺漏就不算。
+ */
+const PATIENT_CANCEL_VISIBLE_MS = 72 * 3_600_000;
+
+export function patientCancelledAppointments(state, now = Date.now()) {
+  const today = taipeiDate(now);
+  return state.appointments
+    .filter((item) => {
+      // 缺漏或壞掉的時間戳解析成 NaN，比較為假，不算。
+      return (
+        item.status === 'cancelled' &&
+        now - Date.parse(item.patientCancelledAt) <=
+          PATIENT_CANCEL_VISIBLE_MS &&
+        taipeiDate(item.startsAt) >= today
+      );
+    })
     .map((item) => item.id);
 }
 

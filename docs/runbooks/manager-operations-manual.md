@@ -63,14 +63,14 @@
 
 ## 5. 封存、復原、法律保留與永久刪除
 
-**畫面說明：** L3 source 的「封存與保存管理」包含「待永久刪除清單」；清單只顯示不透明患者識別值、封存時間、可復原期限與 legal hold 狀態，不顯示患者姓名。表單有「重新登入並封存」、「復原封存患者」、「更新 legal hold」與「重新登入並永久刪除」；永久刪除另要求勾選「我確認永久刪除此患者資料」。尚未完成 C1 runtime／盲走驗證，涉及病患資料及不可逆操作，沒有本次 synthetic fixture 的明確 owner approval 時不操作。
+**畫面說明：** L3 source 的「封存與保存管理」包含「待永久刪除清單」；清單只顯示「封存患者 第 N 位」、封存時間、可復原期限與 legal hold 狀態，不顯示患者姓名，也不顯示代碼（ADR-0010）。畫面沒有任何要手動輸入代碼的欄位：先用「找患者」（輸入姓名開頭的字或電話開頭的數字，至少 3 碼；已封存的人也找得到），或在「待永久刪除清單」按「選這位」，每張表單會顯示「已選：…」確認對象。表單有「重新登入並封存」、「復原封存患者」、「更新 legal hold」與「重新登入並永久刪除」；永久刪除另要求勾選「我確認永久刪除此患者資料」。尚未完成 C1 runtime／盲走驗證，涉及病患資料及不可逆操作，沒有本次 synthetic fixture 的明確 owner approval 時不操作。
 
-CP-05 API 只接受單筆患者識別值；沒有 preview 或 fingerprint endpoint，也沒有 hash-bound confirm contract。表單確認勾選不能替代核對單一患者、權限與操作範圍。沒有經驗收的正式 UI、exact synthetic record 與完整前後讀回時停止，不改用 API client。
+CP-05 API 只接受單筆患者（畫面以選取帶入，不手打代碼）；沒有 preview 或 fingerprint endpoint，也沒有 hash-bound confirm contract。表單確認勾選不能替代核對單一患者、權限與操作範圍。沒有經驗收的正式 UI、exact synthetic record 與完整前後讀回時停止，不改用 API client。
 
-1. **封存：** 由負責人核准一筆合成記錄與範圍。候選表單只收不透明患者識別碼，沒有 preview/fingerprint；必須先在同一核准 release 的受驗收 Workbench 讀回該 synthetic record 與其預約，確認沒有未來 `confirmed`／`arrived` 預約，否則停止。source 要求封存動作有 fresh Google＋TOTP。若畫面不能讓操作者把唯一對象對到本次核准並核對 30 日後才可送人工刪除審理的日期，就不要執行。
+1. **封存：** 由負責人核准一筆合成記錄與範圍。候選表單只用選取的單一患者（不手打代碼），沒有 preview/fingerprint；必須先在同一核准 release 的受驗收 Workbench 讀回該 synthetic record 與其預約，確認沒有未來 `confirmed`／`arrived` 預約，否則停止。source 要求封存動作有 fresh Google＋TOTP。若畫面不能讓操作者把唯一對象對到本次核准並核對 30 日後才可送人工刪除審理的日期，就不要執行。
 2. **復原：** 未永久刪除前（不限 30 日，登記簿 2026-10-30 條），由 manager 核對同一合成記錄後申請復原。source contract 不要求此動作 fresh reauth；仍須 manager 登入並在畫面確認。30 日只決定何時可送人工刪除審理，不限制復原；復原不會重啟已撤銷登入 session。沒有已驗證畫面時停止。
 3. **Legal hold：** 由有 `manage_business_retention` 權限的 manager，依已核准理由及範圍設定或解除；source contract 不要求此動作 fresh reauth。確認狀態讀回；有 hold 的資料不可永久刪除。權限或讀回不明時停止。
-4. **永久刪除：** 不會自動發生。只可在封存滿 30 天、無 legal hold、依存關係已對帳、reason code 屬核准選項時，對另行核准的 exact synthetic record 重新 Google＋TOTP 後執行。UI 候選提供患者識別欄、原因與確認勾選，但 source 沒有 preview/fingerprint 確認步驟；沒有正式 UI 的單一對象核對與本次範圍核准前，禁止操作。不得用「全部」選擇或擴大 scope。
+4. **永久刪除：** 不會自動發生。只可在封存滿 30 天、無 legal hold、依存關係已對帳、reason code 屬核准選項時，對另行核准的 exact synthetic record 重新 Google＋TOTP 後執行。UI 候選提供已選患者、原因與確認勾選，但 source 沒有 preview/fingerprint 確認步驟；沒有正式 UI 的單一對象核對與本次範圍核准前，禁止操作。不得用「全部」選擇或擴大 scope。
 5. 執行後按回傳結果確認患者及預約狀態；audit 記錄與備份／PITR 依政策保留，因此不可宣稱所有副本已即時刪除。還原備份時須依核准流程處理既有刪除紀錄。操作未完成、任何層 partial 或出現 hold 時保持未結，不重複操作、不把失敗改標 complete。
 
 **本節所有 destructive synthetic 操作均另需精確範圍 owner approval。不可套用至真實病患或 production。**
@@ -79,7 +79,7 @@ CP-05 API 只接受單筆患者識別值；沒有 preview 或 fingerprint endpoi
 
 > **合成終止案現況（登記簿 `TERMINATION-HOLD-2026-12-01`）：** C1 的合成終止案不提前結案。通知期 30 天，2026-12-28 期滿；期滿時系統不自動結案、不停用服務、不刪資料。結案須記錄資料返還、受控副本保存、備份處置、稽核紀錄處置、帳號權限撤銷五項，未實際執行就記錄等於留下不實紀錄，所以不提前記錄。期滿後另開窗口，實際走一次返還（匯出、負責人登入簽收、逐項記錄後送人工結案審查），前提是返還權限修正先合併。這一步在 12/10 屬 NOT_RUN，見[已知限制與延後清單](../plans/2026-12-08-phase1-known-limitations.md)。
 
-**候選畫面：** L3 source 的「合作終止與資料返還」區含台北通知日期與「重新登入並開啟終止通知」；「載入合作個案」欄位；收據種類「資料返還」、「備份處置」、「稽核紀錄處置」、「帳號權限撤銷」；資料返還欄位「已簽收匯出識別碼」，其他收據使用「人工核對證據編號」；並提供「重新登入並記錄確認」及「重新登入並送交結案審查」。個案畫面顯示通知日、通知期起迄、受控保留期限、狀態、就緒／缺項與收據。L3 UI 在 PR #216 head `91da1cce…`；gate-fix commit `c1658660` passed 32 focused tests and independent review, and CI800/run `36853002771` passed 12/12. PR READY, unmerged/undeployed; designated Claude review and owner merge remain pending. L5 CP-07 API/domain source is PR #213 head `e517f387…`; CI799/run `36852875693` passed 12/12. PR READY, unmerged/undeployed. These are candidate source UI controls, not accepted release behavior; C1 runtime and blind walk remain pending.
+**候選畫面：** L3 source 的「合作終止與資料返還」區含台北通知日期與「重新登入並開啟終止通知」；「進行中的合作個案」清單（每張卡寫狀態、通知日期與通知期限，按「查看這一案」讀取，沒有識別碼欄位）；收據種類「資料返還」、「備份處置」、「稽核紀錄處置」、「帳號權限撤銷」；資料返還改從「已簽收的匯出（從最近的匯出選）」下拉選，其他收據使用「人工核對證據編號」；並提供「重新登入並記錄確認」及「重新登入並送交結案審查」。個案畫面顯示通知日、通知期起迄、受控保留期限、狀態、就緒／缺項與收據。L3 UI 在 PR #216 head `91da1cce…`；gate-fix commit `c1658660` passed 32 focused tests and independent review, and CI800/run `36853002771` passed 12/12. PR READY, unmerged/undeployed; designated Claude review and owner merge remain pending. L5 CP-07 API/domain source is PR #213 head `e517f387…`; CI799/run `36852875693` passed 12/12. PR READY, unmerged/undeployed. These are candidate source UI controls, not accepted release behavior; C1 runtime and blind walk remain pending.
 
 1. 確認負責人已批准終止範圍，先建立 30 日通知。notice 起算後，在法定／約定到期日之前不可進入結案步驟；建立通知不等於立即終止服務。
 2. 通知期屆滿後，依已核准程序交付資料。負責人實際檢查已交付檔案後登記 data-return receipt；source 綁定先前建立且仍有效的匯出檔案 ID，系統記錄檔案 hash、該匯出涵蓋的起訖日期、筆數與檔案大小、時間及操作者。系統只如實記錄這些事實，不判斷該匯出是否「完整」；負責人須在登記前自行核對起訖日期與筆數（完整性判準待 owner 決定）。單純下載不等於收件確認。
@@ -93,7 +93,7 @@ CP-05 API 只接受單筆患者識別值；沒有 preview 或 fingerprint endpoi
 
 - **C-02 員工預約不受 2 小時前置限制。** 櫃台與主管在工作臺建立或改期，不套用「至少 2 小時前」，只拒絕已經開始或過去的時段；患者自己在預約頁預約仍維持 2 小時。權限只取自登入驗證結果。時段被別人訂走時，系統應報「時段已被占用」，不應誤報成「不足 2 小時」。
 - **C-03 爽約只有主管能更正。** 在預約清單該列的 **更正爽約**（只有主管看得到），先選要恢復成「已確認」或「已到診」，再選理由：誤按、患者遲到但已到，按 **更正爽約**，結果會寫入稽核。限制：只能更正當天（台北時間）的爽約；原時段已被訂走、患者未結預約已達上限或時段不在可約格網時會被拒絕並說明原因；櫃台不可更正。「爽約只記錄、不自動限制後續預約」（D-005）不變。更正鍵只在連線到診所測試伺服器時出現（`admin-view.js:225-232`）。
-- **C-07 首頁待辦用伺服器資料。** 「患者自行取消」與「已過開始時間尚未報到」兩種待辦，由伺服器的預約資料計算，不用瀏覽器本機資料；不做推播或對外通知。每個台北日第一次登入會跳「今日提醒」視窗（登記簿 `C1-W12-FOLLOWUP-2026-12-06`）。目前患者在預約頁取消會直接變成「已取消」，不會列入待辦；要查看請在預約清單篩「已取消」。若首頁數字和預約清單對不上，記下時間與畫面名稱，不要自行改資料。
+- **C-07 首頁待辦用伺服器資料。** 「患者自行取消」與「已過開始時間尚未報到」兩種待辦，由伺服器的預約資料計算，不用瀏覽器本機資料；不做推播或對外通知。每個台北日第一次登入會跳「今日提醒」視窗（登記簿 `C1-W12-FOLLOWUP-2026-12-06`）。患者在預約頁自行取消會直接變成「已取消」，並列入「患者已自行取消」待辦、通知與今日提醒；原預約當天過完或取消滿 72 小時（先到者為準）自動消失，不需按「已知悉」，之後可在預約清單篩「已取消」查看。舊資料沒有記號，不會列入。若首頁數字和預約清單對不上，記下時間與畫面名稱，不要自行改資料。
 
 ## 8. 備註與 CSV 的兩個備註欄
 

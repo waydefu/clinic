@@ -83,3 +83,23 @@ export const PolicyVersionSchema = z.string().regex(/^privacy-v[1-9][0-9]*$/);
  */
 export const INTERNAL_TEST_PRIVACY_POLICY_VERSION =
   PolicyVersionSchema.parse('privacy-v1');
+
+/**
+ * Maps each privacy notice version id to the text people saw. `sha256` is the
+ * hash of the frozen file `docs/legal/privacy-notices/<id>.html`; the region of
+ * `apps/web/public/privacy.html` between the privacy-notice markers must equal
+ * that file (enforced by apps/web/src/privacy-notice-version.test.ts). Changing
+ * the notice text means adding a new entry and a new frozen file, never
+ * editing an existing one.
+ */
+export const PRIVACY_NOTICE_VERSIONS = {
+  'privacy-v1': {
+    displayVersion: '2026-07-28-draft',
+    sha256: '9f6135d8ff28017789adf77f0a91b49ee41215da49652be5146c87dfc93b82c3'
+  }
+} as const;
+
+export type PrivacyNoticeVersionId = keyof typeof PRIVACY_NOTICE_VERSIONS;
+
+export const CURRENT_PRIVACY_NOTICE_VERSION =
+  INTERNAL_TEST_PRIVACY_POLICY_VERSION as PrivacyNoticeVersionId;

@@ -67,6 +67,7 @@ export class ApiClientError extends Error {
       code = 'CLIENT_REQUEST_FAILED',
       retryable = false,
       correlationId,
+      reason,
       cause
     } = {}
   ) {
@@ -75,6 +76,7 @@ export class ApiClientError extends Error {
     this.code = code;
     this.retryable = retryable;
     this.correlationId = correlationId;
+    this.reason = reason;
   }
 }
 
@@ -89,12 +91,15 @@ class TransportTimeoutError extends Error {
 // fetch 在斷線時丟 TypeError（Chromium「Failed to fetch」、WebKit「Load failed」、
 // Firefox「NetworkError…」）。結果不明，和 transport 保留冪等 key 的判斷一致：
 // 可重試的 SERVICE_UNAVAILABLE，畫面只給中文。
-// shortcut: 以訊息比對區分網路失敗與程式的 TypeError；有穩定的錯誤型別時改用型別。
+// shortcut: 瀏覽器對斷線沒有穩定的錯誤型別，只能整句比對已知訊息（不用子字串，
+// 以免程式的 TypeError 被當成斷線）；平台提供穩定訊號時改用該訊號。
 export function asApiClientError(error) {
   if (error instanceof ApiClientError) return error;
   if (
     error instanceof TypeError &&
-    /fetch|network|load failed|connection/i.test(error.message)
+    /^(?:Failed to fetch|Load failed|NetworkError when attempting to fetch resource\.?|fetch failed)$/.test(
+      error.message
+    )
   )
     return new ApiClientError('目前無法連線', {
       code: 'SERVICE_UNAVAILABLE',
@@ -142,7 +147,8 @@ export function httpTransportError({
   status,
   code,
   correlationId,
-  message
+  message,
+  reason
 } = {}) {
   const resolvedCode =
     typeof code === 'string' ? code : apiCodeForStatus(Number(status));
@@ -155,7 +161,8 @@ export function httpTransportError({
       code: resolvedCode,
       retryable: RETRYABLE_STATUSES.has(Number(status)),
       correlationId:
-        typeof correlationId === 'string' ? correlationId : undefined
+        typeof correlationId === 'string' ? correlationId : undefined,
+      reason: typeof reason === 'string' ? reason : undefined
     }
   );
 }
@@ -368,3 +375,10 @@ export async function resolveApiClient() {
 export function loadStaffServerAuthority() {
   return import('./hydrate-staff.js');
 }
+
+const SLOT_REASONS = ['SLOT_TAKEN', 'SLOT_TOO_SOON', 'SLOT_KIND_MISMATCH'];
+// 時段被搶／太近／類型不符；無 reason 時退回訊息比對。
+export const isSlotLost = (error, text) =>
+  error?.reason === undefined
+    ? /另選時段|改選對應/.test(text)
+    : SLOT_REASONS.includes(error?.reason);
