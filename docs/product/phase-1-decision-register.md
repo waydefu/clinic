@@ -1,5 +1,16 @@
 # Phase 1 Decision Register
 
+## PERF-W12-FIXES-BUDGET-2026-12-14：W12 修復合併後 /index.html 的 script 預算
+
+決策人：負責人 2026-12-14，在「預算調高 0.2 KiB／先只合第一班／今天不合」三個選項中選「預算調高 0.2 KiB（建議）」。數字由主代理依 CI 與本機實測提出。未另提供 approval ID，不另造。本條不授權部署、雲端操作或真實資料。
+
+- **原因**：12/14 合併列車（#779）納入 W12 修復 #770、#773～#775 後，CI `check:perf` 報 `/index.html` script 71.9 KiB，超過 71.8 KiB 上限。不含 W12 修復的列車（`eaf7a28a`）實測 73,010 B，在上限內。
+- **實測（gate 同算法，本機 build-web＋gzip，`dc008862`）**：靜態 script 73,672 B（71.94 KiB），超出 149 B。增量 662 B：`admin-bootstrap.js` +394 B（#774 患者自行取消提醒、過期訊息清除、開機競態）、`admin-view.js` +126 B、`case-management.js` +85 B、`workspace-tabs.js` +56 B、`store.js` +1 B。這些都是負責人要求的功能；再壓要改模組載入方式，不在本次合併處理。
+- **新數字**：`/index.html` script 71.8 → 72 KiB。
+- **不變**：document、stylesheet、image、font、total、請求數、timings、module depth，`/patient.html` 全部，以及兩個延後載入桶。
+- 往後再放寬，需另立一條帶日期的條目。
+- Status: approved
+
 ## DEMO-RESULT-2026-12-14：演示驗收記 DEFER；12/19 前完成產品，hold PR 審查通過即合併
 
 決策人：負責人 2026-12-14 演示後原話「Ok業主沒啥問題了」「她說她不懂我們來就行」「沒簽，簽不簽不影響……目前優先級最高是，在12/30前將產品完善」，隨後改為「這週六」並補「包含全面稽核，和全面優化，完整產品全部這週六」。看過 12/19 交付計畫（先合併積壓 PR）後回覆「合完先回報」。
