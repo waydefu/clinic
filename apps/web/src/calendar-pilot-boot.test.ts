@@ -6,7 +6,10 @@ import {
 } from '../public/modules/pilot-auth-state.js';
 import { CALENDAR_PILOT_AUTH_OUTCOME } from '../public/modules/pilot-google-totp-session.js';
 import {
+  REAUTH_REUSE_MS,
   bootCalendarPilot,
+  createReauthReuse,
+  obtainFreshIdToken,
   isRecoverableLoadError,
   normalizeTotpCode,
   signInErrorMessage
@@ -328,5 +331,181 @@ describe('isRecoverableLoadError', () => {
     expect(isRecoverableLoadError({ status: 403 })).toBe(false);
     expect(isRecoverableLoadError(new Error('x'))).toBe(false);
     expect(isRecoverableLoadError(undefined)).toBe(false);
+  });
+});
+
+describe('createReauthReuse (F-W12-32 A)', () => {
+  const clock = (start = 1_000_000) => {
+    let now = start;
+    return {
+      now: () => now,
+      advance: (ms: number) => {
+        now += ms;
+      }
+    };
+  };
+
+  it('reuses the same proof for the same account inside the window', () => {
+    const time = clock();
+    const reuse = createReauthReuse(time.now);
+    expect(reuse.get('uid_a')).toBeUndefined();
+    reuse.save('uid_a', 'token_1');
+    time.advance(REAUTH_REUSE_MS - 1);
+    expect(reuse.get('uid_a')).toBe('token_1');
+  });
+
+  it('stops reusing from minute 8, for another account, and after clear()', () => {
+    const time = clock();
+    const reuse = createReauthReuse(time.now);
+    reuse.save('uid_a', 'token_1');
+    expect(reuse.get('uid_b')).toBeUndefined();
+    time.advance(REAUTH_REUSE_MS);
+    expect(reuse.get('uid_a')).toBeUndefined();
+    reuse.save('uid_a', 'token_2');
+    reuse.clear();
+    expect(reuse.get('uid_a')).toBeUndefined();
+  });
+});
+
+describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
+  const MFA = Object.assign(new Error('mfa'), {
+    code: 'auth/multi-factor-auth-required'
+  });
+  const setup = () => {
+    const user = { uid: 'uid_a' };
+    const reuse = createReauthReuse();
+    const events = new EventTarget();
+    return { user, reuse, events };
+  };
+
+  it('does not store or return a token when another account was picked', async () => {
+    const { user, reuse, events } = setup();
+    await expect(
+      obtainFreshIdToken({
+        actorId: 'uid_a',
+        user,
+        reuse,
+        events,
+        popup: () => {
+          user.uid = 'uid_b';
+          return Promise.resolve('token_b');
+        },
+        mfa: () => Promise.resolve('unused')
+      })
+    ).rejects.toMatchObject({ userMessage: expect.stringContaining('不同') });
+    expect(reuse.get('uid_a')).toBeUndefined();
+    expect(reuse.get('uid_b')).toBeUndefined();
+  });
+
+  it('rejects the picked-wrong-account case on the MFA path too', async () => {
+    const { user, reuse, events } = setup();
+    await expect(
+      obtainFreshIdToken({
+        actorId: 'uid_a',
+        user,
+        reuse,
+        events,
+        popup: () => Promise.reject(MFA),
+        mfa: () => {
+          user.uid = 'uid_b';
+          return Promise.resolve('token_b');
+        }
+      })
+    ).rejects.toMatchObject({ userMessage: expect.stringContaining('不同') });
+    expect(reuse.get('uid_b')).toBeUndefined();
+  });
+
+  it('saves and returns the token for the same account', async () => {
+    const { user, reuse, events } = setup();
+    const token = await obtainFreshIdToken({
+      actorId: 'uid_a',
+      user,
+      reuse,
+      events,
+      popup: () => Promise.resolve('token_a'),
+      mfa: () => Promise.resolve('unused')
+    });
+    expect(token).toBe('token_a');
+    expect(reuse.get('uid_a')).toBe('token_a');
+  });
+
+  it('never opens the code dialog when cancelled before the Google window finished', async () => {
+    const { user, reuse, events } = setup();
+    const mfa = vi.fn(() => Promise.resolve('token_a'));
+    let finish!: () => void;
+    const pending = obtainFreshIdToken({
+      actorId: 'uid_a',
+      user,
+      reuse,
+      events,
+      popup: () =>
+        new Promise((_, reject) => {
+          finish = () => reject(MFA);
+        }),
+      mfa
+    });
+    events.dispatchEvent(new Event('beauessence:reauth-cancel'));
+    finish();
+    await expect(pending).rejects.toThrow('已取消重新登入');
+    expect(mfa).not.toHaveBeenCalled();
+    expect(reuse.get('uid_a')).toBeUndefined();
+  });
+
+  it('does not save a token that finished after a cancel', async () => {
+    const { user, reuse, events } = setup();
+    let finish!: () => void;
+    const pending = obtainFreshIdToken({
+      actorId: 'uid_a',
+      user,
+      reuse,
+      events,
+      popup: () =>
+        new Promise((resolve) => {
+          finish = () => resolve('token_a');
+        }),
+      mfa: () => Promise.resolve('unused')
+    });
+    events.dispatchEvent(new Event('beauessence:reauth-cancel'));
+    finish();
+    await expect(pending).rejects.toThrow('已取消重新登入');
+    expect(reuse.get('uid_a')).toBeUndefined();
+  });
+
+  it('compares every attempt with the verified actor, not the mutated Firebase user', async () => {
+    const { user, reuse, events } = setup();
+    const pick = (uid: string) =>
+      obtainFreshIdToken({
+        actorId: 'uid_a',
+        user,
+        reuse,
+        events,
+        popup: () => Promise.reject(MFA),
+        mfa: () => {
+          user.uid = uid;
+          return Promise.resolve(`token_${uid}`);
+        }
+      });
+    const mismatch = { userMessage: expect.stringContaining('不同') };
+    await expect(pick('uid_b')).rejects.toMatchObject(mismatch);
+    await expect(pick('uid_b')).rejects.toMatchObject(mismatch);
+    expect(reuse.get('uid_b')).toBeUndefined();
+    await expect(pick('uid_a')).resolves.toBe('token_uid_a');
+    expect(reuse.get('uid_a')).toBe('token_uid_a');
+  });
+
+  it('opens nothing without a verified actor', async () => {
+    const { user, reuse, events } = setup();
+    const popup = vi.fn(() => Promise.resolve('token_a'));
+    await expect(
+      obtainFreshIdToken({
+        actorId: undefined,
+        user,
+        reuse,
+        events,
+        popup,
+        mfa: () => Promise.resolve('unused')
+      })
+    ).rejects.toThrow('請先登入');
+    expect(popup).not.toHaveBeenCalled();
   });
 });

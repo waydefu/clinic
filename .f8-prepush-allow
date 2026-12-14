@@ -1,0 +1,8 @@
+# f8 pre-push leak scanner exemptions, read by f8-prepush-scan and f8-ship from
+# the pushed tip. Format: <TOO_LARGE|SECRET> <path glob>. Each entry needs an
+# owner decision.
+
+# Owner approved 2026-12-14: the service-account check in this file holds the
+# PEM header text inside a format-validation regex, not key material. The
+# required CI Gitleaks job (gitleaks.toml) still scans this file.
+SECRET apps/worker/src/google-calendar.ts

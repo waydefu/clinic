@@ -44,6 +44,15 @@ export function internalTestBookingSettingsFromEnv(
   };
 }
 
+/** True for an explicit loopback host:port Firestore emulator authority. */
+export function isLoopbackEmulatorAuthority(host: string): boolean {
+  const authority = /^(localhost|127\.0\.0\.1|\[::1\]):([0-9]{1,5})$/i.exec(
+    host.trim()
+  );
+  const port = Number(authority?.[2]);
+  return authority !== null && port >= 1 && port <= 65_535;
+}
+
 export function assertInternalTestBookingWritable(
   nowUtc: string,
   settings: InternalTestBookingSettings
@@ -71,11 +80,7 @@ export function assertInternalTestBookingWritable(
   }
   const emulatorHost = settings.emulatorHost?.trim() ?? '';
   if (emulatorHost !== '') {
-    const authority = /^(localhost|127\.0\.0\.1|\[::1\]):([0-9]{1,5})$/i.exec(
-      emulatorHost
-    );
-    const port = Number(authority?.[2]);
-    if (authority === null || port < 1 || port > 65_535) {
+    if (!isLoopbackEmulatorAuthority(emulatorHost)) {
       throw new ServiceUnavailableError();
     }
     return;

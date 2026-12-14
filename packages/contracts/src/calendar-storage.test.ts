@@ -482,6 +482,15 @@ const readBoundaryCases = [
   }
 ];
 
+describe('pilot job status expansion', () => {
+  it('reads dead_letter before any writer produces it', () => {
+    expect(
+      CalendarPilotJobSelectionRecordSchema.safeParse({ status: 'dead_letter' })
+        .success
+    ).toBe(true);
+  });
+});
+
 describe.each(readBoundaryCases)(
   'consumed $name fields',
   ({ schema, value, invalid }) => {

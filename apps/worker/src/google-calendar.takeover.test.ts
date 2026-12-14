@@ -1,0 +1,322 @@
+import { describe, expect, it } from 'vitest';
+
+import { InMemoryCalendar } from './calendar-port.js';
+import { GoogleCalendarClient } from './google-calendar.js';
+
+const CAL = 'cal_test@example.com';
+const EVENT = 'manualevent01';
+
+interface Call {
+  url: string;
+  method: string;
+  headers: Record<string, string>;
+  body?: string;
+}
+
+function fakeFetch(responses: Array<{ status: number; body?: string }>) {
+  const calls: Call[] = [];
+  const impl = (
+    url: string,
+    init: { method: string; headers: Record<string, string>; body?: string }
+  ) => {
+    calls.push({
+      url,
+      method: init.method,
+      headers: init.headers,
+      ...(init.body === undefined ? {} : { body: init.body })
+    });
+    const next = responses[calls.length - 1] ?? { status: 200 };
+    return Promise.resolve({
+      status: next.status,
+      text: () => Promise.resolve(next.body ?? '{}')
+    });
+  };
+  return { impl, calls };
+}
+
+function client(responses: Array<{ status: number; body?: string }>) {
+  const fetchMock = fakeFetch(responses);
+  return {
+    calls: fetchMock.calls,
+    client: new GoogleCalendarClient({
+      calendarId: CAL,
+      getAccessToken: () => Promise.resolve('token_synthetic'),
+      fetchImpl: fetchMock.impl
+    })
+  };
+}
+
+describe('GoogleCalendarClient takeover primitives', () => {
+  it('patchTakenOverEvent sends If-Match and returns the new etag', async () => {
+    const { client: c, calls } = client([
+      { status: 200, body: JSON.stringify({ etag: '"v2"' }) }
+    ]);
+    const result = await c.patchTakenOverEvent(
+      CAL,
+      EVENT,
+      { summary: 'x', colorId: '5' },
+      '"v1"'
+    );
+    expect(result).toEqual({ kind: 'patched', etag: '"v2"' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.method).toBe('PATCH');
+    expect(calls[0]?.headers['If-Match']).toBe('"v1"');
+    expect(calls[0]?.url).toContain(`/events/${EVENT}`);
+    expect(JSON.parse(calls[0]?.body ?? '{}')).toEqual({
+      summary: 'x',
+      colorId: '5'
+    });
+  });
+
+  it('patch 412 returns precondition_failed with no second request', async () => {
+    const { client: c, calls } = client([{ status: 412 }, { status: 200 }]);
+    await expect(
+      c.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
+    ).resolves.toEqual({ kind: 'precondition_failed' });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('patch maps 403 to forbidden and 404/410 to not_found', async () => {
+    const forbidden = client([{ status: 403 }]);
+    await expect(
+      forbidden.client.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
+    ).resolves.toEqual({ kind: 'forbidden' });
+    for (const status of [404, 410]) {
+      const gone = client([{ status }]);
+      await expect(
+        gone.client.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
+      ).resolves.toEqual({ kind: 'not_found' });
+    }
+  });
+
+  it('patch still throws on other errors and retryable 403 quota', async () => {
+    await expect(
+      client([{ status: 500 }]).client.patchTakenOverEvent(
+        CAL,
+        EVENT,
+        {},
+        '"v1"'
+      )
+    ).rejects.toMatchObject({ retryable: false });
+    const quota = JSON.stringify({
+      error: { errors: [{ reason: 'rateLimitExceeded' }] }
+    });
+    await expect(
+      client([{ status: 403, body: quota }]).client.patchTakenOverEvent(
+        CAL,
+        EVENT,
+        {},
+        '"v1"'
+      )
+    ).rejects.toMatchObject({ retryable: true });
+  });
+
+  it('rejects a malformed etag before any request', async () => {
+    const { client: c, calls } = client([]);
+    await expect(
+      c.patchTakenOverEvent(CAL, EVENT, {}, 'no-quotes')
+    ).rejects.toMatchObject({ retryable: false });
+    expect(calls).toHaveLength(0);
+  });
+
+  it('deleteTakenOverEvent sends If-Match and succeeds on 204', async () => {
+    const { client: c, calls } = client([{ status: 204, body: '' }]);
+    await expect(c.deleteTakenOverEvent(CAL, EVENT, '"v3"')).resolves.toEqual({
+      kind: 'deleted'
+    });
+    expect(calls[0]?.method).toBe('DELETE');
+    expect(calls[0]?.headers['If-Match']).toBe('"v3"');
+  });
+
+  it('delete 412 returns precondition_failed and never retries without If-Match', async () => {
+    const { client: c, calls } = client([{ status: 412 }, { status: 204 }]);
+    await expect(c.deleteTakenOverEvent(CAL, EVENT, '"v3"')).resolves.toEqual({
+      kind: 'precondition_failed'
+    });
+    expect(calls).toHaveLength(1);
+  });
+
+  it('delete maps 404/410 to gone and 403 to forbidden', async () => {
+    for (const status of [404, 410]) {
+      await expect(
+        client([{ status }]).client.deleteTakenOverEvent(CAL, EVENT, '"v3"')
+      ).resolves.toEqual({ kind: 'gone' });
+    }
+    await expect(
+      client([{ status: 403 }]).client.deleteTakenOverEvent(CAL, EVENT, '"v3"')
+    ).resolves.toEqual({ kind: 'forbidden' });
+  });
+
+  it('getEvent flags recurring and all-day and reads private markers', async () => {
+    const plain = client([
+      {
+        status: 200,
+        body: JSON.stringify({
+          etag: '"e1"',
+          start: { dateTime: '2030-01-02T04:00:00Z' },
+          extendedProperties: { private: { mark: 'x', n: 5 } }
+        })
+      }
+    ]);
+    await expect(plain.client.getEvent(CAL, EVENT)).resolves.toEqual({
+      kind: 'found',
+      etag: '"e1"',
+      recurring: false,
+      allDay: false,
+      privateMarkers: { mark: 'x' }
+    });
+    expect(plain.calls[0]?.method).toBe('GET');
+    expect(plain.calls[0]?.headers['If-Match']).toBeUndefined();
+
+    const recurrence = client([
+      {
+        status: 200,
+        body: JSON.stringify({ etag: '"e2"', recurrence: ['RRULE:FREQ=DAILY'] })
+      }
+    ]);
+    await expect(recurrence.client.getEvent(CAL, EVENT)).resolves.toMatchObject(
+      { recurring: true }
+    );
+    const instance = client([
+      {
+        status: 200,
+        body: JSON.stringify({ etag: '"e3"', recurringEventId: 'base' })
+      }
+    ]);
+    await expect(instance.client.getEvent(CAL, EVENT)).resolves.toMatchObject({
+      recurring: true
+    });
+    const allDay = client([
+      {
+        status: 200,
+        body: JSON.stringify({ etag: '"e4"', start: { date: '2030-01-02' } })
+      }
+    ]);
+    await expect(allDay.client.getEvent(CAL, EVENT)).resolves.toMatchObject({
+      allDay: true,
+      recurring: false
+    });
+  });
+
+  it('getEvent returns not_found on 404/410', async () => {
+    for (const status of [404, 410]) {
+      await expect(
+        client([{ status }]).client.getEvent(CAL, EVENT)
+      ).resolves.toEqual({ kind: 'not_found' });
+    }
+  });
+});
+
+describe('GoogleCalendarClient takeover safety', () => {
+  it('patch refuses a non-allowlisted body and sends nothing', async () => {
+    for (const body of [
+      { attendees: [{ email: 'x@example.com' }] },
+      { diagnosis: 'synthetic' }
+    ]) {
+      const { client: c, calls } = client([{ status: 200 }]);
+      await expect(
+        c.patchTakenOverEvent(CAL, EVENT, body, '"v1"')
+      ).rejects.toMatchObject({ retryable: false });
+      expect(calls).toHaveLength(0);
+    }
+  });
+
+  it('getEvent treats a cancelled event as not_found', async () => {
+    const { client: c } = client([
+      {
+        status: 200,
+        body: JSON.stringify({ etag: '"e1"', status: 'cancelled' })
+      }
+    ]);
+    await expect(c.getEvent(CAL, EVENT)).resolves.toEqual({
+      kind: 'not_found'
+    });
+  });
+
+  it('refuses another calendar or an empty event id, no request', async () => {
+    const { client: c, calls } = client([{ status: 200 }]);
+    await expect(c.getEvent('other@example.com', EVENT)).rejects.toMatchObject({
+      retryable: false
+    });
+    await expect(
+      c.patchTakenOverEvent('other@example.com', EVENT, {}, '"v1"')
+    ).rejects.toMatchObject({ retryable: false });
+    await expect(
+      c.deleteTakenOverEvent('other@example.com', EVENT, '"v1"')
+    ).rejects.toMatchObject({ retryable: false });
+    await expect(c.getEvent(CAL, '  ')).rejects.toMatchObject({
+      retryable: false
+    });
+    await expect(c.deleteTakenOverEvent(CAL, '', '"v1"')).rejects.toMatchObject(
+      { retryable: false }
+    );
+    expect(calls).toHaveLength(0);
+  });
+
+  it('delete 5xx and transport failure are not retryable', async () => {
+    await expect(
+      client([{ status: 503 }]).client.deleteTakenOverEvent(CAL, EVENT, '"v1"')
+    ).rejects.toMatchObject({ retryable: false });
+    const failing = new GoogleCalendarClient({
+      calendarId: CAL,
+      getAccessToken: () => Promise.resolve('token_synthetic'),
+      fetchImpl: () => Promise.reject(new Error('socket'))
+    });
+    await expect(
+      failing.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
+    ).rejects.toMatchObject({ retryable: false });
+    await expect(failing.getEvent(CAL, EVENT)).rejects.toMatchObject({
+      retryable: true
+    });
+  });
+});
+
+describe('InMemoryCalendar takeover primitives', () => {
+  it('rejects a stale etag with precondition_failed and accepts the fresh one', async () => {
+    const cal = new InMemoryCalendar();
+    const first = cal.seedTakeoverEvent(CAL, EVENT);
+    cal.touchTakeoverEvent(CAL, EVENT);
+    await expect(
+      cal.patchTakenOverEvent(CAL, EVENT, {}, first)
+    ).resolves.toEqual({ kind: 'precondition_failed' });
+    await expect(cal.deleteTakenOverEvent(CAL, EVENT, first)).resolves.toEqual({
+      kind: 'precondition_failed'
+    });
+    const found = await cal.getEvent(CAL, EVENT);
+    if (found.kind !== 'found') throw new Error('expected found');
+    const patched = await cal.patchTakenOverEvent(
+      CAL,
+      EVENT,
+      { extendedProperties: { private: { mark: 'ours' } } },
+      found.etag
+    );
+    expect(patched.kind).toBe('patched');
+    await expect(cal.getEvent(CAL, EVENT)).resolves.toMatchObject({
+      privateMarkers: { mark: 'ours' }
+    });
+    const again = await cal.getEvent(CAL, EVENT);
+    if (again.kind !== 'found') throw new Error('expected found');
+    await expect(
+      cal.deleteTakenOverEvent(CAL, EVENT, again.etag)
+    ).resolves.toEqual({ kind: 'deleted' });
+    await expect(
+      cal.deleteTakenOverEvent(CAL, EVENT, again.etag)
+    ).resolves.toEqual({ kind: 'gone' });
+  });
+
+  it('reports forbidden and recurring/all-day flags', async () => {
+    const cal = new InMemoryCalendar();
+    cal.seedTakeoverEvent(CAL, EVENT, { recurring: true, allDay: true });
+    await expect(cal.getEvent(CAL, EVENT)).resolves.toMatchObject({
+      recurring: true,
+      allDay: true
+    });
+    cal.forbidTakeoverWrites(CAL, EVENT);
+    await expect(
+      cal.patchTakenOverEvent(CAL, EVENT, {}, '"1"')
+    ).resolves.toEqual({ kind: 'forbidden' });
+    await expect(cal.getEvent(CAL, 'missing')).resolves.toEqual({
+      kind: 'not_found'
+    });
+  });
+});

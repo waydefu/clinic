@@ -352,6 +352,21 @@ describe('CAL-PILOT overlapping creation race', () => {
           patientCode: 'A18'
         })
       )
-    ).rejects.toThrow(ConflictError);
+    ).rejects.toMatchObject({ reason: 'SLOT_TAKEN' });
+  });
+
+  it('names a synthetic patient who already holds another appointment', async () => {
+    await repository.createSyntheticAppointment(
+      createCommand({ idempotencyKey: 'guard_first', patientCode: 'A17' })
+    );
+    await expect(
+      repository.createSyntheticAppointment(
+        createCommand({
+          idempotencyKey: 'guard_second',
+          patientCode: 'A17',
+          startsAt: '2026-09-10T07:00:00.000Z'
+        })
+      )
+    ).rejects.toMatchObject({ reason: 'SYNTHETIC_PATIENT_ALREADY_BOOKED' });
   });
 });

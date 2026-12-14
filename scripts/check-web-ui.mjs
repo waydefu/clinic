@@ -576,10 +576,21 @@ for (const match of files.patientClient.matchAll(/data:\s*'(data-[a-z-]+)'/g)) {
 
 // The patient page must keep telling visitors where their data goes, and the
 // list must never render an unmasked national ID.
-requireText(
+// P9（2026-12-08 法律研究）：存放位置依模式不同，靜態 HTML 不能先宣稱「只存本機」；
+// 兩種模式的告知句改由 patient-app.js 設定，這裡要求兩句都還在。
+for (const text of [
+  '只會保存在我這台裝置的瀏覽器',
+  '填寫的資料會送到診所的測試伺服器'
+])
+  requireText(
+    files.patientClient,
+    text,
+    'Patient form no longer states where the data is stored.'
+  );
+refuseText(
   files.patientHtml,
   '只會保存在我這台裝置的瀏覽器',
-  'Patient form no longer states where the data is stored.'
+  'Patient page statically claims local-only storage before the mode is known.'
 );
 requireText(
   files.patientHtml,
@@ -588,8 +599,13 @@ requireText(
 );
 requireText(
   files.patientHtml,
-  '勿填真實患者或健康資料；測試資料只存本機瀏覽器。',
+  '勿填真實患者或健康資料',
   'Patient preview no longer warns against real patient or health data.'
+);
+requireText(
+  files.patientClient,
+  '勿填真實患者或健康資料；測試資料只存本機瀏覽器。',
+  'Patient preview no longer states local-only storage in local mode.'
 );
 // 2026-10-19（業主「官網與預約頁風格要相同」，決策登錄同日條）：預約頁頁首改為官網
 // 風格，標誌連到官網，並多一條「回官網」文字連結（2026-11-28 起連既有官網

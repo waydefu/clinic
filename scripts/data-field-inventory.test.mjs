@@ -64,11 +64,33 @@ function flatRegistryValues(source, name) {
   return values;
 }
 
-// shortcut: section 3 uses unfenced table rows; strip fences if code samples are added.
+// A fenced code sample (``` or ~~~, CommonMark rules: up to three spaces of
+// indent, closed by the same character at least as long, or by the end of the
+// section) can show a table row without documenting a collection.
+function withoutFencedCode(markdown) {
+  const kept = [];
+  let fence;
+  for (const line of markdown.split('\n')) {
+    const marker = line.match(/^ {0,3}(`{3,}|~{3,})(.*)$/);
+    if (fence === undefined) {
+      if (marker && !(marker[1][0] === '`' && marker[2].includes('`')))
+        fence = marker[1];
+      else kept.push(line);
+    } else if (
+      marker &&
+      marker[1][0] === fence[0] &&
+      marker[1].length >= fence.length &&
+      marker[2].trim() === ''
+    )
+      fence = undefined;
+  }
+  return kept.join('\n');
+}
+
 function collectionTableValues(section) {
-  return [...section.matchAll(/^\|[ \t]*`([^`]+)`[ \t]*\|/gm)].map(
-    ([, name]) => name
-  );
+  return [
+    ...withoutFencedCode(section).matchAll(/^\|[ \t]*`([^`]+)`[ \t]*\|/gm)
+  ].map(([, name]) => name);
 }
 
 function missingCollections(required, section) {
@@ -114,6 +136,28 @@ describe('data-field inventory collection baseline', () => {
       expect(missingCollections([collection], section)).toEqual([collection]);
     }
   );
+
+  it.each([
+    ['```', '```'],
+    ['~~~~ md', '~~~~'],
+    ['  ```markdown', '````']
+  ])('does not count a row inside a %s fence', (open, close) => {
+    const row = '| `sample_collection` | example |';
+    const section = `| \`appointments\` | registry |\n${open}\n${row}\n${close}\n| \`patients\` | registry |\n`;
+    expect(collectionTableValues(section)).toEqual([
+      'appointments',
+      'patients'
+    ]);
+    expect(missingCollections(['sample_collection'], section)).toEqual([
+      'sample_collection'
+    ]);
+  });
+
+  it('keeps rows after a fence closed only by a matching marker', () => {
+    const section =
+      '~~~\n| `in_tilde` | x |\n```\n| `still_in_tilde` | x |\n~~~\n| `after` | x |\n';
+    expect(collectionTableValues(section)).toEqual(['after']);
+  });
 
   it.each(["'", '"'])(
     'reads a standalone collection with %s quotes',

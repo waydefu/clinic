@@ -14,6 +14,7 @@ import {
   renderCaseAssignments,
   renderDelegations,
   renderFollowUps,
+  nextUpAppointment,
   renderNextUp,
   renderOutbox,
   renderReleases,
@@ -40,7 +41,10 @@ import {
 } from './modules/constants.js';
 import { hasPermission } from './modules/permissions.js';
 import { disableWorkbenchCapability } from './modules/workbench-scope-policy.js';
-import { overdueAppointments } from './modules/case-management.js';
+import {
+  overdueAppointments,
+  patientCancelledAppointments
+} from './modules/case-management.js';
 import { renderTagOptions } from './modules/tag-picker.js';
 import { taipeiTodayDate } from './modules/taipei-time.js';
 import {
@@ -188,7 +192,21 @@ async function activateBusinessView() {
     availability.textContent = '商務與驗收需連線診所測試伺服器才能使用。';
 }
 
+// 訊息列是常駐的：只有下一次 message() 才會換掉它。切換工作區或按「重新整理資料」
+// 之後，上一個動作的結果（例如「預約已建立」）不再相關，這裡清掉；錯誤要留著。
+// statusHash 記訊息是在哪個工作區出現的：登入成功是先設 hash 再顯示訊息，
+// hashchange 較晚才觸發，不比對會把剛顯示的「已登入為…」清掉。宣告放在監聽之前，
+// 避免開機的頂層 await 期間觸發 hashchange 時落入暫時性死區。
+let inlineStatus;
+let statusHash;
+function clearStatus() {
+  if (elements.status.dataset.state === 'error') return;
+  message('');
+  elements.status.replaceChildren(); // 讓 :empty 成立
+}
+
 window.addEventListener('hashchange', () => {
+  if (statusHash !== window.location.hash) clearStatus();
   if (window.location.hash === '#business-section') {
     void activateBusinessView();
     return;
@@ -224,6 +242,7 @@ let logoutRecovery;
 // 合成登入閘門：未登入時只顯示登入頁，登入後才顯示工作臺。這是 UX 原型、
 // 不是安全邊界——權限仍由帳號角色決定，`state` 也已在瀏覽器內，登出不等於
 // 伺服器端撤銷（AUTH-001／D-006）。
+let skipPending = false;
 function renderGate() {
   const credentialHint = document.querySelector('.login-hint');
   if (credentialHint !== null)
@@ -233,6 +252,10 @@ function renderGate() {
   const serverLogin = isOnline && isInternalTestBookingEnabled();
   elements['login-view'].hidden = authenticated || serverLogin;
   appShell.hidden = !authenticated;
+  if (skipPending && authenticated) {
+    skipPending = false;
+    elements['main-content'].focus({ preventScroll: true });
+  }
   // 線上登出沒完成時，分頁留著登出鎖，開機也不會掛上 Google 登入。這裡給一個
   // 重試入口，不讓畫面停在空白（web-workbench-3-8）。
   const locked =
@@ -458,8 +481,8 @@ new ResizeObserver(() =>
   )
 ).observe(elements.status);
 
-let inlineStatus;
 function message(text, tone = 'info', anchorId, retry) {
+  statusHash = window.location.hash;
   setText(elements.status, text);
   elements.status.dataset.state = tone;
   const target = anchorId === undefined ? undefined : elements[anchorId];
@@ -1017,7 +1040,17 @@ function renderSummary() {
   elements['available-count'].textContent = String(counts.available);
   elements['confirmed-count'].textContent = String(counts.pending);
   elements['completed-count'].textContent = String(counts.completed);
-  elements['task-list'].innerHTML = assertRenderable(renderTasks(state));
+  // 鈴鐺每分鐘用現在時間重算；這兩張卡跟著即時算，不用上次讀 /state 時存的值。
+  elements['task-list'].innerHTML = assertRenderable(
+    renderTasks({
+      ...state,
+      tasks: {
+        ...state.tasks,
+        overdueArrivals: overdueAppointments(state),
+        patientCancellations: patientCancelledAppointments(state)
+      }
+    })
+  );
   elements['next-up'].innerHTML = assertRenderable(renderNextUp(state));
   // 待辦件數是「有幾種待辦還沒清掉」，不是總筆數——首頁要回答的是「還有幾件事
   // 要處理」。零筆的待辦本來就不會出現，所以直接數卡片。
@@ -1201,31 +1234,52 @@ function maybeShowDailyNotice() {
 //
 // D-f（業主 2026-07-27）：過時未到**併入現有鈴鐺**，不新增第二個彈窗——櫃台已經
 // 有一個要看的地方，再加一個只會讓兩個都被忽略。
-const OVERDUE_REASON = '已過時未處理';
+// C-07：患者自行取消。時段已空出來，只是讓櫃台知道，到期自動消失（見 case-management）。
+// 順序即排序：過時的排前面（現場正在發生的事），患者自行取消只是知會，排最後。
+// key 是首頁待辦卡的 data-task-key；status 是點進清單時套用的篩選。
+const BELL_KINDS = [
+  {
+    key: 'overdueArrivals',
+    reason: '已過時未處理',
+    summary: '已過時未處理',
+    status: 'active'
+  },
+  {
+    key: 'cancellationRequests',
+    reason: '取消待確認',
+    summary: '取消要求待聯絡確認',
+    status: 'cancellation_requested'
+  },
+  {
+    key: 'patientCancellations',
+    reason: '患者已自行取消',
+    summary: '患者已自行取消',
+    status: 'cancelled'
+  }
+];
 
 function bellItems() {
   const overdue = new Set(overdueAppointments(state));
-  return (
-    state.appointments
-      .filter(
-        (item) =>
-          item.status === 'cancellation_requested' || overdue.has(item.id)
-      )
-      .map((item) => ({
-        appointment: item,
-        reason: overdue.has(item.id) ? OVERDUE_REASON : '取消待確認'
-      }))
-      // 過時的排前面：那是現場正在發生的事。
-      .sort((left, right) =>
-        left.reason === right.reason
-          ? String(left.appointment.startsAt).localeCompare(
-              String(right.appointment.startsAt)
-            )
-          : left.reason === OVERDUE_REASON
-            ? -1
-            : 1
-      )
-  );
+  const patientCancelled = new Set(patientCancelledAppointments(state));
+  return state.appointments
+    .map((appointment) => ({
+      appointment,
+      rank: overdue.has(appointment.id)
+        ? 0
+        : appointment.status === 'cancellation_requested'
+          ? 1
+          : patientCancelled.has(appointment.id)
+            ? 2
+            : -1
+    }))
+    .filter((entry) => entry.rank >= 0)
+    .sort(
+      (left, right) =>
+        left.rank - right.rank ||
+        String(left.appointment.startsAt).localeCompare(
+          String(right.appointment.startsAt)
+        )
+    );
 }
 
 function setNotificationOpen(open, { returnFocus = false } = {}) {
@@ -1242,22 +1296,19 @@ function syncBell() {
     'aria-label',
     pending.length === 0 ? '通知，沒有未讀' : `通知，${pending.length} 筆未讀`
   );
-  const overdueCount = pending.filter(
-    (entry) => entry.reason === OVERDUE_REASON
-  ).length;
-  const cancelCount = pending.length - overdueCount;
   elements['notification-summary'].textContent =
     pending.length === 0
       ? '目前沒有待處理的通知。'
-      : `${[
-          overdueCount > 0 ? `${overdueCount} 筆已過時未處理` : '',
-          cancelCount > 0 ? `${cancelCount} 筆取消要求待聯絡確認` : ''
-        ]
+      : `${BELL_KINDS.map(({ summary }, rank) => {
+          const count = pending.filter((entry) => entry.rank === rank).length;
+          return count > 0 ? `${count} 筆${summary}` : '';
+        })
           .filter((part) => part !== '')
           .join('；')}。`;
   elements['notification-list'].innerHTML = assertRenderable(
     pending
-      .map(({ appointment: item, reason }) => {
+      .map(({ appointment: item, rank }) => {
+        const reason = BELL_KINDS[rank].reason;
         const person = state.patients.find((p) => p.id === item.patientId);
         // 原因要寫出來。清單裡現在有兩種通知，而「排在前面」不是任何人讀得到的線索。
         return `<li class="bell-row"><strong>${escapeHtml(person?.name ?? '（未留姓名）')}</strong><span class="bell-reason">${escapeHtml(reason)}</span><a href="tel:${escapeHtml(person?.phone ?? '')}">${escapeHtml(person?.phone ?? '')}</a><span class="code">${escapeHtml(formatFullDate(item.startsAt))} ${escapeHtml(formatTime(item.startsAt))}</span></li>`;
@@ -1300,6 +1351,8 @@ if (isInternalTestBookingEnabled()) {
   });
 }
 
+elements['sync-refresh'].addEventListener('click', clearStatus);
+
 elements['nav-bell'].addEventListener('click', () => {
   const opening = elements['notification-popover'].hidden;
   setNotificationOpen(opening);
@@ -1308,19 +1361,45 @@ elements['nav-bell'].addEventListener('click', () => {
 elements['notification-close'].addEventListener('click', () =>
   setNotificationOpen(false, { returnFocus: true })
 );
-elements['notification-goto'].addEventListener('click', () => {
-  // 鈴鐺自 2026-07-27 起有兩種通知。只篩「取消待確認」會把剛剛在鈴鐺裡看到的
-  // 過時未處理那幾筆藏起來——按下「前往處理」卻找不到那一筆，是最糟的結果。
-  const hasOverdue = overdueAppointments(state).length > 0;
-  filters = {
-    status: hasOverdue ? 'all' : 'cancellation_requested',
-    kind: 'all',
-    query: ''
-  };
-  setNotificationOpen(false);
+// 「前往處理」與首頁待辦卡共用：把清單篩選設成剛剛看到的那一類，找不到那一筆是最糟的結果。
+function showAppointmentsWithStatus(status, id) {
+  filters = { status, kind: 'all', query: '' };
   renderFilters();
   resetAppointmentPage();
-  renderAppointmentList();
+  // 清單由舊到新分頁；直接跳到目標那一筆所在頁，不停在第 1 頁。
+  if (id === undefined || revealAppointmentCard(id) === null)
+    renderAppointmentList();
+}
+
+// 「前往處理」與首頁待辦卡共用：篩選預設「當日」，昨天以前逾時的與患者自行取消的
+// 預約不會出現，所以先把篩選設成剛剛看到的那一類，並跳到那一筆所在頁。
+elements['notification-goto'].addEventListener('click', () => {
+  // 只有一種通知時縮到那一種，混合時看全部，不把其他幾筆藏起來。
+  const items = bellItems();
+  const ranks = new Set(items.map((entry) => entry.rank));
+  showAppointmentsWithStatus(
+    ranks.size === 1 ? BELL_KINDS[[...ranks][0]].status : 'all',
+    items[0]?.appointment.id
+  );
+  setNotificationOpen(false);
+});
+
+elements['task-list'].addEventListener('click', (event) => {
+  const key = event.target.closest?.('[data-task-key]')?.dataset.taskKey;
+  const rank = BELL_KINDS.findIndex((kind) => kind.key === key);
+  if (rank >= 0)
+    showAppointmentsWithStatus(
+      BELL_KINDS[rank].status,
+      bellItems().find((entry) => entry.rank === rank)?.appointment.id
+    );
+});
+document
+  .querySelector('[data-status-shortcut]')
+  .addEventListener('click', () => showAppointmentsWithStatus('today'));
+// 下一位可能不在今天，清單要看得到他；點過別的待辦卡後篩選不會自己還原。
+elements['next-up'].addEventListener('click', (event) => {
+  if (event.target.closest?.('.summary-action'))
+    showAppointmentsWithStatus('active', nextUpAppointment(state)?.id);
 });
 
 function isEditableShortcutTarget(target) {
@@ -1839,11 +1918,12 @@ elements['booking-form'].addEventListener('submit', async (event) => {
         (
           await import('./modules/internal-test-booking-transport.js')
         ).consumeNoteSaveFailure();
+      // 備註沒存到是要櫃台補做的事，用 error 狀態才不會被切換工作區清掉。
       message(
         noteLost
           ? `${successMessage}備註未儲存，請在預約卡片上按「修改備註」補上。`
           : successMessage,
-        'success'
+        noteLost ? 'error' : 'success'
       );
       // 表單已收起，焦點不能掉到 body：帶到結果訊息（workbench-A1）。
       elements.status.tabIndex = -1;
@@ -2897,8 +2977,10 @@ elements['outbox-jobs'].addEventListener('click', async (event) => {
 
 document.querySelector('.skip-link').addEventListener('click', (event) => {
   event.preventDefault();
-  window.location.hash = 'main-content';
-  elements['main-content'].focus({ preventScroll: true });
+  // 不改網址 hash：#main-content 不是工作區，hashchange 會把畫面退回營運首頁。
+  // 開機未完成、shell 還藏著時焦點落不下去，記下來，renderGate 顯示 shell 後再移。
+  skipPending = appShell.hidden;
+  if (!skipPending) elements['main-content'].focus({ preventScroll: true });
 });
 
 if (isInternalTestBookingEnabled()) {
