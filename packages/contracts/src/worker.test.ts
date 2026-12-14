@@ -29,8 +29,11 @@ const cases = [
       service: 'calendar-pilot-worker',
       status: 'degraded',
       health: 'degraded',
-      snapshot: { pending: 0, processing: 0, failed: 1 },
-      alerts: [{ code: 'failed_jobs_present', severity: 'immediate' }],
+      snapshot: { pending: 0, processing: 0, failed: 1, deadLetter: 2 },
+      alerts: [
+        { code: 'failed_jobs_present', severity: 'immediate' },
+        { code: 'dead_letter_jobs_present', severity: 'immediate' }
+      ],
       inboundEnabled: true,
       outboundEnabled: null
     }

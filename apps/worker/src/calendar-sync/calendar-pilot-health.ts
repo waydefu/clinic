@@ -42,7 +42,7 @@ export interface CalendarPilotJobSnapshot {
   readonly processing: number;
   readonly failed: number;
   /** H1-2: jobs that stopped retrying and wait for a person to requeue them. */
-  readonly deadLetter?: number;
+  readonly deadLetter: number;
 }
 
 export interface CalendarPilotHealthInspection {

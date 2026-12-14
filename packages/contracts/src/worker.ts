@@ -18,7 +18,12 @@ export const CalendarPilotWorkerHealthResponseSchema = z
     status: z.enum(['ok', 'degraded']),
     health: z.enum(['ok', 'expired', 'degraded', 'disabled', 'missing']),
     snapshot: z
-      .object({ pending: Count, processing: Count, failed: Count })
+      .object({
+        pending: Count,
+        processing: Count,
+        failed: Count,
+        deadLetter: Count
+      })
       .strict(),
     alerts: z.array(
       z
@@ -29,6 +34,7 @@ export const CalendarPilotWorkerHealthResponseSchema = z
             'inbound_outbound_disabled',
             'sync_degraded',
             'failed_jobs_present',
+            'dead_letter_jobs_present',
             'worker_lease_stuck',
             'sync_stale'
           ]),
