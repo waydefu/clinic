@@ -5,11 +5,16 @@ import { describe, expect, it } from 'vitest';
 import { explainScheduleOrphans } from '../../schedule/schedule-orphan-error.js';
 import { InMemoryDeniedAccessAuditSink } from '../authorization/denied-access-audit.port.js';
 import {
+  ConflictError,
   DomainReasonError,
   mapErrorToApiResponse,
   withSlotReason
 } from './api-error.js';
 import { ApiExceptionFilter } from './api-exception.filter.js';
+
+type ConflictReason = NonNullable<
+  ConstructorParameters<typeof ConflictError>[1]
+>;
 
 const CORRELATION = 'corr_req_0001';
 
@@ -344,5 +349,37 @@ describe('schedule publication blocked by existing appointments', () => {
   it('leaves every other error untouched', () => {
     const other = new DomainError('SCHEDULE_VERSION_CONFLICT', 'x');
     expect(explainScheduleOrphans(other, request, [], [])).toBe(other);
+  });
+});
+
+describe('retention and synthetic-calendar refusal reasons', () => {
+  const ROWS: Array<[ConflictReason, string]> = [
+    [
+      'PATIENT_LEGAL_HOLD',
+      '這位患者設有法律保全，不能永久刪除。需要刪除時，請先由診所負責人確認並解除法律保全。'
+    ],
+    [
+      'PATIENT_NOT_ARCHIVED',
+      '這位患者還沒有封存，不能復原或永久刪除。要永久刪除請先封存。'
+    ],
+    [
+      'PATIENT_RETENTION_PERIOD_ACTIVE',
+      '封存後的保留期還沒過，現在不能永久刪除。期滿後這位患者會出現在「待永久刪除清單」。'
+    ],
+    ['PATIENT_ALREADY_ARCHIVED', '這位患者已經封存了，不需要再封存一次。'],
+    [
+      'SYNTHETIC_PATIENT_ALREADY_BOOKED',
+      '這位測試患者已經有一筆有效預約，同時只能有一筆。請先取消那一筆，或改選其他測試患者。'
+    ]
+  ];
+  it.each(ROWS)('%s is explained to staff only', (reason, message) => {
+    const error = new ConflictError(undefined, reason);
+    const staff = map(error, true);
+    expect(staff.status).toBe(409);
+    expect(staff.body.error).toMatchObject({ reason, message });
+    expect(ApiErrorResponseSchema.safeParse(staff.body).success).toBe(true);
+    const other = map(error, false);
+    expect(other.body.error.reason).toBeUndefined();
+    expect(other.body.error.message).toBe(GENERIC['CONFLICT']);
   });
 });

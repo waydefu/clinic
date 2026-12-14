@@ -167,7 +167,16 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   FOLLOW_UP_NOT_ENTITLED: '這位患者目前沒有回診資格（醫師尚未登錄需要回診）。',
   SCHEDULE_ORPHANS_APPOINTMENTS: '有預約落在要關閉的時段，請先改期或取消。',
   NO_SHOW_CORRECTION_NOT_SAME_DAY: '只能更正今天（台北時間）的爽約。',
-  SLOT_NOT_ON_GRID: '原時段已不在可約時段內，無法恢復這筆預約。'
+  SLOT_NOT_ON_GRID: '原時段已不在可約時段內，無法恢復這筆預約。',
+  PATIENT_LEGAL_HOLD:
+    '這位患者設有法律保全，不能永久刪除。需要刪除時，請先由診所負責人確認並解除法律保全。',
+  PATIENT_NOT_ARCHIVED:
+    '這位患者還沒有封存，不能復原或永久刪除。要永久刪除請先封存。',
+  PATIENT_RETENTION_PERIOD_ACTIVE:
+    '封存後的保留期還沒過，現在不能永久刪除。期滿後這位患者會出現在「待永久刪除清單」。',
+  PATIENT_ALREADY_ARCHIVED: '這位患者已經封存了，不需要再封存一次。',
+  SYNTHETIC_PATIENT_ALREADY_BOOKED:
+    '這位測試患者已經有一筆有效預約，同時只能有一筆。請先取消那一筆，或改選其他測試患者。'
 };
 
 /**
@@ -181,7 +190,12 @@ const STAFF_ONLY_REASONS: ReadonlySet<ApiErrorReason> = new Set([
   'PATIENT_IDENTITY_AMBIGUOUS',
   'FOLLOW_UP_ALREADY_SCHEDULED',
   'FOLLOW_UP_NOT_ENTITLED',
-  'FOLLOW_UP_NEEDS_PATIENT_LIST'
+  'FOLLOW_UP_NEEDS_PATIENT_LIST',
+  'PATIENT_LEGAL_HOLD',
+  'PATIENT_NOT_ARCHIVED',
+  'PATIENT_RETENTION_PERIOD_ACTIVE',
+  'PATIENT_ALREADY_ARCHIVED',
+  'SYNTHETIC_PATIENT_ALREADY_BOOKED'
 ]);
 
 const DEFAULT_REASON_BY_DOMAIN_CODE: Partial<

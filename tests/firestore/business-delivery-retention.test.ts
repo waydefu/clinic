@@ -650,7 +650,7 @@ describe('permanent deletion', () => {
       repository.permanentlyDelete(
         deleteCommand({ now: '2030-10-30T23:59:59.999Z' })
       )
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({ reason: 'PATIENT_RETENTION_PERIOD_ACTIVE' });
 
     const holdCommand: SetPatientLegalHoldCommand = {
       ...baseCommand(),
@@ -663,7 +663,7 @@ describe('permanent deletion', () => {
       repository.permanentlyDelete(
         deleteCommand({ idempotencyKey: 'delete-held-key-00001' })
       )
-    ).rejects.toBeInstanceOf(ConflictError);
+    ).rejects.toMatchObject({ reason: 'PATIENT_LEGAL_HOLD' });
   });
 
   it('removes listed data, preserves the audit event and returns layer counts', async () => {
