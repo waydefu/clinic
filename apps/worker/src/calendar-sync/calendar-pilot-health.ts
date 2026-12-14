@@ -22,6 +22,7 @@ export type CalendarPilotHealthAlertCode =
   | 'inbound_outbound_disabled'
   | 'sync_degraded'
   | 'failed_jobs_present'
+  | 'dead_letter_jobs_present'
   | 'worker_lease_stuck'
   | 'sync_stale';
 
@@ -40,6 +41,8 @@ export interface CalendarPilotJobSnapshot {
   readonly pending: number;
   readonly processing: number;
   readonly failed: number;
+  /** H1-2: jobs that stopped retrying and wait for a person to requeue them. */
+  readonly deadLetter?: number;
 }
 
 export interface CalendarPilotHealthInspection {
@@ -79,6 +82,7 @@ export interface CalendarPilotHealthInput {
   readonly inboundEnabled: unknown;
   readonly outboundEnabled: unknown;
   readonly failedJobs: number;
+  readonly deadLetterJobs?: number;
   readonly workerLeaseOwner?: unknown;
   readonly workerLeaseExpiresAt?: unknown;
   readonly lastSuccessfulSyncAt?: unknown;
@@ -130,6 +134,8 @@ export function evaluateCalendarPilotHealth(input: CalendarPilotHealthInput): {
     alerts.push(immediate('inbound_outbound_disabled'));
   if (input.health === 'degraded') alerts.push(immediate('sync_degraded'));
   if (input.failedJobs > 0) alerts.push(immediate('failed_jobs_present'));
+  if ((input.deadLetterJobs ?? 0) > 0)
+    alerts.push(immediate('dead_letter_jobs_present'));
   // A run releases before its lease expires; an owner past it is stuck.
   const leaseExpiresAt = time(input.workerLeaseExpiresAt);
   if (
@@ -171,16 +177,19 @@ export async function inspectCalendarPilotHealth(
 ): Promise<CalendarPilotHealthInspection> {
   assertUtcTimestamp(nowUtc, 'nowUtc');
   const outbox = db.collection('calendar_pilot_outbox');
-  const [configuration, pending, processing, failed] = await Promise.all([
-    db.collection('calendar_pilot_configuration').doc('active').get(),
-    outbox.where('status', '==', 'pending').count().get(),
-    outbox.where('status', '==', 'processing').count().get(),
-    outbox.where('status', '==', 'failed').count().get()
-  ]);
+  const [configuration, pending, processing, failed, deadLetter] =
+    await Promise.all([
+      db.collection('calendar_pilot_configuration').doc('active').get(),
+      outbox.where('status', '==', 'pending').count().get(),
+      outbox.where('status', '==', 'processing').count().get(),
+      outbox.where('status', '==', 'failed').count().get(),
+      outbox.where('status', '==', 'dead_letter').count().get()
+    ]);
   const pendingCount = pending.data().count;
   const processingCount = processing.data().count;
   const failedCount = failed.data().count;
-  const counts = [pendingCount, processingCount, failedCount];
+  const deadLetterCount = deadLetter.data().count;
+  const counts = [pendingCount, processingCount, failedCount, deadLetterCount];
   if (counts.some((count) => !Number.isSafeInteger(count) || count < 0))
     throw new Error('Unreadable CAL-PILOT job counts.');
   const data = configuration.exists
@@ -199,6 +208,7 @@ export async function inspectCalendarPilotHealth(
     inboundEnabled,
     outboundEnabled,
     failedJobs: failedCount,
+    deadLetterJobs: deadLetterCount,
     workerLeaseOwner: recordField(data, 'workerLeaseOwner'),
     workerLeaseExpiresAt: recordField(data, 'workerLeaseExpiresAt'),
     lastSuccessfulSyncAt: recordField(data, 'lastSuccessfulSyncAt'),
@@ -214,7 +224,8 @@ export async function inspectCalendarPilotHealth(
     snapshot: {
       pending: pendingCount,
       processing: processingCount,
-      failed: failedCount
+      failed: failedCount,
+      deadLetter: deadLetterCount
     }
   };
 }

@@ -281,6 +281,36 @@ describe('CAL-PILOT Hosting-forwarded session cookie contract', () => {
     expectLockedSessionCookieScope(cookie.attributes);
   });
 
+  it('rejects a session create output that violates the response contract', async () => {
+    const reply = { header: () => undefined };
+    const sessions = {
+      create: () =>
+        Promise.resolve({
+          cookieName: CALENDAR_PILOT_COOKIE,
+          cookieValue: 'opaque-session',
+          cookieMaxAgeSeconds: 28_800,
+          csrfToken: 'csrf-token',
+          authentication: { actorId: 'user_001', actorRole: 'unknown_role' }
+        })
+    };
+    await expect(
+      new CalendarPilotSessionController(
+        sessions as unknown as CalendarPilotSessionService,
+        {
+          authenticateAttempt: (
+            _input: unknown,
+            verify: () => Promise<unknown>
+          ) => verify(),
+          assertUnauthenticatedIp: async () => {},
+          assertIdentifiedWrite: async () => {}
+        } as never
+      ).create({ idToken: 'x'.repeat(100) }, reply, {
+        headers: {},
+        ip: '127.0.0.1'
+      })
+    ).rejects.toThrow('Invalid application response.');
+  });
+
   it('accepts only the __session cookie on authenticated requests', () => {
     expect(readCalendarPilotSessionCookie('__session=live-session')).toBe(
       'live-session'

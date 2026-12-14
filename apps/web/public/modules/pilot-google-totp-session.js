@@ -97,9 +97,17 @@ export function registerCalendarPilotReauthenticationBridge({
         }
         dispatchResult({ requestId, idToken });
       },
-      () => {
-        if (activeRequests.delete(requestId))
-          dispatchResult({ requestId, error: '重新登入未完成' });
+      (failure) => {
+        if (!activeRequests.delete(requestId)) return;
+        // 只放行明確標成給使用者看的中文；其他原文一律換成固定文字。
+        const userMessage = failure?.userMessage;
+        dispatchResult({
+          requestId,
+          error:
+            typeof userMessage === 'string' && userMessage !== ''
+              ? userMessage
+              : '重新登入未完成'
+        });
       }
     );
   };

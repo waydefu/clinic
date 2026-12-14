@@ -388,6 +388,42 @@ describe('registerCalendarPilotReauthenticationBridge', () => {
     unregister();
   });
 
+  it('passes through only an error that carries a userMessage (F-W12-33)', async () => {
+    const target = new EventTarget();
+    const results: unknown[] = [];
+    target.addEventListener('beauessence:reauth-result', (event) => {
+      results.push((event as CustomEvent).detail);
+    });
+    const unregister = registerCalendarPilotReauthenticationBridge({
+      target,
+      getFreshIdToken: vi
+        .fn()
+        .mockRejectedValueOnce(
+          Object.assign(new Error('internal detail'), {
+            userMessage: '驗證碼連續輸錯三次，請再按一次按鈕重新登入。'
+          })
+        )
+        .mockRejectedValueOnce(new Error('internal detail'))
+    });
+    for (const requestId of ['request_a', 'request_b']) {
+      target.dispatchEvent(
+        new CustomEvent('beauessence:reauth-request', {
+          detail: { requestId }
+        })
+      );
+      await Promise.resolve();
+      await Promise.resolve();
+    }
+    expect(results).toEqual([
+      {
+        requestId: 'request_a',
+        error: '驗證碼連續輸錯三次，請再按一次按鈕重新登入。'
+      },
+      { requestId: 'request_b', error: '重新登入未完成' }
+    ]);
+    unregister();
+  });
+
   it('discards the token if the correlated request was cancelled', async () => {
     const target = new EventTarget();
     let resolveToken: ((token: string) => void) | undefined;

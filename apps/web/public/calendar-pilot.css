@@ -640,3 +640,31 @@ a.cp-button {
     display: none;
   }
 }
+
+/* 重新登入的驗證碼框（reauth-totp-dialog.js）：外觀沿用 styles.css 的
+   .confirm-dialog，這裡只放大輸入欄與手機上的按鈕。 */
+.confirm-dialog-secret
+  input.cp-otp-input:not([type='checkbox']):not([type='radio']) {
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: var(--tracking-eyebrow);
+  min-height: 3rem;
+  text-align: center;
+}
+.cp-reauth-help {
+  margin-bottom: var(--space-md);
+}
+/* 可點區 44px；說明與下方按鈕分開，不會誤按取消。 */
+.cp-reauth-help summary {
+  align-content: center;
+  min-height: 2.75rem;
+}
+.confirm-dialog-secret input.cp-otp-input[aria-invalid='true'] {
+  border: 2px solid var(--danger);
+}
+@media (max-width: 30rem) {
+  .confirm-dialog:has(.cp-otp-input) .confirm-dialog-actions .button {
+    flex: 1 1 8rem;
+    min-height: 3rem;
+  }
+}

@@ -687,7 +687,13 @@ export class AppointmentApplicationService {
         ? {}
         : { appointmentId: result.appointmentId }),
       ...(result.startsAt === undefined ? {} : { startsAt: result.startsAt }),
-      ...(result.endsAt === undefined ? {} : { endsAt: result.endsAt })
+      ...(result.endsAt === undefined ? {} : { endsAt: result.endsAt }),
+      ...(result.maskedName === undefined
+        ? {}
+        : { maskedName: result.maskedName }),
+      ...(result.followUpDueAt === undefined
+        ? {}
+        : { followUpDueAt: result.followUpDueAt })
     };
   }
 
@@ -764,6 +770,9 @@ export class AppointmentApplicationService {
         ...(patientScope || record.nhiCardMissing !== true
           ? {}
           : { nhiCardMissing: true as const }),
+        ...(patientScope || record.patientCancelledAt === undefined
+          ? {}
+          : { patientCancelledAt: record.patientCancelledAt }),
         ...(patientScope || record.identityReviewRequired !== true
           ? {}
           : { identityReviewRequired: true as const })

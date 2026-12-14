@@ -1348,6 +1348,66 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(page.getByRole('status')).not.toHaveAttribute('data-tone');
   });
 
+  test('a refused approval names the reason the server gave (F-W12-35-b)', async ({
+    page
+  }) => {
+    const state = await mockReview(page, {
+      decide: async (decision, route) => {
+        state.candidates = state.candidates.map((candidate) =>
+          candidate.candidateId === decision.candidateId
+            ? { ...candidate, status: 'conflict', expectedVersion: 1 }
+            : candidate
+        );
+        await route.fulfill({
+          json: {
+            candidate: {
+              candidateId: decision.candidateId,
+              status: 'conflict'
+            },
+            projection: null,
+            refusalReason: 'slot_closed'
+          }
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await card(page, '測試患者 17 初診 止鼾')
+      .getByRole('button', { name: '採用 Google 的時間' })
+      .click();
+    const alert = card(page, '測試患者 17 初診 止鼾').getByRole('alert');
+    await expect(alert).toContainText('沒有開放預約');
+    await expect(alert).toContainText('已改列為衝突');
+    await expect(alert).not.toContainText('slot_closed');
+  });
+
+  test('a 409 with a server reason shows it instead of asking staff to call the manager (F-W12-35-b)', async ({
+    page
+  }) => {
+    await mockReview(page, {
+      decide: async (_decision, route) => {
+        await route.fulfill({
+          status: 409,
+          json: {
+            error: {
+              code: 'CONFLICT',
+              reason: 'SLOT_TOO_SOON',
+              message: '這個時段已過或距現在不足 2 小時，請另選時段。'
+            }
+          }
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await card(page, '測試患者 17 初診 止鼾')
+      .getByRole('button', { name: '採用 Google 的時間' })
+      .click();
+    const alert = card(page, '測試患者 17 初診 止鼾').getByRole('alert');
+    await expect(alert).toContainText('這個時段已過');
+    await expect(alert).not.toContainText('通知管理者');
+  });
+
   test('a list read failure keeps the session and offers to read again', async ({
     page
   }) => {

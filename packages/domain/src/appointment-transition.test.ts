@@ -1019,6 +1019,20 @@ describe('planTransition patient self-service window', () => {
     ).toBe('cancelled');
   });
 
+  it('records patientCancelledAt only for a patient self-cancel', () => {
+    expect(
+      plan('cancel', BEFORE_CUTOFF, { expectedPatientId: 'patient_001' })
+    ).toHaveProperty('patientCancelledAt', BEFORE_CUTOFF);
+    expect(plan('cancel', BEFORE_CUTOFF)).not.toHaveProperty(
+      'patientCancelledAt'
+    );
+    expect(
+      plan('request_cancellation', BEFORE_CUTOFF, {
+        expectedPatientId: 'patient_001'
+      })
+    ).not.toHaveProperty('patientCancelledAt');
+  });
+
   it('refuses the owning patient at and after the cutoff', () => {
     for (const requestedAt of [AT_CUTOFF, '2030-01-02T02:30:00.000Z'])
       expect(

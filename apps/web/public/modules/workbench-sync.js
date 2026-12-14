@@ -63,10 +63,11 @@ export function createWorkbenchSync({
         onStatus({ ok: true, at: lastAt });
       } catch {
         onStatus({ ok: false, at: lastAt });
-      } finally {
-        inflight = undefined;
       }
-    })();
+    })().finally(() => {
+      // 不能放在 async 內的 finally：read() 同步丟錯時它會先於 `??=` 賦值執行。
+      inflight = undefined;
+    });
     return inflight;
   };
   return {

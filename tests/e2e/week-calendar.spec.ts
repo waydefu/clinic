@@ -131,6 +131,32 @@ test.describe('行動版週檢視', () => {
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 
+  // F-W12-26 不是缺陷（讀程式判斷最可能只是截圖範圍）：這條護欄鎖住 390 寬的
+  // 行程表不被截斷、卡片有下框線、圖例在清單下方而且含「醫美」。
+  test('390 寬：行程表不截斷，圖例在下方且含「醫美」', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await login(page);
+    await createBooking(page);
+    await seedAppointmentCopies(page, 1);
+    await openCalendarPanel(page);
+
+    const legend = page.locator('.week-view-legend');
+    await expect(legend).toBeVisible();
+    await expect(legend).toContainText('醫美');
+    const lastEvent = page.locator('#week-view .wv-agenda-event').last();
+    await expect(lastEvent).toBeVisible();
+    await expect(lastEvent).toHaveCSS('border-bottom-width', '1px');
+    const [host, event, legendBox] = await Promise.all([
+      page.locator('#week-view').boundingBox(),
+      lastEvent.boundingBox(),
+      legend.boundingBox()
+    ]);
+    expect(event!.y + event!.height).toBeLessThanOrEqual(
+      host!.y + host!.height + 0.5
+    );
+    expect(legendBox!.y).toBeGreaterThanOrEqual(host!.y + host!.height - 0.5);
+  });
+
   test('事件帶著與網格檢視相同的完整標籤', async ({ page }) => {
     await login(page);
     await createBooking(page);

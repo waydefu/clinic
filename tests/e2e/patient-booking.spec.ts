@@ -178,13 +178,23 @@ test.describe('患者線上預約', () => {
         overflow: document.documentElement.scrollWidth > window.innerWidth
       };
     });
-    expect(layout.gapRem).toBeLessThan(8);
+    expect(layout.gapRem).toBeLessThan(4);
     expect(layout).toMatchObject({
       brandRow: true,
       phonesFit: true,
       privacyRow: true,
       overflow: false
     });
+
+    // 第三步同樣放掉一屏高；回到第一步要恢復（頁尾不在首屏內跳動）。
+    const main = page.locator('#patient-main');
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+    await expect(main).toHaveCSS('min-height', '0px');
+    await page.locator('[data-booking-back="2"]').click();
+    await page.locator('[data-booking-back="1"]').click();
+    await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+    await expect(main).not.toHaveCSS('min-height', '0px');
   });
 
   // F-W12-13／F-W12-14：手機第二步卡片不貼視窗頂；桌機窄欄的生日月日仍同列，600px 生日與國籍並排。
@@ -337,7 +347,7 @@ test.describe('患者線上預約', () => {
         dateIndex += 1
       ) {
         await saturdayDates.nth(dateIndex).click();
-        if ((await page.locator('.slot-period h4').count()) === 3) {
+        if ((await page.locator('.slot-period h4').count()) === 2) {
           foundFullSaturday = true;
           break;
         }
@@ -345,11 +355,13 @@ test.describe('患者線上預約', () => {
       if (foundFullSaturday) break;
     }
     expect(foundFullSaturday).toBe(true);
-    await expect(page.locator('.slot-period h4')).toHaveText([
-      '上午',
-      '中午',
-      '晚間'
-    ]);
+    await expect(page.locator('.slot-period h4')).toHaveText(['上午', '下午']);
+    // 下午到 18 點前都算：16:30 不是「中午」，週六 18:00 前也沒有「晚上」。
+    await expect(
+      page
+        .getByRole('region', { name: '下午時段' })
+        .getByRole('button', { name: '16:30', exact: true })
+    ).toBeVisible();
     const slot = page.locator('[data-patient-slot]').first();
     await slot.click();
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
@@ -1271,9 +1283,10 @@ test.describe('患者線上預約', () => {
     expect(await page.evaluate(() => (window as any).__patientSaveCalls)).toBe(
       1
     );
-    // The result and confirmation dialog load their exact same-origin static
-    // assets lazily; neither carries patient fields. Keep denying every
-    // API, mutation, external origin, query string or other network request.
+    // The result, confirmation dialog, contact block and lookup cards load
+    // their exact same-origin static assets lazily; none of those requests
+    // carries patient fields. Keep denying every API, mutation, external
+    // origin, query string or other network request.
     expect(
       requests.filter(({ method, url }) => {
         const target = new URL(url);
@@ -1281,7 +1294,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^\/modules\/(?:calendar-export|confirm-dialog|patient-contact)(?:\.[a-f0-9]+)?\.js$/.test(
+          /^\/modules\/(?:calendar-export|confirm-dialog|patient-booking-cards|patient-contact)(?:\.[a-f0-9]+)?\.js$/.test(
             target.pathname
           )
         );
@@ -1481,7 +1494,7 @@ test.describe('患者線上預約', () => {
     await page.locator('#booking-lookup-birth-day').fill('17');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     await expect(page.locator('#booking-lookup-status')).toHaveText(
-      '查無符合的可管理預約。'
+      '找不到符合的預約。請確認電話與生日，或直接來電診所。'
     );
     await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
     expect(

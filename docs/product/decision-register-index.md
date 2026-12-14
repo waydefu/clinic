@@ -6,7 +6,12 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| PERF-W12-FIXES-BUDGET-2026-12-14：W12 修復合併後 /index.html 的 script 預算 | 2026-12-14 | approved |
+| DEMO-RESULT-2026-12-14：演示驗收記 DEFER；12/19 前完成產品，hold PR 審查通過即合併 | 2026-12-14 | approved |
+| DEMO-REQUESTS-2026-12-14：演示提出的預約頁、工作臺、日曆需求與五項決定 | 2026-12-14 | approved |
 | HANDMADE-TITLE-2026-12-14：手建事件轉預約的標題格式（A＋B） | 2026-12-14 | approved |
+| SHORTCUT-LEDGER-2026-12-13：shortcut 台帳全部在 2026-12-30 前結清 | 2026-12-13 | approved |
+| W12-FIX-DEFAULTS-2026-12-11：W12 修復中的三個預設（負責人 12/14 確認） | 2026-12-11 | approved |
 | ACCEPT-DEMO-2026-12-14：業主驗收改為 12/14 在 C1 演示，內部試用延後 | 2026-12-14 | approved |
 | OWNER-S1S4-2026-12-09：驗收後工程 S1～S4 的待決事項 O1～O13 | 2026-12-09 | approved |
 | POSTACCEPT-EARLY-2026-12-09：驗收後的工程提前開工，驗收後才合併 | 2026-12-09 | approved |

@@ -10,7 +10,7 @@
 | --- | --- | --- | --- |
 | 1 | 不用真實資料、不存祕密 | `.claude/settings.json`（deny）；`scripts/check-tracked-secrets.mjs`（`check:secrets`）；`scripts/run-gitleaks-fixtures.mjs`（CI `gitleaks` job） | 祕密：機器擋。真實資料：只能靠合成資料慣例與審查，無法用機器辨識 |
 | 2 | 瀏覽器等不直接存取 Firestore | `firestore.rules`；`tests/firestore/security-rules.test.ts`；`apps/web/csp-policy.mjs`；`security/semgrep/firestore-rules.yml`；`scripts/architecture-rules.mjs` | 機器擋 |
-| 3 | 交易內不呼叫外部服務 | `scripts/transaction-boundary.test.mjs` | 靜態掃 `runTransaction` callback；擋已知的外部呼叫形式，不證明沒有其他形式 |
+| 3 | 交易內不呼叫外部服務 | `scripts/transaction-boundary.test.mjs`；`packages/domain/src/calendar-pilot-job-retry.ts`（`decideCalendarPilotJobRetry`）；`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts`（`settleFailedJob`、`requeue`） | 靜態掃 `runTransaction` callback；擋已知的外部呼叫形式，不證明沒有其他形式。CAL-PILOT 工作的重試、死信與重新排入：決策是純函式、只有未送出 Calendar 寫入的失敗才重試（避免重複寫入），說明見[Calendar 同步失敗 runbook](../runbooks/calendar-sync-failure.md) |
 | 4 | Calendar 只是投影、只放核准欄位 | `packages/domain/src/calendar-projection.ts`（`assertClinicCalendarPayloadAllowlist`）；`apps/worker/src/google-calendar.ts`（送出前呼叫）；`scripts/calendar-projection-boundary.test.mjs` | 機器擋欄位名稱；標題字串內容只靠單元測試 |
 | 5 | 時間戳以 UTC 儲存 | `packages/contracts/src/common.ts`（`isUtcIsoTimestamp`）；`packages/domain/src/timestamp.ts` | 機器擋輸入格式 |
 | 6 | 只有授權角色能完成預約；薪資期間鎖定 | `packages/domain/src/roles.ts`；`packages/domain/src/appointment.ts`；`packages/domain/src/payroll.ts`；`apps/api/src/platform/authorization/rbac.ts` | 機器擋 |
