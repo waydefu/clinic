@@ -14,6 +14,22 @@
 - **不授權**：部署、雲端變更、真實資料、正式日曆。
 - Status: approved
 
+## SHORTCUT-LEDGER-2026-12-13：shortcut 台帳全部在 2026-12-30 前結清
+
+決策人：負責人（2026-12-13）。原話依序：「延期照建議、3 同意、5 和 15 維持現狀」，隨後改為「12/30 前做完」「先記錄即可」。未另提供 approval ID，不另造。本條只記決定，不授權部署、雲端變更、新增相依或真實資料；各項實作另開 PR，照一般規則驗證。
+
+- **依據**：[shortcut 台帳逐筆審查](../reviews/2026-12-13-shortcut-ledger-review.md)（PR #776）。
+- **期限不延**：台帳複查期限維持 2026-12-30（`PHASE1-AUDIT-GOVERNANCE-2026-12-07`「12/8 追加」），取代審查文件中「建議期限」欄的 2027-03-31 等提案。審查標為 `extend` 的 8 筆也在期限前處理：
+  - 可升級的照升級（各附會先失敗的測試）：`pilot-sanitizer.ts`、`wp-b4-alert-definitions.test.mjs`、`current-ui.spec.ts`；
+  - 改寫阻擋型關卡的，各先寫計畫再實作：`guard-commands.mjs`、`check-structure.mjs`；
+  - `lab-vitals.mjs` 改用標準算法需新增 web-vitals 相依並以瀏覽器量測，相依須另經相依政策核准；
+  - 升級前提不在 Agent 手上的兩筆（`calendar-pilot-lease-coordinator.synthetic.ts` 需日曆正式上線的授權、`calendar-pilot-reconcile-adapter.ts` 需實際量測），期限前以「寫明升級條件、負責人接受」結案，不憑猜測改上限或接上 runtime。
+- **第 3 筆（`internal-test-booking-transport.js`）同意升級**：逾時重送的冪等 key 可跨頁面重新整理保留，條件為只在患者瀏覽器存不含填寫內容的雜湊與 key、放 sessionStorage、保留 5 分鐘。屬預約寫入路徑行為變更，實作前先寫計畫，另開 PR。
+- **第 5 筆（`trusted-html.js`）維持現狀**：default policy 維持第二層結構檢查，不引入消毒器相依；第一層仍是每個插值經 `escapeHtml`。日後要把它當完整消毒器使用前須另立條目。
+- **第 15 筆（`owner-personal-contact.test.mjs`）維持現狀**：接受加鹽指紋為永久做法；它防的是原值再次寫入，不處理歷史 commit 中已有的值。
+- **隨 PR 結案的 3 筆**：#719 合併後改寫 `api-client.js`、`patient-app.js` 的台帳摘要；#720 合併時刪 `calendar-pilot-entry.js` 的台帳列。
+- Status: approved
+
 ## ACCEPT-DEMO-2026-12-14：業主驗收改為 12/14 在 C1 演示，內部試用延後
 
 決策人：負責人 2026-12-10 原話「改12/14演示給業主看」，並選擇「取代 12/10 驗收，試用延後」。
