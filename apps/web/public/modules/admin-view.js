@@ -358,6 +358,13 @@ const OPERATIONAL_TASKS = [
     tone: 'danger'
   },
   {
+    key: 'patientCancellations',
+    title: '患者已自行取消',
+    why: '時段已經空出來；需要時可聯絡患者另約',
+    href: '#appointments-section',
+    tone: 'warning'
+  },
+  {
     key: 'pendingFollowUps',
     title: '回診尚未決定',
     why: '患者離開前應確認是否需要回診',
@@ -407,7 +414,7 @@ export function renderTasks(state) {
   return pending
     .map(
       (task, index) =>
-        `<a class="task-card task-${task.tone}${index === 0 ? ' task-lead' : ''}" href="${task.href}"><strong>${task.count}</strong><span class="task-title">${escapeHtml(task.title)}</span><span class="task-why">${escapeHtml(task.why)}</span></a>`
+        `<a class="task-card task-${task.tone}${index === 0 ? ' task-lead' : ''}" data-task-key="${task.key}" href="${task.href}"><strong>${task.count}</strong><span class="task-title">${escapeHtml(task.title)}</span><span class="task-why">${escapeHtml(task.why)}</span></a>`
     )
     .join('');
 }
@@ -419,8 +426,8 @@ export function renderTasks(state) {
  * 的最早一筆；時間字串自帶 +08:00 偏移，所以直接用毫秒比較就好（與
  * `isUpcomingSlot` 同一個做法），不必自己拆時區。
  */
-export function renderNextUp(state, now = Date.now()) {
-  const next = state.appointments
+export const nextUpAppointment = (state, now = Date.now()) =>
+  state.appointments
     .filter(
       (item) => item.status === 'confirmed' && Date.parse(item.startsAt) > now
     )
@@ -428,6 +435,8 @@ export function renderNextUp(state, now = Date.now()) {
       (left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt)
     )[0];
 
+export function renderNextUp(state, now = Date.now()) {
+  const next = nextUpAppointment(state, now);
   if (next === undefined)
     return '<p class="next-up-empty">目前沒有已確認的後續預約。</p>';
 
@@ -795,6 +804,8 @@ export function renderAppointments(
       // W3：這一次忘了帶健保卡。它是預約層級的事實，與患者的「預計攜帶」分開，
       // 所以顯示在這一列的備註區，而不是改寫患者那一行。
       if (appointment.nhiCardMissing === true) notes.push('本次未帶健保卡');
+      if (appointment.patientCancelledAt && appointment.status === 'cancelled')
+        notes.push('患者自行取消');
       // 患者自己在預約時寫的話與勾的標籤（P7／P9）。它們與櫃台的營運備註分開存，
       // 但在同一個地方顯示——櫃台要看的是「這一筆有什麼要注意的」，不是誰寫的。
       for (const label of tagLabels(
