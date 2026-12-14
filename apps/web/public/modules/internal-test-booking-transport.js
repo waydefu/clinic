@@ -821,7 +821,8 @@ async function requestV1(
         typeof error?.correlationId === 'string'
           ? error.correlationId
           : undefined,
-      message: typeof error?.message === 'string' ? error.message : undefined
+      message: typeof error?.message === 'string' ? error.message : undefined,
+      reason: error?.reason
     });
     if (
       response.status === 401 &&
