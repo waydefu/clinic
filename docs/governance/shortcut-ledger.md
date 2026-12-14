@@ -13,11 +13,10 @@
 | 檔案 | 限制（摘要） | 複查期限 |
 | --- | --- | --- |
 | `.claude/hooks/guard-commands.mjs` | 指令比對是字串正規化，不是 shell parser；變數、alias、`xargs` 等不展開（#704 加入） | 2026-12-30 |
-| `apps/web/public/modules/api-client.js` | 以訊息比對區分網路失敗與 TypeError | 2026-12-30 |
+| `apps/web/public/modules/api-client.js` | 斷線沒有穩定的錯誤型別，以整句比對已知訊息認出網路失敗（不用子字串） | 2026-12-30 |
 | `apps/web/public/modules/internal-test-booking-transport.js` | 重送記錄只在頁面記憶體，5 分鐘內有效 | 2026-12-30 |
 | `apps/web/public/modules/trusted-html.js` | 只做屬性斷詞，不是完整 HTML parser | 2026-12-30 |
-| `apps/web/public/patient-app.js` | 前端拿不到 API 的 reason，以訊息比對認出時段被搶 | 2026-12-30 |
-| `apps/web/src/calendar-pilot-entry.js` | 與其他入口各有一套讓開邏輯，待合併後統一 | 2026-12-30 |
+| `apps/web/public/patient-app.js` | API 已帶 reason；只在本機 staging transport 沒有 reason 時，退回以訊息比對認出時段被搶 | 2026-12-30 |
 | `apps/worker/src/calendar-sync/calendar-pilot-lease-coordinator.synthetic.ts` | 只有合成 acknowledgement，接上執行期前需證明外部授權 | 2026-12-30 |
 | `apps/worker/src/calendar-sync/calendar-pilot-reconcile-adapter.ts` | 每頁 100 筆 job | 2026-12-30 |
 | `apps/worker/src/pilot/pilot-sanitizer.ts` | 標籤空間 2,400 個，標籤會碰撞，pilotId 才是 key | 2026-12-30 |
