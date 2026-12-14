@@ -60,6 +60,8 @@ const TERMINATION_ID = `term_${'a'.repeat(40)}`;
 const repositoryShapes: Record<string, unknown> = {
   milestoneState: { revision: 0, acknowledgements: {} },
   pendingDeletion: { patients: [] },
+  identityReviews: { patients: [] },
+  identityCandidates: { patientId: 'patient_synthetic_01', candidates: [] },
   list: []
 };
 const emptyRepository = new Proxy(
