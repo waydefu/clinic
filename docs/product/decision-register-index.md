@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| SCOPE-GOVERNANCE-2026-12-15：衝突時的先後、範圍加減同一本帳、交付前的攻擊者檢查 | 2026-12-15 | approved |
 | DELIVERY-DATE-2026-12-15：交付日由 12/19 改為 12/25 | 2026-12-15 | approved |
 | PRODUCT-DIRECTION-2026-12-15：第一期的定位、設計標準與文件瘦身 | 2026-12-15 | approved |
 | DEMO-FOLLOWUP-2026-12-15：演示需求的後續答覆（諮詢師、Google 日曆 App、到診確認框、敏感操作驗證） | 2026-12-15 | approved |
