@@ -298,10 +298,22 @@ export const CorrectCalendarCandidateRequestSchema = z.discriminatedUnion(
   ]
 );
 
+/** Why an approval did not adopt the Google time (shown once, not stored). */
+export const CalendarCandidateRefusalReasonSchema = z.enum([
+  'wrong_minute',
+  'slot_closed',
+  'slot_occupied',
+  'appointment_changed'
+]);
+export type CalendarCandidateRefusalReason = z.infer<
+  typeof CalendarCandidateRefusalReasonSchema
+>;
+
 export const ReviewCalendarCandidateResponseSchema = z
   .object({
     candidate: CalendarChangeCandidateSchema,
-    projection: CalendarEventProjectionSchema.nullable()
+    projection: CalendarEventProjectionSchema.nullable(),
+    refusalReason: CalendarCandidateRefusalReasonSchema.optional()
   })
   .strict();
 

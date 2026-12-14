@@ -434,3 +434,39 @@ describe('calendar candidate review and the appointment status since detection',
     ).toMatchObject({ outcome: 'noop', nextStatus: 'rejected' });
   });
 });
+
+describe('calendar review ignores the event length (F-W12-35-a)', () => {
+  const START = '2030-01-02T09:00:00.000Z';
+  const plansFor = (minutes: number) => {
+    // The worker passes only range.startsAt; the end never reaches the rules.
+    const endsAt = new Date(Date.parse(START) + minutes * 60_000).toISOString();
+    const detection = planCalendarInboundDetection({
+      selfProjectedEcho: false,
+      appointmentId: 'appointment_001',
+      logicalKind: 'appointment',
+      eventCancelled: false,
+      liveAppointment: APPOINTMENT,
+      proposedStartsAt: START
+    });
+    const review = planCalendarCandidateReview({
+      role: 'manager',
+      action: 'accept',
+      candidate: {
+        ...PENDING,
+        proposedStartsAt: START,
+        changedFields: ['startsAt', 'endsAt']
+      },
+      liveAppointment: APPOINTMENT,
+      targetSlot: { id: 'slot_x', kind: 'follow_up', startsAt: START }
+    });
+    return { endsAt, detection, review };
+  };
+
+  it('gives the same outcome for 30, 60 and 90 minute events', () => {
+    const [a, b, c] = [30, 60, 90].map(plansFor);
+    expect(b?.detection).toEqual(a?.detection);
+    expect(c?.detection).toEqual(a?.detection);
+    expect(b?.review).toEqual(a?.review);
+    expect(c?.review).toEqual(a?.review);
+  });
+});
