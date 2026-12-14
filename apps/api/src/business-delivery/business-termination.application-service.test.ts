@@ -3,9 +3,10 @@ import {
   ROLES,
   resolveApprovedBusinessDeliveryPolicy
 } from '@beauessence/domain';
-import type {
-  BusinessTerminationResponse,
-  BusinessTerminationAcknowledgementRequest
+import {
+  BusinessTerminationListResponseSchema,
+  type BusinessTerminationResponse,
+  type BusinessTerminationAcknowledgementRequest
 } from '@beauessence/contracts';
 import { ZodError } from 'zod';
 import { describe, expect, it, vi } from 'vitest';
@@ -16,6 +17,7 @@ import type {
   CloseTerminationCommand,
   CreateTerminationCommand
 } from '../firestore/business-delivery-termination.repository.js';
+import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CANDIDATE_ROLE_PERMISSIONS } from '../platform/authorization/rbac.js';
 import {
   AuthenticationRequiredError,
@@ -347,6 +349,14 @@ describe('BusinessTerminationApplicationService list', () => {
     expect(response.terminations).toHaveLength(1);
     expect(response.terminations[0]).not.toHaveProperty('receipts');
     expect(calls.list).toEqual([{ scope: 'internal_synthetic', limit: 20 }]);
+  });
+
+  it('produces a list the route response contract admits', async () => {
+    const { service } = setup();
+    const response = await service.list(staff(MANAGER));
+    expect(
+      admitResponse(BusinessTerminationListResponseSchema, response)
+    ).toEqual(response);
   });
 
   it('refuses every other role before reading storage', async () => {

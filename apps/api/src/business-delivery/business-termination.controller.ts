@@ -9,7 +9,10 @@ import {
   Req,
   UseGuards
 } from '@nestjs/common';
-import { BusinessTerminationResponseSchema } from '@beauessence/contracts';
+import {
+  BusinessTerminationListResponseSchema,
+  BusinessTerminationResponseSchema
+} from '@beauessence/contracts';
 
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
@@ -44,8 +47,11 @@ export class BusinessTerminationController {
   }
 
   @Get()
-  public list(@Req() request: CalendarPilotAuthenticatedRequest) {
-    return this.application.list(request.calendarPilotAuthentication);
+  public async list(@Req() request: CalendarPilotAuthenticatedRequest) {
+    return admitResponse(
+      BusinessTerminationListResponseSchema,
+      await this.application.list(request.calendarPilotAuthentication)
+    );
   }
 
   @Get(':terminationId')
