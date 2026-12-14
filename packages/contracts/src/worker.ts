@@ -1,0 +1,121 @@
+import { z } from 'zod';
+
+/** JSON bodies served by the worker HTTP servers (200 responses only). */
+
+const Count = z.number().int().nonnegative();
+const AlertSeverity = z.enum(['weekday', 'immediate']);
+
+export const CalendarPilotWorkerLiveResponseSchema = z
+  .object({
+    service: z.literal('calendar-pilot-worker'),
+    status: z.literal('ok')
+  })
+  .strict();
+
+export const CalendarPilotWorkerHealthResponseSchema = z
+  .object({
+    service: z.literal('calendar-pilot-worker'),
+    status: z.enum(['ok', 'degraded']),
+    health: z.enum(['ok', 'expired', 'degraded', 'disabled', 'missing']),
+    snapshot: z
+      .object({ pending: Count, processing: Count, failed: Count })
+      .strict(),
+    alerts: z.array(
+      z
+        .object({
+          code: z.enum([
+            'configuration_missing',
+            'configuration_expired',
+            'inbound_outbound_disabled',
+            'sync_degraded',
+            'failed_jobs_present',
+            'worker_lease_stuck',
+            'sync_stale'
+          ]),
+          severity: AlertSeverity
+        })
+        .strict()
+    ),
+    inboundEnabled: z.boolean().nullable(),
+    outboundEnabled: z.boolean().nullable()
+  })
+  .strict();
+
+export const CalendarPilotWorkerSyncResponseSchema = z
+  .object({
+    acquired: z.boolean(),
+    processedJobs: Count,
+    failedJobs: Count,
+    sync: z
+      .object({
+        mode: z.enum(['full', 'incremental']),
+        pages: Count,
+        seen: Count,
+        candidates: Count,
+        skipped: Count,
+        parseFailures: Count,
+        malformed: Count,
+        rebuiltAfterExpiredToken: z.boolean(),
+        completedAt: z.string().min(1)
+      })
+      .strict()
+      .optional()
+  })
+  .strict();
+
+export const InternalTestOutboxLiveResponseSchema = z
+  .object({
+    service: z.literal('internal-test-outbox-worker'),
+    status: z.literal('ok')
+  })
+  .strict();
+
+const OutboxSnapshotSchema = z
+  .object({
+    pending: Count,
+    inProgress: Count,
+    deadLettered: Count,
+    oldestPendingAgeSeconds: z.number().nonnegative()
+  })
+  .strict();
+
+const OutboxAlertsSchema = z.array(
+  z
+    .object({
+      code: z.enum([
+        'calendar_attempt_fail_rate',
+        'empty_batches_with_pending',
+        'oldest_pending_age',
+        'dead_letter_present'
+      ]),
+      severity: AlertSeverity
+    })
+    .strict()
+);
+
+export const InternalTestOutboxHealthResponseSchema = z
+  .object({
+    service: z.literal('internal-test-outbox-worker'),
+    status: z.enum(['ok', 'degraded']),
+    snapshot: OutboxSnapshotSchema,
+    alerts: OutboxAlertsSchema,
+    processingEnabled: z.boolean(),
+    attemptFailRate10m: z.number().nonnegative().optional()
+  })
+  .strict();
+
+export const InternalTestOutboxDrainResponseSchema = z
+  .object({
+    summary: z
+      .object({
+        claimed: Count,
+        completed: Count,
+        retried: Count,
+        deadLettered: Count
+      })
+      .strict(),
+    snapshot: OutboxSnapshotSchema,
+    alerts: OutboxAlertsSchema,
+    attemptFailRate10m: z.number().nonnegative()
+  })
+  .strict();
