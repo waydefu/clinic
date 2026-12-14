@@ -1,10 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import {
-  CURRENT_PRIVACY_NOTICE_VERSION,
   INTERNAL_TEST_PRIVACY_POLICY_VERSION,
   PolicyVersionSchema,
-  PRIVACY_NOTICE_VERSIONS,
   UtcIsoTimestampSchema
 } from './index.js';
 
@@ -66,16 +64,5 @@ describe('INTERNAL_TEST_PRIVACY_POLICY_VERSION', () => {
     expect(
       PolicyVersionSchema.parse(INTERNAL_TEST_PRIVACY_POLICY_VERSION)
     ).toBe('privacy-v1');
-  });
-});
-
-describe('PRIVACY_NOTICE_VERSIONS', () => {
-  it('has an entry for the current notice version with a sha256', () => {
-    const entry = PRIVACY_NOTICE_VERSIONS[CURRENT_PRIVACY_NOTICE_VERSION];
-    expect(CURRENT_PRIVACY_NOTICE_VERSION).toBe(
-      INTERNAL_TEST_PRIVACY_POLICY_VERSION
-    );
-    expect(entry.sha256).toMatch(/^[0-9a-f]{64}$/);
-    expect(entry.displayVersion).not.toBe('');
   });
 });

@@ -20,7 +20,6 @@ import {
 } from '../platform/runtime/structured-logger.js';
 import { CalendarPilotApplicationService } from './calendar-pilot.application-service.js';
 import { ClinicCalendarReviewApplicationService } from './clinic-calendar-review.application-service.js';
-import { CalendarPilotSyntheticSurfaceGuard } from './calendar-pilot-synthetic-surface.guard.js';
 import { CalendarPilotController } from './calendar-pilot.controller.js';
 import {
   CALENDAR_PILOT_APPLICATION,
@@ -91,8 +90,7 @@ export { defaultFirebaseApp, vitestWithoutFirestoreEmulator };
         );
       }
     },
-    CalendarPilotSessionGuard,
-    CalendarPilotSyntheticSurfaceGuard
+    CalendarPilotSessionGuard
   ],
   exports: [CALENDAR_PILOT_SESSIONS]
 })

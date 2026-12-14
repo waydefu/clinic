@@ -253,10 +253,7 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
       }
       const response: ReviewCalendarCandidateResponse = {
         candidate: next,
-        projection: null,
-        ...(decision.refusalReason === undefined
-          ? {}
-          : { refusalReason: decision.refusalReason })
+        projection: null
       };
       transaction.create(idempotencyRef, { fingerprint, response });
       return response;

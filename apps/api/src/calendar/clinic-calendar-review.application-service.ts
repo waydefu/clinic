@@ -1,6 +1,5 @@
 import {
   AppointmentStatusSchema,
-  type CalendarCandidateRefusalReason,
   type CalendarChangeCandidate,
   type ReviewCalendarCandidateRequest,
   type ReviewCalendarCandidateResponse
@@ -8,7 +7,6 @@ import {
 import {
   CALENDAR_INBOUND_AUDIT_ACTIONS,
   canReviewCalendarCandidate,
-  isOnBookingKindGrid,
   isUtcIsoTimestamp,
   planCalendarCandidateReview,
   type BookingKind,
@@ -110,8 +108,6 @@ export type ClinicCalendarReviewDecision =
       readonly status: 'accepted' | 'rejected' | 'superseded' | 'conflict';
       readonly auditAction: string;
       readonly restoreCalendar: boolean;
-      /** Set when an approval was refused; see CalendarCandidateRefusalReason. */
-      readonly refusalReason?: CalendarCandidateRefusalReason;
       /** Applied in the same transaction as the candidate decision. */
       readonly change?: ClinicCalendarAppointmentChange;
     };
@@ -349,8 +345,7 @@ export class ClinicCalendarReviewApplicationService {
         kind: 'decide',
         status: plan.nextStatus,
         auditAction: plan.auditAction,
-        restoreCalendar: false,
-        ...refusalReasonOf(plan.reason, stored.startsAt, live.bookingKind)
+        restoreCalendar: false
       };
     }
     if (plan.outcome === 'noop') {
@@ -404,21 +399,4 @@ export class ClinicCalendarReviewApplicationService {
       change
     };
   }
-}
-
-/** `off_grid` covers four cases; only the minute check can be told apart here. */
-function refusalReasonOf(
-  reason: 'stale' | 'off_grid' | 'slot_occupied' | 'unmatched',
-  startsAt: string | null,
-  bookingKind: BookingKind
-): { readonly refusalReason?: CalendarCandidateRefusalReason } {
-  if (reason === 'stale') return { refusalReason: 'appointment_changed' };
-  if (reason === 'slot_occupied') return { refusalReason: 'slot_occupied' };
-  if (reason === 'unmatched') return {};
-  return {
-    refusalReason:
-      startsAt !== null && isOnBookingKindGrid(startsAt, bookingKind)
-        ? 'slot_closed'
-        : 'wrong_minute'
-  };
 }

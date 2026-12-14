@@ -1202,7 +1202,7 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         );
       })
     )
-      throw new ConflictError(undefined, 'SLOT_TAKEN');
+      throw new ConflictError();
     const projectionId = candidate.localRecordId ?? randomUUID();
     const appointmentRef = this.db
       .collection(COLLECTIONS.appointments)
@@ -1224,7 +1224,7 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
       documentData(CalendarPilotGuardRecordSchema, newGuard).recordId !==
         projectionId
     )
-      throw new ConflictError(undefined, 'SYNTHETIC_PATIENT_ALREADY_BOOKED');
+      throw new ConflictError();
     const oldPatientCode = existingAppointmentData?.patientCode;
     const oldGuard =
       oldPatientCode !== undefined &&
@@ -1483,16 +1483,13 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
             );
           })
         )
-          throw new ConflictError(undefined, 'SLOT_TAKEN');
+          throw new ConflictError();
         if (
           guard.exists &&
           documentData(CalendarPilotGuardRecordSchema, guard).recordId !==
             appointment.appointmentId
         )
-          throw new ConflictError(
-            undefined,
-            'SYNTHETIC_PATIENT_ALREADY_BOOKED'
-          );
+          throw new ConflictError();
       }
       transaction.set(appointmentRef, appointment);
       for (const mirror of linkedMirrors.docs)

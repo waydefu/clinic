@@ -713,7 +713,7 @@ describe('bounded CAL-PILOT source activation', () => {
         failedJobs: 1
       });
       expect(effects).toHaveLength(0);
-      expect((await state())?.['status']).toBe('dead_letter');
+      expect((await state())?.['status']).toBe('failed');
     }
   );
 
@@ -759,7 +759,7 @@ describe('bounded CAL-PILOT source activation', () => {
       failedJobs: 1
     });
     expect(effects).toHaveLength(0);
-    expect((await state())?.['status']).toBe('dead_letter');
+    expect((await state())?.['status']).toBe('failed');
   });
 
   it('does not clean up after source generation changes during a copy', async () => {

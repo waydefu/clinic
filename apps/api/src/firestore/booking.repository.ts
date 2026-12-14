@@ -736,10 +736,7 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         ...(plan.completedAt === undefined
           ? {}
           : { completedAt: plan.completedAt }),
-        ...(plan.nhiCardMissing === true ? { nhiCardMissing: true } : {}),
-        ...(plan.patientCancelledAt === undefined
-          ? {}
-          : { patientCancelledAt: plan.patientCancelledAt })
+        ...(plan.nhiCardMissing === true ? { nhiCardMissing: true } : {})
       });
       if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
         this.releaseSlot(transaction, slotDocument, plan.appointmentId);

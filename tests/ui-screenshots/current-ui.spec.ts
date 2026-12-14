@@ -423,7 +423,7 @@ async function prepareBookingTimeGroups(page: Page): Promise<void> {
       dateIndex += 1
     ) {
       await saturdays.nth(dateIndex).click();
-      if ((await page.locator('.slot-period h4').count()) === 2) {
+      if ((await page.locator('.slot-period h4').count()) === 3) {
         foundFullSaturday = true;
         break;
       }
@@ -431,7 +431,11 @@ async function prepareBookingTimeGroups(page: Page): Promise<void> {
     if (foundFullSaturday) break;
   }
   expect(foundFullSaturday).toBe(true);
-  await expect(page.locator('.slot-period h4')).toHaveText(['上午', '下午']);
+  await expect(page.locator('.slot-period h4')).toHaveText([
+    '上午',
+    '中午',
+    '晚間'
+  ]);
 }
 
 async function prepareFilledBookingDetails(page: Page): Promise<void> {

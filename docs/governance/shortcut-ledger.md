@@ -13,18 +13,20 @@
 | 檔案 | 限制（摘要） | 複查期限 |
 | --- | --- | --- |
 | `.claude/hooks/guard-commands.mjs` | 指令比對是字串正規化，不是 shell parser；變數、alias、`xargs` 等不展開（#704 加入） | 2026-12-30 |
-| `apps/web/public/modules/api-client.js` | 斷線沒有穩定的錯誤型別，以整句比對已知訊息認出網路失敗（不用子字串） | 2026-12-30 |
+| `apps/web/public/modules/api-client.js` | 以訊息比對區分網路失敗與 TypeError | 2026-12-30 |
 | `apps/web/public/modules/internal-test-booking-transport.js` | 重送記錄只在頁面記憶體，5 分鐘內有效 | 2026-12-30 |
+| `apps/web/public/modules/policy-dialog-content.js` | 只認簡單的 main 起始標籤 | 2026-12-30 |
 | `apps/web/public/modules/trusted-html.js` | 只做屬性斷詞，不是完整 HTML parser | 2026-12-30 |
-| `apps/web/public/patient-app.js` | API 已帶 reason；只在本機 staging transport 沒有 reason 時，退回以訊息比對認出時段被搶 | 2026-12-30 |
+| `apps/web/public/patient-app.js` | 前端拿不到 API 的 reason，以訊息比對認出時段被搶 | 2026-12-30 |
+| `apps/web/src/calendar-pilot-entry.js` | 與其他入口各有一套讓開邏輯，待合併後統一 | 2026-12-30 |
 | `apps/worker/src/calendar-sync/calendar-pilot-lease-coordinator.synthetic.ts` | 只有合成 acknowledgement，接上執行期前需證明外部授權 | 2026-12-30 |
 | `apps/worker/src/calendar-sync/calendar-pilot-reconcile-adapter.ts` | 每頁 100 筆 job | 2026-12-30 |
 | `apps/worker/src/pilot/pilot-sanitizer.ts` | 標籤空間 2,400 個，標籤會碰撞，pilotId 才是 key | 2026-12-30 |
 | `scripts/check-structure.mjs` | 逐行字串比對 Dockerfile，不是完整解析 | 2026-12-30 |
-| `scripts/data-field-inventory.test.mjs` | 只認平面 ASCII 字串字面量（圍欄程式碼內的表格列已於 2026-12-13 排除） | 2026-12-30 |
-| `scripts/firestore-index-plan.mjs` | 只掃描傳入的來源；跨敘述或 helper 組成的查詢看不到（欄位兩個以上時 fail closed）（作用域綁定已於 2026-12-13 補上） | 2026-12-30 |
+| `scripts/data-field-inventory.test.mjs` | 只認平面 ASCII 字串字面量與未加圍欄的表格列 | 2026-12-30 |
+| `scripts/firestore-index-plan.mjs` | 只認 collection 呼叫的參照，不處理作用域綁定 | 2026-12-30 |
 | `scripts/lab-vitals.mjs` | CLS 用簡單加總、TBT 用 FCP 後長任務近似 | 2026-12-30 |
 | `scripts/owner-personal-contact.test.mjs` | 10 碼手機號碼的雜湊空間小 | 2026-12-30 |
 | `scripts/wp-b4-alert-definitions.test.mjs` | 只支援 fixture 內的篩選語法 | 2026-12-30 |
-| `scripts/transaction-boundary.test.mjs` | 經 path alias 或套件 import 的函式與動態分派不追（2026-12-13 起以 TypeScript AST 找 callback 並追掃描來源內的 helper） | 2026-12-30 |
+| `scripts/transaction-boundary.test.mjs` | 以括號配對找交易 callback，字串內括號不處理 | 2026-12-30 |
 | `tests/ui-screenshots/current-ui.spec.ts` | 只檢查 PNG chunk 與 metadata，不解碼像素 | 2026-12-30 |

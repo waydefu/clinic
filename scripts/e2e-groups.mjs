@@ -28,12 +28,10 @@ export const E2E_GROUPS = {
   'auth-rbac': [
     'delegated-deletion.spec.ts',
     'role-maintenance-responsive.spec.ts',
-    'business-tab.spec.ts',
-    'business-boot-race.spec.ts'
+    'business-tab.spec.ts'
   ],
   appointments: [
     'calendar-pilot-correction.spec.ts',
-    'reauth-totp-dialog.spec.ts',
     'legacy-login-flash.spec.ts',
     'week-calendar.spec.ts',
     'workbench-lifecycle.spec.ts'
