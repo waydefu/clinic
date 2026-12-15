@@ -53,7 +53,7 @@ export type Permission =
   | 'complete_visit'
   | 'reschedule_appointment'
   | 'delete_appointment'
-  // C-03: the manager restores a no-show; MAINTAINER-ROLE-2026-12-15 adds
+  // C-03: the manager restores a no-show. MAINTAINER-ROLE-2026-12-15 adds
   // system_admin.
   | 'correct_no_show'
   | 'update_appointment_notes'
@@ -63,10 +63,10 @@ export type Permission =
   | 'close_payroll_period'
   | 'record_payroll_adjustment'
   | 'read_audit'
-  // CP-03 (BD-POLICY-2026-09-29): the clinic owner reads usage/milestones;
+  // CP-03 (BD-POLICY-2026-09-29): the clinic owner reads usage/milestones.
   // MAINTAINER-ROLE-2026-12-15 lets system_admin read them too.
   | 'read_business_delivery'
-  // Confirming launch and final payment stays manager-only; system_admin may
+  // Confirming launch and final payment stays manager-only. system_admin may
   // not (MAINTAINER-ROLE-2026-12-15).
   | 'acknowledge_business_milestone'
   // CP-04 (BD-POLICY-2026-09-29 §1): manager and, since
