@@ -104,17 +104,29 @@ export function staffLoginUsageEvent(input: {
   };
 }
 
-/** One event per appointment; replays never reach the write, so no duplicates. */
+/**
+ * One event per appointment; replays never reach the write, so no duplicates.
+ * A booking the maintainer (`system_admin`) creates, or one created in a staff
+ * session whose login was classified as maintenance (`usageClass`, decided
+ * server-side at login), is maintenance and does not make the month a used
+ * month (MAINTAINER-USAGE-2026-12-15). An absent class counts as runtime.
+ */
 export function bookingCreatedUsageEvent(input: {
   readonly appointmentId: string;
   readonly occurredAt: string;
+  readonly actorRole: string;
+  readonly usageClass?: UsageEventClass;
 }): UsageEventRecordV1 {
+  const maintainer: Role = 'system_admin';
   return {
     schemaVersion: 1,
     // Deterministic and bounded: appointment IDs may be up to 128 characters.
     eventId: `bc_${createHash('sha256').update(input.appointmentId).digest('hex').slice(0, 48)}`,
     kind: 'booking_created',
-    eventClass: 'runtime',
+    eventClass:
+      input.actorRole === maintainer || input.usageClass === 'maintenance'
+        ? 'maintenance'
+        : 'runtime',
     occurredAt: input.occurredAt
   };
 }

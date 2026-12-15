@@ -9,4 +9,11 @@ export interface AuthenticationContext {
   /** Opaque role identifier from the future Stage 2 C2 identity adapter. */
   readonly actorRole: string;
   readonly verifiedPatientId?: string;
+  /**
+   * Staff session only: the usage class decided server-side when the session
+   * was created (MAINTAINER-USAGE-2026-12-15). Absent for patients, anonymous
+   * callers and sessions created before the field existed. Never returned to
+   * the browser.
+   */
+  readonly usageClass?: 'maintenance' | 'runtime';
 }

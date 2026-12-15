@@ -427,10 +427,17 @@ export class AppointmentApplicationService {
         policyVersion: INTERNAL_TEST_PRIVACY_POLICY_VERSION
       }
     });
+    // The caller's own staff session class, not `resolvedAuth`: a staff
+    // intake rebuilds the context without it (MAINTAINER-USAGE-2026-12-15).
+    const usageClass = authentication.usageClass;
     const result =
-      resolved.intake === undefined
-        ? await this.repository.reserve(request)
-        : await this.repository.reserve(request, resolved.intake);
+      usageClass !== undefined
+        ? await this.repository.reserve(request, resolved.intake, {
+            usageClass
+          })
+        : resolved.intake === undefined
+          ? await this.repository.reserve(request)
+          : await this.repository.reserve(request, resolved.intake);
     return confirmedAppointmentResponse(
       result.appointmentId,
       requireReservationStart(result)

@@ -77,6 +77,39 @@ describe('InternalTestBookingAuthenticator', () => {
     );
   });
 
+  it('carries the stored staff session usage class and nothing else from the session (MAINTAINER-USAGE-2026-12-15)', async () => {
+    const sessions = {
+      authenticate: vi.fn(() =>
+        Promise.resolve({
+          actorId: 'staff_001',
+          actorRole: 'manager' as const,
+          sessionId: 'session_001',
+          usageClass: 'maintenance' as const
+        })
+      ),
+      assertCsrf: vi.fn(() => Promise.resolve())
+    };
+    const authenticator = new InternalTestBookingAuthenticator(
+      sessions as unknown as CalendarPilotSessionService,
+      {} as Auth
+    );
+
+    await expect(
+      authenticator.authenticate(
+        request({
+          headers: {
+            cookie: '__session=staff_cookie',
+            'x-csrf-token': 'csrf_test'
+          }
+        })
+      )
+    ).resolves.toEqual({
+      actorId: 'staff_001',
+      actorRole: 'manager',
+      usageClass: 'maintenance'
+    });
+  });
+
   it('accepts a single valid return-patient session without trying other authentication', async () => {
     const readReturnSession = vi.fn(() =>
       Promise.resolve('patient_opaque_001')
