@@ -24,6 +24,39 @@ describe('bookingCreatedUsageEvent', () => {
     ).toMatchObject({ kind: 'booking_created', eventClass: 'maintenance' });
   });
 
+  it.each<[string, 'maintenance' | 'runtime' | undefined, string]>([
+    ['manager', 'maintenance', 'maintenance'],
+    ['front_desk', 'maintenance', 'maintenance'],
+    ['system_admin', 'maintenance', 'maintenance'],
+    ['manager', 'runtime', 'runtime'],
+    ['front_desk', 'runtime', 'runtime'],
+    ['system_admin', 'runtime', 'maintenance'],
+    ['manager', undefined, 'runtime'],
+    ['system_admin', undefined, 'maintenance'],
+    ['patient', undefined, 'runtime']
+  ])(
+    'classifies a %s booking with session class %s as %s (MAINTAINER-USAGE-2026-12-15)',
+    (actorRole, usageClass, eventClass) => {
+      expect(
+        bookingCreatedUsageEvent({
+          ...base,
+          actorRole,
+          ...(usageClass === undefined ? {} : { usageClass })
+        })
+      ).toMatchObject({ kind: 'booking_created', eventClass });
+    }
+  );
+
+  it('keeps one deterministic event id whatever the session usage class', () => {
+    expect(
+      bookingCreatedUsageEvent({
+        ...base,
+        actorRole: 'manager',
+        usageClass: 'maintenance'
+      }).eventId
+    ).toBe(bookingCreatedUsageEvent({ ...base, actorRole: 'manager' }).eventId);
+  });
+
   it('keeps one deterministic event id per appointment whatever the role', () => {
     expect(
       bookingCreatedUsageEvent({ ...base, actorRole: 'system_admin' }).eventId

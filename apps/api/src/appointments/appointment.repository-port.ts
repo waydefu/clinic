@@ -94,9 +94,14 @@ export interface DeletionResult {
  * application services and future controllers depend only on this port.
  */
 export interface AppointmentRepositoryPort {
+  /**
+   * `usage.usageClass` is the staff session's server-decided usage class
+   * (MAINTAINER-USAGE-2026-12-15); it only classifies the booking usage event.
+   */
   reserve(
     request: BookingRequest,
-    intake?: PreparedPatientIntake
+    intake?: PreparedPatientIntake,
+    usage?: { readonly usageClass?: 'maintenance' | 'runtime' }
   ): Promise<ReservationResult>;
   reschedule(request: RescheduleRequest): Promise<ReservationResult>;
   transition(request: TransitionRequest): Promise<TransitionResult>;

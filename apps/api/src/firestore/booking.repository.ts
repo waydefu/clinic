@@ -156,7 +156,8 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
 
   public async reserve(
     request: BookingRequest,
-    intake?: PreparedPatientIntake
+    intake?: PreparedPatientIntake,
+    usage: { readonly usageClass?: 'maintenance' | 'runtime' } = {}
   ): Promise<ReservationResult> {
     assertIdempotencyContext(request.idempotency, request.audit.actorId);
     const idempotencyRef = this.db
@@ -329,7 +330,10 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       const usageEvent = bookingCreatedUsageEvent({
         appointmentId: plan.appointment.id,
         occurredAt: request.requestedAt,
-        actorRole: request.audit.actorRole
+        actorRole: request.audit.actorRole,
+        ...(usage.usageClass === undefined
+          ? {}
+          : { usageClass: usage.usageClass })
       });
       // Keyed by appointment, so set() is idempotent and cannot fail a
       // booking on a leftover record.

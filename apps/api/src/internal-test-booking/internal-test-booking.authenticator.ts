@@ -103,7 +103,11 @@ export class InternalTestBookingAuthenticator implements AppointmentAuthenticato
       }
       return {
         actorId: authentication.actorId,
-        actorRole: authentication.actorRole
+        actorRole: authentication.actorRole,
+        // Server-stored at login; only the booking usage event reads it.
+        ...(authentication.usageClass === undefined
+          ? {}
+          : { usageClass: authentication.usageClass })
       };
     }
 

@@ -179,6 +179,37 @@ describe('booking_created ingress', () => {
     ]);
   });
 
+  it.each(['maintenance', 'runtime'] as const)(
+    'records a manager booking from a %s session with that class (MAINTAINER-USAGE-2026-12-15)',
+    async (usageClass) => {
+      await bookings.reserve(
+        bookingRequest({ actorRole: 'manager' }),
+        undefined,
+        {
+          usageClass
+        }
+      );
+
+      const events = await db
+        .collection(BUSINESS_DELIVERY_COLLECTIONS.usageEvents)
+        .get();
+      expect(events.docs.map((document) => document.data())).toEqual([
+        {
+          schemaVersion: 1,
+          eventId: expect.stringMatching(/^bc_[a-f0-9]{48}$/),
+          kind: 'booking_created',
+          eventClass: usageClass,
+          occurredAt: REQUESTED_AT
+        }
+      ]);
+      const appointment = await db
+        .collection(COLLECTIONS.appointments)
+        .doc('appointment_bd_001')
+        .get();
+      expect(appointment.data()).not.toHaveProperty('usageClass');
+    }
+  );
+
   it('writes no event when the booking is rejected', async () => {
     await bookings.reserve(bookingRequest());
     await expect(
