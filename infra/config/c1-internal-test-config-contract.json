@@ -146,6 +146,14 @@
       "cloudRequired": true
     },
     {
+      "name": "CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS",
+      "class": "SECRET_REFERENCE",
+      "secretId": "c1-staff-system-admin-allowlist",
+      "requiredFor": ["api"],
+      "cloudRequired": false,
+      "notes": "MAINTAINER-ROLE-2026-12-15. Optional maintainer (system_admin) allowlist; unset or empty means no maintainer. Must not share an address with the manager or front-desk allowlist. Never store the value in this contract or repository."
+    },
+    {
       "name": "INTERNAL_TEST_OUTBOX_EXECUTION",
       "class": "NON_SECRET_CONFIG",
       "requiredFor": ["worker"],
