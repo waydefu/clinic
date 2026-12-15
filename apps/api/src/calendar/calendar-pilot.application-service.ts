@@ -32,8 +32,9 @@ export interface CalendarPilotClock {
 
 /**
  * MAINTAINER-ROLE-2026-12-15: sync status, candidates, approved slots and
- * review are for all staff; Calendar sources and the synthetic tools are for
- * the maintainer (`system_admin`) only.
+ * review (and the synthetic patient list its correction dialog needs) are for
+ * all staff; Calendar sources and the synthetic appointment tools are for the
+ * maintainer (`system_admin`) only.
  */
 const REVIEWERS: readonly CalendarPilotStaffRole[] = [
   'manager',
@@ -105,7 +106,9 @@ export class CalendarPilotApplicationService {
   }
 
   public patients(authentication: AuthenticationContext) {
-    requireRole(authentication, MAINTAINER);
+    // The correction dialog picks a synthetic patient code, so reviewers read
+    // the list; creating and managing synthetic appointments stays maintainer-only.
+    requireRole(authentication, REVIEWERS);
     return this.repository.listSyntheticPatients();
   }
 

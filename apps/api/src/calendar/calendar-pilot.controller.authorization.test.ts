@@ -120,7 +120,7 @@ const ROUTES: readonly Route[] = [
   {
     method: 'GET',
     url: '/v1/calendar/synthetic-patients',
-    allowed: MAINTAINER
+    allowed: STAFF
   },
   {
     method: 'POST',

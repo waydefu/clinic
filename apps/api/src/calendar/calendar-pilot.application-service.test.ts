@@ -497,7 +497,7 @@ const roleMatrix: readonly [
     (s, a) => s.rollbackSource(MATRIX_SOURCE, a)
   ],
   ['synthetic list', MAINTAINER_ONLY, (s, a) => s.appointments(a)],
-  ['synthetic patients', MAINTAINER_ONLY, (s, a) => s.patients(a)],
+  ['synthetic patients', ALL_STAFF, (s, a) => s.patients(a)],
   [
     'synthetic create',
     MAINTAINER_ONLY,

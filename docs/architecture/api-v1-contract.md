@@ -112,9 +112,10 @@ Roles (MAINTAINER-ROLE-2026-12-15): staff sign in through the manager,
 front-desk or maintainer (`system_admin`) allowlist; an address on more than
 one list is refused, and an empty maintainer list means no maintainer.
 `manager`, `front_desk` and `system_admin` read status, candidates and
-availability and review candidates (accept, reject, resolve, correct). The
-`sources` routes and the `synthetic-appointments` / `synthetic-patients` routes
-are `system_admin` only.
+availability and review candidates (accept, reject, resolve, correct), and read
+`GET /v1/calendar/synthetic-patients` because the correction dialog offers its
+codes. The `sources` routes and the `synthetic-appointments` routes are
+`system_admin` only.
 
 `CalendarWatchController` (`POST /v1/calendar-watch`) exists in source but is not
 in any module's `controllers` list, so it is not routed.
