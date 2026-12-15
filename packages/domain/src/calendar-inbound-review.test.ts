@@ -8,7 +8,7 @@ import {
   type ClinicAppointmentLiveSnapshot,
   type ClinicCalendarCandidateSnapshot
 } from './calendar-inbound-review.js';
-import { OPERATIONAL_ROLES, SYSTEM_ROLES } from './roles.js';
+import { OPERATIONAL_ROLES, SYSTEM_ROLES, type Role } from './roles.js';
 
 const APPOINTMENT: ClinicAppointmentLiveSnapshot = {
   appointmentId: 'appointment_001',
@@ -32,11 +32,18 @@ const PENDING: ClinicCalendarCandidateSnapshot = {
 };
 
 describe('calendar inbound review RBAC', () => {
-  it('allows only manager and front_desk', () => {
-    expect(canReviewCalendarCandidate('manager')).toBe(true);
-    expect(canReviewCalendarCandidate('front_desk')).toBe(true);
+  // MAINTAINER-ROLE-2026-12-15: the maintainer reviews alongside staff.
+  it('allows only manager, front_desk and system_admin', () => {
+    const reviewers: readonly Role[] = [
+      'manager',
+      'front_desk',
+      'system_admin'
+    ];
+    for (const role of reviewers) {
+      expect(canReviewCalendarCandidate(role)).toBe(true);
+    }
     for (const role of [...OPERATIONAL_ROLES, ...SYSTEM_ROLES]) {
-      if (role === 'manager' || role === 'front_desk') continue;
+      if (reviewers.includes(role)) continue;
       expect(canReviewCalendarCandidate(role)).toBe(false);
     }
     expect(() => assertCanReviewCalendarCandidate('patient')).toThrow(
@@ -187,7 +194,7 @@ describe('calendar inbound detection', () => {
 });
 
 describe('calendar candidate approve and reject', () => {
-  it('lets manager and front_desk approve a valid published follow_up slot through domain reschedule', () => {
+  it('lets manager, front_desk and system_admin approve a valid published follow_up slot through domain reschedule', () => {
     const plan = planCalendarCandidateReview({
       role: 'manager',
       action: 'accept',
@@ -206,19 +213,21 @@ describe('calendar candidate approve and reject', () => {
       mutateAppointment: true,
       nextStatus: 'accepted'
     });
-    expect(
-      planCalendarCandidateReview({
-        role: 'front_desk',
-        action: 'accept',
-        candidate: PENDING,
-        liveAppointment: APPOINTMENT,
-        targetSlot: {
-          id: 'slot_follow_up_0645',
-          kind: 'follow_up',
-          startsAt: '2030-01-02T06:45:00.000Z'
-        }
-      }).outcome
-    ).toBe('apply');
+    for (const role of ['front_desk', 'system_admin'] as const) {
+      expect(
+        planCalendarCandidateReview({
+          role,
+          action: 'accept',
+          candidate: PENDING,
+          liveAppointment: APPOINTMENT,
+          targetSlot: {
+            id: 'slot_follow_up_0645',
+            kind: 'follow_up',
+            startsAt: '2030-01-02T06:45:00.000Z'
+          }
+        }).outcome
+      ).toBe('apply');
+    }
   });
 
   it('denies a patient approve and leaves the appointment untouched', () => {

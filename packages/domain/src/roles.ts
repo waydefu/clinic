@@ -125,7 +125,7 @@ export const ROLE_LABELS: Readonly<Record<Role, string>> = Object.freeze({
   consultant: '諮詢師',
   physician: '醫師',
   patient: '病患',
-  system_admin: '系統管理',
+  system_admin: '維護者',
   auditor: '稽核',
   service_account: '服務帳號'
 });
