@@ -307,7 +307,7 @@ describe('C1 internal-test Cloud Run Terraform source', () => {
       'for_each = local.apply_enabled && local.business_delivery_maintenance_pin_numeric ? toset(["enabled"])'
     );
     expect(main).toMatch(
-      /resource "google_cloud_run_v2_service" "api" \{[\s\S]*?depends_on = \[\s*google_project_service\.stage_f,\s*google_secret_manager_secret_iam_member\.api_business_delivery_maintenance\s*\]/
+      /resource "google_cloud_run_v2_service" "api" \{[\s\S]*?depends_on = \[\s*google_project_service\.stage_f,\s*google_secret_manager_secret_iam_member\.api_business_delivery_maintenance,\s*google_secret_manager_secret_iam_member\.api_calendar_pilot_system_admin\s*\]/
     );
     expect(outputs).not.toContain('business_delivery');
 
@@ -358,6 +358,55 @@ describe('C1 internal-test Cloud Run Terraform source', () => {
     expect(runtimeSecret).toMatch(
       /lifecycle \{[\s\S]*?prevent_destroy\s*=\s*true[\s\S]*?\}/
     );
+  });
+
+  it('wires the optional maintainer allowlist (MAINTAINER-ROLE-2026-12-15) without a new required input', () => {
+    // Defaults keep the module plan unchanged: no container, binding or env.
+    expect(variables).toMatch(
+      /variable "calendar_pilot_system_admin_secret_version" \{[\s\S]*?type\s*=\s*string[\s\S]*?default\s*=\s*"not_granted"[\s\S]*?can\(regex\("\^\[0-9\]\+\$", var\.calendar_pilot_system_admin_secret_version\)\)/
+    );
+    expect(variables).toMatch(
+      /variable "calendar_pilot_system_admin_prerequisites_enabled" \{[\s\S]*?type\s*=\s*bool[\s\S]*?default\s*=\s*false/
+    );
+    // The API pin object and its every-mount validation stay untouched, so
+    // existing private tfvars keep type-checking.
+    const apiPins = variables.slice(
+      variables.indexOf('variable "api_secret_versions"'),
+      variables.indexOf('variable "worker_secret_versions"')
+    );
+    expect(apiPins).not.toContain('SYSTEM_ADMIN');
+    expect(main).not.toMatch(
+      /api_secret_env = \{[^}]*CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS/
+    );
+
+    expect(main).toContain(
+      'local.calendar_pilot_system_admin_prerequisites_active ? toset(["c1-staff-system-admin-allowlist"]) : toset([])'
+    );
+    expect(main).toContain(
+      'for_each  = local.apply_enabled ? (local.calendar_pilot_system_admin_prerequisites_active ? toset(["enabled"]) : toset([])) : toset([])'
+    );
+    expect(main).toContain(
+      'for_each = local.apply_enabled && local.calendar_pilot_system_admin_pin_numeric ? toset(["enabled"]) : toset([])'
+    );
+    expect(main).toContain('name = "CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS"');
+    expect(main).toContain(
+      'version = var.calendar_pilot_system_admin_secret_version'
+    );
+    expect(example).toMatch(
+      /calendar_pilot_system_admin_secret_version\s*=\s*"not_granted"/
+    );
+    expect(example).toMatch(
+      /calendar_pilot_system_admin_prerequisites_enabled\s*=\s*false/
+    );
+
+    const tftest = read('infra/terraform/c1-internal-test-run/noop.tftest.hcl');
+    for (const run of [
+      'calendar_pilot_system_admin_prerequisites_create_container_without_mount',
+      'calendar_pilot_system_admin_numeric_pin_mounts_only_the_api',
+      'latest_system_admin_pin_is_rejected'
+    ]) {
+      expect(tftest).toContain(`run "${run}"`);
+    }
   });
 
   it('documents Stage 1, 2a (mount the pin) and 2b (enable) because observed_since only exists after the mount', () => {
