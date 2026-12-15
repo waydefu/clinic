@@ -388,3 +388,24 @@ variable "firebase_auth_domain" {
     error_message = "Applying C1 internal-test Cloud Run requires firebase_auth_domain set to an authorized isolated Hosting host. There is no fallback to project_id.firebaseapp.com."
   }
 }
+
+# Appended last so the variables.tf line references in
+# docs/plans/2026-10-25-external-acceptance-runsheet.md stay valid.
+variable "calendar_pilot_system_admin_secret_version" {
+  type        = string
+  description = "MAINTAINER-ROLE-2026-12-15: numeric Secret Manager version of c1-staff-system-admin-allowlist, mounted on the API only as CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS. Optional: not_granted leaves the env unset, which means no maintainer. Keep identities out of Terraform values and repository files."
+  default     = "not_granted"
+  validation {
+    condition = (
+      var.calendar_pilot_system_admin_secret_version == "not_granted" ||
+      can(regex("^[0-9]+$", var.calendar_pilot_system_admin_secret_version))
+    )
+    error_message = "Maintainer allowlist secret version must be not_granted or numeric; latest is refused."
+  }
+}
+
+variable "calendar_pilot_system_admin_prerequisites_enabled" {
+  type        = bool
+  description = "First-stage opt-in to create the maintainer allowlist Secret Manager container and API-only access binding. With the version not_granted, the API env remains unmounted. Keep it true in every later stage and in the rollback: with false, returning the version to not_granted would remove the container and every secret version (prevent_destroy then fails the plan)."
+  default     = false
+}

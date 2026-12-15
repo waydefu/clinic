@@ -84,6 +84,11 @@ run "default_sha_is_noop" {
     condition     = length(google_service_account_iam_member.terraform_ci_act_as_runtime) == 0
     error_message = "C1 internal-test must create zero per-SA serviceAccountUser grants when SHA is not_granted."
   }
+
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.api_calendar_pilot_system_admin) == 0
+    error_message = "C1 internal-test must grant zero maintainer allowlist bindings when SHA is not_granted."
+  }
 }
 
 run "calendar_sync_prerequisites_without_sha_are_noop" {
@@ -254,6 +259,26 @@ run "named_sha_with_digest_plans_isolated_run" {
     ])
     error_message = "Every per-SA CI act-as binding must grant roles/iam.serviceAccountUser to c1-terraform-ci."
   }
+
+  # MAINTAINER-ROLE-2026-12-15: existing inputs without the optional maintainer
+  # variables must plan no maintainer container, binding or env.
+  assert {
+    condition     = !contains(keys(google_secret_manager_secret.runtime), "c1-staff-system-admin-allowlist")
+    error_message = "The default maintainer pin must not create the maintainer allowlist container."
+  }
+
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.api_calendar_pilot_system_admin) == 0
+    error_message = "The default maintainer pin must not grant the API access to the maintainer allowlist."
+  }
+
+  assert {
+    condition = length([
+      for env in google_cloud_run_v2_service.api[0].template[0].containers[0].env : env
+      if env.name == "CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS"
+    ]) == 0
+    error_message = "The default maintainer pin must leave CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS unset (no maintainer)."
+  }
 }
 
 run "business_delivery_maintenance_prerequisites_without_sha_are_noop" {
@@ -408,6 +433,107 @@ run "business_delivery_enable_without_a_numeric_maintenance_pin_is_rejected" {
   }
 
   expect_failures = [google_cloud_run_v2_service.api]
+}
+
+run "calendar_pilot_system_admin_prerequisites_create_container_without_mount" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha                         = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_id                                        = "beauessence-clinic-stg-c1a01"
+    api_image                                         = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    worker_image                                      = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    firebase_auth_domain                              = "beauessence-clinic-stg-c1a01.web.app"
+    calendar_pilot_system_admin_secret_version        = "not_granted"
+    calendar_pilot_system_admin_prerequisites_enabled = true
+    api_secret_versions = {
+      CALENDAR_PILOT_FIREBASE_WEB_API_KEY = "1"
+      CALENDAR_PILOT_MANAGER_EMAILS       = "1"
+      CALENDAR_PILOT_FRONT_DESK_EMAILS    = "1"
+    }
+    worker_secret_versions = { GOOGLE_CALENDAR_ID = "2" }
+  }
+
+  assert {
+    condition     = contains(keys(google_secret_manager_secret.runtime), "c1-staff-system-admin-allowlist")
+    error_message = "The explicitly enabled preparation stage must create the empty maintainer allowlist container."
+  }
+
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.api_calendar_pilot_system_admin) == 1
+    error_message = "The preparation stage must grant the API identity access to the maintainer allowlist secret."
+  }
+
+  assert {
+    condition = length([
+      for env in google_cloud_run_v2_service.api[0].template[0].containers[0].env : env
+      if env.name == "CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS"
+    ]) == 0
+    error_message = "The maintainer allowlist env must remain unmounted while its version is not_granted."
+  }
+}
+
+run "calendar_pilot_system_admin_numeric_pin_mounts_only_the_api" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha                         = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    project_id                                        = "beauessence-clinic-stg-c1a01"
+    api_image                                         = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/api@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    worker_image                                      = "asia-east1-docker.pkg.dev/beauessence-clinic-stg-c1a01/internal-test/worker@sha256:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+    firebase_auth_domain                              = "beauessence-clinic-stg-c1a01.web.app"
+    calendar_pilot_system_admin_secret_version        = "3"
+    calendar_pilot_system_admin_prerequisites_enabled = true
+    api_secret_versions = {
+      CALENDAR_PILOT_FIREBASE_WEB_API_KEY = "1"
+      CALENDAR_PILOT_MANAGER_EMAILS       = "1"
+      CALENDAR_PILOT_FRONT_DESK_EMAILS    = "1"
+    }
+    worker_secret_versions = { GOOGLE_CALENDAR_ID = "2" }
+  }
+
+  assert {
+    condition     = length(google_secret_manager_secret_iam_member.api_calendar_pilot_system_admin) == 1
+    error_message = "A numeric maintainer pin must keep the API-only access binding."
+  }
+
+  assert {
+    condition = one([
+      for env in google_cloud_run_v2_service.api[0].template[0].containers[0].env : env.value_source[0].secret_key_ref[0].secret
+      if env.name == "CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS"
+    ]) == "c1-staff-system-admin-allowlist"
+    error_message = "The API maintainer allowlist must reference the c1-staff-system-admin-allowlist secret."
+  }
+
+  assert {
+    condition = one([
+      for env in google_cloud_run_v2_service.api[0].template[0].containers[0].env : env.value_source[0].secret_key_ref[0].version
+      if env.name == "CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS"
+    ]) == "3"
+    error_message = "The API maintainer allowlist must use the explicit numeric version, never latest."
+  }
+
+  assert {
+    condition = length([
+      for env in google_cloud_run_v2_service.worker[0].template[0].containers[0].env : env
+      if env.name == "CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS"
+    ]) == 0
+    error_message = "The worker must never mount the maintainer allowlist."
+  }
+}
+
+run "latest_system_admin_pin_is_rejected" {
+  command = plan
+
+  variables {
+    exact_apply_authority_sha                  = "not_granted"
+    firebase_auth_domain                       = ""
+    calendar_pilot_system_admin_secret_version = "latest"
+  }
+
+  expect_failures = [
+    var.calendar_pilot_system_admin_secret_version
+  ]
 }
 
 run "calendar_sync_is_opt_in_keyless_and_paused" {

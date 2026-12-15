@@ -13,6 +13,17 @@ locals {
     var.business_delivery_maintenance_prerequisites_enabled ||
     local.business_delivery_maintenance_pin_numeric
   )
+  # MAINTAINER-ROLE-2026-12-15: optional maintainer (system_admin) allowlist.
+  # Same two-stage shape as the maintenance emails above; with the defaults it
+  # adds no container, binding or env, so existing inputs plan unchanged.
+  calendar_pilot_system_admin_pin_numeric = can(regex(
+    local.numeric_secret_version,
+    var.calendar_pilot_system_admin_secret_version
+  ))
+  calendar_pilot_system_admin_prerequisites_active = (
+    var.calendar_pilot_system_admin_prerequisites_enabled ||
+    local.calendar_pilot_system_admin_pin_numeric
+  )
   resolved_google_calendar_id_secret_version = var.worker_secret_versions.GOOGLE_CALENDAR_ID
   # Source SHA follows the image, not the approval: re-approving a later
   # commit must not rewrite the env of an image built earlier.
@@ -41,6 +52,7 @@ locals {
       "c1-synthetic-calendar-id"
     ]),
     local.business_delivery_maintenance_prerequisites_active ? toset(["c1-business-delivery-maintenance-emails"]) : toset([]),
+    local.calendar_pilot_system_admin_prerequisites_active ? toset(["c1-staff-system-admin-allowlist"]) : toset([]),
     local.calendar_sync_prerequisites_active ? toset(["c1-calendar-pseudonym-key"]) : toset([])
   )
   api_secret_env = {
@@ -283,6 +295,14 @@ resource "google_secret_manager_secret_iam_member" "api_business_delivery_mainte
   member    = "serviceAccount:${google_service_account.api[0].email}"
 }
 
+resource "google_secret_manager_secret_iam_member" "api_calendar_pilot_system_admin" {
+  for_each  = local.apply_enabled ? (local.calendar_pilot_system_admin_prerequisites_active ? toset(["enabled"]) : toset([])) : toset([])
+  project   = var.project_id
+  secret_id = google_secret_manager_secret.runtime["c1-staff-system-admin-allowlist"].secret_id
+  role      = "roles/secretmanager.secretAccessor"
+  member    = "serviceAccount:${google_service_account.api[0].email}"
+}
+
 resource "google_secret_manager_secret_iam_member" "worker" {
   for_each  = local.apply_enabled ? local.worker_secret_env_when_mounted : {}
   project   = var.project_id
@@ -317,7 +337,8 @@ resource "google_cloud_run_v2_service" "api" {
   labels              = local.labels
   depends_on = [
     google_project_service.stage_f,
-    google_secret_manager_secret_iam_member.api_business_delivery_maintenance
+    google_secret_manager_secret_iam_member.api_business_delivery_maintenance,
+    google_secret_manager_secret_iam_member.api_calendar_pilot_system_admin
   ]
 
   template {
@@ -430,6 +451,18 @@ resource "google_cloud_run_v2_service" "api" {
             secret_key_ref {
               secret  = google_secret_manager_secret.runtime["c1-business-delivery-maintenance-emails"].secret_id
               version = var.business_delivery_maintenance_emails_secret_version
+            }
+          }
+        }
+      }
+      dynamic "env" {
+        for_each = local.apply_enabled && local.calendar_pilot_system_admin_pin_numeric ? toset(["enabled"]) : toset([])
+        content {
+          name = "CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS"
+          value_source {
+            secret_key_ref {
+              secret  = google_secret_manager_secret.runtime["c1-staff-system-admin-allowlist"].secret_id
+              version = var.calendar_pilot_system_admin_secret_version
             }
           }
         }

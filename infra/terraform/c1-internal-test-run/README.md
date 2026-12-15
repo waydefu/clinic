@@ -69,6 +69,19 @@ numeric pin and the prerequisites flag `true`.
 Inspect and apply each complete plan under fresh authority. Do not enable this
 gate in production or for real data.
 
+The optional maintainer (`system_admin`) allowlist of
+`MAINTAINER-ROLE-2026-12-15` follows the same two stages, without a report
+gate. With the defaults (`calendar_pilot_system_admin_secret_version =
+"not_granted"`, `calendar_pilot_system_admin_prerequisites_enabled = false`)
+the plan has no `c1-staff-system-admin-allowlist` container, no binding and no
+`CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS` env, which the API reads as "no
+maintainer". Stage 1 sets the prerequisites flag `true` (empty container and
+API-only accessor binding). Add the allowlist as a Secret Manager version
+through the approved private process; never put it in Terraform values. Stage 2
+sets `calendar_pilot_system_admin_secret_version` to that numeric version
+(never `latest`) and keeps the flag `true`; only the API mounts it. To remove
+the maintainer, return the pin to `not_granted` with the flag still `true`.
+
 `CALENDAR_PILOT_FIREBASE_AUTH_DOMAIN` is the explicit non-secret input
 `firebase_auth_domain`. There is no fallback to
 `${project_id}.firebaseapp.com`. Empty is allowed only while
