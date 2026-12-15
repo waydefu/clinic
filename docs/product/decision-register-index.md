@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| MAINTAINER-ROLE-2026-12-15：維護者角色、維護者頁與它的權限 | 2026-12-15 | approved |
 | SCOPE-GOVERNANCE-2026-12-15：衝突時的先後、範圍加減同一本帳、交付前的攻擊者檢查 | 2026-12-15 | approved |
 | DELIVERY-DATE-2026-12-15：交付日由 12/19 改為 12/25 | 2026-12-15 | approved |
 | PRODUCT-DIRECTION-2026-12-15：第一期的定位、設計標準與文件瘦身 | 2026-12-15 | approved |
