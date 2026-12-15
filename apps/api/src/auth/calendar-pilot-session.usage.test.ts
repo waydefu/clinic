@@ -414,7 +414,7 @@ describe('CalendarPilotSessionService usage class (MAINTAINER-USAGE-2026-12-15)'
     await service(db, MAINTENANCE_EMAIL, true, {
       ...ENVIRONMENT,
       BUSINESS_DELIVERY_MAINTENANCE_EMAILS: 'not-an-email'
-    } as NodeJS.ProcessEnv).create(ID_TOKEN, NOW);
+    }).create(ID_TOKEN, NOW);
     expect(storedSession(db)).not.toHaveProperty('usageClass');
   });
 
