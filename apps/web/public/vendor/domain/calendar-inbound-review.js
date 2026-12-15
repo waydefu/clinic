@@ -3,10 +3,15 @@ import { isOnBookingKindGrid } from './calendar-projection.js';
 import { isRole } from './roles.js';
 /**
  * Clinic Calendar inbound review. Calendar never mutates Firestore until a
- * manager or front_desk approves a durable candidate against a fresh DB read.
+ * manager, front_desk or system_admin (MAINTAINER-ROLE-2026-12-15) approves a
+ * durable candidate against a fresh DB read.
  * `accepted` remains the public contract status (not a second "approved").
  */
-export const CALENDAR_REVIEW_ROLES = ['manager', 'front_desk'];
+export const CALENDAR_REVIEW_ROLES = [
+    'manager',
+    'front_desk',
+    'system_admin'
+];
 export const CALENDAR_CANDIDATE_STATUSES = [
     'pending',
     'accepted',

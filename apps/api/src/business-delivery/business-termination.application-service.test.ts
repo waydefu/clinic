@@ -143,10 +143,12 @@ const closeBody = {
 };
 
 describe('BusinessTerminationApplicationService permissions and reauthentication', () => {
-  it('grants termination operations to the manager role only', async () => {
-    expect(managers).toHaveLength(1);
+  it('grants termination operations to manager and system_admin only (MAINTAINER-ROLE-2026-12-15)', async () => {
+    expect(managers).toEqual(['manager', 'system_admin']);
     const { service, repository } = setup();
-    for (const role of ROLES.filter((candidate) => candidate !== MANAGER)) {
+    for (const role of ROLES.filter(
+      (candidate) => !managers.includes(candidate)
+    )) {
       await expect(
         service.create(createBody, 'fresh', staff(role))
       ).rejects.toBeInstanceOf(AuthorizationDeniedError);
@@ -359,9 +361,19 @@ describe('BusinessTerminationApplicationService list', () => {
     ).toEqual(response);
   });
 
+  it('lets system_admin list terminations', async () => {
+    const { service } = setup();
+    const response = await service.list(staff('system_admin'));
+    expect(
+      admitResponse(BusinessTerminationListResponseSchema, response)
+    ).toEqual(response);
+  });
+
   it('refuses every other role before reading storage', async () => {
     const { service, repository } = setup();
-    for (const role of ROLES.filter((candidate) => candidate !== MANAGER)) {
+    for (const role of ROLES.filter(
+      (candidate) => !managers.includes(candidate)
+    )) {
       await expect(service.list(staff(role))).rejects.toBeInstanceOf(
         AuthorizationDeniedError
       );

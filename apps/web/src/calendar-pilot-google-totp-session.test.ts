@@ -203,6 +203,42 @@ describe('completeGoogleSignIn', () => {
     expect(ports.storage.getItem('calPilotRole')).toBe('manager');
   });
 
+  it.each(['front_desk', 'system_admin'])(
+    'stores the %s role the server returned',
+    async (role) => {
+      const user = {
+        syntheticId: 'staff_synthetic_001',
+        enrolledFactors: [{ factorId: 'totp' }]
+      };
+      const { ports } = portsWith({
+        resolveBootUser: vi.fn(() => Promise.resolve(user)),
+        createCalendarSession: vi.fn(() =>
+          Promise.resolve({ csrfToken: 'csrf_test', role })
+        )
+      });
+
+      const result = await completeGoogleSignIn(ports);
+
+      expect(result).toMatchObject({ csrfToken: 'csrf_test', role });
+      expect(ports.storage.getItem('calPilotRole')).toBe(role);
+    }
+  );
+
+  it('does not store a role the workbench does not know', async () => {
+    const user = {
+      syntheticId: 'staff_synthetic_001',
+      enrolledFactors: [{ factorId: 'totp' }]
+    };
+    const { ports } = portsWith({
+      resolveBootUser: vi.fn(() => Promise.resolve(user)),
+      createCalendarSession: vi.fn(() =>
+        Promise.resolve({ csrfToken: 'csrf_test', role: 'auditor' })
+      )
+    });
+    await completeGoogleSignIn(ports);
+    expect(ports.storage.getItem('calPilotRole')).toBeNull();
+  });
+
   it('signs out a stale first-factor user after session-exchange 401', async () => {
     const staleUser = {
       syntheticId: 'staff_synthetic_stale',

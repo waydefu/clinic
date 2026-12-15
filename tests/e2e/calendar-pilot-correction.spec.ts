@@ -55,6 +55,15 @@ const calendarBookingRole = ROLES.map((role) => {
 if (calendarBookingRole === undefined)
   throw new Error('No role has the canonical create-booking permission.');
 
+// MAINTAINER-ROLE-2026-12-15: the review page never reads the maintainer
+// tools, so a stray request from it must fail the test, not be answered.
+const MAINTAINER_ONLY_DENIAL = {
+  status: 403,
+  json: {
+    error: { code: 'AUTHORIZATION_DENIED', message: '沒有權限執行這個動作。' }
+  }
+};
+
 test.describe('CAL-PILOT controlled correction workbench', () => {
   test.beforeEach(async ({ page }) => {
     await suppressDailyNotice(page);
@@ -107,7 +116,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
         return;
       }
       if (path === '/v1/calendar/sources') {
-        await route.fulfill({ json: [] });
+        await route.fulfill(MAINTAINER_ONLY_DENIAL);
         return;
       }
       if (path === '/v1/calendar/candidates') {
@@ -141,7 +150,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
         return;
       }
       if (path === '/v1/calendar/synthetic-appointments') {
-        await route.fulfill({ json: [] });
+        await route.fulfill(MAINTAINER_ONLY_DENIAL);
         return;
       }
       if (path === '/v1/calendar/synthetic-patients') {
@@ -268,7 +277,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
         return;
       }
       if (path === '/v1/calendar/sources') {
-        await route.fulfill({ json: [] });
+        await route.fulfill(MAINTAINER_ONLY_DENIAL);
         return;
       }
       if (path === '/v1/calendar/candidates') {
@@ -308,7 +317,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
         return;
       }
       if (path === '/v1/calendar/synthetic-appointments') {
-        await route.fulfill({ json: [] });
+        await route.fulfill(MAINTAINER_ONLY_DENIAL);
         return;
       }
       if (path === '/v1/calendar/synthetic-patients') {
@@ -734,24 +743,40 @@ async function mockReview(
       route: import('@playwright/test').Route
     ) => Promise<boolean>;
     appointments?: unknown[];
+    availabilityBlocks?: unknown[];
+    /** The signed-in role; the maintainer tools answer 403 to anyone else. */
+    role?: string;
   } = {}
 ) {
+  const role = options.role ?? calendarBookingRole;
   const state = {
     candidates: reviewCandidates(),
     decisions: [] as Decision[],
     candidateReads: 0,
     statusReads: 0,
     deletes: 0,
-    appointments: options.appointments ?? []
+    appointments: options.appointments ?? [],
+    /** Every request to a maintainer-only route (MAINTAINER-ROLE-2026-12-15). */
+    maintainerRequests: [] as string[]
   };
   await page.route('**/v1/**', async (route) => {
     const request = route.request();
     const path = new URL(request.url()).pathname;
     if (path === '/v1/calendar-session/me') {
       await route.fulfill({
-        json: { actorId: 'opaque_server_staff', actorRole: calendarBookingRole }
+        json: { actorId: 'opaque_server_staff', actorRole: role }
       });
       return;
+    }
+    if (
+      path === '/v1/calendar/sources' ||
+      path.startsWith('/v1/calendar/synthetic-appointments')
+    ) {
+      state.maintainerRequests.push(`${request.method()} ${path}`);
+      if (role !== 'system_admin') {
+        await route.fulfill(MAINTAINER_ONLY_DENIAL);
+        return;
+      }
     }
     if (path === '/v1/calendar-session/client-config') {
       await route.fulfill({
@@ -818,7 +843,7 @@ async function mockReview(
         json: {
           generatedAt: '2030-09-01T00:00:00.000Z',
           sourceVersion: 1,
-          blocks: []
+          blocks: options.availabilityBlocks ?? []
         }
       });
       return;
@@ -866,6 +891,14 @@ const settledScroll = (page: import('@playwright/test').Page) =>
         };
         requestAnimationFrame(tick);
       })
+  );
+
+const MAINTAINER_URL = '/staff?calendarPilot=1&view=maintainer';
+
+/** A verified maintainer (system_admin) session; runs after the describe's own role init. */
+const asMaintainer = (page: import('@playwright/test').Page) =>
+  page.addInitScript(() =>
+    sessionStorage.setItem('calPilotRole', 'system_admin')
   );
 
 const card = (page: import('@playwright/test').Page, label: string) =>
@@ -1239,7 +1272,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
   }) => {
     const errors: string[] = [];
     page.on('pageerror', (error) => errors.push(error.message));
+    await asMaintainer(page);
     const state = await mockReview(page, {
+      role: 'system_admin',
       appointments: [
         {
           appointmentId: 'apt_opaque_020',
@@ -1261,7 +1296,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
         return true;
       }
     });
-    await page.goto('/staff?calendarPilot=1');
+    await page.goto(MAINTAINER_URL);
     const appointment = page
       .locator('[data-appointments] > li')
       .filter({ hasText: '測試患者 17' });
@@ -1656,10 +1691,10 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       ).toBeLessThanOrEqual(1);
     });
 
-  test('a phone sees the first decision before the calendar sources', async ({
+  test('a phone sees the first decision, and the review page carries none of the maintainer tools', async ({
     page
   }) => {
-    await mockReview(page);
+    const state = await mockReview(page);
     // 390×664 is the iPhone's visible height with the Safari toolbar shown.
     await page.setViewportSize({ width: 390, height: 664 });
     await page.goto('/staff?calendarPilot=1');
@@ -1674,18 +1709,12 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       expect(
         await part.evaluate((node) => node.getBoundingClientRect().bottom)
       ).toBeLessThanOrEqual(664);
-    expect(
-      await page.evaluate(() => {
-        const list = document.querySelector('[data-candidates]');
-        const sources = document.querySelector('[data-sources]');
-        return Boolean(
-          list &&
-          sources &&
-          list.compareDocumentPosition(sources) &
-            Node.DOCUMENT_POSITION_FOLLOWING
-        );
-      })
-    ).toBe(true);
+    await expect(
+      page.locator(
+        '[data-sources], [data-appointment-form], [data-appointments], [data-availability]'
+      )
+    ).toHaveCount(0);
+    expect(state.maintainerRequests).toEqual([]);
     // The sync metrics fold into one summary line on a phone.
     await expect(page.locator('[data-sync-details]')).not.toHaveAttribute(
       'open',
@@ -1770,11 +1799,6 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect
       .poll(statusTexts)
       .toEqual(['', '已讀取最新的同步狀態與待審清單。']);
-    // The calendar sources card is as tall as its content, not the list.
-    const sources = page
-      .locator('section')
-      .filter({ has: page.locator('[data-sources]') });
-    expect((await sources.boundingBox())!.height).toBeLessThan(300);
   });
 
   test('a refresh that cannot reach the server stays on the page; a 401 goes back to sign-in', async ({
@@ -2216,11 +2240,38 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(dialog.getByRole('button', { name: '關閉' })).toBeInViewport();
   });
 
-  test('rescheduling picks a day, then a listed time; busy and unmatched cards have their own colour', async ({
+  test('a pending appointment, busy and unmatched cards each have their own colour', async ({
+    page
+  }) => {
+    await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    // Pending appointment candidate blue, pending busy candidate grey,
+    // unmatched amber — all different.
+    const edge = (locator: ReturnType<typeof card>) =>
+      locator.evaluate((node) => getComputedStyle(node).borderInlineStartColor);
+    const colours = [
+      await edge(card(page, '測試患者 17 初診 止鼾')),
+      await edge(card(page, '忙碌・會議')),
+      await edge(card(page, '未對應事件'))
+    ];
+    expect(new Set(colours).size).toBe(3);
+  });
+
+  test('on the maintainer page, rescheduling picks a day, then a listed time; a booking and a busy block differ in colour', async ({
     page
   }) => {
     const reschedules: unknown[] = [];
+    await asMaintainer(page);
     await mockReview(page, {
+      role: 'system_admin',
+      availabilityBlocks: [
+        {
+          kind: 'busy',
+          bookingKind: null,
+          displayLabel: '忙碌・會議',
+          ...slot(21, 4)
+        }
+      ],
       appointments: [
         {
           appointmentId: 'apt_synthetic_020',
@@ -2241,7 +2292,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         await route.fulfill({ json: { appointment: {}, projection: null } });
       }
     );
-    await page.goto('/staff?calendarPilot=1');
+    await page.goto(MAINTAINER_URL);
     const appointment = page.locator('[data-appointments] > li').first();
     await appointment.getByRole('button', { name: '改期' }).click();
     const day = appointment.getByLabel('新的日期');
@@ -2263,17 +2314,14 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       startsAt: chosen,
       expectedVersion: 0
     });
-    // Colour edges: confirmed booking green, pending appointment candidate
-    // blue, pending busy candidate grey, unmatched amber — all different.
+    // Colour edges: a confirmed booking is green, a busy block grey.
     const edge = (locator: typeof appointment) =>
       locator.evaluate((node) => getComputedStyle(node).borderInlineStartColor);
-    const colours = [
-      await edge(page.locator('[data-appointments] > li').first()),
-      await edge(card(page, '測試患者 17 初診 止鼾')),
-      await edge(card(page, '忙碌・會議')),
-      await edge(card(page, '未對應事件'))
-    ];
-    expect(new Set(colours).size).toBe(4);
+    expect(
+      await edge(page.locator('[data-appointments] > li').first())
+    ).not.toBe(
+      await edge(page.locator('[data-availability] > li[data-kind="busy"]'))
+    );
   });
 
   test('at 200% text on a phone nothing leaves its card and 登出 stays on screen', async ({
@@ -2410,6 +2458,168 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       );
       await check('result message', 14);
     });
+});
+
+// MAINTAINER-ROLE-2026-12-15: Calendar sources and the synthetic appointment
+// tools moved off the review page onto a maintainer-only page.
+test.describe('CAL-PILOT maintainer page (MAINTAINER-ROLE-2026-12-15)', () => {
+  test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
+    await page.addInitScript((role) => {
+      if (sessionStorage.getItem('calPilotCsrf') === null)
+        sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', role);
+    }, calendarBookingRole);
+  });
+
+  const MOVED = ['日曆來源', '建立合成預約', '合成預約', '已核准的時段'];
+
+  test('a reviewer sees no maintainer link and none of the moved tools, and sends no maintainer request', async ({
+    page
+  }) => {
+    const state = await mockReview(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(
+      page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
+    ).toBeVisible();
+    for (const name of MOVED)
+      await expect(
+        page.getByRole('heading', { name, exact: true })
+      ).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '維護者工具' })).toHaveCount(0);
+    expect(state.maintainerRequests).toEqual([]);
+  });
+
+  test('the maintainer opens the tools from the review page by a plain link and can go back', async ({
+    page
+  }) => {
+    await asMaintainer(page);
+    const state = await mockReview(page, { role: 'system_admin' });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(
+      page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
+    ).toBeVisible();
+    // The review page itself reads none of the maintainer tools.
+    expect(state.maintainerRequests).toEqual([]);
+    await expect(
+      page.getByRole('link', { name: '維護者工具' })
+    ).toHaveAttribute('href', '/staff?calendarPilot=1&view=maintainer');
+    await page.getByRole('link', { name: '維護者工具' }).click();
+    await expect(page).toHaveURL(/view=maintainer/);
+    await expect(
+      page.getByRole('heading', { level: 1, name: '維護者工具' })
+    ).toBeVisible();
+    await page.goBack();
+    await expect(
+      page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
+    ).toBeVisible();
+  });
+
+  test('the maintainer page holds the three moved blocks, one primary button and the no-real-data notice', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await asMaintainer(page);
+    const state = await mockReview(page, { role: 'system_admin' });
+    await page.goto('/staff?calendarPilot=1&view=maintainer');
+    await expect(
+      page.getByRole('heading', { level: 1, name: '維護者工具' })
+    ).toBeVisible();
+    await expect(page).toHaveTitle('維護者工具｜一森渼診所');
+    for (const name of MOVED)
+      await expect(
+        page.getByRole('heading', { name, exact: true })
+      ).toBeVisible();
+    await expect(page.getByText('不得輸入真實資料')).toBeVisible();
+    await expect(page.locator('[data-candidates]')).toHaveCount(0);
+    await expect(
+      page.getByRole('link', { name: '回到日曆審核' })
+    ).toHaveAttribute('href', '/staff?calendarPilot=1');
+    await expect(
+      page.locator('.calendar-pilot-root .cp-button-primary')
+    ).toHaveText(['建立並同步到 Google 日曆']);
+    // The calendar sources card is as tall as its content, not the list.
+    const sources = page
+      .locator('section')
+      .filter({ has: page.locator('[data-sources]') });
+    expect((await sources.boundingBox())!.height).toBeLessThan(300);
+    // Reads only what this page shows: no review list.
+    expect(state.candidateReads).toBe(0);
+    expect(state.maintainerRequests).toContain('GET /v1/calendar/sources');
+  });
+
+  test('creating a synthetic appointment sends one idempotency key and a closed field set', async ({
+    page
+  }) => {
+    let created: Record<string, unknown> | undefined;
+    await asMaintainer(page);
+    await mockReview(page, { role: 'system_admin' });
+    // Registered after mockReview so it takes precedence over the catch-all.
+    await page.route('**/v1/calendar/synthetic-appointments', async (route) => {
+      if (route.request().method() !== 'POST') {
+        await route.fallback();
+        return;
+      }
+      created = route.request().postDataJSON() as Record<string, unknown>;
+      await route.fulfill({ json: { appointment: {}, projection: null } });
+    });
+    await page.goto('/staff?calendarPilot=1&view=maintainer');
+    await page
+      .getByRole('button', { name: '建立並同步到 Google 日曆' })
+      .click();
+    await expect.poll(() => created).toBeDefined();
+    expect(created).toMatchObject({
+      patientCode: 'A17',
+      bookingKind: 'initial',
+      serviceId: 'service_snoring',
+      expectedVersion: 0
+    });
+    expect(created?.idempotencyKey).toMatch(/^appointment_[0-9a-f]{32}$/);
+    expect(Object.keys(created ?? {}).sort()).toEqual([
+      'bookingKind',
+      'expectedVersion',
+      'idempotencyKey',
+      'patientCode',
+      'serviceId',
+      'startsAt'
+    ]);
+  });
+
+  test('a reviewer who opens the maintainer address gets a notice and a way back, and nothing is requested', async ({
+    page
+  }) => {
+    const state = await mockReview(page);
+    await page.goto('/staff?calendarPilot=1&view=maintainer');
+    await expect(page.getByText('這一頁只有維護者可以使用。')).toBeVisible();
+    await expect(page).toHaveTitle('維護者工具｜一森渼診所');
+    expect(state.maintainerRequests).toEqual([]);
+    expect(state.statusReads).toBe(0);
+    expect(state.candidateReads).toBe(0);
+    for (const name of MOVED)
+      await expect(
+        page.getByRole('heading', { name, exact: true })
+      ).toHaveCount(0);
+    await page.getByRole('link', { name: '回到日曆審核' }).click();
+    await expect(
+      page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
+    ).toBeVisible();
+  });
+
+  test('a 403 from the maintainer tools shows the same notice instead of signing out', async ({
+    page
+  }) => {
+    await asMaintainer(page);
+    await mockReview(page, { role: 'system_admin' });
+    await page.route('**/v1/calendar/sources', (route) =>
+      route.fulfill(MAINTAINER_ONLY_DENIAL)
+    );
+    await page.goto('/staff?calendarPilot=1&view=maintainer');
+    await expect(page.getByText('這一頁只有維護者可以使用。')).toBeVisible();
+    await expect(
+      page.getByRole('link', { name: '回到日曆審核' })
+    ).toBeVisible();
+    await expect(page.getByRole('button', { name: '登出' })).toBeVisible();
+  });
 });
 
 // Where the focused control sits after a decision: whole inside the

@@ -106,9 +106,22 @@ const staffLogin = (eventId: string, occurredAt: string, actorId: string) => ({
 });
 
 describe('BusinessDeliveryApplicationService permissions', () => {
-  it('grants both actions to exactly one role', () => {
-    expect(readers).toHaveLength(1);
-    expect(acknowledgers).toEqual(readers);
+  it('grants reading to manager and system_admin and acknowledging to manager only (MAINTAINER-ROLE-2026-12-15)', () => {
+    expect(readers).toEqual(['manager', 'system_admin']);
+    expect(acknowledgers).toEqual(['manager']);
+  });
+
+  it('lets system_admin read usage and milestones but never confirm launch or final payment', async () => {
+    const instance = service('2030-11-10T00:00:00.000Z');
+    const maintainer = staff('system_admin');
+    await expect(
+      instance.monthlyUsage({ month: '2030-10' }, maintainer)
+    ).resolves.toBeDefined();
+    await expect(instance.milestones(maintainer)).resolves.toBeDefined();
+    for (const milestone of ['formal_launch', 'final_payment'] as const)
+      await expect(
+        instance.acknowledge(milestone, {}, 'token', maintainer)
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
   });
 
   it.each(ROLES.filter((role) => !readers.includes(role)))(

@@ -36,6 +36,11 @@ describe('roles', () => {
     expect(ROLE_LABELS.manager).not.toBe(ROLE_LABELS.system_admin);
   });
 
+  // MAINTAINER-ROLE-2026-12-15: the screen shows system_admin as 維護者.
+  it('labels system_admin as the maintainer', () => {
+    expect(ROLE_LABELS.system_admin).toBe('維護者');
+  });
+
   describe('normaliseRole', () => {
     it('passes through canonical codes', () => {
       expect(normaliseRole('manager')).toBe('manager');

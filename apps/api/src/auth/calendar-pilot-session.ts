@@ -11,7 +11,8 @@ import {
   STAFF_ABSOLUTE_SESSION_MS,
   assertUtcTimestamp,
   evaluateStaffSession,
-  taipeiCalendarDateOf
+  taipeiCalendarDateOf,
+  type Role
 } from '@beauessence/domain';
 
 import type { AuthenticationContext } from './authentication-context.js';
@@ -77,7 +78,12 @@ export function calendarPilotSessionClearCookie(): string {
   return `${CALENDAR_PILOT_COOKIE}=; Max-Age=0; ${SESSION_COOKIE_SCOPE}`;
 }
 
-export type CalendarPilotStaffRole = 'manager' | 'front_desk';
+// MAINTAINER-ROLE-2026-12-15: the maintainer signs in as the existing
+// `system_admin` role from its own allowlist.
+export type CalendarPilotStaffRole = Extract<
+  Role,
+  'manager' | 'front_desk' | 'system_admin'
+>;
 
 export interface CalendarPilotSessionRecord {
   readonly actorId: string;
@@ -157,13 +163,25 @@ export function roleForCalendarPilotEmail(
   const frontDesk = splitAllowlist(
     environment['CALENDAR_PILOT_FRONT_DESK_EMAILS']
   );
-  if ([...managers].some((address) => frontDesk.has(address))) {
+  const maintainers = splitAllowlist(
+    environment['CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS']
+  );
+  // One address, one list: any overlap fails closed for every caller.
+  const lists = [managers, frontDesk, maintainers];
+  if (
+    lists.some((list, index) =>
+      lists
+        .slice(index + 1)
+        .some((other) => [...list].some((address) => other.has(address)))
+    )
+  ) {
     throw new AuthenticationRequiredError();
   }
   if (email === undefined) return undefined;
   const normalized = email.trim().toLowerCase();
   if (managers.has(normalized)) return 'manager';
   if (frontDesk.has(normalized)) return 'front_desk';
+  if (maintainers.has(normalized)) return 'system_admin';
   return undefined;
 }
 
@@ -391,6 +409,7 @@ export class CalendarPilotSessionService {
         const event = staffLoginUsageEvent({
           uid: decoded.uid,
           email: decoded.email,
+          role,
           occurredAt: now,
           environment: this.environment
         });

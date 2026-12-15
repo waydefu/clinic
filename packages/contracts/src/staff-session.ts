@@ -8,7 +8,13 @@ export const StaffSessionRequestSchema = z
 
 export type StaffSessionRequest = z.infer<typeof StaffSessionRequestSchema>;
 
-const StaffSessionRoleSchema = z.enum(['manager', 'front_desk']);
+// Mirrors the staff subset of `packages/domain/src/roles.ts`; `system_admin`
+// is the maintainer (MAINTAINER-ROLE-2026-12-15).
+const StaffSessionRoleSchema = z.enum([
+  'manager',
+  'front_desk',
+  'system_admin'
+]);
 
 /** GET /calendar-session/client-config */
 export const StaffSessionClientConfigResponseSchema = z

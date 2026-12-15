@@ -127,6 +127,36 @@ describe('evaluateAccess', () => {
   });
 });
 
+describe('MAINTAINER-ROLE-2026-12-15 system_admin grants', () => {
+  const access =
+    (role: AccessRequest['role'], permission: AccessRequest['permission']) =>
+    () =>
+      evaluateAccess(context(), {
+        role,
+        accountActive: true,
+        permission,
+        scope: { kind: 'any' }
+      });
+
+  it.each([
+    'correct_no_show',
+    'read_business_delivery',
+    'export_business_data',
+    'manage_business_retention',
+    'manage_business_termination'
+  ] as const)('allows system_admin to %s', (permission) => {
+    expect(access('system_admin', permission)).not.toThrow();
+    expect(access('manager', permission)).not.toThrow();
+  });
+
+  it('keeps confirming launch and final payment manager-only', () => {
+    expect(access('system_admin', 'acknowledge_business_milestone')).toThrow(
+      AuthorizationDeniedError
+    );
+    expect(access('manager', 'acknowledge_business_milestone')).not.toThrow();
+  });
+});
+
 describe('createRbacAppointmentPolicy', () => {
   it('permits a front-desk create', async () => {
     const policy = createRbacAppointmentPolicy(() => 'front_desk');

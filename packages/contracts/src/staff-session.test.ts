@@ -51,11 +51,32 @@ describe('staff session contracts', () => {
     }
   );
 
+  it('accepts the maintainer role on me and create', () => {
+    expect(
+      StaffSessionMeResponseSchema.safeParse({
+        actorId: 'user_001',
+        actorRole: 'system_admin'
+      }).success
+    ).toBe(true);
+    expect(
+      StaffSessionCreateResponseSchema.safeParse({
+        csrfToken: 'csrf-token',
+        role: 'system_admin'
+      }).success
+    ).toBe(true);
+  });
+
   it('rejects an unknown role', () => {
     expect(
       StaffSessionMeResponseSchema.safeParse({
         actorId: 'user_001',
         actorRole: 'owner'
+      }).success
+    ).toBe(false);
+    expect(
+      StaffSessionCreateResponseSchema.safeParse({
+        csrfToken: 'csrf-token',
+        role: 'auditor'
       }).success
     ).toBe(false);
   });

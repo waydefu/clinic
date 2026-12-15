@@ -112,7 +112,7 @@ export class BusinessRetentionApplicationService {
     });
   }
 
-  /** Manager-only; lists opaque archive candidates for a flagged record. */
+  /** Manager or system_admin (MAINTAINER-ROLE-2026-12-15); lists opaque archive candidates. */
   public async identityCandidates(
     patientId: unknown,
     authentication: AuthenticationContext
@@ -125,7 +125,7 @@ export class BusinessRetentionApplicationService {
   }
 
   /**
-   * Manager-only finder so forms need no hand-typed ID. At most 20 rows; an
+   * Manager/system_admin finder so forms need no hand-typed ID. At most 20 rows; an
    * empty or over-long query is refused before anything is read.
    */
   public async searchPatients(

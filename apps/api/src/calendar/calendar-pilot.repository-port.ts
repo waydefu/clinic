@@ -12,13 +12,15 @@ import type {
   SyntheticAppointmentCommandResponse
 } from '@beauessence/contracts';
 
+import type { CalendarPilotStaffRole } from '../auth/calendar-pilot-session.js';
+
 export interface CalendarCandidateReviewCommand {
   readonly candidateId: string;
   readonly action: 'accept' | 'reject' | 'resolve_system' | 'resolve_google';
   readonly expectedVersion: number;
   readonly idempotencyKey: string;
   readonly actorId: string;
-  readonly actorRole: 'manager' | 'front_desk';
+  readonly actorRole: CalendarPilotStaffRole;
   readonly occurredAt: string;
 }
 
@@ -26,7 +28,7 @@ export type CalendarCandidateCorrectionCommand =
   CorrectCalendarCandidateRequest & {
     readonly candidateId: string;
     readonly actorId: string;
-    readonly actorRole: 'manager' | 'front_desk';
+    readonly actorRole: CalendarPilotStaffRole;
     readonly occurredAt: string;
   };
 

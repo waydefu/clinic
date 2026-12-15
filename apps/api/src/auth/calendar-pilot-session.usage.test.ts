@@ -9,6 +9,7 @@ import { CalendarPilotSessionService } from './calendar-pilot-session.js';
 const NOW = '2030-10-01T01:00:00.000Z';
 const EMAIL = 'staff.runtime@example.test';
 const MAINTENANCE_EMAIL = 'staff.maintenance@example.test';
+const MAINTAINER_EMAIL = 'staff.maintainer@example.test';
 const UID = 'uid_usage_fixture_001';
 const ID_TOKEN = 'id_token_usage_fixture';
 const COOKIE = 'session_cookie_usage_fixture';
@@ -164,6 +165,42 @@ describe('CalendarPilotSessionService usage ingress', () => {
     expect(db.transactionCalls).toBe(1);
     expect(db.stored.has('bd_milestones/first_eligible_use')).toBe(false);
   });
+
+  it.each<[string, string | undefined]>([
+    ['valid and not listing the maintainer', MAINTENANCE_EMAIL],
+    [
+      'valid and also listing the maintainer',
+      `${MAINTENANCE_EMAIL},${MAINTAINER_EMAIL}`
+    ],
+    ['missing', undefined],
+    ['malformed', 'not-an-email']
+  ])(
+    'classifies a system_admin login as maintenance when the maintenance allowlist is %s (MAINTAINER-ROLE-2026-12-15)',
+    async (_label, maintenanceAllowlist) => {
+      const db = fakeDb();
+      const environment = {
+        CALENDAR_PILOT_MANAGER_EMAILS: EMAIL,
+        CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS: MAINTAINER_EMAIL,
+        BUSINESS_DELIVERY_MAINTENANCE_EMAILS: maintenanceAllowlist
+      } as NodeJS.ProcessEnv;
+      const created = await service(
+        db,
+        MAINTAINER_EMAIL,
+        true,
+        environment
+      ).create(ID_TOKEN, NOW);
+      expect(created.authentication.actorRole).toBe('system_admin');
+      const events = usageEvents(db);
+      expect(events).toHaveLength(1);
+      expect(events[0]![1]['eventClass']).toBe('maintenance');
+      expect(db.stored.has('bd_milestones/first_eligible_use')).toBe(false);
+      expect(
+        db.stored.has(
+          `bd_milestones/${staffUsageCaptureGapDocumentId('2030-10')}`
+        )
+      ).toBe(false);
+    }
+  );
 
   it('creates sessions without login usage when the maintenance allowlist is not ready', async () => {
     const roleEnvironment = {

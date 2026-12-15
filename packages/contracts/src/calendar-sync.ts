@@ -137,7 +137,8 @@ export const CalendarChangeCandidateSchema = z
     suggestionMethod: z.literal('phone_month_day').optional(),
     // Read-time only: the linked clinic appointment's patient name for staff
     // review cards (STAFF-LIST-PATIENT-DISPLAY-2026-11-23, 2026-12-06 extension
-    // bullet: name only, manager/front_desk). Never stored.
+    // bullet: name only, manager/front_desk and, since
+    // MAINTAINER-ROLE-2026-12-15, system_admin). Never stored.
     appointmentPatientName: z.string().min(1).max(30).optional(),
     changedFields: z
       .array(z.enum(['startsAt', 'endsAt', 'operationalStatus']))

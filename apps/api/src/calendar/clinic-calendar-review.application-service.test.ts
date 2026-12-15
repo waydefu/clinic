@@ -282,6 +282,52 @@ describe('ClinicCalendarReviewApplicationService', () => {
     expect(denied.reschedule).not.toHaveBeenCalled();
   });
 
+  it('lets system_admin (the maintainer) review and resolve, and still denies a patient', async () => {
+    const maintainer = {
+      actorId: 'maintainer_001',
+      actorRole: 'system_admin' as const
+    };
+    const reviewed = harness();
+    await expect(
+      reviewed.service.tryReview({
+        candidateId: 'candidate_001',
+        action: 'accept',
+        command: {
+          idempotencyKey: 'calendar_candidate_0004',
+          expectedVersion: 1
+        },
+        authentication: maintainer
+      })
+    ).resolves.toMatchObject({ candidate: { status: 'accepted' } });
+
+    const resolved = harness({ candidate: { ...pending, status: 'conflict' } });
+    await expect(
+      resolved.service.tryResolve({
+        candidateId: 'candidate_001',
+        resolution: 'system',
+        command: {
+          idempotencyKey: 'calendar_candidate_0005',
+          expectedVersion: 1
+        },
+        authentication: maintainer
+      })
+    ).resolves.toMatchObject({ candidate: { status: 'rejected' } });
+
+    const denied = harness({ candidate: { ...pending, status: 'conflict' } });
+    await expect(
+      denied.service.tryResolve({
+        candidateId: 'candidate_001',
+        resolution: 'system',
+        command: {
+          idempotencyKey: 'calendar_candidate_0006',
+          expectedVersion: 1
+        },
+        authentication: { actorId: 'patient_001', actorRole: 'patient' }
+      })
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    expect(denied.review).not.toHaveBeenCalled();
+  });
+
   it('rejects without mutating the appointment', async () => {
     const { service, reschedule, committed } = harness();
     const rejected = await service.tryReview({

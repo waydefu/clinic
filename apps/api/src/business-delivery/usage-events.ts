@@ -1,5 +1,7 @@
 import { createHash, randomUUID } from 'node:crypto';
 
+import type { Role } from '@beauessence/domain';
+
 /**
  * CP-03 usage ingress (ADR-0008). Classified events share a Firestore
  * transaction with the login or booking they describe. An unclassifiable
@@ -68,29 +70,35 @@ export function actorRefForUid(uid: string): string {
 /**
  * Maintenance and developer accounts are listed by configuration
  * (`BUSINESS_DELIVERY_MAINTENANCE_EMAILS`) and classified at login time, so a
- * later configuration change cannot silently rewrite history.
+ * later configuration change cannot silently rewrite history. A
+ * `system_admin` (maintainer) login is always maintenance and never counts as
+ * clinic usage (MAINTAINER-ROLE-2026-12-15).
  */
 export function staffLoginUsageEvent(input: {
   readonly uid: string;
   readonly email: string | undefined;
+  readonly role: Role;
   readonly occurredAt: string;
   readonly environment: NodeJS.ProcessEnv;
 }): UsageEventRecordV1 | undefined {
   const maintenanceAllowlist =
     input.environment['BUSINESS_DELIVERY_MAINTENANCE_EMAILS'];
-  // Without a complete allowlist, staff cannot be safely classified as
+  const maintainer = input.role === 'system_admin';
+  // Without a complete allowlist, other staff cannot be safely classified as
   // runtime or maintenance. Let session creation proceed without emitting an
   // event or starting the first-use milestone.
-  if (!hasValidMaintenanceEmailAllowlist(maintenanceAllowlist))
+  if (!maintainer && !hasValidMaintenanceEmailAllowlist(maintenanceAllowlist))
     return undefined;
 
-  const maintenance = splitEmails(maintenanceAllowlist);
   const email = (input.email ?? '').trim().toLowerCase();
   return {
     schemaVersion: 1,
     eventId: `sl_${randomUUID().replaceAll('-', '')}`,
     kind: 'staff_login',
-    eventClass: maintenance.has(email) ? 'maintenance' : 'runtime',
+    eventClass:
+      maintainer || splitEmails(maintenanceAllowlist).has(email)
+        ? 'maintenance'
+        : 'runtime',
     occurredAt: input.occurredAt,
     actorRef: actorRefForUid(input.uid)
   };

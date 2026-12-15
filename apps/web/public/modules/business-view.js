@@ -533,6 +533,14 @@ export function createBusinessWriteRunner({
   };
 }
 
+export const MILESTONE_NOT_FOR_MAINTAINER = '這一步由診所主管確認。';
+
+/** 確認正式上線與尾款只有主管；維護者（system_admin）只看進度
+ * （MAINTAINER-ROLE-2026-12-15，伺服器同樣拒絕）。 */
+export function canAcknowledgeMilestones(role) {
+  return role !== 'system_admin';
+}
+
 /** Mounts the business workbench. A missing C1 CSRF token is a strict
  * no-network mode and leaves only the unavailable message visible. */
 export function initializeBusinessView({
@@ -852,7 +860,19 @@ export function initializeBusinessView({
         })
       );
       milestoneForms.replaceChildren();
-      if (data.formalLaunch.status === 'awaiting_acknowledgement') {
+      const mayAcknowledge = canAcknowledgeMilestones(
+        storage?.getItem('calPilotRole')
+      );
+      if (
+        !mayAcknowledge &&
+        (data.formalLaunch.status === 'awaiting_acknowledgement' ||
+          data.finalPayment.status === 'awaiting_acknowledgement')
+      )
+        milestoneForms.append(element('p', '', MILESTONE_NOT_FOR_MAINTAINER));
+      if (
+        mayAcknowledge &&
+        data.formalLaunch.status === 'awaiting_acknowledgement'
+      ) {
         const form = document.createElement('form');
         form.className = 'filter-bar';
         const launchDate = input('date', 'launchDate');
@@ -895,7 +915,10 @@ export function initializeBusinessView({
         });
         milestoneForms.append(form);
       }
-      if (data.finalPayment.status === 'awaiting_acknowledgement') {
+      if (
+        mayAcknowledge &&
+        data.finalPayment.status === 'awaiting_acknowledgement'
+      ) {
         const form = document.createElement('form');
         form.className = 'filter-bar';
         const evidenceRef = input('text', 'evidenceRef', {
