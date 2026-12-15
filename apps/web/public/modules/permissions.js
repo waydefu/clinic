@@ -15,6 +15,9 @@ import { PERMISSIONS } from './constants.js';
 // 稽核上永遠分得清楚。
 const rolePermissions = Object.freeze({
   manager: new Set(Object.values(PERMISSIONS)),
+  // 維護者（MAINTAINER-ROLE-2026-12-15）：除了確認正式上線與尾款（商務區另外
+  // 擋、伺服器只准 manager），權限與管理者相同。
+  system_admin: new Set(Object.values(PERMISSIONS)),
   front_desk: new Set([
     PERMISSIONS.CREATE_BOOKING,
     PERMISSIONS.CANCEL_BOOKING,
