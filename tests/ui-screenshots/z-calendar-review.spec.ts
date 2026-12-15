@@ -1,4 +1,4 @@
-// 日曆審核頁（/staff?calendarPilot=1）的視覺證據。全為合成資料：/v1 全部由 route 攔截，
+// 日曆審核頁（/staff?calendarPilot=1）與維護者頁（&view=maintainer，MAINTAINER-ROLE-2026-12-15）的視覺證據。全為合成資料：/v1 全部由 route 攔截，
 // 外部網址一律擋掉。慣例與 current-ui.spec.ts 相同（固定時鐘、warm 主題、reduced motion、
 // 檔名 <surface>--<state>--<viewport>--<theme>.png），狀態清單與 mock 取自
 // tests/e2e/phone-matrix.spec.ts 的「日曆審核」段（該檔未匯出，這裡只複製必要的部分）。
@@ -23,6 +23,7 @@ import {
 const BASE_URL = 'http://127.0.0.1:3211';
 const FIXED_TIME = '2026-07-29T01:00:00.000Z';
 const REVIEW_URL = '/staff?calendarPilot=1';
+const MAINTAINER_URL = '/staff?calendarPilot=1&view=maintainer';
 const NORMALIZATION_STYLESHEET_PATH =
   '/__ui-reference-capture-normalization.css';
 // 與 current-ui.spec.ts 相同：fullPage 時把 sticky／fixed 元件放回文流。
@@ -145,7 +146,11 @@ const MANY = [
     status: 'conflict',
     displayLabel: 'A19 初診 止鼾',
     ...at(12, 2),
-    before: { kind: 'appointment', displayLabel: 'A19 初診 止鼾', ...at(12, 5) }
+    before: {
+      kind: 'appointment',
+      displayLabel: 'A19 初診 止鼾',
+      ...at(12, 5)
+    }
   },
   {
     ...REVIEW_BASE,
@@ -166,7 +171,11 @@ const MANY = [
     appointmentId: 'apt_opaque_006',
     startsAt: null,
     endsAt: null,
-    before: { kind: 'appointment', displayLabel: 'A22 初診 醫美', ...at(17, 6) }
+    before: {
+      kind: 'appointment',
+      displayLabel: 'A22 初診 醫美',
+      ...at(17, 6)
+    }
   },
   INVALID
 ];
@@ -176,7 +185,56 @@ type Review = {
   decisionFails: boolean;
 };
 
-async function mockReview(page: Page, review: Review, theme: Theme) {
+// 維護者頁的合成資料：兩個日曆來源、一筆合成預約、一個預約占用與一個忙碌占用。
+const SOURCES = [
+  {
+    sourceId: 'calendar_source_001',
+    displayName: '測試日曆 A',
+    state: 'active',
+    active: true,
+    previous: false,
+    version: 2,
+    lastSyncedAt: '2030-09-01T00:00:00.000Z',
+    lastErrorCode: null
+  },
+  {
+    sourceId: 'calendar_source_002',
+    displayName: '測試日曆 B',
+    state: 'standby',
+    active: false,
+    previous: true,
+    version: 1,
+    lastSyncedAt: '2030-08-30T00:00:00.000Z',
+    lastErrorCode: null
+  }
+];
+const SYNTHETIC_APPOINTMENTS = [
+  {
+    appointmentId: 'apt_synthetic_020',
+    patientCode: 'A17',
+    bookingKind: 'initial',
+    serviceId: 'service_snoring',
+    ...at(20, 2),
+    status: 'confirmed',
+    version: 1
+  }
+];
+const AVAILABILITY_BLOCKS = [
+  {
+    kind: 'appointment',
+    bookingKind: 'initial',
+    displayLabel: 'A17 初診 止鼾',
+    ...at(20, 2)
+  },
+  { kind: 'busy', bookingKind: null, displayLabel: '忙碌・會議', ...at(21, 4) }
+];
+
+async function mockReview(
+  page: Page,
+  review: Review,
+  theme: Theme,
+  sessionRole: string = reviewRole as string
+) {
   await suppressDailyNotice(page);
   await page.addInitScript(
     ([role, value]) => {
@@ -184,7 +242,7 @@ async function mockReview(page: Page, review: Review, theme: Theme) {
       sessionStorage.setItem('calPilotRole', role as string);
       localStorage.setItem('beauessence_theme', value as string);
     },
-    [reviewRole, theme]
+    [sessionRole, theme]
   );
   await page.route(
     (url) => url.hostname !== '127.0.0.1',
@@ -195,7 +253,7 @@ async function mockReview(page: Page, review: Review, theme: Theme) {
     const path = new URL(request.url()).pathname;
     const json = (body: unknown) => route.fulfill({ json: body });
     if (path === '/v1/calendar-session/me')
-      return json({ actorId: 'opaque_server_staff', actorRole: reviewRole });
+      return json({ actorId: 'opaque_server_staff', actorRole: sessionRole });
     if (path === '/v1/calendar-session/client-config')
       return json({
         apiKey: 'test-api-key',
@@ -209,7 +267,9 @@ async function mockReview(page: Page, review: Review, theme: Theme) {
         activeSource: null,
         lastSuccessfulSyncAt: '2030-09-01T00:00:00.000Z',
         nextScheduledSyncAt: '2030-09-01T00:15:00.000Z',
-        pendingCandidateCount: review.candidates.length,
+        pendingCandidateCount: review.candidates.filter(
+          (candidate) => candidate.status === 'pending'
+        ).length,
         conflictCount: review.candidates.filter(
           (candidate) => candidate.status === 'conflict'
         ).length,
@@ -230,19 +290,34 @@ async function mockReview(page: Page, review: Review, theme: Theme) {
       );
       return json({ candidate: {}, projection: null });
     }
+    const maintainer = sessionRole === 'system_admin';
     if (path === '/v1/calendar/availability')
       return json({
         generatedAt: '2030-09-01T00:00:00.000Z',
         sourceVersion: 1,
-        blocks: []
+        blocks: maintainer ? AVAILABILITY_BLOCKS : []
       });
     if (path === '/v1/calendar/synthetic-patients')
       return json([{ patientCode: 'A17' }]);
+    // 只有維護者讀得到日曆來源與合成預約；審核頁不會要，要了就讓截圖測試失敗。
     if (
       path === '/v1/calendar/sources' ||
       path === '/v1/calendar/synthetic-appointments'
-    )
-      return json([]);
+    ) {
+      if (!maintainer)
+        return route.fulfill({
+          status: 403,
+          json: {
+            error: {
+              code: 'AUTHORIZATION_DENIED',
+              message: '沒有權限執行這個動作。'
+            }
+          }
+        });
+      return json(
+        path === '/v1/calendar/sources' ? SOURCES : SYNTHETIC_APPOINTMENTS
+      );
+    }
     return route.fulfill({ status: 404, json: {} });
   });
 }
@@ -423,17 +498,58 @@ const GROUPS: { viewport: typeof DESKTOP; theme: Theme }[] = [
   { viewport: PHONE, theme: 'dark' }
 ];
 
+async function shoot(
+  page: Page,
+  viewport: typeof DESKTOP,
+  theme: Theme,
+  state: { id: string; fullPage: boolean },
+  route: string
+) {
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await page.addStyleTag({
+    url: `${BASE_URL}${NORMALIZATION_STYLESHEET_PATH}`
+  });
+  await page.mouse.move(-10, -10);
+  await settle(page);
+  const file = `calendar-review--${state.id}--${viewport.label}--${theme}.png`;
+  const bytes = await page.screenshot({
+    path: join(outputDirectory, file),
+    fullPage: state.fullPage,
+    animations: 'disabled',
+    caret: 'hide',
+    scale: 'css'
+  });
+  captures.push({
+    file,
+    route,
+    viewport: { width: viewport.width, height: viewport.height },
+    state: state.id,
+    theme,
+    captureKind: state.fullPage ? 'reference-full-page' : 'reference-viewport',
+    sha256: createHash('sha256').update(bytes).digest('hex')
+  });
+}
+
+async function openContext(
+  browser: import('@playwright/test').Browser,
+  viewport: typeof DESKTOP,
+  theme: Theme
+) {
+  const context = await browser.newContext({
+    baseURL: BASE_URL,
+    viewport: { width: viewport.width, height: viewport.height },
+    deviceScaleFactor: 1,
+    locale: 'zh-TW',
+    timezoneId: 'Asia/Taipei',
+    colorScheme: theme === 'dark' ? 'dark' : 'light',
+    reducedMotion: 'reduce'
+  });
+  return context;
+}
+
 for (const { viewport, theme } of GROUPS) {
   test(`calendar review ${viewport.label} ${theme}`, async ({ browser }) => {
-    const context = await browser.newContext({
-      baseURL: BASE_URL,
-      viewport: { width: viewport.width, height: viewport.height },
-      deviceScaleFactor: 1,
-      locale: 'zh-TW',
-      timezoneId: 'Asia/Taipei',
-      colorScheme: theme === 'dark' ? 'dark' : 'light',
-      reducedMotion: 'reduce'
-    });
+    const context = await openContext(browser, viewport, theme);
     const page = await context.newPage();
     const pageErrors: string[] = [];
     page.on('pageerror', (error) => pageErrors.push(error.message));
@@ -454,31 +570,7 @@ for (const { viewport, theme } of GROUPS) {
         if (!capture && state.walkOnly !== true) continue;
         await state.enter(page, review);
         if (!capture) continue;
-        await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
-        await page.addStyleTag({
-          url: `${BASE_URL}${NORMALIZATION_STYLESHEET_PATH}`
-        });
-        await page.mouse.move(-10, -10);
-        await settle(page);
-        const file = `calendar-review--${state.id}--${viewport.label}--${theme}.png`;
-        const bytes = await page.screenshot({
-          path: join(outputDirectory, file),
-          fullPage: state.fullPage,
-          animations: 'disabled',
-          caret: 'hide',
-          scale: 'css'
-        });
-        captures.push({
-          file,
-          route: REVIEW_URL,
-          viewport: { width: viewport.width, height: viewport.height },
-          state: state.id,
-          theme,
-          captureKind: state.fullPage
-            ? 'reference-full-page'
-            : 'reference-viewport',
-          sha256: createHash('sha256').update(bytes).digest('hex')
-        });
+        await shoot(page, viewport, theme, state, REVIEW_URL);
         await state.leave?.(page);
       }
       expect(pageErrors).toEqual([]);
@@ -486,4 +578,53 @@ for (const { viewport, theme } of GROUPS) {
       await context.close();
     }
   });
+}
+
+// MAINTAINER-ROLE-2026-12-15：維護者頁（日曆來源、合成預約工具、已核准的時段），
+// 維護者身分，warm 主題；另拍非維護者開同一網址時的說明（審核身分）。
+for (const viewport of [DESKTOP, PHONE]) {
+  const theme: Theme = 'warm';
+  for (const { id, sessionRole, expectText } of [
+    {
+      id: 'maintainer',
+      sessionRole: 'system_admin',
+      expectText: '建立合成預約'
+    },
+    {
+      id: 'maintainer-denied',
+      sessionRole: reviewRole as string,
+      expectText: '這一頁只有維護者可以使用。'
+    }
+  ])
+    test(`calendar ${id} ${viewport.label} ${theme}`, async ({ browser }) => {
+      const context = await openContext(browser, viewport, theme);
+      const page = await context.newPage();
+      const pageErrors: string[] = [];
+      page.on('pageerror', (error) => pageErrors.push(error.message));
+      try {
+        const review: Review = { candidates: [], decisionFails: false };
+        await mockReview(page, review, theme, sessionRole);
+        await page.route(`**${NORMALIZATION_STYLESHEET_PATH}`, (route) =>
+          route.fulfill({
+            status: 200,
+            contentType: 'text/css; charset=utf-8',
+            body: FULL_PAGE_CAPTURE_STYLE
+          })
+        );
+        await page.clock.setFixedTime(FIXED_TIME);
+        await page.goto(MAINTAINER_URL);
+        await expect(page.getByText(expectText).first()).toBeVisible();
+        await waitForScrollIdle(page);
+        await shoot(
+          page,
+          viewport,
+          theme,
+          { id, fullPage: true },
+          MAINTAINER_URL
+        );
+        expect(pageErrors).toEqual([]);
+      } finally {
+        await context.close();
+      }
+    });
 }
