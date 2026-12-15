@@ -642,11 +642,21 @@ async function mockReview(page: Page, review: Review) {
       await route.fulfill({ json: [{ patientCode: 'A17' }] });
       return;
     }
+    // MAINTAINER-ROLE-2026-12-15: the review page never reads the maintainer
+    // tools; a stray request must fail the cell, not be answered.
     if (
       path === '/v1/calendar/sources' ||
-      path === '/v1/calendar/synthetic-appointments'
+      path.startsWith('/v1/calendar/synthetic-appointments')
     ) {
-      await route.fulfill({ json: [] });
+      await route.fulfill({
+        status: 403,
+        json: {
+          error: {
+            code: 'AUTHORIZATION_DENIED',
+            message: '沒有權限執行這個動作。'
+          }
+        }
+      });
       return;
     }
     await route.fulfill({ status: 404, json: {} });
