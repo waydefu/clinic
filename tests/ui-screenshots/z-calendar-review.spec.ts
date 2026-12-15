@@ -207,10 +207,12 @@ async function mockReview(page: Page, review: Review, theme: Theme) {
       return json({
         health: 'healthy',
         activeSource: null,
-        lastSuccessfulSyncAt: null,
-        nextScheduledSyncAt: null,
+        lastSuccessfulSyncAt: '2030-09-01T00:00:00.000Z',
+        nextScheduledSyncAt: '2030-09-01T00:15:00.000Z',
         pendingCandidateCount: review.candidates.length,
-        conflictCount: 0,
+        conflictCount: review.candidates.filter(
+          (candidate) => candidate.status === 'conflict'
+        ).length,
         expiresAt: '2030-09-30T00:00:00.000Z'
       });
     if (path === '/v1/calendar/candidates' && request.method() === 'GET')
