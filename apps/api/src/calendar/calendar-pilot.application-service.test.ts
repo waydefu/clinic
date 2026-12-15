@@ -529,8 +529,9 @@ describe.each(roleMatrix)(
       const service = new CalendarPilotApplicationService(repo.port, {
         nowUtc: () => NOW
       });
-      const outcome = (async () =>
-        invoke(service, { actorId: 'synthetic_actor', actorRole }))();
+      const outcome = Promise.resolve().then(() =>
+        invoke(service, { actorId: 'synthetic_actor', actorRole })
+      );
       if (allowed.includes(actorRole)) {
         await outcome;
       } else {

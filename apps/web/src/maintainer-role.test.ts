@@ -66,7 +66,7 @@ describe('maintainer role in the workbench', () => {
             })
         }) as never
     });
-    const next = hydrateStaff(base, storage as never);
+    const next = hydrateStaff(base, storage);
     expect(next.session.authenticated).toBe(true);
     expect(next.session.account.role).toBe('system_admin');
     expect(next.session.permissions).toContain(PERMISSIONS.MANAGE_SCHEDULE);
