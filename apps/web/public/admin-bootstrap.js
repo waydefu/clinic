@@ -220,10 +220,13 @@ window.addEventListener('hashchange', () => {
   disposeBusinessView = () => {};
 });
 
+// 維護者（system_admin）與主管開同一批管理區：營業時間、帳號、公告、稽核、商務
+// （MAINTAINER-ROLE-2026-12-15）。確認正式上線與尾款只有主管，商務區自己擋。
 function isAdminSession() {
+  const role = state?.session?.account?.role;
   return (
     state?.session?.authenticated === true &&
-    state.session.account?.role === 'manager'
+    (role === 'manager' || role === 'system_admin')
   );
 }
 
@@ -800,10 +803,9 @@ function renderSession() {
   }
   elements['current-account-label'].textContent =
     `${state.session.account.label} · ${roleLabel(state.session.account.role)}`;
-  elements['current-account-boundary'].textContent =
-    state.session.account.role === 'manager'
-      ? `可設定營業時間、${isOnline ? '' : '改派個管、'}帳號與系統治理。`
-      : `可處理預約、到診、登錄回診指示${isOnline ? '' : '與首次個管指派'}。`;
+  elements['current-account-boundary'].textContent = isAdminSession()
+    ? `可設定營業時間、${isOnline ? '' : '改派個管、'}帳號與系統治理。`
+    : `可處理預約、到診、登錄回診指示${isOnline ? '' : '與首次個管指派'}。`;
   applyWorkspacePanel();
   window.dispatchEvent(
     new CustomEvent('beauessence:workbench-access-change', {

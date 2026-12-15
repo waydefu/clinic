@@ -596,17 +596,20 @@ const calendarBookingRole = ROLES.map((role) => {
     (left, right) => left.permissions.length - right.permissions.length
   )[0]?.role;
 
-async function mockCalendarPilot(page: Page) {
+async function mockCalendarPilot(
+  page: Page,
+  sessionRole: string | undefined = calendarBookingRole
+) {
   await suppressDailyNotice(page);
   await page.addInitScript((role) => {
     sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
-    sessionStorage.setItem('calPilotRole', role as string);
-  }, calendarBookingRole);
+    sessionStorage.setItem('calPilotRole', role);
+  }, sessionRole);
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const json: Record<string, unknown> | unknown[] =
       path === '/v1/calendar-session/me'
-        ? { actorId: 'opaque_server_staff', actorRole: calendarBookingRole }
+        ? { actorId: 'opaque_server_staff', actorRole: sessionRole }
         : path === '/v1/calendar-session/client-config'
           ? {
               apiKey: 'test-api-key',
@@ -812,11 +815,10 @@ for (const theme of THEMES) {
         expect(
           parseFloat(
             await page
-              .locator('.cp-form input, .cp-form select')
-              .first()
+              .locator('[data-candidate-filter]')
               .evaluate((el) => getComputedStyle(el).fontSize)
           ),
-          `${width} .cp-form 字級`
+          `${width} 候選篩選字級`
         ).toBeGreaterThanOrEqual(16);
         // CAL-UI-2 A10：審核頁跟著主題，欄位底色就是該主題的卡片底色。
         expect(field.background).toBe(
@@ -827,6 +829,41 @@ for (const theme of THEMES) {
         expectFocus(
           await focusByKeyboard(page, '[data-candidate-filter]'),
           `${width} 篩選下拉`
+        );
+      }
+    });
+
+    // MAINTAINER-ROLE-2026-12-15：合成預約表單搬到維護者頁，欄位規則跟著搬。
+    test('維護者頁：欄位邊框、字級與焦點框', async ({ page }) => {
+      await mockCalendarPilot(page, 'system_admin');
+      await applyTheme(page, '/staff?calendarPilot=1&view=maintainer', theme);
+      await expect(
+        page.getByRole('heading', { name: '建立合成預約' })
+      ).toBeVisible();
+      for (const width of WIDTHS) {
+        await page.setViewportSize({ width, height: 800 });
+        const field = await measure(page, '.cp-form select');
+        expectField(field, `${width} 合成預約欄位`);
+        expect(
+          parseFloat(
+            await page
+              .locator('.cp-form input, .cp-form select')
+              .first()
+              .evaluate((el) => getComputedStyle(el).fontSize)
+          ),
+          `${width} .cp-form 字級`
+        ).toBeGreaterThanOrEqual(16);
+        const label = await measure(page, '.cp-form label');
+        expect(
+          contrast(label.color, label.background),
+          `${width} .cp-form label 文字`
+        ).toBeGreaterThanOrEqual(4.5);
+        expect(field.background).toBe(
+          (await measure(page, '.cp-card')).background
+        );
+        expectFocus(
+          await focusByKeyboard(page, '.cp-form select'),
+          `${width} 合成預約下拉`
         );
       }
     });
@@ -872,7 +909,7 @@ for (const theme of THEMES) {
           () => getComputedStyle(document.documentElement).backgroundColor
         )
       );
-      for (const selector of ['.cp-form label', '.cp-filter']) {
+      for (const selector of ['.cp-filter']) {
         const m = await measure(page, selector);
         expect(
           contrast(m.color, m.background),

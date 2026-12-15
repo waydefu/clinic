@@ -36,34 +36,35 @@ interface Route {
   readonly allowed: readonly string[];
 }
 
-const STAFF = ['manager', 'front_desk'];
-const MANAGER = ['manager'];
+// MAINTAINER-ROLE-2026-12-15: sources and synthetic tools are maintainer-only.
+const STAFF = ['manager', 'front_desk', 'system_admin'];
+const MAINTAINER = ['system_admin'];
 
 const ROUTES: readonly Route[] = [
   { method: 'GET', url: '/v1/calendar/status', allowed: STAFF },
-  { method: 'GET', url: '/v1/calendar/sources', allowed: STAFF },
+  { method: 'GET', url: '/v1/calendar/sources', allowed: MAINTAINER },
   {
     method: 'POST',
     url: '/v1/calendar/sources/calendar_source_002/preflight',
     body: KEY,
-    allowed: MANAGER
+    allowed: MAINTAINER
   },
   {
     method: 'POST',
     url: '/v1/calendar/sources/calendar_source_002/activate',
     body: PREFLIGHT,
-    allowed: MANAGER
+    allowed: MAINTAINER
   },
   {
     method: 'GET',
     url: '/v1/calendar/sources/preflights/preflight_001',
-    allowed: MANAGER
+    allowed: MAINTAINER
   },
   {
     method: 'POST',
     url: '/v1/calendar/sources/rollback',
     body: PREFLIGHT,
-    allowed: MANAGER
+    allowed: MAINTAINER
   },
   { method: 'GET', url: '/v1/calendar/candidates', allowed: STAFF },
   {
@@ -109,21 +110,29 @@ const ROUTES: readonly Route[] = [
       serviceId: 'service_snoring',
       ...STARTS
     },
+    allowed: MAINTAINER
+  },
+  {
+    method: 'GET',
+    url: '/v1/calendar/synthetic-appointments',
+    allowed: MAINTAINER
+  },
+  {
+    method: 'GET',
+    url: '/v1/calendar/synthetic-patients',
     allowed: STAFF
   },
-  { method: 'GET', url: '/v1/calendar/synthetic-appointments', allowed: STAFF },
-  { method: 'GET', url: '/v1/calendar/synthetic-patients', allowed: STAFF },
   {
     method: 'POST',
     url: '/v1/calendar/synthetic-appointments/appointment_001/reschedule',
     body: { ...KEY, ...STARTS },
-    allowed: STAFF
+    allowed: MAINTAINER
   },
   {
     method: 'POST',
     url: '/v1/calendar/synthetic-appointments/appointment_001/cancel',
     body: KEY,
-    allowed: STAFF
+    allowed: MAINTAINER
   }
 ];
 
@@ -362,11 +371,18 @@ describe('CalendarPilotController authorization', () => {
     }
   );
 
-  it.each(ROUTES.filter((r) => !r.allowed.includes('front_desk')))(
-    '$method $url forbids front_desk (manager-only) (403)',
-    async (route) => {
+  it.each(
+    ROUTES.flatMap((r) =>
+      STAFF.filter((role) => !r.allowed.includes(role)).map((role) => ({
+        ...r,
+        role
+      }))
+    )
+  )(
+    '$method $url forbids $role (maintainer-only) (403)',
+    async ({ role, ...route }) => {
       expect(
-        (await call(route, withSession('front_desk.front_001'))).statusCode
+        (await call(route, withSession(`${role}.staff_001`))).statusCode
       ).toBe(403);
     }
   );
@@ -388,7 +404,7 @@ describe('CalendarPilotController authorization', () => {
       const url = route.url.replace(/[a-z_]+_00[12]/, 'bad%20id');
       const response = await call(
         { ...route, url },
-        withSession('manager.m_001')
+        withSession('system_admin.m_001')
       );
       expect(response.statusCode).toBe(400);
     }
@@ -399,7 +415,7 @@ describe('CalendarPilotController authorization', () => {
     async (route) => {
       vi.stubEnv('GOOGLE_CLOUD_PROJECT', 'other-project');
       const spy = vi.spyOn(repo, 'listSyntheticAppointments');
-      const response = await call(route, withSession('manager.m_001'));
+      const response = await call(route, withSession('system_admin.m_001'));
       expect(response.statusCode).toBe(503);
       expect(spy).not.toHaveBeenCalled();
     }
@@ -408,17 +424,17 @@ describe('CalendarPilotController authorization', () => {
   it('takes the actor from the session, never from the request body', async () => {
     const spy = vi.spyOn(repo, 'cancelSyntheticAppointment');
     const route = ROUTES.at(-1)!;
-    const response = await call(route, withSession('front_desk.front_001'), {
+    const response = await call(route, withSession('system_admin.admin_001'), {
       ...KEY,
       actorId: 'someone_else',
       actorRole: 'manager'
     });
     expect(response.statusCode).toBe(400);
     expect(spy).not.toHaveBeenCalled();
-    await call(route, withSession('front_desk.front_001'));
+    await call(route, withSession('system_admin.admin_001'));
     expect(spy).toHaveBeenCalledWith(
       'appointment_001',
-      expect.objectContaining({ actorId: 'front_001' })
+      expect.objectContaining({ actorId: 'admin_001' })
     );
   });
 
@@ -430,7 +446,7 @@ describe('CalendarPilotController authorization', () => {
       ROUTES.find(
         (r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET'
       )!,
-      withSession('manager.m_001')
+      withSession('system_admin.m_001')
     );
     expect(response.statusCode).toBe(500);
     expect(response.body).not.toContain('LEAK_MARKER');
@@ -446,7 +462,7 @@ describe('CalendarPilotController authorization', () => {
       ROUTES.find(
         (r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET'
       )!,
-      withSession('manager.m_001')
+      withSession('system_admin.m_001')
     );
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([APPOINTMENT]);
@@ -461,7 +477,7 @@ describe('CalendarPilotController authorization', () => {
       ROUTES.find(
         (r) => r.url.endsWith('/synthetic-appointments') && r.method === 'GET'
       )!,
-      withSession('manager.m_001')
+      withSession('system_admin.m_001')
     );
     expect(response.statusCode).toBe(200);
     expect(response.json()).toEqual([stored]);

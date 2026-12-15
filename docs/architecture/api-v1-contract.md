@@ -58,7 +58,7 @@ Routes being mounted is not production, real-data or deployment authority.
 - `POST /v1/business-delivery/retention/restore`
 - `GET /v1/business-delivery/retention/identity-candidates`
 - `GET /v1/business-delivery/retention/identity-reviews`
-- `POST /v1/business-delivery/retention/patient-search` (manager-only session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter)
+- `POST /v1/business-delivery/retention/patient-search` (manager or system_admin session + CSRF; strict JSON body `{ q: string }`, never a URL query parameter)
 - `POST /v1/business-delivery/retention/confirm-identity`
 - `POST /v1/business-delivery/retention/permanent-delete`
 - `POST /v1/business-delivery/retention/legal-hold`
@@ -67,6 +67,10 @@ Routes being mounted is not production, real-data or deployment authority.
 - `GET /v1/business-delivery/terminations/:terminationId`
 - `POST /v1/business-delivery/terminations/:terminationId/acknowledgements`
 - `POST /v1/business-delivery/terminations/:terminationId/close`
+
+Roles (MAINTAINER-ROLE-2026-12-15): `manager` and `system_admin` read usage
+and milestones and run exports, retention and termination; only `manager`
+acknowledges a milestone (launch confirmation and final payment).
 
 Contracts and per-operation validation are owned by the corresponding
 business-delivery application services and `@beauessence/contracts` schemas;
@@ -103,6 +107,15 @@ and mounting a route is not production or deployment authority.
 - `GET /v1/calendar/synthetic-patients`
 - `POST /v1/calendar/synthetic-appointments/:appointmentId/reschedule`
 - `POST /v1/calendar/synthetic-appointments/:appointmentId/cancel`
+
+Roles (MAINTAINER-ROLE-2026-12-15): staff sign in through the manager,
+front-desk or maintainer (`system_admin`) allowlist; an address on more than
+one list is refused, and an empty maintainer list means no maintainer.
+`manager`, `front_desk` and `system_admin` read status, candidates and
+availability and review candidates (accept, reject, resolve, correct), and read
+`GET /v1/calendar/synthetic-patients` because the correction dialog offers its
+codes. The `sources` routes and the `synthetic-appointments` routes are
+`system_admin` only.
 
 `CalendarWatchController` (`POST /v1/calendar-watch`) exists in source but is not
 in any module's `controllers` list, so it is not routed.
@@ -221,7 +234,7 @@ promote those rows to routed production booking.
 | Booking lead time (C-02) | n/a | `earliestBookingLeadMsFor(actorRole)` in `packages/domain` (`BOOKING_LEAD_EXEMPT_ROLES` in `roles.ts`) | Create, reschedule and `GET` slot grid take the lead from the verified `actorRole`: `manager`, `front_desk` and `system_admin` have no 2-hour lead (only started or past slots are refused); every other role, patients included, keeps `EARLIEST_BOOKING_LEAD_MS`. The role never comes from the request body. A slot taken by someone else is reported `SLOT_TAKEN`, not `SLOT_TOO_SOON`. |
 | Reschedule | `RescheduleAppointmentRequestSchema` / `RescheduleAppointmentResponseSchema` | `AppointmentApplicationService.reschedule` → `RescheduleRequest` | IP-001 fail-closed `POST /v1/bookings/:id/reschedule`. Patient cutoff is the same day-10:00 Asia/Taipei window as cancel. Default 503. Not public production; D-004/D-005 stay pending. |
 | Delete appointment record | `DeleteAppointmentRequestSchema` / `DeleteAppointmentResponseSchema` | `AppointmentApplicationService.delete` → `planDeletion` | IP-001 fail-closed `POST /v1/bookings/:id/delete`. Manager/system_admin only (`delete_appointment`). Closed `reasonCode` required. Default 503. Front-desk delegated authorization stays unrouted. Patient-initiated erasure remains D-002. Not public production. |
-| Correct no-show (C-03) | `CorrectNoShowRequestSchema` / `CorrectNoShowResponseSchema` | `AppointmentApplicationService.correctNoShow` → `planNoShowCorrection` → `FirestoreBookingRepository.correctNoShow` (one transaction: slot, patient booking guard, follow-up pointer for a follow-up, appointment status, audit, calendar outbox, idempotency record) | IP-001 fail-closed `POST /v1/bookings/:id/correct-no-show` (`PHASE1-DECISIONS-2026-12-01` C-03). `correct_no_show` is `manager` only; front_desk, system_admin and every other role get 403 before any read. Body `{ idempotencyKey, restoreTo: confirmed\|arrived, reasonCode: no_show_staff_error\|no_show_patient_arrived_late }`, no free text. Only a `no_show` whose start is today (Asia/Taipei). The slot is re-taken in the same transaction; 409 with reason `SLOT_TAKEN` when someone else holds it, `SLOT_NOT_ON_GRID` when it is off the published grid, `ACTIVE_BOOKING_LIMIT` when the patient already has 2 unfinished bookings, `NO_SHOW_CORRECTION_NOT_SAME_DAY` for another day; a non-no-show is 409 without a reason. Audit action `appointment_no_show_corrected` with `reasonCode` set to the closed code. Same-key replay returns the first result. Default 503. Not public production; D-005 stays pending. |
+| Correct no-show (C-03) | `CorrectNoShowRequestSchema` / `CorrectNoShowResponseSchema` | `AppointmentApplicationService.correctNoShow` → `planNoShowCorrection` → `FirestoreBookingRepository.correctNoShow` (one transaction: slot, patient booking guard, follow-up pointer for a follow-up, appointment status, audit, calendar outbox, idempotency record) | IP-001 fail-closed `POST /v1/bookings/:id/correct-no-show` (`PHASE1-DECISIONS-2026-12-01` C-03). `correct_no_show` is `manager` and `system_admin` (MAINTAINER-ROLE-2026-12-15); front_desk and every other role get 403 before any read. Body `{ idempotencyKey, restoreTo: confirmed\|arrived, reasonCode: no_show_staff_error\|no_show_patient_arrived_late }`, no free text. Only a `no_show` whose start is today (Asia/Taipei). The slot is re-taken in the same transaction; 409 with reason `SLOT_TAKEN` when someone else holds it, `SLOT_NOT_ON_GRID` when it is off the published grid, `ACTIVE_BOOKING_LIMIT` when the patient already has 2 unfinished bookings, `NO_SHOW_CORRECTION_NOT_SAME_DAY` for another day; a non-no-show is 409 without a reason. Audit action `appointment_no_show_corrected` with `reasonCode` set to the closed code. Same-key replay returns the first result. Default 503. Not public production; D-005 stays pending. |
 | Appointment note update | `UpdateAppointmentNotesRequestSchema` / `UpdateAppointmentNotesResponseSchema` | `AppointmentApplicationService.updateNotes` → `FirestoreBookingRepository.updateNotes` (one transaction: appointment, audit, idempotency record; no outbox) | IP-001 fail-closed `POST /v1/bookings/:id/notes` (STAFF-NOTE-2026-11-28). `update_appointment_notes` for front_desk/manager/system_admin; patient and physician denied. Body: tags `same_day`/`overseas`/`long_distance` (unique, replace-all) and `noteText` ≤120. Rejected for cancelled / no_show. Audit `appointment_notes_updated` carries status and slot only, never the note. The staff clinic list returns `noteTags` / `noteText`. Default 503. Not public production; D-002 stays pending. |
 | Follow-up decision | `RecordFollowUpRequestSchema` / `RecordFollowUpResponseSchema` | `AppointmentApplicationService.recordFollowUp` → `planFollowUpDecision` (validates the target against the published follow-up grid and plans a separate reminder projection) | IP-001 fail-closed `POST /v1/bookings/:id/follow-up`. `decide_follow_up` for front_desk/consultant/manager/system_admin; patient and physician denied. Default 503. Browser categories/tags, free-text note, certificate count and case-manager shortcut stay off the command (D-001～D-003/D-007/D-014). Not public production; D-004 stays pending. |
 | Schedule publish | `PublishScheduleRequestSchema` / `PublishScheduleResponseSchema` | `ScheduleApplicationService.publish` → `planSchedulePublication` (optimistic version check + orphan-appointment guard; lazy slot docs) | IP-001 fail-closed `POST /v1/schedule/publish`, `GET /v1/schedule`, `GET /v1/slots`. Manager/system_admin publish; listing uses `create_appointment` scope `any`. Default 503. Not public production; D-004 stays pending. |
@@ -342,7 +355,7 @@ Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
 `PATIENT_LEGAL_HOLD`, `PATIENT_NOT_ARCHIVED`,
 `PATIENT_RETENTION_PERIOD_ACTIVE`, `PATIENT_ALREADY_ARCHIVED`,
 `SYNTHETIC_PATIENT_ALREADY_BOOKED`) are sent only to a
-signed-in manager or front-desk caller; anonymous and patient callers keep the
+signed-in manager, front-desk or system_admin caller; anonymous and patient callers keep the
 generic message and status. No message carries an id, name or phone.
 
 `correlationId` is opaque and must never be a phone number, email address,

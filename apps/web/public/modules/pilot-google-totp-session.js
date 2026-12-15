@@ -429,7 +429,11 @@ export async function completeGoogleSignIn(ports) {
     };
   }
 
-  if (session.role === 'manager' || session.role === 'front_desk') {
+  if (
+    session.role === 'manager' ||
+    session.role === 'front_desk' ||
+    session.role === 'system_admin'
+  ) {
     ports.storage.setItem('calPilotRole', session.role);
   }
   ports.storage.setItem('calPilotCsrf', session.csrfToken);

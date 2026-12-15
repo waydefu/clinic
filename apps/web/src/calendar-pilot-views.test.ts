@@ -1,0 +1,101 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  MAINTAINER_HREF,
+  REVIEW_HREF,
+  planCalendarScreen
+} from './calendar-pilot-views.js';
+
+const REVIEW = '?calendarPilot=1';
+const MAINTAINER = '?calendarPilot=1&view=maintainer';
+const MAINTAINER_ONLY_PATHS = [
+  '/calendar/sources',
+  '/calendar/synthetic-appointments'
+];
+
+// MAINTAINER-ROLE-2026-12-15
+describe('planCalendarScreen', () => {
+  it.each(['manager', 'front_desk', 'system_admin'])(
+    'gives %s the review view without the maintainer tools',
+    (role) => {
+      const plan = planCalendarScreen({ search: REVIEW, role });
+      expect(plan).toMatchObject({ view: 'review', denied: false });
+      expect(plan.requests).toEqual([
+        '/calendar/status',
+        '/calendar/candidates',
+        '/calendar/availability',
+        '/calendar/synthetic-patients'
+      ]);
+      for (const path of MAINTAINER_ONLY_PATHS)
+        expect(plan.requests).not.toContain(path);
+    }
+  );
+
+  it('shows the maintainer link to system_admin only', () => {
+    for (const role of ['manager', 'front_desk', undefined])
+      expect(
+        planCalendarScreen({ search: REVIEW, role }).showMaintainerLink
+      ).toBe(false);
+    expect(
+      planCalendarScreen({ search: REVIEW, role: 'system_admin' })
+        .showMaintainerLink
+    ).toBe(true);
+  });
+
+  it('gives system_admin the maintainer view and the three moved blocks data', () => {
+    const plan = planCalendarScreen({
+      search: MAINTAINER,
+      role: 'system_admin'
+    });
+    expect(plan).toMatchObject({
+      view: 'maintainer',
+      denied: false,
+      showMaintainerLink: false
+    });
+    expect(plan.requests).toEqual(
+      expect.arrayContaining([
+        '/calendar/sources',
+        '/calendar/synthetic-appointments',
+        '/calendar/availability',
+        '/calendar/synthetic-patients'
+      ])
+    );
+    expect(plan.requests).not.toContain('/calendar/candidates');
+  });
+
+  it.each(['manager', 'front_desk', 'patient', undefined])(
+    'denies the maintainer page to %s and sends no request',
+    (role) => {
+      expect(planCalendarScreen({ search: MAINTAINER, role })).toEqual({
+        view: 'maintainer',
+        denied: true,
+        showMaintainerLink: false,
+        requests: []
+      });
+    }
+  );
+
+  it('ignores the view parameter unless it says maintainer', () => {
+    expect(
+      planCalendarScreen({
+        search: `${REVIEW}&view=other`,
+        role: 'system_admin'
+      }).view
+    ).toBe('review');
+  });
+
+  it('keeps the patient page free of staff and maintainer requests', () => {
+    const plan = planCalendarScreen({
+      search: MAINTAINER,
+      role: 'system_admin',
+      isPatient: true
+    });
+    expect(plan).toMatchObject({ view: 'review', showMaintainerLink: false });
+    expect(plan.requests).toEqual(['/calendar/status']);
+  });
+
+  it('links the two views with plain query URLs, not the hash', () => {
+    expect(REVIEW_HREF).toBe('/staff?calendarPilot=1');
+    expect(MAINTAINER_HREF).toBe('/staff?calendarPilot=1&view=maintainer');
+  });
+});

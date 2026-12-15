@@ -186,9 +186,16 @@ const patientRequest = {
 };
 
 describe('BusinessRetentionApplicationService authorization', () => {
-  it('grants retention operations to exactly one role', () => {
-    expect(managers).toEqual(['manager']);
+  it('grants retention operations to manager and system_admin (MAINTAINER-ROLE-2026-12-15)', () => {
+    expect(managers).toEqual(['manager', 'system_admin']);
     expect(POLICY.retention).toEqual({ recoverableDays: 30 });
+  });
+
+  it('lets system_admin list identity candidates', async () => {
+    const { service } = setup();
+    await expect(
+      service.identityCandidates(PROVISIONAL_ID, staff('system_admin'))
+    ).resolves.toEqual(CANDIDATES);
   });
 
   it.each(ROLES.filter((role) => !managers.includes(role)))(

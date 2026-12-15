@@ -178,7 +178,8 @@ export const APPOINTMENT_STATUS_LABELS = Object.freeze({
 
 export const ROLE_LABELS = Object.freeze({
   manager: '主管',
-  front_desk: '櫃台員工'
+  front_desk: '櫃台員工',
+  system_admin: '維護者'
 });
 
 export const SYNTHETIC_CASE_MANAGERS = Object.freeze([

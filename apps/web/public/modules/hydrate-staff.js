@@ -9,7 +9,11 @@ export function hydrateStaff(state, storage = globalThis.sessionStorage) {
   if (!verified) return state;
   const csrf = storage?.getItem('calPilotCsrf');
   const role = storage?.getItem('calPilotRole');
-  if (!csrf || (role !== 'front_desk' && role !== 'manager')) return state;
+  if (
+    !csrf ||
+    (role !== 'front_desk' && role !== 'manager' && role !== 'system_admin')
+  )
+    return state;
   if (verified.csrfToken !== csrf || verified.actorRole !== role) return state;
   const account = {
     id: verified.actorId,

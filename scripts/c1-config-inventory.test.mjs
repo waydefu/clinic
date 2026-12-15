@@ -6,8 +6,10 @@ import ts from 'typescript';
 
 import { API_CLOUD_ALWAYS_REQUIRED_ENV } from '../apps/api/src/platform/runtime/c1-required-config.js';
 import {
+  evaluateRequiredCloudConfig,
   loadC1ConfigContract,
-  redactConfigForLogs
+  redactConfigForLogs,
+  requiredCloudConfigNames
 } from './c1-config-contract.mjs';
 import { envNamesRead } from './c1-env-read-inventory.mjs';
 
@@ -273,6 +275,32 @@ describe('environment inventory (B-45): code and contract, no values read', () =
     expect(calls.length).toBeGreaterThan(0);
     const names = envNamesRead(source);
     for (const name of calls) expect(names.has(name), name).toBe(true);
+  });
+
+  // MAINTAINER-ROLE-2026-12-15: an empty maintainer list means no maintainer,
+  // so the cloud config stays valid without it.
+  it('keeps the maintainer allowlist an optional secret reference', () => {
+    expect(
+      contract.entries.find(
+        (entry) => entry.name === 'CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS'
+      )
+    ).toMatchObject({
+      class: 'SECRET_REFERENCE',
+      secretId: 'c1-staff-system-admin-allowlist',
+      requiredFor: ['api'],
+      cloudRequired: false
+    });
+    expect(requiredCloudConfigNames('api')).not.toContain(
+      'CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS'
+    );
+    for (const value of [undefined, '', '  ']) {
+      expect(
+        evaluateRequiredCloudConfig(
+          { CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS: value },
+          'api'
+        ).missing.filter((name) => name.includes('SYSTEM_ADMIN'))
+      ).toEqual([]);
+    }
   });
 
   it('classifies the synthetic Calendar worker identity as non-secret', () => {

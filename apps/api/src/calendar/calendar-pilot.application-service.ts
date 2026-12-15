@@ -18,6 +18,7 @@ import type {
 } from '@beauessence/contracts';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
+import type { CalendarPilotStaffRole } from '../auth/calendar-pilot-session.js';
 import {
   AuthenticationRequiredError,
   AuthorizationDeniedError
@@ -29,22 +30,28 @@ export interface CalendarPilotClock {
   nowUtc(): string;
 }
 
-type StaffRole = 'manager' | 'front_desk';
+/**
+ * MAINTAINER-ROLE-2026-12-15: sync status, candidates, approved slots and
+ * review (and the synthetic patient list its correction dialog needs) are for
+ * all staff; Calendar sources and the synthetic appointment tools are for the
+ * maintainer (`system_admin`) only.
+ */
+const REVIEWERS: readonly CalendarPilotStaffRole[] = [
+  'manager',
+  'front_desk',
+  'system_admin'
+];
+const MAINTAINER: readonly CalendarPilotStaffRole[] = ['system_admin'];
 
 function requireRole(
   authentication: AuthenticationContext,
-  allowed: readonly StaffRole[]
-): StaffRole {
+  allowed: readonly CalendarPilotStaffRole[]
+): CalendarPilotStaffRole {
   if (!/^[A-Za-z0-9_-]{1,128}$/.test(authentication.actorId))
     throw new AuthenticationRequiredError();
-  if (
-    authentication.actorRole !== 'manager' &&
-    authentication.actorRole !== 'front_desk'
-  )
-    throw new AuthorizationDeniedError();
-  if (!allowed.includes(authentication.actorRole))
-    throw new AuthorizationDeniedError();
-  return authentication.actorRole;
+  const role = allowed.find((item) => item === authentication.actorRole);
+  if (role === undefined) throw new AuthorizationDeniedError();
+  return role;
 }
 
 /**
@@ -68,38 +75,40 @@ export class CalendarPilotApplicationService {
   public status(
     authentication: AuthenticationContext
   ): Promise<CalendarSyncStatus> {
-    requireRole(authentication, ['manager', 'front_desk']);
+    requireRole(authentication, REVIEWERS);
     return this.repository.getStatus(this.nowUtc());
   }
 
   public sources(
     authentication: AuthenticationContext
   ): Promise<readonly CalendarSourceSummary[]> {
-    requireRole(authentication, ['manager', 'front_desk']);
+    requireRole(authentication, MAINTAINER);
     return this.repository.listSources();
   }
 
   public candidates(
     authentication: AuthenticationContext
   ): Promise<readonly CalendarChangeCandidate[]> {
-    requireRole(authentication, ['manager', 'front_desk']);
+    requireRole(authentication, REVIEWERS);
     return this.repository.listCandidates();
   }
 
   public availability(
     authentication: AuthenticationContext
   ): Promise<CalendarAvailabilityResponse> {
-    requireRole(authentication, ['manager', 'front_desk']);
+    requireRole(authentication, REVIEWERS);
     return this.repository.getAvailability(this.nowUtc());
   }
 
   public appointments(authentication: AuthenticationContext) {
-    requireRole(authentication, ['manager', 'front_desk']);
+    requireRole(authentication, MAINTAINER);
     return this.repository.listSyntheticAppointments();
   }
 
   public patients(authentication: AuthenticationContext) {
-    requireRole(authentication, ['manager', 'front_desk']);
+    // The correction dialog picks a synthetic patient code, so reviewers read
+    // the list; creating and managing synthetic appointments stays maintainer-only.
+    requireRole(authentication, REVIEWERS);
     return this.repository.listSyntheticPatients();
   }
 
@@ -107,7 +116,7 @@ export class CalendarPilotApplicationService {
     preflightId: string,
     authentication: AuthenticationContext
   ) {
-    requireRole(authentication, ['manager']);
+    requireRole(authentication, MAINTAINER);
     return this.repository.getSourcePreflight(preflightId);
   }
 
@@ -115,7 +124,7 @@ export class CalendarPilotApplicationService {
     command: ActivateCalendarSourceRequest,
     authentication: AuthenticationContext
   ): Promise<CalendarSourcePreflightResponse> {
-    requireRole(authentication, ['manager']);
+    requireRole(authentication, MAINTAINER);
     return this.repository.requestSourcePreflight({
       ...command,
       actorId: authentication.actorId,
@@ -127,7 +136,7 @@ export class CalendarPilotApplicationService {
     command: ActivateCalendarSourceRequest & { readonly preflightId: string },
     authentication: AuthenticationContext
   ): Promise<CalendarSourceCommandResponse> {
-    requireRole(authentication, ['manager']);
+    requireRole(authentication, MAINTAINER);
     return this.repository.activateSource({
       ...command,
       actorId: authentication.actorId,
@@ -141,7 +150,7 @@ export class CalendarPilotApplicationService {
     },
     authentication: AuthenticationContext
   ): Promise<CalendarSourceCommandResponse> {
-    requireRole(authentication, ['manager']);
+    requireRole(authentication, MAINTAINER);
     return this.repository.rollbackSource({
       ...command,
       actorId: authentication.actorId,
@@ -155,7 +164,7 @@ export class CalendarPilotApplicationService {
     command: ReviewCalendarCandidateRequest,
     authentication: AuthenticationContext
   ): Promise<ReviewCalendarCandidateResponse> {
-    const role = requireRole(authentication, ['manager', 'front_desk']);
+    const role = requireRole(authentication, REVIEWERS);
     if (this.clinicReview !== undefined) {
       const clinic = await this.clinicReview.tryReview({
         candidateId,
@@ -180,7 +189,7 @@ export class CalendarPilotApplicationService {
     command: ResolveCalendarCandidateRequest,
     authentication: AuthenticationContext
   ): Promise<ReviewCalendarCandidateResponse> {
-    const role = requireRole(authentication, ['manager', 'front_desk']);
+    const role = requireRole(authentication, REVIEWERS);
     if (this.clinicReview !== undefined) {
       const clinic = await this.clinicReview.tryResolve({
         candidateId,
@@ -210,7 +219,7 @@ export class CalendarPilotApplicationService {
     command: CorrectCalendarCandidateRequest,
     authentication: AuthenticationContext
   ): Promise<ReviewCalendarCandidateResponse> {
-    const role = requireRole(authentication, ['manager', 'front_desk']);
+    const role = requireRole(authentication, REVIEWERS);
     return this.repository.correctCandidate({
       candidateId,
       ...command,
@@ -224,7 +233,7 @@ export class CalendarPilotApplicationService {
     command: CreateSyntheticAppointmentRequest,
     authentication: AuthenticationContext
   ): Promise<SyntheticAppointmentCommandResponse> {
-    requireRole(authentication, ['manager', 'front_desk']);
+    requireRole(authentication, MAINTAINER);
     return this.repository.createSyntheticAppointment({
       ...command,
       actorId: authentication.actorId,
@@ -237,7 +246,7 @@ export class CalendarPilotApplicationService {
     command: RescheduleSyntheticAppointmentRequest,
     authentication: AuthenticationContext
   ): Promise<SyntheticAppointmentCommandResponse> {
-    requireRole(authentication, ['manager', 'front_desk']);
+    requireRole(authentication, MAINTAINER);
     return this.repository.rescheduleSyntheticAppointment(appointmentId, {
       ...command,
       actorId: authentication.actorId,
@@ -250,7 +259,7 @@ export class CalendarPilotApplicationService {
     command: CancelSyntheticAppointmentRequest,
     authentication: AuthenticationContext
   ): Promise<SyntheticAppointmentCommandResponse> {
-    requireRole(authentication, ['manager', 'front_desk']);
+    requireRole(authentication, MAINTAINER);
     return this.repository.cancelSyntheticAppointment(appointmentId, {
       ...command,
       actorId: authentication.actorId,
