@@ -104,17 +104,23 @@ export function staffLoginUsageEvent(input: {
   };
 }
 
-/** One event per appointment; replays never reach the write, so no duplicates. */
+/**
+ * One event per appointment; replays never reach the write, so no duplicates.
+ * A booking the maintainer (`system_admin`) creates is maintenance and does
+ * not make the month a used month (MAINTAINER-USAGE-2026-12-15).
+ */
 export function bookingCreatedUsageEvent(input: {
   readonly appointmentId: string;
   readonly occurredAt: string;
+  readonly actorRole: string;
 }): UsageEventRecordV1 {
+  const maintainer: Role = 'system_admin';
   return {
     schemaVersion: 1,
     // Deterministic and bounded: appointment IDs may be up to 128 characters.
     eventId: `bc_${createHash('sha256').update(input.appointmentId).digest('hex').slice(0, 48)}`,
     kind: 'booking_created',
-    eventClass: 'runtime',
+    eventClass: input.actorRole === maintainer ? 'maintenance' : 'runtime',
     occurredAt: input.occurredAt
   };
 }

@@ -328,7 +328,8 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       // all. Replays return before this point, so each booking counts once.
       const usageEvent = bookingCreatedUsageEvent({
         appointmentId: plan.appointment.id,
-        occurredAt: request.requestedAt
+        occurredAt: request.requestedAt,
+        actorRole: request.audit.actorRole
       });
       // Keyed by appointment, so set() is idempotent and cannot fail a
       // booking on a leftover record.
