@@ -603,7 +603,7 @@ async function mockCalendarPilot(
   await suppressDailyNotice(page);
   await page.addInitScript((role) => {
     sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
-    sessionStorage.setItem('calPilotRole', role as string);
+    sessionStorage.setItem('calPilotRole', role);
   }, sessionRole);
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
