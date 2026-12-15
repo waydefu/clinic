@@ -64,6 +64,82 @@ describe('CAL-PILOT session policy', () => {
     ).toBeUndefined();
   });
 
+  it('maps the maintainer allowlist to system_admin (MAINTAINER-ROLE-2026-12-15)', () => {
+    const environment = {
+      CALENDAR_PILOT_MANAGER_EMAILS: 'pilot.manager@example.com',
+      CALENDAR_PILOT_FRONT_DESK_EMAILS: 'desk@example.com',
+      CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS: ' Maintainer@example.com '
+    };
+    expect(
+      roleForCalendarPilotEmail('maintainer@example.com', environment)
+    ).toBe('system_admin');
+    expect(
+      roleForCalendarPilotEmail('pilot.manager@example.com', environment)
+    ).toBe('manager');
+    expect(roleForCalendarPilotEmail('desk@example.com', environment)).toBe(
+      'front_desk'
+    );
+  });
+
+  it.each([undefined, '', ' , '])(
+    'has no maintainer when the maintainer allowlist is %j',
+    (maintainers) => {
+      const environment = {
+        CALENDAR_PILOT_MANAGER_EMAILS: 'pilot.manager@example.com',
+        CALENDAR_PILOT_FRONT_DESK_EMAILS: 'desk@example.com',
+        CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS: maintainers
+      };
+      expect(
+        roleForCalendarPilotEmail('maintainer@example.com', environment)
+      ).toBeUndefined();
+      expect(
+        roleForCalendarPilotEmail('pilot.manager@example.com', environment)
+      ).toBe('manager');
+      expect(roleForCalendarPilotEmail('desk@example.com', environment)).toBe(
+        'front_desk'
+      );
+    }
+  );
+
+  it.each([
+    [
+      'manager and front desk',
+      'CALENDAR_PILOT_MANAGER_EMAILS',
+      'CALENDAR_PILOT_FRONT_DESK_EMAILS'
+    ],
+    [
+      'manager and maintainer',
+      'CALENDAR_PILOT_MANAGER_EMAILS',
+      'CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS'
+    ],
+    [
+      'front desk and maintainer',
+      'CALENDAR_PILOT_FRONT_DESK_EMAILS',
+      'CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS'
+    ]
+  ])(
+    'fails closed for every caller when one address is on the %s lists',
+    (_label, first, second) => {
+      const environment: NodeJS.ProcessEnv = {
+        CALENDAR_PILOT_MANAGER_EMAILS: 'pilot.manager@example.com',
+        CALENDAR_PILOT_FRONT_DESK_EMAILS: 'desk@example.com',
+        CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS: 'maintainer@example.com'
+      };
+      environment[first] = `${environment[first] ?? ''},Shared@example.com`;
+      environment[second] = `${environment[second] ?? ''}, shared@example.com `;
+      for (const email of [
+        'shared@example.com',
+        'pilot.manager@example.com',
+        'desk@example.com',
+        'maintainer@example.com',
+        undefined
+      ])
+        expect(() => roleForCalendarPilotEmail(email, environment)).toThrow(
+          AuthenticationRequiredError
+        );
+    }
+  );
+
   it('requires the TOTP second factor claim', () => {
     expect(
       tokenHasTotpSecondFactor({

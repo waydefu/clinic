@@ -355,12 +355,18 @@ describe('business-delivery routes: authentication', () => {
 });
 
 describe('business-delivery routes: role authorization', () => {
-  // BD-POLICY-2026-09-29: every business permission belongs to the manager
-  // alone. Reading the table back would pass if it were widened.
+  // BD-POLICY-2026-09-29 as amended by MAINTAINER-ROLE-2026-12-15: the
+  // manager and the system_admin maintainer hold every business permission
+  // except confirming launch and final payment, which stays manager-only.
+  // Pinned literally: reading the table back would pass if it were widened.
   it.each([...new Set(ROUTES.map((r) => r.permission))])(
-    'grants %s to the manager role only (BD-POLICY-2026-09-29)',
+    'grants %s only to the roles MAINTAINER-ROLE-2026-12-15 names',
     (permission) => {
-      expect(holders(permission)).toEqual(['manager']);
+      expect(holders(permission)).toEqual(
+        permission === 'acknowledge_business_milestone'
+          ? ['manager']
+          : ['manager', 'system_admin']
+      );
     }
   );
 

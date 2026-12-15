@@ -53,7 +53,8 @@ export type Permission =
   | 'complete_visit'
   | 'reschedule_appointment'
   | 'delete_appointment'
-  // C-03: only the manager may restore a no-show.
+  // C-03: the manager restores a no-show; MAINTAINER-ROLE-2026-12-15 adds
+  // system_admin.
   | 'correct_no_show'
   | 'update_appointment_notes'
   | 'decide_follow_up'
@@ -62,15 +63,20 @@ export type Permission =
   | 'close_payroll_period'
   | 'record_payroll_adjustment'
   | 'read_audit'
-  // CP-03 (BD-POLICY-2026-09-29): the clinic owner reads usage/milestones and
-  // confirms launch and final payment. No other role, including system_admin.
+  // CP-03 (BD-POLICY-2026-09-29): the clinic owner reads usage/milestones;
+  // MAINTAINER-ROLE-2026-12-15 lets system_admin read them too.
   | 'read_business_delivery'
+  // Confirming launch and final payment stays manager-only; system_admin may
+  // not (MAINTAINER-ROLE-2026-12-15).
   | 'acknowledge_business_milestone'
-  // CP-04 (BD-POLICY-2026-09-29 §1): manager-only export.
+  // CP-04 (BD-POLICY-2026-09-29 §1): manager and, since
+  // MAINTAINER-ROLE-2026-12-15, system_admin export.
   | 'export_business_data'
-  // CP-05 (BD-POLICY-2026-09-29 §2): manager-only patient retention.
+  // CP-05 (BD-POLICY-2026-09-29 §2): manager and system_admin patient
+  // retention (MAINTAINER-ROLE-2026-12-15).
   | 'manage_business_retention'
-  // CP-07 (BD-POLICY-2026-09-29 §6): manager-only termination evidence.
+  // CP-07 (BD-POLICY-2026-09-29 §6): manager and system_admin termination
+  // evidence (MAINTAINER-ROLE-2026-12-15).
   | 'manage_business_termination';
 
 /**
@@ -137,13 +143,20 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'complete_visit',
     'reschedule_appointment',
     'delete_appointment',
+    'correct_no_show',
     'update_appointment_notes',
     'decide_follow_up',
     'publish_schedule',
     'assign_case_manager',
     'close_payroll_period',
     'record_payroll_adjustment',
-    'read_audit'
+    'read_audit',
+    // MAINTAINER-ROLE-2026-12-15: everything the manager has except
+    // `acknowledge_business_milestone` (launch and final payment).
+    'read_business_delivery',
+    'export_business_data',
+    'manage_business_retention',
+    'manage_business_termination'
   ],
   auditor: ['read_audit'],
   service_account: []

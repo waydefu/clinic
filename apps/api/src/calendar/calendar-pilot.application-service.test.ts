@@ -76,7 +76,7 @@ describe('CalendarPilotApplicationService role boundary', () => {
     ).toThrow(AuthorizationDeniedError);
   });
 
-  it('allows only manager to request a source preflight', async () => {
+  it('allows only system_admin to request a source preflight (MAINTAINER-ROLE-2026-12-15)', async () => {
     const repo = repository();
     const service = new CalendarPilotApplicationService(repo.port, {
       nowUtc: () => NOW
@@ -87,20 +87,19 @@ describe('CalendarPilotApplicationService role boundary', () => {
       sourceId: 'calendar_source_secondary'
     };
     await service.preflightSource(command, {
-      actorId: 'manager_001',
-      actorRole: 'manager'
+      actorId: 'maintainer_001',
+      actorRole: 'system_admin'
     });
     expect(repo.requestSourcePreflight).toHaveBeenCalledWith({
       ...command,
-      actorId: 'manager_001',
+      actorId: 'maintainer_001',
       occurredAt: NOW
     });
-    expect(() =>
-      service.preflightSource(command, {
-        actorId: 'front_001',
-        actorRole: 'front_desk'
-      })
-    ).toThrow(AuthorizationDeniedError);
+    for (const actorRole of ['manager', 'front_desk'])
+      expect(() =>
+        service.preflightSource(command, { actorId: 'staff_001', actorRole })
+      ).toThrow(AuthorizationDeniedError);
+    expect(repo.requestSourcePreflight).toHaveBeenCalledTimes(1);
   });
 
   it('allows front desk to review but never trusts an actor from the command', async () => {
@@ -152,6 +151,26 @@ describe('CalendarPilotApplicationService role boundary', () => {
     expect(() =>
       service.sources({ actorId: 'patient_001', actorRole: 'patient' })
     ).toThrow(AuthorizationDeniedError);
+  });
+
+  it('lets system_admin review with its own server-attributed role', async () => {
+    const repo = repository();
+    const service = new CalendarPilotApplicationService(repo.port, {
+      nowUtc: () => NOW
+    });
+    await service.reviewCandidate(
+      'candidate_001',
+      'reject',
+      { idempotencyKey: 'calendar_candidate_0011', expectedVersion: 1 },
+      { actorId: 'maintainer_001', actorRole: 'system_admin' }
+    );
+    expect(repo.reviewCandidate).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: 'reject',
+        actorId: 'maintainer_001',
+        actorRole: 'system_admin'
+      })
+    );
   });
 
   it('lets clinic review handle a matched appointment candidate before CAL-PILOT apply', async () => {
@@ -244,7 +263,11 @@ describe('CalendarPilotApplicationService role boundary', () => {
   });
 });
 
-const CLOCK_ACTOR = { actorId: 'synthetic_utc_actor', actorRole: ROLES[0] };
+// system_admin is the one role every consumer below admits.
+const CLOCK_ACTOR = {
+  actorId: 'synthetic_utc_actor',
+  actorRole: 'system_admin'
+};
 const CLOCK_COMMAND = {
   idempotencyKey: 'synthetic_calendar_clock_0001',
   expectedVersion: 1
@@ -388,5 +411,133 @@ describe.each(clockConsumers)(
         );
       }
     );
+  }
+);
+
+const MATRIX_KEY = {
+  idempotencyKey: 'synthetic_calendar_matrix_0001',
+  expectedVersion: 1
+};
+const MATRIX_SOURCE = {
+  ...MATRIX_KEY,
+  sourceId: 'synthetic_source',
+  preflightId: 'synthetic_preflight'
+};
+const MATRIX_APPOINTMENT = {
+  ...MATRIX_KEY,
+  patientCode: 'A17',
+  bookingKind: 'initial' as const,
+  serviceId: 'service_snoring',
+  startsAt: '2028-03-01T06:00:00.000Z'
+};
+const ALL_STAFF = ['manager', 'front_desk', 'system_admin'];
+const MAINTAINER_ONLY = ['system_admin'];
+
+/** MAINTAINER-ROLE-2026-12-15 calendar permission table, one row per method. */
+const roleMatrix: readonly [
+  string,
+  readonly string[],
+  (
+    service: CalendarPilotApplicationService,
+    actor: { actorId: string; actorRole: string }
+  ) => unknown
+][] = [
+  ['status', ALL_STAFF, (s, a) => s.status(a)],
+  ['candidates', ALL_STAFF, (s, a) => s.candidates(a)],
+  ['availability', ALL_STAFF, (s, a) => s.availability(a)],
+  [
+    'accept',
+    ALL_STAFF,
+    (s, a) => s.reviewCandidate('synthetic_candidate', 'accept', MATRIX_KEY, a)
+  ],
+  [
+    'reject',
+    ALL_STAFF,
+    (s, a) => s.reviewCandidate('synthetic_candidate', 'reject', MATRIX_KEY, a)
+  ],
+  [
+    'resolve',
+    ALL_STAFF,
+    (s, a) =>
+      s.resolveCandidate(
+        'synthetic_candidate',
+        { ...MATRIX_KEY, resolution: 'system' },
+        a
+      )
+  ],
+  [
+    'correct',
+    ALL_STAFF,
+    (s, a) =>
+      s.correctCandidate(
+        'synthetic_candidate',
+        { ...MATRIX_APPOINTMENT, kind: 'appointment' },
+        a
+      )
+  ],
+  ['sources', MAINTAINER_ONLY, (s, a) => s.sources(a)],
+  [
+    'source preflight read',
+    MAINTAINER_ONLY,
+    (s, a) => s.sourcePreflight('synthetic_preflight', a)
+  ],
+  [
+    'source preflight',
+    MAINTAINER_ONLY,
+    (s, a) => s.preflightSource(MATRIX_SOURCE, a)
+  ],
+  [
+    'source activate',
+    MAINTAINER_ONLY,
+    (s, a) => s.activateSource(MATRIX_SOURCE, a)
+  ],
+  [
+    'source rollback',
+    MAINTAINER_ONLY,
+    (s, a) => s.rollbackSource(MATRIX_SOURCE, a)
+  ],
+  ['synthetic list', MAINTAINER_ONLY, (s, a) => s.appointments(a)],
+  ['synthetic patients', MAINTAINER_ONLY, (s, a) => s.patients(a)],
+  [
+    'synthetic create',
+    MAINTAINER_ONLY,
+    (s, a) => s.createSyntheticAppointment(MATRIX_APPOINTMENT, a)
+  ],
+  [
+    'synthetic reschedule',
+    MAINTAINER_ONLY,
+    (s, a) =>
+      s.rescheduleSyntheticAppointment(
+        'synthetic_appointment',
+        MATRIX_APPOINTMENT,
+        a
+      )
+  ],
+  [
+    'synthetic cancel',
+    MAINTAINER_ONLY,
+    (s, a) =>
+      s.cancelSyntheticAppointment('synthetic_appointment', MATRIX_KEY, a)
+  ]
+];
+
+describe.each(roleMatrix)(
+  '%s role table (MAINTAINER-ROLE-2026-12-15)',
+  (_name, allowed, invoke) => {
+    it.each([...ROLES, 'unknown'])('decides %s', async (actorRole) => {
+      const repo = repository();
+      const service = new CalendarPilotApplicationService(repo.port, {
+        nowUtc: () => NOW
+      });
+      const outcome = (async () =>
+        invoke(service, { actorId: 'synthetic_actor', actorRole }))();
+      if (allowed.includes(actorRole)) {
+        await outcome;
+      } else {
+        await expect(outcome).rejects.toBeInstanceOf(AuthorizationDeniedError);
+        for (const spy of Object.values(repo.port))
+          expect(spy).not.toHaveBeenCalled();
+      }
+    });
   }
 );

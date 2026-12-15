@@ -611,7 +611,7 @@ describe('unrouted AppointmentController RBAC harness', () => {
     });
   });
 
-  it('lets only a manager correct a no-show (C-03)', async () => {
+  it('lets only a manager or the maintainer correct a no-show (C-03)', async () => {
     const harness = await startHarness();
     const payload = {
       idempotencyKey: 'correct_no_show_0001',
@@ -625,8 +625,10 @@ describe('unrouted AppointmentController RBAC harness', () => {
         payload: body as Record<string, unknown>,
         headers: actorHeaders(role)
       });
-    for (const role of ['front_desk', 'system_admin', 'patient'])
+    for (const role of ['front_desk', 'patient'])
       expect((await call(role)).statusCode).toBe(403);
+    // MAINTAINER-ROLE-2026-12-15: the system_admin maintainer may correct too.
+    expect((await call('system_admin')).statusCode).toBeLessThan(300);
     const ok = await call('manager');
     expect(ok.statusCode).toBeLessThan(300);
     expect(ok.json()).toEqual({

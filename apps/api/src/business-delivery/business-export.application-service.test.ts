@@ -115,8 +115,14 @@ const body = {
 };
 
 describe('BusinessExportApplicationService permissions', () => {
-  it('grants export to exactly one role', () => {
-    expect(exporters).toHaveLength(1);
+  it('grants export to manager and system_admin (MAINTAINER-ROLE-2026-12-15)', () => {
+    expect(exporters).toEqual(['manager', 'system_admin']);
+  });
+
+  it('lets system_admin list exports', async () => {
+    await expect(service().list(staff('system_admin'))).resolves.toHaveProperty(
+      'exports'
+    );
   });
 
   it.each(ROLES.filter((role) => !exporters.includes(role)))(

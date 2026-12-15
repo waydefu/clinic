@@ -209,13 +209,13 @@ describe('createRbacAppointmentPolicy', () => {
     ).rejects.toBeInstanceOf(AuthorizationDeniedError);
   });
 
-  it('lets only a manager correct a no-show (C-03)', async () => {
-    await expect(
-      policyFor('manager').assertCanCorrectNoShow(context())
-    ).resolves.toBeUndefined();
+  it('lets only a manager or the system_admin maintainer correct a no-show (C-03, MAINTAINER-ROLE-2026-12-15)', async () => {
+    for (const role of ['manager', 'system_admin'] as const)
+      await expect(
+        policyFor(role).assertCanCorrectNoShow(context())
+      ).resolves.toBeUndefined();
     for (const role of [
       'front_desk',
-      'system_admin',
       'consultant',
       'physician',
       'patient',

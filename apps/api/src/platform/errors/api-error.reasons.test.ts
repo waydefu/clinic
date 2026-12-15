@@ -259,10 +259,10 @@ describe('patient-revealing reasons stay hidden from everyone but staff', () => 
   }
 
   it.each(hidden)(
-    '%s: the HTTP filter only explains it to manager and front desk',
+    '%s: the HTTP filter only explains it to manager, front desk and maintainer',
     async (code, _apiCode, status, reason, message) => {
       const error = new DomainError(code, 'x');
-      for (const role of ['manager', 'front_desk']) {
+      for (const role of ['manager', 'front_desk', 'system_admin']) {
         const sent = await sendThroughFilter(error, {
           actorId: 'staff_1',
           actorRole: role
@@ -273,7 +273,8 @@ describe('patient-revealing reasons stay hidden from everyone but staff', () => 
       for (const authentication of [
         undefined,
         { actorId: 'anonymous', actorRole: 'patient' },
-        { actorId: 'patient_1', actorRole: 'patient' }
+        { actorId: 'patient_1', actorRole: 'patient' },
+        { actorId: 'auditor_1', actorRole: 'auditor' }
       ]) {
         const sent = await sendThroughFilter(error, authentication);
         expect(sent.statusCode).toBe(status);
