@@ -76,8 +76,9 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 
 ### 2.3 系統角色（非人類）
 
-`system_admin`（技術管理，與營運的 `manager` 分離）、`auditor`（唯讀稽核）、
-`service_account`（服務帳號，預設無任何權限）。這三個保留現行 `rbac.ts` 的定義。
+`system_admin`（畫面顯示為「維護者」，與營運的 `manager` 分離；權限見 §3.6）、
+`auditor`（唯讀稽核）、`service_account`（服務帳號，預設無任何權限）。這三個保留
+現行 `rbac.ts` 的定義。
 
 ### 2.4 收斂對照
 
@@ -172,6 +173,24 @@ accountable owner 依 D-014 必須是具醫事人員身分者。這一條與「�
 櫃檯**不可修改最高管理權限**（負責人要求）：`manage_staff_accounts` 不授予
 `front_desk`，且伺服器端必須額外拒絕任何把自己或他人提升為 `manager` 的請求，
 即使呼叫者本身是 `manager`（防止單點帳號被盜後自我複製）。
+
+### 3.6 維護者（`system_admin`）與日曆
+
+依[決策登記簿](../product/phase-1-decision-register.md) `MAINTAINER-ROLE-2026-12-15`：
+
+- **登入**：沿用員工的 Google 登入，另有一份維護者帳號名單
+  （`CALENDAR_PILOT_SYSTEM_ADMIN_EMAILS`）。一個帳號只能列在一份名單，重複列名即
+  拒絕登入；名單為空時沒有維護者。
+- **營運權限**：`manager` 的全部權限，**除了** `acknowledge_business_milestone`
+  （確認正式上線與尾款只有 `manager`）。包含 `correct_no_show` 與商務交付的讀取、
+  匯出、保存、終止。稽核紀錄任何角色都不能刪除。
+
+| 日曆動作 | 管理者 | 櫃檯 | 維護者 |
+| --- | --- | --- | --- |
+| 同步狀態、待審清單、已核准時段 | ✔ | ✔ | ✔ |
+| 審核（採用、保留、修正） | ✔ | ✔ | ✔ |
+| 日曆來源（清單、驗證、切換、回滾） | | | ✔ |
+| 合成預約（建立、清單、改期、取消；只在合成資料環境） | | | ✔ |
 
 ---
 
