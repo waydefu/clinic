@@ -36,7 +36,8 @@ import {
   BUSINESS_DELIVERY_COLLECTIONS,
   FIRST_ELIGIBLE_USE_DOC,
   staffLoginUsageEvent,
-  staffUsageCaptureGapDocumentId
+  staffUsageCaptureGapDocumentId,
+  type UsageEventClass
 } from '../business-delivery/usage-events.js';
 
 // Firebase Hosting strips incoming cookies before Cloud Run rewrites, except
@@ -93,6 +94,12 @@ export interface CalendarPilotSessionRecord {
   readonly lastSeenAt: string;
   readonly expiresAt: string;
   readonly revokedAt: string | null;
+  /**
+   * The login's usage class, decided here at creation from the same
+   * classification as the staff_login event (MAINTAINER-USAGE-2026-12-15).
+   * Omitted when the login was unclassifiable or usage ingress is off.
+   */
+  readonly usageClass?: UsageEventClass;
 }
 
 export interface CreatedCalendarPilotSession {
@@ -119,6 +126,13 @@ function storedCsrfHash(value: unknown): string {
   return value;
 }
 
+/** Absent on sessions created before MAINTAINER-USAGE-2026-12-15. */
+function storedUsageClass(value: unknown): UsageEventClass | undefined {
+  if (value === undefined || value === 'maintenance' || value === 'runtime')
+    return value;
+  throw new AuthenticationRequiredError();
+}
+
 function storedSessionRecord(
   value: unknown,
   actorId: string,
@@ -135,6 +149,7 @@ function storedSessionRecord(
     (revokedAt !== null && typeof revokedAt !== 'string')
   )
     throw new AuthenticationRequiredError();
+  const usageClass = storedUsageClass(data['usageClass']);
   return {
     actorId,
     actorRole,
@@ -142,7 +157,8 @@ function storedSessionRecord(
     createdAt,
     lastSeenAt,
     expiresAt,
-    revokedAt
+    revokedAt,
+    ...(usageClass === undefined ? {} : { usageClass })
   };
 }
 
@@ -392,6 +408,15 @@ export class CalendarPilotSessionService {
     const sessionId = digest(cookieValue);
     const csrfToken = randomBytes(32).toString('base64url');
     const expiresAt = lifetime.expiresAt;
+    const event = this.recordBusinessDeliveryUsage
+      ? staffLoginUsageEvent({
+          uid: decoded.uid,
+          email: decoded.email,
+          role,
+          occurredAt: now,
+          environment: this.environment
+        })
+      : undefined;
     const record: CalendarPilotSessionRecord = {
       actorId: decoded.uid,
       actorRole: role,
@@ -399,20 +424,15 @@ export class CalendarPilotSessionService {
       createdAt: now,
       lastSeenAt: now,
       expiresAt,
-      revokedAt: null
+      revokedAt: null,
+      // Decided here once; a later allowlist change does not rewrite it.
+      ...(event === undefined ? {} : { usageClass: event.eventClass })
     };
     try {
       const sessionRef = this.db
         .collection('calendar_pilot_sessions')
         .doc(sessionId);
       if (this.recordBusinessDeliveryUsage) {
-        const event = staffLoginUsageEvent({
-          uid: decoded.uid,
-          email: decoded.email,
-          role,
-          occurredAt: now,
-          environment: this.environment
-        });
         if (event !== undefined) {
           const firstUseRef = this.db
             .collection(BUSINESS_DELIVERY_COLLECTIONS.milestones)
@@ -538,7 +558,7 @@ export class CalendarPilotSessionService {
 
     const sessionId = digest(cookieValue);
     const ref = this.db.collection('calendar_pilot_sessions').doc(sessionId);
-    await this.db.runTransaction(async (transaction) => {
+    const usageClass = await this.db.runTransaction(async (transaction) => {
       const document = await transaction.get(ref);
       if (!document.exists) throw new AuthenticationRequiredError();
       const session = storedSessionRecord(document.data(), decoded.uid, role);
@@ -561,8 +581,14 @@ export class CalendarPilotSessionService {
       ) {
         transaction.update(ref, { lastSeenAt: now });
       }
+      return session.usageClass;
     });
-    return { actorId: decoded.uid, actorRole: role, sessionId };
+    return {
+      actorId: decoded.uid,
+      actorRole: role,
+      sessionId,
+      ...(usageClass === undefined ? {} : { usageClass })
+    };
   }
 
   public async assertCsrf(sessionId: string, csrfToken: string): Promise<void> {

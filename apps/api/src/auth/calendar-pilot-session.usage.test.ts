@@ -5,6 +5,7 @@ import {
   staffUsageCaptureGapDocumentId
 } from '../business-delivery/usage-events.js';
 import { CalendarPilotSessionService } from './calendar-pilot-session.js';
+import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
 
 const NOW = '2030-10-01T01:00:00.000Z';
 const EMAIL = 'staff.runtime@example.test';
@@ -337,4 +338,111 @@ describe('CalendarPilotSessionService usage ingress', () => {
     expect(db.plainCreates).toEqual([]);
     expect(db.stored.size).toBe(0);
   });
+});
+
+function storedSession(db: ReturnType<typeof fakeDb>) {
+  const sessions = [...db.stored.entries()].filter(([path]) =>
+    path.startsWith('calendar_pilot_sessions/')
+  );
+  expect(sessions).toHaveLength(1);
+  return sessions[0]![1];
+}
+
+/** Reads one stored session row back through `authenticate`. */
+function authenticateAgainst(
+  row: Record<string, unknown>,
+  email = MAINTENANCE_EMAIL
+) {
+  const db = {
+    collection: () => ({ doc: (id: string) => ({ id }) }),
+    runTransaction: <T>(
+      work: (transaction: unknown) => Promise<T>
+    ): Promise<T> =>
+      work({
+        get: () => Promise.resolve({ exists: true, data: () => row }),
+        update: () => undefined
+      })
+  };
+  const auth = {
+    verifySessionCookie: () =>
+      Promise.resolve({
+        uid: UID,
+        email,
+        email_verified: true,
+        auth_time: Date.parse(NOW) / 1000,
+        firebase: {
+          sign_in_provider: 'google.com',
+          sign_in_second_factor: 'totp'
+        }
+      }),
+    getUser: () => Promise.resolve({ disabled: false })
+  };
+  return new CalendarPilotSessionService(
+    auth as never,
+    db as never,
+    ENVIRONMENT
+  ).authenticate(COOKIE, NOW);
+}
+
+describe('CalendarPilotSessionService usage class (MAINTAINER-USAGE-2026-12-15)', () => {
+  it.each([
+    [MAINTENANCE_EMAIL, 'maintenance'],
+    [EMAIL, 'runtime']
+  ])(
+    'stores the login classification of %s on the session and returns it from authenticate',
+    async (email, usageClass) => {
+      const db = fakeDb();
+      const created = await service(db, email).create(ID_TOKEN, NOW);
+      expect(created.authentication).toEqual({
+        actorId: UID,
+        actorRole: 'manager'
+      });
+      const row = storedSession(db);
+      expect(row['usageClass']).toBe(usageClass);
+      expect(usageEvents(db)[0]![1]['eventClass']).toBe(usageClass);
+      expect(JSON.stringify(row)).not.toContain(email);
+      await expect(authenticateAgainst(row, email)).resolves.toMatchObject({
+        actorId: UID,
+        actorRole: 'manager',
+        usageClass
+      });
+    }
+  );
+
+  it('omits the class when the maintenance allowlist cannot classify the login', async () => {
+    const db = fakeDb();
+    await service(db, MAINTENANCE_EMAIL, true, {
+      ...ENVIRONMENT,
+      BUSINESS_DELIVERY_MAINTENANCE_EMAILS: 'not-an-email'
+    }).create(ID_TOKEN, NOW);
+    expect(storedSession(db)).not.toHaveProperty('usageClass');
+  });
+
+  it('omits the class when usage ingress is off', async () => {
+    const db = fakeDb();
+    await service(db, MAINTENANCE_EMAIL, false).create(ID_TOKEN, NOW);
+    expect(storedSession(db)).not.toHaveProperty('usageClass');
+  });
+
+  it('authenticates a session stored before the field existed, unclassified', async () => {
+    const db = fakeDb();
+    await service(db, MAINTENANCE_EMAIL, false).create(ID_TOKEN, NOW);
+    const authentication = await authenticateAgainst(storedSession(db));
+    expect(authentication).toMatchObject({
+      actorId: UID,
+      actorRole: 'manager'
+    });
+    expect(authentication).not.toHaveProperty('usageClass');
+  });
+
+  it.each([['admin'], [''], [null], [1], [{ eventClass: 'maintenance' }]])(
+    'rejects a stored session whose class is %j',
+    async (bogus) => {
+      const db = fakeDb();
+      await service(db, MAINTENANCE_EMAIL).create(ID_TOKEN, NOW);
+      await expect(
+        authenticateAgainst({ ...storedSession(db), usageClass: bogus })
+      ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    }
+  );
 });

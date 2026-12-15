@@ -44,7 +44,11 @@ let bookings: FirestoreBookingRepository;
 let repository: FirestoreBusinessDeliveryRepository;
 
 function bookingRequest(
-  overrides: { appointmentId?: string; idempotencyKey?: string } = {}
+  overrides: {
+    appointmentId?: string;
+    idempotencyKey?: string;
+    actorRole?: string;
+  } = {}
 ): BookingRequest {
   const request: Omit<BookingRequest, 'idempotency'> = {
     appointmentId: overrides.appointmentId ?? 'appointment_bd_001',
@@ -54,7 +58,7 @@ function bookingRequest(
     itemId: 'service_snoring',
     audit: {
       actorId: 'actor_bd_001',
-      actorRole: 'test_front_desk',
+      actorRole: overrides.actorRole ?? 'test_front_desk',
       correlationId: 'corr_bd_001',
       source: 'api',
       reasonCode: null,
@@ -157,6 +161,54 @@ describe('booking_created ingress', () => {
       }
     ]);
   });
+
+  it('records a maintainer booking as maintenance, not clinic use', async () => {
+    await bookings.reserve(bookingRequest({ actorRole: 'system_admin' }));
+
+    const events = await db
+      .collection(BUSINESS_DELIVERY_COLLECTIONS.usageEvents)
+      .get();
+    expect(events.docs.map((document) => document.data())).toEqual([
+      {
+        schemaVersion: 1,
+        eventId: expect.stringMatching(/^bc_[a-f0-9]{48}$/),
+        kind: 'booking_created',
+        eventClass: 'maintenance',
+        occurredAt: REQUESTED_AT
+      }
+    ]);
+  });
+
+  it.each(['maintenance', 'runtime'] as const)(
+    'records a manager booking from a %s session with that class (MAINTAINER-USAGE-2026-12-15)',
+    async (usageClass) => {
+      await bookings.reserve(
+        bookingRequest({ actorRole: 'manager' }),
+        undefined,
+        {
+          usageClass
+        }
+      );
+
+      const events = await db
+        .collection(BUSINESS_DELIVERY_COLLECTIONS.usageEvents)
+        .get();
+      expect(events.docs.map((document) => document.data())).toEqual([
+        {
+          schemaVersion: 1,
+          eventId: expect.stringMatching(/^bc_[a-f0-9]{48}$/),
+          kind: 'booking_created',
+          eventClass: usageClass,
+          occurredAt: REQUESTED_AT
+        }
+      ]);
+      const appointment = await db
+        .collection(COLLECTIONS.appointments)
+        .doc('appointment_bd_001')
+        .get();
+      expect(appointment.data()).not.toHaveProperty('usageClass');
+    }
+  );
 
   it('writes no event when the booking is rejected', async () => {
     await bookings.reserve(bookingRequest());

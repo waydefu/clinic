@@ -419,6 +419,30 @@ describe('AppointmentApplicationService', () => {
     });
   });
 
+  it.each(['maintenance', 'runtime'] as const)(
+    'passes the session usage class %s to the reserve write only (MAINTAINER-USAGE-2026-12-15)',
+    async (usageClass) => {
+      const { reserve, service } = createBoundary();
+
+      await service.create(COMMAND, { ...AUTHENTICATION, usageClass });
+
+      expect(reserve).toHaveBeenCalledTimes(1);
+      expect(reserve).toHaveBeenCalledWith(
+        expect.not.objectContaining({ usageClass: expect.anything() }),
+        undefined,
+        { usageClass }
+      );
+      expect(reserve.mock.calls[0]?.[0].audit).toEqual({
+        actorId: 'actor_verified_001',
+        actorRole: 'test_front_desk',
+        correlationId: 'corr_server_001',
+        source: 'api',
+        reasonCode: null,
+        policyVersion: 'privacy-v1'
+      });
+    }
+  );
+
   it('rejects an unverified patient before policy or persistence', async () => {
     const { assertCanCreate, reserve, service } = createBoundary();
 
@@ -1422,6 +1446,28 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
       })
     );
     expect(patients.createdPatientCount).toBe(1);
+  });
+
+  it('keeps a maintenance session class through a staff intake booking (MAINTAINER-USAGE-2026-12-15)', async () => {
+    const patients = new InMemoryPatientDirectory();
+    let n = 0;
+    const { reserve, service } = createBoundService(
+      patients,
+      () => `opaque_${++n}`
+    );
+    const staff: AuthenticationContext = {
+      actorId: 'actor_verified_002',
+      actorRole: 'test_front_desk',
+      usageClass: 'maintenance'
+    };
+
+    await service.create({ ...COMMAND, intake: SYNTHETIC_INTAKE }, staff);
+
+    expect(reserve).toHaveBeenCalledWith(
+      expect.objectContaining({ patientId: 'opaque_1' }),
+      expect.objectContaining({ intake: SYNTHETIC_INTAKE }),
+      { usageClass: 'maintenance' }
+    );
   });
 
   it('returns a generic miss for an unknown lookup and does not enumerate', async () => {
