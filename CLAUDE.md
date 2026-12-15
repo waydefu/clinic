@@ -100,7 +100,7 @@ you reached:
 | Rung | Means |
 | --- | --- |
 | `CODE-ONLY` | Changed and reviewed. Nothing was executed. |
-| `TEST-VERIFIED` | The relevant unit/rules/e2e tests were run locally and passed. |
+| `TEST-VERIFIED` | The unit/rules/e2e test files that cover the change were run locally, named by file, and passed. A whole suite left to required CI is `NOT_RUN` here (see Resource-aware verification below). |
 | `GATE-VERIFIED` | The blocking gate for the touched area passed locally. |
 | `CI-VERIFIED` | `Verification evidence` passed on this exact commit. |
 | `DEPLOYED-NOT-SMOKED` | Something was deployed. No behaviour was checked. |
