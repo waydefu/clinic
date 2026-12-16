@@ -183,6 +183,16 @@ describe('consultant permissions (DEMO-FOLLOWUP-2026-12-15)', () => {
   });
 });
 
+describe('patient flag permission (DEMO-REQUESTS-2026-12-14)', () => {
+  it('belongs to the manager and the maintainer only', () => {
+    expect(
+      ROLES.filter((role) =>
+        CANDIDATE_ROLE_PERMISSIONS[role].includes('set_patient_flag')
+      ).sort()
+    ).toEqual(['manager', 'system_admin']);
+  });
+});
+
 describe('createRbacAppointmentPolicy', () => {
   it('permits a front-desk create', async () => {
     const policy = createRbacAppointmentPolicy(() => 'front_desk');

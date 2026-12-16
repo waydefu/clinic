@@ -30,6 +30,8 @@ import {
   OpaqueIdentifierSchema,
   RecordFollowUpResponseSchema,
   RescheduleAppointmentResponseSchema,
+  SetPatientFlagRequestSchema,
+  SetPatientFlagResponseSchema,
   TransitionAppointmentResponseSchema,
   type GetAppointmentResponse
 } from '@beauessence/contracts';
@@ -334,6 +336,24 @@ export class AppointmentController {
       await this.appointments.assignConsultant(
         pathParam(OpaqueIdentifierSchema, appointmentId),
         AssignConsultantRequestSchema.parse(body),
+        authentication
+      )
+    );
+  }
+
+  @Post(':appointmentId/patient-flag')
+  public async setPatientFlag(
+    @Param('appointmentId') appointmentId: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatableRequest
+  ) {
+    this.assertInternalTestGate();
+    const authentication = await this.authenticateAndLimit(request, true);
+    return admitResponse(
+      SetPatientFlagResponseSchema,
+      await this.appointments.setPatientFlag(
+        pathParam(OpaqueIdentifierSchema, appointmentId),
+        SetPatientFlagRequestSchema.parse(body),
         authentication
       )
     );

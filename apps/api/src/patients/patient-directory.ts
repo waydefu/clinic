@@ -151,6 +151,15 @@ export interface PreparedPatientIntake {
   readonly intake: PatientIntake;
 }
 
+/** What the staff clinic list shows about a patient; never a patient response. */
+export interface StaffPatientDisplay {
+  readonly name?: string;
+  /** Digits only. */
+  readonly phone?: string;
+  /** A manager marked this person (DEMO-REQUESTS-2026-12-14). */
+  readonly flagged?: true;
+}
+
 /** Transaction-local metadata; preparation must not make it authoritative. */
 interface PatientIntakePlan {
   readonly patientId: string;
@@ -195,10 +204,10 @@ export interface PatientDirectoryPort {
     window?: AppointmentListWindow,
     after?: AppointmentListPosition
   ): Promise<AppointmentListResult>;
-  /** Staff list only: name and phone digits per patient; absent ids are omitted. */
+  /** Staff list only: one read per patient; absent ids are omitted. */
   readContacts(
     patientIds: readonly string[]
-  ): Promise<ReadonlyMap<string, { name?: string; phone?: string }>>;
+  ): Promise<ReadonlyMap<string, StaffPatientDisplay>>;
 }
 
 function isMonthDay(birthDate: string): boolean {
@@ -356,6 +365,17 @@ function isAfterPosition(
 
 function isArchivedPatient(data: Record<string, unknown> | undefined): boolean {
   return data?.['archivedAt'] !== undefined && data['archivedAt'] !== null;
+}
+
+/**
+ * When a manager marked this person (`patientFlaggedAt`, UTC); undefined = not
+ * marked. Only the staff clinic list and the flag write read it: no booking,
+ * lookup, Calendar or export path may depend on it.
+ */
+export function patientFlaggedAtOf(
+  data: Record<string, unknown> | undefined
+): string | undefined {
+  return stringField(data, 'patientFlaggedAt');
 }
 
 /**
@@ -823,9 +843,9 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
    */
   public async readContacts(
     patientIds: readonly string[]
-  ): Promise<ReadonlyMap<string, { name?: string; phone?: string }>> {
+  ): Promise<ReadonlyMap<string, StaffPatientDisplay>> {
     const ids = [...new Set(patientIds.filter((id) => id !== ''))];
-    const out = new Map<string, { name?: string; phone?: string }>();
+    const out = new Map<string, StaffPatientDisplay>();
     if (ids.length === 0) return out;
     const snaps = await this.db.getAll(
       ...ids.map((id) =>
@@ -835,10 +855,12 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     for (const snap of snaps) {
       const name = stringField(snap.data(), 'name');
       const phone = stringField(snap.data(), 'phoneDigits');
-      if (name !== undefined || phone !== undefined)
+      const flagged = patientFlaggedAtOf(snap.data()) !== undefined;
+      if (name !== undefined || phone !== undefined || flagged)
         out.set(snap.id, {
           ...(name === undefined ? {} : { name }),
-          ...(phone === undefined ? {} : { phone })
+          ...(phone === undefined ? {} : { phone }),
+          ...(flagged ? { flagged: true as const } : {})
         });
     }
     return out;
@@ -924,6 +946,7 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
       phoneDigits?: string;
       birthMonthDay?: string;
       archivedAt?: string;
+      patientFlaggedAt?: string;
     }
   >();
   public readonly sessions = new Map<
@@ -1146,8 +1169,8 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
 
   public readContacts(
     patientIds: readonly string[]
-  ): Promise<ReadonlyMap<string, { name?: string; phone?: string }>> {
-    const out = new Map<string, { name?: string; phone?: string }>();
+  ): Promise<ReadonlyMap<string, StaffPatientDisplay>> {
+    const out = new Map<string, StaffPatientDisplay>();
     for (const id of patientIds) {
       const patient = this.patients.get(id);
       if (patient === undefined) continue;
@@ -1155,7 +1178,10 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
         name: patient.name,
         ...(patient.phoneDigits === undefined
           ? {}
-          : { phone: patient.phoneDigits })
+          : { phone: patient.phoneDigits }),
+        ...(patient.patientFlaggedAt === undefined
+          ? {}
+          : { flagged: true as const })
       });
     }
     return Promise.resolve(out);

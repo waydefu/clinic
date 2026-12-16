@@ -314,6 +314,17 @@ function createBoundService(
   const assertCanAssignConsultant = vi.fn<
     AppointmentAuthorizationPolicy['assertCanAssignConsultant']
   >(() => Promise.resolve());
+  const setPatientFlag = vi.fn<AppointmentRepositoryPort['setPatientFlag']>(
+    (request) =>
+      Promise.resolve({
+        appointmentId: request.appointmentId,
+        replayed: false,
+        flagged: request.flagged
+      })
+  );
+  const assertCanSetPatientFlag = vi.fn<
+    AppointmentAuthorizationPolicy['assertCanSetPatientFlag']
+  >(() => Promise.resolve());
   const readConsultantNames = vi.fn((ids: readonly string[]) =>
     Promise.resolve(
       new Map(
@@ -350,6 +361,7 @@ function createBoundService(
     recordFollowUp,
     updateNotes,
     assignConsultant,
+    setPatientFlag,
     deleteAppointment
   };
   const authorization: AppointmentAuthorizationPolicy = {
@@ -362,7 +374,8 @@ function createBoundService(
     assertCanQuery,
     assertCanDelete,
     assertCanUpdateNotes,
-    assertCanAssignConsultant
+    assertCanAssignConsultant,
+    assertCanSetPatientFlag
   };
   const service = new AppointmentApplicationService(
     repository,
@@ -377,6 +390,8 @@ function createBoundService(
   return {
     assignConsultant,
     assertCanAssignConsultant,
+    setPatientFlag,
+    assertCanSetPatientFlag,
     readConsultantNames,
     assertCanCorrectNoShow,
     correctNoShow,
@@ -1262,6 +1277,89 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
         await service.get('appointment_server_001', AUTHENTICATION)
       )
     ).not.toMatch(/consultant|林虛構/);
+  });
+
+  it('sets and clears the patient flag after role authorization, without reading the appointment', async () => {
+    const { assertCanSetPatientFlag, read, service, setPatientFlag } =
+      createBoundary();
+    for (const flagged of [true, false])
+      await expect(
+        service.setPatientFlag(
+          'appointment_server_001',
+          { flagged, idempotencyKey: 'flag_request_0001' },
+          STAFF
+        )
+      ).resolves.toEqual({ appointmentId: 'appointment_server_001', flagged });
+    expect(assertCanSetPatientFlag).toHaveBeenCalledWith(STAFF);
+    expect(read).not.toHaveBeenCalled();
+    // Same key with other content must not share a fingerprint.
+    const [set, cleared] = setPatientFlag.mock.calls.map(
+      ([request]) => request.idempotency
+    );
+    expect(set?.recordId).toBe(cleared?.recordId);
+    expect(set?.requestHash).not.toBe(cleared?.requestHash);
+  });
+
+  it('does not touch storage when patient flag authorization denies', async () => {
+    const { assertCanSetPatientFlag, read, service, setPatientFlag } =
+      createBoundary();
+    assertCanSetPatientFlag.mockRejectedValueOnce(new Error('denied'));
+    await expect(
+      service.setPatientFlag(
+        'appointment_server_001',
+        { flagged: true, idempotencyKey: 'flag_request_0001' },
+        STAFF
+      )
+    ).rejects.toThrow('denied');
+    expect(setPatientFlag).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('shows the flag on every booking of the person to staff, never to the patient', async () => {
+    const patients = new InMemoryPatientDirectory();
+    const row = {
+      slotId: 'slot_001',
+      bookingKind: 'initial' as const,
+      status: 'confirmed' as const
+    };
+    const person = { name: '合成患者甲', phoneDigits: '99999999' };
+    patients.appointments = [
+      ['appointment_1', 'patient_opaque_001'],
+      ['appointment_2', 'patient_opaque_001'],
+      ['appointment_3', 'patient_plain'],
+      ['appointment_4', 'patient_nameless']
+    ].map(([appointmentId, patientId], index) => ({
+      ...row,
+      appointmentId: appointmentId!,
+      patientId: patientId!,
+      startsAt: `2026-07-25T0${index + 4}:00:00.000Z`
+    }));
+    patients.patients.set('patient_plain', person);
+    patients.patients.set('patient_opaque_001', person);
+    const { service } = createBoundService(patients);
+    const mineBefore = await service.list('mine', AUTHENTICATION);
+
+    patients.patients.set('patient_opaque_001', {
+      ...person,
+      patientFlaggedAt: '2026-07-20T00:00:00.000Z'
+    });
+    const readContacts = vi.spyOn(patients, 'readContacts');
+    const clinic = await service.list('clinic', STAFF);
+    expect(
+      clinic.appointments.map((item) => [item.patientFlagged, item.patient])
+    ).toEqual([
+      [true, { name: '合成患者甲', phone: '99999999' }],
+      [true, { name: '合成患者甲', phone: '99999999' }],
+      [undefined, { name: '合成患者甲', phone: '99999999' }],
+      [undefined, undefined]
+    ]);
+    expect(clinic.appointments[2]).not.toHaveProperty('patientFlagged');
+    expect(readContacts).toHaveBeenCalledTimes(1);
+
+    const mine = await service.list('mine', AUTHENTICATION);
+    expect(mine.appointments).toHaveLength(2);
+    expect(mine).toEqual(mineBefore);
+    expect(JSON.stringify(mine)).not.toMatch(/flag/i);
   });
 
   it('does not touch storage when note authorization denies', async () => {

@@ -152,6 +152,19 @@ export function assignConsultantIdempotency(input: {
   ]);
 }
 
+export function patientFlagIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly appointmentId: string;
+  readonly flagged: boolean;
+}): IdempotencyContext {
+  const scope = `appointment:${input.appointmentId}:patient-flag`;
+  return contextFor(input.key, input.actorId, scope, [
+    input.appointmentId,
+    String(input.flagged)
+  ]);
+}
+
 export function createConsultantIdempotency(input: {
   readonly key: string;
   readonly actorId: string;
