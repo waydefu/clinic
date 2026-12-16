@@ -96,10 +96,11 @@ export class InternalTestBookingAuthenticator implements AppointmentAuthenticato
 
     if (cookie !== undefined) {
       const authentication = await this.sessions.authenticate(cookie);
-      // Staff reads carry personal data too, so every method needs the token.
-      const csrf = header(request, 'x-csrf-token');
-      if (csrf === undefined) throw new AuthenticationRequiredError();
-      await this.sessions.assertCsrf(authentication.sessionId, csrf);
+      if ((request.method ?? 'POST').toUpperCase() !== 'GET') {
+        const csrf = header(request, 'x-csrf-token');
+        if (csrf === undefined) throw new AuthenticationRequiredError();
+        await this.sessions.assertCsrf(authentication.sessionId, csrf);
+      }
       return {
         actorId: authentication.actorId,
         actorRole: authentication.actorRole,

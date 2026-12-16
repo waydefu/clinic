@@ -138,10 +138,7 @@ afterAll(async () => {
   await app?.close();
 });
 
-const headers = {
-  cookie: '__session=synthetic-session',
-  'x-csrf-token': 'synthetic-csrf'
-};
+const headers = { cookie: '__session=synthetic-session' };
 
 describe('business routes require an authenticated session', () => {
   it.each([
@@ -212,10 +209,7 @@ describe('business routes require an authenticated session', () => {
 
   it('preserves the verified actor for the denial audit while invalid credentials remain anonymous', async () => {
     const url = '/v1/business-delivery/milestones';
-    const headers = {
-      cookie: '__session=synthetic-audit-session',
-      'x-csrf-token': 'synthetic-csrf'
-    };
+    const headers = { cookie: '__session=synthetic-audit-session' };
     action.mockRejectedValueOnce(new AuthorizationDeniedError());
     const denied = await app.inject({ method: 'GET', url, headers });
     expect(denied.statusCode).toBe(403);

@@ -345,7 +345,7 @@ describe('business-delivery routes: authentication', () => {
     }
   );
 
-  it.each(ROUTES)(
+  it.each(ROUTES.filter((r) => r.method === 'POST'))(
     '$method $url rejects a missing CSRF token (401)',
     async (route) => {
       const holder = holders(route.permission)[0] ?? 'unknown';

@@ -26,13 +26,13 @@ describe('InternalTestBookingAuthenticator', () => {
       {} as CalendarPilotSessionService,
       {} as Auth
     );
-    for (const method of ['GET', 'POST'])
-      await expect(
-        authenticator.authenticate(request({ method }))
-      ).resolves.toEqual({ actorId: 'anonymous', actorRole: 'patient' });
+    await expect(authenticator.authenticate(request())).resolves.toEqual({
+      actorId: 'anonymous',
+      actorRole: 'patient'
+    });
   });
 
-  it('requires CSRF on staff reads and writes alike', async () => {
+  it('requires CSRF on staff writes and not on staff GETs', async () => {
     const sessions = {
       authenticate: vi.fn(() =>
         Promise.resolve({
@@ -49,29 +49,32 @@ describe('InternalTestBookingAuthenticator', () => {
     );
     const cookie = { cookie: '__session=staff_cookie' };
 
-    for (const method of ['GET', 'POST']) {
-      sessions.assertCsrf.mockClear();
-      await expect(
-        authenticator.authenticate(request({ method, headers: cookie }))
-      ).rejects.toBeInstanceOf(AuthenticationRequiredError);
-      expect(sessions.assertCsrf).not.toHaveBeenCalled();
+    await expect(
+      authenticator.authenticate(request({ method: 'GET', headers: cookie }))
+    ).resolves.toEqual({
+      actorId: 'staff_001',
+      actorRole: 'front_desk'
+    });
+    expect(sessions.assertCsrf).not.toHaveBeenCalled();
 
-      const headers = { ...cookie, 'x-csrf-token': 'csrf_test' };
-      await expect(
-        authenticator.authenticate(request({ method, headers }))
-      ).resolves.toEqual({ actorId: 'staff_001', actorRole: 'front_desk' });
-      expect(sessions.assertCsrf).toHaveBeenCalledWith(
-        'session_001',
-        'csrf_test'
-      );
+    await expect(
+      authenticator.authenticate(request({ headers: cookie }))
+    ).rejects.toBeInstanceOf(AuthenticationRequiredError);
 
-      sessions.assertCsrf.mockRejectedValueOnce(
-        new AuthenticationRequiredError()
-      );
-      await expect(
-        authenticator.authenticate(request({ method, headers }))
-      ).rejects.toBeInstanceOf(AuthenticationRequiredError);
-    }
+    await expect(
+      authenticator.authenticate(
+        request({
+          headers: { ...cookie, 'x-csrf-token': 'csrf_test' }
+        })
+      )
+    ).resolves.toEqual({
+      actorId: 'staff_001',
+      actorRole: 'front_desk'
+    });
+    expect(sessions.assertCsrf).toHaveBeenCalledWith(
+      'session_001',
+      'csrf_test'
+    );
   });
 
   it('carries the stored staff session usage class and nothing else from the session (MAINTAINER-USAGE-2026-12-15)', async () => {

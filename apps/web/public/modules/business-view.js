@@ -239,10 +239,12 @@ export async function requestBusinessApi(
 
   const verb = method.toUpperCase();
   const headers = {
-    Accept: responseType === 'text' ? 'text/csv' : 'application/json',
-    'X-CSRF-Token': csrf
+    Accept: responseType === 'text' ? 'text/csv' : 'application/json'
   };
-  if (verb !== 'GET') headers['Content-Type'] = 'application/json';
+  if (verb !== 'GET') {
+    headers['Content-Type'] = 'application/json';
+    headers['X-CSRF-Token'] = csrf;
+  }
   if (typeof reauthToken === 'string' && reauthToken !== '')
     headers['x-reauth-id-token'] = reauthToken;
 

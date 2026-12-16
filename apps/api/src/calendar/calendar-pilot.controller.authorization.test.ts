@@ -319,7 +319,7 @@ describe('CalendarPilotController authorization', () => {
     }
   );
 
-  it.each(ROUTES)(
+  it.each(ROUTES.filter((r) => r.method === 'POST'))(
     '$method $url rejects a valid session without a CSRF token (401)',
     async (route) => {
       const response = await call(route, { cookie: '__session=manager.m_001' });
@@ -327,7 +327,7 @@ describe('CalendarPilotController authorization', () => {
     }
   );
 
-  it.each(ROUTES)(
+  it.each(ROUTES.filter((r) => r.method === 'POST'))(
     '$method $url rejects a wrong CSRF token (401)',
     async (route) => {
       const response = await call(route, {

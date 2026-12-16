@@ -107,7 +107,8 @@ const GENERIC_ERROR_MESSAGE = '目前無法完成操作，請稍後再試。';
 async function request(path, options = {}) {
   const headers = { Accept: 'application/json', ...(options.headers ?? {}) };
   if (options.body !== undefined) headers['Content-Type'] = 'application/json';
-  if (csrfToken !== undefined) headers['X-CSRF-Token'] = csrfToken;
+  if (csrfToken !== undefined && (options.method ?? 'GET') !== 'GET')
+    headers['X-CSRF-Token'] = csrfToken;
   let response;
   try {
     response = await fetch(`${API}${path}`, {

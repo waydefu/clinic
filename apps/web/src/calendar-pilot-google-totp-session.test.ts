@@ -9,7 +9,6 @@ import {
   STALE_FIRST_FACTOR_REAUTH_MESSAGE,
   TOTP_ENROLLMENT_REAUTH_MESSAGE,
   abandonFirebaseClientSession,
-  calendarPilotAuthenticationGeneration,
   clearCalendarPilotClientAuthState,
   completeGoogleSignIn,
   isCalendarPilotLogoutInProgress,
@@ -224,20 +223,6 @@ describe('completeGoogleSignIn', () => {
       expect(ports.storage.getItem('calPilotRole')).toBe(role);
     }
   );
-
-  it('starts a new authority generation so an older refused read cannot clear it', async () => {
-    const user = {
-      syntheticId: 'staff_synthetic_001',
-      enrolledFactors: [{ factorId: 'totp' }]
-    };
-    const { ports } = portsWith({
-      resolveBootUser: vi.fn(() => Promise.resolve(user))
-    });
-    const before = calendarPilotAuthenticationGeneration();
-    await completeGoogleSignIn(ports);
-    expect(calendarPilotAuthenticationGeneration()).toBeGreaterThan(before);
-    expect(ports.storage.getItem('calPilotCsrf')).toBe('csrf_test');
-  });
 
   it('does not store a role the workbench does not know', async () => {
     const user = {

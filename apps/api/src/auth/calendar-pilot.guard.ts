@@ -19,6 +19,7 @@ import {
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
 
 interface ProtectedRequest extends CalendarPilotAuthenticatedRequest {
+  readonly method: string;
   authentication?: AuthenticationContext;
   readonly headers: Readonly<Record<string, string | string[] | undefined>>;
   calendarPilotAuthentication: CalendarPilotAuthenticatedRequest['calendarPilotAuthentication'];
@@ -48,10 +49,11 @@ export class CalendarPilotSessionGuard implements CanActivate {
         if (sessionCookie === undefined)
           throw new AuthenticationRequiredError();
         const verified = await this.sessions.authenticate(sessionCookie);
-        // Reads carry personal data too, so every method needs the token.
-        const csrf = request.headers['x-csrf-token'];
-        if (typeof csrf !== 'string') throw new AuthenticationRequiredError();
-        await this.sessions.assertCsrf(verified.sessionId, csrf);
+        if (request.method.toUpperCase() !== 'GET') {
+          const csrf = request.headers['x-csrf-token'];
+          if (typeof csrf !== 'string') throw new AuthenticationRequiredError();
+          await this.sessions.assertCsrf(verified.sessionId, csrf);
+        }
         return { actorId: verified.actorId, actorRole: verified.actorRole };
       },
       { requiresCredential: true }

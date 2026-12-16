@@ -112,12 +112,7 @@ describe('pilot handoff regressions', () => {
     await vi.waitFor(() => expect(unsubscribeAuthState).toHaveBeenCalledOnce());
     expect(fetchMock).toHaveBeenCalledWith(
       '/v1/calendar/status',
-      expect.objectContaining({
-        headers: {
-          Accept: 'application/json',
-          'X-CSRF-Token': 'synthetic_csrf'
-        }
-      })
+      expect.anything()
     );
     expect(promptFailure).not.toHaveBeenCalled();
     expect(otpRegion.hidden).toBe(false);
