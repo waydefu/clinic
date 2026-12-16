@@ -527,6 +527,14 @@ export function createBusinessWriteRunner({
     } finally {
       if (writeLock.controller === controller) writeLock.controller = undefined;
       control.disabled = false;
+      // 按鈕停用、驗證碼框關閉都會讓焦點掉到頁面最前面；使用者沒有自己移走才還回去。
+      const doc = control.ownerDocument;
+      if (
+        isViewActive() &&
+        control.isConnected &&
+        doc?.activeElement === doc?.body
+      )
+        control.focus({ preventScroll: true });
       // 中途取消（例如關掉重新登入）時，「正在送出…」不可一直留著（F-1201-15）。
       if (!settled) setStatus('');
     }

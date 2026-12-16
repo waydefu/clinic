@@ -578,6 +578,55 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
   });
 });
 
+describe('createBusinessWriteRunner focus after the code dialog closes (U8a)', () => {
+  const press = async (leave: (doc: any, elsewhere: object) => void) => {
+    const body = {};
+    const elsewhere = {};
+    const doc: any = { body, activeElement: undefined };
+    const control: any = {
+      disabled: false,
+      isConnected: true,
+      ownerDocument: doc,
+      focus: vi.fn()
+    };
+    doc.activeElement = control;
+    const run = createBusinessWriteRunner({
+      isViewActive: () => true,
+      writeLock: { controller: undefined },
+      setStatus: vi.fn(),
+      nextKey: () => 'key',
+      clearKey: vi.fn(),
+      api: vi.fn(),
+      reportError: () => '已取消重新登入',
+      loadPendingDeletion: vi.fn(),
+      requestToken: () => {
+        leave(doc, elsewhere);
+        return Promise.reject(new Error('已取消重新登入'));
+      }
+    } as any);
+    await run(
+      control,
+      'archive',
+      '/x',
+      { patientId: 'patient_1' },
+      { reauthenticate: true }
+    );
+    return control;
+  };
+
+  it('returns to the button the user pressed when focus fell back to the page', async () => {
+    const control = await press((doc) => (doc.activeElement = doc.body));
+    expect(control.focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('leaves focus alone when the user already moved on', async () => {
+    const control = await press(
+      (doc, elsewhere) => (doc.activeElement = elsewhere)
+    );
+    expect(control.focus).not.toHaveBeenCalled();
+  });
+});
+
 describe('createBusinessWriteRunner target check after re-authentication', () => {
   const CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
   const PATH = '/v1/business-delivery/retention/permanent-delete';
