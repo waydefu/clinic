@@ -672,32 +672,27 @@
                 aria-hidden="true"
                 >✓</span
               >
-              <p id="booking-complete-eyebrow" class="eyebrow eyebrow-brand">
-                BOOKING COMPLETE
-              </p>
               <h2 id="booking-complete-heading">預約已建立</h2>
-              <p id="booking-complete-description">
-                這筆資料只存在目前瀏覽器，未連線診所、日曆或通知服務。
-              </p>
+              <p id="booking-complete-description" hidden></p>
               <div id="booking-result" class="booking-result"></div>
-              <!-- P12（業主 2026-07-27）：系統不寄簡訊、不寄信、不推播——加入行事曆
-               是患者唯一會拿到的提醒。這句話在取消要求送出後會被隱藏
-               （見 patient-app.js 的取消處理），因為那時已經沒有門診可提醒。 -->
+              <!-- P12（業主 2026-07-27）：系統不寄簡訊、不寄信、不推播，這句不得暗示
+               系統會發提醒。取消要求送出後會被隱藏（見 patient-app.js 的取消處理）。 -->
               <p
                 id="booking-complete-reminder"
                 class="booking-complete-reminder"
               >
-                若未加入行事曆，系統不會再發出任何提醒。
+                加入行事曆，就會由行事曆提醒您到診。
+              </p>
+              <p id="calendar-app-missing" role="status" hidden>
+                沒有開啟 Google 日曆，請自行記下預約時間。
+              </p>
+              <p id="booking-complete-phone" hidden>
+                初診預約如需更改或取消，請來電
+                <a href="tel:+886225771314">02-2577-1314</a>。
               </p>
               <div class="actions">
-                <button
+                <a
                   class="button button-primary"
-                  type="button"
-                  id="add-to-calendar"
-                >
-                  加入行事曆</button
-                ><a
-                  class="button button-secondary"
                   id="add-to-google-calendar"
                   href="#"
                   target="_blank"
@@ -717,9 +712,6 @@
                   查詢／取消預約
                 </button>
               </div>
-              <p class="field-hint">
-                行事曆項目只包含診所名稱、掛號別、時間與地址，不含身分證或看診項目。
-              </p>
             </section>
           </div>
         </div>

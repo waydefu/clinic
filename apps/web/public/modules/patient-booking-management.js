@@ -10,7 +10,7 @@ import {
 } from './schedule-engine.js';
 
 export const PATIENT_LOOKUP_ERROR =
-  '找不到符合的預約。請確認電話與生日，或直接來電診所。';
+  '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。';
 
 export class PatientBookingManagementError extends Error {
   constructor(code, message) {
