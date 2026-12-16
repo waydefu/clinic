@@ -164,6 +164,10 @@ export function isCalendarPilotAppointmentSlot(startsAt, bookingKind) {
         dayCount: 1
     }).some((slot) => slot.kind === bookingKind && slot.startsAt === startsAt);
 }
+/** A label table lookup that never reaches an inherited Object member. */
+function ownEntry(table, label) {
+    return Object.hasOwn(table, label) ? table[label] : undefined;
+}
 export function parseCalendarEntry(input, knownPatientCodes) {
     if (!isNonEmptyString(input.summary))
         return { ok: false, errors: ['title_missing'] };
@@ -177,8 +181,8 @@ export function parseCalendarEntry(input, knownPatientCodes) {
         const patientCode = patientCodeRaw?.trim() ?? '';
         const bookingKindLabel = bookingKindLabelRaw?.trim() ?? '';
         const serviceLabel = serviceLabelRaw?.trim() ?? '';
-        const bookingKind = CALENDAR_BOOKING_KIND_BY_LABEL[bookingKindLabel];
-        const serviceId = CALENDAR_SERVICE_BY_LABEL[serviceLabel];
+        const bookingKind = ownEntry(CALENDAR_BOOKING_KIND_BY_LABEL, bookingKindLabel);
+        const serviceId = ownEntry(CALENDAR_SERVICE_BY_LABEL, serviceLabel);
         const errors = [];
         if (!SYNTHETIC_PATIENT_CODE.test(patientCode))
             errors.push('title_format_invalid');
@@ -217,7 +221,7 @@ export function parseCalendarEntry(input, knownPatientCodes) {
     }
     if (input.summary.startsWith(BUSY_PREFIX)) {
         const reasonLabel = input.summary.slice(BUSY_PREFIX.length).trim();
-        const busyReason = CALENDAR_BUSY_REASON_BY_LABEL[reasonLabel];
+        const busyReason = ownEntry(CALENDAR_BUSY_REASON_BY_LABEL, reasonLabel);
         const errors = [];
         if (busyReason === undefined)
             errors.push('busy_reason_unknown');

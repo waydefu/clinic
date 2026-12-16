@@ -221,31 +221,52 @@ export function calendarLogicalKeyKind(logicalKey) {
         return 'appointment';
     return undefined;
 }
-export function appointmentIdFromLogicalCalendarKey(logicalKey) {
-    if (logicalKey.startsWith('calendar_followup_'))
-        return logicalKey.slice('calendar_followup_'.length) || undefined;
-    if (logicalKey.startsWith('calendar_'))
-        return logicalKey.slice('calendar_'.length) || undefined;
-    return undefined;
+/**
+ * A link or appointment id taken from Calendar data is used as a document id
+ * downstream, so it must be a plain opaque id and never a reserved Firestore
+ * id (`__name__`).
+ */
+export function isCalendarLinkId(value) {
+    return (typeof value === 'string' &&
+        /^[A-Za-z0-9_-]{1,128}$/.test(value) &&
+        !/^__.*__$/.test(value));
 }
+export function appointmentIdFromLogicalCalendarKey(logicalKey) {
+    const id = logicalKey.startsWith('calendar_followup_')
+        ? logicalKey.slice('calendar_followup_'.length)
+        : logicalKey.startsWith('calendar_')
+            ? logicalKey.slice('calendar_'.length)
+            : undefined;
+    return isCalendarLinkId(id) ? id : undefined;
+}
+/**
+ * The event id is the identity proof when it decodes to an appointment: a
+ * private link that names another appointment is ignored. Only an event id
+ * that does not decode falls back to the (valid) private link, which then
+ * names a legacy record, not a clinic appointment.
+ */
 export function resolveCalendarEventIdentity(event) {
-    const linkId = privateCalendarProperty(event, CALENDAR_LINK_PROPERTY);
+    const rawLink = privateCalendarProperty(event, CALENDAR_LINK_PROPERTY);
+    const linkId = isCalendarLinkId(rawLink) ? rawLink : undefined;
     if (isCalendarEventId(event.id)) {
         try {
             const logicalKey = fromCalendarEventId(event.id);
             const logicalKind = calendarLogicalKeyKind(logicalKey);
             const appointmentId = appointmentIdFromLogicalCalendarKey(logicalKey);
+            const link = appointmentId === undefined || linkId === appointmentId
+                ? linkId
+                : undefined;
             return {
                 ...(appointmentId === undefined ? {} : { appointmentId }),
                 ...(logicalKind === undefined ? {} : { logicalKind }),
-                ...(linkId === undefined ? {} : { linkId })
+                ...(link === undefined ? {} : { linkId: link })
             };
         }
         catch {
-            return linkId === undefined ? {} : { linkId, appointmentId: linkId };
+            return linkId === undefined ? {} : { linkId };
         }
     }
-    return linkId === undefined ? {} : { linkId, appointmentId: linkId };
+    return linkId === undefined ? {} : { linkId };
 }
 export function isSelfProjectedCalendarEcho(input) {
     const source = privateCalendarProperty(input.event, CALENDAR_SOURCE_PROPERTY);
