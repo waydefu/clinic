@@ -1,10 +1,24 @@
-import { describe, expect, it, vi } from 'vitest';
-import { OPERATIONAL_ROLES } from '@beauessence/domain';
-import { CalendarPilotSessionController } from './calendar-pilot-session.controller.js';
+import 'reflect-metadata';
+import { Module } from '@nestjs/common';
+import { APP_FILTER, NestFactory } from '@nestjs/core';
 import {
-  AuthenticationRequiredError,
-  RateLimitedError
-} from '../platform/errors/api-error.js';
+  FastifyAdapter,
+  type NestFastifyApplication
+} from '@nestjs/platform-fastify';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  OPERATIONAL_ROLES,
+  UNAUTHENTICATED_GENERAL_LIMIT
+} from '@beauessence/domain';
+import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
+import { CalendarPilotSessionController } from './calendar-pilot-session.controller.js';
+import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
+import { ApiExceptionFilter } from '../platform/errors/api-exception.filter.js';
+import { InMemoryDurableRateLimitStore } from '../platform/runtime/durable-rate-limit-store.js';
+import {
+  WP_B2_RATE_LIMITER,
+  WpB2RateLimiter
+} from '../platform/runtime/wp-b2-rate-limiter.js';
 const UID = 'opaque_staff_fixture';
 const context = {
   actorId: UID,
@@ -67,25 +81,6 @@ describe('controller-owned authenticated principal and issuance quotas', () => {
       })
     ).rejects.toBeInstanceOf(AuthenticationRequiredError);
   });
-  it('IP quota denial precedes all SDK/cookie issue work', async () => {
-    const sessions = { create: vi.fn() };
-    const limits = limiter();
-    limits.assertUnauthenticatedIp.mockRejectedValueOnce(
-      new RateLimitedError(60)
-    );
-    const controller = new CalendarPilotSessionController(
-      sessions as never,
-      limits as never
-    );
-    await expect(
-      controller.create(
-        { idToken: 'x'.repeat(100) },
-        { header: vi.fn() },
-        { ip: '192.0.2.1', headers: {} }
-      )
-    ).rejects.toBeInstanceOf(RateLimitedError);
-    expect(sessions.create).not.toHaveBeenCalled();
-  });
   it('binds the account quota to the verified service callback, not body identity', async () => {
     const limits = limiter();
     const sessions = {
@@ -111,8 +106,124 @@ describe('controller-owned authenticated principal and issuance quotas', () => {
     ).create(
       { idToken: 'x'.repeat(100) },
       { header: vi.fn() },
-      { ip: '192.0.2.1', headers: {} }
+      { ip: '192.0.2.1', headers: { 'content-type': 'application/json' } }
     );
     expect(limits.assertIdentifiedWrite).toHaveBeenCalledWith(UID);
   });
+});
+
+describe('POST /v1/calendar-session over HTTP', () => {
+  const url = '/v1/calendar-session';
+  const VALID = 'valid-'.repeat(20);
+  const IP_QUOTA = 'unauthenticated_general:ip:127.0.0.1';
+  let app: NestFastifyApplication | undefined;
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+
+  async function boot() {
+    const counts = new Map<string, { count: number }>();
+    const limits = new WpB2RateLimiter(
+      new InMemoryDurableRateLimitStore(counts as never),
+      { now: () => 1000 }
+    );
+    const create = vi.fn((idToken: string) =>
+      idToken === VALID
+        ? Promise.resolve({
+            cookieValue: 'opaque_cookie',
+            cookieMaxAgeSeconds: 60,
+            csrfToken: 'opaque_csrf',
+            authentication: context
+          })
+        : Promise.reject(new AuthenticationRequiredError())
+    );
+    @Module({
+      controllers: [CalendarPilotSessionController],
+      providers: [
+        { provide: CALENDAR_PILOT_SESSIONS, useValue: { create } },
+        { provide: WP_B2_RATE_LIMITER, useValue: limits },
+        { provide: APP_FILTER, useClass: ApiExceptionFilter }
+      ]
+    })
+    class Harness {}
+    app = await NestFactory.create<NestFastifyApplication>(
+      Harness,
+      new FastifyAdapter({ logger: false }),
+      { logger: false, abortOnError: false }
+    );
+    app.setGlobalPrefix('v1');
+    await app.init();
+    const send = (contentType: string, payload: string) =>
+      app!.inject({
+        method: 'POST',
+        url,
+        headers: { 'content-type': contentType },
+        payload
+      });
+    return {
+      counts,
+      create,
+      limits,
+      send,
+      signIn: (idToken: string) =>
+        send('application/json', JSON.stringify({ idToken }))
+    };
+  }
+
+  it('charges the shared IP quota for a failed sign-in and not for a successful one', async () => {
+    const run = await boot();
+    expect((await run.signIn(VALID)).statusCode).toBe(201);
+    expect(run.counts.get(IP_QUOTA)).toBeUndefined();
+    expect((await run.signIn('invalid-'.repeat(20))).statusCode).toBe(401);
+    expect(run.counts.get(IP_QUOTA)?.count).toBe(1);
+  });
+
+  it('still signs in a valid credential after the shared IP quota is used up, and refuses an invalid one', async () => {
+    const run = await boot();
+    for (let i = 0; i < UNAUTHENTICATED_GENERAL_LIMIT; i += 1)
+      expect((await run.signIn(`invalid-${i}-`.repeat(20))).statusCode).toBe(
+        401
+      );
+    const refused = await run.signIn('invalid-again-'.repeat(20));
+    expect(refused.statusCode).toBe(429);
+    expect(refused.headers['retry-after']).toBeDefined();
+    expect(refused.headers['set-cookie']).toBeUndefined();
+    const accepted = await run.signIn(VALID);
+    expect(accepted.statusCode).toBe(201);
+    expect(accepted.headers['set-cookie']).toContain('__session=opaque_cookie');
+  });
+
+  it('accepts JSON with a charset parameter', async () => {
+    const run = await boot();
+    const body = JSON.stringify({ idToken: VALID });
+    const response = await run.send('Application/JSON; charset=utf-8', body);
+    expect(response.statusCode).toBe(201);
+  });
+
+  it.each([
+    ['application/x-www-form-urlencoded', `idToken=${VALID}`],
+    ['text/plain', JSON.stringify({ idToken: VALID })]
+  ])('refuses a %s body as invalid input', async (contentType, payload) => {
+    const run = await boot();
+    const response = await run.send(contentType, payload);
+    expect(response.statusCode).toBe(400);
+    expect(response.json()).toMatchObject({
+      error: { code: 'VALIDATION_FAILED' }
+    });
+    expect(run.create).not.toHaveBeenCalled();
+  });
+
+  // Types without a body parser are refused by Fastify before the route runs.
+  it.each(['multipart/form-data; boundary=x', 'application/jsonp'])(
+    'never reaches sign-in with a %s body',
+    async (contentType) => {
+      const run = await boot();
+      const body = JSON.stringify({ idToken: VALID });
+      const response = await run.send(contentType, body);
+      expect(response.statusCode).toBeGreaterThanOrEqual(400);
+      expect(response.headers['set-cookie']).toBeUndefined();
+      expect(run.create).not.toHaveBeenCalled();
+    }
+  );
 });

@@ -398,6 +398,84 @@ describe('CAL-PILOT server logout revoke', () => {
   });
 });
 
+describe('CAL-PILOT logout when there is nothing left to revoke', () => {
+  const reply = () => ({
+    values: [] as string[],
+    header(_name: string, value: string) {
+      this.values.push(value);
+    }
+  });
+
+  it.each([
+    ['the session record is gone', 5, undefined],
+    ['the account is gone', undefined, 'auth/user-not-found'],
+    ['both are gone', 5, 'auth/user-not-found']
+  ])(
+    'completes and clears the cookie when %s',
+    async (_label, firestoreCode, firebaseCode) => {
+      const auth = authFor({
+        revoke: () =>
+          firebaseCode === undefined
+            ? Promise.resolve()
+            : Promise.reject(errorWithCode(firebaseCode))
+      });
+      const db = dbFor(() =>
+        firestoreCode === undefined
+          ? Promise.resolve(undefined)
+          : Promise.reject(errorWithCode(firestoreCode))
+      );
+      const captured = captureEvents();
+      const response = reply();
+      await expect(
+        new CalendarPilotSessionController(
+          serviceFor({
+            auth: auth.auth,
+            db: db.db,
+            telemetry: captured.telemetry
+          })
+        ).destroy(`__session=${COOKIE}`, response)
+      ).resolves.toEqual({ signedOut: true });
+      expect(response.values).toEqual([
+        expect.stringContaining('__session=; Max-Age=0')
+      ]);
+      expect(auth.calls.revoke).toEqual([UID]);
+      expect(captured.events.map((event) => event.result)).toEqual([
+        'ok',
+        'ok',
+        'ok'
+      ]);
+    }
+  );
+
+  it.each([
+    ['the database is unavailable', 14, undefined],
+    ['the account service is unavailable', 5, 'auth/internal-error'],
+    ['the network drops', undefined, 'app/network-error']
+  ])(
+    'stays retryable and keeps the cookie when %s',
+    async (_label, firestoreCode, firebaseCode) => {
+      const auth = authFor({
+        revoke: () =>
+          firebaseCode === undefined
+            ? Promise.resolve()
+            : Promise.reject(errorWithCode(firebaseCode))
+      });
+      const db = dbFor(() =>
+        firestoreCode === undefined
+          ? Promise.resolve(undefined)
+          : Promise.reject(errorWithCode(firestoreCode))
+      );
+      const response = reply();
+      await expect(
+        new CalendarPilotSessionController(
+          serviceFor({ auth: auth.auth, db: db.db })
+        ).destroy(`__session=${COOKIE}`, response)
+      ).rejects.toMatchObject({ code: firebaseCode ?? firestoreCode });
+      expect(response.values).toEqual([]);
+    }
+  );
+});
+
 describe('CAL-PILOT logout controller failure semantics', () => {
   it('does not clear the cookie after incomplete server revocation', async () => {
     const reply = {
@@ -492,13 +570,13 @@ describe('CAL-PILOT R5 superseded session on re-login (new tab)', () => {
     await controller.create(
       { idToken: 'x'.repeat(100) },
       reply,
-      { headers: {}, ip: '127.0.0.1' },
+      { headers: { 'content-type': 'application/json' }, ip: '127.0.0.1' },
       `__session=${COOKIE}`
     );
     await controller.create(
       { idToken: 'x'.repeat(100) },
       reply,
-      { headers: {}, ip: '127.0.0.1' },
+      { headers: { 'content-type': 'application/json' }, ip: '127.0.0.1' },
       undefined
     );
     expect(seen).toEqual([COOKIE, undefined]);
