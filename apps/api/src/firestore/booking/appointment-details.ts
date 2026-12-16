@@ -1,0 +1,287 @@
+import {
+  assertIdempotencyContext,
+  planAuditEvent,
+  planIdempotencyRecord,
+  DomainError
+} from '@beauessence/domain';
+import { FieldValue } from 'firebase-admin/firestore';
+import {
+  assertPatientNotArchived,
+  PATIENT_COLLECTIONS,
+  patientFlaggedAtOf
+} from '../../patients/patient-directory.js';
+import type {
+  ConsultantAssignmentRequest,
+  ConsultantAssignmentResult,
+  NotesUpdateRequest,
+  NotesUpdateResult,
+  PatientFlagRequest,
+  PatientFlagResult
+} from '../../appointments/appointment.repository-port.js';
+import { COLLECTIONS } from './collections.js';
+import type { BookingContext } from './booking-context.js';
+import {
+  replayOf,
+  snapshotOf,
+  assertConsultantAssignable,
+  writeConsultantAudit
+} from './booking-writes.js';
+
+/**
+ * Counter operational note (STAFF-NOTE-2026-11-28). Replaces the tags and
+ * text in one transaction with its audit event and idempotency record. The
+ * audit event carries status and slot only, never the note. No outbox job:
+ * the note is not projected to Calendar.
+ */
+export async function updateNotes(
+  booking: BookingContext,
+  request: NotesUpdateRequest
+): Promise<NotesUpdateResult> {
+  assertIdempotencyContext(request.idempotency, request.audit.actorId);
+  const idempotencyRef = booking.db
+    .collection(COLLECTIONS.idempotencyKeys)
+    .doc(request.idempotency.recordId);
+  const appointmentRef = booking.db
+    .collection(COLLECTIONS.appointments)
+    .doc(request.appointmentId);
+
+  return booking.db.runTransaction(async (transaction) => {
+    const replay = replayOf(
+      await transaction.get(idempotencyRef),
+      request.idempotency
+    );
+    if (replay !== undefined) {
+      return {
+        appointmentId: replay.appointmentId,
+        replayed: true,
+        noteTags: [...request.noteTags],
+        noteText: request.noteText
+      };
+    }
+    const document = await transaction.get(appointmentRef);
+    const appointment = snapshotOf(document);
+    if (appointment === undefined) {
+      throw new DomainError(
+        'APPOINTMENT_NOT_FOUND',
+        'The appointment does not exist.'
+      );
+    }
+    // A cancelled or no-show appointment is a settled fact: no more notes.
+    if (
+      appointment.status === 'cancelled' ||
+      appointment.status === 'no_show'
+    ) {
+      throw new DomainError(
+        'TRANSITION_NOT_ALLOWED',
+        'The appointment can no longer take a note.'
+      );
+    }
+    const state = {
+      status: appointment.status,
+      slotId: appointment.slotId
+    };
+    const auditEvent = planAuditEvent({
+      eventId: `audit_${appointment.id}_notes_${request.idempotency.recordId}`,
+      occurredAt: request.requestedAt,
+      action: 'appointment_notes_updated',
+      resourceType: 'appointment',
+      resourceId: appointment.id,
+      before: state,
+      after: state,
+      context: request.audit
+    });
+
+    transaction.update(appointmentRef, {
+      noteTags: [...request.noteTags],
+      noteText: request.noteText,
+      updatedAt: request.requestedAt
+    });
+    transaction.create(
+      booking.db.collection(COLLECTIONS.auditEvents).doc(auditEvent.eventId),
+      auditEvent
+    );
+    transaction.create(
+      idempotencyRef,
+      planIdempotencyRecord(
+        request.idempotency,
+        appointment.id,
+        request.requestedAt
+      )
+    );
+    return {
+      appointmentId: appointment.id,
+      replayed: false,
+      noteTags: [...request.noteTags],
+      noteText: request.noteText
+    };
+  });
+}
+
+/**
+ * The consultant assigned before the visit (DEMO-FOLLOWUP-2026-12-15): set,
+ * changed or cleared only while the appointment is `confirmed`. The roster is
+ * read in the same transaction, so a consultant made inactive meanwhile is
+ * refused. Only the roster id is stored. No outbox job: the consultant is not
+ * projected to Calendar.
+ */
+export async function assignConsultant(
+  booking: BookingContext,
+  request: ConsultantAssignmentRequest
+): Promise<ConsultantAssignmentResult> {
+  assertIdempotencyContext(request.idempotency, request.audit.actorId);
+  const idempotencyRef = booking.db
+    .collection(COLLECTIONS.idempotencyKeys)
+    .doc(request.idempotency.recordId);
+  const appointmentRef = booking.db
+    .collection(COLLECTIONS.appointments)
+    .doc(request.appointmentId);
+
+  return booking.db.runTransaction(async (transaction) => {
+    const replay = replayOf(
+      await transaction.get(idempotencyRef),
+      request.idempotency
+    );
+    if (replay !== undefined) {
+      return {
+        appointmentId: replay.appointmentId,
+        replayed: true,
+        consultantId: request.consultantId
+      };
+    }
+    const document = await transaction.get(appointmentRef);
+    const appointment = snapshotOf(document);
+    if (appointment === undefined) {
+      throw new DomainError(
+        'APPOINTMENT_NOT_FOUND',
+        'The appointment does not exist.'
+      );
+    }
+    if (appointment.status !== 'confirmed') {
+      throw new DomainError(
+        'TRANSITION_NOT_ALLOWED',
+        'A consultant is assigned only before the visit.'
+      );
+    }
+    if (request.consultantId !== null)
+      await assertConsultantAssignable(
+        booking,
+        transaction,
+        request.consultantId
+      );
+    const previous: unknown = document.data()?.['consultantId'];
+
+    transaction.update(appointmentRef, {
+      consultantId: request.consultantId ?? FieldValue.delete(),
+      updatedAt: request.requestedAt
+    });
+    writeConsultantAudit(
+      booking,
+      transaction,
+      appointment,
+      typeof previous === 'string' ? previous : null,
+      request.consultantId,
+      request
+    );
+    transaction.create(
+      idempotencyRef,
+      planIdempotencyRecord(
+        request.idempotency,
+        appointment.id,
+        request.requestedAt
+      )
+    );
+    return {
+      appointmentId: appointment.id,
+      replayed: false,
+      consultantId: request.consultantId
+    };
+  });
+}
+
+/**
+ * Marks the person behind an appointment, or clears the mark
+ * (DEMO-REQUESTS-2026-12-14), whatever the appointment status. The mark lives
+ * on the patient record, so later bookings show it too; setting it again
+ * keeps the first time. No outbox job: it is never projected to Calendar.
+ */
+export async function setPatientFlag(
+  booking: BookingContext,
+  request: PatientFlagRequest
+): Promise<PatientFlagResult> {
+  assertIdempotencyContext(request.idempotency, request.audit.actorId);
+  const idempotencyRef = booking.db
+    .collection(COLLECTIONS.idempotencyKeys)
+    .doc(request.idempotency.recordId);
+
+  return booking.db.runTransaction(async (transaction) => {
+    const replay = replayOf(
+      await transaction.get(idempotencyRef),
+      request.idempotency
+    );
+    if (replay !== undefined) {
+      return {
+        appointmentId: replay.appointmentId,
+        replayed: true,
+        flagged: request.flagged
+      };
+    }
+    const appointment = snapshotOf(
+      await transaction.get(
+        booking.db
+          .collection(COLLECTIONS.appointments)
+          .doc(request.appointmentId)
+      )
+    );
+    const patient =
+      appointment === undefined
+        ? undefined
+        : await transaction.get(
+            booking.db
+              .collection(PATIENT_COLLECTIONS.patients)
+              .doc(appointment.patientId)
+          );
+    if (appointment === undefined || patient?.exists !== true) {
+      throw new DomainError(
+        'APPOINTMENT_NOT_FOUND',
+        'The appointment does not exist.'
+      );
+    }
+    assertPatientNotArchived(patient.data());
+    const flaggedAt = patientFlaggedAtOf(patient.data());
+    const state = { status: appointment.status, slotId: appointment.slotId };
+    const event = planAuditEvent({
+      eventId: `audit_${appointment.id}_patient_flag_${request.idempotency.recordId}`,
+      occurredAt: request.requestedAt,
+      action: request.flagged ? 'patient_flag_set' : 'patient_flag_cleared',
+      resourceType: 'appointment',
+      resourceId: appointment.id,
+      before: { ...state, patientFlagged: flaggedAt !== undefined },
+      after: { ...state, patientFlagged: request.flagged },
+      context: request.audit
+    });
+
+    transaction.update(patient.ref, {
+      patientFlaggedAt: request.flagged
+        ? (flaggedAt ?? request.requestedAt)
+        : FieldValue.delete(),
+      updatedAt: request.requestedAt
+    });
+    transaction.create(
+      booking.db.collection(COLLECTIONS.auditEvents).doc(event.eventId),
+      event
+    );
+    transaction.create(
+      idempotencyRef,
+      planIdempotencyRecord(
+        request.idempotency,
+        appointment.id,
+        request.requestedAt
+      )
+    );
+    return {
+      appointmentId: appointment.id,
+      replayed: false,
+      flagged: request.flagged
+    };
+  });
+}

@@ -1,0 +1,331 @@
+import {
+  ConflictError,
+  ServiceUnavailableError
+} from '../../platform/errors/api-error.js';
+import {
+  planAuditEvent,
+  resolveEffectiveFollowUpState,
+  parseAppointmentSnapshot,
+  parsePatientBookingGuard,
+  parsePublishedScheduleSnapshot,
+  parseSlotSnapshot,
+  planFollowUpProjection,
+  resolveIdempotencyReplay,
+  resolvePublishedSlot,
+  type AppointmentSnapshot,
+  type BookingRequest,
+  type IdempotencyContext,
+  type PatientBookingGuardSnapshot,
+  type PlannedPatientBookingGuardMutation,
+  type SlotSnapshot
+} from '@beauessence/domain';
+import { IdempotencyRecordV1Schema } from '@beauessence/contracts';
+import type { DocumentSnapshot, Transaction } from 'firebase-admin/firestore';
+import { FieldValue } from 'firebase-admin/firestore';
+import { followUpSourceOwnerCompatible } from '../../patients/patient-directory.js';
+import { parseStoredConsultant } from '../../consultants/consultant.repository-port.js';
+import type { ReservationResult } from '../../appointments/appointment.repository-port.js';
+import { COLLECTIONS } from './collections.js';
+import type { BookingContext } from './booking-context.js';
+
+/** Exact matches replay; scoped-key reuse with other content is rejected. */
+export function replayOf(
+  snapshot: DocumentSnapshot,
+  context: IdempotencyContext
+): ReservationResult | undefined {
+  if (!snapshot.exists) return undefined;
+  const record = IdempotencyRecordV1Schema.parse(snapshot.data());
+  return {
+    appointmentId: resolveIdempotencyReplay(record, context),
+    replayed: true
+  };
+}
+
+export async function reservationFromReplay(
+  booking: BookingContext,
+  transaction: Transaction,
+  snapshot: DocumentSnapshot,
+  context: IdempotencyContext,
+  originalSlotId: string
+): Promise<ReservationResult | undefined> {
+  const replay = replayOf(snapshot, context);
+  if (replay === undefined) return undefined;
+  // The validated command fingerprint includes the original target slot.
+  // Slot timestamps are immutable; the appointment's startsAt is not.
+  const slot = await transaction.get(
+    booking.db.collection(COLLECTIONS.slots).doc(originalSlotId)
+  );
+  return {
+    ...replay,
+    ...(slot.exists
+      ? { startsAt: parseSlotSnapshot(slot.id, slot.data()).startsAt }
+      : {})
+  };
+}
+
+export function writeFollowUpProjection(
+  booking: BookingContext,
+  transaction: Transaction,
+  sourceAppointmentId: string,
+  status:
+    'follow_up_scheduled' | 'follow_up_required' | 'follow_up_not_required',
+  requestedAt: string,
+  correlationId: string,
+  causationId: string,
+  occurrence: string
+): void {
+  const job = planFollowUpProjection({
+    sourceAppointmentId,
+    status,
+    requestedAt,
+    correlationId,
+    causationId,
+    occurrence
+  });
+  transaction.create(
+    booking.db.collection(COLLECTIONS.outboxJobs).doc(job.id),
+    job
+  );
+}
+
+export function snapshotOf(
+  document: DocumentSnapshot
+): AppointmentSnapshot | undefined {
+  if (!document.exists) return undefined;
+  return parseAppointmentSnapshot(document.id, document.data());
+}
+
+export function patientGuardSnapshotOf(
+  document: DocumentSnapshot | undefined
+): PatientBookingGuardSnapshot | undefined {
+  if (document === undefined || !document.exists) return undefined;
+  return parsePatientBookingGuard(document.data());
+}
+
+/**
+ * Every real booking write requires a verified published grid, read in the
+ * same transaction as slot occupancy. Sparse rows alone cannot authorize a
+ * write. Only explicitly enabled synthetic fixtures may bypass this gate.
+ */
+export function slotForWrite(
+  booking: BookingContext,
+  scheduleDocument: DocumentSnapshot,
+  slotId: string,
+  existing: SlotSnapshot | undefined,
+  requestedAt: string
+): SlotSnapshot | undefined {
+  const published = scheduleDocument.exists
+    ? parsePublishedScheduleSnapshot(scheduleDocument.data())
+    : undefined;
+  if (published === undefined || published.schedule === null) {
+    if (booking.options.syntheticUnpublishedSlots === true) return existing;
+    throw new ServiceUnavailableError();
+  }
+  return resolvePublishedSlot(
+    published.schedule,
+    slotId,
+    existing,
+    requestedAt
+  );
+}
+
+export function writeSlotReservation(
+  transaction: Transaction,
+  slotDocument: DocumentSnapshot,
+  slot: SlotSnapshot | undefined,
+  reservationId: string
+): void {
+  if (slotDocument.exists) {
+    transaction.update(slotDocument.ref, { reservationId });
+    return;
+  }
+  if (slot === undefined) return;
+  transaction.create(slotDocument.ref, {
+    schemaVersion: 1,
+    kind: slot.kind,
+    startsAt: slot.startsAt,
+    reservationId
+  });
+}
+
+/**
+ * 釋出時段時必須確認它仍指向這筆預約。若時段已被改期或其他流程接手，
+ * 貿然清掉 reservationId 會把別人的預約踢掉。
+ */
+export function assertSlotReadable(
+  slotDocument: DocumentSnapshot | undefined
+): void {
+  if (slotDocument?.exists === true)
+    parseSlotSnapshot(slotDocument.id, slotDocument.data());
+}
+
+export function releaseSlot(
+  transaction: Transaction,
+  slotDocument: DocumentSnapshot,
+  appointmentId: string
+): void {
+  if (!slotDocument.exists) return;
+  if (slotDocument.data()?.['reservationId'] !== appointmentId) return;
+  transaction.update(slotDocument.ref, {
+    reservationId: FieldValue.delete()
+  });
+}
+
+/** Source ids from the effective-state resolver are canonical document ids. */
+export async function followUpSourceOwnerMatches(
+  booking: BookingContext,
+  transaction: Transaction,
+  sourceId: string,
+  patientId: string
+): Promise<boolean> {
+  const source = await transaction.get(
+    booking.db.collection(COLLECTIONS.appointments).doc(sourceId)
+  );
+  return followUpSourceOwnerCompatible(source.data(), patientId);
+}
+
+/**
+ * Resolve a reopening projection before any transaction writes. A bad
+ * source must not stop somebody from cancelling or deleting their own visit;
+ * it must never cause another patient's reminder to be projected.
+ */
+export async function readReopenFollowUpSource(
+  booking: BookingContext,
+  transaction: Transaction,
+  stateDocument: DocumentSnapshot | undefined,
+  appointmentDocument: DocumentSnapshot,
+  appointment: AppointmentSnapshot | undefined
+): Promise<string | undefined> {
+  if (appointment === undefined) return undefined;
+  const stored = stateDocument?.data();
+  if (stored?.['activeFollowUpAppointmentId'] !== appointment.id)
+    return undefined;
+  const effective = resolveEffectiveFollowUpState(
+    stored,
+    appointment.patientId,
+    appointmentDocument.data()
+  );
+  if (effective.kind !== 'resolved' || !effective.state.required)
+    return undefined;
+  const sourceId = effective.state.sourceAppointmentId;
+  if (
+    sourceId === undefined ||
+    !(await followUpSourceOwnerMatches(
+      booking,
+      transaction,
+      sourceId,
+      appointment.patientId
+    ))
+  )
+    return undefined;
+  return sourceId;
+}
+
+/**
+ * A follow-up that ends without being attended no longer blocks the
+ * patient's entitlement. Only a pointer that still names this appointment
+ * is cleared, so a newer follow-up is never released by an older one.
+ */
+export function releaseActiveFollowUp(
+  booking: BookingContext,
+  transaction: Transaction,
+  followUpStateDocument: DocumentSnapshot | undefined,
+  appointmentId: string,
+  updatedAt: string,
+  verifiedSourceId: string | undefined,
+  projection: {
+    correlationId: string;
+    causationId: string;
+    occurrence: string;
+  }
+): void {
+  if (followUpStateDocument === undefined || !followUpStateDocument.exists)
+    return;
+  if (
+    followUpStateDocument.data()?.['activeFollowUpAppointmentId'] !==
+    appointmentId
+  )
+    return;
+  transaction.update(followUpStateDocument.ref, {
+    activeFollowUpAppointmentId: FieldValue.delete(),
+    updatedAt
+  });
+  if (verifiedSourceId !== undefined) {
+    writeFollowUpProjection(
+      booking,
+      transaction,
+      verifiedSourceId,
+      'follow_up_required',
+      updatedAt,
+      projection.correlationId,
+      projection.causationId,
+      projection.occurrence
+    );
+  }
+}
+
+/**
+ * A terminal transition may release only the appointment named in this
+ * mutation. It must never delete or overwrite a guard that no longer lists
+ * that appointment — another unfinished booking may still hold the lock.
+ */
+export function applyPatientGuardMutation(
+  transaction: Transaction,
+  guardDocument: DocumentSnapshot | undefined,
+  mutation: PlannedPatientBookingGuardMutation
+): void {
+  if (guardDocument === undefined || !guardDocument.exists) return;
+
+  const current = parsePatientBookingGuard(guardDocument.data());
+
+  if (mutation.action === 'release') {
+    if (!current.activeAppointmentIds.includes(mutation.activeAppointmentId)) {
+      return;
+    }
+    if (mutation.remainingGuard === undefined) {
+      transaction.delete(guardDocument.ref);
+      return;
+    }
+    transaction.set(guardDocument.ref, mutation.remainingGuard);
+    return;
+  }
+
+  transaction.set(guardDocument.ref, mutation.guard);
+}
+
+export async function assertConsultantAssignable(
+  booking: BookingContext,
+  transaction: Transaction,
+  consultantId: string
+): Promise<void> {
+  const document = await transaction.get(
+    booking.db.collection(COLLECTIONS.consultants).doc(consultantId)
+  );
+  if (parseStoredConsultant(document.id, document.data())?.active !== true)
+    throw new ConflictError(undefined, 'CONSULTANT_UNAVAILABLE');
+}
+
+export function writeConsultantAudit(
+  booking: BookingContext,
+  transaction: Transaction,
+  appointment: Pick<AppointmentSnapshot, 'id' | 'status' | 'slotId'>,
+  before: string | null,
+  after: string | null,
+  request: Pick<BookingRequest, 'audit' | 'requestedAt' | 'idempotency'>
+): void {
+  const state = { status: appointment.status, slotId: appointment.slotId };
+  const event = planAuditEvent({
+    eventId: `audit_${appointment.id}_consultant_${request.idempotency.recordId}`,
+    occurredAt: request.requestedAt,
+    action: 'appointment_consultant_assigned',
+    resourceType: 'appointment',
+    resourceId: appointment.id,
+    before: { ...state, consultantId: before },
+    after: { ...state, consultantId: after },
+    context: request.audit
+  });
+  transaction.create(
+    booking.db.collection(COLLECTIONS.auditEvents).doc(event.eventId),
+    event
+  );
+}

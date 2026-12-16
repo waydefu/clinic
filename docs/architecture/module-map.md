@@ -22,7 +22,7 @@
 
 | 模組（`apps/api/src/`） | 責任 | 擁有的資料 | 主要入口 |
 | --- | --- | --- | --- |
-| `appointments/` | 預約的建立、改期、取消、到診、未到、備註、回診決定、諮詢師指派、注意標記 | `appointments`、`follow_ups`、`patient_follow_up_states`、每位病人與每支手機的預約占用；存取在 `firestore/booking.repository.ts`、`firestore/phone-booking-guards.ts` | `appointment.controller.ts` |
+| `appointments/` | 預約的建立、改期、取消、到診、未到、備註、回診決定、諮詢師指派、注意標記 | `appointments`、`follow_ups`、`patient_follow_up_states`、每位病人與每支手機的預約占用；存取在 `firestore/booking.repository.ts`（讀取與轉呼叫）與 `firestore/booking/`（寫入，依操作分檔）、`firestore/phone-booking-guards.ts` | `appointment.controller.ts` |
 | `consultants/` | 諮詢師名單 | `consultants`；存取在 `firestore/consultant.repository.ts` | `consultant.controller.ts` |
 | `schedule/` | 營業時間發布、時段產生 | 發布的班表與時段；存取在 `firestore/schedule.repository.ts` | `schedule.controller.ts` |
 | `patients/` | 找出或建立病人、合併、回診身分確認 | `patients`、查詢索引、`return_sessions` | `patient-directory.ts`（由預約流程呼叫） |
@@ -52,7 +52,7 @@
 1. `apps/web`：工作臺送出請求（`modules/internal-test-booking-transport.js` 把畫面動作對應到 API 路徑）。
 2. `appointment.controller.ts`：驗身分、檢查格式。
 3. `appointment.application-service.ts`：檢查權限。
-4. `booking.repository.ts`：在同一個交易裡檢查規則（呼叫 `packages/domain`），寫入預約、稽核紀錄與一筆待送工作。
+4. `booking.repository.ts` 轉給 `firestore/booking/` 裡對應的操作檔：在同一個交易裡檢查規則（呼叫 `packages/domain`），寫入預約、稽核紀錄與一筆待送工作。
 5. `apps/worker`：讀到待送工作，更新 Google 日曆。
 
 交易裡不呼叫外部服務；畫面顯示成功，代表第 4 步已完成，不代表日曆已更新。
@@ -64,7 +64,7 @@
 1. **規則**：`packages/domain`。需要新規則或新的稽核動作（`audit.ts`）時才改；改完執行 `node scripts/sync-domain-vendor.mjs`。
 2. **資料形狀**：`packages/contracts`。新欄位一律選填，舊資料與舊網頁才不會壞；稽核前後狀態也在這裡。
 3. **權限**：`platform/authorization/rbac.ts` 加動作，`rbac-appointment-policy.test.ts` 的端點權限表加一列，`docs/architecture/rbac-matrix.md` 同步。漏了這一列，測試會紅。
-4. **寫入**：新資料開新模組（照 `consultants/` 的三個檔：controller、application-service、repository-port，加上 `firestore/` 的 repository）；改既有預約資料就放進 `booking.repository.ts` 的交易。每個寫入都要有稽核紀錄與重複送出保護。
+4. **寫入**：新資料開新模組（照 `consultants/` 的三個檔：controller、application-service、repository-port，加上 `firestore/` 的 repository）；改既有預約資料就在 `firestore/booking/` 新增或修改對應的操作檔（共用的寫入步驟在 `booking-writes.ts`），再由 `booking.repository.ts` 轉呼叫。每個寫入都要有稽核紀錄與重複送出保護。
 5. **組裝**：`internal-test-booking.module.ts` 註冊；`scripts/booking-route-truth.mjs` 與 `apps/api/unrouted-inventory.json` 記錄新路由。
 6. **病人看不看得到**：在回應組裝處逐欄挑選，並加一個「病人端沒有這個欄位」的測試。日曆標題、匯出與日誌也要各確認一次。
 7. **保存與刪除**：個人資料要寫進[欄位清單](../security/data-classification-and-field-inventory-2026-07-29.md)，並確認匯出、永久刪除與終止返還都處理到。
@@ -88,4 +88,4 @@
 
 - 冪等操作名稱同時列在 `packages/domain/src/idempotency.ts`、`packages/contracts/src/idempotency.ts` 與 `apps/api/src/idempotency/appointment-idempotency.ts`。
 - 路由同時列在權限表測試、`booking-route-truth.mjs`、`unrouted-inventory.json` 與 [API 合約](api-v1-contract.md)。
-- `booking.repository.ts` 約 1,900 行，所有改預約資料的功能都會改到它。
+- `booking.repository.ts` 的寫入已依操作拆到 `firestore/booking/`；`booking-writes.ts`（約 330 行）是兩個以上操作共用的寫入步驟，改它會影響多個操作。
