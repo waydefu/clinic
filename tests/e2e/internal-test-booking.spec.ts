@@ -5346,6 +5346,30 @@ test.describe('consultants and the attention flag online', () => {
     await expect(menu).toHaveAttribute('open', '');
   });
 
+  test('鍵盤改選後用滑鼠點清單別處：照樣存一次，不會停在沒存的人選', async ({
+    page
+  }) => {
+    const server = await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: [confirmed('appointment_c1')]
+    });
+    await open(page, 'front');
+    const card = page.locator('[data-appointment-card="appointment_c1"]');
+    const select = card.locator('select[data-consultant-select]');
+    await select.focus();
+    await page.keyboard.press('ArrowDown');
+    await expect(select).toHaveValue('consultant_a');
+    await expect(card).toContainText('按 Enter 儲存');
+    await card.locator('.action-menu summary').click();
+    await expect(page.locator('#status')).toContainText(
+      '的諮詢師已改為合成諮詢師甲。'
+    );
+    expect(
+      server.posted.filter((item) => item.path.endsWith('/consultant'))
+    ).toHaveLength(1);
+    await expect(card).not.toContainText('按 Enter 儲存');
+  });
+
   test('按 Enter 新增諮詢師：名單立刻看得到，焦點留在名單裡', async ({
     page
   }) => {
