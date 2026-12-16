@@ -42,8 +42,57 @@ describe('AuditEventV2Schema', () => {
       'case_manager_reassigned',
       'payroll_period_closed',
       'payroll_adjustment_recorded',
-      'appointment_no_show_corrected'
+      'appointment_no_show_corrected',
+      'appointment_consultant_assigned',
+      'consultant_created',
+      'consultant_updated'
     ]);
+  });
+
+  it('records a consultant assignment by opaque id, never by name', () => {
+    const state = { status: 'confirmed', slotId: 'slot_001' } as const;
+    const event = {
+      ...EVENT,
+      action: 'appointment_consultant_assigned',
+      before: { ...state, consultantId: null },
+      after: { ...state, consultantId: 'consultant_001' }
+    } as const;
+    expect(AuditEventV2Schema.parse(event)).toEqual(event);
+    expect(
+      AuditEventV2Schema.safeParse({ ...event, after: state }).success
+    ).toBe(false);
+    expect(
+      AuditEventV2Schema.safeParse({
+        ...event,
+        after: { ...event.after, displayName: '林虛構' }
+      }).success
+    ).toBe(false);
+  });
+
+  it('records roster changes as the active flag only', () => {
+    const created = {
+      ...EVENT,
+      action: 'consultant_created',
+      resourceType: 'consultant',
+      resourceId: 'consultant_001',
+      before: null,
+      after: { active: true }
+    } as const;
+    const updated = {
+      ...created,
+      action: 'consultant_updated',
+      before: { active: true },
+      after: { active: false }
+    } as const;
+    expect(AuditEventV2Schema.parse(created)).toEqual(created);
+    expect(AuditEventV2Schema.parse(updated)).toEqual(updated);
+    for (const broken of [
+      { ...created, before: { active: true } },
+      { ...updated, before: null },
+      { ...updated, resourceType: 'appointment' },
+      { ...updated, after: { active: false, displayName: '林虛構' } }
+    ])
+      expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
   });
 
   it('accepts the complete v2 envelope', () => {

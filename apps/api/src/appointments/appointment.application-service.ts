@@ -1,5 +1,7 @@
 import {
   INTERNAL_TEST_PRIVACY_POLICY_VERSION,
+  type AssignConsultantRequest,
+  type AssignConsultantResponse,
   type CancelAppointmentRequest,
   type CancelAppointmentResponse,
   type CorrectNoShowRequest,
@@ -39,9 +41,11 @@ import type { AuthenticationContext } from '../auth/authentication-context.js';
 import type { AppointmentAuthorizationPolicy } from './appointment.policy.js';
 import type {
   AppointmentRepositoryPort,
-  ReservationResult
+  ReservationResult,
+  ReserveOptions
 } from './appointment.repository-port.js';
 import {
+  assignConsultantIdempotency,
   createAppointmentIdempotency,
   deleteAppointmentIdempotency,
   correctNoShowIdempotency,
@@ -62,6 +66,7 @@ import {
   type PatientDirectoryPort
 } from '../patients/patient-directory.js';
 import type { AppointmentRecord } from './appointment.repository-port.js';
+import type { ConsultantRepositoryPort } from '../consultants/consultant.repository-port.js';
 import { decodeListCursor, encodeListCursor } from './list-cursor.js';
 
 /** The lists show appointments from a week before now to 31 days after it. */
@@ -193,7 +198,10 @@ export function toBookingRequest(
       slotId: command.slotId,
       bookingKind: command.bookingKind,
       itemId: command.serviceId,
-      ...(itemIds === undefined ? {} : { itemIds })
+      ...(itemIds === undefined ? {} : { itemIds }),
+      ...(command.consultantId === undefined
+        ? {}
+        : { consultantId: command.consultantId })
     })
   };
 }
@@ -320,7 +328,8 @@ export class AppointmentApplicationService {
     private readonly ids: AppointmentIdGenerator,
     private readonly clock: ApplicationClock,
     private readonly correlations: CorrelationIdGenerator,
-    private readonly patients?: PatientDirectoryPort
+    private readonly patients?: PatientDirectoryPort,
+    private readonly consultants?: Pick<ConsultantRepositoryPort, 'readNames'>
   ) {}
 
   private nowUtc(): string {
@@ -393,6 +402,10 @@ export class AppointmentApplicationService {
     command: CreateAppointmentRequest,
     authentication: AuthenticationContext
   ): Promise<CreateAppointmentResponse> {
+    // Judged on the caller's own role before any read: a patient may not send
+    // the field at all.
+    if (command.consultantId !== undefined)
+      await this.authorization.assertCanAssignConsultant(authentication);
     const resolved = await this.resolveCreateAuthentication(
       command,
       authentication
@@ -430,11 +443,15 @@ export class AppointmentApplicationService {
     // The caller's own staff session class, not `resolvedAuth`: a staff
     // intake rebuilds the context without it (MAINTAINER-USAGE-2026-12-15).
     const usageClass = authentication.usageClass;
+    const options: ReserveOptions = {
+      ...(usageClass === undefined ? {} : { usageClass }),
+      ...(command.consultantId === undefined
+        ? {}
+        : { consultantId: command.consultantId })
+    };
     const result =
-      usageClass !== undefined
-        ? await this.repository.reserve(request, resolved.intake, {
-            usageClass
-          })
+      Object.keys(options).length > 0
+        ? await this.repository.reserve(request, resolved.intake, options)
         : resolved.intake === undefined
           ? await this.repository.reserve(request)
           : await this.repository.reserve(request, resolved.intake);
@@ -576,6 +593,12 @@ export class AppointmentApplicationService {
             records.map((record) => record.patientId)
           )
         : undefined;
+    const consultantNames =
+      scope === 'clinic'
+        ? await this.consultants?.readNames(
+            records.flatMap((record) => record.consultantId ?? [])
+          )
+        : undefined;
     // Read each displayed patient's current entitlement once, independently of
     // the appointment list window. Historical decisions are not entitlements.
     const followUpStates = new Map(
@@ -602,12 +625,20 @@ export class AppointmentApplicationService {
         this.toListItem(record, scope === 'mine', window).map((item) => {
           const contact = contacts?.get(record.patientId);
           const state = followUpStates.get(record.patientId);
+          const consultantId = record.consultantId;
+          const consultantName =
+            consultantId === undefined
+              ? undefined
+              : consultantNames?.get(consultantId);
           const current =
             state?.required === true &&
             state.sourceAppointmentId === record.appointmentId;
           return {
             ...item,
             ...(contact === undefined ? {} : { patient: contact }),
+            ...(consultantId === undefined || consultantName === undefined
+              ? {}
+              : { consultant: { consultantId, displayName: consultantName } }),
             ...(item.followUp === undefined
               ? {}
               : {
@@ -926,6 +957,42 @@ export class AppointmentApplicationService {
       appointmentId: result.appointmentId,
       noteTags: [...result.noteTags],
       noteText: result.noteText
+    };
+  }
+
+  /**
+   * The consultant assigned before the visit (DEMO-FOLLOWUP-2026-12-15). The
+   * status and roster checks are judged inside the repository transaction.
+   */
+  public async assignConsultant(
+    appointmentId: string,
+    command: AssignConsultantRequest,
+    authentication: AuthenticationContext
+  ): Promise<AssignConsultantResponse> {
+    // Role denial needs no record: deny before touching storage.
+    await this.authorization.assertCanAssignConsultant(authentication);
+    const result = await this.repository.assignConsultant({
+      appointmentId,
+      consultantId: command.consultantId,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: authentication.actorId,
+        actorRole: authentication.actorRole,
+        correlationId: this.correlations.next(),
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      },
+      idempotency: assignConsultantIdempotency({
+        key: command.idempotencyKey,
+        actorId: authentication.actorId,
+        appointmentId,
+        consultantId: command.consultantId
+      })
+    });
+    return {
+      appointmentId: result.appointmentId,
+      consultantId: result.consultantId
     };
   }
 

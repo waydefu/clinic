@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticationContext } from '../../auth/authentication-context.js';
 import {
+  createConsultantAuthorizationPolicy,
   createRbacAppointmentPolicy,
   createScheduleAuthorizationPolicy
 } from './rbac-appointment-policy.js';
@@ -198,6 +199,43 @@ describe('createRbacAppointmentPolicy', () => {
         )
       ).rejects.toBeInstanceOf(AuthorizationDeniedError);
     }
+  });
+
+  it('lets the counter assign a consultant; denies patients and other roles', async () => {
+    for (const role of ['front_desk', 'manager', 'system_admin'] as const)
+      await expect(
+        policyFor(role).assertCanAssignConsultant(context())
+      ).resolves.toBeUndefined();
+    for (const role of ['patient', 'consultant', 'physician'] as const)
+      await expect(
+        policyFor(role).assertCanAssignConsultant(
+          context({ verifiedPatientId: 'patient_001' })
+        )
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+  });
+
+  it('lets the counter read the consultant roster and only managers change it', async () => {
+    const roster = (role: CandidateRole) =>
+      createConsultantAuthorizationPolicy(() => role);
+    for (const role of ['manager', 'system_admin'] as const) {
+      await expect(
+        roster(role).assertCanRead(context())
+      ).resolves.toBeUndefined();
+      await expect(
+        roster(role).assertCanManage(context())
+      ).resolves.toBeUndefined();
+    }
+    await expect(
+      roster('front_desk').assertCanRead(context())
+    ).resolves.toBeUndefined();
+    await expect(
+      roster('front_desk').assertCanManage(context())
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    await expect(
+      roster('patient').assertCanRead(
+        context({ verifiedPatientId: 'patient_001' })
+      )
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
   });
 
   it('lets a manager delete and denies the front desk', async () => {

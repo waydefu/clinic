@@ -593,6 +593,54 @@ describe('appointment list query and response', () => {
   });
 });
 
+describe('consultant on an appointment (DEMO-FOLLOWUP-2026-12-15)', () => {
+  const row = {
+    appointmentId: 'appointment_001',
+    status: 'confirmed',
+    startsAt: '2030-01-02T04:00:00.000Z',
+    endsAt: '2030-01-02T04:30:00.000Z'
+  };
+  const consultant = {
+    consultantId: 'consultant_001',
+    displayName: '林虛構'
+  };
+
+  it('carries only the id and the name, and stays optional', () => {
+    expect(GetAppointmentResponseSchema.parse({ ...row, consultant })).toEqual({
+      ...row,
+      consultant
+    });
+    expect(GetAppointmentResponseSchema.safeParse(row).success).toBe(true);
+    expect(
+      GetAppointmentResponseSchema.safeParse({
+        ...row,
+        consultant: { ...consultant, active: false }
+      }).success
+    ).toBe(false);
+  });
+
+  it('accepts an opaque consultantId on create, never a name', () => {
+    const create = {
+      idempotencyKey: 'booking_request_0001',
+      slotId: 'slot_001',
+      serviceId: 'service_consult',
+      bookingKind: 'initial'
+    };
+    expect(
+      CreateAppointmentRequestSchema.safeParse({
+        ...create,
+        consultantId: 'consultant_001'
+      }).success
+    ).toBe(true);
+    expect(
+      CreateAppointmentRequestSchema.safeParse({
+        ...create,
+        consultantId: '林虛構'
+      }).success
+    ).toBe(false);
+  });
+});
+
 describe('counter note command', () => {
   const valid = {
     idempotencyKey: 'notes_request_0001',

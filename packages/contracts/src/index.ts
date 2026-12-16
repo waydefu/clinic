@@ -5,6 +5,7 @@ export * from './calendar-sync.js';
 export * from './calendar-storage.js';
 export * from './case-assignment.js';
 export * from './common.js';
+export * from './consultants.js';
 export * from './errors.js';
 export * from './follow-ups.js';
 export * from './health.js';

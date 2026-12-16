@@ -62,6 +62,14 @@
       "rationale": "status IN open statuses; no additional orderBy."
     },
     {
+      "id": "consultants-roster",
+      "collection": "consultants",
+      "fields": [],
+      "composite": false,
+      "owner": "apps/api/src/firestore/consultant.repository.ts",
+      "rationale": "Whole roster, limit 100, plus document-id reads; no filter or order."
+    },
+    {
       "id": "slots-by-start-and-kind",
       "collection": "slots",
       "fields": ["startsAt", "kind"],

@@ -176,7 +176,9 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
     '封存後的保留期還沒過，現在不能永久刪除。期滿後這位患者會出現在「待永久刪除清單」。',
   PATIENT_ALREADY_ARCHIVED: '這位患者已經封存了，不需要再封存一次。',
   SYNTHETIC_PATIENT_ALREADY_BOOKED:
-    '這位測試患者已經有一筆有效預約，同時只能有一筆。請先取消那一筆，或改選其他測試患者。'
+    '這位測試患者已經有一筆有效預約，同時只能有一筆。請先取消那一筆，或改選其他測試患者。',
+  CONSULTANT_UNAVAILABLE: '這位諮詢師已停用或不在名單上，請重新選擇。',
+  CONSULTANT_LIST_FULL: '諮詢師名單已滿（最多 100 位），不能再新增。'
 };
 
 /**

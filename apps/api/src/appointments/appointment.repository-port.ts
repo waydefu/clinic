@@ -40,6 +40,8 @@ export interface AppointmentRecord {
   /** Staff-only counter note (STAFF-NOTE-2026-11-28). */
   readonly noteTags?: readonly AppointmentNoteTag[];
   readonly noteText?: string;
+  /** Staff-only: roster id of the consultant assigned before the visit. */
+  readonly consultantId?: string;
   /** Staff-only follow-up decision read back from the appointment row. */
   readonly followUp?: {
     readonly decision: 'required' | 'not_required';
@@ -70,6 +72,34 @@ export interface NotesUpdateResult {
   readonly noteText: string;
 }
 
+export interface ConsultantAssignmentRequest {
+  readonly appointmentId: string;
+  /** `null` clears the assignment. */
+  readonly consultantId: string | null;
+  readonly audit: AuditContext;
+  readonly requestedAt: string;
+  readonly idempotency: IdempotencyContext;
+}
+
+export interface ConsultantAssignmentResult {
+  readonly appointmentId: string;
+  readonly replayed: boolean;
+  readonly consultantId: string | null;
+}
+
+export interface ReserveOptions {
+  /**
+   * The staff session's server-decided usage class
+   * (MAINTAINER-USAGE-2026-12-15); it only classifies the booking usage event.
+   */
+  readonly usageClass?: 'maintenance' | 'runtime';
+  /**
+   * Consultant to assign with the booking. Kept off `BookingRequest`, which is
+   * what the Calendar outbox job is planned from.
+   */
+  readonly consultantId?: string;
+}
+
 export interface TransitionResult {
   readonly appointmentId: string;
   readonly replayed: boolean;
@@ -94,19 +124,18 @@ export interface DeletionResult {
  * application services and future controllers depend only on this port.
  */
 export interface AppointmentRepositoryPort {
-  /**
-   * `usage.usageClass` is the staff session's server-decided usage class
-   * (MAINTAINER-USAGE-2026-12-15); it only classifies the booking usage event.
-   */
   reserve(
     request: BookingRequest,
     intake?: PreparedPatientIntake,
-    usage?: { readonly usageClass?: 'maintenance' | 'runtime' }
+    options?: ReserveOptions
   ): Promise<ReservationResult>;
   reschedule(request: RescheduleRequest): Promise<ReservationResult>;
   transition(request: TransitionRequest): Promise<TransitionResult>;
   correctNoShow(request: NoShowCorrectionRequest): Promise<TransitionResult>;
   updateNotes(request: NotesUpdateRequest): Promise<NotesUpdateResult>;
+  assignConsultant(
+    request: ConsultantAssignmentRequest
+  ): Promise<ConsultantAssignmentResult>;
   recordFollowUp(request: FollowUpDecisionRequest): Promise<FollowUpResult>;
   deleteAppointment(request: DeleteAppointmentRequest): Promise<DeletionResult>;
   read(appointmentId: string): Promise<AppointmentRecord | undefined>;

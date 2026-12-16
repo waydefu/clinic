@@ -303,6 +303,26 @@ function createBoundService(
       noteText: '請提早到'
     })
   );
+  const assignConsultant = vi.fn(
+    (request: { appointmentId: string; consultantId: string | null }) =>
+      Promise.resolve({
+        appointmentId: request.appointmentId,
+        replayed: false,
+        consultantId: request.consultantId
+      })
+  );
+  const assertCanAssignConsultant = vi.fn<
+    AppointmentAuthorizationPolicy['assertCanAssignConsultant']
+  >(() => Promise.resolve());
+  const readConsultantNames = vi.fn((ids: readonly string[]) =>
+    Promise.resolve(
+      new Map(
+        ids
+          .filter((id) => id === 'consultant_inactive_001')
+          .map((id) => [id, '林虛構'] as const)
+      )
+    )
+  );
   const assertCanUpdateNotes = vi.fn<
     AppointmentAuthorizationPolicy['assertCanUpdateNotes']
   >(() => Promise.resolve());
@@ -329,6 +349,7 @@ function createBoundService(
     transition,
     recordFollowUp,
     updateNotes,
+    assignConsultant,
     deleteAppointment
   };
   const authorization: AppointmentAuthorizationPolicy = {
@@ -340,7 +361,8 @@ function createBoundService(
     assertCanDecideFollowUp,
     assertCanQuery,
     assertCanDelete,
-    assertCanUpdateNotes
+    assertCanUpdateNotes,
+    assertCanAssignConsultant
   };
   const service = new AppointmentApplicationService(
     repository,
@@ -348,10 +370,14 @@ function createBoundService(
     { next: ids },
     { nowUtc: () => time.nowUtc },
     { next: () => 'corr_server_001' },
-    patients
+    patients,
+    { readNames: readConsultantNames }
   );
 
   return {
+    assignConsultant,
+    assertCanAssignConsultant,
+    readConsultantNames,
     assertCanCorrectNoShow,
     correctNoShow,
     assertCanCreate,
@@ -1094,6 +1120,148 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
       noteTags: ['same_day'],
       noteText: '請提早到'
     });
+  });
+
+  it('assigns and clears a consultant after role authorization, without reading the appointment', async () => {
+    const { assertCanAssignConsultant, assignConsultant, read, service } =
+      createBoundary();
+
+    for (const consultantId of ['consultant_001', null]) {
+      await expect(
+        service.assignConsultant(
+          'appointment_server_001',
+          { consultantId, idempotencyKey: 'assign_request_0001' },
+          STAFF
+        )
+      ).resolves.toEqual({
+        appointmentId: 'appointment_server_001',
+        consultantId
+      });
+    }
+    expect(assertCanAssignConsultant).toHaveBeenCalledWith(STAFF);
+    expect(read).not.toHaveBeenCalled();
+    // Same key with other content must not share a fingerprint.
+    const [assigned, cleared] = assignConsultant.mock.calls.map(
+      ([request]) =>
+        (
+          request as unknown as {
+            idempotency: { recordId: string; requestHash: string };
+          }
+        ).idempotency
+    );
+    expect(assigned?.recordId).toBe(cleared?.recordId);
+    expect(assigned?.requestHash).not.toBe(cleared?.requestHash);
+  });
+
+  it('does not touch storage when consultant authorization denies', async () => {
+    const { assertCanAssignConsultant, assignConsultant, reserve, service } =
+      createBoundary();
+    assertCanAssignConsultant.mockRejectedValue(new Error('denied'));
+
+    await expect(
+      service.assignConsultant(
+        'appointment_server_001',
+        {
+          consultantId: 'consultant_001',
+          idempotencyKey: 'assign_request_0001'
+        },
+        STAFF
+      )
+    ).rejects.toThrow('denied');
+    // A create that names a consultant needs the same permission.
+    await expect(
+      service.create(
+        { ...COMMAND, consultantId: 'consultant_001' },
+        AUTHENTICATION
+      )
+    ).rejects.toThrow('denied');
+    expect(assignConsultant).not.toHaveBeenCalled();
+    expect(reserve).not.toHaveBeenCalled();
+  });
+
+  it('hands a create-time consultant to the transaction and binds it to the key', async () => {
+    const { reserve, service } = createBoundary();
+    await service.create(COMMAND, AUTHENTICATION);
+    await service.create(
+      { ...COMMAND, consultantId: 'consultant_001' },
+      AUTHENTICATION
+    );
+    const [plain, named] = reserve.mock.calls as unknown as [
+      [{ idempotency: { recordId: string; requestHash: string } }],
+      [
+        { idempotency: { recordId: string; requestHash: string } },
+        unknown,
+        unknown
+      ]
+    ];
+    expect(named[2]).toEqual({ consultantId: 'consultant_001' });
+    // The domain request feeds the outbox job, so it must not carry the id.
+    expect(JSON.stringify(named[0])).not.toContain('consultant_001');
+    expect(named[0].idempotency.recordId).toBe(plain[0].idempotency.recordId);
+    expect(named[0].idempotency.requestHash).not.toBe(
+      plain[0].idempotency.requestHash
+    );
+  });
+
+  it('shows an assigned consultant to staff, inactive or not, and never to the patient', async () => {
+    const patients = new InMemoryPatientDirectory();
+    const row = {
+      patientId: 'patient_opaque_001',
+      slotId: 'slot_001',
+      bookingKind: 'initial' as const,
+      status: 'confirmed' as const
+    };
+    patients.appointments = [
+      {
+        ...row,
+        appointmentId: 'appointment_named',
+        startsAt: '2026-07-25T04:00:00.000Z',
+        consultantId: 'consultant_inactive_001'
+      },
+      {
+        ...row,
+        appointmentId: 'appointment_unreadable',
+        startsAt: '2026-07-25T04:30:00.000Z',
+        consultantId: 'consultant_unreadable_001'
+      },
+      {
+        ...row,
+        appointmentId: 'appointment_plain',
+        startsAt: '2026-07-25T05:00:00.000Z'
+      }
+    ];
+    const { readConsultantNames, service } = createBoundService(patients);
+
+    const clinic = await service.list('clinic', STAFF);
+    expect(clinic.appointments.map((item) => item.consultant)).toEqual([
+      { consultantId: 'consultant_inactive_001', displayName: '林虛構' },
+      undefined,
+      undefined
+    ]);
+    expect(readConsultantNames).toHaveBeenCalledTimes(1);
+
+    const mine = await service.list('mine', AUTHENTICATION);
+    expect(mine.appointments).toHaveLength(3);
+    expect(JSON.stringify(mine)).not.toMatch(/consultant|林虛構/);
+    expect(readConsultantNames).toHaveBeenCalledTimes(1);
+  });
+
+  it('keeps the consultant out of a patient reading one appointment', async () => {
+    const { read, service } = createBoundary();
+    read.mockResolvedValueOnce({
+      appointmentId: 'appointment_server_001',
+      patientId: 'patient_opaque_001',
+      slotId: 'slot_001',
+      bookingKind: 'initial',
+      status: 'confirmed',
+      startsAt: '2026-07-25T04:00:00.000Z',
+      consultantId: 'consultant_inactive_001'
+    });
+    expect(
+      JSON.stringify(
+        await service.get('appointment_server_001', AUTHENTICATION)
+      )
+    ).not.toMatch(/consultant|林虛構/);
   });
 
   it('does not touch storage when note authorization denies', async () => {

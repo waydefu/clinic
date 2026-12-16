@@ -1,5 +1,6 @@
 import type { AuthenticationContext } from '../../auth/authentication-context.js';
 import type { AppointmentAuthorizationPolicy } from '../../appointments/appointment.policy.js';
+import type { ConsultantAuthorizationPolicy } from '../../consultants/consultant.application-service.js';
 import type { ScheduleAuthorizationPolicy } from '../../schedule/schedule.policy.js';
 import {
   evaluateAccess,
@@ -128,6 +129,17 @@ export function createRbacAppointmentPolicy(
         resolve();
       });
     },
+    assertCanAssignConsultant(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'assign_consultant',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
+    },
     assertCanQuery(context, command): Promise<void> {
       return new Promise<void>((resolve) => {
         const role = resolveRole(context);
@@ -159,6 +171,35 @@ export function createRbacAppointmentPolicy(
           role: resolveRole(context),
           accountActive: true,
           permission: 'correct_no_show',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
+    }
+  };
+}
+
+export function createConsultantAuthorizationPolicy(
+  resolveRole: RoleResolver
+): ConsultantAuthorizationPolicy {
+  return {
+    assertCanRead(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'read_consultants',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
+    },
+    assertCanManage(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'manage_consultants',
           scope: { kind: 'any' }
         });
         resolve();
