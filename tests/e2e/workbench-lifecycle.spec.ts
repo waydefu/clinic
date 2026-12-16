@@ -1198,6 +1198,12 @@ test.describe('C1 線上登出', () => {
   }) => {
     const server = await openC1Workbench(page);
     server.sessionEnded = true;
+    // 開著的確認框掛在 body；卡片出現時要一起收掉，不能蓋住它。
+    await page.evaluate(() => {
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      dialog.showModal();
+    });
     await page.locator('#sync-refresh').dispatchEvent('click');
     const card = page.getByRole('main', { name: '請重新登入' });
     await expect(card).toBeVisible();
@@ -1208,6 +1214,7 @@ test.describe('C1 線上登出', () => {
       card.getByRole('heading', { name: '請重新登入' })
     ).toBeFocused();
     await expect(page.locator('.app-shell')).toHaveCount(0);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
     await expect(page.locator('#login-form')).toBeHidden();
     const login = card.getByRole('button', { name: '重新登入' });
     await expect(login).toBeEnabled();

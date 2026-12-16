@@ -17,6 +17,7 @@ import {
   DEFAULT_BLOCKED_TIMES,
   WORKBENCH_PROCEDURES
 } from '../public/modules/constants.js';
+import { subscribeCalendarPilotClientAuthority } from '../public/modules/calendar-pilot-authority.js';
 import { editDraft } from '../public/modules/schedule-draft.js';
 import { initialState } from '../public/modules/state-schema.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../public/vendor/domain/calendar-sync.js';
@@ -214,25 +215,31 @@ describe('return-patient context isolation', () => {
   );
 
   it.each([
-    [401, 'UNAUTHENTICATED', ['expired']],
-    [403, 'ACCOUNT_DISABLED', ['disabled']],
+    [401, 'UNAUTHENTICATED', ['signed in']],
+    [403, 'ACCOUNT_DISABLED', ['signed in']],
     [403, 'AUTHORIZATION_DENIED', []],
     [503, 'SERVICE_UNAVAILABLE', []]
   ])(
-    'announces workbench:session-ended for HTTP %s %s',
+    'announces workbench:session-ended before it clears the sign-in, for HTTP %s %s',
     async (status, code, expected) => {
       const { transport, fetchImpl } = setup('/index.html');
-      const reasons: string[] = [];
-      vi.stubGlobal('dispatchEvent', (event: CustomEvent) => {
+      // The workbench signs itself out synchronously when the authority is
+      // cleared, so a later event could not tell "expired" from "not signed in".
+      let stateAtEvent = 'signed in';
+      const unsubscribe = subscribeCalendarPilotClientAuthority(() => {
+        stateAtEvent = 'already cleared';
+      });
+      const announced: string[] = [];
+      vi.stubGlobal('dispatchEvent', (event: Event) => {
         expect(event.type).toBe('workbench:session-ended');
-        reasons.push(event.detail.reason);
+        announced.push(stateAtEvent);
       });
       fetchImpl.mockResolvedValueOnce(rejectedResponse(status, code) as never);
       await expect(
         transport('/bookings/synthetic_booking_001')
       ).rejects.toBeDefined();
-      vi.unstubAllGlobals();
-      expect(reasons).toEqual(expected);
+      unsubscribe();
+      expect(announced).toEqual(expected);
     }
   );
 
