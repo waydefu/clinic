@@ -1207,9 +1207,7 @@ describe('readContacts patient flag (DEMO-REQUESTS-2026-12-14)', () => {
         patient_plain: { name: '合成患者乙', phoneDigits: '88888888' }
       };
       const getAll = vi.fn((...refs: Array<{ id: keyof typeof rows }>) =>
-        Promise.resolve(
-          refs.map(({ id }) => ({ id, data: () => rows[id] as unknown }))
-        )
+        Promise.resolve(refs.map(({ id }) => ({ id, data: () => rows[id] })))
       );
       const memory = new InMemoryPatientDirectory();
       for (const [id, row] of Object.entries(rows))
