@@ -203,7 +203,7 @@ export function mountSlotCalendar(
     const nav = (step, name, text) =>
       `<button class="sc-nav-button" type="button" data-sc-key="${name}" data-sc-step="${step}" aria-label="${text}"${shiftMonth(view.ym, step) < m.first || shiftMonth(view.ym, step) > m.last ? ' aria-disabled="true"' : ''}>${step < 0 ? '‹' : '›'}</button>`;
     body.innerHTML = assertRenderable(
-      `<div class="sc-nav">${nav(-1, 'prev', '上一個月')}<select class="sc-month" data-sc-key="month" data-sc-month aria-label="年份與月份">${monthOptions()}</select>${nav(1, 'next', '下一個月')}</div><div class="sc-grid" role="group" aria-label="${view.ym.slice(0, 4)} 年 ${Number(view.ym.slice(5))} 月，選日期">${WEEKDAYS.map((name) => `<span class="sc-weekday" aria-hidden="true">${name}</span>`).join('')}${monthCells(view.ym).map(dayCell).join('')}</div><div class="sc-times">${timesHtml()}</div>`
+      `<div class="sc-nav">${nav(-1, 'prev', '上一個月')}<select class="sc-month" data-sc-key="month" data-sc-month aria-label="年份與月份">${monthOptions()}</select>${nav(1, 'next', '下一個月')}</div><div class="sc-grid" role="group" aria-label="${view.ym.slice(0, 4)} 年 ${Number(view.ym.slice(5))} 月，選日期">${WEEKDAYS.map((name) => `<span class="sc-weekday" aria-hidden="true">${name}</span>`).join('')}${monthCells(view.ym).map(dayCell).join('')}</div><p class="sc-legend" aria-hidden="true">日期下的數字是當天還能約的時段數。</p><div class="sc-times">${timesHtml()}</div>`
     );
     picked.textContent = pickedText();
     if (active !== undefined)
