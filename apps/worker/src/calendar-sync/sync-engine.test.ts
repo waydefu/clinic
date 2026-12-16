@@ -72,6 +72,10 @@ class MemoryRepository implements CalendarSyncRepository {
   ): Promise<CalendarMirrorRecord | undefined> {
     return Promise.resolve(this.mirrors.get(externalEventId));
   }
+  public readonly pendingProjections = new Set<string>();
+  public hasPendingClinicProjection(appointmentId: string): Promise<boolean> {
+    return Promise.resolve(this.pendingProjections.has(appointmentId));
+  }
   public readonly projectionVersions = new Map<
     string,
     { readonly seconds: number; readonly nanoseconds: number }
@@ -450,6 +454,123 @@ describe('CalendarSyncEngine', () => {
       kind: 'update_appointment',
       localRecordId: appointmentId,
       changedFields: expect.arrayContaining(['startsAt'])
+    });
+  });
+
+  describe('a clinic change whose Calendar projection is still pending', () => {
+    const appointmentId = 'appointment_001';
+    const eventId = calendarEventIdForAppointment(appointmentId);
+    const OLD = '2030-01-02T04:00:00.000Z';
+    const NEW = '2030-01-02T04:30:00.000Z';
+    const THIRD = '2030-01-03T04:00:00.000Z';
+    const at = (startsAt: string, etag: string) => {
+      const payload = buildClinicCalendarEventBody({
+        eventId,
+        appointmentId,
+        appointmentStatus: 'confirmed',
+        bookingKind: 'initial',
+        startsAt,
+        endsAt: new Date(Date.parse(startsAt) + 3_600_000).toISOString(),
+        colorId: '10',
+        clinicName: '一森渼診所',
+        clinicAddress: 'synthetic-location',
+        correlationId: 'corr_calendar_001'
+      });
+      return {
+        id: eventId,
+        etag,
+        status: 'confirmed' as const,
+        summary: payload.summary,
+        start: payload.start,
+        end: payload.end,
+        extendedProperties: payload.extendedProperties
+      };
+    };
+    async function sync(
+      repository: MemoryRepository,
+      event: ExternalCalendarEvent
+    ) {
+      return new CalendarSyncEngine(
+        new FakeReader([{ events: [event], nextSyncToken: 'sync-next' }]),
+        repository
+      ).run(NOW);
+    }
+    /** Mirrors the event at OLD, then the clinic moves the booking to NEW. */
+    async function rescheduledAndPending(status = 'confirmed', to = NEW) {
+      const repository = new MemoryRepository();
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status: 'confirmed',
+        startsAt: OLD,
+        bookingKind: 'initial'
+      });
+      await sync(repository, at(OLD, 'etag-1'));
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status,
+        startsAt: to,
+        bookingKind: 'initial'
+      });
+      repository.pendingProjections.add(appointmentId);
+      return repository;
+    }
+
+    it('opens no candidate while the old time is the last projected one', async () => {
+      const repository = await rescheduledAndPending();
+      const summary = await sync(repository, at(OLD, 'etag-2'));
+      expect(summary.candidates).toBe(0);
+      expect(repository.commits[1]?.mutations[0]?.candidate).toBeUndefined();
+      expect(repository.commits[1]?.mutations[0]?.mirror.etag).toBe('etag-2');
+    });
+
+    it.each([
+      ['cancelled at its time', OLD],
+      ['moved and then cancelled', NEW]
+    ])(
+      'opens no candidate for a clinic cancellation not yet delivered (%s)',
+      async (_label, to) => {
+        const repository = await rescheduledAndPending('cancelled', to);
+        const summary = await sync(repository, at(OLD, 'etag-2'));
+        expect(summary.candidates).toBe(0);
+        expect(repository.commits[1]?.mutations[0]?.candidate).toBeUndefined();
+      }
+    );
+
+    it('still opens a candidate when Google moved the event to a third time', async () => {
+      const repository = await rescheduledAndPending();
+      // A Google edit moves the times but keeps the markers we wrote at OLD.
+      const moved = {
+        ...at(OLD, 'etag-2'),
+        start: at(THIRD, '').start,
+        end: at(THIRD, '').end
+      };
+      const summary = await sync(repository, moved);
+      expect(summary.candidates).toBe(1);
+      expect(repository.commits[1]?.mutations[0]?.candidate).toMatchObject({
+        kind: 'update_appointment',
+        localRecordId: appointmentId
+      });
+    });
+
+    it('still opens a candidate once the job is delivered and Google moves it back', async () => {
+      const repository = await rescheduledAndPending();
+      repository.pendingProjections.delete(appointmentId);
+      const summary = await sync(repository, at(OLD, 'etag-2'));
+      expect(summary.candidates).toBe(1);
+    });
+
+    it('opens a candidate for an unmarked event even while a job is pending', async () => {
+      const repository = new MemoryRepository();
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status: 'confirmed',
+        startsAt: NEW,
+        bookingKind: 'initial'
+      });
+      repository.pendingProjections.add(appointmentId);
+      const { extendedProperties: _markers, ...unmarked } = at(OLD, 'etag-1');
+      const summary = await sync(repository, unmarked);
+      expect(summary.candidates).toBe(1);
     });
   });
 
