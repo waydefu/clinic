@@ -181,21 +181,31 @@ export function mountSlotCalendar(
       : `已選：${fullDayLabel(taipeiDate(slot.startsAt))}${formatTime(slot.startsAt)}`;
   };
 
+  // 「已選：…」是固定不重畫的 live region，選時段時才會被報讀。
+  const body = document.createElement('div');
+  body.className = 'sc';
+  const picked = document.createElement('p');
+  picked.className = 'sc-picked';
+  picked.setAttribute('role', 'status');
+  container.replaceChildren(body, picked);
+
   const render = () => {
     const active = container.contains(document.activeElement)
       ? document.activeElement.dataset.scKey
       : undefined;
     if (m === undefined) {
-      container.innerHTML = assertRenderable(
+      body.innerHTML = assertRenderable(
         '<p class="sc-note">目前沒有可預約時段。</p>'
       );
+      picked.textContent = '';
       return;
     }
     const nav = (step, name, text) =>
       `<button class="sc-nav-button" type="button" data-sc-key="${name}" data-sc-step="${step}" aria-label="${text}"${shiftMonth(view.ym, step) < m.first || shiftMonth(view.ym, step) > m.last ? ' aria-disabled="true"' : ''}>${step < 0 ? '‹' : '›'}</button>`;
-    container.innerHTML = assertRenderable(
-      `<div class="sc"><div class="sc-nav">${nav(-1, 'prev', '上一個月')}<select class="sc-month" data-sc-key="month" data-sc-month aria-label="年份與月份">${monthOptions()}</select>${nav(1, 'next', '下一個月')}</div><div class="sc-grid" role="group" aria-label="${view.ym.slice(0, 4)} 年 ${Number(view.ym.slice(5))} 月，選日期">${WEEKDAYS.map((name) => `<span class="sc-weekday" aria-hidden="true">${name}</span>`).join('')}${monthCells(view.ym).map(dayCell).join('')}</div><div class="sc-times">${timesHtml()}</div><p class="sc-picked" role="status">${escapeHtml(pickedText())}</p></div>`
+    body.innerHTML = assertRenderable(
+      `<div class="sc-nav">${nav(-1, 'prev', '上一個月')}<select class="sc-month" data-sc-key="month" data-sc-month aria-label="年份與月份">${monthOptions()}</select>${nav(1, 'next', '下一個月')}</div><div class="sc-grid" role="group" aria-label="${view.ym.slice(0, 4)} 年 ${Number(view.ym.slice(5))} 月，選日期">${WEEKDAYS.map((name) => `<span class="sc-weekday" aria-hidden="true">${name}</span>`).join('')}${monthCells(view.ym).map(dayCell).join('')}</div><div class="sc-times">${timesHtml()}</div>`
     );
+    picked.textContent = pickedText();
     if (active !== undefined)
       container.querySelector(`[data-sc-key="${CSS.escape(active)}"]`)?.focus();
   };

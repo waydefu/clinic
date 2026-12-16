@@ -1,8 +1,11 @@
 import { bookableSlots } from './admin-view.js';
+import { PERMISSIONS } from './constants.js';
+import { assertRenderable } from './trusted-html.js';
 import { mountSlotCalendar } from './slot-calendar.js';
+import { formatFullDate, formatTime } from './ui-format.js';
 
 /**
- * 工作臺「選時段」的接線：建立預約與改期。
+ * 工作臺三處「選時段」的接線：建立預約、改期、確認回診。
  *
  * 和月曆一樣只在用到時才動態載入，所以首頁的初始載入看不到這支。`ctx` 是
  * admin-bootstrap 交進來的工作臺狀態與動作（state 是 getter，永遠讀到最新）。
@@ -11,12 +14,14 @@ import { mountSlotCalendar } from './slot-calendar.js';
 let booking;
 
 /** 建立預約：月曆只掛一份，之後的重畫只更新資料，翻到一半的月份與焦點留著。 */
-export function bookingPicker(ctx) {
+export function bookingPicker(ctx, slotKind, selectedSlotId) {
   const options = {
-    slots: bookableSlots(ctx.state, ctx.slotKind),
-    selectedSlotId: ctx.selectedSlotId,
+    slots: bookableSlots(ctx.state, slotKind),
+    selectedSlotId,
     onSelect: ctx.selectSlot
   };
+  ctx.elements['slot-summary'].textContent =
+    `${options.slots.length} 個可預約時段`;
   if (booking === undefined)
     booking = mountSlotCalendar(ctx.elements.slots, options);
   else booking.update(options);
@@ -36,4 +41,152 @@ export function reschedulePicker(ctx, form, appointmentId) {
     }
   });
   host.querySelector('[tabindex="0"]')?.focus();
+}
+
+// 回診決定存好、但時段沒約成的那幾張：重畫之後要還原選擇與說明。
+const picks = new Map();
+const recorded = new Set();
+
+/**
+ * 直接約回診時段只在還沒約過、有可帶的看診項目、且角色同時能登錄回診與建立
+ * 預約時提供。
+ */
+export function followUpAllowed(state, appointmentId) {
+  const permissions = state.session?.permissions ?? [];
+  return (
+    state.appointments.find((item) => item.id === appointmentId)?.itemIds
+      ?.length > 0 &&
+    state.followUps.find((item) => item.appointmentId === appointmentId)
+      ?.scheduledAppointmentId === undefined &&
+    permissions.includes(PERMISSIONS.MANAGE_FOLLOW_UP) &&
+    permissions.includes(PERMISSIONS.CREATE_BOOKING)
+  );
+}
+
+/** 選了「需要回診」才掛月曆；不能用的（沒權限、已約過）就把空位拿掉。 */
+export function followUpPicker(ctx, form) {
+  const id = form.dataset.followUpForm;
+  const group = form.querySelector('[data-follow-up-slot]');
+  if (!followUpAllowed(ctx.state, id)) return group.remove();
+  group.className = 'follow-up-field follow-up-slot';
+  group.innerHTML = assertRenderable(
+    '<p class="field-label">直接約回診時段（可以不選）</p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
+  );
+  group.hidden = false;
+  const host = group.querySelector('[data-slot-host]');
+  bindForm(ctx, form, group);
+  const pick = picks.get(id) ?? {};
+  const note = group.querySelector('[data-follow-up-slot-note]');
+  form.elements.followUpSlotId.value = pick.slotId ?? '';
+  note.textContent = pick.note ?? '';
+  mountSlotCalendar(host, {
+    slots: bookableSlots(ctx.state, 'follow_up'),
+    selectedSlotId: pick.slotId,
+    onSelect: (slotId) => {
+      form.elements.followUpSlotId.value = slotId;
+      picks.set(id, { slotId });
+      note.textContent = '';
+    }
+  });
+}
+
+/**
+ * 登錄回診決定後直接約回診時段：兩步、依序，走既有的兩個端點。
+ *
+ * 決定已經記下就不再重送；時段沒約成時，畫面寫明「已記錄需要回診，但時段沒有約
+ * 成」，表單留著讓櫃台就地重選。
+ */
+// 回診決定送出的內容，與 admin-bootstrap 的「儲存回診指示」同一份：線上只送
+// 決定，本機合成再加備註、診斷書、個管。兩處要一起改。
+function decisionBody(state, data) {
+  return state.online
+    ? { status: data.get('status') }
+    : {
+        status: data.get('status'),
+        tags: data.getAll('tags'),
+        noteText: data.get('noteText'),
+        certificateCopies: Number(data.get('certificateCopies') ?? 0),
+        medicalRecordNumber: data.get('medicalRecordNumber') ?? '',
+        managerId: data.get('managerId')
+      };
+}
+
+async function saveAndBook(ctx, form, slotId) {
+  const id = form.dataset.followUpForm;
+  const decided = () =>
+    ctx.state.followUps.find((item) => item.appointmentId === id)?.status ===
+    'required';
+  if (!(recorded.has(id) && decided())) {
+    await ctx.post(
+      `/follow-ups/${id}`,
+      decisionBody(ctx.state, new FormData(form))
+    );
+    recorded.add(id);
+  }
+  const source = ctx.state.appointments.find((item) => item.id === id);
+  const record = ctx.state.patients.find(
+    (item) => item.id === source.patientId
+  );
+  try {
+    await ctx.post('/bookings', {
+      slotId,
+      bookingKind: 'follow_up',
+      itemIds: source.itemIds,
+      noteTags: [],
+      noteText: '',
+      // 線上模式只認伺服器的患者 id；本機合成模式要整份身分資料。
+      ...(ctx.state.online
+        ? {}
+        : {
+            patient: {
+              name: record.name,
+              phone: record.phone,
+              birthDate: `--${String(record.birthDate ?? '').slice(-5)}`,
+              nationality: record.nationality
+            }
+          }),
+      onBehalfPatientId: source.patientId,
+      origin: 'staff'
+    });
+  } catch (error) {
+    const note = `已記錄需要回診，但時段沒有約成：${error.message.replace(/[。.]$/, '')}。請重選一個時段，再按「儲存回診指示」。`;
+    picks.set(id, { note });
+    ctx.render();
+    throw new Error(note);
+  }
+  const created = ctx.state.appointments.find(
+    (item) => item.slotId === slotId && item.status === 'confirmed'
+  );
+  picks.delete(id);
+  recorded.delete(id);
+  ctx.editingFollowUps.delete(id);
+  ctx.render();
+  return created === undefined
+    ? '回診指示已登錄，回診也已預約。'
+    : `回診指示已登錄，回診已預約：${formatFullDate(created.startsAt)} ${formatTime(created.startsAt)}。`;
+}
+
+// 選了時段才接手送出；沒選就放給原本的回診決定處理。第一步成功後表單要留著，
+// 所以把這一張記進 editingFollowUps。改選別項時月曆收起來（月曆本身留著）。
+function bindForm(ctx, form, group) {
+  form.addEventListener('change', (event) => {
+    if (event.target.name === 'status')
+      group.hidden = event.target.value !== 'required';
+  });
+  form.addEventListener('submit', (event) => {
+    const slotId =
+      form.elements.status.value === 'required'
+        ? form.elements.followUpSlotId.value
+        : '';
+    if (!slotId) return;
+    event.stopPropagation();
+    ctx.editingFollowUps.add(form.dataset.followUpForm);
+    void ctx.runUiAction({
+      control: event.submitter,
+      pendingLabel: '儲存中…',
+      pendingMessage: '正在儲存回診指示，請稍候。',
+      action: () => saveAndBook(ctx, form, slotId),
+      onSuccess: (text) => ctx.message(text, 'success')
+    });
+  });
 }

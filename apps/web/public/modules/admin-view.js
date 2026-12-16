@@ -924,8 +924,9 @@ export function renderFollowUps(state, editingIds = new Set()) {
       // 尚未登錄時不預選（D10、N4）：沒動這欄就儲存，會寫入一筆醫師沒下過的指示。
       // 會漏填的欄位包在欄位容器裡：錯誤說明排在 label 外、同一容器的欄位正下方（N-b）。
       const statusField = `<div class="follow-up-field follow-up-status"><label>醫師指示<select name="status" required>${decision ? '' : '<option value="">請選擇醫師指示</option>'}<option value="required" ${decision?.status === 'required' ? 'selected' : ''}>依醫師指示需要回診</option><option value="not_required" ${decision?.status === 'not_required' ? 'selected' : ''}>依醫師指示目前無需回診</option></select></label></div>`;
+      const slotField = '<div data-follow-up-slot hidden></div>';
       if (state.online)
-        return `${context}<div class="follow-up-row follow-up-row-primary">${statusField}</div><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div>`;
+        return `${context}<div class="follow-up-row follow-up-row-primary">${statusField}</div>${slotField}<button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div>`;
       const tags = FOLLOW_UP_NOTE_TAGS.map(
         (tag) =>
           `<label class="tag-option"><input type="checkbox" name="tags" value="${escapeHtml(tag.id)}" ${decision?.tags?.includes(tag.id) ? 'checked' : ''} />${escapeHtml(tag.label)}</label>`
@@ -960,7 +961,7 @@ export function renderFollowUps(state, editingIds = new Set()) {
         state,
         appointment.patientId
       )?.medicalRecordNumber;
-      return `${context}<div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">診所自編的號碼，可用它搜尋預約。沒有固定格式，照病歷上的填。</span></label>${statusField}</div><div class="follow-up-row follow-up-row-secondary">${managerField}<fieldset class="tag-picker follow-up-tags"><legend>回診項目（可複選）</legend>${tags}</fieldset><div class="follow-up-field follow-up-certificate"><label>診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
+      return `${context}<div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">診所自編的號碼，可用它搜尋預約。沒有固定格式，照病歷上的填。</span></label>${statusField}</div>${slotField}<div class="follow-up-row follow-up-row-secondary">${managerField}<fieldset class="tag-picker follow-up-tags"><legend>回診項目（可複選）</legend>${tags}</fieldset><div class="follow-up-field follow-up-certificate"><label>診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
     })
     .join('');
 }

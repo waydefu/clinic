@@ -94,6 +94,7 @@
   font-size: var(--text-body);
 }
 .sc-picked {
+  margin-top: var(--space-xs);
   font-weight: var(--weight-bold);
 }
 .slot-host {

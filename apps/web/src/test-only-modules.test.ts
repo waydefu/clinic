@@ -31,6 +31,7 @@ import {
   summaryCounts
 } from '../public/modules/admin-view.js';
 import { renderIntakeSheet } from '../public/modules/intake-sheet.js';
+import { followUpAllowed } from '../public/modules/slot-pickers.js';
 import {
   bookingHorizonEndExclusive,
   calendarEventIdForAppointment,
@@ -2375,6 +2376,36 @@ describe('工作臺語意 T2-WB-02', () => {
     const html = renderFollowUps(state);
     expect(html).toContain('止鼾');
     expect(html).not.toContain('<span class="code">appointment_wb02_decision');
+  });
+
+  it('直接約回診時段只在角色同時能登錄回診與建立預約、且還沒約過時提供', () => {
+    const build = (
+      permissions: string[],
+      scheduled = false,
+      itemIds = ['a']
+    ) => {
+      const state: any = initialState();
+      state.session = { account: state.workspace.accounts[0], permissions };
+      state.appointments.push({
+        id: 'appointment_slot',
+        patientId: 'patient_slot',
+        itemIds,
+        status: 'completed'
+      });
+      if (scheduled)
+        state.followUps.push({
+          appointmentId: 'appointment_slot',
+          status: 'required',
+          scheduledAppointmentId: 'appointment_next'
+        });
+      return followUpAllowed(state, 'appointment_slot');
+    };
+    const both = [PERMISSIONS.MANAGE_FOLLOW_UP, PERMISSIONS.CREATE_BOOKING];
+    expect(build(both)).toBe(true);
+    expect(build([PERMISSIONS.MANAGE_FOLLOW_UP])).toBe(false);
+    expect(build([PERMISSIONS.CREATE_BOOKING])).toBe(false);
+    expect(build(both, true)).toBe(false);
+    expect(build(both, false, [])).toBe(false);
   });
 
   it('summaryCounts 只算台北今天，與清單當日口徑一致', () => {

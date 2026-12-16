@@ -977,6 +977,34 @@ test.describe('工作臺預約生命週期', () => {
     await expect(phone).toHaveAttribute('required', '');
   });
 
+  test('登錄需要回診時可以直接選回診時段並約好', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
+    const picker = form.locator('[data-follow-up-slot]');
+    await expect(picker).toBeHidden();
+    await form.locator('select[name="status"]').selectOption('required');
+    await expect(picker).toBeVisible();
+    const slotId = await chooseCalendarSlot(picker);
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診已預約');
+    const saved = await page.evaluate((key) => {
+      const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      const followUp = state.appointments.at(-1);
+      return {
+        followUp,
+        scheduledId: state.followUps[0].scheduledAppointmentId
+      };
+    }, STORAGE_KEY);
+    expect(saved.followUp).toMatchObject({
+      slotId,
+      bookingKind: 'follow_up'
+    });
+    expect(saved.scheduledId).toBe(saved.followUp.id);
+  });
+
   test('登入→建立→到診→回診→刪除', async ({ page }) => {
     await login(page);
     await createBooking(page);
