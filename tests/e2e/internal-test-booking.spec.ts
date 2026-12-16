@@ -950,7 +950,10 @@ test.describe('internal-test booking occupancy overlay', () => {
       }
     );
     await createOptInBooking(page, 'slot_initial_readonly');
-    await openCreatedBookingManagement(page);
+    // 初診不能在網頁更改：完成頁只給電話，從頁首查詢也只能看。
+    await expect(page.locator('#booking-result-manage')).toBeHidden();
+    await expect(page.locator('#booking-complete-phone')).toBeVisible();
+    await page.locator('#booking-management-open').click();
     await expect(page.locator('.booking-lookup-card')).toContainText('初診');
     await expect(page.locator('.booking-lookup-card')).toContainText(
       '來電診所'
@@ -4755,6 +4758,54 @@ test.describe('patient booking page failure and result states', () => {
     await status.getByRole('button', { name: '重試' }).click();
     release();
     await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+  });
+
+  // 連線模組還沒載入時，重試不能改用只存瀏覽器的本機資料：那會顯示預約成功，
+  // 診所卻收不到。重試改為重新載入頁面。
+  test('a retry before the booking connection has loaded never falls back to browser-only data', async ({
+    page
+  }) => {
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    let stalled = true;
+    let attempts = 0;
+    await page.route(/internal-test-booking-transport/, async (route) => {
+      attempts += 1;
+      // 卡住的請求不回應；重新載入頁面時瀏覽器會自己取消它。
+      if (!stalled) await route.continue();
+    });
+    // WebKit 的 load 事件會等這個模組，所以不等 load。
+    await page.goto('/booking?internalTestBooking=1', { waitUntil: 'commit' });
+    const service = page.locator('#patient-services [data-service]').first();
+    await service.click();
+    await expect(service).toBeFocused();
+    const status = page.locator('#patient-status');
+    await expect(status).toContainText('時段讀取較久', { timeout: 15_000 });
+    expect(attempts).toBe(1);
+    stalled = false;
+    await status.getByRole('button', { name: '重試' }).click();
+    await expect(status).toContainText('已載入診所發布的門診時段');
+    expect(attempts).toBe(2);
+    await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+    await expect(page.locator('[data-booking-step="2"]')).toBeHidden();
+  });
+
+  test('a booking connection that fails to load keeps the items disabled and offers a retry', async ({
+    page
+  }) => {
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    let failing = true;
+    await page.route(/internal-test-booking-transport/, (route) =>
+      failing ? route.abort() : route.continue()
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    const status = page.locator('#patient-status');
+    await expect(status).toContainText('無法載入診所預約資料');
+    await expect(
+      page.locator('#patient-services [data-service]').first()
+    ).toBeDisabled();
+    failing = false;
+    await status.getByRole('button', { name: '重試' }).click();
+    await expect(status).toContainText('已載入診所發布的門診時段');
   });
 
   // 讀取失敗後項目鈕停用、錯誤與「重試」一直看得到；重試成功後接著走到選時段，
