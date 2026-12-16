@@ -6,6 +6,9 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| STAFF-STEP-UP-2026-12-17：登入只用 Google，敏感操作由後端檢查驗證碼 | 2026-12-17 | proposed |
+| PHONE-FORMAT-2026-12-14：本國手機格式 | 2026-12-14 | proposed |
+| CALENDAR-KEEP-EVENTS-2026-12-15：日曆事件不刪之後，各文件的字面對齊 | 2026-12-15 | proposed |
 | MAINTAINER-USAGE-2026-12-15：維護帳號建立的預約不計入診所用量 | 2026-12-15 | approved |
 | MAINTAINER-ROLE-2026-12-15：維護者角色、維護者頁與它的權限 | 2026-12-15 | approved |
 | SCOPE-GOVERNANCE-2026-12-15：衝突時的先後、範圍加減同一本帳、交付前的攻擊者檢查 | 2026-12-15 | approved |
