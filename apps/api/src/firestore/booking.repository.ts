@@ -328,7 +328,10 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
           : {}),
         ...(options.consultantId === undefined
           ? {}
-          : { consultantId: options.consultantId })
+          : { consultantId: options.consultantId }),
+        ...(options.privacyNotice === undefined
+          ? {}
+          : { privacyNotice: options.privacyNotice })
       };
 
       // --- writes -------------------------------------------------------

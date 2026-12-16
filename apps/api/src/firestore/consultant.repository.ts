@@ -59,6 +59,8 @@ export class FirestoreConsultantRepository implements ConsultantRepositoryPort {
     );
     return new Map(
       documents.flatMap((document) => {
+        // An assigned id with no roster entry is shown as "name unreadable".
+        if (!document.exists) this.warn('CONSULTANT_RECORD_MISSING');
         const consultant = this.read(document);
         return consultant === undefined
           ? []
@@ -201,20 +203,24 @@ export class FirestoreConsultantRepository implements ConsultantRepositoryPort {
   private read(document: DocumentSnapshot): Consultant | undefined {
     if (!document.exists) return undefined;
     const consultant = parseStoredConsultant(document.id, document.data());
-    if (consultant === undefined)
-      this.logger.emit(
-        sanitizeStructuredLog({
-          timestamp: new Date().toISOString(),
-          environment: 'internal_test',
-          service: 'api',
-          correlationId: randomUUID(),
-          operation: 'consultant_read',
-          result: 'error',
-          errorCode: 'CONSULTANT_RECORD_UNREADABLE',
-          durationMs: 0,
-          retryState: 'none'
-        })
-      );
+    if (consultant === undefined) this.warn('CONSULTANT_RECORD_UNREADABLE');
     return consultant;
+  }
+
+  /** Never carries an id or a name. */
+  private warn(errorCode: string): void {
+    this.logger.emit(
+      sanitizeStructuredLog({
+        timestamp: new Date().toISOString(),
+        environment: 'internal_test',
+        service: 'api',
+        correlationId: randomUUID(),
+        operation: 'consultant_read',
+        result: 'error',
+        errorCode,
+        durationMs: 0,
+        retryState: 'none'
+      })
+    );
   }
 }

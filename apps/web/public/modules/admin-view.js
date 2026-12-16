@@ -4,8 +4,9 @@ import {
   BOOKING_NOTE_TAGS,
   DELETE_APPOINTMENT_REASONS,
   FOLLOW_UP_NOTE_TAGS,
-  LEGACY_REQUEST_TAGS,
+  PATIENT_REQUEST_TAGS,
   PERMISSIONS,
+  ROLE_LABELS,
   WEEKDAY_LABELS,
   ACTIVE_BOOKING_STATUSES
 } from './constants.js';
@@ -19,8 +20,7 @@ import {
   escapeHtml,
   formatDateTime,
   formatFullDate,
-  formatTime,
-  roleLabel
+  formatTime
 } from './ui-format.js';
 import {
   activeOperationalTasks,
@@ -30,6 +30,16 @@ import {
 // 工作臺的空狀態用線稿日曆圖示（患者頁沿用文字圓圈，見 ui-format.js）。
 const emptyState = (title, description) =>
   renderEmptyState(title, description, icon('calendar'));
+
+// 這兩個只有工作臺用；constants.js 與 ui-format.js 在患者頁的靜態載入鏈上。
+/** 只用於顯示舊紀錄，新預約不會再出現這些選項。 */
+const LEGACY_REQUEST_TAGS = Object.freeze([
+  ...PATIENT_REQUEST_TAGS,
+  { id: 'foreign_national', label: '外籍人士' }
+]);
+export function roleLabel(role) {
+  return ROLE_LABELS[role] ?? role;
+}
 
 // 處置清單放這裡而不在 constants.js：constants.js 在患者頁的靜態載入鏈上。
 // 櫃台對一筆預約可執行的處置。帶 permission 的項目只對具備該權限的帳號顯示。
@@ -56,7 +66,7 @@ const APPOINTMENT_ACTIONS = Object.freeze([
   }
 ]);
 
-const auditLabels = {
+export const auditLabels = {
   appointment_confirmed: '建立預約',
   appointment_notes_updated: '修改備註',
   cancellation_requested: '提出取消',

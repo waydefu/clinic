@@ -1,4 +1,7 @@
-import type { AppointmentNoteTag } from '@beauessence/contracts';
+import type {
+  AppointmentNoteTag,
+  PrivacyNoticeRecord
+} from '@beauessence/contracts';
 import type { PreparedPatientIntake } from '../patients/patient-directory.js';
 import type {
   AppointmentStatusValue,
@@ -113,6 +116,8 @@ export interface ReserveOptions {
    * what the Calendar outbox job is planned from.
    */
   readonly consultantId?: string;
+  /** Stored on the appointment in the reserve transaction; never returned. */
+  readonly privacyNotice?: PrivacyNoticeRecord;
 }
 
 export interface TransitionResult {

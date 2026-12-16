@@ -106,15 +106,9 @@ export const BOOKING_NOTE_TAGS = Object.freeze([
 // 櫃台的營運註記詞彙（誰當天到、誰是國外客），由櫃台判斷後填寫；這一組是患者
 // 對這次門診說的話。合成一份會讓稽核分不出「櫃台認定」與「患者自述」。
 // 國籍改由獨立的本國／外國欄位表達（BOOKING-MINIMIZATION-2026-09-22），所以
-// 「外籍人士」不再是這裡的選項；舊紀錄上的標籤由 LEGACY_REQUEST_TAGS 顯示。
+// 「外籍人士」不再是這裡的選項；舊紀錄上的標籤由 admin-view.js 的 LEGACY_REQUEST_TAGS 顯示。
 export const PATIENT_REQUEST_TAGS = Object.freeze([
   { id: 'same_day_procedure', label: '希望當日接受手術' }
-]);
-
-/** 只用於顯示舊紀錄，新預約不會再出現這些選項。 */
-export const LEGACY_REQUEST_TAGS = Object.freeze([
-  ...PATIENT_REQUEST_TAGS,
-  { id: 'foreign_national', label: '外籍人士' }
 ]);
 
 export const FOLLOW_UP_NOTE_TAGS = Object.freeze([

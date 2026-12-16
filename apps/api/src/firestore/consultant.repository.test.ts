@@ -476,4 +476,14 @@ describe('consultant roster', () => {
     ]).toEqual([[LIN, '林虛構']]);
     expect((await roster.readNames([])).size).toBe(0);
   });
+
+  it('warns without an id or name when an assigned consultant has no roster entry', async () => {
+    expect([...(await roster.readNames(['consultant_missing']))]).toEqual([]);
+    expect(logs).toHaveLength(1);
+    expect(logs[0]).toMatchObject({
+      operation: 'consultant_read',
+      errorCode: 'CONSULTANT_RECORD_MISSING'
+    });
+    expect(JSON.stringify(logs)).not.toMatch(/consultant_missing/);
+  });
 });

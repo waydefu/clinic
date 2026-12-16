@@ -20,6 +20,7 @@ import {
   CalendarPilotRuntime,
   C1_SYNTHETIC_ADC_MODE
 } from './calendar-pilot-runtime.js';
+import { CALENDAR_SYNC_UNREADABLE_CODE } from './sync-engine.js';
 
 const SERVICE_NAME = 'calendar-pilot-worker';
 
@@ -321,13 +322,22 @@ export function createCalendarPilotServer(runtime: CalendarPilotHttpRuntime) {
             summary
           );
           if (!sent) return;
-          logInfo({
+          const metrics = safeSyncMetrics(summary);
+          const completed = {
             event: 'calendar_sync_completed',
             route: '/tasks/calendar-sync',
             durationMs: elapsedMs(startedAt),
             reconciled: runtime.reconcile !== undefined,
-            ...safeSyncMetrics(summary)
-          });
+            ...metrics
+          };
+          // A run that skipped unreadable records is still a success, but it
+          // must be findable by the same code as the per-record warnings.
+          if (Number(metrics['malformed'] ?? 0) > 0)
+            logWarn({
+              ...completed,
+              errorCode: CALENDAR_SYNC_UNREADABLE_CODE
+            });
+          else logInfo(completed);
         },
         (error: unknown) => {
           logError({

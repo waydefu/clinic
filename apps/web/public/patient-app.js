@@ -1119,6 +1119,11 @@ elements['patient-slots'].addEventListener('click', (event) => {
   const button = event.target.closest('[data-patient-slot]');
   if (button === null) return;
   selectedSlotId = button.dataset.patientSlot;
+  keepProgress(
+    selectedBookingType === 'initial'
+      ? `${selectedServiceId} ${selectedSlotId}`
+      : ''
+  );
   renderSlots();
   renderConfirmation();
   showStep(3, { behavior: instantIfKeyboard(event) });
@@ -1238,13 +1243,14 @@ for (const field of formFields)
     updateSubmitState();
   });
 
-function currentReturnSession() {
+function readSession(key) {
   try {
-    return window.sessionStorage.getItem('itrs');
+    return window.sessionStorage.getItem(key);
   } catch {
     return null;
   }
 }
+const currentReturnSession = () => readSession('itrs');
 
 // Every lookup (even invalid), restart or new intake begins a new UI context.
 function capturePatientContext(withReturnSession = false) {
@@ -1397,6 +1403,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       ) {
         throw new Error('預約內容已變更，請先確認原請求結果再送出。');
       }
+      keepProgress('');
       return client.request('/bookings', request);
     },
     onSuccess: async (result) => {
@@ -1513,7 +1520,34 @@ function clearReturnContact() {
   carriedReturnContact = false;
 }
 
+// 離開本頁（社群連結、政策頁）再回來時，手機可能已經把這個分頁收掉重載（U1e）。
+// 只記看診項目與時段，留在這個分頁；姓名、電話、生日與備註不存。送出或重新開始就清掉。
+function keepProgress(value) {
+  try {
+    window.sessionStorage.setItem('bookingProgress', value);
+  } catch {
+    // 瀏覽器不給存時照舊從第一步開始。
+  }
+}
+
+async function restoreProgress() {
+  const saved = readSession('bookingProgress');
+  if (!saved) return;
+  const { resumeProgress } = await import('./modules/patient-progress.js');
+  const found = resumeProgress(saved, groupSlotsByDate(availableSlots()));
+  // 載入期間使用者已經自己選了，就以他選的為準。
+  if (!found || selectedServiceId !== undefined) return;
+  selectedServiceId = found.serviceId;
+  selectedSlotId = found.slotId;
+  activeSlotDate = found.date;
+  renderAll();
+  renderConfirmation();
+  showStep(found.date ? 3 : 2, { focusHeading: false });
+  message(found.text, 'info');
+}
+
 function restartBooking({ focusHeading = true } = {}) {
+  keepProgress('');
   if (apiMode) client?.clearPatientContext?.();
   resetManagedContext();
   completedAppointmentId = undefined;
@@ -2100,6 +2134,7 @@ try {
     loadedState.returnSessionExpired !== true
   ) {
     message('已載入診所發布的門診時段。', 'success');
+    await restoreProgress().catch(() => {});
     // 測試閱讀確認需覆寫載入成功訊息。
     applyNoticeReadFromUrl();
   }

@@ -139,6 +139,7 @@ export async function createBooking(
   await page.locator('#booking-birth-month').fill(birth.month);
   await page.locator('#booking-birth-day').fill(birth.day);
   await page.locator('#booking-nationality').selectOption(nationality);
+  await page.locator('#booking-notice-channel').selectOption('front_desk');
   await page.locator('#booking-kind').selectOption('initial');
   // 療程自 2026-07-27 起是可複選（W5），而且**至少要一項**。先前是 `<select>`，
   // 永遠有一個預設值，所以這個 helper 從來不必碰它。

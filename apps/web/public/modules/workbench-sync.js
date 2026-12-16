@@ -3,7 +3,9 @@
 
 import { formatTime } from './ui-format.js';
 
-const OPEN_FORM = '#appointments [data-client-form]:not([hidden])';
+// 展開中的「更多處置」也算：重畫會把剛打開的選單收掉。
+const OPEN_FORM =
+  '#appointments [data-client-form]:not([hidden]), #appointments details[open]';
 const FIELDS = '#appointments, #follow-up-list';
 
 export function hasUnsentEdits(doc = document) {
@@ -89,13 +91,40 @@ export function createWorkbenchSync({
   };
 }
 
+// 重畫後同一個控制項的新節點：用所在的列、表單或區塊加上自己的 data-* 找。
+const VOLATILE = /^data-(html|current|active|patient-flag|label|pending)/;
+const marks = (node) =>
+  [...node.attributes]
+    .filter(({ name }) => name.startsWith('data-') && !VOLATILE.test(name))
+    .map(({ name, value }) => `[${name}="${CSS.escape(value)}"]`)
+    .join('');
+function focusSelector(el) {
+  if (el === null || el === document.body) return undefined;
+  if (el.id !== '') return `#${CSS.escape(el.id)}`;
+  const scope = el.parentElement?.closest(
+    '[data-appointment-card], [data-appointment-forms], form, [id]'
+  );
+  if (scope == null) return undefined;
+  const own = `${el.localName}${marks(el)}`;
+  return `${scope.id === '' ? scope.localName + marks(scope) : `#${CSS.escape(scope.id)}`} ${own}`;
+}
+function keepFocus(redraw) {
+  const before = document.activeElement;
+  const selector = focusSelector(before);
+  redraw();
+  if (selector === undefined || before.isConnected) return;
+  document.querySelector(selector)?.focus({ preventScroll: true });
+}
+
 // 接上頁面事件：重新可見、每 2 分鐘、表單關閉後補畫、手動按鈕。
 export function startWorkbenchSync({ elements, read, apply, enabled }) {
+  // 按下到放開之間不重畫：按鈕被換掉，瀏覽器就不會送出 click（點了沒反應）。
+  let pressing = false;
   const sync = createWorkbenchSync({
     read,
-    apply,
+    apply: (next) => keepFocus(() => apply(next)),
     enabled,
-    isEditing: () => hasUnsentEdits(document),
+    isEditing: () => pressing || hasUnsentEdits(document),
     onStatus: ({ ok, at }) => {
       elements['sync-line'].hidden = false;
       const when =
@@ -113,6 +142,23 @@ export function startWorkbenchSync({ elements, read, apply, enabled }) {
   }, 120_000);
   for (const type of ['click', 'focusout'])
     document.addEventListener(type, () => window.setTimeout(sync.flush, 0));
+  // toggle 不冒泡，要在捕獲階段聽：選單收起來就補畫。
+  document.addEventListener(
+    'toggle',
+    () => window.setTimeout(sync.flush, 0),
+    true
+  );
+  document.addEventListener('pointerdown', () => (pressing = true), true);
+  for (const type of ['pointerup', 'pointercancel'])
+    document.addEventListener(
+      type,
+      () =>
+        window.setTimeout(() => {
+          pressing = false;
+          sync.flush();
+        }, 0),
+      true
+    );
   elements['sync-refresh'].addEventListener('click', () => sync.refresh());
   sync.markFresh();
   return sync;

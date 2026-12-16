@@ -13,6 +13,7 @@ import {
   type CalendarEventReader,
   type CalendarListRequest,
   type CalendarMirrorRecord,
+  type CalendarStoredMirror,
   type CalendarSyncCommit,
   type CalendarSyncConfiguration,
   type CalendarSyncRepository,
@@ -46,7 +47,7 @@ class MemoryRepository implements CalendarSyncRepository {
     knownPatientCodes: new Set(['A17'])
   };
   public state: CalendarSyncState = { sourceId: 'source_a' };
-  public readonly mirrors = new Map<string, CalendarMirrorRecord>();
+  public readonly mirrors = new Map<string, CalendarStoredMirror>();
   public readonly managedLinks = new Set<string>();
   public readonly clinicAppointments = new Map<
     string,
@@ -69,7 +70,7 @@ class MemoryRepository implements CalendarSyncRepository {
   public findMirror(
     _sourceId: string,
     externalEventId: string
-  ): Promise<CalendarMirrorRecord | undefined> {
+  ): Promise<CalendarStoredMirror | undefined> {
     return Promise.resolve(this.mirrors.get(externalEventId));
   }
   public readonly pendingProjections = new Set<string>();
@@ -1647,6 +1648,103 @@ describe('an event this code cannot read, or a link it must not trust', () => {
     expect(String(warn.mock.calls[0]?.[0])).toContain(
       'calendar_sync_event_unreadable'
     );
+    expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toMatchObject({
+      errorCode: 'calendar_record_unreadable',
+      errorName: 'TypeError'
+    });
+    warn.mockRestore();
+  });
+
+  function unreadableMirror(
+    externalEventId: string,
+    change: Partial<CalendarStoredMirror> = {}
+  ): CalendarStoredMirror {
+    return {
+      mirrorId: '',
+      sourceId: 'source_a',
+      externalEventId,
+      etag: 'old',
+      externalStatus: 'confirmed',
+      sourceVersion: 3,
+      parsed: { ok: false, errors: ['title_missing'] },
+      localDirty: false,
+      updatedAt: '',
+      unreadable: true,
+      ...change
+    };
+  }
+
+  it('asks staff about a deleted event whose stored mirror is unreadable', async () => {
+    const repository = new MemoryRepository();
+    repository.mirrors.set('lost', unreadableMirror('lost'));
+    const summary = await run(repository, [
+      { id: 'lost', etag: 'new', status: 'cancelled' }
+    ]);
+    const mutation = repository.commits[0]?.mutations[0];
+    expect(mutation?.candidate?.kind).toBe('unmatched');
+    expect(mutation?.supersedesCandidateId).toBeDefined();
+    expect(mutation?.mirror).not.toHaveProperty('unreadable');
+    expect(summary).toMatchObject({ malformed: 1, candidates: 1 });
+  });
+
+  it('keeps that deletion in review when the salvaged link names a clinic booking', async () => {
+    const repository = new MemoryRepository();
+    repository.clinicAppointments.set('appointment_001', {
+      appointmentId: 'appointment_001',
+      status: 'confirmed',
+      startsAt: '2030-01-02T04:00:00.000Z',
+      bookingKind: 'initial'
+    });
+    repository.mirrors.set(
+      'lost',
+      unreadableMirror('lost', { linkId: 'appointment_001', etag: '' })
+    );
+    await run(repository, [{ id: 'lost', etag: 'new', status: 'cancelled' }]);
+    const mutation = repository.commits[0]?.mutations[0];
+    expect(mutation?.candidate?.kind).toBe('unmatched');
+    expect(mutation?.candidate?.localRecordId).toBeUndefined();
+    // Without a stored etag the earlier candidate cannot be named.
+    expect(mutation?.supersedesCandidateId).toBeUndefined();
+  });
+
+  it('only rewrites an unreadable mirror when the event itself did not change', async () => {
+    const repository = new MemoryRepository();
+    repository.mirrors.set(
+      'same',
+      unreadableMirror('same', { etag: 'etag-1' })
+    );
+    const summary = await run(repository, [manual('same', { etag: 'etag-1' })]);
+    const mutation = repository.commits[0]?.mutations[0];
+    expect(mutation?.mirror.etag).toBe('etag-1');
+    expect(mutation?.candidate).toBeUndefined();
+    // The same revision keeps its candidate; closing it would lose the review.
+    expect(mutation?.supersedesCandidateId).toBeUndefined();
+    expect(summary).toMatchObject({ malformed: 1, skipped: 1, candidates: 0 });
+  });
+
+  it('counts events the reader dropped and warns with a fixed code only', async () => {
+    const repository = new MemoryRepository();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const summary = await new CalendarSyncEngine(
+      {
+        listEvents: () =>
+          Promise.resolve({
+            events: [manual('manual-ok')],
+            malformedEvents: 2,
+            nextSyncToken: 'sync-next'
+          })
+      },
+      repository
+    ).run(NOW);
+    expect(summary).toMatchObject({ seen: 3, skipped: 2, malformed: 2 });
+    expect(repository.state.syncToken).toBe('sync-next');
+    expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toEqual({
+      severity: 'WARNING',
+      service: 'calendar-pilot-worker',
+      errorCode: 'calendar_record_unreadable',
+      event: 'calendar_sync_event_malformed',
+      count: 2
+    });
     warn.mockRestore();
   });
 

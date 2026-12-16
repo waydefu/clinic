@@ -57,10 +57,14 @@ backup restore.
 
 ### Vendor and data-location record
 
-No vendor may receive real data until its row is approved. Google Calendar must
-contain no direct identifiers or clinical content, but opaque appointment ID,
-visit time and location are still P2 linkable operational data. Do not call the
-projection “zero PII”; D-002/D-009 must approve processor role, location,
+No vendor may receive real data until its row is approved. The clinic's dedicated
+booking calendar carries direct identifiers in the event title: name, phone,
+birth month and day, booking kind and service, and the patient's own booking
+note, which may describe symptoms (`CALENDAR-TITLE-FORMAT-2026-09-29`,
+`OWNER-BATCH-2026-09-29B`; the field list and what stays forbidden are in
+[ADR-0002](../adr/0002-calendar-is-a-projection-not-the-lock.md), amendment of
+2026-09-29). Anyone who can read that calendar can read those fields. No other
+calendar may receive them. D-002/D-009 must approve processor role, location,
 least-privilege scope/ACL, retention/deletion, subprocessor and incident owner.
 
 The separate
@@ -74,7 +78,7 @@ export, role-scope and vendor review before any real record is stored.
 | --- | --- | --- | --- | --- | --- |
 | Firebase / selected cloud project | `[processor role]` | `[minimum categories]` | `[not selected]` | `[not approved]` | Pending |
 | Website hosting | `[processor role]` | `[minimum categories]` | `[not selected]` | `[not approved]` | Pending |
-| Google Calendar | Operational projection only | No direct identifier/clinical content; P2 opaque appointment ID＋time＋location | `[not approved]` | `[scope, ACL, retention, deletion and owner not approved]` | Pending |
+| Google Calendar (dedicated booking calendar only) | Operational projection only | Title fields allowed by ADR-0002 (2026-09-29): name, phone, birth month/day, booking kind and service, patient's booking note; plus visit time and an opaque appointment ID | `[not approved]` | `[scope, ACL, retention, deletion and owner not approved]` | Pending |
 | Future NAS | `[processor / internal system]` | `[not approved]` | `[not approved]` | `[new ADR required]` | Pending |
 
 Also record, before approval: browser localStorage/cookie purpose and expiry;

@@ -408,6 +408,7 @@ test.describe('動效系統', () => {
       await page.locator('#booking-birth-month').fill('05');
       await page.locator('#booking-birth-day').fill('20');
       await page.locator('#booking-nationality').selectOption('domestic');
+      await page.locator('#booking-notice-channel').selectOption('front_desk');
       await page.locator('#booking-kind').selectOption('initial');
       // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
       await page.locator('#booking-items [data-booking-item]').first().check();
@@ -494,6 +495,7 @@ test.describe('動效系統', () => {
       await page.locator('#booking-birth-month').fill('05');
       await page.locator('#booking-birth-day').fill('20');
       await page.locator('#booking-nationality').selectOption('domestic');
+      await page.locator('#booking-notice-channel').selectOption('front_desk');
       await page.locator('#booking-kind').selectOption('initial');
       // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
       await page.locator('#booking-items [data-booking-item]').first().check();

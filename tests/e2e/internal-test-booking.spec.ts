@@ -463,6 +463,7 @@ async function fillStaffOptInCreateForm(
   await page.locator('#booking-birth-month').fill('05');
   await page.locator('#booking-birth-day').fill('20');
   await page.locator('#booking-nationality').selectOption('domestic');
+  await page.locator('#booking-notice-channel').selectOption('front_desk');
   await page.locator('#booking-kind').selectOption('initial');
   await page.locator('#booking-items [data-booking-item]').first().check();
   if (noteText !== undefined)
@@ -1221,14 +1222,15 @@ test.describe('internal-test booking occupancy overlay', () => {
       slotId: 'slot_overlay_open',
       serviceId: expect.any(String),
       bookingKind: 'initial',
+      noticeChannel: 'front_desk',
       intake: {
         name: '測試患者甲',
         phone: '0912345678',
         birthDate: '--05-20',
-        nationality: 'domestic',
-        privacyConsent: true
+        nationality: 'domestic'
       }
     });
+    expect(posted.body?.['intake']).not.toHaveProperty('privacyConsent');
     // F-1126-02: a browser-generated patient_001 must never leave the browser.
     expect(posted.body).not.toHaveProperty('onBehalfPatientId');
     expect(posted.body).not.toHaveProperty('patient');
@@ -5075,4 +5077,493 @@ test.describe('patient booking page failure and result states', () => {
       await expect(confirm).toBeHidden();
     });
   }
+});
+
+// DEMO-FOLLOWUP-2026-12-15：諮詢師、名單維護與病人注意標記（只有線上模式有）。
+test.describe('consultants and the attention flag online', () => {
+  type RosterEntry = {
+    consultantId: string;
+    displayName: string;
+    active: boolean;
+  };
+  type Row = ContractBooking & {
+    consultant?: { consultantId: string; displayName?: string };
+    patientFlagged?: true;
+    patient?: { name: string; phone: string };
+  };
+
+  /** A stand-in server that keeps its own roster, assignments and flag. */
+  async function stubConsultantServer(
+    page: Page,
+    seed: { roster: RosterEntry[]; rows: Row[]; assignFailure?: string }
+  ) {
+    // 改名、停用會改到物件本身：每條測試用自己的副本，不影響同一個 worker 的下一條。
+    const roster = structuredClone(seed.roster);
+    const rows = structuredClone(seed.rows);
+    const posted: Array<{
+      method: string;
+      path: string;
+      body?: Record<string, unknown>;
+    }> = [];
+    await stubV1(
+      page,
+      {
+        slots: [
+          {
+            slotId: 'slot_consultant_open',
+            kind: 'initial',
+            startsAt: upcomingIso(72),
+            available: true
+          }
+        ]
+      },
+      {
+        appointmentId: 'appointment_consultant_new',
+        status: 'confirmed',
+        startsAt: upcomingIso(72),
+        endsAt: upcomingIso(72.5)
+      },
+      {},
+      { listBookings: () => rows }
+    );
+    await page.route('**/v1/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      const method = route.request().method();
+      const body =
+        method === 'GET'
+          ? undefined
+          : (route.request().postDataJSON() as Record<string, unknown>);
+      const assign = /^\/v1\/bookings\/([^/]+)\/consultant$/.exec(path);
+      const flag = /^\/v1\/bookings\/([^/]+)\/patient-flag$/.exec(path);
+      const entry = /^\/v1\/consultants\/([^/]+)$/.exec(path);
+      if (path === '/v1/consultants' && method === 'GET')
+        return route.fulfill({ json: { consultants: roster } });
+      if (
+        path === '/v1/bookings' &&
+        method === 'POST' &&
+        body?.consultantId !== undefined
+      )
+        posted.push({ method, path, body });
+      if (
+        assign === null &&
+        flag === null &&
+        entry === null &&
+        path !== '/v1/consultants'
+      )
+        return route.fallback();
+      posted.push({ method, path, body });
+      if (path === '/v1/consultants') {
+        const created = {
+          consultantId: `consultant_new_${roster.length}`,
+          displayName: String(body?.displayName),
+          active: true
+        };
+        roster.push(created);
+        return route.fulfill({ status: 201, json: created });
+      }
+      if (entry !== null) {
+        const target = roster.find((item) => item.consultantId === entry[1])!;
+        Object.assign(target, {
+          ...(body?.displayName === undefined
+            ? {}
+            : { displayName: body.displayName }),
+          ...(body?.active === undefined ? {} : { active: body.active })
+        });
+        return route.fulfill({ json: target });
+      }
+      if (assign !== null) {
+        if (seed.assignFailure !== undefined)
+          return route.fulfill({
+            status: 409,
+            json: { error: { code: 'CONFLICT', message: seed.assignFailure } }
+          });
+        const row = rows.find((item) => item.appointmentId === assign[1])!;
+        const id = body?.consultantId as string | null;
+        const named = roster.find((item) => item.consultantId === id);
+        if (id === null) delete row.consultant;
+        else
+          row.consultant = {
+            consultantId: id,
+            displayName: named?.displayName
+          };
+        return route.fulfill({
+          json: { appointmentId: row.appointmentId, consultantId: id }
+        });
+      }
+      const row = rows.find((item) => item.appointmentId === flag![1])!;
+      for (const other of rows)
+        if (other.patientId === row.patientId) {
+          if (body?.flagged === true) other.patientFlagged = true;
+          else delete other.patientFlagged;
+        }
+      return route.fulfill({
+        json: { appointmentId: row.appointmentId, flagged: body?.flagged }
+      });
+    });
+    return { posted, roster, rows };
+  }
+
+  const confirmed = (id: string, extra: Partial<Row> = {}): Row => ({
+    appointmentId: id,
+    status: 'confirmed',
+    startsAt: upcomingIso(48),
+    endsAt: upcomingIso(48.5),
+    bookingKind: 'initial',
+    slotId: `slot_${id}`,
+    patientId: `patient_${id}`,
+    patient: { name: '合成客人甲', phone: '0912000111' },
+    ...extra
+  });
+  const ROSTER: RosterEntry[] = [
+    { consultantId: 'consultant_a', displayName: '合成諮詢師甲', active: true },
+    { consultantId: 'consultant_b', displayName: '合成諮詢師乙', active: true },
+    {
+      consultantId: 'consultant_off',
+      displayName: '合成諮詢師丙',
+      active: false
+    }
+  ];
+  const open = async (page: Page, role: 'admin' | 'front') => {
+    await login(page, role, {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await showAllAppointments(page);
+  };
+
+  test('the counter assigns a consultant from the list, and a failed save puts the old one back', async ({
+    page
+  }) => {
+    const server = await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: [
+        confirmed('appointment_c1'),
+        confirmed('appointment_c2', {
+          consultant: {
+            consultantId: 'consultant_off',
+            displayName: '合成諮詢師丙'
+          }
+        }),
+        confirmed('appointment_c3', {
+          status: 'completed',
+          consultant: { consultantId: 'consultant_gone' }
+        })
+      ]
+    });
+    await open(page, 'front');
+
+    // 欄位在狀態與處置之間。
+    const headers = await page
+      .locator('.appointment-table thead th')
+      .allInnerTexts();
+    expect(headers.slice(-3).map((text) => text.trim())).toEqual([
+      '狀態',
+      '諮詢師',
+      '處置'
+    ]);
+
+    const select = page.locator(
+      '[data-appointment-card="appointment_c1"] select[data-consultant-select]'
+    );
+    await expect(select.locator('option')).toHaveText([
+      '還沒指派',
+      '合成諮詢師甲',
+      '合成諮詢師乙'
+    ]);
+    await select.selectOption('consultant_a');
+    await expect(page.locator('#status')).toContainText(
+      '的諮詢師已改為合成諮詢師甲。'
+    );
+    expect(
+      server.posted.find((item) => item.path.endsWith('/consultant'))
+    ).toMatchObject({
+      path: '/v1/bookings/appointment_c1/consultant',
+      body: { consultantId: 'consultant_a' }
+    });
+    await expect(select).toHaveValue('consultant_a');
+
+    // 現任已停用：名字還在、選單沒有把它清掉。
+    const inactive = page.locator(
+      '[data-appointment-card="appointment_c2"] select'
+    );
+    await expect(inactive).toHaveValue('consultant_off');
+    await expect(inactive.locator('option:checked')).toHaveText('合成諮詢師丙');
+    await expect(
+      page.locator('[data-appointment-card="appointment_c2"]')
+    ).toContainText('這位已停用');
+    // 已到診以後只顯示名字；名字讀不到有自己的說法。
+    const done = page.locator('[data-appointment-card="appointment_c3"]');
+    await expect(done.locator('select')).toHaveCount(0);
+    await expect(done.locator('td[data-label="諮詢師"]')).toHaveText(
+      '已指派，名字讀不到'
+    );
+
+    // 櫃台看不到主管的動作與名單維護。
+    await expect(page.locator('[data-patient-flag]')).toHaveCount(0);
+    await expect(page.locator('#consultant-roster')).toHaveCount(0);
+  });
+
+  test('指派後第一下點擊有反應，剛打開的選單不會被背景重畫收掉', async ({
+    page
+  }) => {
+    await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: [confirmed('appointment_c1'), confirmed('appointment_c2')]
+    });
+    await open(page, 'admin');
+    const reread = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/v1/consultants' &&
+        response.request().method() === 'GET'
+    );
+    const select = page.locator(
+      '[data-appointment-card="appointment_c1"] select[data-consultant-select]'
+    );
+    await select.focus();
+    await select.selectOption('consultant_a');
+    await expect(page.locator('#status')).toContainText(
+      '的諮詢師已改為合成諮詢師甲。'
+    );
+    await expect(select).toBeFocused();
+    await reread;
+
+    // 背景重讀的資料在等焦點離開；按下時不能先重畫，否則這一下會不見。
+    const menu = page.locator(
+      '[data-appointment-card="appointment_c2"] .action-menu'
+    );
+    const summary = menu.locator('summary');
+    await summary.scrollIntoViewIfNeeded();
+    const box = (await summary.boundingBox())!;
+    await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+    await page.mouse.down();
+    await page.waitForTimeout(120);
+    await page.mouse.up();
+    await expect(menu).toHaveAttribute('open', '');
+    await page.waitForTimeout(200);
+    await expect(menu).toHaveAttribute('open', '');
+  });
+
+  test('按 Enter 新增諮詢師：名單立刻看得到，焦點留在名單裡', async ({
+    page
+  }) => {
+    await stubConsultantServer(page, { roster: ROSTER, rows: [] });
+    await open(page, 'admin');
+    await page.locator('a[href="#accounts-section"]').first().click();
+    const panel = page.locator('#consultant-roster');
+    const input = panel.locator(
+      '[data-consultant-add] input[name="displayName"]'
+    );
+    await input.fill('合成諮詢師丁');
+    await input.press('Enter');
+    await expect(panel.locator('[data-consultant-rename]')).toHaveCount(4);
+    await expect(
+      panel.locator('[data-consultant-rename] input').nth(3)
+    ).toHaveValue('合成諮詢師丁');
+    await expect(
+      panel.locator('[data-consultant-add] button[type="submit"]')
+    ).toBeFocused();
+  });
+
+  test('a rejected save restores the previous choice and shows the server message', async ({
+    page
+  }) => {
+    await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: [confirmed('appointment_c1')],
+      assignFailure: '這位諮詢師已停用或不在名單上，請重新選擇。'
+    });
+    await open(page, 'front');
+    const select = page.locator(
+      '[data-appointment-card="appointment_c1"] select[data-consultant-select]'
+    );
+    await select.selectOption('consultant_b');
+    await expect(page.locator('#status')).toContainText(
+      '這位諮詢師已停用或不在名單上，請重新選擇。'
+    );
+    await expect(select).toHaveValue('');
+    await expect(select).toBeEnabled();
+  });
+
+  test('the counter sees the mark on the patient but not the manager actions', async ({
+    page
+  }) => {
+    await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: [confirmed('appointment_c1', { patientFlagged: true })]
+    });
+    await open(page, 'front');
+    const patient = page.locator(
+      '[data-appointment-card="appointment_c1"] td[data-label="患者"]'
+    );
+    await expect(patient).toContainText('注意');
+    await expect(patient).toContainText('主管標記：處理這位客人時請先留意');
+    await expect(page.locator('[data-patient-flag]')).toHaveCount(0);
+  });
+
+  test('a manager sets and clears the mark after the confirmation', async ({
+    page
+  }) => {
+    const server = await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: [confirmed('appointment_c1')]
+    });
+    await open(page, 'admin');
+    const card = page.locator('[data-appointment-card="appointment_c1"]');
+    await card.locator('.action-menu summary').click();
+    await card.locator('[data-patient-flag="set"]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await expect(dialog).toContainText(
+      '櫃台會看到提醒；客人看不到，也不影響預約。'
+    );
+    await dialog.getByRole('button', { name: '返回' }).click();
+    expect(
+      server.posted.filter((item) => item.path.endsWith('/patient-flag'))
+    ).toHaveLength(0);
+
+    await card.locator('.action-menu summary').click();
+    await card.locator('[data-patient-flag="set"]').click();
+    await dialog.getByRole('button', { name: '加上注意標記' }).click();
+    await expect(card.locator('td[data-label="患者"]')).toContainText('注意');
+    expect(
+      server.posted.find((item) => item.path.endsWith('/patient-flag'))?.body
+    ).toMatchObject({ flagged: true });
+
+    await card.locator('.action-menu summary').click();
+    await card.locator('[data-patient-flag="clear"]').click();
+    await dialog.getByRole('button', { name: '解除注意標記' }).click();
+    await expect(card.locator('td[data-label="患者"]')).not.toContainText(
+      '注意'
+    );
+  });
+
+  test('a manager maintains the roster, with a duplicate-name prompt and a plain stop note', async ({
+    page
+  }) => {
+    const server = await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: []
+    });
+    await open(page, 'admin');
+    await page.locator('a[href="#accounts-section"]').first().click();
+    const panel = page.locator('#consultant-roster');
+    await expect(panel).toContainText(
+      '停用後不能再被選，已經指派的預約不受影響。'
+    );
+
+    // 同名先問，主管可以返回。
+    await panel
+      .locator('[data-consultant-add] input[name="displayName"]')
+      .fill(' 合成諮詢師甲 ');
+    await panel.locator('[data-consultant-add] button[type="submit"]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await expect(dialog).toContainText('已經有同名的諮詢師');
+    await dialog.getByRole('button', { name: '返回' }).click();
+    expect(server.roster).toHaveLength(3);
+
+    await panel
+      .locator('[data-consultant-add] input[name="displayName"]')
+      .fill('合成諮詢師丁');
+    await panel.locator('[data-consultant-add] button[type="submit"]').click();
+    await expect(
+      panel.locator('[data-consultant-rename] input').nth(3)
+    ).toHaveValue('合成諮詢師丁');
+    expect(
+      server.posted.find(
+        (item) => item.path === '/v1/consultants' && item.method === 'POST'
+      )?.body
+    ).toMatchObject({
+      displayName: '合成諮詢師丁'
+    });
+
+    // 改名。
+    const rename = panel.locator('[data-consultant-rename="consultant_a"]');
+    await rename.locator('input').fill('合成諮詢師戊');
+    await rename.locator('button[type="submit"]').click();
+    await expect(
+      panel.locator('[data-consultant-rename="consultant_a"] input')
+    ).toHaveValue('合成諮詢師戊');
+
+    // 停用要先說明，恢復不用。
+    await panel.locator('[data-consultant-toggle="consultant_b"]').click();
+    await expect(dialog).toContainText(
+      '停用後不能再被選，已經指派的預約不受影響。'
+    );
+    await dialog.getByRole('button', { name: '停用' }).click();
+    await expect(
+      panel.locator('[data-consultant-toggle="consultant_b"]')
+    ).toHaveText('恢復使用');
+    await panel.locator('[data-consultant-toggle="consultant_b"]').click();
+    await expect(
+      panel.locator('[data-consultant-toggle="consultant_b"]')
+    ).toHaveText('停用');
+  });
+
+  test('the create form offers the consultant only while one is active, and sends the choice', async ({
+    page
+  }) => {
+    const server = await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: []
+    });
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await openDisclosure(page, '#booking-workflow');
+    const field = page.locator('#booking-consultant');
+    await expect(field.locator('option')).toHaveText([
+      '還沒指派',
+      '合成諮詢師甲',
+      '合成諮詢師乙'
+    ]);
+    await expect(page.locator('#booking-consultant-field')).toContainText(
+      '諮詢師（可以不選）'
+    );
+    await page.locator('#booking-name').fill('測試患者甲');
+    await page.locator('#booking-phone').fill('0912345678');
+    await page.locator('#booking-birth-month').fill('05');
+    await page.locator('#booking-birth-day').fill('20');
+    await page.locator('#booking-nationality').selectOption('domestic');
+    await page.locator('#booking-notice-channel').selectOption('front_desk');
+    await page.locator('#booking-items [data-booking-item]').first().check();
+    await field.selectOption('consultant_b');
+    await chooseCalendarSlot(page.locator('#slots'), 'slot_consultant_open');
+    await page.locator('#booking-form button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('預約已建立');
+    expect(
+      server.posted.find((item) => item.path === '/v1/bookings')?.body
+    ).toMatchObject({
+      consultantId: 'consultant_b'
+    });
+  });
+
+  test('the create form has no consultant field when none is active', async ({
+    page
+  }) => {
+    await stubConsultantServer(page, { roster: [ROSTER[2]!], rows: [] });
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await openDisclosure(page, '#booking-workflow');
+    await expect(page.locator('#booking-consultant-field')).toHaveCount(0);
+  });
+
+  test('the local synthetic workbench shows none of it', async ({ page }) => {
+    await login(page, 'admin', { fresh: true, path: '/staff' });
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await expect(page.locator('#consultant-roster')).toHaveCount(0);
+    await expect(
+      page.locator('.appointment-table th', { hasText: '諮詢師' })
+    ).toHaveCount(0);
+    await expect(page.locator('#booking-consultant-field')).toHaveCount(0);
+  });
 });

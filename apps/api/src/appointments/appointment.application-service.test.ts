@@ -22,7 +22,10 @@ import {
   resolveIdempotencyReplay,
   type PlannedIdempotencyRecord
 } from '@beauessence/domain';
-import { NoShowCorrectionReasonSchema } from '@beauessence/contracts';
+import {
+  CURRENT_PRIVACY_NOTICE_VERSION,
+  NoShowCorrectionReasonSchema
+} from '@beauessence/contracts';
 import { describe, expect, it, vi } from 'vitest';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
@@ -434,30 +437,34 @@ describe('AppointmentApplicationService', () => {
     });
 
     expect(assertCanCreate).toHaveBeenCalledWith(AUTHENTICATION, COMMAND);
-    expect(reserve).toHaveBeenCalledWith({
-      appointmentId: 'appointment_server_001',
-      slotId: 'slot_001',
-      patientId: 'patient_opaque_001',
-      bookingKind: 'initial',
-      itemId: 'service_consult',
-      audit: {
-        actorId: 'actor_verified_001',
-        actorRole: 'test_front_desk',
-        correlationId: 'corr_server_001',
-        source: 'api',
-        reasonCode: null,
-        policyVersion: 'privacy-v1'
-      },
-      requestedAt: '2026-07-23T14:30:00.000Z',
-      idempotency: createAppointmentIdempotency({
-        key: 'booking_request_0001',
-        actorId: 'actor_verified_001',
-        patientId: 'patient_opaque_001',
+    expect(reserve).toHaveBeenCalledWith(
+      {
+        appointmentId: 'appointment_server_001',
         slotId: 'slot_001',
+        patientId: 'patient_opaque_001',
         bookingKind: 'initial',
-        itemId: 'service_consult'
-      })
-    });
+        itemId: 'service_consult',
+        audit: {
+          actorId: 'actor_verified_001',
+          actorRole: 'test_front_desk',
+          correlationId: 'corr_server_001',
+          source: 'api',
+          reasonCode: null,
+          policyVersion: 'privacy-v1'
+        },
+        requestedAt: '2026-07-23T14:30:00.000Z',
+        idempotency: createAppointmentIdempotency({
+          key: 'booking_request_0001',
+          actorId: 'actor_verified_001',
+          patientId: 'patient_opaque_001',
+          slotId: 'slot_001',
+          bookingKind: 'initial',
+          itemId: 'service_consult'
+        })
+      },
+      undefined,
+      { privacyNotice: expect.objectContaining({ channel: 'online' }) }
+    );
   });
 
   it.each(['maintenance', 'runtime'] as const)(
@@ -471,7 +478,7 @@ describe('AppointmentApplicationService', () => {
       expect(reserve).toHaveBeenCalledWith(
         expect.not.objectContaining({ usageClass: expect.anything() }),
         undefined,
-        { usageClass }
+        { usageClass, privacyNotice: expect.anything() }
       );
       expect(reserve.mock.calls[0]?.[0].audit).toEqual({
         actorId: 'actor_verified_001',
@@ -1209,7 +1216,7 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
         unknown
       ]
     ];
-    expect(named[2]).toEqual({ consultantId: 'consultant_001' });
+    expect(named[2]).toMatchObject({ consultantId: 'consultant_001' });
     // The domain request feeds the outbox job, so it must not carry the id.
     expect(JSON.stringify(named[0])).not.toContain('consultant_001');
     expect(named[0].idempotency.recordId).toBe(plain[0].idempotency.recordId);
@@ -1250,7 +1257,8 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
     const clinic = await service.list('clinic', STAFF);
     expect(clinic.appointments.map((item) => item.consultant)).toEqual([
       { consultantId: 'consultant_inactive_001', displayName: '林虛構' },
-      undefined,
+      // Assigned but the name cannot be read: still told apart from none.
+      { consultantId: 'consultant_unreadable_001' },
       undefined
     ]);
     expect(readConsultantNames).toHaveBeenCalledTimes(1);
@@ -1709,7 +1717,8 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
       expect.objectContaining({
         patientId: 'opaque_1',
         intake: SYNTHETIC_INTAKE
-      })
+      }),
+      expect.anything()
     );
     expect(patients.createdPatientCount).toBe(1);
   });
@@ -1732,7 +1741,7 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     expect(reserve).toHaveBeenCalledWith(
       expect.objectContaining({ patientId: 'opaque_1' }),
       expect.objectContaining({ intake: SYNTHETIC_INTAKE }),
-      { usageClass: 'maintenance' }
+      expect.objectContaining({ usageClass: 'maintenance' })
     );
   });
 
@@ -3187,5 +3196,102 @@ describe('staff clinic list patient display', () => {
     });
     expect(mine.appointments).toHaveLength(1);
     expect(mine.appointments[0]).not.toHaveProperty('patient');
+  });
+});
+
+describe('privacy notice record (C-05)', () => {
+  const staff: AuthenticationContext = {
+    actorId: 'actor_staff_001',
+    actorRole: 'test_front_desk'
+  };
+  const onBehalf = { ...COMMAND, onBehalfPatientId: 'patient_opaque_002' };
+
+  it('records online and the current version for an anonymous intake', async () => {
+    let n = 0;
+    const { reserve, service } = createBoundService(
+      new InMemoryPatientDirectory(),
+      () => `opaque_${++n}`
+    );
+
+    await service.create(
+      { ...COMMAND, intake: SYNTHETIC_INTAKE },
+      { actorId: 'anonymous', actorRole: 'patient' }
+    );
+
+    const [request, , options] = reserve.mock.calls[0] ?? [];
+    expect(options?.privacyNotice).toEqual({
+      version: CURRENT_PRIVACY_NOTICE_VERSION,
+      channel: 'online',
+      presentedAt: request?.requestedAt
+    });
+  });
+
+  it('records online without recordedBy for a verified patient', async () => {
+    const { reserve, service } = createBoundary();
+
+    await service.create(COMMAND, AUTHENTICATION);
+
+    expect(reserve.mock.calls[0]?.[2]?.privacyNotice).toEqual({
+      version: CURRENT_PRIVACY_NOTICE_VERSION,
+      channel: 'online',
+      presentedAt: '2026-07-23T14:30:00.000Z'
+    });
+  });
+
+  it('takes recordedBy from authentication, not the request body', async () => {
+    const { reserve, service } = createBoundary();
+
+    await service.create(
+      {
+        ...onBehalf,
+        noticeChannel: 'phone',
+        // A forged body value must never reach the record.
+        recordedBy: { actorId: 'forged', role: 'forged' }
+      } as typeof onBehalf & { noticeChannel: 'phone' },
+      staff
+    );
+
+    expect(reserve.mock.calls[0]?.[2]?.privacyNotice).toEqual({
+      version: CURRENT_PRIVACY_NOTICE_VERSION,
+      channel: 'phone',
+      presentedAt: '2026-07-23T14:30:00.000Z',
+      recordedBy: { actorId: 'actor_staff_001', role: 'test_front_desk' }
+    });
+  });
+
+  it('records staff_unspecified when staff name no channel', async () => {
+    const { reserve, service } = createBoundary();
+
+    await service.create(onBehalf, staff);
+
+    expect(reserve.mock.calls[0]?.[2]?.privacyNotice?.channel).toBe(
+      'staff_unspecified'
+    );
+  });
+
+  it.each([
+    ['verified patient', COMMAND, AUTHENTICATION],
+    [
+      'anonymous intake',
+      { ...COMMAND, intake: SYNTHETIC_INTAKE },
+      { actorId: 'anonymous', actorRole: 'patient' }
+    ]
+  ])('denies noticeChannel from a %s', async (_label, command, auth) => {
+    const { reserve, service } = createBoundary();
+
+    await expect(
+      service.create({ ...command, noticeChannel: 'phone' }, auth)
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    expect(reserve).not.toHaveBeenCalled();
+  });
+
+  it('sets the audit policyVersion to the notice version', async () => {
+    const { reserve, service } = createBoundary();
+
+    await service.create(onBehalf, staff);
+
+    expect(reserve.mock.calls[0]?.[0].audit.policyVersion).toBe(
+      reserve.mock.calls[0]?.[2]?.privacyNotice?.version
+    );
   });
 });

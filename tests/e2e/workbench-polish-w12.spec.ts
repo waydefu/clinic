@@ -277,3 +277,27 @@ test('下一位：前次篩選停在「已取消」時，前往處理清單仍�
   );
   await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
 });
+
+test('確認視窗一直載入不完：10 秒後說明，按鈕不會像沒反應', async ({
+  page
+}) => {
+  await page.route('**/modules/confirm-dialog*.js', () => {
+    // 網路卡住：永遠不回應。
+  });
+  await login(page);
+  await createBooking(page);
+  const before = await page.evaluate(() => performance.now());
+  await page
+    .locator('[data-appointment-card]')
+    .first()
+    .locator('[data-appointment-action="cancel"]')
+    .evaluate((button: HTMLElement) => button.click());
+  await expect(page.locator('#status')).toHaveText(
+    '確認視窗載入失敗，請檢查網路後再試一次。',
+    { timeout: 20_000 }
+  );
+  expect(
+    (await page.evaluate(() => performance.now())) - before
+  ).toBeGreaterThan(9_000);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+});

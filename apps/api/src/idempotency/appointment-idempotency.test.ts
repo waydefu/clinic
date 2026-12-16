@@ -90,3 +90,29 @@ describe('multi-item create fingerprint', () => {
     expect(two.recordId).toBe(single.recordId);
   });
 });
+
+describe('create fingerprint with a notice channel', () => {
+  const base = {
+    key: 'booking_request_0001',
+    actorId: 'actor_staff_001',
+    patientId: 'patient_001',
+    slotId: 'slot_001',
+    bookingKind: 'initial' as const,
+    itemId: 'service_001'
+  };
+
+  it('keeps the old hash when absent and changes it per channel', () => {
+    const none = createAppointmentIdempotency(base);
+    const phone = createAppointmentIdempotency({
+      ...base,
+      noticeChannel: 'phone'
+    });
+    const front = createAppointmentIdempotency({
+      ...base,
+      noticeChannel: 'front_desk'
+    });
+    expect(phone.recordId).toBe(none.recordId);
+    expect(phone.requestHash).not.toBe(none.requestHash);
+    expect(phone.requestHash).not.toBe(front.requestHash);
+  });
+});

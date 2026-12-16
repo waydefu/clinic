@@ -1047,6 +1047,22 @@ test.describe('工作臺預約生命週期', () => {
       calendar.update({ slots: [...around, day('2030-01-20')] });
     });
     await expect(tabbable).toHaveAttribute('data-slot-day', '2030-01-20');
+
+    // 使用者正停在那一天時，焦點跟著換到還有時段的日子，不掉到頁首。
+    await tabbable.focus();
+    await page.evaluate(() => {
+      const { calendar, day } = (
+        window as unknown as {
+          probe: {
+            calendar: { update: (next: object) => void };
+            day: (date: string) => object;
+          };
+        }
+      ).probe;
+      calendar.update({ slots: [day('2030-01-22')] });
+    });
+    await expect(tabbable).toHaveAttribute('data-slot-day', '2030-01-22');
+    await expect(tabbable).toBeFocused();
     await expect(tabbable).toBeVisible();
   });
 
@@ -1103,6 +1119,7 @@ test.describe('工作臺預約生命週期', () => {
     await card.locator('[data-follow-up-book]').click();
     await expect(phone).toHaveAttribute('placeholder', '0912345678');
     await page.locator('#booking-items [data-booking-item]').first().check();
+    await page.locator('#booking-notice-channel').selectOption('front_desk');
     await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('預約已建立');
@@ -2779,14 +2796,14 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       ).toBeFocused();
 
       // workbench-10：漏填時每欄寫出中文說明、標 aria-invalid，焦點到第一欄，公告處數。
-      // 時段已選，所以是五個欄位加「療程」一組。
+      // 時段已選，所以是五個欄位加「療程」「告知方式」兩組。
       await page.locator('#booking-form button[type="submit"]').focus();
       await page.keyboard.press('Enter');
       const name = page.locator('#booking-name');
       await expect(name).toBeFocused();
       await expect(
         page.locator('#booking-form [aria-invalid="true"]')
-      ).toHaveCount(5);
+      ).toHaveCount(6);
       await expect(page.locator('#booking-items')).toHaveAttribute(
         'aria-describedby',
         'booking-items-error'
@@ -2797,7 +2814,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
         page.locator('#booking-nationality')
       ).toHaveAccessibleDescription('請選擇國籍。');
       await expect(page.locator('#booking-form-status')).toContainText(
-        '有 6 處要補上或修正'
+        '有 7 處要補上或修正'
       );
       await expect(page.locator('#booking-name-error')).toBeVisible();
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
@@ -2807,7 +2824,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await expect(page.locator('#booking-name-error')).toHaveCount(0);
       await expect(
         page.locator('#booking-form [aria-invalid="true"]')
-      ).toHaveCount(4);
+      ).toHaveCount(5);
     });
 
     test(`Shift+Tab 往上時聚焦的控制項不被黏住的結果訊息蓋住（${width}px）`, async ({
@@ -3129,12 +3146,12 @@ test.describe('W2 第二輪', () => {
         }
       };
 
-      // 全部漏填：五個欄位加「療程」「時段」兩組，共 7 處，焦點在姓名。
+      // 全部漏填：五個欄位加「療程」「時段」「告知方式」三組，共 8 處，焦點在姓名。
       await submit.focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('#booking-name')).toBeFocused();
       await expect(page.locator('#booking-form-status')).toContainText(
-        '有 7 處要補上或修正'
+        '有 8 處要補上或修正'
       );
       expectUnder(await placement(), [
         'booking-name',
@@ -3143,7 +3160,8 @@ test.describe('W2 第二輪', () => {
         'booking-birth-day',
         'booking-nationality',
         'booking-items',
-        'booking-slot-group'
+        'booking-slot-group',
+        'booking-notice-channel'
       ]);
       await expect(
         page.locator('#booking-slot-group')
@@ -3171,11 +3189,13 @@ test.describe('W2 第二輪', () => {
         'booking-phone',
         'booking-birth-month',
         'booking-items',
-        'booking-slot-group'
+        'booking-slot-group',
+        'booking-notice-channel'
       ]);
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
 
       // 只剩時段沒選：焦點到月曆目前可按的日期。
+      await page.locator('#booking-notice-channel').selectOption('phone');
       await phone.fill('0912345678');
       await page.locator('#booking-birth-month').fill('05');
       await page.locator('#booking-items [data-booking-item]').first().check();

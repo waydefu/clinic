@@ -732,6 +732,46 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     ]);
   });
 
+  it('does not let unreadable records use up places in the page', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const stored = [
+      ...Array.from({ length: 20 }, () => ({ candidateId: 42 })),
+      ...Array.from({ length: 120 }, (_, index) =>
+        candidate(`cand_${index}`, 'create_block', null)
+      )
+    ];
+    const limits: number[] = [];
+    const repository = new FirestoreCalendarPilotRepository({
+      collection: () => ({
+        where: (_field: string, _op: string, statuses: string[]) => ({
+          orderBy: () => ({
+            limit: (count: number) => {
+              limits.push(count);
+              return {
+                get: () =>
+                  Promise.resolve({
+                    docs: statuses.includes('unmatched')
+                      ? []
+                      : stored.slice(0, count).map((record, index) => ({
+                          id: `document_${index}`,
+                          exists: true,
+                          data: () => record
+                        }))
+                  })
+              };
+            }
+          })
+        })
+      }),
+      getAll: () => Promise.resolve([])
+    } as unknown as Firestore);
+    const listed = await repository.listCandidates();
+    expect(listed).toHaveLength(100);
+    expect(listed[0]?.candidateId).toBe('cand_0');
+    expect(limits).toEqual([150, 150]);
+    warn.mockRestore();
+  });
+
   it('still lists the candidates when the enrichment reads are rejected', async () => {
     const { repository, getAll } = linkedStore(
       [candidate('cand_linked', 'update_appointment', 'appointment_open')],

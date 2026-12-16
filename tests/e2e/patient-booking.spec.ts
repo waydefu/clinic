@@ -590,6 +590,63 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('.confirm-dialog')).toHaveCount(0);
   });
 
+  // U1e：點社群連結離開後，手機可能把這個分頁收掉，回來時整頁重新載入。
+  test('第三步重新載入後帶回項目與時段，個資不存進瀏覽器', async ({ page }) => {
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-slot-date]').last().click();
+    await page.locator('[data-patient-slot]').last().click();
+    const summary = await page
+      .locator('#booking-confirmation-summary')
+      .textContent();
+    await page.locator('#patient-name').fill('林雅婷');
+    await page.locator('#patient-phone').fill('0912345678');
+    const stored = await page.evaluate(() =>
+      JSON.stringify([{ ...sessionStorage }, { ...localStorage }])
+    );
+    expect(stored).not.toContain('林雅婷');
+    expect(stored).not.toContain('0912345678');
+
+    await page.reload();
+    await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+    await expect(page.locator('#booking-confirmation-summary')).toHaveText(
+      summary ?? ''
+    );
+    await expect(page.locator('#patient-status')).toHaveText(
+      '已帶回剛才選的項目與時段，請填寫資料。'
+    );
+    // 上一步停在原本那一天，選過的時段還標著。
+    await page.locator('[data-booking-back="2"]').click();
+    await expect(
+      page.locator('[data-patient-slot][aria-pressed="true"]')
+    ).toBeVisible();
+
+    await page.locator('[data-patient-slot][aria-pressed="true"]').click();
+    await page.getByRole('button', { name: '重新開始' }).click();
+    const confirm = page.locator('.confirm-dialog');
+    if (await confirm.isVisible())
+      await confirm.getByRole('button', { name: '清除並重新開始' }).click();
+    await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+    await page.reload();
+    await expect(page.locator('#patient-status')).toContainText('已載入');
+    await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+  });
+
+  test('重新載入時選過的時段已不能預約，就回到選時段', async ({ page }) => {
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await page.evaluate(() => {
+      const [service] = sessionStorage.getItem('bookingProgress')!.split(' ');
+      sessionStorage.setItem('bookingProgress', `${service} slot_gone`);
+    });
+    await page.reload();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    await expect(page.locator('#patient-status')).toHaveText(
+      '剛才選的時段已不能預約，請重新選擇。'
+    );
+  });
+
   // F-W12-10：選時段步驟不寫時間規則，也沒有「目前選擇」方塊。
   test('選時段步驟沒有時間規則說明與目前選擇方塊', async ({ page }) => {
     await page.locator('[data-booking-type="initial"]').click();

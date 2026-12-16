@@ -544,6 +544,9 @@
                     maxlength="120"
                     autocomplete="off"
                 /></label>
+                <p id="booking-note-hint" class="section-description">
+                  備註請勿填寫病情、診斷或用藥。
+                </p>
                 <!-- 時段在送出鍵之前：步驟順序和畫面由上到下一致（workbench-9）。 -->
                 <fieldset id="booking-slot-group" class="field-group">
                   <legend>可預約時段</legend>
@@ -564,6 +567,24 @@
                   </p>
                   <div id="slots" class="slot-grid"></div>
                 </fieldset>
+                <p id="booking-privacy-note" class="section-description">
+                  代患者建立預約時，請口頭告知患者並提供<a
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener"
+                    >隱私政策</a
+                  >網址。
+                </p>
+                <div class="booking-field">
+                  <label
+                    >告知方式<select id="booking-notice-channel" required>
+                      <option value="">請選擇</option>
+                      <option value="front_desk">現場</option>
+                      <option value="phone">電話</option>
+                      <option value="direct_message">私訊（LINE 等）</option>
+                    </select></label
+                  >
+                </div>
                 <p id="booking-slot-hint" class="section-description">
                   請先在上方「可預約時段」選一個時間。
                 </p>

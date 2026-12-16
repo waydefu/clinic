@@ -1,8 +1,10 @@
 import { Body, Controller, Inject, Param, Post, Req } from '@nestjs/common';
 import {
   CreateAppointmentRequestSchema,
+  CreateAppointmentResponseSchema,
   OpaqueIdentifierSchema,
-  RescheduleAppointmentRequestSchema
+  RescheduleAppointmentRequestSchema,
+  RescheduleAppointmentResponseSchema
 } from '@beauessence/contracts';
 
 import type { AppointmentApplicationService } from '../appointments/appointment.application-service.js';
@@ -12,6 +14,7 @@ import type {
 } from '../appointments/appointment.controller.js';
 import type { AppointmentAuthorizationPolicy } from '../appointments/appointment.policy.js';
 import { pathParam } from '../platform/contracts/path-param.js';
+import { admitResponse } from '../platform/contracts/response-contract.js';
 import { ServiceUnavailableError } from '../platform/errors/api-error.js';
 import {
   assertBookPilotWritable,
@@ -62,9 +65,12 @@ export class BookPilotController {
   ) {
     this.assertWritable();
     const authentication = await this.authenticator.authenticate(request);
-    return this.appointments.create(
-      CreateAppointmentRequestSchema.parse(body),
-      authentication
+    return admitResponse(
+      CreateAppointmentResponseSchema,
+      await this.appointments.create(
+        CreateAppointmentRequestSchema.parse(body),
+        authentication
+      )
     );
   }
 
@@ -76,10 +82,13 @@ export class BookPilotController {
   ) {
     this.assertWritable();
     const authentication = await this.authenticator.authenticate(request);
-    return this.appointments.reschedule(
-      pathParam(OpaqueIdentifierSchema, appointmentId),
-      RescheduleAppointmentRequestSchema.parse(body),
-      authentication
+    return admitResponse(
+      RescheduleAppointmentResponseSchema,
+      await this.appointments.reschedule(
+        pathParam(OpaqueIdentifierSchema, appointmentId),
+        RescheduleAppointmentRequestSchema.parse(body),
+        authentication
+      )
     );
   }
 

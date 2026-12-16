@@ -13,6 +13,7 @@
 | 檔案 | 限制（摘要） | 複查期限 |
 | --- | --- | --- |
 | `.claude/hooks/guard-commands.mjs` | 指令比對是字串正規化，不是 shell parser；變數、alias、`xargs` 等不展開（#704 加入） | 2026-12-30 |
+| `apps/web/public/consultant-ui.css` | 諮詢師欄只在線上模式有，清單改成卡片的寬度門檻先寫在這裡，沒有併進 `workbench.css` | 2026-12-30 |
 | `apps/web/public/modules/api-client.js` | 斷線沒有穩定的錯誤型別，以整句比對已知訊息認出網路失敗（不用子字串） | 2026-12-30 |
 | `apps/web/public/modules/internal-test-booking-transport.js` | 重送記錄只在頁面記憶體，5 分鐘內有效 | 2026-12-30 |
 | `apps/web/public/modules/trusted-html.js` | 只做屬性斷詞，不是完整 HTML parser | 2026-12-30 |
