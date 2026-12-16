@@ -2,10 +2,12 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addDays,
+  firstDayIn,
   groupByDay,
   model,
   monthCells,
   moveFocus,
+  moveListed,
   opening,
   shiftMonth,
   weekdayIndex
@@ -91,6 +93,22 @@ describe('slot calendar keyboard', () => {
     expect(
       moveFocus('2027-02-28', 'PageDown', { first: '2027-01', last: '2027-03' })
     ).toBe('2027-03-28');
+  });
+
+  it('moves only between bookable days when the month is shown as a list', () => {
+    const m = model(slots)!;
+    expect(moveListed('2026-12-20', 'ArrowRight', m)).toBe('2026-12-21');
+    expect(moveListed('2026-12-21', 'ArrowDown', m)).toBe('2027-01-05');
+    expect(moveListed('2026-12-21', 'ArrowUp', m)).toBe('2026-12-20');
+    expect(moveListed('2026-12-20', 'ArrowLeft', m)).toBe('2026-12-20');
+    expect(moveListed('2027-01-05', 'ArrowRight', m)).toBe('2027-01-05');
+    expect(moveListed('2026-12-20', 'Enter', m)).toBe('2026-12-20');
+  });
+
+  it('focuses the first bookable day after a month change', () => {
+    const m = model(slots)!;
+    expect(firstDayIn(m, '2027-01')).toBe('2027-01-05');
+    expect(firstDayIn(m, '2027-02')).toBe('2027-02-01');
   });
 
   it('stays put outside the bookable months and for other keys', () => {

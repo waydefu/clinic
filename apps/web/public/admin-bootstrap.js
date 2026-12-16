@@ -265,7 +265,9 @@ function renderGate() {
     serverLogin &&
     // 'calPilotOut' 即 pilot-google-totp-session.js 的 CALENDAR_PILOT_LOGOUT_GUARD_KEY；
     // 這裡不靜態 import 那個模組，以免它進入工作臺首次載入的閉包。
-    sessionStorage.getItem('calPilotOut') === '1';
+    sessionStorage.getItem('calPilotOut') === '1' &&
+    // 說明卡已經請人重新登入（選錯帳號時自動登出）；失敗會重新載入再顯示重試。
+    document.getElementById('session-ended').hidden;
   // 重試進行中保留入口；第一次登出進行中不提早宣稱「未完成」。
   if (locked && (!logoutPending || logoutRecovery?.hidden === false))
     logoutRecoveryView().hidden = false;
@@ -1055,13 +1057,18 @@ const pickerContext = {
 };
 async function picker(name, host, ...args) {
   if (!host.hasChildNodes()) host.textContent = '載入月曆中…';
+  let pickers;
   try {
-    (await import('./modules/slot-pickers.js'))[name](pickerContext, ...args);
+    pickers = await import('./modules/slot-pickers.js');
+    await pickers[name](pickerContext, ...args);
   } catch {
+    // 模組沒抓到時瀏覽器會記住失敗，再 import 也不會重抓，只能重新整理。
+    host.hidden = false;
     host.innerHTML = assertRenderable(
-      '月曆目前無法載入。<button class="button" type="button">重試</button>'
+      `月曆目前無法載入。<button class="button" type="button">${pickers ? '重試' : '重新整理頁面'}</button>`
     );
-    host.firstElementChild.onclick = () => picker(name, host, ...args);
+    host.firstElementChild.onclick = () =>
+      pickers ? picker(name, host, ...args) : location.reload();
   }
 }
 

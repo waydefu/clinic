@@ -320,7 +320,7 @@ export async function chooseCalendarSlot(
   const chip = slotId
     ? scope.locator(`[data-select-slot="${slotId}"]`)
     : scope.locator('[data-select-slot]').first();
-  await expect(scope.locator('[data-slot-day]').first()).toBeVisible();
+  await expect(scope.locator('[data-sc-month]')).toBeVisible();
   for (;;) {
     for (let index = 0; index < (await openDays.count()); index += 1) {
       await openDays.nth(index).click();
@@ -365,7 +365,7 @@ export async function openStaffRescheduleForm(page: Page): Promise<void> {
   const form = page.locator(`[data-reschedule-form="${appointmentId}"]`);
   await expect(form).toBeVisible();
   // 月曆在打開表單時才載入。
-  await expect(form.locator('[data-slot-day]').first()).toBeVisible();
+  await expect(form.locator('[data-sc-month]')).toBeVisible();
 }
 
 /**

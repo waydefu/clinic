@@ -78,6 +78,17 @@ export function moveFocus(date, key, bounds) {
   return nextMonth < bounds.first || nextMonth > bounds.last ? date : next;
 }
 
+/** 某個月第一個有時段的日子；整個月都沒有就停在 1 日。 */
+export const firstDayIn = (m, ym) =>
+  m.keys.find((key) => key.startsWith(ym)) ?? `${ym}-01`;
+
+/** 清單樣式只看得到有時段的日子，方向鍵就在這些日子之間移動。 */
+export function moveListed(date, key, m) {
+  const back = key === 'ArrowLeft' || key === 'ArrowUp';
+  if (!back && key !== 'ArrowRight' && key !== 'ArrowDown') return date;
+  return m.keys[m.keys.indexOf(date) + (back ? -1 : 1)] ?? date;
+}
+
 const dayLabel = (date) =>
   `${Number(date.slice(5, 7))} 月 ${Number(date.slice(8))} 日`;
 const fullDayLabel = (date) =>
@@ -107,7 +118,11 @@ export function opening(m, selectedSlotId, slots) {
   };
 }
 
-function loadSlotCalendarStyles(documentRef = globalThis.document) {
+/**
+ * 由呼叫端在掛月曆前等它，不放在模組頂層：模組執行失敗會被瀏覽器永久記住，
+ * 按「重試」就永遠拿到同一個錯誤。
+ */
+export function loadSlotCalendarStyles(documentRef = globalThis.document) {
   if (documentRef.querySelector('link[data-slot-calendar-style]'))
     return Promise.resolve();
   const stylesheet = documentRef.createElement('link');
@@ -128,12 +143,9 @@ function loadSlotCalendarStyles(documentRef = globalThis.document) {
   });
 }
 
-// 樣式隨模組一起載入：動態 import 會等到這裡完成，失敗時呼叫端一併顯示重試。
-if (typeof document !== 'undefined') await loadSlotCalendarStyles();
-
 export function mountSlotCalendar(
   container,
-  { slots, selectedSlotId, onSelect }
+  { slots, selectedSlotId, onSelect, optional = false }
 ) {
   let current = { slots, selectedSlotId };
   let m = model(slots);
@@ -151,20 +163,31 @@ export function mountSlotCalendar(
   };
 
   const dayCell = (date) => {
-    if (date === null) return '<span></span>';
+    if (date === null) return '<span class="sc-blank"></span>';
     const count = m.days.get(date)?.length ?? 0;
     const label =
       count === 0
         ? `${dayLabel(date)}，沒有時段`
         : `${dayLabel(date)}，${count} 個時段`;
     const state = `${count === 0 ? ' is-empty' : ''}${date === view.selectedDay ? ' is-selected' : ''}`;
-    return `<button class="sc-day${state}" type="button" data-sc-key="d${date}" data-slot-day="${date}" aria-label="${escapeHtml(label)}" aria-pressed="${date === view.selectedDay}"${count === 0 ? ' aria-disabled="true"' : ''} tabindex="${date === view.focusDate ? 0 : -1}"><span aria-hidden="true">${Number(date.slice(8))}</span><span class="sc-count" aria-hidden="true">${count === 0 ? '' : count}</span></button>`;
+    return `<button class="sc-day${state}" type="button" data-sc-key="d${date}" data-slot-day="${date}" aria-label="${escapeHtml(label)}" aria-pressed="${date === view.selectedDay}"${count === 0 ? ' aria-disabled="true"' : ''} tabindex="${date === view.focusDate ? 0 : -1}"><span aria-hidden="true">${Number(date.slice(8))}<span class="sc-listed">（${WEEKDAYS[weekdayIndex(date)]}）</span></span><span class="sc-count" aria-hidden="true">${count === 0 ? '' : count}</span></button>`;
   };
 
   const timesHtml = () => {
-    const list = m.days.get(view.selectedDay);
-    if (list === undefined)
-      return '<p class="sc-note">請先選一個有時段的日子。</p>';
+    // 翻到別的月份就收起原本那天的時段：留著會讓人以為點的是眼前這個月。
+    const list = view.selectedDay?.startsWith(view.ym)
+      ? m.days.get(view.selectedDay)
+      : undefined;
+    if (list === undefined) {
+      const month = `${Number(view.ym.slice(5))} 月`;
+      return `<p class="sc-note">${
+        !m.keys.some((key) => key.startsWith(view.ym))
+          ? `${month}沒有可預約時段，請看其他月份。`
+          : optional
+            ? `不約可以直接儲存；要約，請先選 ${month}的日子。`
+            : `請先選 ${month}的日子。`
+      }</p>`;
+    }
     const chips = list
       .map((slot) => {
         const selected = slot.id === current.selectedSlotId;
@@ -176,9 +199,9 @@ export function mountSlotCalendar(
 
   const pickedText = () => {
     const slot = current.slots.find((s) => s.id === current.selectedSlotId);
-    return slot === undefined
-      ? '還沒選時段。'
-      : `已選：${fullDayLabel(taipeiDate(slot.startsAt))}${formatTime(slot.startsAt)}`;
+    if (slot === undefined) return '';
+    const date = taipeiDate(slot.startsAt);
+    return `已選：${Number(date.slice(0, 4))} 年 ${fullDayLabel(date)}${formatTime(slot.startsAt)}`;
   };
 
   // 「已選：…」是固定不重畫的 live region，選時段時才會被報讀。
@@ -187,7 +210,26 @@ export function mountSlotCalendar(
   const picked = document.createElement('p');
   picked.className = 'sc-picked';
   picked.setAttribute('role', 'status');
+  const clear = document.createElement('button');
+  clear.className = 'button button-tertiary sc-clear';
+  clear.type = 'button';
+  clear.textContent = '不約時段';
+  clear.hidden = true;
   container.replaceChildren(body, picked);
+  if (optional) container.append(clear);
+
+  const choose = (slotId) => {
+    current = { ...current, selectedSlotId: slotId };
+    render();
+    onSelect(slotId ?? '');
+  };
+  clear.addEventListener('click', () => {
+    choose(undefined);
+    // 按鈕收起來了，焦點還給月曆，不掉到頁首。
+    container
+      .querySelector('[data-slot-day][tabindex="0"]')
+      ?.focus({ preventScroll: true });
+  });
 
   const render = () => {
     const active = container.contains(document.activeElement)
@@ -206,8 +248,12 @@ export function mountSlotCalendar(
       `<div class="sc-nav">${nav(-1, 'prev', '上一個月')}<select class="sc-month" data-sc-key="month" data-sc-month aria-label="年份與月份">${monthOptions()}</select>${nav(1, 'next', '下一個月')}</div><div class="sc-grid" role="group" aria-label="${view.ym.slice(0, 4)} 年 ${Number(view.ym.slice(5))} 月，選日期">${WEEKDAYS.map((name) => `<span class="sc-weekday" aria-hidden="true">${name}</span>`).join('')}${monthCells(view.ym).map(dayCell).join('')}</div><p class="sc-legend" aria-hidden="true">日期下的數字是當天還能約的時段數。</p><div class="sc-times">${timesHtml()}</div>`
     );
     picked.textContent = pickedText();
+    clear.hidden = current.selectedSlotId === undefined;
+    // 重畫只是換掉同一顆按鈕，不捲動：否則換月時按鈕會離開手指的位置。
     if (active !== undefined)
-      container.querySelector(`[data-sc-key="${CSS.escape(active)}"]`)?.focus();
+      container
+        .querySelector(`[data-sc-key="${CSS.escape(active)}"]`)
+        ?.focus({ preventScroll: true });
   };
 
   const goTo = (ym, focusDate) => {
@@ -220,7 +266,7 @@ export function mountSlotCalendar(
     const step = event.target.closest('[data-sc-step]');
     if (step !== null) {
       const ym = shiftMonth(view.ym, Number(step.dataset.scStep));
-      if (ym >= m.first && ym <= m.last) goTo(ym, `${ym}-01`);
+      if (ym >= m.first && ym <= m.last) goTo(ym, firstDayIn(m, ym));
       return;
     }
     const day = event.target.closest('[data-slot-day]');
@@ -236,19 +282,24 @@ export function mountSlotCalendar(
     }
     const chip = event.target.closest('[data-select-slot]');
     if (chip === null) return;
-    current = { ...current, selectedSlotId: chip.dataset.selectSlot };
-    render();
-    onSelect(current.selectedSlotId);
+    const slotId = chip.dataset.selectSlot;
+    // 可以不選的地方，再點一次已選的時段就取消。
+    choose(optional && slotId === current.selectedSlotId ? undefined : slotId);
   });
 
   container.addEventListener('change', (event) => {
     if (m === undefined || !event.target.matches('[data-sc-month]')) return;
-    goTo(event.target.value, `${event.target.value}-01`);
+    goTo(event.target.value, firstDayIn(m, event.target.value));
   });
   container.addEventListener('keydown', (event) => {
     const day = event.target.closest?.('[data-slot-day]');
     if (m === undefined || day === null || day === undefined) return;
-    const next = moveFocus(day.dataset.slotDay, event.key, m);
+    const listed =
+      getComputedStyle(container.querySelector('.sc-weekday')).display ===
+      'none';
+    const next = listed
+      ? moveListed(day.dataset.slotDay, event.key, m)
+      : moveFocus(day.dataset.slotDay, event.key, m);
     if (next === day.dataset.slotDay) return;
     event.preventDefault();
     goTo(next.slice(0, 7), next);

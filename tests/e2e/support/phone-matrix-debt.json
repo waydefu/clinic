@@ -576,7 +576,6 @@
         "span.nowrap",
         "span.shortcut-hint",
         "span.shortcut-hint > kbd",
-        "span.slot-day-count",
         "span.status-chip",
         "span.status-chip.status-cancelled",
         "span.status-chip.status-confirmed"
@@ -594,7 +593,6 @@
         "span.nowrap",
         "span.shortcut-hint",
         "span.shortcut-hint > kbd",
-        "span.slot-day-count",
         "span.status-chip",
         "span.status-chip.status-cancelled",
         "span.status-chip.status-confirmed"
@@ -612,7 +610,6 @@
         "span.nowrap",
         "span.shortcut-hint",
         "span.shortcut-hint > kbd",
-        "span.slot-day-count",
         "span.status-chip",
         "span.status-chip.status-cancelled",
         "span.status-chip.status-confirmed"
@@ -630,7 +627,6 @@
         "span.nowrap",
         "span.shortcut-hint",
         "span.shortcut-hint > kbd",
-        "span.slot-day-count",
         "span.status-chip",
         "span.status-chip.status-cancelled",
         "span.status-chip.status-confirmed"
@@ -649,7 +645,6 @@
         "span.nowrap",
         "span.shortcut-hint",
         "span.shortcut-hint > kbd",
-        "span.slot-day-count",
         "span.status-chip",
         "span.status-chip.status-cancelled",
         "span.status-chip.status-confirmed",
@@ -669,7 +664,6 @@
         "span.nowrap",
         "span.shortcut-hint",
         "span.shortcut-hint > kbd",
-        "span.slot-day-count",
         "span.status-chip",
         "span.status-chip.status-cancelled",
         "span.status-chip.status-confirmed"

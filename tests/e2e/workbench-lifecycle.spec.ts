@@ -937,6 +937,57 @@ test.describe('工作臺預約生命週期', () => {
     await expect(printId).toHaveCSS('display', 'inline');
   });
 
+  test('選時段月曆：樣式載入失敗可重試，翻到別的月份就收起原本那天的時段', async ({
+    page
+  }) => {
+    await login(page);
+    let failures = 1;
+    await page.route('**/slot-calendar*.css', (route) =>
+      failures-- > 0 ? route.abort() : route.continue()
+    );
+    await page.goto('/staff#appointments-section');
+    await openDisclosure(page, '#booking-workflow');
+    const slots = page.locator('#slots');
+    await slots.getByRole('button', { name: '重試' }).click();
+    await expect(slots.locator('[data-sc-month]')).toBeVisible();
+
+    const month = slots.locator('[data-sc-month]');
+    const months = await month.locator('option').count();
+    test.skip(months < 2, '可約範圍只落在一個月內，沒有別的月份可以翻');
+    await chooseCalendarSlot(slots);
+    const picked = await slots.locator('.sc-picked').textContent();
+    await expect(slots.locator('[data-select-slot]').first()).toBeVisible();
+    await month.selectOption({ index: months - 1 });
+    await expect(slots.locator('[data-select-slot]')).toHaveCount(0);
+    await expect(slots.locator('.sc-picked')).toHaveText(picked ?? '');
+  });
+
+  test('回診時段選了可以取消，取消後只登錄回診指示', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
+    await form.locator('select[name="status"]').selectOption('required');
+    const host = form.locator('[data-slot-host]');
+    const clear = host.getByRole('button', { name: '不約時段' });
+    await expect(host.locator('[data-sc-month]')).toBeVisible();
+    await expect(clear).toBeHidden();
+    await chooseCalendarSlot(host);
+    await clear.click();
+    await expect(clear).toBeHidden();
+    await expect(host.locator('[data-select-slot].is-selected')).toHaveCount(0);
+    // 再點一次已選的時段也會取消。
+    const chip = host.locator('[data-select-slot]').first();
+    await chip.click();
+    await expect(clear).toBeVisible();
+    await chip.click();
+    await expect(clear).toBeHidden();
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
+    await expect(page.locator('#status')).not.toContainText('回診已預約');
+  });
+
   test('回診電話遮罩與身分變更', async ({ page }) => {
     await login(page);
     await createBooking(page);
@@ -1282,6 +1333,21 @@ test.describe('C1 線上登出', () => {
     await expect(page.locator('.app-shell')).toHaveCount(0);
     await expect(page.locator('dialog[open]')).toHaveCount(0);
     await expect(page.locator('#login-form')).toBeHidden();
+    // 選錯 Google 帳號時說明卡出現後才自動登出；登出途中的閘門重畫不能再插一張
+    // 「登出未完成」。
+    await page.evaluate(async () => {
+      sessionStorage.setItem('calPilotOut', '1');
+      const loaded = performance
+        .getEntriesByType('resource')
+        .find(({ name }) => name.includes('calendar-pilot-authority'));
+      const authority = (await import(loaded!.name)) as {
+        invalidateCalendarPilotAuthority: () => void;
+      };
+      authority.invalidateCalendarPilotAuthority();
+      sessionStorage.removeItem('calPilotOut');
+    });
+    await expect(recoveryPanel(page)).toBeHidden();
+    await expect(card).toBeVisible();
     const login = card.getByRole('button', { name: '重新登入' });
     await expect(login).toBeEnabled();
     await login.click();
