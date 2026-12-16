@@ -17,6 +17,7 @@ import {
   slotDays,
   sourceLabel,
   sourceLabels,
+  incompleteListNotice,
   syncMetrics,
   whenChunks
 } from './calendar-pilot-review.js';
@@ -272,6 +273,34 @@ describe('calendar review sync metrics', () => {
     );
     expect(metrics['上次同步（台北）']).toBe('尚未同步');
     expect(metrics['下次同步（台北）']).toBe('尚未排定');
+  });
+});
+
+describe('incomplete candidate list', () => {
+  const sync = { pendingCandidateCount: 1, conflictCount: 1 };
+  const rows = (count: number, status: string) =>
+    Array.from({ length: count }, () => ({ status }));
+
+  it('stays quiet when every counted candidate is listed', () => {
+    expect(
+      incompleteListNotice(sync, [
+        ...rows(1, 'pending'),
+        ...rows(1, 'conflict'),
+        ...rows(3, 'unmatched')
+      ])
+    ).toBe('');
+  });
+
+  it('says how many counted candidates are missing from the list', () => {
+    expect(incompleteListNotice(sync, rows(1, 'pending'))).toContain(
+      '還有 1 筆沒有列出來'
+    );
+  });
+
+  it('says the page is full when it reaches the limit', () => {
+    expect(incompleteListNotice(sync, rows(100, 'unmatched'))).toContain(
+      '最多列出 100 筆'
+    );
   });
 });
 

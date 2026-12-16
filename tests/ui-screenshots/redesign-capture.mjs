@@ -108,6 +108,9 @@ try {
         await page.locator('#booking-birth-month').fill('01');
         await page.locator('#booking-birth-day').fill('01');
         await page.locator('#booking-nationality').selectOption('domestic');
+        await page
+          .locator('#booking-notice-channel')
+          .selectOption('front_desk');
         await page.locator('#booking-kind').selectOption('initial');
         await page
           .locator('#booking-items [data-booking-item]')

@@ -611,8 +611,15 @@ export class GoogleCalendarClient
     assertClinicCalendarPayloadAllowlist(
       body as unknown as Record<string, unknown>
     );
+    // The restore is a PATCH, which merges: clear a `date` left by an event
+    // that staff turned into an all-day one.
     return restore
-      ? JSON.stringify({ ...body, status: 'confirmed' })
+      ? JSON.stringify({
+          ...body,
+          start: { ...body.start, date: null },
+          end: { ...body.end, date: null },
+          status: 'confirmed'
+        })
       : JSON.stringify(body);
   }
 

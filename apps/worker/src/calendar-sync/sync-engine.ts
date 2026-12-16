@@ -45,6 +45,8 @@ export const MAX_CALENDAR_SYNC_MUTATIONS = 20;
 
 export interface CalendarEventPage {
   readonly events: readonly ExternalCalendarEvent[];
+  /** Events the reader dropped: no usable id, etag or status. */
+  readonly malformedEvents?: number;
   readonly nextPageToken?: string;
   readonly nextSyncToken?: string;
 }
@@ -102,6 +104,12 @@ export interface CalendarMirrorRecord {
   readonly linkId?: string;
   readonly localDirty: boolean;
   readonly updatedAt: string;
+}
+
+/** A stored mirror; `unreadable` keeps only the fields that could be read. */
+export interface CalendarStoredMirror extends CalendarMirrorRecord {
+  /** Set when the record failed to parse; `etag` may then be blank. */
+  readonly unreadable?: true;
 }
 
 export interface CalendarCandidateDraft {
@@ -204,7 +212,7 @@ export interface CalendarSyncRepository {
   findMirror(
     sourceId: string,
     externalEventId: string
-  ): Promise<CalendarMirrorRecord | undefined>;
+  ): Promise<CalendarStoredMirror | undefined>;
   matchesManagedProjection(
     linkId: string,
     parsed: ParsedCalendarEntry
@@ -214,6 +222,8 @@ export interface CalendarSyncRepository {
       readonly seconds: number;
       readonly nanoseconds: number;
     };
+    /** The linked record could not be read, so it never counts as a match. */
+    readonly unreadable?: true;
   }>;
   loadAuthoritativeAppointment(
     appointmentId: string
@@ -268,12 +278,21 @@ function isInfrastructureError(error: unknown): boolean {
     : repositoryErrors.has(error);
 }
 
-function warnUnreadableEvent(): void {
+/** Shared by every skipped-record warning, so one log filter finds them all. */
+export const CALENDAR_SYNC_UNREADABLE_CODE = 'calendar_record_unreadable';
+
+/** Names the record kind and the error class only, never its content. */
+export function warnUnreadableRecord(
+  event: string,
+  details: { readonly errorName?: string; readonly count?: number } = {}
+): void {
   console.warn(
     JSON.stringify({
       severity: 'WARNING',
       service: 'calendar-pilot-worker',
-      event: 'calendar_sync_event_unreadable'
+      errorCode: CALENDAR_SYNC_UNREADABLE_CODE,
+      event,
+      ...details
     })
   );
 }
@@ -428,6 +447,14 @@ export class CalendarSyncEngine {
       ) {
         throw new Error('Calendar terminal page has no valid nextSyncToken.');
       }
+      if (page.malformedEvents !== undefined && page.malformedEvents > 0) {
+        seen += page.malformedEvents;
+        skipped += page.malformedEvents;
+        malformed += page.malformedEvents;
+        warnUnreadableRecord('calendar_sync_event_malformed', {
+          count: page.malformedEvents
+        });
+      }
       let mutations: CalendarMirrorMutation[] = [];
       for (const event of page.events) {
         if (mutations.length === MAX_CALENDAR_SYNC_MUTATIONS) {
@@ -449,13 +476,14 @@ export class CalendarSyncEngine {
           const existing = await fromRepository(
             this.repository.findMirror(configuration.activeSourceId, event.id)
           );
-          if (
+          const unchanged =
             existing?.etag === event.etag &&
-            existing.externalStatus === event.status
-          ) {
+            existing.externalStatus === event.status;
+          if (unchanged && existing.unreadable !== true) {
             skipped += 1;
             continue;
           }
+          if (existing?.unreadable === true) malformed += 1;
 
           const parsed =
             event.status === 'cancelled'
@@ -591,12 +619,26 @@ export class CalendarSyncEngine {
             if (kind !== undefined)
               kind = event.status === 'cancelled' ? undefined : 'unmatched';
           }
+          // The stored mirror no longer says what the deleted event was, so
+          // whether it was a booking is unknown. Staff decide instead of the
+          // deletion passing unseen.
+          const unknownDeletion =
+            existing?.unreadable === true &&
+            !existing.parsed.ok &&
+            existing.externalStatus !== 'cancelled' &&
+            event.status === 'cancelled' &&
+            identity.logicalKind === undefined;
+          if (unknownDeletion) kind = 'unmatched';
+          // Nothing changed since the mirror and its candidate were committed
+          // together: only the mirror is rewritten.
+          if (unchanged) kind = undefined;
           const projection =
             managedLink === undefined
               ? undefined
               : await fromRepository(
                   this.repository.matchesManagedProjection(managedLink, parsed)
                 );
+          if (projection?.unreadable === true) malformed += 1;
           const managedProjectionMatch = projection?.matches === true;
           // The match read happened outside the commit transaction; carry its
           // version so the commit can revalidate the same document.
@@ -627,7 +669,7 @@ export class CalendarSyncEngine {
             updatedAt: now
           };
           const supersedes =
-            existing === undefined
+            existing === undefined || existing.etag === '' || unchanged
               ? {}
               : {
                   supersedesCandidateId: opaqueId(
@@ -673,7 +715,7 @@ export class CalendarSyncEngine {
             ...(existing?.parsed === undefined
               ? {}
               : { previousParsed: existing.parsed }),
-            ...(managedLink === undefined
+            ...(managedLink === undefined || unknownDeletion
               ? {}
               : { localRecordId: managedLink }),
             ...(liveAppointment === undefined
@@ -688,7 +730,9 @@ export class CalendarSyncEngine {
               : {})
           };
           const suggestionContact =
-            kind === 'unmatched' && typeof event.summary === 'string'
+            kind === 'unmatched' &&
+            event.status !== 'cancelled' &&
+            typeof event.summary === 'string'
               ? extractCalendarContact(event.summary)
               : undefined;
           mutations.push({
@@ -715,7 +759,9 @@ export class CalendarSyncEngine {
           if (isInfrastructureError(error)) throw error;
           skipped += 1;
           malformed += 1;
-          warnUnreadableEvent();
+          warnUnreadableRecord('calendar_sync_event_unreadable', {
+            errorName: error instanceof Error ? error.name : typeof error
+          });
         }
       }
 

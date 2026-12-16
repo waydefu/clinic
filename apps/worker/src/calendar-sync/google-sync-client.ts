@@ -302,12 +302,6 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
       if (event === undefined) malformedEvents += 1;
       else events.push(event);
     }
-    if (malformedEvents > 0)
-      throw new GoogleCalendarSyncError(
-        `Google Calendar returned ${malformedEvents} malformed event(s).`,
-        response.status,
-        false
-      );
     const nextPageToken =
       typeof body['nextPageToken'] === 'string'
         ? body['nextPageToken']
@@ -318,6 +312,9 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
         : undefined;
     return {
       events,
+      // An event without a usable id, etag or status is counted, not fatal:
+      // failing the page would replay it and block every later change.
+      ...(malformedEvents === 0 ? {} : { malformedEvents }),
       ...(nextPageToken === undefined ? {} : { nextPageToken }),
       ...(nextSyncToken === undefined ? {} : { nextSyncToken })
     };
@@ -594,9 +591,7 @@ export class GoogleCalendarEventWriter {
       `/events/${encodeURIComponent(event.eventId)}`,
       {
         method: 'PATCH',
-        body: restore
-          ? JSON.stringify({ ...this.mutationBody(event), status: 'confirmed' })
-          : this.patchBody(event),
+        body: this.patchBody(event, restore),
         headers: { 'If-Match': expectedEtag }
       }
     );
@@ -605,7 +600,7 @@ export class GoogleCalendarEventWriter {
     }
   }
 
-  private mutationBody(event: CalendarWriteEvent): Record<string, unknown> {
+  private mutationBody(event: CalendarWriteEvent) {
     return {
       summary: event.title,
       start:
@@ -626,8 +621,23 @@ export class GoogleCalendarEventWriter {
     return JSON.stringify({ id: event.eventId, ...this.mutationBody(event) });
   }
 
-  private patchBody(event: CalendarWriteEvent): string {
-    return JSON.stringify(this.mutationBody(event));
+  /**
+   * PATCH merges into the stored event, so the other time form is cleared
+   * with null: an event staff turned all-day would otherwise keep its `date`
+   * next to our `dateTime`.
+   */
+  private patchBody(event: CalendarWriteEvent, restore: boolean): string {
+    const body = this.mutationBody(event);
+    const cleared =
+      event.allDay === true
+        ? { dateTime: null, timeZone: null }
+        : { date: null };
+    return JSON.stringify({
+      ...body,
+      start: { ...body.start, ...cleared },
+      end: { ...body.end, ...cleared },
+      ...(restore ? { status: 'confirmed' } : {})
+    });
   }
 
   private async readEtag(

@@ -422,6 +422,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
       page.locator('#booking-form .field-group').first()
     ).toBeHidden();
     await page.locator('#booking-items [data-booking-item]').first().check();
+    await page.locator('#booking-notice-channel').selectOption('front_desk');
     await page.locator('#booking-form button[type="submit"]').click();
     await expect
       .poll(() => booking)
@@ -586,6 +587,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     await page.locator('#booking-birth-month').fill('04');
     await page.locator('#booking-birth-day').fill('09');
     await page.locator('#booking-nationality').selectOption('domestic');
+    await page.locator('#booking-notice-channel').selectOption('front_desk');
     await page.locator('#booking-items [data-booking-item]').first().check();
     await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();
@@ -593,14 +595,15 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
       .poll(() => ordinaryBooking)
       .toMatchObject({
         slotId: 'slot_manual_001',
+        noticeChannel: 'front_desk',
         intake: {
           name: '一般預約患者',
           phone: '0998765432',
           birthDate: '--04-09',
-          nationality: 'domestic',
-          privacyConsent: true
+          nationality: 'domestic'
         }
       });
+    expect(ordinaryBooking?.['intake']).not.toHaveProperty('privacyConsent');
     expect(ordinaryBooking).not.toHaveProperty('onBehalfPatientId');
   });
 });
@@ -807,7 +810,9 @@ async function mockReview(
           activeSource: null,
           lastSuccessfulSyncAt: null,
           nextScheduledSyncAt: null,
-          pendingCandidateCount: state.candidates.length,
+          pendingCandidateCount: state.candidates.filter(
+            ({ status }) => status === 'pending'
+          ).length,
           conflictCount: 0,
           expiresAt: '2030-09-30T00:00:00.000Z'
         }
@@ -1724,7 +1729,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       ''
     );
     await expect(page.locator('[data-sync-summary]')).toHaveText(
-      '同步正常・待審 9・衝突 0'
+      '同步正常・待審 5・衝突 0'
     );
     // 320×568: the first card starts on the first screen (was 2.02 screens).
     await page.setViewportSize({ width: 320, height: 568 });
@@ -1746,7 +1751,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
             activeSource: null,
             lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
             nextScheduledSyncAt: '2030-09-04T01:05:00.000Z',
-            pendingCandidateCount: state.candidates.length,
+            pendingCandidateCount: state.candidates.filter(
+              ({ status }) => status === 'pending'
+            ).length,
             conflictCount: 0,
             expiresAt: '2030-09-30T00:00:00.000Z'
           }

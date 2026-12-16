@@ -227,6 +227,9 @@ export function mountSlotCalendar(
   if (optional) container.append(clear);
 
   const focusedDay = () => body.querySelector('[data-slot-day][tabindex="0"]');
+  // 清單樣式（slot-calendar.css 的窄版）只列可約日期，星期列也收起來。
+  const listed = () =>
+    getComputedStyle(body.querySelector('.sc-weekday')).display === 'none';
   const choose = (slotId) => {
     current = { ...current, selectedSlotId: slotId };
     render();
@@ -303,10 +306,7 @@ export function mountSlotCalendar(
   body.addEventListener('keydown', (event) => {
     const day = event.target.closest?.('[data-slot-day]');
     if (m === undefined || day === null || day === undefined) return;
-    const listed =
-      getComputedStyle(container.querySelector('.sc-weekday')).display ===
-      'none';
-    const next = listed
+    const next = listed()
       ? moveListed(day.dataset.slotDay, event.key, m)
       : moveFocus(day.dataset.slotDay, event.key, m);
     if (next === day.dataset.slotDay) return;
@@ -334,12 +334,11 @@ export function mountSlotCalendar(
       const fresh = opening(m, current.selectedSlotId, current.slots);
       const keepMonth =
         view.ym !== undefined && view.ym >= m.first && view.ym <= m.last;
-      // 焦點那一天沒有時段：清單樣式會把它收起來，鍵盤就進不了日期。使用者正停在
-      // 那一天時（七欄樣式可以走到空日子）不搬動他的焦點。
-      const focusDate =
-        m.days.has(view.focusDate) || document.activeElement === focusedDay()
-          ? view.focusDate
-          : firstDayIn(m, view.ym);
+      // 焦點那一天沒有時段：清單樣式會把它收起來，鍵盤就進不了日期，所以換到有時段
+      // 的日子，焦點跟著走。七欄樣式可以走到空日子，使用者正停在那裡就不搬動。
+      const onDay = document.activeElement === focusedDay();
+      const stay = m.days.has(view.focusDate) || (onDay && !listed());
+      const focusDate = stay ? view.focusDate : firstDayIn(m, view.ym);
       view = {
         ym: keepMonth && !chosenChanged ? view.ym : fresh.ym,
         focusDate: keepMonth && !chosenChanged ? focusDate : fresh.focusDate,
@@ -349,6 +348,7 @@ export function mountSlotCalendar(
             : fresh.selectedDay
       };
       render();
+      if (onDay && !stay) focusedDay()?.focus({ preventScroll: true });
     }
   };
 }

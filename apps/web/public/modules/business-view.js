@@ -777,7 +777,7 @@ export function initializeBusinessView({
   recentExports.name = 'recentExport';
   const exportField = element('div', 'field-group');
   exportField.append(
-    makeField('已簽收的匯出（從最近的匯出選）', recentExports)
+    makeField('已簽收的匯出（只列最近 10 筆）', recentExports)
   );
   const evidenceField = makeField(`人工核對${EVIDENCE_LABEL}`, evidenceRef);
   const acknowledgmentSubmit = button(

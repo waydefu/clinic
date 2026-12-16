@@ -1,0 +1,161 @@
+/* 諮詢師、名單維護與注意標記（modules/consultant-ui.js）。只在線上模式、用到才載入。
+ * 顏色與間距只用 styles.css 的變數；注意標記有圖示與文字，不單靠顏色。 */
+.consultant-select {
+  max-width: 100%;
+  min-width: 0;
+  width: 100%;
+}
+.consultant-name.is-muted,
+.consultant-row.is-muted {
+  color: var(--ink-muted);
+}
+.consultant-status {
+  display: block;
+  color: var(--ink-muted);
+  font-size: var(--text-micro);
+}
+.consultant-status:empty {
+  display: none;
+}
+.patient-flag {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  align-items: center;
+  margin: var(--space-2xs) 0 0;
+}
+.patient-flag-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-3xs);
+  padding: var(--space-4xs) var(--space-2xs);
+  border: 1px solid var(--amber);
+  border-radius: var(--radius-pill);
+  background: var(--amber-light);
+  color: var(--amber);
+  font-weight: 600;
+}
+.patient-flag-note {
+  color: var(--ink-muted);
+  font-size: var(--text-micro);
+}
+.consultant-roster {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.consultant-add,
+.consultant-row,
+.consultant-row form {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  align-items: flex-end;
+  min-width: 0;
+}
+.consultant-row {
+  align-items: center;
+  justify-content: space-between;
+  padding-top: var(--space-xs);
+  border-top: 1px solid var(--line);
+}
+/* 姓名與「改名」同一列，手機上才看得出按鈕屬於哪一位。 */
+.consultant-add,
+.consultant-row form {
+  flex: 1 1 18rem;
+  flex-wrap: nowrap;
+  max-width: 32rem;
+}
+.consultant-roster label {
+  flex: 1;
+  min-width: 0;
+}
+.consultant-list {
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+/* 多了一欄之後，1024 寬的清單放不下：沿用 workbench.css 的「中等寬度」做法（處置鍵上下排、
+ * 表在清單內橫向捲動、處置欄釘在右緣），只是把門檻從 64rem 放寬到 88rem。
+ * shortcut: 諮詢師欄成為所有模式共有的欄位時，改 workbench.css 的門檻並刪掉這一段。 */
+@media (min-width: 48.0625rem) {
+  @container (width < 88rem) {
+    #appointments:has(.has-consultant) {
+      overflow-x: auto;
+    }
+    #appointments:has(.has-consultant .action-menu[open]) {
+      padding-bottom: calc(6 * var(--control-height-md));
+    }
+    .has-consultant .appointment-controls {
+      align-items: stretch;
+      flex-direction: column;
+    }
+    .has-consultant td[data-label='處置'],
+    .has-consultant th:last-child {
+      background: var(--surface);
+      box-shadow: inset 1px 0 var(--line-strong);
+      position: sticky;
+      right: 0;
+      z-index: 1;
+    }
+    .has-consultant td[data-label='處置']::before,
+    .has-consultant th:last-child::before {
+      background: linear-gradient(to left, var(--line), transparent);
+      content: '';
+      inset-block: 0;
+      pointer-events: none;
+      position: absolute;
+      right: 100%;
+      width: var(--space-xs);
+    }
+    .has-consultant .follow-up-pending > td[data-label='處置'] {
+      background: var(--surface-soft);
+    }
+    .has-consultant td:has(> .appointment-controls > .action-menu[open]) {
+      z-index: 2;
+    }
+  }
+}
+.has-consultant td[data-label='諮詢師'] {
+  min-width: 8rem;
+}
+.patient-flag-chip {
+  white-space: nowrap;
+}
+.consultant-row .status-chip.is-reserved {
+  color: var(--ink);
+}
+.inline-retry {
+  flex: none;
+  white-space: nowrap;
+}
+/* 平板橫放（清單約 48rem 寬）：欄距收窄、處置鍵不畫圖示，諮詢師欄才不會躲到處置欄底下。 */
+@media (min-width: 48.0625rem) {
+  @container (width < 60rem) {
+    .has-consultant th,
+    .has-consultant td {
+      padding-inline: var(--space-3xs);
+    }
+    .has-consultant .appointment-controls {
+      max-width: 7.5rem;
+    }
+    .has-consultant .appointment-controls .visit-not-due-hint {
+      white-space: normal;
+    }
+    .has-consultant td[data-label='患者'] {
+      min-width: 6.25rem;
+    }
+    .has-consultant .appointment-controls [aria-hidden='true'] {
+      display: none;
+    }
+    .has-consultant .appointment-controls .button,
+    .has-consultant .action-menu summary {
+      padding-inline: var(--space-2xs);
+    }
+    .has-consultant td[data-label='諮詢師'] {
+      min-width: 7rem;
+    }
+  }
+}

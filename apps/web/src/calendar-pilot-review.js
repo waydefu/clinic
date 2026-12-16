@@ -250,6 +250,25 @@ export function renderComparison(list, rows) {
   }
 }
 
+/** 待審清單一次最多列出的筆數（與伺服器的 CANDIDATE_LIST_LIMIT 一致）。 */
+const CANDIDATE_LIST_LIMIT = 100;
+
+/**
+ * 清單少列了東西就說出來：比對同步狀態的筆數（待審＋衝突），或清單已滿。
+ * 「未對應」不在狀態筆數裡，所以只有清單滿了才知道後面可能還有。
+ */
+export function incompleteListNotice(sync, candidates) {
+  const listed = candidates.filter(
+    ({ status }) => status === 'pending' || status === 'conflict'
+  ).length;
+  const missing = sync.pendingCandidateCount + sync.conflictCount - listed;
+  if (candidates.length >= CANDIDATE_LIST_LIMIT)
+    return `這裡一次最多列出 ${CANDIDATE_LIST_LIMIT} 筆，可能還有其他變更。處理後按「重新整理」會接著顯示。`;
+  if (missing > 0)
+    return `還有 ${missing} 筆沒有列出來。請按「重新整理」；如果還是一樣，請通知管理者。`;
+  return '';
+}
+
 /** 同步指標：API 回的上次與下次同步時間也要看得到（台北時間）。 */
 export function syncMetrics(sync, healthLabel) {
   return [

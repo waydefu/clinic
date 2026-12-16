@@ -21,7 +21,8 @@ import {
   calendarPilotSessionClearCookie,
   calendarPilotSessionSetCookie,
   readCalendarPilotSessionCookie,
-  type CalendarPilotSessionService
+  type CalendarPilotSessionService,
+  type StaffAuthenticationContext
 } from './calendar-pilot-session.js';
 import type { AuthenticatableRequest } from '../appointments/appointment.controller.js';
 import {
@@ -88,7 +89,7 @@ export class CalendarPilotSessionController {
     @Headers('x-csrf-token') csrf: string | undefined,
     @Req() request: AuthenticatableRequest
   ) {
-    const authentication = await authenticateRequest(
+    const { actorId, actorRole } = await authenticateRequest(
       this.rateLimiter,
       request,
       async () => {
@@ -102,15 +103,16 @@ export class CalendarPilotSessionController {
           throw new AuthenticationRequiredError();
         const context = await this.sessions.authenticate(value);
         await this.sessions.assertCsrf(context.sessionId, csrf);
-        request.authentication = {
+        const authentication: StaffAuthenticationContext = {
           actorId: context.actorId,
           actorRole: context.actorRole
         };
-        return request.authentication;
+        request.authentication = authentication;
+        return authentication;
       },
       { requiresCredential: true }
     );
-    return admitResponse(StaffSessionMeResponseSchema, authentication);
+    return admitResponse(StaffSessionMeResponseSchema, { actorId, actorRole });
   }
 
   @Post()

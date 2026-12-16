@@ -36,6 +36,7 @@ export function createAppointmentIdempotency(input: {
   readonly itemId: string;
   readonly itemIds?: readonly string[];
   readonly consultantId?: string;
+  readonly noticeChannel?: string;
 }): IdempotencyContext {
   return contextFor(input.key, input.actorId, CREATE_SCOPE, [
     input.patientId,
@@ -47,7 +48,10 @@ export function createAppointmentIdempotency(input: {
     // Labelled, so it can never read as an item list; absent keeps old hashes.
     ...(input.consultantId === undefined
       ? []
-      : [`consultant:${input.consultantId}`])
+      : [`consultant:${input.consultantId}`]),
+    ...(input.noticeChannel === undefined
+      ? []
+      : [`notice:${input.noticeChannel}`])
   ]);
 }
 

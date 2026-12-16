@@ -1700,7 +1700,7 @@ test.describe('商務與驗收工作區', () => {
     ).toHaveCount(2);
     await page.getByLabel('確認項目').selectOption('data_return');
     await page
-      .getByLabel('已簽收的匯出（從最近的匯出選）')
+      .getByLabel('已簽收的匯出（只列最近 10 筆）')
       .selectOption({ index: 1 });
     await page.getByRole('button', { name: '重新登入並記錄確認' }).click();
     // 收據只顯示期間與筆數，不顯示匯出代碼，也不顯示操作者代碼。

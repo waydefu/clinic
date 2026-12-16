@@ -65,6 +65,7 @@ import {
   readableLabel,
   renderComparison,
   sourceLabels,
+  incompleteListNotice,
   syncMetrics,
   timeParts,
   whenSpans
@@ -1545,7 +1546,15 @@ async function renderApplication() {
           expiresAt: sync.expiresAt
         })
       );
-    if (candidates.length === 0) empty(candidateList, '目前沒有待審變更。');
+    const incomplete = incompleteListNotice(sync, candidates);
+    if (incomplete !== '') {
+      const notice = document.createElement('p');
+      notice.className = 'cp-alert';
+      notice.dataset.incompleteList = '';
+      notice.textContent = incomplete;
+      candidateList.before(notice);
+    } else if (candidates.length === 0)
+      empty(candidateList, '目前沒有待審變更。');
     const candidateFilter = shell.querySelector('[data-candidate-filter]');
     // 篩選筆數寫在狀態列（role=status）：看得到，報讀器也會唸。
     const countFiltered = (visible) =>

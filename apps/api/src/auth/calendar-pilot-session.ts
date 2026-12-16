@@ -102,12 +102,17 @@ export interface CalendarPilotSessionRecord {
   readonly usageClass?: UsageEventClass;
 }
 
+/** An authenticated staff member; the role is one of the staff roles. */
+export interface StaffAuthenticationContext extends AuthenticationContext {
+  readonly actorRole: CalendarPilotStaffRole;
+}
+
 export interface CreatedCalendarPilotSession {
   readonly cookieName: typeof CALENDAR_PILOT_COOKIE;
   readonly cookieValue: string;
   readonly cookieMaxAgeSeconds: number;
   readonly csrfToken: string;
-  readonly authentication: AuthenticationContext;
+  readonly authentication: StaffAuthenticationContext;
 }
 
 function digest(value: string): string {
@@ -554,7 +559,7 @@ export class CalendarPilotSessionService {
   public async authenticate(
     cookieValue: string,
     now = new Date().toISOString()
-  ): Promise<AuthenticationContext & { readonly sessionId: string }> {
+  ): Promise<StaffAuthenticationContext & { readonly sessionId: string }> {
     if (cookieValue.trim() === '') throw new AuthenticationRequiredError();
     const decoded = await this.auth
       .verifySessionCookie(cookieValue, true)

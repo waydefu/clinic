@@ -3,6 +3,7 @@ import { z } from 'zod';
 import {
   IdempotencyKeySchema,
   OpaqueIdentifierSchema,
+  PolicyVersionSchema,
   UtcIsoTimestampSchema
 } from './common.js';
 import { ConsultantSchema } from './consultants.js';
@@ -53,7 +54,38 @@ export const PatientIntakeSchema = z
     phone: PhoneSchema,
     birthDate: MonthDaySchema,
     nationality: NationalitySchema,
-    privacyConsent: z.literal(true)
+    /** Legacy: accepted and ignored. The server records the privacy notice. */
+    privacyConsent: z.literal(true).optional()
+  })
+  .strict();
+
+/**
+ * How staff presented the privacy notice (LEGAL-BASIS-2026-12-08). Patients and
+ * anonymous callers are always `online`, decided by the server.
+ */
+export const PrivacyNoticeChannelSchema = z.enum([
+  'front_desk',
+  'phone',
+  'direct_message'
+]);
+
+/**
+ * Stored on the appointment only; never in a response. `staff_unspecified` is a
+ * server-written value for a staff create that named no channel.
+ */
+export const PrivacyNoticeRecordSchema = z
+  .object({
+    version: PolicyVersionSchema,
+    channel: z.enum([
+      'online',
+      ...PrivacyNoticeChannelSchema.options,
+      'staff_unspecified'
+    ]),
+    presentedAt: UtcIsoTimestampSchema,
+    recordedBy: z
+      .object({ actorId: OpaqueIdentifierSchema, role: OpaqueIdentifierSchema })
+      .strict()
+      .optional()
   })
   .strict();
 
@@ -79,7 +111,9 @@ export const CreateAppointmentRequestSchema = z
      * Staff create only: the consultant to assign with the booking. The server
      * refuses it from a patient (DEMO-FOLLOWUP-2026-12-15).
      */
-    consultantId: OpaqueIdentifierSchema.optional()
+    consultantId: OpaqueIdentifierSchema.optional(),
+    /** Staff create only: how the privacy notice was presented. */
+    noticeChannel: PrivacyNoticeChannelSchema.optional()
   })
   .strict()
   .refine(
@@ -191,9 +225,12 @@ export const GetAppointmentResponseSchema = z
     noteText: z.string().max(120).optional(),
     /**
      * Staff clinic list only: the assigned consultant under the current roster
-     * name, also after that consultant was made inactive.
+     * name, also after that consultant was made inactive. `displayName` is
+     * absent when the roster entry cannot be read: assigned, name unknown.
      */
-    consultant: ConsultantSchema.omit({ active: true }).optional(),
+    consultant: ConsultantSchema.omit({ active: true })
+      .partial({ displayName: true })
+      .optional(),
     /** Staff clinic list only: the visit was completed without the NHI card. */
     nhiCardMissing: z.literal(true).optional(),
     /**
@@ -414,6 +451,7 @@ export const CorrectNoShowResponseSchema = z
   })
   .strict();
 
+export type PrivacyNoticeRecord = z.infer<typeof PrivacyNoticeRecordSchema>;
 export type CreateAppointmentRequest = z.infer<
   typeof CreateAppointmentRequestSchema
 >;

@@ -557,7 +557,7 @@ async function mockReview(page: Page, review: Review) {
   await page.addInitScript((role) => {
     if (sessionStorage.getItem('calPilotCsrf') === null)
       sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
-    sessionStorage.setItem('calPilotRole', role as string);
+    sessionStorage.setItem('calPilotRole', role);
   }, reviewRole);
   await page.route(
     (url) => url.hostname !== '127.0.0.1',
@@ -596,7 +596,9 @@ async function mockReview(page: Page, review: Review) {
           activeSource: null,
           lastSuccessfulSyncAt: null,
           nextScheduledSyncAt: null,
-          pendingCandidateCount: review.candidates.length,
+          pendingCandidateCount: review.candidates.filter(
+            ({ status }) => status === 'pending'
+          ).length,
           conflictCount: 0,
           expiresAt: '2030-09-30T00:00:00.000Z'
         }

@@ -435,6 +435,48 @@ describe('calendar-pilot structured logging and crash safety', () => {
     }
   });
 
+  it('raises a completed sync that skipped unreadable records to a warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const server = createCalendarPilotServer({
+      inspect: () => Promise.resolve(CLEAN_INSPECTION),
+      run: () =>
+        Promise.resolve({
+          acquired: true,
+          processedJobs: 0,
+          failedJobs: 0,
+          sync: {
+            mode: 'incremental',
+            pages: 1,
+            seen: 2,
+            candidates: 0,
+            skipped: 2,
+            parseFailures: 0,
+            malformed: 1,
+            rebuiltAfterExpiredToken: false,
+            completedAt: '2026-11-18T15:43:50.000Z'
+          }
+        }),
+      reconcile: () => Promise.resolve()
+    });
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    const port = (server.address() as AddressInfo).port;
+    try {
+      const sync = await http(port, '/tasks/calendar-sync', 'POST');
+      expect(sync.status).toBe(200);
+      expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toMatchObject({
+        severity: 'WARNING',
+        event: 'calendar_sync_completed',
+        errorCode: 'calendar_record_unreadable',
+        malformed: 1
+      });
+    } finally {
+      warn.mockRestore();
+      server.close();
+      await once(server, 'close');
+    }
+  });
+
   it('logs sanitized fatal errors on uncaughtException and unhandledRejection before exit', () => {
     const errorSpy = vi
       .spyOn(console, 'error')

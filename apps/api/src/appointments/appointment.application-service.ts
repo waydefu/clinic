@@ -1,5 +1,5 @@
 import {
-  INTERNAL_TEST_PRIVACY_POLICY_VERSION,
+  CURRENT_PRIVACY_NOTICE_VERSION,
   type AssignConsultantRequest,
   type AssignConsultantResponse,
   type CancelAppointmentRequest,
@@ -15,6 +15,7 @@ import {
   type RecordFollowUpRequest,
   type RecordFollowUpResponse,
   type RescheduleAppointmentRequest,
+  type PrivacyNoticeRecord,
   type RescheduleAppointmentResponse,
   type ReturnLookupRequest,
   type ReturnLookupResponse,
@@ -205,7 +206,10 @@ export function toBookingRequest(
       ...(itemIds === undefined ? {} : { itemIds }),
       ...(command.consultantId === undefined
         ? {}
-        : { consultantId: command.consultantId })
+        : { consultantId: command.consultantId }),
+      ...(command.noticeChannel === undefined
+        ? {}
+        : { noticeChannel: command.noticeChannel })
     })
   };
 }
@@ -410,6 +414,13 @@ export class AppointmentApplicationService {
     // the field at all.
     if (command.consultantId !== undefined)
       await this.authorization.assertCanAssignConsultant(authentication);
+    // Staff = signed in without a verified patient of their own; a patient or
+    // anonymous caller may not name a channel (like `onBehalfPatientId`).
+    const isStaff =
+      authentication.verifiedPatientId === undefined &&
+      authentication.actorId !== 'anonymous';
+    if (command.noticeChannel !== undefined && !isStaff)
+      throw new AuthorizationDeniedError();
     const resolved = await this.resolveCreateAuthentication(
       command,
       authentication
@@ -429,36 +440,52 @@ export class AppointmentApplicationService {
     }
     await this.authorization.assertCanCreate(resolvedAuth, command);
 
+    const requestedAt = this.nowUtc();
+    const privacyNotice: PrivacyNoticeRecord = {
+      version: CURRENT_PRIVACY_NOTICE_VERSION,
+      channel: isStaff
+        ? (command.noticeChannel ?? 'staff_unspecified')
+        : 'online',
+      presentedAt: requestedAt,
+      ...(isStaff
+        ? {
+            recordedBy: {
+              actorId: authentication.actorId,
+              role: authentication.actorRole
+            }
+          }
+        : {})
+    };
+
     const request = toBookingRequest(command, {
       appointmentId: this.ids.next(),
       patientId,
-      requestedAt: this.nowUtc(),
+      requestedAt,
       audit: {
         actorId: resolvedAuth.actorId,
         actorRole: resolvedAuth.actorRole,
         correlationId: this.correlations.next(),
         source: 'api',
         reasonCode: null,
-        // IP-001 internal-test identifier. accepted_at is audit.occurredAt.
-        // Create must not take a client privacyAcceptance payload.
-        policyVersion: INTERNAL_TEST_PRIVACY_POLICY_VERSION
+        // Server-decided; equals the stored notice record's version.
+        policyVersion: privacyNotice.version
       }
     });
     // The caller's own staff session class, not `resolvedAuth`: a staff
     // intake rebuilds the context without it (MAINTAINER-USAGE-2026-12-15).
     const usageClass = authentication.usageClass;
     const options: ReserveOptions = {
+      privacyNotice,
       ...(usageClass === undefined ? {} : { usageClass }),
       ...(command.consultantId === undefined
         ? {}
         : { consultantId: command.consultantId })
     };
-    const result =
-      Object.keys(options).length > 0
-        ? await this.repository.reserve(request, resolved.intake, options)
-        : resolved.intake === undefined
-          ? await this.repository.reserve(request)
-          : await this.repository.reserve(request, resolved.intake);
+    const result = await this.repository.reserve(
+      request,
+      resolved.intake,
+      options
+    );
     return confirmedAppointmentResponse(
       result.appointmentId,
       requireReservationStart(result)
@@ -642,9 +669,14 @@ export class AppointmentApplicationService {
             ...item,
             ...(Object.keys(contact).length === 0 ? {} : { patient: contact }),
             ...(flagged === true ? { patientFlagged: true as const } : {}),
-            ...(consultantId === undefined || consultantName === undefined
+            ...(scope !== 'clinic' || consultantId === undefined
               ? {}
-              : { consultant: { consultantId, displayName: consultantName } }),
+              : {
+                  consultant:
+                    consultantName === undefined
+                      ? { consultantId }
+                      : { consultantId, displayName: consultantName }
+                }),
             ...(item.followUp === undefined
               ? {}
               : {
