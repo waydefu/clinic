@@ -661,11 +661,6 @@ export class OutboxProcessor {
         }
         // A stale retention job touches nothing: no status read, no Calendar.
         if (gate !== 'skip') action = actionForStatus(projectionStatus);
-        // A stored appointment that cannot be read is never written to the
-        // Calendar; the DomainError settles this job as a dead letter and the
-        // batch goes on. A removal needs only the stable event id, so it runs.
-        if (action === 'upsert' && appointment.exists)
-          parseAppointmentSnapshot(appointment.id, recorded);
         assertOutboxTraceContext(job);
         const projectionStartedAt = at();
         const projectionTimeoutMs =
@@ -693,6 +688,11 @@ export class OutboxProcessor {
             startsAt
           })
         ) {
+          // An unreadable stored appointment settles this job as a dead letter
+          // instead of writing an event, and the batch goes on. A removal needs
+          // only the stable event id, and an undated reminder writes nothing.
+          if (action === 'upsert' && appointment.exists)
+            parseAppointmentSnapshot(appointment.id, recorded);
           const bookingKind = isFollowUpProjection
             ? 'follow_up'
             : ((appointment.data()?.['bookingKind'] as string) ?? '');
