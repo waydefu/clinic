@@ -108,6 +108,13 @@ SoT。不要重試未帶同一 `idempotencyKey` 的建立。
 
 **Recovery.** 交易衝突請病患重選時段。伺服器錯誤修根因後用同一冪等鍵。
 
+`errorCode=PHONE_GUARD_UNVERIFIABLE`（同一支手機限一筆的占用狀態讀不懂，員工只會看到
+「請重新整理」，重新整理不會好）：
+
+- 那支手機的占用紀錄壞了：維護者在維護窗口內刪掉 `phone_booking_guards` 裡那一筆。每次建立預約都會從
+  現有預約重新計算，刪掉不會讓人多約。
+- 患者紀錄沒有電話：用初診資料替這位患者建立一次預約，電話會補上。
+
 **Rollback.** 回上一版 API；不要手動改 Firestore 預約列。
 
 **Verification.** 合成 accountless create → server read-back → reload 仍在。
@@ -409,6 +416,10 @@ Pub/Sub」。
 
 **Recovery.** Hosting 回上一版；Cloud Run `--revision`；gate 關回 fail-closed
 503。
+
+退到 2026-12-17 以前的 API 版本（不認得 `phone_booking_guards`）時，舊版刪除預約不會
+釋放手機占用，升回新版後那支手機會約不了。退版期間不要刪除預約；已經刪了，就在升回新版
+前清空 `phone_booking_guards`（內容可從現有預約重算）。
 
 **Rollback.** 本節即主程序。
 
