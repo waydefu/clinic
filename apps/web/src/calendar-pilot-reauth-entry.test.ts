@@ -9,6 +9,13 @@ const google = vi.hoisted(() => ({
   popups: [] as unknown[],
   beforeFinish: undefined as (() => void) | undefined
 }));
+const calls = vi.hoisted(() => ({
+  ended: [] as string[],
+  signOut: 0,
+  deleted: 0,
+  deleteFails: false,
+  reloads: 0
+}));
 
 vi.mock('firebase/app', () => ({
   getApps: () => [{ name: 'calendar-pilot' }]
@@ -16,6 +23,10 @@ vi.mock('firebase/app', () => ({
 vi.mock('firebase/auth', async (importOriginal) =>
   Object.assign({}, await importOriginal(), {
     getAuth: () => ({ currentUser: google.user }),
+    signOut: () => {
+      calls.signOut += 1;
+      return Promise.resolve();
+    },
     reauthenticateWithPopup: (
       _user: unknown,
       provider: { getCustomParameters: () => unknown }
@@ -52,6 +63,10 @@ vi.mock('./reauth-totp-dialog.js', () => ({
   }) => verify('123456')
 }));
 
+vi.mock('../public/modules/session-ended.js', () => ({
+  showSessionEnded: (reason: string) => calls.ended.push(reason)
+}));
+
 const CANCEL = 'beauessence:reauth-cancel';
 let sequence = 0;
 
@@ -85,7 +100,13 @@ describe('workbench reauthentication keeps the server-verified account', () => {
     };
     const classList = { add: vi.fn(), remove: vi.fn() };
     const root = { addEventListener: vi.fn(), remove: vi.fn(), innerHTML: '' };
-    vi.stubGlobal('location', { pathname: '/staff', search: '' });
+    vi.stubGlobal('location', {
+      pathname: '/staff',
+      search: '',
+      reload: () => {
+        calls.reloads += 1;
+      }
+    });
     vi.stubGlobal('window', new EventTarget());
     vi.stubGlobal('sessionStorage', {
       getItem: (key: string) => values[key] ?? null,
@@ -101,45 +122,70 @@ describe('workbench reauthentication keeps the server-verified account', () => {
       createElement: () => root,
       body: { append: vi.fn() }
     });
-    vi.stubGlobal('fetch', () =>
-      Promise.resolve({
-        ok: true,
-        status: 200,
+    vi.stubGlobal('fetch', (_url: string, options?: { method?: string }) => {
+      const deleting = options?.method === 'DELETE';
+      if (deleting) calls.deleted += 1;
+      const ok = !(deleting && calls.deleteFails);
+      return Promise.resolve({
+        ok,
+        status: ok ? 200 : 503,
         json: () => Promise.resolve({ actorId: 'uid_a', actorRole: 'manager' })
-      })
-    );
+      });
+    });
     await import('./calendar-pilot-entry.js');
     await vi.waitFor(() => expect(root.remove).toHaveBeenCalledOnce());
   });
 
-  beforeEach(() => {
+  // Each case starts signed in again: the wrong-account cases end the session.
+  beforeEach(async () => {
+    const { approveCalendarPilotAuthority } =
+      await import('../public/modules/calendar-pilot-authority.js');
     window.dispatchEvent(new Event('beauessence:reauth-discard'));
+    sessionStorage.removeItem('calPilotOut');
+    sessionStorage.setItem('calPilotCsrf', 'synthetic_csrf');
+    sessionStorage.setItem('calPilotRole', 'manager');
+    approveCalendarPilotAuthority({
+      actorId: 'uid_a',
+      actorRole: 'manager',
+      csrfToken: 'synthetic_csrf'
+    });
     google.user.uid = 'uid_a';
     google.popups.length = 0;
-  });
-
-  it('accepts the right account straight after a wrong pick', async () => {
-    expect((await press('uid_b')).error).toContain('不同');
-    expect(await press('uid_a')).toMatchObject({ idToken: 'token_uid_a' });
-    // Reused: no third Google window.
-    expect(await press('uid_b')).toMatchObject({ idToken: 'token_uid_a' });
-    expect(google.popups).toHaveLength(2);
-  });
-
-  it('keeps rejecting a repeated wrong pick and never stores it', async () => {
-    expect((await press('uid_b')).error).toContain('不同');
-    expect((await press('uid_b')).error).toContain('不同');
-    expect(await press('uid_a')).toMatchObject({ idToken: 'token_uid_a' });
-    expect(google.popups).toHaveLength(3);
-  });
-
-  it('still compares with the verified account after a cancel behind the code', async () => {
-    expect(await press('uid_b', { cancelAfterCode: true })).toEqual({
-      error: 'cancelled'
+    Object.assign(calls, {
+      ended: [],
+      signOut: 0,
+      deleted: 0,
+      deleteFails: false,
+      reloads: 0
     });
-    expect(google.user.uid).toBe('uid_b');
-    expect((await press('uid_b')).error).toContain('不同');
+  });
+
+  it.each([false, true])(
+    'signs out when another account was picked (cancelled afterwards: %s)',
+    async (cancelAfterCode) => {
+      expect(await press('uid_b', { cancelAfterCode })).toHaveProperty('error');
+      await vi.waitFor(() => expect(calls.signOut).toBe(1));
+      expect(calls.deleted).toBe(1);
+      expect(calls.ended).toEqual([expect.stringContaining('登出')]);
+      expect(calls.reloads).toBe(0);
+      expect(sessionStorage.getItem('calPilotCsrf')).toBeNull();
+      // No verified actor is left, so nothing can open Google again.
+      google.popups.length = 0;
+      expect(await press('uid_a')).toHaveProperty('error');
+      expect(google.popups).toHaveLength(0);
+    }
+  );
+
+  it('reloads into the retry screen when the sign-out does not finish', async () => {
+    calls.deleteFails = true;
+    await press('uid_b');
+    await vi.waitFor(() => expect(calls.reloads).toBe(1));
+    expect(sessionStorage.getItem('calPilotOut')).toBe('1');
+  });
+
+  it('keeps the session when the same account is picked', async () => {
     expect(await press('uid_a')).toMatchObject({ idToken: 'token_uid_a' });
+    expect(calls).toMatchObject({ ended: [], signOut: 0, deleted: 0 });
   });
 
   it('always shows the Google account chooser', async () => {

@@ -134,7 +134,7 @@ beforeEach(async () => {
   await db
     .collection('patients')
     .doc('patient_bd_001')
-    .set({ patientId: 'patient_bd_001' });
+    .set({ patientId: 'patient_bd_001', phoneDigits: '0900000001' });
   await db.collection(COLLECTIONS.slots).doc(SLOT_ID).set({
     kind: 'initial',
     startsAt: '2030-01-02T04:00:00.000Z'

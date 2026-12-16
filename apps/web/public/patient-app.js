@@ -11,7 +11,10 @@ import {
 import { renderTagOptions } from './modules/tag-picker.js';
 import { openPolicyDialog } from './modules/policy-dialog.js';
 import { fieldErrors } from './modules/patient-registry.js';
-import { PATIENT_LOOKUP_ERROR } from './modules/patient-booking-management.js';
+import {
+  PATIENT_LOOKUP_ERROR,
+  submitFailureText
+} from './modules/patient-booking-management.js';
 import { isUpcomingSlot } from './modules/schedule-engine.js';
 import {
   DEFAULT_ANNOUNCEMENT_BODY,
@@ -315,10 +318,9 @@ async function runUiAction({
       if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
     }
     // 不是時段被搶的送出衝突：病患不一定能自己排除，給來電的路。
-    const text =
-      onSubmit && !slotLost && outcome.error.code === 'CONFLICT'
-        ? `${failure.replace(/。$/, '')}，或來電 ${CLINIC.phoneDisplay}。`
-        : failure;
+    const text = onSubmit
+      ? submitFailureText(outcome.error, slotLost, failure, CLINIC.phoneDisplay)
+      : failure;
     // 送出時時段被搶：回到步驟二（時段表已刷新），訊息放在那裡。
     if (slotLost) showStep(2);
     const anchor = slotLost ? 'patient-read-status' : anchorId;

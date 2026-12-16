@@ -27,10 +27,11 @@ import {
   renderAudit,
   renderFollowUps,
   renderNextUp,
-  renderSlots,
+  bookableSlots,
   summaryCounts
 } from '../public/modules/admin-view.js';
 import { renderIntakeSheet } from '../public/modules/intake-sheet.js';
+import { followUpAllowed } from '../public/modules/slot-pickers.js';
 import {
   bookingHorizonEndExclusive,
   calendarEventIdForAppointment,
@@ -54,7 +55,8 @@ import {
   cancelPatientAppointment,
   lookupPatientAppointments,
   patientCancellationEligibility,
-  reschedulePatientAppointment
+  reschedulePatientAppointment,
+  submitFailureText
 } from '../public/modules/patient-booking-management.js';
 
 function finishVisit(state, appointmentId, actorId, action = 'complete') {
@@ -1598,9 +1600,9 @@ describe('C-02 員工時段不自行擋 2 小時', () => {
     state.slots = [
       { id: 'slot_soon', kind: 'initial', startsAt, endsAt: startsAt }
     ];
-    expect(renderSlots(state, 'initial', undefined)).toContain(
-      'data-select-slot="slot_soon"'
-    );
+    expect(bookableSlots(state, 'initial').map((slot) => slot.id)).toEqual([
+      'slot_soon'
+    ]);
   });
 });
 
@@ -2377,6 +2379,36 @@ describe('工作臺語意 T2-WB-02', () => {
     expect(html).not.toContain('<span class="code">appointment_wb02_decision');
   });
 
+  it('直接約回診時段只在角色同時能登錄回診與建立預約、且還沒約過時提供', () => {
+    const build = (
+      permissions: string[],
+      scheduled = false,
+      itemIds = ['a']
+    ) => {
+      const state: any = initialState();
+      state.session = { account: state.workspace.accounts[0], permissions };
+      state.appointments.push({
+        id: 'appointment_slot',
+        patientId: 'patient_slot',
+        itemIds,
+        status: 'completed'
+      });
+      if (scheduled)
+        state.followUps.push({
+          appointmentId: 'appointment_slot',
+          status: 'required',
+          scheduledAppointmentId: 'appointment_next'
+        });
+      return followUpAllowed(state, 'appointment_slot');
+    };
+    const both = [PERMISSIONS.MANAGE_FOLLOW_UP, PERMISSIONS.CREATE_BOOKING];
+    expect(build(both)).toBe(true);
+    expect(build([PERMISSIONS.MANAGE_FOLLOW_UP])).toBe(false);
+    expect(build([PERMISSIONS.CREATE_BOOKING])).toBe(false);
+    expect(build(both, true)).toBe(false);
+    expect(build(both, false, [])).toBe(false);
+  });
+
   it('summaryCounts 只算台北今天，與清單當日口徑一致', () => {
     const state: any = initialState();
     state.slots = [
@@ -2410,5 +2442,25 @@ describe('工作臺語意 T2-WB-02', () => {
     });
     expect(isTodayWork(state, state.appointments[0], '2030-01-01')).toBe(true);
     expect(isTodayWork(state, state.appointments[1], '2030-01-01')).toBe(false);
+  });
+});
+
+describe('a refused booking on the patient page', () => {
+  const PHONE = '02-0000-0000';
+
+  it('O9 points every unexplained conflict to the counter, never the cause', () => {
+    for (const reason of [undefined, 'PHONE_ACTIVE_BOOKING_LIMIT'])
+      expect(
+        submitFailureText({ code: 'CONFLICT', reason }, false, '原訊息', PHONE)
+      ).toBe(`這次無法在網路上完成預約，請來電由櫃台協助。診所電話：${PHONE}`);
+  });
+
+  it('keeps the message for a lost slot and for any other failure', () => {
+    expect(
+      submitFailureText({ code: 'CONFLICT' }, true, '請另選時段。', PHONE)
+    ).toBe('請另選時段。');
+    expect(
+      submitFailureText({ code: 'RATE_LIMITED' }, false, '請稍後。', PHONE)
+    ).toBe('請稍後。');
   });
 });

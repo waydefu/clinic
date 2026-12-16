@@ -14,13 +14,11 @@ import {
 } from '../public/modules/admin-view.js';
 import {
   BOOKING_NOTE_TAGS,
-  DEFAULT_BLOCKED_TIMES,
   WORKBENCH_PROCEDURES
 } from '../public/modules/constants.js';
 import { subscribeCalendarPilotClientAuthority } from '../public/modules/calendar-pilot-authority.js';
 import { editDraft } from '../public/modules/schedule-draft.js';
 import { initialState } from '../public/modules/state-schema.js';
-import { CALENDAR_PILOT_SCHEDULE } from '../public/vendor/domain/calendar-sync.js';
 import {
   applyDeleteContractWrite,
   applyFollowUpContractWrite,
@@ -28,7 +26,6 @@ import {
   commitInternalTestBookingWrite,
   consumeNoteSaveFailure,
   createInternalTestBookingTransport,
-  isStageFM11Enabled,
   mergeServerFollowUps,
   mapInternalTestBookingRequest,
   refreshPublishedOccupancy
@@ -296,19 +293,11 @@ describe('return-patient context isolation', () => {
   });
 });
 
-const M11_LOCATION = {
+const C1_LOCATION = {
   protocol: 'https:',
   hostname: 'beauessence-clinic-stg-c1a01.web.app',
   pathname: '/staff',
-  search: '?internalTestBooking=1&stageFM11=1'
-};
-
-const EXPECTED_M11_SCHEDULE = {
-  ...CALENDAR_PILOT_SCHEDULE,
-  blockedTimes: {
-    initial: [...DEFAULT_BLOCKED_TIMES.initial],
-    follow_up: [...DEFAULT_BLOCKED_TIMES.follow_up]
-  }
+  search: '?internalTestBooking=1'
 };
 
 describe('isInternalTestBookingEnabled', () => {
@@ -317,13 +306,13 @@ describe('isInternalTestBookingEnabled', () => {
       'beauessence-clinic-stg-c1a01--internal-preproduction-3u85hkcz.web.app',
       'beauessence-clinic-stg-c1a01.firebaseapp.com',
       'beauessence-clinic-stg-c1a01--unapproved-channel.web.app',
-      `${M11_LOCATION.hostname}.unapproved.example`,
+      `${C1_LOCATION.hostname}.unapproved.example`,
       'beauessence.com.tw',
       'unapproved.web.app'
     ]) {
       expect(
         isInternalTestBookingEnabled({
-          ...M11_LOCATION,
+          ...C1_LOCATION,
           hostname,
           search: '?internalTestBooking=1'
         })
@@ -358,7 +347,7 @@ describe('isInternalTestBookingEnabled', () => {
         protocol: 'https:',
         pathname: '/staff',
         port: '',
-        hostname: M11_LOCATION.hostname,
+        hostname: C1_LOCATION.hostname,
         search: '?internalTestBooking=1'
       })
     ).toBe(true);
@@ -371,31 +360,6 @@ describe('isInternalTestBookingEnabled', () => {
         search: ''
       })
     ).toBe(true);
-  });
-});
-
-describe('isStageFM11Enabled', () => {
-  it('requires the exact HTTPS staff host, path, and both flags', () => {
-    expect(isStageFM11Enabled(M11_LOCATION)).toBe(true);
-    for (const location of [
-      { ...M11_LOCATION, protocol: 'http:' },
-      { ...M11_LOCATION, pathname: '/booking' },
-      { ...M11_LOCATION, hostname: 'localhost' },
-      {
-        ...M11_LOCATION,
-        hostname:
-          'beauessence-clinic-stg-c1a01--internal-preproduction-3u85hkcz.web.app'
-      },
-      {
-        ...M11_LOCATION,
-        hostname: 'beauessence-clinic-stg-c1a01.example.com'
-      },
-      { ...M11_LOCATION, search: '?internalTestBooking=1' },
-      { ...M11_LOCATION, search: '?stageFM11=1' },
-      { ...M11_LOCATION, search: '' }
-    ]) {
-      expect(isStageFM11Enabled(location)).toBe(false);
-    }
   });
 });
 
@@ -671,49 +635,18 @@ describe('mapInternalTestBookingRequest', () => {
       }
     });
 
-    const firstM11Request = mapInternalTestBookingRequest(
-      '/schedule/publish',
-      'POST',
-      {
-        idempotencyKey: 'caller-controlled-key-must-be-ignored',
-        expectedVersion: 0,
-        publishedVersion: 99,
-        schedule: { timeZone: 'caller-controlled-schedule-must-be-ignored' }
-      },
-      M11_LOCATION
-    );
-    const secondM11Request = mapInternalTestBookingRequest(
-      '/schedule/publish',
-      'POST',
-      {
-        idempotencyKey: 'a-different-caller-key',
-        expectedVersion: 1,
-        publishedVersion: 100,
-        schedule: { timeZone: 'another-caller-schedule' }
-      },
-      M11_LOCATION
-    );
-    expect(firstM11Request).toEqual({
-      url: '/v1/schedule/publish',
-      method: 'POST',
-      body: {
-        idempotencyKey: 'stagef_c1_schedule_publish_v0',
-        expectedVersion: 0,
-        schedule: EXPECTED_M11_SCHEDULE
-      }
+    // A leftover test switch in the address once replaced the caller's schedule.
+    vi.stubGlobal('location', {
+      ...C1_LOCATION,
+      search: '?internalTestBooking=1&stageFM11=1'
     });
-    expect(secondM11Request).toEqual(firstM11Request);
-
-    const normalRequest = mapInternalTestBookingRequest(
-      '/schedule/publish',
-      'POST',
-      { expectedVersion: 1, schedule: EXPECTED_M11_SCHEDULE },
-      { ...M11_LOCATION, search: '?internalTestBooking=1' }
-    );
-    expect(normalRequest?.body.expectedVersion).toBe(1);
-    expect(normalRequest?.body.idempotencyKey).not.toBe(
-      'stagef_c1_schedule_publish_v0'
-    );
+    const typed = {
+      expectedVersion: 7,
+      schedule: { timeZone: 'Asia/Taipei', weeklyAvailability: [] }
+    };
+    expect(
+      mapInternalTestBookingRequest('/schedule/publish', 'POST', typed)?.body
+    ).toMatchObject(typed);
 
     const followUp = mapInternalTestBookingRequest(
       '/follow-ups/appointment_001',

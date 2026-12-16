@@ -42,6 +42,7 @@ import {
 
 import { ConflictError } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking.repository.js';
+import { planPhoneReleaseWithin } from './phone-booking-guards.js';
 import {
   opaqueLookupIdentity,
   PATIENT_COLLECTIONS,
@@ -1011,6 +1012,9 @@ export class FirestoreBusinessRetentionRepository {
         archivedAt: FieldValue.delete(),
         archivedByRef: FieldValue.delete(),
         restorableUntil: FieldValue.delete(),
+        // The moved bookings must stay findable by phone (OR-22), so an older
+        // record without a contact takes the one both share in the index.
+        ...(archivedKey === undefined ? key : {}),
         ...(flaggedAt === undefined ? {} : { patientFlaggedAt: flaggedAt }),
         updatedAt: command.now
       });
@@ -1126,6 +1130,13 @@ export class FirestoreBusinessRetentionRepository {
       const returnSessions = await transaction.get(returnSessionsQuery);
       const followUps = await transaction.get(followUpsQuery);
       const lookupIndexes = await transaction.get(lookupQuery);
+      // A past appointment nobody settled can still be on its phone's guard.
+      const releasePhone = await planPhoneReleaseWithin(
+        transaction,
+        this.db,
+        appointments.docs.map((appointment) => appointment.id),
+        command.now
+      );
 
       // The calendar jobs below are the projection reconciliation: every
       // appointment event and dated reminder is deleted by the worker.
@@ -1166,7 +1177,8 @@ export class FirestoreBusinessRetentionRepository {
         followUps.size +
         lookupIndexes.size +
         calendarJobs.length +
-        1;
+        // The phone's booking guard and the log entry.
+        2;
       assertWriteLimit(writeCount);
 
       const response: PatientPermanentlyDeletedResponse = {
@@ -1175,6 +1187,7 @@ export class FirestoreBusinessRetentionRepository {
         layers
       };
 
+      releasePhone();
       transaction.delete(patientRef);
       for (const appointment of appointments.docs) {
         transaction.delete(appointment.ref);

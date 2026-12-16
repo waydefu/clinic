@@ -130,6 +130,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [ADR-0011 — business-delivery termination and data return (CP-07)](adr/0011-business-delivery-termination.md)
 - [ADR-0012 — application alert delivery pairing and quarantine acknowledgement](adr/0012-application-alert-delivery-pairing.md) — proposed/source-only，不是維運或 IAM 核准
 - [Domain boundaries](architecture/domain-boundaries.md) — package ownership and forbidden dependencies
+- [Module map](architecture/module-map.md) — what each module owns, and the steps for adding a feature
 - [角色權限矩陣 (RBAC matrix)](architecture/rbac-matrix.md) — plan-only convergence of the three incompatible role tables now in the repository, the target permission matrix, resource scopes, the six places every rule must be enforced, and the four questions the owner must answer first
 - [Google Calendar 雙向同步規劃](architecture/calendar-bidirectional-sync-plan.md) — production remains plan-only and blocked by production D-009/D-016; a 2026-09-11 banner records the owner product SLO (watch then `syncToken`, 1–5 minute compensation) without making `events.watch` executable; a 2026-08-30 banner still points to the separately approved synthetic-only five-minute poll
 - [API v1 contract baseline](architecture/api-v1-contract.md) — navigation layer for the schemas in `packages/contracts`

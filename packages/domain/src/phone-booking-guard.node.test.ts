@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import { patientPhoneDigits } from './patient-identity.js';
 import {
+  occupiesPhone,
   opaquePhoneBookingGuardKey,
   planPhoneBookingGuard,
   releasePhoneBookingGuard
@@ -176,6 +177,18 @@ describe('OR-22 phone booking guard', () => {
     expect(
       plan({ pendingAppointmentIds: ['new'] }, [appt('new', 'confirmed')])
     ).toEqual({ kind: 'allow', next: { pendingAppointmentIds: ['new'] } });
+  });
+
+  it('O8 a status takes the phone only while the start is ahead', () => {
+    const at = (status: string, startsAt: string) =>
+      occupiesPhone({ status, startsAt } as never, NOW);
+    for (const status of ['confirmed', 'cancellation_requested']) {
+      expect(at(status, FUTURE)).toBe(true);
+      for (const startsAt of [NOW, PAST, ''])
+        expect(at(status, startsAt)).toBe(false);
+    }
+    for (const status of ['arrived', 'completed', 'cancelled', 'no_show'])
+      expect(at(status, FUTURE)).toBe(false);
   });
 
   it('releasePhoneBookingGuard returns remaining ids or undefined', () => {

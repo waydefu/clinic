@@ -50,7 +50,7 @@ const appModule = readFileSync(
 describe('InternalTestBookingModule clock wiring', () => {
   it('uses one INTERNAL_TEST_BOOKING_CLOCK for the gate, bookings, and grid', () => {
     expect(source).toMatch(
-      /inject:\s*\[\s*APPOINTMENT_AUTHORIZATION,\s*INTERNAL_TEST_BOOKING_CLOCK,\s*'PatientDirectory',\s*CONSULTANT_REPOSITORY\s*\]/s
+      /inject:\s*\[\s*APPOINTMENT_AUTHORIZATION,\s*INTERNAL_TEST_BOOKING_CLOCK,\s*'PatientDirectory',\s*CONSULTANT_REPOSITORY,\s*STRUCTURED_LOGGER\s*\]/s
     );
     expect(source).toMatch(
       /inject:\s*\[\s*SCHEDULE_AUTHORIZATION,\s*INTERNAL_TEST_BOOKING_CLOCK\s*\]/s

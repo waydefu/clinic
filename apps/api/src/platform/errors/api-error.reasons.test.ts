@@ -353,8 +353,9 @@ describe('schedule publication blocked by existing appointments', () => {
   });
 });
 
-describe('retention and synthetic-calendar refusal reasons', () => {
+describe('refusal reasons raised as a plain conflict', () => {
   const ROWS: Array<[ConflictReason, string]> = [
+    ['PHONE_ACTIVE_BOOKING_LIMIT', '這支手機已有一筆尚未到診的預約。'],
     [
       'PATIENT_LEGAL_HOLD',
       '這位患者設有法律保全，不能永久刪除。需要刪除時，請先由診所負責人確認並解除法律保全。'

@@ -353,6 +353,7 @@ All future errors use `ApiErrorResponseSchema`:
 A conflict may add an optional stable `reason` code (for example
 `PATIENT_HAS_UPCOMING_APPOINTMENT`) next to `code`; the status is unchanged.
 Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
+`PHONE_ACTIVE_BOOKING_LIMIT`,
 `PATIENT_IDENTITY_AMBIGUOUS`, `FOLLOW_UP_ALREADY_SCHEDULED`,
 `FOLLOW_UP_NOT_ENTITLED`, `FOLLOW_UP_NEEDS_PATIENT_LIST`,
 `PATIENT_LEGAL_HOLD`, `PATIENT_NOT_ARCHIVED`,
@@ -360,6 +361,13 @@ Reasons that reveal a patient's state (`ACTIVE_BOOKING_LIMIT`,
 `SYNTHETIC_PATIENT_ALREADY_BOOKED`) are sent only to a
 signed-in manager, front-desk or system_admin caller; anonymous and patient callers keep the
 generic message and status. No message carries an id, name or phone.
+
+`PHONE_ACTIVE_BOOKING_LIMIT` (409, OR-22) means the phone already has one
+unattended appointment ahead. Booking creation refuses it for every caller,
+staff included. Moving a past appointment to a future slot and restoring a
+no-show that is still ahead are judged the same way. When the stored state
+cannot prove that the phone is free, every caller gets the generic 409 without
+a reason.
 
 `correlationId` is opaque and must never be a phone number, email address,
 calendar event ID, access token or patient identifier.

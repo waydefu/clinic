@@ -33,13 +33,27 @@ class FakeFirestore {
       limit,
       get: () => Promise.resolve(this.read({ query: name, limit }))
     });
-    return { doc: ref, limit: rows };
+    const where = (field: string, _op: '==', value: unknown) => ({
+      query: name,
+      where: [field, value] as const
+    });
+    return { doc: ref, limit: rows, where };
   }
 
-  public read(target: { path?: string; query?: string; limit?: number }) {
+  public read(target: {
+    path?: string;
+    query?: string;
+    limit?: number;
+    where?: readonly [field: string, value: unknown];
+  }) {
     if (target.query !== undefined) {
       const docs = [...this.docs.keys()]
         .filter((path) => path.startsWith(`${target.query}/`))
+        .filter(
+          (path) =>
+            target.where === undefined ||
+            this.docs.get(path)?.[target.where[0]] === target.where[1]
+        )
         .sort()
         .slice(0, target.limit)
         .map((path) => this.snapshot(path));
@@ -279,7 +293,12 @@ describe('create a booking with a consultant', () => {
     );
 
   beforeEach(() => {
-    db.docs.set('patients/patient_001', { patientId: 'patient_001' });
+    // The phone has no other appointment ahead (OR-22).
+    db.docs.delete(`appointments/${APPOINTMENT}`);
+    db.docs.set('patients/patient_001', {
+      patientId: 'patient_001',
+      phoneDigits: '0900000801'
+    });
     db.docs.set('schedules/current', {
       schemaVersion: 1,
       publishedVersion: 1,

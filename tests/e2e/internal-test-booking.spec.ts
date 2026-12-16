@@ -6,6 +6,7 @@ import {
 } from '../../apps/web/public/modules/state-schema.js';
 import { chooseNationality, fillBirthDate } from './support/patient';
 import {
+  chooseCalendarSlot,
   login,
   openDisclosure,
   setWorkbenchTime,
@@ -466,7 +467,7 @@ async function fillStaffOptInCreateForm(
   await page.locator('#booking-items [data-booking-item]').first().check();
   if (noteText !== undefined)
     await page.locator('#booking-note').fill(noteText);
-  await page.locator(`[data-select-slot="${slotId}"]`).click();
+  await chooseCalendarSlot(page.locator('#slots'), slotId);
   await page.locator('#booking-form button[type="submit"]').click();
   await expect(page.locator('#status')).toContainText('預約已建立');
 }
@@ -1564,9 +1565,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await card.locator('[data-appointment-action="reschedule"]').click();
     const form = page.locator('[data-reschedule-form="appointment_api_001"]');
     await expect(form).toBeVisible();
-    await form
-      .locator('select[name="slotId"]')
-      .selectOption('slot_overlay_alt');
+    await chooseCalendarSlot(form, 'slot_overlay_alt');
     await form.getByRole('button', { name: '確認改期' }).click();
 
     await expect(page.locator('#status')).toContainText('預約已改期');
@@ -3927,7 +3926,7 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-submit-status')).toContainText(
-      '或來電'
+      '這次無法在網路上完成預約，請來電由櫃台協助。'
     );
     await expect(page.locator('body')).toHaveAttribute(
       'data-booking-flow-step',
@@ -4981,7 +4980,7 @@ test.describe('patient booking page failure and result states', () => {
     });
   }
 
-  test('a conflict without a slot reason stays on step 3 with the generic message', async ({
+  test('a conflict without a slot reason stays on step 3 and asks the patient to call', async ({
     page
   }) => {
     await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
@@ -4993,7 +4992,7 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-submit-status')).toContainText(
-      '請重新整理後再試'
+      '這次無法在網路上完成預約，請來電由櫃台協助。診所電話：02-2577-1314'
     );
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
   });
