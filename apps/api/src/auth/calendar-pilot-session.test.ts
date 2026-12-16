@@ -342,7 +342,7 @@ describe('CAL-PILOT Hosting-forwarded session cookie contract', () => {
         assertIdentifiedWrite: async () => {}
       } as never
     ).create({ idToken: 'x'.repeat(100) }, reply, {
-      headers: {},
+      headers: { 'content-type': 'application/json' },
       ip: '127.0.0.1'
     });
     expect(reply.value).toBe(
@@ -381,7 +381,7 @@ describe('CAL-PILOT Hosting-forwarded session cookie contract', () => {
           assertIdentifiedWrite: async () => {}
         } as never
       ).create({ idToken: 'x'.repeat(100) }, reply, {
-        headers: {},
+        headers: { 'content-type': 'application/json' },
         ip: '127.0.0.1'
       })
     ).rejects.toThrow('Invalid application response.');
