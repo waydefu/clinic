@@ -69,7 +69,9 @@ const header = document.querySelector('.patient-header');
 const instantIfKeyboard = (event) =>
   event.detail === 0 ? 'instant' : undefined;
 
-let client = apiClient;
+// 線上模式在連線模組載入前沒有 client：不能先用只存瀏覽器的本機版頂著，否則預約會
+// 顯示成功，診所卻收不到。
+let client = apiMode ? undefined : apiClient;
 let state;
 let selectedBookingType = 'initial';
 let selectedServiceId;
@@ -972,6 +974,10 @@ const loadFailure = (error) =>
 
 async function requestPatientState({ retry = false } = {}) {
   if (bookingSubmissionPending) return undefined;
+  if (client === undefined) {
+    if (retry) location.reload();
+    return undefined;
+  }
   const generation = ++stateReadGeneration;
   if (apiMode) {
     stateReadPending = true;
@@ -1079,6 +1085,10 @@ elements['patient-services'].addEventListener('click', (event) => {
   renderServices();
   const behavior = instantIfKeyboard(event);
   if (dataReady) return goToSlots(behavior);
+  // 重畫換掉了剛按的那顆，焦點留在新的同一顆上。
+  elements['patient-services']
+    .querySelector('.is-selected')
+    .focus({ preventScroll: true });
   stopServiceWait();
   message('時段讀取中，請稍候。', 'info');
   serviceWait = window.setTimeout(
@@ -1502,7 +1512,7 @@ function clearReturnContact() {
 }
 
 function restartBooking({ focusHeading = true } = {}) {
-  if (apiMode) client.clearPatientContext?.();
+  if (apiMode) client?.clearPatientContext?.();
   resetManagedContext();
   completedAppointmentId = undefined;
   setCalendarExports(undefined);
@@ -1705,7 +1715,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   }
   const context = capturePatientContext();
   if (apiMode) {
-    client.clearPatientContext?.();
+    client?.clearPatientContext?.();
     verifiedReturnBooking = false;
     if (selectedBookingType === 'follow_up') {
       selectedBookingType = 'initial';
@@ -2097,5 +2107,7 @@ try {
   renderServices();
   elements['booking-fallback'].hidden = true;
   elements['patient-booking-app'].hidden = false;
-  message(loadFailure(error), 'error');
+  message(loadFailure(error), 'error', undefined, () =>
+    requestPatientState({ retry: true })
+  );
 }
