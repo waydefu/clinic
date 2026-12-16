@@ -4980,7 +4980,7 @@ test.describe('patient booking page failure and result states', () => {
     });
   }
 
-  test('a conflict without a slot reason stays on step 3 with the generic message', async ({
+  test('a conflict without a slot reason stays on step 3 and asks the patient to call', async ({
     page
   }) => {
     await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
@@ -4992,7 +4992,7 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-submit-status')).toContainText(
-      '請重新整理後再試'
+      '這次無法在網路上完成預約，請來電由櫃台協助。診所電話：02-2577-1314'
     );
     await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
   });

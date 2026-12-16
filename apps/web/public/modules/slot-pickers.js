@@ -152,7 +152,7 @@ async function saveAndBook(ctx, form, slotId) {
     const note = `已記錄需要回診，但時段沒有約成：${error.message.replace(/[。.]$/, '')}。請重選一個時段，再按「儲存回診指示」。`;
     picks.set(id, { note });
     ctx.render();
-    throw new Error(note);
+    throw new Error(note, { cause: error });
   }
   const created = ctx.state.appointments.find(
     (item) => item.slotId === slotId && item.status === 'confirmed'
