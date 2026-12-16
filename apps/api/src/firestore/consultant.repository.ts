@@ -32,7 +32,7 @@ import {
   NOOP_STRUCTURED_LOGGER,
   type StructuredLogger
 } from '../platform/runtime/structured-logger.js';
-import { COLLECTIONS } from './booking.repository.js';
+import { COLLECTIONS } from './booking/collections.js';
 
 /**
  * `consultants/{consultantId}`: the one place a consultant's name is stored.

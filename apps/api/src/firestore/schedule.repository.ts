@@ -24,7 +24,7 @@ import type {
   SlotQueryWindow
 } from '../schedule/schedule.repository-port.js';
 import { explainScheduleOrphans } from '../schedule/schedule-orphan-error.js';
-import { COLLECTIONS } from './booking.repository.js';
+import { COLLECTIONS } from './booking/collections.js';
 
 export const SCHEDULE_DOCUMENT_ID = 'current';
 

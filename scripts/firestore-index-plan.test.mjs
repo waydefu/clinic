@@ -263,6 +263,7 @@ describe('repository inventory', () => {
     expect(paths).toContain(
       'apps/api/src/firestore/calendar-pilot.repository.ts'
     );
+    expect(paths).toContain('apps/api/src/firestore/booking/reserve.ts');
     expect(paths).toContain(
       'apps/worker/src/calendar-sync/calendar-pilot-activation.ts'
     );
@@ -279,6 +280,22 @@ describe('repository inventory', () => {
         indexes: loadFirestoreIndexes()
       }).ok
     ).toBe(true);
+  });
+
+  it('fails on an unlisted query inside a repository subfolder', () => {
+    const sources = loadQuerySources().map((source) =>
+      source.path === 'apps/api/src/firestore/booking/reserve.ts'
+        ? {
+            ...source,
+            text: `${source.text}
+export const probe = (db: Firestore) =>
+  db.collection(COLLECTIONS.appointments).where('consultantId', '==', 'c').orderBy('startsAt').get();`
+          }
+        : source
+    );
+    const issues = findUnlistedQueryShapes(sources, loadQueryIndexMatrix());
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain('consultantId, startsAt');
   });
 
   it('fails when the activation worker query is removed from the matrix', () => {

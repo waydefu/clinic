@@ -60,7 +60,7 @@ Calendar 是投影，不是可用性的來源。
 | `packages/domain/src/appointment-transition.ts` | `planTransition` 與 `planReschedule`：取消、到診、未到與改期的純決策 |
 | `packages/domain/src/outbox.ts` | `planOutboxAttempt`：退避、重試上限與死信的純決策 |
 | `apps/worker/` | 領取（帶租約）→ 交易外呼叫外部服務 → 結算 |
-| `apps/api/src/firestore/booking.repository.ts` | 在一個 `runTransaction` 內套用計畫：先讀後寫，不含任何規則 |
+| `apps/api/src/firestore/booking/`（由 `booking.repository.ts` 轉呼叫） | 在一個 `runTransaction` 內套用計畫：先讀後寫，不含任何規則 |
 | `tests/firestore/booking-transaction.test.ts` | Emulator 上的併發、冪等與不變式測試 |
 
 計畫器與 repository 分開的原因：Firestore 可能重試交易，因此「要寫什麼」必須是

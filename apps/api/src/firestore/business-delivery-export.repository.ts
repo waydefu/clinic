@@ -27,7 +27,7 @@ import {
   businessExportChunkCount,
   splitBusinessExportChunks
 } from './business-export-chunks.js';
-import { COLLECTIONS } from './booking.repository.js';
+import { COLLECTIONS } from './booking/collections.js';
 import { PATIENT_COLLECTIONS } from '../patients/patient-directory.js';
 
 export const EXPORT_COLLECTIONS = {

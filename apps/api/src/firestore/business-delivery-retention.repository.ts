@@ -44,7 +44,7 @@ import {
 } from 'firebase-admin/firestore';
 
 import { ConflictError } from '../platform/errors/api-error.js';
-import { COLLECTIONS } from './booking.repository.js';
+import { COLLECTIONS } from './booking/collections.js';
 import { planPhoneReleaseWithin } from './phone-booking-guards.js';
 import {
   opaqueLookupIdentity,

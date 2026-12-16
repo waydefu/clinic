@@ -30,9 +30,11 @@ export function loadQuerySources(
   readFile = readFileSync,
   readDir = readdirSync
 ) {
-  const paths = readDir(join(root, QUERY_SOURCE_DIR));
+  // Recursive: a repository split into a subfolder must stay covered.
+  const paths = readDir(join(root, QUERY_SOURCE_DIR), { recursive: true });
   return [
     ...paths
+      .map((name) => name.replaceAll('\\', '/'))
       .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
       .sort()
       .map((name) => `${QUERY_SOURCE_DIR}/${name}`),
@@ -44,7 +46,7 @@ export function loadQuerySources(
 // Code -> matrix direction (B-44): a static, deterministic AST scan of each
 // `collection(x).where(..).orderBy(..)` chain. Known limits (shortcut: widen
 // when a real query needs it): only the sources passed in are scanned, by
-// default apps/api/src/firestore/*.ts and two Calendar workers; other worker and
+// default apps/api/src/firestore/**/*.ts and two Calendar workers; other worker and
 // patient-directory queries stay matrix-only; a query built across
 // statements or helper functions is not
 // seen unless the chain itself carries two or more fields, and then it fails
