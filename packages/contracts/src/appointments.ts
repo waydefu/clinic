@@ -5,6 +5,7 @@ import {
   OpaqueIdentifierSchema,
   UtcIsoTimestampSchema
 } from './common.js';
+import { ConsultantSchema } from './consultants.js';
 
 export const AppointmentStatusSchema = z.enum([
   'confirmed',
@@ -73,7 +74,12 @@ export const CreateAppointmentRequestSchema = z
      * The patient's own booking note (BOOKING-NOTE-STORAGE-2026-09-29), at most
      * 120 characters. Staff-only on read; never an identity, audit or log value.
      */
-    patientNote: z.string().max(120).optional()
+    patientNote: z.string().max(120).optional(),
+    /**
+     * Staff create only: the consultant to assign with the booking. The server
+     * refuses it from a patient (DEMO-FOLLOWUP-2026-12-15).
+     */
+    consultantId: OpaqueIdentifierSchema.optional()
   })
   .strict()
   .refine(
@@ -164,6 +170,11 @@ export const GetAppointmentResponseSchema = z
     /** Staff clinic list only: counter operational note (STAFF-NOTE-2026-11-28). */
     noteTags: z.array(AppointmentNoteTagSchema).max(3).optional(),
     noteText: z.string().max(120).optional(),
+    /**
+     * Staff clinic list only: the assigned consultant under the current roster
+     * name, also after that consultant was made inactive.
+     */
+    consultant: ConsultantSchema.omit({ active: true }).optional(),
     /** Staff clinic list only: the visit was completed without the NHI card. */
     nhiCardMissing: z.literal(true).optional(),
     /**

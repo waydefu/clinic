@@ -194,3 +194,31 @@ describe('calendar entry format', () => {
     ).toThrow('Invalid synthetic Calendar appointment fields.');
   });
 });
+
+describe('a title equal to an Object member', () => {
+  const range = {
+    start: { dateTime: '2026-09-02T14:00:00+08:00' },
+    end: { dateTime: '2026-09-02T14:30:00+08:00' }
+  };
+
+  it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+    'reports %s as an unknown busy reason',
+    (label) => {
+      expect(
+        parseCalendarEntry({ summary: `[忙碌] ${label}`, ...range }, patients)
+      ).toEqual({ ok: false, errors: ['busy_reason_unknown'] });
+    }
+  );
+
+  it.each(['constructor', 'toString', 'hasOwnProperty', '__proto__'])(
+    'reports %s as an invalid appointment kind or service',
+    (label) => {
+      expect(
+        parseCalendarEntry(
+          { summary: `[預約] A17｜${label}｜${label}`, ...range },
+          patients
+        )
+      ).toEqual({ ok: false, errors: ['title_format_invalid'] });
+    }
+  );
+});

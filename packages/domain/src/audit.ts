@@ -38,7 +38,12 @@ export type AuditAction =
    * adjustment may change it. The resource is the period, not an appointment.
    */
   | 'payroll_period_closed'
-  | 'payroll_adjustment_recorded';
+  | 'payroll_adjustment_recorded'
+  /** Consultant assigned, changed or cleared before the visit; not a case manager. */
+  | 'appointment_consultant_assigned'
+  /** Roster entry; the resource is the consultant and the name is never included. */
+  | 'consultant_created'
+  | 'consultant_updated';
 
 export type AuditSource = 'api' | 'system' | 'worker';
 
@@ -49,7 +54,8 @@ export type AuditSource = 'api' | 'system' | 'worker';
  * `case` and `payroll` join it for the effective-dated assignment and the
  * period-close/adjustment governance writes.
  */
-export type AuditResourceType = 'appointment' | 'schedule' | 'case' | 'payroll';
+export type AuditResourceType =
+  'appointment' | 'schedule' | 'case' | 'payroll' | 'consultant';
 
 export interface AuditContext {
   readonly actorId: string;
@@ -68,6 +74,16 @@ export interface AuditContext {
 export interface AuditAppointmentState {
   readonly status: AppointmentStatusValue;
   readonly slotId: string;
+}
+
+/** 諮詢師指派的前後狀態。只記不透明識別碼，null 表示未指派；不記姓名。 */
+export interface AuditConsultantAssignmentState extends AuditAppointmentState {
+  readonly consultantId: string | null;
+}
+
+/** 名單項目的前後狀態。前後相同代表只改了名稱，名稱本身不進稽核。 */
+export interface AuditConsultantState {
+  readonly active: boolean;
 }
 
 /** 排班發布的前後狀態。版本與時段數足以說明「改了什麼規模」，且不含任何患者資料。 */
@@ -112,7 +128,9 @@ export type AuditResourceState =
   | AuditScheduleState
   | AuditFollowUpState
   | AuditCaseAssignmentState
-  | AuditPayrollState;
+  | AuditPayrollState
+  | AuditConsultantAssignmentState
+  | AuditConsultantState;
 
 export interface AuditEventV2 {
   readonly eventId: string;

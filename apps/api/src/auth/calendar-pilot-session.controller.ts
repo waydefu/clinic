@@ -45,6 +45,11 @@ interface HeaderReply {
   header(name: string, value: string): void;
 }
 
+function isJsonRequest(request: AuthenticatableRequest): boolean {
+  const type = request.headers['content-type'];
+  return typeof type === 'string' && /^application\/json\s*(?:;|$)/i.test(type);
+}
+
 @Controller('calendar-session')
 export class CalendarPilotSessionController {
   public constructor(
@@ -115,7 +120,6 @@ export class CalendarPilotSessionController {
     @Req() request: AuthenticatableRequest,
     @Headers('cookie') cookieHeader?: string
   ) {
-    await this.rateLimiter.assertUnauthenticatedIp(deriveClientIp(request));
     // A malformed cookie must not block login; it is simply not superseded.
     let previousCookie: string | undefined;
     try {
@@ -123,12 +127,16 @@ export class CalendarPilotSessionController {
     } catch {
       previousCookie = undefined;
     }
-    const idToken = StaffSessionRequestSchema.parse(body).idToken;
+    // Nest also parses form bodies; anything but JSON fails like a missing body.
+    const { idToken } = StaffSessionRequestSchema.parse(
+      isJsonRequest(request) ? body : undefined
+    );
+    // A failed attempt is charged to the shared IP quota and the credential's
+    // failure lock; a successful one is not (WP-B2-2026-09-15).
     const session = await this.rateLimiter.authenticateAttempt(
       {
         ip: deriveClientIp(request),
-        identity: opaqueAuthenticationIdentity('bearer', idToken),
-        ipAlreadyCounted: true
+        identity: opaqueAuthenticationIdentity('bearer', idToken)
       },
       () =>
         this.sessions.create(

@@ -14,7 +14,11 @@ export interface IdempotencyContext {
  * of resource.
  */
 export type IdempotencyResourceType =
-  'appointment' | 'schedule' | 'case_assignment' | 'payroll_period';
+  | 'appointment'
+  | 'schedule'
+  | 'case_assignment'
+  | 'payroll_period'
+  | 'consultant';
 
 export interface PlannedIdempotencyRecord {
   readonly actorId: string;

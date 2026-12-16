@@ -227,10 +227,22 @@ export class FirestoreCalendarSyncRepository
       .limit(1)
       .get();
     if (query.empty) return undefined;
-    const { linkId, ...mirror } = parseCalendarPilotRecord(
-      CalendarPilotMirrorRecordSchema,
+    // An unreadable stored mirror counts as absent so the next commit rewrites
+    // it; the read itself still fails on a storage error above.
+    const stored = CalendarPilotMirrorRecordSchema.safeParse(
       query.docs[0]!.data()
     );
+    if (!stored.success) {
+      console.warn(
+        JSON.stringify({
+          severity: 'WARNING',
+          service: 'calendar-pilot-worker',
+          event: 'calendar_sync_mirror_unreadable'
+        })
+      );
+      return undefined;
+    }
+    const { linkId, ...mirror } = stored.data;
     return {
       ...mirror,
       ...(linkId === undefined ? {} : { linkId })

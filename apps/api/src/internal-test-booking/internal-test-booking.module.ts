@@ -24,12 +24,23 @@ import {
   vitestWithoutFirestoreEmulator
 } from '../calendar/calendar-pilot.module.js';
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
+import {
+  ConsultantApplicationService,
+  type ConsultantAuthorizationPolicy
+} from '../consultants/consultant.application-service.js';
+import {
+  CONSULTANT_APPLICATION,
+  ConsultantController
+} from '../consultants/consultant.controller.js';
+import type { ConsultantRepositoryPort } from '../consultants/consultant.repository-port.js';
+import { FirestoreConsultantRepository } from '../firestore/consultant.repository.js';
 import { FirestoreBookingRepository } from '../firestore/booking.repository.js';
 import { ApiSafetyModule } from '../firestore/api-safety.module.js';
 import { FirestorePatientDirectory } from '../patients/patient-directory.js';
 import { FirestoreScheduleRepository } from '../firestore/schedule.repository.js';
 import type { CandidateRole } from '../platform/authorization/rbac.js';
 import {
+  createConsultantAuthorizationPolicy,
   createRbacAppointmentPolicy,
   createScheduleAuthorizationPolicy
 } from '../platform/authorization/rbac-appointment-policy.js';
@@ -37,6 +48,10 @@ import {
   AuthorizationDeniedError,
   ServiceUnavailableError
 } from '../platform/errors/api-error.js';
+import {
+  STRUCTURED_LOGGER,
+  type StructuredLogger
+} from '../platform/runtime/structured-logger.js';
 import {
   SCHEDULE_APPLICATION,
   ScheduleController
@@ -59,6 +74,8 @@ import {
 import type { CalendarPilotSessionService } from '../auth/calendar-pilot-session.js';
 
 const SCHEDULE_AUTHORIZATION = 'ScheduleAuthorizationPolicy';
+const CONSULTANT_AUTHORIZATION = 'ConsultantAuthorizationPolicy';
+const CONSULTANT_REPOSITORY = 'ConsultantRepository';
 
 function resolveRole(context: AuthenticationContext): CandidateRole {
   if (!isRole(context.actorRole)) throw new AuthorizationDeniedError();
@@ -104,7 +121,8 @@ export class InternalTestBookingModule {
       controllers: [
         AppointmentController,
         ScheduleController,
-        ReturnLookupController
+        ReturnLookupController,
+        ConsultantController
       ],
       providers: [
         {
@@ -129,6 +147,39 @@ export class InternalTestBookingModule {
         {
           provide: SCHEDULE_AUTHORIZATION,
           useFactory: () => createScheduleAuthorizationPolicy(resolveRole)
+        },
+        {
+          provide: CONSULTANT_AUTHORIZATION,
+          useFactory: () => createConsultantAuthorizationPolicy(resolveRole)
+        },
+        {
+          provide: CONSULTANT_REPOSITORY,
+          inject: [STRUCTURED_LOGGER],
+          useFactory: (logger: StructuredLogger) =>
+            new FirestoreConsultantRepository(
+              getFirestore(defaultFirebaseApp()),
+              logger
+            )
+        },
+        {
+          provide: CONSULTANT_APPLICATION,
+          inject: [
+            CONSULTANT_REPOSITORY,
+            CONSULTANT_AUTHORIZATION,
+            INTERNAL_TEST_BOOKING_CLOCK
+          ],
+          useFactory: (
+            consultants: ConsultantRepositoryPort,
+            authorization: ConsultantAuthorizationPolicy,
+            clock: InternalTestBookingClock
+          ) =>
+            new ConsultantApplicationService(
+              consultants,
+              authorization,
+              { next: opaqueBookingId },
+              clock,
+              { next: opaqueBookingId }
+            )
         },
         options.auth !== undefined && options.sessions !== undefined
           ? {
@@ -169,12 +220,14 @@ export class InternalTestBookingModule {
           inject: [
             APPOINTMENT_AUTHORIZATION,
             INTERNAL_TEST_BOOKING_CLOCK,
-            'PatientDirectory'
+            'PatientDirectory',
+            CONSULTANT_REPOSITORY
           ],
           useFactory: (
             authorization: AppointmentAuthorizationPolicy,
             clock: InternalTestBookingClock,
-            patients: FirestorePatientDirectory
+            patients: FirestorePatientDirectory,
+            consultants: ConsultantRepositoryPort
           ) =>
             new AppointmentApplicationService(
               new FirestoreBookingRepository(
@@ -184,7 +237,8 @@ export class InternalTestBookingModule {
               { next: opaqueBookingId },
               clock,
               { next: opaqueBookingId },
-              patients
+              patients,
+              consultants
             )
         },
         {

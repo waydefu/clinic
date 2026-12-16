@@ -44,6 +44,7 @@ import {
   planCalendarScreen
 } from './calendar-pilot-views.js';
 import { promptReauthTotp } from './reauth-totp-dialog.js';
+import { clearSavedFirebaseSignIn } from './saved-firebase-sign-in.js';
 import {
   createAppointmentCancel,
   createBookingHandoff,
@@ -85,21 +86,10 @@ function calendarPilotFirebaseApp(config) {
   return existing ?? initializeApp(config, CALENDAR_PILOT_FIREBASE_APP);
 }
 
+/** 只動這台電腦上的登入，不連網路：斷線或維護中也要做得完。 */
 export async function signOutCalendarPilotFirebase() {
   reauthReuse.clear();
-  const configResponse = await fetch(`${API}/calendar-session/client-config`, {
-    credentials: 'same-origin',
-    headers: { Accept: 'application/json' }
-  });
-  if (configResponse.ok !== true) {
-    const error = new Error('目前無法結束 Google 登入狀態。');
-    error.code = 'CALENDAR_PILOT_SIGNOUT_UNAVAILABLE';
-    throw error;
-  }
-  const config = await configResponse.json();
-  const authInstance = getAuth(calendarPilotFirebaseApp(config));
-  auth = authInstance;
-  await signOut(authInstance);
+  await (auth === undefined ? clearSavedFirebaseSignIn() : signOut(auth));
 }
 
 function escapeHtml(value) {

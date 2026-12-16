@@ -31,6 +31,12 @@ function retryableStatus(status: number): boolean {
   return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
+function dateTimeOrDate(value: unknown): unknown {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const fields = value as Record<string, unknown>;
+  return fields['dateTime'] ?? fields['date'];
+}
+
 function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
   if (typeof value !== 'object' || value === null) return undefined;
   const raw = value as Record<string, unknown>;
@@ -71,7 +77,33 @@ function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
   };
 }
 
+/**
+ * One event this code cannot read must not fail the whole page. It becomes an
+ * event with no valid link or etag, which the reconciliation adapter treats as
+ * an incomplete inventory, so the link is recorded as a conflict.
+ */
 function parseReconcileEvent(
+  value: unknown,
+  linkId: string,
+  requireLink: boolean
+): ReconcileEvent {
+  try {
+    return readReconcileEvent(value, linkId, requireLink);
+  } catch {
+    const id =
+      typeof value === 'object' && value !== null
+        ? (value as Record<string, unknown>)['id']
+        : undefined;
+    return {
+      id: typeof id === 'string' ? id : '',
+      etag: '',
+      linkId: '',
+      status: 'confirmed'
+    };
+  }
+}
+
+function readReconcileEvent(
   value: unknown,
   linkId: string,
   requireLink: boolean
@@ -138,14 +170,9 @@ function parseReconcileEvent(
     };
   const start = event['start'];
   const end = event['end'];
-  const startsAt =
-    typeof start === 'object' && start !== null
-      ? (start as Record<string, unknown>)['dateTime']
-      : undefined;
-  const endsAt =
-    typeof end === 'object' && end !== null
-      ? (end as Record<string, unknown>)['dateTime']
-      : undefined;
+  // An all-day event carries only a date; keep it as the time text.
+  const startsAt = dateTimeOrDate(start);
+  const endsAt = dateTimeOrDate(end);
   if (
     typeof event['summary'] !== 'string' ||
     typeof startsAt !== 'string' ||
@@ -407,36 +434,38 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
       if (typeof event['id'] !== 'string' || event['id'].trim() === '')
         throw new Error('Calendar reconciliation inventory event is invalid.');
       const extended = event['extendedProperties'];
-      if (
-        extended !== undefined &&
-        (typeof extended !== 'object' ||
-          extended === null ||
-          Array.isArray(extended))
-      )
-        throw new Error('Calendar reconciliation inventory event is invalid.');
       const privateFields =
         typeof extended === 'object' && extended !== null
           ? (extended as Record<string, unknown>)['private']
           : undefined;
-      if (
-        privateFields !== undefined &&
-        (typeof privateFields !== 'object' ||
-          privateFields === null ||
-          Array.isArray(privateFields))
-      )
-        throw new Error('Calendar reconciliation inventory event is invalid.');
       const link =
-        typeof privateFields === 'object' && privateFields !== null
+        typeof privateFields === 'object' &&
+        privateFields !== null &&
+        !Array.isArray(privateFields)
           ? (privateFields as Record<string, unknown>)['beauessenceLinkId']
           : undefined;
-      if (link !== undefined && !OpaqueIdentifierSchema.safeParse(link).success)
-        throw new Error('Calendar reconciliation inventory event is invalid.');
+      // An unreadable link or marker block on one event is not a page error:
+      // the empty link never matches a record, so the scan records a conflict.
+      const unreadable =
+        (extended !== undefined &&
+          (typeof extended !== 'object' ||
+            extended === null ||
+            Array.isArray(extended))) ||
+        (privateFields !== undefined &&
+          (typeof privateFields !== 'object' ||
+            privateFields === null ||
+            Array.isArray(privateFields))) ||
+        (link !== undefined && !OpaqueIdentifierSchema.safeParse(link).success);
       return {
         id: event['id'],
         recurring:
           event['recurrence'] !== undefined ||
           event['recurringEventId'] !== undefined,
-        ...(typeof link === 'string' ? { linkId: link } : {})
+        ...(unreadable
+          ? { linkId: '' }
+          : typeof link === 'string'
+            ? { linkId: link }
+            : {})
       };
     });
     return {

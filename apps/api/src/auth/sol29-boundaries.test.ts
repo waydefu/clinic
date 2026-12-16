@@ -360,7 +360,10 @@ describe('SOL29 session proof and allowlist regressions', () => {
       sessions as never,
       limits as never
     );
-    const request = { ip: '192.0.2.1', headers: {} };
+    const request = {
+      ip: '192.0.2.1',
+      headers: { 'content-type': 'application/json' }
+    };
     const body = { idToken: 'synthetic-proof-'.repeat(8) };
     const reply = { header: vi.fn() };
 
