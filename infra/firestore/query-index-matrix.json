@@ -142,6 +142,14 @@
       "rationale": "Equality-only lookup of activation metadata for a generation; composite index not declared."
     },
     {
+      "id": "outbox-jobs-appointment-status",
+      "collection": "outbox_jobs",
+      "fields": ["appointmentId", "status"],
+      "composite": false,
+      "owner": "apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts",
+      "rationale": "Equality plus in, no orderBy: whether one appointment still has an undelivered projection job; composite index not declared."
+    },
+    {
       "id": "calendar-pilot-appointments-confirmed-future",
       "collection": "calendar_pilot_appointments",
       "fields": ["status", "startsAt"],

@@ -504,7 +504,8 @@ export class CalendarSyncEngine {
         // the same transaction as the change, so a job read here is never older
         // than that read, and a change after both reads fails the
         // appointmentGuard at commit. An event without our markers, or moved
-        // away from the time they record, still opens a candidate.
+        // away from the time they record, still opens a candidate. If the
+        // job later dead-letters, the outbox alert reports it, not this review.
         const stalePendingProjection =
           detection.action === 'candidate' &&
           detection.status === 'pending' &&

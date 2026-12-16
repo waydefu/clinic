@@ -438,4 +438,30 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
     );
     expect(await candidateDocuments()).toHaveLength(0);
   });
+
+  it.each([
+    ['in_progress', 0],
+    ['dead_letter', 1],
+    ['completed', 1]
+  ] as const)(
+    'counts a %s projection job as %i stale-echo candidate(s) (F-W12-43)',
+    async (status, expected) => {
+      const projectedOld = await projectOutbound();
+      await runInbound(projectedOld, SYNC_AT);
+      await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({
+        slotId: SLOT_B,
+        startsAt: '2030-01-02T04:30:00.000Z'
+      });
+      await db.collection(OUTBOX_COLLECTION).doc('outbox_002').set({
+        appointmentId: APPOINTMENT,
+        type: 'calendar_projection_requested',
+        status
+      });
+      await runInbound(
+        { ...projectedOld, etag: 'etag-stale-echo' },
+        SYNC_AGAIN_AT
+      );
+      expect(await candidateDocuments()).toHaveLength(expected);
+    }
+  );
 });
