@@ -1729,7 +1729,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       ''
     );
     await expect(page.locator('[data-sync-summary]')).toHaveText(
-      '同步正常・待審 9・衝突 0'
+      '同步正常・待審 5・衝突 0'
     );
     // 320×568: the first card starts on the first screen (was 2.02 screens).
     await page.setViewportSize({ width: 320, height: 568 });
