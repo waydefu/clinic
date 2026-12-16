@@ -555,6 +555,11 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
    * 釋出時段時必須確認它仍指向這筆預約。若時段已被改期或其他流程接手，
    * 貿然清掉 reservationId 會把別人的預約踢掉。
    */
+  private assertSlotReadable(slotDocument: DocumentSnapshot | undefined): void {
+    if (slotDocument?.exists === true)
+      parseSlotSnapshot(slotDocument.id, slotDocument.data());
+  }
+
   private releaseSlot(
     transaction: Transaction,
     slotDocument: DocumentSnapshot,
@@ -802,6 +807,9 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
               [plan.appointmentId],
               plan.updatedAt
             );
+
+      if (plan.releaseSlotId !== undefined)
+        this.assertSlotReadable(slotDocument);
 
       // --- writes -------------------------------------------------------
       releasePhone?.();
@@ -1187,6 +1195,9 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         request.requestedAt
       );
 
+      if (plan.releaseSlotId !== undefined)
+        this.assertSlotReadable(slotDocument);
+
       releasePhone();
       transaction.delete(appointmentRef);
       if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
@@ -1325,6 +1336,7 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       // Existing legacy orphan rows keep their previous behavior here. New
       // orphan reservations are refused by reserve().
       assertPatientNotArchived(patientDocument?.data());
+      this.assertSlotReadable(previousDocument);
       // Moving an appointment that already takes the phone changes no count.
       // A past one stopped counting (O8), so it must take the phone again.
       const occupyPhone =

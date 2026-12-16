@@ -10,6 +10,7 @@ export * from './errors.js';
 export * from './follow-ups.js';
 export * from './health.js';
 export * from './idempotency.js';
+export * from './patient-storage.js';
 export * from './payroll.js';
 export * from './schedule.js';
 export * from './staff-session.js';

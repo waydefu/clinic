@@ -182,9 +182,11 @@ html.synthetic-workbench-ready .cp-boot-status {
     color var(--motion-fast) var(--ease-standard);
   z-index: 7;
 }
-/* 清空後的訊息列不顯示框和圓點，高度保留避免版面跳動。 */
+/* 清空後的訊息列看不見也不擋點擊，高度保留避免版面跳動。不用 visibility: hidden：
+   那會把它移出報讀器的播報範圍，下一則訊息可能唸不出來。 */
 .status-banner:empty {
-  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 .status-banner::before {
   background: var(--forest);

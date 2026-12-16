@@ -197,6 +197,18 @@ describe('pending keys after another write to the same target', () => {
     expect(key('termination-receipt-term_b-data_return', receipt)).toBe(other);
     expect(key('termination-open', { noticeDate: '2026-12-11' })).toBe(open);
   });
+
+  it('tells termination cases apart when their ids contain a hyphen', () => {
+    const receipt = { receiptKind: 'data_return', exportId: 'exp_1' };
+    const version = { expectedVersion: 1 };
+    const lost = key('termination-receipt-term-a-data_return', receipt);
+    key('termination-close-term-b', version);
+    expect(key('termination-receipt-term-a-data_return', receipt)).toBe(lost);
+    key('termination-close-term-a', version);
+    expect(key('termination-receipt-term-a-data_return', receipt)).not.toBe(
+      lost
+    );
+  });
 });
 
 describe('business view access invalidation cleanup', () => {
@@ -571,10 +583,60 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
     );
     expect(setStatus).toHaveBeenNthCalledWith(
       1,
-      '正在重新登入…會另外打開 Google 視窗。完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。'
+      '正在重新登入…如果打開了 Google 視窗，完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。'
     );
     expect(setStatus).toHaveBeenLastCalledWith('');
     expect(control.disabled).toBe(false);
+  });
+});
+
+describe('createBusinessWriteRunner focus after the code dialog closes (U8a)', () => {
+  const press = async (leave: (doc: any, elsewhere: object) => void) => {
+    const body = {};
+    const elsewhere = {};
+    const doc: any = { body, activeElement: undefined };
+    const control: any = {
+      disabled: false,
+      isConnected: true,
+      ownerDocument: doc,
+      // A disabled button cannot take focus in a browser.
+      focus: vi.fn(() => expect(control.disabled).toBe(false))
+    };
+    doc.activeElement = control;
+    const run = createBusinessWriteRunner({
+      isViewActive: () => true,
+      writeLock: { controller: undefined },
+      setStatus: vi.fn(),
+      nextKey: () => 'key',
+      clearKey: vi.fn(),
+      api: vi.fn(),
+      reportError: () => '已取消重新登入',
+      loadPendingDeletion: vi.fn(),
+      requestToken: () => {
+        leave(doc, elsewhere);
+        return Promise.reject(new Error('已取消重新登入'));
+      }
+    } as any);
+    await run(
+      control,
+      'archive',
+      '/x',
+      { patientId: 'patient_1' },
+      { reauthenticate: true }
+    );
+    return control;
+  };
+
+  it('returns to the button the user pressed when focus fell back to the page', async () => {
+    const control = await press((doc) => (doc.activeElement = doc.body));
+    expect(control.focus).toHaveBeenCalledWith({ preventScroll: true });
+  });
+
+  it('leaves focus alone when the user already moved on', async () => {
+    const control = await press(
+      (doc, elsewhere) => (doc.activeElement = elsewhere)
+    );
+    expect(control.focus).not.toHaveBeenCalled();
   });
 });
 

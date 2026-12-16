@@ -813,7 +813,9 @@ async function mockReview(
           pendingCandidateCount: state.candidates.filter(
             ({ status }) => status === 'pending'
           ).length,
-          conflictCount: 0,
+          conflictCount: state.candidates.filter(
+            ({ status }) => status === 'conflict'
+          ).length,
           expiresAt: '2030-09-30T00:00:00.000Z'
         }
       });
@@ -1729,7 +1731,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       ''
     );
     await expect(page.locator('[data-sync-summary]')).toHaveText(
-      '同步正常・待審 5・衝突 0'
+      '同步正常・待審 5・衝突 4'
     );
     // 320×568: the first card starts on the first screen (was 2.02 screens).
     await page.setViewportSize({ width: 320, height: 568 });
@@ -1754,7 +1756,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
             pendingCandidateCount: state.candidates.filter(
               ({ status }) => status === 'pending'
             ).length,
-            conflictCount: 0,
+            conflictCount: state.candidates.filter(
+              ({ status }) => status === 'conflict'
+            ).length,
             expiresAt: '2030-09-30T00:00:00.000Z'
           }
         });
