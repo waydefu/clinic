@@ -929,6 +929,7 @@ function setComplete(heading, description = '') {
   elements['booking-complete-heading'].textContent = heading;
   elements['booking-complete-description'].textContent = description;
   elements['booking-complete-description'].hidden = !description;
+  elements['book-another'].textContent = '重新預約';
 }
 
 // 完成頁以日期時間為主；初診不能在網頁更改或取消，另寫來電說明。
@@ -937,9 +938,9 @@ function showBookingCreated(startsAt, kind) {
   setComplete('預約已建立');
   elements['booking-complete-reminder'].hidden = false;
   elements['booking-complete-phone'].hidden = !initial;
-  elements['booking-result-manage'].textContent = initial
-    ? '回診查詢／取消'
-    : '查詢／取消預約';
+  elements['booking-result-manage'].hidden = initial;
+  // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
+  elements['book-another'].textContent = '幫其他人預約';
   elements['booking-result'].innerHTML = assertRenderable(
     `<strong>${whenHtml(startsAt)}</strong>`
   );

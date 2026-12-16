@@ -697,22 +697,22 @@ test.describe('患者線上預約', () => {
     expect(new Set(measured.whenColors)).toEqual(new Set([measured.ink]));
   });
 
-  // 初診不能在網頁更改或取消：完成頁寫來電說明，按鈕改叫「回診查詢／取消」。
-  test('初診完成頁寫來電說明，查詢鈕改稱回診查詢／取消', async ({ page }) => {
+  // 初診不能在網頁更改或取消：完成頁只寫來電說明，不放查詢／取消鈕；再約一筆的
+  // 按鈕寫明是替別人約，剛約好的人才不會以為那是改時間。
+  test('初診完成頁寫來電說明，沒有查詢／取消鈕', async ({ page }) => {
     await createPatientInitialBooking(page, {
       name: '初診來電測試患者',
       phone: '0933000222',
       birth: { month: '03', day: '09' }
     });
     const note = page.locator('#booking-complete-phone');
-    await expect(note).toContainText('初診預約如需更改或取消，請來電');
+    await expect(note).toContainText('要更改或取消，請來電 02-2577-1314');
     await expect(note.locator('a')).toHaveAttribute(
       'href',
       'tel:+886225771314'
     );
-    await expect(page.locator('#booking-result-manage')).toHaveText(
-      '回診查詢／取消'
-    );
+    await expect(page.locator('#booking-result-manage')).toBeHidden();
+    await expect(page.locator('#book-another')).toHaveText('幫其他人預約');
   });
 
   // booking-A5＋booking-3＋booking-18：查詢卡的取消鈕、結果後的焦點、確認句。
@@ -923,7 +923,7 @@ test.describe('患者線上預約', () => {
         .evaluateAll((buttons) =>
           buttons.map((button) => button.getBoundingClientRect().height)
         );
-      expect(heights.length).toBeGreaterThanOrEqual(3);
+      expect(heights.length).toBeGreaterThanOrEqual(2);
       for (const value of heights) expect(value).toBeLessThanOrEqual(56);
 
       // 再預約一筆：標題回到頂列下方。

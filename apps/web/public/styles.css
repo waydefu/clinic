@@ -1513,14 +1513,21 @@ textarea {
   border-radius: var(--radius-circle);
   color: var(--on-accent);
   display: flex;
-  font-size: var(--text-lg);
-  height: 4rem;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  height: 3rem;
   justify-content: center;
-  margin-bottom: var(--space-sm);
-  width: 4rem;
+  margin-bottom: var(--space-2xs);
+  width: 3rem;
 }
 .booking-complete > p {
   color: var(--ink-muted);
+  font-size: var(--text-md);
+  text-wrap: balance;
+}
+.booking-complete a[href^='tel:'] {
+  color: var(--forest-dark);
+  font-weight: var(--weight-bold);
 }
 /* 「加入行事曆，就會由行事曆提醒您到診」是完成畫面上唯一具**後果**的句子，不能跟旁邊的
    說明一樣淡。選擇器要帶上 .booking-complete 才蓋得過上面那條（同為 0,1,1）。 */
@@ -1607,10 +1614,6 @@ textarea {
 }
 .patient-body .when > span {
   white-space: nowrap;
-}
-/* 初診的來電說明要讀得到：字級比一般說明大一級（也是 ART-T1★ 的 17px 以上）。 */
-.booking-complete > #booking-complete-phone {
-  font-size: var(--text-md);
 }
 /* 手機：成功頁與確認框的按鈕改單欄全寬，標籤不縮不拆字。 */
 @media (max-width: 48rem) {
