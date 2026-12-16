@@ -21,6 +21,7 @@ import {
   planFollowUpProjection,
   planNoShowCorrection,
   taipeiInstant,
+  patientPhoneDigits,
   transitionResultStatus,
   planReschedule,
   planTransition,
@@ -39,6 +40,7 @@ import {
   type SlotSnapshot,
   type TransitionRequest
 } from '@beauessence/domain';
+import { occupiesPhone } from '@beauessence/domain/phone-booking-guard.node';
 import { IdempotencyRecordV1Schema } from '@beauessence/contracts';
 import type {
   DocumentSnapshot,
@@ -77,11 +79,21 @@ import {
   BUSINESS_DELIVERY_COLLECTIONS,
   bookingCreatedUsageEvent
 } from '../business-delivery/usage-events.js';
+import {
+  NOOP_STRUCTURED_LOGGER,
+  type StructuredLogger
+} from '../platform/runtime/structured-logger.js';
+import {
+  PHONE_BOOKING_GUARDS,
+  planPhoneOccupancyWithin,
+  planPhoneReleaseWithin
+} from './phone-booking-guards.js';
 
 export const COLLECTIONS = {
   slots: 'slots',
   appointments: 'appointments',
   patientBookingGuards: 'patient_booking_guards',
+  phoneBookingGuards: PHONE_BOOKING_GUARDS,
   auditEvents: 'audit_events',
   outboxJobs: 'outbox_jobs',
   idempotencyKeys: 'idempotency_keys',
@@ -108,7 +120,10 @@ export const COLLECTIONS = {
 export class FirestoreBookingRepository implements AppointmentRepositoryPort {
   public constructor(
     private readonly db: Firestore,
-    private readonly options: { readonly syntheticUnpublishedSlots?: true } = {}
+    private readonly options: {
+      readonly syntheticUnpublishedSlots?: true;
+    } = {},
+    private readonly logger: StructuredLogger = NOOP_STRUCTURED_LOGGER
   ) {
     // Legacy synthetic occupancy fixtures use deliberately arbitrary slot ids.
     // Never enable their special path for a deployed process or remote target.
@@ -288,6 +303,21 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         () => planBooking(request, slot, patientBookingGuard),
         request.audit.actorRole
       );
+      // OR-22, on top of the per-patient limit above and for every caller (O7).
+      const occupyPhone = await planPhoneOccupancyWithin(
+        transaction,
+        this.db,
+        this.logger,
+        {
+          appointmentId: plan.appointment.id,
+          patientId: request.patientId,
+          phoneDigits:
+            intake === undefined
+              ? patientDocument.data()?.['phoneDigits']
+              : patientPhoneDigits(intake.intake.phone),
+          requestedAt: request.requestedAt
+        }
+      );
       // Recomputed in this callback, never copied from read-only preparation.
       // Candidate archive references remain only on the private patient record.
       const appointment = {
@@ -331,6 +361,7 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       } else {
         transaction.create(patientGuardRef, plan.patientBookingGuard);
       }
+      occupyPhone();
       transaction.create(
         this.db
           .collection(COLLECTIONS.auditEvents)
@@ -758,8 +789,19 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
               appointmentDocument,
               appointment
             );
+      // A requested cancellation is still an appointment ahead.
+      const releasePhone =
+        plan.nextStatus === 'cancellation_requested'
+          ? undefined
+          : await planPhoneReleaseWithin(
+              transaction,
+              this.db,
+              [plan.appointmentId],
+              plan.updatedAt
+            );
 
       // --- writes -------------------------------------------------------
+      releasePhone?.();
       transaction.update(appointmentRef, {
         status: plan.nextStatus,
         updatedAt: plan.updatedAt,
@@ -985,8 +1027,25 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         assertFollowUpBookable(followUpState, 'follow_up');
       }
       assertPatientNotArchived(patientDocument?.data());
+      const occupyPhone =
+        appointment !== undefined &&
+        occupiesPhone(
+          {
+            status: plan.nextStatus,
+            startsAt: appointment.startsAt ?? ''
+          },
+          request.requestedAt
+        )
+          ? await planPhoneOccupancyWithin(transaction, this.db, this.logger, {
+              appointmentId: appointment.id,
+              patientId: appointment.patientId,
+              phoneDigits: patientDocument?.data()?.['phoneDigits'],
+              requestedAt: request.requestedAt
+            })
+          : undefined;
 
       // --- writes -------------------------------------------------------
+      occupyPhone?.();
       if (slotDocument !== undefined) {
         this.writeSlotReservation(
           transaction,
@@ -1118,7 +1177,14 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         appointmentDocument,
         appointment
       );
+      const releasePhone = await planPhoneReleaseWithin(
+        transaction,
+        this.db,
+        [plan.appointmentId],
+        request.requestedAt
+      );
 
+      releasePhone();
       transaction.delete(appointmentRef);
       if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
         this.releaseSlot(transaction, slotDocument, plan.appointmentId);
@@ -1256,8 +1322,27 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       // Existing legacy orphan rows keep their previous behavior here. New
       // orphan reservations are refused by reserve().
       assertPatientNotArchived(patientDocument?.data());
+      // Moving an appointment that already takes the phone changes no count.
+      // A past one stopped counting (O8), so it must take the phone again.
+      const occupyPhone =
+        appointment === undefined ||
+        occupiesPhone(
+          {
+            status: appointment.status,
+            startsAt: appointment.startsAt ?? ''
+          },
+          request.requestedAt
+        )
+          ? undefined
+          : await planPhoneOccupancyWithin(transaction, this.db, this.logger, {
+              appointmentId: appointment.id,
+              patientId: appointment.patientId,
+              phoneDigits: patientDocument?.data()?.['phoneDigits'],
+              requestedAt: request.requestedAt
+            });
 
       // --- writes -------------------------------------------------------
+      occupyPhone?.();
       // Reserve the new slot before releasing the old one. If the new slot
       // cannot be taken, the transaction aborts and the original booking is
       // unchanged. Releasing first would drop the old slot on a failed reserve.

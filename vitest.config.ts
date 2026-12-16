@@ -16,6 +16,12 @@ export default defineConfig({
           import.meta.url
         )
       ),
+      '@beauessence/domain/phone-booking-guard.node': fileURLToPath(
+        new URL(
+          './packages/domain/src/phone-booking-guard.node.ts',
+          import.meta.url
+        )
+      ),
       '@beauessence/contracts': fileURLToPath(
         new URL('./packages/contracts/src/index.ts', import.meta.url)
       ),
