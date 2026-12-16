@@ -159,6 +159,12 @@ const ROUTES: readonly Route[] = [
     body: { ...KEY, consultantId: 'consultant_001' }
   },
   {
+    route: `POST ${ONE}/patient-flag`,
+    allowed: MANAGERS,
+    anonymous: 403,
+    body: { ...KEY, flagged: true }
+  },
+  {
     route: `POST ${ONE}/delete`,
     allowed: MANAGERS,
     anonymous: 403,
@@ -224,6 +230,7 @@ const bookings = recorded<Partial<AppointmentRepositoryPort>>({
     Promise.resolve({ ...WRITTEN, decision, dueAt: null }),
   assignConsultant: ({ consultantId }) =>
     Promise.resolve({ ...WRITTEN, consultantId }),
+  setPatientFlag: ({ flagged }) => Promise.resolve({ ...WRITTEN, flagged }),
   deleteAppointment: () =>
     Promise.resolve({ ...WRITTEN, auditEventId: 'audit_001' })
 }) as AppointmentRepositoryPort;
