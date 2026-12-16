@@ -159,6 +159,8 @@ export function startWorkbenchSync({ elements, read, apply, enabled }) {
         }, 0),
       true
     );
+  // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
+  window.addEventListener('blur', () => (pressing = false));
   elements['sync-refresh'].addEventListener('click', () => sync.refresh());
   sync.markFresh();
   return sync;

@@ -175,6 +175,8 @@ export function picked(doc = document) {
 
 function syncBookingField(state, roster) {
   let field = document.getElementById('booking-consultant-field');
+  // 名單這次讀不到：留著原本的欄位，已經選好的人才不會默默消失。
+  if (roster === undefined && field !== null && mayAssign(state)) return;
   const html = mayAssign(state) ? bookingFieldHtml(roster ?? []) : '';
   if (html === '') return field?.remove();
   if (field?.dataset.html === html) return;
@@ -186,7 +188,8 @@ function syncBookingField(state, roster) {
   field = anchor.previousElementSibling;
   field.dataset.html = html;
   const select = field.querySelector('select');
-  if (before) select.value = before;
+  if (before && [...select.options].some(({ value }) => value === before))
+    select.value = before;
 }
 
 function syncRosterPanel(state, roster) {
@@ -232,12 +235,6 @@ export function list(html, state) {
 
 // ---- 動作 ----
 
-let confirmModule;
-const confirm = async (text, options) => {
-  confirmModule ??= await import('./confirm-dialog.js');
-  return confirmModule.confirmDialog(text, options);
-};
-
 function loadStyles() {
   if (document.querySelector('link[data-consultant-style]') !== null) return;
   const link = document.createElement('link');
@@ -250,7 +247,8 @@ function loadStyles() {
 /** ctx 是 admin-bootstrap 的 pickerContext：state 是 getter，永遠讀到最新。 */
 export function mount(ctx) {
   loadStyles();
-  const { elements, message, post, runUiAction } = ctx;
+  // confirm 沿用工作臺那一個：載不到或太久會說明，不會按了沒反應。
+  const { confirm, elements, message, post, runUiAction } = ctx;
 
   // 改選就儲存：存檔中停用並顯示進度；失敗還原原值並說明。
   const save = async (select) => {
@@ -280,7 +278,8 @@ export function mount(ctx) {
       failureMessage: (error) => `未儲存諮詢師：${error.message}`
     });
     // 成功時整張表已重畫，這顆選單多半已不在文件裡；失敗則留在原處，還原原值。
-    if (!saved) select.value = select.dataset.current;
+    if (saved) select.dataset.current = select.value;
+    else select.value = select.dataset.current;
     select.disabled = false;
     status.textContent = '';
     if (!saved && document.activeElement === document.body)
@@ -290,17 +289,20 @@ export function mount(ctx) {
   let keyed;
   const consultantSelect = (event) =>
     event.target.closest('[data-consultant-select]');
-  const saveKeyed = (select) => {
+  // 存檔中的選單是停用的，不重複送。
+  const saveChanged = (select) => {
     keyed = undefined;
-    if (select.value !== select.dataset.current) void save(select);
+    if (!select.disabled && select.value !== select.dataset.current)
+      void save(select);
   };
   elements.appointments.addEventListener('keydown', (event) => {
     const select = consultantSelect(event);
     if (select === null) return;
-    if (keyed === select && event.key === 'Enter') {
+    const changed = select.value !== select.dataset.current;
+    if (changed && event.key === 'Enter') {
       event.preventDefault();
-      saveKeyed(select);
-    } else if (keyed === select && event.key === 'Escape') {
+      saveChanged(select);
+    } else if (changed && event.key === 'Escape') {
       keyed = undefined;
       select.value = select.dataset.current;
       select.nextElementSibling.textContent = '';
@@ -311,12 +313,13 @@ export function mount(ctx) {
     )
       keyed = select;
   });
+  // 之後用滑鼠或手指選的，選好就存。
   elements.appointments.addEventListener('pointerdown', () => {
     keyed = undefined;
   });
   elements.appointments.addEventListener('focusout', (event) => {
     const select = consultantSelect(event);
-    if (select !== null && keyed === select) saveKeyed(select);
+    if (select !== null) saveChanged(select);
   });
   elements.appointments.addEventListener('change', (event) => {
     const select = consultantSelect(event);
