@@ -301,3 +301,20 @@ test('確認視窗一直載入不完：10 秒後說明，按鈕不會像沒反�
   ).toBeGreaterThan(9_000);
   await expect(page.locator('dialog[open]')).toHaveCount(0);
 });
+
+test('F-W12-42 狀態列清空後看不見、不擋點擊，報讀器仍聽得到下一則', async ({
+  page
+}) => {
+  await login(page);
+  const status = page.locator('#status');
+  await expect(status).not.toBeEmpty();
+  await status.evaluate((node) => node.replaceChildren());
+  await expect(status).toHaveCSS('opacity', '0');
+  await expect(status).toHaveCSS('pointer-events', 'none');
+  await expect(status).toHaveCSS('visibility', 'visible');
+  await status.evaluate((node) => (node.textContent = '已儲存。'));
+  await expect(status).toHaveCSS('opacity', '1');
+  await expect(
+    page.getByRole('status').filter({ hasText: '已儲存。' })
+  ).toHaveCount(1);
+});
