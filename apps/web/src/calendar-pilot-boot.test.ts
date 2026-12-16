@@ -378,6 +378,55 @@ describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
     return { user, reuse, events };
   };
 
+  // Firebase has already switched to the other account by then, so the session
+  // has to end however the attempt finished.
+  it.each([
+    ['finished', undefined],
+    ['finished after a cancel', 'cancel'],
+    ['failed after the switch', 'fail']
+  ])('ends the session once when the other account %s', async (_n, how) => {
+    const { user, reuse, events } = setup();
+    reuse.save('uid_b', 'token_old');
+    const onWrongAccount = vi.fn();
+    await expect(
+      obtainFreshIdToken({
+        actorId: 'uid_a',
+        user,
+        reuse,
+        events,
+        onWrongAccount,
+        popup: () => Promise.reject(MFA),
+        mfa: () => {
+          user.uid = 'uid_b';
+          if (how === 'cancel')
+            events.dispatchEvent(new Event('beauessence:reauth-cancel'));
+          return how === 'fail'
+            ? Promise.reject(new Error('token refresh failed'))
+            : Promise.resolve('token_b');
+        }
+      })
+    ).rejects.toMatchObject({ userMessage: expect.stringContaining('登出') });
+    expect(onWrongAccount).toHaveBeenCalledOnce();
+    expect(reuse.get('uid_b')).toBeUndefined();
+  });
+
+  it('keeps the session when the same account cancels or fails', async () => {
+    const { user, reuse, events } = setup();
+    const onWrongAccount = vi.fn();
+    await expect(
+      obtainFreshIdToken({
+        actorId: 'uid_a',
+        user,
+        reuse,
+        events,
+        onWrongAccount,
+        popup: () => Promise.reject(MFA),
+        mfa: () => Promise.reject(new Error('wrong code'))
+      })
+    ).rejects.toThrow('wrong code');
+    expect(onWrongAccount).not.toHaveBeenCalled();
+  });
+
   it('does not store or return a token when another account was picked', async () => {
     const { user, reuse, events } = setup();
     await expect(
