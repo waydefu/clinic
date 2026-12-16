@@ -42,7 +42,7 @@ const NO_PATIENT = '尚未選擇患者，請先用上面的「找患者」。';
 const TARGET_CHANGED = '對象已變更，沒有送出，請重新選擇並確認。';
 const CONTENT_CHANGED = '欄位內容已變更，沒有送出，請核對後再按一次。';
 const REAUTH_PENDING =
-  '正在重新登入…會另外打開 Google 視窗。完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。';
+  '正在重新登入…如果打開了 Google 視窗，完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。';
 const TERMINATION_STATE_LABELS = Object.freeze({
   termination_pending: '合作終止通知進行中',
   controlled_retention: '受控保留期',
@@ -74,7 +74,10 @@ function synchronizePendingWriteKeyScope(csrf) {
 /** 這筆寫入動到誰：患者代碼，或合作終止個案（個案代碼在 action 裡）。 */
 function writeTargets(fingerprint) {
   const [action, payload] = fingerprint.split('\u0000');
-  const termination = /^termination-\w+-(\w+)/.exec(action)?.[1];
+  // 個案代碼可以含「-」，回執種類不會；所以從兩端的固定字樣往中間取。
+  const [, receipt, close] =
+    /^termination-(?:receipt-(.+)-\w+|close-(.+))$/.exec(action) ?? [];
+  const termination = receipt ?? close;
   return Object.entries(JSON.parse(payload))
     .filter(([name]) => /patientId$/i.test(name))
     .map(([, id]) => id)

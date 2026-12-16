@@ -197,6 +197,16 @@ describe('pending keys after another write to the same target', () => {
     expect(key('termination-receipt-term_b-data_return', receipt)).toBe(other);
     expect(key('termination-open', { noticeDate: '2026-12-11' })).toBe(open);
   });
+
+  it('tells termination cases apart when their ids contain a hyphen', () => {
+    const receipt = { expectedVersion: 1 };
+    const version = { expectedVersion: 2 };
+    const lost = key('termination-receipt-term-a-data_return', receipt);
+    const lostClose = key('termination-close-term-a', version);
+    key('termination-close-term-b', version);
+    expect(key('termination-receipt-term-a-data_return', receipt)).toBe(lost);
+    expect(key('termination-close-term-a', version)).toBe(lostClose);
+  });
 });
 
 describe('business view access invalidation cleanup', () => {
@@ -571,7 +581,7 @@ describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
     );
     expect(setStatus).toHaveBeenNthCalledWith(
       1,
-      '正在重新登入…會另外打開 Google 視窗。完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。'
+      '正在重新登入…如果打開了 Google 視窗，完成後請回到「預約營運工作臺」這個分頁，輸入驗證碼。'
     );
     expect(setStatus).toHaveBeenLastCalledWith('');
     expect(control.disabled).toBe(false);
