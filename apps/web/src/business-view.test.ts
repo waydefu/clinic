@@ -599,7 +599,8 @@ describe('createBusinessWriteRunner focus after the code dialog closes (U8a)', (
       disabled: false,
       isConnected: true,
       ownerDocument: doc,
-      focus: vi.fn()
+      // A disabled button cannot take focus in a browser.
+      focus: vi.fn(() => expect(control.disabled).toBe(false))
     };
     doc.activeElement = control;
     const run = createBusinessWriteRunner({
