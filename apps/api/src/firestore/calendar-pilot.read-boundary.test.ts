@@ -154,6 +154,20 @@ describe('CAL-PILOT API stored read boundary', () => {
   ] as const)(
     '$method stored read codec',
     ({ method, record, malformedRecord, expected }) => {
+      // The candidate list leaves one unreadable record out with a fixed-name
+      // warning; every other read still refuses it.
+      const expectUnreadable = async (call: Promise<unknown>) => {
+        if (method !== 'listCandidates')
+          return expect(call).rejects.toThrow('Unreadable CAL-PILOT record.');
+        const warn = vi
+          .spyOn(console, 'warn')
+          .mockImplementation(() => undefined);
+        await expect(call).resolves.toEqual([]);
+        expect(String(warn.mock.calls[0]?.[0])).toContain(
+          'calendar_candidate_unreadable'
+        );
+        warn.mockRestore();
+      };
       it('decodes valid records without changing them or transacting', async () => {
         const before = structuredClone(record);
         const { repository, runTransaction } = store(configuration, [record]);
@@ -179,9 +193,7 @@ describe('CAL-PILOT API stored read boundary', () => {
           const { repository, runTransaction } = store(configuration, [
             { ...record, schemaVersion }
           ]);
-          await expect(repository[method]()).rejects.toThrow(
-            'Unreadable CAL-PILOT record.'
-          );
+          await expectUnreadable(repository[method]());
           expect(runTransaction).not.toHaveBeenCalled();
         }
       );
@@ -190,9 +202,7 @@ describe('CAL-PILOT API stored read boundary', () => {
         const { repository, runTransaction } = store(configuration, [
           malformedRecord
         ]);
-        await expect(repository[method]()).rejects.toThrow(
-          'Unreadable CAL-PILOT record.'
-        );
+        await expectUnreadable(repository[method]());
         expect(runTransaction).not.toHaveBeenCalled();
       });
     }
@@ -655,18 +665,71 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     expect(block).not.toHaveProperty('appointmentPatientName');
   });
 
-  it('refuses a stored candidate that carries the read-time patient name', async () => {
+  it('leaves out a stored candidate that carries the read-time patient name', async () => {
     const { repository } = linkedStore(
       [
         candidate('cand_stored', 'cancel_appointment', 'appointment_open', {
           appointmentPatientName: '舊的姓名'
-        })
+        }),
+        candidate('cand_fine', 'cancel_appointment', 'appointment_open')
       ],
       {}
     );
-    await expect(repository.listCandidates()).rejects.toThrow(
-      'Unreadable CAL-PILOT record.'
-    );
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const listed = await repository.listCandidates();
+    expect(listed.map((item) => item.candidateId)).toEqual(['cand_fine']);
+    warn.mockRestore();
+  });
+
+  it('lists actionable candidates before unmatched ones, from two reads of the same index', async () => {
+    const reads: unknown[][] = [];
+    const rows = (...ids: string[]) =>
+      ids.map((id) => candidate(id, 'update_appointment', null));
+    const queryOf = (records: Record<string, unknown>[]) => ({
+      get: () =>
+        Promise.resolve({
+          docs: records.map((record) => ({
+            id: record['candidateId'],
+            exists: true,
+            data: () => record
+          }))
+        })
+    });
+    const collection = vi.fn(() => ({
+      where: (...args: unknown[]) => {
+        reads.push(args);
+        const unmatched = (args[2] as string[]).includes('unmatched');
+        return {
+          orderBy: () => ({
+            limit: () =>
+              queryOf(
+                unmatched
+                  ? rows('cand_u1', 'cand_u2').map((row) => ({
+                      ...row,
+                      status: 'unmatched',
+                      kind: 'unmatched'
+                    }))
+                  : rows('cand_p1', 'cand_p2')
+              )
+          })
+        };
+      }
+    }));
+    const repository = new FirestoreCalendarPilotRepository({
+      collection,
+      getAll: () => Promise.resolve([])
+    } as unknown as Firestore);
+    const listed = await repository.listCandidates();
+    expect(listed.map((item) => item.candidateId)).toEqual([
+      'cand_p1',
+      'cand_p2',
+      'cand_u1',
+      'cand_u2'
+    ]);
+    expect(reads).toEqual([
+      ['status', 'in', ['pending', 'conflict']],
+      ['status', 'in', ['unmatched']]
+    ]);
   });
 
   it('still lists the candidates when the enrichment reads are rejected', async () => {

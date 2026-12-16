@@ -79,6 +79,7 @@ const COLLECTIONS = {
   outbox: 'calendar_pilot_outbox'
 } as const;
 
+const CANDIDATE_LIST_LIMIT = 100;
 const LINKED_APPOINTMENT_KINDS: ReadonlySet<string> = new Set([
   'update_appointment',
   'cancel_appointment',
@@ -246,14 +247,39 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
   }
 
   public async listCandidates(): Promise<readonly CalendarChangeCandidate[]> {
-    const documents = await this.db
-      .collection(COLLECTIONS.candidates)
-      .where('status', 'in', ['pending', 'conflict', 'unmatched'])
-      .orderBy('createdAt', 'asc')
-      .limit(100)
-      .get();
+    // Changes that act on an appointment come first, so a long run of
+    // unmatched events cannot push them out of the page. Both reads use the
+    // same (status, createdAt) index.
+    const queue = (statuses: string[]) =>
+      this.db
+        .collection(COLLECTIONS.candidates)
+        .where('status', 'in', statuses)
+        .orderBy('createdAt', 'asc')
+        .limit(CANDIDATE_LIST_LIMIT)
+        .get();
+    const [actionable, unmatched] = await Promise.all([
+      queue(['pending', 'conflict']),
+      queue(['unmatched'])
+    ]);
+    const seen = new Set<string>();
+    const documents = [...actionable.docs, ...unmatched.docs]
+      .filter((document) => !seen.has(document.id) && seen.add(document.id))
+      .slice(0, CANDIDATE_LIST_LIMIT);
     const detectedStarts = new Map<string, string>();
-    const candidates = documents.docs.map((document) => {
+    const candidates = documents.flatMap((document) => {
+      // One unreadable candidate is left out; it must not fail the list.
+      const stored = CalendarPilotCandidateRecordSchema.strip().safeParse(
+        document.exists ? document.data() : undefined
+      );
+      if (!stored.success) {
+        console.warn(
+          JSON.stringify({
+            severity: 'WARNING',
+            event: 'calendar_candidate_unreadable'
+          })
+        );
+        return [];
+      }
       const {
         mirrorId: _mirrorId,
         expectedEtag: _expectedEtag,
@@ -265,10 +291,10 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         appointmentPatientName: _storedPatientName,
         sourceId: _sourceId,
         ...publicRecord
-      } = documentData(CalendarPilotCandidateRecordSchema.strip(), document);
+      } = stored.data;
       if (startsAtAtDetection !== undefined)
         detectedStarts.set(publicRecord.candidateId, startsAtAtDetection);
-      return publicRecord;
+      return [publicRecord];
     });
     // Clinic-managed update/cancel/conflict candidates (the worker labels them
     // 診所預約; CAL-PILOT events link into calendar_pilot_appointments, not

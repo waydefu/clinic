@@ -508,3 +508,26 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
     }
   );
 });
+
+describe('CAL-PILOT worker mirror read', () => {
+  function mirrorStore(data: unknown) {
+    const query = {
+      where: () => query,
+      limit: () => query,
+      get: () => Promise.resolve({ empty: false, docs: [{ data: () => data }] })
+    };
+    const db = { collection: () => query } as unknown as Firestore;
+    return new FirestoreCalendarSyncRepository(db, 'synthetic'.repeat(8));
+  }
+
+  it('treats an unreadable stored mirror as absent so the next commit rewrites it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await expect(
+      mirrorStore({ mirrorId: 7 }).findMirror('synthetic_source', 'event_1')
+    ).resolves.toBeUndefined();
+    expect(String(warn.mock.calls[0]?.[0])).toContain(
+      'calendar_sync_mirror_unreadable'
+    );
+    warn.mockRestore();
+  });
+});
