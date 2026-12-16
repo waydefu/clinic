@@ -131,3 +131,9 @@ overrides:
   # 2026-12-02: GHSA-7cfw-w2rf-f3jc; firebase-admin > @google-cloud/storage.
   # Same-major patch, published 2026-11-13.
   fast-xml-parser@^5: '5.12.1'
+  # 2026-12-17: GHSA-rfgr-cjwv-66j6 (>=7.0.0 <7.8.6, range-parsing ReDoS);
+  # runtime, fastify and firebase-admin > jsonwebtoken. Same-major patch,
+  # published 2026-11-02. Remove once the parents normally resolve >=7.8.6.
+  semver@^7: '7.8.6'
+  # Same advisory, 6.x floor 6.3.2; dev-only (make-dir, semver-diff).
+  semver@^6: '6.3.2'
