@@ -117,22 +117,6 @@ export const LEGACY_REQUEST_TAGS = Object.freeze([
   { id: 'foreign_national', label: '外籍人士' }
 ]);
 
-// 紙本初診基本資料表第五列「如何得知診所訊息」（20260514 版）。
-// 2026-09-22 起新預約不再收集（BOOKING-MINIMIZATION-2026-09-22），這份清單只用於
-// 顯示舊紀錄上的來源。
-export const PATIENT_SOURCE_TAGS = Object.freeze([
-  { id: 'web_search', label: '網路搜尋' },
-  { id: 'official_site', label: '診所官網' },
-  { id: 'instagram', label: 'Instagram' },
-  { id: 'facebook', label: 'Facebook' },
-  { id: 'forum', label: '論壇' },
-  { id: 'threads', label: 'Threads' },
-  { id: 'passing_by', label: '路過' },
-  { id: 'friend_referral', label: '親友介紹', needsReferrer: true },
-  { id: 'staff_referral', label: '員工介紹', needsReferrer: true },
-  { id: 'other', label: '其他' }
-]);
-
 export const FOLLOW_UP_NOTE_TAGS = Object.freeze([
   { id: 'nose_follow_up', label: '鼻回' },
   { id: 'throat_follow_up', label: '喉回' },
