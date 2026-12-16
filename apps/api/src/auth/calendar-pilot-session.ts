@@ -273,6 +273,23 @@ function sdkDenial(error: unknown): never {
   throw new AuthenticationRequiredError();
 }
 
+/** Firestore reports an update to a missing document as gRPC NOT_FOUND. */
+const SESSION_RECORD_GONE = 5;
+const ACCOUNT_GONE = 'auth/user-not-found';
+
+/** A target that no longer exists is already revoked; anything else rethrows. */
+function alreadyGone(code: string | number): (error: unknown) => void {
+  return (error) => {
+    if (
+      typeof error !== 'object' ||
+      error === null ||
+      !('code' in error) ||
+      error.code !== code
+    )
+      throw error;
+  };
+}
+
 /**
  * Google ID tokens are exchanged for an HttpOnly session cookie only after
  * verified email, allowlist membership and a TOTP second factor are proven.
@@ -632,6 +649,7 @@ export class CalendarPilotSessionService {
       .collection('calendar_pilot_sessions')
       .doc(sessionId)
       .update({ revokedAt: now })
+      .catch(alreadyGone(SESSION_RECORD_GONE))
       .then(() => {
         this.emitGate({
           correlationId,
@@ -651,6 +669,7 @@ export class CalendarPilotSessionService {
       });
     const firebaseRevoke = this.auth
       .revokeRefreshTokens(decoded.uid)
+      .catch(alreadyGone(ACCOUNT_GONE))
       .then(() => {
         this.emitGate({
           correlationId,
