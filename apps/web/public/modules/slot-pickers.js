@@ -13,9 +13,18 @@ import { formatFullDate, formatTime } from './ui-format.js';
 
 let booking;
 
+// 等樣式的期間，同一個位置可能又被要求畫一次（換掛號別、連按重試）：只畫最後那一次。
+const turns = new WeakMap();
+async function stylesReady(host) {
+  const turn = {};
+  turns.set(host, turn);
+  await loadSlotCalendarStyles();
+  return turns.get(host) === turn;
+}
+
 /** 建立預約：月曆只掛一份，之後的重畫只更新資料，翻到一半的月份與焦點留著。 */
 export async function bookingPicker(ctx, slotKind, selectedSlotId) {
-  await loadSlotCalendarStyles();
+  if (!(await stylesReady(ctx.elements.slots))) return;
   const options = {
     slots: bookableSlots(ctx.state, slotKind),
     selectedSlotId,
@@ -32,15 +41,16 @@ export async function bookingPicker(ctx, slotKind, selectedSlotId) {
   };
   ctx.elements['slot-summary'].textContent =
     `${options.slots.length} 個可預約時段`;
-  if (booking === undefined)
+  // 失敗說明會蓋掉月曆；月曆不在畫面上就重新掛，不能更新已經脫離頁面的那一份。
+  if (ctx.elements.slots.querySelector('.sc') === null)
     booking = mountSlotCalendar(ctx.elements.slots, options);
   else booking.update(options);
 }
 
 /** 改期：打開那一張的表單時才畫，選到的時段放進隱藏欄位交給原本的送出流程。 */
 export async function reschedulePicker(ctx, form, appointmentId) {
-  await loadSlotCalendarStyles();
   const host = form.querySelector('[data-slot-host]');
+  if (!(await stylesReady(host))) return;
   const appointment = ctx.state.appointments.find(
     (item) => item.id === appointmentId
   );
@@ -95,7 +105,7 @@ export async function followUpPicker(ctx, form) {
   const id = form.dataset.followUpForm;
   const group = form.querySelector('[data-follow-up-slot]');
   if (!followUpAllowed(ctx.state, id)) return group.remove();
-  await loadSlotCalendarStyles();
+  if (!(await stylesReady(group))) return;
   group.className = 'follow-up-field follow-up-slot';
   group.innerHTML = assertRenderable(
     '<p class="field-label">直接約回診時段（可以不選）</p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
@@ -181,10 +191,10 @@ async function saveAndBook(ctx, form, slotId) {
   } catch (error) {
     const reason = error.message.replace(/[。.]$/, '');
     // 連線中斷或服務忙線時，伺服器可能已經約成；不能說「沒有約成」。留著同一個
-    // 時段，再按一次會沿用同一把冪等鍵，不會多一筆。
+    // 時段，重試會沿用同一把冪等鍵，不會多一筆。
     const unsure = error.retryable === true;
     const note = unsure
-      ? `已記錄需要回診，但還不確定時段有沒有約成：${reason}。請再按一次「儲存回診指示」，不會重複預約。`
+      ? `已記錄需要回診，但還不確定時段有沒有約成：${reason}。請按「重試」確認，不會重複預約。`
       : `已記錄需要回診，但時段沒有約成：${reason}。時段被約走時請重選一個，再按「儲存回診指示」；其他原因請先處理。`;
     picks.set(id, unsure ? { slotId, note } : { note });
     ctx.render();

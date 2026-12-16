@@ -962,6 +962,76 @@ test.describe('工作臺預約生命週期', () => {
     await expect(slots.locator('.sc-picked')).toHaveText(picked ?? '');
   });
 
+  // 「確認回診」會連續要求畫兩次月曆；樣式還在載入時，第二次不能當作已載好。
+  test('從確認回診打開月曆時樣式載入失敗，重試後月曆出現且是回診時段', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
+    await form.locator('select[name="status"]').selectOption('required');
+    await form.locator('button[type="submit"]').click();
+    const card = page.locator('[data-follow-up-pending]').first();
+    await expect(card).toBeVisible();
+    // 重新載入讓樣式回到還沒抓過的狀態。
+    let failures = 1;
+    await page.route('**/slot-calendar*.css', async (route) => {
+      if (failures-- > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await route.abort();
+      } else await route.continue();
+    });
+    await page.goto('/staff#appointments-section');
+    await page.reload();
+    await showAllAppointments(page);
+    await card.locator('[data-follow-up-book]').click();
+    const slots = page.locator('#slots');
+    await slots.getByRole('button', { name: '重試' }).click();
+    await expect(slots.locator('[data-sc-month]')).toBeVisible();
+    await expect(slots.locator('.sc')).toHaveCount(1);
+    await chooseCalendarSlot(slots);
+    // 回診走 15 分與 45 分（初診是整點與半點）。
+    await expect(slots.locator('[data-select-slot].is-selected')).toContainText(
+      /:(15|45)/
+    );
+  });
+
+  test('清單樣式下焦點那一天被約滿後，鍵盤仍進得了日期', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await login(page);
+    await page.goto('/staff#appointments-section');
+    await openDisclosure(page, '#booking-workflow');
+    await expect(page.locator('#slots [data-sc-month]')).toBeVisible();
+    await page.evaluate(async () => {
+      const loaded = performance
+        .getEntriesByType('resource')
+        .find(({ name }) => /slot-calendar[^/]*\.js$/.test(name));
+      const { mountSlotCalendar } = (await import(loaded!.name)) as {
+        mountSlotCalendar: (
+          host: Element,
+          options: object
+        ) => { update: (next: object) => void };
+      };
+      const day = (date: string) => ({
+        id: date,
+        startsAt: `${date}T02:00:00Z`
+      });
+      const host = document.createElement('div');
+      host.id = 'sc-probe';
+      document.querySelector('#slots')!.replaceWith(host);
+      const calendar = mountSlotCalendar(host, {
+        slots: [day('2030-01-10'), day('2030-01-11')],
+        onSelect: () => {}
+      });
+      calendar.update({ slots: [day('2030-01-11')] });
+    });
+    const tabbable = page.locator('#sc-probe [data-slot-day][tabindex="0"]');
+    await expect(tabbable).toHaveAttribute('data-slot-day', '2030-01-11');
+    await expect(tabbable).toBeVisible();
+  });
+
   test('回診時段選了可以取消，取消後只登錄回診指示', async ({ page }) => {
     await login(page);
     await createBooking(page);

@@ -120,11 +120,18 @@ export function opening(m, selectedSlotId, slots) {
 
 /**
  * 由呼叫端在掛月曆前等它，不放在模組頂層：模組執行失敗會被瀏覽器永久記住，
- * 按「重試」就永遠拿到同一個錯誤。
+ * 按「重試」就永遠拿到同一個錯誤。載入中的要求共用同一個結果，失敗就清掉讓下次重抓。
  */
+let styles;
 export function loadSlotCalendarStyles(documentRef = globalThis.document) {
-  if (documentRef.querySelector('link[data-slot-calendar-style]'))
-    return Promise.resolve();
+  styles ??= requestStyles(documentRef).catch((error) => {
+    styles = undefined;
+    throw error;
+  });
+  return styles;
+}
+
+function requestStyles(documentRef) {
   const stylesheet = documentRef.createElement('link');
   stylesheet.rel = 'stylesheet';
   stylesheet.href = '../slot-calendar.css';
@@ -215,6 +222,7 @@ export function mountSlotCalendar(
   clear.type = 'button';
   clear.textContent = '不約時段';
   clear.hidden = true;
+  // 監聽都掛在自己的節點上：同一個容器重新掛載時，舊的那份跟著離開。
   container.replaceChildren(body, picked);
   if (optional) container.append(clear);
 
@@ -261,7 +269,7 @@ export function mountSlotCalendar(
     render();
   };
 
-  container.addEventListener('click', (event) => {
+  body.addEventListener('click', (event) => {
     if (m === undefined) return;
     const step = event.target.closest('[data-sc-step]');
     if (step !== null) {
@@ -287,11 +295,11 @@ export function mountSlotCalendar(
     choose(optional && slotId === current.selectedSlotId ? undefined : slotId);
   });
 
-  container.addEventListener('change', (event) => {
+  body.addEventListener('change', (event) => {
     if (m === undefined || !event.target.matches('[data-sc-month]')) return;
     goTo(event.target.value, firstDayIn(m, event.target.value));
   });
-  container.addEventListener('keydown', (event) => {
+  body.addEventListener('keydown', (event) => {
     const day = event.target.closest?.('[data-slot-day]');
     if (m === undefined || day === null || day === undefined) return;
     const listed =
@@ -315,6 +323,7 @@ export function mountSlotCalendar(
       const chosenChanged =
         next.selectedSlotId !== undefined &&
         next.selectedSlotId !== current.selectedSlotId;
+      const focusWasOpen = m?.days.has(view.focusDate) === true;
       current = { ...current, ...next };
       m = model(current.slots);
       if (m === undefined) {
@@ -325,10 +334,14 @@ export function mountSlotCalendar(
       const fresh = opening(m, current.selectedSlotId, current.slots);
       const keepMonth =
         view.ym !== undefined && view.ym >= m.first && view.ym <= m.last;
+      // 焦點那一天剛被約滿：清單樣式會把它收起來，鍵盤就進不了日期。
+      const focusDate =
+        focusWasOpen && !m.days.has(view.focusDate)
+          ? firstDayIn(m, view.ym)
+          : view.focusDate;
       view = {
         ym: keepMonth && !chosenChanged ? view.ym : fresh.ym,
-        focusDate:
-          keepMonth && !chosenChanged ? view.focusDate : fresh.focusDate,
+        focusDate: keepMonth && !chosenChanged ? focusDate : fresh.focusDate,
         selectedDay:
           m.days.has(view.selectedDay) && !chosenChanged
             ? view.selectedDay
