@@ -19,7 +19,22 @@ const VALID_UTC = ['2028-02-29T01:00:00Z', '2028-02-29T01:00:00.123456789Z'];
 // These are query-result doubles, not Firestore query or transaction semantics.
 function fakeStore(nextAttemptAt?: string) {
   const docs =
-    nextAttemptAt === undefined ? [] : [{ data: () => ({ nextAttemptAt }) }];
+    nextAttemptAt === undefined
+      ? []
+      : [
+          {
+            id: 'synthetic_job',
+            data: () => ({
+              appointmentId: 'synthetic_appointment',
+              idempotencyKey: 'synthetic_key',
+              status: 'pending',
+              attempts: 0,
+              correlationId: 'corr_synthetic_job',
+              causationId: 'audit_synthetic_job',
+              nextAttemptAt
+            })
+          }
+        ];
   const query = {
     where: () => query,
     orderBy: () => query,
@@ -141,3 +156,31 @@ describe.each(['inspect', 'run'] as const)(
     );
   }
 );
+
+describe('readOutboxQueueSnapshot read boundary', () => {
+  it('does not take the age from a job that does not decode', async () => {
+    const query = {
+      where: () => query,
+      orderBy: () => query,
+      limit: () => query,
+      get: () =>
+        Promise.resolve({
+          size: 1,
+          empty: false,
+          docs: [
+            {
+              id: 'synthetic_job',
+              data: () => ({
+                nextAttemptAt: '2028-02-29T00:59:00.123456789Z',
+                attempts: 'x'
+              })
+            }
+          ]
+        })
+    };
+    const db = { collection: () => query } as unknown as Firestore;
+    await expect(
+      readOutboxQueueSnapshot(db, VALID_UTC[1]!)
+    ).resolves.toMatchObject({ oldestPendingAgeSeconds: 0 });
+  });
+});

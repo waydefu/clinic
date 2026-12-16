@@ -59,7 +59,9 @@ beforeEach(async () => {
   await db.collection(APPOINTMENTS_COLLECTION).doc(appointmentId).set({
     status: 'confirmed',
     startsAt: '2030-01-02T04:00:00.000Z',
-    bookingKind: 'initial'
+    bookingKind: 'initial',
+    slotId: 'slot_001',
+    patientId: 'patient_001'
   });
   await job().set({
     schemaVersion: 1,

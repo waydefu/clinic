@@ -163,6 +163,7 @@ async function seedJob(id = 'outbox_001'): Promise<void> {
     status: 'confirmed',
     startsAt: '2030-01-02T04:00:00.000Z',
     bookingKind: 'initial',
+    slotId: 'slot_001',
     patientId: 'patient_001',
     // 以下欄位刻意存在，用來證明它們不會外洩到日曆。
     patientName: '合成患者欄位',
@@ -563,6 +564,7 @@ describe('outbox worker', () => {
       status: 'confirmed',
       startsAt: '2030-01-02T06:15:00.000Z',
       bookingKind: 'follow_up',
+      slotId: 'slot_002',
       patientId: 'patient_001'
     });
     await db.collection(OUTBOX_COLLECTION).doc('outbox_follow_up_appt').set({
@@ -1247,6 +1249,7 @@ describe('follow-up reminder projection follows the latest stored decision', () 
       status: 'completed',
       startsAt: '2030-01-02T04:00:00.000Z',
       bookingKind: 'initial',
+      slotId: 'slot_001',
       patientId: 'patient_001'
     });
   }
@@ -1744,6 +1747,7 @@ describe('follow-up reminder projection follows the latest stored decision', () 
         status,
         startsAt,
         bookingKind: 'initial',
+        slotId: 'slot_001',
         patientId: PATIENT_ID
       });
     }

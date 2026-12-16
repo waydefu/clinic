@@ -29,6 +29,9 @@ import {
 
 import {
   AppointmentNoteTagSchema,
+  PatientLookupRecordSchema,
+  PatientRecordSchema,
+  ReturnSessionRecordSchema,
   type AppointmentNoteTag,
   type PatientIntake
 } from '@beauessence/contracts';
@@ -321,6 +324,25 @@ function stringArrayField(
     : [];
 }
 
+/** A stored patient row that does not match its shape is refused, never used. */
+export function readPatientRecord(
+  data: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
+  if (data !== undefined && !PatientRecordSchema.safeParse(data).success)
+    throw new DomainError('INVALID_VALUE', 'The patient record is unreadable.');
+  return data;
+}
+
+function readLookupPatientIds(
+  data: Record<string, unknown> | undefined
+): string[] {
+  if (data === undefined) return [];
+  const parsed = PatientLookupRecordSchema.safeParse(data);
+  if (!parsed.success)
+    throw new DomainError('INVALID_VALUE', 'The patient lookup is unreadable.');
+  return parsed.data.patientIds;
+}
+
 function withinWindow(query: Query, window: AppointmentListWindow | undefined) {
   return window === undefined
     ? query
@@ -390,7 +412,7 @@ export function patientFlaggedAtOf(
 export function assertPatientNotArchived(
   patient: Record<string, unknown> | undefined
 ): void {
-  if (isArchivedPatient(patient)) throw new ConflictError();
+  if (isArchivedPatient(readPatientRecord(patient))) throw new ConflictError();
 }
 
 /**
@@ -546,7 +568,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     // creates for the same key retry and the second sees the first's patient.
 
     const index = await transaction.get(lookupRef);
-    const ids = [...new Set(stringArrayField(index.data(), 'patientIds'))];
+    const ids = [...new Set(readLookupPatientIds(index.data()))];
     const snapshots =
       ids.length === 0
         ? []
@@ -555,19 +577,21 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
               this.db.collection(PATIENT_COLLECTIONS.patients).doc(id)
             )
           );
+    // Every read is checked before any write is planned.
+    const records = snapshots.map((snapshot) =>
+      readPatientRecord(snapshot.data())
+    );
     // Archive candidates stay private. A new intake may raise staff attention,
     // but must not revive an archive or disclose its identity/history.
     const pendingArchivedPatientIds = snapshots
-      .filter(
-        (snapshot) => snapshot.exists && isArchivedPatient(snapshot.data())
-      )
+      .filter((snapshot, i) => snapshot.exists && isArchivedPatient(records[i]))
       .map((snapshot) => snapshot.id);
     const pendingReview =
       pendingArchivedPatientIds.length > 0
         ? { identityReviewRequired: true as const }
         : {};
     const candidates: PatientCandidate[] = snapshots.flatMap((snapshot, i) => {
-      const data = snapshot.data();
+      const data = records[i];
       if (!snapshot.exists || isArchivedPatient(data)) return [];
       return [
         {
@@ -582,21 +606,23 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       // Only this freshly matched active record is updated. Archived records
       // are never revived or copied; old and newly found private refs remain
       // pending until an explicit identity-confirmation operation.
-      const reused = snapshots[ids.indexOf(decision.patientId)];
+      const reusedAt = ids.indexOf(decision.patientId);
+      const reused = snapshots[reusedAt];
+      const reusedData = records[reusedAt];
       const pendingIds = [
         ...new Set([
-          ...stringArrayField(reused?.data(), 'pendingArchivedPatientIds'),
+          ...stringArrayField(reusedData, 'pendingArchivedPatientIds'),
           ...pendingArchivedPatientIds
         ])
       ].filter((id) => id !== decision.patientId);
       const needsReview =
-        reused?.data()?.['identityReviewRequired'] === true ||
+        reusedData?.['identityReviewRequired'] === true ||
         pendingIds.length > 0;
       const review = needsReview
         ? { identityReviewRequired: true as const }
         : {};
       const missingContact =
-        stringField(reused?.data(), 'phoneDigits') === undefined;
+        stringField(reusedData, 'phoneDigits') === undefined;
       return {
         patientId: decision.patientId,
         ...review,
@@ -658,7 +684,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       .collection(PATIENT_COLLECTIONS.lookupIndex)
       .doc(opaqueLookupIdentity(digits, birthDate))
       .get();
-    const candidateIds = stringArrayField(lookup.data(), 'patientIds');
+    const candidateIds = readLookupPatientIds(lookup.data());
     const candidates =
       candidateIds.length === 0
         ? []
@@ -667,12 +693,13 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
               this.db.collection(PATIENT_COLLECTIONS.patients).doc(id).get()
             )
           );
+    const records = candidates.map((candidate) =>
+      readPatientRecord(candidate.data())
+    );
     const patientId = resolveReturnCandidate(
       candidateIds.filter((_, index) => {
         const candidate = candidates[index];
-        return (
-          candidate?.exists === true && !isArchivedPatient(candidate.data())
-        );
+        return candidate?.exists === true && !isArchivedPatient(records[index]);
       })
     );
     if (patientId === undefined) return undefined;
@@ -680,7 +707,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       await this.effectiveFollowUp(patientId);
     if (state === undefined) return undefined;
     const patientIndex = candidateIds.indexOf(patientId);
-    const rawName = stringField(candidates[patientIndex]?.data(), 'name');
+    const rawName = stringField(records[patientIndex], 'name');
     const maskedName =
       rawName === undefined ? undefined : maskPatientName(rawName);
     const dueAt = stringField(source, 'followUpDueAt');
@@ -749,18 +776,19 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       .doc(sessionId)
       .get();
     if (!snapshot.exists) return undefined;
-    const data = snapshot.data() ?? {};
-    if (!isUnexpiredReturnSession(data['expiresAt'], nowUtc)) {
+    // An unreadable session is no session: refuse it without a lookup.
+    const session = ReturnSessionRecordSchema.safeParse(snapshot.data());
+    if (!session.success) return undefined;
+    if (!isUnexpiredReturnSession(session.data.expiresAt, nowUtc)) {
       return undefined;
     }
-    const patientId = stringField(data, 'patientId');
-    if (patientId === undefined || !OPAQUE_RETURN_ID.test(patientId))
-      return undefined;
+    const patientId = session.data.patientId;
     const patient = await this.db
       .collection(PATIENT_COLLECTIONS.patients)
       .doc(patientId)
       .get();
-    return patient.exists && !isArchivedPatient(patient.data())
+    return patient.exists &&
+      !isArchivedPatient(readPatientRecord(patient.data()))
       ? patientId
       : undefined;
   }

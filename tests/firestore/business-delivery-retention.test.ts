@@ -784,13 +784,17 @@ describe('permanent deletion', () => {
       ['appointment_ret_export_unflagged', PATIENT_ID],
       ['appointment_ret_export_active', 'patient_ret_export_active']
     ] as const) {
-      await db.collection(COLLECTIONS.appointments).doc(id).set({
-        patientId,
-        startsAt: '2030-10-02T04:00:00.000Z',
-        bookingKind: 'initial',
-        itemId: 'service_snoring',
-        status: 'completed'
-      });
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc(id)
+        .set({
+          patientId,
+          slotId: `slot_${id}`,
+          startsAt: '2030-10-02T04:00:00.000Z',
+          bookingKind: 'initial',
+          itemId: 'service_snoring',
+          status: 'completed'
+        });
     }
     await db
       .collection(PATIENT_COLLECTIONS.patients)

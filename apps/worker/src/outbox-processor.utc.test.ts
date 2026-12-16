@@ -6,7 +6,8 @@ import { clinicEventEnd } from './calendar-port.js';
 import {
   APPOINTMENTS_COLLECTION,
   OUTBOX_COLLECTION,
-  OutboxProcessor
+  OutboxProcessor,
+  PATIENTS_COLLECTION
 } from './outbox-processor.js';
 
 function setup() {
@@ -76,10 +77,16 @@ function setupStoredLease(
               data: () => ({
                 status: 'confirmed',
                 startsAt: LEASE_NOW,
-                bookingKind: 'initial'
+                bookingKind: 'initial',
+                slotId: 'synthetic_slot',
+                patientId: 'synthetic_patient'
               })
             })
         })
+      };
+    if (name === PATIENTS_COLLECTION)
+      return {
+        doc: () => ({ get: () => Promise.resolve({ exists: false }) })
       };
     throw new Error('Unexpected collection in synthetic lease fixture.');
   });

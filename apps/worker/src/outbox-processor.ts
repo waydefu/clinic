@@ -7,6 +7,7 @@ import {
   followUpActivePointerId,
   isDue,
   isUtcIsoTimestamp,
+  parseAppointmentSnapshot,
   parseOutboxSnapshot,
   planOutboxAttempt,
   resolveEffectiveFollowUpState,
@@ -131,7 +132,7 @@ export function actionForStatus(status: string): CalendarAction {
   if (CANCEL_PROJECTION_STATUSES.has(status)) return 'cancel';
   throw new DomainError(
     'INVALID_VALUE',
-    `Calendar projection refused unknown appointment status ${status}.`
+    'Calendar projection refused unknown appointment status.'
   );
 }
 
@@ -457,13 +458,18 @@ export class OutboxProcessor {
     const owned = await this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(reference);
       if (!snapshot.exists) return false;
-      const current = snapshot.data() as {
-        leaseOwner?: unknown;
-        generation?: unknown;
-      };
+      // An unreadable job cannot prove this worker still holds the lease, so it
+      // is left alone; the claim isolates it as a dead letter.
+      let current: Record<string, unknown>;
+      try {
+        parseOutboxSnapshot(snapshot.id, snapshot.data());
+        current = snapshot.data() as Record<string, unknown>;
+      } catch {
+        return false;
+      }
       if (
-        current.leaseOwner !== job.leaseOwner ||
-        current.generation !== job.generation
+        current['leaseOwner'] !== job.leaseOwner ||
+        current['generation'] !== job.generation
       )
         return false;
       transaction.update(reference, {
@@ -655,6 +661,11 @@ export class OutboxProcessor {
         }
         // A stale retention job touches nothing: no status read, no Calendar.
         if (gate !== 'skip') action = actionForStatus(projectionStatus);
+        // A stored appointment that cannot be read is never written to the
+        // Calendar; the DomainError settles this job as a dead letter and the
+        // batch goes on. A removal needs only the stable event id, so it runs.
+        if (action === 'upsert' && appointment.exists)
+          parseAppointmentSnapshot(appointment.id, recorded);
         assertOutboxTraceContext(job);
         const projectionStartedAt = at();
         const projectionTimeoutMs =
