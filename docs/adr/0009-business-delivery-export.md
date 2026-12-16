@@ -24,6 +24,9 @@
 | `GET /v1/business-delivery/exports/:id/download` | 同上 | 每次重查狀態；`text/csv`、`attachment`、`no-store` |
 | `POST /v1/business-delivery/exports/:id/revoke` | 同上 | 立即刪檔並禁止下載 |
 
+> 2026-12-17 修訂（[決策登記](../product/phase-1-decision-register.md) `STAFF-STEP-UP-2026-12-17`，核准並切換到新模式後生效）：建立匯出改查後端的
+> 驗證紀錄，不再送 `x-reauth-id-token`；下載也要驗證碼，撤銷不要。
+
 - 權限只給 `manager`。功能關閉、ID 格式不對或查無此檔一律 404。
 - 欄位由伺服器固定（`BUSINESS_EXPORT_COLUMNS`），用戶端不能選欄位或格式；`xlsx` 直接拒絕。
 - 日期為台北日曆日（含頭尾），單檔最長 366 天（工程上限，讓一個檔案在一個交易內完成）。
