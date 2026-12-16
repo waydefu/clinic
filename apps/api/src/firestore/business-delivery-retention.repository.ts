@@ -17,7 +17,10 @@ import {
   type ApprovedBusinessDeliveryPolicy,
   type RetentionOperation
 } from '@beauessence/domain';
-import { OpaqueIdentifierSchema } from '@beauessence/contracts';
+import {
+  FollowUpDecisionSchema,
+  OpaqueIdentifierSchema
+} from '@beauessence/contracts';
 import type {
   ApiErrorReason,
   PatientArchivedResponse,
@@ -244,11 +247,18 @@ async function calendarInputs(
       startsAt: stringField(appointment.data(), 'startsAt')
     })),
     followUps: followUps.docs.map((followUp) => {
+      // An unreadable decision could hide a reminder from the retention plan.
       const data: Record<string, unknown> = followUp.data() ?? {};
+      const dueAt = data['dueAt'];
+      if (
+        !FollowUpDecisionSchema.safeParse(data['decision']).success ||
+        (dueAt !== undefined && dueAt !== null && typeof dueAt !== 'string')
+      )
+        throw new ConflictError();
       return {
         appointmentId: followUp.id,
         decision: data['decision'],
-        dueAt: data['dueAt']
+        dueAt
       };
     })
   };

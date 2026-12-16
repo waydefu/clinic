@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   assertUtcTimestamp,
+  parseAppointmentSnapshot,
   DomainError,
   renderBusinessExportCsvFile,
   resolveApprovedBusinessDeliveryPolicy,
@@ -214,6 +215,9 @@ export class FirestoreBusinessExportRepository {
           'INVALID_VALUE',
           'the export is too large; choose a shorter date range.'
         );
+      // A stored appointment that does not decode refuses the whole export.
+      for (const document of appointments.docs)
+        parseAppointmentSnapshot(document.id, document.data());
       const unflaggedAppointments = appointments.docs.filter(
         (document) => document.data()['patientArchived'] !== true
       );
