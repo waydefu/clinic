@@ -33,10 +33,8 @@ import type {
   ClinicCalendarReviewCommand,
   ClinicCalendarReviewDecider
 } from '../calendar/clinic-calendar-review.application-service.js';
-import {
-  COLLECTIONS,
-  type FirestoreBookingRepository
-} from './booking.repository.js';
+import type { FirestoreBookingRepository } from './booking.repository.js';
+import { COLLECTIONS } from './booking/collections.js';
 import { parsePilotIdempotencyRecord } from './calendar-pilot.repository.js';
 import {
   ConflictError,

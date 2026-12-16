@@ -22,7 +22,7 @@
 
 | 模組（`apps/api/src/`） | 責任 | 擁有的資料 | 主要入口 |
 | --- | --- | --- | --- |
-| `appointments/` | 預約的建立、改期、取消、到診、未到、備註、回診決定、諮詢師指派、注意標記 | `appointments`、`follow_ups`、`patient_follow_up_states`、每位病人與每支手機的預約占用；存取在 `firestore/booking.repository.ts`（只轉呼叫）與 `firestore/booking/`（每個操作一個檔）、`firestore/phone-booking-guards.ts` | `appointment.controller.ts` |
+| `appointments/` | 預約的建立、改期、取消、到診、未到、備註、回診決定、諮詢師指派、注意標記 | `appointments`、`follow_ups`、`patient_follow_up_states`、每位病人與每支手機的預約占用；存取在 `firestore/booking.repository.ts`（讀取與轉呼叫）與 `firestore/booking/`（寫入，依操作分檔）、`firestore/phone-booking-guards.ts` | `appointment.controller.ts` |
 | `consultants/` | 諮詢師名單 | `consultants`；存取在 `firestore/consultant.repository.ts` | `consultant.controller.ts` |
 | `schedule/` | 營業時間發布、時段產生 | 發布的班表與時段；存取在 `firestore/schedule.repository.ts` | `schedule.controller.ts` |
 | `patients/` | 找出或建立病人、合併、回診身分確認 | `patients`、查詢索引、`return_sessions` | `patient-directory.ts`（由預約流程呼叫） |
@@ -88,4 +88,4 @@
 
 - 冪等操作名稱同時列在 `packages/domain/src/idempotency.ts`、`packages/contracts/src/idempotency.ts` 與 `apps/api/src/idempotency/appointment-idempotency.ts`。
 - 路由同時列在權限表測試、`booking-route-truth.mjs`、`unrouted-inventory.json` 與 [API 合約](api-v1-contract.md)。
-- `booking.repository.ts` 已拆成 `firestore/booking/` 下每個操作一個檔；`booking-writes.ts`（約 330 行）是兩個以上操作共用的寫入步驟，改它會影響多個操作。
+- `booking.repository.ts` 的寫入已依操作拆到 `firestore/booking/`；`booking-writes.ts`（約 330 行）是兩個以上操作共用的寫入步驟，改它會影響多個操作。
