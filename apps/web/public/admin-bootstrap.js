@@ -19,7 +19,6 @@ import {
   renderOutbox,
   renderReleases,
   renderSchedule,
-  renderSlots,
   renderTagPicker,
   renderTasks,
   summaryCounts
@@ -1037,14 +1036,48 @@ function countSummary(summaryKey, listKey, selector, unit) {
   elements[summaryKey].textContent = `${count} ${unit}`;
 }
 
-// 時段清單在四個地方重畫（首次 render、切換掛號別、選取時段、建立完成）。
-// 集中成一個函式，摘要才不會有某條路徑忘了更新。
-function renderSlotList() {
-  elements.slots.innerHTML = assertRenderable(
-    renderSlots(state, slotKind, selectedSlotId)
-  );
-  countSummary('slot-summary', 'slots', '[data-select-slot]', '個可預約時段');
+// 月曆與它的接線在 slot-pickers.js，櫃台用到才載入；載入失敗就地顯示重試。
+const pickerContext = {
+  elements,
+  get state() {
+    return state;
+  },
+  editingFollowUps,
+  message,
+  post,
+  render,
+  runUiAction,
+  selectSlot(id) {
+    selectedSlotId = id;
+    renderBookingForm();
+    showFieldError(elements['booking-slot-group']);
+  }
+};
+async function picker(name, host, ...args) {
+  if (!host.hasChildNodes()) host.textContent = '載入月曆中…';
+  try {
+    (await import('./modules/slot-pickers.js'))[name](pickerContext, ...args);
+  } catch {
+    host.innerHTML = assertRenderable(
+      '月曆目前無法載入。<button class="button" type="button">重試</button>'
+    );
+    host.firstElementChild.onclick = () => picker(name, host, ...args);
+  }
 }
+
+function pickFollowUpSlots(forms) {
+  for (const form of forms) {
+    const group = form.querySelector('[data-follow-up-slot]:empty');
+    if (group && form.elements.status.value === 'required')
+      picker('followUpPicker', group, form);
+  }
+}
+
+function renderSlotList() {
+  if (elements['booking-workflow'].open || elements.slots.hasChildNodes())
+    picker('bookingPicker', elements.slots, slotKind, selectedSlotId);
+}
+elements['booking-workflow'].addEventListener('toggle', renderSlotList);
 
 function renderSummary() {
   // T2-WB-02：三張卡是「今日工作」，與它們連結的清單（預設即當日）同一口徑，
@@ -1165,6 +1198,7 @@ function render() {
   );
   activateFormPlaceholders(elements['follow-up-list']);
   activateFormPlaceholders(elements['case-assignment-list']);
+  pickFollowUpSlots(elements['follow-up-list'].querySelectorAll('form'));
   // 每個清單的內容都是整批置換，所以清單本身不是 live region；改由這些簡短的
   // 摘要負責公告「變了、現在有幾筆」。詳見 index.html 裡 #appointments 上方的
   // 說明。計數一律直接數 DOM，數字才不會和實際畫出來的東西分家。
@@ -1827,24 +1861,6 @@ elements['appointment-page-next'].addEventListener('click', () => {
   renderAppointmentList();
 });
 
-elements.slots.addEventListener('click', (event) => {
-  const button = event.target.closest('[data-select-slot]');
-  if (button === null) return;
-  selectedSlotId = button.dataset.selectSlot;
-  renderSlotList();
-  // 重畫換掉了剛按的那顆，焦點留在新的同一顆上（WS-3）。
-  elements.slots
-    .querySelector(`[data-select-slot="${CSS.escape(selectedSlotId)}"]`)
-    ?.focus();
-  renderBookingForm();
-  showFieldError(elements['booking-slot-group']);
-  message(
-    '已選擇時段，確認資料後按下方「建立預約」。',
-    'success',
-    'booking-form-status'
-  );
-});
-
 elements['booking-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   // 漏填、格式錯、沒勾療程、沒選時段一次列出：每一欄、每一組在自己下方寫出原因，
@@ -1855,7 +1871,7 @@ elements['booking-form'].addEventListener('submit', async (event) => {
   if (issues.length > 0) {
     const first = elements[issues[0]];
     (first.matches('fieldset')
-      ? first.querySelector('button:not([disabled]), input')
+      ? first.querySelector('[data-slot-day][tabindex="0"], input')
       : first
     )?.focus();
     return message(
@@ -2232,7 +2248,9 @@ elements.appointments.addEventListener('click', async (event) => {
     const form = document.querySelector(`[data-reschedule-form="${id}"]`);
     if (form !== null) {
       form.hidden = !form.hidden;
-      if (!form.hidden) form.querySelector('select')?.focus();
+      const host = form.querySelector('[data-slot-host]');
+      if (!form.hidden && !host.hasChildNodes())
+        picker('reschedulePicker', host, form, id);
     }
     return;
   }
@@ -2418,7 +2436,7 @@ elements.appointments.addEventListener('submit', async (event) => {
   if (form === null) return;
   event.preventDefault();
   const slotId = new FormData(form).get('slotId');
-  if (!slotId) return message('沒有可改期的時段。', 'error');
+  if (!slotId) return message('請先選好新的時段。', 'error');
   const id = form.dataset.rescheduleForm;
   await runUiAction({
     control: event.submitter,
@@ -2654,6 +2672,7 @@ elements['follow-up-list'].addEventListener(
 elements['follow-up-list'].addEventListener('change', (event) => {
   if (event.target.getAttribute('aria-invalid') === 'true')
     showFieldError(event.target);
+  if (event.target.name === 'status') pickFollowUpSlots([event.target.form]);
 });
 
 // 建立預約的檢查，依畫面由上到下的順序；規則和 domain 的病患資料檢查一致

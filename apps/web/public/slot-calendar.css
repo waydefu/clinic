@@ -1,0 +1,110 @@
+/* 選時段的月曆（modules/slot-calendar.js）。只在打開建立預約或改期時才載入。
+ * 顏色與字級只用 styles.css 的變數；選取狀態用粗框與勾號，不單靠顏色。 */
+.sc {
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.sc-nav {
+  display: grid;
+  grid-template-columns: var(--control-height-md) minmax(0, 1fr) var(
+      --control-height-md
+    );
+  gap: var(--space-2xs);
+  align-items: center;
+}
+.sc-nav-button,
+.sc-month {
+  min-height: var(--control-height-md);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.sc-nav-button {
+  font-size: var(--text-lg);
+  cursor: pointer;
+}
+.sc-nav-button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.sc-month {
+  min-width: 0;
+  padding-inline: var(--space-2xs);
+}
+.sc-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-4xs);
+}
+.sc-weekday {
+  text-align: center;
+  font-size: var(--text-micro);
+  color: var(--ink-muted);
+}
+.sc-day {
+  min-height: 3.25rem;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--space-4xs);
+  padding: 0;
+  line-height: 1.1;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.sc-count {
+  font-size: var(--text-micro);
+  line-height: 1;
+  color: var(--forest);
+  font-weight: var(--weight-bold);
+}
+.sc-day.is-empty {
+  border-style: dashed;
+  border-color: var(--line);
+  background: none;
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+.sc-day.is-selected {
+  border-width: 3px;
+  border-color: var(--forest);
+  background: var(--forest-light);
+  color: var(--forest-dark);
+  font-weight: var(--weight-bold);
+}
+.sc-day:focus-visible,
+.sc-nav-button:focus-visible,
+.sc-month:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.sc-times-title {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-body);
+}
+.sc-legend {
+  margin: 0;
+  font-size: var(--text-micro);
+  color: var(--ink-muted);
+}
+.sc-note,
+.sc-picked {
+  margin: 0;
+  font-size: var(--text-body);
+}
+.sc-picked {
+  margin-top: var(--space-xs);
+  font-weight: var(--weight-bold);
+}
+.slot-host {
+  flex: 1 1 100%;
+  min-width: 0;
+}
