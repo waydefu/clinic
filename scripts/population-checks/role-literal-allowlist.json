@@ -120,6 +120,11 @@
     "reason": "GCP credential type \"service_account\" in a key file; unrelated to the app role."
   },
   {
+    "file": "packages/contracts/src/appointments.ts",
+    "count": 1,
+    "reason": "Privacy-notice channel meaning given in person at the counter; not a login role."
+  },
+  {
     "file": "packages/contracts/src/audit.ts",
     "count": 3,
     "reason": "Audit resource type for consultant records plus two guards on it; not a login role."
