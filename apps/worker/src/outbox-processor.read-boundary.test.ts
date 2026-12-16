@@ -125,6 +125,23 @@ describe('outbox worker read boundary', () => {
     }
   );
 
+  it('still removes the event of an unreadable cancelled appointment', async () => {
+    const { processor, calendar } = setup({
+      ...VALID_APPOINTMENT,
+      status: 'cancelled',
+      slotId: undefined
+    });
+    await expect(processor.processDue(NOW, 1)).resolves.toMatchObject({
+      completed: 1,
+      deadLettered: 0
+    });
+    expect(calendar.project).toHaveBeenCalledOnce();
+    expect(calendar.project).toHaveBeenCalledWith(
+      expect.objectContaining({ action: 'cancel' }),
+      expect.anything()
+    );
+  });
+
   it('leaves a job that became unreadable mid-attempt unsettled', async () => {
     const { processor, stored, update } = setup(VALID_APPOINTMENT, (job) => {
       job['attempts'] = LEAK;

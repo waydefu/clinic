@@ -62,6 +62,7 @@ async function seed(): Promise<void> {
     status: 'confirmed',
     startsAt: '2030-01-02T04:00:00.000Z',
     bookingKind: 'initial',
+    slotId: 'slot_001',
     patientId: 'patient_001'
   });
   await db.collection(OUTBOX_COLLECTION).doc('outbox_001').set({

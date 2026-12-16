@@ -385,6 +385,16 @@ describe('business export and retention read boundary', () => {
       policy
     });
 
+  const restore = () =>
+    new FirestoreBusinessRetentionRepository(db as never).restore({
+      idempotencyKey: 'restore_request_0001',
+      patientId: PATIENT,
+      actorRef: 'c'.repeat(64),
+      now: NOW,
+      scope: 'internal_synthetic',
+      policy
+    });
+
   it('exports a readable appointment', async () => {
     await expect(exportAll()).resolves.toMatchObject({ rowCount: 1 });
   });
@@ -397,28 +407,41 @@ describe('business export and retention read boundary', () => {
     await refused(db, exportAll);
   });
 
-  it('refuses to archive over a malformed follow-up decision', async () => {
+  it('exports past a malformed appointment that is excluded anyway', async () => {
     db.docs.set(`appointments/${APPOINTMENT}`, {
       ...db.docs.get(`appointments/${APPOINTMENT}`),
-      status: 'completed'
+      patientArchived: true,
+      status: LEAK
     });
-    db.docs.set(`follow_ups/${APPOINTMENT}`, {
-      patientId: PATIENT,
-      appointmentId: APPOINTMENT,
-      decision: 'required',
-      dueAt: '2030-02-01T04:00:00.000Z'
-    });
-    await expect(archive()).resolves.toMatchObject({ state: 'archived' });
-    db.docs.delete(`patients/${PATIENT}`);
-    db.docs.set(`patients/${PATIENT}`, { name: 'Synthetic Person' });
-    db.docs.set(`follow_ups/${APPOINTMENT}`, {
-      patientId: PATIENT,
-      appointmentId: APPOINTMENT,
-      decision: LEAK,
-      dueAt: 5
-    });
-    await refused(db, () => archive('archive_request_0002'), {
-      apiCode: 'CONFLICT'
-    });
+    await expect(exportAll()).resolves.toMatchObject({ rowCount: 0 });
+  });
+
+  it('archives over a malformed follow-up decision and removes its reminder', async () => {
+    const reminderJobs = () =>
+      db
+        .in('outbox_jobs')
+        .filter((job) => job['followUpSourceId'] === APPOINTMENT);
+    for (const broken of [
+      { decision: LEAK, dueAt: 5 },
+      { decision: 'required', dueAt: LEAK }
+    ]) {
+      db = seeded();
+      db.docs.set(`appointments/${APPOINTMENT}`, {
+        ...db.docs.get(`appointments/${APPOINTMENT}`),
+        status: 'completed'
+      });
+      db.docs.set(`follow_ups/${APPOINTMENT}`, {
+        patientId: PATIENT,
+        appointmentId: APPOINTMENT,
+        ...broken
+      });
+      await expect(archive()).resolves.toMatchObject({ state: 'archived' });
+      expect(reminderJobs()).toMatchObject([
+        { appointmentStatus: 'follow_up_not_required' }
+      ]);
+      expect(JSON.stringify(reminderJobs())).not.toContain(LEAK);
+      // Writing a reminder back would mean guessing, so a restore stops.
+      await refused(db, restore, { apiCode: 'CONFLICT' });
+    }
   });
 });

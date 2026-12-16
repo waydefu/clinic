@@ -207,7 +207,8 @@ async function calendarInputs(
   db: Firestore,
   patientId: string,
   appointments: { readonly docs: readonly DocumentSnapshot[] },
-  followUps: { readonly docs: readonly DocumentSnapshot[] }
+  followUps: { readonly docs: readonly DocumentSnapshot[] },
+  effect: { readonly removesEvents: boolean; readonly at: string }
 ) {
   // The follow-ups query proves the decision's stored patientId, not the
   // ownership of the appointment named by its document ID. In particular a
@@ -247,14 +248,24 @@ async function calendarInputs(
       startsAt: stringField(appointment.data(), 'startsAt')
     })),
     followUps: followUps.docs.map((followUp) => {
-      // An unreadable decision could hide a reminder from the retention plan.
       const data: Record<string, unknown> = followUp.data() ?? {};
       const dueAt = data['dueAt'];
       if (
         !FollowUpDecisionSchema.safeParse(data['decision']).success ||
-        (dueAt !== undefined && dueAt !== null && typeof dueAt !== 'string')
-      )
-        throw new ConflictError();
+        (dueAt !== undefined &&
+          dueAt !== null &&
+          (typeof dueAt !== 'string' || !isUtcIsoTimestamp(dueAt)))
+      ) {
+        // An unreadable decision may have a reminder on the calendar. Removing
+        // it needs only its stable id, so archive and delete never get stuck;
+        // a restore would have to guess what to write back, so it stops.
+        if (!effect.removesEvents) throw new ConflictError();
+        return {
+          appointmentId: followUp.id,
+          decision: 'required',
+          dueAt: effect.at
+        };
+      }
       return {
         appointmentId: followUp.id,
         decision: data['decision'],
@@ -534,7 +545,8 @@ export class FirestoreBusinessRetentionRepository {
           this.db,
           command.patientId,
           appointments,
-          followUps
+          followUps,
+          { removesEvents: true, at: command.now }
         ))
       });
       assertWriteLimit(appointments.size + calendarJobs.length + 2);
@@ -655,7 +667,8 @@ export class FirestoreBusinessRetentionRepository {
           this.db,
           command.patientId,
           appointments,
-          followUps
+          followUps,
+          { removesEvents: false, at: command.now }
         ))
       });
       assertWriteLimit(appointments.size + calendarJobs.length + 2);
@@ -982,14 +995,16 @@ export class FirestoreBusinessRetentionRepository {
         this.db,
         archivedId,
         archivedAppointments,
-        archivedFollowUps
+        archivedFollowUps,
+        { removesEvents: false, at: command.now }
       );
       const movedInputs = await calendarInputs(
         transaction,
         this.db,
         provisionalId,
         provisionalAppointments,
-        provisionalFollowUps
+        provisionalFollowUps,
+        { removesEvents: false, at: command.now }
       );
       const calendarJobs = planRetentionCalendarProjections({
         operation: 'restore',
@@ -1166,7 +1181,8 @@ export class FirestoreBusinessRetentionRepository {
           this.db,
           command.patientId,
           appointments,
-          followUps
+          followUps,
+          { removesEvents: true, at: command.now }
         ))
       });
       const layers = {

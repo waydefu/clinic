@@ -215,9 +215,6 @@ export class FirestoreBusinessExportRepository {
           'INVALID_VALUE',
           'the export is too large; choose a shorter date range.'
         );
-      // A stored appointment that does not decode refuses the whole export.
-      for (const document of appointments.docs)
-        parseAppointmentSnapshot(document.id, document.data());
       const unflaggedAppointments = appointments.docs.filter(
         (document) => document.data()['patientArchived'] !== true
       );
@@ -251,6 +248,11 @@ export class FirestoreBusinessExportRepository {
           return archivedAt === undefined || archivedAt === null;
         }
       );
+
+      // An appointment that would be exported but does not decode refuses the
+      // whole export; one that is excluded anyway does not block it.
+      for (const document of exportableAppointments)
+        parseAppointmentSnapshot(document.id, document.data());
 
       const rows = exportableAppointments.map((document) => {
         const data = document.data();

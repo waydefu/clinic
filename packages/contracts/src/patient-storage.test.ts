@@ -65,9 +65,9 @@ describe.each([
     expect(schema.safeParse({ ...current, ...wrongType }).success).toBe(false);
   });
 
-  it('rejects any schemaVersion', () => {
+  it('accepts schemaVersion 1 and rejects an unknown one', () => {
     expect(schema.safeParse({ ...current, schemaVersion: 1 }).success).toBe(
-      false
+      true
     );
     expect(schema.safeParse({ ...current, schemaVersion: 99 }).success).toBe(
       false

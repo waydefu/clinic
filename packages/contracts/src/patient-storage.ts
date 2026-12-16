@@ -3,14 +3,15 @@ import { z } from 'zod';
 import { OpaqueIdentifierSchema, UtcIsoTimestampSchema } from './common.js';
 
 // Read guards for existing documents, not a new persisted format or writer.
-const unversioned = { schemaVersion: z.never().optional() };
+// No writer has stored a version yet; 1 is accepted like slots and appointments.
+const versioned = { schemaVersion: z.literal(1).optional() };
 
 // Written by the intake transaction since the first version; the retention
 // flow adds the archive fields, a manager adds the flag. Every field is
 // optional because readers have always tolerated a sparse row.
 export const PatientRecordSchema = z
   .object({
-    ...unversioned,
+    ...versioned,
     patientId: OpaqueIdentifierSchema.optional(),
     name: z.string().optional(),
     phoneDigits: z.string().optional(),
@@ -26,7 +27,7 @@ export const PatientRecordSchema = z
 
 export const PatientLookupRecordSchema = z
   .object({
-    ...unversioned,
+    ...versioned,
     patientIds: z.array(OpaqueIdentifierSchema),
     createdAt: z.string().optional(),
     updatedAt: z.string().optional()
@@ -37,7 +38,7 @@ export const PatientLookupRecordSchema = z
 // contracts package cannot import the SDK, so check its shape only.
 export const ReturnSessionRecordSchema = z
   .object({
-    ...unversioned,
+    ...versioned,
     patientId: OpaqueIdentifierSchema,
     createdAt: UtcIsoTimestampSchema.optional(),
     expiresAt: UtcIsoTimestampSchema,
