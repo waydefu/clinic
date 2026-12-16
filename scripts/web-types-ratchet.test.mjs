@@ -43,9 +43,10 @@ describe('web type ratchet', () => {
 
   it('reports syntax errors, which hide every type error', () => {
     const broken = line('apps/web/public/a.js', 'TS1005');
+    const typed = line('apps/web/public/a.js', 'TS8010');
     expect(
-      syntaxErrors([broken, line('apps/web/public/b.js')].join('\n'))
-    ).toEqual([broken]);
+      syntaxErrors([broken, line('apps/web/public/b.js'), typed].join('\n'))
+    ).toEqual([broken, typed]);
   });
 
   describe('coverage', () => {
@@ -69,6 +70,12 @@ describe('web type ratchet', () => {
 
     it.each([
       ['checkJs is off', { ...config, compilerOptions: {} }, [a], 'checkJs'],
+      [
+        'noCheck is on',
+        { ...config, compilerOptions: { checkJs: true, noCheck: true } },
+        [a],
+        'noCheck'
+      ],
       ['a file is outside the config', config, [a, b], b.path],
       [
         'a file opts out',

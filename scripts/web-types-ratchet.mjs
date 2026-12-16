@@ -32,11 +32,11 @@ export function compareTypeErrors(counts, baseline) {
   };
 }
 
-/** 語法錯誤會讓 tsc 不做型別檢查，其他檔的錯誤全部消失，所以一律算失敗。 */
+/** 語法錯誤（TS1xxx，以及 .js 裡的 TypeScript 語法 TS8xxx）會讓 tsc 不做型別檢查，其他檔的錯誤全部消失，所以一律算失敗。 */
 export function syntaxErrors(output) {
   return output
     .split('\n')
-    .filter((line) => /\): error TS1\d{3}:/.test(line))
+    .filter((line) => /\): error TS[18]\d{3}:/.test(line))
     .filter((line) => !line.includes('/public/vendor/'));
 }
 
@@ -45,6 +45,8 @@ export function coverageProblems({ config, sources, unchecked = {} }) {
   const problems = [];
   if (config.compilerOptions?.checkJs !== true)
     problems.push('apps/web/tsconfig.json 的 checkJs 必須是 true');
+  if (config.compilerOptions?.noCheck)
+    problems.push('apps/web/tsconfig.json 不能開 noCheck');
   const included = new Set(
     (config.files ?? []).map((file) => `apps/web/${file.replace(/^\.\//, '')}`)
   );

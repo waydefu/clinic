@@ -15,7 +15,7 @@ function controller(body, params = '') {
   return {
     path: 'apps/api/src/m.controller.ts',
     content: `
-import { Body, Controller, Get, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, Param, Post, Query, Req, Res, Session } from '@nestjs/common';
 import { ReqSchema, ResSchema, IdSchema } from '@beauessence/contracts';
 import { admitResponse } from './response-contract.js';
 import { pathParam } from './path-param.js';
@@ -209,6 +209,60 @@ describe('checkEndpoints', () => {
     ],
     ['a raw reply', 'reply.send(1);', '@Res() reply: any', 'raw-reply'],
     [
+      'a destructured request',
+      `const { body } = request; ${OK}`,
+      '@Req() request: any',
+      'raw-request'
+    ],
+    [
+      'a cast request',
+      `this.s.run((request as any).body); ${OK}`,
+      '@Req() request: any',
+      'raw-request'
+    ],
+    [
+      'a query read from the URL',
+      `new URL(request.url); ${OK}`,
+      '@Req() request: any',
+      'raw-request'
+    ],
+    [
+      'a chained raw reply',
+      "reply.header('a', 'b').send(1);",
+      '@Res() reply: any',
+      'raw-reply'
+    ],
+    [
+      'a cast raw reply',
+      '(reply as any).send(1);',
+      '@Res() reply: any',
+      'raw-reply'
+    ],
+    [
+      'a Nest decorator without a rule',
+      OK,
+      '@Session() x: unknown',
+      'unknown-decorator'
+    ],
+    [
+      'a loop variable',
+      'for (const x of this.s.all()) return x;',
+      '',
+      'response'
+    ],
+    [
+      'a caught value',
+      'try { this.s.run(); } catch (e) { return e; }',
+      '',
+      'response'
+    ],
+    [
+      'a variable filled by ??=',
+      'let v = admitResponse(ResSchema, 1); v ??= this.s.run(); return v;',
+      '',
+      'response'
+    ],
+    [
       'an unknown parameter decorator',
       'return admitResponse(ResSchema, this.s.run(x));',
       '@Custom() x: unknown',
@@ -216,7 +270,6 @@ describe('checkEndpoints', () => {
     ]
   ])('flags %s', (_name, body, params, rule) => {
     const file = controller(body, params);
-    file.content = file.content.replace('Query }', 'Query, Req, Res }');
     expect(rules(run(file))).toEqual([rule]);
   });
 
@@ -278,9 +331,45 @@ describe('checkEndpoints', () => {
       'return admitResponse(ResSchema, ReqSchema.strict().parse(body));',
       '@Body() body: unknown'
     ],
+    [
+      'a header set on the reply',
+      "reply.header('a', 'b'); return admitResponse(ResSchema, 1);",
+      '@Res() reply: any'
+    ],
     ['an endpoint that returns nothing', 'await this.s.run();', '']
   ])('accepts %s', (_name, body, params) => {
     expect(run(controller(body, params)).violations).toEqual([]);
+  });
+
+  it('accepts the same private method in two branches', () => {
+    const file = controller(
+      '    return this.f ? this.reply(1) : this.reply(2);'
+    );
+    file.content = file.content.replace(
+      /\n}$/,
+      '\n  private reply(value: unknown) { return admitResponse(ResSchema, value); }\n}'
+    );
+    expect(run(file).violations).toEqual([]);
+  });
+
+  it('flags a private method that may return its own parameter', () => {
+    const file = controller('    return this.reply(await this.s.run());');
+    file.content = file.content.replace(
+      /\n}$/,
+      '\n  private reply(v: unknown) { if (this.f) v = admitResponse(ResSchema, v); return v; }\n}'
+    );
+    expect(rules(run(file))).toEqual(['response']);
+  });
+
+  it('flags an admitResponse that is not the shared helper', () => {
+    const file = controller(
+      '    return admitResponse(ResSchema, this.s.run());'
+    );
+    file.content = file.content.replace(
+      './response-contract.js',
+      './somewhere-else.js'
+    );
+    expect(rules(run(file))).toEqual(['response']);
   });
 
   it('reports zero endpoints for empty input', () => {

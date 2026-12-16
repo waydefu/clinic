@@ -7,13 +7,13 @@ import { importSpecifiers } from '../architecture-rules.mjs';
 //     或同類別的 this.<方法>()（該方法的每個 return 同樣合格）
 //   - @Body()／@Query()：參數只能出現在 contracts schema 的 .parse／.safeParse 裡
 //   - @Param()：參數只能出現在 pathParam(<contracts schema>, …) 裡
-//   - 不從 @Req() 讀 body／query／params，不用 @Res() 直接送回應
+//   - @Req() 只能讀 REQUEST_FIELDS 列的欄位，@Res() 只能單獨呼叫 header()
 //   - controller 從 main.ts 走得到，或列在 apps/api/unrouted-inventory.json
 // 看不懂的寫法（不認得的方法裝飾器、繼承、解構輸入）算失敗，不當作合格。
 // 例外列在 endpoint-exceptions.json（要寫理由），沒用到的例外也算失敗。
 //
-// Limit: 只看 controller 檔案的語法。把整個 request／reply 交給別的函式、執行期
-// 動態註冊的路由、@Headers() 的值，這裡看不到，靠審查。
+// Limit: 只看 controller 檔案的語法。把整個 request／reply 交給別的函式之後、
+// 執行期動態註冊的路由、@Headers() 與 request.headers 的值，這裡看不到，靠審查。
 // worker 的 HTTP 路由（calendar-pilot-main.ts）是 node:http 的 if 鏈，沒有
 // 裝飾器，不在範圍內；它的回應集中經 sendValidated(schema)。
 
@@ -25,20 +25,26 @@ const NEUTRAL_DECORATORS = new Set(
   'HttpCode Header UseGuards UseInterceptors UseFilters'.split(' ')
 );
 const INPUT_RULES = { Body: 'body', Query: 'query', Param: 'param' };
-const RAW_REQUEST_FIELDS = new Set(['body', 'query', 'params', 'raw']);
-const REPLY_FIELDS = new Set(['header']);
-const CONTRACTS = '@beauessence/contracts';
-const NEST = '@nestjs/common';
+// 沒有輸入資料、不需要 schema 的參數裝飾器；其他沒有規則的一律算不認得。
+const NEUTRAL_PARAMETERS = new Set(['Headers']);
+const REQUEST_FIELDS = new Set([
+  'authentication',
+  'calendarPilotAuthentication',
+  'headers'
+]);
+const CONTRACTS = /^@beauessence\/contracts$/;
+const NEST = /^@nestjs\/common$/;
+const HELPERS = /\/(?:response-contract|path-param)\.js$/;
 const ENTRY = 'apps/api/src/main.ts';
 
 /** 匯入的本地名稱 → 原名（別名還原）；命名空間匯入記在 namespaces。 */
-function importsFrom(sourceFile, specifier) {
+function importsFrom(sourceFile, matches) {
   const names = new Map();
   const namespaces = new Set();
   for (const statement of sourceFile.statements) {
     if (
       !ts.isImportDeclaration(statement) ||
-      statement.moduleSpecifier.text !== specifier
+      !matches.test(statement.moduleSpecifier.text)
     )
       continue;
     const bindings = statement.importClause?.namedBindings;
@@ -89,10 +95,11 @@ const isContracts = (node, contracts) => {
   );
 };
 
-const isCallTo = (node, name) =>
+/** 呼叫的是從 platform/contracts 匯入的輔助函式，不是同名的別的函式。 */
+const isCallTo = (node, name, helpers) =>
   ts.isCallExpression(node) &&
   ts.isIdentifier(node.expression) &&
-  node.expression.text === name;
+  helpers.names.get(node.expression.text) === name;
 
 function walk(node, visitor) {
   const visit = (child) => {
@@ -123,28 +130,48 @@ function isAdmitted(node, context, seen) {
       isAdmitted(node.whenTrue, context, seen) &&
       isAdmitted(node.whenFalse, context, seen)
     );
-  if (isCallTo(node, 'admitResponse'))
+  if (isCallTo(node, 'admitResponse', context.helpers))
     return isContracts(node.arguments[0], context.contracts);
   const target = thisMethod(node, context.byName);
-  if (target) return rawReturns(target, context, seen).length === 0;
+  if (target)
+    // 每個分支各用一份 seen，同一個輔助方法才能用兩次。
+    return rawReturns(target, context, new Set(seen)).length === 0;
   if (!ts.isIdentifier(node)) return false;
   if (node.text === 'undefined') return true;
-  // 變數：同一個方法裡每一次賦值都要合格，而且至少有一次。
+  // 變數：同一個方法裡每一次賦值都要合格，而且至少有一次。參數、catch、
+  // for…of、解構與 ??= 這類來源追不到，一律不算。
+  const isName = (other) => ts.isIdentifier(other) && other.text === node.text;
   const values = [];
-  let opaque = false;
+  let opaque = context.method.parameters.some((parameter) =>
+    mentions(parameter.name, node.text)
+  );
   walk(context.method.body, (child) => {
     if (ts.isVariableDeclaration(child)) {
-      if (!ts.isIdentifier(child.name)) {
-        if (mentions(child.name, node.text)) opaque = true;
-      } else if (child.name.text === node.text && child.initializer)
-        values.push(child.initializer);
+      if (!mentions(child.name, node.text)) return;
+      const plain =
+        isName(child.name) &&
+        ts.isVariableDeclarationList(child.parent) &&
+        ts.isVariableStatement(child.parent.parent);
+      if (!plain) opaque = true;
+      else if (child.initializer) values.push(child.initializer);
+    } else if (ts.isForOfStatement(child) || ts.isForInStatement(child)) {
+      if (isName(child.initializer)) opaque = true;
     } else if (
       ts.isBinaryExpression(child) &&
-      child.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      ts.isIdentifier(child.left) &&
-      child.left.text === node.text
-    )
-      values.push(child.right);
+      child.operatorToken.kind >= ts.SyntaxKind.FirstAssignment &&
+      child.operatorToken.kind <= ts.SyntaxKind.LastAssignment
+    ) {
+      if (
+        isName(child.left) &&
+        child.operatorToken.kind === ts.SyntaxKind.EqualsToken
+      )
+        values.push(child.right);
+      else if (
+        !ts.isPropertyAccessExpression(child.left) &&
+        mentions(child.left, node.text)
+      )
+        opaque = true;
+    }
   });
   return (
     !opaque &&
@@ -208,14 +235,14 @@ const isAssembly = (node) =>
   ts.isSpreadAssignment(node) ||
   ts.isPropertyAccessExpression(node);
 
-function validatedUse(use, kind, contracts) {
+function validatedUse(use, kind, { contracts, helpers }) {
   let argument = use;
   while (isAssembly(argument.parent)) argument = argument.parent;
   const call = argument.parent;
   if (!ts.isCallExpression(call)) return false;
   if (kind === 'Param')
     return (
-      isCallTo(call, 'pathParam') &&
+      isCallTo(call, 'pathParam', helpers) &&
       call.arguments[1] === argument &&
       isContracts(call.arguments[0], contracts)
     );
@@ -227,12 +254,27 @@ function validatedUse(use, kind, contracts) {
   );
 }
 
-const fieldOf = (use) =>
-  ts.isPropertyAccessExpression(use.parent) && use.parent.expression === use
-    ? use.parent.name.text
-    : undefined;
+const isArgument = (use) =>
+  ts.isCallExpression(use.parent) && use.parent.arguments.includes(use);
 
-function inspectParameter(method, parameter, { contracts, nest }) {
+const isKnownRequestUse = (use) =>
+  isArgument(use) ||
+  (ts.isPropertyAccessExpression(use.parent) &&
+    use.parent.expression === use &&
+    REQUEST_FIELDS.has(use.parent.name.text));
+
+/** 只有獨立一句的 reply.header(…)；鏈式呼叫可能接著送出內容。 */
+const isKnownReplyUse = (use) =>
+  isArgument(use) ||
+  (ts.isPropertyAccessExpression(use.parent) &&
+    use.parent.expression === use &&
+    use.parent.name.text === 'header' &&
+    ts.isCallExpression(use.parent.parent) &&
+    use.parent.parent.expression === use.parent &&
+    ts.isExpressionStatement(use.parent.parent.parent));
+
+function inspectParameter(method, parameter, context) {
+  const { nest } = context;
   const violations = [];
   const kinds = decoratorsOf(parameter, nest);
   const simple = ts.isIdentifier(parameter.name);
@@ -253,40 +295,35 @@ function inspectParameter(method, parameter, { contracts, nest }) {
         });
       else if (
         uses.length === 0 ||
-        !uses.every((use) => validatedUse(use, kind, contracts))
+        !uses.every((use) => validatedUse(use, kind, context))
       )
         violations.push({ rule, param: name, fix });
     } else if (kind === 'Req' || kind === 'Request') {
-      if (!simple || uses.some((use) => RAW_REQUEST_FIELDS.has(fieldOf(use))))
+      if (!simple || !uses.every(isKnownRequestUse))
         violations.push({
           rule: 'raw-request',
           param: name,
-          fix: '不要從 @Req() 讀 body／query／params；改用 @Body()／@Query()／@Param() 加 contracts schema。'
+          fix: `@Req() 只能讀 ${[...REQUEST_FIELDS].join('、')}，或整個傳給函式；輸入請用 @Body()／@Query()／@Param() 加 contracts schema。`
         });
     } else if (kind === 'Res' || kind === 'Response') {
-      if (
-        !simple ||
-        uses.some((use) => {
-          const field = fieldOf(use);
-          return field !== undefined && !REPLY_FIELDS.has(field);
-        })
-      )
+      if (!simple || !uses.every(isKnownReplyUse))
         violations.push({
           rule: 'raw-reply',
           param: name,
-          fix: '@Res() 只能拿來設標頭；回應內容要 return admitResponse(…)。'
+          fix: '@Res() 只能用單獨一句 reply.header(…) 設標頭，或整個傳給函式；回應內容要 return admitResponse(…)。'
         });
-    } else if (kind.startsWith('?'))
+    } else if (!NEUTRAL_PARAMETERS.has(kind))
       violations.push({
         rule: 'unknown-decorator',
         param: name,
-        fix: `不認得參數裝飾器 @${kind.slice(1)}，無法判斷輸入有沒有驗證；請在 endpoints.mjs 加上它的規則。`
+        fix: `不認得參數裝飾器 @${kind.replace(/^\?/, '')}，無法判斷輸入有沒有驗證；請在 endpoints.mjs 加上它的規則。`
       });
   }
   return violations;
 }
 
-function inspectClass(classNode, contracts, nest) {
+function inspectClass(classNode, imports) {
+  const { nest } = imports;
   const found = [];
   let endpoints = 0;
   const add = (node, method, violation) =>
@@ -325,16 +362,13 @@ function inspectClass(classNode, contracts, nest) {
       });
       continue;
     }
-    if (rawReturns(member, { contracts, byName }).length > 0)
+    if (rawReturns(member, { ...imports, byName }).length > 0)
       add(member, name, {
         rule: 'response',
         fix: '每一個 return 都必須是 admitResponse(<contracts schema>, value)（可經同類別的 this.<方法>()，或先存成變數）。'
       });
     for (const parameter of member.parameters)
-      for (const violation of inspectParameter(member, parameter, {
-        contracts,
-        nest
-      }))
+      for (const violation of inspectParameter(member, parameter, imports))
         add(member, name, violation);
   }
   return { found, endpoints };
@@ -393,7 +427,11 @@ export function checkEndpoints({ files, inventory, exceptions = [] }) {
       true
     );
     const nest = importsFrom(sourceFile, NEST);
-    const contracts = importsFrom(sourceFile, CONTRACTS);
+    const imports = {
+      nest,
+      contracts: importsFrom(sourceFile, CONTRACTS),
+      helpers: importsFrom(sourceFile, HELPERS)
+    };
     const classes = [];
     walk(sourceFile, (child) => {
       if (
@@ -411,7 +449,7 @@ export function checkEndpoints({ files, inventory, exceptions = [] }) {
     controllers += 1;
 
     for (const classNode of classes) {
-      const result = inspectClass(classNode, contracts, nest);
+      const result = inspectClass(classNode, imports);
       endpoints += result.endpoints;
       for (const { node, method, rule, param, fix } of result.found) {
         const index = exceptions.findIndex(
