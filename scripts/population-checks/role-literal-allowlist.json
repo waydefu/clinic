@@ -1,0 +1,167 @@
+[
+  {
+    "file": "apps/api/src/appointments/appointment.application-service.ts",
+    "count": 1,
+    "reason": "Scopes the appointment list to the caller when the actor is a patient."
+  },
+  {
+    "file": "apps/api/src/appointments/appointment.controller.ts",
+    "count": 1,
+    "reason": "Picks the \"mine\" list scope for a patient caller versus the clinic-wide scope."
+  },
+  {
+    "file": "apps/api/src/auth/calendar-pilot-session.ts",
+    "count": 6,
+    "reason": "Maps allow-listed login emails to the three staff roles and types the session role union."
+  },
+  {
+    "file": "apps/api/src/business-delivery/usage-events.ts",
+    "count": 2,
+    "reason": "Marks usage events as maintainer traffic when the actor is the technical admin."
+  },
+  {
+    "file": "apps/api/src/calendar/calendar-pilot.application-service.ts",
+    "count": 4,
+    "reason": "Static lists of who may read the calendar pilot and who may maintain it."
+  },
+  {
+    "file": "apps/api/src/firestore/consultant.repository.ts",
+    "count": 2,
+    "reason": "The word is the audit resource type of a consultant record, not a login role."
+  },
+  {
+    "file": "apps/api/src/internal-test-booking/internal-test-booking.authenticator.ts",
+    "count": 3,
+    "reason": "Anonymous internal-test booking requests are stamped with the patient actor role."
+  },
+  {
+    "file": "apps/api/src/platform/authorization/rbac-appointment-policy.ts",
+    "count": 1,
+    "reason": "Appointment visibility: every role except the patient sees all appointments."
+  },
+  {
+    "file": "apps/api/src/platform/authorization/rbac.ts",
+    "count": 2,
+    "reason": "Helper that decides which roles count as privileged (manager or technical admin)."
+  },
+  {
+    "file": "apps/api/src/platform/errors/api-exception.filter.ts",
+    "count": 3,
+    "reason": "Lets staff roles see detailed error text; patients and anonymous callers get the generic text."
+  },
+  {
+    "file": "apps/api/src/platform/runtime/wp-b2-rate-limiter.ts",
+    "count": 3,
+    "reason": "STAFF_ROLES set selects the staff rate-limit quota; patients keep the shared IP quota."
+  },
+  {
+    "file": "apps/web/public/admin-bootstrap.js",
+    "count": 2,
+    "reason": "Browser guard for the admin bootstrap screen; the browser has no bundler to import domain."
+  },
+  {
+    "file": "apps/web/public/modules/admin-view.js",
+    "count": 1,
+    "reason": "Table column sort key named \"patient\"; a data column, not a role check."
+  },
+  {
+    "file": "apps/web/public/modules/appointment-domain.js",
+    "count": 1,
+    "reason": "Compares the appointment origin (patient page versus staff-created); origin is not a role."
+  },
+  {
+    "file": "apps/web/public/modules/business-view.js",
+    "count": 1,
+    "reason": "Hides the business view from the technical admin role."
+  },
+  {
+    "file": "apps/web/public/modules/hydrate-staff.js",
+    "count": 3,
+    "reason": "Rejects hydrating a staff session whose role is not one of the three staff roles."
+  },
+  {
+    "file": "apps/web/public/modules/internal-test-booking-transport.js",
+    "count": 1,
+    "reason": "Matches the /bookings/<id>/consultant URL path segment; it is a route name, not a role."
+  },
+  {
+    "file": "apps/web/public/modules/pilot-google-totp-session.js",
+    "count": 3,
+    "reason": "Accepts a pilot sign-in session only for the three staff roles."
+  },
+  {
+    "file": "apps/web/public/modules/state-schema.js",
+    "count": 3,
+    "reason": "Seed accounts and delegation records in the local state schema name concrete roles."
+  },
+  {
+    "file": "apps/web/public/modules/workspace-domain.js",
+    "count": 6,
+    "reason": "Legacy admin-to-manager mapping and the manager/front-desk account rules of the workspace model."
+  },
+  {
+    "file": "apps/web/public/patient-app.js",
+    "count": 1,
+    "reason": "Stamps bookings made from the patient page with origin \"patient\"; origin is not a role."
+  },
+  {
+    "file": "apps/web/public/store.js",
+    "count": 2,
+    "reason": "Chooses the patient actor id when a booking origin is the patient page."
+  },
+  {
+    "file": "apps/web/src/calendar-pilot-views.js",
+    "count": 1,
+    "reason": "Constant naming the maintainer role that gets the maintainer view."
+  },
+  {
+    "file": "apps/worker/src/google-calendar.ts",
+    "count": 1,
+    "reason": "GCP credential type \"service_account\" in a key file; unrelated to the app role."
+  },
+  {
+    "file": "packages/contracts/src/audit.ts",
+    "count": 3,
+    "reason": "Audit resource type for consultant records plus two guards on it; not a login role."
+  },
+  {
+    "file": "packages/contracts/src/idempotency.ts",
+    "count": 1,
+    "reason": "Idempotency scope list names the consultant resource; not a login role."
+  },
+  {
+    "file": "packages/contracts/src/staff-session.ts",
+    "count": 3,
+    "reason": "Zod enum of the staff roles in a session response; its comment records that it mirrors roles.ts."
+  },
+  {
+    "file": "packages/domain/src/audit.ts",
+    "count": 1,
+    "reason": "Audit resource type union includes the consultant resource; not a login role."
+  },
+  {
+    "file": "packages/domain/src/calendar-inbound-review.ts",
+    "count": 3,
+    "reason": "CALENDAR_REVIEW_ROLES: the staff roles allowed to review inbound calendar changes."
+  },
+  {
+    "file": "packages/domain/src/idempotency.ts",
+    "count": 1,
+    "reason": "Idempotency scope union includes the consultant resource; not a login role."
+  },
+  {
+    "file": "packages/domain/src/staff-auth-parameters.ts",
+    "count": 1,
+    "reason": "Pins the role that may unlock authorization (D-006 baseline)."
+  },
+  {
+    "file": "packages/domain/src/staff-idp-mapping.ts",
+    "count": 3,
+    "reason": "D-006 staff set used to validate identity-provider mappings."
+  },
+  {
+    "file": "scripts/sequential-c-gate.mjs",
+    "count": 1,
+    "reason": "Gate asserts the MFA unlock role in a smoke record equals the baseline."
+  }
+]
