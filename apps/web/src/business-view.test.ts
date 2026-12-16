@@ -353,6 +353,32 @@ describe('requestBusinessApi', () => {
     expect(fetchImpl).not.toHaveBeenCalled();
   });
 
+  it.each(['json', 'text'])(
+    'sends the CSRF header on a %s read without a request body',
+    async (responseType) => {
+      const fetchImpl = vi.fn(() =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.resolve({}),
+          text: () => Promise.resolve('')
+        })
+      );
+      await requestBusinessApi('/v1/business-delivery/exports', {
+        responseType,
+        storage: storage(),
+        fetchImpl
+      });
+      expect(fetchImpl.mock.calls[0]?.[1]).toEqual({
+        method: 'GET',
+        credentials: 'same-origin',
+        headers: {
+          Accept: responseType === 'text' ? 'text/csv' : 'application/json',
+          'X-CSRF-Token': 'csrf_test'
+        }
+      });
+    }
+  );
+
   it('passes caller cancellation to the same-origin request', async () => {
     const controller = new AbortController();
     const fetchImpl = vi.fn(() =>

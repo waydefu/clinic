@@ -429,6 +429,8 @@ export async function completeGoogleSignIn(ports) {
     };
   }
 
+  // 登入完成前送出、之後才被 401 的讀取屬於上一個世代，不能清掉這次的登入。
+  invalidateCalendarPilotAuthority();
   if (
     session.role === 'manager' ||
     session.role === 'front_desk' ||

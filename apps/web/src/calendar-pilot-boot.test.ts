@@ -4,7 +4,10 @@ import {
   firstAuthStateChanged,
   resolveBootUser
 } from '../public/modules/pilot-auth-state.js';
-import { CALENDAR_PILOT_AUTH_OUTCOME } from '../public/modules/pilot-google-totp-session.js';
+import {
+  CALENDAR_PILOT_AUTH_OUTCOME,
+  clearCalendarPilotClientAuthState
+} from '../public/modules/pilot-google-totp-session.js';
 import {
   REAUTH_REUSE_MS,
   bootCalendarPilot,
@@ -266,6 +269,17 @@ describe('bootCalendarPilot load and sign-in failures', () => {
     await run.boot();
     expect(run.ops.mountRoot).not.toHaveBeenCalled();
     expect(run.ops.showLogoutLocked).not.toHaveBeenCalled();
+  });
+
+  it('still reaches sign-in when a refused workbench read lands during boot', async () => {
+    const run = bootHarness({ values: {}, search: '' });
+    const pending = run.boot();
+    // A tab without a CSRF value: the workbench read is refused and resets the
+    // client state while boot is still waiting for the client config.
+    clearCalendarPilotClientAuthState(run.storage);
+    await pending;
+    expect(run.ops.completeGoogleSignIn).toHaveBeenCalledOnce();
+    expect(run.ops.showLogin).toHaveBeenCalledOnce();
   });
 
   it('never shows a raw Firebase message on the login card', async () => {

@@ -76,7 +76,10 @@ describe('termination list response admission', () => {
   const request = {
     method: 'GET' as const,
     url: '/v1/business-delivery/terminations',
-    headers: { cookie: '__session=synthetic-session' }
+    headers: {
+      cookie: '__session=synthetic-session',
+      'x-csrf-token': 'synthetic-csrf'
+    }
   };
 
   it('serves a list that matches the response contract', async () => {

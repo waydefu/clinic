@@ -1078,6 +1078,39 @@ describe('createInternalTestBookingTransport', () => {
     expect(fetchImpl).toHaveBeenCalledOnce();
   });
 
+  it('sends the CSRF header on every staff read behind /state', async () => {
+    sessionStorage.setItem('calPilotCsrf', 'synthetic_csrf');
+    const reads: Array<[string, string | undefined]> = [];
+    const fetchImpl = vi.fn(
+      (url: string, options: { headers: Record<string, string> }) => {
+        reads.push([url, options.headers['X-CSRF-Token']]);
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: () =>
+            Promise.resolve(
+              url.startsWith('/v1/slots')
+                ? { slots: [] }
+                : url.startsWith('/v1/bookings')
+                  ? { appointments: [] }
+                  : { publishedVersion: 1, publishedAt: null, schedule: null }
+            )
+        });
+      }
+    );
+    await createInternalTestBookingTransport({
+      local: () => Promise.resolve({ slots: [], appointments: [] }),
+      toError: httpTransportError,
+      fetchImpl
+    })('/state');
+    expect(reads).toEqual([
+      ['/v1/slots', 'synthetic_csrf'],
+      ['/v1/schedule', 'synthetic_csrf'],
+      [UPCOMING, 'synthetic_csrf'],
+      ['/v1/bookings?range=past', 'synthetic_csrf']
+    ]);
+  });
+
   const stateReadFailures: Array<{
     endpoint: string;
     label: string;

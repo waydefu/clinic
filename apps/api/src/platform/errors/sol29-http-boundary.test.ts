@@ -112,7 +112,8 @@ async function boot() {
             Promise.resolve({
               actorId: 'opaque_staff',
               actorRole: OPERATIONAL_ROLES[0]
-            })
+            }),
+          assertCsrf: async () => Promise.resolve()
         }
       },
       {
@@ -180,10 +181,14 @@ describe('SOL29 opaque route wire boundary and root filter ownership', () => {
   });
   it('maps malformed Calendar path IDs to a safe 400 without application mutation', async () => {
     const server = await boot();
+    const headers = {
+      cookie: '__session=opaque_cookie',
+      'x-csrf-token': 'opaque_csrf'
+    };
     get.mockClear();
     const response = await server.inject({
       url: '/v1/calendar/sources/preflights/opaque%24bad',
-      headers: { cookie: '__session=opaque_cookie' }
+      headers
     });
     expect(response.statusCode).toBe(400);
     expect(response.json().error.code).toBe('VALIDATION_FAILED');
@@ -193,7 +198,7 @@ describe('SOL29 opaque route wire boundary and root filter ownership', () => {
       (
         await server.inject({
           url: '/v1/calendar/sources/preflights/opaque_valid',
-          headers: { cookie: '__session=opaque_cookie' }
+          headers
         })
       ).statusCode
     ).toBe(200);

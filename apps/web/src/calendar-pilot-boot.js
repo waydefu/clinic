@@ -155,7 +155,6 @@ function failPendingReauthentication() {
  * completeGoogleSignIn()。
  */
 export async function bootCalendarPilot(ops) {
-  const bootGeneration = calendarPilotAuthenticationGeneration();
   if (isPublicBookingPath(location.pathname)) {
     document.documentElement.classList.add('synthetic-workbench-ready');
     return;
@@ -181,12 +180,11 @@ export async function bootCalendarPilot(ops) {
     document.documentElement.classList.add('synthetic-workbench-ready');
     return;
   }
-  if (
-    bootGeneration !== calendarPilotAuthenticationGeneration() ||
-    isCalendarPilotLogoutInProgress(sessionStorage)
-  )
-    return;
+  if (isCalendarPilotLogoutInProgress(sessionStorage)) return;
   const config = await configResponse.json();
+  // 等設定時工作臺的讀取可能已被 401 清掉登入狀態（例如新分頁還沒有 CSRF）；
+  // 世代從這裡起算，開機才會照常走到登入，不會停在空白畫面。
+  const bootGeneration = calendarPilotAuthenticationGeneration();
   const calendarPilotWorkbench = wantsCalendarPilotOverlay(location.search);
   document.documentElement.classList.add('calendar-pilot-active');
   ops.mountRoot();
