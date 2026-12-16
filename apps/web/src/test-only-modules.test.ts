@@ -366,7 +366,7 @@ describe('病人查詢與自助取消', () => {
       { ...verification, birthDate: '1990-05-20' }
     ])
       expect(() => lookupPatientAppointments(state, bad)).toThrow(
-        '找不到符合的預約。請確認電話與生日，或直接來電診所。'
+        '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。'
       );
   });
 
@@ -387,7 +387,7 @@ describe('病人查詢與自助取消', () => {
       birthDate: '1988-05-20'
     });
     expect(() => lookupPatientAppointments(state, verification)).toThrow(
-      '找不到符合的預約。請確認電話與生日，或直接來電診所。'
+      '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。'
     );
   });
 
@@ -2281,6 +2281,8 @@ describe('工作臺語意 T2-WB-02', () => {
     // STAFF-LIST-PATIENT-DISPLAY-2026-11-23: staff lists show the full phone.
     expect(row('appointment_c1_nat_2')).toContain('0900000000');
     expect(row('appointment_c1_nat_2')).toContain('工作臺患者');
+    // N3-01: a bare month-day reads as an appointment date; label it and drop the zero.
+    expect(row('appointment_c1_nat_2')).toContain('生日 5/20');
   });
 
   it('C1 清單帶回全名與手機（沒有生日）時直接顯示全名與完整手機', () => {

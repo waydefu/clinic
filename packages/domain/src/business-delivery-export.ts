@@ -270,14 +270,21 @@ function staffNoteCell(
   return parts.length === 0 ? null : parts.join('；');
 }
 
-const STATUS_LABELS: Readonly<Record<string, string>> = Object.freeze({
-  confirmed: '已預約',
-  arrived: '已到診',
-  cancellation_requested: '申請取消中',
-  cancelled: '已取消',
-  completed: '已完成',
-  no_show: '未到'
-});
+/**
+ * Appointment status wording shared by the workbench, the CSV export and the
+ * search detail. The web copy (apps/web/public/modules/constants.js) cannot
+ * import this because of the home-page size budget; a unit test compares them.
+ */
+export const APPOINTMENT_STATUS_LABELS: Readonly<Record<string, string>> =
+  Object.freeze({
+    confirmed: '預約成立',
+    arrived: '已到診',
+    cancellation_requested: '取消待確認',
+    follow_up_required: '待安排回診',
+    completed: '已完成到診',
+    cancelled: '已取消',
+    no_show: '未到'
+  });
 
 /**
  * Excel reads a bare `0912000001` as a number and drops the leading zero, so
@@ -359,7 +366,7 @@ export function toBusinessExportRow(input: {
     status:
       input.status === undefined
         ? null
-        : (STATUS_LABELS[input.status] ?? input.status),
+        : (APPOINTMENT_STATUS_LABELS[input.status] ?? input.status),
     patientNote: input.patientNote ?? null,
     staffNote: staffNoteCell(input.noteTags, input.noteText)
   };

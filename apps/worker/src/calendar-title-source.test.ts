@@ -2,8 +2,11 @@ import { describe, expect, it } from 'vitest';
 
 import { FirestoreCalendarTitleSource } from './calendar-title-source.js';
 
-describe('calendar title and the consultant (DEMO-FOLLOWUP-2026-12-15)', () => {
-  const titleWith = (extra: Record<string, unknown>) => {
+describe('calendar title and staff-only fields', () => {
+  const titleWith = (
+    extra: Record<string, unknown>,
+    patient: Record<string, unknown> = {}
+  ) => {
     const documents: Record<string, Record<string, unknown>> = {
       'appointments/appointment_001': {
         patientId: 'patient_001',
@@ -15,7 +18,8 @@ describe('calendar title and the consultant (DEMO-FOLLOWUP-2026-12-15)', () => {
       'patients/patient_001': {
         name: '合成患者甲',
         phoneDigits: '99999999',
-        birthMonthDay: '--05-20'
+        birthMonthDay: '--05-20',
+        ...patient
       },
       'consultants/consultant_001': { displayName: '林虛構', active: true }
     };
@@ -41,5 +45,11 @@ describe('calendar title and the consultant (DEMO-FOLLOWUP-2026-12-15)', () => {
     await expect(titleWith({ consultantId: 'consultant_001' })).resolves.toBe(
       plain
     );
+  });
+
+  it('is the same with and without a patient flag', async () => {
+    await expect(
+      titleWith({}, { patientFlaggedAt: '2029-12-20T09:00:00.000Z' })
+    ).resolves.toBe(await titleWith({}));
   });
 });

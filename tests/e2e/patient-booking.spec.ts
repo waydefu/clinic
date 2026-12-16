@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { expect, test } from '@playwright/test';
 
 import {
@@ -630,8 +628,9 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#patient-birth-day')).toHaveValue('');
   });
 
-  // E3：成功頁要有預約末碼與（台北時間），用詞和取消、改期頁一致。
-  test('成功頁寫出預約末碼與台北時間', async ({ page }) => {
+  // 2026-12-17（DEMO-REQUESTS-2026-12-14）：完成頁以日期時間為主，不再寫預約末碼、
+  // 掛號別與療程，也沒有英文小標、「十分鐘」叮嚀與行事曆說明小字。
+  test('成功頁只寫日期時間（台北時間），拿掉的字不再出現', async ({ page }) => {
     await createPatientInitialBooking(page, {
       name: '末碼測試患者',
       phone: '0933000111',
@@ -639,9 +638,81 @@ test.describe('患者線上預約', () => {
     });
     const result = page.locator('#booking-result');
     await expect(result).toContainText('（台北時間）');
-    await expect(result).toContainText(/預約末碼 \S{4}/);
-    await expect(result).toContainText('初診');
-    await expect(page.locator('#patient-status')).toContainText('預約末碼');
+    const card = page.locator('[data-booking-result]');
+    for (const removed of [
+      '預約末碼',
+      'BOOKING',
+      '十分鐘',
+      '若未加入行事曆',
+      '行事曆項目只包含'
+    ]) {
+      await expect(card).not.toContainText(removed);
+      await expect(page.locator('#patient-status')).not.toContainText(removed);
+    }
+    await expect(page.locator('#add-to-calendar')).toHaveCount(0);
+    await expect(page.locator('#add-to-google-calendar')).toHaveClass(
+      /button-primary/
+    );
+    await expect(page.locator('#booking-complete-reminder')).toHaveText(
+      '加入行事曆，就會由行事曆提醒您到診。'
+    );
+    // 日期時間是這一頁最大、最深色的字：量最內層真的有字的 span（外層 strong
+    // 的字級會被內層 span 蓋掉，量它沒有意義）；「（台北時間）」是註記，不算。
+    const measured = await card.evaluate((root) => {
+      const colorOf = (value: string) => {
+        const probe = document.createElement('span');
+        probe.style.color = value;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      };
+      const when = [
+        ...root.querySelectorAll<HTMLElement>('#booking-result strong span')
+      ].filter(
+        (span) =>
+          span.children.length === 0 && !span.textContent.includes('台北時間')
+      );
+      return {
+        pieces: when.map((span) => span.textContent),
+        whenSizes: when.map((span) =>
+          parseFloat(getComputedStyle(span).fontSize)
+        ),
+        whenColors: when.map((span) => getComputedStyle(span).color),
+        otherSizes: [
+          ...root.querySelectorAll<HTMLElement>('h2, p, .button')
+        ].map((element) => parseFloat(getComputedStyle(element).fontSize)),
+        ink: colorOf('var(--ink)')
+      };
+    });
+    expect(measured.pieces).toEqual([
+      expect.stringMatching(/^\d{4}年$/),
+      expect.stringMatching(/^\d{1,2}月\d{1,2}日$/),
+      expect.stringMatching(/^星期./),
+      expect.stringMatching(/^\d{1,2}:\d{2}$/)
+    ]);
+    expect(Math.min(...measured.whenSizes)).toBeGreaterThan(
+      Math.max(...measured.otherSizes)
+    );
+    expect(new Set(measured.whenColors)).toEqual(new Set([measured.ink]));
+  });
+
+  // 初診不能在網頁更改或取消：完成頁只寫來電說明，不放查詢／取消鈕；再約一筆的
+  // 按鈕寫明是替別人約，剛約好的人才不會以為那是改時間。
+  test('初診完成頁寫來電說明，沒有查詢／取消鈕', async ({ page }) => {
+    await createPatientInitialBooking(page, {
+      name: '初診來電測試患者',
+      phone: '0933000222',
+      birth: { month: '03', day: '09' }
+    });
+    const note = page.locator('#booking-complete-phone');
+    await expect(note).toContainText('要更改或取消，請來電 02-2577-1314');
+    await expect(note.locator('a')).toHaveAttribute(
+      'href',
+      'tel:+886225771314'
+    );
+    await expect(page.locator('#booking-result-manage')).toBeHidden();
+    await expect(page.locator('#book-another')).toHaveText('幫其他人預約');
   });
 
   // booking-A5＋booking-3＋booking-18：查詢卡的取消鈕、結果後的焦點、確認句。
@@ -730,9 +801,7 @@ test.describe('患者線上預約', () => {
     }) => {
       await page.setViewportSize({ width, height });
       await page.reload();
-      await expect(
-        page.locator('#patient-services [data-service]').first()
-      ).toBeEnabled();
+      await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
       // 測試預覽那句併進公告帶，而且「勿填真實資料」仍在。
       const warning = page.locator('.patient-notice #patient-preview-warning');
       await expect(warning).toBeVisible();
@@ -781,9 +850,7 @@ test.describe('患者線上預約', () => {
     }) => {
       await page.setViewportSize({ width, height });
       await page.reload();
-      await expect(
-        page.locator('#patient-services [data-service]').first()
-      ).toBeEnabled();
+      await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
       const oneLine = (selector: string) =>
         textLines(page.locator(selector).first());
       // 頂列不透明（WebKit 的 backdrop blur 不可靠，半透明會透出文字）。
@@ -847,28 +914,16 @@ test.describe('患者線上預約', () => {
             .locator(selector)
             .evaluate((element) => element.getBoundingClientRect().top)
         ).toBeGreaterThanOrEqual((await headerBottom()) - 1);
-      // 「預約末碼」只給可照唸的 4 碼。
-      await expect(page.locator('#booking-result')).toContainText(
-        /預約末碼 [A-Z0-9]{4}(?![A-Z0-9_])/
+      await expect(page.locator('#booking-result')).not.toContainText(
+        '預約末碼'
       );
-      // BOOKING COMPLETE 單行；按鈕單行不拆字。
-      const eyebrow = await page
-        .locator('#booking-complete-eyebrow')
-        .evaluate((element) => {
-          const style = getComputedStyle(element);
-          return {
-            height: element.getBoundingClientRect().height,
-            line:
-              parseFloat(style.lineHeight) || parseFloat(style.fontSize) * 1.5
-          };
-        });
-      expect(eyebrow.height).toBeLessThanOrEqual(eyebrow.line * 1.3);
+      await expect(page.locator('#booking-complete-eyebrow')).toHaveCount(0);
       const heights = await page
         .locator('.booking-complete .actions .button:visible')
         .evaluateAll((buttons) =>
           buttons.map((button) => button.getBoundingClientRect().height)
         );
-      expect(heights.length).toBeGreaterThanOrEqual(3);
+      expect(heights.length).toBeGreaterThanOrEqual(2);
       for (const value of heights) expect(value).toBeLessThanOrEqual(56);
 
       // 再預約一筆：標題回到頂列下方。
@@ -1140,6 +1195,8 @@ test.describe('患者線上預約', () => {
         .replace(/[-:]/g, '')
         .replace(/\.\d{3}/, '');
 
+    await expect(page.locator('#booking-result')).toContainText('已改期');
+    await expect(page.locator('#booking-result')).not.toContainText('預約末碼');
     // 結果畫面顯示新時間（與查詢卡同一個格式）。
     const newWhen = await page
       .locator('.booking-lookup-card-heading strong')
@@ -1153,13 +1210,7 @@ test.describe('患者線上預約', () => {
     expect
       .soft(new URL(href ?? '').searchParams.get('dates'))
       .toBe(`${stamp(moved.startsAt)}/${stamp(moved.startsAt)}`);
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.locator('#add-to-calendar').click()
-    ]);
-    const ics = readFileSync(await download.path(), 'utf8');
-    expect.soft(ics).toContain(`DTSTART:${stamp(moved.startsAt)}`);
-    expect.soft(ics).not.toContain(`DTSTART:${stamp(original.startsAt)}`);
+    expect.soft(href).not.toContain(stamp(original.startsAt));
   });
 
   // AUD-15 的本機模式對照：資料確實只在這台瀏覽器，三處告知維持原句。API 模式
@@ -1232,9 +1283,10 @@ test.describe('患者線上預約', () => {
     // 按鈕啟用，所以明確等資料到齊（按鈕啟用）再用鍵盤操作。
     await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
     await page.locator('[data-booking-type="initial"]').press('Enter');
-    await expect(
-      page.locator('#patient-services [data-service]').first()
-    ).toBeEnabled();
+    await expect(page.locator('[data-booking-type="initial"]')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     await page
       .locator('#patient-services [data-service]')
       .first()
@@ -1494,7 +1546,7 @@ test.describe('患者線上預約', () => {
     await page.locator('#booking-lookup-birth-day').fill('17');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     await expect(page.locator('#booking-lookup-status')).toHaveText(
-      '找不到符合的預約。請確認電話與生日，或直接來電診所。'
+      '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。'
     );
     await expect(page.locator('.booking-lookup-card')).toHaveCount(0);
     expect(
@@ -1674,7 +1726,10 @@ test.describe('患者線上預約', () => {
 
     await expect(page.locator('#booking-complete-reminder')).toBeVisible();
     await expect(page.locator('#booking-complete-reminder')).toContainText(
-      '不會再發出任何提醒'
+      '加入行事曆，就會由行事曆提醒您到診'
+    );
+    await expect(page.locator('#booking-complete-reminder')).not.toContainText(
+      '系統'
     );
 
     await makeLatestBookingSelfCancellable(page);
@@ -1688,9 +1743,10 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已取消'
     );
+    await expect(page.locator('#booking-result')).toContainText('已取消');
+    await expect(page.locator('#booking-result')).toContainText('（台北時間）');
+    await expect(page.locator('#booking-result')).not.toContainText('預約末碼');
     await expect(page.locator('#booking-complete-reminder')).toBeHidden();
-    await expect(page.locator('#add-to-calendar')).toBeHidden();
-    await expect(page.locator('#add-to-calendar')).toBeDisabled();
     await expect(page.locator('#add-to-google-calendar')).toBeHidden();
     expect(
       await page.locator('#add-to-google-calendar').getAttribute('href')

@@ -109,6 +109,20 @@
         </div>
       </div>
     </main>
+    <!-- 登入中途失效（401）：admin-bootstrap.js 收到 workbench:session-ended 才顯示。 -->
+    <main
+      class="login-view"
+      id="session-ended"
+      aria-labelledby="session-ended-heading"
+      hidden
+    >
+      <div class="login-card">
+        <p class="login-brand">一森渼診所</p>
+        <h1 id="session-ended-heading" tabindex="-1">請重新登入</h1>
+        <p class="login-lead" id="session-ended-text">帳號可能已在別處登出。</p>
+        <button class="button button-primary" type="button">重新登入</button>
+      </div>
+    </main>
     <!-- W7（2026-07-27）：初診基本資料的列印版面。
          平時完全隱藏；按「列印初診基本資料」時填入內容並開啟列印。
          它是工作臺內的一個區塊而不是獨立網址：那份資料只能在登入後看得到，

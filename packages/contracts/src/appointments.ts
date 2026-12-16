@@ -145,6 +145,25 @@ export const UpdateAppointmentNotesResponseSchema = z
   .strict();
 
 /**
+ * Manager mark on the person behind an appointment (DEMO-REQUESTS-2026-12-14).
+ * A reminder only: no reason, no free text, and it never decides a booking.
+ */
+export const SetPatientFlagRequestSchema = z
+  .object({
+    flagged: z.boolean(),
+    idempotencyKey: IdempotencyKeySchema
+  })
+  .strict();
+
+/** Names the appointment only; the patient id is not returned. */
+export const SetPatientFlagResponseSchema = z
+  .object({
+    appointmentId: OpaqueIdentifierSchema,
+    flagged: z.boolean()
+  })
+  .strict();
+
+/**
  * Internal-test query. Opaque identifiers and timestamps only; no patient
  * profile. Status is the stored lifecycle value.
  *
@@ -208,6 +227,8 @@ export const GetAppointmentResponseSchema = z
       })
       .strict()
       .optional(),
+    /** Staff clinic list only: a manager marked this person. Absent = not marked. */
+    patientFlagged: z.literal(true).optional(),
     /** Staff-only attention flag; private archive candidate IDs stay server-side. */
     identityReviewRequired: z.literal(true).optional()
   })
@@ -448,3 +469,7 @@ export type UpdateAppointmentNotesResponse = z.infer<
   typeof UpdateAppointmentNotesResponseSchema
 >;
 export type AppointmentNoteTag = z.infer<typeof AppointmentNoteTagSchema>;
+export type SetPatientFlagRequest = z.infer<typeof SetPatientFlagRequestSchema>;
+export type SetPatientFlagResponse = z.infer<
+  typeof SetPatientFlagResponseSchema
+>;

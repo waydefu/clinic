@@ -1,5 +1,3 @@
-import { readFileSync } from 'node:fs';
-
 import { expect, test, type Page } from '@playwright/test';
 
 import {
@@ -951,7 +949,10 @@ test.describe('internal-test booking occupancy overlay', () => {
       }
     );
     await createOptInBooking(page, 'slot_initial_readonly');
-    await openCreatedBookingManagement(page);
+    // 初診不能在網頁更改：完成頁只給電話，從頁首查詢也只能看。
+    await expect(page.locator('#booking-result-manage')).toBeHidden();
+    await expect(page.locator('#booking-complete-phone')).toBeVisible();
+    await page.locator('#booking-management-open').click();
     await expect(page.locator('.booking-lookup-card')).toContainText('初診');
     await expect(page.locator('.booking-lookup-card')).toContainText(
       '來電診所'
@@ -1836,13 +1837,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     expect
       .soft(new URL(href ?? '').searchParams.get('dates'))
       .toBe(`${at}/${at}`);
-    const [download] = await Promise.all([
-      page.waitForEvent('download'),
-      page.locator('#add-to-calendar').click()
-    ]);
-    const ics = readFileSync(await download.path(), 'utf8');
-    expect.soft(ics).toContain(`DTSTART:${at}`);
-    expect.soft(ics).not.toContain(`DTSTART:${calendarStamp(startsAt)}`);
+    expect.soft(href).not.toContain(calendarStamp(startsAt));
   });
 
   // AUD-13：患者備註經 POST /v1/bookings 送出、由伺服器只在櫃台清單回傳；
@@ -3943,8 +3938,8 @@ test.describe('patient booking page failure and result states', () => {
     expect(sentSlots[1]).toBe(sentSlots[0]);
   });
 
-  // booking-6：預約末碼與（台北時間）。
-  test('the success page shows the booking code and Taipei time', async ({
+  // booking-6：完成頁寫日期時間與（台北時間），不再寫預約末碼（2026-12-17）。
+  test('the success page shows Taipei time and no booking code', async ({
     page
   }) => {
     const startsAt = upcomingIso(48);
@@ -3956,13 +3951,11 @@ test.describe('patient booking page failure and result states', () => {
     });
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
-    await expect(page.locator('#booking-result')).toContainText(
-      '預約末碼 0042'
-    );
     await expect(page.locator('#booking-result')).toContainText('（台北時間）');
-    await expect(page.locator('#patient-status')).toContainText(
-      '預約末碼 0042'
+    await expect(page.locator('[data-booking-result]')).not.toContainText(
+      '預約末碼'
     );
+    await expect(page.locator('#patient-status')).not.toContainText('預約末碼');
   });
 
   // booking-7＋A8：JS 在跑卻載入失敗。
@@ -4378,9 +4371,9 @@ test.describe('patient booking page failure and result states', () => {
         await route.fallback();
       });
       await page.goto('/booking?internalTestBooking=1');
-      await expect(
-        page.locator('#patient-services [data-service]').first()
-      ).toBeEnabled({ timeout: 15_000 });
+      await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled({
+        timeout: 15_000
+      });
       await page.waitForTimeout(800);
       const cls = await page.evaluate(
         () => (window as unknown as { __cls: number }).__cls
@@ -4686,7 +4679,7 @@ test.describe('patient booking page failure and result states', () => {
     });
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
-    await expect(page.locator('#booking-result')).toContainText('初診');
+    await expect(page.locator('#booking-result')).toContainText('（台北時間）');
   });
   // 預約已成立：行事曆檔卡住時仍要看得到成功畫面，否則患者會以為沒約到。
   test('the success page appears while the calendar module is stalled', async ({
@@ -4707,19 +4700,233 @@ test.describe('patient booking page failure and result states', () => {
     });
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
-    await expect(page.locator('#booking-result')).toContainText('初診', {
-      timeout: 10_000
-    });
-    await expect(page.locator('#add-to-calendar')).toBeHidden();
+    await expect(page.locator('#booking-result')).toContainText(
+      '（台北時間）',
+      { timeout: 10_000 }
+    );
+    await expect(page.locator('#add-to-google-calendar')).toBeHidden();
     release();
-    await expect(page.locator('#add-to-calendar')).toBeVisible();
+    await expect(page.locator('#add-to-google-calendar')).toBeVisible();
   });
-  // 盲測修正：預約末碼只給 4 碼英數（合成與正式 id 格式都要）。
-  for (const [id, code] of [
-    ['appointment_api_0042', '0042'],
-    ['0f3b9c2d-77aa-4e10-9b1e-abc123def456', 'F456']
-  ] as const) {
-    test(`the booking code for ${id} is four readable characters`, async ({
+  // U1d：時段還在讀取時，看診項目也要馬上有反應，資料到齊後自動接著走。
+  test('a service chosen while slots are loading is shown at once and the flow continues when they arrive', async ({
+    page
+  }) => {
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/v1/slots', async (route) => {
+      await released;
+      await route.fallback();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    const services = page.locator('#patient-services [data-service]');
+    await expect(services.first()).toBeEnabled();
+    // 掛號別按鈕的停用規則不變：回診狀態未知時不能猜。
+    await expect(page.locator('[data-booking-type="initial"]')).toBeDisabled();
+    await services.last().click();
+    await services.first().click();
+    await expect(services.first()).toHaveAttribute('aria-pressed', 'true');
+    await expect(page.locator('#patient-status')).toContainText(
+      '時段讀取中，請稍候'
+    );
+    await expect(page.locator('[data-booking-step="2"]')).toBeHidden();
+    release();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    // 期間改選以最後一次為準。
+    await expect(services.first()).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('slots still loading after ten seconds offer a reload button and the phone number', async ({
+    page
+  }) => {
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/v1/slots', async (route) => {
+      await released;
+      await route.fallback();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    await page.locator('#patient-services [data-service]').first().click();
+    const status = page.locator('#patient-status');
+    await expect(status).toContainText(
+      '時段讀取較久，請按「重試」，或來電 02-2577-1314。',
+      { timeout: 15_000 }
+    );
+    // 先按「重試」（按鈕在放行前就在畫面上；放行後讀取成功，提示整段被換掉），
+    // 再放行：新的讀取成功後接著走到選時段。
+    await status.getByRole('button', { name: '重試' }).click();
+    release();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+  });
+
+  // 連線模組還沒載入時，重試不能改用只存瀏覽器的本機資料：那會顯示預約成功，
+  // 診所卻收不到。重試改為重新載入頁面。
+  test('a retry before the booking connection has loaded never falls back to browser-only data', async ({
+    page
+  }) => {
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    let stalled = true;
+    let attempts = 0;
+    await page.route(/internal-test-booking-transport/, async (route) => {
+      attempts += 1;
+      // 卡住的請求不回應；重新載入頁面時瀏覽器會自己取消它。
+      if (!stalled) await route.continue();
+    });
+    // WebKit 的 load 事件會等這個模組，所以不等 load。
+    await page.goto('/booking?internalTestBooking=1', { waitUntil: 'commit' });
+    const service = page.locator('#patient-services [data-service]').first();
+    await service.click();
+    await expect(service).toBeFocused();
+    const status = page.locator('#patient-status');
+    await expect(status).toContainText('時段讀取較久', { timeout: 15_000 });
+    expect(attempts).toBe(1);
+    stalled = false;
+    await status.getByRole('button', { name: '重試' }).click();
+    await expect(status).toContainText('已載入診所發布的門診時段');
+    expect(attempts).toBe(2);
+    await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+    await expect(page.locator('[data-booking-step="2"]')).toBeHidden();
+  });
+
+  test('a booking connection that fails to load keeps the items disabled and offers a retry', async ({
+    page
+  }) => {
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    let failing = true;
+    await page.route(/internal-test-booking-transport/, (route) =>
+      failing ? route.abort() : route.continue()
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    const status = page.locator('#patient-status');
+    await expect(status).toContainText('無法載入診所預約資料');
+    await expect(
+      page.locator('#patient-services [data-service]').first()
+    ).toBeDisabled();
+    failing = false;
+    await status.getByRole('button', { name: '重試' }).click();
+    await expect(status).toContainText('已載入診所發布的門診時段');
+  });
+
+  // 讀取失敗後項目鈕停用、錯誤與「重試」一直看得到；重試成功後接著走到選時段，
+  // 不停在第一步要人再點一次。
+  test('a service chosen while slots load keeps the flow going after a failed read and a retry', async ({
+    page
+  }) => {
+    const readFailures: Partial<Record<StateReadName, StateReadFailure>> = {
+      slots: 503
+    };
+    await stubV1(
+      page,
+      slotsOf(true, upcomingIso(48)),
+      'closed',
+      {},
+      { readFailures }
+    );
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/v1/slots', async (route) => {
+      await released;
+      await route.fallback();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    const services = page.locator('#patient-services [data-service]');
+    await services.first().click();
+    release();
+    const status = page.locator('#patient-status');
+    await expect(status).toContainText('無法載入診所預約資料');
+    await expect(services.first()).toBeDisabled();
+    // 讀取已失敗：不會有 10 秒提示蓋掉錯誤與電話，「重試」一直在。
+    await page.waitForTimeout(11_000);
+    await expect(status).toContainText('無法載入診所預約資料');
+    await expect(status.getByRole('button', { name: '重試' })).toBeVisible();
+    await expect(page.locator('[data-booking-step="2"]')).toBeHidden();
+    delete readFailures.slots;
+    await status.getByRole('button', { name: '重試' }).click();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+  });
+
+  // DEMO-FOLLOWUP-2026-12-15：Android 沒有 Google 日曆 App 時留在完成頁，只顯示一行提醒。
+  test.describe('on an ordinary Android browser', () => {
+    test.use({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/126.0.0.0 Mobile Safari/537.36'
+    });
+    test('the calendar button opens the app in the same tab; the missing-app line shows without leaving the page', async ({
+      page
+    }) => {
+      const startsAt = upcomingIso(48);
+      await stubV1(page, slotsOf(true, startsAt), {
+        appointmentId: 'appointment_api_0042',
+        status: 'confirmed',
+        startsAt,
+        endsAt: upcomingIso(48.5)
+      });
+      await reachSubmit(page);
+      await page.locator('#confirm-patient-booking').click();
+      const link = page.locator('#add-to-google-calendar');
+      await expect(link).toBeVisible();
+      await expect(link).toHaveAttribute(
+        'href',
+        /^intent:\/\/calendar\.google\.com\/calendar\/render\?.*package=com\.google\.android\.calendar;/
+      );
+      await expect(link).toHaveAttribute('target', '_self');
+      await expect(page.locator('#calendar-app-missing')).toBeHidden();
+      // Chrome 找不到 App 時會導回 browser_fallback_url（本頁加這個 hash）。
+      await page.evaluate(() => {
+        window.location.hash = 'calendar-app-missing';
+      });
+      await expect(page.locator('#calendar-app-missing')).toHaveText(
+        '沒有開啟 Google 日曆，請自行記下預約時間。'
+      );
+      await expect(page.locator('[data-booking-result]')).toBeVisible();
+      expect(new URL(page.url()).hash).toBe('');
+    });
+
+    test('a reload that still carries the hash opens normally', async ({
+      page
+    }) => {
+      await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+      await page.goto('/booking?internalTestBooking=1#calendar-app-missing');
+      await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+      await expect(page.locator('#calendar-app-missing')).toBeHidden();
+      expect(new URL(page.url()).hash).toBe('');
+    });
+  });
+
+  test.describe('in an Android in-app browser', () => {
+    test.use({
+      userAgent:
+        'Mozilla/5.0 (Linux; Android 14; Pixel 8; wv) AppleWebKit/537.36 (KHTML, like Gecko) Version/4.0 Chrome/126.0.0.0 Mobile Safari/537.36 Line/14.0.0'
+    });
+    test('the calendar button keeps the https link in a new tab', async ({
+      page
+    }) => {
+      const startsAt = upcomingIso(48);
+      await stubV1(page, slotsOf(true, startsAt), {
+        appointmentId: 'appointment_api_0042',
+        status: 'confirmed',
+        startsAt,
+        endsAt: upcomingIso(48.5)
+      });
+      await reachSubmit(page);
+      await page.locator('#confirm-patient-booking').click();
+      const link = page.locator('#add-to-google-calendar');
+      await expect(link).toHaveAttribute(
+        'href',
+        /^https:\/\/calendar\.google\.com\/calendar\/render\?/
+      );
+      await expect(link).toHaveAttribute('target', '_blank');
+    });
+  });
+
+  // 盲測修正：完成頁不露出內部 id 的樣子（合成與正式 id 格式都要）；末碼已拿掉。
+  for (const id of [
+    'appointment_api_0042',
+    '0f3b9c2d-77aa-4e10-9b1e-abc123def456'
+  ]) {
+    test(`the success page for ${id} shows no raw id or booking code`, async ({
       page
     }) => {
       const startsAt = upcomingIso(48);
@@ -4732,8 +4939,8 @@ test.describe('patient booking page failure and result states', () => {
       await reachSubmit(page);
       await page.locator('#confirm-patient-booking').click();
       const result = page.locator('#booking-result');
-      await expect(result).toContainText(`預約末碼 ${code}`);
-      expect(await result.innerText()).not.toMatch(/_|appointment/);
+      await expect(result).toContainText('（台北時間）');
+      expect(await result.innerText()).not.toMatch(/_|appointment|預約末碼/);
     });
   }
 

@@ -62,6 +62,9 @@ export type Permission =
   | 'read_consultants'
   | 'manage_consultants'
   | 'assign_consultant'
+  // DEMO-REQUESTS-2026-12-14: mark a person, or clear the mark. Seeing the mark
+  // needs only the staff clinic list.
+  | 'set_patient_flag'
   | 'decide_follow_up'
   | 'publish_schedule'
   | 'assign_case_manager'
@@ -133,6 +136,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'read_consultants',
     'manage_consultants',
     'assign_consultant',
+    'set_patient_flag',
     'decide_follow_up',
     'publish_schedule',
     'assign_case_manager',
@@ -158,6 +162,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'read_consultants',
     'manage_consultants',
     'assign_consultant',
+    'set_patient_flag',
     'decide_follow_up',
     'publish_schedule',
     'assign_case_manager',

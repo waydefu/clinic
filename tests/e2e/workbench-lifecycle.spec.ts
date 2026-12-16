@@ -1191,6 +1191,36 @@ test.describe('C1 線上登出', () => {
   const googleLogin = (page: Page) =>
     page.getByRole('button', { name: '使用 Google 帳號登入' });
 
+  // F-W12-41：同一帳號在別處登出後，這台的下一個請求回 401；先前登入頁與主畫面
+  // 都被藏起來，整頁空白。
+  test('登入後請求收到 401 時顯示「請重新登入」卡片，主畫面藏起來', async ({
+    page
+  }) => {
+    const server = await openC1Workbench(page);
+    server.sessionEnded = true;
+    // 開著的確認框掛在 body；卡片出現時要一起收掉，不能蓋住它。
+    await page.evaluate(() => {
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+    await page.locator('#sync-refresh').dispatchEvent('click');
+    const card = page.getByRole('main', { name: '請重新登入' });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('帳號可能已在別處登出。');
+    await expect(
+      card.getByRole('heading', { name: '請重新登入' })
+    ).toBeFocused();
+    await expect(page.locator('.app-shell')).toHaveCount(0);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page.locator('#login-form')).toBeHidden();
+    const login = card.getByRole('button', { name: '重新登入' });
+    await expect(login).toBeEnabled();
+    await login.click();
+    await expect(googleLogin(page)).toBeVisible();
+    await expect(card).toBeHidden();
+  });
+
   for (const viewport of [
     { width: 320, height: 640 },
     { width: 390, height: 664 },

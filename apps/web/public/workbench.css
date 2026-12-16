@@ -3043,6 +3043,13 @@ select {
   color: var(--ink-muted);
   margin: var(--space-2xs) 0 var(--space-md);
 }
+/* 登入失效卡片：標題只是報讀器的落點，不畫焦點框；按鈕與登入頁同寬。 */
+#session-ended h1 {
+  outline: none;
+}
+#session-ended .button {
+  width: 100%;
+}
 .login-form {
   display: grid;
   gap: var(--space-sm);

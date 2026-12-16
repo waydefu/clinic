@@ -808,6 +808,10 @@ async function requestV1(
       generation === calendarPilotAuthenticationGeneration() &&
       (response.status === 401 || payload?.error?.code === 'ACCOUNT_DISABLED')
     ) {
+      // 工作臺據此顯示「請重新登入」；登入頁在線上模式是隱藏的，不通知就整頁空白。
+      // 要在清掉登入狀態之前通知：清除會同步把工作臺改成未登入，之後就分不出
+      // 是「用到一半失效」還是「還沒登入」。
+      globalThis.dispatchEvent?.(new Event('workbench:session-ended'));
       await clearCalendarPilotClientAuthState(globalThis.sessionStorage);
     }
     const error =

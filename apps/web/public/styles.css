@@ -1019,30 +1019,6 @@ textarea {
   min-height: 4.8rem;
   padding: var(--space-xs) var(--space-lg);
 }
-.patient-nav {
-  align-items: center;
-  display: flex;
-  gap: var(--space-md);
-  margin-left: auto;
-}
-/* P13（2026-07-27）：窄螢幕的漢堡選單。寬螢幕不顯示，導覽照常並排。
-   標籤「選單」看得見而不是只有圖示——純圖示的漢堡要求使用者先認得那個符號。
-   圖示用三段線性漸層畫，不用 box-shadow：陰影一律走 --elevation-*（check:tokens
-   會擋），而這三條線是圖形不是深度。 */
-.patient-menu-button {
-  align-items: center;
-  background: var(--surface-soft);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  display: none;
-  font-size: var(--text-body);
-  font-weight: var(--weight-bold);
-  gap: var(--space-2xs);
-  justify-content: center;
-  min-height: var(--control-height-md);
-  padding: var(--space-2xs) var(--space-xs);
-}
 /* 健保特約標章。放在頁首右上而不是頁尾——它是患者選診所時真的會找的資訊，
    而幾乎沒有人會捲到頁尾去找。
    官方標章襯在白色底板上，且三個主題都一樣：署徽的藍與綠是規定的顏色，
@@ -1070,23 +1046,6 @@ textarea {
 .patient-management-open {
   flex: 0 0 auto;
   white-space: nowrap;
-}
-/* 導覽名稱不得被斷在字與字之間。
-   中文沒有空格，容器一窄就會逐字換行——實測 900px 時「線上預約」「預約須知」
-   「內部工作臺」三個都排成兩行（2026-07-27 由 affordance 的斷行測試抓到）。
-   寧可整個導覽換列或橫捲，也不要把一個詞拆開。 */
-.patient-nav a {
-  align-items: center;
-  color: var(--ink-muted);
-  display: inline-flex;
-  font-size: var(--text-body);
-  font-weight: var(--weight-bold);
-  min-height: var(--control-height-md);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.patient-nav a:hover {
-  color: var(--forest);
 }
 .patient-announcement {
   /* 深底區：深琥珀焦點框在墨綠底只有 1.9:1，改用淺字色（同 .compact-hero summary）。 */
@@ -1554,16 +1513,23 @@ textarea {
   border-radius: var(--radius-circle);
   color: var(--on-accent);
   display: flex;
-  font-size: var(--text-lg);
-  height: 4rem;
+  font-size: var(--text-xl);
+  font-weight: var(--weight-bold);
+  height: 3rem;
   justify-content: center;
-  margin-bottom: var(--space-sm);
-  width: 4rem;
+  margin-bottom: var(--space-2xs);
+  width: 3rem;
 }
 .booking-complete > p {
   color: var(--ink-muted);
+  font-size: var(--text-md);
+  text-wrap: balance;
 }
-/* 「沒加行事曆就不會再有提醒」是完成畫面上唯一具**後果**的句子，不能跟旁邊的
+.booking-complete a[href^='tel:'] {
+  color: var(--forest-dark);
+  font-weight: var(--weight-bold);
+}
+/* 「加入行事曆，就會由行事曆提醒您到診」是完成畫面上唯一具**後果**的句子，不能跟旁邊的
    說明一樣淡。選擇器要帶上 .booking-complete 才蓋得過上面那條（同為 0,1,1）。 */
 .booking-complete > .booking-complete-reminder {
   color: var(--ink);
@@ -1625,6 +1591,11 @@ textarea {
   flex-shrink: 0;
   max-width: 100%;
 }
+/* 句子裡的電話連結跟著文字顏色走（保留底線），不用瀏覽器預設的藍與紫；
+   :where 不加權重，頁尾與按鈕自己的顏色照舊。 */
+:where(.patient-body a[href^='tel:']:not(.button)) {
+  color: inherit;
+}
 /* 查詢對話框的標題與「關閉」：放大文字時關閉鍵換到下一行，不撐寬對話框。 */
 .patient-body .booking-management-heading-row {
   flex-wrap: wrap;
@@ -1643,11 +1614,6 @@ textarea {
 }
 .patient-body .when > span {
   white-space: nowrap;
-}
-/* 眉題撐滿成功卡、內容置中：縮成內容寬時，裝飾短線會把字擠成兩行。 */
-#booking-complete-eyebrow {
-  align-self: stretch;
-  justify-content: center;
 }
 /* 手機：成功頁與確認框的按鈕改單欄全寬，標籤不縮不拆字。 */
 @media (max-width: 48rem) {
@@ -1678,9 +1644,24 @@ textarea {
   min-width: min(100%, 25rem);
   padding: var(--space-sm);
 }
-.booking-result span {
+.booking-result > span {
   color: var(--ink-muted);
   font-size: var(--text-body);
+}
+/* 完成頁最大、最深色的資訊是日期時間（只有直接子層的 span 是次要說明，
+   日期時間的 span 繼承這裡）；「（台北時間）」留一般字級，放大文字到 200% 時
+   最長的一塊（「12月31日」）仍放得進 320px 寬。 */
+.booking-result strong {
+  color: var(--ink);
+  font-size: var(--text-lg);
+}
+.booking-result strong .when:last-child > span:last-child {
+  font-size: var(--text-body);
+}
+@media (min-width: 48rem) {
+  .booking-result strong {
+    font-size: var(--text-xl);
+  }
 }
 .booking-management-dialog {
   background: var(--surface);
@@ -2137,7 +2118,7 @@ label:has(> input[type='radio']) {
     padding-inline: var(--space-sm);
     /* 手機把這一列折成多列，桌機的 24px gap 於是變成幾十 px 的垂直留白，比任何
        一列的內容都高。縱向收到 8px；橫向收到 12px——不只是為了緊湊，343px 的可用
-       寬度下這 12px 決定了導覽與環境徽章能不能併成同一列（見下方 .patient-nav）。 */
+       寬度下這 12px 決定了頁首的項目能不能併成同一列。 */
     column-gap: var(--space-xs);
     row-gap: var(--space-2xs);
     padding-block: var(--space-2xs);
@@ -2171,31 +2152,8 @@ label:has(> input[type='radio']) {
     .booking-layout {
     padding-top: var(--space-sm);
   }
-  /* P13（2026-07-27，負責人核可）：導覽收進漢堡選單。
-     先前導覽是常駐的一整列（44px 的觸控列），加上環境徽章那一列，頁首在 375px
-     實測 235px、佔首屏 29%——而首屏該給的是預約流程。
-     收起來**不等於藏起來**（R-2／R-4）：漢堡是看得見、有形狀、帶文字標籤的按鈕，
-     展開後是全寬直排的完整導覽，內容一個都沒少。 */
-  /* 選擇器帶上 .patient-header：clinic-booking.css 在這份之後載入，也有一條
-     裸的 `.patient-nav`（平板寬度的橫捲列）。同分時後者會贏，於是這裡的 order
-     與寬度會被它蓋掉——2026-07-27 實測過一次。 */
-  .patient-header .patient-nav {
-    display: none;
-    flex-direction: column;
-    max-width: 100%;
-    order: 4;
-    width: 100%;
-  }
-  .patient-header .patient-nav.is-open {
-    display: flex;
-  }
-  .patient-menu-button {
-    display: inline-flex;
-    order: 2;
-  }
-  /* 徽章排在漢堡之後並靠右：兩者併成同一列。徽章只有 22px 高、漢堡是 44px 的
-     觸控目標，容器又是 align-items: flex-start，所以徽章要自己置中，否則兩者
-     中心線差 11px、看起來沒有對齊。 */
+  /* 徽章靠右並自己置中：徽章只有 22px 高，同列的按鈕是 44px 的觸控目標，
+     容器又是 align-items: flex-start，不置中兩者中心線會差 11px。 */
   .patient-header .environment-badge {
     align-self: center;
     margin-left: auto;

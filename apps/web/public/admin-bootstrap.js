@@ -273,6 +273,17 @@ function renderGate() {
   else if (logoutRecovery) logoutRecovery.hidden = true;
 }
 
+// 登入中途收到 401：線上模式的登入頁與主畫面都藏著，不顯示說明卡就是整頁空白。
+// 登出進行中與尚未登入（開機第一次讀取）不算。卡片模組收到 401 才載入；載入失敗就
+// 重新載入頁面，同樣回到登入流程。
+addEventListener('workbench:session-ended', () => {
+  if (state?.session?.authenticated && !logoutPending)
+    import('./modules/session-ended.js').then(
+      (card) => card.showSessionEnded(),
+      () => location.reload()
+    );
+});
+
 function logoutRecoveryView() {
   if (logoutRecovery) return logoutRecovery;
   elements['login-view'].insertAdjacentHTML(

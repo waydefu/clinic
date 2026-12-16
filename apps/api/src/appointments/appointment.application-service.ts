@@ -18,6 +18,8 @@ import {
   type RescheduleAppointmentResponse,
   type ReturnLookupRequest,
   type ReturnLookupResponse,
+  type SetPatientFlagRequest,
+  type SetPatientFlagResponse,
   type TransitionAppointmentResponse,
   type UpdateAppointmentNotesRequest,
   type UpdateAppointmentNotesResponse
@@ -51,6 +53,7 @@ import {
   correctNoShowIdempotency,
   followUpAppointmentIdempotency,
   notesAppointmentIdempotency,
+  patientFlagIdempotency,
   rescheduleAppointmentIdempotency,
   transitionAppointmentIdempotency
 } from '../idempotency/appointment-idempotency.js';
@@ -63,7 +66,8 @@ import {
   opaqueLookupIdentity,
   opaqueLookupPhoneIdentity,
   type AppointmentListWindow,
-  type PatientDirectoryPort
+  type PatientDirectoryPort,
+  type StaffPatientDisplay
 } from '../patients/patient-directory.js';
 import type { AppointmentRecord } from './appointment.repository-port.js';
 import type { ConsultantRepositoryPort } from '../consultants/consultant.repository-port.js';
@@ -623,7 +627,8 @@ export class AppointmentApplicationService {
     const response = {
       appointments: records.flatMap((record) =>
         this.toListItem(record, scope === 'mine', window).map((item) => {
-          const contact = contacts?.get(record.patientId);
+          const { flagged, ...contact }: StaffPatientDisplay =
+            contacts?.get(record.patientId) ?? {};
           const state = followUpStates.get(record.patientId);
           const consultantId = record.consultantId;
           const consultantName =
@@ -635,7 +640,8 @@ export class AppointmentApplicationService {
             state.sourceAppointmentId === record.appointmentId;
           return {
             ...item,
-            ...(contact === undefined ? {} : { patient: contact }),
+            ...(Object.keys(contact).length === 0 ? {} : { patient: contact }),
+            ...(flagged === true ? { patientFlagged: true as const } : {}),
             ...(consultantId === undefined || consultantName === undefined
               ? {}
               : { consultant: { consultantId, displayName: consultantName } }),
@@ -994,6 +1000,39 @@ export class AppointmentApplicationService {
       appointmentId: result.appointmentId,
       consultantId: result.consultantId
     };
+  }
+
+  /**
+   * Marks the person behind the appointment, or clears the mark
+   * (DEMO-REQUESTS-2026-12-14). A reminder for staff; it decides nothing.
+   */
+  public async setPatientFlag(
+    appointmentId: string,
+    command: SetPatientFlagRequest,
+    authentication: AuthenticationContext
+  ): Promise<SetPatientFlagResponse> {
+    // Role denial needs no record: deny before touching storage.
+    await this.authorization.assertCanSetPatientFlag(authentication);
+    const result = await this.repository.setPatientFlag({
+      appointmentId,
+      flagged: command.flagged,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: authentication.actorId,
+        actorRole: authentication.actorRole,
+        correlationId: this.correlations.next(),
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      },
+      idempotency: patientFlagIdempotency({
+        key: command.idempotencyKey,
+        actorId: authentication.actorId,
+        appointmentId,
+        flagged: command.flagged
+      })
+    });
+    return { appointmentId: result.appointmentId, flagged: result.flagged };
   }
 
   public async recordFollowUp(

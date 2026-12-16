@@ -142,6 +142,12 @@ const harnessRepository: AppointmentRepositoryPort = {
       replayed: false,
       consultantId: request.consultantId
     }),
+  setPatientFlag: (request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false,
+      flagged: request.flagged
+    }),
   updateNotes: () =>
     Promise.resolve({
       appointmentId: 'appointment_harness_001',
@@ -902,6 +908,57 @@ describe('unrouted AppointmentController RBAC harness', () => {
     });
     expect(staff.statusCode).toBeLessThan(300);
     expect(staff.body).not.toContain('consultant');
+  });
+
+  const flag = (headers: Record<string, string>, payload: object) =>
+    app!.inject({
+      method: 'POST',
+      url: '/v1/bookings/appointment_harness_001/patient-flag',
+      payload,
+      headers
+    });
+
+  it('lets a manager set and clear the patient flag, without a patient id', async () => {
+    await startHarness();
+    for (const flagged of [true, false]) {
+      const response = await flag(actorHeaders('manager'), {
+        flagged,
+        idempotencyKey: 'flag_request_0001'
+      });
+      expect(response.statusCode).toBeLessThan(300);
+      expect(response.json()).toEqual({
+        appointmentId: 'appointment_harness_001',
+        flagged
+      });
+    }
+    const withReason = await flag(actorHeaders('manager'), {
+      flagged: true,
+      reason: '自由文字',
+      idempotencyKey: 'flag_request_0001'
+    });
+    expect(withReason.statusCode).toBe(400);
+  });
+
+  it('answers a denied flag the same whether or not the appointment exists', async () => {
+    await startHarness();
+    const bodies: unknown[] = [];
+    for (const headers of [
+      actorHeaders('patient', { 'x-test-patient-id': 'patient_001' }),
+      actorHeaders('front_desk')
+    ])
+      for (const owner of ['patient_001', undefined]) {
+        ownerPatientId = owner;
+        const response = await flag(headers, {
+          flagged: true,
+          idempotencyKey: 'flag_request_0001'
+        });
+        expect(response.statusCode).toBe(403);
+        const { error } = response.json<{
+          error: { code: string; message: string };
+        }>();
+        bodies.push([error.code, error.message]);
+      }
+    expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
   });
 
   it('rejects a patient note update with 403', async () => {

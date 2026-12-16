@@ -69,14 +69,15 @@ const header = document.querySelector('.patient-header');
 const instantIfKeyboard = (event) =>
   event.detail === 0 ? 'instant' : undefined;
 
-let client = apiClient;
+// 線上模式在連線模組載入前沒有 client：不能先用只存瀏覽器的本機版頂著，否則預約會
+// 顯示成功，診所卻收不到。
+let client = apiMode ? undefined : apiClient;
 let state;
 let selectedBookingType = 'initial';
 let selectedServiceId;
 let selectedSlotId;
 let completedAppointmentId;
 let completedAppointment;
-let calendarExport;
 let activeSlotDate;
 let activeSlotMonth;
 let managedAppointments = [];
@@ -94,7 +95,8 @@ const pendingManagedOperations = new Set();
 let gridRefreshGeneration = 0;
 // 先繪製固定選項預留版面；資料到達才啟用。
 let dataReady = false;
-let stateReadPending = false;
+let serviceWait; // 時段讀取中先選了看診項目：10 秒提示的計時器 id；有值＝讀完要接著走
+let stateReadPending = apiMode;
 let stateReadGeneration = 0;
 let maintenanceWasActive = false;
 let maintenanceResumeTimer;
@@ -595,12 +597,12 @@ function renderServices() {
   elements['patient-services'].innerHTML = assertRenderable(
     PATIENT_SERVICES.map(
       (service) =>
-        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady ? '' : ' disabled'}><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></button>`
+        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></button>`
     ).join('')
   );
 }
 
-// P2：已確認需回診者停用初診；資料載入前一律禁用按鈕。
+// P2：已確認需回診者停用初診；資料載入前掛號別按鈕一律禁用（看診項目只在讀取中可先選，讀取失敗就停用）。
 function bookingTypeAvailability() {
   if (state === undefined) return { initial: true, follow_up: true };
   if (apiMode) return { initial: !verifiedReturnBooking, follow_up: true };
@@ -924,20 +926,27 @@ const codeLabel = (id) =>
     .replace(/[^a-z0-9]/gi, '')
     .slice(-4)
     .toUpperCase()}`;
-function setComplete(eyebrow, heading, description) {
+function setComplete(heading, description = '') {
   elements['booking-complete-mark'].textContent = '✓';
-  elements['booking-complete-eyebrow'].textContent = eyebrow;
   elements['booking-complete-heading'].textContent = heading;
   elements['booking-complete-description'].textContent = description;
+  elements['booking-complete-description'].hidden = !description;
+  elements['book-another'].textContent = '重新預約';
 }
 
-function showBookingCreated(id, startsAt, itemLabel, description, kind) {
-  setComplete('BOOKING COMPLETE', '預約已建立', description);
+// 完成頁以日期時間為主；初診不能在網頁更改或取消，另寫來電說明。
+function showBookingCreated(startsAt, kind) {
+  const initial = kind === 'initial';
+  setComplete('預約已建立');
   elements['booking-complete-reminder'].hidden = false;
+  elements['booking-complete-phone'].hidden = !initial;
+  elements['booking-result-manage'].hidden = initial;
+  // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
+  elements['book-another'].textContent = '幫其他人預約';
   elements['booking-result'].innerHTML = assertRenderable(
-    `<strong>${whenHtml(startsAt)}</strong><span>${[BOOKING_KIND_LABELS[kind], escapeHtml(itemLabel), codeLabel(id)].filter(Boolean).join(' · ')}</span>`
+    `<strong>${whenHtml(startsAt)}</strong>`
   );
-  message(`預約已建立，${codeLabel(id)}。`, 'success');
+  message(`預約已建立：${shortWhen(startsAt)}。`, 'success');
 }
 
 function renderAll() {
@@ -965,6 +974,10 @@ const loadFailure = (error) =>
 
 async function requestPatientState({ retry = false } = {}) {
   if (bookingSubmissionPending) return undefined;
+  if (client === undefined) {
+    if (retry) location.reload();
+    return undefined;
+  }
   const generation = ++stateReadGeneration;
   if (apiMode) {
     stateReadPending = true;
@@ -973,7 +986,7 @@ async function requestPatientState({ retry = false } = {}) {
     if (state !== undefined) {
       state = { ...state, slots: [], appointments: [] };
       renderAll();
-    }
+    } else renderServices();
     if (retry) message('正在重新載入診所預約資料。', 'info');
   }
 
@@ -983,6 +996,8 @@ async function requestPatientState({ retry = false } = {}) {
     state = loaded;
     stateReadPending = false;
     dataReady = true;
+    const waiting = serviceWait;
+    stopServiceWait();
     elements['booking-fallback'].hidden = true;
     if (loaded.returnSessionExpired === true && !currentReturnSession()) {
       recoverExpiredReturnSession();
@@ -990,11 +1005,14 @@ async function requestPatientState({ retry = false } = {}) {
       return state;
     }
     renderAll();
-    if (apiMode && retry) message('已重新載入診所預約資料。', 'success');
+    if (waiting !== undefined && !state.maintenanceActive) goToSlots();
+    else if (apiMode && retry) message('已重新載入診所預約資料。', 'success');
     return state;
   } catch (error) {
     if (generation !== stateReadGeneration) return undefined;
     stateReadPending = false;
+    // 保留 serviceWait：按「重試」成功後要接著走到選時段；只停掉 10 秒計時器。
+    window.clearTimeout(serviceWait);
     elements['booking-fallback'].hidden = true;
     if (!apiMode) throw error;
     dataReady = false;
@@ -1048,15 +1066,41 @@ document.querySelectorAll('[data-booking-type]').forEach((button) =>
   })
 );
 
+// 時段還在讀取時也能先選項目：立刻顯示已選，資料到齊後自動接著走下一步；
+// 期間改選以最後一次為準，超過 10 秒仍沒好就請患者重試或來電。
+function stopServiceWait() {
+  window.clearTimeout(serviceWait);
+  serviceWait = undefined;
+}
+function goToSlots(behavior) {
+  renderSlots();
+  showStep(2, { behavior });
+  message('請選擇看診時段。', 'success');
+}
 elements['patient-services'].addEventListener('click', (event) => {
   if (bookingSubmissionPending) return;
   const button = event.target.closest('[data-service]');
   if (button === null) return;
   selectedServiceId = button.dataset.service;
   renderServices();
-  renderSlots();
-  showStep(2, { behavior: instantIfKeyboard(event) });
-  message('請選擇看診時段。', 'success');
+  const behavior = instantIfKeyboard(event);
+  if (dataReady) return goToSlots(behavior);
+  // 重畫換掉了剛按的那顆，焦點留在新的同一顆上。
+  elements['patient-services']
+    .querySelector('.is-selected')
+    .focus({ preventScroll: true });
+  stopServiceWait();
+  message('時段讀取中，請稍候。', 'info');
+  serviceWait = window.setTimeout(
+    () =>
+      message(
+        `時段讀取較久，請按「重試」，或來電 ${CLINIC.phoneDisplay}。`,
+        'error',
+        undefined,
+        () => requestPatientState({ retry: true })
+      ),
+    10_000
+  );
 });
 
 document.querySelectorAll('[data-booking-back]').forEach((button) =>
@@ -1373,13 +1417,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         );
         await atMost3s(setCalendarExports(completedAppointment, context));
         if (!currentPatientContext(context)) return;
-        showBookingCreated(
-          result.appointmentId,
-          result.startsAt,
-          itemLabel,
-          '請於門診時間前十分鐘抵達櫃台。',
-          snapshot.bookingKind
-        );
+        showBookingCreated(result.startsAt, snapshot.bookingKind);
         await refreshPublishedGrid(context);
         if (!currentPatientContext(context)) return;
         renderAll();
@@ -1402,13 +1440,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       await atMost3s(setCalendarExports(completedAppointment, context));
       if (!currentPatientContext(context)) return;
       rememberPatient(appointment.patientId);
-      showBookingCreated(
-        appointment.id,
-        appointment.startsAt,
-        appointment.itemLabel,
-        '請於門診時間前十分鐘抵達櫃台。資料仍只保存在目前瀏覽器。',
-        appointment.bookingKind
-      );
+      showBookingCreated(appointment.startsAt, appointment.bookingKind);
       renderAll();
       showBookingResult();
       clearReturnContact();
@@ -1425,41 +1457,47 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
   });
 });
 
-elements['add-to-calendar'].addEventListener('click', () => {
-  if (completedAppointment === undefined || calendarExport === undefined)
-    return;
-  calendarExport.downloadIcs(completedAppointment);
-  message('行事曆檔案已下載，開啟後即可加入。', 'success');
-});
-
 // Export is needed only after a successful booking. A missing optional module
 // must not turn a committed booking into an apparent failure.
 async function setCalendarExports(appointment, context) {
   if (!currentPatientContext(context)) return;
   completedAppointment = appointment;
   const google = elements['add-to-google-calendar'];
-  const download = elements['add-to-calendar'];
   google.hidden = true;
-  download.hidden = true;
-  download.disabled = true;
+  elements['calendar-app-missing'].hidden = true;
   google.removeAttribute('href');
   if (appointment === undefined) return;
   try {
-    calendarExport ??= await import('./modules/calendar-export.js');
+    const { googleCalendarTarget } =
+      await import('./modules/calendar-export.js');
     // 模組可能在成功畫面之後才到；只要畫面上還是同一筆預約就補上按鈕。
     if (completedAppointment !== appointment) return;
-    google.href = calendarExport.buildGoogleCalendarUrl(appointment);
+    Object.assign(
+      google,
+      googleCalendarTarget(appointment, {
+        userAgent: navigator.userAgent,
+        pageUrl: location.href
+      })
+    );
     google.hidden = false;
-    download.hidden = false;
-    download.disabled = false;
     elements['booking-complete-reminder'].textContent =
-      '若未加入行事曆，系統不會再發出任何提醒。';
+      '加入行事曆，就會由行事曆提醒您到診。';
   } catch {
     if (completedAppointment !== appointment) return;
     elements['booking-complete-reminder'].textContent =
       '行事曆目前無法加入，請自行記下預約時間。';
   }
 }
+
+// Android 沒有 Google 日曆 App 時，Chrome 會導回本頁並帶這個 hash：留在完成頁
+// 顯示一行提醒，再把 hash 拿掉。頁面載入時就帶著它（重新整理）只拿掉，不顯示。
+function calendarAppMissing(event) {
+  if (location.hash !== '#calendar-app-missing') return;
+  history.replaceState(null, '', location.pathname + location.search);
+  elements['calendar-app-missing'].hidden = !event;
+}
+calendarAppMissing();
+window.addEventListener('hashchange', calendarAppMissing);
 
 // 回診確認帶入的電話與生日只屬於那一次回診流程；離開流程就清掉，
 // 免得共用裝置上的下一個人在初診表單看見前一位的資料（F-W12-15）。
@@ -1474,7 +1512,7 @@ function clearReturnContact() {
 }
 
 function restartBooking({ focusHeading = true } = {}) {
-  if (apiMode) client.clearPatientContext?.();
+  if (apiMode) client?.clearPatientContext?.();
   resetManagedContext();
   completedAppointmentId = undefined;
   setCalendarExports(undefined);
@@ -1677,7 +1715,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   }
   const context = capturePatientContext();
   if (apiMode) {
-    client.clearPatientContext?.();
+    client?.clearPatientContext?.();
     verifiedReturnBooking = false;
     if (selectedBookingType === 'follow_up') {
       selectedBookingType = 'initial';
@@ -1882,15 +1920,12 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
         renderManagedAppointments();
       }
       if (appointment.id === completedAppointmentId) {
-        setComplete(
-          'BOOKING CANCELLED',
-          '預約已取消',
-          '取消已完成，原時段已釋出。'
-        );
+        setComplete('預約已取消', '取消已完成，原時段已釋出。');
         elements['booking-complete-reminder'].hidden = true;
+        elements['booking-complete-phone'].hidden = true;
         setCalendarExports(undefined, context);
         elements['booking-result'].innerHTML = assertRenderable(
-          `<strong>${escapeHtml(codeLabel(completedAppointmentId))}</strong><span>狀態：已取消</span>`
+          `<strong>${whenHtml(appointment.startsAt)}</strong><span>已取消</span>`
         );
       }
       renderSlots();
@@ -1966,7 +2001,7 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
         renderManagedAppointments();
       }
       if (appointment.id === completedAppointmentId) {
-        // 結果畫面的兩個匯出（.ics 下載、Google 日曆網址）都讀
+        // 結果畫面的 Google 日曆網址讀
         // completedAppointment；它不跟著新時間更新，改期後加入行事曆的仍是舊時間。
         const startsAt = isContractBooking(result)
           ? result.startsAt
@@ -1974,13 +2009,9 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
         completedAppointment = { ...completedAppointment, startsAt };
         await atMost3s(setCalendarExports(completedAppointment, context));
         if (!currentPatientContext(context)) return;
-        setComplete(
-          'BOOKING UPDATED',
-          '預約已改期',
-          '改期已完成，請以新時段為準。'
-        );
+        setComplete('預約已改期', '改期已完成，請以新時段為準。');
         elements['booking-result'].innerHTML = assertRenderable(
-          `<strong>${escapeHtml(codeLabel(completedAppointmentId))}</strong><span>${escapeHtml(formatFullDate(startsAt))} ${escapeHtml(formatTime(startsAt))} · 狀態：已改期</span>`
+          `<strong>${whenHtml(startsAt)}</strong><span>已改期</span>`
         );
       }
       renderSlots();
@@ -2071,7 +2102,12 @@ try {
     applyNoticeReadFromUrl();
   }
 } catch (error) {
+  stateReadPending = false;
+  stopServiceWait();
+  renderServices();
   elements['booking-fallback'].hidden = true;
   elements['patient-booking-app'].hidden = false;
-  message(loadFailure(error), 'error');
+  message(loadFailure(error), 'error', undefined, () =>
+    requestPatientState({ retry: true })
+  );
 }

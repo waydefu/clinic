@@ -10,13 +10,6 @@ function safeText(value, label, maximum) {
     throw new Error(`${label}必須為 1–${maximum} 個字元。`);
   return value.trim();
 }
-export function switchAccount(state, accountId) {
-  const account = state.workspace.accounts.find(
-    (item) => item.id === accountId && item.status === 'active'
-  );
-  if (account === undefined) throw new Error('找不到可登入的合成帳號。');
-  state.workspace.currentAccountId = account.id;
-}
 
 // 合成帳密登入原型——**不是安全邊界**。密碼是明碼比對、只存在瀏覽器，登入
 // 只切換 UI 與 currentAccountId，權限仍由角色決定。正式版必須改為真 IdP、
