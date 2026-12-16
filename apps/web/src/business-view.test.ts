@@ -199,13 +199,15 @@ describe('pending keys after another write to the same target', () => {
   });
 
   it('tells termination cases apart when their ids contain a hyphen', () => {
-    const receipt = { expectedVersion: 1 };
-    const version = { expectedVersion: 2 };
+    const receipt = { receiptKind: 'data_return', exportId: 'exp_1' };
+    const version = { expectedVersion: 1 };
     const lost = key('termination-receipt-term-a-data_return', receipt);
-    const lostClose = key('termination-close-term-a', version);
     key('termination-close-term-b', version);
     expect(key('termination-receipt-term-a-data_return', receipt)).toBe(lost);
-    expect(key('termination-close-term-a', version)).toBe(lostClose);
+    key('termination-close-term-a', version);
+    expect(key('termination-receipt-term-a-data_return', receipt)).not.toBe(
+      lost
+    );
   });
 });
 
