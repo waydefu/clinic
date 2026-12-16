@@ -87,6 +87,21 @@ export interface ConsultantAssignmentResult {
   readonly consultantId: string | null;
 }
 
+export interface PatientFlagRequest {
+  /** The appointment the person was marked from; the mark is on the patient. */
+  readonly appointmentId: string;
+  readonly flagged: boolean;
+  readonly audit: AuditContext;
+  readonly requestedAt: string;
+  readonly idempotency: IdempotencyContext;
+}
+
+export interface PatientFlagResult {
+  readonly appointmentId: string;
+  readonly replayed: boolean;
+  readonly flagged: boolean;
+}
+
 export interface ReserveOptions {
   /**
    * The staff session's server-decided usage class
@@ -136,6 +151,7 @@ export interface AppointmentRepositoryPort {
   assignConsultant(
     request: ConsultantAssignmentRequest
   ): Promise<ConsultantAssignmentResult>;
+  setPatientFlag(request: PatientFlagRequest): Promise<PatientFlagResult>;
   recordFollowUp(request: FollowUpDecisionRequest): Promise<FollowUpResult>;
   deleteAppointment(request: DeleteAppointmentRequest): Promise<DeletionResult>;
   read(appointmentId: string): Promise<AppointmentRecord | undefined>;

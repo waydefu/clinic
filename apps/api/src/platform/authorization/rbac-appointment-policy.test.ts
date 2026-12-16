@@ -214,6 +214,25 @@ describe('createRbacAppointmentPolicy', () => {
       ).rejects.toBeInstanceOf(AuthorizationDeniedError);
   });
 
+  it('lets only managers flag a patient', async () => {
+    for (const role of ['manager', 'system_admin'] as const)
+      await expect(
+        policyFor(role).assertCanSetPatientFlag(context())
+      ).resolves.toBeUndefined();
+    for (const role of [
+      'patient',
+      'front_desk',
+      'consultant',
+      'physician',
+      'auditor'
+    ] as const)
+      await expect(
+        policyFor(role).assertCanSetPatientFlag(
+          context({ verifiedPatientId: 'patient_001' })
+        )
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+  });
+
   it('lets the counter read the consultant roster and only managers change it', async () => {
     const roster = (role: CandidateRole) =>
       createConsultantAuthorizationPolicy(() => role);

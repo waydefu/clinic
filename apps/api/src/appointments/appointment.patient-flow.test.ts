@@ -226,6 +226,12 @@ describe('accountless booking and return lookup HTTP', () => {
           replayed: false,
           consultantId: request.consultantId
         }),
+      setPatientFlag: (request) =>
+        Promise.resolve({
+          appointmentId: request.appointmentId,
+          replayed: false,
+          flagged: request.flagged
+        }),
       updateNotes: () =>
         Promise.resolve({
           appointmentId: 'appointment_unused',

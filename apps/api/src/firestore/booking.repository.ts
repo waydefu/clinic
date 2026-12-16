@@ -54,7 +54,8 @@ import {
   assertPatientNotArchived,
   followUpConsumedByCompletion,
   followUpSourceOwnerCompatible,
-  PATIENT_COLLECTIONS
+  PATIENT_COLLECTIONS,
+  patientFlaggedAtOf
 } from '../patients/patient-directory.js';
 import { parseStoredConsultant } from '../consultants/consultant.repository-port.js';
 import type {
@@ -66,6 +67,8 @@ import type {
   FollowUpResult,
   NotesUpdateRequest,
   NotesUpdateResult,
+  PatientFlagRequest,
+  PatientFlagResult,
   ReservationResult,
   ReserveOptions,
   TransitionResult
@@ -1499,6 +1502,93 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
       this.db.collection(COLLECTIONS.auditEvents).doc(event.eventId),
       event
     );
+  }
+
+  /**
+   * Marks the person behind an appointment, or clears the mark
+   * (DEMO-REQUESTS-2026-12-14), whatever the appointment status. The mark lives
+   * on the patient record, so later bookings show it too; setting it again
+   * keeps the first time. No outbox job: it is never projected to Calendar.
+   */
+  public async setPatientFlag(
+    request: PatientFlagRequest
+  ): Promise<PatientFlagResult> {
+    assertIdempotencyContext(request.idempotency, request.audit.actorId);
+    const idempotencyRef = this.db
+      .collection(COLLECTIONS.idempotencyKeys)
+      .doc(request.idempotency.recordId);
+
+    return this.db.runTransaction(async (transaction) => {
+      const replay = this.replayOf(
+        await transaction.get(idempotencyRef),
+        request.idempotency
+      );
+      if (replay !== undefined) {
+        return {
+          appointmentId: replay.appointmentId,
+          replayed: true,
+          flagged: request.flagged
+        };
+      }
+      const appointment = this.snapshotOf(
+        await transaction.get(
+          this.db
+            .collection(COLLECTIONS.appointments)
+            .doc(request.appointmentId)
+        )
+      );
+      const patient =
+        appointment === undefined
+          ? undefined
+          : await transaction.get(
+              this.db
+                .collection(PATIENT_COLLECTIONS.patients)
+                .doc(appointment.patientId)
+            );
+      if (appointment === undefined || patient?.exists !== true) {
+        throw new DomainError(
+          'APPOINTMENT_NOT_FOUND',
+          'The appointment does not exist.'
+        );
+      }
+      assertPatientNotArchived(patient.data());
+      const flaggedAt = patientFlaggedAtOf(patient.data());
+      const state = { status: appointment.status, slotId: appointment.slotId };
+      const event = planAuditEvent({
+        eventId: `audit_${appointment.id}_patient_flag_${request.idempotency.recordId}`,
+        occurredAt: request.requestedAt,
+        action: request.flagged ? 'patient_flag_set' : 'patient_flag_cleared',
+        resourceType: 'appointment',
+        resourceId: appointment.id,
+        before: { ...state, patientFlagged: flaggedAt !== undefined },
+        after: { ...state, patientFlagged: request.flagged },
+        context: request.audit
+      });
+
+      transaction.update(patient.ref, {
+        patientFlaggedAt: request.flagged
+          ? (flaggedAt ?? request.requestedAt)
+          : FieldValue.delete(),
+        updatedAt: request.requestedAt
+      });
+      transaction.create(
+        this.db.collection(COLLECTIONS.auditEvents).doc(event.eventId),
+        event
+      );
+      transaction.create(
+        idempotencyRef,
+        planIdempotencyRecord(
+          request.idempotency,
+          appointment.id,
+          request.requestedAt
+        )
+      );
+      return {
+        appointmentId: appointment.id,
+        replayed: false,
+        flagged: request.flagged
+      };
+    });
   }
 
   public async recordFollowUp(

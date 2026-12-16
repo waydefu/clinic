@@ -43,7 +43,8 @@ import { ConflictError } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking.repository.js';
 import {
   opaqueLookupIdentity,
-  PATIENT_COLLECTIONS
+  PATIENT_COLLECTIONS,
+  patientFlaggedAtOf
 } from '../patients/patient-directory.js';
 
 /** Rows per page of the pending-deletion list: the default and the most. */
@@ -1011,10 +1012,14 @@ export class FirestoreBusinessRetentionRepository {
         state: 'active'
       };
 
+      // The two records are one person: a mark on either one stays.
+      const flaggedAt =
+        patientFlaggedAtOf(archived) ?? patientFlaggedAtOf(provisional);
       transaction.update(archivedRef, {
         archivedAt: FieldValue.delete(),
         archivedByRef: FieldValue.delete(),
         restorableUntil: FieldValue.delete(),
+        ...(flaggedAt === undefined ? {} : { patientFlaggedAt: flaggedAt }),
         updatedAt: command.now
       });
       for (const appointment of archivedAppointments.docs) {

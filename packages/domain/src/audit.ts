@@ -43,7 +43,10 @@ export type AuditAction =
   | 'appointment_consultant_assigned'
   /** Roster entry; the resource is the consultant and the name is never included. */
   | 'consultant_created'
-  | 'consultant_updated';
+  | 'consultant_updated'
+  /** 主管標記或解除標記這位病人；resource 是操作時的那筆預約，不記病人編號或原因。 */
+  | 'patient_flag_set'
+  | 'patient_flag_cleared';
 
 export type AuditSource = 'api' | 'system' | 'worker';
 
@@ -79,6 +82,11 @@ export interface AuditAppointmentState {
 /** 諮詢師指派的前後狀態。只記不透明識別碼，null 表示未指派；不記姓名。 */
 export interface AuditConsultantAssignmentState extends AuditAppointmentState {
   readonly consultantId: string | null;
+}
+
+/** 病人標記的前後狀態；只記有沒有標記。 */
+export interface AuditPatientFlagState extends AuditAppointmentState {
+  readonly patientFlagged: boolean;
 }
 
 /** 名單項目的前後狀態。前後相同代表只改了名稱，名稱本身不進稽核。 */
@@ -130,7 +138,8 @@ export type AuditResourceState =
   | AuditCaseAssignmentState
   | AuditPayrollState
   | AuditConsultantAssignmentState
-  | AuditConsultantState;
+  | AuditConsultantState
+  | AuditPatientFlagState;
 
 export interface AuditEventV2 {
   readonly eventId: string;

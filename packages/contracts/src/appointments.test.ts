@@ -16,6 +16,8 @@ import {
   RescheduleAppointmentResponseSchema,
   ReturnLookupRequestSchema,
   ReturnLookupResponseSchema,
+  SetPatientFlagRequestSchema,
+  SetPatientFlagResponseSchema,
   STAFF_TRANSITION_TO_DOMAIN,
   StaffAppointmentTransitionSchema,
   TransitionAppointmentRequestSchema,
@@ -637,6 +639,49 @@ describe('consultant on an appointment (DEMO-FOLLOWUP-2026-12-15)', () => {
         ...create,
         consultantId: '林虛構'
       }).success
+    ).toBe(false);
+  });
+});
+
+describe('patient flag (DEMO-REQUESTS-2026-12-14)', () => {
+  const row = {
+    appointmentId: 'appointment_001',
+    status: 'confirmed',
+    startsAt: '2030-01-02T04:00:00.000Z',
+    endsAt: '2030-01-02T04:30:00.000Z'
+  };
+
+  it('accepts the mark and a key only: no reason, note or patient id', () => {
+    const command = { flagged: true, idempotencyKey: 'flag_request_0001' };
+    expect(SetPatientFlagRequestSchema.parse(command)).toEqual(command);
+    for (const broken of [
+      { idempotencyKey: command.idempotencyKey },
+      { flagged: true },
+      { ...command, flagged: null },
+      { ...command, reason: '自由文字' },
+      { ...command, patientId: 'patient_001' }
+    ])
+      expect(SetPatientFlagRequestSchema.safeParse(broken).success).toBe(false);
+  });
+
+  it('answers with the appointment, never with a patient id', () => {
+    const response = { appointmentId: 'appointment_001', flagged: false };
+    expect(SetPatientFlagResponseSchema.parse(response)).toEqual(response);
+    expect(
+      SetPatientFlagResponseSchema.safeParse({
+        ...response,
+        patientId: 'patient_001'
+      }).success
+    ).toBe(false);
+  });
+
+  it('lists the mark as true or leaves it out', () => {
+    const flagged = { ...row, patientFlagged: true };
+    expect(GetAppointmentResponseSchema.parse(flagged)).toEqual(flagged);
+    expect(GetAppointmentResponseSchema.safeParse(row).success).toBe(true);
+    expect(
+      GetAppointmentResponseSchema.safeParse({ ...row, patientFlagged: false })
+        .success
     ).toBe(false);
   });
 });

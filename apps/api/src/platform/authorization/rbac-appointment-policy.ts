@@ -129,6 +129,17 @@ export function createRbacAppointmentPolicy(
         resolve();
       });
     },
+    assertCanSetPatientFlag(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'set_patient_flag',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
+    },
     assertCanAssignConsultant(context): Promise<void> {
       return new Promise<void>((resolve) => {
         evaluateAccess(context, {

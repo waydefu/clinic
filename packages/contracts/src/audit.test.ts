@@ -45,7 +45,9 @@ describe('AuditEventV2Schema', () => {
       'appointment_no_show_corrected',
       'appointment_consultant_assigned',
       'consultant_created',
-      'consultant_updated'
+      'consultant_updated',
+      'patient_flag_set',
+      'patient_flag_cleared'
     ]);
   });
 
@@ -67,6 +69,37 @@ describe('AuditEventV2Schema', () => {
         after: { ...event.after, displayName: '林虛構' }
       }).success
     ).toBe(false);
+  });
+
+  it('records a patient flag change as a boolean on the appointment', () => {
+    const off = {
+      status: 'cancelled',
+      slotId: 'slot_001',
+      patientFlagged: false
+    } as const;
+    const on = { ...off, patientFlagged: true } as const;
+    const set = {
+      ...EVENT,
+      action: 'patient_flag_set',
+      before: off,
+      after: on
+    } as const;
+    const cleared = {
+      ...set,
+      action: 'patient_flag_cleared',
+      before: on,
+      after: off
+    } as const;
+    expect(AuditEventV2Schema.parse(set)).toEqual(set);
+    expect(AuditEventV2Schema.parse(cleared)).toEqual(cleared);
+    for (const broken of [
+      { ...set, after: off },
+      { ...cleared, after: on },
+      { ...set, before: null },
+      { ...set, resourceType: 'case' },
+      { ...set, after: { ...on, name: '合成患者甲' } }
+    ])
+      expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
   });
 
   it('records roster changes as the active flag only', () => {
