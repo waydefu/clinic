@@ -656,24 +656,45 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#booking-complete-reminder')).toHaveText(
       '加入行事曆，就會由行事曆提醒您到診。'
     );
-    // 日期時間是這一頁最大的字。
-    const sizes = await card.evaluate((root) =>
-      [
-        ...root.querySelectorAll<HTMLElement>(
-          '#booking-result strong, h2, p, .button'
-        )
-      ].map((element) => [
-        element.matches('#booking-result strong'),
-        parseFloat(getComputedStyle(element).fontSize)
-      ])
+    // 日期時間是這一頁最大、最深色的字：量最內層真的有字的 span（外層 strong
+    // 的字級會被內層 span 蓋掉，量它沒有意義）；「（台北時間）」是註記，不算。
+    const measured = await card.evaluate((root) => {
+      const colorOf = (value: string) => {
+        const probe = document.createElement('span');
+        probe.style.color = value;
+        document.body.append(probe);
+        const color = getComputedStyle(probe).color;
+        probe.remove();
+        return color;
+      };
+      const when = [
+        ...root.querySelectorAll<HTMLElement>('#booking-result strong span')
+      ].filter(
+        (span) =>
+          span.children.length === 0 && !span.textContent!.includes('台北時間')
+      );
+      return {
+        pieces: when.map((span) => span.textContent),
+        whenSizes: when.map((span) =>
+          parseFloat(getComputedStyle(span).fontSize)
+        ),
+        whenColors: when.map((span) => getComputedStyle(span).color),
+        otherSizes: [
+          ...root.querySelectorAll<HTMLElement>('h2, p, .button')
+        ].map((element) => parseFloat(getComputedStyle(element).fontSize)),
+        ink: colorOf('var(--ink)')
+      };
+    });
+    expect(measured.pieces).toEqual([
+      expect.stringMatching(/^\d{4}年$/),
+      expect.stringMatching(/^\d{1,2}月\d{1,2}日$/),
+      expect.stringMatching(/^星期./),
+      expect.stringMatching(/^\d{1,2}:\d{2}$/)
+    ]);
+    expect(Math.min(...measured.whenSizes)).toBeGreaterThan(
+      Math.max(...measured.otherSizes)
     );
-    const whenSize = Math.max(
-      ...sizes.filter(([when]) => when).map(([, v]) => v as number)
-    );
-    const otherSize = Math.max(
-      ...sizes.filter(([when]) => !when).map(([, v]) => v as number)
-    );
-    expect(whenSize).toBeGreaterThan(otherSize);
+    expect(new Set(measured.whenColors)).toEqual(new Set([measured.ink]));
   });
 
   // 初診不能在網頁更改或取消：完成頁寫來電說明，按鈕改叫「回診查詢／取消」。
@@ -780,9 +801,7 @@ test.describe('患者線上預約', () => {
     }) => {
       await page.setViewportSize({ width, height });
       await page.reload();
-      await expect(
-        page.locator('#patient-services [data-service]').first()
-      ).toBeEnabled();
+      await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
       // 測試預覽那句併進公告帶，而且「勿填真實資料」仍在。
       const warning = page.locator('.patient-notice #patient-preview-warning');
       await expect(warning).toBeVisible();
@@ -831,9 +850,7 @@ test.describe('患者線上預約', () => {
     }) => {
       await page.setViewportSize({ width, height });
       await page.reload();
-      await expect(
-        page.locator('#patient-services [data-service]').first()
-      ).toBeEnabled();
+      await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
       const oneLine = (selector: string) =>
         textLines(page.locator(selector).first());
       // 頂列不透明（WebKit 的 backdrop blur 不可靠，半透明會透出文字）。
@@ -1266,9 +1283,10 @@ test.describe('患者線上預約', () => {
     // 按鈕啟用，所以明確等資料到齊（按鈕啟用）再用鍵盤操作。
     await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled();
     await page.locator('[data-booking-type="initial"]').press('Enter');
-    await expect(
-      page.locator('#patient-services [data-service]').first()
-    ).toBeEnabled();
+    await expect(page.locator('[data-booking-type="initial"]')).toHaveAttribute(
+      'aria-pressed',
+      'true'
+    );
     await page
       .locator('#patient-services [data-service]')
       .first()

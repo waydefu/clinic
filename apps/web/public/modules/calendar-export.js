@@ -48,7 +48,7 @@ export const CALENDAR_APP_MISSING_HASH = 'calendar-app-missing';
 const IN_APP_BROWSER = /; wv\)|Line\/|FBAN|FBAV|Instagram/;
 
 /**
- * 「加入 Google 日曆」按鈕該連去哪裡。
+ * 「加入 Google 日曆」按鈕該連去哪裡：`{ href, target }` 可直接指定給 <a>。
  *
  * Android 一般瀏覽器：用 intent 在同一分頁開 App；沒有 App 時 Chrome 會導到
  * browser_fallback_url（本頁加 #calendar-app-missing），不去 Play 商店也不開網頁版
@@ -58,12 +58,11 @@ const IN_APP_BROWSER = /; wv\)|Line\/|FBAN|FBAV|Instagram/;
 export function googleCalendarTarget(appointment, { userAgent, pageUrl }) {
   const href = buildGoogleCalendarUrl(appointment);
   if (!/Android/.test(userAgent) || IN_APP_BROWSER.test(userAgent))
-    return { href, sameTab: false, usesApp: false };
+    return { href, target: '_blank' };
   const fallback = new URL(pageUrl);
   fallback.hash = CALENDAR_APP_MISSING_HASH;
   return {
     href: `intent://${href.slice('https://'.length)}#Intent;scheme=https;package=com.google.android.calendar;S.browser_fallback_url=${encodeURIComponent(fallback.href)};end`,
-    sameTab: true,
-    usesApp: true
+    target: '_self'
   };
 }

@@ -76,7 +76,6 @@ let selectedServiceId;
 let selectedSlotId;
 let completedAppointmentId;
 let completedAppointment;
-let calendarExport;
 let activeSlotDate;
 let activeSlotMonth;
 let managedAppointments = [];
@@ -94,8 +93,8 @@ const pendingManagedOperations = new Set();
 let gridRefreshGeneration = 0;
 // 先繪製固定選項預留版面；資料到達才啟用。
 let dataReady = false;
-let serviceWait; // 時段讀取中先選了看診項目：{ behavior, timer }
-let stateReadPending = false;
+let serviceWait; // 時段讀取中先選了看診項目：10 秒提示的計時器 id；有值＝讀完要接著走
+let stateReadPending = apiMode;
 let stateReadGeneration = 0;
 let maintenanceWasActive = false;
 let maintenanceResumeTimer;
@@ -191,7 +190,7 @@ function setText(element, text) {
   element.replaceChildren(head, link, rest.join(CLINIC.phoneDisplay));
 }
 
-function message(text, tone = 'info', anchorId, retry, retryLabel = '重試') {
+function message(text, tone = 'info', anchorId, retry) {
   const dialog = elements['booking-management-dialog'];
   const inLookup = dialog.open && anchorId === 'booking-lookup-status';
   if (!inLookup) {
@@ -215,7 +214,7 @@ function message(text, tone = 'info', anchorId, retry, retryLabel = '重試') {
     const retryButton = document.createElement('button');
     retryButton.className = 'button button-tertiary inline-retry';
     retryButton.type = 'button';
-    retryButton.textContent = retryLabel;
+    retryButton.textContent = '重試';
     retryButton.addEventListener('click', async () => {
       await retry();
     });
@@ -596,12 +595,12 @@ function renderServices() {
   elements['patient-services'].innerHTML = assertRenderable(
     PATIENT_SERVICES.map(
       (service) =>
-        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></button>`
+        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></button>`
     ).join('')
   );
 }
 
-// P2：已確認需回診者停用初診；資料載入前掛號別按鈕一律禁用（看診項目可先選）。
+// P2：已確認需回診者停用初診；資料載入前掛號別按鈕一律禁用（看診項目只在讀取中可先選，讀取失敗就停用）。
 function bookingTypeAvailability() {
   if (state === undefined) return { initial: true, follow_up: true };
   if (apiMode) return { initial: !verifiedReturnBooking, follow_up: true };
@@ -929,18 +928,14 @@ function setComplete(heading, description = '') {
   elements['booking-complete-mark'].textContent = '✓';
   elements['booking-complete-heading'].textContent = heading;
   elements['booking-complete-description'].textContent = description;
-  elements['booking-complete-description'].hidden = description === '';
+  elements['booking-complete-description'].hidden = !description;
 }
 
 // 完成頁以日期時間為主；初診不能在網頁更改或取消，另寫來電說明。
-function showBookingCreated(startsAt, description, kind) {
+function showBookingCreated(startsAt, kind) {
   const initial = kind === 'initial';
-  setComplete('預約已建立', description);
+  setComplete('預約已建立');
   elements['booking-complete-reminder'].hidden = false;
-  setText(
-    elements['booking-complete-phone'],
-    `初診預約如需更改或取消，請來電 ${CLINIC.phoneDisplay}。`
-  );
   elements['booking-complete-phone'].hidden = !initial;
   elements['booking-result-manage'].textContent = initial
     ? '回診查詢／取消'
@@ -984,7 +979,7 @@ async function requestPatientState({ retry = false } = {}) {
     if (state !== undefined) {
       state = { ...state, slots: [], appointments: [] };
       renderAll();
-    }
+    } else renderServices();
     if (retry) message('正在重新載入診所預約資料。', 'info');
   }
 
@@ -1003,14 +998,14 @@ async function requestPatientState({ retry = false } = {}) {
       return state;
     }
     renderAll();
-    if (waiting !== undefined && !state.maintenanceActive)
-      goToSlots(waiting.behavior);
+    if (waiting !== undefined && !state.maintenanceActive) goToSlots();
     else if (apiMode && retry) message('已重新載入診所預約資料。', 'success');
     return state;
   } catch (error) {
     if (generation !== stateReadGeneration) return undefined;
     stateReadPending = false;
-    stopServiceWait();
+    // 保留 serviceWait：按「重試」成功後要接著走到選時段；只停掉 10 秒計時器。
+    window.clearTimeout(serviceWait);
     elements['booking-fallback'].hidden = true;
     if (!apiMode) throw error;
     dataReady = false;
@@ -1065,9 +1060,9 @@ document.querySelectorAll('[data-booking-type]').forEach((button) =>
 );
 
 // 時段還在讀取時也能先選項目：立刻顯示已選，資料到齊後自動接著走下一步；
-// 期間改選以最後一次為準，超過 10 秒仍沒好就請患者重新載入或來電。
+// 期間改選以最後一次為準，超過 10 秒仍沒好就請患者重試或來電。
 function stopServiceWait() {
-  window.clearTimeout(serviceWait?.timer);
+  window.clearTimeout(serviceWait);
   serviceWait = undefined;
 }
 function goToSlots(behavior) {
@@ -1085,20 +1080,16 @@ elements['patient-services'].addEventListener('click', (event) => {
   if (dataReady) return goToSlots(behavior);
   stopServiceWait();
   message('時段讀取中，請稍候。', 'info');
-  serviceWait = {
-    behavior,
-    timer: window.setTimeout(
-      () =>
-        message(
-          `時段讀取較久，請稍後重新載入，或來電 ${CLINIC.phoneDisplay}。`,
-          'error',
-          undefined,
-          () => requestPatientState({ retry: true }),
-          '重新載入'
-        ),
-      10_000
-    )
-  };
+  serviceWait = window.setTimeout(
+    () =>
+      message(
+        `時段讀取較久，請按「重試」，或來電 ${CLINIC.phoneDisplay}。`,
+        'error',
+        undefined,
+        () => requestPatientState({ retry: true })
+      ),
+    10_000
+  );
 });
 
 document.querySelectorAll('[data-booking-back]').forEach((button) =>
@@ -1415,7 +1406,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         );
         await atMost3s(setCalendarExports(completedAppointment, context));
         if (!currentPatientContext(context)) return;
-        showBookingCreated(result.startsAt, '', snapshot.bookingKind);
+        showBookingCreated(result.startsAt, snapshot.bookingKind);
         await refreshPublishedGrid(context);
         if (!currentPatientContext(context)) return;
         renderAll();
@@ -1438,11 +1429,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       await atMost3s(setCalendarExports(completedAppointment, context));
       if (!currentPatientContext(context)) return;
       rememberPatient(appointment.patientId);
-      showBookingCreated(
-        appointment.startsAt,
-        '資料只保存在目前瀏覽器。',
-        appointment.bookingKind
-      );
+      showBookingCreated(appointment.startsAt, appointment.bookingKind);
       renderAll();
       showBookingResult();
       clearReturnContact();
@@ -1470,15 +1457,17 @@ async function setCalendarExports(appointment, context) {
   google.removeAttribute('href');
   if (appointment === undefined) return;
   try {
-    calendarExport ??= await import('./modules/calendar-export.js');
+    const { googleCalendarTarget } =
+      await import('./modules/calendar-export.js');
     // 模組可能在成功畫面之後才到；只要畫面上還是同一筆預約就補上按鈕。
     if (completedAppointment !== appointment) return;
-    const target = calendarExport.googleCalendarTarget(appointment, {
-      userAgent: navigator.userAgent,
-      pageUrl: location.href
-    });
-    google.href = target.href;
-    google.target = target.sameTab ? '_self' : '_blank';
+    Object.assign(
+      google,
+      googleCalendarTarget(appointment, {
+        userAgent: navigator.userAgent,
+        pageUrl: location.href
+      })
+    );
     google.hidden = false;
     elements['booking-complete-reminder'].textContent =
       '加入行事曆，就會由行事曆提醒您到診。';
@@ -1494,7 +1483,7 @@ async function setCalendarExports(appointment, context) {
 function calendarAppMissing(event) {
   if (location.hash !== '#calendar-app-missing') return;
   history.replaceState(null, '', location.pathname + location.search);
-  if (event) elements['calendar-app-missing'].hidden = false;
+  elements['calendar-app-missing'].hidden = !event;
 }
 calendarAppMissing();
 window.addEventListener('hashchange', calendarAppMissing);
@@ -2102,6 +2091,9 @@ try {
     applyNoticeReadFromUrl();
   }
 } catch (error) {
+  stateReadPending = false;
+  stopServiceWait();
+  renderServices();
   elements['booking-fallback'].hidden = true;
   elements['patient-booking-app'].hidden = false;
   message(loadFailure(error), 'error');

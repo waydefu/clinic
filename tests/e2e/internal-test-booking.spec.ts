@@ -4368,9 +4368,9 @@ test.describe('patient booking page failure and result states', () => {
         await route.fallback();
       });
       await page.goto('/booking?internalTestBooking=1');
-      await expect(
-        page.locator('#patient-services [data-service]').first()
-      ).toBeEnabled({ timeout: 15_000 });
+      await expect(page.locator('[data-booking-type="initial"]')).toBeEnabled({
+        timeout: 15_000
+      });
       await page.waitForTimeout(800);
       const cls = await page.evaluate(
         () => (window as unknown as { __cls: number }).__cls
@@ -4748,11 +4748,51 @@ test.describe('patient booking page failure and result states', () => {
     await page.locator('#patient-services [data-service]').first().click();
     const status = page.locator('#patient-status');
     await expect(status).toContainText(
-      '時段讀取較久，請稍後重新載入，或來電 02-2577-1314。',
+      '時段讀取較久，請按「重試」，或來電 02-2577-1314。',
       { timeout: 15_000 }
     );
+    // 先按「重試」（按鈕在放行前就在畫面上；放行後讀取成功，提示整段被換掉），
+    // 再放行：新的讀取成功後接著走到選時段。
+    await status.getByRole('button', { name: '重試' }).click();
     release();
-    await status.getByRole('button', { name: '重新載入' }).click();
+    await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+  });
+
+  // 讀取失敗後項目鈕停用、錯誤與「重試」一直看得到；重試成功後接著走到選時段，
+  // 不停在第一步要人再點一次。
+  test('a service chosen while slots load keeps the flow going after a failed read and a retry', async ({
+    page
+  }) => {
+    const readFailures: Partial<Record<StateReadName, StateReadFailure>> = {
+      slots: 503
+    };
+    await stubV1(
+      page,
+      slotsOf(true, upcomingIso(48)),
+      'closed',
+      {},
+      { readFailures }
+    );
+    let release!: () => void;
+    const released = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/v1/slots', async (route) => {
+      await released;
+      await route.fallback();
+    });
+    await page.goto('/booking?internalTestBooking=1');
+    const services = page.locator('#patient-services [data-service]');
+    await services.first().click();
+    release();
+    const status = page.locator('#patient-status');
+    await expect(status).toContainText('無法載入診所預約資料');
+    await expect(services.first()).toBeDisabled();
+    // 讀取已失敗：不會有 10 秒提示蓋掉錯誤與電話，「重試」一直在。
+    await page.waitForTimeout(11_000);
+    await expect(status).toContainText('無法載入診所預約資料');
+    await expect(status.getByRole('button', { name: '重試' })).toBeVisible();
+    await expect(page.locator('[data-booking-step="2"]')).toBeHidden();
+    delete readFailures.slots;
+    await status.getByRole('button', { name: '重試' }).click();
     await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
   });
 
@@ -4787,7 +4827,7 @@ test.describe('patient booking page failure and result states', () => {
         window.location.hash = 'calendar-app-missing';
       });
       await expect(page.locator('#calendar-app-missing')).toHaveText(
-        '這支手機沒有 Google 日曆 App，請自行記下預約時間。'
+        '沒有開啟 Google 日曆，請自行記下預約時間。'
       );
       await expect(page.locator('[data-booking-result]')).toBeVisible();
       expect(new URL(page.url()).hash).toBe('');

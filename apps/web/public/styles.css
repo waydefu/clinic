@@ -1677,13 +1677,15 @@ textarea {
   min-width: min(100%, 25rem);
   padding: var(--space-sm);
 }
-.booking-result span {
+.booking-result > span {
   color: var(--ink-muted);
   font-size: var(--text-body);
 }
-/* 完成頁最大的資訊是日期時間；「（台北時間）」留一般字級，放大文字到 200% 時
+/* 完成頁最大、最深色的資訊是日期時間（只有直接子層的 span 是次要說明，
+   日期時間的 span 繼承這裡）；「（台北時間）」留一般字級，放大文字到 200% 時
    最長的一塊（「12月31日」）仍放得進 320px 寬。 */
 .booking-result strong {
+  color: var(--ink);
   font-size: var(--text-lg);
 }
 .booking-result strong .when:last-child > span:last-child {

@@ -53,7 +53,7 @@ describe('googleCalendarTarget', () => {
       'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36'
     ])
       expect(googleCalendarTarget(appointment, { userAgent, pageUrl })).toEqual(
-        { href: web, sameTab: false, usesApp: false }
+        { href: web, target: '_blank' }
       );
   });
 
@@ -65,7 +65,7 @@ describe('googleCalendarTarget', () => {
       `${chrome} Instagram 330.0`
     ])
       expect(googleCalendarTarget(appointment, { userAgent, pageUrl })).toEqual(
-        { href: web, sameTab: false, usesApp: false }
+        { href: web, target: '_blank' }
       );
   });
 
@@ -74,8 +74,7 @@ describe('googleCalendarTarget', () => {
       userAgent: chrome,
       pageUrl
     });
-    expect(target.sameTab).toBe(true);
-    expect(target.usesApp).toBe(true);
+    expect(target.target).toBe('_self');
     const [head, tail] = target.href.split('#Intent;');
     expect(head).toBe(`intent://${web.replace('https://', '')}`);
     expect(tail).toContain('scheme=https;');
