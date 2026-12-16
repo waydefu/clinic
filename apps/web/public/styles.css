@@ -1563,7 +1563,7 @@ textarea {
 .booking-complete > p {
   color: var(--ink-muted);
 }
-/* 「沒加行事曆就不會再有提醒」是完成畫面上唯一具**後果**的句子，不能跟旁邊的
+/* 「加入行事曆，就會由行事曆提醒您到診」是完成畫面上唯一具**後果**的句子，不能跟旁邊的
    說明一樣淡。選擇器要帶上 .booking-complete 才蓋得過上面那條（同為 0,1,1）。 */
 .booking-complete > .booking-complete-reminder {
   color: var(--ink);
@@ -1644,10 +1644,9 @@ textarea {
 .patient-body .when > span {
   white-space: nowrap;
 }
-/* 眉題撐滿成功卡、內容置中：縮成內容寬時，裝飾短線會把字擠成兩行。 */
-#booking-complete-eyebrow {
-  align-self: stretch;
-  justify-content: center;
+/* 初診的來電說明要讀得到：字級比一般說明大一級（也是 ART-T1★ 的 17px 以上）。 */
+.booking-complete > #booking-complete-phone {
+  font-size: var(--text-md);
 }
 /* 手機：成功頁與確認框的按鈕改單欄全寬，標籤不縮不拆字。 */
 @media (max-width: 48rem) {
@@ -1681,6 +1680,19 @@ textarea {
 .booking-result span {
   color: var(--ink-muted);
   font-size: var(--text-body);
+}
+/* 完成頁最大的資訊是日期時間；「（台北時間）」留一般字級，放大文字到 200% 時
+   最長的一塊（「12月31日」）仍放得進 320px 寬。 */
+.booking-result strong {
+  font-size: var(--text-lg);
+}
+.booking-result strong .when:last-child > span:last-child {
+  font-size: var(--text-body);
+}
+@media (min-width: 48rem) {
+  .booking-result strong {
+    font-size: var(--text-xl);
+  }
 }
 .booking-management-dialog {
   background: var(--surface);
