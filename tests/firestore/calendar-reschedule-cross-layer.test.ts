@@ -400,4 +400,42 @@ describe('clinic Calendar reschedule: outbound projection -> inbound candidate -
       endsAt: null
     });
   });
+
+  it('opens no candidate for a clinic reschedule before or after the outbox delivers it (F-W12-43)', async () => {
+    const projectedOld = await projectOutbound();
+    await runInbound(projectedOld, SYNC_AT);
+    expect(await candidateDocuments()).toHaveLength(0);
+
+    // The clinic moves the booking to 12:30; the write and its job commit
+    // together, and the job is not delivered yet.
+    await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({
+      slotId: SLOT_B,
+      startsAt: '2030-01-02T04:30:00.000Z'
+    });
+    await db.collection(OUTBOX_COLLECTION).doc('outbox_002').set({
+      appointmentId: APPOINTMENT,
+      correlationId: 'corr_outbox_002',
+      causationId: 'audit_appointment_001_rescheduled',
+      idempotencyKey: EVENT_ID,
+      type: 'calendar_projection_requested',
+      status: 'pending',
+      attempts: 0,
+      nextAttemptAt: OUTBOUND_AT
+    });
+
+    // Google still shows 12:00 with a fresh ETag: our own stale projection.
+    await runInbound(
+      { ...projectedOld, etag: 'etag-stale-echo' },
+      SYNC_AGAIN_AT
+    );
+    expect(await candidateDocuments()).toHaveLength(0);
+
+    // The outbox delivers; the event now shows 12:30 and is a plain echo.
+    const projectedNew = await projectOutbound();
+    await runInbound(
+      { ...projectedNew, etag: 'etag-delivered' },
+      '2026-08-28T08:10:00.000Z'
+    );
+    expect(await candidateDocuments()).toHaveLength(0);
+  });
 });
