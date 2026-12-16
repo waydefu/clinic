@@ -40,7 +40,7 @@ production booking route.
 ## Business-delivery routed inventory
 
 `BusinessDeliveryModule` is mounted by `AppModule`; its four controllers use
-`CalendarPilotSessionGuard`. Reads and writes pass that guard's CSRF check. The service
+`CalendarPilotSessionGuard`. Writes pass that guard's CSRF check. The service
 feature switch and role checks still apply; selected sensitive writes require
 fresh reauthentication. When business delivery is disabled, services fail
 closed; authentication can reject a request before it reaches that check.

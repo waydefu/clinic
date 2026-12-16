@@ -228,7 +228,7 @@
       "requiredFor": ["api"],
       "cloudRequired": false,
       "source": "apps/api/src/internal-test-booking/internal-test-booking.authenticator.ts",
-      "notes": "Staff reads and writes require x-csrf-token. Public booking stays anonymous without Bearer."
+      "notes": "Staff writes require x-csrf-token. Public booking stays anonymous without Bearer."
     },
     {
       "name": "public_booking_accountless",

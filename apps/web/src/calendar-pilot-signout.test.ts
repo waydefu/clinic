@@ -173,6 +173,34 @@ describe('sign out completes locally', () => {
     expect(database.calls.closed).toBe(1);
   });
 
+  it('finishes when the browser offers no IndexedDB', async () => {
+    const page = await loadEntry({
+      configAvailable: false,
+      database: databaseWith([])
+    });
+    vi.stubGlobal('indexedDB', undefined);
+    await page.entry.signOutCalendarPilotFirebase();
+    expect(Object.keys(page.local)).toEqual(['unrelated']);
+  });
+
+  it('gives up instead of waiting forever for a blocked database', async () => {
+    const page = await loadEntry({
+      configAvailable: false,
+      database: databaseWith([])
+    });
+    vi.stubGlobal('indexedDB', { open: () => ({}) });
+    vi.useFakeTimers();
+    try {
+      const result = expect(
+        page.entry.signOutCalendarPilotFirebase()
+      ).rejects.toThrow('indexedDB open timed out');
+      await vi.advanceTimersByTimeAsync(5_000);
+      await result;
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('still matches where the installed Firebase SDK saves the sign-in', () => {
     const resolve = createRequire(import.meta.url).resolve;
     const auth = createRequire(resolve('firebase/auth')).resolve(

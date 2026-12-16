@@ -10,7 +10,11 @@ export async function clearSavedFirebaseSignIn() {
     for (const key of Object.keys(storage))
       if (key.startsWith('firebase:')) storage.removeItem(key);
 
+  // 瀏覽器不提供 IndexedDB 時，SDK 也沒有東西存在那裡。
+  if (globalThis.indexedDB === undefined) return;
   const db = await new Promise((resolve, reject) => {
+    // 別的分頁正在刪這個資料庫時 open 會一直等；逾時就回報登出未完成，讓人重試。
+    setTimeout(() => reject(new Error('indexedDB open timed out')), 5_000);
     const request = indexedDB.open(DB_NAME);
     // 還沒有資料庫時 open 會建立一個；建成 SDK 認得的樣子，之後登入才用得了。
     request.onupgradeneeded = () =>
