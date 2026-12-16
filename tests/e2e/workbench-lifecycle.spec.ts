@@ -1207,9 +1207,7 @@ test.describe('C1 線上登出', () => {
     await page.locator('#sync-refresh').dispatchEvent('click');
     const card = page.getByRole('main', { name: '請重新登入' });
     await expect(card).toBeVisible();
-    await expect(card).toContainText(
-      '登入已失效，可能是這個帳號在其他裝置登出了。'
-    );
+    await expect(card).toContainText('帳號可能已在別處登出。');
     await expect(
       card.getByRole('heading', { name: '請重新登入' })
     ).toBeFocused();
