@@ -319,7 +319,12 @@ export function parseCalendarEntry(
         errors.push('appointment_outside_hours');
     }
 
-    if (errors.length > 0) return { ok: false, errors: [...new Set(errors)] };
+    if (
+      errors.length > 0 ||
+      bookingKind === undefined ||
+      serviceId === undefined
+    )
+      return { ok: false, errors: [...new Set(errors)] };
     return {
       ok: true,
       kind: 'appointment',
@@ -339,7 +344,8 @@ export function parseCalendarEntry(
     if (busyReason === undefined) errors.push('busy_reason_unknown');
     const range = normalizedBusyRange(input.start, input.end);
     if (typeof range === 'string') errors.push(range);
-    if (errors.length > 0) return { ok: false, errors: [...new Set(errors)] };
+    if (errors.length > 0 || busyReason === undefined)
+      return { ok: false, errors: [...new Set(errors)] };
     return {
       ok: true,
       kind: 'busy',

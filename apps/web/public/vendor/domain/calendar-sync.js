@@ -206,7 +206,9 @@ export function parseCalendarEntry(input, knownPatientCodes) {
                 !isCalendarPilotAppointmentSlot(range.startsAt, bookingKind))
                 errors.push('appointment_outside_hours');
         }
-        if (errors.length > 0)
+        if (errors.length > 0 ||
+            bookingKind === undefined ||
+            serviceId === undefined)
             return { ok: false, errors: [...new Set(errors)] };
         return {
             ok: true,
@@ -228,7 +230,7 @@ export function parseCalendarEntry(input, knownPatientCodes) {
         const range = normalizedBusyRange(input.start, input.end);
         if (typeof range === 'string')
             errors.push(range);
-        if (errors.length > 0)
+        if (errors.length > 0 || busyReason === undefined)
             return { ok: false, errors: [...new Set(errors)] };
         return {
             ok: true,
