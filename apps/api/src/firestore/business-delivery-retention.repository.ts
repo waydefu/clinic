@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   ACTIVE_BOOKING_LIMIT,
+  APPOINTMENT_STATUS_LABELS,
   assertUtcTimestamp,
   DomainError,
   isUtcIsoTimestamp,
@@ -62,15 +63,6 @@ export interface PendingDeletionPage extends PendingPatientDeletionResponse {
 
 /** Most rows one patient search returns. */
 export const MAX_PATIENT_SEARCH = 20;
-
-const APPOINTMENT_STATUS_TEXT: Record<string, string> = {
-  confirmed: '已確認',
-  arrived: '已報到',
-  cancellation_requested: '取消申請中',
-  cancelled: '已取消',
-  completed: '已完成',
-  no_show: '未到'
-};
 
 /** Name, last 3 phone digits and birth month-day, for a manager to tell people apart. */
 function displayLabel(data: Record<string, unknown> | undefined): string {
@@ -782,7 +774,7 @@ export class FirestoreBusinessRetentionRepository {
           detail: `最近預約：${
             latest === undefined
               ? '無'
-              : `${taipeiMinute(latest.startsAt)} ${APPOINTMENT_STATUS_TEXT[latest.status] ?? latest.status}`
+              : `${taipeiMinute(latest.startsAt)} ${APPOINTMENT_STATUS_LABELS[latest.status] ?? latest.status}`
           }${hasArchivedAt(data) ? '（已封存）' : ''}`
         };
       })

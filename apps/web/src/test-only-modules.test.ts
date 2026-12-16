@@ -2281,6 +2281,8 @@ describe('工作臺語意 T2-WB-02', () => {
     // STAFF-LIST-PATIENT-DISPLAY-2026-11-23: staff lists show the full phone.
     expect(row('appointment_c1_nat_2')).toContain('0900000000');
     expect(row('appointment_c1_nat_2')).toContain('工作臺患者');
+    // N3-01: a bare month-day reads as an appointment date; label it and drop the zero.
+    expect(row('appointment_c1_nat_2')).toContain('生日 5/20');
   });
 
   it('C1 清單帶回全名與手機（沒有生日）時直接顯示全名與完整手機', () => {

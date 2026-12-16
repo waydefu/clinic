@@ -17,6 +17,7 @@ import {
   DEFAULT_BLOCKED_TIMES,
   WORKBENCH_PROCEDURES
 } from '../public/modules/constants.js';
+import { subscribeCalendarPilotClientAuthority } from '../public/modules/calendar-pilot-authority.js';
 import { editDraft } from '../public/modules/schedule-draft.js';
 import { initialState } from '../public/modules/state-schema.js';
 import { CALENDAR_PILOT_SCHEDULE } from '../public/vendor/domain/calendar-sync.js';
@@ -210,6 +211,35 @@ describe('return-patient context isolation', () => {
         transport('/bookings/synthetic_booking_001')
       ).rejects.not.toHaveProperty('returnSessionExpired');
       expect(memory.get('itrs')).toBe('synthetic_return_001');
+    }
+  );
+
+  it.each([
+    [401, 'UNAUTHENTICATED', ['signed in']],
+    [403, 'ACCOUNT_DISABLED', ['signed in']],
+    [403, 'AUTHORIZATION_DENIED', []],
+    [503, 'SERVICE_UNAVAILABLE', []]
+  ])(
+    'announces workbench:session-ended before it clears the sign-in, for HTTP %s %s',
+    async (status, code, expected) => {
+      const { transport, fetchImpl } = setup('/index.html');
+      // The workbench signs itself out synchronously when the authority is
+      // cleared, so a later event could not tell "expired" from "not signed in".
+      let stateAtEvent = 'signed in';
+      const unsubscribe = subscribeCalendarPilotClientAuthority(() => {
+        stateAtEvent = 'already cleared';
+      });
+      const announced: string[] = [];
+      vi.stubGlobal('dispatchEvent', (event: Event) => {
+        expect(event.type).toBe('workbench:session-ended');
+        announced.push(stateAtEvent);
+      });
+      fetchImpl.mockResolvedValueOnce(rejectedResponse(status, code) as never);
+      await expect(
+        transport('/bookings/synthetic_booking_001')
+      ).rejects.toBeDefined();
+      unsubscribe();
+      expect(announced).toEqual(expected);
     }
   );
 
