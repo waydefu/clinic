@@ -213,6 +213,29 @@ describe('return-patient context isolation', () => {
     }
   );
 
+  it.each([
+    [401, 'UNAUTHENTICATED', ['expired']],
+    [403, 'ACCOUNT_DISABLED', ['disabled']],
+    [403, 'AUTHORIZATION_DENIED', []],
+    [503, 'SERVICE_UNAVAILABLE', []]
+  ])(
+    'announces workbench:session-ended for HTTP %s %s',
+    async (status, code, expected) => {
+      const { transport, fetchImpl } = setup('/index.html');
+      const reasons: string[] = [];
+      vi.stubGlobal('dispatchEvent', (event: CustomEvent) => {
+        expect(event.type).toBe('workbench:session-ended');
+        reasons.push(event.detail.reason);
+      });
+      fetchImpl.mockResolvedValueOnce(rejectedResponse(status, code) as never);
+      await expect(
+        transport('/bookings/synthetic_booking_001')
+      ).rejects.toBeDefined();
+      vi.unstubAllGlobals();
+      expect(reasons).toEqual(expected);
+    }
+  );
+
   it('does not clear a new context on a late rejected old request', async () => {
     const { transport, fetchImpl, memory } = setup();
     memory.set('itrs', 'synthetic_return_old');

@@ -809,6 +809,12 @@ async function requestV1(
       (response.status === 401 || payload?.error?.code === 'ACCOUNT_DISABLED')
     ) {
       await clearCalendarPilotClientAuthState(globalThis.sessionStorage);
+      // 工作臺據此顯示「請重新登入」；登入頁在線上模式是隱藏的，不通知就整頁空白。
+      globalThis.dispatchEvent?.(
+        new CustomEvent('workbench:session-ended', {
+          detail: { reason: response.status === 401 ? 'expired' : 'disabled' }
+        })
+      );
     }
     const error =
       payload !== null && typeof payload === 'object'
