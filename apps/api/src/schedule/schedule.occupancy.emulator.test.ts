@@ -228,8 +228,14 @@ describe('Nest HTTP publish then lazy slot reservation', () => {
 
   beforeEach(async () => {
     nowUtc = NOW;
-    for (const patientId of ['patient_001', 'patient_002'])
-      await db.collection('patients').doc(patientId).set({ patientId });
+    for (const [patientId, phoneDigits] of [
+      ['patient_001', '0900000001'],
+      ['patient_002', '0900000002']
+    ] as const)
+      await db
+        .collection('patients')
+        .doc(patientId)
+        .set({ patientId, phoneDigits });
     for (const collection of Object.values(COLLECTIONS)) {
       const documents = await db.collection(collection).listDocuments();
       await Promise.all(documents.map((document) => document.delete()));

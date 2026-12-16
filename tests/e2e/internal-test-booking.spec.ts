@@ -3924,7 +3924,7 @@ test.describe('patient booking page failure and result states', () => {
     await reachSubmit(page);
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-submit-status')).toContainText(
-      '或來電'
+      '這次無法在網路上完成預約，請來電由櫃台協助。'
     );
     await expect(page.locator('body')).toHaveAttribute(
       'data-booking-flow-step',

@@ -46,7 +46,7 @@ async function seed(): Promise<void> {
   await db
     .collection('patients')
     .doc('patient_001')
-    .set({ patientId: 'patient_001' });
+    .set({ patientId: 'patient_001', phoneDigits: '0900000001' });
   await db.collection(COLLECTIONS.slots).doc(SLOT_A).set({
     kind: 'initial',
     startsAt: '2030-01-02T04:00:00.000Z',
@@ -272,7 +272,7 @@ describe('appointment transitions in a Firestore transaction', () => {
     await db
       .collection('patients')
       .doc('patient_002')
-      .set({ patientId: 'patient_002' });
+      .set({ patientId: 'patient_002', phoneDigits: '0900000002' });
     await expect(
       repository.reserve({
         appointmentId: 'appointment_contender',
@@ -301,34 +301,37 @@ describe('appointment transitions in a Firestore transaction', () => {
     ).rejects.toMatchObject({ code: 'SLOT_UNAVAILABLE' });
     expect((await slotState(SLOT_A))?.['reservationId']).toBe(APPOINTMENT);
 
-    // Same patient, other slot: the guard still counts the held appointment.
-    await repository.reserve({
-      appointmentId: 'appointment_other_slot',
-      slotId: SLOT_B,
-      patientId: 'patient_001',
-      bookingKind: 'initial',
-      itemId: 'service_snoring',
-      audit: {
-        actorId: 'actor_front_desk_001',
-        actorRole: 'test_front_desk',
-        correlationId: 'corr_other_slot_001',
-        source: 'api',
-        reasonCode: null,
-        policyVersion: null
-      },
-      requestedAt: WITHIN_HORIZON_AT,
-      idempotency: createAppointmentIdempotency({
-        key: 'idem_other_slot_001',
-        actorId: 'actor_front_desk_001',
-        patientId: 'patient_001',
+    // Same patient, other slot: the held appointment still takes the phone
+    // (OR-22), although this older row has no phone guard.
+    await expect(
+      repository.reserve({
+        appointmentId: 'appointment_other_slot',
         slotId: SLOT_B,
+        patientId: 'patient_001',
         bookingKind: 'initial',
-        itemId: 'service_snoring'
+        itemId: 'service_snoring',
+        audit: {
+          actorId: 'actor_front_desk_001',
+          actorRole: 'test_front_desk',
+          correlationId: 'corr_other_slot_001',
+          source: 'api',
+          reasonCode: null,
+          policyVersion: null
+        },
+        requestedAt: WITHIN_HORIZON_AT,
+        idempotency: createAppointmentIdempotency({
+          key: 'idem_other_slot_001',
+          actorId: 'actor_front_desk_001',
+          patientId: 'patient_001',
+          slotId: SLOT_B,
+          bookingKind: 'initial',
+          itemId: 'service_snoring'
+        })
       })
-    });
-    expect(
-      (await patientGuardState()).data()?.['activeAppointmentIds']
-    ).toEqual(expect.arrayContaining([APPOINTMENT, 'appointment_other_slot']));
+    ).rejects.toMatchObject({ reason: 'PHONE_ACTIVE_BOOKING_LIMIT' });
+    expect(await patientGuardState().then((guard) => guard.data())).toEqual(
+      before.guard
+    );
   });
 
   it('lets the released slot be booked again', async () => {
@@ -578,30 +581,25 @@ describe('reschedule in a Firestore transaction', () => {
       kind: 'initial',
       startsAt: '2030-01-02T05:00:00.000Z'
     });
-    await repository.reserve({
-      appointmentId: 'appointment_002',
+    // Two ahead on one phone only exist in bookings made before OR-22.
+    await db
+      .collection(COLLECTIONS.slots)
+      .doc(SLOT_B)
+      .update({ reservationId: 'appointment_002' });
+    await db.collection(COLLECTIONS.appointments).doc('appointment_002').set({
       slotId: SLOT_B,
+      startsAt: '2030-01-02T04:30:00.000Z',
       patientId: 'patient_001',
       bookingKind: 'initial',
-      itemId: 'service_snoring',
-      audit: {
-        actorId: 'actor_front_desk_001',
-        actorRole: 'test_front_desk',
-        correlationId: 'corr_second_active',
-        source: 'api',
-        reasonCode: null,
-        policyVersion: null
-      },
-      requestedAt: WITHIN_HORIZON_AT,
-      idempotency: createAppointmentIdempotency({
-        key: 'idem_second_active',
-        actorId: 'actor_front_desk_001',
-        patientId: 'patient_001',
-        slotId: SLOT_B,
-        bookingKind: 'initial',
-        itemId: 'service_snoring'
-      })
+      status: 'confirmed'
     });
+    await db
+      .collection(COLLECTIONS.patientBookingGuards)
+      .doc('patient_001')
+      .set({
+        activeAppointmentIds: [APPOINTMENT, 'appointment_002'],
+        updatedAt: NOW
+      });
 
     await reschedule(slotC, 'idem_reschedule_with_sibling');
 

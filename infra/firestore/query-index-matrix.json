@@ -102,6 +102,22 @@
       "rationale": "Bounded restorableUntil range scan with the implicit same-direction document-name tiebreaker; value cursor and field projection."
     },
     {
+      "id": "patients-by-phone",
+      "collection": "patients",
+      "fields": ["phoneDigits"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/phone-booking-guards.ts",
+      "rationale": "Every record of one phone, equality on phoneDigits; the automatic single-field index the staff patient search already uses."
+    },
+    {
+      "id": "phone-booking-guards-by-appointment",
+      "collection": "phone_booking_guards",
+      "fields": ["pendingAppointmentIds"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/phone-booking-guards.ts",
+      "rationale": "array-contains-any on at most 30 appointment ids; automatic array index. Other access is by document id."
+    },
+    {
       "id": "return-session-by-id",
       "collection": "return_sessions",
       "fields": [],

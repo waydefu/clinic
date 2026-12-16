@@ -161,6 +161,7 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   FOLLOW_UP_NEEDS_PATIENT_LIST: '回診要從患者清單選取患者，不能直接填寫資料。',
   ACTIVE_BOOKING_LIMIT:
     '這位患者已有 2 筆尚未完成的預約，請先完成或取消其中一筆。',
+  PHONE_ACTIVE_BOOKING_LIMIT: '這支手機已有一筆尚未到診的預約。',
   PATIENT_IDENTITY_AMBIGUOUS:
     '已有相同電話與生日的患者，但姓名不同，請確認姓名是否打錯。',
   FOLLOW_UP_ALREADY_SCHEDULED: '這位患者已有一筆未完成的回診預約。',
@@ -189,6 +190,7 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
  */
 const STAFF_ONLY_REASONS: ReadonlySet<ApiErrorReason> = new Set([
   'ACTIVE_BOOKING_LIMIT',
+  'PHONE_ACTIVE_BOOKING_LIMIT',
   'PATIENT_IDENTITY_AMBIGUOUS',
   'FOLLOW_UP_ALREADY_SCHEDULED',
   'FOLLOW_UP_NOT_ENTITLED',

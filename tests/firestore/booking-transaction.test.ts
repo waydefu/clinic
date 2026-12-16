@@ -144,10 +144,33 @@ beforeEach(async () => {
       return db
         .collection(PATIENT_COLLECTIONS.patients)
         .doc(patientId)
-        .set({ patientId });
+        .set({ patientId, phoneDigits: `090000000${index}` });
     })
   );
 });
+
+/** An arrival is recorded on the visit's Taipei day (2030-01-02). */
+async function arrive(appointmentId: string, key: string): Promise<void> {
+  await repository.transition({
+    appointmentId,
+    transition: 'arrive',
+    audit: {
+      actorId: 'actor_front_desk_001',
+      actorRole: 'test_front_desk',
+      correlationId: `corr_${key}`,
+      source: 'api',
+      reasonCode: 'test_visit_arrived',
+      policyVersion: null
+    },
+    requestedAt: '2030-01-02T02:50:00.000Z',
+    idempotency: transitionAppointmentIdempotency({
+      key,
+      actorId: 'actor_front_desk_001',
+      appointmentId,
+      transition: 'arrive'
+    })
+  });
+}
 
 describe('booking write path in a Firestore transaction', () => {
   it.each(['missing', 'unpublished'] as const)(
@@ -511,7 +534,7 @@ describe('booking write path in a Firestore transaction', () => {
     expect(patientGuards.size).toBe(1);
   });
 
-  it('allows only two concurrent bookings by the same patient across different slots', async () => {
+  it('allows only one concurrent booking by the same patient across different slots', async () => {
     const attempts = PATIENT_RACE_SLOT_IDS.map((slotId, index) =>
       repository.reserve(
         bookingRequest({
@@ -525,9 +548,9 @@ describe('booking write path in a Firestore transaction', () => {
     const settled = await Promise.allSettled(attempts);
     expect(
       settled.filter((entry) => entry.status === 'fulfilled')
-    ).toHaveLength(2);
+    ).toHaveLength(1);
     expect(settled.filter((entry) => entry.status === 'rejected')).toHaveLength(
-      6
+      7
     );
 
     const appointments = await db.collection(COLLECTIONS.appointments).get();
@@ -547,7 +570,7 @@ describe('booking write path in a Firestore transaction', () => {
       )
     ).filter((slot) => slot.data()?.['reservationId'] !== undefined);
 
-    expect(appointments.size).toBe(2);
+    expect(appointments.size).toBe(1);
     expect(patientGuards.size).toBe(1);
     expect(patientGuards.docs[0]?.data()?.['activeAppointmentIds']).toEqual(
       expect.arrayContaining(appointments.docs.map((doc) => doc.id))
@@ -555,14 +578,14 @@ describe('booking write path in a Firestore transaction', () => {
     expect(
       (patientGuards.docs[0]?.data()?.['activeAppointmentIds'] as string[])
         .length
-    ).toBe(2);
+    ).toBe(1);
     expect(patientGuards.docs[0]?.data()).not.toHaveProperty(
       'activeAppointmentId'
     );
-    expect(audits.size).toBe(2);
-    expect(outbox.size).toBe(2);
-    expect(idempotencyKeys.size).toBe(2);
-    expect(reservedRaceSlots).toHaveLength(2);
+    expect(audits.size).toBe(1);
+    expect(outbox.size).toBe(1);
+    expect(idempotencyKeys.size).toBe(1);
+    expect(reservedRaceSlots).toHaveLength(1);
   });
 
   it('replays the same idempotency key instead of booking twice', async () => {
@@ -654,7 +677,9 @@ describe('booking write path in a Firestore transaction', () => {
   });
 
   it('rejects a third active booking by the same patient', async () => {
+    // Both have arrived: the phone is free (OR-22), the patient limit is not.
     await repository.reserve(bookingRequest());
+    await arrive('appointment_001', 'idem_arrive_first');
     await repository.reserve(
       bookingRequest({
         appointmentId: 'appointment_002',
@@ -662,6 +687,7 @@ describe('booking write path in a Firestore transaction', () => {
         idempotencyKey: 'idem_002'
       })
     );
+    await arrive('appointment_002', 'idem_arrive_second');
 
     await expect(
       repository.reserve(
@@ -697,7 +723,7 @@ describe('booking write path in a Firestore transaction', () => {
         startsAt: '2030-01-02T03:00:00.000Z',
         patientId: 'patient_001',
         bookingKind: 'initial',
-        status: 'confirmed'
+        status: 'arrived'
       });
 
     const second = await repository.reserve(bookingRequest());
@@ -787,6 +813,7 @@ describe('booking write path in a Firestore transaction', () => {
 
   it('lets the patient book again after one of two active visits is finished', async () => {
     await repository.reserve(bookingRequest());
+    await arrive('appointment_001', 'idem_arrive_one_of_two');
     await repository.reserve(
       bookingRequest({
         appointmentId: 'appointment_002',
@@ -794,25 +821,7 @@ describe('booking write path in a Firestore transaction', () => {
         idempotencyKey: 'idem_002'
       })
     );
-    await repository.transition({
-      appointmentId: 'appointment_001',
-      transition: 'arrive',
-      audit: {
-        actorId: 'actor_front_desk_001',
-        actorRole: 'test_front_desk',
-        correlationId: 'corr_arrive_one_of_two',
-        source: 'api',
-        reasonCode: 'test_visit_arrived',
-        policyVersion: null
-      },
-      requestedAt: '2030-01-02T02:50:00.000Z',
-      idempotency: transitionAppointmentIdempotency({
-        key: 'idem_arrive_one_of_two',
-        actorId: 'actor_front_desk_001',
-        appointmentId: 'appointment_001',
-        transition: 'arrive'
-      })
-    });
+    await arrive('appointment_002', 'idem_arrive_two_of_two');
     await repository.transition({
       appointmentId: 'appointment_001',
       transition: 'complete',

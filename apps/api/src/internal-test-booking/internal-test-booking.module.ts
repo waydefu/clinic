@@ -221,17 +221,21 @@ export class InternalTestBookingModule {
             APPOINTMENT_AUTHORIZATION,
             INTERNAL_TEST_BOOKING_CLOCK,
             'PatientDirectory',
-            CONSULTANT_REPOSITORY
+            CONSULTANT_REPOSITORY,
+            STRUCTURED_LOGGER
           ],
           useFactory: (
             authorization: AppointmentAuthorizationPolicy,
             clock: InternalTestBookingClock,
             patients: FirestorePatientDirectory,
-            consultants: ConsultantRepositoryPort
+            consultants: ConsultantRepositoryPort,
+            logger: StructuredLogger
           ) =>
             new AppointmentApplicationService(
               new FirestoreBookingRepository(
-                getFirestore(defaultFirebaseApp())
+                getFirestore(defaultFirebaseApp()),
+                {},
+                logger
               ),
               authorization,
               { next: opaqueBookingId },

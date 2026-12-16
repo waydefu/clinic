@@ -34,6 +34,7 @@ const rulesPath = fileURLToPath(
 const privateCollections = [
   'appointments',
   'patients',
+  'phone_booking_guards',
   'return_sessions',
   'bd_export_jobs',
   'bd_export_chunks',

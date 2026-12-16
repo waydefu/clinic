@@ -297,7 +297,7 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     await db
       .collection('patients')
       .doc(PATIENT_UID)
-      .set({ patientId: PATIENT_UID });
+      .set({ patientId: PATIENT_UID, phoneDigits: '0900000001' });
     // These independent scenarios deliberately reuse the same synthetic
     // credentials. Fresh limiter state needs both the durable emulator rows
     // and a fresh Nest process-local burst limiter; never reset either during
@@ -1057,14 +1057,10 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       return (JSON.parse(booked.payload) as { appointmentId: string })
         .appointmentId;
     };
-    // 12:00 and 12:30 in Taipei on 2030-01-02; that day's cutoff is 10:00.
+    // 12:00 in Taipei on 2030-01-02; that day's cutoff is 10:00.
     const appointmentId = await book(
       'booking-idempotency-0040',
       'slot_20300102_1200'
-    );
-    const otherAppointmentId = await book(
-      'booking-idempotency-0041',
-      'slot_20300102_1230'
     );
     const cancel = (id: string, idempotencyKey: string) =>
       harness.inject({
@@ -1082,6 +1078,12 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       appointmentId,
       status: 'cancelled'
     });
+    // The cancellation freed the phone for one more appointment (OR-22).
+    nowUtc = NOW;
+    const otherAppointmentId = await book(
+      'booking-idempotency-0041',
+      'slot_20300102_1230'
+    );
 
     // 11:00 in Taipei: after the cutoff.
     nowUtc = '2030-01-02T03:00:00.000Z';
