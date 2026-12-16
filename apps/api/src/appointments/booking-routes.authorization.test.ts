@@ -153,6 +153,12 @@ const ROUTES: readonly Route[] = [
     readsOwner: true
   },
   {
+    route: `POST ${ONE}/consultant`,
+    allowed: COUNTER,
+    anonymous: 403,
+    body: { ...KEY, consultantId: 'consultant_001' }
+  },
+  {
     route: `POST ${ONE}/delete`,
     allowed: MANAGERS,
     anonymous: 403,
@@ -216,6 +222,8 @@ const bookings = recorded<Partial<AppointmentRepositoryPort>>({
     Promise.resolve({ ...WRITTEN, noteTags, noteText }),
   recordFollowUp: ({ decision }) =>
     Promise.resolve({ ...WRITTEN, decision, dueAt: null }),
+  assignConsultant: ({ consultantId }) =>
+    Promise.resolve({ ...WRITTEN, consultantId }),
   deleteAppointment: () =>
     Promise.resolve({ ...WRITTEN, auditEventId: 'audit_001' })
 }) as AppointmentRepositoryPort;
