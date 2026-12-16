@@ -115,7 +115,7 @@
       "fields": ["status", "createdAt"],
       "composite": true,
       "owner": "apps/api/src/firestore/calendar-pilot.repository.ts",
-      "rationale": "Inbound review queue pending/conflict ordered by createdAt."
+      "rationale": "Inbound review queue ordered by createdAt: pending/conflict and unmatched are read separately so unmatched events cannot crowd out actionable ones."
     },
     {
       "id": "calendar-mirrors-external-event",

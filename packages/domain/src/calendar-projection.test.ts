@@ -15,6 +15,7 @@ import {
   inboundFieldAllowlist,
   isOnBookingKindGrid,
   isSelfProjectedCalendarEcho,
+  isCalendarLinkId,
   isSelfProjectedFollowUpReminder,
   resolveCalendarEventIdentity
 } from './calendar-projection.js';
@@ -373,5 +374,62 @@ describe('clinic Calendar identity and echo skip', () => {
     expect(isOnBookingKindGrid('2030-01-02T06:00:00.000Z', 'initial')).toBe(
       true
     );
+  });
+});
+
+describe('calendar link and appointment id validation', () => {
+  it.each(['', 'a b', 'a/b', '__name__', '__x__', 'a'.repeat(129), 'a.b'])(
+    'rejects %j as a link id',
+    (value) => {
+      expect(isCalendarLinkId(value)).toBe(false);
+    }
+  );
+
+  it('accepts a plain opaque id', () => {
+    expect(isCalendarLinkId('appointment_001-A')).toBe(true);
+    expect(isCalendarLinkId('_x')).toBe(true);
+  });
+
+  it('drops an unreadable private link instead of using it as an appointment id', () => {
+    expect(
+      resolveCalendarEventIdentity({
+        id: 'manual-event',
+        extendedProperties: { private: { beauessenceLinkId: 'a/b' } }
+      })
+    ).toEqual({});
+    expect(
+      resolveCalendarEventIdentity({
+        id: 'manual-event',
+        extendedProperties: { private: { beauessenceLinkId: '__name__' } }
+      })
+    ).toEqual({});
+  });
+
+  it('keeps a valid private link on an event id that does not decode, without an appointment id', () => {
+    expect(
+      resolveCalendarEventIdentity({
+        id: 'manual-event',
+        extendedProperties: { private: { beauessenceLinkId: 'legacy_001' } }
+      })
+    ).toEqual({ linkId: 'legacy_001' });
+  });
+
+  it('ignores a private link that names another appointment than the event id', () => {
+    expect(
+      resolveCalendarEventIdentity({
+        id: EVENT_ID,
+        extendedProperties: {
+          private: { beauessenceLinkId: 'appointment_002' }
+        }
+      })
+    ).toEqual({ appointmentId: 'appointment_001', logicalKind: 'appointment' });
+  });
+
+  it('gives no appointment id when the decoded key carries an unreadable one', () => {
+    expect(
+      resolveCalendarEventIdentity({
+        id: calendarEventIdForAppointment('__name__')
+      })
+    ).toEqual({ logicalKind: 'appointment' });
   });
 });
