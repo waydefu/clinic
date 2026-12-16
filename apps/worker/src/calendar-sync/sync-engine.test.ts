@@ -1678,10 +1678,17 @@ describe('an event this code cannot read, or a link it must not trust', () => {
     const repository = new MemoryRepository();
     repository.mirrors.set('lost', unreadableMirror('lost'));
     const summary = await run(repository, [
-      { id: 'lost', etag: 'new', status: 'cancelled' }
+      {
+        id: 'lost',
+        etag: 'new',
+        status: 'cancelled',
+        summary: '合成客人 0912000111 1/2'
+      }
     ]);
     const mutation = repository.commits[0]?.mutations[0];
     expect(mutation?.candidate?.kind).toBe('unmatched');
+    // Google may still return the title; a deleted event suggests nobody.
+    expect(mutation).not.toHaveProperty('suggestionContact');
     expect(mutation?.supersedesCandidateId).toBeDefined();
     expect(mutation?.mirror).not.toHaveProperty('unreadable');
     expect(summary).toMatchObject({ malformed: 1, candidates: 1 });

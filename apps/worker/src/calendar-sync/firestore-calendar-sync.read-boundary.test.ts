@@ -347,6 +347,37 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
     };
   }
 
+  it('tells staff when the unmatched event was already deleted in Google', async () => {
+    const { repository, writes } = candidateTransaction(undefined);
+    const [mutation] = commit.mutations;
+    const unreadable = { ok: false, errors: ['title_missing'] } as const;
+    await repository.commitSync({
+      ...commit,
+      mutations: [
+        {
+          mirror: {
+            ...mutation!.mirror,
+            externalStatus: 'cancelled',
+            parsed: unreadable
+          },
+          candidate: {
+            ...mutation!.candidate!,
+            kind: 'unmatched',
+            parsed: unreadable
+          }
+        }
+      ]
+    });
+    expect(
+      writes.mock.calls.find(
+        ([ref]) => ref.path === 'calendar_pilot_candidates/synthetic_candidate'
+      )?.[1]
+    ).toMatchObject({
+      status: 'unmatched',
+      displayLabel: 'Google 上已刪除的事件'
+    });
+  });
+
   it.each([false, true])(
     'checks an initially missing appointment at commit (created=%s)',
     async (created) => {

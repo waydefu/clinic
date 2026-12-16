@@ -1266,7 +1266,10 @@ export class CalendarPilotRuntime {
         ...baseRequest,
         ...(pageToken === undefined ? {} : { pageToken })
       });
-      scannedEvents += page.events.length;
+      // Events the reader could not read count as invalid, never as unseen.
+      const malformed = page.malformedEvents ?? 0;
+      scannedEvents += page.events.length + malformed;
+      invalidEvents += malformed;
       for (const event of page.events) {
         const parsed = parseCalendarEntry(
           event,

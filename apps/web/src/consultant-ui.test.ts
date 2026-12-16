@@ -311,6 +311,22 @@ describe('roster maintenance and the booking form', () => {
   });
 });
 
+describe('an unreadable roster', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  it('keeps the booking field, so a chosen consultant does not vanish', () => {
+    const field = { dataset: { html: 'drawn earlier' }, remove: vi.fn() };
+    vi.stubGlobal('document', {
+      getElementById: (id: string) =>
+        id === 'booking-consultant-field' ? field : null
+    });
+    const state: any = build([], FRONT_DESK);
+    delete state.consultants;
+    list('', state);
+    expect(field.remove).not.toHaveBeenCalled();
+  });
+});
+
 describe('who sees the entrances', () => {
   const sessionFor = (role: string) => ({
     session: {
@@ -386,6 +402,7 @@ describe('saving an assignment', () => {
         handlers.keydown({ target: select, key, preventDefault: vi.fn() });
         await new Promise((resolve) => setTimeout(resolve, 0));
       },
+      press: (target: object) => handlers.pointerdown({ target }),
       leave: () => handlers.focusout({ target: select })
     };
   }
@@ -449,6 +466,14 @@ describe('saving an assignment', () => {
     await left.change();
     left.leave();
     expect(left.post).toHaveBeenCalledTimes(1);
+
+    // 滑鼠按清單裡別的地方：按下比離開早發生，仍要存一次。
+    const clicked = setup(ok);
+    await clicked.key('ArrowDown');
+    await clicked.change();
+    clicked.press({ closest: () => null });
+    clicked.leave();
+    expect(clicked.post).toHaveBeenCalledTimes(1);
 
     const escaped = setup(ok);
     await escaped.key('ArrowDown');

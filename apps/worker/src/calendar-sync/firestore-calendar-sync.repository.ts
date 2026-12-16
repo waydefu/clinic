@@ -133,7 +133,8 @@ type StoredConfiguration = ReturnType<
 function publicCandidate(
   candidate: CalendarCandidateDraft,
   suggestion?: SuggestedPatient,
-  eventRange?: { readonly startsAt: string; readonly endsAt: string }
+  eventRange?: { readonly startsAt: string; readonly endsAt: string },
+  deletedInGoogle = false
 ) {
   const parsed = candidate.parsed;
   const previous = candidate.previousParsed;
@@ -151,7 +152,9 @@ function publicCandidate(
     displayLabel: parsed.ok
       ? parsed.displayLabel
       : candidate.kind === 'unmatched'
-        ? '未對應事件'
+        ? deletedInGoogle
+          ? 'Google 上已刪除的事件'
+          : '未對應事件'
         : candidate.kind === 'invalid_format'
           ? '格式需修正'
           : '診所預約',
@@ -648,7 +651,8 @@ export class FirestoreCalendarSyncRepository
               publicCandidate(
                 mutation.candidate,
                 suggestion,
-                mutation.unmatchedRange ?? mutation.proposedRange
+                mutation.unmatchedRange ?? mutation.proposedRange,
+                mutation.mirror.externalStatus === 'cancelled'
               )
             );
             transaction.create(this.db.collection(AUDITS).doc(randomUUID()), {
@@ -671,7 +675,8 @@ export class FirestoreCalendarSyncRepository
               publicCandidate(
                 mutation.candidate,
                 suggestion,
-                mutation.unmatchedRange ?? mutation.proposedRange
+                mutation.unmatchedRange ?? mutation.proposedRange,
+                mutation.mirror.externalStatus === 'cancelled'
               )
             );
             transaction.create(this.db.collection(AUDITS).doc(randomUUID()), {

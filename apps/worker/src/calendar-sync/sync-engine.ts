@@ -730,7 +730,9 @@ export class CalendarSyncEngine {
               : {})
           };
           const suggestionContact =
-            kind === 'unmatched' && typeof event.summary === 'string'
+            kind === 'unmatched' &&
+            event.status !== 'cancelled' &&
+            typeof event.summary === 'string'
               ? extractCalendarContact(event.summary)
               : undefined;
           mutations.push({

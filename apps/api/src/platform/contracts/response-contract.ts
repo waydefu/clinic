@@ -27,7 +27,9 @@ type OnlyDeclared<Contract, Value> = Value extends readonly (infer Item)[]
  *
  * The response schemas are strict, so one extra field from a service turns the
  * whole response into a 500. The parameter type makes that a compile error: a
- * missing, mistyped or undeclared field does not type-check.
+ * missing, mistyped or undeclared field does not type-check. A field that
+ * belongs to another branch of a union still passes here; the runtime check
+ * below catches it.
  */
 export function admitResponse<
   Schema extends ZodType,
