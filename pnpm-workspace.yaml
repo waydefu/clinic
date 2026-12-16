@@ -18,7 +18,8 @@ allowBuilds:
 
 overrides:
   # HTTP/2 DDoS (<=9.6.0); path: apps/api > @nestjs/platform-fastify > fastify.
-  find-my-way: '^9.6.1'
+  # 2026-12-17: fastify 5.12.9 requires ^9.10.0.
+  find-my-way: '^9.10.0'
   # 2026-10-03 audit: GHSA-xjh9-v7x6-24jw / GHSA-x8mw-p69m-v3mx (busboy DoS);
   # firebase-admin > @fastify/busboy ^3.0.0, first patched 3.2.1.
   '@fastify/busboy': '3.2.2'
@@ -75,8 +76,9 @@ overrides:
   # GHSA-hwr6-493r-vm6h / GHSA-9q9j-q6p8-xq58 / GHSA-4mh8-r7rc-xpvc;
   # apps/api > @nestjs/platform-fastify > fastify. 5.12.5 is the first shared
   # same-major floor.
-  # 2026-12-17 audit: first shared patched floor, same major.
-  fastify: '^5.12.6'
+  # 2026-12-17: 5.12.6-5.12.8 still carry GHSA-xf8g-mcp2-r5vm and
+  # GHSA-5jx6-q7gq-p2vm; 5.12.9 is the first fixed release.
+  fastify: '^5.12.9'
   # GHSA-xjj6-f33q-929c: bound content-encoding failures in the dev-only
   # firebase-tools > superstatic > re2 > node-gyp chain; preserve 8.x.
   undici@^8: '8.12.2'
