@@ -69,6 +69,7 @@ async function wipe(): Promise<void> {
     PATIENT_COLLECTIONS.followUpState,
     COLLECTIONS.appointments,
     COLLECTIONS.patientBookingGuards,
+    COLLECTIONS.phoneBookingGuards,
     COLLECTIONS.followUps,
     RETENTION_COLLECTIONS.log,
     ...Object.values(EXPORT_COLLECTIONS)
@@ -866,8 +867,8 @@ describe('idempotency and transaction bounds', () => {
 // permanentlyDelete counts every write and refuses above MAX_TRANSACTION_WRITES
 // = 400 via assertWriteLimit (business-delivery-retention.repository.ts, the
 // permanent-delete transaction), with no partial delete. Fixture: patient +
-// lookup index + booking guard + retention log = 4 fixed writes, plus 2 per
-// appointment (the delete and its calendar job).
+// lookup index + phone booking guard + retention log = 4 fixed writes, plus 2
+// per appointment (the delete and its calendar job).
 describe('permanent deletion write limit (E6)', () => {
   const command = {
     ...baseCommand(),
@@ -887,8 +888,9 @@ describe('permanent deletion write limit (E6)', () => {
         { patientId: PATIENT_ID, patientArchived: true, status: 'completed' }
       );
     }
-    batch.set(db.collection(COLLECTIONS.patientBookingGuards).doc(PATIENT_ID), {
-      patientId: PATIENT_ID
+    batch.set(db.collection(COLLECTIONS.phoneBookingGuards).doc('pbg1_cap'), {
+      pendingAppointmentIds: ['appointment_ret_cap_0'],
+      updatedAt: ARCHIVE_NOW
     });
     if (extraState) {
       batch.set(db.collection(COLLECTIONS.followUpState).doc(PATIENT_ID), {
@@ -904,6 +906,10 @@ describe('permanent deletion write limit (E6)', () => {
     const result = await repository.permanentlyDelete(command);
     expect(result.layers.appointments).toBe(198);
     expect((await db.collection(COLLECTIONS.appointments).get()).size).toBe(0);
+    // Found by appointment id, emptied and gone with the patient (OR-22).
+    expect(
+      (await db.collection(COLLECTIONS.phoneBookingGuards).get()).empty
+    ).toBe(true);
     expect(await retentionJobs()).toHaveLength(198);
   });
 

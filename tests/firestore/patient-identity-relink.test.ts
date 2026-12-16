@@ -387,6 +387,11 @@ describe('manager-confirmed archived identity restore and relink', () => {
       throw new Error('must not allocate another identity');
     });
     expect(next.patientId).toBe(OLD_ID);
+    // One appointment ahead per phone (OR-22): the moved one is over first.
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(NEW_APPOINTMENT_ID)
+      .update({ status: 'completed' });
     await bookings.reserve(
       bookingRequest({
         patientId: OLD_ID,
@@ -787,6 +792,11 @@ describe('races around the confirmation', () => {
 
   it('never leaves a booking on the retired record when a new booking races the confirmation', async () => {
     await seedFlagged();
+    // The first booking has arrived, so the phone is free for the racing one.
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(NEW_APPOINTMENT_ID)
+      .update({ status: 'arrived' });
     const [confirmed, booked] = await Promise.allSettled([
       retention.confirmArchivedIdentity(confirmCommand()),
       bookings.reserve(
