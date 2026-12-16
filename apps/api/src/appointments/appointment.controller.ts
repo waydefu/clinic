@@ -10,6 +10,8 @@ import {
   Res
 } from '@nestjs/common';
 import {
+  AssignConsultantRequestSchema,
+  AssignConsultantResponseSchema,
   CancelAppointmentRequestSchema,
   CorrectNoShowRequestSchema,
   CorrectNoShowResponseSchema,
@@ -314,6 +316,24 @@ export class AppointmentController {
       await this.appointments.updateNotes(
         pathParam(OpaqueIdentifierSchema, appointmentId),
         UpdateAppointmentNotesRequestSchema.parse(body),
+        authentication
+      )
+    );
+  }
+
+  @Post(':appointmentId/consultant')
+  public async assignConsultant(
+    @Param('appointmentId') appointmentId: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatableRequest
+  ) {
+    this.assertInternalTestGate();
+    const authentication = await this.authenticateAndLimit(request, true);
+    return admitResponse(
+      AssignConsultantResponseSchema,
+      await this.appointments.assignConsultant(
+        pathParam(OpaqueIdentifierSchema, appointmentId),
+        AssignConsultantRequestSchema.parse(body),
         authentication
       )
     );

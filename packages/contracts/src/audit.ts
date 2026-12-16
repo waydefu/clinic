@@ -33,14 +33,20 @@ export const AuditActionSchema = z.enum([
   'payroll_period_closed',
   'payroll_adjustment_recorded',
   // C-03: a manager restored a no-show; reasonCode is the closed correction reason.
-  'appointment_no_show_corrected'
+  'appointment_no_show_corrected',
+  // Assigned, changed or cleared before the visit. Not a case manager.
+  'appointment_consultant_assigned',
+  // Roster entry; the resource is the consultant, the name is never included.
+  'consultant_created',
+  'consultant_updated'
 ]);
 
 export const AuditResourceTypeSchema = z.enum([
   'appointment',
   'schedule',
   'case',
-  'payroll'
+  'payroll',
+  'consultant'
 ]);
 
 export const AuditSourceSchema = z.enum(['api', 'system', 'worker']);
@@ -60,6 +66,17 @@ export const AuditAppointmentStateSchema = z
     status: AppointmentStatusSchema,
     slotId: OpaqueIdentifierSchema
   })
+  .strict();
+
+/** The assigned consultant is an opaque id; null is "none assigned". */
+export const AuditConsultantAssignmentStateSchema =
+  AuditAppointmentStateSchema.extend({
+    consultantId: OpaqueIdentifierSchema.nullable()
+  });
+
+/** An update whose flag did not change was a rename; the name stays out. */
+export const AuditConsultantStateSchema = z
+  .object({ active: z.boolean() })
   .strict();
 
 /** Version and slot count explain the scale of a publication, and nothing else. */
@@ -109,7 +126,9 @@ export const AuditResourceStateSchema = z.union([
   AuditScheduleStateSchema,
   AuditFollowUpStateSchema,
   AuditCaseAssignmentStateSchema,
-  AuditPayrollStateSchema
+  AuditPayrollStateSchema,
+  AuditConsultantAssignmentStateSchema,
+  AuditConsultantStateSchema
 ]);
 
 export const AuditEventV2Schema = z
@@ -143,7 +162,7 @@ export const AuditEventV2Schema = z
       });
     };
     const requireResourceType = (
-      expected: 'appointment' | 'schedule' | 'case' | 'payroll'
+      expected: z.infer<typeof AuditResourceTypeSchema>
     ): void => {
       if (event.resourceType !== expected) {
         issue(`${event.action} must use resourceType "${expected}".`, [
@@ -157,6 +176,15 @@ export const AuditEventV2Schema = z
     ): void => {
       if (!AuditAppointmentStateSchema.safeParse(state).success) {
         issue(`${event.action} requires appointment ${field} state.`, [field]);
+      }
+    };
+    const requireConsultantState = (
+      schema: z.ZodType,
+      state: unknown,
+      field: 'before' | 'after'
+    ): void => {
+      if (!schema.safeParse(state).success) {
+        issue(`${event.action} requires consultant ${field} state.`, [field]);
       }
     };
     const requireScheduleState = (
@@ -263,6 +291,37 @@ export const AuditEventV2Schema = z
         requireScheduleState(event.before, 'before');
         requireScheduleState(event.after, 'after');
         break;
+      case 'appointment_consultant_assigned':
+        requireResourceType('appointment');
+        for (const field of ['before', 'after'] as const)
+          requireConsultantState(
+            AuditConsultantAssignmentStateSchema,
+            event[field],
+            field
+          );
+        break;
+      case 'consultant_created':
+        requireResourceType('consultant');
+        if (event.before !== null) {
+          issue('consultant_created must have a null before state.', [
+            'before'
+          ]);
+        }
+        requireConsultantState(
+          AuditConsultantStateSchema,
+          event.after,
+          'after'
+        );
+        break;
+      case 'consultant_updated':
+        requireResourceType('consultant');
+        for (const field of ['before', 'after'] as const)
+          requireConsultantState(
+            AuditConsultantStateSchema,
+            event[field],
+            field
+          );
+        break;
       case 'case_manager_assigned':
         requireResourceType('case');
         if (event.before !== null) {
@@ -329,6 +388,10 @@ export type AuditCaseAssignmentState = z.infer<
   typeof AuditCaseAssignmentStateSchema
 >;
 export type AuditPayrollState = z.infer<typeof AuditPayrollStateSchema>;
+export type AuditConsultantAssignmentState = z.infer<
+  typeof AuditConsultantAssignmentStateSchema
+>;
+export type AuditConsultantState = z.infer<typeof AuditConsultantStateSchema>;
 export type AuditResourceState = z.infer<typeof AuditResourceStateSchema>;
 export type AuditResourceType = z.infer<typeof AuditResourceTypeSchema>;
 export type AuditEventV2 = z.infer<typeof AuditEventV2Schema>;

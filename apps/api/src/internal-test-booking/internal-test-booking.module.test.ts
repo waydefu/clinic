@@ -21,6 +21,7 @@ import { BusinessRetentionController } from '../business-delivery/business-reten
 import { BusinessTerminationController } from '../business-delivery/business-termination.controller.js';
 import { CalendarPilotController } from '../calendar/calendar-pilot.controller.js';
 import { CalendarPilotModule } from '../calendar/calendar-pilot.module.js';
+import { ConsultantController } from '../consultants/consultant.controller.js';
 import { ApiSafetyModule } from '../firestore/api-safety.module.js';
 import { HealthController } from '../health.controller.js';
 import { ObservabilityModule } from '../platform/runtime/observability.module.js';
@@ -49,7 +50,7 @@ const appModule = readFileSync(
 describe('InternalTestBookingModule clock wiring', () => {
   it('uses one INTERNAL_TEST_BOOKING_CLOCK for the gate, bookings, and grid', () => {
     expect(source).toMatch(
-      /inject:\s*\[\s*APPOINTMENT_AUTHORIZATION,\s*INTERNAL_TEST_BOOKING_CLOCK,\s*'PatientDirectory'\s*\]/s
+      /inject:\s*\[\s*APPOINTMENT_AUTHORIZATION,\s*INTERNAL_TEST_BOOKING_CLOCK,\s*'PatientDirectory',\s*CONSULTANT_REPOSITORY\s*\]/s
     );
     expect(source).toMatch(
       /inject:\s*\[\s*SCHEDULE_AUTHORIZATION,\s*INTERNAL_TEST_BOOKING_CLOCK\s*\]/s
@@ -142,7 +143,8 @@ describe('E4-14 staff session and limiter module composition', () => {
     expect(bookingDynamic?.controllers).toEqual([
       AppointmentController,
       ScheduleController,
-      ReturnLookupController
+      ReturnLookupController,
+      ConsultantController
     ]);
     expect(bookingDynamic?.imports).toEqual([
       CalendarPilotModule,
@@ -160,6 +162,7 @@ describe('E4-14 staff session and limiter module composition', () => {
     for (const file of [
       '../appointments/appointment.controller.ts',
       '../schedule/schedule.controller.ts',
+      '../consultants/consultant.controller.ts',
       './return-lookup.controller.ts'
     ]) {
       const controllerSource = readApiFile(file);

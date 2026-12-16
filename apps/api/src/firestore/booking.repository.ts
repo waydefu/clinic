@@ -1,4 +1,5 @@
 import {
+  ConflictError,
   DomainReasonError,
   ServiceUnavailableError,
   withSlotReason
@@ -55,14 +56,18 @@ import {
   followUpSourceOwnerCompatible,
   PATIENT_COLLECTIONS
 } from '../patients/patient-directory.js';
+import { parseStoredConsultant } from '../consultants/consultant.repository-port.js';
 import type {
   AppointmentRecord,
   AppointmentRepositoryPort,
+  ConsultantAssignmentRequest,
+  ConsultantAssignmentResult,
   DeletionResult,
   FollowUpResult,
   NotesUpdateRequest,
   NotesUpdateResult,
   ReservationResult,
+  ReserveOptions,
   TransitionResult
 } from '../appointments/appointment.repository-port.js';
 import {
@@ -80,6 +85,7 @@ export const COLLECTIONS = {
   schedules: 'schedules',
   followUps: 'follow_ups',
   followUpState: 'patient_follow_up_states',
+  consultants: 'consultants',
   // Written in the reserve transaction for CP-03 (ADR-0008); listed here so
   // every suite that wipes or snapshots booking state covers it too.
   businessDeliveryUsageEvents: BUSINESS_DELIVERY_COLLECTIONS.usageEvents
@@ -157,7 +163,7 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
   public async reserve(
     request: BookingRequest,
     intake?: PreparedPatientIntake,
-    usage: { readonly usageClass?: 'maintenance' | 'runtime' } = {}
+    options: ReserveOptions = {}
   ): Promise<ReservationResult> {
     assertIdempotencyContext(request.idempotency, request.audit.actorId);
     const idempotencyRef = this.db
@@ -266,6 +272,11 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
           request.bookingKind
         );
       }
+      if (options.consultantId !== undefined)
+        await this.assertConsultantAssignable(
+          transaction,
+          options.consultantId
+        );
 
       // --- decision (pure) ---------------------------------------------
       const plan = withSlotReason(
@@ -281,7 +292,10 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         ...(intakePlan?.identityReviewRequired === true ||
         patientDocument.data()?.['identityReviewRequired'] === true
           ? { identityReviewRequired: true as const }
-          : {})
+          : {}),
+        ...(options.consultantId === undefined
+          ? {}
+          : { consultantId: options.consultantId })
       };
 
       // --- writes -------------------------------------------------------
@@ -324,6 +338,14 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         this.db.collection(COLLECTIONS.outboxJobs).doc(plan.outboxJob.id),
         plan.outboxJob
       );
+      if (options.consultantId !== undefined)
+        this.writeConsultantAudit(
+          transaction,
+          plan.appointment,
+          null,
+          options.consultantId,
+          request
+        );
       transaction.create(idempotencyRef, plan.idempotencyRecord);
       // CP-03 usage ingress (ADR-0008): committed with the booking or not at
       // all. Replays return before this point, so each booking counts once.
@@ -331,9 +353,9 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         appointmentId: plan.appointment.id,
         occurredAt: request.requestedAt,
         actorRole: request.audit.actorRole,
-        ...(usage.usageClass === undefined
+        ...(options.usageClass === undefined
           ? {}
-          : { usageClass: usage.usageClass })
+          : { usageClass: options.usageClass })
       });
       // Keyed by appointment, so set() is idempotent and cannot fail a
       // booking on a leftover record.
@@ -1364,6 +1386,119 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
         noteText: request.noteText
       };
     });
+  }
+
+  /**
+   * The consultant assigned before the visit (DEMO-FOLLOWUP-2026-12-15): set,
+   * changed or cleared only while the appointment is `confirmed`. The roster is
+   * read in the same transaction, so a consultant made inactive meanwhile is
+   * refused. Only the roster id is stored. No outbox job: the consultant is not
+   * projected to Calendar.
+   */
+  public async assignConsultant(
+    request: ConsultantAssignmentRequest
+  ): Promise<ConsultantAssignmentResult> {
+    assertIdempotencyContext(request.idempotency, request.audit.actorId);
+    const idempotencyRef = this.db
+      .collection(COLLECTIONS.idempotencyKeys)
+      .doc(request.idempotency.recordId);
+    const appointmentRef = this.db
+      .collection(COLLECTIONS.appointments)
+      .doc(request.appointmentId);
+
+    return this.db.runTransaction(async (transaction) => {
+      const replay = this.replayOf(
+        await transaction.get(idempotencyRef),
+        request.idempotency
+      );
+      if (replay !== undefined) {
+        return {
+          appointmentId: replay.appointmentId,
+          replayed: true,
+          consultantId: request.consultantId
+        };
+      }
+      const document = await transaction.get(appointmentRef);
+      const appointment = this.snapshotOf(document);
+      if (appointment === undefined) {
+        throw new DomainError(
+          'APPOINTMENT_NOT_FOUND',
+          'The appointment does not exist.'
+        );
+      }
+      if (appointment.status !== 'confirmed') {
+        throw new DomainError(
+          'TRANSITION_NOT_ALLOWED',
+          'A consultant is assigned only before the visit.'
+        );
+      }
+      if (request.consultantId !== null)
+        await this.assertConsultantAssignable(
+          transaction,
+          request.consultantId
+        );
+      const previous: unknown = document.data()?.['consultantId'];
+
+      transaction.update(appointmentRef, {
+        consultantId: request.consultantId ?? FieldValue.delete(),
+        updatedAt: request.requestedAt
+      });
+      this.writeConsultantAudit(
+        transaction,
+        appointment,
+        typeof previous === 'string' ? previous : null,
+        request.consultantId,
+        request
+      );
+      transaction.create(
+        idempotencyRef,
+        planIdempotencyRecord(
+          request.idempotency,
+          appointment.id,
+          request.requestedAt
+        )
+      );
+      return {
+        appointmentId: appointment.id,
+        replayed: false,
+        consultantId: request.consultantId
+      };
+    });
+  }
+
+  private async assertConsultantAssignable(
+    transaction: Transaction,
+    consultantId: string
+  ): Promise<void> {
+    const document = await transaction.get(
+      this.db.collection(COLLECTIONS.consultants).doc(consultantId)
+    );
+    if (parseStoredConsultant(document.id, document.data())?.active !== true)
+      throw new ConflictError(undefined, 'CONSULTANT_UNAVAILABLE');
+  }
+
+  private writeConsultantAudit(
+    transaction: Transaction,
+    appointment: Pick<AppointmentSnapshot, 'id' | 'status' | 'slotId'>,
+    before: string | null,
+    after: string | null,
+    request: Pick<BookingRequest, 'audit' | 'requestedAt' | 'idempotency'>
+  ): void {
+    const state = { status: appointment.status, slotId: appointment.slotId };
+    const event = planAuditEvent({
+      eventId: `audit_${appointment.id}_consultant_${request.idempotency.recordId}`,
+      occurredAt: request.requestedAt,
+      action: 'appointment_consultant_assigned',
+      resourceType: 'appointment',
+      resourceId: appointment.id,
+      before: { ...state, consultantId: before },
+      after: { ...state, consultantId: after },
+      context: request.audit
+    });
+    transaction.create(
+      this.db.collection(COLLECTIONS.auditEvents).doc(event.eventId),
+      event
+    );
   }
 
   public async recordFollowUp(

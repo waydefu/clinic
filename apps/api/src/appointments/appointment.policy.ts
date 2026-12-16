@@ -30,6 +30,7 @@ export interface AppointmentAuthorizationPolicy {
     command: { readonly appointmentPatientId?: string }
   ): Promise<void>;
   assertCanUpdateNotes(context: AuthenticationContext): Promise<void>;
+  assertCanAssignConsultant(context: AuthenticationContext): Promise<void>;
   assertCanQuery(
     context: AuthenticationContext,
     command: { readonly appointmentPatientId?: string }

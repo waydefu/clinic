@@ -1,3 +1,4 @@
+import { ROLES } from '@beauessence/domain';
 import { describe, expect, it } from 'vitest';
 
 import type { AuthenticationContext } from '../../auth/authentication-context.js';
@@ -6,7 +7,11 @@ import {
   AuthorizationDeniedError
 } from '../errors/api-error.js';
 import { createRbacAppointmentPolicy } from './rbac-appointment-policy.js';
-import { evaluateAccess, type AccessRequest } from './rbac.js';
+import {
+  CANDIDATE_ROLE_PERMISSIONS,
+  evaluateAccess,
+  type AccessRequest
+} from './rbac.js';
 
 function context(
   overrides: Partial<AuthenticationContext> = {}
@@ -154,6 +159,27 @@ describe('MAINTAINER-ROLE-2026-12-15 system_admin grants', () => {
       AuthorizationDeniedError
     );
     expect(access('manager', 'acknowledge_business_milestone')).not.toThrow();
+  });
+});
+
+describe('consultant permissions (DEMO-FOLLOWUP-2026-12-15)', () => {
+  const holders = (permission: AccessRequest['permission']) =>
+    ROLES.filter((role) =>
+      CANDIDATE_ROLE_PERMISSIONS[role].includes(permission)
+    ).sort();
+
+  it('lets the three counter roles read and assign, and only managers manage', () => {
+    expect(holders('read_consultants')).toEqual([
+      'front_desk',
+      'manager',
+      'system_admin'
+    ]);
+    expect(holders('assign_consultant')).toEqual([
+      'front_desk',
+      'manager',
+      'system_admin'
+    ]);
+    expect(holders('manage_consultants')).toEqual(['manager', 'system_admin']);
   });
 });
 
