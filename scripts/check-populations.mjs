@@ -1,3 +1,4 @@
+import { existsSync } from 'node:fs';
 import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
@@ -35,9 +36,14 @@ const readJson = async (path) =>
   JSON.parse(await readFile(join(root, path), 'utf8'));
 
 async function loadRoles() {
-  const module = await import(
-    pathToFileURL(join(root, 'packages/domain/dist/roles.js')).href
-  );
+  const compiled = join(root, 'packages/domain/dist/roles.js');
+  if (!existsSync(compiled)) {
+    console.error(
+      'Population check needs the compiled domain package; run `pnpm check:types` first.'
+    );
+    process.exit(1);
+  }
+  const module = await import(pathToFileURL(compiled).href);
   const roles = new Set();
   for (const value of Object.values(module))
     if (Array.isArray(value))

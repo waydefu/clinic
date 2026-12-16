@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 
-import { compareTypeErrors, countTypeErrors } from './web-types-ratchet.mjs';
+import {
+  compareTypeErrors,
+  countTypeErrors,
+  coverageProblems,
+  syntaxErrors
+} from './web-types-ratchet.mjs';
 
 const line = (file, code = 'TS2339') =>
   `${file}(12,3): error ${code}: Property 'x' does not exist on type 'Element'.`;
@@ -33,6 +38,49 @@ describe('web type ratchet', () => {
     expect(compareTypeErrors({ 'a.js': 2 }, { 'a.js': 2 })).toEqual({
       worse: [],
       better: []
+    });
+  });
+
+  it('reports syntax errors, which hide every type error', () => {
+    const broken = line('apps/web/public/a.js', 'TS1005');
+    expect(
+      syntaxErrors([broken, line('apps/web/public/b.js')].join('\n'))
+    ).toEqual([broken]);
+  });
+
+  describe('coverage', () => {
+    const config = {
+      compilerOptions: { checkJs: true },
+      files: ['./public/a.js']
+    };
+    const a = { path: 'apps/web/public/a.js', content: '' };
+    const b = { path: 'apps/web/public/new/b.js', content: '' };
+
+    it('passes when every source is included or explicitly unchecked', () => {
+      expect(coverageProblems({ config, sources: [a] })).toEqual([]);
+      expect(
+        coverageProblems({
+          config,
+          sources: [a, b],
+          unchecked: { [b.path]: true }
+        })
+      ).toEqual([]);
+    });
+
+    it.each([
+      ['checkJs is off', { ...config, compilerOptions: {} }, [a], 'checkJs'],
+      ['a file is outside the config', config, [a, b], b.path],
+      [
+        'a file opts out',
+        config,
+        [{ ...a, content: '// @ts-nocheck' }],
+        '@ts-nocheck'
+      ],
+      ['nothing was scanned', config, [], '沒有掃到']
+    ])('fails when %s', (_name, input, sources, expected) => {
+      const problems = coverageProblems({ config: input, sources });
+      expect(problems).toHaveLength(1);
+      expect(problems[0]).toContain(expected);
     });
   });
 });

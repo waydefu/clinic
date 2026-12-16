@@ -127,6 +127,162 @@ describe('checkEndpoints', () => {
     ]);
   });
 
+  it('requires a reason on every exception', () => {
+    const file = controller('    return await this.s.run();');
+    const exception = {
+      controller: file.path,
+      method: 'act',
+      rule: 'response',
+      reason: ' '
+    };
+    expect(rules(run(file, { exceptions: [exception] }))).toEqual([
+      'missing-reason'
+    ]);
+  });
+
+  it('does not let one parameter exception cover another parameter', () => {
+    const file = controller(
+      '    return admitResponse(ResSchema, await this.s.run(id, other));',
+      "@Param('id') id: string, @Param('other') other: string"
+    );
+    const exception = {
+      controller: file.path,
+      method: 'act',
+      rule: 'param',
+      param: 'id',
+      reason: 'checked in the service'
+    };
+    expect(rules(run(file, { exceptions: [exception] }))).toEqual(['param']);
+  });
+
+  // 第一版會放過的寫法（#806 審查），每一種都要留在這裡。
+  const OK = 'return admitResponse(ResSchema, await this.s.run());';
+  it.each([
+    [
+      'an early raw return',
+      `if (this.f) return this.raw(); ${OK}`,
+      '',
+      'response'
+    ],
+    [
+      'a discarded admitResponse result',
+      'const v = this.s.run(); admitResponse(ResSchema, v); return v;',
+      '',
+      'response'
+    ],
+    [
+      'a variable that is reassigned a raw value',
+      'let v = admitResponse(ResSchema, 1); v = this.s.run(); return v;',
+      '',
+      'response'
+    ],
+    [
+      'a response schema from outside contracts',
+      'return admitResponse(z.any(), await this.s.run());',
+      '',
+      'response'
+    ],
+    ['a destructured body', OK, '@Body() { a }: any', 'body'],
+    [
+      'a parsed body whose raw value is still used',
+      'ReqSchema.safeParse(body); return admitResponse(ResSchema, this.s.run(body));',
+      '@Body() body: unknown',
+      'body'
+    ],
+    [
+      'a raw body passed through a function before parse',
+      'return admitResponse(ResSchema, ReqSchema.parse(this.s.run(body)));',
+      '@Body() body: unknown',
+      'body'
+    ],
+    [
+      'a path schema from outside contracts',
+      'return admitResponse(ResSchema, pathParam(z.any(), id));',
+      "@Param('id') id: string",
+      'param'
+    ],
+    [
+      'a body read from the raw request',
+      'return admitResponse(ResSchema, this.s.run(request.body));',
+      '@Req() request: any',
+      'raw-request'
+    ],
+    ['a raw reply', 'reply.send(1);', '@Res() reply: any', 'raw-reply'],
+    [
+      'an unknown parameter decorator',
+      'return admitResponse(ResSchema, this.s.run(x));',
+      '@Custom() x: unknown',
+      'unknown-decorator'
+    ]
+  ])('flags %s', (_name, body, params, rule) => {
+    const file = controller(body, params);
+    file.content = file.content.replace('Query }', 'Query, Req, Res }');
+    expect(rules(run(file))).toEqual([rule]);
+  });
+
+  it.each([
+    [
+      'an aliased decorator',
+      (c) =>
+        c
+          .replace('Post,', 'Post as Send,')
+          .replace("@Post(':id')", "@Send(':id')"),
+      'response'
+    ],
+    [
+      '@All',
+      (c) => c.replace('Post,', 'All,').replace('@Post(', '@All('),
+      'response'
+    ],
+    [
+      'a composed decorator',
+      (c) => c.replace('@Post(', '@ClinicPost('),
+      'unknown-decorator'
+    ],
+    [
+      'an inherited controller',
+      (c) => c.replace('class C', 'class C extends Base'),
+      'inheritance'
+    ]
+  ])('sees %s', (_name, edit, rule) => {
+    const file = controller('    return await this.s.run();');
+    file.content = edit(file.content);
+    expect(rules(run(file))).toContain(rule);
+  });
+
+  it('finds endpoints in a class without a plain @Controller', () => {
+    const file = controller('    return await this.s.run();');
+    file.content = file.content.replace("@Controller('m')", '@ClinicArea()');
+    expect(rules(run(file))).toEqual(['response']);
+  });
+
+  it('finds a controller whatever its file is called', () => {
+    const file = controller('    return await this.s.run();');
+    file.path = 'apps/api/src/routes.ts';
+    expect(rules(run(file)).sort()).toEqual(['response', 'wiring']);
+  });
+
+  it.each([
+    [
+      'a variable assigned from admitResponse',
+      'const v = admitResponse(ResSchema, await this.s.run()); return v;',
+      ''
+    ],
+    [
+      'a conditional inside parse',
+      'return admitResponse(ResSchema, ReqSchema.parse(this.json ? body : undefined));',
+      '@Body() body: unknown'
+    ],
+    [
+      'a derived schema',
+      'return admitResponse(ResSchema, ReqSchema.strict().parse(body));',
+      '@Body() body: unknown'
+    ],
+    ['an endpoint that returns nothing', 'await this.s.run();', '']
+  ])('accepts %s', (_name, body, params) => {
+    expect(run(controller(body, params)).violations).toEqual([]);
+  });
+
   it('reports zero endpoints for empty input', () => {
     const result = checkEndpoints({ files: [], inventory: {} });
     expect(result.endpoints).toBe(0);

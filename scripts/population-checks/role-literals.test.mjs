@@ -64,6 +64,15 @@ describe('checkRoleLiterals', () => {
     expect(rules(result)).toEqual(['role-literal-decreased']);
   });
 
+  it('requires a reason on every allowlist row', () => {
+    const result = checkRoleLiterals({
+      files: [file('a.ts', "const x = 'alpha_role';")],
+      allowlist: [{ file: 'a.ts', count: 1 }],
+      roles
+    });
+    expect(rules(result)).toEqual(['missing-reason']);
+  });
+
   it('reports zero files for empty input', () => {
     const result = checkRoleLiterals({ files: [], allowlist: [], roles });
     expect(result.files).toBe(0);

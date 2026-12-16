@@ -5,6 +5,10 @@ import ts from 'typescript';
 // role-literal-allowlist.json 登記「檔案、次數、理由」。次數只准減少：
 // 實際多於登記 = 新增了散落的角色字面量；少於登記 = 請把登記的數字改小。
 // 白名單不寫角色字串本身，以免白名單變成第二份角色定義。
+//
+// Limit: 只算值等於角色名稱的字串。不加引號的物件鍵（例如權限表的欄位）和拼接
+// 出來的字串不算；那些鍵和一般欄位名稱同字，分不出來。把次數調高或新增一列
+// 機器也擋不住，靠審查看 diff。
 
 function countLiterals(path, content, roles) {
   const kind = path.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.JS;
@@ -69,13 +73,20 @@ export function checkRoleLiterals({ files, allowlist, roles }) {
       });
   }
 
-  for (const entry of allowlist)
+  for (const entry of allowlist) {
+    if (!entry.reason?.trim())
+      violations.push({
+        at: 'scripts/population-checks/role-literal-allowlist.json',
+        rule: 'missing-reason',
+        fix: `${entry.file} 沒有寫理由。`
+      });
     if (!seen.has(entry.file))
       violations.push({
         at: 'scripts/population-checks/role-literal-allowlist.json',
         rule: 'role-literal-decreased',
         fix: `${entry.file} 已沒有角色字面量（或檔案不在掃描範圍）；請刪除這一列。`
       });
+  }
 
   return {
     violations,

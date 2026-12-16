@@ -72,7 +72,7 @@
   {
     "file": "apps/web/public/modules/business-view.js",
     "count": 1,
-    "reason": "Hides the business view from the technical admin role."
+    "reason": "The maintainer role can see milestones but cannot confirm them; the server enforces the same rule."
   },
   {
     "file": "apps/web/public/modules/hydrate-staff.js",

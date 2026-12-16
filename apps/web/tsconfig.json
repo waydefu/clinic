@@ -11,6 +11,6 @@
     "types": [],
     "skipLibCheck": true
   },
-  "include": ["public/*.js", "public/modules/*.js", "src/*.js"],
-  "exclude": ["public/calendar-pilot-entry.js"]
+  "include": ["public/**/*.js", "src/**/*.js"],
+  "exclude": ["public/vendor", "public/calendar-pilot-entry.js"]
 }
