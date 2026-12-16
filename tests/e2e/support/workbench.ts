@@ -112,12 +112,15 @@ export async function createBooking(
     name = '測試患者甲',
     phone = '0912345678',
     birth = { month: '05', day: '20' },
-    nationality = 'domestic'
+    nationality = 'domestic',
+    lastSlot = false
   }: {
     name?: string;
     phone?: string;
     birth?: { month: string; day: string };
     nationality?: 'domestic' | 'foreign';
+    /** 改選可約範圍最後一天的最後一個時段（F-W12-39）。 */
+    lastSlot?: boolean;
   } = {}
 ): Promise<void> {
   await page.goto('/staff#appointments-section');
@@ -140,7 +143,8 @@ export async function createBooking(
   // 療程自 2026-07-27 起是可複選（W5），而且**至少要一項**。先前是 `<select>`，
   // 永遠有一個預設值，所以這個 helper 從來不必碰它。
   await page.locator('#booking-items [data-booking-item]').first().check();
-  await page.locator('#slots [data-select-slot]').first().click();
+  if (lastSlot) await chooseLastCalendarSlot(page.locator('#slots'));
+  else await chooseCalendarSlot(page.locator('#slots'));
   const submit = page.locator('#booking-form button[type="submit"]');
   // Selecting a slot starts the app's own smooth scroll. If it is still in
   // flight, WebKit keeps moving the page after our instant scroll, so the
@@ -301,6 +305,51 @@ export async function finishVisit(
   await markVisitCompleted(page, card);
 }
 
+/**
+ * 在選時段月曆（`#slots` 或改期表單）裡選一個時段，回傳選到的 slotId。
+ *
+ * 月曆先選日期、再選當天時段：不指定 slotId 時選第一個有時段的日子的第一個
+ * 時段（與舊清單的「第一個可選時段」同一個意思）；指定時逐日、逐月找到它。
+ */
+export async function chooseCalendarSlot(
+  scope: Locator,
+  slotId?: string
+): Promise<string> {
+  const openDays = scope.locator('[data-slot-day]:not(.is-empty)');
+  const next = scope.locator('[data-sc-step="1"]');
+  const chip = slotId
+    ? scope.locator(`[data-select-slot="${slotId}"]`)
+    : scope.locator('[data-select-slot]').first();
+  await expect(scope.locator('[data-slot-day]').first()).toBeVisible();
+  for (;;) {
+    for (let index = 0; index < (await openDays.count()); index += 1) {
+      await openDays.nth(index).click();
+      if ((await chip.count()) > 0) {
+        const id = (await chip.getAttribute('data-select-slot')) as string;
+        await chip.click();
+        return id;
+      }
+    }
+    if ((await next.getAttribute('aria-disabled')) === 'true')
+      throw new Error(`月曆裡找不到時段 ${slotId ?? ''}`);
+    await next.click();
+  }
+}
+
+/** 選月曆裡最後一個月最後一個有時段的日子的最後一個時段，回傳 slotId。 */
+export async function chooseLastCalendarSlot(scope: Locator): Promise<string> {
+  const month = scope.locator('[data-sc-month]');
+  await expect(month).toBeVisible();
+  await month.selectOption({
+    index: (await month.locator('option').count()) - 1
+  });
+  await scope.locator('[data-slot-day]:not(.is-empty)').last().click();
+  const chip = scope.locator('[data-select-slot]').last();
+  const id = (await chip.getAttribute('data-select-slot')) as string;
+  await chip.click();
+  return id;
+}
+
 /** 打開工作臺某一筆預約的改期表單。 */
 export async function openStaffRescheduleForm(page: Page): Promise<void> {
   await login(page);
@@ -313,9 +362,10 @@ export async function openStaffRescheduleForm(page: Page): Promise<void> {
   const card = page.locator(`[data-appointment-card="${appointmentId}"]`);
   await card.locator('summary').click();
   await card.locator('[data-appointment-action="reschedule"]').click();
-  await expect(
-    page.locator(`[data-reschedule-form="${appointmentId}"]`)
-  ).toBeVisible();
+  const form = page.locator(`[data-reschedule-form="${appointmentId}"]`);
+  await expect(form).toBeVisible();
+  // 月曆在打開表單時才載入。
+  await expect(form.locator('[data-slot-day]').first()).toBeVisible();
 }
 
 /**

@@ -20,7 +20,6 @@ import {
   formatDateTime,
   formatFullDate,
   formatTime,
-  groupSlotsByDate,
   roleLabel
 } from './ui-format.js';
 import {
@@ -491,46 +490,14 @@ function notesEditable(appointment) {
   );
 }
 
-export function renderSlots(state, kind, selectedSlotId) {
-  const slots = state.slots.filter(
+/** 可預約的時段（尚未被約走、還沒開始、指定的掛號別）；月曆與改期共用。 */
+export function bookableSlots(state, kind) {
+  return state.slots.filter(
     (slot) =>
       slot.reservationId === undefined &&
       slot.kind === kind &&
       isUpcomingSlot(slot)
   );
-  if (slots.length === 0)
-    return emptyState('目前沒有可預約時段', '請先由主管發布新的營業時間草稿。');
-
-  return groupSlotsByDate(slots.slice(0, 60))
-    .map((group) => {
-      const buttons = group.slots
-        .map((slot) => {
-          const selected = slot.id === selectedSlotId;
-          return `<button class="slot-chip${selected ? ' is-selected' : ''}" type="button" data-select-slot="${escapeHtml(slot.id)}" aria-pressed="${selected}">${escapeHtml(formatTime(slot.startsAt))}${selected ? `<span class="slot-chip-mark" aria-hidden="true">${icon('check')}</span>` : ''}</button>`;
-        })
-        .join('');
-      return `<section class="slot-day"><h4 class="slot-day-label">${escapeHtml(group.label)}<span class="slot-day-count">${group.slots.length} 個${escapeHtml(BOOKING_KIND_LABELS[kind])}時段</span></h4><div class="slot-chip-row">${buttons}</div></section>`;
-    })
-    .join('');
-}
-
-function rescheduleOptions(state, appointment) {
-  const options = state.slots
-    .filter(
-      (slot) =>
-        slot.reservationId === undefined &&
-        slot.kind === appointment.bookingKind &&
-        isUpcomingSlot(slot)
-    )
-    .slice(0, 24)
-    .map(
-      (slot) =>
-        `<option value="${escapeHtml(slot.id)}">${escapeHtml(formatFullDate(slot.startsAt))} ${escapeHtml(formatTime(slot.startsAt))}</option>`
-    )
-    .join('');
-  return options === ''
-    ? '<option value="">沒有可改期的時段</option>'
-    : options;
 }
 
 // 把每筆預約整理成「佇列項目」，把回診決定的影響一次算好：
@@ -819,7 +786,7 @@ export function renderAppointments(
       // 改期表單只在還能改期的狀態出現，與 actionEnabled 的閘門一致；
       // 否則按「確認改期」只會被 domain 拒絕，看起來像沒反應。
       const rescheduleForm = actionEnabled('reschedule', appointment)
-        ? `<div data-client-form class="reschedule-form" data-reschedule-form="${escapeHtml(appointment.id)}" hidden><label>改期至<select name="slotId">${rescheduleOptions(state, appointment)}</select></label><button class="button button-primary" type="submit">確認改期</button></div>`
+        ? `<div data-client-form class="reschedule-form" data-reschedule-form="${escapeHtml(appointment.id)}" hidden><div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><button class="button button-primary" type="submit">確認改期</button></div>`
         : '';
       // 備註是營運註記（當天到、國外客…），與臨床決定無關，因此放在處置
       // 選單外面直接可按；已取消／未到的預約不再開放修改。

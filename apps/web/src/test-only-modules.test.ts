@@ -27,7 +27,7 @@ import {
   renderAudit,
   renderFollowUps,
   renderNextUp,
-  renderSlots,
+  bookableSlots,
   summaryCounts
 } from '../public/modules/admin-view.js';
 import { renderIntakeSheet } from '../public/modules/intake-sheet.js';
@@ -1598,9 +1598,9 @@ describe('C-02 員工時段不自行擋 2 小時', () => {
     state.slots = [
       { id: 'slot_soon', kind: 'initial', startsAt, endsAt: startsAt }
     ];
-    expect(renderSlots(state, 'initial', undefined)).toContain(
-      'data-select-slot="slot_soon"'
-    );
+    expect(bookableSlots(state, 'initial').map((slot) => slot.id)).toEqual([
+      'slot_soon'
+    ]);
   });
 });
 

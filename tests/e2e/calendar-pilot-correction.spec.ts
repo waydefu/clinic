@@ -5,7 +5,10 @@ import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 import { totpHelp } from '../../apps/web/src/totp-help.js';
-import { suppressDailyNotice } from './support/workbench.js';
+import {
+  chooseCalendarSlot,
+  suppressDailyNotice
+} from './support/workbench.js';
 
 test('TOTP help is keyboard accessible', async ({ page }) => {
   await page.setContent(totpHelp);
@@ -584,7 +587,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     await page.locator('#booking-birth-day').fill('09');
     await page.locator('#booking-nationality').selectOption('domestic');
     await page.locator('#booking-items [data-booking-item]').first().check();
-    await page.locator('#slots [data-select-slot]').first().click();
+    await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();
     await expect
       .poll(() => ordinaryBooking)

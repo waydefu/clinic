@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+
+import {
+  addDays,
+  groupByDay,
+  model,
+  monthCells,
+  moveFocus,
+  opening,
+  shiftMonth,
+  weekdayIndex
+} from '../public/modules/slot-calendar.js';
+
+const slot = (id: string, startsAt: string) => ({
+  id,
+  startsAt,
+  kind: 'initial'
+});
+const slots = [
+  slot('a', '2026-12-20T02:30:00Z'),
+  slot('b', '2026-12-20T01:00:00Z'),
+  // 2026-12-20 17:00Z is already 12-21 01:00 in Taipei.
+  slot('c', '2026-12-20T17:00:00Z'),
+  slot('d', '2027-01-05T02:00:00Z')
+];
+
+describe('slot calendar model', () => {
+  it('groups slots by Taipei day, earliest first', () => {
+    const days = groupByDay(slots);
+    expect([...days.keys()]).toEqual([
+      '2026-12-20',
+      '2026-12-21',
+      '2027-01-05'
+    ]);
+    expect(days.get('2026-12-20')!.map((item) => item.id)).toEqual(['b', 'a']);
+  });
+
+  it('spans months across a year boundary and opens on the first slot month', () => {
+    const m = model(slots)!;
+    expect([m.first, m.last]).toEqual(['2026-12', '2027-01']);
+    expect(opening(m, undefined, slots).ym).toBe('2026-12');
+    expect(opening(m, 'd', slots)).toEqual({
+      ym: '2027-01',
+      focusDate: '2027-01-05',
+      selectedDay: '2027-01-05'
+    });
+    expect(model([])).toBeUndefined();
+  });
+
+  it('shifts months over the year boundary in both directions', () => {
+    expect(shiftMonth('2026-12', 1)).toBe('2027-01');
+    expect(shiftMonth('2027-01', -1)).toBe('2026-12');
+    expect(shiftMonth('2026-01', -1)).toBe('2025-12');
+  });
+
+  it('lays a month out Monday first with blanks before day one', () => {
+    // 2026-12-01 is a Tuesday.
+    const cells = monthCells('2026-12');
+    expect(weekdayIndex('2026-12-01')).toBe(1);
+    expect(cells.slice(0, 2)).toEqual([null, '2026-12-01']);
+    expect(cells).toHaveLength(1 + 31);
+    expect(cells.at(-1)).toBe('2026-12-31');
+    expect(monthCells('2028-02').filter(Boolean)).toHaveLength(29);
+  });
+
+  it('a day without slots is not in the selectable set, the last day is', () => {
+    const m = model([...slots, slot('z', '2027-01-31T02:00:00Z')])!;
+    expect(m.days.has('2026-12-22')).toBe(false);
+    expect(m.days.has('2027-01-31')).toBe(true);
+    expect(m.last).toBe('2027-01');
+  });
+});
+
+describe('slot calendar keyboard', () => {
+  const bounds = { first: '2026-12', last: '2027-01' };
+
+  it('arrow keys move by a day or a week and cross month ends', () => {
+    expect(moveFocus('2026-12-20', 'ArrowRight', bounds)).toBe('2026-12-21');
+    expect(moveFocus('2026-12-20', 'ArrowLeft', bounds)).toBe('2026-12-19');
+    expect(moveFocus('2026-12-31', 'ArrowRight', bounds)).toBe('2027-01-01');
+    expect(moveFocus('2026-12-28', 'ArrowDown', bounds)).toBe('2027-01-04');
+    expect(moveFocus('2026-12-20', 'ArrowUp', bounds)).toBe('2026-12-13');
+  });
+
+  it('PageUp and PageDown change month and clamp the day', () => {
+    expect(moveFocus('2026-12-31', 'PageDown', bounds)).toBe('2027-01-31');
+    expect(moveFocus('2027-01-31', 'PageUp', bounds)).toBe('2026-12-31');
+    expect(
+      moveFocus('2027-01-31', 'PageUp', { first: '2026-01', last: '2027-02' })
+    ).toBe('2026-12-31');
+    expect(
+      moveFocus('2027-02-28', 'PageDown', { first: '2027-01', last: '2027-03' })
+    ).toBe('2027-03-28');
+  });
+
+  it('stays put outside the bookable months and for other keys', () => {
+    expect(moveFocus('2026-12-01', 'ArrowLeft', bounds)).toBe('2026-12-01');
+    expect(moveFocus('2027-01-31', 'ArrowRight', bounds)).toBe('2027-01-31');
+    expect(moveFocus('2026-12-10', 'PageUp', bounds)).toBe('2026-12-10');
+    expect(moveFocus('2026-12-10', 'Enter', bounds)).toBe('2026-12-10');
+    expect(addDays('2026-12-31', 1)).toBe('2027-01-01');
+  });
+});
