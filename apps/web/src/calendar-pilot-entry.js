@@ -1,5 +1,6 @@
 import { assertRenderable } from '../public/modules/trusted-html.js';
 import { clearCoverForFocus } from '../public/modules/scroll-motion.js';
+import { showSessionEnded } from '../public/modules/session-ended.js';
 import { activateFormPlaceholders } from '../public/modules/form-placeholders.js';
 import { getApps, initializeApp } from 'firebase/app';
 import {
@@ -35,7 +36,8 @@ import {
   createReauthReuse,
   isRecoverableLoadError,
   normalizeTotpCode,
-  obtainFreshIdToken
+  obtainFreshIdToken,
+  WRONG_ACCOUNT_MESSAGE
 } from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
 import {
@@ -390,6 +392,18 @@ window.addEventListener('beauessence:reauth-discard', () =>
   reauthReuse.clear()
 );
 
+// 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒完成
+// 時重新載入，開機流程會顯示「登出未完成」與重試。
+function endSessionAfterWrongAccount() {
+  showSessionEnded(WRONG_ACCOUNT_MESSAGE);
+  teardownCalendarPilotSessions({
+    deleteServerSession: () =>
+      request('/calendar-session', { method: 'DELETE' }),
+    signOut: () => signOutCalendarPilotFirebase(),
+    storage: sessionStorage
+  }).catch(() => location.reload());
+}
+
 async function freshIdToken() {
   const user = auth?.currentUser;
   if (!user) throw new Error('請先登入');
@@ -398,6 +412,7 @@ async function freshIdToken() {
     actorId: calendarPilotVerifiedActor()?.actorId,
     user,
     reuse: reauthReuse,
+    onWrongAccount: endSessionAfterWrongAccount,
     popup: async () => {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
