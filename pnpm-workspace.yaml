@@ -55,8 +55,9 @@ overrides:
   '@modelcontextprotocol/sdk': '1.32.0'
   # GHSA-587h-7wmj-h5pm: Windows launch-editor existence-check bypass.
   # vitest > vite and @vitest/mocker > vite; dev-only, same-major patch.
+  # 2026-12-17: GHSA-p4f5-76q4-ffq7 is first patched in 7.3.8.
   # Remove when both parents normally resolve the fix; preserve the 7.x line.
-  vite@^7: '7.3.7'
+  vite@^7: '7.3.8'
   # <2.0.5 Windows encoded-backslash path traversal; firebase-tools > @modelcontextprotocol/sdk.
   # 2026-12-17 audit: first shared patched floor, same major.
   '@hono/node-server': '2.1.6'
