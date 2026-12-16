@@ -269,6 +269,22 @@ export class FirestoreCalendarSyncRepository
     return { matches, ...(readVersion === undefined ? {} : { readVersion }) };
   }
 
+  public async hasPendingClinicProjection(
+    appointmentId: string
+  ): Promise<boolean> {
+    // Two equality filters need no composite index. Bounded: one appointment
+    // has a handful of jobs; any in-flight one is enough.
+    const jobs = await this.db
+      .collection('outbox_jobs')
+      .where('appointmentId', '==', appointmentId)
+      .where('status', 'in', ['pending', 'in_progress'])
+      .limit(20)
+      .get();
+    return jobs.docs.some(
+      (job) => job.data()['type'] === 'calendar_projection_requested'
+    );
+  }
+
   public async loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<AuthoritativeAppointmentProjection | undefined> {

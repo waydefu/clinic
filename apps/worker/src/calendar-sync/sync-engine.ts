@@ -1,6 +1,12 @@
 import { createHmac } from 'node:crypto';
 
 import {
+  CALENDAR_LINK_PROPERTY,
+  CALENDAR_PROJECTION_SOURCE,
+  CALENDAR_PROJECTION_VERSION_PROPERTY,
+  CALENDAR_SOURCE_PROPERTY,
+  CALENDAR_STATUS_PROPERTY,
+  clinicProjectionVersion,
   extractCalendarContact,
   extractCalendarEventRange,
   isSelfProjectedCalendarEcho,
@@ -8,6 +14,7 @@ import {
   isUtcIsoTimestamp,
   parseCalendarEntry,
   planCalendarInboundDetection,
+  privateCalendarProperty,
   resolveCalendarEventIdentity,
   type CalendarEntryValidationCode,
   type CalendarContactSuggestion,
@@ -210,6 +217,12 @@ export interface CalendarSyncRepository {
   loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<AuthoritativeAppointmentProjection | undefined>;
+  /**
+   * Whether a Calendar projection job for the appointment is still waiting to
+   * be delivered (`pending` or `in_progress`). Dead-lettered and completed
+   * jobs do not count.
+   */
+  hasPendingClinicProjection(appointmentId: string): Promise<boolean>;
   commitSync(commit: CalendarSyncCommit): Promise<void>;
   clearSyncToken(
     sourceId: string,
@@ -261,6 +274,33 @@ function looksLikePilotTitle(summary: unknown): boolean {
   return (
     typeof summary === 'string' &&
     (summary.startsWith('[預約]') || summary.startsWith('[忙碌]'))
+  );
+}
+
+/**
+ * The event still carries the time our worker last wrote: its projection
+ * version embeds appointment, status and start, so a Google-side move no
+ * longer matches the (unchanged) private markers.
+ */
+function isUntouchedProjection(
+  event: ExternalCalendarEvent,
+  appointmentId: string,
+  range: { readonly startsAt: string } | undefined
+): boolean {
+  const status = privateCalendarProperty(event, CALENDAR_STATUS_PROPERTY);
+  return (
+    event.status !== 'cancelled' &&
+    range !== undefined &&
+    status !== undefined &&
+    privateCalendarProperty(event, CALENDAR_SOURCE_PROPERTY) ===
+      CALENDAR_PROJECTION_SOURCE &&
+    privateCalendarProperty(event, CALENDAR_LINK_PROPERTY) === appointmentId &&
+    privateCalendarProperty(event, CALENDAR_PROJECTION_VERSION_PROPERTY) ===
+      clinicProjectionVersion({
+        appointmentId,
+        appointmentStatus: status,
+        startsAt: range.startsAt
+      })
   );
 }
 
@@ -457,8 +497,26 @@ export class CalendarSyncEngine {
               }),
           ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })
         });
+        // F-W12-43: the clinic already moved or cancelled the booking and the
+        // outbox has not told Google yet, so an event that is still an
+        // untouched projection of an earlier state is our own stale write, not
+        // a Google edit. Read after the live appointment: the job is written in
+        // the same transaction as the change, so a job read here is never older
+        // than that read, and a change after both reads fails the
+        // appointmentGuard at commit. An event without our markers, or moved
+        // away from the time they record, still opens a candidate. If the
+        // job later dead-letters, the outbox alert reports it, not this review.
+        const stalePendingProjection =
+          detection.action === 'candidate' &&
+          detection.status === 'pending' &&
+          detection.changeType === 'reschedule' &&
+          isUntouchedProjection(event, detection.appointmentId, range) &&
+          (await this.repository.hasPendingClinicProjection(
+            detection.appointmentId
+          ));
         let kind = candidateKind(existing, event.status, parsed);
-        if (detection.action === 'skip_echo') kind = undefined;
+        if (detection.action === 'skip_echo' || stalePendingProjection)
+          kind = undefined;
         else if (
           detection.status === 'unmatched' &&
           !looksLikePilotTitle(event.summary) &&

@@ -400,6 +400,7 @@ describe('GoogleCalendarEventReader', () => {
       findMirror: () => Promise.resolve(undefined),
       matchesManagedProjection: () => Promise.resolve({ matches: false }),
       loadAuthoritativeAppointment: () => Promise.resolve(undefined),
+      hasPendingClinicProjection: () => Promise.resolve(false),
       commitSync,
       clearSyncToken: () => Promise.resolve()
     };
