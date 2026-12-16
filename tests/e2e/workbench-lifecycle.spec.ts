@@ -1026,9 +1026,27 @@ test.describe('工作臺預約生命週期', () => {
         onSelect: () => {}
       });
       calendar.update({ slots: [day('2030-01-11')] });
+      Object.assign(window, { probe: { calendar, day } });
     });
     const tabbable = page.locator('#sc-probe [data-slot-day][tabindex="0"]');
     await expect(tabbable).toHaveAttribute('data-slot-day', '2030-01-11');
+    await expect(tabbable).toBeVisible();
+
+    // 整個月約滿之後又有時段釋出，也要回得來。
+    await page.evaluate(() => {
+      const { calendar, day } = (
+        window as unknown as {
+          probe: {
+            calendar: { update: (next: object) => void };
+            day: (date: string) => object;
+          };
+        }
+      ).probe;
+      const around = [day('2029-12-05'), day('2030-02-05')];
+      calendar.update({ slots: around });
+      calendar.update({ slots: [...around, day('2030-01-20')] });
+    });
+    await expect(tabbable).toHaveAttribute('data-slot-day', '2030-01-20');
     await expect(tabbable).toBeVisible();
   });
 

@@ -226,6 +226,7 @@ export function mountSlotCalendar(
   container.replaceChildren(body, picked);
   if (optional) container.append(clear);
 
+  const focusedDay = () => body.querySelector('[data-slot-day][tabindex="0"]');
   const choose = (slotId) => {
     current = { ...current, selectedSlotId: slotId };
     render();
@@ -323,7 +324,6 @@ export function mountSlotCalendar(
       const chosenChanged =
         next.selectedSlotId !== undefined &&
         next.selectedSlotId !== current.selectedSlotId;
-      const focusWasOpen = m?.days.has(view.focusDate) === true;
       current = { ...current, ...next };
       m = model(current.slots);
       if (m === undefined) {
@@ -334,11 +334,12 @@ export function mountSlotCalendar(
       const fresh = opening(m, current.selectedSlotId, current.slots);
       const keepMonth =
         view.ym !== undefined && view.ym >= m.first && view.ym <= m.last;
-      // 焦點那一天剛被約滿：清單樣式會把它收起來，鍵盤就進不了日期。
+      // 焦點那一天沒有時段：清單樣式會把它收起來，鍵盤就進不了日期。使用者正停在
+      // 那一天時（七欄樣式可以走到空日子）不搬動他的焦點。
       const focusDate =
-        focusWasOpen && !m.days.has(view.focusDate)
-          ? firstDayIn(m, view.ym)
-          : view.focusDate;
+        m.days.has(view.focusDate) || document.activeElement === focusedDay()
+          ? view.focusDate
+          : firstDayIn(m, view.ym);
       view = {
         ym: keepMonth && !chosenChanged ? view.ym : fresh.ym,
         focusDate: keepMonth && !chosenChanged ? focusDate : fresh.focusDate,
