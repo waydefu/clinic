@@ -671,7 +671,7 @@ test.describe('患者線上預約', () => {
         ...root.querySelectorAll<HTMLElement>('#booking-result strong span')
       ].filter(
         (span) =>
-          span.children.length === 0 && !span.textContent!.includes('台北時間')
+          span.children.length === 0 && !span.textContent.includes('台北時間')
       );
       return {
         pieces: when.map((span) => span.textContent),
