@@ -82,7 +82,7 @@ export const PolicyVersionSchema = z.string().regex(/^privacy-v[1-9][0-9]*$/);
  * and is not a client-supplied acceptance payload.
  */
 export const INTERNAL_TEST_PRIVACY_POLICY_VERSION =
-  PolicyVersionSchema.parse('privacy-v1');
+  PolicyVersionSchema.parse('privacy-v2');
 
 /**
  * Maps each privacy notice version id to the text people saw. `sha256` is the
@@ -96,6 +96,11 @@ export const PRIVACY_NOTICE_VERSIONS = {
   'privacy-v1': {
     displayVersion: '2026-07-28-draft',
     sha256: '9f6135d8ff28017789adf77f0a91b49ee41215da49652be5146c87dfc93b82c3'
+  },
+  // 拿掉勾選框之後，第六節不再提「另須勾選」（OWNER-ANSWERS-2026-12-17）。
+  'privacy-v2': {
+    displayVersion: '2026-12-17-draft',
+    sha256: 'b83bfda337aa4310efbab50788c5d47d86e8583e414e4f4efbe582db8ad7b9ee'
   }
 } as const;
 

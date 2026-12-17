@@ -415,10 +415,9 @@ function showLogin(statusMessage) {
 const LOGIN_MARK =
   '<img class="login-mark" alt="一森渼 Beau Essence" width="760" height="1480" />';
 function showLoginMark() {
-  import('../public/modules/signin-motion.js').then(
-    (motion) => motion.showLockup(root.querySelector('img.login-mark')),
-    () => {}
-  );
+  import('../public/modules/signin-motion.js')
+    .then((motion) => motion.showLockup(root.querySelector('img.login-mark')))
+    .catch(() => {});
 }
 
 function bootStatusView(message) {

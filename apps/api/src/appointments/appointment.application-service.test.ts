@@ -26,6 +26,7 @@ import {
 import {
   ArrivalCorrectionReasonSchema,
   CURRENT_PRIVACY_NOTICE_VERSION,
+  INTERNAL_TEST_PRIVACY_POLICY_VERSION,
   NoShowCorrectionReasonSchema
 } from '@beauessence/contracts';
 import { describe, expect, it, vi } from 'vitest';
@@ -473,7 +474,7 @@ describe('AppointmentApplicationService', () => {
           correlationId: 'corr_server_001',
           source: 'api',
           reasonCode: null,
-          policyVersion: 'privacy-v1'
+          policyVersion: INTERNAL_TEST_PRIVACY_POLICY_VERSION
         },
         requestedAt: '2026-07-23T14:30:00.000Z',
         idempotency: createAppointmentIdempotency({
@@ -509,7 +510,7 @@ describe('AppointmentApplicationService', () => {
         correlationId: 'corr_server_001',
         source: 'api',
         reasonCode: null,
-        policyVersion: 'privacy-v1'
+        policyVersion: INTERNAL_TEST_PRIVACY_POLICY_VERSION
       });
     }
   );
