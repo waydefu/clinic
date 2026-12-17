@@ -725,13 +725,6 @@ html:has(#schedule-dock:not([hidden])) {
   display: block;
 }
 
-.st-item > .button-tertiary,
-.st-item .st-acts .button-tertiary {
-  background: transparent;
-  border-color: transparent;
-  box-shadow: none;
-}
-
 #release-form {
   align-items: flex-start;
 }
