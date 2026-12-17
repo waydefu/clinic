@@ -25,7 +25,11 @@ const COLLECTIONS = [
   'calendar_pilot_patient_guards',
   'calendar_pilot_idempotency',
   'calendar_pilot_audit_events',
-  'calendar_pilot_outbox'
+  'calendar_pilot_outbox',
+  // Adopting a busy event publishes closures into the clinic schedule.
+  'schedules',
+  'audit_events',
+  'idempotency_keys'
 ] as const;
 
 let app: App;
@@ -52,6 +56,19 @@ async function seedInvalidCandidate(overrides: Record<string, unknown> = {}) {
   await db.collection('calendar_pilot_patients').doc('A17').set({
     enabled: true
   });
+  await db
+    .collection('schedules')
+    .doc('current')
+    .set({
+      schemaVersion: 1,
+      publishedVersion: 1,
+      publishedAt: NOW,
+      schedule: {
+        timeZone: 'Asia/Taipei',
+        weeklyAvailability: [],
+        dateExceptions: []
+      }
+    });
   await db
     .collection('calendar_pilot_mirrors')
     .doc(MIRROR_ID)

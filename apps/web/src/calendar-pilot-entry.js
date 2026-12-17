@@ -818,10 +818,13 @@ function candidateDecisions(candidate) {
     update_block: ['採用 Google 的忙碌時間', '保留原忙碌時間'],
     release_block: ['解除忙碌時段', '保留忙碌時段']
   }[candidate.kind] ?? ['核准', '拒絕'];
-  return [
-    decision('accept', acceptLabel, `已${acceptLabel}，可用時段已重新檢查。`),
-    reject(rejectLabel)
-  ];
+  const done =
+    candidate.kind === 'release_block'
+      ? '已解除，這段時間又可以預約了。'
+      : candidate.kind === 'create_block' || candidate.kind === 'update_block'
+        ? '已採用，客人不能再預約這段時間。'
+        : `已${acceptLabel}，可用時段已重新檢查。`;
+  return [decision('accept', acceptLabel, done), reject(rejectLabel)];
 }
 
 function candidateItem(candidate, correctionContext) {
@@ -1215,7 +1218,12 @@ function openCorrectionDrawer(candidate, context, opener) {
       return;
     }
     dialog.close();
-    await candidateDecided(candidate, '格式已修正，稍後會同步到 Google 日曆。');
+    await candidateDecided(
+      candidate,
+      kind.value === 'busy'
+        ? '格式已修正，客人不能再預約這段時間，稍後會同步到 Google 日曆。'
+        : '格式已修正，稍後會同步到 Google 日曆。'
+    );
   });
   dialog.addEventListener('close', () => opener?.focus(), { once: true });
   dialog.showModal();

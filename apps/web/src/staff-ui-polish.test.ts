@@ -57,11 +57,13 @@ describe('W12 plain-language copy', () => {
           date: '2030-01-09',
           startLocalTime: '09:00',
           endLocalTime: '10:30',
-          reason: 'leave'
+          reason: 'leave',
+          calendarBlockId: 'blk_1'
         }
       ]
     };
     const draft = renderSchedule(schedule, true);
+    expect(draft.match(/Google 日曆/g)).toHaveLength(1);
     expect(draft).toContain('2030-01-02');
     expect(draft).toContain('>週三</span>');
     expect(draft).toContain('14:00–15:00');

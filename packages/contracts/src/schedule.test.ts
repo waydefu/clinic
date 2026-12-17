@@ -396,6 +396,11 @@ describe('ScheduleSchema closures', () => {
     expect(parse([{ ...closure, reason: 'vacation' }])).toBe(false);
   });
 
+  it('accepts an optional calendarBlockId and rejects an empty one', () => {
+    expect(parse([{ ...closure, calendarBlockId: 'blk_1' }])).toBe(true);
+    expect(parse([{ ...closure, calendarBlockId: '' }])).toBe(false);
+  });
+
   it('rejects more than the maximum number of closures', () => {
     expect(parse(Array(MAX_SCHEDULE_CLOSURES).fill(closure))).toBe(true);
     expect(parse(Array(MAX_SCHEDULE_CLOSURES + 1).fill(closure))).toBe(false);

@@ -156,7 +156,10 @@ function assertClosures(schedule) {
             !TIME_PATTERN.test(closure.startLocalTime) ||
             !TIME_PATTERN.test(closure.endLocalTime) ||
             closure.startLocalTime >= closure.endLocalTime ||
-            !reasons.includes(closure.reason)) {
+            !reasons.includes(closure.reason) ||
+            (closure.calendarBlockId !== undefined &&
+                (typeof closure.calendarBlockId !== 'string' ||
+                    closure.calendarBlockId === ''))) {
             throw new DomainError('INVALID_VALUE', 'A closure needs a real date, a start before its end and a known reason.');
         }
     }

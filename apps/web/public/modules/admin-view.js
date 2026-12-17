@@ -903,7 +903,7 @@ export function renderSchedule(schedule, editable) {
   const closures = (schedule.closures ?? [])
     .map(
       (entry, index) =>
-        `<tr role="row" data-closure-row="${index}"><td role="cell" data-label="日期">${scheduleDate(entry.date)}</td><td role="cell" data-label="內容"><span><span class="code nowrap">${escapeHtml(entry.startLocalTime)}–${escapeHtml(entry.endLocalTime)}</span> <span class="nowrap">${escapeHtml(CLOSURE_REASON_LABELS[entry.reason] ?? '其他')}</span></span></td>${editable ? `<td role="cell" data-label="操作"><button class="text-button danger-text" type="button" data-remove-closure="${index}">刪除</button></td>` : ''}</tr>`
+        `<tr role="row" data-closure-row="${index}"><td role="cell" data-label="日期">${scheduleDate(entry.date)}</td><td role="cell" data-label="內容"><span><span class="code nowrap">${escapeHtml(entry.startLocalTime)}–${escapeHtml(entry.endLocalTime)}</span> <span class="nowrap">${escapeHtml(CLOSURE_REASON_LABELS[entry.reason] ?? '其他')}</span>${entry.calendarBlockId === undefined ? '' : ' <span class="nowrap">Google 日曆</span>'}</span></td>${editable ? `<td role="cell" data-label="操作"><button class="text-button danger-text" type="button" data-remove-closure="${index}">刪除</button></td>` : ''}</tr>`
     )
     .join('');
   const blocked = schedule.blockedTimes ?? { initial: [], follow_up: [] };

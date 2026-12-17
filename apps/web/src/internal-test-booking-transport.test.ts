@@ -2000,6 +2000,38 @@ describe('online schedule draft against the published schedule', () => {
     expect(clean.schedule.closures).toEqual(withClosure.closures);
   });
 
+  it('carries a calendar closure through editing and publishing unchanged', async () => {
+    const calendar = {
+      date: '2030-01-02',
+      startLocalTime: '14:00',
+      endLocalTime: '15:00',
+      reason: 'meeting',
+      calendarBlockId: 'blk_1'
+    };
+    const withCalendar = {
+      ...initialState().schedule,
+      closures: [calendar]
+    };
+    let published: Record<string, unknown> = version(3, withCalendar);
+    const { transport, publishBodies } = onlineStaff(() => published);
+    const loaded: any = await transport('/state');
+    expect(loaded.scheduleDraft.closures).toEqual([calendar]);
+
+    const manual = { ...calendar, date: '2030-01-03', reason: 'other' };
+    delete (manual as Record<string, unknown>)['calendarBlockId'];
+    const edited = { ...withCalendar, closures: [calendar, manual] };
+    await transport('/schedule/draft', post(edited));
+    const dirty: any = await transport('/state');
+    expect(dirty.scheduleDraft.closures).toEqual([calendar, manual]);
+
+    published = version(4, edited);
+    await transport(
+      '/schedule/publish',
+      post({ expectedVersion: 3, schedule: dirty.scheduleDraft })
+    );
+    expect(publishBodies[0].schedule.closures).toEqual([calendar, manual]);
+  });
+
   // SF-1：發布還在路上時主管又存了一版草稿（D2）。發布成功後不可把 D2 當成
   // 「已發布」清掉；D2 要保留並標為有未發布變更。
   it('keeps a draft saved while the publish was still in flight', async () => {

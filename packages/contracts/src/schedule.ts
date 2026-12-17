@@ -82,7 +82,9 @@ export const ScheduleClosureSchema = z
     date: LocalDateSchema,
     startLocalTime: LocalTimeSchema,
     endLocalTime: LocalTimeSchema,
-    reason: CalendarBusyReasonSchema
+    reason: CalendarBusyReasonSchema,
+    /** Set when staff adopted a Google busy event; staff-only like the rest. */
+    calendarBlockId: z.string().min(1).max(128).optional()
   })
   .strict()
   .refine((entry) => entry.startLocalTime < entry.endLocalTime, {
