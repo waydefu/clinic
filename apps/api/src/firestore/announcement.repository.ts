@@ -62,6 +62,12 @@ export class FirestoreAnnouncementRepository implements AnnouncementRepositoryPo
           command.idempotency
         );
         if (current !== undefined) return current;
+        // Saved before, unreadable since: its audit event already exists, so
+        // this key cannot write again. Reload and save with a new one.
+        throw new DomainError(
+          'SCHEDULE_VERSION_CONFLICT',
+          'The saved announcement cannot be read; reload before saving.'
+        );
       }
 
       // A record that cannot be read counts as revision 0, so a manager can

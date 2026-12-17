@@ -122,7 +122,10 @@ test.describe('clinic announcement on the booking page', () => {
   for (const [name, reply] of [
     ['a 500', { status: 500, json: { error: { code: 'INTERNAL_ERROR' } } }],
     ['a refused connection', 'abort'],
-    ['a body that is not JSON', { status: 200, json: 'not an announcement' }]
+    [
+      'an answer of the wrong shape',
+      { status: 200, json: 'not an announcement' }
+    ]
   ] as Array<[string, Reply]>) {
     test(`${name} shows nothing and does not block booking`, async ({
       page

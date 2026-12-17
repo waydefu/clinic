@@ -208,4 +208,16 @@ describe('FirestoreAnnouncementRepository', () => {
     expect(await save()).toMatchObject({ revision: 1 });
     expect(await repository.read()).toMatchObject({ title: '休診通知' });
   });
+
+  it('asks for a reload when a replay finds the saved record unreadable', async () => {
+    await save();
+    db.docs.set(PATH, { garbage: true });
+    await expect(save()).rejects.toMatchObject({
+      code: 'SCHEDULE_VERSION_CONFLICT'
+    });
+    expect(db.in('audit_events')).toHaveLength(1);
+    expect(await save({ key: 'announcement_request_0002' })).toMatchObject({
+      revision: 1
+    });
+  });
 });
