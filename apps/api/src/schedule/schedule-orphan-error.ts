@@ -11,9 +11,14 @@ import { DomainReasonError } from '../platform/errors/api-error.js';
 const LISTED_LIMIT = 5;
 
 // Asia/Taipei has no daylight saving: UTC+8 all year.
-function taipeiMonthDayTime(isoUtc: string): string {
-  const shifted = new Date(Date.parse(isoUtc) + 8 * 3_600_000).toISOString();
-  return `${shifted.slice(5, 7)}/${shifted.slice(8, 10)} ${shifted.slice(11, 16)}`;
+const toTaipei = (isoUtc: string): string =>
+  new Date(Date.parse(isoUtc) + 8 * 3_600_000).toISOString();
+
+// Staff may book more than a year ahead: another year is spelled out.
+function taipeiMonthDayTime(isoUtc: string, thisYear: string): string {
+  const shifted = toTaipei(isoUtc);
+  const year = shifted.slice(0, 4);
+  return `${year === thisYear ? '' : `${year}/`}${shifted.slice(5, 7)}/${shifted.slice(8, 10)} ${shifted.slice(11, 16)}`;
 }
 
 /**
@@ -42,7 +47,10 @@ export function explainScheduleOrphans(
       appointment.startsAt === undefined ? [] : [appointment.startsAt]
     )
     .sort();
-  const listed = times.slice(0, LISTED_LIMIT).map(taipeiMonthDayTime);
+  const thisYear = toTaipei(request.requestedAt).slice(0, 4);
+  const listed = times
+    .slice(0, LISTED_LIMIT)
+    .map((startsAt) => taipeiMonthDayTime(startsAt, thisYear));
   const when =
     listed.length === 0
       ? ''

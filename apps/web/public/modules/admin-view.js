@@ -897,13 +897,13 @@ export function renderSchedule(schedule, editable) {
   const exceptions = schedule.dateExceptions
     .map(
       (entry) =>
-        `<tr role="row" data-exception-row="${escapeHtml(entry.date)}"><td role="cell" data-label="日期">${scheduleDate(entry.date)}</td><td role="cell" data-label="內容">${entry.kind === 'closed' ? '休診' : `加開 ${entry.intervals.map((item) => `${escapeHtml(item.startLocalTime)}–${escapeHtml(item.endLocalTime)}`).join('、')}`}</td>${editable ? `<td role="cell" data-label="操作"><button class="text-button danger-text" type="button" data-remove-exception="${escapeHtml(entry.date)}">刪除例外</button></td>` : ''}</tr>`
+        `<tr role="row" data-exception-row="${escapeHtml(entry.date)}"><td role="cell" data-label="日期">${scheduleDate(entry.date)}</td><td role="cell" data-label="內容">${entry.kind === 'closed' ? '休診' : `<span>加開 ${entry.intervals.map((item) => `<span class="code nowrap">${escapeHtml(item.startLocalTime)}–${escapeHtml(item.endLocalTime)}</span>`).join('、')}</span>`}</td>${editable ? `<td role="cell" data-label="操作"><button class="text-button danger-text" type="button" data-remove-exception="${escapeHtml(entry.date)}">刪除例外</button></td>` : ''}</tr>`
     )
     .join('');
   const closures = (schedule.closures ?? [])
     .map(
       (entry, index) =>
-        `<tr role="row" data-closure-row="${index}"><td role="cell" data-label="日期">${scheduleDate(entry.date)}</td><td role="cell" data-label="內容"><span><span class="nowrap">${escapeHtml(entry.startLocalTime)}–${escapeHtml(entry.endLocalTime)}</span> <span class="nowrap">${escapeHtml(CLOSURE_REASON_LABELS[entry.reason] ?? '其他')}</span></span></td>${editable ? `<td role="cell" data-label="操作"><button class="text-button danger-text" type="button" data-remove-closure="${index}">刪除</button></td>` : ''}</tr>`
+        `<tr role="row" data-closure-row="${index}"><td role="cell" data-label="日期">${scheduleDate(entry.date)}</td><td role="cell" data-label="內容"><span><span class="code nowrap">${escapeHtml(entry.startLocalTime)}–${escapeHtml(entry.endLocalTime)}</span> <span class="nowrap">${escapeHtml(CLOSURE_REASON_LABELS[entry.reason] ?? '其他')}</span></span></td>${editable ? `<td role="cell" data-label="操作"><button class="text-button danger-text" type="button" data-remove-closure="${index}">刪除</button></td>` : ''}</tr>`
     )
     .join('');
   const blocked = schedule.blockedTimes ?? { initial: [], follow_up: [] };

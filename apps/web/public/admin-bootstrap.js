@@ -2508,6 +2508,14 @@ elements['weekly-form'].addEventListener('submit', async (event) => {
   );
 });
 
+// 休診是整天，沒有開始與結束可填。
+const syncExceptionHours = () => {
+  elements['exception-hours'].hidden =
+    elements['exception-kind'].value !== 'extra_open';
+};
+elements['exception-kind'].addEventListener('change', syncExceptionHours);
+syncExceptionHours();
+
 elements['date-exception-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   await updateDraft(
@@ -2604,15 +2612,26 @@ elements['draft-schedule'].addEventListener('click', async (event) => {
     closure === null
       ? undefined
       : state.scheduleDraft.closures[Number(closure.dataset.removeClosure)];
-  // 確認句寫出要刪的是哪一天（P3），不是籠統的「此設定」。
-  const removalTarget =
+  // 確認句寫出要刪的是哪一天（P3），不是籠統的「此設定」；日期自己一行，不會斷在詞中間。
+  const [what, when] =
     closure !== null
-      ? `${formatFullDate(`${closed.date}T00:00:00+08:00`)} ${closed.startLocalTime}–${closed.endLocalTime} 的不開放時段`
+      ? [
+          '這段不開放時間',
+          `${formatFullDate(`${closed.date}T00:00:00+08:00`)} ${closed.startLocalTime}–${closed.endLocalTime}`
+        ]
       : weekly === null
-        ? `${formatFullDate(`${exception.dataset.removeException}T00:00:00+08:00`)}的日期例外`
-        : `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent} 的時段`;
+        ? [
+            '這天的日期例外',
+            formatFullDate(
+              `${exception.dataset.removeException}T00:00:00+08:00`
+            )
+          ]
+        : [
+            '這個每週時段',
+            `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent}`
+          ];
   if (
-    !(await confirmDialog(`確定刪除${removalTarget}？發布後才生效。`, {
+    !(await confirmDialog(`確定刪除${what}？\n${when}\n發布後才生效。`, {
       danger: true,
       confirmLabel: '刪除'
     }))

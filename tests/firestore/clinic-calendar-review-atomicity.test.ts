@@ -396,6 +396,23 @@ describe('clinic Calendar review commits the whole decision or nothing (AUD-03)'
     ).toMatchObject({ kind: 'initial', startsAt: TO_STARTS_AT });
   });
 
+  // BOOKING-HORIZON-2026-12-17: only customers stop at three months.
+  it('accepts a time months beyond the customer booking horizon', async () => {
+    const far = '2030-08-07T04:30:00.000Z';
+    await db.collection('calendar_pilot_candidates').doc(CANDIDATE_ID).update({
+      startsAt: far,
+      endsAt: '2030-08-07T05:00:00.000Z'
+    });
+
+    const accepted = await review(reviewService(db), 'accept', 'far_time_0001');
+
+    expect(accepted?.candidate.status).toBe('accepted');
+    expect((await snapshot()).appointment).toMatchObject({
+      slotId: 'slot_20300807_1230',
+      startsAt: far
+    });
+  });
+
   it('does not leave a moved appointment behind when a reject wins between the steps of an approval', async () => {
     const rival = reviewService(db);
     let rivalOutcome: unknown;
