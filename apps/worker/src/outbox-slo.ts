@@ -14,7 +14,10 @@ export type OutboxAlertCode =
   | 'calendar_attempt_fail_rate'
   | 'empty_batches_with_pending'
   | 'oldest_pending_age'
-  | 'dead_letter_present';
+  | 'dead_letter_present'
+  // From the latest nightly calendar check (calendar-invariants.ts).
+  | 'calendar_invariants_violation'
+  | 'calendar_invariants_incomplete';
 
 export interface OutboxAlert {
   readonly code: OutboxAlertCode;

@@ -1,3 +1,4 @@
+import type { InvariantEvent } from '@beauessence/domain/calendar-invariants.node';
 import {
   assertUtcTimestamp,
   isCalendarEventId,
@@ -166,6 +167,24 @@ export interface CalendarTakeoverPort {
     ifMatchEtag: string,
     options?: CalendarProjectionOptions
   ): Promise<TakeoverDeleteResult>;
+}
+
+/**
+ * The nightly invariant check's whole view of Google Calendar: reading only.
+ * Nothing that writes or deletes is reachable through it.
+ */
+export interface CalendarEventPage {
+  readonly events: readonly InvariantEvent[];
+  readonly nextPageToken?: string;
+}
+export interface CalendarReadPort {
+  /** The events carrying our source marker that start in the range. */
+  listOurEvents(input: {
+    readonly timeMin: string;
+    readonly timeMax: string;
+    readonly pageToken?: string;
+    readonly maxResults: number;
+  }): Promise<CalendarEventPage>;
 }
 
 /** The takeover port together with the calendar it is bound to. */

@@ -3,12 +3,20 @@ import { createPrivateKey, createSign } from 'node:crypto';
 import {
   assertClinicCalendarPayloadAllowlist,
   buildClinicCalendarEventBody,
-  buildClinicRescheduledEventBody
+  buildClinicRescheduledEventBody,
+  CALENDAR_LINK_PROPERTY,
+  CALENDAR_PROJECTION_SOURCE,
+  CALENDAR_ROLE_PROPERTY,
+  CALENDAR_SOURCE_PROPERTY,
+  CALENDAR_STATUS_PROPERTY
 } from '@beauessence/domain';
+import type { InvariantEvent } from '@beauessence/domain/calendar-invariants.node';
 
 import {
   CalendarError,
+  type CalendarEventPage,
   type CalendarPort,
+  type CalendarReadPort,
   type CalendarProjectionOptions,
   type CalendarProjectionRequest,
   DEFAULT_CLINIC_ADDRESS,
@@ -476,6 +484,67 @@ function parseOAuthTokenResponse(
 }
 
 /**
+ * A list response reduced to what the invariant check reads. An event with no
+ * start time (all-day) keeps an empty one: it can never match a booking.
+ */
+export function parseCalendarEventPage(text: string): CalendarEventPage {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    throw new CalendarError('Calendar list returned unreadable body.', false);
+  }
+  const body = (
+    typeof parsed === 'object' && parsed !== null ? parsed : {}
+  ) as Record<string, unknown>;
+  const items = body['items'] === undefined ? [] : body['items'];
+  if (!Array.isArray(items))
+    throw new CalendarError('Calendar list returned unreadable body.', false);
+  const instant = (value: unknown): string => {
+    const dateTime = (value as { dateTime?: unknown } | undefined)?.dateTime;
+    const parsedMs = typeof dateTime === 'string' ? Date.parse(dateTime) : NaN;
+    return Number.isFinite(parsedMs) ? new Date(parsedMs).toISOString() : '';
+  };
+  const events: InvariantEvent[] = items.map((item: unknown) => {
+    const event = (item ?? {}) as Record<string, unknown>;
+    const id = event['id'];
+    if (typeof id !== 'string' || id === '')
+      throw new CalendarError(
+        'Calendar list returned an event with no id.',
+        false
+      );
+    const markers = (
+      event['extendedProperties'] as
+        { private?: Record<string, unknown> } | undefined
+    )?.private;
+    const marker = (name: string): string | undefined => {
+      const value = markers?.[name];
+      return typeof value === 'string' && value !== '' ? value : undefined;
+    };
+    const linkId = marker(CALENDAR_LINK_PROPERTY);
+    const role = marker(CALENDAR_ROLE_PROPERTY);
+    const statusMarker = marker(CALENDAR_STATUS_PROPERTY);
+    return {
+      id,
+      startsAt: instant(event['start']),
+      endsAt: instant(event['end']),
+      // Google leaves the field out for the default, which is busy.
+      transparency:
+        event['transparency'] === 'transparent' ? 'transparent' : 'opaque',
+      ours: marker(CALENDAR_SOURCE_PROPERTY) === CALENDAR_PROJECTION_SOURCE,
+      ...(linkId === undefined ? {} : { linkId }),
+      ...(role === undefined ? {} : { role }),
+      ...(statusMarker === undefined ? {} : { statusMarker })
+    };
+  });
+  const next = body['nextPageToken'];
+  return {
+    events,
+    ...(typeof next === 'string' && next !== '' ? { nextPageToken: next } : {})
+  };
+}
+
+/**
  * Cloud Run / GCE metadata server ADC. No private-key JSON, no
  * GOOGLE_APPLICATION_CREDENTIALS file. Requests only CALENDAR_SCOPE.
  * Access tokens are never written to logs.
@@ -526,7 +595,7 @@ export function createCloudAdcTokenProvider(
 }
 
 export class GoogleCalendarClient
-  implements CalendarPort, CalendarTakeoverPort
+  implements CalendarPort, CalendarTakeoverPort, CalendarReadPort
 {
   /** The one calendar this client writes to; takeover calls must name it. */
   public readonly calendarId: string;
@@ -786,6 +855,36 @@ export class GoogleCalendarClient
     };
   }
 
+  /**
+   * One page of the events that carry our source marker, read only. Titles and
+   * guests are not asked for: only the time, the free flag and our markers.
+   */
+  public async listOurEvents(input: {
+    readonly timeMin: string;
+    readonly timeMax: string;
+    readonly pageToken?: string;
+    readonly maxResults: number;
+  }): Promise<CalendarEventPage> {
+    const query = new URLSearchParams({
+      singleEvents: 'true',
+      showDeleted: 'false',
+      maxResults: String(input.maxResults),
+      timeMin: input.timeMin,
+      timeMax: input.timeMax,
+      privateExtendedProperty: `${CALENDAR_SOURCE_PROPERTY}=${CALENDAR_PROJECTION_SOURCE}`,
+      fields:
+        'nextPageToken,items(id,start,end,transparency,extendedProperties/private)'
+    });
+    if (input.pageToken !== undefined) query.set('pageToken', input.pageToken);
+    const response = await this.request(
+      `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}/events?${query.toString()}`,
+      { method: 'GET' }
+    );
+    if (response.status < 200 || response.status >= 300)
+      throw this.toError('list', response.status, response.reason);
+    return parseCalendarEventPage(response.text);
+  }
+
   public async patchTakenOverEvent(
     calendarId: string,
     eventId: string,
@@ -872,8 +971,21 @@ export class GoogleCalendarClient
       throw new CalendarError('Calendar event id is missing.', false);
     if (init.ifMatchEtag !== undefined && !ETAG_PATTERN.test(init.ifMatchEtag))
       throw new CalendarError('Calendar event version is unavailable.', false);
-    // The outbox's own deadline (the worker lease) bounds every call, as it
-    // does the ordinary projection.
+    // Never let Google mail guests about a change we make (a write only).
+    const url = `${API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}${
+      init.method === 'GET' ? '' : '?sendUpdates=none'
+    }`;
+    return this.request(url, init, options);
+  }
+
+  /** One authorised call to the Calendar API with the shared timeouts. */
+  private async request(
+    url: string,
+    init: { method: string; ifMatchEtag?: string; body?: string },
+    options: CalendarProjectionOptions = {}
+  ): Promise<{ status: number; text: string; reason?: string }> {
+    // The outbox's own deadline (the worker lease) bounds every takeover call,
+    // as it does the ordinary projection.
     const configuredSignal = AbortSignal.timeout(
       effectiveProjectionTimeout(this.projectionTimeoutMs, options.timeoutMs)
     );
@@ -897,10 +1009,6 @@ export class GoogleCalendarClient
     };
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
     if (init.ifMatchEtag !== undefined) headers['If-Match'] = init.ifMatchEtag;
-    // Never let Google mail guests about a change we make (a write only).
-    const url = `${API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}${
-      init.method === 'GET' ? '' : '?sendUpdates=none'
-    }`;
     const signal = requestSignal(this.requestTimeoutMs, deadlineSignal);
     try {
       const response = await awaitWithAbort(
