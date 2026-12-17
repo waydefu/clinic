@@ -26,6 +26,12 @@ visible feedback within 100 ms; spend at most one signature moment per page.
 Premium motion is fast, purposeful, consistent and interruptible; gimmicky
 motion is long, looping, autoplaying, decorative or scroll-hijacking.
 
+The owner asked for one on the workbench (2026-12-17): the logo draws itself on
+the sign-in screen, then opens into the day's list, once per sign-in. It is the
+one exception to the duration limits in this skill. The prototype takes about
+1.3 s after sign-in; keep it no longer. A click or key skips it, it never delays
+loading or focus, and reduced motion goes straight to the list.
+
 ## Tokens
 
 | Use | Duration | Easing | Clinic token (current → target) |
@@ -94,7 +100,7 @@ effect: only compositor properties (transform, opacity, translate, scale,
 rotate, offset), except hover/press colour feedback (`color`,
 `background-color`, `border-color`) at most 150 ms; general UI movement at
 most 450 ms, opacity-and-translate
-entrances at most 600 ms, no infinite iterations. Sampling at page load proves
+entrances at most 600 ms (the sign-in moment above excepted), no infinite iterations. Sampling at page load proves
 nothing; the earlier load-time lint returned zero animations on both pages.
 Then watch normal playback at
 1440 and 375 px; a recording is evidence only after someone watches it.

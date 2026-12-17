@@ -42,8 +42,19 @@ write the re-check result rather than a new finding. Surface verdicts follow
 
 ## 6. Directing a change
 
-Before changing a screen, name the criteria it will touch. After the change,
-re-measure the affected cells.
+Start from the direction the owner chose (standard section 14). Read it before
+proposing a look, and do not reopen it on a reviewer's suggestion alone; check
+the decision register for recorded product decisions too.
+
+Before changing a screen, list every operation and state the shipped code has
+and name the criteria the change will touch. Offer choices as clickable
+variants on the real screen with long synthetic data, recommend one, and remove
+the others once one is picked.
+
+After the change, re-measure the affected cells, including each text against
+its own box. Then follow each action past the click: what this screen, Google
+Calendar and the patient get, what the front desk does next, and who sees a
+failure. Report a gap as a gap.
 
 ## 7. Official site
 
