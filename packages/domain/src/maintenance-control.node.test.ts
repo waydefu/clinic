@@ -3,6 +3,7 @@ import {
   SharedMaintenanceControl,
   createFirestoreMaintenanceControl,
   firestoreMaintenanceControlReader,
+  isMaintenancePaused,
   isMaintenanceWriteAllowed
 } from './maintenance-control.node.js';
 
@@ -153,5 +154,41 @@ describe('firestore maintenance control reader', () => {
       fakeDb(() => Promise.reject(new Error('unavailable')))
     );
     await expect(broken.assertAvailable()).rejects.toThrow();
+  });
+});
+
+describe('maintenance read state (staff read-only window)', () => {
+  const state = (value: unknown) =>
+    new SharedMaintenanceControl(
+      () => Promise.resolve(value),
+      () => NOW
+    );
+
+  it('is open or paused only for a well-formed document', async () => {
+    await expect(state(OPEN).readState()).resolves.toBe('open');
+    await expect(
+      state({ ...OPEN, underMaintenance: true }).readState()
+    ).resolves.toBe('paused');
+  });
+
+  it.each([
+    undefined,
+    null,
+    true,
+    [],
+    { underMaintenance: true },
+    { underMaintenance: true, expiresAtUtc: 'not-a-time' },
+    { ...OPEN, expiresAtUtc: NOW }
+  ])('is unknown, never paused, for %j', async (value) => {
+    expect(isMaintenancePaused(value)).toBe(false);
+    await expect(state(value).readState()).rejects.toThrow();
+  });
+
+  it('is unknown when the read fails', async () => {
+    await expect(
+      new SharedMaintenanceControl(() =>
+        Promise.reject(new Error('synthetic'))
+      ).readState()
+    ).rejects.toThrow('Maintenance control is unavailable.');
   });
 });

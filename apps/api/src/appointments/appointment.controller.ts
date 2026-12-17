@@ -51,6 +51,10 @@ import {
 } from '../internal-test-booking/internal-test-booking.tokens.js';
 import { authenticateRequest } from '../auth/authentication-rate-limit.js';
 import { deriveClientIp } from '../platform/runtime/client-ip.js';
+import {
+  assertStaffWhilePaused,
+  ReadableDuringMaintenance
+} from '../platform/runtime/maintenance.guard.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import { pathParam } from '../platform/contracts/path-param.js';
 import {
@@ -117,6 +121,7 @@ export class AppointmentController {
       () => this.authenticator.authenticate(request)
     );
     request.authentication = authentication;
+    assertStaffWhilePaused(request, authentication);
     await this.rateLimiter.assertRequest({
       ip: deriveClientIp(request),
       actorId: authentication.actorId,
@@ -143,6 +148,7 @@ export class AppointmentController {
   }
 
   @Get()
+  @ReadableDuringMaintenance()
   public async list(
     @Query() query: Record<string, unknown>,
     @Req() request: AuthenticatableRequest,
@@ -166,6 +172,7 @@ export class AppointmentController {
   }
 
   @Get(':appointmentId')
+  @ReadableDuringMaintenance()
   public async get(
     @Param('appointmentId') appointmentId: string,
     @Req() request: AuthenticatableRequest

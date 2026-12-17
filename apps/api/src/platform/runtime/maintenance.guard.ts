@@ -1,34 +1,103 @@
 import {
   Injectable,
   Inject,
+  SetMetadata,
   type CanActivate,
+  type CustomDecorator,
   type ExecutionContext
 } from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
+import { normaliseRole } from '@beauessence/domain';
 
 import { HealthController } from '../../health.controller.js';
+import { ServiceUnavailableError } from '../errors/api-error.js';
 import { MAINTENANCE_GATE, type MaintenanceGate } from './maintenance-gate.js';
 import { NO_STORE_CACHE_CONTROL } from './no-store.interceptor.js';
+
+const READABLE_DURING_MAINTENANCE = 'clinic:readable-during-maintenance';
+/** Present only on a response served while the booking page is paused. */
+export const MAINTENANCE_RESPONSE_HEADER = 'X-Clinic-Maintenance';
+
+/**
+ * Marks a GET handler that a signed-in staff member may still read while the
+ * booking page is paused (OWNER-ANSWERS-2026-12-17). The default stays closed.
+ * The guard cannot see who is calling, so a handler that customers can also
+ * reach must call `assertStaffWhilePaused` once it has authenticated them.
+ * Never put it on a handler that writes.
+ */
+export const ReadableDuringMaintenance = (): CustomDecorator =>
+  SetMetadata(READABLE_DURING_MAINTENANCE, true);
+
+/** For the test that pins which handlers carry the mark. */
+export function isReadableDuringMaintenance(handler: object): boolean {
+  return Reflect.getMetadata(READABLE_DURING_MAINTENANCE, handler) === true;
+}
+
+/** Set on the request by the guard when it admitted a read during a pause. */
+const PAUSED_READ = 'maintenancePausedRead';
+
+/**
+ * Customers are refused on a paused read. Fails closed: only a verified staff
+ * role passes; anything unknown, anonymous or patient-shaped gets the 503 a
+ * customer endpoint gives during a pause.
+ */
+export function assertStaffWhilePaused(
+  request: object,
+  authentication: {
+    readonly actorId: string;
+    readonly actorRole: string;
+    readonly verifiedPatientId?: string;
+  }
+): void {
+  if ((request as Record<string, unknown>)[PAUSED_READ] !== true) return;
+  const role = normaliseRole(authentication.actorRole);
+  if (
+    role === undefined ||
+    role === 'patient' ||
+    authentication.verifiedPatientId !== undefined ||
+    authentication.actorId === 'anonymous'
+  )
+    throw new ServiceUnavailableError();
+}
 
 /** HTTP admission only; this is not a shared flag or a worker-drain control. */
 @Injectable()
 export class MaintenanceGuard implements CanActivate {
   public constructor(
-    @Inject(MAINTENANCE_GATE) private readonly gate: MaintenanceGate
+    @Inject(MAINTENANCE_GATE) private readonly gate: MaintenanceGate,
+    @Inject(Reflector) private readonly reflector: Reflector
   ) {}
 
   public async canActivate(context: ExecutionContext): Promise<boolean> {
-    const request = context.switchToHttp().getRequest<{ method?: string }>();
+    const request = context
+      .switchToHttp()
+      .getRequest<{ method?: string } & Record<string, unknown>>();
     if (
       context.getClass() === HealthController &&
       (request.method === 'GET' || request.method === 'HEAD')
     ) {
       return true;
     }
-    // Guards run before interceptors, including on a rejected admission.
-    context
+    const reply = context
       .switchToHttp()
-      .getResponse<{ header(name: string, value: string): unknown }>()
-      .header('Cache-Control', NO_STORE_CACHE_CONTROL);
+      .getResponse<{ header(name: string, value: string): unknown }>();
+    // Guards run before interceptors, including on a rejected admission.
+    reply.header('Cache-Control', NO_STORE_CACHE_CONTROL);
+    // GET only: HEAD and every write keep the full gate.
+    if (
+      request.method === 'GET' &&
+      this.gate.readState !== undefined &&
+      this.reflector.get<boolean | undefined>(
+        READABLE_DURING_MAINTENANCE,
+        context.getHandler()
+      ) === true
+    ) {
+      if ((await this.gate.readState()) === 'paused') {
+        request[PAUSED_READ] = true;
+        reply.header(MAINTENANCE_RESPONSE_HEADER, 'on');
+      }
+      return true;
+    }
     await this.gate.assertAvailable();
     return true;
   }
