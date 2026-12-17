@@ -1,5 +1,4 @@
 import { Inject, Module, type OnModuleInit } from '@nestjs/common';
-import { getAuth } from 'firebase-admin/auth';
 import { getFirestore } from 'firebase-admin/firestore';
 
 import { ApiSafetyModule } from '../firestore/api-safety.module.js';
@@ -31,7 +30,8 @@ import {
   BUSINESS_RETENTION_APPLICATION,
   BUSINESS_TERMINATION_APPLICATION
 } from './business-delivery.tokens.js';
-import { FreshReauthenticationVerifier } from './reauthentication.js';
+import { SENSITIVE_OPERATION_GATE } from '../auth/step-up/step-up.tokens.js';
+import type { SensitiveOperationGate } from '../auth/step-up/sensitive-operation-gate.js';
 import {
   STRUCTURED_LOGGER,
   type StructuredLogger
@@ -54,7 +54,8 @@ import {
     CalendarPilotSessionGuard,
     {
       provide: BUSINESS_DELIVERY_APPLICATION,
-      useFactory: () => {
+      inject: [SENSITIVE_OPERATION_GATE],
+      useFactory: (gate: SensitiveOperationGate) => {
         const config = readBusinessDeliveryConfig(process.env);
         const clock = () => new Date().toISOString();
         if (!config.enabled || vitestWithoutFirestoreEmulator()) {
@@ -76,14 +77,15 @@ import {
         return new BusinessDeliveryApplicationService(
           config,
           new FirestoreBusinessDeliveryRepository(getFirestore(app)),
-          new FreshReauthenticationVerifier(getAuth(app)),
+          gate,
           clock
         );
       }
     },
     {
       provide: BUSINESS_EXPORT_APPLICATION,
-      useFactory: () => {
+      inject: [SENSITIVE_OPERATION_GATE],
+      useFactory: (gate: SensitiveOperationGate) => {
         const config = readBusinessDeliveryConfig(process.env);
         const clock = () => new Date().toISOString();
         const refuse = () => Promise.reject(new Error('disabled'));
@@ -106,14 +108,15 @@ import {
         return new BusinessExportApplicationService(
           config,
           new FirestoreBusinessExportRepository(getFirestore(app)),
-          new FreshReauthenticationVerifier(getAuth(app)),
+          gate,
           clock
         );
       }
     },
     {
       provide: BUSINESS_RETENTION_APPLICATION,
-      useFactory: () => {
+      inject: [SENSITIVE_OPERATION_GATE],
+      useFactory: (gate: SensitiveOperationGate) => {
         const config = readBusinessDeliveryConfig(process.env);
         const clock = () => new Date().toISOString();
         const refuse = () => Promise.reject(new Error('disabled'));
@@ -139,15 +142,15 @@ import {
         return new BusinessRetentionApplicationService(
           config,
           new FirestoreBusinessRetentionRepository(getFirestore(app)),
-          new FreshReauthenticationVerifier(getAuth(app)),
+          gate,
           clock
         );
       }
     },
     {
       provide: BUSINESS_TERMINATION_APPLICATION,
-      inject: [STRUCTURED_LOGGER],
-      useFactory: (logger: StructuredLogger) => {
+      inject: [STRUCTURED_LOGGER, SENSITIVE_OPERATION_GATE],
+      useFactory: (logger: StructuredLogger, gate: SensitiveOperationGate) => {
         const config = readBusinessDeliveryConfig(process.env);
         const clock = () => new Date().toISOString();
         const refuse = () => Promise.reject(new Error('disabled'));
@@ -169,7 +172,7 @@ import {
         return new BusinessTerminationApplicationService(
           config,
           new FirestoreBusinessTerminationRepository(getFirestore(app), logger),
-          new FreshReauthenticationVerifier(getAuth(app)),
+          gate,
           clock
         );
       }

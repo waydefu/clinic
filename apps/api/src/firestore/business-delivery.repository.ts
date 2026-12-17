@@ -23,6 +23,10 @@ import {
 import { ConflictError } from '../platform/errors/api-error.js';
 import { parseStoredRecord } from './stored-record.js';
 
+import {
+  stepUpRecordFields,
+  type StepUpReceipt
+} from '../auth/step-up/sensitive-operation-gate.js';
 export const MILESTONE_ACKNOWLEDGEMENT_LOG = 'bd_milestone_acknowledgement_log';
 
 export interface MilestoneState {
@@ -39,6 +43,8 @@ export interface AcknowledgeMilestoneCommand {
   readonly launchDate?: string;
   /** sha256 of the server-verified staff UID. */
   readonly actorRef: string;
+  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
+  readonly stepUp?: StepUpReceipt;
   readonly now: string;
   readonly policy: ApprovedBusinessDeliveryPolicy;
 }
@@ -231,7 +237,8 @@ export class FirestoreBusinessDeliveryRepository {
           schemaVersion: 1,
           milestoneId: command.milestoneId,
           revision: next,
-          ...entry
+          ...entry,
+          ...stepUpRecordFields(command.stepUp)
         }
       );
       return { revision: next, replayed: false };

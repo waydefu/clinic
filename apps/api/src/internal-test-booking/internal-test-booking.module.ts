@@ -17,6 +17,7 @@ import {
 } from '../appointments/appointment.controller.js';
 import { AppointmentApplicationService } from '../appointments/appointment.application-service.js';
 import type { AppointmentAuthorizationPolicy } from '../appointments/appointment.policy.js';
+import { createSensitiveOperationGate } from '../auth/step-up/sensitive-operation-gate.js';
 import type { AuthenticationContext } from '../auth/authentication-context.js';
 import {
   CalendarPilotModule,
@@ -314,7 +315,8 @@ export class InternalTestBookingModule {
               clock,
               { next: opaqueBookingId },
               patients,
-              consultants
+              consultants,
+              createSensitiveOperationGate()
             )
         },
         {

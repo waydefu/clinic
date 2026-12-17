@@ -49,10 +49,16 @@ export const TERMINATION_COLLECTIONS = {
   exportReceipts: 'bd_termination_export_receipts'
 } as const;
 
+import {
+  stepUpRecordFields,
+  type StepUpReceipt
+} from '../auth/step-up/sensitive-operation-gate.js';
 const TERMINATION_ID = /^term_[a-f0-9]{40}$/;
 const EXPORT_ID = /^exp_[a-f0-9]{40}$/;
 
 export interface CreateTerminationCommand {
+  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
+  readonly stepUp?: StepUpReceipt;
   readonly idempotencyKey: string;
   readonly noticeDate: string;
   readonly actorRef: string;
@@ -62,6 +68,8 @@ export interface CreateTerminationCommand {
 }
 
 export interface AcknowledgeTerminationCommand {
+  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
+  readonly stepUp?: StepUpReceipt;
   readonly terminationId: string;
   readonly request: BusinessTerminationAcknowledgementRequest;
   readonly actorRef: string;
@@ -71,6 +79,8 @@ export interface AcknowledgeTerminationCommand {
 }
 
 export interface CloseTerminationCommand {
+  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
+  readonly stepUp?: StepUpReceipt;
   readonly terminationId: string;
   readonly idempotencyKey: string;
   readonly expectedVersion: number;
@@ -129,6 +139,8 @@ interface StoredOperationLog {
   readonly version: number;
   readonly requestHash: string;
   readonly result: BusinessTerminationResponse;
+  readonly stepUpId?: string;
+  readonly factorVersion?: number;
 }
 
 function sha256(value: string): string {
@@ -459,6 +471,7 @@ export class FirestoreBusinessTerminationRepository {
         terminationId,
         action: 'created',
         actorRef: command.actorRef,
+        ...stepUpRecordFields(command.stepUp),
         at: command.now,
         idempotencyKeyHash: sha256(command.idempotencyKey),
         version: record.version,
@@ -640,6 +653,7 @@ export class FirestoreBusinessTerminationRepository {
             terminationId: command.terminationId,
             action: 'acknowledged',
             actorRef: command.actorRef,
+            ...stepUpRecordFields(command.stepUp),
             at: command.now,
             idempotencyKeyHash: sha256(request.idempotencyKey),
             version: response.version,
@@ -670,6 +684,7 @@ export class FirestoreBusinessTerminationRepository {
           terminationId: command.terminationId,
           action: 'acknowledged',
           actorRef: command.actorRef,
+          ...stepUpRecordFields(command.stepUp),
           at: command.now,
           idempotencyKeyHash: sha256(request.idempotencyKey),
           version: response.version,
@@ -713,6 +728,7 @@ export class FirestoreBusinessTerminationRepository {
           terminationId: command.terminationId,
           action: 'acknowledged',
           actorRef: command.actorRef,
+          ...stepUpRecordFields(command.stepUp),
           at: command.now,
           idempotencyKeyHash: sha256(request.idempotencyKey),
           version: response.version,
@@ -793,6 +809,7 @@ export class FirestoreBusinessTerminationRepository {
         terminationId: command.terminationId,
         action: 'acknowledged',
         actorRef: command.actorRef,
+        ...stepUpRecordFields(command.stepUp),
         at: command.now,
         idempotencyKeyHash: sha256(request.idempotencyKey),
         version: response.version,
@@ -866,6 +883,7 @@ export class FirestoreBusinessTerminationRepository {
           terminationId: command.terminationId,
           action: 'close_review_requested',
           actorRef: command.actorRef,
+          ...stepUpRecordFields(command.stepUp),
           at: command.now,
           idempotencyKeyHash: sha256(command.idempotencyKey),
           version: response.version,
@@ -892,6 +910,7 @@ export class FirestoreBusinessTerminationRepository {
         terminationId: command.terminationId,
         action: 'close_review_requested',
         actorRef: command.actorRef,
+        ...stepUpRecordFields(command.stepUp),
         at: command.now,
         idempotencyKeyHash: sha256(command.idempotencyKey),
         version: response.version,

@@ -46,6 +46,10 @@ import {
 } from '@beauessence/domain';
 
 import type { AuthenticationContext } from '../auth/authentication-context.js';
+import {
+  assertSensitiveServerOnly,
+  type SensitiveOperationCheck
+} from '../auth/step-up/sensitive-operation-gate.js';
 import type { AppointmentAuthorizationPolicy } from './appointment.policy.js';
 import type {
   AppointmentRepositoryPort,
@@ -368,7 +372,9 @@ export class AppointmentApplicationService {
     private readonly clock: ApplicationClock,
     private readonly correlations: CorrelationIdGenerator,
     private readonly patients?: PatientDirectoryPort,
-    private readonly consultants?: Pick<ConsultantRepositoryPort, 'readNames'>
+    private readonly consultants?: Pick<ConsultantRepositoryPort, 'readNames'>,
+    /** The shared sensitive-operation check; absent means `firebase` behaviour. */
+    private readonly sensitiveOperations?: SensitiveOperationCheck
   ) {}
 
   private nowUtc(): string {
@@ -1282,9 +1288,18 @@ export class AppointmentApplicationService {
     authentication: AuthenticationContext
   ): Promise<DeleteAppointmentResponse> {
     await this.authorization.assertCanDelete(authentication);
+    const requestedAt = this.nowUtc();
+    const stepUp =
+      this.sensitiveOperations === undefined
+        ? undefined
+        : await assertSensitiveServerOnly(
+            this.sensitiveOperations,
+            { now: requestedAt },
+            authentication
+          );
     const result = await this.repository.deleteAppointment(
       toDeleteRequest(appointmentId, command, {
-        requestedAt: this.nowUtc(),
+        requestedAt,
         audit: {
           actorId: authentication.actorId,
           actorRole: authentication.actorRole,
@@ -1293,7 +1308,8 @@ export class AppointmentApplicationService {
           reasonCode: command.reasonCode,
           policyVersion: null
         }
-      })
+      }),
+      ...(stepUp === undefined ? [] : [stepUp])
     );
 
     return {

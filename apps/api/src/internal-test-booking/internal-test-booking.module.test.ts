@@ -1,3 +1,4 @@
+import { StaffStepUpModule } from '../auth/step-up/staff-step-up.module.js';
 import 'reflect-metadata';
 
 import { readFileSync } from 'node:fs';
@@ -111,10 +112,11 @@ describe('E4-14 staff session and limiter module composition', () => {
         ObservabilityModule,
         ApiSafetyModule,
         CalendarPilotModule,
+        StaffStepUpModule,
         BusinessDeliveryModule
       ])
     );
-    expect(appImports).toHaveLength(5);
+    expect(appImports).toHaveLength(6);
     for (const moduleClass of [ObservabilityModule, ApiSafetyModule]) {
       expect(Reflect.getMetadata('controllers', moduleClass)).toBeUndefined();
     }

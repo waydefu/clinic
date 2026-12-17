@@ -3,6 +3,10 @@ import {
   planDeletion,
   type DeleteAppointmentRequest
 } from '@beauessence/domain';
+import {
+  stepUpRecordFields,
+  type StepUpReceipt
+} from '../../auth/step-up/sensitive-operation-gate.js';
 import type { DeletionResult } from '../../appointments/appointment.repository-port.js';
 import { planPhoneReleaseWithin } from '../phone-booking-guards.js';
 import { COLLECTIONS } from './collections.js';
@@ -25,7 +29,8 @@ import {
  */
 export async function deleteAppointment(
   booking: BookingContext,
-  request: DeleteAppointmentRequest
+  request: DeleteAppointmentRequest,
+  stepUp?: StepUpReceipt
 ): Promise<DeletionResult> {
   assertIdempotencyContext(request.idempotency, request.audit.actorId);
   const idempotencyRef = booking.db
@@ -134,7 +139,8 @@ export async function deleteAppointment(
       booking.db
         .collection(COLLECTIONS.auditEvents)
         .doc(plan.auditEvent.eventId),
-      plan.auditEvent
+      // The audit event also records which verification allowed the delete.
+      { ...plan.auditEvent, ...stepUpRecordFields(stepUp) }
     );
     transaction.set(
       booking.db.collection(COLLECTIONS.outboxJobs).doc(plan.outboxJob.id),

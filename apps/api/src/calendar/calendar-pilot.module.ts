@@ -7,6 +7,8 @@ import {
   internalTestBookingSettingsFromEnv
 } from '../internal-test-booking/internal-test-booking.gate.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
+import { createSensitiveOperationGate } from '../auth/step-up/sensitive-operation-gate.js';
+import { SENSITIVE_OPERATION_GATE } from '../auth/step-up/step-up.tokens.js';
 import { CalendarPilotSessionService } from '../auth/calendar-pilot-session.js';
 import { CalendarPilotSessionController } from '../auth/calendar-pilot-session.controller.js';
 import { createCalendarPilotSessionGateTelemetry } from '../auth/calendar-pilot-session-gate-telemetry.js';
@@ -100,9 +102,15 @@ const assertBookingWritable = (nowUtc: string): void =>
         );
       }
     },
+    {
+      // The one check behind every sensitive operation, in the mode the
+      // process was started with (an unknown mode stops startup).
+      provide: SENSITIVE_OPERATION_GATE,
+      useFactory: () => createSensitiveOperationGate()
+    },
     CalendarPilotSessionGuard,
     CalendarPilotSyntheticSurfaceGuard
   ],
-  exports: [CALENDAR_PILOT_SESSIONS]
+  exports: [CALENDAR_PILOT_SESSIONS, SENSITIVE_OPERATION_GATE]
 })
 export class CalendarPilotModule {}

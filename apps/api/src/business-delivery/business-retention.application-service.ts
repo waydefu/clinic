@@ -28,7 +28,11 @@ import {
   decodePendingDeletionCursor,
   encodePendingDeletionCursor
 } from './pending-deletion-cursor.js';
-import type { FreshReauthenticationVerifier } from './reauthentication.js';
+import {
+  assertSensitive,
+  assertSensitiveServerOnly,
+  type SensitiveOperationCheck
+} from '../auth/step-up/sensitive-operation-gate.js';
 import { actorRefForUid } from './usage-events.js';
 
 export type BusinessRetentionRepositoryPort = Pick<
@@ -60,10 +64,7 @@ export class BusinessRetentionApplicationService {
   public constructor(
     private readonly config: BusinessDeliveryConfig,
     private readonly repository: BusinessRetentionRepositoryPort,
-    private readonly reauthentication: Pick<
-      FreshReauthenticationVerifier,
-      'assertFresh'
-    >,
+    private readonly reauthentication: SensitiveOperationCheck,
     private readonly nowUtc: () => string
   ) {}
 
@@ -81,15 +82,19 @@ export class BusinessRetentionApplicationService {
     authorizeRetention(authentication);
     const request = RetentionPatientRequestSchema.parse(body);
     const now = this.nowUtc();
-    await this.reauthentication.assertFresh({
-      idToken: reauthenticationToken,
-      actorId: authentication.actorId,
-      now,
-      maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
-    });
+    const stepUp = await assertSensitive(
+      this.reauthentication,
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
+      },
+      authentication
+    );
     return this.repository.archive({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
+      ...(stepUp === undefined ? {} : { stepUp }),
       now,
       scope: config.scope,
       policy: config.policy
@@ -183,15 +188,19 @@ export class BusinessRetentionApplicationService {
     authorizeRetention(authentication);
     const request = PermanentDeletePatientRequestSchema.parse(body);
     const now = this.nowUtc();
-    await this.reauthentication.assertFresh({
-      idToken: reauthenticationToken,
-      actorId: authentication.actorId,
-      now,
-      maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
-    });
+    const stepUp = await assertSensitive(
+      this.reauthentication,
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
+      },
+      authentication
+    );
     return this.repository.permanentlyDelete({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
+      ...(stepUp === undefined ? {} : { stepUp }),
       now,
       scope: config.scope,
       policy: config.policy
@@ -205,10 +214,18 @@ export class BusinessRetentionApplicationService {
     const config = this.enabledConfig();
     authorizeRetention(authentication);
     const request = SetPatientLegalHoldRequestSchema.parse(body);
+    const now = this.nowUtc();
+    // Setting and clearing a hold both ask for the code in `server` mode.
+    const stepUp = await assertSensitiveServerOnly(
+      this.reauthentication,
+      { now },
+      authentication
+    );
     return this.repository.setLegalHold({
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
-      now: this.nowUtc(),
+      ...(stepUp === undefined ? {} : { stepUp }),
+      now,
       scope: config.scope,
       policy: config.policy
     });
