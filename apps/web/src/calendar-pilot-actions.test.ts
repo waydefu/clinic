@@ -179,7 +179,7 @@ describe('createCandidateReview', () => {
 
 describe('a card with a decision in progress', () => {
   it('counts as locked through aria-disabled or the busy card, not only disabled', () => {
-    const button = fakeButton('修正格式');
+    const button = fakeButton('補上資料');
     expect(isLocked(button)).toBe(false);
     button.card.setAttribute('aria-busy', 'true');
     expect(isLocked(button)).toBe(true);

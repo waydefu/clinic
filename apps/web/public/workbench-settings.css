@@ -218,8 +218,8 @@
 /* 刪除：只有叉叉，旁邊的文字寫在 aria-label。 */
 .st-x {
   align-items: center;
-  background: var(--tint-quiet-1);
-  border: 0;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   color: var(--ink-muted);
   cursor: pointer;
@@ -369,6 +369,12 @@
   flex-wrap: wrap;
   gap: var(--space-2xs) var(--space-xs);
   min-width: 0;
+}
+
+/* 還沒發布是這一頁最要緊的一句，和內文一樣大。 */
+.st-dock-main > .status-chip {
+  color: var(--ink);
+  font-size: var(--text-body);
 }
 
 .st-dock-actions {
@@ -559,6 +565,10 @@ html:has(#schedule-dock:not([hidden])) {
   font-size: var(--text-lg);
   font-variant-numeric: tabular-nums;
   margin-inline-end: var(--space-sm);
+}
+
+.st-when {
+  display: inline-block;
 }
 
 /* 上面那一列自己有底線，這裡不再畫第二條。 */

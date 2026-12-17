@@ -668,7 +668,7 @@ test.describe('工作臺其餘資料表', () => {
     await page.locator('#exception-kind').selectOption('closed');
     await page.locator('#date-exception-form button[type="submit"]').click();
     await expect(page.locator('#date-exception-form-status')).toContainText(
-      '日期例外已加入'
+      '這一天加好了，還沒發布。'
     );
     await page.locator('[data-remove-exception="2030-12-31"]').click();
     await expect(page.locator('.confirm-dialog-message')).toContainText(
@@ -1029,6 +1029,38 @@ test.describe('工作臺預約生命週期', () => {
     );
   });
 
+  // 「約回診」會先後要求畫初診、回診兩次月曆。月曆程式還在下載時，兩次誰先等到
+  // 不一定；後要求的那一次才算數，否則畫面寫回診、列的卻是初診的時段。
+  test('約回診時月曆程式下載得慢，列出來的仍是回診時段', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
+    await form.locator('select[name="status"]').selectOption('required');
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
+    await showPanel(page, 'appointments-section');
+    await page.route('**/modules/slot-*.js', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await route.continue();
+    });
+    const card = page.locator('[data-appointment-card]').first();
+    const slots = page.locator('#slots');
+    // 先後顛倒不是每次都發生：重新載入幾次，每次都要是回診時段。
+    for (let round = 0; round < 3; round += 1) {
+      await page.goto('/staff#appointments-section');
+      await page.reload();
+      await showAllAppointments(page);
+      await openCard(card);
+      await card.locator('[data-follow-up-book]').click();
+      await slots.locator('[data-slot-day]:not(.is-empty)').first().click();
+      await expect(slots.locator('[data-select-slot]').first()).toHaveText(
+        /:(15|45)/
+      );
+    }
+  });
+
   test('清單樣式下焦點那一天被約滿後，鍵盤仍進得了日期', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);
@@ -1354,6 +1386,72 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     });
   }
 
+  test('卡片沒存的備註：換篩選、換頁面都先留著，再打開同一筆就接回來', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    const card = page.locator('[data-appointment-card]').first();
+    const note = card.locator('input[name="noteText"]');
+    const status = page.locator('#status');
+    await openCard(card);
+    await note.fill('下次提醒帶健保卡');
+    await page.locator('#appointment-status-filter').selectOption('completed');
+    await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
+    await expect(status).toContainText('還有沒存的內容，先幫你留著');
+    await page.locator('#appointment-status-filter').selectOption('all');
+    await openCard(card);
+    await expect(note).toHaveValue('下次提醒帶健保卡');
+    // 換到別的工作區再回來也一樣。
+    await page.evaluate(() => {
+      window.location.hash = 'overview';
+    });
+    await expect(status).toContainText('還有沒存的內容，先幫你留著');
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await openCard(card);
+    await expect(note).toHaveValue('下次提醒帶健保卡');
+    // 沒動過的卡片照常收掉，不說話。
+    await card.locator('[data-notes-form] button[type="submit"]').click();
+    await expect(status).toContainText('備註');
+    await page.locator('#appointment-status-filter').selectOption('completed');
+    await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
+    await expect(status).not.toContainText('還有沒存的內容');
+  });
+
+  test('「今天」清單把客人改到別天：卡片不當成沒存，再打開不會留著改期面板', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    const appointment = await page.evaluate(
+      (key) =>
+        JSON.parse(window.localStorage.getItem(key) ?? 'null').appointments.at(
+          -1
+        ) as { id: string; startsAt: string },
+      STORAGE_KEY
+    );
+    await page.goto('/staff#appointments-section');
+    await page.locator('#appointment-status-filter').selectOption('today');
+    await setWorkbenchTime(page, Date.parse(appointment.startsAt) - 3_600_000);
+    const card = page.locator(`[data-appointment-card="${appointment.id}"]`);
+    const status = page.locator('#status');
+    const form = await openRescheduleFromCard(page, card);
+    await chooseWho(form);
+    await chooseLastCalendarSlot(form);
+    await form.locator('button[type="submit"]').click();
+    await expect(status).toContainText('預約已改期');
+    await expect(card).toHaveCount(0);
+    await expect(status).not.toContainText('還有沒存的內容');
+
+    await showAllAppointments(page);
+    await openCard(card);
+    await expect(card.locator('form[data-reschedule-form]')).toBeHidden();
+    await expect(status).not.toContainText('還有沒存的內容');
+  });
+
   test('permission denied：不渲染無權限動作，受限 hash 走狀態列', async ({
     page
   }) => {
@@ -1362,6 +1460,11 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await switchRole(page, 'front');
     await page.goto('/staff#appointments-section');
     await showAllAppointments(page);
+    const card = page.locator('[data-appointment-card]').first();
+    await openCard(card);
+    await expect(
+      card.locator('[data-appointment-action="cancel"]')
+    ).toBeVisible();
     await expect(
       page.locator('[data-appointment-action="delete"]')
     ).toHaveCount(0);
@@ -2220,9 +2323,10 @@ test.describe('E2b 確認框、選單與對話框', () => {
     await openCard(card);
     expect(await overflow()).toBeLessThanOrEqual(1);
     const del = card.locator('[data-appointment-action="delete"]');
-    // WebKit 在 200% 時黏頂的頂列蓋住整個視窗，真實點擊打不到；這裡只量版面，
-    // 用程式觸發按鈕。
-    await del.evaluate((el: HTMLElement) => el.click());
+    await del.evaluate((el: HTMLElement) =>
+      el.scrollIntoView({ block: 'center', behavior: 'instant' })
+    );
+    await del.click();
     const dialog = page.locator('dialog.confirm-dialog');
     const frame = await dialog.boundingBox();
     for (const button of await dialog
@@ -2624,7 +2728,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
         page.locator('#booking-nationality')
       ).toHaveAccessibleDescription('請選擇國籍。');
       await expect(page.locator('#booking-form-status')).toContainText(
-        '有 6 處要補上或修正'
+        '有 7 處要補上或修正'
       );
       await expect(page.locator('#booking-name-error')).toBeVisible();
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
@@ -2920,7 +3024,7 @@ test.describe('W2 第二輪', () => {
         page.locator('#slots [data-slot-day][tabindex="0"]')
       ).toBeFocused();
       await expect(page.locator('#booking-form-status')).toContainText(
-        '有 7 處要補上或修正，都標了紅字。'
+        '有 8 處要補上或修正，都標了紅字。'
       );
       expectUnder(await placement(), [
         'booking-slot-group',

@@ -257,7 +257,13 @@ function decisionForm(state, appointment, editingIds, today) {
     (entry) => entry.appointmentId === appointment.id
   );
   const remembered = noticeMemory.get(appointment.patientId) ?? '';
-  const extra = `<div class="follow-up-field followup-when" data-follow-up-when${decision?.status === 'required' ? '' : ' hidden'}><label>大概多久以後回來<select name="wait">${WAIT_CHOICES.map(([value, label]) => option(value, label, value === '')).join('')}</select></label><label class="followup-date" data-follow-up-custom hidden>日期<input type="date" name="customDate" min="${today}"></label></div>`;
+  // 已經登錄過日期的帶出來：伺服器整份換掉，留空存檔會把醫師希望的日期清掉。
+  const wanted =
+    decision?.status === 'required' && decision.dueDate >= today
+      ? decision.dueDate
+      : '';
+  const wait = wanted === '' ? '' : 'custom';
+  const extra = `<div class="follow-up-field followup-when" data-follow-up-when${decision?.status === 'required' ? '' : ' hidden'}><label>大概多久以後回來<select name="wait">${WAIT_CHOICES.map(([value, label]) => option(value, label, value === wait)).join('')}</select></label><label class="followup-date" data-follow-up-custom${wanted === '' ? ' hidden' : ''}>日期<input type="date" name="customDate" min="${today}" value="${escapeHtml(wanted)}"></label></div>`;
   const notice = `<label class="follow-up-field followup-notice" data-follow-up-notice hidden>告知方式<select name="noticeChannel"><option value="">請選擇</option>${NOTICE_CHANNELS.map(
     ({ id, label }) => option(id, label, id === remembered)
   ).join(
@@ -338,7 +344,16 @@ export function renderFollowUpPage(ctx) {
   void refreshContacts(ctx);
   const list = elements['follow-up-list'];
   const html = unregisteredHtml(state, editingFollowUps, today);
+  // 打開的表單整個搬進新的那一列：登錄到一半又打開另一位，前一位填的都還在。
+  const open = [...list.querySelectorAll('.followup-form')].map((form) => [
+    form.closest('[data-followup-row]').dataset.followupRow,
+    form
+  ]);
   list.innerHTML = assertRenderable(html);
+  for (const [id, form] of open)
+    list
+      .querySelector(`[data-followup-row="${CSS.escape(id)}"] > .followup-form`)
+      ?.replaceWith(form);
   elements['follow-up-pending-list'].innerHTML = assertRenderable(
     unbookedHtml(state)
   );

@@ -288,9 +288,18 @@ export function renderAudit(state, filter) {
       const title =
         heading === day ? '' : `<h4 class="st-day-title">${heading}</h4>`;
       day = heading;
-      return `${title}<div class="st-item audit-row" data-audit-row="${escapeHtml(event.appointmentId)}"><span><span class="st-time">${escapeHtml(clock(event.occurredAt))}</span><strong>${escapeHtml(auditLabels[event.action] ?? '其他操作')}</strong> ${escapeHtml(appointmentTarget(state, event.appointmentId))} ${detail}</span><span class="st-mute">${who === undefined ? '' : escapeHtml(who.label)}</span></div>`;
+      return `${title}<div class="st-item audit-row" data-audit-row="${escapeHtml(event.appointmentId)}"><span><span class="st-time">${escapeHtml(clock(event.occurredAt))}</span><strong>${escapeHtml(auditLabels[event.action] ?? '其他操作')}</strong> ${targetHtml(state, event.appointmentId)} ${detail}</span><span class="st-mute">${who === undefined ? '' : escapeHtml(who.label)}</span></div>`;
     })
     .join('');
+}
+
+// 對象那一段：「姓名 日期 時間」的日期時間放不下就整段換行；登入、改設定沒有對象。
+function targetHtml(state, id) {
+  if (id === 'workspace') return '';
+  return escapeHtml(appointmentTarget(state, id)).replace(
+    /\S+ \S+$/,
+    (when) => `<span class="st-when">${when}</span>`
+  );
 }
 
 // 日曆投影工作的狀態呈現。這是**合成示範**：工作臺不真的呼叫 Google，

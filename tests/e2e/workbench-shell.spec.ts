@@ -151,14 +151,13 @@ test.describe('跳轉先換面板再聚焦', () => {
 
   test('週檢視點事件在原地展開那一筆，不換頁', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
+    // 固定在星期一早上：可約範圍的第一個時段一定在本週。
+    await page.clock.setFixedTime(new Date('2030-10-14T09:00:00+08:00'));
     await login(page);
     await createBooking(page);
     await page.locator('[data-workspace-nav][href="#week-section"]').click();
     await expectOnlyPanel(page, 'week-section');
-    // 預約排在可約範圍的第一個時段，不一定在本週；不在就沒有可點的事件。
-    const event = page.locator('#week-view [data-week-event]').first();
-    test.skip((await event.count()) === 0, '預約不在本週');
-    await event.click();
+    await page.locator('#week-view [data-week-event]').first().click();
     await expectOnlyPanel(page, 'week-section');
     await expect(
       page.locator('#week-view [data-appointment-card] .appt-detail')

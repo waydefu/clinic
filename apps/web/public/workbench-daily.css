@@ -29,6 +29,10 @@
   font-size: var(--text-md);
   overflow-wrap: anywhere;
 }
+/* 日期只在「到」的後面換行，不拆開月日。 */
+.today-head .heading-date > span {
+  white-space: nowrap;
+}
 .today-head h2 {
   min-width: 0;
   overflow-wrap: anywhere;
@@ -165,6 +169,9 @@
 .next-up-meta span {
   overflow-wrap: anywhere;
 }
+.next-up-meta .next-up-tel {
+  white-space: nowrap;
+}
 
 /* ---- 清單 ---- */
 #today-list,
@@ -290,6 +297,7 @@
   background: var(--surface);
   border: 2px solid var(--action-line);
 }
+/* 姓名可以按（打開這一筆）：一直有一條淡底線，滑過時加深。 */
 .appt-name {
   align-items: center;
   background: none;
@@ -304,6 +312,10 @@
   min-height: var(--control-height-md);
   padding: 0;
   text-align: left;
+  text-decoration: underline;
+  text-decoration-color: var(--line-strong);
+  text-decoration-thickness: 1px;
+  text-underline-offset: var(--space-3xs);
 }
 .appt-name-text {
   overflow-wrap: anywhere;
@@ -320,9 +332,8 @@
 .appt-row.is-open .appt-caret svg {
   transform: rotate(180deg);
 }
-.appt-name:hover .appt-name-text {
-  text-decoration: underline;
-  text-underline-offset: var(--space-3xs);
+.appt-name:hover {
+  text-decoration-color: currentColor;
 }
 .appt-time[data-appointment-open],
 .appt-when[data-appointment-open] {
@@ -1153,7 +1164,6 @@
   margin-left: var(--space-xs);
 }
 .task-pill {
-  min-height: var(--control-height-sm);
   padding: 0 var(--space-xs);
 }
 
@@ -1174,6 +1184,8 @@
     var(--tint-leaf-1) 55%,
     var(--tint-mist-2)
   );
+  /* 漸層底下的底色：看起來一樣，自動檢查也認得出這是有底色的按鈕。 */
+  background-color: var(--tint-honey-1);
   border: 0;
   column-gap: var(--space-lg);
   padding: var(--space-md) var(--space-lg);
@@ -1404,7 +1416,8 @@
     flex: 1 1 100%;
   }
   .find-tools label {
-    flex: 1 1 40%;
+    /* 放大文字時一排一個，選項的字才看得完整。 */
+    flex: 1 1 max(40%, 8rem);
   }
   .appt-row.is-find .appt-when,
   .appt-row.is-find .phone-tail {
@@ -1523,6 +1536,7 @@
 .confirm-dialog-reason select {
   flex-shrink: 0;
   min-height: var(--control-height-md);
+  padding-inline-end: var(--space-xl);
 }
 
 /* 320px 再把字放大到兩倍：展開的卡片一行一個，按鈕與標籤的字整句換行，不跑出卡片。 */

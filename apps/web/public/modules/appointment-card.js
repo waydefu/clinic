@@ -5,7 +5,8 @@
 //
 // 一次只開一張。有沒存的備註、或改期、取消、注意、改回的面板開到一半，就算「沒存」，
 // 收起或換別張之前先問。背景重畫清單時，卡片整個節點搬進新的那一列，輸入到一半的
-// 字與焦點都留著（keepCardAcross）。
+// 字與焦點都留著（keepCardAcross）；換頁、換篩選讓那一列不見時先收著（parked），
+// 再打開同一筆就接回來。
 
 import { ACTIVE_BOOKING_STATUSES, PERMISSIONS } from './constants.js';
 import { activateFormPlaceholders } from './form-placeholders.js';
@@ -81,9 +82,10 @@ export function cardActions(
   if (find && status === 'completed' && decision === undefined && canFollowUp)
     add('follow_up_confirm', '登錄回診', 'refresh');
   if (waiting && canFollowUp) {
-    add('follow_up_book', '確認回診', 'check');
+    // 和「回診」頁同一組字：約回診、調整、不用回診（卡片上多一個「回診」好分辨）。
+    add('follow_up_book', '約回診', 'check');
     add('follow_up_edit', '調整回診', 'refresh');
-    add('follow_up_cancel', '不需回診', 'x');
+    add('follow_up_cancel', '不用回診', 'x');
   }
   // 手機的改期放在卡片裡（桌機的在列上）。
   if (unstarted) add('card_reschedule', '改期', 'calendar', { phone: !find });
@@ -199,16 +201,16 @@ function actionHtml(state, appointment, action) {
   return `<button class="${cls}" type="button" data-appointment-action="${action.id}" data-appointment-id="${id}">${mark}${action.label}</button>`;
 }
 
-const whoHtml = (name) =>
-  `<fieldset class="appt-who"><legend>是誰要改的？</legend><label><input type="radio" name="${name}" value="patient">客人要改的</label><label><input type="radio" name="${name}" value="clinic">診所要改的</label><span class="appt-error" data-card-error role="alert"></span></fieldset>`;
+const whoHtml = (name, verb) =>
+  `<fieldset class="appt-who"><legend>是誰要${verb}的？</legend><label><input type="radio" name="${name}" value="patient">客人要${verb}的</label><label><input type="radio" name="${name}" value="clinic">診所要${verb}的</label><span class="appt-error" data-card-error role="alert"></span></fieldset>`;
 
 const panelsHtml = (appointment) => {
   const id = escapeHtml(appointment.id);
   const close = (label) =>
-    `<button class="button" type="button" data-card-panel-close>${label}</button>`;
+    `<button class="button button-tertiary" type="button" data-card-panel-close>${label}</button>`;
   return [
-    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden>${whoHtml('changeRequestedBy')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><button class="button button-primary" type="submit">確認改期</button>${close('不改期')}</div></div>`,
-    `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden>${whoHtml('changeRequestedBy')}<div class="appt-panel-actions"><button class="button is-danger" type="submit">取消預約</button>${close('不要取消')}</div></div>`,
+    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><button class="button button-primary" type="submit">確認改期</button>${close('不改期')}</div></div>`,
+    `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><button class="button is-danger" type="submit">取消預約</button>${close('不要取消')}</div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>還可以寫 ${FLAG_REASON_MAX} 個字</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">加上注意</button>${close('先不加')}</div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？<select name="reason"><option value="">請選擇原因</option>${REVERT_REASONS.map((reason) => `<option value="${reason.id}">${reason.label}</option>`).join('')}</select></label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回已約</button>${close('不改回')}</div></div>`
   ].join('');
@@ -254,20 +256,49 @@ const signature = (state, appointment) => {
 };
 
 let current;
-// 清單換掉（換頁、清空另一張清單）後，卡片所在的那一列已不在畫面上：當作沒有卡片。
+// 那一列不見時還沒存的卡片：預約編號 → 整張卡片。
+const parked = new Map();
+// 那一列不在畫面上了（換頁、換篩選、清空另一張清單）：沒存的先收著，其餘丟掉。
+function park() {
+  document.removeEventListener('keydown', onKey);
+  const { id, detail, deps } = current;
+  current = undefined;
+  detail.remove();
+  if (
+    !unsaved(detail) ||
+    !deps.getState().appointments.some((item) => item.id === id)
+  )
+    return;
+  parked.set(id, detail);
+  // 自己剛送出的寫入讓那一列換了位置：送出的那張稍後會整張丟掉，不先說「幫你留著」。
+  if (deps.own?.() !== true) deps.parked?.(id);
+}
+/** 要丟的卡片（已經確認或已經送出）：不收著。 */
+function discard() {
+  document.removeEventListener('keydown', onKey);
+  current.detail.remove();
+  current = undefined;
+}
 function live() {
-  if (current !== undefined && !current.row.isConnected) {
-    document.removeEventListener('keydown', onKey);
-    current = undefined;
-  }
+  if (current !== undefined && !current.row.isConnected) park();
   return current;
 }
 export const openCardId = () => live()?.id;
 
+/** 登出、換帳號：填到一半的內容不留給下一個人。 */
+export function forgetCards() {
+  parked.clear();
+  if (current === undefined) return;
+  document.removeEventListener('keydown', onKey);
+  current.detail.remove();
+  setOpen(current.row, false);
+  current = undefined;
+}
+
 /** 卡片裡有沒有還沒存的東西：面板開著，或備註欄與勾選跟原本不同。 */
-export function isCardDirty() {
-  const detail = live()?.detail;
-  if (detail === undefined) return false;
+export const isCardDirty = () =>
+  live() !== undefined && unsaved(current.detail);
+function unsaved(detail) {
   if (detail.querySelector('.appt-panel:not([hidden])') !== null) return true;
   return [...detail.querySelectorAll('.notes-form input')].some((field) =>
     field.type === 'checkbox'
@@ -304,13 +335,22 @@ function onKey(event) {
   void closeAppointmentCard();
 }
 
-/** 收起卡片；有沒存的內容先問（force 略過）。回傳 true＝收起了。 */
+/**
+ * 收起卡片；有沒存的內容先問（force 略過）。回傳 true＝收起了。`only`：只收這一筆的
+ * 卡片——送出後才收的地方要帶，等回應時員工可能已經打開別人的卡片在填。
+ * @param {{ force?: boolean, only?: string, restoreFocus?: boolean }} [options]
+ */
 export async function closeAppointmentCard({
   force = false,
+  only,
   restoreFocus = true
 } = {}) {
-  if (live() === undefined) return true;
+  // 送出成功後收這一張：重畫時若已經先收著了，一起丟掉，再打開不會看到舊的面板。
+  if (force && only !== undefined) parked.delete(only);
+  if (live() === undefined || (only !== undefined && current.id !== only))
+    return true;
   if (!force && isCardDirty()) {
+    const { id } = current;
     const keep = await current.deps.confirm(
       '這張卡片有還沒存的內容，收起來就會不見。',
       {
@@ -321,6 +361,13 @@ export async function closeAppointmentCard({
       }
     );
     if (!keep) return false;
+    // 確認框開著的時候那一列可能已經重畫掉：說了要丟，就不收著。
+    parked.delete(id);
+    if (current === undefined || current.id !== id) return true;
+    if (!current.row.isConnected) {
+      discard();
+      return true;
+    }
   }
   const { row, detail } = current;
   const hadFocus = detail.contains(document.activeElement);
@@ -388,27 +435,51 @@ function wire(detail, deps) {
       payload = { reasonCode: data.get('reason') };
     }
     const done = await deps.run(kind, id, payload, event.submitter);
-    if (done) await closeAppointmentCard({ force: true });
+    if (done) await closeAppointmentCard({ force: true, only: id });
   });
+}
+
+/** 資料與動作換成這筆預約現在的樣子；備註與打開的面板不動。 */
+function drawActions(detail, row, state, appointment) {
+  const parts = actionParts(state, appointment, {
+    find: row.classList.contains('is-find')
+  });
+  detail.querySelector('[data-card-facts]').innerHTML = assertRenderable(
+    factsHtml(state, appointment)
+  );
+  detail.querySelector('[data-card-actions]').innerHTML = assertRenderable(
+    parts.rest
+  );
+  detail.querySelector('[data-card-primary]').innerHTML = assertRenderable(
+    parts.primary
+  );
 }
 
 /**
  * 在這一列原地展開成卡片。`deps`：getState()、confirm()、run(kind, id, payload,
- * control)（取消、注意、改回的送出）、mountReschedule(form, id)、cover（黏住的結果訊息）。
+ * control)（取消、注意、改回的送出）、mountReschedule(form, id)、cover（黏住的結果訊息）、
+ * parked(id)（沒存的卡片先收著時告訴員工）。
  * 傳入的 row 只要是帶 data-appointment-card 的元素。
  */
 export async function openAppointmentCard(row, appointment, deps) {
   if (live()?.row === row) return true;
   if (!(await closeAppointmentCard())) return false;
   const state = deps.getState();
-  const holder = document.createElement('div');
-  holder.innerHTML = assertRenderable(
-    renderCardBody(state, appointment, {
-      find: row.classList.contains('is-find')
-    })
-  );
-  const detail = holder.firstElementChild;
-  activateFormPlaceholders(detail);
+  let detail = parked.get(appointment.id);
+  if (detail === undefined) {
+    const holder = document.createElement('div');
+    holder.innerHTML = assertRenderable(
+      renderCardBody(state, appointment, {
+        find: row.classList.contains('is-find')
+      })
+    );
+    detail = holder.firstElementChild;
+    activateFormPlaceholders(detail);
+    wire(detail, deps);
+  } else {
+    parked.delete(appointment.id);
+    drawActions(detail, row, state, appointment);
+  }
   row.append(detail);
   setOpen(row, true);
   current = {
@@ -418,7 +489,6 @@ export async function openAppointmentCard(row, appointment, deps) {
     deps,
     seen: signature(state, appointment)
   };
-  wire(detail, deps);
   document.addEventListener('keydown', onKey);
   // 標題列（上半那一列）留在畫面內；卡片比畫面高時對齊上緣。
   const tall = row.getBoundingClientRect().height > window.innerHeight * 0.8;
@@ -483,13 +553,8 @@ export function keepCardAcross(container, redraw) {
   const row = container.querySelector(
     `[data-appointment-card="${CSS.escape(current.id)}"]`
   );
-  if (row === null || appointment === undefined) {
-    // 這一筆被篩掉、換頁或已刪除：卡片收起來。
-    detail.remove();
-    document.removeEventListener('keydown', onKey);
-    current = undefined;
-    return;
-  }
+  // 這一筆被篩掉、換頁或已刪除：卡片收起來。
+  if (row === null || appointment === undefined) return park();
   current.row = row;
   row.append(detail);
   setOpen(row, true);
@@ -497,17 +562,7 @@ export function keepCardAcross(container, redraw) {
   if (now !== current.seen) {
     current.seen = now;
     const own = deps.own?.() === true;
-    const find = row.classList.contains('is-find');
-    detail.querySelector('[data-card-facts]').innerHTML = assertRenderable(
-      factsHtml(state, appointment)
-    );
-    const parts = actionParts(state, appointment, { find });
-    detail.querySelector('[data-card-actions]').innerHTML = assertRenderable(
-      parts.rest
-    );
-    detail.querySelector('[data-card-primary]').innerHTML = assertRenderable(
-      parts.primary
-    );
+    drawActions(detail, row, state, appointment);
     const notes = detail.querySelector('.appt-notes');
     if (notes !== null) {
       const typed = [...notes.querySelectorAll('input')].some((field) =>

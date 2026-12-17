@@ -32,10 +32,12 @@
   padding: 0;
 }
 
+/* 欄寬跟著畫面走：打開的登錄表單（多欄的格子）不會把整列撐得比畫面寬。 */
 .contact-row {
   border-bottom: 1px solid var(--line);
   display: grid;
   gap: var(--space-4xs);
+  grid-template-columns: minmax(0, 1fr);
   padding: var(--space-2xs) 0;
 }
 
@@ -66,7 +68,8 @@
 /* 電話：一般字重、淡底，前面一個電話圖示；手機上夠大好按。 */
 .followup-tel {
   align-items: center;
-  background: var(--surface-soft);
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-md);
   color: var(--ink);
   display: inline-flex;
@@ -188,32 +191,25 @@
   padding: var(--space-xs);
 }
 
+/* 一格一個欄位、左右對齊：手機一欄，寬的時候兩三欄。 */
 .followup-form .decision-card {
-  align-items: end;
+  align-items: start;
   background: transparent;
   border: 0;
   border-radius: 0;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
+  display: grid;
+  gap: var(--space-sm);
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 14rem), 1fr));
+  max-width: 52rem;
   padding: 0;
 }
 
-.followup-form .follow-up-row-primary {
+.followup-form .follow-up-row {
   display: contents;
 }
 
-.followup-form .follow-up-field,
-.followup-form .followup-when,
-.followup-form .followup-notice {
-  flex: 0 1 14rem;
+.followup-form .follow-up-field {
   min-width: 0;
-}
-
-.followup-form .followup-when {
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
 }
 
 .followup-form select,
@@ -222,8 +218,14 @@
   width: 100%;
 }
 
-.followup-form [data-follow-up-slot] {
-  flex: 1 1 100%;
+.followup-form
+  :is(
+    [data-follow-up-slot],
+    .follow-up-tags,
+    .follow-up-note,
+    .follow-up-submit
+  ) {
+  grid-column: 1 / -1;
   min-width: 0;
 }
 
@@ -253,10 +255,9 @@
   display: none;
 }
 
+/* 手機上整排寬、放最下面；寬的時候靠右。 */
 .followup-form .follow-up-submit {
-  justify-self: auto;
-  margin-inline-start: auto;
-  width: auto;
+  justify-self: stretch;
 }
 
 .followup-when,
@@ -319,6 +320,11 @@
 }
 
 @media (min-width: 48rem) {
+  .followup-form .follow-up-submit {
+    justify-self: end;
+    width: auto;
+  }
+
   .contact-row {
     align-items: center;
     column-gap: var(--space-md);
@@ -333,11 +339,6 @@
   .contact-row > .contact-form,
   .contact-row > .followup-form {
     grid-column: 1 / -1;
-  }
-
-  .followup-tel {
-    min-block-size: auto;
-    padding-block: var(--space-4xs);
   }
 
   .contact-acts .button {

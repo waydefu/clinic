@@ -31,12 +31,16 @@ export function deliveryFailureLines(item, displayTime) {
 /** 要人看一下的接手：誰、什麼時候、一句話說明（預約是對的，日曆要自己看）。 */
 export function takeoverNoticeLines(item, displayTime) {
   const reason = TAKEOVER_REASONS[item.reason] ?? '日曆上那一格需要看一下';
-  return [
-    whose(item, displayTime),
-    item.reason === 'delete_blocked'
-      ? `${reason}，請到 Google 日曆自己刪掉。`
-      : `${item.startsAt ? '預約是對的。' : ''}${reason}，請到 Google 日曆自己看一下。`
-  ];
+  let next;
+  if (item.reason === 'delete_blocked')
+    next = `${reason}，請到 Google 日曆自己刪掉。`;
+  else if (item.startsAt)
+    next = `預約是對的。${reason}，請到 Google 日曆看一下那個時間。`;
+  // 預約與日曆兩邊都沒有了：沒有東西要看，直接說不用處理。
+  else if (item.reason === 'event_gone')
+    next = `${reason}，預約也已經刪除或封存。不用處理，按「知道了」就好。`;
+  else next = `${reason}。預約已經刪除或封存，日曆上還看得到的話請自己刪掉。`;
+  return [whose(item, displayTime), next];
 }
 
 /** 「知道了」：只送路徑上的預約編號，誰按的與時間由伺服器記。 */

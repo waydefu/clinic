@@ -28,7 +28,7 @@ import {
   resolveApiClient
 } from './modules/api-client.js';
 import { upsertPatient } from './modules/patient-registry.js';
-import { runPendingAction } from './modules/async-action.js';
+import { latestTurn, runPendingAction } from './modules/async-action.js';
 import { icon } from './modules/icons.js';
 import {
   BOOKABLE_ITEMS,
@@ -682,7 +682,13 @@ function renderWeek() {
       : initialWeekStart(state, weekStart);
   const current = weekStart === currentWeekStart(state, today);
   elements['week-title'].textContent = current ? '本週' : '一週';
-  elements['week-range'].textContent = weekRangeText(weekStart, today);
+  elements['week-range'].replaceChildren(
+    ...weekRangeText(weekStart, today)
+      .split(/(?<=到)/)
+      .map((text) =>
+        Object.assign(document.createElement('span'), { textContent: text })
+      )
+  );
   elements['week-today'].hidden = current;
   elements['week-today'].style.display = current ? 'none' : '';
   const view = elements['week-view'];
@@ -792,10 +798,18 @@ new ResizeObserver(() =>
   )
 ).observe(elements.status);
 
+let statusSettle;
 function message(text, tone = 'info', anchorId, retry) {
   statusHash = window.location.hash;
   setText(elements.status, text);
   elements.status.dataset.state = tone;
+  // 成功的訊息黏在頂端幾秒就夠了；之後回到原來的位置，不一直蓋住下面的內容。
+  window.clearTimeout(statusSettle);
+  delete elements.status.dataset.settled;
+  if (tone === 'success')
+    statusSettle = window.setTimeout(() => {
+      elements.status.dataset.settled = '';
+    }, 6000);
   const target = anchorId === undefined ? undefined : elements[anchorId];
   if (inlineStatus !== undefined && inlineStatus !== target) {
     inlineStatus.hidden = true;
@@ -894,6 +908,14 @@ const rowControl = (row) =>
   ]
     .flatMap((selector) => [...(row?.querySelectorAll(selector) ?? [])])
     .find((control) => !control.disabled);
+
+/** 登出、換帳號：各頁填到一半的內容都不留給下一個人。 */
+function forgetDrafts() {
+  booking?.resetBooking(bookingContext);
+  cardModule?.forgetCards();
+  editingFollowUps.clear();
+  elements['follow-up-list'].replaceChildren();
+}
 
 async function post(path, body = {}) {
   const previousSession = {
@@ -1009,7 +1031,7 @@ async function post(path, body = {}) {
         path === '/workspace/logout' ||
         sessionChanged
       )
-        booking?.resetBooking(bookingContext);
+        forgetDrafts();
       if (!['/workspace/logout', '/reset'].includes(path)) {
         enforceRoleDomBoundary();
         // 自己剛送出的寫入：展開中的卡片不把這次更新當成「別人改的」。
@@ -1440,13 +1462,18 @@ const pickerContext = {
   runUiAction,
   selectSlot: (id) => booking.selectSlot(bookingContext, id)
 };
+const pickerTurn = latestTurn();
 async function picker(name, host, ...args) {
   if (!host.hasChildNodes()) host.textContent = '載入月曆中…';
+  // 「約回診」會先後要求畫初診、回診兩次；後面那次的程式可能先載好。
+  const isLatest = pickerTurn(host);
   let pickers;
   try {
     pickers = await import('./modules/slot-pickers.js');
+    if (!isLatest()) return;
     await pickers[name](pickerContext, ...args);
   } catch {
+    if (!isLatest()) return;
     // 模組沒抓到時瀏覽器會記住失敗，再 import 也不會重抓，只能重新整理。
     host.hidden = false;
     host.innerHTML = assertRenderable(
@@ -2049,7 +2076,7 @@ elements['login-form'].addEventListener('submit', async (event) => {
 });
 
 elements['logout'].addEventListener('click', async () => {
-  booking?.resetBooking(bookingContext);
+  forgetDrafts();
   await runCalendarPilotLogout(elements['logout']);
 });
 
@@ -2129,8 +2156,12 @@ async function setBookingTakeover(detail) {
     if (state?.workspace?.authenticated === true) break;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
+  if (state?.workspace?.authenticated !== true)
+    return message(
+      '工作臺的資料還沒讀完，日曆那一筆沒有打開。請回日曆審核頁再按一次。',
+      'error'
+    );
   if (
-    state?.workspace?.authenticated !== true ||
     !isInternalTestBookingEnabled() ||
     !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
     !OPAQUE_ID.test(String(detail?.candidateId ?? '')) ||
@@ -2300,6 +2331,14 @@ const cardDeps = {
       form.querySelector('[data-slot-host]'),
       form,
       id
+    ),
+  // 換頁、換篩選讓那一列不見：畫完才說，不然會被換頁清掉。
+  parked: (id) =>
+    queueMicrotask(() =>
+      message(
+        `${appointmentTarget(state, id)}還有沒存的內容，先幫你留著；再打開這一筆就會接回來。`,
+        'info'
+      )
     ),
   run: runCardAction
 };
@@ -2556,7 +2595,12 @@ async function revealFollowUpForm(id) {
   const form = document.querySelector(
     `[data-follow-up-form="${CSS.escape(id)}"]`
   );
-  scrollToElement(form, 'center', elements.status);
+  // 捲到這一列的最上面：剛出現的結果訊息下面就是客人的名字，看得出在替誰登錄。
+  scrollToElement(
+    form?.closest('[data-followup-row]'),
+    'start',
+    elements.status
+  );
   form?.querySelector('select, input, button')?.focus({ preventScroll: true });
 }
 
@@ -2718,7 +2762,7 @@ onRows('click', async (event) => {
       PERMISSIONS.DELETE_APPOINTMENT
     );
     const answer = await confirmWithReason(
-      `刪除 ${appointmentTarget(state, id)} 的預約紀錄？時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（稽核仍會留下這次刪除）。此動作無法復原。`,
+      `刪除 ${appointmentTarget(state, id)} 的預約紀錄？時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（操作紀錄仍會留下這次刪除）。刪了就不能復原。`,
       {
         reasons: DELETE_APPOINTMENT_REASONS,
         label: '刪除理由',
@@ -2741,8 +2785,7 @@ onRows('click', async (event) => {
           reasonCode: answer.reasonCode,
           authorizationSecret: answer.secret
         }),
-      onSuccess: () =>
-        message('預約紀錄已刪除，時段已釋放，稽核已留存。', 'success'),
+      onSuccess: () => message('已刪除這筆預約紀錄，時段空出來了。', 'success'),
       failureMessage: (error) => `未刪除：${error.message}`
     });
     return;
@@ -2850,7 +2893,7 @@ onRows('submit', async (event) => {
       message(`預約已改期：${appointmentTarget(state, id)}。`, 'success'),
     failureMessage: (error) => `未改期：${error.message}`
   });
-  if (done) await cardModule?.closeAppointmentCard({ force: true });
+  if (done) await cardModule?.closeAppointmentCard({ force: true, only: id });
 });
 
 // 欄位下方的中文說明，不用瀏覽器的驗證氣泡——瀏覽器是英文時氣泡就是英文（#8、D10）。
@@ -2910,21 +2953,18 @@ elements['follow-up-list'].addEventListener('submit', async (event) => {
   event.preventDefault();
   const appointmentId = form.dataset.followUpForm;
   const data = new FormData(form);
-  // 決定存檔後即從逐筆回診確認消失（需要回診→清單回診版、不需要→移除）。
-  editingFollowUps.delete(appointmentId);
   const managerId = data.get('managerId');
   // 大概多久以後換成的目標日期；有問題時已在畫面上說明，不送出。
   const extras = followupPage.decisionExtras(followUpContext, form);
-  if (extras === undefined) {
-    editingFollowUps.add(appointmentId);
-    return;
-  }
+  if (extras === undefined) return;
   await runUiAction({
     control: event.submitter,
     pendingLabel: '儲存中…',
     pendingMessage: '正在儲存回診指示，請稍候。',
-    action: () =>
-      post(
+    action: () => {
+      // 決定存檔後即從逐筆回診確認消失（需要回診→清單回診版、不需要→移除）。
+      editingFollowUps.delete(appointmentId);
+      return post(
         `/follow-ups/${appointmentId}`,
         state.online
           ? { status: data.get('status'), ...extras }
@@ -2937,12 +2977,18 @@ elements['follow-up-list'].addEventListener('submit', async (event) => {
               medicalRecordNumber: data.get('medicalRecordNumber') ?? '',
               managerId
             }
-      ),
+      );
+    },
     onSuccess: () => {
       message(
         managerId ? '回診指示與個管指派已登錄。' : '回診指示已登錄。',
         'success'
       );
+    },
+    failureMessage: (error) => {
+      // 沒存成：表單留著，下一次重畫不會把填好的收掉。
+      editingFollowUps.add(appointmentId);
+      return error.message;
     }
   });
 });

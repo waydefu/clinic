@@ -155,7 +155,9 @@
 #booking-form #booking-slot-group > .field-error {
   margin-bottom: var(--space-2xs);
 }
-#booking-form [aria-invalid='true'] > .tag-option {
+/* 單選組標 aria-invalid；「看什麼」是複選，說明接在組裡，一樣畫紅框。 */
+#booking-form [aria-invalid='true'] > .tag-option,
+#booking-form .chip-set:has(> .field-error) > .tag-option {
   border-color: var(--danger);
 }
 
@@ -269,6 +271,10 @@
   gap: var(--space-2xs);
   justify-content: flex-end;
 }
+/* 這一條本身是淡綠色，次要按鈕用白底才看得出是按鈕。 */
+.booking-done-acts > .button-tertiary {
+  background: var(--surface);
+}
 
 /* 底部的條：選好的時間、送出鍵；送不出去的原因也寫在這裡。 */
 .booking-form > .booking-dock {
@@ -323,8 +329,10 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
   .booking-form {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
   }
+  /* 選回診客人，或時間照日曆不能改：沒有月曆，左右兩欄會空一大塊，改成一欄。 */
   .booking-form > .booking-dock,
-  .booking-form.is-picking > div {
+  .booking-form.is-picking > div,
+  .booking-form:has([data-locked-time]) > div {
     grid-column: 1 / -1;
   }
 }

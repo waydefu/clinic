@@ -283,6 +283,12 @@ export function renderSettingsPages(ctx) {
     '[data-authorization-row]',
     '組授權碼'
   );
+  // 一組都沒有時，清單那裡已經寫了「還沒有授權碼」。
+  if (
+    elements['delegation-list'].querySelector('[data-authorization-row]') ===
+    null
+  )
+    elements['delegation-summary'].textContent = '';
   elements['audit-events'].innerHTML = assertRenderable(
     renderAudit(state, auditFilter)
   );
@@ -332,11 +338,34 @@ export function bindSettingsPages(ctx) {
     const weekdays = [...checked].map((item) => Number(item.value));
     if (weekdays.length === 0)
       return message(
-        '未加入草稿：至少選擇一個星期。',
+        '還沒加入：先選要加到星期幾。',
         'error',
         'weekly-form-status'
       );
-    await updateDraft(
+    const span = {
+      startLocalTime: elements['weekly-start'].value,
+      endLocalTime: elements['weekly-end'].value
+    };
+    const named = (days) =>
+      `星期${days.map((day) => WEEKDAY_LABELS[day].slice(1)).join('、')}`;
+    const hours = `${span.startLocalTime}–${span.endLocalTime}`;
+    // 重疊時先說是星期幾，不等存檔才收到一句「不可重疊」。
+    const clash = weekdays.filter((weekday) =>
+      ctx.state.scheduleDraft.weeklyAvailability
+        .find((item) => item.weekday === weekday)
+        ?.intervals.some(
+          (interval) =>
+            interval.startLocalTime < span.endLocalTime &&
+            span.startLocalTime < interval.endLocalTime
+        )
+    );
+    if (clash.length > 0)
+      return message(
+        `還沒加入：${named(clash)}已經有和 ${hours} 重疊的時段。`,
+        'error',
+        'weekly-form-status'
+      );
+    const added = await updateDraft(
       (draft) => {
         for (const weekday of weekdays) {
           let entry = draft.weeklyAvailability.find(
@@ -346,21 +375,19 @@ export function bindSettingsPages(ctx) {
             entry = { weekday, intervals: [] };
             draft.weeklyAvailability.push(entry);
           }
-          entry.intervals.push({
-            startLocalTime: elements['weekly-start'].value,
-            endLocalTime: elements['weekly-end'].value
-          });
+          entry.intervals.push({ ...span });
           entry.intervals.sort((a, b) =>
             a.startLocalTime.localeCompare(b.startLocalTime)
           );
         }
         draft.weeklyAvailability.sort((a, b) => a.weekday - b.weekday);
       },
-      `已為 ${weekdays.length} 個星期加入營業時間草稿。`,
+      `${named(weekdays)} ${hours} 加好了，還沒發布。`,
       'weekly-form-status',
       event.submitter,
-      '未加入草稿'
+      '還沒加入'
     );
+    if (added) for (const item of checked) item.checked = false;
   });
 
   // 休診是整天，沒有開始與結束可填。
@@ -394,7 +421,7 @@ export function bindSettingsPages(ctx) {
           entry
         ].sort((a, b) => a.date.localeCompare(b.date));
       },
-      '日期例外已加入營業時間草稿。',
+      '這一天加好了，還沒發布。',
       'date-exception-form-status',
       event.submitter,
       '未加入草稿'
@@ -455,7 +482,7 @@ export function bindSettingsPages(ctx) {
           draft.blockedTimes[kind].push(time);
         draft.blockedTimes[kind].sort();
       },
-      '固定不開放時間已加入營業時間草稿。',
+      '固定不開放的時間加好了，還沒發布。',
       'blocked-times-form-status',
       event.submitter,
       '未套用'
@@ -545,7 +572,7 @@ export function bindSettingsPages(ctx) {
             blockedKind
           ].filter((time) => time !== blockedTime);
       },
-      '營業時間草稿項目已刪除。',
+      '拿掉了，還沒發布。',
       'schedule-toolbar-status',
       weekly ?? exception ?? closure ?? blockedChip,
       '未刪除'
@@ -555,7 +582,7 @@ export function bindSettingsPages(ctx) {
   elements['publish-schedule'].addEventListener('click', async () => {
     if (
       !(await confirmDialog(
-        '發布後將重新產生患者可預約時段。系統會阻擋影響既有預約的變更，是否繼續？',
+        '發布後，客人就會看到新的時段。如果有已經約好的客人會受影響，系統會先擋下來，列出是哪些時間。要發布嗎？',
         { confirmLabel: '發布營業時間' }
       ))
     )

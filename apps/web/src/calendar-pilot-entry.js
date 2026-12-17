@@ -554,15 +554,15 @@ const HEALTH_LABELS = Object.freeze({
 
 const VALIDATION_LABELS = Object.freeze({
   title_missing: '缺少標題',
-  title_format_invalid: '標題不符合統一格式',
+  title_format_invalid: '標題看不出是哪位客人、初診還是回診',
   patient_code_unknown: '客人代碼不存在',
   time_missing: '缺少開始或結束時間',
-  time_invalid: '開始與結束時間無效',
+  time_invalid: '開始或結束時間不對',
   appointment_all_day: '預約不能設為整天',
   appointment_duration_invalid: '預約必須為 30 分鐘',
-  appointment_off_grid: '預約不在合法格線上',
-  appointment_outside_hours: '預約不在開放時段內',
-  busy_reason_unknown: '忙碌原因不在允許清單'
+  appointment_off_grid: '時間沒有對到時段',
+  appointment_outside_hours: '那個時間沒有開放預約',
+  busy_reason_unknown: '看不出忙碌的原因'
 });
 
 const UNDOABLE = '送出後無法復原。';
@@ -615,7 +615,7 @@ function candidateDecisions(candidate) {
             'reject',
             candidate.titlePrefill ? '不新增預約' : '標記已處理',
             '已標記為已處理。',
-            `Google 日曆上的${name}不會對應到任何預約，也不會寫入診所資料。`
+            `Google 日曆上的${name}會留著，診所這邊不會多一筆預約，這裡也不再提醒。`
           )
     ];
   if (candidate.kind === 'conflict' || candidate.status === 'conflict') {
@@ -701,12 +701,6 @@ function candidateItem(candidate, correctionContext) {
   item.innerHTML = assertRenderable(
     `<div class="cp-row"><div class="cp-main"><strong class="cp-headline"></strong><p class="cp-subtle cp-detail"></p><ul class="cp-validation" data-validation-errors></ul><p class="cp-subtle cp-meta"></p></div><dl class="cp-diff" data-candidate-diff></dl><div class="cp-actions"></div></div>`
   );
-  const headline = candidateHeadline(candidate);
-  const mark = document.createElement('mark');
-  mark.textContent = headline.mark;
-  if (headline.deleted) mark.className = 'cp-mark-del';
-  item.querySelector('strong').append(headline.before, mark);
-  const detail = item.querySelector('.cp-detail');
   const handmade =
     candidate.kind === 'unmatched' &&
     candidate.status === 'unmatched' &&
@@ -714,6 +708,12 @@ function candidateItem(candidate, correctionContext) {
   const block = handmade
     ? takeoverBlock(candidate, correctionContext.availability)
     : undefined;
+  const headline = candidateHeadline(candidate, block);
+  const mark = document.createElement('mark');
+  mark.textContent = headline.mark;
+  if (headline.deleted) mark.className = 'cp-mark-del';
+  item.querySelector('strong').append(headline.before, mark);
+  const detail = item.querySelector('.cp-detail');
   // 不能直接新增時，原因與下一步寫在下面那一段，這裡不再叫人先去約。
   if (block === undefined || candidate.titlePrefill !== undefined)
     detail.textContent = candidateDetail(candidate, handmade);
@@ -763,8 +763,17 @@ function candidateItem(candidate, correctionContext) {
       const note = document.createElement('p');
       note.className = 'cp-subtle cp-takeover-block';
       note.dataset.takeoverBlock = '';
-      note.textContent = `不能直接新增：${block.reason}${block.next}`;
+      // 標題已經寫了原因的，這裡只寫下一步。
+      note.textContent =
+        candidate.titlePrefill === undefined
+          ? `不能直接新增。${block.next}`
+          : `不能直接新增：${block.reason}${block.next}`;
       item.querySelector('.cp-main').append(note);
+      const book = document.createElement('a');
+      book.className = 'cp-button';
+      book.href = '/staff#booking-section';
+      book.textContent = '去建立預約';
+      item.querySelector('.cp-actions').append(book);
     }
   }
   const validation = item.querySelector('[data-validation-errors]');
@@ -786,7 +795,7 @@ function candidateItem(candidate, correctionContext) {
   ) {
     const correct = document.createElement('button');
     correct.className = 'cp-button cp-button-primary';
-    correct.textContent = '修正格式';
+    correct.textContent = '補上資料';
     // 同卡的決定還在送出時不開修正對話框（處理中只標 aria-disabled，仍收得到 click）。
     correct.addEventListener('click', async () => {
       if (isLocked(correct)) return;
@@ -1108,7 +1117,7 @@ function applicationShell({ isPatient, view, denied, showMaintainerLink }) {
         }
         ${denied || isPatient || maintainerPage ? '' : reviewBody}
       </main>
-      ${denied || isPatient || maintainerPage ? '' : '<dialog class="cp-dialog" data-correction-dialog aria-label="修正格式"></dialog>'}
+      ${denied || isPatient || maintainerPage ? '' : '<dialog class="cp-dialog" data-correction-dialog aria-label="補上資料"></dialog>'}
     </div>`);
   const shell = template.firstElementChild;
   activateFormPlaceholders(shell);
@@ -1247,7 +1256,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         ? '已停止'
         : (HEALTH_LABELS[sync.health] ?? '未知');
     shell.querySelector('[data-sync-summary]').textContent = reviewPage
-      ? '同步資訊'
+      ? '日曆連線狀況'
       : `同步${health.replace(/^同步/, '')}・待確認 ${sync.pendingCandidateCount}・兩邊都改過 ${sync.conflictCount}`;
     const statusGrid = shell.querySelector('[data-status-grid]');
     for (const [label, value] of syncMetrics(sync, health)) {

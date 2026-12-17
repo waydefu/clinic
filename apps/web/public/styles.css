@@ -2547,7 +2547,7 @@ dialog {
 }
 .confirm-dialog-reason :is(select, input),
 .confirm-dialog-secret input {
-  background: var(--surface);
+  background-color: var(--surface);
   border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   color: var(--ink);
