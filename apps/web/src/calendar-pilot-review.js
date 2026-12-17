@@ -269,6 +269,45 @@ export function incompleteListNotice(sync, candidates) {
   return '';
 }
 
+/** 每 5 分鐘同步一次；超過 10 分鐘沒成功就當作停了（和 worker 的警報同一個門檻）。 */
+const SYNC_STALE_AFTER_MS = 10 * 60_000;
+
+function elapsed(ms) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return `${minutes} 分鐘`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} 小時` : `${Math.floor(hours / 24)} 天`;
+}
+
+/**
+ * 同步停了就直接說（P26）：清單空的不代表 Google 上沒有新變更。
+ * 測試已結束時另有說明，這裡不重複。
+ */
+export function staleSyncNotice(sync, now = Date.now()) {
+  if (sync.health === 'expired') return '';
+  // 剛換來源、第一次同步還沒完成：伺服器清掉時間並標成同步中。
+  if (!sync.lastSuccessfulSyncAt)
+    return sync.health === 'healthy'
+      ? ''
+      : 'Google 日曆還沒有同步完成，目前看到的清單可能不完整。';
+  const age = now - Date.parse(sync.lastSuccessfulSyncAt);
+  return age > SYNC_STALE_AFTER_MS
+    ? `Google 日曆已經 ${elapsed(age)}沒有同步，之後的變更還看不到。請通知維護者。`
+    : '';
+}
+
+/** 待審最久的那一筆放了幾天；不到一天不說。 */
+export function oldestWait(candidates, now = Date.now()) {
+  const days = Math.floor(
+    (now -
+      Math.min(...candidates.map(({ createdAt }) => Date.parse(createdAt)))) /
+      86_400_000
+  );
+  return days >= 1 && Number.isFinite(days)
+    ? `，最早的一筆已經放了 ${days} 天`
+    : '';
+}
+
 /** 同步指標：API 回的上次與下次同步時間也要看得到（台北時間）。 */
 export function syncMetrics(sync, healthLabel) {
   return [

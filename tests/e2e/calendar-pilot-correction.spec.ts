@@ -1742,6 +1742,36 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     ).toBeLessThan(568);
   });
 
+  // P26：同步停了要直接說，不能只剩一張空清單。
+  test('says when Google Calendar has stopped syncing', async ({ page }) => {
+    await mockReview(page, {
+      statusGet: async (_count, route) => {
+        await route.fulfill({
+          json: {
+            health: 'healthy',
+            activeSource: null,
+            lastSuccessfulSyncAt: '2026-01-01T00:00:00.000Z',
+            nextScheduledSyncAt: '2026-01-01T00:05:00.000Z',
+            pendingCandidateCount: 5,
+            conflictCount: 4,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
+      }
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/staff?calendarPilot=1');
+    const notice = page.locator('[data-stale-sync]');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText(/已經 \d+ 天沒有同步/);
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+    ).toBeLessThanOrEqual(0);
+  });
+
   test('shows the last and next sync in Taipei time and reads the list again on request', async ({
     page
   }) => {
@@ -1786,6 +1816,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       )
     ).toEqual([1, 1, 1, 1, 1, 1]);
     await expect(page.locator('[data-sync-summary]')).toBeHidden();
+    await expect(page.locator('[data-stale-sync]')).toHaveCount(0);
     const reads = state.candidateReads;
     await page.getByRole('button', { name: '重新整理' }).click();
     await expect.poll(() => state.candidateReads).toBe(reads + 1);

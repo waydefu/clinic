@@ -66,6 +66,8 @@ import {
   renderComparison,
   sourceLabels,
   incompleteListNotice,
+  oldestWait,
+  staleSyncNotice,
   syncMetrics,
   timeParts,
   whenSpans
@@ -1535,6 +1537,14 @@ async function renderApplication() {
       metric.append(labelNode, ' ', valueNode);
       statusGrid.append(metric);
     }
+    const stale = staleSyncNotice(sync);
+    if (stale !== '') {
+      const notice = document.createElement('p');
+      notice.className = 'cp-alert';
+      notice.dataset.staleSync = '';
+      notice.textContent = stale;
+      shell.querySelector('[data-sync-details]').after(notice);
+    }
   }
   if (plan.view === 'review' && !isPatient) {
     const candidateList = shell.querySelector('[data-candidates]');
@@ -1559,7 +1569,7 @@ async function renderApplication() {
     // 篩選筆數寫在狀態列（role=status）：看得到，報讀器也會唸。
     const countFiltered = (visible) =>
       candidateFilter.value === 'all'
-        ? `共 ${candidates.length} 筆`
+        ? `共 ${candidates.length} 筆${oldestWait(candidates)}`
         : `${candidateFilter.selectedOptions[0]?.textContent}：${visible} 筆`;
     filterSummary = countFiltered(candidates.length);
     shell
