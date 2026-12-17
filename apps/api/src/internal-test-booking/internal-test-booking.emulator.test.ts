@@ -1150,6 +1150,19 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     const createdBody = JSON.parse(created.payload) as {
       appointmentId: string;
     };
+    const calendar = new InMemoryCalendar();
+    const outbox = createInternalTestOutboxRuntime({
+      db,
+      maintenanceControl: syntheticOpenMaintenanceControl(),
+      calendar,
+      clock: () => NOW,
+      random: () => 0.5
+    });
+    // On the calendar first, so the delete has an event to take away.
+    await outbox.run();
+    expect(
+      [...calendar.events.values()].map((event) => event.appointmentId)
+    ).toContain(createdBody.appointmentId);
 
     const denied = await harness.inject({
       method: 'POST',
@@ -1208,14 +1221,6 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       )
     ).toBe(true);
 
-    const calendar = new InMemoryCalendar();
-    const outbox = createInternalTestOutboxRuntime({
-      db,
-      maintenanceControl: syntheticOpenMaintenanceControl(),
-      calendar,
-      clock: () => NOW,
-      random: () => 0.5
-    });
     await outbox.run();
     expect(calendar.cancelCount).toBeGreaterThanOrEqual(1);
     expect(
