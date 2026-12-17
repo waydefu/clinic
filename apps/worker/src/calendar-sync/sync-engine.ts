@@ -161,6 +161,12 @@ export interface CalendarMirrorMutation {
       readonly nanoseconds: number;
     };
   };
+  /**
+   * The link the stored mirror had when this run read it. A review that adopted
+   * or released the event since then is not overwritten: the commit fails and
+   * the next run reads it again. Transient, never persisted.
+   */
+  readonly mirrorGuard?: { readonly linkId?: string };
   readonly candidate?: CalendarCandidateDraft;
   /** Transient contact data for a server-side lookup; never persisted. */
   readonly suggestionContact?: CalendarContactSuggestion;
@@ -225,6 +231,8 @@ export interface CalendarSyncRepository {
     /** The linked record could not be read, so it never counts as a match. */
     readonly unreadable?: true;
   }>;
+  /** The busy time the clinic adopted under this link, as adopted. */
+  loadAdoptedBusy(linkId: string): Promise<ParsedCalendarEntry | undefined>;
   loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<AuthoritativeAppointmentProjection | undefined>;
@@ -485,12 +493,23 @@ export class CalendarSyncEngine {
           }
           if (existing?.unreadable === true) malformed += 1;
 
+          const identity = resolveCalendarEventIdentity(event);
+          // What a deletion takes back is what the clinic adopted. The event's
+          // last title may no longer say so (renamed first, then deleted), and
+          // an adopted busy time keeps customers out until it is released.
+          const adoptedBusy =
+            event.status === 'cancelled' &&
+            identity.appointmentId === undefined &&
+            isCalendarLinkId(existing?.linkId)
+              ? await fromRepository(
+                  this.repository.loadAdoptedBusy(existing.linkId)
+                )
+              : undefined;
           const parsed =
             event.status === 'cancelled'
-              ? (existing?.parsed ?? invalidCancelledEntry())
+              ? (adoptedBusy ?? existing?.parsed ?? invalidCancelledEntry())
               : parseCalendarEntry(event, configuration.knownPatientCodes);
           if (event.status !== 'cancelled' && !parsed.ok) parseFailures += 1;
-          const identity = resolveCalendarEventIdentity(event);
           const clinicAppointmentId =
             identity.logicalKind === 'appointment'
               ? identity.appointmentId
@@ -568,7 +587,10 @@ export class CalendarSyncEngine {
                 detection.appointmentId
               )
             ));
-          let kind = candidateKind(existing, event.status, parsed);
+          let kind =
+            adoptedBusy === undefined
+              ? candidateKind(existing, event.status, parsed)
+              : 'release_block';
           if (detection.action === 'skip_echo' || stalePendingProjection)
             kind = undefined;
           else if (
@@ -624,7 +646,7 @@ export class CalendarSyncEngine {
           // deletion passing unseen.
           const unknownDeletion =
             existing?.unreadable === true &&
-            !existing.parsed.ok &&
+            !parsed.ok &&
             existing.externalStatus !== 'cancelled' &&
             event.status === 'cancelled' &&
             identity.logicalKind === undefined;
@@ -668,6 +690,10 @@ export class CalendarSyncEngine {
                 : (existing?.localDirty ?? false),
             updatedAt: now
           };
+          const mirrorGuard = {
+            mirrorGuard:
+              existing?.linkId === undefined ? {} : { linkId: existing.linkId }
+          };
           const supersedes =
             existing === undefined || existing.etag === '' || unchanged
               ? {}
@@ -685,6 +711,7 @@ export class CalendarSyncEngine {
           ) {
             mutations.push({
               mirror,
+              ...mirrorGuard,
               ...appointmentGuard,
               ...managedProjectionGuard,
               ...supersedes
@@ -737,6 +764,7 @@ export class CalendarSyncEngine {
               : undefined;
           mutations.push({
             mirror,
+            ...mirrorGuard,
             ...appointmentGuard,
             ...managedProjectionGuard,
             ...supersedes,

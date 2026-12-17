@@ -199,4 +199,10 @@ test('switching month brings the selected day back into view', async ({
   await expect(strip.locator('[aria-selected="true"]')).toBeInViewport({
     ratio: 0.99
   });
+
+  // The height kept for the month switch goes away with the next list.
+  const slots = page.locator('#patient-slots');
+  await expect(slots).toHaveAttribute('style', /min-height/);
+  await page.locator('[data-patient-slot]').first().click();
+  expect(await slots.evaluate((el) => el.style.minHeight)).toBe('');
 });

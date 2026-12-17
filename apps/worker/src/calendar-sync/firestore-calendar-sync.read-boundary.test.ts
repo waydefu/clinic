@@ -637,4 +637,56 @@ describe('CAL-PILOT worker mirror read', () => {
     expect(String(warn.mock.calls[0]?.[0])).not.toContain('A17');
     warn.mockRestore();
   });
+
+  describe('the busy time adopted under a link', () => {
+    const adopted = {
+      projectionId: 'block_1',
+      kind: 'busy',
+      displayLabel: '忙碌：會議',
+      startsAt: '2030-01-02T06:00:00.000Z',
+      endsAt: '2030-01-02T07:00:00.000Z',
+      sourceVersion: 1,
+      bookingKind: null,
+      serviceId: null,
+      busyReason: 'meeting'
+    };
+    const load = (data: unknown) =>
+      new FirestoreCalendarSyncRepository(
+        {
+          collection: () => ({
+            doc: () => ({ get: () => Promise.resolve({ data: () => data }) })
+          })
+        } as unknown as Firestore,
+        'synthetic'.repeat(8)
+      ).loadAdoptedBusy('block_1');
+
+    it('is read back as the clinic stored it', async () => {
+      await expect(load(adopted)).resolves.toEqual({
+        ok: true,
+        kind: 'busy',
+        busyReason: 'meeting',
+        displayLabel: '忙碌：會議',
+        startsAt: '2030-01-02T06:00:00.000Z',
+        endsAt: '2030-01-02T07:00:00.000Z'
+      });
+    });
+
+    it('is absent once released, and for an adopted booking', async () => {
+      await expect(load(undefined)).resolves.toBeUndefined();
+      await expect(
+        load({ ...adopted, kind: 'appointment', busyReason: null })
+      ).resolves.toBeUndefined();
+    });
+
+    it('is skipped with a warning when the record is unreadable', async () => {
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      await expect(load({ ...adopted, startsAt: 7 })).resolves.toBeUndefined();
+      expect(String(warn.mock.calls[0]?.[0])).toContain(
+        'calendar_sync_projection_unreadable'
+      );
+      warn.mockRestore();
+    });
+  });
 });

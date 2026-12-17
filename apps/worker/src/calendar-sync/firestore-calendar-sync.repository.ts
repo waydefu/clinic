@@ -6,6 +6,7 @@ import {
   CalendarPilotCandidateSyncRecordSchema,
   CalendarPilotLeaseConfigurationRecordSchema,
   CalendarPilotMirrorRecordSchema,
+  CalendarPilotParsedEntrySchema,
   CalendarPilotSourceConfigurationSchema,
   CalendarPilotSourceRecordSchema,
   CalendarPilotSyncStateRecordSchema,
@@ -52,6 +53,7 @@ const MIRRORS = 'calendar_pilot_mirrors';
 const CANDIDATES = 'calendar_pilot_candidates';
 const PREFLIGHTS = 'calendar_pilot_preflights';
 const APPOINTMENTS = 'calendar_pilot_appointments';
+const PROJECTIONS = 'calendar_pilot_projections';
 const AUDITS = 'calendar_pilot_audit_events';
 const PATIENT_LOOKUP_INDEX = 'patient_lookup_index_v2';
 const CLINIC_PATIENTS = 'patients';
@@ -333,6 +335,25 @@ export class FirestoreCalendarSyncRepository
     return { matches, ...(readVersion === undefined ? {} : { readVersion }) };
   }
 
+  public async loadAdoptedBusy(
+    linkId: string
+  ): Promise<ParsedCalendarEntry | undefined> {
+    const projection = await this.db.collection(PROJECTIONS).doc(linkId).get();
+    const data: Record<string, unknown> = projection.data() ?? {};
+    if (data['kind'] !== 'busy') return undefined;
+    const stored = CalendarPilotParsedEntrySchema.safeParse({
+      ok: true,
+      kind: 'busy',
+      busyReason: data['busyReason'],
+      displayLabel: data['displayLabel'],
+      startsAt: data['startsAt'],
+      endsAt: data['endsAt']
+    });
+    if (stored.success) return stored.data;
+    warnUnreadableRecord('calendar_sync_projection_unreadable');
+    return undefined;
+  }
+
   public async hasPendingClinicProjection(
     appointmentId: string
   ): Promise<boolean> {
@@ -479,6 +500,37 @@ export class FirestoreCalendarSyncRepository
           if (!unchanged)
             throw new Error('Calendar appointment changed before sync commit.');
         });
+      }
+      // A review links or releases the mirror in its own transaction. Reading
+      // the mirrors here keeps this rewrite from dropping that link.
+      const guardedMirrors = commit.mutations.filter(
+        (mutation) => mutation.mirrorGuard !== undefined
+      );
+      if (guardedMirrors.length > 0) {
+        const stored = new Map(
+          (
+            await transaction.getAll(
+              ...[
+                ...new Set(
+                  guardedMirrors.map((mutation) => mutation.mirror.mirrorId)
+                )
+              ].map((id) => this.db.collection(MIRRORS).doc(id))
+            )
+          ).map((document) => [
+            document.id,
+            // Same reading as findMirror: an unreadable link counts as none.
+            CalendarPilotMirrorRecordSchema.shape.linkId.safeParse(
+              document.data()?.['linkId']
+            ).data
+          ])
+        );
+        if (
+          guardedMirrors.some(
+            ({ mirror, mirrorGuard }) =>
+              stored.get(mirror.mirrorId) !== mirrorGuard?.linkId
+          )
+        )
+          throw new Error('Calendar mirror changed before sync commit.');
       }
       const candidateDocuments = await Promise.all(
         commit.mutations

@@ -727,6 +727,7 @@ function compactDateLabel(dateKey) {
 }
 
 function renderSlots() {
+  elements['patient-slots'].style.minHeight = '';
   const slots = availableSlots();
 
   const groups = groupSlotsByDate(slots);
@@ -1144,7 +1145,6 @@ function bindSlotTabs(id, key, activate) {
     if (bookingSubmissionPending || button === null) return;
     const value = button.getAttribute(attr);
     activate(value);
-    renderSlots();
     // 整排重畫過，焦點還給同一顆，鍵盤使用者才不會失去位置。
     box.querySelector(`[${attr}="${value}"]`)?.focus({ preventScroll: true });
   });
@@ -1158,13 +1158,12 @@ function bindSlotTabs(id, key, activate) {
     const value =
       tabs[(current + offset + tabs.length) % tabs.length].getAttribute(attr);
     activate(value);
-    renderSlots();
     box.querySelector(`[${attr}="${value}"]`)?.focus();
   });
 }
 bindSlotTabs('patient-slot-dates', 'date', (value) => {
   activeSlotDate = value;
-  elements['patient-slots'].style.minHeight = '';
+  renderSlots();
 });
 bindSlotTabs('patient-slot-months', 'month', (value) => {
   activeSlotMonth = value;
@@ -1173,7 +1172,9 @@ bindSlotTabs('patient-slot-months', 'month', (value) => {
   // 月份按鈕才不會從手指下移開。
   elements['patient-slot-dates'].scrollLeft = 0;
   const slots = elements['patient-slots'];
-  slots.style.minHeight = `${slots.offsetHeight}px`;
+  const height = slots.offsetHeight;
+  renderSlots();
+  slots.style.minHeight = `${height}px`;
 });
 
 for (const field of [

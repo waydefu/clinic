@@ -212,7 +212,10 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
     private readonly db: Firestore,
     private readonly schedules: ScheduleRepositoryPort = new FirestoreScheduleRepository(
       db
-    )
+    ),
+    /** The gate `POST /v1/schedule/publish` runs: throws while bookings are off. */
+    private readonly assertScheduleWritable: (nowUtc: string) => void = () =>
+      undefined
   ) {}
 
   /**
@@ -242,6 +245,7 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
       taipeiCalendarDate(occurredAt)
     );
     if (draft === published.schedule) return;
+    this.assertScheduleWritable(occurredAt);
     if ((draft.closures?.length ?? 0) > MAX_SCHEDULE_CLOSURES)
       throw new ConflictError(undefined, 'SCHEDULE_CLOSURES_FULL');
     try {

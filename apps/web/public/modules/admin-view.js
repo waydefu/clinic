@@ -883,6 +883,13 @@ const CLOSURE_REASON_LABELS = Object.fromEntries(
 const scheduleDate = (date) =>
   `<strong><span class="nowrap">${escapeHtml(date)}</span> <span class="nowrap">${WEEKDAY_LABELS[new Date(`${date}T00:00:00Z`).getUTCDay()]}</span></strong>`;
 
+// 手動加的與 Google 日曆帶進來的各算各的：時間一樣也不能刪一段、少兩段。
+export const sameClosure = (a, b) =>
+  a.calendarBlockId === b.calendarBlockId &&
+  a.date === b.date &&
+  a.startLocalTime === b.startLocalTime &&
+  a.endLocalTime === b.endLocalTime;
+
 export function renderSchedule(schedule, editable) {
   const label = editable ? '草稿' : '已發布';
   const actionColumn = editable ? ['操作'] : [];

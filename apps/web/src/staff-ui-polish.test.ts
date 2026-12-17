@@ -3,7 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   renderNextUp,
   renderReleases,
-  renderSchedule
+  renderSchedule,
+  sameClosure
 } from '../public/modules/admin-view.js';
 import { formatFullDate } from '../public/modules/ui-format.js';
 
@@ -81,6 +82,22 @@ describe('W12 plain-language copy', () => {
     );
     const { closures: _omitted, ...legacy } = schedule;
     expect(renderSchedule(legacy, true)).toContain('尚無不開放的時段');
+  });
+
+  it('a manual closure and a Google one at the same time stay two entries', () => {
+    const manual = {
+      date: '2030-01-02',
+      startLocalTime: '14:00',
+      endLocalTime: '15:00',
+      reason: 'meeting'
+    };
+    expect(sameClosure(manual, { ...manual, reason: 'leave' })).toBe(true);
+    expect(sameClosure(manual, { ...manual, endLocalTime: '16:00' })).toBe(
+      false
+    );
+    expect(sameClosure(manual, { ...manual, calendarBlockId: 'blk_1' })).toBe(
+      false
+    );
   });
 
   it('release list shows the summary, never the preview-x.y version', () => {

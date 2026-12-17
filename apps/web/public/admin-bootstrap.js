@@ -22,6 +22,7 @@ import {
   renderTagPicker,
   renderTasks,
   roleLabel,
+  sameClosure,
   summaryCounts
 } from './modules/admin-view.js';
 import { apiClient } from './modules/api-client.js';
@@ -2572,11 +2573,6 @@ elements['date-exception-form'].addEventListener('submit', async (event) => {
     '未加入草稿'
   );
 });
-
-const sameClosure = (a, b) =>
-  a.date === b.date &&
-  a.startLocalTime === b.startLocalTime &&
-  a.endLocalTime === b.endLocalTime;
 
 elements['closure-form'].addEventListener('submit', async (event) => {
   event.preventDefault();

@@ -978,7 +978,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       expect(state.decisions).toHaveLength(1);
       const status = page.getByRole('status');
       await expect(status).toBeVisible();
-      await expect(status).toHaveText('已新增忙碌時段，可用時段已重新檢查。');
+      await expect(status).toHaveText(
+        '已新增忙碌時段，客人不能再預約這段時間。'
+      );
       const next = card(page, '忙碌・休假');
       await expect(
         next.getByRole('button', { name: '新增忙碌時段' })
@@ -2018,7 +2020,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       );
       await approve.click();
       await expect(page.getByRole('status')).toHaveText(
-        '已新增忙碌時段，可用時段已重新檢查。'
+        '已新增忙碌時段，客人不能再預約這段時間。'
       );
       await expect(
         card(page, '忙碌・休假').getByRole('button', { name: '新增忙碌時段' })
@@ -2046,7 +2048,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     );
     await decided.getByRole('button', { name: '新增忙碌時段' }).click();
     await expect(page.getByRole('status')).toHaveText(
-      '已新增忙碌時段，可用時段已重新檢查。'
+      '已新增忙碌時段，客人不能再預約這段時間。'
     );
     const next = card(page, '忙碌・休假');
     await expect(
@@ -2184,7 +2186,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(first).toBeVisible();
     await first.getByRole('button', { name: '新增忙碌時段' }).click();
     await expect(page.getByRole('status')).toHaveText(
-      '已新增忙碌時段，可用時段已重新檢查。'
+      '已新增忙碌時段，客人不能再預約這段時間。'
     );
     // The next card's button sits partly below the fold: the page scrolls it
     // whole into view (the top bar may leave the screen; nothing sticky may
@@ -2224,7 +2226,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     // Click it where it is; Playwright would scroll it into view first.
     await approve.evaluate((node) => (node as HTMLButtonElement).click());
     await expect(page.getByRole('status')).toHaveText(
-      '已新增忙碌時段，可用時段已重新檢查。'
+      '已新增忙碌時段，客人不能再預約這段時間。'
     );
     await expect(
       card(page, '忙碌・休假').getByRole('button', { name: '新增忙碌時段' })
@@ -2544,7 +2546,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         .getByRole('button', { name: '新增忙碌時段' })
         .click();
       await expect(page.getByRole('status')).toHaveText(
-        '已新增忙碌時段，可用時段已重新檢查。'
+        '已新增忙碌時段，客人不能再預約這段時間。'
       );
       await check('result message', 14);
     });

@@ -11,6 +11,11 @@ import { FirestoreCalendarPilotRepository } from '../../apps/api/src/firestore/c
 import { FirestoreScheduleRepository } from '../../apps/api/src/firestore/schedule.repository.js';
 import { createAppointmentIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import { publishScheduleIdempotency } from '../../apps/api/src/idempotency/schedule-idempotency.js';
+import { FirestoreCalendarSyncRepository } from '../../apps/worker/src/calendar-sync/firestore-calendar-sync.repository.js';
+import {
+  CalendarSyncEngine,
+  type ExternalCalendarEvent
+} from '../../apps/worker/src/calendar-sync/sync-engine.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
@@ -27,6 +32,7 @@ const ONE_PM = '2030-01-02T05:00:00.000Z';
 const SLOT_ID = 'slot_20300102_1200';
 const PILOT_COLLECTIONS = [
   'calendar_pilot_configuration',
+  'calendar_pilot_sources',
   'calendar_pilot_candidates',
   'calendar_pilot_mirrors',
   'calendar_pilot_projections',
@@ -464,5 +470,131 @@ describe('adopting a Google busy event closes that time for customers', () => {
         await db.collection('calendar_pilot_candidates').doc('cand_full').get()
       ).data()?.['status']
     ).toBe('pending');
+  });
+
+  describe('with the real sync engine', () => {
+    const meeting = {
+      id: 'external_meeting',
+      etag: '"etag-1"',
+      status: 'confirmed' as const,
+      summary: '[忙碌] 會議',
+      start: { dateTime: '2030-01-02T12:00:00+08:00' },
+      end: { dateTime: '2030-01-02T13:00:00+08:00' }
+    };
+    const repository = () =>
+      new FirestoreCalendarSyncRepository(
+        db,
+        'synthetic-pseudonym-key-32-characters-min'
+      );
+    const sync = (
+      event: ExternalCalendarEvent,
+      target: FirestoreCalendarSyncRepository = repository()
+    ) =>
+      new CalendarSyncEngine(
+        {
+          listEvents: () =>
+            Promise.resolve({ events: [event], nextSyncToken: event.etag })
+        },
+        target
+      ).run(NOW);
+    const open = async () =>
+      (
+        await db
+          .collection('calendar_pilot_candidates')
+          .where('status', '==', 'pending')
+          .get()
+      ).docs.map((document) => document.data());
+    const acceptOnly = async () => {
+      const candidates = await open();
+      expect(candidates).toHaveLength(1);
+      const candidate = candidates[0]!;
+      return calendar.reviewCandidate({
+        candidateId: String(candidate['candidateId']),
+        action: 'accept',
+        expectedVersion: Number(candidate['expectedVersion']),
+        idempotencyKey: `accept_${String(candidate['candidateId'])}`,
+        actorId: 'manager_001',
+        actorRole: 'manager',
+        occurredAt: NOW
+      });
+    };
+
+    beforeEach(async () => {
+      await db
+        .collection('calendar_pilot_sources')
+        .doc(SOURCE_ID)
+        .set({ displayName: 'synthetic source' });
+      await publishFirst();
+      await sync(meeting);
+    });
+
+    it('can still open the time after the event was renamed and then deleted', async () => {
+      await acceptOnly();
+      expect(await closuresOf()).toHaveLength(1);
+      await sync({ ...meeting, etag: '"etag-2"', summary: '老師開會' });
+      await sync({ id: meeting.id, etag: '"etag-3"', status: 'cancelled' });
+
+      expect(await open()).toMatchObject([
+        { kind: 'release_block', startsAt: NOON, endsAt: ONE_PM }
+      ]);
+      await acceptOnly();
+      expect(await closuresOf()).toEqual([]);
+      await expect(bookings.reserve(bookingRequest())).resolves.toBeDefined();
+    });
+
+    it('does not lose the link of an event adopted while it is being synced', async () => {
+      const target = repository();
+      const commit = target.commitSync.bind(target);
+      target.commitSync = async (input) => {
+        await acceptOnly();
+        await commit(input);
+      };
+      const moved = {
+        ...meeting,
+        etag: '"etag-2"',
+        end: { dateTime: '2030-01-02T14:00:00+08:00' }
+      };
+      await expect(sync(moved, target)).rejects.toThrow(
+        'Calendar mirror changed before sync commit.'
+      );
+      // The next run reads the link and proposes a change to the same block.
+      await sync(moved);
+      await acceptOnly();
+      expect(await closuresOf()).toMatchObject([
+        { startLocalTime: '12:00', endLocalTime: '14:00' }
+      ]);
+    });
+  });
+
+  it('refuses while bookings are switched off, like publishing the schedule', async () => {
+    await publishFirst();
+    await seedCandidate({
+      id: 'cand_switched_off',
+      kind: 'create_block',
+      startsAt: NOON,
+      endsAt: ONE_PM
+    });
+    const closedClinic = new FirestoreCalendarPilotRepository(
+      db,
+      schedules,
+      () => {
+        throw new Error('bookings are off');
+      }
+    );
+    await expect(
+      closedClinic.reviewCandidate({
+        candidateId: 'cand_switched_off',
+        action: 'accept',
+        expectedVersion: 0,
+        idempotencyKey: 'adopt_cand_switched_off',
+        actorId: 'manager_001',
+        actorRole: 'manager',
+        occurredAt: NOW
+      })
+    ).rejects.toThrow('bookings are off');
+    expect((await published()).publishedVersion).toBe(1);
+    expect(
+      (await db.collection('calendar_pilot_projections').get()).empty
+    ).toBe(true);
   });
 });
