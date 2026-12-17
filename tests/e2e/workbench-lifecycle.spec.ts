@@ -3524,34 +3524,20 @@ test.describe('W12 workbench fixes', () => {
   });
 });
 
-// F-1201-14 盲測：「時間以台北時間為準」要橫跨營業時間卡片；草稿卡放不下兩欄時
-// 每週時段與日期例外上下排。否則 1280 寬的時段「12:00–20:00」被拆成四行。
-test('營業時間的台北時間說明橫跨兩欄，桌機每週時段一行放得下', async ({
-  page
-}) => {
+// F-1201-14 盲測：1280 寬的時段「12:00–20:00」曾被拆成四行。
+test('桌機的每週營業時段每段一行放得下', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
   await login(page, 'admin');
   await page.goto('/staff#schedule-section');
-  // 草稿那張（有「刪除時段」操作欄）最窄：半欄寬、表格多一欄。
-  const display = page
-    .locator('.schedule-display', {
-      has: page.getByRole('button', { name: '刪除時段' })
+  const segments = page.locator('.st-day .st-track > *');
+  await expect(segments.first()).toBeVisible();
+  const lines = await segments.evaluateAll((items) =>
+    items.map((item) => {
+      const range = document.createRange();
+      range.selectNodeContents(item);
+      return new Set([...range.getClientRects()].map((rect) => rect.top)).size;
     })
-    .first();
-  await expect(display).toBeVisible();
-  const note = display.locator('> .section-description');
-  await expect(note).toHaveText('時間以台北時間為準');
-  const [noteBox, displayBox] = await Promise.all([
-    note.boundingBox(),
-    display.boundingBox()
-  ]);
-  expect(noteBox!.width).toBeGreaterThan(displayBox!.width * 0.8);
-  const time = display.locator('td', { hasText: '–' }).first();
-  await expect(time).toBeVisible();
-  const lines = await time.evaluate((cell) => {
-    const range = document.createRange();
-    range.selectNodeContents(cell);
-    return new Set([...range.getClientRects()].map((rect) => rect.top)).size;
-  });
-  expect(lines).toBe(1);
+  );
+  expect(lines.length).toBeGreaterThan(0);
+  for (const count of lines) expect(count).toBeLessThanOrEqual(1);
 });

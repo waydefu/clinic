@@ -17,7 +17,6 @@ import {
   createBooking,
   finishVisit,
   login,
-  openDisclosure,
   seedAppointmentCopies,
   showAllAppointments
 } from '../e2e/support/workbench.js';
@@ -325,7 +324,7 @@ async function resetLocalState(page: Page): Promise<void> {
 }
 
 async function decodeImages(page: Page): Promise<void> {
-  await page.locator('img').evaluateAll(async (images) => {
+  await page.locator('img[src]').evaluateAll(async (images) => {
     await Promise.all(
       images.map(async (node) => {
         const image = node as HTMLImageElement;
@@ -530,8 +529,7 @@ async function prepareMobileSuccessHeader(page: Page): Promise<void> {
 
 async function prepareCalendarEmpty(page: Page): Promise<void> {
   await login(page, 'admin', { fresh: false });
-  await page.goto('/staff#appointments-section');
-  await openDisclosure(page, '#week-calendar-disclosure');
+  await page.goto('/staff#week-section');
   await expect(page.locator('.wv-date-table')).toBeVisible();
   await expect(page.locator('#week-view [data-week-event]')).toHaveCount(0);
 }
@@ -540,8 +538,7 @@ async function prepareCalendarEvents(page: Page): Promise<void> {
   await login(page, 'admin', { fresh: false });
   await createBooking(page);
   await seedAppointmentCopies(page, 3);
-  await page.goto('/staff#appointments-section');
-  await openDisclosure(page, '#week-calendar-disclosure');
+  await page.goto('/staff#week-section');
   await expect(page.locator('.wv-date-table')).toBeVisible();
   await expect(page.locator('#week-view [data-week-event]')).toHaveCount(3);
 }
@@ -583,8 +580,7 @@ async function prepareCalendarOpenedException(page: Page): Promise<void> {
     return { openedDate, closedDate };
   }, STORAGE_KEY);
   await page.reload();
-  await page.goto('/staff#appointments-section');
-  await openDisclosure(page, '#week-calendar-disclosure');
+  await page.goto('/staff#week-section');
   const calendar = page.locator('.wv-date-table');
   await expect(calendar).toBeVisible();
   await expect(calendar.locator('thead th')).toHaveCount(4);
@@ -618,7 +614,7 @@ async function preparePrivacyDialog(page: Page): Promise<void> {
 const scenarios: Scenario[] = [
   {
     file: 'workbench--weekly-calendar-empty--desktop-1280x900--warm.png',
-    route: '/staff#appointments-section',
+    route: '/staff#week-section',
     role: 'admin',
     viewport: DESKTOP,
     state: 'four-open-date-columns-no-events',
@@ -626,7 +622,7 @@ const scenarios: Scenario[] = [
   },
   {
     file: 'workbench--weekly-calendar-opened-exception--desktop-1280x900--warm.png',
-    route: '/staff#appointments-section',
+    route: '/staff#week-section',
     role: 'admin',
     viewport: DESKTOP,
     state: 'normally-closed-Monday-opened-and-Thursday-closed',
@@ -634,7 +630,7 @@ const scenarios: Scenario[] = [
   },
   {
     file: 'workbench--weekly-calendar-events--desktop-1280x900--warm.png',
-    route: '/staff#appointments-section',
+    route: '/staff#week-section',
     role: 'admin',
     viewport: DESKTOP,
     state: 'three-actual-synthetic-events',
