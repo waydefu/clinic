@@ -1142,8 +1142,11 @@ function bindSlotTabs(id, key, activate) {
   box.addEventListener('click', (event) => {
     const button = event.target.closest(`[${attr}]`);
     if (bookingSubmissionPending || button === null) return;
-    activate(button.getAttribute(attr));
+    const value = button.getAttribute(attr);
+    activate(value);
     renderSlots();
+    // 整排重畫過，焦點還給同一顆，鍵盤使用者才不會失去位置。
+    box.querySelector(`[${attr}="${value}"]`)?.focus({ preventScroll: true });
   });
   box.addEventListener('keydown', (event) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -1161,10 +1164,16 @@ function bindSlotTabs(id, key, activate) {
 }
 bindSlotTabs('patient-slot-dates', 'date', (value) => {
   activeSlotDate = value;
+  elements['patient-slots'].style.minHeight = '';
 });
 bindSlotTabs('patient-slot-months', 'month', (value) => {
   activeSlotMonth = value;
   activeSlotDate = undefined;
+  // 日期列回到最前面，看得到選中的那天；時段比較少的月份先留著原本的高度，
+  // 月份按鈕才不會從手指下移開。
+  elements['patient-slot-dates'].scrollLeft = 0;
+  const slots = elements['patient-slots'];
+  slots.style.minHeight = `${slots.offsetHeight}px`;
 });
 
 for (const field of [

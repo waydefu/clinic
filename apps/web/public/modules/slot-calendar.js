@@ -214,27 +214,36 @@ export function mountSlotCalendar(
     return `<button class="sc-day${state}" type="button" data-sc-key="d${date}" data-slot-day="${date}" aria-label="${escapeHtml(label)}" aria-pressed="${date === view.selectedDay}"${count === 0 ? ' aria-disabled="true"' : ''} tabindex="${date === view.focusDate ? 0 : -1}"><span aria-hidden="true">${Number(date.slice(8))}<span class="sc-listed">（${WEEKDAYS[weekdayIndex(date)]}）</span></span><span class="sc-count" aria-hidden="true">${count === 0 ? '' : count}</span></button>`;
   };
 
-  const timesHtml = () => {
+  // 翻到別的月份就收起原本那天的時段：留著會讓人以為點的是眼前這個月。
+  const openSlots = () =>
+    view.selectedDay?.startsWith(view.ym)
+      ? m.days.get(view.selectedDay)
+      : undefined;
+
+  // 這個月的狀況寫在月份下面、日期上面：橫放的手機也看得到，按「重試」不用捲。
+  const statusHtml = () => {
     if (unread(view.ym))
       return `<p class="sc-note">${unreadText()}</p>${
         failed.has(view.ym)
           ? '<button class="button button-secondary" type="button" data-sc-key="retry" data-sc-retry>重試</button>'
           : ''
       }`;
-    // 翻到別的月份就收起原本那天的時段：留著會讓人以為點的是眼前這個月。
-    const list = view.selectedDay?.startsWith(view.ym)
-      ? m.days.get(view.selectedDay)
-      : undefined;
-    if (list === undefined) {
-      const month = `${Number(view.ym.slice(5))} 月`;
-      return `<p class="sc-note">${
-        !m.keys.some((key) => key.startsWith(view.ym))
+    const month = `${Number(view.ym.slice(5))} 月`;
+    const open = openSlots();
+    return `<p class="sc-note">${
+      open !== undefined
+        ? `${dayLabel(view.selectedDay)}有 ${open.length} 個時段。`
+        : !m.keys.some((key) => key.startsWith(view.ym))
           ? `${month}沒有可預約時段，請看其他月份。`
           : optional
             ? `不約可以直接儲存；要約，請先選 ${month}的日子。`
             : `請先選 ${month}的日子。`
-      }</p>`;
-    }
+    }</p>`;
+  };
+
+  const timesHtml = () => {
+    const list = openSlots();
+    if (list === undefined) return '';
     const chips = list
       .map((slot) => {
         const selected = slot.id === current.selectedSlotId;
@@ -301,7 +310,7 @@ export function mountSlotCalendar(
     const nav = (step, name, text) =>
       `<button class="sc-nav-button" type="button" data-sc-key="${name}" data-sc-step="${step}" aria-label="${text}"${shiftMonth(view.ym, step) < m.first || shiftMonth(view.ym, step) > m.last ? ' aria-disabled="true"' : ''}>${step < 0 ? '‹' : '›'}</button>`;
     body.innerHTML = assertRenderable(
-      `<div class="sc-nav">${nav(-1, 'prev', '上一個月')}<select class="sc-month" data-sc-key="month" data-sc-month aria-label="年份與月份">${monthOptions()}</select>${nav(1, 'next', '下一個月')}</div><div class="sc-grid" role="group" aria-label="${view.ym.slice(0, 4)} 年 ${Number(view.ym.slice(5))} 月，選日期">${WEEKDAYS.map((name) => `<span class="sc-weekday" aria-hidden="true">${name}</span>`).join('')}${monthCells(view.ym).map(dayCell).join('')}</div><p class="sc-legend" aria-hidden="true">日期下的數字是當天還能約的時段數。</p><div class="sc-times">${timesHtml()}</div>`
+      `<div class="sc-nav">${nav(-1, 'prev', '上一個月')}<select class="sc-month" data-sc-key="month" data-sc-month aria-label="年份與月份">${monthOptions()}</select>${nav(1, 'next', '下一個月')}</div><div class="sc-status">${statusHtml()}</div><div class="sc-grid${unread(view.ym) ? ' is-unread' : ''}" role="group" aria-label="${view.ym.slice(0, 4)} 年 ${Number(view.ym.slice(5))} 月，選日期">${WEEKDAYS.map((name) => `<span class="sc-weekday" aria-hidden="true">${name}</span>`).join('')}${monthCells(view.ym).map(dayCell).join('')}</div><p class="sc-legend" aria-hidden="true">日期下的數字是當天還能約的時段數。</p><div class="sc-times">${timesHtml()}</div>`
     );
     picked.textContent = pickedText();
     reading.textContent = unread(view.ym) ? unreadText() : '';

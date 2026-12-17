@@ -69,6 +69,8 @@ export async function bookingPicker(ctx, slotKind, selectedSlotId) {
         );
     }
   };
+  // 一個月一個月讀時，總數只算得出讀過的月份；月曆每一天自己有寫。
+  ctx.elements['slot-summary'].hidden = options.months !== undefined;
   ctx.elements['slot-summary'].textContent =
     `${options.slots.length} 個可預約時段`;
   // 失敗說明會蓋掉月曆；月曆不在畫面上就重新掛，不能更新已經脫離頁面的那一份。
