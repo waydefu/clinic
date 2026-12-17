@@ -1066,15 +1066,18 @@ function empty(list, text) {
 
 /** 第幾次重畫。讀取期間又重畫或登出，先前那一次就不畫，不會蓋掉後來的畫面。 */
 let renderCount = 0;
+/** 按了登出：結果不是整頁重載就是鎖定，之後任何還在途中的動作都不可把審核頁畫回來。 */
+let leaving = false;
 /** 上次讀到的未送達清單：處理一筆後的重畫沿用它，不必每次都等。 */
 let unsent;
 
 /**
  * 讀完資料才換掉畫面；讀取失敗時丟出錯誤，舊畫面原樣保留。狀態列
  * （[data-status-line]）是同一個節點，換畫面時搬進新畫面，報讀器不會失去它。
- * 回傳 false：讀取期間畫面已經換過，這一次沒有畫。
+ * 回傳 false：讀取期間畫面已經換過或已登出，這一次沒有畫。
  */
 async function renderApplication({ rereadUnsent = false } = {}) {
+  if (leaving) return false;
   const turn = ++renderCount;
   const isPatient =
     location.pathname === '/booking' ||
@@ -1107,8 +1110,10 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     }
   }
   // 主要資料到了就最多再等兩秒：卡住時當成讀不到，給「再試一次」。
-  if (reading !== undefined) unsent = await within(2_000, reading);
-  if (turn !== renderCount) return false;
+  const answer = reading === undefined ? unsent : await within(2_000, reading);
+  // 先確認還是最新一次才記下來：較早的讀取不可把舊清單寫回去。
+  if (leaving || turn !== renderCount) return false;
+  unsent = answer;
   currentView = plan.view;
   const sync = data.get('/calendar/status');
   const sources = data.get('/calendar/sources') ?? [];
@@ -1125,7 +1130,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   shell.querySelector('[data-logout]').addEventListener('click', async () => {
     if (logoutBusy) return;
     logoutBusy = true;
-    renderCount += 1;
+    leaving = true;
     const control = root.querySelector('[data-logout]');
     if (control !== null) control.disabled = true;
     try {
@@ -1371,7 +1376,10 @@ function showDeliveryFailures(section, result) {
     retry.addEventListener('click', async () => {
       const release = lockButton(retry, '正在讀取…');
       if (release === undefined) return;
-      unsent = await within(5_000, readDeliveryFailures());
+      const answer = await within(5_000, readDeliveryFailures());
+      // 等的時候整頁已經重畫：這個答案比較舊，不用。
+      if (!section.isConnected) return;
+      unsent = answer;
       // 重畫會拿掉剛按的按鈕：焦點放回新的按鈕，或清單的標題。
       showDeliveryFailures(section, unsent);
       (
