@@ -1,16 +1,20 @@
 import { isSlotOccupied } from './appointment-rules.js';
 import {
   assertSlotNotInPast,
-  assertSlotWithinBookingHorizon,
   bookingHorizonEndExclusive,
   taipeiCalendarDate
 } from './booking-horizon.js';
-import { assertSlotMeetsLeadFor } from './booking-lead.js';
+import {
+  assertSlotMeetsLeadFor,
+  assertSlotWithinHorizonFor,
+  isBookingHorizonExempt
+} from './booking-lead.js';
 import type { BookingKind, SlotSnapshot } from './booking-transaction.js';
 import { DomainError } from './errors.js';
 import {
   assertScheduleValid,
   planSlots,
+  slotIdDate,
   type Schedule,
   type SlotGenerationOptions
 } from './schedule.js';
@@ -28,7 +32,11 @@ function bookingHorizonDayCount(taipeiToday: string): number {
   return Math.round((endMs - startMs) / 86_400_000);
 }
 
-/** IP-001 internal-test window: Taipei today through the exclusive horizon. */
+/**
+ * The window a schedule publication generates slots for. It only feeds the
+ * audit's `slotCount` (Taipei today through the customer horizon); no booking
+ * rule reads it. Orphan checks use `scheduleImpact`, which is not windowed.
+ */
 export function internalTestSlotGeneration(
   requestedAt: string
 ): SlotGenerationOptions {
@@ -103,20 +111,22 @@ export function parsePublishedScheduleSnapshot(
 
 /**
  * Occupancy from an existing slot document overlays the published grid.
- * A fabricated id that is not on the grid is unavailable.
+ * A fabricated id that is not on the grid is unavailable. Only the day the id
+ * names is generated; the booking horizon is a write rule, not a grid rule.
  */
 export function resolvePublishedSlot(
   schedule: Schedule,
   slotId: string,
-  existing: SlotSnapshot | undefined,
-  requestedAt: string
+  existing: SlotSnapshot | undefined
 ): SlotSnapshot {
-  const generated = planSlots(
-    schedule,
-    existing === undefined ? [] : [existing],
-    internalTestSlotGeneration(requestedAt)
-  );
-  const onGrid = generated.find((slot) => slot.id === slotId);
+  const startDate = slotIdDate(slotId);
+  const onGrid =
+    startDate === undefined
+      ? undefined
+      : planSlots(schedule, existing === undefined ? [] : [existing], {
+          startDate,
+          dayCount: 1
+        }).find((slot) => slot.id === slotId);
   if (onGrid === undefined) {
     throw new DomainError(
       'SLOT_UNAVAILABLE',
@@ -126,28 +136,91 @@ export function resolvePublishedSlot(
   return onGrid;
 }
 
+const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const DAY_MS = 86_400_000;
+
+function monthText(year: number, monthIndex: number): string {
+  const date = new Date(Date.UTC(year, monthIndex, 1));
+  return date.toISOString().slice(0, 7);
+}
+
+function dayDiff(from: string, to: string): number {
+  return Math.round(
+    (Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / DAY_MS
+  );
+}
+
+export interface SlotListingWindow extends SlotGenerationOptions {
+  readonly months: string[];
+  readonly lastMonth: string | null;
+}
+
 /**
- * Internal-test bookable grid: horizon plus earliest-lead for free slots;
- * occupied slots stay visible so the workbench can show taken times.
+ * Which Taipei days one slot listing covers. Without `month`: today through the
+ * last day of next calendar month. With `month` (YYYY-MM): that month from
+ * today on. A customer never goes past the booking horizon; `lastMonth` tells
+ * the browser where to stop (null for roles without a horizon). A month that
+ * is wholly past or beyond the horizon gives dayCount 0.
+ */
+export function slotListingWindow(
+  requestedAt: string,
+  options: { month?: string; actorRole?: string }
+): SlotListingWindow {
+  const today = taipeiCalendarDate(requestedAt);
+  const exempt = isBookingHorizonExempt(options.actorRole);
+  const horizonEnd = bookingHorizonEndExclusive(today);
+  let lastMonth: string | null = null;
+  if (!exempt) {
+    const lastDate = new Date(Date.parse(`${horizonEnd}T00:00:00Z`) - DAY_MS);
+    lastMonth = lastDate.toISOString().slice(0, 7);
+  }
+  const thisMonth = today.slice(0, 7);
+  let months: string[];
+  let end: string;
+  if (options.month === undefined) {
+    const year = Number(today.slice(0, 4));
+    const monthIndex = Number(today.slice(5, 7)) - 1;
+    months = [thisMonth, monthText(year, monthIndex + 1)];
+    end = `${monthText(year, monthIndex + 2)}-01`;
+  } else {
+    const match = MONTH_PATTERN.exec(options.month);
+    if (match === null) {
+      throw new DomainError('INVALID_VALUE', 'month must be YYYY-MM.');
+    }
+    months = [options.month];
+    end = `${monthText(Number(match[1]), Number(match[2]))}-01`;
+  }
+  if (!exempt && horizonEnd < end) end = horizonEnd;
+  const first = options.month === undefined ? thisMonth : options.month;
+  const monthStart = `${first}-01`;
+  const startDate = monthStart > today ? monthStart : today;
+  return {
+    startDate,
+    dayCount: Math.max(0, dayDiff(startDate, end)),
+    months,
+    lastMonth
+  };
+}
+
+/**
+ * Bookable grid for one listing window: earliest-lead and horizon for free
+ * slots; occupied slots stay visible so the workbench can show taken times.
  */
 export function listPublishedGrid(
   schedule: Schedule,
   existingSlots: readonly SlotSnapshot[],
   requestedAt: string,
+  window: SlotGenerationOptions,
   kind?: BookingKind,
   actorRole?: string
 ): SlotSnapshot[] {
-  return planSlots(
-    schedule,
-    existingSlots,
-    internalTestSlotGeneration(requestedAt)
-  ).filter((slot) => {
+  return planSlots(schedule, existingSlots, window).filter((slot) => {
     if (kind !== undefined && slot.kind !== kind) return false;
     if (isSlotOccupied(slot.reservationId)) return true;
     try {
       assertSlotNotInPast(slot.startsAt, requestedAt);
       assertSlotMeetsLeadFor(slot.startsAt, requestedAt, actorRole);
-      assertSlotWithinBookingHorizon(slot.startsAt, requestedAt);
+      assertSlotWithinHorizonFor(slot.startsAt, requestedAt, actorRole);
       return true;
     } catch (error) {
       if (error instanceof DomainError && error.code === 'SLOT_UNAVAILABLE') {

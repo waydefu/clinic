@@ -280,16 +280,24 @@ export const GetAppointmentResponseSchema = z
 export const ListAppointmentsQuerySchema = z
   .object({
     scope: z.enum(['mine', 'clinic']).optional(),
-    /** `upcoming` = Taipei today onward; `past` = before today. Omitted = both. */
+    /** `upcoming` = Taipei today onward, no upper bound; `past` = before today. Omitted = both. */
     range: z.enum(['upcoming', 'past']).optional(),
     cursor: z
       .string()
       .max(256)
       .regex(/^[A-Za-z0-9_-]+$/)
       .optional(),
+    /** One Taipei month (YYYY-MM); not combinable with `range`. */
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+      .optional(),
     limit: z.coerce.number().int().min(1).max(50).optional()
   })
-  .strict();
+  .strict()
+  .refine((query) => query.month === undefined || query.range === undefined, {
+    message: 'month and range cannot be combined.'
+  });
 
 export const ListAppointmentsResponseSchema = z
   .object({

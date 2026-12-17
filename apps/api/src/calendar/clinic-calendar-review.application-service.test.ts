@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ReviewCalendarCandidateResponse } from '@beauessence/contracts';
+import { assertSlotWithinHorizonFor } from '@beauessence/domain';
 
 import {
   AuthorizationDeniedError,
@@ -184,6 +185,36 @@ describe('ClinicCalendarReviewApplicationService', () => {
     );
     expect(transition).not.toHaveBeenCalled();
   });
+
+  // BOOKING-HORIZON-2026-12-17: adopting a Google time is a staff action, so
+  // the reschedule it makes carries the verified staff role and is unlimited.
+  it.each(['manager', 'front_desk', 'system_admin'] as const)(
+    'adopts a time months ahead as %s without the customer horizon',
+    async (role) => {
+      const { service, reschedule } = harness();
+      await service.tryReview({
+        candidateId: 'candidate_001',
+        action: 'accept',
+        command: {
+          idempotencyKey: 'calendar_candidate_0001',
+          expectedVersion: 1
+        },
+        authentication: { actorId: 'staff_001', actorRole: role }
+      });
+      const request = reschedule.mock.calls[0]?.[0] as {
+        audit: { actorRole: string };
+        requestedAt: string;
+      };
+      expect(request.audit.actorRole).toBe(role);
+      expect(() =>
+        assertSlotWithinHorizonFor(
+          '2030-09-02T06:45:00.000Z',
+          request.requestedAt,
+          request.audit.actorRole
+        )
+      ).not.toThrow();
+    }
+  );
 
   it('refuses a Calendar approval when the booking window is closed', async () => {
     const { service, reschedule, committed } = harness({

@@ -156,7 +156,8 @@ export class AppointmentController {
     const page = await this.appointments.listPage(scope, authentication, {
       limit: parsed.limit,
       cursor: parsed.cursor,
-      range: parsed.range
+      range: parsed.range,
+      month: parsed.month
     });
     if (page.nextCursor !== undefined)
       reply.header(LIST_NEXT_CURSOR_HEADER, page.nextCursor);

@@ -74,9 +74,8 @@ import type { AppointmentRecord } from './appointment.repository-port.js';
 import type { ConsultantRepositoryPort } from '../consultants/consultant.repository-port.js';
 import { decodeListCursor, encodeListCursor } from './list-cursor.js';
 
-/** The lists show appointments from a week before now to 31 days after it. */
+/** The lists start a week before now and have no upper bound. */
 const LIST_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
-const LIST_HORIZON_MS = 31 * 24 * 60 * 60 * 1000;
 /** Rows per list page: the default and the most a caller may ask for. */
 export const LIST_PAGE_SIZE = 50;
 const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -580,6 +579,8 @@ export class AppointmentApplicationService {
       readonly limit?: number | undefined;
       readonly cursor?: string | undefined;
       readonly range?: AppointmentListRange | undefined;
+      /** One Taipei month (YYYY-MM); the contract refuses it with `range`. */
+      readonly month?: string | undefined;
     } = {}
   ): Promise<AppointmentListPage> {
     if (this.patients === undefined) {
@@ -604,7 +605,7 @@ export class AppointmentApplicationService {
     }
     const after =
       query.cursor === undefined ? undefined : decodeListCursor(query.cursor);
-    const window = this.listWindow(query.range);
+    const window = this.listWindow(query.range, query.month);
     const fetched =
       patientId === undefined
         ? await this.patients.listClinic(limit + 1, window, after)
@@ -778,24 +779,38 @@ export class AppointmentApplicationService {
    * for the oldest rows and dropping the ones outside the window afterwards
    * left the page with nothing once enough old appointments existed.
    */
-  private listWindow(range?: AppointmentListRange): AppointmentListWindow {
+  private listWindow(
+    range?: AppointmentListRange,
+    month?: string
+  ): AppointmentListWindow {
     const nowMs = Date.parse(this.nowUtc());
     const from = nowMs - LIST_LOOKBACK_MS;
-    const to = nowMs + LIST_HORIZON_MS;
     // Taipei has no DST, so local midnight is a fixed offset from UTC.
     const today =
       Math.floor((nowMs + TAIPEI_OFFSET_MS) / DAY_MS) * DAY_MS -
       TAIPEI_OFFSET_MS;
-    const [start, end] =
-      range === 'upcoming'
-        ? [today, to]
-        : range === 'past'
-          ? [from, today - 1]
-          : [from, to];
-    return {
-      from: new Date(start).toISOString(),
-      to: new Date(end).toISOString()
-    };
+    if (month !== undefined) {
+      const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+      if (match === null) {
+        throw new DomainError('INVALID_VALUE', 'The list month is not valid.');
+      }
+      const monthStart =
+        Date.UTC(Number(match[1]), Number(match[2]) - 1, 1) - TAIPEI_OFFSET_MS;
+      const nextStart =
+        Date.UTC(Number(match[1]), Number(match[2]), 1) - TAIPEI_OFFSET_MS;
+      return {
+        from: new Date(Math.max(monthStart, from)).toISOString(),
+        to: new Date(nextStart - 1).toISOString()
+      };
+    }
+    if (range === 'upcoming') return { from: new Date(today).toISOString() };
+    if (range === 'past') {
+      return {
+        from: new Date(from).toISOString(),
+        to: new Date(today - 1).toISOString()
+      };
+    }
+    return { from: new Date(from).toISOString() };
   }
 
   private toListItem(
@@ -806,7 +821,10 @@ export class AppointmentApplicationService {
     if (record.startsAt === undefined) return [];
     assertUtcTimestamp(record.startsAt, 'appointment.startsAt');
     const startMs = Date.parse(record.startsAt);
-    if (startMs < Date.parse(window.from) || startMs > Date.parse(window.to)) {
+    if (
+      startMs < Date.parse(window.from) ||
+      (window.to !== undefined && startMs > Date.parse(window.to))
+    ) {
       return [];
     }
     return [

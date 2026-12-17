@@ -572,6 +572,20 @@ describe('appointment list query and response', () => {
     expect(ListAppointmentsQuerySchema.parse({})).toEqual({});
   });
 
+  it('accepts a month alone and refuses it with a range or a bad month', () => {
+    expect(ListAppointmentsQuerySchema.parse({ month: '2027-03' })).toEqual({
+      month: '2027-03'
+    });
+    for (const query of [
+      { month: '2027-03', range: 'upcoming' },
+      { month: '2027-03', range: 'past' },
+      { month: '2027-13' },
+      { month: '2027-3' },
+      { month: '2027-03-01' }
+    ])
+      expect(ListAppointmentsQuerySchema.safeParse(query).success).toBe(false);
+  });
+
   it.each([
     ['limit above the page size', { limit: '51' }],
     ['limit zero', { limit: '0' }],

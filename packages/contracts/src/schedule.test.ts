@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import {
   GetPublishedScheduleResponseSchema,
+  ListSlotsQuerySchema,
   ListSlotsResponseSchema,
   MAX_SCHEDULE_BLOCKED_TIMES,
   MAX_SCHEDULE_CLOSURES,
@@ -310,7 +311,9 @@ describe('published schedule query', () => {
             endsAt: '2030-01-02T04:30:00.000Z',
             available: true
           }
-        ]
+        ],
+        months: ['2030-01'],
+        lastMonth: null
       }).slots
     ).toHaveLength(1);
     expect(
@@ -324,9 +327,48 @@ describe('published schedule query', () => {
             available: true,
             reservationId: 'appointment_001'
           }
-        ]
+        ],
+        months: ['2030-01'],
+        lastMonth: null
       }).success
     ).toBe(false);
+  });
+
+  it('requires months and lastMonth on the response', () => {
+    expect(ListSlotsResponseSchema.safeParse({ slots: [] }).success).toBe(
+      false
+    );
+    expect(
+      ListSlotsResponseSchema.safeParse({
+        slots: [],
+        months: ['2030-01', '2030-02'],
+        lastMonth: '2030-04'
+      }).success
+    ).toBe(true);
+    expect(
+      ListSlotsResponseSchema.safeParse({
+        slots: [],
+        months: ['2030-13'],
+        lastMonth: null
+      }).success
+    ).toBe(false);
+  });
+
+  it('parses the slots query: optional kind and month, nothing else', () => {
+    expect(ListSlotsQuerySchema.parse({})).toEqual({});
+    expect(ListSlotsQuerySchema.parse({ kind: '' })).toEqual({});
+    expect(
+      ListSlotsQuerySchema.parse({ kind: 'follow_up', month: '2030-12' })
+    ).toEqual({ kind: 'follow_up', month: '2030-12' });
+    for (const query of [
+      { kind: 'other' },
+      { month: '2030-13' },
+      { month: '2030-1' },
+      { month: '2030-01-01' },
+      { month: ['2030-01', '2030-02'] },
+      { role: 'manager' }
+    ])
+      expect(ListSlotsQuerySchema.safeParse(query).success).toBe(false);
   });
 });
 

@@ -24,7 +24,7 @@ export function planSchedulePublication(request, current, existingSlots, appoint
         throw new DomainError('SCHEDULE_VERSION_CONFLICT', 'The published schedule has closures this draft does not carry; reload before publishing.');
     }
     const slots = planSlots(request.draft, existingSlots, request.slotGeneration);
-    const orphaned = scheduleImpact(appointments, slots, request.requestedAt);
+    const orphaned = scheduleImpact(appointments, request.draft, request.requestedAt);
     if (orphaned.length > 0) {
         throw new DomainError('SCHEDULE_ORPHANS_APPOINTMENTS', `Publishing would leave ${orphaned.length} open appointment(s) without a slot.`);
     }

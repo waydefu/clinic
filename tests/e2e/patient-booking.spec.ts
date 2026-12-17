@@ -1484,7 +1484,7 @@ test.describe('患者線上預約', () => {
     expect(result.reservationId).toBe(result.appointmentId);
   });
 
-  test('直接合成指令也不能建立一個月視窗以外的預約', async ({ page }) => {
+  test('直接合成指令也不能建立三個月視窗以外的預約', async ({ page }) => {
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot]').first().click();
@@ -1554,7 +1554,7 @@ test.describe('患者線上預約', () => {
       };
     }, STORAGE_KEY);
 
-    expect(result.message).toContain('1 個月預約範圍');
+    expect(result.message).toContain('3 個月預約範圍');
     expect(result.unchanged).toBe(true);
   });
 

@@ -1,5 +1,6 @@
 import type {
   GetPublishedScheduleResponse,
+  ListSlotsQuery,
   ListSlotsResponse,
   PublishScheduleRequest,
   PublishScheduleResponse,
@@ -7,13 +8,12 @@ import type {
 } from '@beauessence/contracts';
 import { ScheduleSchema } from '@beauessence/contracts';
 import {
-  DomainError,
   internalTestSlotGeneration,
   listPublishedGrid,
   normaliseRole,
+  slotListingWindow,
   SLOT_DURATION_MINUTES,
   type AuditContext,
-  type BookingKind,
   type Schedule as DomainSchedule
 } from '@beauessence/domain';
 
@@ -158,18 +158,23 @@ export class ScheduleApplicationService {
 
   public async listSlots(
     authentication: AuthenticationContext,
-    kind?: BookingKind
+    query: ListSlotsQuery = {}
   ): Promise<ListSlotsResponse> {
     await this.authorization.assertCanReadGrid(authentication);
-    const published = await this.repository.readPublished();
-    if (published.schedule === null) return { slots: [] };
     const requestedAt = this.clock.nowUtc();
-    const generation = internalTestSlotGeneration(requestedAt);
-    const startMs = Date.parse(`${generation.startDate}T00:00:00+08:00`);
+    const window = slotListingWindow(requestedAt, {
+      ...(query.month === undefined ? {} : { month: query.month }),
+      actorRole: authentication.actorRole
+    });
+    const { months, lastMonth } = window;
+    const published = await this.repository.readPublished();
+    if (published.schedule === null || window.dayCount === 0)
+      return { slots: [], months, lastMonth };
+    const startMs = Date.parse(`${window.startDate}T00:00:00+08:00`);
     const occupied = await this.repository.listOccupiedSlots({
       startsAtFrom: new Date(startMs).toISOString(),
       startsAtBefore: new Date(
-        startMs + generation.dayCount * 86_400_000
+        startMs + window.dayCount * 86_400_000
       ).toISOString()
     });
     return {
@@ -177,7 +182,8 @@ export class ScheduleApplicationService {
         published.schedule,
         occupied,
         requestedAt,
-        kind,
+        window,
+        query.kind,
         authentication.actorRole
       ).map((slot) => ({
         slotId: slot.id,
@@ -187,17 +193,9 @@ export class ScheduleApplicationService {
           Date.parse(slot.startsAt) + SLOT_DURATION_MINUTES * 60_000
         ).toISOString(),
         available: slot.reservationId === undefined
-      }))
+      })),
+      months,
+      lastMonth
     };
   }
-}
-
-export function assertInternalTestSlotKind(
-  value: string | undefined
-): BookingKind | undefined {
-  if (value === undefined || value === '') return undefined;
-  if (value !== 'initial' && value !== 'follow_up') {
-    throw new DomainError('INVALID_VALUE', 'Unknown booking kind.');
-  }
-  return value;
 }

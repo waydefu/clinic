@@ -505,24 +505,51 @@ export function followUpGridTimes(
   return times;
 }
 
+/** `slot_YYYYMMDD_HHMM` → `YYYY-MM-DD`；不是真實日期就回 undefined。 */
+export function slotIdDate(slotId: string): string | undefined {
+  const match = /^slot_(\d{4})(\d{2})(\d{2})_\d{4}$/.exec(slotId);
+  if (match === null) return undefined;
+  const date = `${match[1]}-${match[2]}-${match[3]}`;
+  return isValidLocalDate(date) ? date : undefined;
+}
+
 /**
  * 哪些尚未結束的預約會被一份候選排班孤立——它們的那一格在新排班裡不存在。
  * 發布前必須先處理這些預約，否則患者手上有一筆約不到任何時段的預約。
+ *
+ * 預約可能在很遠以後（客人最遠三個月、櫃台不限），所以不看一段固定視窗：
+ * 每筆預約只產生它自己那一天的格子（天數取自 startsAt，沒有才取自 slotId），
+ * 每一天只產生一次。日期讀不出來就算被影響。
  */
 export function scheduleImpact<T extends ScheduledAppointmentSnapshot>(
   appointments: readonly T[],
-  candidateSlots: readonly SlotSnapshot[],
+  schedule: Schedule,
   requestedAt: string
 ): T[] {
-  const ids = new Set(candidateSlots.map((slot) => slot.id));
   const today = taipeiCalendarDate(requestedAt);
-  return appointments.filter(
-    (appointment) =>
-      OPEN_APPOINTMENT_STATUSES.includes(appointment.status) &&
-      (appointment.startsAt === undefined ||
-        taipeiCalendarDate(appointment.startsAt) >= today) &&
-      !ids.has(appointment.slotId)
-  );
+  const gridIdsByDay = new Map<string, Set<string>>();
+  const onGrid = (day: string, slotId: string): boolean => {
+    let ids = gridIdsByDay.get(day);
+    if (ids === undefined) {
+      ids = new Set(
+        planSlots(schedule, [], { startDate: day, dayCount: 1 }).map(
+          (slot) => slot.id
+        )
+      );
+      gridIdsByDay.set(day, ids);
+    }
+    return ids.has(slotId);
+  };
+  return appointments.filter((appointment) => {
+    if (!OPEN_APPOINTMENT_STATUSES.includes(appointment.status)) return false;
+    const day =
+      appointment.startsAt === undefined
+        ? slotIdDate(appointment.slotId)
+        : taipeiCalendarDate(appointment.startsAt);
+    if (appointment.startsAt !== undefined && day !== undefined && day < today)
+      return false;
+    return day === undefined || !onGrid(day, appointment.slotId);
+  });
 }
 
 /**

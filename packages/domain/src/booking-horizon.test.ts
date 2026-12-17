@@ -9,28 +9,24 @@ import {
 } from './booking-horizon.js';
 
 describe('bookingHorizonEndExclusive', () => {
-  it('ends the day after the same date next month', () => {
-    expect(bookingHorizonEndExclusive('2026-09-06')).toBe('2026-10-07');
+  it('ends the day after the same date three months later', () => {
+    expect(bookingHorizonEndExclusive('2026-12-17')).toBe('2027-03-18');
+    expect(bookingHorizonEndExclusive('2026-09-06')).toBe('2026-12-07');
   });
 
-  it('clamps January 31 to the end of February in a common year', () => {
-    expect(bookingHorizonEndExclusive('2031-01-31')).toBe('2031-03-01');
+  it('clamps to the end of a short month', () => {
+    expect(bookingHorizonEndExclusive('2026-11-30')).toBe('2027-03-01');
+    expect(bookingHorizonEndExclusive('2031-05-31')).toBe('2031-09-01');
   });
 
-  it('clamps January 31 to February 29 in a leap year', () => {
-    expect(bookingHorizonEndExclusive('2032-01-31')).toBe('2032-03-01');
-  });
-
-  it('clamps March 31 to April 30', () => {
-    expect(bookingHorizonEndExclusive('2031-03-31')).toBe('2031-05-01');
+  it('keeps February 29 of a leap year bookable', () => {
+    expect(bookingHorizonEndExclusive('2027-11-30')).toBe('2028-03-01');
+    expect(bookingHorizonEndExclusive('2027-11-29')).toBe('2028-03-01');
   });
 
   it('rolls over the year boundary', () => {
-    expect(bookingHorizonEndExclusive('2026-12-15')).toBe('2027-01-16');
-  });
-
-  it('keeps short-month starts inside the next month', () => {
-    expect(bookingHorizonEndExclusive('2031-02-28')).toBe('2031-03-29');
+    expect(bookingHorizonEndExclusive('2026-10-31')).toBe('2027-02-01');
+    expect(bookingHorizonEndExclusive('2026-12-31')).toBe('2027-04-01');
   });
 
   it('rejects non-calendar input', () => {
@@ -86,14 +82,14 @@ describe('assertSlotWithinBookingHorizon', () => {
 
   it('accepts the last bookable Taipei date', () => {
     expect(() =>
-      assertSlotWithinBookingHorizon('2030-01-15T04:00:00.000Z', requestedAt)
+      assertSlotWithinBookingHorizon('2030-03-15T04:00:00.000Z', requestedAt)
     ).not.toThrow();
   });
 
   it('rejects the exclusive horizon end and later dates', () => {
     expect(
       codeOf(() =>
-        assertSlotWithinBookingHorizon('2030-01-16T04:00:00.000Z', requestedAt)
+        assertSlotWithinBookingHorizon('2030-03-16T04:00:00.000Z', requestedAt)
       )
     ).toBe('SLOT_UNAVAILABLE');
     expect(

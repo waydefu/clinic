@@ -2657,11 +2657,8 @@ describe('AppointmentApplicationService canonical UTC admission', () => {
 
 describe('AppointmentApplicationService list reads only the rows it will return', () => {
   // The clock is 2026-07-23T14:30:00.000Z: the list shows appointments from
-  // seven days before it to 31 days after it.
-  const WINDOW = {
-    from: '2026-07-16T14:30:00.000Z',
-    to: '2026-08-23T14:30:00.000Z'
-  };
+  // seven days before it onward, with no upper bound.
+  const WINDOW = { from: '2026-07-16T14:30:00.000Z' };
   const STAFF: AuthenticationContext = {
     actorId: 'actor_verified_001',
     actorRole: 'test_front_desk'
@@ -2851,7 +2848,9 @@ describe('AppointmentApplicationService list ranges', () => {
     // 00:00 Taipei today, i.e. the first instant of the upcoming range.
     ['appointment_today_early', '2026-07-22T16:00:00.000Z'],
     ['appointment_today_late', '2026-07-23T14:30:00.000Z'],
-    ['appointment_next_month', '2026-08-20T04:00:00.000Z']
+    ['appointment_next_month', '2026-08-20T04:00:00.000Z'],
+    // 80 days ahead: beyond the old 31-day window.
+    ['appointment_far', '2026-10-11T04:00:00.000Z']
   ].map(([appointmentId, startsAt]) => ({
     appointmentId: appointmentId as string,
     patientId: 'patient_opaque_101',
@@ -2906,7 +2905,7 @@ describe('AppointmentApplicationService list ranges', () => {
     expect(listClinic).toHaveBeenNthCalledWith(
       1,
       51,
-      { from: '2026-07-22T16:00:00.000Z', to: '2026-08-23T14:30:00.000Z' },
+      { from: '2026-07-22T16:00:00.000Z' },
       undefined
     );
     expect(listClinic).toHaveBeenNthCalledWith(
@@ -2915,6 +2914,74 @@ describe('AppointmentApplicationService list ranges', () => {
       { from: '2026-07-16T14:30:00.000Z', to: '2026-07-22T15:59:59.999Z' },
       undefined
     );
+  });
+
+  it('shows a patient her own booking 80 days ahead', async () => {
+    const { service } = seeded();
+    const mine = await service.listPage(
+      'mine',
+      {
+        actorId: 'patient_opaque_101',
+        actorRole: 'patient',
+        verifiedPatientId: 'patient_opaque_101'
+      },
+      { range: 'upcoming' }
+    );
+    expect(
+      mine.response.appointments.map((item) => item.appointmentId)
+    ).toContain('appointment_far');
+  });
+
+  describe('month filter', () => {
+    const at = (
+      appointmentId: string,
+      startsAt: string
+    ): AppointmentRecord => ({
+      appointmentId,
+      patientId: 'patient_opaque_101',
+      slotId: `slot_${appointmentId}`,
+      bookingKind: 'initial',
+      status: 'confirmed',
+      startsAt
+    });
+    const monthIds = async (month: string) => {
+      const patients = new InMemoryPatientDirectory();
+      patients.appointments.push(
+        at('before_lookback', '2026-07-10T04:00:00.000Z'),
+        at('in_lookback', '2026-07-17T04:00:00.000Z'),
+        at('jul_last_minute', '2026-07-31T15:59:59.999Z'),
+        at('aug_first_minute', '2026-07-31T16:00:00.000Z'),
+        at('aug_last_minute', '2026-08-31T15:59:59.999Z'),
+        at('sep_first_minute', '2026-08-31T16:00:00.000Z'),
+        at('dec_far', '2026-12-20T04:00:00.000Z')
+      );
+      const listClinic = vi.spyOn(patients, 'listClinic');
+      const { service } = createBoundService(patients);
+      const page = await service.listPage('clinic', STAFF, { month });
+      return {
+        ids: page.response.appointments.map((item) => item.appointmentId),
+        window: listClinic.mock.calls[0]?.[1]
+      };
+    };
+
+    it('cuts at Taipei midnight on both ends', async () => {
+      const aug = await monthIds('2026-08');
+      expect(aug.ids).toEqual(['aug_first_minute', 'aug_last_minute']);
+      expect(aug.window).toEqual({
+        from: '2026-07-31T16:00:00.000Z',
+        to: '2026-08-31T15:59:59.999Z'
+      });
+    });
+
+    it('never reaches before the seven-day lookback', async () => {
+      const jul = await monthIds('2026-07');
+      expect(jul.ids).toEqual(['in_lookback', 'jul_last_minute']);
+      expect(jul.window?.from).toBe('2026-07-16T14:30:00.000Z');
+    });
+
+    it('reaches a month far ahead', async () => {
+      expect((await monthIds('2026-12')).ids).toEqual(['dec_far']);
+    });
   });
 
   it('returns the item ids to staff and keeps them off the patient list', async () => {

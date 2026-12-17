@@ -101,8 +101,7 @@ export async function rescheduleAppointment(
       booking,
       scheduleDocument,
       request.targetSlotId,
-      existingTarget,
-      request.requestedAt
+      existingTarget
     );
 
     // --- decision (pure) ---------------------------------------------

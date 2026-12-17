@@ -1670,7 +1670,7 @@ const managedFailure = (verb) => (error) =>
         // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
         // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
         isSlotLost(error, error.message) ||
-        error.message.includes('1 個月')
+        error.message.includes('3 個月')
       ? userErrorMessage(error)
       : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
 

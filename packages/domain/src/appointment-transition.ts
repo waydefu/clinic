@@ -14,11 +14,11 @@ import {
   type AuditContext,
   type AuditEventV2
 } from './audit.js';
+import { assertSlotNotInPast } from './booking-horizon.js';
 import {
-  assertSlotNotInPast,
-  assertSlotWithinBookingHorizon
-} from './booking-horizon.js';
-import { assertSlotMeetsLeadFor } from './booking-lead.js';
+  assertSlotMeetsLeadFor,
+  assertSlotWithinHorizonFor
+} from './booking-lead.js';
 import {
   patientBookingGuardHolds,
   type BookingKind,
@@ -584,7 +584,11 @@ export function planReschedule(
     request.requestedAt,
     request.audit.actorRole
   );
-  assertSlotWithinBookingHorizon(targetSlot.startsAt, request.requestedAt);
+  assertSlotWithinHorizonFor(
+    targetSlot.startsAt,
+    request.requestedAt,
+    request.audit.actorRole
+  );
   assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
   const auditEvent = planAuditEvent({
     eventId: `audit_${appointment.id}_rescheduled_${request.idempotency.recordId}`,

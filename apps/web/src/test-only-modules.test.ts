@@ -618,7 +618,7 @@ describe('病人自助改期', () => {
         'actor_test_patient_001',
         Date.parse('2030-01-02T01:00:00.000Z')
       )
-    ).toThrow('1 個月預約範圍');
+    ).toThrow('3 個月預約範圍');
     expect(farAppointment.slotId).toBe(farOriginal);
     expect(
       farState.slots.find((item: { id: string }) => item.id === farOriginal)
@@ -755,11 +755,7 @@ describe('門診時段', () => {
     );
     const empty = { ...state.schedule, weeklyAvailability: [] };
     expect(
-      scheduleImpact(
-        state.appointments,
-        generateSlots(empty),
-        '2029-12-31T00:00:00.000Z'
-      )
+      scheduleImpact(state.appointments, empty, '2029-12-31T00:00:00.000Z')
     ).toHaveLength(1);
   });
 });
@@ -1865,7 +1861,7 @@ describe('個管月度工作量', () => {
   });
 });
 
-// T1-BOOK-02：可預約視窗改為「台北當月的同日，下月同日月底箝制」
+// T1-BOOK-02：可預約視窗改為「台北今天起三個月的同日，月底箝制」
 //（領域 bookingHorizonEndExclusive 擁有規則）。
 //
 // 上面每一組測試都跑在凍住的 2030-01-01 上，所以它們證明的是「視窗的內容正確」，
@@ -1896,30 +1892,30 @@ describe('可預約視窗跟著今天走', () => {
 
   it('視窗產滿到排他終點前的最後一個門診日', () => {
     vi.setSystemTime(new Date('2031-03-05T09:00:00+08:00'));
-    // 2031-03-05 起一個月：終點 2031-04-06；04-05 是週日休診，最後門診日是週六 04-04。
+    // 2031-03-05 起三個月：終點 2031-06-06；06-05 是週四，是最後門診日。
     const days: Set<string> = new Set(
       initialState().slots.map((slot) => slot.id.slice(5, 13))
     );
-    expect(days.has('20310404')).toBe(true);
-    expect([...days].every((day) => asNumber(day) < 20310406)).toBe(true);
+    expect(days.has('20310605')).toBe(true);
+    expect([...days].every((day) => asNumber(day) < 20310606)).toBe(true);
   });
 
   it('command boundary 接受視窗內並拒絕終點之後', () => {
     vi.setSystemTime(new Date('2031-03-05T09:00:00+08:00'));
     expect(() =>
       assertWithinSyntheticBookingWindow({
-        startsAt: '2031-04-05T15:59:00.000Z'
+        startsAt: '2031-06-05T15:59:00.000Z'
       })
     ).not.toThrow();
     expect(() =>
       assertWithinSyntheticBookingWindow({
-        startsAt: '2031-04-05T16:00:00.000Z'
+        startsAt: '2031-06-05T16:00:00.000Z'
       })
-    ).toThrowError(/1 個月預約範圍/);
+    ).toThrowError(/3 個月預約範圍/);
   });
 
-  it('月底箝制：非閏年 1 月 31 日起只到 2 月 28 日', () => {
-    vi.setSystemTime(new Date('2031-01-31T09:00:00+08:00'));
+  it('月底箝制：非閏年 11 月 30 日起只到 2 月 28 日', () => {
+    vi.setSystemTime(new Date('2030-11-30T09:00:00+08:00'));
     expect(() =>
       assertWithinSyntheticBookingWindow({
         startsAt: '2031-02-28T04:00:00.000Z'
@@ -1929,11 +1925,11 @@ describe('可預約視窗跟著今天走', () => {
       assertWithinSyntheticBookingWindow({
         startsAt: '2031-03-01T04:00:00.000Z'
       })
-    ).toThrowError(/1 個月預約範圍/);
+    ).toThrowError(/3 個月預約範圍/);
   });
 
-  it('月底箝制：閏年 1 月 31 日起含 2 月 29 日', () => {
-    vi.setSystemTime(new Date('2032-01-31T09:00:00+08:00'));
+  it('月底箝制：閏年 11 月 30 日起含 2 月 29 日', () => {
+    vi.setSystemTime(new Date('2031-11-30T09:00:00+08:00'));
     expect(() =>
       assertWithinSyntheticBookingWindow({
         startsAt: '2032-02-29T04:00:00.000Z'
@@ -1943,7 +1939,7 @@ describe('可預約視窗跟著今天走', () => {
       assertWithinSyntheticBookingWindow({
         startsAt: '2032-02-29T16:00:00.000Z'
       })
-    ).toThrowError(/1 個月預約範圍/);
+    ).toThrowError(/3 個月預約範圍/);
   });
 });
 

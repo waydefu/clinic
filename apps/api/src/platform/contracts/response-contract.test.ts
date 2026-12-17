@@ -151,7 +151,9 @@ const cases = [
     valid: {
       slots: [
         { slotId: 'synthetic_slot', kind: 'initial', ...times, available: true }
-      ]
+      ],
+      months: ['2026-10', '2026-11'],
+      lastMonth: null
     }
   },
   {

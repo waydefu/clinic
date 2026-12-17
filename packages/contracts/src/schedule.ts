@@ -178,9 +178,30 @@ export const ListedSlotSchema = z
   })
   .strict();
 
+export const ListSlotsQuerySchema = z
+  .object({
+    // An empty `kind=` has always meant "no filter".
+    kind: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.enum(['initial', 'follow_up']).optional()
+    ),
+    month: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+      .optional()
+  })
+  .strict();
+
 export const ListSlotsResponseSchema = z
   .object({
-    slots: z.array(ListedSlotSchema)
+    slots: z.array(ListedSlotSchema),
+    /** Taipei months (YYYY-MM) this answer covers completely for the caller. */
+    months: z.array(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)),
+    /** Month of the last date this caller may book; null when unlimited. */
+    lastMonth: z
+      .string()
+      .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
+      .nullable()
   })
   .strict();
 
@@ -199,4 +220,5 @@ export type GetPublishedScheduleResponse = z.infer<
   typeof GetPublishedScheduleResponseSchema
 >;
 export type ListedSlot = z.infer<typeof ListedSlotSchema>;
+export type ListSlotsQuery = z.infer<typeof ListSlotsQuerySchema>;
 export type ListSlotsResponse = z.infer<typeof ListSlotsResponseSchema>;

@@ -1,6 +1,5 @@
 import {
   DomainError,
-  planSlots,
   scheduleImpact,
   type SchedulePublicationRequest,
   type ScheduledAppointmentSnapshot,
@@ -35,7 +34,7 @@ export function explainScheduleOrphans(
     return error;
   const orphaned = scheduleImpact(
     appointments,
-    planSlots(request.draft, existingSlots, request.slotGeneration),
+    request.draft,
     request.requestedAt
   );
   const times = orphaned

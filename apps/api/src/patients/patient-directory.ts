@@ -119,13 +119,14 @@ export interface ReturnLookupResult {
 export type { PatientFollowUpState } from '@beauessence/domain';
 
 /**
- * Inclusive UTC bounds on `startsAt` (ISO-8601, as stored). A list that only
- * ever shows a time window asks the directory for that window, so the page
- * holds rows the caller will return instead of the oldest rows on record.
+ * Inclusive UTC bounds on `startsAt` (ISO-8601, as stored); `to` absent means
+ * no upper bound. A list that only ever shows a time window asks the directory
+ * for that window, so the page holds rows the caller will return instead of
+ * the oldest rows on record.
  */
 export interface AppointmentListWindow {
   readonly from: string;
-  readonly to: string;
+  readonly to?: string;
 }
 
 /**
@@ -344,11 +345,11 @@ function readLookupPatientIds(
 }
 
 function withinWindow(query: Query, window: AppointmentListWindow | undefined) {
-  return window === undefined
-    ? query
-    : query
-        .where('startsAt', '>=', window.from)
-        .where('startsAt', '<=', window.to);
+  if (window === undefined) return query;
+  const lower = query.where('startsAt', '>=', window.from);
+  return window.to === undefined
+    ? lower
+    : lower.where('startsAt', '<=', window.to);
 }
 
 /** Mirrors the Firestore window for the process-local directory. */
@@ -358,7 +359,9 @@ function isInsideWindow(
 ): boolean {
   if (window === undefined) return true;
   return (
-    startsAt !== undefined && startsAt >= window.from && startsAt <= window.to
+    startsAt !== undefined &&
+    startsAt >= window.from &&
+    (window.to === undefined || startsAt <= window.to)
   );
 }
 

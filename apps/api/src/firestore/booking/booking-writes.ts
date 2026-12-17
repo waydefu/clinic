@@ -111,8 +111,7 @@ export function slotForWrite(
   booking: BookingContext,
   scheduleDocument: DocumentSnapshot,
   slotId: string,
-  existing: SlotSnapshot | undefined,
-  requestedAt: string
+  existing: SlotSnapshot | undefined
 ): SlotSnapshot | undefined {
   const published = scheduleDocument.exists
     ? parsePublishedScheduleSnapshot(scheduleDocument.data())
@@ -121,12 +120,7 @@ export function slotForWrite(
     if (booking.options.syntheticUnpublishedSlots === true) return existing;
     throw new ServiceUnavailableError();
   }
-  return resolvePublishedSlot(
-    published.schedule,
-    slotId,
-    existing,
-    requestedAt
-  );
+  return resolvePublishedSlot(published.schedule, slotId, existing);
 }
 
 export function writeSlotReservation(

@@ -66,7 +66,7 @@ export function syntheticWindowStart() {
 }
 
 /**
- * 合成原型的時段產生。產生天數來自領域套件的一個月規則
+ * 合成原型的時段產生。產生天數來自領域套件的三個月規則
  *（bookingHorizonEndExclusive），不再是寫死的 60 天。
  */
 export function generateSlots(schedule, existingSlots = [], options = {}) {
@@ -102,7 +102,7 @@ export function isUpcomingSlot(slot, now = Date.now()) {
 }
 
 /**
- * Synthetic command boundary: the selectable horizon is one month per the
+ * Synthetic command boundary: the selectable horizon is three months per the
  * domain rule (bookingHorizonEndExclusive), so a caller cannot bypass the UI
  * by posting a stale or injected slot. The end is exclusive.
  */
@@ -120,7 +120,7 @@ export function assertWithinSyntheticBookingWindow(slot) {
   if (!Number.isFinite(Date.parse(slot?.startsAt)))
     throw new Error('預約時段格式無效。');
   if (!isWithinSyntheticBookingWindow(slot))
-    throw new Error('此時段不在目前開放的 1 個月預約範圍內。');
+    throw new Error('此時段不在目前開放的 3 個月預約範圍內。');
 }
 
 export function followUpDueTimes(schedule, date) {
@@ -129,10 +129,10 @@ export function followUpDueTimes(schedule, date) {
 
 export function scheduleImpact(
   appointments,
-  candidateSlots,
+  schedule,
   requestedAt = new Date().toISOString()
 ) {
-  return domainScheduleImpact(appointments, candidateSlots, requestedAt);
+  return domainScheduleImpact(appointments, schedule, requestedAt);
 }
 
 /**

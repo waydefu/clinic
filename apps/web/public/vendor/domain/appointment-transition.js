@@ -1,8 +1,8 @@
 import { assertReschedulable, assertTransitionAllowed, assertWithinSelfCancelWindow, assertWithinSelfRescheduleWindow, OPEN_STATUSES } from './appointment-rules.js';
 import { assertVisitTransitionTimely } from './appointment-visit-timing.js';
 import { planAuditEvent } from './audit.js';
-import { assertSlotNotInPast, assertSlotWithinBookingHorizon } from './booking-horizon.js';
-import { assertSlotMeetsLeadFor } from './booking-lead.js';
+import { assertSlotNotInPast } from './booking-horizon.js';
+import { assertSlotMeetsLeadFor, assertSlotWithinHorizonFor } from './booking-lead.js';
 import { patientBookingGuardHolds } from './booking-transaction.js';
 import { calendarEventIdForAppointment } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
@@ -268,7 +268,7 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
     assertReschedulable(appointment.status, appointment.slotId, targetSlot, appointment.bookingKind);
     assertSlotNotInPast(targetSlot.startsAt, request.requestedAt);
     assertSlotMeetsLeadFor(targetSlot.startsAt, request.requestedAt, request.audit.actorRole);
-    assertSlotWithinBookingHorizon(targetSlot.startsAt, request.requestedAt);
+    assertSlotWithinHorizonFor(targetSlot.startsAt, request.requestedAt, request.audit.actorRole);
     assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
     const auditEvent = planAuditEvent({
         eventId: `audit_${appointment.id}_rescheduled_${request.idempotency.recordId}`,

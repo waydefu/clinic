@@ -74,6 +74,17 @@ export const BOOKING_LEAD_EXEMPT_ROLES = [
     'system_admin'
 ];
 /**
+ * 不受「客人最遠三個月」限制的角色（BOOKING-HORIZON-2026-12-17）：櫃台與主管
+ * 代約、改期、在日曆審核採用 Google 的時間都不限多遠。與上面的預約提前量是
+ * 兩個決定，成員目前相同，但各自一份清單；不在清單、缺少或未知的角色一律
+ * 維持三個月。
+ */
+export const BOOKING_HORIZON_EXEMPT_ROLES = [
+    'manager',
+    'front_desk',
+    'system_admin'
+];
+/**
  * **未經核准的假設，集中在這一個地方。**
  *
  * rbac-matrix.md §7 Q1：現行伺服器程式有 `case_manager`（個管師），而負責人的
