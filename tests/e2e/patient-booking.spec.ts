@@ -832,7 +832,8 @@ test.describe('患者線上預約', () => {
         return {
           words: [
             linesOf('#add-to-google-calendar', 'Google'),
-            linesOf('#booking-complete-phone', '取消')
+            linesOf('#booking-complete-phone', '取消'),
+            linesOf('#booking-complete-phone', '02-2577-1314')
           ],
           scroll:
             document.documentElement.scrollWidth -
@@ -859,7 +860,9 @@ test.describe('患者線上預約', () => {
         );
       }
       expect(layout.primaryHeight).toBeGreaterThanOrEqual(44);
-      expect(layout.words, '「Google」「取消」各在同一行').toEqual([1, 1]);
+      expect(layout.words, '「Google」「取消」與電話各在同一行').toEqual([
+        1, 1, 1
+      ]);
       await expect(page.locator('[data-booking-result]')).not.toContainText(
         '提醒您到診'
       );

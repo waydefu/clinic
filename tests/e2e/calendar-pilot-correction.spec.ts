@@ -3087,6 +3087,99 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     await expect(page.locator('[title*="林小安"]')).toHaveCount(0);
   });
 
+  test('only two rows are open; the rest wait behind one line', async ({
+    page
+  }) => {
+    const items = Array.from({ length: 5 }, (_, index) => ({
+      ...UNSENT.items[0],
+      appointmentId: `apt_unsent_${index}`
+    }));
+    await mockReview(page, {
+      role: 'manager',
+      deliveryFailures: async (_count, route) => {
+        await route.fulfill({ json: { items, truncated: false } });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const rows = page.locator('[data-undelivered] li');
+    await expect(rows.filter({ visible: true })).toHaveCount(2);
+    await page.getByText('看其他 3 筆').click();
+    await expect(rows.filter({ visible: true })).toHaveCount(5);
+  });
+
+  test('a broken or stuck answer costs only its own block', async ({
+    page
+  }) => {
+    const state = await mockReview(page, {
+      role: 'manager',
+      deliveryFailures: async (count, route) => {
+        // 200 with something that is not the list, then no answer at all.
+        if (count === 1)
+          await route.fulfill({
+            contentType: 'text/html',
+            body: '<p>proxy</p>'
+          });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const unread = page.getByText('還沒送到 Google 日曆的預約目前讀不到。');
+    await expect(unread).toBeVisible();
+    const cards = page.locator('[data-candidates] > li');
+    await expect(cards).toHaveCount(9);
+    // A decision redraws from the answer already in hand, without asking again.
+    await page.getByRole('button', { name: '新增忙碌時段' }).first().click();
+    await expect(cards).toHaveCount(8);
+    await expect(unread).toBeVisible();
+    expect(state.deliveryReads).toBe(1);
+    await page.getByRole('button', { name: '重新讀取' }).click();
+    await expect(page.locator('[data-status-line]')).toContainText(
+      '已讀取最新的同步狀態與待審清單。'
+    );
+    expect(state.deliveryReads).toBe(2);
+  });
+
+  test('a slow reread never draws over the logout lock or a later decision', async ({
+    page
+  }) => {
+    const held: import('@playwright/test').Route[] = [];
+    const state = await mockReview(page, {
+      role: 'manager',
+      deliveryFailures: (count, route) => {
+        if (count > 1) held.push(route);
+        return Promise.resolve(count > 1);
+      },
+      deleteSession: async (_count, route) => {
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    const answer = () =>
+      held.pop()!.fulfill({ json: { items: [], truncated: false } });
+    await page.goto('/staff?calendarPilot=1');
+    const cards = page.locator('[data-candidates] > li');
+    await expect(cards).toHaveCount(9);
+    await page.getByRole('button', { name: '重新讀取' }).click();
+    await expect.poll(() => state.deliveryReads).toBe(2);
+    await page.getByRole('button', { name: '新增忙碌時段' }).first().click();
+    await expect(cards).toHaveCount(8);
+    const done = await page.locator('[data-status-line]').textContent();
+    await answer();
+    await page.waitForTimeout(300);
+    await expect(cards).toHaveCount(8);
+    await expect(page.locator('[data-status-line]')).toHaveText(done!);
+
+    await page.getByRole('button', { name: '重新讀取' }).click();
+    await expect.poll(() => state.deliveryReads).toBe(3);
+    await page.getByRole('button', { name: '登出' }).click();
+    await expect(page.getByRole('button', { name: '重試登出' })).toBeVisible();
+    await answer();
+    await page.waitForTimeout(300);
+    await expect(page.getByRole('button', { name: '重試登出' })).toBeVisible();
+    await expect(cards).toHaveCount(0);
+  });
+
   test('an empty answer shows nothing at all', async ({ page }) => {
     const state = await mockReview(page, { role: 'manager' });
     await page.goto('/staff?calendarPilot=1');
