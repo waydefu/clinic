@@ -47,10 +47,11 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 封存會移除全部事件，復原只補「仍未結束、開始時間還沒到」的預約與「還沒到期」的回診提醒，
 不補「改期」事件（`planRetentionCalendarProjections`）。所以復原前就有的預約與提醒，
 凡是復原規則不補的，**沒有事件也算對；有事件就照樣比對內容**。判斷用同一份規則
-（`isBookingRebuiltOnRestore`、`isReminderRebuiltOnRestore`）。復原時間讀
-`bd_retention_log` 的 `restore` 與 `confirm_identity`（併回封存病歷）紀錄；復原後才建立
-的預約照一般規則。代價：這些客人復原前的預約若**真的**漏了事件（復原後又改過期或改過
-狀態而沒送到），這裡看不出來。
+（`isBookingRebuiltOnRestore`、`isReminderRebuiltOnRestore`）。封存與復原的時間讀
+`bd_retention_log` 的 `archive`、`restore` 與 `confirm_identity`（併回封存病歷）紀錄；
+封存後才建立的預約（包括併回病歷時帶過來的）事件從沒被移除過，照一般規則。代價：封存前
+就有的預約，除了仍未結束、還沒到的以外，之後若**真的**漏了事件，不論是沒送到還是送到後
+被刪掉，這裡都看不出來。
 
 ## 結果
 
@@ -114,8 +115,8 @@ Terraform `google_cloud_scheduler_job.calendar_invariants`：台北時間每天 
 3. **條件 6 的「送達」。** 以工作 `createdAt` 起算 10 分鐘，而失敗工作的退避可長達 1 小時
    （`MAX_BACKOFF_SECONDS`），所以失敗重試中的工作過了 10 分鐘就會被報；這與 runbook
    「同步狀態超過 10 分鐘仍非成功」相符，但代表日曆長時間故障時每晚都有差異。
-4. 某筆預約讀不懂（缺 `status`）、接手連結讀不懂、回診決定與預約對不上、復原紀錄的時間
-   讀不懂，整次記為 `unreadable_record`，不是只跳過那一筆：無法判斷時不宣稱通過。
+4. 某筆預約讀不懂（缺 `status`）、接手連結讀不懂、回診決定與預約對不上、封存或復原紀錄
+   缺客人編號或時間讀不懂，整次記為 `unreadable_record`，不是只跳過那一筆：無法判斷時不宣稱通過。
 
 ## 查不到的情況
 
