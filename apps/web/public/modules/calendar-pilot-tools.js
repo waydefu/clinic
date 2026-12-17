@@ -2,7 +2,7 @@
 // 審核頁開啟時不載入；第一次用到才 import()，共用的函式由 calendar-pilot-entry
 // 以 k 傳入，這裡不複製。
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
-import { planSlots } from '../vendor/domain/schedule.js';
+import { TAIPEI_TIME_ZONE, planSlots } from '../vendor/domain/schedule.js';
 
 export function createTools(k) {
   const {
@@ -34,7 +34,7 @@ export function createTools(k) {
     if (iso === null || Number.isNaN(Date.parse(iso))) return '';
     const parts = Object.fromEntries(
       new Intl.DateTimeFormat('en', {
-        timeZone: 'Asia/Taipei',
+        timeZone: TAIPEI_TIME_ZONE,
         year: 'numeric',
         month: '2-digit',
         day: '2-digit',
@@ -50,7 +50,7 @@ export function createTools(k) {
 
   function taipeiToday() {
     const parts = new Intl.DateTimeFormat('en', {
-      timeZone: 'Asia/Taipei',
+      timeZone: TAIPEI_TIME_ZONE,
       year: 'numeric',
       month: '2-digit',
       day: '2-digit'
