@@ -1,0 +1,431 @@
+import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+
+import {
+  toDeleteRequest,
+  toRescheduleRequest,
+  toTransitionRequest
+} from '../../apps/api/src/appointments/appointment.application-service.js';
+import {
+  COLLECTIONS,
+  FirestoreBookingRepository
+} from '../../apps/api/src/firestore/booking.repository.js';
+import { FirestoreConsultantRepository } from '../../apps/api/src/firestore/consultant.repository.js';
+import { FirestoreContactRepository } from '../../apps/api/src/firestore/contact.repository.js';
+import { recordContactOutcomeIdempotency } from '../../apps/api/src/idempotency/appointment-idempotency.js';
+import { PATIENT_COLLECTIONS } from '../../apps/api/src/patients/patient-directory.js';
+import { ConflictError } from '../../apps/api/src/platform/errors/api-error.js';
+import {
+  LOCAL_FIREBASE_PROJECT_ID,
+  requireLocalFirestoreEmulatorTarget
+} from '../../packages/config/src/index.js';
+import { AuditEventV2Schema } from '../../packages/contracts/src/audit.js';
+
+requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
+
+// CONTACT-TASKS-2026-12-17. The clock sits inside the booking horizon of the
+// 2030 slots below; nothing here depends on when the suite runs.
+const NOW = '2029-12-15T09:00:00.000Z';
+const LATER = '2030-01-20T04:00:00.000Z';
+const APPOINTMENT = 'appointment_001';
+const PATIENT = 'patient_001';
+const SLOTS = {
+  from: ['slot_20300102_1200', '2030-01-02T04:00:00.000Z'],
+  a: ['slot_20300102_1230', '2030-01-02T04:30:00.000Z'],
+  b: ['slot_20300102_1300', '2030-01-02T05:00:00.000Z'],
+  c: ['slot_20300102_1330', '2030-01-02T05:30:00.000Z']
+} as const;
+const STAFF = { actorId: 'actor_front_desk_001', actorRole: 'front_desk' };
+const audit = (reasonCode: string | null = null) => ({
+  actorId: STAFF.actorId,
+  actorRole: STAFF.actorRole,
+  correlationId: 'corr_001',
+  source: 'api' as const,
+  reasonCode,
+  policyVersion: null
+});
+
+let app: App;
+let db: Firestore;
+let bookings: FirestoreBookingRepository;
+let contacts: FirestoreContactRepository;
+let keyNumber = 0;
+const key = () =>
+  `contact_task_key_${String((keyNumber += 1)).padStart(4, '0')}`;
+
+const reschedule = (
+  slot: keyof typeof SLOTS,
+  options: { patient?: true; requestedBy?: 'patient' | 'clinic' } = {}
+) =>
+  bookings.reschedule(
+    toRescheduleRequest(
+      APPOINTMENT,
+      { idempotencyKey: key(), targetSlotId: SLOTS[slot][0] },
+      {
+        ...(options.patient === true ? { expectedPatientId: PATIENT } : {}),
+        ...(options.requestedBy === undefined
+          ? {}
+          : { changeRequestedBy: options.requestedBy }),
+        requestedAt: NOW,
+        // What the application service puts there for a declared request.
+        audit: audit(
+          options.requestedBy === 'patient'
+            ? 'change_requested_by_patient'
+            : null
+        )
+      }
+    )
+  );
+const cancel = (options: { patient?: true } = {}) =>
+  bookings.transition(
+    toTransitionRequest(APPOINTMENT, { idempotencyKey: key() }, 'cancel', {
+      ...(options.patient === true ? { expectedPatientId: PATIENT } : {}),
+      requestedAt: NOW,
+      audit: audit()
+    })
+  );
+const outcome = (
+  revision: number,
+  value: 'reached' | 'no_answer',
+  id = APPOINTMENT
+) =>
+  contacts.recordOutcome({
+    target: { kind: 'appointment', id },
+    expectedRevision: revision,
+    outcome: value,
+    audit: audit(),
+    requestedAt: NOW,
+    idempotency: recordContactOutcomeIdempotency({
+      key: key(),
+      actorId: STAFF.actorId,
+      targetKind: 'appointment',
+      targetId: id,
+      expectedRevision: revision,
+      outcome: value
+    })
+  });
+const stored = async (id = APPOINTMENT) =>
+  (await db.collection(COLLECTIONS.appointments).doc(id).get()).data();
+const count = async (collection: string) =>
+  (await db.collection(collection).get()).size;
+
+async function wipe(): Promise<void> {
+  for (const collection of [
+    ...Object.values(COLLECTIONS),
+    PATIENT_COLLECTIONS.patients
+  ]) {
+    const documents = await db.collection(collection).listDocuments();
+    await Promise.all(documents.map((document) => document.delete()));
+  }
+}
+
+async function seed(): Promise<void> {
+  await db
+    .collection(COLLECTIONS.schedules)
+    .doc('current')
+    .set({
+      schemaVersion: 1,
+      publishedVersion: 1,
+      publishedAt: NOW,
+      schedule: {
+        timeZone: 'Asia/Taipei',
+        weeklyAvailability: [
+          {
+            weekday: 3,
+            intervals: [{ startLocalTime: '12:00', endLocalTime: '20:30' }]
+          }
+        ],
+        dateExceptions: [],
+        blockedTimes: { initial: [], follow_up: [] }
+      }
+    });
+  for (const [id, startsAt] of Object.values(SLOTS))
+    await db
+      .collection(COLLECTIONS.slots)
+      .doc(id)
+      .set({
+        kind: 'initial',
+        startsAt,
+        ...(id === SLOTS.from[0] ? { reservationId: APPOINTMENT } : {})
+      });
+  await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).set({
+    slotId: SLOTS.from[0],
+    startsAt: SLOTS.from[1],
+    patientId: PATIENT,
+    bookingKind: 'initial',
+    status: 'confirmed'
+  });
+  await db.collection(COLLECTIONS.patientBookingGuards).doc(PATIENT).set({
+    activeAppointmentId: APPOINTMENT,
+    status: 'confirmed',
+    updatedAt: '2029-12-01T08:00:00.000Z'
+  });
+}
+
+beforeAll(() => {
+  app = initializeApp(
+    { projectId: LOCAL_FIREBASE_PROJECT_ID },
+    `contact-tasks-${Date.now()}`
+  );
+  db = getFirestore(app);
+  bookings = new FirestoreBookingRepository(db);
+  contacts = new FirestoreContactRepository(
+    db,
+    new FirestoreConsultantRepository(db)
+  );
+});
+
+afterAll(async () => {
+  await wipe();
+  await deleteApp(app);
+});
+
+beforeEach(async () => {
+  await wipe();
+  await seed();
+});
+
+describe('a clinic change opens a contact in the same transaction', () => {
+  it('opens one on a reschedule, until the later of the two times', async () => {
+    await reschedule('a');
+    expect(await stored()).toMatchObject({
+      startsAt: SLOTS.a[1],
+      contact: {
+        revision: 1,
+        reason: 'rescheduled',
+        previousStartsAt: SLOTS.from[1],
+        openUntil: SLOTS.a[1]
+      }
+    });
+    expect(await stored()).not.toHaveProperty('patientRescheduledAt');
+    const [row] = (await contacts.list(NOW)).contacts;
+    expect(row).toMatchObject({
+      target: { kind: 'appointment', id: APPOINTMENT },
+      reason: 'rescheduled',
+      previousStartsAt: SLOTS.from[1]
+    });
+  });
+
+  it('keeps one contact over three changes and the first time the patient knew', async () => {
+    await reschedule('a');
+    await reschedule('b');
+    await cancel();
+    expect((await stored())?.['contact']).toMatchObject({
+      revision: 3,
+      reason: 'cancelled',
+      previousStartsAt: SLOTS.from[1],
+      openUntil: SLOTS.b[1]
+    });
+    expect((await contacts.list(NOW)).contacts).toHaveLength(1);
+  });
+
+  it('opens one for a cancel and carries who asked in the audit event', async () => {
+    await cancel();
+    expect((await stored())?.['contact']).toMatchObject({
+      reason: 'cancelled'
+    });
+    const events = await db.collection(COLLECTIONS.auditEvents).get();
+    expect(
+      events.docs.map((doc) => AuditEventV2Schema.parse(doc.data()).reasonCode)
+    ).toEqual([null]);
+  });
+
+  it('treats a Calendar approval, which runs inside another transaction, as the clinic', async () => {
+    await db.runTransaction((transaction) =>
+      bookings.reschedule(
+        toRescheduleRequest(
+          APPOINTMENT,
+          { idempotencyKey: key(), targetSlotId: SLOTS.a[0] },
+          { requestedAt: NOW, audit: audit() }
+        ),
+        transaction
+      )
+    );
+    expect((await stored())?.['contact']).toMatchObject({
+      reason: 'rescheduled'
+    });
+  });
+
+  it('leaves no contact and no change when the move itself fails', async () => {
+    await db
+      .collection(COLLECTIONS.slots)
+      .doc(SLOTS.b[0])
+      .set({ kind: 'initial', startsAt: SLOTS.b[1], reservationId: 'other' });
+    const before = await stored();
+    await expect(reschedule('b')).rejects.toBeDefined();
+    expect(await stored()).toEqual(before);
+    expect(await count(COLLECTIONS.auditEvents)).toBe(0);
+  });
+});
+
+describe('a change the patient asked for opens nothing', () => {
+  it('records patientRescheduledAt for their own move and clears it on a staff move', async () => {
+    await reschedule('a', { patient: true });
+    expect(await stored()).toMatchObject({ patientRescheduledAt: NOW });
+    expect(await stored()).not.toHaveProperty('contact');
+    await reschedule('b');
+    expect(await stored()).not.toHaveProperty('patientRescheduledAt');
+    expect(await stored()).toHaveProperty('contact');
+  });
+
+  it('opens nothing for a patient cancel', async () => {
+    await cancel({ patient: true });
+    expect(await stored()).not.toHaveProperty('contact');
+  });
+
+  it('ends an open contact when the patient moves or cancels', async () => {
+    await reschedule('a');
+    await reschedule('b', { patient: true });
+    const contact = (await stored())?.['contact'] as Record<string, unknown>;
+    expect(contact).toMatchObject({ revision: 2 });
+    expect(contact).not.toHaveProperty('openUntil');
+    expect((await contacts.list(NOW)).contacts).toEqual([]);
+  });
+
+  it('opens nothing when staff say the patient asked', async () => {
+    await reschedule('a', { requestedBy: 'patient' });
+    expect(await stored()).not.toHaveProperty('contact');
+    const event = (await db.collection(COLLECTIONS.auditEvents).get()).docs[0];
+    expect(AuditEventV2Schema.parse(event?.data()).reasonCode).toBe(
+      'change_requested_by_patient'
+    );
+  });
+
+  it('lists an unbooked follow-up again when the patient cancels the visit booked after the call', async () => {
+    const decidedAt = '2029-12-01T05:00:00.000Z';
+    // A follow-up row needs a patient record; nobody can be called without one.
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc(PATIENT)
+      .set({ name: '合成患者甲', phoneDigits: '0900000001' });
+    await db.collection(COLLECTIONS.appointments).doc('visit_001').set({
+      slotId: 'slot_20291201_1200',
+      startsAt: '2029-12-01T04:00:00.000Z',
+      patientId: PATIENT,
+      bookingKind: 'initial',
+      status: 'completed'
+    });
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(APPOINTMENT)
+      .update({ bookingKind: 'follow_up' });
+    await db
+      .collection(COLLECTIONS.followUpState)
+      .doc(PATIENT)
+      .set({
+        required: true,
+        sourceAppointmentId: 'visit_001',
+        sourceFollowUpId: 'visit_001',
+        activeFollowUpAppointmentId: APPOINTMENT,
+        updatedAt: '2029-12-02T05:00:00.000Z',
+        contact: {
+          revision: 1,
+          openedAt: decidedAt,
+          sourceAppointmentId: 'visit_001',
+          sourceFollowUpId: 'visit_001',
+          lastOutcome: 'reached',
+          lastOutcomeAt: decidedAt,
+          settledAt: decidedAt
+        }
+      });
+    expect((await contacts.list(NOW)).contacts).toEqual([]);
+    await cancel({ patient: true });
+    expect((await contacts.list(NOW)).contacts).toMatchObject([
+      {
+        target: { kind: 'follow_up', id: PATIENT },
+        reason: 'follow_up_unbooked',
+        revision: 0,
+        openedAt: NOW
+      }
+    ]);
+  });
+});
+
+describe('registering a result', () => {
+  it('lets only one of two simultaneous results for the same contact win', async () => {
+    await reschedule('a');
+    const settled = await Promise.allSettled([
+      outcome(1, 'no_answer'),
+      outcome(1, 'reached')
+    ]);
+    expect(settled.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected'
+    ]);
+    const lost = settled.find((result) => result.status === 'rejected');
+    expect((lost as PromiseRejectedResult).reason).toBeInstanceOf(
+      ConflictError
+    );
+    expect(await count(COLLECTIONS.auditEvents)).toBe(2); // the move and the call
+    expect((await stored())?.['contact']).toMatchObject({ revision: 2 });
+  });
+
+  it('answers an ended contact with a conflict and refuses an archived patient', async () => {
+    await reschedule('a');
+    await outcome(1, 'reached');
+    await expect(outcome(2, 'reached')).rejects.toBeInstanceOf(ConflictError);
+    await reschedule('b');
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc(PATIENT)
+      .set({ name: '合成患者甲', archivedAt: NOW });
+    await expect(outcome(3, 'reached')).rejects.toBeInstanceOf(ConflictError);
+    expect((await contacts.list(NOW)).contacts).toEqual([]);
+  });
+});
+
+describe('the list after a long time', () => {
+  it('still lists an unbooked follow-up and an unfinished visit weeks later', async () => {
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc('patient_002')
+      .set({ name: '合成患者乙', phoneDigits: '0900000002' });
+    await db.collection(COLLECTIONS.appointments).doc('visit_002').set({
+      slotId: 'slot_20291201_1200',
+      startsAt: '2029-12-01T04:00:00.000Z',
+      patientId: 'patient_002',
+      bookingKind: 'initial',
+      status: 'completed',
+      followUpDueAt: '2030-01-10T04:00:00.000Z'
+    });
+    await db.collection(COLLECTIONS.followUpState).doc('patient_002').set({
+      required: true,
+      sourceAppointmentId: 'visit_002',
+      sourceFollowUpId: 'visit_002',
+      updatedAt: '2029-12-01T05:00:00.000Z'
+    });
+    await reschedule('a');
+    const rows = (await contacts.list(LATER)).contacts;
+    // The reschedule contact ended by itself when its time passed, and the
+    // appointment nobody finished is now the overdue row.
+    expect(rows.map((row) => [row.reason, row.target.id]).sort()).toEqual([
+      ['follow_up_unbooked', 'patient_002'],
+      ['overdue', APPOINTMENT]
+    ]);
+  });
+});
+
+describe('nothing is left behind', () => {
+  it('drops the contact with the appointment and with the follow-up state', async () => {
+    await reschedule('a');
+    await bookings.deleteAppointment(
+      toDeleteRequest(
+        APPOINTMENT,
+        { idempotencyKey: key(), reasonCode: 'created_in_error' },
+        { requestedAt: NOW, audit: audit('created_in_error') }
+      )
+    );
+    expect(await stored()).toBeUndefined();
+    expect((await contacts.list(NOW)).contacts).toEqual([]);
+  });
+
+  it('does not list an archived patient', async () => {
+    await reschedule('a');
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(APPOINTMENT)
+      .update({ patientArchived: true });
+    expect((await contacts.list(NOW)).contacts).toEqual([]);
+  });
+});

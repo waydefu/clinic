@@ -1381,23 +1381,28 @@ textarea {
   scrollbar-gutter: stable;
 }
 .patient-slot-months {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  /* 三個月的期限最多四顆：每行至多四顆、一樣寬；字放大到擠不下時才換行。 */
+  grid-template-columns: repeat(
+    auto-fill,
+    minmax(max(3.5rem, calc((100% - 3 * var(--space-2xs)) / 4)), 1fr)
+  );
   gap: var(--space-2xs);
   margin-bottom: var(--space-xs);
+  max-width: 22rem;
   padding-bottom: var(--space-2xs);
 }
-.patient-slot-month {
+.patient-slot-months > button.patient-slot-month {
   background: var(--surface);
   border: 1px solid var(--field-border);
   border-radius: var(--radius-pill);
   color: var(--ink);
-  flex: 0 0 auto;
   font-size: var(--text-body);
   min-height: var(--control-height-md);
-  padding: var(--space-2xs) var(--space-sm);
+  /* 選取後的內距由 clinic-booking.css 給，這裡要比它更具體，按鈕才不會變寬。 */
+  padding-inline: 0;
 }
-.patient-slot-month[aria-selected='true'] {
+.patient-slot-months > button.patient-slot-month[aria-selected='true'] {
   background: var(--forest-light);
   border-color: var(--forest);
   color: var(--forest-dark);
@@ -2751,6 +2756,7 @@ dialog {
   color: var(--ink-muted);
   line-height: var(--leading-body);
   margin: 0 0 var(--space-md);
+  white-space: pre-line;
 }
 /* 需要理由的確認（刪除）多出來的欄位。訊息的下邊距在此情況下由本欄接手。
    字級刻意維持 --text-body（繼承）：這個 <label> 只包一個 <select>，而 select

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ReviewCalendarCandidateResponse } from '@beauessence/contracts';
+import { assertSlotWithinHorizonFor } from '@beauessence/domain';
 
 import {
   AuthorizationDeniedError,
@@ -185,6 +186,36 @@ describe('ClinicCalendarReviewApplicationService', () => {
     expect(transition).not.toHaveBeenCalled();
   });
 
+  // BOOKING-HORIZON-2026-12-17: adopting a Google time is a staff action, so
+  // the reschedule it makes carries the verified staff role and is unlimited.
+  it.each(['manager', 'front_desk', 'system_admin'] as const)(
+    'adopts a time months ahead as %s without the customer horizon',
+    async (role) => {
+      const { service, reschedule } = harness();
+      await service.tryReview({
+        candidateId: 'candidate_001',
+        action: 'accept',
+        command: {
+          idempotencyKey: 'calendar_candidate_0001',
+          expectedVersion: 1
+        },
+        authentication: { actorId: 'staff_001', actorRole: role }
+      });
+      const request = reschedule.mock.calls[0]?.[0] as {
+        audit: { actorRole: string };
+        requestedAt: string;
+      };
+      expect(request.audit.actorRole).toBe(role);
+      expect(() =>
+        assertSlotWithinHorizonFor(
+          '2030-09-02T06:45:00.000Z',
+          request.requestedAt,
+          request.audit.actorRole
+        )
+      ).not.toThrow();
+    }
+  );
+
   it('refuses a Calendar approval when the booking window is closed', async () => {
     const { service, reschedule, committed } = harness({
       assertBookingWritable: () => {
@@ -250,6 +281,74 @@ describe('ClinicCalendarReviewApplicationService', () => {
       })
     );
     expect(reschedule).not.toHaveBeenCalled();
+  });
+
+  it("plans an approved Calendar change as the clinic's own, so it opens a contact", async () => {
+    const reschedule = harness();
+    await reschedule.service.tryReview({
+      candidateId: 'candidate_001',
+      action: 'accept',
+      command: {
+        idempotencyKey: 'calendar_candidate_0014',
+        expectedVersion: 1
+      },
+      authentication: { actorId: 'manager_001', actorRole: 'manager' }
+    });
+    const cancel = harness({
+      candidate: { ...pending, kind: 'cancel_appointment', startsAt: null }
+    });
+    await cancel.service.tryReview({
+      candidateId: 'candidate_001',
+      action: 'accept',
+      command: {
+        idempotencyKey: 'calendar_candidate_0015',
+        expectedVersion: 1
+      },
+      authentication: { actorId: 'manager_001', actorRole: 'manager' }
+    });
+    const guard = {
+      appointmentId: 'appointment_001',
+      patientBookingGuard: {
+        activeAppointmentIds: ['appointment_001'],
+        updatedAt: NOW
+      }
+    };
+    const moved = reschedule.reschedule.mock.calls[0]?.[0];
+    const cancelled = cancel.transition.mock.calls[0]?.[0];
+    // No verified patient and no declared requester: the domain decides "clinic".
+    for (const request of [moved, cancelled]) {
+      expect(request).not.toHaveProperty('expectedPatientId');
+      expect(request).not.toHaveProperty('changeRequestedBy');
+    }
+    const { planReschedule, planTransition } =
+      await import('@beauessence/domain');
+    const snapshot = {
+      id: guard.appointmentId,
+      slotId: 'slot_old',
+      patientId: 'patient_001',
+      bookingKind: 'follow_up' as const,
+      status: 'confirmed' as const,
+      startsAt: '2030-01-02T06:15:00.000Z'
+    };
+    expect(
+      planTransition(
+        { ...cancelled!, requestedAt: NOW },
+        snapshot,
+        guard.patientBookingGuard
+      ).changeRequestedBy
+    ).toBe('clinic');
+    expect(
+      planReschedule(
+        { ...moved!, requestedAt: NOW },
+        snapshot,
+        {
+          id: 'slot_new',
+          kind: 'follow_up',
+          startsAt: '2030-01-02T06:45:00.000Z'
+        },
+        guard.patientBookingGuard
+      ).changeRequestedBy
+    ).toBe('clinic');
   });
 
   it('lets front_desk approve and denies a patient', async () => {

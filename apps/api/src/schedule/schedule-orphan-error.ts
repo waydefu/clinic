@@ -1,6 +1,5 @@
 import {
   DomainError,
-  planSlots,
   scheduleImpact,
   type SchedulePublicationRequest,
   type ScheduledAppointmentSnapshot,
@@ -12,9 +11,14 @@ import { DomainReasonError } from '../platform/errors/api-error.js';
 const LISTED_LIMIT = 5;
 
 // Asia/Taipei has no daylight saving: UTC+8 all year.
-function taipeiMonthDayTime(isoUtc: string): string {
-  const shifted = new Date(Date.parse(isoUtc) + 8 * 3_600_000).toISOString();
-  return `${shifted.slice(5, 7)}/${shifted.slice(8, 10)} ${shifted.slice(11, 16)}`;
+const toTaipei = (isoUtc: string): string =>
+  new Date(Date.parse(isoUtc) + 8 * 3_600_000).toISOString();
+
+// Staff may book more than a year ahead: another year is spelled out.
+function taipeiMonthDayTime(isoUtc: string, thisYear: string): string {
+  const shifted = toTaipei(isoUtc);
+  const year = shifted.slice(0, 4);
+  return `${year === thisYear ? '' : `${year}/`}${shifted.slice(5, 7)}/${shifted.slice(8, 10)} ${shifted.slice(11, 16)}`;
 }
 
 /**
@@ -35,7 +39,7 @@ export function explainScheduleOrphans(
     return error;
   const orphaned = scheduleImpact(
     appointments,
-    planSlots(request.draft, existingSlots, request.slotGeneration),
+    request.draft,
     request.requestedAt
   );
   const times = orphaned
@@ -43,7 +47,10 @@ export function explainScheduleOrphans(
       appointment.startsAt === undefined ? [] : [appointment.startsAt]
     )
     .sort();
-  const listed = times.slice(0, LISTED_LIMIT).map(taipeiMonthDayTime);
+  const thisYear = toTaipei(request.requestedAt).slice(0, 4);
+  const listed = times
+    .slice(0, LISTED_LIMIT)
+    .map((startsAt) => taipeiMonthDayTime(startsAt, thisYear));
   const when =
     listed.length === 0
       ? ''
@@ -53,5 +60,24 @@ export function explainScheduleOrphans(
     error.message,
     'SCHEDULE_ORPHANS_APPOINTMENTS',
     `有 ${orphaned.length} 筆預約落在要關閉的時段${when}，請先改期或取消。`
+  );
+}
+
+/**
+ * The calendar page's wording for the same refusal: which times are taken, and
+ * what to do about it. Keeps the code and reason; any other error passes by.
+ */
+export function explainCalendarOrphans(error: unknown): unknown {
+  if (
+    !(error instanceof DomainReasonError) ||
+    error.reason !== 'SCHEDULE_ORPHANS_APPOINTMENTS'
+  )
+    return error;
+  const when = /（[^）]*）/.exec(error.detail ?? '')?.[0] ?? '';
+  return new DomainReasonError(
+    error.code,
+    error.message,
+    error.reason,
+    `這段已有客人${when}，先改期再採用。`
   );
 }

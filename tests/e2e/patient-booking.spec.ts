@@ -305,7 +305,7 @@ test.describe('患者線上預約', () => {
   });
 
   test('初次載入停在頁首，三步驟依序採指定的全寬版面', async ({ page }) => {
-    // The one-month booking horizon spans two month tabs in mid-month.
+    // The three-month booking horizon spans four month tabs in mid-month.
     // At month end the first month's slots can all be past; wall-clock time
     // must not change the data assumed by this layout fixture. Keep timers live.
     await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
@@ -1514,7 +1514,7 @@ test.describe('患者線上預約', () => {
     expect(result.reservationId).toBe(result.appointmentId);
   });
 
-  test('直接合成指令也不能建立一個月視窗以外的預約', async ({ page }) => {
+  test('直接合成指令也不能建立三個月視窗以外的預約', async ({ page }) => {
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot]').first().click();
@@ -1584,7 +1584,7 @@ test.describe('患者線上預約', () => {
       };
     }, STORAGE_KEY);
 
-    expect(result.message).toContain('1 個月預約範圍');
+    expect(result.message).toContain('3 個月預約範圍');
     expect(result.unchanged).toBe(true);
   });
 

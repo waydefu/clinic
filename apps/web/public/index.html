@@ -964,7 +964,7 @@
                   <option value="extra_open">加開</option>
                 </select></label
               >
-              <div class="inline-fields">
+              <div id="exception-hours" class="inline-fields" hidden>
                 <label
                   >開始<input
                     id="exception-start"
@@ -978,6 +978,42 @@
                 加入日期草稿
               </button>
               <p id="date-exception-form-status" class="form-status" hidden></p>
+            </form>
+            <form id="closure-form" class="control-card">
+              <h4>某天某段不開放</h4>
+              <p class="section-description">
+                只關當天的幾個小時，例如開會。整天休診請用「加開或休診日期」。
+              </p>
+              <label
+                >日期<input id="closure-date" type="date" required
+              /></label>
+              <div class="inline-fields">
+                <label
+                  >開始<input
+                    id="closure-start"
+                    type="time"
+                    value="14:00"
+                    required /></label
+                ><label
+                  >結束<input
+                    id="closure-end"
+                    type="time"
+                    value="15:00"
+                    required
+                /></label>
+              </div>
+              <label
+                >原因<select id="closure-reason">
+                  <option value="meeting">會議</option>
+                  <option value="leave">休假</option>
+                  <option value="training">教育訓練</option>
+                  <option value="other">其他</option>
+                </select></label
+              >
+              <button class="button button-secondary" type="submit">
+                加入草稿
+              </button>
+              <p id="closure-form-status" class="form-status" hidden></p>
             </form>
             <form id="blocked-times-form" class="control-card">
               <h4>固定不開放時間</h4>

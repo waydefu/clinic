@@ -3,11 +3,11 @@ import {
   assertSlotBookable,
   assertWithinActiveBookingLimit
 } from './appointment-rules.js';
+import { assertSlotNotInPast } from './booking-horizon.js';
 import {
-  assertSlotNotInPast,
-  assertSlotWithinBookingHorizon
-} from './booking-horizon.js';
-import { assertSlotMeetsLeadFor } from './booking-lead.js';
+  assertSlotMeetsLeadFor,
+  assertSlotWithinHorizonFor
+} from './booking-lead.js';
 import {
   planAuditEvent,
   type AuditContext,
@@ -310,7 +310,11 @@ export function planBooking(
     request.requestedAt,
     request.audit.actorRole
   );
-  assertSlotWithinBookingHorizon(slot.startsAt, request.requestedAt);
+  assertSlotWithinHorizonFor(
+    slot.startsAt,
+    request.requestedAt,
+    request.audit.actorRole
+  );
   const activeIds = patientBookingGuard?.activeAppointmentIds ?? [];
   assertWithinActiveBookingLimit(activeIds.length);
   if (activeIds.includes(request.appointmentId)) {

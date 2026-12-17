@@ -831,6 +831,23 @@ describe('InMemoryPatientDirectory', () => {
 });
 
 // ADR-0007：清單把國籍帶給工作臺，但只放行兩個核准值。
+describe('toListRecord booking source', () => {
+  it('marks only a booking the server recorded as made online', () => {
+    const row = { patientId: 'patient_001', slotId: 'slot_001' };
+    const of = (privacyNotice: unknown) =>
+      toListRecord('appointment_001', { ...row, privacyNotice });
+    expect(of({ channel: 'online' })).toMatchObject({ bookedOnline: true });
+    for (const other of [
+      undefined,
+      null,
+      'online',
+      { channel: 'phone' },
+      { channel: 'staff_unspecified' }
+    ])
+      expect(of(other)).not.toHaveProperty('bookedOnline');
+  });
+});
+
 describe('toListRecord intake nationality', () => {
   const row = {
     patientId: 'patient_001',

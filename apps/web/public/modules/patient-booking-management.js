@@ -158,7 +158,7 @@ export function reschedulePatientAppointment(
   ) {
     throw managementError(
       'horizon_closed',
-      '此時段不在目前開放的 1 個月預約範圍內。'
+      '此時段不在目前開放的 3 個月預約範圍內。'
     );
   }
   return rescheduleAppointment(state, appointmentId, targetSlotId, actorId);

@@ -156,6 +156,8 @@ metadata，不猜下一個版本、不重新選最新版本。resource 的容器
 - 切換成功後 Worker 先在新來源 upsert 並讀回驗證所有未來的系統事件，才刪除舊
   來源由系統管理的副本；外部事件不動。
 - 切換失敗不更動 active source；上一來源保留為一鍵回滾。
+- 舊來源採用過的忙碌不會跟著移除：切換後到「營業時間」頁，把標「Google 日曆」
+  而新日曆沒有的不開放時段刪掉再發布，否則那幾段客人約不到。
 - `410 Gone` 會清掉失效 sync token 並重建鏡像；重建只產生候選，不直接改預約。
 - Terraform foundation 固定 Scheduler 的私人 Worker 目標；部署流程負責 active window
   的 resume／pause。active window 期間不可直接套用仍含 `paused = true` 的預設 plan，

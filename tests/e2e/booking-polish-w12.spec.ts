@@ -157,13 +157,13 @@ test('F-W12-30: dark footer has a divider', async ({ page }) => {
 
 test('month pills wrap instead of being clipped at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
-  // Mid-month, so the one-month horizon always spans two month pills.
+  // Mid-month, so the three-month horizon always spans four month pills.
   await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
   await page.goto('/booking');
   await page.locator('[data-booking-type="initial"]').click();
   await page.locator('#patient-services [data-service]').first().click();
   const pills = page.locator('.patient-slot-month');
-  await expect(pills).toHaveCount(2);
+  await expect(pills).toHaveCount(4);
   const box = await page.locator('#patient-slot-months').evaluate((el) => ({
     right: el.getBoundingClientRect().right,
     overflow: el.scrollWidth - el.clientWidth,
@@ -171,4 +171,38 @@ test('month pills wrap instead of being clipped at 320px', async ({ page }) => {
   }));
   expect(box.overflow).toBeLessThanOrEqual(0);
   for (const right of box.pills) expect(right).toBeLessThanOrEqual(box.right);
+});
+
+test('switching month brings the selected day back into view', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
+  await page.goto('/booking');
+  await page.locator('[data-booking-type="initial"]').click();
+  await page.locator('#patient-services [data-service]').first().click();
+  const strip = page.locator('#patient-slot-dates');
+  await strip.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  const pills = page.locator('.patient-slot-month');
+  const widths = () =>
+    pills.evaluateAll((list) =>
+      list.map((el) => Math.round(el.getBoundingClientRect().width * 10))
+    );
+  const before = await widths();
+  // Every month button has the same width, picked or not, so none moves.
+  expect(new Set(before).size).toBe(1);
+  await pills.nth(1).click();
+  await expect(pills.nth(1)).toBeFocused();
+  expect(await widths()).toEqual(before);
+  await expect(strip.locator('[aria-selected="true"]')).toBeInViewport({
+    ratio: 0.99
+  });
+
+  // The height kept for the month switch goes away with the next list.
+  const slots = page.locator('#patient-slots');
+  await expect(slots).toHaveAttribute('style', /min-height/);
+  await page.locator('[data-patient-slot]').first().click();
+  expect(await slots.evaluate((el) => el.style.minHeight)).toBe('');
 });

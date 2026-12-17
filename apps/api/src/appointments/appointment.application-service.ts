@@ -3,6 +3,7 @@ import {
   type AssignConsultantRequest,
   type AssignConsultantResponse,
   type CancelAppointmentRequest,
+  type CancelAppointmentRouteRequest,
   type CancelAppointmentResponse,
   type CorrectNoShowRequest,
   type CorrectNoShowResponse,
@@ -28,6 +29,7 @@ import {
 import type {
   AppointmentTransition,
   AuditContext,
+  ChangeRequestedBy,
   BookingRequest,
   DeleteAppointmentRequest as DomainDeleteAppointmentRequest,
   FollowUpDecisionRequest,
@@ -74,9 +76,8 @@ import type { AppointmentRecord } from './appointment.repository-port.js';
 import type { ConsultantRepositoryPort } from '../consultants/consultant.repository-port.js';
 import { decodeListCursor, encodeListCursor } from './list-cursor.js';
 
-/** The lists show appointments from a week before now to 31 days after it. */
+/** The lists start a week before now and have no upper bound. */
 const LIST_LOOKBACK_MS = 7 * 24 * 60 * 60 * 1000;
-const LIST_HORIZON_MS = 31 * 24 * 60 * 60 * 1000;
 /** Rows per list page: the default and the most a caller may ask for. */
 export const LIST_PAGE_SIZE = 50;
 const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000;
@@ -224,6 +225,7 @@ export function toRescheduleRequest(
   command: RescheduleAppointmentRequest,
   context: {
     readonly expectedPatientId?: string;
+    readonly changeRequestedBy?: ChangeRequestedBy;
     readonly requestedAt: string;
     readonly audit: AuditContext;
   }
@@ -234,15 +236,30 @@ export function toRescheduleRequest(
     ...(context.expectedPatientId === undefined
       ? {}
       : { expectedPatientId: context.expectedPatientId }),
+    ...(context.changeRequestedBy === undefined
+      ? {}
+      : { changeRequestedBy: context.changeRequestedBy }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: rescheduleAppointmentIdempotency({
       key: command.idempotencyKey,
       actorId: context.audit.actorId,
       appointmentId,
-      targetSlotId: command.targetSlotId
+      targetSlotId: command.targetSlotId,
+      ...(context.changeRequestedBy === undefined
+        ? {}
+        : { changeRequestedBy: context.changeRequestedBy })
     })
   };
+}
+
+/** Audit reason code for who asked; null when the request did not say. */
+function requesterReasonCode(
+  changeRequestedBy: ChangeRequestedBy | undefined
+): string | null {
+  return changeRequestedBy === undefined
+    ? null
+    : `change_requested_by_${changeRequestedBy}`;
 }
 
 export function toTransitionRequest(
@@ -252,12 +269,17 @@ export function toTransitionRequest(
   context: {
     readonly expectedPatientId?: string;
     readonly nhiCardMissing?: true;
+    readonly changeRequestedBy?: ChangeRequestedBy;
     readonly requestedAt: string;
     readonly audit: AuditContext;
   }
 ): TransitionRequest {
   const flag =
     context.nhiCardMissing === true ? { nhiCardMissing: true as const } : {};
+  const requestedBy =
+    context.changeRequestedBy === undefined
+      ? {}
+      : { changeRequestedBy: context.changeRequestedBy };
   return {
     appointmentId,
     transition,
@@ -265,6 +287,7 @@ export function toTransitionRequest(
       ? {}
       : { expectedPatientId: context.expectedPatientId }),
     ...flag,
+    ...requestedBy,
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: transitionAppointmentIdempotency({
@@ -272,7 +295,8 @@ export function toTransitionRequest(
       actorId: context.audit.actorId,
       appointmentId,
       transition,
-      ...flag
+      ...flag,
+      ...requestedBy
     })
   };
 }
@@ -497,6 +521,7 @@ export class AppointmentApplicationService {
     command: RescheduleAppointmentRequest,
     authentication: AuthenticationContext
   ): Promise<RescheduleAppointmentResponse> {
+    this.assertStaffMayNameRequester(command.changeRequestedBy, authentication);
     const record = await this.repository.read(appointmentId);
     await this.authorization.assertCanReschedule(
       authentication,
@@ -513,13 +538,16 @@ export class AppointmentApplicationService {
         ...(authentication.verifiedPatientId === undefined
           ? {}
           : { expectedPatientId: authentication.verifiedPatientId }),
+        ...(command.changeRequestedBy === undefined
+          ? {}
+          : { changeRequestedBy: command.changeRequestedBy }),
         requestedAt: this.nowUtc(),
         audit: {
           actorId: authentication.actorId,
           actorRole: authentication.actorRole,
           correlationId: this.correlations.next(),
           source: 'api',
-          reasonCode: null,
+          reasonCode: requesterReasonCode(command.changeRequestedBy),
           policyVersion: null
         }
       })
@@ -528,6 +556,22 @@ export class AppointmentApplicationService {
       result.appointmentId,
       requireReservationStart(result)
     );
+  }
+
+  /**
+   * `changeRequestedBy` is a staff field (CONTACT-TASKS-2026-12-17), judged on
+   * the caller's own identity before any read, like `noticeChannel`.
+   */
+  private assertStaffMayNameRequester(
+    changeRequestedBy: ChangeRequestedBy | undefined,
+    authentication: AuthenticationContext
+  ): void {
+    if (
+      changeRequestedBy !== undefined &&
+      (authentication.verifiedPatientId !== undefined ||
+        authentication.actorId === 'anonymous')
+    )
+      throw new AuthorizationDeniedError();
   }
 
   public async get(
@@ -580,6 +624,8 @@ export class AppointmentApplicationService {
       readonly limit?: number | undefined;
       readonly cursor?: string | undefined;
       readonly range?: AppointmentListRange | undefined;
+      /** One Taipei month (YYYY-MM); the contract refuses it with `range`. */
+      readonly month?: string | undefined;
     } = {}
   ): Promise<AppointmentListPage> {
     if (this.patients === undefined) {
@@ -604,7 +650,7 @@ export class AppointmentApplicationService {
     }
     const after =
       query.cursor === undefined ? undefined : decodeListCursor(query.cursor);
-    const window = this.listWindow(query.range);
+    const window = this.listWindow(query.range, query.month);
     const fetched =
       patientId === undefined
         ? await this.patients.listClinic(limit + 1, window, after)
@@ -778,24 +824,38 @@ export class AppointmentApplicationService {
    * for the oldest rows and dropping the ones outside the window afterwards
    * left the page with nothing once enough old appointments existed.
    */
-  private listWindow(range?: AppointmentListRange): AppointmentListWindow {
+  private listWindow(
+    range?: AppointmentListRange,
+    month?: string
+  ): AppointmentListWindow {
     const nowMs = Date.parse(this.nowUtc());
     const from = nowMs - LIST_LOOKBACK_MS;
-    const to = nowMs + LIST_HORIZON_MS;
     // Taipei has no DST, so local midnight is a fixed offset from UTC.
     const today =
       Math.floor((nowMs + TAIPEI_OFFSET_MS) / DAY_MS) * DAY_MS -
       TAIPEI_OFFSET_MS;
-    const [start, end] =
-      range === 'upcoming'
-        ? [today, to]
-        : range === 'past'
-          ? [from, today - 1]
-          : [from, to];
-    return {
-      from: new Date(start).toISOString(),
-      to: new Date(end).toISOString()
-    };
+    if (month !== undefined) {
+      const match = /^(\d{4})-(0[1-9]|1[0-2])$/.exec(month);
+      if (match === null) {
+        throw new DomainError('INVALID_VALUE', 'The list month is not valid.');
+      }
+      const monthStart =
+        Date.UTC(Number(match[1]), Number(match[2]) - 1, 1) - TAIPEI_OFFSET_MS;
+      const nextStart =
+        Date.UTC(Number(match[1]), Number(match[2]), 1) - TAIPEI_OFFSET_MS;
+      return {
+        from: new Date(Math.max(monthStart, from)).toISOString(),
+        to: new Date(nextStart - 1).toISOString()
+      };
+    }
+    if (range === 'upcoming') return { from: new Date(today).toISOString() };
+    if (range === 'past') {
+      return {
+        from: new Date(from).toISOString(),
+        to: new Date(today - 1).toISOString()
+      };
+    }
+    return { from: new Date(from).toISOString() };
   }
 
   private toListItem(
@@ -806,7 +866,10 @@ export class AppointmentApplicationService {
     if (record.startsAt === undefined) return [];
     assertUtcTimestamp(record.startsAt, 'appointment.startsAt');
     const startMs = Date.parse(record.startsAt);
-    if (startMs < Date.parse(window.from) || startMs > Date.parse(window.to)) {
+    if (
+      startMs < Date.parse(window.from) ||
+      (window.to !== undefined && startMs > Date.parse(window.to))
+    ) {
       return [];
     }
     return [
@@ -849,6 +912,12 @@ export class AppointmentApplicationService {
         ...(patientScope || record.patientCancelledAt === undefined
           ? {}
           : { patientCancelledAt: record.patientCancelledAt }),
+        ...(patientScope || record.patientRescheduledAt === undefined
+          ? {}
+          : { patientRescheduledAt: record.patientRescheduledAt }),
+        ...(patientScope || record.bookedOnline !== true
+          ? {}
+          : { bookedOnline: true as const }),
         ...(patientScope || record.identityReviewRequired !== true
           ? {}
           : { identityReviewRequired: true as const })
@@ -858,9 +927,10 @@ export class AppointmentApplicationService {
 
   public async cancel(
     appointmentId: string,
-    command: CancelAppointmentRequest,
+    command: CancelAppointmentRouteRequest,
     authentication: AuthenticationContext
   ): Promise<CancelAppointmentResponse> {
+    this.assertStaffMayNameRequester(command.changeRequestedBy, authentication);
     const record = await this.repository.read(appointmentId);
     await this.authorization.assertCanCancel(
       authentication,
@@ -877,13 +947,16 @@ export class AppointmentApplicationService {
         ...(authentication.verifiedPatientId === undefined
           ? {}
           : { expectedPatientId: authentication.verifiedPatientId }),
+        ...(command.changeRequestedBy === undefined
+          ? {}
+          : { changeRequestedBy: command.changeRequestedBy }),
         requestedAt: this.nowUtc(),
         audit: {
           actorId: authentication.actorId,
           actorRole: authentication.actorRole,
           correlationId: this.correlations.next(),
           source: 'api',
-          reasonCode: null,
+          reasonCode: requesterReasonCode(command.changeRequestedBy),
           policyVersion: null
         }
       })

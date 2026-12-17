@@ -448,7 +448,7 @@ describe('outcomeMessage (F-W12-35-b)', () => {
       );
     }
     expect(messageFor('slot_closed')).toContain('沒有開放預約');
-    expect(messageFor('slot_closed')).toContain('日期已過');
+    expect(messageFor('slot_closed')).toContain('休診');
     expect(messageFor('wrong_minute')).toContain('已改列為衝突');
   });
 

@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { CalendarBusyReasonSchema } from './calendar-sync.js';
 import {
   IdempotencyKeySchema,
   LocalDateSchema,
@@ -75,7 +76,23 @@ export const DateExceptionSchema = z
     }
   );
 
+/** SCHEDULE-CLOSURE-2026-12-17: one date, one span, a closed reason code. */
+export const ScheduleClosureSchema = z
+  .object({
+    date: LocalDateSchema,
+    startLocalTime: LocalTimeSchema,
+    endLocalTime: LocalTimeSchema,
+    reason: CalendarBusyReasonSchema,
+    /** Set when staff adopted a Google busy event; staff-only like the rest. */
+    calendarBlockId: z.string().min(1).max(128).optional()
+  })
+  .strict()
+  .refine((entry) => entry.startLocalTime < entry.endLocalTime, {
+    message: 'A closure must end after it starts.'
+  });
+
 export const MAX_SCHEDULE_DATE_EXCEPTIONS = 366;
+export const MAX_SCHEDULE_CLOSURES = 366;
 export const MAX_SCHEDULE_BLOCKED_TIMES = 500;
 
 /**
@@ -114,6 +131,10 @@ export const ScheduleSchema = z
           message: 'Blocked times exceed the maximum allowed count.'
         }
       )
+      .optional(),
+    closures: z
+      .array(ScheduleClosureSchema)
+      .max(MAX_SCHEDULE_CLOSURES)
       .optional()
   })
   .strict();
@@ -159,14 +180,35 @@ export const ListedSlotSchema = z
   })
   .strict();
 
+/** YYYY-MM; the century is fixed so no month can fall outside the calendar code. */
+const TaipeiMonthSchema = z
+  .string()
+  .regex(/^20\d{2}-(0[1-9]|1[0-2])$/, 'Must be YYYY-MM.');
+
+export const ListSlotsQuerySchema = z
+  .object({
+    // An empty `kind=` has always meant "no filter".
+    kind: z.preprocess(
+      (value) => (value === '' ? undefined : value),
+      z.enum(['initial', 'follow_up']).optional()
+    ),
+    month: TaipeiMonthSchema.optional()
+  })
+  .strict();
+
 export const ListSlotsResponseSchema = z
   .object({
-    slots: z.array(ListedSlotSchema)
+    slots: z.array(ListedSlotSchema),
+    /** Taipei months (YYYY-MM) this answer covers completely for the caller. */
+    months: z.array(TaipeiMonthSchema),
+    /** Month of the last date this caller may book; null when unlimited. */
+    lastMonth: TaipeiMonthSchema.nullable()
   })
   .strict();
 
 export type TimeInterval = z.infer<typeof TimeIntervalSchema>;
 export type WeeklyAvailability = z.infer<typeof WeeklyAvailabilitySchema>;
+export type ScheduleClosure = z.infer<typeof ScheduleClosureSchema>;
 export type DateException = z.infer<typeof DateExceptionSchema>;
 export type Schedule = z.infer<typeof ScheduleSchema>;
 export type PublishScheduleRequest = z.infer<
@@ -179,4 +221,5 @@ export type GetPublishedScheduleResponse = z.infer<
   typeof GetPublishedScheduleResponseSchema
 >;
 export type ListedSlot = z.infer<typeof ListedSlotSchema>;
+export type ListSlotsQuery = z.infer<typeof ListSlotsQuerySchema>;
 export type ListSlotsResponse = z.infer<typeof ListSlotsResponseSchema>;

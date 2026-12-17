@@ -38,7 +38,8 @@ import {
 import { AuthorizationDeniedError } from '../platform/errors/api-error.js';
 import {
   createAppointmentIdempotency,
-  rescheduleAppointmentIdempotency
+  rescheduleAppointmentIdempotency,
+  transitionAppointmentIdempotency
 } from '../idempotency/appointment-idempotency.js';
 import type { AppointmentAuthorizationPolicy } from './appointment.policy.js';
 import type {
@@ -2013,7 +2014,7 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     }
   });
 
-  it('returns patientCancelledAt on the staff clinic list only', async () => {
+  it('returns who cancelled, moved or booked online on the staff clinic list only', async () => {
     const patients = new InMemoryPatientDirectory();
     const { service } = createBoundService(patients);
     patients.appointments.push({
@@ -2023,21 +2024,27 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
       bookingKind: 'initial',
       status: 'cancelled',
       startsAt: '2026-07-25T04:00:00.000Z',
-      patientCancelledAt: '2026-07-24T04:00:00.000Z'
+      patientCancelledAt: '2026-07-24T04:00:00.000Z',
+      patientRescheduledAt: '2026-07-23T04:00:00.000Z',
+      bookedOnline: true
     });
     const clinic = await service.list('clinic', {
       actorId: 'actor_verified_001',
       actorRole: 'test_front_desk'
     });
-    expect(clinic.appointments[0]?.patientCancelledAt).toBe(
-      '2026-07-24T04:00:00.000Z'
-    );
+    expect(clinic.appointments[0]).toMatchObject({
+      patientCancelledAt: '2026-07-24T04:00:00.000Z',
+      patientRescheduledAt: '2026-07-23T04:00:00.000Z',
+      bookedOnline: true
+    });
     const mine = await service.list('mine', {
       actorId: 'patient_opaque_101',
       actorRole: 'patient',
       verifiedPatientId: 'patient_opaque_101'
     });
     expect(mine.appointments[0]).not.toHaveProperty('patientCancelledAt');
+    expect(mine.appointments[0]).not.toHaveProperty('patientRescheduledAt');
+    expect(mine.appointments[0]).not.toHaveProperty('bookedOnline');
   });
 
   it('creates a follow-up when the stored active pointer names a cancelled follow-up', async () => {
@@ -2657,11 +2664,8 @@ describe('AppointmentApplicationService canonical UTC admission', () => {
 
 describe('AppointmentApplicationService list reads only the rows it will return', () => {
   // The clock is 2026-07-23T14:30:00.000Z: the list shows appointments from
-  // seven days before it to 31 days after it.
-  const WINDOW = {
-    from: '2026-07-16T14:30:00.000Z',
-    to: '2026-08-23T14:30:00.000Z'
-  };
+  // seven days before it onward, with no upper bound.
+  const WINDOW = { from: '2026-07-16T14:30:00.000Z' };
   const STAFF: AuthenticationContext = {
     actorId: 'actor_verified_001',
     actorRole: 'test_front_desk'
@@ -2851,7 +2855,9 @@ describe('AppointmentApplicationService list ranges', () => {
     // 00:00 Taipei today, i.e. the first instant of the upcoming range.
     ['appointment_today_early', '2026-07-22T16:00:00.000Z'],
     ['appointment_today_late', '2026-07-23T14:30:00.000Z'],
-    ['appointment_next_month', '2026-08-20T04:00:00.000Z']
+    ['appointment_next_month', '2026-08-20T04:00:00.000Z'],
+    // 80 days ahead: beyond the old 31-day window.
+    ['appointment_far', '2026-10-11T04:00:00.000Z']
   ].map(([appointmentId, startsAt]) => ({
     appointmentId: appointmentId as string,
     patientId: 'patient_opaque_101',
@@ -2906,7 +2912,7 @@ describe('AppointmentApplicationService list ranges', () => {
     expect(listClinic).toHaveBeenNthCalledWith(
       1,
       51,
-      { from: '2026-07-22T16:00:00.000Z', to: '2026-08-23T14:30:00.000Z' },
+      { from: '2026-07-22T16:00:00.000Z' },
       undefined
     );
     expect(listClinic).toHaveBeenNthCalledWith(
@@ -2915,6 +2921,74 @@ describe('AppointmentApplicationService list ranges', () => {
       { from: '2026-07-16T14:30:00.000Z', to: '2026-07-22T15:59:59.999Z' },
       undefined
     );
+  });
+
+  it('shows a patient her own booking 80 days ahead', async () => {
+    const { service } = seeded();
+    const mine = await service.listPage(
+      'mine',
+      {
+        actorId: 'patient_opaque_101',
+        actorRole: 'patient',
+        verifiedPatientId: 'patient_opaque_101'
+      },
+      { range: 'upcoming' }
+    );
+    expect(
+      mine.response.appointments.map((item) => item.appointmentId)
+    ).toContain('appointment_far');
+  });
+
+  describe('month filter', () => {
+    const at = (
+      appointmentId: string,
+      startsAt: string
+    ): AppointmentRecord => ({
+      appointmentId,
+      patientId: 'patient_opaque_101',
+      slotId: `slot_${appointmentId}`,
+      bookingKind: 'initial',
+      status: 'confirmed',
+      startsAt
+    });
+    const monthIds = async (month: string) => {
+      const patients = new InMemoryPatientDirectory();
+      patients.appointments.push(
+        at('before_lookback', '2026-07-10T04:00:00.000Z'),
+        at('in_lookback', '2026-07-17T04:00:00.000Z'),
+        at('jul_last_minute', '2026-07-31T15:59:59.999Z'),
+        at('aug_first_minute', '2026-07-31T16:00:00.000Z'),
+        at('aug_last_minute', '2026-08-31T15:59:59.999Z'),
+        at('sep_first_minute', '2026-08-31T16:00:00.000Z'),
+        at('dec_far', '2026-12-20T04:00:00.000Z')
+      );
+      const listClinic = vi.spyOn(patients, 'listClinic');
+      const { service } = createBoundService(patients);
+      const page = await service.listPage('clinic', STAFF, { month });
+      return {
+        ids: page.response.appointments.map((item) => item.appointmentId),
+        window: listClinic.mock.calls[0]?.[1]
+      };
+    };
+
+    it('cuts at Taipei midnight on both ends', async () => {
+      const aug = await monthIds('2026-08');
+      expect(aug.ids).toEqual(['aug_first_minute', 'aug_last_minute']);
+      expect(aug.window).toEqual({
+        from: '2026-07-31T16:00:00.000Z',
+        to: '2026-08-31T15:59:59.999Z'
+      });
+    });
+
+    it('never reaches before the seven-day lookback', async () => {
+      const jul = await monthIds('2026-07');
+      expect(jul.ids).toEqual(['in_lookback', 'jul_last_minute']);
+      expect(jul.window?.from).toBe('2026-07-16T14:30:00.000Z');
+    });
+
+    it('reaches a month far ahead', async () => {
+      expect((await monthIds('2026-12')).ids).toEqual(['dec_far']);
+    });
   });
 
   it('returns the item ids to staff and keeps them off the patient list', async () => {
@@ -3292,6 +3366,114 @@ describe('privacy notice record (C-05)', () => {
 
     expect(reserve.mock.calls[0]?.[0].audit.policyVersion).toBe(
       reserve.mock.calls[0]?.[2]?.privacyNotice?.version
+    );
+  });
+});
+
+describe('changeRequestedBy on reschedule and cancel (CONTACT-TASKS-2026-12-17)', () => {
+  const staff: AuthenticationContext = {
+    actorId: 'actor_staff_001',
+    actorRole: 'test_front_desk'
+  };
+  const anonymous: AuthenticationContext = {
+    actorId: 'anonymous',
+    actorRole: 'patient'
+  };
+
+  it.each([
+    ['reschedule', 'patient'],
+    ['reschedule', 'clinic'],
+    ['cancel', 'patient'],
+    ['cancel', 'clinic']
+  ] as const)(
+    'refuses a verified patient or anonymous caller naming it on %s (%s)',
+    async (route, changeRequestedBy) => {
+      const { reschedule, transition, service } = createBoundary();
+      for (const caller of [AUTHENTICATION, anonymous]) {
+        const call =
+          route === 'reschedule'
+            ? service.reschedule(
+                'appointment_server_001',
+                { ...RESCHEDULE_COMMAND, changeRequestedBy },
+                caller
+              )
+            : service.cancel(
+                'appointment_server_001',
+                { ...CANCEL_COMMAND, changeRequestedBy },
+                caller
+              );
+        await expect(call).rejects.toBeInstanceOf(AuthorizationDeniedError);
+      }
+      expect(reschedule).not.toHaveBeenCalled();
+      expect(transition).not.toHaveBeenCalled();
+    }
+  );
+
+  it('passes staff naming it to the request, the hash and the audit reason', async () => {
+    const { reschedule, transition, service } = createBoundary();
+    await service.reschedule(
+      'appointment_server_001',
+      { ...RESCHEDULE_COMMAND, changeRequestedBy: 'patient' },
+      staff
+    );
+    await service.cancel(
+      'appointment_server_001',
+      { ...CANCEL_COMMAND, changeRequestedBy: 'clinic' },
+      staff
+    );
+    expect(reschedule.mock.calls[0]?.[0]).toMatchObject({
+      changeRequestedBy: 'patient',
+      audit: { reasonCode: 'change_requested_by_patient' }
+    });
+    expect(transition.mock.calls[0]?.[0]).toMatchObject({
+      transition: 'cancel',
+      changeRequestedBy: 'clinic',
+      audit: { reasonCode: 'change_requested_by_clinic' }
+    });
+  });
+
+  it('treats staff who say nothing as the clinic and keeps the old hash and null reason', async () => {
+    const { reschedule, transition, service } = createBoundary();
+    await service.reschedule(
+      'appointment_server_001',
+      RESCHEDULE_COMMAND,
+      staff
+    );
+    await service.cancel('appointment_server_001', CANCEL_COMMAND, staff);
+    const moved = reschedule.mock.calls[0]?.[0];
+    const cancelled = transition.mock.calls[0]?.[0];
+    expect(moved).not.toHaveProperty('changeRequestedBy');
+    expect(cancelled).not.toHaveProperty('changeRequestedBy');
+    expect(moved?.audit.reasonCode).toBeNull();
+    expect(cancelled?.audit.reasonCode).toBeNull();
+    expect(moved?.idempotency.requestHash).toBe(
+      rescheduleAppointmentIdempotency({
+        key: RESCHEDULE_COMMAND.idempotencyKey,
+        actorId: staff.actorId,
+        appointmentId: 'appointment_server_001',
+        targetSlotId: RESCHEDULE_COMMAND.targetSlotId
+      }).requestHash
+    );
+    expect(cancelled?.idempotency.requestHash).toBe(
+      transitionAppointmentIdempotency({
+        key: CANCEL_COMMAND.idempotencyKey,
+        actorId: staff.actorId,
+        appointmentId: 'appointment_server_001',
+        transition: 'cancel'
+      }).requestHash
+    );
+  });
+
+  it('never lets arrive, complete or no-show carry it', async () => {
+    const { transition, service } = createBoundary();
+    transition.mockResolvedValueOnce({
+      appointmentId: 'appointment_server_001',
+      replayed: false,
+      status: 'arrived'
+    });
+    await service.arrive('appointment_server_001', CANCEL_COMMAND, staff);
+    expect(transition.mock.calls[0]?.[0]).not.toHaveProperty(
+      'changeRequestedBy'
     );
   });
 });

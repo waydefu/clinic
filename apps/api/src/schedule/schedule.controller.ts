@@ -10,6 +10,7 @@ import {
 import {
   PublishScheduleRequestSchema,
   GetPublishedScheduleResponseSchema,
+  ListSlotsQuerySchema,
   ListSlotsResponseSchema,
   PublishScheduleResponseSchema,
   type GetPublishedScheduleResponse,
@@ -36,10 +37,7 @@ import {
   WP_B2_RATE_LIMITER,
   WpB2RateLimiter
 } from '../platform/runtime/wp-b2-rate-limiter.js';
-import {
-  assertInternalTestSlotKind,
-  ScheduleApplicationService
-} from './schedule.application-service.js';
+import { ScheduleApplicationService } from './schedule.application-service.js';
 
 export const SCHEDULE_APPLICATION = 'ScheduleApplicationService';
 
@@ -86,7 +84,7 @@ export class ScheduleController {
 
   @Get('slots')
   public async listSlots(
-    @Query('kind') kind: string | undefined,
+    @Query() query: unknown,
     @Req() request: AuthenticatableRequest
   ): Promise<ListSlotsResponse> {
     this.assertInternalTestGate();
@@ -95,7 +93,7 @@ export class ScheduleController {
       ListSlotsResponseSchema,
       await this.schedules.listSlots(
         authentication,
-        assertInternalTestSlotKind(kind)
+        ListSlotsQuerySchema.parse(query)
       )
     );
   }

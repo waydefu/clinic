@@ -231,6 +231,18 @@ describe('ScheduleController RBAC harness', () => {
     expect(response.statusCode).toBe(401);
   });
 
+  it('refuses a malformed month or an unknown query field with 400', async () => {
+    const harness = await startHarness();
+    for (const query of ['month=2030-13', 'kind=other', 'role=manager']) {
+      const response = await harness.inject({
+        method: 'GET',
+        url: `/v1/slots?${query}`,
+        headers: actorHeaders('patient', { 'x-test-patient-id': 'patient_001' })
+      });
+      expect(response.statusCode).toBe(400);
+    }
+  });
+
   it('lets a patient list slots and refuses a physician', async () => {
     const harness = await startHarness();
     const patient = await harness.inject({
@@ -244,7 +256,10 @@ describe('ScheduleController RBAC harness', () => {
       headers: actorHeaders('physician')
     });
     expect(patient.statusCode).toBe(200);
-    expect(JSON.parse(patient.payload)).toEqual({ slots: [] });
+    expect(JSON.parse(patient.payload)).toMatchObject({
+      slots: [],
+      lastMonth: expect.stringMatching(/^\d{4}-\d{2}$/)
+    });
     expect(physician.statusCode).toBe(403);
   });
 

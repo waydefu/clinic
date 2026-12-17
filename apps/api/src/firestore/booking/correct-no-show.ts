@@ -150,8 +150,7 @@ export async function correctNoShow(
           appointment.slotId,
           slotDocument.exists
             ? parseSlotSnapshot(slotDocument.id, slotDocument.data())
-            : undefined,
-          request.requestedAt
+            : undefined
         );
       } catch (error) {
         // Judged after the planner so a wrong day or status is reported first.

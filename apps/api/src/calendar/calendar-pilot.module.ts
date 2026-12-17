@@ -35,6 +35,12 @@ import {
 } from '../platform/runtime/firebase-admin-app.js';
 export { defaultFirebaseApp, vitestWithoutFirestoreEmulator };
 
+const assertBookingWritable = (nowUtc: string): void =>
+  assertInternalTestBookingWritable(
+    nowUtc,
+    internalTestBookingSettingsFromEnv()
+  );
+
 @Module({
   imports: [ObservabilityModule, ApiSafetyModule],
   controllers: [CalendarPilotSessionController, CalendarPilotController],
@@ -42,7 +48,11 @@ export { defaultFirebaseApp, vitestWithoutFirestoreEmulator };
     {
       provide: CALENDAR_PILOT_REPOSITORY,
       useFactory: () =>
-        new FirestoreCalendarPilotRepository(getFirestore(defaultFirebaseApp()))
+        new FirestoreCalendarPilotRepository(
+          getFirestore(defaultFirebaseApp()),
+          undefined,
+          assertBookingWritable
+        )
     },
     {
       provide: CALENDAR_PILOT_SESSIONS,
@@ -81,11 +91,7 @@ export { defaultFirebaseApp, vitestWithoutFirestoreEmulator };
             new FirestoreBookingRepository(db, {}, logger)
           ),
           clock.nowUtc,
-          (nowUtc) =>
-            assertInternalTestBookingWritable(
-              nowUtc,
-              internalTestBookingSettingsFromEnv()
-            )
+          assertBookingWritable
         );
         return new CalendarPilotApplicationService(
           repository,

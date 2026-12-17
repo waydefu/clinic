@@ -12,12 +12,13 @@ import type {
 } from '@beauessence/contracts';
 import {
   calendarEventIdForAppointment,
-  internalTestSlotGeneration,
+  isUtcIsoTimestamp,
   parsePublishedScheduleSnapshot,
   parseSlotSnapshot,
   planSlots,
   resolvePublishedSlot,
   resolveCalendarEventIdentity,
+  taipeiCalendarDate,
   type BookingKind,
   type SlotSnapshot
 } from '@beauessence/domain';
@@ -165,7 +166,7 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
         readAppointment: (appointmentId) =>
           this.bookings.readWithin(transaction, appointmentId),
         findSlot: (startsAt, bookingKind) =>
-          this.findSlot(transaction, startsAt, bookingKind, command.occurredAt),
+          this.findSlot(transaction, startsAt, bookingKind),
         replay
       });
       if (decision.kind === 'defer') return undefined;
@@ -324,8 +325,7 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
   private async findSlot(
     transaction: Transaction,
     startsAt: string,
-    bookingKind: BookingKind,
-    requestedAt: string
+    bookingKind: BookingKind
   ): Promise<SlotSnapshot | undefined> {
     const scheduleDocument = await transaction.get(
       this.db.collection(COLLECTIONS.schedules).doc('current')
@@ -337,11 +337,12 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
       scheduleDocument.data()
     );
     if (schedule === null) return undefined;
-    const target = planSlots(
-      schedule,
-      [],
-      internalTestSlotGeneration(requestedAt)
-    ).find((slot) => slot.startsAt === startsAt && slot.kind === bookingKind);
+    if (!isUtcIsoTimestamp(startsAt)) return undefined;
+    // Staff adopting a Google time has no horizon: only that day is generated.
+    const target = planSlots(schedule, [], {
+      startDate: taipeiCalendarDate(startsAt),
+      dayCount: 1
+    }).find((slot) => slot.startsAt === startsAt && slot.kind === bookingKind);
     if (target === undefined) return undefined;
     const document = await transaction.get(
       this.db.collection(COLLECTIONS.slots).doc(target.id)
@@ -349,6 +350,6 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
     const existing = document.exists
       ? parseSlotSnapshot(document.id, document.data())
       : undefined;
-    return resolvePublishedSlot(schedule, target.id, existing, requestedAt);
+    return resolvePublishedSlot(schedule, target.id, existing);
   }
 }

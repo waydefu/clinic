@@ -18,6 +18,7 @@ import {
   type RetentionOperation
 } from '@beauessence/domain';
 import {
+  BusinessRetentionLogRecordSchema,
   FollowUpDecisionSchema,
   OpaqueIdentifierSchema
 } from '@beauessence/contracts';
@@ -46,6 +47,7 @@ import {
 import { ConflictError } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking/collections.js';
 import { planPhoneReleaseWithin } from './phone-booking-guards.js';
+import { parseStoredRecord } from './stored-record.js';
 import {
   opaqueLookupIdentity,
   PATIENT_COLLECTIONS,
@@ -171,7 +173,10 @@ function replayResult<T>(
   expectedRequestHash: string
 ): { readonly found: false } | { readonly found: true; readonly result: T } {
   if (!snapshot.exists) return { found: false };
-  const stored = snapshot.data() as StoredRetentionLog;
+  const stored = parseStoredRecord(
+    BusinessRetentionLogRecordSchema,
+    snapshot.data()
+  );
   if (stored.requestHash !== expectedRequestHash) throw new ConflictError();
   return { found: true, result: stored.result as T };
 }
@@ -1065,8 +1070,16 @@ export class FirestoreBusinessRetentionRepository {
         transaction.delete(provisionalGuard.ref);
       }
       if (provisionalState.exists) {
+        const moved = provisionalState.data() ?? {};
+        const contact = moved.contact as
+          Readonly<Record<string, unknown>> | null | undefined;
         transaction.set(archivedState.ref, {
-          ...provisionalState.data(),
+          ...moved,
+          // The contact names its round by this state's `updatedAt`. Moving the
+          // state is not a new round, so a finished contact stays finished.
+          ...(contact && contact.openedAt === moved.updatedAt
+            ? { contact: { ...contact, openedAt: command.now } }
+            : {}),
           updatedAt: command.now
         });
         transaction.delete(provisionalState.ref);

@@ -727,6 +727,8 @@ function compactDateLabel(dateKey) {
 }
 
 function renderSlots() {
+  const slotBox = /** @type {HTMLElement} */ (elements['patient-slots']);
+  slotBox.style.minHeight = '';
   const slots = availableSlots();
 
   const groups = groupSlotsByDate(slots);
@@ -771,7 +773,7 @@ function renderSlots() {
     months
       .map((month) => {
         const selected = month === activeSlotMonth;
-        return `<button class="patient-slot-month" type="button" role="tab" data-slot-month="${escapeHtml(month)}" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}">${escapeHtml(monthLabel(month))}</button>`;
+        return `<button class="patient-slot-month" type="button" role="tab" data-slot-month="${escapeHtml(month)}" aria-label="${escapeHtml(monthLabel(month))}" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}">${Number(month.slice(5))} 月</button>`;
       })
       .join('')
   );
@@ -1142,8 +1144,12 @@ function bindSlotTabs(id, key, activate) {
   box.addEventListener('click', (event) => {
     const button = event.target.closest(`[${attr}]`);
     if (bookingSubmissionPending || button === null) return;
-    activate(button.getAttribute(attr));
-    renderSlots();
+    const value = button.getAttribute(attr);
+    activate(value);
+    // 整排重畫過，焦點還給同一顆，鍵盤使用者才不會失去位置。
+    /** @type {HTMLElement | null} */ (
+      box.querySelector(`[${attr}="${value}"]`)
+    )?.focus({ preventScroll: true });
   });
   box.addEventListener('keydown', (event) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -1155,16 +1161,23 @@ function bindSlotTabs(id, key, activate) {
     const value =
       tabs[(current + offset + tabs.length) % tabs.length].getAttribute(attr);
     activate(value);
-    renderSlots();
     box.querySelector(`[${attr}="${value}"]`)?.focus();
   });
 }
 bindSlotTabs('patient-slot-dates', 'date', (value) => {
   activeSlotDate = value;
+  renderSlots();
 });
 bindSlotTabs('patient-slot-months', 'month', (value) => {
   activeSlotMonth = value;
   activeSlotDate = undefined;
+  // 日期列回到最前面，看得到選中的那天；時段比較少的月份先留著原本的高度，
+  // 月份按鈕才不會從手指下移開。
+  elements['patient-slot-dates'].scrollLeft = 0;
+  const slots = /** @type {HTMLElement} */ (elements['patient-slots']);
+  const height = slots.offsetHeight;
+  renderSlots();
+  slots.style.minHeight = `${height}px`;
 });
 
 for (const field of [
@@ -1676,7 +1689,7 @@ const managedFailure = (verb) => (error) =>
         // shortcut: 無 reason 時（本機 staging transport）退回比對訊息「另選時段／改選對應」；
         // 其餘 CONFLICT（例如截止後）請來電。staging 也帶 reason 後移除訊息比對。
         isSlotLost(error, error.message) ||
-        error.message.includes('1 個月')
+        error.message.includes('3 個月')
       ? userErrorMessage(error)
       : `此預約無法線上${verb}，請來電 ${CLINIC.phoneDisplay}。`;
 

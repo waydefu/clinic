@@ -47,8 +47,41 @@ describe('AuditEventV2Schema', () => {
       'consultant_created',
       'consultant_updated',
       'patient_flag_set',
-      'patient_flag_cleared'
+      'patient_flag_cleared',
+      'contact_outcome_recorded',
+      'contact_owner_changed'
     ]);
+  });
+
+  it('records a contact change as codes and a revision only', () => {
+    const before = {
+      revision: 1,
+      lastOutcome: null,
+      open: true,
+      ownerConsultantId: null
+    } as const;
+    const event = {
+      ...EVENT,
+      action: 'contact_outcome_recorded',
+      before,
+      after: {
+        revision: 2,
+        lastOutcome: 'reached',
+        open: false,
+        ownerConsultantId: 'consultant_001'
+      }
+    } as const;
+    expect(AuditEventV2Schema.parse(event)).toEqual(event);
+    expect(
+      AuditEventV2Schema.parse({ ...event, action: 'contact_owner_changed' })
+    ).toBeDefined();
+    for (const broken of [
+      { ...event, before: null },
+      { ...event, resourceType: 'consultant' },
+      { ...event, after: { ...event.after, phone: '0900000000' } },
+      { ...event, after: { ...event.after, lastOutcome: 'maybe' } }
+    ])
+      expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
   });
 
   it('records a consultant assignment by opaque id, never by name', () => {

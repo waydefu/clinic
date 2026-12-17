@@ -179,7 +179,10 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   SYNTHETIC_PATIENT_ALREADY_BOOKED:
     '這位測試患者已經有一筆有效預約，同時只能有一筆。請先取消那一筆，或改選其他測試患者。',
   CONSULTANT_UNAVAILABLE: '這位諮詢師已停用或不在名單上，請重新選擇。',
-  CONSULTANT_LIST_FULL: '諮詢師名單已滿（最多 100 位），不能再新增。'
+  CONSULTANT_LIST_FULL: '諮詢師名單已滿（最多 100 位），不能再新增。',
+  CALENDAR_SCHEDULE_NOT_PUBLISHED:
+    '還沒發布營業時間，先到「營業時間」發布再採用。',
+  SCHEDULE_CLOSURES_FULL: '不開放的時段太多了，先到「營業時間」刪掉舊的再採用。'
 };
 
 /**

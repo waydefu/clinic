@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { AuthenticationContext } from '../../auth/authentication-context.js';
 import {
   createConsultantAuthorizationPolicy,
+  createContactAuthorizationPolicy,
   createRbacAppointmentPolicy,
   createScheduleAuthorizationPolicy
 } from './rbac-appointment-policy.js';
@@ -252,6 +253,29 @@ describe('createRbacAppointmentPolicy', () => {
     ).rejects.toBeInstanceOf(AuthorizationDeniedError);
     await expect(
       roster('patient').assertCanRead(
+        context({ verifiedPatientId: 'patient_001' })
+      )
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+  });
+
+  it('lets the three counter roles manage contacts and denies every other role (CONTACT-TASKS-2026-12-17)', async () => {
+    const contacts = (role: CandidateRole) =>
+      createContactAuthorizationPolicy(() => role);
+    for (const role of ['front_desk', 'manager', 'system_admin'] as const)
+      await expect(
+        contacts(role).assertCanManage(context())
+      ).resolves.toBeUndefined();
+    for (const role of [
+      'consultant',
+      'physician',
+      'auditor',
+      'service_account'
+    ] as const)
+      await expect(
+        contacts(role).assertCanManage(context())
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    await expect(
+      contacts('patient').assertCanManage(
         context({ verifiedPatientId: 'patient_001' })
       )
     ).rejects.toBeInstanceOf(AuthorizationDeniedError);

@@ -94,6 +94,13 @@ class MemoryRepository implements CalendarSyncRepository {
       ...(readVersion === undefined ? {} : { readVersion })
     });
   }
+  public readonly adoptedBusy = new Map<
+    string,
+    import('@beauessence/domain').ParsedCalendarEntry
+  >();
+  public loadAdoptedBusy(linkId: string) {
+    return Promise.resolve(this.adoptedBusy.get(linkId));
+  }
   public loadAuthoritativeAppointment(appointmentId: string): Promise<
     | {
         readonly appointmentId: string;
@@ -292,6 +299,89 @@ describe('CalendarSyncEngine', () => {
     });
     expect(repository.commits.at(-1)?.mutations[0]?.candidate?.kind).toBe(
       'cancel_appointment'
+    );
+  });
+
+  it.each([
+    ['deleted as adopted', undefined],
+    ['renamed to a title we cannot read, then deleted', '老師開會'],
+    [
+      'renamed to a booking nobody reviewed, then deleted',
+      '[預約] A17｜回診｜服務:止鼾'
+    ]
+  ])(
+    'asks to release an adopted busy time when its event is %s',
+    async (_name, renamed) => {
+      const repository = new MemoryRepository();
+      const event = {
+        id: 'event-busy',
+        etag: 'etag-1',
+        status: 'confirmed' as const,
+        summary: '[忙碌] 會議',
+        start: { dateTime: '2026-09-02T14:00:00+08:00' },
+        end: { dateTime: '2026-09-02T15:00:00+08:00' }
+      };
+      const run = (next: ExternalCalendarEvent) =>
+        new CalendarSyncEngine(
+          new FakeReader([{ events: [next], nextSyncToken: next.etag }]),
+          repository
+        ).run(NOW);
+      await run(event);
+      // Staff adopted it as block_1, 14:00 to 15:00.
+      const stored = repository.mirrors.get('event-busy')!;
+      repository.mirrors.set('event-busy', { ...stored, linkId: 'block_1' });
+      repository.adoptedBusy.set('block_1', stored.parsed);
+      if (renamed !== undefined)
+        await run({
+          ...event,
+          etag: 'etag-2',
+          summary: renamed,
+          start: { dateTime: '2026-09-02T16:00:00+08:00' },
+          end: { dateTime: '2026-09-02T17:00:00+08:00' }
+        });
+
+      await run({ id: 'event-busy', etag: 'etag-3', status: 'cancelled' });
+
+      const mutation = repository.commits.at(-1)?.mutations[0];
+      expect(mutation?.mirrorGuard).toEqual({ linkId: 'block_1' });
+      const adopted = {
+        ok: true,
+        kind: 'busy',
+        startsAt: '2026-09-02T06:00:00.000Z',
+        endsAt: '2026-09-02T07:00:00.000Z'
+      };
+      // The card names the time that is closed, not the last one in Google.
+      expect(mutation?.candidate).toMatchObject({
+        kind: 'release_block',
+        localRecordId: 'block_1',
+        parsed: adopted,
+        previousParsed: adopted
+      });
+    }
+  );
+
+  it('does not guard a mirror kept under an earlier pseudonym key', async () => {
+    const repository = new MemoryRepository();
+    const run = (etag: string) =>
+      new CalendarSyncEngine(
+        new FakeReader([
+          { events: [appointment('event-1', etag)], nextSyncToken: etag }
+        ]),
+        repository
+      ).run(NOW);
+    await run('etag-1');
+    expect(repository.commits.at(-1)?.mutations[0]?.mirrorGuard).toEqual({});
+    await run('etag-2');
+    expect(repository.commits.at(-1)?.mutations[0]?.mirrorGuard).toEqual({});
+
+    // Its document has another id, so a guard would never match again.
+    repository.configuration = {
+      ...repository.configuration,
+      pseudonymKey: 'another-synthetic-pseudonym-key'
+    };
+    await run('etag-3');
+    expect(repository.commits.at(-1)?.mutations[0]).not.toHaveProperty(
+      'mirrorGuard'
     );
   });
 

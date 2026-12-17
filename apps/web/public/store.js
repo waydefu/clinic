@@ -112,7 +112,7 @@ function publishSchedule(state, actorId, expectedVersion) {
   if (expectedVersion !== undefined)
     ensureScheduleVersion(expectedVersion, state.scheduleMeta);
   const candidate = generateSlots(state.scheduleDraft, state.slots);
-  const impacted = scheduleImpact(state.appointments, candidate);
+  const impacted = scheduleImpact(state.appointments, state.scheduleDraft);
   if (impacted.length > 0) {
     throw new Error(
       `營業時間發布會影響 ${impacted.length} 筆尚未結束的合成預約，請先處理預約。`

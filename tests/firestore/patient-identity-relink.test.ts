@@ -500,11 +500,19 @@ describe('manager-confirmed archived identity restore and relink', () => {
       dueAt: null,
       decidedAt: REQUESTED_AT
     });
-    await db.collection(COLLECTIONS.followUpState).doc(PENDING_ID).set({
-      required: true,
-      sourceAppointmentId: NEW_APPOINTMENT_ID,
-      updatedAt: REQUESTED_AT
-    });
+    await db
+      .collection(COLLECTIONS.followUpState)
+      .doc(PENDING_ID)
+      .set({
+        required: true,
+        sourceAppointmentId: NEW_APPOINTMENT_ID,
+        updatedAt: REQUESTED_AT,
+        contact: {
+          revision: 1,
+          openedAt: REQUESTED_AT,
+          lastOutcome: 'do_not_contact'
+        }
+      });
     await retention.confirmArchivedIdentity(confirmCommand());
     expect(
       (
@@ -512,10 +520,14 @@ describe('manager-confirmed archived identity restore and relink', () => {
       ).data()
     ).toMatchObject({ patientId: OLD_ID });
     const states = db.collection(COLLECTIONS.followUpState);
-    expect((await states.doc(OLD_ID).get()).data()).toMatchObject({
+    const survivor = (await states.doc(OLD_ID).get()).data();
+    expect(survivor).toMatchObject({
       required: true,
-      sourceAppointmentId: NEW_APPOINTMENT_ID
+      sourceAppointmentId: NEW_APPOINTMENT_ID,
+      contact: { revision: 1, lastOutcome: 'do_not_contact' }
     });
+    // Same round as before the merge, so the finished contact is not reopened.
+    expect(survivor?.contact.openedAt).toBe(survivor?.updatedAt);
     expect((await states.doc(PENDING_ID).get()).exists).toBe(false);
   });
 });

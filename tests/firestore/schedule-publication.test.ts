@@ -471,6 +471,97 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
     }
   });
 
+  // SCHEDULE-CLOSURE-2026-12-17
+  const CLOSED_SLOT_SCHEDULE: Schedule = {
+    ...schedule,
+    closures: [
+      {
+        date: '2030-01-02',
+        startLocalTime: '12:00',
+        endLocalTime: '12:30',
+        reason: 'meeting'
+      }
+    ]
+  };
+
+  it('keeps one winner when a closure over the slot races a booking of it', async () => {
+    for (let round = 0; round < 4; round += 1) {
+      for (const collection of Object.values(COLLECTIONS)) {
+        const documents = await db.collection(collection).listDocuments();
+        await Promise.all(documents.map((document) => document.delete()));
+      }
+      await publishFirstSchedule();
+
+      await Promise.allSettled([
+        schedules.publish(
+          publishRequest({
+            draft: CLOSED_SLOT_SCHEDULE,
+            expectedVersion: 1,
+            key: `schedule_publish_closure_${round}`
+          })
+        ),
+        bookings.reserve(bookingRequest())
+      ]);
+
+      const bookingCommitted = (await appointmentCount()) === 1;
+      const publicationCommitted = (await publishedVersion()) === 2;
+      expect(bookingCommitted && publicationCommitted).toBe(false);
+      expect(bookingCommitted || publicationCommitted).toBe(true);
+    }
+  });
+
+  it('refuses a closure over an existing booking, and a draft that drops closures', async () => {
+    await publishFirstSchedule();
+    await bookings.reserve(bookingRequest());
+    await expect(
+      schedules.publish(
+        publishRequest({
+          draft: CLOSED_SLOT_SCHEDULE,
+          expectedVersion: 1,
+          key: 'schedule_publish_closure_orphan'
+        })
+      )
+    ).rejects.toMatchObject({ code: 'SCHEDULE_ORPHANS_APPOINTMENTS' });
+    expect(await publishedVersion()).toBe(1);
+
+    const elsewhere: Schedule = {
+      ...schedule,
+      closures: [
+        {
+          date: '2030-01-03',
+          startLocalTime: '14:00',
+          endLocalTime: '15:00',
+          reason: 'leave'
+        }
+      ]
+    };
+    await schedules.publish(
+      publishRequest({
+        draft: elsewhere,
+        expectedVersion: 1,
+        key: 'schedule_publish_closure_elsewhere'
+      })
+    );
+    await expect(
+      schedules.publish(
+        publishRequest({
+          draft: schedule,
+          expectedVersion: 2,
+          key: 'schedule_publish_closure_dropped'
+        })
+      )
+    ).rejects.toMatchObject({ code: 'SCHEDULE_VERSION_CONFLICT' });
+    await expect(
+      schedules.publish(
+        publishRequest({
+          draft: { ...schedule, closures: [] },
+          expectedVersion: 2,
+          key: 'schedule_publish_closure_cleared'
+        })
+      )
+    ).resolves.toMatchObject({ publishedVersion: 3 });
+  });
+
   it('blocks orphaning publication for every domain OPEN_STATUSES value (D-07)', async () => {
     await publishFirstSchedule();
     const booking = bookingRequest();

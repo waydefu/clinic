@@ -51,7 +51,8 @@ function defaultSchedule() {
       }
     ],
     dateExceptions: [],
-    blockedTimes: structuredClone(DEFAULT_BLOCKED_TIMES)
+    blockedTimes: structuredClone(DEFAULT_BLOCKED_TIMES),
+    closures: []
   };
 }
 

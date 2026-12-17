@@ -286,6 +286,8 @@ test('確認視窗一直載入不完：10 秒後說明，按鈕不會像沒反�
   });
   await login(page);
   await createBooking(page);
+  // 晚上當天沒有空檔，預約會落在之後的日子，預設的「今日」清單看不到。
+  await showAllAppointments(page);
   const before = await page.evaluate(() => performance.now());
   await page
     .locator('[data-appointment-card]')

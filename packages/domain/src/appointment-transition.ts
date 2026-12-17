@@ -14,11 +14,11 @@ import {
   type AuditContext,
   type AuditEventV2
 } from './audit.js';
+import { assertSlotNotInPast } from './booking-horizon.js';
 import {
-  assertSlotNotInPast,
-  assertSlotWithinBookingHorizon
-} from './booking-horizon.js';
-import { assertSlotMeetsLeadFor } from './booking-lead.js';
+  assertSlotMeetsLeadFor,
+  assertSlotWithinHorizonFor
+} from './booking-lead.js';
 import {
   patientBookingGuardHolds,
   type BookingKind,
@@ -26,6 +26,7 @@ import {
   type SlotSnapshot
 } from './booking-transaction.js';
 import { calendarEventIdForAppointment } from './calendar-event-id.js';
+import { changeRequestedByOf, type ChangeRequestedBy } from './contact-list.js';
 import { DomainError } from './errors.js';
 import { outboxJobId } from './outbox.js';
 import {
@@ -73,6 +74,12 @@ export interface TransitionRequest {
   readonly expectedPatientId?: string;
   /** Complete only: staff recorded that the patient did not bring the NHI card. */
   readonly nhiCardMissing?: true;
+  /**
+   * Cancel only, staff only (CONTACT-TASKS-2026-12-17): who asked. Absent means
+   * the clinic. A verified patient (`expectedPatientId`) is always the patient,
+   * whatever this says.
+   */
+  readonly changeRequestedBy?: ChangeRequestedBy;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;
@@ -94,6 +101,8 @@ export interface RescheduleRequest {
    * its cutoff must be answered with the first result.
    */
   readonly expectedPatientId?: string;
+  /** Staff only: who asked for the move; absent means the clinic. */
+  readonly changeRequestedBy?: ChangeRequestedBy;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;
@@ -160,6 +169,8 @@ export interface TransitionPlan {
   readonly nhiCardMissing?: true;
   /** 患者本人自助取消的時間（C-07）；員工取消不帶。 */
   readonly patientCancelledAt?: string;
+  /** Cancel only: who asked for it, decided from the verified identity. */
+  readonly changeRequestedBy?: ChangeRequestedBy;
   /** 需要釋出的時段；undefined 表示時段維持佔用。 */
   readonly releaseSlotId?: string;
   readonly patientBookingGuard: PlannedPatientBookingGuardMutation;
@@ -186,6 +197,9 @@ export interface ReschedulePlan {
   readonly startsAt: string;
   readonly nextStatus: 'confirmed';
   readonly updatedAt: string;
+  /** 患者本人自助改期的時間；員工改期不帶（儲存時清掉舊值）。 */
+  readonly patientRescheduledAt?: string;
+  readonly changeRequestedBy: ChangeRequestedBy;
   readonly patientBookingGuard: PlannedPatientBookingGuardMutation;
   readonly auditEvent: AuditEventV2;
   readonly outboxJob: PlannedOutboxEntry;
@@ -433,6 +447,14 @@ export function planTransition(
     request.expectedPatientId !== undefined
       ? { patientCancelledAt: request.requestedAt }
       : {}),
+    ...(request.transition === 'cancel'
+      ? {
+          changeRequestedBy: changeRequestedByOf({
+            verifiedPatient: request.expectedPatientId !== undefined,
+            declared: request.changeRequestedBy
+          })
+        }
+      : {}),
     ...(releasesSlot ? { releaseSlotId: appointment.slotId } : {}),
     patientBookingGuard:
       request.transition === 'request_cancellation' ||
@@ -584,7 +606,11 @@ export function planReschedule(
     request.requestedAt,
     request.audit.actorRole
   );
-  assertSlotWithinBookingHorizon(targetSlot.startsAt, request.requestedAt);
+  assertSlotWithinHorizonFor(
+    targetSlot.startsAt,
+    request.requestedAt,
+    request.audit.actorRole
+  );
   assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
   const auditEvent = planAuditEvent({
     eventId: `audit_${appointment.id}_rescheduled_${request.idempotency.recordId}`,
@@ -610,6 +636,13 @@ export function planReschedule(
     startsAt: targetSlot.startsAt,
     nextStatus: 'confirmed',
     updatedAt: request.requestedAt,
+    ...(request.expectedPatientId === undefined
+      ? {}
+      : { patientRescheduledAt: request.requestedAt }),
+    changeRequestedBy: changeRequestedByOf({
+      verifiedPatient: request.expectedPatientId !== undefined,
+      declared: request.changeRequestedBy
+    }),
     patientBookingGuard: {
       action: 'retain',
       guard: normalizedGuard(patientBookingGuard, request.requestedAt)

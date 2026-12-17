@@ -2,8 +2,10 @@ import { describe, expect, it } from 'vitest';
 
 import {
   GetPublishedScheduleResponseSchema,
+  ListSlotsQuerySchema,
   ListSlotsResponseSchema,
   MAX_SCHEDULE_BLOCKED_TIMES,
+  MAX_SCHEDULE_CLOSURES,
   MAX_SCHEDULE_DATE_EXCEPTIONS,
   PublishScheduleRequestSchema,
   PublishScheduleResponseSchema,
@@ -309,7 +311,9 @@ describe('published schedule query', () => {
             endsAt: '2030-01-02T04:30:00.000Z',
             available: true
           }
-        ]
+        ],
+        months: ['2030-01'],
+        lastMonth: null
       }).slots
     ).toHaveLength(1);
     expect(
@@ -323,8 +327,82 @@ describe('published schedule query', () => {
             available: true,
             reservationId: 'appointment_001'
           }
-        ]
+        ],
+        months: ['2030-01'],
+        lastMonth: null
       }).success
     ).toBe(false);
+  });
+
+  it('requires months and lastMonth on the response', () => {
+    expect(ListSlotsResponseSchema.safeParse({ slots: [] }).success).toBe(
+      false
+    );
+    expect(
+      ListSlotsResponseSchema.safeParse({
+        slots: [],
+        months: ['2030-01', '2030-02'],
+        lastMonth: '2030-04'
+      }).success
+    ).toBe(true);
+    expect(
+      ListSlotsResponseSchema.safeParse({
+        slots: [],
+        months: ['2030-13'],
+        lastMonth: null
+      }).success
+    ).toBe(false);
+  });
+
+  it('parses the slots query: optional kind and month, nothing else', () => {
+    expect(ListSlotsQuerySchema.parse({})).toEqual({});
+    expect(ListSlotsQuerySchema.parse({ kind: '' })).toEqual({});
+    expect(
+      ListSlotsQuerySchema.parse({ kind: 'follow_up', month: '2030-12' })
+    ).toEqual({ kind: 'follow_up', month: '2030-12' });
+    for (const query of [
+      { kind: 'other' },
+      { month: '2030-13' },
+      { month: '9999-12' },
+      { month: '2030-1' },
+      { month: '2030-01-01' },
+      { month: ['2030-01', '2030-02'] },
+      { role: 'manager' }
+    ])
+      expect(ListSlotsQuerySchema.safeParse(query).success).toBe(false);
+  });
+});
+
+describe('ScheduleSchema closures', () => {
+  const closure = {
+    date: '2030-01-02',
+    startLocalTime: '14:00',
+    endLocalTime: '15:00',
+    reason: 'meeting'
+  };
+  const parse = (closures: unknown) =>
+    ScheduleSchema.safeParse({ ...schedule, closures }).success;
+
+  it('accepts a valid closure and a schedule without the field', () => {
+    expect(parse([closure])).toBe(true);
+    expect(parse([])).toBe(true);
+    expect(ScheduleSchema.safeParse(schedule).success).toBe(true);
+  });
+
+  it('rejects extra fields, a span that does not move forward and a free-text reason', () => {
+    expect(parse([{ ...closure, note: 'x' }])).toBe(false);
+    expect(parse([{ ...closure, endLocalTime: '14:00' }])).toBe(false);
+    expect(parse([{ ...closure, startLocalTime: '16:00' }])).toBe(false);
+    expect(parse([{ ...closure, reason: 'vacation' }])).toBe(false);
+  });
+
+  it('accepts an optional calendarBlockId and rejects an empty one', () => {
+    expect(parse([{ ...closure, calendarBlockId: 'blk_1' }])).toBe(true);
+    expect(parse([{ ...closure, calendarBlockId: '' }])).toBe(false);
+  });
+
+  it('rejects more than the maximum number of closures', () => {
+    expect(parse(Array(MAX_SCHEDULE_CLOSURES).fill(closure))).toBe(true);
+    expect(parse(Array(MAX_SCHEDULE_CLOSURES + 1).fill(closure))).toBe(false);
   });
 });

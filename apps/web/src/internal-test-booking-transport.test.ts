@@ -1965,6 +1965,73 @@ describe('online schedule draft against the published schedule', () => {
     expect(later.scheduleDraft).toEqual(theirs);
   });
 
+  // SCHEDULE-CLOSURE-2026-12-17
+  it('counts a closure as a change, posts it, and is clean again after publishing', async () => {
+    const base = { ...initialState().schedule, closures: [] };
+    const withClosure = {
+      ...base,
+      closures: [
+        {
+          date: '2030-01-02',
+          startLocalTime: '14:00',
+          endLocalTime: '15:00',
+          reason: 'meeting'
+        }
+      ]
+    };
+    let published: Record<string, unknown> = version(3, base);
+    const { transport, publishBodies } = onlineStaff(() => published);
+    const loaded: any = await transport('/state');
+    expect(loaded.scheduleMeta.draftDirty).toBe(false);
+
+    await transport('/schedule/draft', post(withClosure));
+    const dirty: any = await transport('/state');
+    expect(dirty.scheduleMeta.draftDirty).toBe(true);
+    expect(dirty.scheduleDraft.closures).toEqual(withClosure.closures);
+
+    published = version(4, withClosure);
+    await transport(
+      '/schedule/publish',
+      post({ expectedVersion: 3, schedule: dirty.scheduleDraft })
+    );
+    expect(publishBodies[0].schedule.closures).toEqual(withClosure.closures);
+    const clean: any = await transport('/state');
+    expect(clean.scheduleMeta.draftDirty).toBe(false);
+    expect(clean.schedule.closures).toEqual(withClosure.closures);
+  });
+
+  it('carries a calendar closure through editing and publishing unchanged', async () => {
+    const calendar = {
+      date: '2030-01-02',
+      startLocalTime: '14:00',
+      endLocalTime: '15:00',
+      reason: 'meeting',
+      calendarBlockId: 'blk_1'
+    };
+    const withCalendar = {
+      ...initialState().schedule,
+      closures: [calendar]
+    };
+    let published: Record<string, unknown> = version(3, withCalendar);
+    const { transport, publishBodies } = onlineStaff(() => published);
+    const loaded: any = await transport('/state');
+    expect(loaded.scheduleDraft.closures).toEqual([calendar]);
+
+    const manual = { ...calendar, date: '2030-01-03', reason: 'other' };
+    delete (manual as Record<string, unknown>)['calendarBlockId'];
+    const edited = { ...withCalendar, closures: [calendar, manual] };
+    await transport('/schedule/draft', post(edited));
+    const dirty: any = await transport('/state');
+    expect(dirty.scheduleDraft.closures).toEqual([calendar, manual]);
+
+    published = version(4, edited);
+    await transport(
+      '/schedule/publish',
+      post({ expectedVersion: 3, schedule: dirty.scheduleDraft })
+    );
+    expect(publishBodies[0].schedule.closures).toEqual([calendar, manual]);
+  });
+
   // SF-1：發布還在路上時主管又存了一版草稿（D2）。發布成功後不可把 D2 當成
   // 「已發布」清掉；D2 要保留並標為有未發布變更。
   it('keeps a draft saved while the publish was still in flight', async () => {
@@ -2346,6 +2413,140 @@ describe('online schedule draft against the published schedule', () => {
     const after: any = await tabA('/state');
     expect(after.scheduleDraft).toEqual(p2);
     expect(after.scheduleMeta.draftDirty).toBe(false);
+  });
+});
+
+describe('slots beyond the first two months (BOOKING-HORIZON-2026-12-17)', () => {
+  const slotIn = (month: string, available = true) => ({
+    slotId: `slot_${month}`,
+    kind: 'initial',
+    startsAt: `${month}-05T04:00:00.000Z`,
+    available
+  });
+
+  const setup = (lastMonth: string | null = null) => {
+    const reads: string[] = [];
+    const taken = new Set<string>();
+    const broken = new Set<string>();
+    const json = (body: unknown, ok = true) =>
+      Promise.resolve({
+        ok,
+        status: ok ? 200 : 503,
+        json: () => Promise.resolve(body)
+      });
+    const transport = createInternalTestBookingTransport({
+      local: vi.fn(() => Promise.resolve({ version: 8, slots: [] })),
+      toError: httpTransportError,
+      fetchImpl: vi.fn((url: string) => {
+        reads.push(url);
+        const path = url.split('?')[0];
+        if (path === '/v1/slots') {
+          const month = new URLSearchParams(url.split('?')[1]).get('month');
+          const months = month === null ? ['2030-01', '2030-02'] : [month];
+          if (month !== null && broken.has(month))
+            return json({ error: { code: 'SERVICE_UNAVAILABLE' } }, false);
+          return json({
+            slots: months.map((m) => slotIn(m, !taken.has(m))),
+            months,
+            lastMonth
+          });
+        }
+        if (path === '/v1/schedule')
+          return json({
+            publishedVersion: 1,
+            publishedAt: '2030-01-01T00:00:00.000Z',
+            schedule: initialState().schedule
+          });
+        return json({ appointments: [], consultants: [] });
+      })
+    });
+    const month = (value: string, keep?: string) =>
+      transport('/slots', { body: JSON.stringify({ month: value, keep }) });
+    const slotReads = () => reads.filter((url) => url.startsWith('/v1/slots'));
+    return { transport, month, slotReads, reads, taken, broken };
+  };
+
+  it('tells the workbench which months it has read when there is no limit', async () => {
+    const { transport, slotReads } = setup();
+    await expect(transport('/state')).resolves.toMatchObject({
+      slotMonths: ['2030-01', '2030-02']
+    });
+    expect(slotReads()).toEqual(['/v1/slots']);
+  });
+
+  it('leaves the months out for a customer, who already has them all', async () => {
+    const { transport } = setup('2030-03');
+    await expect(transport('/state')).resolves.not.toHaveProperty('slotMonths');
+  });
+
+  it('reads one far month, then keeps it current with every refresh', async () => {
+    const { transport, month, slotReads, reads, taken } = setup();
+    await transport('/state');
+    reads.length = 0;
+    await expect(month('2030-08')).resolves.toEqual({
+      slotMonths: ['2030-08'],
+      slots: [
+        {
+          id: 'slot_2030-08',
+          kind: 'initial',
+          startsAt: '2030-08-05T04:00:00.000Z'
+        }
+      ]
+    });
+    expect(slotReads()).toEqual(['/v1/slots?month=2030-08']);
+
+    taken.add('2030-08');
+    const refreshed = await transport('/state');
+    expect(refreshed.slotMonths).toEqual(['2030-01', '2030-02', '2030-08']);
+    expect(refreshed.slots.at(-1)).toMatchObject({
+      id: 'slot_2030-08',
+      reservationId: 'reserved'
+    });
+    // After a write the same months come back, not only the near two.
+    await expect(
+      refreshPublishedOccupancy(transport, refreshed)
+    ).resolves.toMatchObject({ slotMonths: refreshed.slotMonths });
+  });
+
+  it('refreshes the rest when one far month cannot be read', async () => {
+    const { transport, month, broken } = setup();
+    await month('2030-05');
+    await month('2030-06');
+    broken.add('2030-05');
+    await expect(transport('/state')).resolves.toMatchObject({
+      slotMonths: ['2030-01', '2030-02', '2030-06']
+    });
+  });
+
+  it('never drops the month of the picked slot', async () => {
+    const { transport, month } = setup();
+    await month('2030-05');
+    for (const value of ['2030-06', '2030-07', '2030-08', '2030-09'])
+      await month(value, '2030-05');
+    await expect(transport('/state')).resolves.toMatchObject({
+      slotMonths: ['2030-01', '2030-02', '2030-08', '2030-05', '2030-09']
+    });
+  });
+
+  it('keeps the last three far months and never lists a near month twice', async () => {
+    const { transport, month, reads, slotReads } = setup();
+    for (const value of ['2030-05', '2030-06', '2030-07', '2030-05', '2030-02'])
+      await month(value);
+    reads.length = 0;
+    const state = await transport('/state');
+    expect(slotReads()).toEqual([
+      '/v1/slots',
+      '/v1/slots?month=2030-07',
+      '/v1/slots?month=2030-05',
+      '/v1/slots?month=2030-02'
+    ]);
+    expect(state.slotMonths).toEqual([
+      '2030-01',
+      '2030-02',
+      '2030-07',
+      '2030-05'
+    ]);
+    expect(state.slots).toHaveLength(4);
   });
 });
 

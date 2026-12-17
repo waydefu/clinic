@@ -191,6 +191,17 @@ const mirror = (over: MemoryDocument = {}): MemoryDocument => ({
   updatedAt: EARLIER,
   ...over
 });
+// Adopting a busy event publishes closures, so a clinic schedule must exist.
+const PUBLISHED_SCHEDULE = {
+  schemaVersion: 1,
+  publishedVersion: 1,
+  publishedAt: EARLIER,
+  schedule: {
+    timeZone: 'Asia/Taipei',
+    weeklyAvailability: [],
+    dateExceptions: []
+  }
+};
 const candidateStore = (
   candidate: MemoryDocument,
   mirrorOver: MemoryDocument = {}
@@ -198,7 +209,8 @@ const candidateStore = (
   ...configured(),
   [PILOT.candidates]: { candidate_001: candidate },
   [PILOT.mirrors]: { mirror_001: mirror(mirrorOver) },
-  [PILOT.patients]: { A17: { enabled: true } }
+  [PILOT.patients]: { A17: { enabled: true } },
+  schedules: { current: PUBLISHED_SCHEDULE }
 });
 
 const PROJECTED_APPOINTMENT = {

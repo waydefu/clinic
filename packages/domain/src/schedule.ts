@@ -1,18 +1,6 @@
-import {
-  planAuditEvent,
-  type AuditContext,
-  type AuditEventV2
-} from './audit.js';
 import { taipeiCalendarDate } from './booking-horizon.js';
 import type { BookingKind, SlotSnapshot } from './booking-transaction.js';
 import { DomainError } from './errors.js';
-import {
-  assertIdempotencyContext,
-  planIdempotencyRecord,
-  type IdempotencyContext,
-  type PlannedIdempotencyRecord
-} from './idempotency.js';
-import { assertUtcTimestamp } from './timestamp.js';
 
 /**
  * The clinic's booking grid, as pure rules.
@@ -99,6 +87,30 @@ export interface DateException {
   readonly intervals?: readonly TimeInterval[];
 }
 
+/**
+ * SCHEDULE-CLOSURE-2026-12-17：某天某段不開放的原因代碼。只收封閉代碼、不收
+ * 自由文字；同一組值也是日曆審核的忙碌原因（calendar-sync 引用這一份）。
+ */
+export const SCHEDULE_CLOSURE_REASON_BY_LABEL = Object.freeze({
+  會議: 'meeting',
+  休假: 'leave',
+  教育訓練: 'training',
+  其他: 'other'
+} as const);
+
+export type ScheduleClosureReason =
+  (typeof SCHEDULE_CLOSURE_REASON_BY_LABEL)[keyof typeof SCHEDULE_CLOSURE_REASON_BY_LABEL];
+
+/** 某天某段不開放；與任何一格有重疊就不開放，段與段可重疊（取聯集）。 */
+export interface ScheduleClosure {
+  readonly date: string;
+  readonly startLocalTime: string;
+  readonly endLocalTime: string;
+  readonly reason: ScheduleClosureReason;
+  /** 由 Google 日曆採用而來時，是該日曆事件的投影 id；手動新增的沒有。 */
+  readonly calendarBlockId?: string;
+}
+
 /** 醫師的固定行程；這些時鐘時間不開放掛號，各自屬於一個網格。 */
 export type BlockedTimes = Readonly<Record<BookingKind, readonly string[]>>;
 
@@ -107,6 +119,8 @@ export interface Schedule {
   readonly weeklyAvailability: readonly WeeklyAvailability[];
   readonly dateExceptions: readonly DateException[];
   readonly blockedTimes?: Partial<BlockedTimes>;
+  /** 缺欄位合法（舊資料）；`[]` 才是明確清空。 */
+  readonly closures?: readonly ScheduleClosure[];
 }
 
 export interface SlotGenerationOptions {
@@ -120,6 +134,11 @@ export interface SlotGenerationOptions {
 export interface SchedulePublicationState {
   readonly publishedVersion: number;
   readonly publishedAt: string | null;
+  /**
+   * 目前已發布的班表是否有非空 closures。舊網頁分頁不認得 closures、發布時會
+   * 漏掉它；有的話 draft 必須明確帶 `closures`（`[]` 才是清空）。
+   */
+  readonly publishedHasClosures?: boolean;
 }
 
 /** 排班發布只需要知道預約壓在哪一格、是否還未結束。 */
@@ -128,29 +147,6 @@ export interface ScheduledAppointmentSnapshot {
   readonly slotId: string;
   readonly status: string;
   readonly startsAt?: string;
-}
-
-export interface SchedulePublicationRequest {
-  readonly draft: Schedule;
-  /**
-   * 發布者以為自己接在哪一版之後。與現況不符即代表有人先發布了，必須擋下
-   * 而不是覆蓋——排班是所有可預約時段的來源，靜默覆蓋會讓另一位管理者的
-   * 變更消失無蹤。
-   */
-  readonly expectedVersion: number;
-  readonly slotGeneration: SlotGenerationOptions;
-  readonly audit: AuditContext;
-  readonly requestedAt: string;
-  readonly idempotency: IdempotencyContext;
-}
-
-export interface SchedulePublicationPlan {
-  readonly publishedVersion: number;
-  readonly publishedAt: string;
-  readonly schedule: Schedule;
-  readonly slots: readonly SlotSnapshot[];
-  readonly auditEvent: AuditEventV2;
-  readonly idempotencyRecord: PlannedIdempotencyRecord;
 }
 
 /** 尚未結束、仍佔著時段的預約狀態。 */
@@ -254,6 +250,34 @@ function assertBlockedTimes(schedule: Schedule): void {
   }
 }
 
+function assertClosures(schedule: Schedule): void {
+  const closures = schedule.closures;
+  if (closures === undefined) return;
+  if (!isArrayShaped(closures)) {
+    throw new DomainError('INVALID_VALUE', 'Closures must be a list.');
+  }
+  const reasons: readonly string[] = Object.values(
+    SCHEDULE_CLOSURE_REASON_BY_LABEL
+  );
+  for (const closure of closures) {
+    if (
+      !isValidLocalDate(closure.date) ||
+      !TIME_PATTERN.test(closure.startLocalTime) ||
+      !TIME_PATTERN.test(closure.endLocalTime) ||
+      closure.startLocalTime >= closure.endLocalTime ||
+      !reasons.includes(closure.reason) ||
+      (closure.calendarBlockId !== undefined &&
+        (typeof closure.calendarBlockId !== 'string' ||
+          closure.calendarBlockId === ''))
+    ) {
+      throw new DomainError(
+        'INVALID_VALUE',
+        'A closure needs a real date, a start before its end and a known reason.'
+      );
+    }
+  }
+}
+
 export function assertScheduleValid(
   schedule: Schedule | undefined
 ): asserts schedule is Schedule {
@@ -299,6 +323,7 @@ export function assertScheduleValid(
   }
 
   assertBlockedTimes(schedule);
+  assertClosures(schedule);
 }
 
 function blockedSetsOf(schedule: Schedule): Record<BookingKind, Set<string>> {
@@ -332,12 +357,23 @@ function effectiveIntervals(
   );
 }
 
+/** 某天的關閉時段（分鐘區間）。 */
+function closedRangesOn(schedule: Schedule, date: string): [number, number][] {
+  return (schedule.closures ?? [])
+    .filter((closure) => closure.date === date)
+    .map((closure) => [
+      minutesOf(closure.startLocalTime),
+      minutesOf(closure.endLocalTime)
+    ]);
+}
+
 /** 一段營業時間內，某個網格上所有可掛號的起始分鐘。 */
 function marksWithin(
   interval: TimeInterval,
   kind: BookingKind,
   blocked: Set<string>,
-  duration: number
+  duration: number,
+  closed: readonly (readonly [number, number])[]
 ): number[] {
   const from = minutesOf(interval.startLocalTime);
   const to = minutesOf(interval.endLocalTime);
@@ -352,6 +388,11 @@ function marksWithin(
       // 一格必須完整落在營業時間內，末尾不能被切斷。
       if (start < from || start + duration > to) continue;
       if (blocked.has(clockText(start))) continue;
+      // SCHEDULE-CLOSURE-2026-12-17：與關閉時段有任何重疊就不開放。
+      if (
+        closed.some(([from, until]) => start < until && start + duration > from)
+      )
+        continue;
       found.push(start);
     }
   }
@@ -387,13 +428,15 @@ export function planSlots(
 
   for (let offset = 0; offset < options.dayCount; offset += 1) {
     const date = addDays(options.startDate, offset);
+    const closed = closedRangesOn(schedule, date);
     for (const interval of effectiveIntervals(schedule, date)) {
       for (const kind of BOOKING_KINDS) {
         for (const start of marksWithin(
           interval,
           kind,
           blocked[kind],
-          duration
+          duration,
+          closed
         )) {
           const id = `slot_${date.replaceAll('-', '')}_${clockText(start).replace(':', '')}`;
           const reservationId = reservations.get(id);
@@ -453,36 +496,65 @@ export function followUpGridTimes(
   assertScheduleValid(schedule);
   const blocked = blockedSetsOf(schedule).follow_up;
   const times: string[] = [];
+  const closed = closedRangesOn(schedule, date as string);
   for (const interval of effectiveIntervals(schedule, date as string)) {
     for (const start of marksWithin(
       interval,
       'follow_up',
       blocked,
-      SLOT_DURATION_MINUTES
+      SLOT_DURATION_MINUTES,
+      closed
     ))
       times.push(clockText(start));
   }
   return times;
 }
 
+/** `slot_YYYYMMDD_HHMM` → `YYYY-MM-DD`；不是真實日期就回 undefined。 */
+export function slotIdDate(slotId: string): string | undefined {
+  const match = /^slot_(\d{4})(\d{2})(\d{2})_\d{4}$/.exec(slotId);
+  if (match === null) return undefined;
+  const date = `${match[1]}-${match[2]}-${match[3]}`;
+  return isValidLocalDate(date) ? date : undefined;
+}
+
 /**
  * 哪些尚未結束的預約會被一份候選排班孤立——它們的那一格在新排班裡不存在。
  * 發布前必須先處理這些預約，否則患者手上有一筆約不到任何時段的預約。
+ *
+ * 預約可能在很遠以後（客人最遠三個月、櫃台不限），所以不看一段固定視窗：
+ * 每筆預約只產生它自己那一天的格子（天數取自 startsAt，沒有才取自 slotId），
+ * 每一天只產生一次。日期讀不出來就算被影響。
  */
 export function scheduleImpact<T extends ScheduledAppointmentSnapshot>(
   appointments: readonly T[],
-  candidateSlots: readonly SlotSnapshot[],
+  schedule: Schedule,
   requestedAt: string
 ): T[] {
-  const ids = new Set(candidateSlots.map((slot) => slot.id));
   const today = taipeiCalendarDate(requestedAt);
-  return appointments.filter(
-    (appointment) =>
-      OPEN_APPOINTMENT_STATUSES.includes(appointment.status) &&
-      (appointment.startsAt === undefined ||
-        taipeiCalendarDate(appointment.startsAt) >= today) &&
-      !ids.has(appointment.slotId)
-  );
+  const gridIdsByDay = new Map<string, Set<string>>();
+  const onGrid = (day: string, slotId: string): boolean => {
+    let ids = gridIdsByDay.get(day);
+    if (ids === undefined) {
+      ids = new Set(
+        planSlots(schedule, [], { startDate: day, dayCount: 1 }).map(
+          (slot) => slot.id
+        )
+      );
+      gridIdsByDay.set(day, ids);
+    }
+    return ids.has(slotId);
+  };
+  return appointments.filter((appointment) => {
+    if (!OPEN_APPOINTMENT_STATUSES.includes(appointment.status)) return false;
+    const day =
+      appointment.startsAt === undefined
+        ? slotIdDate(appointment.slotId)
+        : taipeiCalendarDate(appointment.startsAt);
+    if (appointment.startsAt !== undefined && day !== undefined && day < today)
+      return false;
+    return day === undefined || !onGrid(day, appointment.slotId);
+  });
 }
 
 /**
@@ -504,64 +576,4 @@ export function assertScheduleVersionMatches(
       `The schedule moved to version ${current.publishedVersion} while this draft targeted ${expectedVersion}.`
     );
   }
-}
-
-/**
- * Plans a schedule publication.
- *
- * Two things make this more than "regenerate the slots". First, publishing is
- * optimistically concurrent: the caller states which version it believes it is
- * replacing, and a mismatch is a conflict rather than a silent overwrite —
- * otherwise the second of two administrators editing at the same time would
- * erase the first one's work without either of them seeing it. Second, a
- * publication that would orphan a live appointment is refused, because the
- * patient would be holding a booking whose slot no longer exists.
- */
-export function planSchedulePublication(
-  request: SchedulePublicationRequest,
-  current: SchedulePublicationState,
-  existingSlots: readonly SlotSnapshot[],
-  appointments: readonly ScheduledAppointmentSnapshot[]
-): SchedulePublicationPlan {
-  assertUtcTimestamp(request.requestedAt, 'requestedAt');
-  assertIdempotencyContext(request.idempotency, request.audit.actorId);
-  assertScheduleValid(request.draft);
-
-  assertScheduleVersionMatches(request.expectedVersion, current);
-
-  const slots = planSlots(request.draft, existingSlots, request.slotGeneration);
-  const orphaned = scheduleImpact(appointments, slots, request.requestedAt);
-  if (orphaned.length > 0) {
-    throw new DomainError(
-      'SCHEDULE_ORPHANS_APPOINTMENTS',
-      `Publishing would leave ${orphaned.length} open appointment(s) without a slot.`
-    );
-  }
-
-  const publishedVersion = current.publishedVersion + 1;
-  return {
-    publishedVersion,
-    publishedAt: request.requestedAt,
-    schedule: request.draft,
-    slots,
-    auditEvent: planAuditEvent({
-      eventId: `audit_schedule_v${publishedVersion}`,
-      occurredAt: request.requestedAt,
-      action: 'schedule_published',
-      resourceType: 'schedule',
-      resourceId: 'schedule',
-      before: {
-        version: current.publishedVersion,
-        slotCount: existingSlots.length
-      },
-      after: { version: publishedVersion, slotCount: slots.length },
-      context: request.audit
-    }),
-    idempotencyRecord: planIdempotencyRecord(
-      request.idempotency,
-      `schedule_v${publishedVersion}`,
-      request.requestedAt,
-      'schedule'
-    )
-  };
 }

@@ -2,17 +2,23 @@ import { DomainError } from './errors.js';
 import { isUtcIsoTimestamp } from './timestamp.js';
 
 /**
- * Patient booking horizon (Q8 / D-004 direction: one month).
+ * Patient booking horizon (BOOKING-HORIZON-2026-12-17: three months for a
+ * customer booking online; staff roles are exempt, see booking-lead.ts).
  *
  * Calendar rule, documented here as the single source: from Taipei today,
- * the last bookable calendar date is the same day number next month,
- * clamped to the end of a short month; the window end is exclusive, i.e.
- * the day after that last bookable date.
+ * the last bookable calendar date is the same day number
+ * PATIENT_BOOKING_HORIZON_MONTHS later, clamped to the end of a short month;
+ * the window end is exclusive, i.e. the day after that last bookable date.
  *
- * Examples: 2026-09-06 → last bookable 2026-10-06 (end 2026-10-07);
- * 2031-01-31 → last bookable 2031-02-28 (end 2031-03-01);
- * 2032-01-31 (leap year) → last bookable 2032-02-29 (end 2032-03-01).
+ * Examples: 2026-12-17 → last bookable 2027-03-17 (end 2027-03-18);
+ * 2026-11-30 → last bookable 2027-02-28 (end 2027-03-01);
+ * 2027-11-30 → last bookable 2028-02-29, leap year (end 2028-03-01).
+ *
+ * This file must not import roles.js: the patient page loads it and the
+ * performance budget does not allow the role tables there.
  */
+export const PATIENT_BOOKING_HORIZON_MONTHS = 3;
+
 const TAIPEI_DATE_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
 
 function daysInMonth(year: number, month: number): number {
@@ -35,12 +41,13 @@ export function bookingHorizonEndExclusive(taipeiToday: string): string {
   ) {
     throw new DomainError('INVALID_VALUE', 'must be a real calendar date.');
   }
-  const nextYear = month === 12 ? year + 1 : year;
-  const nextMonth = month === 12 ? 1 : month + 1;
-  const lastBookableDay = Math.min(day, daysInMonth(nextYear, nextMonth));
+  const monthIndex = month - 1 + PATIENT_BOOKING_HORIZON_MONTHS;
+  const targetYear = year + Math.floor(monthIndex / 12);
+  const targetMonth = (monthIndex % 12) + 1;
+  const lastBookableDay = Math.min(day, daysInMonth(targetYear, targetMonth));
   // 「最後可訂日加一」可能跨月，交給 Date.UTC 正規化，不手寫進位分支；
   // toISOString 前十碼即 UTC 的 YYYY-MM-DD。
-  return new Date(Date.UTC(nextYear, nextMonth - 1, lastBookableDay + 1))
+  return new Date(Date.UTC(targetYear, targetMonth - 1, lastBookableDay + 1))
     .toISOString()
     .slice(0, 10);
 }
@@ -76,7 +83,7 @@ export function assertSlotNotInPast(
   }
 }
 
-/** Last bookable Taipei date is exclusive-end minus one day (IP-001 / D-004). */
+/** Customer rule: last bookable Taipei date is exclusive-end minus one day. */
 export function assertSlotWithinBookingHorizon(
   slotStartsAt: string,
   requestedAt: string

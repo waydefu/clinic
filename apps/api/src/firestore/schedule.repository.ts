@@ -16,7 +16,11 @@ import {
   AuditEventV2Schema,
   IdempotencyRecordV1Schema
 } from '@beauessence/contracts';
-import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
+import type {
+  DocumentSnapshot,
+  Firestore,
+  Transaction
+} from 'firebase-admin/firestore';
 
 import type {
   PublishedScheduleResult,
@@ -57,8 +61,12 @@ function slotGenerationWindow(
 export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
   public constructor(private readonly db: Firestore) {}
 
-  public async readPublished(): Promise<PublishedScheduleSnapshot> {
-    const snapshot = await this.scheduleRef().get();
+  public async readPublished(
+    within?: Transaction
+  ): Promise<PublishedScheduleSnapshot> {
+    const snapshot = await (within === undefined
+      ? this.scheduleRef().get()
+      : within.get(this.scheduleRef()));
     if (!snapshot.exists) return UNPUBLISHED_SCHEDULE;
     return parsePublishedScheduleSnapshot(snapshot.data());
   }
@@ -80,14 +88,17 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
   }
 
   public async publish(
-    request: SchedulePublicationRequest
+    request: SchedulePublicationRequest,
+    within?: Transaction
   ): Promise<PublishedScheduleResult> {
     const idempotencyRef = this.db
       .collection(COLLECTIONS.idempotencyKeys)
       .doc(request.idempotency.recordId);
     const scheduleRef = this.scheduleRef();
 
-    return this.db.runTransaction(async (transaction) => {
+    const work = async (
+      transaction: Transaction
+    ): Promise<PublishedScheduleResult> => {
       const idempotencyDocument = await transaction.get(idempotencyRef);
       if (idempotencyDocument.exists) {
         return this.replayOf(idempotencyDocument, request);
@@ -141,7 +152,8 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
           request,
           {
             publishedVersion: current.publishedVersion,
-            publishedAt: current.publishedAt
+            publishedAt: current.publishedAt,
+            publishedHasClosures: (current.schedule?.closures?.length ?? 0) > 0
           },
           existingSlots,
           appointments
@@ -175,7 +187,8 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         slotCount: plan.slots.length,
         replayed: false
       };
-    });
+    };
+    return within === undefined ? this.db.runTransaction(work) : work(within);
   }
 
   private scheduleRef() {

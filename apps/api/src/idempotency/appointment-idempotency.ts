@@ -61,12 +61,17 @@ export function transitionAppointmentIdempotency(input: {
   readonly appointmentId: string;
   readonly transition: AppointmentTransition;
   readonly nhiCardMissing?: true;
+  readonly changeRequestedBy?: string;
 }): IdempotencyContext {
   const scope = `appointment:${input.appointmentId}:transition`;
   return contextFor(input.key, input.actorId, scope, [
     input.appointmentId,
     input.transition,
-    ...(input.nhiCardMissing === true ? ['nhi_card_missing'] : [])
+    ...(input.nhiCardMissing === true ? ['nhi_card_missing'] : []),
+    // Labelled; absent keeps every earlier hash, so recorded replays still match.
+    ...(input.changeRequestedBy === undefined
+      ? []
+      : [`requested_by:${input.changeRequestedBy}`])
   ]);
 }
 
@@ -92,11 +97,16 @@ export function rescheduleAppointmentIdempotency(input: {
   readonly actorId: string;
   readonly appointmentId: string;
   readonly targetSlotId: string;
+  readonly changeRequestedBy?: string;
 }): IdempotencyContext {
   const scope = `appointment:${input.appointmentId}:reschedule`;
   return contextFor(input.key, input.actorId, scope, [
     input.appointmentId,
-    input.targetSlotId
+    input.targetSlotId,
+    // Labelled; absent keeps every earlier hash, so recorded replays still match.
+    ...(input.changeRequestedBy === undefined
+      ? []
+      : [`requested_by:${input.changeRequestedBy}`])
   ]);
 }
 
@@ -192,5 +202,44 @@ export function updateConsultantIdempotency(input: {
     input.consultantId,
     input.displayName ?? '',
     input.active === undefined ? '' : String(input.active)
+  ]);
+}
+
+export function recordContactOutcomeIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly targetKind: string;
+  readonly targetId: string;
+  readonly expectedRevision: number;
+  /** The follow-up round the caller saw; '' is unambiguously "not sent". */
+  readonly openedAt?: string | undefined;
+  readonly outcome: string;
+  readonly nextCallOn?: string;
+}): IdempotencyContext {
+  return contextFor(input.key, input.actorId, 'contact:outcome', [
+    input.targetKind,
+    input.targetId,
+    String(input.expectedRevision),
+    input.openedAt ?? '',
+    input.outcome,
+    input.nextCallOn ?? ''
+  ]);
+}
+
+export function assignContactOwnerIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly targetKind: string;
+  readonly targetId: string;
+  readonly expectedRevision: number;
+  readonly openedAt?: string | undefined;
+  readonly consultantId: string | null;
+}): IdempotencyContext {
+  return contextFor(input.key, input.actorId, 'contact:owner', [
+    input.targetKind,
+    input.targetId,
+    String(input.expectedRevision),
+    input.openedAt ?? '',
+    input.consultantId ?? ''
   ]);
 }

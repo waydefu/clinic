@@ -374,9 +374,10 @@ describe('unrouted AppointmentController RBAC harness', () => {
 
     const last = await harness.inject({
       method: 'GET',
-      url: '/v1/bookings',
+      url: '/v1/bookings?month=2027-03',
       headers: actorHeaders('manager')
     });
+    expect(listPage.mock.calls[1]?.[2]).toEqual({ month: '2027-03' });
     expect(last.statusCode).toBe(200);
     expect(last.headers['x-next-cursor']).toBeUndefined();
     expect(last.json()).toEqual({ appointments: [] });

@@ -63,6 +63,39 @@ const codeOf = (run: () => unknown): string => {
   return 'NO_ERROR';
 };
 
+describe('planBooking horizon by role', () => {
+  // requestedAt is 2029-12-15 in Taipei: last bookable day 2030-03-15.
+  const slotAt = (date: string): SlotSnapshot => ({
+    id: `slot_${date.replaceAll('-', '')}_1200`,
+    kind: 'initial',
+    startsAt: `${date}T04:00:00.000Z`
+  });
+  const bookAs = (actorRole: string | undefined, date: string) =>
+    planBooking(
+      {
+        ...request,
+        slotId: slotAt(date).id,
+        audit: { ...request.audit, actorRole: actorRole as string }
+      },
+      slotAt(date),
+      undefined
+    );
+
+  it('keeps a customer to the last bookable day', () => {
+    for (const role of ['patient', 'consultant', 'unknown_role', undefined]) {
+      expect(() => bookAs(role, '2030-03-15')).not.toThrow();
+      expect(codeOf(() => bookAs(role, '2030-03-16'))).toBe('SLOT_UNAVAILABLE');
+    }
+  });
+
+  it('lets front desk, manager and system admin book any distance ahead', () => {
+    for (const role of ['front_desk', 'manager', 'system_admin']) {
+      expect(() => bookAs(role, '2030-03-16')).not.toThrow();
+      expect(() => bookAs(role, '2031-06-10')).not.toThrow();
+    }
+  });
+});
+
 describe('planBooking', () => {
   it('records every selected item beside the primary one, and nothing when single', () => {
     const multi = planBooking(
@@ -237,7 +270,7 @@ describe('planBooking', () => {
     );
   });
 
-  it('rejects a slot beyond the one-month Taipei booking horizon', () => {
+  it('rejects a slot beyond the three-month Taipei booking horizon', () => {
     expect(
       codeOf(() =>
         planBooking(

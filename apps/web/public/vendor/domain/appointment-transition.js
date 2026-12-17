@@ -1,10 +1,11 @@
 import { assertReschedulable, assertTransitionAllowed, assertWithinSelfCancelWindow, assertWithinSelfRescheduleWindow, OPEN_STATUSES } from './appointment-rules.js';
 import { assertVisitTransitionTimely } from './appointment-visit-timing.js';
 import { planAuditEvent } from './audit.js';
-import { assertSlotNotInPast, assertSlotWithinBookingHorizon } from './booking-horizon.js';
-import { assertSlotMeetsLeadFor } from './booking-lead.js';
+import { assertSlotNotInPast } from './booking-horizon.js';
+import { assertSlotMeetsLeadFor, assertSlotWithinHorizonFor } from './booking-lead.js';
 import { patientBookingGuardHolds } from './booking-transaction.js';
 import { calendarEventIdForAppointment } from './calendar-event-id.js';
+import { changeRequestedByOf } from './contact-list.js';
 import { DomainError } from './errors.js';
 import { outboxJobId } from './outbox.js';
 import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
@@ -182,6 +183,14 @@ export function planTransition(request, appointment, patientBookingGuard) {
             request.expectedPatientId !== undefined
             ? { patientCancelledAt: request.requestedAt }
             : {}),
+        ...(request.transition === 'cancel'
+            ? {
+                changeRequestedBy: changeRequestedByOf({
+                    verifiedPatient: request.expectedPatientId !== undefined,
+                    declared: request.changeRequestedBy
+                })
+            }
+            : {}),
         ...(releasesSlot ? { releaseSlotId: appointment.slotId } : {}),
         patientBookingGuard: request.transition === 'request_cancellation' ||
             request.transition === 'arrive'
@@ -268,7 +277,7 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
     assertReschedulable(appointment.status, appointment.slotId, targetSlot, appointment.bookingKind);
     assertSlotNotInPast(targetSlot.startsAt, request.requestedAt);
     assertSlotMeetsLeadFor(targetSlot.startsAt, request.requestedAt, request.audit.actorRole);
-    assertSlotWithinBookingHorizon(targetSlot.startsAt, request.requestedAt);
+    assertSlotWithinHorizonFor(targetSlot.startsAt, request.requestedAt, request.audit.actorRole);
     assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
     const auditEvent = planAuditEvent({
         eventId: `audit_${appointment.id}_rescheduled_${request.idempotency.recordId}`,
@@ -293,6 +302,13 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
         startsAt: targetSlot.startsAt,
         nextStatus: 'confirmed',
         updatedAt: request.requestedAt,
+        ...(request.expectedPatientId === undefined
+            ? {}
+            : { patientRescheduledAt: request.requestedAt }),
+        changeRequestedBy: changeRequestedByOf({
+            verifiedPatient: request.expectedPatientId !== undefined,
+            declared: request.changeRequestedBy
+        }),
         patientBookingGuard: {
             action: 'retain',
             guard: normalizedGuard(patientBookingGuard, request.requestedAt)

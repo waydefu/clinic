@@ -8,13 +8,13 @@ import {
   assertScheduleVersionMatches,
   assertSlotOnPublishedSchedule,
   followUpGridTimes,
-  planSchedulePublication,
   planSlots,
   scheduleImpact,
   SLOT_MINUTE_MARKS,
   TAIPEI_TIME_ZONE,
   type Schedule
 } from './schedule.js';
+import { planSchedulePublication } from './schedule-publication.js';
 
 const NOW = '2026-07-24T09:00:00.000Z';
 
@@ -390,7 +390,7 @@ describe('scheduleImpact and assertScheduleVersionMatches', () => {
             startsAt: '1999-01-01T01:00:00.000Z'
           }
         ],
-        slots,
+        schedule,
         '1998-12-31T16:00:00.000Z'
       ).map((item) => item.id)
     ).toEqual(['b', 'd']);
@@ -421,8 +421,77 @@ describe('scheduleImpact and assertScheduleVersionMatches', () => {
       { ...base, id: 'missing-date' }
     ];
     expect(
-      scheduleImpact(appointments, [], now).map((item) => item.id)
+      scheduleImpact(
+        appointments,
+        { ...schedule, weeklyAvailability: [] },
+        now
+      ).map((item) => item.id)
     ).toEqual(['today-arrived', 'tomorrow-confirmed', 'missing-date']);
+  });
+
+  it('checks a far-future appointment against the grid of its own day', () => {
+    // 2030-06-05 is a Wednesday: open 12:00-20:30, 13:00 blocked for initial.
+    const now = '2030-01-01T04:00:00.000Z';
+    const far = {
+      id: 'far',
+      slotId: 'slot_20300605_1200',
+      status: 'confirmed',
+      startsAt: '2030-06-05T04:00:00.000Z'
+    };
+    const closedWednesday = {
+      ...schedule,
+      weeklyAvailability: schedule.weeklyAvailability.filter(
+        (day) => day.weekday !== 3
+      )
+    };
+    expect(scheduleImpact([far], schedule, now)).toEqual([]);
+    expect(scheduleImpact([far], closedWednesday, now)).toEqual([far]);
+    // Without startsAt the day comes from the slot id; an unreadable id is impacted.
+    const { startsAt: _omitted, ...bare } = far;
+    expect(scheduleImpact([bare], schedule, now)).toEqual([]);
+    expect(scheduleImpact([bare], closedWednesday, now)).toEqual([bare]);
+    expect(
+      scheduleImpact([{ ...bare, slotId: 'slot_20300230_1200' }], schedule, now)
+    ).toHaveLength(1);
+    // A blocked time on that day is gone from the grid.
+    expect(
+      scheduleImpact([{ ...far, slotId: 'slot_20300605_1300' }], schedule, now)
+    ).toHaveLength(1);
+  });
+
+  it('refuses to publish over a booking months ahead whose weekday closes', () => {
+    const base = {
+      id: 'far',
+      slotId: 'slot_20300605_1200',
+      status: 'confirmed',
+      startsAt: '2030-06-05T04:00:00.000Z'
+    };
+    const now = '2030-01-01T04:00:00.000Z';
+    const publishWith = (draft: Schedule) =>
+      planSchedulePublication(
+        {
+          draft,
+          expectedVersion: 1,
+          slotGeneration: generation,
+          audit,
+          requestedAt: now,
+          idempotency
+        },
+        { publishedVersion: 1, publishedAt: null },
+        [],
+        [base]
+      );
+    expect(() => publishWith(schedule)).not.toThrow();
+    expect(
+      codeOf(() =>
+        publishWith({
+          ...schedule,
+          weeklyAvailability: schedule.weeklyAvailability.filter(
+            (day) => day.weekday !== 3
+          )
+        })
+      )
+    ).toBe('SCHEDULE_ORPHANS_APPOINTMENTS');
   });
 
   it('accepts a matching version and rejects a stale one', () => {
@@ -480,5 +549,142 @@ describe('assertSlotOnPublishedSchedule', () => {
         })
       )
     ).toBe('SLOT_UNAVAILABLE');
+  });
+});
+
+// SCHEDULE-CLOSURE-2026-12-17
+describe('schedule closures', () => {
+  const plain: Schedule = {
+    timeZone: TAIPEI_TIME_ZONE,
+    weeklyAvailability: [
+      {
+        weekday: 3,
+        intervals: [{ startLocalTime: '12:00', endLocalTime: '20:30' }]
+      }
+    ],
+    dateExceptions: []
+  };
+  const closure = (
+    startLocalTime: string,
+    endLocalTime: string,
+    date = '2030-01-02'
+  ) => ({ date, startLocalTime, endLocalTime, reason: 'meeting' as const });
+  const withClosures = (
+    ...closures: ReturnType<typeof closure>[]
+  ): Schedule => ({ ...plain, closures });
+  const day = { startDate: '2030-01-02', dayCount: 1 };
+  const clocks = (target: Schedule, kind: 'initial' | 'follow_up') =>
+    planSlots(target, [], day)
+      .filter((slot) => slot.kind === kind)
+      .map(localClock);
+
+  it('drops every slot that overlaps the closure, for both grids', () => {
+    const target = withClosures(closure('14:00', '15:00'));
+    const initial = clocks(target, 'initial');
+    const followUp = clocks(target, 'follow_up');
+    expect(initial).not.toContain('14:00');
+    expect(initial).not.toContain('14:30');
+    expect(initial).toEqual(expect.arrayContaining(['13:30', '15:00']));
+    for (const time of ['13:45', '14:15', '14:45'])
+      expect(followUp).not.toContain(time);
+    expect(followUp).toEqual(expect.arrayContaining(['13:15', '15:15']));
+    expect(followUpGridTimes(target, '2030-01-02')).toEqual(followUp);
+  });
+
+  it('only affects its own date and restores when removed', () => {
+    expect(
+      clocks(withClosures(closure('14:00', '15:00', '2030-01-09')), 'initial')
+    ).toEqual(clocks(plain, 'initial'));
+    expect(clocks({ ...plain, closures: [] }, 'initial')).toEqual(
+      clocks(plain, 'initial')
+    );
+  });
+
+  it('takes the union of several and overlapping closures', () => {
+    const target = withClosures(
+      closure('13:00', '14:00'),
+      closure('13:30', '14:30'),
+      closure('18:00', '18:30')
+    );
+    const initial = clocks(target, 'initial');
+    for (const time of ['13:00', '13:30', '14:00', '18:00'])
+      expect(initial).not.toContain(time);
+    expect(initial).toContain('14:30');
+    expect(() => assertScheduleValid(target)).not.toThrow();
+  });
+
+  it('keeps assertSlotOnPublishedSchedule in step with the grid', () => {
+    const target = withClosures(closure('14:00', '15:00'));
+    const open = planSlots(plain, [], day).find(
+      (slot) => localClock(slot) === '14:00' && slot.kind === 'initial'
+    )!;
+    expect(() => assertSlotOnPublishedSchedule(plain, open)).not.toThrow();
+    expect(codeOf(() => assertSlotOnPublishedSchedule(target, open))).toBe(
+      'SLOT_UNAVAILABLE'
+    );
+  });
+
+  it('rejects a bad date, an empty span and an unknown reason', () => {
+    for (const bad of [
+      closure('14:00', '15:00', '2026-02-30'),
+      closure('15:00', '15:00'),
+      closure('16:00', '15:00'),
+      { ...closure('14:00', '15:00'), reason: 'party' as 'meeting' }
+    ])
+      expect(codeOf(() => assertScheduleValid(withClosures(bad)))).toBe(
+        'INVALID_VALUE'
+      );
+  });
+
+  describe('publication', () => {
+    const publish = (
+      draft: Schedule,
+      appointments: { id: string; slotId: string; status: string }[] = [],
+      publishedHasClosures?: boolean
+    ) =>
+      planSchedulePublication(
+        {
+          draft,
+          expectedVersion: 1,
+          slotGeneration: generation,
+          audit,
+          requestedAt: NOW,
+          idempotency
+        },
+        {
+          publishedVersion: 1,
+          publishedAt: '2026-07-21T00:00:00.000Z',
+          ...(publishedHasClosures === undefined
+            ? {}
+            : { publishedHasClosures })
+        },
+        [],
+        appointments
+      );
+
+    it('refuses to orphan an open appointment inside a closure', () => {
+      const open = [
+        {
+          id: 'appointment_001',
+          slotId: 'slot_20300102_1400',
+          status: 'confirmed'
+        }
+      ];
+      expect(
+        codeOf(() => publish(withClosures(closure('14:00', '15:00')), open))
+      ).toBe('SCHEDULE_ORPHANS_APPOINTMENTS');
+      expect(() =>
+        publish(withClosures(closure('16:00', '17:00')), open)
+      ).not.toThrow();
+    });
+
+    it('refuses a draft that dropped closures the published schedule has', () => {
+      expect(codeOf(() => publish(plain, [], true))).toBe(
+        'SCHEDULE_VERSION_CONFLICT'
+      );
+      expect(() => publish({ ...plain, closures: [] }, [], true)).not.toThrow();
+      expect(() => publish(plain, [], false)).not.toThrow();
+      expect(() => publish(plain)).not.toThrow();
+    });
   });
 });

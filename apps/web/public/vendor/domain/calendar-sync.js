@@ -1,4 +1,4 @@
-import { SLOT_DURATION_MINUTES, SLOT_MINUTE_MARKS, TAIPEI_TIME_ZONE, isValidLocalDate, planSlots } from './schedule.js';
+import { SLOT_DURATION_MINUTES, SCHEDULE_CLOSURE_REASON_BY_LABEL, SLOT_MINUTE_MARKS, TAIPEI_TIME_ZONE, isValidLocalDate, planSlots } from './schedule.js';
 import { isUtcIsoTimestamp } from './timestamp.js';
 export const CALENDAR_ENTRY_SEPARATOR = '｜';
 export const CALENDAR_BOOKING_KIND_BY_LABEL = Object.freeze({
@@ -9,12 +9,7 @@ export const CALENDAR_SERVICE_BY_LABEL = Object.freeze({
     止鼾: 'service_snoring',
     醫美: 'service_aesthetic'
 });
-export const CALENDAR_BUSY_REASON_BY_LABEL = Object.freeze({
-    會議: 'meeting',
-    休假: 'leave',
-    教育訓練: 'training',
-    其他: 'other'
-});
+export const CALENDAR_BUSY_REASON_BY_LABEL = SCHEDULE_CLOSURE_REASON_BY_LABEL;
 /**
  * Extract the closed phone + month-day identity shape from a manually typed
  * Calendar title. The result is transient input for a server-side lookup only;

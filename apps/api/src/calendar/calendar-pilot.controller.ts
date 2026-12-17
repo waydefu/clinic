@@ -5,7 +5,6 @@ import {
   Inject,
   Param,
   Post,
-  Query,
   Req,
   UseGuards
 } from '@nestjs/common';
@@ -211,11 +210,7 @@ export class CalendarPilotController {
   }
 
   @Get('availability')
-  public async availability(
-    @Query('from') _from: string | undefined,
-    @Query('to') _to: string | undefined,
-    @Req() request: CalendarPilotAuthenticatedRequest
-  ) {
+  public async availability(@Req() request: CalendarPilotAuthenticatedRequest) {
     return admitResponse(
       CalendarAvailabilityResponseSchema,
       await this.application.availability(request.calendarPilotAuthentication)

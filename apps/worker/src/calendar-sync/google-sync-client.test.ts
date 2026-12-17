@@ -481,6 +481,7 @@ describe('GoogleCalendarEventReader', () => {
       loadSyncState: () => Promise.resolve({ sourceId: 'synthetic-source' }),
       findMirror: () => Promise.resolve(undefined),
       matchesManagedProjection: () => Promise.resolve({ matches: false }),
+      loadAdoptedBusy: () => Promise.resolve(undefined),
       loadAuthoritativeAppointment: () => Promise.resolve(undefined),
       hasPendingClinicProjection: () => Promise.resolve(false),
       commitSync,

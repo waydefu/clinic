@@ -22,6 +22,7 @@ import {
   renderTagPicker,
   renderTasks,
   roleLabel,
+  sameClosure,
   summaryCounts
 } from './modules/admin-view.js';
 import { apiClient } from './modules/api-client.js';
@@ -47,7 +48,7 @@ import {
   patientCancelledAppointments
 } from './modules/case-management.js';
 import { renderTagOptions } from './modules/tag-picker.js';
-import { taipeiTodayDate } from './modules/taipei-time.js';
+import { taipeiDate, taipeiTodayDate } from './modules/taipei-time.js';
 import {
   hydrateWeekView,
   currentWeekStart,
@@ -1055,6 +1056,11 @@ const pickerContext = {
   get state() {
     return state;
   },
+  set state(next) {
+    state = next;
+    renderBookingForm();
+  },
+  request: (path, options) => client.request(path, options),
   editingFollowUps,
   message,
   post,
@@ -1707,7 +1713,7 @@ function openOrdinaryBookingWorkflow(options = {}) {
   openBookingWorkflow(options);
 }
 
-function setBookingSuggestion(detail) {
+async function setBookingSuggestion(detail) {
   if (
     state?.workspace?.authenticated !== true ||
     !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
@@ -1732,6 +1738,32 @@ function setBookingSuggestion(detail) {
   elements['booking-suggestion-label'].textContent =
     `為 ${detail.patientName} 建立預約；病患資料已連結，不會建立另一份病患資料。`;
   elements['booking-suggestion'].hidden = false;
+  openBookingWorkflow();
+
+  // 事件可能在還沒讀到的月份；不先讀回來，會把空著的時段說成不可預約。
+  const month = taipeiDate(detail.startsAt).slice(0, 7);
+  if (
+    state.slotMonths?.includes(month) === false &&
+    month > state.slotMonths[0]
+  ) {
+    message(
+      `已帶入 ${detail.patientName}，正在讀取 ${Number(month.slice(5))} 月的時段…`,
+      'info',
+      'booking-form-status'
+    );
+    try {
+      const { readSlotMonth } = await import('./modules/slot-pickers.js');
+      await readSlotMonth(pickerContext, month);
+    } catch {
+      message(
+        `已帶入 ${detail.patientName}；${Number(month.slice(5))} 月的時段讀不到，請在月曆翻到那個月再試一次。`,
+        'warning',
+        'booking-form-status'
+      );
+      return renderSlotList();
+    }
+    if (bookingSuggestion?.candidateId !== detail.candidateId) return;
+  }
 
   const slot = state.slots.find(
     (item) =>
@@ -1743,7 +1775,6 @@ function setBookingSuggestion(detail) {
     elements['booking-kind'].value = slot.kind;
     elements['slot-kind-filter'].value = slot.kind;
   }
-  openBookingWorkflow();
   renderSlotList();
   renderBookingForm();
   message(
@@ -2505,6 +2536,17 @@ elements['weekly-form'].addEventListener('submit', async (event) => {
   );
 });
 
+// 休診是整天，沒有開始與結束可填。
+const scheduleFields = /** @type {Record<string, HTMLInputElement>} */ (
+  elements
+);
+const syncExceptionHours = () => {
+  scheduleFields['exception-hours'].hidden =
+    scheduleFields['exception-kind'].value !== 'extra_open';
+};
+elements['exception-kind'].addEventListener('change', syncExceptionHours);
+syncExceptionHours();
+
 elements['date-exception-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   await updateDraft(
@@ -2535,6 +2577,42 @@ elements['date-exception-form'].addEventListener('submit', async (event) => {
   );
 });
 
+elements['closure-form'].addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const entry = {
+    date: scheduleFields['closure-date'].value,
+    startLocalTime: scheduleFields['closure-start'].value,
+    endLocalTime: scheduleFields['closure-end'].value,
+    reason: scheduleFields['closure-reason'].value
+  };
+  if (entry.startLocalTime >= entry.endLocalTime)
+    return message(
+      '未加入草稿：結束時間要晚於開始時間。',
+      'error',
+      'closure-form-status'
+    );
+  await updateDraft(
+    (draft) => {
+      // 同一天同起訖的舊筆以新的取代；已過去的順手清掉，才不會撞到 366 筆上限。
+      const today = taipeiTodayDate();
+      draft.closures = [
+        ...(draft.closures ?? []).filter(
+          (item) => item.date >= today && !sameClosure(item, entry)
+        ),
+        entry
+      ].sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.startLocalTime.localeCompare(b.startLocalTime)
+      );
+    },
+    '已加入草稿，發布後才生效。',
+    'closure-form-status',
+    /** @type {SubmitEvent} */ (event).submitter,
+    '未加入草稿'
+  );
+});
+
 elements['blocked-times-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   await updateDraft(
@@ -2554,14 +2632,34 @@ elements['blocked-times-form'].addEventListener('submit', async (event) => {
 elements['draft-schedule'].addEventListener('click', async (event) => {
   const weekly = event.target.closest('[data-remove-weekly]');
   const exception = event.target.closest('[data-remove-exception]');
-  if (weekly === null && exception === null) return;
-  // 確認句寫出要刪的是哪一天（P3），不是籠統的「此設定」。
-  const removalTarget =
-    weekly === null
-      ? `${formatFullDate(`${exception.dataset.removeException}T00:00:00+08:00`)}的日期例外`
-      : `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent} 的時段`;
+  const closure = /** @type {HTMLElement | null} */ (
+    /** @type {Element} */ (event.target).closest('[data-remove-closure]')
+  );
+  if (weekly === null && exception === null && closure === null) return;
+  const closed =
+    closure === null
+      ? undefined
+      : state.scheduleDraft.closures[Number(closure.dataset.removeClosure)];
+  // 確認句寫出要刪的是哪一天（P3），不是籠統的「此設定」；日期自己一行，不會斷在詞中間。
+  const [what, when] =
+    closure !== null
+      ? [
+          '這段不開放時間',
+          `${formatFullDate(`${closed.date}T00:00:00+08:00`)} ${closed.startLocalTime}–${closed.endLocalTime}`
+        ]
+      : weekly === null
+        ? [
+            '這天的日期例外',
+            formatFullDate(
+              `${exception.dataset.removeException}T00:00:00+08:00`
+            )
+          ]
+        : [
+            '這個每週時段',
+            `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent}`
+          ];
   if (
-    !(await confirmDialog(`確定從營業時間草稿刪除${removalTarget}？`, {
+    !(await confirmDialog(`確定刪除${what}？\n${when}\n發布後才生效。`, {
       danger: true,
       confirmLabel: '刪除'
     }))
@@ -2578,14 +2676,19 @@ elements['draft-schedule'].addEventListener('click', async (event) => {
         draft.weeklyAvailability = draft.weeklyAvailability.filter(
           (item) => item.intervals.length > 0
         );
-      } else
+      } else if (closure !== null)
+        // 用內容比對：確認框開著時背景可能換了草稿，舊的索引會刪到別筆。
+        draft.closures = (draft.closures ?? []).filter(
+          (item) => !sameClosure(item, closed)
+        );
+      else
         draft.dateExceptions = draft.dateExceptions.filter(
           (item) => item.date !== exception.dataset.removeException
         );
     },
     '營業時間草稿項目已刪除。',
     'schedule-toolbar-status',
-    weekly ?? exception,
+    weekly ?? exception ?? closure,
     '未刪除'
   );
 });
@@ -2725,7 +2828,8 @@ const BOOKING_CHECKS = {
     return length > MAX_BOOKING_ITEMS && `最多勾選 ${MAX_BOOKING_ITEMS} 項。`;
   },
   'booking-slot-group': () =>
-    selectedSlotId === undefined && '請在上方「可預約時段」選一個時間。',
+    !state.slots.some(({ id }) => id === selectedSlotId) &&
+    '請在上方「可預約時段」選一個時間。',
   'booking-notice-channel': (value) => !value && '請選擇告知方式。'
 };
 const bookingIssue = (field) =>

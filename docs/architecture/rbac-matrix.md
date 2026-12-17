@@ -112,6 +112,7 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 | `manage_consultants` | ✔ | | | | |
 | `assign_consultant` | ✔ | ✔ | | | |
 | `set_patient_flag` | ✔ | | | | |
+| `manage_contacts` | ✔ | ✔ | | | |
 | `decide_follow_up` | ✔ | ✔ | △ 自己個案 | ✔ | |
 | `publish_schedule` | ✔ | | | | |
 | `read_appointment` | ✔ | ✔ | △ 自己個案 | △ 自己相關 | △ 自己 |
@@ -124,6 +125,10 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 `set_patient_flag`（`DEMO-REQUESTS-2026-12-14`）是在病人紀錄上標記或解除標記，只有管理者與
 維護者。看得到標記的是能讀診所清單的員工（含櫃檯），沒有另外的讀取權限；病人端的任何回應
 都不含標記，標記也不影響能不能預約。
+
+`manage_contacts`（`CONTACT-TASKS-2026-12-17`）管「要聯絡的客人」清單：讀清單、登記打電話的結果、轉交給別的諮詢師。
+管理者、維護者與櫃檯可以；諮詢師角色、醫師、稽核員、病患與未登入一律拒絕，拒絕發生在碰到儲存之前。
+清單只含代碼與時間，姓名電話是顯示時才從病人紀錄讀出，不存進聯絡狀態。
 
 依 WP-B5-1A（2026-09-27），日程格讀取沿用 `create_appointment` 的角色門檻，
 不另設日程讀取權限。患者可讀診所的時段可用性，但建立及讀取自身預約仍依 §4 的資源範圍限制。

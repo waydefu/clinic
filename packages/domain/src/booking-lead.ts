@@ -2,8 +2,14 @@ import {
   assertSlotMeetsEarliestLead,
   EARLIEST_BOOKING_LEAD_MS
 } from './appointment-rules.js';
-import { assertSlotNotInPast } from './booking-horizon.js';
-import { BOOKING_LEAD_EXEMPT_ROLES } from './roles.js';
+import {
+  assertSlotNotInPast,
+  assertSlotWithinBookingHorizon
+} from './booking-horizon.js';
+import {
+  BOOKING_HORIZON_EXEMPT_ROLES,
+  BOOKING_LEAD_EXEMPT_ROLES
+} from './roles.js';
 
 /**
  * The minimum lead time for the verified actor role (C-02). Any role not on the
@@ -30,4 +36,21 @@ export function assertSlotMeetsLeadFor(
   } else {
     assertSlotMeetsEarliestLead(slotStartsAt, requestedAt);
   }
+}
+
+/** Staff roles have no booking horizon; everyone else keeps three months. */
+export function isBookingHorizonExempt(actorRole?: string): boolean {
+  return (
+    actorRole !== undefined && BOOKING_HORIZON_EXEMPT_ROLES.includes(actorRole)
+  );
+}
+
+/** The horizon admission check for the verified actor role. */
+export function assertSlotWithinHorizonFor(
+  slotStartsAt: string,
+  requestedAt: string,
+  actorRole?: string
+): void {
+  if (isBookingHorizonExempt(actorRole)) return;
+  assertSlotWithinBookingHorizon(slotStartsAt, requestedAt);
 }

@@ -117,8 +117,7 @@ export async function reserveBooking(
       booking,
       scheduleDocument,
       request.slotId,
-      existingSlot,
-      request.requestedAt
+      existingSlot
     );
     const patientBookingGuard = patientGuardSnapshotOf(patientGuardDocument);
     const followUpStateData = followUpStateDocument.data() ?? {};

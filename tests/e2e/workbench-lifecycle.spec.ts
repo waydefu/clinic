@@ -701,6 +701,66 @@ test.describe('工作臺其餘資料表', () => {
     await page.getByRole('button', { name: '取消' }).click();
   });
 
+  // C8：會議那一段關掉並發布後，櫃台就約不到；刪除前的確認句寫出日期與時段。
+  test('某天某段不開放發布後，那段時間約不到', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2030-01-02T09:00:00+08:00'));
+    await login(page);
+    const slot = (clock: string) =>
+      page.locator(`#slots [data-select-slot="slot_20300104_${clock}"]`);
+    const openDay = async () => {
+      await page.goto('/staff#appointments-section');
+      await openDisclosure(page, '#booking-workflow');
+      await page.locator('#slots [data-slot-day="2030-01-04"]').click();
+    };
+    await openDay();
+    await expect(slot('1400')).toBeVisible();
+
+    await page.goto('/staff#schedule-section');
+    const rows = page.locator('#draft-schedule [data-closure-row]');
+    const add = async (date: string, start: string, end: string) => {
+      await page.locator('#closure-date').fill(date);
+      await page.locator('#closure-start').fill(start);
+      await page.locator('#closure-end').fill(end);
+      await page.locator('#closure-form button[type="submit"]').click();
+    };
+    // 昨天那筆在加入下一筆時自動清掉。
+    await add('2030-01-01', '14:00', '15:00');
+    await expect(rows).toHaveCount(1);
+    await add('2030-01-04', '14:00', '15:00');
+    await expect(page.locator('#closure-form-status')).toHaveText(
+      '已加入草稿，發布後才生效。'
+    );
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('2030-01-04');
+    // 刪除的是點到的那一筆，其他的留著。
+    await add('2030-01-04', '17:00', '17:30');
+    await expect(rows).toHaveCount(2);
+    await rows.nth(1).getByRole('button', { name: '刪除' }).click();
+    await page
+      .locator('.confirm-dialog')
+      .getByRole('button', { name: '刪除' })
+      .click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('2030-01-04 週五');
+    await expect(rows).toContainText('14:00–15:00 會議');
+    await rows.getByRole('button', { name: '刪除' }).click();
+    const message = page.locator('.confirm-dialog-message');
+    await expect(message).toContainText('2030年1月4日');
+    await expect(message).toContainText('14:00–15:00');
+    await page.getByRole('button', { name: '取消' }).click();
+
+    await page.locator('#publish-schedule').click();
+    await page.getByRole('button', { name: '發布營業時間' }).click();
+    await expect(
+      page.locator('#published-schedule [data-closure-row]')
+    ).toHaveCount(1);
+    await openDay();
+    await expect(slot('1330')).toBeVisible();
+    await expect(slot('1400')).toHaveCount(0);
+    await expect(slot('1430')).toHaveCount(0);
+    await expect(slot('1530')).toBeVisible();
+  });
+
   test('Case UI 可發現且 direct route 可達，Payroll UI 仍不可發現', async ({
     page
   }) => {
