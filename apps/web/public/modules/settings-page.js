@@ -253,7 +253,7 @@ export function renderSettingsPages(ctx) {
     'release-list-summary',
     'release-list',
     '.release-row',
-    '筆發布紀錄'
+    '筆更新紀錄'
   );
   const draft = state.scheduleDraft;
   paint(elements['schedule-weekly'], renderWeekly(draft), placeBars);
@@ -688,8 +688,8 @@ export function bindSettingsPages(ctx) {
       const permission = delegationToggle.dataset.delegationToggle;
       if (
         !(await confirmDialog(
-          '確定變更這項委派的開關？關閉後櫃台將無法刪除預約，已設定的授權碼會保留。',
-          { confirmLabel: '變更委派' }
+          '要開放或關閉「櫃台刪除預約」嗎？關閉後櫃台不能刪除，授權碼會留著。',
+          { confirmLabel: '確定' }
         ))
       )
         return;
@@ -697,7 +697,7 @@ export function bindSettingsPages(ctx) {
         control: delegationToggle,
         pendingLabel: '更新中…',
         action: () => post(`/workspace/delegations/${permission}/toggle`),
-        onSuccess: () => message('委派設定已更新。', 'success')
+        onSuccess: () => message('已更新櫃台能不能刪除預約。', 'success')
       });
       return;
     }
@@ -845,11 +845,7 @@ export function bindSettingsPages(ctx) {
           summary: elements['release-summary'].value
         }),
       onSuccess: () =>
-        message(
-          '發布紀錄已新增；未觸發真實部署。',
-          'success',
-          'release-form-status'
-        ),
+        message('已新增更新紀錄。', 'success', 'release-form-status'),
       failureMessage: (error) => `未新增：${error.message}`
     });
   });

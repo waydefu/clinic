@@ -14,6 +14,7 @@ import { renderTagOptions } from './tag-picker.js';
 import { isUpcomingSlot } from './schedule-engine.js';
 import { taipeiDate, taipeiIso, taipeiTodayDate } from './taipei-time.js';
 import {
+  dayLabel,
   emptyState as renderEmptyState,
   escapeHtml,
   formatFullDate,
@@ -918,42 +919,54 @@ export function renderCaseAssignments(state) {
   );
   if (completed.length === 0)
     return emptyState('尚無待指派個案', '完成到診後才會出現個管指派工作。');
+  // 還沒指派的排前面：這一頁要做的就是它們。日期後面一定要有時間：線上清單不帶
+  // 姓名時，同一天的幾列只靠時間分得出是誰。
   const rows = completed
-    .map((appointment) => {
-      const assignment = state.caseAssignments.find(
+    .map((appointment) => ({
+      appointment,
+      assignment: state.caseAssignments.find(
         (item) =>
           item.appointmentId === appointment.id && item.status === 'active'
+      )
+    }))
+    .sort(
+      (a, b) =>
+        Number(a.assignment !== undefined) - Number(b.assignment !== undefined)
+    )
+    .map(({ appointment, assignment }) => {
+      // 每一列的控制項都需要自己的名稱：螢幕閱讀器可以逐一跳過表單控制項，
+      // 那時候看不到左邊的姓名，所以名稱裡帶上患者，才知道改的是誰。
+      const who = patientLabel(state, appointment.patientId);
+      const permissions = state.session?.permissions ?? [];
+      const canEdit = permissions.includes(
+        assignment === undefined
+          ? PERMISSIONS.ASSIGN_CASE
+          : PERMISSIONS.REASSIGN_CASE
       );
-      const managers = state.caseManagers
+      // data-current：還是原來那一位時不顯示按鈕（workbench.css）。選單本身不送出，
+      // 用鍵盤滑過選項才不會誤派。
+      const options = state.caseManagers
         .filter((item) => item.status === 'active')
         .map(
           (manager) =>
-            `<option value="${escapeHtml(manager.id)}" ${assignment?.managerId === manager.id ? 'selected' : ''}>${escapeHtml(manager.label)}</option>`
+            `<option value="${escapeHtml(manager.id)}"${assignment?.managerId === manager.id ? ' selected data-current' : ''}>${escapeHtml(manager.label)}</option>`
         )
         .join('');
-      // 每一列的控制項都需要自己的名稱：螢幕閱讀器可以逐一跳過表單控制項，
-      // 那時候看不到欄位表頭，所以名稱裡帶上患者，才知道改的是誰。
-      const who = patientLabel(state, appointment.patientId);
-      const formId = `case-form-${appointment.id}`;
-      const permissions = state.session?.permissions ?? [];
-      const canEdit =
-        (assignment === undefined &&
-          permissions.includes(PERMISSIONS.ASSIGN_CASE)) ||
-        (assignment !== undefined &&
-          permissions.includes(PERMISSIONS.REASSIGN_CASE));
-      const managerCell = canEdit
-        ? `<div data-client-form class="case-form" id="${escapeHtml(formId)}" data-case-form="${escapeHtml(appointment.id)}"><select name="managerId" aria-label="${escapeHtml(`${who} 的個管師`)}">${managers}</select></div>`
-        : `<strong>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '尚未指派')}</strong>`;
-      const actionCell = canEdit
-        ? `<button class="button button-primary" type="submit" form="${escapeHtml(formId)}">${assignment ? '改派個管師' : '指派個管師'}</button>`
-        : '<span class="field-hint">改派限主管</span>';
-      return `<tr role="row" class="case-row" data-case-row="${escapeHtml(appointment.id)}"><td role="cell" data-label="狀態"><span class="status-chip ${assignment ? 'is-available' : 'is-reserved'}">${assignment ? '已指派' : '待指派'}</span></td><td role="cell" data-label="患者"><strong>${escapeHtml(who)}</strong><span class="code detail-line">${escapeHtml([`${formatFullDate(appointment.startsAt)} ${formatTime(appointment.startsAt)}`, BOOKING_KIND_LABELS[appointment.bookingKind], appointment.itemLabel].filter(Boolean).join(' · '))}</span></td><td role="cell" data-label="個管師">${managerCell}</td><td role="cell" data-label="操作">${actionCell}</td></tr>`;
+      const verb = assignment ? '改派' : '指派';
+      const manager = canEdit
+        ? `<div data-client-form class="case-form" data-case-form="${escapeHtml(appointment.id)}"><select name="managerId" required aria-label="${escapeHtml(`${who} 的個管師`)}">${assignment ? '' : '<option value="" selected data-current>未指派</option>'}${options}</select><button class="button button-primary" type="submit" aria-label="${escapeHtml(`${verb}${who} 的個管師`)}">${verb}</button></div>`
+        : `<span>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '未指派')}</span>`;
+      return `<li class="case-row" data-case-row="${escapeHtml(appointment.id)}"><span class="case-who"><strong>${escapeHtml(who)}</strong><span>${[
+        `${dayLabel(appointment.startsAt)}${formatTime(appointment.startsAt)}`,
+        BOOKING_KIND_LABELS[appointment.bookingKind],
+        appointment.itemLabel
+      ]
+        .filter(Boolean)
+        .map((part) => keep(escapeHtml(part)))
+        .join(' ')}</span></span>${manager}</li>`;
     })
     .join('');
-  const columns = ['狀態', '患者', '個管師', '操作']
-    .map((label) => `<th scope="col" role="columnheader">${label}</th>`)
-    .join('');
-  return `<table class="data-table case-table" role="table"><caption>完成到診的患者與個管師指派狀態；首次指派可由櫃台處理，改派限主管</caption><thead role="rowgroup"><tr role="row">${columns}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
+  return `<ul class="case-list">${rows}</ul>`;
 }
 
 // 月度統計本來就是數字表：同一欄的數字要能上下比對（誰帶的患者多、哪一期

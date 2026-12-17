@@ -33,10 +33,10 @@ export const auditLabels = {
   account_status_changed: '變更帳號狀態',
   announcement_saved: '儲存公告',
   maintenance_saved: '儲存維護設定',
-  release_recorded: '新增發布紀錄',
+  release_recorded: '新增更新紀錄',
   session_authenticated: '登入工作臺',
   session_logged_out: '登出工作臺',
-  delegation_toggled: '開關刪除委派',
+  delegation_toggled: '開關櫃台刪除預約',
   delegation_authorization_added: '新增授權碼',
   delegation_authorization_toggled: '啟用或停用授權碼',
   calendar_projection_synced: '日曆同步成功',
@@ -235,7 +235,7 @@ export function renderDelegations(workspace) {
                 );
               })
               .join('');
-      return `<div class="delegation-block">${row('', `<b>${on ? '委派已開啟' : '委派已關閉'}</b> <span class="st-mute">共 ${delegation.authorizations.length} 組授權碼</span>`, `<button class="button button-secondary" type="button" data-delegation-toggle="${escapeHtml(delegation.permission)}">${on ? '關閉委派' : '開啟委派'}</button>`)}${rows}</div>`;
+      return `<div class="delegation-block">${row('', `<b>${on ? '已開放' : '沒有開放'}</b>`, `<button class="button button-secondary" type="button" data-delegation-toggle="${escapeHtml(delegation.permission)}">${on ? '關閉' : '開放'}</button>`)}${rows}</div>`;
     })
     .join('');
 }

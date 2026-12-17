@@ -87,6 +87,21 @@
   min-width: 0;
 }
 
+/* 加一段時間：寬螢幕和開始、結束排在同一列。 */
+#weekly-form {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+#weekly-form > .st-fields {
+  flex: 1 1 28rem;
+}
+
+#weekly-form > .form-status {
+  flex-basis: 100%;
+}
+
 .st-fields > label {
   flex: 0 1 12rem;
   min-width: 0;
@@ -137,12 +152,11 @@
   align-items: center;
   background: var(--surface);
   border: 1px solid var(--field-border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-sm);
   color: var(--ink);
   cursor: pointer;
   display: inline-flex;
   font: inherit;
-  font-weight: var(--weight-medium);
   justify-content: center;
   min-height: var(--control-height-md);
   min-width: var(--control-height-md);
@@ -162,6 +176,15 @@
   box-shadow: inset 0 0 0 1px var(--action-line-strong);
   color: var(--action-ink);
   font-weight: var(--weight-bold);
+}
+
+/* 一週七天在手機上也排成一列。 */
+.weekday-picker .st-chips {
+  gap: var(--space-3xs);
+}
+
+.weekday-picker .st-chip {
+  padding: 0;
 }
 
 /* 星期膠囊裡的核取方塊：整顆膠囊都是點擊區，鍵盤與報讀照原生。 */
@@ -189,8 +212,7 @@
 
 .weekday-picker legend {
   color: var(--ink-muted);
-  font-size: var(--text-body);
-  font-weight: var(--weight-bold);
+  font-size: var(--text-micro);
   margin-bottom: var(--space-2xs);
 }
 
@@ -404,6 +426,10 @@ html:has(#schedule-dock:not([hidden])) {
   margin-bottom: var(--space-sm);
 }
 
+.delegation-block > .st-hint {
+  margin-top: var(--space-2xs);
+}
+
 #accounts-section .consultant-roster {
   background: none;
   border: 0;
@@ -526,6 +552,12 @@ html:has(#schedule-dock:not([hidden])) {
   margin-inline-end: var(--space-sm);
 }
 
+/* 上面那一列自己有底線，這裡不再畫第二條。 */
+#audit-section .st-fold {
+  border-top: 0;
+  margin-top: var(--space-md);
+}
+
 #audit-section .st-fold .st-bar {
   align-items: center;
   display: flex;
@@ -567,6 +599,14 @@ html:has(#schedule-dock:not([hidden])) {
   background: none;
   border: 0;
   padding: 0;
+}
+
+.st-biz .filter-bar label:not(:has(> input[type='checkbox'])) {
+  flex: 0 1 15rem;
+}
+
+.st-biz .event-panel > .section-description {
+  margin-bottom: var(--space-md);
 }
 
 .st-biz .list-section-heading {
@@ -699,6 +739,10 @@ html:has(#schedule-dock:not([hidden])) {
 
 #release-form .st-fields {
   align-items: flex-start;
+}
+
+#release-form .button {
+  align-self: flex-end;
 }
 
 /* 驗收等清單：標題與內容貼在一起，一列不要過高。 */

@@ -13,6 +13,22 @@ export function formatFullDate(value) {
     timeZone: TIME_ZONE
   }).format(new Date(value));
 }
+const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: TIME_ZONE,
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short'
+});
+/** 「12月17日（四）」。 */
+export function dayLabel(value) {
+  const parts = Object.fromEntries(
+    DAY_FORMAT.formatToParts(new Date(value)).map((part) => [
+      part.type,
+      part.value
+    ])
+  );
+  return `${parts.month.replace('月', '')}月${parts.day.replace('日', '')}日（${parts.weekday.replace('週', '')}）`;
+}
 export function formatTime(value) {
   return new Intl.DateTimeFormat('zh-TW', {
     hour: '2-digit',

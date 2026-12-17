@@ -15,8 +15,8 @@ const COMPLETENESS_LABELS = Object.freeze({
   unknown: '未知'
 });
 const USAGE_LABELS = Object.freeze({
-  used: '本月有使用',
-  unused: '本月未使用',
+  used: '這個月有使用',
+  unused: '這個月沒有使用',
   insufficient_evidence: '資料不足，需人工確認'
 });
 const EXPORT_STATUS_LABELS = Object.freeze({
@@ -404,8 +404,8 @@ function monthStatus(data) {
   const box = element('div', 'st-month');
   const figures = element('div', 'st-figures');
   for (const [value, caption] of [
-    [data.bookingCreatedCount, '預約建立數'],
-    [data.uniqueStaffUsers, '員工人數']
+    [data.bookingCreatedCount, '筆新建的預約'],
+    [data.uniqueStaffUsers, '個員工帳號']
   ]) {
     const item = element('div');
     item.append(
@@ -419,12 +419,12 @@ function monthStatus(data) {
     element(
       'p',
       '',
-      `${data.month}，${USAGE_LABELS[data.usageClassification] ?? '需人工確認'}。資料${COMPLETENESS_LABELS[data.completeness] ?? '未知'}。`
+      `${String(data.month).replace('-', ' 年 ')} 月，${USAGE_LABELS[data.usageClassification] ?? '需人工確認'}。資料${COMPLETENESS_LABELS[data.completeness] ?? '未知'}。`
     ),
     element(
       'p',
       'st-mute',
-      `${data.scope === 'internal_synthetic' ? '合成內部測試' : '正式範圍'}，資料鎖定時間：${dateLabel(data.lockedAt)}`
+      `${data.scope === 'internal_synthetic' ? '測試資料' : '正式資料'}，${dateLabel(data.lockedAt)} 定案`
     )
   );
   return box;
@@ -684,7 +684,7 @@ export function initializeBusinessView({
     value: taipeiTodayDate().slice(0, 7)
   });
   const monthSubmit = button('查看月報', 'button button-primary', 'submit');
-  monthForm.append(makeField('報表月份', monthInput), monthSubmit);
+  monthForm.append(makeField('月份', monthInput), monthSubmit);
   const monthOutput = element('div', 'st-month', '選擇月份以查看月用量。');
   monthPanel.append(monthForm, monthOutput);
 
