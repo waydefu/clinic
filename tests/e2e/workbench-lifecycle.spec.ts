@@ -716,16 +716,34 @@ test.describe('工作臺其餘資料表', () => {
     await expect(slot('1400')).toBeVisible();
 
     await page.goto('/staff#schedule-section');
-    await page.locator('#closure-date').fill('2030-01-04');
-    await page.locator('#closure-form button[type="submit"]').click();
+    const rows = page.locator('#draft-schedule [data-closure-row]');
+    const add = async (date: string, start: string, end: string) => {
+      await page.locator('#closure-date').fill(date);
+      await page.locator('#closure-start').fill(start);
+      await page.locator('#closure-end').fill(end);
+      await page.locator('#closure-form button[type="submit"]').click();
+    };
+    // 昨天那筆在加入下一筆時自動清掉。
+    await add('2030-01-01', '14:00', '15:00');
+    await expect(rows).toHaveCount(1);
+    await add('2030-01-04', '14:00', '15:00');
     await expect(page.locator('#closure-form-status')).toHaveText(
       '已加入草稿，發布後才生效。'
     );
-    const row = page.locator('#draft-schedule [data-closure-row]');
-    await expect(row).toHaveCount(1);
-    await expect(row).toContainText('2030-01-04 週五');
-    await expect(row).toContainText('14:00–15:00 會議');
-    await row.getByRole('button', { name: '刪除' }).click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('2030-01-04');
+    // 刪除的是點到的那一筆，其他的留著。
+    await add('2030-01-04', '17:00', '17:30');
+    await expect(rows).toHaveCount(2);
+    await rows.nth(1).getByRole('button', { name: '刪除' }).click();
+    await page
+      .locator('.confirm-dialog')
+      .getByRole('button', { name: '刪除' })
+      .click();
+    await expect(rows).toHaveCount(1);
+    await expect(rows).toContainText('2030-01-04 週五');
+    await expect(rows).toContainText('14:00–15:00 會議');
+    await rows.getByRole('button', { name: '刪除' }).click();
     const message = page.locator('.confirm-dialog-message');
     await expect(message).toContainText('2030年1月4日');
     await expect(message).toContainText('14:00–15:00');
