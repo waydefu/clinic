@@ -1,5 +1,6 @@
 import { z } from 'zod';
 
+import { CalendarBusyReasonSchema } from './calendar-sync.js';
 import {
   IdempotencyKeySchema,
   LocalDateSchema,
@@ -75,7 +76,21 @@ export const DateExceptionSchema = z
     }
   );
 
+/** SCHEDULE-CLOSURE-2026-12-17: one date, one span, a closed reason code. */
+export const ScheduleClosureSchema = z
+  .object({
+    date: LocalDateSchema,
+    startLocalTime: LocalTimeSchema,
+    endLocalTime: LocalTimeSchema,
+    reason: CalendarBusyReasonSchema
+  })
+  .strict()
+  .refine((entry) => entry.startLocalTime < entry.endLocalTime, {
+    message: 'A closure must end after it starts.'
+  });
+
 export const MAX_SCHEDULE_DATE_EXCEPTIONS = 366;
+export const MAX_SCHEDULE_CLOSURES = 366;
 export const MAX_SCHEDULE_BLOCKED_TIMES = 500;
 
 /**
@@ -114,6 +129,10 @@ export const ScheduleSchema = z
           message: 'Blocked times exceed the maximum allowed count.'
         }
       )
+      .optional(),
+    closures: z
+      .array(ScheduleClosureSchema)
+      .max(MAX_SCHEDULE_CLOSURES)
       .optional()
   })
   .strict();
@@ -167,6 +186,7 @@ export const ListSlotsResponseSchema = z
 
 export type TimeInterval = z.infer<typeof TimeIntervalSchema>;
 export type WeeklyAvailability = z.infer<typeof WeeklyAvailabilitySchema>;
+export type ScheduleClosure = z.infer<typeof ScheduleClosureSchema>;
 export type DateException = z.infer<typeof DateExceptionSchema>;
 export type Schedule = z.infer<typeof ScheduleSchema>;
 export type PublishScheduleRequest = z.infer<

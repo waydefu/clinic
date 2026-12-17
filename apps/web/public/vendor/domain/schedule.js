@@ -61,6 +61,16 @@ export function isValidLocalDate(value) {
     ];
     return (month >= 1 && month <= 12 && day >= 1 && day <= daysInMonth[month - 1]);
 }
+/**
+ * SCHEDULE-CLOSURE-2026-12-17：某天某段不開放的原因代碼。只收封閉代碼、不收
+ * 自由文字；同一組值也是日曆審核的忙碌原因（calendar-sync 引用這一份）。
+ */
+export const SCHEDULE_CLOSURE_REASON_BY_LABEL = Object.freeze({
+    會議: 'meeting',
+    休假: 'leave',
+    教育訓練: 'training',
+    其他: 'other'
+});
 /** 尚未結束、仍佔著時段的預約狀態。 */
 const OPEN_APPOINTMENT_STATUSES = [
     'confirmed',
@@ -136,6 +146,24 @@ function assertBlockedTimes(schedule) {
         }
     }
 }
+function assertClosures(schedule) {
+    const closures = schedule.closures;
+    if (closures === undefined)
+        return;
+    if (!isArrayShaped(closures)) {
+        throw new DomainError('INVALID_VALUE', 'Closures must be a list.');
+    }
+    const reasons = Object.values(SCHEDULE_CLOSURE_REASON_BY_LABEL);
+    for (const closure of closures) {
+        if (!isValidLocalDate(closure.date) ||
+            !TIME_PATTERN.test(closure.startLocalTime) ||
+            !TIME_PATTERN.test(closure.endLocalTime) ||
+            closure.startLocalTime >= closure.endLocalTime ||
+            !reasons.includes(closure.reason)) {
+            throw new DomainError('INVALID_VALUE', 'A closure needs a real date, a start before its end and a known reason.');
+        }
+    }
+}
 export function assertScheduleValid(schedule) {
     if (schedule === undefined ||
         schedule.timeZone !== TAIPEI_TIME_ZONE ||
@@ -167,6 +195,7 @@ export function assertScheduleValid(schedule) {
             assertIntervals(entry.intervals);
     }
     assertBlockedTimes(schedule);
+    assertClosures(schedule);
 }
 function blockedSetsOf(schedule) {
     return {
@@ -190,8 +219,17 @@ function effectiveIntervals(schedule, date) {
     assertIntervals(combined);
     return [...combined].sort((left, right) => left.startLocalTime.localeCompare(right.startLocalTime));
 }
+/** 某天的關閉時段（分鐘區間）。 */
+function closedRangesOn(schedule, date) {
+    return (schedule.closures ?? [])
+        .filter((closure) => closure.date === date)
+        .map((closure) => [
+        minutesOf(closure.startLocalTime),
+        minutesOf(closure.endLocalTime)
+    ]);
+}
 /** 一段營業時間內，某個網格上所有可掛號的起始分鐘。 */
-function marksWithin(interval, kind, blocked, duration) {
+function marksWithin(interval, kind, blocked, duration, closed) {
     const from = minutesOf(interval.startLocalTime);
     const to = minutesOf(interval.endLocalTime);
     const found = [];
@@ -202,6 +240,9 @@ function marksWithin(interval, kind, blocked, duration) {
             if (start < from || start + duration > to)
                 continue;
             if (blocked.has(clockText(start)))
+                continue;
+            // SCHEDULE-CLOSURE-2026-12-17：與關閉時段有任何重疊就不開放。
+            if (closed.some(([from, until]) => start < until && start + duration > from))
                 continue;
             found.push(start);
         }
@@ -226,9 +267,10 @@ export function planSlots(schedule, existingSlots, options) {
     const slots = [];
     for (let offset = 0; offset < options.dayCount; offset += 1) {
         const date = addDays(options.startDate, offset);
+        const closed = closedRangesOn(schedule, date);
         for (const interval of effectiveIntervals(schedule, date)) {
             for (const kind of BOOKING_KINDS) {
-                for (const start of marksWithin(interval, kind, blocked[kind], duration)) {
+                for (const start of marksWithin(interval, kind, blocked[kind], duration, closed)) {
                     const id = `slot_${date.replaceAll('-', '')}_${clockText(start).replace(':', '')}`;
                     const reservationId = reservations.get(id);
                     slots.push({
@@ -271,8 +313,9 @@ export function followUpGridTimes(schedule, date) {
     assertScheduleValid(schedule);
     const blocked = blockedSetsOf(schedule).follow_up;
     const times = [];
+    const closed = closedRangesOn(schedule, date);
     for (const interval of effectiveIntervals(schedule, date)) {
-        for (const start of marksWithin(interval, 'follow_up', blocked, SLOT_DURATION_MINUTES))
+        for (const start of marksWithin(interval, 'follow_up', blocked, SLOT_DURATION_MINUTES, closed))
             times.push(clockText(start));
     }
     return times;
@@ -319,6 +362,10 @@ export function planSchedulePublication(request, current, existingSlots, appoint
     assertIdempotencyContext(request.idempotency, request.audit.actorId);
     assertScheduleValid(request.draft);
     assertScheduleVersionMatches(request.expectedVersion, current);
+    if (current.publishedHasClosures === true &&
+        request.draft.closures === undefined) {
+        throw new DomainError('SCHEDULE_VERSION_CONFLICT', 'The published schedule has closures this draft does not carry; reload before publishing.');
+    }
     const slots = planSlots(request.draft, existingSlots, request.slotGeneration);
     const orphaned = scheduleImpact(appointments, slots, request.requestedAt);
     if (orphaned.length > 0) {

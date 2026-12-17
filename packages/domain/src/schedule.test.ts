@@ -482,3 +482,140 @@ describe('assertSlotOnPublishedSchedule', () => {
     ).toBe('SLOT_UNAVAILABLE');
   });
 });
+
+// SCHEDULE-CLOSURE-2026-12-17
+describe('schedule closures', () => {
+  const plain: Schedule = {
+    timeZone: TAIPEI_TIME_ZONE,
+    weeklyAvailability: [
+      {
+        weekday: 3,
+        intervals: [{ startLocalTime: '12:00', endLocalTime: '20:30' }]
+      }
+    ],
+    dateExceptions: []
+  };
+  const closure = (
+    startLocalTime: string,
+    endLocalTime: string,
+    date = '2030-01-02'
+  ) => ({ date, startLocalTime, endLocalTime, reason: 'meeting' as const });
+  const withClosures = (
+    ...closures: ReturnType<typeof closure>[]
+  ): Schedule => ({ ...plain, closures });
+  const day = { startDate: '2030-01-02', dayCount: 1 };
+  const clocks = (target: Schedule, kind: 'initial' | 'follow_up') =>
+    planSlots(target, [], day)
+      .filter((slot) => slot.kind === kind)
+      .map(localClock);
+
+  it('drops every slot that overlaps the closure, for both grids', () => {
+    const target = withClosures(closure('14:00', '15:00'));
+    const initial = clocks(target, 'initial');
+    const followUp = clocks(target, 'follow_up');
+    expect(initial).not.toContain('14:00');
+    expect(initial).not.toContain('14:30');
+    expect(initial).toEqual(expect.arrayContaining(['13:30', '15:00']));
+    for (const time of ['13:45', '14:15', '14:45'])
+      expect(followUp).not.toContain(time);
+    expect(followUp).toEqual(expect.arrayContaining(['13:15', '15:15']));
+    expect(followUpGridTimes(target, '2030-01-02')).toEqual(followUp);
+  });
+
+  it('only affects its own date and restores when removed', () => {
+    expect(
+      clocks(withClosures(closure('14:00', '15:00', '2030-01-09')), 'initial')
+    ).toEqual(clocks(plain, 'initial'));
+    expect(clocks({ ...plain, closures: [] }, 'initial')).toEqual(
+      clocks(plain, 'initial')
+    );
+  });
+
+  it('takes the union of several and overlapping closures', () => {
+    const target = withClosures(
+      closure('13:00', '14:00'),
+      closure('13:30', '14:30'),
+      closure('18:00', '18:30')
+    );
+    const initial = clocks(target, 'initial');
+    for (const time of ['13:00', '13:30', '14:00', '18:00'])
+      expect(initial).not.toContain(time);
+    expect(initial).toContain('14:30');
+    expect(() => assertScheduleValid(target)).not.toThrow();
+  });
+
+  it('keeps assertSlotOnPublishedSchedule in step with the grid', () => {
+    const target = withClosures(closure('14:00', '15:00'));
+    const open = planSlots(plain, [], day).find(
+      (slot) => localClock(slot) === '14:00' && slot.kind === 'initial'
+    )!;
+    expect(() => assertSlotOnPublishedSchedule(plain, open)).not.toThrow();
+    expect(codeOf(() => assertSlotOnPublishedSchedule(target, open))).toBe(
+      'SLOT_UNAVAILABLE'
+    );
+  });
+
+  it('rejects a bad date, an empty span and an unknown reason', () => {
+    for (const bad of [
+      closure('14:00', '15:00', '2026-02-30'),
+      closure('15:00', '15:00'),
+      closure('16:00', '15:00'),
+      { ...closure('14:00', '15:00'), reason: 'party' as 'meeting' }
+    ])
+      expect(codeOf(() => assertScheduleValid(withClosures(bad)))).toBe(
+        'INVALID_VALUE'
+      );
+  });
+
+  describe('publication', () => {
+    const publish = (
+      draft: Schedule,
+      appointments: { id: string; slotId: string; status: string }[] = [],
+      publishedHasClosures?: boolean
+    ) =>
+      planSchedulePublication(
+        {
+          draft,
+          expectedVersion: 1,
+          slotGeneration: generation,
+          audit,
+          requestedAt: NOW,
+          idempotency
+        },
+        {
+          publishedVersion: 1,
+          publishedAt: '2026-07-21T00:00:00.000Z',
+          ...(publishedHasClosures === undefined
+            ? {}
+            : { publishedHasClosures })
+        },
+        [],
+        appointments
+      );
+
+    it('refuses to orphan an open appointment inside a closure', () => {
+      const open = [
+        {
+          id: 'appointment_001',
+          slotId: 'slot_20300102_1400',
+          status: 'confirmed'
+        }
+      ];
+      expect(
+        codeOf(() => publish(withClosures(closure('14:00', '15:00')), open))
+      ).toBe('SCHEDULE_ORPHANS_APPOINTMENTS');
+      expect(() =>
+        publish(withClosures(closure('16:00', '17:00')), open)
+      ).not.toThrow();
+    });
+
+    it('refuses a draft that dropped closures the published schedule has', () => {
+      expect(codeOf(() => publish(plain, [], true))).toBe(
+        'SCHEDULE_VERSION_CONFLICT'
+      );
+      expect(() => publish({ ...plain, closures: [] }, [], true)).not.toThrow();
+      expect(() => publish(plain, [], false)).not.toThrow();
+      expect(() => publish(plain)).not.toThrow();
+    });
+  });
+});

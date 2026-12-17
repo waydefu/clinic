@@ -4,6 +4,7 @@ import {
   GetPublishedScheduleResponseSchema,
   ListSlotsResponseSchema,
   MAX_SCHEDULE_BLOCKED_TIMES,
+  MAX_SCHEDULE_CLOSURES,
   MAX_SCHEDULE_DATE_EXCEPTIONS,
   PublishScheduleRequestSchema,
   PublishScheduleResponseSchema,
@@ -326,5 +327,34 @@ describe('published schedule query', () => {
         ]
       }).success
     ).toBe(false);
+  });
+});
+
+describe('ScheduleSchema closures', () => {
+  const closure = {
+    date: '2030-01-02',
+    startLocalTime: '14:00',
+    endLocalTime: '15:00',
+    reason: 'meeting'
+  };
+  const parse = (closures: unknown) =>
+    ScheduleSchema.safeParse({ ...schedule, closures }).success;
+
+  it('accepts a valid closure and a schedule without the field', () => {
+    expect(parse([closure])).toBe(true);
+    expect(parse([])).toBe(true);
+    expect(ScheduleSchema.safeParse(schedule).success).toBe(true);
+  });
+
+  it('rejects extra fields, a span that does not move forward and a free-text reason', () => {
+    expect(parse([{ ...closure, note: 'x' }])).toBe(false);
+    expect(parse([{ ...closure, endLocalTime: '14:00' }])).toBe(false);
+    expect(parse([{ ...closure, startLocalTime: '16:00' }])).toBe(false);
+    expect(parse([{ ...closure, reason: 'vacation' }])).toBe(false);
+  });
+
+  it('rejects more than the maximum number of closures', () => {
+    expect(parse(Array(MAX_SCHEDULE_CLOSURES).fill(closure))).toBe(true);
+    expect(parse(Array(MAX_SCHEDULE_CLOSURES + 1).fill(closure))).toBe(false);
   });
 });

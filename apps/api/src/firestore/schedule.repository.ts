@@ -141,7 +141,8 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
           request,
           {
             publishedVersion: current.publishedVersion,
-            publishedAt: current.publishedAt
+            publishedAt: current.publishedAt,
+            publishedHasClosures: (current.schedule?.closures?.length ?? 0) > 0
           },
           existingSlots,
           appointments

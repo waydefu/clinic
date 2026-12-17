@@ -1,5 +1,6 @@
 import {
   SLOT_DURATION_MINUTES,
+  SCHEDULE_CLOSURE_REASON_BY_LABEL,
   SLOT_MINUTE_MARKS,
   TAIPEI_TIME_ZONE,
   isValidLocalDate,
@@ -20,12 +21,7 @@ export const CALENDAR_SERVICE_BY_LABEL = Object.freeze({
   醫美: 'service_aesthetic'
 } as const);
 
-export const CALENDAR_BUSY_REASON_BY_LABEL = Object.freeze({
-  會議: 'meeting',
-  休假: 'leave',
-  教育訓練: 'training',
-  其他: 'other'
-} as const);
+export const CALENDAR_BUSY_REASON_BY_LABEL = SCHEDULE_CLOSURE_REASON_BY_LABEL;
 
 export type CalendarBookingKind =
   (typeof CALENDAR_BOOKING_KIND_BY_LABEL)[keyof typeof CALENDAR_BOOKING_KIND_BY_LABEL];

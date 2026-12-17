@@ -10,6 +10,7 @@ import {
   DomainError,
   internalTestSlotGeneration,
   listPublishedGrid,
+  normaliseRole,
   SLOT_DURATION_MINUTES,
   type AuditContext,
   type BookingKind,
@@ -51,12 +52,16 @@ function toDomainSchedule(schedule: ContractSchedule): DomainSchedule {
     ),
     ...(schedule.blockedTimes === undefined
       ? {}
-      : { blockedTimes: schedule.blockedTimes })
+      : { blockedTimes: schedule.blockedTimes }),
+    ...(schedule.closures === undefined ? {} : { closures: schedule.closures })
   };
 }
 
+// Staff always get `closures` (`[]` when none) so the page knows the server
+// supports it; everyone else never sees the key.
 function toContractSchedule(
-  schedule: DomainSchedule | null
+  schedule: DomainSchedule | null,
+  staff: boolean
 ): ContractSchedule | null {
   if (schedule === null) return null;
   return ScheduleSchema.parse({
@@ -78,8 +83,30 @@ function toContractSchedule(
             initial: [...(schedule.blockedTimes.initial ?? [])],
             follow_up: [...(schedule.blockedTimes.follow_up ?? [])]
           }
-        })
+        }),
+    ...(staff
+      ? {
+          closures: (schedule.closures ?? []).map((closure) => ({
+            ...closure
+          }))
+        }
+      : {})
   });
+}
+
+/**
+ * Closures and their reasons are staff-only (SCHEDULE-CLOSURE-2026-12-17).
+ * Default-deny: a known non-patient role, no verified patient, not anonymous.
+ * Both patient shapes (anonymous and return session) carry role `patient`.
+ */
+function isStaff(authentication: AuthenticationContext): boolean {
+  const role = normaliseRole(authentication.actorRole);
+  return (
+    role !== undefined &&
+    role !== 'patient' &&
+    authentication.verifiedPatientId === undefined &&
+    authentication.actorId !== 'anonymous'
+  );
 }
 
 export class ScheduleApplicationService {
@@ -125,7 +152,7 @@ export class ScheduleApplicationService {
     return {
       publishedVersion: published.publishedVersion,
       publishedAt: published.publishedAt,
-      schedule: toContractSchedule(published.schedule)
+      schedule: toContractSchedule(published.schedule, isStaff(authentication))
     };
   }
 

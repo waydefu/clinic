@@ -99,6 +99,28 @@ export interface DateException {
   readonly intervals?: readonly TimeInterval[];
 }
 
+/**
+ * SCHEDULE-CLOSURE-2026-12-17：某天某段不開放的原因代碼。只收封閉代碼、不收
+ * 自由文字；同一組值也是日曆審核的忙碌原因（calendar-sync 引用這一份）。
+ */
+export const SCHEDULE_CLOSURE_REASON_BY_LABEL = Object.freeze({
+  會議: 'meeting',
+  休假: 'leave',
+  教育訓練: 'training',
+  其他: 'other'
+} as const);
+
+export type ScheduleClosureReason =
+  (typeof SCHEDULE_CLOSURE_REASON_BY_LABEL)[keyof typeof SCHEDULE_CLOSURE_REASON_BY_LABEL];
+
+/** 某天某段不開放；與任何一格有重疊就不開放，段與段可重疊（取聯集）。 */
+export interface ScheduleClosure {
+  readonly date: string;
+  readonly startLocalTime: string;
+  readonly endLocalTime: string;
+  readonly reason: ScheduleClosureReason;
+}
+
 /** 醫師的固定行程；這些時鐘時間不開放掛號，各自屬於一個網格。 */
 export type BlockedTimes = Readonly<Record<BookingKind, readonly string[]>>;
 
@@ -107,6 +129,8 @@ export interface Schedule {
   readonly weeklyAvailability: readonly WeeklyAvailability[];
   readonly dateExceptions: readonly DateException[];
   readonly blockedTimes?: Partial<BlockedTimes>;
+  /** 缺欄位合法（舊資料）；`[]` 才是明確清空。 */
+  readonly closures?: readonly ScheduleClosure[];
 }
 
 export interface SlotGenerationOptions {
@@ -120,6 +144,11 @@ export interface SlotGenerationOptions {
 export interface SchedulePublicationState {
   readonly publishedVersion: number;
   readonly publishedAt: string | null;
+  /**
+   * 目前已發布的班表是否有非空 closures。舊網頁分頁不認得 closures、發布時會
+   * 漏掉它；有的話 draft 必須明確帶 `closures`（`[]` 才是清空）。
+   */
+  readonly publishedHasClosures?: boolean;
 }
 
 /** 排班發布只需要知道預約壓在哪一格、是否還未結束。 */
@@ -254,6 +283,31 @@ function assertBlockedTimes(schedule: Schedule): void {
   }
 }
 
+function assertClosures(schedule: Schedule): void {
+  const closures = schedule.closures;
+  if (closures === undefined) return;
+  if (!isArrayShaped(closures)) {
+    throw new DomainError('INVALID_VALUE', 'Closures must be a list.');
+  }
+  const reasons: readonly string[] = Object.values(
+    SCHEDULE_CLOSURE_REASON_BY_LABEL
+  );
+  for (const closure of closures) {
+    if (
+      !isValidLocalDate(closure.date) ||
+      !TIME_PATTERN.test(closure.startLocalTime) ||
+      !TIME_PATTERN.test(closure.endLocalTime) ||
+      closure.startLocalTime >= closure.endLocalTime ||
+      !reasons.includes(closure.reason)
+    ) {
+      throw new DomainError(
+        'INVALID_VALUE',
+        'A closure needs a real date, a start before its end and a known reason.'
+      );
+    }
+  }
+}
+
 export function assertScheduleValid(
   schedule: Schedule | undefined
 ): asserts schedule is Schedule {
@@ -299,6 +353,7 @@ export function assertScheduleValid(
   }
 
   assertBlockedTimes(schedule);
+  assertClosures(schedule);
 }
 
 function blockedSetsOf(schedule: Schedule): Record<BookingKind, Set<string>> {
@@ -332,12 +387,23 @@ function effectiveIntervals(
   );
 }
 
+/** 某天的關閉時段（分鐘區間）。 */
+function closedRangesOn(schedule: Schedule, date: string): [number, number][] {
+  return (schedule.closures ?? [])
+    .filter((closure) => closure.date === date)
+    .map((closure) => [
+      minutesOf(closure.startLocalTime),
+      minutesOf(closure.endLocalTime)
+    ]);
+}
+
 /** 一段營業時間內，某個網格上所有可掛號的起始分鐘。 */
 function marksWithin(
   interval: TimeInterval,
   kind: BookingKind,
   blocked: Set<string>,
-  duration: number
+  duration: number,
+  closed: readonly (readonly [number, number])[]
 ): number[] {
   const from = minutesOf(interval.startLocalTime);
   const to = minutesOf(interval.endLocalTime);
@@ -352,6 +418,11 @@ function marksWithin(
       // 一格必須完整落在營業時間內，末尾不能被切斷。
       if (start < from || start + duration > to) continue;
       if (blocked.has(clockText(start))) continue;
+      // SCHEDULE-CLOSURE-2026-12-17：與關閉時段有任何重疊就不開放。
+      if (
+        closed.some(([from, until]) => start < until && start + duration > from)
+      )
+        continue;
       found.push(start);
     }
   }
@@ -387,13 +458,15 @@ export function planSlots(
 
   for (let offset = 0; offset < options.dayCount; offset += 1) {
     const date = addDays(options.startDate, offset);
+    const closed = closedRangesOn(schedule, date);
     for (const interval of effectiveIntervals(schedule, date)) {
       for (const kind of BOOKING_KINDS) {
         for (const start of marksWithin(
           interval,
           kind,
           blocked[kind],
-          duration
+          duration,
+          closed
         )) {
           const id = `slot_${date.replaceAll('-', '')}_${clockText(start).replace(':', '')}`;
           const reservationId = reservations.get(id);
@@ -453,12 +526,14 @@ export function followUpGridTimes(
   assertScheduleValid(schedule);
   const blocked = blockedSetsOf(schedule).follow_up;
   const times: string[] = [];
+  const closed = closedRangesOn(schedule, date as string);
   for (const interval of effectiveIntervals(schedule, date as string)) {
     for (const start of marksWithin(
       interval,
       'follow_up',
       blocked,
-      SLOT_DURATION_MINUTES
+      SLOT_DURATION_MINUTES,
+      closed
     ))
       times.push(clockText(start));
   }
@@ -528,6 +603,15 @@ export function planSchedulePublication(
   assertScheduleValid(request.draft);
 
   assertScheduleVersionMatches(request.expectedVersion, current);
+  if (
+    current.publishedHasClosures === true &&
+    request.draft.closures === undefined
+  ) {
+    throw new DomainError(
+      'SCHEDULE_VERSION_CONFLICT',
+      'The published schedule has closures this draft does not carry; reload before publishing.'
+    );
+  }
 
   const slots = planSlots(request.draft, existingSlots, request.slotGeneration);
   const orphaned = scheduleImpact(appointments, slots, request.requestedAt);

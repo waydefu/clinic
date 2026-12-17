@@ -205,4 +205,66 @@ describe('ScheduleApplicationService', () => {
       'slot_20300102_1200'
     );
   });
+
+  // SCHEDULE-CLOSURE-2026-12-17
+  describe('closures visibility', () => {
+    const CLOSURE = {
+      date: '2030-01-02',
+      startLocalTime: '14:00',
+      endLocalTime: '15:00',
+      reason: 'meeting' as const
+    };
+    const withClosures = {
+      publishedVersion: 1,
+      publishedAt: '2029-12-15T09:00:00.000Z',
+      schedule: { ...SCHEDULE, closures: [CLOSURE] }
+    };
+    const guests: AuthenticationContext[] = [
+      { actorId: 'anonymous', actorRole: 'patient' },
+      {
+        actorId: 'patient_001',
+        actorRole: 'patient',
+        verifiedPatientId: 'patient_001'
+      }
+    ];
+
+    it('gives staff the closures and the reason', async () => {
+      const { service } = createBoundary(withClosures);
+      const response = await service.read(AUTH);
+      expect(response.schedule?.closures).toEqual([CLOSURE]);
+    });
+
+    it('gives staff [] when there are none, and an unpublished schedule stays null', async () => {
+      const { service } = createBoundary({
+        ...withClosures,
+        schedule: SCHEDULE
+      });
+      expect((await service.read(AUTH)).schedule?.closures).toEqual([]);
+      expect((await createBoundary().service.read(AUTH)).schedule).toBeNull();
+    });
+
+    it.each(guests)('never shows closures to $actorId', async (guest) => {
+      const { service } = createBoundary(withClosures);
+      const response = await service.read(guest);
+      expect(response.schedule).not.toHaveProperty('closures');
+      expect(JSON.stringify(response)).not.toContain('meeting');
+    });
+
+    it('does not treat an unknown role as staff', async () => {
+      const { service } = createBoundary(withClosures);
+      const response = await service.read({ ...AUTH, actorRole: 'mystery' });
+      expect(response.schedule).not.toHaveProperty('closures');
+    });
+
+    it('carries closures through publish unchanged, and leaves a missing field missing', async () => {
+      const { service, publish } = createBoundary();
+      await service.publish(
+        { ...COMMAND, schedule: { ...SCHEDULE, closures: [CLOSURE] } },
+        AUTH
+      );
+      expect(publish.mock.calls[0]?.[0].draft.closures).toEqual([CLOSURE]);
+      await service.publish(COMMAND, AUTH);
+      expect(publish.mock.calls[1]?.[0].draft).not.toHaveProperty('closures');
+    });
+  });
 });
