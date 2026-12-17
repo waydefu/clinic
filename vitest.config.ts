@@ -4,6 +4,12 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: {
     alias: {
+      '@beauessence/domain/calendar-takeover.node': fileURLToPath(
+        new URL(
+          './packages/domain/src/calendar-takeover.node.ts',
+          import.meta.url
+        )
+      ),
       '@beauessence/domain/maintenance-control.node': fileURLToPath(
         new URL(
           './packages/domain/src/maintenance-control.node.ts',

@@ -7,7 +7,7 @@
 import { randomUUID } from 'node:crypto';
 
 import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { FieldValue, getFirestore } from 'firebase-admin/firestore';
 
 import { isDirectRun } from './direct-run.mjs';
 
@@ -167,7 +167,8 @@ export async function supersedeStaleCandidates({
         expectedVersion: document.data().expectedVersion + 1,
         reviewedBy: 'deployment_operator',
         reviewedAt: occurredAt,
-        supersededReason: SUPERSEDED_REASON
+        supersededReason: SUPERSEDED_REASON,
+        titlePrefill: FieldValue.delete()
       });
     transaction.create(auditRef, {
       action: AUDIT_ACTION,

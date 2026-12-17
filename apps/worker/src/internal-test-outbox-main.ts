@@ -14,7 +14,7 @@ import { createFirestoreMaintenanceControl } from '@beauessence/domain/maintenan
 
 import { InMemoryCalendar } from './calendar-port.js';
 import { FirestoreCalendarTitleSource } from './calendar-title-source.js';
-import { createCalendarPort } from './google-calendar.js';
+import { createCalendarPort, GoogleCalendarClient } from './google-calendar.js';
 import {
   assertInternalTestOutboxBootAllowed,
   createInternalTestOutboxRuntime,
@@ -160,13 +160,18 @@ export function startInternalTestOutboxWorker(
   const execution = assertInternalTestOutboxBootAllowed(env);
   if (getApps().length === 0) initializeApp();
   const db = getFirestore();
+  const calendar =
+    execution === 'cloud' ? createCalendarPort(env) : new InMemoryCalendar();
   const runtime = createInternalTestOutboxRuntime({
     db,
     maintenanceControl: createFirestoreMaintenanceControl(db),
-    calendar:
-      execution === 'cloud' ? createCalendarPort(env) : new InMemoryCalendar(),
+    calendar,
     ...(execution === 'cloud'
       ? { titleSource: new FirestoreCalendarTitleSource(db) }
+      : {}),
+    // The real client names its calendar; the in-memory one has none to take over.
+    ...(calendar instanceof GoogleCalendarClient
+      ? { takeover: { calendarId: calendar.calendarId, port: calendar } }
       : {})
   });
   createInternalTestOutboxServer(runtime, {

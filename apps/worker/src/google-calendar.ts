@@ -11,6 +11,8 @@ import {
   type CalendarPort,
   type CalendarProjectionOptions,
   type CalendarProjectionRequest,
+  DEFAULT_CLINIC_ADDRESS,
+  DEFAULT_CLINIC_NAME,
   type CalendarTakeoverPort,
   type TakeoverDeleteResult,
   type TakeoverGetResult,
@@ -526,7 +528,8 @@ export function createCloudAdcTokenProvider(
 export class GoogleCalendarClient
   implements CalendarPort, CalendarTakeoverPort
 {
-  private readonly calendarId: string;
+  /** The one calendar this client writes to; takeover calls must name it. */
+  public readonly calendarId: string;
   private readonly getAccessToken: (
     deadlineSignal?: AbortSignal
   ) => Promise<string>;
@@ -539,8 +542,8 @@ export class GoogleCalendarClient
   public constructor(config: GoogleCalendarConfig) {
     this.calendarId = config.calendarId;
     this.getAccessToken = config.getAccessToken;
-    this.clinicName = config.clinicName ?? '一森渼診所';
-    this.clinicAddress = config.clinicAddress ?? '臺北市松山區光復北路112號2樓';
+    this.clinicName = config.clinicName ?? DEFAULT_CLINIC_NAME;
+    this.clinicAddress = config.clinicAddress ?? DEFAULT_CLINIC_ADDRESS;
     this.fetchImpl = config.fetchImpl ?? fetch;
     this.requestTimeoutMs = validatedRequestTimeout(
       config.requestTimeoutMs ?? DEFAULT_GOOGLE_HTTP_TIMEOUT_MS
@@ -734,15 +737,19 @@ export class GoogleCalendarClient
     throw this.toError('delete', response.status, response.reason);
   }
 
-  // --- S3-3a takeover primitives (not wired into any production path yet) ---
+  // --- Takeover of a hand-made event (see calendar-takeover.ts) ---
 
   public async getEvent(
     calendarId: string,
-    eventId: string
+    eventId: string,
+    options: CalendarProjectionOptions = {}
   ): Promise<TakeoverGetResult> {
-    const response = await this.takeoverRequest(calendarId, eventId, {
-      method: 'GET'
-    });
+    const response = await this.takeoverRequest(
+      calendarId,
+      eventId,
+      { method: 'GET' },
+      options
+    );
     if (response.status === 404 || response.status === 410)
       return { kind: 'not_found' };
     if (response.status < 200 || response.status >= 300)
@@ -783,28 +790,38 @@ export class GoogleCalendarClient
     calendarId: string,
     eventId: string,
     body: Readonly<Record<string, unknown>>,
-    ifMatchEtag: string
+    ifMatchEtag: string,
+    options: CalendarProjectionOptions = {}
   ): Promise<TakeoverPatchResult> {
+    // Taking an event over clears its guest list. That is the only thing the
+    // body may say about guests: an empty list, never a person.
+    const { attendees, ...rest } = body;
     try {
-      assertClinicCalendarPayloadAllowlist(body);
+      if (
+        attendees !== undefined &&
+        !(Array.isArray(attendees) && attendees.length === 0)
+      )
+        throw new Error('Guests are not part of the allowlist.');
+      assertClinicCalendarPayloadAllowlist(rest);
     } catch {
       throw new CalendarError(
         'Calendar patch body is outside the event allowlist.',
         false
       );
     }
-    const response = await this.takeoverRequest(calendarId, eventId, {
-      method: 'PATCH',
-      ifMatchEtag,
-      body: JSON.stringify(body)
-    });
+    const response = await this.takeoverRequest(
+      calendarId,
+      eventId,
+      { method: 'PATCH', ifMatchEtag, body: JSON.stringify(body) },
+      options
+    );
     if (response.status === 412) return { kind: 'precondition_failed' };
     if (response.status === 404 || response.status === 410)
       return { kind: 'not_found' };
     if (response.status === 403 && !this.isRetryable403(response.reason))
       return { kind: 'forbidden' };
     if (response.status < 200 || response.status >= 300)
-      throw this.toWriteError('patch', response.status, response.reason);
+      throw this.toError('patch', response.status, response.reason);
     let etag: unknown;
     try {
       etag = (JSON.parse(response.text) as { etag?: unknown }).etag;
@@ -820,34 +837,23 @@ export class GoogleCalendarClient
   public async deleteTakenOverEvent(
     calendarId: string,
     eventId: string,
-    ifMatchEtag: string
+    ifMatchEtag: string,
+    options: CalendarProjectionOptions = {}
   ): Promise<TakeoverDeleteResult> {
-    const response = await this.takeoverRequest(calendarId, eventId, {
-      method: 'DELETE',
-      ifMatchEtag
-    });
+    const response = await this.takeoverRequest(
+      calendarId,
+      eventId,
+      { method: 'DELETE', ifMatchEtag },
+      options
+    );
     if (response.status === 412) return { kind: 'precondition_failed' };
     if (response.status === 404 || response.status === 410)
       return { kind: 'gone' };
     if (response.status === 403 && !this.isRetryable403(response.reason))
       return { kind: 'forbidden' };
     if (response.status < 200 || response.status >= 300)
-      throw this.toWriteError('delete', response.status, response.reason);
+      throw this.toError('delete', response.status, response.reason);
     return { kind: 'deleted' };
-  }
-
-  /**
-   * A conditional takeover write whose outcome is unknown (5xx) must not be
-   * retried blindly: the event may already have changed. Definite rejections
-   * (429, quota 403) stay retryable.
-   */
-  private toWriteError(
-    operation: string,
-    status: number,
-    reason?: string
-  ): CalendarError {
-    const error = this.toError(operation, status, reason);
-    return status >= 500 ? new CalendarError(error.message, false) : error;
   }
 
   private isRetryable403(reason: string | undefined): boolean {
@@ -857,7 +863,8 @@ export class GoogleCalendarClient
   private async takeoverRequest(
     calendarId: string,
     eventId: string,
-    init: { method: string; ifMatchEtag?: string; body?: string }
+    init: { method: string; ifMatchEtag?: string; body?: string },
+    options: CalendarProjectionOptions
   ): Promise<{ status: number; text: string; reason?: string }> {
     if (calendarId !== this.calendarId)
       throw new CalendarError('Calendar is not the configured one.', false);
@@ -865,7 +872,15 @@ export class GoogleCalendarClient
       throw new CalendarError('Calendar event id is missing.', false);
     if (init.ifMatchEtag !== undefined && !ETAG_PATTERN.test(init.ifMatchEtag))
       throw new CalendarError('Calendar event version is unavailable.', false);
-    const deadlineSignal = AbortSignal.timeout(this.projectionTimeoutMs);
+    // The outbox's own deadline (the worker lease) bounds every call, as it
+    // does the ordinary projection.
+    const configuredSignal = AbortSignal.timeout(
+      effectiveProjectionTimeout(this.projectionTimeoutMs, options.timeoutMs)
+    );
+    const deadlineSignal =
+      options.signal === undefined
+        ? configuredSignal
+        : AbortSignal.any([options.signal, configuredSignal]);
     let token: string;
     try {
       token = await awaitWithAbort(
@@ -882,7 +897,10 @@ export class GoogleCalendarClient
     };
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
     if (init.ifMatchEtag !== undefined) headers['If-Match'] = init.ifMatchEtag;
-    const url = `${API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+    // Never let Google mail guests about a change we make (a write only).
+    const url = `${API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}${
+      init.method === 'GET' ? '' : '?sendUpdates=none'
+    }`;
     const signal = requestSignal(this.requestTimeoutMs, deadlineSignal);
     try {
       const response = await awaitWithAbort(
@@ -909,9 +927,10 @@ export class GoogleCalendarClient
         ...(reason === undefined ? {} : { reason })
       };
     } catch {
-      // A failed PATCH/DELETE may or may not have been applied: not retryable.
-      const readOnly = init.method === 'GET';
-      throw new CalendarError('Calendar request failed.', readOnly);
+      // A failed PATCH/DELETE may or may not have been applied. Retrying is
+      // safe: the worker reads the event first, recognises its own marker and
+      // writes with the etag it just read, so a rerun is never a blind write.
+      throw new CalendarError('Calendar request failed.', true);
     }
   }
 

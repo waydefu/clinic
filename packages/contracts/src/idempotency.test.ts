@@ -35,7 +35,8 @@ describe('IdempotencyRecordV1Schema', () => {
       'schedule',
       'case_assignment',
       'payroll_period',
-      'consultant'
+      'consultant',
+      'announcement'
     ] as const) {
       expect(
         IdempotencyResponseReferenceSchema.parse({
@@ -66,7 +67,8 @@ describe('IdempotencyRecordV1Schema', () => {
       'schedule',
       'case_assignment',
       'payroll_period',
-      'consultant'
+      'consultant',
+      'announcement'
     ]);
   });
 
