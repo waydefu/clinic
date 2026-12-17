@@ -56,7 +56,7 @@ import {
   candidateHeadline,
   candidateSubject,
   compareRows,
-  deliveryFailureLine,
+  deliveryFailureLines,
   displayTime,
   fillSlotPicker,
   outcomeMessage,
@@ -1208,6 +1208,8 @@ async function renderApplication() {
       shell.querySelector('[data-candidate-filter]')
     );
     const chips = [...filterBox.querySelectorAll('button')];
+    // 沒有要確認的：四顆「0」沒有用處，上面那句話已經說完。
+    filterBox.hidden = candidates.length === 0;
     const countOf = (value) =>
       value === 'all'
         ? candidates.length
@@ -1348,13 +1350,19 @@ async function showDeliveryFailures(section) {
   const lead = document.createElement('p');
   lead.className = 'cp-subtle';
   lead.textContent =
-    '這些變更還沒送到 Google 日曆。診所的預約是對的，日曆上還是舊的。一直都在的話，請通知維護者。';
+    '這些變更還沒送到 Google 日曆。診所的預約是對的，日曆上還是舊的。一直都在的話，請通知管理者。';
   const list = document.createElement('ul');
   list.className = 'cp-list';
   for (const failure of result.items) {
     const item = document.createElement('li');
     item.className = 'cp-list-item';
-    item.textContent = deliveryFailureLine(failure);
+    const [who, what] = deliveryFailureLines(failure);
+    const name = document.createElement('strong');
+    name.textContent = who;
+    const detail = document.createElement('p');
+    detail.className = 'cp-subtle';
+    detail.textContent = what;
+    item.append(name, detail);
     list.append(item);
   }
   section.replaceChildren(heading, lead, list);

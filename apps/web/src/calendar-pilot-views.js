@@ -6,11 +6,9 @@
 export const REVIEW_HREF = '/staff?calendarPilot=1';
 export const MAINTAINER_HREF = '/staff?calendarPilot=1&view=maintainer';
 
-import { OPERATIONAL_ROLES } from '../public/vendor/domain/roles.js';
+import { CALENDAR_DELIVERY_FAILURE_ROLES } from '../public/vendor/domain/roles.js';
 
 const MAINTAINER_ROLE = 'system_admin';
-// 主管角色取自 domain 的角色清單第一個；calendar-pilot-views.test.ts 釘住它。
-const MANAGER_ROLE = OPERATIONAL_ROLES[0];
 
 const STATUS = '/calendar/status';
 const CANDIDATES = '/calendar/candidates';
@@ -40,7 +38,7 @@ export function planCalendarScreen({ search = '', role, isPatient = false }) {
       denied: false,
       showMaintainerLink: maintainer,
       // 伺服器權限 read_calendar_delivery_failures：主管與維護者，櫃檯不發請求。
-      showDeliveryFailures: maintainer || role === MANAGER_ROLE,
+      showDeliveryFailures: CALENDAR_DELIVERY_FAILURE_ROLES.includes(role),
       requests: [STATUS, CANDIDATES, AVAILABILITY, PATIENTS]
     };
   return maintainer

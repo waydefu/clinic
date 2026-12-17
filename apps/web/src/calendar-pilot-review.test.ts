@@ -12,7 +12,7 @@ import {
   candidateGroup,
   candidateHeadline,
   candidateSubject,
-  deliveryFailureLine,
+  deliveryFailureLines,
   compareRows,
   displayTime,
   emptyListText,
@@ -542,23 +542,23 @@ describe('delivery failure line', () => {
     patientName: '林小安'
   };
   it('says who, when, what and the last try in one sentence', () => {
-    expect(deliveryFailureLine(base)).toBe(
-      '林小安・9/4（週三）09:00・要更新・最後一次試是 9/1（週日）10:05'
-    );
+    expect(deliveryFailureLines(base)).toEqual([
+      '林小安・9/4（週三）09:00',
+      '要更新，最後一次試是 9/1（週日）10:05'
+    ]);
   });
   it('says plainly what is missing', () => {
-    const line = deliveryFailureLine({
+    const [who, what] = deliveryFailureLines({
       ...base,
       action: 'remove',
       patientName: undefined,
       startsAt: undefined
     });
-    expect(line).toContain('已刪除或封存的客人');
-    expect(line).toContain('時間已經查不到');
-    expect(line).toContain('要移除');
+    expect(who).toBe('已刪除或封存的客人・時間已經查不到');
+    expect(what).toContain('要移除');
   });
   it('names the three actions', () => {
-    expect(deliveryFailureLine({ ...base, action: 'create' })).toContain(
+    expect(deliveryFailureLines({ ...base, action: 'create' })[1]).toContain(
       '要新增'
     );
   });

@@ -233,14 +233,12 @@ const DELIVERY_ACTIONS = {
 };
 
 /** 還沒送到 Google 日曆的一筆：誰、哪個時間、要做什麼、最後一次試的時間。 */
-export function deliveryFailureLine(item) {
+export function deliveryFailureLines(item) {
   const when = (iso) => displayTime(iso);
   return [
-    item.patientName ?? '已刪除或封存的客人',
-    item.startsAt ? when(item.startsAt) : '時間已經查不到',
-    DELIVERY_ACTIONS[item.action],
-    `最後一次試是 ${when(item.lastAttemptAt)}`
-  ].join('・');
+    `${item.patientName ?? '已刪除或封存的客人'}・${item.startsAt ? when(item.startsAt) : '時間已經查不到'}`,
+    `${DELIVERY_ACTIONS[item.action]}，最後一次試是 ${when(item.lastAttemptAt)}`
+  ];
 }
 
 /** 日曆來源名稱是設定時寫入的英文時，改用中文說明（不改存的資料）。 */

@@ -2991,11 +2991,11 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
       section.getByRole('heading', { name: '還沒送到 Google 日曆的預約' })
     ).toBeVisible();
     await expect(section).toContainText(
-      '這些變更還沒送到 Google 日曆。診所的預約是對的，日曆上還是舊的。一直都在的話，請通知維護者。'
+      '這些變更還沒送到 Google 日曆。診所的預約是對的，日曆上還是舊的。一直都在的話，請通知管理者。'
     );
     await expect(section.locator('li')).toHaveText([
-      '林小安・9/4（週三）09:00・要更新・最後一次試是 9/1（週日）10:05',
-      '已刪除或封存的客人・時間已經查不到・要移除・最後一次試是 9/1（週日）11:10'
+      '林小安・9/4（週三）09:00要更新，最後一次試是 9/1（週日）10:05',
+      '已刪除或封存的客人・時間已經查不到要移除，最後一次試是 9/1（週日）11:10'
     ]);
     await expect(section).toContainText('只列出最近 50 筆。');
     await expect(section.getByRole('button')).toHaveCount(0);
