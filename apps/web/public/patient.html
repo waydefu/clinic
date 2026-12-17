@@ -670,8 +670,10 @@
                 id="booking-complete-mark"
                 class="complete-mark"
                 aria-hidden="true"
-                >✓</span
-              >
+                ><svg viewBox="0 0 24 24">
+                  <path d="M20.2 10.2A8.5 8.5 0 1 1 15.5 4.3" />
+                  <path d="m8.5 11.5 3.3 3.3L20.5 6" /></svg
+              ></span>
               <h2 id="booking-complete-heading">預約已建立</h2>
               <p id="booking-complete-description" hidden></p>
               <div id="booking-result" class="booking-result"></div>
@@ -680,9 +682,8 @@
               <p
                 id="booking-complete-reminder"
                 class="booking-complete-reminder"
-              >
-                加入行事曆，就會由行事曆提醒您到診。
-              </p>
+                hidden
+              ></p>
               <p id="calendar-app-missing" role="status" hidden>
                 沒有開啟 Google 日曆，請自行記下預約時間。
               </p>
@@ -698,6 +699,13 @@
                   href="#"
                   target="_blank"
                   rel="noopener noreferrer"
+                  ><svg
+                    class="button-icon"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <rect x="4" y="5.5" width="16" height="14.5" rx="2.5" />
+                    <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></svg
                   >加入 Google 日曆</a
                 ><button
                   class="button button-tertiary"
