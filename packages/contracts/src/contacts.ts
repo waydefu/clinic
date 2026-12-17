@@ -36,7 +36,7 @@ export const ContactNextCallOnSchema = z
   .regex(/^\d{4}-\d{2}-\d{2}$/)
   .refine(isValidLocalDate, 'Must be a valid calendar date.');
 
-/** Rows from one list: three sources, each read up to 200 documents. */
+/** Rows in one answer, longest waiting first. */
 export const MAX_CONTACT_ROWS = 600;
 
 export const ContactRowSchema = z
@@ -91,7 +91,7 @@ export const ContactRowSchema = z
 export const ListContactsResponseSchema = z
   .object({
     contacts: z.array(ContactRowSchema).max(MAX_CONTACT_ROWS),
-    /** True when a source had more than the 200 documents read. */
+    /** True when there is more than this answer holds. */
     truncated: z.boolean()
   })
   .strict();

@@ -246,12 +246,12 @@
       "rationale": "required == true is a single-field equality; whether a valid follow-up booking exists is decided in memory."
     },
     {
-      "id": "contacts-open-status",
+      "id": "contacts-overdue-appointments",
       "collection": "appointments",
-      "fields": ["status"],
-      "composite": false,
+      "fields": ["status", "startsAt"],
+      "composite": true,
       "owner": "apps/api/src/firestore/contact.repository.ts",
-      "rationale": "status in the open statuses is a single-field disjunction; start time and Taipei day are judged in memory."
+      "rationale": "CONTACT-TASKS-2026-12-17: open statuses that have started, oldest first. Future bookings have no end date, so they must not be read here."
     }
   ]
 }

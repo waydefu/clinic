@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 
 import {
   IdempotencyRecordV1Schema,
+  MAX_CONTACT_ROWS,
   type ContactChangeResponse,
   type ContactRow,
   type ContactTarget,
@@ -59,8 +60,14 @@ import {
 import { COLLECTIONS } from './booking/collections.js';
 import { assertConsultantAssignable } from './booking/booking-writes.js';
 
-/** Documents read per source; one more is asked for to tell "exactly 200" from "more". */
-const SOURCE_LIMIT = 200;
+/**
+ * Documents read per source; one more is asked for to tell "exactly" from
+ * "more".
+ * shortcut: `required` follow-up states only grow, and the query cannot leave
+ * out the booked or settled ones; when they near this cap, the write path needs
+ * a field to query by.
+ */
+const SOURCE_LIMIT = 1000;
 
 const STATUSES: readonly AppointmentStatusValue[] = [
   'confirmed',
@@ -112,9 +119,9 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
   ) {}
 
   public async list(now: string): Promise<ListContactsResponse> {
-    const appointments = this.db.collection(COLLECTIONS.appointments);
     const [withContact, followUpStates, open] = await Promise.all([
-      appointments
+      this.db
+        .collection(COLLECTIONS.appointments)
         .where('contact.openUntil', '>', now)
         .limit(SOURCE_LIMIT + 1)
         .get(),
@@ -123,8 +130,13 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         .where('required', '==', true)
         .limit(SOURCE_LIMIT + 1)
         .get(),
-      appointments
+      // Only started ones, oldest first: bookings can lie any time ahead, so
+      // future ones must never take up the cap.
+      this.db
+        .collection(COLLECTIONS.appointments)
         .where('status', 'in', [...OPEN_STATUSES])
+        .where('startsAt', '<', now)
+        .orderBy('startsAt', 'asc')
         .limit(SOURCE_LIMIT + 1)
         .get()
     ]);
@@ -311,7 +323,10 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         sortKey(left).localeCompare(sortKey(right)) ||
         left.target.id.localeCompare(right.target.id)
     );
-    return { contacts: rows, truncated };
+    return {
+      contacts: rows.slice(0, MAX_CONTACT_ROWS),
+      truncated: truncated || rows.length > MAX_CONTACT_ROWS
+    };
   }
 
   public recordOutcome(

@@ -44,7 +44,8 @@ class FakeQuery {
     private readonly filters: ReadonlyArray<
       readonly [string, string, unknown]
     > = [],
-    private readonly max = Number.POSITIVE_INFINITY
+    private readonly max = Number.POSITIVE_INFINITY,
+    private readonly order: string | undefined = undefined
   ) {}
 
   public where(path: string, op: string, value: unknown): FakeQuery {
@@ -52,12 +53,17 @@ class FakeQuery {
       this.db,
       this.name,
       [...this.filters, [path, op, value]],
-      this.max
+      this.max,
+      this.order
     );
   }
 
+  public orderBy(path: string): FakeQuery {
+    return new FakeQuery(this.db, this.name, this.filters, this.max, path);
+  }
+
   public limit(max: number): FakeQuery {
-    return new FakeQuery(this.db, this.name, this.filters, max);
+    return new FakeQuery(this.db, this.name, this.filters, max, this.order);
   }
 
   public get() {
@@ -70,9 +76,18 @@ class FakeQuery {
           if (op === '==') return actual === expected;
           if (op === '>')
             return typeof actual === 'string' && actual > (expected as string);
+          if (op === '<')
+            return typeof actual === 'string' && actual < (expected as string);
           if (op === 'in') return (expected as unknown[]).includes(actual);
           throw new Error(`operator ${op}`);
         })
+      )
+      .sort((left, right) =>
+        this.order === undefined
+          ? 0
+          : String(field(this.db.docs.get(left)!, this.order)).localeCompare(
+              String(field(this.db.docs.get(right)!, this.order))
+            )
       )
       .slice(0, this.max)
       .map((path) => this.db.snapshot(path));
@@ -535,16 +550,28 @@ describe('FirestoreContactRepository.list', () => {
       expect(text).not.toContain(secret);
   });
 
-  it('reads at most 200 documents per source and says so', async () => {
-    for (let index = 0; index < 201; index += 1)
+  it('lists an overdue visit however many bookings lie ahead', async () => {
+    for (let index = 0; index < 1200; index += 1)
+      put(`appointments/a${String(index).padStart(4, '0')}`, appointment());
+    put(
+      'appointments/z_overdue',
+      appointment({ startsAt: '2026-11-20T04:00:00.000Z' })
+    );
+    const result = await repository.list(NOW);
+    expect(result.contacts.map((row) => row.target.id)).toEqual(['z_overdue']);
+    expect(result.truncated).toBe(false);
+  });
+
+  it('answers with at most 600 rows and says when there are more', async () => {
+    for (let index = 0; index < 601; index += 1)
       put(
         `appointments/a${String(index).padStart(3, '0')}`,
         appointment({ contact: open() })
       );
     const result = await repository.list(NOW);
     expect(result.truncated).toBe(true);
-    expect(result.contacts).toHaveLength(200);
-    db.docs.delete('appointments/a200');
+    expect(result.contacts).toHaveLength(600);
+    db.docs.delete('appointments/a600');
     expect((await repository.list(NOW)).truncated).toBe(false);
   });
 });
