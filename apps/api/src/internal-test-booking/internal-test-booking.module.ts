@@ -33,6 +33,12 @@ import {
   CalendarDeliveryController
 } from '../calendar/calendar-delivery.controller.js';
 import { FirestoreCalendarDeliveryRepository } from '../firestore/calendar-delivery.repository.js';
+import { CalendarTakeoverNoticeApplicationService } from '../calendar/calendar-takeover-notice.application-service.js';
+import {
+  CALENDAR_TAKEOVER_NOTICE_APPLICATION,
+  CalendarTakeoverNoticeController
+} from '../calendar/calendar-takeover-notice.controller.js';
+import { FirestoreCalendarTakeoverNoticeRepository } from '../firestore/calendar-takeover-notice.repository.js';
 import {
   ContactApplicationService,
   type ContactAuthorizationPolicy
@@ -146,7 +152,8 @@ export class InternalTestBookingModule {
         ReturnLookupController,
         ConsultantController,
         ContactController,
-        CalendarDeliveryController
+        CalendarDeliveryController,
+        CalendarTakeoverNoticeController
       ],
       providers: [
         {
@@ -219,6 +226,17 @@ export class InternalTestBookingModule {
               authorization
             );
           }
+        },
+        {
+          provide: CALENDAR_TAKEOVER_NOTICE_APPLICATION,
+          inject: [INTERNAL_TEST_BOOKING_CLOCK],
+          useFactory: (clock: InternalTestBookingClock) =>
+            new CalendarTakeoverNoticeApplicationService(
+              new FirestoreCalendarTakeoverNoticeRepository(
+                getFirestore(defaultFirebaseApp())
+              ),
+              () => clock.nowUtc()
+            )
         },
         {
           provide: CONTACT_AUTHORIZATION,
