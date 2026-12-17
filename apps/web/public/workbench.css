@@ -1526,10 +1526,9 @@ select {
 .button {
   padding-block: var(--space-2xs);
 }
-/* 沒有框的文字按鈕要有底線，才看得出可以按。 */
+/* 可以按的都有框，不是只有一段粗體字。 */
 .button-tertiary {
-  text-decoration: underline;
-  text-underline-offset: 0.25em;
+  border: 1px solid var(--line);
 }
 /* 圖示已寫在標記裡（aria-hidden）就不再補：::before 的字會被讀進錯誤描述（第四輪 #5）。
    用修飾 class，不靠 :has()——不支援的瀏覽器會出現兩個 ⚠（第五輪 N-2）。 */
