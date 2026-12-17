@@ -727,7 +727,8 @@ function compactDateLabel(dateKey) {
 }
 
 function renderSlots() {
-  elements['patient-slots'].style.minHeight = '';
+  const slotBox = /** @type {HTMLElement} */ (elements['patient-slots']);
+  slotBox.style.minHeight = '';
   const slots = availableSlots();
 
   const groups = groupSlotsByDate(slots);
@@ -1146,7 +1147,9 @@ function bindSlotTabs(id, key, activate) {
     const value = button.getAttribute(attr);
     activate(value);
     // 整排重畫過，焦點還給同一顆，鍵盤使用者才不會失去位置。
-    box.querySelector(`[${attr}="${value}"]`)?.focus({ preventScroll: true });
+    /** @type {HTMLElement | null} */ (
+      box.querySelector(`[${attr}="${value}"]`)
+    )?.focus({ preventScroll: true });
   });
   box.addEventListener('keydown', (event) => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key)) return;
@@ -1171,7 +1174,7 @@ bindSlotTabs('patient-slot-months', 'month', (value) => {
   // 日期列回到最前面，看得到選中的那天；時段比較少的月份先留著原本的高度，
   // 月份按鈕才不會從手指下移開。
   elements['patient-slot-dates'].scrollLeft = 0;
-  const slots = elements['patient-slots'];
+  const slots = /** @type {HTMLElement} */ (elements['patient-slots']);
   const height = slots.offsetHeight;
   renderSlots();
   slots.style.minHeight = `${height}px`;

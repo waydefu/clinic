@@ -158,12 +158,5 @@
     "rule": "body",
     "param": "body",
     "reason": "CloseBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:157."
-  },
-  {
-    "controller": "apps/api/src/schedule/schedule.controller.ts",
-    "method": "listSlots",
-    "rule": "query",
-    "param": "kind",
-    "reason": "assertInternalTestSlotKind (schedule.application-service.ts:168) accepts only initial or follow_up; no contracts query schema exists for the slots filter."
   }
 ]

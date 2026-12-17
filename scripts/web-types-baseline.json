@@ -13,7 +13,7 @@
   "apps/web/public/modules/policy-dialog-content.js": 1,
   "apps/web/public/modules/scroll-motion.js": 1,
   "apps/web/public/modules/session-ended.js": 1,
-  "apps/web/public/modules/slot-calendar.js": 9,
+  "apps/web/public/modules/slot-calendar.js": 6,
   "apps/web/public/modules/slot-pickers.js": 2,
   "apps/web/public/modules/workbench-sync.js": 8,
   "apps/web/public/modules/workspace-tabs.js": 9,

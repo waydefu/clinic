@@ -55,6 +55,11 @@
     "reason": "STAFF_ROLES set selects the staff rate-limit quota; patients keep the shared IP quota."
   },
   {
+    "file": "apps/api/src/schedule/schedule.application-service.ts",
+    "count": 1,
+    "reason": "Closures are staff-only: the schedule read drops them for the patient role, default-deny (SCHEDULE-CLOSURE-2026-12-17)."
+  },
+  {
     "file": "apps/web/public/admin-bootstrap.js",
     "count": 2,
     "reason": "Browser guard for the admin bootstrap screen; the browser has no bundler to import domain."
@@ -121,8 +126,8 @@
   },
   {
     "file": "packages/contracts/src/appointments.ts",
-    "count": 1,
-    "reason": "Privacy-notice channel meaning given in person at the counter; not a login role."
+    "count": 2,
+    "reason": "Privacy-notice channel meaning given in person at the counter, and the word for who asked for a change (patient or clinic); neither is a login role."
   },
   {
     "file": "packages/contracts/src/audit.ts",
@@ -148,6 +153,11 @@
     "file": "packages/domain/src/calendar-inbound-review.ts",
     "count": 3,
     "reason": "CALENDAR_REVIEW_ROLES: the staff roles allowed to review inbound calendar changes."
+  },
+  {
+    "file": "packages/domain/src/contact-list.ts",
+    "count": 3,
+    "reason": "Who asked for a reschedule or cancel (patient or clinic), CONTACT-TASKS-2026-12-17; not a login role."
   },
   {
     "file": "packages/domain/src/idempotency.ts",

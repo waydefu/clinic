@@ -353,17 +353,20 @@ export function mountSlotCalendar(
 
   body.addEventListener('click', (event) => {
     if (m === undefined) return;
-    if (event.target.closest('[data-sc-retry]') !== null) {
+    const target = /** @type {Element} */ (event.target);
+    /** @param {string} selector @returns {HTMLElement | null} */
+    const hit = (selector) => target.closest(selector);
+    if (hit('[data-sc-retry]') !== null) {
       goTo(view.ym, view.focusDate);
       return;
     }
-    const step = event.target.closest('[data-sc-step]');
+    const step = hit('[data-sc-step]');
     if (step !== null) {
       const ym = shiftMonth(view.ym, Number(step.dataset.scStep));
       if (ym >= m.first && ym <= m.last) goTo(ym, firstDayIn(m, ym));
       return;
     }
-    const day = event.target.closest('[data-slot-day]');
+    const day = hit('[data-slot-day]');
     if (day !== null) {
       if (!m.days.has(day.dataset.slotDay)) return;
       view = {
@@ -374,7 +377,7 @@ export function mountSlotCalendar(
       render();
       return;
     }
-    const chip = event.target.closest('[data-select-slot]');
+    const chip = hit('[data-select-slot]');
     if (chip === null) return;
     const slotId = chip.dataset.selectSlot;
     // 可以不選的地方，再點一次已選的時段就取消。

@@ -2537,9 +2537,12 @@ elements['weekly-form'].addEventListener('submit', async (event) => {
 });
 
 // 休診是整天，沒有開始與結束可填。
+const scheduleFields = /** @type {Record<string, HTMLInputElement>} */ (
+  elements
+);
 const syncExceptionHours = () => {
-  elements['exception-hours'].hidden =
-    elements['exception-kind'].value !== 'extra_open';
+  scheduleFields['exception-hours'].hidden =
+    scheduleFields['exception-kind'].value !== 'extra_open';
 };
 elements['exception-kind'].addEventListener('change', syncExceptionHours);
 syncExceptionHours();
@@ -2577,10 +2580,10 @@ elements['date-exception-form'].addEventListener('submit', async (event) => {
 elements['closure-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   const entry = {
-    date: elements['closure-date'].value,
-    startLocalTime: elements['closure-start'].value,
-    endLocalTime: elements['closure-end'].value,
-    reason: elements['closure-reason'].value
+    date: scheduleFields['closure-date'].value,
+    startLocalTime: scheduleFields['closure-start'].value,
+    endLocalTime: scheduleFields['closure-end'].value,
+    reason: scheduleFields['closure-reason'].value
   };
   if (entry.startLocalTime >= entry.endLocalTime)
     return message(
@@ -2605,7 +2608,7 @@ elements['closure-form'].addEventListener('submit', async (event) => {
     },
     '已加入草稿，發布後才生效。',
     'closure-form-status',
-    event.submitter,
+    /** @type {SubmitEvent} */ (event).submitter,
     '未加入草稿'
   );
 });
@@ -2629,7 +2632,9 @@ elements['blocked-times-form'].addEventListener('submit', async (event) => {
 elements['draft-schedule'].addEventListener('click', async (event) => {
   const weekly = event.target.closest('[data-remove-weekly]');
   const exception = event.target.closest('[data-remove-exception]');
-  const closure = event.target.closest('[data-remove-closure]');
+  const closure = /** @type {HTMLElement | null} */ (
+    /** @type {Element} */ (event.target).closest('[data-remove-closure]')
+  );
   if (weekly === null && exception === null && closure === null) return;
   const closed =
     closure === null
