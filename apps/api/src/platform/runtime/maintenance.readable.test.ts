@@ -164,7 +164,12 @@ describe('staff reads while the booking page is paused', () => {
       headers: { 'x-fixture-role': 'front_desk' }
     });
     expect(staff.statusCode).toBe(200);
-    for (const role of ['patient', 'unknown_role']) {
+    for (const role of [
+      'patient',
+      'consultant',
+      'service_account',
+      'unknown_role'
+    ]) {
       const response = await paused.inject({
         method: 'GET',
         url: '/v1/fixture/shared',

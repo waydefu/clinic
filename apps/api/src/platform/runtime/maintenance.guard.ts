@@ -7,7 +7,7 @@ import {
   type ExecutionContext
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
-import { normaliseRole } from '@beauessence/domain';
+import { normaliseRole, PAUSED_READ_ROLES } from '@beauessence/domain';
 
 import { HealthController } from '../../health.controller.js';
 import { ServiceUnavailableError } from '../errors/api-error.js';
@@ -53,7 +53,7 @@ export function assertStaffWhilePaused(
   const role = normaliseRole(authentication.actorRole);
   if (
     role === undefined ||
-    role === 'patient' ||
+    !PAUSED_READ_ROLES.includes(role) ||
     authentication.verifiedPatientId !== undefined ||
     authentication.actorId === 'anonymous'
   )
