@@ -1591,8 +1591,9 @@ textarea {
   display: grid;
   gap: var(--space-3xs);
 }
-/* 唯一說明「初診要來電」的一段：任務文字下限 17px，--text-body 只有 16px。 */
-#booking-lookup-guidance {
+/* 唯一說明「初診要來電」的一段，和電話怎麼填：任務文字下限 17px，--text-body 只有 16px。 */
+#booking-lookup-guidance,
+#patient-phone-hint {
   font-size: var(--text-md);
 }
 .booking-lookup-form .button {

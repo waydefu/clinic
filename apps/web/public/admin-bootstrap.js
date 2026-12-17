@@ -192,7 +192,7 @@ async function activateBusinessView() {
 // 訊息列是常駐的：只有下一次 message() 才會換掉它。切換工作區或按「重新整理資料」
 // 之後，上一個動作的結果（例如「預約已建立」）不再相關，這裡清掉；錯誤要留著。
 // statusHash 記訊息是在哪個工作區出現的：登入成功是先設 hash 再顯示訊息，
-// hashchange 較晚才觸發，不比對會把剛顯示的「已登入為…」清掉。宣告放在監聽之前，
+// hashchange 較晚才觸發，不比對會把剛寫上的「已登入為…」清掉。宣告放在監聽之前，
 // 避免開機的頂層 await 期間觸發 hashchange 時落入暫時性死區。
 let inlineStatus;
 let statusHash;
@@ -687,9 +687,13 @@ function renderWeek() {
   elements['week-today'].style.display = current ? 'none' : '';
   const view = elements['week-view'];
   const now = Date.now();
+  const consultantOf = extras?.cellFor(state);
   const html = weekPage.renderWeek(state, weekStart, {
     today,
     now,
+    cell:
+      consultantOf &&
+      ((id) => consultantOf(state.appointments.find((item) => item.id === id))),
     compact: compactWeek.matches,
     openId: weekOpenId,
     notes: weekNotes(today)
@@ -1652,7 +1656,7 @@ const PANEL_DRAW = {
   'case-section': renderCasePanel,
   'schedule-section': () => {
     elements['schedule-version-chip'].textContent =
-      `已發布營業時間 v${state.scheduleMeta.publishedVersion}`;
+      `已發布（第 ${state.scheduleMeta.publishedVersion} 版）`;
     syncSettings();
   },
   'accounts-section': () => {
@@ -2028,7 +2032,8 @@ elements['login-form'].addEventListener('submit', async (event) => {
       elements['login-error'].textContent = '';
       // 直接改 location.hash 會讓瀏覽器捲到那一區，手機上頁首被捲掉一截。
       openPanel('overview');
-      message(`已登入為 ${state.session.account.label}。`, 'success');
+      // 帳號名稱側欄一直都在：這句只給報讀，不占畫面（workbench.css 的 quiet）。
+      message(`已登入為 ${state.session.account.label}。`, 'quiet');
       elements['main-content'].focus({ preventScroll: true });
     },
     failureMessage: (error) => {

@@ -241,6 +241,9 @@ export function renderSettingsPages(ctx) {
     fillAnnouncement(ctx, state.workspace.announcement);
   }
   const m = state.workspace.maintenance;
+  elements['maintenance-now'].textContent = state.maintenanceActive
+    ? '現在：客人的預約頁暫停中。'
+    : '現在：客人可以預約。';
   elements['maintenance-enabled'].checked = m.enabled;
   elements['maintenance-title'].value = m.title;
   elements['maintenance-body'].value = m.body;

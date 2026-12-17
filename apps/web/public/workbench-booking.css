@@ -338,6 +338,16 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
   html:has(#booking-dock):has(#booking-section:not([hidden])) {
     scroll-padding-bottom: min(var(--space-3xl) * 4, 40vh);
   }
+  /* 完成後的按鈕排滿寬度，主要那顆自己一行。 */
+  .booking-done-acts {
+    flex-basis: 100%;
+  }
+  .booking-done-acts > .button {
+    flex: 1 1 auto;
+  }
+  .booking-done-acts > .button-primary {
+    flex-basis: 100%;
+  }
 }
 /* 橫放、放大字級或鍵盤叫出來時畫面太矮：條跟著內容走，不蓋住正在填的欄位。 */
 @media (max-height: 34rem) {

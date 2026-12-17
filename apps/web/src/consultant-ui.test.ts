@@ -336,12 +336,14 @@ describe('saving an assignment', () => {
       addEventListener: vi.fn()
     });
     const post = vi.fn(() => Promise.resolve());
+    const week: string[] = [];
     mount({
       elements: {
         appointments: {
           addEventListener: (type: string, fn: any) => (handlers[type] = fn)
         },
-        'today-list': { addEventListener: vi.fn() }
+        'today-list': { addEventListener: vi.fn() },
+        'week-view': { addEventListener: (type: string) => week.push(type) }
       },
       message: vi.fn(),
       post,
@@ -364,6 +366,7 @@ describe('saving an assignment', () => {
       select,
       status,
       post,
+      week,
       // 存檔在事件處理之後才完成：等一輪再看結果。
       change: async () => {
         handlers.change({ target: select });
@@ -377,6 +380,13 @@ describe('saving an assignment', () => {
       leave: () => handlers.focusout({ target: select })
     };
   }
+
+  it('also listens on the week page, whose open card carries the same select and 解除注意', () => {
+    const { week } = setup(() => Promise.resolve(true));
+    expect(week).toEqual(
+      expect.arrayContaining(['change', 'keydown', 'focusout', 'click'])
+    );
+  });
 
   it('disables the select and shows progress while saving, then sends the chosen consultant', async () => {
     const seen: Row[] = [];

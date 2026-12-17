@@ -289,7 +289,7 @@
                 <option value="warm">護眼</option>
                 <option value="dark">深色</option>
               </select></label
-            ><a class="button button-secondary" href="/booking">患者預約頁</a
+            ><a class="button button-secondary" href="/booking">客人預約頁</a
             ><button id="logout" class="button button-secondary" type="button">
               登出
             </button>
@@ -810,7 +810,7 @@
               >營業時間版本載入中</span
             >
             <p class="section-description">
-              改完按發布，客人才會看到新的時段。
+              改完後下面會出現「發布」，按了客人才看得到新的時段。
             </p>
           </div>
           <div id="draft-schedule">
@@ -1070,9 +1070,7 @@
         >
           <div class="section-heading">
             <h2 id="accounts-heading">人員與權限</h2>
-            <p class="section-description">
-              目前只在這個瀏覽器模擬帳號，正式版由後端驗證。
-            </p>
+            <p class="section-description">目前只在這個瀏覽器模擬帳號。</p>
           </div>
           <section
             class="st-block governance-grid"
@@ -1203,6 +1201,7 @@
             aria-labelledby="st-maintenance-title"
           >
             <h3 id="st-maintenance-title">暫停預約頁</h3>
+            <p id="maintenance-now" class="st-hint"></p>
             <form id="maintenance-form" class="st-stack">
               <label class="switch-row"
                 ><input

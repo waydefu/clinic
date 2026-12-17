@@ -107,7 +107,7 @@ test.describe('工作臺手機版版面', () => {
     expect(box?.width ?? 0).toBeGreaterThan(40);
   });
 
-  test('找預約：每筆兩行、打開鈕夠大，勾選後批次列固定在底部導覽上方', async ({
+  test('找預約：每筆三行、打開鈕夠大，勾選後批次列固定在底部導覽上方', async ({
     page
   }) => {
     // 固定在關診後（週五 23:30，週六 10:00 開診，state-schema.js）：第一個可選時段
@@ -120,14 +120,14 @@ test.describe('工作臺手機版版面', () => {
     const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
 
-    // 手機一筆只有兩行：姓名＋末三碼｜狀態；日期時間｜打開。
+    // 手機一筆只有三行：姓名＋末三碼｜狀態；日期時間｜打開；看什麼。
     const rowHeight = (await card.boundingBox())?.height ?? 0;
     expect(rowHeight).toBeLessThan(110);
     const open = await card.locator('button.appt-open').boundingBox();
     expect(open?.height ?? 0).toBeGreaterThanOrEqual(44);
-    await expect(card.locator('.appt-what')).toBeHidden();
+    await expect(card.locator('.appt-what')).toContainText('初診');
 
-    // 掛號別與項目收進卡片，原因寫在到診鍵旁邊。
+    // 打開後原因寫在到診鍵旁邊。
     await openCard(card);
     await expect(card.locator('.appt-what-line')).toBeVisible();
     await expect(

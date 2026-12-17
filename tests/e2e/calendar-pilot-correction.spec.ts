@@ -192,10 +192,18 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
 
     const dialog = page.getByRole('dialog', { name: '修正格式' });
     await expect(dialog).toBeVisible();
-    await expect(dialog.getByLabel('客人')).toHaveValue('A17');
-    await expect(dialog.getByLabel('客人').locator('option')).toHaveText([
+    // 沒選客人就送出：不會自己約到名單第一位，錯誤指著那一欄。
+    const patient = dialog.getByLabel('客人');
+    await expect(patient).toHaveValue('');
+    await expect(patient.locator('option')).toHaveText([
+      '請選客人',
       '測試患者 17'
     ]);
+    await dialog.getByRole('button', { name: '確認並送出' }).click();
+    await expect(dialog.getByRole('alert')).toHaveText('請選客人。');
+    await expect(patient).toBeFocused();
+    expect(correction).toBeUndefined();
+    await patient.selectOption('A17');
     await expect(dialog.locator('input[type="text"]')).toHaveCount(0);
     for (const forbidden of ['name', 'phone', 'editor', 'source', 'anesthesia'])
       await expect(dialog.locator(`[name="${forbidden}"]`)).toHaveCount(0);
@@ -2415,7 +2423,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     const time = dialog.locator('label > select[name="startsAt"]');
     await expect(day.locator('xpath=..')).toContainText('日期');
     await expect(time.locator('xpath=..')).toContainText(
-      '可預約的 30 分鐘時段（台北）'
+      '時間（只列還能約的）'
     );
     const shape = (select: typeof day) =>
       select.evaluate((node) => ({
@@ -3652,7 +3660,7 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     await page.goto(TAKE_REVIEW);
     const card = takeCard(page);
     await expect(card).toBeVisible();
-    // One primary action on the card; 標記已處理 is the plain one.
+    // One primary action on the card; 不新增預約 is the plain one.
     await expect(card.locator('.cp-headline')).toHaveText('日曆上多了一筆預約');
     await expect(card.locator('.cp-detail')).toHaveText(
       `標題寫的是${TAKE_NAME}，初診`
@@ -3673,10 +3681,9 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     await expect(page.locator('[data-locked-time]')).toContainText(
       '照 Google 日曆上的時間，不能改'
     );
-    // 14:00 is a first-visit time: the other kind is not offered.
-    await expect(
-      page.locator('#booking-kind label').filter({ hasText: '回診' })
-    ).toBeHidden();
+    // 14:00 is a first-visit time: nothing to choose, the line says so.
+    await expect(page.locator('[data-locked-time]')).toContainText('初診，');
+    await expect(page.locator('#booking-kind')).toBeHidden();
     await expect(page.locator('#slots')).toBeHidden();
     await expect(page.locator('#booking-name')).toHaveValue(TAKE_NAME);
     await expect(page.locator('#booking-phone')).toHaveValue(TAKE_PHONE);
@@ -3724,7 +3731,7 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
       expect.arrayContaining(['externalEventId', 'etag'])
     );
     await expect(page.locator('#booking-done')).toContainText(
-      '已建立預約，日曆上原本那一格會改成標準標題，不會多一筆。'
+      'Google 日曆上那一格會跟著更新，不會變成兩筆。'
     );
     await expect(page.locator('#booking-done .button-primary')).toHaveText(
       '回日曆審核頁'
@@ -3910,14 +3917,19 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     ).toHaveCount(0);
     await expect(notes.nth(0)).toContainText('這個時段已經有人約了。');
     await expect(notes.nth(0)).toContainText('「建立預約」');
-    await expect(notes.nth(1)).toContainText('整天或重複的事件');
+    await expect(notes.nth(1)).toContainText('整天的，或會重複');
     await expect(notes.nth(1)).toContainText('Google 日曆');
     await expect(notes.nth(2)).toContainText('不是 30 分鐘');
     await expect(notes.nth(3)).toContainText('這段時間已經設成不開放。');
     await expect(notes.nth(3)).toContainText('解除');
-    // 標記已處理 stays available on every one of them.
+    // 能不能新增與下一步只寫一次，不同時叫人「先去工作臺約」。
+    await expect(page.getByText('看這個時間寫的是誰')).toHaveCount(0);
+    // Every one of them can still be put aside; a readable title says 不新增預約.
     await expect(page.getByRole('button', { name: '標記已處理' })).toHaveCount(
-      4
+      3
+    );
+    await expect(page.getByRole('button', { name: '不新增預約' })).toHaveCount(
+      1
     );
   });
 
@@ -4023,7 +4035,7 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
       const section = page.locator('[data-undelivered]');
       await expect(section).toBeVisible();
       await expect(
-        section.getByRole('heading', { name: 'Google 日曆上要看一下的' })
+        section.getByRole('heading', { name: 'Google 日曆上沒跟著改的' })
       ).toBeVisible();
       const rows = section.locator('[data-takeover-notice]');
       await expect(rows).toHaveCount(2);
@@ -4072,7 +4084,7 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
     const section = page.locator('[data-undelivered]');
     await expect(section.locator('h2')).toHaveText([
       '還沒送到 Google 日曆的預約',
-      'Google 日曆上要看一下的'
+      'Google 日曆上沒跟著改的'
     ]);
     await expect(section.locator('[data-takeover-notice]')).toHaveCount(2);
     await expect(section).toContainText('林小安');

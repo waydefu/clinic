@@ -266,6 +266,15 @@ describe('candidate headline: one sentence for every kind', () => {
     expect(group('create_block')).toBe('busy');
     for (const kind of ['invalid_format', 'conflict', 'unmatched'])
       expect(group(kind)).toBe('look');
+    // A typed title that reads as a person is a booking, as its headline says.
+    expect(
+      candidateGroup({
+        ...base,
+        kind: 'unmatched',
+        status: 'unmatched',
+        titlePrefill: { name: '合成客人', bookingKind: 'initial' }
+      })
+    ).toBe('appointment');
     // An approval the server turned into a conflict needs a look too.
     expect(group('update_appointment', 'conflict')).toBe('look');
     expect(candidateCategory({ ...base, kind: 'release_block' })).toBe('busy');
@@ -645,7 +654,7 @@ describe('takeoverBlock', () => {
       { ...base, startsAt: null, endsAt: null },
       none
     );
-    expect(allDay?.reason).toContain('整天或重複');
+    expect(allDay?.reason).toContain('整天的，或會重複');
     expect(allDay?.next).toContain('建立預約');
     expect(
       takeoverBlock({ ...base, endsAt: '2030-09-09T03:00:00.000Z' }, none)

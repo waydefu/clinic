@@ -2030,12 +2030,14 @@ test.describe('身分欄位', () => {
     await phone.fill('02-2577-0000');
     await fillBirthDate(page, { month: '6', day: '9' });
     await expect(error).toBeHidden();
-    await expect(hint).toBeEmpty();
+    // 填之前就寫出要哪種號碼；出現紅字後不重複同一句。
+    await expect(hint).toHaveText('請填 09 開頭的手機，例如 0912345678。');
 
     await chooseNationality(page);
     await expect(error).toHaveText(
       '本國電話請填 09 開頭的 10 碼手機，例如 0912345678。'
     );
+    await expect(hint).toBeEmpty();
     await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     await expect(phone).toBeFocused();

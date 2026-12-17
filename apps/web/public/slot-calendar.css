@@ -1,5 +1,5 @@
 /* 選時段的月曆（modules/slot-calendar.js）。打開建立預約、改期或約回診時才載入。
- * 顏色與字級只用 styles.css 的變數；選到的用粗框與粗字，不單靠顏色。 */
+ * 可約的日子是淡葉綠（workbench.css 的變數）；選到的用粗框與粗字，不單靠顏色。 */
 /* 卡片裡的表單有內距，390px 的手機只差一點就放得下七欄 44px：借一些寬度。 */
 @media (max-width: 30rem) {
   .slot-host {
@@ -66,8 +66,8 @@
   display: none;
 }
 .sc-day {
-  background: var(--surface-soft);
-  border: 0;
+  background: var(--tint-leaf-1);
+  border: 1px solid var(--tint-leaf-2);
   border-radius: var(--radius-sm);
   color: var(--ink);
   cursor: pointer;
@@ -84,6 +84,7 @@
 /* 不能約的日子：灰字、沒有底色也沒有框。 */
 .sc .sc-day.is-empty {
   background: none;
+  border-color: transparent;
   color: var(--ink-muted);
   cursor: default;
   font-weight: var(--weight-regular);

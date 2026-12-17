@@ -748,7 +748,7 @@ for (const theme of THEMES) {
           '#booking-nationality .tag-option'
         ])
           expectField(await measure(page, selector), `${width} ${selector}`);
-        // 可約的日子是淡底加粗字，沒有外框：量字和底色。
+        // 可約的日子是淡綠底、淡框加粗字：量字和底色。
         const day = await measure(page, '#slots .sc-day:not(.is-empty)');
         expect(
           contrast(day.color, day.background),

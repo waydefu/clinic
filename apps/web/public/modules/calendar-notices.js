@@ -136,7 +136,7 @@ function drawTakeovers(section, { items, truncated }, k) {
     return item;
   });
   // 這些預約已經送到了，只是日曆那一格要看，所以自己一個標題。
-  block.append(heading('Google 日曆上要看一下的'), listOf(rows));
+  block.append(heading('Google 日曆上沒跟著改的'), listOf(rows));
   if (truncated) block.append(make('p', 'cp-subtle', MORE));
   section.append(block);
 }

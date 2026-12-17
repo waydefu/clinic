@@ -693,6 +693,17 @@ a.button {
   transition: background var(--motion-fast) var(--ease-standard);
   width: 0.48rem;
 }
+/* 只給報讀的訊息（登入成功）：側欄已經寫著是誰，畫面不再占一條。 */
+.status-banner[data-state='quiet'] {
+  clip-path: inset(50%);
+  height: 1px;
+  margin: 0;
+  min-height: 0;
+  overflow: hidden;
+  padding: 0;
+  position: absolute;
+  width: 1px;
+}
 .status-banner[data-state='success'] {
   background: var(--success-soft);
   color: var(--forest-dark);
@@ -1670,7 +1681,7 @@ select {
 .login-form {
   display: grid;
   gap: var(--space-xs);
-  inline-size: 17rem;
+  inline-size: min(100%, 17rem);
   justify-items: stretch;
   text-align: start;
 }

@@ -2,6 +2,7 @@ import { SLOT_MINUTE_MARKS } from '../vendor/domain/schedule.js';
 import { renderTagPicker } from './admin-view.js';
 import {
   BOOKABLE_ITEMS,
+  BOOKING_KIND_LABELS,
   MAX_BOOKING_ITEMS,
   NOTICE_CHANNELS,
   PERMISSIONS
@@ -375,6 +376,8 @@ function draw(ctx) {
     input.closest('label').hidden =
       takeover !== undefined &&
       !SLOT_MINUTE_MARKS[input.value].includes(minute);
+  // 只剩一種就不用選，寫在時間那一行。
+  elements['booking-kind'].hidden = takeover !== undefined;
   const returning = elements['booking-returning'];
   returning.hidden = kind !== 'follow_up' || suggestion !== undefined;
   if (!returning.hidden) {
@@ -428,7 +431,7 @@ function draw(ctx) {
       locked.dataset.lockedTime = '';
       group.append(locked);
     }
-    locked.textContent = `${slotWhen(takeover.startsAt)}，照 Google 日曆上的時間，不能改`;
+    locked.textContent = `${BOOKING_KIND_LABELS[kind]}，${slotWhen(takeover.startsAt)}。照 Google 日曆上的時間，不能改`;
   }
   if (!list && takeover === undefined && ctx.isActive())
     ctx.picker('bookingPicker', elements.slots, {
@@ -716,7 +719,7 @@ function showDone(ctx, { created, name, when, noteLost, takenOver }) {
   // 接手：下一步是回審核頁（那一格已經交給系統），所以那顆是主要按鈕。
   const seeClass = takenOver === undefined ? 'primary' : 'secondary';
   done.innerHTML = assertRenderable(
-    `<p id="booking-done-text"><span>已約好：</span><b>${escapeHtml(`${name ? `${name} ` : ''}${when}`)}</b></p>${takenOver === undefined ? '' : '<p class="booking-done-takeover">已建立預約，日曆上原本那一格會改成標準標題，不會多一筆。</p>'}${noteLost ? '<p class="booking-done-note">備註沒有存到，請打開這一筆補上。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
+    `<p id="booking-done-text"><span>已約好：</span><b>${escapeHtml(`${name ? `${name} ` : ''}${when}`)}</b></p>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註沒有存到，請打開這一筆補上。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
   );
   elements['booking-workflow'].hidden = true;
   // 已經建好了，沒有東西可以「先不要」。
@@ -767,8 +770,11 @@ async function submit(ctx, event) {
   if (issues.length > 0) {
     focusField(elements[issues[0]]);
     const names = [...new Set(issues.map((id) => CHECKS[id][0]))];
+    // 很多處時不逐一列：手機上會占掉三行，蓋住正要補的欄位。
     ctx.message(
-      `還沒建立，有 ${names.length} 處要補上或修正：${names.join('、')}。`,
+      names.length > 3
+        ? `有 ${names.length} 處要補上或修正，都標了紅字。`
+        : `還沒建立，有 ${names.length} 處要補上或修正：${names.join('、')}。`,
       'error',
       'booking-form-status'
     );

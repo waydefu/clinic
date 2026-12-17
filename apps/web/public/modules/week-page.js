@@ -366,11 +366,12 @@ const controls = (event, open) =>
 
 /**
  * 展開的那一筆：與今天、找預約同一張卡片（appointment-card.js 把內容接在這一列裡）。
- * 帶 is-find，卡片才有到診、完成看診這些主要動作。
+ * 帶 is-find，卡片才有到診、完成看診這些主要動作。cell：諮詢師那一格（線上才有）。
  */
-function openHost(event, date) {
+function openHost(event, date, cell) {
   const id = escapeHtml(event.id);
-  return `<div class="appt-row is-find is-open wk-open wk-tone-${event.tone === 'live' ? (event.kind === 'follow_up' ? 'follow' : 'initial') : event.tone}" data-appointment-card="${id}" data-appointment-start="${Date.parse(event.startsAt)}" role="group" aria-label="${escapeHtml(`${event.name}的預約`)}"><div class="wk-open-head"><p class="wk-open-title"><span class="wk-open-time">${monthDay(date)}（${WEEKDAY_CHARS[(weekdayOf(date) + 6) % 7]}）${event.time}</span><strong>${escapeHtml(event.name)}</strong></p><p class="wk-open-what"><span class="appt-kind is-${event.kind === 'follow_up' ? 'follow' : 'initial'}">${event.kindLabel}</span>${event.item ? `<span>${escapeHtml(event.item)}</span>` : ''}${event.phone ? `<span class="nowrap">${escapeHtml(event.phone)}</span>` : ''}${event.tone === 'live' && event.statusText === '預約成立' ? '' : `<span class="wk-open-status is-${event.tone}">${escapeHtml(event.statusText)}</span>`}</p><button class="button wk-close" type="button" data-appointment-open="${id}" aria-expanded="true" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`收起 ${event.name} 的預約`)}">收起</button></div></div>`;
+  const consultant = cell?.(event.id) ?? '';
+  return `<div class="appt-row is-find is-open wk-open wk-tone-${event.tone === 'live' ? (event.kind === 'follow_up' ? 'follow' : 'initial') : event.tone}" data-appointment-card="${id}" data-appointment-start="${Date.parse(event.startsAt)}" role="group" aria-label="${escapeHtml(`${event.name}的預約`)}"><div class="wk-open-head"><p class="wk-open-title"><span class="wk-open-time">${monthDay(date)}（${WEEKDAY_CHARS[(weekdayOf(date) + 6) % 7]}）${event.time}</span><strong>${escapeHtml(event.name)}</strong></p><p class="wk-open-what"><span class="appt-kind is-${event.kind === 'follow_up' ? 'follow' : 'initial'}">${event.kindLabel}</span>${event.item ? `<span>${escapeHtml(event.item)}</span>` : ''}${event.phone ? `<span class="nowrap">${escapeHtml(event.phone)}</span>` : ''}${event.tone === 'live' && event.statusText === '預約成立' ? '' : `<span class="wk-open-status is-${event.tone}">${escapeHtml(event.statusText)}</span>`}</p>${consultant === '' ? '' : `<span class="appt-consultant">${consultant}</span>`}<button class="button button-secondary wk-close" type="button" data-appointment-open="${id}" aria-expanded="true" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`收起 ${event.name} 的預約`)}">收起</button></div></div>`;
 }
 
 function notesHtml(notes) {
@@ -394,7 +395,7 @@ function notesHtml(notes) {
   return out.join('');
 }
 
-function gridHtml(model, openId) {
+function gridHtml(model, openId, cell) {
   const { openDays, from, to } = model;
   const span = to - from;
   const heads = openDays
@@ -430,7 +431,7 @@ function gridHtml(model, openId) {
         )
           .map(({ appointment: event, lane: index, laneCount }) => {
             const open = event.id === openId;
-            if (open) host = openHost(event, day.date);
+            if (open) host = openHost(event, day.date, cell);
             return `<button type="button" class="wk-ev ${eventClass(event, open)}" ${controls(event, open)} title="${escapeHtml(event.label)}" data-at="${event.start - from}" data-len="${SLOT_DURATION_MINUTES}" data-lane="${index}" data-lanes="${laneCount}"><span>${escapeHtml(event.name)}</span></button>`;
           })
           .join('');
@@ -446,13 +447,13 @@ function gridHtml(model, openId) {
   return `<div class="wk wk-grid"><div class="wk-heads"><div></div>${heads}</div><div class="wk-bodies" data-origin="${from}" data-span="${span}"><div class="wk-axis" aria-hidden="true">${hours}</div>${bodies}</div>${host === '' ? '' : `<div class="wk-sheet">${host}</div>`}</div>`;
 }
 
-function listHtml(model, openId) {
+function listHtml(model, openId, cell) {
   const days = model.openDays
     .map((day) => {
       const rows = day.events
         .map((event) => {
           if (event.id === openId)
-            return `<li class="wk-open-item">${openHost(event, day.date)}</li>`;
+            return `<li class="wk-open-item">${openHost(event, day.date, cell)}</li>`;
           const note =
             event.tone === 'live'
               ? ''
@@ -471,7 +472,9 @@ function listHtml(model, openId) {
       const left =
         free === undefined || model.slotsReady === false
           ? ''
-          : `<p class="wk-meta">還能約：初診 ${free.initial} 格、回診 ${free.follow_up} 格${closures}</p>`;
+          : model.noSlots
+            ? closures && `<p class="wk-meta">${closures.slice(1)}</p>`
+            : `<p class="wk-meta">還能約：初診 ${free.initial} 格、回診 ${free.follow_up} 格${closures}</p>`;
       return `<section class="wk-daysec${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}"><h3 id="wk-head-${day.date}">${monthDay(day.date)}（${day.weekday}）${day.today ? '<span class="wk-today-mark">今天</span>' : ''}${day.extraOpen ? '<span class="wk-today-mark">加開</span>' : ''}</h3><p class="wk-meta">${hoursHtml(day.intervals)}，${day.events.length} 位</p>${left}${rows === '' ? '<p class="wk-none">沒有預約</p>' : `<ul class="wk-rows">${rows}</ul>`}</section>`;
     })
     .join('');
@@ -480,17 +483,34 @@ function listHtml(model, openId) {
 
 /**
  * 整個本週畫面。options：today（台北日期）、now（毫秒）、compact（手機與平板用清單）、
- * openId（在原地展開的預約 id）、notes（{ early, truncated, slots }）。
+ * openId（在原地展開的預約 id）、notes（{ early, truncated, slots }）、
+ * cell（(預約 id) => 諮詢師那一格的 html）。
  */
 export function renderWeek(state, weekStart, options) {
-  const { today, now = Date.now(), compact, openId, notes = {} } = options;
+  const {
+    today,
+    now = Date.now(),
+    compact,
+    openId,
+    notes = {},
+    cell
+  } = options;
   const model = weekModel(state, weekStart, today, now);
   model.slotsReady = notes.slots !== 'loading' && notes.slots !== 'failed';
   if (model.openDays.length === 0)
     return `${notesHtml(notes)}<p class="wk-empty">這一週都休診，沒有門診。</p>`;
+  // 整週沒有預約也沒有空格（多半是還沒開放）：說一次，不寫成像約滿的「0 格」，
+  // 時間表也不會看起來整片都能約。
+  model.noSlots =
+    model.slotsReady &&
+    model.openDays.every(
+      ({ free, events }) =>
+        free !== undefined &&
+        free.initial + free.follow_up + events.length === 0
+    );
   const legend = compact
     ? ''
     : '斜線是不開放的時段。紅色是過了時間還沒處理的，灰色是已經結束的。';
-  const sub = `<p class="wk-sub">${escapeHtml(model.closedText)}${legend}</p>`;
-  return `${sub}${notesHtml(notes)}${compact ? listHtml(model, openId) : gridHtml(model, openId)}`;
+  const sub = `<p class="wk-sub">${escapeHtml(model.closedText)}${legend}</p>${model.noSlots ? '<p class="wk-note" role="status">這一週目前沒有可以約的時段。</p>' : ''}`;
+  return `${sub}${notesHtml(notes)}${compact ? listHtml(model, openId, cell) : gridHtml(model, openId, cell)}`;
 }

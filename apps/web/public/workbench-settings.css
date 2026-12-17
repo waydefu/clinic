@@ -517,12 +517,22 @@ html:has(#schedule-dock:not([hidden])) {
   padding-top: var(--space-2xs);
 }
 
+/* 營業時間版本是任務文字，手機上也要 16px。 */
+#schedule-version-chip {
+  font-size: var(--text-body);
+}
+
+/* 收合鈕：外框＋原生三角形（不改 display，三角形才留著），看得出能按。 */
 .st-fold > summary {
-  align-items: center;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
   cursor: pointer;
-  display: flex;
   font-weight: var(--weight-bold);
+  margin-top: var(--space-sm);
+  max-width: 100%;
   min-height: var(--control-height-md);
+  padding: var(--space-2xs) var(--space-xs);
+  width: fit-content;
 }
 
 .st-danger {

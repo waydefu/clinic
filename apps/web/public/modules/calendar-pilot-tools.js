@@ -186,7 +186,7 @@ export function createTools(k) {
     <div data-client-form class="cp-correction" data-correction-form>
       <div class="cp-row"><div><h2>修正格式</h2></div><button class="cp-button" type="button" data-close-correction>關閉</button></div>
       <label>這是哪一種<select name="kind"><option value="appointment">預約</option><option value="busy">忙碌</option></select></label>
-      <fieldset data-appointment-correction><legend>預約</legend><div class="cp-form"><label>客人<select name="patientCode"></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label><span>可預約的 30 分鐘時段<span class="cp-nowrap">（台北）</span></span><select name="startsAt"></select></label></div></fieldset>
+      <fieldset data-appointment-correction><legend>預約</legend><div class="cp-form"><label>客人<select name="patientCode"><option value="">請選客人</option></select></label><label>初診或回診<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>看什麼<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label>時間（只列還能約的）<select name="startsAt"></select></label></div></fieldset>
       <fieldset data-busy-correction hidden><legend>忙碌</legend><div class="cp-form"><label>原因<select name="busyReason"><option value="meeting">會議</option><option value="leave">休假</option><option value="training">教育訓練</option><option value="other">其他</option></select></label><label>時間類型<select name="timeKind"><option value="timed">指定起訖</option><option value="all_day">整天／跨日</option></select></label><label data-timed-field><span>開始時間<span class="cp-nowrap">（台北）</span></span><input name="busyStartsAt" type="datetime-local" step="60" required /></label><label data-timed-field><span>結束時間<span class="cp-nowrap">（台北）</span></span><input name="busyEndsAt" type="datetime-local" step="60" required /></label><label data-all-day-field hidden>開始日期<input name="startDate" type="date" required disabled /></label><label data-all-day-field hidden><span>結束日期<span class="cp-nowrap">（不含）</span></span><input name="endDate" type="date" required disabled /></label></div></fieldset>
       <p class="cp-alert" data-tone="error" role="alert" id="cp-correction-error" data-correction-error hidden></p>
       <button class="cp-button cp-button-primary" type="submit">確認並送出</button>
@@ -286,8 +286,10 @@ export function createTools(k) {
         const fields = Object.fromEntries(new FormData(form));
         let correction;
         if (fields.kind === 'appointment') {
+          // 不預先選人：預設成名單第一位，沒改就送出會約到別人。
+          if (!fields.patientCode) throw invalid('請選客人。', 'patientCode');
           if (!fields.startsAt)
-            throw invalid('目前沒有可預約的 30 分鐘時段。', 'startsAt');
+            throw invalid('目前沒有可預約的時段。', 'startsAt');
           correction = {
             kind: 'appointment',
             patientCode: fields.patientCode,

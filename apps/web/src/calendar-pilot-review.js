@@ -181,6 +181,8 @@ export function candidateCategory(candidate) {
 }
 
 export function candidateGroup(candidate) {
+  // 標題讀得出是誰：和標題一樣算「預約」，不算「要看一下」。
+  if (candidate.titlePrefill !== undefined) return 'appointment';
   const category = candidateCategory(candidate);
   return category === 'appointment' || category === 'busy' ? category : 'look';
 }
@@ -264,7 +266,7 @@ export function candidateDetail(candidate, takeable = false) {
 }
 
 const TAKEOVER_NEXT =
-  '請到 Google 日曆把它改成 30 分鐘的一般事件，或改用「建立預約」另外約。';
+  '請到 Google 日曆改成 30 分鐘、只有一次的，或到工作臺按「建立預約」另外約。';
 const TAKEOVER_OFF_GRID =
   '時間沒有對到時段（初診整點或半點，回診 15 分或 45 分）。';
 
@@ -277,16 +279,16 @@ export function takeoverBlock(candidate, availability) {
   const { startsAt, endsAt, titlePrefill } = candidate;
   if (startsAt === null || endsAt === null)
     return {
-      reason: '這是整天或重複的事件。',
+      reason: '這一格是整天的，或會重複。',
       next: TAKEOVER_NEXT
     };
   const start = Date.parse(startsAt);
   const end = Date.parse(endsAt);
   if (Number.isNaN(start) || Number.isNaN(end))
-    return { reason: '這筆事件的時間讀不出來。', next: TAKEOVER_NEXT };
+    return { reason: '這一格的時間讀不出來。', next: TAKEOVER_NEXT };
   if (end - start !== SLOT_DURATION_MINUTES * 60_000)
     return {
-      reason: `時間長度不是 ${SLOT_DURATION_MINUTES} 分鐘，沒有對到一格時段。`,
+      reason: `這一格不是 ${SLOT_DURATION_MINUTES} 分鐘。`,
       next: TAKEOVER_NEXT
     };
   const minute = new Date(start).getUTCMinutes();

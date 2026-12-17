@@ -169,6 +169,8 @@ test.describe('線上登入畫面', () => {
   // 登入卡、登出未完成、讀取失敗在 320×200% 曾經橫向溢出 128～231 px。
   for (const [name, open, button] of [
     ['登入', (page: Page) => openOnlineSignin(page), '用 Google 帳號登入'],
+    // 本機測試的帳號密碼登入：欄位曾固定 17rem，200% 時比 320 的螢幕還寬。
+    ['測試登入', (page: Page) => page.goto('/staff'), '登入'],
     [
       '登出未完成',
       async (page: Page) => {

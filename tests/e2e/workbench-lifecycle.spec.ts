@@ -2920,7 +2920,7 @@ test.describe('W2 第二輪', () => {
         page.locator('#slots [data-slot-day][tabindex="0"]')
       ).toBeFocused();
       await expect(page.locator('#booking-form-status')).toContainText(
-        '有 7 處要補上或修正：時段、姓名、電話、生日、國籍、看什麼、告知方式。'
+        '有 7 處要補上或修正，都標了紅字。'
       );
       expectUnder(await placement(), [
         'booking-slot-group',

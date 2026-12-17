@@ -904,7 +904,12 @@ function showFieldErrors(only = touched) {
 function updateSubmitState() {
   showFieldErrors();
   const { name, phone, nationality } = patientInput();
-  elements['patient-phone-hint'].textContent = phoneHint(nationality);
+  // 填之前就說要哪種號碼；已經有紅字時不重複。
+  elements['patient-phone-hint'].textContent =
+    phoneHint(nationality) ||
+    (elements['patient-phone-error'].hidden
+      ? '請填 09 開頭的手機，例如 0912345678。'
+      : '');
   elements['booking-contact-summary'].textContent = hasReturnSession()
     ? '聯絡資料：已確認回診身分，沿用原聯絡資料。'
     : `聯絡資料：${name.trim() ? '已填寫姓名' : '尚未填寫姓名'}；${phone.trim() ? '電話末四碼 ' + phone.replace(/\D/g, '').slice(-4) : '尚未填寫電話'}`;

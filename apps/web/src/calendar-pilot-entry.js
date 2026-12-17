@@ -613,7 +613,7 @@ function candidateDecisions(candidate) {
         ? decision('reject', '標記已處理', '已標記為已處理。')
         : decision(
             'reject',
-            '標記已處理',
+            candidate.titlePrefill ? '不新增預約' : '標記已處理',
             '已標記為已處理。',
             `Google 日曆上的${name}不會對應到任何預約，也不會寫入診所資料。`
           )
@@ -714,10 +714,9 @@ function candidateItem(candidate, correctionContext) {
   const block = handmade
     ? takeoverBlock(candidate, correctionContext.availability)
     : undefined;
-  detail.textContent = candidateDetail(
-    candidate,
-    handmade && block === undefined
-  );
+  // 不能直接新增時，原因與下一步寫在下面那一段，這裡不再叫人先去約。
+  if (block === undefined || candidate.titlePrefill !== undefined)
+    detail.textContent = candidateDetail(candidate, handmade);
   if (detail.textContent === '') detail.remove();
   // 兩邊的時間已經在卡片上；只有時間以外的欄位變了才寫變更了什麼。
   const others = (candidate.changedFields ?? []).filter(

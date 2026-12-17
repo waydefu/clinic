@@ -200,10 +200,83 @@ describe('本週頁畫什麼', () => {
     expect(narrow).not.toContain('class="wk-row ');
   });
 
+  it('展開的那一筆有諮詢師那一格（線上才有）；沒有就不留空格', () => {
+    const state = stateWith(['appointment_a', '13:30', 'initial']);
+    const options = {
+      today: '2030-01-02',
+      now: at('11:00'),
+      openId: 'appointment_a'
+    };
+    for (const compact of [true, false]) {
+      expect(
+        renderWeek(state, WEEK, {
+          ...options,
+          compact,
+          cell: (id: string) => `<b>${id} 的諮詢師</b>`
+        })
+      ).toContain(
+        '<span class="appt-consultant"><b>appointment_a 的諮詢師</b></span>'
+      );
+      expect(renderWeek(state, WEEK, { ...options, compact })).not.toContain(
+        'appt-consultant'
+      );
+    }
+  });
+
+  it('整週沒有預約也沒有空格：兩種版面都說目前不能約，不寫成像約滿的「0 格」', () => {
+    const none = '這一週目前沒有可以約的時段。';
+    const state: any = initialState();
+    state.slots = [];
+    for (const compact of [true, false])
+      expect(
+        renderWeek(state, WEEK, {
+          today: '2029-12-30',
+          now: at('11:00', '2029-12-30'),
+          compact
+        })
+      ).toContain(none);
+    expect(list(state, at('11:00', '2029-12-30'), '2029-12-30')).not.toContain(
+      '還能約'
+    );
+    // 時段還在讀：還不知道有沒有空，不先下結論。
+    expect(
+      renderWeek(state, WEEK, {
+        today: '2029-12-30',
+        now: at('11:00', '2029-12-30'),
+        compact: true,
+        notes: { slots: 'loading' }
+      })
+    ).not.toContain(none);
+    // 有人約就不是「還沒開放」。
+    const booked = stateWith(['appointment_a', '13:30', 'initial']);
+    booked.slots = [];
+    expect(
+      renderWeek(booked, WEEK, {
+        today: '2029-12-30',
+        now: at('11:00', '2029-12-30'),
+        compact: true
+      })
+    ).not.toContain(none);
+  });
+
   it('可約格數：只算今天起還沒訂走的；時段還沒讀好時不寫、讀不到時給重試', () => {
     const state: any = initialState();
+    const slot = (id: string, time: string, kind: string, taken?: string) => ({
+      id,
+      kind,
+      startsAt: new Date(at(time)).toISOString(),
+      reservationId: taken
+    });
+    state.slots = [
+      slot('slot_past', '10:00', 'initial'),
+      slot('slot_free', '14:00', 'initial'),
+      slot('slot_taken', '14:30', 'initial', 'appointment_x'),
+      slot('slot_return', '14:15', 'follow_up')
+    ];
     const options = { today: '2030-01-02', now: at('11:00'), compact: true };
-    expect(renderWeek(state, WEEK, options)).toContain('還能約：初診');
+    expect(renderWeek(state, WEEK, options)).toContain(
+      '還能約：初診 1 格、回診 1 格'
+    );
     const failed = renderWeek(state, WEEK, {
       ...options,
       notes: { slots: 'failed' }

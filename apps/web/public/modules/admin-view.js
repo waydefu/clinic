@@ -516,10 +516,16 @@ export function renderNextUp(state, now = Date.now()) {
     return '<p class="next-up-empty">今天沒有下一位了。</p>';
   const record = patient(state, next.patientId);
   const [, tint, period] = periodOf(next.startsAt);
+  // 清單只帶諮詢師編號時，名字從名單找（同 consultant-ui.js）。
+  const consultant =
+    next.consultant?.displayName ??
+    state.consultants?.find(
+      (item) => item.consultantId === next.consultant?.consultantId
+    )?.displayName;
   const meta = [
     whatLine(next),
     record?.phone,
-    next.consultant?.displayName && `諮詢師 ${next.consultant.displayName}`
+    consultant && `諮詢師 ${consultant}`
   ]
     .filter(Boolean)
     .map((text) => `<span>${escapeHtml(text)}</span>`)
@@ -919,7 +925,7 @@ export function renderFollowUps(state, editingIds = new Set()) {
           (assignment !== undefined && canReassign);
         managerField = canEditManager
           ? `<label class="follow-up-field follow-up-manager">個管師<select name="managerId"><option value="">${assignment ? '維持目前指派' : '暫不指派'}</option>${managerOptions}</select><span class="field-hint">${assignment ? `目前個管師：${escapeHtml(managerLabel(state, assignment.managerId))}` : '可在此首次指派，後續改派限主管'}</span></label>`
-          : `<div class="read-only-field follow-up-field follow-up-manager"><span>目前個管師</span><strong>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '尚未指派')}</strong></div>`;
+          : `<div class="read-only-field follow-up-field follow-up-manager"><span>目前個管師</span><strong>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '還沒指派')}</strong></div>`;
       }
       // W4（業主 2026-07-27）：病歷號碼填在這裡。這是櫃台第一次真的拿得到號碼的
       // 時機——患者已經到診、病歷已經開出來了。號碼掛在**患者**身上（回診時是
@@ -981,8 +987,8 @@ export function renderCaseAssignments(state) {
         .join('');
       const verb = assignment ? '改派' : '指派';
       const manager = canEdit
-        ? `<div data-client-form class="case-form" data-case-form="${escapeHtml(appointment.id)}"><select name="managerId" required aria-label="${escapeHtml(`${who} 的個管師`)}">${assignment ? '' : '<option value="" selected data-current>未指派</option>'}${options}</select><button class="button button-primary" type="submit" aria-label="${escapeHtml(`${verb}${who} 的個管師`)}">${verb}</button></div>`
-        : `<span>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '未指派')}</span>`;
+        ? `<div data-client-form class="case-form" data-case-form="${escapeHtml(appointment.id)}"><select name="managerId" required aria-label="${escapeHtml(`${who} 的個管師`)}">${assignment ? '' : '<option value="" selected data-current>還沒指派</option>'}${options}</select><button class="button button-primary" type="submit" aria-label="${escapeHtml(`${verb}${who} 的個管師`)}">${verb}</button></div>`
+        : `<span>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '還沒指派')}</span>`;
       return `<li class="case-row" data-case-row="${escapeHtml(appointment.id)}"><span class="case-who"><strong>${escapeHtml(who)}</strong><span>${[
         dayLabel(appointment.startsAt),
         formatTime(appointment.startsAt),

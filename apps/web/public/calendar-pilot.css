@@ -740,7 +740,7 @@ a.cp-button {
 }
 .cp-correction legend {
   color: var(--forest);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   font-weight: var(--weight-bold);
 }
 /* 同步指標：手機上收成一行摘要（點開看時間），桌機預設展開。 */

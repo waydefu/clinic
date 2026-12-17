@@ -208,8 +208,12 @@ export function mount(ctx) {
   // confirm 沿用工作臺那一個：載不到或太久會說明，不會按了沒反應。
   const { confirm, confirmWithReason, elements, message, post, runUiAction } =
     ctx;
-  // 今天與找預約兩張清單的列都有諮詢師那一格。
-  const lists = [elements['today-list'], elements.appointments];
+  // 今天、找預約的列，與本週頁展開的那一筆，都有諮詢師那一格。
+  const lists = [
+    elements['today-list'],
+    elements.appointments,
+    elements['week-view']
+  ];
 
   // 改選就儲存：存檔中停用並顯示進度；失敗還原原值並說明。
   const save = async (select) => {

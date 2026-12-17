@@ -34,6 +34,31 @@ describe('staff next-up card without a patient record', () => {
       /[0-9a-f]{32}|term_|_001|409：|末 4 碼/
     );
   });
+
+  it('names the consultant from the roster when the list only carries the id', () => {
+    const state = {
+      patients: [],
+      consultants: [
+        { consultantId: 'consultant_a', displayName: '合成諮詢師' }
+      ],
+      appointments: [
+        {
+          id: HEX_ID,
+          patientId: 'patient_a',
+          status: 'confirmed',
+          startsAt: '2030-01-01T02:00:00.000+08:00',
+          bookingKind: 'initial',
+          consultant: { consultantId: 'consultant_a' }
+        }
+      ]
+    };
+    const now = Date.parse('2029-12-31T17:00:00.000Z');
+    expect(renderNextUp(state, now)).toContain('諮詢師 合成諮詢師');
+    // 名單讀不到就不寫，不露出編號。
+    const html = renderNextUp({ ...state, consultants: undefined }, now);
+    expect(html).not.toContain('諮詢師');
+    expect(html).not.toContain('consultant_a');
+  });
 });
 
 describe('W12 plain-language copy', () => {

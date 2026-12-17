@@ -281,12 +281,12 @@ function setOpen(row, open) {
   for (const button of row.querySelectorAll('[data-appointment-open]'))
     if (button.localName === 'button') {
       button.setAttribute('aria-expanded', String(open));
-      // 找預約的按鈕：開著就寫「收合」。
+      // 找預約的按鈕：開著就寫「收起」（與本週頁同一個說法）。
       if (button.classList.contains('appt-open')) {
-        button.textContent = open ? '收合' : '打開';
+        button.textContent = open ? '收起' : '打開';
         button.setAttribute(
           'aria-label',
-          `${open ? '收合' : '打開'} ${button.dataset.who ?? ''} 的預約`
+          `${open ? '收起' : '打開'} ${button.dataset.who ?? ''} 的預約`
         );
       }
     }
