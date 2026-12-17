@@ -1,4 +1,9 @@
-import { createHash, randomBytes, timingSafeEqual } from 'node:crypto';
+import {
+  createHash,
+  randomBytes,
+  randomUUID,
+  timingSafeEqual
+} from 'node:crypto';
 
 import { HttpException, NotFoundException } from '@nestjs/common';
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
@@ -18,6 +23,7 @@ import type { StaffStepUpStatusResponse } from '@beauessence/contracts';
 import { isRole } from '@beauessence/domain';
 
 import { CANDIDATE_ROLE_PERMISSIONS } from '../../platform/authorization/rbac.js';
+import type { StructuredLogger } from '../../platform/runtime/structured-logger.js';
 
 import type { FreshReauthenticationVerifier } from '../../business-delivery/reauthentication.js';
 import {
@@ -29,7 +35,11 @@ import {
   StepUpError
 } from '../../platform/errors/api-error.js';
 import type { StepUpMode } from './step-up-config.js';
-import { type StepUpKeyBinding, type StepUpKeyPort } from './step-up-keys.js';
+import {
+  StepUpKeyUnavailableError,
+  type StepUpKeyBinding,
+  type StepUpKeyPort
+} from './step-up-keys.js';
 import {
   AttemptRecordSchema,
   FactorRecordSchema,
@@ -60,6 +70,7 @@ export interface StaffStepUpDependencies {
   readonly project: string;
   readonly reauthentication: Pick<FreshReauthenticationVerifier, 'assertFresh'>;
   readonly nowUtc: () => string;
+  readonly logger: StructuredLogger;
 }
 
 function hashOf(value: string): string {
@@ -117,7 +128,31 @@ export class StaffStepUpService {
       if (error instanceof PlatformError || error instanceof HttpException)
         throw error;
       // Key service or store trouble: nothing passes, nothing is counted.
+      this.logUnavailable(
+        error instanceof StepUpKeyUnavailableError
+          ? 'STEP_UP_KEY_UNAVAILABLE'
+          : 'STEP_UP_STORE_ERROR'
+      );
       throw new ServiceUnavailableError();
+    }
+  }
+
+  /** A fixed reason code only: never a code, secret, ciphertext or key name. */
+  private logUnavailable(errorCode: string): void {
+    try {
+      this.deps.logger.emit({
+        timestamp: this.deps.nowUtc(),
+        environment: 'internal_test',
+        service: 'api',
+        correlationId: randomUUID(),
+        operation: 'staff_step_up',
+        result: 'error',
+        errorCode,
+        durationMs: 0,
+        retryState: 'none'
+      });
+    } catch {
+      // Logging must never change the answer.
     }
   }
 
@@ -201,13 +236,17 @@ export class StaffStepUpService {
 
   // ---- enrollment -------------------------------------------------------
 
+  /** Closed by default, and closed looks like a missing route. */
+  public assertEnrollmentOpen(): void {
+    if (!this.deps.enrollmentOpen) throw new NotFoundException();
+  }
+
   private async enrollmentGate(
     actor: StepUpActor,
     reauthenticationToken: string | undefined,
     now: string
   ): Promise<StepUpKeyPort> {
-    // Closed by default, and closed looks like a missing route.
-    if (!this.deps.enrollmentOpen) throw new NotFoundException();
+    this.assertEnrollmentOpen();
     if (!isEnrollingRole(actor.actorRole)) throw new AuthorizationDeniedError();
     if (this.deps.mode === 'firebase')
       await this.deps.reauthentication.assertFresh({

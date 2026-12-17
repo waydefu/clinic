@@ -2,6 +2,7 @@ import 'reflect-metadata';
 
 import { afterEach, describe, expect, it } from 'vitest';
 
+import { NOOP_STRUCTURED_LOGGER } from '../../platform/runtime/structured-logger.js';
 import { StaffStepUpModule } from './staff-step-up.module.js';
 import { StaffStepUpService } from './staff-step-up.service.js';
 import { STAFF_STEP_UP_SERVICE } from './step-up.tokens.js';
@@ -12,12 +13,13 @@ const factory = () => {
     StaffStepUpModule
   ) as Array<{
     provide?: unknown;
-    useFactory?: () => unknown;
+    useFactory?: (logger: unknown) => unknown;
   }>;
   const provider = providers.find(
     (entry) => entry.provide === STAFF_STEP_UP_SERVICE
   );
-  return provider?.useFactory as () => unknown;
+  const create = provider?.useFactory;
+  return () => create?.(NOOP_STRUCTURED_LOGGER);
 };
 
 const saved = { ...process.env };

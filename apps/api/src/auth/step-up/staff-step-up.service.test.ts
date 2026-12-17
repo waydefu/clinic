@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { base32Encode } from '@beauessence/domain/step-up.node';
 import { describe, expect, it } from 'vitest';
 
+import { StepUpKeyUnavailableError } from './step-up-keys.js';
 import {
   AuthenticationRequiredError,
   AuthorizationDeniedError,
@@ -456,6 +457,40 @@ describe('verify', () => {
     await expect(h.service.verify(ACTOR, '123456')).rejects.toBeInstanceOf(
       ServiceUnavailableError
     );
+  });
+});
+
+describe('a 503 from the key service or the store', () => {
+  it('logs only a fixed reason code, never a value', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    const correct = await h.codeAt();
+    h.keys.decrypt = () => Promise.reject(new StepUpKeyUnavailableError());
+    await expect(h.service.verify(ACTOR, correct)).rejects.toBeInstanceOf(
+      ServiceUnavailableError
+    );
+    expect(h.logs).toMatchObject([
+      {
+        operation: 'staff_step_up',
+        result: 'error',
+        errorCode: 'STEP_UP_KEY_UNAVAILABLE'
+      }
+    ]);
+    const logged = JSON.stringify(h.logs);
+    expect(logged).not.toContain(correct);
+    expect(logged).not.toContain(ACTOR.sessionId);
+  });
+
+  it('tells a store failure from a key failure by that code alone', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    const correct = await h.codeAt();
+    h.db.failWrite = () => true;
+    await expect(h.service.verify(ACTOR, correct)).rejects.toBeInstanceOf(
+      ServiceUnavailableError
+    );
+    expect(h.logs).toMatchObject([{ errorCode: 'STEP_UP_STORE_ERROR' }]);
+    expect(JSON.stringify(h.logs)).not.toContain(correct);
   });
 });
 

@@ -62,6 +62,7 @@ export class StaffStepUpController {
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
+    this.service.assertEnrollmentOpen();
     const { permit } = StaffStepUpEnrollStartRequestSchema.parse(body);
     return admitResponse(
       StaffStepUpEnrollStartResponseSchema,
@@ -79,6 +80,7 @@ export class StaffStepUpController {
     @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
     @Req() request: CalendarPilotAuthenticatedRequest
   ) {
+    this.service.assertEnrollmentOpen();
     const { permit, code } = StaffStepUpEnrollConfirmRequestSchema.parse(body);
     await this.service.enrollConfirm(
       this.actor(request),

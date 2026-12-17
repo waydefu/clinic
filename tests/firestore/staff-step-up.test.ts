@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { SensitiveOperationGate } from '../../apps/api/src/auth/step-up/sensitive-operation-gate.js';
 import { StaffStepUpService } from '../../apps/api/src/auth/step-up/staff-step-up.service.js';
+import { NOOP_STRUCTURED_LOGGER } from '../../apps/api/src/platform/runtime/structured-logger.js';
 import { FakeStepUpKeys } from '../helpers/step-up-fake-keys.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
@@ -64,7 +65,8 @@ beforeEach(async () => {
     keys,
     project: 'project-alpha-demo',
     reauthentication,
-    nowUtc: () => new Date(clock.ms).toISOString()
+    nowUtc: () => new Date(clock.ms).toISOString(),
+    logger: NOOP_STRUCTURED_LOGGER
   });
   gate = new SensitiveOperationGate('server', reauthentication, db);
   await db

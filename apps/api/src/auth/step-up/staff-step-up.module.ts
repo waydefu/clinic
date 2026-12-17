@@ -6,6 +6,10 @@ import { getFirestore } from 'firebase-admin/firestore';
 import { FreshReauthenticationVerifier } from '../../business-delivery/reauthentication.js';
 import { CalendarPilotModule } from '../../calendar/calendar-pilot.module.js';
 import { ApiSafetyModule } from '../../firestore/api-safety.module.js';
+import {
+  STRUCTURED_LOGGER,
+  type StructuredLogger
+} from '../../platform/runtime/structured-logger.js';
 import { defaultFirebaseApp } from '../../platform/runtime/firebase-admin-app.js';
 import { StepUpSessionGuard } from '../calendar-pilot.guard.js';
 import { StaffStepUpController } from './staff-step-up.controller.js';
@@ -30,7 +34,8 @@ import { STAFF_STEP_UP_SERVICE } from './step-up.tokens.js';
     StepUpSessionGuard,
     {
       provide: STAFF_STEP_UP_SERVICE,
-      useFactory: () => {
+      inject: [STRUCTURED_LOGGER],
+      useFactory: (logger: StructuredLogger) => {
         const app = defaultFirebaseApp();
         const keyName = stepUpKmsKeyName(process.env);
         const project = (process.env['GOOGLE_CLOUD_PROJECT'] ?? '').trim();
@@ -51,7 +56,8 @@ import { STAFF_STEP_UP_SERVICE } from './step-up.tokens.js';
           keys,
           project,
           reauthentication: new FreshReauthenticationVerifier(getAuth(app)),
-          nowUtc: () => new Date().toISOString()
+          nowUtc: () => new Date().toISOString(),
+          logger
         });
       }
     }

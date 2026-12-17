@@ -3,6 +3,9 @@ import 'reflect-metadata';
 import { describe, expect, it, vi } from 'vitest';
 import { ZodError } from 'zod';
 
+import { NotFoundException } from '@nestjs/common';
+
+import { makeHarness } from '../../../../../tests/helpers/step-up-harness.js';
 import { AuthenticationRequiredError } from '../../platform/errors/api-error.js';
 import { StepUpSessionGuard } from '../calendar-pilot.guard.js';
 import { StaffStepUpController } from './staff-step-up.controller.js';
@@ -13,6 +16,7 @@ const service = () => ({
   status: vi.fn(() => Promise.resolve(status)),
   verify: vi.fn(() => Promise.resolve(status)),
   end: vi.fn(() => Promise.resolve(status)),
+  assertEnrollmentOpen: vi.fn(),
   enrollStart: vi.fn(),
   enrollConfirm: vi.fn(() => Promise.resolve())
 });
@@ -89,5 +93,21 @@ describe('StaffStepUpController', () => {
         request('session_alpha')
       )
     ).resolves.toEqual({ enrolled: true });
+  });
+
+  it('answers a missing route, not a body error, while enrollment is closed', async () => {
+    const controller = new StaffStepUpController(
+      makeHarness({ enrollmentOpen: false }).service
+    );
+    await expect(
+      controller.enrollStart(
+        { nonsense: 1 },
+        undefined,
+        request('session_alpha')
+      )
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      controller.enrollConfirm(undefined, undefined, request('session_alpha'))
+    ).rejects.toBeInstanceOf(NotFoundException);
   });
 });

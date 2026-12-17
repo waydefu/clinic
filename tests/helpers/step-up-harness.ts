@@ -35,6 +35,7 @@ export function makeHarness(
   const db = new MemoryFirestore();
   const keys = new FakeStepUpKeys();
   const clock = { ms: START };
+  const logs: unknown[] = [];
   const reauthentication = {
     assertFresh: (input: { idToken: string | undefined }) =>
       (options.reauthentication ?? (() => Promise.resolve()))(input)
@@ -47,7 +48,8 @@ export function makeHarness(
     keys: options.withKeys === false ? undefined : keys,
     project: PROJECT,
     reauthentication,
-    nowUtc: () => new Date(clock.ms).toISOString()
+    nowUtc: () => new Date(clock.ms).toISOString(),
+    logger: { emit: (entry) => logs.push(entry) }
   });
   const gate = new SensitiveOperationGate(
     mode,
@@ -117,6 +119,7 @@ export function makeHarness(
 
   return {
     db,
+    logs,
     keys,
     clock,
     service,
