@@ -1599,6 +1599,7 @@ textarea {
 /* 查詢對話框的標題與「關閉」：放大文字時關閉鍵換到下一行，不撐寬對話框。 */
 .patient-body .booking-management-heading-row {
   flex-wrap: wrap;
+  margin-bottom: var(--space-2xs);
 }
 /* 生日月、日兩格最寬 5.5rem（兩位數），放大文字時跟著欄寬縮：固定寬度的最小內容
    寬度縮不下來，會把 fieldset 與對話框撐寬。 */

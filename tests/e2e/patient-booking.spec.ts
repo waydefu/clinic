@@ -141,7 +141,11 @@ test.describe('患者線上預約', () => {
       '週六 10:00–18:00'
     ]);
     // 第一次寫入才會把狀態存進 localStorage。
-    await createPatientInitialBooking(page);
+    await createPatientInitialBooking(page, {
+      name: '門診時間患者',
+      phone: '0977000333',
+      birth: { month: '04', day: '18' }
+    });
     await page.evaluate((key) => {
       const state = JSON.parse(window.localStorage.getItem(key)!);
       state.schedule.weeklyAvailability = [

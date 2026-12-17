@@ -1791,7 +1791,7 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   await runUiAction({
     control,
     pendingLabel: '查詢中…',
-    pendingMessage: '正在查詢預約。',
+    pendingMessage: '正在查詢回診。',
     anchorId: 'booking-lookup-status',
     context,
     action: async () => {

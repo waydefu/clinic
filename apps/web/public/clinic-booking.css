@@ -289,6 +289,8 @@ html {
 }
 
 .booking-facts li {
+  /* 行數不同的格子都從上緣對齊：門診時間可能有兩行以上。 */
+  align-content: start;
   align-items: center;
   column-gap: var(--space-xs);
   display: grid;
