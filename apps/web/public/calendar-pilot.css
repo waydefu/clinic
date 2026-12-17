@@ -4,34 +4,32 @@
 /* 淡彩卡片：預約＝綠、忙碌＝霧藍、要看一下＝蜜黃、提醒＝淡紅；每一組兩個值是
  * 漸層的起點與終點。淺色用定值，護眼與深色由該主題的 token 調出來。 */
 :root {
-  --tint-leaf-1: #f1f7ef;
-  --tint-leaf-2: #cfe3d1;
-  --tint-mist-1: #f0f5f9;
-  --tint-mist-2: #c9dce8;
-  --tint-honey-1: #fdf7e6;
-  --tint-honey-2: #f5e2ae;
-  --tint-alert-1: #fcefeb;
-  --tint-alert-2: #f5d6ce;
+  --cp-leaf-1: #f1f7ef;
+  --cp-leaf-2: #cfe3d1;
+  --cp-mist-1: #f0f5f9;
+  --cp-mist-2: #c9dce8;
+  --cp-honey-1: #fdf7e6;
+  --cp-honey-2: #f5e2ae;
+  --cp-alert-1: #fcefeb;
+  --cp-alert-2: #f5d6ce;
   --cp-paper: #fff;
   /* 審核頁狀態列一行的高度：一行字加上下內距與框（1lh 以使用處的行高計算）。 */
   --status-row: calc(1lh + 2 * var(--space-3xs) + 2px);
   --cp-mark: #f3d37f;
   --cp-mark-del: #edc1b6;
-  --tint-1: var(--tint-leaf-1);
-  --tint-2: var(--tint-leaf-2);
-  --font-figure:
-    'Noto Serif TC', 'Noto Serif CJK TC', 'Songti TC', 'PMingLiU', serif;
+  --tint-1: var(--cp-leaf-1);
+  --tint-2: var(--cp-leaf-2);
 }
 :root[data-theme='warm'],
 :root[data-theme='dark'] {
-  --tint-leaf-1: var(--success-soft);
-  --tint-leaf-2: var(--forest-light);
-  --tint-mist-1: var(--info-soft);
-  --tint-mist-2: color-mix(in srgb, var(--info-text) 22%, var(--info-soft));
-  --tint-honey-1: var(--amber-light);
-  --tint-honey-2: color-mix(in srgb, var(--amber) 24%, var(--amber-light));
-  --tint-alert-1: var(--danger-light);
-  --tint-alert-2: color-mix(in srgb, var(--danger) 22%, var(--danger-light));
+  --cp-leaf-1: var(--success-soft);
+  --cp-leaf-2: var(--forest-light);
+  --cp-mist-1: var(--info-soft);
+  --cp-mist-2: color-mix(in srgb, var(--info-text) 22%, var(--info-soft));
+  --cp-honey-1: var(--amber-light);
+  --cp-honey-2: color-mix(in srgb, var(--amber) 24%, var(--amber-light));
+  --cp-alert-1: var(--danger-light);
+  --cp-alert-2: color-mix(in srgb, var(--danger) 22%, var(--danger-light));
   --cp-paper: var(--canvas);
   --cp-mark: color-mix(in srgb, var(--amber) 55%, var(--surface));
   --cp-mark-del: color-mix(in srgb, var(--danger) 45%, var(--surface));
@@ -415,7 +413,7 @@ a.cp-button {
 .cp-head > .cp-alert,
 .cp-head > .cp-syncbox > .cp-alert {
   border-color: var(--danger-line);
-  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+  background: linear-gradient(112deg, var(--cp-alert-1), var(--cp-alert-2));
   color: var(--ink);
   font-weight: var(--weight-bold);
 }
@@ -501,12 +499,12 @@ a.cp-button {
   color: var(--ink);
 }
 .cp-list-item.cp-event[data-candidate-group='busy'] {
-  --tint-1: var(--tint-mist-1);
-  --tint-2: var(--tint-mist-2);
+  --tint-1: var(--cp-mist-1);
+  --tint-2: var(--cp-mist-2);
 }
 .cp-list-item.cp-event[data-candidate-group='look'] {
-  --tint-1: var(--tint-honey-1);
-  --tint-2: var(--tint-honey-2);
+  --tint-1: var(--cp-honey-1);
+  --tint-2: var(--cp-honey-2);
 }
 .cp-event[data-candidate-group] > .cp-row {
   display: grid;

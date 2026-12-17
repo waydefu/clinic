@@ -48,6 +48,8 @@ html.synthetic-workbench-ready .cp-boot-status {
   /* 手機底部導覽的高度（不含 safe-area）；內容尾端與捲動定位都要讓出它。 */
   --tabs-height: 3.75rem;
   --nav-width: 13.5rem;
+  /* 樣稿的紙白：淡彩只留給側欄、卡片與按鈕。護眼與深色維持各自的底色。 */
+  --canvas: #fff;
 }
 :root[data-theme='warm'] {
   --tint-honey-1: #f8efd2;
@@ -160,11 +162,6 @@ html.synthetic-workbench-ready .cp-boot-status {
   text-align: left;
   text-decoration: none;
   width: 100%;
-}
-.nav-bell,
-.topbar-find {
-  background: var(--surface);
-  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .workspace-nav a:hover,
 .nav-bell:hover,
@@ -507,6 +504,8 @@ a.button {
   }
   .topbar > .topbar-find,
   .nav-bell {
+    background: var(--surface);
+    box-shadow: inset 0 0 0 1px var(--line-strong);
     display: flex;
     justify-content: center;
     min-height: var(--control-height-md);
@@ -553,7 +552,8 @@ a.button {
   #workspace-navigation a {
     border-radius: 0;
     flex-direction: column;
-    font-size: var(--text-body);
+    /* 放大文字時最多到 6vw：兩個字留在同一行，不會一字一行。 */
+    font-size: min(var(--text-body), 6vw);
     gap: var(--space-4xs);
     justify-content: center;
     line-height: 1.3;
@@ -564,7 +564,7 @@ a.button {
   }
   #workspace-navigation a.is-active {
     background: none;
-    box-shadow: inset 0 0.2rem 0 var(--forest);
+    box-shadow: inset 0 0.2rem 0 var(--action-line);
   }
   #workspace-navigation em {
     margin: 0;
