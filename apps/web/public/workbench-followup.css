@@ -1,0 +1,352 @@
+/* 回診頁專用（要聯絡的客人、還沒登錄、還沒約）；admin-bootstrap 打開回診頁時才載入。
+   這份在 workbench.css 之後載入，同樣重的選擇器以這裡為準。 */
+
+/* 區塊之間用間距分開，區塊沒有上框線；只有列與列之間有一條線。 */
+.followup-block {
+  display: grid;
+  gap: var(--space-2xs);
+  margin-top: var(--space-lg);
+}
+
+.followup-block .subsection-title {
+  border-top: 0;
+  font-size: var(--text-md);
+  line-height: var(--leading-tight);
+  margin: 0;
+  padding-top: 0;
+}
+
+#follow-up-summary {
+  color: var(--ink-muted);
+  margin: 0;
+}
+
+#follow-up-summary:empty {
+  display: none;
+}
+
+.contact-list {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.contact-row {
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-4xs);
+  padding: var(--space-2xs) 0;
+}
+
+.contact-list > .contact-row:last-child {
+  border-bottom: 0;
+}
+
+.contact-row.is-today {
+  background: var(--amber-light);
+  border-radius: var(--radius-md);
+  /* 底色往兩邊多出一點，裡面的字與按鈕和其他列對齊、一樣寬。 */
+  margin-inline: calc(var(--space-xs) * -1);
+  padding-inline: var(--space-xs);
+}
+
+.contact-who {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+.contact-who b {
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+/* 電話：一般字重、淡底，前面一個電話圖示；手機上夠大好按。 */
+.followup-tel {
+  align-items: center;
+  background: var(--surface-soft);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  display: inline-flex;
+  font-weight: var(--weight-regular);
+  gap: var(--space-2xs);
+  min-block-size: var(--control-height-md);
+  padding-inline: var(--space-xs);
+  text-decoration: none;
+}
+
+.contact-today,
+.contact-flag {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+  padding: var(--space-4xs) var(--space-xs);
+}
+
+.contact-today {
+  background: var(--surface);
+  border-color: var(--amber);
+  margin-inline-start: auto;
+}
+
+.contact-flag {
+  background: var(--danger-light);
+  border-color: var(--danger);
+}
+
+.contact-why,
+.contact-meta {
+  line-height: var(--leading-tight);
+}
+
+.contact-why {
+  color: var(--ink-muted);
+  font-weight: var(--weight-regular);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.contact-why b {
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+}
+
+/* 上次、下次、誰在追收在同一行；放不下才換行。 */
+.contact-meta {
+  align-items: center;
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-sm);
+  margin: 0;
+}
+
+.contact-owner {
+  align-items: center;
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  margin: 0;
+}
+
+.contact-owner select {
+  min-block-size: var(--control-height-md);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.contact-owner-note {
+  font-size: var(--text-body);
+}
+
+/* 動作靠右，主要的在最右邊（拇指側）。 */
+.contact-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+}
+
+.contact-acts .button {
+  min-block-size: var(--control-height-md);
+  padding-inline: var(--space-2xs);
+}
+
+.contact-form,
+.followup-form {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.contact-form {
+  justify-content: flex-end;
+}
+
+.contact-form label {
+  display: grid;
+  gap: var(--space-3xs);
+}
+
+.contact-form .field-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+/* 登錄回診的表單：淡底，不再套一層大圓角外框；欄位排法同設定頁。 */
+.followup-form {
+  background: var(--surface-soft);
+  border-radius: var(--radius-md);
+  display: block;
+  margin-top: var(--space-2xs);
+  padding: var(--space-xs);
+}
+
+.followup-form .decision-card {
+  align-items: end;
+  background: transparent;
+  border: 0;
+  border-radius: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  padding: 0;
+}
+
+.followup-form .follow-up-row-primary {
+  display: contents;
+}
+
+.followup-form .follow-up-field,
+.followup-form .followup-when,
+.followup-form .followup-notice {
+  flex: 0 1 14rem;
+  min-width: 0;
+}
+
+.followup-form .followup-when {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.followup-form select,
+.followup-form input:not([type='checkbox']) {
+  max-width: 100%;
+  width: 100%;
+}
+
+.followup-form [data-follow-up-slot] {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+
+/* 月曆（slot-calendar.css）原本往表單內距借寬度；這裡表單有自己的內距，不再往外伸。
+   空白的格子與沒有內容的說明不佔位，月曆下面就不會留一大段空白。 */
+.followup-form .slot-host {
+  margin-inline: 0;
+}
+
+.followup-form .follow-up-slot {
+  gap: 0;
+}
+
+.followup-form .sc-blank {
+  min-height: 0;
+}
+
+/* 月曆原本一律留六週的高度；這裡只留這個月實際有的週數，下面不留空白。 */
+.followup-form .sc-grid {
+  grid-auto-rows: minmax(3.25rem, auto);
+  grid-template-rows: auto;
+}
+
+.followup-form .sc-times:empty,
+.followup-form .sc-picked:empty,
+.followup-form [data-follow-up-slot-note]:empty {
+  display: none;
+}
+
+.followup-form .follow-up-submit {
+  justify-self: auto;
+  margin-inline-start: auto;
+  width: auto;
+}
+
+.followup-when,
+.followup-notice,
+.followup-date {
+  display: grid;
+  gap: var(--space-3xs);
+}
+
+.followup-when[hidden],
+.followup-notice[hidden],
+.followup-date[hidden] {
+  display: none;
+}
+
+.contact-line {
+  color: var(--ink-muted);
+  margin: 0;
+}
+
+/* 「之後再打 N」：有框的按鈕，右邊一個開合箭頭，左緣對齊清單。 */
+.contact-later > summary {
+  align-items: center;
+  cursor: pointer;
+  display: inline-flex;
+  gap: var(--space-2xs);
+  list-style: none;
+}
+
+.contact-later > summary::-webkit-details-marker {
+  display: none;
+}
+
+.contact-later-arrow {
+  display: inline-flex;
+  transition: transform 0.2s;
+}
+
+.contact-later[open] .contact-later-arrow {
+  transform: rotate(180deg);
+}
+
+.contact-later[open] > summary {
+  margin-bottom: var(--space-2xs);
+}
+
+/* 窄手機放不下四顆一行時排成兩行各兩顆，不要孤零零掉一顆到第二行。 */
+@media (max-width: 48rem) {
+  .contact-acts {
+    container-type: inline-size;
+  }
+}
+
+@container (max-width: 21rem) {
+  .contact-acts > [data-contact-outcome] {
+    flex: 1 1 calc(50% - var(--space-2xs));
+  }
+}
+
+@media (min-width: 48rem) {
+  .contact-row {
+    align-items: center;
+    column-gap: var(--space-md);
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .contact-row > .contact-acts {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+  }
+
+  .contact-row > .contact-form,
+  .contact-row > .followup-form {
+    grid-column: 1 / -1;
+  }
+
+  .followup-tel {
+    min-block-size: auto;
+    padding-block: var(--space-4xs);
+  }
+
+  .contact-acts .button {
+    padding-inline: var(--space-sm);
+  }
+}
+
+@media (forced-colors: active) {
+  .contact-row,
+  .contact-today,
+  .contact-flag {
+    border: 1px solid CanvasText;
+  }
+}

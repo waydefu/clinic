@@ -327,6 +327,15 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       }
     };
   }
+  // 要聯絡的客人（CONTACT-TASKS-2026-12-17）：清單與兩個寫入。
+  if (verb === 'GET' && path === '/contacts')
+    return { url: '/v1/contacts', method: 'GET' };
+  if (verb === 'POST' && /^\/contacts\/(outcome|owner)$/.test(path))
+    return {
+      url: `/v1${path}`,
+      method: 'POST',
+      body: { idempotencyKey: idempotencyKey(), ...body }
+    };
   if (verb === 'POST' && path === '/patient/bookings/lookup') {
     if (typeof body.phone !== 'string' || typeof body.birthDate !== 'string') {
       return undefined;
@@ -1262,6 +1271,9 @@ export function createInternalTestBookingTransport({
           ...(typeof item.patientCancelledAt === 'string' &&
           item.patientCancelledAt !== ''
             ? { patientCancelledAt: item.patientCancelledAt }
+            : {}),
+          ...(!patientRead && typeof item.patientRescheduledAt === 'string'
+            ? { patientRescheduledAt: item.patientRescheduledAt }
             : {}),
           ...(typeof item.noteText === 'string'
             ? { noteText: item.noteText }

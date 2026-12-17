@@ -10,6 +10,7 @@ export const WEBKIT_SPECS = [
   'legacy-login-flash.spec.ts',
   'signin.spec.ts',
   'workbench-lifecycle.spec.ts',
+  'workbench-followup.spec.ts',
   'calendar-pilot-correction.spec.ts',
   'phone-matrix.spec.ts'
 ];

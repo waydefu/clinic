@@ -1,0 +1,187 @@
+import { type Page } from '@playwright/test';
+
+import { initialState } from '../../../apps/web/public/modules/state-schema.js';
+import { login, showPanel } from './workbench';
+
+// 回診頁測試與截圖共用的假伺服器與資料。
+
+export type Contact = Record<string, any>;
+export type Posted = { path: string; body: Record<string, any> };
+
+export const hours = (n: number) =>
+  new Date(Date.now() + n * 3_600_000).toISOString();
+export const taipeiDay = (offset = 0) =>
+  new Date(Date.now() + offset * 86_400_000 + 8 * 3_600_000)
+    .toISOString()
+    .slice(0, 10);
+export const OPENED = '2026-12-17T02:00:00.000Z';
+
+export const ROSTER = [
+  {
+    consultantId: 'consultant_alpha',
+    displayName: '合成諮詢師甲',
+    active: true
+  },
+  { consultantId: 'consultant_beta', displayName: '合成諮詢師乙', active: true }
+];
+
+export const contact = (id: string, extra: Contact = {}): Contact => ({
+  target: { kind: 'appointment', id },
+  appointmentId: id,
+  reason: 'cancelled',
+  revision: 0,
+  status: 'cancelled',
+  startsAt: '2026-12-19T03:00:00.000Z',
+  previousStartsAt: '2026-12-18T06:00:00.000Z',
+  patient: { name: `合成客人${id.slice(-1)}`, phone: '0912000111' },
+  openedAt: OPENED,
+  ...extra
+});
+
+export const visit = (id: string, extra: Contact = {}) => ({
+  appointmentId: id,
+  status: 'completed',
+  startsAt: hours(-30),
+  endsAt: hours(-29.5),
+  bookingKind: 'initial',
+  slotId: `slot_${id}`,
+  patientId: `patient_${id}`,
+  serviceId: 'service_snoring',
+  patient: { name: '合成客人看診', phone: '0912000222' },
+  ...extra
+});
+
+export type Seed = {
+  contacts?: Contact[];
+  rows?: Contact[];
+  truncated?: boolean;
+  /** 讀清單時的失敗：網路中斷，或這個角色不給看。 */
+  contactsFail?: 'network' | 'denied';
+  /** 這些列在第一次寫入前，先被「別人」改過一次。 */
+  staleOnce?: string[];
+  /** 這些轉交一定失敗。 */
+  ownerFail?: string[];
+  /** 寫入多等一會兒才回（看「處理中」用）。 */
+  writeDelay?: number;
+};
+
+export async function serve(page: Page, seed: Seed = {}) {
+  const contacts = structuredClone(seed.contacts ?? []);
+  const rows = structuredClone(seed.rows ?? []);
+  const stale = new Set(seed.staleOnce ?? []);
+  const posted: Posted[] = [];
+  const reads = { contacts: 0 };
+  await page.route('**/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    const method = route.request().method();
+    const body =
+      method === 'GET'
+        ? {}
+        : (route.request().postDataJSON() as Record<string, any>);
+    const json = (data: unknown, status = 200) =>
+      route.fulfill({ status, json: data });
+    if (path === '/v1/slots')
+      return json({
+        slots: [
+          {
+            slotId: 'slot_followup_open',
+            kind: 'follow_up',
+            startsAt: hours(72),
+            available: true
+          }
+        ]
+      });
+    if (path === '/v1/schedule')
+      return json({
+        publishedVersion: 1,
+        publishedAt: '2030-01-01T00:00:00.000Z',
+        schedule: initialState().schedule
+      });
+    if (path === '/v1/consultants') return json({ consultants: ROSTER });
+    const roster = /^\/v1\/consultants\/([^/]+)$/.exec(path);
+    if (roster !== null) {
+      posted.push({ path, body });
+      const entry = ROSTER.find((item) => item.consultantId === roster[1])!;
+      return json({ ...entry, active: body.active });
+    }
+    if (path === '/v1/bookings' && method === 'GET')
+      return json({
+        appointments:
+          new URL(route.request().url()).searchParams.get('range') === 'past'
+            ? []
+            : rows
+      });
+    if (path === '/v1/contacts') {
+      reads.contacts += 1;
+      if (seed.contactsFail === 'network') return route.abort();
+      if (seed.contactsFail === 'denied')
+        return json({ error: { code: 'AUTHORIZATION_DENIED' } }, 403);
+      return json({ contacts, truncated: seed.truncated === true });
+    }
+    const write = /^\/v1\/contacts\/(outcome|owner)$/.exec(path);
+    if (write !== null) {
+      posted.push({ path, body });
+      if (seed.writeDelay)
+        await new Promise((r) => setTimeout(r, seed.writeDelay));
+      const row = contacts.find((item) => item.target.id === body.target.id)!;
+      if (stale.delete(row.target.id)) {
+        row.revision += 1;
+        return json({ error: { code: 'CONFLICT' } }, 409);
+      }
+      if (
+        body.expectedRevision !== row.revision ||
+        (write[1] === 'owner' && seed.ownerFail?.includes(row.target.id))
+      )
+        return json({ error: { code: 'CONFLICT' } }, 409);
+      row.revision += 1;
+      if (write[1] === 'owner') {
+        if (body.consultantId === null) delete row.consultant;
+        else row.consultant = { consultantId: body.consultantId };
+      } else if (body.outcome === 'reached')
+        contacts.splice(contacts.indexOf(row), 1);
+      else
+        Object.assign(row, {
+          lastOutcome: body.outcome,
+          lastOutcomeAt: new Date().toISOString(),
+          nextCallOn: body.nextCallOn
+        });
+      return json({ target: row.target, revision: row.revision, open: true });
+    }
+    const decision = /^\/v1\/bookings\/([^/]+)\/follow-up$/.exec(path);
+    if (decision !== null) {
+      posted.push({ path, body });
+      const row = rows.find((item) => item.appointmentId === decision[1])!;
+      row.followUp = { decision: body.decision, dueAt: null, current: true };
+      return json({
+        appointmentId: decision[1],
+        decision: body.decision,
+        dueAt: null
+      });
+    }
+    if (path === '/v1/bookings' && method === 'POST') {
+      posted.push({ path, body });
+      return json(
+        {
+          appointmentId: 'appointment_followup_new',
+          status: 'confirmed',
+          startsAt: hours(72),
+          endsAt: hours(72.5)
+        },
+        201
+      );
+    }
+    return route.fulfill({
+      status: 404,
+      json: { error: { code: 'NOT_FOUND' } }
+    });
+  });
+  return { contacts, rows, posted, reads };
+}
+
+export async function open(page: Page, role: 'admin' | 'front' = 'front') {
+  await login(page, role, {
+    fresh: true,
+    path: '/staff?internalTestBooking=1'
+  });
+  await showPanel(page, 'follow-up-section');
+}
