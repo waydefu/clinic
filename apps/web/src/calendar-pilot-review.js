@@ -292,7 +292,7 @@ export function staleSyncNotice(sync, now = Date.now()) {
       : 'Google 日曆還沒有同步完成，目前看到的清單可能不完整。';
   const age = now - Date.parse(sync.lastSuccessfulSyncAt);
   return age > SYNC_STALE_AFTER_MS
-    ? `Google 日曆已經 ${elapsed(age)}沒有同步，之後的變更還看不到。請通知維護者。`
+    ? `Google 日曆已經 ${elapsed(age)}沒有同步，之後的變更還看不到。請通知管理者。`
     : '';
 }
 
