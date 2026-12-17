@@ -8,6 +8,7 @@
 
 import { auditLabels } from './settings-view.js';
 import { PERMISSIONS } from './constants.js';
+import { readContacts, reassignContact } from './contact-transport.js';
 import { escapeHtml } from './ui-format.js';
 import { icon } from './icons.js';
 import { assertRenderable } from './trusted-html.js';
@@ -257,8 +258,15 @@ function loadStyles() {
 export function mount(ctx) {
   loadStyles();
   // confirm 沿用工作臺那一個：載不到或太久會說明，不會按了沒反應。
-  const { confirm, confirmWithText, elements, message, post, runUiAction } =
-    ctx;
+  const {
+    confirm,
+    confirmWithReason,
+    confirmWithText,
+    elements,
+    message,
+    post,
+    runUiAction
+  } = ctx;
 
   // 改選就儲存：存檔中停用並顯示進度；失敗還原原值並說明。
   const save = async (select) => {
@@ -425,34 +433,96 @@ export function mount(ctx) {
     });
   });
 
+  // 停用前：這位手上要追的客人（CONTACT-TASKS-2026-12-17）。讀不到就當作沒有，照舊確認。
+  const KEEP = '_keep';
+  const ownedContacts = async (consultantId) => {
+    if (!mayManage(ctx.state)) return [];
+    try {
+      const { rows } = await readContacts(ctx.request);
+      return rows.filter(
+        (row) => row.consultant?.consultantId === consultantId
+      );
+    } catch {
+      return [];
+    }
+  };
+  // 逐筆轉交；一筆失敗不影響其他筆。
+  const handOver = async (rows, to) => {
+    let moved = 0;
+    for (const row of rows)
+      try {
+        await reassignContact(ctx.request, row, to);
+        moved += 1;
+      } catch {
+        // 版本被別人改過、或這一筆已經結束：留在原處，由總數回報。
+      }
+    globalThis.dispatchEvent(new Event('contacts:changed'));
+    return { moved, failed: rows.length - moved };
+  };
+
   document.addEventListener('click', async (event) => {
     const button = event.target.closest('[data-consultant-toggle]');
     if (button === null) return;
     const deactivate = button.dataset.active === 'true';
+    const id = button.dataset.consultantToggle;
     const who =
-      rosterOf(ctx.state)?.find(
-        (item) => item.consultantId === button.dataset.consultantToggle
-      )?.displayName ?? '這位諮詢師';
-    if (
-      deactivate &&
-      !(await confirm(`要停用${who}嗎？${DEACTIVATE_NOTE}`, {
-        danger: true,
-        confirmLabel: '停用',
-        cancelLabel: '返回'
-      }))
-    )
-      return;
+      rosterOf(ctx.state)?.find((item) => item.consultantId === id)
+        ?.displayName ?? '這位諮詢師';
+    let handed;
+    if (deactivate) {
+      const owned = await ownedContacts(id);
+      const others = (rosterOf(ctx.state) ?? []).filter(
+        (item) => item.active && item.consultantId !== id
+      );
+      if (owned.length === 0 || others.length === 0) {
+        if (
+          !(await confirm(`要停用${who}嗎？${DEACTIVATE_NOTE}`, {
+            danger: true,
+            confirmLabel: '停用',
+            cancelLabel: '返回'
+          }))
+        )
+          return;
+      } else {
+        const names = owned
+          .slice(0, 8)
+          .map((row) => row.patient?.name ?? '這位客人')
+          .join('、');
+        const choice = await confirmWithReason(
+          `${who}手上有 ${owned.length} 位要追的客人：${names}${owned.length > 8 ? '…' : ''}。停用後可以一次轉給另一位。${DEACTIVATE_NOTE}`,
+          {
+            reasons: [
+              ...others.map((item) => ({
+                id: item.consultantId,
+                label: item.displayName
+              })),
+              { id: KEEP, label: '先不轉，留在原處' }
+            ],
+            label: '轉給誰',
+            placeholder: '請選擇',
+            confirmLabel: '停用',
+            cancelLabel: '返回'
+          }
+        );
+        if (choice === undefined) return;
+        if (choice.reasonCode !== KEEP)
+          handed = {
+            ...(await handOver(owned, choice.reasonCode)),
+            to: others.find((item) => item.consultantId === choice.reasonCode)
+              .displayName
+          };
+      }
+    }
     await runUiAction({
       control: button,
       pendingLabel: '處理中…',
-      action: () =>
-        post(`/consultants/${button.dataset.consultantToggle}`, {
-          active: !deactivate
-        }),
+      action: () => post(`/consultants/${id}`, { active: !deactivate }),
       onSuccess: () =>
         message(
-          deactivate ? `已停用${who}。` : `已恢復${who}，可以再被選。`,
-          'success'
+          deactivate
+            ? `已停用${who}。${handed === undefined ? '' : `轉給${handed.to}：成功 ${handed.moved} 位${handed.failed === 0 ? '' : `，沒轉成 ${handed.failed} 位，還留在${who}名下`}。`}`
+            : `已恢復${who}，可以再被選。`,
+          handed?.failed > 0 ? 'error' : 'success'
         ),
       failureMessage: (error) => `未更新諮詢師：${error.message}`
     });

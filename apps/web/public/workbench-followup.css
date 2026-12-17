@@ -1,0 +1,194 @@
+/* 回診頁專用（要聯絡的客人、還沒登錄、還沒約）；admin-bootstrap 打開回診頁時才載入。 */
+
+.followup-block {
+  display: grid;
+  gap: var(--space-xs);
+}
+
+.followup-block .subsection-title {
+  margin-bottom: 0;
+}
+
+#follow-up-summary {
+  margin: 0 0 var(--space-xs);
+}
+
+.contact-list {
+  display: grid;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+
+.contact-row {
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-2xs);
+  padding: var(--space-sm) 0;
+}
+
+.contact-row.is-today {
+  background: var(--amber-light);
+  border-radius: var(--radius-md);
+  padding-inline: var(--space-sm);
+}
+
+.contact-who {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+.contact-who b {
+  font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+
+.followup-tel {
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  color: var(--ink);
+  text-decoration: none;
+}
+
+.contact-today,
+.contact-flag {
+  border-radius: var(--radius-pill);
+  font-size: var(--text-micro);
+  font-weight: var(--weight-bold);
+  padding: var(--space-3xs) var(--space-2xs);
+}
+
+.contact-today {
+  background: var(--amber);
+  color: var(--surface);
+}
+
+.contact-flag {
+  background: var(--danger-light);
+  color: var(--danger);
+}
+
+.contact-why {
+  font-weight: var(--weight-bold);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.contact-meta {
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  margin: 0;
+}
+
+.contact-owner {
+  align-items: center;
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  margin: 0;
+}
+
+.contact-owner select {
+  min-block-size: var(--control-height-md);
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
+
+.contact-owner-note {
+  font-size: var(--text-micro);
+}
+
+.contact-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+.contact-form,
+.followup-form {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.contact-form label {
+  display: grid;
+  gap: var(--space-3xs);
+}
+
+.contact-form .field-error {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+.followup-form {
+  display: block;
+}
+
+.followup-when,
+.followup-notice,
+.followup-date {
+  display: grid;
+  gap: var(--space-3xs);
+}
+
+.followup-when[hidden],
+.followup-notice[hidden],
+.followup-date[hidden] {
+  display: none;
+}
+
+.followup-form .follow-up-context > strong {
+  display: none;
+}
+
+.contact-line {
+  color: var(--ink-muted);
+  margin: 0;
+}
+
+.contact-later > summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.contact-later > summary::-webkit-details-marker {
+  display: none;
+}
+
+.contact-later[open] > summary {
+  margin-bottom: var(--space-xs);
+}
+
+@media (min-width: 48rem) {
+  .contact-row {
+    align-items: center;
+    column-gap: var(--space-md);
+    grid-template-columns: minmax(0, 1fr) auto;
+  }
+
+  .contact-row > .contact-acts {
+    grid-column: 2;
+    grid-row: 1 / span 4;
+    justify-content: flex-end;
+  }
+
+  .contact-row > .contact-form,
+  .contact-row > .followup-form {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (forced-colors: active) {
+  .contact-row,
+  .contact-today,
+  .contact-flag {
+    border: 1px solid CanvasText;
+  }
+}

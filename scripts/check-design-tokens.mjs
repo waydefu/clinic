@@ -808,7 +808,8 @@ async function main() {
     privacy,
     brandTokens,
     calendarPilot,
-    workbenchSettings
+    workbenchSettings,
+    workbenchFollowup
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -818,7 +819,8 @@ async function main() {
     read('privacy.css'),
     read('brand-tokens.css'),
     read('calendar-pilot.css'),
-    read('workbench-settings.css')
+    read('workbench-settings.css'),
+    read('workbench-followup.css')
   ]);
 
   const base = definedTokens(styles);
@@ -839,6 +841,18 @@ async function main() {
         scope: new Set([
           ...withBase(workbench),
           ...definedTokens(workbenchSettings)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-followup.css 是打開回診頁時才載入的那一半，同樣在 workbench.css 之後。
+    [
+      'workbench-followup.css',
+      {
+        source: workbenchFollowup,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchFollowup)
         ]),
         full: true
       }

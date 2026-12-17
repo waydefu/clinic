@@ -6,7 +6,7 @@ import { formatTime } from './ui-format.js';
 // 展開中的「更多處置」也算：重畫會把剛打開的選單收掉。
 const OPEN_FORM =
   '#appointments [data-client-form]:not([hidden]), #appointments details[open]';
-const FIELDS = '#appointments, #follow-up-list';
+const FIELDS = '#appointments, #follow-up-list, #contact-list';
 
 export function hasUnsentEdits(doc = document) {
   if (doc.activeElement?.matches?.('input, textarea, select')) return true;

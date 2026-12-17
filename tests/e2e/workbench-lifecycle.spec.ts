@@ -1269,6 +1269,10 @@ test.describe('工作臺預約生命週期', () => {
     await form.locator('select[name="status"]').selectOption('required');
     await expect(picker).toBeVisible();
     const slotId = await chooseCalendarSlot(picker);
+    // 當場約要先說怎麼告知客人（P22）。
+    await form
+      .locator('select[name="noticeChannel"]')
+      .selectOption('front_desk');
     await form.locator('button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('回診已預約');
     const saved = await page.evaluate((key) => {

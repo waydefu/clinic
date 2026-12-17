@@ -475,21 +475,45 @@
           <div class="section-heading">
             <h2 id="follow-up-heading">回診</h2>
           </div>
+          <p
+            id="follow-up-summary"
+            class="result-summary"
+            aria-live="polite"
+          ></p>
+          <section
+            id="contact-section"
+            class="followup-block"
+            aria-labelledby="contact-heading"
+            hidden
+          >
+            <h3 id="contact-heading" class="subsection-title" tabindex="-1">
+              要聯絡的客人
+            </h3>
+            <div id="contact-list"></div>
+          </section>
           <section
             id="follow-up-workflow"
-            class="follow-up-workflow"
+            class="followup-block"
             aria-labelledby="follow-up-workflow-heading"
           >
             <h3 id="follow-up-workflow-heading" class="subsection-title">
-              登錄回診指示
+              看完了，還沒登錄醫師指示
             </h3>
-            <p class="section-description">
-              櫃台僅依醫師指示設定回診；回診決定者與資料登錄者會分開顯示。
-            </p>
-            <p id="follow-up-summary" class="result-summary" aria-live="polite">
-              0 筆待確認
-            </p>
-            <div id="follow-up-list" class="card-list"></div>
+            <div
+              id="follow-up-list"
+              role="group"
+              aria-label="登錄回診指示"
+            ></div>
+          </section>
+          <section
+            id="follow-up-pending"
+            class="followup-block"
+            aria-labelledby="follow-up-pending-heading"
+          >
+            <h3 id="follow-up-pending-heading" class="subsection-title">
+              醫師要他回診，還沒約
+            </h3>
+            <div id="follow-up-pending-list"></div>
           </section>
         </section>
 

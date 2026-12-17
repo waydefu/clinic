@@ -291,6 +291,71 @@ function syncSettings() {
     void loadSettings();
 }
 
+// 回診頁的程式與樣式，打開回診頁才載入；線上登入後只先載入程式，為了算側欄件數與讀清單。
+let followupPage;
+let followupReady = false;
+let followupLoading;
+let followupWarm;
+const followUpContext = {
+  confirm: confirmDialog,
+  elements,
+  get state() {
+    return state;
+  },
+  get editingFollowUps() {
+    return editingFollowUps;
+  },
+  goToAppointment: (id) => showAppointmentsWithStatus('all', id),
+  message,
+  render,
+  renderNav: () => renderNavCounts(),
+  request: (path, options) => client.request(path, options),
+  runUiAction
+};
+
+function warmFollowUp() {
+  if (state?.online !== true || followupWarm !== undefined) return;
+  followupWarm = import('./modules/followup-page.js').then(
+    (page) => {
+      followupPage = page;
+      render();
+    },
+    () => {
+      followupWarm = undefined;
+    }
+  );
+}
+
+function loadFollowUp() {
+  followupLoading ??= (async () => {
+    elements['follow-up-summary'].textContent = '正在載入回診頁…';
+    try {
+      followupPage = await import('./modules/followup-page.js');
+      await followupPage.loadFollowUpStyles();
+    } catch {
+      // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
+      elements['follow-up-summary'].textContent =
+        '回診頁目前無法載入，請檢查網路後再試一次。';
+      const retry = Object.assign(document.createElement('button'), {
+        className: 'button button-tertiary inline-retry',
+        type: 'button',
+        textContent: '重試'
+      });
+      retry.addEventListener('click', () =>
+        followupPage === undefined ? location.reload() : loadFollowUp()
+      );
+      elements['follow-up-summary'].append(' ', retry);
+      return;
+    } finally {
+      followupLoading = undefined;
+    }
+    followupPage.bindFollowUpPage(followUpContext);
+    followupReady = true;
+    render();
+  })();
+  return followupLoading;
+}
+
 // 換頁（網址井號變了，或程式用 openPanel 換）時的收尾；面板的內容由 drawPanel 畫。
 function panelChanged() {
   if (statusHash !== window.location.hash) clearStatus();
@@ -1110,6 +1175,8 @@ const pickerContext = {
   confirm: confirmDialog,
   confirmWithText: async (...args) =>
     (await loadConfirmModule())?.confirmWithText(...args),
+  confirmWithReason: async (...args) =>
+    (await loadConfirmModule())?.confirmWithReason(...args),
   elements,
   get state() {
     return state;
@@ -1276,20 +1343,13 @@ function drawPanel(id) {
 }
 
 function renderFollowUpPanel() {
-  elements['follow-up-list'].innerHTML = assertRenderable(
-    renderFollowUps(state, editingFollowUps)
-  );
+  if (!followupReady) {
+    void loadFollowUp();
+    return;
+  }
+  followupPage.renderFollowUpPage(followUpContext);
   activateFormPlaceholders(elements['follow-up-list']);
   pickFollowUpSlots(elements['follow-up-list'].querySelectorAll('form'));
-  // 每個清單的內容都是整批置換，所以清單本身不是 live region；改由這些簡短的
-  // 摘要負責公告「變了、現在有幾筆」。詳見 index.html 裡 #appointments 上方的
-  // 說明。計數一律直接數 DOM，數字才不會和實際畫出來的東西分家。
-  countSummary(
-    'follow-up-summary',
-    'follow-up-list',
-    '[data-follow-up-form]',
-    '筆待確認'
-  );
 }
 
 function renderCasePanel() {
@@ -1305,9 +1365,12 @@ function renderCasePanel() {
   );
 }
 
-// 選單旁的件數：回診＝還沒約的筆數。日曆沒有現成數字，不放（不新增請求）。
+// 選單旁的件數：回診＝還沒登錄、還沒約、要打電話的總和。日曆沒有現成數字，不放（不新增請求）。
 function renderNavCounts() {
-  const count = followUpCount(state);
+  warmFollowUp();
+  void followupPage?.refreshContacts(followUpContext);
+  // 件數的算法只有一份：followUpBadge（還沒登錄＋還沒約＋要打電話）。
+  const count = followupPage?.badge(state) ?? followUpCount(state);
   elements['nav-follow-up-count'].textContent = String(count);
   elements['nav-follow-up-count'].hidden = count === 0;
 }
@@ -2180,7 +2243,11 @@ new IntersectionObserver(([entry]) => {
 }).observe(elements['appointment-batch-bar']);
 
 // 捲到回診表單並把焦點帶進去：只捲不移焦點，鍵盤使用者還停在已捲出畫面的列上（N5）。
-function revealFollowUpForm(id) {
+async function revealFollowUpForm(id) {
+  // 表單在回診頁的程式裡畫：先等它載好，並把這一位展開。
+  await loadFollowUp();
+  editingFollowUps.add(id);
+  render();
   const form = document.querySelector(
     `[data-follow-up-form="${CSS.escape(id)}"]`
   );
@@ -2188,14 +2255,20 @@ function revealFollowUpForm(id) {
   form?.querySelector('select, input, button')?.focus({ preventScroll: true });
 }
 
-elements.appointments.addEventListener('click', (event) => {
+// 回診頁「還沒約」那份清單的按鈕沿用同一組處理，所以綁在兩個容器上。
+const onFollowUpClick = (handler) => {
+  for (const host of [
+    elements.appointments,
+    elements['follow-up-pending-list']
+  ])
+    host.addEventListener('click', handler);
+};
+onFollowUpClick(async (event) => {
   const edit = event.target.closest('[data-follow-up-edit]');
   if (edit === null) return;
   const id = edit.dataset.followUpEdit;
-  editingFollowUps.add(id);
   openPanel('follow-up-section');
-  render();
-  revealFollowUpForm(id);
+  await revealFollowUpForm(id);
   message('已重新開啟回診指示，依醫師指示調整後儲存即可。', 'info');
 });
 
@@ -2207,7 +2280,7 @@ elements.appointments.addEventListener('click', (event) => {
  *
  * **回診可以發生很多次**：那筆新預約完成到診後會再登錄一次回診指示，如此循環。
  */
-elements.appointments.addEventListener('click', (event) => {
+onFollowUpClick((event) => {
   const book = event.target.closest('[data-follow-up-book]');
   if (book === null) return;
   const sourceId = book.dataset.followUpBook;
@@ -2262,7 +2335,7 @@ elements.appointments.addEventListener('click', (event) => {
  * 這裡刻意不是「刪除紀錄」——刪除會把整筆已完成的看診事實清掉、只留稽核，用它
  * 來表達「不用回診」是錯的。
  */
-elements.appointments.addEventListener('click', async (event) => {
+onFollowUpClick(async (event) => {
   const button = event.target.closest('[data-follow-up-cancel]');
   if (button === null) return;
   const id = button.dataset.followUpCancel;
@@ -2312,7 +2385,7 @@ elements.appointments.addEventListener('click', async (event) => {
 
   if (action === 'follow_up_confirm') {
     openPanel('follow-up-section');
-    revealFollowUpForm(id);
+    await revealFollowUpForm(id);
     message('請在「回診」頁依醫師指示登錄回診指示。', 'info');
     return;
   }
@@ -2453,7 +2526,7 @@ elements.appointments.addEventListener('click', async (event) => {
     pendingLabel: '處理中…',
     pendingMessage: '正在更新預約狀態，請稍候。',
     action: () => post(`/bookings/${id}/${paths[action]}`),
-    onSuccess: () => {
+    onSuccess: async () => {
       const done = {
         cancel: '預約已取消並釋放時段。',
         no_show: '已標記未到並釋放時段。',
@@ -2463,7 +2536,7 @@ elements.appointments.addEventListener('click', async (event) => {
       };
       if (completing) openPanel('follow-up-section');
       message(done[action], 'success');
-      if (completing) revealFollowUpForm(id);
+      if (completing) await revealFollowUpForm(id);
     }
   });
 });
@@ -2629,6 +2702,12 @@ elements['follow-up-list'].addEventListener('submit', async (event) => {
   // 決定存檔後即從逐筆回診確認消失（需要回診→清單回診版、不需要→移除）。
   editingFollowUps.delete(appointmentId);
   const managerId = data.get('managerId');
+  // 大概多久以後換成的目標日期；有問題時已在畫面上說明，不送出。
+  const extras = followupPage.decisionExtras(followUpContext, form);
+  if (extras === undefined) {
+    editingFollowUps.add(appointmentId);
+    return;
+  }
   await runUiAction({
     control: event.submitter,
     pendingLabel: '儲存中…',
@@ -2637,8 +2716,9 @@ elements['follow-up-list'].addEventListener('submit', async (event) => {
       post(
         `/follow-ups/${appointmentId}`,
         state.online
-          ? { status: data.get('status') }
+          ? { status: data.get('status'), ...extras }
           : {
+              ...extras,
               status: data.get('status'),
               tags: data.getAll('tags'),
               noteText: data.get('noteText'),

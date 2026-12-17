@@ -9,6 +9,7 @@ export const WEBKIT_SPECS = [
   'internal-test-booking.spec.ts',
   'legacy-login-flash.spec.ts',
   'workbench-lifecycle.spec.ts',
+  'workbench-followup.spec.ts',
   'calendar-pilot-correction.spec.ts',
   'phone-matrix.spec.ts'
 ];
