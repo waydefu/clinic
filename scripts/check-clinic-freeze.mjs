@@ -78,6 +78,9 @@ import { isDirectRun } from './direct-run.mjs';
  * icons, keep the official icons and brand colours, and answered "授權重算"
  * (register entry BOOKING-SOCIAL-ICONS-2026-12-01). One more rebaseline of
  * clinic-booking.css only.
+ * 2026-12-17: customers may book three months ahead; the owner agreed the same
+ * day to change the one FAQ answer that still said one month (register entry
+ * BOOKING-HORIZON-2026-12-17). One rebaseline of clinic-content.js only.
  */
 export const CLINIC_FREEZE_BASELINE = {
   'apps/web/public/clinic.html':
@@ -87,7 +90,7 @@ export const CLINIC_FREEZE_BASELINE = {
   'apps/web/public/clinic-site.css':
     '9ba7851c5a549cb8d4f6355dbbd1dfd5bde6113c3db8b9fa3e8068cdbd62a38a',
   'apps/web/public/clinic-content.js':
-    '64b434c15c942ac2f183a3b177c89e431d38d502c24727aefb3d836dba8006c4',
+    '196da0ff2abdd3e09622dfafdb9c177b14fc90b34b8e5aac2d02a0afb3f3928f',
   'apps/web/public/clinic-booking.css':
     'f818d8a988de5ffa48063897223bf135efb1859639ef3b7a17f76ef7591c91f7',
   'apps/web/clinic-assets.manifest.json':
