@@ -42,8 +42,20 @@ write the re-check result rather than a new finding. Surface verdicts follow
 
 ## 6. Directing a change
 
-Before changing a screen, name the criteria it will touch. After the change,
-re-measure the affected cells.
+Start from the direction the owner chose (standard section 14.1). Read it before
+proposing a look, and do not reopen it on a reviewer's suggestion alone; the host
+choices in 14.2 may change as that section says. Check the decision register for
+recorded product decisions too.
+
+Before changing a screen, name the criteria the change will touch. For a new
+layout or visual direction only, also list every operation and state the shipped
+code has, and offer choices as clickable variants on the real screen with long
+synthetic data; recommend one and remove the others once one is picked. A small
+fix needs neither.
+
+After the change, re-measure the affected cells, including each text against
+its own box. When the change adds or moves an action, follow it past the click as
+standard 14.3 describes, and report a gap as a gap.
 
 ## 7. Official site
 
