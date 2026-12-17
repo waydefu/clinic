@@ -6,7 +6,7 @@ import {
   type RescheduleRequest
 } from '@beauessence/domain';
 import { occupiesPhone } from '@beauessence/domain/phone-booking-guard.node';
-import type { Transaction } from 'firebase-admin/firestore';
+import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 import {
   assertPatientNotArchived,
   PATIENT_COLLECTIONS
@@ -15,6 +15,7 @@ import type { ReservationResult } from '../../appointments/appointment.repositor
 import { planPhoneOccupancyWithin } from '../phone-booking-guards.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
+import { appointmentContactFields } from './contact-write.js';
 import {
   reservationFromReplay,
   snapshotOf,
@@ -166,7 +167,18 @@ export async function rescheduleAppointment(
       slotId: plan.reserveSlotId,
       startsAt: plan.startsAt,
       status: plan.nextStatus,
-      updatedAt: plan.updatedAt
+      updatedAt: plan.updatedAt,
+      // Only the patient's own move sets it; a staff move clears an older one.
+      patientRescheduledAt: plan.patientRescheduledAt ?? FieldValue.delete(),
+      // A clinic move opens a "call the patient" contact in this same write.
+      ...appointmentContactFields({
+        document: appointmentDocument,
+        change: 'reschedule',
+        requestedBy: plan.changeRequestedBy,
+        now: plan.updatedAt,
+        previousStartsAt: appointment?.startsAt,
+        startsAt: plan.startsAt
+      })
     });
     applyPatientGuardMutation(
       transaction,

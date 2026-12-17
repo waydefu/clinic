@@ -1,4 +1,5 @@
 import type { AppointmentStatusValue } from './appointment-rules.js';
+import type { ContactOutcome } from './contact-list.js';
 import { DomainError } from './errors.js';
 import { assertUtcTimestamp } from './timestamp.js';
 
@@ -46,7 +47,10 @@ export type AuditAction =
   | 'consultant_updated'
   /** 主管標記或解除標記這位病人；resource 是操作時的那筆預約，不記病人編號或原因。 */
   | 'patient_flag_set'
-  | 'patient_flag_cleared';
+  | 'patient_flag_cleared'
+  /** CONTACT-TASKS-2026-12-17：登記一通聯絡的結果，或轉交給別的諮詢師；只記代碼。 */
+  | 'contact_outcome_recorded'
+  | 'contact_owner_changed';
 
 export type AuditSource = 'api' | 'system' | 'worker';
 
@@ -87,6 +91,17 @@ export interface AuditConsultantAssignmentState extends AuditAppointmentState {
 /** 病人標記的前後狀態；只記有沒有標記。 */
 export interface AuditPatientFlagState extends AuditAppointmentState {
   readonly patientFlagged: boolean;
+}
+
+/**
+ * 聯絡清單項目的前後狀態：版本、最近一次結果代碼、有沒有結束、誰在追。沒有
+ * 姓名、電話或自由文字的欄位。
+ */
+export interface AuditContactState {
+  readonly revision: number;
+  readonly lastOutcome: ContactOutcome | null;
+  readonly open: boolean;
+  readonly ownerConsultantId: string | null;
 }
 
 /** 名單項目的前後狀態。前後相同代表只改了名稱，名稱本身不進稽核。 */
@@ -139,7 +154,8 @@ export type AuditResourceState =
   | AuditPayrollState
   | AuditConsultantAssignmentState
   | AuditConsultantState
-  | AuditPatientFlagState;
+  | AuditPatientFlagState
+  | AuditContactState;
 
 export interface AuditEventV2 {
   readonly eventId: string;

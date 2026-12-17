@@ -65,6 +65,9 @@ export type Permission =
   // DEMO-REQUESTS-2026-12-14: mark a person, or clear the mark. Seeing the mark
   // needs only the staff clinic list.
   | 'set_patient_flag'
+  // CONTACT-TASKS-2026-12-17: read the customers-to-call list and record a call
+  // result or hand it to another consultant. Not for the consultant role
+  | 'manage_contacts'
   | 'decide_follow_up'
   | 'publish_schedule'
   | 'assign_case_manager'
@@ -115,6 +118,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'update_appointment_notes',
     'read_consultants',
     'assign_consultant',
+    'manage_contacts',
     'decide_follow_up'
   ],
   consultant: ['assign_case_manager', 'decide_follow_up', 'read_audit'],
@@ -137,6 +141,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'manage_consultants',
     'assign_consultant',
     'set_patient_flag',
+    'manage_contacts',
     'decide_follow_up',
     'publish_schedule',
     'assign_case_manager',
@@ -163,6 +168,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'manage_consultants',
     'assign_consultant',
     'set_patient_flag',
+    'manage_contacts',
     'decide_follow_up',
     'publish_schedule',
     'assign_case_manager',

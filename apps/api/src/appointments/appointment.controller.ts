@@ -13,6 +13,7 @@ import {
   AssignConsultantRequestSchema,
   AssignConsultantResponseSchema,
   CancelAppointmentRequestSchema,
+  CancelAppointmentRouteRequestSchema,
   CorrectNoShowRequestSchema,
   CorrectNoShowResponseSchema,
   CreateAppointmentRequestSchema,
@@ -191,7 +192,7 @@ export class AppointmentController {
       CancelAppointmentResponseSchema,
       await this.appointments.cancel(
         pathParam(OpaqueIdentifierSchema, appointmentId),
-        CancelAppointmentRequestSchema.parse(body),
+        CancelAppointmentRouteRequestSchema.parse(body),
         authentication
       )
     );

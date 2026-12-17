@@ -503,6 +503,10 @@ export function toListRecord(
     isUtcIsoTimestamp(data['patientCancelledAt'])
       ? { patientCancelledAt: data['patientCancelledAt'] }
       : {}),
+    ...(typeof data?.['patientRescheduledAt'] === 'string' &&
+    isUtcIsoTimestamp(data['patientRescheduledAt'])
+      ? { patientRescheduledAt: data['patientRescheduledAt'] }
+      : {}),
     ...(data?.['nhiCardMissing'] === true
       ? { nhiCardMissing: true as const }
       : {}),

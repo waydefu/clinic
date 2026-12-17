@@ -42,7 +42,12 @@ export const AuditActionSchema = z.enum([
   // A manager marked the person, or cleared the mark. The resource is the
   // appointment it was done from; no patient id, name or reason.
   'patient_flag_set',
-  'patient_flag_cleared'
+  'patient_flag_cleared',
+  // CONTACT-TASKS-2026-12-17: a call result, or the contact moved to another
+  // consultant. Codes and revision only; the resource is the appointment (for a
+  // follow-up not yet booked, the visit that produced it).
+  'contact_outcome_recorded',
+  'contact_owner_changed'
 ]);
 
 export const AuditResourceTypeSchema = z.enum([
@@ -82,6 +87,18 @@ export const AuditConsultantAssignmentStateSchema =
 export const AuditPatientFlagStateSchema = AuditAppointmentStateSchema.extend({
   patientFlagged: z.boolean()
 });
+
+/** Revision, last outcome code, open or ended, and the consultant following. */
+export const AuditContactStateSchema = z
+  .object({
+    revision: z.number().int().min(0),
+    lastOutcome: z
+      .enum(['reached', 'no_answer', 'call_later', 'do_not_contact'])
+      .nullable(),
+    open: z.boolean(),
+    ownerConsultantId: OpaqueIdentifierSchema.nullable()
+  })
+  .strict();
 
 /** An update whose flag did not change was a rename; the name stays out. */
 export const AuditConsultantStateSchema = z
@@ -138,7 +155,8 @@ export const AuditResourceStateSchema = z.union([
   AuditPayrollStateSchema,
   AuditConsultantAssignmentStateSchema,
   AuditConsultantStateSchema,
-  AuditPatientFlagStateSchema
+  AuditPatientFlagStateSchema,
+  AuditContactStateSchema
 ]);
 
 export const AuditEventV2Schema = z
@@ -327,6 +345,13 @@ export const AuditEventV2Schema = z
           ]);
         break;
       }
+      case 'contact_outcome_recorded':
+      case 'contact_owner_changed':
+        requireResourceType('appointment');
+        for (const field of ['before', 'after'] as const)
+          if (!AuditContactStateSchema.safeParse(event[field]).success)
+            issue(`${event.action} requires contact ${field} state.`, [field]);
+        break;
       case 'consultant_created':
         requireResourceType('consultant');
         if (event.before !== null) {
@@ -418,6 +443,7 @@ export type AuditPayrollState = z.infer<typeof AuditPayrollStateSchema>;
 export type AuditConsultantAssignmentState = z.infer<
   typeof AuditConsultantAssignmentStateSchema
 >;
+export type AuditContactState = z.infer<typeof AuditContactStateSchema>;
 export type AuditConsultantState = z.infer<typeof AuditConsultantStateSchema>;
 export type AuditPatientFlagState = z.infer<typeof AuditPatientFlagStateSchema>;
 export type AuditResourceState = z.infer<typeof AuditResourceStateSchema>;

@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -114,5 +116,65 @@ describe('create fingerprint with a notice channel', () => {
     expect(phone.recordId).toBe(none.recordId);
     expect(phone.requestHash).not.toBe(none.requestHash);
     expect(phone.requestHash).not.toBe(front.requestHash);
+  });
+});
+
+describe('changeRequestedBy in the idempotency hash (CONTACT-TASKS-2026-12-17)', () => {
+  const sha = (parts: readonly string[]) =>
+    createHash('sha256').update(JSON.stringify(parts)).digest('hex');
+  const base = {
+    key: 'change_request_0001',
+    actorId: 'actor_front_desk_001',
+    appointmentId: 'appointment_001'
+  };
+
+  it('keeps the hash of a request without it exactly as before', () => {
+    expect(
+      transitionAppointmentIdempotency({ ...base, transition: 'cancel' })
+        .requestHash
+    ).toBe(
+      sha([
+        'appointment-request-v1',
+        'appointment:appointment_001:transition',
+        'appointment_001',
+        'cancel'
+      ])
+    );
+    expect(
+      rescheduleAppointmentIdempotency({ ...base, targetSlotId: 'slot_002' })
+        .requestHash
+    ).toBe(
+      sha([
+        'appointment-request-v1',
+        'appointment:appointment_001:reschedule',
+        'appointment_001',
+        'slot_002'
+      ])
+    );
+  });
+
+  it('changes the hash, not the record id, when it is sent', () => {
+    const plain = transitionAppointmentIdempotency({
+      ...base,
+      transition: 'cancel'
+    });
+    const clinic = transitionAppointmentIdempotency({
+      ...base,
+      transition: 'cancel',
+      changeRequestedBy: 'clinic'
+    });
+    expect(clinic.recordId).toBe(plain.recordId);
+    expect(clinic.requestHash).not.toBe(plain.requestHash);
+    const moved = rescheduleAppointmentIdempotency({
+      ...base,
+      targetSlotId: 'slot_002'
+    });
+    expect(
+      rescheduleAppointmentIdempotency({
+        ...base,
+        targetSlotId: 'slot_002',
+        changeRequestedBy: 'patient'
+      }).requestHash
+    ).not.toBe(moved.requestHash);
   });
 });

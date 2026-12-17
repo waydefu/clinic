@@ -25,6 +25,15 @@ import {
 } from '../calendar/calendar-pilot.module.js';
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
 import {
+  ContactApplicationService,
+  type ContactAuthorizationPolicy
+} from '../contacts/contact.application-service.js';
+import {
+  CONTACT_APPLICATION,
+  ContactController
+} from '../contacts/contact.controller.js';
+import { FirestoreContactRepository } from '../firestore/contact.repository.js';
+import {
   ConsultantApplicationService,
   type ConsultantAuthorizationPolicy
 } from '../consultants/consultant.application-service.js';
@@ -41,6 +50,7 @@ import { FirestoreScheduleRepository } from '../firestore/schedule.repository.js
 import type { CandidateRole } from '../platform/authorization/rbac.js';
 import {
   createConsultantAuthorizationPolicy,
+  createContactAuthorizationPolicy,
   createRbacAppointmentPolicy,
   createScheduleAuthorizationPolicy
 } from '../platform/authorization/rbac-appointment-policy.js';
@@ -76,6 +86,8 @@ import type { CalendarPilotSessionService } from '../auth/calendar-pilot-session
 const SCHEDULE_AUTHORIZATION = 'ScheduleAuthorizationPolicy';
 const CONSULTANT_AUTHORIZATION = 'ConsultantAuthorizationPolicy';
 const CONSULTANT_REPOSITORY = 'ConsultantRepository';
+const CONTACT_AUTHORIZATION = 'ContactAuthorizationPolicy';
+const CONTACT_REPOSITORY = 'ContactRepository';
 
 function resolveRole(context: AuthenticationContext): CandidateRole {
   if (!isRole(context.actorRole)) throw new AuthorizationDeniedError();
@@ -122,7 +134,8 @@ export class InternalTestBookingModule {
         AppointmentController,
         ScheduleController,
         ReturnLookupController,
-        ConsultantController
+        ConsultantController,
+        ContactController
       ],
       providers: [
         {
@@ -177,6 +190,42 @@ export class InternalTestBookingModule {
               consultants,
               authorization,
               { next: opaqueBookingId },
+              clock,
+              { next: opaqueBookingId }
+            )
+        },
+        {
+          provide: CONTACT_AUTHORIZATION,
+          useFactory: () => createContactAuthorizationPolicy(resolveRole)
+        },
+        {
+          provide: CONTACT_REPOSITORY,
+          inject: [CONSULTANT_REPOSITORY, STRUCTURED_LOGGER],
+          useFactory: (
+            consultants: ConsultantRepositoryPort,
+            logger: StructuredLogger
+          ) =>
+            new FirestoreContactRepository(
+              getFirestore(defaultFirebaseApp()),
+              consultants,
+              logger
+            )
+        },
+        {
+          provide: CONTACT_APPLICATION,
+          inject: [
+            CONTACT_REPOSITORY,
+            CONTACT_AUTHORIZATION,
+            INTERNAL_TEST_BOOKING_CLOCK
+          ],
+          useFactory: (
+            contacts: FirestoreContactRepository,
+            authorization: ContactAuthorizationPolicy,
+            clock: InternalTestBookingClock
+          ) =>
+            new ContactApplicationService(
+              contacts,
+              authorization,
               clock,
               { next: opaqueBookingId }
             )

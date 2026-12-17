@@ -11,6 +11,7 @@ import type { TransitionResult } from '../../appointments/appointment.repository
 import { planPhoneReleaseWithin } from '../phone-booking-guards.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
+import { appointmentContactFields } from './contact-write.js';
 import {
   replayOf,
   snapshotOf,
@@ -152,7 +153,21 @@ export async function transitionAppointment(
       ...(plan.nhiCardMissing === true ? { nhiCardMissing: true } : {}),
       ...(plan.patientCancelledAt === undefined
         ? {}
-        : { patientCancelledAt: plan.patientCancelledAt })
+        : { patientCancelledAt: plan.patientCancelledAt }),
+      // A clinic cancel opens a "call the patient" contact; a patient's own
+      // cancel, arrival or completion ends an open one. All in this write.
+      ...(request.transition === 'cancel' ||
+      request.transition === 'arrive' ||
+      request.transition === 'complete'
+        ? appointmentContactFields({
+            document: appointmentDocument,
+            change: request.transition === 'cancel' ? 'cancel' : 'visit',
+            requestedBy: plan.changeRequestedBy ?? 'clinic',
+            now: plan.updatedAt,
+            previousStartsAt: appointment?.startsAt,
+            startsAt: appointment?.startsAt
+          })
+        : {})
     });
     if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
       releaseSlot(transaction, slotDocument, plan.appointmentId);
