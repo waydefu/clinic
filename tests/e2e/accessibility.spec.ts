@@ -189,7 +189,7 @@ test.describe('無障礙掃描', () => {
   test('患者自助改期控制沒有未豁免違規', async ({ page }) => {
     await openPatientRescheduleControls(page);
     await expect(
-      page.getByRole('heading', { name: '查詢／取消預約' })
+      page.getByRole('heading', { name: '查詢／取消回診' })
     ).toBeVisible();
     await scan(page, BOOKING_ROUTE, 'patient-reschedule');
   });

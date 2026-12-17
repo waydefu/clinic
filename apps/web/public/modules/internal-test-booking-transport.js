@@ -3,7 +3,7 @@ async function clearCalendarPilotClientAuthState(storage) {
   const session = await import('./pilot-google-totp-session.js');
   session.clearCalendarPilotClientAuthState(storage);
 }
-import { PATIENT_SERVICES, WORKBENCH_PROCEDURES } from './constants.js';
+import { BOOKABLE_ITEMS } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { schedulesEqual, validateSchedule } from './schedule-engine.js';
 import { overdueAppointments } from './case-management.js';
@@ -915,9 +915,7 @@ function listedItems(item) {
     itemLabel: ids
       .map(
         (id) =>
-          [...PATIENT_SERVICES, ...WORKBENCH_PROCEDURES].find(
-            (p) => p.id === id
-          )?.label ?? '其他項目'
+          BOOKABLE_ITEMS.find((item) => item.id === id)?.label ?? '其他項目'
       )
       .join('、')
   };

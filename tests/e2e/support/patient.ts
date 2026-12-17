@@ -41,7 +41,7 @@ export async function submitBooking(page: Page): Promise<void> {
 }
 
 /**
- * 打開「查詢／取消預約」對話框並查出本人可管理的預約。
+ * 打開「查詢／取消回診」對話框並查出本人可管理的預約。
  *
  * 查詢必須用電話＋生日（月日）；這是患者自助表面，不是工作臺。
  */
