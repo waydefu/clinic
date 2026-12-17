@@ -35,20 +35,20 @@ function slotSource(ctx, kind) {
   return {
     ...latest(),
     latest,
-    loadMonth: async (month) => {
-      const { slots } = await ctx.request('/slots', {
-        body: JSON.stringify({ month })
-      });
-      const fresh = new Set(slots.map(({ id }) => id));
-      ctx.state = {
-        ...ctx.state,
-        slots: [
-          ...ctx.state.slots.filter(({ id }) => !fresh.has(id)),
-          ...slots
-        ],
-        slotMonths: [...new Set([...ctx.state.slotMonths, month])]
-      };
-    }
+    loadMonth: (month, keep) => readSlotMonth(ctx, month, keep)
+  };
+}
+
+/** 讀一個月的時段，併進工作臺狀態；`keep` 是已選時段的月份，背景更新時不能丟掉。 */
+export async function readSlotMonth(ctx, month, keep) {
+  const { slots } = await ctx.request('/slots', {
+    body: JSON.stringify({ month, keep })
+  });
+  const fresh = new Set(slots.map(({ id }) => id));
+  ctx.state = {
+    ...ctx.state,
+    slots: [...ctx.state.slots.filter(({ id }) => !fresh.has(id)), ...slots],
+    slotMonths: [...new Set([...ctx.state.slotMonths, month])]
   };
 }
 

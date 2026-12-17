@@ -962,12 +962,15 @@ export function createInternalTestBookingTransport({
   // 背景更新後少掉正在看的那個月。
   let farMonths = [];
   const readSlots = async () => {
-    const [near, ...far] = await Promise.all(
-      ['', ...farMonths.map((month) => `?month=${month}`)].map((query) =>
-        v1({ url: `/v1/slots${query}`, method: 'GET' })
-      )
+    const read = (query) => v1({ url: `/v1/slots${query}`, method: 'GET' });
+    const [near, ...far] = await Promise.all([
+      read(''),
+      // 遠期月份讀不到就先略過，月曆看到少了會自己再讀；不能拖垮整次更新。
+      ...farMonths.map((month) => read(`?month=${month}`).catch(() => null))
+    ]);
+    const added = far.filter(
+      (month) => month !== null && !near.months.includes(month.months[0])
     );
-    const added = far.filter(({ months }) => !near.months.includes(months[0]));
     return added.length === 0
       ? near
       : {
@@ -1026,8 +1029,12 @@ export function createInternalTestBookingTransport({
           url: `/v1/slots?month=${encodeURIComponent(month)}`,
           method: 'GET'
         });
-        farMonths = [...farMonths.filter((seen) => seen !== month), month];
-        farMonths = farMonths.slice(-3);
+        const others = farMonths.filter((seen) => seen !== month);
+        farMonths = [
+          ...others.filter((seen) => seen !== body.keep),
+          ...others.filter((seen) => seen === body.keep),
+          month
+        ].slice(-3);
         return overlayListedSlots({}, listed);
       }
       if (farMonths.length > 0) return readSlots();

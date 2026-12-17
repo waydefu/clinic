@@ -2380,8 +2380,13 @@ describe('slots beyond the first two months (BOOKING-HORIZON-2026-12-17)', () =>
   const setup = (lastMonth: string | null = null) => {
     const reads: string[] = [];
     const taken = new Set<string>();
-    const json = (body: unknown) =>
-      Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+    const broken = new Set<string>();
+    const json = (body: unknown, ok = true) =>
+      Promise.resolve({
+        ok,
+        status: ok ? 200 : 503,
+        json: () => Promise.resolve(body)
+      });
     const transport = createInternalTestBookingTransport({
       local: vi.fn(() => Promise.resolve({ version: 8, slots: [] })),
       toError: httpTransportError,
@@ -2391,6 +2396,8 @@ describe('slots beyond the first two months (BOOKING-HORIZON-2026-12-17)', () =>
         if (path === '/v1/slots') {
           const month = new URLSearchParams(url.split('?')[1]).get('month');
           const months = month === null ? ['2030-01', '2030-02'] : [month];
+          if (month !== null && broken.has(month))
+            return json({ error: { code: 'SERVICE_UNAVAILABLE' } }, false);
           return json({
             slots: months.map((m) => slotIn(m, !taken.has(m))),
             months,
@@ -2406,10 +2413,10 @@ describe('slots beyond the first two months (BOOKING-HORIZON-2026-12-17)', () =>
         return json({ appointments: [], consultants: [] });
       })
     });
-    const month = (value: string) =>
-      transport('/slots', { body: JSON.stringify({ month: value }) });
+    const month = (value: string, keep?: string) =>
+      transport('/slots', { body: JSON.stringify({ month: value, keep }) });
     const slotReads = () => reads.filter((url) => url.startsWith('/v1/slots'));
-    return { transport, month, slotReads, reads, taken };
+    return { transport, month, slotReads, reads, taken, broken };
   };
 
   it('tells the workbench which months it has read when there is no limit', async () => {
@@ -2452,6 +2459,26 @@ describe('slots beyond the first two months (BOOKING-HORIZON-2026-12-17)', () =>
     await expect(
       refreshPublishedOccupancy(transport, refreshed)
     ).resolves.toMatchObject({ slotMonths: refreshed.slotMonths });
+  });
+
+  it('refreshes the rest when one far month cannot be read', async () => {
+    const { transport, month, broken } = setup();
+    await month('2030-05');
+    await month('2030-06');
+    broken.add('2030-05');
+    await expect(transport('/state')).resolves.toMatchObject({
+      slotMonths: ['2030-01', '2030-02', '2030-06']
+    });
+  });
+
+  it('never drops the month of the picked slot', async () => {
+    const { transport, month } = setup();
+    await month('2030-05');
+    for (const value of ['2030-06', '2030-07', '2030-08', '2030-09'])
+      await month(value, '2030-05');
+    await expect(transport('/state')).resolves.toMatchObject({
+      slotMonths: ['2030-01', '2030-02', '2030-08', '2030-05', '2030-09']
+    });
   });
 
   it('keeps the last three far months and never lists a near month twice', async () => {

@@ -5650,7 +5650,8 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
   await month.selectOption('2031-04');
   await expect(slots).toContainText('4 月的時段讀不到，請再試一次。');
   failing = false;
-  await slots.getByRole('button', { name: '重試' }).click();
+  await slots.getByRole('button', { name: '重試' }).press('Enter');
+  await expect(month).toBeFocused();
   await slots.locator('[data-slot-day="2031-04-08"]').click();
   await slots.locator('[data-select-slot="slot_20310408_1230"]').click();
   const hint = page.locator('#booking-slot-hint');
@@ -5671,4 +5672,42 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
   expect(await month.locator('option').last().textContent()).toBe(
     '2032 年 4 月'
   );
+
+  // 選好之後再往後翻很多個月，更新也不能把選好的時段弄丟。
+  for (const next of ['2031-05', '2031-06', '2031-07', '2031-08']) {
+    await slots.locator('[data-sc-step="1"]').click();
+    await expect(month).toHaveValue(next);
+    await expect(
+      slots.locator(`[data-slot-day="${next}-08"]:not(.is-empty)`)
+    ).toBeVisible();
+  }
+  reads.length = 0;
+  await page.clock.setFixedTime(new Date('2030-10-15T09:02:00+08:00'));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange'))
+  );
+  await expect
+    .poll(() => reads)
+    .toEqual(['near', '2031-07', '2031-04', '2031-08']);
+  await expect(slots.locator('.sc-picked')).toContainText('2031 年 4 月 8 日');
+  await expect(hint).toContainText('2031年4月8日');
+
+  // 從日曆帶入的事件在還沒讀到的月份：讀回來再說能不能約。
+  await page.evaluate(() =>
+    window.dispatchEvent(
+      new CustomEvent('beauessence:calendar-booking-suggestion', {
+        detail: {
+          patientId: 'patient_far',
+          candidateId: 'candidate_far',
+          patientName: '合成客人甲',
+          startsAt: '2032-03-08T04:30:00.000Z'
+        }
+      })
+    )
+  );
+  await expect(page.locator('#booking-form-status')).toContainText(
+    '已帶入 合成客人甲 與事件時間'
+  );
+  await expect(month).toHaveValue('2032-03');
+  await expect(hint).toContainText('2032年3月8日');
 });

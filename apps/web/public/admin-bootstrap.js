@@ -46,7 +46,7 @@ import {
   patientCancelledAppointments
 } from './modules/case-management.js';
 import { renderTagOptions } from './modules/tag-picker.js';
-import { taipeiTodayDate } from './modules/taipei-time.js';
+import { taipeiDate, taipeiTodayDate } from './modules/taipei-time.js';
 import {
   hydrateWeekView,
   currentWeekStart,
@@ -1056,6 +1056,7 @@ const pickerContext = {
   },
   set state(next) {
     state = next;
+    renderBookingForm();
   },
   request: (path, options) => client.request(path, options),
   editingFollowUps,
@@ -1710,7 +1711,7 @@ function openOrdinaryBookingWorkflow(options = {}) {
   openBookingWorkflow(options);
 }
 
-function setBookingSuggestion(detail) {
+async function setBookingSuggestion(detail) {
   if (
     state?.workspace?.authenticated !== true ||
     !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
@@ -1735,6 +1736,32 @@ function setBookingSuggestion(detail) {
   elements['booking-suggestion-label'].textContent =
     `為 ${detail.patientName} 建立預約；病患資料已連結，不會建立另一份病患資料。`;
   elements['booking-suggestion'].hidden = false;
+  openBookingWorkflow();
+
+  // 事件可能在還沒讀到的月份；不先讀回來，會把空著的時段說成不可預約。
+  const month = taipeiDate(detail.startsAt).slice(0, 7);
+  if (
+    state.slotMonths?.includes(month) === false &&
+    month > state.slotMonths[0]
+  ) {
+    message(
+      `已帶入 ${detail.patientName}，正在讀取 ${Number(month.slice(5))} 月的時段…`,
+      'info',
+      'booking-form-status'
+    );
+    try {
+      const { readSlotMonth } = await import('./modules/slot-pickers.js');
+      await readSlotMonth(pickerContext, month);
+    } catch {
+      message(
+        `已帶入 ${detail.patientName}；${Number(month.slice(5))} 月的時段讀不到，請在月曆翻到那個月再試一次。`,
+        'warning',
+        'booking-form-status'
+      );
+      return renderSlotList();
+    }
+    if (bookingSuggestion?.candidateId !== detail.candidateId) return;
+  }
 
   const slot = state.slots.find(
     (item) =>
@@ -1746,7 +1773,6 @@ function setBookingSuggestion(detail) {
     elements['booking-kind'].value = slot.kind;
     elements['slot-kind-filter'].value = slot.kind;
   }
-  openBookingWorkflow();
   renderSlotList();
   renderBookingForm();
   message(
@@ -2798,7 +2824,8 @@ const BOOKING_CHECKS = {
     !elements['booking-items'].querySelector(':checked') &&
     '請至少勾選一個療程／看診項目。',
   'booking-slot-group': () =>
-    selectedSlotId === undefined && '請在上方「可預約時段」選一個時間。',
+    !state.slots.some(({ id }) => id === selectedSlotId) &&
+    '請在上方「可預約時段」選一個時間。',
   'booking-notice-channel': (value) => !value && '請選擇告知方式。'
 };
 const bookingIssue = (field) =>
