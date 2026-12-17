@@ -17,4 +17,5 @@ export * from './patient-storage.js';
 export * from './payroll.js';
 export * from './schedule.js';
 export * from './staff-session.js';
+export * from './staff-step-up.js';
 export * from './worker.js';
