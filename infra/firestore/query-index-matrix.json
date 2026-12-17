@@ -174,6 +174,14 @@
       "rationale": "Equality plus in, no orderBy: whether one appointment still has an undelivered projection job; composite index not declared."
     },
     {
+      "id": "outbox-jobs-latest-success-by-key",
+      "collection": "outbox_jobs",
+      "fields": ["idempotencyKey", "status", "createdAt"],
+      "composite": true,
+      "owner": "apps/api/src/firestore/calendar-delivery.repository.ts",
+      "rationale": "Whether a later Calendar job for the same event succeeded, so the undelivered list leaves it out."
+    },
+    {
       "id": "calendar-pilot-appointments-confirmed-future",
       "collection": "calendar_pilot_appointments",
       "fields": ["status", "startsAt"],

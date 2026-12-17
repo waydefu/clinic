@@ -140,6 +140,12 @@ const ROUTES: readonly Route[] = [
     }
   },
   {
+    route: `POST ${ONE}/arrival-correction`,
+    allowed: MANAGERS,
+    anonymous: 403,
+    body: { ...KEY, reasonCode: 'arrival_wrong_patient' }
+  },
+  {
     route: `POST ${ONE}/notes`,
     allowed: COUNTER,
     anonymous: 403,
@@ -162,7 +168,7 @@ const ROUTES: readonly Route[] = [
     route: `POST ${ONE}/patient-flag`,
     allowed: MANAGERS,
     anonymous: 403,
-    body: { ...KEY, flagged: true }
+    body: { ...KEY, flagged: true, reason: '常遲到' }
   },
   {
     route: `POST ${ONE}/delete`,
@@ -224,6 +230,7 @@ const bookings = recorded<Partial<AppointmentRepositoryPort>>({
     }),
   correctNoShow: (request) =>
     Promise.resolve({ ...WRITTEN, status: request.restoreTo }),
+  correctArrival: () => Promise.resolve({ ...WRITTEN, status: 'confirmed' }),
   updateNotes: ({ noteTags, noteText }) =>
     Promise.resolve({ ...WRITTEN, noteTags, noteText }),
   recordFollowUp: ({ decision }) =>
@@ -237,7 +244,8 @@ const bookings = recorded<Partial<AppointmentRepositoryPort>>({
 const directory = recorded<Partial<PatientDirectoryPort>>({
   listClinic: () => Promise.resolve({ records: [RECORD] }),
   listByPatient: () => Promise.resolve({ records: [RECORD] }),
-  readContacts: () => Promise.resolve(new Map())
+  readContacts: () => Promise.resolve(new Map()),
+  prepareIntake: (intake) => Promise.resolve({ patientId: OWNER, intake })
 }) as PatientDirectoryPort;
 const schedules = recorded<ScheduleRepositoryPort>({
   readPublished: () =>
@@ -429,6 +437,59 @@ describe('booking and schedule routes: role authorization', () => {
   )('$route accepts $role', async ({ role, ...route }) => {
     expect(await call(route, credentials(role))).toBe(success(route));
     expect(calls).not.toEqual([]);
+  });
+});
+
+describe('booking routes: a patient from before the system (OWNER-ANSWERS-2026-12-17)', () => {
+  const route: Pick<Route, 'route' | 'body'> = {
+    route: 'POST /bookings',
+    body: {
+      ...KEY,
+      slotId: 'slot_001',
+      serviceId: 'service_consult',
+      bookingKind: 'follow_up',
+      intake: {
+        name: '合成患者甲',
+        phone: '0912000001',
+        birthDate: '--01-15',
+        nationality: 'domestic'
+      },
+      preLaunchPatient: true
+    }
+  };
+
+  it.each(COUNTER)('accepts %s', async (role) => {
+    expect(await call(route, credentials(role))).toBe(201);
+    expect(calls).toEqual(['prepareIntake', 'reserve']);
+  });
+
+  it.each(
+    [...ROLES.filter((role) => !COUNTER.includes(role)), 'unknown'].map(
+      (role) => ({ role })
+    )
+  )('forbids $role before any storage is touched (403)', async ({ role }) => {
+    expect(await call(route, credentials(role))).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
+  it('forbids a caller with no credential (403)', async () => {
+    expect(await call(route)).toBe(403);
+    expect(calls).toEqual([]);
+  });
+
+  it.each([
+    ['an initial booking', { bookingKind: 'initial' }],
+    ['no intake', { intake: undefined }],
+    ['an existing patient id', { onBehalfPatientId: OWNER }],
+    ['a value other than true', { preLaunchPatient: false }]
+  ])('rejects %s as invalid (400)', async (_name, patch) => {
+    expect(
+      await call(
+        { ...route, body: { ...route.body, ...patch } },
+        credentials('front_desk')
+      )
+    ).toBe(400);
+    expect(calls).toEqual([]);
   });
 });
 

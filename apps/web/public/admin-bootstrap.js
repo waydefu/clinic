@@ -1129,6 +1129,8 @@ function countSummary(summaryKey, listKey, selector, unit) {
 // 月曆與它的接線在 slot-pickers.js，櫃台用到才載入；載入失敗就地顯示重試。
 const pickerContext = {
   confirm: confirmDialog,
+  confirmWithText: async (...args) =>
+    (await loadConfirmModule())?.confirmWithText(...args),
   elements,
   get state() {
     return state;

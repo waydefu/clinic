@@ -87,6 +87,12 @@ function resolveRole(context: AuthenticationContext): CandidateRole {
 let ownerPatientId: string | undefined = 'patient_001';
 
 const harnessRepository: AppointmentRepositoryPort = {
+  correctArrival: (request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false,
+      status: 'confirmed'
+    }),
   correctNoShow: (request) =>
     Promise.resolve({
       appointmentId: request.appointmentId,

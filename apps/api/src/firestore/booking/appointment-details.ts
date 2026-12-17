@@ -202,7 +202,8 @@ export async function assignConsultant(
  * Marks the person behind an appointment, or clears the mark
  * (DEMO-REQUESTS-2026-12-14), whatever the appointment status. The mark lives
  * on the patient record, so later bookings show it too; setting it again
- * keeps the first time. No outbox job: it is never projected to Calendar.
+ * keeps the first time and replaces the reason. No outbox job: it is never
+ * projected to Calendar, and the reason is not part of the audit event.
  */
 export async function setPatientFlag(
   booking: BookingContext,
@@ -260,10 +261,18 @@ export async function setPatientFlag(
       context: request.audit
     });
 
+    // The time and the reason are one mark: written together, deleted together.
+    // Marking again keeps the first time and replaces the reason.
     transaction.update(patient.ref, {
-      patientFlaggedAt: request.flagged
-        ? (flaggedAt ?? request.requestedAt)
-        : FieldValue.delete(),
+      ...(request.flagged
+        ? {
+            patientFlaggedAt: flaggedAt ?? request.requestedAt,
+            patientFlagReason: request.reason
+          }
+        : {
+            patientFlaggedAt: FieldValue.delete(),
+            patientFlagReason: FieldValue.delete()
+          }),
       updatedAt: request.requestedAt
     });
     transaction.create(

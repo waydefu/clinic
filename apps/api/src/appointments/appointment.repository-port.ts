@@ -5,6 +5,7 @@ import type {
 import type { PreparedPatientIntake } from '../patients/patient-directory.js';
 import type {
   AppointmentStatusValue,
+  ArrivalCorrectionRequest,
   AuditContext,
   BookingKind,
   BookingRequest,
@@ -94,14 +95,24 @@ export interface ConsultantAssignmentResult {
   readonly consultantId: string | null;
 }
 
-export interface PatientFlagRequest {
+interface PatientFlagBase {
   /** The appointment the person was marked from; the mark is on the patient. */
   readonly appointmentId: string;
-  readonly flagged: boolean;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;
 }
+
+/**
+ * Marking carries the one-sentence reason (OWNER-ANSWERS-2026-12-17); clearing
+ * carries none. The reason is written to the patient record only: never to the
+ * audit event, the Calendar outbox or a log.
+ */
+export type PatientFlagRequest = PatientFlagBase &
+  (
+    | { readonly flagged: true; readonly reason: string }
+    | { readonly flagged: false }
+  );
 
 export interface PatientFlagResult {
   readonly appointmentId: string;
@@ -122,6 +133,13 @@ export interface ReserveOptions {
   readonly consultantId?: string;
   /** Stored on the appointment in the reserve transaction; never returned. */
   readonly privacyNotice?: PrivacyNoticeRecord;
+  /**
+   * Staff registered this follow-up for a patient who came before the system
+   * existed (OWNER-ANSWERS-2026-12-17). It stands in for the follow-up
+   * entitlement only when the patient has none and no recorded visit decided
+   * otherwise; every other rule of a follow-up still applies.
+   */
+  readonly preLaunchPatient?: true;
 }
 
 export interface TransitionResult {
@@ -156,6 +174,7 @@ export interface AppointmentRepositoryPort {
   reschedule(request: RescheduleRequest): Promise<ReservationResult>;
   transition(request: TransitionRequest): Promise<TransitionResult>;
   correctNoShow(request: NoShowCorrectionRequest): Promise<TransitionResult>;
+  correctArrival(request: ArrivalCorrectionRequest): Promise<TransitionResult>;
   updateNotes(request: NotesUpdateRequest): Promise<NotesUpdateResult>;
   assignConsultant(
     request: ConsultantAssignmentRequest

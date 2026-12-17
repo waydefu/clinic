@@ -107,12 +107,15 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 | `complete_visit` | ✔ | ✔ | | ✔ | |
 | `delete_appointment` | ✔ | 委派※ | | | |
 | `correct_no_show` | ✔ | | | | |
+| `correct_arrival` | ✔ | | | | |
+| `create_pre_launch_follow_up` | ✔ | ✔ | | | |
 | `update_appointment_notes` | ✔ | ✔ | △ 自己個案 | △ 自己相關 | |
 | `read_consultants` | ✔ | ✔ | | | |
 | `manage_consultants` | ✔ | | | | |
 | `assign_consultant` | ✔ | ✔ | | | |
 | `set_patient_flag` | ✔ | | | | |
 | `manage_contacts` | ✔ | ✔ | | | |
+| `read_calendar_delivery_failures` | ✔ | | | | |
 | `decide_follow_up` | ✔ | ✔ | △ 自己個案 | ✔ | |
 | `publish_schedule` | ✔ | | | | |
 | `read_appointment` | ✔ | ✔ | △ 自己個案 | △ 自己相關 | △ 自己 |
@@ -126,9 +129,16 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 維護者。看得到標記的是能讀診所清單的員工（含櫃檯），沒有另外的讀取權限；病人端的任何回應
 都不含標記，標記也不影響能不能預約。
 
+`correct_arrival`（`OWNER-ANSWERS-2026-12-17`）把「已到診」改回「預約成立」，只限預約當天（台北日期）：管理者與維護者，櫃檯與其他角色一律拒絕。
+
+`create_pre_launch_follow_up`（`OWNER-ANSWERS-2026-12-17`）讓員工替系統上線前來過的客人補登基本資料並直接約回診：櫃檯、管理者與維護者；病患、未登入與其他角色一律拒絕，拒絕發生在碰到儲存之前。客人自己的預約不能帶這個欄位。
+
 `manage_contacts`（`CONTACT-TASKS-2026-12-17`）管「要聯絡的客人」清單：讀清單、登記打電話的結果、轉交給別的諮詢師。
 管理者、維護者與櫃檯可以；諮詢師角色、醫師、稽核員、病患與未登入一律拒絕，拒絕發生在碰到儲存之前。
 清單只含代碼與時間，姓名電話是顯示時才從病人紀錄讀出，不存進聯絡狀態。
+
+`read_calendar_delivery_failures`（`OWNER-ANSWERS-2026-12-17`）看「沒送到 Google 日曆的預約」清單，只讀、不重送。
+管理者與維護者可以；櫃檯、諮詢師角色、醫師、稽核員、病患與未登入一律拒絕。清單不含錯誤內容。
 
 依 WP-B5-1A（2026-09-27），日程格讀取沿用 `create_appointment` 的角色門檻，
 不另設日程讀取權限。患者可讀診所的時段可用性，但建立及讀取自身預約仍依 §4 的資源範圍限制。

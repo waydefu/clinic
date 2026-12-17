@@ -34,6 +34,8 @@ export const AuditActionSchema = z.enum([
   'payroll_adjustment_recorded',
   // C-03: a manager restored a no-show; reasonCode is the closed correction reason.
   'appointment_no_show_corrected',
+  // OWNER-ANSWERS-2026-12-17: a manager took an arrival back to confirmed; reasonCode is the closed reason.
+  'appointment_arrival_corrected',
   // Assigned, changed or cleared before the visit. Not a case manager.
   'appointment_consultant_assigned',
   // Roster entry; the resource is the consultant, the name is never included.
@@ -273,6 +275,17 @@ export const AuditEventV2Schema = z
     switch (event.action) {
       case 'appointment_confirmed':
         requireResourceType('appointment');
+        // The only reason a creation carries: staff registered a patient who
+        // came before the system existed (OWNER-ANSWERS-2026-12-17).
+        if (
+          event.reasonCode !== null &&
+          event.reasonCode !== 'pre_launch_patient'
+        ) {
+          issue(
+            'appointment_confirmed reasonCode must be null or pre_launch_patient.',
+            ['reasonCode']
+          );
+        }
         if (event.before !== null) {
           issue('appointment_confirmed must have a null before state.', [
             'before'
@@ -286,6 +299,7 @@ export const AuditEventV2Schema = z
       case 'appointment_completed':
       case 'appointment_no_show':
       case 'appointment_no_show_corrected':
+      case 'appointment_arrival_corrected':
       case 'appointment_rescheduled':
         requireResourceType('appointment');
         requireAppointmentState(event.before, 'before');

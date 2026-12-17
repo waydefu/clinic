@@ -5,6 +5,8 @@ import {
   CancelAppointmentRequestSchema,
   CancelAppointmentRouteRequestSchema,
   ApiErrorResponseSchema,
+  CorrectArrivalRequestSchema,
+  CorrectArrivalResponseSchema,
   CorrectNoShowRequestSchema,
   CreateAppointmentRequestSchema,
   DeleteAppointmentReasonSchema,
@@ -680,17 +682,59 @@ describe('patient flag (DEMO-REQUESTS-2026-12-14)', () => {
     endsAt: '2030-01-02T04:30:00.000Z'
   };
 
-  it('accepts the mark and a key only: no reason, note or patient id', () => {
-    const command = { flagged: true, idempotencyKey: 'flag_request_0001' };
-    expect(SetPatientFlagRequestSchema.parse(command)).toEqual(command);
+  it('needs a one-line reason to mark and takes none to clear', () => {
+    const mark = {
+      flagged: true,
+      idempotencyKey: 'flag_request_0001',
+      reason: '  常遲到  '
+    };
+    // The reason is trimmed on the way in.
+    expect(SetPatientFlagRequestSchema.parse(mark)).toEqual({
+      ...mark,
+      reason: '常遲到'
+    });
+    const clear = { flagged: false, idempotencyKey: mark.idempotencyKey };
+    expect(SetPatientFlagRequestSchema.parse(clear)).toEqual(clear);
     for (const broken of [
-      { idempotencyKey: command.idempotencyKey },
-      { flagged: true },
-      { ...command, flagged: null },
-      { ...command, reason: '自由文字' },
-      { ...command, patientId: 'patient_001' }
+      { idempotencyKey: mark.idempotencyKey },
+      { flagged: true, idempotencyKey: mark.idempotencyKey },
+      { ...mark, reason: '' },
+      { ...mark, reason: '   ' },
+      { ...mark, reason: '第一行\n第二行' },
+      { ...mark, reason: '一行\u2028二行' },
+      { ...mark, reason: 'tab\there' },
+      { ...mark, reason: 12 },
+      { ...mark, flagged: null },
+      { ...mark, patientId: 'patient_001' },
+      { ...clear, reason: '常遲到' },
+      { ...clear, reason: '' }
     ])
       expect(SetPatientFlagRequestSchema.safeParse(broken).success).toBe(false);
+  });
+
+  it('counts the characters a person sees, not bytes or code units', () => {
+    const mark = (reason: string) =>
+      SetPatientFlagRequestSchema.safeParse({
+        flagged: true,
+        idempotencyKey: 'flag_request_0001',
+        reason
+      }).success;
+    expect(mark('字'.repeat(40))).toBe(true);
+    expect(mark('字'.repeat(41))).toBe(false);
+    // 40 emoji are 80 UTF-16 code units and 160 bytes, but 40 characters.
+    expect(mark('😀'.repeat(40))).toBe(true);
+    expect(mark('😀'.repeat(41))).toBe(false);
+    // One visible character can carry any number of marks: the length is capped.
+    expect(mark(`a${'\u0301'.repeat(199)}`)).toBe(true);
+    expect(mark(`a${'\u0301'.repeat(200)}`)).toBe(false);
+    // Nothing to read, or text that rewrites the direction of the line.
+    expect(mark('\u200B')).toBe(false);
+    expect(mark('\u0301')).toBe(false);
+    expect(mark('\u3164\u2800')).toBe(false);
+    expect(mark('先打電話\u202E')).toBe(false);
+    expect(mark('先打電話\u2066')).toBe(false);
+    // Padding does not count against the limit.
+    expect(mark(` ${'字'.repeat(40)} `)).toBe(true);
   });
 
   it('answers with the appointment, never with a patient id', () => {
@@ -707,6 +751,14 @@ describe('patient flag (DEMO-REQUESTS-2026-12-14)', () => {
   it('lists the mark as true or leaves it out', () => {
     const flagged = { ...row, patientFlagged: true };
     expect(GetAppointmentResponseSchema.parse(flagged)).toEqual(flagged);
+    const reasoned = { ...flagged, patientFlagReason: '常遲到' };
+    expect(GetAppointmentResponseSchema.parse(reasoned)).toEqual(reasoned);
+    expect(
+      GetAppointmentResponseSchema.safeParse({
+        ...flagged,
+        patientFlagReason: '第一行\n第二行'
+      }).success
+    ).toBe(false);
     expect(GetAppointmentResponseSchema.safeParse(row).success).toBe(true);
     expect(
       GetAppointmentResponseSchema.safeParse({ ...row, patientFlagged: false })
@@ -769,6 +821,79 @@ describe('correct no-show command (C-03)', () => {
       expect(
         CorrectNoShowRequestSchema.safeParse({ ...valid, ...patch }).success
       ).toBe(false);
+  });
+});
+
+describe('correct arrival command (OWNER-ANSWERS-2026-12-17)', () => {
+  const valid = {
+    idempotencyKey: 'correct_arrival_request',
+    reasonCode: 'arrival_wrong_patient'
+  };
+
+  it('accepts only the two closed reasons and nothing else', () => {
+    expect(CorrectArrivalRequestSchema.parse(valid)).toEqual(valid);
+    expect(
+      CorrectArrivalRequestSchema.parse({
+        ...valid,
+        reasonCode: 'arrival_not_yet_here'
+      }).reasonCode
+    ).toBe('arrival_not_yet_here');
+    for (const patch of [
+      { reasonCode: 'no_show_staff_error' },
+      { reasonCode: 'wrong person 王小明' },
+      { reasonCode: undefined },
+      { restoreTo: 'confirmed' },
+      { patientId: 'patient_001' }
+    ])
+      expect(
+        CorrectArrivalRequestSchema.safeParse({ ...valid, ...patch }).success
+      ).toBe(false);
+  });
+
+  it('answers with the appointment and confirmed only', () => {
+    const response = { appointmentId: 'appointment_001', status: 'confirmed' };
+    expect(CorrectArrivalResponseSchema.parse(response)).toEqual(response);
+    for (const broken of [
+      { ...response, status: 'arrived' },
+      { ...response, patientId: 'patient_001' }
+    ])
+      expect(CorrectArrivalResponseSchema.safeParse(broken).success).toBe(
+        false
+      );
+  });
+});
+
+describe('pre-launch patient on a staff create (OWNER-ANSWERS-2026-12-17)', () => {
+  const intake = {
+    name: '測試客人',
+    phone: '0912345678',
+    birthDate: '--01-02',
+    nationality: 'domestic'
+  };
+  const base = {
+    idempotencyKey: 'pre_launch_request_a',
+    slotId: 'slot_001',
+    serviceId: 'service_001',
+    bookingKind: 'follow_up',
+    intake,
+    preLaunchPatient: true
+  };
+
+  it('is a follow-up registered from intake', () => {
+    expect(CreateAppointmentRequestSchema.parse(base).preLaunchPatient).toBe(
+      true
+    );
+  });
+
+  it.each([
+    ['an initial booking', { bookingKind: 'initial' }],
+    ['no intake', { intake: undefined }],
+    ['an existing patient id', { onBehalfPatientId: 'patient_001' }],
+    ['false', { preLaunchPatient: false }]
+  ])('rejects %s', (_name, patch) => {
+    expect(
+      CreateAppointmentRequestSchema.safeParse({ ...base, ...patch }).success
+    ).toBe(false);
   });
 });
 
