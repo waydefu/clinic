@@ -1519,3 +1519,16 @@
   flex-shrink: 0;
   min-height: var(--control-height-md);
 }
+
+/* 320px 再把字放大到兩倍：展開的卡片一行一個，按鈕與標籤的字整句換行，不跑出卡片。 */
+@container (max-width: 14rem) {
+  .appt-detail .appt-card-btn {
+    min-width: 0;
+    white-space: normal;
+    width: 100%;
+  }
+  .appt-notes .tag-option,
+  .appt-note-input {
+    flex: 1 1 100%;
+  }
+}

@@ -173,6 +173,7 @@ describe('本週頁畫什麼', () => {
 
   it('按下的那一筆：桌機卡片放在時間軸下方，手機換掉那一列；都有收起按鈕', () => {
     const state = stateWith(['appointment_a', '13:30', 'initial']);
+    state.patients[0].phone = '0900000000';
     const options = { today: '2030-01-02', now: at('11:00') };
     const wide = renderWeek(state, WEEK, {
       ...options,
@@ -190,6 +191,8 @@ describe('本週頁畫什麼', () => {
       );
       expect(html).toContain('data-appointment-open="appointment_a"');
       expect(html).toContain('收起 客人0 的預約');
+      // 打開多半是要打電話：標題列就看得到號碼。
+      expect(html).toContain('<span class="nowrap">0900000000</span>');
     }
     expect(wide).toContain('class="wk-sheet"');
     expect(wide).toContain('aria-expanded="true"');

@@ -160,6 +160,22 @@ test.describe('行動版週檢視', () => {
       host!.y + host!.height + 0.5
     );
     expect(subBox!.y).toBeLessThanOrEqual(event!.y);
+
+    // 時間、名字、掛號別在同一行；名字旁的小箭頭表示可以打開。
+    const [time, name, kind] = await Promise.all(
+      ['.wk-time', '.wk-who strong', '.wk-kind'].map((part) =>
+        lastEvent.locator(part).boundingBox()
+      )
+    );
+    const middle = (box: typeof time) => box!.y + box!.height / 2;
+    expect(Math.abs(middle(time) - middle(name))).toBeLessThan(6);
+    expect(Math.abs(middle(time) - middle(kind))).toBeLessThan(6);
+    await expect(lastEvent.locator('.appt-caret')).toBeVisible();
+
+    // 打開後「初診、項目、電話」只寫一次。
+    await lastEvent.click();
+    await expect(page.locator('#week-view .wk-open-what')).toBeVisible();
+    await expect(page.locator('#week-view .appt-what-line')).toBeHidden();
   });
 
   test('事件帶著完整標籤（姓名、時間、初診或回診、狀態）', async ({ page }) => {

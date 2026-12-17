@@ -5,6 +5,7 @@ import {
 } from './constants.js';
 import { OVERDUE_MINUTES } from './case-management.js';
 import { itemText } from './admin-view.js';
+import { icon } from './icons.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { escapeHtml } from './ui-format.js';
 import { SCHEDULE_CLOSURE_REASON_BY_LABEL } from '../vendor/domain/schedule.js';
@@ -151,9 +152,10 @@ function eventOf(state, appointment, now) {
     PENDING.has(appointment.status) &&
     Date.parse(appointment.startsAt) < now - OVERDUE_MINUTES * 60_000;
   const tone = late ? 'late' : ENDED.has(appointment.status) ? 'ended' : 'live';
-  const name =
-    state.patients.find((item) => item.id === appointment.patientId)?.name ??
-    '（未留姓名）';
+  const record = state.patients.find(
+    (item) => item.id === appointment.patientId
+  );
+  const name = record?.name ?? '（未留姓名）';
   const statusText = late
     ? '還沒處理'
     : (APPOINTMENT_STATUS_LABELS[appointment.status] ?? '');
@@ -164,6 +166,7 @@ function eventOf(state, appointment, now) {
     id: appointment.id,
     startsAt: appointment.startsAt,
     name,
+    phone: record?.phone ?? '',
     start,
     time,
     kind,
@@ -367,7 +370,7 @@ const controls = (event, open) =>
  */
 function openHost(event, date) {
   const id = escapeHtml(event.id);
-  return `<div class="appt-row is-find is-open wk-open wk-tone-${event.tone === 'live' ? (event.kind === 'follow_up' ? 'follow' : 'initial') : event.tone}" data-appointment-card="${id}" data-appointment-start="${Date.parse(event.startsAt)}" role="group" aria-label="${escapeHtml(`${event.name}的預約`)}"><div class="wk-open-head"><p class="wk-open-title"><span class="wk-open-time">${monthDay(date)}（${WEEKDAY_CHARS[(weekdayOf(date) + 6) % 7]}）${event.time}</span><strong>${escapeHtml(event.name)}</strong></p><p class="wk-open-what"><span class="appt-kind is-${event.kind === 'follow_up' ? 'follow' : 'initial'}">${event.kindLabel}</span>${event.item ? `<span>${escapeHtml(event.item)}</span>` : ''}${event.tone === 'live' && event.statusText === '預約成立' ? '' : `<span class="wk-open-status is-${event.tone}">${escapeHtml(event.statusText)}</span>`}</p><button class="button wk-close" type="button" data-appointment-open="${id}" aria-expanded="true" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`收起 ${event.name} 的預約`)}">收起</button></div></div>`;
+  return `<div class="appt-row is-find is-open wk-open wk-tone-${event.tone === 'live' ? (event.kind === 'follow_up' ? 'follow' : 'initial') : event.tone}" data-appointment-card="${id}" data-appointment-start="${Date.parse(event.startsAt)}" role="group" aria-label="${escapeHtml(`${event.name}的預約`)}"><div class="wk-open-head"><p class="wk-open-title"><span class="wk-open-time">${monthDay(date)}（${WEEKDAY_CHARS[(weekdayOf(date) + 6) % 7]}）${event.time}</span><strong>${escapeHtml(event.name)}</strong></p><p class="wk-open-what"><span class="appt-kind is-${event.kind === 'follow_up' ? 'follow' : 'initial'}">${event.kindLabel}</span>${event.item ? `<span>${escapeHtml(event.item)}</span>` : ''}${event.phone ? `<span class="nowrap">${escapeHtml(event.phone)}</span>` : ''}${event.tone === 'live' && event.statusText === '預約成立' ? '' : `<span class="wk-open-status is-${event.tone}">${escapeHtml(event.statusText)}</span>`}</p><button class="button wk-close" type="button" data-appointment-open="${id}" aria-expanded="true" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`收起 ${event.name} 的預約`)}">收起</button></div></div>`;
 }
 
 function notesHtml(notes) {
@@ -454,7 +457,7 @@ function listHtml(model, openId) {
             event.tone === 'live'
               ? ''
               : `<small class="is-${event.tone}">${escapeHtml(event.statusText)}</small>`;
-          return `<li><button type="button" class="wk-row ${eventClass(event, false)}" ${controls(event, false)}><span class="wk-time">${event.time}</span><span class="wk-who"><strong>${escapeHtml(event.name)}</strong>${note}</span><span class="wk-kind">${event.kindLabel}</span></button></li>`;
+          return `<li><button type="button" class="wk-row ${eventClass(event, false)}" ${controls(event, false)}><span class="wk-time">${event.time}</span><span class="wk-who"><strong>${escapeHtml(event.name)}</strong><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span>${note}</span><span class="wk-kind">${event.kindLabel}</span></button></li>`;
         })
         .join('');
       const free = day.free;
@@ -462,7 +465,7 @@ function listHtml(model, openId) {
         .filter((block) => block.label !== '休診')
         .map(
           (block) =>
-            `，${clockOf(block.start)}–${clockOf(block.end)} ${escapeHtml(block.label)}不開放`
+            `，<span class="wk-chunk">${clockOf(block.start)}–${clockOf(block.end)} ${escapeHtml(block.label)}不開放</span>`
         )
         .join('');
       const left =
