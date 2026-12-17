@@ -89,7 +89,7 @@ describe('GoogleCalendarClient takeover primitives', () => {
     }
   });
 
-  it('patch still throws on other errors and retryable 403 quota', async () => {
+  it('patch throws on other errors, all retryable: the worker reads before it writes again', async () => {
     await expect(
       client([{ status: 500 }]).client.patchTakenOverEvent(
         CAL,
@@ -97,7 +97,7 @@ describe('GoogleCalendarClient takeover primitives', () => {
         {},
         '"v1"'
       )
-    ).rejects.toMatchObject({ retryable: false });
+    ).rejects.toMatchObject({ retryable: true });
     const quota = JSON.stringify({
       error: { errors: [{ reason: 'rateLimitExceeded' }] }
     });
@@ -253,10 +253,12 @@ describe('GoogleCalendarClient takeover safety', () => {
     expect(calls).toHaveLength(0);
   });
 
-  it('delete 5xx and transport failure are not retryable', async () => {
+  // Spec change (M2): the worker GETs, recognises its marker and writes with the
+  // etag it just read, so a rerun after an unknown outcome is never a blind write.
+  it('delete 5xx and transport failure are retryable', async () => {
     await expect(
       client([{ status: 503 }]).client.deleteTakenOverEvent(CAL, EVENT, '"v1"')
-    ).rejects.toMatchObject({ retryable: false });
+    ).rejects.toMatchObject({ retryable: true });
     const failing = new GoogleCalendarClient({
       calendarId: CAL,
       getAccessToken: () => Promise.resolve('token_synthetic'),
@@ -264,10 +266,39 @@ describe('GoogleCalendarClient takeover safety', () => {
     });
     await expect(
       failing.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
-    ).rejects.toMatchObject({ retryable: false });
+    ).rejects.toMatchObject({ retryable: true });
+    await expect(
+      failing.deleteTakenOverEvent(CAL, EVENT, '"v1"')
+    ).rejects.toMatchObject({ retryable: true });
     await expect(failing.getEvent(CAL, EVENT)).rejects.toMatchObject({
       retryable: true
     });
+  });
+
+  it('uses the outbox deadline: an aborted signal sends nothing, a short budget wins', async () => {
+    const stopped = client([{ status: 200 }]);
+    const controller = new AbortController();
+    controller.abort();
+    await expect(
+      stopped.client.getEvent(CAL, EVENT, { signal: controller.signal })
+    ).rejects.toMatchObject({ retryable: true });
+    expect(stopped.calls).toHaveLength(0);
+    await expect(
+      client([{ status: 200 }]).client.getEvent(CAL, EVENT, { timeoutMs: 0 })
+    ).rejects.toMatchObject({ retryable: true });
+    let seen: AbortSignal | undefined;
+    const slow = new GoogleCalendarClient({
+      calendarId: CAL,
+      getAccessToken: () => Promise.resolve('token_synthetic'),
+      fetchImpl: (_url, init) => {
+        seen = init.signal;
+        return new Promise(() => undefined);
+      }
+    });
+    await expect(
+      slow.deleteTakenOverEvent(CAL, EVENT, '"v1"', { timeoutMs: 20 })
+    ).rejects.toMatchObject({ retryable: true });
+    expect(seen?.aborted).toBe(true);
   });
 });
 

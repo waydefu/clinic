@@ -40,6 +40,7 @@ import type {
 } from '@beauessence/domain';
 import {
   assertUtcTimestamp,
+  canReviewCalendarCandidate,
   DomainError,
   PRE_LAUNCH_PATIENT_AUDIT_REASON,
   SLOT_DURATION_MINUTES
@@ -217,7 +218,10 @@ export function toBookingRequest(
         : { noticeChannel: command.noticeChannel }),
       ...(command.preLaunchPatient === true
         ? { preLaunchPatient: true as const }
-        : {})
+        : {}),
+      ...(command.calendarCandidateId === undefined
+        ? {}
+        : { calendarCandidateId: command.calendarCandidateId })
     })
   };
 }
@@ -462,6 +466,20 @@ export class AppointmentApplicationService {
     // not send it at all (OWNER-ANSWERS-2026-12-17).
     if (command.preLaunchPatient !== undefined && !isStaff)
       throw new AuthorizationDeniedError();
+    // Taking over a hand-made Calendar event is a Calendar review decision:
+    // the roles that may approve a candidate, judged before any read.
+    if (
+      command.calendarCandidateId !== undefined &&
+      !(
+        isStaff &&
+        canReviewCalendarCandidate(
+          authentication.actorRole as Parameters<
+            typeof canReviewCalendarCandidate
+          >[0]
+        )
+      )
+    )
+      throw new AuthorizationDeniedError();
     const resolved = await this.resolveCreateAuthentication(
       command,
       authentication
@@ -528,7 +546,10 @@ export class AppointmentApplicationService {
         : { consultantId: command.consultantId }),
       ...(command.preLaunchPatient === true
         ? { preLaunchPatient: true as const }
-        : {})
+        : {}),
+      ...(command.calendarCandidateId === undefined
+        ? {}
+        : { calendarCandidateId: command.calendarCandidateId })
     };
     const result = await this.repository.reserve(
       request,

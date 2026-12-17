@@ -41,6 +41,11 @@ run "default_sha_is_noop" {
   }
 
   assert {
+    condition     = length(google_cloud_scheduler_job.calendar_invariants) == 0
+    error_message = "C1 internal-test must create zero calendar-check schedulers when SHA is not_granted."
+  }
+
+  assert {
     condition     = length(google_service_account.calendar_sync) == 0
     error_message = "C1 internal-test must create zero inbound Calendar identities when SHA is not_granted."
   }

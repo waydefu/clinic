@@ -187,6 +187,29 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 才寫入 Google；`ca
    `workerLeaseAcquiredAt`。沒有的話，那是舊版取得的 lease，D2 不會解鎖，依本
    runbook 交人工處理。
 
+## 夜間日曆比對（calendar invariants）
+
+每晚 03:30（台北）由 Cloud Scheduler 呼叫 worker 的 `POST /calendar/invariants`（預設暫停，
+開啟需窗口核准）。它只讀 Google 日曆與 Firestore，檢查六條永遠要成立的條件
+（[calendar-invariants](../architecture/calendar-invariants.md)），結果寫進
+`calendar_invariant_runs`，保留 30 天。**它不修、不補送、不刪。**
+
+- `/health` 出現 `calendar_invariants_violation`：最近一份結果有差異。出現
+  `calendar_invariants_incomplete`：沒讀完（Google 或 Firestore 讀失敗、超過時間上限、
+  遇到讀不懂的紀錄），這一晚等於沒有檢查，不是通過。
+- 結果只有筆數與代碼。要知道是哪幾筆，用既有的畫面與工具，不要把編號寫進 log 或回報：
+  1. 看哪個代碼有 `violations`。`delivery_in_time` 對照上方「操作步驟」第 1 步的
+     後台待處理清單（`OutboxProcessor.deadLetters()`，每筆帶 `appointmentId`）。
+  2. `one_main_event`／`event_matches_booking`／`reschedule_events`：在後台依日期找該
+     時段的預約，對照 Google 日曆同一時段的事件；事件的私有標記
+     `beauessenceLinkId` 就是預約編號。
+  3. `no_orphan_events`：日曆上有我們的標記卻找不到預約；到日曆畫面看該時段，並用
+     事件標記的預約編號查預約與病患是否已永久刪除或封存。
+  4. `follow_up_events`：回診提醒；看該來源就診的回診決定與病患目前的回診資格。
+  5. 找出根因後，依上方步驟處理（重送死信、人工補救）；比對本身不會自動修復。
+- 開始時間或長度不符，先確認是不是 2026-12-17 前建立、尚未重寫的 1 小時舊事件
+  （事件長度改 30 分鐘時，舊事件不回頭改）：這種是已知的資料狀態，不是新故障。
+
 ## 410 gone
 
 Calendar 回 410 時停止使用舊 sync token，改走全量補償（僅合成／CAL-PILOT）。
