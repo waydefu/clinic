@@ -63,14 +63,13 @@ test.describe('readable operational typography', () => {
     ).toHaveCSS('font-size', '16px');
 
     await page.locator('.workspace-nav a[href="#schedule-section"]').click();
-    const publishedSchedule = page
-      .locator('#published-schedule .data-table')
-      .first();
-    await expect(publishedSchedule).toBeVisible();
-    await expect(publishedSchedule).toHaveCSS('font-size', '16px');
-    await expect(publishedSchedule.locator('th').first()).toHaveCSS(
-      'font-size',
-      '16px'
-    );
+    for (const text of [
+      page.locator('#closure-form label').first(),
+      page.locator('#schedule-section .weekday-picker legend'),
+      page.locator('#schedule-section .st-day').first()
+    ]) {
+      await expect(text).toBeVisible();
+      await expect(text).toHaveCSS('font-size', '16px');
+    }
   });
 });
