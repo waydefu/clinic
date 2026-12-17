@@ -134,7 +134,7 @@
           class="button button-secondary patient-management-open"
           type="button"
         >
-          查詢／取消預約
+          查詢／取消回診
         </button>
       </div>
     </header>
@@ -301,7 +301,7 @@
                   <span class="phone">02-2577-1314</span>。
                 </p>
                 <p class="field-hint booking-service-hint">
-                  已經約好的回診，可以在「查詢／取消預約」查看、改期或取消。
+                  已經約好的回診，可以在「查詢／取消回診」查看、改期或取消。
                 </p>
 
                 <div class="booking-panel-heading booking-panel-heading-spaced">
@@ -704,7 +704,7 @@
                   type="button"
                   id="booking-result-manage"
                 >
-                  查詢／取消預約</button
+                  查詢／取消回診</button
                 ><button
                   class="button button-tertiary"
                   type="button"
@@ -727,19 +727,20 @@
       <div class="booking-management-heading-row">
         <div>
           <p class="eyebrow">MY BOOKING</p>
-          <h2 id="booking-management-heading">查詢／取消預約</h2>
+          <h2 id="booking-management-heading">查詢／取消回診</h2>
         </div>
         <button
           id="booking-management-close"
           class="button button-tertiary"
           type="button"
-          aria-label="關閉查詢／取消預約"
+          aria-label="關閉查詢／取消回診"
         >
           關閉
         </button>
       </div>
       <p id="booking-lookup-guidance">
-        請輸入預約時留的電話與生日（月、日）；查無結果時不會指出是哪一項不相符。
+        請輸入預約時留的電話與生日（月、日）。這裡只查得到回診；初診要改時間或取消，請來電
+        <span class="phone">02-2577-1314</span>。
       </p>
       <form id="booking-lookup-form" class="booking-lookup-form" novalidate>
         <label
@@ -776,7 +777,7 @@
             </label>
           </div>
         </fieldset>
-        <button class="button button-primary" type="submit">查詢預約</button>
+        <button class="button button-primary" type="submit">查詢回診</button>
       </form>
       <p
         id="booking-lookup-status"

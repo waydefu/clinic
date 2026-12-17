@@ -1,12 +1,12 @@
 import {
   ACTIVE_BOOKING_STATUSES,
+  BOOKABLE_ITEMS,
   BOOKING_KINDS,
   BOOKING_NOTE_TAGS,
   DELETE_APPOINTMENT_REASONS,
   FOLLOW_UP_NOTE_TAGS,
-  PATIENT_REQUEST_TAGS,
-  PATIENT_SERVICES,
-  WORKBENCH_PROCEDURES
+  MAX_BOOKING_ITEMS,
+  PATIENT_REQUEST_TAGS
 } from './constants.js';
 import {
   ensureReschedulable,
@@ -181,10 +181,6 @@ function certificateCopies(value) {
   return copies;
 }
 
-// 一次門診最多登記幾個項目。上限存在的理由不是規則，是防呆：沒有上限的話，
-// 一個壞掉的呼叫端可以送進上千個 id，而畫面上那一格會變成一整段文字。
-const MAX_ITEMS = 6;
-
 /**
  * 看診項目（W5，業主 2026-07-27：可複選）。
  *
@@ -197,14 +193,13 @@ const MAX_ITEMS = 6;
  * docs/product/2026-07-27-owner-request-batch.md。
  */
 function resolveItems(input) {
-  const catalogue = [...PATIENT_SERVICES, ...WORKBENCH_PROCEDURES];
   if (!Array.isArray(input)) throw new Error('請選擇看診項目。');
   const unique = [...new Set(input)];
   if (unique.length === 0) throw new Error('請選擇看診項目。');
-  if (unique.length > MAX_ITEMS)
-    throw new Error(`看診項目最多 ${MAX_ITEMS} 項。`);
+  if (unique.length > MAX_BOOKING_ITEMS)
+    throw new Error(`看診項目最多 ${MAX_BOOKING_ITEMS} 項。`);
   return unique.map((id) => {
-    const item = catalogue.find((entry) => entry.id === id);
+    const item = BOOKABLE_ITEMS.find((entry) => entry.id === id);
     if (item === undefined) throw new Error('請選擇看診項目。');
     return item;
   });

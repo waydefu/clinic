@@ -516,7 +516,7 @@ async function prepareCancellationPhoneFallback(page: Page): Promise<void> {
  *
  * C5 在這裡壞過：showBookingResult 沿用 showStep(3) 留下的
  * data-booking-flow-step='3'，手機版「只留當下操作」的規則於是連結果頁一起命中，
- * 頁首與「查詢／取消預約」在 375px 消失。這個場景把修好的狀態固定成基準證據。
+ * 頁首與「查詢／取消回診」在 375px 消失。這個場景把修好的狀態固定成基準證據。
  */
 async function prepareMobileSuccessHeader(page: Page): Promise<void> {
   await prepareBookingSuccess(page);

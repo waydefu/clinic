@@ -690,7 +690,8 @@ export class OutboxProcessor {
         ) {
           // An unreadable stored appointment settles this job as a dead letter
           // instead of writing an event, and the batch goes on. A removal needs
-          // only the stable event id, and an undated reminder writes nothing.
+          // only the stable event id; a reminder that has lost its date is
+          // such a removal.
           if (action === 'upsert' && appointment.exists)
             parseAppointmentSnapshot(appointment.id, recorded);
           const bookingKind = isFollowUpProjection
