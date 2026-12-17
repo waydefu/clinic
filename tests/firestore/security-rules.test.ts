@@ -33,6 +33,7 @@ const rulesPath = fileURLToPath(
 // is explicitly outside the client rules, not a claim about cloud IAM.
 const privateCollections = [
   'appointments',
+  'announcements',
   'patients',
   'phone_booking_guards',
   'return_sessions',

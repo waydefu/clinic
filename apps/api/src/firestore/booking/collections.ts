@@ -13,6 +13,7 @@ export const COLLECTIONS = {
   followUps: 'follow_ups',
   followUpState: 'patient_follow_up_states',
   consultants: 'consultants',
+  announcements: 'announcements',
   // Written in the reserve transaction for CP-03 (ADR-0008); listed here so
   // every suite that wipes or snapshots booking state covers it too.
   businessDeliveryUsageEvents: BUSINESS_DELIVERY_COLLECTIONS.usageEvents
