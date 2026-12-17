@@ -455,6 +455,15 @@ test.describe('商務與驗收工作區', () => {
     ).toHaveLength(1);
 
     // 一次只顯示一塊；重新整理後網址記得停在哪一頁。
+    await expect(page.locator('link[data-business-styles]')).toHaveCount(1);
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-business-tab]')
+          .first()
+          .evaluate((el) => getComputedStyle(el).borderTopLeftRadius)
+      )
+      .not.toBe('0px');
     const panels = page.locator('[data-business-panel]');
     await expect(panels.filter({ visible: true })).toHaveCount(1);
     await page.getByRole('button', { name: '合作終止', exact: true }).click();

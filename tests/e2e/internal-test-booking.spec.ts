@@ -3208,33 +3208,123 @@ test.describe('internal-test booking occupancy overlay', () => {
     ]);
   });
 
-  test('a stale announcement revision says someone else changed it', async ({
+  // 別人先存過：欄位留著他打的字，別人那一版唯讀顯示，再存帶新版本與新的鍵。
+  test('a conflict keeps what I typed, shows theirs, and resaves with the new revision', async ({
     page
   }) => {
+    const puts: Array<Record<string, unknown>> = [];
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      const method = route.request().method();
+      if (method === 'GET')
+        return route.fulfill({
+          json: {
+            status: 'published',
+            title: puts.length === 0 ? '舊' : '別人寫的',
+            body: puts.length === 0 ? '舊' : '第一行\n第二行',
+            revision: puts.length === 0 ? 2 : 7,
+            updatedAt: null
+          }
+        });
+      puts.push(route.request().postDataJSON());
+      if (puts.length === 1)
+        return route.fulfill({
+          status: 409,
+          json: { error: { code: 'CONFLICT' } }
+        });
+      return route.fulfill({
+        json: {
+          ...puts[1],
+          status: 'published',
+          revision: 8,
+          updatedAt: null
+        }
+      });
+    });
+    await expect(page.locator('#announcement-title')).toHaveValue('舊');
+    await page.locator('#announcement-title').fill('我寫的');
+    await page.locator('#announcement-body').fill('我的內文');
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '你寫的還在'
+    );
+    await expect(page.locator('#announcement-title')).toHaveValue('我寫的');
+    await expect(page.locator('#announcement-body')).toHaveValue('我的內文');
+    const theirs = page.locator('#announcement-theirs');
+    await expect(theirs).toContainText('別人寫的');
+    await expect(theirs.locator('p')).toHaveCount(2);
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '公告已儲存'
+    );
+    await expect(theirs).toBeHidden();
+    expect(puts[1]?.expectedRevision).toBe(7);
+    expect(puts[1]?.title).toBe('我寫的');
+    expect(puts[1]?.idempotencyKey).not.toBe(puts[0]?.idempotencyKey);
+  });
+
+  test('use theirs replaces the fields and closes the block', async ({
+    page
+  }) => {
+    let puts = 0;
     await openOnlineAnnouncement(page, 'admin', async (route) => {
       if (route.request().method() === 'GET')
         return route.fulfill({
           json: {
             status: 'draft',
-            title: '舊',
-            body: '舊',
-            revision: 2,
+            title: puts === 0 ? '舊' : '別人寫的',
+            body: 'x',
+            revision: puts === 0 ? 2 : 7,
             updatedAt: null
           }
         });
+      puts += 1;
       return route.fulfill({
         status: 409,
         json: { error: { code: 'CONFLICT' } }
       });
     });
     await expect(page.locator('#announcement-title')).toHaveValue('舊');
+    await page.locator('#announcement-title').fill('我寫的');
     await page.locator('#announcement-form button[type="submit"]').click();
-    await expect(page.locator('#announcement-form-status')).toContainText(
-      '別人剛改過公告'
-    );
+    await expect(page.locator('#announcement-theirs')).toBeVisible();
+    await page.getByRole('button', { name: '改用這一版' }).click();
+    await expect(page.locator('#announcement-title')).toHaveValue('別人寫的');
+    await expect(page.locator('#announcement-theirs')).toBeHidden();
   });
 
-  test("a save answered with someone else's content is not called saved", async ({
+  test('a conflict whose latest cannot be read still keeps my text', async ({
+    page
+  }) => {
+    let puts = 0;
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      if (route.request().method() === 'GET')
+        return puts === 0
+          ? route.fulfill({
+              json: {
+                status: 'draft',
+                title: '舊',
+                body: 'x',
+                revision: 2,
+                updatedAt: null
+              }
+            })
+          : route.fulfill({ status: 500, json: { error: { code: 'X' } } });
+      puts += 1;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'CONFLICT' } }
+      });
+    });
+    await expect(page.locator('#announcement-title')).toHaveValue('舊');
+    await page.locator('#announcement-title').fill('我寫的');
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '現在讀不到最新內容'
+    );
+    await expect(page.locator('#announcement-title')).toHaveValue('我寫的');
+  });
+
+  test("a save answered with someone else's content is not called saved and keeps my text", async ({
     page
   }) => {
     await openOnlineAnnouncement(page, 'admin', async (route) => {
@@ -3261,10 +3351,14 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#announcement-title')).toHaveValue('a');
     await page.locator('#announcement-form button[type="submit"]').click();
     await expect(page.locator('#announcement-form-status')).toContainText(
-      '後來又被別人改過'
+      '你寫的還在'
     );
     await expect(page.locator('#announcement-form-status')).not.toContainText(
       '已儲存'
+    );
+    await expect(page.locator('#announcement-title')).toHaveValue('a');
+    await expect(page.locator('#announcement-theirs')).toContainText(
+      '別人寫的'
     );
   });
 
@@ -3272,8 +3366,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     page
   }) => {
     let puts = 0;
+    let loaded = false;
     await openOnlineAnnouncement(page, 'admin', async (route) => {
       if (route.request().method() === 'PUT') puts += 1;
+      else loaded = true;
       return route.fulfill({
         json: {
           status: 'draft',
@@ -3284,6 +3380,11 @@ test.describe('internal-test booking occupancy overlay', () => {
         }
       });
     });
+    // 草稿讀回來之前欄位會被覆蓋：等讀完（按鈕在讀取期間是停用的）。
+    await expect.poll(() => loaded).toBe(true);
+    await expect(
+      page.locator('#announcement-form button[type="submit"]')
+    ).toBeEnabled();
     await page.locator('#announcement-title').fill('休診 😀');
     await page.locator('#announcement-body').fill('內容');
     await page.locator('#announcement-form button[type="submit"]').click();
