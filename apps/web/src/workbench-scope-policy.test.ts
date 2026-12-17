@@ -148,7 +148,7 @@ describe('Phase 1 workbench scope policy', () => {
     state.tasks.pendingCaseAssignments = [appointmentId];
     const html = renderCaseAssignments(state);
     expect(html).toContain('（未留姓名）');
-    for (const text of ['1月2日（三）12:00', '回診', '合成測試項目'])
+    for (const text of ['1月2日（三）', '12:00', '回診', '合成測試項目'])
       expect(html).toContain(`>${text}<`);
     expect(html).not.toContain('末 4 碼');
     expect(html).toContain('aria-label="（未留姓名） 的個管師"');

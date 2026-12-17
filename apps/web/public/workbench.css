@@ -164,6 +164,10 @@ html.synthetic-workbench-ready .cp-boot-status {
   width: 100%;
 }
 .workspace-nav a:hover,
+/* 鈴鐺開的是視窗，不是換頁：有框，和上面的導覽連結分得開。 */
+.nav-bell {
+  border: 1px solid var(--line);
+}
 .nav-bell:hover,
 .topbar-find:hover {
   background: color-mix(in srgb, var(--surface) 60%, transparent);
@@ -1187,7 +1191,6 @@ a.button {
 }
 .case-who > span {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
 }
 .case-form {
   align-items: center;
@@ -1489,17 +1492,10 @@ a.button {
 select {
   overflow: hidden;
 }
-/* 表單：欄位名是小字、框內是一般字重的 16px（再小 iPhone 會放大畫面）；按鈕與欄位
+/* 表單：欄位名和框內都是一般字重的 16px（再小 iPhone 會放大畫面）；按鈕與欄位
    一樣高（44px），同一列才對得齊。箭頭自己畫，原生的會貼在框邊。 */
 label {
   font-weight: var(--weight-regular);
-}
-label:has(
-  > select,
-  > textarea,
-  > input:not([type='checkbox'], [type='radio'])
-) {
-  font-size: var(--text-micro);
 }
 select,
 textarea,
@@ -1529,6 +1525,11 @@ select {
 }
 .button {
   padding-block: var(--space-2xs);
+}
+/* 沒有框的文字按鈕要有底線，才看得出可以按。 */
+.button-tertiary {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
 }
 /* 圖示已寫在標記裡（aria-hidden）就不再補：::before 的字會被讀進錯誤描述（第四輪 #5）。
    用修飾 class，不靠 :has()——不支援的瀏覽器會出現兩個 ⚠（第五輪 N-2）。 */

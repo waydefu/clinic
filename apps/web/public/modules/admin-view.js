@@ -957,7 +957,8 @@ export function renderCaseAssignments(state) {
         ? `<div data-client-form class="case-form" data-case-form="${escapeHtml(appointment.id)}"><select name="managerId" required aria-label="${escapeHtml(`${who} 的個管師`)}">${assignment ? '' : '<option value="" selected data-current>未指派</option>'}${options}</select><button class="button button-primary" type="submit" aria-label="${escapeHtml(`${verb}${who} 的個管師`)}">${verb}</button></div>`
         : `<span>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '未指派')}</span>`;
       return `<li class="case-row" data-case-row="${escapeHtml(appointment.id)}"><span class="case-who"><strong>${escapeHtml(who)}</strong><span>${[
-        `${dayLabel(appointment.startsAt)}${formatTime(appointment.startsAt)}`,
+        dayLabel(appointment.startsAt),
+        formatTime(appointment.startsAt),
         BOOKING_KIND_LABELS[appointment.bookingKind],
         appointment.itemLabel
       ]

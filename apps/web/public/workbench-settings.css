@@ -212,14 +212,13 @@
 
 .weekday-picker legend {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
   margin-bottom: var(--space-2xs);
 }
 
 /* 刪除：只有叉叉，旁邊的文字寫在 aria-label。 */
 .st-x {
   align-items: center;
-  background: none;
+  background: var(--tint-quiet-1);
   border: 0;
   border-radius: var(--radius-sm);
   color: var(--ink-muted);
@@ -232,7 +231,7 @@
 }
 
 .st-x:hover {
-  background: var(--tint-quiet-1);
+  background: var(--tint-leaf-1);
   color: var(--ink);
 }
 
