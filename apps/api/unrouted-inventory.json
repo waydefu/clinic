@@ -200,6 +200,19 @@
       ],
       "note": "OWNER-ANSWERS-2026-12-17：manager／system_admin 只讀清單（哪位、哪個時間、新增／更新／移除、最後嘗試時間），不在這裡重送；櫃檯、諮詢師、醫師、稽核與病人一律拒絕。不回錯誤內容、payload 或內部工作編號；預約已刪除或病人已封存時不回姓名。暫停預約頁時不開放。"
     },
+    "announcement": {
+      "permissions": ["manage_announcement"],
+      "approvedPolicyDependencies": ["D-006"],
+      "remainingBlockers": [
+        {
+          "kind": "decision",
+          "id": "D-002",
+          "description": "客人預約頁公告的正式保存與稽核邊界尚未核定；公告是診所自己寫的公開文字，不含個資。",
+          "blocks": "public_production_route"
+        }
+      ],
+      "note": "OWNER-ANSWERS-2026-12-17：預約頁上方的一則公告。manager／system_admin 存草稿或發布；任何人只能讀已發布的標題與內文；稽核只記狀態、版本與字數。"
+    },
     "case_assignment": {
       "permissions": ["assign_case_manager"],
       "approvedPolicyDependencies": ["D-006"],

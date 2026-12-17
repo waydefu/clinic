@@ -50,7 +50,8 @@ describe('AuditEventV2Schema', () => {
       'patient_flag_set',
       'patient_flag_cleared',
       'contact_outcome_recorded',
-      'contact_owner_changed'
+      'contact_owner_changed',
+      'announcement_saved'
     ]);
   });
 

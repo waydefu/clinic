@@ -21,6 +21,7 @@ import { BusinessRetentionController } from '../business-delivery/business-reten
 import { BusinessTerminationController } from '../business-delivery/business-termination.controller.js';
 import { CalendarPilotController } from '../calendar/calendar-pilot.controller.js';
 import { CalendarPilotModule } from '../calendar/calendar-pilot.module.js';
+import { AnnouncementController } from '../announcement/announcement.controller.js';
 import { ConsultantController } from '../consultants/consultant.controller.js';
 import { CalendarDeliveryController } from '../calendar/calendar-delivery.controller.js';
 import { ContactController } from '../contacts/contact.controller.js';
@@ -147,6 +148,7 @@ describe('E4-14 staff session and limiter module composition', () => {
       ScheduleController,
       ReturnLookupController,
       ConsultantController,
+      AnnouncementController,
       ContactController,
       CalendarDeliveryController
     ]);
