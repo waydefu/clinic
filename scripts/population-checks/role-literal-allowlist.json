@@ -65,11 +65,6 @@
     "reason": "Browser guard for the admin bootstrap screen; the browser has no bundler to import domain."
   },
   {
-    "file": "apps/web/public/modules/admin-view.js",
-    "count": 1,
-    "reason": "Table column sort key named \"patient\"; a data column, not a role check."
-  },
-  {
     "file": "apps/web/public/modules/appointment-domain.js",
     "count": 1,
     "reason": "Compares the appointment origin (patient page versus staff-created); origin is not a role."
