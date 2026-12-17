@@ -371,10 +371,11 @@ export class AppointmentApplicationService {
     private readonly ids: AppointmentIdGenerator,
     private readonly clock: ApplicationClock,
     private readonly correlations: CorrelationIdGenerator,
-    private readonly patients?: PatientDirectoryPort,
-    private readonly consultants?: Pick<ConsultantRepositoryPort, 'readNames'>,
-    /** The shared sensitive-operation check; absent means `firebase` behaviour. */
-    private readonly sensitiveOperations?: SensitiveOperationCheck
+    private readonly patients: PatientDirectoryPort | undefined,
+    private readonly consultants:
+      Pick<ConsultantRepositoryPort, 'readNames'> | undefined,
+    /** The shared sensitive-operation check; in `firebase` mode it adds nothing. */
+    private readonly sensitiveOperations: SensitiveOperationCheck
   ) {}
 
   private nowUtc(): string {
@@ -1289,14 +1290,11 @@ export class AppointmentApplicationService {
   ): Promise<DeleteAppointmentResponse> {
     await this.authorization.assertCanDelete(authentication);
     const requestedAt = this.nowUtc();
-    const stepUp =
-      this.sensitiveOperations === undefined
-        ? undefined
-        : await assertSensitiveServerOnly(
-            this.sensitiveOperations,
-            { now: requestedAt },
-            authentication
-          );
+    const stepUp = await assertSensitiveServerOnly(
+      this.sensitiveOperations,
+      { now: requestedAt },
+      authentication
+    );
     const result = await this.repository.deleteAppointment(
       toDeleteRequest(appointmentId, command, {
         requestedAt,

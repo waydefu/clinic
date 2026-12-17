@@ -72,7 +72,8 @@ const emptyRepository = new Proxy(
   }
 ) as never;
 const reauthentication = {
-  assertFresh: () => Promise.resolve()
+  assertFresh: () => Promise.resolve(),
+  assertServerStepUp: () => Promise.resolve(undefined)
 };
 const make = <T>(Service: new (...args: never[]) => T): T =>
   new (Service as new (...args: unknown[]) => T)(

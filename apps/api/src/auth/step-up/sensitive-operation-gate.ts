@@ -24,13 +24,13 @@ export type StepUpReceipt = Pick<StepUpEvidence, 'stepUpId' | 'factorVersion'>;
 /**
  * The shape the services depend on. `assertServerStepUp` is for the
  * operations that never asked for a re-login (delete appointment, legal hold,
- * export download); a check without it behaves as `firebase` mode does.
+ * export download); in `firebase` mode it passes with no receipt.
  */
 export interface SensitiveOperationCheck {
   assertFresh(
     input: SensitiveOperationInput
   ): Promise<StepUpReceipt | undefined | void>;
-  assertServerStepUp?(
+  assertServerStepUp(
     input: Omit<SensitiveOperationInput, 'idToken' | 'maxAgeSeconds'>
   ): Promise<StepUpReceipt | undefined>;
 }
@@ -105,10 +105,17 @@ export class SensitiveOperationGate implements SensitiveOperationCheck {
   }
 }
 
+/** No receipt (`firebase` mode) or a real one; anything else is a defect. */
 function receiptOf(value: unknown): StepUpReceipt | undefined {
-  return typeof value === 'object' && value !== null && 'stepUpId' in value
-    ? (value as StepUpReceipt)
-    : undefined;
+  if (value === undefined) return undefined;
+  if (
+    typeof value === 'object' &&
+    value !== null &&
+    typeof (value as StepUpReceipt).stepUpId === 'string' &&
+    typeof (value as StepUpReceipt).factorVersion === 'number'
+  )
+    return value as StepUpReceipt;
+  throw new Error('The sensitive-operation check returned an unknown result.');
 }
 
 type SessionBound = { readonly actorId: string; readonly sessionId?: string };
@@ -135,7 +142,7 @@ export async function assertSensitiveServerOnly(
   actor: SessionBound
 ): Promise<StepUpReceipt | undefined> {
   return receiptOf(
-    await check.assertServerStepUp?.({
+    await check.assertServerStepUp({
       now: input.now,
       actorId: actor.actorId,
       ...(actor.sessionId === undefined ? {} : { sessionId: actor.sessionId })

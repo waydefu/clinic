@@ -69,7 +69,10 @@ import {
               milestoneState: () => Promise.reject(new Error('disabled')),
               acknowledge: () => Promise.reject(new Error('disabled'))
             },
-            { assertFresh: () => Promise.reject(new Error('disabled')) },
+            {
+              assertFresh: () => Promise.reject(new Error('disabled')),
+              assertServerStepUp: () => Promise.reject(new Error('disabled'))
+            },
             clock
           );
         }
@@ -100,7 +103,7 @@ import {
               download: refuse,
               revoke: refuse
             },
-            { assertFresh: refuse },
+            { assertFresh: refuse, assertServerStepUp: refuse },
             clock
           );
         }
@@ -134,7 +137,7 @@ import {
               searchPatients: refuse,
               identityReviews: refuse
             },
-            { assertFresh: refuse },
+            { assertFresh: refuse, assertServerStepUp: refuse },
             clock
           );
         }
@@ -164,7 +167,7 @@ import {
               acknowledge: refuse,
               close: refuse
             },
-            { assertFresh: refuse },
+            { assertFresh: refuse, assertServerStepUp: refuse },
             clock
           );
         }

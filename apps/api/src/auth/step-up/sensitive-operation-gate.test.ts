@@ -2,6 +2,10 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { AuthenticationRequiredError } from '../../platform/errors/api-error.js';
 import {
+  assertSensitive,
+  assertSensitiveServerOnly
+} from './sensitive-operation-gate.js';
+import {
   ACTOR,
   makeHarness
 } from '../../../../../tests/helpers/step-up-harness.js';
@@ -206,5 +210,48 @@ describe('SensitiveOperationGate in firebase mode', () => {
     await expect(h.gate.assertFresh(input(h))).rejects.toBeInstanceOf(
       AuthenticationRequiredError
     );
+  });
+});
+
+describe('the receipt of a check', () => {
+  const actor = { actorId: ACTOR.actorId, sessionId: ACTOR.sessionId };
+  const now = '2031-03-01T00:00:00.000Z';
+
+  it.each([{ ok: true }, 'passed', 7, { stepUpId: 1, factorVersion: 'x' }])(
+    'throws on a result it does not recognise instead of reading it as no receipt (%j)',
+    async (odd) => {
+      const check = {
+        assertFresh: () => Promise.resolve(odd as never),
+        assertServerStepUp: () => Promise.resolve(odd as never)
+      };
+      await expect(
+        assertSensitive(
+          check,
+          { idToken: undefined, now, maxAgeSeconds: 600 },
+          actor
+        )
+      ).rejects.toThrow();
+      await expect(
+        assertSensitiveServerOnly(check, { now }, actor)
+      ).rejects.toThrow();
+    }
+  );
+
+  it('accepts no receipt (firebase mode) and a real one', async () => {
+    const receipt = { stepUpId: 'a'.repeat(16), factorVersion: 1 };
+    const none = {
+      assertFresh: () => Promise.resolve(undefined),
+      assertServerStepUp: () => Promise.resolve(undefined)
+    };
+    await expect(
+      assertSensitiveServerOnly(none, { now }, actor)
+    ).resolves.toBeUndefined();
+    await expect(
+      assertSensitiveServerOnly(
+        { ...none, assertServerStepUp: () => Promise.resolve(receipt) },
+        { now },
+        actor
+      )
+    ).resolves.toEqual(receipt);
   });
 });

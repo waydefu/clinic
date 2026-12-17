@@ -33,6 +33,7 @@ import {
 } from '../internal-test-booking/internal-test-booking.tokens.js';
 import type { InternalTestBookingSettings } from '../internal-test-booking/internal-test-booking.gate.js';
 import type { AppointmentRepositoryPort } from './appointment.repository-port.js';
+import { firebaseModeGate } from '../../../../tests/helpers/firebase-mode-gate.js';
 
 const OPEN_INTERNAL_TEST_SETTINGS: InternalTestBookingSettings = {
   enabled: true,
@@ -200,7 +201,10 @@ const harnessRepository: AppointmentRepositoryPort = {
           authorization,
           { next: () => 'appointment_harness_001' },
           { nowUtc: () => '2026-07-23T14:30:00.000Z' },
-          { next: () => 'corr_harness_001' }
+          { next: () => 'corr_harness_001' },
+          undefined,
+          undefined,
+          firebaseModeGate()
         ),
       inject: [APPOINTMENT_AUTHORIZATION]
     },
@@ -243,7 +247,10 @@ class AppointmentRbacHarnessModule {}
           authorization,
           { next: () => 'appointment_harness_001' },
           { nowUtc: () => '2026-07-23T14:30:00.000Z' },
-          { next: () => 'corr_harness_001' }
+          { next: () => 'corr_harness_001' },
+          undefined,
+          undefined,
+          firebaseModeGate()
         ),
       inject: [APPOINTMENT_AUTHORIZATION]
     },
@@ -278,7 +285,10 @@ class AppointmentMissingSettingsModule {}
           authorization,
           { next: () => 'appointment_harness_001' },
           { nowUtc: () => '2026-07-23T14:30:00.000Z' },
-          { next: () => 'corr_harness_001' }
+          { next: () => 'corr_harness_001' },
+          undefined,
+          undefined,
+          firebaseModeGate()
         ),
       inject: [APPOINTMENT_AUTHORIZATION]
     },

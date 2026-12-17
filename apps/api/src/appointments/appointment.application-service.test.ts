@@ -60,6 +60,7 @@ import {
   InMemoryPatientDirectory,
   preLaunchFollowUpGranted
 } from '../patients/patient-directory.js';
+import { firebaseModeGate } from '../../../../tests/helpers/firebase-mode-gate.js';
 
 const COMMAND: CreateAppointmentRequest = {
   idempotencyKey: 'booking_request_0001',
@@ -408,7 +409,8 @@ function createBoundService(
     { nowUtc: () => time.nowUtc },
     { next: () => 'corr_server_001' },
     patients,
-    { readNames: readConsultantNames }
+    { readNames: readConsultantNames },
+    firebaseModeGate()
   );
 
   return {
@@ -3499,7 +3501,9 @@ describe('staff clinic list patient display', () => {
       { next: () => 'id' },
       { nowUtc: () => '2026-07-23T14:30:00.000Z' },
       { next: () => 'corr' },
-      patients
+      patients,
+      undefined,
+      firebaseModeGate()
     );
     return service;
   }
