@@ -8,6 +8,9 @@ let confirmButton;
 let cancelButton;
 let reasonField;
 let reasonSelect;
+let reasonInput;
+// 這次必填的欄位：理由下拉、一句文字，或沒有（undefined）。
+let requiredControl;
 let reasonError;
 let reasonErrorText;
 let secretField;
@@ -54,7 +57,10 @@ function ensureDialog() {
   reasonErrorText = document.createTextNode('');
   reasonError.append(reasonErrorIcon, reasonErrorText);
   reasonSelect.addEventListener('change', () => showReasonError(false));
-  reasonField.append(reasonSelect);
+  reasonInput = document.createElement('input');
+  reasonInput.type = 'text';
+  reasonInput.autocomplete = 'off';
+  reasonInput.addEventListener('input', () => showReasonError(false));
   reasonField.hidden = true;
 
   const actions = document.createElement('div');
@@ -76,9 +82,9 @@ function ensureDialog() {
   confirmButton.addEventListener('click', (event) => {
     // 連按的第二下會落在下一個確認框同一位置的按鈕上，不能替使用者確認下一步。
     if (event.detail > 1) return;
-    if (!reasonField.hidden && reasonSelect.value === '') {
+    if (requiredControl?.value.trim() === '') {
       showReasonError(true);
-      reasonSelect.focus();
+      requiredControl.focus();
       return;
     }
     dialog.close('confirm');
@@ -121,16 +127,30 @@ function ensureDialog() {
 function showReasonError(shown) {
   reasonError.hidden = !shown;
   if (shown) {
-    reasonSelect.setAttribute('aria-invalid', 'true');
-    reasonSelect.setAttribute('aria-describedby', reasonError.id);
+    requiredControl?.setAttribute('aria-invalid', 'true');
+    requiredControl?.setAttribute('aria-describedby', reasonError.id);
   } else {
-    reasonSelect.removeAttribute('aria-invalid');
-    reasonSelect.removeAttribute('aria-describedby');
+    requiredControl?.removeAttribute('aria-invalid');
+    requiredControl?.removeAttribute('aria-describedby');
   }
 }
 
+// 必填欄位放進同一個 <label>：欄位名稱在前、控制項在後。
+function askFor(control, label, missing) {
+  requiredControl = control;
+  reasonField.hidden = control === undefined;
+  if (control === undefined) return;
+  reasonField.replaceChildren(label, control);
+  reasonErrorText.data = missing;
+}
+
+/**
+ * @typedef {{ danger?: boolean, confirmLabel?: string, title?: string,
+ *   cancelLabel?: string, notice?: boolean }} DialogLabels
+ */
 // title 與 cancelLabel 是選填（booking-2）：不給時維持舊的「操作確認」與「取消」，
 // 既有呼叫端行為不變。取消預約之類的動作應傳「返回」，免得關閉鍵也叫「取消」。
+/** @param {string} message @param {DialogLabels} labels */
 function open(
   message,
   {
@@ -172,12 +192,29 @@ export function noticeDialog(message, labels = {}) {
   }).then(() => undefined);
 }
 
+/** @param {string} message @param {DialogLabels} [options] */
 export function confirmDialog(message, { danger = false, ...labels } = {}) {
   ensureDialog();
   // 授權碼欄也要收、值也清掉：委派刪除後的下一個確認框不可多出它（E2b 回報）。
-  reasonField.hidden = secretField.hidden = true;
+  askFor(undefined);
+  secretField.hidden = true;
   secretInput.value = '';
   return open(message, { danger, ...labels });
+}
+
+/** 要寫一句話才能確認。回傳去頭尾空白的文字，取消則回傳 undefined。 */
+export function confirmWithText(
+  message,
+  { label, missing, maxLength, danger = false, ...labels }
+) {
+  ensureDialog();
+  askFor(reasonInput, label, missing);
+  secretField.hidden = true;
+  secretInput.value = reasonInput.value = '';
+  reasonInput.maxLength = maxLength;
+  return open(message, { danger, ...labels }).then((confirmed) =>
+    confirmed ? reasonInput.value.trim() : undefined
+  );
 }
 
 /**
@@ -198,8 +235,7 @@ export function confirmWithReason(
   } = {}
 ) {
   ensureDialog();
-  reasonField.hidden = false;
-  reasonErrorText.data = `請選擇${label}。`;
+  askFor(reasonSelect, label, `請選擇${label}。`);
   secretField.hidden = secret === undefined;
   secretInput.value = '';
   if (secret !== undefined) {
@@ -207,10 +243,6 @@ export function confirmWithReason(
       secretField.prepend(document.createTextNode(secret.label));
     else secretField.firstChild.textContent = secret.label;
   }
-  // <label> 的文字節點在 <select> 之前，重複開啟時只換文字、不重建節點。
-  if (reasonField.firstChild === reasonSelect)
-    reasonField.prepend(document.createTextNode(label));
-  else reasonField.firstChild.textContent = label;
   // placeholder 是選填：給了就不預選理由（比照 D10），沒給維持選第一項。
   reasonSelect.replaceChildren(
     ...(placeholder === undefined ? [] : [new Option(placeholder, '')]),

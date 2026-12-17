@@ -29,6 +29,7 @@ import {
 
 import {
   AppointmentNoteTagSchema,
+  PatientFlagReasonSchema,
   PatientLookupRecordSchema,
   PatientRecordSchema,
   ReturnSessionRecordSchema,
@@ -162,6 +163,8 @@ export interface StaffPatientDisplay {
   readonly phone?: string;
   /** A manager marked this person (DEMO-REQUESTS-2026-12-14). */
   readonly flagged?: true;
+  /** Why (OWNER-ANSWERS-2026-12-17); absent for a mark made without one. */
+  readonly flagReason?: string;
 }
 
 /** Transaction-local metadata; preparation must not make it authoritative. */
@@ -264,9 +267,27 @@ export function followUpSourceOwnerCompatible(
   );
 }
 
+/**
+ * Whether staff may stand in for a missing follow-up entitlement because the
+ * patient came before the system existed (OWNER-ANSWERS-2026-12-17). Only a
+ * patient with no recorded round qualifies: a round the doctor recorded, even
+ * "not required", is the doctor's decision and is not overridden at the counter.
+ */
+export function preLaunchFollowUpGranted(
+  preLaunchPatient: boolean,
+  state: PatientFollowUpState | undefined
+): boolean {
+  return (
+    preLaunchPatient &&
+    state?.required !== true &&
+    state?.sourceAppointmentId === undefined
+  );
+}
+
 export function assertFollowUpBookable(
   state: PatientFollowUpState | undefined,
-  bookingKind: string
+  bookingKind: string,
+  preLaunchGranted = false
 ): void {
   if (bookingKind !== 'follow_up') return;
   if (state?.activeFollowUpAppointmentId !== undefined) {
@@ -275,7 +296,7 @@ export function assertFollowUpBookable(
       'An active follow-up appointment already exists.'
     );
   }
-  if (state?.required !== true) {
+  if (state?.required !== true && !preLaunchGranted) {
     throw new DomainError(
       'FOLLOW_UP_NOT_ENTITLED',
       'No follow-up entitlement exists.'
@@ -401,6 +422,20 @@ export function patientFlaggedAtOf(
   data: Record<string, unknown> | undefined
 ): string | undefined {
   return stringField(data, 'patientFlaggedAt');
+}
+
+/**
+ * The one sentence written with the mark (OWNER-ANSWERS-2026-12-17). Staff list
+ * only, like the mark: it is stored beside `patientFlaggedAt` and leaves with
+ * it; an unreadable value reads as no reason. A reason without a mark is not
+ * shown.
+ */
+export function patientFlagReasonOf(
+  data: Record<string, unknown> | undefined
+): string | undefined {
+  if (patientFlaggedAtOf(data) === undefined) return undefined;
+  const parsed = PatientFlagReasonSchema.safeParse(data?.['patientFlagReason']);
+  return parsed.success ? parsed.data : undefined;
 }
 
 /**
@@ -896,11 +931,13 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       const name = stringField(snap.data(), 'name');
       const phone = stringField(snap.data(), 'phoneDigits');
       const flagged = patientFlaggedAtOf(snap.data()) !== undefined;
+      const flagReason = patientFlagReasonOf(snap.data());
       if (name !== undefined || phone !== undefined || flagged)
         out.set(snap.id, {
           ...(name === undefined ? {} : { name }),
           ...(phone === undefined ? {} : { phone }),
-          ...(flagged ? { flagged: true as const } : {})
+          ...(flagged ? { flagged: true as const } : {}),
+          ...(flagReason === undefined ? {} : { flagReason })
         });
     }
     return out;
@@ -987,6 +1024,7 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
       birthMonthDay?: string;
       archivedAt?: string;
       patientFlaggedAt?: string;
+      patientFlagReason?: string;
     }
   >();
   public readonly sessions = new Map<
@@ -1221,7 +1259,11 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
           : { phone: patient.phoneDigits }),
         ...(patient.patientFlaggedAt === undefined
           ? {}
-          : { flagged: true as const })
+          : { flagged: true as const }),
+        ...(patient.patientFlaggedAt === undefined ||
+        patient.patientFlagReason === undefined
+          ? {}
+          : { flagReason: patient.patientFlagReason })
       });
     }
     return Promise.resolve(out);

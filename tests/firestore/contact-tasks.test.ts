@@ -342,6 +342,69 @@ describe('a change the patient asked for opens nothing', () => {
   });
 });
 
+describe('a follow-up registered for a patient from before the system', () => {
+  it('is on the list once the booking falls through, and takes a result', async () => {
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc(PATIENT)
+      .set({ name: '合成患者甲', phoneDigits: '0900000001' });
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(APPOINTMENT)
+      .update({ bookingKind: 'follow_up' });
+    await db.collection(COLLECTIONS.followUpState).doc(PATIENT).set({
+      required: true,
+      activeFollowUpAppointmentId: APPOINTMENT,
+      origin: 'pre_launch',
+      originAppointmentId: APPOINTMENT,
+      updatedAt: NOW
+    });
+    const followUpRows = async () =>
+      (await contacts.list(NOW)).contacts.filter(
+        (row) => row.target.kind === 'follow_up'
+      );
+    expect(await followUpRows()).toEqual([]);
+    // The patient cancels: the pointer goes, and there is no source visit, so
+    // the round hangs on the booking staff made for them.
+    await cancel({ patient: true });
+    const [row] = await followUpRows();
+    expect(await followUpRows()).toMatchObject([
+      {
+        target: { kind: 'follow_up', id: PATIENT },
+        reason: 'follow_up_unbooked',
+        revision: 0,
+        appointmentId: APPOINTMENT
+      }
+    ]);
+    await contacts.recordOutcome({
+      target: { kind: 'follow_up', id: PATIENT },
+      openedAt: row?.openedAt ?? '',
+      expectedRevision: 0,
+      outcome: 'reached',
+      audit: audit(),
+      requestedAt: NOW,
+      idempotency: recordContactOutcomeIdempotency({
+        key: key(),
+        actorId: STAFF.actorId,
+        targetKind: 'follow_up',
+        targetId: PATIENT,
+        openedAt: row?.openedAt ?? '',
+        expectedRevision: 0,
+        outcome: 'reached'
+      })
+    });
+    expect(await followUpRows()).toEqual([]);
+    expect(
+      (await db.collection(COLLECTIONS.followUpState).doc(PATIENT).get()).data()
+    ).toMatchObject({
+      required: true,
+      origin: 'pre_launch',
+      contact: { sourceAppointmentId: APPOINTMENT }
+    });
+    expect(await count(COLLECTIONS.outboxJobs)).toBe(1);
+  });
+});
+
 describe('registering a result', () => {
   it('lets only one of two simultaneous results for the same contact win', async () => {
     await reschedule('a');

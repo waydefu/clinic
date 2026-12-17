@@ -38,4 +38,5 @@ export interface AppointmentAuthorizationPolicy {
   ): Promise<void>;
   assertCanDelete(context: AuthenticationContext): Promise<void>;
   assertCanCorrectNoShow(context: AuthenticationContext): Promise<void>;
+  assertCanCorrectArrival(context: AuthenticationContext): Promise<void>;
 }

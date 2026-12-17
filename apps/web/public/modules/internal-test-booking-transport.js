@@ -279,7 +279,11 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
     return {
       url: `/v1/bookings/${flag[1]}/patient-flag`,
       method: 'POST',
-      body: { idempotencyKey: idempotencyKey(), flagged: body.flagged === true }
+      body: {
+        idempotencyKey: idempotencyKey(),
+        flagged: body.flagged === true,
+        ...(body.flagged === true ? { reason: body.reason } : {})
+      }
     };
   }
   if (verb === 'POST' && path === '/consultants') {
@@ -765,6 +769,8 @@ export function applyEditWrite(state, path, body, result, now) {
         if (item.patientId === row?.patientId) {
           if (result.flagged) item.patientFlagged = true;
           else delete item.patientFlagged;
+          if (result.flagged) item.patientFlagReason = body.reason;
+          else delete item.patientFlagReason;
         }
     }
     return true;
@@ -1218,6 +1224,9 @@ export function createInternalTestBookingTransport({
             : {}),
           ...(!patientRead && item.patientFlagged === true
             ? { patientFlagged: true }
+            : {}),
+          ...(!patientRead && typeof item.patientFlagReason === 'string'
+            ? { patientFlagReason: item.patientFlagReason }
             : {}),
           ...(typeof item.patientCancelledAt === 'string' &&
           item.patientCancelledAt !== ''

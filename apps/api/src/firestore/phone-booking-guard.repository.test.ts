@@ -1,5 +1,7 @@
+import { AuditEventV2Schema } from '@beauessence/contracts';
 import {
   ACTIVE_BOOKING_LIMIT,
+  PRE_LAUNCH_PATIENT_AUDIT_REASON,
   resolveApprovedBusinessDeliveryPolicy,
   type AppointmentTransition,
   type StructuredLog
@@ -9,6 +11,7 @@ import { FieldValue } from 'firebase-admin/firestore';
 import { beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  correctArrivalIdempotency,
   correctNoShowIdempotency,
   createAppointmentIdempotency,
   deleteAppointmentIdempotency,
@@ -252,6 +255,26 @@ const correct = (
       reasonCode: 'no_show_staff_error'
     })
   });
+
+const correctArrival = (
+  appointmentId: string,
+  at: string,
+  options: { reasonCode?: string; idempotencyKey?: string } = {}
+) => {
+  const { reasonCode = 'arrival_wrong_patient', idempotencyKey = key() } =
+    options;
+  return bookings.correctArrival({
+    appointmentId,
+    audit: audit('manager', reasonCode),
+    requestedAt: at,
+    idempotency: correctArrivalIdempotency({
+      key: idempotencyKey,
+      actorId: 'actor_manager',
+      appointmentId,
+      reasonCode
+    })
+  });
+};
 
 const guardIds = () => db.docs.get(GUARD)?.['pendingAppointmentIds'];
 const LIMIT = {
@@ -713,4 +736,525 @@ describe('OR-22: patient records that are deleted or joined', () => {
       await reserve('appointment_b', FIRST, SLOT_B);
     }
   );
+});
+
+describe('arrival correction (OWNER-ANSWERS-2026-12-17)', () => {
+  const NEXT_DAY = '2030-01-02T16:30:00.000Z';
+  const arrivedAt = async (at: string) => {
+    await reserve('appointment_a', FIRST, SLOT_A);
+    await transition('appointment_a', 'arrive', at);
+  };
+
+  it('takes an arrival back to confirmed and keeps everything the arrival kept', async () => {
+    await arrivedAt(AFTER_VISIT);
+    const slot = db.docs.get(`slots/${SLOT_A}`);
+    const patientGuard = db.docs.get(`patient_booking_guards/${FIRST}`);
+    const contact = { revision: 3, settledAt: AFTER_VISIT };
+    db.docs.set('appointments/appointment_a', {
+      ...db.docs.get('appointments/appointment_a'),
+      contact
+    });
+
+    await expect(
+      correctArrival('appointment_a', AFTER_VISIT)
+    ).resolves.toMatchObject({ replayed: false, status: 'confirmed' });
+
+    expect(db.docs.get('appointments/appointment_a')).toMatchObject({
+      status: 'confirmed',
+      updatedAt: AFTER_VISIT,
+      slotId: SLOT_A,
+      // The call-the-patient task the arrival closed is not guessed back.
+      contact
+    });
+    // Slot and the patient's booking-guard entry were never given up.
+    expect(db.docs.get(`slots/${SLOT_A}`)).toEqual(slot);
+    expect(db.docs.get(`patient_booking_guards/${FIRST}`)).toEqual(
+      patientGuard
+    );
+  });
+
+  it('writes one audit event and one calendar job, with no personal data', async () => {
+    await arrivedAt(AFTER_VISIT);
+    const auditBefore = db.ids('audit_events').length;
+    const outboxBefore = db.ids('outbox_jobs').length;
+    await correctArrival('appointment_a', AFTER_VISIT, {
+      reasonCode: 'arrival_not_yet_here'
+    });
+
+    const events = db
+      .ids('audit_events')
+      .map((id) => db.docs.get(`audit_events/${id}`)!)
+      .filter((event) => event['action'] === 'appointment_arrival_corrected');
+    expect(db.ids('audit_events')).toHaveLength(auditBefore + 1);
+    expect(events).toHaveLength(1);
+    expect(events[0]).toMatchObject({
+      actorRole: 'manager',
+      reasonCode: 'arrival_not_yet_here',
+      before: { status: 'arrived', slotId: SLOT_A },
+      after: { status: 'confirmed', slotId: SLOT_A }
+    });
+    const jobs = db
+      .ids('outbox_jobs')
+      .map((id) => db.docs.get(`outbox_jobs/${id}`)!);
+    expect(db.ids('outbox_jobs')).toHaveLength(outboxBefore + 1);
+    expect(
+      jobs.filter((job) => job['appointmentStatus'] === 'confirmed')
+    ).toHaveLength(2);
+    // No name, phone or patient id reaches either record.
+    const written = JSON.stringify([events[0], jobs]);
+    for (const secret of [FIRST, PHONE, '合成患者'])
+      expect(written).not.toContain(secret);
+  });
+
+  it('takes the phone again while the start is still ahead, and refuses if it was taken', async () => {
+    await arrivedAt(VISIT_MORNING);
+    // The arrival let the phone go; someone else booked it meanwhile.
+    expect(db.docs.has(GUARD)).toBe(false);
+    await reserve('appointment_b', SECOND, SLOT_B, { at: VISIT_MORNING });
+    await refusedWithoutTrace(
+      () => correctArrival('appointment_a', VISIT_MORNING),
+      LIMIT
+    );
+    expect(db.docs.get('appointments/appointment_a')).toMatchObject({
+      status: 'arrived'
+    });
+    await transition('appointment_b', 'cancel', VISIT_MORNING);
+    await correctArrival('appointment_a', VISIT_MORNING);
+    expect(guardIds()).toEqual(['appointment_a']);
+  });
+
+  it('refuses the next day and leaves the arrival as it was', async () => {
+    await arrivedAt(AFTER_VISIT);
+    await refusedWithoutTrace(() => correctArrival('appointment_a', NEXT_DAY), {
+      code: 'TRANSITION_NOT_ALLOWED'
+    });
+  });
+
+  it.each([
+    ['confirmed', undefined],
+    ['completed', 'complete'],
+    ['no_show', 'no_show'],
+    ['cancelled', 'cancel']
+  ] as const)('refuses a %s appointment', async (status, name) => {
+    await reserve('appointment_a', FIRST, SLOT_A);
+    if (name === 'complete')
+      await transition('appointment_a', 'arrive', AFTER_VISIT);
+    if (name !== undefined)
+      await transition('appointment_a', name, AFTER_VISIT);
+    expect(db.docs.get('appointments/appointment_a')).toMatchObject({ status });
+    await refusedWithoutTrace(
+      () => correctArrival('appointment_a', AFTER_VISIT),
+      { code: 'TRANSITION_NOT_ALLOWED' }
+    );
+  });
+
+  it('refuses an archived patient', async () => {
+    await arrivedAt(AFTER_VISIT);
+    const patient = `patients/${FIRST}`;
+    db.docs.set(patient, { ...db.docs.get(patient), archivedAt: NOW });
+    await refusedWithoutTrace(
+      () => correctArrival('appointment_a', AFTER_VISIT),
+      { apiCode: 'CONFLICT' }
+    );
+  });
+
+  it('refuses an appointment that does not exist', async () => {
+    await refusedWithoutTrace(
+      () => correctArrival('appointment_missing', AFTER_VISIT),
+      { code: 'APPOINTMENT_NOT_FOUND' }
+    );
+  });
+
+  it('answers a repeated request with the first result and writes nothing twice', async () => {
+    await arrivedAt(AFTER_VISIT);
+    const idempotencyKey = key();
+    await correctArrival('appointment_a', AFTER_VISIT, { idempotencyKey });
+    const after = new Map(db.docs);
+    await expect(
+      correctArrival('appointment_a', AFTER_VISIT, { idempotencyKey })
+    ).resolves.toMatchObject({ replayed: true, status: 'confirmed' });
+    expect(db.docs).toEqual(after);
+    // The same key with another reason is a different request.
+    await expect(
+      correctArrival('appointment_a', AFTER_VISIT, {
+        idempotencyKey,
+        reasonCode: 'arrival_not_yet_here'
+      })
+    ).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
+    expect(db.docs).toEqual(after);
+  });
+});
+
+describe('pre-launch follow-up (OWNER-ANSWERS-2026-12-17)', () => {
+  const FU_A = 'slot_20300102_1215';
+  const FU_B = 'slot_20300109_1215';
+  const STATE = (patientId: string) => `patient_follow_up_states/${patientId}`;
+  // A new person on a phone nobody holds, or the person already on file.
+  const NEW_PERSON = {
+    name: '合成患者丙',
+    phone: '0900-000 801',
+    birthDate: '--04-04',
+    nationality: 'domestic' as const,
+    privacyConsent: true as const
+  };
+  const KNOWN_PERSON = {
+    name: '合成患者',
+    phone: '0900-000 701',
+    birthDate: '--02-29',
+    nationality: 'domestic' as const,
+    privacyConsent: true as const
+  };
+  const jobs = () =>
+    db.ids('outbox_jobs').map((id) => db.docs.get(`outbox_jobs/${id}`)!);
+  const auditEvents = () =>
+    db.ids('audit_events').map((id) => db.docs.get(`audit_events/${id}`)!);
+
+  async function register(
+    appointmentId: string,
+    slotId: string,
+    options: {
+      person?: typeof NEW_PERSON;
+      preLaunchPatient?: boolean;
+      at?: string;
+      newPatientId?: string;
+    } = {}
+  ) {
+    const {
+      person = NEW_PERSON,
+      preLaunchPatient = true,
+      at = NOW,
+      newPatientId = 'patient_pre_launch'
+    } = options;
+    const prepared = await new FirestorePatientDirectory(
+      db as never
+    ).prepareIntake(person, at, () => newPatientId);
+    return bookings.reserve(
+      {
+        appointmentId,
+        slotId,
+        patientId: prepared.patientId,
+        bookingKind: 'follow_up',
+        itemId: 'service_snoring',
+        audit: audit(
+          'front_desk',
+          preLaunchPatient ? PRE_LAUNCH_PATIENT_AUDIT_REASON : null
+        ),
+        requestedAt: at,
+        idempotency: createAppointmentIdempotency({
+          key: key(),
+          actorId: 'actor_front_desk',
+          patientId: prepared.patientId,
+          slotId,
+          bookingKind: 'follow_up',
+          itemId: 'service_snoring',
+          ...(preLaunchPatient ? { preLaunchPatient: true as const } : {})
+        })
+      },
+      prepared,
+      preLaunchPatient ? { preLaunchPatient: true } : {}
+    );
+  }
+  const NOT_ENTITLED = { code: 'FOLLOW_UP_NOT_ENTITLED' };
+
+  it('books a new person without a source visit and records where it came from', async () => {
+    await expect(register('appointment_pre', FU_A)).resolves.toMatchObject({
+      appointmentId: 'appointment_pre'
+    });
+
+    const appointment = db.docs.get('appointments/appointment_pre')!;
+    expect(appointment).toMatchObject({
+      bookingKind: 'follow_up',
+      patientId: 'patient_pre_launch',
+      status: 'confirmed'
+    });
+    expect(appointment).not.toHaveProperty('sourceAppointmentId');
+    expect(appointment).not.toHaveProperty('sourceFollowUpId');
+    expect(db.docs.get(STATE('patient_pre_launch'))).toEqual({
+      required: true,
+      activeFollowUpAppointmentId: 'appointment_pre',
+      origin: 'pre_launch',
+      originAppointmentId: 'appointment_pre',
+      updatedAt: NOW
+    });
+    // Its own calendar job only: no reminder for a visit that never happened.
+    expect(jobs().map((job) => job['appointmentId'])).toEqual([
+      'appointment_pre'
+    ]);
+    expect(jobs()[0]).not.toHaveProperty('followUpSourceId');
+    // No invented past initial visit.
+    expect(
+      db.ids('appointments').map((id) => db.docs.get(`appointments/${id}`)!)
+    ).toHaveLength(1);
+  });
+
+  it('marks the creation event with a code and no personal data', async () => {
+    await register('appointment_pre', FU_A);
+    const [event] = auditEvents();
+    expect(AuditEventV2Schema.parse(event)).toMatchObject({
+      action: 'appointment_confirmed',
+      reasonCode: 'pre_launch_patient',
+      actorRole: 'front_desk'
+    });
+    const written = JSON.stringify([event, jobs()]);
+    for (const secret of ['patient_pre_launch', '0900000801', '合成患者丙'])
+      expect(written).not.toContain(secret);
+  });
+
+  it('refuses the same booking without the flag', async () => {
+    await refusedWithoutTrace(
+      () => register('appointment_pre', FU_A, { preLaunchPatient: false }),
+      NOT_ENTITLED
+    );
+  });
+
+  const indexKnownPerson = () =>
+    db.docs.set(
+      `patient_lookup_index_v2/${opaqueLookupIdentity(PHONE, '--02-29')}`,
+      { patientIds: [FIRST] }
+    );
+
+  it('uses the person already on file and leaves the usual entitlement in charge', async () => {
+    indexKnownPerson();
+    db.docs.set('appointments/appointment_source', {
+      slotId: 'slot_20291201_1200',
+      startsAt: '2029-12-01T04:00:00.000Z',
+      patientId: FIRST,
+      bookingKind: 'initial',
+      status: 'completed'
+    });
+    db.docs.set(STATE(FIRST), {
+      required: true,
+      sourceAppointmentId: 'appointment_source',
+      sourceFollowUpId: 'appointment_source',
+      updatedAt: NOW
+    });
+    await register('appointment_pre', FU_A, { person: KNOWN_PERSON });
+    expect(db.ids('patients').sort()).toEqual([ELSEWHERE, FIRST, SECOND]);
+    expect(db.docs.get('appointments/appointment_pre')).toMatchObject({
+      patientId: FIRST,
+      sourceAppointmentId: 'appointment_source'
+    });
+    expect(db.docs.get(STATE(FIRST))).not.toHaveProperty('origin');
+    // The reminder for the source visit follows it, as for any follow-up.
+    expect(
+      jobs().filter((job) => job['followUpSourceId'] === 'appointment_source')
+    ).toHaveLength(1);
+  });
+
+  it('does not override a round the doctor recorded, even "not required"', async () => {
+    indexKnownPerson();
+    db.docs.set('appointments/appointment_source', {
+      slotId: 'slot_20291201_1200',
+      startsAt: '2029-12-01T04:00:00.000Z',
+      patientId: FIRST,
+      bookingKind: 'initial',
+      status: 'completed'
+    });
+    db.docs.set(STATE(FIRST), {
+      required: false,
+      sourceAppointmentId: 'appointment_source',
+      sourceFollowUpId: 'appointment_source',
+      updatedAt: NOW
+    });
+    await refusedWithoutTrace(
+      () => register('appointment_pre', FU_A, { person: KNOWN_PERSON }),
+      NOT_ENTITLED
+    );
+  });
+
+  it.each(['arrived', 'completed'])(
+    'refuses a person already %s here, whose doctor recorded nothing yet',
+    async (status) => {
+      indexKnownPerson();
+      db.docs.set('appointments/appointment_seen', {
+        slotId: 'slot_20291201_1200',
+        startsAt: '2029-12-01T04:00:00.000Z',
+        patientId: FIRST,
+        bookingKind: 'initial',
+        status
+      });
+      await refusedWithoutTrace(
+        () => register('appointment_pre', FU_A, { person: KNOWN_PERSON }),
+        NOT_ENTITLED
+      );
+    }
+  );
+
+  it('still registers a person on file who was never seen here', async () => {
+    indexKnownPerson();
+    db.docs.set('appointments/appointment_unused', {
+      slotId: 'slot_20291201_1200',
+      startsAt: '2029-12-01T04:00:00.000Z',
+      patientId: FIRST,
+      bookingKind: 'initial',
+      status: 'cancelled'
+    });
+    await register('appointment_pre', FU_A, { person: KNOWN_PERSON });
+    expect(db.docs.get(STATE(FIRST))).toMatchObject({
+      origin: 'pre_launch',
+      originAppointmentId: 'appointment_pre'
+    });
+  });
+
+  it('refuses a person who already has an open follow-up', async () => {
+    await register('appointment_pre', FU_A);
+    await refusedWithoutTrace(() => register('appointment_again', FU_B), {
+      code: 'FOLLOW_UP_ALREADY_SCHEDULED'
+    });
+  });
+
+  it('keeps the slot and phone rules', async () => {
+    await register('appointment_pre', FU_A);
+    // A slot someone else holds.
+    await refusedWithoutTrace(
+      () =>
+        register('appointment_taken', FU_A, {
+          person: {
+            ...NEW_PERSON,
+            phone: '0900-000 802',
+            birthDate: '--05-05'
+          },
+          newPatientId: 'patient_other_new'
+        }),
+      { code: 'SLOT_UNAVAILABLE' }
+    );
+    // A phone that already has a pending appointment.
+    await refusedWithoutTrace(
+      () =>
+        register('appointment_phone', FU_B, {
+          person: { ...NEW_PERSON, birthDate: '--06-06' },
+          newPatientId: 'patient_phone_new'
+        }),
+      LIMIT
+    );
+  });
+
+  describe('when the appointment later changes', () => {
+    const VISIT = '2030-01-02T06:00:00.000Z';
+    const slotOf = () => db.docs.get(`slots/${FU_A}`);
+
+    it('cancel gives back the slot and the pointer; nothing is announced for a missing source', async () => {
+      await register('appointment_pre', FU_A);
+      const before = jobs().length;
+      await transition('appointment_pre', 'cancel');
+      expect(slotOf()).not.toHaveProperty('reservationId');
+      expect(db.docs.get(STATE('patient_pre_launch'))).toEqual({
+        required: true,
+        origin: 'pre_launch',
+        originAppointmentId: 'appointment_pre',
+        updatedAt: NOW
+      });
+      expect(jobs()).toHaveLength(before + 1);
+      expect(jobs().filter((job) => 'followUpSourceId' in job)).toEqual([]);
+    });
+
+    it('a corrected no-show takes the pointer back', async () => {
+      await register('appointment_pre', FU_A);
+      await transition('appointment_pre', 'no_show', VISIT);
+      expect(db.docs.get(STATE('patient_pre_launch'))).not.toHaveProperty(
+        'activeFollowUpAppointmentId'
+      );
+      await correct('appointment_pre', 'confirmed', VISIT);
+      expect(db.docs.get(STATE('patient_pre_launch'))).toMatchObject({
+        required: true,
+        activeFollowUpAppointmentId: 'appointment_pre',
+        origin: 'pre_launch'
+      });
+      expect(jobs().filter((job) => 'followUpSourceId' in job)).toEqual([]);
+    });
+
+    it('an arrival and its correction leave the pointer where it was', async () => {
+      await register('appointment_pre', FU_A);
+      const state = db.docs.get(STATE('patient_pre_launch'));
+      await transition('appointment_pre', 'arrive', VISIT);
+      await correctArrival('appointment_pre', VISIT);
+      expect(db.docs.get(STATE('patient_pre_launch'))).toEqual(state);
+      expect(db.docs.get('appointments/appointment_pre')).toMatchObject({
+        status: 'confirmed'
+      });
+    });
+
+    it('completing uses the round up and the doctor decides the next one', async () => {
+      await register('appointment_pre', FU_A);
+      await transition('appointment_pre', 'arrive', VISIT);
+      await transition('appointment_pre', 'complete', VISIT);
+      expect(db.docs.get(STATE('patient_pre_launch'))).toEqual({
+        required: false,
+        sourceAppointmentId: 'appointment_pre',
+        updatedAt: VISIT
+      });
+      // A used-up round is a recorded round: the counter cannot register again.
+      await refusedWithoutTrace(
+        () =>
+          register('appointment_second', FU_B, {
+            person: NEW_PERSON,
+            at: VISIT
+          }),
+        NOT_ENTITLED
+      );
+    });
+
+    it.each([false, true])(
+      'deleting the registration undoes it whole (cancelled first: %s)',
+      async (cancelled) => {
+        await register('appointment_pre', FU_A);
+        if (cancelled) await transition('appointment_pre', 'cancel');
+        await remove('appointment_pre');
+        expect(db.docs.has('appointments/appointment_pre')).toBe(false);
+        expect(db.docs.has(STATE('patient_pre_launch'))).toBe(false);
+        expect(jobs().filter((job) => 'followUpSourceId' in job)).toEqual([]);
+        // Nothing is left that would let the person book a follow-up online.
+        await refusedWithoutTrace(
+          () =>
+            register('appointment_later', FU_B, { preLaunchPatient: false }),
+          NOT_ENTITLED
+        );
+      }
+    );
+
+    it('deleting it while a later follow-up stands keeps that one', async () => {
+      await register('appointment_pre', FU_A);
+      await transition('appointment_pre', 'cancel');
+      await register('appointment_later', FU_B, { preLaunchPatient: false });
+      await remove('appointment_pre');
+      expect(db.docs.get(STATE('patient_pre_launch'))).toMatchObject({
+        required: true,
+        activeFollowUpAppointmentId: 'appointment_later'
+      });
+    });
+
+    it('moving it to another slot keeps it a follow-up with no source', async () => {
+      await register('appointment_pre', FU_A);
+      await move('appointment_pre', FU_B);
+      expect(db.docs.get('appointments/appointment_pre')).toMatchObject({
+        slotId: FU_B,
+        bookingKind: 'follow_up'
+      });
+      expect(db.docs.get(STATE('patient_pre_launch'))).toMatchObject({
+        activeFollowUpAppointmentId: 'appointment_pre'
+      });
+    });
+
+    it('archive and permanent deletion take the state with the person', async () => {
+      await register('appointment_pre', FU_A);
+      await transition('appointment_pre', 'cancel');
+      const retention = new FirestoreBusinessRetentionRepository(db as never);
+      const command = (now: string) => ({
+        idempotencyKey: key(),
+        patientId: 'patient_pre_launch',
+        actorRef: 'c'.repeat(64),
+        now,
+        scope: 'internal_synthetic' as const,
+        policy: POLICY
+      });
+      await retention.archive(command(NOW));
+      await retention.permanentlyDelete({
+        ...command('2040-01-01T00:00:00.000Z'),
+        reasonCode: 'duplicate_record'
+      });
+      expect(db.docs.has('patients/patient_pre_launch')).toBe(false);
+      expect(db.docs.has(STATE('patient_pre_launch'))).toBe(false);
+      expect(db.ids('appointments')).toEqual([]);
+    });
+  });
 });

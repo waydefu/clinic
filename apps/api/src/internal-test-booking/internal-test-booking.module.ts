@@ -25,6 +25,15 @@ import {
 } from '../calendar/calendar-pilot.module.js';
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
 import {
+  CalendarDeliveryApplicationService,
+  type CalendarDeliveryAuthorizationPolicy
+} from '../calendar/calendar-delivery.application-service.js';
+import {
+  CALENDAR_DELIVERY_APPLICATION,
+  CalendarDeliveryController
+} from '../calendar/calendar-delivery.controller.js';
+import { FirestoreCalendarDeliveryRepository } from '../firestore/calendar-delivery.repository.js';
+import {
   ContactApplicationService,
   type ContactAuthorizationPolicy
 } from '../contacts/contact.application-service.js';
@@ -49,6 +58,7 @@ import { FirestorePatientDirectory } from '../patients/patient-directory.js';
 import { FirestoreScheduleRepository } from '../firestore/schedule.repository.js';
 import type { CandidateRole } from '../platform/authorization/rbac.js';
 import {
+  createCalendarDeliveryAuthorizationPolicy,
   createConsultantAuthorizationPolicy,
   createContactAuthorizationPolicy,
   createRbacAppointmentPolicy,
@@ -135,7 +145,8 @@ export class InternalTestBookingModule {
         ScheduleController,
         ReturnLookupController,
         ConsultantController,
-        ContactController
+        ContactController,
+        CalendarDeliveryController
       ],
       providers: [
         {
@@ -193,6 +204,21 @@ export class InternalTestBookingModule {
               clock,
               { next: opaqueBookingId }
             )
+        },
+        {
+          provide: CALENDAR_DELIVERY_APPLICATION,
+          inject: [STRUCTURED_LOGGER],
+          useFactory: (logger: StructuredLogger) => {
+            const authorization: CalendarDeliveryAuthorizationPolicy =
+              createCalendarDeliveryAuthorizationPolicy(resolveRole);
+            return new CalendarDeliveryApplicationService(
+              new FirestoreCalendarDeliveryRepository(
+                getFirestore(defaultFirebaseApp()),
+                logger
+              ),
+              authorization
+            );
+          }
         },
         {
           provide: CONTACT_AUTHORIZATION,

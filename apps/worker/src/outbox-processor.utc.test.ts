@@ -1,5 +1,8 @@
 import type { Firestore, Transaction } from 'firebase-admin/firestore';
-import { calendarEventIdForAppointment } from '@beauessence/domain';
+import {
+  calendarEventIdForAppointment,
+  SLOT_DURATION_MINUTES
+} from '@beauessence/domain';
 import { describe, expect, it, vi } from 'vitest';
 
 import { clinicEventEnd } from './calendar-port.js';
@@ -213,7 +216,7 @@ describe('outbox UTC admission with memory-only store and calendar', () => {
         processor.requeue('synthetic-job', 'synthetic-operator', now)
       ).resolves.toBe(false);
       expect(clinicEventEnd(now)).toBe(
-        new Date(Date.parse(now) + 60 * 60_000).toISOString()
+        new Date(Date.parse(now) + SLOT_DURATION_MINUTES * 60_000).toISOString()
       );
       expect(collection).toHaveBeenCalled();
       expect(runTransaction).toHaveBeenCalledOnce();

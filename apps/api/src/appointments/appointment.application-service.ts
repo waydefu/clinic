@@ -5,6 +5,8 @@ import {
   type CancelAppointmentRequest,
   type CancelAppointmentRouteRequest,
   type CancelAppointmentResponse,
+  type CorrectArrivalRequest,
+  type CorrectArrivalResponse,
   type CorrectNoShowRequest,
   type CorrectNoShowResponse,
   type CreateAppointmentRequest,
@@ -39,6 +41,7 @@ import type {
 import {
   assertUtcTimestamp,
   DomainError,
+  PRE_LAUNCH_PATIENT_AUDIT_REASON,
   SLOT_DURATION_MINUTES
 } from '@beauessence/domain';
 
@@ -53,6 +56,7 @@ import {
   assignConsultantIdempotency,
   createAppointmentIdempotency,
   deleteAppointmentIdempotency,
+  correctArrivalIdempotency,
   correctNoShowIdempotency,
   followUpAppointmentIdempotency,
   notesAppointmentIdempotency,
@@ -210,7 +214,10 @@ export function toBookingRequest(
         : { consultantId: command.consultantId }),
       ...(command.noticeChannel === undefined
         ? {}
-        : { noticeChannel: command.noticeChannel })
+        : { noticeChannel: command.noticeChannel }),
+      ...(command.preLaunchPatient === true
+        ? { preLaunchPatient: true as const }
+        : {})
     })
   };
 }
@@ -386,7 +393,13 @@ export class AppointmentApplicationService {
     if (authentication.verifiedPatientId !== undefined)
       return { authentication };
     // Intake is initial-booking identity, not proof for a return/follow-up.
-    if (command.bookingKind === 'follow_up' && command.intake !== undefined) {
+    // The one exception is staff registering a patient from before the system
+    // existed, which the entitlement check in the reserve transaction judges.
+    if (
+      command.bookingKind === 'follow_up' &&
+      command.intake !== undefined &&
+      command.preLaunchPatient !== true
+    ) {
       // A signed-in staff member is already authenticated: answering 401 here
       // makes the workbench drop their session. Tell them the patient must be
       // chosen from the patient list instead (4xx that keeps the login).
@@ -445,6 +458,10 @@ export class AppointmentApplicationService {
       authentication.actorId !== 'anonymous';
     if (command.noticeChannel !== undefined && !isStaff)
       throw new AuthorizationDeniedError();
+    // Staff only, judged before any read: a patient or an anonymous caller may
+    // not send it at all (OWNER-ANSWERS-2026-12-17).
+    if (command.preLaunchPatient !== undefined && !isStaff)
+      throw new AuthorizationDeniedError();
     const resolved = await this.resolveCreateAuthentication(
       command,
       authentication
@@ -490,7 +507,12 @@ export class AppointmentApplicationService {
         actorRole: resolvedAuth.actorRole,
         correlationId: this.correlations.next(),
         source: 'api',
-        reasonCode: null,
+        // A creation's only reason: staff registered a patient from before the
+        // system existed. A code, never a person's data.
+        reasonCode:
+          command.preLaunchPatient === true
+            ? PRE_LAUNCH_PATIENT_AUDIT_REASON
+            : null,
         // Server-decided; equals the stored notice record's version.
         policyVersion: privacyNotice.version
       }
@@ -503,7 +525,10 @@ export class AppointmentApplicationService {
       ...(usageClass === undefined ? {} : { usageClass }),
       ...(command.consultantId === undefined
         ? {}
-        : { consultantId: command.consultantId })
+        : { consultantId: command.consultantId }),
+      ...(command.preLaunchPatient === true
+        ? { preLaunchPatient: true as const }
+        : {})
     };
     const result = await this.repository.reserve(
       request,
@@ -700,7 +725,7 @@ export class AppointmentApplicationService {
     const response = {
       appointments: records.flatMap((record) =>
         this.toListItem(record, scope === 'mine', window).map((item) => {
-          const { flagged, ...contact }: StaffPatientDisplay =
+          const { flagged, flagReason, ...contact }: StaffPatientDisplay =
             contacts?.get(record.patientId) ?? {};
           const state = followUpStates.get(record.patientId);
           const consultantId = record.consultantId;
@@ -715,6 +740,9 @@ export class AppointmentApplicationService {
             ...item,
             ...(Object.keys(contact).length === 0 ? {} : { patient: contact }),
             ...(flagged === true ? { patientFlagged: true as const } : {}),
+            ...(flagged === true && flagReason !== undefined
+              ? { patientFlagReason: flagReason }
+              : {}),
             ...(scope !== 'clinic' || consultantId === undefined
               ? {}
               : {
@@ -1118,9 +1146,12 @@ export class AppointmentApplicationService {
   ): Promise<SetPatientFlagResponse> {
     // Role denial needs no record: deny before touching storage.
     await this.authorization.assertCanSetPatientFlag(authentication);
+    const mark = command.flagged
+      ? ({ flagged: true, reason: command.reason } as const)
+      : ({ flagged: false } as const);
     const result = await this.repository.setPatientFlag({
       appointmentId,
-      flagged: command.flagged,
+      ...mark,
       requestedAt: this.nowUtc(),
       audit: {
         actorId: authentication.actorId,
@@ -1134,7 +1165,8 @@ export class AppointmentApplicationService {
         key: command.idempotencyKey,
         actorId: authentication.actorId,
         appointmentId,
-        flagged: command.flagged
+        flagged: command.flagged,
+        ...(command.flagged ? { reason: command.reason } : {})
       })
     });
     return { appointmentId: result.appointmentId, flagged: result.flagged };
@@ -1210,6 +1242,38 @@ export class AppointmentApplicationService {
       );
     }
     return { appointmentId: result.appointmentId, status: result.status };
+  }
+
+  /**
+   * OWNER-ANSWERS-2026-12-17. Manager and maintainer only; the role comes from
+   * the verified authentication context. The status and same-day rules are the
+   * domain planner's, judged inside the repository transaction.
+   */
+  public async correctArrival(
+    appointmentId: string,
+    command: CorrectArrivalRequest,
+    authentication: AuthenticationContext
+  ): Promise<CorrectArrivalResponse> {
+    await this.authorization.assertCanCorrectArrival(authentication);
+    const result = await this.repository.correctArrival({
+      appointmentId,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: authentication.actorId,
+        actorRole: authentication.actorRole,
+        correlationId: this.correlations.next(),
+        source: 'api',
+        reasonCode: command.reasonCode,
+        policyVersion: null
+      },
+      idempotency: correctArrivalIdempotency({
+        key: command.idempotencyKey,
+        actorId: authentication.actorId,
+        appointmentId,
+        reasonCode: command.reasonCode
+      })
+    });
+    return { appointmentId: result.appointmentId, status: 'confirmed' };
   }
 
   public async delete(
