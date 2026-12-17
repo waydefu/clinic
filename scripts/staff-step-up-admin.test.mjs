@@ -2,10 +2,27 @@ import { createHash } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 
 import { MemoryFirestore } from '../tests/helpers/memory-firestore.ts';
-import { createPermit, resetFactor } from './staff-step-up-admin.mjs';
+import {
+  ACTOR,
+  PERMIT as HARNESS_PERMIT,
+  makeHarness
+} from '../tests/helpers/step-up-harness.ts';
+import { createPermit, parse, resetFactor } from './staff-step-up-admin.mjs';
 
 const NOW = Date.parse('2031-03-01T00:00:00.000Z');
 const PERMIT = 'permitalphaalphaalpha';
+
+describe('arguments', () => {
+  it('never echo an argument it does not understand', () => {
+    expect(() => parse(['permit', 'permitalphaalphaalpha'])).toThrow(
+      /^(?:(?!permitalphaalphaalpha).)*$/
+    );
+    expect(parse(['reset', '--actor', 'actor_alpha', '--apply'])).toEqual({
+      command: 'reset',
+      options: { actor: 'actor_alpha', apply: true }
+    });
+  });
+});
 
 describe('permit', () => {
   it('is a dry run unless --apply is given', async () => {
@@ -160,5 +177,23 @@ describe('reset', () => {
     await expect(
       resetFactor(new MemoryFirestore(), { ...args, apply: true })
     ).rejects.toThrow(/no authenticator/);
+  });
+
+  it('also takes back an enrollment permit that was opened before it', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    h.seedPermit();
+    await resetFactor(h.db, {
+      actor: ACTOR.actorId,
+      operator: 'owner_alpha',
+      reason: 'device_lost',
+      confirmation: 'in_person',
+      now: h.clock.ms,
+      apply: true
+    });
+    expect(h.db.docs.has(`staff_step_up_permits/${ACTOR.actorId}`)).toBe(false);
+    await expect(
+      h.service.enrollStart(ACTOR, HARNESS_PERMIT, undefined)
+    ).rejects.toMatchObject({ apiCode: 'AUTHORIZATION_DENIED' });
   });
 });

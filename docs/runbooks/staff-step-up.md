@@ -26,9 +26,14 @@
 1. 建立測試與正式各自的金鑰；只有 API 服務帳號有加解密權限，worker 與重設腳本沒有。
 2. 設定 `STAFF_STEP_UP_KMS_KEY`，確認綁定與驗證端點不再回 503。
 3. 主管與維護者當面綁定（見下）。維護者也要綁：敏感操作看的是操作，不是人。
-4. 把檢查移進各敏感操作自己的交易、驗證後換 CSRF 值、網頁 6 位數對話框、移除 8 分鐘沿用（定稿第 3 步）。
+4. 把檢查移進各敏感操作自己的交易、驗證後換 CSRF 值、網頁 6 位數對話框、移除 8 分鐘沿用（[決策登記](../product/phase-1-decision-register.md) 切換的第三步）。
 5. 設 `STAFF_STEP_UP_MODE=server`，重新部署 Hosting 與 API 並讀回它指向的版本。
 6. 停用員工帳號的程序要同時撤銷該帳號所有 session。
+7. 曾切到 `server` 再退回 `firebase` 時，刪除預約與法律保全仍要重新登入憑證。**目前未實作**：
+   `firebase` 模式下這兩項目前照舊什麼都不問，切換前要補成要重新登入憑證，否則退回後這兩項就沒有這道檢查。
+8. 業務紀錄交給 domain 規劃器的 `reauthenticated` 目前在 `business-delivery-termination.repository.ts` 與
+   `business-delivery-retention.repository.ts` 仍是固定值。兩種模式下都要檢查通過才會走到那裡，但 `firebase`
+   模式的檢查沒有回傳值可以推導，所以尚未改成由檢查結果產生；切換前要讓檢查結果帶出此值（需改共用檢查的回傳形狀）。
 
 ## 綁定
 
@@ -42,7 +47,7 @@
 
 不提供線上重設。負責人當面確認本人後執行 `scripts/staff-step-up-admin.mjs reset`
 （`--actor`、`--operator`、`--reason`、`--confirmation in_person|self_reset`；預設乾跑）。
-腳本在同一交易停用驗證器、版本加 1、撤銷該帳號全部 session、清鎖定、寫稽核；不產生也不讀金鑰。
+腳本在同一交易停用驗證器、版本加 1、撤銷該帳號全部 session、清鎖定、刪除尚未使用的綁定許可、寫稽核；不產生也不讀金鑰。
 維護者自己的驗證器掉了，由執行腳本的人自行重設，紀錄寫 `self_reset`。腳本直接寫資料庫，
 是「`apps/api` 是唯一寫入者」的例外，只限負責人執行。
 
@@ -53,3 +58,5 @@
 ## 稽核與紀錄
 
 只有代號、事件代碼、時間、版本；不含驗證碼、金鑰、密文、姓名電話。驗證紀錄寫入失敗時，通過也不算數。
+金鑰服務或資料庫出錯而回 503 時，API 另記一筆只含固定原因代碼（`STEP_UP_KEY_UNAVAILABLE`、`STEP_UP_STORE_ERROR`）的結構化紀錄，
+不記驗證碼、密文、金鑰名稱或任何帳號資料。

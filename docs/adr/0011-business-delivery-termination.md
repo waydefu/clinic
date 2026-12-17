@@ -16,6 +16,7 @@ production 套用仍需專業隱私／法律審閱及另行明確授權。
    > 2026-12-17 修訂（[決策登記](../product/phase-1-decision-register.md) `STAFF-STEP-UP-2026-12-17`，核准並切換到新模式後生效）：員工 session
    > 改為只用 Google 登入；建立、確認、結案改查後端 session 上的驗證紀錄（輸入驗證碼起固定 10 分鐘），
    > 不再送 `x-reauth-id-token`。切換前照上文。
+
    每個成功操作在一筆 Firestore transaction 中保存版本、冪等結果與追加式稽核事件；close
    另要求 `expectedVersion`。
 3. 資料返還簽收只帶伺服器匯出 ID。伺服器交易讀取 `bd_export_jobs`，要求 CSV 工作有成功下載、

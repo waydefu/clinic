@@ -18,14 +18,14 @@ const REASONS = new Set([
 ]);
 const CONFIRMATIONS = new Set(['in_person', 'self_reset']);
 
-function parse(argv) {
+export function parse(argv) {
   const [command, ...rest] = argv;
   const options = {};
   for (let i = 0; i < rest.length; i += 1) {
     const arg = rest[i];
     if (arg === '--apply') options.apply = true;
     else if (arg.startsWith('--')) options[arg.slice(2)] = rest[(i += 1)];
-    else throw new Error(`Unexpected argument: ${arg}`);
+    else throw new Error('Unexpected argument (not shown).');
   }
   return { command, options };
 }
@@ -60,7 +60,7 @@ export async function createPermit(
   return { applied: true, plan };
 }
 
-/** Disables the authenticator, bumps its version, ends every session, clears locks. */
+/** Disables the authenticator, bumps its version, ends every session, clears locks and the open permit. */
 export async function resetFactor(
   db,
   { actor, operator, reason, confirmation, now, apply }
@@ -98,6 +98,8 @@ export async function resetFactor(
       resetAt: at
     });
     transaction.delete(db.collection('staff_step_up_pending').doc(actor));
+    // An unused permit from before the reset must not open the new enrollment.
+    transaction.delete(db.collection('staff_step_up_permits').doc(actor));
     transaction.set(db.collection('staff_step_up_attempts').doc(actor), {
       consecutiveFailures: 0,
       lockCycle: 0,
