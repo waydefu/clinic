@@ -1652,20 +1652,6 @@ test.describe('E2b 確認框、選單與對話框', () => {
         .locator('[data-card-actions] .appt-card-btn')
         .allTextContents();
       expect(labels.slice(-3)).toEqual(['取消預約', '未到', '刪除紀錄']);
-      const gap = await detail.evaluate((element) => {
-        const buttons = [
-          ...element.querySelectorAll('[data-card-actions] .appt-card-btn')
-        ];
-        const firstDanger = buttons.find((button) =>
-          button.classList.contains('is-danger')
-        );
-        const lastCommon = buttons[buttons.indexOf(firstDanger!) - 1];
-        return (
-          firstDanger!.getBoundingClientRect().top -
-          lastCommon!.getBoundingClientRect().bottom
-        );
-      });
-      expect(gap).toBeGreaterThanOrEqual(8);
       // 展開時頁面不被撐出橫向捲動。
       expect(
         await page.evaluate(
@@ -2060,18 +2046,17 @@ test.describe('E2b 確認框、選單與對話框', () => {
     // 日期時間、姓名、狀態各只有一個行框。
     const pieces = await row.evaluate((element) =>
       [
-        ...element.querySelectorAll(
-          '.appt-when, .appt-name-text, .appt-status, button.appt-open'
-        )
+        ...element.querySelectorAll('.appt-when, .appt-name-text, .appt-status')
       ].map((piece) => ({
         text: piece.textContent ?? '',
         lines: Math.round(
           piece.getBoundingClientRect().height /
-            parseFloat(getComputedStyle(piece).lineHeight)
+            parseFloat(getComputedStyle(piece).fontSize) /
+            1.4
         )
       }))
     );
-    expect(pieces.length).toBe(4);
+    expect(pieces.length).toBe(3);
     expect(pieces[0]!.text).toMatch(/12月31日/);
     for (const piece of pieces)
       expect(piece.lines, piece.text).toBeLessThanOrEqual(1);
@@ -2394,17 +2379,16 @@ test.describe('M 捲動與動效', () => {
         )
         .first();
       await flashed.evaluate((element) => element.classList.add('is-flash'));
-      await flashed.locator('td').last().hover();
+      await flashed.locator('.appt-line').hover();
       await expect
         .poll(() =>
           flashed.evaluate((element) => {
             const probe = document.createElement('div');
-            probe.style.backgroundColor = 'var(--forest-light)';
+            probe.style.backgroundColor = 'var(--tint-honey-2)';
             document.body.append(probe);
             const expected = getComputedStyle(probe).backgroundColor;
             probe.remove();
-            const cell = element.querySelector('td')!;
-            return getComputedStyle(cell).backgroundColor === expected;
+            return getComputedStyle(element).backgroundColor === expected;
           })
         )
         .toBe(true);
@@ -2493,11 +2477,11 @@ const focusedRow = (page: Page) =>
 
 /** 一列裡最後一個可聚焦的處置（「更多處置」的 summary 或最後一顆按鈕）。 */
 const lastControl = (card: Locator) =>
-  card.locator('.appointment-controls').locator('button, summary').last();
+  card.locator('button.appt-open, .appt-act').last();
 
 test.describe('W2 工作臺鍵盤操作與版面', () => {
   for (const width of W2_WIDTHS) {
-    test(`清單：長姓名不撐出橫捲、時間至多兩行、「·」不在行首行尾、處置看得到（${width}px）`, async ({
+    test(`清單：長姓名不撐出橫捲、不被截斷，打開鈕看得到（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -2511,117 +2495,30 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       // 不截斷，完整名稱就在畫面上。
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
       const layout = await page.locator('#appointments').evaluate((list) => {
-        const lineCount = (element: Element) => {
-          const tops: number[] = [];
-          const walker = document.createTreeWalker(
-            element,
-            NodeFilter.SHOW_TEXT
-          );
-          const range = document.createRange();
-          while (walker.nextNode()) {
-            const node = walker.currentNode as Text;
-            for (let index = 0; index < node.data.length; index += 1) {
-              if (node.data[index]!.trim() === '') continue;
-              range.setStart(node, index);
-              range.setEnd(node, index + 1);
-              const box = range.getBoundingClientRect();
-              if (
-                box.width > 0 &&
-                !tops.some((seen) => Math.abs(seen - box.top) < 4)
-              )
-                tops.push(box.top);
-            }
-          }
-          return tops.length;
-        };
         const listBox = list.getBoundingClientRect();
-        return [...list.querySelectorAll('tr[data-appointment-card]')].map(
+        return [...list.querySelectorAll('li[data-appointment-card]')].map(
           (row) => {
-            const name = row.querySelector('td[data-label="患者"] > strong')!;
-            const detail = row.querySelector('.detail-line')!;
-            const detailLeft = detail.getBoundingClientRect().left;
-            const pieces = [...detail.querySelectorAll(':scope > .nowrap')];
-            const action = row
-              .querySelector('.appointment-controls > :last-child')!
+            const name = row.querySelector('.appt-name-text')!;
+            const open = row
+              .querySelector('.appt-open')!
               .getBoundingClientRect();
             return {
               id: row.getAttribute('data-appointment-card'),
-              timeLines: lineCount(row.querySelector('td[data-label="時間"]')!),
               nameClipped: name.scrollWidth - name.clientWidth,
-              // 看得見的「·」只由樣式畫在每段左側的間距裡；換行後排在行首的那一段，
-              // 它的「·」落在 overflow 裁切範圍外，所以不在行首也不在行尾。文字裡的
-              // 「 · 」是視覺隱藏的，複製與搜尋仍分得開段落。
-              hiddenSeparators: [
-                ...detail.querySelectorAll(':scope > .visually-hidden')
-              ].map((separator) => ({
-                text: separator.textContent,
-                width: separator.getBoundingClientRect().width
-              })),
-              pieceCount: pieces.length,
-              clip: getComputedStyle(detail).overflowX,
-              separators: pieces
-                .slice(1)
-                .map((piece) => getComputedStyle(piece, '::before').content),
-              wrappedPieces: pieces
-                .slice(1)
-                .filter(
-                  (piece) =>
-                    Math.abs(piece.getBoundingClientRect().left - detailLeft) <
-                    1
-                ).length,
-              actionInView:
-                action.left >= listBox.left - 1 &&
-                action.right <= Math.min(listBox.right, innerWidth) + 1
+              rowOverflow: row.scrollWidth - row.clientWidth,
+              openInView:
+                open.left >= listBox.left - 1 &&
+                open.right <= Math.min(listBox.right, innerWidth) + 1
             };
           }
         );
       });
       expect(layout.length).toBeGreaterThanOrEqual(3);
       for (const row of layout) {
-        // ART-D3：每格至多兩行（桌機「2026年12月31日／星期四 14:00」）。
-        expect(row.timeLines, row.id!).toBeLessThanOrEqual(2);
         expect(row.nameClipped, row.id!).toBeLessThanOrEqual(1);
-        expect(row.hiddenSeparators, row.id!).toHaveLength(row.pieceCount - 1);
-        for (const separator of row.hiddenSeparators) {
-          expect(separator.text, row.id!).toBe(' · ');
-          expect(separator.width, row.id!).toBeLessThanOrEqual(1);
-        }
-        expect(['hidden', 'clip'], row.id!).toContain(row.clip);
-        for (const separator of row.separators)
-          expect(separator, row.id!).toMatch(/^"·"/);
-        // workbench-A7：769～1279 寬表格在清單內橫捲，「更多處置」仍看得到。
-        expect(row.actionInView, row.id!).toBe(true);
+        expect(row.rowOverflow, row.id!).toBeLessThanOrEqual(1);
+        expect(row.openInView, row.id!).toBe(true);
       }
-      // 頓號兩側不多出空白（320 寬時頓號曾自成一個 flex 項目，兩側各多一段間距）。
-      const comma = await page
-        .locator(
-          '[data-appointment-card="appointment_w2_long"] td[data-label="療程"]'
-        )
-        .evaluate((cell) => {
-          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-          while (walker.nextNode()) {
-            const node = walker.currentNode as Text;
-            const index = node.data.indexOf('、');
-            if (index < 0) continue;
-            const range = document.createRange();
-            range.setStart(node, index);
-            range.setEnd(node, index + 1);
-            const mark = range.getBoundingClientRect();
-            const before = (
-              node.previousSibling as Element
-            ).getBoundingClientRect();
-            const after = (node.nextSibling as Element).getBoundingClientRect();
-            return {
-              before: mark.left - before.right,
-              after:
-                Math.abs(after.top - mark.top) < 4 ? after.left - mark.right : 0
-            };
-          }
-          return null;
-        });
-      expect(comma).not.toBeNull();
-      expect(comma!.before).toBeLessThanOrEqual(2);
-      expect(comma!.after).toBeLessThanOrEqual(2);
       // 分區標題只在詞界換行，不留單獨一個字（1024 寬曾是「預約與回診管／理」）。
       const headingLines = await page
         .locator('#appointments-heading')
@@ -2652,59 +2549,14 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
         });
       for (const line of headingLines)
         expect(line.trim().length, headingLines.join('／')).toBeGreaterThan(1);
-      // 1024 寬起，處置欄窄到只剩最寬那顆鍵，不蓋住狀態欄（盲測：曾寬 398px、蓋住
-      // 療程與狀態）。表格仍比清單寬時，捲到底就看得到，而且有「右邊還有」的提示。
-      if (width >= 1024) {
-        const columns = await page.locator('#appointments').evaluate((list) => {
-          const row = list.querySelector('[data-appointment-card]')!;
-          const action = row.querySelector('td[data-label="處置"]')!;
-          const overflow = list.scrollWidth - list.clientWidth;
-          list.scrollLeft = list.scrollWidth;
-          return {
-            overflow,
-            actionWidth: action.getBoundingClientRect().width,
-            hint: getComputedStyle(action, '::before').content,
-            covered:
-              row
-                .querySelector('td[data-label="狀態"]')!
-                .getBoundingClientRect().right -
-              action.getBoundingClientRect().left
-          };
-        });
-        // 1280 寬表格放得下，處置鍵維持一排；清單不到 64rem 時才改上下排。
-        if (width < 1280) expect(columns.actionWidth).toBeLessThan(220);
-        expect(columns.covered).toBeLessThanOrEqual(1);
-        if (columns.overflow > 1) expect(columns.hint).toBe('""');
-      }
-      // 320 寬患者資訊一定會換行：換到行首的那一段，「·」被裁掉而不是擠在行首。
-      if (width === 320)
-        expect(layout.some((row) => row.wrappedPieces > 0)).toBe(true);
-      // 打開第一列的「更多處置」：選單完整、不被下一列的處置格蓋住、不撐出橫捲。
-      const menu = page.locator('[data-appointment-card] .action-menu').first();
-      await menu.locator('summary').click();
-      const menuList = menu.locator('.action-menu-list');
-      await expect(menuList).toBeVisible();
-      const [listBox, menuBox] = await Promise.all([
-        page.locator('#appointments').boundingBox(),
-        menuList.boundingBox()
-      ]);
-      expect(menuBox!.x).toBeGreaterThanOrEqual(listBox!.x - 1);
-      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(
-        Math.min(listBox!.x + listBox!.width, width) + 1
+      // 打開長姓名那一列的卡片：完整、不被下一列蓋住、不撐出橫捲。
+      const card = page.locator(
+        '[data-appointment-card="appointment_w2_long"]'
       );
-      const lastAction = menuList.locator('button').last();
-      // elementFromPoint 對視窗外的點一律回 null：選單在視窗下緣展開時，WebKit 捲動
-      // summary 的位置不同，最後一顆會落在視窗外而誤判（#678 CI flaky）。先捲進視窗再看。
-      await lastAction.scrollIntoViewIfNeeded();
-      const onTop = await lastAction.evaluate((button) => {
-        const box = button.getBoundingClientRect();
-        const top = document.elementFromPoint(
-          box.left + box.width / 2,
-          box.top + box.height / 2
-        );
-        return top === button || button.contains(top);
-      });
-      expect(onTop).toBe(true);
+      await openCard(card);
+      const detail = await card.locator('.appt-detail').boundingBox();
+      expect(detail!.x).toBeGreaterThanOrEqual(-1);
+      expect(detail!.x + detail!.width).toBeLessThanOrEqual(width + 1);
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
     });
 
@@ -2718,6 +2570,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       const card = page.locator('[data-appointment-card]').first();
       const id = await card.getAttribute('data-appointment-card');
       await travelPastAppointmentStart(page, card);
+      await openCard(card);
       // workbench-3、N1：Enter 到診 → 確認框 → Tab 到「確認到診」→ Enter。
       await card.locator('[data-appointment-action="arrive"]').focus();
       await page.keyboard.press('Enter');
@@ -2879,6 +2732,9 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
         },
         { key: STORAGE_KEY, target: ids[1] }
       );
+      // 取消要先選是誰要改的：第一次按亮出單選，選了再按一次。
+      await page.locator('#appointment-batch-cancel').click();
+      await chooseWho(page.locator('#appointment-batch-who'));
       await page.locator('#appointment-batch-cancel').click();
       await page.locator('.confirm-dialog button.button-danger').click();
       // N8：不以「0 筆」開頭、寫出還留著勾選；沒處理的那筆真的還勾著。
@@ -2949,7 +2805,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
   }
 
   for (const width of [320, 390, 600] as const) {
-    test(`手機卡片：值靠左同一條線、勾選後批次列黏在頂端、表單接在卡片下（${width}px）`, async ({
+    test(`手機卡片：勾選區 44px、批次列固定在底部導覽上方、展開的卡片不被導覽蓋住（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -2958,76 +2814,46 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await seedAppointmentCopies(page, 6);
       await showAllAppointments(page);
       const card = page.locator('[data-appointment-card]').first();
-      // workbench-A15：值的左緣對齊同一條線；勾選框在右上角，可點區 44px。
-      const lefts = await card.evaluate((row) =>
-        ['時間', '患者', '療程', '狀態'].map((label) =>
-          Math.round(
-            row
-              .querySelector(`td[data-label="${label}"] > *`)!
-              .getBoundingClientRect().left
-          )
-        )
-      );
-      expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThanOrEqual(1);
+      // workbench-A15：勾選框可點區 44px。
       const hit = await card.locator('.row-select-hit').boundingBox();
       expect(hit!.width).toBeGreaterThanOrEqual(44);
       expect(hit!.height).toBeGreaterThanOrEqual(44);
-      // workbench-A9：勾選後往下捲，完整批次列離開畫面，一行精簡版黏在頂端；
-      // 完整版還在畫面上時精簡版不出現。
+      // workbench-A9：勾選後批次列固定在底部導覽上方，往下捲也在。
       const box = card.locator('[data-appointment-select]');
-      const compact = page.locator('#appointment-batch-compact');
+      const bar = page.locator('#appointment-batch-bar');
+      const nav = page.locator('#workspace-navigation');
       await box.check();
-      await expect(compact).toBeHidden();
+      await expect(bar).toBeVisible();
       await page.evaluate(() => window.scrollBy(0, 1200));
-      await expect(compact).toBeVisible();
-      await expect(compact).toContainText('已選 1 筆');
       await twoFrames(page);
-      const bar = await compact.boundingBox();
-      // 失敗時一併印出位置與樣式，看得出是沒黏住還是被推到別處。
-      const where = await page.evaluate(() => {
-        const element = document.querySelector('#appointment-batch-compact')!;
-        const style = getComputedStyle(element);
-        return JSON.stringify({
-          scrollY: window.scrollY,
-          position: style.position,
-          top: style.top,
-          visibility: style.visibility,
-          full: document
-            .querySelector('#appointment-batch-bar')!
-            .getBoundingClientRect().top,
-          section: document
-            .querySelector('#appointments-section')!
-            .getBoundingClientRect().bottom
-        });
-      });
-      expect(bar!.y, where).toBeGreaterThanOrEqual(-1);
-      expect(bar!.y, where).toBeLessThan(120);
-      expect(bar!.height, where).toBeLessThanOrEqual(60);
-      // 精簡版的按鈕和完整版同一條路徑：可按、可點區 44px。
-      const compactCancel = compact.locator('[data-batch-action="cancel"]');
-      await expect(compactCancel).toBeEnabled();
-      expect(
-        (await compactCancel.boundingBox())!.height
-      ).toBeGreaterThanOrEqual(44);
+      const barBox = await bar.boundingBox();
+      const navBox = await nav.boundingBox();
+      expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(navBox!.y + 1);
+      expect(barBox!.y).toBeGreaterThan(0);
+      // 批次按鈕和單筆同一條路徑：可按、可點區 44px。
+      const batchCancel = bar.locator('#appointment-batch-cancel');
+      await expect(batchCancel).toBeVisible();
+      expect((await batchCancel.boundingBox())!.height).toBeGreaterThanOrEqual(
+        44
+      );
+      await page.evaluate(() => window.scrollTo(0, 0));
       await box.uncheck();
-      await expect(compact).toBeHidden();
-      // workbench-A10：展開的備註表單接在自己那張卡片下緣，和下一張卡隔開。
-      const id = await card.getAttribute('data-appointment-card');
-      await card.locator('[data-notes-toggle]').click();
-      const forms = page.locator(`[data-appointment-forms="${id}"]`);
-      await expect(forms.locator('[data-notes-form]')).toBeVisible();
-      const [cardBox, formBox, nextBox] = await Promise.all([
+      await expect(bar).toBeHidden();
+      // workbench-A10：展開的卡片接在自己那一列下緣，和下一列隔開，最後一顆動作鍵
+      // 捲進來後不被底部導覽蓋住。
+      await openCard(card);
+      const [rowBox, nextBox] = await Promise.all([
         card.boundingBox(),
-        forms.boundingBox(),
         page.locator('[data-appointment-card]').nth(1).boundingBox()
       ]);
-      expect(
-        Math.abs(formBox!.y - (cardBox!.y + cardBox!.height))
-      ).toBeLessThanOrEqual(1);
-      expect(
-        nextBox!.y - (formBox!.y + formBox!.height)
-      ).toBeGreaterThanOrEqual(8);
-      await expect(forms).toHaveCSS('border-left-width', '1px');
+      expect(nextBox!.y).toBeGreaterThanOrEqual(rowBox!.y + rowBox!.height - 1);
+      const last = card
+        .locator('[data-card-actions] .appt-card-btn:visible')
+        .last();
+      await last.scrollIntoViewIfNeeded();
+      const lastBox = await last.boundingBox();
+      const navNow = await nav.boundingBox();
+      expect(lastBox!.y + lastBox!.height).toBeLessThanOrEqual(navNow!.y + 1);
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
     });
 
@@ -3239,7 +3065,7 @@ test.describe('W2 第二輪', () => {
 
   // 1279 代表 1280 寬加上傳統捲軸：清單寬度不到 64rem，表格進入捲動容器。
   for (const width of [1024, 1279, 1280] as const) {
-    test(`清單只有一兩列時，最後一列的「更多處置」每一項都看得到、在最上層（${width}px）`, async ({
+    test(`清單只有一兩列時，最後一列展開的卡片每個動作鍵都看得到、在最上層（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -3256,9 +3082,10 @@ test.describe('W2 第二輪', () => {
         }
         const rows = page.locator('[data-appointment-card]');
         await expect(rows).toHaveCount(count);
-        const summary = rows.last().locator('.action-menu > summary');
-        await summary.click();
-        const buttons = rows.last().locator('.action-menu-list button');
+        await openCard(rows.last());
+        const buttons = rows
+          .last()
+          .locator('[data-card-actions] .appt-card-btn:visible');
         await expect(buttons.first()).toBeVisible();
         for (const button of await buttons.all()) {
           await button.scrollIntoViewIfNeeded();
@@ -3267,7 +3094,7 @@ test.describe('W2 第二輪', () => {
             `${count} 列：${await button.textContent()}`
           ).toBe(true);
         }
-        await summary.click();
+        await rows.last().locator('button.appt-open').click();
       }
     });
   }

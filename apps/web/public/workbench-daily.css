@@ -1046,6 +1046,7 @@
 @media (prefers-reduced-motion: reduce) {
   .appt-row.is-flash {
     animation: none;
+    background: var(--tint-honey-2);
   }
 }
 @media (forced-colors: active) {
@@ -1412,4 +1413,14 @@
   .appt-what-line {
     display: none;
   }
+}
+
+/* 還沒到時間的到診、未到（VISIT-TRANSITION-TIMING-2026-12-02）：按了會說明原因。 */
+[data-appointment-card] [aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+/* F-W12-30：深色底上 0.55 不透明度的停用字對比偏低。 */
+:root[data-theme='dark'] [data-appointment-card] [aria-disabled='true'] {
+  opacity: 0.75;
 }

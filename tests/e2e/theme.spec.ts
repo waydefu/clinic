@@ -8,6 +8,7 @@ import {
   chooseCalendarSlot,
   createBooking,
   login,
+  openCard,
   showPanel,
   suppressDailyNotice
 } from './support/workbench.js';
@@ -755,9 +756,12 @@ for (const theme of THEMES) {
           '#appointment-status-filter'
         ])
           expectField(await measure(page, selector), `${width} ${selector}`);
+        // 找預約：列上的「打開」，展開後卡片裡的「到診」。
+        await openCard(page.locator('[data-appointment-card]').first());
+        const arrivalSelector = '[data-appointment-action="arrive"]';
         for (const selector of [
-          '.appointment-arrival-button',
-          '.action-menu > summary',
+          arrivalSelector,
+          'button.appt-open',
           '#sync-refresh'
         ]) {
           const m = await measure(page, selector);
@@ -766,35 +770,21 @@ for (const theme of THEMES) {
             `${width} ${selector}`
           ).toBeGreaterThanOrEqual(4.5);
         }
-        // :hover 與 [open] 狀態
-        await page
-          .locator('.action-menu')
-          .first()
-          .evaluate((el) => ((el as HTMLDetailsElement).open = true));
-        const open = await measure(page, '.action-menu > summary');
-        expect(
-          contrast(open.color, open.background),
-          `${width} 更多處置 [open]`
-        ).toBeGreaterThanOrEqual(4.5);
-        await page
-          .locator('.action-menu')
-          .first()
-          .evaluate((el) => ((el as HTMLDetailsElement).open = false));
-        const arrival = page.locator('.appointment-arrival-button').first();
+        const arrival = page.locator(arrivalSelector).first();
         await arrival.scrollIntoViewIfNeeded();
         await arrival.hover();
-        const hover = await measure(page, '.appointment-arrival-button');
+        const hover = await measure(page, arrivalSelector);
         expect(
           contrast(hover.color, hover.background),
           `${width} 到診 :hover`
         ).toBeGreaterThanOrEqual(4.5);
         expectFocus(
-          await focusByKeyboard(page, '.appointment-arrival-button'),
+          await focusByKeyboard(page, arrivalSelector),
           `${width} 到診`
         );
         expectFocus(
-          await focusByKeyboard(page, '.action-menu > summary'),
-          `${width} 更多處置`
+          await focusByKeyboard(page, 'button.appt-open'),
+          `${width} 打開`
         );
         // 淡彩漸層底的側欄／頂列內的可聚焦元素：焦點框對該底色要 >=3:1。
         for (const selector of ['#nav-bell', '.workspace-nav a.is-active'])
@@ -885,7 +875,7 @@ for (const theme of THEMES) {
       await page.locator('#appointment-status-filter').selectOption('all');
       await setTheme(page, theme);
       const card = page.locator('[data-appointment-card]').first();
-      await card.locator('.action-menu summary').click();
+      await openCard(card);
       await card.locator('[data-appointment-action="delete"]').click();
       const select = page.locator(
         'dialog.confirm-dialog[open] .confirm-dialog-reason select'

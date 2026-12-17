@@ -7,6 +7,8 @@ import {
 import { chooseNationality, fillBirthDate } from './support/patient';
 import {
   chooseCalendarSlot,
+  chooseWho,
+  openCard,
   login,
   showPanel,
   setWorkbenchTime,
@@ -1165,7 +1167,8 @@ test.describe('internal-test booking occupancy overlay', () => {
       '/v1/bookings/appointment_api_001/reschedule'
     );
     expect(posted.reschedule.body).toMatchObject({
-      targetSlotId: 'slot_overlay_alt'
+      targetSlotId: 'slot_overlay_alt',
+      changeRequestedBy: 'clinic'
     });
     expect(posted.reschedule.body).not.toHaveProperty('patient');
     expect(posted.reschedule.body?.idempotencyKey).toEqual(
@@ -1300,7 +1303,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     const card = page.locator('[data-appointment-card="appointment_api_002"]');
     // 未到只能在預約開始後記（VISIT-TRANSITION-TIMING-2026-12-02）。
     await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
-    await card.locator('.action-menu summary').click();
+    await openCard(card);
     await card.locator('[data-appointment-action="no_show"]').click();
     await page.getByRole('button', { name: '標記未到', exact: true }).click();
 
@@ -1416,7 +1419,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
-    await card.locator('.action-menu summary').click();
+    await openCard(card);
     await card
       .locator('[data-appointment-action="complete_without_card"]')
       .click();
@@ -1501,11 +1504,11 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
-    await card.locator('[data-notes-toggle]').click();
+    await openCard(card);
     const form = page.locator('[data-notes-form="appointment_api_001"]');
     await expect(form).toBeVisible();
     await form.locator('[name="noteText"]').fill('櫃台備註');
-    await form.getByRole('button', { name: '儲存備註' }).click();
+    await form.getByRole('button', { name: '儲存', exact: true }).click();
 
     await expect(page.locator('#status')).toContainText('備註已更新');
     expect(posted.notes.path).toBe('/v1/bookings/appointment_api_001/notes');
@@ -1562,10 +1565,11 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
-    await card.locator('.action-menu summary').click();
-    await card.locator('[data-appointment-action="reschedule"]').click();
+    await openCard(card);
+    await card.locator('[data-card-reschedule]').click();
     const form = page.locator('[data-reschedule-form="appointment_api_001"]');
     await expect(form).toBeVisible();
+    await chooseWho(form, 'clinic');
     await chooseCalendarSlot(form, 'slot_overlay_alt');
     await form.getByRole('button', { name: '確認改期' }).click();
 
@@ -1574,7 +1578,8 @@ test.describe('internal-test booking occupancy overlay', () => {
       '/v1/bookings/appointment_api_001/reschedule'
     );
     expect(posted.reschedule.body).toMatchObject({
-      targetSlotId: 'slot_overlay_alt'
+      targetSlotId: 'slot_overlay_alt',
+      changeRequestedBy: 'clinic'
     });
     expect(posted.reschedule.body).not.toHaveProperty('patient');
     expect(posted.reschedule.body?.idempotencyKey).toEqual(
@@ -1621,11 +1626,14 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
-    await card.locator('.action-menu summary').click();
+    await openCard(card);
     await card.locator('[data-appointment-action="cancel"]').click();
-    await page.locator('.confirm-dialog button.button-danger').click();
+    const cancelPanel = card.locator('[data-appointment-form="cancel"]');
+    await chooseWho(cancelPanel, 'patient');
+    await cancelPanel.locator('button[type="submit"]').click();
 
     await expect(page.locator('#status')).toContainText('預約已取消');
+    expect(posted.cancel.body).toMatchObject({ changeRequestedBy: 'patient' });
     expect(posted.cancel.path).toBe('/v1/bookings/appointment_api_001/cancel');
     expect(posted.cancel.body).not.toHaveProperty('patient');
     expect(posted.cancel.body?.idempotencyKey).toEqual(
@@ -3012,7 +3020,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
-    await card.locator('.action-menu summary').click();
+    await openCard(card);
     await card.locator('[data-appointment-action="delete"]').click();
     await page
       .locator('.confirm-dialog-reason select')
@@ -3064,7 +3072,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
-    await card.locator('.action-menu summary').click();
+    await openCard(card);
     await card.locator('[data-appointment-action="delete"]').click();
     await page
       .locator('.confirm-dialog-reason select')
@@ -3182,7 +3190,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     // mid-scroll left the menu closed on WebKit CI (2026-12-02, twice on main).
     await waitForScrollIdle(page);
     const card = page.locator(`[data-appointment-card="${row.appointmentId}"]`);
-    await card.locator('.action-menu summary').click();
+    await openCard(card);
     await card.locator('[data-appointment-action="correct_no_show"]').click();
     const dialog = page.locator('.confirm-dialog');
     await expect(dialog).toContainText('恢復為哪個狀態');
@@ -3289,11 +3297,11 @@ test.describe('internal-test booking occupancy overlay', () => {
       document.getElementById('sync-refresh')?.click();
     });
     const pending = page.locator(
-      `[data-follow-up-pending="${source.appointmentId}"]`
+      `[data-appointment-card="${source.appointmentId}"]`
     );
-    await expect(pending).toBeVisible();
+    await openCard(pending);
     await expect(pending.locator('[data-follow-up-cancel]')).toHaveText(
-      /改為不需回診/
+      /不需回診/
     );
     await pending.locator('[data-follow-up-cancel]').click();
     const dialog = page.locator('.confirm-dialog');
@@ -5259,15 +5267,11 @@ test.describe('consultants and the attention flag online', () => {
     });
     await open(page, 'front');
 
-    // 欄位在狀態與處置之間。
-    const headers = await page
-      .locator('.appointment-table thead th')
-      .allInnerTexts();
-    expect(headers.slice(-3).map((text) => text.trim())).toEqual([
-      '狀態',
-      '諮詢師',
-      '處置'
-    ]);
+    // 每一列有自己的諮詢師欄（找預約與今天頁都一樣）。
+    await expect(page.locator('.appt-list.has-consultant')).toHaveCount(1);
+    await expect(
+      page.locator('[data-appointment-card] .appt-consultant')
+    ).toHaveCount(3);
 
     const select = page.locator(
       '[data-appointment-card="appointment_c1"] select[data-consultant-select]'
@@ -5301,7 +5305,7 @@ test.describe('consultants and the attention flag online', () => {
     // 已到診以後只顯示名字；名字讀不到有自己的說法。
     const done = page.locator('[data-appointment-card="appointment_c3"]');
     await expect(done.locator('select')).toHaveCount(0);
-    await expect(done.locator('td[data-label="諮詢師"]')).toHaveText(
+    await expect(done.locator('.appt-consultant')).toHaveText(
       '已指派，名字讀不到'
     );
 
@@ -5335,19 +5339,17 @@ test.describe('consultants and the attention flag online', () => {
     await reread;
 
     // 背景重讀的資料在等焦點離開；按下時不能先重畫，否則這一下會不見。
-    const menu = page.locator(
-      '[data-appointment-card="appointment_c2"] .action-menu'
-    );
-    const summary = menu.locator('summary');
-    await summary.scrollIntoViewIfNeeded();
-    const box = (await summary.boundingBox())!;
+    const row = page.locator('[data-appointment-card="appointment_c2"]');
+    const open = row.locator('button.appt-open');
+    await open.scrollIntoViewIfNeeded();
+    const box = (await open.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.waitForTimeout(120);
     await page.mouse.up();
-    await expect(menu).toHaveAttribute('open', '');
+    await expect(open).toHaveAttribute('aria-expanded', 'true');
     await page.waitForTimeout(200);
-    await expect(menu).toHaveAttribute('open', '');
+    await expect(open).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('鍵盤改選後用滑鼠點清單別處：照樣存一次，不會停在沒存的人選', async ({
@@ -5364,7 +5366,7 @@ test.describe('consultants and the attention flag online', () => {
     await page.keyboard.press('ArrowDown');
     await expect(select).toHaveValue('consultant_a');
     await expect(card).toContainText('按 Enter 儲存');
-    await card.locator('.action-menu summary').click();
+    await openCard(card);
     await expect(page.locator('#status')).toContainText(
       '的諮詢師已改為合成諮詢師甲。'
     );
@@ -5423,9 +5425,9 @@ test.describe('consultants and the attention flag online', () => {
       rows: [confirmed('appointment_c1', { patientFlagged: true })]
     });
     await open(page, 'front');
-    const patient = page.locator(
-      '[data-appointment-card="appointment_c1"] td[data-label="患者"]'
-    );
+    const row = page.locator('[data-appointment-card="appointment_c1"]');
+    await openCard(row);
+    const patient = row.locator('.appt-flag');
     await expect(patient).toContainText('注意');
     await expect(patient).toContainText('沒有寫原因');
     await expect(page.locator('[data-patient-flag]')).toHaveCount(0);
@@ -5440,42 +5442,42 @@ test.describe('consultants and the attention flag online', () => {
     });
     await open(page, 'admin');
     const card = page.locator('[data-appointment-card="appointment_c1"]');
-    await card.locator('.action-menu summary').click();
-    await card.locator('[data-patient-flag="set"]').click();
-    const dialog = page.locator('.confirm-dialog');
-    await expect(dialog).toContainText(
+    await openCard(card);
+    await card.locator('[data-appointment-action="flag_set"]').click();
+    const panel = card.locator('[data-appointment-form="flag"]');
+    await expect(panel).toContainText(
       '櫃台會看到提醒；客人看不到，也不影響預約。'
     );
-    await dialog.getByRole('button', { name: '返回' }).click();
+    await panel.getByRole('button', { name: '先不加' }).click();
+    await expect(panel).toBeHidden();
     expect(
       server.posted.filter((item) => item.path.endsWith('/patient-flag'))
     ).toHaveLength(0);
 
-    await card.locator('.action-menu summary').click();
-    await card.locator('[data-patient-flag="set"]').click();
-    // 沒寫原因不能送出；焦點到欄位，說明連到欄位。
-    const reason = dialog.getByRole('textbox', {
+    await card.locator('[data-appointment-action="flag_set"]').click();
+    // 沒寫原因不能送出；焦點到欄位，說明在面板裡。
+    const reason = panel.getByRole('textbox', {
       name: '寫一句原因（40 字以內，不要寫病情、診斷、用藥）'
     });
     await expect(reason).toHaveValue('');
-    await dialog.getByRole('button', { name: '加上注意標記' }).click();
+    await panel.getByRole('button', { name: '加上注意' }).click();
     await expect(reason).toBeFocused();
-    await expect(reason).toHaveAccessibleDescription('請寫一句原因。');
+    await expect(panel.locator('[data-card-error]')).toContainText(
+      '請寫一句原因。'
+    );
     await reason.fill(' 常改時間，先打電話 ');
-    await dialog.getByRole('button', { name: '加上注意標記' }).click();
-    await expect(card.locator('td[data-label="患者"]')).toContainText(
+    await panel.getByRole('button', { name: '加上注意' }).click();
+    await expect(card.locator('.appt-flag')).toContainText(
       '常改時間，先打電話'
     );
     expect(
       server.posted.find((item) => item.path.endsWith('/patient-flag'))?.body
     ).toMatchObject({ flagged: true, reason: '常改時間，先打電話' });
 
-    await card.locator('.action-menu summary').click();
     await card.locator('[data-patient-flag="clear"]').click();
+    const dialog = page.locator('.confirm-dialog');
     await dialog.getByRole('button', { name: '解除注意標記' }).click();
-    await expect(card.locator('td[data-label="患者"]')).not.toContainText(
-      '注意'
-    );
+    await expect(card.locator('.appt-flag')).toHaveCount(0);
   });
 
   test('a manager maintains the roster, with a duplicate-name prompt and a plain stop note', async ({
@@ -5600,9 +5602,7 @@ test.describe('consultants and the attention flag online', () => {
       window.location.hash = 'appointments-section';
     });
     await expect(page.locator('#consultant-roster')).toHaveCount(0);
-    await expect(
-      page.locator('.appointment-table th', { hasText: '諮詢師' })
-    ).toHaveCount(0);
+    await expect(page.locator('.appt-consultant')).toHaveCount(0);
     await expect(page.locator('#booking-consultant-field')).toHaveCount(0);
   });
 });

@@ -32,6 +32,7 @@ import {
   STORAGE_KEY,
   createBooking,
   login,
+  openCard,
   showPanel,
   seedAppointmentCopies,
   settingsReady,
@@ -356,18 +357,17 @@ const workbench: Surface = {
       anchor: firstCard
     },
     {
-      id: 'action-menu',
+      id: 'card-open',
       enter: async (page) => {
-        await firstCard(page).locator('.action-menu > summary').click();
+        await openCard(firstCard(page));
       },
-      anchor: (page) =>
-        firstCard(page).locator('.action-menu[open] .action-menu-list')
+      anchor: (page) => firstCard(page).locator('.appt-detail')
     },
     {
       id: 'confirm-dialog',
       enter: async (page) => {
         await firstCard(page)
-          .locator('[data-appointment-action="cancel"]')
+          .locator('[data-appointment-action="delete"]')
           .click();
       },
       anchor: (page) => page.locator('dialog.confirm-dialog'),

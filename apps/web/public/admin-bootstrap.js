@@ -672,9 +672,14 @@ async function runUiAction({
 
 // 那一列的主要動作，沒有就第一個控制項（workbench-3、6）。
 const rowControl = (row) =>
-  row?.querySelector('.appointment-primary-action') ??
-  row?.querySelector('button[data-appointment-open]') ??
-  row?.querySelector('button, input');
+  [
+    '[data-card-primary] button',
+    '.appointment-primary-action',
+    'button[data-appointment-open]',
+    'button, input'
+  ]
+    .flatMap((selector) => [...(row?.querySelectorAll(selector) ?? [])])
+    .find((control) => !control.disabled);
 
 async function post(path, body = {}) {
   const previousSession = {
@@ -1987,14 +1992,24 @@ elements['week-today'].addEventListener('click', () => {
 elements['week-view'].addEventListener('click', (event) => {
   const button = event.target.closest('[data-week-event]');
   if (button === null) return;
+  // 清單樣式還沒載好時清單不會畫；載好後再按一次同一個事件。
+  if (!dailyStylesReady(() => button.click())) return;
   openPanel('appointments-section');
   const card = revealAppointmentCard(button.dataset.weekEvent, {
     resetFiltersIfMissing: true
   });
   if (card === null) return;
   scrollToElement(card, 'center', elements.status);
-  // 焦點跟著到那一列，下一個 Tab 就在這一列上（workbench-6）。
-  rowControl(card)?.focus({ preventScroll: true });
+  // 焦點跟著到那一列，下一個 Tab 就在這一列上（workbench-6）。工作區剛切換，
+  // 那一列要等下一個畫面才排得出來，現在聚焦會落空。
+  const eventId = button.dataset.weekEvent;
+  requestAnimationFrame(() =>
+    rowControl(
+      elements.appointments.querySelector(
+        `[data-appointment-card="${CSS.escape(eventId)}"]`
+      )
+    )?.focus({ preventScroll: true })
+  );
   card.classList.add('is-flash');
   // 停留時間跟著 --motion-attention（樣式表寫成 ms），不在 JS 寫死。
   window.setTimeout(

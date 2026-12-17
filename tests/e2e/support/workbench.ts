@@ -317,7 +317,7 @@ export async function chooseWho(
   who: 'patient' | 'clinic' = 'patient'
 ): Promise<void> {
   await scope
-    .locator(`input[name="changeRequestedBy"][value="${who}"]`)
+    .locator(`input[name$="hangeRequestedBy"][value="${who}"]`)
     .check();
 }
 
