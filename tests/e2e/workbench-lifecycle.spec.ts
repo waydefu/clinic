@@ -11,6 +11,7 @@ import {
   markVisitArrived,
   seedAppointmentCopies,
   setWorkbenchTime,
+  settingsReady,
   showAllAppointments,
   suppressDailyNotice,
   switchRole,
@@ -492,6 +493,8 @@ test.describe('櫃台快捷鍵', () => {
   }) => {
     await login(page);
     await page.goto('/staff#communications-section');
+    // 設定頁載入完成前表單是收起來的，focus() 不會等它。
+    await expect(page.locator('#announcement-body')).toBeVisible();
     await page.locator('#announcement-body').focus();
     await page.keyboard.press('Alt+N');
     await expect(page.locator('#announcement-body')).toBeFocused();
@@ -687,6 +690,46 @@ test.describe('工作臺其餘資料表', () => {
     });
   }
 
+  // 事件處理在設定頁模組裡，載入後各頁的表單與按鈕都要接得上。
+  test('設定頁載入後：公告、帳號、稽核篩選與日曆投影都能操作', async ({
+    page
+  }) => {
+    await login(page);
+    await page.goto('/staff#communications-section');
+    await page.locator('#announcement-title').fill('週六加診');
+    await page.locator('#announcement-body').fill('週六下午加開門診。');
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toHaveText(
+      '患者公告已儲存。'
+    );
+    await expect(page.locator('#operations-announcement')).toBeHidden();
+
+    await page.goto('/staff#accounts-section');
+    await page.locator('#account-label').fill('測試櫃台');
+    await page.locator('#account-form button[type="submit"]').click();
+    await expect(page.locator('#account-form-status')).toContainText(
+      '帳號「測試櫃台」已建立。'
+    );
+    await expect(
+      page.locator('#account-list [data-account-row]').last()
+    ).toContainText('測試櫃台');
+
+    await page.goto('/staff#audit-section');
+    await page.locator('#audit-filter').selectOption('governance');
+    await expect(
+      page.locator('#audit-events .audit-row').first()
+    ).toContainText('建立帳號');
+    await page.locator('#audit-filter').selectOption('schedule');
+    await expect(page.locator('#audit-events')).toContainText(
+      '尚無符合條件的稽核事件。'
+    );
+    await page.locator('#outbox-simulate').click();
+    // 還沒有待同步的工作：照原本的失敗文案回報，表示按鈕與訊息都接得上。
+    await expect(page.locator('#outbox-form-status')).toHaveText(
+      '未能模擬同步：目前沒有待同步的日曆投影工作。'
+    );
+  });
+
   test('已發布排班沒有操作欄，草稿才有', async ({ page }) => {
     await login(page);
     await page.goto('/staff#schedule-section');
@@ -828,6 +871,7 @@ test.describe('工作臺其餘資料表', () => {
     ]) {
       await page.goto(`/staff${panel}`);
       await expect(page.locator(panel)).toBeVisible();
+      await settingsReady(page);
       const overflow = await page.evaluate(() => {
         const root = document.documentElement;
         return root.scrollWidth - root.clientWidth;

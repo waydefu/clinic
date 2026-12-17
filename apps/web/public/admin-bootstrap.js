@@ -229,6 +229,7 @@ function settingsNote(text, retry) {
     panel.querySelector('.settings-note')?.remove();
     if (text === undefined) {
       delete panel.dataset.settingsPending;
+      panel.dataset.settingsReady = ''; // 測試等這個再讀內容
       continue;
     }
     panel.dataset.settingsPending = '';

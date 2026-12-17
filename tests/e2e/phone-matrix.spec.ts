@@ -33,6 +33,7 @@ import {
   login,
   openDisclosure,
   seedAppointmentCopies,
+  settingsReady,
   showAllAppointments,
   waitForScrollIdle
 } from './support/workbench';
@@ -276,6 +277,7 @@ async function openSection(page: Page, section: string, heading: string) {
     window.location.hash = hash;
   }, section);
   await expect(page.locator(`#${heading}`)).toBeFocused();
+  await settingsReady(page);
   await waitForScrollIdle(page);
 }
 
