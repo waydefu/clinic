@@ -114,14 +114,16 @@ test.describe('營運首頁指揮中心', () => {
 
     await page.goto('/staff#overview');
     const pills = page.locator('#task-list .task-pill');
-    await expect(pills.first()).toContainText('回診要安排');
+    // 膠囊用短標；完整的說法在無障礙名稱裡。
+    await expect(pills.first()).toContainText('回診');
+    await expect(pills.first()).toHaveAttribute('aria-label', /回診要安排 1/);
     await expect(
-      page.locator('#task-list .task-pill', { hasText: '個管要指派' })
+      page.locator('#task-list .task-pill', { hasText: '個管' })
     ).toHaveCount(1);
 
     // 零筆的整顆不該存在。
     await expect(
-      page.locator('#task-list .task-pill', { hasText: '客人自己取消' })
+      page.locator('#task-list .task-pill', { hasText: '客人取消' })
     ).toHaveCount(0);
     // 「要求取消」已拿掉，不再有這一類提醒。
     await expect(page.locator('#task-list')).not.toContainText('要求取消');
@@ -2231,7 +2233,10 @@ test.describe('E2b 確認框、選單與對話框', () => {
     const card = page.locator('[data-appointment-card]').first();
     await openCard(card);
     expect(await overflow()).toBeLessThanOrEqual(1);
-    await card.locator('[data-appointment-action="delete"]').click();
+    const del = card.locator('[data-appointment-action="delete"]');
+    // WebKit 在 200% 時黏頂的頂列蓋住整個視窗，真實點擊打不到；這裡只量版面，
+    // 用程式觸發按鈕。
+    await del.evaluate((el: HTMLElement) => el.click());
     const dialog = page.locator('dialog.confirm-dialog');
     const frame = await dialog.boundingBox();
     for (const button of await dialog

@@ -417,24 +417,21 @@ test.describe('動效系統', () => {
       await expect(page.locator('#status')).toContainText('預約已建立');
       await page.locator('#appointment-status-filter').selectOption('all');
 
-      const row = page.locator('.appointment-row').first();
-      // 這段先前是壞的：CSS 選擇器停在 `.appointment-card`，但階段 3 之後列的
-      // class 是 `.appointment-row`，於是動畫再也沒播過，而且不會報錯。
+      const row = page.locator('.appt-row').first();
+      // 這段先前壞過：選擇器與標記脫節，動畫再也沒播過，而且不會報錯。列現在是
+      // `.appt-row`，動畫掛在列自己身上。
       const animations = await row.evaluate((element) => {
         element.classList.add('is-flash');
-        const cell = element.querySelector('td');
-        return cell === null
-          ? []
-          : cell.getAnimations().map((animation) => ({
-              name: (animation as CSSAnimation).animationName,
-              duration: Number(animation.effect?.getTiming().duration ?? 0)
-            }));
+        return element.getAnimations().map((animation) => ({
+          name: (animation as CSSAnimation).animationName,
+          duration: Number(animation.effect?.getTiming().duration ?? 0)
+        }));
       });
 
       expect(
         animations.map((animation) => animation.name),
         '列變更提示沒有播放——選擇器可能又跟標記脫節了'
-      ).toContain('row-flash');
+      ).toContain('appt-flash');
       // 停留要夠久才看得到；與 admin-bootstrap.js 移除 class 的計時器同值。
       expect(animations[0]?.duration).toBe(1600);
     });
@@ -502,7 +499,7 @@ test.describe('動效系統', () => {
       await page.locator('#appointment-status-filter').selectOption('all');
 
       await page
-        .locator('.appointment-row')
+        .locator('.appt-row')
         .first()
         .evaluate((element) => element.classList.add('is-flash'));
       // 加上 class 之後要讓瀏覽器重算一次樣式再讀。在同一個 tick 裡讀
@@ -511,14 +508,11 @@ test.describe('動效系統', () => {
       await page.waitForTimeout(120);
 
       const cellBackground = await page
-        .locator('.appointment-row')
+        .locator('.appt-row')
         .first()
-        .evaluate((element) => {
-          const cell = element.querySelector('td');
-          return cell === null
-            ? ''
-            : window.getComputedStyle(cell).backgroundColor;
-        });
+        .evaluate(
+          (element) => window.getComputedStyle(element).backgroundColor
+        );
 
       // 全域的 reduced-motion 規則把動畫壓成 0.01ms，等於看不到閃動。所以這裡改用
       // **靜態底色**——不會動，但「是這一列」仍然看得出來。

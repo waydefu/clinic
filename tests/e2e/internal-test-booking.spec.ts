@@ -1244,6 +1244,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
     await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
+    await openCard(card);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -1357,6 +1358,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
     await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
+    await openCard(card);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -1416,6 +1418,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
     await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
+    await openCard(card);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -2872,6 +2875,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
     await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
+    await openCard(card);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -2963,6 +2967,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     // 到診只能在預約當天記（VISIT-TRANSITION-TIMING-2026-12-02）。
     await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
+    await openCard(card);
     await card.locator('[data-appointment-action="arrive"]').click();
     await page.getByRole('button', { name: '確認到診' }).click();
     await expect(page.locator('#status')).toContainText('已記錄到診');
@@ -3612,6 +3617,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     ).toBeVisible();
     await expect(page.locator('[data-follow-up-pending]')).toHaveCount(0);
 
+    // 「全部」只列今天起的預約；過去的來源預約在「已完成」裡看。
+    await page.locator('#appointment-status-filter').selectOption('completed');
     await expect(
       page.locator(`[data-appointment-card="${source.appointmentId}"]`)
     ).toBeVisible();
@@ -5667,16 +5674,16 @@ test.describe('consultants and the attention flag online', () => {
 
     // 背景重讀的資料在等焦點離開；按下時不能先重畫，否則這一下會不見。
     const row = page.locator('[data-appointment-card="appointment_c2"]');
-    const open = row.locator('button.appt-open');
-    await open.scrollIntoViewIfNeeded();
-    const box = (await open.boundingBox())!;
+    const openButton = row.locator('button.appt-open');
+    await openButton.scrollIntoViewIfNeeded();
+    const box = (await openButton.boundingBox())!;
     await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
     await page.mouse.down();
     await page.waitForTimeout(120);
     await page.mouse.up();
-    await expect(open).toHaveAttribute('aria-expanded', 'true');
+    await expect(openButton).toHaveAttribute('aria-expanded', 'true');
     await page.waitForTimeout(200);
-    await expect(open).toHaveAttribute('aria-expanded', 'true');
+    await expect(openButton).toHaveAttribute('aria-expanded', 'true');
   });
 
   test('鍵盤改選後用滑鼠點清單別處：照樣存一次，不會停在沒存的人選', async ({
@@ -5693,7 +5700,8 @@ test.describe('consultants and the attention flag online', () => {
     await page.keyboard.press('ArrowDown');
     await expect(select).toHaveValue('consultant_a');
     await expect(card).toContainText('按 Enter 儲存');
-    await openCard(card);
+    // 用滑鼠點清單別處（結果摘要）：選單失去焦點，照樣存一次。
+    await page.locator('#appointment-result-summary').click();
     await expect(page.locator('#status')).toContainText(
       '的諮詢師已改為合成諮詢師甲。'
     );
@@ -5790,10 +5798,13 @@ test.describe('consultants and the attention flag online', () => {
     await panel.getByRole('button', { name: '加上注意' }).click();
     await expect(reason).toBeFocused();
     await expect(panel.locator('[data-card-error]')).toContainText(
-      '請寫一句原因。'
+      '請寫一句原因（1 到 40 個字）。'
     );
     await reason.fill(' 常改時間，先打電話 ');
     await panel.getByRole('button', { name: '加上注意' }).click();
+    // 送出後卡片收起來；再打開就看得到標記與原因。
+    await expect(page.locator('#status')).toContainText('已在');
+    await openCard(card);
     await expect(card.locator('.appt-flag')).toContainText(
       '常改時間，先打電話'
     );
@@ -5804,6 +5815,8 @@ test.describe('consultants and the attention flag online', () => {
     await card.locator('[data-patient-flag="clear"]').click();
     const dialog = page.locator('.confirm-dialog');
     await dialog.getByRole('button', { name: '解除注意標記' }).click();
+    await expect(page.locator('#status')).toContainText('解除');
+    await openCard(card);
     await expect(card.locator('.appt-flag')).toHaveCount(0);
   });
 
