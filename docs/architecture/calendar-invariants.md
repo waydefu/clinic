@@ -55,7 +55,8 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 ```
 
 - 寫入 `calendar_invariant_runs/run_{開始時間數字}`，保留 30 天（`purgeAt` 由 Firestore
-  TTL 刪除，`infra/terraform/c5-firestore`）。
+  TTL 刪除，`infra/terraform/c5-firestore`；存下的是 Timestamp，TTL 只認這個型別，
+  回傳的是同一時間的字串）。
 - `incomplete: true`（Google 或 Firestore 讀失敗、超過時間上限 200 秒、遇到讀不懂的紀錄）
   **絕不算通過**：`passed` 一定是 `false`，且不比對任何東西，以免半份資料造成假差異。
   `incompleteReason` 是 `deadline`、`read_failed`、`unreadable_record` 之一。

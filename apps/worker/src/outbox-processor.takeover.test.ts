@@ -736,7 +736,7 @@ describe('a write that landed but was never recorded (M1)', () => {
     expect(links.data?.['state']).toBe('released');
   });
 
-  it('an edit between our read and the delete is retried, never deleted over', async () => {
+  it('an edit between our read and the delete stops that run; the next one reads again', async () => {
     const { google, links } = setup();
     google.failNext('PATCH', 'lost');
     await run(google, links, { appointment: booking() });

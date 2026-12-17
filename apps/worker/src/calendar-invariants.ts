@@ -15,7 +15,7 @@ import {
   type InvariantReminder
 } from '@beauessence/domain/calendar-invariants.node';
 
-import type { Firestore } from 'firebase-admin/firestore';
+import { Timestamp, type Firestore } from 'firebase-admin/firestore';
 
 import type { CalendarReadPort } from './calendar-port.js';
 import { CALENDAR_TAKEOVERS_COLLECTION } from './calendar-takeover.js';
@@ -94,7 +94,10 @@ export interface CalendarInvariantRun {
   readonly incompleteReason?: InvariantIncompleteReason;
   readonly passed: boolean;
   readonly results: CalendarInvariantReport['results'];
-  /** Firestore TTL deletes the document after this time. */
+  /**
+   * When the stored result goes. The document holds it as a Timestamp: a TTL
+   * policy ignores a field of any other type.
+   */
   readonly purgeAt: string;
 }
 
@@ -455,7 +458,7 @@ export async function runCalendarInvariants(
   await options.store
     .collection(CALENDAR_INVARIANT_RUNS_COLLECTION)
     .doc(`run_${startedAt.replace(/\D/gu, '')}`)
-    .set({ ...run });
+    .set({ ...run, purgeAt: Timestamp.fromDate(new Date(run.purgeAt)) });
   return run;
 }
 
