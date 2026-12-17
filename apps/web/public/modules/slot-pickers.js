@@ -22,11 +22,41 @@ async function stylesReady(host) {
   return turns.get(host) === turn;
 }
 
+/**
+ * 月曆的資料來源。線上模式只先讀近兩個月；櫃台沒有預約上限，翻到還沒讀的月份
+ * 時，`loadMonth` 才向伺服器要那一個月，併進工作臺狀態。本機合成模式沒有
+ * `slotMonths`，月曆就只顯示手上的時段。
+ */
+function slotSource(ctx, kind) {
+  const latest = () => ({
+    slots: bookableSlots(ctx.state, kind),
+    months: ctx.state.slotMonths
+  });
+  return {
+    ...latest(),
+    latest,
+    loadMonth: async (month) => {
+      const { slots } = await ctx.request('/slots', {
+        body: JSON.stringify({ month })
+      });
+      const fresh = new Set(slots.map(({ id }) => id));
+      ctx.state = {
+        ...ctx.state,
+        slots: [
+          ...ctx.state.slots.filter(({ id }) => !fresh.has(id)),
+          ...slots
+        ],
+        slotMonths: [...new Set([...ctx.state.slotMonths, month])]
+      };
+    }
+  };
+}
+
 /** 建立預約：月曆只掛一份，之後的重畫只更新資料，翻到一半的月份與焦點留著。 */
 export async function bookingPicker(ctx, slotKind, selectedSlotId) {
   if (!(await stylesReady(ctx.elements.slots))) return;
   const options = {
-    slots: bookableSlots(ctx.state, slotKind),
+    ...slotSource(ctx, slotKind),
     selectedSlotId,
     onSelect: (slotId) => {
       ctx.selectSlot(slotId);
@@ -72,7 +102,7 @@ export async function reschedulePicker(ctx, form, appointmentId) {
   host.before(heading);
   form.append(cancel);
   mountSlotCalendar(host, {
-    slots: bookableSlots(ctx.state, appointment.bookingKind),
+    ...slotSource(ctx, appointment.bookingKind),
     onSelect: (slotId) => {
       form.elements.slotId.value = slotId;
     }
@@ -118,7 +148,7 @@ export async function followUpPicker(ctx, form) {
   form.elements.followUpSlotId.value = pick.slotId ?? '';
   note.textContent = pick.note ?? '';
   mountSlotCalendar(host, {
-    slots: bookableSlots(ctx.state, 'follow_up'),
+    ...slotSource(ctx, 'follow_up'),
     selectedSlotId: pick.slotId,
     optional: true,
     onSelect: (slotId) => {

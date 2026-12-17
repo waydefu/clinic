@@ -2369,6 +2369,113 @@ describe('online schedule draft against the published schedule', () => {
   });
 });
 
+describe('slots beyond the first two months (BOOKING-HORIZON-2026-12-17)', () => {
+  const slotIn = (month: string, available = true) => ({
+    slotId: `slot_${month}`,
+    kind: 'initial',
+    startsAt: `${month}-05T04:00:00.000Z`,
+    available
+  });
+
+  const setup = (lastMonth: string | null = null) => {
+    const reads: string[] = [];
+    const taken = new Set<string>();
+    const json = (body: unknown) =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve(body) });
+    const transport = createInternalTestBookingTransport({
+      local: vi.fn(() => Promise.resolve({ version: 8, slots: [] })),
+      toError: httpTransportError,
+      fetchImpl: vi.fn((url: string) => {
+        reads.push(url);
+        const path = url.split('?')[0];
+        if (path === '/v1/slots') {
+          const month = new URLSearchParams(url.split('?')[1]).get('month');
+          const months = month === null ? ['2030-01', '2030-02'] : [month];
+          return json({
+            slots: months.map((m) => slotIn(m, !taken.has(m))),
+            months,
+            lastMonth
+          });
+        }
+        if (path === '/v1/schedule')
+          return json({
+            publishedVersion: 1,
+            publishedAt: '2030-01-01T00:00:00.000Z',
+            schedule: initialState().schedule
+          });
+        return json({ appointments: [], consultants: [] });
+      })
+    });
+    const month = (value: string) =>
+      transport('/slots', { body: JSON.stringify({ month: value }) });
+    const slotReads = () => reads.filter((url) => url.startsWith('/v1/slots'));
+    return { transport, month, slotReads, reads, taken };
+  };
+
+  it('tells the workbench which months it has read when there is no limit', async () => {
+    const { transport, slotReads } = setup();
+    await expect(transport('/state')).resolves.toMatchObject({
+      slotMonths: ['2030-01', '2030-02']
+    });
+    expect(slotReads()).toEqual(['/v1/slots']);
+  });
+
+  it('leaves the months out for a customer, who already has them all', async () => {
+    const { transport } = setup('2030-03');
+    await expect(transport('/state')).resolves.not.toHaveProperty('slotMonths');
+  });
+
+  it('reads one far month, then keeps it current with every refresh', async () => {
+    const { transport, month, slotReads, reads, taken } = setup();
+    await transport('/state');
+    reads.length = 0;
+    await expect(month('2030-08')).resolves.toEqual({
+      slotMonths: ['2030-08'],
+      slots: [
+        {
+          id: 'slot_2030-08',
+          kind: 'initial',
+          startsAt: '2030-08-05T04:00:00.000Z'
+        }
+      ]
+    });
+    expect(slotReads()).toEqual(['/v1/slots?month=2030-08']);
+
+    taken.add('2030-08');
+    const refreshed = await transport('/state');
+    expect(refreshed.slotMonths).toEqual(['2030-01', '2030-02', '2030-08']);
+    expect(refreshed.slots.at(-1)).toMatchObject({
+      id: 'slot_2030-08',
+      reservationId: 'reserved'
+    });
+    // After a write the same months come back, not only the near two.
+    await expect(
+      refreshPublishedOccupancy(transport, refreshed)
+    ).resolves.toMatchObject({ slotMonths: refreshed.slotMonths });
+  });
+
+  it('keeps the last three far months and never lists a near month twice', async () => {
+    const { transport, month, reads, slotReads } = setup();
+    for (const value of ['2030-05', '2030-06', '2030-07', '2030-05', '2030-02'])
+      await month(value);
+    reads.length = 0;
+    const state = await transport('/state');
+    expect(slotReads()).toEqual([
+      '/v1/slots',
+      '/v1/slots?month=2030-07',
+      '/v1/slots?month=2030-05',
+      '/v1/slots?month=2030-02'
+    ]);
+    expect(state.slotMonths).toEqual([
+      '2030-01',
+      '2030-02',
+      '2030-07',
+      '2030-05'
+    ]);
+    expect(state.slots).toHaveLength(4);
+  });
+});
+
 describe('refreshPublishedOccupancy', () => {
   const currentState = {
     version: 8,

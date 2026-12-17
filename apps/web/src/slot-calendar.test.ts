@@ -73,6 +73,28 @@ describe('slot calendar model', () => {
   });
 });
 
+describe('slot calendar without a booking limit', () => {
+  const near = ['2027-01', '2026-12'];
+
+  it('opens on the first read month even when nothing is bookable there', () => {
+    const m = model([], near)!;
+    expect([m.first, m.last]).toEqual(['2026-12', '2099-12']);
+    expect(opening(m, undefined, [])).toEqual({
+      ym: '2026-12',
+      focusDate: '2026-12-01',
+      selectedDay: undefined
+    });
+  });
+
+  it('moves past the read months and knows which ones were read', () => {
+    const m = model(slots, near)!;
+    expect(moveFocus('2027-01-31', 'PageDown', m)).toBe('2027-02-28');
+    expect(moveFocus('2026-12-01', 'ArrowLeft', m)).toBe('2026-12-01');
+    expect(m.read!.has('2027-01')).toBe(true);
+    expect(m.read!.has('2027-02')).toBe(false);
+  });
+});
+
 describe('slot calendar keyboard', () => {
   const bounds = { first: '2026-12', last: '2027-01' };
 

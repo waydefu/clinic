@@ -157,8 +157,9 @@ export interface SlotListingWindow extends SlotGenerationOptions {
 
 /**
  * Which Taipei days one slot listing covers. Without `month`: today through the
- * last day of next calendar month. With `month` (YYYY-MM): that month from
- * today on. A customer never goes past the booking horizon; `lastMonth` tells
+ * booking horizon for a customer, or the end of next calendar month for staff.
+ * With `month` (YYYY-MM): that month from today on. A customer never goes past
+ * the booking horizon; `lastMonth` tells
  * the browser where to stop (null for roles without a horizon). A month that
  * is wholly past or beyond the horizon gives dayCount 0.
  */
@@ -178,10 +179,16 @@ export function slotListingWindow(
   let months: string[];
   let end: string;
   if (options.month === undefined) {
+    // A customer gets everything they may book in one answer (three months);
+    // staff have no last month, so they start with two and ask for the rest.
     const year = Number(today.slice(0, 4));
     const monthIndex = Number(today.slice(5, 7)) - 1;
-    months = [thisMonth, monthText(year, monthIndex + 1)];
-    end = `${monthText(year, monthIndex + 2)}-01`;
+    const last = lastMonth ?? monthText(year, monthIndex + 1);
+    let index = monthIndex;
+    months = [];
+    for (; monthText(year, index) <= last; index += 1)
+      months.push(monthText(year, index));
+    end = `${monthText(year, index)}-01`;
   } else {
     const match = MONTH_PATTERN.exec(options.month);
     if (match === null) {

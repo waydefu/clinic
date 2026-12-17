@@ -80,6 +80,8 @@ function overlayListedSlots(state, listed) {
   const listedSlots = Array.isArray(listed?.slots) ? listed.slots : [];
   return {
     ...state,
+    // 這個角色沒有預約上限時，記下已讀到哪幾個月，月曆翻到其他月份才去讀。
+    ...(listed?.lastMonth === null ? { slotMonths: listed.months } : {}),
     slots: listedSlots.map((slot) => ({
       id: slot.slotId,
       kind: slot.kind,
@@ -956,6 +958,24 @@ export function createInternalTestBookingTransport({
   let publishing = 0;
   // 這個分頁最後存的草稿。共用的本機草稿若不是它，就是別的分頁存的（B-1）。
   let ownDraft;
+  // 櫃台翻過的遠期月份（最近 3 個）：之後每次重讀都一起帶回來，月曆才不會在
+  // 背景更新後少掉正在看的那個月。
+  let farMonths = [];
+  const readSlots = async () => {
+    const [near, ...far] = await Promise.all(
+      ['', ...farMonths.map((month) => `?month=${month}`)].map((query) =>
+        v1({ url: `/v1/slots${query}`, method: 'GET' })
+      )
+    );
+    const added = far.filter(({ months }) => !near.months.includes(months[0]));
+    return added.length === 0
+      ? near
+      : {
+          ...near,
+          slots: [near, ...added].flatMap(({ slots }) => slots),
+          months: [near, ...added].flatMap(({ months }) => months)
+        };
+  };
   const v1 = async (mapped, onResponse, context = returnContext()) => {
     const isPublic = publicBookingLocation();
     const session = returnSessionForRequest(mapped, context);
@@ -999,6 +1019,19 @@ export function createInternalTestBookingTransport({
           meta.draftBaseVersion
         );
     }
+    if (!isPost && path === '/slots') {
+      if (body.month !== undefined) {
+        const month = String(body.month);
+        const listed = await v1({
+          url: `/v1/slots?month=${encodeURIComponent(month)}`,
+          method: 'GET'
+        });
+        farMonths = [...farMonths.filter((seen) => seen !== month), month];
+        farMonths = farMonths.slice(-3);
+        return overlayListedSlots({}, listed);
+      }
+      if (farMonths.length > 0) return readSlots();
+    }
     const mapped = mapInternalTestBookingRequest(path, options.method, body);
     if (mapped === undefined) {
       if (
@@ -1036,10 +1069,7 @@ export function createInternalTestBookingTransport({
         (Array.isArray(localResult?.appointments) &&
           Array.isArray(localResult?.slots));
       if (!overlay) return localResult;
-      const next = overlayListedSlots(
-        localResult,
-        await v1({ url: '/v1/slots', method: 'GET' })
-      );
+      const next = overlayListedSlots(localResult, await readSlots());
       const published = await v1({
         url: '/v1/schedule',
         method: 'GET'
@@ -1278,7 +1308,7 @@ export function createInternalTestBookingTransport({
         publishing -= 1;
       }
       try {
-        payload.slots = (await v1({ url: '/v1/slots', method: 'GET' })).slots;
+        payload.slots = (await readSlots()).slots;
       } catch {
         payload.slots = [];
         return payload;

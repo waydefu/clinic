@@ -94,10 +94,24 @@ const dayLabel = (date) =>
 const fullDayLabel = (date) =>
   `${dayLabel(date)}（週${WEEKDAYS[weekdayIndex(date)]}）`;
 
-/** 沒有時段時回傳 undefined；其餘是畫面需要的月份範圍與每天的時段。 */
-export function model(slots) {
+// 伺服器只收 20xx 年的月份；沒有預約上限的人可以翻到這裡。
+const LAST_MONTH = '2099-12';
+
+/**
+ * 畫面需要的月份範圍與每天的時段。帶 `months`（已讀到的月份）代表可以一直往後
+ * 翻、翻到才讀；沒帶就只看手上的時段，一個都沒有時回傳 undefined。
+ */
+export function model(slots, months) {
   const days = groupByDay(slots);
   const keys = [...days.keys()].sort();
+  if (months !== undefined)
+    return {
+      days,
+      keys,
+      first: [...months].sort()[0],
+      last: LAST_MONTH,
+      read: new Set(months)
+    };
   if (keys.length === 0) return undefined;
   return {
     days,
@@ -111,9 +125,10 @@ export function model(slots) {
 export function opening(m, selectedSlotId, slots) {
   const chosen = slots.find((slot) => slot.id === selectedSlotId);
   const day = chosen === undefined ? undefined : taipeiDate(chosen.startsAt);
+  const focusDate = day ?? m.keys[0] ?? `${m.first}-01`;
   return {
-    ym: (day ?? m.keys[0]).slice(0, 7),
-    focusDate: day ?? m.keys[0],
+    ym: focusDate.slice(0, 7),
+    focusDate,
     selectedDay: day
   };
 }
@@ -152,16 +167,31 @@ function requestStyles(documentRef) {
 
 export function mountSlotCalendar(
   container,
-  { slots, selectedSlotId, onSelect, optional = false }
+  {
+    slots,
+    months,
+    loadMonth,
+    latest,
+    selectedSlotId,
+    onSelect,
+    optional = false
+  }
 ) {
-  let current = { slots, selectedSlotId };
-  let m = model(slots);
+  let current = { slots, months, loadMonth, latest, selectedSlotId };
+  let m = model(slots, months);
   let view = m === undefined ? {} : opening(m, selectedSlotId, slots);
+  // 正在讀的月份，以及讀不到、等使用者按重試的月份。
+  const loading = new Set();
+  let failed;
+  const unread = (ym) => m.read !== undefined && !m.read.has(ym);
 
   const monthOptions = () => {
     const options = [];
-    for (let ym = m.first; ym <= m.last; ym = shiftMonth(ym, 1)) {
-      const has = m.keys.some((key) => key.startsWith(ym));
+    // 沒有上限時，選單一次列到眼前這個月的一年後；選了更遠的就再往後長。
+    const ahead = shiftMonth(view.ym, 12);
+    const last = ahead < m.last ? ahead : m.last;
+    for (let ym = m.first; ym <= last; ym = shiftMonth(ym, 1)) {
+      const has = unread(ym) || m.keys.some((key) => key.startsWith(ym));
       options.push(
         `<option value="${ym}"${ym === view.ym ? ' selected' : ''}>${Number(ym.slice(0, 4))} 年 ${Number(ym.slice(5))} 月${has ? '' : '（沒有時段）'}</option>`
       );
@@ -174,13 +204,19 @@ export function mountSlotCalendar(
     const count = m.days.get(date)?.length ?? 0;
     const label =
       count === 0
-        ? `${dayLabel(date)}，沒有時段`
+        ? `${dayLabel(date)}${unread(view.ym) ? '' : '，沒有時段'}`
         : `${dayLabel(date)}，${count} 個時段`;
     const state = `${count === 0 ? ' is-empty' : ''}${date === view.selectedDay ? ' is-selected' : ''}`;
     return `<button class="sc-day${state}" type="button" data-sc-key="d${date}" data-slot-day="${date}" aria-label="${escapeHtml(label)}" aria-pressed="${date === view.selectedDay}"${count === 0 ? ' aria-disabled="true"' : ''} tabindex="${date === view.focusDate ? 0 : -1}"><span aria-hidden="true">${Number(date.slice(8))}<span class="sc-listed">（${WEEKDAYS[weekdayIndex(date)]}）</span></span><span class="sc-count" aria-hidden="true">${count === 0 ? '' : count}</span></button>`;
   };
 
   const timesHtml = () => {
+    if (unread(view.ym)) {
+      const month = `${Number(view.ym.slice(5))} 月`;
+      return failed === view.ym
+        ? `<p class="sc-note">${month}的時段讀不到，請再試一次。</p><button class="button" type="button" data-sc-key="retry" data-sc-retry>重試</button>`
+        : `<p class="sc-note">正在讀取 ${month}的時段…</p>`;
+    }
     // 翻到別的月份就收起原本那天的時段：留著會讓人以為點的是眼前這個月。
     const list = view.selectedDay?.startsWith(view.ym)
       ? m.days.get(view.selectedDay)
@@ -268,13 +304,35 @@ export function mountSlotCalendar(
         ?.focus({ preventScroll: true });
   };
 
+  // 眼前的月份還沒讀就去讀；讀到之後用最新的狀態重畫（期間可能換了掛號別）。
+  const readMonth = async () => {
+    const { ym } = view;
+    if (!unread(ym) || loading.has(ym) || failed === ym) return;
+    loading.add(ym);
+    try {
+      await current.loadMonth(ym);
+      loading.delete(ym);
+      update(current.latest());
+    } catch {
+      loading.delete(ym);
+      failed = ym;
+      render();
+    }
+  };
+
   const goTo = (ym, focusDate) => {
     view = { ...view, ym, focusDate };
+    failed = undefined;
     render();
+    void readMonth();
   };
 
   body.addEventListener('click', (event) => {
     if (m === undefined) return;
+    if (event.target.closest('[data-sc-retry]') !== null) {
+      goTo(view.ym, view.focusDate);
+      return;
+    }
     const step = event.target.closest('[data-sc-step]');
     if (step !== null) {
       const ym = shiftMonth(view.ym, Number(step.dataset.scStep));
@@ -316,39 +374,41 @@ export function mountSlotCalendar(
     container.querySelector(`[data-slot-day="${next}"]`)?.focus();
   });
 
-  render();
-  return {
-    update(next) {
-      // 只有呼叫端指定了不同的已選時段才跳過去；每 2 分鐘的重新整理傳同一個
-      // 值進來，不能把櫃台翻到一半的月份拉回去。
-      const chosenChanged =
-        next.selectedSlotId !== undefined &&
-        next.selectedSlotId !== current.selectedSlotId;
-      current = { ...current, ...next };
-      m = model(current.slots);
-      if (m === undefined) {
-        view = {};
-        render();
-        return;
-      }
-      const fresh = opening(m, current.selectedSlotId, current.slots);
-      const keepMonth =
-        view.ym !== undefined && view.ym >= m.first && view.ym <= m.last;
-      // 焦點那一天沒有時段：清單樣式會把它收起來，鍵盤就進不了日期，所以換到有時段
-      // 的日子，焦點跟著走。七欄樣式可以走到空日子，使用者正停在那裡就不搬動。
-      const onDay = document.activeElement === focusedDay();
-      const stay = m.days.has(view.focusDate) || (onDay && !listed());
-      const focusDate = stay ? view.focusDate : firstDayIn(m, view.ym);
-      view = {
-        ym: keepMonth && !chosenChanged ? view.ym : fresh.ym,
-        focusDate: keepMonth && !chosenChanged ? focusDate : fresh.focusDate,
-        selectedDay:
-          m.days.has(view.selectedDay) && !chosenChanged
-            ? view.selectedDay
-            : fresh.selectedDay
-      };
+  function update(next) {
+    // 只有呼叫端指定了不同的已選時段才跳過去；每 2 分鐘的重新整理傳同一個
+    // 值進來，不能把櫃台翻到一半的月份拉回去。
+    const chosenChanged =
+      next.selectedSlotId !== undefined &&
+      next.selectedSlotId !== current.selectedSlotId;
+    current = { ...current, ...next };
+    m = model(current.slots, current.months);
+    if (m === undefined) {
+      view = {};
       render();
-      if (onDay && !stay) focusedDay()?.focus({ preventScroll: true });
+      return;
     }
-  };
+    const fresh = opening(m, current.selectedSlotId, current.slots);
+    const keepMonth =
+      view.ym !== undefined && view.ym >= m.first && view.ym <= m.last;
+    // 焦點那一天沒有時段：清單樣式會把它收起來，鍵盤就進不了日期，所以換到有時段
+    // 的日子，焦點跟著走。七欄樣式可以走到空日子，使用者正停在那裡就不搬動。
+    const onDay = document.activeElement === focusedDay();
+    const stay = m.days.has(view.focusDate) || (onDay && !listed());
+    const focusDate = stay ? view.focusDate : firstDayIn(m, view.ym);
+    view = {
+      ym: keepMonth && !chosenChanged ? view.ym : fresh.ym,
+      focusDate: keepMonth && !chosenChanged ? focusDate : fresh.focusDate,
+      selectedDay:
+        m.days.has(view.selectedDay) && !chosenChanged
+          ? view.selectedDay
+          : fresh.selectedDay
+    };
+    render();
+    if (onDay && !stay) focusedDay()?.focus({ preventScroll: true });
+    // 背景更新後眼前的月份可能不在手上（翻得比保留的月份多），再讀一次。
+    void readMonth();
+  }
+
+  render();
+  return { update };
 }

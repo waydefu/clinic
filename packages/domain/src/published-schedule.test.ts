@@ -74,11 +74,11 @@ describe('slotListingWindow', () => {
   const listing = (options: { month?: string; actorRole?: string }) =>
     slotListingWindow(NOW_TPE, options);
 
-  it('lists today through the end of next month by default', () => {
+  it('lists everything a customer may book, or two months for staff', () => {
     expect(listing({ actorRole: 'patient' })).toEqual({
       startDate: '2026-12-17',
-      dayCount: 46,
-      months: ['2026-12', '2027-01'],
+      dayCount: 91,
+      months: ['2026-12', '2027-01', '2027-02', '2027-03'],
       lastMonth: '2027-03'
     });
     expect(listing({ actorRole: 'front_desk' })).toEqual({
@@ -140,8 +140,8 @@ describe('slotListingWindow', () => {
     });
     expect(newYear).toEqual({
       startDate: '2027-01-01',
-      dayCount: 59,
-      months: ['2027-01', '2027-02'],
+      dayCount: 91,
+      months: ['2027-01', '2027-02', '2027-03', '2027-04'],
       lastMonth: '2027-04'
     });
     expect(

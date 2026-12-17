@@ -231,13 +231,23 @@ describe('ScheduleApplicationService', () => {
       ...new Set(listed.slots.map((slot) => slot.startsAt.slice(0, 7)))
     ];
 
-    it('lists this and next month by default, with the limits', async () => {
+    it('gives a customer every bookable month, staff two months', async () => {
       const { service } = createBoundary(published);
       const listed = await service.listSlots(customer);
-      expect(days(listed)).toEqual(['2029-12', '2030-01']);
-      expect(listed.months).toEqual(['2029-12', '2030-01']);
+      const months = ['2029-12', '2030-01', '2030-02', '2030-03'];
+      expect(days(listed)).toEqual(months);
+      expect(listed.months).toEqual(months);
       expect(listed.lastMonth).toBe('2030-03');
-      expect((await service.listSlots(AUTH)).lastMonth).toBeNull();
+      // Wednesdays only: 03-13 is the last one before the 03-15 limit.
+      expect(
+        listed.slots
+          .map((slot) => slot.startsAt)
+          .sort()
+          .at(-1)
+      ).toMatch(/^2030-03-13/);
+      const staff = await service.listSlots(AUTH);
+      expect(days(staff)).toEqual(['2029-12', '2030-01']);
+      expect(staff.lastMonth).toBeNull();
     });
 
     it('reads occupancy for the requested month only', async () => {

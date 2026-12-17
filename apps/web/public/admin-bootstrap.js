@@ -1054,6 +1054,10 @@ const pickerContext = {
   get state() {
     return state;
   },
+  set state(next) {
+    state = next;
+  },
+  request: (path, options) => client.request(path, options),
   editingFollowUps,
   message,
   post,
