@@ -8,13 +8,13 @@ import {
   assertScheduleVersionMatches,
   assertSlotOnPublishedSchedule,
   followUpGridTimes,
-  planSchedulePublication,
   planSlots,
   scheduleImpact,
   SLOT_MINUTE_MARKS,
   TAIPEI_TIME_ZONE,
   type Schedule
 } from './schedule.js';
+import { planSchedulePublication } from './schedule-publication.js';
 
 const NOW = '2026-07-24T09:00:00.000Z';
 

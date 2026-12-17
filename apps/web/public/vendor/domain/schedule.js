@@ -1,8 +1,5 @@
-import { planAuditEvent } from './audit.js';
 import { taipeiCalendarDate } from './booking-horizon.js';
 import { DomainError } from './errors.js';
-import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
-import { assertUtcTimestamp } from './timestamp.js';
 /**
  * The clinic's booking grid, as pure rules.
  *
@@ -345,51 +342,4 @@ export function assertScheduleVersionMatches(expectedVersion, current) {
     if (expectedVersion !== current.publishedVersion) {
         throw new DomainError('SCHEDULE_VERSION_CONFLICT', `The schedule moved to version ${current.publishedVersion} while this draft targeted ${expectedVersion}.`);
     }
-}
-/**
- * Plans a schedule publication.
- *
- * Two things make this more than "regenerate the slots". First, publishing is
- * optimistically concurrent: the caller states which version it believes it is
- * replacing, and a mismatch is a conflict rather than a silent overwrite —
- * otherwise the second of two administrators editing at the same time would
- * erase the first one's work without either of them seeing it. Second, a
- * publication that would orphan a live appointment is refused, because the
- * patient would be holding a booking whose slot no longer exists.
- */
-export function planSchedulePublication(request, current, existingSlots, appointments) {
-    assertUtcTimestamp(request.requestedAt, 'requestedAt');
-    assertIdempotencyContext(request.idempotency, request.audit.actorId);
-    assertScheduleValid(request.draft);
-    assertScheduleVersionMatches(request.expectedVersion, current);
-    if (current.publishedHasClosures === true &&
-        request.draft.closures === undefined) {
-        throw new DomainError('SCHEDULE_VERSION_CONFLICT', 'The published schedule has closures this draft does not carry; reload before publishing.');
-    }
-    const slots = planSlots(request.draft, existingSlots, request.slotGeneration);
-    const orphaned = scheduleImpact(appointments, slots, request.requestedAt);
-    if (orphaned.length > 0) {
-        throw new DomainError('SCHEDULE_ORPHANS_APPOINTMENTS', `Publishing would leave ${orphaned.length} open appointment(s) without a slot.`);
-    }
-    const publishedVersion = current.publishedVersion + 1;
-    return {
-        publishedVersion,
-        publishedAt: request.requestedAt,
-        schedule: request.draft,
-        slots,
-        auditEvent: planAuditEvent({
-            eventId: `audit_schedule_v${publishedVersion}`,
-            occurredAt: request.requestedAt,
-            action: 'schedule_published',
-            resourceType: 'schedule',
-            resourceId: 'schedule',
-            before: {
-                version: current.publishedVersion,
-                slotCount: existingSlots.length
-            },
-            after: { version: publishedVersion, slotCount: slots.length },
-            context: request.audit
-        }),
-        idempotencyRecord: planIdempotencyRecord(request.idempotency, `schedule_v${publishedVersion}`, request.requestedAt, 'schedule')
-    };
 }

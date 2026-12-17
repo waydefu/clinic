@@ -34,6 +34,7 @@ export * from './patient-identity.js';
 export * from './payroll.js';
 export * from './roles.js';
 export * from './schedule.js';
+export * from './schedule-publication.js';
 export * from './published-schedule.js';
 export * from './rate-limit-parameters.js';
 export * from './staff-auth-parameters.js';
