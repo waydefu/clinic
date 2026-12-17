@@ -27,7 +27,7 @@ function run(fetchImpl: (url: string, init: RequestInit) => Promise<unknown>) {
   container.append(new FakeElement('section'));
   return {
     container,
-    done: showClinicAnnouncement(container as never, {
+    done: showClinicAnnouncement(container, {
       fetchImpl: fetchImpl as never
     })
   };

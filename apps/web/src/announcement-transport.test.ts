@@ -74,7 +74,7 @@ describe('saveAnnouncement', () => {
     expect((init.headers as Record<string, string>)['X-CSRF-Token']).toBe(
       'csrf_token_a'
     );
-    const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
     expect(body).toEqual({
       ...FIELDS,
       idempotencyKey: expect.stringMatching(/^idem_[0-9a-f]{32}$/)
@@ -92,7 +92,7 @@ describe('saveAnnouncement', () => {
       { fetchImpl: fetchImpl as never }
     );
     const keys = fetchImpl.mock.calls.map(
-      ([, init]) => JSON.parse(String(init.body)).idempotencyKey as string
+      ([, init]) => JSON.parse(init.body as string).idempotencyKey as string
     );
     expect(keys).toEqual(['idem_held_key_000001', 'idem_held_key_000001']);
   });
@@ -109,9 +109,12 @@ describe('saveAnnouncement', () => {
   it('refuses to send without a whole-number revision', () => {
     for (const expectedRevision of [undefined, -1, 1.5, '3'])
       expect(() =>
-        saveAnnouncement({ ...FIELDS, expectedRevision } as never, {
-          fetchImpl: vi.fn() as never
-        })
+        saveAnnouncement(
+          { ...FIELDS, expectedRevision },
+          {
+            fetchImpl: vi.fn() as never
+          }
+        )
       ).toThrow(TypeError);
   });
 });
