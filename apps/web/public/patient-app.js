@@ -1985,7 +1985,6 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
       }
       if (appointment.id === completedAppointmentId) {
         setComplete('預約已取消', '取消已完成，原時段已釋出。', true);
-        elements['booking-complete-reminder'].hidden = true;
         elements['booking-complete-phone'].hidden = true;
         setCalendarExports(undefined, context);
         elements['booking-result'].innerHTML = assertRenderable(

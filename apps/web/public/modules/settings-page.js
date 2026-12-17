@@ -159,9 +159,9 @@ export function bindSettingsPages(ctx) {
 
   elements['weekly-form'].addEventListener('submit', async (event) => {
     event.preventDefault();
-    const weekdays = [
-      ...document.querySelectorAll('.weekday-picker input:checked')
-    ].map((item) => Number(item.value));
+    /** @type {NodeListOf<HTMLInputElement>} */
+    const checked = document.querySelectorAll('.weekday-picker input:checked');
+    const weekdays = [...checked].map((item) => Number(item.value));
     if (weekdays.length === 0)
       return message(
         '未加入草稿：至少選擇一個星期。',
