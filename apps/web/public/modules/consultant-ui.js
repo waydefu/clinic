@@ -143,14 +143,14 @@ export function bookingFieldHtml(roster) {
 /** 主管的名單維護：新增、改名、停用／恢復。 */
 export function rosterPanelHtml(roster) {
   if (roster === undefined)
-    return '<h3>諮詢師名單</h3><p class="section-description">名單暫時讀不到，請稍後再試。</p>';
+    return '<h3>諮詢師</h3><p class="st-hint">名單暫時讀不到，請稍後再試。</p>';
   const rows = roster
     .map(
       (item) =>
-        `<li class="consultant-row"><div data-client-form data-consultant-rename="${escapeHtml(item.consultantId)}"><label><span class="visually-hidden">諮詢師姓名</span><input name="displayName" maxlength="20" value="${escapeHtml(item.displayName)}" autocomplete="off" required></label><button class="button button-secondary" type="submit">改名</button></div><span class="status-chip ${item.active ? 'is-available' : 'is-reserved'}">${item.active ? '使用中' : '已停用'}</span><button class="button button-tertiary" type="button" data-consultant-toggle="${escapeHtml(item.consultantId)}" data-active="${item.active}">${item.active ? '停用' : '恢復使用'}</button></li>`
+        `<li class="consultant-row"><div data-client-form data-consultant-rename="${escapeHtml(item.consultantId)}"><label><span class="visually-hidden">諮詢師姓名</span><input name="displayName" maxlength="20" value="${escapeHtml(item.displayName)}" autocomplete="off" required></label><button class="button button-tertiary" type="submit">改名</button></div><span class="st-mute">${item.active ? '使用中' : '已停用'}</span><button class="button button-tertiary" type="button" data-consultant-toggle="${escapeHtml(item.consultantId)}" data-active="${item.active}">${item.active ? '停用' : '恢復使用'}</button></li>`
     )
     .join('');
-  return `<h3>諮詢師名單</h3><p class="section-description">櫃台在預約上選的諮詢師由這份名單決定；客人看不到。${DEACTIVATE_NOTE}</p><div data-client-form data-consultant-add class="consultant-add"><label>新增諮詢師<input name="displayName" maxlength="20" autocomplete="off" required></label><button class="button button-primary" type="submit">新增</button></div><ul class="consultant-list">${rows === '' ? '<li class="consultant-row is-muted">還沒有諮詢師。</li>' : rows}</ul>`;
+  return `<h3>諮詢師</h3><p class="st-hint">櫃台在預約上選的諮詢師由這份名單決定；客人看不到。${DEACTIVATE_NOTE}</p><ul class="consultant-list">${rows === '' ? '<li class="consultant-row is-muted">還沒有諮詢師。</li>' : rows}</ul><div data-client-form data-consultant-add class="consultant-add"><label>新的諮詢師<input name="displayName" maxlength="20" autocomplete="off" required></label><button class="button button-secondary" type="submit">新增</button></div>`;
 }
 
 /** 這筆預約的客人姓名；沒有留姓名時用中性說法。 */
@@ -202,7 +202,7 @@ function syncRosterPanel(state, roster) {
   if (panel === null) {
     panel = document.createElement('div');
     panel.id = 'consultant-roster';
-    panel.className = 'control-card consultant-roster';
+    panel.className = 'st-block consultant-roster';
     host.querySelector('.section-heading')?.after(panel);
   }
   const html = rosterPanelHtml(roster);

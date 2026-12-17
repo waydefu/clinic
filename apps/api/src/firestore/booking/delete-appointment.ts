@@ -17,7 +17,8 @@ import {
   releaseSlot,
   readReopenFollowUpSource,
   releaseActiveFollowUp,
-  applyPatientGuardMutation
+  applyPatientGuardMutation,
+  writeFollowUpProjection
 } from './booking-writes.js';
 
 /** The newest other follow-up booking this patient still has on record. */
@@ -113,6 +114,12 @@ export async function deleteAppointment(
       appointmentDocument,
       appointment
     );
+    // A visit with a dated return decision has a second event: its reminder.
+    const followUpDecision = (
+      await transaction.get(
+        booking.db.collection(COLLECTIONS.followUps).doc(plan.appointmentId)
+      )
+    ).data();
     const releasePhone = await planPhoneReleaseWithin(
       transaction,
       booking.db,
@@ -184,6 +191,20 @@ export async function deleteAppointment(
       booking.db.collection(COLLECTIONS.outboxJobs).doc(plan.outboxJob.id),
       plan.outboxJob
     );
+    if (
+      followUpDecision?.['decision'] === 'required' &&
+      typeof followUpDecision['dueAt'] === 'string'
+    )
+      writeFollowUpProjection(
+        booking,
+        transaction,
+        plan.appointmentId,
+        'follow_up_not_required',
+        request.requestedAt,
+        request.audit.correlationId,
+        plan.auditEvent.eventId,
+        `deleted_${request.idempotency.recordId}`
+      );
     transaction.create(idempotencyRef, plan.idempotencyRecord);
 
     return {

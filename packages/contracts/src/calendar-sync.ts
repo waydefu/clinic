@@ -113,6 +113,23 @@ export const CalendarEventProjectionSchema = z
   })
   .strict();
 
+/**
+ * What a hand-made event's title says, when it reads back as the standard
+ * format (HANDMADE-TITLE-2026-12-14), for the approval form to pre-fill. Only
+ * reviewers receive it; the server never trusts it when the booking is made.
+ */
+export const CalendarTitlePrefillSchema = z
+  .object({
+    bookingKind: CalendarBookingKindSchema,
+    serviceId: z.enum(['service_snoring', 'service_aesthetic']).optional(),
+    name: z.string().min(1).max(30),
+    phoneDigits: z.string().regex(/^\d{8,20}$/u),
+    birthMonthDay: z
+      .string()
+      .regex(/^--(?:0[1-9]|1[0-2])-(?:0[1-9]|[12]\d|3[01])$/u)
+  })
+  .strict();
+
 const APPOINTMENT_NAME_KINDS: ReadonlySet<string> = new Set([
   'update_appointment',
   'cancel_appointment',
@@ -135,6 +152,7 @@ export const CalendarChangeCandidateSchema = z
     suggestedPatientId: OpaqueIdentifierSchema.optional(),
     suggestedPatientName: z.string().min(1).max(30).optional(),
     suggestionMethod: z.literal('phone_month_day').optional(),
+    titlePrefill: CalendarTitlePrefillSchema.optional(),
     // Read-time only: the linked clinic appointment's patient name for staff
     // review cards (STAFF-LIST-PATIENT-DISPLAY-2026-11-23, 2026-12-06 extension
     // bullet: name only, manager/front_desk and, since
@@ -168,6 +186,12 @@ export const CalendarChangeCandidateSchema = z
         code: 'custom',
         message: 'Patient suggestions are only valid on unmatched candidates.',
         path: ['suggestedPatientId']
+      });
+    if (candidate.titlePrefill !== undefined && candidate.kind !== 'unmatched')
+      context.addIssue({
+        code: 'custom',
+        message: 'A title pre-fill is only valid on unmatched candidates.',
+        path: ['titlePrefill']
       });
     if (
       candidate.appointmentPatientName !== undefined &&

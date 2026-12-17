@@ -2086,6 +2086,13 @@ if (apiMode) {
     `<div><strong>線上預約測試中：</strong><span>${API_STORAGE_NOTICE.announcement}</span></div>`
   );
 }
+// 診所公告：讀不到就不顯示，不等它也不擋預約；晚一點才載入模組，不佔首屏。
+if (apiMode)
+  import('./modules/clinic-announcement.js')
+    .then(({ showClinicAnnouncement }) =>
+      showClinicAnnouncement(elements['patient-clinic-announcement'])
+    )
+    .catch(() => {});
 renderServices();
 renderBookingTypeButtons();
 // 標籤是常數，只畫一次：重畫會清掉使用者已經勾好的選擇。

@@ -23,6 +23,10 @@ import {
   type CalendarInboundMutableField,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
+import {
+  parseHandmadeTitle,
+  type HandmadeTitlePrefill
+} from '@beauessence/domain/calendar-takeover.node';
 
 export interface ExternalCalendarEvent {
   readonly id: string;
@@ -142,6 +146,12 @@ export interface CalendarCandidateDraft {
    * served to staff.
    */
   readonly appointmentStartsAtAtDetection?: string;
+  /**
+   * An unmatched event whose title reads back as the standard format
+   * (HANDMADE-TITLE-2026-12-14): what the approval form pre-fills. Only
+   * reviewers are served it; the booking never trusts it.
+   */
+  readonly titlePrefill?: HandmadeTitlePrefill;
 }
 
 export interface CalendarMirrorMutation {
@@ -237,6 +247,15 @@ export interface CalendarSyncRepository {
   loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<AuthoritativeAppointmentProjection | undefined>;
+  /**
+   * The booking that took this hand-made event over and still owns it
+   * (`pending` or `taken_over`), so the event is the booking's own and never a
+   * new unmatched one. A repository without takeovers leaves it out.
+   */
+  loadTakeover?(
+    sourceId: string,
+    externalEventId: string
+  ): Promise<{ readonly appointmentId: string } | undefined>;
   /**
    * Whether a Calendar projection job for the appointment is still waiting to
    * be delivered (`pending` or `in_progress`). Dead-lettered and completed
@@ -500,7 +519,27 @@ export class CalendarSyncEngine {
             skipped += 1;
             continue;
           }
-          const identity = resolveCalendarEventIdentity(event);
+          const stored = resolveCalendarEventIdentity(event);
+          // A hand-made event a booking took over carries our markers now but
+          // not our event id: it is that booking's event, not a new one.
+          const takenOver =
+            stored.appointmentId === undefined &&
+            this.repository.loadTakeover !== undefined
+              ? await fromRepository(
+                  this.repository.loadTakeover(
+                    configuration.activeSourceId,
+                    event.id
+                  )
+                )
+              : undefined;
+          const identity =
+            takenOver === undefined
+              ? stored
+              : {
+                  appointmentId: takenOver.appointmentId,
+                  logicalKind: 'appointment' as const,
+                  linkId: takenOver.appointmentId
+                };
           // What a deletion takes back is what the clinic adopted. The event's
           // last title may no longer say so (renamed first, then deleted), and
           // an adopted busy time keeps customers out until it is released.
@@ -735,6 +774,10 @@ export class CalendarSyncEngine {
             continue;
           }
 
+          const titlePrefill =
+            kind === 'unmatched' && event.status !== 'cancelled'
+              ? parseHandmadeTitle(event.summary)
+              : undefined;
           const candidateId = opaqueId(
             configuration.pseudonymKey,
             'candidate',
@@ -754,6 +797,7 @@ export class CalendarSyncEngine {
             validationErrors:
               kind === 'invalid_format' && !parsed.ok ? parsed.errors : [],
             createdAt: now,
+            ...(titlePrefill === undefined ? {} : { titlePrefill }),
             // The clinic side of a release card is what was adopted, too.
             ...(existing?.parsed === undefined
               ? {}

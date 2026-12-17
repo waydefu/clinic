@@ -22,10 +22,11 @@ import {
   type BookingKind,
   type SlotSnapshot
 } from '@beauessence/domain';
-import type {
-  DocumentSnapshot,
-  Firestore,
-  Transaction
+import {
+  FieldValue,
+  type DocumentSnapshot,
+  type Firestore,
+  type Transaction
 } from 'firebase-admin/firestore';
 
 import type {
@@ -228,7 +229,11 @@ export class FirestoreClinicCalendarCandidateStore implements ClinicCalendarCand
         status: next.status,
         expectedVersion: next.expectedVersion,
         reviewedBy: command.actorId,
-        reviewedAt: command.occurredAt
+        reviewedAt: command.occurredAt,
+        // A conflict stays open for staff; every other outcome closes it.
+        ...(next.status === 'conflict'
+          ? {}
+          : { titlePrefill: FieldValue.delete() })
       });
       const auditEventId = randomUUID();
       transaction.create(this.db.collection(AUDITS).doc(auditEventId), {

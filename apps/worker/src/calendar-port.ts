@@ -1,3 +1,4 @@
+import type { InvariantEvent } from '@beauessence/domain/calendar-invariants.node';
 import {
   assertUtcTimestamp,
   isCalendarEventId,
@@ -43,6 +44,10 @@ export const CLINIC_EVENT_MINUTES = SLOT_DURATION_MINUTES;
  * 真實用戶端接上時把這個值填進 `events.insert` 的 `colorId`。
  */
 export const CLINIC_EVENT_COLOR_ID = '10';
+
+/** Shown on every clinic event, unless the client is configured otherwise. */
+export const DEFAULT_CLINIC_NAME = '一森渼診所';
+export const DEFAULT_CLINIC_ADDRESS = '臺北市松山區光復北路112號2樓';
 
 /** 依開始時間推算診所端事件的結束時間。 */
 export function clinicEventEnd(startsAt: string): string {
@@ -116,9 +121,10 @@ export interface CalendarPort {
 
 /**
  * S3-3a: client primitives for taking over a hand-made calendar event
- * (`PHASE1-CALENDAR-DELIVERY-2026-12-01`, 手建事件由系統接手原格). Not wired
- * into any production path yet. Every mutation is conditional on `If-Match`;
- * expected remote outcomes are typed results, not thrown errors.
+ * (`PHASE1-CALENDAR-DELIVERY-2026-12-01`, 手建事件由系統接手原格), used by the
+ * outbox worker's takeover projector. Every mutation is conditional on
+ * `If-Match`; expected remote outcomes are typed results, not thrown errors.
+ * Every call takes the outbox's own deadline (`signal`, `timeoutMs`).
  */
 export interface TakeoverEventSnapshot {
   readonly kind: 'found';
@@ -143,18 +149,48 @@ export type TakeoverDeleteResult =
   | { readonly kind: 'forbidden' };
 
 export interface CalendarTakeoverPort {
-  getEvent(calendarId: string, eventId: string): Promise<TakeoverGetResult>;
+  getEvent(
+    calendarId: string,
+    eventId: string,
+    options?: CalendarProjectionOptions
+  ): Promise<TakeoverGetResult>;
   patchTakenOverEvent(
     calendarId: string,
     eventId: string,
     body: Readonly<Record<string, unknown>>,
-    ifMatchEtag: string
+    ifMatchEtag: string,
+    options?: CalendarProjectionOptions
   ): Promise<TakeoverPatchResult>;
   deleteTakenOverEvent(
     calendarId: string,
     eventId: string,
-    ifMatchEtag: string
+    ifMatchEtag: string,
+    options?: CalendarProjectionOptions
   ): Promise<TakeoverDeleteResult>;
+}
+
+/**
+ * The nightly invariant check's whole view of Google Calendar: reading only.
+ * Nothing that writes or deletes is reachable through it.
+ */
+export interface CalendarEventPage {
+  readonly events: readonly InvariantEvent[];
+  readonly nextPageToken?: string;
+}
+export interface CalendarReadPort {
+  /** The events carrying our source marker that start in the range. */
+  listOurEvents(input: {
+    readonly timeMin: string;
+    readonly timeMax: string;
+    readonly pageToken?: string;
+    readonly maxResults: number;
+  }): Promise<CalendarEventPage>;
+}
+
+/** The takeover port together with the calendar it is bound to. */
+export interface CalendarTakeoverBinding {
+  readonly calendarId: string;
+  readonly port: CalendarTakeoverPort;
 }
 
 export class CalendarError extends Error {

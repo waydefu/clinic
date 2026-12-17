@@ -141,6 +141,11 @@ run "named_sha_enables_native_firestore" {
     condition     = google_firestore_field.return_session_ttl.field == "purgeAt"
     error_message = "C5 return-session TTL must use the purgeAt field."
   }
+
+  assert {
+    condition     = google_firestore_field.invariant_run_ttl.collection == "calendar_invariant_runs" && google_firestore_field.invariant_run_ttl.field == "purgeAt"
+    error_message = "C5 calendar-check TTL must target only calendar_invariant_runs on purgeAt."
+  }
 }
 
 run "oversized_project_id_is_rejected" {

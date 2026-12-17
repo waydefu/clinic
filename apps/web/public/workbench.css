@@ -164,6 +164,10 @@ html.synthetic-workbench-ready .cp-boot-status {
   width: 100%;
 }
 .workspace-nav a:hover,
+/* 鈴鐺開的是視窗，不是換頁：有框，和上面的導覽連結分得開。 */
+.nav-bell {
+  border: 1px solid var(--line);
+}
 .nav-bell:hover,
 .topbar-find:hover {
   background: color-mix(in srgb, var(--surface) 60%, transparent);
@@ -1164,9 +1168,44 @@ a.button {
   align-self: end;
   justify-self: stretch;
 }
+/* 個管：一人一列，右邊選人。按鈕在選單左邊出現，選單不會被推走。 */
+.case-list {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.case-row {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  justify-content: space-between;
+  padding: var(--space-2xs) 0;
+}
+.case-who {
+  display: grid;
+  flex: 1 1 7rem;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.case-who > span {
+  color: var(--ink-muted);
+}
+.case-form {
+  align-items: center;
+  display: flex;
+  flex-flow: row-reverse wrap;
+  gap: var(--space-2xs);
+  margin-inline-start: auto;
+  max-width: 100%;
+}
 .case-form select {
-  min-width: 10rem;
-  width: 100%;
+  max-width: 100%;
+  width: 9rem;
+}
+.case-form:has([data-current]:checked) > .button {
+  display: none;
 }
 .status-cancellation_requested {
   background: var(--amber-light);
@@ -1452,6 +1491,45 @@ a.button {
    選項文字，它會撐出頁面的水平捲動（320 寬、文字 200% 時多出 34px，E2b 第四輪 #1）。 */
 select {
   overflow: hidden;
+}
+/* 表單：欄位名和框內都是一般字重的 16px（再小 iPhone 會放大畫面）；按鈕與欄位
+   一樣高（44px），同一列才對得齊。箭頭自己畫，原生的會貼在框邊。 */
+label {
+  font-weight: var(--weight-regular);
+}
+select,
+textarea,
+input:not([type='checkbox']):not([type='radio']) {
+  font-size: var(--text-body);
+  padding-inline: var(--space-xs);
+}
+select {
+  appearance: none;
+  background:
+    linear-gradient(
+        45deg,
+        transparent 42%,
+        var(--ink-muted) 42% 58%,
+        transparent 58%
+      )
+      right 1.15rem center / 0.4rem 0.4rem no-repeat,
+    linear-gradient(
+        -45deg,
+        transparent 42%,
+        var(--ink-muted) 42% 58%,
+        transparent 58%
+      )
+      right 0.8rem center / 0.4rem 0.4rem no-repeat,
+    var(--surface);
+  padding-inline-end: var(--space-xl);
+}
+.button {
+  padding-block: var(--space-2xs);
+}
+/* 沒有框的文字按鈕要有底線，才看得出可以按。 */
+.button-tertiary {
+  text-decoration: underline;
+  text-underline-offset: 0.25em;
 }
 /* 圖示已寫在標記裡（aria-hidden）就不再補：::before 的字會被讀進錯誤描述（第四輪 #5）。
    用修飾 class，不靠 :has()——不支援的瀏覽器會出現兩個 ⚠（第五輪 N-2）。 */
