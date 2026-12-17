@@ -765,7 +765,7 @@ function renderSlots() {
     months
       .map((month) => {
         const selected = month === activeSlotMonth;
-        return `<button class="patient-slot-month" type="button" role="tab" data-slot-month="${escapeHtml(month)}" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}">${escapeHtml(monthLabel(month))}</button>`;
+        return `<button class="patient-slot-month" type="button" role="tab" data-slot-month="${escapeHtml(month)}" aria-label="${escapeHtml(monthLabel(month))}" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}">${Number(month.slice(5))} 月</button>`;
       })
       .join('')
   );

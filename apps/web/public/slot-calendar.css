@@ -120,6 +120,9 @@
   margin: 0;
   font-size: var(--text-body);
 }
+.sc-note + .button {
+  margin-top: var(--space-xs);
+}
 .sc-picked {
   margin-top: var(--space-xs);
   font-weight: var(--weight-bold);

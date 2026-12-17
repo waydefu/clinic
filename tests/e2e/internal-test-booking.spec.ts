@@ -5591,3 +5591,84 @@ test.describe('consultants and the attention flag online', () => {
     await expect(page.locator('#booking-consultant-field')).toHaveCount(0);
   });
 });
+
+// BOOKING-HORIZON-2026-12-17：櫃台沒有預約上限，月曆翻到哪個月就讀哪個月。
+test('the counter opens a month far ahead, retries a failed read and keeps it after a refresh', async ({
+  page
+}) => {
+  await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
+  const slotIn = (month: string) => ({
+    slotId: `slot_${month.replace('-', '')}08_1230`,
+    kind: 'initial',
+    startsAt: `${month}-08T04:30:00.000Z`,
+    endsAt: `${month}-08T05:00:00.000Z`,
+    available: true
+  });
+  const reads: string[] = [];
+  let failing = false;
+  await stubV1(page, { slots: [] }, 'closed', {}, { listBookings: () => [] });
+  await page.route('**/v1/slots**', (route) => {
+    const month = new URL(route.request().url()).searchParams.get('month');
+    reads.push(month ?? 'near');
+    if (month !== null && failing)
+      return route.fulfill({
+        status: 503,
+        json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+      });
+    // Nothing is bookable this month, so the calendar must still open on it.
+    const months = month === null ? ['2030-10', '2030-11'] : [month];
+    return route.fulfill({
+      json: {
+        slots: months.filter((name) => name !== '2030-10').map(slotIn),
+        months,
+        lastMonth: null
+      }
+    });
+  });
+  await login(page, 'front', {
+    fresh: true,
+    path: '/staff?internalTestBooking=1'
+  });
+  await page.evaluate(() => {
+    window.location.hash = 'appointments-section';
+  });
+  await openDisclosure(page, '#booking-workflow');
+  const slots = page.locator('#slots');
+  const month = slots.locator('[data-sc-month]');
+  await expect(month).toHaveValue('2030-11');
+  expect(reads).not.toContain('2030-12');
+
+  // 一個月一個月往後翻，翻到才讀。
+  await slots.locator('[data-sc-step="1"]').click();
+  await expect(month).toHaveValue('2030-12');
+  await expect(
+    slots.locator('[data-slot-day="2030-12-08"]:not(.is-empty)')
+  ).toBeVisible();
+
+  // 讀不到時說得出是哪個月，按重試就好。
+  failing = true;
+  await month.selectOption('2031-04');
+  await expect(slots).toContainText('4 月的時段讀不到，請再試一次。');
+  failing = false;
+  await slots.getByRole('button', { name: '重試' }).click();
+  await slots.locator('[data-slot-day="2031-04-08"]').click();
+  await slots.locator('[data-select-slot="slot_20310408_1230"]').click();
+  const hint = page.locator('#booking-slot-hint');
+  await expect(hint).toContainText('2031年4月8日');
+
+  // 背景更新把翻過的月份一起讀回來：月份、選取與提示都還在。
+  reads.length = 0;
+  await page.clock.setFixedTime(new Date('2030-10-15T09:01:00+08:00'));
+  await page.evaluate(() =>
+    document.dispatchEvent(new Event('visibilitychange'))
+  );
+  await expect.poll(() => reads).toEqual(['near', '2030-12', '2031-04']);
+  await expect(month).toHaveValue('2031-04');
+  await expect(
+    slots.locator('[data-select-slot="slot_20310408_1230"]')
+  ).toHaveAttribute('aria-pressed', 'true');
+  await expect(hint).toContainText('2031年4月8日');
+  expect(await month.locator('option').last().textContent()).toBe(
+    '2032 年 4 月'
+  );
+});

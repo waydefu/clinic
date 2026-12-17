@@ -214,7 +214,7 @@ export function mountSlotCalendar(
     if (unread(view.ym)) {
       const month = `${Number(view.ym.slice(5))} 月`;
       return failed === view.ym
-        ? `<p class="sc-note">${month}的時段讀不到，請再試一次。</p><button class="button" type="button" data-sc-key="retry" data-sc-retry>重試</button>`
+        ? `<p class="sc-note">${month}的時段讀不到，請再試一次。</p><button class="button button-secondary" type="button" data-sc-key="retry" data-sc-retry>重試</button>`
         : `<p class="sc-note">正在讀取 ${month}的時段…</p>`;
     }
     // 翻到別的月份就收起原本那天的時段：留著會讓人以為點的是眼前這個月。

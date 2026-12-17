@@ -1397,6 +1397,15 @@ textarea {
   min-height: var(--control-height-md);
   padding: var(--space-2xs) var(--space-sm);
 }
+/* 手機：三個月的期限最多四顆，平分一行；選取後的內距由 clinic-booking.css 給，
+   這裡要比它更具體。 */
+@media (max-width: 30rem) {
+  .patient-slot-months > button.patient-slot-month {
+    flex: 1 1 0;
+    max-width: 8rem;
+    padding-inline: 0;
+  }
+}
 .patient-slot-month[aria-selected='true'] {
   background: var(--forest-light);
   border-color: var(--forest);
