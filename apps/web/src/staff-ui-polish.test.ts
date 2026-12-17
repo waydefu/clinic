@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
+import { renderNextUp } from '../public/modules/admin-view.js';
 import {
-  renderNextUp,
   renderReleases,
   renderSchedule
-} from '../public/modules/admin-view.js';
+} from '../public/modules/settings-view.js';
 import { formatFullDate } from '../public/modules/ui-format.js';
 
 const HEX_ID = '92bf75e6a1b24c3d8e5f60718293a4b5';

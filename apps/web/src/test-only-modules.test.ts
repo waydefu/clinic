@@ -24,12 +24,12 @@ import {
   DEFAULT_APPOINTMENT_PAGE_SIZE,
   isTodayWork,
   renderAppointments,
-  renderAudit,
   renderFollowUps,
   renderNextUp,
   bookableSlots,
   summaryCounts
 } from '../public/modules/admin-view.js';
+import { renderAudit } from '../public/modules/settings-view.js';
 import { renderIntakeSheet } from '../public/modules/intake-sheet.js';
 import { followUpAllowed } from '../public/modules/slot-pickers.js';
 import {

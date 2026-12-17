@@ -26,6 +26,8 @@ const paths = {
   store: 'apps/web/public/store.js',
   domainRules: 'apps/web/public/modules/domain-rules.js',
   adminView: 'apps/web/public/modules/admin-view.js',
+  settingsView: 'apps/web/public/modules/settings-view.js',
+  settingsPage: 'apps/web/public/modules/settings-page.js',
   schedule: 'apps/web/public/modules/schedule-engine.js',
   cases: 'apps/web/public/modules/case-management.js',
   workbenchScope: 'apps/web/public/modules/workbench-scope-policy.js',
@@ -555,6 +557,8 @@ const INJECTED_INPUT_SOURCES = {
   'patient-app.js': files.patientClient,
   'admin-bootstrap.js': files.adminClient,
   'modules/admin-view.js': files.adminView,
+  'modules/settings-view.js': files.settingsView,
+  'modules/settings-page.js': files.settingsPage,
   'modules/tag-picker.js': files.tagPicker,
   'modules/confirm-dialog.js': files.confirmDialog
 };
@@ -653,7 +657,7 @@ requireText(
   'maskIdentityDocument',
   'Workbench screen/list rendering no longer uses the shared identity-document mask.'
 );
-const combinedClient = `${files.adminClient}\n${files.patientClient}\n${files.store}\n${files.domainRules}\n${files.schedule}\n${files.cases}\n${files.confirmDialog}\n${files.theme}`;
+const combinedClient = `${files.adminClient}\n${files.patientClient}\n${files.store}\n${files.domainRules}\n${files.schedule}\n${files.cases}\n${files.confirmDialog}\n${files.theme}\n${files.settingsView}\n${files.settingsPage}`;
 const externalUrls = combinedClient.match(/https?:\/\/[^'"\s`]+/g) ?? [];
 for (const url of externalUrls)
   failures.push(`Unexpected external client endpoint: ${url}`);

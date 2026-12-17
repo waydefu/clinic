@@ -657,6 +657,36 @@ test.describe('工作臺其餘資料表', () => {
     });
   }
 
+  // 設定類頁面的程式與樣式打開那一頁才載入；載入失敗要有「重試」，重試成功後才出現內容。
+  for (const [what, pattern] of [
+    ['程式', /\/modules\/settings-page(?:\.[a-f0-9]+)?\.js/],
+    ['樣式', /\/workbench-settings(?:\.[a-f0-9]+)?\.css/]
+  ] as const) {
+    test(`設定頁${what}載入失敗會顯示重試，重試後出現內容`, async ({
+      page
+    }) => {
+      await login(page);
+      let blocked = true;
+      await page.route(pattern, (route) =>
+        blocked ? route.abort() : route.continue()
+      );
+      await page.goto('/staff#schedule-section');
+      const retry = page.locator('#schedule-section .settings-note button');
+      await expect(retry).toHaveText('重試');
+      await expect(page.locator('#published-schedule table')).toHaveCount(0);
+      await expect(page.locator('#draft-schedule')).toBeHidden();
+
+      blocked = false;
+      await retry.click();
+      await expect(
+        page.locator('#published-schedule table').first()
+      ).toBeVisible();
+      await expect(
+        page.locator('#schedule-section .settings-note')
+      ).toHaveCount(0);
+    });
+  }
+
   test('已發布排班沒有操作欄，草稿才有', async ({ page }) => {
     await login(page);
     await page.goto('/staff#schedule-section');
