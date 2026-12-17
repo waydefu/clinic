@@ -117,7 +117,8 @@ export class StaffStepUpService {
   }
 
   private requireKeys(): StepUpKeyPort {
-    if (this.deps.keys === undefined) throw new ServiceUnavailableError();
+    if (this.deps.keys === undefined)
+      throw this.unavailable('STEP_UP_KEY_NOT_CONFIGURED');
     return this.deps.keys;
   }
 
@@ -128,17 +129,19 @@ export class StaffStepUpService {
       if (error instanceof PlatformError || error instanceof HttpException)
         throw error;
       // Key service or store trouble: nothing passes, nothing is counted.
-      this.logUnavailable(
+      throw this.unavailable(
         error instanceof StepUpKeyUnavailableError
           ? 'STEP_UP_KEY_UNAVAILABLE'
           : 'STEP_UP_STORE_ERROR'
       );
-      throw new ServiceUnavailableError();
     }
   }
 
-  /** A fixed reason code only: never a code, secret, ciphertext or key name. */
-  private logUnavailable(errorCode: string): void {
+  /**
+   * The 503 to throw, logged with a fixed reason code only: never a code,
+   * secret, ciphertext or key name.
+   */
+  private unavailable(errorCode: string): ServiceUnavailableError {
     try {
       this.deps.logger.emit({
         timestamp: this.deps.nowUtc(),
@@ -154,6 +157,7 @@ export class StaffStepUpService {
     } catch {
       // Logging must never change the answer.
     }
+    return new ServiceUnavailableError();
   }
 
   private audit(
@@ -183,7 +187,8 @@ export class StaffStepUpService {
     if (!snap.exists) return EMPTY_STEP_UP_ATTEMPTS;
     const parsed = parseRecord(AttemptRecordSchema, snap.data());
     // A corrupt counter must not erase a lock: refuse until it is repaired.
-    if (parsed === undefined) throw new ServiceUnavailableError();
+    if (parsed === undefined)
+      throw this.unavailable('STEP_UP_RECORD_UNREADABLE');
     return parsed;
   }
 
@@ -287,7 +292,8 @@ export class StaffStepUpService {
       const nowMs = Date.parse(now);
       const keys = await this.enrollmentGate(actor, reauthenticationToken, now);
       const factor = await this.readFactor(undefined, actor.actorId);
-      if (factor === 'corrupt') throw new ServiceUnavailableError();
+      if (factor === 'corrupt')
+        throw this.unavailable('STEP_UP_RECORD_UNREADABLE');
       if (factor?.status === 'active') throw new ConflictError();
       if (!(await this.validPermit(undefined, actor.actorId, permit, nowMs)))
         throw new AuthorizationDeniedError();
@@ -480,7 +486,8 @@ export class StaffStepUpService {
       const now = this.deps.nowUtc();
       const nowMs = Date.parse(now);
       const factor = await this.readFactor(undefined, actor.actorId);
-      if (factor === 'corrupt') throw new ServiceUnavailableError();
+      if (factor === 'corrupt')
+        throw this.unavailable('STEP_UP_RECORD_UNREADABLE');
       if (factor === undefined || factor.status !== 'active')
         throw new StepUpError('STEP_UP_NOT_ENROLLED');
       if (

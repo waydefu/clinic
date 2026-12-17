@@ -58,5 +58,6 @@
 ## 稽核與紀錄
 
 只有代號、事件代碼、時間、版本；不含驗證碼、金鑰、密文、姓名電話。驗證紀錄寫入失敗時，通過也不算數。
-金鑰服務或資料庫出錯而回 503 時，API 另記一筆只含固定原因代碼（`STEP_UP_KEY_UNAVAILABLE`、`STEP_UP_STORE_ERROR`）的結構化紀錄，
+金鑰服務或資料庫出錯而回 503 時，API 另記一筆只含固定原因代碼的結構化紀錄
+（沒設定金鑰 `STEP_UP_KEY_NOT_CONFIGURED`、金鑰服務失敗 `STEP_UP_KEY_UNAVAILABLE`、資料庫失敗 `STEP_UP_STORE_ERROR`、驗證器紀錄壞掉 `STEP_UP_RECORD_UNREADABLE`），
 不記驗證碼、密文、金鑰名稱或任何帳號資料。

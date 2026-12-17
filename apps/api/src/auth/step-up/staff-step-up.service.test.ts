@@ -255,6 +255,29 @@ describe('confirming an enrollment', () => {
       usedAt: null
     });
   });
+
+  it('answers locked when a lock lands while the key service is still opening the secret', async () => {
+    const h = makeHarness();
+    const secret = await h.startEnrollment();
+    const open = h.keys.decrypt.bind(h.keys);
+    h.keys.decrypt = (cipher, binding) => {
+      h.db.seed(`staff_step_up_attempts/${ACTOR.actorId}`, {
+        consecutiveFailures: 5,
+        lockCycle: 1,
+        lockedUntilMs: h.clock.ms + 15 * 60_000,
+        lastFailureAtMs: h.clock.ms
+      });
+      return open(cipher, binding);
+    };
+    expect(
+      code(
+        await failure(
+          h.service.enrollConfirm(ACTOR, PERMIT, h.pendingCode(secret), 'x')
+        )
+      )
+    ).toBe('STEP_UP_LOCKED');
+    expect(h.db.docs.has(`staff_step_up_factors/${ACTOR.actorId}`)).toBe(false);
+  });
 });
 
 describe('verify', () => {
@@ -270,6 +293,17 @@ describe('verify', () => {
     await expect(h.service.verify(ACTOR, '123456')).rejects.toBeInstanceOf(
       ServiceUnavailableError
     );
+    expect(h.logs).toMatchObject([{ errorCode: 'STEP_UP_KEY_NOT_CONFIGURED' }]);
+  });
+
+  it('answers 503 for an unreadable authenticator record and says which in the log', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    h.db.seed(`staff_step_up_factors/${ACTOR.actorId}`, { status: 'active' });
+    await expect(h.service.verify(ACTOR, '123456')).rejects.toBeInstanceOf(
+      ServiceUnavailableError
+    );
+    expect(h.logs).toMatchObject([{ errorCode: 'STEP_UP_RECORD_UNREADABLE' }]);
   });
 
   it('says not enrolled before any code is looked at', async () => {
