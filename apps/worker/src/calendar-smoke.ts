@@ -72,7 +72,8 @@ export async function runCalendarSmoke(
     startsAt,
     endsAt: clinicEventEnd(startsAt),
     bookingKind: 'initial',
-    colorId: CLINIC_EVENT_COLOR_ID
+    colorId: CLINIC_EVENT_COLOR_ID,
+    transparency: 'opaque'
   };
 
   log('1/2 upsert 一筆全新合成事件（不允許 409 回退）…');

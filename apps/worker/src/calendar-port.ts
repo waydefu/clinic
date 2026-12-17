@@ -1,6 +1,7 @@
 import {
   assertUtcTimestamp,
   isCalendarEventId,
+  type CalendarTransparency,
   SLOT_DURATION_MINUTES,
   type OutboxTraceContext
 } from '@beauessence/domain';
@@ -16,7 +17,7 @@ import {
  * | 這裡的 action | 真實實作 | 已存在／已刪除時 |
  * | --- | --- | --- |
  * | `upsert` | `events.insert`（自訂 ID）；回 409 就改 `events.patch` | 409 = 事件已存在 → **視為成功**後續更新 |
- * | `cancel` | `events.delete` | 410／404 = 早就沒了 → **視為成功** |
+ * | `cancel` | `events.delete`（只用於永久刪除、封存與回診提醒；預約取消與未到是 `upsert` 成空閒事件） | 410／404 = 早就沒了 → **視為成功** |
  *
  * 為什麼是 upsert 而不是分開的 create／update：worker 手上只有預約狀態，
  * 無法知道日曆那一側到底有沒有這個事件（Google 明說無法保證偵測 ID 衝突）。
@@ -70,6 +71,13 @@ export interface CalendarProjectionRequest extends OutboxTraceContext {
   readonly title?: string;
   /** 傳給 Google 的 `colorId`。 */
   readonly colorId: string;
+  /** 寫入一律明確帶；取消、未到與「改期」事件為 `transparent`（空閒）。 */
+  readonly transparency: CalendarTransparency;
+  /**
+   * `history`：改期時留在原時段的「改期」事件，與預約本體是不同的事件，
+   * 不帶預約連結鍵。省略即預約本體。
+   */
+  readonly role?: 'history';
 }
 
 export interface CalendarProjectionOptions {

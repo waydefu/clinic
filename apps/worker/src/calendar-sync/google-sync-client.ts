@@ -187,6 +187,9 @@ function readReconcileEvent(
     title: event['summary'],
     startsAt,
     endsAt,
+    // Google leaves out the default; an absent field is busy.
+    transparency:
+      event['transparency'] === 'transparent' ? 'transparent' : 'opaque',
     ...proof
   };
 }
@@ -509,6 +512,8 @@ interface CalendarWriteEventBase {
   readonly eventId: string;
   readonly title: string;
   readonly linkId: string;
+  /** Written on every request; absent means `opaque` (busy). */
+  readonly transparency?: 'opaque' | 'transparent';
 }
 
 export type CalendarWriteEvent = CalendarWriteEventBase &
@@ -603,6 +608,7 @@ export class GoogleCalendarEventWriter {
   private mutationBody(event: CalendarWriteEvent) {
     return {
       summary: event.title,
+      transparency: event.transparency ?? 'opaque',
       start:
         event.allDay === true
           ? { date: event.startDate }

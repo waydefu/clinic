@@ -10,6 +10,7 @@ import {
   extractCalendarContact,
   extractCalendarEventRange,
   isCalendarLinkId,
+  isRescheduleHistoryEvent,
   isSelfProjectedCalendarEcho,
   isSelfProjectedFollowUpReminder,
   isUtcIsoTimestamp,
@@ -493,6 +494,12 @@ export class CalendarSyncEngine {
           }
           if (existing?.unreadable === true) malformed += 1;
 
+          // The free "改期" event is not a booking or a busy time: no mirror,
+          // no candidate, whatever staff move, rename or delete.
+          if (isRescheduleHistoryEvent(event)) {
+            skipped += 1;
+            continue;
+          }
           const identity = resolveCalendarEventIdentity(event);
           // What a deletion takes back is what the clinic adopted. The event's
           // last title may no longer say so (renamed first, then deleted), and

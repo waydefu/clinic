@@ -2,7 +2,8 @@ import { createPrivateKey, createSign } from 'node:crypto';
 
 import {
   assertClinicCalendarPayloadAllowlist,
-  buildClinicCalendarEventBody
+  buildClinicCalendarEventBody,
+  buildClinicRescheduledEventBody
 } from '@beauessence/domain';
 
 import {
@@ -33,7 +34,10 @@ import {
  * | action | Google 呼叫 | 已存在／已刪除 |
  * | --- | --- | --- |
  * | `upsert` | `events.insert`（帶自訂 ID）；回 409 改 `events.patch` | 409＝已存在 → 冪等成功 |
- * | `cancel` | `events.delete` | 404／410＝早就沒了 → 成功 |
+ * | `cancel` | `events.delete`（永久刪除、封存、回診提醒） | 404／410＝早就沒了 → 成功 |
+ *
+ * 預約取消與未到不是 `cancel`：事件留著，改成 `upsert`（標題開頭寫狀態、
+ * `transparency: 'transparent'`）。
  *
  * ## 安全界線（與 ADR-0002 一致）
  *
@@ -595,19 +599,33 @@ export class GoogleCalendarClient
     request: CalendarProjectionRequest,
     restore = false
   ): string {
-    const body = buildClinicCalendarEventBody({
-      eventId: request.idempotencyKey,
-      appointmentId: request.appointmentId,
-      appointmentStatus: request.appointmentStatus,
-      bookingKind: request.bookingKind,
-      startsAt: request.startsAt,
-      endsAt: request.endsAt,
-      colorId: request.colorId,
-      clinicName: this.clinicName,
-      clinicAddress: this.clinicAddress,
-      correlationId: request.correlationId,
-      ...(request.title === undefined ? {} : { title: request.title })
-    });
+    const body =
+      request.role === 'history'
+        ? buildClinicRescheduledEventBody({
+            eventId: request.idempotencyKey,
+            bookingKind: request.bookingKind,
+            startsAt: request.startsAt,
+            endsAt: request.endsAt,
+            colorId: request.colorId,
+            clinicName: this.clinicName,
+            clinicAddress: this.clinicAddress,
+            correlationId: request.correlationId,
+            ...(request.title === undefined ? {} : { title: request.title })
+          })
+        : buildClinicCalendarEventBody({
+            eventId: request.idempotencyKey,
+            appointmentId: request.appointmentId,
+            appointmentStatus: request.appointmentStatus,
+            bookingKind: request.bookingKind,
+            startsAt: request.startsAt,
+            endsAt: request.endsAt,
+            colorId: request.colorId,
+            transparency: request.transparency,
+            clinicName: this.clinicName,
+            clinicAddress: this.clinicAddress,
+            correlationId: request.correlationId,
+            ...(request.title === undefined ? {} : { title: request.title })
+          });
     assertClinicCalendarPayloadAllowlist(
       body as unknown as Record<string, unknown>
     );

@@ -282,18 +282,21 @@ describe('Stage D Calendar inbound emulator', () => {
         ).data()
       ).not.toHaveProperty('lastSuccessfulSyncAt');
       await new CalendarSyncEngine(reader, repository).run(NOW);
+      // A cancelled booking's event is ours to keep (CALENDAR-KEEP-EVENTS):
+      // what staff do to it opens no review card.
+      const opened = change === 'cancelled' ? 0 : 1;
       expect(
         await addedDocumentIds(
           'calendar_pilot_candidates',
           before.calendar_pilot_candidates
         )
-      ).toHaveLength(1);
+      ).toHaveLength(opened);
       expect(
         await addedDocumentIds(
           'calendar_pilot_audit_events',
           before.calendar_pilot_audit_events
         )
-      ).toHaveLength(1);
+      ).toHaveLength(opened);
     }
   );
 
