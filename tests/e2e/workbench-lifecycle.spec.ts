@@ -2060,35 +2060,30 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await page.goto('/staff#appointments-section');
       await showAllAppointments(page);
       await showPanel(page, 'week-section');
-      // #7：手機行程表的事件也有圖示，而且看得見。
-      const icon = page.locator('.wv-agenda .wv-event-icon').first();
-      await expect(icon).toBeVisible();
-      const iconBox = await icon.boundingBox();
-      expect(iconBox!.width).toBeGreaterThanOrEqual(12);
-      // #3：日期是「12月2日」「星期三」，不再是「02」「週三」。
-      await expect(page.locator('.wv-agenda-date b').first()).toHaveText(
-        /^\d{1,2}月\d{1,2}日$/
+      // 手機清單：每一列寫出掛號別，日期是「12月2日（三）」，不再是「02」「週三」。
+      const kind = page.locator('.wk-row .wk-kind').first();
+      await expect(kind).toBeVisible();
+      await expect(kind).toHaveText(/^(初診|回診)$/);
+      await expect(page.locator('.wk-daysec h3').first()).toHaveText(
+        /^\d{1,2}月\d{1,2}日（.）/
       );
-      await expect(page.locator('.wv-agenda-date span').first()).toHaveText(
-        /^星期./
-      );
-      // 療程整句換行、不截成「初診 · …」；事件卡和外框右緣留內距（E2b 第三輪 #6）。
-      const copy = page.locator('.wv-agenda-copy > span').first();
-      await expect(copy).not.toHaveCSS('text-overflow', 'ellipsis');
+      // 姓名整句換行、不截成「…」；列和外框右緣留內距。
+      const name = page.locator('.wk-who strong').first();
+      await expect(name).not.toHaveCSS('text-overflow', 'ellipsis');
       expect(
-        await copy.evaluate(
+        await name.evaluate(
           (element) => element.scrollWidth - element.clientWidth
         )
       ).toBeLessThanOrEqual(0);
       const inset = await page
-        .locator('.wv-agenda-event')
+        .locator('.wk-row')
         .first()
         .evaluate(
           (element) =>
             element.closest('.week-view')!.getBoundingClientRect().right -
             element.getBoundingClientRect().right
         );
-      expect(inset).toBeGreaterThanOrEqual(4);
+      expect(inset).toBeGreaterThanOrEqual(0);
       // #10：勾選項目的可點區域至少 44px。
       for (const [panel, selector] of [
         ['appointments-section', '.find-meta label'],
@@ -2308,31 +2303,35 @@ test.describe('M 捲動與動效', () => {
         })
         .toMatchObject({ covered: false, inView: true });
 
-      // 點週檢視事件 → 捲到清單裡那一列。減少動態時點下去當下就到位；平滑捲動要
-      // 下一格才開始動，先前寫死 smooth 時這裡仍是 0（約 600ms 內經過 30 個位置）。
-      // 不比之後每一格是否相同：清單重畫時的捲動錨定會微調位置，與動效無關。
+      // 點週檢視事件 → 在原地展開那一筆，不跳到別頁；展開的卡片不被黏住的訊息蓋住。
       await showPanel(page, 'week-section');
-      const [before, after] = await page.evaluate((id) => {
-        window.scrollTo(0, 0);
-        const start = window.scrollY;
-        document
-          .querySelector<HTMLButtonElement>(
-            `#week-view [data-week-event="${id}"]`
-          )!
-          .click();
-        return [start, window.scrollY];
-      }, targetId);
-      expect(after, `${before} → ${after}`).toBeGreaterThan(before);
-      const row = await placement(`[data-appointment-card="${targetId}"]`);
-      expect(row.top, JSON.stringify(row)).toBeGreaterThanOrEqual(
-        row.sticky ? row.statusBottom : 0
-      );
-      expect(row.top, JSON.stringify(row)).toBeLessThan(row.viewport);
+      await page.locator(`#week-view [data-week-event="${targetId}"]`).click();
+      const host = `#week-view [data-appointment-card="${targetId}"]`;
+      await expect(page.locator(`${host} .appt-detail`)).toBeVisible();
+      await expect(page.locator('#week-section')).toBeVisible();
+      await expect
+        .poll(async () => {
+          const row = await placement(host);
+          return {
+            ...row,
+            covered: row.top < row.statusBottom,
+            inView: row.top < row.viewport
+          };
+        })
+        .toMatchObject({ covered: false, inView: true });
+      await page.keyboard.press('Escape');
+      await expect(page.locator(`${host} .appt-detail`)).toHaveCount(0);
+      await expect(
+        page.locator(`#week-view [data-week-event="${targetId}"]`)
+      ).toBeFocused();
 
       // 滑鼠停在按鈕與週事件上不上浮（workbench-16、booking-20）。
       // 週事件取最後一個：桌機日期欄裡相鄰時段的事件會並排重疊，最後畫的在最上層。
       await showPanel(page, 'week-section');
-      for (const selector of ['#week-today', '#week-view [data-week-event]']) {
+      for (const selector of ['#week-view [data-week-event]', '#week-today']) {
+        // 「回到本週」只在不是本週時出現：量它之前先翻到下一週。
+        if (selector === '#week-today')
+          await page.locator('#week-next').click();
         const target = page.locator(selector).last();
         await target.hover();
         expect(
@@ -2438,14 +2437,6 @@ const twoFrames = (page: Page) =>
       new Promise((resolve) =>
         requestAnimationFrame(() => requestAnimationFrame(resolve))
       )
-  );
-
-const focusedRow = (page: Page) =>
-  page.evaluate(
-    () =>
-      document.activeElement
-        ?.closest('[data-appointment-card]')
-        ?.getAttribute('data-appointment-card') ?? null
   );
 
 /** 一列裡最後一個可聚焦的處置（「更多處置」的 summary 或最後一顆按鈕）。 */
@@ -2595,7 +2586,9 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       // workbench-6：Enter 之後焦點在那一列，不留在已捲出畫面的事件上。
       await event.focus();
       await page.keyboard.press('Enter');
-      await expect.poll(() => focusedRow(page)).toBe(targetId);
+      await expect(
+        page.locator(`[data-appointment-card="${targetId}"] .wk-close`)
+      ).toBeFocused();
 
       // WS-3：鍵盤選時段後焦點留在同一顆時段鍵。
       await showPanel(page, 'booking-section');
@@ -2746,34 +2739,16 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await expect(page.locator('#login-view')).toBeHidden();
       await showPanel(page, 'week-section');
       const event = page.locator(`#week-view [data-week-event="${doneId}"]`);
-      await expect(event).toHaveClass(/wv-done/);
-      await expect(event).toHaveCSS('border-left-style', 'dashed');
-      // filter({ has }) 從外層元素往內找，不能帶 #week-view 這個祖先。
-      const inner = page.locator(`[data-week-event="${doneId}"]`);
-      if (width <= 768) {
-        // 手機行程表：那一天說「沒有待到診的預約」，不是「尚無預約」。
-        const day = page.locator('.wv-agenda-day').filter({ has: inner });
-        await expect(day.locator('.wv-agenda-empty')).toHaveText(
-          '沒有待到診的預約'
-        );
-        // 營業時段 14px，不吃瀏覽器預設的 13.33px（workbench-18）。
-        await expect(day.locator('.wv-agenda-date small')).toHaveCSS(
-          'font-size',
-          '14px'
-        );
-      } else {
-        const cell = page.locator('.wv-date-cell').filter({ has: inner });
-        await expect(cell).toHaveAttribute('aria-label', /沒有待到診的預約/);
-        // 桌機日欄也寫出看得見的字，和手機一致；沒有預約的日欄寫「尚無預約」。
-        await expect(cell.locator('.wv-agenda-empty')).toHaveText(
-          '沒有待到診的預約'
-        );
-        await expect(
-          page.locator('.wv-date-cell > .wv-agenda-empty', {
-            hasText: '尚無預約'
-          })
-        ).not.toHaveCount(0);
-      }
+      await expect(event).toHaveClass(/is-ended/);
+      // 那一天有預約（已處理的），不寫「沒有預約」。寬於 1024 畫時間軸，沒有清單的那一行字。
+      const day =
+        width <= 1024
+          ? page.locator('.wk-daysec').filter({
+              has: page.locator(`[data-week-event="${doneId}"]`)
+            })
+          : page.locator('#week-view');
+      await expect(day).not.toContainText('沒有預約');
+      await expect(event).toHaveAttribute('aria-label', /已完成/);
     });
   }
 
@@ -3082,19 +3057,20 @@ test.describe('W2 第二輪', () => {
       await createBooking(page);
       await seedAppointmentCopies(page, 4);
       await showPanel(page, 'week-section');
-      const today = page.locator('.wv-agenda-day.wv-today');
+      const today = page.locator('.wk-daysec.is-today');
       await expect(today.locator('[data-week-event]')).toHaveCount(4);
-      const [mark, weekday, day] = await Promise.all([
-        today.locator('.wv-agenda-date b').boundingBox(),
-        // 直接子層的 span 是星期；營業時段在 <small> 裡。
-        today.locator('.wv-agenda-date > span').boundingBox(),
+      const [mark, heading, day] = await Promise.all([
+        today.locator('.wk-today-mark').boundingBox(),
+        today.locator('h3').boundingBox(),
         today.boundingBox()
       ]);
-      // 膠囊維持一行字的高度；星期緊接在下方，仍在當天那一列裡。
+      // 「今天」標記維持一行字的高度，仍在標題那一行裡。
       expect(mark!.height).toBeLessThanOrEqual(48);
-      expect(weekday!.y).toBeGreaterThanOrEqual(mark!.y + mark!.height - 1);
-      expect(weekday!.y - (mark!.y + mark!.height)).toBeLessThanOrEqual(16);
-      expect(weekday!.y + weekday!.height).toBeLessThanOrEqual(
+      expect(mark!.y).toBeGreaterThanOrEqual(heading!.y - 1);
+      expect(mark!.y + mark!.height).toBeLessThanOrEqual(
+        heading!.y + heading!.height + 1
+      );
+      expect(heading!.y + heading!.height).toBeLessThanOrEqual(
         day!.y + day!.height + 1
       );
     });

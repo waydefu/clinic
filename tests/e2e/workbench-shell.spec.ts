@@ -149,7 +149,7 @@ test.describe('跳轉先換面板再聚焦', () => {
     await expect(page.locator('#appointments')).toContainText('測試患者甲');
   });
 
-  test('週檢視點事件換到找預約並展開那一筆', async ({ page }) => {
+  test('週檢視點事件在原地展開那一筆，不換頁', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
     await createBooking(page);
@@ -159,7 +159,10 @@ test.describe('跳轉先換面板再聚焦', () => {
     const event = page.locator('#week-view [data-week-event]').first();
     test.skip((await event.count()) === 0, '預約不在本週');
     await event.click();
-    await expectOnlyPanel(page, 'appointments-section');
+    await expectOnlyPanel(page, 'week-section');
+    await expect(
+      page.locator('#week-view [data-appointment-card] .appt-detail')
+    ).toBeVisible();
   });
 
   test('今日提醒沒有事項時彈窗只說沒有', async ({ page }) => {
