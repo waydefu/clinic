@@ -224,12 +224,19 @@ function syncRosterPanel(state, roster) {
   }
 }
 
+/**
+ * 同步建立預約表單的欄位與帳號頁的名單。工作臺一次只畫目前的面板，所以建立預約
+ * 與帳號面板畫的時候也要呼叫它，不能只靠畫清單時順便做。
+ */
+export function sync(state) {
+  if (typeof document === 'undefined') return;
+  syncBookingField(state, rosterOf(state));
+  syncRosterPanel(state, rosterOf(state));
+}
+
 /** 供 admin-bootstrap 在每次畫清單時呼叫：同步表單與名單，並回傳加好欄位的表格。 */
 export function list(html, state) {
-  if (typeof document !== 'undefined') {
-    syncBookingField(state, rosterOf(state));
-    syncRosterPanel(state, rosterOf(state));
-  }
+  sync(state);
   return decorateList(html, state);
 }
 

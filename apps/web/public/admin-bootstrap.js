@@ -1238,6 +1238,7 @@ const PANEL_DRAW = {
     renderFilters();
     renderBookingForm();
     renderSlotList();
+    extras?.sync(state);
   },
   'case-section': renderCasePanel,
   'schedule-section': () => {
@@ -1245,7 +1246,10 @@ const PANEL_DRAW = {
       `已發布營業時間 v${state.scheduleMeta.publishedVersion}`;
     syncSettings();
   },
-  'accounts-section': syncSettings,
+  'accounts-section': () => {
+    syncSettings();
+    extras?.sync(state);
+  },
   'communications-section': syncSettings,
   'audit-section': syncSettings
 };
