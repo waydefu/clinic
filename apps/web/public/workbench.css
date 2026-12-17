@@ -20,85 +20,583 @@ html.calendar-pilot-active .cp-boot-status,
 html.synthetic-workbench-ready .cp-boot-status {
   display: none !important;
 }
-.app-shell-wide {
-  max-width: 92rem;
-}
-/* Desktop uses a stable rail; DOM and keyboard order stay header → nav → main.
-   Smaller viewports retain the existing, labelled local scrolling navigation. */
-@media (min-width: 64rem) {
-  .app-shell-wide {
-    display: grid;
-    grid-template-columns: 11rem minmax(0, 1fr);
-    column-gap: var(--space-xl);
-    align-items: start;
-  }
-  .app-shell-wide > .topbar {
-    grid-column: 1 / -1;
-    border-bottom: 1px solid var(--line);
-    padding-bottom: var(--space-sm);
-  }
-  .app-shell-wide > .workspace-nav {
-    flex-direction: column;
-    align-items: stretch;
-    gap: var(--space-2xs);
-    padding: var(--space-sm) 0;
-    margin-top: var(--space-sm);
-    border: 0;
-    border-radius: 0;
-    background: var(--canvas);
-    box-shadow: none;
-    top: 1rem;
-  }
-  .app-shell-wide > .workspace-nav a {
-    white-space: normal;
-  }
-  .app-shell-wide > .workspace-nav a.is-active {
-    box-shadow: inset 3px 0 0 var(--forest);
-  }
-  .app-shell-wide > .dashboard {
-    min-width: 0;
-    padding-top: var(--space-xl);
-  }
-  .app-shell-wide .status-banner {
-    top: 1rem;
-  }
-  /* 頁尾跨整列；放在側欄那一格會把「工作臺」擠成兩行。 */
-  .app-shell-wide > .app-footer {
-    grid-column: 1 / -1;
-  }
-}
 
-.topbar {
+/* ---------------------------------------------------------------
+ * 工作臺外框：桌機左側欄（>64rem 216px、平板 88px 圖示在上）、手機頂列加底部五格導覽。
+ * DOM 順序是頁首（標誌、找預約、提醒、導覽、其他工作區、帳號）→ 內容；桌機用
+ * flex 的 margin 把提醒與帳號推到側欄底部，手機由 workspace-tabs.js 把「其他
+ * 工作區」與帳號搬進「更多」面板——同一個功能只有一份節點。
+ * 淡彩 token 在這裡定義：它在 workbench.css，永遠與 styles.css、日曆審核頁同載入，
+ * 預約頁不必多下載。
+ * --------------------------------------------------------------- */
+:root {
+  /* 工作臺的淡彩（早上蜜黃、下午葉綠、傍晚霧藍；紅只給過時與錯誤，灰給已結束）。
+     -1 是淺端、-2 是深端，成對做 linear-gradient(112deg, -1, -2)；上面的字一律
+     用 --ink，對比以深端為底量過。 */
+  --tint-honey-1: #fcf3d9;
+  --tint-honey-2: #f2dc9f;
+  --tint-leaf-1: #e9f4e7;
+  --tint-leaf-2: #b9dabf;
+  --tint-mist-1: #e6eff5;
+  --tint-mist-2: #b9d1e0;
+  --tint-alert-1: #f8e3dd;
+  --tint-alert-2: #edc1b6;
+  --tint-quiet-1: #f3f5f3;
+  --tint-quiet-2: #e3e8e3;
+  /* 只給大數字（件數、時間）的系統襯線字，不載入網路字型。 */
+  --font-figure: var(--font-serif-tc);
+  /* 手機底部導覽的高度（不含 safe-area）；內容尾端與捲動定位都要讓出它。 */
+  --tabs-height: 3.75rem;
+  --nav-width: 13.5rem;
+}
+:root[data-theme='warm'] {
+  --tint-honey-1: #f8efd2;
+  --tint-honey-2: #ead9a0;
+  --tint-leaf-1: #e6eedb;
+  --tint-leaf-2: #bccfa8;
+  --tint-mist-1: #e4e9ee;
+  --tint-mist-2: #b9c9d6;
+  --tint-alert-1: #f5e2d8;
+  --tint-alert-2: #e5bfae;
+  --tint-quiet-1: #efece3;
+  --tint-quiet-2: #e0dccf;
+}
+/* 深色的淡彩是暗底上微亮的色帶，字用亮的 --ink。 */
+:root[data-theme='dark'] {
+  --tint-honey-1: #2e2615;
+  --tint-honey-2: #4a3d1d;
+  --tint-leaf-1: #1c2e24;
+  --tint-leaf-2: #2c4a3a;
+  --tint-mist-1: #1c2735;
+  --tint-mist-2: #2c4157;
+  --tint-alert-1: #35201f;
+  --tint-alert-2: #5a2f2b;
+  --tint-quiet-1: #1d2621;
+  --tint-quiet-2: #2a352f;
+}
+.app-shell {
   display: grid;
-  grid-template-columns: minmax(12rem, auto) minmax(9rem, 1fr) auto;
+  grid-template-columns: var(--nav-width) minmax(0, 1fr);
+  min-height: 100vh;
 }
-.topbar-context {
-  justify-self: center;
+.topbar {
+  background: linear-gradient(
+    176deg,
+    var(--tint-honey-1),
+    var(--tint-leaf-1) 48%,
+    var(--tint-mist-1)
+  );
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-3xs);
+  height: 100vh;
+  height: 100dvh;
+  overflow-y: auto;
+  padding: var(--space-md) var(--space-xs) var(--space-xs);
+  position: sticky;
+  top: 0;
 }
-/* 副標只在 <wbr> 處換行，放大文字時不留孤字（ART-T7）。 */
+.topbar .brand {
+  gap: var(--space-xs);
+  padding: 0 var(--space-2xs) var(--space-sm);
+}
+.brand-mark {
+  aspect-ratio: 57 / 80;
+  display: block;
+  filter: var(--brand-mark-filter);
+  height: 4rem;
+  width: auto;
+}
+.topbar .brand strong {
+  font-size: var(--text-md);
+}
 .topbar .brand small {
+  color: var(--ink-muted);
+  letter-spacing: var(--tracking-wide);
+  margin: 0;
+  text-transform: none;
   word-break: keep-all;
 }
-.topbar-command {
+.topbar > * {
+  order: 1;
+}
+.topbar > .brand {
+  order: 0;
+}
+.topbar > .notification-center {
+  order: 3;
+}
+.topbar > .topbar-tools {
+  order: 4;
+}
+.workspace-nav ul {
+  display: grid;
+  gap: var(--space-4xs);
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.workspace-nav > div > p {
+  color: var(--ink-muted);
+  font-size: var(--text-micro);
+  margin: 0;
+  padding: var(--space-md) var(--space-xs) var(--space-3xs);
+}
+.workspace-nav a,
+.nav-bell,
+.topbar-find {
   align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
   display: flex;
-  gap: var(--space-2xs);
-  justify-self: end;
-  min-width: 0;
+  font: inherit;
+  gap: var(--space-xs);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-xs);
+  text-align: left;
+  text-decoration: none;
+  width: 100%;
+}
+.workspace-nav a:hover,
+.nav-bell:hover,
+.topbar-find:hover {
+  background: color-mix(in srgb, var(--surface) 60%, transparent);
+}
+.workspace-nav a.is-active {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line);
+  font-weight: var(--weight-bold);
+}
+.workspace-nav a.is-active [data-icon] {
+  color: var(--forest);
+}
+.workspace-nav [data-icon],
+.nav-bell [data-icon],
+.topbar-find [data-icon],
+.topbar-account [data-icon],
+.bell-kind [aria-hidden],
+.section-heading .button [data-icon],
+#notification-close {
+  display: inline-grid;
+  flex: none;
+  font-size: var(--text-md);
+  place-items: center;
+}
+/* 件數：回診旁是還沒約的筆數，鈴鐺上是要人處理的提醒。 */
+.workspace-nav em,
+.nav-bell-dot {
+  background: var(--tint-leaf-2);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  font-size: var(--text-micro);
+  font-style: normal;
+  font-weight: var(--weight-bold);
+  line-height: 1.5rem;
+  margin-left: auto;
+  min-width: 1.5rem;
+  padding: 0 var(--space-2xs);
+  text-align: center;
+}
+.nav-bell-dot {
+  background: var(--tint-alert-2);
+}
+.topbar > .topbar-find,
+.nav-more {
+  display: none;
+}
+a.button {
+  text-decoration: none;
+}
+.notification-center {
+  margin-top: auto;
   position: relative;
 }
 .topbar-tools {
-  margin-left: 0;
+  border-top: 1px solid var(--line-strong);
+  display: grid;
+  gap: var(--space-3xs);
+  margin-top: var(--space-2xs);
+  padding-top: var(--space-2xs);
 }
-.topbar-tools > summary {
-  display: none;
+.topbar-account {
+  align-items: center;
+  display: flex;
+  font-weight: var(--weight-bold);
+  gap: var(--space-xs);
+  margin: 0;
+  min-height: var(--control-height-md);
+  overflow-wrap: anywhere;
+  padding: 0 var(--space-xs);
 }
-/* 工作臺的固定表頭比患者頁高（多一列導覽），所以錨點要讓開更多。 */
+/* 線上預覽／測試環境的標示：看得到，但只是一行小字。 */
+.environment-note {
+  color: var(--ink-muted);
+  font-size: var(--text-micro);
+  margin: 0;
+  padding: 0 var(--space-xs);
+}
+.topbar-actions {
+  display: grid;
+  gap: var(--space-2xs);
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding-top: var(--space-2xs);
+}
+.topbar-actions .button {
+  min-height: var(--control-height-md);
+  padding-block: 0;
+  text-decoration: none;
+  width: 100%;
+}
+.topbar-actions .session-picker {
+  align-items: center;
+  display: grid;
+  font-size: var(--text-micro);
+  gap: var(--space-2xs);
+  grid-column: 1 / -1;
+  grid-template-columns: auto minmax(0, 1fr);
+}
+.topbar-actions .session-picker select {
+  min-width: 0;
+  width: 100%;
+}
+.dashboard {
+  margin-inline: auto;
+  max-width: 70rem;
+  min-width: 0;
+  padding: var(--space-xl) var(--space-xl) 4rem;
+  width: 100%;
+}
+/* 每頁頁首：標題在左、主要動作在右；一頁只有一個主要動作。 */
+.workspace-section {
+  scroll-margin-top: var(--scroll-anchor-offset);
+}
+.section-heading {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  margin-bottom: var(--space-sm);
+  min-height: var(--control-height-md);
+}
+.section-heading > div,
+.section-heading h2 {
+  margin: 0 auto 0 0;
+}
+.section-heading h2 {
+  font-size: var(--text-xl);
+  line-height: var(--leading-tight);
+}
+.section-heading > .section-description {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.section-heading .button {
+  gap: var(--space-2xs);
+  margin-left: auto;
+}
+.heading-date {
+  color: var(--ink-muted);
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
+  margin-left: var(--space-xs);
+}
+/* 同步列（資料更新於 HH:MM、重新整理）：頁首正下方一行，線上模式才出現。 */
+.sync-line {
+  align-items: center;
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-xs);
+  margin: 0 0 var(--space-sm);
+}
+.sync-line .text-button {
+  margin: 0;
+}
+/* 主要按鈕：淡彩底、看得見的邊框（預約頁同一組 token）。 */
+.button-primary {
+  background: var(--action-face);
+  border: 1px solid var(--action-line);
+  box-shadow: none;
+  color: var(--action-ink);
+}
+.button-primary:not(:disabled):hover {
+  background: var(--action-face);
+  border-color: var(--action-line-strong);
+}
+/* 今日提醒彈窗：每種提醒一列，顏色與圖示不同。 */
+.notification-popover {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  bottom: var(--space-sm);
+  box-shadow: var(--elevation-3);
+  left: calc(var(--nav-width) + var(--space-2xs));
+  max-height: calc(100dvh - var(--space-xl));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: var(--space-sm);
+  position: fixed;
+  width: min(24rem, calc(100vw - var(--nav-width) - var(--space-lg)));
+  z-index: 30;
+}
+#notification-popover > div {
+  align-items: center;
+  display: flex;
+  gap: var(--space-xs);
+  justify-content: space-between;
+  margin-bottom: var(--space-2xs);
+}
+#notification-popover h2,
+.notification-popover > p {
+  margin: 0;
+}
+.notification-popover > p {
+  color: var(--ink-muted);
+  margin-bottom: var(--space-xs);
+}
+/* 關閉鈕的可點區 44px。 */
+#notification-close {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--forest-dark);
+  min-height: var(--control-height-md);
+  min-width: var(--control-height-md);
+}
+#notification-list {
+  display: grid;
+  gap: var(--space-2xs);
+  list-style: none;
+  margin: 0 0 var(--space-sm);
+  padding: 0;
+}
+.bell-kind {
+  align-items: center;
+  border: 0;
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  gap: var(--space-xs);
+  grid-template-columns: 1.5rem 2.75rem minmax(0, 1fr) 1.25rem;
+  min-height: 4rem;
+  padding: var(--space-2xs) var(--space-xs) var(--space-2xs) var(--space-sm);
+  text-align: left;
+  width: 100%;
+}
+.bell-kind:hover {
+  filter: brightness(0.97);
+}
+.bell-kind b {
+  font-family: var(--font-figure);
+  font-size: var(--text-xl);
+  font-variant-numeric: tabular-nums;
+  font-weight: var(--weight-regular);
+  line-height: 1;
+  text-align: center;
+}
+.bell-kind.is-overdue {
+  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+}
+.bell-kind.is-today {
+  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
+}
+.bell-kind.is-self {
+  background: linear-gradient(112deg, var(--tint-quiet-1), var(--tint-quiet-2));
+}
+/* 平板：側欄縮成 88px，圖示在上、文字在下。 */
+@media (min-width: 48.01rem) and (max-width: 64rem) {
+  :root {
+    --nav-width: 5.5rem;
+  }
+  .topbar {
+    padding-inline: var(--space-4xs);
+  }
+  .topbar .brand {
+    justify-content: center;
+    padding-inline: 0;
+  }
+  .topbar .brand > span,
+  .workspace-nav > div > p {
+    display: none;
+  }
+  .workspace-nav a,
+  .nav-bell {
+    flex-direction: column;
+    font-size: var(--text-micro);
+    gap: var(--space-4xs);
+    justify-content: center;
+    line-height: 1.3;
+    min-height: 3.5rem;
+    padding: var(--space-2xs) var(--space-4xs);
+    position: relative;
+    text-align: center;
+  }
+  .workspace-nav em,
+  .nav-bell-dot {
+    margin: 0;
+    position: absolute;
+    right: var(--space-3xs);
+    top: 0;
+  }
+  .topbar-account {
+    flex-direction: column;
+    font-size: var(--text-micro);
+    gap: 0;
+    justify-content: center;
+    padding: 0;
+    text-align: center;
+  }
+  .environment-note {
+    padding: 0;
+    text-align: center;
+  }
+  .topbar-actions .button {
+    font-size: var(--text-micro);
+    padding-inline: var(--space-4xs);
+  }
+  .dashboard {
+    padding-inline: var(--space-lg);
+  }
+}
+@media (max-width: 48rem) {
+  .app-shell {
+    display: block;
+  }
+  .topbar {
+    align-items: center;
+    background: linear-gradient(
+      100deg,
+      var(--tint-honey-1),
+      var(--tint-leaf-1) 52%,
+      var(--tint-mist-1)
+    );
+    flex-direction: row;
+    gap: var(--space-2xs);
+    height: auto;
+    overflow: visible;
+    padding: var(--space-2xs) var(--space-2xs) var(--space-2xs) var(--space-sm);
+    position: static;
+  }
+  .topbar .brand {
+    flex: 1;
+    padding: 0;
+  }
+  .topbar .brand small {
+    overflow-wrap: anywhere;
+  }
+  .brand-mark {
+    height: 2.75rem;
+  }
+  .topbar > .topbar-find,
+  .nav-bell {
+    display: flex;
+    justify-content: center;
+    min-height: var(--control-height-md);
+    padding: 0;
+    width: var(--control-height-md);
+  }
+  .nav-bell {
+    position: relative;
+  }
+  .nav-bell-label {
+    block-size: 1px;
+    clip-path: inset(50%);
+    inline-size: 1px;
+    overflow: hidden;
+    position: absolute;
+  }
+  .nav-bell-dot {
+    margin: 0;
+    position: absolute;
+    right: 0;
+    top: 0;
+  }
+  .notification-center {
+    margin: 0;
+  }
+  /* 底部五格導覽：今天、本週、回診、日曆、更多。 */
+  #workspace-navigation {
+    background: var(--surface);
+    border-top: 1px solid var(--line-strong);
+    bottom: 0;
+    left: 0;
+    padding-bottom: env(safe-area-inset-bottom);
+    position: fixed;
+    right: 0;
+    z-index: 20;
+  }
+  .nav-more {
+    display: block;
+  }
+  #workspace-navigation ul {
+    gap: 0;
+    grid-template-columns: repeat(5, minmax(0, 1fr));
+  }
+  #workspace-navigation a {
+    border-radius: 0;
+    flex-direction: column;
+    font-size: var(--text-micro);
+    gap: var(--space-4xs);
+    justify-content: center;
+    line-height: 1.3;
+    min-height: var(--tabs-height);
+    padding: var(--space-3xs);
+    position: relative;
+    text-align: center;
+  }
+  #workspace-navigation a.is-active {
+    background: none;
+    box-shadow: inset 0 0.2rem 0 var(--forest);
+  }
+  #workspace-navigation em {
+    margin: 0;
+    position: absolute;
+    right: calc(50% - 1.75rem);
+    top: var(--space-4xs);
+  }
+  .app-shell[data-typing] #workspace-navigation {
+    display: none;
+  }
+  .dashboard {
+    padding: var(--space-xs) var(--space-sm)
+      calc(var(--tabs-height) + var(--space-xl) + env(safe-area-inset-bottom));
+  }
+  html {
+    scroll-padding-bottom: calc(
+      var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
+    );
+  }
+  .section-heading h2 {
+    font-size: var(--text-xl);
+  }
+  .notification-popover {
+    bottom: auto;
+    inset-inline: var(--space-sm);
+    left: auto;
+    top: var(--space-sm);
+    width: auto;
+  }
+  #workspace-more-nav a {
+    min-height: 3.25rem;
+  }
+}
+@media (forced-colors: active) {
+  .workspace-nav a.is-active {
+    outline: 2px solid Highlight;
+  }
+  .bell-kind {
+    border: 1px solid ButtonText;
+  }
+}
+
 :root {
-  --scroll-anchor-offset: 8.5rem;
+  --scroll-anchor-offset: var(--space-sm);
 }
-.workspace-section,
-.workflow-disclosure,
 .follow-up-workflow {
   scroll-margin-top: var(--scroll-anchor-offset);
 }
@@ -111,56 +609,7 @@ html.synthetic-workbench-ready .cp-boot-status {
 [data-settings-pending] > :not(.section-heading, .settings-note) {
   display: none;
 }
-/* 不透明底：半透明會讓 hero 文字透出來疊在導覽列上（2026-07-22 截圖回報）。 */
-/* 手機以 disclosure 顯示完整清單；未初始化時仍保留原生錨點。 */
-.workspace-nav-toggle {
-  display: none;
-}
-.workspace-nav {
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  box-shadow: none;
-  border-radius: var(--radius-lg);
-  display: flex;
-  gap: var(--space-3xs);
-  margin: var(--space-2xs) 0 var(--space-md);
-  overflow-x: auto;
-  padding: var(--space-2xs);
-  position: sticky;
-  scroll-snap-type: x proximity;
-  top: 0.5rem;
-  z-index: 8;
-  /* 捲軸本身在手機是覆蓋式的，佔不到空間，但露出來會壓在項目上。 */
-  scrollbar-width: none;
-}
-.workspace-nav::-webkit-scrollbar {
-  display: none;
-}
-.workspace-nav a {
-  scroll-snap-align: start;
-  align-items: center;
-  border-radius: var(--radius-sm);
-  color: var(--ink-muted);
-  display: inline-flex;
-  flex: 0 0 auto;
-  font-size: var(--text-body);
-  font-weight: var(--weight-bold);
-  min-height: var(--control-height-md);
-  padding: var(--space-xs) var(--space-xs);
-  text-decoration: none;
-}
-.workspace-nav a:hover,
-.workspace-nav a:focus-visible {
-  background: var(--forest-light);
-  color: var(--forest-dark);
-}
-/* 目前分頁：底色以外再加下緣線，不單靠顏色表達（另有 aria-current）。 */
-.workspace-nav a.is-active {
-  background: var(--forest-light);
-  box-shadow: inset 0 -0.18rem 0 var(--forest);
-  color: var(--forest-dark);
-}
+
 /* 全域狀態列：sticky 讓它在整頁任何捲動位置都看得到。長頁面上只放頂端
    等於沒有回饋——操作者在表單位置看不到成功或失敗。top 需讓出上方導覽列。 */
 .status-banner {
@@ -177,7 +626,7 @@ html.synthetic-workbench-ready .cp-boot-status {
   min-height: 2.9rem;
   padding: var(--space-xs) var(--space-sm);
   position: sticky;
-  top: 4.1rem;
+  top: var(--space-2xs);
   /* 文字是**就地換掉**的，所以「它剛剛變了」沒有任何位置線索。用底色與文字色的
      漸變（效果類，fast）帶出那個變化——這不是裝飾，是唯一的視覺提示。 */
   transition:
@@ -220,15 +669,8 @@ html.synthetic-workbench-ready .cp-boot-status {
   line-height: var(--leading-tight);
   margin: 0;
 }
-/* 2026-11-16 頂欄「患者預約頁」與登出鈕同為次要按鈕：去掉 a 的預設底線，高度 44px（S-V5）。 */
-.topbar-actions a.button {
-  min-height: var(--control-height-md);
-  text-decoration: none;
-}
+
 /* 2026-11-20 內嵌 SVG 共用線稿樣式移進 CSS，讓 /index.html 維持在 10 KiB 預算內。 */
-.nav-bell > svg,
-.topbar-tools > summary > [data-icon] > svg,
-.workspace-nav-toggle > svg,
 .summary-action-icon > svg {
   fill: none;
   height: 20px;
@@ -238,66 +680,13 @@ html.synthetic-workbench-ready .cp-boot-status {
   stroke-width: 1.7;
   width: 20px;
 }
-.workspace-nav-toggle > svg {
-  stroke-width: 2;
-}
+
 .summary-action-icon > svg {
   height: 12px;
   stroke-width: 3;
   width: 12px;
 }
-/* 2026-11-16 導覽分組（S-U3）：標籤是純文字、不可點；清單去掉項目符號。
-   寬螢幕與手機展開都直排；平板橫向捲動時兩組並排。 */
-.workspace-nav > div {
-  align-items: center;
-  display: flex;
-  flex: 0 0 auto;
-  gap: var(--space-3xs);
-}
-.workspace-nav > div ul {
-  align-items: center;
-  display: flex;
-  gap: var(--space-3xs);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.workspace-nav > div > p {
-  color: var(--ink-muted);
-  flex: 0 0 auto;
-  font-size: var(--text-micro);
-  font-weight: var(--weight-bold);
-  margin: 0;
-  padding: 0 var(--space-2xs);
-}
-.workspace-nav > div:not(:first-child) {
-  border-left: 1px solid var(--line);
-  margin-left: var(--space-2xs);
-  padding-left: var(--space-2xs);
-}
-@media (min-width: 64rem) {
-  .app-shell-wide > .workspace-nav > div,
-  .app-shell-wide > .workspace-nav > div ul {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .app-shell-wide > .workspace-nav > div:not(:first-child) {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-    margin-left: 0;
-    margin-top: var(--space-xs);
-    padding-left: 0;
-    padding-top: var(--space-xs);
-  }
-  .app-shell-wide > .workspace-nav > div > p {
-    padding: 0 var(--space-xs);
-  }
-  /* 分組多包一層 li，連結要撐滿側欄寬，選中底色才會跟分組前一樣整條。 */
-  .app-shell-wide > .workspace-nav > div li {
-    display: flex;
-    flex-direction: column;
-  }
-}
+
 .session-picker {
   align-items: center;
   color: var(--ink-muted);
@@ -318,54 +707,7 @@ html.synthetic-workbench-ready .cp-boot-status {
 .button-danger-outline:hover {
   background: var(--danger-light);
 }
-.compact-hero {
-  grid-template-columns: minmax(0, 1.6fr) minmax(18rem, 0.6fr);
-  padding: var(--space-sm) var(--space-lg);
-}
-/* hero 是深色底（任何主題都是）：重新整理鈕不能用 --forest（深色主題 1.37:1）。 */
-.environment-card .text-button {
-  border-color: var(--on-inverse-line);
-  color: var(--on-inverse-accent);
-}
-.environment-card .text-button:hover {
-  background: var(--on-inverse-line);
-  border-color: var(--on-inverse-accent);
-  color: var(--on-inverse);
-}
-/* 2026-11-16：原 h1#workspace-title 改成 p（頁面 h1 只留 visually-hidden 那個），樣式照 h1 搬過來。 */
-#workspace-title {
-  font-family: var(--font-serif);
-  font-size: clamp(
-    var(--text-2xl),
-    calc(var(--text-2xl) * 0.5 + 2.25vw),
-    var(--text-3xl)
-  );
-  letter-spacing: var(--tracking-display);
-  line-height: var(--leading-display);
-  margin-bottom: var(--space-2xs);
-}
-/* R-2：收合鈕要一直看得出能點，給外框與方向箭頭（inline-flex 會吃掉原生三角形）。 */
-.compact-hero details > summary {
-  align-items: center;
-  border: 1px solid var(--on-inverse-muted);
-  border-radius: var(--radius-pill);
-  cursor: pointer;
-  display: inline-flex;
-  gap: var(--space-2xs);
-  list-style: none;
-  min-height: 2.75rem;
-  padding: 0 var(--space-sm);
-}
-.compact-hero details > summary::-webkit-details-marker {
-  display: none;
-}
-.compact-hero details > summary:focus-visible {
-  outline: 3px solid var(--on-inverse);
-  outline-offset: 3px;
-}
-.compact-hero details[open] > :not(summary) {
-  margin-top: var(--space-2xs);
-}
+
 /* 主管發布的公告帶，排在深色主視覺下方；原本沒有樣式，字直接貼著卡片底。 */
 .operations-announcement {
   align-items: baseline;
@@ -382,13 +724,6 @@ html.synthetic-workbench-ready .cp-boot-status {
 .operations-announcement[hidden] {
   display: none;
 }
-/* 各區塊的說明句對齊標題的基線，不對齊「眉標＋標題」整塊；手機版已改直排，不套用。 */
-@media (min-width: 48.0625rem) {
-  .section-heading {
-    align-items: flex-end;
-    align-items: last baseline;
-  }
-}
 /* 分區標題只在 <wbr> 與標點處換行，不留「管理」拆成「管／理」的孤字（ART-T7）；整行
    都放不下時才在任意處斷，不撐出橫捲（break-word 不會縮小最小寬度）。 */
 .section-heading h2 {
@@ -402,41 +737,6 @@ html.synthetic-workbench-ready .cp-boot-status {
 /* 手機上卡片改成「標籤／數字＋動作」的矮卡，三張不必各佔一整屏高度；
    放不下時（200% 字級）動作自動換到下一列，不撐出水平捲動。 */
 @media (max-width: 48rem) {
-  /* 手機上深色主視覺原本約佔大半屏；內容一句不刪，只收字級與間距，
-     目前帳號那欄改成「帳號名＋版本標籤」同一列。 */
-  .compact-hero {
-    gap: var(--space-sm);
-    padding: var(--space-md) var(--space-sm);
-  }
-  .compact-hero #workspace-title {
-    font-size: var(--text-xl);
-    margin-bottom: var(--space-2xs);
-  }
-  .compact-hero details > p {
-    margin-bottom: var(--space-2xs);
-  }
-  .compact-hero .environment-card {
-    align-items: center;
-    border-top: 1px solid var(--on-inverse-line);
-    column-gap: var(--space-xs);
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding-top: var(--space-sm);
-  }
-  .compact-hero .environment-card > p {
-    grid-column: 1 / -1;
-  }
-  .compact-hero .environment-card h2 {
-    font-size: var(--text-md);
-    margin-bottom: var(--space-3xs);
-  }
-  .compact-hero .environment-card > p:last-of-type {
-    margin-bottom: 0;
-  }
-  .compact-hero #schedule-version-chip {
-    grid-column: 2;
-    grid-row: 2;
-  }
   #overview .summary-card {
     align-items: center;
     display: flex;
@@ -779,82 +1079,12 @@ html.synthetic-workbench-ready .cp-boot-status {
 }
 
 /* 低頻建檔流程使用漸進揭露，避免大量欄位與時段把櫃台處理清單推到折線下方。 */
-/* 漸進揭露區塊（建立新預約）。
-   上下都要留白：先前只有 `margin-top`，於是它與緊接在下方的批次操作列（只有
-   `margin-bottom`）之間是**零間距**，兩個獨立的容器看起來黏成一塊。相鄰元素各自
-   只宣告單邊 margin 時就會這樣——兩邊都給，靠 margin collapse 取較大值即可。 */
-.workflow-disclosure {
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: none;
-  margin-block: var(--space-lg);
-  overflow: clip;
-}
-.workflow-disclosure > summary,
-.calendar-disclosure > summary,
-.topbar-tools > summary {
-  align-items: center;
-  cursor: pointer;
-  gap: var(--space-xs);
-  list-style: none;
-  min-height: 3.5rem;
-}
-.workflow-disclosure > summary {
-  display: flex;
-  padding: var(--space-sm) var(--space-sm);
-}
-.workflow-disclosure > summary::-webkit-details-marker,
-.calendar-disclosure > summary::-webkit-details-marker,
-.topbar-tools > summary::-webkit-details-marker {
-  display: none;
-}
-.workflow-disclosure > summary > span:nth-child(2),
-.calendar-disclosure > summary > span:nth-child(2) {
-  display: grid;
-  gap: var(--space-4xs);
-}
-.workflow-disclosure > summary small,
-.calendar-disclosure > summary small {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-}
-.workflow-summary-icon {
-  align-items: center;
-  background: var(--forest-light);
-  border-radius: var(--radius-circle);
-  color: var(--forest-dark);
-  display: inline-flex;
-  flex: 0 0 auto;
-  font-size: var(--text-body);
-  height: 2rem;
-  justify-content: center;
-  width: 2rem;
-}
-.workflow-summary-chevron {
-  font-size: var(--text-md);
-  margin-left: auto;
-  transition: transform var(--motion-fast) var(--ease-standard);
-}
-details[open] > summary .workflow-summary-chevron {
-  transform: rotate(180deg);
-}
-.workflow-disclosure > summary:hover {
-  background: var(--forest-light);
-}
-.workflow-disclosure > summary:focus-visible,
-.calendar-disclosure > summary:focus-visible,
-.topbar-tools > summary:focus-visible {
-  outline: 3px solid var(--focus-ring);
-  outline-offset: -3px;
-}
+
 #booking-workflow > div {
   border-top: 1px solid var(--line);
   padding: 0 var(--space-sm) var(--space-md);
 }
-.calendar-disclosure > summary {
-  display: none;
-}
+
 .follow-up-workflow {
   margin-top: var(--space-lg);
 }
@@ -945,71 +1175,6 @@ details[open] > summary .workflow-summary-chevron {
   }
 }
 @media (max-width: 48rem) {
-  .topbar {
-    align-items: center;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto;
-    padding-bottom: var(--space-xs);
-  }
-  .topbar-context {
-    display: none;
-  }
-  .topbar-command {
-    align-self: center;
-    display: flex;
-    grid-column: 2;
-    grid-row: 1;
-    justify-self: end;
-  }
-  .brand {
-    grid-column: 1;
-    grid-row: 1;
-  }
-  .topbar-actions {
-    align-items: stretch;
-    width: min(20rem, calc(100vw - 2 * var(--space-sm)));
-  }
-  .topbar-tools {
-    margin-left: 0;
-    position: relative;
-    width: auto;
-  }
-  .topbar-tools > summary {
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-md);
-    display: flex;
-    /* 圖示下方寫出「設定」：只有圖示時看不出是什麼（F-1201-16）。上下排，
-       寬度仍是原本的 44px，320 寬放大文字時頂列不會被撐寬。 */
-    flex-direction: column;
-    font-size: var(--text-micro);
-    gap: 0;
-    justify-content: center;
-    line-height: var(--leading-tight);
-    min-height: 2.75rem;
-    min-width: 2.75rem;
-    padding: var(--space-3xs);
-  }
-  /* 登出排最後並隔開，不緊貼主題選單（workbench-A2）。 */
-  .topbar-tools #logout {
-    margin-top: var(--space-sm);
-  }
-  .topbar-tools[open] > summary {
-    background: var(--forest-light);
-    color: var(--forest-dark);
-  }
-  .topbar-tools > .topbar-actions {
-    background: var(--surface);
-    border: 1px solid var(--line);
-    border-radius: var(--radius-md);
-    box-shadow: none;
-    margin-top: var(--space-2xs);
-    padding: var(--space-xs);
-    position: absolute;
-    right: 0;
-    top: 100%;
-    z-index: 18;
-  }
   .session-picker {
     align-items: stretch;
     flex-direction: column;
@@ -1018,36 +1183,7 @@ details[open] > summary .workflow-summary-chevron {
   .session-picker select {
     width: 100%;
   }
-  .workspace-nav-toggle:not([hidden]) {
-    display: flex;
-    justify-content: space-between;
-    width: 100%;
-  }
-  .workspace-nav {
-    align-items: stretch;
-    border-radius: var(--radius-sm);
-    flex-direction: column;
-    margin-inline: calc(var(--space-3xs) * -1);
-    overflow: visible;
-    position: static;
-    scroll-snap-type: none;
-  }
-  .workspace-nav[data-collapsed='true'] {
-    display: none;
-  }
-  .workspace-nav > div,
-  .workspace-nav > div ul {
-    align-items: stretch;
-    flex-direction: column;
-  }
-  .workspace-nav > div:not(:first-child) {
-    border-left: 0;
-    border-top: 1px solid var(--line);
-    margin-left: 0;
-    margin-top: var(--space-2xs);
-    padding-left: 0;
-    padding-top: var(--space-2xs);
-  }
+
   /* 成功或錯誤的結果訊息要留在視窗內（建立預約後表單收起、頁面停在頁尾，
      static 的訊息會在畫面外）；info 狀態維持 static。 */
   .status-banner {
@@ -1070,12 +1206,6 @@ details[open] > summary .workflow-summary-chevron {
       var(--scroll-anchor-offset),
       calc(var(--status-height) + var(--space-xs))
     );
-  }
-  .workspace-section {
-    margin-top: var(--space-lg);
-  }
-  .compact-hero {
-    grid-template-columns: 1fr;
   }
   #task-list {
     grid-template-columns: 1fr;
@@ -1174,31 +1304,6 @@ details[open] > summary .workflow-summary-chevron {
     right: auto;
     max-width: calc(100vw - 3rem);
   }
-  .calendar-disclosure {
-    background: var(--surface);
-    border: 1px solid var(--line-strong);
-    border-radius: var(--radius-lg);
-    overflow: clip;
-  }
-  .calendar-disclosure > summary {
-    display: flex;
-    padding: var(--space-xs) var(--space-sm);
-  }
-  .calendar-disclosure[open] > summary {
-    border-bottom: 1px solid var(--line);
-  }
-  .calendar-disclosure .week-view-heading {
-    border-top: 0;
-    margin: 0;
-    padding: var(--space-xs);
-  }
-  .calendar-disclosure .week-view-heading h3 {
-    display: none;
-  }
-  .calendar-disclosure .week-view,
-  .calendar-disclosure .week-view-legend {
-    margin-inline: var(--space-xs);
-  }
 }
 
 @media (max-width: 30rem) {
@@ -1224,41 +1329,6 @@ details[open] > summary .workflow-summary-chevron {
 /* 200% 文字縮放時 320px 視窗等同極窄內容欄：保留標誌、診所名稱、英文副標與兩個
    44px 以上操作目標。品牌文字可縮排換行，設定選單則留在 popover 內。 */
 @media (max-width: 30rem) {
-  .app-shell {
-    padding-inline: var(--space-2xs);
-  }
-  /* 品牌名不再一字一行（#1）：頂列可換行，放不下時通知與設定移到下一列。
-     styles.css 的 ≤48rem 把 .topbar 設成直向 flex（工作臺在那個寬度改用 grid，所以
-     先前沒影響）；這裡改回 flex 要一併改回橫向，否則 390 寬時品牌與通知被拆成兩列
-     （E2b 第六輪）。 */
-  .topbar {
-    align-items: center;
-    column-gap: var(--space-xs);
-    display: flex;
-    flex-direction: row;
-    flex-wrap: wrap;
-  }
-  .topbar .brand {
-    flex: 1 1 auto;
-  }
-  .topbar .brand strong {
-    white-space: nowrap;
-  }
-  .topbar .brand > span {
-    min-width: 0;
-  }
-  .topbar .brand small {
-    overflow-wrap: anywhere;
-  }
-  .compact-hero {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .compact-hero > * {
-    min-width: 0;
-  }
-  .compact-hero :is(h1, h2, p, li, span) {
-    overflow-wrap: anywhere;
-  }
   .status-chip {
     overflow-wrap: anywhere;
     white-space: normal;
@@ -1507,16 +1577,6 @@ select {
   white-space: nowrap;
 }
 /* F-W12-20：導覽列放不下時，右緣漸層遮罩提示還有項目；背景色與 .workspace-nav 相同。 */
-@media (min-width: 48.01rem) {
-  .workspace-nav {
-    background:
-      linear-gradient(to left, var(--surface) 30%, transparent) right / 2rem
-        100% no-repeat local,
-      linear-gradient(to left, var(--line-strong), transparent) right / 0.75rem
-        100% no-repeat scroll,
-      var(--surface);
-  }
-}
 /* 列內的表單（個管指派）只是控制項的容器，不該再撐出自己的間距。 */
 .data-table td > form {
   margin: 0;
@@ -2184,14 +2244,7 @@ select {
   background: var(--amber-light);
   border: 1px solid var(--amber);
 }
-/* 鈴鐺自 2026-07-27 起有兩種通知，每一列因此要寫出自己的原因。
-   排序位置不是任何人讀得到的線索。 */
-.bell-reason {
-  color: var(--ink-muted);
-  font-size: var(--text-micro);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-label);
-}
+
 /* 「你剛才點的是這一列」。
  *
  * 從週檢視點事件、或處置完成後捲到某一筆時，畫面會跳到清單的中間——沒有這個提示
@@ -2625,121 +2678,6 @@ select {
   border-left: 0.28rem solid var(--info-text);
 }
 
-/* 導覽鈴鐺與紅點提醒。popover 絕對定位，所以開關不會把 header 撐高。 */
-.notification-center {
-  position: relative;
-}
-/* 通知鈴鐺是純圖示按鈕，所以更需要一個看得見的容器：先前是完全透明、沒有邊框，
-   在深色 header 上只剩一個浮著的圖示，看不出是可以按的控制項。 */
-.nav-bell {
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--ink-muted);
-  display: inline-flex;
-  font-size: var(--text-md);
-  height: 2.75rem;
-  justify-content: center;
-  margin-left: 0;
-  position: relative;
-  width: 2.75rem;
-}
-.nav-bell:hover {
-  background: var(--forest-light);
-  border-color: var(--forest);
-  color: var(--forest-dark);
-}
-.nav-bell:hover,
-.nav-bell.has-alert {
-  color: var(--forest-dark);
-}
-.nav-bell-dot {
-  background: var(--danger);
-  border: 2px solid var(--surface);
-  border-radius: var(--radius-circle);
-  height: 0.7rem;
-  position: absolute;
-  right: 0.35rem;
-  top: 0.3rem;
-  width: 0.7rem;
-}
-.notification-popover {
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--elevation-3);
-  max-height: min(32rem, calc(100vh - 6rem));
-  /* 手機工具列收合／展開時跟著可見高（MB-02）；不支援 dvh 的瀏覽器用上一行。 */
-  max-height: min(32rem, calc(100dvh - 6rem));
-  overflow-y: auto;
-  padding: var(--space-sm);
-  position: absolute;
-  right: 0;
-  top: calc(100% + var(--space-2xs));
-  width: min(24rem, calc(100vw - 2 * var(--space-sm)));
-  z-index: 20;
-}
-#notification-popover > div {
-  align-items: center;
-  display: flex;
-  gap: var(--space-xs);
-  justify-content: space-between;
-  margin-bottom: var(--space-xs);
-}
-/* 關閉鈕的可點區 44px（workbench-A14：原本 28×26）；外觀同次要按鈕。 */
-#notification-close {
-  background: var(--surface);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  color: var(--forest-dark);
-  min-height: var(--control-height-md);
-  min-width: var(--control-height-md);
-}
-#notification-popover > div h2,
-.notification-popover > p {
-  margin-bottom: 0;
-}
-.notification-popover > p {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-  margin-bottom: var(--space-xs);
-}
-#notification-list {
-  display: grid;
-  gap: var(--space-xs);
-  list-style: none;
-  margin: 0 0 var(--space-sm);
-  max-height: 16rem;
-  overflow-y: auto;
-  padding: 0;
-}
-@media (max-width: 48rem) {
-  /* 鈴鐺位於手機 header 右側；用 right:0 對齊鈴鐺時，面板左緣會在窄螢幕落到
-     viewport 外。手機改固定在視窗安全內距內，標題、關閉鍵與內容都一定可見。 */
-  .notification-popover {
-    inset-inline: var(--space-sm);
-    max-height: calc(100dvh - var(--space-xl));
-    overscroll-behavior: contain;
-    position: fixed;
-    top: var(--space-sm);
-    /* 左右同為 16px（inset-inline），寬是視窗減 32px（workbench-A14）。 */
-    width: auto;
-  }
-}
-.bell-row {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  display: grid;
-  gap: var(--space-3xs);
-  padding: var(--space-xs) var(--space-xs);
-}
-.bell-row a {
-  color: var(--forest-dark);
-  font-weight: var(--weight-bold);
-  text-decoration: none;
-  width: fit-content;
-}
 /* 匯出卡的「檔案驗證碼」收合列：與其他收合列同樣至少 44px、鍵盤聚焦有框。 */
 .export-verify > summary {
   align-items: center;
@@ -2795,10 +2733,6 @@ select {
  * 改用 Highlight 外框保留狀態（另有 aria-current 作語意備援）。styles.css
  * 已處理共用的焦點框與按鈕；這裡只補工作臺特有的導覽。 */
 @media (forced-colors: active) {
-  .workspace-nav a.is-active {
-    outline: 2px solid Highlight;
-    outline-offset: -2px;
-  }
   /* 高對比下系統會把所有底色抹成同一個顏色，「項目＝底色」這條線索因此消失。
      那沒關係——項目名稱本來就寫在事件的可見文字與 aria-label 裡（WCAG 1.4.1
      要求的正是「顏色不是唯一線索」）。這裡只確保色塊圖例不會變成看不見的方塊。 */
@@ -2977,15 +2911,11 @@ select {
 .appointment-primary-action > span,
 .wv-event-icon,
 .summary-action-icon,
-.workflow-summary-icon,
 .slot-chip-mark,
 .tasks-clear-icon,
-.workflow-summary-chevron,
 .empty-state-icon,
 .appointment-note-button > span,
-#notification-close,
-.week-view-heading button > [data-icon],
-.topbar-tools > summary > [data-icon] {
+.week-view-heading button > [data-icon] {
   display: inline-grid;
   place-items: center;
 }
@@ -2996,10 +2926,7 @@ select {
   stroke-width: 2.6;
   width: 72%;
 }
-.workflow-summary-icon > svg {
-  height: 1.1rem;
-  width: 1.1rem;
-}
+
 /* 圖示外框（viewBox 的留白）不佔橫向空間：佔位寬度與先前的文字符號（⋮、⌄）相當，
    否則表格處置欄變寬，1280 寬放不下（那一欄是 nowrap、寬度跟內容走）。 */
 .action-menu-icon > svg {
@@ -3024,21 +2951,6 @@ select {
 
 /* F-W12-05：769～1023px 沒有收合的設定選單，主題、患者預約頁與登出會換行、
    蓋到主內容下方。這一段不讓它們換行，並讓出環境標籤的欄位。 */
-@media (min-width: 48.0625rem) and (max-width: 63.9375rem) {
-  .topbar {
-    grid-template-columns: minmax(0, 1fr) auto;
-  }
-  .topbar-context {
-    display: none;
-  }
-  .topbar-actions {
-    flex-wrap: nowrap;
-  }
-  .topbar-actions .session-picker select {
-    min-width: 0;
-    width: auto;
-  }
-}
 
 .confirm-dialog.is-notice .confirm-dialog-message {
   white-space: pre-line;
