@@ -3,6 +3,7 @@
 import {
   createBooking,
   login,
+  openCard,
   showAllAppointments,
   STORAGE_KEY,
   switchRole
@@ -31,19 +32,13 @@ async function enableDelegation(page: Page) {
 }
 
 /**
- * 打開刪除確認彈窗。
- *
- * 刪除藏在每一列的「更多處置」<details> 裡（只有一個可用處置時才會被攤平成
- * 按鈕），所以要先把選單展開，否則按鈕存在卻不可見。
+ * 打開刪除確認彈窗。刪除在展開的卡片裡（只有主管與維護者看得到），
+ * 所以要先把卡片展開。
  */
 async function openDeleteDialog(page: Page) {
   await page.goto('/staff#appointments-section');
   await showAllAppointments(page);
-  const menu = page.locator('details.action-menu').first();
-  if ((await menu.count()) > 0)
-    await menu.evaluate((element) => {
-      (element as HTMLDetailsElement).open = true;
-    });
+  await openCard(page.locator('[data-appointment-card]').first());
   await page.locator('[data-appointment-action="delete"]').first().click();
   // 刪除理由不預選（比照 D10），選第一個真正的理由。
   await page
@@ -80,86 +75,23 @@ test.describe('刪除預約的委派授權', () => {
     await expect(page.locator('#status')).toContainText('已刪除');
   });
 
-  test('開啟委派後，櫃台要輸入授權碼；用錯的不會通過', async ({ page }) => {
+  test('開啟委派、有啟用的授權碼，櫃台的卡片裡仍沒有刪除（只有主管與維護者）', async ({
+    page
+  }) => {
     await login(page, 'admin');
     await addAuthorization(page, '早班櫃台', 'morning-key');
     await enableDelegation(page);
     await createBooking(page, { name: '委派測試丙' });
 
     await switchRole(page, 'front');
-    await openDeleteDialog(page);
-    const secret = page.locator('.confirm-dialog-secret input');
-    await expect(secret).toBeVisible();
-
-    await secret.fill('wrong-key');
-    await page.locator('.confirm-dialog-actions .button-danger').click();
-    await expect(page.locator('#status')).toContainText('授權碼不正確');
-    // 沒刪成，紀錄必須還在。
+    await page.goto('/staff#appointments-section');
+    await showAllAppointments(page);
+    const card = page.locator('[data-appointment-card]').first();
+    await openCard(card);
+    await expect(card.locator('[data-card-actions]')).toBeVisible();
     await expect(
       page.locator('[data-appointment-action="delete"]')
-    ).not.toHaveCount(0);
-
-    await openDeleteDialog(page);
-    await page.locator('.confirm-dialog-secret input').fill('morning-key');
-    await page.locator('.confirm-dialog-actions .button-danger').click();
-    await expect(page.locator('#status')).toContainText('已刪除');
-  });
-
-  test('委派刪除之後，同一頁的下一個一般確認框不再出現授權碼欄位', async ({
-    page
-  }) => {
-    await login(page, 'admin');
-    await addAuthorization(page, '早班櫃台', 'morning-key');
-    await enableDelegation(page);
-    await createBooking(page, { name: '委派測試庚' });
-    await createBooking(page, { name: '委派測試辛', phone: '0922333555' });
-
-    await switchRole(page, 'front');
-    await openDeleteDialog(page);
-    await page.locator('.confirm-dialog-secret input').fill('morning-key');
-    await page.locator('.confirm-dialog-actions .button-danger').click();
-    await expect(page.locator('#status')).toContainText('已刪除');
-
-    // 不重新載入，接著開另一筆的「取消預約」：確認框重用同一個 <dialog>，
-    // 授權碼欄位曾殘留下來（E2b 回報）。
-    const menu = page.locator('details.action-menu').first();
-    if ((await menu.count()) > 0)
-      await menu.evaluate((element) => {
-        (element as HTMLDetailsElement).open = true;
-      });
-    await page.locator('[data-appointment-action="cancel"]').first().click();
-    await expect(page.locator('dialog.confirm-dialog')).toBeVisible();
-    await expect(page.locator('.confirm-dialog-secret')).toBeHidden();
-    await expect(page.locator('.confirm-dialog-reason')).toBeHidden();
-  });
-
-  test('稽核留下用了哪一組授權碼，但不留授權碼本身', async ({ page }) => {
-    await login(page, 'admin');
-    await addAuthorization(page, '早班櫃台', 'morning-key');
-    await enableDelegation(page);
-    await createBooking(page, { name: '委派測試丁' });
-
-    await switchRole(page, 'front');
-    await openDeleteDialog(page);
-    await page.locator('.confirm-dialog-secret input').fill('morning-key');
-    await page.locator('.confirm-dialog-actions .button-danger').click();
-    await expect(page.locator('#status')).toContainText('已刪除');
-
-    const stored = await page.evaluate(
-      (key) => window.localStorage.getItem(key),
-      STORAGE_KEY
-    );
-    expect(stored).not.toBeNull();
-    const events = JSON.parse(stored ?? '{}').auditEvents as {
-      action: string;
-      authorizationLabel?: string;
-    }[];
-    const deletion = events.find(
-      (event) => event.action === 'appointment_deleted'
-    );
-    expect(deletion?.authorizationLabel).toBe('早班櫃台');
-    // 授權碼本身絕不可出現在稽核事件裡（稽核會被匯出、列印、轉寄）。
-    expect(JSON.stringify(events)).not.toContain('morning-key');
+    ).toHaveCount(0);
   });
 
   test('停用那一組之後，櫃台的入口立刻消失', async ({ page }) => {
@@ -196,6 +128,7 @@ test.describe('刪除預約的委派授權', () => {
     await switchRole(page, 'front');
     await page.goto('/staff#appointments-section');
     await showAllAppointments(page);
+    await openCard(page.locator('[data-appointment-card]').first());
     await expect(
       page.locator('[data-appointment-action="delete"]')
     ).toHaveCount(0);

@@ -88,10 +88,12 @@ export function applyWorkspacePanel({
     else link.removeAttribute('aria-current');
   }
   const activePanel = document.getElementById(activeId);
-  // 同步列只有一份，跟著目前面板的頁首走（頁首正下方一行）。
-  activePanel
-    ?.querySelector('.section-heading')
-    ?.after(document.getElementById('sync-line'));
+  // 同步列只有一份，跟著目前面板走：面板有 data-sync-slot（今天頁）就放進去，
+  // 否則放在頁首正下方一行。
+  const syncLine = document.getElementById('sync-line');
+  const slot = activePanel?.querySelector('[data-sync-slot]');
+  if (slot != null) slot.append(syncLine);
+  else activePanel?.querySelector('.section-heading')?.after(syncLine);
   draw?.(activeId);
   // 換頁後把焦點帶到該區標題，鍵盤與報讀使用者才不會停在導覽列上。
   const heading = document.getElementById(

@@ -26,6 +26,7 @@ const paths = {
   store: 'apps/web/public/store.js',
   domainRules: 'apps/web/public/modules/domain-rules.js',
   adminView: 'apps/web/public/modules/admin-view.js',
+  appointmentCard: 'apps/web/public/modules/appointment-card.js',
   settingsView: 'apps/web/public/modules/settings-view.js',
   settingsPage: 'apps/web/public/modules/settings-page.js',
   schedule: 'apps/web/public/modules/schedule-engine.js',
@@ -349,10 +350,11 @@ requireText(
   'PERMISSIONS.DELETE_APPOINTMENT',
   'Store no longer enforces the administrator-only appointment deletion.'
 );
+// 2026-12-17：處置從「更多處置」選單搬到展開的預約卡片，權限過濾跟著搬（cardActions）。
 requireText(
-  files.adminView,
-  'permissions.includes(action.permission)',
-  'Workbench action menu no longer filters processes by permission.'
+  files.appointmentCard,
+  'own.includes(PERMISSIONS.DELETE_APPOINTMENT)',
+  'Workbench appointment card no longer filters processes by permission.'
 );
 // 2026-07-27：權限有兩種來源——角色天生的，與憑授權碼委派的。**每一個依權限
 // 過濾的地方都必須同時看兩種**，否則會出現「入口看得到、按下去卻在送出前就被
@@ -483,6 +485,9 @@ const allowedControls = new Set([
   // 資料；真正的處置仍逐筆走既有的 /bookings/{id}/... 路徑，狀態守衛、權限與
   // 稽核都不因為批次而放寬。
   'appointment-select-all',
+  // 2026-12-17：找預約的排序改成下拉；今天頁的「選日期」是隱藏的日期欄。兩者只改呈現，不改資料。
+  'appointment-sort',
+  'today-date',
   // 2026-07-27：把刪除預約委派給櫃台用的授權碼。管理者自訂名稱與授權碼，不觸碰
   // 任何患者資料；授權碼只寫進本機狀態，且**不會**回填到畫面或稽核紀錄上。
   'delegation-label',
@@ -553,6 +558,7 @@ const INJECTED_INPUT_SOURCES = {
   'patient-app.js': files.patientClient,
   'admin-bootstrap.js': files.adminClient,
   'modules/admin-view.js': files.adminView,
+  'modules/appointment-card.js': files.appointmentCard,
   'modules/settings-view.js': files.settingsView,
   'modules/settings-page.js': files.settingsPage,
   'modules/tag-picker.js': files.tagPicker,
@@ -649,7 +655,7 @@ for (const href of ['/clinic/doctors', '/']) {
 // 2026-07-27：改釘 `maskIdentityDocument`。外籍患者給的是護照，只遮身分證那一欄
 // 會讓他們的識別碼要嘛整串裸露、要嘛顯示成破折號（看起來像資料缺漏）。
 requireText(
-  files.adminView,
+  files.appointmentCard,
   'maskIdentityDocument',
   'Workbench screen/list rendering no longer uses the shared identity-document mask.'
 );

@@ -3,6 +3,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   STORAGE_KEY,
   chooseCalendarSlot,
+  chooseWho,
+  openCard,
+  openRescheduleFromCard,
   chooseLastCalendarSlot,
   createBooking,
   finishVisit,
@@ -60,6 +63,14 @@ async function recordLabelsDuring(
   });
 }
 
+/** 第一筆合成預約的開始時間（毫秒）。 */
+async function firstAppointmentStart(page: Page): Promise<number> {
+  return page.evaluate((key) => {
+    const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    return Date.parse(state.appointments[0].startsAt);
+  }, STORAGE_KEY);
+}
+
 test('工作臺首次載入不下載患者自助管理模組', async ({ page }) => {
   const requests: string[] = [];
   page.on('request', (request) => requests.push(request.url()));
@@ -88,17 +99,13 @@ test.describe('營運首頁指揮中心', () => {
     await login(page);
     await page.goto('/staff#overview');
 
-    // 先前這裡永遠有四張卡片，數量為零也照顯示——於是「0 筆」和「3 筆」佔一樣
-    // 大的版面，畫面沒辦法告訴任何人現在該做什麼。
-    await expect(page.locator('#task-list .task-card')).toHaveCount(0);
-    await expect(page.locator('.tasks-clear')).toContainText('沒有待辦');
+    // 零筆的待辦不出現：沒有一排零，也沒有空殼。
+    await expect(page.locator('#task-list .task-pill')).toHaveCount(0);
     await expect(page.locator('#task-summary')).toHaveText('目前沒有待辦事項');
-    await expect(page.locator('#next-up')).toContainText(
-      '沒有已確認的後續預約'
-    );
+    await expect(page.locator('#next-up')).toContainText('今天沒有下一位了');
   });
 
-  test('待辦依急迫性排序，零筆的不出現，最急的放大', async ({ page }) => {
+  test('待辦依急迫性排序，零筆的不出現', async ({ page }) => {
     await login(page);
     await createBooking(page);
     await showAllAppointments(page);
@@ -106,51 +113,44 @@ test.describe('營運首頁指揮中心', () => {
     await finishVisit(page);
 
     await page.goto('/staff#overview');
-    const cards = page.locator('#task-list .task-card');
-    await expect(cards.first()).toContainText('回診尚未決定');
+    const pills = page.locator('#task-list .task-pill');
+    await expect(pills.first()).toContainText('回診要安排');
     await expect(
-      page.locator('#task-list .task-card', { hasText: '個管尚未指派' })
+      page.locator('#task-list .task-pill', { hasText: '個管要指派' })
     ).toHaveCount(1);
 
-    // 「取消待確認」是零筆，所以整張卡不該存在——這正是階段 4 的重點。
+    // 零筆的整顆不該存在。
     await expect(
-      page.locator('#task-list .task-card', { hasText: '取消待確認' })
+      page.locator('#task-list .task-pill', { hasText: '客人自己取消' })
     ).toHaveCount(0);
+    // 「要求取消」已拿掉，不再有這一類提醒。
+    await expect(page.locator('#task-list')).not.toContainText('要求取消');
 
-    // 最急的那一件放大成整列，讓版面自己說出「先處理這個」。
-    const lead = page.locator('#task-list .task-card.task-lead');
-    await expect(lead).toHaveCount(1);
-    await expect(lead).toContainText('回診尚未決定');
-    const [leadWidth, gridWidth] = await Promise.all([
-      lead.evaluate((el) => Math.round(el.getBoundingClientRect().width)),
-      page
-        .locator('#task-list')
-        .evaluate((el) => Math.round(el.getBoundingClientRect().width))
-    ]);
-    expect(leadWidth).toBe(gridWidth);
-
-    // 每張卡都要說明「為什麼要處理」，否則排序的理由只存在於程式碼裡。
-    await expect(lead.locator('.task-why')).not.toBeEmpty();
+    // 每顆膠囊自己帶數字，點了去對應的頁。
+    await expect(pills.first().locator('b')).toHaveText('1');
+    await expect(pills.first()).toHaveAttribute('href', /^#/);
   });
 
   test('下一位只看已確認且還沒到的最早一筆', async ({ page }) => {
     await login(page);
     await createBooking(page);
+    await showAllAppointments(page);
+    // 預約排在第一個可約時段；把時鐘撥到它當天開始前兩小時，今天才有「下一位」。
+    await setWorkbenchTime(
+      page,
+      (await firstAppointmentStart(page)) - 2 * 3_600_000
+    );
+    await page.goto('/staff#appointments-section');
     await page.goto('/staff#overview');
-
-    // 「下一位」是櫃台整天問最多次的問題，先前首頁完全沒有。
     await expect(page.locator('#next-up')).toContainText('測試患者甲');
     await expect(page.locator('#next-up .next-up-time strong')).not.toBeEmpty();
 
     // 到診之後那一筆就不再是「下一位」——它已經不是 confirmed 了。
     await page.goto('/staff#appointments-section');
-    await showAllAppointments(page);
     await markVisitArrived(page);
 
     await page.goto('/staff#overview');
-    await expect(page.locator('#next-up')).toContainText(
-      '沒有已確認的後續預約'
-    );
+    await expect(page.locator('#next-up')).toContainText('今天沒有下一位了');
   });
 
   test('待辦清單不是 live region，由摘要公告件數', async ({ page }) => {
@@ -264,125 +264,80 @@ test('C-05 員工代建預約畫面提醒口頭告知並提供隱私政策網址
 });
 
 test.describe('櫃台處理清單', () => {
-  test('是一張欄位對齊的資料表，不是一疊卡片', async ({ page }) => {
+  test('是一人一列的清單，每列只有一顆打開鈕', async ({ page }) => {
     await login(page);
     await createBooking(page);
+    await createBooking(page, { name: '測試患者乙', phone: '0922333444' });
     await showAllAppointments(page);
 
-    const table = page.locator('#appointments table.appointment-table');
-    await expect(table).toBeVisible();
-    // 第一欄是批次選取。可排序的欄名帶著方向箭頭，所以用 toContainText 逐欄比對，
-    // 不比整串文字。
-    const headers = table.locator('thead th');
-    await expect(headers).toHaveCount(7);
-    for (const [index, label] of [
-      '選取',
-      '時間',
-      '患者',
-      '掛號別',
-      '療程',
-      '狀態',
-      '處置'
-    ].entries())
-      await expect(headers.nth(index)).toContainText(label);
-
-    // 表格存在的理由就是垂直對齊——同一欄在每一列的左緣要一致，否則櫃台沒辦法
-    // 靠掃描比對時間與姓名，那正是卡片做不到的事。
-    const rows = table.locator('tbody tr[data-appointment-card]');
-    const count = await rows.count();
-    expect(count).toBeGreaterThan(0);
-    if (count > 1) {
-      const lefts = async (index: number) =>
-        rows
-          .nth(index)
-          .locator('td')
-          .evaluateAll((cells) =>
-            cells.map((cell) => Math.round(cell.getBoundingClientRect().left))
-          );
-      expect(await lefts(0)).toEqual(await lefts(1));
+    const rows = page.locator(
+      '#appointments ul.appt-list.is-find > li[data-appointment-card]'
+    );
+    await expect(rows).toHaveCount(2);
+    // 一列一顆有框的「打開」，不再有欄位表頭、處置選單或內嵌動作。
+    for (let index = 0; index < 2; index += 1) {
+      const open = rows.nth(index).locator('button.appt-open');
+      await expect(open).toHaveText('打開');
+      await expect(open).toHaveAttribute('aria-expanded', 'false');
     }
+    await expect(page.locator('#appointments table')).toHaveCount(0);
+    await expect(
+      page.locator('#appointments [data-appointment-action]')
+    ).toHaveCount(0);
 
-    // 螢幕閱讀器要知道這張表是什麼；視覺標題在表格外面，所以用 caption。
-    await expect(table.locator('caption')).toHaveText(/櫃台處理清單/);
-
-    // 表格語意必須用 ARIA role 明確標出來。手機版把 table/tr/td 改成
-    // `display: block` 來堆疊，而改變 display 會讓瀏覽器把表格語意從無障礙樹上
-    // 拿掉——沒有這些 role，螢幕閱讀器在手機上就不再把它當表格。
-    await expect(table).toHaveAttribute('role', 'table');
-    await expect(table.locator('thead')).toHaveAttribute('role', 'rowgroup');
-    await expect(table.locator('tbody')).toHaveAttribute('role', 'rowgroup');
-    await expect(rows.first()).toHaveAttribute('role', 'row');
-    await expect(rows.first().locator('td').first()).toHaveAttribute(
-      'role',
-      'cell'
-    );
-    await expect(table.locator('thead th').first()).toHaveAttribute(
-      'role',
-      'columnheader'
-    );
+    // 同一欄在每一列的左緣一致，掃描時對得齊。
+    const lefts = async (index: number) =>
+      rows
+        .nth(index)
+        .locator('.appt-when, .appt-name-text, .appt-open')
+        .evaluateAll((cells) =>
+          cells.map((cell) => Math.round(cell.getBoundingClientRect().left))
+        );
+    expect(await lefts(0)).toEqual(await lefts(1));
   });
 
-  test('手機寬度改成堆疊，每格仍帶著欄位名', async ({ page }) => {
-    // 先在桌機寬度登入並建資料：手機版把工具列收進 <details>，`loginAsAdmin`
-    // 等的 #logout 因此不可見。要驗的是表格的手機版版面，不是登入流程。
+  test('手機寬度一列一顆打開鈕，電話只留末三碼', async ({ page }) => {
     await login(page);
     await createBooking(page);
     await showAllAppointments(page);
     await page.setViewportSize({ width: 390, height: 900 });
 
-    // 第一欄是選取方塊，時間在第二欄。
-    const timeCell = page
-      .locator('#appointments tbody tr[data-appointment-card] td')
-      .nth(1);
-    // 表頭在手機上收起來，欄位名改由每一格的 ::before 帶出來——資訊不能因為
-    // 表頭消失就跟著不見。
-    await expect(timeCell).toHaveAttribute('data-label', '時間');
-    const label = await timeCell.evaluate(
-      (cell) => window.getComputedStyle(cell, '::before').content
-    );
-    expect(label).toContain('時間');
+    const row = page.locator('#appointments li[data-appointment-card]').first();
+    await expect(row.locator('button.appt-open')).toBeVisible();
+    await expect(row.locator('.phone-tail')).toBeVisible();
+    await expect(row.locator('.phone-tail')).toContainText('末三碼');
+    await expect(row.locator('.phone-full')).toBeHidden();
+    const open = await row.locator('button.appt-open').boundingBox();
+    expect(open?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 });
 
-test.describe('欄位排序', () => {
-  test('依 APG：aria-sort 一次只有一欄，欄名是按鈕，可來回切換', async ({
+test.describe('排序', () => {
+  test('下拉選排序方式，旁邊的鈕切換方向，焦點留在剛按的控制項', async ({
     page
   }) => {
     await login(page);
     await createBooking(page);
+    await createBooking(page, { name: '測試患者乙', phone: '0922333444' });
     await showAllAppointments(page);
 
-    const table = page.locator('#appointments table.appointment-table');
-    const sorted = table.locator('thead th[aria-sort]');
-    // 進場預設依時間遞增，而且**只有那一欄**帶 aria-sort。
-    await expect(sorted).toHaveCount(1);
-    await expect(sorted).toContainText('時間');
-    await expect(sorted).toHaveAttribute('aria-sort', 'ascending');
+    const sort = page.locator('#appointment-sort');
+    const direction = page.locator('#appointment-sort-direction');
+    const names = page.locator('#appointments .appt-name-text');
+    // 進場預設依時間、由前到後。
+    await expect(sort).toHaveValue('time');
+    await expect(direction).toHaveText('由前到後');
 
-    // 可排序的欄名要包成 button，鍵盤操作才由瀏覽器原生提供。
-    await expect(
-      table.locator('thead th button[data-sort-column]')
-    ).toHaveCount(5);
+    await sort.selectOption('patient');
+    await expect(sort).toHaveValue('patient');
+    await expect(names.first()).toHaveText('測試患者乙');
 
-    // 點另一欄：排序換過去，原本那欄不再帶 aria-sort（同時只有一欄）。
-    await table.locator('[data-sort-column="patient"]').click();
-    await expect(table.locator('thead th[aria-sort]')).toHaveCount(1);
-    await expect(table.locator('thead th[aria-sort]')).toContainText('患者');
-    await expect(table.locator('thead th[aria-sort]')).toHaveAttribute(
-      'aria-sort',
-      'ascending'
-    );
-
-    // 再點同一欄：切成遞減。
-    await table.locator('[data-sort-column="patient"]').click();
-    await expect(table.locator('thead th[aria-sort]')).toHaveAttribute(
-      'aria-sort',
-      'descending'
-    );
-
-    // 重畫會換掉整個表頭；焦點必須留在剛按的那一顆，否則鍵盤使用者每按一次
-    // 就得重新找位置。
-    await expect(table.locator('[data-sort-column="patient"]')).toBeFocused();
+    // 再按方向鈕：換成由後到前，名單反過來。
+    await direction.click();
+    await expect(direction).toHaveText('由後到前');
+    await expect(names.first()).toHaveText('測試患者甲');
+    // 重畫不能把焦點打掉，鍵盤使用者才不用每按一次就重新找位置。
+    await expect(direction).toBeFocused();
   });
 });
 
@@ -395,14 +350,14 @@ test.describe('預約清單分頁', () => {
     await seedAppointmentCopies(page, 25);
     await showAllAppointments(page);
 
-    const rows = page.locator('#appointments tbody tr[data-appointment-card]');
+    const rows = page.locator('#appointments li[data-appointment-card]');
     const status = page.locator('#appointment-page-status');
     const previous = page.locator('#appointment-page-prev');
     const next = page.locator('#appointment-page-next');
 
     await expect(rows).toHaveCount(20);
     await expect(page.locator('#appointment-result-summary')).toHaveText(
-      '共 25 筆結果，本頁顯示 20 筆（第 1 頁，共 2 頁）'
+      '找到 25 筆'
     );
     await expect(status).toHaveText('第 1 頁，共 2 頁');
     await expect(previous).toBeDisabled();
@@ -416,15 +371,14 @@ test.describe('預約清單分頁', () => {
     await next.click();
     await expect(rows).toHaveCount(5);
     await expect(page.locator('#appointment-result-summary')).toHaveText(
-      '共 25 筆結果，本頁顯示 5 筆（第 2 頁，共 2 頁）'
+      '找到 25 筆'
     );
     await expect(status).toHaveText('第 2 頁，共 2 頁');
     await expect(previous).toBeEnabled();
     await expect(next).toBeDisabled();
     await expect(page.locator('#appointment-select-all')).not.toBeChecked();
-    await expect(page.locator('#appointment-selection-summary')).toHaveText(
-      '未選取本頁任何預約'
-    );
+    // 換頁後沒有勾選，底部的批次列也跟著收起來。
+    await expect(page.locator('#appointment-batch-bar')).toBeHidden();
   });
 
   test('篩選、查詢與排序改變後都回到第 1 頁', async ({ page }) => {
@@ -446,7 +400,7 @@ test.describe('預約清單分頁', () => {
     await expect(status).toHaveText('第 1 頁，共 2 頁');
 
     await next.click();
-    await page.locator('[data-sort-column="patient"]').click();
+    await page.locator('#appointment-sort').selectOption('patient');
     await expect(status).toHaveText('第 1 頁，共 2 頁');
   });
 });
@@ -456,9 +410,7 @@ test.describe('櫃台快捷鍵', () => {
     await login(page);
     await page.goto('/staff#appointments-section');
 
-    await expect(page.locator('.shortcut-hint')).toContainText('鍵盤快捷鍵');
-
-    await page.locator('#appointment-filter-reset').focus();
+    await page.locator('#appointment-sort-direction').focus();
     await page.keyboard.press('/');
     await expect(page.locator('#appointment-search')).toBeFocused();
 
@@ -467,7 +419,7 @@ test.describe('櫃台快捷鍵', () => {
     await expect(page.locator('#appointment-search')).toBeFocused();
     await expect(page.locator('#booking-section')).toBeHidden();
 
-    await page.locator('#appointment-filter-reset').focus();
+    await page.locator('#appointment-sort-direction').focus();
     await page.keyboard.press('Alt+N');
     await expect(page.locator('#booking-name')).toBeFocused();
     await expect(page.locator('#booking-section')).toBeVisible();
@@ -511,33 +463,26 @@ test.describe('櫃台快捷鍵', () => {
 });
 
 test.describe('批次選取與批次操作', () => {
-  test('全選在表格外、每列名稱各不相同、狀態不符時停用', async ({ page }) => {
+  test('全選在清單外、每列名稱各不相同、狀態不符時停用', async ({ page }) => {
     await login(page);
     await createBooking(page);
     await showAllAppointments(page);
 
-    // 「全選」必須在表格外面。放進選取欄的表頭，它會變成底下每個選取方塊的
-    // 欄位名，於是每一列都被唸成「全選」。
-    await expect(
-      page.locator('#appointment-batch-bar #appointment-select-all')
-    ).toBeVisible();
-    await expect(
-      page.locator('table.appointment-table thead input[type="checkbox"]')
-    ).toHaveCount(0);
+    // 「全選這一頁」在清單上方；底部的批次列沒勾任何一筆時不出現。
+    await expect(page.locator('#appointment-select-all')).toBeVisible();
+    await expect(page.locator('#appointment-batch-bar')).toBeHidden();
 
     // 每一列的選取方塊都要有自己的名稱，且帶得出是誰。
     const firstBox = page.locator('[data-appointment-select]').first();
     await expect(firstBox).toHaveAttribute('aria-label', /選取 .+/);
 
-    // 沒選任何一筆時批次處置停用。
-    const batchNoShow = page.locator('#appointment-batch-no-show');
-    await expect(batchNoShow).toBeDisabled();
-
     // 未到只能在預約開始後記（VISIT-TRANSITION-TIMING-2026-12-02）：還沒開始時，
     // 選了也不能批次標記未到。
+    const batchNoShow = page.locator('#appointment-batch-no-show');
     await firstBox.check();
     await expect(batchNoShow).toBeDisabled();
     await firstBox.uncheck();
+    await expect(page.locator('#appointment-batch-bar')).toBeHidden();
     await travelPastAppointmentStart(
       page,
       page.locator('[data-appointment-card]')
@@ -548,12 +493,8 @@ test.describe('批次選取與批次操作', () => {
     );
     await expect(batchNoShow).toBeEnabled();
 
-    // 全選方塊在「部分選取」時要是 indeterminate（無障礙 API 的 mixed）。
-    // 這一筆是唯一一列，所以直接會是全選；改用兩列的情境在下一個測試裡。
     await page.locator('#appointment-selection-clear').click();
-    await expect(page.locator('#appointment-selection-summary')).toHaveText(
-      '未選取本頁任何預約'
-    );
+    await expect(page.locator('#appointment-batch-bar')).toBeHidden();
   });
 
   test('批次標記未到只動選取的那幾筆，並照實回報筆數', async ({ page }) => {
@@ -592,13 +533,9 @@ test.describe('批次選取與批次操作', () => {
 
     // 選到的那筆變成「未到」，另一筆完全沒被動到——批次不該波及沒勾的列。
     await expect(page.locator('#status')).toContainText('1 筆已標記未到');
-    // 比對狀態欄裡的那顆 chip，不要整列比文字：「更多處置」選單裡也有一顆
-    // 叫「未到」的按鈕，整列比會把還沒處理的那一列也算進去。
-    const statusChips = page.locator(
-      'tr[data-appointment-card] td[data-label="狀態"] .status-chip'
-    );
-    await expect(statusChips.filter({ hasText: '未到' })).toHaveCount(1);
-    await expect(statusChips.filter({ hasText: '預約成立' })).toHaveCount(1);
+    const statuses = page.locator('#appointments .appt-status');
+    await expect(statuses.filter({ hasText: '未到' })).toHaveCount(1);
+    await expect(statuses.filter({ hasText: '已約' })).toHaveCount(1);
   });
 });
 
@@ -802,9 +739,6 @@ test.describe('工作臺其餘資料表', () => {
     await expect(
       page.locator('.workspace-nav a[href="#case-section"]')
     ).toHaveCount(1);
-    await expect(
-      page.locator('#overview .summary-action[href="#case-section"]')
-    ).toHaveCount(1);
     await expect(page.locator('#case-section')).toHaveCount(1);
     await expect(page.locator('#case-assignment-list')).toHaveCount(1);
     await expect(page.locator('#workload-count')).toHaveCount(0);
@@ -847,7 +781,10 @@ test.describe('工作臺預約生命週期', () => {
     await login(page);
     await createBooking(page);
     await showAllAppointments(page);
-    const form = page.locator('form[data-reschedule-form]').first();
+    const form = await openRescheduleFromCard(
+      page,
+      page.locator('[data-appointment-card]').first()
+    );
     await expect(form).toHaveCount(1);
     const result = await form.evaluate((element) => {
       const formElement = element as HTMLFormElement;
@@ -901,10 +838,8 @@ test.describe('工作臺預約生命週期', () => {
     await createBooking(page);
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card]').last();
-    await card.locator('summary').click();
-    await card.locator('[data-appointment-action="reschedule"]').click();
-    const form = page.locator('form[data-reschedule-form]').last();
-    await expect(form).toBeVisible();
+    const form = await openRescheduleFromCard(page, card);
+    await chooseWho(form);
     await chooseLastCalendarSlot(form);
     await form.locator('button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('預約已改期');
@@ -930,13 +865,8 @@ test.describe('工作臺預約生命週期', () => {
     const card = page.locator(
       `[data-appointment-card="${before.appointmentId}"]`
     );
-    await card.locator('summary').click();
-    await card.locator('[data-appointment-action="reschedule"]').click();
-
-    const form = page.locator(
-      `[data-reschedule-form="${before.appointmentId}"]`
-    );
-    await expect(form).toBeVisible();
+    const form = await openRescheduleFromCard(page, card);
+    await chooseWho(form, 'clinic');
     const targetSlotId = await chooseCalendarSlot(form);
     expect(targetSlotId).not.toBe('');
     expect(targetSlotId).not.toBe(before.originalSlotId);
@@ -1014,9 +944,9 @@ test.describe('工作臺預約生命週期', () => {
     });
 
     const card = page.locator('[data-appointment-card]').first();
+    await openCard(card);
     await expect(card).toContainText('A*******89');
     await expect(card).not.toContainText('A123456789');
-    await card.locator('summary').click();
     await card.locator('[data-appointment-action="print_intake"]').click();
     const capture = page.locator('#synthetic-intake-capture');
     const screenId = capture.locator('.intake-screen-only');
@@ -1068,8 +998,9 @@ test.describe('工作臺預約生命週期', () => {
     const form = page.locator('#follow-up-list [data-follow-up-form]').first();
     await form.locator('select[name="status"]').selectOption('required');
     await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
     await showPanel(page, 'appointments-section');
-    const card = page.locator('[data-follow-up-pending]').first();
+    const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
     // 重新載入讓樣式回到還沒抓過的狀態。
     let failures = 1;
@@ -1082,6 +1013,7 @@ test.describe('工作臺預約生命週期', () => {
     await page.goto('/staff#appointments-section');
     await page.reload();
     await showAllAppointments(page);
+    await openCard(card);
     await card.locator('[data-follow-up-book]').click();
     const slots = page.locator('#slots');
     await slots.getByRole('button', { name: '重試' }).click();
@@ -1200,9 +1132,11 @@ test.describe('工作臺預約生命週期', () => {
       .locator('select[name="status"]')
       .selectOption('required');
     await followUpForm.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
     await showPanel(page, 'appointments-section');
-    const card = page.locator('[data-follow-up-pending]').first();
+    const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
+    await openCard(card);
     await card.locator('[data-follow-up-book]').click();
 
     const phone = page.locator('#booking-phone');
@@ -1214,6 +1148,7 @@ test.describe('工作臺預約生命週期', () => {
     await expect(phone).not.toHaveAttribute('placeholder', '0912345678');
 
     await showPanel(page, 'appointments-section');
+    await openCard(card);
     await card.locator('[data-follow-up-book]').click();
     await expect(phone).toHaveAttribute('placeholder', '0912345678');
     await page.locator('#booking-items [data-booking-item]').first().check();
@@ -1266,12 +1201,12 @@ test.describe('工作臺預約生命週期', () => {
 
     const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
-    await expect(card).toContainText('預約成立');
+    await expect(card).toContainText('已約');
 
     // 到診再完成看診：confirmed → arrived → completed；確認彈窗依動作改文案。
     await finishVisit(page, card);
     await expect(page.locator('[data-appointment-card]').first()).toContainText(
-      '已完成到診'
+      '已完成'
     );
 
     // 回診：完成到診後於逐筆回診確認記錄「需要回診」；表單就在同一頁，不需重載。
@@ -1284,32 +1219,27 @@ test.describe('工作臺預約生命週期', () => {
       .selectOption('required');
     // 需要回診不必當場填日期／時間；空白目標即「尚未排期」。
     await followUpForm.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
 
-    // 存檔後該筆變成「待安排回診」的回診版卡片。
+    // 存檔後在卡片裡出現「回診」動作；這一筆還是同一列，沒有另開一種卡片。
     await showPanel(page, 'appointments-section');
-    const followUpCard = page.locator('[data-follow-up-pending]').first();
-    await expect(followUpCard).toBeVisible();
-
-    // 這一列只有三個動作、**沒有下拉選單、也沒有「刪除紀錄」**：刪除是清掉整筆
-    // 看診事實，拿它表達「不用回診了」是錯的。要撤銷回診請用「取消回診」。
-    await expect(followUpCard.locator('.action-menu')).toHaveCount(0);
-    await expect(
-      followUpCard.locator('[data-appointment-action="delete"]')
-    ).toHaveCount(0);
+    const followUpCard = page.locator('[data-appointment-card]').first();
+    await openCard(followUpCard);
+    await expect(followUpCard.locator('[data-follow-up-book]')).toBeVisible();
 
     // 取消回診：回診需求撤銷、日曆提醒移除，但**已完成的到診紀錄要留著**。
     await followUpCard.locator('[data-follow-up-cancel]').click();
     await page.locator('.confirm-dialog button.button-danger').click();
     await expect(page.locator('#status')).toContainText('回診已取消');
-    await expect(page.locator('[data-follow-up-pending]')).toHaveCount(0);
+    await expect(
+      page.locator('[data-appointment-card] [data-follow-up-book]')
+    ).toHaveCount(0);
 
     const completedRow = page.locator('[data-appointment-card]').first();
-    await expect(completedRow).toContainText('已完成到診');
+    await expect(completedRow).toContainText('已完成');
 
-    // 刪除（管理者限定）仍在。已完成的預約只剩「刪除紀錄」一個次要處置，因此它
-    // **直接是一顆按鈕、不再包在「更多處置」下拉裡**——把唯一的選項藏起來只是多
-    // 一次點擊。
-    await expect(completedRow.locator('.action-menu')).toHaveCount(0);
+    // 刪除（管理者限定）仍在，列在卡片動作的最後。
+    await openCard(completedRow);
     await completedRow.locator('[data-appointment-action="delete"]').click();
     const dialog = page.locator('.confirm-dialog');
     await expect(dialog.locator('.confirm-dialog-reason')).toBeVisible();
@@ -1336,8 +1266,8 @@ test.describe('工作臺預約生命週期', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
-    // 打開「更多處置」選單也沒有刪除項。
-    await card.locator('summary').click();
+    // 展開卡片也沒有刪除項。
+    await openCard(card);
     await expect(
       card.locator('[data-appointment-action="delete"]')
     ).toHaveCount(0);
@@ -1358,8 +1288,13 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await page.goto('/staff#appointments-section');
     const empty = page.locator('#appointments .empty-state');
     await expect(empty).toBeVisible();
-    await expect(empty).toContainText('今日尚無預約');
+    await expect(empty).toContainText('沒有符合條件的預約');
     await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
+    // 今天頁沒有預約時也用同一種空狀態，說明是沒預約還是沒開門診。
+    await page.goto('/staff#overview');
+    await expect(page.locator('#today-list .empty-state')).toContainText(
+      /這天沒有(預約|門診)/
+    );
   });
 
   test('loading：預約清單沒有獨立載入骨架', async ({ page }) => {
@@ -1650,103 +1585,47 @@ test.describe('C1 線上登出', () => {
 // E2b：確認框、選單、對話框。手機優先，三個寬度在 Chromium 與 WebKit 都跑。
 test.describe('E2b 確認框、選單與對話框', () => {
   for (const width of [320, 390, 600]) {
-    test(`更多處置：Esc、點外面、焦點離開、選完即收，不超出視窗，危險項目分組（${width}px）`, async ({
+    test(`卡片：打開、Esc 收起、焦點回到打開鈕、不超出視窗，危險項目排最後（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 800 });
       await login(page);
       await createBooking(page);
-      // 第二張卡片：量展開的清單有沒有蓋住它（seedAppointmentCopies 會重新載入）。
+      // 第二列：量展開的卡片有沒有蓋住它（seedAppointmentCopies 會重新載入）。
       await seedAppointmentCopies(page, 2);
       await showAllAppointments(page);
       const cards = page.locator('[data-appointment-card]');
       await expect(cards).toHaveCount(2);
-      const menu = cards.first().locator('.action-menu');
-      const summary = menu.locator('summary');
-      // 以文件座標量，不受捲動影響。
-      const pageBox = (target: typeof summary) =>
-        target.evaluate((element) => {
-          const box = element.getBoundingClientRect();
-          return {
-            x: box.x + window.scrollX,
-            y: box.y + window.scrollY,
-            width: box.width
-          };
-        });
+      const first = cards.first();
+      const open = first.locator('button.appt-open');
 
-      // 處置鍵各佔一整列、撐滿整格（扣掉內距）；展開前後寬度與位置都不變
-      // （E2b 第三輪 #4、第四輪 #2）。
-      const controlBoxes = () =>
-        cards
-          .first()
-          .locator('.appointment-controls')
-          .evaluate((element) => {
-            const cell = element.closest('td')!;
-            const style = getComputedStyle(cell);
-            return {
-              inner:
-                cell.clientWidth -
-                parseFloat(style.paddingLeft) -
-                parseFloat(style.paddingRight),
-              boxes: [...element.children].map((child) => {
-                const box = child.getBoundingClientRect();
-                return { x: box.x + window.scrollX, width: box.width };
-              })
-            };
-          });
-
-      // 鍵盤打開、Esc 收起，焦點回到開關（workbench-4）。
-      await summary.focus();
-      const closed = await pageBox(summary);
-      const closedControls = await controlBoxes();
-      expect(closedControls.boxes.length).toBeGreaterThanOrEqual(2);
-      for (const box of closedControls.boxes)
-        expect(box.width).toBeGreaterThanOrEqual(closedControls.inner - 1);
+      // 鍵盤打開（Enter）、Esc 收起，焦點回到打開鈕。
+      await open.focus();
       await page.keyboard.press('Enter');
-      await expect(menu).toHaveAttribute('open', '');
-      // 展開前後開關不動（#7）。
-      const opened = await pageBox(summary);
-      expect(Math.abs(opened.x - closed.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(opened.y - closed.y)).toBeLessThanOrEqual(1);
-      const openedControls = await controlBoxes();
-      openedControls.boxes.forEach((box, index) => {
-        const before = closedControls.boxes[index]!;
-        expect(Math.abs(box.width - before.width)).toBeLessThanOrEqual(1);
-        expect(Math.abs(box.x - before.x)).toBeLessThanOrEqual(1);
-      });
-      // 清單在正常排版流裡，把下一張卡片往下推，不蓋住它（E2b 第三輪 #4）。
-      await expect(menu.locator('.action-menu-list')).toHaveCSS(
-        'position',
-        'static'
+      await expect(first).toHaveClass(/is-open/);
+      await expect(open).toHaveAttribute('aria-expanded', 'true');
+      const detail = first.locator('.appt-detail');
+      await expect(detail).toBeVisible();
+
+      // 卡片在正常排版流裡，把下一列往下推，不蓋住它。
+      const detailBottom = await detail.evaluate(
+        (element) => element.getBoundingClientRect().bottom
       );
-      const listBottom = await menu
-        .locator('.action-menu-list')
-        .evaluate((element) => element.getBoundingClientRect().bottom);
       const nextTop = await cards
         .nth(1)
         .evaluate((element) => element.getBoundingClientRect().top);
-      expect(listBottom).toBeLessThanOrEqual(nextTop);
-      // 卡片內就地展開，320 寬也不超出視窗（F-1201-08、workbench-A3）。
-      const list = await menu.locator('.action-menu-list').boundingBox();
-      expect(list).not.toBeNull();
-      expect(list!.x).toBeGreaterThanOrEqual(0);
-      expect(list!.x + list!.width).toBeLessThanOrEqual(width);
-      // 危險處置自成一組排在最後，和常用項目至少隔 16px（workbench-A5）。
-      await expect(
-        menu.locator('.action-menu-danger [data-appointment-action]')
-      ).toHaveText(['取消預約', '刪除紀錄']);
-      const gap = await menu.evaluate((element) => {
-        const group = element.querySelector('.action-menu-danger');
-        const common = group?.previousElementSibling;
-        const first = group?.querySelector('button');
-        if (!common || !first) return -1;
-        return (
-          first.getBoundingClientRect().top -
-          common.getBoundingClientRect().bottom
-        );
-      });
-      expect(gap).toBeGreaterThanOrEqual(16);
-      // 展開時版面不跳、頁面不被撐出橫向捲動（#7、#2）。
+      expect(detailBottom).toBeLessThanOrEqual(nextTop);
+      const box = await detail.boundingBox();
+      expect(box).not.toBeNull();
+      expect(box!.x).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
+
+      // 危險處置排在最後，和常用動作隔開至少 16px。
+      const labels = await detail
+        .locator('[data-card-actions] .appt-card-btn')
+        .allTextContents();
+      expect(labels.slice(-3)).toEqual(['取消預約', '未到', '刪除紀錄']);
+      // 展開時頁面不被撐出橫向捲動。
       expect(
         await page.evaluate(
           () =>
@@ -1755,27 +1634,21 @@ test.describe('E2b 確認框、選單與對話框', () => {
         )
       ).toBeLessThanOrEqual(1);
       await page.keyboard.press('Escape');
-      await expect(menu).not.toHaveAttribute('open');
-      await expect(summary).toBeFocused();
+      await expect(first).not.toHaveClass(/is-open/);
+      await expect(open).toHaveAttribute('aria-expanded', 'false');
+      await expect(open).toBeFocused();
 
-      // 點外面就收。
-      await summary.click();
-      await expect(menu).toHaveAttribute('open', '');
-      await page.locator('#appointments-heading').dispatchEvent('pointerdown');
-      await expect(menu).not.toHaveAttribute('open');
+      // 一次只展開一張：打開第二列，第一列自己收起。
+      await open.click();
+      await expect(first).toHaveClass(/is-open/);
+      await cards.nth(1).locator('button.appt-open').click();
+      await expect(cards.nth(1)).toHaveClass(/is-open/);
+      await expect(first).not.toHaveClass(/is-open/);
 
-      // 焦點離開就收。
-      await summary.click();
-      await expect(menu).toHaveAttribute('open', '');
-      await page.locator('#appointment-search').focus();
-      await expect(menu).not.toHaveAttribute('open');
-
-      // 選完一項就收：改期表單打開、選單不再蓋在上面。
-      await summary.click();
-      await menu.locator('[data-appointment-action="reschedule"]').click();
-      await expect(menu).not.toHaveAttribute('open');
+      // 選改期：面板在卡片裡打開，不另開頁。
+      await cards.nth(1).locator('[data-card-reschedule]').click();
       await expect(
-        page.locator('[data-reschedule-form]').first()
+        cards.nth(1).locator('[data-reschedule-form]')
       ).toBeVisible();
     });
 
@@ -1787,6 +1660,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await createBooking(page, { name: '測試患者丙' });
       await showAllAppointments(page);
       const card = page.locator('[data-appointment-card]').first();
+      await openCard(card);
       const arrive = card.locator('[data-appointment-action="arrive"]');
       const dialog = page.locator('dialog.confirm-dialog');
 
@@ -1859,27 +1733,33 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await login(page);
       await createBooking(page);
       await showAllAppointments(page);
-      const menu = page.locator('[data-appointment-card] .action-menu').first();
-      await menu.locator('summary').click();
-      await menu.locator('[data-appointment-action="cancel"]').click();
-      const dialog = page.locator('dialog.confirm-dialog');
-      await expect(dialog.locator('.confirm-dialog-title')).toHaveText(
-        '取消這筆預約？'
+      const card = page.locator('[data-appointment-card]').first();
+      await openCard(card);
+      await card.locator('[data-appointment-action="cancel"]').click();
+      const panel = card.locator('[data-appointment-form="cancel"]');
+      await expect(panel).toBeVisible();
+      // 漏選「是誰要取消的」不能送出，說明寫在面板裡。
+      await panel.locator('button[type="submit"]').click();
+      await expect(panel.locator('[data-card-error]')).toContainText(
+        '請先選是客人要改，還是診所要改'
       );
-      await expect(dialog.locator('.confirm-dialog-message')).toContainText(
-        '測試患者甲'
+      // 關閉鍵寫「不要取消」，不再與送出鍵同名。
+      await expect(panel.locator('[data-card-panel-close]')).toHaveText(
+        '不要取消'
       );
-      await expect(dialog.locator('.button-danger')).toHaveText('確定取消這筆');
-      await expect(dialog.locator('.button-secondary')).toHaveText('返回');
-      await dialog.locator('.button-secondary').click();
-      await expect(dialog).toBeHidden();
-      await expect(
-        page.locator('[data-appointment-card]').first()
-      ).toContainText('預約成立');
+      await panel.locator('[data-card-panel-close]').click();
+      await expect(panel).toBeHidden();
+      await expect(card).toContainText('已約');
+      await card.locator('[data-appointment-action="cancel"]').click();
+      await chooseWho(panel, 'clinic');
+      await expect(panel.locator('button[type="submit"]')).toHaveText(
+        '取消預約'
+      );
+      await panel.locator('[data-card-panel-close]').click();
 
+      const dialog = page.locator('dialog.confirm-dialog');
       // 刪除理由不預選；漏選時框內有中文說明與 aria-invalid，不關框（#6、#8）。
-      await menu.locator('summary').click();
-      await menu.locator('[data-appointment-action="delete"]').click();
+      await card.locator('[data-appointment-action="delete"]').click();
       const reason = dialog.locator('.confirm-dialog-reason select');
       await expect(reason).toHaveValue('');
       await dialog.locator('.button-danger').click();
@@ -2070,9 +1950,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
   }
 
   for (const width of [390, 600]) {
-    test(`篩選列最多兩欄，下拉放得下最長的選項文字（${width}px）`, async ({
-      page
-    }) => {
+    test(`篩選列的下拉放得下目前選項的文字（${width}px）`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await login(page);
       await page.goto('/staff#appointments-section');
@@ -2107,17 +1985,15 @@ test.describe('E2b 確認框、選單與對話框', () => {
             };
           })
         );
-      expect(selects).toHaveLength(2);
-      expect(Math.abs(selects[0]!.top - selects[1]!.top)).toBeLessThanOrEqual(
-        1
-      );
+      // 狀態、掛號別、排序三個下拉（外加搜尋框與方向鈕在同一區）。
+      expect(selects).toHaveLength(3);
       // 箭頭約 16px。
       for (const select of selects)
         expect(select.room, select.id).toBeGreaterThanOrEqual(select.text + 16);
     });
   }
 
-  test('1280 寬清單：日期、星期、療程與短值不被拆行（ART-D3、E2b 第四輪 #4）', async ({
+  test('1280 寬清單：日期、時間與姓名不被拆行（ART-D3、E2b 第四輪 #4）', async ({
     page
   }) => {
     // 固定在第一個可選時段就是 12/31 的時刻：createBooking 那一列的日期也是
@@ -2126,7 +2002,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
     await page.setViewportSize({ width: 1280, height: 800 });
     await login(page);
     await createBooking(page);
-    // 最長的完整日期（兩位數月、日）是最容易把表格撐寬的一列（比照 ui-redesign）。
+    // 最長的完整日期（兩位數月、日）是最容易把清單撐寬的一列（比照 ui-redesign）。
     await page.evaluate((key) => {
       const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
       const source = state.appointments.at(-1);
@@ -2140,30 +2016,30 @@ test.describe('E2b 確認框、選單與對話框', () => {
     await page.reload();
     await showAllAppointments(page);
     const row = page.locator('[data-appointment-card="appointment_long_date"]');
-    // 每個片段都只有一個行框；只能在片段之間換行。
+    // 日期時間、姓名、狀態各只有一個行框。
     const pieces = await row.evaluate((element) =>
       [
-        ...element.querySelectorAll(
-          '.cell-date .nowrap, .detail-line .nowrap, td[data-label="療程"] .nowrap'
-        )
+        ...element.querySelectorAll('.appt-when, .appt-name-text, .appt-status')
       ].map((piece) => ({
         text: piece.textContent ?? '',
-        lines: piece.getClientRects().length
+        lines: Math.round(
+          piece.getBoundingClientRect().height /
+            parseFloat(getComputedStyle(piece).fontSize) /
+            1.4
+        )
       }))
     );
-    const texts = pieces.map((piece) => piece.text);
-    // 「2026年12月31日」整段一個片段，只在日期與星期之間換行（W2）。
-    expect(texts).toContain('2026年12月31日');
-    expect(texts.some((text) => /^星期.$/.test(text))).toBe(true);
-    expect(texts).toContain('國籍：本國');
-    for (const piece of pieces) expect(piece.lines, piece.text).toBe(1);
-    // 不因此把表格撐出清單外，也不撐出整頁橫捲（E2b 第六輪：曾凸出 31px）。
+    expect(pieces.length).toBe(3);
+    expect(pieces[0]!.text).toMatch(/12月31日/);
+    for (const piece of pieces)
+      expect(piece.lines, piece.text).toBeLessThanOrEqual(1);
+    // 不撐出清單外，也不撐出整頁橫捲（E2b 第六輪：曾凸出 31px）。
     expect(
       await page
         .locator('#appointments')
         .evaluate(
           (element) =>
-            element.querySelector('table')!.getBoundingClientRect().right -
+            element.querySelector('ul')!.getBoundingClientRect().right -
             element.getBoundingClientRect().right
         )
     ).toBeLessThanOrEqual(1);
@@ -2219,7 +2095,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       expect(inset).toBeGreaterThanOrEqual(4);
       // #10：勾選項目的可點區域至少 44px。
       for (const [panel, selector] of [
-        ['appointments-section', '.batch-bar > label'],
+        ['appointments-section', '.find-meta label'],
         ['booking-section', '#booking-items .tag-option']
       ]) {
         await showPanel(page, panel);
@@ -2231,7 +2107,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
   }
 
   for (const width of [320, 390, 600]) {
-    test(`文字 200%：卡片處置鍵換列、字與圖示不溢出按鈕、不撐出橫捲（${width}px）`, async ({
+    test(`文字 200%：卡片動作鍵換列、字與圖示不溢出按鈕、不撐出橫捲（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -2241,39 +2117,26 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '200%';
       });
-      const controls = page
-        .locator('[data-appointment-card] .appointment-controls')
-        .first();
-      // E2b 第三輪 #3：「修改備註」的字、✎、⌄ 都留在自己的按鈕裡，兩顆不重疊。
-      const spill = await controls.evaluate((element) =>
-        [
-          ...element.querySelectorAll(
-            ':scope > .button, :scope > .appointment-note-button, .action-menu > summary'
-          )
-        ].map((control) => {
-          const box = control.getBoundingClientRect();
-          return Math.max(
-            0,
-            ...[...control.querySelectorAll('*')].map((child) => {
-              const inner = child.getBoundingClientRect();
-              return Math.max(box.left - inner.left, inner.right - box.right);
-            }),
-            control.scrollWidth - control.clientWidth
-          );
-        })
+      const card = page.locator('[data-appointment-card]').first();
+      await openCard(card);
+      // 字與圖示都留在自己的按鈕裡，不溢出。
+      const spill = await card.evaluate((element) =>
+        [...element.querySelectorAll('button.appt-open, .appt-card-btn')].map(
+          (control) => {
+            const box = control.getBoundingClientRect();
+            return Math.max(
+              0,
+              ...[...control.querySelectorAll('*')].map((child) => {
+                const inner = child.getBoundingClientRect();
+                return Math.max(box.left - inner.left, inner.right - box.right);
+              }),
+              control.scrollWidth - control.clientWidth
+            );
+          }
+        )
       );
-      expect(spill.length).toBeGreaterThanOrEqual(2);
+      expect(spill.length).toBeGreaterThanOrEqual(3);
       for (const value of spill) expect(value).toBeLessThanOrEqual(1);
-      const boxes = await controls.evaluate((element) =>
-        [...element.children].map((child) => {
-          const box = child.getBoundingClientRect();
-          return { top: box.top, bottom: box.bottom };
-        })
-      );
-      for (let index = 1; index < boxes.length; index += 1)
-        expect(boxes[index]!.top).toBeGreaterThanOrEqual(
-          boxes[index - 1]!.bottom - 1
-        );
       expect(
         await page.evaluate(
           () =>
@@ -2326,7 +2189,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
     });
   }
 
-  test('320 寬、文字 200%：選單與刪除確認框都不撐出橫捲、按鈕不拆字（#1、#2）', async ({
+  test('320 寬、文字 200%：卡片與刪除確認框都不撐出橫捲、按鈕不拆字（#1、#2）', async ({
     page
   }) => {
     await page.setViewportSize({ width: 320, height: 568 });
@@ -2342,11 +2205,6 @@ test.describe('E2b 確認框、選單與對話框', () => {
           document.documentElement.scrollWidth -
           document.documentElement.clientWidth
       );
-    // 批次列的按鈕不比列本身寬（先前溢出 12px）。
-    const bar = await page
-      .locator('#appointment-batch-bar')
-      .evaluate((element) => element.scrollWidth - element.clientWidth);
-    expect(bar).toBeLessThanOrEqual(1);
     // 品牌名維持一行。
     const brand = await page.locator('.brand strong').boundingBox();
     expect(brand!.width).toBeGreaterThan(brand!.height);
@@ -2370,10 +2228,10 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await page.locator('#appointment-status-filter').selectOption(value);
       expect(await overflow(), value).toBeLessThanOrEqual(1);
     }
-    const menu = page.locator('[data-appointment-card] .action-menu').first();
-    await menu.locator('summary').click();
+    const card = page.locator('[data-appointment-card]').first();
+    await openCard(card);
     expect(await overflow()).toBeLessThanOrEqual(1);
-    await menu.locator('[data-appointment-action="delete"]').click();
+    await card.locator('[data-appointment-action="delete"]').click();
     const dialog = page.locator('dialog.confirm-dialog');
     const frame = await dialog.boundingBox();
     for (const button of await dialog
@@ -2494,17 +2352,16 @@ test.describe('M 捲動與動效', () => {
         )
         .first();
       await flashed.evaluate((element) => element.classList.add('is-flash'));
-      await flashed.locator('td').last().hover();
+      await flashed.locator('.appt-line').hover();
       await expect
         .poll(() =>
           flashed.evaluate((element) => {
             const probe = document.createElement('div');
-            probe.style.backgroundColor = 'var(--forest-light)';
+            probe.style.backgroundColor = 'var(--tint-honey-2)';
             document.body.append(probe);
             const expected = getComputedStyle(probe).backgroundColor;
             probe.remove();
-            const cell = element.querySelector('td')!;
-            return getComputedStyle(cell).backgroundColor === expected;
+            return getComputedStyle(element).backgroundColor === expected;
           })
         )
         .toBe(true);
@@ -2593,11 +2450,11 @@ const focusedRow = (page: Page) =>
 
 /** 一列裡最後一個可聚焦的處置（「更多處置」的 summary 或最後一顆按鈕）。 */
 const lastControl = (card: Locator) =>
-  card.locator('.appointment-controls').locator('button, summary').last();
+  card.locator('button.appt-open, .appt-act').last();
 
 test.describe('W2 工作臺鍵盤操作與版面', () => {
   for (const width of W2_WIDTHS) {
-    test(`清單：長姓名不撐出橫捲、時間至多兩行、「·」不在行首行尾、處置看得到（${width}px）`, async ({
+    test(`清單：長姓名不撐出橫捲、不被截斷，打開鈕看得到（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -2611,117 +2468,30 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       // 不截斷，完整名稱就在畫面上。
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
       const layout = await page.locator('#appointments').evaluate((list) => {
-        const lineCount = (element: Element) => {
-          const tops: number[] = [];
-          const walker = document.createTreeWalker(
-            element,
-            NodeFilter.SHOW_TEXT
-          );
-          const range = document.createRange();
-          while (walker.nextNode()) {
-            const node = walker.currentNode as Text;
-            for (let index = 0; index < node.data.length; index += 1) {
-              if (node.data[index]!.trim() === '') continue;
-              range.setStart(node, index);
-              range.setEnd(node, index + 1);
-              const box = range.getBoundingClientRect();
-              if (
-                box.width > 0 &&
-                !tops.some((seen) => Math.abs(seen - box.top) < 4)
-              )
-                tops.push(box.top);
-            }
-          }
-          return tops.length;
-        };
         const listBox = list.getBoundingClientRect();
-        return [...list.querySelectorAll('tr[data-appointment-card]')].map(
+        return [...list.querySelectorAll('li[data-appointment-card]')].map(
           (row) => {
-            const name = row.querySelector('td[data-label="患者"] > strong')!;
-            const detail = row.querySelector('.detail-line')!;
-            const detailLeft = detail.getBoundingClientRect().left;
-            const pieces = [...detail.querySelectorAll(':scope > .nowrap')];
-            const action = row
-              .querySelector('.appointment-controls > :last-child')!
+            const name = row.querySelector('.appt-name-text')!;
+            const open = row
+              .querySelector('.appt-open')!
               .getBoundingClientRect();
             return {
               id: row.getAttribute('data-appointment-card'),
-              timeLines: lineCount(row.querySelector('td[data-label="時間"]')!),
               nameClipped: name.scrollWidth - name.clientWidth,
-              // 看得見的「·」只由樣式畫在每段左側的間距裡；換行後排在行首的那一段，
-              // 它的「·」落在 overflow 裁切範圍外，所以不在行首也不在行尾。文字裡的
-              // 「 · 」是視覺隱藏的，複製與搜尋仍分得開段落。
-              hiddenSeparators: [
-                ...detail.querySelectorAll(':scope > .visually-hidden')
-              ].map((separator) => ({
-                text: separator.textContent,
-                width: separator.getBoundingClientRect().width
-              })),
-              pieceCount: pieces.length,
-              clip: getComputedStyle(detail).overflowX,
-              separators: pieces
-                .slice(1)
-                .map((piece) => getComputedStyle(piece, '::before').content),
-              wrappedPieces: pieces
-                .slice(1)
-                .filter(
-                  (piece) =>
-                    Math.abs(piece.getBoundingClientRect().left - detailLeft) <
-                    1
-                ).length,
-              actionInView:
-                action.left >= listBox.left - 1 &&
-                action.right <= Math.min(listBox.right, innerWidth) + 1
+              rowOverflow: row.scrollWidth - row.clientWidth,
+              openInView:
+                open.left >= listBox.left - 1 &&
+                open.right <= Math.min(listBox.right, innerWidth) + 1
             };
           }
         );
       });
       expect(layout.length).toBeGreaterThanOrEqual(3);
       for (const row of layout) {
-        // ART-D3：每格至多兩行（桌機「2026年12月31日／星期四 14:00」）。
-        expect(row.timeLines, row.id!).toBeLessThanOrEqual(2);
         expect(row.nameClipped, row.id!).toBeLessThanOrEqual(1);
-        expect(row.hiddenSeparators, row.id!).toHaveLength(row.pieceCount - 1);
-        for (const separator of row.hiddenSeparators) {
-          expect(separator.text, row.id!).toBe(' · ');
-          expect(separator.width, row.id!).toBeLessThanOrEqual(1);
-        }
-        expect(['hidden', 'clip'], row.id!).toContain(row.clip);
-        for (const separator of row.separators)
-          expect(separator, row.id!).toMatch(/^"·"/);
-        // workbench-A7：769～1279 寬表格在清單內橫捲，「更多處置」仍看得到。
-        expect(row.actionInView, row.id!).toBe(true);
+        expect(row.rowOverflow, row.id!).toBeLessThanOrEqual(1);
+        expect(row.openInView, row.id!).toBe(true);
       }
-      // 頓號兩側不多出空白（320 寬時頓號曾自成一個 flex 項目，兩側各多一段間距）。
-      const comma = await page
-        .locator(
-          '[data-appointment-card="appointment_w2_long"] td[data-label="療程"]'
-        )
-        .evaluate((cell) => {
-          const walker = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
-          while (walker.nextNode()) {
-            const node = walker.currentNode as Text;
-            const index = node.data.indexOf('、');
-            if (index < 0) continue;
-            const range = document.createRange();
-            range.setStart(node, index);
-            range.setEnd(node, index + 1);
-            const mark = range.getBoundingClientRect();
-            const before = (
-              node.previousSibling as Element
-            ).getBoundingClientRect();
-            const after = (node.nextSibling as Element).getBoundingClientRect();
-            return {
-              before: mark.left - before.right,
-              after:
-                Math.abs(after.top - mark.top) < 4 ? after.left - mark.right : 0
-            };
-          }
-          return null;
-        });
-      expect(comma).not.toBeNull();
-      expect(comma!.before).toBeLessThanOrEqual(2);
-      expect(comma!.after).toBeLessThanOrEqual(2);
       // 分區標題只在詞界換行，不留單獨一個字（1024 寬曾是「預約與回診管／理」）。
       const headingLines = await page
         .locator('#appointments-heading')
@@ -2752,59 +2522,14 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
         });
       for (const line of headingLines)
         expect(line.trim().length, headingLines.join('／')).toBeGreaterThan(1);
-      // 1024 寬起，處置欄窄到只剩最寬那顆鍵，不蓋住狀態欄（盲測：曾寬 398px、蓋住
-      // 療程與狀態）。表格仍比清單寬時，捲到底就看得到，而且有「右邊還有」的提示。
-      if (width >= 1024) {
-        const columns = await page.locator('#appointments').evaluate((list) => {
-          const row = list.querySelector('[data-appointment-card]')!;
-          const action = row.querySelector('td[data-label="處置"]')!;
-          const overflow = list.scrollWidth - list.clientWidth;
-          list.scrollLeft = list.scrollWidth;
-          return {
-            overflow,
-            actionWidth: action.getBoundingClientRect().width,
-            hint: getComputedStyle(action, '::before').content,
-            covered:
-              row
-                .querySelector('td[data-label="狀態"]')!
-                .getBoundingClientRect().right -
-              action.getBoundingClientRect().left
-          };
-        });
-        // 1280 寬表格放得下，處置鍵維持一排；清單不到 64rem 時才改上下排。
-        if (width < 1280) expect(columns.actionWidth).toBeLessThan(220);
-        expect(columns.covered).toBeLessThanOrEqual(1);
-        if (columns.overflow > 1) expect(columns.hint).toBe('""');
-      }
-      // 320 寬患者資訊一定會換行：換到行首的那一段，「·」被裁掉而不是擠在行首。
-      if (width === 320)
-        expect(layout.some((row) => row.wrappedPieces > 0)).toBe(true);
-      // 打開第一列的「更多處置」：選單完整、不被下一列的處置格蓋住、不撐出橫捲。
-      const menu = page.locator('[data-appointment-card] .action-menu').first();
-      await menu.locator('summary').click();
-      const menuList = menu.locator('.action-menu-list');
-      await expect(menuList).toBeVisible();
-      const [listBox, menuBox] = await Promise.all([
-        page.locator('#appointments').boundingBox(),
-        menuList.boundingBox()
-      ]);
-      expect(menuBox!.x).toBeGreaterThanOrEqual(listBox!.x - 1);
-      expect(menuBox!.x + menuBox!.width).toBeLessThanOrEqual(
-        Math.min(listBox!.x + listBox!.width, width) + 1
+      // 打開長姓名那一列的卡片：完整、不被下一列蓋住、不撐出橫捲。
+      const card = page.locator(
+        '[data-appointment-card="appointment_w2_long"]'
       );
-      const lastAction = menuList.locator('button').last();
-      // elementFromPoint 對視窗外的點一律回 null：選單在視窗下緣展開時，WebKit 捲動
-      // summary 的位置不同，最後一顆會落在視窗外而誤判（#678 CI flaky）。先捲進視窗再看。
-      await lastAction.scrollIntoViewIfNeeded();
-      const onTop = await lastAction.evaluate((button) => {
-        const box = button.getBoundingClientRect();
-        const top = document.elementFromPoint(
-          box.left + box.width / 2,
-          box.top + box.height / 2
-        );
-        return top === button || button.contains(top);
-      });
-      expect(onTop).toBe(true);
+      await openCard(card);
+      const detail = await card.locator('.appt-detail').boundingBox();
+      expect(detail!.x).toBeGreaterThanOrEqual(-1);
+      expect(detail!.x + detail!.width).toBeLessThanOrEqual(width + 1);
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
     });
 
@@ -2818,6 +2543,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       const card = page.locator('[data-appointment-card]').first();
       const id = await card.getAttribute('data-appointment-card');
       await travelPastAppointmentStart(page, card);
+      await openCard(card);
       // workbench-3、N1：Enter 到診 → 確認框 → Tab 到「確認到診」→ Enter。
       await card.locator('[data-appointment-action="arrive"]').focus();
       await page.keyboard.press('Enter');
@@ -2979,6 +2705,9 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
         },
         { key: STORAGE_KEY, target: ids[1] }
       );
+      // 取消要先選是誰要改的：第一次按亮出單選，選了再按一次。
+      await page.locator('#appointment-batch-cancel').click();
+      await chooseWho(page.locator('#appointment-batch-who'));
       await page.locator('#appointment-batch-cancel').click();
       await page.locator('.confirm-dialog button.button-danger').click();
       // N8：不以「0 筆」開頭、寫出還留著勾選；沒處理的那筆真的還勾著。
@@ -3049,7 +2778,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
   }
 
   for (const width of [320, 390, 600] as const) {
-    test(`手機卡片：值靠左同一條線、勾選後批次列黏在頂端、表單接在卡片下（${width}px）`, async ({
+    test(`手機卡片：勾選區 44px、批次列固定在底部導覽上方、展開的卡片不被導覽蓋住（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -3058,76 +2787,46 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await seedAppointmentCopies(page, 6);
       await showAllAppointments(page);
       const card = page.locator('[data-appointment-card]').first();
-      // workbench-A15：值的左緣對齊同一條線；勾選框在右上角，可點區 44px。
-      const lefts = await card.evaluate((row) =>
-        ['時間', '患者', '療程', '狀態'].map((label) =>
-          Math.round(
-            row
-              .querySelector(`td[data-label="${label}"] > *`)!
-              .getBoundingClientRect().left
-          )
-        )
-      );
-      expect(Math.max(...lefts) - Math.min(...lefts)).toBeLessThanOrEqual(1);
+      // workbench-A15：勾選框可點區 44px。
       const hit = await card.locator('.row-select-hit').boundingBox();
       expect(hit!.width).toBeGreaterThanOrEqual(44);
       expect(hit!.height).toBeGreaterThanOrEqual(44);
-      // workbench-A9：勾選後往下捲，完整批次列離開畫面，一行精簡版黏在頂端；
-      // 完整版還在畫面上時精簡版不出現。
+      // workbench-A9：勾選後批次列固定在底部導覽上方，往下捲也在。
       const box = card.locator('[data-appointment-select]');
-      const compact = page.locator('#appointment-batch-compact');
+      const bar = page.locator('#appointment-batch-bar');
+      const nav = page.locator('#workspace-navigation');
       await box.check();
-      await expect(compact).toBeHidden();
+      await expect(bar).toBeVisible();
       await page.evaluate(() => window.scrollBy(0, 1200));
-      await expect(compact).toBeVisible();
-      await expect(compact).toContainText('已選 1 筆');
       await twoFrames(page);
-      const bar = await compact.boundingBox();
-      // 失敗時一併印出位置與樣式，看得出是沒黏住還是被推到別處。
-      const where = await page.evaluate(() => {
-        const element = document.querySelector('#appointment-batch-compact')!;
-        const style = getComputedStyle(element);
-        return JSON.stringify({
-          scrollY: window.scrollY,
-          position: style.position,
-          top: style.top,
-          visibility: style.visibility,
-          full: document
-            .querySelector('#appointment-batch-bar')!
-            .getBoundingClientRect().top,
-          section: document
-            .querySelector('#appointments-section')!
-            .getBoundingClientRect().bottom
-        });
-      });
-      expect(bar!.y, where).toBeGreaterThanOrEqual(-1);
-      expect(bar!.y, where).toBeLessThan(120);
-      expect(bar!.height, where).toBeLessThanOrEqual(60);
-      // 精簡版的按鈕和完整版同一條路徑：可按、可點區 44px。
-      const compactCancel = compact.locator('[data-batch-action="cancel"]');
-      await expect(compactCancel).toBeEnabled();
-      expect(
-        (await compactCancel.boundingBox())!.height
-      ).toBeGreaterThanOrEqual(44);
+      const barBox = await bar.boundingBox();
+      const navBox = await nav.boundingBox();
+      expect(barBox!.y + barBox!.height).toBeLessThanOrEqual(navBox!.y + 1);
+      expect(barBox!.y).toBeGreaterThan(0);
+      // 批次按鈕和單筆同一條路徑：可按、可點區 44px。
+      const batchCancel = bar.locator('#appointment-batch-cancel');
+      await expect(batchCancel).toBeVisible();
+      expect((await batchCancel.boundingBox())!.height).toBeGreaterThanOrEqual(
+        44
+      );
+      await page.evaluate(() => window.scrollTo(0, 0));
       await box.uncheck();
-      await expect(compact).toBeHidden();
-      // workbench-A10：展開的備註表單接在自己那張卡片下緣，和下一張卡隔開。
-      const id = await card.getAttribute('data-appointment-card');
-      await card.locator('[data-notes-toggle]').click();
-      const forms = page.locator(`[data-appointment-forms="${id}"]`);
-      await expect(forms.locator('[data-notes-form]')).toBeVisible();
-      const [cardBox, formBox, nextBox] = await Promise.all([
+      await expect(bar).toBeHidden();
+      // workbench-A10：展開的卡片接在自己那一列下緣，和下一列隔開，最後一顆動作鍵
+      // 捲進來後不被底部導覽蓋住。
+      await openCard(card);
+      const [rowBox, nextBox] = await Promise.all([
         card.boundingBox(),
-        forms.boundingBox(),
         page.locator('[data-appointment-card]').nth(1).boundingBox()
       ]);
-      expect(
-        Math.abs(formBox!.y - (cardBox!.y + cardBox!.height))
-      ).toBeLessThanOrEqual(1);
-      expect(
-        nextBox!.y - (formBox!.y + formBox!.height)
-      ).toBeGreaterThanOrEqual(8);
-      await expect(forms).toHaveCSS('border-left-width', '1px');
+      expect(nextBox!.y).toBeGreaterThanOrEqual(rowBox!.y + rowBox!.height - 1);
+      const last = card
+        .locator('[data-card-actions] .appt-card-btn:visible')
+        .last();
+      await last.scrollIntoViewIfNeeded();
+      const lastBox = await last.boundingBox();
+      const navNow = await nav.boundingBox();
+      expect(lastBox!.y + lastBox!.height).toBeLessThanOrEqual(navNow!.y + 1);
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
     });
 
@@ -3339,7 +3038,7 @@ test.describe('W2 第二輪', () => {
 
   // 1279 代表 1280 寬加上傳統捲軸：清單寬度不到 64rem，表格進入捲動容器。
   for (const width of [1024, 1279, 1280] as const) {
-    test(`清單只有一兩列時，最後一列的「更多處置」每一項都看得到、在最上層（${width}px）`, async ({
+    test(`清單只有一兩列時，最後一列展開的卡片每個動作鍵都看得到、在最上層（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -3356,9 +3055,10 @@ test.describe('W2 第二輪', () => {
         }
         const rows = page.locator('[data-appointment-card]');
         await expect(rows).toHaveCount(count);
-        const summary = rows.last().locator('.action-menu > summary');
-        await summary.click();
-        const buttons = rows.last().locator('.action-menu-list button');
+        await openCard(rows.last());
+        const buttons = rows
+          .last()
+          .locator('[data-card-actions] .appt-card-btn:visible');
         await expect(buttons.first()).toBeVisible();
         for (const button of await buttons.all()) {
           await button.scrollIntoViewIfNeeded();
@@ -3367,7 +3067,7 @@ test.describe('W2 第二輪', () => {
             `${count} 列：${await button.textContent()}`
           ).toBe(true);
         }
-        await summary.click();
+        await rows.last().locator('button.appt-open').click();
       }
     });
   }

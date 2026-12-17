@@ -1,0 +1,1440 @@
+/* 今天與找預約（admin-view.js 的列、appointment-card.js 的卡片）。
+ * 打開工作臺、登入後才載入，永遠在 workbench.css 之後。顏色、間距、字級、圓角、
+ * 動效一律用 token；時間牌與卡片同一組淡彩（--tone-1／--tone-2），文字用 --ink。 */
+
+:root {
+  --tone-1: var(--tint-leaf-1);
+  --tone-2: var(--tint-leaf-2);
+  --appt-cols: auto;
+  --text-figure: 4rem;
+  --text-figure-sm: 3.5rem;
+}
+
+/* ---- 頁首：今天 12月17日（四） ---- */
+.today-head {
+  gap: var(--space-2xs);
+}
+.today-nav {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+.today-nav .button {
+  gap: var(--space-2xs);
+  margin-left: 0;
+  min-width: var(--control-height-md);
+}
+.today-head .heading-date {
+  font-size: var(--text-md);
+}
+#today-back[hidden] {
+  display: none;
+}
+.today-sub {
+  align-items: center;
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-xs);
+  margin-bottom: var(--space-sm);
+}
+.today-sub > p,
+.today-sub .sync-line {
+  margin: 0;
+}
+#today-summary {
+  font-size: var(--text-body);
+}
+#today-summary span {
+  font-weight: var(--weight-bold);
+}
+#task-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+.task-pill {
+  align-items: center;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  display: inline-flex;
+  font-weight: var(--weight-bold);
+  gap: var(--space-2xs);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-sm);
+  text-decoration: none;
+}
+.task-pill b {
+  font-family: var(--font-figure);
+  font-size: var(--text-md);
+}
+.task-pill.is-alert {
+  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+  color: var(--danger);
+}
+.task-pill.is-honey {
+  background: linear-gradient(112deg, var(--tint-honey-1), var(--tint-honey-2));
+}
+.task-pill.is-mist {
+  background: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
+}
+.task-pill.is-leaf {
+  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
+}
+.task-pill.is-quiet {
+  background: linear-gradient(112deg, var(--tint-quiet-1), var(--tint-quiet-2));
+}
+.task-pill:hover,
+.task-pill:focus-visible {
+  border-color: var(--ink);
+}
+
+/* ---- 下一位 ---- */
+#next-up {
+  margin-bottom: var(--space-sm);
+}
+.next-up-empty {
+  color: var(--ink-muted);
+  margin: 0;
+}
+.next-up-open {
+  align-items: center;
+  background: linear-gradient(112deg, var(--tone-1), var(--tone-2));
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  column-gap: var(--space-md);
+  display: grid;
+  font: inherit;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, auto);
+  padding: var(--space-sm) var(--space-md);
+  row-gap: var(--space-2xs);
+  text-align: left;
+  width: 100%;
+}
+.next-up-open.is-honey {
+  --tone-1: var(--tint-honey-1);
+  --tone-2: var(--tint-honey-2);
+}
+.next-up-open.is-leaf {
+  --tone-1: var(--tint-leaf-1);
+  --tone-2: var(--tint-leaf-2);
+}
+.next-up-open.is-mist {
+  --tone-1: var(--tint-mist-1);
+  --tone-2: var(--tint-mist-2);
+}
+.next-up-open:hover,
+.next-up-open:focus-visible {
+  border-color: var(--action-line-strong);
+}
+.next-up-time {
+  font-family: var(--font-figure);
+  font-size: var(--text-3xl);
+  font-variant-numeric: tabular-nums;
+  line-height: 1;
+}
+.next-up-time strong {
+  font-weight: var(--weight-regular);
+}
+.next-up-body,
+.next-up-meta {
+  display: grid;
+  gap: var(--space-4xs);
+  min-width: 0;
+}
+.next-up-lead {
+  color: var(--ink-muted);
+}
+.next-up-name {
+  font-size: var(--text-lg);
+  font-weight: var(--weight-bold);
+  overflow-wrap: anywhere;
+}
+.next-up-meta {
+  border-left: 1px solid var(--line-strong);
+  padding-left: var(--space-md);
+}
+.next-up-meta span {
+  overflow-wrap: anywhere;
+}
+
+/* ---- 清單 ---- */
+#today-list,
+#appointments {
+  container-type: inline-size;
+  --appt-cols: 5.5rem minmax(7rem, 11rem) 10rem minmax(0, 1fr) 7.5rem 4rem 7rem;
+}
+#today-list:has(.has-consultant) {
+  --appt-cols: 5.5rem minmax(7rem, 11rem) 10rem minmax(0, 1fr) 7.5rem 9rem 4rem
+    7rem;
+}
+#appointments {
+  --appt-cols: 2.75rem 11rem minmax(6rem, 9rem) 9rem minmax(0, 1fr) 7rem 6rem;
+}
+#appointments:has(.has-consultant) {
+  --appt-cols: 2.75rem 11rem minmax(6rem, 9rem) 9rem minmax(0, 1fr) 7rem 9rem
+    6rem;
+}
+.appt-head,
+.appt-line {
+  align-items: center;
+  column-gap: var(--space-xs);
+  display: grid;
+  grid-template-columns: var(--appt-cols);
+}
+.appt-head {
+  border-bottom: 1px solid var(--line);
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  padding-bottom: var(--space-3xs);
+}
+.appt-head > span:first-child {
+  text-align: center;
+}
+.appt-list {
+  margin: 0;
+  padding: 0;
+  position: relative;
+}
+/* 時間牌之間一條細線串起來。 */
+.appt-list:not(.is-find)::before {
+  background: var(--line-strong);
+  bottom: var(--space-md);
+  content: '';
+  left: 2.75rem;
+  position: absolute;
+  top: var(--space-md);
+  width: 1px;
+}
+.appt-row {
+  list-style: none;
+  margin: 0;
+  position: relative;
+  scroll-margin-block: var(--space-sm);
+}
+.appt-row.tone-honey {
+  --tone-1: var(--tint-honey-1);
+  --tone-2: var(--tint-honey-2);
+}
+.appt-row.tone-leaf {
+  --tone-1: var(--tint-leaf-1);
+  --tone-2: var(--tint-leaf-2);
+}
+.appt-row.tone-mist {
+  --tone-1: var(--tint-mist-1);
+  --tone-2: var(--tint-mist-2);
+}
+.appt-row:not(.is-find) {
+  padding: var(--space-2xs) 0;
+}
+.appt-row.is-ended:not(.is-open) {
+  color: var(--ink-muted);
+  padding-block: var(--space-4xs);
+}
+.appt-row.is-find {
+  border-bottom: 1px solid var(--line);
+  padding: var(--space-2xs) 0;
+}
+.appt-row.is-flash {
+  animation: appt-flash var(--motion-attention) var(--ease-standard);
+}
+@keyframes appt-flash {
+  from {
+    background: var(--tint-honey-2);
+  }
+  to {
+    background: transparent;
+  }
+}
+.appt-time {
+  align-items: center;
+  background: linear-gradient(112deg, var(--tone-1), var(--tone-2));
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  font-family: var(--font-figure);
+  font-size: var(--text-md);
+  font-variant-numeric: tabular-nums;
+  justify-content: center;
+  min-height: var(--control-height-md);
+  position: relative;
+  white-space: nowrap;
+}
+.appt-row.is-ended .appt-time {
+  background: var(--surface);
+  border-color: var(--line);
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  min-height: var(--control-height-sm);
+}
+.appt-row.is-late .appt-time {
+  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+  color: var(--danger);
+}
+.appt-row.is-next .appt-time {
+  border: 2px solid var(--action-line-strong);
+}
+.appt-row.st-arrived .appt-time {
+  background: var(--surface);
+  border: 2px solid var(--action-line);
+}
+.appt-name {
+  align-items: center;
+  background: none;
+  border: 0;
+  color: inherit;
+  display: inline-flex;
+  font: inherit;
+  font-size: var(--text-md);
+  font-weight: var(--weight-bold);
+  gap: var(--space-4xs);
+  justify-self: start;
+  min-height: var(--control-height-md);
+  padding: 0;
+  text-align: left;
+}
+.appt-name-text {
+  overflow-wrap: anywhere;
+}
+.appt-row.is-ended .appt-name {
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+}
+.appt-caret svg {
+  height: 1rem;
+  transition: transform var(--motion-fast) var(--ease-standard);
+  width: 1rem;
+}
+.appt-row.is-open .appt-caret svg {
+  transform: rotate(180deg);
+}
+.appt-name:hover .appt-name-text {
+  text-decoration: underline;
+  text-underline-offset: var(--space-3xs);
+}
+.appt-time[data-appointment-open],
+.appt-when[data-appointment-open] {
+  cursor: pointer;
+}
+.appt-phone,
+.appt-when {
+  font-variant-numeric: tabular-nums;
+}
+.phone-tail {
+  display: none;
+}
+.appt-what {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4xs) var(--space-2xs);
+  min-width: 0;
+}
+.appt-kindline {
+  align-items: center;
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+.appt-kind {
+  border-radius: var(--radius-xs);
+  padding: 0 var(--space-2xs);
+}
+.appt-kind.is-initial {
+  background: var(--tint-leaf-1);
+}
+.appt-kind.is-follow {
+  background: var(--tint-mist-1);
+}
+.appt-tags {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: var(--space-4xs) var(--space-2xs);
+}
+.appt-chip {
+  background: var(--tint-leaf-1);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-body);
+  line-height: var(--leading-body);
+  overflow-wrap: anywhere;
+  padding: 0 var(--space-2xs);
+}
+.appt-chip.is-attn {
+  background: var(--tint-alert-1);
+  color: var(--danger);
+  font-weight: var(--weight-bold);
+}
+.appt-chip.is-web {
+  background: var(--tint-mist-1);
+}
+.appt-status {
+  align-items: center;
+  color: var(--ink-muted);
+  display: inline-flex;
+  gap: var(--space-3xs);
+  white-space: nowrap;
+}
+.appt-status.is-overdue {
+  color: var(--danger);
+  font-weight: var(--weight-bold);
+}
+.appt-row.is-open .appt-status {
+  color: var(--ink);
+}
+.appt-consultant select,
+.appt-consultant .consultant-name {
+  max-width: 100%;
+}
+.appt-consultant .consultant-name.is-muted {
+  background: var(--tint-honey-1);
+  border: 1px solid var(--tint-honey-2);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  padding: var(--space-4xs) var(--space-2xs);
+}
+.appt-consultant .consultant-select[data-current=''] {
+  background: var(--tint-honey-1);
+  border-color: var(--tint-honey-2);
+  color: var(--ink);
+}
+.appt-move {
+  grid-column: -3 / -2;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font: inherit;
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-xs);
+}
+.appt-move:hover {
+  border-color: var(--field-border);
+}
+.appt-act {
+  grid-column: -2 / -1;
+  gap: var(--space-2xs);
+  white-space: nowrap;
+}
+.appt-act.is-lead {
+  background: var(--action-face);
+  border: 1px solid var(--action-line);
+  color: var(--action-ink);
+}
+.appt-act.is-plain {
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  color: var(--ink);
+}
+.appt-act:hover {
+  border-color: var(--action-line-strong);
+}
+.appt-open {
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--weight-bold);
+  min-height: var(--control-height-md);
+}
+.appt-row.is-open .appt-open {
+  background: var(--tone-1);
+}
+/* 現在 14:10：一條線插在還沒結束的列之間。 */
+.appt-now {
+  align-items: center;
+  color: var(--forest);
+  display: flex;
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+  gap: var(--space-xs);
+  list-style: none;
+  margin: var(--space-3xs) 0;
+}
+.appt-now span {
+  background: var(--canvas);
+  position: relative;
+  text-align: center;
+  white-space: nowrap;
+  width: 5.5rem;
+}
+.appt-now::after {
+  background: var(--line-accent);
+  content: '';
+  flex: 1;
+  height: 2px;
+}
+
+/* ---- 展開成卡片 ---- */
+.appt-row.is-open {
+  background: linear-gradient(112deg, var(--tone-1), var(--tone-2));
+  border-radius: var(--radius-md);
+  margin-inline: calc(var(--space-sm) * -1);
+  padding: var(--space-xs) var(--space-sm);
+}
+.appt-row.is-open.is-find {
+  border-bottom: 0;
+}
+.appt-detail {
+  border-top: 1px solid var(--line-strong);
+  display: grid;
+  gap: var(--space-xs);
+  justify-items: end;
+  margin-top: var(--space-xs);
+  padding-top: var(--space-xs);
+}
+.appt-detail {
+  grid-template-columns: minmax(0, 1fr);
+}
+.appt-detail > * {
+  max-width: 100%;
+  min-width: 0;
+}
+.appt-updated,
+.appt-legacy,
+.appt-message,
+.appt-flag {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  margin: 0;
+  padding: var(--space-2xs) var(--space-xs);
+}
+.appt-flag {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+.appt-message span {
+  font-weight: var(--weight-bold);
+  margin-right: var(--space-2xs);
+}
+.appt-facts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-lg);
+  justify-content: flex-end;
+  margin: 0;
+}
+.appt-facts dt {
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+}
+.appt-facts dd {
+  font-weight: var(--weight-bold);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.appt-notes {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+  width: 100%;
+}
+.appt-notes-label {
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+}
+.appt-notes .tag-picker {
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  margin: 0;
+  padding: 0;
+}
+.appt-notes .tag-option {
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-sm);
+}
+.appt-note-input {
+  flex: 1 1 12rem;
+  max-width: 28rem;
+  min-width: 0;
+}
+.appt-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+}
+.appt-card-btn {
+  white-space: nowrap;
+  min-height: var(--control-height-md);
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  color: var(--ink);
+  gap: var(--space-2xs);
+  text-decoration: none;
+}
+.appt-card-btn.is-danger,
+.appt-panel .is-danger {
+  background: var(--surface);
+  border: 1px solid var(--danger);
+  color: var(--danger);
+}
+.appt-actions .visit-not-due-hint {
+  order: 1;
+}
+.appt-card-btn.is-phone-only {
+  display: none;
+}
+.appt-panel {
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  display: grid;
+  gap: var(--space-xs);
+  padding: var(--space-sm);
+  width: 100%;
+}
+.appt-panel[hidden] {
+  display: none;
+}
+.appt-panel-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+}
+.appt-who {
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-md);
+  margin: 0;
+  padding: 0;
+}
+.appt-who legend {
+  font-weight: var(--weight-bold);
+  padding: 0;
+}
+.appt-who label,
+.appt-flag-field,
+.appt-revert-field {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2xs);
+  min-height: var(--control-height-md);
+}
+.appt-flag-field,
+.appt-revert-field {
+  align-items: stretch;
+  flex-direction: column;
+  gap: var(--space-3xs);
+}
+.appt-count {
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  margin: 0;
+}
+.appt-error {
+  color: var(--danger);
+  font-weight: var(--weight-bold);
+}
+.appt-error:empty {
+  display: none;
+}
+.appt-panel .slot-host {
+  min-width: 0;
+}
+.visit-not-due-hint {
+  flex-basis: 100%;
+}
+.appt-line > .visit-not-due-hint {
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  grid-column: 2 / -1;
+}
+
+/* ---- 找預約的工具列 ---- */
+.find-tools {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin-bottom: var(--space-xs);
+}
+.find-tools label {
+  display: grid;
+  gap: var(--space-3xs);
+  min-width: 0;
+}
+.find-tools .find-search {
+  flex: 1 1 16rem;
+}
+.find-meta {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-md);
+  margin-bottom: var(--space-2xs);
+}
+.find-meta .result-summary,
+.find-meta label {
+  margin: 0;
+}
+.find-meta label {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-2xs);
+  min-height: var(--control-height-md);
+}
+.row-select-hit {
+  align-items: center;
+  display: flex;
+  height: var(--control-height-md);
+  justify-content: center;
+  width: var(--control-height-md);
+}
+.appointment-pagination {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  justify-content: center;
+  margin-top: var(--space-sm);
+}
+.batch-bar {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  bottom: var(--space-sm);
+  box-shadow: var(--elevation-2);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-xs);
+  margin-top: var(--space-sm);
+  padding: var(--space-xs) var(--space-sm);
+  position: sticky;
+  z-index: 6;
+}
+.batch-bar[hidden] {
+  display: none;
+}
+.batch-bar .result-summary {
+  margin: 0;
+  margin-right: auto;
+}
+.batch-actions,
+.batch-who {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+.batch-who {
+  border: 0;
+  flex-basis: 100%;
+  margin: 0;
+  padding: 0;
+}
+.batch-who label {
+  align-items: center;
+  display: inline-flex;
+  gap: var(--space-2xs);
+  min-height: var(--control-height-md);
+}
+.batch-who[hidden] {
+  display: none;
+}
+
+/* ---- 手機（48rem 以下）：另外排，不是把桌機那一列壓窄 ---- */
+@media (max-width: 48rem) {
+  #today-list,
+  #appointments {
+    --appt-cols: minmax(0, 4rem) minmax(0, 1fr) minmax(0, 6.5rem);
+  }
+  #today-list:has(.has-consultant),
+  #appointments:has(.has-consultant) {
+    --appt-cols: minmax(0, 4rem) minmax(0, 1fr) minmax(0, 6.5rem);
+  }
+  .appt-head {
+    display: none;
+  }
+  .today-head {
+    align-items: center;
+  }
+  .today-head h2 {
+    flex: 1 0 100%;
+    margin: 0;
+  }
+  .today-head .today-create {
+    margin-left: auto;
+  }
+  .next-up-open {
+    display: flex;
+    flex-wrap: wrap;
+  }
+  .next-up-body {
+    flex: 1 1 calc(var(--space-3xl) * 2);
+  }
+  .next-up-meta {
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+    flex: 1 0 100%;
+    padding: var(--space-2xs) 0 0;
+  }
+  .appt-list:not(.is-find)::before {
+    left: 2rem;
+  }
+  .appt-now span {
+    width: 4rem;
+  }
+  .appt-line {
+    align-items: start;
+    grid-template-areas:
+      'time name stat act'
+      'time what what act'
+      'time phone phone cons'
+      'time tags tags cons';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+    row-gap: var(--space-4xs);
+  }
+  .appt-time {
+    align-self: start;
+    grid-area: time;
+    min-height: var(--control-height-md);
+  }
+  .appt-name {
+    grid-area: name;
+  }
+  .appt-what {
+    display: contents;
+  }
+  .appt-kindline {
+    grid-area: what;
+  }
+  .appt-tags {
+    grid-area: tags;
+  }
+  .appt-phone {
+    grid-area: phone;
+  }
+  .appt-status {
+    grid-area: stat;
+    justify-self: start;
+  }
+  .appt-consultant {
+    grid-area: cons;
+    justify-self: end;
+    min-width: 7rem;
+  }
+  .appt-act {
+    grid-area: act;
+  }
+  /* 改期放進展開後的卡片。 */
+  .appt-move {
+    display: none;
+  }
+  /* 放大文字時按鈕與狀態字在自己的格子裡換行，不撐出畫面。 */
+  .appt-act,
+  .appt-status,
+  .appt-open {
+    max-width: 100%;
+    min-width: 0;
+    white-space: normal;
+  }
+  .appt-act {
+    padding-inline: var(--space-2xs);
+  }
+  .appt-line > * {
+    min-width: 0;
+  }
+  .phone-full,
+  .phone-tail {
+    overflow-wrap: anywhere;
+  }
+  .appt-card-btn.is-phone-only {
+    display: inline-flex;
+  }
+  /* 已約的狀態字留給報讀，畫面上不重複（旁邊就是主要動作）。 */
+  .appt-row.st-confirmed .appt-status {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    width: 1px;
+  }
+  /* 已結束的列只有時間、姓名、狀態。 */
+  .appt-row.is-ended:not(.is-open):not(.is-find) .appt-line {
+    align-items: center;
+    grid-template-areas: 'time name stat';
+    grid-template-columns: minmax(0, 4rem) minmax(0, 1fr) minmax(0, 6.5rem);
+  }
+  .appt-row.is-ended:not(.is-open):not(.is-find)
+    :is(
+      .appt-what,
+      .appt-kindline,
+      .appt-tags,
+      .appt-phone,
+      .appt-consultant,
+      .appt-move
+    ) {
+    display: none;
+  }
+  .appt-row.is-ended:not(.is-open):not(.is-find) .appt-status {
+    justify-self: end;
+  }
+  /* 沒展開的已結束列留著「登錄回診」：它是這一列唯一的有框按鈕。 */
+  .appt-row.is-ended:not(.is-open):not(.is-find) .appt-act {
+    display: inline-flex;
+    grid-area: act;
+  }
+  .appt-row.is-ended:not(.is-open):not(.is-find):has(.appt-act) .appt-line {
+    grid-template-areas: 'time name stat act';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+  }
+  .appt-row.is-open:not(.is-find) .appt-line,
+  .appt-row.is-open.is-ended:not(.is-find) .appt-line {
+    grid-template-areas:
+      'time name stat act'
+      'time what what act'
+      'time phone phone cons'
+      'time tags tags cons';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+  }
+  .appt-row.is-open.is-ended
+    :is(.appt-what, .appt-kindline, .appt-tags, .appt-phone, .appt-consultant) {
+    display: revert;
+  }
+  .appt-row.is-open.is-ended .appt-what {
+    display: contents;
+  }
+  .appt-row.is-find .appt-line {
+    align-items: center;
+    grid-template-areas:
+      'sel name stat'
+      'sel when open'
+      'sel phone open'
+      'sel what open';
+    grid-template-columns: var(--control-height-md) minmax(0, 1fr) minmax(
+        0,
+        6.5rem
+      );
+  }
+  .appt-row.is-find .appt-what {
+    display: flex;
+    grid-area: what;
+  }
+  .appt-row.is-find :is(.appt-kindline, .appt-tags) {
+    grid-area: auto;
+  }
+  .appt-row.is-find .row-select-hit {
+    align-self: start;
+    grid-area: sel;
+  }
+  .appt-row.is-find .appt-name-text {
+    font-weight: var(--weight-bold);
+    grid-area: name;
+  }
+  .appt-row.is-find .appt-when {
+    grid-area: when;
+    white-space: nowrap;
+  }
+  .appt-row.is-find .appt-open {
+    grid-area: open;
+  }
+  .appt-row.is-find .appt-status {
+    justify-self: end;
+  }
+  .appt-row.is-find .phone-full {
+    display: none;
+  }
+  .appt-row.is-find .phone-tail {
+    display: inline;
+  }
+  .appt-row.is-find .appt-consultant {
+    display: none;
+  }
+  .appt-row.is-open {
+    margin-inline: calc(var(--space-xs) * -1);
+    padding-inline: var(--space-xs);
+  }
+  .appt-detail {
+    justify-items: stretch;
+  }
+  .appt-facts,
+  .appt-notes,
+  .appt-actions,
+  .appt-panel-actions {
+    justify-content: flex-start;
+  }
+  .appt-actions .appt-card-btn {
+    flex: 1 1 calc(var(--space-3xl) * 2);
+  }
+  .appt-notes .tag-picker {
+    flex-basis: 100%;
+  }
+  .appt-notes .tag-option {
+    flex: 1 1 0;
+    justify-content: center;
+    padding-inline: var(--space-2xs);
+  }
+  .appt-note-input {
+    flex: 1 1 0;
+    max-width: none;
+  }
+  .appt-row {
+    scroll-margin-bottom: calc(
+      var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
+    );
+  }
+  .batch-bar {
+    bottom: calc(
+      var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom)
+    );
+    inset-inline: var(--space-sm);
+    position: fixed;
+    z-index: 8;
+  }
+  .dashboard:has(.batch-bar:not([hidden])) #appointments {
+    padding-bottom: calc(var(--space-3xl) * 2.5);
+  }
+}
+/* 很窄的列（320px、或文字放大到 200%）：時間、名字、動作疊成一欄，不用把三欄硬擠在一起。
+   前面的手機規則選擇器很具體，這裡把 .appt-row 重複幾次來蓋過它們，不用 !important。 */
+@container (max-width: 20rem) {
+  .appt-list:not(.is-find)::before {
+    display: none;
+  }
+  .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row:not(.is-find)
+    .appt-line {
+    grid-template-areas:
+      'time'
+      'name'
+      'what'
+      'stat'
+      'phone'
+      'tags'
+      'cons'
+      'act';
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.is-find
+    .appt-line {
+    grid-template-areas:
+      'sel name'
+      'sel when'
+      'sel phone'
+      'sel what'
+      'sel stat'
+      'sel open';
+    grid-template-columns: var(--control-height-md) minmax(0, 1fr);
+  }
+  .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-time,
+  .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-act,
+  .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-open,
+  .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-status {
+    justify-self: start;
+  }
+  .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-when {
+    white-space: normal;
+  }
+  .appt-now span {
+    width: auto;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .appt-row.is-flash {
+    animation: none;
+    background: var(--tint-honey-2);
+  }
+}
+@media (forced-colors: active) {
+  .appt-time,
+  .task-pill,
+  .appt-open,
+  .appt-move,
+  .appt-act,
+  .next-up-open {
+    border: 1px solid ButtonText;
+  }
+}
+
+/* ============ 樣稿對齊（負責人選定的樣稿；晚於上面的規則，同權重時以這裡為準） ============ */
+
+/* 進頁時程式把焦點移到標題：標題不是可操作的東西，不畫焦點框。 */
+[data-workspace-panel] h2[tabindex='-1']:focus,
+[data-workspace-panel] h2[tabindex='-1']:focus-visible {
+  box-shadow: none;
+  outline: 0;
+}
+
+/* 頁首：今天 12月17日（四）　‹ 選日期 ›　[建立預約] */
+.today-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+}
+.today-head h2 {
+  margin: 0;
+}
+.today-head > .today-nav {
+  gap: 0;
+  margin: 0 0 0 auto;
+}
+.today-head .today-create {
+  margin-left: 0;
+}
+.today-step,
+.today-pick {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: var(--space-2xs);
+  justify-content: center;
+  min-height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  padding: 0 var(--space-2xs);
+}
+.today-pick {
+  padding: 0 var(--space-xs);
+}
+.today-step:hover,
+.today-pick:hover {
+  background: var(--tint-quiet-1);
+}
+/* 藏起來的原生日期欄：命中區仍要 44px（手機矩陣的 target44）。 */
+#today-date {
+  height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  width: var(--control-height-md);
+}
+
+/* 摘要列：一般字重，後面接「14:10 更新」；提醒膠囊與摘要同一列。 */
+#today-summary,
+#today-summary span {
+  font-weight: var(--weight-regular);
+}
+.today-updated {
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  margin-left: var(--space-xs);
+}
+.task-pill {
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-xs);
+}
+
+/* 下一位：滿版淡彩漸層，襯線大數字，細直線，右邊三行。 */
+#next-up {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.next-up-open,
+.next-up-open.is-honey,
+.next-up-open.is-leaf,
+.next-up-open.is-mist {
+  background: linear-gradient(
+    112deg,
+    var(--tint-honey-1),
+    var(--tint-leaf-1) 55%,
+    var(--tint-mist-2)
+  );
+  border: 0;
+  column-gap: var(--space-lg);
+  padding: var(--space-md) var(--space-lg);
+}
+.next-up-time,
+.next-up-time strong {
+  font-family: var(--font-figure);
+  font-size: var(--text-figure);
+  font-weight: var(--weight-regular);
+}
+.next-up-meta {
+  gap: var(--space-4xs);
+}
+
+/* 列：主要按鈕不放圖示，文字置中；改期是無框文字鍵。 */
+.appt-act {
+  display: inline-flex;
+  justify-content: center;
+}
+.appt-move {
+  background: none;
+  border: 0;
+}
+.appt-move:hover {
+  background: var(--tint-quiet-1);
+}
+/* 掛號別是一般文字；底色小籤只給備註。 */
+.appt-kind,
+.appt-kind.is-initial,
+.appt-kind.is-follow {
+  background: none;
+  padding: 0;
+}
+/* 狀態圖示：單一線條，16px。 */
+.appt-status .status-icon {
+  border: 0;
+  border-radius: 0;
+  height: var(--space-sm);
+  width: var(--space-sm);
+}
+.appt-status .status-icon > svg {
+  height: 100%;
+  stroke-width: 2;
+  width: 100%;
+}
+.appt-row.is-find .status-icon {
+  display: none;
+}
+/* 結束的列只淡化時間牌與其他欄，姓名維持看得清楚。 */
+.appt-row.is-ended:not(.is-open) .appt-name,
+.appt-row.is-ended:not(.is-open) .appt-name-text {
+  color: var(--ink);
+}
+
+/* 找預約：字重一般，只有姓名用粗體。 */
+.find-tools label,
+.find-tools select,
+.find-tools input,
+.find-meta,
+.find-meta label,
+.find-meta .result-summary,
+.appointment-pagination,
+#appointment-sort-direction,
+.appt-head {
+  font-weight: var(--weight-regular);
+}
+.appt-row.is-find .appt-name-text {
+  font-weight: var(--weight-bold);
+}
+.find-tools select {
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentcolor 50%),
+    linear-gradient(135deg, currentcolor 50%, transparent 50%);
+  background-position:
+    calc(100% - var(--space-md) - var(--space-3xs)) 50%,
+    calc(100% - var(--space-md)) 50%;
+  background-repeat: no-repeat;
+  background-size: var(--space-3xs) var(--space-2xs);
+  padding-inline-end: var(--space-xl);
+}
+.find-tools select,
+.find-tools input,
+#appointment-sort-direction {
+  box-sizing: border-box;
+  height: var(--control-height-md);
+  min-height: var(--control-height-md);
+}
+.appt-open,
+.appt-row.is-open .appt-open {
+  background: var(--tint-quiet-1);
+  border: 0;
+  padding: 0 var(--space-sm);
+}
+.appt-row.is-open .appt-open {
+  background: var(--tone-2);
+}
+.page-step {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: var(--space-3xs);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-xs);
+}
+.page-step:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
+/* 展開的卡片：主要動作在上緣右側；備註是可按的膠囊。 */
+.appt-primary {
+  display: flex;
+  justify-content: flex-end;
+}
+.appt-primary:empty {
+  display: none;
+}
+.appt-primary .appt-card-btn {
+  background: var(--action-face);
+  border: 1px solid var(--action-line);
+  color: var(--action-ink);
+  justify-content: center;
+  min-width: calc(var(--space-3xl) * 2);
+}
+.appt-what-line {
+  display: none;
+  margin: 0;
+}
+.appt-tags-pick .tag-option {
+  cursor: pointer;
+  position: relative;
+}
+.appt-tags-pick .tag-option input {
+  height: 100%;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  position: absolute;
+  width: 100%;
+}
+.appt-tags-pick .tag-option:has(input:checked) {
+  background: var(--tone-2);
+  border-color: var(--action-line);
+  font-weight: var(--weight-bold);
+}
+.appt-tags-pick .tag-option:has(input:checked)::before {
+  content: '✓';
+  content: '✓' / '';
+  margin-right: var(--space-3xs);
+}
+.appt-tags-pick .tag-option:has(input:focus-visible) {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: var(--space-4xs);
+}
+
+@media (max-width: 48rem) {
+  .today-head > .today-nav {
+    flex: 1 1 auto;
+    margin: 0;
+  }
+  #today-summary {
+    font-size: var(--text-body);
+  }
+  .task-pill .status-icon {
+    display: none;
+  }
+  .appt-row:not(.is-find) .appt-line {
+    grid-template-areas:
+      'time name stat act'
+      'time what what act'
+      'time phone phone cons'
+      'time tags tags cons';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+  }
+  .appt-row:not(.is-find) .appt-status {
+    justify-self: end;
+  }
+  #task-list {
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+  .task-pill {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    padding: 0 var(--space-2xs);
+  }
+  .next-up-open,
+  .next-up-open.is-honey,
+  .next-up-open.is-leaf,
+  .next-up-open.is-mist {
+    column-gap: var(--space-sm);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: var(--space-sm) var(--space-md);
+  }
+  .next-up-time,
+  .next-up-time strong {
+    font-size: var(--text-figure-sm);
+  }
+  .next-up-body {
+    flex: none;
+  }
+  .next-up-meta {
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--space-4xs) var(--space-sm);
+    grid-column: 1 / -1;
+    padding: var(--space-2xs) 0 0;
+  }
+  /* 找預約：兩行。姓名｜狀態；日期時間＋末三碼｜打開。其餘收進卡片。 */
+  .appt-row.is-find .appt-line {
+    align-items: center;
+    column-gap: var(--space-2xs);
+    grid-template-areas:
+      'sel name stat stat'
+      'sel when phone open'
+      'sel cons cons cons';
+    grid-template-columns:
+      var(--control-height-md) minmax(0, auto) minmax(0, 1fr)
+      auto;
+  }
+  .appt-row.is-find .appt-what {
+    display: none;
+  }
+  .appt-row.is-find .appt-status {
+    grid-column: 3 / -1;
+    justify-self: end;
+  }
+  .appt-row.is-find .appt-open {
+    padding: 0 var(--space-sm);
+  }
+  .appt-row.is-find .appt-what-line,
+  .appt-row.is-find.is-open .appt-what-line {
+    display: block;
+  }
+  .appt-row.is-find .appt-detail .appt-what-line {
+    display: block;
+    margin-bottom: var(--space-2xs);
+  }
+  .find-tools .find-search {
+    flex: 1 1 100%;
+  }
+  .find-tools label {
+    flex: 1 1 40%;
+  }
+  .appt-row.is-find .appt-when,
+  .appt-row.is-find .phone-tail {
+    font-size: var(--text-body);
+    white-space: nowrap;
+  }
+  .find-tools label:has(#appointment-sort) {
+    flex: 1 1 55%;
+  }
+  .find-tools #appointment-sort {
+    width: 100%;
+  }
+}
+@media (min-width: 48.0625rem) {
+  .appt-what-line {
+    display: none;
+  }
+}
+
+/* 還沒到時間的到診、未到（VISIT-TRANSITION-TIMING-2026-12-02）：按了會說明原因。 */
+[data-appointment-card] [aria-disabled='true'] {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+/* F-W12-30：深色底上 0.55 不透明度的停用字對比偏低。 */
+:root[data-theme='dark'] [data-appointment-card] [aria-disabled='true'] {
+  opacity: 0.75;
+}
+
+/* 刪除理由的下拉：命中區要滿 44px（手機矩陣 target44）。 */
+.confirm-dialog-reason select {
+  flex-shrink: 0;
+  min-height: var(--control-height-md);
+}

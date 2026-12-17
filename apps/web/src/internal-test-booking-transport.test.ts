@@ -18,6 +18,10 @@ import {
   BOOKABLE_ITEMS,
   MAX_BOOKING_ITEMS
 } from '../public/modules/constants.js';
+import {
+  cardActions,
+  renderCardBody
+} from '../public/modules/appointment-card.js';
 import { subscribeCalendarPilotClientAuthority } from '../public/modules/calendar-pilot-authority.js';
 import { editDraft } from '../public/modules/schedule-draft.js';
 import { initialState } from '../public/modules/state-schema.js';
@@ -1751,11 +1755,12 @@ describe('createInternalTestBookingTransport', () => {
         kind: 'all',
         query: ''
       });
-      expect(html).toContain('note-chip');
-      expect(html).toContain(
-        '患者：&lt;img src=x onerror=alert(1)&gt;合成備註'
-      );
+      // the row says only that the patient left a message; the card shows the text, inert
+      expect(html).toContain('客人留言');
       expect(html).not.toContain('<img');
+      const card = renderCardBody(render, render.appointments[0]);
+      expect(card).toContain('&lt;img src=x onerror=alert(1)&gt;合成備註');
+      expect(card).not.toContain('<img');
     });
 
     it('maps and renders only a true identity review flag, not private archived refs', async () => {
@@ -2910,12 +2915,11 @@ describe('staff list follows the continuation cursor', () => {
     };
     expect(appointmentPageLabels(page, true)).toEqual({
       status: '第 2 頁，已載入 3 頁',
-      summary:
-        '至少 50 筆結果，本頁顯示 20 筆（第 2 頁，已載入 3 頁）；尚有資料未載入，篩選與搜尋僅涵蓋已載入資料。'
+      summary: '至少找到 50 筆；尚有資料未載入，篩選與搜尋僅涵蓋已載入資料。'
     });
     expect(appointmentPageLabels(page, false)).toEqual({
       status: '第 2 頁，共 3 頁',
-      summary: '共 50 筆結果，本頁顯示 20 筆（第 2 頁，共 3 頁）'
+      summary: '找到 50 筆'
     });
   });
 
@@ -3434,7 +3438,7 @@ describe('staff follow-up booking and arrived reschedule', () => {
     );
   });
 
-  it('offers reschedule for a confirmed appointment but not an arrived one', () => {
+  it('offers reschedule in the card for a confirmed appointment but not an arrived one', () => {
     const render: any = initialState();
     const row = (id: string, status: string) => ({
       id,
@@ -3448,17 +3452,12 @@ describe('staff follow-up booking and arrived reschedule', () => {
       row('appointment_a', 'confirmed'),
       row('appointment_b', 'arrived')
     ];
-    const html = renderAppointments(render, {
-      status: 'all',
-      kind: 'all',
-      query: ''
-    });
-    expect(html).toContain(
-      'data-appointment-action="reschedule" data-appointment-id="appointment_a"'
-    );
-    expect(html).not.toContain(
-      'data-appointment-action="reschedule" data-appointment-id="appointment_b"'
-    );
+    const offers = (appointment: any) =>
+      cardActions(render, appointment).some(
+        (action: any) => action.id === 'card_reschedule'
+      );
+    expect(offers(render.appointments[0])).toBe(true);
+    expect(offers(render.appointments[1])).toBe(false);
   });
 });
 

@@ -1,0 +1,548 @@
+// 展開的預約卡片（今天、找預約共用；本週下一片也用這一支）。
+//
+// 整列鋪滿成一張淡彩卡片：上半是原本那一列（由 admin-view.js 畫），下半是這裡畫的
+// 生日、國籍、病歷號、備註與動作。第一次按名字才載入，不佔工作臺首次傳輸量。
+//
+// 一次只開一張。有沒存的備註、或改期、取消、注意、改回的面板開到一半，就算「沒存」，
+// 收起或換別張之前先問。背景重畫清單時，卡片整個節點搬進新的那一列，輸入到一半的
+// 字與焦點都留著（keepCardAcross）。
+
+import { ACTIVE_BOOKING_STATUSES, PERMISSIONS } from './constants.js';
+import { activateFormPlaceholders } from './form-placeholders.js';
+import { icon } from './icons.js';
+import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
+import { scrollToElement } from './scroll-motion.js';
+import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
+import { assertRenderable } from './trusted-html.js';
+import { escapeHtml } from './ui-format.js';
+import {
+  notesEditable,
+  renderTagPicker,
+  waitingFollowUp,
+  whatLine
+} from './admin-view.js';
+
+export const FLAG_REASON_MAX = 40;
+export const REVERT_REASONS = Object.freeze([
+  { id: 'pressed_wrong', label: '按錯人' },
+  { id: 'not_arrived', label: '客人其實還沒到' }
+]);
+
+const NATIONALITY = { domestic: '本國', foreign: '外國' };
+const segmenter =
+  typeof Intl.Segmenter === 'function'
+    ? new Intl.Segmenter('zh-Hant', { granularity: 'grapheme' })
+    : undefined;
+const graphemes = (text) =>
+  segmenter === undefined
+    ? [...text]
+    : [...segmenter.segment(text)].map((part) => part.segment);
+
+const patientOf = (state, appointment) =>
+  state.patients.find((item) => item.id === appointment.patientId);
+
+/**
+ * 這筆預約在卡片裡看得到哪些動作（純函式；每個角色與狀態的表格測試就測這個）。
+ * 照角色與狀態只列能做的；不可逆的（danger）排最後。找預約的列沒有主要動作，
+ * 所以 `find` 時卡片也要放。
+ */
+export function cardActions(
+  state,
+  appointment,
+  { find = false, today = taipeiTodayDate() } = {}
+) {
+  const own = state.session?.permissions ?? [];
+  const delegated = state.session?.delegatable ?? [];
+  // 管理者與維護者＝握有「刪除預約」權限的人（與刪除、注意標記同一組）。
+  const supervisor = own.includes(PERMISSIONS.DELETE_APPOINTMENT);
+  const status = appointment.status;
+  const open = ACTIVE_BOOKING_STATUSES.includes(status);
+  const unstarted =
+    status === 'confirmed' || status === 'cancellation_requested';
+  const isToday = taipeiDate(appointment.startsAt) === today;
+  const decision = state.followUps.find(
+    (item) => item.appointmentId === appointment.id
+  );
+  const waiting = waitingFollowUp(state, appointment, decision);
+  const canFollowUp = [...own, ...delegated].includes(
+    PERMISSIONS.MANAGE_FOLLOW_UP
+  );
+  const online = state.online === true;
+  const list = [];
+  const add = (id, label, mark, extra = {}) =>
+    list.push({ id, label, mark, ...extra });
+
+  // 找預約的卡片永遠給「到診」；不是當天時按鈕標成停用並說明原因（visit timing）。
+  if (find && unstarted) add('arrive', '到診', 'check');
+  if (find && status === 'arrived') add('complete', '完成看診', 'check');
+  if (status === 'arrived')
+    add('complete_without_card', '完成看診（未帶卡）', 'check');
+  if (find && status === 'completed' && decision === undefined && canFollowUp)
+    add('follow_up_confirm', '登錄回診', 'refresh');
+  if (waiting && canFollowUp) {
+    add('follow_up_book', '確認回診', 'check');
+    add('follow_up_edit', '調整回診', 'refresh');
+    add('follow_up_cancel', '不需回診', 'x');
+  }
+  // 手機的改期放在卡片裡（桌機的在列上）。
+  if (unstarted) add('card_reschedule', '改期', 'calendar', { phone: !find });
+  if (patientOf(state, appointment)?.phone)
+    add('tel', '打電話', 'tel', { phone: true });
+  if (unstarted) add('print_intake', '列印到診單', 'print');
+  // 注意：只有線上、而且是主管與維護者（與刪除同一組權限）。
+  if (online && own.includes(PERMISSIONS.DELETE_APPOINTMENT))
+    add(
+      appointment.patientFlagged === true ? 'flag_clear' : 'flag_set',
+      appointment.patientFlagged === true ? '解除注意' : '加上注意',
+      'alert'
+    );
+  if (status === 'arrived' && isToday && supervisor)
+    add('revert_arrival', '到診改回', 'refresh');
+  if (
+    online &&
+    status === 'no_show' &&
+    isToday &&
+    own.includes(PERMISSIONS.CORRECT_NO_SHOW)
+  )
+    add('correct_no_show', '更正未到', 'refresh');
+  // 不可逆的紅字排最後。
+  if (open) add('cancel', '取消預約', 'can', { danger: true });
+  if (unstarted || status === 'arrived')
+    add('no_show', '未到', 'noShow', { danger: true });
+  if (own.includes(PERMISSIONS.DELETE_APPOINTMENT))
+    add('delete', '刪除紀錄', 'bin', { danger: true });
+  return list;
+}
+
+function factsHtml(state, appointment) {
+  const record = patientOf(state, appointment);
+  // 生日：新預約只有月日（`--05-20`），換成「5月20日」；舊紀錄可能帶年份，照原樣。
+  const birth = !record?.birthDate
+    ? ''
+    : birthDateHasYear(record.birthDate)
+      ? record.birthDate
+      : String(record.birthDate)
+          .slice(2)
+          .split('-')
+          .map(Number)
+          .map((part, index) => `${part}${index === 0 ? '月' : '日'}`)
+          .join('');
+  // 國籍先看預約上的（這次到診的事實）；C1 清單不帶病患資料時也要顯示。
+  const nationality =
+    NATIONALITY[appointment.intakeNationality ?? record?.nationality];
+  const rows = [
+    ['電話', record?.phone],
+    ['生日', birth],
+    ['國籍', nationality],
+    ['身分', appointment.identityReviewRequired === true ? '待櫃台確認' : ''],
+    // 證件只存在舊紀錄，遮罩後才顯示。
+    [
+      '證件',
+      record?.nationalId || record?.passportNumber
+        ? maskIdentityDocument(record)
+        : ''
+    ],
+    ['病歷號', record?.medicalRecordNumber],
+    [
+      '健保卡',
+      typeof record?.hasNhiCard === 'boolean'
+        ? record.hasNhiCard
+          ? '預計攜帶'
+          : '未登記攜帶'
+        : ''
+    ]
+  ].filter(([, value]) => value !== undefined && value !== '');
+  const flag =
+    appointment.patientFlagged === true
+      ? `<p class="appt-flag"><span class="appt-chip is-attn">注意</span><span>${escapeHtml(appointment.patientFlagReason ?? '沒有寫原因')}</span></p>`
+      : '';
+  const requested =
+    appointment.status === 'cancellation_requested'
+      ? '<p class="appt-legacy">這筆原本寫著「取消待確認」，現在當成已約；要取消請按「取消預約」。</p>'
+      : '';
+  const message = appointment.patientNote
+    ? `<p class="appt-message"><span>客人留言</span>${escapeHtml(appointment.patientNote)}</p>`
+    : '';
+  return `${flag}${requested}<dl class="appt-facts">${rows
+    .map(
+      ([name, value]) =>
+        `<div><dt>${name}</dt><dd${name === '電話' ? ' class="appt-fact-phone"' : ''}>${escapeHtml(value)}</dd></div>`
+    )
+    .join('')}</dl>${message}`;
+}
+
+const notesHtml = (appointment) =>
+  notesEditable(appointment)
+    ? `<div data-client-form class="notes-form appt-notes" data-notes-form="${escapeHtml(appointment.id)}"><span class="appt-notes-label" id="appt-notes-label-${escapeHtml(appointment.id)}">備註</span><fieldset class="tag-picker appt-tags-pick"><legend class="visually-hidden">常用備註（可複選）</legend>${renderTagPicker(appointment.noteTags ?? [], 'notes')}</fieldset><input class="appt-note-input" name="noteText" type="text" maxlength="120" placeholder="自己寫，不寫病情" aria-labelledby="appt-notes-label-${escapeHtml(appointment.id)}" value="${escapeHtml(appointment.noteText ?? '')}"><button class="button button-secondary" type="submit">儲存</button></div>`
+    : '';
+
+function actionHtml(state, appointment, action) {
+  const id = escapeHtml(appointment.id);
+  const mark = `<span aria-hidden="true">${icon(action.mark)}</span>`;
+  const cls = `button appt-card-btn${action.danger ? ' is-danger' : ''}${action.phone ? ' is-phone-only' : ''}`;
+  if (action.id === 'tel')
+    return `<a class="${cls}" href="tel:${escapeHtml(patientOf(state, appointment).phone.replace(/[^\d+]/g, ''))}">${mark}${action.label}</a>`;
+  if (action.id === 'card_reschedule')
+    return `<button class="${cls}" type="button" data-card-reschedule data-appointment-id="${id}">${mark}${action.label}</button>`;
+  if (action.id === 'flag_clear')
+    return `<button class="${cls}" type="button" data-patient-flag="clear" data-appointment-id="${id}">${mark}${action.label}</button>`;
+  if (action.id.startsWith('follow_up_') && action.id !== 'follow_up_confirm') {
+    const hook = {
+      follow_up_book: 'data-follow-up-book',
+      follow_up_edit: 'data-follow-up-edit',
+      follow_up_cancel: 'data-follow-up-cancel'
+    }[action.id];
+    return `<button class="${cls}" type="button" ${hook}="${id}">${mark}${action.label}</button>`;
+  }
+  return `<button class="${cls}" type="button" data-appointment-action="${action.id}" data-appointment-id="${id}">${mark}${action.label}</button>`;
+}
+
+const whoHtml = (name) =>
+  `<fieldset class="appt-who"><legend>是誰要改的？</legend><label><input type="radio" name="${name}" value="patient">客人要改的</label><label><input type="radio" name="${name}" value="clinic">診所要改的</label><span class="appt-error" data-card-error role="alert"></span></fieldset>`;
+
+const panelsHtml = (appointment) => {
+  const id = escapeHtml(appointment.id);
+  const close = (label) =>
+    `<button class="button" type="button" data-card-panel-close>${label}</button>`;
+  return [
+    `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden>${whoHtml('changeRequestedBy')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><button class="button button-primary" type="submit">確認改期</button>${close('不改期')}</div></div>`,
+    `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden>${whoHtml('changeRequestedBy')}<div class="appt-panel-actions"><button class="button is-danger" type="submit">取消預約</button>${close('不要取消')}</div></div>`,
+    `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>還可以寫 ${FLAG_REASON_MAX} 個字</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">加上注意</button>${close('先不加')}</div></div>`,
+    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？<select name="reason"><option value="">請選擇原因</option>${REVERT_REASONS.map((reason) => `<option value="${reason.id}">${reason.label}</option>`).join('')}</select></label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回已約</button>${close('不改回')}</div></div>`
+  ].join('');
+};
+
+const PRIMARY_IDS = new Set(['arrive', 'complete', 'follow_up_confirm']);
+
+/** 主要動作（到診、完成看診、登錄回診）放卡片上緣右側，其餘在下面一排。 */
+function actionParts(state, appointment, options) {
+  const list = cardActions(state, appointment, options);
+  const html = (items) =>
+    items.map((action) => actionHtml(state, appointment, action)).join('');
+  return {
+    primary: html(list.filter((action) => PRIMARY_IDS.has(action.id))),
+    rest: html(list.filter((action) => !PRIMARY_IDS.has(action.id)))
+  };
+}
+
+/** 卡片下半的內容。 */
+export function renderCardBody(state, appointment, options = {}) {
+  const { primary, rest: actions } = actionParts(state, appointment, options);
+  const id = escapeHtml(appointment.id);
+  return `<div class="appt-detail" id="appt-detail-${id}" role="group" aria-label="預約內容"><p class="appt-updated" data-card-updated role="status" hidden></p><div class="appt-primary" data-card-primary>${primary}</div><p class="appt-what-line">${escapeHtml(whatLine(appointment))}</p><div class="appt-facts-host" data-card-facts>${factsHtml(state, appointment)}</div>${notesHtml(appointment)}<div class="appt-actions" data-card-actions>${actions}</div>${panelsHtml(appointment)}</div>`;
+}
+
+// 被別人改過要看得出來：只比這幾個會讓卡片內容不同的欄位。
+const signature = (state, appointment) => {
+  const decision = state.followUps?.find(
+    (item) => item.appointmentId === appointment.id
+  );
+  return JSON.stringify([
+    decision?.status,
+    decision?.scheduledAppointmentId,
+    decision?.current,
+    appointment.status,
+    appointment.startsAt,
+    appointment.noteTags,
+    appointment.noteText,
+    appointment.patientFlagged === true,
+    appointment.patientFlagReason,
+    appointment.consultant?.consultantId
+  ]);
+};
+
+let current;
+// 清單換掉（換頁、清空另一張清單）後，卡片所在的那一列已不在畫面上：當作沒有卡片。
+function live() {
+  if (current !== undefined && !current.row.isConnected) {
+    document.removeEventListener('keydown', onKey);
+    current = undefined;
+  }
+  return current;
+}
+export const openCardId = () => live()?.id;
+
+/** 卡片裡有沒有還沒存的東西：面板開著，或備註欄與勾選跟原本不同。 */
+export function isCardDirty() {
+  const detail = live()?.detail;
+  if (detail === undefined) return false;
+  if (detail.querySelector('.appt-panel:not([hidden])') !== null) return true;
+  return [...detail.querySelectorAll('.notes-form input')].some((field) =>
+    field.type === 'checkbox'
+      ? field.checked !== field.defaultChecked
+      : field.value !== field.defaultValue
+  );
+}
+
+function setOpen(row, open) {
+  row.classList.toggle('is-open', open);
+  for (const button of row.querySelectorAll('[data-appointment-open]'))
+    if (button.localName === 'button') {
+      button.setAttribute('aria-expanded', String(open));
+      // 找預約的按鈕：開著就寫「收合」。
+      if (button.classList.contains('appt-open')) {
+        button.textContent = open ? '收合' : '打開';
+        button.setAttribute(
+          'aria-label',
+          `${open ? '收合' : '打開'} ${button.dataset.who ?? ''} 的預約`
+        );
+      }
+    }
+}
+
+function onKey(event) {
+  if (
+    event.key !== 'Escape' ||
+    event.defaultPrevented ||
+    current === undefined ||
+    event.target.closest?.('dialog') !== null
+  )
+    return;
+  event.preventDefault();
+  void closeAppointmentCard();
+}
+
+/** 收起卡片；有沒存的內容先問（force 略過）。回傳 true＝收起了。 */
+export async function closeAppointmentCard({
+  force = false,
+  restoreFocus = true
+} = {}) {
+  if (live() === undefined) return true;
+  if (!force && isCardDirty()) {
+    const keep = await current.deps.confirm(
+      '這張卡片有還沒存的內容，收起來就會不見。',
+      {
+        title: '收起來嗎？',
+        confirmLabel: '收起來',
+        cancelLabel: '繼續填',
+        danger: true
+      }
+    );
+    if (!keep) return false;
+  }
+  const { row, detail } = current;
+  const hadFocus = detail.contains(document.activeElement);
+  current = undefined;
+  document.removeEventListener('keydown', onKey);
+  detail.remove();
+  setOpen(row, false);
+  const opener = row.querySelector('button[data-appointment-open]');
+  if (restoreFocus && (hadFocus || document.activeElement === document.body))
+    opener?.focus({ preventScroll: true });
+  return true;
+}
+
+function wire(detail, deps) {
+  detail.addEventListener('click', (event) => {
+    if (event.target.closest('[data-card-panel-close]') === null) return;
+    const panel = event.target.closest('.appt-panel');
+    panel.hidden = true;
+    for (const field of panel.querySelectorAll('input, select'))
+      if (field.type === 'radio') field.checked = false;
+      else if (field.localName !== 'input' || field.type !== 'hidden')
+        field.value = '';
+    const opener = current?.opener;
+    (opener?.isConnected
+      ? opener
+      : current?.row.querySelector('button')
+    )?.focus({
+      preventScroll: true
+    });
+  });
+  detail.addEventListener('input', (event) => {
+    if (event.target.name !== 'reason' || event.target.localName !== 'input')
+      return;
+    const parts = graphemes(event.target.value);
+    if (parts.length > FLAG_REASON_MAX)
+      event.target.value = parts.slice(0, FLAG_REASON_MAX).join('');
+    const left = FLAG_REASON_MAX - Math.min(parts.length, FLAG_REASON_MAX);
+    detail.querySelector('[data-card-count]').textContent =
+      `還可以寫 ${left} 個字`;
+  });
+  detail.addEventListener('submit', async (event) => {
+    const form = event.target.closest('[data-appointment-form]');
+    if (form === null) return;
+    event.preventDefault();
+    const kind = form.dataset.appointmentForm;
+    const id = current.id;
+    const data = new FormData(form);
+    const error = (text, field) => {
+      form.querySelector('[data-card-error]').textContent = text;
+      (field ?? form.querySelector('input, select'))?.focus();
+    };
+    form.querySelector('[data-card-error]').textContent = '';
+    let payload;
+    if (kind === 'cancel') {
+      if (data.get('changeRequestedBy') === null)
+        return error('請先選是客人要改，還是診所要改。');
+      payload = { changeRequestedBy: data.get('changeRequestedBy') };
+    } else if (kind === 'flag') {
+      const reason = String(data.get('reason') ?? '').trim();
+      if (reason === '' || graphemes(reason).length > FLAG_REASON_MAX)
+        return error(`請寫一句原因（1 到 ${FLAG_REASON_MAX} 個字）。`);
+      payload = { reason };
+    } else {
+      if (!data.get('reason')) return error('請選一個原因。');
+      payload = { reasonCode: data.get('reason') };
+    }
+    const done = await deps.run(kind, id, payload, event.submitter);
+    if (done) await closeAppointmentCard({ force: true });
+  });
+}
+
+/**
+ * 在這一列原地展開成卡片。`deps`：getState()、confirm()、run(kind, id, payload,
+ * control)（取消、注意、改回的送出）、mountReschedule(form, id)、cover（黏住的結果訊息）。
+ * 傳入的 row 只要是帶 data-appointment-card 的元素。
+ */
+export async function openAppointmentCard(row, appointment, deps) {
+  if (live()?.row === row) return true;
+  if (!(await closeAppointmentCard())) return false;
+  const state = deps.getState();
+  const holder = document.createElement('div');
+  holder.innerHTML = assertRenderable(
+    renderCardBody(state, appointment, {
+      find: row.classList.contains('is-find')
+    })
+  );
+  const detail = holder.firstElementChild;
+  activateFormPlaceholders(detail);
+  row.append(detail);
+  setOpen(row, true);
+  current = {
+    row,
+    id: appointment.id,
+    detail,
+    deps,
+    seen: signature(state, appointment)
+  };
+  wire(detail, deps);
+  document.addEventListener('keydown', onKey);
+  // 標題列（上半那一列）留在畫面內；卡片比畫面高時對齊上緣。
+  const tall = row.getBoundingClientRect().height > window.innerHeight * 0.8;
+  scrollToElement(row, tall ? 'start' : 'nearest', deps.cover);
+  return true;
+}
+
+/** 開某個面板（改期、取消、注意、改回）；卡片沒開就先開。 */
+export async function showCardPanel(kind, opener) {
+  if (live() === undefined) return undefined;
+  const form = current.detail.querySelector(
+    kind === 'reschedule'
+      ? '[data-reschedule-form]'
+      : `[data-appointment-form="${kind}"]`
+  );
+  if (form === null) return undefined;
+  for (const panel of current.detail.querySelectorAll('.appt-panel'))
+    panel.hidden = panel !== form;
+  current.opener = opener;
+  if (kind === 'reschedule') {
+    const host = form.querySelector('[data-slot-host]');
+    if (!host.hasChildNodes()) current.deps.mountReschedule(form, current.id);
+  }
+  form.scrollIntoView({ block: 'nearest' });
+  form.querySelector('input:not([type="hidden"]), select')?.focus({
+    preventScroll: true
+  });
+  return form;
+}
+
+function describeFocus(detail) {
+  const field = /** @type {HTMLInputElement} */ (document.activeElement);
+  if (!detail.contains(field)) return undefined;
+  const all = [...detail.querySelectorAll('input, select, button, a')];
+  return {
+    index: all.indexOf(field),
+    start: field.selectionStart ?? undefined,
+    end: field.selectionEnd ?? undefined
+  };
+}
+
+/**
+ * 重畫清單（redraw）時讓打開的卡片跟著活下來：卡片節點搬進新的那一列，輸入到一半的
+ * 字、勾選與焦點都不動；那筆被別人改過，在卡片內寫明並更新動作與資料。
+ * `own`＝這次重畫是自己剛送出的結果，不算別人改的。
+ */
+export function keepCardAcross(container, redraw) {
+  if (live() === undefined || !container.contains(current.row)) {
+    // 卡片在另一張清單上（或沒有卡片），這邊照常重畫。
+    redraw();
+    return;
+  }
+  const { detail, deps } = current;
+  const focus = describeFocus(detail);
+  const before = current.row.contains(document.activeElement)
+    ? /** @type {HTMLElement} */ (document.activeElement)
+    : undefined;
+  const label = before?.dataset?.appointmentAction;
+  redraw();
+  const state = deps.getState();
+  const appointment = state.appointments.find((item) => item.id === current.id);
+  const row = container.querySelector(
+    `[data-appointment-card="${CSS.escape(current.id)}"]`
+  );
+  if (row === null || appointment === undefined) {
+    // 這一筆被篩掉、換頁或已刪除：卡片收起來。
+    detail.remove();
+    document.removeEventListener('keydown', onKey);
+    current = undefined;
+    return;
+  }
+  current.row = row;
+  row.append(detail);
+  setOpen(row, true);
+  const now = signature(state, appointment);
+  if (now !== current.seen) {
+    current.seen = now;
+    const own = deps.own?.() === true;
+    const find = row.classList.contains('is-find');
+    detail.querySelector('[data-card-facts]').innerHTML = assertRenderable(
+      factsHtml(state, appointment)
+    );
+    const parts = actionParts(state, appointment, { find });
+    detail.querySelector('[data-card-actions]').innerHTML = assertRenderable(
+      parts.rest
+    );
+    detail.querySelector('[data-card-primary]').innerHTML = assertRenderable(
+      parts.primary
+    );
+    const notes = detail.querySelector('.appt-notes');
+    if (notes !== null) {
+      const typed = [...notes.querySelectorAll('input')].some((field) =>
+        field.type === 'checkbox'
+          ? field.checked !== field.defaultChecked
+          : field.value !== field.defaultValue
+      );
+      // 自己剛存的：把現在的內容當成新的原狀；別人改的且這邊沒在打字：換成最新的。
+      if (own)
+        for (const field of notes.querySelectorAll('input')) {
+          field.defaultChecked = field.checked;
+          field.defaultValue = field.value;
+        }
+      else if (!typed) {
+        const fresh = document.createElement('div');
+        fresh.innerHTML = assertRenderable(notesHtml(appointment));
+        activateFormPlaceholders(fresh);
+        notes.replaceWith(...fresh.childNodes);
+      }
+    }
+    if (!own) {
+      const note = detail.querySelector('[data-card-updated]');
+      note.textContent = '這筆預約剛被別人改過，已更新成最新的內容。';
+      note.hidden = false;
+    }
+  }
+  if (focus !== undefined) {
+    const target = [...detail.querySelectorAll('input, select, button, a')][
+      focus.index
+    ];
+    target?.focus({ preventScroll: true });
+    if (focus.start !== undefined && target?.setSelectionRange)
+      target.setSelectionRange(focus.start, focus.end);
+  } else if (before !== undefined && !before.isConnected) {
+    (label === undefined
+      ? row.querySelector('button[data-appointment-open]')
+      : row.querySelector(`[data-appointment-action="${label}"]`)
+    )?.focus({ preventScroll: true });
+  }
+}

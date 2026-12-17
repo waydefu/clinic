@@ -159,6 +159,14 @@ function idempotencyKey() {
   return `idem_${crypto.randomUUID().replaceAll('-', '')}`;
 }
 
+// 櫃台取消、改期要寫明是誰要改的（客人或診所）；客人自己改的路徑不帶這一欄。
+function staffChange(path, body) {
+  return path.startsWith('/bookings/') &&
+    /^(?:patient|clinic)$/.test(body.changeRequestedBy)
+    ? { changeRequestedBy: body.changeRequestedBy }
+    : {};
+}
+
 // 逾時後重送要沿用同一把 key，伺服器才會回放原結果，而不是當成新請求撞到自己。
 // shortcut: 只記在本頁記憶體，距上一次重送 5 分鐘內有效；重新整理頁面後就是新請求。
 const heldKeys = new Map();
@@ -274,6 +282,18 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       }
     };
   }
+  // 到診改回已約（按錯人）：伺服器要有這條路徑；沒有時畫面會顯示失敗原因。
+  const revert = /^\/bookings\/([A-Za-z0-9_-]+)\/revert-arrival$/.exec(path);
+  if (verb === 'POST' && revert !== null) {
+    return {
+      url: `/v1/bookings/${revert[1]}/revert-arrival`,
+      method: 'POST',
+      body: {
+        idempotencyKey: idempotencyKey(),
+        reasonCode: body.reasonCode
+      }
+    };
+  }
   const flag = /^\/bookings\/([A-Za-z0-9_-]+)\/patient-flag$/.exec(path);
   if (verb === 'POST' && flag !== null) {
     return {
@@ -327,7 +347,10 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
     return {
       url: `/v1/bookings/${cancel[1]}/cancel`,
       method: 'POST',
-      body: { idempotencyKey: idempotencyKey() }
+      body: {
+        idempotencyKey: idempotencyKey(),
+        ...staffChange(path, body)
+      }
     };
   }
   const reschedule =
@@ -341,7 +364,8 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       method: 'POST',
       body: {
         idempotencyKey: idempotencyKey(),
-        targetSlotId
+        targetSlotId,
+        ...staffChange(path, body)
       }
     };
   }
@@ -775,12 +799,18 @@ export function applyEditWrite(state, path, body, result, now) {
     }
     return true;
   }
-  const edit = /^\/bookings\/([^/]+)\/(notes|complete-without-card)$/.exec(
-    path
-  );
+  const edit =
+    /^\/bookings\/([^/]+)\/(notes|complete-without-card|revert-arrival)$/.exec(
+      path
+    );
   if (edit === null) return false;
   const appointment = state.appointments.find((item) => item.id === edit[1]);
   if (appointment === undefined) return true;
+  if (edit[2] === 'revert-arrival') {
+    appointment.status = 'confirmed';
+    appointment.updatedAt = now;
+    return true;
+  }
   if (edit[2] === 'notes') {
     appointment.noteTags = result.noteTags ?? body.noteTags ?? [];
     appointment.noteText = result.noteText ?? String(body.noteText ?? '');
@@ -1219,6 +1249,7 @@ export function createInternalTestBookingTransport({
           ...(Array.isArray(item.noteTags) ? { noteTags: item.noteTags } : {}),
           ...(item.nhiCardMissing === true ? { nhiCardMissing: true } : {}),
           // 只在櫃台清單；病人端清單不會帶，這裡也不收。
+          ...(item.bookedOnline === true ? { bookedOnline: true } : {}),
           ...(!patientRead && item.consultant !== undefined
             ? { consultant: item.consultant }
             : {}),

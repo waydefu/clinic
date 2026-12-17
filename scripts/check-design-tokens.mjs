@@ -808,7 +808,8 @@ async function main() {
     privacy,
     brandTokens,
     calendarPilot,
-    workbenchSettings
+    workbenchSettings,
+    workbenchDaily
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -818,7 +819,8 @@ async function main() {
     read('privacy.css'),
     read('brand-tokens.css'),
     read('calendar-pilot.css'),
-    read('workbench-settings.css')
+    read('workbench-settings.css'),
+    read('workbench-daily.css')
   ]);
 
   const base = definedTokens(styles);
@@ -839,6 +841,18 @@ async function main() {
         scope: new Set([
           ...withBase(workbench),
           ...definedTokens(workbenchSettings)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-daily.css（今天與找預約的列與卡片）登入後才載入，同樣在 workbench.css 之後。
+    [
+      'workbench-daily.css',
+      {
+        source: workbenchDaily,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchDaily)
         ]),
         full: true
       }

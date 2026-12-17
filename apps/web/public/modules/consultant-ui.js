@@ -3,13 +3,12 @@
 // 本機合成模式沒有這些後端，所以這支只在線上模式動態載入，不進 index.html 的初始預算。
 // 諮詢師不是個案管理師：不共用個管的欄位、資料、文字或權限。
 //
-// 清單由 renderAppointments 先畫好，這裡只在畫好的表格上加一欄、一個標示與一個選單項目
-// （decorateList 是純字串轉換，可在沒有瀏覽器的測試裡直接驗）。
+// 清單的列由 admin-view.js 畫；這裡只提供「諮詢師」那一格的內容（consultantCell，純字串，
+// 可在沒有瀏覽器的測試裡直接驗），以及選單與解除注意標記的事件。
 
 import { auditLabels } from './settings-view.js';
 import { PERMISSIONS } from './constants.js';
 import { escapeHtml } from './ui-format.js';
-import { icon } from './icons.js';
 import { assertRenderable } from './trusted-html.js';
 
 export const UNASSIGNED = '還沒指派';
@@ -42,7 +41,7 @@ const rosterOf = (state) =>
 const option = (value, label, selected) =>
   `<option value="${escapeHtml(value)}"${selected ? ' selected' : ''}>${escapeHtml(label)}</option>`;
 
-/** 諮詢師欄的一格：還能指派的是下拉選單，其餘只顯示名字。 */
+/** 諮詢師那一格的內容：還能指派的是下拉選單，其餘只顯示名字。 */
 export function consultantCell(state, appointment) {
   const roster = rosterOf(state);
   const current = appointment.consultant;
@@ -52,7 +51,7 @@ export function consultantCell(state, appointment) {
   // 伺服器沒帶名字時，名單裡也讀不到才算「名字讀不到」。
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
-  const cell = (inner) => `<td role="cell" data-label="諮詢師">${inner}</td>`;
+  const cell = (inner) => inner;
   // 後端規則：只有「預約成立」（還沒到診）能指派或改派。
   if (
     roster === undefined ||
@@ -78,57 +77,6 @@ export function consultantCell(state, appointment) {
   return cell(
     `<select class="consultant-select" aria-label="指派諮詢師" data-consultant-select="${escapeHtml(appointment.id)}" data-current="${escapeHtml(current?.consultantId ?? '')}">${options.join('')}</select><span class="consultant-status" role="status"></span>${known?.active === false ? '<span class="consultant-status">這位已停用</span>' : ''}`
   );
-}
-
-const flagBadge = (reason) =>
-  `<p class="patient-flag"><span class="patient-flag-chip"><span aria-hidden="true">${icon('alert')}</span>注意</span><span class="patient-flag-note">${escapeHtml(reason ?? FLAG_NOTE)}</span></p>`;
-
-const flagButton = (appointment, flat) => {
-  const set = appointment.patientFlagged !== true;
-  return `<button type="button"${flat ? ' class="button button-tertiary"' : ''} data-patient-flag="${set ? 'set' : 'clear'}" data-appointment-id="${escapeHtml(appointment.id)}">${set ? '加上注意標記' : '解除注意標記'}</button>`;
-};
-
-const ROW =
-  /<tr role="row" class="appointment-row[^"]*" data-appointment-card="([^"]+)"[^>]*>[\s\S]*?<\/tr>/g;
-
-/** 在 renderAppointments 的輸出上加欄位、標示與主管的選單項目。 */
-export function decorateList(html, state) {
-  const canFlag = mayManage(state);
-  return html
-    .replace(
-      'class="data-table appointment-table"',
-      'class="data-table appointment-table has-consultant"'
-    )
-    .replaceAll('colspan="7"', 'colspan="8"')
-    .replace(
-      '<th scope="col" role="columnheader">處置</th>',
-      (header) => `<th scope="col" role="columnheader">諮詢師</th>${header}`
-    )
-    .replace(ROW, (row, id) => {
-      const appointment = state.appointments.find((item) => item.id === id);
-      if (appointment === undefined) return row;
-      let out = row.replace(
-        '<td role="cell" data-label="處置">',
-        (marker) => consultantCell(state, appointment) + marker
-      );
-      if (appointment.patientFlagged === true)
-        out = out.replace(
-          /(data-label="患者">[\s\S]*?)(<\/td>)/,
-          (_, head, tail) =>
-            head + flagBadge(appointment.patientFlagReason) + tail
-        );
-      if (!canFlag) return out;
-      return out.includes('<div class="action-menu-list">')
-        ? out.replace(
-            /(<div class="action-menu-list">[\s\S]*?)(<div class="action-menu-danger">|<\/div><\/details>)/,
-            (_, head, tail) => head + flagButton(appointment, false) + tail
-          )
-        : out.replace(
-            // 沒有選單時按鈕平鋪：紅色的刪除仍排最後。
-            /(<div class="appointment-controls">[\s\S]*?)(<button class="[^"]*danger-text|<\/div><\/td>)/,
-            (_, head, tail) => head + flagButton(appointment, true) + tail
-          );
-    });
 }
 
 /** 建立預約表單的「諮詢師（可以不選）」；沒有任何啟用中的諮詢師就整欄不出現。 */
@@ -236,10 +184,10 @@ export function sync(state) {
   syncRosterPanel(state, rosterOf(state));
 }
 
-/** 供 admin-bootstrap 在每次畫清單時呼叫：同步表單與名單，並回傳加好欄位的表格。 */
-export function list(html, state) {
+/** 供 admin-bootstrap 畫清單時呼叫：同步表單與名單，並回傳畫諮詢師那一格的函式。 */
+export function cellFor(state) {
   sync(state);
-  return decorateList(html, state);
+  return (appointment) => consultantCell(state, appointment);
 }
 
 // ---- 動作 ----
@@ -257,8 +205,9 @@ function loadStyles() {
 export function mount(ctx) {
   loadStyles();
   // confirm 沿用工作臺那一個：載不到或太久會說明，不會按了沒反應。
-  const { confirm, confirmWithText, elements, message, post, runUiAction } =
-    ctx;
+  const { confirm, elements, message, post, runUiAction } = ctx;
+  // 今天與找預約兩張清單的列都有諮詢師那一格。
+  const lists = [elements['today-list'], elements.appointments];
 
   // 改選就儲存：存檔中停用並顯示進度；失敗還原原值並說明。
   const save = async (select) => {
@@ -305,83 +254,66 @@ export function mount(ctx) {
     if (!select.disabled && select.value !== select.dataset.current)
       void save(select);
   };
-  elements.appointments.addEventListener('keydown', (event) => {
-    const select = consultantSelect(event);
-    if (select === null) return;
-    const changed = select.value !== select.dataset.current;
-    if (changed && event.key === 'Enter') {
-      event.preventDefault();
-      saveChanged(select);
-    } else if (changed && event.key === 'Escape') {
-      keyed = undefined;
-      select.value = select.dataset.current;
-      select.nextElementSibling.textContent = '';
-    } else if (
-      !event.altKey &&
-      (/^(Arrow|Home|End|Page)/.test(event.key) ||
-        (event.key.length === 1 && event.key !== ' '))
-    )
-      keyed = select;
-  });
-  // 之後用滑鼠或手指選的，選好就存。
-  elements.appointments.addEventListener('pointerdown', () => {
-    keyed = undefined;
-  });
-  elements.appointments.addEventListener('focusout', (event) => {
-    const select = consultantSelect(event);
-    if (select !== null) saveChanged(select);
-  });
-  elements.appointments.addEventListener('change', (event) => {
-    const select = consultantSelect(event);
-    if (select === null) return;
-    if (keyed === select)
-      select.nextElementSibling.textContent = '按 Enter 儲存';
-    else void save(select);
-  });
-
-  // 主管的注意標記：先用確認框說明，再送出。
-  elements.appointments.addEventListener('click', async (event) => {
-    const button = event.target.closest('[data-patient-flag]');
-    if (button === null) return;
-    const flagged = button.dataset.patientFlag === 'set';
-    const who = patientName(ctx.state, button.dataset.appointmentId);
-    const reason = flagged
-      ? await confirmWithText(
-          `要在${who}的預約加上注意標記嗎？${FLAG_CONFIRM}`,
-          {
-            label: '寫一句原因（40 字以內，不要寫病情、診斷、用藥）',
-            missing: '請寫一句原因。',
-            maxLength: 40,
-            confirmLabel: '加上注意標記',
-            cancelLabel: '返回'
-          }
-        )
-      : undefined;
-    const confirmed = flagged
-      ? reason !== undefined
-      : await confirm(
-          `要解除${who}的注意標記嗎？解除後，櫃台不會再看到這個提醒。`,
-          { confirmLabel: '解除注意標記', cancelLabel: '返回' }
-        );
-    if (!confirmed) return;
-    await runUiAction({
-      control: button,
-      pendingLabel: '處理中…',
-      action: () =>
-        post(`/bookings/${button.dataset.appointmentId}/patient-flag`, {
-          flagged,
-          ...(flagged ? { reason } : {})
-        }),
-      onSuccess: () =>
-        message(
-          flagged
-            ? `已在${who}加上注意標記，櫃台會看到提醒。`
-            : `已解除${who}的注意標記。`,
-          'success'
-        ),
-      failureMessage: (error) => `未更新注意標記：${error.message}`
+  for (const list of lists)
+    list.addEventListener('keydown', (event) => {
+      const select = consultantSelect(event);
+      if (select === null) return;
+      const changed = select.value !== select.dataset.current;
+      if (changed && event.key === 'Enter') {
+        event.preventDefault();
+        saveChanged(select);
+      } else if (changed && event.key === 'Escape') {
+        keyed = undefined;
+        select.value = select.dataset.current;
+        select.nextElementSibling.textContent = '';
+      } else if (
+        !event.altKey &&
+        (/^(Arrow|Home|End|Page)/.test(event.key) ||
+          (event.key.length === 1 && event.key !== ' '))
+      )
+        keyed = select;
     });
-  });
+  // 之後用滑鼠或手指選的，選好就存。
+  for (const list of lists)
+    list.addEventListener('pointerdown', () => {
+      keyed = undefined;
+    });
+  for (const list of lists)
+    list.addEventListener('focusout', (event) => {
+      const select = consultantSelect(event);
+      if (select !== null) saveChanged(select);
+    });
+  for (const list of lists)
+    list.addEventListener('change', (event) => {
+      const select = consultantSelect(event);
+      if (select === null) return;
+      if (keyed === select)
+        select.nextElementSibling.textContent = '按 Enter 儲存';
+      else void save(select);
+    });
+
+  // 解除注意標記（主管）：先用確認框說明，再送出。加上注意標記在預約卡片裡寫原因。
+  for (const list of lists)
+    list.addEventListener('click', async (event) => {
+      const button = event.target.closest('[data-patient-flag="clear"]');
+      if (button === null) return;
+      const who = patientName(ctx.state, button.dataset.appointmentId);
+      const confirmed = await confirm(
+        `要解除${who}的注意標記嗎？解除後，櫃台不會再看到這個提醒。`,
+        { confirmLabel: '解除注意標記', cancelLabel: '返回' }
+      );
+      if (!confirmed) return;
+      await runUiAction({
+        control: button,
+        pendingLabel: '處理中…',
+        action: () =>
+          post(`/bookings/${button.dataset.appointmentId}/patient-flag`, {
+            flagged: false
+          }),
+        onSuccess: () => message(`已解除${who}的注意標記。`, 'success'),
+        failureMessage: (error) => `未更新注意標記：${error.message}`
+      });
+    });
 
   // 名單維護（主管）。同名只提醒，由主管決定要不要仍然新增。
   document.addEventListener('submit', async (event) => {

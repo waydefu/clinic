@@ -109,7 +109,7 @@ export function buildWorkload(state) {
  * `now` 是參數而不是 `Date.now()`：這是一個**會隨時間改變答案**的函式，
  * 呼叫端（store 的快照）必須能在測試裡釘住它。
  */
-const OVERDUE_MINUTES = 10;
+export const OVERDUE_MINUTES = 10;
 
 export function overdueAppointments(state, now = Date.now()) {
   const threshold = now - OVERDUE_MINUTES * 60_000;

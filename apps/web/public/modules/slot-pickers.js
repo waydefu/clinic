@@ -89,20 +89,7 @@ export async function reschedulePicker(ctx, form, appointmentId) {
   const heading = document.createElement('p');
   heading.className = 'slot-host-title';
   heading.textContent = `改期：原本是 ${formatFullDate(appointment.startsAt)} ${formatTime(appointment.startsAt)}`;
-  const cancel = document.createElement('button');
-  cancel.className = 'button button-tertiary';
-  cancel.type = 'button';
-  cancel.textContent = '不改期';
-  cancel.addEventListener('click', () => {
-    form.hidden = true;
-    document
-      .querySelector(
-        `[data-appointment-card="${CSS.escape(appointmentId)}"] summary`
-      )
-      ?.focus();
-  });
   host.before(heading);
-  form.append(cancel);
   mountSlotCalendar(host, {
     ...slotSource(ctx, appointment.bookingKind),
     onSelect: (slotId) => {

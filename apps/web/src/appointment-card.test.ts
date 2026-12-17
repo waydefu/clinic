@@ -1,0 +1,208 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  nowLineIndex,
+  renderToday,
+  renderTodaySummary,
+  todayEntries
+} from '../public/modules/admin-view.js';
+import { cardActions } from '../public/modules/appointment-card.js';
+import { PERMISSIONS } from '../public/modules/constants.js';
+import { mapInternalTestBookingRequest } from '../public/modules/internal-test-booking-transport.js';
+import { initialState } from '../public/modules/state-schema.js';
+
+// 固定的遠未來日期，測試不依賴今天。
+const DAY = '2030-03-05';
+const at = (hhmm: string) => `${DAY}T${hhmm}:00.000+08:00`;
+const NOON = Date.parse(at('12:00'));
+
+function row(id: string, hhmm: string, status = 'confirmed', extra = {}) {
+  return {
+    id,
+    slotId: `slot_${id}`,
+    startsAt: at(hhmm),
+    patientId: 'p1',
+    bookingKind: 'initial',
+    status,
+    itemIds: [],
+    itemLabel: '合成療程',
+    ...extra
+  };
+}
+function build(
+  appointments: any[],
+  permissions: string[],
+  role = 'front_desk'
+) {
+  return {
+    ...initialState(),
+    online: true,
+    appointments,
+    followUps: [],
+    patients: [{ id: 'p1', name: '合成甲', phone: '0900000001' }],
+    session: { permissions, account: { role } }
+  } as any;
+}
+const ids = (state: any, appointment: any, options = {}) =>
+  cardActions(state, appointment, { today: DAY, ...options }).map(
+    (action: any) => action.id
+  );
+
+const FRONT = [
+  PERMISSIONS.CREATE_BOOKING,
+  PERMISSIONS.CANCEL_BOOKING,
+  PERMISSIONS.COMPLETE_VISIT
+];
+const MANAGER = [...FRONT, PERMISSIONS.DELETE_APPOINTMENT];
+
+describe('角色 × 狀態：卡片裡看得到的動作', () => {
+  it('櫃台：已約有改期與取消，沒有刪除與注意', () => {
+    const a = row('a1', '10:00');
+    const list = ids(build([a], FRONT), a);
+    expect(list).toEqual(
+      expect.arrayContaining(['card_reschedule', 'cancel', 'no_show'])
+    );
+    expect(list).not.toContain('delete');
+    expect(list).not.toContain('flag_set');
+  });
+
+  it('主管：多了加上注意與刪除，危險動作排最後', () => {
+    const a = row('a1', '10:00');
+    const list = ids(build([a], MANAGER, 'manager'), a);
+    expect(list).toContain('flag_set');
+    expect(list.slice(-3)).toEqual(['cancel', 'no_show', 'delete']);
+  });
+
+  it('已有注意標記時給的是解除', () => {
+    const a = row('a1', '10:00', 'confirmed', { patientFlagged: true });
+    const list = ids(build([a], MANAGER, 'manager'), a);
+    expect(list).toContain('flag_clear');
+    expect(list).not.toContain('flag_set');
+  });
+
+  it('到診改回只給主管與維護者、只在當天已到診時', () => {
+    const a = row('a1', '10:00', 'arrived');
+    expect(ids(build([a], MANAGER, 'manager'), a)).toContain('revert_arrival');
+    expect(ids(build([a], FRONT, 'front_desk'), a)).not.toContain(
+      'revert_arrival'
+    );
+    const other = row('a2', '10:00', 'arrived');
+    other.startsAt = '2030-03-06T10:00:00.000+08:00';
+    expect(ids(build([other], MANAGER, 'manager'), other)).not.toContain(
+      'revert_arrival'
+    );
+  });
+
+  it('已完成沒有改期與取消；刪除仍在（有權限時）', () => {
+    const a = row('a1', '10:00', 'completed');
+    const list = ids(build([a], MANAGER, 'manager'), a);
+    expect(list).not.toContain('cancel');
+    expect(list).not.toContain('card_reschedule');
+    expect(list).toContain('delete');
+  });
+
+  it('舊資料的「要求取消」當成已約：一樣能改期、取消', () => {
+    const a = row('a1', '10:00', 'cancellation_requested');
+    expect(ids(build([a], FRONT), a)).toEqual(
+      expect.arrayContaining(['card_reschedule', 'cancel'])
+    );
+  });
+
+  it('找預約的卡片補上列上沒有的主要動作', () => {
+    const a = row('a1', '10:00', 'arrived');
+    expect(ids(build([a], FRONT), a, { find: true })).toContain('complete');
+    expect(ids(build([a], FRONT), a)).not.toContain('complete');
+  });
+});
+
+describe('今天的清單：現在線', () => {
+  // 「今天」要等於測試的那一天，現在線才會畫。
+  beforeEach(() => {
+    vi.useFakeTimers({ now: NOON, toFake: ['Date'] });
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const day = (entries: any[]) =>
+    renderToday(build(entries, FRONT), {
+      day: DAY,
+      now: NOON
+    });
+
+  it('現在線插在已過與未到的列之間', () => {
+    expect(nowLineIndex([1, 2, 3, 9, 10], 5)).toBe(3);
+    expect(nowLineIndex([], 5)).toBe(0);
+    expect(nowLineIndex([1, 2], 5)).toBe(2);
+  });
+
+  it('沒有預約的一天只有空狀態、沒有現在線', () => {
+    expect(day([])).not.toContain('data-now-line');
+  });
+
+  it('全都過了時間：現在線排最後，且逾時的標成還沒處理', () => {
+    const html = day([row('a1', '09:00'), row('a2', '10:00')]);
+    expect(html.indexOf('data-now-line')).toBeGreaterThan(
+      html.lastIndexOf('data-appointment-card')
+    );
+    expect(html).toContain('還沒處理');
+  });
+
+  it('已結束的列在前，之後是還沒結束的，並照時間排', () => {
+    const html = day([
+      row('late', '15:00'),
+      row('done', '16:00', 'completed'),
+      row('soon', '13:00')
+    ]);
+    const order = ['done', 'soon', 'late'].map((id) =>
+      html.indexOf(`data-appointment-card="${id}"`)
+    );
+    expect([...order].sort((x, y) => x - y)).toEqual(order);
+    expect(html.indexOf('data-now-line')).toBeLessThan(order[1]);
+  });
+
+  it('別天不畫現在線，今天只算當天台北時間的預約', () => {
+    const state = build([row('a1', '10:00')], FRONT);
+    expect(todayEntries(state, '2030-03-06')).toHaveLength(0);
+    expect(renderToday(state, { day: '2030-03-06', now: NOON })).toContain(
+      '這天沒有'
+    );
+  });
+
+  it('摘要寫出總數、看完與等候，句子裡沒有「要求取消」', () => {
+    const state = build(
+      [row('a1', '10:00', 'completed'), row('a2', '13:00', 'arrived')],
+      FRONT
+    );
+    const html = renderTodaySummary(state, DAY);
+    expect(html).toContain('<span id="confirmed-count">2</span>');
+    expect(html).toContain('<span id="completed-count">1</span>');
+    expect(html).not.toContain('要求取消');
+  });
+});
+
+describe('櫃台取消與改期要帶「是誰要改的」', () => {
+  const body = (path: string, payload: object) =>
+    mapInternalTestBookingRequest(path, 'POST', payload)?.body as any;
+
+  it('櫃台的路徑帶 changeRequestedBy', () => {
+    expect(
+      body('/bookings/appointment_001/cancel', { changeRequestedBy: 'clinic' })
+    ).toMatchObject({ changeRequestedBy: 'clinic' });
+    expect(
+      body('/bookings/appointment_001/reschedule', {
+        slotId: 'slot_1',
+        changeRequestedBy: 'patient'
+      })
+    ).toMatchObject({ changeRequestedBy: 'patient', targetSlotId: 'slot_1' });
+  });
+
+  it('客人自己改的路徑不帶，亂填的值也不帶', () => {
+    expect(
+      body('/patient/bookings/appointment_001/self-cancel', {
+        changeRequestedBy: 'clinic'
+      })
+    ).not.toHaveProperty('changeRequestedBy');
+    expect(
+      body('/bookings/appointment_001/cancel', { changeRequestedBy: 'x' })
+    ).not.toHaveProperty('changeRequestedBy');
+  });
+});

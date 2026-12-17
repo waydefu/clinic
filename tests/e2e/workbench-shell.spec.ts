@@ -57,7 +57,7 @@ test.describe('舊網址與面板', () => {
     await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
     await expect(page.locator('#overview h2')).toContainText('今天');
     await expect(page.locator('#overview-date')).toHaveText(
-      /^\d{1,2}\/\d{1,2} 週[一二三四五六日]$/
+      /^\d{1,2}月\d{1,2}日（[一二三四五六日]）$/
     );
     await expect(
       page.locator('#overview .section-heading .button-primary')

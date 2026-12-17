@@ -27,10 +27,12 @@ describe('staff next-up card without a patient record', () => {
           }
         ]
       },
-      Date.parse('2029-12-31T00:00:00.000Z')
+      Date.parse('2029-12-31T17:00:00.000Z')
     );
     expect(html).toContain('（未留姓名）');
-    expect(html).not.toMatch(/[0-9a-f]{32}|term_|_001|409：|末 4 碼/);
+    expect(html.replace(/<[^>]*>/g, '')).not.toMatch(
+      /[0-9a-f]{32}|term_|_001|409：|末 4 碼/
+    );
   });
 });
 

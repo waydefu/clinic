@@ -320,74 +320,61 @@
           data-workspace-panel
           aria-labelledby="overview-heading"
         >
-          <div class="section-heading">
+          <div class="section-heading today-head">
             <h2 id="overview-heading">
-              今天<span id="overview-date" class="heading-date"></span>
+              <span id="overview-title">今天</span
+              ><span id="overview-date" class="heading-date"></span>
             </h2>
+            <div class="today-nav">
+              <button
+                id="today-prev"
+                class="today-step"
+                type="button"
+                aria-label="前一天"
+              >
+                <span data-icon="chevronLeft" aria-hidden="true"></span>
+              </button>
+              <button id="today-pick" class="today-pick" type="button">
+                <span data-icon="calendar" aria-hidden="true"></span>選日期
+              </button>
+              <input
+                id="today-date"
+                class="visually-hidden"
+                type="date"
+                tabindex="-1"
+                aria-label="選要看哪一天"
+              />
+              <button
+                id="today-next"
+                class="today-step"
+                type="button"
+                aria-label="後一天"
+              >
+                <span data-icon="chevronRight" aria-hidden="true"></span>
+              </button>
+              <button id="today-back" class="today-pick" type="button" hidden>
+                回到今天
+              </button>
+            </div>
             <a
-              class="button button-primary"
+              class="button button-primary today-create"
               href="#booking-section"
               data-booking-shortcut
               ><span data-icon="plus" aria-hidden="true"></span>建立預約</a
             >
           </div>
-          <div class="summary-grid" aria-label="營運摘要">
-            <article class="summary-card">
-              <span>可預約時段</span><strong id="available-count">0</strong
-              ><a
-                class="summary-action"
-                href="#booking-section"
-                data-booking-shortcut
-                ><span class="summary-action-icon" aria-hidden="true"
-                  ><svg viewBox="0 0 24 24">
-                    <path d="M5 12h14M13 6l6 6-6 6" /></svg></span
-                >建立預約</a
-              >
-            </article>
-            <article class="summary-card">
-              <span>待處理預約</span><strong id="confirmed-count">0</strong
-              ><a
-                class="summary-action"
-                href="#appointments-section"
-                data-status-shortcut
-                ><span class="summary-action-icon" aria-hidden="true"
-                  ><svg viewBox="0 0 24 24">
-                    <path d="M5 12l5 5L19 7" /></svg></span
-                >處理預約</a
-              >
-            </article>
-            <article class="summary-card">
-              <span>已完成到診</span><strong id="completed-count">0</strong
-              ><a class="summary-action" href="#case-section"
-                ><span class="summary-action-icon" aria-hidden="true"
-                  ><svg viewBox="0 0 24 24">
-                    <path
-                      d="M9 6h11M9 12h11M9 18h11M5 6h0M5 12h0M5 18h0"
-                    /></svg></span
-                >查看個管</a
-              >
-            </article>
+          <div class="today-sub">
+            <p id="today-summary" class="result-summary"></p>
+            <span id="today-sync-slot" data-sync-slot></span>
+            <div id="task-list"></div>
           </div>
-          <!-- 情境式指揮中心（階段 4）：先回答「現在最該處理什麼」與「下一位是
-               誰」，而不是把功能模組平均展示。待辦數量為零時不出現，全部為零
-               時只留一句話。
-               #task-list 與其他清單一樣不是 live region——整批置換的容器掛
-               aria-live 會被逐項重唸，改由 #task-summary 公告件數。 -->
-          <div class="command-grid">
-            <aside
-              id="next-up"
-              class="next-up"
-              aria-labelledby="next-up-heading"
-            >
-              <h3 id="next-up-heading" class="visually-hidden">下一位</h3>
-            </aside>
-            <div>
-              <p id="task-summary" class="result-summary" aria-live="polite">
-                目前沒有待辦事項
-              </p>
-              <div id="task-list"></div>
-            </div>
-          </div>
+          <p id="task-summary" class="visually-hidden" aria-live="polite">
+            目前沒有待辦事項
+          </p>
+          <aside id="next-up" class="next-up" aria-labelledby="next-up-heading">
+            <h3 id="next-up-heading" class="visually-hidden">下一位</h3>
+          </aside>
+          <div id="today-list"></div>
         </section>
 
         <section
@@ -501,101 +488,96 @@
               ><span data-icon="plus" aria-hidden="true"></span>建立預約</a
             >
           </div>
-          <div
-            id="appointment-list-heading"
-            class="subsection-title list-section-heading"
-          >
-            <div>
-              <h3>櫃台處理清單</h3>
-            </div>
-            <p class="section-description">
-              高頻到診直接顯示；改期、取消與未到收在「更多處置」。
-              <span class="shortcut-hint"
-                >鍵盤快捷鍵：<kbd>/</kbd> 搜尋、<kbd>Alt</kbd> +
-                <kbd>N</kbd> 建立新預約</span
-              >
-            </p>
-          </div>
-          <div id="appointment-filters" class="filter-bar appointment-filters">
-            <label
-              >搜尋預約<input
+          <div id="appointment-filters" class="find-tools">
+            <label class="find-search"
+              >姓名、電話或病歷號<input
                 id="appointment-search"
                 type="search"
                 inputmode="search"
                 autocomplete="off"
-                placeholder="姓名或電話"
             /></label>
             <label
-              >狀態篩選<select id="appointment-status-filter">
-                <option value="today">當日初診／回診</option>
-                <option value="active">待處理</option>
+              >狀態<select id="appointment-status-filter">
                 <option value="all">全部狀態</option>
-                <option value="confirmed">預約成立</option>
-                <option value="cancellation_requested">取消待確認</option>
-                <option value="completed">已完成到診</option>
+                <option value="today">今天</option>
+                <option value="active">待處理</option>
+                <option value="overdue">過了時間還沒處理</option>
+                <option value="confirmed">已約</option>
+                <option value="completed">已完成</option>
                 <option value="cancelled">已取消</option>
                 <option value="no_show">未到</option>
               </select></label
             ><label
-              >掛號別篩選<select id="appointment-kind-filter">
-                <option value="all">全部掛號別</option>
+              >掛號別<select id="appointment-kind-filter">
+                <option value="all">全部</option>
                 <option value="initial">初診</option>
                 <option value="follow_up">回診</option>
               </select></label
-            >
-            <div class="filter-actions">
-              <span
-                id="appointment-result-summary"
-                class="result-summary"
-                aria-live="polite"
-                >共 0 筆結果，本頁顯示 0 筆</span
-              >
-              <button
-                id="appointment-filter-reset"
-                class="text-button"
-                type="button"
-              >
-                清除篩選
-              </button>
-            </div>
-          </div>
-          <!-- 這個容器刻意**不是** live region。它的內容整批換掉，所以
-               aria-live 會讓螢幕閱讀器把整張表逐列重唸一次——在搜尋框裡每打一個
-               字就重唸一次結果集。變化由上方的 #appointment-result-summary
-               公告「N 筆結果」，使用者再自行瀏覽表格。
-
-               全站的清單都照這個做法：aria-live 掛在簡短的 .result-summary 上，
-               不掛在清單容器本身。MDN 的 live region 指引也是這樣建議——用一句
-               精簡的狀態訊息，不要把大塊動態區域整個標成 live。 -->
-          <!-- 批次操作列。「全選」刻意放在表格**外面**：放進選取欄的表頭，它會
-               變成底下每一個選取方塊的欄位名，於是每一列都被唸成「全選」，
-               分不出在勾誰（Adrian Roselli 2025 記錄過這個陷阱）。
-               批次按鈕只在選取的每一列都能執行該處置時才啟用；權限與單筆處置
-               走同一組規則，store 端仍各自 requirePermission。 -->
-          <!-- 手機往下捲、完整的批次列捲到畫面上方後，固定在頂端的一行精簡版（workbench-A9）。 -->
-          <div
-            id="appointment-batch-compact"
-            class="batch-compact"
-            role="group"
-            aria-label="已選取預約的批次操作"
-            hidden
-          >
-            <span></span>
-            <button
-              class="button button-danger-outline"
-              type="button"
-              data-batch-action="cancel"
-            >
-              確認取消
-            </button>
-            <button
+            ><label
+              >排序<select id="appointment-sort">
+                <option value="time">時間</option>
+                <option value="patient">客人</option>
+                <option value="status">狀態</option>
+              </select></label
+            ><button
+              id="appointment-sort-direction"
               class="button button-secondary"
               type="button"
-              data-batch-action="no_show"
             >
-              標記未到
+              由前到後
+            </button>
+            <button
+              id="appointment-filter-reset"
+              class="text-button"
+              type="button"
+              hidden
+            >
+              清除條件
             </button>
           </div>
+          <div class="find-meta">
+            <span
+              id="appointment-result-summary"
+              class="result-summary"
+              aria-live="polite"
+              >找到 0 筆</span
+            >
+            <label
+              ><input
+                id="appointment-select-all"
+                type="checkbox"
+              />全選這一頁</label
+            >
+          </div>
+          <!-- 這個容器刻意不是 live region：內容整批換掉，aria-live 會把整張清單逐列重唸。
+               筆數由上方 #appointment-result-summary 公告。 -->
+          <div id="appointments" class="card-list"></div>
+          <nav
+            id="appointment-pagination"
+            class="appointment-pagination"
+            aria-label="預約清單分頁"
+            hidden
+          >
+            <button
+              id="appointment-page-prev"
+              class="page-step"
+              type="button"
+              aria-controls="appointments"
+              aria-label="上一頁預約"
+            >
+              <span data-icon="chevronLeft" aria-hidden="true"></span>上一頁
+            </button>
+            <span id="appointment-page-status">第 1 頁，共 1 頁</span>
+            <button
+              id="appointment-page-next"
+              class="page-step"
+              type="button"
+              aria-controls="appointments"
+              aria-label="下一頁預約"
+            >
+              下一頁<span data-icon="chevronRight" aria-hidden="true"></span>
+            </button>
+          </nav>
           <div
             id="appointment-batch-bar"
             class="batch-bar"
@@ -603,18 +585,34 @@
             aria-label="批次操作"
             hidden
           >
-            <label
-              ><input
-                id="appointment-select-all"
-                type="checkbox"
-              />全選本頁顯示的預約</label
-            >
             <span
               id="appointment-selection-summary"
               class="result-summary"
               aria-live="polite"
               >未選取本頁任何預約</span
             >
+            <fieldset id="appointment-batch-who" class="batch-who" hidden>
+              <legend class="visually-hidden">是誰要取消的？</legend>
+              <label
+                ><input
+                  type="radio"
+                  name="batchChangeRequestedBy"
+                  value="patient"
+                />客人要取消的</label
+              >
+              <label
+                ><input
+                  type="radio"
+                  name="batchChangeRequestedBy"
+                  value="clinic"
+                />診所要取消的</label
+              >
+              <span
+                id="appointment-batch-error"
+                class="appt-error"
+                role="alert"
+              ></span>
+            </fieldset>
             <div class="batch-actions">
               <button
                 id="appointment-batch-cancel"
@@ -622,7 +620,7 @@
                 type="button"
                 data-batch-action="cancel"
               >
-                批次確認取消
+                取消預約
               </button>
               <button
                 id="appointment-batch-no-show"
@@ -630,7 +628,7 @@
                 type="button"
                 data-batch-action="no_show"
               >
-                批次標記未到
+                標記未到
               </button>
               <button
                 id="appointment-selection-clear"
@@ -641,33 +639,6 @@
               </button>
             </div>
           </div>
-          <div id="appointments" class="card-list"></div>
-          <nav
-            id="appointment-pagination"
-            class="appointment-pagination"
-            aria-label="預約清單分頁"
-            hidden
-          >
-            <button
-              id="appointment-page-prev"
-              class="button button-secondary"
-              type="button"
-              aria-controls="appointments"
-              aria-label="上一頁預約"
-            >
-              上一頁
-            </button>
-            <span id="appointment-page-status">第 1 頁，共 1 頁</span>
-            <button
-              id="appointment-page-next"
-              class="button button-secondary"
-              type="button"
-              aria-controls="appointments"
-              aria-label="下一頁預約"
-            >
-              下一頁
-            </button>
-          </nav>
         </section>
 
         <section
