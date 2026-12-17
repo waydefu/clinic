@@ -66,7 +66,7 @@ function patientLabel(state, id) {
 // 出現這個值，當成已約。
 const STATUS_ROW = {
   confirmed: ['已約', 'clock'],
-  arrived: ['已到診', 'check'],
+  arrived: ['已到診', 'arrived'],
   completed: ['已完成', 'check'],
   followup: ['要回診', 'refresh'],
   no_show: ['未到', 'noShow'],

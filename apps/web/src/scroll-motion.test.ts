@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearCoverForFocus,
+  clearDockForFocus,
   motionMs,
   scrollBehavior,
   scrollToElement
@@ -156,6 +157,38 @@ describe('clearCoverForFocus', () => {
     clearCoverForFocus(target, cover);
     for (const frame of frames) frame();
     expect(scrolls).toEqual([]);
+  });
+});
+
+describe('clearDockForFocus', () => {
+  const setup = ({
+    bottom = 700,
+    position = 'sticky',
+    inside = false
+  } = {}) => {
+    const { scrolls, frames } = harness({ position });
+    const field = {
+      closest: () => null,
+      getBoundingClientRect: () => ({ bottom })
+    };
+    const dock = {
+      contains: () => inside,
+      getBoundingClientRect: () => ({ top: 650 })
+    };
+    clearDockForFocus(field as unknown as Element, dock as unknown as Element);
+    for (const frame of frames) frame();
+    return scrolls;
+  };
+
+  it('欄位被底部的條蓋住時往上讓開 8px（WebKit 聚焦不理會 scroll-padding）', () => {
+    expect(setup()).toEqual([{ top: 58, behavior: 'instant', by: true }]);
+  });
+
+  it('沒蓋住、焦點就在條裡、條跟著內容走、或沒有條時不捲', () => {
+    expect(setup({ bottom: 600 })).toEqual([]);
+    expect(setup({ inside: true })).toEqual([]);
+    expect(setup({ position: 'static' })).toEqual([]);
+    expect(() => clearDockForFocus({} as Element, undefined)).not.toThrow();
   });
 });
 

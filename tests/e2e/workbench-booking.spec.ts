@@ -96,7 +96,10 @@ test.describe('填表', () => {
       await page.locator('#booking-name').focus();
       const seen: string[] = [];
       for (let step = 0; step < 30; step += 1) {
-        const at = await page.evaluate(() => {
+        const at = await page.evaluate(async () => {
+          // 讓開遮擋是在聚焦後的下一個畫面做的。
+          for (let frame = 0; frame < 3; frame += 1)
+            await new Promise((done) => requestAnimationFrame(done));
           const field = document.activeElement as HTMLElement;
           const dock = document.querySelector('#booking-dock')!;
           if (dock.contains(field)) return undefined;

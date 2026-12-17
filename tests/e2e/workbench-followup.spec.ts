@@ -121,8 +121,9 @@ test.describe('followup page: customers to call', () => {
         {
           appointmentId: 'appointment_d',
           status: 'confirmed',
-          startsAt: hours(-3),
-          endsAt: hours(-2.5),
+          // 一定是昨天以前：「找預約」平常只列今天以後的。
+          startsAt: hours(-30),
+          endsAt: hours(-29.5),
           bookingKind: 'initial',
           slotId: 'slot_d',
           patientId: 'patient_d',

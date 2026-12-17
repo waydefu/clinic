@@ -170,18 +170,20 @@
 #today-list,
 #appointments {
   container-type: inline-size;
-  --appt-cols: 5.5rem minmax(7rem, 11rem) 10rem minmax(0, 1fr) 7.5rem 4rem 7rem;
+  --appt-cols: 5.5rem minmax(6rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem 3.5rem
+    6.5rem;
 }
 #today-list:has(.has-consultant) {
-  --appt-cols: 5.5rem minmax(7rem, 11rem) 10rem minmax(0, 1fr) 7.5rem 9rem 4rem
-    7rem;
+  --appt-cols: 5.5rem minmax(6rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem 7.5rem
+    3.5rem 6.5rem;
 }
 #appointments {
-  --appt-cols: 2.75rem 11rem minmax(6rem, 9rem) 9rem minmax(0, 1fr) 7rem 6rem;
+  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
+    4.5rem;
 }
 #appointments:has(.has-consultant) {
-  --appt-cols: 2.75rem 11rem minmax(6rem, 9rem) 9rem minmax(0, 1fr) 7rem 9rem
-    6rem;
+  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
+    7.5rem 4.5rem;
 }
 .appt-head,
 .appt-line {
@@ -794,6 +796,8 @@
     left: 2rem;
   }
   .appt-now span {
+    line-height: 1.2;
+    white-space: normal;
     width: 4rem;
   }
   .appt-line {
@@ -1189,12 +1193,14 @@
   padding: 0;
 }
 /* 狀態圖示：單一線條，16px。 */
+.task-pill .status-icon,
 .appt-status .status-icon {
   border: 0;
   border-radius: 0;
   height: var(--space-sm);
   width: var(--space-sm);
 }
+.task-pill .status-icon > svg,
 .appt-status .status-icon > svg {
   height: 100%;
   stroke-width: 2;
@@ -1223,18 +1229,6 @@
 }
 .appt-row.is-find .appt-name-text {
   font-weight: var(--weight-bold);
-}
-.find-tools select {
-  appearance: none;
-  background-image:
-    linear-gradient(45deg, transparent 50%, currentcolor 50%),
-    linear-gradient(135deg, currentcolor 50%, transparent 50%);
-  background-position:
-    calc(100% - var(--space-md) - var(--space-3xs)) 50%,
-    calc(100% - var(--space-md)) 50%;
-  background-repeat: no-repeat;
-  background-size: var(--space-3xs) var(--space-2xs);
-  padding-inline-end: var(--space-xl);
 }
 .find-tools select,
 .find-tools input,
@@ -1353,34 +1347,28 @@
   .next-up-open.is-leaf,
   .next-up-open.is-mist {
     column-gap: var(--space-sm);
-    display: grid;
-    grid-template-columns: auto minmax(0, 1fr);
     padding: var(--space-sm) var(--space-md);
   }
   .next-up-time,
   .next-up-time strong {
-    font-size: var(--text-figure-sm);
+    font-size: min(var(--text-figure-sm), 16vw);
   }
+  /* 時間和姓名並排；放不下（窄螢幕、放大文字）時姓名換到下一行，不跑出框外。 */
   .next-up-body {
-    flex: none;
+    flex: 1 1 calc(var(--space-xl) * 4);
   }
   .next-up-meta {
-    border-left: 0;
-    border-top: 1px solid var(--line-strong);
     display: flex;
-    flex: none;
     flex-wrap: wrap;
     gap: var(--space-4xs) var(--space-sm);
-    grid-column: 1 / -1;
-    padding: var(--space-2xs) 0 0;
   }
-  /* 找預約：兩行。姓名｜狀態；日期時間＋末三碼｜打開。其餘收進卡片。 */
+  /* 找預約：兩行。姓名＋末三碼｜狀態；日期時間｜打開。其餘收進卡片。 */
   .appt-row.is-find .appt-line {
     align-items: center;
     column-gap: var(--space-2xs);
     grid-template-areas:
-      'sel name stat stat'
-      'sel when phone open'
+      'sel name phone stat'
+      'sel when when open'
       'sel cons cons cons';
     grid-template-columns:
       var(--control-height-md) minmax(0, auto) minmax(0, 1fr)
@@ -1388,10 +1376,6 @@
   }
   .appt-row.is-find .appt-what {
     display: none;
-  }
-  .appt-row.is-find .appt-status {
-    grid-column: 3 / -1;
-    justify-self: end;
   }
   .appt-row.is-find .appt-open {
     padding: 0 var(--space-sm);
@@ -1418,7 +1402,6 @@
   .appt-row.is-find .appt-when {
     white-space: nowrap;
   }
-  /* 日期時間放不下時，末三碼換到下一行，不撐出列外。 */
   .appt-row.is-find .phone-tail {
     white-space: normal;
   }
@@ -1431,6 +1414,88 @@
 }
 @media (min-width: 48.0625rem) {
   .appt-what-line {
+    display: none;
+  }
+}
+/* 平板：一列放不下八欄。電話排到姓名下面、諮詢師排到狀態下面，其他欄照舊。 */
+@media (min-width: 48.0625rem) {
+  @container (max-width: 58rem) {
+    #today-list :is(.appt-head, .appt-line) {
+      grid-template-areas:
+        'time name what stat move act'
+        'time phone what cons move act';
+      grid-template-columns: 5.5rem minmax(6.75rem, 1fr) minmax(
+          0,
+          1.4fr
+        ) 7.5rem 3.5rem 6.5rem;
+    }
+    #appointments :is(.appt-head, .appt-line) {
+      grid-template-areas:
+        'sel when name what stat open'
+        'sel when phone what cons open';
+      grid-template-columns:
+        2.75rem 10.75rem minmax(6.75rem, 1fr) minmax(0, 1.2fr)
+        7.5rem 4.5rem;
+    }
+    .appt-head:not(.is-find) > :nth-child(3),
+    .appt-head.has-consultant > :nth-child(6),
+    .appt-head.is-find > :nth-child(4),
+    .appt-head.is-find > :nth-child(7):not(:last-child) {
+      display: none;
+    }
+    .appt-time {
+      grid-area: time;
+    }
+    .row-select-hit {
+      grid-area: sel;
+    }
+    .appt-when {
+      grid-area: when;
+    }
+    .appt-name,
+    .appt-line > .appt-name-text {
+      grid-area: name;
+    }
+    .appt-phone {
+      grid-area: phone;
+    }
+    .appt-what {
+      grid-area: what;
+    }
+    .appt-status {
+      grid-area: stat;
+    }
+    .appt-consultant {
+      grid-area: cons;
+    }
+    .appt-move {
+      grid-area: move;
+    }
+    .appt-act {
+      grid-area: act;
+    }
+    .appt-open {
+      grid-area: open;
+    }
+  }
+}
+/* 卡片內容：備註不自己畫線，線畫在動作上面。列上已經有完整電話時不再寫一次；
+   手機的「找預約」列上只有末三碼，那裡才留著。 */
+.appt-detail .appt-notes {
+  border: 0;
+  margin: 0;
+  padding: 0;
+}
+.appt-actions {
+  border-top: 1px solid var(--line-strong);
+  padding-top: var(--space-xs);
+  width: 100%;
+}
+.appt-list:not(.is-find) .appt-facts > :has(.appt-fact-phone) {
+  display: none;
+}
+@media (min-width: 48.0625rem) {
+  .appt-facts > :has(.appt-fact-phone) {
     display: none;
   }
 }

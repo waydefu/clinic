@@ -56,6 +56,7 @@ import {
 } from './modules/workspace-tabs.js';
 import {
   clearCoverForFocus,
+  clearDockForFocus,
   motionMs,
   scrollToElement
 } from './modules/scroll-motion.js';
@@ -298,7 +299,7 @@ const followUpContext = {
   get editingFollowUps() {
     return editingFollowUps;
   },
-  goToAppointment: (id) => showAppointmentsWithStatus('all', id),
+  goToAppointment: (id) => showAppointment(id),
   message,
   render,
   renderNav: () => renderNavCounts(),
@@ -1727,8 +1728,8 @@ elements['notification-close'].addEventListener('click', () =>
 );
 // 「前往處理」與首頁待辦卡共用：把清單篩選設成剛剛看到的那一類，找不到那一筆是最糟的結果。
 function showAppointmentsWithStatus(status, id) {
-  // 選了狀態就不限日期：昨天以前逾時的、客人自己取消的也要看得到。
-  filters = { ...DEFAULT_FILTERS, status };
+  // 不限日期：昨天以前逾時的、客人自己取消的也要看得到（「全部狀態」也一樣）。
+  filters = { ...DEFAULT_FILTERS, status, upcoming: false };
   resetAppointmentPage();
   // 先換到「找預約」頁（會用上面的篩選畫清單）；清單由舊到新分頁，直接跳到目標
   // 那一筆所在頁，不停在第 1 頁。
@@ -1861,6 +1862,14 @@ document.addEventListener('focusin', (event) => {
   // 桌機只在鍵盤聚焦時讓開，滑鼠點下去不捲走按鈕。
   if (mobileViewport.matches || event.target.matches(':focus-visible'))
     clearCoverForFocus(event.target, elements.status);
+  // 只在鍵盤聚焦與文字欄：滑鼠點膠囊時捲動，放開時就點不到了。
+  if (event.target.matches(':focus-visible'))
+    clearDockForFocus(
+      event.target,
+      event.target
+        .closest('[data-workspace-panel]')
+        ?.querySelector('.booking-dock, .st-dock')
+    );
   if (
     !elements['notification-popover'].hidden &&
     !elements['notification-popover'].contains(event.target) &&

@@ -67,3 +67,25 @@ export function clearCoverForFocus(target, cover) {
       window.scrollBy({ top: -overlap, behavior: 'instant' });
   });
 }
+
+/**
+ * 聚焦後讓開黏在底部的條。樣式的 scroll-padding-bottom 已經預留位置，但 WebKit 的
+ * 聚焦捲動不理會它。膠囊量整顆，不量裡面那個看不見的 input。
+ * @param {Element} target
+ * @param {Element | null | undefined} dock
+ */
+export function clearDockForFocus(target, dock) {
+  if (
+    dock == null ||
+    dock.contains(target) ||
+    getComputedStyle(dock).position !== 'sticky'
+  )
+    return;
+  window.requestAnimationFrame(() => {
+    const overlap =
+      (target.closest('label') ?? target).getBoundingClientRect().bottom +
+      CLEARANCE -
+      dock.getBoundingClientRect().top;
+    if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' });
+  });
+}
