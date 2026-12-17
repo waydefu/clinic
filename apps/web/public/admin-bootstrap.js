@@ -34,10 +34,11 @@ import { upsertPatient } from './modules/patient-registry.js';
 import { runPendingAction } from './modules/async-action.js';
 import { icon } from './modules/icons.js';
 import {
+  BOOKABLE_ITEMS,
   DELETE_APPOINTMENT_REASONS,
+  MAX_BOOKING_ITEMS,
   PERMISSIONS,
-  WEEKDAY_LABELS,
-  WORKBENCH_PROCEDURES
+  WEEKDAY_LABELS
 } from './modules/constants.js';
 import { hasPermission } from './modules/permissions.js';
 import { disableWorkbenchCapability } from './modules/workbench-scope-policy.js';
@@ -753,7 +754,7 @@ function applyContractWrite(path, body, result) {
         : upsertPatient(state, body.patient).id;
     if (typeof patientId !== 'string')
       throw new Error('預約缺少可識別的患者。');
-    const items = WORKBENCH_PROCEDURES.filter((item) =>
+    const items = BOOKABLE_ITEMS.filter((item) =>
       (body.itemIds ?? []).includes(item.id)
     );
     state.appointments.push({
@@ -1130,7 +1131,7 @@ function renderBookingForm() {
     elements['booking-items'].insertAdjacentHTML(
       'beforeend',
       assertRenderable(
-        renderTagOptions(WORKBENCH_PROCEDURES, [], {
+        renderTagOptions(BOOKABLE_ITEMS, [], {
           data: 'data-booking-item'
         })
       )
@@ -2790,9 +2791,11 @@ const BOOKING_CHECKS = {
       : (!/^\d{1,2}$/.test(value) || value < 1 || value > daysInMonth()) &&
         `日期請填 1–${daysInMonth()} 的數字。`,
   'booking-nationality': (value) => !value && '請選擇國籍。',
-  'booking-items': () =>
-    !elements['booking-items'].querySelector(':checked') &&
-    '請至少勾選一個療程／看診項目。',
+  'booking-items': () => {
+    const { length } = elements['booking-items'].querySelectorAll(':checked');
+    if (length === 0) return '請至少勾選一個療程／看診項目。';
+    return length > MAX_BOOKING_ITEMS && `最多勾選 ${MAX_BOOKING_ITEMS} 項。`;
+  },
   'booking-slot-group': () =>
     selectedSlotId === undefined && '請在上方「可預約時段」選一個時間。',
   'booking-notice-channel': (value) => !value && '請選擇告知方式。'
