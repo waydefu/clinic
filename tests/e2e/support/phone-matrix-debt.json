@@ -23,7 +23,6 @@
     "known": {
       "LS667": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -63,7 +62,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -108,7 +106,6 @@
       ],
       "M320": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -148,7 +145,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -193,7 +189,6 @@
       ],
       "M390": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -233,7 +228,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -278,7 +272,6 @@
       ],
       "M390s": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -318,7 +311,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -363,7 +355,6 @@
       ],
       "T1024": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -403,7 +394,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -448,7 +438,6 @@
       ],
       "W600": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -488,7 +477,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",

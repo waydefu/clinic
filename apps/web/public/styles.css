@@ -2310,6 +2310,7 @@ label.has-error input {
    句中連結**必須有底線**：它是唯一的入口，只靠顏色區分不到（WCAG 1.4.1，
    介面規則書 R-2；affordance 掃描也是以「有沒有形狀」在量）。 */
 .privacy-line {
+  font-size: var(--text-md);
   margin: var(--space-sm) 0 0;
 }
 .inline-policy-link {
