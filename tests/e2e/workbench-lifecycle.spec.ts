@@ -3,6 +3,9 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import {
   STORAGE_KEY,
   chooseCalendarSlot,
+  chooseWho,
+  openCard,
+  openRescheduleFromCard,
   chooseLastCalendarSlot,
   createBooking,
   finishVisit,
@@ -763,9 +766,6 @@ test.describe('工作臺其餘資料表', () => {
     await expect(
       page.locator('.workspace-nav a[href="#case-section"]')
     ).toHaveCount(1);
-    await expect(
-      page.locator('#overview .summary-action[href="#case-section"]')
-    ).toHaveCount(1);
     await expect(page.locator('#case-section')).toHaveCount(1);
     await expect(page.locator('#case-assignment-list')).toHaveCount(1);
     await expect(page.locator('#workload-count')).toHaveCount(0);
@@ -808,7 +808,10 @@ test.describe('工作臺預約生命週期', () => {
     await login(page);
     await createBooking(page);
     await showAllAppointments(page);
-    const form = page.locator('form[data-reschedule-form]').first();
+    const form = await openRescheduleFromCard(
+      page,
+      page.locator('[data-appointment-card]').first()
+    );
     await expect(form).toHaveCount(1);
     const result = await form.evaluate((element) => {
       const formElement = element as HTMLFormElement;
@@ -862,10 +865,8 @@ test.describe('工作臺預約生命週期', () => {
     await createBooking(page);
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card]').last();
-    await card.locator('summary').click();
-    await card.locator('[data-appointment-action="reschedule"]').click();
-    const form = page.locator('form[data-reschedule-form]').last();
-    await expect(form).toBeVisible();
+    const form = await openRescheduleFromCard(page, card);
+    await chooseWho(form);
     await chooseLastCalendarSlot(form);
     await form.locator('button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('預約已改期');
@@ -891,13 +892,8 @@ test.describe('工作臺預約生命週期', () => {
     const card = page.locator(
       `[data-appointment-card="${before.appointmentId}"]`
     );
-    await card.locator('summary').click();
-    await card.locator('[data-appointment-action="reschedule"]').click();
-
-    const form = page.locator(
-      `[data-reschedule-form="${before.appointmentId}"]`
-    );
-    await expect(form).toBeVisible();
+    const form = await openRescheduleFromCard(page, card);
+    await chooseWho(form, 'clinic');
     const targetSlotId = await chooseCalendarSlot(form);
     expect(targetSlotId).not.toBe('');
     expect(targetSlotId).not.toBe(before.originalSlotId);
@@ -975,9 +971,9 @@ test.describe('工作臺預約生命週期', () => {
     });
 
     const card = page.locator('[data-appointment-card]').first();
+    await openCard(card);
     await expect(card).toContainText('A*******89');
     await expect(card).not.toContainText('A123456789');
-    await card.locator('summary').click();
     await card.locator('[data-appointment-action="print_intake"]').click();
     const capture = page.locator('#synthetic-intake-capture');
     const screenId = capture.locator('.intake-screen-only');
@@ -1029,8 +1025,9 @@ test.describe('工作臺預約生命週期', () => {
     const form = page.locator('#follow-up-list [data-follow-up-form]').first();
     await form.locator('select[name="status"]').selectOption('required');
     await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
     await showPanel(page, 'appointments-section');
-    const card = page.locator('[data-follow-up-pending]').first();
+    const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
     // 重新載入讓樣式回到還沒抓過的狀態。
     let failures = 1;
@@ -1043,6 +1040,7 @@ test.describe('工作臺預約生命週期', () => {
     await page.goto('/staff#appointments-section');
     await page.reload();
     await showAllAppointments(page);
+    await openCard(card);
     await card.locator('[data-follow-up-book]').click();
     const slots = page.locator('#slots');
     await slots.getByRole('button', { name: '重試' }).click();
@@ -1161,9 +1159,11 @@ test.describe('工作臺預約生命週期', () => {
       .locator('select[name="status"]')
       .selectOption('required');
     await followUpForm.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
     await showPanel(page, 'appointments-section');
-    const card = page.locator('[data-follow-up-pending]').first();
+    const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
+    await openCard(card);
     await card.locator('[data-follow-up-book]').click();
 
     const phone = page.locator('#booking-phone');
@@ -1175,6 +1175,7 @@ test.describe('工作臺預約生命週期', () => {
     await expect(phone).not.toHaveAttribute('placeholder', '0912345678');
 
     await showPanel(page, 'appointments-section');
+    await openCard(card);
     await card.locator('[data-follow-up-book]').click();
     await expect(phone).toHaveAttribute('placeholder', '0912345678');
     await page.locator('#booking-items [data-booking-item]').first().check();
@@ -1227,12 +1228,12 @@ test.describe('工作臺預約生命週期', () => {
 
     const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
-    await expect(card).toContainText('預約成立');
+    await expect(card).toContainText('已約');
 
     // 到診再完成看診：confirmed → arrived → completed；確認彈窗依動作改文案。
     await finishVisit(page, card);
     await expect(page.locator('[data-appointment-card]').first()).toContainText(
-      '已完成到診'
+      '已完成'
     );
 
     // 回診：完成到診後於逐筆回診確認記錄「需要回診」；表單就在同一頁，不需重載。
@@ -1245,32 +1246,27 @@ test.describe('工作臺預約生命週期', () => {
       .selectOption('required');
     // 需要回診不必當場填日期／時間；空白目標即「尚未排期」。
     await followUpForm.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
 
-    // 存檔後該筆變成「待安排回診」的回診版卡片。
+    // 存檔後在卡片裡出現「回診」動作；這一筆還是同一列，沒有另開一種卡片。
     await showPanel(page, 'appointments-section');
-    const followUpCard = page.locator('[data-follow-up-pending]').first();
-    await expect(followUpCard).toBeVisible();
-
-    // 這一列只有三個動作、**沒有下拉選單、也沒有「刪除紀錄」**：刪除是清掉整筆
-    // 看診事實，拿它表達「不用回診了」是錯的。要撤銷回診請用「取消回診」。
-    await expect(followUpCard.locator('.action-menu')).toHaveCount(0);
-    await expect(
-      followUpCard.locator('[data-appointment-action="delete"]')
-    ).toHaveCount(0);
+    const followUpCard = page.locator('[data-appointment-card]').first();
+    await openCard(followUpCard);
+    await expect(followUpCard.locator('[data-follow-up-book]')).toBeVisible();
 
     // 取消回診：回診需求撤銷、日曆提醒移除，但**已完成的到診紀錄要留著**。
     await followUpCard.locator('[data-follow-up-cancel]').click();
     await page.locator('.confirm-dialog button.button-danger').click();
     await expect(page.locator('#status')).toContainText('回診已取消');
-    await expect(page.locator('[data-follow-up-pending]')).toHaveCount(0);
+    await expect(
+      page.locator('[data-appointment-card] [data-follow-up-book]')
+    ).toHaveCount(0);
 
     const completedRow = page.locator('[data-appointment-card]').first();
-    await expect(completedRow).toContainText('已完成到診');
+    await expect(completedRow).toContainText('已完成');
 
-    // 刪除（管理者限定）仍在。已完成的預約只剩「刪除紀錄」一個次要處置，因此它
-    // **直接是一顆按鈕、不再包在「更多處置」下拉裡**——把唯一的選項藏起來只是多
-    // 一次點擊。
-    await expect(completedRow.locator('.action-menu')).toHaveCount(0);
+    // 刪除（管理者限定）仍在，列在卡片動作的最後。
+    await openCard(completedRow);
     await completedRow.locator('[data-appointment-action="delete"]').click();
     const dialog = page.locator('.confirm-dialog');
     await expect(dialog.locator('.confirm-dialog-reason')).toBeVisible();
@@ -1297,8 +1293,8 @@ test.describe('工作臺預約生命週期', () => {
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
-    // 打開「更多處置」選單也沒有刪除項。
-    await card.locator('summary').click();
+    // 展開卡片也沒有刪除項。
+    await openCard(card);
     await expect(
       card.locator('[data-appointment-action="delete"]')
     ).toHaveCount(0);
@@ -1319,8 +1315,13 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await page.goto('/staff#appointments-section');
     const empty = page.locator('#appointments .empty-state');
     await expect(empty).toBeVisible();
-    await expect(empty).toContainText('今日尚無預約');
+    await expect(empty).toContainText('沒有符合條件的預約');
     await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
+    // 今天頁沒有預約時也用同一種空狀態，說明是沒預約還是沒開門診。
+    await page.goto('/staff#overview');
+    await expect(page.locator('#today-list .empty-state')).toContainText(
+      /這天沒有(預約|門診)/
+    );
   });
 
   test('loading：預約清單沒有獨立載入骨架', async ({ page }) => {

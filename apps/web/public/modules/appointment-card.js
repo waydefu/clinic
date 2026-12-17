@@ -84,7 +84,7 @@ export function cardActions(
     add('follow_up_cancel', '不需回診', 'x');
   }
   // 手機的改期放在卡片裡（桌機的在列上）。
-  if (unstarted) add('card_reschedule', '改期', 'calendar', { phone: true });
+  if (unstarted) add('card_reschedule', '改期', 'calendar', { phone: !find });
   if (patientOf(state, appointment)?.phone)
     add('tel', '打電話', 'tel', { phone: true });
   if (unstarted) add('print_intake', '列印到診單', 'print');
@@ -221,8 +221,14 @@ export function renderCardBody(state, appointment, options = {}) {
 }
 
 // 被別人改過要看得出來：只比這幾個會讓卡片內容不同的欄位。
-const signature = (appointment) =>
-  JSON.stringify([
+const signature = (state, appointment) => {
+  const decision = state.followUps?.find(
+    (item) => item.appointmentId === appointment.id
+  );
+  return JSON.stringify([
+    decision?.status,
+    decision?.scheduledAppointmentId,
+    decision?.current,
     appointment.status,
     appointment.startsAt,
     appointment.noteTags,
@@ -231,6 +237,7 @@ const signature = (appointment) =>
     appointment.patientFlagReason,
     appointment.consultant?.consultantId
   ]);
+};
 
 let current;
 // 清單換掉（換頁、清空另一張清單）後，卡片所在的那一列已不在畫面上：當作沒有卡片。
@@ -386,7 +393,7 @@ export async function openAppointmentCard(row, appointment, deps) {
     id: appointment.id,
     detail,
     deps,
-    seen: signature(appointment)
+    seen: signature(state, appointment)
   };
   wire(detail, deps);
   document.addEventListener('keydown', onKey);
@@ -463,7 +470,7 @@ export function keepCardAcross(container, redraw) {
   current.row = row;
   row.append(detail);
   setOpen(row, true);
-  const now = signature(appointment);
+  const now = signature(state, appointment);
   if (now !== current.seen) {
     current.seen = now;
     const own = deps.own?.() === true;

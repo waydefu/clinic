@@ -311,6 +311,28 @@ export async function openCard(card: Locator): Promise<void> {
   await expect(card).toHaveClass(/is-open/);
 }
 
+/** 改期、取消都要先選「是誰要改的」；預設選客人要改的。 */
+export async function chooseWho(
+  scope: Locator,
+  who: 'patient' | 'clinic' = 'patient'
+): Promise<void> {
+  await scope
+    .locator(`input[name="changeRequestedBy"][value="${who}"]`)
+    .check();
+}
+
+/** 展開卡片、打開改期面板，回傳改期表單。 */
+export async function openRescheduleFromCard(
+  page: Page,
+  card: Locator
+): Promise<Locator> {
+  await openCard(card);
+  await card.locator('[data-card-reschedule]').click();
+  const form = card.locator('form[data-reschedule-form]');
+  await expect(form).toBeVisible();
+  return form;
+}
+
 /** 櫃台把已確認預約記成到診。到診不是完成看診。 */
 export async function markVisitArrived(
   page: Page,
@@ -400,7 +422,7 @@ export async function openStaffRescheduleForm(page: Page): Promise<void> {
   }, STORAGE_KEY);
   const card = page.locator(`[data-appointment-card="${appointmentId}"]`);
   await openCard(card);
-  await card.locator('[data-appointment-action="reschedule"]').first().click();
+  await card.locator('[data-card-reschedule]').click();
   const form = page.locator(`[data-reschedule-form="${appointmentId}"]`);
   await expect(form).toBeVisible();
   // 月曆在打開表單時才載入。
