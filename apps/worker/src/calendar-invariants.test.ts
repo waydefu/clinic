@@ -4,6 +4,7 @@ import {
 } from '@beauessence/domain';
 import { CALENDAR_INVARIANT_CODES } from '@beauessence/domain/calendar-invariants.node';
 import { InternalTestOutboxInvariantsResponseSchema } from '@beauessence/contracts';
+import { Timestamp } from 'firebase-admin/firestore';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -177,6 +178,10 @@ describe('runCalendarInvariants', () => {
       CALENDAR_INVARIANT_RUNS_COLLECTION
     );
     expect(run.purgeAt).toBe('2027-01-19T02:00:00.000Z');
+    // A TTL policy only acts on a Timestamp field; text would be kept forever.
+    expect(store.writes[0]?.data['purgeAt']).toEqual(
+      Timestamp.fromDate(new Date(run.purgeAt))
+    );
     // The stored document is what the HTTP route returns, and it has no id.
     expect(
       InternalTestOutboxInvariantsResponseSchema.safeParse(run).success
