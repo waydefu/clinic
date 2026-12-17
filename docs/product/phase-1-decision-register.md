@@ -58,6 +58,25 @@
 - **不授權**：實作、建立日曆或分享權限、部署、雲端變更、真實資料。
 - Status: approved（規則；實作：deferred）
 
+## BOOKING-HORIZON-2026-12-17：客人自己約最遠 3 個月，櫃台不限
+
+決策人：負責人 2026-12-17（台北時間）。主代理寫到「預約只開放一個月內」時，負責人答「業主說改不限」；主代理回覆會把客人與櫃台都改成不限之後，負責人再答「客人自己約的預設3個月」。標「待確認」的是主代理補的細節。未另提供 approval ID，不另造。本條取代 `D-004` 2026-08-16 的「預約期間 1 個月」與 `OR-08` 的「當日起一個月內」；D-004 的其他內容不變。
+
+- **規則**
+  - 客人自己在網路上約初診、約回診或改期：最遠到三個月後的同一天，含當天；那個月沒有那一天就到月底（例：2026-12-17 最遠到 2027-03-17，2026-11-30 最遠到 2027-02-28）。一律用台北日期，由伺服器判斷。
+  - 櫃台與主管在工作臺代約、改期，以及在日曆審核採用 Google 的時間：不限多遠。
+  - 3 個月是程式裡的一個固定值，不做設定畫面（待確認）。
+  - 其餘照舊：要落在已發布的營業時間內、避開休診與不開放的時段、同一時段一人、客人最早要兩小時後。
+- **因此一起改的**
+  - 月曆一次讀一個月，翻到後面的月份再讀。
+  - 工作臺與客人的預約清單原本只列到 31 天後，改成更後面的預約也查得到。
+  - 發布營業時間前的檢查，要看所有還沒結束的預約，不能只看一個月內；撞到就不能發布，照現有規則列出時間。
+- **已知取捨**：約得越早，之後遇到國定假日或醫師休假就越常要先幫客人改期。休診日要更早設定（`HOLIDAY-CLOSURE-2026-12-01` 仍由負責人決定日期）。
+- **還沒確認的**：Google 日曆第一次整批讀取只涵蓋前 30 天到後 60 天，之後只讀有變動的項目。超過 60 天的預約在 Google 上被改動時會不會讀到，Google 的文件沒有寫明，要在測試環境實際試過；試過之前不寫成已支援。
+- **時間**：正式上線前必須完成，目標趕 2026-12-22 晚上的凍結（待確認）。
+- **不授權**：部署、雲端變更、真實資料。
+- Status: approved（標「待確認」的細節：合併本條時由負責人確認）
+
 ## MAINTAINER-USAGE-2026-12-15：維護帳號建立的預約不計入診所用量
 
 決策人：負責人 2026-12-15（台北時間）。主代理說明現況（維護者在工作臺建立的預約會記成診所當月有使用，影響當月維護費級距）並建議改為不計入，同時指出維護名單上的帳號有相同情形、建議一併處理；負責人答「好」。未另提供 approval ID，不另造。
@@ -716,7 +735,7 @@ RC 答案以本節為準。
 
 | ID | 答案 | 範圍與明確排除 | 殘餘風險／後續 |
 | --- | --- | --- | --- |
-| 決定 D-004 | 同一時段容量 1；預約期間 1 個月；多項療程時長不加總 | 止鼾等療程時長仍「到診後確認」（見 OR-37）；休診日見 OR-48；不含正式法律／production 核准 | 無新增 |
+| 決定 D-004 | 同一時段容量 1；預約期間 1 個月（2026-12-17 改，見 `BOOKING-HORIZON-2026-12-17`）；多項療程時長不加總 | 止鼾等療程時長仍「到診後確認」（見 OR-37）；休診日見 OR-48；不含正式法律／production 核准 | 無新增 |
 | 決定 D-005 | 取消截止：預約當日 10:00；爽約只記錄、不自動限制後續預約 | 不含爽約收費（維持內測 IP-001 不收費，正式費用另議）；本表另需 legal owner，法律審查依交付計畫「法律審查安排」於正式上線前完成 | 爽約是否限制預約，法律審查時一併確認 |
 | 決定 D-011 | 正式網址 `beauessence.com.tw/booking`；系統異常時改電話預約（2026-12-01 正式網址改回待定，電話備援保留，見 `PHASE1-DECISIONS-2026-12-01`） | 不授權 DNS 變更、網域設定或上線；無障礙／語言需求未涵蓋；公開預約寫入仍屬 12 月（需 D-001～D-005 全數核准與五方簽核） | 電話窗口號碼待 D-001 定案 |
 | OR-22 | 同一手機號碼視為同一人；同時最多 1 筆尚未到診的預約 | 只定義判定規則；手機號碼屬個資，儲存與比對方式須符合 D-003 隱私政策（參考 `scripts/owner-personal-contact.test.mjs:12` 的指紋空間限制） | 家人共用同一支手機會被擋；例外處理另案決定 |
@@ -2129,7 +2148,7 @@ production, not public booking, and not a D-series close.
 | D-001 | Legal data-controller name, privacy contact channel and rights-request process | Clinic owner + privacy/legal owner | pending (owner input recorded 2026-08-16; internal-test implementation rules in IP-001, 2026-09-13 — not legal/production approval) | Published privacy policy |
 | D-002 | Booking-data retention, deletion workflow and vendor/data-region record | Privacy/legal owner + operations | pending (owner input recorded 2026-08-16; backup-deletion semantics and the Google processor agreement remain unanswered; internal-test retention numbers in IP-001, 2026-09-13 — not legal/production approval) | Collecting patient data |
 | D-003 | Final policy text, version identifier and publication workflow | Clinic owner + privacy/legal owner | pending (owner input recorded 2026-08-16; final text, version ID and publication approval outstanding; internal-test policy version `v1.0` in IP-001 — not publication approval) | Privacy acceptance or public booking |
-| D-004 | Services, practitioners/resources, slot duration/capacity, booking horizon and blackout rules | Clinic operations owner | pending (superseding owner direction recorded 2026-08-16: capacity 1, booking horizon 1 month; internal-test operational rules in IP-001, 2026-09-13, including unspecified duration default 30 min — not production/legal approval; does not retire the 2026-07-28 “duration known only at visit” production answer; RC answer approved 2026-11-14, see APPROVAL-RC-2026-11-14) | Slot reservation |
+| D-004 | Services, practitioners/resources, slot duration/capacity, booking horizon and blackout rules | Clinic operations owner | pending (superseding owner direction recorded 2026-08-16: capacity 1, booking horizon 1 month (horizon superseded 2026-12-17 by `BOOKING-HORIZON-2026-12-17`); internal-test operational rules in IP-001, 2026-09-13, including unspecified duration default 30 min — not production/legal approval; does not retire the 2026-07-28 “duration known only at visit” production answer; RC answer approved 2026-11-14, see APPROVAL-RC-2026-11-14) | Slot reservation |
 | D-005 | Cancellation cutoff, patient/admin flow, no-show handling and fees | Clinic operations owner + legal owner | pending (superseding owner direction recorded 2026-08-16: cutoff is 10:00 on the appointment day; internal-test override/no-show/no-fee rules in IP-001, 2026-09-13 — not production/legal approval; RC answer approved 2026-11-14, see APPROVAL-RC-2026-11-14) | Cancellation route or notice |
 | D-006 | Identity provider, staff roles, completion authority, permissions and audit retention | Clinic owner + security owner | approved (2026-07-28; implementation evidence pending) | Authenticated write endpoint |
 | D-007 | Case-manager assignment/reassignment, patient-merge review and exception evidence | Case-management owner + operations | deferred (DEFERRED_OUTSIDE_CURRENT_PHASE1_DELIVERY; owner 2026-09-13) | Assignment write path |
@@ -2967,7 +2986,8 @@ temporary privacy-contact input below uses the clinic phone.
   increment or auto-calculated treatment end. One patient per slot remains a
   candidate. ~~Booking horizon 60 days is provisional.~~ **Superseded
   2026-08-16: the booking horizon is 1 month, with 2 months reconsidered only
-  after operations stabilise.** One patient per slot is likewise no longer a
+  after operations stabilise.** Superseded again 2026-12-17 by
+  `BOOKING-HORIZON-2026-12-17`. One patient per slot is likewise no longer a
   candidate — the 2026-08-16 answer sets concurrent capacity to 1. Closed days
   follow the published hours plus national holidays.
 - **D-004 booking multiplicity: multiple services are allowed in one formal
@@ -3085,7 +3105,8 @@ that the input now exists and is attributed.
   Google Calendar. **It does not answer whether a data-processing agreement is
   required**, which was the second half of the question.
 - **D-004 scheduling:** concurrent capacity is 1; multiple services occupy one
-  fixed booking time and durations are not summed; the horizon is 1 month;
+  fixed booking time and durations are not summed; the horizon is 1 month
+  (superseded 2026-12-17 by `BOOKING-HORIZON-2026-12-17`);
   Sunday, Monday and Tuesday are closed and the responsible person may close a
   day; a running-late clinic is adjusted manually by the front desk. The
   operational slot interval, the resource model behind the capacity of 1, buffer
