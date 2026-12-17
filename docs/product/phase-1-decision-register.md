@@ -672,6 +672,15 @@
 - **不變**：首屏 `/index.html` 的各項數字（document／script／stylesheet／image／total、counts、timings），以及 `/booking`、`/patient.html` 與所有其他頁面的預算。2026-09-30 計畫與 2026-10-01 審查為帶日期的歷史紀錄，不改。
 - 往後再放寬，需另立一條帶日期的條目。
 
+## PERF-CALENDAR-ON-DEMAND-2026-12-17：日曆審核「用到才載入」的部分另立一桶
+
+決策人：主代理（2026-12-17），依 `PERF-DEFERRED-BUDGET-2026-12-02` 最後一句另立帶日期的條目；負責人沒有逐項確認。本條不授權部署、雲端操作或真實資料。
+
+- **內容**：維護者頁（日曆來源、合成預約）與「修正格式」對話框搬到 `modules/calendar-pilot-tools.js`，第一次用到才下載。這一桶的上限是 `apps/web/deferred-asset-budget.json` 的 `calendarOnDemand`：8,704 B（實測約 7.9 KB 加約 10%）；腳本常數 `CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES` 是 12 KiB，json 只能更嚴。
+- **不變**：日曆 session 桶（開機就載入）仍是 67,584 B、商務桶仍是 14,336 B，首屏與其他頁面的預算都沒動。
+- **代價**：日曆相關的總額度多了這一桶。員工開工作臺時下載的量沒有變多；多的部分只有按了「修正格式」或開維護者頁的人會下載。
+- **怎麼算**：開機就載入、又被這一桶用到的模組，算在 session 桶，不會從兩邊都消失。
+
 ## PHASE1-ART-STANDARD-2026-12-02：美術與版面標準重訂、舊美術技能刪除、手機版細項
 
 決策人：負責人（2026-12-02）。原話見 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D7、D9、D10、D12 的「全照建議開工」；未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。

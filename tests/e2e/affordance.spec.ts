@@ -3,6 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   createBooking,
   login,
+  settingsReady,
   showAllAppointments,
   suppressDailyNotice
 } from './support/workbench';
@@ -339,6 +340,7 @@ test.describe('可點擊性（affordance）', () => {
       '#audit-section'
     ]) {
       await page.goto(`${WORKBENCH_ROUTE}${hash}`);
+      await settingsReady(page);
       const offenders = await affordanceReport(page);
       expect(
         offenders,
@@ -380,6 +382,7 @@ test.describe('可點擊性（affordance）', () => {
       await page.setViewportSize({ width, height: 900 });
       for (const hash of WORKSPACES) {
         await page.goto(`${WORKBENCH_ROUTE}${hash}`);
+        await settingsReady(page);
         // 收合區塊裡的控制項一樣要檢查。
         await page.evaluate(() => {
           for (const details of document.querySelectorAll('details'))
@@ -415,6 +418,7 @@ test.describe('可點擊性（affordance）', () => {
     await page.locator('[data-appointment-select]').first().check();
     for (const hash of WORKSPACES) {
       await page.goto(`${WORKBENCH_ROUTE}${hash}`);
+      await settingsReady(page);
       await page.evaluate(() => {
         for (const details of document.querySelectorAll('details'))
           details.open = true;

@@ -740,11 +740,12 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#add-to-google-calendar')).toHaveClass(
       /button-primary/
     );
-    await expect(page.locator('#booking-complete-reminder')).toHaveText(
-      '加入行事曆，就會由行事曆提醒您到診。'
-    );
-    // 日期時間是這一頁最大、最深色的字：量最內層真的有字的 span（外層 strong
-    // 的字級會被內層 span 蓋掉，量它沒有意義）；「（台北時間）」是註記，不算。
+    // 「加入行事曆，就會由行事曆提醒您到診。」是廢話（負責人 2026-12-17）：整頁沒有它，
+    // 行事曆提醒的說明只在連結產生失敗時才出現。
+    await expect(card).not.toContainText('提醒您到診');
+    await expect(page.locator('#booking-complete-reminder')).toBeHidden();
+    // 時間是這一頁最大、最深色的字；日期與星期次之（粗體），年份與「（台北時間）」
+    // 是小字：量最內層真的有字的 span。
     const measured = await card.evaluate((root) => {
       const colorOf = (value: string) => {
         const probe = document.createElement('span');
@@ -754,18 +755,15 @@ test.describe('患者線上預約', () => {
         probe.remove();
         return color;
       };
-      const when = [
+      const spans = [
         ...root.querySelectorAll<HTMLElement>('#booking-result strong span')
-      ].filter(
-        (span) =>
-          span.children.length === 0 && !span.textContent.includes('台北時間')
-      );
+      ].filter((span) => span.children.length === 0);
+      const size = (span: HTMLElement) =>
+        parseFloat(getComputedStyle(span).fontSize);
       return {
-        pieces: when.map((span) => span.textContent),
-        whenSizes: when.map((span) =>
-          parseFloat(getComputedStyle(span).fontSize)
-        ),
-        whenColors: when.map((span) => getComputedStyle(span).color),
+        pieces: spans.map((span) => span.textContent),
+        sizes: spans.map(size),
+        colors: spans.map((span) => getComputedStyle(span).color),
         otherSizes: [
           ...root.querySelectorAll<HTMLElement>('h2, p, .button')
         ].map((element) => parseFloat(getComputedStyle(element).fontSize)),
@@ -776,13 +774,102 @@ test.describe('患者線上預約', () => {
       expect.stringMatching(/^\d{4}年$/),
       expect.stringMatching(/^\d{1,2}月\d{1,2}日$/),
       expect.stringMatching(/^星期./),
-      expect.stringMatching(/^\d{1,2}:\d{2}$/)
+      expect.stringMatching(/^\d{1,2}:\d{2}$/),
+      '（台北時間）'
     ]);
-    expect(Math.min(...measured.whenSizes)).toBeGreaterThan(
-      Math.max(...measured.otherSizes)
-    );
-    expect(new Set(measured.whenColors)).toEqual(new Set([measured.ink]));
+    const [year, day, weekday, time, zone] = measured.sizes;
+    expect(time).toBeGreaterThan(Math.max(...measured.otherSizes));
+    expect(Math.min(day, weekday)).toBeGreaterThan(year);
+    expect(Math.min(day, weekday)).toBeGreaterThan(zone);
+    expect(measured.colors[1]).toBe(measured.ink);
+    expect(measured.colors[3]).toBe(measured.ink);
   });
+
+  // 2026-12-17 完成頁改版：時間是全頁最大的字，放大文字或窄螢幕時不能衝出自己的框，
+  // 整頁量不到的溢出（字超出框、頁寬仍正常）也要抓（ART-P2）。
+  for (const { name, width, height, zoom } of [
+    { name: '390×844', width: 390, height: 844, zoom: '100%' },
+    { name: '390×844 字級 200%', width: 390, height: 844, zoom: '200%' },
+    { name: '320×568', width: 320, height: 568, zoom: '100%' },
+    { name: '320×568 字級 200%', width: 320, height: 568, zoom: '200%' }
+  ])
+    test(`完成頁版面（${name}）：沒有橫捲、時間在框內、按鈕夠高、詞不切開`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await page.evaluate((size) => {
+        document.documentElement.style.fontSize = size;
+      }, zoom);
+      await createPatientInitialBooking(page, {
+        name: '版面測試患者',
+        phone: '0933000333',
+        birth: { month: '03', day: '09' }
+      });
+      const result = page.locator('#booking-result');
+      await expect(result).toContainText('（台北時間）');
+      const layout = await page.evaluate(() => {
+        const rect = (selector: string) =>
+          document.querySelector(selector)!.getBoundingClientRect();
+        const frame = rect('#booking-result');
+        const pieces = [
+          ...document.querySelectorAll<HTMLElement>('#booking-result span')
+        ].filter((span) => span.children.length === 0);
+        // 一個詞佔幾行：同一行的字，上緣相同。
+        const linesOf = (selector: string, word: string) => {
+          const walker = document.createTreeWalker(
+            document.querySelector(selector)!,
+            NodeFilter.SHOW_TEXT
+          );
+          while (walker.nextNode()) {
+            const at = walker.currentNode.textContent!.indexOf(word);
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(walker.currentNode, at);
+            range.setEnd(walker.currentNode, at + word.length);
+            return new Set(
+              [...range.getClientRects()].map((box) => Math.round(box.top))
+            ).size;
+          }
+          return 0;
+        };
+        return {
+          words: [
+            linesOf('#add-to-google-calendar', 'Google'),
+            linesOf('#booking-complete-phone', '取消'),
+            linesOf('#booking-complete-phone', '02-2577-1314')
+          ],
+          scroll:
+            document.documentElement.scrollWidth -
+            document.documentElement.clientWidth,
+          frame: { left: frame.left, right: frame.right },
+          pieces: pieces.map((span) => {
+            const box = span.getBoundingClientRect();
+            return {
+              text: span.textContent,
+              left: box.left,
+              right: box.right
+            };
+          }),
+          primaryHeight: rect('#add-to-google-calendar').height
+        };
+      });
+      expect(layout.scroll).toBeLessThanOrEqual(0);
+      for (const piece of layout.pieces) {
+        expect(piece.left, piece.text ?? '').toBeGreaterThanOrEqual(
+          layout.frame.left - 0.5
+        );
+        expect(piece.right, piece.text ?? '').toBeLessThanOrEqual(
+          layout.frame.right + 0.5
+        );
+      }
+      expect(layout.primaryHeight).toBeGreaterThanOrEqual(44);
+      expect(layout.words, '「Google」「取消」與電話各在同一行').toEqual([
+        1, 1, 1
+      ]);
+      await expect(page.locator('[data-booking-result]')).not.toContainText(
+        '提醒您到診'
+      );
+    });
 
   // 初診不能在網頁更改或取消：完成頁只寫來電說明，不放查詢／取消鈕；再約一筆的
   // 按鈕寫明是替別人約，剛約好的人才不會以為那是改時間。
@@ -1793,13 +1880,10 @@ test.describe('患者線上預約', () => {
     expect(denial.unchanged).toBe(true);
   });
 
-  // P12（業主 2026-07-27）：加入行事曆是患者唯一會拿到的提醒，所以完成畫面要
-  // 明講「沒加就不會再有提醒」。但**取消完成後那句話必須消失**——已經沒有門診
-  // 可以提醒了，留著會讓同一個畫面同時說「預約已取消」與「記得加入行事曆」。
-  // 取消路徑改寫的是同一批 id，所以這一段特別容易在改版時被漏掉。
-  test('完成畫面說明沒有其他提醒管道，直接取消後收起那句話', async ({
-    page
-  }) => {
+  // P12（業主 2026-07-27）：系統不寄簡訊、不寄信、不推播，完成畫面不能暗示有提醒。
+  // 負責人 2026-12-17 刪掉「加入行事曆，就會由行事曆提醒您到診」；那一格只在
+  // Google 日曆連結產生失敗時才顯示，取消路徑改寫同一批 id，要確認仍是隱藏。
+  test('完成畫面沒有提醒說明，直接取消後仍是隱藏', async ({ page }) => {
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot]').first().click();
@@ -1811,12 +1895,10 @@ test.describe('患者線上預約', () => {
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
-    await expect(page.locator('#booking-complete-reminder')).toBeVisible();
-    await expect(page.locator('#booking-complete-reminder')).toContainText(
-      '加入行事曆，就會由行事曆提醒您到診'
-    );
-    await expect(page.locator('#booking-complete-reminder')).not.toContainText(
-      '系統'
+    // 平時隱藏；只有 Google 日曆連結產生失敗才顯示，而且不暗示系統會發提醒。
+    await expect(page.locator('#booking-complete-reminder')).toBeHidden();
+    await expect(page.locator('[data-booking-result]')).not.toContainText(
+      '提醒您到診'
     );
 
     await makeLatestBookingSelfCancellable(page);
@@ -1830,6 +1912,8 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已取消'
     );
+    // 取消後不能留著打勾：換成圈叉。
+    await expect(page.locator('#booking-complete-mark circle')).toHaveCount(1);
     await expect(page.locator('#booking-result')).toContainText('已取消');
     await expect(page.locator('#booking-result')).toContainText('（台北時間）');
     await expect(page.locator('#booking-result')).not.toContainText('預約末碼');

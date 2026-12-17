@@ -1,9 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import {
-  renderAppointments,
-  renderAudit
-} from '../public/modules/admin-view.js';
+import { renderAppointments } from '../public/modules/admin-view.js';
+import { renderAudit } from '../public/modules/settings-view.js';
 import { PERMISSIONS } from '../public/modules/constants.js';
 import {
   CONSULTANT_AUDIT_LABELS,
