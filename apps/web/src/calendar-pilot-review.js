@@ -226,6 +226,23 @@ export function candidateDetail(candidate) {
     : `日曆上寫的是「${label}」`;
 }
 
+const DELIVERY_ACTIONS = {
+  create: '要新增',
+  update: '要更新',
+  remove: '要移除'
+};
+
+/** 還沒送到 Google 日曆的一筆：誰、哪個時間、要做什麼、最後一次試的時間。 */
+export function deliveryFailureLine(item) {
+  const when = (iso) => displayTime(iso);
+  return [
+    item.patientName ?? '已刪除或封存的客人',
+    item.startsAt ? when(item.startsAt) : '時間已經查不到',
+    DELIVERY_ACTIONS[item.action],
+    `最後一次試是 ${when(item.lastAttemptAt)}`
+  ].join('・');
+}
+
 /** 日曆來源名稱是設定時寫入的英文時，改用中文說明（不改存的資料）。 */
 export function sourceLabel(source) {
   if (/[\u4e00-\u9fff]/.test(String(source.displayName ?? '')))
@@ -398,25 +415,25 @@ export function oldestWait(candidates, now = Date.now()) {
     : '';
 }
 
-/** 同步指標：API 回的上次與下次同步時間也要看得到（台北時間）。 */
+/** 同步指標：API 回的上次與下次同步時間也要看得到。 */
 export function syncMetrics(sync, healthLabel) {
   return [
     ['同步狀態', healthLabel],
     ['待確認', String(sync.pendingCandidateCount)],
     ['兩邊都改過', String(sync.conflictCount)],
     [
-      '上次同步（台北）',
+      '上次同步',
       sync.lastSuccessfulSyncAt
         ? timeParts(sync.lastSuccessfulSyncAt)
         : '尚未同步'
     ],
     [
-      '下次同步（台北）',
+      '下次同步',
       sync.nextScheduledSyncAt
         ? timeParts(sync.nextScheduledSyncAt)
         : '尚未排定'
     ],
-    ['測試結束（台北）', timeParts(sync.expiresAt)]
+    ['測試結束', timeParts(sync.expiresAt)]
   ];
 }
 

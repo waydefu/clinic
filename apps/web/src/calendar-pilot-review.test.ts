@@ -12,6 +12,7 @@ import {
   candidateGroup,
   candidateHeadline,
   candidateSubject,
+  deliveryFailureLine,
   compareRows,
   displayTime,
   emptyListText,
@@ -336,8 +337,8 @@ describe('calendar review sync metrics', () => {
         '正常'
       )
     );
-    expect(metrics['上次同步（台北）']).toEqual(['9/4（週三）', '09:00']);
-    expect(metrics['下次同步（台北）']).toEqual(['9/4（週三）', '09:05']);
+    expect(metrics['上次同步']).toEqual(['9/4（週三）', '09:00']);
+    expect(metrics['下次同步']).toEqual(['9/4（週三）', '09:05']);
     expect(metrics['待確認']).toBe('6');
   });
 
@@ -348,8 +349,8 @@ describe('calendar review sync metrics', () => {
         '待命'
       )
     );
-    expect(metrics['上次同步（台北）']).toBe('尚未同步');
-    expect(metrics['下次同步（台北）']).toBe('尚未排定');
+    expect(metrics['上次同步']).toBe('尚未同步');
+    expect(metrics['下次同步']).toBe('尚未排定');
   });
 });
 
@@ -530,5 +531,35 @@ describe('outcomeMessage (F-W12-35-b)', () => {
     expect(messageFor(undefined)).toContain('已改列為「兩邊都改過」');
     expect(messageFor(undefined, 'superseded')).toContain('已失效');
     expect(messageFor(undefined, 'accepted')).toBeUndefined();
+  });
+});
+
+describe('delivery failure line', () => {
+  const base = {
+    action: 'update',
+    lastAttemptAt: '2030-09-01T02:05:00.000Z',
+    startsAt: '2030-09-04T01:00:00.000Z',
+    patientName: '林小安'
+  };
+  it('says who, when, what and the last try in one sentence', () => {
+    expect(deliveryFailureLine(base)).toBe(
+      '林小安・9/4（週三）09:00・要更新・最後一次試是 9/1（週日）10:05'
+    );
+  });
+  it('says plainly what is missing', () => {
+    const line = deliveryFailureLine({
+      ...base,
+      action: 'remove',
+      patientName: undefined,
+      startsAt: undefined
+    });
+    expect(line).toContain('已刪除或封存的客人');
+    expect(line).toContain('時間已經查不到');
+    expect(line).toContain('要移除');
+  });
+  it('names the three actions', () => {
+    expect(deliveryFailureLine({ ...base, action: 'create' })).toContain(
+      '要新增'
+    );
   });
 });
