@@ -738,7 +738,7 @@ a.button {
   flex-wrap: wrap;
   font-size: var(--text-body);
   gap: var(--space-3xs) var(--space-xs);
-  margin-top: var(--space-sm);
+  margin-block: var(--space-sm);
   padding: var(--space-xs) var(--space-sm);
 }
 .operations-announcement[hidden] {

@@ -60,15 +60,15 @@ describe('patientCancelledAppointments (C-07)', () => {
 });
 
 describe('patient cancellation task card', () => {
-  it('renders a warning card with its task key', () => {
+  it('renders a quiet pill with its task key', () => {
     const html = renderTasks({
       session: { permissions: [] },
       tasks: { patientCancellations: ['a', 'b'] }
     });
     expect(html).toContain('data-task-key="patientCancellations"');
-    expect(html).toContain('患者已自行取消');
-    expect(html).toContain('task-warning');
-    expect(html).toContain('<strong>2</strong>');
+    expect(html).toContain('客人自己取消');
+    expect(html).toContain('task-pill');
+    expect(html).toContain('<b>2</b>');
   });
 });
 

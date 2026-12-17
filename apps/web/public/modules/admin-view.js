@@ -1,18 +1,23 @@
 import {
-  APPOINTMENT_STATUS_LABELS,
   BOOKING_KIND_LABELS,
   BOOKING_NOTE_TAGS,
   FOLLOW_UP_NOTE_TAGS,
   PATIENT_REQUEST_TAGS,
   PERMISSIONS,
   ROLE_LABELS,
+  TIME_ZONE,
   ACTIVE_BOOKING_STATUSES
 } from './constants.js';
+import { OVERDUE_MINUTES } from './case-management.js';
 import { icon } from './icons.js';
-import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
 import { renderTagOptions } from './tag-picker.js';
 import { isUpcomingSlot } from './schedule-engine.js';
-import { taipeiDate, taipeiIso, taipeiTodayDate } from './taipei-time.js';
+import {
+  taipeiDate,
+  taipeiIso,
+  taipeiMinutes,
+  taipeiTodayDate
+} from './taipei-time.js';
 import {
   emptyState as renderEmptyState,
   escapeHtml,
@@ -38,40 +43,6 @@ export function roleLabel(role) {
   return ROLE_LABELS[role] ?? role;
 }
 
-// 處置清單放這裡而不在 constants.js：constants.js 在患者頁的靜態載入鏈上。
-// 櫃台對一筆預約可執行的處置。帶 permission 的項目只對具備該權限的帳號顯示。
-const APPOINTMENT_ACTIONS = Object.freeze([
-  { id: 'follow_up_confirm', label: '回診確認' },
-  { id: 'reschedule', label: '改期' },
-  { id: 'no_show', label: '未到' },
-  { id: 'complete', label: '完成看診' },
-  { id: 'complete_without_card', label: '完成看診（未帶卡）' },
-  // W7（業主 2026-07-27）：把線上填過的資料印在紙本初診表的大框裡，其餘欄位
-  // 留白讓患者到診時手寫。這是一張**排版頁**，不是電子病歷——不儲存任何病歷內容。
-  { id: 'print_intake', label: '列印初診基本資料' },
-  // 危險處置排最後、自成一組（workbench-A5）；文字寫全「取消預約」，不和確認框的關閉鍵混淆。
-  { id: 'cancel', label: '取消預約' },
-  {
-    id: 'delete',
-    label: '刪除紀錄',
-    permission: PERMISSIONS.DELETE_APPOINTMENT
-  },
-  {
-    id: 'correct_no_show',
-    label: '更正爽約',
-    permission: PERMISSIONS.CORRECT_NO_SHOW
-  }
-]);
-
-// 未到用 ✕：實心圓點在空心圈裡看起來像單選鈕（F-W12-08）。
-const statusIcons = {
-  confirmed: icon('check'),
-  cancellation_requested: icon('alert'),
-  completed: icon('check'),
-  cancelled: icon('minus'),
-  no_show: icon('x')
-};
-
 function patient(state, id) {
   return state.patients.find((item) => item.id === id);
 }
@@ -90,168 +61,31 @@ function patientLabel(state, id) {
   const record = patient(state, id);
   return record?.name ?? '（未留姓名）';
 }
-// 日期、星期、療程名稱與短值各自不斷行（ART-D3、ART-T7）：欄寬不夠時只在片段之間
-// 換行，不會變成「2026年12月3⏎日」「本⏎國」。
-const keep = (html) => html && `<span class="nowrap">${html}</span>`;
-const keepEach = (text, separator) =>
-  text
-    .split(separator)
-    .map((part) => keep(escapeHtml(part)))
-    .join(separator);
-// 「2026年12月31日」整段不斷行，只在日期與星期之間換行：桌機清單排成「日期／星期
-// 時間」兩行（ART-D3，W2；欄寬由 workbench.css 收窄的表格內距讓出來）。
-const keepDate = (value) => keepEach(formatFullDate(value), ' ');
-// 段與段之間看得見的「·」由 workbench.css 畫，換行時落在行首的那一個被裁掉，所以
-// 「·」不會出現在行首或行尾（W2）；文字裡另留一個視覺隱藏的「 · 」，複製與搜尋時
-// 段落仍分得開。
-const pieces = (list) =>
-  list
-    .filter(Boolean)
-    .map(keep)
-    .join('<span class="visually-hidden"> · </span>');
 
-function patientDetail(state, appointment) {
-  const record = patient(state, appointment.patientId);
-  // 國籍先看預約上的 `intakeNationality`（ADR-0007，這次到診的事實）：C1 的伺服器
-  // 清單只帶它、不帶病患資料，所以沒有病患紀錄時也要顯示。
-  const nationality =
-    NATIONALITY_LABELS[appointment.intakeNationality ?? record?.nationality];
-  const shownNationality = nationality && `國籍：${nationality}`;
-  const identityReview =
-    appointment.identityReviewRequired === true ? '待櫃台確認' : undefined;
-  // API 不帶舊病患資料；只顯示注意旗標，不讓工作臺自動取用封存身分。
-  if (record === undefined) return pieces([shownNationality, identityReview]);
-  // 新預約的生日只有月日（`--05-20`，BOOKING-MINIMIZATION-2026-09-22）。直接印
-  // 出來櫃台會看到兩個減號，像是資料壞掉；換成「生日 5/20」；沒有標籤會被看成預約日期。舊紀錄可能帶年份。
-  const birth = !record.birthDate
-    ? ''
-    : birthDateHasYear(record.birthDate)
-      ? record.birthDate
-      : record.birthDate.slice(2).split('-').map(Number).join('/');
-  // 沒有值的段落整段不出現（filter 掉 falsy），而不是印一個空欄位。
-  return pieces([
-    // 員工清單顯示完整手機（STAFF-LIST-PATIENT-DISPLAY-2026-11-23）。
-    record.phone && escapeHtml(record.phone),
-    // C1 伺服器清單不帶生日，沒有就整段不出現。
-    birth && `生日 ${escapeHtml(birth)}`,
-    shownNationality,
-    identityReview,
-    // 證件與「預計攜帶健保卡」只存在於舊紀錄；新資料不再收集。
-    (record.nationalId || record.passportNumber) &&
-      escapeHtml(maskIdentityDocument(record)),
-    // 病歷號碼是診所自編的流水號，不是敏感識別碼，所以**不遮罩**。沒有號碼時
-    // 櫃台看到的是「還沒開病歷」。
-    record.medicalRecordNumber &&
-      `病歷 ${escapeHtml(record.medicalRecordNumber)}`,
-    typeof record.hasNhiCard === 'boolean' &&
-      `健保卡：${record.hasNhiCard ? '預計攜帶' : '未登記攜帶'}`
-  ]);
-}
+// 列上的狀態字。「要求取消」不再是一種狀態（2026-12-17 負責人拿掉）：資料若真的
+// 出現這個值，當成已約。
+const STATUS_ROW = {
+  confirmed: ['已約', 'clock'],
+  arrived: ['已到診', 'arrived'],
+  completed: ['已完成', 'check'],
+  followup: ['要回診', 'refresh'],
+  no_show: ['未到', 'noShow'],
+  cancelled: ['已取消', 'can'],
+  self: ['客人取消', 'can'],
+  overdue: ['還沒處理', 'late']
+};
+// 已結束的列：縮成矮一點、淡一點，排在清單前面。
+const ENDED_KEYS = new Set([
+  'completed',
+  'followup',
+  'no_show',
+  'cancelled',
+  'self'
+]);
+const OVERDUE_MS = OVERDUE_MINUTES * 60_000;
+const isUnstarted = (status) =>
+  status === 'confirmed' || status === 'cancellation_requested';
 
-// 固定字串，不含使用者輸入，所以輸出時不必再跳脫。模組內部常數，沒有匯出，
-// 所以不另外 freeze（工作臺傳輸預算很緊）。
-const NATIONALITY_LABELS = { domestic: '本國', foreign: '外國' };
-
-function detailRow(state, appointment) {
-  return `<span class="code detail-line">${patientDetail(state, appointment)}</span>`;
-}
-
-// 哪些處置在什麼狀態下可用，集中在這裡，避免選單與 domain 規則各說各話。
-function actionEnabled(actionId, appointment, online) {
-  const active = ACTIVE_BOOKING_STATUSES.includes(appointment.status);
-  switch (actionId) {
-    case 'follow_up_confirm':
-      return appointment.status === 'completed';
-    // 已到診不能改期：改期會把狀態寫回「預約成立」。
-    case 'reschedule':
-      return active && appointment.status !== 'arrived';
-    case 'complete':
-    case 'complete_without_card':
-      return appointment.status === 'arrived';
-    // 列印不改變任何狀態，只是把已有的資料排版印出來。
-    // 只在**看診發生之前**可用：那是一張初診資料表，用途是患者到診時拿著它把
-    // 其餘欄位手寫補齊。看診結束之後那張紙早就填完了，再印一張空的沒有意義
-    // ——而且會讓「已完成到診」那一列多出一個次要動作，把原本直接可按的
-    // 「刪除紀錄」推進下拉選單裡（那是刻意不要的，見 workbench-lifecycle 的斷言）。
-    case 'print_intake':
-      return ['confirmed', 'cancellation_requested'].includes(
-        appointment.status
-      );
-    // 刪除不是生命週期的一步，而是清掉本來就不該存在的紀錄，因此任何狀態
-    // 都可以刪；能不能刪由權限決定，不由狀態決定。
-    case 'delete':
-      return true;
-    case 'correct_no_show':
-      // The local demo store has no correction route, so offer it online only.
-      return (
-        online === true &&
-        appointment.status === 'no_show' &&
-        taipeiDate(appointment.startsAt) === taipeiTodayDate()
-      );
-    default:
-      return active;
-  }
-}
-
-function primaryAction(appointment, decided, canManageFollowUp) {
-  let action;
-  if (appointment.status === 'confirmed' || appointment.status === 'arrived')
-    action = {
-      id: appointment.status === 'confirmed' ? 'arrive' : 'complete',
-      label: appointment.status === 'confirmed' ? '到診' : '完成看診',
-      icon: icon('check'),
-      className: 'appointment-arrival-button'
-    };
-  else if (appointment.status === 'cancellation_requested')
-    action = {
-      id: 'cancel',
-      label: '確認取消',
-      icon: icon('x'),
-      className: 'appointment-cancel-button'
-    };
-  else if (appointment.status === 'completed' && canManageFollowUp)
-    action = {
-      id: 'follow_up_confirm',
-      label: decided ? '查看回診指示' : '登錄回診指示',
-      icon: icon('refresh'),
-      className: 'appointment-follow-up-button'
-    };
-  if (action === undefined) return { id: undefined, html: '' };
-  return {
-    id: action.id,
-    html: `<button class="button appointment-primary-action ${action.className}" type="button" data-appointment-action="${escapeHtml(action.id)}" data-appointment-id="${escapeHtml(appointment.id)}"><span aria-hidden="true">${action.icon}</span>${escapeHtml(action.label)}</button>`
-  };
-}
-
-function actionMenu(appointment, primaryActionId, permissions, online) {
-  const items = APPOINTMENT_ACTIONS.filter(
-    (action) =>
-      action.id !== primaryActionId &&
-      action.id !== 'follow_up_confirm' &&
-      // 沒有權限的處置根本不出現在選單裡。這只是介面：store 每條路徑仍各自
-      // requirePermission，隱藏按鈕從來不是授權。
-      (action.permission === undefined ||
-        permissions.includes(action.permission)) &&
-      actionEnabled(action.id, appointment, online)
-  );
-  if (items.length === 0) return '';
-  // 只剩一個選項時不要包成下拉選單：把一個動作藏在「更多處置」後面，等於多一次
-  // 點擊卻沒有換到任何整理效果，使用者也看不出裡面有什麼。直接攤平成按鈕。
-  const danger = (action) => action.id === 'cancel' || action.id === 'delete';
-  if (items.length === 1) {
-    const action = items[0];
-    return `<button class="button button-tertiary${danger(action) ? ' danger-text' : ''}" type="button" data-appointment-action="${escapeHtml(action.id)}" data-appointment-id="${escapeHtml(appointment.id)}">${escapeHtml(action.label)}</button>`;
-  }
-  const buttons = (group) =>
-    group
-      .map(
-        (action) =>
-          `<button type="button"${danger(action) ? ' class="danger-text"' : ''} data-appointment-action="${escapeHtml(action.id)}" data-appointment-id="${escapeHtml(appointment.id)}">${escapeHtml(action.label)}</button>`
-      )
-      .join('');
-  const risky = items.filter(danger);
-  return `<details class="action-menu"><summary><span class="action-menu-icon" aria-hidden="true">${icon('dots')}</span><span>更多處置</span><span class="action-menu-chevron" aria-hidden="true">${icon('chevronDown')}</span></summary><div class="action-menu-list">${buttons(items.filter((action) => !danger(action)))}${risky.length === 0 ? '' : `<div class="action-menu-danger">${buttons(risky)}</div>`}</div></details>`;
-}
 function managerLabel(state, id) {
   return state.caseManagers.find((item) => item.id === id)?.label ?? id;
 }
@@ -262,87 +96,353 @@ function tagLabels(ids, catalogue) {
     .filter((label) => label !== undefined);
 }
 
+// ---- 今天與找預約的列 ----------------------------------------------------------
+
+const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
+  timeZone: TIME_ZONE,
+  month: 'numeric',
+  day: 'numeric',
+  weekday: 'short'
+});
+/** 「12月17日（四）」。 */
+export function dayLabel(value) {
+  const parts = Object.fromEntries(
+    DAY_FORMAT.formatToParts(new Date(value)).map((part) => [
+      part.type,
+      part.value
+    ])
+  );
+  return `${parts.month.replace('月', '')}月${parts.day.replace('日', '')}日（${parts.weekday.replace('週', '')}）`;
+}
+
+/** 回診決定要排但還沒排：列上寫「要回診」。 */
+export function waitingFollowUp(state, appointment, decision) {
+  return (
+    appointment.status === 'completed' &&
+    decision?.status === 'required' &&
+    decision.scheduledAppointmentId === undefined &&
+    (!state.online || decision.current === true)
+  );
+}
+
+function entryKey(state, entry, now) {
+  const { appointment, decision, mode } = entry;
+  if (
+    mode === 'followup' ||
+    waitingFollowUp(state, appointment, decision) ||
+    appointment.status === 'follow_up_required'
+  )
+    return 'followup';
+  if (appointment.status === 'cancelled')
+    return appointment.patientCancelledAt ? 'self' : 'cancelled';
+  if (['completed', 'no_show', 'arrived'].includes(appointment.status))
+    return appointment.status;
+  return Date.parse(appointment.startsAt) < now - OVERDUE_MS
+    ? 'overdue'
+    : 'confirmed';
+}
+
+/** 現在線插在第幾列之後：starts 是還沒結束的列的開始時間（毫秒，由早到晚）。 */
+export function nowLineIndex(starts, now) {
+  return starts.filter((start) => start <= now).length;
+}
+
+// 時間牌的底色：上午蜜黃、下午葉綠、晚上霧藍；牌上的字寫明是哪一段（不只靠顏色）。
+/** @type {[number, string, string][]} */
+const PERIODS = [
+  [720, 'honey', '上午'],
+  [1020, 'leaf', '下午'],
+  [1440, 'mist', '晚上']
+];
+const periodOf = (iso) => {
+  const minutes = taipeiMinutes(iso);
+  return PERIODS.find(([end]) => minutes < end);
+};
+
+function noteChips(state, entry) {
+  const { appointment, decision, mode } = entry;
+  const notes = tagLabels(appointment.noteTags, BOOKING_NOTE_TAGS);
+  // W3：這一次忘了帶健保卡。它是預約層級的事實，與患者的「預計攜帶」分開。
+  if (appointment.nhiCardMissing === true) notes.push('本次未帶健保卡');
+  notes.push(...tagLabels(appointment.requestTags, LEGACY_REQUEST_TAGS));
+  if (appointment.patientNote) notes.push('客人留言');
+  if (appointment.noteText) notes.push(appointment.noteText);
+  if (mode === 'followup' && decision !== undefined) {
+    notes.push(...tagLabels(decision.tags, FOLLOW_UP_NOTE_TAGS));
+    if (decision.noteText) notes.push(decision.noteText);
+  }
+  return [
+    appointment.patientFlagged === true
+      ? '<span class="appt-chip is-attn">注意</span>'
+      : '',
+    appointment.identityReviewRequired === true
+      ? '<span class="appt-chip is-attn">待櫃台確認</span>'
+      : '',
+    appointment.bookedOnline === true
+      ? '<span class="appt-chip is-web">網路預約</span>'
+      : '',
+    ...notes.map((note) => `<span class="appt-chip">${escapeHtml(note)}</span>`)
+  ].join('');
+}
+
+// 列上唯一的主要動作；沒到當天不顯示到診（isVisitTransitionDue 的同一個規則）。
+function primaryOf(state, entry, key, canManageFollowUp) {
+  const { appointment, decision } = entry;
+  if (key === 'confirmed' || key === 'overdue')
+    return taipeiDate(appointment.startsAt) === taipeiTodayDate()
+      ? { id: 'arrive', label: '到診', mark: 'check' }
+      : undefined;
+  if (key === 'arrived')
+    return { id: 'complete', label: '完成看診', mark: 'check' };
+  if (key === 'completed' && canManageFollowUp && decision === undefined)
+    return { id: 'follow_up_confirm', label: '登錄回診', mark: 'refresh' };
+  return undefined;
+}
+
+const lastDigits = (phone) => String(phone).replace(/\D/g, '').slice(-3);
+
 /**
- * 每一列的選取方塊。
- *
- * 名稱必須逐列不同：螢幕閱讀器可以只在表單控制項之間跳，那時候看不到同一列的
- * 其他格，一整排都叫「選取」的話根本分不出在勾誰。所以名稱帶上患者與時間。
- * 「全選」則刻意放在表格**外面**的工具列，不放在這一欄的表頭——放進表頭會讓
- * 它變成底下每一個選取方塊的欄位名，把每一列的名稱都汙染成「全選」。
+ * 一列（今天與找預約共用）。展開的卡片由 appointment-card.js 接在 .appt-line 後面。
+ * options：find（找預約的列）、selected、next（下一位）、canManageFollowUp、
+ * cell（諮詢師欄的 html，線上才有）、now。
  */
-function selectCell(state, entry, selectedIds) {
-  const { appointment, effectiveStart } = entry;
+function appointmentRow(state, entry, options) {
+  const { appointment } = entry;
+  const key = entryKey(state, entry, options.now);
+  const [statusText, statusIcon] = STATUS_ROW[key];
+  const id = escapeHtml(appointment.id);
   const who = patientLabel(state, appointment.patientId);
-  const when = `${formatFullDate(effectiveStart)} ${formatTime(effectiveStart)}`;
-  const checked = selectedIds.has(appointment.id) ? ' checked' : '';
-  // 方塊包在 `<label>` 裡，讓整格都是點擊區——20px 的方塊在一整片列裡仍然不好
-  // 命中，而 padding 對 checkbox 這種取代元素不可靠。`aria-label` 仍決定可及
-  // 名稱，label 只負責把可點面積撐大。
-  return `<td role="cell" data-label="選取"><label class="row-select-hit"><input type="checkbox" class="row-select" data-appointment-select="${escapeHtml(appointment.id)}" aria-label="${escapeHtml(`選取 ${who} ${when}`)}"${checked}></label></td>`;
+  const phone = patient(state, appointment.patientId)?.phone ?? '';
+  const [, tint, period] = periodOf(appointment.startsAt);
+  const waitingDate = entry.mode === 'followup' && !entry.decision?.dueDate;
+  const clock = waitingDate
+    ? '稍後再排'
+    : escapeHtml(formatTime(entry.effectiveStart));
+  const lead = key === 'overdue' || key === 'arrived' || options.next === true;
+  const primary = options.find
+    ? undefined
+    : primaryOf(state, entry, key, options.canManageFollowUp);
+  const kind =
+    entry.mode === 'followup' ? 'follow_up' : appointment.bookingKind;
+  const open = `data-appointment-open="${id}"`;
+  const chips = noteChips(state, entry);
+  const statusHtml = `<span class="appt-status is-${key}"><span class="status-icon" aria-hidden="true">${icon(statusIcon)}</span><span>${statusText}</span></span>`;
+  const whatHtml = `<span class="appt-what"><span class="appt-kindline"><span class="appt-kind is-${kind === 'follow_up' ? 'follow' : 'initial'}">${escapeHtml(BOOKING_KIND_LABELS[kind] ?? '')}</span><span class="appt-item">${escapeHtml(appointment.itemLabel ?? '')}</span></span>${chips === '' ? '' : `<span class="appt-tags">${chips}</span>`}</span>`;
+  const phoneHtml = `<span class="appt-phone">${
+    phone === ''
+      ? ''
+      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">末三碼 ${escapeHtml(lastDigits(phone))}</span>`
+  }</span>`;
+  const consultant = options.cell?.(appointment) ?? '';
+  const consultantHtml =
+    consultant === ''
+      ? ''
+      : `<span class="appt-consultant">${consultant}</span>`;
+  const classes = [
+    'appt-row',
+    `tone-${tint} st-${key}`,
+    ENDED_KEYS.has(key) ? 'is-ended' : '',
+    key === 'overdue' ? 'is-late' : '',
+    options.next === true ? 'is-next' : '',
+    options.find ? 'is-find' : ''
+  ]
+    .filter(Boolean)
+    .join(' ');
+  const attributes = `class="${classes}" data-appointment-card="${id}" data-appointment-start="${Date.parse(appointment.startsAt)}"${entry.mode === 'followup' ? ` data-follow-up-pending="${id}"` : ''}`;
+  if (options.find) {
+    const when = `${dayLabel(entry.effectiveStart)} ${waitingDate ? '稍後再排期' : formatTime(entry.effectiveStart)}`;
+    return `<li ${attributes}><div class="appt-line"><label class="row-select-hit"><input type="checkbox" class="row-select" data-appointment-select="${id}" aria-label="${escapeHtml(`選取 ${who} ${when}`)}"${options.selected ? ' checked' : ''}></label><span class="appt-when" ${open}>${escapeHtml(when)}</span><span class="appt-name-text">${escapeHtml(who)}</span>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}<button class="appt-open" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`打開 ${who} 的預約`)}">打開</button></div></li>`;
+  }
+  const move =
+    isUnstarted(appointment.status) && entry.mode !== 'followup'
+      ? `<button class="appt-move" type="button" data-appointment-action="reschedule" data-appointment-id="${id}" aria-label="${escapeHtml(`改期 ${who}`)}">改期</button>`
+      : '';
+  const action =
+    primary === undefined
+      ? ''
+      : `<button class="button appointment-primary-action appt-act ${lead ? 'is-lead' : 'is-plain'}" type="button" data-appointment-action="${primary.id}" data-appointment-id="${id}" aria-label="${escapeHtml(`${primary.label} ${who}`)}"><span aria-hidden="true">${icon(primary.mark)}</span>${primary.label}</button>`;
+  return `<li ${attributes}><div class="appt-line"><span class="appt-time" ${open}><span class="visually-hidden">${period} </span>${clock}</span><button class="appt-name" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}"><span class="appt-name-text">${escapeHtml(who)}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></button>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}${move}${action}</div></li>`;
+}
+
+const canManageFollowUpOf = (state) =>
+  [
+    ...(state.session?.permissions ?? []),
+    ...(state.session?.delegatable ?? [])
+  ].includes(PERMISSIONS.MANAGE_FOLLOW_UP);
+
+/** 這一天（台北日期）的預約，每筆都是一個佇列項目。 */
+export const todayEntries = (state, day) =>
+  state.appointments
+    .filter((item) => taipeiDate(item.startsAt) === day)
+    .map((appointment) => ({
+      appointment,
+      decision: state.followUps.find(
+        (item) => item.appointmentId === appointment.id
+      ),
+      mode: 'normal',
+      effectiveStart: appointment.startsAt
+    }));
+
+const byStart = (left, right) =>
+  Date.parse(left.entry.appointment.startsAt) -
+    Date.parse(right.entry.appointment.startsAt) ||
+  left.entry.appointment.id.localeCompare(right.entry.appointment.id);
+
+function dayMessage(state, day) {
+  // 這天沒有任何時段也沒有預約，才說沒有門診；其餘說沒有預約。
+  const open =
+    state.slots.some((slot) => taipeiDate(slot.startsAt) === day) ||
+    state.appointments.some((item) => taipeiDate(item.startsAt) === day);
+  return open
+    ? ['這天沒有預約', '有客人預約後會出現在這裡。']
+    : ['這天沒有門診', '營業時間沒有開這一天；要加開可以到「營業時間」。'];
 }
 
 /**
- * 首頁的待辦，依**急迫性**排序。
- *
- * 急迫性的定義是「多久沒處理會造成傷害」，不是「哪個功能比較重要」：
- *
- *  1. 取消待確認——沒處理就一直佔著時段，別的患者訂不到。傷害每分鐘都在累積。
- *  2. 回診尚未決定——患者離開診所前應該確認是否需要回診，不必當場排期。
- *  3. 個管尚未指派——影響的是月度統計與後續追蹤，可以晚一點。
- *  4. 日曆投影待處理——只影響提醒事件，患者的預約本身不受影響，排最後。
- *
- * 三條原則（見設計文件 §8）：數量為零的待辦**不出現**；最急的那一張放大；
- * 全部為零時保持安靜，而不是顯示四個綠色的零。
+ * 欄名（桌機）、已結束的列、現在線、進行中與未來的列。
+ * @param {any} state
+ * @param {{ day?: string, now?: number, nextId?: string, cell?: (appointment: any) => string }} [options]
  */
+export function renderToday(
+  state,
+  { day = taipeiTodayDate(), now = Date.now(), nextId, cell } = {}
+) {
+  const entries = todayEntries(state, day);
+  if (entries.length === 0) {
+    const [title, text] = dayMessage(state, day);
+    return emptyState(title, text);
+  }
+  const canManageFollowUp = canManageFollowUpOf(state);
+  const rows = entries
+    .map((entry) => ({ entry, key: entryKey(state, entry, now) }))
+    .sort(byStart);
+  const html = ({ entry, key }) =>
+    appointmentRow(state, entry, {
+      now,
+      cell,
+      canManageFollowUp,
+      next: entry.appointment.id === nextId && key === 'confirmed'
+    });
+  const ended = rows.filter(({ key }) => ENDED_KEYS.has(key));
+  const active = rows.filter(({ key }) => !ENDED_KEYS.has(key));
+  const parts = ended.map(html);
+  const activeHtml = active.map(html);
+  if (day === taipeiTodayDate()) {
+    const index = nowLineIndex(
+      active.map(({ entry }) => Date.parse(entry.appointment.startsAt)),
+      now
+    );
+    activeHtml.splice(index, 0, nowLineHtml(now));
+  }
+  const heads = [
+    '時間',
+    '客人',
+    '電話',
+    '看診',
+    '狀態',
+    ...(cell === undefined ? [''] : ['諮詢師', '']),
+    ''
+  ]
+    .map((name) => `<span>${name}</span>`)
+    .join('');
+  return `<div class="appt-head${cell === undefined ? '' : ' has-consultant'}" aria-hidden="true">${heads}</div><ul class="appt-list${cell === undefined ? '' : ' has-consultant'}">${[...parts, ...activeHtml].join('')}</ul>`;
+}
+
+const nowLineHtml = (now) =>
+  `<li class="appt-now" data-now-line><span>現在 ${escapeHtml(formatTime(new Date(now).toISOString()))}</span></li>`;
+
+/**
+ * 每分鐘校正現在線：只搬那一條線與改它的字，不重畫清單、不動焦點。
+ * 回傳 false＝這個清單沒有現在線（不是今天，或沒有預約）。
+ */
+export function updateNowLine(list, now = Date.now()) {
+  const line = list.querySelector('[data-now-line]');
+  if (line === null) return false;
+  const rows = [...list.querySelectorAll('.appt-row:not(.is-ended)')];
+  const index = nowLineIndex(
+    rows.map((row) => Number(row.dataset.appointmentStart)),
+    now
+  );
+  const before = rows[index] ?? null;
+  const text = `現在 ${formatTime(new Date(now).toISOString())}`;
+  if (line.firstElementChild.textContent !== text)
+    line.firstElementChild.textContent = text;
+  if (line.nextElementSibling !== before)
+    line.parentElement.insertBefore(line, before);
+  return true;
+}
+
+/** 「10 位，看完 2，到了在等 1」；位數不含未到與取消。 */
+export function todaySummary(state, day = taipeiTodayDate()) {
+  const counted = state.appointments.filter(
+    (item) =>
+      taipeiDate(item.startsAt) === day &&
+      item.status !== 'cancelled' &&
+      item.status !== 'no_show'
+  );
+  const count = (status) =>
+    counted.filter((item) => item.status === status).length;
+  return {
+    total: counted.length,
+    done: count('completed'),
+    waiting: count('arrived'),
+    available: state.slots.filter(
+      (slot) =>
+        slot.reservationId === undefined && taipeiDate(slot.startsAt) === day
+    ).length
+  };
+}
+
+export function renderTodaySummary(state, day = taipeiTodayDate()) {
+  const counts = todaySummary(state, day);
+  const open =
+    day === taipeiTodayDate() && counts.available > 0
+      ? `，還可約 <span id="available-count">${counts.available}</span> 個時段`
+      : '';
+  return `<span id="confirmed-count">${counts.total}</span> 位，看完 <span id="completed-count">${counts.done}</span>，到了在等 ${counts.waiting}${open}`;
+}
+
+// 今天頁的提醒膠囊（#task-list）。每一項都有去處；數量是 0 的不顯示（紅只給過時）。
+// 「取消待確認」不再有：「要求取消」這個狀態已經拿掉，資料裡的舊值算已約。
 const OPERATIONAL_TASKS = [
   // Frozen descriptors remain beside their renderer implementation for a
   // future reviewed reactivation. activeOperationalTasks() removes them from
   // the Phase 1 projection before counts or links are rendered.
   // W2（業主 2026-07-27）：已過看診時間十分鐘、狀態仍停在「預約成立」。
-  // 排在最前面：那一列代表的是一個現在正站在門口、或根本沒出現的人，而清單
-  // 依時間排序會讓它一路往下沉、安靜地被忘掉。取消待確認雖然也在累積傷害，
-  // 但那是「時段被佔住」，比不上「有人在現場沒被處理」。
   {
     key: 'overdueArrivals',
-    title: '已過時未處理',
-    why: '已過看診時間十分鐘仍未按到診或未到',
+    title: '還沒處理',
     href: '#appointments-section',
-    tone: 'danger'
-  },
-  {
-    key: 'cancellationRequests',
-    title: '取消待確認',
-    why: '未確認前時段仍被佔用，其他患者訂不到',
-    href: '#appointments-section',
-    tone: 'danger'
+    mark: 'late',
+    tone: 'alert'
   },
   {
     key: 'patientCancellations',
-    title: '患者已自行取消',
-    why: '時段已經空出來；需要時可聯絡患者另約',
+    title: '客人自己取消',
     href: '#appointments-section',
-    tone: 'warning'
+    mark: 'can',
+    tone: 'quiet'
   },
   {
     key: 'pendingFollowUps',
-    title: '回診尚未決定',
-    why: '患者離開前應確認是否需要回診',
+    title: '回診要安排',
     href: '#follow-up-section',
-    tone: 'warning'
+    mark: 'refresh',
+    tone: 'mist'
   },
   {
     key: 'pendingCaseAssignments',
-    title: '個管尚未指派',
-    why: '影響月度統計與後續追蹤',
+    title: '個管要指派',
     href: '#case-section',
-    tone: 'warning'
+    mark: 'care',
+    tone: 'leaf'
   },
   {
     key: 'outboxPending',
-    title: '日曆投影待處理',
-    why: '只影響提醒事件，預約本身不受影響',
+    title: '日曆要確認',
     href: '#audit-section',
-    tone: 'neutral'
+    mark: 'sync',
+    tone: 'honey'
   }
 ];
 
@@ -355,56 +455,54 @@ export function renderTasks(state) {
   const canViewGovernance =
     state.session?.permissions?.includes(PERMISSIONS.MANAGE_COMMUNICATIONS) ??
     false;
-  const pending = activeOperationalTasks(OPERATIONAL_TASKS)
-    .map((task) => ({
-      ...task,
-      count: taskCount(state.tasks, task.key)
-    }))
+  return activeOperationalTasks(OPERATIONAL_TASKS)
+    .map((task) => ({ ...task, count: taskCount(state.tasks, task.key) }))
     .filter(
       (task) =>
         task.count > 0 && (task.key !== 'outboxPending' || canViewGovernance)
-    );
-
-  // 一切正常時保持安靜。四個綠色的零跟三筆待辦佔一樣大的版面，等於什麼都
-  // 沒說；這裡改成一句話講完，把注意力留給真的需要處理的事。
-  if (pending.length === 0)
-    return `<p class="tasks-clear"><span class="tasks-clear-icon" aria-hidden="true">${icon('check')}</span>目前沒有待辦事項。</p>`;
-
-  return pending
+    )
     .map(
-      (task, index) =>
-        `<a class="task-card task-${task.tone}${index === 0 ? ' task-lead' : ''}" data-task-key="${task.key}" href="${task.href}"><strong>${task.count}</strong><span class="task-title">${escapeHtml(task.title)}</span><span class="task-why">${escapeHtml(task.why)}</span></a>`
+      (task) =>
+        `<a class="task-card task-pill is-${task.tone}" data-task-key="${task.key}" href="${task.href}"><span class="status-icon" aria-hidden="true">${icon(task.mark)}</span>${escapeHtml(task.title)}<b>${task.count}</b></a>`
     )
     .join('');
 }
 
 /**
- * 「下一位」。
- *
- * 這是櫃台整天問最多次的問題，而先前首頁完全沒有。取的是**還沒到的、已確認**
- * 的最早一筆；時間字串自帶 +08:00 偏移，所以直接用毫秒比較就好（與
- * `isUpcomingSlot` 同一個做法），不必自己拆時區。
+ * 「下一位」：還沒到的、已約的最早一筆，而且在今天。時間字串自帶 +08:00 偏移，
+ * 直接用毫秒比較（與 `isUpcomingSlot` 同一個做法）。
  */
 export const nextUpAppointment = (state, now = Date.now()) =>
   state.appointments
     .filter(
-      (item) => item.status === 'confirmed' && Date.parse(item.startsAt) > now
+      (item) => isUnstarted(item.status) && Date.parse(item.startsAt) > now
     )
     .sort(
       (left, right) => Date.parse(left.startsAt) - Date.parse(right.startsAt)
     )[0];
 
+const awayText = (start, now) => {
+  const minutes = Math.ceil((start - now) / 60_000);
+  if (minutes <= 0) return '現在';
+  if (minutes < 60) return `${minutes} 分鐘後`;
+  return `${Math.floor(minutes / 60)} 小時${minutes % 60 === 0 ? '' : ` ${minutes % 60} 分鐘`}後`;
+};
+
 export function renderNextUp(state, now = Date.now()) {
   const next = nextUpAppointment(state, now);
-  if (next === undefined)
-    return '<p class="next-up-empty">目前沒有已確認的後續預約。</p>';
-
+  if (next === undefined || taipeiDate(next.startsAt) !== taipeiDate(now))
+    return '<p class="next-up-empty">今天沒有下一位了。</p>';
   const record = patient(state, next.patientId);
-  const phone =
-    record?.phone === undefined
-      ? ''
-      : `<span class="code">${escapeHtml(record.phone)}</span>`;
-  return `<p class="eyebrow">下一位</p><p class="next-up-time"><strong>${escapeHtml(formatTime(next.startsAt))}</strong><span>${escapeHtml(formatFullDate(next.startsAt))}</span></p><p class="next-up-patient"><strong>${escapeHtml(patientLabel(state, next.patientId))}</strong><span>${escapeHtml(BOOKING_KIND_LABELS[next.bookingKind] ?? '')}${next.itemLabel ? ` · ${escapeHtml(next.itemLabel)}` : ''}</span>${phone}</p><a class="summary-action" href="#appointments-section"><span class="summary-action-icon" aria-hidden="true">${icon('arrowRight')}</span>前往處理清單</a>`;
+  const [, tint, period] = periodOf(next.startsAt);
+  const meta = [
+    `${BOOKING_KIND_LABELS[next.bookingKind] ?? ''} ${next.itemLabel ?? ''}`.trim(),
+    record?.phone,
+    next.consultant?.displayName && `諮詢師 ${next.consultant.displayName}`
+  ]
+    .filter(Boolean)
+    .map((text) => `<span>${escapeHtml(text)}</span>`)
+    .join('');
+  return `<button class="next-up-open is-${tint}" type="button" data-appointment-open="${escapeHtml(next.id)}" data-next-up-open="${escapeHtml(next.id)}"><span class="next-up-time"><strong><span class="visually-hidden">${period} </span>${escapeHtml(formatTime(next.startsAt))}</strong></span><span class="next-up-body"><span class="next-up-lead">下一位會到的，${awayText(Date.parse(next.startsAt), now)}</span><span class="next-up-name">${escapeHtml(patientLabel(state, next.patientId))}</span></span><span class="next-up-meta">${meta}</span></button>`;
 }
 
 /**
@@ -450,7 +548,7 @@ export function renderTagPicker(selected = [], scope = 'booking') {
 
 // 備註可改的狀態，與 updateAppointmentNotes 的規則一致：已取消或未到的
 // 預約是已經發生的事實，不再修改。
-function notesEditable(appointment) {
+export function notesEditable(appointment) {
   return (
     ACTIVE_BOOKING_STATUSES.includes(appointment.status) ||
     appointment.status === 'completed'
@@ -529,46 +627,6 @@ function queueEntry(state, appointment) {
   };
 }
 
-function followUpQueueCard(state, entry, permissions, selectedIds) {
-  const { appointment, decision, effectiveStart } = entry;
-  const hasTarget = decision.dueDate && decision.dueTime;
-  const timeCell = hasTarget
-    ? `<span class="cell-date">${keepDate(effectiveStart)}</span> <strong class="cell-time">${escapeHtml(formatTime(effectiveStart))}</strong>`
-    : `<span class="cell-date">稍後再排期</span> <strong class="cell-time">稍後再排期</strong>`;
-  const notes = tagLabels(decision.tags, FOLLOW_UP_NOTE_TAGS);
-  if (decision.noteText) notes.push(decision.noteText);
-  const noteRow =
-    notes.length === 0
-      ? ''
-      : `<p class="note-row">${notes.map((note) => `<span class="note-chip">${escapeHtml(note)}</span>`).join('')}</p>`;
-  // 確認回診＝從已發布時段建 follow_up；調整＝再改指示；取消＝not_required。
-  const canManage = permissions.includes(PERMISSIONS.MANAGE_FOLLOW_UP);
-  // 缺 session 時（測試夾具、登入前）不顯示這些動作，而非拋錯。
-  const adjust = canManage
-    ? `<button class="button appointment-primary-action appointment-follow-up-button" type="button" data-follow-up-edit="${escapeHtml(appointment.id)}"><span aria-hidden="true">${icon('refresh')}</span>調整回診</button>`
-    : '';
-  const confirmFollowUp = canManage
-    ? `<button class="button button-primary appointment-primary-action" type="button" data-follow-up-book="${escapeHtml(appointment.id)}"><span aria-hidden="true">${icon('check')}</span>確認回診</button>`
-    : '';
-  const cancelFollowUp = canManage
-    ? `<button class="button button-danger-outline appointment-primary-action" type="button" data-follow-up-cancel="${escapeHtml(appointment.id)}"><span aria-hidden="true">${icon('x')}</span>${state.online ? '改為不需回診' : '取消回診'}</button>`
-    : '';
-  return `<tr role="row" class="appointment-row follow-up-pending" data-appointment-card="${escapeHtml(appointment.id)}" data-follow-up-pending="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間">${timeCell}</td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">回診</span></td><td role="cell" data-label="療程">回診</td><td role="cell" data-label="狀態"><span class="status-chip is-reserved"><span class="status-icon" aria-hidden="true">${icon('refresh')}</span>待安排回診</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${confirmFollowUp}${adjust}${cancelFollowUp}</div></td></tr>`;
-}
-
-// 櫃台清單的欄位定義。`sortKey` 有值的才可排序——「處置」是一堆按鈕，排它沒有
-// 意義。排序鍵回傳的字串一律用 zh-Hant 定序比較，中文才會照筆劃／注音排而不是
-// 照 UTF-16 碼位。
-const APPOINTMENT_COLUMNS = [
-  { label: '選取' },
-  { label: '時間', sortKey: 'time' },
-  { label: '患者', sortKey: 'patient' },
-  { label: '掛號別', sortKey: 'kind' },
-  { label: '療程', sortKey: 'item' },
-  { label: '狀態', sortKey: 'status' },
-  { label: '處置' }
-];
-
 export const DEFAULT_APPOINTMENT_SORT = {
   column: 'time',
   direction: 'ascending'
@@ -590,12 +648,7 @@ const SORT_VALUES = {
       ? '回診'
       : (BOOKING_KIND_LABELS[entry.appointment.bookingKind] ?? ''),
   item: (state, entry) => entry.appointment.itemLabel ?? '',
-  status: (state, entry) =>
-    entry.mode === 'followup'
-      ? '待安排回診'
-      : (APPOINTMENT_STATUS_LABELS[entry.appointment.status] ??
-        entry.appointment.status ??
-        '')
+  status: (state, entry) => STATUS_ROW[entryKey(state, entry, Date.now())][0]
 };
 
 function compareEntries(state, sort) {
@@ -614,7 +667,12 @@ function compareEntries(state, sort) {
   };
 }
 
-function appointmentEntries(state, filters, sort = DEFAULT_APPOINTMENT_SORT) {
+function appointmentEntries(
+  state,
+  filters,
+  sort = DEFAULT_APPOINTMENT_SORT,
+  now = Date.now()
+) {
   const query = filters.query.trim().toLocaleLowerCase('zh-Hant');
   const today = taipeiTodayDate();
   return (
@@ -624,14 +682,17 @@ function appointmentEntries(state, filters, sort = DEFAULT_APPOINTMENT_SORT) {
       .filter((entry) => {
         const { appointment, mode, effectiveStart } = entry;
         const record = patient(state, appointment.patientId);
+        const unstarted = isUnstarted(appointment.status);
         const statusMatches =
           filters.status === 'all' ||
           appointment.status === filters.status ||
-          (filters.status === 'active' &&
-            ['confirmed', 'cancellation_requested'].includes(
-              appointment.status
-            )) ||
-          // 「當日」＝效期落在今天，初診與回診都算（回診版用回診目標日）。
+          // 「要求取消」不再是一種狀態，舊資料算已約。
+          (filters.status === 'confirmed' && unstarted) ||
+          (filters.status === 'active' && unstarted) ||
+          (filters.status === 'overdue' &&
+            unstarted &&
+            Date.parse(appointment.startsAt) < now - OVERDUE_MS) ||
+          // 「今天」＝效期落在今天，初診與回診都算（回診版用回診目標日）。
           (filters.status === 'today' && taipeiDate(effectiveStart) === today);
         const kindMatches =
           filters.kind === 'all' ||
@@ -655,9 +716,15 @@ function appointmentEntries(state, filters, sort = DEFAULT_APPOINTMENT_SORT) {
             .some((value) =>
               String(value).toLocaleLowerCase('zh-Hant').includes(query)
             );
-        return statusMatches && kindMatches && queryMatches;
+        // 預設從今天往後看；選了狀態或打了搜尋字，就不限日期（找舊的預約）。
+        const fromToday =
+          filters.upcoming !== true ||
+          filters.status !== 'all' ||
+          query !== '' ||
+          taipeiDate(effectiveStart) >= today;
+        return statusMatches && kindMatches && queryMatches && fromToday;
       })
-      // 預設依效期（回診版用回診日）由近到遠；使用者點欄位標題可改。
+      // 預設依效期（回診版用回診日）由近到遠；使用者可改排序欄位與方向。
       .sort(compareEntries(state, sort))
   );
 }
@@ -673,9 +740,10 @@ export function appointmentPage(
   state,
   filters,
   sort = DEFAULT_APPOINTMENT_SORT,
-  { page = 1, pageSize = DEFAULT_APPOINTMENT_PAGE_SIZE } = {}
+  { page = 1, pageSize = DEFAULT_APPOINTMENT_PAGE_SIZE } = {},
+  now = Date.now()
 ) {
-  const allEntries = appointmentEntries(state, filters, sort);
+  const allEntries = appointmentEntries(state, filters, sort, now);
   const safePageSize =
     Number.isSafeInteger(pageSize) && pageSize > 0
       ? pageSize
@@ -702,22 +770,31 @@ export function appointmentPageLabels(page, truncated = false) {
   const status = truncated
     ? `第 ${page.page} 頁，已載入 ${page.totalPages} 頁`
     : `第 ${page.page} 頁，共 ${page.totalPages} 頁`;
-  const count = `${truncated ? '至少' : '共'} ${page.totalCount} 筆結果，本頁顯示 ${page.ids.length} 筆`;
   return {
     status,
-    summary: `${count}（${status}）${truncated ? '；尚有資料未載入，篩選與搜尋僅涵蓋已載入資料。' : ''}`
+    summary: `${truncated ? '至少找到' : '找到'} ${page.totalCount} 筆${truncated ? '；尚有資料未載入，篩選與搜尋僅涵蓋已載入資料。' : ''}`
   };
 }
 
+/**
+ * 找預約的清單：勾選、日期時間、姓名、電話、掛號別＋療程、狀態、「打開」。
+ * 打開＝同一張卡片在原地展開（appointment-card.js）。
+ * @param {any} state
+ * @param {any} filters
+ * @param {any} [sort]
+ * @param {Set<string>} [selectedIds]
+ * @param {any} [pagination]
+ * @param {{ cell?: (appointment: any) => string, now?: number }} [options]
+ */
 export function renderAppointments(
   state,
   filters,
   sort = DEFAULT_APPOINTMENT_SORT,
   selectedIds = new Set(),
-  pagination = {}
+  pagination = {},
+  { cell, now = Date.now() } = {}
 ) {
-  const page = appointmentPage(state, filters, sort, pagination);
-  const entries = page.entries;
+  const page = appointmentPage(state, filters, sort, pagination, now);
 
   if (page.totalCount === 0 && state.appointmentsTruncated === true)
     return emptyState(
@@ -726,107 +803,36 @@ export function renderAppointments(
     );
   if (page.totalCount === 0)
     return emptyState(
-      filters.status === 'today' ? '今日尚無預約' : '沒有符合條件的預約',
-      filters.status === 'today'
-        ? '今日以外的預約可改看「全部狀態」瀏覽。'
-        : '可調整篩選，或展開下方「建立新預約」。'
+      '沒有符合條件的預約',
+      '可以改搜尋字或狀態，或按「建立預約」新增。'
     );
 
-  // session 可能還沒建立（測試夾具、登入前的初始畫面）。缺 session 時一律
-  // 視為沒有任何權限：隱藏管理控制項，而不是整個清單拋錯。
-  // 被委派的權限也要讓入口出現，否則櫃台連「出示授權碼」的機會都沒有。入口
-  // 出現不等於授權：送出時仍要通過 requirePermissionOrDelegation。
-  const permissions = [
-    ...(state.session?.permissions ?? []),
-    ...(state.session?.delegatable ?? [])
-  ];
-  const canManageFollowUp = permissions.includes(PERMISSIONS.MANAGE_FOLLOW_UP);
-  const rows = entries
-    .map((entry) => {
-      if (entry.mode === 'followup')
-        return followUpQueueCard(state, entry, permissions, selectedIds);
-      const appointment = entry.appointment;
-      const notes = tagLabels(appointment.noteTags, BOOKING_NOTE_TAGS);
-      // W3：這一次忘了帶健保卡。它是預約層級的事實，與患者的「預計攜帶」分開，
-      // 所以顯示在這一列的備註區，而不是改寫患者那一行。
-      if (appointment.nhiCardMissing === true) notes.push('本次未帶健保卡');
-      if (appointment.patientCancelledAt && appointment.status === 'cancelled')
-        notes.push('患者自行取消');
-      // 患者自己在預約時寫的話與勾的標籤（P7／P9）。它們與櫃台的營運備註分開存，
-      // 但在同一個地方顯示——櫃台要看的是「這一筆有什麼要注意的」，不是誰寫的。
-      for (const label of tagLabels(
-        appointment.requestTags,
-        LEGACY_REQUEST_TAGS
-      ))
-        notes.push(label);
-      if (appointment.patientNote)
-        notes.push(`患者：${appointment.patientNote}`);
-      if (appointment.noteText) notes.push(appointment.noteText);
-      const noteRow =
-        notes.length === 0
-          ? ''
-          : `<p class="note-row">${notes.map((note) => `<span class="note-chip">${escapeHtml(note)}</span>`).join('')}</p>`;
-      const decided = state.followUps.some(
-        (item) => item.appointmentId === appointment.id
-      );
-      // 改期表單只在還能改期的狀態出現，與 actionEnabled 的閘門一致；
-      // 否則按「確認改期」只會被 domain 拒絕，看起來像沒反應。
-      const rescheduleForm = actionEnabled('reschedule', appointment)
-        ? `<div data-client-form class="reschedule-form" data-reschedule-form="${escapeHtml(appointment.id)}" hidden><div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><button class="button button-primary" type="submit">確認改期</button></div>`
-        : '';
-      // 備註是營運註記（當天到、國外客…），與臨床決定無關，因此放在處置
-      // 選單外面直接可按；已取消／未到的預約不再開放修改。
-      const editable = notesEditable(appointment);
-      const notesControl = editable
-        ? `<button class="text-button appointment-note-button" type="button" data-notes-toggle="${escapeHtml(appointment.id)}" aria-expanded="false"><span aria-hidden="true">${icon('pencil')}</span>修改備註</button>`
-        : '';
-      const primary = primaryAction(appointment, decided, canManageFollowUp);
-      const notesForm = editable
-        ? `<div data-client-form class="notes-form" data-notes-form="${escapeHtml(appointment.id)}" hidden><fieldset class="tag-picker"><legend>備註（可複選）</legend>${renderTagPicker(appointment.noteTags ?? [], 'notes')}</fieldset><label>自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(appointment.noteText ?? '')}"></label><div class="notes-form-actions"><button class="button button-primary" type="submit">儲存備註</button><button class="text-button" type="button" data-notes-cancel="${escapeHtml(appointment.id)}">取消</button></div></div>`
-        : '';
-      // 展開式的表單放在跨欄的第二列。只有真的有表單時才產生那一列——空的
-      // <tr> 在表格裡仍是一列，會在每筆預約之間留下一道看不出原因的縫。
-      const forms =
-        rescheduleForm === '' && notesForm === ''
-          ? ''
-          : `<tr role="row" class="appointment-forms" data-appointment-forms="${escapeHtml(appointment.id)}"><td role="cell" colspan="7">${rescheduleForm}${notesForm}</td></tr>`;
-      return `<tr role="row" class="appointment-row" data-appointment-card="${escapeHtml(appointment.id)}">${selectCell(state, entry, selectedIds)}<td role="cell" data-label="時間"><span class="cell-date">${keepDate(appointment.startsAt)}</span> <strong class="cell-time">${escapeHtml(formatTime(appointment.startsAt))}</strong></td><td role="cell" data-label="患者"><strong>${escapeHtml(patientLabel(state, appointment.patientId))}</strong>${detailRow(state, appointment)}</td><td role="cell" data-label="掛號別"><span class="appointment-kind">${escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')}</span></td><td role="cell" data-label="療程"><span>${keepEach(appointment.itemLabel ?? '', '、')}</span></td><td role="cell" data-label="狀態"><span class="status-chip status-${escapeHtml(appointment.status)}"><span class="status-icon" aria-hidden="true">${statusIcons[appointment.status] ?? ''}</span>${escapeHtml(APPOINTMENT_STATUS_LABELS[appointment.status] ?? appointment.status)}</span>${noteRow}</td><td role="cell" data-label="處置"><div class="appointment-controls">${primary.html}${notesControl}${actionMenu(appointment, primary.id, permissions, state.online)}</div></td></tr>${forms}`;
-    })
+  // session 可能還沒建立（測試夾具、登入前的初始畫面）：缺 session 一律視為沒有任何權限。
+  const canManageFollowUp = canManageFollowUpOf(state);
+  const rows = page.entries
+    .map((entry) =>
+      appointmentRow(state, entry, {
+        find: true,
+        now,
+        cell,
+        canManageFollowUp,
+        selected: selectedIds.has(entry.appointment.id)
+      })
+    )
     .join('');
-
-  // 真正的表格，不是一疊卡片。櫃台在這裡做的事是掃描與比對——同一欄的時間、
-  // 姓名與狀態要能垂直對齊才快；卡片把每一筆都包成一個獨立區塊，一屏看得到的
-  // 筆數少，欄位也對不齊。
-  //
-  // `<caption>` 給螢幕閱讀器交代這張表是什麼；視覺上的標題已經在表格外面，
-  // 所以它只在無障礙樹裡存在。
-  // ARIA role 看起來多餘，但它們是必要的：手機版把 table/tr/td 改成
-  // `display: block` 來堆疊，而**改變 display 會讓瀏覽器把表格語意從無障礙樹上
-  // 拿掉**（Adrian Roselli 記錄過，Firefox 至今仍會）。螢幕閱讀器因此不再把它
-  // 當表格，欄位與表頭的關聯整個消失。明確標上 role 就把語意釘回去。
-  // 對照表出自〈Tables, CSS Display Properties, and ARIA〉：table / rowgroup /
-  // row / columnheader / cell。
-  // 可排序的欄位照 WAI-ARIA APG 的 sortable table 做：`aria-sort` 掛在 `th` 上、
-  // 值只有 ascending／descending，**同一時間只有一欄**帶值（其餘不寫這個屬性）；
-  // 欄名包成 `<button>`，鍵盤操作就交給瀏覽器原生的按鈕行為，不必自己接鍵盤。
-  // 方向箭頭是純裝飾，設 aria-hidden 免得被讀進按鈕的可及名稱。
-  const columns = APPOINTMENT_COLUMNS.map(({ label, sortKey }) => {
-    if (sortKey === undefined)
-      return `<th scope="col" role="columnheader">${label}</th>`;
-    const active = sort.column === sortKey;
-    const ariaSort = active ? ` aria-sort="${sort.direction}"` : '';
-    const arrow = active
-      ? `<span class="sort-arrow" aria-hidden="true">${icon(sort.direction === 'ascending' ? 'chevronUp' : 'chevronDown')}</span>`
-      : '';
-    return `<th scope="col" role="columnheader"${ariaSort}><button class="sort-button" type="button" data-sort-column="${escapeHtml(sortKey)}">${label}${arrow}</button></th>`;
-  }).join('');
-  // caption 在視覺上是隱藏的，所以順便在這裡把「怎麼改排序」講給螢幕閱讀器聽，
-  // 不必在每一顆欄名按鈕上重複一次。
-  const sorted = APPOINTMENT_COLUMNS.find(
-    (column) => column.sortKey === sort.column
-  );
-  const direction = sort.direction === 'ascending' ? '遞增' : '遞減';
-  return `<table class="data-table appointment-table" role="table"><caption>櫃台處理清單，目前依${escapeHtml(sorted?.label ?? '時間')}${direction}排序。點欄位標題可變更排序。</caption><thead role="rowgroup"><tr role="row">${columns}</tr></thead><tbody role="rowgroup">${rows}</tbody></table>`;
+  const heads = [
+    '',
+    '日期時間',
+    '客人',
+    '電話',
+    '看診',
+    '狀態',
+    ...(cell === undefined ? [] : ['諮詢師']),
+    ''
+  ]
+    .map((name) => `<span>${name}</span>`)
+    .join('');
+  return `<div class="appt-head is-find" aria-hidden="true">${heads}</div><ul class="appt-list is-find${cell === undefined ? '' : ' has-consultant'}">${rows}</ul>`;
 }
 
 // 逐筆回診確認只列「尚未決定」的已完成到診——存檔後即從這裡消失。已決定者
