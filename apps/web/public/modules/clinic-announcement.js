@@ -42,8 +42,15 @@ export async function showClinicAnnouncement(
   box.className = 'clinic-announcement';
   const title = document.createElement('strong');
   title.textContent = announcement.title;
-  const body = document.createElement('span');
-  body.textContent = announcement.body;
-  box.append(title, body);
+  // 一行一段：段落之間才留得出空隙，客人分得出是幾件事。
+  const lines = announcement.body
+    .split(/\r?\n/)
+    .filter((line) => line.trim() !== '')
+    .map((line) => {
+      const paragraph = document.createElement('p');
+      paragraph.textContent = line;
+      return paragraph;
+    });
+  box.append(title, ...lines);
   container.replaceChildren(box);
 }

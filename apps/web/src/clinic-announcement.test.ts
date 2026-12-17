@@ -44,7 +44,7 @@ describe('showClinicAnnouncement', () => {
       return ok({
         announcement: {
           title: '休診通知',
-          body: '<b>下週一休診</b>\n週二照常',
+          body: '<b>下週一休診</b>\r\n\n週二照常',
           updatedAt: '2026-12-20T02:00:00.000Z'
         }
       });
@@ -57,7 +57,8 @@ describe('showClinicAnnouncement', () => {
       box?.children.map((child) => [child.tag, child.textContent])
     ).toEqual([
       ['strong', '休診通知'],
-      ['span', '<b>下週一休診</b>\n週二照常']
+      ['p', '<b>下週一休診</b>'],
+      ['p', '週二照常']
     ]);
     expect(calls[0]?.[0]).toBe('/v1/announcement');
     expect(calls[0]?.[1].credentials).toBe('omit');

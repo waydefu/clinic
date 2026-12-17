@@ -75,10 +75,20 @@ test.describe('clinic announcement on the booking page', () => {
     await openBooking(page);
     await expect(box(page).locator('.clinic-announcement')).toBeVisible();
     await expect(box(page).locator('strong')).toHaveText('休診通知');
-    // Markup stays characters, and the line break is kept.
-    await expect(box(page).locator('span')).toHaveText(
-      '<b>下週一休診</b>\n週二照常'
-    );
+    // Markup stays characters, and each line is its own paragraph, with more
+    // room between two of them than between two wrapped lines of one.
+    await expect(box(page).locator('p')).toHaveText([
+      '<b>下週一休診</b>',
+      '週二照常'
+    ]);
+    const gap = await box(page)
+      .locator('p')
+      .evaluateAll(
+        ([first, second]) =>
+          second!.getBoundingClientRect().top -
+          first!.getBoundingClientRect().bottom
+      );
+    expect(gap).toBeGreaterThanOrEqual(6);
     await expect(box(page).locator('b')).toHaveCount(0);
     const [announcementTop, stepperTop] = await Promise.all([
       box(page).evaluate((element) => element.getBoundingClientRect().top),

@@ -1070,18 +1070,20 @@ textarea {
 .patient-announcement span {
   font-size: var(--text-body);
 }
-/* 診所公告：淡彩細框的純文字，只在有已發布公告時才有框；內文保留換行。 */
+/* 診所公告：淡彩細框的純文字，只在有已發布公告時才有框；內文一行一段。 */
 .clinic-announcement {
   background: var(--amber-light);
-  border: 1px solid var(--line-strong);
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
   border-radius: var(--radius-md);
   margin: var(--space-md) 0;
   overflow-wrap: anywhere;
   padding: var(--space-xs) var(--space-sm);
-  white-space: pre-line;
 }
 .clinic-announcement strong {
-  display: block;
+  font-size: var(--text-md);
+}
+.clinic-announcement p {
+  margin: var(--space-2xs) 0 0;
 }
 #patient-main {
   /* Keep the fallback card margin inside main when the app takes over. */
