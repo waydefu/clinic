@@ -1,4 +1,4 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { describe, expect, it, vi } from 'vitest';
 
 import { FirestoreCalendarSyncRepository } from './firestore-calendar-sync.repository.js';
@@ -319,6 +319,7 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
       get: (ref: { id: string; path: string }) =>
         Promise.resolve({
           id: ref.id,
+          ref,
           exists:
             ref.path === 'calendar_pilot_configuration/active' ||
             value !== undefined,
@@ -376,6 +377,30 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
       status: 'unmatched',
       displayLabel: 'Google 上已刪除的事件'
     });
+  });
+
+  it('removes the title pre-fill of a candidate a newer revision supersedes', async () => {
+    const { repository, writes } = candidateTransaction({
+      status: 'unmatched',
+      kind: 'unmatched',
+      expectedVersion: 2,
+      titlePrefill: {
+        bookingKind: 'initial',
+        name: '合成患者甲',
+        phoneDigits: '0900000000',
+        birthMonthDay: '--05-20'
+      }
+    });
+    const [mutation] = commit.mutations;
+    await repository.commitSync({
+      ...commit,
+      mutations: [{ ...mutation!, supersedesCandidateId: 'old_candidate' }]
+    });
+    const update = writes.mock.calls.find(
+      ([ref]) => ref?.path === 'calendar_pilot_candidates/old_candidate'
+    )?.[1] as Record<string, { isEqual(other: unknown): boolean }>;
+    expect(update).toMatchObject({ status: 'superseded', expectedVersion: 3 });
+    expect(update['titlePrefill']?.isEqual(FieldValue.delete())).toBe(true);
   });
 
   it.each([false, true])(

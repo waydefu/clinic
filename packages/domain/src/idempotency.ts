@@ -18,7 +18,8 @@ export type IdempotencyResourceType =
   | 'schedule'
   | 'case_assignment'
   | 'payroll_period'
-  | 'consultant';
+  | 'consultant'
+  | 'announcement';
 
 export interface PlannedIdempotencyRecord {
   readonly actorId: string;

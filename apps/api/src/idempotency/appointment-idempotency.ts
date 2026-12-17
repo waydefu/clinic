@@ -38,6 +38,7 @@ export function createAppointmentIdempotency(input: {
   readonly consultantId?: string;
   readonly noticeChannel?: string;
   readonly preLaunchPatient?: true;
+  readonly calendarCandidateId?: string;
 }): IdempotencyContext {
   return contextFor(input.key, input.actorId, CREATE_SCOPE, [
     input.patientId,
@@ -53,7 +54,11 @@ export function createAppointmentIdempotency(input: {
     ...(input.noticeChannel === undefined
       ? []
       : [`notice:${input.noticeChannel}`]),
-    ...(input.preLaunchPatient === true ? ['pre_launch_patient'] : [])
+    ...(input.preLaunchPatient === true ? ['pre_launch_patient'] : []),
+    // Labelled; the same key for another event is a different request.
+    ...(input.calendarCandidateId === undefined
+      ? []
+      : [`takeover:${input.calendarCandidateId}`])
   ]);
 }
 
@@ -259,5 +264,21 @@ export function assignContactOwnerIdempotency(input: {
     String(input.expectedRevision),
     input.openedAt ?? '',
     input.consultantId ?? ''
+  ]);
+}
+
+export function saveAnnouncementIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly expectedRevision: number;
+  readonly status: string;
+  readonly title: string;
+  readonly body: string;
+}): IdempotencyContext {
+  return contextFor(input.key, input.actorId, 'announcement:save', [
+    String(input.expectedRevision),
+    input.status,
+    input.title,
+    input.body
   ]);
 }
