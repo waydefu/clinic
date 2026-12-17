@@ -59,7 +59,9 @@ export type AuditAction =
   | 'patient_flag_cleared'
   /** CONTACT-TASKS-2026-12-17：登記一通聯絡的結果，或轉交給別的諮詢師；只記代碼。 */
   | 'contact_outcome_recorded'
-  | 'contact_owner_changed';
+  | 'contact_owner_changed'
+  /** 客人預約頁公告存檔；只記狀態、版本與字數。 */
+  | 'announcement_saved';
 
 export type AuditSource = 'api' | 'system' | 'worker';
 
@@ -71,7 +73,12 @@ export type AuditSource = 'api' | 'system' | 'worker';
  * period-close/adjustment governance writes.
  */
 export type AuditResourceType =
-  'appointment' | 'schedule' | 'case' | 'payroll' | 'consultant';
+  | 'appointment'
+  | 'schedule'
+  | 'case'
+  | 'payroll'
+  | 'consultant'
+  | 'announcement';
 
 export interface AuditContext {
   readonly actorId: string;
@@ -111,6 +118,13 @@ export interface AuditContactState {
   readonly lastOutcome: ContactOutcome | null;
   readonly open: boolean;
   readonly ownerConsultantId: string | null;
+}
+
+/** 公告的前後狀態：草稿或已發布、版本、字數；不記標題與內文。 */
+export interface AuditAnnouncementState {
+  readonly status: 'draft' | 'published';
+  readonly revision: number;
+  readonly characters: number;
 }
 
 /** 名單項目的前後狀態。前後相同代表只改了名稱，名稱本身不進稽核。 */
@@ -164,7 +178,8 @@ export type AuditResourceState =
   | AuditConsultantAssignmentState
   | AuditConsultantState
   | AuditPatientFlagState
-  | AuditContactState;
+  | AuditContactState
+  | AuditAnnouncementState;
 
 export interface AuditEventV2 {
   readonly eventId: string;

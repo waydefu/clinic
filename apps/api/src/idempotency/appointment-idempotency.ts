@@ -266,3 +266,19 @@ export function assignContactOwnerIdempotency(input: {
     input.consultantId ?? ''
   ]);
 }
+
+export function saveAnnouncementIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly expectedRevision: number;
+  readonly status: string;
+  readonly title: string;
+  readonly body: string;
+}): IdempotencyContext {
+  return contextFor(input.key, input.actorId, 'announcement:save', [
+    String(input.expectedRevision),
+    input.status,
+    input.title,
+    input.body
+  ]);
+}

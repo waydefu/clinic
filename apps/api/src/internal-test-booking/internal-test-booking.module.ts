@@ -49,6 +49,15 @@ import {
 } from '../contacts/contact.controller.js';
 import { FirestoreContactRepository } from '../firestore/contact.repository.js';
 import {
+  AnnouncementApplicationService,
+  type AnnouncementAuthorizationPolicy
+} from '../announcement/announcement.application-service.js';
+import {
+  ANNOUNCEMENT_APPLICATION,
+  AnnouncementController
+} from '../announcement/announcement.controller.js';
+import { FirestoreAnnouncementRepository } from '../firestore/announcement.repository.js';
+import {
   ConsultantApplicationService,
   type ConsultantAuthorizationPolicy
 } from '../consultants/consultant.application-service.js';
@@ -65,6 +74,7 @@ import { FirestoreScheduleRepository } from '../firestore/schedule.repository.js
 import type { CandidateRole } from '../platform/authorization/rbac.js';
 import {
   createCalendarDeliveryAuthorizationPolicy,
+  createAnnouncementAuthorizationPolicy,
   createConsultantAuthorizationPolicy,
   createContactAuthorizationPolicy,
   createRbacAppointmentPolicy,
@@ -151,6 +161,7 @@ export class InternalTestBookingModule {
         ScheduleController,
         ReturnLookupController,
         ConsultantController,
+        AnnouncementController,
         ContactController,
         CalendarDeliveryController,
         CalendarTakeoverNoticeController
@@ -178,6 +189,27 @@ export class InternalTestBookingModule {
         {
           provide: SCHEDULE_AUTHORIZATION,
           useFactory: () => createScheduleAuthorizationPolicy(resolveRole)
+        },
+        {
+          provide: ANNOUNCEMENT_APPLICATION,
+          inject: [INTERNAL_TEST_BOOKING_CLOCK, STRUCTURED_LOGGER],
+          useFactory: (
+            clock: InternalTestBookingClock,
+            logger: StructuredLogger
+          ) => {
+            const authorization: AnnouncementAuthorizationPolicy =
+              createAnnouncementAuthorizationPolicy(resolveRole);
+            return new AnnouncementApplicationService(
+              new FirestoreAnnouncementRepository(
+                getFirestore(defaultFirebaseApp()),
+                logger
+              ),
+              authorization,
+              clock,
+              { next: opaqueBookingId },
+              logger
+            );
+          }
         },
         {
           provide: CONSULTANT_AUTHORIZATION,

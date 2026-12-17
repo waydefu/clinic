@@ -242,6 +242,8 @@
 
         <div class="booking-layout">
           <div class="booking-flow">
+            <!-- 診所公告：空容器一直在（讀報用），有已發布的公告才由 JS 放進一個框。 -->
+            <div id="patient-clinic-announcement" aria-live="polite"></div>
             <p
               id="patient-status"
               class="status-message"
@@ -670,8 +672,10 @@
                 id="booking-complete-mark"
                 class="complete-mark"
                 aria-hidden="true"
-                >✓</span
-              >
+                ><svg viewBox="0 0 24 24">
+                  <path d="M20.2 10.2A8.5 8.5 0 1 1 15.5 4.3" />
+                  <path d="m8.5 11.5 3.3 3.3L20.5 6" /></svg
+              ></span>
               <h2 id="booking-complete-heading">預約已建立</h2>
               <p id="booking-complete-description" hidden></p>
               <div id="booking-result" class="booking-result"></div>
@@ -680,14 +684,14 @@
               <p
                 id="booking-complete-reminder"
                 class="booking-complete-reminder"
-              >
-                加入行事曆，就會由行事曆提醒您到診。
-              </p>
+                hidden
+              ></p>
               <p id="calendar-app-missing" role="status" hidden>
                 沒有開啟 Google 日曆，請自行記下預約時間。
               </p>
               <p id="booking-complete-phone" hidden>
-                要更改或取消，<span class="phone"
+                <span class="phone">要更改或取消，</span
+                ><span class="phone"
                   >請來電 <a href="tel:+886225771314">02-2577-1314</a></span
                 >
               </p>
@@ -698,6 +702,13 @@
                   href="#"
                   target="_blank"
                   rel="noopener noreferrer"
+                  ><svg
+                    class="button-icon"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <rect x="4" y="5.5" width="16" height="14.5" rx="2.5" />
+                    <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></svg
                   >加入 Google 日曆</a
                 ><button
                   class="button button-tertiary"

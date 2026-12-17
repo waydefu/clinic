@@ -1,3 +1,4 @@
+export * from './announcement.js';
 export * from './appointments.js';
 export * from './audit.js';
 export * from './business-delivery.js';
