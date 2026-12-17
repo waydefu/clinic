@@ -49,7 +49,13 @@
 .sc-grid {
   display: grid;
   grid-template-columns: repeat(7, minmax(0, 1fr));
+  /* 一律留六週的高度：翻到比較短的月份，換月按鈕才不會從手指下移開。 */
+  grid-template-rows: auto repeat(6, minmax(3.25rem, auto));
   gap: var(--space-4xs);
+}
+/* 還沒讀到的月份：整片調淡，和「這天沒有時段」分得出來。 */
+.sc-grid.is-unread {
+  opacity: 0.45;
 }
 .sc-weekday {
   text-align: center;
@@ -120,11 +126,21 @@
   margin: 0;
   font-size: var(--text-body);
 }
-.sc-note + .button {
-  margin-top: var(--space-xs);
+/* 留一顆按鈕的高度：「重試」出現、消失時，下面的日期不跟著移動。 */
+.sc-status {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2xs) var(--space-xs);
+  min-height: var(--control-height-md);
+}
+.sc-status .button {
+  min-height: var(--control-height-md);
+  padding-block: 0;
 }
 .sc-picked {
   margin-top: var(--space-xs);
+  word-break: keep-all;
   font-weight: var(--weight-bold);
 }
 .sc-picked:empty {
@@ -151,6 +167,7 @@
   }
   .sc-grid {
     grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+    grid-template-rows: none;
     gap: var(--space-2xs);
   }
   .sc-weekday,

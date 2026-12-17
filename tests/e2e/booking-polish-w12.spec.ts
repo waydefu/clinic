@@ -172,3 +172,31 @@ test('month pills wrap instead of being clipped at 320px', async ({ page }) => {
   expect(box.overflow).toBeLessThanOrEqual(0);
   for (const right of box.pills) expect(right).toBeLessThanOrEqual(box.right);
 });
+
+test('switching month brings the selected day back into view', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
+  await page.goto('/booking');
+  await page.locator('[data-booking-type="initial"]').click();
+  await page.locator('#patient-services [data-service]').first().click();
+  const strip = page.locator('#patient-slot-dates');
+  await strip.evaluate((el) => {
+    el.scrollLeft = el.scrollWidth;
+  });
+  const pills = page.locator('.patient-slot-month');
+  const widths = () =>
+    pills.evaluateAll((list) =>
+      list.map((el) => Math.round(el.getBoundingClientRect().width * 10))
+    );
+  const before = await widths();
+  // Every month button has the same width, picked or not, so none moves.
+  expect(new Set(before).size).toBe(1);
+  await pills.nth(1).click();
+  await expect(pills.nth(1)).toBeFocused();
+  expect(await widths()).toEqual(before);
+  await expect(strip.locator('[aria-selected="true"]')).toBeInViewport({
+    ratio: 0.99
+  });
+});
