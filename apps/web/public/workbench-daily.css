@@ -27,6 +27,11 @@
 }
 .today-head .heading-date {
   font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+.today-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 #today-back[hidden] {
   display: none;
@@ -1408,7 +1413,14 @@
   .appt-row.is-find .appt-when,
   .appt-row.is-find .phone-tail {
     font-size: var(--text-body);
+    min-width: 0;
+  }
+  .appt-row.is-find .appt-when {
     white-space: nowrap;
+  }
+  /* 日期時間放不下時，末三碼換到下一行，不撐出列外。 */
+  .appt-row.is-find .phone-tail {
+    white-space: normal;
   }
   .find-tools label:has(#appointment-sort) {
     flex: 1 1 55%;

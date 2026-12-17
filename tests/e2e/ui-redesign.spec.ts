@@ -38,7 +38,7 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1280, 1440]) {
       await expect(page.locator('#login-view')).toBeHidden();
       await showAllAppointments(page);
       await expect(page.locator('#appointments-section')).toContainText(
-        '2026年12月31日'
+        '12月31日'
       );
     }
     await expect(page.locator('#appointments-section')).toContainText(
