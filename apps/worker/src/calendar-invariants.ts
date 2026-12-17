@@ -45,7 +45,7 @@ import { decideRetentionProjection } from './retention-projection-gate.js';
  */
 
 export const CALENDAR_INVARIANT_RUNS_COLLECTION = 'calendar_invariant_runs';
-/** Where the API records a restore and an identity confirmed into an archive. */
+/** Where the API records an archive, a restore and an identity confirmed. */
 const RETENTION_LOG_COLLECTION = 'bd_retention_log';
 const RESTORE_ACTIONS = ['restore', 'confirm_identity'] as const;
 const RESULT_KEEP_DAYS = 30;
@@ -286,25 +286,59 @@ async function collect(
     guard
   );
 
-  // The last time each of these patients was brought back from the archive.
-  const restoredAtOf = new Map<string, string>();
-  for (const action of RESTORE_ACTIONS)
-    for (const doc of await readPages(
-      store.collection(RETENTION_LOG_COLLECTION).where('action', '==', action),
-      guard
-    )) {
-      const data = record(doc.data());
-      const patientId = data?.['patientId'];
-      if (typeof patientId !== 'string') throw new Unreadable();
-      if (!patients.has(patientId)) continue;
-      const at = utc(data?.['at']);
-      if (at === undefined) throw new Unreadable();
-      const known = restoredAtOf.get(patientId);
-      if (known === undefined || at > known) restoredAtOf.set(patientId, at);
-    }
+  // When each of these patients went into the archive and came back. The log of
+  // a confirmed identity names the record merged in, whose archives count too:
+  // its bookings lost their events then.
+  const mergedInto = new Map<string, string>();
+  const loggedAt = async (
+    actions: readonly string[]
+  ): Promise<Map<string, string[]>> => {
+    const times = new Map<string, string[]>();
+    for (const action of actions)
+      for (const doc of await readPages(
+        store
+          .collection(RETENTION_LOG_COLLECTION)
+          .where('action', '==', action),
+        guard
+      )) {
+        const data = record(doc.data());
+        const patientId = data?.['patientId'];
+        if (typeof patientId !== 'string') throw new Unreadable();
+        const merged = record(data?.['result'])?.['provisionalPatientId'];
+        if (typeof merged === 'string') mergedInto.set(merged, patientId);
+        for (const owner of [patientId, mergedInto.get(patientId)]) {
+          if (owner === undefined || !patients.has(owner)) continue;
+          const at = utc(data?.['at']);
+          if (at === undefined) throw new Unreadable();
+          times.set(owner, [...(times.get(owner) ?? []), at]);
+        }
+      }
+    return times;
+  };
+  const restores = await loggedAt(RESTORE_ACTIONS); // first: fills mergedInto
+  const archives = await loggedAt(['archive']);
+  /**
+   * The last restore of the booking's patient, when the archive before it took
+   * this booking's events away. One made after that archive, or that came along
+   * with a confirmed identity, never lost them and is checked like any other.
+   */
   const restoredAt = (id: string): string | undefined => {
     const patientId = patientIdOf(id);
-    return patientId === undefined ? undefined : restoredAtOf.get(patientId);
+    if (patientId === undefined) return undefined;
+    const restored = restores.get(patientId)?.sort().at(-1);
+    if (restored === undefined) return undefined;
+    const removed =
+      archives
+        .get(patientId)
+        ?.filter((at) => at <= restored)
+        .sort()
+        .at(-1) ?? restored;
+    const createdAt = utc(
+      record(appointmentDocs.get(id)?.data())?.['createdAt']
+    );
+    return createdAt === undefined || createdAt <= removed
+      ? restored
+      : undefined;
   };
 
   const patientActive = (id: string): boolean => {
@@ -341,10 +375,7 @@ async function collect(
         eventId: parsed.data.externalEventId
       };
     }
-    // A booking made after the restore has its events like any other.
     const restored = restoredAt(id);
-    const createdAt = utc(data?.['createdAt']);
-    const madeBefore = createdAt === undefined || createdAt <= (restored ?? '');
     appointments.push({
       id,
       status,
@@ -352,7 +383,7 @@ async function collect(
       patientActive: patientActive(id),
       rescheduledFrom: storedHistoryStarts(data),
       ...(takeover === undefined ? {} : { takeover }),
-      ...(restored !== undefined && madeBefore ? { restoredAt: restored } : {})
+      ...(restored === undefined ? {} : { restoredAt: restored })
     });
   }
 

@@ -240,6 +240,23 @@ function fakeGoogle(inTx: () => number, pageCap = 200) {
   };
 }
 
+/**
+ * Not only passed: nothing explained by work still young either. Compared whole,
+ * since `toMatchObject({ differences: {} })` accepts any differences.
+ */
+function expectClean(run: {
+  readonly passed: boolean;
+  readonly incomplete: unknown;
+  readonly differences: unknown;
+}): void {
+  const { passed, incomplete, differences } = run;
+  expect({ passed, incomplete, differences }).toEqual({
+    passed: true,
+    incomplete: undefined,
+    differences: {}
+  });
+}
+
 const T0 = Date.parse('2026-12-17T02:00:00.000Z');
 const at = (d: number, h = 2) =>
   new Date(
@@ -317,7 +334,8 @@ function world(pageCap?: number) {
         ...(h.length ? { historyStartsAt: h } : {})
       });
     },
-    retention: (op: any, pid: string) => {
+    /** `mergedFrom`: the restore confirms that patient into this one. */
+    retention: (op: any, pid: string, mergedFrom?: string) => {
       const apps = [...f.coll('appointments')].filter(
         ([, a]) => a.patientId === pid
       );
@@ -343,6 +361,16 @@ function world(pageCap?: number) {
         }))
       });
       const p = f.coll('patients').get(pid)!;
+      if (op !== 'permanent_delete')
+        f.coll('bd_retention_log').set(`log${n}`, {
+          schemaVersion: 1,
+          action: mergedFrom === undefined ? op : 'confirm_identity',
+          patientId: pid,
+          at: when,
+          ...(mergedFrom === undefined
+            ? {}
+            : { result: { provisionalPatientId: mergedFrom } })
+        });
       if (op === 'archive') {
         p.archivedAt = when;
         apps.forEach(([, a]) => (a.patientArchived = true));
@@ -350,12 +378,8 @@ function world(pageCap?: number) {
       if (op === 'restore') {
         delete p.archivedAt;
         apps.forEach(([, a]) => delete a.patientArchived);
-        f.coll('bd_retention_log').set(`log${n}`, {
-          schemaVersion: 1,
-          action: 'restore',
-          patientId: pid,
-          at: when
-        });
+        for (const a of f.coll('appointments').values())
+          if (a.patientId === mergedFrom) a.patientId = pid;
       }
       if (op === 'permanent_delete') {
         f.coll('patients').delete(pid);
@@ -482,7 +506,7 @@ describe('nothing differs after finished work', () => {
     w.status('a6', 'no_show');
     w.retention('permanent_delete', 'p_a7');
     await w.drain();
-    expect(await w.check()).toMatchObject({ passed: true, differences: {} });
+    expectClean(await w.check());
   });
 
   it('a return visit: due, booked, cancelled again, not needed', async () => {
@@ -491,7 +515,7 @@ describe('nothing differs after finished work', () => {
     w.status('v1', 'completed');
     w.followUp('v1', at(14));
     await w.drain();
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
     const state = w.f.coll('patient_follow_up_states').get('p_v1')!;
     w.create('fu', at(15), {
       patientId: 'p_v1',
@@ -502,15 +526,15 @@ describe('nothing differs after finished work', () => {
     state.activeFollowUpAppointmentId = 'fu';
     w.reminder('v1', 'follow_up_scheduled');
     await w.drain();
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
     w.status('fu', 'cancelled');
     delete state.activeFollowUpAppointmentId;
     w.reminder('v1', 'follow_up_required');
     await w.drain();
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
     w.followUp('v1', null, 'not_required');
     await w.drain();
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
   });
 
   it('a seen visit deleted while its reminder is due', async () => {
@@ -529,7 +553,7 @@ describe('nothing differs after finished work', () => {
     w.reminder('v1', 'follow_up_not_required');
     await w.drain();
     expect(w.g.events.size).toBe(0);
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
   });
 
   it('a hand-made event taken over, given up on, and lost', async () => {
@@ -542,17 +566,17 @@ describe('nothing differs after finished work', () => {
     w.link('t3', 'handmade3', at(7));
     w.create('t3', at(7));
     await w.drain();
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
     w.move('t1', at(9));
     w.g.events.delete('handmade3');
     w.move('t3', at(8));
     await w.drain();
     w.status('t1', 'cancelled');
     await w.drain();
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
     w.retention('permanent_delete', 'p_t1');
     await w.drain();
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
   });
 
   it('a booking made while the check reads', async () => {
@@ -565,7 +589,10 @@ describe('nothing differs after finished work', () => {
       for (const job of w.f.coll('outbox_jobs').values())
         job.status = 'completed';
     });
-    expect((await w.check()).passed).toBe(true);
+    expect(await w.check()).toMatchObject({
+      passed: true,
+      differences: { one_main_event: { violations: 0, inProgress: 1 } }
+    });
   });
 });
 
@@ -585,16 +612,16 @@ describe('a patient brought back from the archive', () => {
     await w.drain();
     w.move('ahead', at(13));
     await w.drain();
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
     w.retention('archive', 'p');
     await w.drain();
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
     expect(w.g.events.size).toBe(0);
     w.retention('restore', 'p');
     await w.drain();
     w.tick(3600e3);
     expect(w.g.events.size).toBe(1);
-    expect(await w.check()).toMatchObject({ passed: true, differences: {} });
+    expectClean(await w.check());
 
     // What the restore does put back is still asked for.
     w.g.events.delete(calendarEventIdForAppointment('ahead'));
@@ -616,11 +643,90 @@ describe('a patient brought back from the archive', () => {
     w.status('new', 'cancelled');
     await w.drain();
     w.tick(3600e3);
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
     w.g.events.delete(calendarEventIdForAppointment('new'));
     expect((await w.check()).differences).toEqual({
       one_main_event: { violations: 1, inProgress: 0 }
     });
+  });
+
+  it('asks for the events of a booking that came with a confirmed identity', async () => {
+    const w = world();
+    w.create('old', at(-3), { patientId: 'p' });
+    w.status('old', 'completed');
+    await w.drain();
+    w.retention('archive', 'p');
+    await w.drain();
+    // Back under a new record; staff then confirm it is the archived one.
+    w.create('new', at(8), { patientId: 'q' });
+    await w.drain();
+    w.retention('restore', 'p', 'q');
+    w.move('new', at(9));
+    await w.drain();
+    w.status('new', 'completed');
+    await w.drain();
+    w.tick(3600e3);
+    expect(w.f.coll('appointments').get('new')!.patientId).toBe('p');
+    expect(w.g.events.size).toBe(2); // the booking and its "改期", not the old one
+    expectClean(await w.check());
+    w.g.events.clear();
+    expect((await w.check()).differences).toEqual({
+      one_main_event: { violations: 1, inProgress: 0 },
+      reschedule_events: { violations: 1, inProgress: 0 }
+    });
+  });
+
+  it('counts the archives of the record that was merged in', async () => {
+    const w = world();
+    w.create('old', at(-3), { patientId: 'p' });
+    await w.drain();
+    w.retention('archive', 'p');
+    await w.drain();
+    w.create('seen', at(-1), { patientId: 'q' });
+    w.status('seen', 'completed');
+    await w.drain();
+    w.retention('archive', 'q');
+    await w.drain();
+    w.retention('restore', 'q');
+    await w.drain();
+    w.create('later', at(8), { patientId: 'q' });
+    await w.drain();
+    w.retention('restore', 'p', 'q');
+    await w.drain();
+    w.tick(3600e3);
+    expect(w.g.events.size).toBe(1);
+    expectClean(await w.check());
+    // The one made after that archive is still asked for.
+    w.g.events.clear();
+    w.status('later', 'completed');
+    w.f.coll('outbox_jobs').clear();
+    expect((await w.check()).differences).toEqual({
+      one_main_event: { violations: 1, inProgress: 0 }
+    });
+  });
+
+  it('goes by the last of several returns', async () => {
+    const w = world();
+    w.create('first', at(0, 8), { patientId: 'p' });
+    await w.drain();
+    w.retention('archive', 'p');
+    await w.drain();
+    w.retention('restore', 'p');
+    await w.drain();
+    w.create('between', at(1), { patientId: 'p' });
+    w.status('between', 'cancelled');
+    await w.drain();
+    w.tick(3600e3);
+    expect(w.g.events.size).toBe(2);
+    expectClean(await w.check());
+    w.retention('archive', 'p');
+    await w.drain();
+    w.tick(6 * 3600e3); // the first booking's time passes in the archive
+    w.retention('restore', 'p');
+    await w.drain();
+    w.tick(3600e3);
+    expect(w.g.events.size).toBe(0);
+    expectClean(await w.check());
   });
 
   it('cannot tell when the record of the restore is unreadable', async () => {
@@ -686,14 +792,17 @@ describe('a difference is seen', () => {
     w.g.events.set('copy1', structuredClone(kept));
     expect((await w.check()).passed).toBe(false);
     w.g.events.delete('copy1');
-    expect((await w.check()).passed).toBe(true);
+    expectClean(await w.check());
 
     w.f.coll('outbox_jobs').set('stuck', {
       appointmentId: 'e2',
       status: 'in_progress',
       createdAt: w.now()
     });
-    expect((await w.check()).passed).toBe(true);
+    expect(await w.check()).toMatchObject({
+      passed: true,
+      differences: { delivery_in_time: { violations: 0, inProgress: 1 } }
+    });
     w.tick(11 * 60e3);
     expect((await w.check()).differences).toEqual({
       delivery_in_time: { violations: 1, inProgress: 0 }
@@ -715,9 +824,10 @@ describe('a clinic with more records than one page', () => {
     for (let i = 0; i < 3; i += 1) await w.drain();
     w.tick(3600e3);
     const run = await w.check();
-    expect(run).toMatchObject({ passed: true, differences: {} });
+    expectClean(run);
     expect(run.checked['one_main_event']).toBe(230);
-    w.g.events.delete(calendarEventIdForAppointment('many_229'));
+    // The last start of all: with its event gone, only page two knows it.
+    w.g.events.delete(calendarEventIdForAppointment('many_179'));
     expect((await w.check()).differences).toEqual({
       one_main_event: { violations: 1, inProgress: 0 }
     });

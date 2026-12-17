@@ -60,7 +60,7 @@ export interface InvariantAppointment {
     readonly eventId: string;
   };
   /**
-   * When the archived patient was last restored, for a booking older than that.
+   * When the patient was last restored, for a booking made before the archive.
    * A restore puts back only open bookings still ahead, and no "改期" event, so
    * for the rest no event is right too; an event that is there must still match.
    */
