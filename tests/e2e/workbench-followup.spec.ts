@@ -550,6 +550,10 @@ test.describe('followup page: the doctor wants a follow-up, not booked yet', () 
       .getByRole('button', { name: '約回診' })
       .click();
     await expect(page.locator('#booking-section')).toBeVisible();
-    await expect(page.locator('#booking-kind')).toHaveValue('follow_up');
+    await expect(
+      page.locator('#booking-kind [value="follow_up"]')
+    ).toBeChecked();
+    await expect(page.locator('.booking-known')).toBeVisible();
+    await expect(page.locator('#booking-patient')).toBeHidden();
   });
 });

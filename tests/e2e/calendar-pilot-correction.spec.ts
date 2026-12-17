@@ -423,11 +423,9 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
       '合成患者甲'
     );
     await expect(page.locator('#booking-slot-hint')).toContainText('2030');
-    await expect(
-      page.locator('#booking-form .field-group').first()
-    ).toBeHidden();
+    await expect(page.locator('#booking-patient')).toBeHidden();
     await page.locator('#booking-items [data-booking-item]').first().check();
-    await page.locator('#booking-notice-channel').selectOption('front_desk');
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
     await page.locator('#booking-form button[type="submit"]').click();
     await expect
       .poll(() => booking)
@@ -476,8 +474,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
       .locator('#booking-suggestion-label')
       .textContent();
     const patientFieldsBeforeOverview = await page
-      .locator('#booking-form .field-group')
-      .first()
+      .locator('#booking-patient')
       .evaluate((fieldset) => ({
         hidden: (fieldset as HTMLElement).hidden,
         labels: fieldset.textContent,
@@ -496,30 +493,27 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     const suggestion = page.locator('#booking-suggestion');
     await expect(suggestion).toHaveJSProperty('hidden', false);
     await expect(suggestion).not.toHaveAttribute('hidden', '');
-    expect(suggestionLabelBeforeOverview).toBe(
-      '為 合成患者乙 建立預約；病患資料已連結，不會建立另一份病患資料。'
+    expect(suggestionLabelBeforeOverview).toContain(
+      '來自 Google 日曆：合成患者乙 2030年'
     );
     await expect(page.locator('#booking-suggestion-label')).toHaveText(
       suggestionLabelBeforeOverview ?? ''
     );
     await expect
       .poll(() =>
-        page
-          .locator('#booking-form .field-group')
-          .first()
-          .evaluate((fieldset) => ({
-            hidden: (fieldset as HTMLElement).hidden,
-            labels: fieldset.textContent,
-            controls: Array.from(
-              fieldset.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
-                'input, select'
-              )
-            ).map((control) => ({
-              id: control.id,
-              value: control.value,
-              disabled: control.disabled
-            }))
+        page.locator('#booking-patient').evaluate((fieldset) => ({
+          hidden: (fieldset as HTMLElement).hidden,
+          labels: fieldset.textContent,
+          controls: Array.from(
+            fieldset.querySelectorAll<HTMLInputElement | HTMLSelectElement>(
+              'input, select'
+            )
+          ).map((control) => ({
+            id: control.id,
+            value: control.value,
+            disabled: control.disabled
           }))
+        }))
       )
       .toEqual(patientFieldsBeforeOverview);
     const ordinaryBookingShortcut = page
@@ -530,9 +524,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     await expect(page.locator('#booking-suggestion')).toBeHidden();
     await expect(page.locator('#booking-suggestion-label')).toHaveText('');
     await expect(page.locator('#booking-name')).toHaveValue('');
-    await expect(
-      page.locator('#booking-form .field-group').first()
-    ).toBeVisible();
+    await expect(page.locator('#booking-patient')).toBeVisible();
 
     // A Calendar logout whose server teardown fails still logs out of the
     // local workbench. Local credentials cannot restore server authority;
@@ -591,8 +583,8 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     await page.locator('#booking-phone').fill('0998765432');
     await page.locator('#booking-birth-month').fill('04');
     await page.locator('#booking-birth-day').fill('09');
-    await page.locator('#booking-nationality').selectOption('domestic');
-    await page.locator('#booking-notice-channel').selectOption('front_desk');
+    await page.locator('#booking-nationality [value="domestic"]').check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
     await page.locator('#booking-items [data-booking-item]').first().check();
     await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();

@@ -63,6 +63,11 @@ export type Seed = {
   ownerFail?: string[];
   /** 寫入多等一會兒才回（看「處理中」用）。 */
   writeDelay?: number;
+  /** 建立預約依序先回這些失敗，用完才成功。 */
+  bookingFails?: {
+    status: number;
+    error: { code: string; message?: string; reason?: string };
+  }[];
 };
 
 export async function serve(page: Page, seed: Seed = {}) {
@@ -70,6 +75,7 @@ export async function serve(page: Page, seed: Seed = {}) {
   const rows = structuredClone(seed.rows ?? []);
   const stale = new Set(seed.staleOnce ?? []);
   const posted: Posted[] = [];
+  const fails = [...(seed.bookingFails ?? [])];
   const reads = { contacts: 0 };
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -88,7 +94,13 @@ export async function serve(page: Page, seed: Seed = {}) {
             kind: 'follow_up',
             startsAt: hours(72),
             available: true
-          }
+          },
+          ...[48, 48.5].map((ahead, index) => ({
+            slotId: `slot_initial_open_${index ? 'second' : 'first'}`,
+            kind: 'initial',
+            startsAt: hours(ahead),
+            available: true
+          }))
         ]
       });
     if (path === '/v1/schedule')
@@ -160,6 +172,9 @@ export async function serve(page: Page, seed: Seed = {}) {
     }
     if (path === '/v1/bookings' && method === 'POST') {
       posted.push({ path, body });
+      const refused = fails.shift();
+      if (refused !== undefined)
+        return json({ error: refused.error }, refused.status);
       return json(
         {
           appointmentId: 'appointment_followup_new',

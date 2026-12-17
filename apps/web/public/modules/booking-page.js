@@ -5,10 +5,10 @@ import {
   NOTICE_CHANNELS,
   PERMISSIONS
 } from './constants.js';
-import { dayText, followUpQueues, noticeMemory } from './contact-view-model.js';
+import { followUpQueues, noticeMemory } from './contact-view-model.js';
 import { phoneError, phoneHint, upsertPatient } from './patient-registry.js';
 import { hasPermission } from './permissions.js';
-import { slotWhen } from './slot-calendar.js';
+import { dayText, slotWhen } from './slot-calendar.js';
 import { renderTagOptions } from './tag-picker.js';
 import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
@@ -212,19 +212,19 @@ export function failedField(error) {
 
 // ---- 畫面 ----
 
-const chips = (name, options) =>
+const chips = (name, options, required = false) =>
   options
     .map(
       ({ id, label }, index) =>
-        `<label class="tag-option"><input type="radio" name="${name}" value="${id}"${index === 0 ? ' required' : ''}>${escapeHtml(label)}</label>`
+        `<label class="tag-option"><input type="radio" name="${name}" value="${id}"${required && index === 0 ? ' required' : ''}>${escapeHtml(label)}</label>`
     )
     .join('');
 
 function fillChoices({ elements }) {
   for (const [id, html] of [
     ['booking-kind', chips('bookingKind', KINDS)],
-    ['booking-nationality', chips('nationality', NATIONALITIES)],
-    ['booking-notice-channel', chips('noticeChannel', NOTICE_CHANNELS)],
+    ['booking-nationality', chips('nationality', NATIONALITIES, true)],
+    ['booking-notice-channel', chips('noticeChannel', NOTICE_CHANNELS, true)],
     [
       'booking-items',
       renderTagOptions(BOOKABLE_ITEMS, [], { data: 'data-booking-item' })

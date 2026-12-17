@@ -242,6 +242,8 @@
 }
 .booking-done b {
   font-size: var(--text-md);
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }
 .booking-done .booking-done-note {
   color: var(--danger);

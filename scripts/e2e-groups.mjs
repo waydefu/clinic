@@ -38,6 +38,7 @@ export const E2E_GROUPS = {
     'legacy-login-flash.spec.ts',
     'signin.spec.ts',
     'week-calendar.spec.ts',
+    'workbench-booking.spec.ts',
     'workbench-followup.spec.ts',
     'workbench-lifecycle.spec.ts'
   ],

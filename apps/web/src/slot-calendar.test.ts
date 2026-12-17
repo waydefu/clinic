@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   addDays,
+  dayParts,
+  dayText,
   firstDayIn,
   groupByDay,
   model,
@@ -10,6 +12,7 @@ import {
   moveListed,
   opening,
   shiftMonth,
+  slotWhen,
   weekdayIndex
 } from '../public/modules/slot-calendar.js';
 
@@ -55,14 +58,58 @@ describe('slot calendar model', () => {
     expect(shiftMonth('2026-01', -1)).toBe('2025-12');
   });
 
-  it('lays a month out Monday first with blanks before day one', () => {
+  it('lays a month out Sunday first with blanks before day one', () => {
     // 2026-12-01 is a Tuesday.
     const cells = monthCells('2026-12');
-    expect(weekdayIndex('2026-12-01')).toBe(1);
-    expect(cells.slice(0, 2)).toEqual([null, '2026-12-01']);
-    expect(cells).toHaveLength(1 + 31);
+    expect(weekdayIndex('2026-12-01')).toBe(2);
+    expect(cells.slice(0, 3)).toEqual([null, null, '2026-12-01']);
+    expect(cells).toHaveLength(2 + 31);
     expect(cells.at(-1)).toBe('2026-12-31');
     expect(monthCells('2028-02').filter(Boolean)).toHaveLength(29);
+  });
+
+  it('opens on the first open day from the date the doctor asked for', () => {
+    const m = model(slots)!;
+    expect(opening(m, undefined, slots, '2027-01-02')).toEqual({
+      ym: '2027-01',
+      focusDate: '2027-01-05',
+      selectedDay: undefined
+    });
+    // Nothing open from that day on in that month: show the month anyway.
+    expect(opening(m, undefined, slots, '2027-01-20').ym).toBe('2027-01');
+    // Outside the readable range the normal opening rule applies.
+    expect(opening(m, undefined, slots, '2028-03-01').ym).toBe('2026-12');
+    expect(opening(m, 'a', slots, '2027-01-02').selectedDay).toBe('2026-12-20');
+  });
+
+  it('splits a day into morning, afternoon and evening, skipping empty parts', () => {
+    const at = (id: string, taipei: string) =>
+      slot(id, new Date(`2026-12-20T${taipei}:00+08:00`).toISOString());
+    const parts = (list: ReturnType<typeof slot>[]) =>
+      dayParts(list).map(([name, items]: any) => [
+        name,
+        items.map((item: any) => item.id)
+      ]);
+    expect(
+      parts([
+        at('a', '11:59'),
+        at('b', '12:00'),
+        at('c', '17:59'),
+        at('d', '18:00')
+      ])
+    ).toEqual([
+      ['上午', ['a']],
+      ['下午', ['b', 'c']],
+      ['晚上', ['d']]
+    ]);
+    expect(parts([at('d', '19:30')])).toEqual([['晚上', ['d']]]);
+    expect(parts([])).toEqual([]);
+  });
+
+  it('names the year only when it is not this year', () => {
+    expect(dayText('2026-12-18', '2026-12-01')).toBe('12月18日（五）');
+    expect(dayText('2027-01-05', '2026-12-31')).toBe('2027年1月5日（二）');
+    expect(slotWhen('2031-03-03T06:00:00Z')).toBe('2031年3月3日（一）14:00');
   });
 
   it('a day without slots is not in the selectable set, the last day is', () => {

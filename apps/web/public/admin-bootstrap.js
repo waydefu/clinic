@@ -1937,11 +1937,14 @@ function openBookingWorkflow({ focusFirstField = false } = {}) {
       elements.status,
       focusFirstField ? 'instant' : undefined
     );
-    const target = focusFirstField
-      ? elements['booking-kind'].querySelector('input')
-      : elements['booking-heading'];
-    target?.setAttribute('tabindex', '-1');
-    target?.focus({ preventScroll: !focusFirstField });
+    // 選項膠囊跟著那一頁的程式一起載入；還沒載好時先停在標題。
+    const first = focusFirstField
+      ? elements['booking-kind'].querySelector(':checked')
+      : null;
+    if (first === null) elements['booking-heading'].tabIndex = -1;
+    (first ?? elements['booking-heading']).focus({
+      preventScroll: first === null
+    });
   }, 0);
 }
 
@@ -2051,7 +2054,7 @@ const CARD_ACTIONS = {
     body: ({ reason }) => ({ flagged: true, reason })
   },
   revert: {
-    path: 'revert-arrival',
+    path: 'arrival-correction',
     pending: '處理中…',
     working: '正在把到診改回已約，請稍候。',
     done: (who) => `${who}已改回已約。`,
@@ -2490,7 +2493,10 @@ onRows('click', async (event) => {
 
   // 刪除是唯一需要理由的處置：紀錄消失後，稽核事件是它存在過的唯一證據。
   if (action === 'delete') {
-    // 只有管理者與維護者能刪（不再開放委派給櫃台），所以不需要授權碼。
+    // 管理者天生就能刪，不必輸入授權碼；櫃台是被委派的，同一步要出示授權碼。
+    const needsAuthorization = (state.session?.delegatable ?? []).includes(
+      PERMISSIONS.DELETE_APPOINTMENT
+    );
     const answer = await confirmWithReason(
       `刪除 ${appointmentTarget(state, id)} 的預約紀錄？時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（稽核仍會留下這次刪除）。此動作無法復原。`,
       {
@@ -2499,7 +2505,10 @@ onRows('click', async (event) => {
         placeholder: '請選擇刪除理由',
         title: '刪除預約紀錄？',
         confirmLabel: '刪除紀錄',
-        cancelLabel: '返回'
+        cancelLabel: '返回',
+        ...(needsAuthorization
+          ? { secret: { label: '管理者提供的授權碼' } }
+          : {})
       }
     );
     if (answer === undefined) return;
@@ -2509,7 +2518,8 @@ onRows('click', async (event) => {
       pendingMessage: '正在刪除預約紀錄，請稍候。',
       action: () =>
         post(`/bookings/${id}/delete`, {
-          reasonCode: answer.reasonCode
+          reasonCode: answer.reasonCode,
+          authorizationSecret: answer.secret
         }),
       onSuccess: () =>
         message('預約紀錄已刪除，時段已釋放，稽核已留存。', 'success'),

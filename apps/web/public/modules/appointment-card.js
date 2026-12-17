@@ -23,9 +23,10 @@ import {
 } from './admin-view.js';
 
 export const FLAG_REASON_MAX = 40;
+/** 代碼與 packages/contracts 的 ArrivalCorrectionReasonSchema 相同。 */
 export const REVERT_REASONS = Object.freeze([
-  { id: 'pressed_wrong', label: '按錯人' },
-  { id: 'not_arrived', label: '客人其實還沒到' }
+  { id: 'arrival_wrong_patient', label: '按錯人' },
+  { id: 'arrival_not_yet_here', label: '客人其實還沒到' }
 ]);
 
 const NATIONALITY = { domestic: '本國', foreign: '外國' };
@@ -96,7 +97,7 @@ export function cardActions(
       appointment.patientFlagged === true ? '解除注意' : '加上注意',
       'alert'
     );
-  if (status === 'arrived' && isToday && supervisor)
+  if (online && status === 'arrived' && isToday && supervisor)
     add('revert_arrival', '到診改回', 'refresh');
   if (
     online &&
@@ -109,7 +110,8 @@ export function cardActions(
   if (open) add('cancel', '取消預約', 'can', { danger: true });
   if (unstarted || status === 'arrived')
     add('no_show', '未到', 'noShow', { danger: true });
-  if (own.includes(PERMISSIONS.DELETE_APPOINTMENT))
+  // 櫃台被委派時也能刪，按下去要出示授權碼（D-006；線上沒有委派）。
+  if ([...own, ...delegated].includes(PERMISSIONS.DELETE_APPOINTMENT))
     add('delete', '刪除紀錄', 'bin', { danger: true });
   return list;
 }

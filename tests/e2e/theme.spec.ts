@@ -8,6 +8,7 @@ import {
   chooseCalendarSlot,
   createBooking,
   login,
+  openBooked,
   openCard,
   showPanel,
   suppressDailyNotice
@@ -407,14 +408,16 @@ test.describe('動效系統', () => {
       await page.locator('#booking-phone').fill('0912345678');
       await page.locator('#booking-birth-month').fill('05');
       await page.locator('#booking-birth-day').fill('20');
-      await page.locator('#booking-nationality').selectOption('domestic');
-      await page.locator('#booking-notice-channel').selectOption('front_desk');
-      await page.locator('#booking-kind').selectOption('initial');
+      await page.locator('#booking-nationality [value="domestic"]').check();
+      await page
+        .locator('#booking-notice-channel [value="front_desk"]')
+        .check();
+      await page.locator('#booking-kind [value="initial"]').check();
       // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
       await page.locator('#booking-items [data-booking-item]').first().check();
       await chooseCalendarSlot(page.locator('#slots'));
       await page.locator('#booking-form button[type="submit"]').click();
-      await expect(page.locator('#status')).toContainText('預約已建立');
+      await openBooked(page, '動效測試');
       await page.locator('#appointment-status-filter').selectOption('all');
 
       const row = page.locator('.appointment-row').first();
@@ -491,14 +494,16 @@ test.describe('動效系統', () => {
       await page.locator('#booking-phone').fill('0912345678');
       await page.locator('#booking-birth-month').fill('05');
       await page.locator('#booking-birth-day').fill('20');
-      await page.locator('#booking-nationality').selectOption('domestic');
-      await page.locator('#booking-notice-channel').selectOption('front_desk');
-      await page.locator('#booking-kind').selectOption('initial');
+      await page.locator('#booking-nationality [value="domestic"]').check();
+      await page
+        .locator('#booking-notice-channel [value="front_desk"]')
+        .check();
+      await page.locator('#booking-kind [value="initial"]').check();
       // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
       await page.locator('#booking-items [data-booking-item]').first().check();
       await chooseCalendarSlot(page.locator('#slots'));
       await page.locator('#booking-form button[type="submit"]').click();
-      await expect(page.locator('#status')).toContainText('預約已建立');
+      await openBooked(page, '動效測試');
       await page.locator('#appointment-status-filter').selectOption('all');
 
       await page
@@ -746,10 +751,15 @@ for (const theme of THEMES) {
         for (const selector of [
           '#booking-name',
           '#booking-phone',
-          '#booking-nationality',
-          '#slots .sc-day:not(.is-empty)'
+          '#booking-nationality .tag-option'
         ])
           expectField(await measure(page, selector), `${width} ${selector}`);
+        // 可約的日子是淡底加粗字，沒有外框：量字和底色。
+        const day = await measure(page, '#slots .sc-day:not(.is-empty)');
+        expect(
+          contrast(day.color, day.background),
+          `${width} 可約的日子`
+        ).toBeGreaterThanOrEqual(4.5);
         await showPanel(page, 'appointments-section');
         for (const selector of [
           '#appointment-search',

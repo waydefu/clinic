@@ -1,3 +1,4 @@
+import { CorrectArrivalRequestSchema } from '@beauessence/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -6,7 +7,10 @@ import {
   renderTodaySummary,
   todayEntries
 } from '../public/modules/admin-view.js';
-import { cardActions } from '../public/modules/appointment-card.js';
+import {
+  cardActions,
+  REVERT_REASONS
+} from '../public/modules/appointment-card.js';
 import { PERMISSIONS } from '../public/modules/constants.js';
 import { mapInternalTestBookingRequest } from '../public/modules/internal-test-booking-transport.js';
 import { initialState } from '../public/modules/state-schema.js';
@@ -66,6 +70,15 @@ describe('角色 × 狀態：卡片裡看得到的動作', () => {
     expect(list).not.toContain('flag_set');
   });
 
+  it('櫃台被委派刪除時看得到刪除，排在最後', () => {
+    const a = row('a1', '10:00');
+    const state = build([a], FRONT);
+    state.session.delegatable = [PERMISSIONS.DELETE_APPOINTMENT];
+    expect(ids(state, a).slice(-3)).toEqual(['cancel', 'no_show', 'delete']);
+    // 委派的只有刪除；注意標記與到診改回仍是主管與維護者的事。
+    expect(ids(state, a)).not.toContain('flag_set');
+  });
+
   it('主管：多了加上注意與刪除，危險動作排最後', () => {
     const a = row('a1', '10:00');
     const list = ids(build([a], MANAGER, 'manager'), a);
@@ -91,6 +104,9 @@ describe('角色 × 狀態：卡片裡看得到的動作', () => {
     expect(ids(build([other], MANAGER, 'manager'), other)).not.toContain(
       'revert_arrival'
     );
+    // 本機示範沒有這個端點，不給按了會失敗的動作。
+    const local = { ...build([a], MANAGER, 'manager'), online: false };
+    expect(ids(local, a)).not.toContain('revert_arrival');
   });
 
   it('已完成沒有改期與取消；刪除仍在（有權限時）', () => {
@@ -204,5 +220,28 @@ describe('櫃台取消與改期要帶「是誰要改的」', () => {
     expect(
       body('/bookings/appointment_001/cancel', { changeRequestedBy: 'x' })
     ).not.toHaveProperty('changeRequestedBy');
+  });
+});
+
+describe('到診改回送出的內容', () => {
+  it('走伺服器的到診更正，理由是合約裡的代碼', () => {
+    for (const { id } of REVERT_REASONS)
+      expect(
+        CorrectArrivalRequestSchema.safeParse({
+          idempotencyKey: 'idem_synthetic_arrival',
+          reasonCode: id
+        }).success
+      ).toBe(true);
+    expect(
+      mapInternalTestBookingRequest(
+        '/bookings/appointment_a/arrival-correction',
+        'POST',
+        { reasonCode: 'arrival_wrong_patient' }
+      )
+    ).toMatchObject({
+      url: '/v1/bookings/appointment_a/arrival-correction',
+      method: 'POST',
+      body: { reasonCode: 'arrival_wrong_patient' }
+    });
   });
 });

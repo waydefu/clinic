@@ -10,6 +10,7 @@ import {
   chooseWho,
   openCard,
   login,
+  openBooked,
   showPanel,
   setWorkbenchTime,
   showAllAppointments,
@@ -463,15 +464,15 @@ async function fillStaffOptInCreateForm(
   await page.locator('#booking-phone').fill('0912345678');
   await page.locator('#booking-birth-month').fill('05');
   await page.locator('#booking-birth-day').fill('20');
-  await page.locator('#booking-nationality').selectOption('domestic');
-  await page.locator('#booking-notice-channel').selectOption('front_desk');
-  await page.locator('#booking-kind').selectOption('initial');
+  await page.locator('#booking-nationality [value="domestic"]').check();
+  await page.locator('#booking-notice-channel [value="front_desk"]').check();
+  await page.locator('#booking-kind [value="initial"]').check();
   await page.locator('#booking-items [data-booking-item]').first().check();
   if (noteText !== undefined)
     await page.locator('#booking-note').fill(noteText);
   await chooseCalendarSlot(page.locator('#slots'), slotId);
   await page.locator('#booking-form button[type="submit"]').click();
-  await expect(page.locator('#status')).toContainText('預約已建立');
+  await openBooked(page, '測試患者甲');
 }
 
 function upcomingIso(hoursFromNow: number): string {
@@ -5897,13 +5898,13 @@ test.describe('consultants and the attention flag online', () => {
     await page.locator('#booking-phone').fill('0912345678');
     await page.locator('#booking-birth-month').fill('05');
     await page.locator('#booking-birth-day').fill('20');
-    await page.locator('#booking-nationality').selectOption('domestic');
-    await page.locator('#booking-notice-channel').selectOption('front_desk');
+    await page.locator('#booking-nationality [value="domestic"]').check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
     await page.locator('#booking-items [data-booking-item]').first().check();
     await field.selectOption('consultant_b');
     await chooseCalendarSlot(page.locator('#slots'), 'slot_consultant_open');
     await page.locator('#booking-form button[type="submit"]').click();
-    await expect(page.locator('#status')).toContainText('預約已建立');
+    await openBooked(page, '測試患者甲');
     expect(
       server.posted.find((item) => item.path === '/v1/bookings')?.body
     ).toMatchObject({
@@ -5990,7 +5991,7 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
   // 讀不到時說得出是哪個月，按重試就好。
   failing = true;
   await month.selectOption('2031-04');
-  await expect(slots).toContainText('4 月的時段讀不到，請再試一次。');
+  await expect(slots).toContainText('4月的時段讀不到，請再試一次。');
   failing = false;
   await slots.getByRole('button', { name: '重試' }).press('Enter');
   await expect(month).toBeFocused();
@@ -6011,9 +6012,7 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
     slots.locator('[data-select-slot="slot_20310408_1230"]')
   ).toHaveAttribute('aria-pressed', 'true');
   await expect(hint).toContainText('2031年4月8日');
-  expect(await month.locator('option').last().textContent()).toBe(
-    '2032 年 4 月'
-  );
+  expect(await month.locator('option').last().textContent()).toBe('2032年4月');
 
   // 選好之後再往後翻很多個月，更新也不能把選好的時段弄丟。
   for (const next of ['2031-05', '2031-06', '2031-07', '2031-08']) {
@@ -6031,7 +6030,7 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
   await expect
     .poll(() => reads)
     .toEqual(['near', '2031-07', '2031-04', '2031-08']);
-  await expect(slots.locator('.sc-picked')).toContainText('2031 年 4 月 8 日');
+  await expect(slots.locator('.sc-picked')).toContainText('2031年4月8日');
   await expect(hint).toContainText('2031年4月8日');
 
   // 從日曆帶入的事件在還沒讀到的月份：讀回來再說能不能約。
@@ -6047,8 +6046,8 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
       })
     )
   );
-  await expect(page.locator('#booking-form-status')).toContainText(
-    '已帶入 合成客人甲 與事件時間'
+  await expect(page.locator('#booking-suggestion-label')).toContainText(
+    '來自 Google 日曆：合成客人甲 2032年3月8日（一）12:30'
   );
   await expect(month).toHaveValue('2032-03');
   await expect(hint).toContainText('2032年3月8日');

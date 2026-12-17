@@ -117,8 +117,7 @@ export async function waitForScrollIdle(page: Page): Promise<void> {
 /**
  * 建立一筆預約，走與操作者相同的表單流程。
  *
- * 表單在「建立預約」面板；送出成功後工作臺會換到「找預約」面板。等的是「預約已建立」
- * 這句真的出現，太早返回的話，下一次呼叫會在換面板的途中開始填表。
+ * 送出成功後留在同一頁，寫「已約好：…」；這裡接著按「看這一筆」，回來時停在「找預約」。
  */
 export async function createBooking(
   page: Page,
@@ -127,7 +126,8 @@ export async function createBooking(
     phone = '0912345678',
     birth = { month: '05', day: '20' },
     nationality = 'domestic',
-    lastSlot = false
+    lastSlot = false,
+    stay = false
   }: {
     name?: string;
     phone?: string;
@@ -135,6 +135,8 @@ export async function createBooking(
     nationality?: 'domestic' | 'foreign';
     /** 改選可約範圍最後一天的最後一個時段（F-W12-39）。 */
     lastSlot?: boolean;
+    /** 停在建好的結果，不按「看這一筆」。 */
+    stay?: boolean;
   } = {}
 ): Promise<void> {
   await page.goto('/staff#booking-section');
@@ -151,9 +153,9 @@ export async function createBooking(
   // BOOKING-MINIMIZATION-2026-09-22：生日只收月日，國籍本國／外國。
   await page.locator('#booking-birth-month').fill(birth.month);
   await page.locator('#booking-birth-day').fill(birth.day);
-  await page.locator('#booking-nationality').selectOption(nationality);
-  await page.locator('#booking-notice-channel').selectOption('front_desk');
-  await page.locator('#booking-kind').selectOption('initial');
+  await page.locator(`#booking-nationality [value="${nationality}"]`).check();
+  await page.locator('#booking-notice-channel [value="front_desk"]').check();
+  await page.locator('#booking-kind [value="initial"]').check();
   // 療程自 2026-07-27 起是可複選（W5），而且**至少要一項**。先前是 `<select>`，
   // 永遠有一個預設值，所以這個 helper 從來不必碰它。
   await page.locator('#booking-items [data-booking-item]').first().check();
@@ -183,11 +185,19 @@ export async function createBooking(
   );
   await waitForScrollIdle(page);
   await submit.click();
-  await expect(page.locator('#status')).toContainText(`預約已建立：${name}`);
   // 畫面不能出現亂碼編號（預約 id、hash）。
-  await expect(page.locator('#status')).not.toHaveText(
+  await expect(page.locator('#booking-done')).not.toHaveText(
     /[0-9a-f]{32}|appointment_/
   );
+  if (!stay) await openBooked(page, name);
+}
+
+/** 建立預約送出之後：等結果出現，按「看這一筆」到「找預約」。 */
+export async function openBooked(page: Page, name = ''): Promise<void> {
+  const done = page.locator('#booking-done');
+  await expect(done).toContainText(`已約好：${name}`);
+  await done.getByRole('button', { name: '看這一筆' }).click();
+  await expect(page.locator('#appointments-section')).toBeVisible();
 }
 
 /** 合成狀態在瀏覽器裡的鍵。改版時 state-schema.js 與這裡要一起改。 */

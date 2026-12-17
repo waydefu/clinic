@@ -3374,6 +3374,32 @@ describe('commitInternalTestBookingWrite', () => {
 });
 
 describe('staff follow-up booking and arrived reschedule', () => {
+  it('registers a customer from before launch with an intake and no patient id', () => {
+    const patient = {
+      name: 'synthetic_person',
+      phone: '0912000333',
+      birthDate: '--05-20',
+      nationality: 'domestic'
+    };
+    const mapped = mapInternalTestBookingRequest('/bookings', 'POST', {
+      slotId: 'slot_001',
+      bookingKind: 'follow_up',
+      origin: 'staff',
+      preLaunchPatient: true,
+      patient,
+      onBehalfPatientId: 'patient_local_001',
+      itemIds: ['service_snoring'],
+      noteTags: [],
+      noticeChannel: 'phone'
+    });
+    expect(mapped?.body).toMatchObject({
+      bookingKind: 'follow_up',
+      preLaunchPatient: true,
+      intake: patient
+    });
+    expect(mapped?.body).not.toHaveProperty('onBehalfPatientId');
+  });
+
   it('sends a follow-up on the server patient id, never as an intake', () => {
     const mapped = mapInternalTestBookingRequest('/bookings', 'POST', {
       slotId: 'slot_001',

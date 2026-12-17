@@ -285,11 +285,13 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       }
     };
   }
-  // 到診改回已約（按錯人）：伺服器要有這條路徑；沒有時畫面會顯示失敗原因。
-  const revert = /^\/bookings\/([A-Za-z0-9_-]+)\/revert-arrival$/.exec(path);
+  // 到診改回已約（按錯人）：只有主管與維護者、預約當天。
+  const revert = /^\/bookings\/([A-Za-z0-9_-]+)\/arrival-correction$/.exec(
+    path
+  );
   if (verb === 'POST' && revert !== null) {
     return {
-      url: `/v1/bookings/${revert[1]}/revert-arrival`,
+      url: `/v1/bookings/${revert[1]}/arrival-correction`,
       method: 'POST',
       body: {
         idempotencyKey: idempotencyKey(),
@@ -812,13 +814,13 @@ export function applyEditWrite(state, path, body, result, now) {
     return true;
   }
   const edit =
-    /^\/bookings\/([^/]+)\/(notes|complete-without-card|revert-arrival)$/.exec(
+    /^\/bookings\/([^/]+)\/(notes|complete-without-card|arrival-correction)$/.exec(
       path
     );
   if (edit === null) return false;
   const appointment = state.appointments.find((item) => item.id === edit[1]);
   if (appointment === undefined) return true;
-  if (edit[2] === 'revert-arrival') {
+  if (edit[2] === 'arrival-correction') {
     appointment.status = 'confirmed';
     appointment.updatedAt = now;
     return true;

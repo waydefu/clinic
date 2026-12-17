@@ -253,13 +253,14 @@ describe('roster maintenance and the booking form', () => {
     const host = {
       querySelector: () => ({ after: (el: Row) => created.push(el) })
     };
-    const slotGroup = {
+    const noticeField = {
       insertAdjacentHTML: vi.fn(),
       previousElementSibling: { dataset: {}, querySelector: () => ({}) }
     };
     const fake = (id: string) =>
-      ({ 'accounts-section': host, 'booking-slot-group': slotGroup })[id] ??
-      null;
+      ({ 'accounts-section': host, 'booking-notice-channel': noticeField })[
+        id
+      ] ?? null;
     vi.stubGlobal('document', {
       getElementById: fake,
       createElement: () => ({
@@ -272,7 +273,7 @@ describe('roster maintenance and the booking form', () => {
     });
     sync(build([], FRONT_DESK));
     expect(created).toHaveLength(0);
-    expect(slotGroup.insertAdjacentHTML).toHaveBeenCalledTimes(1);
+    expect(noticeField.insertAdjacentHTML).toHaveBeenCalledTimes(1);
     sync(build([], MANAGER));
     expect(created).toHaveLength(1);
     expect((created[0] as any).innerHTML).toContain('data-consultant-add');

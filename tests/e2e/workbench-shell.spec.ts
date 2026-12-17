@@ -123,13 +123,13 @@ test.describe('跳轉先換面板再聚焦', () => {
     expect(new URL(page.url()).hash).toBe('#booking-section');
   });
 
-  test('Alt+N 從任何面板都到建立預約並聚焦姓名', async ({ page }) => {
+  test('Alt+N 從任何面板都到建立預約並聚焦第一個選項', async ({ page }) => {
     await login(page);
     await page.locator('[data-workspace-nav][href="#week-section"]').click();
     await expectOnlyPanel(page, 'week-section');
     await page.keyboard.press('Alt+N');
     await expectOnlyPanel(page, 'booking-section');
-    await expect(page.locator('#booking-name')).toBeFocused();
+    await expect(page.locator('#booking-kind [value="initial"]')).toBeFocused();
   });
 
   test('/ 從任何面板都到找預約並聚焦搜尋', async ({ page }) => {

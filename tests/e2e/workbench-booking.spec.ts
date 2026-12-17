@@ -1,0 +1,317 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { hours, serve, visit, type Seed } from './support/followup';
+import { chooseCalendarSlot, login, showPanel } from './support/workbench';
+
+// 建立預約頁：打開到送出的每一步，以及伺服器拒絕時話寫在哪裡、焦點去哪裡。
+
+const submit = (page: Page) =>
+  page.locator('#booking-form button[type="submit"]');
+const chip = (page: Page, group: string, value: string) =>
+  page.locator(`#booking-${group} [value="${value}"]`);
+
+async function openOnline(page: Page, seed: Seed = {}) {
+  const server = await serve(page, seed);
+  await login(page, 'front', {
+    fresh: true,
+    path: '/staff?internalTestBooking=1'
+  });
+  await showPanel(page, 'booking-section');
+  await expect(page.locator('#booking-form')).toBeVisible();
+  return server;
+}
+
+async function fillIdentity(page: Page, name = '合成客人甲') {
+  await page.locator('#booking-name').fill(name);
+  await page.locator('#booking-phone').fill('0912000999');
+  await page.locator('#booking-birth-month').fill('5');
+  await page.locator('#booking-birth-day').fill('20');
+  await chip(page, 'nationality', 'domestic').check();
+}
+
+async function fillVisit(page: Page) {
+  await page.locator('#booking-items [data-booking-item]').first().check();
+  await chip(page, 'notice-channel', 'phone').check();
+}
+
+const bookings = (server: Awaited<ReturnType<typeof serve>>) =>
+  server.posted.filter((item) => item.path === '/v1/bookings');
+
+const due = (id: string, name: string, days: number) =>
+  visit(id, {
+    patient: { name, phone: '0912000222' },
+    followUp: { decision: 'required', dueAt: hours(24 * days), current: true }
+  });
+
+test.describe('填表', () => {
+  test('膠囊用鍵盤就能選，送出的內容和用滑鼠一樣', async ({ page }) => {
+    const server = await openOnline(page);
+    await chooseCalendarSlot(page.locator('#slots'));
+    await fillIdentity(page);
+
+    // 單選組：方向鍵換選項，Tab 一次就離開整組。
+    await chip(page, 'nationality', 'domestic').focus();
+    await page.keyboard.press('ArrowRight');
+    await expect(chip(page, 'nationality', 'foreign')).toBeChecked();
+    await page.keyboard.press('ArrowLeft');
+    await expect(chip(page, 'nationality', 'domestic')).toBeChecked();
+    await page.keyboard.press('Tab');
+    const first = page.locator('#booking-items [data-booking-item]').first();
+    await expect(first).toBeFocused();
+    await page.keyboard.press('Space');
+    await expect(first).toBeChecked();
+    await chip(page, 'notice-channel', 'front_desk').focus();
+    await page.keyboard.press('Space');
+    await page.keyboard.press('ArrowRight');
+    await expect(chip(page, 'notice-channel', 'phone')).toBeChecked();
+    await page.locator('#booking-note').focus();
+    await page.keyboard.press('Enter');
+
+    await expect(page.locator('#booking-done')).toContainText(
+      '已約好：合成客人甲'
+    );
+    expect(bookings(server)).toHaveLength(1);
+    expect(bookings(server)[0]!.body).toMatchObject({
+      bookingKind: 'initial',
+      noticeChannel: 'phone',
+      intake: {
+        name: '合成客人甲',
+        phone: '0912000999',
+        birthDate: '--05-20',
+        nationality: 'domestic'
+      }
+    });
+    expect(bookings(server)[0]!.body).not.toHaveProperty('preLaunchPatient');
+  });
+
+  for (const [width, height] of [
+    [390, 844],
+    [1280, 800]
+  ] as const)
+    test(`用 Tab 走過每一欄，底部的條不蓋住正在填的欄位（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height });
+      await openOnline(page);
+      await page.locator('#booking-name').focus();
+      const seen: string[] = [];
+      for (let step = 0; step < 30; step += 1) {
+        const at = await page.evaluate(() => {
+          const field = document.activeElement as HTMLElement;
+          const dock = document.querySelector('#booking-dock')!;
+          if (dock.contains(field)) return undefined;
+          const shown = (
+            field.closest('.tag-option') ?? field
+          ).getBoundingClientRect();
+          return {
+            id: field.id || (field as HTMLInputElement).name,
+            covered: shown.bottom - dock.getBoundingClientRect().top,
+            above: shown.top
+          };
+        });
+        if (at === undefined) break;
+        seen.push(at.id);
+        expect(at.covered, at.id).toBeLessThanOrEqual(0);
+        expect(at.above, at.id).toBeGreaterThanOrEqual(0);
+        await page.keyboard.press('Tab');
+      }
+      expect(seen).toEqual(
+        expect.arrayContaining([
+          'booking-phone',
+          'nationality',
+          'booking-note',
+          'booking-consultant',
+          'noticeChannel'
+        ])
+      );
+    });
+
+  test('填到一半去別頁，回來內容還在並說是誰的；清掉重填就全空', async ({
+    page
+  }) => {
+    await openOnline(page);
+    await fillIdentity(page, '合成客人乙');
+    await showPanel(page, 'overview');
+    await showPanel(page, 'booking-section');
+    const draft = page.locator('#booking-draft');
+    await expect(draft).toContainText(
+      '上次填到一半的是 合成客人乙，內容還在。'
+    );
+    await expect(page.locator('#booking-name')).toHaveValue('合成客人乙');
+    await draft.getByRole('button', { name: '清掉重填' }).click();
+    await expect(draft).toBeHidden();
+    await expect(page.locator('#booking-name')).toHaveValue('');
+    await expect(page.locator('#booking-nationality :checked')).toHaveCount(0);
+  });
+
+  test('「先不要」：沒填直接回上一頁，填過先問', async ({ page }) => {
+    await openOnline(page);
+    await showPanel(page, 'week-section');
+    await showPanel(page, 'booking-section');
+    const leave = page.locator('#booking-leave');
+    await leave.click();
+    await expect(page.locator('#week-section')).toBeVisible();
+
+    await showPanel(page, 'booking-section');
+    await page.locator('#booking-name').fill('合成客人丙');
+    await leave.click();
+    const dialog = page.locator('.confirm-dialog');
+    await dialog.getByRole('button', { name: '繼續填' }).click();
+    await expect(page.locator('#booking-name')).toHaveValue('合成客人丙');
+    await leave.click();
+    await dialog.getByRole('button', { name: '清掉並離開' }).click();
+    await expect(page.locator('#week-section')).toBeVisible();
+    await showPanel(page, 'booking-section');
+    await expect(page.locator('#booking-name')).toHaveValue('');
+    await expect(page.locator('#booking-draft')).toBeHidden();
+  });
+
+  test('同一支電話已經有預約時，填電話當下就說是哪一筆', async ({ page }) => {
+    await openOnline(page, {
+      rows: [
+        visit('appointment_upcoming', {
+          status: 'confirmed',
+          startsAt: hours(50),
+          endsAt: hours(50.5),
+          patient: { name: '合成客人丁', phone: '0912000999' }
+        })
+      ]
+    });
+    await page.locator('#booking-phone').fill('0912000999');
+    await expect(page.locator('#booking-phone-hint')).toContainText(
+      '這支電話已經有預約：合成客人丁'
+    );
+    await page.locator('#booking-phone').fill('0912000998');
+    await expect(page.locator('#booking-phone-hint')).toHaveText('');
+  });
+});
+
+test.describe('回診', () => {
+  test('從名單選一位：醫師希望的日期早的在前，只送患者編號', async ({
+    page
+  }) => {
+    const server = await openOnline(page, {
+      rows: [
+        due('appointment_later', '合成客人晚', 20),
+        due('appointment_sooner', '合成客人早', 5)
+      ]
+    });
+    await chip(page, 'kind', 'follow_up').check();
+    const rows = page.locator('.booking-rows > li');
+    await expect(rows).toHaveCount(2);
+    await expect(rows.first()).toContainText('合成客人早');
+    await expect(page.locator('#booking-dock')).toBeHidden();
+    await rows.first().getByRole('button').click();
+    await expect(page.locator('.booking-known')).toContainText('合成客人早');
+
+    await chooseCalendarSlot(page.locator('#slots'));
+    await fillVisit(page);
+    await submit(page).click();
+    await expect(page.locator('#booking-done')).toContainText(
+      /已約好：合成客人早 .+ 回診/
+    );
+    const sent = bookings(server)[0]!.body;
+    expect(sent).toMatchObject({
+      bookingKind: 'follow_up',
+      onBehalfPatientId: 'patient_appointment_sooner',
+      noticeChannel: 'phone'
+    });
+    expect(sent).not.toHaveProperty('intake');
+  });
+
+  test('系統上線前來過的客人：補登基本資料就能約回診', async ({ page }) => {
+    const server = await openOnline(page);
+    await chip(page, 'kind', 'follow_up').check();
+    await page.locator('#booking-source [value="pre_launch"]').check();
+    await expect(
+      page.locator('#booking-source [value="pre_launch"]')
+    ).toBeFocused();
+    await expect(page.locator('#booking-patient')).toBeVisible();
+    await chooseCalendarSlot(page.locator('#slots'));
+    await fillIdentity(page, '合成舊客人');
+    await fillVisit(page);
+    await submit(page).click();
+    await expect(page.locator('#booking-done')).toContainText('合成舊客人');
+    const sent = bookings(server)[0]!.body;
+    expect(sent).toMatchObject({
+      bookingKind: 'follow_up',
+      preLaunchPatient: true,
+      intake: { name: '合成舊客人', birthDate: '--05-20' }
+    });
+    expect(sent).not.toHaveProperty('onBehalfPatientId');
+  });
+
+  test('本機示範沒有補登這一項', async ({ page }) => {
+    await login(page);
+    await showPanel(page, 'booking-section');
+    await chip(page, 'kind', 'follow_up').check();
+    await expect(page.locator('#booking-returning')).toContainText(
+      '現在沒有要約回診的客人。'
+    );
+    await expect(page.locator('#booking-source')).toHaveCount(0);
+  });
+});
+
+test.describe('伺服器拒絕', () => {
+  const refuse = async (
+    page: Page,
+    error: { code: string; message?: string; reason?: string }
+  ) => {
+    await openOnline(page, {
+      bookingFails: [{ status: error.code === 'CONFLICT' ? 409 : 503, error }]
+    });
+    await chooseCalendarSlot(page.locator('#slots'));
+    await fillIdentity(page);
+    await fillVisit(page);
+    await submit(page).click();
+  };
+
+  test('時段被約走：說明在月曆上方，取消選取，其他內容都在', async ({
+    page
+  }) => {
+    const text = '這個時段剛被預約走或已無法預約，請另選時段。';
+    await refuse(page, {
+      code: 'CONFLICT',
+      reason: 'SLOT_TAKEN',
+      message: text
+    });
+    await expect(page.locator('#booking-slot-group-error')).toContainText(text);
+    await expect(page.locator('#booking-slot-hint')).toHaveText('還沒選時間');
+    await expect(
+      page.locator('#slots [data-slot-day][tabindex="0"]')
+    ).toBeFocused();
+    await expect(page.locator('#booking-name')).toHaveValue('合成客人甲');
+
+    await chooseCalendarSlot(page.locator('#slots'));
+    await submit(page).click();
+    await expect(page.locator('#booking-done')).toBeVisible();
+  });
+
+  test('電話已經有一筆：焦點回到電話欄，時段還選著', async ({ page }) => {
+    const text = '這支手機已有一筆尚未到診的預約。';
+    await refuse(page, {
+      code: 'CONFLICT',
+      reason: 'PHONE_ACTIVE_BOOKING_LIMIT',
+      message: text
+    });
+    const phone = page.locator('#booking-phone');
+    await expect(phone).toBeFocused();
+    await expect(phone).toHaveAccessibleDescription(text);
+    await expect(page.locator('#booking-form-status')).toContainText(
+      `沒有建立：${text}`
+    );
+    await expect(page.locator('#booking-slot-hint')).not.toHaveText(
+      '還沒選時間'
+    );
+  });
+
+  test('連線出問題：寫在底部的條，再按一次就送出', async ({ page }) => {
+    await refuse(page, { code: 'SERVICE_UNAVAILABLE' });
+    await expect(page.locator('#booking-form-status')).toContainText(
+      '沒有建立：'
+    );
+    await expect(page.locator('#booking-form .field-error')).toHaveCount(0);
+    await submit(page).click();
+    await expect(page.locator('#booking-done')).toBeVisible();
+  });
+});

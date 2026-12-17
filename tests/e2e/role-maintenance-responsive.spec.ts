@@ -4,6 +4,7 @@ import {
   chooseCalendarSlot,
   finishVisit,
   login,
+  openBooked,
   STORAGE_KEY
 } from './support/workbench.js';
 
@@ -43,13 +44,13 @@ async function createCompletedVisit(page: Page): Promise<string> {
   await page.locator('#booking-phone').fill('0912345678');
   await page.locator('#booking-birth-month').fill('05');
   await page.locator('#booking-birth-day').fill('20');
-  await page.locator('#booking-nationality').selectOption('domestic');
-  await page.locator('#booking-notice-channel').selectOption('front_desk');
+  await page.locator('#booking-nationality [value="domestic"]').check();
+  await page.locator('#booking-notice-channel [value="front_desk"]').check();
   // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
   await page.locator('#booking-items [data-booking-item]').first().check();
   await chooseCalendarSlot(page.locator('#slots'));
   await page.locator('#booking-form button[type="submit"]').click();
-  await expect(page.locator('#status')).toContainText('預約已建立');
+  await openBooked(page, '測試患者甲');
   await page.locator('#appointment-status-filter').selectOption('all');
   const row = page.locator('[data-appointment-card]').first();
   const id = await row.getAttribute('data-appointment-card');
@@ -249,13 +250,13 @@ test.describe('行動版 header 與重排', () => {
     await page.locator('#booking-phone').fill('0912345678');
     await page.locator('#booking-birth-month').fill('05');
     await page.locator('#booking-birth-day').fill('20');
-    await page.locator('#booking-nationality').selectOption('domestic');
-    await page.locator('#booking-notice-channel').selectOption('front_desk');
+    await page.locator('#booking-nationality [value="domestic"]').check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
     // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
     await page.locator('#booking-items [data-booking-item]').first().check();
     await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();
-    await expect(page.locator('#status')).toContainText('預約已建立');
+    await openBooked(page, '通知測試患者');
     // 「要求取消」這個狀態 2026-12-17 起不在提醒裡（只改畫面）；改用客人自己取消。
     await page.evaluate((key) => {
       const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');

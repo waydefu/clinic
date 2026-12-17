@@ -6,7 +6,7 @@ import {
   THEMES,
   WORKBENCH
 } from './support/surfaces.js';
-import { login } from './support/workbench.js';
+import { login, showPanel } from './support/workbench.js';
 
 // 稽核證據（D1.1／D2.1／D2.3／D3.3／E4.5）與登記簿 D12、LAY-B3 的兩條缺的斷言。
 // 下面的數字是「基線」：要改它們，先在登記簿登記，再改這裡。
@@ -28,6 +28,8 @@ test.describe('D3.3 關鍵任務的步數與必填欄位數', () => {
 
   test('櫃台建立預約：6 個必填欄位', async ({ page }) => {
     await login(page);
+    await showPanel(page, 'booking-section');
+    await expect(page.locator('#booking-form')).toBeVisible();
     // 改這個數字要先登記。第 6 個是告知方式（OWNER-S1S4-2026-12-09 O1）。
     await expect(page.locator('#booking-form [required]')).toHaveCount(6);
   });

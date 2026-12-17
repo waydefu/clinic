@@ -213,7 +213,7 @@ export function mountSlotCalendar(
   const unread = (ym) => m.read !== undefined && !m.read.has(ym);
   const unreadText = () =>
     failed.has(view.ym)
-      ? `${Number(view.ym.slice(5))} 月的時段讀不到，請再試一次。`
+      ? `${Number(view.ym.slice(5))}月的時段讀不到，請再試一次。`
       : `正在讀取 ${Number(view.ym.slice(5))} 月的時段…`;
 
   const monthOptions = () => {
