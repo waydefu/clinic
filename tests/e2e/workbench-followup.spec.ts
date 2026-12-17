@@ -3,7 +3,6 @@ import { expect, test, type Page } from '@playwright/test';
 import { chooseCalendarSlot, login, showPanel } from './support/workbench';
 import {
   OPENED,
-  ROSTER,
   contact,
   hours,
   open,

@@ -10,7 +10,6 @@ import {
   DEFAULT_APPOINTMENT_SORT,
   renderAppointments,
   renderCaseAssignments,
-  renderFollowUps,
   followUpCount,
   isTodayWork,
   nextUpAppointment,

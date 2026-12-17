@@ -121,7 +121,8 @@ export async function serve(page: Page, seed: Seed = {}) {
     const write = /^\/v1\/contacts\/(outcome|owner)$/.exec(path);
     if (write !== null) {
       posted.push({ path, body });
-      if (seed.writeDelay) await new Promise((r) => setTimeout(r, seed.writeDelay));
+      if (seed.writeDelay)
+        await new Promise((r) => setTimeout(r, seed.writeDelay));
       const row = contacts.find((item) => item.target.id === body.target.id)!;
       if (stale.delete(row.target.id)) {
         row.revision += 1;

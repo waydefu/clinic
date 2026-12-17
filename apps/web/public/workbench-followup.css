@@ -17,8 +17,7 @@
 }
 
 #follow-up-summary {
-  font-weight: var(--weight-regular);
-  letter-spacing: normal;
+  color: var(--ink-muted);
   margin: 0;
 }
 
