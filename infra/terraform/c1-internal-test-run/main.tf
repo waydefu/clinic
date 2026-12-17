@@ -761,6 +761,38 @@ resource "google_cloud_scheduler_job" "outbox_drain" {
   depends_on = [google_project_service.stage_f]
 }
 
+# Nightly read-only check that the calendar still matches the bookings
+# (docs/architecture/calendar-invariants.md). Reads Google Calendar and
+# Firestore only; writes one small result document. Paused by default: enabling
+# it needs an approved window. No retry: a failed night is an incomplete result,
+# not a reason to read the calendar again.
+resource "google_cloud_scheduler_job" "calendar_invariants" {
+  count            = local.apply_enabled ? 1 : 0
+  project          = var.project_id
+  region           = var.region
+  name             = "internal-test-calendar-invariants"
+  description      = "Nightly read-only calendar invariants check, 03:30 Asia/Taipei; paused unless an approved window sets calendar_invariants_schedule_paused=false."
+  schedule         = "30 3 * * *"
+  time_zone        = "Asia/Taipei"
+  paused           = var.calendar_invariants_schedule_paused
+  attempt_deadline = "240s"
+  retry_config {
+    retry_count          = 0
+    min_backoff_duration = "10s"
+    max_backoff_duration = "10s"
+    max_doublings        = 0
+  }
+  http_target {
+    uri         = "${google_cloud_run_v2_service.worker[0].uri}/calendar/invariants"
+    http_method = "POST"
+    oidc_token {
+      service_account_email = google_service_account.scheduler[0].email
+      audience              = google_cloud_run_v2_service.worker[0].uri
+    }
+  }
+  depends_on = [google_project_service.stage_f]
+}
+
 resource "google_cloud_scheduler_job" "calendar_sync" {
   for_each         = local.apply_enabled ? (var.calendar_sync_enabled ? toset(["enabled"]) : toset([])) : toset([])
   project          = var.project_id
