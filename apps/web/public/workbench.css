@@ -107,6 +107,10 @@ html.synthetic-workbench-ready .cp-boot-status {
   outline: 3px solid var(--focus-ring);
   outline-offset: 0.28rem;
 }
+/* 設定頁（workbench-settings.css）載入完成前只留標題與載入說明。 */
+[data-settings-pending] > :not(.section-heading, .settings-note) {
+  display: none;
+}
 /* 不透明底：半透明會讓 hero 文字透出來疊在導覽列上（2026-07-22 截圖回報）。 */
 /* 手機以 disclosure 顯示完整清單；未初始化時仍保留原生錨點。 */
 .workspace-nav-toggle {
@@ -210,63 +214,11 @@ html.synthetic-workbench-ready .cp-boot-status {
 .status-banner[data-state='error']::before {
   background: var(--danger);
 }
-.schedule-toolbar .form-status {
-  flex-basis: 100%;
-}
-/* 三步驟說明：把「草稿→比較→發布」的關係寫在畫面上，而不是讓人自己推。 */
-#schedule-section > ol {
-  display: grid;
-  gap: var(--space-xs);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  list-style: none;
-  margin: 0 0 var(--space-sm);
-  padding: 0;
-}
-#schedule-section > ol li {
-  border-left: 0.28rem solid var(--line-strong);
-  display: grid;
-  gap: var(--space-4xs);
-  padding-left: var(--space-xs);
-}
-#schedule-section > ol strong {
-  font-size: var(--text-body);
-}
-#schedule-section > ol span {
-  color: var(--ink-muted);
-  font-size: var(--text-micro);
-}
-#schedule-section > p {
-  margin: 0 0 var(--space-sm);
-}
-/* 草稿面板用虛線框與「尚未生效」的語氣和已發布區分——兩欄長得一樣的話，
-   使用者分不出哪一邊是患者真正看到的。 */
-.schedule-draft-panel {
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-md);
-  padding: var(--space-xs);
-}
 .control-card h4 {
   color: var(--forest-dark);
   font-size: var(--text-body);
   line-height: var(--leading-tight);
   margin: 0;
-}
-.schedule-compare h4 {
-  align-items: baseline;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs);
-  margin: 0 0 var(--space-2xs);
-}
-#schedule-section h4 span {
-  color: var(--ink-muted);
-  font-size: var(--text-micro);
-  font-weight: var(--weight-regular);
-}
-@media (max-width: 48rem) {
-  #schedule-section > ol {
-    grid-template-columns: minmax(0, 1fr);
-  }
 }
 /* 2026-11-16 頂欄「患者預約頁」與登出鈕同為次要按鈕：去掉 a 的預設底線，高度 44px（S-V5）。 */
 .topbar-actions a.button {
@@ -785,17 +737,6 @@ html.synthetic-workbench-ready .cp-boot-status {
   max-width: 34rem;
   text-align: right;
 }
-/* 營業時間的「時間以台北時間為準」橫跨兩欄，和它取代的 TIME ZONE 那行一樣；
-   占一格的話每週時段表被擠進半欄，桌機時段拆成四行（F-1201-14 盲測）。 */
-.schedule-display > .section-description {
-  grid-column: 1 / -1;
-  margin-bottom: 0;
-}
-/* 「② 比較差異」的草稿卡只有半欄寬，每週時段與日期例外再並排、加上操作欄，
-   時段「12:00–20:00」會拆成四行（main 上即如此，W12 盲測指出）。放不下兩欄就上下排。 */
-.schedule-display {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
-}
 .shortcut-hint {
   color: var(--ink-muted);
   display: block;
@@ -917,39 +858,6 @@ details[open] > summary .workflow-summary-chevron {
 .follow-up-workflow {
   margin-top: var(--space-lg);
 }
-.schedule-toolbar {
-  align-items: center;
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  justify-content: flex-end;
-  margin-bottom: var(--space-sm);
-  padding: var(--space-xs);
-}
-.schedule-toolbar .status-chip {
-  margin-right: auto;
-}
-.schedule-compare {
-  display: grid;
-  gap: var(--space-sm);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: var(--space-sm);
-}
-.schedule-compare > article {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: var(--space-sm);
-}
-.schedule-display li {
-  align-items: center;
-  display: grid;
-  gap: var(--space-xs);
-  grid-template-columns: minmax(4rem, 0.55fr) minmax(7rem, 1fr) auto;
-}
 .danger-text {
   color: var(--danger);
 }
@@ -1024,9 +932,6 @@ details[open] > summary .workflow-summary-chevron {
   /* 平板也用手指點：勾選項目撐到 44px。 */
   .tag-option {
     min-height: var(--control-height-md);
-  }
-  .schedule-compare {
-    grid-template-columns: 1fr;
   }
   .decision-card {
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -1261,13 +1166,6 @@ details[open] > summary .workflow-summary-chevron {
   }
   .follow-up-submit {
     width: 100%;
-  }
-  .schedule-display li {
-    grid-template-columns: 1fr auto;
-  }
-  .schedule-display li .text-button {
-    grid-column: 1 / -1;
-    justify-self: start;
   }
   /* 手機版預約卡直向排列，「處置」鈕靠左：選單改往右開，
      沿用 right:0 會往左展開直接超出螢幕（2026-07-22 實機回報）。 */
@@ -1608,16 +1506,6 @@ select {
 .data-table .text-button {
   white-space: nowrap;
 }
-/* .text-button 的 margin-bottom 讓草稿卡的列比已發布卡高約 40px。 */
-.schedule-table .text-button {
-  margin-bottom: 0;
-}
-@media (min-width: 48.01rem) {
-  #published-schedule [data-weekly-row] td,
-  #draft-schedule [data-weekly-row] td {
-    height: calc(var(--control-height-md) + 2 * var(--space-xs));
-  }
-}
 /* F-W12-20：導覽列放不下時，右緣漸層遮罩提示還有項目；背景色與 .workspace-nav 相同。 */
 @media (min-width: 48.01rem) {
   .workspace-nav {
@@ -1628,12 +1516,6 @@ select {
         100% no-repeat scroll,
       var(--surface);
   }
-}
-/* 跨欄的「目前沒有資料」那一格：它不是一筆資料，所以置中、用弱化的字色，
-   不做成看起來可以點的資料列。 */
-.data-table .empty-cell {
-  color: var(--ink-muted);
-  text-align: center;
 }
 /* 列內的表單（個管指派）只是控制項的容器，不該再撐出自己的間距。 */
 .data-table td > form {
@@ -2014,32 +1896,6 @@ select {
   display: flex;
   flex-wrap: wrap;
   gap: var(--space-xs);
-}
-
-/* 日曆投影死信補回入口（稽核區的合成示範） */
-.outbox-toolbar {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  margin: var(--space-xs) 0 var(--space-sm);
-}
-.outbox-toolbar .switch-row {
-  margin: 0;
-}
-.outbox-row {
-  align-items: center;
-  display: flex;
-  gap: var(--space-xs);
-}
-.outbox-row > div {
-  display: grid;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
-.outbox-row .button {
-  flex-shrink: 0;
-  margin-left: auto;
 }
 
 /* ============ 預約週檢視 ============ */
@@ -2884,12 +2740,6 @@ select {
   text-decoration: none;
   width: fit-content;
 }
-#communications-section > details {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  margin-top: var(--space-lg);
-}
 /* 匯出卡的「檔案驗證碼」收合列：與其他收合列同樣至少 44px、鍵盤聚焦有框。 */
 .export-verify > summary {
   align-items: center;
@@ -2901,20 +2751,6 @@ select {
   outline: 3px solid var(--focus-ring);
   outline-offset: 2px;
 }
-#communications-section > details > summary {
-  cursor: pointer;
-  font-weight: var(--weight-bold);
-  min-height: 2.75rem;
-  padding: var(--space-sm);
-}
-#communications-section > details > div {
-  border-top: 1px solid var(--danger-line);
-  padding: var(--space-sm);
-}
-#communications-section > details > div h3 {
-  color: var(--danger);
-}
-#communications-section > details > div p,
 .read-only-field,
 .field-hint {
   color: var(--ink-muted);

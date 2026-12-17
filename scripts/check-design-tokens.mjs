@@ -807,7 +807,8 @@ async function main() {
     clinicSite,
     privacy,
     brandTokens,
-    calendarPilot
+    calendarPilot,
+    workbenchSettings
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -816,7 +817,8 @@ async function main() {
     read('clinic-site.css'),
     read('privacy.css'),
     read('brand-tokens.css'),
-    read('calendar-pilot.css')
+    read('calendar-pilot.css'),
+    read('workbench-settings.css')
   ]);
 
   const base = definedTokens(styles);
@@ -828,6 +830,18 @@ async function main() {
     [
       'workbench.css',
       { source: workbench, scope: withBase(workbench), full: true }
+    ],
+    // workbench-settings.css 是打開設定頁時才載入的那一半，一定在 workbench.css 之後。
+    [
+      'workbench-settings.css',
+      {
+        source: workbenchSettings,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchSettings)
+        ]),
+        full: true
+      }
     ],
     // clinic-booking.css 同樣與 styles.css 一起載入（患者頁的視覺橋接層），而且
     // 2026-10-19 起還與 brand-tokens.css 一起載入，所以 --brand-* 也在它的作用域內。
