@@ -3059,3 +3059,38 @@ select {
     }
   }
 }
+
+/* 只有工作臺用到的小元件：放在這裡，預約頁不必下載。 */
+.business-details {
+  display: grid;
+  gap: var(--space-2xs) var(--space-sm);
+  grid-template-columns: max-content minmax(0, 1fr);
+  margin: 0;
+}
+.business-details dd {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.event-dot {
+  background: var(--forest);
+  border-radius: var(--radius-circle);
+  flex: 0 0 auto;
+  height: 0.48rem;
+  margin-top: var(--space-3xs);
+  width: 0.48rem;
+}
+.event-dot-neutral {
+  background: var(--dot-neutral);
+}
+.card-list {
+  display: grid;
+  gap: var(--space-xs);
+}
+/* 表格裡的選取欄：方塊本身 20px，但整格都是點擊區，實際目標遠大於 44px。
+   格子用 flex 置中，避免方塊貼在角落。 */
+.data-table td[data-label='選取'] {
+  cursor: pointer;
+}
+.data-table td[data-label='選取'] .row-select {
+  margin-block: var(--space-3xs);
+}

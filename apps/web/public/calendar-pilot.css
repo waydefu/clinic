@@ -485,6 +485,12 @@ a.cp-button {
 .cp-undelivered .cp-list-item p {
   margin: 0;
 }
+.cp-undelivered summary {
+  align-content: center;
+  min-height: var(--control-height-md);
+  cursor: pointer;
+  font-weight: var(--weight-bold);
+}
 .cp-review > .cp-alert {
   margin-block: var(--space-xs) 0;
 }

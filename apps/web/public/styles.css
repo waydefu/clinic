@@ -1449,7 +1449,9 @@ textarea {
 }
 .booking-complete a[href^='tel:'] {
   color: var(--forest-dark);
+  font-size: min(var(--text-md), 8vw);
   font-weight: var(--weight-bold);
+  white-space: nowrap;
 }
 /* 來電說明與行事曆失敗的提醒是有後果的句子，不跟旁邊的說明一樣淡。 */
 .booking-complete > :is(.booking-complete-reminder, #booking-complete-phone) {
@@ -1873,10 +1875,6 @@ body:not(.patient-body) .patient-footer {
   background: var(--amber-light);
   color: var(--amber);
 }
-.card-list {
-  display: grid;
-  gap: var(--space-xs);
-}
 .code {
   color: var(--forest-dark);
   font-family: var(--font-mono);
@@ -1912,14 +1910,6 @@ input[type='radio'] {
   flex: 0 0 auto;
   inline-size: 1.25rem;
   margin: 0;
-}
-/* 表格裡的選取欄：方塊本身 20px，但整格都是點擊區，實際目標遠大於 44px。
-   格子用 flex 置中，避免方塊貼在角落。 */
-.data-table td[data-label='選取'] {
-  cursor: pointer;
-}
-.data-table td[data-label='選取'] .row-select {
-  margin-block: var(--space-3xs);
 }
 /* 標籤與方塊之間要有間距，且整個 label 可點——文字也是點擊區的一部分。 */
 label:has(> input[type='checkbox']),
@@ -1967,32 +1957,11 @@ label:has(> input[type='radio']) {
   gap: var(--space-sm);
   grid-template-columns: repeat(2, minmax(0, 1fr));
 }
-.business-details {
-  display: grid;
-  gap: var(--space-2xs) var(--space-sm);
-  grid-template-columns: max-content minmax(0, 1fr);
-  margin: 0;
-}
-.business-details dd {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
 .event-panel {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
   padding: var(--space-md);
-}
-.event-dot {
-  background: var(--forest);
-  border-radius: var(--radius-circle);
-  flex: 0 0 auto;
-  height: 0.48rem;
-  margin-top: var(--space-3xs);
-  width: 0.48rem;
-}
-.event-dot-neutral {
-  background: var(--dot-neutral);
 }
 .app-footer {
   color: var(--ink-muted);

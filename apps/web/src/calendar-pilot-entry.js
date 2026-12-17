@@ -1064,11 +1064,18 @@ function empty(list, text) {
   list.append(item);
 }
 
+/** 第幾次重畫。讀取期間又重畫或登出，先前那一次就不畫，不會蓋掉後來的畫面。 */
+let renderCount = 0;
+/** 上次讀到的未送達清單：處理一筆後的重畫沿用它，不必每次都等。 */
+let unsent;
+
 /**
  * 讀完資料才換掉畫面；讀取失敗時丟出錯誤，舊畫面原樣保留。狀態列
  * （[data-status-line]）是同一個節點，換畫面時搬進新畫面，報讀器不會失去它。
+ * 回傳 false：讀取期間畫面已經換過，這一次沒有畫。
  */
-async function renderApplication() {
+async function renderApplication({ rereadUnsent = false } = {}) {
+  const turn = ++renderCount;
   const isPatient =
     location.pathname === '/booking' ||
     location.pathname.endsWith('/patient.html');
@@ -1082,7 +1089,10 @@ async function renderApplication() {
   let denied = plan.denied;
   let data = new Map();
   // 和其他資料同時讀、一起畫：清單排在最上面，晚到會把要按的卡片往下推。
-  const failures = plan.showDeliveryFailures ? readDeliveryFailures() : null;
+  const reading =
+    plan.showDeliveryFailures && (rereadUnsent || unsent === undefined)
+      ? readDeliveryFailures()
+      : undefined;
   if (!denied) {
     try {
       data = new Map(
@@ -1096,6 +1106,9 @@ async function renderApplication() {
       denied = true;
     }
   }
+  // 主要資料到了就最多再等兩秒：卡住時當成讀不到，給「再試一次」。
+  if (reading !== undefined) unsent = await within(2_000, reading);
+  if (turn !== renderCount) return false;
   currentView = plan.view;
   const sync = data.get('/calendar/status');
   const sources = data.get('/calendar/sources') ?? [];
@@ -1112,6 +1125,7 @@ async function renderApplication() {
   shell.querySelector('[data-logout]').addEventListener('click', async () => {
     if (logoutBusy) return;
     logoutBusy = true;
+    renderCount += 1;
     const control = root.querySelector('[data-logout]');
     if (control !== null) control.disabled = true;
     try {
@@ -1289,8 +1303,8 @@ async function renderApplication() {
 
   if (reviewPage) {
     const undelivered = shell.querySelector('[data-undelivered]');
-    if (failures === null) undelivered.remove();
-    else showDeliveryFailures(undelivered, await failures);
+    if (plan.showDeliveryFailures) showDeliveryFailures(undelivered, unsent);
+    else undelivered.remove();
   }
 
   const previous = root.querySelector(':scope > .cp-shell');
@@ -1304,7 +1318,7 @@ async function renderApplication() {
   if (previous === null) {
     root.replaceChildren(shell);
     paintStatus();
-    return;
+    return true;
   }
   // 保留員工選好的候選類型，清單才不會在決定後突然變長、跳到別處。
   const filterValue = previous.querySelector('[data-candidate-filter]')?.dataset
@@ -1321,6 +1335,7 @@ async function renderApplication() {
     filter.dispatchEvent(new Event('change'));
   }
   paintStatus();
+  return true;
 }
 
 /**
@@ -1328,10 +1343,18 @@ async function renderApplication() {
  * 審核頁照常使用。姓名只用 textContent 放進畫面，不進網址、log 或屬性。
  */
 const readDeliveryFailures = () =>
-  request('/appointments/calendar-delivery-failures', {
-    // 卡住時不拖住整頁：當成讀不到，給「再試一次」。
-    signal: AbortSignal.timeout(5_000)
-  }).catch(() => null);
+  request('/appointments/calendar-delivery-failures').then(
+    // request 把讀到一半或不是 JSON 的回應當成 {}：一樣是讀不到。
+    (body) => (Array.isArray(body?.items) ? body : null),
+    () => null
+  );
+
+/** 最多等這麼久，逾時當成讀不到（null）。 */
+const within = (ms, reading) =>
+  Promise.race([
+    reading,
+    new Promise((resolve) => setTimeout(resolve, ms, null))
+  ]);
 
 function showDeliveryFailures(section, result) {
   section.hidden = true;
@@ -1348,9 +1371,9 @@ function showDeliveryFailures(section, result) {
     retry.addEventListener('click', async () => {
       const release = lockButton(retry, '正在讀取…');
       if (release === undefined) return;
-      const again = await readDeliveryFailures();
+      unsent = await within(5_000, readDeliveryFailures());
       // 重畫會拿掉剛按的按鈕：焦點放回新的按鈕，或清單的標題。
-      showDeliveryFailures(section, again);
+      showDeliveryFailures(section, unsent);
       (
         section.querySelector('button, h2') ??
         root.querySelector('[data-candidates-heading]')
@@ -1372,9 +1395,7 @@ function showDeliveryFailures(section, result) {
   lead.className = 'cp-subtle';
   lead.textContent =
     '診所的預約是對的，日曆上還是舊的。一直都在的話，請通知管理者。';
-  const list = document.createElement('ul');
-  list.className = 'cp-list';
-  for (const failure of result.items) {
+  const row = (failure) => {
     const item = document.createElement('li');
     item.className = 'cp-list-item';
     const [who, what] = deliveryFailureLines(failure);
@@ -1384,9 +1405,24 @@ function showDeliveryFailures(section, result) {
     detail.className = 'cp-subtle';
     detail.textContent = what;
     item.append(name, detail);
-    list.append(item);
+    return item;
+  };
+  const listOf = (failures) => {
+    const list = document.createElement('ul');
+    list.className = 'cp-list';
+    list.append(...failures.map(row));
+    return list;
+  };
+  // 先列兩筆，其餘收起來：Google 出狀況時可能有幾十筆，不能把要確認的卡推到很下面。
+  section.replaceChildren(heading, lead, listOf(result.items.slice(0, 2)));
+  const rest = result.items.slice(2);
+  if (rest.length > 0) {
+    const more = document.createElement('details');
+    const summary = document.createElement('summary');
+    summary.textContent = `看其他 ${rest.length} 筆`;
+    more.append(summary, listOf(rest));
+    section.append(more);
   }
-  section.replaceChildren(heading, lead, list);
   if (result.truncated) {
     const more = document.createElement('p');
     more.className = 'cp-subtle';
@@ -1401,7 +1437,10 @@ async function refreshAll(button) {
   const release = lockButton(button, '正在讀取…');
   if (release === undefined) return;
   try {
-    await renderApplication();
+    if (!(await renderApplication({ rereadUnsent: true }))) {
+      release();
+      return;
+    }
   } catch (error) {
     release();
     if (!isRecoverableLoadError(error)) {
