@@ -304,8 +304,9 @@ export async function reserveBooking(
           required: true,
           activeFollowUpAppointmentId: plan.appointment.id,
           // Where the entitlement came from. There is no source visit, so the
-          // contact list names this booking if the patient never makes it.
-          ...(preLaunchGrant
+          // contact list names this booking if the patient never makes it. A
+          // later booking of the same round takes that place.
+          ...(preLaunchGrant || followUpStateData['origin'] === 'pre_launch'
             ? {
                 origin: 'pre_launch',
                 originAppointmentId: plan.appointment.id
