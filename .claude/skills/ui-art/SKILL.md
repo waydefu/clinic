@@ -42,9 +42,10 @@ write the re-check result rather than a new finding. Surface verdicts follow
 
 ## 6. Directing a change
 
-Start from the direction the owner chose (standard section 14). Read it before
-proposing a look, and do not reopen it on a reviewer's suggestion alone; check
-the decision register for recorded product decisions too.
+Start from the direction the owner chose (standard section 14.1). Read it before
+proposing a look, and do not reopen it on a reviewer's suggestion alone; the host
+choices in 14.2 may change as that section says. Check the decision register for
+recorded product decisions too.
 
 Before changing a screen, name the criteria the change will touch. For a new
 layout or visual direction only, also list every operation and state the shipped
