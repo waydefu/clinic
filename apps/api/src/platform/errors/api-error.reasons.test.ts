@@ -325,11 +325,27 @@ describe('schedule publication blocked by existing appointments', () => {
     expect(ApiErrorResponseSchema.safeParse(body).success).toBe(true);
   });
 
+  it('names the year of an appointment that is not this year', () => {
+    const { body } = map(
+      explainScheduleOrphans(
+        refusal,
+        request,
+        [],
+        [
+          appointment(1, '2030-12-31T15:30:00.000Z'),
+          // Already New Year's Day in Taipei.
+          appointment(2, '2030-12-31T16:00:00.000Z')
+        ]
+      )
+    );
+    expect(body.error.message).toContain('（12/31 23:30、2031/01/01 00:00）');
+  });
+
   it('caps the listed times and still fits the 240-character envelope', () => {
     const many = Array.from({ length: 40 }, (_, n) =>
       appointment(
         n,
-        `2030-01-${String(10 + (n % 15)).padStart(2, '0')}T02:00:00.000Z`
+        `2031-01-${String(10 + (n % 15)).padStart(2, '0')}T02:00:00.000Z`
       )
     );
     const { body } = map(explainScheduleOrphans(refusal, request, [], many));

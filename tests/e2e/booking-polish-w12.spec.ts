@@ -157,13 +157,13 @@ test('F-W12-30: dark footer has a divider', async ({ page }) => {
 
 test('month pills wrap instead of being clipped at 320px', async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 720 });
-  // Mid-month, so the one-month horizon always spans two month pills.
+  // Mid-month, so the three-month horizon always spans four month pills.
   await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
   await page.goto('/booking');
   await page.locator('[data-booking-type="initial"]').click();
   await page.locator('#patient-services [data-service]').first().click();
   const pills = page.locator('.patient-slot-month');
-  await expect(pills).toHaveCount(2);
+  await expect(pills).toHaveCount(4);
   const box = await page.locator('#patient-slot-months').evaluate((el) => ({
     right: el.getBoundingClientRect().right,
     overflow: el.scrollWidth - el.clientWidth,
