@@ -117,6 +117,8 @@ test.describe('角色邊界', () => {
     await login(page, 'front', { fresh: false });
 
     await page.goto('/staff#follow-up-section');
+    // 登錄回診的表單在原地展開（回診頁換版）。
+    await page.getByRole('button', { name: '登錄回診' }).click();
     const followUp = page.locator(`[data-follow-up-form="${appointmentId}"]`);
     await expect(followUp).toBeVisible();
     expect(
