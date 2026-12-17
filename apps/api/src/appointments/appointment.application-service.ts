@@ -3,6 +3,7 @@ import {
   type AssignConsultantRequest,
   type AssignConsultantResponse,
   type CancelAppointmentRequest,
+  type CancelAppointmentRouteRequest,
   type CancelAppointmentResponse,
   type CorrectNoShowRequest,
   type CorrectNoShowResponse,
@@ -28,6 +29,7 @@ import {
 import type {
   AppointmentTransition,
   AuditContext,
+  ChangeRequestedBy,
   BookingRequest,
   DeleteAppointmentRequest as DomainDeleteAppointmentRequest,
   FollowUpDecisionRequest,
@@ -223,6 +225,7 @@ export function toRescheduleRequest(
   command: RescheduleAppointmentRequest,
   context: {
     readonly expectedPatientId?: string;
+    readonly changeRequestedBy?: ChangeRequestedBy;
     readonly requestedAt: string;
     readonly audit: AuditContext;
   }
@@ -233,15 +236,30 @@ export function toRescheduleRequest(
     ...(context.expectedPatientId === undefined
       ? {}
       : { expectedPatientId: context.expectedPatientId }),
+    ...(context.changeRequestedBy === undefined
+      ? {}
+      : { changeRequestedBy: context.changeRequestedBy }),
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: rescheduleAppointmentIdempotency({
       key: command.idempotencyKey,
       actorId: context.audit.actorId,
       appointmentId,
-      targetSlotId: command.targetSlotId
+      targetSlotId: command.targetSlotId,
+      ...(context.changeRequestedBy === undefined
+        ? {}
+        : { changeRequestedBy: context.changeRequestedBy })
     })
   };
+}
+
+/** Audit reason code for who asked; null when the request did not say. */
+function requesterReasonCode(
+  changeRequestedBy: ChangeRequestedBy | undefined
+): string | null {
+  return changeRequestedBy === undefined
+    ? null
+    : `change_requested_by_${changeRequestedBy}`;
 }
 
 export function toTransitionRequest(
@@ -251,12 +269,17 @@ export function toTransitionRequest(
   context: {
     readonly expectedPatientId?: string;
     readonly nhiCardMissing?: true;
+    readonly changeRequestedBy?: ChangeRequestedBy;
     readonly requestedAt: string;
     readonly audit: AuditContext;
   }
 ): TransitionRequest {
   const flag =
     context.nhiCardMissing === true ? { nhiCardMissing: true as const } : {};
+  const requestedBy =
+    context.changeRequestedBy === undefined
+      ? {}
+      : { changeRequestedBy: context.changeRequestedBy };
   return {
     appointmentId,
     transition,
@@ -264,6 +287,7 @@ export function toTransitionRequest(
       ? {}
       : { expectedPatientId: context.expectedPatientId }),
     ...flag,
+    ...requestedBy,
     audit: context.audit,
     requestedAt: context.requestedAt,
     idempotency: transitionAppointmentIdempotency({
@@ -271,7 +295,8 @@ export function toTransitionRequest(
       actorId: context.audit.actorId,
       appointmentId,
       transition,
-      ...flag
+      ...flag,
+      ...requestedBy
     })
   };
 }
@@ -496,6 +521,7 @@ export class AppointmentApplicationService {
     command: RescheduleAppointmentRequest,
     authentication: AuthenticationContext
   ): Promise<RescheduleAppointmentResponse> {
+    this.assertStaffMayNameRequester(command.changeRequestedBy, authentication);
     const record = await this.repository.read(appointmentId);
     await this.authorization.assertCanReschedule(
       authentication,
@@ -512,13 +538,16 @@ export class AppointmentApplicationService {
         ...(authentication.verifiedPatientId === undefined
           ? {}
           : { expectedPatientId: authentication.verifiedPatientId }),
+        ...(command.changeRequestedBy === undefined
+          ? {}
+          : { changeRequestedBy: command.changeRequestedBy }),
         requestedAt: this.nowUtc(),
         audit: {
           actorId: authentication.actorId,
           actorRole: authentication.actorRole,
           correlationId: this.correlations.next(),
           source: 'api',
-          reasonCode: null,
+          reasonCode: requesterReasonCode(command.changeRequestedBy),
           policyVersion: null
         }
       })
@@ -527,6 +556,22 @@ export class AppointmentApplicationService {
       result.appointmentId,
       requireReservationStart(result)
     );
+  }
+
+  /**
+   * `changeRequestedBy` is a staff field (CONTACT-TASKS-2026-12-17), judged on
+   * the caller's own identity before any read, like `noticeChannel`.
+   */
+  private assertStaffMayNameRequester(
+    changeRequestedBy: ChangeRequestedBy | undefined,
+    authentication: AuthenticationContext
+  ): void {
+    if (
+      changeRequestedBy !== undefined &&
+      (authentication.verifiedPatientId !== undefined ||
+        authentication.actorId === 'anonymous')
+    )
+      throw new AuthorizationDeniedError();
   }
 
   public async get(
@@ -867,6 +912,9 @@ export class AppointmentApplicationService {
         ...(patientScope || record.patientCancelledAt === undefined
           ? {}
           : { patientCancelledAt: record.patientCancelledAt }),
+        ...(patientScope || record.patientRescheduledAt === undefined
+          ? {}
+          : { patientRescheduledAt: record.patientRescheduledAt }),
         ...(patientScope || record.identityReviewRequired !== true
           ? {}
           : { identityReviewRequired: true as const })
@@ -876,9 +924,10 @@ export class AppointmentApplicationService {
 
   public async cancel(
     appointmentId: string,
-    command: CancelAppointmentRequest,
+    command: CancelAppointmentRouteRequest,
     authentication: AuthenticationContext
   ): Promise<CancelAppointmentResponse> {
+    this.assertStaffMayNameRequester(command.changeRequestedBy, authentication);
     const record = await this.repository.read(appointmentId);
     await this.authorization.assertCanCancel(
       authentication,
@@ -895,13 +944,16 @@ export class AppointmentApplicationService {
         ...(authentication.verifiedPatientId === undefined
           ? {}
           : { expectedPatientId: authentication.verifiedPatientId }),
+        ...(command.changeRequestedBy === undefined
+          ? {}
+          : { changeRequestedBy: command.changeRequestedBy }),
         requestedAt: this.nowUtc(),
         audit: {
           actorId: authentication.actorId,
           actorRole: authentication.actorRole,
           correlationId: this.correlations.next(),
           source: 'api',
-          reasonCode: null,
+          reasonCode: requesterReasonCode(command.changeRequestedBy),
           policyVersion: null
         }
       })

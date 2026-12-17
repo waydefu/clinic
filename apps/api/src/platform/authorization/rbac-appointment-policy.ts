@@ -1,5 +1,6 @@
 import type { AuthenticationContext } from '../../auth/authentication-context.js';
 import type { AppointmentAuthorizationPolicy } from '../../appointments/appointment.policy.js';
+import type { ContactAuthorizationPolicy } from '../../contacts/contact.application-service.js';
 import type { ConsultantAuthorizationPolicy } from '../../consultants/consultant.application-service.js';
 import type { ScheduleAuthorizationPolicy } from '../../schedule/schedule.policy.js';
 import {
@@ -211,6 +212,24 @@ export function createConsultantAuthorizationPolicy(
           role: resolveRole(context),
           accountActive: true,
           permission: 'manage_consultants',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
+    }
+  };
+}
+
+export function createContactAuthorizationPolicy(
+  resolveRole: RoleResolver
+): ContactAuthorizationPolicy {
+  return {
+    assertCanManage(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'manage_contacts',
           scope: { kind: 'any' }
         });
         resolve();

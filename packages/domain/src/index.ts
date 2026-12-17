@@ -22,6 +22,7 @@ export * from './denied-delegation-audit.js';
 export * from './field-projection.js';
 export * from './synthetic-delegated-authorization.js';
 export * from './calendar-event-id.js';
+export * from './contact-list.js';
 export * from './calendar-inbound-review.js';
 export * from './calendar-projection.js';
 export * from './calendar-sync.js';

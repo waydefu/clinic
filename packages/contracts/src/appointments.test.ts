@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 
 import {
   ApiErrorCodeSchema,
+  CancelAppointmentRequestSchema,
+  CancelAppointmentRouteRequestSchema,
   ApiErrorResponseSchema,
   CorrectNoShowRequestSchema,
   CreateAppointmentRequestSchema,
@@ -901,6 +903,72 @@ describe('privacy notice record (C-05)', () => {
     expect(
       PrivacyNoticeRecordSchema.safeParse({ ...record, channel: 'LINE' })
         .success
+    ).toBe(false);
+  });
+});
+
+describe('changeRequestedBy (CONTACT-TASKS-2026-12-17)', () => {
+  const key = { idempotencyKey: 'change_request_0001' };
+
+  it('is accepted on reschedule and on the cancel route only', () => {
+    for (const changeRequestedBy of ['patient', 'clinic']) {
+      expect(
+        RescheduleAppointmentRequestSchema.safeParse({
+          ...key,
+          targetSlotId: 'slot_001',
+          changeRequestedBy
+        }).success
+      ).toBe(true);
+      expect(
+        CancelAppointmentRouteRequestSchema.safeParse({
+          ...key,
+          changeRequestedBy
+        }).success
+      ).toBe(true);
+      // arrive, complete and no-show share CancelAppointmentRequestSchema.
+      expect(
+        CancelAppointmentRequestSchema.safeParse({ ...key, changeRequestedBy })
+          .success
+      ).toBe(false);
+    }
+    expect(CancelAppointmentRouteRequestSchema.safeParse(key).success).toBe(
+      true
+    );
+    expect(CancelAppointmentRequestSchema.safeParse(key).success).toBe(true);
+  });
+
+  it('refuses any other value or extra field', () => {
+    for (const changeRequestedBy of ['staff', '', null, 1])
+      expect(
+        CancelAppointmentRouteRequestSchema.safeParse({
+          ...key,
+          changeRequestedBy
+        }).success
+      ).toBe(false);
+    expect(
+      RescheduleAppointmentRequestSchema.safeParse({
+        ...key,
+        targetSlotId: 'slot_001',
+        changeRequestedBy: 'clinic',
+        reason: 'free text'
+      }).success
+    ).toBe(false);
+  });
+
+  it('lets the staff list carry patientRescheduledAt', () => {
+    const row = {
+      appointmentId: 'appointment_001',
+      status: 'confirmed',
+      startsAt: '2026-12-21T02:00:00.000Z',
+      endsAt: '2026-12-21T02:30:00.000Z',
+      patientRescheduledAt: '2026-12-19T02:00:00.000Z'
+    };
+    expect(GetAppointmentResponseSchema.safeParse(row).success).toBe(true);
+    expect(
+      GetAppointmentResponseSchema.safeParse({
+        ...row,
+        patientRescheduledAt: 'x'
+      }).success
     ).toBe(false);
   });
 });

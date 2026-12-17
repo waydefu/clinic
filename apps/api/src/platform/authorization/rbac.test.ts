@@ -193,6 +193,16 @@ describe('patient flag permission (DEMO-REQUESTS-2026-12-14)', () => {
   });
 });
 
+describe('contact permission (CONTACT-TASKS-2026-12-17)', () => {
+  it('belongs to the front desk, the manager and the maintainer only', () => {
+    expect(
+      ROLES.filter((role) =>
+        CANDIDATE_ROLE_PERMISSIONS[role].includes('manage_contacts')
+      ).sort()
+    ).toEqual(['front_desk', 'manager', 'system_admin']);
+  });
+});
+
 describe('createRbacAppointmentPolicy', () => {
   it('permits a front-desk create', async () => {
     const policy = createRbacAppointmentPolicy(() => 'front_desk');

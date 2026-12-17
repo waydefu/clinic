@@ -141,6 +141,22 @@ export const CancelAppointmentRequestSchema = z
   })
   .strict();
 
+/**
+ * Staff only (CONTACT-TASKS-2026-12-17): who asked for a reschedule or cancel.
+ * A verified patient may not send it (the server answers 403); a staff request
+ * without it counts as the clinic's own change, which opens a contact task.
+ */
+export const ChangeRequestedBySchema = z.enum(['patient', 'clinic']);
+
+/**
+ * The cancel route's body. `CancelAppointmentRequestSchema` is shared with
+ * arrive, complete and no-show, which must not accept `changeRequestedBy`.
+ */
+export const CancelAppointmentRouteRequestSchema =
+  CancelAppointmentRequestSchema.extend({
+    changeRequestedBy: ChangeRequestedBySchema.optional()
+  });
+
 export const CancelAppointmentResponseSchema = z
   .object({
     appointmentId: OpaqueIdentifierSchema,
@@ -238,6 +254,8 @@ export const GetAppointmentResponseSchema = z
      * appointment. Absent for a staff cancellation and on the patient's list.
      */
     patientCancelledAt: UtcIsoTimestampSchema.optional(),
+    /** Staff clinic list only: when the patient last moved their own appointment. */
+    patientRescheduledAt: UtcIsoTimestampSchema.optional(),
     /**
      * Staff clinic list only: the follow-up decision already recorded on the
      * server, so a second counter stops listing the visit as still pending.
@@ -385,7 +403,8 @@ export const TransitionAppointmentResponseSchema = z
 export const RescheduleAppointmentRequestSchema = z
   .object({
     idempotencyKey: IdempotencyKeySchema,
-    targetSlotId: OpaqueIdentifierSchema
+    targetSlotId: OpaqueIdentifierSchema,
+    changeRequestedBy: ChangeRequestedBySchema.optional()
   })
   .strict();
 
@@ -465,6 +484,9 @@ export type CreateAppointmentRequest = z.infer<
 >;
 export type CreateAppointmentResponse = z.infer<
   typeof CreateAppointmentResponseSchema
+>;
+export type CancelAppointmentRouteRequest = z.infer<
+  typeof CancelAppointmentRouteRequestSchema
 >;
 export type CancelAppointmentRequest = z.infer<
   typeof CancelAppointmentRequestSchema

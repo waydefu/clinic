@@ -22,6 +22,7 @@ import { BusinessTerminationController } from '../business-delivery/business-ter
 import { CalendarPilotController } from '../calendar/calendar-pilot.controller.js';
 import { CalendarPilotModule } from '../calendar/calendar-pilot.module.js';
 import { ConsultantController } from '../consultants/consultant.controller.js';
+import { ContactController } from '../contacts/contact.controller.js';
 import { ApiSafetyModule } from '../firestore/api-safety.module.js';
 import { HealthController } from '../health.controller.js';
 import { ObservabilityModule } from '../platform/runtime/observability.module.js';
@@ -144,7 +145,8 @@ describe('E4-14 staff session and limiter module composition', () => {
       AppointmentController,
       ScheduleController,
       ReturnLookupController,
-      ConsultantController
+      ConsultantController,
+      ContactController
     ]);
     expect(bookingDynamic?.imports).toEqual([
       CalendarPilotModule,
@@ -163,6 +165,7 @@ describe('E4-14 staff session and limiter module composition', () => {
       '../appointments/appointment.controller.ts',
       '../schedule/schedule.controller.ts',
       '../consultants/consultant.controller.ts',
+      '../contacts/contact.controller.ts',
       './return-lookup.controller.ts'
     ]) {
       const controllerSource = readApiFile(file);

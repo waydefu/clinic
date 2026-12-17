@@ -949,7 +949,10 @@ describe('planReschedule patient self-service window', () => {
   const AT_CUTOFF = '2030-01-02T02:00:00.000Z';
   const request = (
     requestedAt: string,
-    overrides: { readonly expectedPatientId?: string } = {}
+    overrides: {
+      readonly expectedPatientId?: string;
+      readonly changeRequestedBy?: 'patient' | 'clinic';
+    } = {}
   ) => ({
     appointmentId: appointment.id,
     targetSlotId: target.id,
@@ -963,7 +966,10 @@ describe('planReschedule patient self-service window', () => {
   });
   const plan = (
     requestedAt: string,
-    overrides: { readonly expectedPatientId?: string } = {},
+    overrides: {
+      readonly expectedPatientId?: string;
+      readonly changeRequestedBy?: 'patient' | 'clinic';
+    } = {},
     patch: Partial<AppointmentSnapshot> = {}
   ) =>
     planReschedule(
@@ -972,6 +978,18 @@ describe('planReschedule patient self-service window', () => {
       target,
       patientBookingGuard
     );
+
+  it('records patientRescheduledAt and who asked from the verified identity', () => {
+    const own = plan(BEFORE_CUTOFF, { expectedPatientId: 'patient_001' });
+    expect(own.patientRescheduledAt).toBe(BEFORE_CUTOFF);
+    expect(own.changeRequestedBy).toBe('patient');
+    const staff = plan(BEFORE_CUTOFF);
+    expect(staff).not.toHaveProperty('patientRescheduledAt');
+    expect(staff.changeRequestedBy).toBe('clinic');
+    expect(
+      plan(BEFORE_CUTOFF, { changeRequestedBy: 'patient' }).changeRequestedBy
+    ).toBe('patient');
+  });
 
   it('lets the owning patient move an appointment strictly before the cutoff', () => {
     expect(
@@ -1037,7 +1055,10 @@ describe('planTransition patient self-service window', () => {
   const plan = (
     transition: AppointmentTransition,
     requestedAt: string,
-    overrides: { readonly expectedPatientId?: string } = {},
+    overrides: {
+      readonly expectedPatientId?: string;
+      readonly changeRequestedBy?: 'patient' | 'clinic';
+    } = {},
     patch: Partial<AppointmentSnapshot> = {}
   ) =>
     planTransition(
@@ -1072,6 +1093,23 @@ describe('planTransition patient self-service window', () => {
         expectedPatientId: 'patient_001'
       })
     ).not.toHaveProperty('patientCancelledAt');
+  });
+
+  it('decides who asked from the verified identity, not from the request', () => {
+    expect(plan('cancel', BEFORE_CUTOFF).changeRequestedBy).toBe('clinic');
+    expect(
+      plan('cancel', BEFORE_CUTOFF, { changeRequestedBy: 'patient' })
+        .changeRequestedBy
+    ).toBe('patient');
+    expect(
+      plan('cancel', BEFORE_CUTOFF, {
+        expectedPatientId: 'patient_001',
+        changeRequestedBy: 'clinic'
+      }).changeRequestedBy
+    ).toBe('patient');
+    expect(plan('arrive', BEFORE_CUTOFF)).not.toHaveProperty(
+      'changeRequestedBy'
+    );
   });
 
   it('refuses the owning patient at and after the cutoff', () => {
