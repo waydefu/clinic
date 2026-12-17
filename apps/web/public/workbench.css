@@ -112,6 +112,7 @@ html.synthetic-workbench-ready .cp-boot-status {
 }
 .topbar .brand small {
   color: var(--ink-muted);
+  font-size: var(--text-body);
   letter-spacing: var(--tracking-wide);
   margin: 0;
   text-transform: none;
@@ -138,7 +139,7 @@ html.synthetic-workbench-ready .cp-boot-status {
 }
 .workspace-nav > div > p {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   margin: 0;
   padding: var(--space-md) var(--space-xs) var(--space-3xs);
 }
@@ -159,6 +160,11 @@ html.synthetic-workbench-ready .cp-boot-status {
   text-align: left;
   text-decoration: none;
   width: 100%;
+}
+.nav-bell,
+.topbar-find {
+  background: var(--surface);
+  box-shadow: inset 0 0 0 1px var(--line-strong);
 }
 .workspace-nav a:hover,
 .nav-bell:hover,
@@ -191,7 +197,7 @@ html.synthetic-workbench-ready .cp-boot-status {
   background: var(--tint-leaf-2);
   border-radius: var(--radius-pill);
   color: var(--ink);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   font-style: normal;
   font-weight: var(--weight-bold);
   line-height: 1.5rem;
@@ -234,7 +240,7 @@ a.button {
 /* 線上預覽／測試環境的標示：看得到，但只是一行小字。 */
 .environment-note {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   margin: 0;
   padding: 0 var(--space-xs);
 }
@@ -253,7 +259,7 @@ a.button {
 .topbar-actions .session-picker {
   align-items: center;
   display: grid;
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   gap: var(--space-2xs);
   grid-column: 1 / -1;
   grid-template-columns: auto minmax(0, 1fr);
@@ -414,7 +420,7 @@ a.button {
     --nav-width: 5.5rem;
   }
   .topbar {
-    padding-inline: var(--space-4xs);
+    padding-inline: 0;
   }
   .topbar .brand {
     justify-content: center;
@@ -427,12 +433,12 @@ a.button {
   .workspace-nav a,
   .nav-bell {
     flex-direction: column;
-    font-size: var(--text-micro);
+    font-size: var(--text-body);
     gap: var(--space-4xs);
     justify-content: center;
     line-height: 1.3;
     min-height: 3.5rem;
-    padding: var(--space-2xs) var(--space-4xs);
+    padding: var(--space-2xs) 0;
     position: relative;
     text-align: center;
   }
@@ -445,7 +451,7 @@ a.button {
   }
   .topbar-account {
     flex-direction: column;
-    font-size: var(--text-micro);
+    font-size: var(--text-body);
     gap: 0;
     justify-content: center;
     padding: 0;
@@ -455,9 +461,12 @@ a.button {
     padding: 0;
     text-align: center;
   }
+  .topbar-actions {
+    grid-template-columns: 1fr;
+  }
   .topbar-actions .button {
-    font-size: var(--text-micro);
-    padding-inline: var(--space-4xs);
+    padding-inline: 0;
+    white-space: nowrap;
   }
   .dashboard {
     padding-inline: var(--space-lg);
@@ -476,6 +485,7 @@ a.button {
       var(--tint-mist-1)
     );
     flex-direction: row;
+    flex-wrap: wrap;
     gap: var(--space-2xs);
     height: auto;
     overflow: visible;
@@ -483,8 +493,11 @@ a.button {
     position: static;
   }
   .topbar .brand {
-    flex: 1;
+    flex: 1 1 auto;
     padding: 0;
+  }
+  .topbar .brand strong {
+    white-space: nowrap;
   }
   .topbar .brand small {
     overflow-wrap: anywhere;
@@ -540,7 +553,7 @@ a.button {
   #workspace-navigation a {
     border-radius: 0;
     flex-direction: column;
-    font-size: var(--text-micro);
+    font-size: var(--text-body);
     gap: var(--space-4xs);
     justify-content: center;
     line-height: 1.3;
@@ -577,7 +590,6 @@ a.button {
   .notification-popover {
     bottom: auto;
     inset-inline: var(--space-sm);
-    left: auto;
     top: var(--space-sm);
     width: auto;
   }
