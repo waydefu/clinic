@@ -1739,6 +1739,10 @@ textarea {
 .booking-result .when:last-child > span {
   display: block;
 }
+/* 兩個 span 都是區塊時，中間的 <wbr> 會自己佔一行空白。 */
+.booking-result .when:last-child > wbr {
+  display: none;
+}
 .booking-result .when:last-child > :first-child {
   color: var(--ink);
   font-family: var(--font-serif-tc);
