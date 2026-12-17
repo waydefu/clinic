@@ -1,7 +1,7 @@
 # DATA-R03 資料讀入驗證結案 — 2026-12-17
 
 **類型：** 帶日期的證據。範圍是 `apps/api/src` 與 `apps/worker/src` 每一個 Firestore
-collection 的讀取；基準 `7300194a`（#807、#818、#821 已在主線，另含公告、接手與每晚對帳）。
+collection 的讀取；基準 `fe100260`（#807、#818、#821 已在主線，另含接手與每晚對帳；公告以 `2304a04e` 核對）。
 接續 [2026-09-09 五刀切片](2026-09-09-data-r03-engineering-slices.md)。
 
 **證據層級：** 盤點是逐處讀程式碼（`CODE-ONLY`）；各 schema 與判斷函式的單元測試隨原 PR
@@ -36,7 +36,7 @@ collection 的讀取；基準 `7300194a`（#807、#818、#821 已在主線，另
 | `return_sessions` | `ReturnSessionRecordSchema` | 當作沒有這個 session |
 | `patient_booking_guards` | `parsePatientBookingGuard` | 拒絕 |
 | `phone_booking_guards` | `planPhoneBookingGuard`（鎖、狀態、時間逐欄） | 拒絕（`PHONE_GUARD_UNVERIFIABLE`） |
-| `follow_ups` | `FollowUpDecisionSchema` 與 UTC 時間；來源編號比對 | 移除提醒照做；復原時拒絕；投影進死信 |
+| `follow_ups` | `FollowUpDecisionSchema` 與 UTC 時間；來源編號比對 | 移除提醒照做；刪除預約時讀不懂就只移除預約本身的事件；復原時拒絕；投影進死信 |
 | `patient_follow_up_states` | `resolveEffectiveFollowUpState`、`followUpActivePointerId` | 操作拒絕；清單略過並記代碼 |
 | `consultants` | `StoredConsultantSchema` | 清單略過；不能指派 |
 | `announcements` | `StoredAnnouncementSchema` | 客人頁當作沒有公告；儲存要求重新讀取 |
@@ -48,12 +48,12 @@ collection 的讀取；基準 `7300194a`（#807、#818、#821 已在主線，另
 | `bd_milestone_acknowledgement_log`、`bd_export_log` | 只寫不讀 | — |
 | `bd_export_jobs` | `storedExportJobSchema`，另比對編號、政策版本、日期 | 拒絕；清單也是整份拒絕，不略過 |
 | `bd_export_chunks` | `BusinessExportChunkRecordSchema`，另比對順序、長度、SHA-256 | 拒絕 |
-| `bd_retention_log` | `BusinessRetentionLogRecordSchema` 與請求雜湊 | 拒絕 |
+| `bd_retention_log` | `BusinessRetentionLogRecordSchema` 與請求雜湊；每晚對帳只取病患編號與時間，逐欄查型別 | 拒絕；對帳整次記為沒讀完 |
 | `bd_terminations`、`bd_termination_log` | `BusinessTerminationRecordSchema`、`BusinessTerminationOperationLogRecordSchema` | 拒絕；清單略過並記代碼，一筆都讀不出時拒絕 |
 | `bd_termination_export_receipts` | 只看存在與否 | 存在即拒絕重複 |
 | `calendar_event_takeovers` | `CalendarTakeoverLinkRecordSchema` | 不重試、轉人工；清單略過 |
 | `calendar_event_takeover_events` | `CalendarTakeoverClaimRecordSchema` 與來源、事件編號比對 | 當作沒有接手並記代碼 |
-| `calendar_invariant_runs` | 只看最新一筆的是否完成、差異數、是否通過 | 一律當成未完成或有差異，不當成通過 |
+| `calendar_invariant_runs` | `InternalTestOutboxInvariantsResponseSchema`（只讀最新一筆） | 當成沒讀完並告警，不當成通過 |
 | `calendar_watch_channels` | `parseWatchChannelRecord` | 拒絕，不沿用 |
 | `rate_limit_state` | `RateLimitStateRecordSchema` | 503，不放行 |
 | `authorization_denial_events` | 只寫不讀 | — |
