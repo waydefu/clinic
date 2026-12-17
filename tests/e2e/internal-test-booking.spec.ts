@@ -3642,7 +3642,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await openCard(pending);
     await expect(pending.locator('[data-follow-up-cancel]')).toHaveText(
-      /不需回診/
+      /不用回診/
     );
     await pending.locator('[data-follow-up-cancel]').click();
     const dialog = page.locator('.confirm-dialog');
@@ -6153,6 +6153,10 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
       })
     )
   );
+  // 表單上已經選了時段：帶客人進來前先問，免得無聲清掉填到一半的內容。
+  const replace = page.locator('.confirm-dialog');
+  await expect(replace).toContainText('打開這一筆會清掉它');
+  await replace.getByRole('button', { name: '清掉並打開' }).click();
   await expect(page.locator('#booking-suggestion-label')).toContainText(
     '來自 Google 日曆：合成客人甲 2032年3月8日（一）12:30'
   );

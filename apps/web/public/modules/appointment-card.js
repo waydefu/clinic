@@ -270,7 +270,14 @@ function park() {
   )
     return;
   parked.set(id, detail);
-  deps.parked?.(id);
+  // 自己剛送出的寫入讓那一列換了位置：送出的那張稍後會整張丟掉，不先說「幫你留著」。
+  if (deps.own?.() !== true) deps.parked?.(id);
+}
+/** 要丟的卡片（已經確認或已經送出）：不收著。 */
+function discard() {
+  document.removeEventListener('keydown', onKey);
+  current.detail.remove();
+  current = undefined;
 }
 function live() {
   if (current !== undefined && !current.row.isConnected) park();
@@ -338,9 +345,12 @@ export async function closeAppointmentCard({
   only,
   restoreFocus = true
 } = {}) {
+  // 送出成功後收這一張：重畫時若已經先收著了，一起丟掉，再打開不會看到舊的面板。
+  if (force && only !== undefined) parked.delete(only);
   if (live() === undefined || (only !== undefined && current.id !== only))
     return true;
   if (!force && isCardDirty()) {
+    const { id } = current;
     const keep = await current.deps.confirm(
       '這張卡片有還沒存的內容，收起來就會不見。',
       {
@@ -351,8 +361,13 @@ export async function closeAppointmentCard({
       }
     );
     if (!keep) return false;
-    // 確認框開著的時候那一列可能已經重畫掉，卡片跟著收了。
-    if (live() === undefined) return true;
+    // 確認框開著的時候那一列可能已經重畫掉：說了要丟，就不收著。
+    parked.delete(id);
+    if (current === undefined || current.id !== id) return true;
+    if (!current.row.isConnected) {
+      discard();
+      return true;
+    }
   }
   const { row, detail } = current;
   const hadFocus = detail.contains(document.activeElement);

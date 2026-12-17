@@ -1421,6 +1421,37 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(status).not.toContainText('還有沒存的內容');
   });
 
+  test('「今天」清單把客人改到別天：卡片不當成沒存，再打開不會留著改期面板', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    const appointment = await page.evaluate(
+      (key) =>
+        JSON.parse(window.localStorage.getItem(key) ?? 'null').appointments.at(
+          -1
+        ) as { id: string; startsAt: string },
+      STORAGE_KEY
+    );
+    await page.goto('/staff#appointments-section');
+    await page.locator('#appointment-status-filter').selectOption('today');
+    await setWorkbenchTime(page, Date.parse(appointment.startsAt) - 3_600_000);
+    const card = page.locator(`[data-appointment-card="${appointment.id}"]`);
+    const status = page.locator('#status');
+    const form = await openRescheduleFromCard(page, card);
+    await chooseWho(form);
+    await chooseLastCalendarSlot(form);
+    await form.locator('button[type="submit"]').click();
+    await expect(status).toContainText('預約已改期');
+    await expect(card).toHaveCount(0);
+    await expect(status).not.toContainText('還有沒存的內容');
+
+    await showAllAppointments(page);
+    await openCard(card);
+    await expect(card.locator('form[data-reschedule-form]')).toBeHidden();
+    await expect(status).not.toContainText('還有沒存的內容');
+  });
+
   test('permission denied：不渲染無權限動作，受限 hash 走狀態列', async ({
     page
   }) => {
