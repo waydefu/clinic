@@ -18,7 +18,7 @@ TTL 不能作為即時刪除保證；備份／PITR 也不能由一般病患操�
    legal hold，或永久刪除。
 2. 封存、永久刪除，以及 legal hold 的設定與解除，都要求 10 分鐘內通過驗證；復原不要求
    重新驗證。（原文寫 legal hold 不要求，與決策登記的「要重新驗證並填理由」相反；
-   2026-12-17 依 [決策登記](../product/phase-1-decision-register.md) `STAFF-STEP-UP-2026-12-17` 改正，核准後生效，驗證方式也照該條。）封存拒絕有未來 `confirmed`／`arrived`/`cancellation_requested` 預約的病患。
+   2026-12-17 依 [決策登記](../product/phase-1-decision-register.md) `STAFF-STEP-UP-2026-12-17` 改正，核准並切換到新模式後生效，驗證方式也照該條。）封存拒絕有未來 `confirmed`／`arrived`/`cancellation_requested` 預約的病患。
 3. `recoverableDays` 固定為 30 天。第 30 天整點起不得復原，也不會自動刪除；
    到期紀錄進入不含姓名的「待永久刪除」清單。
 4. 永久刪除要求封存已滿 30 天、無 legal hold、有效 `reasonCode`，並在單一
