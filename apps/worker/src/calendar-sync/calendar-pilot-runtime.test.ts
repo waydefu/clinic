@@ -20,7 +20,7 @@ import {
   claimCalendarPilotJobs,
   classifyCalendarPilotJobFailure,
   C1_SYNTHETIC_CALENDAR_SOURCE_ID,
-  calendarWriteEventForConfirmedAppointment,
+  calendarWriteEventForAppointment,
   calendarWriteEventForMirror,
   resolveCalendarPilotRuntimeConfiguration
 } from './calendar-pilot-runtime.js';
@@ -717,7 +717,7 @@ describe('calendar projection restore', () => {
     };
 
     expect(
-      calendarWriteEventForConfirmedAppointment(
+      calendarWriteEventForAppointment(
         mirror,
         {
           appointmentId,
@@ -733,13 +733,51 @@ describe('calendar projection restore', () => {
     ).toEqual({
       eventId: 'linked_external_event_77',
       title: '[預約] A17｜初診｜止鼾',
+      transparency: 'opaque',
       startsAt: '2030-01-02T04:00:00.000Z',
       endsAt: '2030-01-02T04:30:00.000Z',
       linkId: appointmentId
     });
   });
 
-  it('fails closed when the SoT appointment is missing, cancelled, or linked elsewhere', () => {
+  it('restores a cancelled appointment as its free 取消 event, never as a busy one', () => {
+    const appointmentId = 'appointment_001';
+    const mirror = {
+      externalEventId: 'linked_external_event_77',
+      etag: '"etag-001"',
+      linkId: appointmentId,
+      parsed: {
+        ok: true as const,
+        kind: 'appointment' as const,
+        patientCode: 'A17',
+        bookingKind: 'initial' as const,
+        serviceId: 'service_snoring' as const,
+        displayLabel: 'A17，初診，止鼾',
+        startsAt: '2030-01-02T04:00:00.000Z',
+        endsAt: '2030-01-02T04:30:00.000Z'
+      }
+    };
+    expect(
+      calendarWriteEventForAppointment(
+        mirror,
+        {
+          appointmentId,
+          status: 'cancelled',
+          patientCode: 'A17',
+          bookingKind: 'initial',
+          serviceId: 'service_snoring',
+          startsAt: '2030-01-02T04:00:00.000Z',
+          endsAt: '2030-01-02T04:30:00.000Z'
+        },
+        appointmentId
+      )
+    ).toMatchObject({
+      title: '取消｜[預約] A17｜初診｜止鼾',
+      transparency: 'transparent'
+    });
+  });
+
+  it('fails closed when the SoT appointment is missing, unreadable, or linked elsewhere', () => {
     const appointmentId = 'appointment_001';
     const mirror = {
       externalEventId: 'linked_external_event_77',
@@ -767,21 +805,17 @@ describe('calendar projection restore', () => {
     };
 
     expect(() =>
-      calendarWriteEventForConfirmedAppointment(
-        mirror,
-        undefined,
-        appointmentId
-      )
+      calendarWriteEventForAppointment(mirror, undefined, appointmentId)
     ).toThrow(/link is invalid/u);
     expect(() =>
-      calendarWriteEventForConfirmedAppointment(
+      calendarWriteEventForAppointment(
         mirror,
-        { ...confirmed, status: 'cancelled' },
+        { ...confirmed, status: 'unknown' },
         appointmentId
       )
     ).toThrow(/missing or changed/u);
     expect(() =>
-      calendarWriteEventForConfirmedAppointment(
+      calendarWriteEventForAppointment(
         { ...mirror, linkId: 'another_appointment' },
         confirmed,
         appointmentId

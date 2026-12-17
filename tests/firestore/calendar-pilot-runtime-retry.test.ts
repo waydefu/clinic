@@ -291,7 +291,7 @@ describe('CAL-PILOT job retry and dead-letter (H1-2)', () => {
     ]);
   });
 
-  it('supersedes a retried upsert once its appointment is cancelled', async () => {
+  it('writes the free cancelled event when a retried upsert finds its appointment cancelled', async () => {
     await jobRef('job_a').update({ kind: 'calendar_projection_upsert' });
     await seedAppointment('job_a', 'confirmed');
     failNextTokenRequest();
@@ -300,17 +300,26 @@ describe('CAL-PILOT job retry and dead-letter (H1-2)', () => {
     expect(job).toMatchObject({ status: 'pending', attemptCount: 1 });
 
     await appointmentRef('job_a').update({ status: 'cancelled', version: 2 });
+    const answer = dispatch.getMockImplementation()!;
+    dispatch.mockImplementation((url, init) =>
+      init?.method === 'POST'
+        ? Promise.resolve(Response.json({ status: 'confirmed' }))
+        : answer(url, init)
+    );
     clock = String(job?.['nextAttemptAt']);
     await expect(run()).resolves.toMatchObject({
       processedJobs: 1,
       failedJobs: 0
     });
-    expect(dispatch).not.toHaveBeenCalled();
-    expect(await state('job_a')).toMatchObject({
-      status: 'superseded',
-      attemptCount: 1,
-      leaseOwner: null
+    const posted = dispatch.mock.calls.filter(
+      ([, init]) => init?.method === 'POST'
+    );
+    expect(posted).toHaveLength(1);
+    expect(JSON.parse(posted[0]?.[1]?.body as string)).toMatchObject({
+      transparency: 'transparent',
+      summary: expect.stringMatching(/^取消｜/u) as string
     });
+    expect(await state('job_a')).toMatchObject({ status: 'completed' });
   });
 
   it('dead-letters an upsert whose appointment status is unrecognised', async () => {
@@ -416,7 +425,7 @@ describe('CAL-PILOT dead-letter requeue (H1-2)', () => {
     expect(dispatch).not.toHaveBeenCalled();
   });
 
-  it('supersedes a dead-lettered upsert whose appointment is cancelled', async () => {
+  it('requeues a dead-lettered upsert whose appointment is cancelled: its free event is still written', async () => {
     await seedJob('job_a', {
       kind: 'calendar_projection_upsert',
       status: 'dead_letter',
@@ -426,14 +435,12 @@ describe('CAL-PILOT dead-letter requeue (H1-2)', () => {
     });
     await seedAppointment('job_a', 'cancelled');
     await expect(runtime().requeue('job_a', 'synthetic_staff_1')).resolves.toBe(
-      'superseded'
+      'pending'
     );
     expect(await state('job_a')).toMatchObject({
-      status: 'superseded',
+      status: 'pending',
       requeuedBy: 'synthetic_staff_1'
     });
-    await run();
-    expect(dispatch).not.toHaveBeenCalled();
   });
 
   it('refuses to requeue an upsert whose appointment status is unrecognised', async () => {

@@ -361,7 +361,7 @@ describe('CAL-PILOT synthetic appointment reschedule and cancel', () => {
     expect(await count('calendar_pilot_outbox')).toBe(0);
   });
 
-  it('cancels: keeps the record as cancelled, frees the block and the patient guard, queues a projection delete', async () => {
+  it('cancels: keeps the record as cancelled, frees the block and the patient guard, queues a projection update (the event stays, as a free cancelled one)', async () => {
     const { appointment } = await repository.createSyntheticAppointment(create);
     const cancelled = await repository.cancelSyntheticAppointment(
       appointment.appointmentId,
@@ -377,7 +377,7 @@ describe('CAL-PILOT synthetic appointment reschedule and cancel', () => {
       .map((document) => document.data()['kind'])
       .sort();
     expect(kinds).toEqual([
-      'calendar_projection_delete',
+      'calendar_projection_upsert',
       'calendar_projection_upsert'
     ]);
     await expect(

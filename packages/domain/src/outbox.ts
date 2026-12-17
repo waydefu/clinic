@@ -65,6 +65,12 @@ export interface OutboxJob extends OutboxTraceContext {
    */
   readonly retentionOperation?: 'archive' | 'restore';
   readonly retentionArchivedAt?: string;
+  /**
+   * Every start of this booking that may have a free "改期" event. Set on a
+   * move, a deletion and an archive. The job carries the list because the
+   * booking record may be gone when the worker runs.
+   */
+  readonly historyStartsAt?: readonly string[];
 }
 
 function assertOpaqueTraceId(
@@ -194,6 +200,19 @@ export function parseOutboxSnapshot(id: string, data: unknown): OutboxJob {
       assertUtcTimestamp(startsAt, 'startsAt');
     }
 
+    // No length check here: refusing a long list would also leave the
+    // booking's own event behind. The writer keeps the list short.
+    const historyStartsAt = record['historyStartsAt'];
+    if (
+      historyStartsAt !== undefined &&
+      (!Array.isArray(historyStartsAt) ||
+        !historyStartsAt.every(
+          (value) => typeof value === 'string' && isUtcIsoTimestamp(value)
+        ))
+    ) {
+      throw new Error();
+    }
+
     const retentionOperation = optionalString(record, 'retentionOperation');
     if (
       retentionOperation !== undefined &&
@@ -226,7 +245,10 @@ export function parseOutboxSnapshot(id: string, data: unknown): OutboxJob {
       ...(lastError === undefined ? {} : { lastError }),
       ...(startsAt === undefined ? {} : { startsAt }),
       ...(retentionOperation === undefined ? {} : { retentionOperation }),
-      ...(retentionArchivedAt === undefined ? {} : { retentionArchivedAt })
+      ...(retentionArchivedAt === undefined ? {} : { retentionArchivedAt }),
+      ...(historyStartsAt === undefined
+        ? {}
+        : { historyStartsAt: historyStartsAt as string[] })
     };
   } catch {
     throw new DomainError('INVALID_VALUE', 'The outbox job is unreadable.');

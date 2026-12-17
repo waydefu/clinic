@@ -251,7 +251,10 @@ async function calendarInputs(
     appointments: appointments.docs.map((appointment) => ({
       id: appointment.id,
       status: stringField(appointment.data(), 'status') ?? 'unknown',
-      startsAt: stringField(appointment.data(), 'startsAt')
+      startsAt: stringField(appointment.data(), 'startsAt'),
+      calendarRescheduledFrom: (
+        appointment.data() as Record<string, unknown> | undefined
+      )?.['calendarRescheduledFrom']
     })),
     followUps: followUps.docs.map((followUp) => {
       const data: Record<string, unknown> = followUp.data() ?? {};

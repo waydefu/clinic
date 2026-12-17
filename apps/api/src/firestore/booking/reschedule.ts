@@ -169,6 +169,12 @@ export async function rescheduleAppointment(
       updatedAt: plan.updatedAt,
       // Only the patient's own move sets it; a staff move clears an older one.
       patientRescheduledAt: plan.patientRescheduledAt ?? FieldValue.delete(),
+      // Which original times still have a free "改期" event on the calendar;
+      // a later delete or archive reads it to take those events down.
+      calendarRescheduledFrom:
+        plan.calendarRescheduledFrom.length === 0
+          ? FieldValue.delete()
+          : [...plan.calendarRescheduledFrom],
       // A clinic move opens a "call the patient" contact in this same write.
       ...appointmentContactFields({
         document: appointmentDocument,

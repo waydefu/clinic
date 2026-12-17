@@ -771,6 +771,17 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
         idempotencyKey: 'idem_appointment_arch_move_5'
       })
     );
+    const appointmentRef = db
+      .collection(COLLECTIONS.appointments)
+      .doc('appointment_arch_move_5');
+    const originalStart = (await appointmentRef.get()).data()?.['startsAt'];
+    const jobsOf = async () =>
+      (
+        await db
+          .collection(COLLECTIONS.outboxJobs)
+          .where('appointmentId', '==', 'appointment_arch_move_5')
+          .get()
+      ).docs.map((job) => job.data());
     await expect(
       bookings.reschedule(
         rescheduleRequest({
@@ -780,8 +791,23 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
         })
       )
     ).resolves.toMatchObject({ replayed: false });
+    // The original time is remembered on the booking and named on its job, so
+    // the worker leaves a free 改期 event there (CALENDAR-KEEP-EVENTS).
+    const movedStart = (await appointmentRef.get()).data()?.['startsAt'];
+    expect((await appointmentRef.get()).data()).toMatchObject({
+      calendarRescheduledFrom: [originalStart]
+    });
+    expect(
+      (await jobsOf()).map((job) => job['historyStartsAt'])
+    ).toContainEqual([originalStart]);
 
     await retention.archive(archiveCommand(patientId, 'archive-move-arch-5'));
+    // The archive job carries the list: it takes the 改期 events down too.
+    expect(
+      (await jobsOf()).find((job) => job['retentionOperation'] === 'archive')?.[
+        'historyStartsAt'
+      ]
+    ).toEqual([originalStart]);
     await retention.restore(restoreCommand(patientId, 'restore-move-arch-5'));
     await expect(
       bookings.reschedule(
@@ -792,6 +818,14 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
         })
       )
     ).resolves.toMatchObject({ replayed: false });
+    // Moving back forgets neither time: the event at the original one is still
+    // on the calendar until this job is delivered.
+    expect((await appointmentRef.get()).data()).toMatchObject({
+      calendarRescheduledFrom: [originalStart, movedStart]
+    });
+    expect(
+      (await jobsOf()).map((job) => job['historyStartsAt'])
+    ).toContainEqual([originalStart, movedStart]);
   });
 
   it('keeps rescheduling for a patient that has no patient record (legacy fixtures)', async () => {
