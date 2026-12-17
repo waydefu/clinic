@@ -29,6 +29,10 @@ visible feedback within 100 ms; spend at most one signature moment per page.
 Premium motion is fast, purposeful, consistent and interruptible; gimmicky
 motion is long, looping, autoplaying, decorative or scroll-hijacking.
 
+The workbench sign-in animation is the one exception to the limits in this
+skill. Its conditions and durations are in section 14.2 of
+[the art standard](../../../docs/design/art-layout-standard.md).
+
 ## Tokens
 
 | Use | Duration | Easing | Clinic token (current → target) |
@@ -90,6 +94,9 @@ Keep focus and touch geometry stable; animation must not postpone an action.
   invalidates pending work; it must be safe to repeat.
 
 ## Verify
+
+Check the sign-in animation against its own conditions (section 14.2 of the art
+standard), everything else against the limits below.
 
 After triggering each affected interaction, read `document.getAnimations()` in
 the page in both normal and reduced-motion modes and check every running
