@@ -3,6 +3,7 @@ import type {
   SchedulePublicationRequest,
   SlotSnapshot
 } from '@beauessence/domain';
+import type { Transaction } from 'firebase-admin/firestore';
 
 export interface PublishedScheduleResult {
   readonly publishedVersion: number;
@@ -17,9 +18,14 @@ export interface SlotQueryWindow {
 }
 
 export interface ScheduleRepositoryPort {
-  readPublished(): Promise<PublishedScheduleSnapshot>;
+  readPublished(within?: Transaction): Promise<PublishedScheduleSnapshot>;
   listOccupiedSlots(window?: SlotQueryWindow): Promise<readonly SlotSnapshot[]>;
+  /**
+   * `within` publishes inside the caller's transaction instead of opening one.
+   * It reads and then writes, so the caller must have finished its own reads.
+   */
   publish(
-    request: SchedulePublicationRequest
+    request: SchedulePublicationRequest,
+    within?: Transaction
   ): Promise<PublishedScheduleResult>;
 }

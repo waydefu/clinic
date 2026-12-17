@@ -53,7 +53,16 @@ function toDomainSchedule(schedule: ContractSchedule): DomainSchedule {
     ...(schedule.blockedTimes === undefined
       ? {}
       : { blockedTimes: schedule.blockedTimes }),
-    ...(schedule.closures === undefined ? {} : { closures: schedule.closures })
+    ...(schedule.closures === undefined
+      ? {}
+      : {
+          closures: schedule.closures.map(
+            ({ calendarBlockId, ...closure }) => ({
+              ...closure,
+              ...(calendarBlockId === undefined ? {} : { calendarBlockId })
+            })
+          )
+        })
   };
 }
 

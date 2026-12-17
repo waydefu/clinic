@@ -19,6 +19,7 @@ import {
   ReviewCalendarCandidateResponseSchema,
   SyntheticAppointmentCommandResponseSchema,
   SyntheticPatientSummarySchema,
+  MAX_SCHEDULE_CLOSURES,
   hasCalendarPilotWorkerLease,
   isUtcIsoTimestamp,
   parseCalendarPilotRecord
@@ -41,8 +42,13 @@ import {
   SLOT_DURATION_MINUTES,
   formatBusyTitle,
   formatSyntheticAppointmentTitle,
+  closuresForCalendarBlock,
+  internalTestSlotGeneration,
   parseCalendarEntry,
-  type ParsedCalendarEntry
+  taipeiCalendarDate,
+  withCalendarClosures,
+  type ParsedCalendarEntry,
+  type ScheduleClosure
 } from '@beauessence/domain';
 import type {
   DocumentData,
@@ -62,6 +68,17 @@ import {
   ConflictError,
   ServiceUnavailableError
 } from '../platform/errors/api-error.js';
+import { publishScheduleIdempotency } from '../idempotency/schedule-idempotency.js';
+import { explainCalendarOrphans } from '../schedule/schedule-orphan-error.js';
+import type { ScheduleRepositoryPort } from '../schedule/schedule.repository-port.js';
+import { FirestoreScheduleRepository } from './schedule.repository.js';
+
+/** Who is adopting, for the schedule publication that adoption may cause. */
+interface AdoptionReview {
+  readonly actorId: string;
+  readonly actorRole: string;
+  readonly idempotencyKey: string;
+}
 
 const COLLECTIONS = {
   configuration: 'calendar_pilot_configuration',
@@ -191,7 +208,70 @@ function sourceSummary(
 
 /** Server-only Firestore adapter. Browser rules deny all direct access. */
 export class FirestoreCalendarPilotRepository implements CalendarPilotRepositoryPort {
-  public constructor(private readonly db: Firestore) {}
+  public constructor(
+    private readonly db: Firestore,
+    private readonly schedules: ScheduleRepositoryPort = new FirestoreScheduleRepository(
+      db
+    )
+  ) {}
+
+  /**
+   * Adopting a busy event closes that time for customers by publishing the
+   * clinic schedule with the event's closures, inside the review transaction
+   * (SCHEDULE-CLOSURE-2026-12-17). Call it after every other read and before
+   * the first write. Nothing to remove and nothing published is a no-op.
+   */
+  private async publishClosures(
+    transaction: Transaction,
+    candidate: CandidateRecord,
+    calendarBlockId: string,
+    closures: readonly ScheduleClosure[],
+    review: AdoptionReview,
+    occurredAt: string
+  ): Promise<void> {
+    const published = await this.schedules.readPublished(transaction);
+    if (published.schedule === null) {
+      if (closures.length > 0)
+        throw new ConflictError(undefined, 'CALENDAR_SCHEDULE_NOT_PUBLISHED');
+      return;
+    }
+    const draft = withCalendarClosures(
+      published.schedule,
+      calendarBlockId,
+      closures,
+      taipeiCalendarDate(occurredAt)
+    );
+    if (draft === published.schedule) return;
+    if ((draft.closures?.length ?? 0) > MAX_SCHEDULE_CLOSURES)
+      throw new ConflictError(undefined, 'SCHEDULE_CLOSURES_FULL');
+    try {
+      await this.schedules.publish(
+        {
+          draft,
+          expectedVersion: published.publishedVersion,
+          slotGeneration: internalTestSlotGeneration(occurredAt),
+          audit: {
+            actorId: review.actorId,
+            actorRole: review.actorRole,
+            correlationId: `calendar_${randomUUID()}`,
+            source: 'api',
+            reasonCode: 'calendar_adoption',
+            policyVersion: null
+          },
+          requestedAt: occurredAt,
+          idempotency: publishScheduleIdempotency({
+            key: `calendar:${candidate.candidateId}:${review.idempotencyKey}`,
+            actorId: review.actorId,
+            expectedVersion: published.publishedVersion,
+            schedule: draft
+          })
+        },
+        transaction
+      );
+    } catch (error) {
+      throw explainCalendarOrphans(error);
+    }
+  }
 
   private configurationRef() {
     return this.db.collection(COLLECTIONS.configuration).doc('active');
@@ -855,7 +935,8 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
           transaction,
           candidate,
           configuration,
-          command.occurredAt
+          command.occurredAt,
+          command
         );
       } else if (
         command.action === 'resolve_system' &&
@@ -1075,7 +1156,8 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         transaction,
         corrected,
         configuration,
-        command.occurredAt
+        command.occurredAt,
+        command
       );
       const publicCandidate: CalendarChangeCandidate = {
         candidateId: candidate.candidateId,
@@ -1142,7 +1224,8 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
     transaction: Transaction,
     candidate: CandidateRecord,
     configuration: ConfigurationRecord,
-    occurredAt: string
+    occurredAt: string,
+    review: AdoptionReview
   ): Promise<CalendarEventProjection | null> {
     if (
       candidate.kind === 'cancel_appointment' ||
@@ -1170,6 +1253,15 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
               this.db.collection(COLLECTIONS.patientGuards).doc(patientCode)
             )
           : undefined;
+      if (candidate.kind === 'release_block')
+        await this.publishClosures(
+          transaction,
+          candidate,
+          candidate.localRecordId,
+          [],
+          review,
+          occurredAt
+        );
       transaction.delete(
         this.db.collection(COLLECTIONS.blocks).doc(candidate.localRecordId)
       );
@@ -1273,6 +1365,22 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
       serviceId: parsed.kind === 'appointment' ? parsed.serviceId : null,
       busyReason: parsed.kind === 'busy' ? parsed.busyReason : null
     };
+    // An event that is now an appointment drops the closures it had as busy.
+    await this.publishClosures(
+      transaction,
+      candidate,
+      projectionId,
+      parsed.kind === 'busy'
+        ? closuresForCalendarBlock({
+            calendarBlockId: projectionId,
+            startsAt: parsed.startsAt,
+            endsAt: parsed.endsAt,
+            reason: parsed.busyReason
+          })
+        : [],
+      review,
+      occurredAt
+    );
     transaction.set(
       this.db.collection(COLLECTIONS.projections).doc(projectionId),
       projection

@@ -62,3 +62,22 @@ export function explainScheduleOrphans(
     `有 ${orphaned.length} 筆預約落在要關閉的時段${when}，請先改期或取消。`
   );
 }
+
+/**
+ * The calendar page's wording for the same refusal: which times are taken, and
+ * what to do about it. Keeps the code and reason; any other error passes by.
+ */
+export function explainCalendarOrphans(error: unknown): unknown {
+  if (
+    !(error instanceof DomainReasonError) ||
+    error.reason !== 'SCHEDULE_ORPHANS_APPOINTMENTS'
+  )
+    return error;
+  const when = /（[^）]*）/.exec(error.detail ?? '')?.[0] ?? '';
+  return new DomainReasonError(
+    error.code,
+    error.message,
+    error.reason,
+    `這段已有客人${when}，先改期再採用。`
+  );
+}

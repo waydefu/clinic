@@ -107,6 +107,8 @@ export interface ScheduleClosure {
   readonly startLocalTime: string;
   readonly endLocalTime: string;
   readonly reason: ScheduleClosureReason;
+  /** 由 Google 日曆採用而來時，是該日曆事件的投影 id；手動新增的沒有。 */
+  readonly calendarBlockId?: string;
 }
 
 /** 醫師的固定行程；這些時鐘時間不開放掛號，各自屬於一個網格。 */
@@ -263,7 +265,10 @@ function assertClosures(schedule: Schedule): void {
       !TIME_PATTERN.test(closure.startLocalTime) ||
       !TIME_PATTERN.test(closure.endLocalTime) ||
       closure.startLocalTime >= closure.endLocalTime ||
-      !reasons.includes(closure.reason)
+      !reasons.includes(closure.reason) ||
+      (closure.calendarBlockId !== undefined &&
+        (typeof closure.calendarBlockId !== 'string' ||
+          closure.calendarBlockId === ''))
     ) {
       throw new DomainError(
         'INVALID_VALUE',
