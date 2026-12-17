@@ -249,6 +249,12 @@ variable "business_delivery_maintenance_prerequisites_enabled" {
   default     = false
 }
 
+variable "calendar_invariants_schedule_paused" {
+  type        = bool
+  description = "Nightly read-only calendar check (03:30 Asia/Taipei) is paused by default; only an approved window tfvars may set false."
+  default     = true
+}
+
 variable "calendar_sync_prerequisites_enabled" {
   type        = bool
   description = "First-stage opt-in: create only the dedicated identity, secret container, and access bindings, without the inbound service or Scheduler."

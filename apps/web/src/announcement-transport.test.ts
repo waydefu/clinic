@@ -1,0 +1,120 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import {
+  readAnnouncementDraft,
+  saveAnnouncement
+} from '../public/modules/announcement-transport.js';
+
+afterEach(() => vi.unstubAllGlobals());
+
+const reply = (status: number, json: unknown) =>
+  vi.fn((_url: string, _init: RequestInit) =>
+    Promise.resolve({
+      ok: status >= 200 && status < 300,
+      status,
+      json: () => Promise.resolve(json)
+    })
+  );
+
+const FIELDS = {
+  expectedRevision: 3,
+  status: 'published',
+  title: '休診通知',
+  body: '下週一休診。'
+};
+
+describe('readAnnouncementDraft', () => {
+  it('reads the draft with the session and no body', async () => {
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => (key === 'calPilotCsrf' ? 'csrf_token_a' : null)
+    });
+    const draft = {
+      status: 'draft',
+      title: '',
+      body: '',
+      revision: 0,
+      updatedAt: null
+    };
+    const fetchImpl = reply(200, draft);
+    await expect(
+      readAnnouncementDraft({ fetchImpl: fetchImpl as never })
+    ).resolves.toEqual(draft);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe('/v1/announcement/draft');
+    expect(init.method).toBe('GET');
+    expect(init.credentials).toBe('same-origin');
+    expect(init.body).toBeUndefined();
+  });
+
+  it('turns a refusal into the client error with its code', async () => {
+    const fetchImpl = reply(403, {
+      error: { code: 'AUTHORIZATION_DENIED', correlationId: 'corr_001' }
+    });
+    await expect(
+      readAnnouncementDraft({ fetchImpl: fetchImpl as never })
+    ).rejects.toMatchObject({ code: 'AUTHORIZATION_DENIED' });
+  });
+});
+
+describe('saveAnnouncement', () => {
+  it('sends the revision, content, a fresh key and the csrf header', async () => {
+    vi.stubGlobal('sessionStorage', { getItem: () => 'csrf_token_a' });
+    const saved = {
+      ...FIELDS,
+      revision: 4,
+      updatedAt: '2026-12-20T02:00:00.000Z'
+    };
+    const fetchImpl = reply(200, saved);
+    await expect(
+      saveAnnouncement(FIELDS, { fetchImpl: fetchImpl as never })
+    ).resolves.toEqual(saved);
+    const [url, init] = fetchImpl.mock.calls[0]!;
+    expect(url).toBe('/v1/announcement');
+    expect(init.method).toBe('PUT');
+    expect((init.headers as Record<string, string>)['X-CSRF-Token']).toBe(
+      'csrf_token_a'
+    );
+    const body = JSON.parse(init.body as string) as Record<string, unknown>;
+    expect(body).toEqual({
+      ...FIELDS,
+      idempotencyKey: expect.stringMatching(/^idem_[0-9a-f]{32}$/)
+    });
+  });
+
+  it('keeps a given key, so a resend after a timeout is the same request', async () => {
+    const fetchImpl = reply(200, {});
+    await saveAnnouncement(
+      { ...FIELDS, idempotencyKey: 'idem_held_key_000001' },
+      { fetchImpl: fetchImpl as never }
+    );
+    await saveAnnouncement(
+      { ...FIELDS, idempotencyKey: 'idem_held_key_000001' },
+      { fetchImpl: fetchImpl as never }
+    );
+    const keys = fetchImpl.mock.calls.map(
+      ([, init]) => JSON.parse(init.body as string).idempotencyKey as string
+    );
+    expect(keys).toEqual(['idem_held_key_000001', 'idem_held_key_000001']);
+  });
+
+  it('surfaces a stale revision as CONFLICT and a reused key as IDEMPOTENCY_MISMATCH', async () => {
+    for (const code of ['CONFLICT', 'IDEMPOTENCY_MISMATCH'])
+      await expect(
+        saveAnnouncement(FIELDS, {
+          fetchImpl: reply(409, { error: { code } }) as never
+        })
+      ).rejects.toMatchObject({ code });
+  });
+
+  it('refuses to send without a whole-number revision', () => {
+    for (const expectedRevision of [undefined, -1, 1.5, '3'])
+      expect(() =>
+        saveAnnouncement(
+          { ...FIELDS, expectedRevision },
+          {
+            fetchImpl: vi.fn() as never
+          }
+        )
+      ).toThrow(TypeError);
+  });
+});

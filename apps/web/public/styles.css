@@ -878,6 +878,21 @@ textarea {
 .patient-announcement span {
   font-size: var(--text-body);
 }
+/* 診所公告：淡彩細框的純文字，只在有已發布公告時才有框；內文一行一段。 */
+.clinic-announcement {
+  background: var(--amber-light);
+  border: 1px solid color-mix(in srgb, var(--amber) 45%, transparent);
+  border-radius: var(--radius-md);
+  margin: var(--space-md) 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-xs) var(--space-sm);
+}
+.clinic-announcement strong {
+  font-size: var(--text-md);
+}
+.clinic-announcement p {
+  margin: var(--space-2xs) 0 0;
+}
 #patient-main {
   /* Keep the fallback card margin inside main when the app takes over. */
   display: flow-root;
@@ -1465,9 +1480,9 @@ textarea {
 }
 .booking-complete .actions .button {
   flex: none;
-  gap: var(--space-2xs);
-  min-height: 3.25rem;
   /* 放大文字時把寬度讓給字，「Google」才不會被切成兩段。 */
+  gap: min(var(--space-2xs), 2vw);
+  min-height: 3.25rem;
   padding-inline: min(var(--space-sm), 4vw);
   width: 100%;
 }

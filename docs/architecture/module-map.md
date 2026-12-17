@@ -23,6 +23,7 @@
 | 模組（`apps/api/src/`） | 責任 | 擁有的資料 | 主要入口 |
 | --- | --- | --- | --- |
 | `appointments/` | 預約的建立、改期、取消、到診、未到、備註、回診決定、諮詢師指派、注意標記 | `appointments`、`follow_ups`、`patient_follow_up_states`、每位病人與每支手機的預約占用；存取在 `firestore/booking.repository.ts`（讀取與轉呼叫）與 `firestore/booking/`（寫入，依操作分檔）、`firestore/phone-booking-guards.ts` | `appointment.controller.ts` |
+| `announcement/` | 客人預約頁的一則公告：主管存草稿或發布，客人頁只讀已發布的 | `announcements`（只有 `current` 一筆）；存取在 `firestore/announcement.repository.ts` | `announcement.controller.ts` |
 | `consultants/` | 諮詢師名單 | `consultants`；存取在 `firestore/consultant.repository.ts` | `consultant.controller.ts` |
 | `contacts/` | 要聯絡的客人清單：診所改期取消、回診沒約、過時沒處理；登記結果、轉交 | 沒有自己的集合：狀態在 `appointments` 與 `patient_follow_up_states` 的選填 `contact`；存取在 `firestore/contact.repository.ts`，改期取消時由 `firestore/booking/contact-write.ts` 同交易寫入 | `contact.controller.ts` |
 | `schedule/` | 營業時間發布、時段產生 | 發布的班表與時段；存取在 `firestore/schedule.repository.ts` | `schedule.controller.ts` |

@@ -1429,12 +1429,13 @@ function renderCasePanel() {
     renderCaseAssignments(state)
   );
   activateFormPlaceholders(elements['case-assignment-list']);
-  countSummary(
-    'case-summary',
-    'case-assignment-list',
-    '[data-case-row]',
-    '筆個案'
-  );
+  const list = elements['case-assignment-list'];
+  const total = list.querySelectorAll('[data-case-row]').length;
+  const waiting = list.querySelectorAll('option[value=""]').length;
+  elements['case-summary'].textContent =
+    total === 0
+      ? ''
+      : `${total} 位看完診${waiting === 0 ? '，都指派了' : `，${waiting} 位還沒指派`}`;
 }
 
 // 選單旁的件數：回診＝還沒約的筆數。日曆沒有現成數字，不放（不新增請求）。

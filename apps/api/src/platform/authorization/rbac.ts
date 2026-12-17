@@ -68,6 +68,8 @@ export type Permission =
   | 'read_consultants'
   | 'manage_consultants'
   | 'assign_consultant'
+  // OWNER-ANSWERS-2026-12-17: the one announcement on the customer booking page.
+  | 'manage_announcement'
   // DEMO-REQUESTS-2026-12-14: mark a person, or clear the mark. Seeing the mark
   // needs only the staff clinic list.
   | 'set_patient_flag'
@@ -151,6 +153,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'update_appointment_notes',
     'read_consultants',
     'manage_consultants',
+    'manage_announcement',
     'assign_consultant',
     'set_patient_flag',
     'manage_contacts',
@@ -181,6 +184,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'update_appointment_notes',
     'read_consultants',
     'manage_consultants',
+    'manage_announcement',
     'assign_consultant',
     'set_patient_flag',
     'manage_contacts',

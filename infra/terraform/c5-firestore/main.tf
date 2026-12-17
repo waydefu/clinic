@@ -70,6 +70,21 @@ resource "google_firestore_field" "export_chunk_ttl" {
   depends_on = [google_firestore_database.synthetic]
 }
 
+# Nightly calendar-check results (docs/architecture/calendar-invariants.md) carry
+# a `purgeAt` timestamp 30 days after the run; Firestore TTL deletes them. Counts
+# and codes only. Source only: deployment still needs the exact C5 apply authority.
+resource "google_firestore_field" "invariant_run_ttl" {
+  project    = var.project_id
+  database   = "(default)"
+  collection = "calendar_invariant_runs"
+  field      = "purgeAt"
+
+  ttl_config {}
+  index_config {}
+
+  depends_on = [google_firestore_database.synthetic]
+}
+
 # Patient return sessions expire logically after 15 minutes; their existing
 # native Firestore purgeAt timestamp is set 24 hours beyond that expiry.
 # This is source only: deployment still requires the exact C5 apply authority.

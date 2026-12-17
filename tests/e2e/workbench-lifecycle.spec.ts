@@ -542,48 +542,33 @@ test.describe('批次選取與批次操作', () => {
 // 階段 3 把其餘四區也改成資料表。這一組驗的是「每一張表都照同一套規則做」，
 // 而不是逐張重驗欄位內容——欄名會隨營運需求調整，結構規則不會。
 test.describe('工作臺其餘資料表', () => {
-  // 每張表的：所在分頁、選擇器、caption 關鍵字、第一欄的欄位名。
-  const TABLES = [
-    [
-      '#schedule-section',
-      '#published-schedule table.schedule-table',
-      '每週固定看診時段',
-      '星期'
-    ],
-    [
-      '#accounts-section',
-      '#account-list table.account-table',
-      '員工帳號',
-      '帳號'
-    ],
-    ['#audit-section', '#audit-events table.audit-table', '稽核事件', '事件']
-  ] as const;
+  // 營業時間畫成一週七列的橫條；每一段報讀得出「週三 12:00–20:00」，沒開的寫「休診」。
+  test('營業時間的橫條：七列、每段有完整的報讀文字', async ({ page }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    await expect(page.locator('#schedule-weekly .st-day')).toHaveCount(7);
+    await expect(
+      page.locator('#schedule-weekly [data-weekly-row]').first()
+    ).toHaveAttribute('aria-label', /^週[一二三四五六日] \d\d:\d\d–\d\d:\d\d$/);
+    await expect(
+      page.locator('#schedule-weekly [aria-label="週日 休診"]')
+    ).toHaveText('休診');
+  });
 
-  for (const [panel, selector, caption, firstLabel] of TABLES) {
-    test(`${selector} 是帶完整表格語意的資料表`, async ({ page }) => {
-      await login(page);
-      await page.goto(`/staff${panel}`);
-
-      const table = page.locator(selector).first();
-      await expect(table).toBeVisible();
-
-      // 手機版用 display:block 堆疊，會讓瀏覽器把表格語意從無障礙樹拿掉，
-      // 所以 role 必須明確寫出來——這是整組表格共用的規則。
-      await expect(table).toHaveAttribute('role', 'table');
-      await expect(table.locator('thead')).toHaveAttribute('role', 'rowgroup');
-      await expect(table.locator('tbody')).toHaveAttribute('role', 'rowgroup');
-      await expect(table.locator('caption')).toContainText(caption);
-      await expect(table.locator('thead th').first()).toHaveAttribute(
-        'role',
-        'columnheader'
-      );
-
-      const firstCell = table.locator('tbody tr td').first();
-      await expect(firstCell).toHaveAttribute('role', 'cell');
-      // 表頭在手機上收起來，欄位名靠每一格的 data-label 帶回來。
-      await expect(firstCell).toHaveAttribute('data-label', firstLabel);
-    });
-  }
+  test('員工帳號與操作紀錄是一人一列、一事一列', async ({ page }) => {
+    await login(page);
+    await page.goto('/staff#accounts-section');
+    await settingsReady(page);
+    await expect(
+      page.locator('#account-list [data-account-row]')
+    ).not.toHaveCount(0);
+    await page.goto('/staff#audit-section');
+    await settingsReady(page);
+    await expect(
+      page.locator('#audit-filter [aria-pressed="true"]')
+    ).toHaveText('全部');
+  });
 
   // 設定類頁面的程式與樣式打開那一頁才載入；載入失敗要有「重試」，重試成功後才出現內容。
   for (const [what, pattern] of [
@@ -601,13 +586,13 @@ test.describe('工作臺其餘資料表', () => {
       await page.goto('/staff#schedule-section');
       const retry = page.locator('#schedule-section .settings-note button');
       await expect(retry).toHaveText('重試');
-      await expect(page.locator('#published-schedule table')).toHaveCount(0);
+      await expect(page.locator('#schedule-weekly .st-day')).toHaveCount(0);
       await expect(page.locator('#draft-schedule')).toBeHidden();
 
       blocked = false;
       await retry.click();
       await expect(
-        page.locator('#published-schedule table').first()
+        page.locator('#schedule-weekly .st-day').first()
       ).toBeVisible();
       await expect(
         page.locator('#schedule-section .settings-note')
@@ -640,14 +625,15 @@ test.describe('工作臺其餘資料表', () => {
     ).toContainText('測試櫃台');
 
     await page.goto('/staff#audit-section');
-    await page.locator('#audit-filter').selectOption('governance');
+    await page.locator('[data-audit-filter="governance"]').click();
     await expect(
       page.locator('#audit-events .audit-row').first()
     ).toContainText('建立帳號');
-    await page.locator('#audit-filter').selectOption('schedule');
+    await page.locator('[data-audit-filter="schedule"]').click();
     await expect(page.locator('#audit-events')).toContainText(
-      '尚無符合條件的稽核事件。'
+      '沒有符合的紀錄。'
     );
+    await page.locator('#audit-section details summary').click();
     await page.locator('#outbox-simulate').click();
     // 還沒有待同步的工作：照原本的失敗文案回報，表示按鈕與訊息都接得上。
     await expect(page.locator('#outbox-form-status')).toHaveText(
@@ -655,27 +641,16 @@ test.describe('工作臺其餘資料表', () => {
     );
   });
 
-  test('已發布排班沒有操作欄，草稿才有', async ({ page }) => {
-    await login(page);
-    await page.goto('/staff#schedule-section');
-
-    // 只有草稿能改。不可編輯的版本留一個空的「操作」欄，會讓人以為功能壞了。
-    await expect(
-      page.locator('#published-schedule table').first().locator('thead th')
-    ).toHaveText(['星期', '時段']);
-    await expect(
-      page.locator('#draft-schedule table').first().locator('thead th')
-    ).toHaveText(['星期', '時段', '操作']);
-  });
-
   test('刪除營業時間草稿的時段前，確認句寫出星期與時間', async ({ page }) => {
     await login(page);
     await page.goto('/staff#schedule-section');
     const remove = page.locator('#draft-schedule [data-remove-weekly]').first();
-    const time = await remove
-      .locator('xpath=ancestor::tr')
-      .locator('.code')
-      .innerText();
+    const time = (
+      await page
+        .locator('#draft-schedule [data-weekly-row]')
+        .first()
+        .innerText()
+    ).trim();
     await remove.click();
     const message = page.locator('.confirm-dialog-message');
     await expect(message).toContainText(time);
@@ -694,7 +669,7 @@ test.describe('工作臺其餘資料表', () => {
     );
     await page.locator('[data-remove-exception="2030-12-31"]').click();
     await expect(page.locator('.confirm-dialog-message')).toContainText(
-      '2030年12月31日'
+      '12月31日（二）'
     );
     await page.getByRole('button', { name: '取消' }).click();
   });
@@ -729,7 +704,7 @@ test.describe('工作臺其餘資料表', () => {
       '已加入草稿，發布後才生效。'
     );
     await expect(rows).toHaveCount(1);
-    await expect(rows).toContainText('2030-01-04');
+    await expect(rows).toContainText('1月4日（五）');
     // 刪除的是點到的那一筆，其他的留著。
     await add('2030-01-04', '17:00', '17:30');
     await expect(rows).toHaveCount(2);
@@ -739,19 +714,17 @@ test.describe('工作臺其餘資料表', () => {
       .getByRole('button', { name: '刪除' })
       .click();
     await expect(rows).toHaveCount(1);
-    await expect(rows).toContainText('2030-01-04 週五');
+    await expect(rows).toContainText('1月4日（五）');
     await expect(rows).toContainText('14:00–15:00 會議');
     await rows.getByRole('button', { name: '刪除' }).click();
     const message = page.locator('.confirm-dialog-message');
-    await expect(message).toContainText('2030年1月4日');
+    await expect(message).toContainText('1月4日（五）');
     await expect(message).toContainText('14:00–15:00');
     await page.getByRole('button', { name: '取消' }).click();
 
     await page.locator('#publish-schedule').click();
     await page.getByRole('button', { name: '發布營業時間' }).click();
-    await expect(
-      page.locator('#published-schedule [data-closure-row]')
-    ).toHaveCount(1);
+    await expect(page.locator('#schedule-dock')).toBeHidden();
     await openDay();
     await expect(slot('1330')).toBeVisible();
     await expect(slot('1400')).toHaveCount(0);

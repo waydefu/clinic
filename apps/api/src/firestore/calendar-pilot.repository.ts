@@ -50,12 +50,13 @@ import {
   type ParsedCalendarEntry,
   type ScheduleClosure
 } from '@beauessence/domain';
-import type {
-  DocumentData,
-  DocumentReference,
-  DocumentSnapshot,
-  Firestore,
-  Transaction
+import {
+  FieldValue,
+  type DocumentData,
+  type DocumentReference,
+  type DocumentSnapshot,
+  type Firestore,
+  type Transaction
 } from 'firebase-admin/firestore';
 
 import type {
@@ -1007,7 +1008,8 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         status: publicCandidate.status,
         expectedVersion: publicCandidate.expectedVersion,
         reviewedBy: command.actorId,
-        reviewedAt: command.occurredAt
+        reviewedAt: command.occurredAt,
+        titlePrefill: FieldValue.delete()
       });
       transaction.create(
         this.db.collection(COLLECTIONS.audits).doc(randomUUID()),

@@ -1918,9 +1918,17 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         nodes.map((node) => {
           const range = document.createRange();
           range.selectNodeContents(node);
-          return new Set(
-            [...range.getClientRects()].map((rect) => Math.round(rect.top))
-          ).size;
+          // A new line starts below everything drawn so far: digits and
+          // Chinese come from different fonts, so tops differ on one line.
+          let lines = 0;
+          let bottom = -Infinity;
+          for (const rect of [...range.getClientRects()].sort(
+            (a, b) => a.top - b.top
+          )) {
+            if (rect.top >= bottom - 1) lines += 1;
+            bottom = Math.max(bottom, rect.bottom);
+          }
+          return lines;
         })
       )
     ).toEqual([1, 1, 1, 1, 1, 1]);
@@ -2640,8 +2648,8 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       ).toBeLessThanOrEqual(0);
       if (big) continue;
       // Title, the time and both buttons of one card share one screen.
-      await busy.scrollIntoViewIfNeeded();
-      await page.evaluate(() => window.scrollBy(0, -16));
+      // Centred: engines differ on which edge "if needed" aligns.
+      await busy.evaluate((item) => item.scrollIntoView({ block: 'center' }));
       const box = await busy.boundingBox();
       expect(box!.y).toBeGreaterThanOrEqual(0);
       expect(box!.y + box!.height).toBeLessThanOrEqual(844);
@@ -3164,11 +3172,12 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     await expect.poll(() => state.deliveryReads).toBe(2);
     await page.getByRole('button', { name: '新增忙碌時段' }).first().click();
     await expect(cards).toHaveCount(8);
-    const done = await page.locator('[data-status-line]').textContent();
+    const result = page.locator('[data-status-line]');
+    await expect(result).toContainText('已新增忙碌時段');
     await answer();
     await page.waitForTimeout(300);
     await expect(cards).toHaveCount(8);
-    await expect(page.locator('[data-status-line]')).toHaveText(done!);
+    await expect(result).toContainText('已新增忙碌時段');
 
     await page.getByRole('button', { name: '重新讀取' }).click();
     await expect.poll(() => state.deliveryReads).toBe(3);
@@ -3178,6 +3187,62 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     await page.waitForTimeout(300);
     await expect(page.getByRole('button', { name: '重試登出' })).toBeVisible();
     await expect(cards).toHaveCount(0);
+  });
+
+  test('a decision still on its way never draws over the logout lock', async ({
+    page
+  }) => {
+    let send: (() => void) | undefined;
+    await mockReview(page, {
+      role: 'manager',
+      decide: async () => {
+        await new Promise<void>((resolve) => {
+          send = resolve;
+        });
+        return false;
+      },
+      deleteSession: async (_count, route) => {
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const cards = page.locator('[data-candidates] > li');
+    await expect(cards).toHaveCount(9);
+    await page.getByRole('button', { name: '新增忙碌時段' }).first().click();
+    await expect.poll(() => send !== undefined).toBe(true);
+    await page.getByRole('button', { name: '登出' }).click();
+    await expect(page.getByRole('button', { name: '重試登出' })).toBeVisible();
+    send!();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('button', { name: '重試登出' })).toBeVisible();
+    await expect(cards).toHaveCount(0);
+  });
+
+  test('an older retry never brings a resolved list back', async ({ page }) => {
+    const held: import('@playwright/test').Route[] = [];
+    const state = await mockReview(page, {
+      role: 'manager',
+      deliveryFailures: async (count, route) => {
+        if (count === 1) await route.fulfill({ status: 500, json: {} });
+        else if (count === 2) held.push(route);
+        else await route.fulfill({ json: { items: [], truncated: false } });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const section = page.locator('[data-undelivered]');
+    const cards = page.locator('[data-candidates] > li');
+    await section.getByRole('button', { name: '再試一次' }).click();
+    await expect.poll(() => state.deliveryReads).toBe(2);
+    await page.getByRole('button', { name: '重新讀取' }).click();
+    await expect.poll(() => state.deliveryReads).toBe(3);
+    await expect(section).toBeHidden();
+    await held.pop()!.fulfill({ json: UNSENT });
+    await page.waitForTimeout(300);
+    await page.getByRole('button', { name: '新增忙碌時段' }).first().click();
+    await expect(cards).toHaveCount(8);
+    await expect(section).toBeHidden();
   });
 
   test('an empty answer shows nothing at all', async ({ page }) => {

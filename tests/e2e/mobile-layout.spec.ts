@@ -155,7 +155,7 @@ test.describe('工作臺手機版版面', () => {
     await page.goto(`${WORKBENCH_ROUTE}#schedule-section`);
     await expect(page.locator('#weekly-form')).toBeVisible();
 
-    const group = page.locator('#weekly-form .inline-fields');
+    const group = page.locator('#weekly-form .st-fields');
     const groupBox = await group.boundingBox();
     const inputBoxes = await group.locator('input').evaluateAll((inputs) =>
       inputs.map((input) => {

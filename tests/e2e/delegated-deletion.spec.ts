@@ -28,7 +28,7 @@ async function confirmDialogPrimary(page: Page) {
 async function enableDelegation(page: Page) {
   await page.locator('[data-delegation-toggle]').click();
   await confirmDialogPrimary(page);
-  await expect(page.locator('[data-delegation-toggle]')).toHaveText('關閉委派');
+  await expect(page.locator('[data-delegation-toggle]')).toHaveText('關閉');
 }
 
 /**
@@ -50,9 +50,7 @@ test.describe('刪除預約的委派授權', () => {
   test('預設是關的，而且一組授權碼都沒有', async ({ page }) => {
     await login(page, 'admin');
     await page.goto('/staff#accounts-section');
-    await expect(page.locator('[data-delegation-toggle]')).toHaveText(
-      '開啟委派'
-    );
+    await expect(page.locator('[data-delegation-toggle]')).toHaveText('開放');
     await expect(page.locator('[data-authorization-row]')).toHaveCount(0);
   });
 
