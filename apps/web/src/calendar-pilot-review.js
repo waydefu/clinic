@@ -358,18 +358,22 @@ export function slotDays(slots) {
   return [...days.values()];
 }
 
+// 整組填好才一次放進選單：WebKit 只在選單自己的子節點變動時重算 required，先放空的
+// 組再補選項，只有一組時會一直記成「沒選」，按送出沒有反應。
 function grouped(select, items, groupOf, fill) {
-  let group;
+  const groups = [];
   for (const item of items) {
-    if (group?.label !== groupOf(item)) {
-      group = document.createElement('optgroup');
-      group.label = groupOf(item);
-      select.append(group);
-    }
+    if (groups.at(-1)?.label !== groupOf(item))
+      groups.push(
+        Object.assign(document.createElement('optgroup'), {
+          label: groupOf(item)
+        })
+      );
     const option = document.createElement('option');
     fill(option, item);
-    group.append(option);
+    groups.at(-1).append(option);
   }
+  select.append(...groups);
 }
 
 /**

@@ -2634,6 +2634,9 @@ test.describe('CAL-PILOT maintainer page (MAINTAINER-ROLE-2026-12-15)', () => {
     page
   }) => {
     let created: Record<string, unknown> | undefined;
+    // Only evening slots are left today: one option group, which WebKit used
+    // to treat as an unanswered required field.
+    await page.clock.setFixedTime(new Date('2026-12-17T17:35:00+08:00'));
     await asMaintainer(page);
     await mockReview(page, { role: 'system_admin' });
     // Registered after mockReview so it takes precedence over the catch-all.
@@ -2654,6 +2657,7 @@ test.describe('CAL-PILOT maintainer page (MAINTAINER-ROLE-2026-12-15)', () => {
       patientCode: 'A17',
       bookingKind: 'initial',
       serviceId: 'service_snoring',
+      startsAt: '2026-12-17T10:00:00.000Z',
       expectedVersion: 0
     });
     expect(created?.idempotencyKey).toMatch(/^appointment_[0-9a-f]{32}$/);
