@@ -59,7 +59,7 @@ export const FOLLOW_UPS_COLLECTION = 'follow_ups';
 export const FOLLOW_UP_STATE_COLLECTION = 'patient_follow_up_states';
 
 /** Every start that may have a free "改期" event, from the booking record. */
-function storedHistoryStarts(
+export function storedHistoryStarts(
   record: Readonly<Record<string, unknown>> | undefined
 ): readonly string[] {
   const list = record?.['calendarRescheduledFrom'];

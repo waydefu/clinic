@@ -40,6 +40,9 @@ const privateCollections = [
   'bd_export_jobs',
   'bd_export_chunks',
   'bd_retention_log',
+  'calendar_event_takeovers',
+  'calendar_event_takeover_events',
+  'calendar_invariant_runs',
   'calendar_pilot_candidates',
   'calendar_pilot_configuration',
   'patients/opaque_parent/private_nested'

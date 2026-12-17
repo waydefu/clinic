@@ -7,8 +7,16 @@ import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-contro
 import type { Firestore } from 'firebase-admin/firestore';
 
 import {
+  invariantStore,
+  latestInvariantAlerts,
+  runCalendarInvariants,
+  type CalendarInvariantRun,
+  type InvariantTrigger
+} from './calendar-invariants.js';
+import {
   InMemoryCalendar,
   type CalendarPort,
+  type CalendarReadPort,
   type CalendarTakeoverBinding
 } from './calendar-port.js';
 import { type CalendarTitleSource } from './calendar-title-source.js';
@@ -50,6 +58,8 @@ export interface InternalTestOutboxRuntime {
   calendarReady(): Promise<void>;
   run(nowUtc?: string): Promise<InternalTestOutboxDrain>;
   inspect(nowUtc?: string): Promise<InternalTestOutboxInspection>;
+  /** The read-only nightly check; absent when no Calendar can be read. */
+  checkInvariants?(trigger?: InvariantTrigger): Promise<CalendarInvariantRun>;
 }
 
 export interface InternalTestOutboxRuntimeOptions {
@@ -62,6 +72,8 @@ export interface InternalTestOutboxRuntimeOptions {
   /** Where hand-made events turned into bookings are taken over. */
   readonly takeover?: CalendarTakeoverBinding;
   readonly maintenanceControl?: SharedMaintenanceControl;
+  /** Where the nightly check reads our events from. */
+  readonly readCalendar?: CalendarReadPort;
 }
 
 /**
@@ -99,17 +111,35 @@ export function createInternalTestOutboxRuntime(
       const hasClaimableWork = await readHasClaimableWork(options.db, nowUtc);
       const failRate = attemptFailRate10m(metrics);
       logInternalTestOutboxSnapshot(snapshot);
+      const invariantAlerts = await latestInvariantAlerts(
+        invariantStore(options.db),
+        nowUtc
+      );
       return {
         snapshot,
         attemptFailRate10m: failRate,
-        alerts: evaluateOutboxSlo({
-          attemptFailRate10m: failRate,
-          consecutiveEmptyBatchesWithPending: emptyStreak,
-          hasClaimableWork,
-          snapshot
-        })
+        alerts: [
+          ...evaluateOutboxSlo({
+            attemptFailRate10m: failRate,
+            consecutiveEmptyBatchesWithPending: emptyStreak,
+            hasClaimableWork,
+            snapshot
+          }),
+          ...invariantAlerts
+        ]
       };
     },
+    ...(options.readCalendar === undefined
+      ? {}
+      : {
+          checkInvariants: (trigger: InvariantTrigger = 'manual') =>
+            runCalendarInvariants({
+              trigger,
+              store: invariantStore(options.db),
+              calendar: options.readCalendar as CalendarReadPort,
+              ...(options.clock === undefined ? {} : { now: options.clock })
+            })
+        }),
     async run(nowUtc = options.clock?.() ?? new Date().toISOString()) {
       assertUtcTimestamp(nowUtc, 'nowUtc');
       const summary = await processor.processDue(nowUtc);

@@ -41,6 +41,11 @@ run "default_sha_is_noop" {
   }
 
   assert {
+    condition     = length(google_cloud_scheduler_job.calendar_invariants) == 0
+    error_message = "C1 internal-test must create zero calendar-check schedulers when SHA is not_granted."
+  }
+
+  assert {
     condition     = length(google_service_account.calendar_sync) == 0
     error_message = "C1 internal-test must create zero inbound Calendar identities when SHA is not_granted."
   }
@@ -175,6 +180,16 @@ run "named_sha_with_digest_plans_isolated_run" {
   assert {
     condition     = google_cloud_scheduler_job.outbox_drain[0].paused == true
     error_message = "Outbox scheduler must stay paused until a Stage F packet unpauses it."
+  }
+
+  assert {
+    condition     = google_cloud_scheduler_job.calendar_invariants[0].paused == true
+    error_message = "The nightly calendar check must stay paused by default even with apply authority."
+  }
+
+  assert {
+    condition     = google_cloud_scheduler_job.calendar_invariants[0].schedule == "30 3 * * *" && google_cloud_scheduler_job.calendar_invariants[0].time_zone == "Asia/Taipei"
+    error_message = "The nightly calendar check must run at 03:30 Taipei time."
   }
 
   assert {
