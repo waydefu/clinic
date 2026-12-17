@@ -11,6 +11,7 @@ import {
   type ApprovedBusinessDeliveryPolicy
 } from '@beauessence/domain';
 import {
+  BusinessExportChunkRecordSchema,
   IdempotencyKeySchema,
   LocalDateSchema,
   type BusinessExportJob
@@ -28,6 +29,7 @@ import {
   splitBusinessExportChunks
 } from './business-export-chunks.js';
 import { COLLECTIONS } from './booking/collections.js';
+import { parseStoredRecord } from './stored-record.js';
 import { PATIENT_COLLECTIONS } from '../patients/patient-directory.js';
 
 export const EXPORT_COLLECTIONS = {
@@ -410,16 +412,17 @@ export class FirestoreBusinessExportRepository {
         throw new ConflictError();
       const content = chunks
         .map((chunk, index) => {
-          const data = chunk.data();
-          const value: unknown = data?.['content'];
+          const data = parseStoredRecord(
+            BusinessExportChunkRecordSchema,
+            chunk.data()
+          );
           if (
             chunk.id !== ids[index] ||
-            data?.['exportId'] !== job.exportId ||
-            data['index'] !== index ||
-            typeof value !== 'string'
+            data.exportId !== job.exportId ||
+            data.index !== index
           )
             throw new ConflictError();
-          return value;
+          return data.content;
         })
         .join('');
       if (

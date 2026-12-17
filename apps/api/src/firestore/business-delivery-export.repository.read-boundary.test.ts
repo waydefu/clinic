@@ -55,7 +55,9 @@ const JOB = {
 const MISSING_VERSION: Record<string, unknown> = { ...JOB };
 delete MISSING_VERSION['schemaVersion'];
 
-function boundary(record: unknown) {
+const CHUNK = { content: CONTENT, exportId: JOB.exportId, index: 0 };
+
+function boundary(record: unknown, chunk: unknown = CHUNK) {
   const read = vi
     .fn()
     .mockResolvedValue({ exists: true, id: JOB.exportId, data: () => record });
@@ -63,7 +65,7 @@ function boundary(record: unknown) {
     {
       exists: true,
       id: JOB.exportId + '_0',
-      data: () => ({ content: CONTENT, exportId: JOB.exportId, index: 0 })
+      data: () => chunk
     }
   ]);
   const transaction = {
@@ -349,4 +351,34 @@ describe('export stored version-one field admission', () => {
     expect(transaction.update).not.toHaveBeenCalled();
     expect(transaction.create).not.toHaveBeenCalled();
   });
+});
+
+describe('export chunk read boundary', () => {
+  it('serves a well-formed chunk', async () => {
+    const { repository } = boundary(JOB);
+    await expect(
+      repository.download(JOB.exportId, COMMAND.actorRef, NOW)
+    ).resolves.toMatchObject({ content: CONTENT });
+  });
+
+  it.each([
+    ['wrong content type', { ...CHUNK, content: 42 }],
+    ['missing exportId', { ...CHUNK, exportId: undefined }],
+    ['index as text', { ...CHUNK, index: '0' }],
+    ['a schemaVersion no writer used', { ...CHUNK, schemaVersion: 1 }],
+    ['another export', { ...CHUNK, exportId: 'synthetic-leak-marker' }]
+  ])(
+    'rejects a chunk with %s without spending a download',
+    async (_, chunk) => {
+      const { repository, transaction } = boundary(JOB, chunk);
+      const error: unknown = await repository
+        .download(JOB.exportId, COMMAND.actorRef, NOW)
+        .catch((reason: unknown) => reason);
+      expect(error).toBeInstanceOf(ConflictError);
+      expect(JSON.stringify(error)).not.toContain('synthetic-leak-marker');
+      expect(transaction.create).not.toHaveBeenCalled();
+      expect(transaction.update).not.toHaveBeenCalled();
+      expect(transaction.delete).not.toHaveBeenCalled();
+    }
+  );
 });
