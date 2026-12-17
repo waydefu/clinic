@@ -297,7 +297,7 @@ export function planRetentionCalendarProjections(input) {
                 idempotencyKey: calendarEventIdForAppointment(appointment.id),
                 ...(historyStarts(appointment).length === 0 || restoring
                     ? {}
-                    : { historyRemoveStartsAt: historyStarts(appointment) })
+                    : { historyStartsAt: historyStarts(appointment) })
             }
         ];
     });

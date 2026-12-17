@@ -1,4 +1,3 @@
-import { CALENDAR_RESCHEDULE_HISTORY_MAX } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
 import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
 /** 連續失敗達此次數即進入死信，改由人工處理。 */
@@ -106,17 +105,13 @@ export function parseOutboxSnapshot(id, data) {
         if (startsAt !== undefined) {
             assertUtcTimestamp(startsAt, 'startsAt');
         }
-        const historyAddStartsAt = optionalString(record, 'historyAddStartsAt');
-        if (historyAddStartsAt !== undefined) {
-            assertUtcTimestamp(historyAddStartsAt, 'historyAddStartsAt');
-        }
-        const historyRemoveStartsAt = record['historyRemoveStartsAt'];
-        if (historyRemoveStartsAt !== undefined) {
-            if (!Array.isArray(historyRemoveStartsAt) ||
-                historyRemoveStartsAt.length > CALENDAR_RESCHEDULE_HISTORY_MAX ||
-                !historyRemoveStartsAt.every((value) => typeof value === 'string' && isUtcIsoTimestamp(value))) {
-                throw new Error();
-            }
+        // No length check here: refusing a long list would also leave the
+        // booking's own event behind. The writer keeps the list short.
+        const historyStartsAt = record['historyStartsAt'];
+        if (historyStartsAt !== undefined &&
+            (!Array.isArray(historyStartsAt) ||
+                !historyStartsAt.every((value) => typeof value === 'string' && isUtcIsoTimestamp(value)))) {
+            throw new Error();
         }
         const retentionOperation = optionalString(record, 'retentionOperation');
         if (retentionOperation !== undefined &&
@@ -148,10 +143,9 @@ export function parseOutboxSnapshot(id, data) {
             ...(startsAt === undefined ? {} : { startsAt }),
             ...(retentionOperation === undefined ? {} : { retentionOperation }),
             ...(retentionArchivedAt === undefined ? {} : { retentionArchivedAt }),
-            ...(historyAddStartsAt === undefined ? {} : { historyAddStartsAt }),
-            ...(historyRemoveStartsAt === undefined
+            ...(historyStartsAt === undefined
                 ? {}
-                : { historyRemoveStartsAt: historyRemoveStartsAt })
+                : { historyStartsAt: historyStartsAt })
         };
     }
     catch {

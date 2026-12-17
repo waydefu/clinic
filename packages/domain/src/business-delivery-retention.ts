@@ -396,7 +396,7 @@ export interface RetentionCalendarAppointment {
   readonly status: string;
   /** Needed only to decide what a restore still has to re-add. */
   readonly startsAt?: unknown;
-  /** Original starts that still have a free "改期" event (`calendarRescheduledFrom`). */
+  /** Every start that may have a free "改期" event (`calendarRescheduledFrom`). */
   readonly calendarRescheduledFrom?: unknown;
 }
 
@@ -426,7 +426,7 @@ export interface PlannedRetentionCalendarJob {
   /** Archive episode marker; the worker ignores the job once it has moved on. */
   readonly retentionArchivedAt?: string;
   /** Free "改期" events removed together with the booking's own. */
-  readonly historyRemoveStartsAt?: readonly string[];
+  readonly historyStartsAt?: readonly string[];
 }
 
 const RETENTION_JOB_TAG: Readonly<Record<RetentionOperation, string>> = {
@@ -532,7 +532,7 @@ export function planRetentionCalendarProjections(input: {
         idempotencyKey: calendarEventIdForAppointment(appointment.id),
         ...(historyStarts(appointment).length === 0 || restoring
           ? {}
-          : { historyRemoveStartsAt: historyStarts(appointment) })
+          : { historyStartsAt: historyStarts(appointment) })
       }
     ];
   });

@@ -594,8 +594,11 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     await expect(outbox.run()).resolves.toMatchObject({
       summary: { claimed: 1, completed: 1 }
     });
-    expect(calendar.events.size).toBe(0);
-    expect(calendar.cancelCount).toBe(1);
+    // The event stays, free and marked as cancelled.
+    expect([...calendar.events.values()]).toMatchObject([
+      { appointmentStatus: 'cancelled', transparency: 'transparent' }
+    ]);
+    expect(calendar.cancelCount).toBe(0);
   });
 
   it('serves the published grid and booking after a logical restore', async () => {

@@ -1,4 +1,3 @@
-import { CALENDAR_RESCHEDULE_HISTORY_MAX } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
 import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
 
@@ -67,16 +66,11 @@ export interface OutboxJob extends OutboxTraceContext {
   readonly retentionOperation?: 'archive' | 'restore';
   readonly retentionArchivedAt?: string;
   /**
-   * Reschedule job: the original start whose free "改期" event the worker
-   * leaves behind. Only set when the booking's history list took it in.
+   * Every start of this booking that may have a free "改期" event. Set on a
+   * move, a deletion and an archive. The job carries the list because the
+   * booking record may be gone when the worker runs.
    */
-  readonly historyAddStartsAt?: string;
-  /**
-   * The "改期" events the worker takes away: the new start after a move back
-   * to an earlier time, or every one of them when the booking is deleted or
-   * archived (the record may be gone by then, so the job carries the list).
-   */
-  readonly historyRemoveStartsAt?: readonly string[];
+  readonly historyStartsAt?: readonly string[];
 }
 
 function assertOpaqueTraceId(
@@ -206,21 +200,17 @@ export function parseOutboxSnapshot(id: string, data: unknown): OutboxJob {
       assertUtcTimestamp(startsAt, 'startsAt');
     }
 
-    const historyAddStartsAt = optionalString(record, 'historyAddStartsAt');
-    if (historyAddStartsAt !== undefined) {
-      assertUtcTimestamp(historyAddStartsAt, 'historyAddStartsAt');
-    }
-    const historyRemoveStartsAt = record['historyRemoveStartsAt'];
-    if (historyRemoveStartsAt !== undefined) {
-      if (
-        !Array.isArray(historyRemoveStartsAt) ||
-        historyRemoveStartsAt.length > CALENDAR_RESCHEDULE_HISTORY_MAX ||
-        !historyRemoveStartsAt.every(
+    // No length check here: refusing a long list would also leave the
+    // booking's own event behind. The writer keeps the list short.
+    const historyStartsAt = record['historyStartsAt'];
+    if (
+      historyStartsAt !== undefined &&
+      (!Array.isArray(historyStartsAt) ||
+        !historyStartsAt.every(
           (value) => typeof value === 'string' && isUtcIsoTimestamp(value)
-        )
-      ) {
-        throw new Error();
-      }
+        ))
+    ) {
+      throw new Error();
     }
 
     const retentionOperation = optionalString(record, 'retentionOperation');
@@ -256,10 +246,9 @@ export function parseOutboxSnapshot(id: string, data: unknown): OutboxJob {
       ...(startsAt === undefined ? {} : { startsAt }),
       ...(retentionOperation === undefined ? {} : { retentionOperation }),
       ...(retentionArchivedAt === undefined ? {} : { retentionArchivedAt }),
-      ...(historyAddStartsAt === undefined ? {} : { historyAddStartsAt }),
-      ...(historyRemoveStartsAt === undefined
+      ...(historyStartsAt === undefined
         ? {}
-        : { historyRemoveStartsAt: historyRemoveStartsAt as string[] })
+        : { historyStartsAt: historyStartsAt as string[] })
     };
   } catch {
     throw new DomainError('INVALID_VALUE', 'The outbox job is unreadable.');

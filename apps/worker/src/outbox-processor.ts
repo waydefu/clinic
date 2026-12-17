@@ -55,7 +55,7 @@ export const PATIENTS_COLLECTION = 'patients';
 export const FOLLOW_UPS_COLLECTION = 'follow_ups';
 export const FOLLOW_UP_STATE_COLLECTION = 'patient_follow_up_states';
 
-/** Original starts that still have a free "改期" event, from the booking record. */
+/** Every start that may have a free "改期" event, from the booking record. */
 function storedHistoryStarts(
   record: Readonly<Record<string, unknown>> | undefined
 ): readonly string[] {
@@ -675,13 +675,9 @@ export class OutboxProcessor {
             ? 'follow_up_not_required'
             : 'deleted';
           startsAt = '';
-        } else if (
-          !isFollowUpProjection &&
-          !appointment.exists &&
-          FREE_PROJECTED_STATUSES.includes(projectionStatus)
-        ) {
-          // A cancelled or no-show booking is kept as a free event, but not
-          // once its record is gone: there is nothing left to describe it.
+        } else if (!isFollowUpProjection && !appointment.exists) {
+          // The record is gone, so the booking was deleted after this job was
+          // queued: nothing is left to describe, and its events must go.
           projectionStatus = 'deleted';
           startsAt = '';
         }
@@ -757,11 +753,10 @@ export class OutboxProcessor {
             },
             projectionOptions
           );
-          // The free "改期" events of this booking: one more at the original
-          // time after a move, one fewer after a move back, none at all once
-          // the booking is deleted or archived. They are judged against the
-          // booking record as it is now, so a late or repeated job cannot
-          // bring back one a later move already took away.
+          // The free "改期" events of this booking: one per listed start
+          // except its current one, and none at all once the booking is
+          // deleted or archived. Read from the record as it is now, so a late
+          // or repeated job cannot bring back one a later move took away.
           const listedHistory = storedHistoryStarts(recorded);
           const projectHistory = (
             historyStartsAt: string,
@@ -790,23 +785,23 @@ export class OutboxProcessor {
             );
           const removeAllHistory = async (): Promise<void> => {
             for (const historyStartsAt of new Set([
-              ...(job.historyRemoveStartsAt ?? []),
+              ...(job.historyStartsAt ?? []),
               ...listedHistory
             ]))
               await projectHistory(historyStartsAt, 'cancel');
           };
           if (!isFollowUpProjection) {
+            // A move puts the whole list right, so it also repairs an event an
+            // earlier failed job never wrote or never took away.
             if (action === 'upsert') {
-              const add = job.historyAddStartsAt;
-              if (
-                add !== undefined &&
-                listedHistory.includes(add) &&
-                recorded?.['startsAt'] !== add
-              )
-                await projectHistory(add, 'upsert');
-              for (const historyStartsAt of job.historyRemoveStartsAt ?? [])
-                if (!listedHistory.includes(historyStartsAt))
-                  await projectHistory(historyStartsAt, 'cancel');
+              if (job.historyStartsAt !== undefined)
+                for (const historyStartsAt of listedHistory)
+                  await projectHistory(
+                    historyStartsAt,
+                    historyStartsAt === recorded?.['startsAt']
+                      ? 'cancel'
+                      : 'upsert'
+                  );
             } else if (projectionStatus === 'deleted') await removeAllHistory();
           }
           // The patient may have been archived while the upsert was in flight;

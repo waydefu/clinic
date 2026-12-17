@@ -59,6 +59,9 @@ function fakeGoogle() {
         ? (body as StoredEvent).id
         : decodeURIComponent(url.split('/').pop() ?? '');
     calls.push({ method: init.method, id });
+    // Google refuses an event without a time.
+    if (init.method !== 'DELETE' && (body as StoredEvent).start.dateTime === '')
+      return answer(400);
     if (init.method === 'POST') {
       if (events.has(id)) return answer(409);
       events.set(id, body as StoredEvent);
@@ -255,7 +258,7 @@ describe('a reschedule keeps the booking event and leaves a 改期 event (rule 3
     const { client, events } = fakeGoogle();
     await run(client, { appointment: booking() });
     await run(client, {
-      job: { historyAddStartsAt: FIRST },
+      job: { historyStartsAt: [FIRST] },
       appointment: booking({
         startsAt: SECOND,
         calendarRescheduledFrom: [FIRST]
@@ -280,7 +283,7 @@ describe('a reschedule keeps the booking event and leaves a 改期 event (rule 3
     const starts = [FIRST, SECOND, THIRD, FOURTH];
     for (let index = 1; index < starts.length; index += 1)
       await run(client, {
-        job: { historyAddStartsAt: starts[index - 1] },
+        job: { historyStartsAt: starts.slice(0, index) },
         appointment: booking({
           startsAt: starts[index],
           calendarRescheduledFrom: starts.slice(0, index)
@@ -298,17 +301,17 @@ describe('a reschedule keeps the booking event and leaves a 改期 event (rule 3
     const { client, events } = fakeGoogle();
     await run(client, { appointment: booking() });
     await run(client, {
-      job: { historyAddStartsAt: FIRST },
+      job: { historyStartsAt: [FIRST] },
       appointment: booking({
         startsAt: SECOND,
         calendarRescheduledFrom: [FIRST]
       })
     });
     await run(client, {
-      job: { historyAddStartsAt: SECOND, historyRemoveStartsAt: [FIRST] },
+      job: { historyStartsAt: [FIRST, SECOND] },
       appointment: booking({
         startsAt: FIRST,
-        calendarRescheduledFrom: [SECOND]
+        calendarRescheduledFrom: [FIRST, SECOND]
       })
     });
     expect(events.has(historyId(FIRST))).toBe(false);
@@ -320,7 +323,7 @@ describe('a reschedule keeps the booking event and leaves a 改期 event (rule 3
   it('resending a reschedule job does not add a second 改期 event', async () => {
     const { client, events } = fakeGoogle();
     const again = {
-      job: { historyAddStartsAt: FIRST },
+      job: { historyStartsAt: [FIRST] },
       appointment: booking({
         startsAt: SECOND,
         calendarRescheduledFrom: [FIRST]
@@ -332,15 +335,31 @@ describe('a reschedule keeps the booking event and leaves a 改期 event (rule 3
 
   it('a late job cannot bring back a 改期 event a later move already took away', async () => {
     const { client, events } = fakeGoogle();
-    // The booking is back at FIRST and FIRST is no longer on the list.
+    // The booking is back at FIRST by the time the first move's job runs.
     await run(client, {
-      job: { historyAddStartsAt: FIRST },
+      job: { historyStartsAt: [FIRST] },
       appointment: booking({
         startsAt: FIRST,
-        calendarRescheduledFrom: [SECOND]
+        calendarRescheduledFrom: [FIRST, SECOND]
       })
     });
     expect(events.has(historyId(FIRST))).toBe(false);
+  });
+
+  it('a later move writes the 改期 event an earlier failed job never wrote', async () => {
+    const { client, events } = fakeGoogle();
+    await run(client, { appointment: booking() });
+    // The FIRST → SECOND job never reached Google; SECOND → THIRD does.
+    await run(client, {
+      job: { historyStartsAt: [FIRST, SECOND] },
+      appointment: booking({
+        startsAt: THIRD,
+        calendarRescheduledFrom: [FIRST, SECOND]
+      })
+    });
+    expect(events.has(historyId(FIRST))).toBe(true);
+    expect(events.has(historyId(SECOND))).toBe(true);
+    expect(events.size).toBe(3);
   });
 });
 
@@ -348,12 +367,12 @@ describe('deletion and archive take the 改期 events down too (rule 4)', () => 
   async function bookingWithTwoMoves() {
     const google = fakeGoogle();
     await run(google.client, { appointment: booking() });
-    for (const [from, to, list] of [
-      [FIRST, SECOND, [FIRST]],
-      [SECOND, THIRD, [FIRST, SECOND]]
+    for (const [to, list] of [
+      [SECOND, [FIRST]],
+      [THIRD, [FIRST, SECOND]]
     ] as const)
       await run(google.client, {
-        job: { historyAddStartsAt: from },
+        job: { historyStartsAt: list },
         appointment: booking({ startsAt: to, calendarRescheduledFrom: list })
       });
     expect(google.events.size).toBe(3);
@@ -365,7 +384,53 @@ describe('deletion and archive take the 改期 events down too (rule 4)', () => 
     await run(client, {
       job: {
         appointmentStatus: 'deleted',
-        historyRemoveStartsAt: [FIRST, SECOND]
+        historyStartsAt: [FIRST, SECOND]
+      },
+      appointment: undefined
+    });
+    expect(events.size).toBe(0);
+  });
+
+  it.each(['never delivered', 'delivered late', 'delivered'])(
+    'a deletion after moving back removes everything (the move back was %s)',
+    async (moveBack) => {
+      const { client, events } = fakeGoogle();
+      await run(client, { appointment: booking() });
+      await run(client, {
+        job: { historyStartsAt: [FIRST] },
+        appointment: booking({
+          startsAt: SECOND,
+          calendarRescheduledFrom: [FIRST]
+        })
+      });
+      const back = { historyStartsAt: [FIRST, SECOND] };
+      if (moveBack === 'delivered')
+        await run(client, {
+          job: back,
+          appointment: booking({
+            startsAt: FIRST,
+            calendarRescheduledFrom: [FIRST, SECOND]
+          })
+        });
+      await run(client, {
+        job: { ...back, appointmentStatus: 'deleted' },
+        appointment: undefined
+      });
+      if (moveBack === 'delivered late')
+        await run(client, {
+          job: { ...back, appointmentStatus: 'confirmed' },
+          appointment: undefined
+        });
+      expect([...events.keys()]).toEqual([]);
+    }
+  );
+
+  it('a job queued before the deletion takes the events down, even when it runs first', async () => {
+    const { client, events } = await bookingWithTwoMoves();
+    await run(client, {
+      job: {
+        appointmentStatus: 'confirmed',
+        historyStartsAt: [FIRST, SECOND]
       },
       appointment: undefined
     });

@@ -238,28 +238,30 @@ describe('the inbound planner and kept events', () => {
   });
 });
 
-describe('which 改期 events a move leaves', () => {
-  it('leaves one at the original time, three moves leave three', () => {
+describe('which starts may have a 改期 event', () => {
+  it('adds the original time of every move', () => {
     let list: readonly string[] = [];
     const starts = [FIRST, SECOND, THIRD, '2030-01-02T07:00:00.000Z'];
-    for (let index = 0; index < 3; index += 1) {
-      const step = planRescheduleHistory(
-        list,
-        starts[index],
-        starts[index + 1]!
-      );
-      expect(step.add).toBe(starts[index]);
-      expect(step.remove).toBeUndefined();
-      list = step.list;
-    }
+    for (let index = 0; index < 3; index += 1)
+      list = planRescheduleHistory(list, starts[index], starts[index + 1]!);
     expect(list).toEqual([FIRST, SECOND, THIRD]);
   });
 
-  it('takes away the one at a time the booking moves back to', () => {
-    const step = planRescheduleHistory([FIRST], SECOND, FIRST);
-    expect(step.remove).toBe(FIRST);
-    expect(step.add).toBe(SECOND);
-    expect(step.list).toEqual([SECOND]);
+  it('never forgets a time, even one the booking moves back to', () => {
+    // Its event may still be on the calendar: only a delivered job removes it.
+    expect(planRescheduleHistory([FIRST], SECOND, FIRST)).toEqual([
+      FIRST,
+      SECOND
+    ]);
+    expect(planRescheduleHistory([FIRST, SECOND], FIRST, SECOND)).toEqual([
+      FIRST,
+      SECOND
+    ]);
+  });
+
+  it('adds nothing for a move that keeps the time, or without an old time', () => {
+    expect(planRescheduleHistory([], FIRST, FIRST)).toEqual([]);
+    expect(planRescheduleHistory([], undefined, FIRST)).toEqual([]);
   });
 
   it('stops adding at the cap but keeps every earlier one findable', () => {
@@ -268,9 +270,7 @@ describe('which 改期 events a move leaves', () => {
       (_, index) =>
         `2031-01-${String(index + 1).padStart(2, '0')}T04:00:00.000Z`
     );
-    const step = planRescheduleHistory(full, FIRST, SECOND);
-    expect(step.add).toBeUndefined();
-    expect(step.list).toEqual(full);
+    expect(planRescheduleHistory(full, FIRST, SECOND)).toEqual(full);
   });
 });
 
@@ -324,23 +324,23 @@ describe('plans carry the 改期 bookkeeping', () => {
   it('a reschedule records the original time on the booking and on its job', () => {
     const plan = move('2030-01-02T04:30:00.000Z', appointment);
     expect(plan.calendarRescheduledFrom).toEqual([FIRST]);
-    expect(plan.outboxJob.historyAddStartsAt).toBe(FIRST);
-    expect(plan.outboxJob.historyRemoveStartsAt).toBeUndefined();
+    expect(plan.outboxJob.historyStartsAt).toEqual([FIRST]);
     // The job still names the same booking event.
     expect(plan.outboxJob.idempotencyKey).toBe(
       calendarEventIdForAppointment('appointment_alpha')
     );
   });
 
-  it('moving back to the original time takes its 改期 event away on the job', () => {
+  it('moving back keeps both times on the booking and on the job', () => {
     const away = move('2030-01-02T04:30:00.000Z', appointment);
     const back = move(FIRST, {
       ...appointment,
       startsAt: '2030-01-02T04:30:00.000Z',
       calendarRescheduledFrom: away.calendarRescheduledFrom
     });
-    expect(back.outboxJob.historyRemoveStartsAt).toEqual([FIRST]);
-    expect(back.calendarRescheduledFrom).toEqual(['2030-01-02T04:30:00.000Z']);
+    const both = [FIRST, '2030-01-02T04:30:00.000Z'];
+    expect(back.calendarRescheduledFrom).toEqual(both);
+    expect(back.outboxJob.historyStartsAt).toEqual(both);
   });
 
   it('a deletion job carries the list because the record is gone by then', () => {
@@ -355,7 +355,7 @@ describe('plans carry the 改期 bookkeeping', () => {
       guard
     );
     expect(plan.outboxJob.appointmentStatus).toBe('deleted');
-    expect(plan.outboxJob.historyRemoveStartsAt).toEqual([SECOND, THIRD]);
+    expect(plan.outboxJob.historyStartsAt).toEqual([SECOND, THIRD]);
   });
 
   it('reads the list off a stored appointment and drops unreadable entries', () => {
@@ -398,12 +398,9 @@ describe('plans carry the 改期 bookkeeping', () => {
         appointments,
         followUps: []
       })[0];
-    expect(plan('permanent_delete')?.historyRemoveStartsAt).toEqual([
-      FIRST,
-      SECOND
-    ]);
-    expect(plan('archive')?.historyRemoveStartsAt).toEqual([FIRST, SECOND]);
-    expect(plan('restore')?.historyRemoveStartsAt).toBeUndefined();
+    expect(plan('permanent_delete')?.historyStartsAt).toEqual([FIRST, SECOND]);
+    expect(plan('archive')?.historyStartsAt).toEqual([FIRST, SECOND]);
+    expect(plan('restore')?.historyStartsAt).toBeUndefined();
   });
 
   it('a job keeps its 改期 fields through the outbox reader', () => {
@@ -414,11 +411,27 @@ describe('plans carry the 改期 bookkeeping', () => {
       attempts: 0,
       correlationId: 'corr_alpha',
       causationId: 'cause_alpha',
-      historyAddStartsAt: FIRST,
-      historyRemoveStartsAt: [SECOND]
+      historyStartsAt: [SECOND]
     });
-    expect(job.historyAddStartsAt).toBe(FIRST);
-    expect(job.historyRemoveStartsAt).toEqual([SECOND]);
+    expect(job.historyStartsAt).toEqual([SECOND]);
+    // A list longer than the writer's cap is still read: refusing the job
+    // would leave the booking's own event behind as well.
+    const long = Array.from(
+      { length: CALENDAR_RESCHEDULE_HISTORY_MAX + 1 },
+      (_, index) =>
+        `2031-01-${String(index + 1).padStart(2, '0')}T04:00:00.000Z`
+    );
+    expect(
+      parseOutboxSnapshot('job_alpha', {
+        appointmentId: 'appointment_alpha',
+        idempotencyKey: 'abcdefgh',
+        status: 'pending',
+        attempts: 0,
+        correlationId: 'corr_alpha',
+        causationId: 'cause_alpha',
+        historyStartsAt: long
+      }).historyStartsAt
+    ).toEqual(long);
     expect(() =>
       parseOutboxSnapshot('job_alpha', {
         appointmentId: 'appointment_alpha',
@@ -427,7 +440,7 @@ describe('plans carry the 改期 bookkeeping', () => {
         attempts: 0,
         correlationId: 'corr_alpha',
         causationId: 'cause_alpha',
-        historyRemoveStartsAt: ['not a time']
+        historyStartsAt: ['not a time']
       })
     ).toThrow();
   });

@@ -1227,6 +1227,22 @@ describe('pre-launch follow-up (OWNER-ANSWERS-2026-12-17)', () => {
       expect(db.docs.has(STATE('patient_pre_launch'))).toBe(false);
     });
 
+    it('deleting the later booking falls back to the first one on record', async () => {
+      await register('appointment_pre', FU_A);
+      await transition('appointment_pre', 'cancel');
+      await register('appointment_later', FU_B, { preLaunchPatient: false });
+      await remove('appointment_later');
+      const state = db.docs.get(STATE('patient_pre_launch'));
+      expect(state).toMatchObject({
+        required: true,
+        origin: 'pre_launch',
+        originAppointmentId: 'appointment_pre'
+      });
+      expect(state).not.toHaveProperty('activeFollowUpAppointmentId');
+      await remove('appointment_pre');
+      expect(db.docs.has(STATE('patient_pre_launch'))).toBe(false);
+    });
+
     it('deleting the first booking leaves a later no-show correctable', async () => {
       const LATER_VISIT = '2030-01-09T06:00:00.000Z';
       await register('appointment_pre', FU_A);

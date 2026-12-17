@@ -108,7 +108,13 @@ export function planCalendarPilotReconciliation(
   const duplicate = snapshot.events.find(
     (event) => event.id !== canonicalId && event.status !== 'cancelled'
   );
-  if (snapshot.desired !== undefined) {
+  // A cancelled booking's free event is kept, not brought back: one that is
+  // already gone (cancelled before events were kept) is left alone.
+  const gone = canonical === undefined || canonical.status === 'cancelled';
+  if (
+    snapshot.desired !== undefined &&
+    !(gone && snapshot.desired.transparency === 'transparent')
+  ) {
     if (canonical === undefined) {
       if (snapshot.mirrorEventId !== undefined) return { kind: 'conflict' };
       return { kind: 'insert', event: snapshot.desired };

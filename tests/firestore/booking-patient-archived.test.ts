@@ -797,15 +797,15 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
     expect((await appointmentRef.get()).data()).toMatchObject({
       calendarRescheduledFrom: [originalStart]
     });
-    expect((await jobsOf()).map((job) => job['historyAddStartsAt'])).toContain(
-      originalStart
-    );
+    expect(
+      (await jobsOf()).map((job) => job['historyStartsAt'])
+    ).toContainEqual([originalStart]);
 
     await retention.archive(archiveCommand(patientId, 'archive-move-arch-5'));
     // The archive job carries the list: it takes the 改期 events down too.
     expect(
       (await jobsOf()).find((job) => job['retentionOperation'] === 'archive')?.[
-        'historyRemoveStartsAt'
+        'historyStartsAt'
       ]
     ).toEqual([originalStart]);
     await retention.restore(restoreCommand(patientId, 'restore-move-arch-5'));
@@ -818,13 +818,14 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
         })
       )
     ).resolves.toMatchObject({ replayed: false });
-    // Moving back takes the event at the original time away again.
+    // Moving back forgets neither time: the event at the original one is still
+    // on the calendar until this job is delivered.
     expect((await appointmentRef.get()).data()).toMatchObject({
-      calendarRescheduledFrom: [movedStart]
+      calendarRescheduledFrom: [originalStart, movedStart]
     });
     expect(
-      (await jobsOf()).map((job) => job['historyRemoveStartsAt'])
-    ).toContainEqual([originalStart]);
+      (await jobsOf()).map((job) => job['historyStartsAt'])
+    ).toContainEqual([originalStart, movedStart]);
   });
 
   it('keeps rescheduling for a patient that has no patient record (legacy fixtures)', async () => {

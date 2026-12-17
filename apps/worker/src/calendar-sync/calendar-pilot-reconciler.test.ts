@@ -100,6 +100,22 @@ describe('calendar pilot reconciliation', () => {
     ).toEqual({ kind: 'no-op' });
   });
 
+  it('leaves a cancelled appointment alone when its event is already gone', () => {
+    const cancelled: CalendarWriteEvent = {
+      ...desired,
+      title: '取消｜synthetic title',
+      transparency: 'transparent'
+    };
+    for (const events of [[], [{ ...current, status: 'cancelled' as const }]])
+      expect(
+        planCalendarPilotReconciliation({
+          ...snapshot(),
+          desired: cancelled,
+          events
+        })
+      ).toEqual({ kind: 'no-op' });
+  });
+
   it('conditionally removes only owned duplicates and reports unknown ownership', () => {
     const matching = { ...current, title: desired.title };
     const duplicate = {

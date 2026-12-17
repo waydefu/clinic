@@ -57,8 +57,8 @@ export interface AppointmentSnapshot {
   readonly status: AppointmentStatusValue;
   readonly startsAt?: string;
   /**
-   * Original starts that still have a free "改期" event on the calendar,
-   * oldest first. Deletion and archive read it to find the events to remove.
+   * Every start that may have a free "改期" event on the calendar, oldest
+   * first. Deletion and archive read it to find the events to remove.
    */
   readonly calendarRescheduledFrom?: readonly string[];
 }
@@ -155,9 +155,8 @@ export interface PlannedOutboxEntry {
   readonly createdAt: string;
   /** 立即到期。worker 以 nextAttemptAt <= now 查詢，缺欄位的工作查不到。 */
   readonly nextAttemptAt: string;
-  /** See `OutboxJob.historyAddStartsAt` / `historyRemoveStartsAt`. */
-  readonly historyAddStartsAt?: string;
-  readonly historyRemoveStartsAt?: readonly string[];
+  /** See `OutboxJob.historyStartsAt`. */
+  readonly historyStartsAt?: readonly string[];
 }
 
 export type PlannedPatientBookingGuardMutation =
@@ -220,34 +219,24 @@ export interface ReschedulePlan {
 }
 
 /**
- * Which free "改期" events a move leaves and takes back. The original time
- * gets one unless the list is full (then nothing is added, and everything
- * already left stays findable); moving back to a time that has one takes it
- * away, since the booking itself is there again.
+ * Every start that may have a free "改期" event after this move: the list so
+ * far plus the original time. It only grows. The calendar shows one event per
+ * listed start except the booking's current one, so moving back hides an event
+ * without forgetting it, and a deletion can always find them all even when an
+ * earlier job never reached Google. A full list takes nothing new, and no
+ * event is left for that move.
  */
 export function planRescheduleHistory(
   current: readonly string[],
   previousStartsAt: string | undefined,
   nextStartsAt: string
-): {
-  readonly list: readonly string[];
-  readonly add?: string;
-  readonly remove?: string;
-} {
-  const movedBack = current.includes(nextStartsAt);
-  const kept = current.filter((startsAt) => startsAt !== nextStartsAt);
-  const add =
-    previousStartsAt !== undefined &&
-    previousStartsAt !== nextStartsAt &&
-    !kept.includes(previousStartsAt) &&
-    kept.length < CALENDAR_RESCHEDULE_HISTORY_MAX
-      ? previousStartsAt
-      : undefined;
-  return {
-    list: add === undefined ? kept : [...kept, add],
-    ...(add === undefined ? {} : { add }),
-    ...(movedBack ? { remove: nextStartsAt } : {})
-  };
+): readonly string[] {
+  return previousStartsAt === undefined ||
+    previousStartsAt === nextStartsAt ||
+    current.includes(previousStartsAt) ||
+    current.length >= CALENDAR_RESCHEDULE_HISTORY_MAX
+    ? current
+    : [...current, previousStartsAt];
 }
 
 const AUDIT_ACTIONS: Record<AppointmentTransition, AuditAction> = {
@@ -623,7 +612,7 @@ export function planDeletion(
       // events it has to take down with the booking's own.
       ...(appointment.calendarRescheduledFrom === undefined
         ? {}
-        : { historyRemoveStartsAt: appointment.calendarRescheduledFrom })
+        : { historyStartsAt: appointment.calendarRescheduledFrom })
     },
     idempotencyRecord: planIdempotencyRecord(
       request.idempotency,
@@ -701,7 +690,7 @@ export function planReschedule(
     releaseSlotId: appointment.slotId,
     reserveSlotId: targetSlot.id,
     startsAt: targetSlot.startsAt,
-    calendarRescheduledFrom: history.list,
+    calendarRescheduledFrom: history,
     nextStatus: 'confirmed',
     updatedAt: request.requestedAt,
     ...(request.expectedPatientId === undefined
@@ -732,10 +721,7 @@ export function planReschedule(
       id: outboxJobId(
         `outbox_${appointment.id}_rescheduled_${request.idempotency.recordId}`
       ),
-      ...(history.add === undefined ? {} : { historyAddStartsAt: history.add }),
-      ...(history.remove === undefined
-        ? {}
-        : { historyRemoveStartsAt: [history.remove] })
+      ...(history.length === 0 ? {} : { historyStartsAt: history })
     },
     idempotencyRecord: planIdempotencyRecord(
       request.idempotency,

@@ -1887,7 +1887,12 @@ describe('follow-up reminder projection follows the latest stored decision', () 
 
       await processor.processDue(NOW);
 
-      expect(calendar.events.size).toBe(0);
+      // Kept on the calendar, but free and marked as cancelled.
+      expect(calendar.events.size).toBe(1);
+      expect(calendar.events.get(CONFIRMED_KEY)).toMatchObject({
+        appointmentStatus: 'cancelled',
+        transparency: 'transparent'
+      });
     });
 
     it('lets a late archive job do nothing once the patient was restored', async () => {

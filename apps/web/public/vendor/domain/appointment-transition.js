@@ -11,25 +11,20 @@ import { outboxJobId } from './outbox.js';
 import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
 import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
 /**
- * Which free "改期" events a move leaves and takes back. The original time
- * gets one unless the list is full (then nothing is added, and everything
- * already left stays findable); moving back to a time that has one takes it
- * away, since the booking itself is there again.
+ * Every start that may have a free "改期" event after this move: the list so
+ * far plus the original time. It only grows. The calendar shows one event per
+ * listed start except the booking's current one, so moving back hides an event
+ * without forgetting it, and a deletion can always find them all even when an
+ * earlier job never reached Google. A full list takes nothing new, and no
+ * event is left for that move.
  */
 export function planRescheduleHistory(current, previousStartsAt, nextStartsAt) {
-    const movedBack = current.includes(nextStartsAt);
-    const kept = current.filter((startsAt) => startsAt !== nextStartsAt);
-    const add = previousStartsAt !== undefined &&
-        previousStartsAt !== nextStartsAt &&
-        !kept.includes(previousStartsAt) &&
-        kept.length < CALENDAR_RESCHEDULE_HISTORY_MAX
-        ? previousStartsAt
-        : undefined;
-    return {
-        list: add === undefined ? kept : [...kept, add],
-        ...(add === undefined ? {} : { add }),
-        ...(movedBack ? { remove: nextStartsAt } : {})
-    };
+    return previousStartsAt === undefined ||
+        previousStartsAt === nextStartsAt ||
+        current.includes(previousStartsAt) ||
+        current.length >= CALENDAR_RESCHEDULE_HISTORY_MAX
+        ? current
+        : [...current, previousStartsAt];
 }
 const AUDIT_ACTIONS = {
     request_cancellation: 'cancellation_requested',
@@ -292,7 +287,7 @@ export function planDeletion(request, appointment, patientBookingGuard) {
             // events it has to take down with the booking's own.
             ...(appointment.calendarRescheduledFrom === undefined
                 ? {}
-                : { historyRemoveStartsAt: appointment.calendarRescheduledFrom })
+                : { historyStartsAt: appointment.calendarRescheduledFrom })
         },
         idempotencyRecord: planIdempotencyRecord(request.idempotency, appointment.id, request.requestedAt)
     };
@@ -336,7 +331,7 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
         releaseSlotId: appointment.slotId,
         reserveSlotId: targetSlot.id,
         startsAt: targetSlot.startsAt,
-        calendarRescheduledFrom: history.list,
+        calendarRescheduledFrom: history,
         nextStatus: 'confirmed',
         updatedAt: request.requestedAt,
         ...(request.expectedPatientId === undefined
@@ -358,10 +353,7 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
             // 工作本身要能與原本的成立工作區分（否則會被視為同一筆而覆蓋），但
             // 日曆事件仍是同一個——改期是把事件搬到新時間，不是再開一格。
             id: outboxJobId(`outbox_${appointment.id}_rescheduled_${request.idempotency.recordId}`),
-            ...(history.add === undefined ? {} : { historyAddStartsAt: history.add }),
-            ...(history.remove === undefined
-                ? {}
-                : { historyRemoveStartsAt: [history.remove] })
+            ...(history.length === 0 ? {} : { historyStartsAt: history })
         },
         idempotencyRecord: planIdempotencyRecord(request.idempotency, appointment.id, request.requestedAt)
     };
