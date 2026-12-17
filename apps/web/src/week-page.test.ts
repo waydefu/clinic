@@ -1,0 +1,255 @@
+import { describe, expect, it } from 'vitest';
+
+import { initialState } from '../public/modules/state-schema.js';
+import { assertRenderable } from '../public/modules/trusted-html.js';
+import {
+  hydrateWeek,
+  moveNow,
+  renderWeek,
+  weekModel,
+  weekSignature
+} from '../public/modules/week-page.js';
+import {
+  addDays,
+  currentWeekStart,
+  weekRangeText
+} from '../public/modules/week-view.js';
+
+// 一律用固定日期：2029-12-31 是週一，那一週跨年（12/31 到 1/6）。
+const WEEK = '2029-12-31';
+const at = (hhmm: string, date = '2030-01-02') =>
+  Date.parse(`${date}T${hhmm}:00+08:00`);
+const stateWith = (...rows: Array<[string, string, string, string?]>) => {
+  const state: any = initialState();
+  rows.forEach(([id, startsAt, kind, status], index) => {
+    state.patients.push({ id: `patient_${index}`, name: `客人${index}` });
+    state.appointments.push({
+      id,
+      patientId: `patient_${index}`,
+      startsAt: new Date(at(startsAt)).toISOString(),
+      bookingKind: kind,
+      status: status ?? 'confirmed',
+      itemLabel: ''
+    });
+  });
+  return state;
+};
+const grid = (state: any, now = at('11:00'), today = '2030-01-02') =>
+  renderWeek(state, WEEK, { today, now, compact: false });
+const list = (state: any, now = at('11:00'), today = '2030-01-02') =>
+  renderWeek(state, WEEK, { today, now, compact: true });
+
+describe('本週頁的日期', () => {
+  it('標題的日期範圍：今年不寫年，不在今年或跨年的那一端寫年', () => {
+    expect(weekRangeText('2026-12-14', '2026-12-17')).toBe(
+      '12月14日到12月20日'
+    );
+    expect(weekRangeText('2029-12-31', '2029-12-31')).toBe(
+      '12月31日到2030年1月6日'
+    );
+    expect(weekRangeText('2030-01-07', '2029-12-31')).toBe(
+      '2030年1月7日到1月13日'
+    );
+  });
+
+  it('星期日預設看下一週；當天有加開才留在這一週；12 月 31 日與 1 月 1 日照常', () => {
+    const state: any = initialState();
+    expect(currentWeekStart(state, '2030-01-06')).toBe('2030-01-07');
+    state.schedule.dateExceptions = [
+      { date: '2030-01-06', kind: 'extra_open', intervals: [] }
+    ];
+    expect(currentWeekStart(state, '2030-01-06')).toBe(WEEK);
+    expect(currentWeekStart(state, '2029-12-31')).toBe(WEEK);
+    expect(currentWeekStart(state, '2030-01-01')).toBe(WEEK);
+    expect(addDays('2029-12-31', 7)).toBe('2030-01-07');
+  });
+
+  it('跨午夜：今天那天與重畫的依據都跟著日期換', () => {
+    const state: any = initialState();
+    const before = weekModel(state, WEEK, '2030-01-02', at('23:59'));
+    const after = weekModel(
+      state,
+      WEEK,
+      '2030-01-03',
+      at('23:59', '2030-01-03')
+    );
+    const todayOf = (model: any) =>
+      model.days.filter((day: any) => day.today).map((day: any) => day.date);
+    expect(todayOf(before)).toEqual(['2030-01-02']);
+    expect(todayOf(after)).toEqual(['2030-01-03']);
+    expect(weekSignature(state, WEEK, '2030-01-02', at('23:59'))).not.toBe(
+      weekSignature(state, WEEK, '2030-01-03', at('00:00', '2030-01-03'))
+    );
+  });
+});
+
+describe('本週頁畫什麼', () => {
+  it('休診日寫成一句話；某一天休診的另外寫日期；全週休診有說明', () => {
+    const state: any = initialState();
+    state.schedule.dateExceptions = [
+      { date: '2030-01-03', kind: 'closed', intervals: [] }
+    ];
+    const model = weekModel(state, WEEK, '2030-01-02', at('11:00'));
+    expect(model.closedText).toBe('星期一、二、日休診。1月3日休診。');
+    expect(model.openDays.map((day: any) => day.date)).toEqual([
+      '2030-01-02',
+      '2030-01-04',
+      '2030-01-05'
+    ]);
+    state.schedule.weeklyAvailability = [];
+    expect(grid(state)).toContain('這一週都休診，沒有門診。');
+    expect(list(state)).toContain('這一週都休診，沒有門診。');
+  });
+
+  it('斜線：營業時段以外寫休診、某天某段寫原因、固定不開放的時間每欄一格', () => {
+    const state: any = initialState();
+    state.schedule.closures = [
+      {
+        date: '2030-01-04',
+        startLocalTime: '18:30',
+        endLocalTime: '20:00',
+        reason: 'meeting'
+      }
+    ];
+    const html = grid(state);
+    // 軸從 10:00（週六開診）起：週五 10:00–12:00 休診，18:30–20:00 會議。
+    expect(html).toContain('data-at="0" data-len="120"><span>休診</span>');
+    expect(html).toContain('data-at="510" data-len="90"><span>會議</span>');
+    // 預設固定不開放：初診 13:00、回診 13:15。
+    expect(html).toContain('wk-off wk-fixed" aria-hidden="true" data-at="180"');
+    expect(html).toContain('wk-off wk-fixed" aria-hidden="true" data-at="195"');
+    // 手機清單把某一段不開放寫在「還能約」那一行。
+    expect(list(state)).toContain('18:30–20:00 會議不開放');
+  });
+
+  it('初診在左欄、回診在右欄；同時間重疊才分欄；長姓名完整放在說明文字', () => {
+    const state = stateWith(
+      ['appointment_a', '13:30', 'initial'],
+      ['appointment_b', '13:30', 'initial'],
+      ['appointment_c', '13:45', 'follow_up']
+    );
+    state.patients[2].name = '歐陽慕容雪梅玉蘭花';
+    const html = grid(state);
+    expect(html.match(/data-lanes="2"/g)).toHaveLength(2);
+    expect(html).toMatch(/data-week-event="appointment_c"[^>]*data-lanes="1"/);
+    const [initialLane, followLane] = html
+      .split('aria-label="初診"')[1]
+      .split('aria-label="回診"');
+    expect(initialLane).toContain('appointment_a');
+    expect(followLane).toContain('appointment_c');
+    expect(html).toContain('title="歐陽慕容雪梅玉蘭花，13:45，回診');
+  });
+
+  it('過了時間十分鐘還沒處理才算紅；已結束的灰；已取消的不畫', () => {
+    const state = stateWith(
+      ['appointment_a', '12:00', 'initial'],
+      ['appointment_b', '12:30', 'initial', 'completed'],
+      ['appointment_c', '13:00', 'initial', 'cancelled']
+    );
+    const toneAt = (now: number) =>
+      weekModel(state, WEEK, '2030-01-02', now).days[2].events.map(
+        (event: any) => event.tone
+      );
+    expect(toneAt(at('12:10'))).toEqual(['live', 'ended']);
+    expect(toneAt(at('12:11'))).toEqual(['late', 'ended']);
+    expect(grid(state, at('12:11'))).toContain('還沒處理');
+    expect(grid(state)).not.toContain('appointment_c');
+  });
+
+  it('今天那一欄有現在線；超出時間軸就沒有，不依賴跑測試的時間', () => {
+    const state: any = initialState();
+    expect(grid(state, at('14:05'))).toContain('data-now');
+    expect(grid(state, at('14:05'))).toContain('data-at="245"');
+    expect(grid(state, at('21:00'))).not.toContain('data-now');
+    // 不是今天那一週：沒有線。
+    expect(
+      renderWeek(state, WEEK, {
+        today: '2030-02-01',
+        now: at('14:05'),
+        compact: false
+      })
+    ).not.toContain('data-now');
+  });
+
+  it('按下的那一筆：桌機卡片放在時間軸下方，手機換掉那一列；都有收起按鈕', () => {
+    const state = stateWith(['appointment_a', '13:30', 'initial']);
+    const options = { today: '2030-01-02', now: at('11:00') };
+    const wide = renderWeek(state, WEEK, {
+      ...options,
+      compact: false,
+      openId: 'appointment_a'
+    });
+    const narrow = renderWeek(state, WEEK, {
+      ...options,
+      compact: true,
+      openId: 'appointment_a'
+    });
+    for (const html of [wide, narrow]) {
+      expect(html.match(/data-appointment-card="appointment_a"/g)).toHaveLength(
+        1
+      );
+      expect(html).toContain('data-appointment-open="appointment_a"');
+      expect(html).toContain('收起 客人0 的預約');
+    }
+    expect(wide).toContain('class="wk-sheet"');
+    expect(wide).toContain('aria-expanded="true"');
+    expect(narrow).toContain('wk-open-item');
+    expect(narrow).not.toContain('class="wk-row ');
+  });
+
+  it('可約格數：只算今天起還沒訂走的；時段還沒讀好時不寫、讀不到時給重試', () => {
+    const state: any = initialState();
+    const options = { today: '2030-01-02', now: at('11:00'), compact: true };
+    expect(renderWeek(state, WEEK, options)).toContain('還能約：初診');
+    const failed = renderWeek(state, WEEK, {
+      ...options,
+      notes: { slots: 'failed' }
+    });
+    expect(failed).toContain('data-week-retry');
+    expect(failed).not.toContain('還能約：');
+    const loading = renderWeek(state, WEEK, {
+      ...options,
+      notes: { slots: 'loading', early: true, truncated: true }
+    });
+    expect(loading).toContain('正在讀取');
+    expect(loading).toContain('一週前的預約沒有載入');
+    expect(loading).toContain('預約太多');
+  });
+
+  it('輸出能過 assertRenderable，且標記裡沒有 style 屬性；姓名被當成文字', () => {
+    const state = stateWith(['appointment_a', '13:30', 'initial']);
+    state.patients[0].name = '陳 <img src=x onerror=alert(1)>';
+    for (const html of [grid(state), list(state)]) {
+      expect(() => assertRenderable(html)).not.toThrow();
+      expect(html).not.toContain(' style=');
+      expect(html).not.toContain('<img');
+    }
+  });
+
+  it('位置寫成自訂屬性（CSP 不允許 style 屬性），現在線每分鐘移動', () => {
+    const set: Record<string, string> = {};
+    const element = (dataset: Record<string, string>) => ({
+      dataset,
+      style: { setProperty: (key: string, value: string) => (set[key] = value) }
+    });
+    const root: any = {
+      querySelectorAll: () => [element({ at: '60', len: '30', lanes: '2' })]
+    };
+    hydrateWeek(root);
+    expect(set).toEqual({
+      '--wk-at': '60',
+      '--wk-len': '30',
+      '--wk-lanes': '2'
+    });
+
+    const line = element({ at: '0' });
+    const body = { dataset: { origin: '720', span: '480' } };
+    const view: any = {
+      querySelector: (selector: string) =>
+        selector === '[data-now]' ? line : body
+    };
+    expect(moveNow(view, at('14:30'))).toBe(true);
+    expect(set['--wk-at']).toBe('150');
+    expect(moveNow(view, at('21:00'))).toBe(false);
+  });
+});

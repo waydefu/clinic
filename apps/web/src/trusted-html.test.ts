@@ -9,7 +9,7 @@ import {
 import { renderAppointments } from '../public/modules/admin-view.js';
 import { initialState } from '../public/modules/state-schema.js';
 import { escapeHtml } from '../public/modules/ui-format.js';
-import { renderWeekView } from '../public/modules/week-view.js';
+import { renderWeek } from '../public/modules/week-page.js';
 
 const calendarPilotEntry = readFileSync(
   fileURLToPath(new URL('./calendar-pilot-entry.js', import.meta.url)),
@@ -208,7 +208,11 @@ describe('assertRenderable', () => {
       itemLabel: '睡眠呼吸中止症',
       status: 'confirmed'
     });
-    const week = renderWeekView(state, '2029-12-31', '2029-12-31');
+    const week = renderWeek(state, '2029-12-31', {
+      today: '2029-12-31',
+      now: Date.parse('2029-12-31T04:00:00.000Z'),
+      compact: false
+    });
     expect(week).toContain('data-week-event="appointment_crafted"');
     expect(() => assertRenderable(week)).not.toThrow();
     const list = renderAppointments(state, {

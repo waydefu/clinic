@@ -545,17 +545,12 @@
       "audit"
     ],
     "known": {
-      "LS667": ["span#schedule-version-chip.status-chip", "span.nowrap"],
-      "M320": ["span#schedule-version-chip.status-chip", "span.nowrap"],
-      "M390": ["span#schedule-version-chip.status-chip", "span.nowrap"],
-      "M390s": ["span#schedule-version-chip.status-chip", "span.nowrap"],
-      "T1024": [
-        "span#schedule-version-chip.status-chip",
-        "span.nowrap",
-        "span.wv-event-copy > span",
-        "span.wv-event-copy > strong"
-      ],
-      "W600": ["span#schedule-version-chip.status-chip", "span.nowrap"]
+      "LS667": ["span#schedule-version-chip.status-chip"],
+      "M320": ["span#schedule-version-chip.status-chip"],
+      "M390": ["span#schedule-version-chip.status-chip"],
+      "M390s": ["span#schedule-version-chip.status-chip"],
+      "T1024": ["span#schedule-version-chip.status-chip"],
+      "W600": ["span#schedule-version-chip.status-chip"]
     }
   },
   {

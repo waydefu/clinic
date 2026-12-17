@@ -383,46 +383,31 @@
           data-workspace-panel
           aria-labelledby="week-heading"
         >
-          <div class="section-heading">
-            <h2 id="week-heading">本週</h2>
+          <div class="section-heading today-head">
+            <h2 id="week-heading">
+              <span id="week-title">本週</span
+              ><span id="week-range" class="heading-date"></span>
+            </h2>
+            <div class="today-nav">
+              <button id="week-prev" class="today-pick" type="button">
+                <span data-icon="chevronLeft" aria-hidden="true"></span>上一週
+              </button>
+              <button id="week-today" class="today-pick" type="button" hidden>
+                回到本週
+              </button>
+              <button id="week-next" class="today-pick" type="button">
+                下一週<span data-icon="chevronRight" aria-hidden="true"></span>
+              </button>
+            </div>
             <a
-              class="button button-primary"
+              class="button button-primary today-create"
               href="#booking-section"
               data-booking-shortcut
               ><span data-icon="plus" aria-hidden="true"></span>建立預約</a
             >
           </div>
-          <div class="week-view-heading">
-            <div>
-              <button
-                id="week-prev"
-                class="button button-secondary"
-                type="button"
-                aria-label="上一週"
-              >
-                <span data-icon="chevronLeft" aria-hidden="true"></span>
-              </button>
-              <button
-                id="week-today"
-                class="button button-secondary"
-                type="button"
-              >
-                本週
-              </button>
-              <button
-                id="week-next"
-                class="button button-secondary"
-                type="button"
-                aria-label="下一週"
-              >
-                <span data-icon="chevronRight" aria-hidden="true"></span>
-              </button>
-              <span id="week-range" class="week-range"></span>
-            </div>
-          </div>
-          <!-- tabindex 讓這個可捲動區塊能被鍵盤聚焦後捲動（WCAG 2.1.1）；
-                 有 aria-label，聚焦時報讀器會讀出區塊名稱。role=group 表明它是
-                 一個具名的內容群組而非單純容器。 -->
+          <!-- 本週頁（modules/week-page.js）第一次打開才載入並畫在這裡。tabindex 與
+                 role=group 讓這個區塊能被鍵盤聚焦（WCAG 2.1.1）。 -->
           <div
             id="week-view"
             class="week-view"
@@ -430,20 +415,6 @@
             tabindex="0"
             aria-label="本週預約週檢視"
           ></div>
-          <!-- W1（2026-07-27）：掛號別決定邊框與圖示，看診項目決定底色。
-                 圖例因此分成兩組——把兩種不同的意義混成一排色塊，等於要求
-                 使用者自己去猜哪一個色塊在講哪一件事。 -->
-          <div class="week-view-legend">
-            <span><i class="wv-swatch wv-initial"></i>初診（整點／30 分）</span
-            ><span
-              ><i class="wv-swatch wv-follow-up"></i>回診（15 分／45 分）</span
-            ><span
-              ><i class="wv-swatch wv-item-aesthetic"></i>醫美（底色；項目名稱
-              同時寫在事件上）</span
-            ><span
-              >初診與回診並行兩條人力線，回診不佔初診量能。點事件可捲到下方清單。</span
-            >
-          </div>
         </section>
 
         <section

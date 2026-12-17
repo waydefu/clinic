@@ -811,7 +811,8 @@ async function main() {
     workbenchSettings,
     workbenchDaily,
     workbenchFollowup,
-    workbenchBooking
+    workbenchBooking,
+    workbenchWeek
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -824,7 +825,8 @@ async function main() {
     read('workbench-settings.css'),
     read('workbench-daily.css'),
     read('workbench-followup.css'),
-    read('workbench-booking.css')
+    read('workbench-booking.css'),
+    read('workbench-week.css')
   ]);
 
   const base = definedTokens(styles);
@@ -881,6 +883,18 @@ async function main() {
         scope: new Set([
           ...withBase(workbench),
           ...definedTokens(workbenchBooking)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-week.css 是打開本週頁時才載入的那一半，同樣在 workbench.css 之後。
+    [
+      'workbench-week.css',
+      {
+        source: workbenchWeek,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchWeek)
         ]),
         full: true
       }
