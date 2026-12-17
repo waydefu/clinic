@@ -2534,6 +2534,44 @@ elements['date-exception-form'].addEventListener('submit', async (event) => {
   );
 });
 
+elements['closure-form'].addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const entry = {
+    date: elements['closure-date'].value,
+    startLocalTime: elements['closure-start'].value,
+    endLocalTime: elements['closure-end'].value,
+    reason: elements['closure-reason'].value
+  };
+  if (entry.startLocalTime >= entry.endLocalTime)
+    return message(
+      '未加入草稿：結束時間要晚於開始時間。',
+      'error',
+      'closure-form-status'
+    );
+  await updateDraft(
+    (draft) => {
+      // 同一天同起訖的舊筆以新的取代。
+      draft.closures = [
+        ...(draft.closures ?? []).filter(
+          (item) =>
+            item.date !== entry.date ||
+            item.startLocalTime !== entry.startLocalTime ||
+            item.endLocalTime !== entry.endLocalTime
+        ),
+        entry
+      ].sort(
+        (a, b) =>
+          a.date.localeCompare(b.date) ||
+          a.startLocalTime.localeCompare(b.startLocalTime)
+      );
+    },
+    '不開放時段已加入營業時間草稿。',
+    'closure-form-status',
+    event.submitter,
+    '未加入草稿'
+  );
+});
+
 elements['blocked-times-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   await updateDraft(
@@ -2553,12 +2591,19 @@ elements['blocked-times-form'].addEventListener('submit', async (event) => {
 elements['draft-schedule'].addEventListener('click', async (event) => {
   const weekly = event.target.closest('[data-remove-weekly]');
   const exception = event.target.closest('[data-remove-exception]');
-  if (weekly === null && exception === null) return;
+  const closure = event.target.closest('[data-remove-closure]');
+  if (weekly === null && exception === null && closure === null) return;
+  const closed =
+    closure === null
+      ? undefined
+      : state.scheduleDraft.closures[Number(closure.dataset.removeClosure)];
   // 確認句寫出要刪的是哪一天（P3），不是籠統的「此設定」。
   const removalTarget =
-    weekly === null
-      ? `${formatFullDate(`${exception.dataset.removeException}T00:00:00+08:00`)}的日期例外`
-      : `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent} 的時段`;
+    closure !== null
+      ? `${formatFullDate(`${closed.date}T00:00:00+08:00`)} ${closed.startLocalTime}–${closed.endLocalTime} 的不開放時段`
+      : weekly === null
+        ? `${formatFullDate(`${exception.dataset.removeException}T00:00:00+08:00`)}的日期例外`
+        : `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent} 的時段`;
   if (
     !(await confirmDialog(`確定從營業時間草稿刪除${removalTarget}？`, {
       danger: true,
@@ -2577,14 +2622,18 @@ elements['draft-schedule'].addEventListener('click', async (event) => {
         draft.weeklyAvailability = draft.weeklyAvailability.filter(
           (item) => item.intervals.length > 0
         );
-      } else
+      } else if (closure !== null)
+        draft.closures = draft.closures.filter(
+          (_, index) => index !== Number(closure.dataset.removeClosure)
+        );
+      else
         draft.dateExceptions = draft.dateExceptions.filter(
           (item) => item.date !== exception.dataset.removeException
         );
     },
     '營業時間草稿項目已刪除。',
     'schedule-toolbar-status',
-    weekly ?? exception,
+    weekly ?? exception ?? closure,
     '未刪除'
   );
 });

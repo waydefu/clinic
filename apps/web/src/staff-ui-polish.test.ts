@@ -41,6 +41,45 @@ describe('W12 plain-language copy', () => {
     expect(html).not.toContain('TIME ZONE');
   });
 
+  it('lists closures with date, span, Chinese reason and a delete button on the draft only', () => {
+    const schedule = {
+      weeklyAvailability: [],
+      dateExceptions: [],
+      blockedTimes: {},
+      closures: [
+        {
+          date: '2030-01-02',
+          startLocalTime: '14:00',
+          endLocalTime: '15:00',
+          reason: 'training'
+        },
+        {
+          date: '2030-01-09',
+          startLocalTime: '09:00',
+          endLocalTime: '10:30',
+          reason: 'leave'
+        }
+      ]
+    };
+    const draft = renderSchedule(schedule, true);
+    expect(draft).toContain('2030-01-02');
+    expect(draft).toContain('14:00–15:00');
+    expect(draft).toContain('教育訓練');
+    expect(draft).toContain('休假');
+    expect(draft).toContain('data-remove-closure="0"');
+    expect(draft).toContain('data-remove-closure="1"');
+    expect(renderSchedule(schedule, false)).not.toContain(
+      'data-remove-closure'
+    );
+    expect(renderSchedule(schedule, false)).toContain('教育訓練');
+    // 沒有時寫「尚無」；舊資料沒有這個欄位也不壞。
+    expect(renderSchedule({ ...schedule, closures: [] }, false)).toContain(
+      '尚無'
+    );
+    const { closures: _omitted, ...legacy } = schedule;
+    expect(renderSchedule(legacy, true)).toContain('尚無');
+  });
+
   it('release list shows the summary, never the preview-x.y version', () => {
     const html = renderReleases({
       releases: [

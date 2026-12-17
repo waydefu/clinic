@@ -10,6 +10,7 @@ import {
   WEEKDAY_LABELS,
   ACTIVE_BOOKING_STATUSES
 } from './constants.js';
+import { SCHEDULE_CLOSURE_REASON_BY_LABEL } from '../vendor/domain/schedule.js';
 import { icon } from './icons.js';
 import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
 import { renderTagOptions } from './tag-picker.js';
@@ -870,6 +871,14 @@ function scheduleTable(caption, columns, rows, emptyText) {
   return `<table class="data-table schedule-table" role="table"><caption>${escapeHtml(caption)}</caption><thead role="rowgroup"><tr role="row">${head}</tr></thead><tbody role="rowgroup">${body}</tbody></table>`;
 }
 
+// 原因代碼 → 中文；只有員工看得到（SCHEDULE-CLOSURE-2026-12-17）。
+const CLOSURE_REASON_LABELS = Object.fromEntries(
+  Object.entries(SCHEDULE_CLOSURE_REASON_BY_LABEL).map(([label, code]) => [
+    code,
+    label
+  ])
+);
+
 export function renderSchedule(schedule, editable) {
   const label = editable ? '草稿' : '已發布';
   const actionColumn = editable ? ['操作'] : [];
@@ -887,6 +896,12 @@ export function renderSchedule(schedule, editable) {
         `<tr role="row" data-exception-row="${escapeHtml(entry.date)}"><td role="cell" data-label="日期"><strong>${escapeHtml(entry.date)}</strong></td><td role="cell" data-label="內容">${entry.kind === 'closed' ? '休診' : `加開 ${entry.intervals.map((item) => `${escapeHtml(item.startLocalTime)}–${escapeHtml(item.endLocalTime)}`).join('、')}`}</td>${editable ? `<td role="cell" data-label="操作"><button class="text-button danger-text" type="button" data-remove-exception="${escapeHtml(entry.date)}">刪除例外</button></td>` : ''}</tr>`
     )
     .join('');
+  const closures = (schedule.closures ?? [])
+    .map(
+      (entry, index) =>
+        `<tr role="row" data-closure-row="${index}"><td role="cell" data-label="日期"><strong>${escapeHtml(entry.date)}</strong></td><td role="cell" data-label="時段"><span class="code">${escapeHtml(entry.startLocalTime)}–${escapeHtml(entry.endLocalTime)}</span></td><td role="cell" data-label="原因">${escapeHtml(CLOSURE_REASON_LABELS[entry.reason] ?? '其他')}</td>${editable ? `<td role="cell" data-label="操作"><button class="text-button danger-text" type="button" data-remove-closure="${index}">刪除不開放</button></td>` : ''}</tr>`
+    )
+    .join('');
   const blocked = schedule.blockedTimes ?? { initial: [], follow_up: [] };
   const blockedRows = [
     ['初診', blocked.initial ?? []],
@@ -897,7 +912,7 @@ export function renderSchedule(schedule, editable) {
         `<tr role="row"><td role="cell" data-label="掛號別"><strong>${kind}</strong></td><td role="cell" data-label="不開放時間"><span class="code">${escapeHtml(times.join('、') || '無')}</span></td></tr>`
     )
     .join('');
-  return `<div class="schedule-display"><p class="section-description">時間以台北時間為準</p><div><h4>每週時段</h4>${scheduleTable(`${label}的每週固定看診時段`, ['星期', '時段', ...actionColumn], weekly, '尚未設定每週時段。')}</div><div><h4>日期例外</h4>${scheduleTable(`${label}的日期例外：休診與加開`, ['日期', '內容', ...actionColumn], exceptions, '尚無日期例外。')}</div><div><h4>固定不開放</h4>${scheduleTable(`${label}的固定不開放時間`, ['掛號別', '不開放時間'], blockedRows, '無')}</div></div>`;
+  return `<div class="schedule-display"><p class="section-description">時間以台北時間為準</p><div><h4>每週時段</h4>${scheduleTable(`${label}的每週固定看診時段`, ['星期', '時段', ...actionColumn], weekly, '尚未設定每週時段。')}</div><div><h4>日期例外</h4>${scheduleTable(`${label}的日期例外：休診與加開`, ['日期', '內容', ...actionColumn], exceptions, '尚無日期例外。')}</div><div><h4>某天不開放</h4>${scheduleTable(`${label}的某天某段不開放`, ['日期', '時段', '原因', ...actionColumn], closures, '尚無。')}</div><div><h4>固定不開放</h4>${scheduleTable(`${label}的固定不開放時間`, ['掛號別', '不開放時間'], blockedRows, '無')}</div></div>`;
 }
 
 // 逐筆回診確認只列「尚未決定」的已完成到診——存檔後即從這裡消失。已決定者
