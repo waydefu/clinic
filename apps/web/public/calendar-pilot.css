@@ -62,6 +62,9 @@
   display: none !important;
 }
 .cp-shell {
+  /* 狀態列一行的高度：一行字加上下內距與框。 */
+  --status-row: calc(1lh + 2 * var(--space-3xs) + 2px);
+
   width: min(1180px, calc(100% - 2rem));
   margin: 0 auto;
   padding: var(--space-md) 0 var(--space-2xl);
@@ -403,10 +406,6 @@ a.cp-button {
   flex-basis: 100%;
   margin: 0;
 }
-.cp-lead {
-  margin: var(--space-xs) 0 0;
-  color: var(--ink-muted);
-}
 .cp-head > .cp-alert,
 .cp-head > .cp-syncbox > .cp-alert {
   border-color: var(--danger-line);
@@ -460,6 +459,12 @@ a.cp-button {
 }
 .cp-undelivered .cp-list {
   margin-top: var(--space-xs);
+}
+.cp-undelivered .cp-list-item {
+  gap: 0;
+}
+.cp-undelivered .cp-list-item p {
+  margin: 0;
 }
 .cp-review > .cp-alert {
   margin-block: var(--space-xs) 0;
@@ -729,15 +734,27 @@ a.cp-button {
  * 換字不會推動下面的清單。平時沒有左右內距與框，筆數與標題左緣對齊。
  * anywhere：keep-all 下整句中文是一個詞，break-word 不會縮小 flex 項目的
  * min-content，放大文字的窄螢幕上整句會撐出框外。 */
-/* 沒有結果訊息時，篩選筆數只給報讀器：留著高度（結果出現時清單不會跳動）。 */
+/* 沒有結果訊息時，篩選筆數只給報讀器，固定一行高：說明那句拉上來疊在同一個
+ * 位置。有結果就換成結果、說明收起來，清單不會跳動，平時也不會空一塊。 */
 .cp-status-line:not([data-tone]) {
   clip-path: inset(50%);
+  overflow: hidden;
+  white-space: nowrap;
+}
+.cp-lead {
+  min-height: var(--status-row);
+  margin: calc(-1 * var(--status-row)) 0 0;
+  padding: var(--space-3xs) 0;
+  color: var(--ink-muted);
+}
+.cp-status-line[data-tone] + .cp-lead {
+  visibility: hidden;
 }
 .cp-status-line {
   display: flex;
   align-items: center;
   gap: var(--space-2xs);
-  min-height: var(--space-lg);
+  min-height: var(--status-row);
   margin: var(--space-2xs) 0 0;
   padding: var(--space-3xs) 0;
   border: 1px solid transparent;
@@ -816,9 +833,6 @@ a.cp-button {
   }
   .cp-chip {
     padding-inline: var(--space-xs);
-  }
-  .cp-head .cp-lead {
-    margin-top: var(--space-2xs);
   }
   .cp-time {
     flex-direction: column;

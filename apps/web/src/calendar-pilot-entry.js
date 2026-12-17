@@ -1023,7 +1023,7 @@ function applicationShell({ isPatient, view, denied, showMaintainerLink }) {
         `<button class="cp-chip" type="button" data-filter="${value}" aria-pressed="${value === 'all'}"></button>`
     )
     .join('');
-  const reviewBody = `<section class="cp-review"><h2 class="cp-sr-heading" id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><div class="cp-chips" role="group" aria-label="看哪一類" data-candidate-filter data-value="all">${chips}</div><p class="cp-status-line" role="status" data-status-line></p><ul class="cp-list" data-candidates></ul><section class="cp-undelivered" data-undelivered hidden></section></section>`;
+  const reviewBody = `<section class="cp-review"><h2 class="cp-sr-heading" id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><div class="cp-chips" role="group" aria-label="看哪一類" data-candidate-filter data-value="all">${chips}</div><p class="cp-status-line" role="status" data-status-line></p><p class="cp-lead" data-lead></p><ul class="cp-list" data-candidates></ul><section class="cp-undelivered" data-undelivered hidden></section></section>`;
   // 待審清單排在最前面：手機上先看到要決定的那一筆（A1）。
   template.innerHTML = assertRenderable(`
     <div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}>
@@ -1035,7 +1035,7 @@ function applicationShell({ isPatient, view, denied, showMaintainerLink }) {
       <main class="cp-grid" id="cp-main">
         ${
           reviewPage
-            ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(isPatient, view)}</h1><div class="cp-reread"><span class="cp-read" data-read-at></span><button class="cp-button" type="button" data-refresh>重新讀取</button></div></div><p class="cp-lead" data-lead></p><div class="cp-syncbox" data-sync-box>${syncDetails}</div></section>`
+            ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(isPatient, view)}</h1><div class="cp-reread"><span class="cp-read" data-read-at></span><button class="cp-button" type="button" data-refresh>重新讀取</button></div></div><div class="cp-syncbox" data-sync-box>${syncDetails}</div></section>`
             : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(isPatient, view)}</h1>${isPatient ? '<p>Google 與網頁共用同一份可用時段；外部變更必須審核後才會占用。</p>' : ''}</div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert" data-maintainer-denied>${MAINTAINER_DENIED}</p>` : syncDetails}${isPatient || maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`
         }
         ${denied || isPatient || maintainerPage ? '' : reviewBody}

@@ -2015,6 +2015,35 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(count).toHaveText('共 9 筆');
   });
 
+  for (const width of [390, 1280])
+    test(`the lead line fills the row the result message takes over at ${width}px`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 844 });
+      await mockReview(page);
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('[data-lead]')).toContainText('9 筆要確認');
+      const tops = () =>
+        page.evaluate(() =>
+          ['[data-status-line]', '[data-lead]', '[data-candidates]'].map(
+            (selector) =>
+              Math.round(
+                document.querySelector(selector)!.getBoundingClientRect().top +
+                  window.scrollY
+              )
+          )
+        );
+      const [line, lead, list] = await tops();
+      expect(Math.abs(line! - lead!)).toBeLessThanOrEqual(1);
+      await page.getByRole('button', { name: '重新讀取' }).click();
+      await expect(page.getByRole('status')).toHaveText(
+        '已讀取最新的同步狀態與待審清單。'
+      );
+      await expect(page.locator('[data-lead]')).toBeHidden();
+      // The list stays where it was: nothing jumps under a finger.
+      expect(Math.abs((await tops())[2]! - list!)).toBeLessThanOrEqual(1);
+    });
+
   for (const viewport of [
     { width: 390, height: 664 },
     { width: 1280, height: 800 }
