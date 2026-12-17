@@ -3,6 +3,7 @@ export * from './appointment-rules.js';
 export * from './appointment-visit-timing.js';
 export * from './appointment-transition.js';
 export * from './no-show-correction.js';
+export * from './arrival-correction.js';
 export * from './audit.js';
 export * from './booking-horizon.js';
 export * from './booking-lead.js';

@@ -1,5 +1,6 @@
 import {
   parseAppointmentSnapshot,
+  type ArrivalCorrectionRequest,
   type BookingRequest,
   type DeleteAppointmentRequest,
   type FollowUpDecisionRequest,
@@ -40,6 +41,7 @@ import {
 } from './booking/appointment-details.js';
 import type { BookingContext } from './booking/booking-context.js';
 import { COLLECTIONS } from './booking/collections.js';
+import { correctArrival } from './booking/correct-arrival.js';
 import { correctNoShow } from './booking/correct-no-show.js';
 import { deleteAppointment } from './booking/delete-appointment.js';
 import { recordFollowUp } from './booking/follow-up-decision.js';
@@ -143,6 +145,12 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     request: NoShowCorrectionRequest
   ): Promise<TransitionResult> {
     return correctNoShow(this.booking, request);
+  }
+
+  public correctArrival(
+    request: ArrivalCorrectionRequest
+  ): Promise<TransitionResult> {
+    return correctArrival(this.booking, request);
   }
 
   public deleteAppointment(

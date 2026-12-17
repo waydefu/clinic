@@ -98,6 +98,12 @@ function resolveRole(context: AuthenticationContext): CandidateRole {
 let ownerPatientId: string | undefined = 'patient_001';
 
 const harnessRepository: AppointmentRepositoryPort = {
+  correctArrival: (request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false,
+      status: 'confirmed'
+    }),
   correctNoShow: (request) =>
     Promise.resolve({
       appointmentId: request.appointmentId,
@@ -657,6 +663,37 @@ describe('unrouted AppointmentController RBAC harness', () => {
     ).toBe(400);
   });
 
+  it('lets only a manager or the maintainer take an arrival back (OWNER-ANSWERS-2026-12-17)', async () => {
+    const harness = await startHarness();
+    const payload = {
+      idempotencyKey: 'correct_arrival_request',
+      reasonCode: 'arrival_wrong_patient'
+    };
+    const call = (role: string, body: unknown = payload) =>
+      harness.inject({
+        method: 'POST',
+        url: '/v1/bookings/appointment_harness_001/arrival-correction',
+        payload: body as Record<string, unknown>,
+        headers: actorHeaders(role)
+      });
+    for (const role of ['front_desk', 'patient'])
+      expect((await call(role)).statusCode).toBe(403);
+    expect((await call('system_admin')).statusCode).toBeLessThan(300);
+    const ok = await call('manager');
+    expect(ok.statusCode).toBeLessThan(300);
+    expect(ok.json()).toEqual({
+      appointmentId: 'appointment_harness_001',
+      status: 'confirmed'
+    });
+    // Free text, another target status and extra fields are validation failures.
+    for (const bad of [
+      { ...payload, reasonCode: 'oops' },
+      { ...payload, restoreTo: 'confirmed' },
+      { ...payload, reasonCode: undefined }
+    ])
+      expect((await call('manager', bad)).statusCode).toBe(400);
+  });
+
   it('lets a manager reschedule with 2xx', async () => {
     const harness = await startHarness();
     const response = await harness.inject({
@@ -921,23 +958,38 @@ describe('unrouted AppointmentController RBAC harness', () => {
 
   it('lets a manager set and clear the patient flag, without a patient id', async () => {
     await startHarness();
-    for (const flagged of [true, false]) {
+    for (const body of [
+      { flagged: true, reason: '合成原因甲' },
+      { flagged: false }
+    ]) {
       const response = await flag(actorHeaders('manager'), {
-        flagged,
+        ...body,
         idempotencyKey: 'flag_request_0001'
       });
       expect(response.statusCode).toBeLessThan(300);
       expect(response.json()).toEqual({
         appointmentId: 'appointment_harness_001',
-        flagged
+        flagged: body.flagged
       });
     }
-    const withReason = await flag(actorHeaders('manager'), {
-      flagged: true,
-      reason: '自由文字',
-      idempotencyKey: 'flag_request_0001'
-    });
-    expect(withReason.statusCode).toBe(400);
+  });
+
+  it('refuses a mark without a reason, a bad reason, and a clear that carries one (400)', async () => {
+    await startHarness();
+    for (const body of [
+      { flagged: true },
+      { flagged: true, reason: '' },
+      { flagged: true, reason: '   ' },
+      { flagged: true, reason: '字'.repeat(41) },
+      { flagged: true, reason: '一行\n二行' },
+      { flagged: false, reason: '合成原因甲' }
+    ]) {
+      const response = await flag(actorHeaders('manager'), {
+        ...body,
+        idempotencyKey: 'flag_request_0001'
+      });
+      expect(response.statusCode).toBe(400);
+    }
   });
 
   it('answers a denied flag the same whether or not the appointment exists', async () => {
@@ -951,6 +1003,7 @@ describe('unrouted AppointmentController RBAC harness', () => {
         ownerPatientId = owner;
         const response = await flag(headers, {
           flagged: true,
+          reason: '合成原因甲',
           idempotencyKey: 'flag_request_0001'
         });
         expect(response.statusCode).toBe(403);

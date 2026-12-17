@@ -494,6 +494,63 @@ describe('CalendarSyncEngine', () => {
     expect(repository.commits[0]?.mutations[0]?.candidate).toBeUndefined();
   });
 
+  it.each([
+    ['an old one-hour event', 3_600_000],
+    ['a new thirty-minute event', 1_800_000]
+  ])(
+    'opens no candidate for %s that keeps the clinic start time',
+    async (_name, lengthMs) => {
+      const repository = new MemoryRepository();
+      const appointmentId = 'appointment_001';
+      const eventId = calendarEventIdForAppointment(appointmentId);
+      const startsAt = '2030-01-02T04:00:00.000Z';
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status: 'confirmed',
+        startsAt,
+        bookingKind: 'initial'
+      });
+      const payload = buildClinicCalendarEventBody({
+        eventId,
+        appointmentId,
+        appointmentStatus: 'confirmed',
+        bookingKind: 'initial',
+        startsAt,
+        endsAt: new Date(Date.parse(startsAt) + lengthMs).toISOString(),
+        colorId: '10',
+        clinicName: '一森渼診所',
+        clinicAddress: 'synthetic-location',
+        correlationId: 'corr_calendar_001'
+      });
+      const event = (etag: string) => ({
+        id: eventId,
+        etag,
+        status: 'confirmed' as const,
+        summary: payload.summary,
+        start: payload.start,
+        end: payload.end,
+        extendedProperties: payload.extendedProperties
+      });
+      // Run twice: the second delivery has a new etag, so it is judged again
+      // and must still be seen as our own projection (the end time is ignored).
+      for (const [etag, token] of [
+        ['etag-one', 'sync-one'],
+        ['etag-two', 'sync-two']
+      ] as const) {
+        const summary = await new CalendarSyncEngine(
+          new FakeReader([{ events: [event(etag)], nextSyncToken: token }]),
+          repository
+        ).run(NOW);
+        expect(summary.candidates).toBe(0);
+      }
+      expect(
+        repository.commits.every((c) =>
+          c.mutations.every((m) => m.candidate === undefined)
+        )
+      ).toBe(true);
+    }
+  );
+
   it('turns a later manual edit of a projected event into a linked review candidate', async () => {
     const repository = new MemoryRepository();
     const appointmentId = 'appointment_001';

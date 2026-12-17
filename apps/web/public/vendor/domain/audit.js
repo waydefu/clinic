@@ -1,6 +1,12 @@
 import { DomainError } from './errors.js';
 import { assertUtcTimestamp } from './timestamp.js';
 export const AUDIT_SCHEMA_VERSION = 2;
+/**
+ * OWNER-ANSWERS-2026-12-17: the `reasonCode` of the `appointment_confirmed`
+ * event for a follow-up that staff registered for a patient who came before
+ * the system existed. A code only, never a person's data.
+ */
+export const PRE_LAUNCH_PATIENT_AUDIT_REASON = 'pre_launch_patient';
 function assertOpaqueIdentifier(value, fieldName) {
     if (!/^[A-Za-z0-9_-]{1,128}$/.test(value)) {
         throw new DomainError('INVALID_VALUE', `${fieldName} must be an opaque identifier.`);

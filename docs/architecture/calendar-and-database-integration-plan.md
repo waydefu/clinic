@@ -108,7 +108,7 @@ Calendar 是投影，不是可用性的來源。
    `calendar-port.ts` 具備：event ID 格式把關（不合格式＝不可重試）、
    `upsert`／`cancel` 兩種動作、409（事件已存在）與 410／404（早已刪除）
    都視為冪等成功、依**執行當下**的預約狀態決定動作，以及合成 fixture 的事件為
-   一小時區塊（`CLINIC_EVENT_MINUTES`）加品牌綠 `colorId`。這個 60 分鐘值不是
+   30 分鐘區塊（`CLINIC_EVENT_MINUTES`，與 `SLOT_DURATION_MINUTES` 同源；2026-07-22 起原為一小時，2026-12-17 改為 30 分鐘，見登記簿 OWNER-ANSWERS-2026-12-17）加品牌綠 `colorId`。這個值不是
    正式服務或實際療程時長；production projection 必須使用系統核准的 reservation
    interval。細節見
    [日曆 event ID 與 outbox 冪等鍵](calendar-event-id.md)。

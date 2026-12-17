@@ -70,7 +70,7 @@ D-006/D-010 已核准；D-006 目前已有部分 server-side 委派授權碼證�
 
 | | 患者自己的行事曆 | 診所端日曆投影 |
 | --- | --- | --- |
-| 時間 | **只標記開始時間**（`DTSTART` 無 `DTEND`，RFC 5545 §3.6.1） | 合成 fixture 為開始到結束**一小時**（`CLINIC_EVENT_MINUTES`）；正式投影使用 operational reservation interval，不代表實際療程時長 |
+| 時間 | **只標記開始時間**（`DTSTART` 無 `DTEND`，RFC 5545 §3.6.1） | 開始到結束 **30 分鐘**（`CLINIC_EVENT_MINUTES`，2026-12-17 起；原為一小時）；正式投影使用 operational reservation interval，不代表實際療程時長 |
 | 顏色 | `COLOR:green`（RFC 7986，**盡力而為**：Google 匯入會忽略） | Google API `colorId`，綠色 |
 | 提醒 | 前一天同一時刻（`TRIGGER:-P1D`） | 由診所日曆自身設定 |
 
