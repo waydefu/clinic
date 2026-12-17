@@ -69,6 +69,9 @@ session 與時鐘決定，請求只帶證據參照與上線日期。
 - 所有路由需要 Google＋TOTP 員工 session（POST 另需 CSRF）。
 - 確認動作另需 `x-reauth-id-token`：重新登入取得的 ID token，須未撤銷、同一人、
   有 TOTP，且登入時間在 10 分鐘內。token 不儲存、不記錄。
+  > 2026-12-17 修訂（[決策登記](../product/phase-1-decision-register.md) `STAFF-STEP-UP-2026-12-17`，核准並切換到新模式後生效）：員工 session
+  > 改為只用 Google 登入；確認動作改查後端 session 上的驗證紀錄（輸入驗證碼起固定 10 分鐘），
+  > 不再送 `x-reauth-id-token`。切換前照上文。
 - `BUSINESS_DELIVERY_ENABLED`、`_POLICY_VERSION`、`_SCOPE`、`_OBSERVED_SINCE`
   任一缺漏或不合法，路由一律回 404，並且在授權檢查之前就回。
 - 政策版本只有已核准的 `BD-POLICY-2026-09-29`，且只核准 `internal_synthetic`。

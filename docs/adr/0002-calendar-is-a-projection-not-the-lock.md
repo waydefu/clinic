@@ -45,6 +45,10 @@ calendar_appointment_001
 且取消時去刪一個從未建立過的 ID——理由與替代方案見
 [日曆 event ID 文件](../architecture/calendar-event-id.md)。
 
+> **2026-12-17 修訂**（[決策登記](../product/phase-1-decision-register.md) `CALENDAR-KEEP-EVENTS-2026-12-15`，核准後生效）：到診、取消、
+> 未到不再刪除事件，改寫標題開頭的狀態；改期時原時段的事件保留並標示改期，新時段另建
+> 一個事件。一筆預約在每個時段至多一個事件。回診提醒的規則不變。
+
 可讀性未因編碼而喪失：`outbox_jobs` 保留 `appointmentId` 與
 `appointmentStatus` 明文欄位（人工追查優先看這裡），且 `fromCalendarEventId`
 可把日曆上看到的 ID 還原回邏輯鍵。
