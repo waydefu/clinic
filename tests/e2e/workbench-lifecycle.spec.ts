@@ -2957,7 +2957,9 @@ test.describe('W2 第二輪', () => {
       const phoneHint = page.locator('#booking-phone-hint');
       await page.locator('#booking-nationality [value="foreign"]').check();
       await expect(phone).toHaveAccessibleDescription('電話請填 8–20 位數字。');
-      await expect(phoneHint).toHaveText('請填含國碼、聯絡得到的電話。');
+      await expect(phoneHint).toHaveText(
+        '請填含國碼、聯絡得到的電話，例如 +1 202 555 0123。'
+      );
       await page.locator('#booking-nationality [value="domestic"]').check();
       await expect(phoneHint).toBeEmpty();
       await expect(

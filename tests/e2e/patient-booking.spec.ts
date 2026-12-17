@@ -2044,12 +2044,68 @@ test.describe('身分欄位', () => {
 
     await chooseNationality(page, 'foreign');
     await expect(error).toBeHidden();
-    await expect(hint).toHaveText('請填含國碼、聯絡得到的電話。');
+    await expect(hint).toHaveText(
+      '請填含國碼、聯絡得到的電話，例如 +1 202 555 0123。'
+    );
 
     await chooseNationality(page);
     await expect(hint).toBeEmpty();
     await phone.fill('0912 000-905');
     await submitBooking(page);
+  });
+
+  // 盲測：國籍還沒選就填市話送出，只有電話沒提示，選了本國才第一次變紅。
+  test('國籍還沒選就填市話送出：電話欄同時說明兩種寫法，紅字紅框', async ({
+    page
+  }) => {
+    await page.locator('#patient-name').fill('市話測試');
+    const phone = page.locator('#patient-phone');
+    const error = page.locator('#patient-phone-error');
+    await phone.fill('02-2577-0000');
+    await fillBirthDate(page, { month: '6', day: '9' });
+    // 還沒走到國籍那一題：填電話的當下不先標紅。
+    await expect(error).toBeHidden();
+    await page.locator('#synthetic-confirmation').check();
+    await page.locator('#confirm-patient-booking').click();
+    await expect(error).toHaveText(
+      '還沒選國籍：本國客人請填 09 開頭的手機；外國客人請選「外國」，再填含國碼的電話。'
+    );
+    await expect(phone).toHaveAttribute('aria-invalid', 'true');
+    await expect(page.locator('#patient-nationality-error')).toBeVisible();
+    // 錯誤的字與框和必填星號同一個紅色，不是灰色的說明。測試開了「減少動態」，
+    // 每個屬性都有 0.01ms 的過渡；WebKit 要等下一格才讀得到最後的顏色，所以用 poll。
+    const readColors = () =>
+      page.evaluate(() => {
+        const color = (
+          node: Element | null,
+          key: 'color' | 'borderTopColor'
+        ) => (node === null ? '' : getComputedStyle(node)[key]);
+        return {
+          danger: color(document.querySelector('.required-mark'), 'color'),
+          error: color(document.getElementById('patient-phone-error'), 'color'),
+          border: color(
+            document.getElementById('patient-phone'),
+            'borderTopColor'
+          ),
+          hint: color(document.getElementById('patient-phone-hint'), 'color')
+        };
+      });
+    await expect
+      .poll(async () => {
+        const colors = await readColors();
+        return {
+          error: colors.error === colors.danger,
+          border: colors.border === colors.danger,
+          hint: colors.hint === colors.danger
+        };
+      })
+      .toEqual({ error: true, border: true, hint: false });
+
+    await chooseNationality(page, 'foreign');
+    await expect(error).toBeHidden();
+    await expect(page.locator('#patient-phone-hint')).toHaveText(
+      '請填含國碼、聯絡得到的電話，例如 +1 202 555 0123。'
+    );
   });
 
   test('沒選國籍時擋下送出並指出欄位', async ({ page }) => {

@@ -10,7 +10,11 @@ import {
 } from './modules/constants.js';
 import { renderTagOptions } from './modules/tag-picker.js';
 import { openPolicyDialog } from './modules/policy-dialog.js';
-import { fieldErrors, phoneHint } from './modules/patient-registry.js';
+import {
+  fieldErrors,
+  phoneBeforeNationality,
+  phoneHint
+} from './modules/patient-registry.js';
 import {
   PATIENT_LOOKUP_ERROR,
   submitFailureText
@@ -782,7 +786,7 @@ function renderSlots() {
       .map((group) => {
         const selected = group.key === activeSlotDate;
         const label = compactDateLabel(group.key);
-        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${escapeHtml(label.weekday)}</strong><span>${escapeHtml(label.date)}</span><small>${group.slots.length} 個時段${selected ? ' · ✓ 已選' : ''}</small></button>`;
+        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${escapeHtml(label.weekday)}${selected ? ' ✓' : ''}</strong><span>${escapeHtml(label.date)}</span><small>${group.slots.length} 個時段</small></button>`;
       })
       .join('')
   );
@@ -873,7 +877,16 @@ function fieldUi(field) {
 const touched = new Set();
 
 function showFieldErrors(only = touched) {
-  const errors = fieldErrors(patientInput());
+  const input = patientInput();
+  const errors = fieldErrors(input);
+  // 已經看到國籍那一題（或按了送出）才提醒，填電話的當下不先標紅。
+  const early = phoneBeforeNationality(input.phone, input.nationality);
+  if (
+    errors.phone === undefined &&
+    early !== undefined &&
+    NATIONALITY_INPUTS.some((id) => only.has(id))
+  )
+    errors.phone = early;
   // 先清空所有錯誤位置再逐一填，避免上一輪的紅字留在已經改好的欄位上。
   for (const { error: id } of Object.values(FIELD_UI)) {
     elements[id].textContent = '';
