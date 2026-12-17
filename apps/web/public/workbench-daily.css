@@ -27,6 +27,11 @@
 }
 .today-head .heading-date {
   font-size: var(--text-md);
+  overflow-wrap: anywhere;
+}
+.today-head h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 #today-back[hidden] {
   display: none;

@@ -5648,6 +5648,58 @@ test.describe('consultants and the attention flag online', () => {
     await expect(page.locator('#consultant-roster')).toHaveCount(0);
   });
 
+  const pageOverflow = (page: Page) =>
+    page.evaluate(
+      () =>
+        document.documentElement.scrollWidth -
+        document.documentElement.clientWidth
+    );
+
+  for (const width of [390, 1280] as const) {
+    test(`線上模式有諮詢師的清單：每列有諮詢師欄，不撐出橫捲（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await stubConsultantServer(page, {
+        roster: ROSTER,
+        rows: [
+          confirmed('appointment_c1'),
+          confirmed('appointment_c2', {
+            consultant: {
+              consultantId: 'consultant_a',
+              displayName: '合成諮詢師甲'
+            }
+          }),
+          confirmed('appointment_c3', {
+            status: 'completed',
+            consultant: {
+              consultantId: 'consultant_a',
+              displayName: '合成諮詢師甲'
+            }
+          })
+        ]
+      });
+      await open(page, 'front');
+      const rows = page.locator('[data-appointment-card] .appt-consultant');
+      // 手機的找預約列把諮詢師收進卡片；桌機每列都有。
+      if (width >= 1280) await expect(rows).toHaveCount(3);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
+      if (process.env.S2_SHOTS !== undefined)
+        await page.screenshot({
+          path: `${process.env.S2_SHOTS}/find-consultant-${width}.png`,
+          fullPage: true
+        });
+      await page.goto('/staff?internalTestBooking=1#overview');
+      await expect(page.locator('#today-list')).toBeVisible();
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
+      if (process.env.S2_SHOTS !== undefined)
+        await page.screenshot({
+          path: `${process.env.S2_SHOTS}/today-consultant-${width}.png`,
+          fullPage: true
+        });
+    });
+  }
+
   test('指派後第一下點擊有反應，剛打開的選單不會被背景重畫收掉', async ({
     page
   }) => {
