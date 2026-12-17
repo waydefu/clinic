@@ -5,8 +5,8 @@ import {
   stepUpEnrollmentOpen,
   stepUpKmsKeyName
 } from './step-up-config.js';
+import { FakeStepUpKeys } from '../../../../../tests/helpers/step-up-fake-keys.js';
 import {
-  FakeStepUpKeys,
   KmsStepUpKeys,
   StepUpKeyUnavailableError,
   stepUpBindingBytes,

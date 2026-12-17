@@ -6,7 +6,7 @@ import { stepUpCounterAt, totpCode } from '@beauessence/domain/step-up.node';
 import { MemoryFirestore } from './memory-firestore.js';
 import { SensitiveOperationGate } from '../../apps/api/src/auth/step-up/sensitive-operation-gate.js';
 import type { StepUpMode } from '../../apps/api/src/auth/step-up/step-up-config.js';
-import { FakeStepUpKeys } from '../../apps/api/src/auth/step-up/step-up-keys.js';
+import { FakeStepUpKeys } from './step-up-fake-keys.js';
 import {
   StaffStepUpService,
   type StepUpActor

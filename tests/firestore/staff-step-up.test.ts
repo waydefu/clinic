@@ -7,7 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import { SensitiveOperationGate } from '../../apps/api/src/auth/step-up/sensitive-operation-gate.js';
 import { StaffStepUpService } from '../../apps/api/src/auth/step-up/staff-step-up.service.js';
-import { FakeStepUpKeys } from '../../apps/api/src/auth/step-up/step-up-keys.js';
+import { FakeStepUpKeys } from '../helpers/step-up-fake-keys.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
   requireLocalFirestoreEmulatorTarget
