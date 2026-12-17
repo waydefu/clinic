@@ -154,7 +154,7 @@ describe('planTakeoverWork', () => {
     ['manual_required', 'upsert', 'none'],
     ['released', 'upsert', 'none'],
     ['taken_over', 'remove', 'remove'],
-    ['pending', 'remove', 'release'],
+    ['pending', 'remove', 'remove'],
     ['manual_required', 'remove', 'none'],
     ['released', 'remove', 'none']
   ] as const)('%s + %s -> %s', (state, intent, step) => {
@@ -172,7 +172,11 @@ describe('planTakeoverProbe', () => {
       ours: false,
       ...over
     }) as const;
-  const base = { etagAtLink: '"e_link"', lastEtag: '"e_last"' };
+  const base = {
+    etagAtLink: '"e_link"',
+    lastEtag: '"e_last"',
+    linkState: 'taken_over' as const
+  };
 
   it('first write is guarded by the etag seen at approval, not the latest', () => {
     expect(
@@ -243,12 +247,46 @@ describe('planTakeoverProbe', () => {
     ).toEqual({ action: 'manual', reason: 'not_ours' });
     expect(
       planTakeoverProbe({
-        etagAtLink: '"e_link"',
+        ...base,
         lastEtag: undefined,
         step: 'remove',
         probe: found({ ours: true })
       })
     ).toEqual({ action: 'manual', reason: 'delete_blocked' });
+  });
+
+  describe('removing for a link still pending (the write may have landed unrecorded)', () => {
+    const pending = {
+      ...base,
+      lastEtag: undefined,
+      linkState: 'pending' as const
+    };
+
+    it('deletes our event with the etag just read', () => {
+      expect(
+        planTakeoverProbe({
+          ...pending,
+          step: 'remove',
+          probe: found({ ours: true })
+        })
+      ).toEqual({ action: 'delete', ifMatch: '"e_now"' });
+    });
+
+    it('leaves an event we never wrote and says so', () => {
+      expect(
+        planTakeoverProbe({ ...pending, step: 'remove', probe: found() })
+      ).toEqual({ action: 'manual', reason: 'never_taken_over' });
+    });
+
+    it('gives the link up when the event is gone', () => {
+      expect(
+        planTakeoverProbe({
+          ...pending,
+          step: 'remove',
+          probe: { kind: 'not_found' }
+        })
+      ).toEqual({ action: 'release' });
+    });
   });
 });
 

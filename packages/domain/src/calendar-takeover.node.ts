@@ -28,7 +28,8 @@ export const TAKEOVER_MANUAL_REASONS = [
   'changed_since_approval',
   'forbidden',
   'not_ours',
-  'delete_blocked'
+  'delete_blocked',
+  'never_taken_over'
 ] as const;
 export type TakeoverManualReason = (typeof TAKEOVER_MANUAL_REASONS)[number];
 
@@ -165,9 +166,7 @@ export type TakeoverStep =
   /** Already ours: every later update goes to that event. */
   | 'update'
   /** Delete the event (permanent delete, archive), guarded by its etag. */
-  | 'remove'
-  /** Never touched: nothing to delete, just give the link up. */
-  | 'release';
+  | 'remove';
 
 /** What the worker does for a link in `state`, before it asks Calendar. */
 export function planTakeoverWork(
@@ -178,8 +177,10 @@ export function planTakeoverWork(
     if (state === 'pending') return 'take_over';
     return state === 'taken_over' ? 'update' : 'none';
   }
-  if (state === 'taken_over') return 'remove';
-  return state === 'pending' ? 'release' : 'none';
+  // A pending link may already have written the event: the write can succeed
+  // and its record be lost. So a pending link is looked at too, never assumed
+  // untouched.
+  return state === 'taken_over' || state === 'pending' ? 'remove' : 'none';
 }
 
 export type TakeoverProbe =
@@ -214,6 +215,8 @@ export function planTakeoverProbe(input: {
   readonly probe: TakeoverProbe;
   readonly etagAtLink: string;
   readonly lastEtag: string | undefined;
+  /** The link's state; only `pending` and `taken_over` ever reach a probe. */
+  readonly linkState: 'pending' | 'taken_over';
 }): TakeoverProbeDecision {
   const { step, probe } = input;
   if (probe.kind === 'not_found')
@@ -221,7 +224,17 @@ export function planTakeoverProbe(input: {
       ? { action: 'manual', reason: 'event_gone' }
       : { action: 'release' };
   if (step === 'remove') {
-    if (!probe.ours) return { action: 'manual', reason: 'not_ours' };
+    if (!probe.ours)
+      // A pending link whose event carries no marker never wrote it: the
+      // hand-made event is still there, untouched, and a person must know.
+      return {
+        action: 'manual',
+        reason: input.linkState === 'pending' ? 'never_taken_over' : 'not_ours'
+      };
+    // Pending: an earlier write may have landed without being recorded, so the
+    // etag just read is the only one there is; the caller retries a 412.
+    if (input.linkState === 'pending')
+      return { action: 'delete', ifMatch: probe.etag };
     return input.lastEtag === undefined
       ? { action: 'manual', reason: 'delete_blocked' }
       : { action: 'delete', ifMatch: input.lastEtag };

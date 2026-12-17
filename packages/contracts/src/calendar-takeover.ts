@@ -26,7 +26,8 @@ export const CalendarTakeoverManualReasonSchema = z.enum([
   'changed_since_approval',
   'forbidden',
   'not_ours',
-  'delete_blocked'
+  'delete_blocked',
+  'never_taken_over'
 ]);
 
 const EtagSchema = z
@@ -89,7 +90,7 @@ export const CalendarTakeoverClaimRecordSchema = z
   })
   .strict();
 
-/** Rows in one answer, earliest appointment first. */
+/** Rows in one answer, most recently recorded first. */
 export const MAX_CALENDAR_TAKEOVER_NOTICES = 50;
 
 export const CalendarTakeoverNoticeSchema = z

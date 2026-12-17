@@ -321,7 +321,7 @@ export class OutboxProcessor {
     if (
       this.takeover !== undefined &&
       !isFollowUpProjection &&
-      (await this.takeover.project(request, now)) === 'handled'
+      (await this.takeover.project(request, now, options)) === 'handled'
     )
       return;
     await this.calendar.project(request, options);

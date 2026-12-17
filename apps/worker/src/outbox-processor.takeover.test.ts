@@ -50,12 +50,15 @@ function fakeGoogle() {
     body?: Record<string, any>;
   }[] = [];
   const forbidden = new Set<string>();
+  // The next call of this method fails: a status answer, or `lost` (applied,
+  // then the connection drops before the answer arrives).
+  const faults: { method: string; fault: number | 'lost' }[] = [];
   const answer = (status: number, body: unknown = {}) =>
     Promise.resolve({
       status,
       text: () => Promise.resolve(JSON.stringify(body))
     });
-  const fetchImpl = (
+  const apply = (
     url: string,
     init: { method: string; headers?: Record<string, string>; body?: string }
   ): ReturnType<typeof answer> => {
@@ -111,6 +114,19 @@ function fakeGoogle() {
     };
     return answer(200, { status: 'confirmed', etag: `"v${stored.version}"` });
   };
+  const fetchImpl = async (
+    url: string,
+    init: { method: string; headers?: Record<string, string>; body?: string }
+  ): ReturnType<typeof answer> => {
+    const index = faults.findIndex((entry) => entry.method === init.method);
+    const fault = index < 0 ? undefined : faults.splice(index, 1)[0]?.fault;
+    if (fault === undefined) return apply(url, init);
+    if (fault === 'lost') {
+      await apply(url, init);
+      throw new Error('connection reset');
+    }
+    return answer(fault);
+  };
   const client = new GoogleCalendarClient({
     calendarId: CALENDAR_ID,
     getAccessToken: () => Promise.resolve('synthetic-token'),
@@ -121,6 +137,9 @@ function fakeGoogle() {
     events,
     calls,
     forbidden,
+    failNext(method: string, fault: number | 'lost'): void {
+      faults.push({ method, fault });
+    },
     seed(id: string, extra: Record<string, unknown> = {}): void {
       events.set(id, {
         version: 1,
@@ -134,6 +153,22 @@ function fakeGoogle() {
           ...extra
         }
       });
+    },
+    /** Another worker run wrote our marker onto the event since this run read it. */
+    writtenByAnotherRun(id: string): void {
+      const stored = events.get(id);
+      if (stored === undefined) return;
+      stored.version += 1;
+      stored.body = {
+        ...stored.body,
+        summary: TITLE,
+        extendedProperties: {
+          private: {
+            beauessenceLinkId: APPOINTMENT_ID,
+            beauessenceSource: 'clinic_db'
+          }
+        }
+      };
     },
     /** Staff edit the event in Google. */
     edit(id: string): void {
@@ -388,8 +423,9 @@ describe('the first write takes the hand-made event over', () => {
     google.edit(HAND_ID);
     const { summary } = await run(google, links, { appointment: booking() });
     expect(summary).toMatchObject({ completed: 1, deadLettered: 0 });
-    // One rejected write, then nothing more to the hand-made event.
-    expect(methodsOn(google, HAND_ID)).toEqual(['GET', 'PATCH']);
+    // One rejected write, one more look to tell another run from staff, and
+    // nothing else to the hand-made event.
+    expect(methodsOn(google, HAND_ID)).toEqual(['GET', 'PATCH', 'GET']);
     expect(google.events.get(HAND_ID)?.body['summary']).toBe(
       'someone typed this'
     );
@@ -634,15 +670,230 @@ describe('removal of a taken-over event (O11)', () => {
     });
   });
 
-  it('a link never written to is given up and the hand-made event left alone', async () => {
+  it('a link never written to leaves the hand-made event alone and tells staff', async () => {
     const { google, links } = setup('pending');
+    const { summary } = await run(google, links, {
+      job: { appointmentStatus: 'deleted' },
+      appointment: undefined
+    });
+    expect(summary).toMatchObject({ completed: 1, deadLettered: 0 });
+    // Looked at, never changed or deleted.
+    expect(methodsOn(google, HAND_ID)).toEqual(['GET']);
+    expect(google.events.get(HAND_ID)?.body['summary']).toBe(
+      'someone typed this'
+    );
+    expect(links.data).toMatchObject({
+      state: 'manual_required',
+      manualReason: 'never_taken_over'
+    });
+  });
+
+  it('a link whose event staff already deleted is simply released', async () => {
+    const { google, links } = setup('pending');
+    google.events.delete(HAND_ID);
     await run(google, links, {
       job: { appointmentStatus: 'deleted' },
       appointment: undefined
     });
-    expect(methodsOn(google, HAND_ID)).toEqual([]);
-    expect(google.events.has(HAND_ID)).toBe(true);
     expect(links.data?.['state']).toBe('released');
+  });
+});
+
+describe('a write that landed but was never recorded (M1)', () => {
+  const deleteJob = {
+    job: { appointmentStatus: 'deleted' },
+    appointment: undefined
+  };
+
+  it('a PATCH whose answer was lost, then the booking is deleted: the cell is deleted', async () => {
+    const { google, links } = setup();
+    google.failNext('PATCH', 'lost');
+    const first = await run(google, links, { appointment: booking() });
+    // The connection dropped: the job is tried again later, the link is still pending.
+    expect(first.summary).toMatchObject({ retried: 1, completed: 0 });
+    expect(links.data?.['state']).toBe('pending');
+    expect(google.events.get(HAND_ID)?.body['summary']).toBe(TITLE);
+
+    const second = await run(google, links, deleteJob);
+    expect(second.summary).toMatchObject({ completed: 1, deadLettered: 0 });
+    expect(google.events.size).toBe(0);
+    expect(google.calls.find((call) => call.method === 'DELETE')).toMatchObject(
+      { id: HAND_ID, ifMatch: '"v2"' }
+    );
+    expect(links.data?.['state']).toBe('released');
+  });
+
+  it('a PATCH that landed but whose record failed, then the booking is deleted: the cell is deleted', async () => {
+    const { google, links } = setup();
+    links.failNextUpdates(1);
+    const first = await run(google, links, { appointment: booking() });
+    expect(first.summary).toMatchObject({ completed: 0 });
+    expect(links.data?.['state']).toBe('pending');
+    expect(google.events.get(HAND_ID)?.version).toBe(2);
+
+    await run(google, links, deleteJob);
+    expect(google.events.size).toBe(0);
+    expect(links.data?.['state']).toBe('released');
+  });
+
+  it('an edit between our read and the delete is retried, never deleted over', async () => {
+    const { google, links } = setup();
+    google.failNext('PATCH', 'lost');
+    await run(google, links, { appointment: booking() });
+    const original = google.client.getEvent.bind(google.client);
+    vi.spyOn(google.client, 'getEvent').mockImplementationOnce(
+      async (...args) => {
+        const result = await original(...args);
+        google.edit(HAND_ID);
+        return result;
+      }
+    );
+    const { summary } = await run(google, links, deleteJob);
+    expect(summary).toMatchObject({ retried: 1, completed: 0 });
+    expect(google.events.has(HAND_ID)).toBe(true);
+    expect(links.data?.['state']).toBe('pending');
+  });
+});
+
+describe('Google fails once (M2): the job is retried, not dead-lettered', () => {
+  it.each([
+    ['a 503 on the write', 503],
+    ['a lost connection after the write', 'lost' as const]
+  ])('first write, %s', async (_name, fault) => {
+    const { google, links } = setup();
+    google.failNext('PATCH', fault);
+    const first = await run(google, links, { appointment: booking() });
+    expect(first.summary).toMatchObject({ retried: 1, deadLettered: 0 });
+    const second = await run(google, links, { appointment: booking() });
+    expect(second.summary).toMatchObject({ completed: 1 });
+    expect(google.events.size).toBe(1);
+    expect(google.events.has(MAIN_ID)).toBe(false);
+    expect(links.data?.['state']).toBe('taken_over');
+  });
+
+  it('a 503 on the read is retried too', async () => {
+    const { google, links } = setup();
+    google.failNext('GET', 503);
+    const first = await run(google, links, { appointment: booking() });
+    expect(first.summary).toMatchObject({ retried: 1, deadLettered: 0 });
+    await run(google, links, { appointment: booking() });
+    expect(links.data?.['state']).toBe('taken_over');
+    expect(google.events.size).toBe(1);
+  });
+
+  async function takenOver() {
+    const made = setup();
+    await run(made.google, made.links, { appointment: booking() });
+    return made;
+  }
+
+  it('a cancel', async () => {
+    const { google, links } = await takenOver();
+    google.failNext('PATCH', 503);
+    const cancelled = {
+      job: { appointmentStatus: 'cancelled' },
+      appointment: booking({ status: 'cancelled' })
+    };
+    expect((await run(google, links, cancelled)).summary).toMatchObject({
+      retried: 1,
+      deadLettered: 0
+    });
+    await run(google, links, cancelled);
+    expect(google.events.get(HAND_ID)?.body['summary']).toBe(`取消｜${TITLE}`);
+    expect(google.events.size).toBe(1);
+  });
+
+  it('a move', async () => {
+    const { google, links } = await takenOver();
+    google.failNext('PATCH', 503);
+    const moved = {
+      job: { historyStartsAt: [FIRST] },
+      appointment: booking({
+        startsAt: SECOND,
+        calendarRescheduledFrom: [FIRST]
+      })
+    };
+    expect((await run(google, links, moved)).summary).toMatchObject({
+      retried: 1,
+      deadLettered: 0
+    });
+    await run(google, links, moved);
+    expect(google.events.get(HAND_ID)?.body['start']).toMatchObject({
+      dateTime: SECOND
+    });
+    expect(
+      google.events.has(calendarEventIdForRescheduled(APPOINTMENT_ID, FIRST))
+    ).toBe(true);
+  });
+
+  it('a permanent delete', async () => {
+    const { google, links } = await takenOver();
+    google.failNext('DELETE', 503);
+    const removal = {
+      job: { appointmentStatus: 'deleted' },
+      appointment: undefined
+    };
+    expect((await run(google, links, removal)).summary).toMatchObject({
+      retried: 1,
+      deadLettered: 0
+    });
+    expect(google.events.has(HAND_ID)).toBe(true);
+    await run(google, links, removal);
+    expect(google.events.size).toBe(0);
+    expect(links.data?.['state']).toBe('released');
+  });
+});
+
+describe('details of the takeover', () => {
+  it("after the conditional delete the ordinary removal runs too, so an older worker's event goes", async () => {
+    const made = setup();
+    await run(made.google, made.links, { appointment: booking() });
+    // An older worker, running while versions overlapped, made the system's own event.
+    made.google.seed(MAIN_ID);
+    await run(made.google, made.links, {
+      job: { appointmentStatus: 'deleted' },
+      appointment: undefined
+    });
+    expect(made.google.events.size).toBe(0);
+  });
+
+  it('a 412 on the first write that another run caused is retried, not given up', async () => {
+    const { google, links } = setup();
+    // Between this run's read and its write, another run takes the event over.
+    const original = google.client.getEvent.bind(google.client);
+    vi.spyOn(google.client, 'getEvent').mockImplementationOnce(
+      async (...args) => {
+        const result = await original(...args);
+        google.writtenByAnotherRun(HAND_ID);
+        return result;
+      }
+    );
+    const first = await run(google, links, { appointment: booking() });
+    expect(first.summary).toMatchObject({ retried: 1, completed: 0 });
+    expect(links.data?.['state']).toBe('pending');
+    const second = await run(google, links, { appointment: booking() });
+    expect(second.summary).toMatchObject({ completed: 1 });
+    expect(links.data?.['state']).toBe('taken_over');
+    expect(google.events.size).toBe(1);
+  });
+
+  it('every call carries the outbox deadline, not its own 90 seconds', async () => {
+    const { google, links } = setup();
+    const getEvent = vi.spyOn(google.client, 'getEvent');
+    const patch = vi.spyOn(google.client, 'patchTakenOverEvent');
+    await run(google, links, { appointment: booking() });
+    const deadline = {
+      signal: expect.any(AbortSignal) as unknown,
+      timeoutMs: expect.any(Number) as unknown
+    };
+    expect(getEvent.mock.calls[0]?.[2]).toMatchObject(deadline);
+    expect(patch.mock.calls[0]?.[4]).toMatchObject(deadline);
+    const del = vi.spyOn(google.client, 'deleteTakenOverEvent');
+    await run(google, links, {
+      job: { appointmentStatus: 'deleted' },
+      appointment: undefined
+    });
+    expect(del.mock.calls[0]?.[3]).toMatchObject(deadline);
   });
 });
 

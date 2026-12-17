@@ -170,6 +170,21 @@ describe('calendar takeover notices', () => {
     ).not.toHaveProperty('patientName');
   });
 
+  it('lists a hand-made event left untouched after its booking and patient are gone, with no name or phone', async () => {
+    db.docs.set(
+      'calendar_event_takeovers/appt_gone',
+      link('appt_gone', { manualReason: 'never_taken_over' })
+    );
+    const { items } = await repository.list();
+    expect(items).toEqual([
+      {
+        appointmentId: 'appt_gone',
+        reason: 'never_taken_over',
+        recordedAt: AT(10)
+      }
+    ]);
+  });
+
   it('skips a link it cannot read instead of failing the list', async () => {
     db.docs.set('calendar_event_takeovers/appt_a', link('appt_a'));
     db.docs.set('calendar_event_takeovers/appt_bad', {

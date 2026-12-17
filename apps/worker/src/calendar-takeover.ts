@@ -21,6 +21,7 @@ import {
   CalendarError,
   DEFAULT_CLINIC_ADDRESS,
   DEFAULT_CLINIC_NAME,
+  type CalendarProjectionOptions,
   type CalendarProjectionRequest,
   type CalendarTakeoverBinding
 } from './calendar-port.js';
@@ -56,7 +57,8 @@ export class CalendarTakeoverProjector {
 
   public async project(
     request: CalendarProjectionRequest,
-    now: string
+    now: string,
+    options: CalendarProjectionOptions = {}
   ): Promise<TakeoverOutcome> {
     const reference = this.db
       .collection(CALENDAR_TAKEOVERS_COLLECTION)
@@ -91,17 +93,13 @@ export class CalendarTakeoverProjector {
             }
           : {})
       });
-    if (step === 'release') {
-      await write('released');
-      return 'fallthrough';
-    }
-
-    const found = await this.calendar.port.getEvent(
-      this.calendar.calendarId,
-      link.externalEventId
-    );
-    const probe: TakeoverProbe =
-      found.kind === 'found'
+    const read = async (): Promise<TakeoverProbe> => {
+      const found = await this.calendar.port.getEvent(
+        this.calendar.calendarId,
+        link.externalEventId,
+        options
+      );
+      return found.kind === 'found'
         ? {
             kind: 'found',
             etag: found.etag,
@@ -114,11 +112,13 @@ export class CalendarTakeoverProjector {
                 CALENDAR_PROJECTION_SOURCE
           }
         : { kind: 'not_found' };
+    };
     const decision = planTakeoverProbe({
       step,
-      probe,
+      probe: await read(),
       etagAtLink: link.etagAtLink,
-      lastEtag: link.lastEtag
+      lastEtag: link.lastEtag,
+      linkState: link.state === 'pending' ? 'pending' : 'taken_over'
     });
     if (decision.action === 'release') {
       await write('released');
@@ -132,12 +132,22 @@ export class CalendarTakeoverProjector {
       const result = await this.calendar.port.deleteTakenOverEvent(
         this.calendar.calendarId,
         link.externalEventId,
-        decision.ifMatch
+        decision.ifMatch,
+        options
       );
       if (result.kind === 'deleted' || result.kind === 'gone') {
         await write('released');
-        return 'handled';
+        // The ordinary removal runs too (a missing event counts as done), so a
+        // system event an older worker made for this booking goes as well.
+        return 'fallthrough';
       }
+      // A pending link used the etag just read: somebody edited it since, and
+      // the next run reads again.
+      if (result.kind === 'precondition_failed' && link.state === 'pending')
+        throw new CalendarError(
+          'Calendar event changed during the delete.',
+          true
+        );
       // Changed since our last write, or not ours to delete: left alone.
       await write('manual_required', {
         reason: result.kind === 'forbidden' ? 'forbidden' : 'delete_blocked'
@@ -149,7 +159,8 @@ export class CalendarTakeoverProjector {
       this.calendar.calendarId,
       link.externalEventId,
       this.body(request, link),
-      decision.ifMatch
+      decision.ifMatch,
+      options
     );
     if (result.kind === 'patched') {
       await write('taken_over', { lastEtag: result.etag });
@@ -167,6 +178,14 @@ export class CalendarTakeoverProjector {
     }
     // 412
     if (step === 'take_over') {
+      // Another run may have written it between our read and our write: then
+      // the event is ours and the next run carries on from it.
+      const again = await read();
+      if (again.kind === 'found' && again.ours)
+        throw new CalendarError(
+          'Calendar event taken over by another run.',
+          true
+        );
       await write('manual_required', { reason: 'changed_since_approval' });
       return 'fallthrough';
     }

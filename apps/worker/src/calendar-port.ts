@@ -120,9 +120,10 @@ export interface CalendarPort {
 
 /**
  * S3-3a: client primitives for taking over a hand-made calendar event
- * (`PHASE1-CALENDAR-DELIVERY-2026-12-01`, 手建事件由系統接手原格). Not wired
- * into any production path yet. Every mutation is conditional on `If-Match`;
- * expected remote outcomes are typed results, not thrown errors.
+ * (`PHASE1-CALENDAR-DELIVERY-2026-12-01`, 手建事件由系統接手原格), used by the
+ * outbox worker's takeover projector. Every mutation is conditional on
+ * `If-Match`; expected remote outcomes are typed results, not thrown errors.
+ * Every call takes the outbox's own deadline (`signal`, `timeoutMs`).
  */
 export interface TakeoverEventSnapshot {
   readonly kind: 'found';
@@ -147,17 +148,23 @@ export type TakeoverDeleteResult =
   | { readonly kind: 'forbidden' };
 
 export interface CalendarTakeoverPort {
-  getEvent(calendarId: string, eventId: string): Promise<TakeoverGetResult>;
+  getEvent(
+    calendarId: string,
+    eventId: string,
+    options?: CalendarProjectionOptions
+  ): Promise<TakeoverGetResult>;
   patchTakenOverEvent(
     calendarId: string,
     eventId: string,
     body: Readonly<Record<string, unknown>>,
-    ifMatchEtag: string
+    ifMatchEtag: string,
+    options?: CalendarProjectionOptions
   ): Promise<TakeoverPatchResult>;
   deleteTakenOverEvent(
     calendarId: string,
     eventId: string,
-    ifMatchEtag: string
+    ifMatchEtag: string,
+    options?: CalendarProjectionOptions
   ): Promise<TakeoverDeleteResult>;
 }
 
