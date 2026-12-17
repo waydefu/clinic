@@ -1305,11 +1305,8 @@ test.describe('患者線上預約', () => {
       await page.evaluate(() => {
         document.documentElement.style.fontSize = '200%';
       });
-      expect(
-        await page.evaluate(() =>
-          parseFloat(getComputedStyle(document.documentElement).fontSize)
-        )
-      ).toBe(32);
+      // 「減少動態」把過渡縮成 0.01ms，WebKit 要到下一格才算出新字級。
+      await expect(page.locator('html')).toHaveCSS('font-size', '32px');
       await noScroll('查詢對話框');
       await openCancel();
       await noScroll('取消確認框');

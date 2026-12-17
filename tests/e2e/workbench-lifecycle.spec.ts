@@ -2301,11 +2301,12 @@ test.describe('M 捲動與動效', () => {
           const box = await placement(createdCard);
           return {
             ...box,
-            covered: box.top < box.statusBottom,
-            inView: box.top < box.viewport
+            // 結果寫在建立預約頁，#status 可能是空的（空的不黏在頂端，也就蓋不到）。
+            covered: box.sticky && box.top < box.statusBottom,
+            inView: box.top >= 0 && box.top < box.viewport
           };
         })
-        .toMatchObject({ sticky: true, covered: false, inView: true });
+        .toMatchObject({ covered: false, inView: true });
 
       // 點週檢視事件 → 捲到清單裡那一列。減少動態時點下去當下就到位；平滑捲動要
       // 下一格才開始動，先前寫死 smooth 時這裡仍是 0（約 600ms 內經過 30 個位置）。

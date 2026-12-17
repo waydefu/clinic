@@ -841,7 +841,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       window.location.hash = 'appointments-section';
     });
     await showPanel(page, 'booking-section');
-    await expect(page.locator('#slots')).toContainText('目前沒有可預約時段');
+    await expect(page.locator('#slots')).toContainText('目前沒有可以約的時段');
     await expect(page.locator('#slots [data-select-slot]')).toHaveCount(0);
     await expect(page.locator('#environment-label')).toHaveText('內部測試');
   });
@@ -1168,9 +1168,10 @@ test.describe('internal-test booking occupancy overlay', () => {
       '/v1/bookings/appointment_api_001/reschedule'
     );
     expect(posted.reschedule.body).toMatchObject({
-      targetSlotId: 'slot_overlay_alt',
-      changeRequestedBy: 'clinic'
+      targetSlotId: 'slot_overlay_alt'
     });
+    // 「誰要改的」是櫃台才填的；客人自己改的不帶這一欄。
+    expect(posted.reschedule.body).not.toHaveProperty('changeRequestedBy');
     expect(posted.reschedule.body).not.toHaveProperty('patient');
     expect(posted.reschedule.body?.idempotencyKey).toEqual(
       expect.stringMatching(/^.{16,}$/)
@@ -1467,8 +1468,9 @@ test.describe('internal-test booking occupancy overlay', () => {
     });
     await fillStaffOptInCreateForm(page, 'slot_overlay_open', '櫃台備註');
 
-    await expect(page.locator('#status')).toContainText('備註未儲存');
-    await expect(page.locator('#status')).toContainText('修改備註');
+    await expect(page.locator('#booking-done')).toContainText(
+      '備註沒有存到，請打開這一筆補上。'
+    );
     expect(posted.notes.path).toBe('/v1/bookings/appointment_api_001/notes');
   });
 
