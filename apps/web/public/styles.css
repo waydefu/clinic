@@ -820,22 +820,17 @@ h3 {
 .workspace-section {
   margin-top: clamp(2.6rem, 5vw, 4.5rem);
 }
-.section-heading,
-.section-title {
+.section-heading {
   align-items: center;
   display: flex;
   gap: var(--space-sm);
-}
-.section-title .eyebrow {
-  margin-bottom: var(--space-3xs);
 }
 .slot-grid {
   display: grid;
   gap: var(--space-sm);
   grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
 }
-.control-card,
-.follow-up-form {
+.control-card {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -845,15 +840,6 @@ h3 {
 }
 .control-card h3 {
   color: var(--forest-dark);
-}
-.schedule-controls .inline-fields {
-  display: grid;
-  gap: var(--space-xs);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-.schedule-controls .inline-fields input {
-  min-width: 0;
-  width: 100%;
 }
 .control-card > p {
   color: var(--ink-muted);
@@ -893,127 +879,14 @@ textarea {
   padding: var(--space-2xs);
   resize: vertical;
 }
-.schedule-display {
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  display: grid;
-  gap: var(--space-sm);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: var(--space-sm) var(--space-sm);
-}
-.schedule-display .code {
-  grid-column: 1 / -1;
-  margin-bottom: 0;
-}
-.schedule-display h3 {
-  font-size: var(--text-body);
-  margin-bottom: var(--space-2xs);
-}
-.schedule-display ul {
-  display: grid;
-  gap: var(--space-2xs);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.schedule-display li {
-  align-items: baseline;
-  color: var(--ink-muted);
-  display: flex;
-  font-size: var(--text-body);
-  gap: var(--space-xs);
-  justify-content: space-between;
-}
-.schedule-display li strong {
-  color: var(--forest-dark);
-}
-.follow-up-form {
-  align-items: end;
-  grid-template-columns: minmax(11rem, 1fr) minmax(11rem, 1fr) auto;
-  margin-top: var(--space-sm);
-}
 [hidden] {
   display: none !important;
-}
-.weekday-picker {
-  border: 0;
-  display: grid;
-  gap: var(--space-2xs);
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  margin: 0;
-  padding: 0;
-}
-.weekday-picker legend {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-  font-weight: var(--weight-bold);
-  margin-bottom: var(--space-2xs);
-}
-.weekday-picker label,
-.switch-row {
-  align-items: center;
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  display: flex;
-  gap: var(--space-2xs);
-  min-height: var(--control-height-md);
-  min-width: 0;
-  padding: var(--space-2xs) var(--space-2xs);
-}
-.weekday-picker input,
-.switch-row input {
-  min-height: auto;
 }
 .governance-grid {
   display: grid;
   gap: var(--space-sm);
   grid-template-columns: minmax(16rem, 0.7fr) minmax(22rem, 1.3fr);
 }
-/* 格線的第二欄：摘要與清單是**一格**，不是兩格。少了這一層的話，摘要會自己佔掉
-   第二欄、清單被擠到第二列第一欄，右邊留下一整片空白。 */
-.governance-list {
-  min-width: 0;
-}
-/* 員工帳號改成資料表（見 admin-view.renderAccounts）。共用樣式在 workbench.css
-   的 .data-table；容器是塊級、表本身 width:100%，欄少內容短，平板寬度排得下，
-   不需要橫向捲動容器。這裡只補兩個表格專屬的細節。 */
-.account-table td[data-label='帳號'] .code {
-  color: var(--ink-muted);
-}
-.account-table td[data-label='操作'] {
-  white-space: nowrap;
-}
-.release-grid {
-  display: grid;
-  gap: var(--space-sm);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-}
-.release-list {
-  display: grid;
-  gap: var(--space-2xs);
-  margin-top: var(--space-sm);
-}
-.release-row {
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  display: flex;
-  gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-xs);
-}
-.release-row strong {
-  display: block;
-  font-size: var(--text-body);
-  margin-bottom: var(--space-3xs);
-}
-.release-row div span {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-}
-
 /* Enterprise synthetic patient booking */
 .patient-body {
   background: var(--surface-soft);
@@ -2108,18 +1981,6 @@ label:has(> input[type='radio']) {
   border-radius: var(--radius-lg);
   padding: var(--space-md);
 }
-.event-list {
-  display: grid;
-  gap: var(--space-sm);
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-.event-list li {
-  align-items: flex-start;
-  display: flex;
-  gap: var(--space-xs);
-}
 .event-dot {
   background: var(--forest);
   border-radius: var(--radius-circle);
@@ -2130,25 +1991,6 @@ label:has(> input[type='radio']) {
 }
 .event-dot-neutral {
   background: var(--dot-neutral);
-}
-.event-list strong {
-  color: var(--ink);
-  display: block;
-  font-size: var(--text-body);
-  margin-bottom: var(--space-4xs);
-}
-.event-list span {
-  color: var(--ink-muted);
-  display: block;
-  font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  line-height: 1.5;
-  overflow-wrap: anywhere;
-}
-.empty-event {
-  color: var(--ink-muted);
-  font-size: var(--text-micro);
-  padding: var(--space-2xs) 0;
 }
 .app-footer {
   color: var(--ink-muted);
@@ -2164,9 +2006,6 @@ label:has(> input[type='radio']) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .hero-panel {
-    grid-template-columns: 1fr;
-  }
-  .release-grid {
     grid-template-columns: 1fr;
   }
   .patient-hero {
@@ -2189,8 +2028,7 @@ label:has(> input[type='radio']) {
     border-radius: var(--radius-lg);
     padding: var(--space-lg);
   }
-  .section-heading,
-  .appointment-card {
+  .section-heading {
     align-items: flex-start;
     flex-direction: column;
   }
@@ -2205,9 +2043,7 @@ label:has(> input[type='radio']) {
     flex: 1 1 9rem;
   }
   .events-grid,
-  .schedule-display,
-  .governance-grid,
-  .weekday-picker {
+  .governance-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
   .patient-header-inner {
@@ -2433,7 +2269,6 @@ label:has(> input[type='radio']) {
      裡面的表單欄位與統計數字塞不下就溢出容器（2026-07-22 實機回報）。
      週次選擇維持 2 欄——「週一」這種短標籤放得下。 */
   .events-grid,
-  .schedule-display,
   .governance-grid {
     grid-template-columns: minmax(0, 1fr);
   }
