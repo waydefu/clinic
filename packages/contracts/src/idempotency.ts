@@ -21,7 +21,8 @@ export const IdempotencyResponseReferenceSchema = z
       'schedule',
       'case_assignment',
       'payroll_period',
-      'consultant'
+      'consultant',
+      'announcement'
     ]),
     resourceId: OpaqueIdentifierSchema
   })
