@@ -11,6 +11,8 @@ import {
   CalendarPilotSourceRecordSchema,
   CalendarPilotSyncStateRecordSchema,
   CalendarSourcePreflightResponseSchema,
+  CalendarTakeoverClaimRecordSchema,
+  CalendarTakeoverLinkRecordSchema,
   hasCalendarPilotWorkerLease,
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
@@ -19,6 +21,7 @@ import {
   isUtcIsoTimestamp,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
+import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 
 import {
@@ -402,6 +405,42 @@ export class FirestoreCalendarSyncRepository
         nanoseconds: version.nanoseconds
       }
     };
+  }
+
+  public async loadTakeover(
+    sourceId: string,
+    externalEventId: string
+  ): Promise<{ readonly appointmentId: string } | undefined> {
+    const claim = await this.db
+      .collection('calendar_event_takeover_events')
+      .doc(takeoverClaimId(sourceId, externalEventId))
+      .get();
+    if (!claim.exists) return undefined;
+    const parsedClaim = CalendarTakeoverClaimRecordSchema.safeParse(
+      claim.data()
+    );
+    if (
+      !parsedClaim.success ||
+      parsedClaim.data.sourceId !== sourceId ||
+      parsedClaim.data.externalEventId !== externalEventId
+    ) {
+      warnUnreadableRecord('calendar_sync_takeover_unreadable');
+      return undefined;
+    }
+    // Only a link that still owns the event makes it the booking's own. One
+    // that gave it up (manual_required, released) leaves a stale hand-made
+    // event that staff were told to delete: that deletion is not a cancel.
+    const link = await this.db
+      .collection('calendar_event_takeovers')
+      .doc(parsedClaim.data.appointmentId)
+      .get();
+    const parsedLink = CalendarTakeoverLinkRecordSchema.safeParse(link.data());
+    return parsedLink.success &&
+      parsedLink.data.externalEventId === externalEventId &&
+      (parsedLink.data.state === 'pending' ||
+        parsedLink.data.state === 'taken_over')
+      ? { appointmentId: parsedClaim.data.appointmentId }
+      : undefined;
   }
 
   public commitSync(commit: CalendarSyncCommit): Promise<void> {
