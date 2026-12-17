@@ -184,3 +184,24 @@ export function calendarEventIdForAppointment(appointmentId: string): string {
 export function calendarEventIdForFollowUp(appointmentId: string): string {
   return toCalendarEventId(`calendar_followup_${appointmentId}`);
 }
+
+/**
+ * 一筆預約最多留下幾個「改期」事件（原時段的紀錄）。清單存在預約文件上，
+ * 永久刪除與封存要靠它找出要刪的事件；超過時之後的改期不再新增紀錄事件
+ * （已建立的都還在清單內，刪除時不會漏）。
+ */
+export const CALENDAR_RESCHEDULE_HISTORY_MAX = 20;
+
+/**
+ * 「改期」事件的 event ID：由預約編號與**原開始時間**算出，固定不變。
+ *
+ * 改期時原時段另留一個空閒事件，與預約本體（`calendarEventIdForAppointment`）
+ * 是不同的事件。同一工作重送、或改回同一個時間再改走，都是同一個 ID，所以
+ * 不會多一筆。`startsAt` 必須是 UTC ISO 時間（與預約文件上的格式相同）。
+ */
+export function calendarEventIdForRescheduled(
+  appointmentId: string,
+  startsAt: string
+): string {
+  return toCalendarEventId(`calendar_history_${appointmentId}_${startsAt}`);
+}

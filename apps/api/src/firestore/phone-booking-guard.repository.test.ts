@@ -1212,14 +1212,81 @@ describe('pre-launch follow-up (OWNER-ANSWERS-2026-12-17)', () => {
       }
     );
 
-    it('deleting it while a later follow-up stands keeps that one', async () => {
+    it('deleting it while a later follow-up stands keeps that one, until it goes too', async () => {
       await register('appointment_pre', FU_A);
       await transition('appointment_pre', 'cancel');
       await register('appointment_later', FU_B, { preLaunchPatient: false });
       await remove('appointment_pre');
       expect(db.docs.get(STATE('patient_pre_launch'))).toMatchObject({
         required: true,
-        activeFollowUpAppointmentId: 'appointment_later'
+        activeFollowUpAppointmentId: 'appointment_later',
+        origin: 'pre_launch',
+        originAppointmentId: 'appointment_later'
+      });
+      await remove('appointment_later');
+      expect(db.docs.has(STATE('patient_pre_launch'))).toBe(false);
+    });
+
+    it('deleting the later booking falls back to the first one on record', async () => {
+      await register('appointment_pre', FU_A);
+      await transition('appointment_pre', 'cancel');
+      await register('appointment_later', FU_B, { preLaunchPatient: false });
+      await remove('appointment_later');
+      const state = db.docs.get(STATE('patient_pre_launch'));
+      expect(state).toMatchObject({
+        required: true,
+        origin: 'pre_launch',
+        originAppointmentId: 'appointment_pre'
+      });
+      expect(state).not.toHaveProperty('activeFollowUpAppointmentId');
+      await remove('appointment_pre');
+      expect(db.docs.has(STATE('patient_pre_launch'))).toBe(false);
+    });
+
+    it('falls back to the newest of several, and never to an initial booking', async () => {
+      const at = (day: string) => `2029-12-${day}T01:00:00.000Z`;
+      await register('appointment_pre', FU_A);
+      await transition('appointment_pre', 'cancel');
+      await register('appointment_second', FU_B, {
+        preLaunchPatient: false,
+        at: at('21')
+      });
+      await transition('appointment_second', 'cancel', at('21'));
+      await register('appointment_third', FU_A, {
+        preLaunchPatient: false,
+        at: at('22')
+      });
+      db.docs.set('appointments/appointment_initial', {
+        slotId: 'slot_20291201_1200',
+        startsAt: '2029-12-01T04:00:00.000Z',
+        patientId: 'patient_pre_launch',
+        bookingKind: 'initial',
+        status: 'cancelled',
+        createdAt: at('23')
+      });
+      await remove('appointment_third');
+      expect(db.docs.get(STATE('patient_pre_launch'))).toMatchObject({
+        originAppointmentId: 'appointment_second'
+      });
+      await remove('appointment_second');
+      await remove('appointment_pre');
+      expect(db.docs.has(STATE('patient_pre_launch'))).toBe(false);
+    });
+
+    it('deleting the first booking leaves a later no-show correctable', async () => {
+      const LATER_VISIT = '2030-01-09T06:00:00.000Z';
+      await register('appointment_pre', FU_A);
+      await transition('appointment_pre', 'cancel');
+      await register('appointment_later', FU_B, { preLaunchPatient: false });
+      await transition('appointment_later', 'no_show', LATER_VISIT);
+      await remove('appointment_pre');
+      expect(db.docs.get(STATE('patient_pre_launch'))).toMatchObject({
+        required: true,
+        originAppointmentId: 'appointment_later'
+      });
+      await correct('appointment_later', 'arrived', LATER_VISIT);
+      expect(db.docs.get('appointments/appointment_later')).toMatchObject({
+        status: 'arrived'
       });
     });
 

@@ -1,3 +1,5 @@
+import type { Transaction } from 'firebase-admin/firestore';
+
 import {
   assertIdempotencyContext,
   planDeletion,
@@ -21,6 +23,31 @@ import {
   releaseActiveFollowUp,
   applyPatientGuardMutation
 } from './booking-writes.js';
+
+/** The newest other follow-up booking this patient still has on record. */
+async function newestOtherFollowUp(
+  booking: BookingContext,
+  transaction: Transaction,
+  patientId: string,
+  appointmentId: string
+): Promise<string | undefined> {
+  const bookings = await transaction.get(
+    booking.db
+      .collection(COLLECTIONS.appointments)
+      .where('patientId', '==', patientId)
+  );
+  return bookings.docs
+    .filter(
+      (document) =>
+        document.id !== appointmentId &&
+        document.data()['bookingKind'] === 'follow_up'
+    )
+    .map((document) => ({
+      id: document.id,
+      createdAt: String(document.data()['createdAt'] ?? '')
+    }))
+    .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0]?.id;
+}
 
 /**
  * Administrator record hygiene. The appointment row is removed in the same
@@ -98,6 +125,23 @@ export async function deleteAppointment(
       request.requestedAt
     );
 
+    // A round staff registered for a patient from before the system rests on
+    // its bookings alone (OWNER-ANSWERS-2026-12-17). When the last one goes,
+    // so does the round: registering the wrong person is undone whole.
+    const followUpState = followUpStateDocument?.data();
+    const restsOnThis =
+      appointment !== undefined &&
+      followUpState?.['origin'] === 'pre_launch' &&
+      followUpState['originAppointmentId'] === plan.appointmentId;
+    const nextOriginId = restsOnThis
+      ? await newestOtherFollowUp(
+          booking,
+          transaction,
+          appointment.patientId,
+          plan.appointmentId
+        )
+      : undefined;
+
     if (plan.releaseSlotId !== undefined) assertSlotReadable(slotDocument);
 
     releasePhone();
@@ -105,18 +149,17 @@ export async function deleteAppointment(
     if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
       releaseSlot(transaction, slotDocument, plan.appointmentId);
     }
-    const followUpState = followUpStateDocument?.data();
-    const pointer: unknown = followUpState?.['activeFollowUpAppointmentId'];
     if (
-      followUpStateDocument !== undefined &&
-      followUpState?.['origin'] === 'pre_launch' &&
-      followUpState['originAppointmentId'] === plan.appointmentId &&
-      (pointer === undefined || pointer === plan.appointmentId)
+      restsOnThis &&
+      nextOriginId === undefined &&
+      followUpStateDocument !== undefined
     )
-      // This booking was the only evidence that the patient needs a follow-up
-      // (OWNER-ANSWERS-2026-12-17); registering the wrong person is undone whole.
       transaction.delete(followUpStateDocument.ref);
-    else
+    else {
+      if (nextOriginId !== undefined && followUpStateDocument !== undefined)
+        transaction.update(followUpStateDocument.ref, {
+          originAppointmentId: nextOriginId
+        });
       releaseActiveFollowUp(
         booking,
         transaction,
@@ -130,6 +173,7 @@ export async function deleteAppointment(
           occurrence: `reopened_${request.idempotency.recordId}`
         }
       );
+    }
     applyPatientGuardMutation(
       transaction,
       patientGuardDocument,

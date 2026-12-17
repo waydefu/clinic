@@ -82,7 +82,7 @@ Google 官方防重複的做法是由我們自行指定 event ID，這樣「後�
 | 編碼 | 邏輯鍵 UTF-8 → base32hex，小寫、無填充（`=` 不在允許字元內） |
 | 決定性 | 同一邏輯鍵永遠得到同一個 ID——冪等就靠這個性質，不得加入時間戳或隨機值 |
 | 可讀性 | `fromCalendarEventId` 可還原；`outbox_jobs` 另保有 `appointmentId`／`appointmentStatus` 明文欄位，人工追查優先看那裡 |
-| 粒度 | **一筆預約 = 一個事件**：`calendar_{appointmentId}`。改期是搬動；到診與完成是更新同一個 ID；取消與未到才刪除 |
+| 粒度 | **一筆預約 = 一個事件**：`calendar_{appointmentId}`。改期是搬動（原時段另留一筆「改期」事件，見下）；到診、完成、取消與未到都是更新同一個 ID；永久刪除與封存才刪除 |
 | 守門 | 產生時檢查長度；假日曆拒絕不合格式的 ID 並標記為**不可重試**（重試一百次格式還是錯的，那是死信） |
 
 上表的「一筆預約一個事件」只適用外部 projection。它不代表一筆預約只有一筆 audit
@@ -127,13 +127,39 @@ worker 依**執行當下**的預約狀態決定動作，而不是工作排入時
 | 預約狀態 | action | 真實 Calendar 呼叫 | 特殊情形 |
 | --- | --- | --- | --- |
 | 一般預約：`confirmed`／`arrived`／`completed`／`cancellation_requested` | `upsert` | `events.insert`（自訂 ID）；回 **409 就改 `events.patch`** | 409 = 事件已存在 → **冪等成功**，不是失敗。WP-B10：到診／完成不得刪除事件 |
-| 一般預約：`cancelled`／`no_show`／`deleted` | `cancel` | `events.delete` | 410／404 = 早就沒了 → **視為成功**，目標狀態已達成 |
+| 一般預約：`cancelled`／`no_show` | `upsert` | 同上，標題開頭寫「取消」／「未到」，`transparency: transparent`（空閒） | 事件不刪（`CALENDAR-KEEP-EVENTS-2026-12-15`）。狀態改回時前綴消失、`transparency: opaque`；每次寫入都明確帶 `transparency` |
+| 一般預約：`deleted`（永久刪除、封存） | `cancel` | `events.delete`，另刪除所有「改期」事件 | 410／404 = 早就沒了 → **視為成功**，目標狀態已達成 |
 | 回診提醒：`follow_up_required` | `upsert` | 使用獨立的回診 event ID | 來源預約此時雖是 `completed`，不得因此誤判為刪除 |
 | 回診提醒：`follow_up_not_required`／`follow_up_scheduled` | `cancel` | 刪除同一個回診 event ID | 正式回診預約另有自己的事件 |
 
 為什麼是 upsert 而不是分開的 create／update：worker 手上只有預約狀態，無法
 知道日曆那一側到底有沒有這個事件（Google 明說無法保證偵測 ID 衝突）。
 「先 insert，撞到就 patch」是官方建議寫法，也讓重試永遠安全。
+
+### 改期留下的「改期」事件（2026-12-17）
+
+改期搬動同一個事件（同一個 event ID），另在**原時段**留一筆空閒的 30 分鐘事件，
+標題為「改期」＋原標題。它的 event ID 由 `calendarEventIdForRescheduled(預約編號,
+原開始時間)` 算出（邏輯鍵 `calendar_history_{預約編號}_{原開始時間}`），固定不變，
+所以工作重送、或同一時間再被改走，都是同一個事件。它的 `extendedProperties.private`
+只有 `beauessenceSource` 與 `beauessenceRole: history`，**不帶 `beauessenceLinkId`**，
+同步不會把它當成預約；`resolveCalendarEventIdentity` 以 event ID 認出它
+（`reschedule_history`），標記被拿掉或被複製成新 ID 的副本則靠角色標記，兩者都
+不產生待審候選、不算忙碌。
+
+哪些原時段**可能**有「改期」事件，記在預約文件的 `calendarRescheduledFrom`（最多
+`CALENDAR_RESCHEDULE_HISTORY_MAX` 筆，UTC 開始時間）。這份清單**只增不減**：改回
+原時間時不移除，因為那時事件還在日曆上，要等工作送達才真的消失；提早忘掉它，之後
+刪除預約就找不到。改期、永久刪除與封存的 outbox 工作都帶整份清單
+（`historyStartsAt`），因為 worker 執行時預約文件可能已不存在。
+
+worker 的規則只有一條：清單上的每個時段各有一筆「改期」事件，等於預約目前開始時間
+的那一格除外；預約已刪除或封存時一筆都不留。判斷以執行當下的預約文件為準，所以晚到
+或重送的舊工作不會把已移除的事件補回來，而先前失敗的工作漏掉的事件，會在下一次改期
+時補上。代價是系統分不出「漏寫」與「員工自己刪的」：員工在 Google 上刪掉或改過的
+「改期」事件，下一次改期會寫回來；病人封存後復原，也是在下一次改期時才補回過去的
+「改期」事件。預約文件已不存在時，任何一般預約工作都當成刪除。清單滿額後，之後的改期不再
+新增「改期」事件，已建立的都仍在清單內，刪除時不會漏。
 
 假日曆（`InMemoryCalendar`）已實作這四種語意並提供 `insertCount`、
 `conflictUpdateCount`、`cancelCount`、`cancelMissCount` 供測試斷言。
@@ -170,7 +196,7 @@ production duration rule。
 現在一筆預約固定一個事件：
 
 ```text
-新設計：建立 → 1 個事件；改期／到診／完成 → 同一個事件；取消／未到 → 刪除
+新設計：建立 → 1 個事件；改期／到診／完成／取消／未到 → 同一個事件；永久刪除／封存 → 刪除
 ```
 
 考慮過但未採用的替代方案：維持每狀態一鍵，改期時額外排一筆刪除舊事件的工作。

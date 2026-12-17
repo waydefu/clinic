@@ -2,7 +2,10 @@ import { generateKeyPairSync } from 'node:crypto';
 
 import { describe, expect, it, vi } from 'vitest';
 
-import { calendarEventIdForAppointment } from '@beauessence/domain';
+import {
+  calendarEventIdForAppointment,
+  calendarEventIdForRescheduled
+} from '@beauessence/domain';
 import {
   CalendarError,
   InMemoryCalendar,
@@ -41,6 +44,7 @@ const request = (
   startsAt: '2030-01-02T04:00:00.000Z',
   endsAt: '2030-01-02T05:00:00.000Z',
   colorId: '10',
+  transparency: 'opaque',
   bookingKind: 'initial',
   ...overrides
 });
@@ -222,7 +226,54 @@ describe('GoogleCalendarClient', () => {
     expect(JSON.parse(calls[1]?.body ?? '{}').id).toBe(KEY);
     expect(JSON.parse(calls[1]?.body ?? '{}').summary).toContain('✅到診');
     expect(JSON.parse(calls[3]?.body ?? '{}').id).toBe(KEY);
-    expect(JSON.parse(calls[3]?.body ?? '{}').summary).toContain('✅完成');
+    expect(JSON.parse(calls[3]?.body ?? '{}').summary).toContain('已到診');
+  });
+
+  it('writes a cancelled booking as a free event with the status word, never a delete', async () => {
+    const { impl, calls } = fakeFetch([409, 200]);
+    await client(impl).project(
+      request({
+        appointmentStatus: 'cancelled',
+        transparency: 'transparent',
+        title: '止鼾初診/合成患者甲99999999 0520'
+      })
+    );
+    expect(calls.map((call) => call.method)).toEqual(['POST', 'PATCH']);
+    for (const call of calls) {
+      const body = JSON.parse(call.body ?? '{}');
+      expect(body.summary).toBe('取消｜止鼾初診/合成患者甲99999999 0520');
+      expect(body.transparency).toBe('transparent');
+    }
+  });
+
+  it('sends transparency explicitly on every ordinary write', async () => {
+    const { impl, calls } = fakeFetch([201]);
+    await client(impl).project(request());
+    expect(JSON.parse(calls[0]?.body ?? '{}').transparency).toBe('opaque');
+  });
+
+  it('writes the 改期 event free, at the original time, with no booking link', async () => {
+    const HISTORY_KEY = calendarEventIdForRescheduled(
+      'appointment_001',
+      '2030-01-02T04:00:00.000Z'
+    );
+    const { impl, calls } = fakeFetch([201]);
+    await client(impl).project(
+      request({
+        idempotencyKey: HISTORY_KEY,
+        role: 'history',
+        transparency: 'transparent',
+        title: '止鼾初診/合成患者甲99999999 0520'
+      })
+    );
+    const body = JSON.parse(calls[0]?.body ?? '{}');
+    expect(body.id).toBe(HISTORY_KEY);
+    expect(body.summary).toBe('改期｜止鼾初診/合成患者甲99999999 0520');
+    expect(body.transparency).toBe('transparent');
+    expect(body.extendedProperties.private).not.toHaveProperty(
+      'beauessenceLinkId'
+    );
+    expect(body.extendedProperties.private.beauessenceRole).toBe('history');
   });
 
   it('insert 回 409 時改 patch，維持一個事件（冪等）', async () => {
@@ -534,8 +585,8 @@ describe('createServiceAccountTokenProvider', () => {
       createServiceAccountTokenProvider(
         JSON.stringify({
           ...SERVICE_ACCOUNT,
-          private_key:
-            '-----BEGIN PRIVATE KEY-----\nMIIfake\n-----END PRIVATE KEY-----'
+          // A real header and footer around a body that is not a key.
+          private_key: TEST_PRIVATE_KEY.replace(/\n[^-]+\n/u, '\nMIIfake\n')
         })
       )
     ).toThrow(/valid RSA private key/u);

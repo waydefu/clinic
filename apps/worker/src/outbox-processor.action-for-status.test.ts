@@ -1,5 +1,5 @@
 import {
-  DELETE_PROJECTED_STATUSES,
+  FREE_PROJECTED_STATUSES,
   DomainError,
   resolveEffectiveFollowUpState
 } from '@beauessence/domain';
@@ -16,24 +16,25 @@ describe('actionForStatus', () => {
     expect(actionForStatus('confirmed')).toBe('upsert');
     expect(actionForStatus('arrived')).toBe('upsert');
     expect(actionForStatus('completed')).toBe('upsert');
+    // Kept on the calendar as free events, never deleted.
+    expect(actionForStatus('cancelled')).toBe('upsert');
+    expect(actionForStatus('no_show')).toBe('upsert');
     expect(actionForStatus('cancellation_requested')).toBe('upsert');
     expect(actionForStatus('follow_up_required')).toBe('upsert');
   });
 
-  it('cancels only known terminal or deleted projection statuses', () => {
-    expect(actionForStatus('cancelled')).toBe('cancel');
-    expect(actionForStatus('no_show')).toBe('cancel');
+  it('cancels only a deleted record and finished reminders', () => {
     expect(actionForStatus('deleted')).toBe('cancel');
     expect(actionForStatus('follow_up_not_required')).toBe('cancel');
     expect(actionForStatus('follow_up_scheduled')).toBe('cancel');
   });
 
-  // The inbound planner skips the deletes of these statuses as the clinic's
-  // own projection; both sides must read the same list.
-  it('cancels every appointment status the inbound planner treats as a clinic delete', () => {
-    expect(DELETE_PROJECTED_STATUSES).toEqual(['cancelled', 'no_show']);
-    for (const status of DELETE_PROJECTED_STATUSES)
-      expect(actionForStatus(status)).toBe('cancel');
+  // The inbound planner leaves every edit of these events alone as the
+  // clinic's own projection; both sides must read the same list.
+  it('keeps every status the inbound planner treats as a free event', () => {
+    expect(FREE_PROJECTED_STATUSES).toEqual(['cancelled', 'no_show']);
+    for (const status of FREE_PROJECTED_STATUSES)
+      expect(actionForStatus(status)).toBe('upsert');
   });
 
   it('does not project an unscheduled follow-up entitlement as a Calendar appointment', () => {

@@ -59,6 +59,63 @@ describe('calendar pilot reconciliation', () => {
     ).toEqual({ kind: 'conflict' });
   });
 
+  // CALENDAR-KEEP-EVENTS-2026-12-15: a cancelled appointment still has a
+  // desired event (the free 取消 one), so the reconciler never deletes it.
+  it('keeps the event of a cancelled appointment and compares free versus busy', () => {
+    const cancelled: CalendarWriteEvent = {
+      ...desired,
+      title: '取消｜synthetic title',
+      transparency: 'transparent'
+    };
+    const kept = { ...current, title: cancelled.title };
+    // Still busy in Google: patch it to free, never delete or leave it.
+    expect(
+      planCalendarPilotReconciliation({
+        ...snapshot(),
+        desired: cancelled,
+        events: [{ ...kept, transparency: 'opaque' }]
+      })
+    ).toEqual({ kind: 'patch', event: cancelled, etag: '"v1"' });
+    // Google omits the default: an absent field is busy too.
+    expect(
+      planCalendarPilotReconciliation({
+        ...snapshot(),
+        desired: cancelled,
+        events: [kept]
+      })
+    ).toMatchObject({ kind: 'patch' });
+    expect(
+      planCalendarPilotReconciliation({
+        ...snapshot(),
+        desired: cancelled,
+        events: [{ ...kept, transparency: 'transparent' }]
+      })
+    ).toEqual({ kind: 'no-op' });
+    // The same event written busy for a confirmed appointment is converged.
+    expect(
+      planCalendarPilotReconciliation({
+        ...snapshot(),
+        events: [{ ...current, title: desired.title }]
+      })
+    ).toEqual({ kind: 'no-op' });
+  });
+
+  it('leaves a cancelled appointment alone when its event is already gone', () => {
+    const cancelled: CalendarWriteEvent = {
+      ...desired,
+      title: '取消｜synthetic title',
+      transparency: 'transparent'
+    };
+    for (const events of [[], [{ ...current, status: 'cancelled' as const }]])
+      expect(
+        planCalendarPilotReconciliation({
+          ...snapshot(),
+          desired: cancelled,
+          events
+        })
+      ).toEqual({ kind: 'no-op' });
+  });
+
   it('conditionally removes only owned duplicates and reports unknown ownership', () => {
     const matching = { ...current, title: desired.title };
     const duplicate = {

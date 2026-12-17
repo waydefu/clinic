@@ -40,7 +40,7 @@ calendar_appointment_001
 ```
 
 **一筆預約 = 日曆上一個事件**（2026-07-22 決定）。改期是搬動同一個事件；到診、
-取消、未到都刪除它。需要回診時以另一個具名 event ID 建立提醒，正式掛號或改為
+取消、未到都刪除它（2026-12-17 起不再刪除，見下方修訂）。需要回診時以另一個具名 event ID 建立提醒，正式掛號或改為
 不需回診時再刪除提醒。曾採「每個狀態一把鑰匙」，但那會讓每個狀態各開一格，
 且取消時去刪一個從未建立過的 ID——理由與替代方案見
 [日曆 event ID 文件](../architecture/calendar-event-id.md)。
@@ -48,6 +48,12 @@ calendar_appointment_001
 > **2026-12-17 修訂**（[決策登記](../product/phase-1-decision-register.md) `CALENDAR-KEEP-EVENTS-2026-12-15`，核准後生效）：到診、取消、
 > 未到不再刪除事件，改寫標題開頭的狀態；改期時原時段的事件保留並標示改期，新時段另建
 > 一個事件。一筆預約在每個時段至多一個事件。回診提醒的規則不變。
+>
+> 實作：標題開頭固定字為「已到診」（取代「✅完成」）、「取消」、「未到」、「改期」，
+> 已報到未看完仍是「✅到診」；取消、未到與「改期」事件設為空閒（`transparency:
+> transparent`），其餘寫入設為忙碌，每次都明確帶值。永久刪除與封存仍刪除事件，
+> 並一併刪除所有「改期」事件。細節見
+> [日曆 event ID 文件](../architecture/calendar-event-id.md)。
 
 可讀性未因編碼而喪失：`outbox_jobs` 保留 `appointmentId` 與
 `appointmentStatus` 明文欄位（人工追查優先看這裡），且 `fromCalendarEventId`
