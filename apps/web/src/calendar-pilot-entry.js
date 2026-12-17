@@ -55,6 +55,9 @@ import {
   lockButton
 } from './calendar-pilot-actions.js';
 import {
+  candidateDetail,
+  candidateGroup,
+  candidateHeadline,
   candidateSubject,
   compareRows,
   displayTime,
@@ -70,6 +73,7 @@ import {
   oldestWait,
   staleSyncNotice,
   syncMetrics,
+  taipeiClock,
   timeParts,
   whenSpans
 } from './calendar-pilot-review.js';
@@ -84,6 +88,12 @@ let candidateAwaitingBooking;
 let workbenchTitle;
 let currentView = 'review';
 const MAINTAINER_DENIED = '這一頁只有維護者可以使用。';
+const FILTERS = {
+  all: '全部',
+  appointment: '預約',
+  busy: '忙碌',
+  look: '要看一下'
+};
 
 function calendarPilotFirebaseApp(config) {
   const existing = getApps().find(
@@ -660,18 +670,6 @@ async function switchSource(source, button) {
   }
 }
 
-const CANDIDATE_KIND_LABELS = Object.freeze({
-  create_appointment: '新增預約',
-  create_block: '新增忙碌',
-  update_appointment: '修改預約',
-  update_block: '修改忙碌',
-  cancel_appointment: '取消預約',
-  release_block: '解除忙碌',
-  invalid_format: '格式需修正',
-  conflict: '衝突',
-  unmatched: '未對應'
-});
-
 const FIELD_LABELS = Object.freeze({
   startsAt: '開始時間',
   endsAt: '結束時間',
@@ -698,16 +696,6 @@ const VALIDATION_LABELS = Object.freeze({
   appointment_outside_hours: '預約不在開放時段內',
   busy_reason_unknown: '忙碌原因不在允許清單'
 });
-
-function candidateCategory(candidate) {
-  if (candidate.kind === 'unmatched' || candidate.status === 'unmatched')
-    return 'unmatched';
-  if (candidate.kind === 'invalid_format') return 'invalid';
-  if (candidate.kind === 'conflict' || candidate.status === 'conflict')
-    return 'conflict';
-  if (candidate.kind.includes('appointment')) return 'appointment';
-  return 'busy';
-}
 
 const UNDOABLE = '送出後無法復原。';
 
@@ -833,26 +821,28 @@ function candidateItem(candidate, correctionContext) {
   item.dataset.candidateId = candidate.candidateId;
   item.dataset.status = candidate.status;
   item.dataset.version = String(candidate.expectedVersion);
-  item.dataset.candidateType = candidateCategory(candidate);
+  item.dataset.candidateGroup = candidateGroup(candidate);
+  item.dataset.candidateTitle = candidateSubject(candidate).title;
   item.innerHTML = assertRenderable(
-    `<div class="cp-row"><div><strong></strong><p class="cp-subtle"></p><dl class="cp-diff" data-candidate-diff></dl><ul class="cp-validation" data-validation-errors></ul></div><div class="cp-actions"></div></div>`
+    `<div class="cp-row"><div class="cp-main"><strong class="cp-headline"></strong><p class="cp-subtle cp-detail"></p><ul class="cp-validation" data-validation-errors></ul><p class="cp-subtle cp-meta"></p></div><dl class="cp-diff" data-candidate-diff></dl><div class="cp-actions"></div></div>`
   );
-  const title = candidateSubject(candidate).title;
-  item.querySelector('strong').textContent = title;
-  // 時間只在下面的逐欄比對出現（標明來源）；這一行只寫類型與偵測時間。
-  const kindLabel = CANDIDATE_KIND_LABELS[candidate.kind] ?? '待審變更';
+  const headline = candidateHeadline(candidate);
+  const mark = document.createElement('mark');
+  mark.textContent = headline.mark;
+  if (headline.deleted) mark.className = 'cp-mark-del';
+  item.querySelector('strong').append(headline.before, mark);
+  const detail = item.querySelector('.cp-detail');
+  detail.textContent = candidateDetail(candidate);
+  if (detail.textContent === '') detail.remove();
   const changed =
     Array.isArray(candidate.changedFields) && candidate.changedFields.length > 0
       ? `變更 ${candidate.changedFields.map((field) => FIELD_LABELS[field] ?? '其他欄位').join('、')}`
       : '';
-  item
-    .querySelector('p')
-    .append(
-      [kindLabel === title ? '' : kindLabel, changed, '偵測 ']
-        .filter(Boolean)
-        .join('・'),
-      ...whenSpans(timeParts(candidate.createdAt))
-    );
+  const meta = item.querySelector('.cp-meta');
+  meta.append(
+    [changed, '偵測 '].filter(Boolean).join('・'),
+    ...whenSpans(timeParts(candidate.createdAt))
+  );
   const diff = item.querySelector('[data-candidate-diff]');
   renderComparison(diff, compareRows(candidate));
   if (
@@ -863,7 +853,7 @@ function candidateItem(candidate, correctionContext) {
     const suggestion = document.createElement('p');
     suggestion.className = 'cp-subtle';
     suggestion.textContent = `建議對應：${candidate.suggestedPatientName}`;
-    diff.after(suggestion);
+    meta.before(suggestion);
     const createBooking = document.createElement('button');
     createBooking.className = 'cp-button cp-button-primary';
     createBooking.textContent = `為${candidate.suggestedPatientName}建立預約`;
@@ -1041,7 +1031,7 @@ window.addEventListener(
     document.body.append(root);
     try {
       await renderApplication();
-      announce('預約已建立；請確認後將原候選標記為已處理。');
+      announce('預約已建立；請確認後將原本的事件標記為已處理。');
     } catch {
       announce(
         '預約已建立，但待確認清單暫時無法重新讀取；請稍後重新整理頁面並標記已處理。',
@@ -1420,7 +1410,16 @@ function applicationShell({ isPatient, view, denied, showMaintainerLink }) {
     : showMaintainerLink
       ? `<a class="cp-button" href="${MAINTAINER_HREF}" data-maintainer-link>維護者工具</a>`
       : '';
-  const reviewBody = `<section class="cp-card"><h2 id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><p>核准後才會寫入診所預約，不會自動寫入。</p><div class="cp-list-tools"><label class="cp-filter">候選類型<select data-candidate-filter><option value="all">全部</option><option value="appointment">預約</option><option value="busy">忙碌</option><option value="invalid">格式需修正</option><option value="conflict">衝突</option><option value="unmatched">未對應</option></select></label><button class="cp-button" type="button" data-refresh>重新整理</button></div><p class="cp-status-line" role="status" data-status-line></p><ul class="cp-list" data-candidates></ul></section>`;
+  const reviewPage = view === 'review' && !isPatient && !denied;
+  const syncDetails =
+    '<details class="cp-sync" data-sync-details><summary data-sync-summary></summary><div class="cp-status" data-status-grid></div></details>';
+  const chips = Object.keys(FILTERS)
+    .map(
+      (value) =>
+        `<button class="cp-chip" type="button" data-filter="${value}" aria-pressed="${value === 'all'}"></button>`
+    )
+    .join('');
+  const reviewBody = `<section class="cp-review"><h2 class="cp-sr-heading" id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><div class="cp-chips" role="group" aria-label="看哪一類" data-candidate-filter data-value="all">${chips}</div><p class="cp-status-line" role="status" data-status-line></p><ul class="cp-list" data-candidates></ul></section>`;
   const maintainerBody = `<section class="cp-card cp-two"><h2>日曆來源</h2><p>切換前會驗證讀寫與格式；失敗時維持舊來源。</p><ul class="cp-list" data-sources></ul></section>
         <section class="cp-card cp-two"><h2>建立合成預約</h2><div data-client-form class="cp-form" data-appointment-form><label>合成患者<select name="patientCode" required></select></label><label>掛號別<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>項目<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label><span>可用時段<span class="cp-nowrap">（台北）</span></span><select name="startsAt" required></select></label><button class="cp-button cp-button-primary cp-full" type="submit">建立並同步到 Google 日曆</button></div></section>
         <section class="cp-card cp-two"><h2>合成預約</h2><ul class="cp-list" data-appointments></ul></section>
@@ -1431,10 +1430,14 @@ function applicationShell({ isPatient, view, denied, showMaintainerLink }) {
       <a class="skip-link" href="#cp-main">跳至主要內容</a>
       <header class="cp-topbar">
         <div class="cp-brand"><img src="/assets/brand-mark.webp" alt="" /><div><strong>一森渼診所</strong><span>日曆同步測試</span></div></div>
-        <div class="cp-actions"><span class="cp-badge">測試資料</span>${isPatient ? '' : '<a class="cp-button" href="/staff" data-back-to-workbench>返回工作臺</a>'}<button class="cp-button" data-logout>登出</button></div>
+        <div class="cp-actions"><span class="cp-badge">測試資料</span>${pageLink}${isPatient ? '' : '<a class="cp-button" href="/staff" data-back-to-workbench>返回工作臺</a>'}<button class="cp-button" data-logout>登出</button></div>
       </header>
       <main class="cp-grid" id="cp-main">
-        <section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(isPatient, view)}</h1>${isPatient ? '<p>Google 與網頁共用同一份可用時段；外部變更必須審核後才會占用。</p>' : ''}${pageLink}</div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert" data-maintainer-denied>${MAINTAINER_DENIED}</p>` : '<details class="cp-sync" data-sync-details><summary data-sync-summary></summary><div class="cp-status" data-status-grid></div></details>'}${isPatient || maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>
+        ${
+          reviewPage
+            ? `<section class="cp-head"><div class="cp-row"><h1>${pageHeading(isPatient, view)}</h1><div class="cp-reread"><span class="cp-read" data-read-at></span><button class="cp-button" type="button" data-refresh>重新讀取</button></div></div><p class="cp-lead" data-lead></p><div class="cp-syncbox" data-sync-box>${syncDetails}</div></section>`
+            : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(isPatient, view)}</h1>${isPatient ? '<p>Google 與網頁共用同一份可用時段；外部變更必須審核後才會占用。</p>' : ''}</div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert" data-maintainer-denied>${MAINTAINER_DENIED}</p>` : syncDetails}${isPatient || maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`
+        }
         ${denied || isPatient ? '' : maintainerPage ? maintainerBody : reviewBody}
       </main>
       ${denied || isPatient || maintainerPage ? '' : '<dialog class="cp-dialog" data-correction-dialog aria-label="修正格式"></dialog>'}
@@ -1446,7 +1449,7 @@ function applicationShell({ isPatient, view, denied, showMaintainerLink }) {
 
 function pageHeading(isPatient, view) {
   if (isPatient) return '合成患者預約測試';
-  return view === 'maintainer' ? '維護者工具' : '日曆同步工作臺';
+  return view === 'maintainer' ? '維護者工具' : '日曆和診所不一樣的';
 }
 
 function empty(list, text) {
@@ -1534,6 +1537,7 @@ async function renderApplication() {
     });
     main.focus({ preventScroll: true });
   });
+  const reviewPage = plan.view === 'review' && !isPatient && !denied;
   if (sync !== undefined) {
     // 手機上同步指標收成一行摘要（點開看時間），桌機預設展開。
     const stale = staleSyncNotice(sync);
@@ -1542,8 +1546,9 @@ async function renderApplication() {
       stale !== '' && sync.lastSuccessfulSyncAt
         ? '已停止'
         : (HEALTH_LABELS[sync.health] ?? '未知');
-    shell.querySelector('[data-sync-summary]').textContent =
-      `同步${health.replace(/^同步/, '')}・待審 ${sync.pendingCandidateCount}・衝突 ${sync.conflictCount}`;
+    shell.querySelector('[data-sync-summary]').textContent = reviewPage
+      ? '同步資訊'
+      : `同步${health.replace(/^同步/, '')}・待確認 ${sync.pendingCandidateCount}・兩邊都改過 ${sync.conflictCount}`;
     const statusGrid = shell.querySelector('[data-status-grid]');
     for (const [label, value] of syncMetrics(sync, health)) {
       const metric = document.createElement('div');
@@ -1556,15 +1561,32 @@ async function renderApplication() {
       metric.append(labelNode, ' ', valueNode);
       statusGrid.append(metric);
     }
-    if (stale !== '') {
+    const attention =
+      stale ||
+      (reviewPage && ['degraded', 'expired'].includes(sync.health)
+        ? `同步${health}。`
+        : '');
+    const details = shell.querySelector('[data-sync-details]');
+    if (attention !== '') {
       const notice = document.createElement('p');
       notice.className = 'cp-alert';
-      notice.dataset.staleSync = '';
-      notice.textContent = stale;
-      shell.querySelector('[data-sync-details]').after(notice);
-    }
+      notice.dataset.syncNotice = '';
+      if (stale !== '') notice.dataset.staleSync = '';
+      notice.textContent = attention;
+      if (reviewPage) details.before(notice);
+      else details.after(notice);
+    } else if (reviewPage)
+      shell
+        .querySelector('#cp-main')
+        .append(shell.querySelector('[data-sync-box]'));
   }
-  if (plan.view === 'review' && !isPatient) {
+  if (reviewPage) {
+    shell.querySelector('[data-read-at]').textContent =
+      `${taipeiClock(new Date().toISOString())} 讀取過`;
+    const lead = shell.querySelector('[data-lead]');
+    if (candidates.length > 0)
+      lead.textContent = `${candidates.length} 筆要確認。確認之前，診所的預約不會變，但 Google 上已經是新的。`;
+    else lead.textContent = sync === undefined ? '' : emptyListText(sync);
     const candidateList = shell.querySelector('[data-candidates]');
     for (const candidate of candidates)
       candidateList.append(
@@ -1581,31 +1603,50 @@ async function renderApplication() {
       notice.dataset.incompleteList = '';
       notice.textContent = incomplete;
       candidateList.before(notice);
-    } else if (candidates.length === 0)
-      empty(candidateList, emptyListText(sync));
-    const candidateFilter = shell.querySelector('[data-candidate-filter]');
+    }
+    const filterBox = /** @type {HTMLElement} */ (
+      shell.querySelector('[data-candidate-filter]')
+    );
+    const chips = [...filterBox.querySelectorAll('button')];
+    const countOf = (value) =>
+      value === 'all'
+        ? candidates.length
+        : candidates.filter((item) => candidateGroup(item) === value).length;
+    for (const chip of chips)
+      chip.textContent = `${FILTERS[chip.dataset.filter]} ${countOf(chip.dataset.filter)}`;
     // 篩選筆數寫在狀態列（role=status）：看得到，報讀器也會唸。
     // 第一次同步完成前不寫「共 0 筆」。
     const countFiltered = (visible) =>
-      candidateFilter.value === 'all'
+      filterBox.dataset.value === 'all'
         ? candidates.length === 0 &&
           !sync.lastSuccessfulSyncAt &&
           staleSyncNotice(sync) !== ''
           ? ''
           : `共 ${candidates.length} 筆${oldestWait(candidates)}`
-        : `${candidateFilter.selectedOptions[0]?.textContent}：${visible} 筆`;
+        : `${FILTERS[filterBox.dataset.value]}：${visible} 筆`;
     filterSummary = countFiltered(candidates.length);
     shell
       .querySelector('[data-refresh]')
       .addEventListener('click', (event) => refreshAll(event.currentTarget));
-    candidateFilter.addEventListener('change', () => {
+    filterBox.addEventListener('click', (event) => {
+      const chip = /** @type {HTMLElement} */ (event.target).closest('button');
+      if (chip === null || chip.dataset.filter === filterBox.dataset.value)
+        return;
+      filterBox.dataset.value = chip.dataset.filter;
+      filterBox.dispatchEvent(new Event('change'));
+    });
+    filterBox.addEventListener('change', () => {
+      const value = filterBox.dataset.value;
+      for (const chip of chips)
+        chip.setAttribute(
+          'aria-pressed',
+          String(chip.dataset.filter === value)
+        );
       let visible = 0;
-      for (const item of candidateList.querySelectorAll(
-        '[data-candidate-type]'
+      for (const item of /** @type {NodeListOf<HTMLElement>} */ (
+        candidateList.querySelectorAll('[data-candidate-group]')
       )) {
-        item.hidden =
-          candidateFilter.value !== 'all' &&
-          item.dataset.candidateType !== candidateFilter.value;
+        item.hidden = value !== 'all' && item.dataset.candidateGroup !== value;
         if (!item.hidden) visible += 1;
       }
       let filteredEmpty = candidateList.querySelector('[data-filtered-empty]');
@@ -1614,7 +1655,7 @@ async function renderApplication() {
           filteredEmpty = document.createElement('li');
           filteredEmpty.className = 'cp-empty';
           filteredEmpty.dataset.filteredEmpty = '';
-          filteredEmpty.textContent = '這個類型目前沒有候選變更。';
+          filteredEmpty.textContent = '這一類目前沒有要確認的。';
           candidateList.append(filteredEmpty);
         }
       } else filteredEmpty?.remove();
@@ -1703,14 +1744,15 @@ async function renderApplication() {
   if (details !== null)
     details.open =
       previous?.querySelector('[data-sync-details]')?.open ??
-      !window.matchMedia('(max-width: 48rem)').matches;
+      (!reviewPage && !window.matchMedia('(max-width: 48rem)').matches);
   if (previous === null) {
     root.replaceChildren(shell);
     paintStatus();
     return;
   }
   // 保留員工選好的候選類型，清單才不會在決定後突然變長、跳到別處。
-  const filterValue = previous.querySelector('[data-candidate-filter]')?.value;
+  const filterValue = previous.querySelector('[data-candidate-filter]')?.dataset
+    .value;
   // 先換畫面再搬狀態列：從還在頁面上的舊畫面抽走它，上方內容會先少一行，
   // Chromium 的捲動錨定就把整頁往上捲，決定後下一張卡跟著偏移。
   const line = previous.querySelector('[data-status-line]');
@@ -1719,7 +1761,7 @@ async function renderApplication() {
     shell.querySelector('[data-status-line]')?.replaceWith(line);
   const filter = shell.querySelector('[data-candidate-filter]');
   if (filter !== null && filterValue !== undefined && filterValue !== 'all') {
-    filter.value = filterValue;
+    filter.dataset.value = filterValue;
     filter.dispatchEvent(new Event('change'));
   }
   paintStatus();

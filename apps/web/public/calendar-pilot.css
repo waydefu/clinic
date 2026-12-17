@@ -1,6 +1,37 @@
 /* 日曆審核頁（延後載入，不佔工作臺首屏）。顏色、字級、字重、間距、圓角與陰影
  * 一律用 styles.css 的 token，跟著淺色／護眼／深色主題；元件外觀對齊工作臺；
  * 斷點只用 48rem／30rem（CAL-UI-2）。 */
+/* 淡彩卡片：預約＝綠、忙碌＝霧藍、要看一下＝蜜黃、提醒＝淡紅；每一組兩個值是
+ * 漸層的起點與終點。淺色用定值，護眼與深色由該主題的 token 調出來。 */
+:root {
+  --tint-leaf-1: #f1f7ef;
+  --tint-leaf-2: #cfe3d1;
+  --tint-mist-1: #f0f5f9;
+  --tint-mist-2: #c9dce8;
+  --tint-honey-1: #fdf7e6;
+  --tint-honey-2: #f5e2ae;
+  --tint-alert-1: #fcefeb;
+  --tint-alert-2: #f5d6ce;
+  --cp-mark: #f3d37f;
+  --cp-mark-del: #edc1b6;
+  --tint-1: var(--tint-leaf-1);
+  --tint-2: var(--tint-leaf-2);
+  --font-figure:
+    'Noto Serif TC', 'Noto Serif CJK TC', 'Songti TC', 'PMingLiU', serif;
+}
+:root[data-theme='warm'],
+:root[data-theme='dark'] {
+  --tint-leaf-1: var(--success-soft);
+  --tint-leaf-2: var(--forest-light);
+  --tint-mist-1: var(--info-soft);
+  --tint-mist-2: color-mix(in srgb, var(--info-text) 22%, var(--info-soft));
+  --tint-honey-1: var(--amber-light);
+  --tint-honey-2: color-mix(in srgb, var(--amber) 24%, var(--amber-light));
+  --tint-alert-1: var(--danger-light);
+  --tint-alert-2: color-mix(in srgb, var(--danger) 22%, var(--danger-light));
+  --cp-mark: color-mix(in srgb, var(--amber) 55%, var(--surface));
+  --cp-mark-del: color-mix(in srgb, var(--danger) 45%, var(--surface));
+}
 .calendar-pilot-root {
   min-height: 100vh;
   min-height: 100dvh;
@@ -212,15 +243,14 @@ a.cp-button {
 .cp-topbar .cp-button {
   padding-block: 0;
 }
+/* 主要動作：淡彩底加看得見的邊框（工作臺與預約頁同一組 --action-*）。 */
 .cp-button-primary {
-  border-color: var(--accent-solid);
-  background: var(--accent-solid);
-  color: var(--on-accent);
-  box-shadow: var(--elevation-accent);
+  border-color: var(--action-line);
+  background: var(--action-face);
+  color: var(--action-ink);
 }
 .cp-button-primary:not(:disabled):hover {
-  border-color: var(--accent-solid-strong);
-  background: var(--accent-solid-strong);
+  border-color: var(--action-line-strong);
 }
 .cp-button-danger {
   border-color: var(--danger-line);
@@ -317,25 +347,12 @@ a.cp-button {
   background: var(--danger-light);
   color: var(--danger);
 }
-/* 左邊線的顏色各只有一個意思：綠＝已成立，藍＝待審，紅＝衝突，琥珀＝需對應，
- * 灰＝忙碌；卡片上另有文字類型，不只靠顏色。 */
+/* 維護者頁的列：左邊線綠＝預約，灰＝忙碌；待確認的卡片改用淡彩底（見下）。 */
 .cp-event {
   border-inline-start: 5px solid var(--forest);
 }
 .cp-event[data-kind='busy'] {
   border-inline-start-color: var(--neutral-text);
-}
-.cp-event[data-status='pending'] {
-  border-inline-start-color: var(--info-text);
-}
-.cp-event[data-candidate-type='busy'] {
-  border-inline-start-color: var(--neutral-text);
-}
-.cp-event[data-status='conflict'] {
-  border-inline-start-color: var(--danger);
-}
-.cp-event[data-candidate-type='unmatched'] {
-  border-inline-start-color: var(--amber);
 }
 .cp-empty {
   padding: var(--space-sm);
@@ -344,77 +361,238 @@ a.cp-button {
   color: var(--ink-muted);
   text-align: center;
 }
-.cp-subtle {
+.cp-subtle,
+.cp-read,
+.cp-source,
+.cp-note {
   color: var(--ink-muted);
 }
-.cp-list-tools {
+/* 頁首：標題、讀取時間與重新讀取同一列；下面一句話說有幾筆要確認。 */
+.cp-head,
+.cp-review,
+.cp-syncbox {
+  grid-column: 1 / -1;
+  min-width: 0;
+}
+.cp-head h1 {
+  margin: 0;
+  font-size: var(--text-xl);
+}
+.cp-head .cp-row {
+  gap: var(--space-2xs) var(--space-sm);
+}
+.cp-head .cp-row > h1 {
+  flex: 1 1 auto;
+}
+.cp-reread {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-2xs) var(--space-xs);
-  margin-top: var(--space-xs);
+  justify-content: flex-end;
+  gap: var(--space-2xs) var(--space-sm);
+  margin-inline-start: auto;
 }
-.cp-list-tools > .cp-alert {
+.cp-reread > .cp-alert {
   flex-basis: 100%;
   margin: 0;
 }
-.cp-filter {
-  display: flex;
-  flex: 1 1 12rem;
-  align-items: center;
-  max-width: 24rem;
-  gap: var(--space-2xs);
-  min-width: 0;
+.cp-lead {
+  margin: var(--space-xs) 0 0;
+  color: var(--ink-muted);
+}
+.cp-head > .cp-alert,
+.cp-head > .cp-syncbox > .cp-alert {
+  border-color: var(--danger-line);
+  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+  color: var(--ink);
   font-weight: var(--weight-bold);
 }
-.cp-filter select {
-  flex: 1 1 auto;
-  width: 100%;
+.cp-head > .cp-alert {
+  margin: var(--space-sm) 0 0;
 }
-/* 逐欄比對：每列一個欄位，診所與 Google 的值相鄰、各標來源；不同的欄位有
- * 「兩邊不同」字樣並加粗，不只靠顏色。 */
+.cp-head > .cp-syncbox {
+  margin-top: var(--space-2xs);
+}
+/* 篩選：一排膠囊按鈕，選到的那顆用主要動作的淡彩底與深邊框。 */
+.cp-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+.cp-chip {
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-sm);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-weight: var(--weight-medium);
+  word-break: keep-all;
+}
+.cp-chip:hover {
+  border-color: var(--action-line);
+}
+.cp-chip[aria-pressed='true'] {
+  border-color: var(--action-line-strong);
+  background: var(--action-face);
+  color: var(--action-ink);
+  font-weight: var(--weight-bold);
+  box-shadow: inset 0 0 0 1px var(--action-line-strong);
+}
+.cp-review > .cp-alert {
+  margin-block: var(--space-xs) 0;
+}
+.cp-review > .cp-list {
+  gap: var(--space-sm);
+}
+/* 待確認的卡片：整張淡彩漸層底，不用框線表格。分組靠底色，卡片上另有一句話標題
+ * 與「診所／Google 日曆」字樣，不只靠顏色。三欄：文字、時間、動作。 */
+.cp-list-item.cp-event[data-candidate-group] {
+  padding: var(--space-md) var(--space-lg);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(112deg, var(--tint-1), var(--tint-2));
+  color: var(--ink);
+}
+.cp-list-item.cp-event[data-candidate-group='busy'] {
+  --tint-1: var(--tint-mist-1);
+  --tint-2: var(--tint-mist-2);
+}
+.cp-list-item.cp-event[data-candidate-group='look'] {
+  --tint-1: var(--tint-honey-1);
+  --tint-2: var(--tint-honey-2);
+}
+.cp-event[data-candidate-group] > .cp-row {
+  display: grid;
+  grid-template-columns:
+    minmax(0, 1.15fr) minmax(0, 1.6fr)
+    minmax(11rem, 15rem);
+  align-items: center;
+  gap: var(--space-xs) var(--space-lg);
+}
+.cp-event[data-candidate-group] .cp-main {
+  min-width: 0;
+}
+.cp-headline {
+  display: block;
+  font-size: var(--text-lg);
+  line-height: 1.35;
+}
+.cp-headline mark {
+  padding-inline: var(--space-4xs);
+  background: linear-gradient(
+    transparent 58%,
+    var(--cp-mark) 58% 94%,
+    transparent 94%
+  );
+  color: inherit;
+  box-decoration-break: clone;
+}
+.cp-headline mark.cp-mark-del {
+  background: linear-gradient(
+    transparent 58%,
+    var(--cp-mark-del) 58% 94%,
+    transparent 94%
+  );
+}
+.cp-event[data-candidate-group] .cp-subtle {
+  margin: var(--space-3xs) 0 0;
+}
+.cp-event[data-candidate-group] .cp-validation {
+  margin: var(--space-3xs) 0 0;
+  color: var(--ink);
+}
+.cp-event[data-candidate-group] .cp-actions {
+  flex-direction: column;
+  flex-wrap: nowrap;
+  align-items: stretch;
+}
+.cp-event[data-candidate-group] .cp-actions .cp-button {
+  flex: none;
+}
+.cp-event[data-candidate-group] > .cp-alert {
+  margin: var(--space-sm) 0 0;
+}
+@media (max-width: 64rem) {
+  /* 中寬：文字與時間一欄上下排，動作跨兩列放右邊。 */
+  .cp-event[data-candidate-group] > .cp-row {
+    grid-template-columns: minmax(0, 1fr) minmax(11rem, 14rem);
+  }
+  .cp-event[data-candidate-group] .cp-diff {
+    grid-column: 1;
+    grid-row: 2;
+  }
+  .cp-event[data-candidate-group] .cp-actions {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+/* 時間：診所 → Google 並排，襯線大數字，上面小字寫來源與日期；只有一邊有就只畫一邊。
+ * 欄位名稱（dt）只給報讀器。放不下就整邊換到下一行，不會撐出橫捲。 */
+.cp-sr,
+.cp-sr-heading:not(:focus) {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
 .cp-diff {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   gap: var(--space-2xs);
-  margin: var(--space-2xs) 0 0;
-}
-.cp-diff-field {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: var(--space-4xs);
-}
-.cp-diff dt {
-  color: var(--ink-muted);
-  font-size: var(--text-micro);
-  font-weight: var(--weight-bold);
-}
-/* 來源與值同一列；放大文字或太窄時值整段換到下一列，不會撐出橫捲。 */
-.cp-diff dd {
-  display: flex;
-  flex-wrap: wrap;
-  column-gap: var(--space-2xs);
   margin: 0;
 }
-.cp-source {
-  flex: 0 0 6.5em;
-  max-width: 100%;
-  color: var(--ink-muted);
-}
-.cp-value {
-  flex: 1 1 8em;
+.cp-diff-field {
+  position: relative;
   min-width: 0;
 }
-.cp-diff-field[data-changed] .cp-value {
-  font-weight: var(--weight-bold);
+.cp-time {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--space-xs) var(--space-md);
 }
-.cp-changed {
-  display: inline-block;
-  max-width: 100%;
-  padding: 0 var(--space-2xs);
-  border: 1px solid currentColor;
-  border-radius: var(--radius-pill);
-  color: var(--amber);
+.cp-time > dd {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+  margin: 0;
+}
+/* 第二邊前面的箭頭只是裝飾，窄螢幕上下排時不需要。 */
+.cp-time > dd + dd {
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--space-xs);
+}
+.cp-time > dd + dd > * {
+  grid-column: 2;
+}
+.cp-value {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  min-width: 0;
+}
+.cp-value > wbr {
+  display: none;
+}
+.cp-value > .cp-when:nth-of-type(odd) {
+  color: var(--ink-muted);
+}
+.cp-value > .cp-when:nth-of-type(even),
+.cp-figure {
+  font-family: var(--font-figure);
+  font-size: var(--text-xl);
+  font-variant-numeric: lining-nums tabular-nums;
+  font-weight: var(--weight-medium);
+  line-height: 1.15;
+}
+/* 其他欄位也不同：小字逐項寫「診所寫…／Google 寫…」。 */
+.cp-wrote > dd {
+  margin: 0;
+  color: var(--ink-muted);
 }
 /* 日期與時間各是一整塊：放不下就整塊換到下一行；只有比整行還寬時（放大文字）
  * 才在塊內的 <wbr> 換行（「9/4」｜「（週三）」、「09:00」｜「–09:30」），小塊本身
@@ -430,7 +608,6 @@ a.cp-button {
 .cp-validation {
   margin: var(--space-2xs) 0 0;
   padding-inline-start: var(--space-md);
-  color: var(--danger);
 }
 .cp-inline-field {
   display: grid;
@@ -508,7 +685,7 @@ a.cp-button {
 }
 /* 桌機展開時下面六格就是同樣的內容，摘要列不重複出現。 */
 @media not all and (max-width: 48rem) {
-  .cp-sync[open] > summary {
+  .cp-overview .cp-sync[open] > summary {
     display: none;
   }
 }
@@ -519,7 +696,6 @@ a.cp-button {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   color: var(--ink-muted);
-  font-size: var(--text-micro);
   font-weight: var(--weight-bold);
   cursor: pointer;
 }
@@ -532,9 +708,9 @@ a.cp-button {
   display: flex;
   align-items: center;
   gap: var(--space-2xs);
-  min-height: var(--control-height-md);
+  min-height: var(--space-lg);
   margin: var(--space-2xs) 0 0;
-  padding: var(--space-2xs) 0;
+  padding: var(--space-3xs) 0;
   border: 1px solid transparent;
   border-inline-width: 0;
   border-radius: var(--radius-md);
@@ -592,8 +768,53 @@ a.cp-button {
   .cp-list-item {
     padding-inline: min(var(--space-xs), 3.75vw);
   }
-  .cp-card h1 {
+  .cp-card h1,
+  .cp-head h1 {
     font-size: var(--text-lg);
+  }
+  /* 卡片單欄：標題、時間、動作由上而下；時間每邊一列，日期靠左、數字靠右。 */
+  .cp-list-item.cp-event[data-candidate-group] {
+    padding: var(--space-sm) min(var(--space-sm), 5vw);
+  }
+  .cp-event[data-candidate-group] > .cp-row {
+    grid-template-columns: minmax(0, 1fr);
+    gap: var(--space-xs);
+  }
+  .cp-event[data-candidate-group] .cp-diff,
+  .cp-event[data-candidate-group] .cp-actions {
+    grid-column: 1;
+    grid-row: auto;
+  }
+  .cp-chip {
+    padding-inline: var(--space-xs);
+  }
+  .cp-head .cp-lead {
+    margin-top: var(--space-2xs);
+  }
+  .cp-time {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: stretch;
+    gap: var(--space-xs);
+  }
+  .cp-time > dd + dd {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cp-time > dd + dd > * {
+    grid-column: 1;
+  }
+  .cp-value {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0 var(--space-sm);
+  }
+  .cp-value > .cp-when:nth-of-type(even) {
+    margin-inline-start: auto;
+  }
+  .cp-value.cp-figure {
+    justify-content: flex-end;
   }
   .cp-brand span {
     display: none;
@@ -666,5 +887,23 @@ a.cp-button {
   .confirm-dialog:has(.cp-otp-input) .confirm-dialog-actions .button {
     flex: 1 1 8rem;
     min-height: 3rem;
+  }
+}
+
+/* 強制高對比：底色與漸層會被系統拿掉，卡片、按鈕與膠囊靠框線與系統色認得出來。 */
+@media (forced-colors: active) {
+  .cp-list-item.cp-event[data-candidate-group],
+  .cp-chip,
+  .cp-button,
+  .cp-sync > summary {
+    border-color: CanvasText;
+  }
+  .cp-chip[aria-pressed='true'] {
+    border-color: Highlight;
+    box-shadow: inset 0 0 0 2px Highlight;
+    text-decoration: underline;
+  }
+  .cp-button-primary {
+    border-width: 2px;
   }
 }
