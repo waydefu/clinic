@@ -286,11 +286,11 @@ function promptTotp({ enrollmentKey } = {}) {
     region.hidden = false;
     region.innerHTML = assertRenderable(`
       <div class="cp-otp">
-        <h2>${enrollmentKey ? '設定驗證器' : '輸入動態驗證碼'}</h2>
-        ${enrollmentKey ? `<p>請在驗證器 App 新增下列金鑰；金鑰只顯示這一次。</p><code class="cp-secret">${escapeHtml(enrollmentKey)}</code>` : ''}
+        <h2>${enrollmentKey ? '設定手機驗證器' : '輸入 6 位數驗證碼'}</h2>
+        ${enrollmentKey ? `<p>請把這組金鑰加進手機驗證器，它只顯示這一次。</p><code class="cp-secret">${escapeHtml(enrollmentKey)}</code>` : ''}
         ${totpHelp}
         <div data-client-form data-otp-form class="cp-form">
-          <label class="cp-full">6 位數驗證碼<input name="code" inputmode="numeric" autocomplete="one-time-code" aria-describedby="cp-otp-error" required /></label>
+          <label class="cp-full">驗證碼<input name="code" inputmode="numeric" autocomplete="one-time-code" aria-describedby="cp-otp-error" required /></label>
           <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-otp-error" data-otp-error hidden></p>
           <button class="cp-button cp-button-primary cp-full" type="submit">驗證並繼續</button>
         </div>
@@ -361,7 +361,8 @@ async function freshIdToken() {
       const hint = resolver.hints.find(
         (item) => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
       );
-      if (!hint) throw new Error('此帳號沒有設定動態驗證碼', { cause: error });
+      if (!hint)
+        throw new Error('這個帳號還沒有設定手機驗證器', { cause: error });
       // 輸錯時沿用同一個 resolver 在框內重試，最多三次。
       return promptReauthTotp({
         verify: async (code) => {
@@ -409,15 +410,27 @@ function showLogin(statusMessage) {
   if (node !== null) node.textContent = statusMessage;
 }
 
+// 標誌與描繪動畫用到才載入；讀不到時留著替代文字。
+const LOGIN_MARK =
+  '<img class="login-mark" alt="一森渼 Beau Essence" width="760" height="1480" />';
+function showLoginMark() {
+  import('../public/modules/signin-motion.js').then(
+    (motion) => motion.showLockup(root.querySelector('img.login-mark')),
+    () => {}
+  );
+}
+
 function bootStatusView(message) {
   root.innerHTML = assertRenderable(`
-    <main class="cp-login" aria-labelledby="cp-boot-heading">
-      <section class="cp-login-card">
-        <h1 id="cp-boot-heading">日曆同步</h1>
+    <main class="login-view" aria-labelledby="cp-boot-heading">
+      <section class="login-card">
+        ${LOGIN_MARK}
+        <h1 id="cp-boot-heading" class="visually-hidden">診所工作臺</h1>
         <p data-login-status role="status" aria-live="polite">${escapeHtml(message)}</p>
         <div data-otp-region hidden></div>
       </section>
     </main>`);
+  showLoginMark();
 }
 
 function loginView() {
@@ -425,17 +438,18 @@ function loginView() {
   const calendarReview =
     new URLSearchParams(location.search).get('calendarPilot') === '1';
   root.innerHTML = assertRenderable(`
-    <main class="cp-login" aria-labelledby="cp-login-heading">
-      <section class="cp-login-card">
-        <img src="/assets/brand-mark.webp" alt="" width="57" height="80" />
-        <h1 id="cp-login-heading">${calendarReview ? '日曆審核登入' : '員工登入'}</h1>
-        <p>日曆同步測試，只使用測試資料。只有已核准的 Google 帳號可以登入，登入時需要手機驗證器的驗證碼。</p>
-        <p class="cp-alert">禁止輸入姓名、電話、病歷或任何正式日曆資料。</p>
-        <button class="cp-button cp-button-primary" data-google-login type="button">使用 Google 帳號登入</button>
-        <p data-login-status role="status" aria-live="polite"></p>
+    <main class="login-view" aria-labelledby="cp-login-heading">
+      <section class="login-card">
+        ${LOGIN_MARK}
+        <h1 id="cp-login-heading" class="visually-hidden">${calendarReview ? '日曆審核登入' : '員工登入'}</h1>
+        <p class="login-note" data-login-status role="status" aria-live="polite"></p>
+        <button class="cp-button cp-button-primary" data-google-login type="button">用 Google 帳號登入</button>
+        <p class="login-lead">只有診所員工可以登入。</p>
+        <p class="login-lead">這是測試網站，只放測試資料：請不要輸入真實客人的姓名、電話或病歷。</p>
         <div data-otp-region hidden></div>
       </section>
     </main>`);
+  showLoginMark();
   root
     .querySelector('[data-google-login]')
     .addEventListener('click', async () => {
@@ -447,7 +461,7 @@ function loginView() {
         await signInWithRedirect(auth, provider);
       } catch {
         status.textContent =
-          '登入服務暫時無法連線，請重新整理後再試；若持續發生請通知管理者。';
+          '現在連不到 Google 登入，請重新整理再試；一直不行請找管理者。';
       }
     });
 }
@@ -455,18 +469,22 @@ function loginView() {
 /** 讀取失敗（不是 401）時保留登入狀態，就地說明並提供重新讀取。 */
 function showLoadError(
   error,
-  { lead = '目前無法讀取日曆資料。', retry = renderApplication } = {}
+  {
+    heading = '日曆審核',
+    lead = '目前無法讀取日曆資料。',
+    retry = renderApplication
+  } = {}
 ) {
   root.innerHTML = assertRenderable(`
-    <main class="cp-login" aria-labelledby="cp-load-heading">
-      <section class="cp-login-card">
-        <h1 id="cp-load-heading">日曆同步</h1>
+    <main class="login-view" aria-labelledby="cp-load-heading">
+      <section class="login-card">
+        <h1 id="cp-load-heading">${escapeHtml(heading)}</h1>
         <p class="cp-alert" data-tone="error" role="alert" data-load-error></p>
         <button class="cp-button cp-button-primary" data-reload type="button">重新讀取</button>
       </section>
     </main>`);
   root.querySelector('[data-load-error]').textContent =
-    `${lead}${error?.code === 'NETWORK_ERROR' ? NETWORK_ERROR_MESSAGE : '請稍後按「重新讀取」；若持續發生請通知管理者。'}`;
+    `${lead}${error?.code === 'NETWORK_ERROR' ? NETWORK_ERROR_MESSAGE : '請稍後再試一次；一直不行請找管理者。'}`;
   const button = root.querySelector('[data-reload]');
   button.addEventListener('click', async () => {
     const release = lockButton(button, '正在讀取…');
@@ -493,8 +511,8 @@ function showLogoutLocked(
   message = '上次登出沒有完成，日曆畫面已鎖定。請按「重試登出」完成登出。'
 ) {
   root.innerHTML = assertRenderable(`
-    <main class="cp-login" aria-labelledby="cp-logout-heading">
-      <section class="cp-login-card">
+    <main class="login-view" aria-labelledby="cp-logout-heading">
+      <section class="login-card">
         <h1 id="cp-logout-heading">登出未完成</h1>
         <p data-login-status role="status" aria-live="polite">${escapeHtml(message)}</p>
         <button class="cp-button cp-button-primary" data-retry-logout type="button">重試登出</button>
@@ -516,7 +534,7 @@ function showLogoutLocked(
     } catch {
       release();
       root.querySelector('[data-login-status]').textContent =
-        '還是無法完成登出。請確認網路後再按一次「重試登出」；若持續發生請通知管理者。';
+        '還是沒有登出成功。請確認網路後再按一次「重試登出」；一直不行請找管理者。';
       button.focus();
     }
   });
@@ -1474,7 +1492,7 @@ async function handoffToStaffWorkbench() {
       verified.actorId !== auth.currentUser.uid) ||
     isCalendarPilotLogoutInProgress(sessionStorage)
   ) {
-    throw new Error('請重新完成工作階段驗證。');
+    throw new Error('沒有登入成功，請再登入一次。');
   }
   document.documentElement.classList.remove('calendar-pilot-active');
   document.documentElement.classList.add('synthetic-workbench-ready');

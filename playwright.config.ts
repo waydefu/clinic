@@ -27,7 +27,10 @@ export default defineConfig({
     baseURL: `http://127.0.0.1:${PORT}`,
     trace: 'retain-on-failure',
     locale: 'zh-TW',
-    timezoneId: 'Asia/Taipei'
+    timezoneId: 'Asia/Taipei',
+    // 登入成功後有 1.3 秒的展開動畫蓋在畫面上；每支測試都登入，預設走「減少動態」。
+    // 要驗動畫的測試自己 emulateMedia（signin、theme、workbench-lifecycle）。
+    contextOptions: { reducedMotion: 'reduce' }
   },
   // 多個 project，但**不是**把每一支測試都跑多遍。
   //

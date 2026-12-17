@@ -1,0 +1,194 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import { login, suppressDailyNotice } from './support/workbench';
+
+/** 這一頁有沒有出現過展開動畫的蓋板，以及出現過幾次。 */
+async function countMotion(page: Page): Promise<void> {
+  await page.addInitScript(() => {
+    const seen = window as unknown as { signinMotions: number };
+    seen.signinMotions = 0;
+    new MutationObserver((records) => {
+      for (const record of records)
+        for (const node of record.addedNodes)
+          if (node instanceof Element && node.matches('.signin-motion'))
+            seen.signinMotions += 1;
+    }).observe(document, { childList: true, subtree: true });
+  });
+}
+const motions = (page: Page) =>
+  page.evaluate(
+    () => (window as unknown as { signinMotions: number }).signinMotions
+  );
+const curtain = (page: Page) => page.locator('.signin-motion');
+
+/** 線上登入頁：伺服器設定讀得到、沒有登入中的人；Google 端只給合成設定。 */
+async function openOnlineSignin(
+  page: Page,
+  { loggedOut = true, me = 401 } = {}
+): Promise<void> {
+  await suppressDailyNotice(page);
+  await page.route('https://**', (route) => route.abort());
+  await page.route('**/v1/**', async (route) => {
+    const path = new URL(route.request().url()).pathname;
+    if (path === '/v1/calendar-session/client-config')
+      return route.fulfill({
+        json: {
+          apiKey: 'test-api-key',
+          authDomain: 'example.invalid',
+          projectId: 'test-project',
+          appId: 'test-app-id'
+        }
+      });
+    return route.fulfill({ status: me, json: {} });
+  });
+  if (!loggedOut)
+    await page.addInitScript(() =>
+      sessionStorage.setItem('calPilotCsrf', 'csrf_test_token')
+    );
+  await page.goto('/staff');
+}
+
+test.describe('登入成功後的展開動畫', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'no-preference' });
+    await countMotion(page);
+  });
+
+  test('標誌先畫好；登入後焦點已在工作臺，蓋板自己收掉，重新整理不重播', async ({
+    page
+  }) => {
+    await page.goto('/staff');
+    const mark = page.getByRole('img', { name: '一森渼 Beau Essence' });
+    await expect(mark).toBeVisible();
+    // 壓縮後的樣式把 1500ms 寫成 1.5s；時長讀錯時動畫會短到看不見。
+    const longest = await page.evaluate(() =>
+      Math.max(
+        ...document
+          .getAnimations()
+          .map((motion) => Number(motion.effect?.getComputedTiming().endTime))
+      )
+    );
+    expect(longest).toBeGreaterThan(1_000);
+    expect(longest).toBeLessThanOrEqual(1_600);
+    // 描繪完把遮罩拿掉，留下完整的標誌。
+    await expect(page.locator('svg.login-mark mask')).toHaveCount(0);
+    await expect(page.locator('svg.login-mark [mask]')).toHaveCount(0);
+
+    await login(page, 'front', { fresh: false });
+    await expect(curtain(page)).toHaveCount(1);
+    await expect(page.locator('#main-content')).toBeFocused();
+    expect(await page.evaluate(() => window.scrollY)).toBe(0);
+    await expect(page.locator('.app-shell')).toBeVisible();
+    await expect(curtain(page)).toHaveCount(0, { timeout: 2_500 });
+    expect(await motions(page)).toBe(1);
+
+    await page.reload();
+    await expect(page.locator('.app-shell')).toBeVisible();
+    expect(await motions(page)).toBe(0);
+  });
+
+  test('按一下鍵或點一下就直接看到工作臺', async ({ page }) => {
+    for (const skip of [
+      () => page.keyboard.press('Escape'),
+      () => page.mouse.click(200, 200)
+    ]) {
+      await page.goto('/staff');
+      await login(page, 'front', { fresh: false });
+      await expect(curtain(page)).toHaveCount(1);
+      await skip();
+      await expect(curtain(page)).toHaveCount(0, { timeout: 250 });
+      await page.evaluate(() => window.localStorage.clear());
+    }
+  });
+
+  test('減少動態時沒有描繪也沒有展開', async ({ page }) => {
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await page.goto('/staff');
+    await expect(page.locator('img.login-mark')).toBeVisible();
+    await login(page, 'front', { fresh: false });
+    await expect(page.locator('.app-shell')).toBeVisible();
+    expect(await motions(page)).toBe(0);
+  });
+
+  test('線上剛登入重新載入後播一次；過期後重新登入不播', async ({ page }) => {
+    await login(page, 'front');
+    for (const [flag, expected] of [
+      ['play', 1],
+      ['quiet', 0]
+    ] as const) {
+      await page.evaluate(
+        (value) => sessionStorage.setItem('signinMotion', value),
+        flag
+      );
+      await page.reload();
+      await expect(page.locator('.app-shell')).toBeVisible();
+      await expect(curtain(page)).toHaveCount(0, { timeout: 2_500 });
+      expect(await motions(page)).toBe(expected);
+    }
+  });
+});
+
+test.describe('線上登入畫面', () => {
+  test('一顆按鈕、一句誰可以登入，沒有工程用語', async ({ page }) => {
+    await openOnlineSignin(page);
+    const card = page.locator('.calendar-pilot-root main');
+    await expect(
+      card.getByRole('button', { name: '用 Google 帳號登入' })
+    ).toBeVisible();
+    await expect(card.getByRole('button')).toHaveCount(1);
+    await expect(card).toContainText('只有診所員工可以登入。');
+    await expect(card).not.toContainText(/工作階段|憑證|TOTP|session|動態/i);
+    await expect(
+      card.getByRole('img', { name: '一森渼 Beau Essence' })
+    ).toBeVisible();
+  });
+
+  test('登入過期時說明原因', async ({ page }) => {
+    await openOnlineSignin(page, { loggedOut: false });
+    await expect(
+      page.getByText('登入已經過期，請再登入一次。', { exact: true })
+    ).toBeVisible();
+  });
+
+  // 登入卡、登出未完成、讀取失敗在 320×200% 曾經橫向溢出 128～231 px。
+  for (const [name, open, button] of [
+    ['登入', (page: Page) => openOnlineSignin(page), '用 Google 帳號登入'],
+    [
+      '登出未完成',
+      async (page: Page) => {
+        await openOnlineSignin(page);
+        await page.evaluate(() => sessionStorage.setItem('calPilotOut', '1'));
+        await page.goto('/staff?calendarPilot=1');
+      },
+      '重試登出'
+    ],
+    [
+      '讀取失敗',
+      (page: Page) => openOnlineSignin(page, { loggedOut: false, me: 503 }),
+      '重新讀取'
+    ]
+  ] as const) {
+    test(`${name}：手機放大到 200% 也不用左右捲`, async ({ page }) => {
+      for (const width of [320, 390]) {
+        await page.setViewportSize({ width, height: 640 });
+        await open(page);
+        const action = page.getByRole('button', { name: button });
+        await expect(action).toBeVisible();
+        await page.evaluate(() => {
+          document.documentElement.style.fontSize = '200%';
+        });
+        const layout = await page.evaluate(() => ({
+          content: document.documentElement.scrollWidth,
+          screen: document.documentElement.clientWidth
+        }));
+        expect(layout.content, `${name}＠${width}`).toBeLessThanOrEqual(
+          layout.screen
+        );
+        const box = await action.boundingBox();
+        expect(box?.height).toBeGreaterThanOrEqual(44);
+        expect((box?.x ?? -1) + (box?.width ?? 999)).toBeLessThanOrEqual(width);
+        await page.evaluate(() => sessionStorage.clear());
+      }
+    });
+  }
+});

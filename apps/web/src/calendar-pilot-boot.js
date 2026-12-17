@@ -14,14 +14,21 @@ function wantsCalendarPilotOverlay(search = '') {
   return new URLSearchParams(String(search)).get('calendarPilot') === '1';
 }
 
+const CLOSED_WINDOW_MESSAGE =
+  'Google 視窗關掉了，還沒有登入。要繼續請再按一次登入。';
+
 const SIGN_IN_ERROR_MESSAGES = Object.freeze({
   'auth/invalid-verification-code':
-    '驗證碼不正確或已過期。請重新登入，並輸入驗證器上最新的 6 位數字。',
+    '驗證碼不對，或已經過期。請再登入一次，輸入驗證器上最新的 6 位數字。',
   'auth/code-expired':
-    '驗證碼已過期。請重新登入，並輸入驗證器上最新的 6 位數字。',
-  'auth/too-many-requests': '嘗試次數過多，請稍候幾分鐘再重新登入。',
-  'auth/totp-challenge-timeout': '驗證逾時，請重新登入。',
-  'auth/network-request-failed': '網路連線中斷，請確認網路後重新登入。'
+    '驗證碼過期了。請再登入一次，輸入驗證器上最新的 6 位數字。',
+  'auth/too-many-requests': '試太多次了，請等幾分鐘再登入。',
+  'auth/totp-challenge-timeout': '等太久了，請再登入一次。',
+  'auth/network-request-failed': '網路斷了。請確認網路，再登入一次。',
+  'auth/user-disabled': '這個帳號已經停用，請找管理者。',
+  'auth/popup-closed-by-user': CLOSED_WINDOW_MESSAGE,
+  'auth/redirect-cancelled-by-user': CLOSED_WINDOW_MESSAGE,
+  'auth/user-cancelled': CLOSED_WINDOW_MESSAGE
 });
 
 /**
@@ -35,7 +42,7 @@ export function signInErrorMessage(error) {
   const message = typeof error?.message === 'string' ? error.message : '';
   if (!code.startsWith('auth/') && /[\u4e00-\u9fff]/.test(message))
     return message;
-  return '登入未完成，請重新登入；若持續發生請通知管理者。';
+  return '沒有登入成功，請再試一次；一直不行請找管理者。';
 }
 
 /** 驗證器 App 顯示「123 456」；去掉空白後必須剛好 6 位數字，否則回傳 undefined。 */
@@ -215,7 +222,7 @@ export async function bootCalendarPilot(ops) {
       if (!verified) {
         ops.setCsrfToken(undefined);
         if (!isCalendarPilotLogoutInProgress(sessionStorage))
-          ops.showLogin('工作階段無法驗證，請重新登入。');
+          ops.showLogin('登入已經過期，請再登入一次。');
         return;
       }
       if (bootGeneration !== calendarPilotAuthenticationGeneration()) return;
@@ -229,7 +236,8 @@ export async function bootCalendarPilot(ops) {
       // /me 暫時確認不了（斷線、5xx）：保留登入狀態，就地說明並提供重新整理。
       if (error?.transient === true) {
         ops.showLoadError(error, {
-          lead: '目前無法確認登入狀態，登入仍保留。',
+          heading: '還沒開好',
+          lead: '現在確認不了登入狀態，您還沒有被登出。',
           retry: () => location.reload()
         });
         return;
@@ -258,7 +266,7 @@ export async function bootCalendarPilot(ops) {
       if (!verified) {
         ops.setCsrfToken(undefined);
         if (!isCalendarPilotLogoutInProgress(sessionStorage))
-          ops.showLogin('工作階段無法驗證，請重新登入。');
+          ops.showLogin('登入已經過期，請再登入一次。');
         return;
       }
       if (isCalendarPilotLogoutInProgress(sessionStorage)) return;
@@ -267,6 +275,10 @@ export async function bootCalendarPilot(ops) {
         return;
       }
       await ops.handoffToStaffWorkbench();
+      // 展開動畫只給真的登入的這一次；過期後重新登入（session-ended.js）不播。
+      if (sessionStorage.getItem('signinMotion') === 'quiet')
+        sessionStorage.removeItem('signinMotion');
+      else sessionStorage.setItem('signinMotion', 'play');
       location.reload();
       return;
     }

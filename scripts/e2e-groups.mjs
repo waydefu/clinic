@@ -35,6 +35,7 @@ export const E2E_GROUPS = {
     'calendar-pilot-correction.spec.ts',
     'reauth-totp-dialog.spec.ts',
     'legacy-login-flash.spec.ts',
+    'signin.spec.ts',
     'week-calendar.spec.ts',
     'workbench-lifecycle.spec.ts'
   ],

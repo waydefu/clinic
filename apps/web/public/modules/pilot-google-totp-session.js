@@ -23,10 +23,10 @@ export const CALENDAR_PILOT_AUTH_OUTCOME = Object.freeze({
 });
 
 export const TOTP_ENROLLMENT_REAUTH_MESSAGE =
-  '驗證器設定完成。請重新使用 Google 帳號登入，並輸入動態驗證碼完成雙重驗證。';
+  '驗證器設定好了。請再用 Google 帳號登入一次，並輸入驗證器上的 6 位數字。';
 
 export const STALE_FIRST_FACTOR_REAUTH_MESSAGE =
-  '登入狀態未完成雙重驗證，請重新使用 Google 帳號登入並輸入動態驗證碼。';
+  '上次登入還差驗證碼這一步。請再用 Google 帳號登入，並輸入驗證器上的 6 位數字。';
 
 export const CALENDAR_PILOT_CLIENT_AUTH_KEYS = Object.freeze([
   'calPilotCsrf',
@@ -308,7 +308,7 @@ export async function deleteCalendarPilotServerSession(ports, csrfToken) {
   });
   if (response.ok === true) return;
   const body = await response.json().catch(() => ({}));
-  const error = new Error(body?.error?.message ?? '伺服器工作階段未能結束。');
+  const error = new Error(body?.error?.message ?? '登出沒有完成，請再試一次。');
   error.code = body?.error?.code ?? 'REQUEST_FAILED';
   throw error;
 }
@@ -316,7 +316,7 @@ export async function deleteCalendarPilotServerSession(ports, csrfToken) {
 export async function signOutCalendarPilotFirebaseFromClient(ports) {
   const module = await ports.importClient();
   if (typeof module.signOutCalendarPilotFirebase !== 'function') {
-    const error = new Error('目前無法結束 Google 登入狀態。');
+    const error = new Error('Google 帳號還沒有登出，請再試一次。');
     error.code = 'CALENDAR_PILOT_SIGNOUT_UNAVAILABLE';
     throw error;
   }
@@ -382,7 +382,9 @@ export async function completeGoogleSignIn(ports) {
       (hint) => hint.factorId === ports.totp.FACTOR_ID
     );
     if (factor === undefined)
-      throw new Error('此帳號沒有可用的 TOTP 驗證器。', { cause: error });
+      throw new Error('這個帳號還沒有設定手機驗證器，請找管理者。', {
+        cause: error
+      });
     // 輸錯驗證碼時沿用同一個 resolver 再問，最多三次，不必整個重新登入。
     for (let attempt = 1; ; attempt += 1) {
       try {

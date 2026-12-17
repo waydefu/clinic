@@ -300,36 +300,6 @@ a.cp-button {
 .cp-form .cp-full {
   grid-column: 1 / -1;
 }
-.cp-login {
-  display: grid;
-  place-items: center;
-  min-height: 100vh;
-  min-height: 100dvh;
-  padding: var(--space-sm);
-}
-.cp-login-card {
-  width: min(460px, 100%);
-  padding: var(--space-lg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  box-shadow: var(--elevation-2);
-}
-.cp-login-card img {
-  display: block;
-  width: 48px;
-  height: auto;
-  margin: 0 auto var(--space-xs);
-  filter: var(--brand-mark-filter);
-}
-.cp-login-card h1,
-.cp-login-card p {
-  text-align: center;
-}
-.cp-login-card .cp-button {
-  width: 100%;
-  margin-top: var(--space-xs);
-}
 .cp-otp {
   margin-top: var(--space-sm);
   padding: var(--space-sm);

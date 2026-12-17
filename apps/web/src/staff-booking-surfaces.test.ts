@@ -118,7 +118,7 @@ describe('public booking vs staff surfaces', () => {
       'utf8'
     );
     expect(patient).not.toContain('calendar-pilot-entry.js');
-    expect(patient).not.toContain('使用 Google 帳號登入');
+    expect(patient).not.toContain('用 Google 帳號登入');
     expect(loader).toContain("location.pathname === '/booking'");
     expect(loader).not.toContain("sessionStorage.getItem('calPilotCsrf')");
     expect(apiClient).toContain('beauessence-clinic-stg-');
@@ -160,8 +160,10 @@ describe('public booking vs staff surfaces', () => {
       'utf8'
     );
     expect(client).toContain('handoffToStaffWorkbench');
-    expect(client).toContain('使用 Google 帳號登入');
-    expect(client).toContain('日曆同步測試，只使用測試資料');
+    expect(client).toContain('用 Google 帳號登入');
+    expect(client).toContain(
+      '這是測試網站，只放測試資料：請不要輸入真實客人的姓名、電話或病歷。'
+    );
     expect(client).toContain('pilot-google-totp-session.js');
     expect(client).toContain("from './calendar-pilot-boot.js'");
     expect(boot).toContain(
@@ -170,10 +172,10 @@ describe('public booking vs staff surfaces', () => {
     expect(client).not.toContain('await user.getIdToken(true)');
     expect(boot).not.toContain('await user.getIdToken(true)');
     expect(totpSession).toContain(
-      '驗證器設定完成。請重新使用 Google 帳號登入，並輸入動態驗證碼完成雙重驗證。'
+      '驗證器設定好了。請再用 Google 帳號登入一次，並輸入驗證器上的 6 位數字。'
     );
     expect(totpSession).toContain(
-      '登入狀態未完成雙重驗證，請重新使用 Google 帳號登入並輸入動態驗證碼。'
+      '上次登入還差驗證碼這一步。請再用 Google 帳號登入，並輸入驗證器上的 6 位數字。'
     );
     expect(totpSession).toContain('await abandonFirebaseClientSession(ports)');
     expect(totpSession).toContain('teardownCalendarPilotSessions');

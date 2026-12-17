@@ -53,6 +53,8 @@ export const CALENDAR_SESSION_GZIP_BUDGET_BYTES = 66 * KIB;
 export const BUSINESS_TAB_GZIP_BUDGET_BYTES = 14 * KIB;
 // 維護者頁與修正格式抽屜：第一次用到才載入，不算進日曆 session。
 export const CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES = 12 * KIB;
+// 登入頁的標誌與展開動畫：看得到登入頁、或剛登入才載入。
+export const SIGN_IN_GZIP_BUDGET_BYTES = 12 * KIB;
 
 // Resolve these exact public-source roots through build-web's source → hashed
 // output manifest. The gate must not infer the current output hash from a name.
@@ -63,6 +65,9 @@ export const CALENDAR_SESSION_ASSET_SOURCES = Object.freeze([
 ]);
 export const CALENDAR_ON_DEMAND_ASSET_SOURCES = Object.freeze([
   'modules/calendar-pilot-tools.js'
+]);
+export const SIGN_IN_ASSET_SOURCES = Object.freeze([
+  'modules/signin-motion.js'
 ]);
 export const BUSINESS_TAB_ASSET_SOURCES = Object.freeze([
   'modules/business-reauth.js',
@@ -664,6 +669,17 @@ async function main() {
       label: 'calendar on-demand tools'
     }
   );
+  const signInReport = planDeferredBusinessAssetReport(
+    files,
+    assetManifest,
+    deferredBudget?.signIn,
+    {
+      ...common,
+      sources: SIGN_IN_ASSET_SOURCES,
+      capBytes: SIGN_IN_GZIP_BUDGET_BYTES,
+      label: 'sign-in page'
+    }
+  );
   const calendarReport = planDeferredBusinessAssetReport(
     files,
     assetManifest,
@@ -672,7 +688,10 @@ async function main() {
       ...common,
       sources: CALENDAR_SESSION_ASSET_SOURCES,
       capBytes: CALENDAR_SESSION_GZIP_BUDGET_BYTES,
-      exclude: new Set(onDemandReport.resources),
+      exclude: new Set([
+        ...onDemandReport.resources,
+        ...signInReport.resources
+      ]),
       label: 'calendar session'
     }
   );
@@ -684,19 +703,22 @@ async function main() {
       ...common,
       exclude: new Set([
         ...calendarReport.resources,
-        ...onDemandReport.resources
+        ...onDemandReport.resources,
+        ...signInReport.resources
       ])
     }
   );
   const deferredReports = [
     ['Calendar session', calendarReport],
     ['Calendar on-demand tools', onDemandReport],
+    ['Sign-in page', signInReport],
     ['Business tab', businessReport]
   ];
   const violations = [
     ...pageViolations,
     ...calendarReport.violations,
     ...onDemandReport.violations,
+    ...signInReport.violations,
     ...businessReport.violations
   ];
 

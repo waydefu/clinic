@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearCoverForFocus,
+  motionMs,
   scrollBehavior,
   scrollToElement
 } from '../public/modules/scroll-motion.js';
@@ -155,5 +156,22 @@ describe('clearCoverForFocus', () => {
     clearCoverForFocus(target, cover);
     for (const frame of frames) frame();
     expect(scrolls).toEqual([]);
+  });
+});
+
+describe('motionMs', () => {
+  // 建置時樣式壓縮會把 1600ms 改寫成 1.6s；只取數字的話動畫會剩 1.6 毫秒。
+  it.each([
+    ['1600ms', 1600],
+    [' 1.6s', 1600],
+    ['.64s', 640],
+    ['0s', 0]
+  ])('reads %j as milliseconds', (value, expected) => {
+    const node = {} as Element;
+    vi.stubGlobal('getComputedStyle', (target: unknown) => ({
+      getPropertyValue: (name: string) =>
+        target === node && name === '--motion-attention' ? value : ''
+    }));
+    expect(motionMs('--motion-attention', node)).toBeCloseTo(expected);
   });
 });

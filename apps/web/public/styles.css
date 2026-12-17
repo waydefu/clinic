@@ -2666,8 +2666,7 @@ dialog {
      它們重畫成系統色——香檳金的細線會變成一條 CanvasText 的實線，於是畫面上多出
      幾條又粗又沒有意義的高對比線，反而干擾真正需要被看見的結構與狀態。 */
   .eyebrow-brand::after,
-  .patient-hero::after,
-  .login-view::after {
+  .patient-hero::after {
     display: none;
   }
 }

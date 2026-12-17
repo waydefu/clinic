@@ -1513,7 +1513,7 @@ test.describe('C1 線上登出', () => {
     page.getByRole('main', { name: '登出未完成' });
 
   const googleLogin = (page: Page) =>
-    page.getByRole('button', { name: '使用 Google 帳號登入' });
+    page.getByRole('button', { name: '用 Google 帳號登入' });
 
   // F-W12-41：同一帳號在別處登出後，這台的下一個請求回 401；先前登入頁與主畫面
   // 都被藏起來，整頁空白。
@@ -1531,7 +1531,7 @@ test.describe('C1 線上登出', () => {
     await page.locator('#sync-refresh').dispatchEvent('click');
     const card = page.getByRole('main', { name: '請重新登入' });
     await expect(card).toBeVisible();
-    await expect(card).toContainText('帳號可能已在別處登出。');
+    await expect(card).toContainText('帳號在別處登出了。');
     await expect(
       card.getByRole('heading', { name: '請重新登入' })
     ).toBeFocused();

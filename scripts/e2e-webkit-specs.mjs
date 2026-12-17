@@ -8,6 +8,7 @@ export const WEBKIT_SPECS = [
   'patient-booking.spec.ts',
   'internal-test-booking.spec.ts',
   'legacy-login-flash.spec.ts',
+  'signin.spec.ts',
   'workbench-lifecycle.spec.ts',
   'calendar-pilot-correction.spec.ts',
   'phone-matrix.spec.ts'
