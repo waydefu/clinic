@@ -1067,12 +1067,12 @@ export class FirestoreBusinessRetentionRepository {
       if (provisionalState.exists) {
         const moved = provisionalState.data() ?? {};
         const contact = moved.contact as
-          Readonly<Record<string, unknown>> | undefined;
+          Readonly<Record<string, unknown>> | null | undefined;
         transaction.set(archivedState.ref, {
           ...moved,
           // The contact names its round by this state's `updatedAt`. Moving the
           // state is not a new round, so a finished contact stays finished.
-          ...(contact !== undefined && contact.openedAt === moved.updatedAt
+          ...(contact && contact.openedAt === moved.updatedAt
             ? { contact: { ...contact, openedAt: command.now } }
             : {}),
           updatedAt: command.now
