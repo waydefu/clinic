@@ -222,8 +222,10 @@ function staffIntake(body) {
   if (body.intake !== undefined && body.intake !== null)
     return { intake: body.intake };
   const patient = body.patient;
-  // 回診身分只認伺服器患者 id；intake 會被伺服器拒絕。
-  if (body.bookingKind === 'follow_up') return undefined;
+  // 回診身分只認伺服器患者 id，送 intake 會被拒絕；只有系統上線前來過、要補登的
+  // 客人才帶基本資料（OWNER-ANSWERS-2026-12-17）。
+  if (body.bookingKind === 'follow_up' && body.preLaunchPatient !== true)
+    return undefined;
   if (body.origin !== 'staff' || patient === undefined || patient === null)
     return undefined;
   if (typeof patient !== 'object') return undefined;
@@ -252,6 +254,7 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
           : {}),
         bookingKind: body.bookingKind,
         ...(staffIntake(body) ?? {}),
+        ...(body.preLaunchPatient === true ? { preLaunchPatient: true } : {}),
         ...(body.intake === undefined &&
         staffIntake(body) === undefined &&
         typeof body.onBehalfPatientId === 'string'

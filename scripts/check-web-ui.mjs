@@ -436,13 +436,9 @@ const allowedControls = new Set([
   // 不再收身分證與攜帶健保卡意向。
   'booking-birth-month',
   'booking-birth-day',
-  'booking-nationality',
-  'booking-notice-channel',
-  'booking-kind',
   // 2026-07-27（W5）：療程由 `<select id="booking-item">` 改為可複選的
   // `<fieldset id="booking-items">`；選項是注入的 checkbox，刻意不帶 id。
   'booking-note',
-  'slot-kind-filter',
   'appointment-status-filter',
   'appointment-kind-filter',
   'appointment-patient-filter',

@@ -131,7 +131,7 @@ function syncBookingField(state, roster) {
   const html = mayAssign(state) ? bookingFieldHtml(roster ?? []) : '';
   if (html === '') return field?.remove();
   if (field?.dataset.html === html) return;
-  const anchor = document.getElementById('booking-slot-group');
+  const anchor = document.getElementById('booking-notice-channel');
   if (anchor === null) return;
   const before = field?.querySelector('select').value;
   field?.remove();
@@ -206,14 +206,8 @@ function loadStyles() {
 export function mount(ctx) {
   loadStyles();
   // confirm 沿用工作臺那一個：載不到或太久會說明，不會按了沒反應。
-  const {
-    confirm,
-    confirmWithReason,
-    elements,
-    message,
-    post,
-    runUiAction
-  } = ctx;
+  const { confirm, confirmWithReason, elements, message, post, runUiAction } =
+    ctx;
   // 今天與找預約兩張清單的列都有諮詢師那一格。
   const lists = [elements['today-list'], elements.appointments];
 

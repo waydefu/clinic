@@ -1116,11 +1116,6 @@ a.button {
 
 /* 低頻建檔流程使用漸進揭露，避免大量欄位與時段把櫃台處理清單推到折線下方。 */
 
-#booking-workflow > div {
-  border-top: 1px solid var(--line);
-  padding: 0 var(--space-sm) var(--space-md);
-}
-
 .follow-up-workflow {
   margin-top: var(--space-lg);
 }
@@ -1555,20 +1550,9 @@ select {
   color: var(--danger);
 }
 /* 說明在欄位容器裡、欄位正下方，左緣和欄位對齊；間距大於聚焦框的外擴（3px＋3px）。
-   建立預約比照回診表單，每一欄一個容器（workbench-10）。 */
-.follow-up-field > .field-error,
-.booking-field > .field-error {
+   建立預約的同一套在 workbench-booking.css。 */
+.follow-up-field > .field-error {
   margin-top: var(--space-2xs);
-}
-.booking-field {
-  align-content: start;
-  display: grid;
-}
-/* 療程、時段這兩組的說明在 legend 下方，自己佔一整行。 */
-#booking-form fieldset > .field-error {
-  flex-basis: 100%;
-  grid-column: 1 / -1;
-  margin: 0;
 }
 .confirm-dialog-reason:has(+ .field-error:not([hidden])) {
   margin-bottom: 0;
@@ -1698,6 +1682,305 @@ select {
    overflow 裁掉，所以「·」不會出現在行首或行尾（W2）。報讀與複製用標記裡視覺隱藏的
    「 · 」，這裡的「·」不重複讀。片段放大文字時可以換行，不被裁掉。 */
 .appointment-table .detail-line {
+  column-gap: var(--space-xs);
+  display: flex;
+  flex-wrap: wrap;
+  overflow: hidden;
+}
+.appointment-table .detail-line > .nowrap {
+  min-width: 0;
+  position: relative;
+  white-space: normal;
+}
+.appointment-table .detail-line > .nowrap ~ .nowrap::before {
+  content: '·';
+  content: '·' / '';
+  position: absolute;
+  right: 100%;
+  text-align: center;
+  width: var(--space-xs);
+}
+.appointment-table .cell-time {
+  font-family: var(--font-mono);
+  font-size: var(--text-body);
+  white-space: nowrap;
+}
+.appointment-table td[data-label='掛號別'] {
+  white-space: nowrap;
+}
+/* 處置欄：所有動作**排在同一行、不換行**。
+   先前是 `flex-wrap: wrap`，欄寬不夠時「到診／修改備註」留在第一行、「更多處置」
+   掉到第二行，整列被撐高又對不齊，下拉打開還會壓到下一列（2026-07-25 截圖回報）。
+   `width: 1%` + `nowrap` 是表格的慣用寫法：讓這一欄縮到剛好容納內容，多餘的寬度
+   還給「療程」「患者」那些真的需要空間的欄位。 */
+.appointment-table td[data-label='處置'] {
+  inline-size: 1%;
+  white-space: nowrap;
+}
+.appointment-table .appointment-controls {
+  display: flex;
+  flex-wrap: nowrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+}
+/* 表格裡的動作鍵比一般按鈕緊一點：這裡一列最多會有三個動作，用一般內距會把
+   處置欄撐得比資料欄還寬。高度仍維持 44px 觸控目標。 */
+.appointment-table .appointment-controls .button,
+.appointment-table .appointment-controls .action-menu > summary {
+  padding-inline: var(--space-xs);
+}
+/* 展開式表單那一列跨滿整張表，且沒有自己的內距——內距屬於表單本身。 */
+.appointment-forms > td {
+  padding: 0;
+}
+.appointment-forms .reschedule-form,
+.appointment-forms .notes-form {
+  padding: var(--space-xs);
+}
+
+/* 中等寬度（清單不到 64rem，約 769～1279 寬）七欄放不下：處置鍵改成上下排，欄寬只剩
+   最寬那顆，狀態欄才看得到；還放不下時表在清單內橫向捲動，「處置」欄釘在右緣，左側
+   的分隔線與漸層提示「右邊還有」（workbench-A7、R-20）。以清單寬度判斷，1025～1279
+   寬才不會撐出整頁橫捲；夠寬時不設捲動容器。捲動容器會裁掉超出下緣的選單，選單開著
+   時清單下方留出一個選單的高度。 */
+#appointments-section {
+  container-type: inline-size;
+}
+@media (min-width: 48.0625rem) {
+  @container (width < 64rem) {
+    #appointments {
+      overflow-x: auto;
+    }
+    #appointments:has(.action-menu[open]) {
+      padding-bottom: calc(6 * var(--control-height-md));
+    }
+    .appointment-table .appointment-controls {
+      align-items: stretch;
+      flex-direction: column;
+    }
+    .appointment-table td[data-label='處置'],
+    .appointment-table th:last-child {
+      background: var(--surface);
+      box-shadow: inset 1px 0 var(--line-strong);
+      position: sticky;
+      right: 0;
+      z-index: 1;
+    }
+    .appointment-table td[data-label='處置']::before,
+    .appointment-table th:last-child::before {
+      background: linear-gradient(to left, var(--line), transparent);
+      content: '';
+      inset-block: 0;
+      pointer-events: none;
+      position: absolute;
+      right: 100%;
+      width: var(--space-xs);
+    }
+    .follow-up-pending > td[data-label='處置'] {
+      background: var(--surface-soft);
+    }
+    /* sticky 自成堆疊層：開著選單的那一格要壓過下面幾列的處置格。 */
+    .appointment-table td:has(> .appointment-controls > .action-menu[open]) {
+      z-index: 2;
+    }
+  }
+}
+
+@media (max-width: 48rem) {
+  /* 手機上所有資料表都改回堆疊：橫向捲動的資料表在手機上幾乎無法使用。這一段
+     對每一張 .data-table 通用，新增表格會自動套用——每一格用 `data-label` 把
+     欄位名帶回來（見下方 td[data-label]::before），所以資訊沒有因為表頭消失
+     而遺失。
+
+     ::before 的欄位名對螢幕閱讀器是**重複**的——表格語意由標記上的 ARIA role
+     維持著，表頭關聯仍然成立，所以讀屏可能會唸到「時間 時間 08:30」。取捨是
+     刻意的：改用每格一個 aria-hidden 的 <span> 可以消除重複，但每列要多幾個
+     節點。這一項列在人工無障礙測試 runbook 裡，等實機讀屏驗過再定案。 */
+  #appointments {
+    overflow-x: visible;
+  }
+  .data-table,
+  .data-table tbody,
+  .data-table tr,
+  .data-table td {
+    display: block;
+    min-width: 0;
+    width: auto;
+  }
+  /* 表頭要真的收成 1×1：只給 clip-path + absolute 的話，它在版面上仍保有
+     原本的寬度（欄名全部並排），會把文件撐出水平捲軸——手機上的個案管理表
+     就是這樣多出 31px 的。這裡與 .data-table caption 用同一套隱藏方式。 */
+  .data-table thead {
+    clip-path: inset(50%);
+    height: 1px;
+    overflow: hidden;
+    position: absolute;
+    white-space: nowrap;
+    width: 1px;
+  }
+  /* 每一列在手機上變成一張卡片，用細框把相鄰兩筆分開。 */
+  .data-table tbody > tr {
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    margin-bottom: var(--space-xs);
+    padding: var(--space-2xs);
+  }
+  /* 儲存格必須可以換行。
+
+     不換行時，同一格裡的長短內容會互相擠壓：預約清單的「患者」格放著姓名與
+     一整串「電話 · 生日 · 身分證 · 健保卡」，後者把姓名壓到 27px，於是
+     「陳測試」被排成一字一行的直書（2026-07-26 實測）。姓名是櫃台掃描清單時
+     第一個要看的欄位，直書等於讓那一欄不能用。
+
+     換行之後，被擠的內容會落到下一行而不是被壓扁。 */
+  .data-table td {
+    border: 0;
+    display: flex;
+    flex-wrap: wrap;
+    gap: var(--space-3xs) var(--space-xs);
+    justify-content: space-between;
+    padding: var(--space-3xs) var(--space-2xs);
+  }
+  /* 中日韓文字沒有詞界，寬度不足時可以在**任何**字之間斷行——所以壓縮的後果
+     不是省略號，而是一字一行。姓名寧可換行，也不要被壓成直書。 */
+  .data-table td > strong {
+    flex: 0 0 auto;
+    white-space: nowrap;
+  }
+  /* 姓名過長時在值欄內換行：flex-wrap 先讓姓名自成一行，不會再被壓成直書；30 字
+     姓名曾撐出 185px 的整頁橫捲（workbench-12、PHONE-GATE）。 */
+  .appointment-table td > strong {
+    flex: 0 1 auto;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
+  /* 展開的備註、改期表單接在自己那張卡片下緣，看得出屬於上一位（workbench-A10）。 */
+  .data-table tbody > tr:has(+ .appointment-forms > td > :not([hidden])) {
+    border-end-end-radius: 0;
+    border-end-start-radius: 0;
+    margin-bottom: 0;
+  }
+  .data-table tbody > tr.appointment-forms:has(> td > :not([hidden])) {
+    border: 1px solid var(--line);
+    border-radius: 0 0 var(--radius-sm) var(--radius-sm);
+    border-top: 0;
+    margin-bottom: var(--space-xs);
+    padding: 0 var(--space-2xs) var(--space-2xs);
+  }
+  /* 勾選後往下捲、完整的批次列捲到畫面上方時，一行精簡版固定在頂端（結果訊息出現時
+     排在它下方）：已選筆數加兩個批次動作（workbench-A9）。用 fixed 不佔版面，出現或
+     收起都不推動清單；黏在區塊裡的 sticky 遇到相鄰的負邊界會被推到區塊底端（CI 兩種
+     引擎都量到）。 */
+  .batch-compact[data-away='true']:not([hidden]) {
+    align-items: center;
+    background: var(--surface-soft);
+    border: 1px solid var(--line);
+    border-radius: var(--radius-sm);
+    display: flex;
+    gap: var(--space-2xs);
+    inset-inline: var(--space-sm);
+    padding: var(--space-3xs) var(--space-2xs);
+    position: fixed;
+    top: 0;
+    z-index: 6;
+  }
+  .batch-compact > span {
+    flex: 1 1 auto;
+    font-weight: var(--weight-bold);
+    white-space: nowrap;
+  }
+  .batch-compact .button {
+    padding-inline: var(--space-2xs);
+    white-space: nowrap;
+  }
+  .dashboard:has(
+      > .status-banner:is([data-state='success'], [data-state='error'])
+    )
+    .batch-compact {
+    top: var(--status-height);
+  }
+  /* 只有帶欄位名的格子才補 ::before；跨欄的展開列（colspan、無 data-label）
+     不硬塞一個空標籤。 */
+  .data-table td[data-label]::before {
+    color: var(--ink-muted);
+    content: attr(data-label);
+    flex: 0 0 auto;
+    font-weight: var(--weight-bold);
+  }
+  /* 預約卡片：欄名固定一欄、值一律從同一條線靠左排；勾選框收到右上角，不再自佔
+     一列（workbench-A15）。門檻用 rem：放大文字時欄名欄太寬，退回上面的堆疊排法。 */
+  @container (width >= 18rem) {
+    .appointment-table tbody > tr,
+    .appointment-table td[data-label] {
+      position: relative;
+    }
+    .appointment-table td[data-label] {
+      justify-content: flex-start;
+      padding-inline-start: calc(4em + var(--space-xs));
+    }
+    .appointment-table td[data-label]::before {
+      inset-inline-start: var(--space-2xs);
+      position: absolute;
+    }
+    .appointment-table td[data-label='選取'] {
+      inset-block-start: var(--space-2xs);
+      inset-inline-end: var(--space-2xs);
+      padding: 0;
+      position: absolute;
+      /* 後面的格子也是 relative，滑過時的底色會蓋住它。 */
+      z-index: 1;
+    }
+    .appointment-table td[data-label='選取']::before {
+      content: none;
+    }
+    /* 時間照文字排：「2026年12月3日」一行、「星期四 12:00」一行。 */
+    .appointment-table td[data-label='時間'] {
+      display: block;
+      padding-inline-end: calc(var(--control-height-md) + var(--space-2xs));
+    }
+  }
+  /* 展開式表單那一列是上一筆的延伸，不自成一張卡片，也不吃內距——內距屬於
+     表單本身。 */
+  .data-table tbody > tr.appointment-forms {
+    border: 0;
+    margin: 0;
+    padding: 0;
+  }
+  /* 處置鍵在手機必須換行。
+
+     桌機版把它設成 `flex-wrap: nowrap`（見上方 .appointment-table
+     .appointment-controls），因為表格裡一列最多三個動作，不換行才不會把處置欄
+     撐得比資料欄還寬。但那個規則在手機同樣生效，而一列三個鍵（✓到診、
+     ✎修改備註、⋮更多處置）需要 427px——實測在 375px 螢幕上把**整個頁面**推出
+     52px 的水平捲軸，展開「更多處置」時變成 112px，320px 時 107px。
+
+     先前這個斷點只覆寫了 justify-content，沒有把 nowrap 收回來。 */
+  .appointment-table .appointment-controls {
+    flex-wrap: wrap;
+    justify-content: flex-start;
+  }
+  /* 換行之後每個鍵各佔一列，觸控目標比擠成一排更穩，也不會出現半個鍵。 */
+  .appointment-table .appointment-controls > * {
+    flex: 1 1 auto;
+  }
+  /* 彈出選單靠右對齊自己的觸發器；觸發器換行後可能貼著左緣，此時 right: 0
+     會讓選單向左溢出。限制寬度並允許它向右展開。 */
+  .appointment-table .action-menu-list {
+    max-width: calc(100vw - 2 * var(--space-sm));
+  }
+}
+
+/* 依任務分組的欄位群（商務頁的匯出欄位）。 */
+.field-group {
+  border: 0;
+  display: grid;
+  gap: var(--space-xs);
+  margin: 0 0 var(--space-sm);
+  min-width: 0;
+  padding: 0;
+}
+.detail-line {
   column-gap: var(--space-xs);
   display: flex;
   flex-wrap: wrap;

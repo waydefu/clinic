@@ -54,30 +54,22 @@ export async function readSlotMonth(ctx, month, keep) {
   };
 }
 
-/** 建立預約：月曆只掛一份，之後的重畫只更新資料，翻到一半的月份與焦點留著。 */
-export async function bookingPicker(ctx, slotKind, selectedSlotId) {
-  if (!(await stylesReady(ctx.elements.slots))) return;
+/**
+ * 建立預約：月曆只掛一份，之後的重畫只更新資料，翻到一半的月份與焦點留著。
+ * `from` 是醫師希望回診的那一天，月曆從那裡打開。
+ */
+export async function bookingPicker(ctx, { kind, selectedSlotId, from }) {
+  const host = ctx.elements.slots;
+  if (!(await stylesReady(host))) return;
   const options = {
-    ...slotSource(ctx, slotKind),
+    ...slotSource(ctx, kind),
     selectedSlotId,
-    onSelect: (slotId) => {
-      ctx.selectSlot(slotId);
-      // 缺時段的錯誤已經補上，不能還留著「尚未建立」。
-      if (ctx.elements['booking-form-status'].dataset.state === 'error')
-        ctx.message(
-          '已選好時段，其他欄位確認後請再按「建立預約」。',
-          'info',
-          'booking-form-status'
-        );
-    }
+    from,
+    onSelect: (slotId) => ctx.selectSlot(slotId)
   };
-  // 一個月一個月讀時，總數只算得出讀過的月份；月曆每一天自己有寫。
-  ctx.elements['slot-summary'].hidden = options.months !== undefined;
-  ctx.elements['slot-summary'].textContent =
-    `${options.slots.length} 個可預約時段`;
   // 失敗說明會蓋掉月曆；月曆不在畫面上就重新掛，不能更新已經脫離頁面的那一份。
-  if (ctx.elements.slots.querySelector('.sc') === null)
-    booking = mountSlotCalendar(ctx.elements.slots, options);
+  if (host.querySelector('.sc') === null)
+    booking = mountSlotCalendar(host, options);
   else booking.update(options);
 }
 

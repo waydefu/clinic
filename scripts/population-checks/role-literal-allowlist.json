@@ -75,6 +75,11 @@
     "reason": "The maintainer role can see milestones but cannot confirm them; the server enforces the same rule."
   },
   {
+    "file": "apps/web/public/modules/constants.js",
+    "count": 1,
+    "reason": "A privacy-notice channel value from PrivacyNoticeChannelSchema (told at the counter); it is not a role."
+  },
+  {
     "file": "apps/web/public/modules/hydrate-staff.js",
     "count": 3,
     "reason": "Rejects hydrating a staff session whose role is not one of the three staff roles."

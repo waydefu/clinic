@@ -669,23 +669,62 @@
         >
           <div class="section-heading">
             <h2 id="booking-heading">建立預約</h2>
+            <button
+              id="booking-leave"
+              class="button button-tertiary"
+              type="button"
+            >
+              先不要
+            </button>
           </div>
-          <div id="booking-workflow">
-            <div id="booking-suggestion" class="booking-suggestion" hidden>
+          <!-- 程式與樣式打開這一頁才載入（modules/booking-page.js）；選項膠囊由它補上。 -->
+          <p id="booking-loading" role="status"></p>
+          <div
+            id="booking-done"
+            class="booking-done"
+            role="group"
+            aria-labelledby="booking-done-text"
+            tabindex="-1"
+            hidden
+          ></div>
+          <div id="booking-workflow" hidden>
+            <div id="booking-draft" class="booking-notice" hidden>
+              <p></p>
+              <button
+                id="booking-draft-clear"
+                class="button button-tertiary"
+                type="button"
+              >
+                清掉重填
+              </button>
+            </div>
+            <div id="booking-suggestion" class="booking-notice" hidden>
               <p id="booking-suggestion-label" role="status"></p>
               <button
                 id="booking-suggestion-clear"
-                class="button button-secondary"
+                class="button button-tertiary"
                 type="button"
               >
-                取消使用建議
+                清掉重填
               </button>
             </div>
-            <form id="booking-form" class="control-card booking-form">
-              <fieldset class="field-group">
-                <legend>患者資料</legend>
-                <!-- 每個欄位一個容器：漏填或格式錯的說明放在欄位正下方（workbench-10）。 -->
-                <div class="inline-fields">
+            <form id="booking-form" class="booking-form">
+              <div>
+                <h3>什麼時候</h3>
+                <fieldset id="booking-kind" class="chip-set" role="radiogroup">
+                  <legend class="visually-hidden">初診或回診</legend>
+                </fieldset>
+                <div id="booking-returning" hidden></div>
+                <fieldset id="booking-slot-group">
+                  <legend class="visually-hidden">可以約的時段</legend>
+                  <div id="slots"></div>
+                </fieldset>
+              </div>
+              <div id="booking-details">
+                <!-- 一欄一個容器：漏填或格式錯的說明放在欄位正下方（workbench-10）。
+                     BOOKING-MINIMIZATION-2026-09-22：生日只收月日，不收身分證。 -->
+                <fieldset id="booking-patient">
+                  <legend><h3>哪位客人</h3></legend>
                   <div class="booking-field">
                     <label
                       >姓名<input
@@ -709,10 +748,6 @@
                       aria-live="polite"
                     ></span>
                   </div>
-                </div>
-                <!-- BOOKING-MINIMIZATION-2026-09-22：生日只收月日，不收身分證。
-                       type 省略即 text；工作臺閉包的傳輸預算很緊，多餘屬性不出貨。 -->
-                <div class="inline-fields">
                   <div class="booking-field">
                     <label
                       >生日（月）<input
@@ -733,86 +768,49 @@
                         required
                     /></label>
                   </div>
-                  <div class="booking-field">
-                    <label
-                      >國籍<select id="booking-nationality" required>
-                        <option value="">請選擇</option>
-                        <option value="domestic">本國</option>
-                        <option value="foreign">外國</option>
-                      </select></label
-                    >
-                  </div>
-                </div>
-              </fieldset>
-              <fieldset class="field-group">
-                <legend>掛號與療程</legend>
-                <label
-                  >掛號別<select id="booking-kind">
-                    <option value="initial">初診（整點／30 分）</option>
-                    <option value="follow_up">回診（15 分／45 分）</option>
-                  </select></label
-                >
-              </fieldset>
-              <!-- W5（業主 2026-07-27）：療程改可複選。一次門診處理兩項
-                     （例如下鼻甲＋鼻中膈）是常態，先前的單選逼櫃台只登記其中一項，
-                     另一項就從日曆、清單與統計上消失了。選項由 constants.js 產生，
-                     本身不帶 id（一頁上有兩組標籤，撞名會靜默覆蓋控制項）。 -->
-              <fieldset id="booking-items" class="tag-picker">
-                <legend>療程／看診項目（可複選，1–5 項）</legend>
-              </fieldset>
-              <fieldset id="booking-tags" class="tag-picker">
-                <legend>備註（可複選）</legend>
-              </fieldset>
-              <label
-                >自填備註<input
-                  id="booking-note"
-                  maxlength="120"
-                  autocomplete="off"
-              /></label>
-              <p id="booking-note-hint" class="section-description">
-                備註請勿填寫病情、診斷或用藥。
-              </p>
-              <!-- 時段在送出鍵之前：步驟順序和畫面由上到下一致（workbench-9）。 -->
-              <fieldset id="booking-slot-group" class="field-group">
-                <legend>可預約時段</legend>
-                <div class="filter-bar">
-                  <label
-                    >時段類型<select id="slot-kind-filter">
-                      <option value="initial">初診（整點／30 分）</option>
-                      <option value="follow_up">回診（15 分／45 分）</option>
-                    </select></label
+                  <fieldset
+                    id="booking-nationality"
+                    class="chip-set"
+                    role="radiogroup"
                   >
-                </div>
-                <p id="slot-summary" class="result-summary" aria-live="polite">
-                  0 個可預約時段
-                </p>
-                <div id="slots" class="slot-grid"></div>
-              </fieldset>
-              <p id="booking-privacy-note" class="section-description">
-                代患者建立預約時，請口頭告知患者並提供<a
-                  href="/privacy"
-                  target="_blank"
-                  rel="noopener"
-                  >隱私政策</a
-                >網址。
-              </p>
-              <div class="booking-field">
+                    <legend>國籍</legend>
+                  </fieldset>
+                </fieldset>
+                <fieldset id="booking-items" class="chip-set">
+                  <legend>看什麼（最多 5 項）</legend>
+                </fieldset>
+                <fieldset id="booking-tags" class="chip-set">
+                  <legend>備註</legend>
+                </fieldset>
                 <label
-                  >告知方式<select id="booking-notice-channel" required>
-                    <option value="">請選擇</option>
-                    <option value="front_desk">現場</option>
-                    <option value="phone">電話</option>
-                    <option value="direct_message">私訊（LINE 等）</option>
-                  </select></label
+                  >自己寫備註（不寫病情、診斷、用藥）<input
+                    id="booking-note"
+                    maxlength="120"
+                    autocomplete="off"
+                /></label>
+                <fieldset
+                  id="booking-notice-channel"
+                  class="chip-set"
+                  role="radiogroup"
                 >
+                  <legend>已經怎麼告訴客人隱私政策</legend>
+                </fieldset>
+                <p id="booking-privacy-note" class="field-hint">
+                  要先口頭告知，並給客人<a
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener"
+                    >隱私政策</a
+                  >的網址。
+                </p>
               </div>
-              <p id="booking-slot-hint" class="section-description">
-                請先在上方「可預約時段」選一個時間。
-              </p>
-              <button class="button button-primary" type="submit">
-                建立預約
-              </button>
-              <p id="booking-form-status" class="form-status" hidden></p>
+              <div id="booking-dock" class="booking-dock">
+                <p id="booking-slot-hint">還沒選時間</p>
+                <button class="button button-primary" type="submit">
+                  建立預約
+                </button>
+                <p id="booking-form-status" class="form-status" hidden></p>
+              </div>
             </form>
           </div>
         </section>

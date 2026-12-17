@@ -810,7 +810,8 @@ async function main() {
     calendarPilot,
     workbenchSettings,
     workbenchDaily,
-    workbenchFollowup
+    workbenchFollowup,
+    workbenchBooking
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -822,7 +823,8 @@ async function main() {
     read('calendar-pilot.css'),
     read('workbench-settings.css'),
     read('workbench-daily.css'),
-    read('workbench-followup.css')
+    read('workbench-followup.css'),
+    read('workbench-booking.css')
   ]);
 
   const base = definedTokens(styles);
@@ -867,6 +869,18 @@ async function main() {
         scope: new Set([
           ...withBase(workbench),
           ...definedTokens(workbenchFollowup)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-booking.css 是打開建立預約頁時才載入的那一半，同樣在 workbench.css 之後。
+    [
+      'workbench-booking.css',
+      {
+        source: workbenchBooking,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchBooking)
         ]),
         full: true
       }

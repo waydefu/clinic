@@ -1,0 +1,342 @@
+/* 建立預約頁（modules/booking-page.js），打開這一頁才載入，在 workbench.css 之後。
+ * 桌機左邊月曆、右邊客人資料；手機一路往下。底部的條固定顯示選好的時間與送出鍵。 */
+#booking-loading {
+  margin: 0;
+}
+#booking-workflow {
+  container-type: inline-size;
+}
+/* 隱藏優先：下面各塊自己的 display 不能把 hidden 蓋掉。 */
+#booking-section [hidden] {
+  display: none;
+}
+
+.booking-form {
+  display: grid;
+  gap: var(--space-md) var(--space-2xl);
+}
+.booking-form > div {
+  align-content: start;
+  display: grid;
+  gap: var(--space-sm);
+  min-width: 0;
+}
+.booking-form h3 {
+  font-size: var(--text-md);
+  margin: 0;
+}
+.booking-form h4 {
+  font-size: var(--text-body);
+  margin: var(--space-2xs) 0 0;
+}
+.booking-form fieldset {
+  border: 0;
+  margin: 0;
+  min-width: 0;
+  padding: 0;
+}
+.booking-form legend {
+  color: var(--ink-muted);
+  font-weight: var(--weight-regular);
+  margin-bottom: var(--space-2xs);
+  padding: 0;
+}
+.booking-form legend:has(> h3) {
+  color: var(--ink);
+  margin-bottom: var(--space-sm);
+}
+.booking-form label:not(.tag-option) {
+  color: var(--ink-muted);
+  font-weight: var(--weight-regular);
+}
+.booking-form input:not([type='radio'], [type='checkbox']),
+.booking-form select:not(.sc-month) {
+  color: var(--ink);
+  min-height: var(--control-height-md);
+  min-width: 0;
+  width: 100%;
+}
+
+/* 姓名電話、生日月日兩個一排；很窄或字放大時一欄一個。 */
+#booking-patient:not([hidden]) {
+  align-items: start;
+  display: grid;
+  gap: var(--space-sm);
+  grid-template-columns: repeat(
+    auto-fit,
+    minmax(min(100%, max(9rem, 40%)), 1fr)
+  );
+}
+#booking-patient > legend,
+#booking-patient > .chip-set {
+  grid-column: 1 / -1;
+}
+.booking-field {
+  align-content: start;
+  display: grid;
+}
+.booking-field > .field-error {
+  margin-top: var(--space-2xs);
+}
+.booking-form .field-hint {
+  margin: var(--space-3xs) 0 0;
+}
+.booking-form a {
+  color: var(--forest);
+}
+.booking-form .field-hint:empty {
+  display: none;
+}
+.booking-form .field-hint.is-warning {
+  color: var(--danger);
+  font-weight: var(--weight-medium);
+}
+#booking-privacy-note {
+  margin-top: calc(-1 * var(--space-2xs));
+}
+
+/* 膠囊選項：底層是原生 radio／checkbox，整顆都是點擊區。選到的用粗框、粗字、淡彩底。 */
+.chip-set {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+.chip-set > legend:not(.visually-hidden) {
+  float: left;
+  margin: 0;
+  width: 100%;
+}
+.chip-set > .tag-option {
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
+  justify-content: center;
+  min-height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  overflow-wrap: anywhere;
+  padding: var(--space-3xs) var(--space-sm);
+  position: relative;
+}
+.chip-set > .tag-option:hover {
+  border-color: var(--action-line);
+}
+.chip-set > .tag-option:has(:checked) {
+  background: var(--action-face);
+  border-color: var(--action-line-strong);
+  box-shadow: inset 0 0 0 1px var(--action-line-strong);
+  color: var(--action-ink);
+  font-weight: var(--weight-bold);
+}
+.chip-set > .tag-option > input {
+  block-size: 100%;
+  cursor: pointer;
+  inline-size: 100%;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  position: absolute;
+}
+.chip-set > .tag-option:has(:focus-visible) {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+/* 漏填的說明在自己那一欄、那一組旁邊；單選組的紅框畫在膠囊上，不框整組。 */
+#booking-form fieldset > .field-error {
+  flex-basis: 100%;
+  grid-column: 1 / -1;
+  margin: 0;
+}
+#booking-form fieldset[aria-invalid='true'] {
+  border: 0;
+}
+#booking-form #booking-slot-group > .field-error {
+  margin-bottom: var(--space-2xs);
+}
+#booking-form [aria-invalid='true'] > .tag-option {
+  border-color: var(--danger);
+}
+
+/* 選了回診：哪一位。 */
+#booking-returning {
+  display: grid;
+  gap: var(--space-2xs);
+}
+.booking-hint,
+.booking-empty {
+  color: var(--ink-muted);
+  margin: 0;
+}
+.booking-rows {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.booking-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  justify-content: flex-end;
+  padding: var(--space-xs) 0;
+}
+.booking-rows > .booking-row + .booking-row {
+  border-top: 1px solid var(--line);
+}
+.booking-row > div {
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.booking-row b {
+  font-size: var(--text-md);
+  margin-right: var(--space-xs);
+  overflow-wrap: anywhere;
+}
+.booking-tel {
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.booking-known {
+  background: var(--surface-soft);
+  border-radius: var(--radius-md);
+  padding: var(--space-xs) var(--space-sm);
+}
+
+/* 來自 Google 日曆、上次填到一半：表單上方一列，右邊一顆清掉。 */
+.booking-notice {
+  align-items: center;
+  background: var(--surface-soft);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-md);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  justify-content: flex-end;
+  margin-bottom: var(--space-md);
+  padding: var(--space-xs) var(--space-sm);
+}
+.booking-notice > p {
+  flex: 1 1 14rem;
+  margin: 0;
+  min-width: 0;
+}
+
+/* 建立好了：淡彩一條，下一步在右邊。 */
+.booking-done {
+  align-items: center;
+  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
+  border: 1px solid var(--action-line);
+  border-radius: var(--radius-lg);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs) var(--space-sm);
+  justify-content: flex-end;
+  padding: var(--space-sm) var(--space-md);
+}
+.booking-done > p {
+  flex: 1 1 16rem;
+  margin: 0;
+  min-width: 0;
+}
+.booking-done b {
+  font-size: var(--text-md);
+}
+.booking-done .booking-done-note {
+  color: var(--danger);
+  flex-basis: 100%;
+  font-weight: var(--weight-bold);
+}
+.booking-done-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+}
+
+/* 底部的條：選好的時間、送出鍵；送不出去的原因也寫在這裡。 */
+.booking-form > .booking-dock {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  bottom: var(--space-sm);
+  box-shadow: var(--elevation-2);
+  gap: var(--space-2xs) var(--space-sm);
+  grid-template-columns: minmax(0, 1fr) auto;
+  padding: var(--space-xs) var(--space-sm);
+  position: sticky;
+  z-index: 5;
+}
+.booking-dock > p {
+  margin: 0;
+}
+#booking-slot-hint {
+  font-weight: var(--weight-bold);
+  word-break: keep-all;
+}
+.booking-dock > .form-status {
+  grid-column: 1 / -1;
+}
+/* 焦點移到欄位時，瀏覽器把它停在條的上方，不被蓋住。 */
+html:has(#booking-dock):has(#booking-section:not([hidden])) {
+  scroll-padding-bottom: calc(var(--space-3xl) * 2.5);
+}
+/* 同一句話已經寫在底部的條：頂端那一份只留給報讀。 */
+body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
+  #status {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+/* 底部的條已經寫了時間，月曆自己那一句只留給報讀。 */
+#slots .sc-picked {
+  clip-path: inset(50%);
+  height: 1px;
+  margin: 0;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+@container (min-width: 44rem) {
+  .booking-form {
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  }
+  .booking-form > .booking-dock,
+  .booking-form.is-picking > div {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (max-width: 48rem) {
+  .booking-form > .booking-dock {
+    bottom: calc(
+      var(--tabs-height) + var(--space-2xs) + env(safe-area-inset-bottom, 0px)
+    );
+  }
+  html:has(#booking-dock):has(#booking-section:not([hidden])) {
+    scroll-padding-bottom: min(var(--space-3xl) * 4, 40vh);
+  }
+}
+/* 橫放、放大字級或鍵盤叫出來時畫面太矮：條跟著內容走，不蓋住正在填的欄位。 */
+@media (max-height: 34rem) {
+  .booking-form > .booking-dock {
+    position: static;
+  }
+  html:has(#booking-dock):has(#booking-section:not([hidden])) {
+    scroll-padding-bottom: 0;
+  }
+}
+/* 字放大到 200% 的手機：送出鍵自己一行，條跟著內容走。 */
+@container (max-width: 16rem) {
+  .booking-form > .booking-dock {
+    grid-template-columns: minmax(0, 1fr);
+    position: static;
+  }
+}

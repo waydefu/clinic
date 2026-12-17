@@ -1,6 +1,6 @@
 import { renderFollowUps } from './admin-view.js';
 import { NAME_UNREADABLE, UNASSIGNED } from './consultant-ui.js';
-import { PERMISSIONS } from './constants.js';
+import { NOTICE_CHANNELS, PERMISSIONS } from './constants.js';
 import {
   readContacts,
   reassignContact,
@@ -251,15 +251,6 @@ function followUpName(state, appointment) {
   return `<div class="contact-who"><b>${escapeHtml(patient?.name ?? '這位客人')}</b>${telLink(patient?.phone)}</div>`;
 }
 
-// 告知方式的選項只有一份：建立預約表單那一個下拉。
-const noticeOptions = () =>
-  Array.from(
-    document.querySelectorAll('#booking-notice-channel option'),
-    (item) => /** @type {HTMLOptionElement} */ (item)
-  )
-    .filter((item) => item.value !== '')
-    .map((item) => [item.value, item.textContent]);
-
 // 表單原樣沿用 admin-view 的 renderFollowUps，只在時段欄前面加「大概多久以後」與告知方式。
 function decisionForm(state, appointment, editingIds, today) {
   const decision = state.followUps.find(
@@ -267,11 +258,11 @@ function decisionForm(state, appointment, editingIds, today) {
   );
   const remembered = noticeMemory.get(appointment.patientId) ?? '';
   const extra = `<div class="follow-up-field followup-when" data-follow-up-when${decision?.status === 'required' ? '' : ' hidden'}><label>大概多久以後回來<select name="wait">${WAIT_CHOICES.map(([value, label]) => option(value, label, value === '')).join('')}</select></label><label class="followup-date" data-follow-up-custom hidden>日期<input type="date" name="customDate" min="${today}"></label></div>`;
-  const notice = `<label class="follow-up-field followup-notice" data-follow-up-notice hidden>告知方式<select name="noticeChannel"><option value="">請選擇</option>${noticeOptions()
-    .map(([value, label]) => option(value, label, value === remembered))
-    .join(
-      ''
-    )}</select><span class="field-hint">${remembered ? '帶入客人上次的告知方式，可以改。' : '約回診要記下怎麼告知客人。'}</span></label>`;
+  const notice = `<label class="follow-up-field followup-notice" data-follow-up-notice hidden>告知方式<select name="noticeChannel"><option value="">請選擇</option>${NOTICE_CHANNELS.map(
+    ({ id, label }) => option(id, label, id === remembered)
+  ).join(
+    ''
+  )}</select><span class="field-hint">${remembered ? '帶入客人上次的告知方式，可以改。' : '約回診要記下怎麼告知客人。'}</span></label>`;
   return (
     renderFollowUps({ ...state, appointments: [appointment] }, editingIds)
       // 列上已經寫了客人與項目；登錄後的「誰登錄的」在操作紀錄查得到。

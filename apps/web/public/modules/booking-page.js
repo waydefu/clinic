@@ -1,0 +1,750 @@
+import { renderTagPicker } from './admin-view.js';
+import {
+  BOOKABLE_ITEMS,
+  MAX_BOOKING_ITEMS,
+  NOTICE_CHANNELS,
+  PERMISSIONS
+} from './constants.js';
+import { dayText, followUpQueues, noticeMemory } from './contact-view-model.js';
+import { phoneError, phoneHint, upsertPatient } from './patient-registry.js';
+import { hasPermission } from './permissions.js';
+import { slotWhen } from './slot-calendar.js';
+import { renderTagOptions } from './tag-picker.js';
+import { taipeiDate } from './taipei-time.js';
+import { assertRenderable } from './trusted-html.js';
+import { escapeHtml } from './ui-format.js';
+
+/**
+ * 建立預約頁：打開這一頁才載入程式與樣式（同回診頁、設定頁）。
+ *
+ * `ctx` 是 admin-bootstrap 交進來的狀態與動作，`ctx.state` 是 getter，永遠讀到最新。
+ * 表單的骨架寫在 index.html；膠囊選項底層是原生的 radio／checkbox，由這裡補上。
+ */
+
+let styles;
+export function loadBookingStyles(documentRef = globalThis.document) {
+  styles ??= requestStyles(documentRef).catch((error) => {
+    styles = undefined;
+    throw error;
+  });
+  return styles;
+}
+
+function requestStyles(documentRef) {
+  const stylesheet = documentRef.createElement('link');
+  stylesheet.rel = 'stylesheet';
+  stylesheet.href = '../workbench-booking.css';
+  return new Promise((resolve, reject) => {
+    stylesheet.addEventListener('load', () => resolve(), { once: true });
+    stylesheet.addEventListener(
+      'error',
+      () => {
+        stylesheet.remove();
+        reject(new Error('建立預約頁的樣式目前無法載入'));
+      },
+      { once: true }
+    );
+    documentRef.head.append(stylesheet);
+  });
+}
+
+// ---- 這一頁的狀態 ----
+
+let kind = 'initial';
+let slotId;
+// 從日曆審核帶來的：{ patientId, patientName, candidateId, startsAt }。
+let suggestion;
+// 從看診紀錄約回診：{ sourceId, patientId, from }。
+let followUp;
+// 系統上線前來過、要補登的客人。
+let registering = false;
+// 使用者動過這張表單；程式帶入的不算。
+let touched = false;
+let submitting = false;
+
+const KIND_LABELS = { initial: '初診', follow_up: '回診' };
+const KINDS = Object.entries(KIND_LABELS).map(([id, label]) => ({ id, label }));
+const NATIONALITIES = [
+  { id: 'domestic', label: '本國' },
+  { id: 'foreign', label: '外國' }
+];
+const SOURCES = [
+  { id: 'listed', label: '有，從名單選' },
+  { id: 'pre_launch', label: '沒有，系統上線前來過' }
+];
+
+/** 身分已經由伺服器認得的客人：不再問姓名電話，只送患者 id。 */
+const known = () => suggestion ?? followUp;
+/** 選了回診、還沒說是哪一位：只給名單，不給月曆與其他欄位。 */
+const picking = () =>
+  kind === 'follow_up' && known() === undefined && !registering;
+
+/**
+ * 補登「系統上線前來過」的客人：伺服器只在線上、只給櫃台、主管與維護者
+ * （OWNER-ANSWERS-2026-12-17）；約診小編沒有這項權限。
+ */
+export const mayRegister = (state) =>
+  state.online === true &&
+  hasPermission(state, PERMISSIONS.CREATE_PRE_LAUNCH_FOLLOW_UP);
+
+/** 待約回診的名單，醫師希望的日期早的在前，沒有指定日期的在後。 */
+export function returningRows(state) {
+  return followUpQueues(state)
+    .unbooked.map(({ appointment, decision }) => ({
+      id: appointment.id,
+      patient: state.patients?.find(
+        (item) => item.id === appointment.patientId
+      ),
+      itemLabel: appointment.itemLabel,
+      dueDate: decision.dueDate
+    }))
+    .sort((a, b) => (a.dueDate ?? '9').localeCompare(b.dueDate ?? '9'));
+}
+
+const OCCUPYING = ['confirmed', 'cancellation_requested'];
+/** 同一支電話還有沒看的預約時，回傳那一筆；伺服器會拒絕，先說比較省事。 */
+export function samePhoneBooking(state, phone, now = Date.now()) {
+  const digits = String(phone).replace(/\D/g, '');
+  if (digits.length < 8) return undefined;
+  const owners = new Map(
+    (state.patients ?? [])
+      .filter((item) => String(item.phone ?? '').replace(/\D/g, '') === digits)
+      .map((item) => [item.id, item.name])
+  );
+  const found = state.appointments.find(
+    (item) =>
+      owners.has(item.patientId) &&
+      OCCUPYING.includes(item.status) &&
+      Date.parse(item.startsAt) > now
+  );
+  return found && { name: owners.get(found.patientId), ...found };
+}
+
+// ---- 檢查（依畫面由上到下）----
+
+const daysInMonth = (month) =>
+  month >= 1 && month <= 12
+    ? new Date(Date.UTC(2024, month, 0)).getUTCDate()
+    : 31;
+const checked = (fieldset) => fieldset.querySelector(':checked')?.value ?? '';
+
+// 規則和 domain 的病患資料檢查一致（packages/domain/src/patient-identity.ts）。
+// 每一項：這一欄叫什麼、有什麼問題（沒問題是 falsy）。
+const CHECKS = {
+  'booking-slot-group': [
+    '時段',
+    (_field, ctx) =>
+      !ctx.state.slots.some(({ id }) => id === slotId) && '請選一個時段。'
+  ],
+  'booking-name': ['姓名', ({ value }) => !value.trim() && '請填寫姓名。'],
+  'booking-phone': [
+    '電話',
+    ({ value }, { elements }) =>
+      value.trim()
+        ? phoneError(value.trim(), checked(elements['booking-nationality']))
+        : '請填寫電話。'
+  ],
+  'booking-birth-month': [
+    '生日',
+    ({ value }) =>
+      !value.trim()
+        ? '請填寫生日的月份。'
+        : !/^(?:0?[1-9]|1[0-2])$/.test(value.trim()) && '月份請填 1–12 的數字。'
+  ],
+  'booking-birth-day': [
+    '生日',
+    ({ value }, { elements }) => {
+      const last = daysInMonth(Number(elements['booking-birth-month'].value));
+      const day = value.trim();
+      if (day === '') return '請填寫生日的日期。';
+      return (
+        (!/^\d{1,2}$/.test(day) || Number(day) < 1 || Number(day) > last) &&
+        `日期請填 1–${last} 的數字。`
+      );
+    }
+  ],
+  'booking-nationality': ['國籍', (field) => !checked(field) && '請選擇國籍。'],
+  'booking-items': [
+    '看什麼',
+    (field) => {
+      const { length } = field.querySelectorAll(':checked');
+      if (length === 0) return '請至少選一項。';
+      return length > MAX_BOOKING_ITEMS && `最多選 ${MAX_BOOKING_ITEMS} 項。`;
+    }
+  ],
+  'booking-notice-channel': [
+    '告知方式',
+    (field) => !checked(field) && '請選擇告知方式。'
+  ]
+};
+const issueOf = (field, ctx) =>
+  !field.matches(':disabled') && CHECKS[field.id][1](field, ctx);
+
+const focusField = (field) =>
+  (field.matches('fieldset')
+    ? field.querySelector('[data-slot-day][tabindex="0"], input:checked, input')
+    : field
+  )?.focus();
+
+// 伺服器拒絕的原因落在哪一欄；其他原因只寫在底部的條。
+const FIELD_OF_REASON = {
+  SLOT_TAKEN: 'booking-slot-group',
+  SLOT_TOO_SOON: 'booking-slot-group',
+  SLOT_KIND_MISMATCH: 'booking-slot-group',
+  SLOT_UNAVAILABLE: 'booking-slot-group',
+  PHONE_ACTIVE_BOOKING_LIMIT: 'booking-phone',
+  ACTIVE_BOOKING_LIMIT: 'booking-name',
+  DUPLICATE_ACTIVE_BOOKING: 'booking-name',
+  PATIENT_IDENTITY_AMBIGUOUS: 'booking-name',
+  CONSULTANT_UNAVAILABLE: 'booking-consultant'
+};
+/** 錯誤在哪一欄。本機合成模式的原因代碼包在 cause 裡，一路往裡找。 */
+export function failedField(error) {
+  for (let at = error; at instanceof Error; at = /** @type {any} */ (at.cause))
+    for (const key of [
+      /** @type {any} */ (at).reason,
+      /** @type {any} */ (at).code
+    ])
+      if (Object.hasOwn(FIELD_OF_REASON, key ?? ''))
+        return FIELD_OF_REASON[key];
+  return undefined;
+}
+
+// ---- 畫面 ----
+
+const chips = (name, options) =>
+  options
+    .map(
+      ({ id, label }, index) =>
+        `<label class="tag-option"><input type="radio" name="${name}" value="${id}"${index === 0 ? ' required' : ''}>${escapeHtml(label)}</label>`
+    )
+    .join('');
+
+function fillChoices({ elements }) {
+  for (const [id, html] of [
+    ['booking-kind', chips('bookingKind', KINDS)],
+    ['booking-nationality', chips('nationality', NATIONALITIES)],
+    ['booking-notice-channel', chips('noticeChannel', NOTICE_CHANNELS)],
+    [
+      'booking-items',
+      renderTagOptions(BOOKABLE_ITEMS, [], { data: 'data-booking-item' })
+    ],
+    ['booking-tags', renderTagPicker()]
+  ])
+    elements[id].insertAdjacentHTML('beforeend', assertRenderable(html));
+}
+
+const choose = (fieldset, value) => {
+  for (const input of fieldset.querySelectorAll('input[type="radio"]'))
+    input.checked = input.value === value;
+};
+
+const telHtml = (phone) =>
+  phone ? `<span class="booking-tel">${escapeHtml(phone)}</span>` : '';
+const wishHtml = ({ dueDate, itemLabel }) =>
+  `${dueDate ? `醫師希望 ${escapeHtml(dayText(dueDate))}` : '醫師沒有指定日期'}${itemLabel ? `，${escapeHtml(itemLabel)}` : ''}`;
+
+/** 選了回診：先問是哪一位。名單就在這裡，不用先去翻看診紀錄。 */
+function returningHtml(state) {
+  const source = mayRegister(state)
+    ? `<fieldset id="booking-source" class="chip-set" role="radiogroup"><legend>這位客人在系統裡有看診紀錄嗎？</legend>${chips('returningSource', SOURCES)}</fieldset>`
+    : '';
+  if (registering)
+    return `${source}<p class="booking-hint">系統上線前來過的客人，補登後就能約回診。</p>`;
+  const rows = returningRows(state)
+    .map(
+      (row) =>
+        `<li class="booking-row"><div><b>${escapeHtml(row.patient?.name ?? '這位客人')}</b>${telHtml(row.patient?.phone)}<p class="booking-hint">${wishHtml(row)}</p></div><button class="button button-primary" type="button" data-booking-pick="${escapeHtml(row.id)}" aria-label="幫${escapeHtml(row.patient?.name ?? '這位客人')}選回診時間">選時間</button></li>`
+    )
+    .join('');
+  return `${source}<h4>哪一位要回診？</h4><p class="booking-hint">名單是醫師說要回診、還沒約的客人。沒有的，先到「回診」登錄，或改約初診。</p>${rows === '' ? '<p class="booking-empty">現在沒有要約回診的客人。</p>' : `<ul class="booking-rows">${rows}</ul>`}`;
+}
+
+/** 已經知道是哪一位（從看診紀錄約回診）：一張卡，可以換一位。 */
+function knownHtml(state) {
+  const row = state.appointments.find((item) => item.id === followUp.sourceId);
+  const patient = state.patients?.find(
+    (item) => item.id === followUp.patientId
+  );
+  return `<div class="booking-row booking-known"><div><b>${escapeHtml(patient?.name ?? '這位客人')}</b>${telHtml(patient?.phone)}<p class="booking-hint">${wishHtml({ dueDate: followUp.from, itemLabel: row?.itemLabel })}</p></div><button class="button button-tertiary" type="button" data-booking-change>換一位</button></div>`;
+}
+
+const setHtml = (host, html) => {
+  // 內容沒變就不重畫，背景更新時焦點留在原本的按鈕上。
+  if (host.dataset.html === html) return false;
+  host.innerHTML = assertRenderable(html);
+  host.dataset.html = html;
+  return true;
+};
+
+function syncPhone(ctx) {
+  const { elements, state } = ctx;
+  const phone = elements['booking-phone'];
+  const hint = elements['booking-phone-hint'];
+  const other = samePhoneBooking(state, phone.value);
+  const text =
+    other === undefined
+      ? phoneHint(checked(elements['booking-nationality']))
+      : `這支電話已經有預約：${other.name ?? '這位客人'} ${slotWhen(other.startsAt)}。一支電話只能有一筆，要換時間請到那一筆改期。`;
+  if (hint.textContent !== text) hint.textContent = text;
+  hint.classList.toggle('is-warning', other !== undefined);
+}
+
+const slotText = (slot) =>
+  slot === undefined
+    ? '還沒選時間'
+    : `${slotWhen(slot.startsAt)} ${KIND_LABELS[kind]}`;
+
+/** 選好的時段在填表途中被別人約走：標出來、請改選，不等送出才知道。 */
+function dropTakenSlot(ctx) {
+  const slot = ctx.state.slots.find(({ id }) => id === slotId);
+  if (submitting || slot?.reservationId === undefined) return;
+  slotId = undefined;
+  const text = `${slotWhen(slot.startsAt)} 剛被約走了，請改選別的時段。`;
+  ctx.showFieldError(ctx.elements['booking-slot-group'], text);
+  ctx.message(text, 'error', 'booking-form-status');
+}
+
+function draw(ctx) {
+  const { elements, state } = ctx;
+  if (registering && !mayRegister(state)) registering = false;
+  dropTakenSlot(ctx);
+  const list = picking();
+  const who = known();
+  choose(elements['booking-kind'], kind);
+  const returning = elements['booking-returning'];
+  returning.hidden = kind !== 'follow_up' || suggestion !== undefined;
+  if (!returning.hidden) {
+    const focused = document.activeElement?.closest('#booking-returning');
+    const key = /** @type {any} */ (document.activeElement)?.value;
+    if (
+      setHtml(
+        returning,
+        followUp === undefined ? returningHtml(state) : knownHtml(state)
+      )
+    ) {
+      const source = returning.querySelector('#booking-source');
+      if (source !== null) {
+        choose(source, registering ? 'pre_launch' : 'listed');
+        if (focused && key)
+          source.querySelector(`[value="${CSS.escape(key)}"]`)?.focus();
+      }
+    }
+  }
+  elements['booking-form'].classList.toggle('is-picking', list);
+  for (const id of ['booking-slot-group', 'booking-details', 'booking-dock'])
+    elements[id].hidden = list;
+  const identity = elements['booking-patient'];
+  identity.hidden = identity.disabled = who !== undefined;
+  syncPhone(ctx);
+
+  const slot = state.slots.find(({ id }) => id === slotId);
+  elements['booking-slot-hint'].textContent = slotText(slot);
+  elements['booking-suggestion'].hidden = suggestion === undefined;
+  elements['booking-suggestion-label'].textContent =
+    suggestion === undefined
+      ? ''
+      : `來自 Google 日曆：${suggestion.patientName} ${slotWhen(suggestion.startsAt)}。資料已經在系統裡，選好看什麼和告知方式就能建立。${
+          slot !== undefined &&
+          Date.parse(slot.startsAt) !== Date.parse(suggestion.startsAt)
+            ? '時間和日曆上不一樣，建立後 Google 上那一筆要自己刪掉。'
+            : ''
+        }`;
+  if (!list && ctx.isActive())
+    ctx.picker('bookingPicker', elements.slots, {
+      kind,
+      selectedSlotId: slotId,
+      from: followUp?.from
+    });
+}
+
+function clear(ctx) {
+  const { elements } = ctx;
+  kind = 'initial';
+  slotId = suggestion = followUp = undefined;
+  registering = touched = false;
+  elements['booking-form'].reset();
+  for (const id of [...Object.keys(CHECKS), 'booking-consultant']) {
+    const field = elements[id] ?? document.getElementById(id);
+    if (field !== null) ctx.showFieldError(field);
+  }
+  elements['booking-draft'].hidden = true;
+  elements['booking-form-status'].hidden = true;
+  elements['booking-form-status'].textContent = '';
+}
+
+/** 顯示表單（不是上一筆的結果）；上次填到一半的內容還在時說一聲。 */
+function showForm(ctx) {
+  const { elements } = ctx;
+  elements['booking-done'].hidden = true;
+  elements['booking-leave'].hidden = false;
+  elements['booking-workflow'].hidden = false;
+  const draft = elements['booking-draft'];
+  draft.hidden = !touched || known() !== undefined;
+  const who =
+    elements['booking-name'].value.trim() ||
+    elements['booking-phone'].value.trim();
+  draft.firstElementChild.textContent = who
+    ? `上次填到一半的是 ${who}，內容還在。`
+    : '上次填到一半的內容還在。';
+}
+
+/** 換到這一頁時 `entered` 是 true；之後只是資料更新的重畫。 */
+export function renderBookingPage(ctx, entered = false) {
+  if (entered) showForm(ctx);
+  draw(ctx);
+}
+
+/** 月曆選到時段。 */
+export function selectSlot(ctx, id) {
+  slotId = id;
+  touched = true;
+  const { elements } = ctx;
+  ctx.showFieldError(elements['booking-slot-group']);
+  // 只剩時段沒補的那句說明已經過時。
+  if (elements['booking-form-status'].dataset.state === 'error')
+    ctx.clearStatus();
+  draw(ctx);
+}
+
+// ---- 從別處打開 ----
+
+/** 一般的「建立預約」：丟掉日曆或回診帶來的客人，自己填到一半的留著。 */
+export function openBooking(ctx, options) {
+  if (known() !== undefined) clear(ctx);
+  ctx.open(options);
+  showForm(ctx);
+  draw(ctx);
+}
+
+/** 從看診紀錄約回診：客人、看什麼、上次的告知方式先帶好。 */
+export function openFollowUp(ctx, sourceId) {
+  const { elements, state } = ctx;
+  const source = state.appointments.find((item) => item.id === sourceId);
+  const decision = state.followUps.find(
+    (item) => item.appointmentId === sourceId
+  );
+  if (source === undefined || decision === undefined) return;
+  clear(ctx);
+  kind = 'follow_up';
+  followUp = {
+    sourceId,
+    patientId: source.patientId,
+    from: decision.dueDate
+  };
+  for (const input of elements['booking-items'].querySelectorAll('input'))
+    input.checked =
+      source.itemIds?.includes(input.dataset.bookingItem) === true;
+  choose(
+    elements['booking-notice-channel'],
+    noticeMemory.get(source.patientId)
+  );
+  ctx.open();
+  showForm(ctx);
+  draw(ctx);
+}
+
+/** 從日曆審核帶來的客人與時間。 */
+export async function openSuggestion(ctx, detail) {
+  clear(ctx);
+  suggestion = {
+    patientId: detail.patientId,
+    patientName: detail.patientName,
+    candidateId: detail.candidateId,
+    startsAt: detail.startsAt
+  };
+  ctx.open();
+  showForm(ctx);
+  draw(ctx);
+
+  // 事件可能在還沒讀到的月份；不先讀回來，會把空著的時段說成不可預約。
+  const month = taipeiDate(detail.startsAt).slice(0, 7);
+  const { slotMonths } = ctx.state;
+  if (slotMonths?.includes(month) === false && month > slotMonths[0]) {
+    const name = `${Number(month.slice(5))}月的時段`;
+    ctx.message(`正在讀取${name}…`, 'info', 'booking-form-status');
+    try {
+      await ctx.readSlotMonth(month);
+    } catch {
+      ctx.message(
+        `${name}讀不到，請在月曆翻到那個月再試一次。`,
+        'warning',
+        'booking-form-status'
+      );
+      return;
+    }
+    if (suggestion?.candidateId !== detail.candidateId) return;
+    ctx.clearStatus();
+  }
+
+  const slot = ctx.state.slots.find(
+    (item) =>
+      item.startsAt === detail.startsAt && item.reservationId === undefined
+  );
+  if (slot !== undefined) {
+    slotId = slot.id;
+    kind = slot.kind;
+  }
+  draw(ctx);
+  if (slot === undefined)
+    ctx.message(
+      `日曆上的 ${slotWhen(detail.startsAt)} 現在不能約，請另選時段。`,
+      'warning',
+      'booking-form-status'
+    );
+}
+
+/** 登出、換帳號：帶入的客人與填到一半的內容都不留給下一個人。 */
+export function resetBooking(ctx) {
+  clear(ctx);
+  ctx.elements['booking-done'].hidden = true;
+  draw(ctx);
+}
+
+// ---- 送出 ----
+
+const monthDay = ({ elements }) =>
+  `--${[elements['booking-birth-month'], elements['booking-birth-day']]
+    .map((field) => field.value.trim().padStart(2, '0'))
+    .join('-')}`;
+
+/** 送給 `/bookings` 的內容：身分三種來源各送各的，不混在一起。 */
+function bookingBody(ctx) {
+  const { elements, state } = ctx;
+  const ids = (id, key) =>
+    [...elements[id].querySelectorAll(':checked')].map(
+      (input) => input.dataset[key]
+    );
+  const who = known();
+  const body = {
+    slotId,
+    bookingKind: kind,
+    itemIds: ids('booking-items', 'bookingItem'),
+    noteTags: ids('booking-tags', 'bookingTag'),
+    noteText: elements['booking-note'].value,
+    consultantId: ctx.consultantPicked(),
+    noticeChannel: checked(elements['booking-notice-channel']),
+    origin: 'staff'
+  };
+  if (who !== undefined) {
+    const record = state.patients?.find((item) => item.id === who.patientId);
+    return {
+      ...body,
+      // 線上與日曆帶來的只認伺服器的患者 id；本機合成的回診要整份身分資料。
+      ...(suggestion !== undefined || state.online || record === undefined
+        ? {}
+        : {
+            patient: {
+              name: record.name,
+              phone: record.phone,
+              birthDate: `--${String(record.birthDate ?? '').slice(-5)}`,
+              nationality: record.nationality
+            }
+          }),
+      onBehalfPatientId: who.patientId
+    };
+  }
+  const patient = {
+    name: elements['booking-name'].value.trim(),
+    phone: elements['booking-phone'].value.trim(),
+    birthDate: monthDay(ctx),
+    nationality: checked(elements['booking-nationality'])
+  };
+  return {
+    ...body,
+    patient,
+    ...(registering && kind === 'follow_up' ? { preLaunchPatient: true } : {}),
+    onBehalfPatientId: upsertPatient(state, patient).id
+  };
+}
+
+function showDone(ctx, { created, name, when, noteLost }) {
+  const { elements } = ctx;
+  const done = elements['booking-done'];
+  done.innerHTML = assertRenderable(
+    `<p id="booking-done-text"><span>已約好：</span><b>${escapeHtml(`${name ? `${name} ` : ''}${when}`)}</b></p>${noteLost ? '<p class="booking-done-note">備註沒有存到，請打開這一筆補上。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-primary" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}</div>`
+  );
+  elements['booking-workflow'].hidden = true;
+  // 已經建好了，沒有東西可以「先不要」。
+  elements['booking-leave'].hidden = true;
+  done.hidden = false;
+  window.scrollTo({ top: 0, behavior: 'instant' });
+  done.focus({ preventScroll: true });
+}
+
+function failed(ctx, error) {
+  const { elements } = ctx;
+  const id = failedField(error);
+  const field = id && (elements[id] ?? document.getElementById(id));
+  const reason = error.message.replace(/[。.]$/, '');
+  if (field && !field.matches(':disabled')) {
+    if (id === 'booking-slot-group') {
+      // 換掉這個時段，並重讀那個月：被約走的不能還留在月曆上。
+      const slot = ctx.state.slots.find((item) => item.id === slotId);
+      slotId = undefined;
+      if (slot !== undefined && ctx.state.slotMonths !== undefined)
+        ctx
+          .readSlotMonth(taipeiDate(slot.startsAt).slice(0, 7))
+          .catch(() => {});
+      draw(ctx);
+    }
+    ctx.showFieldError(field, `${reason}。`);
+    focusField(field);
+  }
+  return `沒有建立：${reason}。`;
+}
+
+async function submit(ctx, event) {
+  event.preventDefault();
+  if (picking()) return;
+  const { elements } = ctx;
+  // 漏填、格式錯、沒選時段一次列出：每一欄、每一組在自己旁邊寫出原因，焦點到第一個錯處。
+  const issues = Object.keys(CHECKS).filter((id) =>
+    ctx.showFieldError(elements[id], issueOf(elements[id], ctx))
+  );
+  if (issues.length > 0) {
+    focusField(elements[issues[0]]);
+    const names = [...new Set(issues.map((id) => CHECKS[id][0]))];
+    ctx.message(
+      `還沒建立，有 ${names.length} 處要補上或修正：${names.join('、')}。`,
+      'error',
+      'booking-form-status'
+    );
+    return;
+  }
+  const bookedSlot = ctx.state.slots.find(({ id }) => id === slotId);
+  const when = slotText(bookedSlot);
+  const who = known();
+  const name =
+    who === undefined
+      ? elements['booking-name'].value.trim()
+      : (suggestion?.patientName ??
+        ctx.state.patients?.find((item) => item.id === who.patientId)?.name);
+  submitting = true;
+  try {
+    await ctx.runUiAction({
+      control: event.submitter ?? undefined,
+      pendingLabel: '建立中…',
+      pendingMessage: '正在建立預約，請稍候。',
+      anchorId: 'booking-form-status',
+      action: () => {
+        submitting = true;
+        return ctx.post('/bookings', bookingBody(ctx));
+      },
+      onSuccess: async () => {
+        const created = ctx.state.appointments.find(
+          (item) => item.slotId === bookedSlot.id && item.status === 'confirmed'
+        );
+        if (who !== undefined)
+          noticeMemory.set(
+            who.patientId,
+            checked(elements['booking-notice-channel'])
+          );
+        const candidateId = suggestion?.candidateId;
+        const noteLost = await ctx.noteSaveFailed();
+        clear(ctx);
+        submitting = false;
+        draw(ctx);
+        ctx.clearStatus();
+        showDone(ctx, { created, name, when, noteLost });
+        if (candidateId !== undefined)
+          window.dispatchEvent(
+            new CustomEvent('beauessence:calendar-booking-created', {
+              detail: { candidateId }
+            })
+          );
+      },
+      failureMessage: (error) => {
+        submitting = false;
+        return failed(ctx, error);
+      }
+    });
+  } finally {
+    submitting = false;
+  }
+}
+
+// ---- 接線 ----
+
+async function leave(ctx) {
+  if (
+    touched &&
+    !(await ctx.confirm('這一筆還沒建立。離開會清掉填到一半的內容。', {
+      confirmLabel: '清掉並離開',
+      cancelLabel: '繼續填'
+    }))
+  )
+    return;
+  clear(ctx);
+  ctx.back();
+}
+
+let bound = false;
+export function bindBookingPage(ctx) {
+  if (bound) return;
+  bound = true;
+  const { elements } = ctx;
+  const form = elements['booking-form'];
+  fillChoices(ctx);
+  // 自己驗，說明寫在欄位旁邊，不用瀏覽器的英文氣泡。
+  form.noValidate = true;
+  form.addEventListener('submit', (event) => void submit(ctx, event));
+  form.addEventListener('change', ({ target }) => {
+    if (target.name === 'bookingKind') {
+      kind = target.value;
+      slotId = undefined;
+      if (kind === 'initial') {
+        followUp = undefined;
+        registering = false;
+      }
+      draw(ctx);
+    } else if (target.name === 'returningSource') {
+      registering = target.value === 'pre_launch';
+      slotId = undefined;
+      draw(ctx);
+    }
+  });
+  // 改過的欄位修好了就收掉說明；還沒修好不搶先換字（R-8）。國籍換了，電話欄原本
+  // 的說明也跟著換成對應的那一句。
+  for (const type of ['input', 'change'])
+    form.addEventListener(type, ({ target }) => {
+      touched = true;
+      const field = target.closest('fieldset[aria-describedby]') ?? target;
+      if (field.id in CHECKS && !issueOf(field, ctx)) ctx.showFieldError(field);
+      if (field.id === 'booking-consultant') ctx.showFieldError(field);
+      const phone = elements['booking-phone'];
+      if (target.name === 'nationality' && phone.hasAttribute('aria-invalid'))
+        ctx.showFieldError(phone, issueOf(phone, ctx));
+      if (target === phone || target.name === 'nationality') syncPhone(ctx);
+    });
+  elements['booking-returning'].addEventListener('click', ({ target }) => {
+    const pick = target.closest('[data-booking-pick]');
+    if (pick !== null) {
+      openFollowUp(ctx, pick.dataset.bookingPick);
+      elements['booking-returning']
+        .querySelector('[data-booking-change]')
+        ?.focus();
+    } else if (target.closest('[data-booking-change]') !== null) {
+      followUp = undefined;
+      slotId = undefined;
+      draw(ctx);
+      elements['booking-returning'].querySelector('button, input')?.focus();
+    }
+  });
+  const startOver = () => {
+    clear(ctx);
+    ctx.clearStatus();
+    showForm(ctx);
+    draw(ctx);
+    elements['booking-heading'].focus({ preventScroll: true });
+  };
+  elements['booking-heading'].tabIndex = -1;
+  elements['booking-draft-clear'].addEventListener('click', startOver);
+  elements['booking-suggestion-clear'].addEventListener('click', startOver);
+  elements['booking-leave'].addEventListener('click', () => void leave(ctx));
+  elements['booking-done'].addEventListener('click', ({ target }) => {
+    const see = target.closest('[data-booking-see]');
+    if (see !== null) ctx.goToAppointment(see.dataset.bookingSee);
+    else if (target.closest('[data-booking-again]') !== null) startOver();
+  });
+}
