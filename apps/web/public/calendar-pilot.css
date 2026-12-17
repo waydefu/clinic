@@ -462,6 +462,10 @@ a.cp-button {
 .cp-undelivered [data-takeover-notices] > p {
   margin: 0;
 }
+/* 每筆有一顆按鈕：兩顆之間留空，不貼在一起。 */
+.cp-undelivered [data-takeover-notices] .cp-list {
+  gap: var(--space-xs);
+}
 .cp-undelivered .cp-list-item .cp-actions {
   align-items: center;
   margin-inline-start: auto;
@@ -710,7 +714,6 @@ a.cp-button {
   padding: var(--space-md);
 }
 .cp-correction > .cp-row:first-child {
-  flex-wrap: nowrap;
   align-items: flex-start;
   position: sticky;
   top: 0;
@@ -721,7 +724,7 @@ a.cp-button {
   background: var(--surface);
 }
 .cp-correction > .cp-row:first-child > div:first-child {
-  flex: 1 1 0;
+  flex: 1 1 auto;
 }
 .cp-correction > .cp-row:first-child > .cp-button {
   flex: none;
