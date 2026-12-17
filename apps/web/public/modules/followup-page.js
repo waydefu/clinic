@@ -138,7 +138,12 @@ const line = (text, retry) =>
 export function contactsHtml({ rows, truncated }, state, today, status) {
   if (rows === undefined)
     return status === 'error'
-      ? line('要聯絡的客人暫時讀不到。', true)
+      ? line(
+          globalThis.navigator?.onLine === false
+            ? '目前沒有網路，要聯絡的客人要連線才看得到。'
+            : '要聯絡的客人暫時讀不到。',
+          true
+        )
       : line('讀取中…');
   const { now, later } = splitContacts(rows, today);
   const list = (items) =>

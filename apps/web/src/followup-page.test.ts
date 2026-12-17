@@ -145,6 +145,11 @@ describe('the block around the rows', () => {
     expect(
       contactsHtml({ rows: undefined } as any, state, TODAY, 'loading')
     ).toContain('讀取中…');
+    vi.stubGlobal('navigator', { onLine: false });
+    expect(
+      contactsHtml({ rows: undefined } as any, state, TODAY, 'error')
+    ).toContain('目前沒有網路');
+    vi.unstubAllGlobals();
     expect(
       contactsHtml({ rows: [row()], truncated: true }, state, TODAY, 'ready')
     ).toContain('只列出前面的 1 位');
