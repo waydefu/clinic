@@ -568,6 +568,15 @@ export function initializeBusinessView({
   onAccessInvalidated = () => {}
 } = {}) {
   if (!root || !root.isConnected || !authorized()) return () => {};
+  // 分頁膠囊與大數字的樣式放在設定頁那份樣式表；打開用量與匯出時才載入。
+  const head = root.ownerDocument?.head;
+  if (head && !head.querySelector('link[data-business-styles]')) {
+    const sheet = root.ownerDocument.createElement('link');
+    sheet.rel = 'stylesheet';
+    sheet.href = '../workbench-settings.css';
+    sheet.dataset.businessStyles = '';
+    head.append(sheet);
+  }
   observeBusinessAccessChanges(target, storage);
   const availability = root.querySelector('#business-availability');
   const content = root.querySelector('#business-content');

@@ -34,6 +34,11 @@ export const auditLabels = {
   announcement_saved: '儲存公告',
   maintenance_saved: '儲存維護設定',
   release_recorded: '新增發布紀錄',
+  session_authenticated: '登入工作臺',
+  session_logged_out: '登出工作臺',
+  delegation_toggled: '開關刪除委派',
+  delegation_authorization_added: '新增授權碼',
+  delegation_authorization_toggled: '啟用或停用授權碼',
   calendar_projection_synced: '日曆同步成功',
   calendar_projection_dead_lettered: '日曆同步失敗（死信）',
   calendar_projection_requeued: '死信重新排入'
@@ -283,7 +288,7 @@ export function renderAudit(state, filter) {
       const title =
         heading === day ? '' : `<h4 class="st-day-title">${heading}</h4>`;
       day = heading;
-      return `${title}<div class="st-item audit-row" data-audit-row="${escapeHtml(event.appointmentId)}"><span><span class="st-time">${escapeHtml(clock(event.occurredAt))}</span><strong>${escapeHtml(auditLabels[event.action] ?? event.action)}</strong> ${escapeHtml(appointmentTarget(state, event.appointmentId))} ${detail}</span><span class="st-mute">${who === undefined ? '' : escapeHtml(who.label)}</span></div>`;
+      return `${title}<div class="st-item audit-row" data-audit-row="${escapeHtml(event.appointmentId)}"><span><span class="st-time">${escapeHtml(clock(event.occurredAt))}</span><strong>${escapeHtml(auditLabels[event.action] ?? '其他操作')}</strong> ${escapeHtml(appointmentTarget(state, event.appointmentId))} ${detail}</span><span class="st-mute">${who === undefined ? '' : escapeHtml(who.label)}</span></div>`;
     })
     .join('');
 }

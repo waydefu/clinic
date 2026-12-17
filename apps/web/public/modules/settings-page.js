@@ -128,23 +128,79 @@ function unsavableText({ title, body }) {
   return undefined;
 }
 
+// 標題在上、內文一行一段；預覽與「別人剛存的公告」共用。
+const announcementLines = (title, body) =>
+  [['strong', title], ...body.split('\n').map((line) => ['p', line])].map(
+    ([tag, text]) =>
+      Object.assign(document.createElement(tag), { textContent: text })
+  );
+
 /** 客人會看到的樣子；草稿客人看不到。 */
 function paintAnnouncementPreview(ctx) {
   const { status, title, body } = announcementFields(ctx);
-  const box = ctx.elements['announcement-preview'];
-  const lines =
-    status === 'published'
-      ? [['strong', title], ...body.split('\n').map((line) => ['p', line])]
-      : [['p', '草稿，客人看不到。']];
-  box.replaceChildren(
-    ...lines.map(([tag, text]) =>
-      Object.assign(document.createElement(tag), { textContent: text })
-    )
+  ctx.elements['announcement-preview'].replaceChildren(
+    ...(status === 'published'
+      ? announcementLines(title, body)
+      : [
+          Object.assign(document.createElement('p'), {
+            textContent: '草稿，客人看不到。'
+          })
+        ])
   );
+}
+
+// 別人先存的那一版：唯讀放在表單下方，按「改用這一版」才換掉欄位。
+function theirsBlock(ctx) {
+  const form = ctx.elements['announcement-form'];
+  let box = form.querySelector('#announcement-theirs');
+  if (box === null) {
+    box = document.createElement('div');
+    box.id = 'announcement-theirs';
+    box.className = 'st-card';
+    box.hidden = true;
+    form.append(box);
+  }
+  return box;
+}
+function showTheirs(ctx, draft) {
+  const box = theirsBlock(ctx);
+  const label = Object.assign(document.createElement('h3'), {
+    textContent: '別人剛存的公告'
+  });
+  const use = Object.assign(document.createElement('button'), {
+    type: 'button',
+    className: 'button button-secondary',
+    textContent: '改用這一版'
+  });
+  use.addEventListener('click', () => {
+    fillAnnouncement(ctx, draft);
+    box.hidden = true;
+  });
+  box.replaceChildren(
+    label,
+    ...announcementLines(draft.title, draft.body),
+    use
+  );
+  box.hidden = false;
+}
+// 衝突後：欄位留著，只把版本號換成最新並顯示別人那一版；讀不到就維持原樣並說明。
+async function keepMineShowTheirs(ctx, latest) {
+  try {
+    const theirs = latest ?? (await readAnnouncementDraft());
+    announcementRevision = theirs.revision;
+    showTheirs(ctx, theirs);
+  } catch {
+    ctx.message(
+      '別人剛改過公告，現在讀不到最新內容，請稍後再存。',
+      'error',
+      'announcement-form-status'
+    );
+  }
 }
 
 function fillAnnouncement(ctx, draft) {
   const { elements } = ctx;
+  theirsBlock(ctx).hidden = true;
   elements['announcement-status'].value = draft.status;
   elements['announcement-title'].value = draft.title;
   elements['announcement-body'].value = draft.body;
@@ -703,16 +759,15 @@ export function bindSettingsPages(ctx) {
             saved.body !== fields.body ||
             saved.status !== fields.status
           ) {
-            announcementRevision = undefined;
-            announcementLoad = undefined;
-            loadAnnouncement(ctx);
+            keepMineShowTheirs(ctx, saved);
             return message(
-              '公告後來又被別人改過，已換成最新的內容，你剛才寫的沒有存到。',
+              '別人剛改過公告。你寫的還在；要用你的，再按一次儲存。',
               'error',
               'announcement-form-status'
             );
           }
           announcementRevision = saved.revision;
+          theirsBlock(ctx).hidden = true;
           message(
             fields.status === 'published'
               ? '公告已儲存，客人看得到了。'
@@ -723,11 +778,8 @@ export function bindSettingsPages(ctx) {
         },
         failureMessage: (error) => {
           if (error.code === 'CONFLICT') {
-            // 別人剛改過：換成最新的內容，請主管看過再存。
-            announcementLoad = undefined;
-            announcementRevision = undefined;
-            loadAnnouncement(ctx);
-            return '別人剛改過公告，已換成最新的內容，請確認後再存。';
+            keepMineShowTheirs(ctx);
+            return '別人剛改過公告。你寫的還在；要用你的，再按一次儲存。';
           }
           if (error.code === 'VALIDATION_FAILED')
             return '公告沒有存到：標題或內容有不能用的字，請拿掉特殊符號或表情符號再存。';
