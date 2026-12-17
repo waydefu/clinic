@@ -510,6 +510,11 @@ export function toListRecord(
     isUtcIsoTimestamp(data['patientRescheduledAt'])
       ? { patientRescheduledAt: data['patientRescheduledAt'] }
       : {}),
+    // Only the server writes this channel, and only for a patient's own create.
+    ...((data?.['privacyNotice'] as { channel?: unknown } | null | undefined)
+      ?.channel === 'online'
+      ? { bookedOnline: true as const }
+      : {}),
     ...(data?.['nhiCardMissing'] === true
       ? { nhiCardMissing: true as const }
       : {}),

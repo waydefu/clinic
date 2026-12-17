@@ -57,6 +57,8 @@ export interface AppointmentRecord {
   readonly patientCancelledAt?: string;
   /** Staff-only: when the patient last moved their own appointment. */
   readonly patientRescheduledAt?: string;
+  /** Staff-only: the patient booked it online, not the counter. */
+  readonly bookedOnline?: true;
   /** Attention only: no archive identity or history is disclosed. */
   readonly identityReviewRequired?: true;
 }

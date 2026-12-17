@@ -915,6 +915,9 @@ export class AppointmentApplicationService {
         ...(patientScope || record.patientRescheduledAt === undefined
           ? {}
           : { patientRescheduledAt: record.patientRescheduledAt }),
+        ...(patientScope || record.bookedOnline !== true
+          ? {}
+          : { bookedOnline: true as const }),
         ...(patientScope || record.identityReviewRequired !== true
           ? {}
           : { identityReviewRequired: true as const })

@@ -2014,7 +2014,7 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     }
   });
 
-  it('returns patientCancelledAt and patientRescheduledAt on the staff clinic list only', async () => {
+  it('returns who cancelled, moved or booked online on the staff clinic list only', async () => {
     const patients = new InMemoryPatientDirectory();
     const { service } = createBoundService(patients);
     patients.appointments.push({
@@ -2025,7 +2025,8 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
       status: 'cancelled',
       startsAt: '2026-07-25T04:00:00.000Z',
       patientCancelledAt: '2026-07-24T04:00:00.000Z',
-      patientRescheduledAt: '2026-07-23T04:00:00.000Z'
+      patientRescheduledAt: '2026-07-23T04:00:00.000Z',
+      bookedOnline: true
     });
     const clinic = await service.list('clinic', {
       actorId: 'actor_verified_001',
@@ -2033,7 +2034,8 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     });
     expect(clinic.appointments[0]).toMatchObject({
       patientCancelledAt: '2026-07-24T04:00:00.000Z',
-      patientRescheduledAt: '2026-07-23T04:00:00.000Z'
+      patientRescheduledAt: '2026-07-23T04:00:00.000Z',
+      bookedOnline: true
     });
     const mine = await service.list('mine', {
       actorId: 'patient_opaque_101',
@@ -2042,6 +2044,7 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     });
     expect(mine.appointments[0]).not.toHaveProperty('patientCancelledAt');
     expect(mine.appointments[0]).not.toHaveProperty('patientRescheduledAt');
+    expect(mine.appointments[0]).not.toHaveProperty('bookedOnline');
   });
 
   it('creates a follow-up when the stored active pointer names a cancelled follow-up', async () => {

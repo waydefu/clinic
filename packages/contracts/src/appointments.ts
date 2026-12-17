@@ -256,6 +256,8 @@ export const GetAppointmentResponseSchema = z
     patientCancelledAt: UtcIsoTimestampSchema.optional(),
     /** Staff clinic list only: when the patient last moved their own appointment. */
     patientRescheduledAt: UtcIsoTimestampSchema.optional(),
+    /** Staff clinic list only: the patient booked it online, not the counter. */
+    bookedOnline: z.literal(true).optional(),
     /**
      * Staff clinic list only: the follow-up decision already recorded on the
      * server, so a second counter stops listing the visit as still pending.
