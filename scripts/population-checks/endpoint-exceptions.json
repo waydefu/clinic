@@ -1,0 +1,169 @@
+[
+  {
+    "controller": "apps/api/src/business-delivery/business-delivery.controller.ts",
+    "method": "monthlyUsage",
+    "rule": "query",
+    "param": "query",
+    "reason": "MonthlyUsageQuerySchema.parse(query) runs in business-delivery.application-service.ts:95; the controller forwards the raw query."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-delivery.controller.ts",
+    "method": "acknowledge",
+    "rule": "param",
+    "param": "milestoneId",
+    "reason": "Service checks milestoneId against the two known literals (business-delivery.application-service.ts:152) and rejects anything else."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-delivery.controller.ts",
+    "method": "acknowledge",
+    "rule": "body",
+    "param": "body",
+    "reason": "MilestoneAcknowledgementRequestSchema.parse(body) runs in business-delivery.application-service.ts:155."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-export.controller.ts",
+    "method": "create",
+    "rule": "body",
+    "param": "body",
+    "reason": "CreateBusinessExportRequestSchema.parse(body) runs in business-export.application-service.ts:79."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-export.controller.ts",
+    "method": "get",
+    "rule": "param",
+    "param": "exportId",
+    "reason": "Service tests exportId with EXPORT_ID and answers 404 (business-export.application-service.ts:125), not the generic 400."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-export.controller.ts",
+    "method": "download",
+    "rule": "response",
+    "reason": "CSV file download through @Res({ passthrough }) with attachment headers; the body is text/csv, not a contracts JSON schema."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-export.controller.ts",
+    "method": "download",
+    "rule": "param",
+    "param": "exportId",
+    "reason": "Service tests exportId with EXPORT_ID and answers 404 (business-export.application-service.ts:138)."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-export.controller.ts",
+    "method": "revoke",
+    "rule": "param",
+    "param": "exportId",
+    "reason": "Service tests exportId with EXPORT_ID and answers 404 (business-export.application-service.ts:155)."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-export.controller.ts",
+    "method": "revoke",
+    "rule": "body",
+    "param": "body",
+    "reason": "RevokeBusinessExportRequestSchema.parse(body) runs in business-export.application-service.ts:156."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-retention.controller.ts",
+    "method": "archive",
+    "rule": "body",
+    "param": "body",
+    "reason": "RetentionPatientRequestSchema.parse(body) runs in business-retention.application-service.ts:82."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-retention.controller.ts",
+    "method": "restore",
+    "rule": "body",
+    "param": "body",
+    "reason": "RetentionPatientRequestSchema.parse(body) runs in business-retention.application-service.ts:105."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-retention.controller.ts",
+    "method": "searchPatients",
+    "rule": "body",
+    "param": "body",
+    "reason": "PatientSearchQuerySchema.parse(body) runs in business-retention.application-service.ts:137."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-retention.controller.ts",
+    "method": "identityCandidates",
+    "rule": "query",
+    "param": "patientId",
+    "reason": "OpaqueIdentifierSchema.parse(patientId) runs in business-retention.application-service.ts:123."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-retention.controller.ts",
+    "method": "confirmArchivedIdentity",
+    "rule": "body",
+    "param": "body",
+    "reason": "ConfirmArchivedIdentityRequestSchema.parse(body) runs in business-retention.application-service.ts:164."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-retention.controller.ts",
+    "method": "permanentlyDelete",
+    "rule": "body",
+    "param": "body",
+    "reason": "PermanentDeletePatientRequestSchema.parse(body) runs in business-retention.application-service.ts:184."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-retention.controller.ts",
+    "method": "setLegalHold",
+    "rule": "body",
+    "param": "body",
+    "reason": "SetPatientLegalHoldRequestSchema.parse(body) runs in business-retention.application-service.ts:207."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-retention.controller.ts",
+    "method": "pendingDeletion",
+    "rule": "query",
+    "param": "query",
+    "reason": "PendingPatientDeletionQuerySchema.parse(query) runs in business-retention.application-service.ts:237."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
+    "method": "create",
+    "rule": "body",
+    "param": "body",
+    "reason": "CreateBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:70."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
+    "method": "get",
+    "rule": "param",
+    "param": "terminationId",
+    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:94)."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
+    "method": "acknowledge",
+    "rule": "param",
+    "param": "terminationId",
+    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:122)."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
+    "method": "acknowledge",
+    "rule": "body",
+    "param": "body",
+    "reason": "BusinessTerminationAcknowledgementRequestSchema.parse(body) runs in business-termination.application-service.ts:123."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
+    "method": "close",
+    "rule": "param",
+    "param": "terminationId",
+    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:156)."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
+    "method": "close",
+    "rule": "body",
+    "param": "body",
+    "reason": "CloseBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:157."
+  },
+  {
+    "controller": "apps/api/src/schedule/schedule.controller.ts",
+    "method": "listSlots",
+    "rule": "query",
+    "param": "kind",
+    "reason": "assertInternalTestSlotKind (schedule.application-service.ts:168) accepts only initial or follow_up; no contracts query schema exists for the slots filter."
+  }
+]
