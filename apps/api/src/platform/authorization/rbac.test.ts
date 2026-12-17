@@ -203,6 +203,18 @@ describe('contact permission (CONTACT-TASKS-2026-12-17)', () => {
   });
 });
 
+describe('calendar delivery failures permission (OWNER-ANSWERS-2026-12-17)', () => {
+  it('belongs to the manager and the maintainer only', () => {
+    expect(
+      ROLES.filter((role) =>
+        CANDIDATE_ROLE_PERMISSIONS[role].includes(
+          'read_calendar_delivery_failures'
+        )
+      ).sort()
+    ).toEqual(['manager', 'system_admin']);
+  });
+});
+
 describe('createRbacAppointmentPolicy', () => {
   it('permits a front-desk create', async () => {
     const policy = createRbacAppointmentPolicy(() => 'front_desk');

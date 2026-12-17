@@ -68,6 +68,9 @@ export type Permission =
   // CONTACT-TASKS-2026-12-17: read the customers-to-call list and record a call
   // result or hand it to another consultant. Not for the consultant role
   | 'manage_contacts'
+  // OWNER-ANSWERS-2026-12-17: appointments that never reached Google Calendar.
+  // Manager and maintainer only, not the front desk or the consultant.
+  | 'read_calendar_delivery_failures'
   | 'decide_follow_up'
   | 'publish_schedule'
   | 'assign_case_manager'
@@ -142,6 +145,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'assign_consultant',
     'set_patient_flag',
     'manage_contacts',
+    'read_calendar_delivery_failures',
     'decide_follow_up',
     'publish_schedule',
     'assign_case_manager',
@@ -169,6 +173,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'assign_consultant',
     'set_patient_flag',
     'manage_contacts',
+    'read_calendar_delivery_failures',
     'decide_follow_up',
     'publish_schedule',
     'assign_case_manager',

@@ -1,5 +1,6 @@
 import type { AuthenticationContext } from '../../auth/authentication-context.js';
 import type { AppointmentAuthorizationPolicy } from '../../appointments/appointment.policy.js';
+import type { CalendarDeliveryAuthorizationPolicy } from '../../calendar/calendar-delivery.application-service.js';
 import type { ContactAuthorizationPolicy } from '../../contacts/contact.application-service.js';
 import type { ConsultantAuthorizationPolicy } from '../../consultants/consultant.application-service.js';
 import type { ScheduleAuthorizationPolicy } from '../../schedule/schedule.policy.js';
@@ -260,6 +261,24 @@ export function createScheduleAuthorizationPolicy(
           accountActive: true,
           // WP-B5-1A: schedule-grid reads use the existing create gate.
           permission: 'create_appointment',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
+    }
+  };
+}
+
+export function createCalendarDeliveryAuthorizationPolicy(
+  resolveRole: RoleResolver
+): CalendarDeliveryAuthorizationPolicy {
+  return {
+    assertCanRead(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'read_calendar_delivery_failures',
           scope: { kind: 'any' }
         });
         resolve();
