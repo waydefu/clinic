@@ -94,7 +94,6 @@ export async function createPatientInitialBooking(
   await page.locator('#patient-phone').fill(phone);
   await fillBirthDate(page, birth);
   await chooseNationality(page);
-  await page.locator('#privacy-consent').check();
   await page.locator('#synthetic-confirmation').check();
   await submitBooking(page);
 }

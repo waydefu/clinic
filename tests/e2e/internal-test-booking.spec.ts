@@ -392,7 +392,6 @@ async function fillPatientCreateForm(page: Page): Promise<void> {
   await page.locator('#patient-phone').fill('0912345678');
   await fillBirthDate(page, { month: '05', day: '20' });
   await chooseNationality(page);
-  await page.locator('#privacy-consent').check();
   await page.locator('#synthetic-confirmation').check();
 }
 
@@ -2018,7 +2017,6 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.locator('#patient-phone').fill('0922333444');
     await fillBirthDate(page, { month: '11', day: '02' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#synthetic-confirmation-error')).toContainText(
       sentToServer

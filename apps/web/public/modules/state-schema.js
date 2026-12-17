@@ -6,7 +6,7 @@ import {
 import { cloneSchedule, generateSlots } from './schedule-engine.js';
 
 // v6 → v7（2026-07-28）：移除會讓人誤以為瀏覽器保存正式政策版本的
-// `policyVersion`。這個合成流程只有 UI-only「已閱讀告知草稿」gate，沒有政策版本、
+// `policyVersion`。這個合成流程只告知、不收同意，沒有政策版本、
 // 顯示時間或接受證據；換鍵才能讓已存在的 v6 localStorage 一併淘汰舊欄位。
 // v7 → v8（2026-09-13）：stored role `admin` → canonical `manager`。localStorage
 // 鍵名維持 v7，避免多一個 legacy key 字串把 /index.html total gzip 推過 92 KiB；

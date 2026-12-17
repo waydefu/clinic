@@ -450,7 +450,6 @@ async function prepareFilledBookingDetails(page: Page): Promise<void> {
   await page
     .locator('#patient-note')
     .fill('合成截圖基準資料；禁止輸入真實病患資料。');
-  await page.locator('#privacy-consent').check();
   await page.locator('#synthetic-confirmation').check();
   await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
 }

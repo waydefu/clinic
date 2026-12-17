@@ -848,10 +848,6 @@ function patientInput() {
   };
 }
 
-function patientIntake() {
-  return { ...patientInput(), privacyConsent: true };
-}
-
 // domain 的欄位名 → 畫面上「該把錯誤放哪裡、焦點帶到哪裡」。生日兩格只有一則
 // 錯誤，掛在分組下方，焦點帶到月份；國籍的焦點帶到第一個選項。
 const FIELD_UI = {
@@ -1189,11 +1185,7 @@ bindSlotTabs('patient-slot-months', 'month', (value) => {
   slots.style.minHeight = `${height}px`;
 });
 
-for (const field of [
-  ...formFields,
-  'synthetic-confirmation',
-  'privacy-consent'
-])
+for (const field of [...formFields, 'synthetic-confirmation'])
   elements[field].addEventListener('input', updateSubmitState);
 
 // 告知入口是真的 `<a href="/privacy">`：沒有 JavaScript 時它仍然是一條走得到
@@ -1214,49 +1206,11 @@ elements['open-privacy-policy'].addEventListener('click', (event) => {
   )
     return;
   event.preventDefault();
-  void openPolicyDialog({
-    onRead: () => {
-      elements['privacy-consent'].checked = true;
-      elements['privacy-consent-error'].hidden = true;
-      elements['privacy-consent-error'].textContent = '';
-      updateSubmitState();
-      message('已標記為讀過告知草稿；系統未保存正式同意紀錄。', 'success');
-    }
-  }).catch(() => {
+  void openPolicyDialog().catch(() => {
     window.location.assign(elements['open-privacy-policy'].href);
   });
 });
 
-// 從政策頁按「已閱讀草稿，回到預約」回來時帶著 ?notice-read=1。
-//
-// 政策頁刻意沒有任何指令碼，所以 UI 閱讀狀態只能靠網址帶回來。勾選是**看得見
-// 地**被打勾，而且隨時可以取消。旗標本身不含任何個人資料，也不是正式同意或
-// 告知證據；目前沒有保存政策版本、顯示時間或接受紀錄。
-//
-// 讀完就把它從網址上抹掉：留著會讓重新整理或分享出去的連結永遠自帶已讀狀態。
-function applyNoticeReadFromUrl() {
-  const url = new URL(window.location.href);
-  if (url.searchParams.get('notice-read') !== '1') return;
-  elements['privacy-consent'].checked = true;
-  elements['privacy-consent-error'].hidden = true;
-  url.searchParams.delete('notice-read');
-  window.history.replaceState(
-    {},
-    '',
-    `${url.pathname}${url.search}${url.hash}`
-  );
-  message(
-    '已套用測試用的「已閱讀草稿」勾選；系統未保存正式同意紀錄。',
-    'success'
-  );
-}
-elements['privacy-consent'].addEventListener('change', () => {
-  if (elements['privacy-consent'].checked) {
-    elements['privacy-consent-error'].hidden = true;
-    elements['privacy-consent-error'].textContent = '';
-  }
-  updateSubmitState();
-});
 elements['synthetic-confirmation'].addEventListener('change', () => {
   if (elements['synthetic-confirmation'].checked) {
     elements['synthetic-confirmation-error'].hidden = true;
@@ -1361,18 +1315,6 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       );
       return;
     }
-    if (!elements['privacy-consent'].checked) {
-      elements['privacy-consent-error'].textContent =
-        '請先閱讀個人資料蒐集告知草稿並勾選確認。';
-      elements['privacy-consent-error'].hidden = false;
-      elements['privacy-consent'].focus();
-      message(
-        '尚未送出：請先閱讀個人資料蒐集告知草稿並勾選確認。',
-        'error',
-        'patient-submit-status'
-      );
-      return;
-    }
     if (!elements['synthetic-confirmation'].checked) {
       elements['synthetic-confirmation-error'].textContent = apiMode
         ? API_STORAGE_NOTICE.confirmationError
@@ -1402,7 +1344,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       slotId: selectedSlotId,
       ...(reuseReturn
         ? {}
-        : { patient: patientInput(), intake: patientIntake() }),
+        : { patient: patientInput(), intake: patientInput() }),
       bookingKind: selectedBookingType,
       // 患者端一次只選一個項目（那一步是兩張大卡片，不是清單）；工作臺的
       // 建立表單才是可複選的（W5）。送出的形狀一致，都是陣列。
@@ -1425,9 +1367,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     action: () => {
       if (
         bookingRequest().body !== request.body ||
-        (!reuseReturn &&
-          (!elements['privacy-consent'].checked ||
-            !elements['synthetic-confirmation'].checked))
+        (!reuseReturn && !elements['synthetic-confirmation'].checked)
       ) {
         throw new Error('預約內容已變更，請先確認原請求結果再送出。');
       }
@@ -2161,7 +2101,6 @@ try {
     message('已載入診所發布的門診時段。', 'success');
     await restoreProgress().catch(() => {});
     // 測試閱讀確認需覆寫載入成功訊息。
-    applyNoticeReadFromUrl();
   }
 } catch (error) {
   stateReadPending = false;
