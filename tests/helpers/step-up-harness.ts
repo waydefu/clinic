@@ -86,8 +86,8 @@ export function makeHarness(
   const codeAt = async (offsetSteps = 0, actorId = ACTOR.actorId) =>
     totpCode(await secretOf(actorId), stepUpCounterAt(clock.ms) + offsetSteps);
 
-  /** Enrolls the actor end to end; the clock ends one step later. */
-  const enroll = async () => {
+  /** Starts enrollment (session and permit seeded) and returns the secret. */
+  const startEnrollment = async () => {
     seedSession(ACTOR.sessionId);
     seedPermit();
     await service.enrollStart(ACTOR, PERMIT, 'reauth_token_alpha');
@@ -101,7 +101,15 @@ export function makeHarness(
       actorId: ACTOR.actorId,
       factorVersion: pending.factorVersion
     });
-    const code = totpCode(secret, stepUpCounterAt(clock.ms));
+    return secret;
+  };
+  const pendingCode = (secret: Uint8Array) =>
+    totpCode(secret, stepUpCounterAt(clock.ms));
+
+  /** Enrolls the actor end to end; the clock ends one step later. */
+  const enroll = async () => {
+    const secret = await startEnrollment();
+    const code = pendingCode(secret);
     await service.enrollConfirm(ACTOR, PERMIT, code, 'reauth_token_alpha');
     clock.ms += 30_000;
     return { secret, enrollCode: code };
@@ -117,6 +125,8 @@ export function makeHarness(
     seedPermit,
     secretOf,
     codeAt,
+    startEnrollment,
+    pendingCode,
     enroll
   };
 }

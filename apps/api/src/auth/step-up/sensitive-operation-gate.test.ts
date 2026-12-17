@@ -135,6 +135,25 @@ describe('SensitiveOperationGate in server mode', () => {
     );
   });
 
+  it('refuses when the clock value cannot be read', async () => {
+    const h = await verified();
+    expect(
+      await refusal(h.gate.assertFresh(input(h, { now: 'garbage' })))
+    ).toBe('STEP_UP_REQUIRED');
+  });
+
+  it('asks for a new code, not a new login, when only the verification fields are damaged', async () => {
+    const h = await verified();
+    const session = h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`);
+    h.db.seed(`calendar_pilot_sessions/${ACTOR.sessionId}`, {
+      ...session,
+      stepUpId: 'x'
+    });
+    expect(await refusal(h.gate.assertFresh(input(h)))).toBe(
+      'STEP_UP_REQUIRED'
+    );
+  });
+
   it('refuses a verification whose length is not the fixed 600 seconds', async () => {
     const h = await verified();
     const session = h.db.read(

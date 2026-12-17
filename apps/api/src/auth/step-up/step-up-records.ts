@@ -1,5 +1,6 @@
 import type { Firestore } from 'firebase-admin/firestore';
 import { z } from 'zod';
+import { UtcIsoTimestampSchema } from '@beauessence/contracts';
 import { STEP_UP_VALIDITY_SECONDS } from '@beauessence/domain/step-up.node';
 
 import {
@@ -17,7 +18,7 @@ export const STEP_UP_COLLECTIONS = {
   sessions: 'calendar_pilot_sessions'
 } as const;
 
-const Iso = z.string().min(20).max(40);
+const Iso = UtcIsoTimestampSchema;
 const Version = z.number().int().min(1);
 
 export const FactorRecordSchema = z.object({
@@ -50,10 +51,14 @@ export const AttemptRecordSchema = z.object({
   lastFailureAtMs: z.number().int().nullable()
 });
 
-/** The step-up part of a session document; every field is absent until used. */
-export const SessionStepUpSchema = z.object({
+/** Who a session belongs to and whether it was ended. */
+export const SessionIdentitySchema = z.object({
   actorId: z.string().min(1),
-  revokedAt: z.string().nullable(),
+  revokedAt: z.string().nullable()
+});
+
+/** The step-up part of a session document; every field is absent until used. */
+export const SessionStepUpSchema = SessionIdentitySchema.extend({
   stepUpVerifiedAt: Iso.nullish(),
   stepUpExpiresAt: Iso.nullish(),
   stepUpId: z
@@ -101,6 +106,7 @@ export function currentStepUp(
   const verified = Date.parse(stepUpVerifiedAt);
   const expires = Date.parse(stepUpExpiresAt);
   if (
+    !Number.isFinite(nowMs) ||
     !Number.isFinite(verified) ||
     expires - verified !== STEP_UP_VALIDITY_SECONDS * 1000 ||
     verified > nowMs ||
@@ -134,20 +140,23 @@ export async function readServerStepUp(
     db.collection(STEP_UP_COLLECTIONS.sessions).doc(sessionId).get(),
     db.collection(STEP_UP_COLLECTIONS.factors).doc(actorId).get()
   ]);
-  const session = sessionSnap.exists
-    ? parseRecord(SessionStepUpSchema, sessionSnap.data())
+  const identity = sessionSnap.exists
+    ? parseRecord(SessionIdentitySchema, sessionSnap.data())
     : undefined;
   if (
-    session === undefined ||
-    session.actorId !== actorId ||
-    session.revokedAt !== null
+    identity === undefined ||
+    identity.actorId !== actorId ||
+    identity.revokedAt !== null
   )
     throw new AuthenticationRequiredError();
+  // A damaged verification field is a session that has not entered a code.
+  const session = parseRecord(SessionStepUpSchema, sessionSnap.data());
   if (!factorSnap.exists) throw new StepUpError('STEP_UP_NOT_ENROLLED');
   const factor = parseRecord(FactorRecordSchema, factorSnap.data());
   if (factor === undefined) throw new StepUpError('STEP_UP_REQUIRED');
   if (factor.status !== 'active') throw new StepUpError('STEP_UP_NOT_ENROLLED');
-  const evidence = currentStepUp(session, nowMs);
+  const evidence =
+    session === undefined ? undefined : currentStepUp(session, nowMs);
   if (evidence === undefined || evidence.factorVersion !== factor.factorVersion)
     throw new StepUpError('STEP_UP_REQUIRED');
   return evidence;

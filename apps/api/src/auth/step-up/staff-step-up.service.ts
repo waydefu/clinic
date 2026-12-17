@@ -319,7 +319,7 @@ export class StaffStepUpService {
       if (
         pending === undefined ||
         pending.sessionId !== actor.sessionId ||
-        nowMs >= Date.parse(pending.expiresAt)
+        !(nowMs < Date.parse(pending.expiresAt))
       )
         throw new StepUpError('STEP_UP_INVALID');
       const attempts = stepUpAttemptsAt(
@@ -356,6 +356,9 @@ export class StaffStepUpService {
               .where('actorId', '==', actor.actorId)
               .where('revokedAt', '==', null)
           );
+          // The session that asks must still be live when this commits.
+          if (!sessions.docs.some((doc) => doc.id === actor.sessionId))
+            throw new AuthenticationRequiredError();
           if (
             factor === 'corrupt' ||
             factor?.status === 'active' ||

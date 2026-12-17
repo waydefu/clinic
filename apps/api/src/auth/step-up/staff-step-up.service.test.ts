@@ -210,6 +210,52 @@ describe('enrollment', () => {
   });
 });
 
+describe('confirming an enrollment', () => {
+  it('refuses a correct code after the window, and a window that cannot be read', async () => {
+    const h = makeHarness();
+    const secret = await h.startEnrollment();
+    const pending = h.db.read(`staff_step_up_pending/${ACTOR.actorId}`);
+    h.clock.ms += 11 * 60_000;
+    expect(
+      code(
+        await failure(
+          h.service.enrollConfirm(ACTOR, PERMIT, h.pendingCode(secret), 'x')
+        )
+      )
+    ).toBe('STEP_UP_INVALID');
+    h.clock.ms -= 11 * 60_000;
+    h.db.seed(`staff_step_up_pending/${ACTOR.actorId}`, {
+      ...pending,
+      expiresAt: 'not-a-time-at-all-xx'
+    });
+    expect(
+      code(
+        await failure(
+          h.service.enrollConfirm(ACTOR, PERMIT, h.pendingCode(secret), 'x')
+        )
+      )
+    ).toBe('STEP_UP_INVALID');
+    expect(h.db.docs.has(`staff_step_up_factors/${ACTOR.actorId}`)).toBe(false);
+  });
+
+  it('needs its own session to be live when it commits, and binds nothing otherwise', async () => {
+    const h = makeHarness();
+    const secret = await h.startEnrollment();
+    h.db.seed(`calendar_pilot_sessions/${ACTOR.sessionId}`, {
+      ...h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`),
+      revokedAt: new Date(h.clock.ms).toISOString()
+    });
+    await expect(
+      h.service.enrollConfirm(ACTOR, PERMIT, h.pendingCode(secret), 'x')
+    ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    expect(h.db.docs.has(`staff_step_up_factors/${ACTOR.actorId}`)).toBe(false);
+    expect(h.db.docs.has(`staff_step_up_pending/${ACTOR.actorId}`)).toBe(true);
+    expect(h.db.read(`staff_step_up_permits/${ACTOR.actorId}`)).toMatchObject({
+      usedAt: null
+    });
+  });
+});
+
 describe('verify', () => {
   it('refuses in firebase mode', async () => {
     const h = makeHarness({ mode: 'firebase' });
@@ -333,6 +379,28 @@ describe('verify', () => {
     const events = h.db.auditEvents().map((event) => event['event']);
     expect(events).toContain('locked');
     expect(events).toContain('session_revoked');
+  });
+
+  it('answers locked when a lock lands while the key service is still opening the secret', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    const correct = await h.codeAt();
+    const open = h.keys.decrypt.bind(h.keys);
+    h.keys.decrypt = (cipher, binding) => {
+      h.db.seed(`staff_step_up_attempts/${ACTOR.actorId}`, {
+        consecutiveFailures: 5,
+        lockCycle: 1,
+        lockedUntilMs: h.clock.ms + 15 * 60_000,
+        lastFailureAtMs: h.clock.ms
+      });
+      return open(cipher, binding);
+    };
+    expect(code(await failure(h.service.verify(ACTOR, correct)))).toBe(
+      'STEP_UP_LOCKED'
+    );
+    expect(
+      h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`)
+    ).not.toHaveProperty('stepUpId');
   });
 
   it('counts per account, so another session does not reset it', async () => {
