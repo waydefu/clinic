@@ -75,7 +75,7 @@ export function resolvePublishedSlot(schedule, slotId, existing) {
     }
     return onGrid;
 }
-const MONTH_PATTERN = /^(\d{4})-(0[1-9]|1[0-2])$/;
+const MONTH_PATTERN = /^(20\d{2})-(0[1-9]|1[0-2])$/;
 const DAY_MS = 86_400_000;
 function monthText(year, monthIndex) {
     const date = new Date(Date.UTC(year, monthIndex, 1));

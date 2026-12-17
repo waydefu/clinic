@@ -178,6 +178,11 @@ export const ListedSlotSchema = z
   })
   .strict();
 
+/** YYYY-MM; the century is fixed so no month can fall outside the calendar code. */
+const TaipeiMonthSchema = z
+  .string()
+  .regex(/^20\d{2}-(0[1-9]|1[0-2])$/, 'Must be YYYY-MM.');
+
 export const ListSlotsQuerySchema = z
   .object({
     // An empty `kind=` has always meant "no filter".
@@ -185,10 +190,7 @@ export const ListSlotsQuerySchema = z
       (value) => (value === '' ? undefined : value),
       z.enum(['initial', 'follow_up']).optional()
     ),
-    month: z
-      .string()
-      .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
-      .optional()
+    month: TaipeiMonthSchema.optional()
   })
   .strict();
 
@@ -196,12 +198,9 @@ export const ListSlotsResponseSchema = z
   .object({
     slots: z.array(ListedSlotSchema),
     /** Taipei months (YYYY-MM) this answer covers completely for the caller. */
-    months: z.array(z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/)),
+    months: z.array(TaipeiMonthSchema),
     /** Month of the last date this caller may book; null when unlimited. */
-    lastMonth: z
-      .string()
-      .regex(/^\d{4}-(0[1-9]|1[0-2])$/)
-      .nullable()
+    lastMonth: TaipeiMonthSchema.nullable()
   })
   .strict();
 

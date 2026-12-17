@@ -363,6 +363,7 @@ describe('published schedule query', () => {
     for (const query of [
       { kind: 'other' },
       { month: '2030-13' },
+      { month: '9999-12' },
       { month: '2030-1' },
       { month: '2030-01-01' },
       { month: ['2030-01', '2030-02'] },
