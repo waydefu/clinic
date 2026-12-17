@@ -63,6 +63,7 @@ describe('W12 plain-language copy', () => {
     };
     const draft = renderSchedule(schedule, true);
     expect(draft).toContain('2030-01-02');
+    expect(draft).toContain('>週三</span>');
     expect(draft).toContain('14:00–15:00');
     expect(draft).toContain('教育訓練');
     expect(draft).toContain('休假');
@@ -72,12 +73,12 @@ describe('W12 plain-language copy', () => {
       'data-remove-closure'
     );
     expect(renderSchedule(schedule, false)).toContain('教育訓練');
-    // 沒有時寫「尚無」；舊資料沒有這個欄位也不壞。
+    // 沒有時寫清楚；舊資料沒有這個欄位也不壞。
     expect(renderSchedule({ ...schedule, closures: [] }, false)).toContain(
-      '尚無'
+      '尚無不開放的時段'
     );
     const { closures: _omitted, ...legacy } = schedule;
-    expect(renderSchedule(legacy, true)).toContain('尚無');
+    expect(renderSchedule(legacy, true)).toContain('尚無不開放的時段');
   });
 
   it('release list shows the summary, never the preview-x.y version', () => {

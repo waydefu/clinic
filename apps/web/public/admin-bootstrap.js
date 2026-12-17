@@ -2534,6 +2534,11 @@ elements['date-exception-form'].addEventListener('submit', async (event) => {
   );
 });
 
+const sameClosure = (a, b) =>
+  a.date === b.date &&
+  a.startLocalTime === b.startLocalTime &&
+  a.endLocalTime === b.endLocalTime;
+
 elements['closure-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   const entry = {
@@ -2550,13 +2555,11 @@ elements['closure-form'].addEventListener('submit', async (event) => {
     );
   await updateDraft(
     (draft) => {
-      // 同一天同起訖的舊筆以新的取代。
+      // 同一天同起訖的舊筆以新的取代；已過去的順手清掉，才不會撞到 366 筆上限。
+      const today = taipeiTodayDate();
       draft.closures = [
         ...(draft.closures ?? []).filter(
-          (item) =>
-            item.date !== entry.date ||
-            item.startLocalTime !== entry.startLocalTime ||
-            item.endLocalTime !== entry.endLocalTime
+          (item) => item.date >= today && !sameClosure(item, entry)
         ),
         entry
       ].sort(
@@ -2565,7 +2568,7 @@ elements['closure-form'].addEventListener('submit', async (event) => {
           a.startLocalTime.localeCompare(b.startLocalTime)
       );
     },
-    '不開放時段已加入營業時間草稿。',
+    '已加入草稿，發布後才生效。',
     'closure-form-status',
     event.submitter,
     '未加入草稿'
@@ -2605,7 +2608,7 @@ elements['draft-schedule'].addEventListener('click', async (event) => {
         ? `${formatFullDate(`${exception.dataset.removeException}T00:00:00+08:00`)}的日期例外`
         : `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent} 的時段`;
   if (
-    !(await confirmDialog(`確定從營業時間草稿刪除${removalTarget}？`, {
+    !(await confirmDialog(`確定刪除${removalTarget}？發布後才生效。`, {
       danger: true,
       confirmLabel: '刪除'
     }))
@@ -2623,8 +2626,9 @@ elements['draft-schedule'].addEventListener('click', async (event) => {
           (item) => item.intervals.length > 0
         );
       } else if (closure !== null)
-        draft.closures = draft.closures.filter(
-          (_, index) => index !== Number(closure.dataset.removeClosure)
+        // 用內容比對：確認框開著時背景可能換了草稿，舊的索引會刪到別筆。
+        draft.closures = (draft.closures ?? []).filter(
+          (item) => !sameClosure(item, closed)
         );
       else
         draft.dateExceptions = draft.dateExceptions.filter(
