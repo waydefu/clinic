@@ -44,7 +44,6 @@ import {
 import { promptReauthTotp } from './reauth-totp-dialog.js';
 import { clearSavedFirebaseSignIn } from './saved-firebase-sign-in.js';
 import {
-  acknowledgeTakeoverNotice,
   createAppointmentCancel,
   createBookingHandoff,
   createCandidateReview,
@@ -58,7 +57,6 @@ import {
   candidateHeadline,
   candidateSubject,
   compareRows,
-  deliveryFailureLines,
   displayTime,
   fillSlotPicker,
   outcomeMessage,
@@ -710,7 +708,17 @@ function candidateItem(candidate, correctionContext) {
   if (headline.deleted) mark.className = 'cp-mark-del';
   item.querySelector('strong').append(headline.before, mark);
   const detail = item.querySelector('.cp-detail');
-  detail.textContent = candidateDetail(candidate);
+  const handmade =
+    candidate.kind === 'unmatched' &&
+    candidate.status === 'unmatched' &&
+    candidate.suggestedPatientId === undefined;
+  const block = handmade
+    ? takeoverBlock(candidate, correctionContext.availability)
+    : undefined;
+  detail.textContent = candidateDetail(
+    candidate,
+    handmade && block === undefined
+  );
   if (detail.textContent === '') detail.remove();
   // 兩邊的時間已經在卡片上；只有時間以外的欄位變了才寫變更了什麼。
   const others = (candidate.changedFields ?? []).filter(
@@ -742,13 +750,8 @@ function candidateItem(candidate, correctionContext) {
     );
     item.querySelector('.cp-actions').append(createBooking);
   }
-  if (
-    candidate.kind === 'unmatched' &&
-    candidate.status === 'unmatched' &&
-    candidate.suggestedPatientId === undefined
-  ) {
+  if (handmade) {
     // 手打的事件：能新增就給按鈕；不能就直接寫為什麼與下一步，不等填完才說。
-    const block = takeoverBlock(candidate, correctionContext.availability);
     if (block === undefined) {
       const takeOver = document.createElement('button');
       takeOver.className = 'cp-button cp-button-primary';
@@ -767,15 +770,16 @@ function candidateItem(candidate, correctionContext) {
     }
   }
   const validation = item.querySelector('[data-validation-errors]');
-  for (const code of candidate.validationErrors) {
+  // 手打的事件已經寫了能不能新增、為什麼，不再說格式不合。
+  const errors = handmade ? [] : candidate.validationErrors;
+  for (const code of errors) {
     const error = document.createElement('li');
     error.textContent = VALIDATION_LABELS[code] ?? '有一項內容看不懂';
     validation.append(error);
   }
-  if (candidate.validationErrors.length === 0) validation.remove();
+  if (errors.length === 0) validation.remove();
   // 只有一個原因時寫成一句話，不放項目符號。
-  else if (candidate.validationErrors.length === 1)
-    validation.classList.add('cp-single');
+  else if (errors.length === 1) validation.classList.add('cp-single');
   const actions = item.querySelector('.cp-actions');
   if (
     candidate.kind === 'invalid_format' &&
@@ -971,7 +975,6 @@ async function loadTools() {
   try {
     const module = await import('../public/modules/calendar-pilot-tools.js');
     tools = module.createTools({
-      acknowledgeTakeoverNotice,
       activateFormPlaceholders,
       announce,
       appointmentsHeading,
@@ -1047,28 +1050,24 @@ const cancelAppointment = createAppointmentCancel({
     button.focus();
   }
 });
-const handOffCandidate = createBookingHandoff({
+const handoff = {
   handoffToStaffWorkbench,
   announce,
   setAwaitingCandidate: (candidateId) => {
     candidateAwaitingBooking = candidateId;
   },
   target: window
-});
+};
+const handOffCandidate = createBookingHandoff(handoff);
 const takeOverCandidate = createTakeoverHandoff({
+  ...handoff,
   // 重讀整份清單再找這一筆：伺服器沒有單筆讀取，不新增端點。
   readCandidate: async (candidateId) =>
     (await request('/calendar/candidates')).find(
       (item) => item.candidateId === candidateId
     ),
   blockOf: (fresh) => takeoverBlock(fresh, lastAvailability),
-  handoffToStaffWorkbench,
-  announce,
-  setAwaitingCandidate: (candidateId) => {
-    candidateAwaitingBooking = candidateId;
-  },
-  showError: showInlineError,
-  target: window
+  showError: showInlineError
 });
 
 /**
@@ -1185,14 +1184,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   const answer = reading === undefined ? unsent : await within(2_000, reading);
   const notices =
     readingNotices === undefined ? null : await within(2_000, readingNotices);
-  // 有要人看的接手才載入畫面檔；沒載到就在那一區寫說明，其他照常。
-  let noticeToolsError;
-  if ((notices?.items ?? []).length > 0)
-    try {
-      await loadTools();
-    } catch (error) {
-      noticeToolsError = error;
-    }
+  const noticeError = await loadNoticeView(answer, notices);
   // 先確認還是最新一次才記下來：較早的讀取不可把舊清單寫回去。
   if (leaving || turn !== renderCount) return false;
   unsent = answer;
@@ -1394,12 +1386,8 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     const undelivered = /** @type {HTMLElement} */ (
       shell.querySelector('[data-undelivered]')
     );
-    if (plan.showDeliveryFailures) showDeliveryFailures(undelivered, unsent);
-    if (noticeToolsError !== undefined) {
-      undelivered.hidden = false;
-      showToolsLoadFailure(undelivered, noticeToolsError);
-    } else if (plan.showTakeoverNotices) showTakeoverNotices(undelivered);
-    if (!plan.showDeliveryFailures && undelivered.hidden) undelivered.remove();
+    showNotices(undelivered, noticeError);
+    if (undelivered.hidden) undelivered.remove();
   }
 
   const previous = root.querySelector(':scope > .cp-shell');
@@ -1461,9 +1449,22 @@ const within = (ms, reading) =>
     new Promise((resolve) => setTimeout(resolve, ms, null))
   ]);
 
-function showDeliveryFailures(section, result) {
-  section.hidden = true;
-  if (result === null) {
+let noticeView;
+/** 有東西要列才載入那一區的畫面檔；載不到就回傳錯誤，寫在那一區，其他照常。 */
+async function loadNoticeView(...lists) {
+  if (lists.every((list) => (list?.items ?? []).length === 0)) return undefined;
+  try {
+    noticeView ??= await import('../public/modules/calendar-notices.js');
+    return undefined;
+  } catch {
+    return new Error(TOOLS_FAILED);
+  }
+}
+
+/** 還沒送到的與要看一下的畫在同一區；都沒有就整區不顯示。 */
+function showNotices(section, loadError) {
+  section.replaceChildren();
+  if (unsent === null) {
     const note = document.createElement('p');
     note.className = 'cp-alert';
     note.dataset.tone = 'error';
@@ -1477,87 +1478,40 @@ function showDeliveryFailures(section, result) {
       const release = lockButton(retry, '正在讀取…');
       if (release === undefined) return;
       const answer = await within(5_000, readDeliveryFailures());
+      const failed = await loadNoticeView(answer, takeoverNotices);
       // 等的時候整頁已經重畫：這個答案比較舊，不用。
       if (!section.isConnected) return;
       unsent = answer;
       // 重畫會拿掉剛按的按鈕：焦點放回新的按鈕，或清單的標題。
-      showDeliveryFailures(section, unsent);
-      showTakeoverNotices(section);
-      (
-        section.querySelector('button, h2') ??
-        root.querySelector('[data-candidates-heading]')
-      )?.focus();
+      showNotices(section, failed);
+      (section.querySelector('button, h2') ?? candidatesHeading())?.focus();
     });
     note.append(retry);
-    section.replaceChildren(note);
-    section.hidden = false;
-    return;
+    section.append(note);
   }
-  if (result.items.length === 0) {
-    section.replaceChildren();
-    return;
-  }
-  const heading = document.createElement('h2');
-  heading.textContent = '還沒送到 Google 日曆的預約';
-  heading.tabIndex = -1;
-  const lead = document.createElement('p');
-  lead.className = 'cp-subtle';
-  lead.textContent =
-    '診所的預約是對的，日曆上還是舊的。一直都在的話，請通知管理者。';
-  const row = (failure) => {
-    const item = document.createElement('li');
-    item.className = 'cp-list-item';
-    const [who, what] = deliveryFailureLines(failure);
-    const name = document.createElement('strong');
-    name.textContent = who;
-    const detail = document.createElement('p');
-    detail.className = 'cp-subtle';
-    detail.textContent = what;
-    item.append(name, detail);
-    return item;
-  };
-  const listOf = (failures) => {
-    const list = document.createElement('ul');
-    list.className = 'cp-list';
-    list.append(...failures.map(row));
-    return list;
-  };
-  // 先列兩筆，其餘收起來：Google 出狀況時可能有幾十筆，不能把要確認的卡推到很下面。
-  section.replaceChildren(heading, lead, listOf(result.items.slice(0, 2)));
-  const rest = result.items.slice(2);
-  if (rest.length > 0) {
-    const more = document.createElement('details');
-    const summary = document.createElement('summary');
-    summary.textContent = `看其他 ${rest.length} 筆`;
-    more.append(summary, listOf(rest));
-    section.append(more);
-  }
-  if (result.truncated) {
-    const more = document.createElement('p');
-    more.className = 'cp-subtle';
-    more.textContent = '還有其他筆沒有列出來。';
-    section.append(more);
-  }
-  section.hidden = false;
+  if (loadError !== undefined) showToolsLoadFailure(section, loadError);
+  else
+    noticeView?.drawNotices(
+      section,
+      { unsent, takeovers: takeoverNotices },
+      {
+        announce,
+        displayTime,
+        lockButton,
+        request,
+        showInlineError,
+        fallbackFocus: candidatesHeading,
+        onAcknowledged: (appointmentId) => {
+          takeoverNotices.items = takeoverNotices.items.filter(
+            (item) => item.appointmentId !== appointmentId
+          );
+        }
+      }
+    );
+  section.hidden = section.childElementCount === 0;
 }
 
-/**
- * 接手後要人處理的預約，列在「還沒送到 Google 日曆」同一區的下面（畫面在
- * 第一次用到才載入的工具檔裡）。工具檔還沒載好時不畫。
- */
-function showTakeoverNotices(section) {
-  section.querySelector(':scope > [data-takeover-notices]')?.remove();
-  if ((takeoverNotices?.items ?? []).length === 0 || tools === undefined)
-    return;
-  tools.mountTakeoverNotices(section, takeoverNotices, (appointmentId) => {
-    takeoverNotices = {
-      ...takeoverNotices,
-      items: takeoverNotices.items.filter(
-        (item) => item.appointmentId !== appointmentId
-      )
-    };
-  });
-}
+const candidatesHeading = () => root.querySelector('[data-candidates-heading]');
 
 /** 重新整理：重讀同步狀態與清單；401／403 回登入，其他失敗留在按鈕旁。 */
 async function refreshAll(button) {

@@ -209,8 +209,7 @@
   justify-content: space-between;
   gap: var(--space-xs);
 }
-.cp-row > *,
-.cp-list-tools > * {
+.cp-row > * {
   min-width: 0;
 }
 .cp-row > div:first-child {
@@ -736,8 +735,7 @@ a.cp-button {
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
 }
-.cp-correction legend,
-.cp-kicker {
+.cp-correction legend {
   color: var(--forest);
   font-size: var(--text-micro);
   font-weight: var(--weight-bold);

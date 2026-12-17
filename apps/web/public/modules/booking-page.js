@@ -1,3 +1,4 @@
+import { SLOT_MINUTE_MARKS } from '../vendor/domain/schedule.js';
 import { renderTagPicker } from './admin-view.js';
 import {
   BOOKABLE_ITEMS,
@@ -324,13 +325,13 @@ const slotText = (slot) =>
     ? '還沒選時間'
     : `${slotWhen(slot.startsAt)} ${KIND_LABELS[kind]}`;
 
-/** 接手時表單上方那句話：資料從哪來、時間為什麼不能改。 */
-const takeoverNote = ({ read, startsAt }) =>
+/** 接手時表單上方那句話：資料從哪來（時間寫在「什麼時候」那一欄）。 */
+const takeoverNote = ({ read }) =>
   `來自 Google 日曆。${
     read
       ? '客人資料是從日曆標題讀出來的，請核對。'
       : '日曆標題讀不出客人資料，請自己填。'
-  }時間照日曆上的 ${slotWhen(startsAt)}，不能改。`;
+  }`;
 
 /** 選好的時段在填表途中被別人約走：標出來、請改選，不等送出才知道。 */
 function dropTakenSlot(ctx) {
@@ -368,6 +369,12 @@ function draw(ctx) {
   const list = picking();
   const who = known();
   choose(elements['booking-kind'], kind);
+  // 接手：時間已經定了，那個時間是初診還是回診的時段也就定了，另一種不給選。
+  const minute = takeover && new Date(takeover.startsAt).getUTCMinutes();
+  for (const input of elements['booking-kind'].querySelectorAll('input'))
+    input.closest('label').hidden =
+      takeover !== undefined &&
+      !SLOT_MINUTE_MARKS[input.value].includes(minute);
   const returning = elements['booking-returning'];
   returning.hidden = kind !== 'follow_up' || suggestion !== undefined;
   if (!returning.hidden) {
@@ -628,6 +635,11 @@ export async function openTakeover(ctx, detail) {
   draw(ctx);
   if (slotId === undefined && !picking())
     ctx.message(TAKEOVER_SLOT_GONE, 'warning', 'booking-form-status');
+}
+
+/** 離開建立預約頁：日曆帶來的姓名電話與鎖定的時間不留著，也不沾到下一筆。 */
+export function dropTakeover(ctx) {
+  if (takeover !== undefined && !submitting) clear(ctx);
 }
 
 /** 登出、換帳號：帶入的客人與填到一半的內容都不留給下一個人。 */

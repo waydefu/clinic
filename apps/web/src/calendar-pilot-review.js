@@ -1,7 +1,10 @@
 // 日曆審核頁的時間寫法、兩邊逐欄比對、同步指標與時段分組（CAL-UI-2）。
 // DOM 只用 createElement／textContent：HTML 字串只允許在受審的進入點。
 
-import { SLOT_DURATION_MINUTES } from '../public/vendor/domain/schedule.js';
+import {
+  SLOT_DURATION_MINUTES,
+  SLOT_MINUTE_MARKS
+} from '../public/vendor/domain/schedule.js';
 
 const SLOT_MS = SLOT_DURATION_MINUTES * 60_000;
 
@@ -203,9 +206,10 @@ const HEADLINES = {
 };
 
 export function candidateHeadline(candidate) {
-  const [before, mark, deleted = false] = HEADLINES[
-    candidateCategory(candidate)
-  ] ??
+  // 手打的標題讀得出是誰：就是日曆上多了一筆預約，不說找不到客人。
+  const [before, mark, deleted = false] = (candidate.titlePrefill === undefined
+    ? HEADLINES[candidateCategory(candidate)]
+    : HEADLINES.create_appointment) ??
     HEADLINES[candidate.kind] ?? ['日曆上有一筆', '變更要確認'];
   const who =
     candidate.appointmentPatientName ||
@@ -223,8 +227,14 @@ const BUSY_EFFECT = {
   release_block: '解除後，客人約得到這段時間'
 };
 
-export function candidateDetail(candidate) {
+const KIND_WORDS = { initial: '初診', follow_up: '回診' };
+
+/** takeable：卡片上有「新增這筆預約」可以按，下一步就是按它。 */
+export function candidateDetail(candidate, takeable = false) {
   const label = readableLabel(candidate.displayLabel);
+  const prefill = candidate.titlePrefill;
+  if (prefill !== undefined)
+    return `標題寫的是${prefill.name}，${KIND_WORDS[prefill.bookingKind]}`;
   if (isBusy(candidate))
     return [
       // 伺服器寫「忙碌：會議」（packages/domain 的 parseCalendarEntry）。
@@ -239,7 +249,7 @@ export function candidateDetail(candidate) {
   if (candidate.displayLabel === '未對應事件')
     return candidate.suggestedPatientId
       ? ''
-      : '請打開 Google 日曆，看這個時間寫的是誰，再到工作臺幫客人約';
+      : `請打開 Google 日曆，看這個時間寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
   // 審核後變成衝突的門診預約只能照診所的：寫出要改時間該去哪裡。
   const clinicOnly =
     candidate.status === 'conflict' && candidate.kind !== 'conflict'
@@ -253,25 +263,10 @@ export function candidateDetail(candidate) {
   return [what, clinicOnly].filter(Boolean).join('。');
 }
 
-const DELIVERY_ACTIONS = {
-  create: '要新增',
-  update: '要更新',
-  remove: '要移除'
-};
-
-/** 還沒送到 Google 日曆的一筆：誰、哪個時間、要做什麼、最後一次試的時間。 */
-export function deliveryFailureLines(item) {
-  const when = (iso) => displayTime(iso);
-  return [
-    `${item.patientName ?? '已刪除或封存的客人'}・${item.startsAt ? when(item.startsAt) : '時間已經查不到'}`,
-    `${DELIVERY_ACTIONS[item.action]}，最後一次試是 ${when(item.lastAttemptAt)}`
-  ];
-}
-
 const TAKEOVER_NEXT =
   '請到 Google 日曆把它改成 30 分鐘的一般事件，或改用「建立預約」另外約。';
 const TAKEOVER_OFF_GRID =
-  '時間沒有對到診所的一格時段（初診整點或半點，回診 15 分或 45 分）。';
+  '時間沒有對到時段（初診整點或半點，回診 15 分或 45 分）。';
 
 /**
  * 手打的事件能不能直接變成預約。可以就回傳 undefined；不行就回傳原因與下一步，
@@ -279,7 +274,7 @@ const TAKEOVER_OFF_GRID =
  * 時段；有沒有營業與別人剛約走，建立預約時由伺服器判定。
  */
 export function takeoverBlock(candidate, availability) {
-  const { startsAt, endsAt } = candidate;
+  const { startsAt, endsAt, titlePrefill } = candidate;
   if (startsAt === null || endsAt === null)
     return {
       reason: '這是整天或重複的事件。',
@@ -294,12 +289,23 @@ export function takeoverBlock(candidate, availability) {
       reason: `時間長度不是 ${SLOT_DURATION_MINUTES} 分鐘，沒有對到一格時段。`,
       next: TAKEOVER_NEXT
     };
-  if (new Date(start).getUTCMinutes() % 15 !== 0)
+  const minute = new Date(start).getUTCMinutes();
+  if (minute % 15 !== 0)
     return { reason: TAKEOVER_OFF_GRID, next: TAKEOVER_NEXT };
-  const used = (availability?.blocks ?? []).find(
-    (block) =>
-      Date.parse(block.startsAt) < end && Date.parse(block.endsAt) > start
-  );
+  const kind = titlePrefill?.bookingKind;
+  if (kind !== undefined && !SLOT_MINUTE_MARKS[kind].includes(minute))
+    return {
+      reason: `標題寫${KIND_WORDS[kind]}，但${TAKEOVER_OFF_GRID}`,
+      next: '請到 Google 日曆改時間或標題，或改用「建立預約」另外約。'
+    };
+  // 初診與回診的時段在時鐘上本來就會重疊（SLOT_MINUTE_MARKS），各約各的：只有同一個
+  // 開始時間才是被約走。不開放的時間則碰到一點就不能約。
+  const used = (availability?.blocks ?? []).find((block) => {
+    const from = Date.parse(block.startsAt);
+    return block.kind === 'busy'
+      ? from < end && Date.parse(block.endsAt) > start
+      : from === start;
+  });
   if (used === undefined) return undefined;
   return used.kind === 'busy'
     ? {

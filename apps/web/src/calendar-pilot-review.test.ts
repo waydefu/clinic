@@ -12,7 +12,6 @@ import {
   candidateGroup,
   candidateHeadline,
   candidateSubject,
-  deliveryFailureLines,
   compareRows,
   displayTime,
   emptyListText,
@@ -30,7 +29,10 @@ import {
   takeoverBlock,
   whenChunks
 } from './calendar-pilot-review.js';
-import { takeoverNoticeLines as noticeLines } from '../public/modules/calendar-pilot-tools.js';
+import {
+  deliveryFailureLines as failureLines,
+  takeoverNoticeLines as noticeLines
+} from '../public/modules/calendar-notices.js';
 
 // Synthetic candidates only (CAL-UI-2).
 const base = {
@@ -226,6 +228,22 @@ describe('candidate headline: one sentence for every kind', () => {
       expect(sentence).not.toMatch(/[A-Za-z_]|候選|衝突|投影/);
     }
   );
+
+  it('reads as a new booking when the hand-made title says who', () => {
+    const read = {
+      ...base,
+      kind: 'unmatched',
+      status: 'unmatched',
+      displayLabel: '未對應事件',
+      titlePrefill: { bookingKind: 'follow_up', name: '合成患者甲' }
+    };
+    const line = candidateHeadline(read);
+    expect(line.before + line.mark).toBe('日曆上多了一筆預約');
+    expect(candidateDetail(read)).toBe('標題寫的是合成患者甲，回診');
+    const unread = { ...read, titlePrefill: undefined };
+    expect(candidateDetail(unread, true)).toContain('按「新增這筆預約」');
+    expect(candidateDetail(unread)).toContain('到工作臺幫客人約');
+  });
 
   it('never writes a quoted patient name when the clinic booking has none', () => {
     const generic = { ...base, displayLabel: '診所預約' };
@@ -585,6 +603,8 @@ describe('outcomeMessage (F-W12-35-b)', () => {
 });
 
 describe('delivery failure line', () => {
+  const deliveryFailureLines = (item: Record<string, unknown>) =>
+    failureLines(item, displayTime);
   const base = {
     action: 'update',
     lastAttemptAt: '2030-09-01T02:05:00.000Z',
@@ -641,6 +661,45 @@ describe('takeoverBlock', () => {
         none
       )?.reason
     ).toContain('沒有對到');
+  });
+  it('lets a follow-up through beside a first visit: the two lines overlap on the clock', () => {
+    const followUp = {
+      ...base,
+      startsAt: '2030-09-09T02:15:00.000Z',
+      endsAt: '2030-09-09T02:45:00.000Z'
+    };
+    const around = {
+      blocks: [
+        {
+          kind: 'appointment',
+          startsAt: '2030-09-09T02:00:00.000Z',
+          endsAt: '2030-09-09T02:30:00.000Z'
+        },
+        {
+          kind: 'appointment',
+          startsAt: '2030-09-09T02:30:00.000Z',
+          endsAt: '2030-09-09T03:00:00.000Z'
+        }
+      ]
+    };
+    expect(takeoverBlock(followUp, around)).toBeUndefined();
+    expect(
+      takeoverBlock(followUp, {
+        blocks: [{ ...around.blocks[0], kind: 'busy' }]
+      })?.reason
+    ).toBe('這段時間已經設成不開放。');
+  });
+  it('says so when the title and the time disagree on the kind of visit', () => {
+    const titlePrefill = { bookingKind: 'follow_up', name: '合成患者甲' };
+    const block = takeoverBlock({ ...base, titlePrefill }, none);
+    expect(block?.reason).toContain('標題寫回診');
+    expect(block?.next).toContain('Google 日曆');
+    expect(
+      takeoverBlock(
+        { ...base, titlePrefill: { ...titlePrefill, bookingKind: 'initial' } },
+        none
+      )
+    ).toBeUndefined();
   });
   it('tells a booked time from a closed one, and each has its own next step', () => {
     const block = (kind: string) => ({

@@ -1,34 +1,11 @@
-// 只有用到才載入的畫面：維護者頁（日曆來源、合成預約）、「修正格式」抽屜與
-// 要人看一下的接手清單（有那種預約才載入）。審核頁平常開啟時不載入；第一次用到才 import()，共用的函式由 calendar-pilot-entry
+// 只有按了才用到的畫面：維護者頁（日曆來源、合成預約）與「修正格式」抽屜。
+// 審核頁開啟時不載入；第一次用到才 import()，共用的函式由 calendar-pilot-entry
 // 以 k 傳入，這裡不複製。
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
 import { TAIPEI_TIME_ZONE, planSlots } from '../vendor/domain/schedule.js';
 
-const TAKEOVER_NOTICE_REASONS = {
-  recurring_or_all_day: '日曆上那一格是整天或重複的事件，系統沒辦法改',
-  event_gone: '日曆上原本那一格找不到了',
-  changed_since_approval: '日曆上那一格在新增之後又被改過',
-  forbidden: '系統沒有權限改日曆上那一格',
-  not_ours: '日曆上那一格不是診所建立的',
-  delete_blocked: '預約刪除了，但日曆上那一格沒有刪成',
-  never_taken_over: '日曆上原本那一格一直沒接上'
-};
-
-/** 要人看一下的接手：誰、什麼時候、一句話說明（預約是對的，日曆要自己看）。 */
-export function takeoverNoticeLines(item, displayTime) {
-  const reason =
-    TAKEOVER_NOTICE_REASONS[item.reason] ?? '日曆上那一格需要看一下';
-  return [
-    `${item.patientName ?? '已刪除或封存的客人'}・${item.startsAt ? displayTime(item.startsAt) : '時間已經查不到'}`,
-    item.reason === 'delete_blocked'
-      ? `${reason}，請到 Google 日曆自己刪掉。`
-      : `預約是對的。${reason}，請到 Google 日曆自己看一下。`
-  ];
-}
-
 export function createTools(k) {
   const {
-    acknowledgeTakeoverNotice,
     activateFormPlaceholders,
     announce,
     appointmentsHeading,
@@ -603,78 +580,5 @@ export function createTools(k) {
     });
   }
 
-  /**
-   * 接手後要人處理的預約，列在「還沒送到 Google 日曆」同一區的下面。按「知道了」
-   * 收起一筆（onAcknowledged 讓審核頁記住）；這一區沒有東西時整區不顯示。
-   */
-  function mountTakeoverNotices(section, notices, onAcknowledged) {
-    const block = document.createElement('div');
-    block.dataset.takeoverNotices = '';
-    if (section.querySelector('h2') === null) {
-      const heading = document.createElement('h2');
-      heading.textContent = '還沒送到 Google 日曆的預約';
-      heading.tabIndex = -1;
-      section.prepend(heading);
-    }
-    const list = document.createElement('ul');
-    list.className = 'cp-list';
-    for (const notice of notices.items) {
-      const [who, what] = takeoverNoticeLines(notice, displayTime);
-      const row = document.createElement('li');
-      row.className = 'cp-list-item';
-      row.dataset.takeoverNotice = notice.appointmentId;
-      const name = document.createElement('strong');
-      name.textContent = who;
-      const detail = document.createElement('p');
-      detail.className = 'cp-subtle';
-      detail.textContent = what;
-      const actions = document.createElement('div');
-      actions.className = 'cp-actions';
-      const done = document.createElement('button');
-      done.className = 'cp-button';
-      done.type = 'button';
-      done.textContent = '知道了';
-      done.addEventListener('click', async () => {
-        const release = lockButton(done, '正在收起…');
-        if (release === undefined) return;
-        try {
-          await acknowledgeTakeoverNotice({ request }, notice.appointmentId);
-        } catch (error) {
-          release();
-          showInlineError(row, error);
-          done.focus();
-          return;
-        }
-        // 等的時候整頁已經重畫（重畫時這一筆已不在讀到的清單裡）：畫面上的不用再動。
-        if (!row.isConnected) return;
-        onAcknowledged(notice.appointmentId);
-        const next = row.nextElementSibling ?? row.previousElementSibling;
-        row.remove();
-        if (block.querySelector('li') === null) block.remove();
-        if (section.querySelector('li, .cp-alert') === null) {
-          section.replaceChildren();
-          section.hidden = true;
-        }
-        announce('已收起。');
-        (
-          next?.querySelector('button') ??
-          getRoot().querySelector('[data-candidates-heading]')
-        )?.focus();
-      });
-      actions.append(done);
-      row.append(name, detail, actions);
-      list.append(row);
-    }
-    block.append(list);
-    if (notices.truncated) {
-      const more = document.createElement('p');
-      more.className = 'cp-subtle';
-      more.textContent = '還有其他筆沒有列出來。';
-      block.append(more);
-    }
-    section.append(block);
-    section.hidden = false;
-  }
-
-  return { openCorrectionDrawer, mountMaintainer, mountTakeoverNotices };
+  return { openCorrectionDrawer, mountMaintainer };
 }

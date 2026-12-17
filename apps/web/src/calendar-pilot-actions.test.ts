@@ -6,12 +6,12 @@ import {
 } from '@beauessence/contracts';
 
 import {
-  acknowledgeTakeoverNotice,
   createBookingHandoff,
   createCandidateReview,
   createTakeoverHandoff,
   isLocked
 } from './calendar-pilot-actions.js';
+import { acknowledgeTakeoverNotice } from '../public/modules/calendar-notices.js';
 
 // Button and card stand-ins: attributes, text and the card the buttons sit
 // in. No DOM needed.
@@ -265,7 +265,6 @@ describe('taking over a hand-made event', () => {
     expect(event.detail).toEqual({
       candidateId: 'cand_synthetic_001',
       startsAt: fresh.startsAt,
-      endsAt: fresh.endsAt,
       prefill
     });
     expect(button.getAttribute('aria-disabled')).toBeNull();

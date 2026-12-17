@@ -3659,6 +3659,11 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     const card = takeCard(page);
     await expect(card).toBeVisible();
     // One primary action on the card; 標記已處理 is the plain one.
+    await expect(card.locator('.cp-headline')).toHaveText('日曆上多了一筆預約');
+    await expect(card.locator('.cp-detail')).toHaveText(
+      `標題寫的是${TAKE_NAME}，初診`
+    );
+    await expect(card).not.toContainText('標題不符合統一格式');
     await expect(
       card.getByRole('button', { name: '新增這筆預約' })
     ).toHaveClass(/cp-button-primary/u);
@@ -3669,11 +3674,15 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     // candidate, the name or the number.
     await expect(page.locator('#booking-section')).toBeVisible();
     await expect(page.locator('#booking-suggestion-label')).toHaveText(
-      /來自 Google 日曆。客人資料是從日曆標題讀出來的，請核對。時間照日曆上的 .*，不能改。/u
+      '來自 Google 日曆。客人資料是從日曆標題讀出來的，請核對。'
     );
     await expect(page.locator('[data-locked-time]')).toContainText(
       '照 Google 日曆上的時間，不能改'
     );
+    // 14:00 is a first-visit time: the other kind is not offered.
+    await expect(
+      page.locator('#booking-kind label').filter({ hasText: '回診' })
+    ).toBeHidden();
     await expect(page.locator('#slots')).toBeHidden();
     await expect(page.locator('#booking-name')).toHaveValue(TAKE_NAME);
     await expect(page.locator('#booking-phone')).toHaveValue(TAKE_PHONE);
@@ -3951,6 +3960,31 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     await expect(page.locator('#booking-name')).toHaveValue('');
     await expect(page.locator('#booking-phone')).toHaveValue('');
   });
+
+  test('leaving the booking page clears what the calendar brought, also on coming back by the menu', async ({
+    page
+  }) => {
+    await mockTakeover(page);
+    await page.goto(TAKE_REVIEW);
+    await takeCard(page).getByRole('button', { name: '新增這筆預約' }).click();
+    await expect(page.locator('#booking-name')).toHaveValue(TAKE_NAME);
+    await page.evaluate(() => {
+      window.location.hash = 'follow-up-section';
+    });
+    await expect(page.locator('#follow-up-section')).toBeVisible();
+    // Gone from the form at once, not only when it is opened again.
+    await expect(page.locator('#booking-name')).toHaveValue('');
+    await expect(page.locator('#booking-phone')).toHaveValue('');
+    await page.evaluate(() => {
+      window.location.hash = 'booking-section';
+    });
+    await expect(page.locator('#booking-section')).toBeVisible();
+    await expect(page.locator('[data-locked-time]')).toHaveCount(0);
+    await expect(page.locator('#slots')).toBeVisible();
+    await expect(
+      page.locator('#booking-kind label').filter({ hasText: '回診' })
+    ).toBeVisible();
+  });
 });
 
 const NOTICES = {
@@ -3995,7 +4029,7 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
       const section = page.locator('[data-undelivered]');
       await expect(section).toBeVisible();
       await expect(
-        section.getByRole('heading', { name: '還沒送到 Google 日曆的預約' })
+        section.getByRole('heading', { name: 'Google 日曆上要看一下的' })
       ).toBeVisible();
       const rows = section.locator('[data-takeover-notice]');
       await expect(rows).toHaveCount(2);
@@ -4042,9 +4076,48 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
     });
     await page.goto('/staff?calendarPilot=1');
     const section = page.locator('[data-undelivered]');
-    await expect(section.locator('h2')).toHaveCount(1);
+    await expect(section.locator('h2')).toHaveText([
+      '還沒送到 Google 日曆的預約',
+      'Google 日曆上要看一下的'
+    ]);
     await expect(section.locator('[data-takeover-notice]')).toHaveCount(2);
     await expect(section).toContainText('林小安');
+  });
+
+  test('the block is only downloaded when there is something in it, and says so when it cannot be', async ({
+    page
+  }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', 'front_desk');
+    });
+    let fetched = 0;
+    await page.route(/calendar-notices\.[0-9a-f]+\.js/, (route) => {
+      fetched += 1;
+      return route.abort();
+    });
+    let items: typeof NOTICES.items = [];
+    await mockReview(page, {
+      role: 'front_desk',
+      takeoverNotices: async (_count, route) => {
+        await route.fulfill({ json: { items, truncated: false } });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.locator('[data-candidates] > li').first()).toBeVisible();
+    expect(fetched).toBe(0);
+    await expect(page.locator('[data-undelivered]')).toHaveCount(0);
+    items = NOTICES.items;
+    await page.getByRole('button', { name: '重新讀取' }).click();
+    await expect(
+      page
+        .locator('[data-undelivered]')
+        .getByRole('button', { name: '重新整理頁面' })
+    ).toBeVisible();
+    expect(fetched).toBeGreaterThan(0);
+    // The review itself goes on.
+    await expect(page.locator('[data-candidates] > li').first()).toBeVisible();
   });
 
   test('a failed 知道了 stays on its row, in Chinese, and can be tried again', async ({

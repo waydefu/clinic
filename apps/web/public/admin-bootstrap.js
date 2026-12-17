@@ -1531,7 +1531,11 @@ const PANEL_DRAW = {
 let previousPanel;
 function drawPanel(id) {
   const entered = activePanel !== id;
-  if (entered) previousPanel = activePanel;
+  if (entered) {
+    previousPanel = activePanel;
+    if (previousPanel === 'booking-section')
+      booking?.dropTakeover(bookingContext);
+  }
   activePanel = id;
   if (state?.session?.authenticated === true) PANEL_DRAW[id]?.(entered);
 }
