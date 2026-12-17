@@ -2781,8 +2781,10 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
 
       // WS-3：鍵盤選時段後焦點留在同一顆時段鍵。
       await openDisclosure(page, '#booking-workflow');
+      // 要兩個以上時段的日子：傍晚時當天可能只剩一個。
       await page
         .locator('#slots [data-slot-day]:not(.is-empty)')
+        .filter({ hasNot: page.locator('.sc-count', { hasText: /^1$/ }) })
         .first()
         .click();
       const slot = page
