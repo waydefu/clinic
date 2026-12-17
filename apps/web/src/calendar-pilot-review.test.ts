@@ -27,8 +27,10 @@ import {
   oldestWait,
   staleSyncNotice,
   syncMetrics,
+  takeoverBlock,
   whenChunks
 } from './calendar-pilot-review.js';
+import { takeoverNoticeLines as noticeLines } from '../public/modules/calendar-pilot-tools.js';
 
 // Synthetic candidates only (CAL-UI-2).
 const base = {
@@ -608,6 +610,100 @@ describe('delivery failure line', () => {
   it('names the three actions', () => {
     expect(deliveryFailureLines({ ...base, action: 'create' })[1]).toContain(
       '要新增'
+    );
+  });
+});
+
+describe('takeoverBlock', () => {
+  const none = { blocks: [] as unknown[] };
+  it('lets a half-hour event on a clinic slot through', () => {
+    expect(takeoverBlock(base, none)).toBeUndefined();
+    expect(takeoverBlock(base, undefined)).toBeUndefined();
+  });
+  it('says why an event without a time, of another length or off the grid cannot be taken', () => {
+    const allDay = takeoverBlock(
+      { ...base, startsAt: null, endsAt: null },
+      none
+    );
+    expect(allDay?.reason).toContain('整天或重複');
+    expect(allDay?.next).toContain('建立預約');
+    expect(
+      takeoverBlock({ ...base, endsAt: '2030-09-09T03:00:00.000Z' }, none)
+        ?.reason
+    ).toContain('不是 30 分鐘');
+    expect(
+      takeoverBlock(
+        {
+          ...base,
+          startsAt: '2030-09-09T02:10:00.000Z',
+          endsAt: '2030-09-09T02:40:00.000Z'
+        },
+        none
+      )?.reason
+    ).toContain('沒有對到');
+  });
+  it('tells a booked time from a closed one, and each has its own next step', () => {
+    const block = (kind: string) => ({
+      blocks: [
+        {
+          kind,
+          startsAt: '2030-09-09T02:00:00.000Z',
+          endsAt: '2030-09-09T02:30:00.000Z'
+        }
+      ]
+    });
+    const booked = takeoverBlock(base, block('appointment'));
+    const closed = takeoverBlock(base, block('busy'));
+    expect(booked?.reason).toBe('這個時段已經有人約了。');
+    expect(closed?.reason).toBe('這段時間已經設成不開放。');
+    expect(closed?.next).toContain('解除');
+    // A block that only touches the edge does not use the time.
+    expect(
+      takeoverBlock(base, {
+        blocks: [
+          {
+            kind: 'appointment',
+            startsAt: '2030-09-09T02:30:00.000Z',
+            endsAt: '2030-09-09T03:00:00.000Z'
+          }
+        ]
+      })
+    ).toBeUndefined();
+  });
+});
+
+const takeoverNoticeLines = (item: Record<string, unknown>) =>
+  noticeLines(item, displayTime);
+
+describe('takeoverNoticeLines', () => {
+  it('says the booking is right and the calendar needs a look, in one sentence', () => {
+    const [who, what] = takeoverNoticeLines({
+      appointmentId: 'apt_opaque',
+      patientName: '合成患者甲',
+      startsAt: '2030-09-04T01:00:00.000Z',
+      reason: 'changed_since_approval',
+      recordedAt: '2030-09-04T02:00:00.000Z'
+    });
+    expect(who).toBe('合成患者甲・9/4（週三）09:00');
+    expect(what).toMatch(/^預約是對的。.*Google 日曆/u);
+  });
+  it('covers every reason the server can give, none in raw code', () => {
+    for (const reason of [
+      'recurring_or_all_day',
+      'event_gone',
+      'changed_since_approval',
+      'forbidden',
+      'not_ours',
+      'delete_blocked',
+      'never_taken_over'
+    ])
+      expect(
+        takeoverNoticeLines({ reason, startsAt: undefined })[1]
+      ).not.toMatch(/[a-z_]{6,}|需要看一下/u);
+  });
+  it('asks to delete by hand when the delete did not go through', () => {
+    expect(takeoverNoticeLines({ reason: 'delete_blocked' })[1]).toContain(
+      '自己刪掉'
     );
   });
 });

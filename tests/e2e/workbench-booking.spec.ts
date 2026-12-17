@@ -82,6 +82,8 @@ test.describe('填表', () => {
       }
     });
     expect(bookings(server)[0]!.body).not.toHaveProperty('preLaunchPatient');
+    // 一般的建立預約不接手任何日曆事件。
+    expect(bookings(server)[0]!.body).not.toHaveProperty('calendarCandidateId');
   });
 
   for (const [width, height] of [

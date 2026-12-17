@@ -705,6 +705,31 @@ describe('a patient brought back from the archive', () => {
     });
   });
 
+  it('counts the archives of a record that was merged in twice over', async () => {
+    const w = world();
+    w.create('old', at(-3), { patientId: 'p' });
+    await w.drain();
+    w.retention('archive', 'p');
+    await w.drain();
+    w.create('mid', at(-2), { patientId: 'q' });
+    w.status('mid', 'completed');
+    w.create('seen', at(-1), { patientId: 'r' });
+    w.status('seen', 'completed');
+    await w.drain();
+    w.retention('archive', 'r');
+    await w.drain();
+    w.retention('restore', 'r');
+    await w.drain();
+    // r is confirmed into q, then q into p: the archive of r counts for p.
+    w.retention('restore', 'q', 'r');
+    await w.drain();
+    w.retention('restore', 'p', 'q');
+    await w.drain();
+    w.tick(3600e3);
+    expect(w.f.coll('appointments').get('seen')!.patientId).toBe('p');
+    expectClean(await w.check());
+  });
+
   it('goes by the last of several returns', async () => {
     const w = world();
     w.create('first', at(0, 8), { patientId: 'p' });

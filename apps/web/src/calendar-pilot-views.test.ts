@@ -126,3 +126,28 @@ describe('delivery failures visibility', () => {
     ).toBeFalsy();
   });
 });
+
+// C1d: the takeover notices answer to the same roles as calendar review
+// (the front desk included), and nobody else sends the request.
+describe('takeover notices visibility', () => {
+  it.each(ROLES)(
+    'asks for the notices only when the role may review the calendar: %s',
+    (role) => {
+      const plan = planCalendarScreen({ search: REVIEW, role });
+      expect(plan.showTakeoverNotices).toBe(
+        role === 'manager' || role === 'front_desk' || role === 'system_admin'
+      );
+    }
+  );
+
+  it('never asks on the patient page or the maintainer page', () => {
+    expect(
+      planCalendarScreen({ search: REVIEW, role: 'manager', isPatient: true })
+        .showTakeoverNotices
+    ).toBeFalsy();
+    expect(
+      planCalendarScreen({ search: MAINTAINER, role: 'system_admin' })
+        .showTakeoverNotices
+    ).toBeFalsy();
+  });
+});

@@ -1974,6 +1974,42 @@ window.addEventListener('beauessence:calendar-booking-suggestion', (event) => {
   setBookingSuggestion(event.detail);
 });
 
+// 日曆審核按「新增這筆預約」：候選編號、事件的時間與伺服器讀出來的標題資料。
+// 只經過這個事件（記憶體）；不放進網址、瀏覽器儲存或 console。
+const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
+async function setBookingTakeover(detail) {
+  const prefill = detail?.prefill;
+  // 審核頁開著的時候工作臺還在後面讀資料：按得比它快時等一下，不要把事件丟掉。
+  for (let waited = 0; waited < 10_000; waited += 50) {
+    if (state?.workspace?.authenticated === true) break;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  if (
+    state?.workspace?.authenticated !== true ||
+    !isInternalTestBookingEnabled() ||
+    !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
+    !OPAQUE_ID.test(String(detail?.candidateId ?? '')) ||
+    Number.isNaN(Date.parse(String(detail?.startsAt ?? ''))) ||
+    (prefill !== undefined &&
+      !(
+        ['initial', 'follow_up'].includes(prefill.bookingKind) &&
+        typeof prefill.name === 'string' &&
+        /^\d{8,20}$/.test(String(prefill.phoneDigits)) &&
+        /^--\d{2}-\d{2}$/.test(String(prefill.birthMonthDay))
+      ))
+  )
+    return;
+  if (booking === undefined) openBookingWorkflow();
+  const page = await loadBooking();
+  // 載入期間登出了：不把客人帶給下一個人。
+  if (page !== undefined && state?.workspace?.authenticated === true)
+    await page.openTakeover(bookingContext, detail);
+}
+
+window.addEventListener('beauessence:calendar-booking-takeover', (event) => {
+  setBookingTakeover(event.detail);
+});
+
 for (const shortcut of document.querySelectorAll('[data-booking-shortcut]')) {
   shortcut.addEventListener('click', () => openOrdinaryBookingWorkflow());
 }

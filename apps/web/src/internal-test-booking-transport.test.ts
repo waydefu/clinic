@@ -386,6 +386,36 @@ describe('mapInternalTestBookingRequest', () => {
     expect(single).not.toHaveProperty('serviceIds');
   });
 
+  it('sends the calendar candidate of a takeover, and only when there is one', () => {
+    const takeover = mapInternalTestBookingRequest('/bookings', 'POST', {
+      slotId: 'slot_001',
+      itemIds: ['service_snoring'],
+      bookingKind: 'initial',
+      origin: 'staff',
+      noticeChannel: 'front_desk',
+      calendarCandidateId: 'candidate_alpha',
+      patient: {
+        name: '合成患者甲',
+        phone: '0912345678',
+        birthDate: '--03-08',
+        nationality: 'domestic'
+      }
+    })?.body;
+    expect(takeover).toMatchObject({ calendarCandidateId: 'candidate_alpha' });
+    // The contract accepts exactly what the page sends.
+    expect(CreateAppointmentRequestSchema.safeParse(takeover).success).toBe(
+      true
+    );
+    expect(
+      mapInternalTestBookingRequest('/bookings', 'POST', {
+        slotId: 'slot_001',
+        itemIds: ['service_snoring'],
+        bookingKind: 'initial',
+        calendarCandidateId: ''
+      })?.body
+    ).not.toHaveProperty('calendarCandidateId');
+  });
+
   it('keeps the export labels identical to the workbench item list', () => {
     for (const { id, label } of BOOKABLE_ITEMS)
       expect(SERVICE_LABELS[id]).toBe(label);
