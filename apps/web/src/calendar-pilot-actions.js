@@ -173,3 +173,72 @@ export function createBookingHandoff({
     );
   };
 }
+
+/**
+ * 把手打的事件交給工作臺變成正式預約。先向伺服器重讀這一筆（時間與解析出的
+ * 資料都以伺服器為準），不能新增就留在卡片上說原因；能新增才離開畫面，帶著
+ * 候選編號與伺服器給的內容。內容只經過這個分頁的事件，不進網址或瀏覽器儲存。
+ */
+export function createTakeoverHandoff({
+  readCandidate,
+  blockOf,
+  handoffToStaffWorkbench,
+  setAwaitingCandidate,
+  announce,
+  showError,
+  target
+}) {
+  return async function takeOver(candidate, button) {
+    const release = lockButton(button, '正在讀取…');
+    if (release === undefined) return;
+    const card = button.closest('li');
+    try {
+      let fresh;
+      try {
+        fresh = await readCandidate(candidate.candidateId);
+      } catch (error) {
+        showError(card, error);
+        return;
+      }
+      const block =
+        fresh === undefined
+          ? {
+              reason: '這一筆日曆事件已經不在清單上。',
+              next: '請按「重新讀取」更新清單。'
+            }
+          : blockOf(fresh);
+      if (block !== undefined) {
+        showError(card, `${block.reason}${block.next}`);
+        return;
+      }
+      setAwaitingCandidate(fresh.candidateId);
+      try {
+        await handoffToStaffWorkbench();
+      } catch (error) {
+        setAwaitingCandidate(undefined);
+        announce(error.message, 'error');
+        return;
+      }
+      target.dispatchEvent(
+        new CustomEvent('beauessence:calendar-booking-takeover', {
+          detail: {
+            candidateId: fresh.candidateId,
+            startsAt: fresh.startsAt,
+            endsAt: fresh.endsAt,
+            prefill: fresh.titlePrefill
+          }
+        })
+      );
+    } finally {
+      release();
+    }
+  };
+}
+
+/** 「知道了」：只送路徑上的預約編號，誰按的與時間由伺服器記。 */
+export function acknowledgeTakeoverNotice({ request }, appointmentId) {
+  return request(
+    `/appointments/calendar-takeover-notices/${appointmentId}/acknowledge`,
+    { method: 'POST', body: JSON.stringify({}) }
+  );
+}

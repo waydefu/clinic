@@ -456,6 +456,21 @@ a.cp-button {
 .cp-undelivered .cp-list-item p {
   margin: 0;
 }
+/* 接手後要人看一下的預約：同一區，每筆右邊（窄螢幕在下面）一顆「知道了」。 */
+.cp-undelivered [data-takeover-notices] {
+  margin-top: var(--space-2xs);
+}
+.cp-undelivered [data-takeover-notices] > p {
+  margin: 0;
+}
+.cp-undelivered .cp-list-item .cp-actions {
+  align-items: center;
+  margin-inline-start: auto;
+}
+/* 手打的事件不能直接新增時，原因與下一步寫在卡片上。 */
+.cp-takeover-block {
+  margin: var(--space-2xs) 0 0;
+}
 .cp-undelivered summary {
   align-content: center;
   min-height: var(--control-height-md);

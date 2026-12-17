@@ -268,6 +268,50 @@ export function deliveryFailureLines(item) {
   ];
 }
 
+const TAKEOVER_NEXT =
+  '請到 Google 日曆把它改成 30 分鐘的一般事件，或改用「建立預約」另外約。';
+const TAKEOVER_OFF_GRID =
+  '時間沒有對到診所的一格時段（初診整點或半點，回診 15 分或 45 分）。';
+
+/**
+ * 手打的事件能不能直接變成預約。可以就回傳 undefined；不行就回傳原因與下一步，
+ * 卡片上直接寫出來，不等員工填完才說。這裡只看事件自己的時間與診所已經占用的
+ * 時段；有沒有營業與別人剛約走，建立預約時由伺服器判定。
+ */
+export function takeoverBlock(candidate, availability) {
+  const { startsAt, endsAt } = candidate;
+  if (startsAt === null || endsAt === null)
+    return {
+      reason: '這是整天或重複的事件，不能直接新增。',
+      next: TAKEOVER_NEXT
+    };
+  const start = Date.parse(startsAt);
+  const end = Date.parse(endsAt);
+  if (Number.isNaN(start) || Number.isNaN(end))
+    return { reason: '這筆事件的時間讀不出來。', next: TAKEOVER_NEXT };
+  if (end - start !== SLOT_DURATION_MINUTES * 60_000)
+    return {
+      reason: `時間長度不是 ${SLOT_DURATION_MINUTES} 分鐘，沒有對到一格時段。`,
+      next: TAKEOVER_NEXT
+    };
+  if (new Date(start).getUTCMinutes() % 15 !== 0)
+    return { reason: TAKEOVER_OFF_GRID, next: TAKEOVER_NEXT };
+  const used = (availability?.blocks ?? []).find(
+    (block) =>
+      Date.parse(block.startsAt) < end && Date.parse(block.endsAt) > start
+  );
+  if (used === undefined) return undefined;
+  return used.kind === 'busy'
+    ? {
+        reason: '這段時間已經設成不開放。',
+        next: '請先解除不開放的設定，再回來新增；或改用「建立預約」約別的時間。'
+      }
+    : {
+        reason: '這個時段已經有人約了。',
+        next: '請改用「建立預約」約別的時段，或到 Google 日曆改成別的時間。'
+      };
+}
+
 /** 日曆來源名稱是設定時寫入的英文時，改用中文說明（不改存的資料）。 */
 export function sourceLabel(source) {
   if (/[\u4e00-\u9fff]/.test(String(source.displayName ?? '')))
@@ -514,8 +558,22 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
     }
   );
   const preferred = preferredIso ? taipeiDay(preferredIso).key : undefined;
+  // 原本的那一天不能約時，退到離它最近的一天，不退到最早的一天。
+  const nearest = (items, distance) =>
+    items.reduce(
+      (best, item) =>
+        best === undefined || distance(item) < distance(best) ? item : best,
+      undefined
+    );
   daySelect.value =
-    (days.find((day) => day.key === preferred) ?? days[0])?.key ?? '';
+    (
+      days.find((day) => day.key === preferred) ??
+      (preferred === undefined
+        ? days[0]
+        : nearest(days, (day) =>
+            Math.abs(Date.parse(day.key) - Date.parse(preferred))
+          ))
+    )?.key ?? '';
   const renderTimes = () => {
     timeSelect.replaceChildren();
     const day = days.find((item) => item.key === daySelect.value);
@@ -534,6 +592,14 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
           option.textContent = slot.clock;
         }
       );
+    // 預設選離原本那個時間最近的一格，不是當天最早的一格。
+    if (day !== undefined && preferredIso) {
+      const wanted = Date.parse(preferredIso);
+      timeSelect.value =
+        nearest(day.slots, (slot) =>
+          Math.abs(Date.parse(slot.startsAt) - wanted)
+        )?.startsAt ?? '';
+    }
     timeSelect.disabled = day === undefined;
     daySelect.disabled = day === undefined;
   };
