@@ -196,7 +196,9 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 才寫入 Google；`ca
 
 - `/health` 出現 `calendar_invariants_violation`：最近一份結果有差異。出現
   `calendar_invariants_incomplete`：沒讀完（Google 或 Firestore 讀失敗、超過時間上限、
-  遇到讀不懂的紀錄），這一晚等於沒有檢查，不是通過。
+  遇到讀不懂的紀錄），或最近一份結果讀不到、格式不對；這一晚等於沒有檢查，不是通過。
+  出現 `calendar_invariants_stale`：排程跑過，但已超過 36 小時沒有新結果；先看 Cloud
+  Scheduler 的 `internal-test-calendar-invariants` 是否暫停或失敗。
 - 結果只有筆數與代碼。要知道是哪幾筆，用既有的畫面與工具，不要把編號寫進 log 或回報：
   1. 看哪個代碼有 `violations`。`delivery_in_time` 對照上方「操作步驟」第 1 步的
      後台待處理清單（`OutboxProcessor.deadLetters()`，每筆帶 `appointmentId`）。

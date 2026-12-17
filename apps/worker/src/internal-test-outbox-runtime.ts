@@ -10,7 +10,8 @@ import {
   invariantStore,
   latestInvariantAlerts,
   runCalendarInvariants,
-  type CalendarInvariantRun
+  type CalendarInvariantRun,
+  type InvariantTrigger
 } from './calendar-invariants.js';
 import {
   InMemoryCalendar,
@@ -58,7 +59,7 @@ export interface InternalTestOutboxRuntime {
   run(nowUtc?: string): Promise<InternalTestOutboxDrain>;
   inspect(nowUtc?: string): Promise<InternalTestOutboxInspection>;
   /** The read-only nightly check; absent when no Calendar can be read. */
-  checkInvariants?(): Promise<CalendarInvariantRun>;
+  checkInvariants?(trigger?: InvariantTrigger): Promise<CalendarInvariantRun>;
 }
 
 export interface InternalTestOutboxRuntimeOptions {
@@ -110,10 +111,10 @@ export function createInternalTestOutboxRuntime(
       const hasClaimableWork = await readHasClaimableWork(options.db, nowUtc);
       const failRate = attemptFailRate10m(metrics);
       logInternalTestOutboxSnapshot(snapshot);
-      // The health read never fails because the nightly result cannot be read.
       const invariantAlerts = await latestInvariantAlerts(
-        invariantStore(options.db)
-      ).catch(() => []);
+        invariantStore(options.db),
+        nowUtc
+      );
       return {
         snapshot,
         attemptFailRate10m: failRate,
@@ -131,8 +132,9 @@ export function createInternalTestOutboxRuntime(
     ...(options.readCalendar === undefined
       ? {}
       : {
-          checkInvariants: () =>
+          checkInvariants: (trigger: InvariantTrigger = 'manual') =>
             runCalendarInvariants({
+              trigger,
               store: invariantStore(options.db),
               calendar: options.readCalendar as CalendarReadPort,
               ...(options.clock === undefined ? {} : { now: options.clock })

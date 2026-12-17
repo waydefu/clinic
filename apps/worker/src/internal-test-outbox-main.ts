@@ -147,7 +147,10 @@ export function createInternalTestOutboxServer(
         return;
       }
       const startedAt = performance.now();
-      void runtime.checkInvariants().then(
+      // A label only, never a permission: any caller can send this header.
+      const trigger =
+        request.headers['x-cloudscheduler'] === 'true' ? 'schedule' : 'manual';
+      void runtime.checkInvariants(trigger).then(
         (run) => {
           sendValidated(
             response,

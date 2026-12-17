@@ -17,7 +17,8 @@ export type OutboxAlertCode =
   | 'dead_letter_present'
   // From the latest nightly calendar check (calendar-invariants.ts).
   | 'calendar_invariants_violation'
-  | 'calendar_invariants_incomplete';
+  | 'calendar_invariants_incomplete'
+  | 'calendar_invariants_stale';
 
 export interface OutboxAlert {
   readonly code: OutboxAlertCode;

@@ -1,6 +1,7 @@
 import {
   calendarEventIdForAppointment,
-  calendarEventIdForRescheduled
+  calendarEventIdForRescheduled,
+  isBookingRebuiltOnRestore
 } from '@beauessence/domain';
 import { CALENDAR_INVARIANT_CODES } from '@beauessence/domain/calendar-invariants.node';
 import { InternalTestOutboxInvariantsResponseSchema } from '@beauessence/contracts';
@@ -94,9 +95,9 @@ class FakeStore implements InvariantStore {
             const key = order?.field;
             const left = key === undefined ? '' : String(a[key]);
             const right = key === undefined ? '' : String(b[key]);
-            const byField = left < right ? -1 : left > right ? 1 : 0;
-            const sign = order?.desc === true ? -1 : 1;
-            return byField !== 0 ? sign * byField : aId < bId ? -1 : 1;
+            const byField = left.localeCompare(right);
+            if (byField === 0) return aId.localeCompare(bId);
+            return order?.desc === true ? -byField : byField;
           });
         if (after !== undefined) {
           const index = docs.findIndex(([id]) => id === after);
@@ -122,6 +123,7 @@ class FakeStore implements InvariantStore {
 
 const NOW = '2026-12-20T02:00:00.000Z';
 const START = '2026-12-25T02:00:00.000Z';
+const RESTORED_AT = '2026-12-20T01:00:00.000Z';
 const fixedNow = (): string => NOW;
 
 function readPort(events: CalendarEventPage['events']): CalendarReadPort {
@@ -344,39 +346,103 @@ describe('runCalendarInvariants', () => {
 });
 
 describe('latestInvariantAlerts', () => {
+  const alert = (code: string) => ({ code, severity: 'weekday' });
+  const result = (violations: number) =>
+    CALENDAR_INVARIANT_CODES.map((code) => ({
+      code,
+      checked: 3,
+      violations,
+      inProgress: 0
+    }));
+  const complete: Data = {
+    schemaVersion: 1,
+    trigger: 'manual',
+    startedAt: NOW,
+    completedAt: NOW,
+    windowFromUtc: NOW,
+    windowToUtc: NOW,
+    incomplete: false,
+    passed: true,
+    results: result(0),
+    purgeAt: Timestamp.fromDate(new Date(NOW))
+  };
   const stored = (patch: Data): FakeStore => {
     const store = new FakeStore();
     store.put(CALENDAR_INVARIANT_RUNS_COLLECTION, 'run_old', {
+      ...complete,
       startedAt: '2026-12-01T00:00:00.000Z',
       incomplete: true,
-      passed: false,
-      results: []
+      passed: false
     });
     store.put(CALENDAR_INVARIANT_RUNS_COLLECTION, 'run_new', {
-      startedAt: NOW,
-      incomplete: false,
-      passed: true,
-      results: [{ code: 'one_main_event', violations: 0 }],
+      ...complete,
       ...patch
     });
     return store;
   };
+
   it('says nothing when the latest run passed, or there is none', async () => {
-    expect(await latestInvariantAlerts(stored({}))).toEqual([]);
-    expect(await latestInvariantAlerts(new FakeStore())).toEqual([]);
+    expect(await latestInvariantAlerts(stored({}), NOW)).toEqual([]);
+    expect(await latestInvariantAlerts(new FakeStore(), NOW)).toEqual([]);
   });
+
+  it('reads back exactly what a run stores', async () => {
+    const store = seeded();
+    await runCalendarInvariants({
+      store,
+      calendar: readPort([goodEvent]),
+      now: fixedNow
+    });
+    expect(await latestInvariantAlerts(store, NOW)).toEqual([]);
+  });
+
   it('alerts on a difference and on a run that did not finish', async () => {
     expect(
       await latestInvariantAlerts(
-        stored({
-          passed: false,
-          results: [{ code: 'one_main_event', violations: 2 }]
-        })
+        stored({ passed: false, results: result(2) }),
+        NOW
       )
-    ).toEqual([{ code: 'calendar_invariants_violation', severity: 'weekday' }]);
-    expect(await latestInvariantAlerts(stored({ incomplete: true }))).toEqual([
-      { code: 'calendar_invariants_incomplete', severity: 'weekday' }
+    ).toEqual([alert('calendar_invariants_violation')]);
+    expect(
+      await latestInvariantAlerts(stored({ results: result(1) }), NOW)
+    ).toEqual([alert('calendar_invariants_violation')]);
+    expect(
+      await latestInvariantAlerts(
+        stored({ incomplete: true, incompleteReason: 'deadline' }),
+        NOW
+      )
+    ).toEqual([alert('calendar_invariants_incomplete')]);
+  });
+
+  it('never takes a result it cannot read for a pass', async () => {
+    for (const patch of [
+      { results: 'x' },
+      { passed: undefined },
+      { incomplete: undefined },
+      { schemaVersion: 2 },
+      { trigger: 'someone' }
+    ])
+      expect(await latestInvariantAlerts(stored(patch), NOW)).toEqual([
+        alert('calendar_invariants_incomplete')
+      ]);
+    const failing = stored({});
+    failing.collection = () => {
+      throw new Error('store down');
+    };
+    expect(await latestInvariantAlerts(failing, NOW)).toEqual([
+      alert('calendar_invariants_incomplete')
     ]);
+  });
+
+  it('alerts when the schedule stopped, not when a run by hand is old', async () => {
+    const at = (hours: number): string =>
+      new Date(Date.parse(NOW) + hours * 3_600_000).toISOString();
+    const scheduled = stored({ trigger: 'schedule' });
+    expect(await latestInvariantAlerts(scheduled, at(36))).toEqual([]);
+    expect(await latestInvariantAlerts(scheduled, at(37))).toEqual([
+      alert('calendar_invariants_stale')
+    ]);
+    expect(await latestInvariantAlerts(stored({}), at(900))).toEqual([]);
   });
 });
 
@@ -398,6 +464,7 @@ describe('after a random life of bookings', () => {
     startsAt: string;
     from: string[];
     archived: boolean;
+    restored?: boolean;
   }
 
   function project(
@@ -478,8 +545,16 @@ describe('after a random life of bookings', () => {
       else if (roll < 0.6) booking.status = 'no_show';
       else if (roll < 0.7) booking.status = 'confirmed';
       else if (roll < 0.8) booking.status = 'arrived';
-      else if (roll < 0.9) booking.archived = !booking.archived;
-      else {
+      else if (roll < 0.9) {
+        booking.archived = !booking.archived;
+        if (!booking.archived) {
+          // A restore puts back an open booking still ahead, and no more.
+          booking.restored = true;
+          if (isBookingRebuiltOnRestore(booking, RESTORED_AT))
+            project(calendar, id, booking, []);
+          continue;
+        }
+      } else {
         // Permanent delete: the record is gone, the job carries the list.
         const list = [...booking.from];
         bookings.delete(id);
@@ -505,6 +580,12 @@ describe('after a random life of bookings', () => {
         `patient_${id}`,
         booking.archived ? { archivedAt: NOW } : {}
       );
+      if (booking.restored === true)
+        store.put('bd_retention_log', `log_${id}`, {
+          action: 'restore',
+          patientId: `patient_${id}`,
+          at: RESTORED_AT
+        });
     }
     const events = [...calendar.events.values()].map((request) => ({
       id: request.idempotencyKey,
@@ -539,7 +620,9 @@ describe('after a random life of bookings', () => {
       expect(run.passed).toBe(true);
 
       // The same world with one event lost, or one extra left behind, is seen.
-      const [firstKey] = [...calendar.events.keys()];
+      const firstKey = [...calendar.events].find(
+        ([, event]) => bookings.get(event.appointmentId)?.restored !== true
+      )?.[0];
       if (firstKey === undefined) throw new Error('no event');
       calendar.events.delete(firstKey);
       expect((await check(calendar, bookings)).passed).toBe(false);

@@ -1,9 +1,13 @@
-import { CalendarTakeoverLinkRecordSchema } from '@beauessence/contracts';
+import {
+  CalendarTakeoverLinkRecordSchema,
+  InternalTestOutboxInvariantsResponseSchema
+} from '@beauessence/contracts';
 import {
   resolveEffectiveFollowUpState,
   type EffectiveFollowUpState
 } from '@beauessence/domain';
 import {
+  CALENDAR_DELIVERY_LIMIT_MS,
   calendarEventOwnerId,
   calendarInvariantWindow,
   calendarInvariantsPassed,
@@ -41,7 +45,12 @@ import { decideRetentionProjection } from './retention-projection-gate.js';
  */
 
 export const CALENDAR_INVARIANT_RUNS_COLLECTION = 'calendar_invariant_runs';
+/** Where the API records a restore and an identity confirmed into an archive. */
+const RETENTION_LOG_COLLECTION = 'bd_retention_log';
+const RESTORE_ACTIONS = ['restore', 'confirm_identity'] as const;
 const RESULT_KEEP_DAYS = 30;
+/** A nightly run this late did not happen. */
+const STALE_AFTER_MS = 36 * 3_600_000;
 // shortcut: one run reads the whole range in one request within this cap and, if it runs out, ends incomplete and starts over the next night; there is no cursor kept between runs. Upgrade when a run no longer fits in the cap.
 const DEFAULT_MAX_DURATION_MS = 200_000;
 const PAGE_SIZE = 200;
@@ -84,8 +93,12 @@ export function invariantStore(db: Firestore): InvariantStore {
 export type InvariantIncompleteReason =
   'deadline' | 'read_failed' | 'unreadable_record';
 
+export type InvariantTrigger = 'schedule' | 'manual';
+
 export interface CalendarInvariantRun {
   readonly schemaVersion: 1;
+  /** Who started it: only a scheduled run is expected again the next night. */
+  readonly trigger: InvariantTrigger;
   readonly startedAt: string;
   readonly completedAt: string;
   readonly windowFromUtc: string;
@@ -141,11 +154,11 @@ async function readMany(
   ids: Iterable<string>,
   guard: () => void
 ): Promise<Map<string, InvariantSnapshot>> {
-  const unique = [...new Set(ids)].filter((id) => id !== '');
+  const wanted = [...new Set(ids)].filter((id) => id !== '');
   const found = new Map<string, InvariantSnapshot>();
-  for (let from = 0; from < unique.length; from += GET_ALL_CHUNK) {
+  for (let index = 0; index < wanted.length; index += GET_ALL_CHUNK) {
     guard();
-    const chunk = unique.slice(from, from + GET_ALL_CHUNK);
+    const chunk = wanted.slice(index, index + GET_ALL_CHUNK);
     const snapshots = await store.getAll(
       ...chunk.map((id) => store.collection(collection).doc(id))
     );
@@ -165,6 +178,7 @@ async function collect(
   store: InvariantStore,
   calendar: CalendarReadPort,
   window: { fromUtc: string; toUtc: string },
+  recentFromUtc: string,
   guard: () => void
 ): Promise<Collected> {
   // Google: our events in the range.
@@ -272,6 +286,27 @@ async function collect(
     guard
   );
 
+  // The last time each of these patients was brought back from the archive.
+  const restoredAtOf = new Map<string, string>();
+  for (const action of RESTORE_ACTIONS)
+    for (const doc of await readPages(
+      store.collection(RETENTION_LOG_COLLECTION).where('action', '==', action),
+      guard
+    )) {
+      const data = record(doc.data());
+      const patientId = data?.['patientId'];
+      if (typeof patientId !== 'string') throw new Unreadable();
+      if (!patients.has(patientId)) continue;
+      const at = utc(data?.['at']);
+      if (at === undefined) throw new Unreadable();
+      const known = restoredAtOf.get(patientId);
+      if (known === undefined || at > known) restoredAtOf.set(patientId, at);
+    }
+  const restoredAt = (id: string): string | undefined => {
+    const patientId = patientIdOf(id);
+    return patientId === undefined ? undefined : restoredAtOf.get(patientId);
+  };
+
   const patientActive = (id: string): boolean => {
     const data = record(appointmentDocs.get(id)?.data());
     const patientId = patientIdOf(id);
@@ -306,13 +341,18 @@ async function collect(
         eventId: parsed.data.externalEventId
       };
     }
+    // A booking made after the restore has its events like any other.
+    const restored = restoredAt(id);
+    const createdAt = utc(data?.['createdAt']);
+    const madeBefore = createdAt === undefined || createdAt <= (restored ?? '');
     appointments.push({
       id,
       status,
       startsAt,
       patientActive: patientActive(id),
       rescheduledFrom: storedHistoryStarts(data),
-      ...(takeover === undefined ? {} : { takeover })
+      ...(takeover === undefined ? {} : { takeover }),
+      ...(restored !== undefined && madeBefore ? { restoredAt: restored } : {})
     });
   }
 
@@ -370,36 +410,54 @@ async function collect(
       )
         dueStartsAt = projection.startsAt;
     }
+    const restored = restoredAt(sourceId);
     reminders.push({
       sourceId,
-      ...(dueStartsAt === undefined ? {} : { dueStartsAt })
+      ...(dueStartsAt === undefined ? {} : { dueStartsAt }),
+      ...(restored === undefined ? {} : { restoredAt: restored })
     });
   }
 
-  // Jobs that are not finished, or that gave up.
+  // Jobs that are not finished, or that gave up; then the young finished ones,
+  // delivered while this was reading.
   const jobs: InvariantJob[] = [];
+  const addJob = (
+    doc: InvariantSnapshot,
+    status: InvariantJob['status']
+  ): void => {
+    const data = record(doc.data());
+    const appointmentId = data?.['appointmentId'];
+    const followUpSourceId = data?.['followUpSourceId'];
+    const createdAt = utc(data?.['createdAt']);
+    jobs.push({
+      appointmentId: typeof appointmentId === 'string' ? appointmentId : '',
+      ...(typeof followUpSourceId === 'string' ? { followUpSourceId } : {}),
+      status,
+      ...(createdAt === undefined ? {} : { createdAt })
+    });
+  };
   for (const status of ['pending', 'in_progress', 'dead_letter'] as const)
     for (const doc of await readPages(
       store.collection(OUTBOX_COLLECTION).where('status', '==', status),
       guard
-    )) {
-      const data = record(doc.data());
-      const appointmentId = data?.['appointmentId'];
-      const followUpSourceId = data?.['followUpSourceId'];
-      const createdAt = utc(data?.['createdAt']);
-      jobs.push({
-        appointmentId: typeof appointmentId === 'string' ? appointmentId : '',
-        ...(typeof followUpSourceId === 'string' ? { followUpSourceId } : {}),
-        status,
-        ...(createdAt === undefined ? {} : { createdAt })
-      });
-    }
+    ))
+      addJob(doc, status);
+  for (const doc of await readPages(
+    store
+      .collection(OUTBOX_COLLECTION)
+      .where('createdAt', '>=', recentFromUtc)
+      .orderBy('createdAt'),
+    guard
+  ))
+    if (record(doc.data())?.['status'] === 'completed')
+      addJob(doc, 'completed');
   return { appointments, reminders, events, jobs };
 }
 
 export interface CalendarInvariantRunOptions {
   readonly store: InvariantStore;
   readonly calendar: CalendarReadPort;
+  readonly trigger?: InvariantTrigger;
   readonly now?: () => string;
   readonly maxDurationMs?: number;
 }
@@ -423,7 +481,13 @@ export async function runCalendarInvariants(
   };
   let incompleteReason: InvariantIncompleteReason | undefined;
   try {
-    data = await collect(options.store, options.calendar, window, guard);
+    data = await collect(
+      options.store,
+      options.calendar,
+      window,
+      new Date(startedMs - CALENDAR_DELIVERY_LIMIT_MS).toISOString(),
+      guard
+    );
   } catch (error) {
     incompleteReason =
       error instanceof OutOfTime
@@ -443,6 +507,7 @@ export async function runCalendarInvariants(
   const completedAt = now();
   const run: CalendarInvariantRun = {
     schemaVersion: 1,
+    trigger: options.trigger ?? 'manual',
     startedAt,
     completedAt,
     windowFromUtc: window.fromUtc,
@@ -463,25 +528,58 @@ export async function runCalendarInvariants(
 }
 
 export type InvariantAlertCode =
-  'calendar_invariants_violation' | 'calendar_invariants_incomplete';
+  | 'calendar_invariants_violation'
+  | 'calendar_invariants_incomplete'
+  | 'calendar_invariants_stale';
 
-/** The health alert for the latest stored run: a difference, or a run that did not finish. */
+export interface InvariantAlert {
+  readonly code: InvariantAlertCode;
+  readonly severity: 'weekday';
+}
+
+const alert = (code: InvariantAlertCode): InvariantAlert => ({
+  code,
+  severity: 'weekday'
+});
+
+/** The stored document, as far as the alert reads it. */
+const StoredRunSchema = InternalTestOutboxInvariantsResponseSchema.omit({
+  purgeAt: true
+}).strip();
+
+/**
+ * The health alerts for the latest stored run: a difference, a run that did not
+ * finish or cannot be read, and a schedule that stopped. No run yet is no alert:
+ * the schedule ships paused. A run started by hand is never called late.
+ */
 export async function latestInvariantAlerts(
-  store: InvariantStore
-): Promise<{ code: InvariantAlertCode; severity: 'weekday' }[]> {
-  const { docs } = await store
-    .collection(CALENDAR_INVARIANT_RUNS_COLLECTION)
-    .orderBy('startedAt', 'desc')
-    .limit(1)
-    .get();
-  const latest = record(docs[0]?.data());
-  if (latest === undefined) return [];
-  if (latest['incomplete'] !== false)
-    return [{ code: 'calendar_invariants_incomplete', severity: 'weekday' }];
-  const results = Array.isArray(latest['results']) ? latest['results'] : [];
-  return results.some(
-    (entry: unknown) => Number(record(entry)?.['violations'] ?? 0) !== 0
-  ) || latest['passed'] !== true
-    ? [{ code: 'calendar_invariants_violation', severity: 'weekday' }]
-    : [];
+  store: InvariantStore,
+  nowUtc: string
+): Promise<InvariantAlert[]> {
+  let latest: unknown;
+  try {
+    const { docs } = await store
+      .collection(CALENDAR_INVARIANT_RUNS_COLLECTION)
+      .orderBy('startedAt', 'desc')
+      .limit(1)
+      .get();
+    if (docs[0] === undefined) return [];
+    latest = docs[0].data();
+  } catch {
+    // The health read itself goes on; not knowing is never shown as fine.
+    return [alert('calendar_invariants_incomplete')];
+  }
+  const stored = StoredRunSchema.safeParse(latest);
+  if (!stored.success || stored.data.incomplete)
+    return [alert('calendar_invariants_incomplete')];
+  const run = stored.data;
+  const late =
+    run.trigger === 'schedule' &&
+    !(Date.parse(nowUtc) - Date.parse(run.startedAt) <= STALE_AFTER_MS);
+  return [
+    ...(!run.passed || run.results.some((entry) => entry.violations !== 0)
+      ? [alert('calendar_invariants_violation')]
+      : []),
+    ...(late ? [alert('calendar_invariants_stale')] : [])
+  ];
 }

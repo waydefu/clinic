@@ -94,7 +94,8 @@ const OutboxAlertsSchema = z.array(
         'oldest_pending_age',
         'dead_letter_present',
         'calendar_invariants_violation',
-        'calendar_invariants_incomplete'
+        'calendar_invariants_incomplete',
+        'calendar_invariants_stale'
       ]),
       severity: AlertSeverity
     })
@@ -132,6 +133,7 @@ export const InternalTestOutboxDrainResponseSchema = z
 export const InternalTestOutboxInvariantsResponseSchema = z
   .object({
     schemaVersion: z.literal(1),
+    trigger: z.enum(['schedule', 'manual']),
     startedAt: z.string().min(1),
     completedAt: z.string().min(1),
     windowFromUtc: z.string().min(1),

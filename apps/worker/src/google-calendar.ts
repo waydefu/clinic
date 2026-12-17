@@ -494,9 +494,15 @@ export function parseCalendarEventPage(text: string): CalendarEventPage {
   } catch {
     throw new CalendarError('Calendar list returned unreadable body.', false);
   }
-  const body = (
-    typeof parsed === 'object' && parsed !== null ? parsed : {}
-  ) as Record<string, unknown>;
+  // A 200 that is not a list, or that carries an error, is never "no events".
+  if (
+    typeof parsed !== 'object' ||
+    parsed === null ||
+    Array.isArray(parsed) ||
+    'error' in parsed
+  )
+    throw new CalendarError('Calendar list returned unreadable body.', false);
+  const body = parsed as Record<string, unknown>;
   const items = body['items'] === undefined ? [] : body['items'];
   if (!Array.isArray(items))
     throw new CalendarError('Calendar list returned unreadable body.', false);

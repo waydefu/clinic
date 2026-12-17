@@ -5,6 +5,10 @@ import {
   fromCalendarEventId,
   isCalendarEventId
 } from './calendar-event-id.js';
+import {
+  isBookingRebuiltOnRestore,
+  isReminderRebuiltOnRestore
+} from './business-delivery-retention.js';
 
 /**
  * The conditions that must always hold between bookings, follow-up reminders,
@@ -55,12 +59,20 @@ export interface InvariantAppointment {
     readonly state: 'pending' | 'taken_over' | 'manual_required' | 'released';
     readonly eventId: string;
   };
+  /**
+   * When the archived patient was last restored, for a booking older than that.
+   * A restore puts back only open bookings still ahead, and no "改期" event, so
+   * for the rest no event is right too; an event that is there must still match.
+   */
+  readonly restoredAt?: string;
 }
 
 export interface InvariantReminder {
   readonly sourceId: string;
   /** Present when the reminder is due: where its one event must be. */
   readonly dueStartsAt?: string;
+  /** See {@link InvariantAppointment.restoredAt}. */
+  readonly restoredAt?: string;
 }
 
 export interface InvariantEvent {
@@ -78,8 +90,12 @@ export interface InvariantEvent {
 export interface InvariantJob {
   readonly appointmentId: string;
   readonly followUpSourceId?: string;
-  /** `completed` jobs are not passed in. */
-  readonly status: 'pending' | 'in_progress' | 'dead_letter';
+  /**
+   * A `completed` job is passed in only when it is as young as the limit. The
+   * calendar is read before the jobs, so work delivered in between would show
+   * as a difference; it explains one and is never judged itself.
+   */
+  readonly status: 'pending' | 'in_progress' | 'dead_letter' | 'completed';
   readonly createdAt?: string;
 }
 
@@ -287,8 +303,16 @@ export function checkCalendarInvariants(
     if (!inWindow(a.startsAt) && found.length === 0) continue;
     expectedIds.add(linked);
     if (a.takeover?.state === 'pending') {
-      // The takeover has not run yet: neither a hand-made nor our event is wrong.
-      count('one_main_event', 'inProgress');
+      // The takeover has not run: right only while its job is within the limit.
+      judge('one_main_event', false, a.id);
+      continue;
+    }
+    if (
+      found.length === 0 &&
+      a.restoredAt !== undefined &&
+      !isBookingRebuiltOnRestore(a, a.restoredAt)
+    ) {
+      count('one_main_event', 'ok');
       continue;
     }
     const single = found.length === 1 && found[0] === linked;
@@ -319,6 +343,10 @@ export function checkCalendarInvariants(
         continue;
       }
       expectedIds.add(id);
+      if (here.length === 0 && a.restoredAt !== undefined) {
+        count('reschedule_events', 'ok');
+        continue;
+      }
       const [event] = here;
       judge(
         'reschedule_events',
@@ -356,8 +384,18 @@ export function checkCalendarInvariants(
       if (found.length > 0) judge('follow_up_events', false, r.sourceId);
       continue;
     }
-    if (!inWindow(r.dueStartsAt)) continue;
+    // Due outside the range with an event inside it is a wrong date, not ours
+    // to skip.
+    if (!inWindow(r.dueStartsAt) && found.length === 0) continue;
     expectedIds.add(id);
+    if (
+      found.length === 0 &&
+      r.restoredAt !== undefined &&
+      !isReminderRebuiltOnRestore(r.dueStartsAt, r.restoredAt)
+    ) {
+      count('follow_up_events', 'ok');
+      continue;
+    }
     const event =
       found.length === 1 && found[0] === id
         ? eventsById.get(id)?.[0]
@@ -382,6 +420,7 @@ export function checkCalendarInvariants(
 
   // 6: nothing waits longer than the limit, and nothing is dead.
   for (const job of input.jobs) {
+    if (job.status === 'completed') continue;
     if (job.status === 'dead_letter') count('delivery_in_time', 'violation');
     else
       count('delivery_in_time', withinLimit(job) ? 'inProgress' : 'violation');

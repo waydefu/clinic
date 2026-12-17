@@ -206,15 +206,39 @@ describe('calendar invariants', () => {
       const { report } = run({ appointments: [a], events: [mainEvent()] });
       expect(calendarInvariantsPassed(report)).toBe(true);
     });
-    it('counts a takeover that has not run yet as in progress', () => {
+    it('lets a takeover wait only while its job is within the limit', () => {
       const a = appointment({
         takeover: { state: 'pending', eventId: 'handmadeevent' }
       });
-      const { get } = run({ appointments: [a], events: [] });
-      expect(get('one_main_event')).toMatchObject({
-        violations: 0,
-        inProgress: 1
+      expect(
+        run({ appointments: [a], jobs: [job()] }).get('one_main_event')
+      ).toMatchObject({ violations: 0, inProgress: 1 });
+      for (const jobs of [[], [job({ createdAt: minutes(NOW, -11) })]])
+        expect(
+          run({ appointments: [a], jobs }).get('one_main_event').violations
+        ).toBe(1);
+    });
+    it('asks a restored booking only for what the restore put back', () => {
+      const missing = (patch: Partial<InvariantAppointment>) =>
+        run({ appointments: [appointment({ restoredAt: NOW, ...patch })] }).get(
+          'one_main_event'
+        ).violations;
+      expect(missing({})).toBe(1);
+      expect(missing({ status: 'cancelled' })).toBe(0);
+      expect(missing({ startsAt: minutes(NOW, -60) })).toBe(0);
+      expect(missing({ startsAt: NOW })).toBe(1);
+      // An event that is there must still be right.
+      const past = appointment({
+        status: 'completed',
+        startsAt: minutes(NOW, -60),
+        restoredAt: NOW
       });
+      expect(
+        run({
+          appointments: [past],
+          events: [mainEvent({ statusMarker: 'arrived' }, past)]
+        }).get('event_matches_booking').violations
+      ).toBe(1);
     });
     it('counts a difference a young job explains as in progress, an old one as wrong', () => {
       const young = run({
@@ -332,6 +356,22 @@ describe('calendar invariants', () => {
         ]
       });
       expect(left.get('reschedule_events').violations).toBe(1);
+    });
+    it('misses none for a restored booking, but judges one that is there', () => {
+      const a = appointment({ rescheduledFrom: [OLD_START], restoredAt: NOW });
+      const events = [mainEvent()];
+      expect(
+        run({ appointments: [a], events }).get('reschedule_events').violations
+      ).toBe(0);
+      expect(
+        run({
+          appointments: [a],
+          events: [
+            ...events,
+            historyEvent(OLD_START, { transparency: 'opaque' })
+          ]
+        }).get('reschedule_events').violations
+      ).toBe(1);
     });
     it('ignores a listed start outside the range', () => {
       const far = appointment({
@@ -465,6 +505,28 @@ describe('calendar invariants', () => {
         ).violations
       ).toBe(1);
     });
+    it('sees an event in the range whose reminder is due outside it', () => {
+      const later: InvariantReminder = {
+        sourceId: 'appt_src',
+        dueStartsAt: '2027-09-01T02:00:00.000Z'
+      };
+      expect(run({ reminders: [later] }).get('follow_up_events')).toMatchObject(
+        { checked: 0, violations: 0 }
+      );
+      expect(
+        run({ reminders: [later], events: [reminderEvent(START)] }).get(
+          'follow_up_events'
+        ).violations
+      ).toBe(1);
+    });
+    it('asks a restored patient only for a reminder still ahead then', () => {
+      const missing = (dueStartsAt: string) =>
+        run({
+          reminders: [{ sourceId: 'appt_src', dueStartsAt, restoredAt: NOW }]
+        }).get('follow_up_events').violations;
+      expect(missing(minutes(NOW, -1))).toBe(0);
+      expect(missing(START)).toBe(1);
+    });
     it('does not take a reminder for the booking’s own event', () => {
       const source = appointment({ id: 'appt_src', status: 'completed' });
       const { get } = run({
@@ -490,6 +552,20 @@ describe('calendar invariants', () => {
           'delivery_in_time'
         )
       ).toMatchObject({ violations: 0, inProgress: 1 });
+    });
+    it('lets a young finished job explain a difference, and never judges it', () => {
+      const { get } = run({
+        appointments: [appointment()],
+        jobs: [job({ status: 'completed' })]
+      });
+      expect(get('one_main_event')).toMatchObject({
+        violations: 0,
+        inProgress: 1
+      });
+      expect(get('delivery_in_time')).toMatchObject({
+        checked: 0,
+        violations: 0
+      });
     });
     it('fails past ten minutes, whether waiting or being worked', () => {
       for (const status of ['pending', 'in_progress'] as const)

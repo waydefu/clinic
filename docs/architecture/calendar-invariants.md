@@ -28,7 +28,8 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 | `follow_up_events` | 到期的回診提醒恰好一個事件；已約回診或不需要的沒有 | 到期與否用 worker 自己的規則（`resolveFollowUpReminderProjection` 加 `resolveEffectiveFollowUpState`，讀 `follow_ups/{來源}`、`patient_follow_up_states/{病患}` 與其進行中的回診預約）。到期的提醒事件編號是 `calendarEventIdForFollowUp(來源預約編號)`，開始時間是回診決定的 `dueAt`、30 分鐘、忙碌 | `follow_ups`、`patient_follow_up_states`、預約、Google 事件 |
 | `delivery_in_time` | 沒有建立超過 10 分鐘仍未送達的日曆工作；沒有死信 | `outbox_jobs` 中 `pending`／`in_progress` 的工作，現在減 `createdAt` 超過 10 分鐘（`CALENDAR_DELIVERY_LIMIT_MS`，沿用 [runbook](../runbooks/calendar-sync-failure.md) 的 10 分鐘，不另造數字）就是差異；`dead_letter` 一律是差異；讀不出 `createdAt` 也算差異（fail closed） | `outbox_jobs` |
 
-接手連結的各種狀態：`taken_over` 的本體是連結記的事件；`pending` 還沒跑過，算處理中；
+接手連結的各種狀態：`taken_over` 的本體是連結記的事件；`pending` 還沒跑過，只有在該
+預約有未超過 10 分鐘的工作時算處理中，否則就是差異（沒有工作會再去做它）；
 `manual_required`、`released` 的本體是系統自己建的事件，原本那筆手打事件不是我們的
 （沒有我們的標記），不算孤兒。
 
@@ -38,6 +39,19 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 該預約造成的差異記在 `inProgress`，不記 `violations`。超過 10 分鐘就不再免責，
 而且 `delivery_in_time` 會同時報。每個項目只落在 `violations` 或 `inProgress` 其中之一。
 
+建立未超過 10 分鐘的**已完成**工作也算進來：日曆先讀、工作最後讀，中間送達的預約否則
+會被誤報。這種工作只用來解釋差異，本身不進 `delivery_in_time`。
+
+## 封存後復原的客人
+
+封存會移除全部事件，復原只補「仍未結束、開始時間還沒到」的預約與「還沒到期」的回診提醒，
+不補「改期」事件（`planRetentionCalendarProjections`）。所以復原前就有的預約與提醒，
+凡是復原規則不補的，**沒有事件也算對；有事件就照樣比對內容**。判斷用同一份規則
+（`isBookingRebuiltOnRestore`、`isReminderRebuiltOnRestore`）。復原時間讀
+`bd_retention_log` 的 `restore` 與 `confirm_identity`（併回封存病歷）紀錄；復原後才建立
+的預約照一般規則。代價：這些客人復原前的預約若**真的**漏了事件（復原後又改過期或改過
+狀態而沒送到），這裡看不出來。
+
 ## 結果
 
 `POST /calendar/invariants`（worker，與 `/tasks/outbox-drain` 同一個 Cloud Run 服務、
@@ -45,7 +59,7 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 
 ```json
 {
-  "schemaVersion": 1,
+  "schemaVersion": 1, "trigger": "schedule",
   "startedAt": "…", "completedAt": "…",
   "windowFromUtc": "…", "windowToUtc": "…",
   "incomplete": false, "passed": true,
@@ -60,9 +74,14 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 - `incomplete: true`（Google 或 Firestore 讀失敗、超過時間上限 200 秒、遇到讀不懂的紀錄）
   **絕不算通過**：`passed` 一定是 `false`，且不比對任何東西，以免半份資料造成假差異。
   `incompleteReason` 是 `deadline`、`read_failed`、`unreadable_record` 之一。
-- 有差異或 incomplete 時，`/health` 多出告警代碼 `calendar_invariants_violation`、
-  `calendar_invariants_incomplete`（嚴重度 `weekday`，不會讓 `/ready` 變 503）。沒有新增
-  通知管道。
+- `trigger`：請求帶 `X-CloudScheduler: true` 記 `schedule`，其他記 `manual`。這個標頭誰都
+  能帶，只當標示，不當權限。
+- `/health` 的告警代碼（嚴重度 `weekday`，不會讓 `/ready` 變 503；沒有新增通知管道）：
+  - `calendar_invariants_violation`：最近一份結果有差異。
+  - `calendar_invariants_incomplete`：沒讀完，或最近一份結果讀不到、格式不對。
+  - `calendar_invariants_stale`：最近一份是排程跑的，而且已超過 36 小時。手動跑的結果
+    不會觸發；從沒跑過也不告警（排程預設暫停）。排程開過又暫停，這個告警會一直在，
+    手動跑一次就會清掉。
 - 分頁讀取（Google 每頁 200、Firestore 每頁 200 筆、批次讀 100 筆），有時間上限。
   兩次執行之間沒有續跑游標，讀不完就記 incomplete、隔天重來
   （`docs/governance/shortcut-ledger.md`）。
@@ -70,7 +89,8 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 ## 排程
 
 Terraform `google_cloud_scheduler_job.calendar_invariants`：台北時間每天 03:30，**預設
-暫停**（`calendar_invariants_schedule_paused = true`）。開啟要在窗口、由負責人核准；
+暫停**（`calendar_invariants_schedule_paused = true`）。沒存下任何結果的那次（worker 連不上）
+5 分鐘後重試一次；已存下 incomplete 的不重試。開啟要在窗口、由負責人核准；
 本變更只寫定義，沒有 apply。
 
 ## 怎麼查是哪幾筆
@@ -94,8 +114,20 @@ Terraform `google_cloud_scheduler_job.calendar_invariants`：台北時間每天 
 3. **條件 6 的「送達」。** 以工作 `createdAt` 起算 10 分鐘，而失敗工作的退避可長達 1 小時
    （`MAX_BACKOFF_SECONDS`），所以失敗重試中的工作過了 10 分鐘就會被報；這與 runbook
    「同步狀態超過 10 分鐘仍非成功」相符，但代表日曆長時間故障時每晚都有差異。
-4. **沒有「太久沒跑」的告警。** 排程預設暫停時結果不會更新；`/health` 只看最近一份結果，
-   不會因為沒有新結果而告警（否則排程關閉期間會一直告警）。排程開啟後是否加「超過 36 小時
-   沒結果」要另外決定。
-5. 某筆預約讀不懂（缺 `status` 或 `startsAt`）、接手連結讀不懂、回診決定與預約對不上，
-   整次記為 `unreadable_record`，不是只跳過那一筆：無法判斷時不宣稱通過。
+4. 某筆預約讀不懂（缺 `status`）、接手連結讀不懂、回診決定與預約對不上、復原紀錄的時間
+   讀不懂，整次記為 `unreadable_record`，不是只跳過那一筆：無法判斷時不宣稱通過。
+
+## 查不到的情況
+
+- **缺 `startsAt` 的預約**：用開始時間查範圍，沒有這個欄位的預約不會出現在查詢結果，
+  除非它有事件落在範圍內。
+- **搬到範圍外的預約在範圍內漏了「改期」事件**：清單存在預約上，而預約不在範圍內就不會
+  被讀到。多出來的「改期」事件仍查得到。
+- 復原的客人：見上方「封存後復原的客人」。
+- 建立未超過 10 分鐘的工作造成的差異，要到隔天晚上才會變成差異。
+
+## 執行時的前提
+
+worker 一次只處理一個請求、只開一份（`max_instance_request_concurrency = 1`、
+`max_instance_count = 1`），比對最長 200 秒，所以比對期間送日曆的工作會等它結束，不會
+同時改日曆。若改成可同時處理，比對可能讀到改到一半的日曆，要先重新評估這份文件。

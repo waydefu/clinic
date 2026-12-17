@@ -764,8 +764,9 @@ resource "google_cloud_scheduler_job" "outbox_drain" {
 # Nightly read-only check that the calendar still matches the bookings
 # (docs/architecture/calendar-invariants.md). Reads Google Calendar and
 # Firestore only; writes one small result document. Paused by default: enabling
-# it needs an approved window. No retry: a failed night is an incomplete result,
-# not a reason to read the calendar again.
+# it needs an approved window. One retry covers a run that stored no result at
+# all (the worker was not reachable); a run that could not read everything
+# stores an incomplete result, answers 200 and is not tried again.
 resource "google_cloud_scheduler_job" "calendar_invariants" {
   count            = local.apply_enabled ? 1 : 0
   project          = var.project_id
@@ -777,9 +778,9 @@ resource "google_cloud_scheduler_job" "calendar_invariants" {
   paused           = var.calendar_invariants_schedule_paused
   attempt_deadline = "240s"
   retry_config {
-    retry_count          = 0
-    min_backoff_duration = "10s"
-    max_backoff_duration = "10s"
+    retry_count          = 1
+    min_backoff_duration = "300s"
+    max_backoff_duration = "300s"
     max_doublings        = 0
   }
   http_target {

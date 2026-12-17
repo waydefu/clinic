@@ -183,6 +183,16 @@ run "named_sha_with_digest_plans_isolated_run" {
   }
 
   assert {
+    condition     = google_cloud_scheduler_job.calendar_invariants[0].paused == true
+    error_message = "The nightly calendar check must stay paused by default even with apply authority."
+  }
+
+  assert {
+    condition     = google_cloud_scheduler_job.calendar_invariants[0].schedule == "30 3 * * *" && google_cloud_scheduler_job.calendar_invariants[0].time_zone == "Asia/Taipei"
+    error_message = "The nightly calendar check must run at 03:30 Taipei time."
+  }
+
+  assert {
     condition = contains(
       keys(google_project_service.stage_f),
       "run.googleapis.com"
