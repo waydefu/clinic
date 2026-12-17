@@ -1,3 +1,4 @@
+import { FieldValue } from 'firebase-admin/firestore';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -145,7 +146,9 @@ describe('C1 stale candidate cleanup', () => {
       expectedVersion: 4,
       reviewedBy: 'deployment_operator',
       reviewedAt: '2026-12-08T02:00:00.000Z',
-      supersededReason: 'stale_source_generation'
+      supersededReason: 'stale_source_generation',
+      // Name, phone and birth month-day of a hand-made event's title leave with it.
+      titlePrefill: FieldValue.delete()
     });
     expect(updates.stale_b.expectedVersion).toBe(1);
     expect(transaction.create).toHaveBeenCalledOnce();

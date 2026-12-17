@@ -1,5 +1,9 @@
 import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
-import type { Firestore, Transaction } from 'firebase-admin/firestore';
+import {
+  FieldValue,
+  type Firestore,
+  type Transaction
+} from 'firebase-admin/firestore';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -262,6 +266,10 @@ describe('writeTakeover', () => {
         reviewedBy: 'staff_alpha'
       }
     });
+    // The candidate is decided: its title pre-fill (name, phone, birthday) goes.
+    const decided = byPath.get(`calendar_pilot_candidates/${CANDIDATE}`)
+      ?.data as { titlePrefill: { isEqual(other: unknown): boolean } };
+    expect(decided.titlePrefill.isEqual(FieldValue.delete())).toBe(true);
     const audit = made.writes.find((write) =>
       write.path.startsWith('calendar_pilot_audit_events/')
     );

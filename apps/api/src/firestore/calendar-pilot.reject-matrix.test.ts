@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import { describe, expect, it } from 'vitest';
 
 import {
@@ -27,6 +27,12 @@ interface Ref {
   readonly collection: string;
   readonly id: string;
 }
+
+const isDelete = (value: unknown): boolean =>
+  typeof value === 'object' &&
+  value !== null &&
+  'isEqual' in value &&
+  (value as { isEqual(other: unknown): boolean }).isEqual(FieldValue.delete());
 
 class FakeFirestore {
   public readonly writes: Write[] = [];
@@ -65,7 +71,12 @@ class FakeFirestore {
         transaction: id,
         operation,
         path: `${ref.collection}/${ref.id}`,
-        data: structuredClone(data)
+        data: Object.fromEntries(
+          Object.entries(data).map(([key, value]) => [
+            key,
+            isDelete(value) ? value : structuredClone(value)
+          ])
+        )
       });
     };
     const transaction = {
@@ -85,10 +96,18 @@ class FakeFirestore {
     for (const write of pending) {
       const [collection = '', id = ''] = write.path.split('/');
       const bucket = (this.collections[collection] ??= {});
+      // A field set to FieldValue.delete() leaves the document, as in Firestore.
+      const removed = Object.entries(write.data)
+        .filter(([, value]) => isDelete(value))
+        .map(([key]) => key);
+      const kept = Object.fromEntries(
+        Object.entries(write.data).filter(([, value]) => !isDelete(value))
+      );
       bucket[id] =
         write.operation === 'update'
-          ? { ...bucket[id], ...write.data }
-          : structuredClone(write.data);
+          ? { ...bucket[id], ...kept }
+          : structuredClone(kept);
+      for (const key of removed) delete bucket[id]?.[key];
       this.writes.push(write);
     }
     return result;
@@ -233,6 +252,31 @@ describe('CAL-PILOT candidate reject decision matrix (D-33)', () => {
         repository.reviewCandidate(command({ candidateId: 'candidate_gone' }))
       ).rejects.toBeInstanceOf(ConflictError);
       expect(db.writes).toEqual([]);
+    });
+  });
+
+  describe('the title pre-fill of a hand-made event', () => {
+    const PREFILL = {
+      bookingKind: 'initial',
+      name: '合成患者甲',
+      phoneDigits: '0900000000',
+      birthMonthDay: '--05-20'
+    };
+
+    it('is removed in the same write that rejects the candidate', async () => {
+      const { db, repository } = fixture({
+        candidate: {
+          kind: 'unmatched',
+          status: 'unmatched',
+          localRecordId: undefined,
+          titlePrefill: PREFILL
+        }
+      });
+      await repository.reviewCandidate(command());
+      const stored =
+        db.collections['calendar_pilot_candidates']?.[CANDIDATE_ID];
+      expect(stored?.['status']).toBe('rejected');
+      expect(stored).not.toHaveProperty('titlePrefill');
     });
   });
 
