@@ -39,6 +39,7 @@ export const E2E_GROUPS = {
     'workbench-lifecycle.spec.ts'
   ],
   'patient-portal': [
+    'clinic-announcement.spec.ts',
     'clinic-site.spec.ts',
     'internal-test-booking.spec.ts',
     'booking-polish-w12.spec.ts',
