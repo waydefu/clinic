@@ -294,6 +294,11 @@ describe('a change the patient asked for opens nothing', () => {
 
   it('lists an unbooked follow-up again when the patient cancels the visit booked after the call', async () => {
     const decidedAt = '2029-12-01T05:00:00.000Z';
+    // A follow-up row needs a patient record; nobody can be called without one.
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc(PATIENT)
+      .set({ name: '合成患者甲', phoneDigits: '0900000001' });
     await db.collection(COLLECTIONS.appointments).doc('visit_001').set({
       slotId: 'slot_20291201_1200',
       startsAt: '2029-12-01T04:00:00.000Z',
