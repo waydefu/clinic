@@ -22,6 +22,9 @@ export default defineConfig({
           import.meta.url
         )
       ),
+      '@beauessence/domain/step-up.node': fileURLToPath(
+        new URL('./packages/domain/src/step-up.node.ts', import.meta.url)
+      ),
       '@beauessence/contracts': fileURLToPath(
         new URL('./packages/contracts/src/index.ts', import.meta.url)
       ),
