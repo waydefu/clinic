@@ -625,7 +625,8 @@ describe('FirestoreContactRepository.list', () => {
     );
     for (const [id, patientId] of [
       ['bad_row', ''],
-      ['bad_path', 'a/b']
+      ['bad_path', 'a/b'],
+      ['bad:id', 'patient_001']
     ] as const)
       put(`appointments/${id}`, {
         patientId,
@@ -639,7 +640,7 @@ describe('FirestoreContactRepository.list', () => {
     });
     const result = await repository.list(NOW);
     expect(result.contacts.map((row) => row.target.id)).toEqual(['good']);
-    expect(logs.length).toBeGreaterThanOrEqual(4);
+    expect(logs.length).toBeGreaterThanOrEqual(5);
     expect(
       logs.every((entry) => entry.errorCode === 'CONTACT_RECORD_UNREADABLE')
     ).toBe(true);

@@ -679,6 +679,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     if (!document.exists || data === undefined) return undefined;
     const record = toListRecord(document.id, data);
     if (
+      !OpaqueIdentifierSchema.safeParse(document.id).success ||
       !OpaqueIdentifierSchema.safeParse(record.patientId).success ||
       !STATUSES.includes(record.status) ||
       (record.startsAt !== undefined && !isUtcIsoTimestamp(record.startsAt)) ||

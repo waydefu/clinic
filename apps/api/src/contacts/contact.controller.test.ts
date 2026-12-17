@@ -211,6 +211,16 @@ describe('ContactController (CONTACT-TASKS-2026-12-17)', () => {
       audit: { actorId: 'actor_001', actorRole: 'front_desk', reasonCode: null }
     });
     expect(command?.idempotency.actorId).toBe('actor_001');
+    expect(command).not.toHaveProperty('openedAt');
+    // A follow-up write names the round it was read from.
+    const round = {
+      target: { kind: 'follow_up', id: 'patient_001' },
+      openedAt: '2026-12-10T03:00:00.000Z'
+    };
+    await call('front_desk', 'POST', '/outcome', { ...OUTCOME, ...round });
+    await call('front_desk', 'POST', '/owner', { ...OWNER, ...round });
+    expect(repository.recordOutcome.mock.calls[1]?.[0]).toMatchObject(round);
+    expect(repository.assignOwner.mock.calls[0]?.[0]).toMatchObject(round);
     expect(repository.list).not.toHaveBeenCalled();
     await call('manager', 'GET');
     expect(repository.list).toHaveBeenCalledWith('2026-12-20T02:00:00.000Z');
