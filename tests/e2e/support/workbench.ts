@@ -14,6 +14,22 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 export type WorkbenchRole = 'admin' | 'front';
 
+/**
+ * 營業時間、員工權限、公告與稽核四頁的程式與樣式是打開那一頁才載入的；用 evaluate
+ * 掃畫面或量版面的測試要先等它載完，否則量到的只是「載入中」的空殼而不是內容。
+ * 目前不在這四頁就立刻回來。
+ */
+export async function settingsReady(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const panel = document.getElementById(location.hash.slice(1));
+    return (
+      panel === null ||
+      !/^(schedule|accounts|communications|audit)-section$/.test(panel.id) ||
+      panel.hasAttribute('data-settings-ready')
+    );
+  });
+}
+
 const PASSWORDS: Record<WorkbenchRole, string> = {
   admin: 'beauessence-admin',
   front: 'beauessence-front'

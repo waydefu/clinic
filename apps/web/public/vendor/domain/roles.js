@@ -94,6 +94,15 @@ export const PAUSED_READ_ROLES = [
     'system_admin'
 ];
 /**
+ * 看得到「還沒送到 Google 日曆的預約」的角色（OWNER-ANSWERS-2026-12-17）。
+ * 畫面用它決定要不要送出讀取；伺服器以 `read_calendar_delivery_failures` 檢查，
+ * 兩邊由 rbac.test.ts 對齊。
+ */
+export const CALENDAR_DELIVERY_FAILURE_ROLES = [
+    'manager',
+    'system_admin'
+];
+/**
  * **未經核准的假設，集中在這一個地方。**
  *
  * rbac-matrix.md §7 Q1：現行伺服器程式有 `case_manager`（個管師），而負責人的

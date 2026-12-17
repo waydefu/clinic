@@ -830,7 +830,7 @@
     "check": "text",
     "owner": "#675／T200",
     "since": "2026-12-03",
-    "why": "CAL-UI-2 最終版重新登記：手機與 600 寬剩 4 種元素低於門檻（同步摘要鈕、指標值、日期片段用 --text-micro，以及更正表單的 legend），1024 寬剩 2 種；字級由 T200 一併處理",
+    "why": "CAL-UI-2 最終版重新登記：手機與 600 寬剩 3 種元素低於門檻（指標值、日期片段用 --text-micro，以及更正表單的 legend），1024 寬剩 2 種；字級由 T200 一併處理",
     "states": [
       "list-zero",
       "list-one",
@@ -845,25 +845,21 @@
     ],
     "known": {
       "LS667": [
-        "details.cp-sync > summary",
         "div.cp-metric > strong",
         "form.cp-correction > fieldset > legend",
         "span.cp-when > span"
       ],
       "M320": [
-        "details.cp-sync > summary",
         "div.cp-metric > strong",
         "form.cp-correction > fieldset > legend",
         "span.cp-when > span"
       ],
       "M390": [
-        "details.cp-sync > summary",
         "div.cp-metric > strong",
         "form.cp-correction > fieldset > legend",
         "span.cp-when > span"
       ],
       "M390s": [
-        "details.cp-sync > summary",
         "div.cp-metric > strong",
         "form.cp-correction > fieldset > legend",
         "span.cp-when > span"
@@ -873,7 +869,6 @@
         "form.cp-correction > fieldset > legend"
       ],
       "W600": [
-        "details.cp-sync > summary",
         "div.cp-metric > strong",
         "form.cp-correction > fieldset > legend",
         "span.cp-when > span"

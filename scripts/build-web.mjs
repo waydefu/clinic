@@ -297,10 +297,13 @@ async function bundleCalendarPilot(files, repoRoot) {
       {
         name: 'shared-calendar-session-authority',
         setup(plugin) {
+          // authority：登入狀態只能有一份實例，所以不併進 bundle。
+          // tools：維護者頁與修正格式抽屜，第一次用到才 import()，也不併進來
+          //（沒有這條，esbuild 會把動態 import 的檔案直接內嵌）。
           plugin.onResolve(
-            { filter: /\/calendar-pilot-authority\.js$/ },
-            () => ({
-              path: './modules/calendar-pilot-authority.js',
+            { filter: /\/calendar-pilot-(?:authority|tools)\.js$/ },
+            (args) => ({
+              path: `./modules/${args.path.split('/').pop()}`,
               external: true
             })
           );

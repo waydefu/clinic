@@ -81,6 +81,18 @@ test.describe('角色邊界', () => {
     );
   });
 
+  test('櫃台不會下載設定頁的程式與樣式', async ({ page }) => {
+    const urls: string[] = [];
+    page.on('request', (request) => urls.push(request.url()));
+    await login(page, 'front', { fresh: false });
+    await page.goto('/staff#schedule-section');
+    await expect(page).toHaveURL(/#overview$/);
+    await page.waitForLoadState('networkidle');
+    expect(
+      urls.filter((url) => /\/(settings-page|workbench-settings)/.test(url))
+    ).toEqual([]);
+  });
+
   test('櫃台直接呼叫重設動作仍會被拒絕', async ({ page }) => {
     await login(page, 'front', { fresh: false });
 

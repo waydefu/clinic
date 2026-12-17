@@ -6,7 +6,7 @@
 // 清單由 renderAppointments 先畫好，這裡只在畫好的表格上加一欄、一個標示與一個選單項目
 // （decorateList 是純字串轉換，可在沒有瀏覽器的測試裡直接驗）。
 
-import { auditLabels } from './admin-view.js';
+import { auditLabels } from './settings-view.js';
 import { PERMISSIONS } from './constants.js';
 import { escapeHtml } from './ui-format.js';
 import { icon } from './icons.js';
