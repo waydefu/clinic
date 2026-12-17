@@ -789,9 +789,11 @@ test.describe('患者線上預約', () => {
   // 整頁量不到的溢出（字超出框、頁寬仍正常）也要抓（ART-P2）。
   for (const { name, width, height, zoom } of [
     { name: '390×844', width: 390, height: 844, zoom: '100%' },
+    { name: '390×844 字級 200%', width: 390, height: 844, zoom: '200%' },
+    { name: '320×568', width: 320, height: 568, zoom: '100%' },
     { name: '320×568 字級 200%', width: 320, height: 568, zoom: '200%' }
   ])
-    test(`完成頁版面（${name}）：沒有橫捲、時間在框內、按鈕夠高`, async ({
+    test(`完成頁版面（${name}）：沒有橫捲、時間在框內、按鈕夠高、詞不切開`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height });
@@ -812,7 +814,29 @@ test.describe('患者線上預約', () => {
         const pieces = [
           ...document.querySelectorAll<HTMLElement>('#booking-result span')
         ].filter((span) => span.children.length === 0);
+        // 一個詞佔幾行：同一行的字，上緣相同。
+        const linesOf = (selector: string, word: string) => {
+          const walker = document.createTreeWalker(
+            document.querySelector(selector)!,
+            NodeFilter.SHOW_TEXT
+          );
+          while (walker.nextNode()) {
+            const at = walker.currentNode.textContent!.indexOf(word);
+            if (at < 0) continue;
+            const range = document.createRange();
+            range.setStart(walker.currentNode, at);
+            range.setEnd(walker.currentNode, at + word.length);
+            return new Set(
+              [...range.getClientRects()].map((box) => Math.round(box.top))
+            ).size;
+          }
+          return 0;
+        };
         return {
+          words: [
+            linesOf('#add-to-google-calendar', 'Google'),
+            linesOf('#booking-complete-phone', '取消')
+          ],
           scroll:
             document.documentElement.scrollWidth -
             document.documentElement.clientWidth,
@@ -838,6 +862,7 @@ test.describe('患者線上預約', () => {
         );
       }
       expect(layout.primaryHeight).toBeGreaterThanOrEqual(44);
+      expect(layout.words, '「Google」「取消」各在同一行').toEqual([1, 1]);
       await expect(page.locator('[data-booking-result]')).not.toContainText(
         '提醒您到診'
       );
@@ -1884,6 +1909,8 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#booking-complete-heading')).toHaveText(
       '預約已取消'
     );
+    // 取消後不能留著打勾：換成圈叉。
+    await expect(page.locator('#booking-complete-mark circle')).toHaveCount(1);
     await expect(page.locator('#booking-result')).toContainText('已取消');
     await expect(page.locator('#booking-result')).toContainText('（台北時間）');
     await expect(page.locator('#booking-result')).not.toContainText('預約末碼');

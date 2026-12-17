@@ -24,6 +24,34 @@ export const CALENDAR_PROJECTION_VERSION_PROPERTY =
 export const CALENDAR_WRITE_CORRELATION_PROPERTY =
   'beauessenceWriteCorrelationId';
 export const CALENDAR_STATUS_PROPERTY = 'beauessenceAppointmentStatus';
+/**
+ * Marks an event that is not an appointment itself. A reschedule leaves a free
+ * "改期" event at the original time; it carries this role and never
+ * `CALENDAR_LINK_PROPERTY`, so a sync can never read it as the booking.
+ */
+export const CALENDAR_ROLE_PROPERTY = 'beauessenceRole';
+export const CALENDAR_ROLE_HISTORY = 'history';
+
+/**
+ * Statuses whose event stays on the calendar but no longer blocks time
+ * (CALENDAR-KEEP-EVENTS-2026-12-15). The outbox worker writes them as free
+ * events with a status title; the inbound planner treats every later edit or
+ * delete of them as ours, never as a candidate.
+ */
+export const FREE_PROJECTED_STATUSES: readonly string[] = [
+  'cancelled',
+  'no_show'
+];
+
+export type CalendarTransparency = 'opaque' | 'transparent';
+
+export function calendarTransparencyForStatus(
+  appointmentStatus: string
+): CalendarTransparency {
+  return FREE_PROJECTED_STATUSES.includes(appointmentStatus)
+    ? 'transparent'
+    : 'opaque';
+}
 
 export const CALENDAR_ALLOWED_EVENT_KEYS = Object.freeze([
   'id',
@@ -31,6 +59,7 @@ export const CALENDAR_ALLOWED_EVENT_KEYS = Object.freeze([
   'description',
   'location',
   'colorId',
+  'transparency',
   'start',
   'end',
   'extendedProperties'
@@ -93,8 +122,13 @@ const BOOKING_KIND_LABEL: Readonly<Record<BookingKind, string>> = Object.freeze(
 const OPERATIONAL_STATUS_PREFIX: Readonly<Record<string, string>> =
   Object.freeze({
     arrived: '✅到診',
-    completed: '✅完成'
+    completed: '已到診',
+    cancelled: '取消',
+    no_show: '未到'
   });
+
+/** Title word of the free event left at the original time of a reschedule. */
+export const CALENDAR_RESCHEDULED_PREFIX = '改期';
 
 export function clinicBookingKindLabel(bookingKind: string): string {
   if (bookingKind === 'initial' || bookingKind === 'follow_up')
@@ -108,6 +142,17 @@ export function clinicProjectionVersion(input: {
   readonly startsAt: string;
 }): string {
   return `${input.appointmentId}:${input.appointmentStatus}:${input.startsAt}`;
+}
+
+/** The status word at the start of a title; unchanged for a status without one. */
+export function withCalendarStatusPrefix(
+  appointmentStatus: string,
+  title: string
+): string {
+  const prefix = OPERATIONAL_STATUS_PREFIX[appointmentStatus];
+  return prefix === undefined
+    ? title
+    : `${prefix}${CALENDAR_ENTRY_SEPARATOR}${title}`;
 }
 
 export function formatClinicCalendarSummary(input: {
@@ -182,6 +227,7 @@ export interface ClinicCalendarEventBody {
   readonly description: string;
   readonly location: string;
   readonly colorId: string;
+  readonly transparency: CalendarTransparency;
   readonly start: {
     readonly dateTime: string;
     readonly timeZone: 'Asia/Taipei';
@@ -191,13 +237,19 @@ export interface ClinicCalendarEventBody {
     readonly timeZone: 'Asia/Taipei';
   };
   readonly extendedProperties: {
-    readonly private: {
-      readonly beauessenceLinkId: string;
-      readonly beauessenceSource: typeof CALENDAR_PROJECTION_SOURCE;
-      readonly beauessenceProjectionVersion: string;
-      readonly beauessenceWriteCorrelationId: string;
-      readonly beauessenceAppointmentStatus: string;
-    };
+    readonly private:
+      | {
+          readonly beauessenceLinkId: string;
+          readonly beauessenceSource: typeof CALENDAR_PROJECTION_SOURCE;
+          readonly beauessenceProjectionVersion: string;
+          readonly beauessenceWriteCorrelationId: string;
+          readonly beauessenceAppointmentStatus: string;
+        }
+      | {
+          readonly beauessenceSource: typeof CALENDAR_PROJECTION_SOURCE;
+          readonly beauessenceRole: typeof CALENDAR_ROLE_HISTORY;
+          readonly beauessenceWriteCorrelationId: string;
+        };
   };
 }
 
@@ -209,6 +261,8 @@ export function buildClinicCalendarEventBody(input: {
   readonly startsAt: string;
   readonly endsAt: string;
   readonly colorId: string;
+  /** Defaults to the status rule; the body always carries it explicitly. */
+  readonly transparency?: CalendarTransparency;
   readonly clinicName: string;
   readonly clinicAddress: string;
   readonly correlationId: string;
@@ -231,6 +285,10 @@ export function buildClinicCalendarEventBody(input: {
     description: '',
     location: input.clinicAddress,
     colorId: input.colorId,
+    // Always explicit, never left to Google's default (`opaque`).
+    transparency:
+      input.transparency ??
+      calendarTransparencyForStatus(input.appointmentStatus),
     start: { dateTime: input.startsAt, timeZone: 'Asia/Taipei' },
     end: { dateTime: input.endsAt, timeZone: 'Asia/Taipei' },
     extendedProperties: {
@@ -244,6 +302,45 @@ export function buildClinicCalendarEventBody(input: {
         }),
         [CALENDAR_WRITE_CORRELATION_PROPERTY]: input.correlationId,
         [CALENDAR_STATUS_PROPERTY]: input.appointmentStatus
+      }
+    }
+  };
+}
+
+/**
+ * The free "改期" event left at the original time of a reschedule: title is
+ * "改期" + the original title, 30 minutes, free, and linked to no appointment.
+ */
+export function buildClinicRescheduledEventBody(input: {
+  readonly eventId: string;
+  readonly bookingKind: string;
+  readonly startsAt: string;
+  readonly endsAt: string;
+  readonly colorId: string;
+  readonly clinicName: string;
+  readonly clinicAddress: string;
+  readonly correlationId: string;
+  readonly title?: string;
+}): ClinicCalendarEventBody {
+  const base =
+    input.title ??
+    [input.clinicName.trim(), clinicBookingKindLabel(input.bookingKind)]
+      .filter((part) => part !== '')
+      .join(CALENDAR_ENTRY_SEPARATOR);
+  return {
+    id: input.eventId,
+    summary: `${CALENDAR_RESCHEDULED_PREFIX}${CALENDAR_ENTRY_SEPARATOR}${base}`,
+    description: '',
+    location: input.clinicAddress,
+    colorId: input.colorId,
+    transparency: 'transparent',
+    start: { dateTime: input.startsAt, timeZone: 'Asia/Taipei' },
+    end: { dateTime: input.endsAt, timeZone: 'Asia/Taipei' },
+    extendedProperties: {
+      private: {
+        [CALENDAR_SOURCE_PROPERTY]: CALENDAR_PROJECTION_SOURCE,
+        [CALENDAR_ROLE_PROPERTY]: CALENDAR_ROLE_HISTORY,
+        [CALENDAR_WRITE_CORRELATION_PROPERTY]: input.correlationId
       }
     }
   };
@@ -327,11 +424,13 @@ export function extractCalendarEventRange(
   };
 }
 
-export type CalendarLogicalEventKind = 'appointment' | 'follow_up_reminder';
+export type CalendarLogicalEventKind =
+  'appointment' | 'follow_up_reminder' | 'reschedule_history';
 
 export function calendarLogicalKeyKind(
   logicalKey: string
 ): CalendarLogicalEventKind | undefined {
+  if (logicalKey.startsWith('calendar_history_')) return 'reschedule_history';
   if (logicalKey.startsWith('calendar_followup_')) return 'follow_up_reminder';
   if (logicalKey.startsWith('calendar_')) return 'appointment';
   return undefined;
@@ -353,6 +452,7 @@ export function isCalendarLinkId(value: unknown): value is string {
 export function appointmentIdFromLogicalCalendarKey(
   logicalKey: string
 ): string | undefined {
+  if (logicalKey.startsWith('calendar_history_')) return undefined;
   const id = logicalKey.startsWith('calendar_followup_')
     ? logicalKey.slice('calendar_followup_'.length)
     : logicalKey.startsWith('calendar_')
@@ -395,6 +495,21 @@ export function resolveCalendarEventIdentity(
     }
   }
   return linkId === undefined ? {} : { linkId };
+}
+
+/**
+ * Our free "改期" event, by its id (which no edit can change) or, for a copy
+ * Google gave a new id, by its role marker. Neither is a booking or a busy
+ * time, so a sync leaves it out whatever staff did to it.
+ */
+export function isRescheduleHistoryEvent(
+  event: ExternalCalendarProjectionEvent
+): boolean {
+  return (
+    resolveCalendarEventIdentity(event).logicalKind === 'reschedule_history' ||
+    privateCalendarProperty(event, CALENDAR_ROLE_PROPERTY) ===
+      CALENDAR_ROLE_HISTORY
+  );
 }
 
 export function isSelfProjectedCalendarEcho(input: {

@@ -14,6 +14,7 @@ import {
   lookupBooking,
   makeLatestBookingSelfCancellable
 } from './support/patient';
+import { reviewCard } from './support/calendar-review';
 import {
   CHECKS,
   VIEWPORTS,
@@ -484,7 +485,7 @@ const MANY = [
     candidateId: 'cand_blk_001',
     kind: 'create_block',
     status: 'pending',
-    displayLabel: '忙碌・會議',
+    displayLabel: '忙碌：會議',
     ...at(4, 1),
     before: null
   },
@@ -504,7 +505,7 @@ const MANY = [
     candidateId: 'cand_blk_003',
     kind: 'create_block',
     status: 'pending',
-    displayLabel: '忙碌・休假',
+    displayLabel: '忙碌：休假',
     ...at(11, 3),
     before: null
   },
@@ -664,10 +665,6 @@ async function mockReview(page: Page, review: Review) {
 const REVIEW_URL = '/staff?calendarPilot=1';
 const reviewHeading = (page: Page) =>
   page.getByRole('heading', { name: '待確認的 Google 日曆變更' });
-const reviewCard = (page: Page, label: string) =>
-  page
-    .locator('[data-candidates] > li')
-    .filter({ has: page.locator('strong', { hasText: label }) });
 
 function calendarSurface(review: Review): Surface {
   const show = async (page: Page, candidates: unknown[]) => {
@@ -697,7 +694,7 @@ function calendarSurface(review: Review): Surface {
       {
         id: 'list-zero',
         enter: (page) => show(page, []),
-        anchor: (page) => page.getByText('目前沒有待審變更。')
+        anchor: (page) => page.getByText('目前沒有要確認的。')
       },
       {
         id: 'list-one',
@@ -723,7 +720,7 @@ function calendarSurface(review: Review): Surface {
       {
         id: 'list-many',
         enter: (page) => show(page, MANY),
-        anchor: (page) => reviewCard(page, '忙碌・會議')
+        anchor: (page) => reviewCard(page, '忙碌：會議')
       },
       {
         id: 'diff',
@@ -765,20 +762,26 @@ function calendarSurface(review: Review): Surface {
       {
         id: 'filter',
         enter: async (page) => {
-          await page.locator('[data-candidate-filter]').selectOption('busy');
+          await page
+            .locator('[data-candidate-filter]')
+            .getByRole('button', { name: /^忙碌/ })
+            .click();
         },
-        anchor: (page) => reviewCard(page, '忙碌・休假'),
+        anchor: (page) => reviewCard(page, '忙碌：休假'),
         leave: async (page) => {
-          await page.locator('[data-candidate-filter]').selectOption('all');
+          await page
+            .locator('[data-candidate-filter]')
+            .getByRole('button', { name: /^全部/ })
+            .click();
         }
       },
       {
         id: 'result-message',
         enter: async (page) => {
-          await reviewCard(page, '忙碌・會議')
+          await reviewCard(page, '忙碌：會議')
             .getByRole('button', { name: '新增忙碌時段' })
             .click();
-          await expect(reviewCard(page, '忙碌・會議')).toHaveCount(0);
+          await expect(reviewCard(page, '忙碌：會議')).toHaveCount(0);
         },
         anchor: (page) =>
           page.getByRole('status').filter({ hasText: '已新增忙碌時段' })
@@ -787,11 +790,11 @@ function calendarSurface(review: Review): Surface {
         id: 'decision-error',
         enter: async (page) => {
           review.decisionFails = true;
-          await reviewCard(page, '忙碌・休假')
+          await reviewCard(page, '忙碌：休假')
             .getByRole('button', { name: '新增忙碌時段' })
             .click();
         },
-        anchor: (page) => reviewCard(page, '忙碌・休假').getByRole('alert')
+        anchor: (page) => reviewCard(page, '忙碌：休假').getByRole('alert')
       },
       {
         id: 'load-error',

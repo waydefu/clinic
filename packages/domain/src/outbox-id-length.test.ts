@@ -6,6 +6,8 @@ import {
   type AppointmentSnapshot,
   type CalendarProjectionStatus
 } from './appointment-transition.js';
+import { planArrivalCorrection } from './arrival-correction.js';
+import { planNoShowCorrection } from './no-show-correction.js';
 import { planBooking, type SlotSnapshot } from './booking-transaction.js';
 import { planRetentionCalendarProjections } from './business-delivery-retention.js';
 import { planFollowUpProjection } from './follow-up.js';
@@ -42,6 +44,52 @@ const expectReadable = (job: { readonly id: string }) => {
 };
 
 describe('outbox job ids at production id lengths', () => {
+  it('planNoShowCorrection is readable and is not the first job', () => {
+    const job = planNoShowCorrection(
+      {
+        appointmentId: APPT,
+        restoreTo: 'confirmed',
+        audit: { ...audit, reasonCode: 'no_show_staff_error' },
+        requestedAt: AT,
+        idempotency
+      },
+      {
+        id: APPT,
+        slotId: 'slot_20291215_1200',
+        patientId: 'patient_001',
+        bookingKind: 'initial',
+        status: 'no_show',
+        startsAt: '2029-12-15T04:00:00.000Z'
+      },
+      { id: 'slot_20291215_1200', kind: 'initial' },
+      { activeAppointmentIds: [], updatedAt: AT }
+    ).outboxJob;
+    expectReadable(job);
+    expect(job.id).not.toContain('_confirmed_');
+  });
+
+  it('planArrivalCorrection is readable', () => {
+    const startsAt = '2029-12-15T04:00:00.000Z';
+    expectReadable(
+      planArrivalCorrection(
+        {
+          appointmentId: APPT,
+          audit: { ...audit, reasonCode: 'arrival_wrong_patient' },
+          requestedAt: AT,
+          idempotency
+        },
+        {
+          id: APPT,
+          slotId: 'slot_20291215_1200',
+          patientId: 'patient_001',
+          bookingKind: 'initial',
+          status: 'arrived',
+          startsAt
+        }
+      ).outboxJob
+    );
+  });
+
   it('planReschedule is readable and replay-stable', () => {
     const appointment: AppointmentSnapshot = {
       id: APPT,

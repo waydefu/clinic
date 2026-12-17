@@ -1,6 +1,8 @@
 import {
   assertUtcTimestamp,
   isCalendarEventId,
+  type CalendarTransparency,
+  SLOT_DURATION_MINUTES,
   type OutboxTraceContext
 } from '@beauessence/domain';
 
@@ -15,7 +17,7 @@ import {
  * | 這裡的 action | 真實實作 | 已存在／已刪除時 |
  * | --- | --- | --- |
  * | `upsert` | `events.insert`（自訂 ID）；回 409 就改 `events.patch` | 409 = 事件已存在 → **視為成功**後續更新 |
- * | `cancel` | `events.delete` | 410／404 = 早就沒了 → **視為成功** |
+ * | `cancel` | `events.delete`（只用於永久刪除、封存與回診提醒；預約取消與未到是 `upsert` 成空閒事件） | 410／404 = 早就沒了 → **視為成功** |
  *
  * 為什麼是 upsert 而不是分開的 create／update：worker 手上只有預約狀態，
  * 無法知道日曆那一側到底有沒有這個事件（Google 明說無法保證偵測 ID 衝突）。
@@ -25,15 +27,15 @@ import {
 export type CalendarAction = 'upsert' | 'cancel';
 
 /**
- * 診所端日曆事件的長度（2026-07-22 專案負責人指定）。
+ * 診所端日曆事件的長度，與時段網格同一個來源（`SLOT_DURATION_MINUTES`，30 分）。
  *
- * 與時段網格（初診 30 分）刻意不同：時段是掛號的節奏，這裡是醫師日曆上要
- * 預留的實際看診區塊。患者自己的行事曆則只標記開始時間，不佔區間——見
+ * 取代 2026-07-22 指定的 1 小時（登記簿 OWNER-ANSWERS-2026-12-17）。只影響
+ * 之後新增或更新的事件；既有的 1 小時事件不回頭改。同步比對只看開始時間，
+ * 不看結束時間（`planCalendarInboundDetection`），所以舊事件不會變成待審候選。
+ * 患者自己的行事曆只標記開始時間，不佔區間——見
  * `apps/web/public/modules/calendar-export.js`。
- *
- * 這是測試設定，不代表 D-004（服務時長與容量）已核准。
  */
-export const CLINIC_EVENT_MINUTES = 60;
+export const CLINIC_EVENT_MINUTES = SLOT_DURATION_MINUTES;
 
 /**
  * 事件顏色。Google Calendar API 用 `colorId`（字串數字），`11` 是番茄紅、
@@ -69,6 +71,13 @@ export interface CalendarProjectionRequest extends OutboxTraceContext {
   readonly title?: string;
   /** 傳給 Google 的 `colorId`。 */
   readonly colorId: string;
+  /** 寫入一律明確帶；取消、未到與「改期」事件為 `transparent`（空閒）。 */
+  readonly transparency: CalendarTransparency;
+  /**
+   * `history`：改期時留在原時段的「改期」事件，與預約本體是不同的事件，
+   * 不帶預約連結鍵。省略即預約本體。
+   */
+  readonly role?: 'history';
 }
 
 export interface CalendarProjectionOptions {

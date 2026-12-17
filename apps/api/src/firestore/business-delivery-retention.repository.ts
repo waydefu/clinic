@@ -51,7 +51,8 @@ import { parseStoredRecord } from './stored-record.js';
 import {
   opaqueLookupIdentity,
   PATIENT_COLLECTIONS,
-  patientFlaggedAtOf
+  patientFlaggedAtOf,
+  patientFlagReasonOf
 } from '../patients/patient-directory.js';
 
 /** Rows per page of the pending-deletion list: the default and the most. */
@@ -250,7 +251,10 @@ async function calendarInputs(
     appointments: appointments.docs.map((appointment) => ({
       id: appointment.id,
       status: stringField(appointment.data(), 'status') ?? 'unknown',
-      startsAt: stringField(appointment.data(), 'startsAt')
+      startsAt: stringField(appointment.data(), 'startsAt'),
+      calendarRescheduledFrom: (
+        appointment.data() as Record<string, unknown> | undefined
+      )?.['calendarRescheduledFrom']
     })),
     followUps: followUps.docs.map((followUp) => {
       const data: Record<string, unknown> = followUp.data() ?? {};
@@ -1036,8 +1040,11 @@ export class FirestoreBusinessRetentionRepository {
       };
 
       // The two records are one person: a mark on either one stays.
-      const flaggedAt =
-        patientFlaggedAtOf(archived) ?? patientFlaggedAtOf(provisional);
+      // The reason stays with the record whose time was kept.
+      const flagSource =
+        patientFlaggedAtOf(archived) === undefined ? provisional : archived;
+      const flaggedAt = patientFlaggedAtOf(flagSource);
+      const flagReason = patientFlagReasonOf(flagSource);
       transaction.update(archivedRef, {
         archivedAt: FieldValue.delete(),
         archivedByRef: FieldValue.delete(),
@@ -1046,6 +1053,7 @@ export class FirestoreBusinessRetentionRepository {
         // record without a contact takes the one both share in the index.
         ...(archivedKey === undefined ? key : {}),
         ...(flaggedAt === undefined ? {} : { patientFlaggedAt: flaggedAt }),
+        ...(flagReason === undefined ? {} : { patientFlagReason: flagReason }),
         updatedAt: command.now
       });
       for (const appointment of archivedAppointments.docs) {

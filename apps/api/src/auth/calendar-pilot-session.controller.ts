@@ -41,6 +41,7 @@ import {
 } from '../platform/runtime/c1-firebase-auth-domain.js';
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
+import { ReadableDuringMaintenance } from '../platform/runtime/maintenance.guard.js';
 
 interface HeaderReply {
   header(name: string, value: string): void;
@@ -60,6 +61,7 @@ export class CalendarPilotSessionController {
   ) {}
 
   @Get('client-config')
+  @ReadableDuringMaintenance()
   public clientConfig() {
     const apiKey = process.env['CALENDAR_PILOT_FIREBASE_WEB_API_KEY'];
     const authDomain = process.env['CALENDAR_PILOT_FIREBASE_AUTH_DOMAIN'];
@@ -84,6 +86,7 @@ export class CalendarPilotSessionController {
   }
 
   @Get('me')
+  @ReadableDuringMaintenance()
   public async me(
     @Headers('cookie') cookie: string | undefined,
     @Headers('x-csrf-token') csrf: string | undefined,

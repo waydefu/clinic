@@ -174,7 +174,8 @@ describe('GoogleCalendarEventReader', () => {
           linkMarker: 'link_a',
           creatorEmail: 'worker@synthetic.invalid',
           startsAt: '2026-11-06T01:00:00Z',
-          endsAt: '2026-11-06T01:30:00Z'
+          endsAt: '2026-11-06T01:30:00Z',
+          transparency: 'opaque'
         }
       ],
       nextPageToken: 'next-page'
@@ -187,6 +188,36 @@ describe('GoogleCalendarEventReader', () => {
     expect(url.searchParams.get('showDeleted')).toBe('true');
     expect(url.searchParams.has('timeMin')).toBe(false);
     expect(url.searchParams.has('timeMax')).toBe(false);
+  });
+
+  it('reads an event Google marked free as free', async () => {
+    const reader = new GoogleCalendarEventReader(
+      'synthetic',
+      () => Promise.resolve('synthetic-token'),
+      vi.fn(() =>
+        Promise.resolve(
+          response({
+            items: [
+              {
+                id: 'event-a',
+                etag: '"v1"',
+                status: 'confirmed',
+                summary: '取消｜synthetic',
+                transparency: 'transparent',
+                start: { dateTime: '2026-11-06T01:00:00Z' },
+                end: { dateTime: '2026-11-06T01:30:00Z' },
+                extendedProperties: {
+                  private: { beauessenceLinkId: 'link_a' }
+                }
+              }
+            ]
+          })
+        )
+      )
+    );
+    await expect(
+      reader.listReconciliationEvents('link_a')
+    ).resolves.toMatchObject({ events: [{ transparency: 'transparent' }] });
   });
 
   it.each([
@@ -551,6 +582,7 @@ describe('GoogleCalendarEventWriter', () => {
     expect(JSON.parse(String(request?.body))).toEqual({
       id: 'calpilotevent001',
       summary: '[預約] A17｜初診｜止鼾',
+      transparency: 'opaque',
       start: {
         dateTime: '2026-09-02T06:00:00.000Z',
         timeZone: 'Asia/Taipei'
@@ -818,6 +850,7 @@ describe('GoogleCalendarEventWriter', () => {
     expect(new Headers(request?.headers).get('If-Match')).toBe('"etag-001"');
     expect(JSON.parse(String(request?.body))).toEqual({
       summary: '[忙碌] 會議',
+      transparency: 'opaque',
       // PATCH merges, so an all-day `date` left by staff must be cleared.
       start: {
         date: null,

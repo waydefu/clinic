@@ -14,6 +14,7 @@ import type {
   TransitionRequest
 } from '@beauessence/domain';
 import {
+  ARRIVAL_CORRECTION_REASONS,
   DomainError,
   NO_SHOW_CORRECTION_REASONS,
   planIdempotencyRecord,
@@ -23,6 +24,7 @@ import {
   type PlannedIdempotencyRecord
 } from '@beauessence/domain';
 import {
+  ArrivalCorrectionReasonSchema,
   CURRENT_PRIVACY_NOTICE_VERSION,
   NoShowCorrectionReasonSchema
 } from '@beauessence/contracts';
@@ -47,6 +49,7 @@ import type {
   AppointmentRepositoryPort,
   DeletionResult,
   ReservationResult,
+  ReserveOptions,
   TransitionResult
 } from './appointment.repository-port.js';
 import { encodeListCursor } from './list-cursor.js';
@@ -54,7 +57,8 @@ import { createRbacAppointmentPolicy } from '../platform/authorization/rbac-appo
 import type { CandidateRole } from '../platform/authorization/rbac.js';
 import {
   assertFollowUpBookable,
-  InMemoryPatientDirectory
+  InMemoryPatientDirectory,
+  preLaunchFollowUpGranted
 } from '../patients/patient-directory.js';
 
 const COMMAND: CreateAppointmentRequest = {
@@ -216,13 +220,16 @@ function createBoundService(
   const reserve = vi.fn<
     (
       request: BookingRequest,
-      intake?: import('../patients/patient-directory.js').PreparedPatientIntake
+      intake?: import('../patients/patient-directory.js').PreparedPatientIntake,
+      options?: ReserveOptions
     ) => Promise<ReservationResult>
-  >(async (request, intake) => {
+  >(async (request, intake, options) => {
     if (patients !== undefined) {
+      const state = await patients.readFollowUpState(request.patientId);
       assertFollowUpBookable(
-        await patients.readFollowUpState(request.patientId),
-        request.bookingKind
+        state,
+        request.bookingKind,
+        preLaunchFollowUpGranted(options?.preLaunchPatient === true, state)
       );
     }
     if (patients !== undefined && intake !== undefined) {
@@ -355,7 +362,19 @@ function createBoundService(
   const assertCanCorrectNoShow = vi.fn<
     AppointmentAuthorizationPolicy['assertCanCorrectNoShow']
   >(() => Promise.resolve());
+  const correctArrival = vi.fn<AppointmentRepositoryPort['correctArrival']>(
+    (request) =>
+      Promise.resolve({
+        appointmentId: request.appointmentId,
+        replayed: false,
+        status: 'confirmed'
+      })
+  );
+  const assertCanCorrectArrival = vi.fn<
+    AppointmentAuthorizationPolicy['assertCanCorrectArrival']
+  >(() => Promise.resolve());
   const repository: AppointmentRepositoryPort = {
+    correctArrival,
     correctNoShow,
     reserve,
     reschedule,
@@ -369,6 +388,7 @@ function createBoundService(
     deleteAppointment
   };
   const authorization: AppointmentAuthorizationPolicy = {
+    assertCanCorrectArrival,
     assertCanCorrectNoShow,
     assertCanCreate,
     assertCanReschedule,
@@ -397,6 +417,8 @@ function createBoundService(
     setPatientFlag,
     assertCanSetPatientFlag,
     readConsultantNames,
+    assertCanCorrectArrival,
+    correctArrival,
     assertCanCorrectNoShow,
     correctNoShow,
     assertCanCreate,
@@ -1291,22 +1313,48 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
   it('sets and clears the patient flag after role authorization, without reading the appointment', async () => {
     const { assertCanSetPatientFlag, read, service, setPatientFlag } =
       createBoundary();
-    for (const flagged of [true, false])
+    for (const command of [
+      {
+        flagged: true as const,
+        reason: '合成原因甲',
+        idempotencyKey: 'flag_request_0001'
+      },
+      { flagged: false as const, idempotencyKey: 'flag_request_0001' }
+    ])
       await expect(
-        service.setPatientFlag(
-          'appointment_server_001',
-          { flagged, idempotencyKey: 'flag_request_0001' },
-          STAFF
-        )
-      ).resolves.toEqual({ appointmentId: 'appointment_server_001', flagged });
+        service.setPatientFlag('appointment_server_001', command, STAFF)
+      ).resolves.toEqual({
+        appointmentId: 'appointment_server_001',
+        flagged: command.flagged
+      });
     expect(assertCanSetPatientFlag).toHaveBeenCalledWith(STAFF);
     expect(read).not.toHaveBeenCalled();
-    // Same key with other content must not share a fingerprint.
-    const [set, cleared] = setPatientFlag.mock.calls.map(
-      ([request]) => request.idempotency
+    // The reason goes to storage with the mark, never into the audit context.
+    const [setRequest, clearRequest] = setPatientFlag.mock.calls.map(
+      ([request]) => request
     );
+    expect(setRequest).toMatchObject({ flagged: true, reason: '合成原因甲' });
+    expect(clearRequest).not.toHaveProperty('reason');
+    expect(JSON.stringify(setRequest?.audit)).not.toContain('合成原因甲');
+    // Same key with other content must not share a fingerprint.
+    const [set, cleared] = [setRequest?.idempotency, clearRequest?.idempotency];
     expect(set?.recordId).toBe(cleared?.recordId);
     expect(set?.requestHash).not.toBe(cleared?.requestHash);
+  });
+
+  it('gives the same mark with another reason another fingerprint', async () => {
+    const { service, setPatientFlag } = createBoundary();
+    for (const reason of ['合成原因甲', '合成原因乙'])
+      await service.setPatientFlag(
+        'appointment_server_001',
+        { flagged: true, reason, idempotencyKey: 'flag_request_0001' },
+        STAFF
+      );
+    const [first, second] = setPatientFlag.mock.calls.map(
+      ([request]) => request.idempotency
+    );
+    expect(first?.recordId).toBe(second?.recordId);
+    expect(first?.requestHash).not.toBe(second?.requestHash);
   });
 
   it('does not touch storage when patient flag authorization denies', async () => {
@@ -1316,7 +1364,11 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
     await expect(
       service.setPatientFlag(
         'appointment_server_001',
-        { flagged: true, idempotencyKey: 'flag_request_0001' },
+        {
+          flagged: true,
+          reason: '合成原因甲',
+          idempotencyKey: 'flag_request_0001'
+        },
         STAFF
       )
     ).rejects.toThrow('denied');
@@ -1350,25 +1402,84 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
 
     patients.patients.set('patient_opaque_001', {
       ...person,
-      patientFlaggedAt: '2026-07-20T00:00:00.000Z'
+      patientFlaggedAt: '2026-07-20T00:00:00.000Z',
+      patientFlagReason: '合成原因甲'
     });
     const readContacts = vi.spyOn(patients, 'readContacts');
     const clinic = await service.list('clinic', STAFF);
     expect(
-      clinic.appointments.map((item) => [item.patientFlagged, item.patient])
+      clinic.appointments.map((item) => [
+        item.patientFlagged,
+        item.patientFlagReason,
+        item.patient
+      ])
     ).toEqual([
-      [true, { name: '合成患者甲', phone: '99999999' }],
-      [true, { name: '合成患者甲', phone: '99999999' }],
-      [undefined, { name: '合成患者甲', phone: '99999999' }],
-      [undefined, undefined]
+      [true, '合成原因甲', { name: '合成患者甲', phone: '99999999' }],
+      [true, '合成原因甲', { name: '合成患者甲', phone: '99999999' }],
+      [undefined, undefined, { name: '合成患者甲', phone: '99999999' }],
+      [undefined, undefined, undefined]
     ]);
     expect(clinic.appointments[2]).not.toHaveProperty('patientFlagged');
+    expect(clinic.appointments[2]).not.toHaveProperty('patientFlagReason');
     expect(readContacts).toHaveBeenCalledTimes(1);
 
     const mine = await service.list('mine', AUTHENTICATION);
     expect(mine.appointments).toHaveLength(2);
     expect(mine).toEqual(mineBefore);
-    expect(JSON.stringify(mine)).not.toMatch(/flag/i);
+    expect(JSON.stringify(mine)).not.toMatch(/flag|合成原因甲/i);
+  });
+
+  it('shows a mark made before reasons existed without a reason, and no reason without a mark', async () => {
+    const patients = new InMemoryPatientDirectory();
+    patients.appointments = [
+      ['appointment_1', 'patient_old_mark'],
+      ['appointment_2', 'patient_cleared']
+    ].map(([appointmentId, patientId], index) => ({
+      appointmentId: appointmentId!,
+      patientId: patientId!,
+      slotId: 'slot_001',
+      bookingKind: 'initial' as const,
+      status: 'confirmed' as const,
+      startsAt: `2026-07-25T0${index + 4}:00:00.000Z`
+    }));
+    patients.patients.set('patient_old_mark', {
+      name: '合成患者甲',
+      patientFlaggedAt: '2026-07-20T00:00:00.000Z'
+    });
+    // A reason left on a record without its time is not shown.
+    patients.patients.set('patient_cleared', {
+      name: '合成患者乙',
+      patientFlagReason: '合成原因甲'
+    });
+    const { service } = createBoundService(patients);
+    const { appointments } = await service.list('clinic', STAFF);
+    expect(appointments[0]).toMatchObject({ patientFlagged: true });
+    expect(appointments[0]).not.toHaveProperty('patientFlagReason');
+    expect(JSON.stringify(appointments[1])).not.toMatch(/flag|合成原因甲/i);
+  });
+
+  it('never puts a mark or its reason in what a patient gets back from a booking, a move or a read', async () => {
+    const patients = new InMemoryPatientDirectory();
+    patients.patients.set('patient_opaque_001', {
+      name: '合成患者甲',
+      phoneDigits: '99999999',
+      patientFlaggedAt: '2026-07-20T00:00:00.000Z',
+      patientFlagReason: '合成原因甲'
+    });
+    patients.appointments = [OPEN_RECORD];
+    const { service } = createBoundService(patients);
+    const answers = [
+      await service.create(COMMAND, AUTHENTICATION),
+      await service.reschedule(
+        'appointment_server_001',
+        RESCHEDULE_COMMAND,
+        AUTHENTICATION
+      ),
+      await service.get('appointment_server_001', AUTHENTICATION),
+      await service.list('mine', AUTHENTICATION)
+    ];
+    expect(answers[0]).toMatchObject({ status: 'confirmed' });
+    expect(JSON.stringify(answers)).not.toMatch(/flag|合成原因甲/i);
   });
 
   it('does not touch storage when note authorization denies', async () => {
@@ -1449,6 +1560,52 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
       )
     ).rejects.toThrow('denied');
     expect(correctNoShow).not.toHaveBeenCalled();
+  });
+
+  it('corrects an arrival with the server role, the closed reason and a scoped idempotency key', async () => {
+    const { assertCanCorrectArrival, correctArrival, service } =
+      createBoundary();
+    const command = {
+      idempotencyKey: 'correct_arrival_request',
+      reasonCode: 'arrival_not_yet_here' as const
+    };
+
+    await expect(
+      service.correctArrival('appointment_server_001', command, STAFF)
+    ).resolves.toEqual({
+      appointmentId: 'appointment_server_001',
+      status: 'confirmed'
+    });
+    expect(assertCanCorrectArrival).toHaveBeenCalledWith(STAFF);
+    const request = correctArrival.mock.calls[0]?.[0];
+    expect(request?.audit).toMatchObject({
+      actorRole: STAFF.actorRole,
+      reasonCode: 'arrival_not_yet_here'
+    });
+    expect(request?.idempotency.scope).toBe(
+      'appointment:appointment_server_001:correct-arrival'
+    );
+    expect([...ARRIVAL_CORRECTION_REASONS]).toEqual(
+      ArrivalCorrectionReasonSchema.options
+    );
+  });
+
+  it('does not touch storage when the arrival correction is denied', async () => {
+    const { assertCanCorrectArrival, correctArrival, service } =
+      createBoundary();
+    assertCanCorrectArrival.mockRejectedValueOnce(new Error('denied'));
+
+    await expect(
+      service.correctArrival(
+        'appointment_server_001',
+        {
+          idempotencyKey: 'correct_arrival_denied',
+          reasonCode: 'arrival_wrong_patient'
+        },
+        STAFF
+      )
+    ).rejects.toThrow('denied');
+    expect(correctArrival).not.toHaveBeenCalled();
   });
 
   it('does not persist deletion when authorization denies', async () => {
@@ -1610,6 +1767,118 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     });
     expect(failure).not.toBeInstanceOf(MissingVerifiedPatientError);
     expect(reserve).not.toHaveBeenCalled();
+  });
+
+  describe('a patient from before the system (OWNER-ANSWERS-2026-12-17)', () => {
+    const PRE_LAUNCH = {
+      ...COMMAND,
+      bookingKind: 'follow_up' as const,
+      intake: SYNTHETIC_INTAKE,
+      preLaunchPatient: true as const
+    };
+    const counter = (actorRole: string): AuthenticationContext => ({
+      actorId: 'staff_opaque_001',
+      actorRole
+    });
+
+    it.each(['front_desk', 'manager', 'system_admin'])(
+      'lets %s book a follow-up from intake, marked in the audit context and the options',
+      async (role) => {
+        const patients = new InMemoryPatientDirectory();
+        const { reserve, service } = createBoundService(patients);
+        await expect(
+          service.create(PRE_LAUNCH, counter(role))
+        ).resolves.toMatchObject({ status: 'confirmed' });
+        expect(reserve).toHaveBeenCalledTimes(1);
+        const [request, , options] = reserve.mock.calls[0] ?? [];
+        expect(options).toMatchObject({ preLaunchPatient: true });
+        expect(request?.audit.reasonCode).toBe('pre_launch_patient');
+        expect(request?.bookingKind).toBe('follow_up');
+        expect(patients.createdPatientCount).toBe(1);
+        // The marker is a code: nothing about the person is in the audit.
+        expect(JSON.stringify(request?.audit)).not.toMatch(/合成|0912|01-15/);
+      }
+    );
+
+    it('keeps the ordinary create free of the marker', async () => {
+      const { reserve, service } = createBoundService(
+        new InMemoryPatientDirectory()
+      );
+      await service.create(
+        { ...COMMAND, intake: SYNTHETIC_INTAKE },
+        counter('front_desk')
+      );
+      const [request, , options] = reserve.mock.calls[0] ?? [];
+      expect(request?.audit.reasonCode).toBeNull();
+      expect(options).not.toHaveProperty('preLaunchPatient');
+    });
+
+    it('is a different request from the same key without the marker', () => {
+      const base = {
+        key: 'booking_request_0001',
+        actorId: 'staff_opaque_001',
+        patientId: 'patient_opaque_001',
+        slotId: 'slot_001',
+        bookingKind: 'follow_up' as const,
+        itemId: 'service_consult'
+      };
+      const marked = createAppointmentIdempotency({
+        ...base,
+        preLaunchPatient: true
+      });
+      const plain = createAppointmentIdempotency(base);
+      expect(marked.recordId).toBe(plain.recordId);
+      expect(marked.requestHash).not.toBe(plain.requestHash);
+    });
+
+    it.each([
+      ['a verified patient', { ...AUTHENTICATION, actorRole: 'patient' }],
+      ['an anonymous caller', { actorId: 'anonymous', actorRole: 'patient' }]
+    ])(
+      'refuses %s before the directory, the role check or storage is touched',
+      async (_name, caller) => {
+        const patients = new InMemoryPatientDirectory();
+        const prepareIntake = vi.spyOn(patients, 'prepareIntake');
+        const { assertCanCreate, reserve, service } =
+          createBoundService(patients);
+        await expect(service.create(PRE_LAUNCH, caller)).rejects.toBeInstanceOf(
+          AuthorizationDeniedError
+        );
+        expect(prepareIntake).not.toHaveBeenCalled();
+        expect(assertCanCreate).not.toHaveBeenCalled();
+        expect(reserve).not.toHaveBeenCalled();
+      }
+    );
+
+    it('stops a role the policy refuses before the directory is read', async () => {
+      const patients = new InMemoryPatientDirectory();
+      const prepareIntake = vi.spyOn(patients, 'prepareIntake');
+      const { assertCanCreate, reserve, service } =
+        createBoundService(patients);
+      assertCanCreate.mockRejectedValueOnce(new AuthorizationDeniedError());
+      await expect(
+        service.create(PRE_LAUNCH, counter('consultant'))
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+      expect(prepareIntake).not.toHaveBeenCalled();
+      expect(reserve).not.toHaveBeenCalled();
+    });
+
+    it('does not stand in for an entitlement a recorded round has used up', async () => {
+      const patients = new InMemoryPatientDirectory();
+      const { service } = createBoundService(patients);
+      await service.create(PRE_LAUNCH, counter('front_desk'));
+      const [patientId] = [...patients.patients.keys()];
+      patients.followUp.set(patientId ?? '', {
+        required: false,
+        sourceAppointmentId: 'appointment_recorded'
+      });
+      await expect(
+        service.create(
+          { ...PRE_LAUNCH, idempotencyKey: 'booking_request_0002' },
+          counter('front_desk')
+        )
+      ).rejects.toMatchObject({ code: 'FOLLOW_UP_NOT_ENTITLED' });
+    });
   });
 
   it('requires existing verified identity before resolving follow-up intake', async () => {

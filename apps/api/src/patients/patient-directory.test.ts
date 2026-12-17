@@ -1219,9 +1219,16 @@ describe('readContacts patient flag (DEMO-REQUESTS-2026-12-14)', () => {
         patient_flagged: {
           name: '合成患者甲',
           phoneDigits: '99999999',
-          patientFlaggedAt: FLAGGED_AT
+          patientFlaggedAt: FLAGGED_AT,
+          patientFlagReason: '合成原因甲'
         },
-        patient_plain: { name: '合成患者乙', phoneDigits: '88888888' }
+        patient_plain: { name: '合成患者乙', phoneDigits: '88888888' },
+        // Marked before reasons existed, and a reason left without its mark.
+        patient_old_mark: { name: '合成患者丙', patientFlaggedAt: FLAGGED_AT },
+        patient_orphan_reason: {
+          name: '合成患者丁',
+          patientFlagReason: '合成原因乙'
+        }
       };
       const getAll = vi.fn((...refs: Array<{ id: keyof typeof rows }>) =>
         Promise.resolve(refs.map(({ id }) => ({ id, data: () => rows[id] })))
@@ -1240,15 +1247,20 @@ describe('readContacts patient flag (DEMO-REQUESTS-2026-12-14)', () => {
       const contacts = await directory.readContacts([
         'patient_flagged',
         'patient_flagged',
-        'patient_plain'
+        'patient_plain',
+        'patient_old_mark',
+        'patient_orphan_reason'
       ]);
       expect(Object.fromEntries(contacts)).toStrictEqual({
         patient_flagged: {
           name: '合成患者甲',
           phone: '99999999',
-          flagged: true
+          flagged: true,
+          flagReason: '合成原因甲'
         },
-        patient_plain: { name: '合成患者乙', phone: '88888888' }
+        patient_plain: { name: '合成患者乙', phone: '88888888' },
+        patient_old_mark: { name: '合成患者丙', flagged: true },
+        patient_orphan_reason: { name: '合成患者丁' }
       });
       if (adapter === 'firestore') expect(getAll).toHaveBeenCalledTimes(1);
     }

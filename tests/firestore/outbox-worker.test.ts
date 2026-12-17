@@ -335,7 +335,8 @@ describe('outbox worker', () => {
       startsAt: '2030-01-02T04:00:00.000Z',
       endsAt: '2030-01-02T05:00:00.000Z',
       bookingKind: 'initial',
-      colorId: CLINIC_EVENT_COLOR_ID
+      colorId: CLINIC_EVENT_COLOR_ID,
+      transparency: 'opaque'
     });
     await db
       .collection(APPOINTMENTS_COLLECTION)
@@ -353,14 +354,14 @@ describe('outbox worker', () => {
     expect(calendar.cancelCount).toBe(1);
   });
 
-  // 診所端的事件是一小時的看診區塊，與患者端「只標記開始時間」不同。
-  it('gives the clinic a one-hour block with the clinic colour', async () => {
+  // 診所端的事件是 30 分鐘的看診區塊，與患者端「只標記開始時間」不同。
+  it('gives the clinic a 30-minute block with the clinic colour', async () => {
     await seedJob();
     await processor.processDue(NOW);
 
     const [event] = [...calendar.events.values()];
     expect(event?.startsAt).toBe('2030-01-02T04:00:00.000Z');
-    expect(event?.endsAt).toBe('2030-01-02T05:00:00.000Z');
+    expect(event?.endsAt).toBe('2030-01-02T04:30:00.000Z');
     expect(event?.colorId).toBe(CLINIC_EVENT_COLOR_ID);
   });
 
@@ -375,7 +376,7 @@ describe('outbox worker', () => {
 
     const [event] = [...calendar.events.values()];
     expect(event?.startsAt).toBe('2030-02-01T04:15:00.000Z');
-    expect(event?.endsAt).toBe('2030-02-01T05:15:00.000Z');
+    expect(event?.endsAt).toBe('2030-02-01T04:45:00.000Z');
   });
 
   it('upserts a follow-up reminder even though its source visit is completed', async () => {
@@ -597,10 +598,9 @@ describe('outbox worker', () => {
   });
 
   // 走完整流程：取消會產生**另一筆**工作（不同的 job id），但兩筆工作指向
-  // 同一個日曆事件，所以取消真的刪得掉建立時寫進去的那一格。
-  // 舊的「每狀態一個 event ID」設計在這裡會失敗——它去刪一個從未建立過的
-  // ID，然後回報成功（見 docs/architecture/calendar-event-id.md）。
-  it('cancels the very event the booking created, through the real two-job flow', async () => {
+  // 同一個日曆事件，所以取消改寫的就是建立時寫進去的那一格：事件留著，
+  // 標題開頭寫狀態並設為空閒（CALENDAR-KEEP-EVENTS-2026-12-15）。
+  it('rewrites the very event the booking created as a free event, through the real two-job flow', async () => {
     for (const status of ['cancelled', 'no_show']) {
       await wipe();
       calendar = new InMemoryCalendar();
@@ -631,8 +631,12 @@ describe('outbox worker', () => {
       const summary = await processor.processDue(later(1));
 
       expect(summary).toMatchObject({ completed: 1 });
-      expect(calendar.events.size).toBe(0);
-      expect(calendar.cancelCount).toBe(1);
+      expect(calendar.events.size).toBe(1);
+      expect(calendar.events.get(CONFIRMED_KEY)).toMatchObject({
+        appointmentStatus: status,
+        transparency: 'transparent'
+      });
+      expect(calendar.cancelCount).toBe(0);
       expect(calendar.cancelMissCount).toBe(0);
     }
   });
@@ -740,18 +744,21 @@ describe('outbox worker', () => {
     expect(calendar.events.size).toBe(1);
   });
 
-  it('treats cancelling an already-missing event as a success (410/404 path)', async () => {
+  it('writes a free event for a booking cancelled before its first job ran', async () => {
     await seedJob();
     await db
       .collection(APPOINTMENTS_COLLECTION)
       .doc('appointment_001')
       .update({ status: 'cancelled' });
 
-    // 事件從未建立過就先被取消：目標狀態已達成，不該重試也不該死信。
+    // 事件從未建立過就先被取消：照現況寫一筆空閒的取消事件，不重試也不死信。
     const summary = await processor.processDue(NOW);
     expect(summary).toMatchObject({ completed: 1 });
-    expect(calendar.cancelMissCount).toBe(1);
-    expect(calendar.events.size).toBe(0);
+    expect(calendar.cancelMissCount).toBe(0);
+    expect(calendar.events.get(CONFIRMED_KEY)).toMatchObject({
+      appointmentStatus: 'cancelled',
+      transparency: 'transparent'
+    });
   });
 
   it('uses the appointment status at run time, not when the job was queued', async () => {
@@ -765,8 +772,12 @@ describe('outbox worker', () => {
       .update({ status: 'cancelled' });
 
     await processor.processDue(later(60));
-    expect(calendar.events.size).toBe(0);
-    expect(calendar.insertCount).toBe(0);
+    // 寫出去的是取消後的樣子（空閒），不是建立當時的成立事件。
+    expect(calendar.events.size).toBe(1);
+    expect(calendar.events.get(CONFIRMED_KEY)).toMatchObject({
+      appointmentStatus: 'cancelled',
+      transparency: 'transparent'
+    });
   });
 
   it('never sends patient identifiers to the calendar', async () => {
@@ -1290,7 +1301,8 @@ describe('follow-up reminder projection follows the latest stored decision', () 
       startsAt,
       endsAt: new Date(Date.parse(startsAt) + 3_600_000).toISOString(),
       bookingKind: 'follow_up',
-      colorId: CLINIC_EVENT_COLOR_ID
+      colorId: CLINIC_EVENT_COLOR_ID,
+      transparency: 'opaque'
     });
   }
 
@@ -1512,7 +1524,7 @@ describe('follow-up reminder projection follows the latest stored decision', () 
       action: 'upsert',
       appointmentStatus: 'follow_up_required',
       startsAt: DUE_NEW,
-      endsAt: '2030-03-05T07:45:00.000Z',
+      endsAt: '2030-03-05T07:15:00.000Z',
       bookingKind: 'follow_up'
     });
     expect(calendar.insertCount).toBe(1);
@@ -1763,7 +1775,8 @@ describe('follow-up reminder projection follows the latest stored decision', () 
         startsAt,
         endsAt: new Date(Date.parse(startsAt) + 3_600_000).toISOString(),
         bookingKind: 'initial',
-        colorId: CLINIC_EVENT_COLOR_ID
+        colorId: CLINIC_EVENT_COLOR_ID,
+        transparency: 'opaque'
       });
     }
 
@@ -1778,7 +1791,8 @@ describe('follow-up reminder projection follows the latest stored decision', () 
         startsAt,
         endsAt: new Date(Date.parse(startsAt) + 3_600_000).toISOString(),
         bookingKind: 'follow_up',
-        colorId: CLINIC_EVENT_COLOR_ID
+        colorId: CLINIC_EVENT_COLOR_ID,
+        transparency: 'opaque'
       });
     }
 
@@ -1873,7 +1887,12 @@ describe('follow-up reminder projection follows the latest stored decision', () 
 
       await processor.processDue(NOW);
 
-      expect(calendar.events.size).toBe(0);
+      // Kept on the calendar, but free and marked as cancelled.
+      expect(calendar.events.size).toBe(1);
+      expect(calendar.events.get(CONFIRMED_KEY)).toMatchObject({
+        appointmentStatus: 'cancelled',
+        transparency: 'transparent'
+      });
     });
 
     it('lets a late archive job do nothing once the patient was restored', async () => {
@@ -2007,7 +2026,8 @@ describe('follow-up reminder projection follows the latest stored decision', () 
         startsAt: '2030-01-02T04:00:00.000Z',
         endsAt: '2030-01-02T05:00:00.000Z',
         bookingKind: 'initial',
-        colorId: CLINIC_EVENT_COLOR_ID
+        colorId: CLINIC_EVENT_COLOR_ID,
+        transparency: 'opaque'
       });
       await seedFollowUpDecision('required', DUE_OLD);
       const jobs = plannedJobs('permanent_delete', DUE_OLD);

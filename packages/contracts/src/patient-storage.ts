@@ -20,6 +20,9 @@ export const PatientRecordSchema = z
     pendingArchivedPatientIds: z.array(OpaqueIdentifierSchema).optional(),
     archivedAt: z.string().nullable().optional(),
     patientFlaggedAt: z.string().optional(),
+    // Written and deleted with `patientFlaggedAt`; absent on a mark made before
+    // reasons existed (OWNER-ANSWERS-2026-12-17).
+    patientFlagReason: z.string().optional(),
     createdAt: z.string().optional(),
     updatedAt: z.string().optional()
   })

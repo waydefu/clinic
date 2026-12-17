@@ -1,0 +1,135 @@
+import { deleteApp, initializeApp, type App } from 'firebase-admin/app';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
+import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { calendarEventIdForAppointment } from '@beauessence/domain';
+
+import { InMemoryCalendar } from '../../apps/worker/src/calendar-port.js';
+import {
+  APPOINTMENTS_COLLECTION,
+  OUTBOX_COLLECTION,
+  OutboxProcessor,
+  PATIENTS_COLLECTION
+} from '../../apps/worker/src/outbox-processor.js';
+import { FirestoreCalendarDeliveryRepository } from '../../apps/api/src/firestore/calendar-delivery.repository.js';
+import {
+  LOCAL_FIREBASE_PROJECT_ID,
+  requireLocalFirestoreEmulatorTarget
+} from '../../packages/config/src/index.js';
+
+requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
+
+// OWNER-ANSWERS-2026-12-17: the failures list reads what the real worker left
+// behind. Needs the composite index outbox_jobs (idempotencyKey, status,
+// createdAt) from firestore.indexes.json; the emulator does not enforce it, so
+// the deploy window is what proves it.
+const BEFORE = '2030-01-01T00:00:00.000Z';
+const FAILED_AT = '2030-01-01T01:00:00.000Z';
+const LATER_AT = '2030-01-01T02:00:00.000Z';
+const APPOINTMENT = 'appointment_failure_001';
+const PATIENT = 'patient_failure_001';
+let app: App;
+let db: Firestore;
+let calendar: InMemoryCalendar;
+const repository = () => new FirestoreCalendarDeliveryRepository(db);
+const processor = () =>
+  new OutboxProcessor(
+    db,
+    calendar,
+    undefined,
+    () => 0.5,
+    () => 0,
+    'worker_a'
+  );
+const seedJob = (id: string, createdAt: string, status: string) =>
+  db
+    .collection(OUTBOX_COLLECTION)
+    .doc(id)
+    .set({
+      type: 'calendar_projection_requested',
+      appointmentId: APPOINTMENT,
+      appointmentStatus: 'confirmed',
+      correlationId: 'corr_failure_001',
+      causationId: 'audit_failure_001',
+      idempotencyKey: calendarEventIdForAppointment(APPOINTMENT),
+      status,
+      attempts: 0,
+      createdAt,
+      nextAttemptAt: createdAt
+    });
+
+beforeAll(() => {
+  app = initializeApp(
+    { projectId: LOCAL_FIREBASE_PROJECT_ID },
+    `calendar-delivery-${Date.now()}`
+  );
+  db = getFirestore(app);
+});
+afterAll(async () => {
+  await deleteApp(app);
+});
+beforeEach(async () => {
+  for (const name of [
+    OUTBOX_COLLECTION,
+    APPOINTMENTS_COLLECTION,
+    PATIENTS_COLLECTION
+  ]) {
+    const refs = await db.collection(name).listDocuments();
+    await Promise.all(refs.map((ref) => ref.delete()));
+  }
+  calendar = new InMemoryCalendar();
+  await db.collection(APPOINTMENTS_COLLECTION).doc(APPOINTMENT).set({
+    status: 'confirmed',
+    startsAt: '2030-01-02T04:00:00.000Z',
+    bookingKind: 'initial',
+    slotId: 'slot_failure_001',
+    patientId: PATIENT
+  });
+  await db
+    .collection(PATIENTS_COLLECTION)
+    .doc(PATIENT)
+    .set({ name: '合成患者甲' });
+});
+
+describe('calendar delivery failures against the real worker output', () => {
+  it('lists a job the worker dead-lettered, then drops it when a later job goes through', async () => {
+    await seedJob('outbox_failure_confirmed_a', BEFORE, 'pending');
+    calendar.failNext(1, false);
+    expect(await processor().processDue(FAILED_AT, 1)).toMatchObject({
+      deadLettered: 1
+    });
+
+    const answer = await repository().list();
+    expect(answer).toEqual({
+      items: [
+        {
+          appointmentId: APPOINTMENT,
+          patientName: '合成患者甲',
+          startsAt: '2030-01-02T04:00:00.000Z',
+          action: 'create',
+          lastAttemptAt: FAILED_AT
+        }
+      ],
+      truncated: false
+    });
+    expect(JSON.stringify(answer)).not.toContain('outbox_failure');
+
+    await seedJob('outbox_failure_rescheduled_b', LATER_AT, 'pending');
+    expect(await processor().processDue(LATER_AT, 1)).toMatchObject({
+      completed: 1
+    });
+    expect(await repository().list()).toEqual({ items: [], truncated: false });
+  });
+
+  it('keeps the failure and omits the name once the patient is archived', async () => {
+    await seedJob('outbox_failure_confirmed_a', BEFORE, 'pending');
+    calendar.failNext(1, false);
+    await processor().processDue(FAILED_AT, 1);
+    await db
+      .collection(PATIENTS_COLLECTION)
+      .doc(PATIENT)
+      .update({ archivedAt: FAILED_AT });
+    const { items } = await repository().list();
+    expect(items).toHaveLength(1);
+    expect(items[0]).not.toHaveProperty('patientName');
+  });
+});

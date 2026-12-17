@@ -30,6 +30,8 @@ const APPOINTMENT = 'appointment_001';
 const PHONE = '0900000601';
 const BIRTH = '--02-29';
 const NAME = '合成患者乙';
+const REASON = '合成原因甲';
+const OTHER_REASON = '合成原因乙';
 const INTAKE = {
   name: NAME,
   phone: PHONE,
@@ -215,19 +217,21 @@ const setFlag = (
   flagged: boolean,
   key = 'flag_request_0001',
   requestedAt = NOW,
-  target = db
+  target = db,
+  reason = REASON
 ) =>
   new FirestoreBookingRepository(target as never).setPatientFlag({
     appointmentId: APPOINTMENT,
-    flagged,
     audit,
     requestedAt,
     idempotency: patientFlagIdempotency({
       key,
       actorId: ACTOR,
       appointmentId: APPOINTMENT,
-      flagged
-    })
+      flagged,
+      ...(flagged ? { reason } : {})
+    }),
+    ...(flagged ? { flagged, reason } : { flagged })
   });
 const patient = (id = PATIENT) => db.docs.get(`patients/${id}`);
 
@@ -246,6 +250,7 @@ describe('set the patient flag from a booking', () => {
     expect(patient()).toEqual({
       ...before.get(`patients/${PATIENT}`),
       patientFlaggedAt: NOW,
+      patientFlagReason: REASON,
       updatedAt: NOW
     });
     expect(db.docs.get(`appointments/${APPOINTMENT}`)).toEqual(
@@ -264,17 +269,25 @@ describe('set the patient flag from a booking', () => {
     });
     expect(
       JSON.stringify([db.in('audit_events'), db.in('idempotency_keys')])
-    ).not.toMatch(new RegExp(`${NAME}|${PHONE}|${PATIENT}`));
+    ).not.toMatch(new RegExp(`${NAME}|${PHONE}|${PATIENT}|${REASON}`));
     expect(db.in('outbox_jobs')).toEqual([]);
     expect(db.in('bd_usage_events')).toEqual([]);
   });
 
-  it('keeps the first time when set again, and clears back to no field', async () => {
+  it('keeps the first time and replaces the reason when set again, and clears both', async () => {
     await setFlag(true, 'flag_request_0001');
-    await setFlag(true, 'flag_request_0002', LATER);
-    expect(patient()).toMatchObject({ patientFlaggedAt: NOW });
+    await setFlag(true, 'flag_request_0002', LATER, db, OTHER_REASON);
+    expect(patient()).toMatchObject({
+      patientFlaggedAt: NOW,
+      patientFlagReason: OTHER_REASON
+    });
     await setFlag(false, 'flag_request_0003', LATER);
     expect(patient()).not.toHaveProperty('patientFlaggedAt');
+    expect(patient()).not.toHaveProperty('patientFlagReason');
+    // Neither reason is in any audit event, whatever the action.
+    expect(JSON.stringify(db.in('audit_events'))).not.toMatch(
+      new RegExp(`${REASON}|${OTHER_REASON}`)
+    );
     expect(
       db
         .in('audit_events')
@@ -302,6 +315,10 @@ describe('set the patient flag from a booking', () => {
     await expect(setFlag(false)).rejects.toMatchObject({
       code: 'IDEMPOTENCY_KEY_REUSED'
     });
+    // The same key with another reason is another request.
+    await expect(
+      setFlag(true, 'flag_request_0001', NOW, db, OTHER_REASON)
+    ).rejects.toMatchObject({ code: 'IDEMPOTENCY_KEY_REUSED' });
     expect(db.docs).toEqual(before);
   });
 
@@ -437,7 +454,8 @@ describe('a flag never reaches the patient, the projections or a decision', () =
     const flagged = seeded();
     flagged.docs.set(`patients/${PATIENT}`, {
       ...flagged.docs.get(`patients/${PATIENT}`),
-      patientFlaggedAt: NOW
+      patientFlaggedAt: NOW,
+      patientFlagReason: REASON
     });
     const plainResults = await journey(db);
     // The journey really ran: booked, refused on the taken slot, moved.
@@ -450,7 +468,19 @@ describe('a flag never reaches the patient, the projections or a decision', () =
       { appointmentId: 'appointment_new', replayed: false },
       { appointmentId: 'appointment_new', replayed: false }
     ]);
-    expect(await journey(flagged)).toEqual(plainResults);
+    const flaggedResults = await journey(flagged);
+    expect(flaggedResults).toEqual(plainResults);
+    // Not in any answer the patient's own journey gets, nor in a written row
+    // that outlives the patient record (the audit, outbox and usage events).
+    expect(JSON.stringify(flaggedResults)).not.toContain(REASON);
+    expect(
+      JSON.stringify([
+        flagged.in('audit_events'),
+        flagged.in('outbox_jobs'),
+        flagged.in('bd_usage_events'),
+        flagged.in('appointments')
+      ])
+    ).not.toContain(REASON);
 
     expect(flagged.docs.get(`patients/${PATIENT}`)).toHaveProperty(
       'patientFlaggedAt',
@@ -464,6 +494,12 @@ describe('a flag never reaches the patient, the projections or a decision', () =
       .join('');
     expect(csv).toContain(NAME);
     expect(csv).not.toMatch(/flag|標記|黑名單/i);
+    expect(
+      flagged
+        .in('bd_export_chunks')
+        .map((chunk) => chunk['content'])
+        .join('')
+    ).not.toContain(REASON);
     expect(db.in('outbox_jobs').length).toBeGreaterThan(0);
   });
 });
@@ -484,11 +520,15 @@ describe('the flag through archive, restore, identity confirmation and deletion'
     await retention().archive(command('archive_request_0001', LATER));
     expect(patient()).toMatchObject({
       archivedAt: LATER,
-      patientFlaggedAt: NOW
+      patientFlaggedAt: NOW,
+      patientFlagReason: REASON
     });
     await retention().restore(command('restore_request_0001', LATER));
     expect(patient()).not.toHaveProperty('archivedAt');
-    expect(patient()).toMatchObject({ patientFlaggedAt: NOW });
+    expect(patient()).toMatchObject({
+      patientFlaggedAt: NOW,
+      patientFlagReason: REASON
+    });
   });
 
   it('goes with the record on permanent deletion', async () => {
@@ -500,18 +540,26 @@ describe('the flag through archive, restore, identity confirmation and deletion'
     });
     expect(patient()).toBeUndefined();
     expect(JSON.stringify([...db.docs])).not.toContain('patientFlaggedAt');
+    // The reason went with the whole patient document, not only the time.
+    expect(JSON.stringify([...db.docs])).not.toContain('patientFlagReason');
+    expect(JSON.stringify([...db.docs])).not.toContain(REASON);
   });
 
   it.each([
-    ['new', undefined, LATER, LATER],
-    ['archived', NOW, undefined, NOW],
-    ['both', NOW, LATER, NOW],
-    ['neither', undefined, undefined, undefined]
+    ['new', undefined, LATER, LATER, OTHER_REASON],
+    ['archived', NOW, undefined, NOW, REASON],
+    ['both', NOW, LATER, NOW, REASON],
+    ['neither', undefined, undefined, undefined, undefined]
   ])(
     'keeps the person flagged when identity confirmation joins the records: %s',
-    async (_case, onArchived, onProvisional, expected) => {
+    async (_case, onArchived, onProvisional, expected, expectedReason) => {
       const flag = (at: string | undefined) =>
-        at === undefined ? {} : { patientFlaggedAt: at };
+        at === undefined
+          ? {}
+          : {
+              patientFlaggedAt: at,
+              patientFlagReason: at === NOW ? REASON : OTHER_REASON
+            };
       db.docs.set(`patients/${PATIENT}`, { ...patient(), ...flag(onArchived) });
       await retention().archive(command('archive_request_0001', NOW));
       db.docs.set('patients/patient_new', {
@@ -534,6 +582,7 @@ describe('the flag through archive, restore, identity confirmation and deletion'
       });
       expect(patient()).not.toHaveProperty('archivedAt');
       expect(patient()?.['patientFlaggedAt']).toBe(expected);
+      expect(patient()?.['patientFlagReason']).toBe(expectedReason);
     }
   );
 });

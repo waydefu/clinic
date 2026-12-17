@@ -1,5 +1,6 @@
 import type { AuthenticationContext } from '../../auth/authentication-context.js';
 import type { AppointmentAuthorizationPolicy } from '../../appointments/appointment.policy.js';
+import type { CalendarDeliveryAuthorizationPolicy } from '../../calendar/calendar-delivery.application-service.js';
 import type { ContactAuthorizationPolicy } from '../../contacts/contact.application-service.js';
 import type { ConsultantAuthorizationPolicy } from '../../consultants/consultant.application-service.js';
 import type { ScheduleAuthorizationPolicy } from '../../schedule/schedule.policy.js';
@@ -47,7 +48,7 @@ export function createRbacAppointmentPolicy(
   resolveRole: RoleResolver
 ): AppointmentAuthorizationPolicy {
   return {
-    assertCanCreate(context: AuthenticationContext, _command): Promise<void> {
+    assertCanCreate(context: AuthenticationContext, command): Promise<void> {
       // The port returns a Promise, so a denial must reject it rather than throw
       // synchronously. A Promise executor turns the synchronous throw from
       // evaluateAccess into that rejection, preserving the original error type.
@@ -60,6 +61,15 @@ export function createRbacAppointmentPolicy(
           permission: 'create_appointment',
           scope
         });
+        // Registering a patient from before the system is a counter act, not a
+        // patient's: it needs its own permission on top of creating.
+        if (command.preLaunchPatient === true)
+          evaluateAccess(context, {
+            role,
+            accountActive: true,
+            permission: 'create_pre_launch_follow_up',
+            scope
+          });
         resolve();
       });
     },
@@ -187,6 +197,17 @@ export function createRbacAppointmentPolicy(
         });
         resolve();
       });
+    },
+    assertCanCorrectArrival(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'correct_arrival',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
     }
   };
 }
@@ -260,6 +281,24 @@ export function createScheduleAuthorizationPolicy(
           accountActive: true,
           // WP-B5-1A: schedule-grid reads use the existing create gate.
           permission: 'create_appointment',
+          scope: { kind: 'any' }
+        });
+        resolve();
+      });
+    }
+  };
+}
+
+export function createCalendarDeliveryAuthorizationPolicy(
+  resolveRole: RoleResolver
+): CalendarDeliveryAuthorizationPolicy {
+  return {
+    assertCanRead(context): Promise<void> {
+      return new Promise<void>((resolve) => {
+        evaluateAccess(context, {
+          role: resolveRole(context),
+          accountActive: true,
+          permission: 'read_calendar_delivery_failures',
           scope: { kind: 'any' }
         });
         resolve();

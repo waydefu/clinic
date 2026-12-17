@@ -1,6 +1,10 @@
 // 日曆審核頁的時間寫法、兩邊逐欄比對、同步指標與時段分組（CAL-UI-2）。
 // DOM 只用 createElement／textContent：HTML 字串只允許在受審的進入點。
 
+import { SLOT_DURATION_MINUTES } from '../public/vendor/domain/schedule.js';
+
+const SLOT_MS = SLOT_DURATION_MINUTES * 60_000;
+
 const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei',
   year: 'numeric',
@@ -46,6 +50,11 @@ export function displayTime(iso) {
   return timeParts(iso).join('');
 }
 
+/** 預約一律 30 分鐘，只寫開始；忙碌或長度不同時才寫到幾點結束。 */
+const isOneSlot = (item) =>
+  !item?.startsAt ||
+  Date.parse(item.endsAt) - Date.parse(item.startsAt) === SLOT_MS;
+
 /**
  * 時間範圍拆成不可斷開的片段，片段之間才可換行。同一天不重複日期：
  * 「12/9（週三）」「10:00–10:30」；跨日各帶自己的日期。
@@ -63,13 +72,16 @@ export function rangeParts(startsAt, endsAt) {
   ];
 }
 
-export const CLINIC_SOURCE = '診所目前';
+export const CLINIC_SOURCE = '診所';
 export const GOOGLE_SOURCE = 'Google 日曆';
+const NO_CLINIC = '診所沒有這筆';
+const TIME_FIELD = '時間（台北）';
 
-function timed(item) {
-  return item?.startsAt && item?.endsAt
-    ? rangeParts(item.startsAt, item.endsAt)
-    : null;
+function timed(item, startOnly) {
+  if (!item?.startsAt || !item?.endsAt) return null;
+  return startOnly
+    ? timeParts(item.startsAt)
+    : rangeParts(item.startsAt, item.endsAt);
 }
 
 /**
@@ -83,14 +95,16 @@ export function compareRows(candidate) {
     typeof candidate.appointmentId === 'string' ||
     candidate.kind === 'update_appointment' ||
     candidate.kind === 'cancel_appointment';
+  const startOnly =
+    !isBusy(candidate) && isOneSlot(candidate.before) && isOneSlot(candidate);
   const clinic =
-    timed(candidate.before) ??
-    (linked ? '診所預約時間無法讀取' : '診所沒有這筆');
+    timed(candidate.before, startOnly) ??
+    (linked ? '診所預約時間無法讀取' : NO_CLINIC);
   const google =
-    timed(candidate) ??
+    timed(candidate, startOnly) ??
     (candidate.kind === 'cancel_appointment' ||
     candidate.kind === 'release_block'
-      ? 'Google 日曆上已刪除'
+      ? '已刪除'
       : '時間無法判讀');
   // 比時間本身，不比畫面字串：字串沒有年份，跨年同月日會被當成相同。
   const sameTime = (left, right) =>
@@ -98,7 +112,7 @@ export function compareRows(candidate) {
     Date.parse(left.endsAt) === Date.parse(right.endsAt);
   const rows = [
     {
-      field: '時間（台北）',
+      field: TIME_FIELD,
       clinic,
       google,
       same:
@@ -151,6 +165,107 @@ export function readableLabel(label) {
   return String(label).replace(/^A(?:0[1-9]|[12]\d|30)(?=，| |$)/, (code) =>
     patientLabel(code)
   );
+}
+
+export function candidateCategory(candidate) {
+  if (candidate.kind === 'unmatched' || candidate.status === 'unmatched')
+    return 'unmatched';
+  if (candidate.kind === 'invalid_format') return 'invalid';
+  if (candidate.kind === 'conflict' || candidate.status === 'conflict')
+    return 'conflict';
+  if (candidate.kind.includes('appointment')) return 'appointment';
+  return 'busy';
+}
+
+export function candidateGroup(candidate) {
+  const category = candidateCategory(candidate);
+  return category === 'appointment' || category === 'busy' ? category : 'look';
+}
+
+function isBusy(candidate) {
+  return (
+    candidate.kind.includes('block') ||
+    String(candidate.displayLabel).startsWith('忙碌')
+  );
+}
+
+/** 一句話標題：[前（{}＝誰）, 重點, 刪除？]。 */
+const HEADLINES = {
+  unmatched: ['這個事件', '找不到是哪位客人'],
+  invalid: ['這個事件', '看不懂'],
+  conflict: ['{}的時間', '兩邊都改過'],
+  update_appointment: ['{}的時間', '被改了'],
+  update_block: ['{}的時間', '被改了'],
+  cancel_appointment: ['{}的預約', '被刪了', true],
+  release_block: ['忙碌時段', '被刪了', true],
+  create_appointment: ['日曆上多了', '一筆預約'],
+  create_block: ['日曆上多了', '忙碌時段']
+};
+
+export function candidateHeadline(candidate) {
+  const [before, mark, deleted = false] = HEADLINES[
+    candidateCategory(candidate)
+  ] ??
+    HEADLINES[candidate.kind] ?? ['日曆上有一筆', '變更要確認'];
+  const who =
+    candidate.appointmentPatientName ||
+    (isBusy(candidate) ? '忙碌時段' : candidateSubject(candidate).who);
+  return {
+    before: before.replace('{}', () => who).replace('預約的預約', '預約'),
+    mark,
+    deleted
+  };
+}
+
+const BUSY_EFFECT = {
+  create_block: '新增後，客人約不到這段時間',
+  update_block: '採用後，客人約不到的時間跟著改',
+  release_block: '解除後，客人約得到這段時間'
+};
+
+export function candidateDetail(candidate) {
+  const label = readableLabel(candidate.displayLabel);
+  if (isBusy(candidate))
+    return [
+      // 伺服器寫「忙碌：會議」（packages/domain 的 parseCalendarEntry）。
+      label.startsWith('忙碌：') && `原因：${label.slice('忙碌：'.length)}`,
+      candidate.status !== 'conflict' && BUSY_EFFECT[candidate.kind]
+    ]
+      .filter(Boolean)
+      .join('。');
+  if (candidate.displayLabel === 'Google 上已刪除的事件')
+    return 'Google 上已經刪掉這筆';
+  // 對不到客人的事件，伺服器不留標題（可能有個資），要到日曆上看。
+  if (candidate.displayLabel === '未對應事件')
+    return candidate.suggestedPatientId
+      ? ''
+      : '請打開 Google 日曆，看這個時間寫的是誰，再到工作臺幫客人約';
+  // 審核後變成衝突的門診預約只能照診所的：寫出要改時間該去哪裡。
+  const clinicOnly =
+    candidate.status === 'conflict' && candidate.kind !== 'conflict'
+      ? '以診所的為準，要改時間請到工作臺改期'
+      : '';
+  if (['診所預約', '格式需修正'].includes(candidate.displayLabel))
+    return clinicOnly;
+  const what = candidate.appointmentPatientName
+    ? label.replace(/^測試患者 \d+[，\s]*/, '').replaceAll('，', ' ')
+    : `日曆上寫的是「${label}」`;
+  return [what, clinicOnly].filter(Boolean).join('。');
+}
+
+const DELIVERY_ACTIONS = {
+  create: '要新增',
+  update: '要更新',
+  remove: '要移除'
+};
+
+/** 還沒送到 Google 日曆的一筆：誰、哪個時間、要做什麼、最後一次試的時間。 */
+export function deliveryFailureLines(item) {
+  const when = (iso) => displayTime(iso);
+  return [
+    `${item.patientName ?? '已刪除或封存的客人'}・${item.startsAt ? when(item.startsAt) : '時間已經查不到'}`,
+    `${DELIVERY_ACTIONS[item.action]}，最後一次試是 ${when(item.lastAttemptAt)}`
+  ];
 }
 
 /** 日曆來源名稱是設定時寫入的英文時，改用中文說明（不改存的資料）。 */
@@ -223,14 +338,12 @@ export function whenSpans(value) {
 export function renderComparison(list, rows) {
   for (const row of rows) {
     const group = document.createElement('div');
-    group.className = 'cp-diff-field';
+    const isTime = row.field === TIME_FIELD;
+    group.className = `cp-diff-field ${isTime ? 'cp-time' : 'cp-wrote'}`;
     const term = document.createElement('dt');
-    // 「時間（台北）」整個不斷行；「兩邊不同」放不下時才換到下一行。
-    term.append(textNode('span', 'cp-nowrap', row.field));
-    if (!row.same) {
-      group.dataset.changed = '';
-      term.append(' ', textNode('span', 'cp-changed', '兩邊不同'));
-    }
+    term.className = 'cp-sr';
+    term.textContent = row.same ? row.field : `${row.field} 兩邊不同`;
+    if (!row.same) group.dataset.changed = '';
     group.append(term);
     const sides = row.same
       ? [['兩邊相同', row.google]]
@@ -239,11 +352,19 @@ export function renderComparison(list, rows) {
           [GOOGLE_SOURCE, row.google]
         ];
     for (const [source, text] of sides) {
+      if (text === NO_CLINIC) continue;
       const detail = document.createElement('dd');
       const value = document.createElement('span');
-      value.className = 'cp-value';
-      value.append(...whenSpans(text));
-      detail.append(textNode('span', 'cp-source', source), ' ', value);
+      value.className = Array.isArray(text)
+        ? 'cp-value'
+        : `cp-value ${text === '已刪除' ? 'cp-figure' : 'cp-note'}`;
+      if (isTime) {
+        value.append(...whenSpans(text));
+        detail.append(textNode('span', 'cp-source', source), ' ', value);
+      } else {
+        value.append(`${source}寫「${text}」`);
+        detail.append(value);
+      }
       group.append(detail);
     }
     list.append(group);
@@ -263,9 +384,9 @@ export function incompleteListNotice(sync, candidates) {
   ).length;
   const missing = sync.pendingCandidateCount + sync.conflictCount - listed;
   if (candidates.length >= CANDIDATE_LIST_LIMIT)
-    return `這裡一次最多列出 ${CANDIDATE_LIST_LIMIT} 筆，可能還有其他變更。處理後按「重新整理」會接著顯示。`;
+    return `這裡一次最多列出 ${CANDIDATE_LIST_LIMIT} 筆，可能還有其他變更。處理後按「重新讀取」會接著顯示。`;
   if (missing > 0)
-    return `還有 ${missing} 筆沒有列出來。請按「重新整理」；如果還是一樣，請通知管理者。`;
+    return `還有 ${missing} 筆沒有列出來。請按「重新讀取」；如果還是一樣，請通知管理者。`;
   return '';
 }
 
@@ -301,7 +422,7 @@ export function staleSyncNotice(sync, now = Date.now()) {
 
 /** 清單是空的時候說什麼：還沒讀過或已經停了，就不能說「沒有待審」。 */
 export function emptyListText(sync, now = Date.now()) {
-  if (staleSyncNotice(sync, now) === '') return '目前沒有待審變更。';
+  if (staleSyncNotice(sync, now) === '') return '目前沒有要確認的。';
   return sync.lastSuccessfulSyncAt
     ? '已經讀進來的變更都處理完了。上次同步之後的變更還沒讀進來。'
     : '還在等第一次同步，完成後才會列出變更。';
@@ -319,25 +440,25 @@ export function oldestWait(candidates, now = Date.now()) {
     : '';
 }
 
-/** 同步指標：API 回的上次與下次同步時間也要看得到（台北時間）。 */
+/** 同步指標：API 回的上次與下次同步時間也要看得到。 */
 export function syncMetrics(sync, healthLabel) {
   return [
     ['同步狀態', healthLabel],
-    ['待審', String(sync.pendingCandidateCount)],
-    ['衝突', String(sync.conflictCount)],
+    ['待確認', String(sync.pendingCandidateCount)],
+    ['兩邊都改過', String(sync.conflictCount)],
     [
-      '上次同步（台北）',
+      '上次同步',
       sync.lastSuccessfulSyncAt
         ? timeParts(sync.lastSuccessfulSyncAt)
         : '尚未同步'
     ],
     [
-      '下次同步（台北）',
+      '下次同步',
       sync.nextScheduledSyncAt
         ? timeParts(sync.nextScheduledSyncAt)
         : '尚未排定'
     ],
-    ['測試結束（台北）', timeParts(sync.expiresAt)]
+    ['測試結束', timeParts(sync.expiresAt)]
   ];
 }
 
@@ -421,7 +542,7 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
 }
 
 const CONFLICT_TAIL =
-  '這筆已改列為衝突；請按「保留診所的時間」，要改期請到工作臺選';
+  '這筆已改列為「兩邊都改過」；請按「保留診所的時間」，要改期請到工作臺選';
 /** 伺服器沒有照按鈕的意思完成時，說出實際結果與原因（原因只在按下當時回傳）。 */
 const REFUSAL_MESSAGES = Object.freeze({
   wrong_minute: `沒有採用：Google 日曆上的開始時間不能預約。初診只能約整點或半點，回診只能約 15 分或 45 分。${CONFLICT_TAIL}時段。`,
@@ -432,7 +553,7 @@ const REFUSAL_MESSAGES = Object.freeze({
 });
 const STATUS_MESSAGES = Object.freeze({
   conflict:
-    '無法直接採用：這個時間不在可預約時段或已被占用，已改列為衝突。請改按「保留診所的時間」。',
+    '無法直接採用：這個時間不在可預約時段或已被占用，已改列為「兩邊都改過」。請改按「保留診所的時間」。',
   superseded: '這筆預約在這段期間已有變動，這筆 Google 變更已失效，不會寫入。'
 });
 

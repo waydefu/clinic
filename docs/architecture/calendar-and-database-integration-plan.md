@@ -102,13 +102,13 @@ Calendar 是投影，不是可用性的來源。
    `appointment-transition.ts` 與瀏覽器預覽都改呼叫同一個產生器；假日曆
    會拒絕不合格式的 ID 並標記為不可重試。
    **鍵綁預約而非狀態**：一筆預約 = 日曆上一個事件，改期是搬動、到診是更新、
-   取消是刪除同一個事件。原「每狀態一鍵」會讓改期留殘影、取消刪不掉，已於
+   取消是刪除同一個事件（2026-12-17 起取消改為更新同一個事件，見 ADR-0002 修訂）。原「每狀態一鍵」會讓改期留殘影、取消刪不掉，已於
    同日修正並補上「建立→改期→到診→取消後日曆為空」的生命週期斷言。
 2. **worker 的 Calendar adapter 先以假服務定型** — ✅ 已完成 2026-07-22。
    `calendar-port.ts` 具備：event ID 格式把關（不合格式＝不可重試）、
    `upsert`／`cancel` 兩種動作、409（事件已存在）與 410／404（早已刪除）
    都視為冪等成功、依**執行當下**的預約狀態決定動作，以及合成 fixture 的事件為
-   一小時區塊（`CLINIC_EVENT_MINUTES`）加品牌綠 `colorId`。這個 60 分鐘值不是
+   30 分鐘區塊（`CLINIC_EVENT_MINUTES`，與 `SLOT_DURATION_MINUTES` 同源；2026-07-22 起原為一小時，2026-12-17 改為 30 分鐘，見登記簿 OWNER-ANSWERS-2026-12-17）加品牌綠 `colorId`。這個值不是
    正式服務或實際療程時長；production projection 必須使用系統核准的 reservation
    interval。細節見
    [日曆 event ID 與 outbox 冪等鍵](calendar-event-id.md)。

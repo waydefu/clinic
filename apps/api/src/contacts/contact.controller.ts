@@ -24,6 +24,10 @@ import {
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import { deriveClientIp } from '../platform/runtime/client-ip.js';
 import {
+  assertStaffWhilePaused,
+  ReadableDuringMaintenance
+} from '../platform/runtime/maintenance.guard.js';
+import {
   WP_B2_RATE_LIMITER,
   WpB2RateLimiter
 } from '../platform/runtime/wp-b2-rate-limiter.js';
@@ -62,6 +66,7 @@ export class ContactController {
       () => this.authenticator.authenticate(request)
     );
     request.authentication = authentication;
+    assertStaffWhilePaused(request, authentication);
     await this.rateLimiter.assertRequest({
       ip: deriveClientIp(request),
       actorId: authentication.actorId,
@@ -72,6 +77,7 @@ export class ContactController {
   }
 
   @Get()
+  @ReadableDuringMaintenance()
   public async list(@Req() request: AuthenticatableRequest) {
     const authentication = await this.admit(request, false);
     return admitResponse(

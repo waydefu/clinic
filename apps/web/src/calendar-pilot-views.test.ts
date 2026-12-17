@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { ROLES } from '../public/vendor/domain/roles.js';
+
 import {
   MAINTAINER_HREF,
   REVIEW_HREF,
@@ -97,5 +99,30 @@ describe('planCalendarScreen', () => {
   it('links the two views with plain query URLs, not the hash', () => {
     expect(REVIEW_HREF).toBe('/staff?calendarPilot=1');
     expect(MAINTAINER_HREF).toBe('/staff?calendarPilot=1&view=maintainer');
+  });
+});
+
+// OWNER-ANSWERS-2026-12-17: read_calendar_delivery_failures is manager and
+// maintainer only; the front desk never sends the request.
+describe('delivery failures visibility', () => {
+  it.each(ROLES)(
+    'asks for the unsent list only when the role may read it: %s',
+    (role) => {
+      const plan = planCalendarScreen({ search: REVIEW, role });
+      expect(plan.showDeliveryFailures).toBe(
+        role === 'manager' || role === 'system_admin'
+      );
+    }
+  );
+
+  it('never asks on the patient page or the maintainer page', () => {
+    expect(
+      planCalendarScreen({ search: REVIEW, role: 'manager', isPatient: true })
+        .showDeliveryFailures
+    ).toBeFalsy();
+    expect(
+      planCalendarScreen({ search: MAINTAINER, role: 'system_admin' })
+        .showDeliveryFailures
+    ).toBeFalsy();
   });
 });

@@ -12,8 +12,8 @@ import {
   OpaqueIdentifierSchema,
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
-import { formatSyntheticAppointmentTitle } from '@beauessence/domain';
 
+import { appointmentWriteEvent } from './calendar-pilot-appointment-event.js';
 import { calendarEventId } from './calendar-pilot-event-id.js';
 import type { CalendarPilotWorkerLease } from './calendar-pilot-worker-lease.js';
 import { assertCalendarPilotWorkerLease } from './calendar-pilot-worker-lease.js';
@@ -30,7 +30,7 @@ import {
   verifyReconciliationDocuments
 } from './calendar-pilot-reconcile-store.js';
 import type {
-  calendarWriteEventForConfirmedAppointment,
+  calendarWriteEventForAppointment,
   StoredMirror
 } from './calendar-pilot-runtime.js';
 import type {
@@ -63,7 +63,7 @@ export interface CalendarPilotReconcileAdapterOptions {
   /** Must match the source used to construct the injected reader and writer. */
   readonly sourceId: string;
   readonly workerServiceAccount: string;
-  readonly buildDesired: typeof calendarWriteEventForConfirmedAppointment;
+  readonly buildDesired: typeof calendarWriteEventForAppointment;
   readonly onUncertainWrite: (error: unknown) => void;
   /** Pass only the receiver's reader constructed with guardedFetch(lease). */
   readonly reader: Pick<
@@ -119,7 +119,8 @@ function sameEvent(left: ReconcileEvent, right: ReconcileEvent): boolean {
     left.organizerEmail === right.organizerEmail &&
     left.title === right.title &&
     left.startsAt === right.startsAt &&
-    left.endsAt === right.endsAt
+    left.endsAt === right.endsAt &&
+    left.transparency === right.transparency
   );
 }
 
@@ -131,6 +132,7 @@ function sameWriteEvent(
     left.eventId === right.eventId &&
     left.linkId === right.linkId &&
     left.title === right.title &&
+    (left.transparency ?? 'opaque') === (right.transparency ?? 'opaque') &&
     left.allDay === right.allDay &&
     ('startsAt' in left ? left.startsAt : undefined) ===
       ('startsAt' in right ? right.startsAt : undefined) &&
@@ -427,7 +429,10 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
 
     const projectionId = calendarEventId(linkId);
     let desired: CalendarWriteEvent | undefined;
-    if (appointmentData?.['status'] === 'confirmed') {
+    if (
+      appointmentData?.['status'] === 'confirmed' ||
+      appointmentData?.['status'] === 'cancelled'
+    ) {
       if (stored !== undefined) {
         try {
           desired = this.options.buildDesired(stored, appointmentData, linkId);
@@ -437,17 +442,12 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
       } else if (mirrorQuery.empty) {
         const appointmentRecord =
           CalendarPilotRuntimeAppointmentRecordSchema.parse(appointmentData);
-        desired = {
-          eventId: projectionId,
-          title: formatSyntheticAppointmentTitle({
-            patientCode: appointmentRecord.patientCode,
-            bookingKind: appointmentRecord.bookingKind,
-            serviceId: appointmentRecord.serviceId
-          }),
-          startsAt: appointmentRecord.startsAt,
-          endsAt: appointmentRecord.endsAt,
-          linkId
-        };
+        desired = appointmentWriteEvent(
+          projectionId,
+          linkId,
+          appointmentData['status'],
+          appointmentRecord
+        );
       }
     }
 

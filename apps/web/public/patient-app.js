@@ -943,9 +943,9 @@ const CANCELLED_ICON =
   '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/></svg>';
 function setComplete(heading, description = '', cancelled = false) {
   if (bookingResultPanel.hasAttribute('data-cancelled') !== cancelled) {
-    elements['booking-complete-mark'].innerHTML = cancelled
-      ? CANCELLED_ICON
-      : TICK_ICON;
+    elements['booking-complete-mark'].innerHTML = assertRenderable(
+      cancelled ? CANCELLED_ICON : TICK_ICON
+    );
     bookingResultPanel.toggleAttribute('data-cancelled', cancelled);
   }
   elements['booking-complete-heading'].textContent = heading;

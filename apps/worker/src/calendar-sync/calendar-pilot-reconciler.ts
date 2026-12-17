@@ -12,6 +12,7 @@ export interface ReconcileEvent {
   readonly title?: string;
   readonly startsAt?: string;
   readonly endsAt?: string;
+  readonly transparency?: 'opaque' | 'transparent';
 }
 
 export interface ReconcileSnapshot {
@@ -56,6 +57,7 @@ function sameEvent(
   return (
     event.status === 'confirmed' &&
     event.title === desired.title &&
+    (event.transparency ?? 'opaque') === (desired.transparency ?? 'opaque') &&
     'startsAt' in desired &&
     sameInstant(event.startsAt, desired.startsAt) &&
     sameInstant(event.endsAt, desired.endsAt)
@@ -106,7 +108,13 @@ export function planCalendarPilotReconciliation(
   const duplicate = snapshot.events.find(
     (event) => event.id !== canonicalId && event.status !== 'cancelled'
   );
-  if (snapshot.desired !== undefined) {
+  // A cancelled booking's free event is kept, not brought back: one that is
+  // already gone (cancelled before events were kept) is left alone.
+  const gone = canonical === undefined || canonical.status === 'cancelled';
+  if (
+    snapshot.desired !== undefined &&
+    !(gone && snapshot.desired.transparency === 'transparent')
+  ) {
     if (canonical === undefined) {
       if (snapshot.mirrorEventId !== undefined) return { kind: 'conflict' };
       return { kind: 'insert', event: snapshot.desired };

@@ -43,6 +43,7 @@ describe('AuditEventV2Schema', () => {
       'payroll_period_closed',
       'payroll_adjustment_recorded',
       'appointment_no_show_corrected',
+      'appointment_arrival_corrected',
       'appointment_consultant_assigned',
       'consultant_created',
       'consultant_updated',
@@ -411,6 +412,33 @@ describe('AuditEventV2Schema', () => {
         ...EVENT,
         policyVersion: 'not-a-policy-version'
       }).success
+    ).toBe(false);
+  });
+
+  it('accepts an arrival correction with its closed reason code', () => {
+    const event = {
+      ...EVENT,
+      action: 'appointment_arrival_corrected',
+      before: { status: 'arrived', slotId: 'slot_001' },
+      after: { status: 'confirmed', slotId: 'slot_001' },
+      reasonCode: 'arrival_wrong_patient'
+    };
+    expect(AuditEventV2Schema.parse(event)).toEqual(event);
+    expect(
+      AuditEventV2Schema.safeParse({ ...event, after: null }).success
+    ).toBe(false);
+  });
+
+  it('lets a creation carry only the pre-launch code as its reason', () => {
+    expect(
+      AuditEventV2Schema.safeParse({
+        ...EVENT,
+        reasonCode: 'pre_launch_patient'
+      }).success
+    ).toBe(true);
+    expect(
+      AuditEventV2Schema.safeParse({ ...EVENT, reasonCode: 'something_else' })
+        .success
     ).toBe(false);
   });
 

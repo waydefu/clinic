@@ -1027,7 +1027,8 @@ describe('isolation of archived and retired records', () => {
       startsAt: '2028-12-01T04:00:00.000Z',
       endsAt: '2028-12-01T05:00:00.000Z',
       bookingKind: 'initial',
-      colorId: '10'
+      colorId: '10',
+      transparency: 'opaque'
     });
     // A job written before the archive, still waiting in the queue.
     await db

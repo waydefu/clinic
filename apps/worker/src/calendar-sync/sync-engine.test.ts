@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest';
 import {
   buildClinicCalendarEventBody,
   calendarEventIdForAppointment,
+  calendarEventIdForRescheduled,
   calendarEventIdForFollowUp
 } from '@beauessence/domain';
 
@@ -492,6 +493,166 @@ describe('CalendarSyncEngine', () => {
     const summary = await new CalendarSyncEngine(reader, repository).run(NOW);
     expect(summary.candidates).toBe(0);
     expect(repository.commits[0]?.mutations[0]?.candidate).toBeUndefined();
+  });
+
+  it.each([
+    ['an old one-hour event', 3_600_000],
+    ['a new thirty-minute event', 1_800_000]
+  ])(
+    'opens no candidate for %s that keeps the clinic start time',
+    async (_name, lengthMs) => {
+      const repository = new MemoryRepository();
+      const appointmentId = 'appointment_001';
+      const eventId = calendarEventIdForAppointment(appointmentId);
+      const startsAt = '2030-01-02T04:00:00.000Z';
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status: 'confirmed',
+        startsAt,
+        bookingKind: 'initial'
+      });
+      const payload = buildClinicCalendarEventBody({
+        eventId,
+        appointmentId,
+        appointmentStatus: 'confirmed',
+        bookingKind: 'initial',
+        startsAt,
+        endsAt: new Date(Date.parse(startsAt) + lengthMs).toISOString(),
+        colorId: '10',
+        clinicName: '一森渼診所',
+        clinicAddress: 'synthetic-location',
+        correlationId: 'corr_calendar_001'
+      });
+      const event = (etag: string) => ({
+        id: eventId,
+        etag,
+        status: 'confirmed' as const,
+        summary: payload.summary,
+        start: payload.start,
+        end: payload.end,
+        extendedProperties: payload.extendedProperties
+      });
+      // Run twice: the second delivery has a new etag, so it is judged again
+      // and must still be seen as our own projection (the end time is ignored).
+      for (const [etag, token] of [
+        ['etag-one', 'sync-one'],
+        ['etag-two', 'sync-two']
+      ] as const) {
+        const summary = await new CalendarSyncEngine(
+          new FakeReader([{ events: [event(etag)], nextSyncToken: token }]),
+          repository
+        ).run(NOW);
+        expect(summary.candidates).toBe(0);
+      }
+      expect(
+        repository.commits.every((c) =>
+          c.mutations.every((m) => m.candidate === undefined)
+        )
+      ).toBe(true);
+    }
+  );
+
+  // CALENDAR-KEEP-EVENTS-2026-12-15 rule 6: the events we leave behind are
+  // judged against the database, whatever staff do to them in Google.
+  it.each(['cancelled', 'no_show'])(
+    'opens no candidate when staff move, rename or delete the kept event of a %s booking',
+    async (status) => {
+      const repository = new MemoryRepository();
+      const appointmentId = 'appointment_alpha';
+      const startsAt = '2030-01-02T04:00:00.000Z';
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status,
+        startsAt,
+        bookingKind: 'initial'
+      });
+      const eventId = calendarEventIdForAppointment(appointmentId);
+      const kept = buildClinicCalendarEventBody({
+        eventId,
+        appointmentId,
+        appointmentStatus: status,
+        bookingKind: 'initial',
+        startsAt,
+        endsAt: '2030-01-02T04:30:00.000Z',
+        colorId: '10',
+        clinicName: '一森渼診所',
+        clinicAddress: 'synthetic-location',
+        correlationId: 'corr_alpha'
+      });
+      const event = (etag: string, change: Record<string, unknown>) => ({
+        id: eventId,
+        etag,
+        status: 'confirmed' as const,
+        summary: kept.summary,
+        start: kept.start,
+        end: kept.end,
+        extendedProperties: kept.extendedProperties,
+        ...change
+      });
+      const edits = [
+        {
+          start: { dateTime: '2030-01-03T04:00:00.000Z' },
+          end: { dateTime: '2030-01-03T04:30:00.000Z' }
+        },
+        { summary: 'someone renamed it', extendedProperties: {} },
+        { status: 'cancelled' as const }
+      ];
+      for (const [index, change] of edits.entries()) {
+        const summary = await new CalendarSyncEngine(
+          new FakeReader([
+            {
+              events: [event(`etag-${index}`, change)],
+              nextSyncToken: `sync-${index}`
+            }
+          ]),
+          repository
+        ).run(NOW);
+        expect(summary.candidates).toBe(0);
+      }
+      expect(
+        repository.commits.every((c) =>
+          c.mutations.every((m) => m.candidate === undefined)
+        )
+      ).toBe(true);
+    }
+  );
+
+  it('leaves the 改期 event out of the mirror and of the candidates, moved, renamed, deleted or stripped of markers', async () => {
+    const repository = new MemoryRepository();
+    const eventId = calendarEventIdForRescheduled(
+      'appointment_alpha',
+      '2030-01-02T04:00:00.000Z'
+    );
+    const left = {
+      id: eventId,
+      etag: 'etag-left',
+      status: 'confirmed' as const,
+      summary: '改期｜止鼾初診/合成患者甲99999999 0520',
+      start: { dateTime: '2030-01-02T04:00:00.000Z' },
+      end: { dateTime: '2030-01-02T04:30:00.000Z' },
+      extendedProperties: { private: { beauessenceRole: 'history' } }
+    };
+    const events = [
+      left,
+      { ...left, etag: 'e1', start: { dateTime: '2030-01-05T04:00:00.000Z' } },
+      { ...left, etag: 'e2', summary: '[忙碌]會議', extendedProperties: {} },
+      { ...left, etag: 'e3', status: 'cancelled' as const },
+      // A copy Google gave a new id keeps the role marker.
+      { ...left, id: 'abcdefgh', etag: 'e4' }
+    ];
+    for (const [index, event] of events.entries()) {
+      const summary = await new CalendarSyncEngine(
+        new FakeReader([{ events: [event], nextSyncToken: `sync-${index}` }]),
+        repository
+      ).run(NOW);
+      expect(summary.candidates).toBe(0);
+    }
+    expect(repository.mirrors.size).toBe(0);
+    expect(
+      repository.commits.every((c) =>
+        c.mutations.every((m) => m.candidate === undefined)
+      )
+    ).toBe(true);
   });
 
   it('turns a later manual edit of a projected event into a linked review candidate', async () => {

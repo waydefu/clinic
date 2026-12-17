@@ -18,6 +18,21 @@ export function isMaintenanceWriteAllowed(
   );
 }
 
+/**
+ * An explicit, well-formed pause. Anything else that is not open (a missing or
+ * malformed document, an expired open window) is unknown, not paused.
+ */
+export function isMaintenancePaused(control: unknown): boolean {
+  if (typeof control !== 'object' || control === null) return false;
+  if (Array.isArray(control)) return false;
+  const state = control as Record<string, unknown>;
+  return (
+    state['underMaintenance'] === true &&
+    typeof state['expiresAtUtc'] === 'string' &&
+    isUtcIsoTimestamp(state['expiresAtUtc'])
+  );
+}
+
 /** Callback accounting is not distributed quiescence or provider cancellation. */
 export class SharedMaintenanceControl {
   private active = 0;
@@ -40,6 +55,21 @@ export class SharedMaintenanceControl {
     try {
       if (isMaintenanceWriteAllowed(await this.readControl(), this.clock()))
         return;
+    } catch {
+      // Failed reads are not evidence that admission is safe.
+    }
+    throw new Error('Maintenance control is unavailable.');
+  }
+
+  /**
+   * One read, for the staff read-only window: `paused` only for an explicit
+   * pause; an unreadable or unrecognised control throws like `assertAvailable`.
+   */
+  public async readState(): Promise<'open' | 'paused'> {
+    try {
+      const control = await this.readControl();
+      if (isMaintenanceWriteAllowed(control, this.clock())) return 'open';
+      if (isMaintenancePaused(control)) return 'paused';
     } catch {
       // Failed reads are not evidence that admission is safe.
     }

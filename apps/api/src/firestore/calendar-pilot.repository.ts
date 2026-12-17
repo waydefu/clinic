@@ -1671,10 +1671,10 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         `${command.actorId}:${command.idempotencyKey}:calendar`
       ).slice(0, 32);
       transaction.set(this.db.collection(COLLECTIONS.outbox).doc(outboxId), {
-        kind:
-          action === 'cancel'
-            ? 'calendar_projection_delete'
-            : 'calendar_projection_upsert',
+        // A cancelled booking keeps its event as a free event with the status
+        // word (CALENDAR-KEEP-EVENTS-2026-12-15), so cancel is an upsert too.
+        // `calendar_projection_delete` stays readable for jobs queued before.
+        kind: 'calendar_projection_upsert',
         localRecordId: appointment.appointmentId,
         generation: configuration.version,
         status: 'pending',
