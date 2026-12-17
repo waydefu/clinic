@@ -3198,7 +3198,16 @@ test.describe('W2 第二輪', () => {
       await page.locator('#booking-notice-channel').selectOption('phone');
       await phone.fill('0912345678');
       await page.locator('#booking-birth-month').fill('05');
-      await page.locator('#booking-items [data-booking-item]').first().check();
+      // P16：代約時選得到止鼾；超過 5 項先在畫面擋下，不等伺服器拒絕。
+      const items = page.locator('#booking-items [data-booking-item]');
+      await expect(items).toHaveCount(6);
+      for (const item of await items.all()) await item.check();
+      await submit.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#booking-items-error')).toContainText(
+        '最多勾選 5 項。'
+      );
+      for (const item of (await items.all()).slice(1)) await item.uncheck();
       await expect(page.locator('#booking-items-error')).toHaveCount(0);
       await submit.focus();
       await page.keyboard.press('Enter');

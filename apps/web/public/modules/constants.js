@@ -96,6 +96,16 @@ export const WORKBENCH_PROCEDURES = Object.freeze([
   { id: 'procedure_soft_palate', label: '軟顎懸壅垂' }
 ]);
 
+// 櫃台可登記的全部項目：療程加上客人自己能選的項目（P16：代約時要選得到止鼾）。
+// 建立預約、清單與本機原型共用這一份。
+export const BOOKABLE_ITEMS = Object.freeze([
+  ...WORKBENCH_PROCEDURES,
+  ...PATIENT_SERVICES
+]);
+
+// 一筆預約最多登記幾項；與 packages/contracts 的 serviceIds 上限一致，超過伺服器會拒絕。
+export const MAX_BOOKING_ITEMS = 5;
+
 export const BOOKING_NOTE_TAGS = Object.freeze([
   { id: 'same_day', label: '當天到' },
   { id: 'overseas', label: '國外客' },

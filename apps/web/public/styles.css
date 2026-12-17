@@ -2884,7 +2884,7 @@ dialog {
      步驟換成 result 的那一幀仍量到 16px，結果卡被捲到頁首下。這裡不要過渡。 */
   transition-property: none;
 }
-/* F-W12-12：標誌靠左、「回官網」緊接標誌的安靜文字連結、「查詢／取消預約」獨自靠右。 */
+/* F-W12-12：標誌靠左、「回官網」緊接標誌的安靜文字連結、「查詢／取消回診」獨自靠右。 */
 .patient-body .patient-header .patient-site-link {
   background: none;
   border: 0;

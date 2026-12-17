@@ -439,7 +439,7 @@ function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
 function showBookingResult() {
   // 結果頁不是第三步。手機版靠 data-booking-flow-step 把頁首、公告與步驟列收起來，
   // 只留當下操作；成功畫面沒有「當下操作」，卻會沿用最後一次 showStep(3) 留下的
-  // 標記，於是頁首連同「查詢／取消預約」在 375px 一起消失，患者剛訂完就找不到
+  // 標記，於是頁首連同「查詢／取消回診」在 375px 一起消失，患者剛訂完就找不到
   // 取消入口，只能重新整理。改成獨立的結果標記，讓那三條規則不再命中。
   document.body.dataset.bookingFlowStep = 'result';
   elements['patient-hero'].hidden = true;
@@ -506,7 +506,13 @@ function clinicHoursSummary() {
 
 function renderHours() {
   const summary = clinicHoursSummary();
-  // 預約步驟只保留當下操作，門診時間統一由每一步都能到達的頁尾承接。
+  // 標題下方的資訊卡和頁尾用同一份已發布的時間（P31）；HTML 裡的字只是還沒載入時的後備。
+  const card = document.querySelector('.booking-facts li');
+  card.querySelectorAll('span').forEach((line) => line.remove());
+  for (const line of summary.split('\n'))
+    card.append(
+      Object.assign(document.createElement('span'), { textContent: line })
+    );
   if (elements['patient-hours-footer'] !== undefined) {
     // F-W12-22: each time range is a nowrap span; the separator stays breakable.
     const footer = elements['patient-hours-footer'];
@@ -1459,7 +1465,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       error.retryable
         ? `無法確認預約是否已建立。請現在按「重試」（不會重複預約）${
             snapshot.bookingKind === 'follow_up'
-              ? '，或先用「查詢／取消預約」確認。'
+              ? '，或先用「查詢／取消回診」確認。'
               : `；若已離開此頁，請來電 ${CLINIC.phoneDisplay} 確認。`
           }`
         : `未送出預約：${userErrorMessage(error)}`
@@ -1703,7 +1709,7 @@ async function confirmManagedAction(context, control, text, options) {
   }
 }
 
-function openBookingManagement(trigger, title = '查詢／取消預約') {
+function openBookingManagement(trigger, title = '查詢／取消回診') {
   if (bookingSubmissionPending) return;
   elements['booking-management-heading'].textContent = title;
   elements['booking-management-close'].setAttribute(
@@ -2088,8 +2094,6 @@ if (apiMode) {
   elements['patient-preview-warning'].textContent = API_STORAGE_NOTICE.warning;
   elements['synthetic-confirmation-text'].textContent =
     API_STORAGE_NOTICE.confirmation;
-  elements['booking-lookup-guidance'].textContent =
-    '回診查詢請輸入預約時留的電話與生日（月、日）；查無結果時不會指出是哪一項不相符。若一般初診無法在此查詢、取消或改期，請直接來電診所。';
 } else if (isOnline) {
   environmentBadge.lastChild.textContent = 'ONLINE PREVIEW';
   elements['patient-env-boundary'].textContent =

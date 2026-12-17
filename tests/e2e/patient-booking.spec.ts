@@ -133,6 +133,32 @@ test.describe('患者線上預約', () => {
     await expect(footer).not.toContainText('週四');
   });
 
+  // P31：主管改了營業時間，標題下方的資訊卡要跟頁尾一起變，不能留著舊時間。
+  test('標題下方的門診時間跟著已發布的營業時間', async ({ page }) => {
+    const card = page.locator('.booking-facts li').first().locator('span');
+    await expect(card).toHaveText([
+      '週三至週五 12:00–20:00',
+      '週六 10:00–18:00'
+    ]);
+    // 第一次寫入才會把狀態存進 localStorage。
+    await createPatientInitialBooking(page);
+    await page.evaluate((key) => {
+      const state = JSON.parse(window.localStorage.getItem(key)!);
+      state.schedule.weeklyAvailability = [
+        {
+          weekday: 2,
+          intervals: [{ startLocalTime: '13:00', endLocalTime: '17:00' }]
+        }
+      ];
+      window.localStorage.setItem(key, JSON.stringify(state));
+    }, STORAGE_KEY);
+    await page.reload();
+    await expect(card).toHaveText(['週二 13:00–17:00']);
+    await expect(page.locator('#patient-hours-footer')).toHaveText(
+      '週二 13:00–17:00'
+    );
+  });
+
   // F-W12-11：頁尾在 600px 品牌與聯絡同列。
   test('600px 頁尾品牌與聯絡我們同一列', async ({ page }) => {
     await page.setViewportSize({ width: 600, height: 900 });
@@ -661,7 +687,7 @@ test.describe('患者線上預約', () => {
     );
   });
 
-  // F-W12-15：查詢／取消預約裡打的電話與生日，不得出現在初診表單，也不得留在查詢視窗。
+  // F-W12-15：查詢／取消回診裡打的電話與生日，不得出現在初診表單，也不得留在查詢視窗。
   test('查詢視窗填的電話與生日關閉後不殘留，也不進初診表單', async ({
     page
   }) => {

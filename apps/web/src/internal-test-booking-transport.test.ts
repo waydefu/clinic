@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CreateAppointmentRequestSchema } from '@beauessence/contracts';
 import { SERVICE_LABELS, STAFF_NOTE_TAG_LABELS } from '@beauessence/domain';
 
 import {
@@ -14,7 +15,8 @@ import {
 } from '../public/modules/admin-view.js';
 import {
   BOOKING_NOTE_TAGS,
-  WORKBENCH_PROCEDURES
+  BOOKABLE_ITEMS,
+  MAX_BOOKING_ITEMS
 } from '../public/modules/constants.js';
 import { subscribeCalendarPilotClientAuthority } from '../public/modules/calendar-pilot-authority.js';
 import { editDraft } from '../public/modules/schedule-draft.js';
@@ -380,9 +382,22 @@ describe('mapInternalTestBookingRequest', () => {
     expect(single).not.toHaveProperty('serviceIds');
   });
 
-  it('keeps the export labels identical to the workbench procedure list', () => {
-    for (const { id, label } of WORKBENCH_PROCEDURES)
+  it('keeps the export labels identical to the workbench item list', () => {
+    for (const { id, label } of BOOKABLE_ITEMS)
       expect(SERVICE_LABELS[id]).toBe(label);
+  });
+
+  // P16: staff can book what a patient can pick, up to the server's own limit.
+  it('offers snoring to staff and stops at the contract item limit', () => {
+    expect(BOOKABLE_ITEMS.map(({ label }) => label)).toContain('止鼾');
+    const serviceIds = BOOKABLE_ITEMS.map(({ id }) => id);
+    const accepts = (count: number) =>
+      CreateAppointmentRequestSchema.shape.serviceIds.safeParse(
+        serviceIds.slice(0, count)
+      ).success;
+    expect(serviceIds.length).toBeGreaterThan(MAX_BOOKING_ITEMS);
+    expect(accepts(MAX_BOOKING_ITEMS)).toBe(true);
+    expect(accepts(MAX_BOOKING_ITEMS + 1)).toBe(false);
   });
 
   it('keeps the export counter-note labels identical to the workbench tags', () => {
