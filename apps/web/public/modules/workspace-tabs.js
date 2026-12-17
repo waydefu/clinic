@@ -1,6 +1,6 @@
 // 工作臺的分頁切換。
 //
-// 為什麼是 hash 路由而不是 tabs widget：這六個區塊是**各自獨立的工作區**
+// 為什麼是 hash 路由而不是 tabs widget：這幾個區塊是**各自獨立的工作區**
 // （預約、排班、帳號…），不是同一份資料的替代視圖，因此語意上是導覽
 // 而非 tablist。保留 <a href="#id"> 的好處很實際：
 //   - 深連結：把工作區網址貼給同事，開起來就在那一頁
@@ -10,12 +10,19 @@
 //
 // 與權限的關係：管理者專屬區塊由 admin-bootstrap 標上 data-restricted，
 // 本模組把「可見 = 是目前分頁 且 未被權限擋下」集中在一處判斷，避免兩套
-// 邏輯搶同一個 hidden 屬性（櫃台帳號切過去會被導回營運首頁）。
+// 邏輯搶同一個 hidden 屬性（櫃台帳號切過去會被導回今天）。
 
 import { resolveScopedWorkbenchPanel } from './workbench-scope-policy.js';
 import { scrollBehavior, scrollToElement } from './scroll-motion.js';
 
 const DEFAULT_PANEL = 'overview';
+const MORE_PANEL = 'more-section';
+// 手機底部導覽直接放得下的面板；其他面板都算在「更多」底下。
+const PRIMARY_PANELS = new Set([
+  DEFAULT_PANEL,
+  'week-section',
+  'follow-up-section'
+]);
 const ADMIN_PANEL_IDS = new Set([
   'schedule-section',
   'accounts-section',
@@ -23,19 +30,21 @@ const ADMIN_PANEL_IDS = new Set([
   'audit-section',
   'business-section'
 ]);
+// 48rem 與 workbench.css 同步，media query 不能用 CSS 變數。
+const isMobile = () => window.matchMedia('(max-width: 48rem)').matches;
 let deniedHandler;
 
 const panels = () => [...document.querySelectorAll('[data-workspace-panel]')];
 const isRestricted = (panel) => panel.dataset.restricted === 'true';
 
-/** 目前應顯示的分頁；被權限擋下時退回營運首頁。 */
+/** 目前應顯示的分頁；被權限擋下時退回今天。 */
 function resolvePanelId() {
   const raw = window.location.hash.replace('#', '');
   const { panelId: requested, scopeRedirected } = resolveScopedWorkbenchPanel(
     raw,
     panels().map((panel) => panel.id)
   );
-  if (scopeRedirected) {
+  if (scopeRedirected || (requested === MORE_PANEL && !isMobile())) {
     window.history.replaceState(null, '', `#${DEFAULT_PANEL}`);
     return DEFAULT_PANEL;
   }
@@ -52,9 +61,11 @@ function resolvePanelId() {
   return requested;
 }
 
+/** draw(id)：面板顯示之後、移焦點與捲動之前，畫那一面板的內容（只畫看得到的）。 */
 export function applyWorkspacePanel({
   scroll = false,
-  behavior = scrollBehavior()
+  behavior = scrollBehavior(),
+  draw
 } = {}) {
   const activeId = resolvePanelId();
   for (const panel of panels())
@@ -62,16 +73,22 @@ export function applyWorkspacePanel({
   for (const element of document.querySelectorAll('[data-overview-only]'))
     element.hidden = activeId !== DEFAULT_PANEL;
   for (const link of document.querySelectorAll('[data-workspace-nav]')) {
-    const selected = link.getAttribute('href') === `#${activeId}`;
+    const selected =
+      link.dataset.navMore === undefined
+        ? link.getAttribute('href') === `#${activeId}`
+        : isMobile() && !PRIMARY_PANELS.has(activeId);
     link.classList.toggle('is-active', selected);
     // 導覽列的「目前位置」用 aria-current，不能只靠顏色。
     if (selected) link.setAttribute('aria-current', 'page');
     else link.removeAttribute('aria-current');
-    if (selected && scroll)
-      link.scrollIntoView({ behavior, block: 'nearest', inline: 'center' });
   }
-  // 換頁後把焦點帶到該區標題，鍵盤與報讀使用者才不會停在導覽列上。
   const activePanel = document.getElementById(activeId);
+  // 同步列只有一份，跟著目前面板的頁首走（頁首正下方一行）。
+  activePanel
+    ?.querySelector('.section-heading')
+    ?.after(document.getElementById('sync-line'));
+  draw?.(activeId);
+  // 換頁後把焦點帶到該區標題，鍵盤與報讀使用者才不會停在導覽列上。
   const heading = document.getElementById(
     activePanel?.getAttribute('aria-labelledby') ?? ''
   );
@@ -88,57 +105,44 @@ export function applyWorkspacePanel({
   return activeId;
 }
 
-export function initWorkspaceTabs({ onDenied } = {}) {
+/**
+ * 手機把「其他工作區」與帳號區搬進「更多」面板、桌機搬回側欄：節點只有一份，
+ * 也就沒有兩份 id 或兩組按鈕要同步。
+ */
+function placeMoreItems() {
+  const items = ['workspace-more-nav', 'topbar-tools']
+    .map((id) => document.getElementById(id))
+    .filter((item) => item !== null);
+  const focused = document.activeElement;
+  (isMobile()
+    ? document.getElementById(MORE_PANEL)
+    : document.querySelector('.topbar')
+  )?.append(...items);
+  if (items.some((item) => item.contains(focused))) focused.focus();
+}
+
+export function initWorkspaceTabs({ onDenied, onPanel } = {}) {
   deniedHandler = onDenied;
-  const trigger = document.querySelector('.workspace-nav-toggle');
-  const nav = document.getElementById('workspace-navigation');
-  const mobile = window.matchMedia('(max-width: 48rem)');
-  const setExpanded = (expanded) => {
-    const visible = !mobile.matches || expanded;
-    trigger?.setAttribute('aria-expanded', String(visible));
-    if (nav !== null) nav.dataset.collapsed = String(!visible);
-  };
-  if (trigger !== null && nav !== null) {
-    trigger.hidden = false;
-    let triggerFocused = false;
-    trigger.addEventListener('focus', () => {
-      triggerFocused = true;
-    });
-    trigger.addEventListener('blur', () => {
-      // CSS may hide the trigger before the media-change callback runs.
-      if (mobile.matches) triggerFocused = false;
-    });
-    trigger.addEventListener('click', () =>
-      setExpanded(trigger.getAttribute('aria-expanded') !== 'true')
-    );
-    const closeOnEscape = (event) => {
-      if (
-        event.key === 'Escape' &&
-        mobile.matches &&
-        trigger.getAttribute('aria-expanded') === 'true'
-      ) {
-        setExpanded(false);
-        trigger.focus();
-      }
-    };
-    trigger.addEventListener('keydown', closeOnEscape);
-    nav.addEventListener('keydown', closeOnEscape);
-    mobile.addEventListener('change', () => {
-      if (mobile.matches && nav.contains(document.activeElement))
-        trigger.focus();
-      else if (!mobile.matches && triggerFocused) {
-        nav.querySelector('[aria-current="page"]')?.focus();
-        triggerFocused = false;
-      }
-      setExpanded(false);
-    });
-    setExpanded(false);
-  }
-  window.addEventListener('hashchange', () => {
-    setExpanded(false);
-    applyWorkspacePanel({ scroll: true });
+  placeMoreItems();
+  window.matchMedia('(max-width: 48rem)').addEventListener('change', () => {
+    placeMoreItems();
+    applyWorkspacePanel({ draw: onPanel });
   });
-  applyWorkspacePanel();
+  // 鍵盤叫出來（可視區變矮、焦點在輸入框）時收起底部導覽，不蓋住輸入框。
+  const viewport = window.visualViewport;
+  viewport?.addEventListener('resize', () =>
+    document
+      .querySelector('.app-shell')
+      ?.toggleAttribute(
+        'data-typing',
+        viewport.height < window.innerHeight * 0.8 &&
+          document.activeElement?.matches('input, textarea, select') === true
+      )
+  );
+  window.addEventListener('hashchange', () =>
+    applyWorkspacePanel({ scroll: true, draw: onPanel })
+  );
+  applyWorkspacePanel({ draw: onPanel });
   if (window.location.hash !== '')
     window.requestAnimationFrame(() =>
       applyWorkspacePanel({ scroll: true, behavior: 'auto' })

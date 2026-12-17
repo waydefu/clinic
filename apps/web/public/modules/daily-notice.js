@@ -20,7 +20,7 @@ export const DAILY_NOTICE_COPY = Object.freeze({
     ['patientCancelled', (n) => `${n} 筆預約患者已自行取消`]
   ]),
   empty: '今天目前沒有待處理事項。',
-  note: '開診前請先看一下今日預約與右上角通知。'
+  note: '開診前請先看一下今日預約與今日提醒。'
 });
 
 export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {

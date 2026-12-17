@@ -11,6 +11,8 @@ import {
   renderAppointments,
   renderCaseAssignments,
   renderFollowUps,
+  followUpCount,
+  isTodayWork,
   nextUpAppointment,
   renderNextUp,
   renderTagPicker,
@@ -31,7 +33,8 @@ import {
   BOOKABLE_ITEMS,
   DELETE_APPOINTMENT_REASONS,
   MAX_BOOKING_ITEMS,
-  PERMISSIONS
+  PERMISSIONS,
+  TIME_ZONE
 } from './modules/constants.js';
 import { hasPermission } from './modules/permissions.js';
 import { disableWorkbenchCapability } from './modules/workbench-scope-policy.js';
@@ -284,8 +287,8 @@ function syncSettings() {
     void loadSettings();
 }
 
-window.addEventListener('hashchange', () => {
-  syncSettings();
+// 換頁（網址井號變了，或程式用 openPanel 換）時的收尾；面板的內容由 drawPanel 畫。
+function panelChanged() {
   if (statusHash !== window.location.hash) clearStatus();
   if (window.location.hash === '#business-section') {
     void activateBusinessView();
@@ -298,7 +301,22 @@ window.addEventListener('hashchange', () => {
     elements['business-availability'].textContent = '';
   disposeBusinessView();
   disposeBusinessView = () => {};
-});
+}
+window.addEventListener('hashchange', panelChanged);
+
+/**
+ * 程式內換頁：先換到那一頁、畫好內容，之後才捲動、移焦點與顯示訊息（訊息要在換頁
+ * 之後，不然會被換頁清掉）。pushState 不觸發 hashchange，所以這裡自己收尾；
+ * 已經在那一頁就只重畫。
+ */
+function openPanel(id) {
+  if (window.location.hash !== `#${id}`) {
+    window.history.pushState(null, '', `#${id}`);
+    panelChanged();
+    window.scrollTo({ top: 0, behavior: 'instant' });
+  }
+  drawPanel(applyWorkspacePanel());
+}
 
 // 維護者（system_admin）與主管開同一批管理區：營業時間、帳號、公告、稽核、商務
 // （MAINTAINER-ROLE-2026-12-15）。確認正式上線與尾款只有主管，商務區自己擋。
@@ -421,51 +439,12 @@ function runCalendarPilotLogout(control) {
   });
 }
 
-function syncResponsiveDisclosures() {
-  const topbarTools = document.querySelector('.topbar-tools');
-  if (topbarTools !== null) topbarTools.open = !mobileViewport.matches;
-  if (elements['week-calendar-disclosure'] !== undefined)
-    elements['week-calendar-disclosure'].open = !mobileViewport.matches;
-}
-
-syncResponsiveDisclosures();
-mobileViewport.addEventListener('change', syncResponsiveDisclosures);
-
-// 預約工作區依現場頻率排列：先看週排程，再處理預約與回診；建立新預約收進
-// 漸進揭露區塊。保留既有節點與事件綁定，只調整 DOM 順序。
-const appointmentsHeading = document.querySelector(
-  '#appointments-section > .section-heading'
-);
-const calendarDisclosure = elements['week-calendar-disclosure'];
-const weekLegend = document.querySelector('.week-view-legend');
-const appointmentListHeading = elements['appointment-list-heading'];
-const appointmentFilters = elements['appointment-filters'];
-const appointmentBatchBar = elements['appointment-batch-bar'];
-const appointmentPagination = elements['appointment-pagination'];
-const followUpWorkflow = elements['follow-up-workflow'];
-if (
-  appointmentsHeading !== null &&
-  calendarDisclosure !== undefined &&
-  appointmentListHeading !== undefined &&
-  appointmentFilters !== undefined &&
-  appointmentBatchBar !== undefined &&
-  appointmentPagination !== undefined &&
-  followUpWorkflow !== undefined
-) {
-  appointmentsHeading.after(
-    calendarDisclosure,
-    appointmentListHeading,
-    appointmentFilters,
-    appointmentBatchBar,
-    elements.appointments,
-    appointmentPagination,
-    followUpWorkflow
-  );
-  const collisionHelp = weekLegend?.lastElementChild;
-  if (collisionHelp !== null && collisionHelp !== undefined)
-    collisionHelp.textContent =
-      '沒有時間衝突時顯示整格；重疊時才並排。點事件查看完整預約。';
-}
+// 週檢視圖例的最後一句：點事件會換到「找預約」頁看完整預約。
+const collisionHelp =
+  document.querySelector('.week-view-legend')?.lastElementChild;
+if (collisionHelp != null)
+  collisionHelp.textContent =
+    '沒有時間衝突時顯示整格；重疊時才並排。點事件查看完整預約。';
 
 let state;
 // 線上才有的諮詢師與注意標記畫面（modules/consultant-ui.js）。
@@ -541,7 +520,7 @@ function scrollWeekViewToNow() {
 // 轉向或拉動視窗會跨過斷點，此時要換成另一種檢視。只在 weekStart 已決定
 // （日曆已渲染過）時才重畫，避免在初始化之前搶跑。
 compactCalendar.addEventListener('change', () => {
-  if (weekStart !== undefined) renderWeek();
+  if (weekStart !== undefined && activePanel === 'week-section') renderWeek();
 });
 
 // 頂端 #status 是唯一的 aria-live 播報點；anchorId 則把同一句話放到剛按下的
@@ -888,7 +867,6 @@ function applyContractWrite(path, body, result) {
 function renderSession() {
   if (state.session?.authenticated !== true || state.session.account == null) {
     elements['current-account-label'].textContent = '';
-    elements['current-account-boundary'].textContent = '';
     applyWorkspacePanel();
     window.dispatchEvent(
       new CustomEvent('beauessence:workbench-access-change', {
@@ -899,9 +877,6 @@ function renderSession() {
   }
   elements['current-account-label'].textContent =
     `${state.session.account.label} · ${roleLabel(state.session.account.role)}`;
-  elements['current-account-boundary'].textContent = isAdminSession()
-    ? `可設定營業時間、${isOnline ? '' : '改派個管、'}帳號與系統治理。`
-    : `可處理預約、到診、登錄回診指示${isOnline ? '' : '與首次個管指派'}。`;
   applyWorkspacePanel();
   window.dispatchEvent(
     new CustomEvent('beauessence:workbench-access-change', {
@@ -1175,10 +1150,9 @@ function pickFollowUpSlots(forms) {
 }
 
 function renderSlotList() {
-  if (elements['booking-workflow'].open || elements.slots.hasChildNodes())
+  if (activePanel === 'booking-section' || elements.slots.hasChildNodes())
     picker('bookingPicker', elements.slots, slotKind, selectedSlotId);
 }
-elements['booking-workflow'].addEventListener('toggle', renderSlotList);
 
 function renderSummary() {
   // T2-WB-02：三張卡是「今日工作」，與它們連結的清單（預設即當日）同一口徑，
@@ -1200,13 +1174,18 @@ function renderSummary() {
   );
   nextUpId = nextUpAppointment(state)?.id;
   elements['next-up'].innerHTML = assertRenderable(renderNextUp(state));
+  // 「今天 12/17 週四」：台北日期，跨日時一分鐘內跟著換。
+  const today = taipeiTodayDate();
+  elements['overview-date'].textContent =
+    `${Number(today.slice(5, 7))}/${Number(today.slice(8))} ${new Intl.DateTimeFormat(
+      'zh-TW',
+      { timeZone: TIME_ZONE, weekday: 'short' }
+    ).format(new Date(`${today}T12:00:00+08:00`))}`;
   // 待辦件數是「有幾種待辦還沒清掉」，不是總筆數——首頁要回答的是「還有幾件事
   // 要處理」。零筆的待辦本來就不會出現，所以直接數卡片。
   const openTasks = elements['task-list'].querySelectorAll('.task-card').length;
   elements['task-summary'].textContent =
     openTasks === 0 ? '目前沒有待辦事項' : `${openTasks} 類待辦需要處理`;
-  elements['schedule-version-chip'].textContent =
-    `已發布營業時間 v${state.scheduleMeta.publishedVersion}`;
 }
 
 function renderBookingForm() {
@@ -1244,25 +1223,42 @@ function renderCommunicationForms() {
   );
 }
 
-function render() {
-  if (serverAuthority !== undefined && state !== undefined)
-    state = serverAuthority.applyCalendarPilotWorkbenchAuthority(state);
-  renderGate();
-  renderSession();
-  renderFilters();
-  renderSummary();
-  renderBookingForm();
-  renderSlotList();
-  renderWeek();
-  renderAppointmentList();
+// 只畫目前看得到的面板：資料一更新全部重畫，等於每次都白做看不到的工作；
+// 換到某個面板時再畫，畫的就是最新的資料。
+let activePanel = 'overview';
+const PANEL_DRAW = {
+  overview: renderSummary,
+  'week-section': renderWeek,
+  'follow-up-section': renderFollowUpPanel,
+  'appointments-section': () => {
+    renderFilters();
+    renderAppointmentList();
+  },
+  'booking-section': () => {
+    renderFilters();
+    renderBookingForm();
+    renderSlotList();
+  },
+  'case-section': renderCasePanel,
+  'schedule-section': () => {
+    elements['schedule-version-chip'].textContent =
+      `已發布營業時間 v${state.scheduleMeta.publishedVersion}`;
+    syncSettings();
+  },
+  'accounts-section': syncSettings,
+  'communications-section': syncSettings,
+  'audit-section': syncSettings
+};
+function drawPanel(id) {
+  activePanel = id;
+  if (state?.session?.authenticated === true) PANEL_DRAW[id]?.();
+}
+
+function renderFollowUpPanel() {
   elements['follow-up-list'].innerHTML = assertRenderable(
     renderFollowUps(state, editingFollowUps)
   );
-  elements['case-assignment-list'].innerHTML = assertRenderable(
-    renderCaseAssignments(state)
-  );
   activateFormPlaceholders(elements['follow-up-list']);
-  activateFormPlaceholders(elements['case-assignment-list']);
   pickFollowUpSlots(elements['follow-up-list'].querySelectorAll('form'));
   // 每個清單的內容都是整批置換，所以清單本身不是 live region；改由這些簡短的
   // 摘要負責公告「變了、現在有幾筆」。詳見 index.html 裡 #appointments 上方的
@@ -1273,18 +1269,40 @@ function render() {
     '[data-follow-up-form]',
     '筆待確認'
   );
+}
+
+function renderCasePanel() {
+  elements['case-assignment-list'].innerHTML = assertRenderable(
+    renderCaseAssignments(state)
+  );
+  activateFormPlaceholders(elements['case-assignment-list']);
   countSummary(
     'case-summary',
     'case-assignment-list',
     '[data-case-row]',
     '筆個案'
   );
+}
+
+// 選單旁的件數：回診＝還沒約的筆數。日曆沒有現成數字，不放（不新增請求）。
+function renderNavCounts() {
+  const count = followUpCount(state);
+  elements['nav-follow-up-count'].textContent = String(count);
+  elements['nav-follow-up-count'].hidden = count === 0;
+}
+
+function render() {
+  if (serverAuthority !== undefined && state !== undefined)
+    state = serverAuthority.applyCalendarPilotWorkbenchAuthority(state);
+  renderGate();
+  renderSession();
+  drawPanel(applyWorkspacePanel());
   renderCommunicationForms();
-  syncSettings();
+  renderNavCounts();
   syncBell();
   maybeShowDailyNotice();
   // 某些 render helper 會依資料狀態更新 hidden；最後重新套用工作區可見性，
-  // 確保首頁專用的主視覺／公告不會在建立預約等重新渲染後跑到其他工作區。
+  // 確保公告這類只屬於「今天」的元素不會在重新渲染後跑到其他工作區。
   applyWorkspacePanel();
 }
 
@@ -1302,57 +1320,57 @@ function maybeShowDailyNotice() {
     .catch(() => {});
 }
 
-// 導覽鈴鐺：有「取消待確認」或「已過時未處理」時亮紅點，提醒櫃台別忽略。
-// 清單是一般 popover，不掛 aria-live、不使用 modal dialog，也不改變 header 高度。
+// 今日提醒（側欄與手機頂列的鈴鐺）：每種提醒一列，顏色與圖示不同；按一列換到對的清單。
+// 清單是一般 popover，不掛 aria-live、不使用 modal dialog。
 //
-// D-f（業主 2026-07-27）：過時未到**併入現有鈴鐺**，不新增第二個彈窗——櫃台已經
-// 有一個要看的地方，再加一個只會讓兩個都被忽略。
-// C-07：患者自行取消。時段已空出來，只是讓櫃台知道，到期自動消失（見 case-management）。
-// 順序即排序：過時的排前面（現場正在發生的事），患者自行取消只是知會，排最後。
-// key 是首頁待辦卡的 data-task-key；status 是點進清單時套用的篩選。
-const BELL_KINDS = [
+// D-f（業主 2026-07-27）：過時未到**併入現有鈴鐺**，不新增第二個彈窗。
+// C-07：患者自行取消。時段已經空出來，只是讓櫃台知道，到期自動消失（見 case-management）。
+// 「要求取消」這個狀態負責人 2026-12-17 決定拿掉（只改畫面；網域與 API 的
+// cancellation_requested 不動），所以提醒只剩三種。順序即急迫性。
+const BELL_ROWS = [
   {
-    key: 'overdueArrivals',
-    reason: '已過時未處理',
-    summary: '已過時未處理',
+    kind: 'overdue',
+    tone: 'is-overdue',
+    icon: 'late',
+    text: '過了時間還沒處理',
     status: 'active'
   },
   {
-    key: 'cancellationRequests',
-    reason: '取消待確認',
-    summary: '取消要求待聯絡確認',
-    status: 'cancellation_requested'
+    kind: 'today',
+    tone: 'is-today',
+    icon: 'day',
+    text: '今天還沒到的客人',
+    status: 'today'
   },
   {
-    key: 'patientCancellations',
-    reason: '患者已自行取消',
-    summary: '患者已自行取消',
+    kind: 'self',
+    tone: 'is-self',
+    icon: 'can',
+    text: '客人自己取消了',
     status: 'cancelled'
   }
 ];
+// 首頁待辦卡（data-task-key）點進清單時套用的篩選。
+const TASK_STATUS = {
+  overdueArrivals: 'active',
+  cancellationRequests: 'cancellation_requested',
+  patientCancellations: 'cancelled'
+};
 
-function bellItems() {
+/** 各類提醒的預約，每類依時間由早到晚。 */
+function bellGroups() {
   const overdue = new Set(overdueAppointments(state));
-  const patientCancelled = new Set(patientCancelledAppointments(state));
-  return state.appointments
-    .map((appointment) => ({
-      appointment,
-      rank: overdue.has(appointment.id)
-        ? 0
-        : appointment.status === 'cancellation_requested'
-          ? 1
-          : patientCancelled.has(appointment.id)
-            ? 2
-            : -1
-    }))
-    .filter((entry) => entry.rank >= 0)
-    .sort(
-      (left, right) =>
-        left.rank - right.rank ||
-        String(left.appointment.startsAt).localeCompare(
-          String(right.appointment.startsAt)
-        )
-    );
+  const self = new Set(patientCancelledAppointments(state));
+  const groups = { overdue: [], today: [], self: [] };
+  for (const item of [...state.appointments].sort((left, right) =>
+    String(left.startsAt).localeCompare(String(right.startsAt))
+  )) {
+    if (overdue.has(item.id)) groups.overdue.push(item);
+    else if (self.has(item.id)) groups.self.push(item);
+    else if (item.status === 'confirmed' && isTodayWork(state, item))
+      groups.today.push(item);
+  }
+  return groups;
 }
 
 function setNotificationOpen(open, { returnFocus = false } = {}) {
@@ -1362,34 +1380,32 @@ function setNotificationOpen(open, { returnFocus = false } = {}) {
 }
 
 function syncBell() {
-  const pending = bellItems();
-  elements['nav-bell-dot'].hidden = pending.length === 0;
-  elements['nav-bell'].classList.toggle('has-alert', pending.length > 0);
+  const groups = bellGroups();
+  const rows = BELL_ROWS.filter(({ kind }) => groups[kind].length > 0);
+  // 鈴鐺上的件數只算要人處理的（過時、客人自己取消）；「今天還沒到」只是看一眼。
+  const unread = groups.overdue.length + groups.self.length;
+  const dot = elements['nav-bell-dot'];
+  dot.hidden = unread === 0;
+  dot.textContent = String(unread);
+  elements['nav-bell'].classList.toggle('has-alert', unread > 0);
   elements['nav-bell'].setAttribute(
     'aria-label',
-    pending.length === 0 ? '通知，沒有未讀' : `通知，${pending.length} 筆未讀`
+    unread === 0 ? '今日提醒，沒有未讀' : `今日提醒，${unread} 筆未讀`
   );
   elements['notification-summary'].textContent =
-    pending.length === 0
+    rows.length === 0
       ? '目前沒有待處理的通知。'
-      : `${BELL_KINDS.map(({ summary }, rank) => {
-          const count = pending.filter((entry) => entry.rank === rank).length;
-          return count > 0 ? `${count} 筆${summary}` : '';
-        })
-          .filter((part) => part !== '')
-          .join('；')}。`;
+      : `${rows.map(({ kind, text }) => `${groups[kind].length} 筆${text}`).join('；')}。`;
   elements['notification-list'].innerHTML = assertRenderable(
-    pending
-      .map(({ appointment: item, rank }) => {
-        const reason = BELL_KINDS[rank].reason;
-        const person = state.patients.find((p) => p.id === item.patientId);
-        // 原因要寫出來。清單裡現在有兩種通知，而「排在前面」不是任何人讀得到的線索。
-        return `<li class="bell-row"><strong>${escapeHtml(person?.name ?? '（未留姓名）')}</strong><span class="bell-reason">${escapeHtml(reason)}</span><a href="tel:${escapeHtml(person?.phone ?? '')}">${escapeHtml(person?.phone ?? '')}</a><span class="code">${escapeHtml(formatFullDate(item.startsAt))} ${escapeHtml(formatTime(item.startsAt))}</span></li>`;
-      })
+    rows
+      .map(
+        ({ kind, tone, icon: name, text }) =>
+          `<li><button type="button" class="bell-kind ${tone}" data-bell-kind="${kind}"><span aria-hidden="true">${icon(name)}</span><b>${groups[kind].length}</b><span>${text}</span><span aria-hidden="true">${icon('chevronRight')}</span></button></li>`
+      )
       .join('')
   );
-  elements['notification-goto'].hidden = pending.length === 0;
-  if (pending.length === 0) setNotificationOpen(false);
+  elements['notification-goto'].hidden = rows.length === 0;
+  if (rows.length === 0) setNotificationOpen(false);
 }
 
 // 「已過時未處理」是**時間**造成的狀態改變：沒有任何使用者動作會觸發它，櫃台
@@ -1439,34 +1455,50 @@ elements['notification-close'].addEventListener('click', () =>
 // 「前往處理」與首頁待辦卡共用：把清單篩選設成剛剛看到的那一類，找不到那一筆是最糟的結果。
 function showAppointmentsWithStatus(status, id) {
   filters = { status, kind: 'all', query: '' };
-  renderFilters();
   resetAppointmentPage();
-  // 清單由舊到新分頁；直接跳到目標那一筆所在頁，不停在第 1 頁。
-  if (id === undefined || revealAppointmentCard(id) === null)
-    renderAppointmentList();
+  // 先換到「找預約」頁（會用上面的篩選畫清單）；清單由舊到新分頁，直接跳到目標
+  // 那一筆所在頁，不停在第 1 頁。
+  openPanel('appointments-section');
+  if (id !== undefined) revealAppointmentCard(id);
 }
 
 // 「前往處理」與首頁待辦卡共用：篩選預設「當日」，昨天以前逾時的與患者自行取消的
 // 預約不會出現，所以先把篩選設成剛剛看到的那一類，並跳到那一筆所在頁。
 elements['notification-goto'].addEventListener('click', () => {
   // 只有一種通知時縮到那一種，混合時看全部，不把其他幾筆藏起來。
-  const items = bellItems();
-  const ranks = new Set(items.map((entry) => entry.rank));
+  const groups = bellGroups();
+  const rows = BELL_ROWS.filter(({ kind }) => groups[kind].length > 0);
   showAppointmentsWithStatus(
-    ranks.size === 1 ? BELL_KINDS[[...ranks][0]].status : 'all',
-    items[0]?.appointment.id
+    rows.length === 1 ? rows[0].status : 'all',
+    groups[rows[0]?.kind]?.[0]?.id
+  );
+  setNotificationOpen(false);
+});
+// 每種提醒一列，按下去直接看那一類。
+elements['notification-list'].addEventListener('click', (event) => {
+  const kind = event.target.closest('[data-bell-kind]')?.dataset.bellKind;
+  if (kind === undefined) return;
+  showAppointmentsWithStatus(
+    BELL_ROWS.find((row) => row.kind === kind).status,
+    bellGroups()[kind][0]?.id
   );
   setNotificationOpen(false);
 });
 
 elements['task-list'].addEventListener('click', (event) => {
   const key = event.target.closest?.('[data-task-key]')?.dataset.taskKey;
-  const rank = BELL_KINDS.findIndex((kind) => kind.key === key);
-  if (rank >= 0)
-    showAppointmentsWithStatus(
-      BELL_KINDS[rank].status,
-      bellItems().find((entry) => entry.rank === rank)?.appointment.id
-    );
+  const status = TASK_STATUS[key];
+  if (status === undefined) return;
+  showAppointmentsWithStatus(
+    status,
+    status === 'cancellation_requested'
+      ? state.appointments
+          .filter((item) => item.status === status)
+          .sort((left, right) =>
+            String(left.startsAt).localeCompare(String(right.startsAt))
+          )[0]?.id
+      : bellGroups()[status === 'active' ? 'overdue' : 'self'][0]?.id
+  );
 });
 document
   .querySelector('[data-status-shortcut]')
@@ -1488,22 +1520,16 @@ function isEditableShortcutTarget(target) {
 }
 
 function focusAppointmentSearch() {
-  window.location.hash = 'appointments-section';
-  window.setTimeout(() => elements['appointment-search'].focus(), 0);
+  openPanel('appointments-section');
+  elements['appointment-search'].focus();
 }
 
-// 「更多處置」與手機的「工作臺設定」是 <details> 選單：Esc、點外面、焦點離開或選完
-// 一項就收起，焦點在選單裡時回到開關（workbench-4、workbench-A2）。桌機的設定列一直展開。
+// 「更多處置」是 <details> 選單：Esc、點外面、焦點離開或選完一項就收起，焦點在
+// 選單裡時回到開關（workbench-4、workbench-A2）。
 function closeMenus(keep) {
   let closed = false;
-  for (const menu of document.querySelectorAll(
-    '.action-menu[open], .topbar-tools[open]'
-  )) {
-    if (
-      menu.contains(keep) ||
-      (!mobileViewport.matches && menu.matches('.topbar-tools'))
-    )
-      continue;
+  for (const menu of document.querySelectorAll('.action-menu[open]')) {
+    if (menu.contains(keep)) continue;
     const hadFocus = menu.contains(document.activeElement);
     menu.open = false;
     closed = true;
@@ -1644,20 +1670,20 @@ elements['reset-state'].addEventListener('click', async () => {
 });
 
 function openBookingWorkflow({ focusFirstField = false } = {}) {
-  window.location.hash = 'appointments-section';
-  elements['booking-workflow'].open = true;
+  openPanel('booking-section');
   // 只捲一次（workbench-15）。Alt+N 是鍵盤操作，瞬間到位，交給 focus() 確保欄位在
   // 畫面內；點擊時可平滑捲動，focus 就不能再捲，否則會打斷它。
   window.setTimeout(() => {
     scrollToElement(
-      elements['booking-workflow'],
+      elements['booking-section'],
       'start',
       elements.status,
       focusFirstField ? 'instant' : undefined
     );
     const target = focusFirstField
       ? elements['booking-name']
-      : elements['booking-workflow'].querySelector('summary');
+      : elements['booking-heading'];
+    target?.setAttribute('tabindex', '-1');
     target?.focus({ preventScroll: !focusFirstField });
   }, 0);
 }
@@ -1831,10 +1857,11 @@ elements['week-today'].addEventListener('click', () => {
   renderWeek();
 });
 
-// 點週檢視的事件 → 捲到下方預約清單的對應卡片並短暫highlight。
+// 點週檢視的事件 → 換到「找預約」，捲到清單的對應卡片並短暫highlight。
 elements['week-view'].addEventListener('click', (event) => {
   const button = event.target.closest('[data-week-event]');
   if (button === null) return;
+  openPanel('appointments-section');
   const card = revealAppointmentCard(button.dataset.weekEvent, {
     resetFiltersIfMissing: true
   });
@@ -1958,12 +1985,13 @@ elements['booking-form'].addEventListener('submit', async (event) => {
       selectedSlotId = undefined;
       clearBookingSuggestion();
       elements['booking-form'].reset();
+      // 建好就換到「找預約」看這一筆；訊息在換頁之後才寫，不會被換頁清掉。
+      openPanel('appointments-section');
       render();
       const successMessage =
         created === undefined
           ? '預約已建立，可於「櫃台處理清單」查看。'
           : `預約已建立：${patient.name ? `${patient.name} · ` : ''}${formatFullDate(created.startsAt)} ${formatTime(created.startsAt)}。`;
-      elements['booking-workflow'].open = false;
       const noteLost =
         isInternalTestBookingEnabled() &&
         (
@@ -1976,7 +2004,7 @@ elements['booking-form'].addEventListener('submit', async (event) => {
           : successMessage,
         noteLost ? 'error' : 'success'
       );
-      // 表單已收起，焦點不能掉到 body：帶到結果訊息（workbench-A1）。
+      // 表單已離開畫面，焦點不能掉到 body：帶到結果訊息（workbench-A1）。
       elements.status.tabIndex = -1;
       elements.status.focus({ preventScroll: true });
       if (created !== undefined)
@@ -2144,6 +2172,7 @@ elements.appointments.addEventListener('click', (event) => {
   if (edit === null) return;
   const id = edit.dataset.followUpEdit;
   editingFollowUps.add(id);
+  openPanel('follow-up-section');
   render();
   revealFollowUpForm(id);
   message('已重新開啟回診指示，依醫師指示調整後儲存即可。', 'info');
@@ -2170,7 +2199,6 @@ elements.appointments.addEventListener('click', (event) => {
   if (bookingSuggestion !== undefined) clearBookingSuggestion();
   followUpPatientId = source.patientId;
 
-  elements['booking-workflow'].open = true;
   slotKind = 'follow_up';
   elements['booking-kind'].value = 'follow_up';
   // 時段類型的下拉也要跟著切，否則清單已經換成回診時段、選單卻還顯示「初診」，
@@ -2195,9 +2223,9 @@ elements.appointments.addEventListener('click', (event) => {
     elements['booking-nationality'].value = record.nationality ?? '';
   }
   selectedSlotId = undefined;
+  openPanel('booking-section');
   renderSlotList();
   renderBookingForm();
-  scrollToElement(elements['booking-workflow'], 'start', elements.status);
   message(
     `已帶入 ${record?.name ?? sourceId} 的回診資料，請從目前開放的回診時段中選擇後送出。`,
     'info'
@@ -2262,8 +2290,9 @@ elements.appointments.addEventListener('click', async (event) => {
   const id = button.dataset.appointmentId;
 
   if (action === 'follow_up_confirm') {
+    openPanel('follow-up-section');
     revealFollowUpForm(id);
-    message('請於下方「登錄回診指示」依醫師指示設定回診。', 'info');
+    message('請在「回診」頁依醫師指示登錄回診指示。', 'info');
     return;
   }
   if (action === 'reschedule') {
@@ -2411,9 +2440,9 @@ elements.appointments.addEventListener('click', async (event) => {
         complete: '看診已完成。',
         complete_without_card: '看診已完成，並註記本次未帶健保卡。'
       };
+      if (completing) openPanel('follow-up-section');
       message(done[action], 'success');
-      if (completing && !elements['follow-up-workflow'].hidden)
-        revealFollowUpForm(id);
+      if (completing) revealFollowUpForm(id);
     }
   });
 });
@@ -2635,7 +2664,6 @@ document.querySelector('.skip-link').addEventListener('click', (event) => {
 
 if (isInternalTestBookingEnabled()) {
   elements['environment-label'].textContent = '內部測試';
-  document.querySelector('.app-footer span:last-child').hidden = isOnline;
 } else if (!isOnline) {
   elements['environment-label'].textContent = '本機測試';
 }
@@ -2656,7 +2684,8 @@ await bootStaffWorkbench({
   isApi: isInternalTestBookingEnabled,
   enforceRoleDomBoundary,
   render,
-  initWorkspaceTabs,
+  initWorkspaceTabs: (options) =>
+    initWorkspaceTabs({ ...options, onPanel: drawPanel }),
   message,
   elements,
   activateBusinessView

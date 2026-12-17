@@ -327,7 +327,7 @@ const OPERATIONAL_TASKS = [
     key: 'pendingFollowUps',
     title: '回診尚未決定',
     why: '患者離開前應確認是否需要回診',
-    href: '#appointments-section',
+    href: '#follow-up-section',
     tone: 'warning'
   },
   {
@@ -465,6 +465,25 @@ export function bookableSlots(state, kind) {
       slot.kind === kind &&
       isUpcomingSlot(slot)
   );
+}
+
+/**
+ * 選單「回診」旁的件數：還沒處理完的回診——醫師指示還沒登錄，或指示是要回診
+ * 但還沒約。與「回診」頁和找預約清單的回診版是同一個口徑。
+ */
+export function followUpCount(state) {
+  return state.appointments.filter((item) => {
+    if (item.status !== 'completed') return false;
+    const decision = state.followUps.find(
+      (entry) => entry.appointmentId === item.id
+    );
+    return (
+      decision === undefined ||
+      (decision.status === 'required' &&
+        decision.scheduledAppointmentId === undefined &&
+        (!state.online || decision.current === true))
+    );
+  }).length;
 }
 
 // 把每筆預約整理成「佇列項目」，把回診決定的影響一次算好：
