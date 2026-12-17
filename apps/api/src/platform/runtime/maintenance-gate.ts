@@ -13,6 +13,12 @@ export const MAINTENANCE_GATE = 'ApiMaintenanceGate';
  */
 export interface MaintenanceGate {
   assertAvailable(): void | Promise<void>;
+  /**
+   * One read for the staff read-only window: `paused` only for an explicit
+   * pause, 503 when the control is unreadable or unrecognised. A gate without
+   * it never reports `paused`.
+   */
+  readState?(): Promise<'open' | 'paused'>;
 }
 
 export class StaticMaintenanceGate implements MaintenanceGate {
@@ -22,6 +28,10 @@ export class StaticMaintenanceGate implements MaintenanceGate {
     if (this.underMaintenance) {
       throw new ServiceUnavailableError();
     }
+  }
+
+  public readState(): Promise<'open' | 'paused'> {
+    return Promise.resolve(this.underMaintenance ? 'paused' : 'open');
   }
 }
 
@@ -60,6 +70,17 @@ export class ReadThroughMaintenanceGate implements MaintenanceGate {
     }
     throw new ServiceUnavailableError();
   }
+
+  public async readState(): Promise<'open' | 'paused'> {
+    try {
+      const value = await this.readControl();
+      if (value === false) return 'open';
+      if (value === true) return 'paused';
+    } catch {
+      // A failed control read is not evidence that reads are safe.
+    }
+    throw new ServiceUnavailableError();
+  }
 }
 
 export class ControlledMaintenanceGate implements MaintenanceGate {
@@ -70,6 +91,14 @@ export class ControlledMaintenanceGate implements MaintenanceGate {
   public async assertAvailable(): Promise<void> {
     try {
       await this.control.assertAvailable();
+    } catch {
+      throw new ServiceUnavailableError();
+    }
+  }
+
+  public async readState(): Promise<'open' | 'paused'> {
+    try {
+      return await this.control.readState();
     } catch {
       throw new ServiceUnavailableError();
     }

@@ -32,6 +32,10 @@ import {
 } from '../internal-test-booking/internal-test-booking.tokens.js';
 import { authenticateRequest } from '../auth/authentication-rate-limit.js';
 import { deriveClientIp } from '../platform/runtime/client-ip.js';
+import {
+  assertStaffWhilePaused,
+  ReadableDuringMaintenance
+} from '../platform/runtime/maintenance.guard.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import {
   WP_B2_RATE_LIMITER,
@@ -73,6 +77,7 @@ export class ScheduleController {
       () => this.authenticator.authenticate(request)
     );
     request.authentication = authentication;
+    assertStaffWhilePaused(request, authentication);
     await this.rateLimiter.assertRequest({
       ip: deriveClientIp(request),
       actorId: authentication.actorId,
@@ -99,6 +104,7 @@ export class ScheduleController {
   }
 
   @Get('schedule')
+  @ReadableDuringMaintenance()
   public async read(
     @Req() request: AuthenticatableRequest
   ): Promise<GetPublishedScheduleResponse> {

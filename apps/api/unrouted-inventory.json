@@ -187,6 +187,19 @@
       ],
       "note": "CONTACT-TASKS-2026-12-17：櫃檯、主管、維護者讀清單、登記聯絡結果、轉交；諮詢師、醫師、稽核與病人一律拒絕。狀態只存在既有預約與回診狀態文件的 contact 物件（代碼、時間、諮詢師編號、版本），不存姓名電話、不收自由文字，不進日曆、outbox、匯出或日誌。"
     },
+    "calendar_delivery_failures": {
+      "permissions": ["read_calendar_delivery_failures"],
+      "approvedPolicyDependencies": ["D-006"],
+      "remainingBlockers": [
+        {
+          "kind": "decision",
+          "id": "D-002",
+          "description": "沒送到 Google 日曆的預約清單（病人姓名與預約時間的顯示與存取）的正式邊界尚未核定。",
+          "blocks": "public_production_route"
+        }
+      ],
+      "note": "OWNER-ANSWERS-2026-12-17：manager／system_admin 只讀清單（哪位、哪個時間、新增／更新／移除、最後嘗試時間），不在這裡重送；櫃檯、諮詢師、醫師、稽核與病人一律拒絕。不回錯誤內容、payload 或內部工作編號；預約已刪除或病人已封存時不回姓名。暫停預約頁時不開放。"
+    },
     "case_assignment": {
       "permissions": ["assign_case_manager"],
       "approvedPolicyDependencies": ["D-006"],

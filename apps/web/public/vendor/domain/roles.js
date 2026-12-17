@@ -85,6 +85,15 @@ export const BOOKING_HORIZON_EXEMPT_ROLES = [
     'system_admin'
 ];
 /**
+ * 暫停預約頁時仍可看工作臺名單的角色（OWNER-ANSWERS-2026-12-17）。不在清單、
+ * 缺少或未知的角色一律照客人處理：暫停時擋下。
+ */
+export const PAUSED_READ_ROLES = [
+    'manager',
+    'front_desk',
+    'system_admin'
+];
+/**
  * **未經核准的假設，集中在這一個地方。**
  *
  * rbac-matrix.md §7 Q1：現行伺服器程式有 `case_manager`（個管師），而負責人的

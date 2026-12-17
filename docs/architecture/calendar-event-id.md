@@ -140,9 +140,10 @@ worker 依**執行當下**的預約狀態決定動作，而不是工作排入時
 
 ### 事件的長度與顏色
 
-目前合成 adapter 的診所端事件是**開始到結束一小時**
-（`CLINIC_EVENT_MINUTES`），顏色用 Google 的 `colorId`（綠色，與品牌一致；
-紅色在行事曆語彙裡代表取消）。這個 60 分鐘是 synthetic fixture，不是止鼾／
+診所端事件是**開始到結束 30 分鐘**
+（`CLINIC_EVENT_MINUTES`，與 `SLOT_DURATION_MINUTES` 同源；原為一小時，
+2026-12-17 起改為 30 分鐘，只影響之後新增或更新的事件，既有的不回頭改），顏色用 Google 的 `colorId`（綠色，與品牌一致；
+紅色在行事曆語彙裡代表取消）。這個值不是止鼾／
 醫美服務分鐘，也不代表實際療程時長。正式投影必須使用系統已核准的 operational
 reservation interval；實際 encounter 開始／結束另存。
 

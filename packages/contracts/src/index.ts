@@ -2,6 +2,7 @@ export * from './appointments.js';
 export * from './audit.js';
 export * from './business-delivery.js';
 export * from './business-delivery-storage.js';
+export * from './calendar-delivery.js';
 export * from './calendar-sync.js';
 export * from './calendar-storage.js';
 export * from './case-assignment.js';
