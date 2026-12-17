@@ -1,10 +1,14 @@
 import type { StructuredLog } from '@beauessence/domain';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { ServiceUnavailableError } from '../platform/errors/api-error.js';
+import {
+  ConflictError,
+  ServiceUnavailableError
+} from '../platform/errors/api-error.js';
 import {
   FirestoreBusinessTerminationRepository,
-  TERMINATION_LIST_SCAN_CAPPED_CODE
+  TERMINATION_LIST_SCAN_CAPPED_CODE,
+  TERMINATION_LIST_UNREADABLE_CODE
 } from './business-delivery-termination.repository.js';
 
 type Scope = 'internal_synthetic' | 'production';
@@ -12,6 +16,7 @@ interface Row {
   readonly id: string;
   readonly createdAt: string;
   readonly scope: Scope;
+  readonly damaged?: boolean;
 }
 
 function row(index: number, scope: Scope): Row {
@@ -33,12 +38,27 @@ function fakeDatabase(rows: readonly Row[]) {
       const docs = sorted.slice(start, start + max).map((item) => ({
         id: item.id,
         data: () => ({
+          // A whole stored case: the repository reads it through its schema.
+          schemaVersion: 1,
           terminationId: item.id,
           state: 'termination_pending',
           noticeDate: '2026-12-01',
+          noticeStartedAt: '2026-12-01T00:00:00.000Z',
           noticeDueAt: '2027-01-01T00:00:00.000Z',
+          noticeExceptionReference: null,
+          returnManifestReference: null,
+          recipientConfirmationReference: null,
+          returnCompletedAt: null,
+          controlledRetentionUntil: null,
+          receipts: [],
+          version: 1,
+          createdAt: '2026-12-01T00:00:00.000Z',
+          createdByRef: 'a'.repeat(64),
+          updatedAt: '2026-12-01T00:00:00.000Z',
+          closeReviewRequestedAt: null,
+          policyVersion: 'BD-POLICY-2026-09-29',
           scope: item.scope,
-          createdAt: item.createdAt
+          ...(item.damaged === true ? { noticeDueAt: 42 } : {})
         })
       }));
       return Promise.resolve({ docs });
@@ -92,6 +112,27 @@ describe('termination list scope filtering', () => {
       throw new Error('log sink down');
     });
     await expect(list(rows)).resolves.toHaveLength(1);
+  });
+
+  it('leaves out one damaged case, keeps the others and logs one code-only warning', async () => {
+    const damaged = { ...row(2, 'production'), damaged: true };
+    const listed = await list([
+      row(1, 'production'),
+      damaged,
+      row(3, 'production')
+    ]);
+    expect(listed.map((item) => item.terminationId)).toEqual(['t3', 't1']);
+    expect(emit).toHaveBeenCalledTimes(1);
+    expect(emit.mock.calls[0]?.[0]).toMatchObject({
+      errorCode: TERMINATION_LIST_UNREADABLE_CODE
+    });
+    expect(JSON.stringify(emit.mock.calls)).not.toContain('t2');
+  });
+
+  it('fails instead of showing an empty list when only damaged cases remain', async () => {
+    await expect(
+      list([{ ...row(1, 'production'), damaged: true }])
+    ).rejects.toBeInstanceOf(ConflictError);
   });
 
   it('returns an honest empty or short list when the collection ends at the cap', async () => {

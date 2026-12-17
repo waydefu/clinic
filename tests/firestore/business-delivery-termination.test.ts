@@ -871,12 +871,12 @@ describe('business termination close review', () => {
           RETENTION_DUE,
           'internal_synthetic'
         )
-      ).rejects.toBeInstanceOf(DomainError);
+      ).rejects.toBeInstanceOf(ConflictError);
       await expect(
         terminations.close(
           closeCommand(created.terminationId, current.version, RETENTION_DUE)
         )
-      ).rejects.toBeInstanceOf(DomainError);
+      ).rejects.toBeInstanceOf(ConflictError);
       expect((await record.get()).data()).toEqual(before);
       expect(
         (await db.collection(TERMINATION_COLLECTIONS.log).get()).size

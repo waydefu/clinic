@@ -9,6 +9,10 @@ import {
   type ApprovedBusinessDeliveryPolicy,
   type BusinessTerminationState
 } from '@beauessence/domain';
+import {
+  BusinessTerminationOperationLogRecordSchema,
+  BusinessTerminationRecordSchema
+} from '@beauessence/contracts';
 import type {
   BusinessTerminationAcknowledgementRequest,
   BusinessTerminationChecklistItem,
@@ -37,6 +41,7 @@ import {
   decodeStoredExportJob,
   EXPORT_COLLECTIONS
 } from './business-delivery-export.repository.js';
+import { parseStoredRecord } from './stored-record.js';
 
 export const TERMINATION_COLLECTIONS = {
   records: 'bd_terminations',
@@ -163,12 +168,23 @@ function operationRequestId(
   return `termreq_${sha256(`${action}:${terminationId}:${idempotencyKey}`).slice(0, 48)}`;
 }
 
+function readTermination(snapshot: DocumentSnapshot): StoredTermination {
+  // Legacy documents may lack schemaVersion; nothing reads it.
+  return parseStoredRecord(
+    BusinessTerminationRecordSchema,
+    snapshot.data()
+  ) as StoredTermination;
+}
+
 function replay<T>(
   snapshot: DocumentSnapshot,
   expectedHash: string
 ): { readonly found: false } | { readonly found: true; readonly result: T } {
   if (!snapshot.exists) return { found: false };
-  const existing = snapshot.data() as StoredOperationLog;
+  const existing = parseStoredRecord(
+    BusinessTerminationOperationLogRecordSchema,
+    snapshot.data()
+  );
   if (existing.requestHash !== expectedHash) throw new ConflictError();
   return { found: true, result: existing.result as T };
 }
@@ -188,6 +204,8 @@ const LIST_PAGE = 50;
 const LIST_SCAN_CAP = 500;
 /** Stable code: the case list stopped at the scan cap and may be incomplete. */
 export const TERMINATION_LIST_SCAN_CAPPED_CODE = 'TERMINATION_LIST_SCAN_CAPPED';
+export const TERMINATION_LIST_UNREADABLE_CODE =
+  'TERMINATION_LIST_RECORD_UNREADABLE';
 
 function receiptsFor(record: StoredTermination): BusinessTerminationReceipt[] {
   return record.receipts.map((receipt) =>
@@ -375,7 +393,7 @@ export class FirestoreBusinessTerminationRepository {
         recordRef
       );
       if (existingRecord!.exists) {
-        const stored = existingRecord!.data() as StoredTermination;
+        const stored = readTermination(existingRecord!);
         if (
           stored.terminationId !== terminationId ||
           stored.scope !== command.scope
@@ -462,7 +480,7 @@ export class FirestoreBusinessTerminationRepository {
       .doc(terminationId)
       .get();
     if (!snapshot.exists) return undefined;
-    const record = snapshot.data() as StoredTermination;
+    const record = readTermination(snapshot);
     return record.scope === scope ? view(record, now) : undefined;
   }
 
@@ -472,7 +490,8 @@ export class FirestoreBusinessTerminationRepository {
    * scope are found or the collection ends. When more records remain after
    * LIST_SCAN_CAP documents it returns the cases found so far and logs that
    * the list may be short; with none found it fails, because an empty list
-   * would read as "no such case".
+   * would read as "no such case". One damaged record is left out the same way,
+   * so it cannot hide the readable cases; opening it directly still fails.
    */
   public async list(
     scope: 'internal_synthetic' | 'production',
@@ -480,6 +499,7 @@ export class FirestoreBusinessTerminationRepository {
   ): Promise<BusinessTerminationListResponse['terminations']> {
     const found: StoredTermination[] = [];
     let scanned = 0;
+    let unreadable = false;
     let last: QueryDocumentSnapshot | undefined;
     while (found.length < limit) {
       const ordered = this.db
@@ -492,16 +512,26 @@ export class FirestoreBusinessTerminationRepository {
         .get();
       if (scanned >= LIST_SCAN_CAP && snapshot.docs.length > 0) {
         if (found.length === 0) throw new ServiceUnavailableError();
-        this.warnListCapped();
+        this.warnListShort(TERMINATION_LIST_SCAN_CAPPED_CODE);
         break;
       }
       for (const doc of snapshot.docs) {
         scanned += 1;
         last = doc;
-        const record = doc.data() as StoredTermination;
+        let record: StoredTermination;
+        try {
+          record = readTermination(doc);
+        } catch {
+          unreadable = true;
+          continue;
+        }
         if (record.scope === scope && found.length < limit) found.push(record);
       }
       if (snapshot.docs.length < LIST_PAGE) break;
+    }
+    if (unreadable) {
+      if (found.length === 0) throw new ConflictError();
+      this.warnListShort(TERMINATION_LIST_UNREADABLE_CODE);
     }
     return found.map((record) => ({
       terminationId: record.terminationId,
@@ -512,7 +542,7 @@ export class FirestoreBusinessTerminationRepository {
   }
 
   /** Stable code only: no case id, date or count. */
-  private warnListCapped(): void {
+  private warnListShort(errorCode: string): void {
     try {
       this.logger.emit(
         sanitizeStructuredLog({
@@ -522,7 +552,7 @@ export class FirestoreBusinessTerminationRepository {
           correlationId: randomUUID(),
           operation: 'business_termination_list',
           result: 'error',
-          errorCode: TERMINATION_LIST_SCAN_CAPPED_CODE,
+          errorCode,
           durationMs: 0,
           retryState: 'none'
         })
@@ -579,7 +609,7 @@ export class FirestoreBusinessTerminationRepository {
       const snapshots = await transaction.getAll(...references);
       const [recordSnapshot, logSnapshot, exportSnapshot] = snapshots;
       if (!recordSnapshot!.exists) throw new NotFoundException();
-      const record = recordSnapshot!.data() as StoredTermination;
+      const record = readTermination(recordSnapshot!);
       if (
         record.terminationId !== command.terminationId ||
         record.scope !== command.scope
@@ -795,7 +825,7 @@ export class FirestoreBusinessTerminationRepository {
         logRef
       );
       if (!recordSnapshot!.exists) throw new NotFoundException();
-      const record = recordSnapshot!.data() as StoredTermination;
+      const record = readTermination(recordSnapshot!);
       if (
         record.terminationId !== command.terminationId ||
         record.scope !== command.scope
