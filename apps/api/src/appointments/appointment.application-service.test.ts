@@ -1881,6 +1881,89 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     });
   });
 
+  describe('taking over a hand-made Calendar event (O10-O12)', () => {
+    const TAKEOVER = {
+      ...COMMAND,
+      intake: SYNTHETIC_INTAKE,
+      calendarCandidateId: 'candidate_opaque_001'
+    };
+    const staff = (actorRole: string): AuthenticationContext => ({
+      actorId: 'staff_opaque_001',
+      actorRole
+    });
+
+    it.each(['front_desk', 'manager', 'system_admin'])(
+      'lets %s name the candidate: it reaches the transaction as an option',
+      async (role) => {
+        const { reserve, service } = createBoundService(
+          new InMemoryPatientDirectory()
+        );
+        await service.create(TAKEOVER, staff(role));
+        const [, , options] = reserve.mock.calls[0] ?? [];
+        expect(options).toMatchObject({
+          calendarCandidateId: 'candidate_opaque_001'
+        });
+      }
+    );
+
+    it('keeps the ordinary create free of it', async () => {
+      const { reserve, service } = createBoundService(
+        new InMemoryPatientDirectory()
+      );
+      await service.create(
+        { ...COMMAND, intake: SYNTHETIC_INTAKE },
+        staff('front_desk')
+      );
+      const [, , options] = reserve.mock.calls[0] ?? [];
+      expect(options).not.toHaveProperty('calendarCandidateId');
+    });
+
+    it.each([
+      ['a verified patient', { ...AUTHENTICATION, actorRole: 'patient' }],
+      ['an anonymous caller', { actorId: 'anonymous', actorRole: 'patient' }],
+      ['a consultant', staff('consultant')],
+      ['a booking assistant', staff('booking_assistant')],
+      ['an unknown role', staff('unknown_role')]
+    ])(
+      'refuses %s before the directory, the role check or storage is touched',
+      async (_name, caller) => {
+        const patients = new InMemoryPatientDirectory();
+        const prepareIntake = vi.spyOn(patients, 'prepareIntake');
+        const { assertCanCreate, reserve, service } =
+          createBoundService(patients);
+        await expect(service.create(TAKEOVER, caller)).rejects.toBeInstanceOf(
+          AuthorizationDeniedError
+        );
+        expect(prepareIntake).not.toHaveBeenCalled();
+        expect(assertCanCreate).not.toHaveBeenCalled();
+        expect(reserve).not.toHaveBeenCalled();
+      }
+    );
+
+    it('is a different request from the same key for another event or none', () => {
+      const base = {
+        key: 'booking_request_0001',
+        actorId: 'staff_opaque_001',
+        patientId: 'patient_opaque_001',
+        slotId: 'slot_001',
+        bookingKind: 'initial' as const,
+        itemId: 'service_consult'
+      };
+      const plain = createAppointmentIdempotency(base);
+      const first = createAppointmentIdempotency({
+        ...base,
+        calendarCandidateId: 'candidate_opaque_001'
+      });
+      const second = createAppointmentIdempotency({
+        ...base,
+        calendarCandidateId: 'candidate_opaque_002'
+      });
+      expect(first.recordId).toBe(plain.recordId);
+      expect(first.requestHash).not.toBe(plain.requestHash);
+      expect(first.requestHash).not.toBe(second.requestHash);
+    });
+  });
+
   it('requires existing verified identity before resolving follow-up intake', async () => {
     const patients = new InMemoryPatientDirectory();
     const resolveFromIntake = vi.spyOn(patients, 'resolveFromIntake');

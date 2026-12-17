@@ -27,6 +27,7 @@ import type {
 import { bookingCreatedUsageEvent } from '../../business-delivery/usage-events.js';
 import { planPhoneOccupancyWithin } from '../phone-booking-guards.js';
 import { COLLECTIONS } from './collections.js';
+import { readTakeover, writeTakeover } from './calendar-takeover.js';
 import type { BookingContext } from './booking-context.js';
 import {
   reservationFromReplay,
@@ -216,6 +217,19 @@ export async function reserveBooking(
         : { privacyNotice: options.privacyNotice })
     };
 
+    // A hand-made Calendar event this booking takes over (still a read: every
+    // refusal here throws before the first write below).
+    const takeover =
+      options.calendarCandidateId === undefined
+        ? undefined
+        : await readTakeover(
+            booking,
+            transaction,
+            options.calendarCandidateId,
+            plan.appointment.startsAt,
+            request.requestedAt
+          );
+
     // --- writes -------------------------------------------------------
     intakePlan?.apply();
     transaction.set(
@@ -265,6 +279,13 @@ export async function reserveBooking(
         options.consultantId,
         request
       );
+    if (takeover !== undefined)
+      writeTakeover(booking, transaction, takeover, {
+        appointmentId: plan.appointment.id,
+        actorId: request.audit.actorId,
+        actorRole: request.audit.actorRole,
+        occurredAt: request.requestedAt
+      });
     transaction.create(idempotencyRef, plan.idempotencyRecord);
     // CP-03 usage ingress (ADR-0008): committed with the booking or not at
     // all. Replays return before this point, so each booking counts once.
