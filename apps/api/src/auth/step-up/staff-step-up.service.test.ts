@@ -1,0 +1,434 @@
+import { NotFoundException } from '@nestjs/common';
+import { base32Encode } from '@beauessence/domain/step-up.node';
+import { describe, expect, it } from 'vitest';
+
+import {
+  AuthenticationRequiredError,
+  AuthorizationDeniedError,
+  ConflictError,
+  ServiceUnavailableError,
+  StepUpError
+} from '../../platform/errors/api-error.js';
+import {
+  ACTOR,
+  PERMIT,
+  makeHarness
+} from '../../../../../tests/helpers/step-up-harness.js';
+
+const code = (error: unknown) =>
+  error instanceof StepUpError ? error.apiCode : error;
+const failure = async (work: Promise<unknown>) => {
+  try {
+    await work;
+  } catch (error) {
+    return error;
+  }
+  return undefined;
+};
+
+describe('enrollment', () => {
+  it('is closed by default and looks like a missing route', async () => {
+    const h = makeHarness({ enrollmentOpen: false });
+    h.seedPermit();
+    await expect(
+      h.service.enrollStart(ACTOR, PERMIT, undefined)
+    ).rejects.toBeInstanceOf(NotFoundException);
+    expect(h.db.docs.has(`staff_step_up_pending/${ACTOR.actorId}`)).toBe(false);
+  });
+
+  it('is for manager and system_admin only', async () => {
+    const h = makeHarness();
+    h.seedPermit();
+    await expect(
+      h.service.enrollStart(
+        { ...ACTOR, actorRole: 'front_desk' },
+        PERMIT,
+        undefined
+      )
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    await expect(
+      h.service.enrollStart(
+        { ...ACTOR, actorRole: 'system_admin' },
+        PERMIT,
+        undefined
+      )
+    ).resolves.toMatchObject({
+      secret: expect.stringMatching(/^[A-Z2-7]{32}$/)
+    });
+  });
+
+  it('answers 503 when no key service is configured, and writes nothing', async () => {
+    const h = makeHarness({ withKeys: false });
+    h.seedPermit();
+    await expect(
+      h.service.enrollStart(ACTOR, PERMIT, undefined)
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+    expect(h.db.docs.has(`staff_step_up_pending/${ACTOR.actorId}`)).toBe(false);
+  });
+
+  it('needs the one-time permit, and a permit works once', async () => {
+    const h = makeHarness();
+    h.seedSession(ACTOR.sessionId);
+    await expect(
+      h.service.enrollStart(ACTOR, PERMIT, undefined)
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    h.seedPermit();
+    await expect(
+      h.service.enrollStart(ACTOR, 'permitbetabetabetabeta', undefined)
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    await h.enroll();
+    expect(h.db.read(`staff_step_up_permits/${ACTOR.actorId}`)).toMatchObject({
+      usedAt: expect.any(String)
+    });
+    // Active already: a second start is refused whatever the permit says.
+    h.seedPermit();
+    await expect(
+      h.service.enrollStart(ACTOR, PERMIT, undefined)
+    ).rejects.toBeInstanceOf(ConflictError);
+  });
+
+  it('does not accept a used permit again, even after a reset opens enrollment', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    const factor = h.db.read(
+      `staff_step_up_factors/${ACTOR.actorId}`
+    ) as object;
+    h.db.seed(`staff_step_up_factors/${ACTOR.actorId}`, {
+      ...factor,
+      status: 'disabled',
+      factorVersion: 2
+    });
+    await expect(
+      h.service.enrollStart(ACTOR, PERMIT, undefined)
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+  });
+
+  it('refuses an expired permit', async () => {
+    const h = makeHarness();
+    h.seedPermit();
+    h.clock.ms += 11 * 60_000;
+    await expect(
+      h.service.enrollStart(ACTOR, PERMIT, undefined)
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+  });
+
+  it('in firebase mode also needs a fresh re-login credential', async () => {
+    const h = makeHarness({
+      mode: 'firebase',
+      reauthentication: ({ idToken }) =>
+        idToken === undefined
+          ? Promise.reject(new AuthenticationRequiredError())
+          : Promise.resolve()
+    });
+    h.seedPermit();
+    await expect(
+      h.service.enrollStart(ACTOR, PERMIT, undefined)
+    ).rejects.toBeInstanceOf(AuthenticationRequiredError);
+    await expect(
+      h.service.enrollStart(ACTOR, PERMIT, 'reauth_token_alpha')
+    ).resolves.toBeDefined();
+  });
+
+  it('activates, revokes the other sessions, audits, and does not count as a verification', async () => {
+    const h = makeHarness();
+    h.seedSession('session_other');
+    const { secret } = await h.enroll();
+    expect(h.db.read(`staff_step_up_factors/${ACTOR.actorId}`)).toMatchObject({
+      status: 'active',
+      factorVersion: 1
+    });
+    expect(h.db.docs.has(`staff_step_up_pending/${ACTOR.actorId}`)).toBe(false);
+    expect(h.db.read('calendar_pilot_sessions/session_other')).toMatchObject({
+      revokedAt: expect.any(String)
+    });
+    expect(
+      h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`)
+    ).toMatchObject({
+      revokedAt: null
+    });
+    expect(
+      h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`)?.[
+        'stepUpVerifiedAt'
+      ]
+    ).toBeUndefined();
+    expect(h.db.auditEvents().map((event) => event['event'])).toEqual([
+      'enroll_started',
+      'enrolled'
+    ]);
+    // Nothing secret reaches the audit trail.
+    const audit = JSON.stringify(h.db.auditEvents());
+    expect(audit).not.toContain(base32Encode(secret));
+    expect(audit).not.toContain(Buffer.from(secret).toString('base64'));
+  });
+
+  it('refuses a confirm from another session or with a wrong code, and counts the wrong code', async () => {
+    const h = makeHarness();
+    h.seedSession(ACTOR.sessionId);
+    h.seedSession('session_other');
+    h.seedPermit();
+    await h.service.enrollStart(ACTOR, PERMIT, undefined);
+    await expect(
+      h.service.enrollConfirm(
+        { ...ACTOR, sessionId: 'session_other' },
+        PERMIT,
+        '000000',
+        undefined
+      )
+    ).rejects.toMatchObject({ apiCode: 'STEP_UP_INVALID' });
+    const wrong = await failure(
+      h.service.enrollConfirm(ACTOR, PERMIT, '000000', undefined)
+    );
+    expect(code(wrong)).toBe('STEP_UP_INVALID');
+    expect(h.db.read(`staff_step_up_attempts/${ACTOR.actorId}`)).toMatchObject({
+      consecutiveFailures: 1
+    });
+    expect(h.db.docs.has(`staff_step_up_factors/${ACTOR.actorId}`)).toBe(false);
+  });
+
+  it('cannot open a stored secret that was copied to another account', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    h.db.seed(
+      'staff_step_up_factors/actor_beta',
+      h.db.read(`staff_step_up_factors/${ACTOR.actorId}`) as Record<
+        string,
+        unknown
+      >
+    );
+    h.seedSession('session_beta', 'actor_beta');
+    h.clock.ms += 30_000;
+    await expect(
+      h.service.verify(
+        {
+          actorId: 'actor_beta',
+          actorRole: 'manager',
+          sessionId: 'session_beta'
+        },
+        await h.codeAt()
+      )
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+  });
+});
+
+describe('verify', () => {
+  it('refuses in firebase mode', async () => {
+    const h = makeHarness({ mode: 'firebase' });
+    await expect(h.service.verify(ACTOR, '123456')).rejects.toBeInstanceOf(
+      ConflictError
+    );
+  });
+
+  it('answers 503 without a key service, never a pass', async () => {
+    const h = makeHarness({ withKeys: false });
+    await expect(h.service.verify(ACTOR, '123456')).rejects.toBeInstanceOf(
+      ServiceUnavailableError
+    );
+  });
+
+  it('says not enrolled before any code is looked at', async () => {
+    const h = makeHarness();
+    h.seedSession(ACTOR.sessionId);
+    expect(code(await failure(h.service.verify(ACTOR, '123456')))).toBe(
+      'STEP_UP_NOT_ENROLLED'
+    );
+  });
+
+  it('records a verification that lasts exactly 600 seconds and is never extended', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    const status = await h.service.verify(ACTOR, await h.codeAt());
+    const session = h.db.read(
+      `calendar_pilot_sessions/${ACTOR.sessionId}`
+    ) as Record<string, string>;
+    expect(
+      Date.parse(session['stepUpExpiresAt']!) -
+        Date.parse(session['stepUpVerifiedAt']!)
+    ).toBe(600_000);
+    expect(session['stepUpId']).toMatch(/^[A-Za-z0-9_-]{16,}$/);
+    expect(session['factorVersion']).toBe(1);
+    expect(status).toEqual({
+      mode: 'server',
+      enrolled: true,
+      verifiedUntil: session['stepUpExpiresAt']
+    });
+    // The same code from the same session gives the same answer, same end time.
+    h.clock.ms += 5_000;
+    await expect(h.service.verify(ACTOR, await h.codeAt())).resolves.toEqual(
+      status
+    );
+    expect(
+      h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`)?.[
+        'stepUpExpiresAt'
+      ]
+    ).toBe(session['stepUpExpiresAt']);
+  });
+
+  it('refuses the code that bound the authenticator, an older step, and a code another session already used', async () => {
+    const h = makeHarness();
+    const { enrollCode } = await h.enroll();
+    expect(code(await failure(h.service.verify(ACTOR, enrollCode)))).toBe(
+      'STEP_UP_INVALID'
+    );
+    h.seedSession('session_other');
+    const first = await h.codeAt();
+    await h.service.verify(ACTOR, first);
+    expect(
+      code(
+        await failure(
+          h.service.verify({ ...ACTOR, sessionId: 'session_other' }, first)
+        )
+      )
+    ).toBe('STEP_UP_INVALID');
+    expect(
+      code(
+        await failure(
+          h.service.verify(
+            { ...ACTOR, sessionId: 'session_other' },
+            await h.codeAt(-1)
+          )
+        )
+      )
+    ).toBe('STEP_UP_INVALID');
+    // Refusals of a right-but-used code are not failures.
+    expect(
+      h.db.read(`staff_step_up_attempts/${ACTOR.actorId}`)?.[
+        'consecutiveFailures'
+      ] ?? 0
+    ).toBe(0);
+  });
+
+  it('locks on the fifth miss, keeps the count after the error, and refuses a correct code while locked', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    const answers: unknown[] = [];
+    for (let i = 0; i < 5; i += 1)
+      answers.push(code(await failure(h.service.verify(ACTOR, '000000'))));
+    expect(answers).toEqual([
+      'STEP_UP_INVALID',
+      'STEP_UP_INVALID',
+      'STEP_UP_INVALID',
+      'STEP_UP_INVALID',
+      'STEP_UP_LOCKED'
+    ]);
+    // The count and the lock survived the error that was returned.
+    expect(h.db.read(`staff_step_up_attempts/${ACTOR.actorId}`)).toMatchObject({
+      lockCycle: 1,
+      lockedUntilMs: h.clock.ms + 15 * 60_000
+    });
+    // The fifth miss also ended this session.
+    expect(
+      h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`)?.['revokedAt']
+    ).toEqual(expect.any(String));
+    h.seedSession('session_two');
+    const other = { ...ACTOR, sessionId: 'session_two' };
+    expect(code(await failure(h.service.verify(other, await h.codeAt())))).toBe(
+      'STEP_UP_LOCKED'
+    );
+    h.clock.ms += 15 * 60_000;
+    await expect(
+      h.service.verify(other, await h.codeAt())
+    ).resolves.toMatchObject({
+      enrolled: true
+    });
+    const events = h.db.auditEvents().map((event) => event['event']);
+    expect(events).toContain('locked');
+    expect(events).toContain('session_revoked');
+  });
+
+  it('counts per account, so another session does not reset it', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    h.seedSession('session_two');
+    for (let i = 0; i < 3; i += 1)
+      await failure(h.service.verify(ACTOR, '000000'));
+    await failure(
+      h.service.verify({ ...ACTOR, sessionId: 'session_two' }, '000000')
+    );
+    await failure(
+      h.service.verify({ ...ACTOR, sessionId: 'session_two' }, '000000')
+    );
+    expect(h.db.read(`staff_step_up_attempts/${ACTOR.actorId}`)).toMatchObject({
+      lockedUntilMs: expect.any(Number)
+    });
+  });
+
+  it('does not pass when the audit record cannot be written', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    h.db.failWrite = (path) => path.startsWith('staff_step_up_audit/');
+    await expect(
+      h.service.verify(ACTOR, await h.codeAt())
+    ).rejects.toBeInstanceOf(ServiceUnavailableError);
+    const session = h.db.read(`calendar_pilot_sessions/${ACTOR.sessionId}`);
+    expect(session?.['stepUpVerifiedAt']).toBeUndefined();
+    expect(
+      h.db.read(`staff_step_up_factors/${ACTOR.actorId}`)?.['lastCounter']
+    ).toBe(Math.floor((h.clock.ms - 30_000) / 30_000));
+  });
+
+  it('keeps the code, the secret and any name out of the audit trail', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    const good = await h.codeAt();
+    await h.service.verify(ACTOR, good);
+    await failure(h.service.verify({ ...ACTOR }, '000000'));
+    for (const event of h.db.auditEvents())
+      expect(Object.keys(event).sort()).toEqual(
+        expect.arrayContaining(['actorId', 'at', 'event', 'factorVersion'])
+      );
+    const audit = JSON.stringify(h.db.auditEvents());
+    expect(audit).not.toContain(good);
+    expect(audit).not.toContain('000000');
+  });
+
+  it('treats a corrupt factor record as no pass', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    h.db.seed(`staff_step_up_factors/${ACTOR.actorId}`, { status: 'active' });
+    await expect(h.service.verify(ACTOR, '123456')).rejects.toBeInstanceOf(
+      ServiceUnavailableError
+    );
+  });
+});
+
+describe('end and status', () => {
+  it('ends a verification at once and reports no verified time', async () => {
+    const h = makeHarness();
+    await h.enroll();
+    await h.service.verify(ACTOR, await h.codeAt());
+    await expect(h.service.end(ACTOR)).resolves.toEqual({
+      mode: 'server',
+      enrolled: true,
+      verifiedUntil: null
+    });
+    expect(h.db.auditEvents().map((event) => event['event'])).toContain(
+      'ended'
+    );
+  });
+
+  it('reports not enrolled for a stranger', async () => {
+    const h = makeHarness();
+    h.seedSession(ACTOR.sessionId);
+    await expect(h.service.status(ACTOR)).resolves.toEqual({
+      mode: 'server',
+      enrolled: false,
+      verifiedUntil: null
+    });
+  });
+});
+
+describe('without a key service', () => {
+  it('still answers status and ending, and only enrollment and verification answer 503', async () => {
+    const h = makeHarness({ withKeys: false });
+    h.seedSession(ACTOR.sessionId);
+    await expect(h.service.status(ACTOR)).resolves.toMatchObject({
+      enrolled: false
+    });
+    await expect(h.service.end(ACTOR)).resolves.toMatchObject({
+      verifiedUntil: null
+    });
+    await expect(h.service.verify(ACTOR, '123456')).rejects.toBeInstanceOf(
+      ServiceUnavailableError
+    );
+  });
+});
