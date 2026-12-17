@@ -6,6 +6,8 @@
   --tone-1: var(--tint-leaf-1);
   --tone-2: var(--tint-leaf-2);
   --appt-cols: auto;
+  --text-figure: 4rem;
+  --text-figure-sm: 3.5rem;
 }
 
 /* ---- 頁首：今天 12月17日（四） ---- */
@@ -790,11 +792,11 @@
   .appt-line {
     align-items: start;
     grid-template-areas:
-      'time name act'
-      'time what act'
-      'time stat cons'
-      'time phone cons'
-      'time tags cons';
+      'time name stat act'
+      'time what what act'
+      'time phone phone cons'
+      'time tags tags cons';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
     row-gap: var(--space-4xs);
   }
   .appt-time {
@@ -885,21 +887,20 @@
   /* 沒展開的已結束列留著「登錄回診」：它是這一列唯一的有框按鈕。 */
   .appt-row.is-ended:not(.is-open):not(.is-find) .appt-act {
     display: inline-flex;
-    grid-area: 'act';
+    grid-area: act;
   }
   .appt-row.is-ended:not(.is-open):not(.is-find):has(.appt-act) .appt-line {
-    grid-template-areas:
-      'time name act'
-      'time stat act';
+    grid-template-areas: 'time name stat act';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
   }
   .appt-row.is-open:not(.is-find) .appt-line,
   .appt-row.is-open.is-ended:not(.is-find) .appt-line {
     grid-template-areas:
-      'time name act'
-      'time what act'
-      'time stat cons'
-      'time phone cons'
-      'time tags cons';
+      'time name stat act'
+      'time what what act'
+      'time phone phone cons'
+      'time tags tags cons';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
   }
   .appt-row.is-open.is-ended
     :is(.appt-what, .appt-kindline, .appt-tags, .appt-phone, .appt-consultant) {
@@ -1055,5 +1056,360 @@
   .appt-act,
   .next-up-open {
     border: 1px solid ButtonText;
+  }
+}
+
+/* ============ 樣稿對齊（負責人選定的樣稿；晚於上面的規則，同權重時以這裡為準） ============ */
+
+/* 進頁時程式把焦點移到標題：標題不是可操作的東西，不畫焦點框。 */
+[data-workspace-panel] h2[tabindex='-1']:focus,
+[data-workspace-panel] h2[tabindex='-1']:focus-visible {
+  box-shadow: none;
+  outline: 0;
+}
+
+/* 頁首：今天 12月17日（四）　‹ 選日期 ›　[建立預約] */
+.today-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+}
+.today-head h2 {
+  margin: 0;
+}
+.today-head > .today-nav {
+  gap: 0;
+  margin: 0 0 0 auto;
+}
+.today-head .today-create {
+  margin-left: 0;
+}
+.today-step,
+.today-pick {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: var(--space-2xs);
+  justify-content: center;
+  min-height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  padding: 0 var(--space-2xs);
+}
+.today-pick {
+  padding: 0 var(--space-xs);
+}
+.today-step:hover,
+.today-pick:hover {
+  background: var(--tint-quiet-1);
+}
+
+/* 摘要列：一般字重，後面接「14:10 更新」；提醒膠囊與摘要同一列。 */
+#today-summary,
+#today-summary span {
+  font-weight: var(--weight-regular);
+}
+.today-updated {
+  color: var(--ink-muted);
+  font-size: var(--text-micro);
+  margin-left: var(--space-xs);
+}
+.task-pill {
+  min-height: var(--control-height-sm);
+  padding: 0 var(--space-xs);
+}
+
+/* 下一位：滿版淡彩漸層，襯線大數字，細直線，右邊三行。 */
+#next-up {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  padding: 0;
+}
+.next-up-open,
+.next-up-open.is-honey,
+.next-up-open.is-leaf,
+.next-up-open.is-mist {
+  background: linear-gradient(
+    112deg,
+    var(--tint-honey-1),
+    var(--tint-leaf-1) 55%,
+    var(--tint-mist-2)
+  );
+  border: 0;
+  column-gap: var(--space-lg);
+  padding: var(--space-md) var(--space-lg);
+}
+.next-up-time,
+.next-up-time strong {
+  font-family: var(--font-figure);
+  font-size: var(--text-figure);
+  font-weight: var(--weight-regular);
+}
+.next-up-meta {
+  gap: var(--space-4xs);
+}
+
+/* 列：主要按鈕不放圖示，文字置中；改期是無框文字鍵。 */
+.appt-act {
+  display: inline-flex;
+  justify-content: center;
+}
+.appt-move {
+  background: none;
+  border: 0;
+}
+.appt-move:hover {
+  background: var(--tint-quiet-1);
+}
+/* 掛號別是一般文字；底色小籤只給備註。 */
+.appt-kind,
+.appt-kind.is-initial,
+.appt-kind.is-follow {
+  background: none;
+  padding: 0;
+}
+/* 狀態圖示：單一線條，16px。 */
+.appt-status .status-icon {
+  border: 0;
+  border-radius: 0;
+  height: var(--space-sm);
+  width: var(--space-sm);
+}
+.appt-status .status-icon > svg {
+  height: 100%;
+  stroke-width: 2;
+  width: 100%;
+}
+.appt-row.is-find .status-icon {
+  display: none;
+}
+/* 結束的列只淡化時間牌與其他欄，姓名維持看得清楚。 */
+.appt-row.is-ended:not(.is-open) .appt-name,
+.appt-row.is-ended:not(.is-open) .appt-name-text {
+  color: var(--ink);
+}
+
+/* 找預約：字重一般，只有姓名用粗體。 */
+.find-tools label,
+.find-tools select,
+.find-tools input,
+.find-meta,
+.find-meta label,
+.find-meta .result-summary,
+.appointment-pagination,
+#appointment-sort-direction,
+.appt-head {
+  font-weight: var(--weight-regular);
+}
+.appt-row.is-find .appt-name-text {
+  font-weight: var(--weight-bold);
+}
+.find-tools select {
+  appearance: none;
+  background-image:
+    linear-gradient(45deg, transparent 50%, currentcolor 50%),
+    linear-gradient(135deg, currentcolor 50%, transparent 50%);
+  background-position:
+    calc(100% - var(--space-md) - var(--space-3xs)) 50%,
+    calc(100% - var(--space-md)) 50%;
+  background-repeat: no-repeat;
+  background-size: var(--space-3xs) var(--space-2xs);
+  padding-inline-end: var(--space-xl);
+}
+.find-tools select,
+.find-tools input,
+#appointment-sort-direction {
+  box-sizing: border-box;
+  height: var(--control-height-md);
+  min-height: var(--control-height-md);
+}
+.appt-open,
+.appt-row.is-open .appt-open {
+  background: var(--tint-quiet-1);
+  border: 0;
+  padding: 0 var(--space-sm);
+}
+.appt-row.is-open .appt-open {
+  background: var(--tone-2);
+}
+.page-step {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: var(--space-3xs);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-xs);
+}
+.page-step:disabled {
+  color: var(--ink-muted);
+  cursor: default;
+}
+
+/* 展開的卡片：主要動作在上緣右側；備註是可按的膠囊。 */
+.appt-primary {
+  display: flex;
+  justify-content: flex-end;
+}
+.appt-primary:empty {
+  display: none;
+}
+.appt-primary .appt-card-btn {
+  background: var(--action-face);
+  border: 1px solid var(--action-line);
+  color: var(--action-ink);
+  justify-content: center;
+  min-width: calc(var(--space-3xl) * 2);
+}
+.appt-what-line {
+  display: none;
+  margin: 0;
+}
+.appt-tags-pick .tag-option {
+  cursor: pointer;
+  position: relative;
+}
+.appt-tags-pick .tag-option input {
+  height: 100%;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  position: absolute;
+  width: 100%;
+}
+.appt-tags-pick .tag-option:has(input:checked) {
+  background: var(--tone-2);
+  border-color: var(--action-line);
+  font-weight: var(--weight-bold);
+}
+.appt-tags-pick .tag-option:has(input:checked)::before {
+  content: '✓';
+  content: '✓' / '';
+  margin-right: var(--space-3xs);
+}
+.appt-tags-pick .tag-option:has(input:focus-visible) {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: var(--space-4xs);
+}
+
+@media (max-width: 48rem) {
+  .today-head > .today-nav {
+    flex: 1 1 auto;
+    margin: 0;
+  }
+  #today-summary {
+    font-size: var(--text-micro);
+  }
+  .task-pill .status-icon {
+    display: none;
+  }
+  .appt-row:not(.is-find) .appt-line {
+    grid-template-areas:
+      'time name stat act'
+      'time what what act'
+      'time phone phone cons'
+      'time tags tags cons';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+  }
+  .appt-row:not(.is-find) .appt-status {
+    justify-self: end;
+  }
+  #task-list {
+    flex-wrap: nowrap;
+    width: 100%;
+  }
+  .task-pill {
+    flex: 1 1 0;
+    justify-content: center;
+    min-width: 0;
+    padding: 0 var(--space-2xs);
+  }
+  .next-up-open,
+  .next-up-open.is-honey,
+  .next-up-open.is-leaf,
+  .next-up-open.is-mist {
+    column-gap: var(--space-sm);
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr);
+    padding: var(--space-sm) var(--space-md);
+  }
+  .next-up-time,
+  .next-up-time strong {
+    font-size: var(--text-figure-sm);
+  }
+  .next-up-body {
+    flex: none;
+  }
+  .next-up-meta {
+    border-left: 0;
+    border-top: 1px solid var(--line-strong);
+    display: flex;
+    flex: none;
+    flex-wrap: wrap;
+    gap: var(--space-4xs) var(--space-sm);
+    grid-column: 1 / -1;
+    padding: var(--space-2xs) 0 0;
+  }
+  /* 找預約：兩行。姓名｜狀態；日期時間＋末三碼｜打開。其餘收進卡片。 */
+  .appt-row.is-find .appt-line {
+    align-items: center;
+    column-gap: var(--space-2xs);
+    grid-template-areas:
+      'sel name stat stat'
+      'sel when phone open'
+      'sel cons cons cons';
+    grid-template-columns:
+      var(--control-height-md) minmax(0, auto) minmax(0, 1fr)
+      auto;
+  }
+  .appt-row.is-find .appt-what {
+    display: none;
+  }
+  .appt-row.is-find .appt-status {
+    grid-column: 3 / -1;
+    justify-self: end;
+  }
+  .appt-row.is-find .appt-open {
+    padding: 0 var(--space-sm);
+  }
+  .appt-row.is-find .appt-what-line,
+  .appt-row.is-find.is-open .appt-what-line {
+    display: block;
+  }
+  .appt-row.is-find .appt-detail .appt-what-line {
+    display: block;
+    margin-bottom: var(--space-2xs);
+  }
+  .find-tools .find-search {
+    flex: 1 1 100%;
+  }
+  .find-tools label {
+    flex: 1 1 40%;
+  }
+  .appt-row.is-find .appt-when,
+  .appt-row.is-find .phone-tail {
+    font-size: var(--text-micro);
+    white-space: nowrap;
+  }
+  .find-tools label:has(#appointment-sort) {
+    flex: 1 1 55%;
+  }
+  .find-tools #appointment-sort {
+    width: 100%;
+  }
+}
+@media (min-width: 48.0625rem) {
+  .appt-what-line {
+    display: none;
   }
 }

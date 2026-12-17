@@ -1283,7 +1283,7 @@ function renderSummary() {
   elements['task-summary'].textContent =
     openTasks === 0 ? '目前沒有待辦事項' : `${openTasks} 類待辦需要處理`;
   elements['today-summary'].innerHTML = assertRenderable(
-    renderTodaySummary(state, day)
+    renderTodaySummary(state, day, now)
   );
   elements['overview-title'].textContent = isToday ? '今天' : '那一天';
   // 「12月17日（四）」：台北日期，跨日時一分鐘內跟著換。

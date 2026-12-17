@@ -66,7 +66,7 @@ function patientLabel(state, id) {
 // 出現這個值，當成已約。
 const STATUS_ROW = {
   confirmed: ['已約', 'clock'],
-  arrived: ['已到診', 'arrived'],
+  arrived: ['已到診', 'check'],
   completed: ['已完成', 'check'],
   followup: ['要回診', 'refresh'],
   no_show: ['未到', 'noShow'],
@@ -199,6 +199,16 @@ function primaryOf(state, entry, key, canManageFollowUp) {
   return undefined;
 }
 
+/** 項目名稱：認不得的代碼（只有英文字母、數字、底線）不原樣給員工看。 */
+export const itemText = (label) =>
+  /^[\w-]+$/.test(label ?? 'x') && /[a-z_]/i.test(label ?? '')
+    ? '其他項目'
+    : (label ?? '');
+
+/** 「初診 睡眠檢查」：卡片與下一位用的一行說明。 */
+export const whatLine = (appointment) =>
+  `${BOOKING_KIND_LABELS[appointment.bookingKind] ?? ''} ${itemText(appointment.itemLabel)}`.trim();
+
 const lastDigits = (phone) => String(phone).replace(/\D/g, '').slice(-3);
 
 /**
@@ -227,7 +237,7 @@ function appointmentRow(state, entry, options) {
   const open = `data-appointment-open="${id}"`;
   const chips = noteChips(state, entry);
   const statusHtml = `<span class="appt-status is-${key}"><span class="status-icon" aria-hidden="true">${icon(statusIcon)}</span><span>${statusText}</span></span>`;
-  const whatHtml = `<span class="appt-what"><span class="appt-kindline"><span class="appt-kind is-${kind === 'follow_up' ? 'follow' : 'initial'}">${escapeHtml(BOOKING_KIND_LABELS[kind] ?? '')}</span><span class="appt-item">${escapeHtml(appointment.itemLabel ?? '')}</span></span>${chips === '' ? '' : `<span class="appt-tags">${chips}</span>`}</span>`;
+  const whatHtml = `<span class="appt-what"><span class="appt-kindline"><span class="appt-kind is-${kind === 'follow_up' ? 'follow' : 'initial'}">${escapeHtml(BOOKING_KIND_LABELS[kind] ?? '')}</span><span class="appt-item">${escapeHtml(itemText(appointment.itemLabel))}</span></span>${chips === '' ? '' : `<span class="appt-tags">${chips}</span>`}</span>`;
   const phoneHtml = `<span class="appt-phone">${
     phone === ''
       ? ''
@@ -251,7 +261,7 @@ function appointmentRow(state, entry, options) {
   const attributes = `class="${classes}" data-appointment-card="${id}" data-appointment-start="${Date.parse(appointment.startsAt)}"${entry.mode === 'followup' ? ` data-follow-up-pending="${id}"` : ''}`;
   if (options.find) {
     const when = `${dayLabel(entry.effectiveStart)} ${waitingDate ? '稍後再排期' : formatTime(entry.effectiveStart)}`;
-    return `<li ${attributes}><div class="appt-line"><label class="row-select-hit"><input type="checkbox" class="row-select" data-appointment-select="${id}" aria-label="${escapeHtml(`選取 ${who} ${when}`)}"${options.selected ? ' checked' : ''}></label><span class="appt-when" ${open}>${escapeHtml(when)}</span><span class="appt-name-text">${escapeHtml(who)}</span>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}<button class="appt-open" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`打開 ${who} 的預約`)}">打開</button></div></li>`;
+    return `<li ${attributes}><div class="appt-line"><label class="row-select-hit"><input type="checkbox" class="row-select" data-appointment-select="${id}" aria-label="${escapeHtml(`選取 ${who} ${when}`)}"${options.selected ? ' checked' : ''}></label><span class="appt-when" ${open}>${escapeHtml(when)}</span><span class="appt-name-text">${escapeHtml(who)}</span>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}<button class="appt-open" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`打開 ${who} 的預約`)}" data-who="${escapeHtml(who)}">打開</button></div></li>`;
   }
   const move =
     isUnstarted(appointment.status) && entry.mode !== 'followup'
@@ -260,7 +270,7 @@ function appointmentRow(state, entry, options) {
   const action =
     primary === undefined
       ? ''
-      : `<button class="button appointment-primary-action appt-act ${lead ? 'is-lead' : 'is-plain'}" type="button" data-appointment-action="${primary.id}" data-appointment-id="${id}" aria-label="${escapeHtml(`${primary.label} ${who}`)}"><span aria-hidden="true">${icon(primary.mark)}</span>${primary.label}</button>`;
+      : `<button class="button appointment-primary-action appt-act ${lead ? 'is-lead' : 'is-plain'}" type="button" data-appointment-action="${primary.id}" data-appointment-id="${id}" aria-label="${escapeHtml(`${primary.label} ${who}`)}">${primary.label}</button>`;
   return `<li ${attributes}><div class="appt-line"><span class="appt-time" ${open}><span class="visually-hidden">${period} </span>${clock}</span><button class="appt-name" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}"><span class="appt-name-text">${escapeHtml(who)}</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></button>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}${move}${action}</div></li>`;
 }
 
@@ -393,13 +403,17 @@ export function todaySummary(state, day = taipeiTodayDate()) {
   };
 }
 
-export function renderTodaySummary(state, day = taipeiTodayDate()) {
+export function renderTodaySummary(
+  state,
+  day = taipeiTodayDate(),
+  now = Date.now()
+) {
   const counts = todaySummary(state, day);
   const open =
     day === taipeiTodayDate() && counts.available > 0
       ? `，還可約 <span id="available-count">${counts.available}</span> 個時段`
       : '';
-  return `<span id="confirmed-count">${counts.total}</span> 位，看完 <span id="completed-count">${counts.done}</span>，到了在等 ${counts.waiting}${open}`;
+  return `<span id="confirmed-count">${counts.total}</span> 位，看完 <span id="completed-count">${counts.done}</span>，到了在等 ${counts.waiting}${open}<span class="today-updated">${escapeHtml(formatTime(new Date(now).toISOString()))} 更新</span>`;
 }
 
 // 今天頁的提醒膠囊（#task-list）。每一項都有去處；數量是 0 的不顯示（紅只給過時）。
@@ -412,6 +426,7 @@ const OPERATIONAL_TASKS = [
   {
     key: 'overdueArrivals',
     title: '還沒處理',
+    short: '還沒處理',
     href: '#appointments-section',
     mark: 'late',
     tone: 'alert'
@@ -419,6 +434,7 @@ const OPERATIONAL_TASKS = [
   {
     key: 'patientCancellations',
     title: '客人自己取消',
+    short: '客人取消',
     href: '#appointments-section',
     mark: 'can',
     tone: 'quiet'
@@ -426,6 +442,7 @@ const OPERATIONAL_TASKS = [
   {
     key: 'pendingFollowUps',
     title: '回診要安排',
+    short: '回診',
     href: '#follow-up-section',
     mark: 'refresh',
     tone: 'mist'
@@ -433,6 +450,7 @@ const OPERATIONAL_TASKS = [
   {
     key: 'pendingCaseAssignments',
     title: '個管要指派',
+    short: '個管',
     href: '#case-section',
     mark: 'care',
     tone: 'leaf'
@@ -440,6 +458,7 @@ const OPERATIONAL_TASKS = [
   {
     key: 'outboxPending',
     title: '日曆要確認',
+    short: '日曆',
     href: '#audit-section',
     mark: 'sync',
     tone: 'honey'
@@ -463,7 +482,7 @@ export function renderTasks(state) {
     )
     .map(
       (task) =>
-        `<a class="task-card task-pill is-${task.tone}" data-task-key="${task.key}" href="${task.href}"><span class="status-icon" aria-hidden="true">${icon(task.mark)}</span>${escapeHtml(task.title)}<b>${task.count}</b></a>`
+        `<a class="task-card task-pill is-${task.tone}" data-task-key="${task.key}" href="${task.href}" aria-label="${escapeHtml(`${task.title} ${task.count}`)}"><span class="status-icon" aria-hidden="true">${icon(task.mark)}</span>${escapeHtml(task.short)}<b>${task.count}</b></a>`
     )
     .join('');
 }
@@ -495,7 +514,7 @@ export function renderNextUp(state, now = Date.now()) {
   const record = patient(state, next.patientId);
   const [, tint, period] = periodOf(next.startsAt);
   const meta = [
-    `${BOOKING_KIND_LABELS[next.bookingKind] ?? ''} ${next.itemLabel ?? ''}`.trim(),
+    whatLine(next),
     record?.phone,
     next.consultant?.displayName && `諮詢師 ${next.consultant.displayName}`
   ]
@@ -647,7 +666,7 @@ const SORT_VALUES = {
     entry.mode === 'followup'
       ? '回診'
       : (BOOKING_KIND_LABELS[entry.appointment.bookingKind] ?? ''),
-  item: (state, entry) => entry.appointment.itemLabel ?? '',
+  item: (state, entry) => itemText(entry.appointment.itemLabel),
   status: (state, entry) => STATUS_ROW[entryKey(state, entry, Date.now())][0]
 };
 

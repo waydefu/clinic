@@ -18,7 +18,8 @@ import { escapeHtml } from './ui-format.js';
 import {
   notesEditable,
   renderTagPicker,
-  waitingFollowUp
+  waitingFollowUp,
+  whatLine
 } from './admin-view.js';
 
 export const FLAG_REASON_MAX = 40;
@@ -172,7 +173,7 @@ function factsHtml(state, appointment) {
 
 const notesHtml = (appointment) =>
   notesEditable(appointment)
-    ? `<div data-client-form class="notes-form appt-notes" data-notes-form="${escapeHtml(appointment.id)}"><span class="appt-notes-label" id="appt-notes-label-${escapeHtml(appointment.id)}">備註</span><fieldset class="tag-picker appt-tags-pick"><legend class="visually-hidden">常用備註（可複選）</legend>${renderTagPicker(appointment.noteTags ?? [], 'notes')}</fieldset><input class="appt-note-input" name="noteText" type="text" maxlength="120" placeholder="自己寫，不寫病情" aria-labelledby="appt-notes-label-${escapeHtml(appointment.id)}" value="${escapeHtml(appointment.noteText ?? '')}"><button class="button" type="submit">儲存</button></div>`
+    ? `<div data-client-form class="notes-form appt-notes" data-notes-form="${escapeHtml(appointment.id)}"><span class="appt-notes-label" id="appt-notes-label-${escapeHtml(appointment.id)}">備註</span><fieldset class="tag-picker appt-tags-pick"><legend class="visually-hidden">常用備註（可複選）</legend>${renderTagPicker(appointment.noteTags ?? [], 'notes')}</fieldset><input class="appt-note-input" name="noteText" type="text" maxlength="120" placeholder="自己寫，不寫病情" aria-labelledby="appt-notes-label-${escapeHtml(appointment.id)}" value="${escapeHtml(appointment.noteText ?? '')}"><button class="button button-secondary" type="submit">儲存</button></div>`
     : '';
 
 function actionHtml(state, appointment, action) {
@@ -211,13 +212,24 @@ const panelsHtml = (appointment) => {
   ].join('');
 };
 
+const PRIMARY_IDS = new Set(['arrive', 'complete', 'follow_up_confirm']);
+
+/** 主要動作（到診、完成看診、登錄回診）放卡片上緣右側，其餘在下面一排。 */
+function actionParts(state, appointment, options) {
+  const list = cardActions(state, appointment, options);
+  const html = (items) =>
+    items.map((action) => actionHtml(state, appointment, action)).join('');
+  return {
+    primary: html(list.filter((action) => PRIMARY_IDS.has(action.id))),
+    rest: html(list.filter((action) => !PRIMARY_IDS.has(action.id)))
+  };
+}
+
 /** 卡片下半的內容。 */
 export function renderCardBody(state, appointment, options = {}) {
-  const actions = cardActions(state, appointment, options)
-    .map((action) => actionHtml(state, appointment, action))
-    .join('');
+  const { primary, rest: actions } = actionParts(state, appointment, options);
   const id = escapeHtml(appointment.id);
-  return `<div class="appt-detail" id="appt-detail-${id}" role="group" aria-label="預約內容"><p class="appt-updated" data-card-updated role="status" hidden></p><div class="appt-facts-host" data-card-facts>${factsHtml(state, appointment)}</div>${notesHtml(appointment)}<div class="appt-actions" data-card-actions>${actions}</div>${panelsHtml(appointment)}</div>`;
+  return `<div class="appt-detail" id="appt-detail-${id}" role="group" aria-label="預約內容"><p class="appt-updated" data-card-updated role="status" hidden></p><div class="appt-primary" data-card-primary>${primary}</div><p class="appt-what-line">${escapeHtml(whatLine(appointment))}</p><div class="appt-facts-host" data-card-facts>${factsHtml(state, appointment)}</div>${notesHtml(appointment)}<div class="appt-actions" data-card-actions>${actions}</div>${panelsHtml(appointment)}</div>`;
 }
 
 // 被別人改過要看得出來：只比這幾個會讓卡片內容不同的欄位。
@@ -265,8 +277,17 @@ export function isCardDirty() {
 function setOpen(row, open) {
   row.classList.toggle('is-open', open);
   for (const button of row.querySelectorAll('[data-appointment-open]'))
-    if (button.localName === 'button')
+    if (button.localName === 'button') {
       button.setAttribute('aria-expanded', String(open));
+      // 找預約的按鈕：開著就寫「收合」。
+      if (button.classList.contains('appt-open')) {
+        button.textContent = open ? '收合' : '打開';
+        button.setAttribute(
+          'aria-label',
+          `${open ? '收合' : '打開'} ${button.dataset.who ?? ''} 的預約`
+        );
+      }
+    }
 }
 
 function onKey(event) {
@@ -478,10 +499,12 @@ export function keepCardAcross(container, redraw) {
     detail.querySelector('[data-card-facts]').innerHTML = assertRenderable(
       factsHtml(state, appointment)
     );
+    const parts = actionParts(state, appointment, { find });
     detail.querySelector('[data-card-actions]').innerHTML = assertRenderable(
-      cardActions(state, appointment, { find })
-        .map((action) => actionHtml(state, appointment, action))
-        .join('')
+      parts.rest
+    );
+    detail.querySelector('[data-card-primary]').innerHTML = assertRenderable(
+      parts.primary
     );
     const notes = detail.querySelector('.appt-notes');
     if (notes !== null) {

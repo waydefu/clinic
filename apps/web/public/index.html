@@ -335,18 +335,14 @@
             <div class="today-nav">
               <button
                 id="today-prev"
-                class="button button-secondary"
+                class="today-step"
                 type="button"
                 aria-label="前一天"
               >
-                <span data-icon="chevronLeft" aria-hidden="true"></span>前一天
+                <span data-icon="chevronLeft" aria-hidden="true"></span>
               </button>
-              <button
-                id="today-pick"
-                class="button button-secondary"
-                type="button"
-              >
-                選日期
+              <button id="today-pick" class="today-pick" type="button">
+                <span data-icon="calendar" aria-hidden="true"></span>選日期
               </button>
               <input
                 id="today-date"
@@ -357,18 +353,13 @@
               />
               <button
                 id="today-next"
-                class="button button-secondary"
+                class="today-step"
                 type="button"
                 aria-label="後一天"
               >
-                後一天<span data-icon="chevronRight" aria-hidden="true"></span>
+                <span data-icon="chevronRight" aria-hidden="true"></span>
               </button>
-              <button
-                id="today-back"
-                class="button button-secondary"
-                type="button"
-                hidden
-              >
+              <button id="today-back" class="today-pick" type="button" hidden>
                 回到今天
               </button>
             </div>
@@ -506,12 +497,11 @@
           </div>
           <div id="appointment-filters" class="find-tools">
             <label class="find-search"
-              >搜尋<input
+              >姓名、電話或病歷號<input
                 id="appointment-search"
                 type="search"
                 inputmode="search"
                 autocomplete="off"
-                placeholder="姓名、電話或病歷號"
             /></label>
             <label
               >狀態<select id="appointment-status-filter">
@@ -526,7 +516,7 @@
               </select></label
             ><label
               >掛號別<select id="appointment-kind-filter">
-                <option value="all">全部掛號別</option>
+                <option value="all">全部</option>
                 <option value="initial">初診</option>
                 <option value="follow_up">回診</option>
               </select></label
@@ -577,22 +567,22 @@
           >
             <button
               id="appointment-page-prev"
-              class="button button-secondary"
+              class="page-step"
               type="button"
               aria-controls="appointments"
               aria-label="上一頁預約"
             >
-              上一頁
+              <span data-icon="chevronLeft" aria-hidden="true"></span>上一頁
             </button>
             <span id="appointment-page-status">第 1 頁，共 1 頁</span>
             <button
               id="appointment-page-next"
-              class="button button-secondary"
+              class="page-step"
               type="button"
               aria-controls="appointments"
               aria-label="下一頁預約"
             >
-              下一頁
+              下一頁<span data-icon="chevronRight" aria-hidden="true"></span>
             </button>
           </nav>
           <div
