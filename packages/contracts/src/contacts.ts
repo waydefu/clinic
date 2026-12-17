@@ -80,8 +80,12 @@ export const ContactRowSchema = z
   .strict()
   .refine(
     (row) =>
-      (row.target.kind === 'follow_up') === (row.reason === 'follow_up_unbooked'),
-    { message: 'A follow-up target and the follow_up_unbooked reason go together.' }
+      (row.target.kind === 'follow_up') ===
+      (row.reason === 'follow_up_unbooked'),
+    {
+      message:
+        'A follow-up target and the follow_up_unbooked reason go together.'
+    }
   );
 
 export const ListContactsResponseSchema = z

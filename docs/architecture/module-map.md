@@ -24,6 +24,7 @@
 | --- | --- | --- | --- |
 | `appointments/` | 預約的建立、改期、取消、到診、未到、備註、回診決定、諮詢師指派、注意標記 | `appointments`、`follow_ups`、`patient_follow_up_states`、每位病人與每支手機的預約占用；存取在 `firestore/booking.repository.ts`（讀取與轉呼叫）與 `firestore/booking/`（寫入，依操作分檔）、`firestore/phone-booking-guards.ts` | `appointment.controller.ts` |
 | `consultants/` | 諮詢師名單 | `consultants`；存取在 `firestore/consultant.repository.ts` | `consultant.controller.ts` |
+| `contacts/` | 要聯絡的客人清單：診所改期取消、回診沒約、過時沒處理；登記結果、轉交 | 沒有自己的集合：狀態在 `appointments` 與 `patient_follow_up_states` 的選填 `contact`；存取在 `firestore/contact.repository.ts`，改期取消時由 `firestore/booking/contact-write.ts` 同交易寫入 | `contact.controller.ts` |
 | `schedule/` | 營業時間發布、時段產生 | 發布的班表與時段；存取在 `firestore/schedule.repository.ts` | `schedule.controller.ts` |
 | `patients/` | 找出或建立病人、合併、回診身分確認 | `patients`、查詢索引、`return_sessions` | `patient-directory.ts`（由預約流程呼叫） |
 | `calendar/` | 工作臺的日曆審核、日曆來源切換、Google 推播入口 | 待審項目與鏡像；存取在 `firestore/calendar-pilot.repository.ts`、`firestore/clinic-calendar-review.repository.ts` | `calendar-pilot.controller.ts`、`calendar-watch.controller.ts` |

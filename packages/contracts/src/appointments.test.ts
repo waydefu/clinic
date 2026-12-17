@@ -906,8 +906,10 @@ describe('changeRequestedBy (CONTACT-TASKS-2026-12-17)', () => {
         }).success
       ).toBe(true);
       expect(
-        CancelAppointmentRouteRequestSchema.safeParse({ ...key, changeRequestedBy })
-          .success
+        CancelAppointmentRouteRequestSchema.safeParse({
+          ...key,
+          changeRequestedBy
+        }).success
       ).toBe(true);
       // arrive, complete and no-show share CancelAppointmentRequestSchema.
       expect(
@@ -915,15 +917,19 @@ describe('changeRequestedBy (CONTACT-TASKS-2026-12-17)', () => {
           .success
       ).toBe(false);
     }
-    expect(CancelAppointmentRouteRequestSchema.safeParse(key).success).toBe(true);
+    expect(CancelAppointmentRouteRequestSchema.safeParse(key).success).toBe(
+      true
+    );
     expect(CancelAppointmentRequestSchema.safeParse(key).success).toBe(true);
   });
 
   it('refuses any other value or extra field', () => {
     for (const changeRequestedBy of ['staff', '', null, 1])
       expect(
-        CancelAppointmentRouteRequestSchema.safeParse({ ...key, changeRequestedBy })
-          .success
+        CancelAppointmentRouteRequestSchema.safeParse({
+          ...key,
+          changeRequestedBy
+        }).success
       ).toBe(false);
     expect(
       RescheduleAppointmentRequestSchema.safeParse({
@@ -945,8 +951,10 @@ describe('changeRequestedBy (CONTACT-TASKS-2026-12-17)', () => {
     };
     expect(GetAppointmentResponseSchema.safeParse(row).success).toBe(true);
     expect(
-      GetAppointmentResponseSchema.safeParse({ ...row, patientRescheduledAt: 'x' })
-        .success
+      GetAppointmentResponseSchema.safeParse({
+        ...row,
+        patientRescheduledAt: 'x'
+      }).success
     ).toBe(false);
   });
 });

@@ -24,7 +24,8 @@ export const INTERNAL_TEST_CONTROLLERS = Object.freeze([
   'AppointmentController',
   'ScheduleController',
   'ReturnLookupController',
-  'ConsultantController'
+  'ConsultantController',
+  'ContactController'
 ]);
 
 export const DEFERRED_CONTROLLERS = Object.freeze([
@@ -36,6 +37,7 @@ const APPOINTMENT_CONTROLLER = INTERNAL_TEST_CONTROLLERS[0];
 const SCHEDULE_CONTROLLER = INTERNAL_TEST_CONTROLLERS[1];
 const RETURN_LOOKUP_CONTROLLER = INTERNAL_TEST_CONTROLLERS[2];
 const CONSULTANT_CONTROLLER = INTERNAL_TEST_CONTROLLERS[3];
+const CONTACT_CONTROLLER = INTERNAL_TEST_CONTROLLERS[4];
 const BOOK_PILOT_CONTROLLER = DEFERRED_CONTROLLERS[0];
 const CALENDAR_WATCH_CONTROLLER = DEFERRED_CONTROLLERS[1];
 
@@ -62,6 +64,7 @@ export function classifyBookingRouting(sources, entryPath = APP_MODULE_PATH) {
   const scheduleDirect = direct.has(SCHEDULE_CONTROLLER);
   const returnLookupDirect = direct.has(RETURN_LOOKUP_CONTROLLER);
   const consultantDirect = direct.has(CONSULTANT_CONTROLLER);
+  const contactDirect = direct.has(CONTACT_CONTROLLER);
   const bookPilotDirect =
     direct.has(BOOK_PILOT_CONTROLLER) ||
     app.importedModules.includes('BookPilotModule');
@@ -83,6 +86,7 @@ export function classifyBookingRouting(sources, entryPath = APP_MODULE_PATH) {
     scheduleControllerDirectOnAppModule: scheduleDirect,
     returnLookupControllerDirectOnAppModule: returnLookupDirect,
     consultantControllerDirectOnAppModule: consultantDirect,
+    contactControllerDirectOnAppModule: contactDirect,
     bookPilotDirectOnAppModule: bookPilotDirect,
     calendarWatchDirectOnAppModule: watchDirect,
     internalTestAppointmentRouted:
@@ -92,7 +96,9 @@ export function classifyBookingRouting(sources, entryPath = APP_MODULE_PATH) {
     internalTestReturnLookupRouted:
       routedControllers.has(RETURN_LOOKUP_CONTROLLER) && !returnLookupDirect,
     internalTestConsultantRouted:
-      routedControllers.has(CONSULTANT_CONTROLLER) && !consultantDirect
+      routedControllers.has(CONSULTANT_CONTROLLER) && !consultantDirect,
+    internalTestContactRouted:
+      routedControllers.has(CONTACT_CONTROLLER) && !contactDirect
   };
 }
 
@@ -134,6 +140,11 @@ export function deferredBookingRoutingBlockers(truth) {
   if (truth.consultantControllerDirectOnAppModule) {
     blockers.push(
       `${CONSULTANT_CONTROLLER} must not be mounted directly on AppModule.`
+    );
+  }
+  if (truth.contactControllerDirectOnAppModule) {
+    blockers.push(
+      `${CONTACT_CONTROLLER} must not be mounted directly on AppModule.`
     );
   }
   return blockers;

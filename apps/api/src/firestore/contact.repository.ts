@@ -192,8 +192,8 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     ];
     const patients = await this.readPatients(patientIds);
     const names = await this.consultants.readNames([
-      ...contactRows.flatMap((row) =>
-        contactOwnerOf(row.contact, row.facts.consultantId) ?? []
+      ...contactRows.flatMap(
+        (row) => contactOwnerOf(row.contact, row.facts.consultantId) ?? []
       ),
       ...overdue.flatMap((facts) => facts.consultantId ?? []),
       ...followUps.flatMap(
@@ -247,7 +247,9 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
           : { serviceIds: [...facts.serviceIds] }),
         ...person(facts.patientId),
         ...consultant(contactOwnerOf(contact, facts.consultantId)),
-        ...(contact.openedAt === undefined ? {} : { openedAt: contact.openedAt }),
+        ...(contact.openedAt === undefined
+          ? {}
+          : { openedAt: contact.openedAt }),
         ...(contact.lastOutcome === undefined
           ? {}
           : { lastOutcome: contact.lastOutcome }),
@@ -417,11 +419,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       );
       transaction.create(
         idempotencyRef,
-        planIdempotencyRecord(
-          command.idempotency,
-          loaded.auditResourceId,
-          now
-        )
+        planIdempotencyRecord(command.idempotency, loaded.auditResourceId, now)
       );
       return { target, revision: plan.record.revision, open: plan.open };
     });
@@ -529,7 +527,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     for (const state of states) {
       const stored = state.data();
       pointer(followUpActivePointerId(stored));
-      const source = stored?.['sourceAppointmentId'];
+      const source: unknown = stored?.['sourceAppointmentId'];
       pointer(typeof source === 'string' ? source : undefined);
     }
     const documents = new Map(
@@ -563,13 +561,19 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       const sourceDocument = documents.get(sourceId);
       if (!followUpSourceOwnerCompatible(sourceDocument?.data(), patientId))
         continue;
+      const contact = followUpContactOf(
+        parseContactRecord(stored?.['contact']),
+        {
+          sourceAppointmentId: sourceId,
+          sourceFollowUpId: followUp.sourceFollowUpId
+        }
+      );
+      // Reached or asked not to be contacted: this round's task is finished.
+      if (contact?.settledAt !== undefined) continue;
       rows.push({
         patientId,
         sourceAppointmentId: sourceId,
-        contact: followUpContactOf(parseContactRecord(stored?.['contact']), {
-          sourceAppointmentId: sourceId,
-          sourceFollowUpId: followUp.sourceFollowUpId
-        }),
+        contact,
         source:
           sourceDocument?.exists === true
             ? this.factsOf(sourceDocument, false)
@@ -625,7 +629,8 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       return undefined;
     const dueAt: unknown = data['followUpDueAt'];
     const serviceIds =
-      record.itemIds ?? (record.itemId === undefined ? undefined : [record.itemId]);
+      record.itemIds ??
+      (record.itemId === undefined ? undefined : [record.itemId]);
     return {
       id: document.id,
       patientId: record.patientId,
@@ -668,7 +673,9 @@ function notFound(): DomainError {
 }
 
 function isArchived(patient: Record<string, unknown> | undefined): boolean {
-  return patient?.['archivedAt'] !== undefined && patient['archivedAt'] !== null;
+  return (
+    patient?.['archivedAt'] !== undefined && patient['archivedAt'] !== null
+  );
 }
 
 function openOf(

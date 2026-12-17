@@ -38,7 +38,8 @@ import {
 import { AuthorizationDeniedError } from '../platform/errors/api-error.js';
 import {
   createAppointmentIdempotency,
-  rescheduleAppointmentIdempotency
+  rescheduleAppointmentIdempotency,
+  transitionAppointmentIdempotency
 } from '../idempotency/appointment-idempotency.js';
 import type { AppointmentAuthorizationPolicy } from './appointment.policy.js';
 import type {
@@ -3292,6 +3293,114 @@ describe('privacy notice record (C-05)', () => {
 
     expect(reserve.mock.calls[0]?.[0].audit.policyVersion).toBe(
       reserve.mock.calls[0]?.[2]?.privacyNotice?.version
+    );
+  });
+});
+
+describe('changeRequestedBy on reschedule and cancel (CONTACT-TASKS-2026-12-17)', () => {
+  const staff: AuthenticationContext = {
+    actorId: 'actor_staff_001',
+    actorRole: 'test_front_desk'
+  };
+  const anonymous: AuthenticationContext = {
+    actorId: 'anonymous',
+    actorRole: 'patient'
+  };
+
+  it.each([
+    ['reschedule', 'patient'],
+    ['reschedule', 'clinic'],
+    ['cancel', 'patient'],
+    ['cancel', 'clinic']
+  ] as const)(
+    'refuses a verified patient or anonymous caller naming it on %s (%s)',
+    async (route, changeRequestedBy) => {
+      const { reschedule, transition, service } = createBoundary();
+      for (const caller of [AUTHENTICATION, anonymous]) {
+        const call =
+          route === 'reschedule'
+            ? service.reschedule(
+                'appointment_server_001',
+                { ...RESCHEDULE_COMMAND, changeRequestedBy },
+                caller
+              )
+            : service.cancel(
+                'appointment_server_001',
+                { ...CANCEL_COMMAND, changeRequestedBy },
+                caller
+              );
+        await expect(call).rejects.toBeInstanceOf(AuthorizationDeniedError);
+      }
+      expect(reschedule).not.toHaveBeenCalled();
+      expect(transition).not.toHaveBeenCalled();
+    }
+  );
+
+  it('passes staff naming it to the request, the hash and the audit reason', async () => {
+    const { reschedule, transition, service } = createBoundary();
+    await service.reschedule(
+      'appointment_server_001',
+      { ...RESCHEDULE_COMMAND, changeRequestedBy: 'patient' },
+      staff
+    );
+    await service.cancel(
+      'appointment_server_001',
+      { ...CANCEL_COMMAND, changeRequestedBy: 'clinic' },
+      staff
+    );
+    expect(reschedule.mock.calls[0]?.[0]).toMatchObject({
+      changeRequestedBy: 'patient',
+      audit: { reasonCode: 'change_requested_by_patient' }
+    });
+    expect(transition.mock.calls[0]?.[0]).toMatchObject({
+      transition: 'cancel',
+      changeRequestedBy: 'clinic',
+      audit: { reasonCode: 'change_requested_by_clinic' }
+    });
+  });
+
+  it('treats staff who say nothing as the clinic and keeps the old hash and null reason', async () => {
+    const { reschedule, transition, service } = createBoundary();
+    await service.reschedule(
+      'appointment_server_001',
+      RESCHEDULE_COMMAND,
+      staff
+    );
+    await service.cancel('appointment_server_001', CANCEL_COMMAND, staff);
+    const moved = reschedule.mock.calls[0]?.[0];
+    const cancelled = transition.mock.calls[0]?.[0];
+    expect(moved).not.toHaveProperty('changeRequestedBy');
+    expect(cancelled).not.toHaveProperty('changeRequestedBy');
+    expect(moved?.audit.reasonCode).toBeNull();
+    expect(cancelled?.audit.reasonCode).toBeNull();
+    expect(moved?.idempotency.requestHash).toBe(
+      rescheduleAppointmentIdempotency({
+        key: RESCHEDULE_COMMAND.idempotencyKey,
+        actorId: staff.actorId,
+        appointmentId: 'appointment_server_001',
+        targetSlotId: RESCHEDULE_COMMAND.targetSlotId
+      }).requestHash
+    );
+    expect(cancelled?.idempotency.requestHash).toBe(
+      transitionAppointmentIdempotency({
+        key: CANCEL_COMMAND.idempotencyKey,
+        actorId: staff.actorId,
+        appointmentId: 'appointment_server_001',
+        transition: 'cancel'
+      }).requestHash
+    );
+  });
+
+  it('never lets arrive, complete or no-show carry it', async () => {
+    const { transition, service } = createBoundary();
+    transition.mockResolvedValueOnce({
+      appointmentId: 'appointment_server_001',
+      replayed: false,
+      status: 'arrived'
+    });
+    await service.arrive('appointment_server_001', CANCEL_COMMAND, staff);
+    expect(transition.mock.calls[0]?.[0]).not.toHaveProperty(
+      'changeRequestedBy'
     );
   });
 });

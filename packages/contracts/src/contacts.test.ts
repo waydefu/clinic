@@ -31,23 +31,32 @@ describe('contact list contracts (CONTACT-TASKS-2026-12-17)', () => {
       nextCallOn: '2026-12-23'
     };
     expect(
-      ListContactsResponseSchema.safeParse({ contacts: [row], truncated: false })
-        .success
+      ListContactsResponseSchema.safeParse({
+        contacts: [row],
+        truncated: false
+      }).success
     ).toBe(true);
     expect(
-      ListContactsResponseSchema.safeParse({ contacts: [], truncated: true }).success
+      ListContactsResponseSchema.safeParse({ contacts: [], truncated: true })
+        .success
     ).toBe(true);
-    expect(ListContactsResponseSchema.safeParse({ contacts: [] }).success).toBe(false);
+    expect(ListContactsResponseSchema.safeParse({ contacts: [] }).success).toBe(
+      false
+    );
   });
 
   it('refuses extra fields on rows and a follow-up target with another reason', () => {
     const row = { target: TARGET, reason: 'overdue', revision: 0 };
     const list = (contact: unknown) =>
-      ListContactsResponseSchema.safeParse({ contacts: [contact], truncated: false })
-        .success;
+      ListContactsResponseSchema.safeParse({
+        contacts: [contact],
+        truncated: false
+      }).success;
     expect(list(row)).toBe(true);
     expect(list({ ...row, note: 'free text' })).toBe(false);
-    expect(list({ ...row, patient: { name: 'a', birthDate: '1990-01-01' } })).toBe(false);
+    expect(
+      list({ ...row, patient: { name: 'a', birthDate: '1990-01-01' } })
+    ).toBe(false);
     expect(list({ ...row, reason: 'follow_up_unbooked' })).toBe(false);
     expect(
       list({ ...row, target: { kind: 'follow_up', id: 'patient_001' } })
@@ -69,7 +78,9 @@ describe('contact list contracts (CONTACT-TASKS-2026-12-17)', () => {
       outcome: 'call_later',
       nextCallOn: '2026-12-23'
     };
-    expect(RecordContactOutcomeRequestSchema.safeParse(request).success).toBe(true);
+    expect(RecordContactOutcomeRequestSchema.safeParse(request).success).toBe(
+      true
+    );
     for (const broken of [
       { ...request, outcome: 'maybe' },
       { ...request, expectedRevision: -1 },
@@ -81,29 +92,53 @@ describe('contact list contracts (CONTACT-TASKS-2026-12-17)', () => {
       { ...request, target: { ...TARGET, kind: 'patient' } },
       { ...request, idempotencyKey: undefined }
     ])
-      expect(RecordContactOutcomeRequestSchema.safeParse(broken).success).toBe(false);
+      expect(RecordContactOutcomeRequestSchema.safeParse(broken).success).toBe(
+        false
+      );
   });
 
   it('takes a consultant id or null for the owner and nothing else', () => {
-    const request = { ...KEY, target: TARGET, expectedRevision: 0, consultantId: null };
-    expect(AssignContactOwnerRequestSchema.safeParse(request).success).toBe(true);
+    const request = {
+      ...KEY,
+      target: TARGET,
+      expectedRevision: 0,
+      consultantId: null
+    };
+    expect(AssignContactOwnerRequestSchema.safeParse(request).success).toBe(
+      true
+    );
     expect(
-      AssignContactOwnerRequestSchema.safeParse({ ...request, consultantId: 'consultant_001' })
-        .success
+      AssignContactOwnerRequestSchema.safeParse({
+        ...request,
+        consultantId: 'consultant_001'
+      }).success
     ).toBe(true);
     expect(
-      AssignContactOwnerRequestSchema.safeParse({ ...request, consultantId: 'bad id' }).success
+      AssignContactOwnerRequestSchema.safeParse({
+        ...request,
+        consultantId: 'bad id'
+      }).success
     ).toBe(false);
     expect(
-      AssignContactOwnerRequestSchema.safeParse({ ...request, displayName: 'x' }).success
+      AssignContactOwnerRequestSchema.safeParse({
+        ...request,
+        displayName: 'x'
+      }).success
     ).toBe(false);
     expect(
-      ContactChangeResponseSchema.safeParse({ target: TARGET, revision: 3, open: true })
-        .success
+      ContactChangeResponseSchema.safeParse({
+        target: TARGET,
+        revision: 3,
+        open: true
+      }).success
     ).toBe(true);
     expect(
-      ContactChangeResponseSchema.safeParse({ target: TARGET, revision: 3, open: true, patientId: 'p' })
-        .success
+      ContactChangeResponseSchema.safeParse({
+        target: TARGET,
+        revision: 3,
+        open: true,
+        patientId: 'p'
+      }).success
     ).toBe(false);
   });
 });

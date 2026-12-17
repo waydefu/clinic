@@ -42,10 +42,18 @@ describe('parseContactRecord', () => {
     expect(parseContactRecord([])).toBeUndefined();
     expect(parseContactRecord({ revision: -1 })).toBeUndefined();
     expect(parseContactRecord({ revision: 1, name: 'x' })).toBeUndefined();
-    expect(parseContactRecord({ revision: 1, openUntil: 'soon' })).toBeUndefined();
-    expect(parseContactRecord({ revision: 1, nextCallOn: '2026-02-31' })).toBeUndefined();
-    expect(parseContactRecord({ revision: 1, lastOutcome: 'ok' })).toBeUndefined();
-    expect(parseContactRecord({ revision: 1, ownerConsultantId: 'a/b' })).toBeUndefined();
+    expect(
+      parseContactRecord({ revision: 1, openUntil: 'soon' })
+    ).toBeUndefined();
+    expect(
+      parseContactRecord({ revision: 1, nextCallOn: '2026-02-31' })
+    ).toBeUndefined();
+    expect(
+      parseContactRecord({ revision: 1, lastOutcome: 'ok' })
+    ).toBeUndefined();
+    expect(
+      parseContactRecord({ revision: 1, ownerConsultantId: 'a/b' })
+    ).toBeUndefined();
   });
 });
 
@@ -102,7 +110,13 @@ describe('planAppointmentContact', () => {
       previousStartsAt: '2026-12-22T02:00:00.000Z',
       startsAt: '2026-12-23T02:00:00.000Z'
     });
-    existing = { ...existing!, ownerConsultantId: 'consultant_001', lastOutcome: 'no_answer', lastOutcomeAt: NOW, nextCallOn: '2026-12-21' };
+    existing = {
+      ...existing!,
+      ownerConsultantId: 'consultant_001',
+      lastOutcome: 'no_answer',
+      lastOutcomeAt: NOW,
+      nextCallOn: '2026-12-21'
+    };
     existing = planAppointmentContact({
       ...clinic,
       existing,
@@ -129,7 +143,11 @@ describe('planAppointmentContact', () => {
   it('uses the pre-change time when the earlier contact has ended', () => {
     const record = planAppointmentContact({
       ...clinic,
-      existing: { revision: 4, settledAt: NOW, previousStartsAt: '2026-12-01T02:00:00.000Z' },
+      existing: {
+        revision: 4,
+        settledAt: NOW,
+        previousStartsAt: '2026-12-01T02:00:00.000Z'
+      },
       previousStartsAt: '2026-12-23T02:00:00.000Z',
       startsAt: '2026-12-24T02:00:00.000Z'
     });
@@ -183,7 +201,9 @@ describe('planAppointmentContact', () => {
 
   it('is open exactly until openUntil', () => {
     const record = { revision: 1, openUntil: NOW };
-    expect(isAppointmentContactOpen(record, '2026-12-20T03:59:59.999Z')).toBe(true);
+    expect(isAppointmentContactOpen(record, '2026-12-20T03:59:59.999Z')).toBe(
+      true
+    );
     expect(isAppointmentContactOpen(record, NOW)).toBe(false);
     expect(isAppointmentContactOpen(undefined, NOW)).toBe(false);
   });
@@ -191,8 +211,12 @@ describe('planAppointmentContact', () => {
 
 describe('changeRequestedByOf', () => {
   it('trusts only the verified identity, then the staff declaration, then clinic', () => {
-    expect(changeRequestedByOf({ verifiedPatient: true, declared: 'clinic' })).toBe('patient');
-    expect(changeRequestedByOf({ verifiedPatient: false, declared: 'patient' })).toBe('patient');
+    expect(
+      changeRequestedByOf({ verifiedPatient: true, declared: 'clinic' })
+    ).toBe('patient');
+    expect(
+      changeRequestedByOf({ verifiedPatient: false, declared: 'patient' })
+    ).toBe('patient');
     expect(changeRequestedByOf({ verifiedPatient: false })).toBe('clinic');
   });
 });
@@ -211,7 +235,12 @@ describe('planContactOutcome', () => {
   });
 
   it('keeps the contact open for no_answer and call_later and ends it for reached and do_not_contact', () => {
-    const base = { target: APPOINTMENT, existing: OPEN, expectedRevision: 2, now: NOW };
+    const base = {
+      target: APPOINTMENT,
+      existing: OPEN,
+      expectedRevision: 2,
+      now: NOW
+    };
     const noAnswer = planContactOutcome({ ...base, outcome: 'no_answer' });
     expect(noAnswer).toMatchObject({ ok: true, open: true });
     expect(noAnswer.ok && noAnswer.record).toMatchObject({
@@ -250,25 +279,67 @@ describe('planContactOutcome', () => {
   });
 
   it('requires nextCallOn for call_later, allows it for no_answer, forbids it otherwise', () => {
-    const base = { target: APPOINTMENT, existing: OPEN, expectedRevision: 2, now: NOW };
+    const base = {
+      target: APPOINTMENT,
+      existing: OPEN,
+      expectedRevision: 2,
+      now: NOW
+    };
     const bad = { ok: false, reason: 'invalid_next_call_on' };
     expect(planContactOutcome({ ...base, outcome: 'call_later' })).toEqual(bad);
-    expect(planContactOutcome({ ...base, outcome: 'reached', nextCallOn: '2026-12-21' })).toEqual(bad);
-    expect(planContactOutcome({ ...base, outcome: 'do_not_contact', nextCallOn: '2026-12-21' })).toEqual(bad);
-    expect(planContactOutcome({ ...base, outcome: 'no_answer', nextCallOn: '2026-12-21' }).ok).toBe(true);
+    expect(
+      planContactOutcome({
+        ...base,
+        outcome: 'reached',
+        nextCallOn: '2026-12-21'
+      })
+    ).toEqual(bad);
+    expect(
+      planContactOutcome({
+        ...base,
+        outcome: 'do_not_contact',
+        nextCallOn: '2026-12-21'
+      })
+    ).toEqual(bad);
+    expect(
+      planContactOutcome({
+        ...base,
+        outcome: 'no_answer',
+        nextCallOn: '2026-12-21'
+      }).ok
+    ).toBe(true);
   });
 
   it('judges nextCallOn by the Taipei date, with today allowed and a year ahead the limit', () => {
-    const base = { target: APPOINTMENT, existing: OPEN, expectedRevision: 2, outcome: 'call_later' } as const;
+    const base = {
+      target: APPOINTMENT,
+      existing: OPEN,
+      expectedRevision: 2,
+      outcome: 'call_later'
+    } as const;
     // 2026-12-20T17:00Z is already 2026-12-21 in Taipei.
     const lateUtc = '2026-12-20T17:00:00.000Z';
-    expect(planContactOutcome({ ...base, now: lateUtc, nextCallOn: '2026-12-20' }).ok).toBe(false);
-    expect(planContactOutcome({ ...base, now: lateUtc, nextCallOn: '2026-12-21' }).ok).toBe(true);
-    expect(planContactOutcome({ ...base, now: NOW, nextCallOn: '2026-12-19' }).ok).toBe(false);
-    expect(planContactOutcome({ ...base, now: NOW, nextCallOn: '2027-12-20' }).ok).toBe(true);
-    expect(planContactOutcome({ ...base, now: NOW, nextCallOn: '2027-12-21' }).ok).toBe(false);
-    expect(planContactOutcome({ ...base, now: NOW, nextCallOn: '2026-02-31' }).ok).toBe(false);
-    expect(planContactOutcome({ ...base, now: NOW, nextCallOn: '2026-12-2' }).ok).toBe(false);
+    expect(
+      planContactOutcome({ ...base, now: lateUtc, nextCallOn: '2026-12-20' }).ok
+    ).toBe(false);
+    expect(
+      planContactOutcome({ ...base, now: lateUtc, nextCallOn: '2026-12-21' }).ok
+    ).toBe(true);
+    expect(
+      planContactOutcome({ ...base, now: NOW, nextCallOn: '2026-12-19' }).ok
+    ).toBe(false);
+    expect(
+      planContactOutcome({ ...base, now: NOW, nextCallOn: '2027-12-20' }).ok
+    ).toBe(true);
+    expect(
+      planContactOutcome({ ...base, now: NOW, nextCallOn: '2027-12-21' }).ok
+    ).toBe(false);
+    expect(
+      planContactOutcome({ ...base, now: NOW, nextCallOn: '2026-02-31' }).ok
+    ).toBe(false);
+    expect(
+      planContactOutcome({ ...base, now: NOW, nextCallOn: '2026-12-2' }).ok
+    ).toBe(false);
   });
 
   it('starts a follow-up record at revision 0 bound to the round', () => {
@@ -303,28 +374,73 @@ describe('planContactOutcome', () => {
 
 describe('followUpContactOf', () => {
   it('ignores a record from another round', () => {
-    const record = { revision: 3, sourceAppointmentId: 'appt_old', sourceFollowUpId: 'fu_old' };
-    expect(followUpContactOf(record, { sourceAppointmentId: 'appt_old', sourceFollowUpId: 'fu_old' })).toBe(record);
-    expect(followUpContactOf(record, { sourceAppointmentId: 'appt_new', sourceFollowUpId: 'fu_old' })).toBeUndefined();
-    expect(followUpContactOf(record, { sourceAppointmentId: 'appt_old', sourceFollowUpId: 'fu_new' })).toBeUndefined();
+    const record = {
+      revision: 3,
+      sourceAppointmentId: 'appt_old',
+      sourceFollowUpId: 'fu_old'
+    };
+    expect(
+      followUpContactOf(record, {
+        sourceAppointmentId: 'appt_old',
+        sourceFollowUpId: 'fu_old'
+      })
+    ).toBe(record);
+    expect(
+      followUpContactOf(record, {
+        sourceAppointmentId: 'appt_new',
+        sourceFollowUpId: 'fu_old'
+      })
+    ).toBeUndefined();
+    expect(
+      followUpContactOf(record, {
+        sourceAppointmentId: 'appt_old',
+        sourceFollowUpId: 'fu_new'
+      })
+    ).toBeUndefined();
     expect(followUpContactOf(record, {})).toBeUndefined();
-    expect(followUpContactOf(undefined, { sourceAppointmentId: 'appt_old' })).toBeUndefined();
+    expect(
+      followUpContactOf(undefined, { sourceAppointmentId: 'appt_old' })
+    ).toBeUndefined();
   });
 });
 
 describe('planContactOwner', () => {
   it('changes or clears the owner and checks the revision', () => {
     const base = { target: APPOINTMENT, existing: OPEN, now: NOW };
-    const moved = planContactOwner({ ...base, expectedRevision: 2, ownerConsultantId: 'consultant_002' });
-    expect(moved.ok && moved.record).toMatchObject({ revision: 3, ownerConsultantId: 'consultant_002' });
-    const cleared = planContactOwner({ ...base, expectedRevision: 2, ownerConsultantId: null });
-    expect(cleared.ok && cleared.record).not.toHaveProperty('ownerConsultantId');
-    expect(planContactOwner({ ...base, expectedRevision: 1, ownerConsultantId: null })).toEqual({
+    const moved = planContactOwner({
+      ...base,
+      expectedRevision: 2,
+      ownerConsultantId: 'consultant_002'
+    });
+    expect(moved.ok && moved.record).toMatchObject({
+      revision: 3,
+      ownerConsultantId: 'consultant_002'
+    });
+    const cleared = planContactOwner({
+      ...base,
+      expectedRevision: 2,
+      ownerConsultantId: null
+    });
+    expect(cleared.ok && cleared.record).not.toHaveProperty(
+      'ownerConsultantId'
+    );
+    expect(
+      planContactOwner({
+        ...base,
+        expectedRevision: 1,
+        ownerConsultantId: null
+      })
+    ).toEqual({
       ok: false,
       reason: 'revision_conflict'
     });
     expect(
-      planContactOwner({ ...base, existing: undefined, expectedRevision: 0, ownerConsultantId: 'consultant_002' })
+      planContactOwner({
+        ...base,
+        existing: undefined,
+        expectedRevision: 0,
+        ownerConsultantId: 'consultant_002'
+      })
     ).toEqual({ ok: false, reason: 'closed' });
   });
 
@@ -343,7 +459,9 @@ describe('planContactOwner', () => {
 describe('listing rules', () => {
   it('follows the transferred owner, else the appointment consultant', () => {
     expect(contactOwnerOf(OPEN, 'consultant_009')).toBe('consultant_001');
-    expect(contactOwnerOf({ revision: 1 }, 'consultant_009')).toBe('consultant_009');
+    expect(contactOwnerOf({ revision: 1 }, 'consultant_009')).toBe(
+      'consultant_009'
+    );
     expect(contactOwnerOf(undefined, undefined)).toBeUndefined();
   });
 
@@ -358,19 +476,72 @@ describe('listing rules', () => {
   });
 
   it('calls an unfinished appointment overdue with no age limit', () => {
-    expect(isOverdueAppointment({ status: 'confirmed', startsAt: '2026-12-20T03:59:00.000Z' }, NOW)).toBe(true);
-    expect(isOverdueAppointment({ status: 'confirmed', startsAt: '2026-01-02T02:00:00.000Z' }, NOW)).toBe(true);
-    expect(isOverdueAppointment({ status: 'cancellation_requested', startsAt: '2026-12-01T02:00:00.000Z' }, NOW)).toBe(true);
-    expect(isOverdueAppointment({ status: 'confirmed', startsAt: '2026-12-20T04:00:00.000Z' }, NOW)).toBe(false);
-    expect(isOverdueAppointment({ status: 'completed', startsAt: '2026-01-02T02:00:00.000Z' }, NOW)).toBe(false);
+    expect(
+      isOverdueAppointment(
+        { status: 'confirmed', startsAt: '2026-12-20T03:59:00.000Z' },
+        NOW
+      )
+    ).toBe(true);
+    expect(
+      isOverdueAppointment(
+        { status: 'confirmed', startsAt: '2026-01-02T02:00:00.000Z' },
+        NOW
+      )
+    ).toBe(true);
+    expect(
+      isOverdueAppointment(
+        {
+          status: 'cancellation_requested',
+          startsAt: '2026-12-01T02:00:00.000Z'
+        },
+        NOW
+      )
+    ).toBe(true);
+    expect(
+      isOverdueAppointment(
+        { status: 'confirmed', startsAt: '2026-12-20T04:00:00.000Z' },
+        NOW
+      )
+    ).toBe(false);
+    expect(
+      isOverdueAppointment(
+        { status: 'completed', startsAt: '2026-01-02T02:00:00.000Z' },
+        NOW
+      )
+    ).toBe(false);
   });
 
   it('judges arrived by the Taipei day', () => {
     // 16:00Z is 00:00 the next day in Taipei.
-    expect(isOverdueAppointment({ status: 'arrived', startsAt: '2026-12-19T15:59:00.000Z' }, NOW)).toBe(true);
-    expect(isOverdueAppointment({ status: 'arrived', startsAt: '2026-12-19T16:00:00.000Z' }, NOW)).toBe(false);
-    expect(isOverdueAppointment({ status: 'arrived', startsAt: '2026-12-19T03:00:00.000Z' }, NOW)).toBe(true);
-    expect(isOverdueAppointment({ status: 'arrived', startsAt: '2026-12-20T00:00:00.000Z' }, '2026-12-20T15:59:00.000Z')).toBe(false);
-    expect(isOverdueAppointment({ status: 'arrived', startsAt: '2026-12-20T00:00:00.000Z' }, '2026-12-20T16:00:00.000Z')).toBe(true);
+    expect(
+      isOverdueAppointment(
+        { status: 'arrived', startsAt: '2026-12-19T15:59:00.000Z' },
+        NOW
+      )
+    ).toBe(true);
+    expect(
+      isOverdueAppointment(
+        { status: 'arrived', startsAt: '2026-12-19T16:00:00.000Z' },
+        NOW
+      )
+    ).toBe(false);
+    expect(
+      isOverdueAppointment(
+        { status: 'arrived', startsAt: '2026-12-19T03:00:00.000Z' },
+        NOW
+      )
+    ).toBe(true);
+    expect(
+      isOverdueAppointment(
+        { status: 'arrived', startsAt: '2026-12-20T00:00:00.000Z' },
+        '2026-12-20T15:59:00.000Z'
+      )
+    ).toBe(false);
+    expect(
+      isOverdueAppointment(
+        { status: 'arrived', startsAt: '2026-12-20T00:00:00.000Z' },
+        '2026-12-20T16:00:00.000Z'
+      )
+    ).toBe(true);
   });
 });

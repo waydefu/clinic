@@ -76,10 +76,18 @@ export function parseContactRecord(value: unknown): ContactRecord | undefined {
   const raw = value as Record<string, unknown>;
   if (Object.keys(raw).some((key) => !KEYS.has(key))) return undefined;
   const revision = raw['revision'];
-  if (typeof revision !== 'number' || !Number.isInteger(revision) || revision < 0)
+  if (
+    typeof revision !== 'number' ||
+    !Number.isInteger(revision) ||
+    revision < 0
+  )
     return undefined;
   const reason = raw['reason'];
-  if (reason !== undefined && reason !== 'rescheduled' && reason !== 'cancelled')
+  if (
+    reason !== undefined &&
+    reason !== 'rescheduled' &&
+    reason !== 'cancelled'
+  )
     return undefined;
   const outcome = raw['lastOutcome'];
   if (
@@ -97,29 +105,40 @@ export function parseContactRecord(value: unknown): ContactRecord | undefined {
     return undefined;
   for (const key of TIMESTAMP_KEYS) {
     const field = raw[key];
-    if (field !== undefined && (typeof field !== 'string' || !isUtcIsoTimestamp(field)))
+    if (
+      field !== undefined &&
+      (typeof field !== 'string' || !isUtcIsoTimestamp(field))
+    )
       return undefined;
   }
   for (const key of ID_KEYS) {
     const field = raw[key];
-    if (field !== undefined && (typeof field !== 'string' || !OPAQUE_ID.test(field)))
+    if (
+      field !== undefined &&
+      (typeof field !== 'string' || !OPAQUE_ID.test(field))
+    )
       return undefined;
   }
-  const text = (key: (typeof TIMESTAMP_KEYS)[number] | (typeof ID_KEYS)[number]) =>
-    raw[key] as string | undefined;
+  const text = (
+    key: (typeof TIMESTAMP_KEYS)[number] | (typeof ID_KEYS)[number]
+  ) => raw[key] as string | undefined;
   return {
     revision,
     ...(reason === undefined ? {} : { reason }),
     ...(text('openedAt') === undefined ? {} : { openedAt: text('openedAt') }),
-    ...(text('openUntil') === undefined ? {} : { openUntil: text('openUntil') }),
+    ...(text('openUntil') === undefined
+      ? {}
+      : { openUntil: text('openUntil') }),
     ...(text('previousStartsAt') === undefined
       ? {}
       : { previousStartsAt: text('previousStartsAt') }),
-    ...(outcome === undefined ? {} : { lastOutcome: outcome as ContactOutcome }),
+    ...(outcome === undefined
+      ? {}
+      : { lastOutcome: outcome as ContactOutcome }),
     ...(text('lastOutcomeAt') === undefined
       ? {}
       : { lastOutcomeAt: text('lastOutcomeAt') }),
-    ...(nextCallOn === undefined ? {} : { nextCallOn: nextCallOn as string }),
+    ...(nextCallOn === undefined ? {} : { nextCallOn }),
     ...(text('ownerConsultantId') === undefined
       ? {}
       : { ownerConsultantId: text('ownerConsultantId') }),
@@ -245,17 +264,21 @@ export function followUpContactOf(
 }
 
 export type ContactPlanRefusal =
-  | 'revision_conflict'
-  | 'closed'
-  | 'invalid_next_call_on';
+  'revision_conflict' | 'closed' | 'invalid_next_call_on';
 
 export type ContactPlan =
-  | { readonly ok: true; readonly record: ContactRecord; readonly open: boolean }
+  | {
+      readonly ok: true;
+      readonly record: ContactRecord;
+      readonly open: boolean;
+    }
   | { readonly ok: false; readonly reason: ContactPlanRefusal };
 
 function oneYearAfter(date: string): string {
   const [year = 0, month = 1, day = 1] = date.split('-').map(Number);
-  return new Date(Date.UTC(year + 1, month - 1, day)).toISOString().slice(0, 10);
+  return new Date(Date.UTC(year + 1, month - 1, day))
+    .toISOString()
+    .slice(0, 10);
 }
 
 function admissible(input: {
@@ -329,10 +352,7 @@ export function planContactOutcome(input: {
     )
       return { ok: false, reason: 'invalid_next_call_on' };
   }
-  const base = without(
-    baseRecord(input.target, input.existing),
-    'nextCallOn'
-  );
+  const base = without(baseRecord(input.target, input.existing), 'nextCallOn');
   const updated: ContactRecord = {
     ...base,
     revision: (input.existing?.revision ?? 0) + 1,

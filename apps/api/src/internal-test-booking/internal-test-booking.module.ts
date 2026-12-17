@@ -223,12 +223,9 @@ export class InternalTestBookingModule {
             authorization: ContactAuthorizationPolicy,
             clock: InternalTestBookingClock
           ) =>
-            new ContactApplicationService(
-              contacts,
-              authorization,
-              clock,
-              { next: opaqueBookingId }
-            )
+            new ContactApplicationService(contacts, authorization, clock, {
+              next: opaqueBookingId
+            })
         },
         options.auth !== undefined && options.sessions !== undefined
           ? {

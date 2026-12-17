@@ -34,6 +34,10 @@ export interface ContactRepositoryPort {
   /** Rows as of `now`; an unreadable document is skipped, never fatal. */
   list(now: string): Promise<ListContactsResponse>;
   /** 404 for a missing target, 409 for a stale revision, an ended or archived one. */
-  recordOutcome(command: RecordContactOutcomeCommand): Promise<ContactChangeResponse>;
-  assignOwner(command: AssignContactOwnerCommand): Promise<ContactChangeResponse>;
+  recordOutcome(
+    command: RecordContactOutcomeCommand
+  ): Promise<ContactChangeResponse>;
+  assignOwner(
+    command: AssignContactOwnerCommand
+  ): Promise<ContactChangeResponse>;
 }

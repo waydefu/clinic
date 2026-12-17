@@ -228,6 +228,30 @@
       "composite": false,
       "owner": "apps/api/src/firestore/calendar-pilot.repository.ts",
       "rationale": "enabled == true is a single-field equality."
+    },
+    {
+      "id": "contacts-open-appointments",
+      "collection": "appointments",
+      "fields": ["contact.openUntil"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/contact.repository.ts",
+      "rationale": "CONTACT-TASKS-2026-12-17: contact.openUntil > now, read through the automatic single-field index of the map field; no composite."
+    },
+    {
+      "id": "contacts-follow-up-required",
+      "collection": "patient_follow_up_states",
+      "fields": ["required"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/contact.repository.ts",
+      "rationale": "required == true is a single-field equality; whether a valid follow-up booking exists is decided in memory."
+    },
+    {
+      "id": "contacts-open-status",
+      "collection": "appointments",
+      "fields": ["status"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/contact.repository.ts",
+      "rationale": "status in the open statuses is a single-field disjunction; start time and Taipei day are judged in memory."
     }
   ]
 }
