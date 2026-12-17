@@ -1551,9 +1551,9 @@ textarea {
 }
 .booking-complete .actions .button {
   flex: none;
-  gap: var(--space-2xs);
-  min-height: 3.25rem;
   /* 放大文字時把寬度讓給字，「Google」才不會被切成兩段。 */
+  gap: min(var(--space-2xs), 2vw);
+  min-height: 3.25rem;
   padding-inline: min(var(--space-sm), 4vw);
   width: 100%;
 }

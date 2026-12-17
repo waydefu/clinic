@@ -3180,6 +3180,62 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     await expect(cards).toHaveCount(0);
   });
 
+  test('a decision still on its way never draws over the logout lock', async ({
+    page
+  }) => {
+    let send: (() => void) | undefined;
+    await mockReview(page, {
+      role: 'manager',
+      decide: async () => {
+        await new Promise<void>((resolve) => {
+          send = resolve;
+        });
+        return false;
+      },
+      deleteSession: async (_count, route) => {
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const cards = page.locator('[data-candidates] > li');
+    await expect(cards).toHaveCount(9);
+    await page.getByRole('button', { name: '新增忙碌時段' }).first().click();
+    await expect.poll(() => send !== undefined).toBe(true);
+    await page.getByRole('button', { name: '登出' }).click();
+    await expect(page.getByRole('button', { name: '重試登出' })).toBeVisible();
+    send!();
+    await page.waitForTimeout(500);
+    await expect(page.getByRole('button', { name: '重試登出' })).toBeVisible();
+    await expect(cards).toHaveCount(0);
+  });
+
+  test('an older retry never brings a resolved list back', async ({ page }) => {
+    const held: import('@playwright/test').Route[] = [];
+    const state = await mockReview(page, {
+      role: 'manager',
+      deliveryFailures: async (count, route) => {
+        if (count === 1) await route.fulfill({ status: 500, json: {} });
+        else if (count === 2) held.push(route);
+        else await route.fulfill({ json: { items: [], truncated: false } });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const section = page.locator('[data-undelivered]');
+    const cards = page.locator('[data-candidates] > li');
+    await section.getByRole('button', { name: '再試一次' }).click();
+    await expect.poll(() => state.deliveryReads).toBe(2);
+    await page.getByRole('button', { name: '重新讀取' }).click();
+    await expect.poll(() => state.deliveryReads).toBe(3);
+    await expect(section).toBeHidden();
+    await held.pop()!.fulfill({ json: UNSENT });
+    await page.waitForTimeout(300);
+    await page.getByRole('button', { name: '新增忙碌時段' }).first().click();
+    await expect(cards).toHaveCount(8);
+    await expect(section).toBeHidden();
+  });
+
   test('an empty answer shows nothing at all', async ({ page }) => {
     const state = await mockReview(page, { role: 'manager' });
     await page.goto('/staff?calendarPilot=1');
