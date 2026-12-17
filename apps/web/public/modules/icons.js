@@ -35,6 +35,14 @@ const paths = {
   me: '<circle cx="12" cy="8.5" r="3.7"/><path d="M5 19.5c.6-3.8 3-5.5 7-5.5s6.4 1.7 7 5.5"/>',
   late: '<path d="M12 3.8 21 19.5H3z"/><path d="M12 10v4.2M12 16.9v.1"/>',
   can: '<circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/>',
+  arrived:
+    '<path d="M20.2 10.2A8.5 8.5 0 1 1 15.5 4.3"/><path d="m8.5 11.5 3.3 3.3L20.5 6"/>',
+  noShow:
+    '<circle cx="12" cy="12" r="8.5" stroke-dasharray="3 3.6"/><path d="M8.5 12h7"/>',
+  tel: '<path d="M7 4.5h2.5L11 8.5l-2 1.5a10.5 10.5 0 0 0 5 5l1.5-2 4 1.5V17a2 2 0 0 1-2.2 2A14.5 14.5 0 0 1 5 6.7 2 2 0 0 1 7 4.5z"/>',
+  print:
+    '<path d="M7.5 9V4.5h9V9M7.5 16H5a1 1 0 0 1-1-1v-5a1 1 0 0 1 1-1h14a1 1 0 0 1 1 1v5a1 1 0 0 1-1 1h-2.5"/><path d="M7.5 13.5h9v6h-9z"/>',
+  bin: '<path d="M5 7h14M9.5 7V4.5h5V7M7 7l.8 12.5h8.4L17 7M10.5 10.5v5.5M13.5 10.5v5.5"/>',
   gear: '<circle cx="12" cy="12" r="2.6"/><circle cx="12" cy="12" r="6.2"/><circle cx="12" cy="12" r="8.4" stroke-width="2.6" stroke-linecap="butt" stroke-dasharray="3.3 3.3"/>'
 };
 

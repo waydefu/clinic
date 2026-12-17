@@ -3,10 +3,9 @@
 
 import { formatTime } from './ui-format.js';
 
-// 展開中的「更多處置」也算：重畫會把剛打開的選單收掉。
-const OPEN_FORM =
-  '#appointments [data-client-form]:not([hidden]), #appointments details[open]';
-const FIELDS = '#appointments, #follow-up-list';
+// 預約卡片裡打開的面板（改期、取消、注意、改回）也算：重畫會把它收掉。
+const OPEN_FORM = '[data-appointment-card] .appt-panel:not([hidden])';
+const FIELDS = '#today-list, #appointments, #follow-up-list';
 
 export function hasUnsentEdits(doc = document) {
   if (doc.activeElement?.matches?.('input, textarea, select')) return true;
