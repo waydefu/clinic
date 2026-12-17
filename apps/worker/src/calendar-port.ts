@@ -44,6 +44,10 @@ export const CLINIC_EVENT_MINUTES = SLOT_DURATION_MINUTES;
  */
 export const CLINIC_EVENT_COLOR_ID = '10';
 
+/** Shown on every clinic event, unless the client is configured otherwise. */
+export const DEFAULT_CLINIC_NAME = '一森渼診所';
+export const DEFAULT_CLINIC_ADDRESS = '臺北市松山區光復北路112號2樓';
+
 /** 依開始時間推算診所端事件的結束時間。 */
 export function clinicEventEnd(startsAt: string): string {
   assertUtcTimestamp(startsAt, 'startsAt');
@@ -155,6 +159,12 @@ export interface CalendarTakeoverPort {
     eventId: string,
     ifMatchEtag: string
   ): Promise<TakeoverDeleteResult>;
+}
+
+/** The takeover port together with the calendar it is bound to. */
+export interface CalendarTakeoverBinding {
+  readonly calendarId: string;
+  readonly port: CalendarTakeoverPort;
 }
 
 export class CalendarError extends Error {

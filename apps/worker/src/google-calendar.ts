@@ -11,6 +11,8 @@ import {
   type CalendarPort,
   type CalendarProjectionOptions,
   type CalendarProjectionRequest,
+  DEFAULT_CLINIC_ADDRESS,
+  DEFAULT_CLINIC_NAME,
   type CalendarTakeoverPort,
   type TakeoverDeleteResult,
   type TakeoverGetResult,
@@ -526,7 +528,8 @@ export function createCloudAdcTokenProvider(
 export class GoogleCalendarClient
   implements CalendarPort, CalendarTakeoverPort
 {
-  private readonly calendarId: string;
+  /** The one calendar this client writes to; takeover calls must name it. */
+  public readonly calendarId: string;
   private readonly getAccessToken: (
     deadlineSignal?: AbortSignal
   ) => Promise<string>;
@@ -539,8 +542,8 @@ export class GoogleCalendarClient
   public constructor(config: GoogleCalendarConfig) {
     this.calendarId = config.calendarId;
     this.getAccessToken = config.getAccessToken;
-    this.clinicName = config.clinicName ?? '一森渼診所';
-    this.clinicAddress = config.clinicAddress ?? '臺北市松山區光復北路112號2樓';
+    this.clinicName = config.clinicName ?? DEFAULT_CLINIC_NAME;
+    this.clinicAddress = config.clinicAddress ?? DEFAULT_CLINIC_ADDRESS;
     this.fetchImpl = config.fetchImpl ?? fetch;
     this.requestTimeoutMs = validatedRequestTimeout(
       config.requestTimeoutMs ?? DEFAULT_GOOGLE_HTTP_TIMEOUT_MS
@@ -785,8 +788,16 @@ export class GoogleCalendarClient
     body: Readonly<Record<string, unknown>>,
     ifMatchEtag: string
   ): Promise<TakeoverPatchResult> {
+    // Taking an event over clears its guest list. That is the only thing the
+    // body may say about guests: an empty list, never a person.
+    const { attendees, ...rest } = body;
     try {
-      assertClinicCalendarPayloadAllowlist(body);
+      if (
+        attendees !== undefined &&
+        !(Array.isArray(attendees) && attendees.length === 0)
+      )
+        throw new Error('Guests are not part of the allowlist.');
+      assertClinicCalendarPayloadAllowlist(rest);
     } catch {
       throw new CalendarError(
         'Calendar patch body is outside the event allowlist.',
@@ -882,7 +893,10 @@ export class GoogleCalendarClient
     };
     if (init.body !== undefined) headers['Content-Type'] = 'application/json';
     if (init.ifMatchEtag !== undefined) headers['If-Match'] = init.ifMatchEtag;
-    const url = `${API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}`;
+    // Never let Google mail guests about a change we make (a write only).
+    const url = `${API_BASE}/calendars/${encodeURIComponent(calendarId)}/events/${encodeURIComponent(eventId)}${
+      init.method === 'GET' ? '' : '?sendUpdates=none'
+    }`;
     const signal = requestSignal(this.requestTimeoutMs, deadlineSignal);
     try {
       const response = await awaitWithAbort(

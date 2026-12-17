@@ -32,8 +32,11 @@ import {
   clinicEventEnd,
   type CalendarAction,
   type CalendarProjectionOptions,
-  type CalendarPort
+  type CalendarProjectionRequest,
+  type CalendarPort,
+  type CalendarTakeoverBinding
 } from './calendar-port.js';
+import { CalendarTakeoverProjector } from './calendar-takeover.js';
 import {
   NO_CALENDAR_TITLE,
   type CalendarTitleSource
@@ -290,8 +293,39 @@ export class OutboxProcessor {
     private readonly random: () => number = Math.random,
     private readonly monotonicNow: () => number = () => performance.now(),
     private readonly workerId: string = randomUUID(),
-    private readonly calendarTitleSource: CalendarTitleSource = NO_CALENDAR_TITLE
-  ) {}
+    private readonly calendarTitleSource: CalendarTitleSource = NO_CALENDAR_TITLE,
+    /**
+     * Where a hand-made event staff turned into a booking is taken over. Without
+     * it no takeover link is read, and every booking gets its own event.
+     */
+    takeover?: CalendarTakeoverBinding
+  ) {
+    this.takeover =
+      takeover === undefined
+        ? undefined
+        : new CalendarTakeoverProjector(db, takeover);
+  }
+
+  private readonly takeover: CalendarTakeoverProjector | undefined;
+
+  /**
+   * The booking's main event: through its takeover link when it has one, else
+   * (or when the takeover leaves the event to a person) the ordinary projection.
+   */
+  private async projectMain(
+    request: CalendarProjectionRequest,
+    options: CalendarProjectionOptions,
+    isFollowUpProjection: boolean,
+    now: string
+  ): Promise<void> {
+    if (
+      this.takeover !== undefined &&
+      !isFollowUpProjection &&
+      (await this.takeover.project(request, now)) === 'handled'
+    )
+      return;
+    await this.calendar.project(request, options);
+  }
 
   /**
    * Observability must never change job delivery semantics. A metrics backend
@@ -736,7 +770,7 @@ export class OutboxProcessor {
               title = undefined;
             }
           }
-          await this.calendar.project(
+          await this.projectMain(
             {
               idempotencyKey: job.idempotencyKey,
               action,
@@ -751,7 +785,9 @@ export class OutboxProcessor {
               bookingKind,
               ...(title === undefined ? {} : { title })
             },
-            projectionOptions
+            projectionOptions,
+            isFollowUpProjection,
+            projectionStartedAt
           );
           // The free "改期" events of this booking: one per listed start
           // except its current one, and none at all once the booking is
@@ -823,7 +859,7 @@ export class OutboxProcessor {
             ) === 'remove';
           if (archivedDuringProjection) {
             if (action === 'upsert') {
-              await this.calendar.project(
+              await this.projectMain(
                 {
                   idempotencyKey: job.idempotencyKey,
                   action: 'cancel',
@@ -839,7 +875,9 @@ export class OutboxProcessor {
                   transparency: 'opaque',
                   bookingKind
                 },
-                projectionOptions
+                projectionOptions,
+                isFollowUpProjection,
+                at()
               );
               if (!isFollowUpProjection) await removeAllHistory();
             }

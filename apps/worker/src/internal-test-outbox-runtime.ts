@@ -6,7 +6,11 @@ import {
 import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 import type { Firestore } from 'firebase-admin/firestore';
 
-import { InMemoryCalendar, type CalendarPort } from './calendar-port.js';
+import {
+  InMemoryCalendar,
+  type CalendarPort,
+  type CalendarTakeoverBinding
+} from './calendar-port.js';
 import { type CalendarTitleSource } from './calendar-title-source.js';
 import {
   OUTBOX_COLLECTION,
@@ -55,6 +59,8 @@ export interface InternalTestOutboxRuntimeOptions {
   readonly clock?: () => string;
   readonly random?: () => number;
   readonly titleSource?: CalendarTitleSource;
+  /** Where hand-made events turned into bookings are taken over. */
+  readonly takeover?: CalendarTakeoverBinding;
   readonly maintenanceControl?: SharedMaintenanceControl;
 }
 
@@ -75,7 +81,8 @@ export function createInternalTestOutboxRuntime(
     options.random ?? Math.random,
     undefined,
     undefined,
-    options.titleSource
+    options.titleSource,
+    options.takeover
   );
   let emptyStreak = 0;
   const maintenanceControl =
