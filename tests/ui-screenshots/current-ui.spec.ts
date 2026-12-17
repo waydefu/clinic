@@ -17,7 +17,6 @@ import {
   createBooking,
   finishVisit,
   login,
-  openDisclosure,
   seedAppointmentCopies,
   showAllAppointments
 } from '../e2e/support/workbench.js';
@@ -325,7 +324,7 @@ async function resetLocalState(page: Page): Promise<void> {
 }
 
 async function decodeImages(page: Page): Promise<void> {
-  await page.locator('img').evaluateAll(async (images) => {
+  await page.locator('img[src]').evaluateAll(async (images) => {
     await Promise.all(
       images.map(async (node) => {
         const image = node as HTMLImageElement;
@@ -450,7 +449,6 @@ async function prepareFilledBookingDetails(page: Page): Promise<void> {
   await page
     .locator('#patient-note')
     .fill('合成截圖基準資料；禁止輸入真實病患資料。');
-  await page.locator('#privacy-consent').check();
   await page.locator('#synthetic-confirmation').check();
   await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
 }
@@ -531,9 +529,8 @@ async function prepareMobileSuccessHeader(page: Page): Promise<void> {
 
 async function prepareCalendarEmpty(page: Page): Promise<void> {
   await login(page, 'admin', { fresh: false });
-  await page.goto('/staff#appointments-section');
-  await openDisclosure(page, '#week-calendar-disclosure');
-  await expect(page.locator('.wv-date-table')).toBeVisible();
+  await page.goto('/staff#week-section');
+  await expect(page.locator('.wk-grid')).toBeVisible();
   await expect(page.locator('#week-view [data-week-event]')).toHaveCount(0);
 }
 
@@ -541,9 +538,8 @@ async function prepareCalendarEvents(page: Page): Promise<void> {
   await login(page, 'admin', { fresh: false });
   await createBooking(page);
   await seedAppointmentCopies(page, 3);
-  await page.goto('/staff#appointments-section');
-  await openDisclosure(page, '#week-calendar-disclosure');
-  await expect(page.locator('.wv-date-table')).toBeVisible();
+  await page.goto('/staff#week-section');
+  await expect(page.locator('.wk-grid')).toBeVisible();
   await expect(page.locator('#week-view [data-week-event]')).toHaveCount(3);
 }
 
@@ -584,18 +580,21 @@ async function prepareCalendarOpenedException(page: Page): Promise<void> {
     return { openedDate, closedDate };
   }, STORAGE_KEY);
   await page.reload();
-  await page.goto('/staff#appointments-section');
-  await openDisclosure(page, '#week-calendar-disclosure');
-  const calendar = page.locator('.wv-date-table');
+  await page.goto('/staff#week-section');
+  const calendar = page.locator('.wk-grid');
   await expect(calendar).toBeVisible();
-  await expect(calendar.locator('thead th')).toHaveCount(4);
-  await expect(calendar.locator('.wv-extra-open')).toContainText('加開');
-  await expect(calendar.locator('.wv-extra-open')).toContainText('09:00–12:00');
+  await expect(calendar.locator('.wk-headcell')).toHaveCount(4);
+  await expect(calendar.locator('.wk-extra')).toContainText('加開');
+  await expect(calendar.locator('.wk-axis')).toContainText('09:00');
   // 表頭日期寫成「7月27日」，與清單同一種寫法（E2b #3、ART-T8）。
   const monthDay = (date: string) =>
     `${Number(date.slice(5, 7))}月${Number(date.slice(8))}日`;
-  await expect(calendar).toContainText(monthDay(expected.openedDate));
-  await expect(calendar).not.toContainText(monthDay(expected.closedDate));
+  await expect(
+    calendar.locator(`[aria-label^="${monthDay(expected.openedDate)} "]`)
+  ).toHaveCount(1);
+  await expect(
+    calendar.locator(`[aria-label^="${monthDay(expected.closedDate)} "]`)
+  ).toHaveCount(0);
 }
 
 async function prepareFollowUpWithCase(page: Page): Promise<void> {
@@ -619,7 +618,7 @@ async function preparePrivacyDialog(page: Page): Promise<void> {
 const scenarios: Scenario[] = [
   {
     file: 'workbench--weekly-calendar-empty--desktop-1280x900--warm.png',
-    route: '/staff#appointments-section',
+    route: '/staff#week-section',
     role: 'admin',
     viewport: DESKTOP,
     state: 'four-open-date-columns-no-events',
@@ -627,7 +626,7 @@ const scenarios: Scenario[] = [
   },
   {
     file: 'workbench--weekly-calendar-opened-exception--desktop-1280x900--warm.png',
-    route: '/staff#appointments-section',
+    route: '/staff#week-section',
     role: 'admin',
     viewport: DESKTOP,
     state: 'normally-closed-Monday-opened-and-Thursday-closed',
@@ -635,7 +634,7 @@ const scenarios: Scenario[] = [
   },
   {
     file: 'workbench--weekly-calendar-events--desktop-1280x900--warm.png',
-    route: '/staff#appointments-section',
+    route: '/staff#week-section',
     role: 'admin',
     viewport: DESKTOP,
     state: 'three-actual-synthetic-events',

@@ -808,7 +808,11 @@ async function main() {
     privacy,
     brandTokens,
     calendarPilot,
-    workbenchSettings
+    workbenchSettings,
+    workbenchDaily,
+    workbenchFollowup,
+    workbenchBooking,
+    workbenchWeek
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -818,7 +822,11 @@ async function main() {
     read('privacy.css'),
     read('brand-tokens.css'),
     read('calendar-pilot.css'),
-    read('workbench-settings.css')
+    read('workbench-settings.css'),
+    read('workbench-daily.css'),
+    read('workbench-followup.css'),
+    read('workbench-booking.css'),
+    read('workbench-week.css')
   ]);
 
   const base = definedTokens(styles);
@@ -839,6 +847,54 @@ async function main() {
         scope: new Set([
           ...withBase(workbench),
           ...definedTokens(workbenchSettings)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-daily.css（今天與找預約的列與卡片）登入後才載入，同樣在 workbench.css 之後。
+    [
+      'workbench-daily.css',
+      {
+        source: workbenchDaily,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchDaily)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-followup.css 是打開回診頁時才載入的那一半，同樣在 workbench.css 之後。
+    [
+      'workbench-followup.css',
+      {
+        source: workbenchFollowup,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchFollowup)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-booking.css 是打開建立預約頁時才載入的那一半，同樣在 workbench.css 之後。
+    [
+      'workbench-booking.css',
+      {
+        source: workbenchBooking,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchBooking)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-week.css 是打開本週頁時才載入的那一半，同樣在 workbench.css 之後。
+    [
+      'workbench-week.css',
+      {
+        source: workbenchWeek,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchWeek)
         ]),
         full: true
       }

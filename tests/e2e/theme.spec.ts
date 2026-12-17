@@ -8,7 +8,9 @@ import {
   chooseCalendarSlot,
   createBooking,
   login,
-  openDisclosure,
+  openBooked,
+  openCard,
+  showPanel,
   suppressDailyNotice
 } from './support/workbench.js';
 
@@ -27,9 +29,10 @@ const THEMES = ['light', 'warm', 'dark'] as const;
 
 test.describe('預設主題與顯式偏好', () => {
   // 2026-10-19（業主「官網與預約頁風格要相同」）：預約頁的預設改為 light，由
-  // <html data-default-theme="light"> 宣告；工作臺、隱私權政策與 404 沒有宣告，
-  // 仍是 warm。兩半都要釘：只釘預約頁，工作臺被連帶改掉也不會有人發現。
-  test('fresh browser：預約頁預設 light，其餘 active surfaces 維持 warm', async ({
+  // <html data-default-theme="light"> 宣告；2026-12-17 工作臺改版也宣告 light。
+  // 隱私權政策與 404 沒有宣告，仍是 warm。兩半都要釘：只釘其中一邊，另一邊被連帶
+  // 改掉也不會有人發現。
+  test('fresh browser：預約頁與工作臺預設 light，其餘 active surfaces 維持 warm', async ({
     page
   }) => {
     await page.goto('/booking');
@@ -38,7 +41,7 @@ test.describe('預設主題與顯式偏好', () => {
     );
 
     for (const [url, theme] of [
-      ['/staff', 'warm'],
+      ['/staff', 'light'],
       ['/booking', 'light'],
       ['/privacy', 'warm'],
       ['/404.html', 'warm']
@@ -156,24 +159,25 @@ test.describe('三個主題', () => {
     expect(new Set(footers.values()).size, `實際值：${painted}`).toBe(3);
   });
 
-  test('工作臺 hero 的底色會隨主題改變', async ({ page }) => {
-    const heroes = new Map<string, string>();
+  test('工作臺側欄的淡彩底會隨主題改變', async ({ page }) => {
+    const sidebars = new Map<string, string>();
 
     for (const theme of THEMES) {
       await applyTheme(page, '/staff', theme);
+      // 側欄是淡彩漸層（background-image），三個主題各有一組色。
       const background = await page
-        .locator('.hero-panel')
+        .locator('.topbar')
         .evaluate(
-          (element) => window.getComputedStyle(element).backgroundColor
+          (element) => window.getComputedStyle(element).backgroundImage
         );
-      heroes.set(theme, background);
-      expect(background).not.toBe('rgba(0, 0, 0, 0)');
+      sidebars.set(theme, background);
+      expect(background).toContain('linear-gradient');
     }
 
-    const painted = [...heroes]
+    const painted = [...sidebars]
       .map(([theme, gradient]) => `${theme}=${gradient}`)
       .join(' | ');
-    expect(new Set(heroes.values()).size, `實際值：${painted}`).toBe(3);
+    expect(new Set(sidebars.values()).size, `實際值：${painted}`).toBe(3);
   });
 
   test('品牌標誌與健保標章都真的載入了', async ({ page }) => {
@@ -399,42 +403,38 @@ test.describe('動效系統', () => {
       await page.locator('#login-view button[type="submit"]').click();
       await expect(page.locator('#logout')).toBeVisible();
 
-      await page.goto('/staff#appointments-section');
-      await page.locator('#booking-workflow').evaluate((element) => {
-        (element as HTMLDetailsElement).open = true;
-      });
+      await page.goto('/staff#booking-section');
       await page.locator('#booking-name').fill('動效測試');
       await page.locator('#booking-phone').fill('0912345678');
       await page.locator('#booking-birth-month').fill('05');
       await page.locator('#booking-birth-day').fill('20');
-      await page.locator('#booking-nationality').selectOption('domestic');
-      await page.locator('#booking-notice-channel').selectOption('front_desk');
-      await page.locator('#booking-kind').selectOption('initial');
+      await page.locator('#booking-nationality [value="domestic"]').check();
+      await page
+        .locator('#booking-notice-channel [value="front_desk"]')
+        .check();
+      await page.locator('#booking-kind [value="initial"]').check();
       // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
       await page.locator('#booking-items [data-booking-item]').first().check();
       await chooseCalendarSlot(page.locator('#slots'));
       await page.locator('#booking-form button[type="submit"]').click();
-      await expect(page.locator('#status')).toContainText('預約已建立');
+      await openBooked(page, '動效測試');
       await page.locator('#appointment-status-filter').selectOption('all');
 
-      const row = page.locator('.appointment-row').first();
-      // 這段先前是壞的：CSS 選擇器停在 `.appointment-card`，但階段 3 之後列的
-      // class 是 `.appointment-row`，於是動畫再也沒播過，而且不會報錯。
+      const row = page.locator('.appt-row').first();
+      // 這段先前壞過：選擇器與標記脫節，動畫再也沒播過，而且不會報錯。列現在是
+      // `.appt-row`，動畫掛在列自己身上。
       const animations = await row.evaluate((element) => {
         element.classList.add('is-flash');
-        const cell = element.querySelector('td');
-        return cell === null
-          ? []
-          : cell.getAnimations().map((animation) => ({
-              name: (animation as CSSAnimation).animationName,
-              duration: Number(animation.effect?.getTiming().duration ?? 0)
-            }));
+        return element.getAnimations().map((animation) => ({
+          name: (animation as CSSAnimation).animationName,
+          duration: Number(animation.effect?.getTiming().duration ?? 0)
+        }));
       });
 
       expect(
         animations.map((animation) => animation.name),
         '列變更提示沒有播放——選擇器可能又跟標記脫節了'
-      ).toContain('row-flash');
+      ).toContain('appt-flash');
       // 停留要夠久才看得到；與 admin-bootstrap.js 移除 class 的計時器同值。
       expect(animations[0]?.duration).toBe(1600);
     });
@@ -486,26 +486,25 @@ test.describe('動效系統', () => {
       await page.locator('#login-view button[type="submit"]').click();
       await expect(page.locator('#logout')).toBeVisible();
 
-      await page.goto('/staff#appointments-section');
-      await page.locator('#booking-workflow').evaluate((element) => {
-        (element as HTMLDetailsElement).open = true;
-      });
+      await page.goto('/staff#booking-section');
       await page.locator('#booking-name').fill('動效測試');
       await page.locator('#booking-phone').fill('0912345678');
       await page.locator('#booking-birth-month').fill('05');
       await page.locator('#booking-birth-day').fill('20');
-      await page.locator('#booking-nationality').selectOption('domestic');
-      await page.locator('#booking-notice-channel').selectOption('front_desk');
-      await page.locator('#booking-kind').selectOption('initial');
+      await page.locator('#booking-nationality [value="domestic"]').check();
+      await page
+        .locator('#booking-notice-channel [value="front_desk"]')
+        .check();
+      await page.locator('#booking-kind [value="initial"]').check();
       // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
       await page.locator('#booking-items [data-booking-item]').first().check();
       await chooseCalendarSlot(page.locator('#slots'));
       await page.locator('#booking-form button[type="submit"]').click();
-      await expect(page.locator('#status')).toContainText('預約已建立');
+      await openBooked(page, '動效測試');
       await page.locator('#appointment-status-filter').selectOption('all');
 
       await page
-        .locator('.appointment-row')
+        .locator('.appt-row')
         .first()
         .evaluate((element) => element.classList.add('is-flash'));
       // 加上 class 之後要讓瀏覽器重算一次樣式再讀。在同一個 tick 裡讀
@@ -514,14 +513,11 @@ test.describe('動效系統', () => {
       await page.waitForTimeout(120);
 
       const cellBackground = await page
-        .locator('.appointment-row')
+        .locator('.appt-row')
         .first()
-        .evaluate((element) => {
-          const cell = element.querySelector('td');
-          return cell === null
-            ? ''
-            : window.getComputedStyle(cell).backgroundColor;
-        });
+        .evaluate(
+          (element) => window.getComputedStyle(element).backgroundColor
+        );
 
       // 全域的 reduced-motion 規則把動畫壓成 0.01ms，等於看不到閃動。所以這裡改用
       // **靜態底色**——不會動，但「是這一列」仍然看得出來。
@@ -734,7 +730,7 @@ for (const theme of THEMES) {
         page.locator('[data-appointment-card]').first()
       ).toBeVisible();
       // 月曆只在打開建立預約時才載入。
-      await openDisclosure(page, '#booking-workflow');
+      await showPanel(page, 'booking-section');
       await expect(page.locator('#slots .sc-day').first()).toBeVisible();
       await setTheme(page, theme);
       await page.evaluate(() => {
@@ -744,18 +740,32 @@ for (const theme of THEMES) {
       });
       for (const width of STAFF_WIDTHS) {
         await page.setViewportSize({ width, height: 800 });
+        // 建立預約與找預約是兩個面板，一次只有一個看得到：各量各的。
+        await showPanel(page, 'booking-section');
         for (const selector of [
           '#booking-name',
           '#booking-phone',
-          '#booking-nationality',
-          '#appointment-search',
-          '#appointment-status-filter',
-          '#slots .sc-day:not(.is-empty)'
+          '#booking-nationality .tag-option'
         ])
           expectField(await measure(page, selector), `${width} ${selector}`);
+        // 可約的日子是淡綠底、淡框加粗字：量字和底色。
+        const day = await measure(page, '#slots .sc-day:not(.is-empty)');
+        expect(
+          contrast(day.color, day.background),
+          `${width} 可約的日子`
+        ).toBeGreaterThanOrEqual(4.5);
+        await showPanel(page, 'appointments-section');
         for (const selector of [
-          '.appointment-arrival-button',
-          '.action-menu > summary',
+          '#appointment-search',
+          '#appointment-status-filter'
+        ])
+          expectField(await measure(page, selector), `${width} ${selector}`);
+        // 找預約：列上的「打開」，展開後卡片裡的「到診」。
+        await openCard(page.locator('[data-appointment-card]').first());
+        const arrivalSelector = '[data-appointment-action="arrive"]';
+        for (const selector of [
+          arrivalSelector,
+          'button.appt-open',
           '#sync-refresh'
         ]) {
           const m = await measure(page, selector);
@@ -764,44 +774,27 @@ for (const theme of THEMES) {
             `${width} ${selector}`
           ).toBeGreaterThanOrEqual(4.5);
         }
-        // :hover 與 [open] 狀態
-        await page
-          .locator('.action-menu')
-          .first()
-          .evaluate((el) => ((el as HTMLDetailsElement).open = true));
-        const open = await measure(page, '.action-menu > summary');
-        expect(
-          contrast(open.color, open.background),
-          `${width} 更多處置 [open]`
-        ).toBeGreaterThanOrEqual(4.5);
-        await page
-          .locator('.action-menu')
-          .first()
-          .evaluate((el) => ((el as HTMLDetailsElement).open = false));
-        const arrival = page.locator('.appointment-arrival-button').first();
+        const arrival = page.locator(arrivalSelector).first();
         await arrival.scrollIntoViewIfNeeded();
         await arrival.hover();
-        const hover = await measure(page, '.appointment-arrival-button');
+        const hover = await measure(page, arrivalSelector);
         expect(
           contrast(hover.color, hover.background),
           `${width} 到診 :hover`
         ).toBeGreaterThanOrEqual(4.5);
         expectFocus(
-          await focusByKeyboard(page, '.appointment-arrival-button'),
+          await focusByKeyboard(page, arrivalSelector),
           `${width} 到診`
         );
         expectFocus(
-          await focusByKeyboard(page, '.action-menu > summary'),
-          `${width} 更多處置`
+          await focusByKeyboard(page, 'button.appt-open'),
+          `${width} 打開`
         );
-        // 深底區（hero）內的可聚焦元素：焦點框要對深底 >=3:1。
-        for (const selector of [
-          '#sync-refresh',
-          '.compact-hero details > summary'
-        ])
+        // 淡彩漸層底的側欄／頂列內的可聚焦元素：焦點框對該底色要 >=3:1。
+        for (const selector of ['#nav-bell', '.workspace-nav a.is-active'])
           expectFocus(
             await focusByKeyboard(page, selector),
-            `${width} hero ${selector}`
+            `${width} 外框 ${selector}`
           );
       }
     });
@@ -886,7 +879,7 @@ for (const theme of THEMES) {
       await page.locator('#appointment-status-filter').selectOption('all');
       await setTheme(page, theme);
       const card = page.locator('[data-appointment-card]').first();
-      await card.locator('.action-menu summary').click();
+      await openCard(card);
       await card.locator('[data-appointment-action="delete"]').click();
       const select = page.locator(
         'dialog.confirm-dialog[open] .confirm-dialog-reason select'
@@ -923,8 +916,8 @@ for (const theme of THEMES) {
           `${selector} 文字`
         ).toBeGreaterThanOrEqual(4.5);
       }
-      await page.getByRole('button', { name: '修正格式' }).click();
-      const dialog = page.getByRole('dialog', { name: '修正格式' });
+      await page.getByRole('button', { name: '補上資料' }).click();
+      const dialog = page.getByRole('dialog', { name: '補上資料' });
       await expect(dialog).toBeVisible();
       const label = await measure(page, '.cp-correction > label');
       expect(

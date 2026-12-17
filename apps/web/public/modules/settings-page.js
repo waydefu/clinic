@@ -1,16 +1,24 @@
 import { PERMISSIONS, WEEKDAY_LABELS } from './constants.js';
 import {
+  readAnnouncementDraft,
+  saveAnnouncement
+} from './announcement-transport.js';
+import { chineseDate, scheduleDraftDiff } from './schedule-draft-diff.js';
+import {
   renderAccounts,
   renderAudit,
+  renderBlocked,
+  renderClosures,
   renderDelegations,
+  renderDiff,
+  renderExceptions,
   renderOutbox,
   renderReleases,
-  renderSchedule,
+  renderWeekly,
   sameClosure
 } from './settings-view.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { formatFullDate } from './ui-format.js';
 
 // 營業時間、員工權限、公告與稽核頁的事件與重畫；admin-bootstrap 在打開這幾頁時才載入。
 // ctx 同 slot-pickers：state 是 getter，永遠讀到最新；confirm 是確認框。
@@ -46,26 +54,196 @@ function requestStyles(documentRef) {
   });
 }
 
-function renderBlockedTimesForm({ elements, state }) {
-  const blocked = state.scheduleDraft.blockedTimes ?? {
-    initial: [],
-    follow_up: []
-  };
-  if (document.activeElement !== elements['blocked-initial'])
-    elements['blocked-initial'].value = (blocked.initial ?? []).join('、');
-  if (document.activeElement !== elements['blocked-follow-up'])
-    elements['blocked-follow-up'].value = (blocked.follow_up ?? []).join('、');
+// 內容沒變就不重畫：重畫會讓正在操作的按鈕失去焦點。
+function paint(element, html, after) {
+  if (element.dataset.html === html) return;
+  element.innerHTML = assertRenderable(html);
+  element.dataset.html = html;
+  after?.(element);
+}
+
+// 橫條的位置寫成 CSS 變數（CSP 不允許 style 屬性）。
+function placeBars(root) {
+  const track = root.querySelector('.st-week');
+  track?.style.setProperty('--hours', track.dataset.hours);
+  for (const segment of root.querySelectorAll('[data-from]')) {
+    segment.style.setProperty('--from', segment.dataset.from);
+    segment.style.setProperty('--to', segment.dataset.to);
+  }
+}
+
+// 發布被擋時伺服器回的說明（含哪幾個時間有客人）；下一次改草稿或發布成功就清掉。
+let publishBlock = '';
+
+function isOrphanError(error) {
+  return (
+    error?.reason === 'SCHEDULE_ORPHANS_APPOINTMENTS' ||
+    error?.cause?.code === 'SCHEDULE_ORPHANS_APPOINTMENTS'
+  );
+}
+
+function renderScheduleDock({ elements, state }) {
+  const meta = state.scheduleMeta;
+  const dirty = meta.draftDirty === true;
+  const conflict = meta.draftConflict;
+  elements['schedule-dock'].hidden = !dirty && !conflict;
+  // 另一位主管發布了新版：草稿已改為新版，用既有的琥珀提示色，不新增色碼。
+  elements['schedule-draft-status'].textContent =
+    conflict ?? (dirty ? '有還沒發布的修改' : '草稿與發布版本一致');
+  elements['schedule-draft-status'].className =
+    `status-chip ${conflict ? 'status-cancellation_requested' : dirty ? 'is-reserved' : 'is-available'}`;
+  elements['publish-schedule'].disabled = !dirty;
+  elements['discard-schedule'].disabled = !dirty;
+  elements['schedule-diff'].hidden = !dirty;
+  paint(
+    elements['schedule-diff-list'],
+    renderDiff(scheduleDraftDiff(state.schedule, state.scheduleDraft))
+  );
+  const blocked = elements['schedule-publish-blocked'];
+  blocked.hidden = publishBlock === '';
+  blocked.textContent = publishBlock;
+}
+
+// ---- 公告：線上走 announcement-transport，本機走 store ----
+
+let auditFilter = 'all';
+let announcementRevision;
+let announcementLoad;
+let announcementKey;
+
+const announcementFields = ({ elements }) => ({
+  status: elements['announcement-status'].value,
+  title: elements['announcement-title'].value,
+  body: elements['announcement-body'].value
+});
+
+// 伺服器不收的字：控制字元、tab、隱形字元、表情符號。標題不能換行，內文可以。
+const BAD_CHARACTER =
+  /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}\p{Extended_Pictographic}]/u;
+function unsavableText({ title, body }) {
+  if (BAD_CHARACTER.test(title))
+    return '標題不能有換行、tab、隱形字元或表情符號，請拿掉再存。';
+  if (BAD_CHARACTER.test(body.replaceAll('\n', '')))
+    return '內容不能有 tab、隱形字元或表情符號（換行可以），請拿掉再存。';
+  return undefined;
+}
+
+// 標題在上、內文一行一段；預覽與「別人剛存的公告」共用。
+const announcementLines = (title, body) =>
+  [['strong', title], ...body.split('\n').map((line) => ['p', line])].map(
+    ([tag, text]) =>
+      Object.assign(document.createElement(tag), { textContent: text })
+  );
+
+/** 客人會看到的樣子；草稿客人看不到。 */
+function paintAnnouncementPreview(ctx) {
+  const { status, title, body } = announcementFields(ctx);
+  ctx.elements['announcement-preview'].replaceChildren(
+    ...(status === 'published'
+      ? announcementLines(title, body)
+      : [
+          Object.assign(document.createElement('p'), {
+            textContent: '草稿，客人看不到。'
+          })
+        ])
+  );
+}
+
+// 別人先存的那一版：唯讀放在表單下方，按「改用這一版」才換掉欄位。
+function theirsBlock(ctx) {
+  const form = ctx.elements['announcement-form'];
+  let box = form.querySelector('#announcement-theirs');
+  if (box === null) {
+    box = document.createElement('div');
+    box.id = 'announcement-theirs';
+    box.className = 'st-card';
+    box.hidden = true;
+    form.append(box);
+  }
+  return box;
+}
+function showTheirs(ctx, draft) {
+  const box = theirsBlock(ctx);
+  const label = Object.assign(document.createElement('h3'), {
+    textContent: '別人剛存的公告'
+  });
+  const use = Object.assign(document.createElement('button'), {
+    type: 'button',
+    className: 'button button-secondary',
+    textContent: '改用這一版'
+  });
+  use.addEventListener('click', () => {
+    fillAnnouncement(ctx, draft);
+    box.hidden = true;
+  });
+  box.replaceChildren(
+    label,
+    ...announcementLines(draft.title, draft.body),
+    use
+  );
+  box.hidden = false;
+}
+// 衝突後：欄位留著，只把版本號換成最新並顯示別人那一版；讀不到就維持原樣並說明。
+async function keepMineShowTheirs(ctx, latest) {
+  try {
+    const theirs = latest ?? (await readAnnouncementDraft());
+    announcementRevision = theirs.revision;
+    showTheirs(ctx, theirs);
+  } catch {
+    ctx.message(
+      '別人剛改過公告，現在讀不到最新內容，請稍後再存。',
+      'error',
+      'announcement-form-status'
+    );
+  }
+}
+
+function fillAnnouncement(ctx, draft) {
+  const { elements } = ctx;
+  theirsBlock(ctx).hidden = true;
+  elements['announcement-status'].value = draft.status;
+  elements['announcement-title'].value = draft.title;
+  elements['announcement-body'].value = draft.body;
+  paintAnnouncementPreview(ctx);
+}
+
+// 線上：進這一頁時讀一次草稿版本；讀不到就不能存（沒有版本就沒辦法擋住覆蓋）。
+function loadAnnouncement(ctx) {
+  const { elements } = ctx;
+  elements['announcement-form'].querySelector('[type="submit"]').disabled =
+    announcementRevision === undefined;
+  if (announcementLoad !== undefined) return;
+  announcementLoad = readAnnouncementDraft()
+    .then((draft) => {
+      announcementRevision = draft.revision;
+      fillAnnouncement(ctx, draft);
+      elements['announcement-form'].querySelector('[type="submit"]').disabled =
+        false;
+    })
+    .catch((error) => {
+      announcementLoad = undefined;
+      ctx.message(
+        `公告暫時讀不到：${error.message}`,
+        'error',
+        'announcement-form-status'
+      );
+    });
 }
 
 /** 主管登入時把設定頁的資料畫上去；其他帳號不動。 */
 export function renderSettingsPages(ctx) {
   const { elements, state } = ctx;
   if (!ctx.isAdminSession()) return;
-  const a = state.workspace.announcement;
-  elements['announcement-status'].value = a.status;
-  elements['announcement-title'].value = a.title;
-  elements['announcement-body'].value = a.body;
+  if (state.online === true) {
+    if (window.location.hash === '#communications-section')
+      loadAnnouncement(ctx);
+  } else {
+    fillAnnouncement(ctx, state.workspace.announcement);
+  }
   const m = state.workspace.maintenance;
+  elements['maintenance-now'].textContent = state.maintenanceActive
+    ? '現在：客人的預約頁暫停中。'
+    : '現在：客人可以預約。';
   elements['maintenance-enabled'].checked = m.enabled;
   elements['maintenance-title'].value = m.title;
   elements['maintenance-body'].value = m.body;
@@ -78,24 +256,15 @@ export function renderSettingsPages(ctx) {
     'release-list-summary',
     'release-list',
     '.release-row',
-    '筆發布紀錄'
+    '筆更新紀錄'
   );
-  elements['published-schedule'].innerHTML = assertRenderable(
-    renderSchedule(state.schedule, false)
-  );
-  elements['draft-schedule'].innerHTML = assertRenderable(
-    renderSchedule(state.scheduleDraft, true)
-  );
-  renderBlockedTimesForm(ctx);
-  // 另一位主管發布了新版：草稿已改為新版，晶片顯示 transport 給的提示句，
-  // 並用既有的琥珀提示色（N-3），不新增色碼。
-  elements['schedule-draft-status'].textContent =
-    state.scheduleMeta.draftConflict ??
-    (state.scheduleMeta.draftDirty ? '有未發布變更' : '草稿與發布版本一致');
-  elements['schedule-draft-status'].className =
-    `status-chip ${state.scheduleMeta.draftConflict ? 'status-cancellation_requested' : state.scheduleMeta.draftDirty ? 'is-reserved' : 'is-available'}`;
-  elements['publish-schedule'].disabled = !state.scheduleMeta.draftDirty;
-  elements['discard-schedule'].disabled = !state.scheduleMeta.draftDirty;
+  const draft = state.scheduleDraft;
+  paint(elements['schedule-weekly'], renderWeekly(draft), placeBars);
+  paint(elements['schedule-exceptions'], renderExceptions(draft));
+  paint(elements['schedule-closures'], renderClosures(draft));
+  paint(elements['blocked-initial-list'], renderBlocked(draft, 'initial'));
+  paint(elements['blocked-follow-up-list'], renderBlocked(draft, 'follow_up'));
+  renderScheduleDock(ctx);
   elements['account-list'].innerHTML = assertRenderable(
     renderAccounts(state.workspace)
   );
@@ -114,9 +283,20 @@ export function renderSettingsPages(ctx) {
     '[data-authorization-row]',
     '組授權碼'
   );
+  // 一組都沒有時，清單那裡已經寫了「還沒有授權碼」。
+  if (
+    elements['delegation-list'].querySelector('[data-authorization-row]') ===
+    null
+  )
+    elements['delegation-summary'].textContent = '';
   elements['audit-events'].innerHTML = assertRenderable(
-    renderAudit(state, elements['audit-filter'].value)
+    renderAudit(state, auditFilter)
   );
+  for (const chip of elements['audit-filter'].querySelectorAll('button'))
+    chip.setAttribute(
+      'aria-pressed',
+      String(chip.dataset.auditFilter === auditFilter)
+    );
   elements['outbox-jobs'].innerHTML = assertRenderable(renderOutbox(state));
 }
 
@@ -132,6 +312,7 @@ export function bindSettingsPages(ctx) {
   ) {
     const draft = structuredClone(ctx.state.scheduleDraft);
     mutator(draft);
+    publishBlock = '';
     return runUiAction({
       control,
       pendingLabel: '儲存中…',
@@ -150,13 +331,6 @@ export function bindSettingsPages(ctx) {
     });
   }
 
-  function parseTimeList(value) {
-    return value
-      .split(/[、,，\s]+/)
-      .map((item) => item.trim())
-      .filter((item) => item !== '');
-  }
-
   elements['weekly-form'].addEventListener('submit', async (event) => {
     event.preventDefault();
     /** @type {NodeListOf<HTMLInputElement>} */
@@ -164,11 +338,34 @@ export function bindSettingsPages(ctx) {
     const weekdays = [...checked].map((item) => Number(item.value));
     if (weekdays.length === 0)
       return message(
-        '未加入草稿：至少選擇一個星期。',
+        '還沒加入：先選要加到星期幾。',
         'error',
         'weekly-form-status'
       );
-    await updateDraft(
+    const span = {
+      startLocalTime: elements['weekly-start'].value,
+      endLocalTime: elements['weekly-end'].value
+    };
+    const named = (days) =>
+      `星期${days.map((day) => WEEKDAY_LABELS[day].slice(1)).join('、')}`;
+    const hours = `${span.startLocalTime}–${span.endLocalTime}`;
+    // 重疊時先說是星期幾，不等存檔才收到一句「不可重疊」。
+    const clash = weekdays.filter((weekday) =>
+      ctx.state.scheduleDraft.weeklyAvailability
+        .find((item) => item.weekday === weekday)
+        ?.intervals.some(
+          (interval) =>
+            interval.startLocalTime < span.endLocalTime &&
+            span.startLocalTime < interval.endLocalTime
+        )
+    );
+    if (clash.length > 0)
+      return message(
+        `還沒加入：${named(clash)}已經有和 ${hours} 重疊的時段。`,
+        'error',
+        'weekly-form-status'
+      );
+    const added = await updateDraft(
       (draft) => {
         for (const weekday of weekdays) {
           let entry = draft.weeklyAvailability.find(
@@ -178,21 +375,19 @@ export function bindSettingsPages(ctx) {
             entry = { weekday, intervals: [] };
             draft.weeklyAvailability.push(entry);
           }
-          entry.intervals.push({
-            startLocalTime: elements['weekly-start'].value,
-            endLocalTime: elements['weekly-end'].value
-          });
+          entry.intervals.push({ ...span });
           entry.intervals.sort((a, b) =>
             a.startLocalTime.localeCompare(b.startLocalTime)
           );
         }
         draft.weeklyAvailability.sort((a, b) => a.weekday - b.weekday);
       },
-      `已為 ${weekdays.length} 個星期加入營業時間草稿。`,
+      `${named(weekdays)} ${hours} 加好了，還沒發布。`,
       'weekly-form-status',
       event.submitter,
-      '未加入草稿'
+      '還沒加入'
     );
+    if (added) for (const item of checked) item.checked = false;
   });
 
   // 休診是整天，沒有開始與結束可填。
@@ -226,7 +421,7 @@ export function bindSettingsPages(ctx) {
           entry
         ].sort((a, b) => a.date.localeCompare(b.date));
       },
-      '日期例外已加入營業時間草稿。',
+      '這一天加好了，還沒發布。',
       'date-exception-form-status',
       event.submitter,
       '未加入草稿'
@@ -269,51 +464,78 @@ export function bindSettingsPages(ctx) {
     );
   });
 
+  // 初診、回診各一列：一次加一個時間。送出的仍是整份 { initial, follow_up }。
   elements['blocked-times-form'].addEventListener('submit', async (event) => {
     event.preventDefault();
-    await updateDraft(
+    const kind = event.target.dataset.blockedKind;
+    const field = event.target.querySelector('input');
+    const time = field.value;
+    if (time === '') return;
+    const saved = await updateDraft(
       (draft) => {
+        const current = draft.blockedTimes ?? {};
         draft.blockedTimes = {
-          initial: parseTimeList(elements['blocked-initial'].value),
-          follow_up: parseTimeList(elements['blocked-follow-up'].value)
+          initial: [...(current.initial ?? [])],
+          follow_up: [...(current.follow_up ?? [])]
         };
+        if (!draft.blockedTimes[kind].includes(time))
+          draft.blockedTimes[kind].push(time);
+        draft.blockedTimes[kind].sort();
       },
-      '固定不開放時間已加入營業時間草稿。',
+      '固定不開放的時間加好了，還沒發布。',
       'blocked-times-form-status',
       event.submitter,
       '未套用'
     );
+    if (saved) field.value = '';
   });
 
   elements['draft-schedule'].addEventListener('click', async (event) => {
     const weekly = event.target.closest('[data-remove-weekly]');
     const exception = event.target.closest('[data-remove-exception]');
     const closure = event.target.closest('[data-remove-closure]');
-    if (weekly === null && exception === null && closure === null) return;
+    const blockedChip = event.target.closest('[data-remove-blocked]');
+    if (
+      weekly === null &&
+      exception === null &&
+      closure === null &&
+      blockedChip === null
+    )
+      return;
+    const draftNow = ctx.state.scheduleDraft;
     const closed =
       closure === null
         ? undefined
-        : ctx.state.scheduleDraft.closures[
-            Number(closure.dataset.removeClosure)
-          ];
-    // 確認句寫出要刪的是哪一天（P3），不是籠統的「此設定」；日期自己一行，不會斷在詞中間。
+        : draftNow.closures[Number(closure.dataset.removeClosure)];
+    const [blockedKind, blockedTime] =
+      blockedChip === null
+        ? []
+        : blockedChip.dataset.removeBlocked.split(/:(.*)/s);
+    const [weekday, index] =
+      weekly === null ? [] : weekly.dataset.removeWeekly.split(':').map(Number);
+    const slot =
+      weekly === null
+        ? undefined
+        : draftNow.weeklyAvailability.find((item) => item.weekday === weekday)
+            ?.intervals[index];
+    // 確認句寫出要刪的是哪一天（P3），不是籠統的「此設定」。
     const [what, when] =
       closure !== null
         ? [
             '這段不開放時間',
-            `${formatFullDate(`${closed.date}T00:00:00+08:00`)} ${closed.startLocalTime}–${closed.endLocalTime}`
+            `${chineseDate(closed.date)} ${closed.startLocalTime}–${closed.endLocalTime}`
           ]
-        : weekly === null
+        : blockedChip !== null
           ? [
-              '這天的日期例外',
-              formatFullDate(
-                `${exception.dataset.removeException}T00:00:00+08:00`
-              )
+              `這個${blockedKind === 'initial' ? '初診' : '回診'}不開放時間`,
+              blockedTime
             ]
-          : [
-              '這個每週時段',
-              `${WEEKDAY_LABELS[Number(weekly.dataset.removeWeekly.split(':')[0])]} ${weekly.closest('tr').querySelector('.code').textContent}`
-            ];
+          : weekly === null
+            ? ['這天的日期例外', chineseDate(exception.dataset.removeException)]
+            : [
+                '這個每週時段',
+                `${WEEKDAY_LABELS[weekday]} ${slot.startLocalTime}–${slot.endLocalTime}`
+              ];
     if (
       !(await confirmDialog(`確定刪除${what}？\n${when}\n發布後才生效。`, {
         danger: true,
@@ -324,12 +546,10 @@ export function bindSettingsPages(ctx) {
     await updateDraft(
       (draft) => {
         if (weekly !== null) {
-          const [weekdayText, indexText] =
-            weekly.dataset.removeWeekly.split(':');
           const entry = draft.weeklyAvailability.find(
-            (item) => item.weekday === Number(weekdayText)
+            (item) => item.weekday === weekday
           );
-          entry.intervals.splice(Number(indexText), 1);
+          entry.intervals.splice(index, 1);
           draft.weeklyAvailability = draft.weeklyAvailability.filter(
             (item) => item.intervals.length > 0
           );
@@ -338,14 +558,23 @@ export function bindSettingsPages(ctx) {
           draft.closures = (draft.closures ?? []).filter(
             (item) => !sameClosure(item, closed)
           );
+        else if (blockedChip !== null)
+          draft.blockedTimes = {
+            initial: [...(draft.blockedTimes?.initial ?? [])],
+            follow_up: [...(draft.blockedTimes?.follow_up ?? [])]
+          };
         else
           draft.dateExceptions = draft.dateExceptions.filter(
             (item) => item.date !== exception.dataset.removeException
           );
+        if (blockedChip !== null)
+          draft.blockedTimes[blockedKind] = draft.blockedTimes[
+            blockedKind
+          ].filter((time) => time !== blockedTime);
       },
-      '營業時間草稿項目已刪除。',
+      '拿掉了，還沒發布。',
       'schedule-toolbar-status',
-      weekly ?? exception ?? closure,
+      weekly ?? exception ?? closure ?? blockedChip,
       '未刪除'
     );
   });
@@ -353,7 +582,7 @@ export function bindSettingsPages(ctx) {
   elements['publish-schedule'].addEventListener('click', async () => {
     if (
       !(await confirmDialog(
-        '發布後將重新產生患者可預約時段。系統會阻擋影響既有預約的變更，是否繼續？',
+        '發布後，客人就會看到新的時段。如果有已經約好的客人會受影響，系統會先擋下來，列出是哪些時間。要發布嗎？',
         { confirmLabel: '發布營業時間' }
       ))
     )
@@ -369,13 +598,22 @@ export function bindSettingsPages(ctx) {
           expectedVersion: ctx.state.scheduleMeta.publishedVersion,
           schedule: ctx.state.scheduleDraft
         }),
-      onSuccess: () =>
+      onSuccess: () => {
+        publishBlock = '';
         message(
           '營業時間已發布，患者端可預約時段已同步更新。',
           'success',
           'schedule-toolbar-status'
-        ),
-      failureMessage: (error) => `未發布：${error.message}`
+        );
+      },
+      failureMessage: (error) => {
+        // 有客人約在要關掉的時段：把伺服器說的時間留在發布列上，說明先改期或取消。
+        publishBlock = isOrphanError(error)
+          ? `還不能發布：有客人約在要關掉的時段，請先改期或取消。${error.message}`
+          : '';
+        renderScheduleDock(ctx);
+        return `未發布：${error.message}`;
+      }
     });
   });
 
@@ -392,12 +630,14 @@ export function bindSettingsPages(ctx) {
       pendingLabel: '捨棄中…',
       anchorId: 'schedule-toolbar-status',
       action: () => post('/schedule/discard'),
-      onSuccess: () =>
+      onSuccess: () => {
+        publishBlock = '';
         message(
           '未發布營業時間變更已捨棄。',
           'success',
           'schedule-toolbar-status'
-        ),
+        );
+      },
       failureMessage: (error) => `未能捨棄：${error.message}`
     });
   });
@@ -478,8 +718,8 @@ export function bindSettingsPages(ctx) {
       const permission = delegationToggle.dataset.delegationToggle;
       if (
         !(await confirmDialog(
-          '確定變更這項委派的開關？關閉後櫃台將無法刪除預約，已設定的授權碼會保留。',
-          { confirmLabel: '變更委派' }
+          '要開放或關閉「櫃台刪除預約」嗎？關閉後櫃台不能刪除，授權碼會留著。',
+          { confirmLabel: '確定' }
         ))
       )
         return;
@@ -487,7 +727,7 @@ export function bindSettingsPages(ctx) {
         control: delegationToggle,
         pendingLabel: '更新中…',
         action: () => post(`/workspace/delegations/${permission}/toggle`),
-        onSuccess: () => message('委派設定已更新。', 'success')
+        onSuccess: () => message('已更新櫃台能不能刪除預約。', 'success')
       });
       return;
     }
@@ -514,18 +754,75 @@ export function bindSettingsPages(ctx) {
     });
   });
 
+  elements['announcement-form'].addEventListener('input', () =>
+    paintAnnouncementPreview(ctx)
+  );
   elements['announcement-form'].addEventListener('submit', async (event) => {
     event.preventDefault();
+    const fields = announcementFields(ctx);
+    if (ctx.state.online === true) {
+      const bad = unsavableText(fields);
+      if (bad !== undefined)
+        return message(bad, 'error', 'announcement-form-status');
+      // 逾時後再按一次要帶同一把鍵（內容沒變），伺服器才會當成同一次。
+      const fingerprint = JSON.stringify([announcementRevision, fields]);
+      if (announcementKey?.fingerprint !== fingerprint)
+        announcementKey = {
+          fingerprint,
+          value: `idem_${crypto.randomUUID().replaceAll('-', '')}`
+        };
+      await runUiAction({
+        control: event.submitter,
+        pendingLabel: '儲存中…',
+        anchorId: 'announcement-form-status',
+        action: () =>
+          saveAnnouncement({
+            expectedRevision: announcementRevision,
+            ...fields,
+            idempotencyKey: announcementKey.value
+          }),
+        onSuccess: (saved) => {
+          announcementKey = undefined;
+          // 用同一把鍵重送時，伺服器可能回「現在的內容」（別人改過的）：不一樣就不能說已儲存。
+          if (
+            saved.title !== fields.title ||
+            saved.body !== fields.body ||
+            saved.status !== fields.status
+          ) {
+            keepMineShowTheirs(ctx, saved);
+            return message(
+              '別人剛改過公告。你寫的還在；要用你的，再按一次儲存。',
+              'error',
+              'announcement-form-status'
+            );
+          }
+          announcementRevision = saved.revision;
+          theirsBlock(ctx).hidden = true;
+          message(
+            fields.status === 'published'
+              ? '公告已儲存，客人看得到了。'
+              : '公告已存成草稿，客人看不到。',
+            'success',
+            'announcement-form-status'
+          );
+        },
+        failureMessage: (error) => {
+          if (error.code === 'CONFLICT') {
+            keepMineShowTheirs(ctx);
+            return '別人剛改過公告。你寫的還在；要用你的，再按一次儲存。';
+          }
+          if (error.code === 'VALIDATION_FAILED')
+            return '公告沒有存到：標題或內容有不能用的字，請拿掉特殊符號或表情符號再存。';
+          return `公告沒有存到：${error.message}`;
+        }
+      });
+      return;
+    }
     await runUiAction({
       control: event.submitter,
       pendingLabel: '儲存中…',
       anchorId: 'announcement-form-status',
-      action: () =>
-        post('/workspace/announcement', {
-          status: elements['announcement-status'].value,
-          title: elements['announcement-title'].value,
-          body: elements['announcement-body'].value
-        }),
+      action: () => post('/workspace/announcement', fields),
       onSuccess: () =>
         message('患者公告已儲存。', 'success', 'announcement-form-status'),
       failureMessage: (error) => `未儲存：${error.message}`
@@ -578,19 +875,16 @@ export function bindSettingsPages(ctx) {
           summary: elements['release-summary'].value
         }),
       onSuccess: () =>
-        message(
-          '發布紀錄已新增；未觸發真實部署。',
-          'success',
-          'release-form-status'
-        ),
+        message('已新增更新紀錄。', 'success', 'release-form-status'),
       failureMessage: (error) => `未新增：${error.message}`
     });
   });
 
-  elements['audit-filter'].addEventListener('change', () => {
-    elements['audit-events'].innerHTML = assertRenderable(
-      renderAudit(ctx.state, elements['audit-filter'].value)
-    );
+  elements['audit-filter'].addEventListener('click', (event) => {
+    const chip = event.target.closest('[data-audit-filter]');
+    if (chip === null) return;
+    auditFilter = chip.dataset.auditFilter;
+    renderSettingsPages(ctx);
   });
 
   // 日曆投影的合成示範：模擬一次同步（可設為失敗以產生死信）。

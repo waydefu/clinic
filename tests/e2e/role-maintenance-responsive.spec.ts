@@ -1,6 +1,13 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { chooseCalendarSlot, finishVisit, login } from './support/workbench.js';
+import {
+  chooseCalendarSlot,
+  finishVisit,
+  login,
+  openBooked,
+  STORAGE_KEY
+} from './support/workbench.js';
+import { doubleText } from './support/text-size.js';
 
 // 這份 spec 自己決定何時清空瀏覽器狀態，所以下面每個 login 都帶 `fresh: false`。
 // 角色邊界的測試會先以 admin 建好資料、登出、再以 front 登入——登入時順手清掉
@@ -33,21 +40,18 @@ async function callSyntheticStore<T>(
 }
 
 async function createCompletedVisit(page: Page): Promise<string> {
-  await page.goto('/staff#appointments-section');
-  await page.locator('#booking-workflow').evaluate((element) => {
-    (element as HTMLDetailsElement).open = true;
-  });
+  await page.goto('/staff#booking-section');
   await page.locator('#booking-name').fill('測試患者甲');
   await page.locator('#booking-phone').fill('0912345678');
   await page.locator('#booking-birth-month').fill('05');
   await page.locator('#booking-birth-day').fill('20');
-  await page.locator('#booking-nationality').selectOption('domestic');
-  await page.locator('#booking-notice-channel').selectOption('front_desk');
+  await page.locator('#booking-nationality [value="domestic"]').check();
+  await page.locator('#booking-notice-channel [value="front_desk"]').check();
   // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
   await page.locator('#booking-items [data-booking-item]').first().check();
   await chooseCalendarSlot(page.locator('#slots'));
   await page.locator('#booking-form button[type="submit"]').click();
-  await expect(page.locator('#status')).toContainText('預約已建立');
+  await openBooked(page, '測試患者甲');
   await page.locator('#appointment-status-filter').selectOption('all');
   const row = page.locator('[data-appointment-card]').first();
   const id = await row.getAttribute('data-appointment-card');
@@ -114,7 +118,9 @@ test.describe('角色邊界', () => {
     await expect(page.locator('#login-view')).toBeVisible();
     await login(page, 'front', { fresh: false });
 
-    await page.goto('/staff#appointments-section');
+    await page.goto('/staff#follow-up-section');
+    // 登錄回診的表單在原地展開（回診頁換版）。
+    await page.getByRole('button', { name: '登錄回診' }).click();
     const followUp = page.locator(`[data-follow-up-form="${appointmentId}"]`);
     await expect(followUp).toBeVisible();
     expect(
@@ -132,7 +138,7 @@ test.describe('角色邊界', () => {
             child.querySelector('[name]')?.getAttribute('name')
           )
         )
-    ).toEqual(['managerId', 'tags', 'certificateCopies']);
+    ).toEqual(['managerId', 'certificateCopies', 'tags']);
     await expect(followUp.locator('.follow-up-row-notes')).toContainText(
       '自填備註'
     );
@@ -174,7 +180,7 @@ test.describe('行動版 header 與重排', () => {
     await resetBrowserState(page);
   });
 
-  test('390px 的品牌、通知與選單在同一列', async ({ page }) => {
+  test('390px 的品牌、找預約與通知在同一列', async ({ page }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page, 'admin', { fresh: false });
 
@@ -182,7 +188,7 @@ test.describe('行動版 header 與重排', () => {
       const brand = document.querySelector('.brand')?.getBoundingClientRect();
       const bell = document.querySelector('#nav-bell')?.getBoundingClientRect();
       const menu = document
-        .querySelector('.topbar-tools > summary')
+        .querySelector('.topbar-find')
         ?.getBoundingClientRect();
       return {
         brand: brand?.top,
@@ -203,9 +209,7 @@ test.describe('行動版 header 與重排', () => {
   test('320px、200% 文字仍沒有頁面水平捲動', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page, 'admin', { fresh: false });
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '200%';
-    });
+    await doubleText(page);
 
     const overflow = await page.evaluate(() => ({
       amount:
@@ -240,46 +244,40 @@ test.describe('行動版 header 與重排', () => {
     page
   }) => {
     await login(page, 'admin', { fresh: false });
-    await page.goto('/staff#appointments-section');
-    await page.locator('#booking-workflow').evaluate((element) => {
-      (element as HTMLDetailsElement).open = true;
-    });
+    await page.goto('/staff#booking-section');
     await page.locator('#booking-name').fill('通知測試患者');
     await page.locator('#booking-phone').fill('0912345678');
     await page.locator('#booking-birth-month').fill('05');
     await page.locator('#booking-birth-day').fill('20');
-    await page.locator('#booking-nationality').selectOption('domestic');
-    await page.locator('#booking-notice-channel').selectOption('front_desk');
+    await page.locator('#booking-nationality [value="domestic"]').check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
     // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
     await page.locator('#booking-items [data-booking-item]').first().check();
     await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();
-    await expect(page.locator('#status')).toContainText('預約已建立');
-    const state = await callSyntheticStore<{
-      appointments: Array<{ id: string }>;
-    }>(page, '/state');
-    await callSyntheticStore(
-      page,
-      `/bookings/${state.appointments[0].id}/cancellation`,
-      {
-        method: 'POST',
-        body: JSON.stringify({ origin: 'patient' })
-      }
-    );
+    await openBooked(page, '通知測試患者');
+    // 「要求取消」這個狀態 2026-12-17 起不在提醒裡（只改畫面）；改用客人自己取消。
+    await page.evaluate((key) => {
+      const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      state.appointments[0].status = 'cancelled';
+      state.appointments[0].patientCancelledAt = new Date().toISOString();
+      window.localStorage.setItem(key, JSON.stringify(state));
+    }, STORAGE_KEY);
     await page.setViewportSize({ width: 390, height: 844 });
     await page.reload();
 
     const bell = page.locator('#nav-bell');
-    await expect(bell).toHaveAttribute('aria-label', '通知，1 筆未讀');
+    await expect(bell).toHaveAttribute('aria-label', '今日提醒，1 筆未讀');
     const before = await page
       .locator('.topbar')
       .evaluate((element) => element.getBoundingClientRect().height);
     await bell.click();
     await expect(bell).toHaveAttribute('aria-expanded', 'true');
     await expect(page.locator('#notification-popover')).toBeVisible();
-    const notificationPhone = page.locator('#notification-list .bell-row a');
-    await expect(notificationPhone).toHaveText('0912345678');
-    await expect(notificationPhone).toHaveAttribute('href', 'tel:0912345678');
+    // 每種提醒一列（患者的電話在按進清單後的卡片上）。
+    const rows = page.locator('#notification-list [data-bell-kind]');
+    await expect(rows).toHaveCount(1);
+    await expect(rows.first()).toContainText('客人自己取消了');
     await expect(page.locator('#notification-list')).not.toContainText(
       /[0-9a-f]{32}|term_|_001|409：/
     );

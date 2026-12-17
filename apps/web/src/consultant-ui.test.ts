@@ -6,18 +6,17 @@ import { PERMISSIONS } from '../public/modules/constants.js';
 import {
   CONSULTANT_AUDIT_LABELS,
   DEACTIVATE_NOTE,
-  FLAG_NOTE,
   NAME_UNREADABLE,
   UNASSIGNED,
   bookingFieldHtml,
   consultantCell,
-  decorateList,
-  list,
+  cellFor,
   mayAssign,
   mayManage,
   mount,
   picked,
-  rosterPanelHtml
+  rosterPanelHtml,
+  sync
 } from '../public/modules/consultant-ui.js';
 import { managedCardHtml } from '../public/modules/patient-booking-cards.js';
 import { permissionsFor } from '../public/modules/permissions.js';
@@ -64,52 +63,54 @@ function build(
 }
 
 function render(state: any) {
-  const html = renderAppointments(state, {
-    status: 'all',
-    kind: 'all',
-    query: ''
-  });
-  return { plain: html, decorated: decorateList(html, state) };
+  const filters = { status: 'all', kind: 'all', query: '' };
+  return {
+    plain: renderAppointments(state, filters),
+    decorated: renderAppointments(
+      state,
+      filters,
+      undefined,
+      new Set(),
+      {},
+      { cell: cellFor(state) }
+    )
+  };
 }
 
-const labels = (
-  html: string,
-  scope = /<tr role="row" class="appointment-row[\s\S]*?<\/tr>/
-) =>
-  [...(html.match(scope)?.[0] ?? '').matchAll(/data-label="([^"]+)"/g)].map(
-    (m) => m[1]
-  );
-
 describe('the consultant column', () => {
-  it('sits between the status and the actions, in the header and in every row', () => {
+  it('adds one more column, between the status and 打開, in the header and in every row', () => {
     const state = build([appt('a1')], FRONT_DESK);
     const { plain, decorated } = render(state);
     const head = (html: string) =>
-      [...html.matchAll(/<th [^>]*>(?:<button[^>]*>)?([^<]+)/g)].map(
-        (m) => m[1]
-      );
+      [
+        ...(
+          html.match(/<div class="appt-head[^>]*>([\s\S]*?)<\/div>/)?.[1] ?? ''
+        ).matchAll(/<span>([^<]*)<\/span>/g)
+      ].map((m) => m[1]);
     expect(head(plain)).toEqual([
-      '選取',
-      '時間',
-      '患者',
-      '掛號別',
-      '療程',
+      '',
+      '日期時間',
+      '客人',
+      '電話',
+      '看診',
       '狀態',
-      '處置'
+      ''
     ]);
     expect(head(decorated)).toEqual([
-      '選取',
-      '時間',
-      '患者',
-      '掛號別',
-      '療程',
+      '',
+      '日期時間',
+      '客人',
+      '電話',
+      '看診',
       '狀態',
       '諮詢師',
-      '處置'
+      ''
     ]);
-    expect(labels(decorated).slice(-3)).toEqual(['狀態', '諮詢師', '處置']);
-    // the expandable form row spans the new column too
-    expect(decorated).not.toContain('colspan="7"');
+    expect(decorated).toContain('class="appt-list is-find has-consultant"');
+    // the consultant cell sits right after the status and before 打開
+    expect(decorated).toMatch(
+      /class="appt-status[\s\S]*<span class="appt-consultant">[\s\S]*<\/span><button class="appt-open"/
+    );
   });
 
   it('leaves the plain list alone when nothing is decorated (local mode never loads this)', () => {
@@ -210,57 +211,11 @@ describe('who can still change the consultant', () => {
 describe('the attention flag', () => {
   const flagged = appt('a1', { patientFlagged: true });
 
-  it('shows an icon, the word 注意 and the one-line note on the patient, not only a colour', () => {
+  it('shows the word 注意 on the row, not only a colour', () => {
     const { decorated } = render(build([flagged], FRONT_DESK));
-    const patientCell =
-      decorated.match(/data-label="患者">[\s\S]*?<\/td>/)?.[0] ?? '';
-    expect(patientCell).toContain('<svg');
-    expect(patientCell).toContain('>注意</span>');
-    expect(patientCell).toContain(FLAG_NOTE);
-    expect(render(build([appt('a1')], FRONT_DESK)).decorated).not.toContain(
-      FLAG_NOTE
-    );
-  });
-
-  it('shows the reason the manager wrote, as text', () => {
-    const html = render(
-      build(
-        [
-          appt('a1', {
-            patientFlagged: true,
-            patientFlagReason: '常改時間 <b>先打電話</b>'
-          })
-        ],
-        FRONT_DESK
-      )
-    ).decorated;
-    expect(html).toContain('常改時間 &lt;b&gt;先打電話&lt;/b&gt;');
-    expect(html).not.toContain(FLAG_NOTE);
-  });
-
-  it('gives only a manager the set and clear actions, inside 更多處置', () => {
-    const asManager = render(build([appt('a1')], MANAGER)).decorated;
-    expect(asManager).toMatch(
-      /action-menu-list">[\s\S]*data-patient-flag="set"[\s\S]*<\/details>/
-    );
-    expect(asManager).toContain('加上注意標記');
-    expect(render(build([flagged], MANAGER)).decorated).toMatch(
-      /data-patient-flag="clear"[^>]*>解除注意標記/
-    );
-    for (const html of [
-      render(build([appt('a1')], FRONT_DESK)).decorated,
-      render(build([flagged], FRONT_DESK)).decorated
-    ]) {
-      expect(html).not.toContain('data-patient-flag');
-      expect(html).not.toContain('注意標記');
-    }
-  });
-
-  it('still offers the action on a row that has no action menu', () => {
-    const done = appt('a1', { status: 'completed' });
-    // 紅色的「刪除紀錄」仍排最後。
-    expect(render(build([done], MANAGER)).decorated).toMatch(
-      /data-patient-flag="set"[\s\S]*danger-text[^>]*>刪除紀錄/
+    expect(decorated).toMatch(/appt-chip is-attn[^>]*>[^<]*注意</);
+    expect(render(build([appt('a1')], FRONT_DESK)).decorated).not.toMatch(
+      /is-attn/
     );
   });
 });
@@ -298,13 +253,14 @@ describe('roster maintenance and the booking form', () => {
     const host = {
       querySelector: () => ({ after: (el: Row) => created.push(el) })
     };
-    const slotGroup = {
+    const noticeField = {
       insertAdjacentHTML: vi.fn(),
       previousElementSibling: { dataset: {}, querySelector: () => ({}) }
     };
     const fake = (id: string) =>
-      ({ 'accounts-section': host, 'booking-slot-group': slotGroup })[id] ??
-      null;
+      ({ 'accounts-section': host, 'booking-notice-channel': noticeField })[
+        id
+      ] ?? null;
     vi.stubGlobal('document', {
       getElementById: fake,
       createElement: () => ({
@@ -315,10 +271,10 @@ describe('roster maintenance and the booking form', () => {
       }),
       activeElement: null
     });
-    list('', build([], FRONT_DESK));
+    sync(build([], FRONT_DESK));
     expect(created).toHaveLength(0);
-    expect(slotGroup.insertAdjacentHTML).toHaveBeenCalledTimes(1);
-    list('', build([], MANAGER));
+    expect(noticeField.insertAdjacentHTML).toHaveBeenCalledTimes(1);
+    sync(build([], MANAGER));
     expect(created).toHaveLength(1);
     expect((created[0] as any).innerHTML).toContain('data-consultant-add');
     vi.unstubAllGlobals();
@@ -336,7 +292,7 @@ describe('an unreadable roster', () => {
     });
     const state: any = build([], FRONT_DESK);
     delete state.consultants;
-    list('', state);
+    sync(state);
     expect(field.remove).not.toHaveBeenCalled();
   });
 });
@@ -380,11 +336,14 @@ describe('saving an assignment', () => {
       addEventListener: vi.fn()
     });
     const post = vi.fn(() => Promise.resolve());
+    const week: string[] = [];
     mount({
       elements: {
         appointments: {
           addEventListener: (type: string, fn: any) => (handlers[type] = fn)
-        }
+        },
+        'today-list': { addEventListener: vi.fn() },
+        'week-view': { addEventListener: (type: string) => week.push(type) }
       },
       message: vi.fn(),
       post,
@@ -407,6 +366,7 @@ describe('saving an assignment', () => {
       select,
       status,
       post,
+      week,
       // 存檔在事件處理之後才完成：等一輪再看結果。
       change: async () => {
         handlers.change({ target: select });
@@ -420,6 +380,13 @@ describe('saving an assignment', () => {
       leave: () => handlers.focusout({ target: select })
     };
   }
+
+  it('also listens on the week page, whose open card carries the same select and 解除注意', () => {
+    const { week } = setup(() => Promise.resolve(true));
+    expect(week).toEqual(
+      expect.arrayContaining(['change', 'keydown', 'focusout', 'click'])
+    );
+  });
 
   it('disables the select and shows progress while saving, then sends the chosen consultant', async () => {
     const seen: Row[] = [];

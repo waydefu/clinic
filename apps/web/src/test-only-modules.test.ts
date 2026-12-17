@@ -29,6 +29,16 @@ import {
   bookableSlots,
   summaryCounts
 } from '../public/modules/admin-view.js';
+import {
+  cardActions,
+  renderCardBody
+} from '../public/modules/appointment-card.js';
+
+// 這一筆預約在卡片裡看得到的動作 id。
+const cardIds = (state: any, options: { find?: boolean } = {}) =>
+  cardActions(state, state.appointments[0], options).map(
+    (action: any) => action.id
+  );
 import { renderAudit } from '../public/modules/settings-view.js';
 import { renderIntakeSheet } from '../public/modules/intake-sheet.js';
 import { followUpAllowed } from '../public/modules/slot-pickers.js';
@@ -47,9 +57,8 @@ import {
 import { initialState, isUsableState } from '../public/modules/state-schema.js';
 import {
   layoutCalendarEvents,
-  renderAgendaView,
-  renderWeekView
-} from '../public/modules/week-view.js';
+  renderWeek
+} from '../public/modules/week-page.js';
 import { createAccount } from '../public/modules/workspace-domain.js';
 import {
   cancelPatientAppointment,
@@ -126,6 +135,11 @@ describe('合成狀態的隱私證據邊界', () => {
   });
 });
 
+// 固定的「現在」：2029-12-31（週一，台北正午），不依賴跑測試的時間。
+const NOW = Date.parse('2029-12-31T04:00:00.000Z');
+const week = (state: any, start = '2029-12-31', compact = false) =>
+  renderWeek(state, start, { today: start, now: NOW, compact });
+
 describe('週曆事件排版', () => {
   const event = (id: string, startsAt: string) => ({ id, startsAt });
 
@@ -186,16 +200,17 @@ describe('週曆事件排版', () => {
       status: 'confirmed',
       itemLabel: ''
     });
-    for (const html of [
-      renderAgendaView(state, '2029-12-31', '2029-12-31'),
-      renderWeekView(state, '2029-12-31', '2029-12-31')
-    ]) {
-      expect(html).toContain('1月2日');
-      expect(html).toContain('星期三');
-      expect(html).not.toContain('01-02');
-      expect(html).toContain('class="wv-event-icon"');
-      expect(html).toContain('<span class="nowrap">12:00–20:00</span>');
+    const grid = week(state);
+    const list = week(state, '2029-12-31', true);
+    // 桌機表頭與手機日期標題寫「1月2日」，不寫「01-02」；掛號別與營業時間都看得到。
+    expect(grid).toContain('1月2日 星期三');
+    expect(list).toContain('1月2日（三）');
+    for (const html of [grid, list]) {
+      expect(html.replace(/<[^>]+>/g, '')).not.toContain('01-02');
+      expect(html).toContain('data-week-event="appointment_agenda"');
     }
+    expect(list).toContain('<span class="nowrap">12:00–20:00</span>');
+    expect(list).toContain('初診');
   });
 
   it('已完成、未到淡化顯示，已到診照常、已取消不顯示；全部處理完的那天不說「尚無預約」（W2）', () => {
@@ -218,53 +233,43 @@ describe('週曆事件排版', () => {
       at('appointment_waiting', '2030-01-03T04:00:00.000Z', 'confirmed'),
       at('appointment_arrived', '2030-01-03T04:30:00.000Z', 'arrived')
     );
-    const agenda = renderAgendaView(state, '2029-12-31', '2029-12-31');
-    const grid = renderWeekView(state, '2029-12-31', '2029-12-31');
+    const agenda = week(state, '2029-12-31', true);
+    const grid = week(state);
     for (const html of [agenda, grid]) {
       expect(html).not.toContain('data-week-event="appointment_cancelled"');
       for (const id of ['appointment_completed', 'appointment_no_show'])
         expect(html).toMatch(
-          new RegExp(`class="[^"]*wv-done"[^>]*data-week-event="${id}"`)
+          new RegExp(`class="[^"]*is-ended[^"]*" data-week-event="${id}"`)
         );
-      // 已到診還要按「完成看診」，不淡化。
-      expect(html).toMatch(
-        /class="[^"]*wv-status-confirmed" data-week-event="appointment_waiting"/
-      );
-      expect(html).toMatch(
-        /class="[^"]*wv-status-arrived" data-week-event="appointment_arrived"/
-      );
+      // 待到診與已到診照常顯示（已到診還要按「完成看診」），不淡化。
+      for (const id of ['appointment_waiting', 'appointment_arrived'])
+        expect(html).toMatch(
+          new RegExp(`class="[^"]*is-live[^"]*" data-week-event="${id}"`)
+        );
     }
     const day = (date: string) =>
       agenda
-        .split('<li class="wv-agenda-day')
-        .find((part) => part.includes(date))!;
-    expect(day('1月2日')).toContain('沒有待到診的預約');
-    expect(day('1月2日')).not.toContain('尚無預約');
-    expect(day('1月3日')).not.toContain('wv-agenda-empty');
-    // 沒有任何預約的門診日仍是「尚無預約」。
-    expect(day('1月4日')).toContain('尚無預約');
-    expect(grid).toContain('1月2日 星期三，2 筆預約，沒有待到診的預約');
-    expect(grid).toContain('1月3日 星期四，2 筆預約"');
-    // 桌機欄也寫出看得見的字，和手機一致。
-    expect(grid).toContain('<p class="wv-agenda-empty">沒有待到診的預約</p>');
-    expect(grid).toContain('<p class="wv-agenda-empty">尚無預約</p>');
+        .split('<section class="wk-daysec')
+        .find((part) => part.includes(`wk-head-${date}`))!;
+    // 位數不含已取消；有預約的日子不說「沒有預約」，整天沒有預約的才說。
+    expect(day('2030-01-02')).toContain('，2 位');
+    expect(day('2030-01-02')).not.toContain('沒有預約');
+    expect(day('2030-01-03')).toContain('，2 位');
+    expect(day('2030-01-04')).toContain('沒有預約');
+    expect(grid).toContain('，已完成到診"');
   });
 
-  it('桌機只呈現正常開放日期，營業時間只在表頭，空 cell 只寫「尚無預約」不製造事件', () => {
-    const html = renderWeekView(initialState(), '2029-12-31', '2029-12-31');
+  it('桌機只列有門診的日子，休診日寫在一句話裡，空的週格不製造事件', () => {
+    const html = week(initialState());
 
-    expect(html).toContain('class="wv-date-table"');
-    expect(html.match(/class="wv-date-head/g)).toHaveLength(4);
-    expect(html).toContain('10:00–18:00');
-    expect(html).toContain('12:00–20:00');
-    expect(html).not.toContain('休診');
-    expect(html).not.toContain('data-week-session');
+    expect(html.match(/class="wk-headcell/g)).toHaveLength(4);
+    expect(html).toContain('星期一、二、日休診。');
+    expect(html).toContain('斜線是不開放的時段');
+    // 時間軸涵蓋 10:00（週六開診）到 20:00。
+    expect(html).toContain('<span data-at="0">10:00</span>');
+    expect(html).toContain('<span data-at="600">20:00</span>');
     expect(html).not.toContain('data-week-event');
-    expect(html.split('<p class="wv-agenda-empty">尚無預約</p>')).toHaveLength(
-      5
-    );
-    expect(html).not.toContain('data-top');
-    expect(html).not.toContain('wv-axis');
+    expect(html).not.toContain('style=');
   });
 
   it('normally closed 日期不因既有預約而重新出現在開放日週曆', () => {
@@ -280,7 +285,7 @@ describe('週曆事件排版', () => {
       status: 'confirmed'
     });
 
-    const html = renderWeekView(state, '2029-12-31', '2029-12-31');
+    const html = week(state);
     expect(html).not.toContain('data-week-event="appointment_outside"');
   });
 
@@ -293,10 +298,13 @@ describe('週曆事件排版', () => {
         intervals: [{ startLocalTime: '09:00', endLocalTime: '11:00' }]
       }
     ];
-    const html = renderWeekView(state, '2029-12-31', '2029-12-31');
-    expect(html.replace(/<[^>]+>/g, '')).toContain(
-      '加開 · 09:00–11:00、12:00–20:00'
+    const html = week(state, '2029-12-31', true);
+    expect(html).toContain('加開');
+    expect(html).toContain(
+      '<span class="nowrap">09:00–11:00</span>、<span class="nowrap">12:00–20:00</span>'
     );
+    // 桌機的時間軸從加開的 09:00 開始。
+    expect(week(state)).toContain('<span data-at="0">09:00</span>');
   });
 
   it('加開時段與固定門診重疊或相接時合併，不重複顯示', () => {
@@ -311,8 +319,8 @@ describe('週曆事件排版', () => {
         ]
       }
     ];
-    const html = renderWeekView(state, '2029-12-31', '2029-12-31');
-    expect(html.replace(/<[^>]+>/g, '')).toContain('加開 · 11:00–21:00');
+    const html = week(state, '2029-12-31', true);
+    expect(html).toContain('<span class="nowrap">11:00–21:00</span>');
     expect(html).not.toContain('11:00–13:00');
   });
 
@@ -327,11 +335,13 @@ describe('週曆事件排版', () => {
       { date: '2030-01-02', kind: 'closed', intervals: [] }
     ];
 
-    const html = renderWeekView(state, '2029-12-31', '2029-12-31');
-    expect(html.match(/class="wv-date-head/g)).toHaveLength(4);
+    const html = week(state);
+    expect(html.match(/class="wk-headcell/g)).toHaveLength(4);
     expect(html).toContain('加開');
-    expect(html).toContain('09:00–12:00');
-    expect(html).not.toContain('1月2日');
+    expect(html).toContain('<span data-at="0">09:00</span>');
+    // 1/2 被關掉：不再有那一欄，只在休診那句話裡出現。
+    expect(html).not.toContain('wk-head-2030-01-02');
+    expect(html).toContain('1月2日休診。');
   });
 });
 
@@ -1110,8 +1120,8 @@ describe('櫃台處置', () => {
       kind: 'all',
       query: ''
     });
-    expect(queued).toContain('待安排回診');
-    expect(queued).toContain('稍後再排期');
+    expect(queued).toContain('要回診');
+    expect(queued).toContain('稍後再排');
     expect(queued).not.toContain('回診提醒已上日曆');
     expect(queued).toContain(appointment.id);
   });
@@ -1186,7 +1196,7 @@ describe('櫃台處置', () => {
     );
     // 目標時間換算成 Asia/Taipei 12:15 = 04:15Z。
     expect(followUpJobs[0].startsAt).toBe('2030-02-01T04:15:00.000Z');
-    const calendar = renderWeekView(state, '2030-01-28', '2030-01-28');
+    const calendar = week(state, '2030-01-28');
     expect(calendar).not.toContain(`data-week-event="${appointment.id}"`);
     expect(calendar).not.toContain('回診提醒');
 
@@ -1196,7 +1206,7 @@ describe('櫃台處置', () => {
       kind: 'all',
       query: ''
     });
-    expect(queued).toContain('待安排回診');
+    expect(queued).toContain('要回診');
     expect(queued).toContain(appointment.id);
 
     // 改成「目前無需回診」後，那筆回診投影應被移除，且不再出現在櫃台清單。
@@ -1216,7 +1226,7 @@ describe('櫃台處置', () => {
         (job: any) => job.appointmentStatus === 'follow_up_not_required'
       )
     ).toHaveLength(1);
-    expect(renderWeekView(state, '2030-01-28', '2030-01-28')).not.toContain(
+    expect(week(state, '2030-01-28')).not.toContain(
       `data-week-event="${appointment.id}"`
     );
 
@@ -1233,7 +1243,7 @@ describe('櫃台處置', () => {
       query: ''
     });
     expect(afterCancel).toContain(appointment.id);
-    expect(afterCancel).toContain('已完成到診');
+    expect(afterCancel).toContain('已完成');
     expect(afterCancel).not.toContain('待安排回診');
   });
 
@@ -1265,11 +1275,11 @@ describe('櫃台處置', () => {
         (item: any) => item.appointmentId === initialVisit.id
       )?.scheduledAppointmentId
     ).toBe(followUpVisit.id);
-    const bookedCalendar = renderWeekView(state, '2029-12-31', '2029-12-31');
+    const bookedCalendar = week(state);
     // 已完成的初診淡化留在原位（W2），不是待到診的事件。
     expect(bookedCalendar).toMatch(
       new RegExp(
-        `class="[^"]*wv-done[^"]*" data-week-event="${initialVisit.id}"`
+        `class="[^"]*is-ended[^"]*" data-week-event="${initialVisit.id}"`
       )
     );
     expect(bookedCalendar).toContain(`data-week-event="${followUpVisit.id}"`);
@@ -1289,7 +1299,7 @@ describe('櫃台處置', () => {
       'admin_test_001'
     );
 
-    const nextCalendar = renderWeekView(state, '2030-01-07', '2030-01-07');
+    const nextCalendar = week(state, '2030-01-07');
     expect(nextCalendar).not.toContain(`data-week-event="${followUpVisit.id}"`);
     expect(nextCalendar).not.toContain('待安排回診');
     const queued = renderAppointments(state, {
@@ -1298,7 +1308,7 @@ describe('櫃台處置', () => {
       query: ''
     });
     expect(queued).toContain(followUpVisit.id);
-    expect(queued).toContain('待安排回診');
+    expect(queued).toContain('要回診');
   });
 
   it('缺 session 時回診版卡片不拋錯、且隱藏「調整回診」', () => {
@@ -1325,7 +1335,7 @@ describe('櫃台處置', () => {
         query: ''
       });
     }).not.toThrow();
-    expect(html).toContain('待安排回診');
+    expect(html).toContain('要回診');
     // 沒有權限（無 session）時不出現調整回診的入口。
     expect(html).not.toContain('data-follow-up-edit');
   });
@@ -1569,23 +1579,25 @@ describe('刪除預約紀錄', () => {
   it('只有具刪除權限者看得到刪除入口', () => {
     const state: any = initialState();
     book(state);
-    const filters = { status: 'all', kind: 'all', query: '' };
 
     state.session = {
       account: state.workspace.accounts[1],
       permissions: [PERMISSIONS.CREATE_BOOKING, PERMISSIONS.CANCEL_BOOKING]
     };
-    expect(renderAppointments(state, filters)).not.toContain(
-      'data-appointment-action="delete"'
-    );
+    expect(cardIds(state)).not.toContain('delete');
 
     state.session = {
       account: state.workspace.accounts[0],
       permissions: [PERMISSIONS.DELETE_APPOINTMENT]
     };
-    expect(renderAppointments(state, filters)).toContain(
-      'data-appointment-action="delete"'
-    );
+    expect(cardIds(state)).toContain('delete');
+    // 被委派的櫃台看得到，按下去要輸入授權碼（D-006）。
+    state.session = {
+      account: state.workspace.accounts[1],
+      permissions: [PERMISSIONS.CANCEL_BOOKING],
+      delegatable: [PERMISSIONS.DELETE_APPOINTMENT]
+    };
+    expect(cardIds(state)).toContain('delete');
   });
 });
 
@@ -1603,7 +1615,6 @@ describe('C-02 員工時段不自行擋 2 小時', () => {
 });
 
 describe('C-03 更正爽約入口', () => {
-  const filters = { status: 'all', kind: 'all', query: '' };
   function noShowState(startsAt: string, permissions: string[]) {
     const state: any = initialState();
     createBooking(
@@ -1622,27 +1633,20 @@ describe('C-03 更正爽約入口', () => {
   }
 
   it('只有主管、且爽約發生在今天（台北）才出現', () => {
-    const action = 'data-appointment-action="correct_no_show"';
+    const action = 'correct_no_show';
     const now = new Date().toISOString();
     const local = noShowState(now, [PERMISSIONS.CORRECT_NO_SHOW]);
     local.online = false;
-    expect(renderAppointments(local, filters)).not.toContain(action);
+    expect(cardIds(local)).not.toContain(action);
+    expect(cardIds(noShowState(now, [PERMISSIONS.CORRECT_NO_SHOW]))).toContain(
+      action
+    );
     expect(
-      renderAppointments(
-        noShowState(now, [PERMISSIONS.CORRECT_NO_SHOW]),
-        filters
-      )
-    ).toContain(action);
-    expect(
-      renderAppointments(
-        noShowState(now, [PERMISSIONS.CANCEL_BOOKING]),
-        filters
-      )
+      cardIds(noShowState(now, [PERMISSIONS.CANCEL_BOOKING]))
     ).not.toContain(action);
     expect(
-      renderAppointments(
-        noShowState('2020-01-02T04:00:00.000Z', [PERMISSIONS.CORRECT_NO_SHOW]),
-        filters
+      cardIds(
+        noShowState('2020-01-02T04:00:00.000Z', [PERMISSIONS.CORRECT_NO_SHOW])
       )
     ).not.toContain(action);
   });
@@ -1698,7 +1702,7 @@ describe('櫃台預約清單介面', () => {
     query: ''
   };
 
-  it('成立中的預約直接顯示高頻到診按鈕，更多選單不放停用項目', () => {
+  it('成立中的預約在找預約的卡片裡有到診，今天的列上有主要動作', () => {
     const state: any = initialState();
     state.session = {
       account: state.workspace.accounts[0],
@@ -1714,12 +1718,11 @@ describe('櫃台預約清單介面', () => {
       'front_desk_test_001'
     );
 
+    expect(cardIds(state, { find: true })).toContain('arrive');
+    // 找預約的列自己不放動作，只有「打開」
     const html = renderAppointments(state, filters);
-
-    expect(html).toContain('appointment-arrival-button');
-    expect(html).toContain('data-appointment-action="arrive"');
-    expect(html).toContain('更多處置');
-    expect(html).not.toContain('disabled');
+    expect(html).not.toContain('data-appointment-action');
+    expect(html).toContain('data-appointment-open');
   });
 
   it('完成到診後只有具回診權限者看得到記錄回診捷徑', () => {
@@ -1734,23 +1737,18 @@ describe('櫃台預約清單介面', () => {
       'front_desk_test_001'
     );
     finishVisit(state, appointment.id, 'front_desk_test_001');
-    const completedFilters = { ...filters, status: 'all' };
 
     state.session = {
       account: state.workspace.accounts[1],
       permissions: []
     };
-    expect(renderAppointments(state, completedFilters)).not.toContain(
-      'data-appointment-action="follow_up_confirm"'
-    );
+    expect(cardIds(state, { find: true })).not.toContain('follow_up_confirm');
 
     state.session = {
       account: state.workspace.accounts[0],
       permissions: [PERMISSIONS.MANAGE_FOLLOW_UP]
     };
-    expect(renderAppointments(state, completedFilters)).toContain(
-      'data-appointment-action="follow_up_confirm"'
-    );
+    expect(cardIds(state, { find: true })).toContain('follow_up_confirm');
   });
 
   it('可用患者姓名與電話快速搜尋', () => {
@@ -2090,9 +2088,12 @@ describe('工作臺批次的新行為', () => {
       query: ''
     });
     const next = renderNextUp(state, Date.parse(appointment.startsAt) - 1);
-    expect(list).toContain(masked);
+    // 證件遮罩後只在展開的卡片裡；清單與下一位只有手機。
+    const card = renderCardBody(state, appointment);
+    expect(card).toContain(masked);
+    expect(card).not.toContain(document);
     expect(list).not.toContain(document);
-    for (const html of [list, next]) {
+    for (const html of [list, next, card]) {
       // STAFF-LIST-PATIENT-DISPLAY-2026-11-23：手機完整顯示，證件仍遮罩。
       expect(html).toContain('0912345678');
       expect(html).not.toContain('*******678');
@@ -2270,17 +2271,19 @@ describe('工作臺語意 T2-WB-02', () => {
     });
     const html = renderAppointments(state, filtersAll);
     const row = (id: string) =>
-      html.slice(
-        html.indexOf(`data-appointment-card="${id}"`),
-        html.indexOf('</tr>', html.indexOf(`data-appointment-card="${id}"`))
+      renderCardBody(
+        state,
+        state.appointments.find((item: any) => item.id === id)
       );
-    expect(row('appointment_c1_nat_1')).toContain('國籍：外國');
-    expect(row('appointment_c1_nat_2')).toContain('國籍：本國');
+    expect(row('appointment_c1_nat_1')).toContain('<dt>國籍</dt><dd>外國</dd>');
+    expect(row('appointment_c1_nat_2')).toContain('<dt>國籍</dt><dd>本國</dd>');
     // STAFF-LIST-PATIENT-DISPLAY-2026-11-23: staff lists show the full phone.
     expect(row('appointment_c1_nat_2')).toContain('0900000000');
-    expect(row('appointment_c1_nat_2')).toContain('工作臺患者');
+    expect(html).toContain('工作臺患者');
     // N3-01: a bare month-day reads as an appointment date; label it and drop the zero.
-    expect(row('appointment_c1_nat_2')).toContain('生日 5/20');
+    expect(row('appointment_c1_nat_2')).toContain(
+      '<dt>生日</dt><dd>5月20日</dd>'
+    );
   });
 
   it('C1 清單帶回全名與手機（沒有生日）時直接顯示全名與完整手機', () => {
@@ -2304,7 +2307,9 @@ describe('工作臺語意 T2-WB-02', () => {
     const html = renderAppointments(state, filtersAll);
     expect(html).toContain('測試甲');
     expect(html).toContain('0900000001');
-    expect(html).toContain('國籍：本國');
+    expect(renderCardBody(state, state.appointments.at(-1))).toContain(
+      '<dt>國籍</dt><dd>本國</dd>'
+    );
     expect(html).not.toContain('末 4 碼');
   });
 
@@ -2352,7 +2357,7 @@ describe('工作臺語意 T2-WB-02', () => {
       dueTime: '10:00'
     });
     const html = renderAppointments(state, filtersAll);
-    expect(html).toContain('待安排回診');
+    expect(html).toContain('要回診');
     expect(html).not.toContain(
       '<span class="code">appointment_wb02_followup</span>'
     );

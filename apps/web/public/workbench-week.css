@@ -1,0 +1,416 @@
+/* 本週頁（modules/week-page.js）。打開本週頁才載入，永遠在 workbench.css 與
+ * workbench-daily.css 之後。顏色、間距、字級、圓角一律用 token；時間軸的高度只用
+ * rem（跟著文字放大）。桌機與手機是兩種畫法，由程式依 64rem 擇一，所以這裡沒有斷點。 */
+
+:root {
+  /* 每一分鐘的高度；30 分鐘一格就是 2.25rem，放得下一行姓名。 */
+  --wk-px: 0.075rem;
+  --wk-axis: 3.25rem;
+  /* 位置由 hydrateWeek 逐個元素寫入；這裡只是沒寫入時的預設。 */
+  --wk-span: 0;
+  --wk-at: 0;
+  --wk-len: 0;
+  --wk-lane: 0;
+  --wk-lanes: 1;
+}
+
+#week-view {
+  container-type: inline-size;
+}
+
+.wk-sub,
+.wk-note {
+  color: var(--ink-muted);
+  margin: 0 0 var(--space-sm);
+}
+.wk-note.is-error {
+  color: var(--danger);
+}
+.wk-empty {
+  color: var(--ink-muted);
+  margin: var(--space-lg) 0;
+}
+
+/* ---- 桌機：每天一欄，分初診、回診 ---- */
+.wk-heads,
+.wk-bodies {
+  column-gap: var(--space-xs);
+  display: grid;
+  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-flow: column;
+  grid-template-columns: var(--wk-axis);
+}
+.wk-headcell {
+  border-top: 0.125rem solid var(--line-strong);
+  min-width: 0;
+  padding-top: calc(var(--space-2xs) + 0.25rem);
+}
+.wk-headcell.is-today {
+  border-top: 0.375rem solid var(--action-line);
+  padding-top: var(--space-2xs);
+}
+#week-section .today-nav {
+  gap: var(--space-2xs);
+}
+.wk-head {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  font-size: var(--text-md);
+  font-weight: var(--weight-regular);
+  gap: 0 var(--space-2xs);
+  margin: 0;
+}
+.wk-num {
+  font-size: var(--text-xl);
+  font-weight: var(--weight-medium);
+}
+.wk-num small {
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  margin-right: var(--space-4xs);
+}
+.wk-extra {
+  background: var(--tint-honey-1);
+  border: 1px solid var(--tint-honey-2);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-body);
+  padding: 0 var(--space-3xs);
+}
+.wk-lane-heads {
+  color: var(--ink-muted);
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin: 0;
+  text-align: center;
+}
+.wk-bodies {
+  margin-top: var(--space-3xs);
+  padding-bottom: var(--space-2xs);
+}
+.wk-axis {
+  color: var(--ink-muted);
+  font-variant-numeric: tabular-nums;
+  height: calc(var(--wk-span, 0) * var(--wk-px));
+  position: relative;
+}
+.wk-axis span {
+  position: absolute;
+  right: 0;
+  top: calc(var(--wk-at, 0) * var(--wk-px));
+  transform: translateY(-50%);
+}
+.wk-body {
+  background-image: repeating-linear-gradient(
+    to bottom,
+    var(--line) 0 1px,
+    transparent 1px calc(60 * var(--wk-px))
+  );
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  height: calc(var(--wk-span, 0) * var(--wk-px));
+  position: relative;
+}
+.wk-lane {
+  min-width: 0;
+  position: relative;
+  z-index: 1;
+}
+.wk-lane + .wk-lane {
+  border-left: 1px dashed var(--line-strong);
+}
+
+/* 斜線＝不開放：休診、某天某段（寫原因）、固定不開放的時間（只有斜線）。 */
+.wk-off {
+  background: repeating-linear-gradient(
+    135deg,
+    var(--tint-quiet-2) 0 0.25rem,
+    var(--tint-quiet-1) 0.25rem 0.625rem
+  );
+  border-radius: var(--radius-xs);
+  color: var(--ink-muted);
+  display: grid;
+  height: calc(var(--wk-len, 0) * var(--wk-px));
+  inset-inline: 0;
+  place-content: center;
+  position: absolute;
+  top: calc(var(--wk-at, 0) * var(--wk-px));
+}
+.wk-off > span {
+  background: var(--surface);
+  border-radius: var(--radius-xs);
+  padding: 0 var(--space-2xs);
+}
+.wk-fixed {
+  height: calc(var(--wk-len, 0) * var(--wk-px) - var(--space-3xs));
+}
+
+/* 現在時間一條線：從預約方塊後面穿過，不壓到名字；左端一個點，被方塊擋住時仍看得到。 */
+.wk-now {
+  border-top: 0.125rem solid var(--action-line-strong);
+  inset-inline: 0;
+  pointer-events: none;
+  position: absolute;
+  top: calc(var(--wk-at, 0) * var(--wk-px));
+}
+.wk-now::before {
+  background: var(--action-line-strong);
+  border-radius: var(--radius-circle);
+  content: '';
+  height: 0.625rem;
+  left: -0.5rem;
+  position: absolute;
+  top: -0.375rem;
+  width: 0.625rem;
+}
+
+/* 預約塊：初診綠、回診霧藍、過了時間還沒處理紅、已結束灰。 */
+.wk-ev {
+  background: linear-gradient(112deg, var(--tint-leaf-1), var(--tint-leaf-2));
+  border: 1px solid var(--line-accent);
+  border-radius: var(--radius-xs);
+  color: var(--ink);
+  cursor: pointer;
+  font: inherit;
+  height: calc(var(--wk-len, 0) * var(--wk-px) - var(--space-3xs));
+  left: calc(100% * var(--wk-lane, 0) / var(--wk-lanes, 1) + var(--space-4xs));
+  line-height: var(--leading-tight);
+  overflow: hidden;
+  padding: 0 var(--space-2xs);
+  position: absolute;
+  text-align: left;
+  top: calc(var(--wk-at, 0) * var(--wk-px));
+  width: calc(100% / var(--wk-lanes, 1) - var(--space-3xs));
+  z-index: 1;
+}
+.wk-ev > span {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.wk-ev.is-follow {
+  background: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
+  border-color: var(--tint-mist-2);
+}
+.wk-ev.is-late {
+  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+  border-color: var(--danger-line);
+}
+.wk-ev.is-ended {
+  background: var(--tint-quiet-1);
+  border-color: var(--line);
+  color: var(--ink-muted);
+}
+.wk-ev:hover,
+.wk-ev:focus-visible {
+  border-color: var(--ink);
+  z-index: 2;
+}
+.wk-ev.is-open,
+.wk-row.is-open {
+  box-shadow:
+    0 0 0 2px var(--surface),
+    0 0 0 4px var(--action-line-strong);
+  z-index: 2;
+}
+
+/* ---- 展開的那一筆：與今天、找預約同一張卡片 ---- */
+.wk-sheet {
+  margin-top: var(--space-md);
+}
+.appt-row.is-open.wk-open {
+  margin-inline: 0;
+}
+.wk-open.wk-tone-follow {
+  --tone-1: var(--tint-mist-1);
+  --tone-2: var(--tint-mist-2);
+}
+.wk-open.wk-tone-late {
+  --tone-1: var(--tint-alert-1);
+  --tone-2: var(--tint-alert-2);
+}
+.wk-open.wk-tone-ended {
+  --tone-1: var(--tint-quiet-1);
+  --tone-2: var(--tint-quiet-2);
+}
+.wk-open-head {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+}
+.wk-open-title,
+.wk-open-what {
+  align-items: baseline;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-2xs);
+  margin: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wk-open-title {
+  font-size: var(--text-md);
+}
+.wk-open-time {
+  font-variant-numeric: tabular-nums;
+}
+/* 掛號別、項目與電話已經在標題旁邊，卡片裡的那一行不再寫一次。 */
+.appt-row.is-find.wk-open .appt-detail .appt-what-line {
+  display: none;
+}
+.wk-open-status.is-late {
+  color: var(--danger);
+  font-weight: var(--weight-bold);
+}
+.wk-close {
+  margin-left: auto;
+  min-height: var(--control-height-md);
+  min-width: var(--control-height-md);
+}
+
+/* ---- 手機與平板：一天一段 ---- */
+.wk-list .wk-daysec {
+  margin-top: var(--space-md);
+}
+.wk-list h3 {
+  font-size: var(--text-lg);
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+.wk-today-mark {
+  background: var(--tint-honey-1);
+  border: 1px solid var(--tint-honey-2);
+  border-radius: var(--radius-xs);
+  font-size: var(--text-body);
+  font-weight: var(--weight-regular);
+  margin-left: var(--space-2xs);
+  padding: 0 var(--space-3xs);
+}
+.wk-meta {
+  color: var(--ink-muted);
+  margin: var(--space-4xs) 0 0;
+}
+/* 一段話整段換行；太長時裡面才斷。 */
+.wk-chunk {
+  display: inline-block;
+}
+.wk-none {
+  color: var(--ink-muted);
+  margin: var(--space-2xs) 0 0;
+  padding: var(--space-2xs) 0;
+}
+.wk-rows {
+  list-style: none;
+  margin: var(--space-2xs) 0 0;
+  padding: 0;
+}
+.wk-row {
+  align-items: center;
+  background: none;
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  color: var(--ink);
+  column-gap: var(--space-sm);
+  cursor: pointer;
+  display: grid;
+  font: inherit;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  min-height: 3rem;
+  padding: var(--space-3xs) var(--space-2xs);
+  text-align: left;
+  width: 100%;
+}
+.wk-row:hover {
+  background: var(--tint-quiet-1);
+}
+.wk-time {
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+}
+.wk-who {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.wk-who strong {
+  font-weight: var(--weight-bold);
+}
+.wk-who .appt-caret {
+  display: inline-block;
+  margin-left: var(--space-4xs);
+  vertical-align: -0.125rem;
+}
+.wk-who small {
+  color: var(--ink-muted);
+  display: block;
+  font-size: var(--text-body);
+}
+.wk-kind {
+  background: var(--tint-leaf-1);
+  border-radius: var(--radius-xs);
+  padding: 0 var(--space-2xs);
+}
+.wk-row.is-follow .wk-kind {
+  background: var(--tint-mist-1);
+}
+.wk-row.is-late {
+  box-shadow: inset 0.25rem 0 0 var(--danger);
+}
+.wk-row.is-late .wk-who small {
+  color: var(--danger);
+  font-weight: var(--weight-bold);
+}
+.wk-row.is-ended {
+  color: var(--ink-muted);
+}
+.wk-open-item {
+  list-style: none;
+  margin-top: var(--space-2xs);
+}
+
+/* 字放大到一行放不下：時間與掛號別一行，姓名整行寫在下面，不被擠成一字寬。
+   用容器寬度比，字級變大時門檻跟著變。 */
+@container (max-width: 16rem) {
+  .wk-row {
+    grid-template-areas:
+      'time kind'
+      'who who';
+    grid-template-columns: minmax(0, 1fr) auto;
+    row-gap: var(--space-4xs);
+  }
+  .wk-time {
+    grid-area: time;
+  }
+  .wk-kind {
+    grid-area: kind;
+    justify-self: end;
+  }
+  .wk-who {
+    grid-area: who;
+  }
+}
+
+/* 320px 再放大到兩倍：時間與掛號別也放不進同一行。 */
+@container (max-width: 10rem) {
+  .wk-row {
+    grid-template-areas: 'time' 'who' 'kind';
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .wk-kind {
+    justify-self: start;
+  }
+}
+
+@media (forced-colors: active) {
+  .wk-ev,
+  .wk-row,
+  .wk-off,
+  .wk-open,
+  .wk-headcell {
+    border: 1px solid CanvasText;
+  }
+  .wk-now {
+    border-top-color: Highlight;
+  }
+}

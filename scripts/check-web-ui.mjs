@@ -26,6 +26,7 @@ const paths = {
   store: 'apps/web/public/store.js',
   domainRules: 'apps/web/public/modules/domain-rules.js',
   adminView: 'apps/web/public/modules/admin-view.js',
+  appointmentCard: 'apps/web/public/modules/appointment-card.js',
   settingsView: 'apps/web/public/modules/settings-view.js',
   settingsPage: 'apps/web/public/modules/settings-page.js',
   schedule: 'apps/web/public/modules/schedule-engine.js',
@@ -349,10 +350,11 @@ requireText(
   'PERMISSIONS.DELETE_APPOINTMENT',
   'Store no longer enforces the administrator-only appointment deletion.'
 );
+// 2026-12-17：處置從「更多處置」選單搬到展開的預約卡片，權限過濾跟著搬（cardActions）。
 requireText(
-  files.adminView,
-  'permissions.includes(action.permission)',
-  'Workbench action menu no longer filters processes by permission.'
+  files.appointmentCard,
+  '[...own, ...delegated].includes(PERMISSIONS.DELETE_APPOINTMENT)',
+  'Workbench appointment card no longer filters the delete action by permission.'
 );
 // 2026-07-27：權限有兩種來源——角色天生的，與憑授權碼委派的。**每一個依權限
 // 過濾的地方都必須同時看兩種**，否則會出現「入口看得到、按下去卻在送出前就被
@@ -434,13 +436,9 @@ const allowedControls = new Set([
   // 不再收身分證與攜帶健保卡意向。
   'booking-birth-month',
   'booking-birth-day',
-  'booking-nationality',
-  'booking-notice-channel',
-  'booking-kind',
   // 2026-07-27（W5）：療程由 `<select id="booking-item">` 改為可複選的
   // `<fieldset id="booking-items">`；選項是注入的 checkbox，刻意不帶 id。
   'booking-note',
-  'slot-kind-filter',
   'appointment-status-filter',
   'appointment-kind-filter',
   'appointment-patient-filter',
@@ -483,6 +481,9 @@ const allowedControls = new Set([
   // 資料；真正的處置仍逐筆走既有的 /bookings/{id}/... 路徑，狀態守衛、權限與
   // 稽核都不因為批次而放寬。
   'appointment-select-all',
+  // 2026-12-17：找預約的排序改成下拉；今天頁的「選日期」是隱藏的日期欄。兩者只改呈現，不改資料。
+  'appointment-sort',
+  'today-date',
   // 2026-07-27：把刪除預約委派給櫃台用的授權碼。管理者自訂名稱與授權碼，不觸碰
   // 任何患者資料；授權碼只寫進本機狀態，且**不會**回填到畫面或稽核紀錄上。
   'delegation-label',
@@ -525,10 +526,6 @@ const allowedPatientControls = new Set([
   'booking-lookup-phone',
   'booking-lookup-birth-month',
   'booking-lookup-birth-day',
-  // 2026-07-28：保留既有技術 id，但語意是 UI-only「已閱讀告知草稿」gate。
-  // 瀏覽器不保存政策版本、顯示時間或接受紀錄，所以不得稱為正式同意或告知證據。
-  // 與 synthetic-confirmation 分開，因為後者是「測試資料留在本機」確認。
-  'privacy-consent',
   // 2026-07-27（P7）：患者自己的備註，上限 120 字。存成 appointment.patientNote，
   // 與櫃台的 noteText 分開——否則櫃台一按「修改備註」就會把患者寫的話蓋掉。
   'patient-note'
@@ -557,6 +554,7 @@ const INJECTED_INPUT_SOURCES = {
   'patient-app.js': files.patientClient,
   'admin-bootstrap.js': files.adminClient,
   'modules/admin-view.js': files.adminView,
+  'modules/appointment-card.js': files.appointmentCard,
   'modules/settings-view.js': files.settingsView,
   'modules/settings-page.js': files.settingsPage,
   'modules/tag-picker.js': files.tagPicker,
@@ -653,7 +651,7 @@ for (const href of ['/clinic/doctors', '/']) {
 // 2026-07-27：改釘 `maskIdentityDocument`。外籍患者給的是護照，只遮身分證那一欄
 // 會讓他們的識別碼要嘛整串裸露、要嘛顯示成破折號（看起來像資料缺漏）。
 requireText(
-  files.adminView,
+  files.appointmentCard,
   'maskIdentityDocument',
   'Workbench screen/list rendering no longer uses the shared identity-document mask.'
 );
@@ -942,17 +940,17 @@ for (const [id, token] of Object.entries(AUTOCOMPLETE_EXPECTED)) {
 
 // 個資告知必須在「蒐集當下」看得到，而不是只有頁尾一個連結。
 //
-// 2026-07-27（P6）：呈現由「攤開的六項摘要」改為一行勾選＋句中入口。**業主要的
-// 是低調，不是省略**，所以守衛跟著改成釘住三件仍然必須成立的事：
-//   1. 表單裡有獨立的「已閱讀草稿」勾選（不與「資料留在本機」合併）；
+// OWNER-ANSWERS-2026-12-17：告知不是同意（LEGAL-BASIS-2026-12-08），不再要人勾選。
+// 呈現可以低調，不能省略，所以釘住三件仍然必須成立的事：
+//   1. 送出鈕之前有一行說明，講得出用途、保存多久與權利；
 //   2. 入口就在那句話裡，而且是真的 `<a href="/privacy">`——沒有 JavaScript 時
-//      仍走得到完整告知（先前那顆 <button> 在無腳本時完全沒有替代路徑）；
+//      仍走得到完整告知；
 //   3. 有腳本時就地展開全文，讀完不必放棄填到一半的表單。
-// 換成摘要式或只留頁尾連結都會讓這裡紅。
-requireText(
+// 換回要人勾選、寫成同意，或只留頁尾連結，都會讓這裡紅。
+refuseText(
   files.patientHtml,
   'id="privacy-consent"',
-  'The booking form has no separate draft-notice read gate.'
+  'The booking form asks people to tick the privacy notice again; it informs, it does not collect consent.'
 );
 {
   const noticeEntry = files.patientHtml
@@ -968,37 +966,34 @@ requireText(
     );
   }
 }
-requireText(
-  files.patientClient,
-  "elements['privacy-consent'].checked",
-  'Submitting a booking no longer requires the test-only draft-notice read gate.'
-);
 {
-  const noticeLabel = files.patientHtml.match(
-    /<label\b[^>]*class="consent-preview consent-inline"[^>]*>[\s\S]*?<\/label>/i
+  const noticeLine = files.patientHtml.match(
+    /<p class="privacy-line">[\s\S]*?<\/p>/i
   );
-  if (noticeLabel === null) {
-    failures.push(
-      'The booking form has no user-visible label for the draft-notice read gate.'
-    );
+  if (noticeLine === null) {
+    failures.push('The booking form has no privacy notice line.');
   } else {
     for (const marker of [
-      '我已閱讀',
-      '個人資料蒐集告知草稿',
-      '這是測試用閱讀確認',
-      '不會建立正式同意紀錄'
+      '怎麼使用',
+      '保存多久',
+      '有哪些權利',
+      '個人資料蒐集告知草稿'
     ])
       requireText(
-        noticeLabel[0],
+        noticeLine[0],
         marker,
-        `The draft-notice label no longer says: ${marker}`
+        `The privacy notice line no longer says: ${marker}`
       );
-    for (const misleading of ['我已閱讀並同意', '同意診所依其中所述目的'])
-      refuseText(
-        noticeLabel[0],
-        misleading,
-        `The UI-only read gate again presents itself as formal consent: ${misleading}`
-      );
+    refuseText(
+      noticeLine[0],
+      '同意',
+      'The privacy notice line presents itself as consent.'
+    );
+    if (
+      files.patientHtml.indexOf(noticeLine[0]) >
+      files.patientHtml.indexOf('id="confirm-patient-booking"')
+    )
+      failures.push('The privacy notice line comes after the submit button.');
   }
 }
 requireText(
@@ -1105,7 +1100,6 @@ if (bookingPayload === null) {
       `The patient booking payload collects ${removedField} again, which BOOKING-MINIMIZATION-2026-09-22 removed from new bookings.`
     );
 }
-// 政策頁沒有指令碼，所以 UI-only「已閱讀草稿」只能靠網址把狀態帶回預約頁。
 requireText(
   files.errorHtml,
   'href="https://www.beauessence.com.tw/"',
@@ -1138,29 +1132,23 @@ refuseText(
 );
 requireText(
   files.privacyHtml,
-  'href="/booking?notice-read=1"',
-  'The policy page has no way back to the booking form that carries the UI-only read state.'
+  'href="/booking"',
+  'The policy page has no way back to the booking form.'
 );
-requireText(
-  files.patientClient,
-  "url.searchParams.get('notice-read')",
-  'The booking page ignores the draft-notice read flag the policy page sends back.'
-);
-// 讀完必須把旗標從網址抹掉，否則重新整理或分享連結都會自帶已讀狀態。
-requireText(
-  files.patientClient,
-  "url.searchParams.delete('notice-read')",
-  'The read flag is left in the URL, so a refreshed or shared link silently prechecks the draft-notice gate.'
+refuseText(
+  files.privacyHtml,
+  'notice-read',
+  'The policy page sends a read state back again; the notice collects no acknowledgement.'
 );
 refuseText(
   files.patientClient,
   "url.searchParams.get('consent')",
-  'The obsolete consent URL flag returned; this UI stores only a test-only read state.'
+  'The obsolete consent URL flag returned; the notice collects no acknowledgement.'
 );
 refuseText(
   files.privacyHtml,
   'href="/booking?consent=1"',
-  'The policy draft again labels its return state as consent.'
+  'The policy page labels its return link as consent again.'
 );
 refuseText(
   files.patientClient,

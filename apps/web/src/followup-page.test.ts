@@ -1,0 +1,192 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+
+import { PERMISSIONS } from '../public/modules/constants.js';
+import { initialState } from '../public/modules/state-schema.js';
+
+const TODAY = '2026-12-18';
+const ROSTER = [
+  {
+    consultantId: 'consultant_alpha',
+    displayName: '合成諮詢師甲',
+    active: true
+  },
+  {
+    consultantId: 'consultant_beta',
+    displayName: '合成諮詢師乙',
+    active: false
+  }
+];
+const stateFor = (permissions: string[], online = true): any => ({
+  ...initialState(),
+  online,
+  consultants: ROSTER,
+  session: { permissions, account: { id: 'account_alpha' } }
+});
+const FRONT = [PERMISSIONS.MANAGE_FOLLOW_UP];
+const row = (extra: Record<string, unknown> = {}) => ({
+  target: { kind: 'appointment', id: 'appointment_alpha' },
+  reason: 'cancelled',
+  revision: 1,
+  previousStartsAt: '2026-12-18T06:00:00.000Z',
+  patient: { name: '合成客人甲', phone: '0912-000-111' },
+  ...extra
+});
+const load = async () => {
+  vi.resetModules();
+  return import('../public/modules/followup-page.js');
+};
+
+afterEach(() => vi.unstubAllGlobals());
+
+describe('who sees the list', () => {
+  it('needs the server mode and the follow-up permission; the consultant role has neither', async () => {
+    const { mayContact } = await load();
+    expect(mayContact(stateFor(FRONT))).toBe(true);
+    expect(mayContact(stateFor(FRONT, false))).toBe(false);
+    expect(mayContact(stateFor([]))).toBe(false);
+    expect(mayContact(stateFor([PERMISSIONS.CREATE_BOOKING]))).toBe(false);
+  });
+
+  it('does not even ask the server without permission, and hides the block when the server refuses', async () => {
+    const { refreshContacts } = await load();
+    const request = vi.fn();
+    const ctx: any = {
+      state: stateFor([]),
+      request,
+      renderNav: vi.fn(),
+      elements: {
+        'contact-section': { hidden: false },
+        'contact-list': { dataset: {}, contains: () => false },
+        'follow-up-summary': {}
+      }
+    };
+    await refreshContacts(ctx, { force: true });
+    expect(request).not.toHaveBeenCalled();
+
+    vi.stubGlobal('document', { activeElement: null });
+    ctx.state = stateFor(FRONT);
+    request.mockRejectedValue(
+      Object.assign(new Error('no'), { code: 'AUTHORIZATION_DENIED' })
+    );
+    await refreshContacts(ctx, { force: true });
+    expect(request).toHaveBeenCalledTimes(1);
+    expect(ctx.elements['contact-section'].hidden).toBe(true);
+  });
+});
+
+describe('the rows', () => {
+  it('shows the name, a tel link, the reason sentence, the last result and who follows it', async () => {
+    const { contactRowHtml } = await load();
+    const html = contactRowHtml(
+      row({
+        consultant: { consultantId: 'consultant_alpha' },
+        lastOutcome: 'no_answer',
+        lastOutcomeAt: '2026-12-17T02:00:00.000Z',
+        nextCallOn: '2026-12-20'
+      }),
+      stateFor(FRONT),
+      TODAY
+    );
+    expect(html).toContain('合成客人甲');
+    expect(html).toContain('href="tel:0912000111"');
+    expect(html).toContain('診所取消：<b>12月18日（五）14:00</b>');
+    // 電話前有圖示；動作順序＝畫面順序，主要的在最右邊；沒有裸的 .button
+    expect(html).toContain('class="followup-tel"');
+    expect(
+      [...html.matchAll(/data-contact-outcome="(\w+)"/g)].map((m) => m[1])
+    ).toEqual(['do_not_contact', 'call_later', 'no_answer', 'reached']);
+    expect(html).not.toMatch(/class="button"/);
+    expect(html).toContain('上次：沒接（12月17日）');
+    expect(html).toContain('下次：12月20日（日）');
+    expect(html).toContain(
+      '<option value="consultant_alpha" selected>合成諮詢師甲</option>'
+    );
+    // 已停用的不能再被選
+    expect(html).not.toContain('合成諮詢師乙');
+    for (const label of ['聯絡到了', '沒接', '之後再打', '不要再聯絡'])
+      expect(html).toContain(`>${label}</button>`);
+  });
+
+  it('marks the ones due today, and an overdue one only offers to go handle it', async () => {
+    const { contactRowHtml } = await load();
+    const state = stateFor(FRONT);
+    expect(contactRowHtml(row({ nextCallOn: TODAY }), state, TODAY)).toContain(
+      '今天要打'
+    );
+    expect(contactRowHtml(row(), state, TODAY)).not.toContain('今天要打');
+    const overdue = contactRowHtml(
+      row({ reason: 'overdue', appointmentId: 'appointment_beta' }),
+      state,
+      TODAY
+    );
+    expect(overdue).toContain('data-contact-go="appointment_beta"');
+    expect(overdue).not.toContain('data-contact-outcome');
+  });
+
+  it('names a customer without a name or phone plainly, and escapes what the server sent', async () => {
+    const { contactRowHtml } = await load();
+    const html = contactRowHtml(
+      row({ patient: { name: '<b>x</b>' } }),
+      stateFor(FRONT),
+      TODAY
+    );
+    expect(html).toContain('&lt;b&gt;x&lt;/b&gt;');
+    expect(html).not.toContain('href="tel:');
+    expect(
+      contactRowHtml(row({ patient: undefined }), stateFor(FRONT), TODAY)
+    ).toContain('這位客人');
+  });
+});
+
+describe('the block around the rows', () => {
+  it('says what is going on in one line: empty, cut, read failed, reading', async () => {
+    const { contactsHtml } = await load();
+    const state = stateFor(FRONT);
+    expect(
+      contactsHtml({ rows: [], truncated: false }, state, TODAY, 'ready')
+    ).toContain('現在沒有要聯絡的客人。');
+    expect(
+      contactsHtml({ rows: undefined } as any, state, TODAY, 'error')
+    ).toContain('要聯絡的客人暫時讀不到。');
+    expect(
+      contactsHtml({ rows: undefined } as any, state, TODAY, 'loading')
+    ).toContain('讀取中…');
+    vi.stubGlobal('navigator', { onLine: false });
+    expect(
+      contactsHtml({ rows: undefined } as any, state, TODAY, 'error')
+    ).toContain('目前沒有網路');
+    vi.unstubAllGlobals();
+    expect(
+      contactsHtml({ rows: [row()], truncated: true }, state, TODAY, 'ready')
+    ).toContain('只列出前面的 1 位');
+    // 讀不到但手上有先前的清單：留著，並說明
+    const html = contactsHtml(
+      { rows: [row()], truncated: false },
+      state,
+      TODAY,
+      'error'
+    );
+    expect(html).toContain('暫時更新不到');
+    expect(html).toContain('合成客人甲');
+  });
+
+  it('folds the postponed ones into 之後再打 N', async () => {
+    const { contactsHtml } = await load();
+    const html = contactsHtml(
+      {
+        rows: [
+          row(),
+          row({
+            target: { kind: 'appointment', id: 'appointment_beta' },
+            nextCallOn: '2026-12-30'
+          })
+        ],
+        truncated: false
+      },
+      stateFor(FRONT),
+      TODAY,
+      'ready'
+    );
+    expect(html).toMatch(/<summary class="button button-tertiary">之後再打 1</);
+  });
+});

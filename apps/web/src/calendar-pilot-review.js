@@ -1,7 +1,10 @@
 // 日曆審核頁的時間寫法、兩邊逐欄比對、同步指標與時段分組（CAL-UI-2）。
 // DOM 只用 createElement／textContent：HTML 字串只允許在受審的進入點。
 
-import { SLOT_DURATION_MINUTES } from '../public/vendor/domain/schedule.js';
+import {
+  SLOT_DURATION_MINUTES,
+  SLOT_MINUTE_MARKS
+} from '../public/vendor/domain/schedule.js';
 
 const SLOT_MS = SLOT_DURATION_MINUTES * 60_000;
 
@@ -10,7 +13,7 @@ const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
   year: 'numeric',
   month: 'numeric',
   day: 'numeric',
-  weekday: 'short'
+  weekday: 'narrow'
 });
 // h23 而不是 hour12: false：後者在部分引擎把午夜寫成 24:00。
 const CLOCK_FORMAT = new Intl.DateTimeFormat('zh-TW', {
@@ -26,13 +29,13 @@ function parts(format, iso) {
   );
 }
 
-/** 台北日期：key 比較是否同一天，label 是畫面寫法「12/9（週三）」。 */
+/** 台北日期：key 比較是否同一天，label 是畫面寫法「12月9日（三）」。 */
 export function taipeiDay(iso) {
   const p = parts(DAY_FORMAT, iso);
   return {
     key: `${p.year}-${p.month}-${p.day}`,
     month: p.month,
-    label: `${p.month}/${p.day}（${p.weekday}）`
+    label: `${p.month}月${p.day}日（${p.weekday}）`
   };
 }
 
@@ -41,7 +44,7 @@ export function taipeiClock(iso) {
   return `${p.hour}:${p.minute}`;
 }
 
-/** 整頁唯一的日期時間寫法：「12/9（週三）10:00」；拆成日期與時間兩段。 */
+/** 整頁唯一的日期時間寫法：「12月9日（三）10:00」；拆成日期與時間兩段。 */
 export function timeParts(iso) {
   return [taipeiDay(iso).label, taipeiClock(iso)];
 }
@@ -57,7 +60,7 @@ const isOneSlot = (item) =>
 
 /**
  * 時間範圍拆成不可斷開的片段，片段之間才可換行。同一天不重複日期：
- * 「12/9（週三）」「10:00–10:30」；跨日各帶自己的日期。
+ * 「12月9日（三）」「10:00–10:30」；跨日各帶自己的日期。
  */
 export function rangeParts(startsAt, endsAt) {
   const start = taipeiDay(startsAt);
@@ -178,6 +181,8 @@ export function candidateCategory(candidate) {
 }
 
 export function candidateGroup(candidate) {
+  // 標題讀得出是誰：和標題一樣算「預約」，不算「要看一下」。
+  if (candidate.titlePrefill !== undefined) return 'appointment';
   const category = candidateCategory(candidate);
   return category === 'appointment' || category === 'busy' ? category : 'look';
 }
@@ -202,10 +207,18 @@ const HEADLINES = {
   create_block: ['日曆上多了', '忙碌時段']
 };
 
-export function candidateHeadline(candidate) {
-  const [before, mark, deleted = false] = HEADLINES[
-    candidateCategory(candidate)
-  ] ??
+export function candidateHeadline(candidate, block) {
+  // 不能直接新增、標題也讀不出是誰：標題就寫為什麼，不說「找不到客人」又在下面講別的。
+  if (block !== undefined && candidate.titlePrefill === undefined)
+    return {
+      before: '',
+      mark: block.reason.replace(/。$/, ''),
+      deleted: false
+    };
+  // 手打的標題讀得出是誰：就是日曆上多了一筆預約，不說找不到客人。
+  const [before, mark, deleted = false] = (candidate.titlePrefill === undefined
+    ? HEADLINES[candidateCategory(candidate)]
+    : HEADLINES.create_appointment) ??
     HEADLINES[candidate.kind] ?? ['日曆上有一筆', '變更要確認'];
   const who =
     candidate.appointmentPatientName ||
@@ -223,8 +236,14 @@ const BUSY_EFFECT = {
   release_block: '解除後，客人約得到這段時間'
 };
 
-export function candidateDetail(candidate) {
+const KIND_WORDS = { initial: '初診', follow_up: '回診' };
+
+/** takeable：卡片上有「新增這筆預約」可以按，下一步就是按它。 */
+export function candidateDetail(candidate, takeable = false) {
   const label = readableLabel(candidate.displayLabel);
+  const prefill = candidate.titlePrefill;
+  if (prefill !== undefined)
+    return `標題寫的是${prefill.name}，${KIND_WORDS[prefill.bookingKind]}`;
   if (isBusy(candidate))
     return [
       // 伺服器寫「忙碌：會議」（packages/domain 的 parseCalendarEntry）。
@@ -239,7 +258,7 @@ export function candidateDetail(candidate) {
   if (candidate.displayLabel === '未對應事件')
     return candidate.suggestedPatientId
       ? ''
-      : '請打開 Google 日曆，看這個時間寫的是誰，再到工作臺幫客人約';
+      : `請打開 Google 日曆，看這個時間寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
   // 審核後變成衝突的門診預約只能照診所的：寫出要改時間該去哪裡。
   const clinicOnly =
     candidate.status === 'conflict' && candidate.kind !== 'conflict'
@@ -253,19 +272,59 @@ export function candidateDetail(candidate) {
   return [what, clinicOnly].filter(Boolean).join('。');
 }
 
-const DELIVERY_ACTIONS = {
-  create: '要新增',
-  update: '要更新',
-  remove: '要移除'
-};
+const TAKEOVER_NEXT =
+  '請到 Google 日曆改成 30 分鐘、只有一次的，或到工作臺按「建立預約」另外約。';
+const TAKEOVER_OFF_GRID =
+  '時間沒有對到時段（初診整點或半點，回診 15 分或 45 分）。';
 
-/** 還沒送到 Google 日曆的一筆：誰、哪個時間、要做什麼、最後一次試的時間。 */
-export function deliveryFailureLines(item) {
-  const when = (iso) => displayTime(iso);
-  return [
-    `${item.patientName ?? '已刪除或封存的客人'}・${item.startsAt ? when(item.startsAt) : '時間已經查不到'}`,
-    `${DELIVERY_ACTIONS[item.action]}，最後一次試是 ${when(item.lastAttemptAt)}`
-  ];
+/**
+ * 手打的事件能不能直接變成預約。可以就回傳 undefined；不行就回傳原因與下一步，
+ * 卡片上直接寫出來，不等員工填完才說。這裡只看事件自己的時間與診所已經占用的
+ * 時段；有沒有營業與別人剛約走，建立預約時由伺服器判定。
+ */
+export function takeoverBlock(candidate, availability) {
+  const { startsAt, endsAt, titlePrefill } = candidate;
+  if (startsAt === null || endsAt === null)
+    return {
+      reason: '這一格是整天的，或會重複。',
+      next: TAKEOVER_NEXT
+    };
+  const start = Date.parse(startsAt);
+  const end = Date.parse(endsAt);
+  if (Number.isNaN(start) || Number.isNaN(end))
+    return { reason: '這一格的時間讀不出來。', next: TAKEOVER_NEXT };
+  if (end - start !== SLOT_DURATION_MINUTES * 60_000)
+    return {
+      reason: `這一格不是 ${SLOT_DURATION_MINUTES} 分鐘。`,
+      next: TAKEOVER_NEXT
+    };
+  const minute = new Date(start).getUTCMinutes();
+  if (minute % 15 !== 0)
+    return { reason: TAKEOVER_OFF_GRID, next: TAKEOVER_NEXT };
+  const kind = titlePrefill?.bookingKind;
+  if (kind !== undefined && !SLOT_MINUTE_MARKS[kind].includes(minute))
+    return {
+      reason: `標題寫${KIND_WORDS[kind]}，但${TAKEOVER_OFF_GRID}`,
+      next: '請到 Google 日曆改時間或標題，或改用「建立預約」另外約。'
+    };
+  // 初診與回診的時段在時鐘上本來就會重疊（SLOT_MINUTE_MARKS），各約各的：只有同一個
+  // 開始時間才是被約走。不開放的時間則碰到一點就不能約。
+  const used = (availability?.blocks ?? []).find((block) => {
+    const from = Date.parse(block.startsAt);
+    return block.kind === 'busy'
+      ? from < end && Date.parse(block.endsAt) > start
+      : from === start;
+  });
+  if (used === undefined) return undefined;
+  return used.kind === 'busy'
+    ? {
+        reason: '這段時間已經設成不開放。',
+        next: '請先解除不開放的設定，再回來新增；或改用「建立預約」約別的時間。'
+      }
+    : {
+        reason: '這個時段已經有人約了。',
+        next: '請改用「建立預約」約別的時段，或到 Google 日曆改成別的時間。'
+      };
 }
 
 /** 日曆來源名稱是設定時寫入的英文時，改用中文說明（不改存的資料）。 */
@@ -298,8 +357,8 @@ function textNode(tag, className, text) {
 }
 
 /**
- * 一段日期或時間再切成更小、不可斷開的塊：「9/4」「（週三）」、「09:00」「–09:30」。
- * 放大字級連整段都放不下時，只在這些塊之間換行，「09:」「9/」這種斷法不會出現。
+ * 一段日期或時間再切成更小、不可斷開的塊：「9月4日」「（三）」、「09:00」「–09:30」。
+ * 放大字級連整段都放不下時，只在這些塊之間換行，「09:」「9月」這種斷法不會出現。
  */
 export function whenChunks(piece) {
   return piece.split(/(?=（)|(?=–.)/);
@@ -514,8 +573,22 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
     }
   );
   const preferred = preferredIso ? taipeiDay(preferredIso).key : undefined;
+  // 原本的那一天不能約時，退到離它最近的一天，不退到最早的一天。
+  const nearest = (items, distance) =>
+    items.reduce(
+      (best, item) =>
+        best === undefined || distance(item) < distance(best) ? item : best,
+      undefined
+    );
   daySelect.value =
-    (days.find((day) => day.key === preferred) ?? days[0])?.key ?? '';
+    (
+      days.find((day) => day.key === preferred) ??
+      (preferred === undefined
+        ? days[0]
+        : nearest(days, (day) =>
+            Math.abs(Date.parse(day.key) - Date.parse(preferred))
+          ))
+    )?.key ?? '';
   const renderTimes = () => {
     timeSelect.replaceChildren();
     const day = days.find((item) => item.key === daySelect.value);
@@ -534,6 +607,14 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
           option.textContent = slot.clock;
         }
       );
+    // 預設選離原本那個時間最近的一格，不是當天最早的一格。
+    if (day !== undefined && preferredIso) {
+      const wanted = Date.parse(preferredIso);
+      timeSelect.value =
+        nearest(day.slots, (slot) =>
+          Math.abs(Date.parse(slot.startsAt) - wanted)
+        )?.startsAt ?? '';
+    }
     timeSelect.disabled = day === undefined;
     daySelect.disabled = day === undefined;
   };

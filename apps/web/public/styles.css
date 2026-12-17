@@ -105,7 +105,6 @@
   --action-line: #5d8c77;
   --action-ink: #103b30;
   --action-line-strong: #184f40;
-
   /* ---------------------------------------------------------------
    * 間距：4px 網格，十階，**沒有例外**。
    *
@@ -482,18 +481,6 @@ textarea:focus-visible {
   transform: translateY(0);
 }
 
-.app-shell {
-  margin: 0 auto;
-  max-width: 78rem;
-  padding: var(--space-md) var(--space-lg) var(--space-xl);
-}
-.topbar {
-  align-items: center;
-  display: flex;
-  gap: var(--space-md);
-  justify-content: space-between;
-  min-height: 4.75rem;
-}
 /* 標誌是「回首頁」的連結，所以它也是一個可點目標，要吃 R-3 的 44px 下限。
    先前實測 280×41——寬度綽綽有餘，高度差 3px。 */
 .brand {
@@ -504,18 +491,7 @@ textarea:focus-visible {
   min-height: var(--control-height-md);
   text-decoration: none;
 }
-/* 真正的品牌標誌。先前這裡是一個放著 ✦ 字元的漸層方塊——那是等標誌到位前的
-   替身，所以漸層、圓角與投影一起拿掉：標誌本身已經有形狀，再包一層容器只會
-   讓它看起來像被裝在盒子裡。
-   寬度交給 aspect-ratio 由高度推導，HTML 也寫了 width/height，避免圖片載入時
-   把旁邊的文字推開（CLS）。 */
-.brand-mark {
-  aspect-ratio: 57 / 80;
-  display: block;
-  filter: var(--brand-mark-filter);
-  height: 2.5rem;
-  width: auto;
-}
+
 .brand strong {
   display: block;
   font-size: var(--text-body);
@@ -531,13 +507,7 @@ textarea:focus-visible {
   margin-top: var(--space-4xs);
   text-transform: uppercase;
 }
-.topbar-actions {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  justify-content: flex-end;
-}
+
 .environment-badge {
   /* 深底區：深琥珀焦點框在墨綠底只有 1.9:1，改用淺字色（同 .compact-hero summary）。 */
   --focus-ring: var(--on-inverse);
@@ -598,28 +568,7 @@ textarea:focus-visible {
 .button-tertiary:not(:disabled):hover {
   background: var(--surface-tint-strong);
 }
-.dashboard {
-  padding-top: var(--space-md);
-}
-.hero-panel {
-  /* 深底區：深琥珀焦點框在墨綠底只有 1.9:1，改用淺字色（同 .compact-hero summary）。 */
-  --focus-ring: var(--on-inverse);
-  background: var(--surface-inverse);
-  border-radius: var(--radius-xl);
-  box-shadow: none;
-  color: var(--on-inverse);
-  display: grid;
-  gap: var(--space-xl);
-  grid-template-columns: minmax(0, 1.45fr) minmax(16rem, 0.7fr);
-  overflow: hidden;
-  padding: clamp(1.5rem, 4vw, 3.25rem);
-  position: relative;
-}
-.hero-copy,
-.environment-card {
-  position: relative;
-  z-index: 1;
-}
+
 .eyebrow {
   color: var(--forest);
   font-size: var(--text-micro);
@@ -656,19 +605,7 @@ textarea:focus-visible {
   flex: 0 1 2.5rem;
   height: 1px;
 }
-.hero-panel .eyebrow {
-  color: var(--on-inverse-accent);
-}
-/* 深底上的品牌眉題：**文字不改成金色**。hero 是三段漸層，最亮的那一段
-   （--surface-inverse-strong）配文字金只有 2.99:1，配亮金也只有 2.99:1——
-   眉題實際落在最暗的那一端，但那是版面決定的，不該把可讀性押在版面不會變上。
-   所以文字維持原本就過關的 --on-inverse-accent，品牌感交給那條純裝飾的短線。 */
-.hero-panel .eyebrow-brand {
-  color: var(--on-inverse-accent);
-}
-.hero-panel .eyebrow-brand::after {
-  background: var(--brand-metallic-on-inverse);
-}
+
 h1,
 h2,
 h3,
@@ -705,23 +642,7 @@ h3 {
   line-height: var(--leading-tight);
   margin-bottom: 0;
 }
-.environment-card {
-  align-self: stretch;
-}
-.environment-card .eyebrow {
-  color: var(--on-inverse-accent);
-}
-.environment-card h2 {
-  font-size: var(--text-lg);
-  margin-bottom: var(--space-xs);
-}
-.environment-card > p:last-child {
-  color: var(--on-inverse-muted);
-  font-size: var(--text-body);
-  line-height: 1.65;
-  max-width: 68ch;
-  margin-bottom: 0;
-}
+
 .policy-code {
   background: var(--surface-tint);
   border-radius: var(--radius-sm);
@@ -817,14 +738,7 @@ h3 {
   line-height: 1;
   margin-bottom: var(--space-2xs);
 }
-.workspace-section {
-  margin-top: clamp(2.6rem, 5vw, 4.5rem);
-}
-.section-heading {
-  align-items: center;
-  display: flex;
-  gap: var(--space-sm);
-}
+
 .slot-grid {
   display: grid;
   gap: var(--space-sm);
@@ -1677,8 +1591,9 @@ textarea {
   display: grid;
   gap: var(--space-3xs);
 }
-/* 唯一說明「初診要來電」的一段：任務文字下限 17px，--text-body 只有 16px。 */
-#booking-lookup-guidance {
+/* 唯一說明「初診要來電」的一段，和電話怎麼填：任務文字下限 17px，--text-body 只有 16px。 */
+#booking-lookup-guidance,
+#patient-phone-hint {
   font-size: var(--text-md);
 }
 .booking-lookup-form .button {
@@ -1978,46 +1893,16 @@ label:has(> input[type='radio']) {
   border-radius: var(--radius-lg);
   padding: var(--space-md);
 }
-.app-footer {
-  color: var(--ink-muted);
-  display: flex;
-  flex-wrap: wrap;
-  font-size: var(--text-micro);
-  gap: var(--space-xs) var(--space-lg);
-  justify-content: space-between;
-  padding: var(--space-xl) 0 var(--space-xs);
-}
 @media (max-width: 64rem) {
   .summary-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
-  .hero-panel {
-    grid-template-columns: 1fr;
-  }
+
   .patient-hero {
     grid-template-columns: 1fr;
   }
 }
 @media (max-width: 48rem) {
-  .app-shell {
-    padding-inline: var(--space-sm);
-  }
-  .topbar {
-    align-items: flex-start;
-    flex-direction: column;
-    padding-bottom: var(--space-xs);
-  }
-  .topbar-actions {
-    justify-content: flex-start;
-  }
-  .hero-panel {
-    border-radius: var(--radius-lg);
-    padding: var(--space-lg);
-  }
-  .section-heading {
-    align-items: flex-start;
-    flex-direction: column;
-  }
   .section-description {
     text-align: left;
   }
@@ -2240,17 +2125,11 @@ label:has(> input[type='radio']) {
   .summary-grid {
     grid-template-columns: 1fr;
   }
-  .topbar-actions {
-    align-items: stretch;
-    flex-direction: column;
-    width: 100%;
-  }
+
   .environment-badge {
     justify-content: center;
   }
-  .topbar-actions .button {
-    width: 100%;
-  }
+
   /* 48rem 斷點把這些容器設為 2 欄；到了手機寬度每欄只剩約 156px，
      裡面的表單欄位與統計數字塞不下就溢出容器（2026-07-22 實機回報）。
      週次選擇維持 2 欄——「週一」這種短標籤放得下。 */
@@ -2336,6 +2215,7 @@ label:has(> input[type='radio']) {
   display: block;
   margin-top: var(--space-3xs);
   font-size: var(--text-body);
+  font-weight: var(--weight-regular);
   /* F-W12-23: opacity .75 dropped light/warm hints to ~3.3:1; use the muted ink token instead. */
   color: var(--ink-muted);
 }
@@ -2427,11 +2307,12 @@ label.has-error input {
  * 一道香檳金的左緣，與危險紅、狀態綠都區分開；六項事實排成定義清單，讓人
  * 可以用掃的找到「保存多久」「給誰」，而不是讀一段話。
  * --------------------------------------------------------------- */
-/* 個資告知的入口（2026-07-27 起是一行勾選＋句中連結，見 patient.html 的註解）。
+/* 個資告知的入口（2026-12-17 起是送出鈕上方的一行說明，見 patient.html 的註解）。
    句中連結**必須有底線**：它是唯一的入口，只靠顏色區分不到（WCAG 1.4.1，
    介面規則書 R-2；affordance 掃描也是以「有沒有形狀」在量）。 */
-.consent-inline {
-  align-items: flex-start;
+.privacy-line {
+  font-size: var(--text-md);
+  margin: var(--space-sm) 0 0;
 }
 .inline-policy-link {
   color: var(--forest);
@@ -2674,7 +2555,7 @@ dialog {
 }
 .confirm-dialog-reason :is(select, input),
 .confirm-dialog-secret input {
-  background: var(--surface);
+  background-color: var(--surface);
   border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   color: var(--ink);
@@ -2787,8 +2668,7 @@ dialog {
      它們重畫成系統色——香檳金的細線會變成一條 CanvasText 的實線，於是畫面上多出
      幾條又粗又沒有意義的高對比線，反而干擾真正需要被看見的結構與狀態。 */
   .eyebrow-brand::after,
-  .patient-hero::after,
-  .login-view::after {
+  .patient-hero::after {
     display: none;
   }
 }

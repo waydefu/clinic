@@ -65,7 +65,9 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
         // 手機寬度下工具列會收進 <details>，#logout 因此不可見——用登入閘門
         // 是否消失來判斷登入成功，才是在每個寬度都成立的訊號。
         await expect(page.locator('#login-view')).toBeHidden();
-        await expect(page.locator('#workspace-title')).toBeVisible();
+        await expect(
+          page.locator('#overview .section-heading h2')
+        ).toBeVisible();
       } else if (route === BOOKING_ROUTE) {
         await expect(
           page.locator('[data-booking-type="initial"]')

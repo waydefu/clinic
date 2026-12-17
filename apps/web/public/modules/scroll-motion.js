@@ -14,6 +14,17 @@ export const scrollBehavior = () =>
     ? 'instant'
     : 'smooth';
 
+/**
+ * 讀動態時長 token，回傳毫秒。樣式表寫 1600ms，建置壓縮後會變成 1.6s，
+ * 只取數字會少一千倍。
+ * @param {string} name
+ * @param {Element} [node]
+ */
+export const motionMs = (name, node = document.documentElement) => {
+  const value = getComputedStyle(node).getPropertyValue(name).trim();
+  return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
+};
+
 /** target 上緣被黏住的 cover 蓋住幾 px（含間距）；沒蓋住或不適用時 ≤ 0。 */
 const coveredBy = (target, cover) =>
   cover?.textContent.trim() &&
@@ -54,5 +65,27 @@ export function clearCoverForFocus(target, cover) {
     const overlap = coveredBy(target, cover);
     if (overlap > 0 && target.getBoundingClientRect().top >= 0)
       window.scrollBy({ top: -overlap, behavior: 'instant' });
+  });
+}
+
+/**
+ * 聚焦後讓開黏在底部的條。樣式的 scroll-padding-bottom 已經預留位置，但 WebKit 的
+ * 聚焦捲動不理會它。膠囊量整顆，不量裡面那個看不見的 input。
+ * @param {Element} target
+ * @param {Element | null | undefined} dock
+ */
+export function clearDockForFocus(target, dock) {
+  if (
+    dock == null ||
+    dock.contains(target) ||
+    getComputedStyle(dock).position !== 'sticky'
+  )
+    return;
+  window.requestAnimationFrame(() => {
+    const overlap =
+      (target.closest('label') ?? target).getBoundingClientRect().bottom +
+      CLEARANCE -
+      dock.getBoundingClientRect().top;
+    if (overlap > 0) window.scrollBy({ top: overlap, behavior: 'instant' });
   });
 }

@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test';
 
 import {
   createBooking,
+  finishVisit,
   login,
   settingsReady,
   showAllAppointments,
@@ -32,11 +33,20 @@ const [WORKBENCH_ROUTE, BOOKING_ROUTE, PRIVACY_ROUTE] = PUBLIC_PAGE_SCAN_ROUTES;
 // 不夠；該文並引用了「從扁平改成有立體感的按鈕後點擊率大幅上升」的研究。
 
 /** 導覽列裡的連結靠**位置**表達可點擊，依 NN/g 不需要額外的底線或框。 */
-const POSITIONALLY_SIGNALLED = ['nav', '.workspace-nav', '.patient-nav'];
+const POSITIONALLY_SIGNALLED = [
+  'nav',
+  '.workspace-nav',
+  '.patient-nav',
+  // 今天頁的「‹ 選日期 ›」：樣稿定為無框，靠位置與箭頭表達可點。
+  '.today-nav'
+];
 
 const WORKSPACES = [
   '#overview',
+  '#week-section',
+  '#follow-up-section',
   '#appointments-section',
+  '#booking-section',
   '#schedule-section',
   '#accounts-section',
   '#communications-section',
@@ -334,7 +344,10 @@ test.describe('可點擊性（affordance）', () => {
     // 逐個工作區掃過去：問題往往只出現在某一個分頁裡。
     for (const hash of [
       '#overview',
+      '#week-section',
+      '#follow-up-section',
       '#appointments-section',
+      '#booking-section',
       '#schedule-section',
       '#accounts-section',
       '#audit-section'
@@ -531,25 +544,26 @@ test.describe('可點擊性（affordance）', () => {
     await page.locator('#login-password').fill('beauessence-admin');
     await page.locator('#login-view button[type="submit"]').click();
     await expect(page.locator('#logout')).toBeVisible();
+    // 完成一筆看診，今天頁就有「回診」與「個管」兩顆提醒膠囊。
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
     await page.goto(`${WORKBENCH_ROUTE}#overview`);
 
-    // `.summary-action` 同時出現在統計卡與「下一位」面板。先前樣式被寫成
-    // `.summary-card .summary-action`，於是後者完全沒有樣式——這條就是釘住它。
-    const shapes = await page
-      .locator('.summary-action')
-      .evaluateAll((elements) =>
-        elements.map((element) => {
-          const style = window.getComputedStyle(element);
-          return [
-            style.borderTopWidth,
-            style.borderRadius,
-            style.backgroundColor,
-            style.paddingLeft
-          ].join('|');
-        })
-      );
+    // 今天頁的提醒膠囊（.task-pill）全部同一個 class：不論放在哪裡、哪種淡彩，
+    // 邊框粗細、圓角、內距都要一樣（樣式不能被父層選擇器綁住）。
+    const shapes = await page.locator('.task-pill').evaluateAll((elements) =>
+      elements.map((element) => {
+        const style = window.getComputedStyle(element);
+        return [
+          style.borderTopWidth,
+          style.borderRadius,
+          style.paddingLeft
+        ].join('|');
+      })
+    );
 
-    expect(shapes.length, '首頁應該有多個 .summary-action').toBeGreaterThan(1);
+    expect(shapes.length, '首頁應該有多顆提醒膠囊').toBeGreaterThan(1);
     expect(
       new Set(shapes).size,
       `同一個 class 卻長出不同樣子（樣式被父層選擇器綁住了）：\n${[...new Set(shapes)].join('\n')}`

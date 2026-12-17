@@ -20,6 +20,7 @@ const rolePermissions = Object.freeze({
   system_admin: new Set(Object.values(PERMISSIONS)),
   front_desk: new Set([
     PERMISSIONS.CREATE_BOOKING,
+    PERMISSIONS.CREATE_PRE_LAUNCH_FOLLOW_UP,
     PERMISSIONS.CANCEL_BOOKING,
     PERMISSIONS.COMPLETE_VISIT,
     PERMISSIONS.MANAGE_FOLLOW_UP,

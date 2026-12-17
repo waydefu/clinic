@@ -23,7 +23,6 @@
     "known": {
       "LS667": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -63,7 +62,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -108,7 +106,6 @@
       ],
       "M320": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -148,7 +145,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -193,7 +189,6 @@
       ],
       "M390": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -233,7 +228,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -278,7 +272,6 @@
       ],
       "M390s": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -318,7 +311,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -363,7 +355,6 @@
       ],
       "T1024": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -403,7 +394,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -448,7 +438,6 @@
       ],
       "W600": [
         "a#add-to-google-calendar.button.button-primary",
-        "a#open-privacy-policy.inline-policy-link",
         "a.button.button-primary.patient-contact-link.patient-contact-phone > span",
         "a.button.button-secondary",
         "a.patient-site-link",
@@ -488,7 +477,6 @@
         "h3#patient-identity-heading",
         "h3#visit-supplement-heading",
         "label.consent-preview",
-        "label.consent-preview.consent-inline > span",
         "label.tag-option",
         "legend.field-legend",
         "ol.booking-stepper > li > span",
@@ -534,303 +522,11 @@
     }
   },
   {
-    "surface": "workbench",
-    "check": "text",
-    "owner": "W2／T200",
-    "since": "2026-12-03",
-    "why": "25 種元素低於門檻：24 種 14px（不在 R-6 次要文字清單）、1 種 13.33px（瀏覽器預設控制項字級）；若屬 R-6 次要文字，先補進 SECONDARY_TEXT 並附 R-6 依據",
-    "states": [
-      "overview",
-      "settings-menu",
-      "notifications",
-      "appointments-zero",
-      "booking-form",
-      "appointments-one",
-      "action-menu",
-      "confirm-dialog",
-      "appointments-longest-name",
-      "appointments-many",
-      "week-view",
-      "schedule",
-      "cases",
-      "accounts",
-      "audit"
-    ],
-    "known": {
-      "LS667": [
-        "a.brand > span > small",
-        "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
-        "div.schedule-compare > article > h4 > span",
-        "section#schedule-section.workspace-section > ol > li > span",
-        "span#schedule-draft-status.status-chip",
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip",
-        "span.status-chip.status-cancelled",
-        "span.status-chip.status-confirmed"
-      ],
-      "M320": [
-        "a.brand > span > small",
-        "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
-        "div.schedule-compare > article > h4 > span",
-        "section#schedule-section.workspace-section > ol > li > span",
-        "span#schedule-draft-status.status-chip",
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip",
-        "span.status-chip.status-cancelled",
-        "span.status-chip.status-confirmed"
-      ],
-      "M390": [
-        "a.brand > span > small",
-        "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
-        "div.schedule-compare > article > h4 > span",
-        "section#schedule-section.workspace-section > ol > li > span",
-        "span#schedule-draft-status.status-chip",
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip",
-        "span.status-chip.status-cancelled",
-        "span.status-chip.status-confirmed"
-      ],
-      "M390s": [
-        "a.brand > span > small",
-        "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
-        "div.schedule-compare > article > h4 > span",
-        "section#schedule-section.workspace-section > ol > li > span",
-        "span#schedule-draft-status.status-chip",
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip",
-        "span.status-chip.status-cancelled",
-        "span.status-chip.status-confirmed"
-      ],
-      "T1024": [
-        "a.brand > span > small",
-        "article.schedule-draft-panel > h4 > span",
-        "footer.app-footer > span",
-        "p#workspace-nav-admin",
-        "p#workspace-nav-daily",
-        "div.schedule-compare > article > h4 > span",
-        "section#schedule-section.workspace-section > ol > li > span",
-        "span#schedule-draft-status.status-chip",
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip",
-        "span.status-chip.status-cancelled",
-        "span.status-chip.status-confirmed",
-        "span.wv-event-copy > span",
-        "span.wv-event-copy > strong"
-      ],
-      "W600": [
-        "a.brand > span > small",
-        "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
-        "div.schedule-compare > article > h4 > span",
-        "section#schedule-section.workspace-section > ol > li > span",
-        "span#schedule-draft-status.status-chip",
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip",
-        "span.status-chip.status-cancelled",
-        "span.status-chip.status-confirmed"
-      ]
-    }
-  },
-  {
-    "surface": "workbench",
-    "check": "target44",
-    "owner": "W2／T200",
-    "since": "2026-12-03",
-    "why": "小於 44px 的控制項（1024 寬 6 種、手機 5 種，W2 合併後重登）：通知面板「×」25×21、表頭排序鈕高 26px、全選高 21px",
-    "states": [
-      "notifications",
-      "appointments-one",
-      "action-menu",
-      "confirm-dialog",
-      "appointments-longest-name",
-      "appointments-many",
-      "week-view",
-      "appointments-zero",
-      "booking-form"
-    ],
-    "known": {
-      "LS667": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ],
-      "M320": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ],
-      "M390": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ],
-      "M390s": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ],
-      "T1024": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "input#appointment-select-all「全選本頁顯示的預約」"
-      ],
-      "W600": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ]
-    }
-  },
-  {
-    "surface": "workbench",
-    "check": "shape",
-    "owner": "W2",
-    "since": "2026-12-03",
-    "why": "沒有外框、底色或底線：表頭排序鈕、「更多處置」選單項目、取消與刪除的文字按鈕（affordance.spec 的例外已排除）",
-    "states": [
-      "overview",
-      "settings-menu",
-      "notifications",
-      "appointments-zero",
-      "booking-form",
-      "appointments-one",
-      "action-menu",
-      "confirm-dialog",
-      "appointments-longest-name",
-      "appointments-many",
-      "week-view",
-      "schedule",
-      "cases",
-      "accounts",
-      "audit"
-    ],
-    "known": {
-      "LS667": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "M320": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "M390": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "M390s": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "T1024": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "W600": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ]
-    }
-  },
-  {
     "surface": "calendar",
     "check": "text",
     "owner": "#675／T200",
     "since": "2026-12-03",
-    "why": "CAL-UI-2 最終版重新登記：手機與 600 寬剩 3 種元素低於門檻（指標值、日期片段用 --text-micro，以及更正表單的 legend），1024 寬剩 2 種；字級由 T200 一併處理",
+    "why": "手機與 600 寬剩 2 種元素低於門檻（指標值、日期片段用 --text-micro），1024 寬剩 1 種；字級由 T200 一併處理",
     "states": [
       "list-zero",
       "list-one",
@@ -844,53 +540,12 @@
       "decision-error"
     ],
     "known": {
-      "LS667": [
-        "div.cp-metric > strong",
-        "form.cp-correction > fieldset > legend",
-        "span.cp-when > span"
-      ],
-      "M320": [
-        "div.cp-metric > strong",
-        "form.cp-correction > fieldset > legend",
-        "span.cp-when > span"
-      ],
-      "M390": [
-        "div.cp-metric > strong",
-        "form.cp-correction > fieldset > legend",
-        "span.cp-when > span"
-      ],
-      "M390s": [
-        "div.cp-metric > strong",
-        "form.cp-correction > fieldset > legend",
-        "span.cp-when > span"
-      ],
-      "T1024": [
-        "div.cp-brand > div > span",
-        "form.cp-correction > fieldset > legend"
-      ],
-      "W600": [
-        "div.cp-metric > strong",
-        "form.cp-correction > fieldset > legend",
-        "span.cp-when > span"
-      ]
-    }
-  },
-  {
-    "surface": "workbench",
-    "check": "clipped",
-    "owner": "W2 後續",
-    "since": "2026-12-03",
-    "why": "手機版表頭視覺隱藏成 1×1，但排序鈕仍可聚焦；W2 調整欄寬後，320 寬「狀態」排序鈕的版面位置跨在視窗右緣（298–332／320）。手機是否提供排序、隱藏表頭是否改成不可聚焦，另案決定",
-    "states": [
-      "action-menu",
-      "appointments-longest-name",
-      "appointments-many",
-      "appointments-one",
-      "confirm-dialog",
-      "week-view"
-    ],
-    "known": {
-      "M320": ["button.sort-button「狀態」"]
+      "LS667": ["div.cp-metric > strong", "span.cp-when > span"],
+      "M320": ["div.cp-metric > strong", "span.cp-when > span"],
+      "M390": ["div.cp-metric > strong", "span.cp-when > span"],
+      "M390s": ["div.cp-metric > strong", "span.cp-when > span"],
+      "T1024": ["div.cp-brand > div > span"],
+      "W600": ["div.cp-metric > strong", "span.cp-when > span"]
     }
   }
 ]

@@ -4,34 +4,32 @@
 /* 淡彩卡片：預約＝綠、忙碌＝霧藍、要看一下＝蜜黃、提醒＝淡紅；每一組兩個值是
  * 漸層的起點與終點。淺色用定值，護眼與深色由該主題的 token 調出來。 */
 :root {
-  --tint-leaf-1: #f1f7ef;
-  --tint-leaf-2: #cfe3d1;
-  --tint-mist-1: #f0f5f9;
-  --tint-mist-2: #c9dce8;
-  --tint-honey-1: #fdf7e6;
-  --tint-honey-2: #f5e2ae;
-  --tint-alert-1: #fcefeb;
-  --tint-alert-2: #f5d6ce;
+  --cp-leaf-1: #f1f7ef;
+  --cp-leaf-2: #cfe3d1;
+  --cp-mist-1: #f0f5f9;
+  --cp-mist-2: #c9dce8;
+  --cp-honey-1: #fdf7e6;
+  --cp-honey-2: #f5e2ae;
+  --cp-alert-1: #fcefeb;
+  --cp-alert-2: #f5d6ce;
   --cp-paper: #fff;
   /* 審核頁狀態列一行的高度：一行字加上下內距與框（1lh 以使用處的行高計算）。 */
   --status-row: calc(1lh + 2 * var(--space-3xs) + 2px);
   --cp-mark: #f3d37f;
   --cp-mark-del: #edc1b6;
-  --tint-1: var(--tint-leaf-1);
-  --tint-2: var(--tint-leaf-2);
-  --font-figure:
-    'Noto Serif TC', 'Noto Serif CJK TC', 'Songti TC', 'PMingLiU', serif;
+  --tint-1: var(--cp-leaf-1);
+  --tint-2: var(--cp-leaf-2);
 }
 :root[data-theme='warm'],
 :root[data-theme='dark'] {
-  --tint-leaf-1: var(--success-soft);
-  --tint-leaf-2: var(--forest-light);
-  --tint-mist-1: var(--info-soft);
-  --tint-mist-2: color-mix(in srgb, var(--info-text) 22%, var(--info-soft));
-  --tint-honey-1: var(--amber-light);
-  --tint-honey-2: color-mix(in srgb, var(--amber) 24%, var(--amber-light));
-  --tint-alert-1: var(--danger-light);
-  --tint-alert-2: color-mix(in srgb, var(--danger) 22%, var(--danger-light));
+  --cp-leaf-1: var(--success-soft);
+  --cp-leaf-2: var(--forest-light);
+  --cp-mist-1: var(--info-soft);
+  --cp-mist-2: color-mix(in srgb, var(--info-text) 22%, var(--info-soft));
+  --cp-honey-1: var(--amber-light);
+  --cp-honey-2: color-mix(in srgb, var(--amber) 24%, var(--amber-light));
+  --cp-alert-1: var(--danger-light);
+  --cp-alert-2: color-mix(in srgb, var(--danger) 22%, var(--danger-light));
   --cp-paper: var(--canvas);
   --cp-mark: color-mix(in srgb, var(--amber) 55%, var(--surface));
   --cp-mark-del: color-mix(in srgb, var(--danger) 45%, var(--surface));
@@ -160,13 +158,15 @@
   margin: var(--space-3xs) 0;
   color: var(--ink-muted);
 }
+/* 一格放不下「9月30日（一）08:00」就整格換到下一列，日期和時間不拆成兩行。 */
 .cp-status {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-xs);
   margin-top: var(--space-xs);
 }
 .cp-metric {
+  flex: 1 1 10rem;
   padding: var(--space-xs);
   border-radius: var(--radius-md);
   background: var(--surface-soft);
@@ -182,6 +182,11 @@
 }
 .cp-metric strong {
   margin-top: var(--space-4xs);
+  white-space: nowrap;
+}
+/* Chromium 在 nowrap 裡仍會在 <wbr> 換行；格子裡不要這個換行點。 */
+.cp-metric wbr {
+  display: none;
 }
 .cp-two {
   grid-column: span 6;
@@ -211,8 +216,7 @@
   justify-content: space-between;
   gap: var(--space-xs);
 }
-.cp-row > *,
-.cp-list-tools > * {
+.cp-row > * {
   min-width: 0;
 }
 .cp-row > div:first-child {
@@ -302,36 +306,6 @@ a.cp-button {
 .cp-form .cp-full {
   grid-column: 1 / -1;
 }
-.cp-login {
-  display: grid;
-  place-items: center;
-  min-height: 100vh;
-  min-height: 100dvh;
-  padding: var(--space-sm);
-}
-.cp-login-card {
-  width: min(460px, 100%);
-  padding: var(--space-lg);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-xl);
-  background: var(--surface);
-  box-shadow: var(--elevation-2);
-}
-.cp-login-card img {
-  display: block;
-  width: 48px;
-  height: auto;
-  margin: 0 auto var(--space-xs);
-  filter: var(--brand-mark-filter);
-}
-.cp-login-card h1,
-.cp-login-card p {
-  text-align: center;
-}
-.cp-login-card .cp-button {
-  width: 100%;
-  margin-top: var(--space-xs);
-}
 .cp-otp {
   margin-top: var(--space-sm);
   padding: var(--space-sm);
@@ -418,7 +392,7 @@ a.cp-button {
 .cp-head > .cp-alert,
 .cp-head > .cp-syncbox > .cp-alert {
   border-color: var(--danger-line);
-  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+  background: linear-gradient(112deg, var(--cp-alert-1), var(--cp-alert-2));
   color: var(--ink);
   font-weight: var(--weight-bold);
 }
@@ -488,6 +462,29 @@ a.cp-button {
 .cp-undelivered .cp-list-item p {
   margin: 0;
 }
+/* 接手後要人看一下的預約：同一區，每筆右邊（窄螢幕在下面）一顆「知道了」。 */
+.cp-undelivered [data-takeover-notices] {
+  margin-top: var(--space-2xs);
+}
+.cp-undelivered [data-takeover-notices] > p {
+  margin: 0;
+}
+/* 每筆有一顆按鈕：兩顆之間留空，不貼在一起。 */
+.cp-undelivered [data-takeover-notices] .cp-list {
+  gap: var(--space-xs);
+}
+.cp-undelivered [data-takeover-notices] .cp-list-item {
+  align-items: center;
+  row-gap: var(--space-2xs);
+}
+.cp-undelivered .cp-list-item .cp-actions {
+  align-items: center;
+  margin-inline-start: auto;
+}
+/* 手打的事件不能直接新增時，原因與下一步寫在卡片上。 */
+.cp-takeover-block {
+  margin: var(--space-2xs) 0 0;
+}
 .cp-undelivered summary {
   align-content: center;
   min-height: var(--control-height-md);
@@ -510,12 +507,12 @@ a.cp-button {
   color: var(--ink);
 }
 .cp-list-item.cp-event[data-candidate-group='busy'] {
-  --tint-1: var(--tint-mist-1);
-  --tint-2: var(--tint-mist-2);
+  --tint-1: var(--cp-mist-1);
+  --tint-2: var(--cp-mist-2);
 }
 .cp-list-item.cp-event[data-candidate-group='look'] {
-  --tint-1: var(--tint-honey-1);
-  --tint-2: var(--tint-honey-2);
+  --tint-1: var(--cp-honey-1);
+  --tint-2: var(--cp-honey-2);
 }
 .cp-event[data-candidate-group] > .cp-row {
   display: grid;
@@ -711,6 +708,7 @@ a.cp-button {
   max-height: 90svh;
   overflow: auto;
   overscroll-behavior: contain;
+  container: cp-dialog / inline-size;
   padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
@@ -728,7 +726,6 @@ a.cp-button {
   padding: var(--space-md);
 }
 .cp-correction > .cp-row:first-child {
-  flex-wrap: nowrap;
   align-items: flex-start;
   position: sticky;
   top: 0;
@@ -739,7 +736,7 @@ a.cp-button {
   background: var(--surface);
 }
 .cp-correction > .cp-row:first-child > div:first-child {
-  flex: 1 1 0;
+  flex: 1 1 auto;
 }
 .cp-correction > .cp-row:first-child > .cp-button {
   flex: none;
@@ -747,17 +744,47 @@ a.cp-button {
 .cp-correction > .cp-subtle {
   margin: 0;
 }
+/* 送出鍵固定在視窗底部：手機上欄位比視窗高，不捲到底也看得到。 */
+.cp-correction-send {
+  position: sticky;
+  bottom: 0;
+  margin: 0 calc(-1 * var(--space-md)) calc(-1 * var(--space-md));
+  padding: var(--space-sm) var(--space-md);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.cp-correction-send .cp-button {
+  width: 100%;
+}
 .cp-correction fieldset {
   margin: 0;
   padding: var(--space-sm);
   border: 1px solid var(--line);
   border-radius: var(--radius-md);
 }
-.cp-correction legend,
-.cp-kicker {
+.cp-correction legend {
   color: var(--forest);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   font-weight: var(--weight-bold);
+}
+/* 放大字：視窗只剩十個字寬，拿掉內框與多餘留白給欄位，標題列不再黏住。 */
+@container cp-dialog (width < 14em) {
+  .cp-correction {
+    padding: var(--space-xs);
+  }
+  .cp-correction fieldset {
+    padding: 0;
+    border: 0;
+  }
+  .cp-correction > .cp-row:first-child {
+    position: static;
+    margin: 0;
+    padding: 0 0 var(--space-2xs);
+  }
+  .cp-correction-send {
+    margin: 0;
+    padding: var(--space-2xs) 0;
+  }
 }
 /* 同步指標：手機上收成一行摘要（點開看時間），桌機預設展開。 */
 .cp-sync {
@@ -931,8 +958,15 @@ a.cp-button {
     gap: var(--space-4xs) var(--space-sm);
   }
   .cp-metric {
+    flex: 0 1 auto;
     padding: 0;
     background: none;
+  }
+  .cp-metric strong {
+    white-space: normal;
+  }
+  .cp-metric wbr {
+    display: inline;
   }
   .cp-metric > span,
   .cp-metric > strong {

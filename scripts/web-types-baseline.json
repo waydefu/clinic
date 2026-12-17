@@ -1,5 +1,5 @@
 {
-  "apps/web/public/admin-bootstrap.js": 186,
+  "apps/web/public/admin-bootstrap.js": 180,
   "apps/web/public/clinic-site.js": 3,
   "apps/web/public/modules/api-client.js": 12,
   "apps/web/public/modules/business-reauth.js": 1,
@@ -10,15 +10,14 @@
   "apps/web/public/modules/internal-test-booking-transport.js": 10,
   "apps/web/public/modules/no-show-correction.js": 2,
   "apps/web/public/modules/pilot-google-totp-session.js": 4,
-  "apps/web/public/modules/policy-dialog-content.js": 1,
   "apps/web/public/modules/scroll-motion.js": 1,
   "apps/web/public/modules/session-ended.js": 1,
   "apps/web/public/modules/slot-calendar.js": 6,
   "apps/web/public/modules/slot-pickers.js": 2,
   "apps/web/public/modules/workbench-sync.js": 8,
-  "apps/web/public/modules/workspace-tabs.js": 9,
-  "apps/web/public/patient-app.js": 135,
+  "apps/web/public/modules/workspace-tabs.js": 3,
+  "apps/web/public/patient-app.js": 126,
   "apps/web/public/theme.js": 3,
   "apps/web/src/calendar-pilot-boot.js": 4,
-  "apps/web/src/calendar-pilot-entry.js": 10
+  "apps/web/src/calendar-pilot-entry.js": 9
 }

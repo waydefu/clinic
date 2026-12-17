@@ -1,11 +1,13 @@
 import { bookableSlots } from './admin-view.js';
 import { PERMISSIONS } from './constants.js';
+import { noticeMemory } from './contact-view-model.js';
+import { decisionExtras } from './followup-page.js';
 import { assertRenderable } from './trusted-html.js';
 import { loadSlotCalendarStyles, mountSlotCalendar } from './slot-calendar.js';
 import { formatFullDate, formatTime } from './ui-format.js';
 
 /**
- * 工作臺三處「選時段」的接線：建立預約、改期、確認回診。
+ * 工作臺三處「選時段」的接線：建立預約、改期、約回診。
  *
  * 和月曆一樣只在用到時才動態載入，所以首頁的初始載入看不到這支。`ctx` 是
  * admin-bootstrap 交進來的工作臺狀態與動作（state 是 getter，永遠讀到最新）。
@@ -52,30 +54,22 @@ export async function readSlotMonth(ctx, month, keep) {
   };
 }
 
-/** 建立預約：月曆只掛一份，之後的重畫只更新資料，翻到一半的月份與焦點留著。 */
-export async function bookingPicker(ctx, slotKind, selectedSlotId) {
-  if (!(await stylesReady(ctx.elements.slots))) return;
+/**
+ * 建立預約：月曆只掛一份，之後的重畫只更新資料，翻到一半的月份與焦點留著。
+ * `from` 是醫師希望回診的那一天，月曆從那裡打開。
+ */
+export async function bookingPicker(ctx, { kind, selectedSlotId, from }) {
+  const host = ctx.elements.slots;
+  if (!(await stylesReady(host))) return;
   const options = {
-    ...slotSource(ctx, slotKind),
+    ...slotSource(ctx, kind),
     selectedSlotId,
-    onSelect: (slotId) => {
-      ctx.selectSlot(slotId);
-      // 缺時段的錯誤已經補上，不能還留著「尚未建立」。
-      if (ctx.elements['booking-form-status'].dataset.state === 'error')
-        ctx.message(
-          '已選好時段，其他欄位確認後請再按「建立預約」。',
-          'info',
-          'booking-form-status'
-        );
-    }
+    from,
+    onSelect: (slotId) => ctx.selectSlot(slotId)
   };
-  // 一個月一個月讀時，總數只算得出讀過的月份；月曆每一天自己有寫。
-  ctx.elements['slot-summary'].hidden = options.months !== undefined;
-  ctx.elements['slot-summary'].textContent =
-    `${options.slots.length} 個可預約時段`;
   // 失敗說明會蓋掉月曆；月曆不在畫面上就重新掛，不能更新已經脫離頁面的那一份。
-  if (ctx.elements.slots.querySelector('.sc') === null)
-    booking = mountSlotCalendar(ctx.elements.slots, options);
+  if (host.querySelector('.sc') === null)
+    booking = mountSlotCalendar(host, options);
   else booking.update(options);
 }
 
@@ -89,20 +83,7 @@ export async function reschedulePicker(ctx, form, appointmentId) {
   const heading = document.createElement('p');
   heading.className = 'slot-host-title';
   heading.textContent = `改期：原本是 ${formatFullDate(appointment.startsAt)} ${formatTime(appointment.startsAt)}`;
-  const cancel = document.createElement('button');
-  cancel.className = 'button button-tertiary';
-  cancel.type = 'button';
-  cancel.textContent = '不改期';
-  cancel.addEventListener('click', () => {
-    form.hidden = true;
-    document
-      .querySelector(
-        `[data-appointment-card="${CSS.escape(appointmentId)}"] summary`
-      )
-      ?.focus();
-  });
   host.before(heading);
-  form.append(cancel);
   mountSlotCalendar(host, {
     ...slotSource(ctx, appointment.bookingKind),
     onSelect: (slotId) => {
@@ -148,6 +129,7 @@ export async function followUpPicker(ctx, form) {
   const pick = picks.get(id) ?? {};
   const note = group.querySelector('[data-follow-up-slot-note]');
   form.elements.followUpSlotId.value = pick.slotId ?? '';
+  form.querySelector('[data-follow-up-notice]').hidden = !pick.slotId;
   note.textContent = pick.note ?? '';
   mountSlotCalendar(host, {
     ...slotSource(ctx, 'follow_up'),
@@ -155,6 +137,8 @@ export async function followUpPicker(ctx, form) {
     optional: true,
     onSelect: (slotId) => {
       form.elements.followUpSlotId.value = slotId;
+      // 約了時段才問告知方式。
+      form.querySelector('[data-follow-up-notice]').hidden = slotId === '';
       if (slotId === '') picks.delete(id);
       else picks.set(id, { slotId });
       note.textContent = '';
@@ -170,20 +154,21 @@ export async function followUpPicker(ctx, form) {
  */
 // 回診決定送出的內容，與 admin-bootstrap 的「儲存回診指示」同一份：線上只送
 // 決定，本機合成再加備註、診斷書、個管。兩處要一起改。
-function decisionBody(state, data) {
+function decisionBody(state, data, extras) {
   return state.online
-    ? { status: data.get('status') }
+    ? { status: data.get('status'), ...extras }
     : {
         status: data.get('status'),
         tags: data.getAll('tags'),
         noteText: data.get('noteText'),
         certificateCopies: Number(data.get('certificateCopies') ?? 0),
         medicalRecordNumber: data.get('medicalRecordNumber') ?? '',
-        managerId: data.get('managerId')
+        managerId: data.get('managerId'),
+        ...extras
       };
 }
 
-async function saveAndBook(ctx, form, slotId) {
+async function saveAndBook(ctx, form, slotId, extras) {
   const id = form.dataset.followUpForm;
   const decided = () =>
     ctx.state.followUps.find((item) => item.appointmentId === id)?.status ===
@@ -191,7 +176,7 @@ async function saveAndBook(ctx, form, slotId) {
   if (!(recorded.has(id) && decided())) {
     await ctx.post(
       `/follow-ups/${id}`,
-      decisionBody(ctx.state, new FormData(form))
+      decisionBody(ctx.state, new FormData(form), extras)
     );
     recorded.add(id);
   }
@@ -206,6 +191,7 @@ async function saveAndBook(ctx, form, slotId) {
       itemIds: source.itemIds,
       noteTags: [],
       noteText: '',
+      noticeChannel: form.elements.noticeChannel.value,
       // 線上模式只認伺服器的患者 id；本機合成模式要整份身分資料。
       ...(ctx.state.online
         ? {}
@@ -238,6 +224,7 @@ async function saveAndBook(ctx, form, slotId) {
   const created = ctx.state.appointments.find(
     (item) => item.slotId === slotId && item.status === 'confirmed'
   );
+  noticeMemory.set(source.patientId, form.elements.noticeChannel.value);
   picks.delete(id);
   recorded.delete(id);
   ctx.editingFollowUps.delete(id);
@@ -261,12 +248,22 @@ function bindForm(ctx, form, group) {
         : '';
     if (!slotId) return;
     event.stopPropagation();
+    event.preventDefault();
+    // 當場約要記告知方式（P22）；不選就不送出，免得約了卻沒記錄。
+    const notice = form.elements.noticeChannel;
+    const extras = decisionExtras(ctx, form);
+    if (extras === undefined) return;
+    if (notice.value === '') {
+      ctx.message('請選擇告知方式。', 'error');
+      notice.focus();
+      return;
+    }
     ctx.editingFollowUps.add(form.dataset.followUpForm);
     void ctx.runUiAction({
       control: event.submitter,
       pendingLabel: '儲存中…',
       pendingMessage: '正在儲存回診指示，請稍候。',
-      action: () => saveAndBook(ctx, form, slotId),
+      action: () => saveAndBook(ctx, form, slotId, extras),
       onSuccess: (text) => ctx.message(text, 'success')
     });
   });

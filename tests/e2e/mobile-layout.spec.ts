@@ -11,6 +11,7 @@ import {
 import {
   createBooking,
   login,
+  openCard,
   openStaffRescheduleForm,
   settingsReady
 } from './support/workbench.js';
@@ -49,7 +50,7 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
 
     if (route === WORKBENCH_ROUTE) {
       await login(page);
-      await expect(page.locator('#workspace-title')).toBeVisible();
+      await expect(page.locator('#overview .section-heading h2')).toBeVisible();
     } else if (route === BOOKING_ROUTE) {
       await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
     } else {
@@ -63,9 +64,9 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
 test.describe('工作臺手機版版面', () => {
   test.use({ viewport: PHONE });
 
-  // 處置鍵先前是 flex-wrap: nowrap，一列三個鍵需要 427px。實測在 375px 螢幕上
-  // 把整個頁面推出 52px 的水平捲軸，展開「更多處置」時 112px。
-  test('有預約資料時，預約清單不得把頁面推出水平捲軸', async ({ page }) => {
+  test('有預約資料時，預約清單與展開的卡片不得把頁面推出水平捲軸', async ({
+    page
+  }) => {
     await login(page);
     await createBooking(page);
     await page.goto(`${WORKBENCH_ROUTE}#appointments-section`);
@@ -74,15 +75,11 @@ test.describe('工作臺手機版版面', () => {
 
     expect(await pageOverflow(page), '收合時').toBeLessThanOrEqual(1);
 
-    // 展開「更多處置」是先前溢出最嚴重的狀態。
-    const menu = page.locator('details.action-menu').first();
-    await menu.evaluate((el) => {
-      (el as HTMLDetailsElement).open = true;
-    });
-    expect(await pageOverflow(page), '展開處置選單時').toBeLessThanOrEqual(1);
-
-    // 選單本身也要留在畫面內，不能有一半在視窗外。
-    const box = await page.locator('.action-menu-list').first().boundingBox();
+    // 展開卡片：動作鍵、備註與面板都在裡面。
+    const card = page.locator('[data-appointment-card]').first();
+    await openCard(card);
+    expect(await pageOverflow(page), '展開卡片時').toBeLessThanOrEqual(1);
+    const box = await card.locator('.appt-detail').boundingBox();
     const width = page.viewportSize()?.width ?? 0;
     expect(box?.x ?? 0).toBeGreaterThanOrEqual(-1);
     expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(width + 1);
@@ -97,8 +94,9 @@ test.describe('工作臺手機版版面', () => {
     await page.locator('#appointment-status-filter').selectOption('all');
 
     const name = page
-      .locator('[data-appointment-card] td', { hasText: '歐陽測試' })
-      .locator('strong')
+      .locator('[data-appointment-card] .appt-name-text', {
+        hasText: '歐陽測試'
+      })
       .first();
     await expect(name).toBeVisible();
 
@@ -109,104 +107,46 @@ test.describe('工作臺手機版版面', () => {
     expect(box?.width ?? 0).toBeGreaterThan(40);
   });
 
-  test('篩選、卡片處置與批次操作使用緊湊但可點擊的格線', async ({ page }) => {
+  test('找預約：每筆三行、打開鈕夠大，勾選後批次列固定在底部導覽上方', async ({
+    page
+  }) => {
     // 固定在關診後（週五 23:30，週六 10:00 開診，state-schema.js）：第一個可選時段
-    // 落在隔天，到診還沒到時間。不固定的話，台北開診日的白天跑時第一個時段在當天，
-    // 到診已可記，這裡要量的「未到時間」提示就不存在。
+    // 落在隔天，到診還沒到時間，卡片裡要有原因說明。
     await page.clock.setFixedTime(new Date('2030-10-18T23:30:00+08:00'));
     await login(page);
     await createBooking(page);
     await page.goto(`${WORKBENCH_ROUTE}#appointments-section`);
     await page.locator('#appointment-status-filter').selectOption('all');
-    await expect(page.locator('[data-appointment-card]').first()).toBeVisible();
+    const card = page.locator('[data-appointment-card]').first();
+    await expect(card).toBeVisible();
 
-    const filterBoxes = await page
-      .locator('.appointment-filters > label')
-      .evaluateAll((labels) =>
-        labels.map((label) => {
-          const box = label.getBoundingClientRect();
-          return { x: box.x, y: box.y, width: box.width };
-        })
-      );
-    expect(filterBoxes).toHaveLength(3);
-    expect(filterBoxes[0].width).toBeGreaterThan(filterBoxes[1].width * 1.8);
-    expect(Math.abs(filterBoxes[1].y - filterBoxes[2].y)).toBeLessThan(2);
-    expect(Math.abs(filterBoxes[1].width - filterBoxes[2].width)).toBeLessThan(
-      2
-    );
+    // 手機一筆只有三行：姓名＋末三碼｜狀態；日期時間｜打開；看什麼。
+    const rowHeight = (await card.boundingBox())?.height ?? 0;
+    expect(rowHeight).toBeLessThan(110);
+    const open = await card.locator('button.appt-open').boundingBox();
+    expect(open?.height ?? 0).toBeGreaterThanOrEqual(44);
+    await expect(card.locator('.appt-what')).toContainText('初診');
 
-    const controls = page
-      .locator('[data-appointment-card] .appointment-controls')
-      .first();
-    const actionBoxes = await controls
-      .locator(':scope > :not(.visit-not-due-hint)')
-      .evaluateAll((items) =>
-        items.map((item) => {
-          const box = item.getBoundingClientRect();
-          return { y: box.y, width: box.width };
-        })
-      );
-    // 到診還沒到時間時，原因（.visit-not-due-hint，P3）直接寫在到診鍵下面，不是處置鍵；
-    // 這裡只數處置鍵，並確認原因緊接在到診鍵之後。
+    // 打開後原因寫在到診鍵旁邊。
+    await openCard(card);
+    await expect(card.locator('.appt-what-line')).toBeVisible();
     await expect(
-      controls.locator(
-        '[data-appointment-action="arrive"] + .visit-not-due-hint'
-      )
+      card.locator('[data-appointment-action="arrive"] + .visit-not-due-hint')
     ).toHaveCount(1);
-    // 處置鍵一個一列、同寬：「更多處置」就地展開，和修改備註並排的話展開時會換列
-    // 跳動，所以開關自己佔一整列（E2b 第三輪 #4）。
-    expect(actionBoxes).toHaveLength(3);
-    for (const box of actionBoxes.slice(1))
-      expect(Math.abs(box.width - actionBoxes[0].width)).toBeLessThan(2);
-    expect(actionBoxes[1].y).toBeGreaterThan(actionBoxes[0].y);
-    expect(actionBoxes[2].y).toBeGreaterThan(actionBoxes[1].y);
 
-    await page.locator('.row-select').first().check();
+    await card.locator('.row-select').check();
     await expect(page.locator('#appointment-batch-bar')).toBeVisible();
-
-    // 這裡先前要求三顆批次按鈕**必須在同一列**。那個要求在 390px 是做不到的：
-    // 三欄各只剩 103px，而「批次確認取消」六個中文字要 96px＋內距，於是標籤被
-    // 折成兩行（實測按鈕高度 42px 的文字範圍）。介面規則書 R-4 不准逐字斷行，
-    // R-5 也明說空間不足時**應該**換行——所以該改的是這條斷言，不是版面。
-    //
-    // 現在要求的是：標籤維持單行、觸控目標仍 ≥44px、同一列的按鈕等寬、頁面不
-    // 溢出。欄數由 `auto-fit` 依可用空間決定。
-    const batchActions = await page
-      .locator('.batch-actions > *')
+    const batch = await page.locator('#appointment-batch-bar').boundingBox();
+    const nav = await page.locator('#workspace-navigation').boundingBox();
+    expect((batch?.y ?? 0) + (batch?.height ?? 0)).toBeLessThanOrEqual(
+      (nav?.y ?? 0) + 1
+    );
+    const buttons = await page
+      .locator('#appointment-batch-bar button:visible')
       .evaluateAll((items) =>
-        items.map((item) => {
-          const box = item.getBoundingClientRect();
-          const range = document.createRange();
-          range.selectNodeContents(item);
-          const rects = [...range.getClientRects()];
-          const extent =
-            rects.length === 0
-              ? 0
-              : Math.max(...rects.map((rect) => rect.bottom)) -
-                Math.min(...rects.map((rect) => rect.top));
-          const fontSize = Number.parseFloat(
-            window.getComputedStyle(item).fontSize
-          );
-          return {
-            y: Math.round(box.y),
-            width: Math.round(box.width),
-            height: box.height,
-            wrapped: extent > fontSize * 2
-          };
-        })
+        items.map((item) => item.getBoundingClientRect().height)
       );
-
-    expect(batchActions.every((item) => !item.wrapped)).toBe(true);
-    expect(
-      Math.min(...batchActions.map(({ height }) => height))
-    ).toBeGreaterThanOrEqual(44);
-    // 同一列的按鈕等寬（grid 的欄是均分的）。
-    for (const row of new Set(batchActions.map(({ y }) => y))) {
-      const widths = batchActions
-        .filter((item) => item.y === row)
-        .map(({ width }) => width);
-      expect(Math.max(...widths) - Math.min(...widths)).toBeLessThan(2);
-    }
+    expect(Math.min(...buttons)).toBeGreaterThanOrEqual(44);
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
 
@@ -215,7 +155,7 @@ test.describe('工作臺手機版版面', () => {
     await page.goto(`${WORKBENCH_ROUTE}#schedule-section`);
     await expect(page.locator('#weekly-form')).toBeVisible();
 
-    const group = page.locator('#weekly-form .inline-fields');
+    const group = page.locator('#weekly-form .st-fields');
     const groupBox = await group.boundingBox();
     const inputBoxes = await group.locator('input').evaluateAll((inputs) =>
       inputs.map((input) => {
@@ -252,7 +192,7 @@ test.describe('工作臺手機版版面', () => {
       viewport?.height ?? 0
     );
 
-    await page.getByRole('button', { name: '工作區導覽', exact: true }).focus();
+    await page.locator('#workspace-navigation a').first().focus();
     await expect(popover).toBeHidden();
     await expect(bell).toHaveAttribute('aria-expanded', 'false');
   });
@@ -306,16 +246,19 @@ test.describe('手機建立預約後結果訊息留在視窗內', () => {
     { width: 320, height: 568 },
     { width: 600, height: 800 }
   ]) {
-    test(`${size.width}×${size.height}：#status 在視窗內且不產生水平捲軸`, async ({
+    test(`${size.width}×${size.height}：約好的那一筆在視窗內且不產生水平捲軸`, async ({
       page
     }) => {
       await page.setViewportSize(size);
       await login(page);
-      await createBooking(page);
-      const box = await page.locator('#status').boundingBox();
-      expect(box, '#status 沒有版面').not.toBeNull();
-      expect(box!.y, '#status 頂端').toBeGreaterThanOrEqual(0);
-      expect(box!.y + box!.height, '#status 底端').toBeLessThanOrEqual(
+      await createBooking(page, { stay: true });
+      // 結果寫在建立預約頁的頁首（#booking-done），焦點也移過去。
+      const done = page.locator('#booking-done');
+      await expect(done).toBeFocused();
+      const box = await done.boundingBox();
+      expect(box, '#booking-done 沒有版面').not.toBeNull();
+      expect(box!.y, '#booking-done 頂端').toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height, '#booking-done 底端').toBeLessThanOrEqual(
         size.height
       );
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
@@ -558,7 +501,6 @@ test.describe('患者預約頁手機版', () => {
     await page.locator('#patient-phone').fill('0912345678');
     await fillBirthDate(page, { month: '05', day: '20' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -706,9 +648,13 @@ test.describe('患者預約頁在最窄的常見螢幕', () => {
   });
 });
 
-// 2026-11-16：導覽分成「每日」「設定與管理」兩組，個管指派移進每日組，Tab 順序跟著 DOM。
+// 2026-12-17：手機只有底部五格（今天、本週、回診、日曆、更多），其餘的工作區在「更多」
+// 面板裡（768px 以下）；800px 起是 88px 的圖示側欄，全部直接可見。
+const BOTTOM_TABS = ['overview', 'week-section', 'follow-up-section'];
 const WORKSPACE_DESTINATIONS = [
   'overview',
+  'week-section',
+  'follow-up-section',
   'appointments-section',
   'case-section',
   'schedule-section',
@@ -718,64 +664,31 @@ const WORKSPACE_DESTINATIONS = [
   'business-section'
 ];
 
-for (const width of [320, 360, 375, 390, 768]) {
-  test(`Staff disclosure ${width}px exposes every native destination`, async ({
+for (const width of [320, 360, 375, 390, 768, 800]) {
+  test(`Staff navigation ${width}px exposes every destination`, async ({
     page
   }) => {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 900 });
     await login(page);
-    const trigger = page.getByRole('button', {
-      name: '工作區導覽',
-      exact: true
-    });
-    const nav = page.getByRole('navigation', {
-      name: '管理工作臺導覽',
-      includeHidden: true
-    });
-    await expect(trigger).toHaveAttribute(
-      'aria-controls',
-      'workspace-navigation'
-    );
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await page.locator('.topbar-tools > summary').focus();
-    await page.keyboard.press('Tab');
-    await expect(trigger).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await expect(nav.locator('a')).toHaveCount(9);
-    for (const id of WORKSPACE_DESTINATIONS) {
-      const link = nav.locator(`a[href="#${id}"]`);
-      await page.keyboard.press('Tab');
-      await expect(link).toBeFocused();
-      await expect(link).toBeInViewport();
-      const box = await link.boundingBox();
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
-      expect(
-        await link.evaluate((el) => el.scrollWidth - el.clientWidth)
-      ).toBeLessThanOrEqual(1);
-      if (id === 'case-section') {
-        // 「日曆審核」是整頁連結（不在 WORKSPACE_DESTINATIONS），緊接在個管指派之後。
-        const calendarLink = nav.locator('a[href="/staff?calendarPilot=1"]');
-        await page.keyboard.press('Tab');
-        await expect(calendarLink).toBeFocused();
-        await expect(calendarLink).toBeInViewport();
-        const calendarBox = await calendarLink.boundingBox();
-        expect(calendarBox!.height).toBeGreaterThanOrEqual(44);
-        expect(calendarBox!.x).toBeGreaterThanOrEqual(0);
-        expect(calendarBox!.x + calendarBox!.width).toBeLessThanOrEqual(width);
-      }
+    const phone = width <= 768;
+    const more = page.locator('[data-nav-more]');
+    if (phone) {
+      await expect(more).toBeVisible();
+      expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    } else {
+      await expect(more).toBeHidden();
     }
-    await page.keyboard.press('Escape');
-    await expect(trigger).toBeFocused();
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    for (const id of WORKSPACE_DESTINATIONS.slice(1).concat('overview')) {
-      await trigger.click();
-      const link = nav.locator(`a[href="#${id}"]`);
-      await link.focus();
-      await page.keyboard.press('Enter');
+    // 登入後網址已經是 #overview，點同一個網址不會換頁；今天放最後，從別頁點回來。
+    for (const id of [...WORKSPACE_DESTINATIONS.slice(1), 'overview']) {
+      if (phone && !BOTTOM_TABS.includes(id)) await more.click();
+      const link = page.locator(`[data-workspace-nav][href="#${id}"]`);
+      await expect(link).toBeVisible();
+      await link.scrollIntoViewIfNeeded();
+      const box = await link.boundingBox();
+      expect(box!.height, id).toBeGreaterThanOrEqual(44);
+      expect(box!.x, id).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width, id).toBeLessThanOrEqual(width);
+      await link.click();
       await expect(page).toHaveURL(new RegExp(`#${id}$`));
       await expect(link).toHaveAttribute('aria-current', 'page');
       await expect(link).toHaveClass(/is-active/);
@@ -783,25 +696,26 @@ for (const width of [320, 360, 375, 390, 768]) {
       await expect(panel).toBeVisible();
       const headingId = await panel.getAttribute('aria-labelledby');
       await expect(page.locator(`#${headingId}`)).toBeFocused();
-      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
+      expect(await pageOverflow(page), id).toBeLessThanOrEqual(1);
+    }
+    // 日曆是整頁連結，不是面板，但每個寬度都要點得到。
+    if (phone) {
+      const calendar = page.locator('a[href="/staff?calendarPilot=1"]');
+      await expect(calendar).toBeVisible();
+      expect((await calendar.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
   });
 }
 
-test('Staff disclosure preserves deep links, refresh and browser history', async ({
+test('Staff navigation preserves deep links, refresh and browser history', async ({
   page
 }) => {
   await page.setViewportSize(NARROW);
   await login(page);
   await page.goto('/staff#audit-section');
-  const trigger = page.getByRole('button', { name: '工作區導覽', exact: true });
   const assertCurrent = async (id: string) => {
     const panel = page.locator(`#${id}`);
     await expect(panel).toBeVisible();
-    await expect(
-      page.locator(`[data-workspace-nav][href="#${id}"]`)
-    ).toHaveAttribute('aria-current', 'page');
     await expect(
       page.locator(`#${await panel.getAttribute('aria-labelledby')}`)
     ).toBeFocused();
@@ -809,17 +723,21 @@ test('Staff disclosure preserves deep links, refresh and browser history', async
   await assertCurrent('audit-section');
   await page.reload();
   await assertCurrent('audit-section');
-  await trigger.click();
+  // 開「更多」與點進去各是一次換頁，上一頁依序退回。
+  await page.locator('[data-nav-more]').click();
   await page.locator('[data-workspace-nav][href="#schedule-section"]').click();
   await assertCurrent('schedule-section');
   await page.goBack();
+  await expect(page.locator('#more-section')).toBeVisible();
+  await page.goBack();
   await assertCurrent('audit-section');
   await page.goForward();
+  await expect(page.locator('#more-section')).toBeVisible();
+  await page.goForward();
   await assertCurrent('schedule-section');
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('Staff disclosure preserves permission redirects', async ({ page }) => {
+test('Staff navigation preserves permission redirects', async ({ page }) => {
   await page.setViewportSize(NARROW);
   await login(page, 'front');
   for (const id of [
@@ -834,59 +752,32 @@ test('Staff disclosure preserves permission redirects', async ({ page }) => {
     await expect(
       page.locator('[data-workspace-nav][href="#overview"]')
     ).toHaveAttribute('aria-current', 'page');
-    await page.getByRole('button', { name: '工作區導覽', exact: true }).click();
+    await page.locator('[data-nav-more]').click();
     await expect(
       page.locator(`[data-workspace-nav][href="#${id}"]`)
     ).toBeHidden();
     await expect(
-      page.locator('[data-workspace-nav][href="#overview"]')
+      page.locator('[data-workspace-nav][href="#appointments-section"]')
     ).toBeVisible();
   }
 });
 
-for (const blurBeforeMedia of [false, true]) {
-  test(`Staff disclosure keeps focus reachable across tablet and rail boundaries (${blurBeforeMedia ? 'blur-before-media' : 'native'})`, async ({
-    page
-  }) => {
-    if (blurBeforeMedia) {
-      // Chromium can blur a CSS-hidden trigger before delivering the media event.
-      // Force that ordering as well as testing the browser's native ordering.
-      await page.addInitScript(() => {
-        window
-          .matchMedia('(max-width: 48rem)')
-          .addEventListener('change', (event) => {
-            if (!event.matches)
-              document
-                .querySelector<HTMLElement>('.workspace-nav-toggle')
-                ?.blur();
-          });
-      });
-    }
-    await page.setViewportSize({ width: 768, height: 900 });
-    await login(page);
-    const trigger = page.getByRole('button', {
-      name: '工作區導覽',
-      exact: true
-    });
-    await trigger.focus();
-    await expect(trigger).toBeFocused();
-    await page.setViewportSize({ width: 1024, height: 900 });
-    const active = page.locator('[data-workspace-nav][aria-current="page"]');
-    await expect(active).toBeFocused();
-    await expect(active).toBeVisible();
-    await expect(trigger).toBeHidden();
-    await page.setViewportSize({ width: 768, height: 900 });
-    await expect(trigger).toBeFocused();
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await page.keyboard.press('Space');
-    await page.keyboard.press('Tab');
-    await expect(active).toBeFocused();
-    const heading = page.locator('#overview-heading');
-    await heading.focus();
-    await page.setViewportSize({ width: 1024, height: 900 });
-    await expect(heading).toBeFocused();
-  });
-}
+test('Staff account tools keep focus when the window crosses the phone breakpoint', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.locator('[data-nav-more]').click();
+  await expect(page.locator('#more-section #logout')).toBeVisible();
+  await page.locator('#logout').focus();
+  await expect(page.locator('#logout')).toBeFocused();
+  // 帳號區只有一份節點：窗口放大後搬回側欄，焦點跟著走。
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('.topbar #logout')).toBeVisible();
+  await expect(page.locator('#logout')).toBeFocused();
+  await expect(page.locator('#logout')).toHaveCount(1);
+  await expect(page.locator('#overview')).toBeVisible();
+});
 
 test.describe('internal-test booking on a phone', () => {
   test.use({ viewport: PHONE });

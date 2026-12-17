@@ -34,6 +34,6 @@ describe('legacy synthetic login first paint', () => {
     const loginMarkup = html.indexOf('id="login-view"');
     expect(boot).toBeGreaterThan(0);
     expect(boot).toBeLessThan(loginMarkup);
-    expect(html).toContain('正在載入安全登入');
+    expect(html).toContain('正在開啟診所工作臺');
   });
 });

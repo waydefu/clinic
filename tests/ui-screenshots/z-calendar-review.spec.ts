@@ -372,17 +372,17 @@ const STATES: State[] = [
     id: 'correction-form',
     fullPage: false,
     enter: async (page) => {
-      await page.getByRole('button', { name: '修正格式' }).click();
+      await page.getByRole('button', { name: '補上資料' }).click();
       await expect(
-        page.getByRole('dialog', { name: '修正格式' })
+        page.getByRole('dialog', { name: '補上資料' })
       ).toBeVisible();
     },
     leave: async (page) => {
       await page
-        .getByRole('dialog', { name: '修正格式' })
+        .getByRole('dialog', { name: '補上資料' })
         .getByRole('button', { name: '關閉' })
         .click();
-      await expect(page.getByRole('dialog', { name: '修正格式' })).toBeHidden();
+      await expect(page.getByRole('dialog', { name: '補上資料' })).toBeHidden();
     }
   },
   {

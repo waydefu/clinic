@@ -38,7 +38,7 @@ export function promptReauthTotp({ verify }) {
     const heading = document.createElement('h2');
     heading.className = 'confirm-dialog-title';
     heading.id = 'cp-reauth-heading';
-    heading.textContent = '輸入動態驗證碼';
+    heading.textContent = '輸入 6 位數驗證碼';
     const lead = document.createElement('p');
     lead.className = 'confirm-dialog-message';
     lead.id = 'cp-reauth-lead';
@@ -46,7 +46,7 @@ export function promptReauthTotp({ verify }) {
       '請打開手機驗證器，輸入「一森渼」那一列的 6 位數字，確認是您本人操作。';
     const label = document.createElement('label');
     label.className = 'confirm-dialog-secret';
-    label.append('6 位數驗證碼');
+    label.append('驗證碼');
     const input = document.createElement('input');
     input.className = 'cp-otp-input';
     input.name = 'code';

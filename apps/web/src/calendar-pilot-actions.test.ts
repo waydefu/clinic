@@ -1,10 +1,17 @@
 import { describe, expect, it, vi } from 'vitest';
 
 import {
+  AcknowledgeCalendarTakeoverRequestSchema,
+  CalendarTitlePrefillSchema
+} from '@beauessence/contracts';
+
+import {
   createBookingHandoff,
   createCandidateReview,
+  createTakeoverHandoff,
   isLocked
 } from './calendar-pilot-actions.js';
+import { acknowledgeTakeoverNotice } from '../public/modules/calendar-notices.js';
 
 // Button and card stand-ins: attributes, text and the card the buttons sit
 // in. No DOM needed.
@@ -172,7 +179,7 @@ describe('createCandidateReview', () => {
 
 describe('a card with a decision in progress', () => {
   it('counts as locked through aria-disabled or the busy card, not only disabled', () => {
-    const button = fakeButton('修正格式');
+    const button = fakeButton('補上資料');
     expect(isLocked(button)).toBe(false);
     button.card.setAttribute('aria-busy', 'true');
     expect(isLocked(button)).toBe(true);
@@ -212,5 +219,125 @@ describe('a card with a decision in progress', () => {
     expect(deps.target.dispatchEvent).not.toHaveBeenCalled();
     finish();
     await pending;
+  });
+});
+
+describe('taking over a hand-made event', () => {
+  const prefill = {
+    bookingKind: 'initial',
+    serviceId: 'service_snoring',
+    name: '合成患者甲',
+    phoneDigits: '0912345678',
+    birthMonthDay: '--03-08'
+  };
+  const fresh = {
+    candidateId: 'cand_synthetic_001',
+    startsAt: '2030-09-04T06:00:00.000Z',
+    endsAt: '2030-09-04T06:30:00.000Z',
+    titlePrefill: prefill
+  };
+  function takeoverSetup(overrides: Record<string, unknown> = {}) {
+    const deps = {
+      readCandidate: vi.fn(() => Promise.resolve(fresh)),
+      blockOf: vi.fn(() => undefined),
+      handoffToStaffWorkbench: vi.fn(() => Promise.resolve()),
+      setAwaitingCandidate: vi.fn(),
+      announce: vi.fn(),
+      showError: vi.fn(),
+      target: { dispatchEvent: vi.fn() },
+      ...overrides
+    };
+    return { deps, takeOver: createTakeoverHandoff(deps) };
+  }
+
+  it('reads the candidate again and hands over only what the server said', async () => {
+    // What the page reads is what the contract says a pre-fill is.
+    expect(CalendarTitlePrefillSchema.safeParse(prefill).success).toBe(true);
+    const { deps, takeOver } = takeoverSetup();
+    const button = fakeButton('新增這筆預約');
+    await takeOver(candidate, button);
+    expect(deps.readCandidate).toHaveBeenCalledWith('cand_synthetic_001');
+    expect(deps.setAwaitingCandidate).toHaveBeenCalledWith(
+      'cand_synthetic_001'
+    );
+    const event = deps.target.dispatchEvent.mock.calls[0]![0] as CustomEvent;
+    expect(event.type).toBe('beauessence:calendar-booking-takeover');
+    expect(event.detail).toEqual({
+      candidateId: 'cand_synthetic_001',
+      startsAt: fresh.startsAt,
+      prefill
+    });
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('stays on the card and says why when the event can no longer be taken', async () => {
+    const gone = takeoverSetup({
+      readCandidate: vi.fn(() => Promise.resolve(undefined))
+    });
+    await gone.takeOver(candidate, fakeButton('新增這筆預約'));
+    expect(gone.deps.showError.mock.calls[0]![1]).toContain('不在清單上');
+    expect(gone.deps.target.dispatchEvent).not.toHaveBeenCalled();
+
+    const used = takeoverSetup({
+      blockOf: vi.fn(() => ({
+        reason: '這個時段已經有人約了。',
+        next: '請改約別的時段。'
+      }))
+    });
+    await used.takeOver(candidate, fakeButton('新增這筆預約'));
+    expect(used.deps.showError.mock.calls[0]![1]).toBe(
+      '這個時段已經有人約了。請改約別的時段。'
+    );
+    expect(used.deps.handoffToStaffWorkbench).not.toHaveBeenCalled();
+    expect(used.deps.setAwaitingCandidate).not.toHaveBeenCalled();
+
+    const offline = takeoverSetup({
+      readCandidate: vi.fn(() => Promise.reject(new Error('網路連線中斷。')))
+    });
+    const button = fakeButton('新增這筆預約');
+    await offline.takeOver(candidate, button);
+    expect(offline.deps.showError.mock.calls[0]![1]).toBeInstanceOf(Error);
+    expect(button.getAttribute('aria-disabled')).toBeNull();
+  });
+
+  it('forgets the waiting candidate when the workbench handoff fails', async () => {
+    const { deps, takeOver } = takeoverSetup({
+      handoffToStaffWorkbench: vi.fn(() =>
+        Promise.reject(new Error('請再登入一次。'))
+      )
+    });
+    await takeOver(candidate, fakeButton('新增這筆預約'));
+    expect(deps.setAwaitingCandidate).toHaveBeenLastCalledWith(undefined);
+    expect(deps.announce).toHaveBeenCalledWith('請再登入一次。', 'error');
+    expect(deps.target.dispatchEvent).not.toHaveBeenCalled();
+  });
+
+  it('does nothing while another decision on the same card is sending', async () => {
+    const { deps, takeOver } = takeoverSetup();
+    const handled = fakeButton('標記已處理');
+    const button = fakeButton('新增這筆預約', handled.card);
+    handled.card.setAttribute('aria-busy', 'true');
+    await takeOver(candidate, button);
+    expect(deps.readCandidate).not.toHaveBeenCalled();
+  });
+});
+
+describe('acknowledging a takeover notice', () => {
+  it('posts to the notice of that appointment with a body the contract accepts', async () => {
+    const request = vi.fn(() => Promise.resolve({}));
+    await acknowledgeTakeoverNotice({ request }, 'apt_opaque_a');
+    const [path, options] = request.mock.calls[0] as unknown as [
+      string,
+      { method: string; body: string }
+    ];
+    expect(path).toBe(
+      '/appointments/calendar-takeover-notices/apt_opaque_a/acknowledge'
+    );
+    expect(options.method).toBe('POST');
+    expect(
+      AcknowledgeCalendarTakeoverRequestSchema.safeParse(
+        JSON.parse(options.body)
+      ).success
+    ).toBe(true);
   });
 });

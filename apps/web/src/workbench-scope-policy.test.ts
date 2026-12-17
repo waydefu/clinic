@@ -115,11 +115,12 @@ describe('Phase 1 workbench scope policy', () => {
 
   it('keeps Booking tasks and restores pending Case presentation', () => {
     const html = renderTasks(completedState());
-    expect(html).toContain('已過時未處理');
-    expect(html).toContain('取消待確認');
-    expect(html).toContain('回診尚未決定');
-    expect(html).toContain('日曆投影待處理');
-    expect(html).toContain('個管尚未指派');
+    expect(html).toContain('還沒處理');
+    // 「要求取消」已拿掉，不再有取消待確認的提醒
+    expect(html).not.toContain('取消待確認');
+    expect(html).toContain('回診要安排');
+    expect(html).toContain('日曆要確認');
+    expect(html).toContain('個管要指派');
     expect(html).toContain('#case-section');
   });
 
@@ -148,7 +149,8 @@ describe('Phase 1 workbench scope policy', () => {
     state.tasks.pendingCaseAssignments = [appointmentId];
     const html = renderCaseAssignments(state);
     expect(html).toContain('（未留姓名）');
-    expect(html).toContain('2030年1月2日 星期三 12:00 · 回診 · 合成測試項目');
+    for (const text of ['1月2日（三）', '12:00', '回診', '合成測試項目'])
+      expect(html).toContain(`>${text}<`);
     expect(html).not.toContain('末 4 碼');
     expect(html).toContain('aria-label="（未留姓名） 的個管師"');
     expect(html).not.toContain(`>${patientId}<`);

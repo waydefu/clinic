@@ -10,6 +10,7 @@ import {
   submitBooking
 } from './support/patient';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
+import { doubleText } from './support/text-size.js';
 
 /** 讀出瀏覽器裡的合成狀態。斷言「送出去的東西真的存下來了」時用。 */
 async function syntheticState(page: import('@playwright/test').Page) {
@@ -278,7 +279,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0912345678');
     await fillBirthDate(page, { month: '05', day: '20' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('.booking-complete')).toBeVisible();
@@ -478,7 +478,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0912345678');
     await fillBirthDate(page, { month: '05', day: '20' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     // 不驗「送出中…」那個瞬間狀態：斷言是點擊之後才開始輪詢，本機動作往往在
@@ -556,7 +555,6 @@ test.describe('患者線上預約', () => {
       await page.locator('#patient-phone').fill('0977000555');
       await fillBirthDate(page, { month: '05', day: '20' });
       await chooseNationality(page);
-      await page.locator('#privacy-consent').check();
       await page.locator('#synthetic-confirmation').check();
       await submitBooking(page);
       await expect(page.locator('[data-booking-result]')).toBeVisible();
@@ -1069,7 +1067,6 @@ test.describe('患者線上預約', () => {
       await page.locator('#patient-phone').fill('0912345678');
       await fillBirthDate(page, { month: '05', day: '20' });
       await chooseNationality(page);
-      await page.locator('#privacy-consent').check();
       await page.locator('#synthetic-confirmation').check();
       await page.locator('#patient-name').fill('版面測試患者');
       await submitBooking(page);
@@ -1218,9 +1215,7 @@ test.describe('患者線上預約', () => {
     test(`改期下拉在 ${width}px、文字 200% 不撐寬查詢卡`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await openPatientRescheduleControls(page);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '200%';
-      });
+      await doubleText(page);
       const sizes = await page
         .locator('[data-managed-reschedule-slot]')
         .evaluate((select) => {
@@ -1306,14 +1301,7 @@ test.describe('患者線上預約', () => {
       expect(await wrappedButtons(page)).toEqual([]);
       await confirm.getByRole('button', { name: '不改期' }).click();
 
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '200%';
-      });
-      expect(
-        await page.evaluate(() =>
-          parseFloat(getComputedStyle(document.documentElement).fontSize)
-        )
-      ).toBe(32);
+      await doubleText(page);
       await noScroll('查詢對話框');
       await openCancel();
       await noScroll('取消確認框');
@@ -1338,7 +1326,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0977000333');
     await fillBirthDate(page, { month: '04', day: '18' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -1441,7 +1428,6 @@ test.describe('患者線上預約', () => {
         'patient-nationality-foreign',
         'patient-note',
         'patient-phone',
-        'privacy-consent',
         'synthetic-confirmation'
       ].sort()
     );
@@ -1472,7 +1458,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0900111222');
     await fillBirthDate(page, { month: '04', day: '18' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -1537,7 +1522,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0900222333');
     await fillBirthDate(page, { month: '09', day: '07' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -1609,7 +1593,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0900555666');
     await fillBirthDate(page, { month: '05', day: '20' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -1683,7 +1666,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0922555666');
     await fillBirthDate(page, { month: '07', day: '16' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -1752,7 +1734,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0977000111');
     await fillBirthDate(page, { month: '04', day: '18' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -1803,7 +1784,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0966111222');
     await fillBirthDate(page, { month: '12', day: '03' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -1891,7 +1871,6 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-phone').fill('0933444555');
     await fillBirthDate(page, { month: '03', day: '09' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -1952,7 +1931,6 @@ test.describe('患者線上預約', () => {
     await chooseNationality(page);
     // 告知草稿已讀要先勾起來，才驗得到「本機保存確認」這一條——兩個確認各自
     // 報錯，而已讀 gate 排在前面。只留一個沒勾，才知道報的是不是對的那一句。
-    await page.locator('#privacy-consent').check();
     // 故意不勾 synthetic-confirmation。
     await page.locator('#confirm-patient-booking').click();
 
@@ -1979,7 +1957,6 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#patient-referrer')).toHaveCount(0);
     await page.locator('#patient-note').fill('曾經做過鼻中膈手術。');
 
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -2012,7 +1989,6 @@ test.describe('身分欄位', () => {
     await page.locator('#patient-phone').fill('0911222333');
     await fillBirthDate(page, { month: '5', day: '20' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -2035,7 +2011,6 @@ test.describe('身分欄位', () => {
     await page.locator('#patient-phone').fill('0922111000');
     await fillBirthDate(page, { month: '11', day: '02' });
     await chooseNationality(page, 'foreign');
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -2046,11 +2021,41 @@ test.describe('身分欄位', () => {
       expect(state.patients.at(-1)).not.toHaveProperty(removed);
   });
 
+  // PHONE-FORMAT-2026-12-14
+  test('本國只收 09 開頭的手機；外國照原規則並提示填國碼', async ({ page }) => {
+    await page.locator('#patient-name').fill('電話測試');
+    const phone = page.locator('#patient-phone');
+    const error = page.locator('#patient-phone-error');
+    const hint = page.locator('#patient-phone-hint');
+    await phone.fill('02-2577-0000');
+    await fillBirthDate(page, { month: '6', day: '9' });
+    await expect(error).toBeHidden();
+    // 填之前就寫出要哪種號碼；出現紅字後不重複同一句。
+    await expect(hint).toHaveText('請填 09 開頭的手機，例如 0912345678。');
+
+    await chooseNationality(page);
+    await expect(error).toHaveText(
+      '本國電話請填 09 開頭的 10 碼手機，例如 0912345678。'
+    );
+    await expect(hint).toBeEmpty();
+    await page.locator('#synthetic-confirmation').check();
+    await page.locator('#confirm-patient-booking').click();
+    await expect(phone).toBeFocused();
+
+    await chooseNationality(page, 'foreign');
+    await expect(error).toBeHidden();
+    await expect(hint).toHaveText('請填含國碼、聯絡得到的電話。');
+
+    await chooseNationality(page);
+    await expect(hint).toBeEmpty();
+    await phone.fill('0912 000-905');
+    await submitBooking(page);
+  });
+
   test('沒選國籍時擋下送出並指出欄位', async ({ page }) => {
     await page.locator('#patient-name').fill('缺國籍');
     await page.locator('#patient-phone').fill('0933000111');
     await fillBirthDate(page, { month: '05', day: '20' });
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
 
@@ -2077,7 +2082,6 @@ test.describe('已確認回診時的掛號別', () => {
     await page.locator('#patient-phone').fill('0977888999');
     await fillBirthDate(page, { month: '06', day: '11' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 
@@ -2185,7 +2189,7 @@ test.describe('Booking Page stays accountless', () => {
     await page.goto('/booking');
     await expect(page.locator('#patient-title')).toBeVisible();
     await expect(
-      page.getByRole('button', { name: '使用 Google 帳號登入' })
+      page.getByRole('button', { name: '用 Google 帳號登入' })
     ).toHaveCount(0);
     await expect(page.locator('.calendar-pilot-root')).toHaveCount(0);
     await expect(

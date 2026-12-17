@@ -99,19 +99,16 @@ try {
         await page.locator('#login-password').fill('beauessence-admin');
         await page.locator('#login-submit').click();
         await page.locator('#login-view').waitFor({ state: 'hidden' });
-        await page.goto('/staff#appointments-section');
-        await page.locator('#booking-workflow').evaluate((el) => {
-          el.open = true;
-        });
+        await page.goto('/staff#booking-section');
         await page.locator('#booking-name').fill('TEST_UI_001');
         await page.locator('#booking-phone').fill('0900000001');
         await page.locator('#booking-birth-month').fill('01');
         await page.locator('#booking-birth-day').fill('01');
-        await page.locator('#booking-nationality').selectOption('domestic');
+        await page.locator('#booking-nationality [value="domestic"]').check();
         await page
-          .locator('#booking-notice-channel')
-          .selectOption('front_desk');
-        await page.locator('#booking-kind').selectOption('initial');
+          .locator('#booking-notice-channel [value="front_desk"]')
+          .check();
+        await page.locator('#booking-kind [value="initial"]').check();
         await page
           .locator('#booking-items [data-booking-item]')
           .first()
@@ -123,10 +120,7 @@ try {
           .click();
         await page.locator('#slots [data-select-slot]').first().click();
         await page.locator('#booking-form button[type="submit"]').click();
-        await page
-          .locator('#status')
-          .filter({ hasText: '預約已建立' })
-          .waitFor();
+        await page.locator('[data-booking-see]').click();
         await page.locator('#appointment-status-filter').selectOption('all');
       }
       await page.waitForLoadState('networkidle');

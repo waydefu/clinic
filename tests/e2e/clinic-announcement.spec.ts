@@ -104,6 +104,46 @@ test.describe('clinic announcement on the booking page', () => {
     await bookingStillStarts(page);
   });
 
+  for (const scrolled of [0, 120])
+    test(`a late announcement never moves what a busy customer is on (scrolled ${scrolled}px)`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width: 390, height: 700 });
+      await stubAnnouncement(page, { status: 200, json: PUBLISHED });
+      let release = (): void => undefined;
+      const held = new Promise<void>((resolve) => (release = resolve));
+      await page.route('**/v1/announcement', async (route) => {
+        await held;
+        await route.fulfill({ status: 200, json: PUBLISHED });
+      });
+      await openBooking(page);
+      await bookingStillStarts(page);
+      await page.evaluate((top) => window.scrollTo(0, top), scrolled);
+      const top = () =>
+        page
+          .locator('.booking-stepper')
+          .evaluate((element) => element.getBoundingClientRect().top);
+      // The step change may still be scrolling; wait until it rests.
+      let last = Number.NaN;
+      await expect
+        .poll(async () => {
+          const previous = last;
+          last = await top();
+          return last === previous;
+        })
+        .toBe(true);
+      const before = await top();
+      release();
+      await expect(box(page).locator('.clinic-announcement')).toHaveCount(1);
+      await page.evaluate(
+        () =>
+          new Promise((resolve) =>
+            requestAnimationFrame(() => requestAnimationFrame(resolve))
+          )
+      );
+      expect(Math.abs((await top()) - before)).toBeLessThanOrEqual(1);
+    });
+
   test('null shows nothing, not even an empty frame', async ({ page }) => {
     await stubAnnouncement(page, { status: 200, json: { announcement: null } });
     await openBooking(page);

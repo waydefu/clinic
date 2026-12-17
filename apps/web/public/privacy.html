@@ -53,7 +53,7 @@
       <dl class="policy-meta">
         <div>
           <dt>版本</dt>
-          <dd>2026-07-28-draft</dd>
+          <dd>2026-12-17-draft</dd>
         </div>
         <div>
           <dt>狀態</dt>
@@ -89,7 +89,7 @@
         </p>
       </aside>
 
-      <!-- privacy-notice:begin privacy-v1 -->
+      <!-- privacy-notice:begin privacy-v2 -->
       <section aria-labelledby="s1">
         <h2 id="s1">一、蒐集機構</h2>
         <p>一森渼診所</p>
@@ -201,7 +201,7 @@
       <section aria-labelledby="s6">
         <h2 id="s6">六、不提供個人資料的影響</h2>
         <p>
-          您可以自由選擇是否提供。但線上預約需要姓名、電話、出生月日與國籍，另須勾選「已閱讀告知草稿」的測試用確認；未提供將無法
+          您可以自由選擇是否提供。但線上預約需要姓名、電話、出生月日與國籍；未提供將無法
           完成線上預約。本次門診需求標籤與簡短備註均為選填，未提供不影響預約；
           <strong>您仍然可以直接致電診所預約，權益不受影響。</strong>
         </p>
@@ -223,28 +223,15 @@
         </p>
       </section>
       <!-- privacy-notice:end -->
-      <!-- 閱讀確認與返回。
-           `?notice-read=1` 讓預約頁把測試用已讀勾選框打勾並公告一句——本頁刻意
-           沒有任何指令碼（見 head 的註解與 e2e），所以 UI 狀態只能靠網址帶回去。
-           旗標不含個人資料，也不是正式同意或告知證據；回到預約頁後勾選框會
-           看得見地被勾起來，使用者仍可以取消勾選。 -->
+      <!-- 看完回預約表單。告知不是同意，所以這裡不帶任何「已閱讀」狀態回去。 -->
       <section
         class="policy-agree"
         id="policy-agree"
         aria-labelledby="policy-agree-title"
       >
-        <h2 id="policy-agree-title">閱讀完了嗎？</h2>
-        <p>
-          回到預約表單後會自動勾選測試用的「已閱讀草稿」項目；您隨時可以取消。
-          系統不會保存政策版本、顯示時間或正式同意紀錄。
-        </p>
+        <h2 id="policy-agree-title">看完了嗎？</h2>
         <div class="policy-agree-actions">
-          <a class="button button-primary" href="/booking?notice-read=1"
-            >已閱讀草稿，回到預約</a
-          >
-          <a class="button button-secondary" href="/booking"
-            >尚未閱讀完，回預約</a
-          >
+          <a class="button button-primary" href="/booking">回到預約</a>
         </div>
       </section>
     </main>

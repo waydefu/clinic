@@ -32,7 +32,8 @@ import {
   STORAGE_KEY,
   createBooking,
   login,
-  openDisclosure,
+  openCard,
+  showPanel,
   seedAppointmentCopies,
   settingsReady,
   showAllAppointments,
@@ -202,7 +203,6 @@ const booking: Surface = {
         await page.locator('#patient-phone').fill(PATIENT.phone);
         await fillBirthDate(page, PATIENT.birth);
         await chooseNationality(page);
-        await page.locator('#privacy-consent').check();
         await page.locator('#synthetic-confirmation').check();
         await storeState(page, (state) => {
           state.slots = [];
@@ -307,22 +307,16 @@ const workbench: Surface = {
       anchor: (page) => page.locator('#overview-heading')
     },
     {
-      id: 'settings-menu',
+      id: 'more-panel',
       appliesTo: mobileWorkbench,
       enter: async (page) => {
-        const tools = page.locator('.topbar-tools');
-        if (
-          !(await tools.evaluate((node) => (node as HTMLDetailsElement).open))
-        )
-          await tools.locator('summary').click();
+        await page.locator('[data-nav-more]').click();
+        await expect(page.locator('#more-section')).toBeVisible();
       },
-      anchor: (page) => page.locator('.topbar-actions'),
+      anchor: (page) => page.locator('#more-section'),
       leave: async (page) => {
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.topbar-tools')).not.toHaveAttribute(
-          'open',
-          ''
-        );
+        await page.locator('#workspace-navigation [href="#overview"]').click();
+        await expect(page.locator('#overview')).toBeVisible();
       }
     },
     {
@@ -348,14 +342,24 @@ const workbench: Surface = {
     {
       id: 'booking-form',
       enter: async (page) => {
-        await openDisclosure(page, '#booking-workflow');
+        await showPanel(page, 'booking-section');
+        // 月曆是另外載入的，等它畫好再量，不然有時量到的是空的。
+        await expect(page.locator('#slots [data-sc-month]')).toBeVisible();
       },
       anchor: (page) => page.locator('#booking-form')
     },
     {
+      id: 'booking-done',
+      enter: async (page) => {
+        await createBooking(page, { stay: true });
+        await waitForScrollIdle(page);
+      },
+      anchor: (page) => page.locator('#booking-done')
+    },
+    {
       id: 'appointments-one',
       enter: async (page) => {
-        await createBooking(page);
+        await openSection(page, 'appointments-section', 'appointments-heading');
         await showAllAppointments(page);
         await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
         await waitForScrollIdle(page);
@@ -363,18 +367,43 @@ const workbench: Surface = {
       anchor: firstCard
     },
     {
-      id: 'action-menu',
+      id: 'card-open',
       enter: async (page) => {
-        await firstCard(page).locator('.action-menu > summary').click();
+        await openCard(firstCard(page));
+      },
+      anchor: (page) => firstCard(page).locator('.appt-detail')
+    },
+    {
+      id: 'card-cancel',
+      enter: async (page) => {
+        await firstCard(page)
+          .locator('[data-appointment-action="cancel"]')
+          .click();
       },
       anchor: (page) =>
-        firstCard(page).locator('.action-menu[open] .action-menu-list')
+        firstCard(page).locator('[data-appointment-form="cancel"]')
+    },
+    {
+      id: 'card-reschedule',
+      enter: async (page) => {
+        await firstCard(page).locator('[data-card-reschedule]').click();
+        await expect(
+          firstCard(page).locator('[data-reschedule-form] [data-sc-month]')
+        ).toBeVisible();
+        await waitForScrollIdle(page);
+      },
+      anchor: (page) => firstCard(page).locator('[data-reschedule-form]'),
+      leave: async (page) => {
+        await firstCard(page)
+          .locator('[data-reschedule-form] [data-card-panel-close]')
+          .click();
+      }
     },
     {
       id: 'confirm-dialog',
       enter: async (page) => {
         await firstCard(page)
-          .locator('[data-appointment-action="cancel"]')
+          .locator('[data-appointment-action="delete"]')
           .click();
       },
       anchor: (page) => page.locator('dialog.confirm-dialog'),
@@ -412,11 +441,50 @@ const workbench: Surface = {
       anchor: firstCard
     },
     {
+      id: 'batch-bar',
+      enter: async (page) => {
+        await firstCard(page).locator('[data-appointment-select]').check();
+      },
+      anchor: (page) => page.locator('#appointment-batch-bar')
+    },
+    {
       id: 'week-view',
       enter: async (page) => {
-        await openDisclosure(page, '#week-calendar-disclosure');
+        await showPanel(page, 'week-section');
       },
       anchor: (page) => page.locator('#week-view')
+    },
+    {
+      // 兩位看完診、還沒登錄回診：今天頁有提醒膠囊。
+      id: 'overview-tasks',
+      enter: async (page) => {
+        await page.evaluate((key) => {
+          const state = JSON.parse(window.localStorage.getItem(key)!);
+          for (const item of state.appointments.slice(0, 2))
+            Object.assign(item, {
+              status: 'completed',
+              startsAt: new Date(Date.now() - 86_400_000).toISOString()
+            });
+          window.localStorage.setItem(key, JSON.stringify(state));
+        }, STORAGE_KEY);
+        await page.goto('/staff#overview');
+        await page.reload();
+        await settingsReady(page);
+        await waitForScrollIdle(page);
+      },
+      anchor: (page) => page.locator('#task-list .task-pill').first()
+    },
+    {
+      id: 'follow-ups',
+      enter: async (page) => {
+        await openSection(page, 'follow-up-section', 'follow-up-heading');
+        await page.getByRole('button', { name: '登錄回診' }).first().click();
+        await page
+          .locator('[data-follow-up-form] select[name="status"]')
+          .selectOption('required');
+        await waitForScrollIdle(page);
+      },
+      anchor: (page) => page.locator('[data-follow-up-form]')
     },
     {
       id: 'schedule',
@@ -710,16 +778,16 @@ function calendarSurface(review: Review): Surface {
       {
         id: 'correction-form',
         enter: async (page) => {
-          await page.getByRole('button', { name: '修正格式' }).click();
+          await page.getByRole('button', { name: '補上資料' }).click();
         },
-        anchor: (page) => page.getByRole('dialog', { name: '修正格式' }),
+        anchor: (page) => page.getByRole('dialog', { name: '補上資料' }),
         leave: async (page) => {
           await page
-            .getByRole('dialog', { name: '修正格式' })
+            .getByRole('dialog', { name: '補上資料' })
             .getByRole('button', { name: '關閉' })
             .click();
           await expect(
-            page.getByRole('dialog', { name: '修正格式' })
+            page.getByRole('dialog', { name: '補上資料' })
           ).toBeHidden();
         }
       },

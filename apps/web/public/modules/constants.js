@@ -127,6 +127,13 @@ export const FOLLOW_UP_NOTE_TAGS = Object.freeze([
   { id: 'half_year_repair', label: '半年修復' }
 ]);
 
+/** 員工代約時怎麼告知客人隱私政策；值與 PrivacyNoticeChannelSchema 相同。 */
+export const NOTICE_CHANNELS = Object.freeze([
+  { id: 'front_desk', label: '現場' },
+  { id: 'phone', label: '電話' },
+  { id: 'direct_message', label: '私訊' }
+]);
+
 export const PERMISSIONS = Object.freeze({
   MANAGE_SCHEDULE: 'manage_schedule',
   MANAGE_FOLLOW_UP: 'manage_follow_up',
@@ -137,6 +144,8 @@ export const PERMISSIONS = Object.freeze({
   MANAGE_COMMUNICATIONS: 'manage_communications',
   MANAGE_SYSTEM: 'manage_system',
   CREATE_BOOKING: 'create_booking',
+  // 系統上線前來過的客人：補登後約回診（OWNER-ANSWERS-2026-12-17）。
+  CREATE_PRE_LAUNCH_FOLLOW_UP: 'create_pre_launch_follow_up',
   CANCEL_BOOKING: 'cancel_booking',
   COMPLETE_VISIT: 'complete_visit',
   // 2026-07-24 負責人方向（D-006）：管理者可刪除紀錄。刻意與 CANCEL_BOOKING

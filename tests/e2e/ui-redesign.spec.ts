@@ -38,7 +38,7 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1280, 1440]) {
       await expect(page.locator('#login-view')).toBeHidden();
       await showAllAppointments(page);
       await expect(page.locator('#appointments-section')).toContainText(
-        '2026年12月31日'
+        '12月31日'
       );
     }
     await expect(page.locator('#appointments-section')).toContainText(
@@ -65,24 +65,26 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1280, 1440]) {
       return { overflow, outside };
     });
     expect(geometry.overflow, JSON.stringify(geometry)).toBeLessThanOrEqual(1);
-    const trigger = page.getByRole('button', {
-      name: '工作區導覽',
-      exact: true
-    });
-    if (width <= 768) await trigger.click();
-    else {
-      await expect(trigger).toBeHidden();
-      const rail = page.locator('.workspace-nav');
-      await expect(rail).toHaveCSS('flex-direction', 'column');
-      await expect(rail).toHaveCSS('position', 'sticky');
-      expect((await rail.boundingBox())!.width).toBe(176);
+    // 2026-12-17 外框改版：768px 以下是固定在底部的五格導覽；800 起是側欄
+    // （1024px 以下 88px 圖示側欄、更寬 216px）。
+    const nav = page.locator('#workspace-navigation');
+    if (width <= 768) {
+      await expect(nav).toHaveCSS('position', 'fixed');
+      await expect(page.locator('[data-nav-more]')).toBeVisible();
+    } else {
+      const sidebar = page.locator('.topbar');
+      await expect(sidebar).toHaveCSS('position', 'sticky');
+      await expect(page.locator('[data-nav-more]')).toBeHidden();
+      expect((await sidebar.boundingBox())!.width).toBe(
+        width <= 1024 ? 88 : 216
+      );
     }
-    const active = page.locator('.workspace-nav [aria-current="page"]');
+    const active = page.locator('.workspace-nav [aria-current="page"]').first();
     await active.focus();
     await expect(active).toBeInViewport();
     await expect(active).toBeFocused();
     // selectOption / hash scroll uses block:start and tucks
-    // #appointment-status-filter under sticky .workspace-nav at 768px.
+    // #appointment-status-filter under the fixed bottom navigation on phones.
     // Axe then reports WCAG 2.5.8 target-size (partiallyObscured ~11px).
     // Center the control before the scan; do not weaken the rule.
     await page.locator('#appointment-status-filter').evaluate((element) => {
