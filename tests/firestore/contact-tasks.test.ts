@@ -68,7 +68,12 @@ const reschedule = (
           ? {}
           : { changeRequestedBy: options.requestedBy }),
         requestedAt: NOW,
-        audit: audit()
+        // What the application service puts there for a declared request.
+        audit: audit(
+          options.requestedBy === 'patient'
+            ? 'change_requested_by_patient'
+            : null
+        )
       }
     )
   );
@@ -285,6 +290,50 @@ describe('a change the patient asked for opens nothing', () => {
     expect(AuditEventV2Schema.parse(event?.data()).reasonCode).toBe(
       'change_requested_by_patient'
     );
+  });
+
+  it('lists an unbooked follow-up again when the patient cancels the visit booked after the call', async () => {
+    const decidedAt = '2029-12-01T05:00:00.000Z';
+    await db.collection(COLLECTIONS.appointments).doc('visit_001').set({
+      slotId: 'slot_20291201_1200',
+      startsAt: '2029-12-01T04:00:00.000Z',
+      patientId: PATIENT,
+      bookingKind: 'initial',
+      status: 'completed'
+    });
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(APPOINTMENT)
+      .update({ bookingKind: 'follow_up' });
+    await db
+      .collection(COLLECTIONS.followUpState)
+      .doc(PATIENT)
+      .set({
+        required: true,
+        sourceAppointmentId: 'visit_001',
+        sourceFollowUpId: 'visit_001',
+        activeFollowUpAppointmentId: APPOINTMENT,
+        updatedAt: '2029-12-02T05:00:00.000Z',
+        contact: {
+          revision: 1,
+          openedAt: decidedAt,
+          sourceAppointmentId: 'visit_001',
+          sourceFollowUpId: 'visit_001',
+          lastOutcome: 'reached',
+          lastOutcomeAt: decidedAt,
+          settledAt: decidedAt
+        }
+      });
+    expect((await contacts.list(NOW)).contacts).toEqual([]);
+    await cancel({ patient: true });
+    expect((await contacts.list(NOW)).contacts).toMatchObject([
+      {
+        target: { kind: 'follow_up', id: PATIENT },
+        reason: 'follow_up_unbooked',
+        revision: 0,
+        openedAt: NOW
+      }
+    ]);
   });
 });
 

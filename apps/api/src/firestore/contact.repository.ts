@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import {
   IdempotencyRecordV1Schema,
   MAX_CONTACT_ROWS,
+  OpaqueIdentifierSchema,
   type ContactChangeResponse,
   type ContactRow,
   type ContactTarget,
@@ -171,7 +172,10 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     );
 
     // --- overdue appointments ---------------------------------------------
-    const overdue: AppointmentFacts[] = [];
+    const overdue: Array<{
+      facts: AppointmentFacts;
+      owner: string | undefined;
+    }> = [];
     for (const document of open.docs.slice(0, SOURCE_LIMIT)) {
       if (document.data()['patientArchived'] === true) continue;
       const facts = this.factsOf(document, true);
@@ -187,7 +191,14 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
           now
         )
       )
-        overdue.push(facts);
+        overdue.push({
+          facts,
+          // Someone may have taken this customer over while a contact was open.
+          owner: contactOwnerOf(
+            parseContactRecord(document.data()['contact']),
+            facts.consultantId
+          )
+        });
     }
 
     // --- follow-up not booked ---------------------------------------------
@@ -199,7 +210,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     // --- people and names, read once for every row -------------------------
     const patientIds = [
       ...contactRows.map((row) => row.facts.patientId),
-      ...overdue.map((facts) => facts.patientId),
+      ...overdue.map((row) => row.facts.patientId),
       ...followUps.map((row) => row.patientId)
     ];
     const patients = await this.readPatients(patientIds);
@@ -207,7 +218,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       ...contactRows.flatMap(
         (row) => contactOwnerOf(row.contact, row.facts.consultantId) ?? []
       ),
-      ...overdue.flatMap((facts) => facts.consultantId ?? []),
+      ...overdue.flatMap((row) => row.owner ?? []),
       ...followUps.flatMap(
         (row) => contactOwnerOf(row.contact, row.source?.consultantId) ?? []
       )
@@ -273,23 +284,6 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
           : { nextCallOn: contact.nextCallOn })
       });
     }
-    for (const facts of overdue) {
-      if (archived(facts.patientId)) continue;
-      rows.push({
-        target: { kind: 'appointment', id: facts.id },
-        reason: 'overdue',
-        revision: 0,
-        appointmentId: facts.id,
-        status: facts.status,
-        bookingKind: facts.bookingKind,
-        ...(facts.startsAt === undefined ? {} : { startsAt: facts.startsAt }),
-        ...(facts.serviceIds === undefined
-          ? {}
-          : { serviceIds: [...facts.serviceIds] }),
-        ...person(facts.patientId),
-        ...consultant(facts.consultantId)
-      });
-    }
     for (const row of followUps) {
       const patient = patients.get(row.patientId);
       if (patient === undefined || patient.archived) continue;
@@ -299,6 +293,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         reason: 'follow_up_unbooked',
         revision: contact?.revision ?? 0,
         appointmentId: row.sourceAppointmentId,
+        ...(row.openedAt === undefined ? {} : { openedAt: row.openedAt }),
         ...(source?.dueAt === undefined ? {} : { dueAt: source.dueAt }),
         ...(source?.serviceIds === undefined
           ? {}
@@ -316,15 +311,35 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
           : { nextCallOn: contact.nextCallOn })
       });
     }
+    for (const { facts, owner } of overdue) {
+      if (archived(facts.patientId)) continue;
+      rows.push({
+        target: { kind: 'appointment', id: facts.id },
+        reason: 'overdue',
+        revision: 0,
+        appointmentId: facts.id,
+        status: facts.status,
+        bookingKind: facts.bookingKind,
+        ...(facts.startsAt === undefined ? {} : { startsAt: facts.startsAt }),
+        ...(facts.serviceIds === undefined
+          ? {}
+          : { serviceIds: [...facts.serviceIds] }),
+        ...person(facts.patientId),
+        ...consultant(owner)
+      });
+    }
     const sortKey = (row: ContactRow): string =>
       row.openedAt ?? row.startsAt ?? row.dueAt ?? '';
-    rows.sort(
-      (left, right) =>
-        sortKey(left).localeCompare(sortKey(right)) ||
-        left.target.id.localeCompare(right.target.id)
-    );
+    // Over the cap, the people to call stay and the newest overdue visits go.
+    const kept = rows
+      .slice(0, MAX_CONTACT_ROWS)
+      .sort(
+        (left, right) =>
+          sortKey(left).localeCompare(sortKey(right)) ||
+          left.target.id.localeCompare(right.target.id)
+      );
     return {
-      contacts: rows.slice(0, MAX_CONTACT_ROWS),
+      contacts: kept,
       truncated: truncated || rows.length > MAX_CONTACT_ROWS
     };
   }
@@ -367,6 +382,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
   private async write(
     command: {
       readonly target: ContactTarget;
+      readonly openedAt?: string;
       readonly audit: AssignContactOwnerCommand['audit'];
       readonly requestedAt: string;
       readonly idempotency: IdempotencyContext;
@@ -384,20 +400,29 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     return this.db.runTransaction(async (transaction) => {
       // --- reads -----------------------------------------------------------
       const saved = await transaction.get(idempotencyRef);
-      if (saved.exists)
+      if (saved.exists) {
         resolveIdempotencyReplay(
           IdempotencyRecordV1Schema.parse(saved.data()),
           command.idempotency
         );
-      const loaded = await this.load(transaction, target);
-      const before = openOf(loaded.planTarget, loaded.existing, now);
-      if (saved.exists)
-        // An exact replay answers with where the contact stands now.
+        // An exact replay answers with where the contact stands now, also when
+        // the target has left the list since: the first request did succeed.
+        const contact = parseContactRecord(
+          (await transaction.get(this.targetRef(target))).data()?.['contact']
+        );
         return {
           target,
-          revision: loaded.existing?.revision ?? 0,
-          open: before
+          revision: contact?.revision ?? 0,
+          open: contact !== undefined && openOf(target.kind, contact, now)
         };
+      }
+      const loaded = await this.load(transaction, target);
+      if (
+        loaded.planTarget.kind === 'follow_up' &&
+        loaded.planTarget.openedAt !== command.openedAt
+      )
+        throw new ConflictError();
+      const before = openOf(target.kind, loaded.existing, now);
       if (assignable !== undefined && assignable !== null)
         await assertConsultantAssignable(
           { db: this.db, options: {}, logger: this.logger },
@@ -440,13 +465,23 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     });
   }
 
+  private targetRef(target: ContactTarget): DocumentReference {
+    return this.db
+      .collection(
+        target.kind === 'appointment'
+          ? COLLECTIONS.appointments
+          : COLLECTIONS.followUpState
+      )
+      .doc(target.id);
+  }
+
   /** Reads the target and what must hold for it to be on the list at all. */
   private async load(
     transaction: Transaction,
     target: ContactTarget
   ): Promise<LoadedTarget> {
     if (target.kind === 'appointment') {
-      const ref = this.db.collection(COLLECTIONS.appointments).doc(target.id);
+      const ref = this.targetRef(target);
       const document = await transaction.get(ref);
       const facts = this.factsOf(document, false);
       if (facts === undefined) throw notFound();
@@ -466,7 +501,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       };
     }
 
-    const ref = this.db.collection(COLLECTIONS.followUpState).doc(target.id);
+    const ref = this.targetRef(target);
     const document = await transaction.get(ref);
     if (!document.exists) throw notFound();
     const stored = document.data();
@@ -492,7 +527,8 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       throw new ConflictError();
     const round = {
       sourceAppointmentId: effective.state.sourceAppointmentId,
-      sourceFollowUpId: effective.state.sourceFollowUpId
+      sourceFollowUpId: effective.state.sourceFollowUpId,
+      openedAt: stateChangedAt(stored)
     };
     const source =
       round.sourceAppointmentId === activeId
@@ -530,6 +566,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     Array<{
       patientId: string;
       sourceAppointmentId: string;
+      openedAt: string | undefined;
       contact: ContactRecord | undefined;
       source: AppointmentFacts | undefined;
     }>
@@ -542,8 +579,11 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     for (const state of states) {
       const stored = state.data();
       pointer(followUpActivePointerId(stored));
-      const source: unknown = stored?.['sourceAppointmentId'];
-      pointer(typeof source === 'string' ? source : undefined);
+      const source = OpaqueIdentifierSchema.safeParse(
+        stored?.['sourceAppointmentId']
+      );
+      // Anything else never becomes a path; the resolver reports it below.
+      pointer(source.success ? source.data : undefined);
     }
     const documents = new Map(
       (refs.size === 0 ? [] : await this.db.getAll(...refs.values())).map(
@@ -576,18 +616,21 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       const sourceDocument = documents.get(sourceId);
       if (!followUpSourceOwnerCompatible(sourceDocument?.data(), patientId))
         continue;
+      const round = {
+        sourceAppointmentId: sourceId,
+        sourceFollowUpId: followUp.sourceFollowUpId,
+        openedAt: stateChangedAt(stored)
+      };
       const contact = followUpContactOf(
         parseContactRecord(stored?.['contact']),
-        {
-          sourceAppointmentId: sourceId,
-          sourceFollowUpId: followUp.sourceFollowUpId
-        }
+        round
       );
       // Reached or asked not to be contacted: this round's task is finished.
       if (contact?.settledAt !== undefined) continue;
       rows.push({
         patientId,
         sourceAppointmentId: sourceId,
+        openedAt: round.openedAt,
         contact,
         source:
           sourceDocument?.exists === true
@@ -636,7 +679,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
     if (!document.exists || data === undefined) return undefined;
     const record = toListRecord(document.id, data);
     if (
-      record.patientId === '' ||
+      !OpaqueIdentifierSchema.safeParse(record.patientId).success ||
       !STATUSES.includes(record.status) ||
       (record.startsAt !== undefined && !isUtcIsoTimestamp(record.startsAt)) ||
       (needsStart && record.startsAt === undefined)
@@ -680,6 +723,19 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
   }
 }
 
+/**
+ * When the follow-up state last changed. Every decision, booking, release and
+ * completion sets it; registering a call does not.
+ */
+function stateChangedAt(
+  state: Record<string, unknown> | undefined
+): string | undefined {
+  const value = state?.['updatedAt'];
+  return typeof value === 'string' && isUtcIsoTimestamp(value)
+    ? value
+    : undefined;
+}
+
 function notFound(): DomainError {
   return new DomainError(
     'APPOINTMENT_NOT_FOUND',
@@ -694,11 +750,11 @@ function isArchived(patient: Record<string, unknown> | undefined): boolean {
 }
 
 function openOf(
-  target: ContactPlanTarget,
+  kind: ContactTarget['kind'],
   record: ContactRecord | undefined,
   now: string
 ): boolean {
-  return target.kind === 'appointment'
+  return kind === 'appointment'
     ? isAppointmentContactOpen(record, now)
     : record?.settledAt === undefined;
 }

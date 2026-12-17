@@ -72,6 +72,7 @@ export const ContactRowSchema = z
     consultant: ConsultantSchema.omit({ active: true })
       .partial({ displayName: true })
       .optional(),
+    /** Since when: the clinic's change, or the last change to the follow-up state. */
     openedAt: UtcIsoTimestampSchema.optional(),
     lastOutcome: ContactOutcomeSchema.optional(),
     lastOutcomeAt: UtcIsoTimestampSchema.optional(),
@@ -96,16 +97,33 @@ export const ListContactsResponseSchema = z
   })
   .strict();
 
+/**
+ * A follow-up starts again at revision 0 when it is booked, cancelled or
+ * instructed anew, so its row is named by `openedAt` too: send it back as
+ * listed. An appointment's revision never starts over, so it must not be sent.
+ */
+const FollowUpOpenedAtSchema = UtcIsoTimestampSchema.optional();
+const openedAtOnlyForFollowUp = (request: {
+  target: { kind: string };
+  openedAt?: string | undefined;
+}) => request.target.kind === 'follow_up' || request.openedAt === undefined;
+const OPENED_AT_MESSAGE = {
+  message: 'openedAt belongs to a follow-up target.',
+  path: ['openedAt']
+};
+
 export const RecordContactOutcomeRequestSchema = z
   .object({
     idempotencyKey: IdempotencyKeySchema,
     target: ContactTargetSchema,
     expectedRevision: z.number().int().min(0),
+    openedAt: FollowUpOpenedAtSchema,
     outcome: ContactOutcomeSchema,
     /** call_later needs it, no_answer may have it, the others must not. */
     nextCallOn: ContactNextCallOnSchema.optional()
   })
-  .strict();
+  .strict()
+  .refine(openedAtOnlyForFollowUp, OPENED_AT_MESSAGE);
 
 /** `null` clears the owner; the consultant must be on the roster and active. */
 export const AssignContactOwnerRequestSchema = z
@@ -113,9 +131,11 @@ export const AssignContactOwnerRequestSchema = z
     idempotencyKey: IdempotencyKeySchema,
     target: ContactTargetSchema,
     expectedRevision: z.number().int().min(0),
+    openedAt: FollowUpOpenedAtSchema,
     consultantId: OpaqueIdentifierSchema.nullable()
   })
-  .strict();
+  .strict()
+  .refine(openedAtOnlyForFollowUp, OPENED_AT_MESSAGE);
 
 export const ContactChangeResponseSchema = z
   .object({

@@ -25,6 +25,7 @@ export type ChangeRequestedBy = 'patient' | 'clinic';
 export interface ContactRecord {
   readonly revision: number;
   readonly reason?: ContactReason;
+  /** 何時開始要聯絡。回診沒約的：回診狀態上次變動的時間，也用來認是哪一輪。 */
   readonly openedAt?: string;
   /** 預約的聯絡只在未結束時有這個欄位；時間過了就自然結束。 */
   readonly openUntil?: string;
@@ -34,7 +35,7 @@ export interface ContactRecord {
   /** 台北日期 YYYY-MM-DD。 */
   readonly nextCallOn?: string;
   readonly ownerConsultantId?: string;
-  /** 回診沒約的聯絡用這兩欄綁定是哪一輪；輪次不同就視為沒有紀錄。 */
+  /** 回診沒約的聯絡用這兩欄加 openedAt 綁定是哪一輪；輪次不同就視為沒有紀錄。 */
   readonly sourceAppointmentId?: string;
   readonly sourceFollowUpId?: string;
   readonly settledAt?: string;
@@ -245,20 +246,29 @@ export type ContactPlanTarget =
       readonly kind: 'follow_up';
       readonly sourceAppointmentId: string;
       readonly sourceFollowUpId?: string | undefined;
+      /** When the follow-up state last changed. */
+      readonly openedAt?: string | undefined;
     };
 
-/** The stored record counts for this round only when both source ids match. */
+/**
+ * The stored record counts for this round only when the source ids and the time
+ * the state last changed all match. Booking, releasing a booking and a new
+ * instruction each change the state, so a patient who was reached, booked and
+ * then cancelled is waiting for a call again.
+ */
 export function followUpContactOf(
   record: ContactRecord | undefined,
   round: {
     readonly sourceAppointmentId?: string | undefined;
     readonly sourceFollowUpId?: string | undefined;
+    readonly openedAt?: string | undefined;
   }
 ): ContactRecord | undefined {
   return record !== undefined &&
     round.sourceAppointmentId !== undefined &&
     record.sourceAppointmentId === round.sourceAppointmentId &&
-    record.sourceFollowUpId === round.sourceFollowUpId
+    record.sourceFollowUpId === round.sourceFollowUpId &&
+    record.openedAt === round.openedAt
     ? record
     : undefined;
 }
@@ -308,7 +318,10 @@ function baseRecord(
           sourceAppointmentId: target.sourceAppointmentId,
           ...(target.sourceFollowUpId === undefined
             ? {}
-            : { sourceFollowUpId: target.sourceFollowUpId })
+            : { sourceFollowUpId: target.sourceFollowUpId }),
+          ...(target.openedAt === undefined
+            ? {}
+            : { openedAt: target.openedAt })
         }
       : {})
   };

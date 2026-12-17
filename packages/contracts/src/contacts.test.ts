@@ -97,6 +97,22 @@ describe('contact list contracts (CONTACT-TASKS-2026-12-17)', () => {
       );
   });
 
+  it('takes openedAt for a follow-up target only', () => {
+    const openedAt = '2026-12-20T02:00:00.000Z';
+    const followUp = { kind: 'follow_up', id: 'patient_001' };
+    const base = { ...KEY, expectedRevision: 0, openedAt };
+    for (const [schema, value] of [
+      [RecordContactOutcomeRequestSchema, { outcome: 'reached' }],
+      [AssignContactOwnerRequestSchema, { consultantId: null }]
+    ] as const) {
+      const parses = (patch: object) =>
+        schema.safeParse({ ...base, ...value, ...patch }).success;
+      expect(parses({ target: followUp })).toBe(true);
+      expect(parses({ target: TARGET })).toBe(false);
+      expect(parses({ target: followUp, openedAt: 'yesterday' })).toBe(false);
+    }
+  });
+
   it('takes a consultant id or null for the owner and nothing else', () => {
     const request = {
       ...KEY,

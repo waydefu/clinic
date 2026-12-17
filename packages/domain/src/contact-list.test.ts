@@ -398,6 +398,18 @@ describe('followUpContactOf', () => {
       })
     ).toBeUndefined();
     expect(followUpContactOf(record, {})).toBeUndefined();
+    const round = {
+      sourceAppointmentId: 'appt_old',
+      sourceFollowUpId: 'fu_old'
+    };
+    const bound = { ...record, openedAt: NOW };
+    expect(followUpContactOf(bound, { ...round, openedAt: NOW })).toBe(bound);
+    expect(
+      followUpContactOf(bound, {
+        ...round,
+        openedAt: '2026-12-21T04:00:00.000Z'
+      })
+    ).toBeUndefined();
     expect(
       followUpContactOf(undefined, { sourceAppointmentId: 'appt_old' })
     ).toBeUndefined();

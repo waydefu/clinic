@@ -174,12 +174,18 @@ export function planAppointmentContact(input) {
             : { ownerConsultantId: existing.ownerConsultantId })
     };
 }
-/** The stored record counts for this round only when both source ids match. */
+/**
+ * The stored record counts for this round only when the source ids and the time
+ * the state last changed all match. Booking, releasing a booking and a new
+ * instruction each change the state, so a patient who was reached, booked and
+ * then cancelled is waiting for a call again.
+ */
 export function followUpContactOf(record, round) {
     return record !== undefined &&
         round.sourceAppointmentId !== undefined &&
         record.sourceAppointmentId === round.sourceAppointmentId &&
-        record.sourceFollowUpId === round.sourceFollowUpId
+        record.sourceFollowUpId === round.sourceFollowUpId &&
+        record.openedAt === round.openedAt
         ? record
         : undefined;
 }
@@ -208,7 +214,10 @@ function baseRecord(target, existing) {
                 sourceAppointmentId: target.sourceAppointmentId,
                 ...(target.sourceFollowUpId === undefined
                     ? {}
-                    : { sourceFollowUpId: target.sourceFollowUpId })
+                    : { sourceFollowUpId: target.sourceFollowUpId }),
+                ...(target.openedAt === undefined
+                    ? {}
+                    : { openedAt: target.openedAt })
             }
             : {})
     };

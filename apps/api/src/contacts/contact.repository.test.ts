@@ -100,7 +100,11 @@ class FakeFirestore {
 
   public collection(name: string) {
     return {
-      doc: (id: string): Ref => ({ path: `${name}/${id}`, id }),
+      doc: (id: string): Ref => {
+        // The real client refuses a path with the wrong number of segments.
+        if (id === '' || id.includes('/')) throw new Error('invalid path');
+        return { path: `${name}/${id}`, id };
+      },
       where: (path: string, op: string, value: unknown) =>
         new FakeQuery(this, name).where(path, op, value)
     };
@@ -192,11 +196,13 @@ const outcome = (
   expectedRevision: number,
   value: 'reached' | 'no_answer' | 'call_later' | 'do_not_contact',
   nextCallOn?: string,
-  key = KEY
+  key = KEY,
+  openedAt?: string
 ) =>
   repository.recordOutcome({
     target,
     expectedRevision,
+    ...(openedAt === undefined ? {} : { openedAt }),
     outcome: value,
     ...(nextCallOn === undefined ? {} : { nextCallOn }),
     audit,
@@ -207,6 +213,7 @@ const outcome = (
       targetKind: target.kind,
       targetId: target.id,
       expectedRevision,
+      openedAt,
       outcome: value,
       ...(nextCallOn === undefined ? {} : { nextCallOn })
     })
@@ -368,13 +375,17 @@ describe('FirestoreContactRepository.list', () => {
     });
 
     it('lists a person with an unbooked round, with the target time', async () => {
-      put('patient_follow_up_states/patient_001', state());
+      put(
+        'patient_follow_up_states/patient_001',
+        state({ updatedAt: '2026-12-10T03:00:00.000Z' })
+      );
       expect((await repository.list(NOW)).contacts).toEqual([
         {
           target: FOLLOW,
           reason: 'follow_up_unbooked',
           revision: 0,
           appointmentId: 'visit_001',
+          openedAt: '2026-12-10T03:00:00.000Z',
           dueAt: '2026-12-31T02:00:00.000Z',
           serviceIds: ['service_001'],
           patient: { name: PATIENT_NAME, phone: PATIENT_PHONE }
@@ -488,6 +499,93 @@ describe('FirestoreContactRepository.list', () => {
     });
   });
 
+  it('lists a person again when the visit they booked after the call fell through', async () => {
+    const path = 'patient_follow_up_states/patient_001';
+    const decidedAt = '2026-12-10T03:00:00.000Z';
+    const cancelledAt = '2026-12-20T03:00:00.000Z';
+    put('appointments/visit_001', appointment({ status: 'completed' }));
+    put(path, {
+      required: true,
+      sourceAppointmentId: 'visit_001',
+      sourceFollowUpId: 'visit_001',
+      updatedAt: decidedAt
+    });
+    await outcome(FOLLOW, 0, 'reached', undefined, KEY, decidedAt);
+    expect((await repository.list(NOW)).contacts).toEqual([]);
+    // What booking a follow-up and cancelling it leave behind: the same round,
+    // no active booking, and a later change time.
+    put(path, { ...db.docs.get(path), updatedAt: cancelledAt });
+    const [row] = (await repository.list(NOW)).contacts;
+    expect(row).toMatchObject({
+      reason: 'follow_up_unbooked',
+      revision: 0,
+      openedAt: cancelledAt
+    });
+    expect(row).not.toHaveProperty('lastOutcome');
+    // A page still showing the first round must not end the new one.
+    await expect(
+      outcome(FOLLOW, 0, 'reached', undefined, 'other_key_0002', decidedAt)
+    ).rejects.toBeInstanceOf(ConflictError);
+    await expect(
+      outcome(FOLLOW, 0, 'reached', undefined, 'other_key_0003')
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(
+      await outcome(
+        FOLLOW,
+        0,
+        'no_answer',
+        undefined,
+        'other_key_0004',
+        cancelledAt
+      )
+    ).toMatchObject({ revision: 1, open: true });
+  });
+
+  it('does not list a round whose source visit belongs to someone else', async () => {
+    put('patient_follow_up_states/patient_001', {
+      required: true,
+      sourceAppointmentId: 'visit_001',
+      sourceFollowUpId: 'visit_001'
+    });
+    put(
+      'appointments/visit_001',
+      appointment({ status: 'completed', patientId: 'patient_002' })
+    );
+    expect((await repository.list(NOW)).contacts).toEqual([]);
+  });
+
+  it('shows who took the customer over on an overdue row too', async () => {
+    put(
+      'appointments/appt_001',
+      appointment({
+        startsAt: '2026-12-19T02:00:00.000Z',
+        consultantId: 'consultant_lin',
+        contact: open({ openUntil: NOW, ownerConsultantId: 'consultant_chen' })
+      })
+    );
+    expect((await repository.list(NOW)).contacts).toMatchObject([
+      { reason: 'overdue', consultant: { consultantId: 'consultant_chen' } }
+    ]);
+  });
+
+  it('puts the longest waiting first', async () => {
+    put(
+      'appointments/newer',
+      appointment({ contact: open({ openedAt: '2026-12-19T09:00:00.000Z' }) })
+    );
+    put(
+      'appointments/oldest',
+      appointment({ startsAt: '2026-12-01T02:00:00.000Z' })
+    );
+    put(
+      'appointments/older',
+      appointment({ contact: open({ openedAt: '2026-12-18T09:00:00.000Z' }) })
+    );
+    expect(
+      (await repository.list(NOW)).contacts.map((row) => row.target.id)
+    ).toEqual(['oldest', 'older', 'newer']);
+  });
+
   it('leaves out archived people', async () => {
     put('patients/archived', patient({ archivedAt: NOW }));
     put(
@@ -525,18 +623,23 @@ describe('FirestoreContactRepository.list', () => {
         contact: { revision: 'one', openUntil: FUTURE, phone: PATIENT_PHONE }
       })
     );
-    put('appointments/bad_row', {
-      patientId: '',
-      status: 'confirmed',
-      contact: open()
-    });
+    for (const [id, patientId] of [
+      ['bad_row', ''],
+      ['bad_path', 'a/b']
+    ] as const)
+      put(`appointments/${id}`, {
+        patientId,
+        status: 'confirmed',
+        startsAt: SOON,
+        contact: open()
+      });
     put('patient_follow_up_states/patient_001', {
       required: true,
       sourceAppointmentId: 'a/b'
     });
     const result = await repository.list(NOW);
     expect(result.contacts.map((row) => row.target.id)).toEqual(['good']);
-    expect(logs.length).toBeGreaterThanOrEqual(3);
+    expect(logs.length).toBeGreaterThanOrEqual(4);
     expect(
       logs.every((entry) => entry.errorCode === 'CONTACT_RECORD_UNREADABLE')
     ).toBe(true);
@@ -572,6 +675,42 @@ describe('FirestoreContactRepository.list', () => {
     expect(result.truncated).toBe(true);
     expect(result.contacts).toHaveLength(600);
     db.docs.delete('appointments/a600');
+    expect((await repository.list(NOW)).truncated).toBe(false);
+  });
+
+  it('keeps the people to call when old overdue visits fill the cap', async () => {
+    for (let index = 0; index < 600; index += 1)
+      put(
+        `appointments/a${String(index).padStart(3, '0')}`,
+        appointment({ startsAt: '2026-01-02T02:00:00.000Z' })
+      );
+    put(
+      'appointments/z_cancelled',
+      appointment({
+        status: 'cancelled',
+        contact: open({ reason: 'cancelled' })
+      })
+    );
+    const result = await repository.list(NOW);
+    expect(result.truncated).toBe(true);
+    expect(result.contacts).toHaveLength(600);
+    expect(result.contacts.map((row) => row.target.id)).toContain(
+      'z_cancelled'
+    );
+  });
+
+  it('says so when one source holds more than the 1000 it reads', async () => {
+    // Ended by status, so none is a row: only the read cap can truncate.
+    for (let index = 0; index < 1001; index += 1)
+      put(
+        `appointments/a${String(index).padStart(4, '0')}`,
+        appointment({ status: 'completed', contact: open() })
+      );
+    expect(await repository.list(NOW)).toEqual({
+      contacts: [],
+      truncated: true
+    });
+    db.docs.delete('appointments/a1000');
     expect((await repository.list(NOW)).truncated).toBe(false);
   });
 });
@@ -685,14 +824,68 @@ describe('FirestoreContactRepository.recordOutcome', () => {
     expect(db.in('audit_events')).toHaveLength(0);
   });
 
-  it('starts the record of an unbooked follow-up at revision 0, bound to the round', async () => {
-    put('patient_follow_up_states/patient_001', {
+  it('refuses a booking marked archived although its patient is not', async () => {
+    put(
+      'appointments/appt_001',
+      appointment({ patientArchived: true, contact: open() })
+    );
+    await expect(outcome(APPT, 1, 'reached')).rejects.toBeInstanceOf(
+      ConflictError
+    );
+    expect(db.in('audit_events')).toHaveLength(0);
+  });
+
+  it('refuses a follow-up of an archived or missing patient', async () => {
+    for (const id of ['archived', 'missing']) {
+      put(`patient_follow_up_states/${id}`, {
+        required: true,
+        sourceAppointmentId: `visit_${id}`,
+        sourceFollowUpId: `visit_${id}`
+      });
+      put(
+        `appointments/visit_${id}`,
+        appointment({ status: 'completed', patientId: id })
+      );
+    }
+    put('patients/archived', patient({ archivedAt: NOW }));
+    for (const id of ['archived', 'missing'])
+      await expect(
+        outcome({ kind: 'follow_up', id }, 0, 'reached')
+      ).rejects.toBeDefined();
+    expect(db.in('audit_events')).toHaveLength(0);
+    expect(db.in('idempotency_keys')).toHaveLength(0);
+  });
+
+  it('still answers a replay after the target has left the list', async () => {
+    const path = 'patient_follow_up_states/patient_001';
+    put('appointments/visit_001', appointment({ status: 'completed' }));
+    put(path, {
       required: true,
       sourceAppointmentId: 'visit_001',
       sourceFollowUpId: 'visit_001'
     });
+    await outcome(FOLLOW, 0, 'reached');
+    put(path, { ...db.docs.get(path), required: false });
+    expect(await outcome(FOLLOW, 0, 'reached')).toEqual({
+      target: FOLLOW,
+      revision: 1,
+      open: false
+    });
+    expect(db.in('audit_events')).toHaveLength(1);
+  });
+
+  it('starts the record of an unbooked follow-up at revision 0, bound to the round', async () => {
+    const openedAt = '2026-12-10T03:00:00.000Z';
+    put('patient_follow_up_states/patient_001', {
+      required: true,
+      sourceAppointmentId: 'visit_001',
+      sourceFollowUpId: 'visit_001',
+      updatedAt: openedAt
+    });
     put('appointments/visit_001', appointment({ status: 'completed' }));
-    expect(await outcome(FOLLOW, 0, 'no_answer')).toEqual({
+    expect(
+      await outcome(FOLLOW, 0, 'no_answer', undefined, KEY, openedAt)
+    ).toEqual({
       target: FOLLOW,
       revision: 1,
       open: true
@@ -701,6 +894,7 @@ describe('FirestoreContactRepository.recordOutcome', () => {
       db.docs.get('patient_follow_up_states/patient_001')?.['contact']
     ).toEqual({
       revision: 1,
+      openedAt,
       sourceAppointmentId: 'visit_001',
       sourceFollowUpId: 'visit_001',
       lastOutcome: 'no_answer',
@@ -708,7 +902,7 @@ describe('FirestoreContactRepository.recordOutcome', () => {
     });
     expect(db.in('audit_events')[0]).toMatchObject({ resourceId: 'visit_001' });
     await expect(
-      outcome(FOLLOW, 0, 'reached', undefined, 'other_key_0002')
+      outcome(FOLLOW, 0, 'reached', undefined, 'other_key_0002', openedAt)
     ).rejects.toBeInstanceOf(ConflictError);
   });
 

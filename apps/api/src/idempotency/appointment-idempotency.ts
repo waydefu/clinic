@@ -211,6 +211,8 @@ export function recordContactOutcomeIdempotency(input: {
   readonly targetKind: string;
   readonly targetId: string;
   readonly expectedRevision: number;
+  /** The follow-up round the caller saw; '' is unambiguously "not sent". */
+  readonly openedAt?: string | undefined;
   readonly outcome: string;
   readonly nextCallOn?: string;
 }): IdempotencyContext {
@@ -218,6 +220,7 @@ export function recordContactOutcomeIdempotency(input: {
     input.targetKind,
     input.targetId,
     String(input.expectedRevision),
+    input.openedAt ?? '',
     input.outcome,
     input.nextCallOn ?? ''
   ]);
@@ -229,12 +232,14 @@ export function assignContactOwnerIdempotency(input: {
   readonly targetKind: string;
   readonly targetId: string;
   readonly expectedRevision: number;
+  readonly openedAt?: string | undefined;
   readonly consultantId: string | null;
 }): IdempotencyContext {
   return contextFor(input.key, input.actorId, 'contact:owner', [
     input.targetKind,
     input.targetId,
     String(input.expectedRevision),
+    input.openedAt ?? '',
     input.consultantId ?? ''
   ]);
 }

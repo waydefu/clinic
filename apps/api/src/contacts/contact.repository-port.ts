@@ -9,6 +9,8 @@ import type { AuditContext, IdempotencyContext } from '@beauessence/domain';
 interface ContactWrite {
   readonly target: ContactTarget;
   readonly expectedRevision: number;
+  /** The listed row's `openedAt`; follow-up targets only. */
+  readonly openedAt?: string;
   readonly audit: AuditContext;
   readonly requestedAt: string;
   readonly idempotency: IdempotencyContext;
@@ -33,7 +35,7 @@ export interface AssignContactOwnerCommand extends ContactWrite {
 export interface ContactRepositoryPort {
   /** Rows as of `now`; an unreadable document is skipped, never fatal. */
   list(now: string): Promise<ListContactsResponse>;
-  /** 404 for a missing target, 409 for a stale revision, an ended or archived one. */
+  /** 404 for a missing target, 409 for a stale row, an ended or archived one. */
   recordOutcome(
     command: RecordContactOutcomeCommand
   ): Promise<ContactChangeResponse>;

@@ -46,6 +46,7 @@ export class ContactApplicationService {
     return this.repository.recordOutcome({
       target: command.target,
       expectedRevision: command.expectedRevision,
+      ...(command.openedAt === undefined ? {} : { openedAt: command.openedAt }),
       outcome: command.outcome,
       ...(command.nextCallOn === undefined
         ? {}
@@ -57,6 +58,7 @@ export class ContactApplicationService {
         targetKind: command.target.kind,
         targetId: command.target.id,
         expectedRevision: command.expectedRevision,
+        openedAt: command.openedAt,
         outcome: command.outcome,
         ...(command.nextCallOn === undefined
           ? {}
@@ -73,6 +75,7 @@ export class ContactApplicationService {
     return this.repository.assignOwner({
       target: command.target,
       expectedRevision: command.expectedRevision,
+      ...(command.openedAt === undefined ? {} : { openedAt: command.openedAt }),
       consultantId: command.consultantId,
       ...this.writeContext(authentication),
       idempotency: assignContactOwnerIdempotency({
@@ -81,6 +84,7 @@ export class ContactApplicationService {
         targetKind: command.target.kind,
         targetId: command.target.id,
         expectedRevision: command.expectedRevision,
+        openedAt: command.openedAt,
         consultantId: command.consultantId
       })
     });
