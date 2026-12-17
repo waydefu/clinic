@@ -43,6 +43,9 @@
   min-height: 100dvh;
   background: var(--canvas);
   color: var(--ink);
+  /* 固定行高：不寫的話由字型決定，中文與數字用不同字型時每行高度不一，
+   * 狀態列與說明就疊不準。 */
+  line-height: 1.5;
   /* 中文詞不在字中間斷開（候選類型、結束時間、日曆）；放不下時才強制換行。 */
   word-break: keep-all;
   overflow-wrap: break-word;
