@@ -286,7 +286,10 @@ async function collect(
     guard
   );
 
-  // When each of these patients went into the archive and came back.
+  // When each of these patients went into the archive and came back. The log of
+  // a confirmed identity names the record merged in, whose archives count too:
+  // its bookings lost their events then.
+  const mergedInto = new Map<string, string>();
   const loggedAt = async (
     actions: readonly string[]
   ): Promise<Map<string, string[]>> => {
@@ -301,15 +304,19 @@ async function collect(
         const data = record(doc.data());
         const patientId = data?.['patientId'];
         if (typeof patientId !== 'string') throw new Unreadable();
-        if (!patients.has(patientId)) continue;
-        const at = utc(data?.['at']);
-        if (at === undefined) throw new Unreadable();
-        times.set(patientId, [...(times.get(patientId) ?? []), at]);
+        const merged = record(data?.['result'])?.['provisionalPatientId'];
+        if (typeof merged === 'string') mergedInto.set(merged, patientId);
+        for (const owner of [patientId, mergedInto.get(patientId)]) {
+          if (owner === undefined || !patients.has(owner)) continue;
+          const at = utc(data?.['at']);
+          if (at === undefined) throw new Unreadable();
+          times.set(owner, [...(times.get(owner) ?? []), at]);
+        }
       }
     return times;
   };
+  const restores = await loggedAt(RESTORE_ACTIONS); // first: fills mergedInto
   const archives = await loggedAt(['archive']);
-  const restores = await loggedAt(RESTORE_ACTIONS);
   /**
    * The last restore of the booking's patient, when the archive before it took
    * this booking's events away. One made after that archive, or that came along

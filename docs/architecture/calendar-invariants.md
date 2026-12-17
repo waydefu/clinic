@@ -48,7 +48,8 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 不補「改期」事件（`planRetentionCalendarProjections`）。所以復原前就有的預約與提醒，
 凡是復原規則不補的，**沒有事件也算對；有事件就照樣比對內容**。判斷用同一份規則
 （`isBookingRebuiltOnRestore`、`isReminderRebuiltOnRestore`）。封存與復原的時間讀
-`bd_retention_log` 的 `archive`、`restore` 與 `confirm_identity`（併回封存病歷）紀錄；
+`bd_retention_log` 的 `archive`、`restore` 與 `confirm_identity`（併回封存病歷，連同被併
+入的那份病歷自己的封存紀錄）；
 封存後才建立的預約（包括併回病歷時帶過來的）事件從沒被移除過，照一般規則。代價：封存前
 就有的預約，除了仍未結束、還沒到的以外，之後若**真的**漏了事件，不論是沒送到還是送到後
 被刪掉，這裡都看不出來。

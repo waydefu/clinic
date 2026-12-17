@@ -366,7 +366,10 @@ function world(pageCap?: number) {
           schemaVersion: 1,
           action: mergedFrom === undefined ? op : 'confirm_identity',
           patientId: pid,
-          at: when
+          at: when,
+          ...(mergedFrom === undefined
+            ? {}
+            : { result: { provisionalPatientId: mergedFrom } })
         });
       if (op === 'archive') {
         p.archivedAt = when;
@@ -670,6 +673,35 @@ describe('a patient brought back from the archive', () => {
     expect((await w.check()).differences).toEqual({
       one_main_event: { violations: 1, inProgress: 0 },
       reschedule_events: { violations: 1, inProgress: 0 }
+    });
+  });
+
+  it('counts the archives of the record that was merged in', async () => {
+    const w = world();
+    w.create('old', at(-3), { patientId: 'p' });
+    await w.drain();
+    w.retention('archive', 'p');
+    await w.drain();
+    w.create('seen', at(-1), { patientId: 'q' });
+    w.status('seen', 'completed');
+    await w.drain();
+    w.retention('archive', 'q');
+    await w.drain();
+    w.retention('restore', 'q');
+    await w.drain();
+    w.create('later', at(8), { patientId: 'q' });
+    await w.drain();
+    w.retention('restore', 'p', 'q');
+    await w.drain();
+    w.tick(3600e3);
+    expect(w.g.events.size).toBe(1);
+    expectClean(await w.check());
+    // The one made after that archive is still asked for.
+    w.g.events.clear();
+    w.status('later', 'completed');
+    w.f.coll('outbox_jobs').clear();
+    expect((await w.check()).differences).toEqual({
+      one_main_event: { violations: 1, inProgress: 0 }
     });
   });
 
