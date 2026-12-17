@@ -51,6 +51,8 @@ const KIB = 1024;
 // tab chunks are truly deferred until the tab is selected.
 export const CALENDAR_SESSION_GZIP_BUDGET_BYTES = 66 * KIB;
 export const BUSINESS_TAB_GZIP_BUDGET_BYTES = 14 * KIB;
+// 維護者頁與修正格式抽屜：第一次用到才載入，不算進日曆 session。
+export const CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES = 12 * KIB;
 
 // Resolve these exact public-source roots through build-web's source → hashed
 // output manifest. The gate must not infer the current output hash from a name.
@@ -58,6 +60,9 @@ export const CALENDAR_SESSION_ASSET_SOURCES = Object.freeze([
   'calendar-pilot-client.js',
   'calendar-pilot.css',
   'modules/calendar-pilot-authority.js'
+]);
+export const CALENDAR_ON_DEMAND_ASSET_SOURCES = Object.freeze([
+  'modules/calendar-pilot-tools.js'
 ]);
 export const BUSINESS_TAB_ASSET_SOURCES = Object.freeze([
   'modules/business-reauth.js',
@@ -627,6 +632,19 @@ async function main() {
     featurePresent,
     transferSizeOf: (content) => gzipSync(content).length
   };
+  // 先量延後載入的那一桶，再從日曆 session 扣掉：client 裡的 import() 會被
+  // 傳遞閉包走到，不扣就會算兩次。
+  const onDemandReport = planDeferredBusinessAssetReport(
+    files,
+    assetManifest,
+    deferredBudget?.calendarOnDemand,
+    {
+      ...common,
+      sources: CALENDAR_ON_DEMAND_ASSET_SOURCES,
+      capBytes: CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES,
+      label: 'calendar on-demand tools'
+    }
+  );
   const calendarReport = planDeferredBusinessAssetReport(
     files,
     assetManifest,
@@ -635,6 +653,7 @@ async function main() {
       ...common,
       sources: CALENDAR_SESSION_ASSET_SOURCES,
       capBytes: CALENDAR_SESSION_GZIP_BUDGET_BYTES,
+      exclude: new Set(onDemandReport.resources),
       label: 'calendar session'
     }
   );
@@ -642,15 +661,23 @@ async function main() {
     files,
     assetManifest,
     deferredBudget?.businessTab,
-    { ...common, exclude: new Set(calendarReport.resources) }
+    {
+      ...common,
+      exclude: new Set([
+        ...calendarReport.resources,
+        ...onDemandReport.resources
+      ])
+    }
   );
   const deferredReports = [
     ['Calendar session', calendarReport],
+    ['Calendar on-demand tools', onDemandReport],
     ['Business tab', businessReport]
   ];
   const violations = [
     ...pageViolations,
     ...calendarReport.violations,
+    ...onDemandReport.violations,
     ...businessReport.violations
   ];
 

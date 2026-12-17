@@ -5,6 +5,8 @@ import { planHashedBuild } from './build-web.mjs';
 import {
   BUSINESS_TAB_ASSET_SOURCES,
   BUSINESS_TAB_GZIP_BUDGET_BYTES,
+  CALENDAR_ON_DEMAND_ASSET_SOURCES,
+  CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES,
   CALENDAR_SESSION_ASSET_SOURCES,
   CALENDAR_SESSION_GZIP_BUDGET_BYTES,
   moduleGraphDepth,
@@ -849,5 +851,62 @@ describe('CSS URL identity in the resource closure', () => {
     const report = planBudgetReport(files, roomy, rawSize);
     expect(report.violations).toEqual([]);
     expect(report.entries[0].counts.get('stylesheet')).toBe(1);
+  });
+});
+
+describe('calendar on-demand tools budget', () => {
+  const onDemandRoot = 'modules/calendar-pilot-tools.js';
+  function fixture() {
+    const files = new Map([
+      ['index.html', html()],
+      ['c.js', "import('./modules/t.js');"],
+      ['modules/t.js', "import './dep.js'; export const t = 1;"],
+      ['modules/dep.js', 'export const dep = 1;']
+    ]);
+    const manifest = {
+      'calendar-pilot-client.js': 'c.js',
+      [onDemandRoot]: 'modules/t.js'
+    };
+    return { files, manifest };
+  }
+  const config = { budgetBytes: 100, justification: 'Tools.' };
+  const options = {
+    ...rawSize,
+    featurePresent: true,
+    sources: CALENDAR_ON_DEMAND_ASSET_SOURCES,
+    capBytes: CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES,
+    label: 'calendar on-demand tools'
+  };
+
+  it('measures the lazily loaded file and what only it imports', () => {
+    const { files, manifest } = fixture();
+    const report = planDeferredBusinessAssetReport(
+      files,
+      manifest,
+      config,
+      options
+    );
+    expect(report.resources).toEqual(['modules/dep.js', 'modules/t.js']);
+    expect(report.violations).toEqual([]);
+  });
+
+  it('fails when its bucket is removed or exceeded', () => {
+    const { files, manifest } = fixture();
+    expect(
+      planDeferredBusinessAssetReport(
+        files,
+        manifest,
+        undefined,
+        options
+      ).violations.join('\n')
+    ).toContain('calendar on-demand tools budget');
+    expect(
+      planDeferredBusinessAssetReport(
+        files,
+        manifest,
+        { ...config, budgetBytes: 10 },
+        options
+      ).violations.join('\n')
+    ).toContain('exceeding the 10-byte ceiling');
   });
 });
