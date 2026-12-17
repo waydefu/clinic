@@ -367,6 +367,7 @@ describe('a follow-up registered for a patient from before the system', () => {
     // The patient cancels: the pointer goes, and there is no source visit, so
     // the round hangs on the booking staff made for them.
     await cancel({ patient: true });
+    const [row] = await followUpRows();
     expect(await followUpRows()).toMatchObject([
       {
         target: { kind: 'follow_up', id: PATIENT },
@@ -377,6 +378,7 @@ describe('a follow-up registered for a patient from before the system', () => {
     ]);
     await contacts.recordOutcome({
       target: { kind: 'follow_up', id: PATIENT },
+      openedAt: row?.openedAt ?? '',
       expectedRevision: 0,
       outcome: 'reached',
       audit: audit(),
@@ -386,6 +388,7 @@ describe('a follow-up registered for a patient from before the system', () => {
         actorId: STAFF.actorId,
         targetKind: 'follow_up',
         targetId: PATIENT,
+        openedAt: row?.openedAt ?? '',
         expectedRevision: 0,
         outcome: 'reached'
       })

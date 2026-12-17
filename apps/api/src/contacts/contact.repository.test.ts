@@ -451,6 +451,9 @@ describe('FirestoreContactRepository.list', () => {
           patient: { name: PATIENT_NAME, phone: PATIENT_PHONE }
         }
       ]);
+      // A result is taken for that round, and ends it.
+      await outcome(FOLLOW, 0, 'reached', undefined, KEY, preLaunch.updatedAt);
+      expect((await repository.list(NOW)).contacts).toEqual([]);
       // An entitlement with neither a source nor that record names nobody.
       put('patient_follow_up_states/patient_001', {
         ...preLaunch,
