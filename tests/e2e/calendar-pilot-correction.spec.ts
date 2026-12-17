@@ -752,6 +752,10 @@ async function mockReview(
       count: number,
       route: import('@playwright/test').Route
     ) => Promise<boolean>;
+    deliveryFailures?: (
+      count: number,
+      route: import('@playwright/test').Route
+    ) => Promise<boolean>;
     appointments?: unknown[];
     availabilityBlocks?: unknown[];
     /** The signed-in role; the maintainer tools answer 403 to anyone else. */
@@ -765,6 +769,7 @@ async function mockReview(
     candidateReads: 0,
     statusReads: 0,
     deletes: 0,
+    deliveryReads: 0,
     appointments: options.appointments ?? [],
     /** Every request to a maintainer-only route (MAINTAINER-ROLE-2026-12-15). */
     maintainerRequests: [] as string[]
@@ -823,6 +828,12 @@ async function mockReview(
           expiresAt: '2030-09-30T00:00:00.000Z'
         }
       });
+      return;
+    }
+    if (path === '/v1/appointments/calendar-delivery-failures') {
+      state.deliveryReads += 1;
+      if (await options.deliveryFailures?.(state.deliveryReads, route)) return;
+      await route.fulfill({ json: { items: [], truncated: false } });
       return;
     }
     if (path === '/v1/calendar/sources') {
@@ -1131,7 +1142,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await mockReview(page);
     await page.goto('/staff?calendarPilot=1');
     const update = card(page, '測試患者 17 初診 止鼾');
-    await expect(update).toContainText('開始時間、結束時間');
+    // 兩邊的時間已在卡片上，不再另寫「變更 開始時間、結束時間」。
+    await expect(update).not.toContainText('開始時間、結束時間');
+    await expect(update).toContainText('9/1（週日）08:00 發現');
     await expect(update).not.toContainText('apt_opaque_002');
     await expect(update).not.toContainText(/startsAt|endsAt/);
     const metrics = page.locator('[data-status-grid]');
@@ -1675,7 +1688,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       // source, and shows no internal id.
       await expect(update.locator('.cp-subtle')).toHaveText([
         '日曆上寫的是「測試患者 17 初診 止鼾」',
-        '變更 開始時間、結束時間・偵測 9/1（週日）08:00'
+        '9/1（週日）08:00 發現'
       ]);
       await expect(update).not.toContainText('apt_opaque_002');
       // A create has no clinic side: only the Google side is drawn.
@@ -1865,9 +1878,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     );
     await page.locator('[data-sync-summary]').click();
     await expect(metrics).toBeVisible();
-    await expect(metrics).toContainText('上次同步（台北） 9/4（週三）09:00');
-    await expect(metrics).toContainText('下次同步（台北） 9/4（週三）09:05');
-    await expect(metrics).toContainText('測試結束（台北） 9/30（週一）08:00');
+    await expect(metrics).toContainText('上次同步 9/4（週三）09:00');
+    await expect(metrics).toContainText('下次同步 9/4（週三）09:05');
+    await expect(metrics).toContainText('測試結束 9/30（週一）08:00');
     // Date and time share one line in every metric, with no blank line
     // between them.
     expect(
@@ -2931,3 +2944,250 @@ const phoneCellProbe = (minText: number) => {
       .map((control) => control.textContent?.trim().slice(0, 12) ?? '')
   };
 };
+
+const UNSENT = {
+  items: [
+    {
+      appointmentId: 'apt_opaque_a',
+      patientName: '林小安',
+      startsAt: '2030-09-04T01:00:00.000Z',
+      action: 'update',
+      lastAttemptAt: '2030-09-01T02:05:00.000Z'
+    },
+    {
+      appointmentId: 'apt_opaque_b',
+      action: 'remove',
+      lastAttemptAt: '2030-09-01T03:10:00.000Z'
+    }
+  ],
+  truncated: true
+};
+
+test.describe('CAL-PILOT unsent calendar changes', () => {
+  test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
+    await page.addInitScript(() => {
+      sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', 'manager');
+    });
+  });
+
+  test('a manager sees who, when, what and the last try, without any button', async ({
+    page
+  }) => {
+    const urls: string[] = [];
+    page.on('request', (request) => urls.push(request.url()));
+    await mockReview(page, {
+      role: 'manager',
+      deliveryFailures: async (_count, route) => {
+        await route.fulfill({ json: UNSENT });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const section = page.locator('[data-undelivered]');
+    await expect(section).toBeVisible();
+    await expect(
+      section.getByRole('heading', { name: '還沒送到 Google 日曆的預約' })
+    ).toBeVisible();
+    await expect(section).toContainText(
+      '這些變更還沒送到 Google 日曆。診所的預約是對的，日曆上還是舊的。一直都在的話，請通知維護者。'
+    );
+    await expect(section.locator('li')).toHaveText([
+      '林小安・9/4（週三）09:00・要更新・最後一次試是 9/1（週日）10:05',
+      '已刪除或封存的客人・時間已經查不到・要移除・最後一次試是 9/1（週日）11:10'
+    ]);
+    await expect(section).toContainText('只列出最近 50 筆。');
+    await expect(section.getByRole('button')).toHaveCount(0);
+    // It sits under the list that needs a decision.
+    const list = await page.locator('[data-candidates]').boundingBox();
+    const unsent = await section.boundingBox();
+    expect(unsent!.y).toBeGreaterThan(list!.y + list!.height - 1);
+    // The name goes nowhere but the text: not a URL, not an attribute.
+    expect(urls.filter((url) => url.includes('林小安'))).toEqual([]);
+    expect(urls.filter((url) => url.includes('%E6%9E%97'))).toEqual([]);
+    await expect(page.locator('[title*="林小安"]')).toHaveCount(0);
+  });
+
+  test('an empty answer shows nothing at all', async ({ page }) => {
+    const state = await mockReview(page, { role: 'manager' });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.locator('[data-candidates] > li').first()).toBeVisible();
+    await expect.poll(() => state.deliveryReads).toBe(1);
+    await expect(page.locator('[data-undelivered]')).toBeHidden();
+    await expect(page.getByText('還沒送到 Google 日曆的預約')).toHaveCount(0);
+  });
+
+  test('a failed read costs one line and a retry, never the page', async ({
+    page
+  }) => {
+    const state = await mockReview(page, {
+      role: 'manager',
+      deliveryFailures: async (count, route) => {
+        if (count > 1) {
+          await route.fulfill({ json: UNSENT });
+          return true;
+        }
+        await route.fulfill({ status: 500, json: {} });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const section = page.locator('[data-undelivered]');
+    await expect(section).toContainText(
+      '還沒送到 Google 日曆的預約目前讀不到。'
+    );
+    // The review itself is untouched.
+    await expect(page.locator('[data-candidates] > li').first()).toBeVisible();
+    await expect(page.getByText('9 筆要確認。')).toBeVisible();
+    await section.getByRole('button', { name: '再試一次' }).click();
+    await expect(section.locator('li')).toHaveCount(2);
+    expect(state.deliveryReads).toBe(2);
+  });
+
+  for (const role of ['front_desk', 'consultant'])
+    test(`${role} never sends the request and never sees the block`, async ({
+      page
+    }) => {
+      await page.addInitScript((value) => {
+        sessionStorage.setItem('calPilotRole', value);
+      }, role);
+      const state = await mockReview(page, { role });
+      await page.goto('/staff?calendarPilot=1');
+      await expect(
+        page.locator('[data-candidates] > li').first()
+      ).toBeVisible();
+      await expect(page.locator('[data-undelivered]')).toHaveCount(0);
+      expect(state.deliveryReads).toBe(0);
+    });
+
+  test('the maintainer reads it as well', async ({ page }) => {
+    await page.addInitScript(() =>
+      sessionStorage.setItem('calPilotRole', 'system_admin')
+    );
+    await mockReview(page, {
+      role: 'system_admin',
+      deliveryFailures: async (_count, route) => {
+        await route.fulfill({ json: UNSENT });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.locator('[data-undelivered] li')).toHaveCount(2);
+  });
+});
+
+test.describe('CAL-PILOT on-demand tools', () => {
+  const TOOLS = /calendar-pilot-tools\.[0-9a-f]+\.js/;
+  const withInvalidCandidate = (page: import('@playwright/test').Page) =>
+    mockReview(page, {
+      role: 'system_admin',
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_inv_009',
+              kind: 'invalid_format',
+              status: 'pending',
+              displayLabel: '格式需修正',
+              ...slot(15, 3),
+              validationErrors: ['busy_reason_unknown'],
+              before: null
+            }
+          ]
+        });
+        return true;
+      }
+    });
+  test.beforeEach(async ({ page }) => {
+    await suppressDailyNotice(page);
+    await page.addInitScript(() => {
+      sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', 'system_admin');
+    });
+  });
+
+  test('the review page does not fetch the tools until a correction is asked for', async ({
+    page
+  }) => {
+    const fetched: string[] = [];
+    page.on('request', (request) => {
+      if (TOOLS.test(request.url())) fetched.push(request.url());
+    });
+    await withInvalidCandidate(page);
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.locator('[data-candidates] > li').first()).toBeVisible();
+    await page.waitForLoadState('networkidle');
+    expect(fetched).toEqual([]);
+    await card(page, '格式需修正')
+      .getByRole('button', { name: '修正格式' })
+      .click();
+    await expect(page.getByRole('dialog', { name: '修正格式' })).toBeVisible();
+    expect(fetched).toHaveLength(1);
+    // The small print above the title is gone; the note says it in plain words.
+    await expect(page.locator('.cp-kicker')).toHaveCount(0);
+    await expect(page.getByRole('dialog')).toContainText(
+      '只能從選單選；不要輸入姓名、電話或病歷內容。'
+    );
+  });
+
+  test('the maintainer page loads the tools when it opens', async ({
+    page
+  }) => {
+    const fetched: string[] = [];
+    page.on('request', (request) => {
+      if (TOOLS.test(request.url())) fetched.push(request.url());
+    });
+    await mockReview(page, { role: 'system_admin' });
+    await page.goto(MAINTAINER_URL);
+    await expect(
+      page.getByRole('heading', { name: '建立合成預約', exact: true })
+    ).toBeVisible();
+    expect(fetched).toHaveLength(1);
+  });
+
+  test('a failed download says so and a page refresh gets it', async ({
+    page
+  }) => {
+    let blocked = true;
+    await page.route(TOOLS, async (route) => {
+      if (blocked) await route.abort('failed');
+      else await route.continue();
+    });
+    await withInvalidCandidate(page);
+    await page.goto('/staff?calendarPilot=1');
+    const target = card(page, '格式需修正');
+    await target.getByRole('button', { name: '修正格式' }).click();
+    await expect(target.getByRole('alert')).toContainText(
+      '這個功能目前無法載入，請檢查網路後重新整理頁面'
+    );
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    blocked = false;
+    await target.getByRole('button', { name: '重新整理頁面' }).click();
+    await card(page, '格式需修正')
+      .getByRole('button', { name: '修正格式' })
+      .click();
+    await expect(page.getByRole('dialog', { name: '修正格式' })).toBeVisible();
+  });
+
+  test('the maintainer page offers the same refresh when the tools did not arrive', async ({
+    page
+  }) => {
+    let blocked = true;
+    await page.route(TOOLS, async (route) => {
+      if (blocked) await route.abort('failed');
+      else await route.continue();
+    });
+    await mockReview(page, { role: 'system_admin' });
+    await page.goto(MAINTAINER_URL);
+    await expect(page.locator('[data-tools-failed]')).toContainText(
+      '這個功能目前無法載入'
+    );
+    blocked = false;
+    await page.getByRole('button', { name: '重新整理頁面' }).click();
+    await expect(
+      page.getByRole('heading', { name: '建立合成預約', exact: true })
+    ).toBeVisible();
+  });
+});

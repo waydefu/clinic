@@ -299,6 +299,9 @@ async function mockReview(
       });
     if (path === '/v1/calendar/synthetic-patients')
       return json([{ patientCode: 'A17' }]);
+    // 還沒送到 Google 日曆的預約：這些畫面沒有未送達的資料。
+    if (path === '/v1/appointments/calendar-delivery-failures')
+      return json({ items: [], truncated: false });
     // 只有維護者讀得到日曆來源與合成預約；審核頁不會要，要了就讓截圖測試失敗。
     if (
       path === '/v1/calendar/sources' ||
