@@ -17,7 +17,10 @@ import {
   type ApprovedBusinessDeliveryPolicy,
   type RetentionOperation
 } from '@beauessence/domain';
-import { OpaqueIdentifierSchema } from '@beauessence/contracts';
+import {
+  BusinessRetentionLogRecordSchema,
+  OpaqueIdentifierSchema
+} from '@beauessence/contracts';
 import type {
   ApiErrorReason,
   PatientArchivedResponse,
@@ -43,6 +46,7 @@ import {
 import { ConflictError } from '../platform/errors/api-error.js';
 import { COLLECTIONS } from './booking.repository.js';
 import { planPhoneReleaseWithin } from './phone-booking-guards.js';
+import { parseStoredRecord } from './stored-record.js';
 import {
   opaqueLookupIdentity,
   PATIENT_COLLECTIONS,
@@ -168,7 +172,10 @@ function replayResult<T>(
   expectedRequestHash: string
 ): { readonly found: false } | { readonly found: true; readonly result: T } {
   if (!snapshot.exists) return { found: false };
-  const stored = snapshot.data() as StoredRetentionLog;
+  const stored = parseStoredRecord(
+    BusinessRetentionLogRecordSchema,
+    snapshot.data()
+  );
   if (stored.requestHash !== expectedRequestHash) throw new ConflictError();
   return { found: true, result: stored.result as T };
 }

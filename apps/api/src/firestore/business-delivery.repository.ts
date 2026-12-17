@@ -7,7 +7,12 @@ import {
   type BusinessMilestoneId,
   type BusinessReportEvent
 } from '@beauessence/domain';
-import type { Firestore } from 'firebase-admin/firestore';
+import {
+  BusinessFirstEligibleUseRecordSchema,
+  BusinessMilestoneRecordSchema
+} from '@beauessence/contracts';
+import type { DocumentSnapshot, Firestore } from 'firebase-admin/firestore';
+import type { z } from 'zod';
 
 import {
   BUSINESS_DELIVERY_COLLECTIONS,
@@ -16,6 +21,7 @@ import {
   staffUsageCaptureGapDocumentId
 } from '../business-delivery/usage-events.js';
 import { ConflictError } from '../platform/errors/api-error.js';
+import { parseStoredRecord } from './stored-record.js';
 
 export const MILESTONE_ACKNOWLEDGEMENT_LOG = 'bd_milestone_acknowledgement_log';
 
@@ -47,11 +53,14 @@ interface StoredAcknowledgement {
   readonly policyVersion: string;
 }
 
-interface StoredAcknowledgements {
-  readonly schemaVersion: 1;
-  readonly revision: number;
-  readonly formal_launch?: StoredAcknowledgement;
-  readonly final_payment?: StoredAcknowledgement;
+type StoredAcknowledgements = z.infer<typeof BusinessMilestoneRecordSchema>;
+
+function readAcknowledgements(
+  snapshot: DocumentSnapshot
+): StoredAcknowledgements | undefined {
+  return snapshot.exists
+    ? parseStoredRecord(BusinessMilestoneRecordSchema, snapshot.data())
+    : undefined;
 }
 
 function requestHash(command: AcknowledgeMilestoneCommand): string {
@@ -152,14 +161,14 @@ export class FirestoreBusinessDeliveryRepository {
       collection.doc(FIRST_ELIGIBLE_USE_DOC).get(),
       collection.doc(MILESTONE_ACKNOWLEDGEMENTS_DOC).get()
     ]);
-    const firstUseAt: unknown = firstUse.data()?.['occurredAt'];
-    const stored = acknowledgements.data() as
-      StoredAcknowledgements | undefined;
+    const firstUseAt = firstUse.exists
+      ? parseStoredRecord(BusinessFirstEligibleUseRecordSchema, firstUse.data())
+          .occurredAt
+      : undefined;
+    const stored = readAcknowledgements(acknowledgements);
     return {
       revision: stored?.revision ?? 0,
-      ...(typeof firstUseAt === 'string'
-        ? { firstEligibleUseAt: firstUseAt }
-        : {}),
+      ...(firstUseAt === undefined ? {} : { firstEligibleUseAt: firstUseAt }),
       acknowledgements: toDomain(stored)
     };
   }
@@ -177,7 +186,7 @@ export class FirestoreBusinessDeliveryRepository {
     const hash = requestHash(command);
     return this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(ref);
-      const stored = snapshot.data() as StoredAcknowledgements | undefined;
+      const stored = readAcknowledgements(snapshot);
       const existing = stored?.[command.milestoneId];
       if (existing?.idempotencyKey === command.idempotencyKey) {
         if (existing.requestHash !== hash) throw new ConflictError();
