@@ -25,7 +25,10 @@ import {
   type PatientBookingGuardSnapshot,
   type SlotSnapshot
 } from './booking-transaction.js';
-import { calendarEventIdForAppointment } from './calendar-event-id.js';
+import {
+  CALENDAR_RESCHEDULE_HISTORY_MAX,
+  calendarEventIdForAppointment
+} from './calendar-event-id.js';
 import { changeRequestedByOf, type ChangeRequestedBy } from './contact-list.js';
 import { DomainError } from './errors.js';
 import { outboxJobId } from './outbox.js';
@@ -35,7 +38,7 @@ import {
   type IdempotencyContext,
   type PlannedIdempotencyRecord
 } from './idempotency.js';
-import { assertUtcTimestamp } from './timestamp.js';
+import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
 
 export type { AppointmentStatusValue, AppointmentTransition };
 
@@ -53,6 +56,11 @@ export interface AppointmentSnapshot {
   readonly bookingKind: BookingKind;
   readonly status: AppointmentStatusValue;
   readonly startsAt?: string;
+  /**
+   * Original starts that still have a free "改期" event on the calendar,
+   * oldest first. Deletion and archive read it to find the events to remove.
+   */
+  readonly calendarRescheduledFrom?: readonly string[];
 }
 
 export interface TransitionRequest {
@@ -147,6 +155,9 @@ export interface PlannedOutboxEntry {
   readonly createdAt: string;
   /** 立即到期。worker 以 nextAttemptAt <= now 查詢，缺欄位的工作查不到。 */
   readonly nextAttemptAt: string;
+  /** See `OutboxJob.historyAddStartsAt` / `historyRemoveStartsAt`. */
+  readonly historyAddStartsAt?: string;
+  readonly historyRemoveStartsAt?: readonly string[];
 }
 
 export type PlannedPatientBookingGuardMutation =
@@ -200,10 +211,43 @@ export interface ReschedulePlan {
   /** 患者本人自助改期的時間；員工改期不帶（儲存時清掉舊值）。 */
   readonly patientRescheduledAt?: string;
   readonly changeRequestedBy: ChangeRequestedBy;
+  /** The booking's new `calendarRescheduledFrom` list. */
+  readonly calendarRescheduledFrom: readonly string[];
   readonly patientBookingGuard: PlannedPatientBookingGuardMutation;
   readonly auditEvent: AuditEventV2;
   readonly outboxJob: PlannedOutboxEntry;
   readonly idempotencyRecord: PlannedIdempotencyRecord;
+}
+
+/**
+ * Which free "改期" events a move leaves and takes back. The original time
+ * gets one unless the list is full (then nothing is added, and everything
+ * already left stays findable); moving back to a time that has one takes it
+ * away, since the booking itself is there again.
+ */
+export function planRescheduleHistory(
+  current: readonly string[],
+  previousStartsAt: string | undefined,
+  nextStartsAt: string
+): {
+  readonly list: readonly string[];
+  readonly add?: string;
+  readonly remove?: string;
+} {
+  const movedBack = current.includes(nextStartsAt);
+  const kept = current.filter((startsAt) => startsAt !== nextStartsAt);
+  const add =
+    previousStartsAt !== undefined &&
+    previousStartsAt !== nextStartsAt &&
+    !kept.includes(previousStartsAt) &&
+    kept.length < CALENDAR_RESCHEDULE_HISTORY_MAX
+      ? previousStartsAt
+      : undefined;
+  return {
+    list: add === undefined ? kept : [...kept, add],
+    ...(add === undefined ? {} : { add }),
+    ...(movedBack ? { remove: nextStartsAt } : {})
+  };
 }
 
 const AUDIT_ACTIONS: Record<AppointmentTransition, AuditAction> = {
@@ -292,13 +336,24 @@ export function parseAppointmentSnapshot(
       assertUtcTimestamp(startsAt, 'startsAt');
     }
 
+    // A malformed list is dropped, not fatal: it only decides which free
+    // "改期" events a later delete removes.
+    const rescheduledFrom = record['calendarRescheduledFrom'];
+    const history = Array.isArray(rescheduledFrom)
+      ? rescheduledFrom.filter(
+          (value): value is string =>
+            typeof value === 'string' && isUtcIsoTimestamp(value)
+        )
+      : [];
+
     return {
       id,
       slotId,
       patientId,
       bookingKind,
       status,
-      ...(typeof startsAt === 'string' ? { startsAt } : {})
+      ...(typeof startsAt === 'string' ? { startsAt } : {}),
+      ...(history.length === 0 ? {} : { calendarRescheduledFrom: history })
     };
   } catch {
     throw new DomainError('INVALID_VALUE', 'The appointment is unreadable.');
@@ -555,14 +610,21 @@ export function planDeletion(
     ...(holdsSlot ? { releaseSlotId: appointment.slotId } : {}),
     patientBookingGuard: patientGuardMutation,
     auditEvent,
-    outboxJob: outboxFor(
-      appointment.id,
-      'deleted',
-      request.requestedAt,
-      request.audit.correlationId,
-      auditEvent.eventId,
-      request.idempotency.recordId
-    ),
+    outboxJob: {
+      ...outboxFor(
+        appointment.id,
+        'deleted',
+        request.requestedAt,
+        request.audit.correlationId,
+        auditEvent.eventId,
+        request.idempotency.recordId
+      ),
+      // The record is gone by the time the worker runs: carry the free "改期"
+      // events it has to take down with the booking's own.
+      ...(appointment.calendarRescheduledFrom === undefined
+        ? {}
+        : { historyRemoveStartsAt: appointment.calendarRescheduledFrom })
+    },
     idempotencyRecord: planIdempotencyRecord(
       request.idempotency,
       appointment.id,
@@ -629,11 +691,17 @@ export function planReschedule(
     context: request.audit
   });
 
+  const history = planRescheduleHistory(
+    appointment.calendarRescheduledFrom ?? [],
+    appointment.startsAt,
+    targetSlot.startsAt
+  );
   return {
     appointmentId: appointment.id,
     releaseSlotId: appointment.slotId,
     reserveSlotId: targetSlot.id,
     startsAt: targetSlot.startsAt,
+    calendarRescheduledFrom: history.list,
     nextStatus: 'confirmed',
     updatedAt: request.requestedAt,
     ...(request.expectedPatientId === undefined
@@ -663,7 +731,11 @@ export function planReschedule(
       // 日曆事件仍是同一個——改期是把事件搬到新時間，不是再開一格。
       id: outboxJobId(
         `outbox_${appointment.id}_rescheduled_${request.idempotency.recordId}`
-      )
+      ),
+      ...(history.add === undefined ? {} : { historyAddStartsAt: history.add }),
+      ...(history.remove === undefined
+        ? {}
+        : { historyRemoveStartsAt: [history.remove] })
     },
     idempotencyRecord: planIdempotencyRecord(
       request.idempotency,

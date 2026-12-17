@@ -2,7 +2,9 @@ import {
   assertOutboxTraceContext,
   assertUtcTimestamp,
   calendarEventIdForFollowUp,
-  DELETE_PROJECTED_STATUSES,
+  calendarEventIdForRescheduled,
+  calendarTransparencyForStatus,
+  FREE_PROJECTED_STATUSES,
   fullJitterBackoffMilliseconds,
   followUpActivePointerId,
   isDue,
@@ -53,6 +55,19 @@ export const PATIENTS_COLLECTION = 'patients';
 export const FOLLOW_UPS_COLLECTION = 'follow_ups';
 export const FOLLOW_UP_STATE_COLLECTION = 'patient_follow_up_states';
 
+/** Original starts that still have a free "改期" event, from the booking record. */
+function storedHistoryStarts(
+  record: Readonly<Record<string, unknown>> | undefined
+): readonly string[] {
+  const list = record?.['calendarRescheduledFrom'];
+  return Array.isArray(list)
+    ? list.filter(
+        (value): value is string =>
+          typeof value === 'string' && isUtcIsoTimestamp(value)
+      )
+    : [];
+}
+
 function awaitWithAbort<T>(
   startOperation: () => Promise<T>,
   signal: AbortSignal
@@ -91,9 +106,10 @@ function awaitWithAbort<T>(
 }
 
 /**
- * 日曆投影預約狀態，不是可用性鎖。到診與完成更新同一事件，不得刪除；
- * 已取消、未到與紀錄刪除才 cancel。confirmed／arrived／completed／
- * cancellation_requested 與待安排回診提醒是 upsert。
+ * 日曆投影預約狀態，不是可用性鎖。到診、完成、取消與未到都更新同一事件，
+ * 不得刪除（取消與未到寫成空閒事件，標題開頭寫狀態）；只有永久刪除、封存與
+ * 回診提醒不再需要時才 cancel。confirmed／arrived／completed／cancelled／
+ * no_show／cancellation_requested 與待安排回診提醒是 upsert。
  *
  * 用預約的**目前**狀態而不是工作建立時的狀態：工作可能等到退避結束才執行，
  * 期間預約已被取消——這時再把事件寫回日曆就是錯的。
@@ -109,13 +125,14 @@ const UPSERT_PROJECTION_STATUSES = new Set([
   'confirmed',
   'arrived',
   'completed',
+  // Kept on the calendar as free events; the inbound planner shares this list
+  // and treats every later edit or delete of them as ours.
+  ...FREE_PROJECTED_STATUSES,
   'cancellation_requested',
   'follow_up_required'
 ]);
 
 const CANCEL_PROJECTION_STATUSES = new Set([
-  // Shared with the inbound planner, which skips these deletes as our own.
-  ...DELETE_PROJECTED_STATUSES,
   'deleted',
   'follow_up_not_required',
   // 正式回診預約已建立時，先前的「尚待安排」提醒必須刪掉。
@@ -658,6 +675,15 @@ export class OutboxProcessor {
             ? 'follow_up_not_required'
             : 'deleted';
           startsAt = '';
+        } else if (
+          !isFollowUpProjection &&
+          !appointment.exists &&
+          FREE_PROJECTED_STATUSES.includes(projectionStatus)
+        ) {
+          // A cancelled or no-show booking is kept as a free event, but not
+          // once its record is gone: there is nothing left to describe it.
+          projectionStatus = 'deleted';
+          startsAt = '';
         }
         // A stale retention job touches nothing: no status read, no Calendar.
         if (gate !== 'skip') action = actionForStatus(projectionStatus);
@@ -725,11 +751,64 @@ export class OutboxProcessor {
               startsAt,
               endsAt: startsAt === '' ? '' : clinicEventEnd(startsAt),
               colorId: CLINIC_EVENT_COLOR_ID,
+              transparency: calendarTransparencyForStatus(projectionStatus),
               bookingKind,
               ...(title === undefined ? {} : { title })
             },
             projectionOptions
           );
+          // The free "改期" events of this booking: one more at the original
+          // time after a move, one fewer after a move back, none at all once
+          // the booking is deleted or archived. They are judged against the
+          // booking record as it is now, so a late or repeated job cannot
+          // bring back one a later move already took away.
+          const listedHistory = storedHistoryStarts(recorded);
+          const projectHistory = (
+            historyStartsAt: string,
+            historyAction: CalendarAction
+          ): Promise<void> =>
+            this.calendar.project(
+              {
+                idempotencyKey: calendarEventIdForRescheduled(
+                  job.appointmentId,
+                  historyStartsAt
+                ),
+                action: historyAction,
+                role: 'history',
+                appointmentId: job.appointmentId,
+                correlationId: job.correlationId,
+                causationId: job.causationId,
+                appointmentStatus: projectionStatus,
+                startsAt: historyStartsAt,
+                endsAt: clinicEventEnd(historyStartsAt),
+                colorId: CLINIC_EVENT_COLOR_ID,
+                transparency: 'transparent',
+                bookingKind,
+                ...(title === undefined ? {} : { title })
+              },
+              projectionOptions
+            );
+          const removeAllHistory = async (): Promise<void> => {
+            for (const historyStartsAt of new Set([
+              ...(job.historyRemoveStartsAt ?? []),
+              ...listedHistory
+            ]))
+              await projectHistory(historyStartsAt, 'cancel');
+          };
+          if (!isFollowUpProjection) {
+            if (action === 'upsert') {
+              const add = job.historyAddStartsAt;
+              if (
+                add !== undefined &&
+                listedHistory.includes(add) &&
+                recorded?.['startsAt'] !== add
+              )
+                await projectHistory(add, 'upsert');
+              for (const historyStartsAt of job.historyRemoveStartsAt ?? [])
+                if (!listedHistory.includes(historyStartsAt))
+                  await projectHistory(historyStartsAt, 'cancel');
+            } else if (projectionStatus === 'deleted') await removeAllHistory();
+          }
           // The patient may have been archived while the upsert was in flight;
           // the archive's own delete could already have run. Re-read and take
           // the event back so a late upsert never outlives the archive.
@@ -748,7 +827,7 @@ export class OutboxProcessor {
               }
             ) === 'remove';
           if (archivedDuringProjection) {
-            if (action === 'upsert')
+            if (action === 'upsert') {
               await this.calendar.project(
                 {
                   idempotencyKey: job.idempotencyKey,
@@ -762,10 +841,13 @@ export class OutboxProcessor {
                   startsAt: '',
                   endsAt: '',
                   colorId: CLINIC_EVENT_COLOR_ID,
+                  transparency: 'opaque',
                   bookingKind
                 },
                 projectionOptions
               );
+              if (!isFollowUpProjection) await removeAllHistory();
+            }
           } else if (
             reminderDecisionJob &&
             job.followUpSourceId !== undefined
@@ -802,6 +884,7 @@ export class OutboxProcessor {
                       ? ''
                       : clinicEventEnd(latest.startsAt),
                   colorId: CLINIC_EVENT_COLOR_ID,
+                  transparency: 'opaque',
                   bookingKind,
                   ...(title === undefined ? {} : { title })
                 },

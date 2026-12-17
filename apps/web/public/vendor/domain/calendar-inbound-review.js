@@ -1,5 +1,5 @@
 import { OPEN_STATUSES } from './appointment-rules.js';
-import { isOnBookingKindGrid } from './calendar-projection.js';
+import { FREE_PROJECTED_STATUSES, isOnBookingKindGrid } from './calendar-projection.js';
 import { isRole } from './roles.js';
 /**
  * Clinic Calendar inbound review. Calendar never mutates Firestore until a
@@ -43,15 +43,18 @@ export function assertCanReviewCalendarCandidate(role) {
         });
     }
 }
-/**
- * Appointment statuses whose Calendar projection is a delete. The outbox
- * worker deletes the event for these; the inbound planner skips that delete.
- */
-export const DELETE_PROJECTED_STATUSES = [
-    'cancelled',
-    'no_show'
-];
 export function planCalendarInboundDetection(input) {
+    // The free "改期" event left at an original time is ours whatever staff do
+    // to it, and whatever markers it still carries: the event id says so.
+    if (input.logicalKind === 'reschedule_history')
+        return { action: 'skip_echo' };
+    // A cancelled or no-show booking keeps a free event (CALENDAR-KEEP-EVENTS-
+    // 2026-12-15). Moving, renaming or deleting it in Google never reopens the
+    // booking, so it is judged against the database and offers nothing.
+    if (input.logicalKind === 'appointment' &&
+        input.liveAppointment !== undefined &&
+        FREE_PROJECTED_STATUSES.includes(input.liveAppointment.status))
+        return { action: 'skip_echo' };
     // A delete is judged against the database, never by the markers a deleted
     // event may or may not still carry. Deleting a reminder, or the event of a
     // booking the clinic ended or removed, is the projection converging.
@@ -64,7 +67,7 @@ export function planCalendarInboundDetection(input) {
         if (input.appointmentId !== undefined)
             return input.liveAppointment === undefined ||
                 input.liveAppointment.status === 'completed' ||
-                DELETE_PROJECTED_STATUSES.includes(input.liveAppointment.status)
+                FREE_PROJECTED_STATUSES.includes(input.liveAppointment.status)
                 ? { action: 'skip_echo' }
                 : {
                     action: 'candidate',

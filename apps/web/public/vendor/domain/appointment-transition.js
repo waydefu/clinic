@@ -4,12 +4,33 @@ import { planAuditEvent } from './audit.js';
 import { assertSlotNotInPast } from './booking-horizon.js';
 import { assertSlotMeetsLeadFor, assertSlotWithinHorizonFor } from './booking-lead.js';
 import { patientBookingGuardHolds } from './booking-transaction.js';
-import { calendarEventIdForAppointment } from './calendar-event-id.js';
+import { CALENDAR_RESCHEDULE_HISTORY_MAX, calendarEventIdForAppointment } from './calendar-event-id.js';
 import { changeRequestedByOf } from './contact-list.js';
 import { DomainError } from './errors.js';
 import { outboxJobId } from './outbox.js';
 import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
-import { assertUtcTimestamp } from './timestamp.js';
+import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
+/**
+ * Which free "改期" events a move leaves and takes back. The original time
+ * gets one unless the list is full (then nothing is added, and everything
+ * already left stays findable); moving back to a time that has one takes it
+ * away, since the booking itself is there again.
+ */
+export function planRescheduleHistory(current, previousStartsAt, nextStartsAt) {
+    const movedBack = current.includes(nextStartsAt);
+    const kept = current.filter((startsAt) => startsAt !== nextStartsAt);
+    const add = previousStartsAt !== undefined &&
+        previousStartsAt !== nextStartsAt &&
+        !kept.includes(previousStartsAt) &&
+        kept.length < CALENDAR_RESCHEDULE_HISTORY_MAX
+        ? previousStartsAt
+        : undefined;
+    return {
+        list: add === undefined ? kept : [...kept, add],
+        ...(add === undefined ? {} : { add }),
+        ...(movedBack ? { remove: nextStartsAt } : {})
+    };
+}
 const AUDIT_ACTIONS = {
     request_cancellation: 'cancellation_requested',
     cancel: 'appointment_cancelled',
@@ -74,13 +95,20 @@ export function parseAppointmentSnapshot(id, data) {
             }
             assertUtcTimestamp(startsAt, 'startsAt');
         }
+        // A malformed list is dropped, not fatal: it only decides which free
+        // "改期" events a later delete removes.
+        const rescheduledFrom = record['calendarRescheduledFrom'];
+        const history = Array.isArray(rescheduledFrom)
+            ? rescheduledFrom.filter((value) => typeof value === 'string' && isUtcIsoTimestamp(value))
+            : [];
         return {
             id,
             slotId,
             patientId,
             bookingKind,
             status,
-            ...(typeof startsAt === 'string' ? { startsAt } : {})
+            ...(typeof startsAt === 'string' ? { startsAt } : {}),
+            ...(history.length === 0 ? {} : { calendarRescheduledFrom: history })
         };
     }
     catch {
@@ -258,7 +286,14 @@ export function planDeletion(request, appointment, patientBookingGuard) {
         ...(holdsSlot ? { releaseSlotId: appointment.slotId } : {}),
         patientBookingGuard: patientGuardMutation,
         auditEvent,
-        outboxJob: outboxFor(appointment.id, 'deleted', request.requestedAt, request.audit.correlationId, auditEvent.eventId, request.idempotency.recordId),
+        outboxJob: {
+            ...outboxFor(appointment.id, 'deleted', request.requestedAt, request.audit.correlationId, auditEvent.eventId, request.idempotency.recordId),
+            // The record is gone by the time the worker runs: carry the free "改期"
+            // events it has to take down with the booking's own.
+            ...(appointment.calendarRescheduledFrom === undefined
+                ? {}
+                : { historyRemoveStartsAt: appointment.calendarRescheduledFrom })
+        },
         idempotencyRecord: planIdempotencyRecord(request.idempotency, appointment.id, request.requestedAt)
     };
 }
@@ -295,11 +330,13 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
         },
         context: request.audit
     });
+    const history = planRescheduleHistory(appointment.calendarRescheduledFrom ?? [], appointment.startsAt, targetSlot.startsAt);
     return {
         appointmentId: appointment.id,
         releaseSlotId: appointment.slotId,
         reserveSlotId: targetSlot.id,
         startsAt: targetSlot.startsAt,
+        calendarRescheduledFrom: history.list,
         nextStatus: 'confirmed',
         updatedAt: request.requestedAt,
         ...(request.expectedPatientId === undefined
@@ -320,7 +357,11 @@ export function planReschedule(request, appointment, targetSlot, patientBookingG
             // outbox 的 128 上限而被 worker 判為無法讀取。
             // 工作本身要能與原本的成立工作區分（否則會被視為同一筆而覆蓋），但
             // 日曆事件仍是同一個——改期是把事件搬到新時間，不是再開一格。
-            id: outboxJobId(`outbox_${appointment.id}_rescheduled_${request.idempotency.recordId}`)
+            id: outboxJobId(`outbox_${appointment.id}_rescheduled_${request.idempotency.recordId}`),
+            ...(history.add === undefined ? {} : { historyAddStartsAt: history.add }),
+            ...(history.remove === undefined
+                ? {}
+                : { historyRemoveStartsAt: [history.remove] })
         },
         idempotencyRecord: planIdempotencyRecord(request.idempotency, appointment.id, request.requestedAt)
     };

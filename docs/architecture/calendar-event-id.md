@@ -127,13 +127,33 @@ worker 依**執行當下**的預約狀態決定動作，而不是工作排入時
 | 預約狀態 | action | 真實 Calendar 呼叫 | 特殊情形 |
 | --- | --- | --- | --- |
 | 一般預約：`confirmed`／`arrived`／`completed`／`cancellation_requested` | `upsert` | `events.insert`（自訂 ID）；回 **409 就改 `events.patch`** | 409 = 事件已存在 → **冪等成功**，不是失敗。WP-B10：到診／完成不得刪除事件 |
-| 一般預約：`cancelled`／`no_show`／`deleted` | `cancel` | `events.delete` | 410／404 = 早就沒了 → **視為成功**，目標狀態已達成 |
+| 一般預約：`cancelled`／`no_show` | `upsert` | 同上，標題開頭寫「取消」／「未到」，`transparency: transparent`（空閒） | 事件不刪（`CALENDAR-KEEP-EVENTS-2026-12-15`）。狀態改回時前綴消失、`transparency: opaque`；每次寫入都明確帶 `transparency` |
+| 一般預約：`deleted`（永久刪除、封存） | `cancel` | `events.delete`，另刪除所有「改期」事件 | 410／404 = 早就沒了 → **視為成功**，目標狀態已達成 |
 | 回診提醒：`follow_up_required` | `upsert` | 使用獨立的回診 event ID | 來源預約此時雖是 `completed`，不得因此誤判為刪除 |
 | 回診提醒：`follow_up_not_required`／`follow_up_scheduled` | `cancel` | 刪除同一個回診 event ID | 正式回診預約另有自己的事件 |
 
 為什麼是 upsert 而不是分開的 create／update：worker 手上只有預約狀態，無法
 知道日曆那一側到底有沒有這個事件（Google 明說無法保證偵測 ID 衝突）。
 「先 insert，撞到就 patch」是官方建議寫法，也讓重試永遠安全。
+
+### 改期留下的「改期」事件（2026-12-17）
+
+改期搬動同一個事件（同一個 event ID），另在**原時段**留一筆空閒的 30 分鐘事件，
+標題為「改期」＋原標題。它的 event ID 由 `calendarEventIdForRescheduled(預約編號,
+原開始時間)` 算出（邏輯鍵 `calendar_history_{預約編號}_{原開始時間}`），固定不變，
+所以工作重送、或同一時間再被改走，都是同一個事件。它的 `extendedProperties.private`
+只有 `beauessenceSource` 與 `beauessenceRole: history`，**不帶 `beauessenceLinkId`**，
+同步不會把它當成預約；`resolveCalendarEventIdentity` 以 event ID 認出它
+（`reschedule_history`），標記被拿掉或被複製成新 ID 的副本則靠角色標記，兩者都
+不產生待審候選、不算忙碌。
+
+哪些原時段還留著「改期」事件，記在預約文件的 `calendarRescheduledFrom`（最多
+`CALENDAR_RESCHEDULE_HISTORY_MAX` 筆，UTC 開始時間）。改期交易同時更新它，並把
+「要新增」「要移除」寫在那次的 outbox 工作上（`historyAddStartsAt`、
+`historyRemoveStartsAt`）；永久刪除與封存的工作帶整份清單（紀錄在 worker 執行時
+可能已不存在）。worker 對照執行當下的預約文件判斷，晚到或重送的舊工作不會把已被
+改回的事件補回來。改回原時間時，該時段的「改期」事件移除（預約本體已回到那裡）。
+清單滿額後，之後的改期不再新增「改期」事件，已建立的都仍在清單內，刪除時不會漏。
 
 假日曆（`InMemoryCalendar`）已實作這四種語意並提供 `insertCount`、
 `conflictUpdateCount`、`cancelCount`、`cancelMissCount` 供測試斷言。

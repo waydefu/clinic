@@ -12,6 +12,7 @@ export interface ReconcileEvent {
   readonly title?: string;
   readonly startsAt?: string;
   readonly endsAt?: string;
+  readonly transparency?: 'opaque' | 'transparent';
 }
 
 export interface ReconcileSnapshot {
@@ -56,6 +57,7 @@ function sameEvent(
   return (
     event.status === 'confirmed' &&
     event.title === desired.title &&
+    (event.transparency ?? 'opaque') === (desired.transparency ?? 'opaque') &&
     'startsAt' in desired &&
     sameInstant(event.startsAt, desired.startsAt) &&
     sameInstant(event.endsAt, desired.endsAt)

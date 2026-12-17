@@ -1,3 +1,4 @@
+import { CALENDAR_RESCHEDULE_HISTORY_MAX } from './calendar-event-id.js';
 import { DomainError } from './errors.js';
 import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
 /** 連續失敗達此次數即進入死信，改由人工處理。 */
@@ -105,6 +106,18 @@ export function parseOutboxSnapshot(id, data) {
         if (startsAt !== undefined) {
             assertUtcTimestamp(startsAt, 'startsAt');
         }
+        const historyAddStartsAt = optionalString(record, 'historyAddStartsAt');
+        if (historyAddStartsAt !== undefined) {
+            assertUtcTimestamp(historyAddStartsAt, 'historyAddStartsAt');
+        }
+        const historyRemoveStartsAt = record['historyRemoveStartsAt'];
+        if (historyRemoveStartsAt !== undefined) {
+            if (!Array.isArray(historyRemoveStartsAt) ||
+                historyRemoveStartsAt.length > CALENDAR_RESCHEDULE_HISTORY_MAX ||
+                !historyRemoveStartsAt.every((value) => typeof value === 'string' && isUtcIsoTimestamp(value))) {
+                throw new Error();
+            }
+        }
         const retentionOperation = optionalString(record, 'retentionOperation');
         if (retentionOperation !== undefined &&
             retentionOperation !== 'archive' &&
@@ -134,7 +147,11 @@ export function parseOutboxSnapshot(id, data) {
             ...(lastError === undefined ? {} : { lastError }),
             ...(startsAt === undefined ? {} : { startsAt }),
             ...(retentionOperation === undefined ? {} : { retentionOperation }),
-            ...(retentionArchivedAt === undefined ? {} : { retentionArchivedAt })
+            ...(retentionArchivedAt === undefined ? {} : { retentionArchivedAt }),
+            ...(historyAddStartsAt === undefined ? {} : { historyAddStartsAt }),
+            ...(historyRemoveStartsAt === undefined
+                ? {}
+                : { historyRemoveStartsAt: historyRemoveStartsAt })
         };
     }
     catch {

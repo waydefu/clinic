@@ -158,7 +158,7 @@ describe('clinic Calendar projection allowlist', () => {
       title: '止鼾初診/合成患者甲99999999 0520'
     });
     expect(completedPayload.summary).toBe(
-      '✅完成｜止鼾初診/合成患者甲99999999 0520'
+      '已到診｜止鼾初診/合成患者甲99999999 0520'
     );
   });
 
@@ -186,7 +186,7 @@ describe('clinic Calendar projection allowlist', () => {
         bookingKind: 'follow_up',
         appointmentStatus: 'completed'
       })
-    ).toBe('✅完成｜一森渼診所｜回診');
+    ).toBe('已到診｜一森渼診所｜回診');
   });
 
   it('emits only allowlisted event keys and source markers', () => {
