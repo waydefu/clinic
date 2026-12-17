@@ -1806,7 +1806,15 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(page.locator('[data-candidates]')).toHaveText(
       '還在等第一次同步，完成後才會列出變更。'
     );
-    await expect(page.getByText('共 0 筆')).toHaveCount(0);
+    // The count line is filled one frame after the list; give it that frame
+    // before saying it stays empty.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+    await expect(page.locator('[data-status-line]')).toHaveText('');
   });
 
   test('shows the last and next sync in Taipei time and reads the list again on request', async ({
