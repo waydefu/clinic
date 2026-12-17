@@ -399,30 +399,35 @@ export function createLatestGuard() {
 // 與伺服器列表的上限一致；達到時畫面註明只顯示最近這幾筆。
 const TERMINATION_LIST_LIMIT = 20;
 
+// 月用量：兩個大數字（預約建立數、員工人數），其餘一兩句話。不顯示任何金額。
 function monthStatus(data) {
-  const lines = [
-    ['月份', data.month],
-    [
-      '使用範圍',
-      data.scope === 'internal_synthetic' ? '合成內部測試' : '正式範圍'
-    ],
-    ['資料完整度', COMPLETENESS_LABELS[data.completeness] ?? '未知'],
-    ['員工人數', String(data.uniqueStaffUsers)],
-    ['預約建立數', String(data.bookingCreatedCount)],
-    ['使用分類', USAGE_LABELS[data.usageClassification] ?? '需人工確認'],
-    [
-      '維護費',
-      data.maintenanceFeeTwd === null
-        ? '需人工確認'
-        : `NT$ ${new Intl.NumberFormat('zh-TW').format(data.maintenanceFeeTwd)}`
-    ],
-    ['資料鎖定時間', dateLabel(data.lockedAt)]
-  ];
-  const list = element('dl', 'business-details');
-  for (const [key, value] of lines) {
-    list.append(element('dt', '', key), element('dd', '', value));
+  const box = element('div', 'st-month');
+  const figures = element('div', 'st-figures');
+  for (const [value, caption] of [
+    [data.bookingCreatedCount, '預約建立數'],
+    [data.uniqueStaffUsers, '員工人數']
+  ]) {
+    const item = element('div');
+    item.append(
+      element('span', 'st-figure', String(value)),
+      element('span', '', caption)
+    );
+    figures.append(item);
   }
-  return list;
+  box.append(
+    figures,
+    element(
+      'p',
+      '',
+      `${data.month}，${USAGE_LABELS[data.usageClassification] ?? '需人工確認'}。資料${COMPLETENESS_LABELS[data.completeness] ?? '未知'}。`
+    ),
+    element(
+      'p',
+      'st-mute',
+      `${data.scope === 'internal_synthetic' ? '合成內部測試' : '正式範圍'}，資料鎖定時間：${dateLabel(data.lockedAt)}`
+    )
+  );
+  return box;
 }
 
 function milestoneText(value) {
@@ -563,6 +568,15 @@ export function initializeBusinessView({
   onAccessInvalidated = () => {}
 } = {}) {
   if (!root || !root.isConnected || !authorized()) return () => {};
+  // 分頁膠囊與大數字的樣式放在設定頁那份樣式表；打開用量與匯出時才載入。
+  const head = root.ownerDocument?.head;
+  if (head && !head.querySelector('link[data-business-styles]')) {
+    const sheet = root.ownerDocument.createElement('link');
+    sheet.rel = 'stylesheet';
+    sheet.href = '../workbench-settings.css';
+    sheet.dataset.businessStyles = '';
+    head.append(sheet);
+  }
   observeBusinessAccessChanges(target, storage);
   const availability = root.querySelector('#business-availability');
   const content = root.querySelector('#business-content');
@@ -661,14 +675,7 @@ export function initializeBusinessView({
   });
 
   const headingRow = element('div', 'section-heading');
-  headingRow.append(
-    heading,
-    element(
-      'p',
-      'section-description',
-      '只顯示合計與辨識患者需要的資料，不顯示病歷內容；稽核、權限與資料保存由伺服器執行。'
-    )
-  );
+  headingRow.append(heading);
   const monthPanel = element('article', 'event-panel');
   monthPanel.append(element('h3', '', '月用量'));
   const monthForm = document.createElement('form');
@@ -678,7 +685,7 @@ export function initializeBusinessView({
   });
   const monthSubmit = button('查看月報', 'button button-primary', 'submit');
   monthForm.append(makeField('報表月份', monthInput), monthSubmit);
-  const monthOutput = element('div', 'empty-state', '選擇月份以查看月用量。');
+  const monthOutput = element('div', 'st-month', '選擇月份以查看月用量。');
   monthPanel.append(monthForm, monthOutput);
 
   const milestonePanel = element('article', 'event-panel');
@@ -693,7 +700,7 @@ export function initializeBusinessView({
     element(
       'p',
       'section-description',
-      '僅匯出白名單預約欄位，不含稽核紀錄；檔案有下載次數與保存期限限制。'
+      '只匯出預約欄位，不含操作紀錄。下載有次數和期限。'
     )
   );
   const exportForm = document.createElement('form');
@@ -719,7 +726,7 @@ export function initializeBusinessView({
     element(
       'p',
       'section-description',
-      '清單不含姓名。未永久刪除的封存資料，管理者皆可復原，不限 30 天；系統不會自動永久刪除。手動封存與永久刪除須重新登入，設定法律保全時不能永久刪除。'
+      '封存後清單上看不到，隨時可以復原；系統不會自動刪除。永久刪除不能復原，設了法律保全的不能刪。封存與永久刪除要重新登入。'
     )
   );
   const retentionForms = element('div', 'card-list');
@@ -745,7 +752,7 @@ export function initializeBusinessView({
     element(
       'p',
       'section-description',
-      '送交結案只會進入人工審查，不會執行服務終止或資料刪除。帳號撤權仍須由人員實際操作並核對。'
+      '送交結案只會進入人工審查，不會停止服務或刪資料。帳號撤權仍須由人員實際操作並核對。'
     )
   );
   const noticeForm = document.createElement('form');
@@ -823,15 +830,55 @@ export function initializeBusinessView({
     closeForm
   );
 
-  const layout = element('div', 'events-grid');
-  layout.append(
-    monthPanel,
-    milestonePanel,
-    exportPanel,
-    retentionPanel,
-    terminationPanel
-  );
-  content.replaceChildren(headingRow, status, layout);
+  // 一次只顯示一塊：分頁膠囊切換，網址的 biz 參數記住停在哪一頁（重新整理後還在）。
+  const layout = element('div', 'st-biz');
+  const TABS = [
+    ['use', '月用量', monthPanel],
+    ['ms', '驗收', milestonePanel],
+    ['ex', '匯出預約', exportPanel],
+    ['arc', '封存與刪除', retentionPanel],
+    ['ter', '合作終止', terminationPanel]
+  ];
+  const tabRow = element('div', 'st-chips');
+  tabRow.setAttribute('role', 'group');
+  tabRow.setAttribute('aria-label', '分頁');
+  const tabButtons = TABS.map(([key, label, panel]) => {
+    const tab = button(label, 'st-chip');
+    tab.dataset.businessTab = key;
+    tab.addEventListener('click', () => showTab(key));
+    panel.dataset.businessPanel = key;
+    return tab;
+  });
+  function showTab(key) {
+    TABS.forEach(([name, , panel], index) => {
+      panel.hidden = name !== key;
+      tabButtons[index].setAttribute('aria-pressed', String(name === key));
+    });
+    try {
+      const url = new URL(target.location.href);
+      if (url.searchParams.get('biz') !== key) {
+        url.searchParams.set('biz', key);
+        target.history.replaceState(
+          target.history.state,
+          '',
+          `${url.pathname}${url.search}${url.hash}`
+        );
+      }
+    } catch {
+      // 沒有網址可寫（測試用的假視窗）就只切換畫面。
+    }
+  }
+  tabRow.append(...tabButtons);
+  layout.append(...TABS.map(([, , panel]) => panel));
+  content.replaceChildren(headingRow, tabRow, status, layout);
+  let firstTab = 'use';
+  try {
+    const asked = new URL(target.location.href).searchParams.get('biz');
+    if (TABS.some(([name]) => name === asked)) firstTab = asked;
+  } catch {
+    // 同上：用預設的月用量。
+  }
+  showTab(firstTab);
 
   const loadMonth = async () => {
     monthSubmit.disabled = true;

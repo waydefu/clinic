@@ -2769,7 +2769,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       await page.locator('#exception-kind').selectOption('closed');
       await page.locator('#date-exception-form button[type="submit"]').click();
       const chip = page.locator('#schedule-draft-status');
-      await expect(chip).toHaveText('有未發布變更');
+      await expect(chip).toHaveText('有還沒發布的修改');
 
       // 衝突提示只出現一次（下一次重讀就回到一般狀態）。只回一次新版，之後的
       // 背景重讀一律停在路上，斷言前不會有重讀把提示洗掉。
@@ -3085,12 +3085,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       fresh: true,
       path: '/staff?internalTestBooking=1'
     });
-    for (const id of [
-      '#account-form',
-      '#delegation-form',
-      '#announcement-form',
-      '#maintenance-form'
-    ])
+    for (const id of ['#account-form', '#delegation-form', '#maintenance-form'])
       await expect(page.locator(id)).toBeHidden();
     await expect(
       page.locator('#accounts-section .section-description').first()
@@ -3101,6 +3096,338 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(
       page.locator('#audit-section .section-description').first()
     ).toContainText('稽核紀錄由伺服器保存');
+  });
+
+  // 公告表單線上打開：存草稿、發布、版本不符、離線都有訊息；櫃台看不到也不發請求。
+  async function openOnlineAnnouncement(
+    page: Page,
+    role: 'admin' | 'front',
+    handler: (route: import('@playwright/test').Route) => Promise<void>
+  ) {
+    await stubV1(page, { slots: [] }, 'closed', {}, { listBookings: () => [] });
+    await page.route('**/v1/announcement**', handler);
+    await login(page, role, {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'communications-section';
+    });
+  }
+
+  test('a publish refused for booked times lists them and says to move or cancel first', async ({
+    page
+  }) => {
+    await stubV1(page, { slots: [] }, 'closed', {}, { listBookings: () => [] });
+    await page.route('**/v1/schedule/publish', (route) =>
+      route.fulfill({
+        status: 409,
+        json: {
+          error: {
+            code: 'CONFLICT',
+            reason: 'SCHEDULE_ORPHANS_APPOINTMENTS',
+            message:
+              '有 1 筆預約落在要關閉的時段（12/31 14:00），請先改期或取消。'
+          }
+        }
+      })
+    );
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'schedule-section';
+    });
+    await page.locator('#exception-date').fill('2030-12-31');
+    await page.locator('#date-exception-form button[type="submit"]').click();
+    await expect(page.locator('#publish-schedule')).toBeEnabled();
+    await page.locator('#publish-schedule').click();
+    await page.getByRole('button', { name: '發布營業時間' }).click();
+    await expect(page.locator('#schedule-publish-blocked')).toContainText(
+      '先改期或取消'
+    );
+    await expect(page.locator('#schedule-publish-blocked')).toContainText(
+      '12/31 14:00'
+    );
+  });
+
+  test('online supervisor saves the announcement as draft and as published', async ({
+    page
+  }) => {
+    const puts: Record<string, unknown>[] = [];
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      const request = route.request();
+      if (request.method() === 'GET')
+        return route.fulfill({
+          json: {
+            status: 'draft',
+            title: '',
+            body: '',
+            revision: 0,
+            updatedAt: null
+          }
+        });
+      const body = request.postDataJSON() as Record<string, unknown>;
+      puts.push(body);
+      return route.fulfill({
+        json: {
+          ...body,
+          revision: (body.expectedRevision as number) + 1,
+          updatedAt: null
+        }
+      });
+    });
+    await expect(page.locator('#announcement-form')).toBeVisible();
+    await expect(page.locator('#maintenance-form')).toBeHidden();
+    await expect(page.locator('#announcement-form')).toContainText(
+      '不要寫客人的姓名電話，也不要寫療效或優惠。'
+    );
+    await page.locator('#announcement-status').selectOption('draft');
+    await page.locator('#announcement-title').fill('合成休診通知');
+    await page.locator('#announcement-body').fill('合成內容。');
+    await expect(page.locator('#announcement-preview')).toContainText(
+      '草稿，客人看不到。'
+    );
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '草稿'
+    );
+    await page.locator('#announcement-status').selectOption('published');
+    await expect(page.locator('#announcement-preview')).toContainText(
+      '合成休診通知'
+    );
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '客人看得到了'
+    );
+    expect(puts.map((body) => [body.expectedRevision, body.status])).toEqual([
+      [0, 'draft'],
+      [1, 'published']
+    ]);
+  });
+
+  // 別人先存過：欄位留著他打的字，別人那一版唯讀顯示，再存帶新版本與新的鍵。
+  test('a conflict keeps what I typed, shows theirs, and resaves with the new revision', async ({
+    page
+  }) => {
+    const puts: Array<Record<string, unknown>> = [];
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      const method = route.request().method();
+      if (method === 'GET')
+        return route.fulfill({
+          json: {
+            status: 'published',
+            title: puts.length === 0 ? '舊' : '別人寫的',
+            body: puts.length === 0 ? '舊' : '第一行\n第二行',
+            revision: puts.length === 0 ? 2 : 7,
+            updatedAt: null
+          }
+        });
+      puts.push(route.request().postDataJSON());
+      if (puts.length === 1)
+        return route.fulfill({
+          status: 409,
+          json: { error: { code: 'CONFLICT' } }
+        });
+      return route.fulfill({
+        json: {
+          ...puts[1],
+          status: 'published',
+          revision: 8,
+          updatedAt: null
+        }
+      });
+    });
+    await expect(page.locator('#announcement-title')).toHaveValue('舊');
+    await page.locator('#announcement-title').fill('我寫的');
+    await page.locator('#announcement-body').fill('我的內文');
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '你寫的還在'
+    );
+    await expect(page.locator('#announcement-title')).toHaveValue('我寫的');
+    await expect(page.locator('#announcement-body')).toHaveValue('我的內文');
+    const theirs = page.locator('#announcement-theirs');
+    await expect(theirs).toContainText('別人寫的');
+    await expect(theirs.locator('p')).toHaveCount(2);
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '公告已儲存'
+    );
+    await expect(theirs).toBeHidden();
+    expect(puts[1]?.expectedRevision).toBe(7);
+    expect(puts[1]?.title).toBe('我寫的');
+    expect(puts[1]?.idempotencyKey).not.toBe(puts[0]?.idempotencyKey);
+  });
+
+  test('use theirs replaces the fields and closes the block', async ({
+    page
+  }) => {
+    let puts = 0;
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({
+          json: {
+            status: 'draft',
+            title: puts === 0 ? '舊' : '別人寫的',
+            body: 'x',
+            revision: puts === 0 ? 2 : 7,
+            updatedAt: null
+          }
+        });
+      puts += 1;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'CONFLICT' } }
+      });
+    });
+    await expect(page.locator('#announcement-title')).toHaveValue('舊');
+    await page.locator('#announcement-title').fill('我寫的');
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-theirs')).toBeVisible();
+    await page.getByRole('button', { name: '改用這一版' }).click();
+    await expect(page.locator('#announcement-title')).toHaveValue('別人寫的');
+    await expect(page.locator('#announcement-theirs')).toBeHidden();
+  });
+
+  test('a conflict whose latest cannot be read still keeps my text', async ({
+    page
+  }) => {
+    let puts = 0;
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      if (route.request().method() === 'GET')
+        return puts === 0
+          ? route.fulfill({
+              json: {
+                status: 'draft',
+                title: '舊',
+                body: 'x',
+                revision: 2,
+                updatedAt: null
+              }
+            })
+          : route.fulfill({ status: 500, json: { error: { code: 'X' } } });
+      puts += 1;
+      return route.fulfill({
+        status: 409,
+        json: { error: { code: 'CONFLICT' } }
+      });
+    });
+    await expect(page.locator('#announcement-title')).toHaveValue('舊');
+    await page.locator('#announcement-title').fill('我寫的');
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '現在讀不到最新內容'
+    );
+    await expect(page.locator('#announcement-title')).toHaveValue('我寫的');
+  });
+
+  test("a save answered with someone else's content is not called saved and keeps my text", async ({
+    page
+  }) => {
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({
+          json: {
+            status: 'draft',
+            title: 'a',
+            body: 'b',
+            revision: 0,
+            updatedAt: null
+          }
+        });
+      return route.fulfill({
+        json: {
+          status: 'published',
+          title: '別人寫的',
+          body: 'c',
+          revision: 5,
+          updatedAt: null
+        }
+      });
+    });
+    await expect(page.locator('#announcement-title')).toHaveValue('a');
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '你寫的還在'
+    );
+    await expect(page.locator('#announcement-form-status')).not.toContainText(
+      '已儲存'
+    );
+    await expect(page.locator('#announcement-title')).toHaveValue('a');
+    await expect(page.locator('#announcement-theirs')).toContainText(
+      '別人寫的'
+    );
+  });
+
+  test('text the server would refuse is explained before sending', async ({
+    page
+  }) => {
+    let puts = 0;
+    let loaded = false;
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      if (route.request().method() === 'PUT') puts += 1;
+      else loaded = true;
+      return route.fulfill({
+        json: {
+          status: 'draft',
+          title: '',
+          body: '',
+          revision: 0,
+          updatedAt: null
+        }
+      });
+    });
+    // 草稿讀回來之前欄位會被覆蓋：等讀完（按鈕在讀取期間是停用的）。
+    await expect.poll(() => loaded).toBe(true);
+    await expect(
+      page.locator('#announcement-form button[type="submit"]')
+    ).toBeEnabled();
+    await page.locator('#announcement-title').fill('休診 😀');
+    await page.locator('#announcement-body').fill('內容');
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '表情符號'
+    );
+    expect(puts).toBe(0);
+  });
+
+  test('an offline announcement save says the network is down', async ({
+    page
+  }) => {
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      if (route.request().method() === 'GET')
+        return route.fulfill({
+          json: {
+            status: 'draft',
+            title: 'x',
+            body: 'y',
+            revision: 0,
+            updatedAt: null
+          }
+        });
+      return route.abort('internetdisconnected');
+    });
+    await expect(page.locator('#announcement-title')).toHaveValue('x');
+    await page.locator('#announcement-form button[type="submit"]').click();
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      /沒有網路連線|目前無法連線/
+    );
+  });
+
+  test('online front desk never sees the announcement form or asks for it', async ({
+    page
+  }) => {
+    let asked = 0;
+    await openOnlineAnnouncement(page, 'front', async (route) => {
+      asked += 1;
+      await route.abort();
+    });
+    await expect(page.locator('#announcement-form')).toBeHidden();
+    await page.waitForTimeout(500);
+    expect(asked).toBe(0);
   });
 
   test('online front desk never sees the delete action', async ({ page }) => {

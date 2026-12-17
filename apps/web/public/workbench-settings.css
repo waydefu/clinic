@@ -1,64 +1,189 @@
-/* 營業時間、員工權限、公告與稽核頁專用；admin-bootstrap 打開這幾頁時才載入。 */
+/* 設定各頁（營業時間、人員與權限、公告與維護、操作紀錄、用量與匯出）。
+   admin-bootstrap 打開這幾頁時才載入，櫃台不下載。顏色、間距、圓角都用
+   styles.css 與 workbench.css 的 token；淡彩是 workbench.css 的 --tint-*。
+   區塊用標題與細線分開，不用一堆外框卡片。動畫只有按鈕的顏色回饋，沒有位移。 */
 
-/* 以下到「三步驟說明」之前原本在 styles.css：只有這幾頁用，搬來這裡客人的頁面就不必下載。 */
-.schedule-controls .inline-fields {
-  display: grid;
-  gap: var(--space-xs);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+/* 橫條的起訖百分比（settings-page 寫入）。 */
+@property --hours {
+  inherits: true;
+  initial-value: 12;
+  syntax: '<number>';
 }
 
-.schedule-controls .inline-fields input {
+@property --from {
+  inherits: false;
+  initial-value: 0;
+  syntax: '<number>';
+}
+
+@property --to {
+  inherits: false;
+  initial-value: 100;
+  syntax: '<number>';
+}
+
+/* ---------- 共用 ---------- */
+.st-block {
+  margin-top: var(--space-xl);
+}
+
+.st-block > h3 {
+  font-size: var(--text-lg);
+  line-height: var(--leading-tight);
+  margin: 0 0 var(--space-2xs);
+}
+
+.st-hint,
+.st-mute {
+  color: var(--ink-muted);
+}
+
+.st-hint {
+  margin: 0 0 var(--space-xs);
+}
+
+.st-empty {
+  color: var(--ink-muted);
+  list-style: none;
+  padding: var(--space-xs) 0;
+}
+
+/* 一列：左邊是內容，右邊是動作；窄了動作換到下一行，字不會被擠出框。 */
+.st-item {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-sm);
+  justify-content: space-between;
+  min-height: 3.25rem;
+  padding: var(--space-3xs) 0;
+}
+
+.st-item > span:first-child {
+  flex: 1 1 12rem;
   min-width: 0;
-  width: 100%;
+  overflow-wrap: break-word;
 }
 
-.schedule-display {
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  display: grid;
-  gap: var(--space-sm);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  padding: var(--space-sm) var(--space-sm);
-}
-
-.schedule-display .code {
-  grid-column: 1 / -1;
-  margin-bottom: 0;
-}
-
-.schedule-display h3 {
-  font-size: var(--text-body);
-  margin-bottom: var(--space-2xs);
-}
-
-.schedule-display ul {
-  display: grid;
-  gap: var(--space-2xs);
+.st-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.schedule-display li {
-  align-items: baseline;
-  color: var(--ink-muted);
-  display: flex;
-  font-size: var(--text-body);
+/* 表單：欄位排成一橫排，放不下就換行；按鈕跟在最後一個欄位旁。 */
+.st-bar {
+  display: grid;
   gap: var(--space-xs);
-  justify-content: space-between;
+  margin-top: var(--space-md);
 }
 
-.schedule-display li strong {
-  color: var(--forest-dark);
+.st-fields {
+  align-items: end;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+
+.st-fields > label {
+  flex: 0 1 12rem;
+  min-width: 0;
+}
+
+.st-fields > label.st-grow {
+  flex: 1 1 16rem;
+}
+
+.st-fields input:not([type='checkbox']),
+.st-fields select,
+.st-fields textarea {
+  width: 100%;
+}
+
+.st-stack {
+  display: grid;
+  gap: var(--space-sm);
+  max-width: 36rem;
+}
+
+.st-stack textarea {
+  width: 100%;
+}
+
+.st-acts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  justify-content: flex-end;
+}
+
+.switch-row {
+  align-items: center;
+  display: flex;
+  gap: var(--space-2xs);
+  min-height: var(--control-height-md);
+}
+
+/* 膠囊：分頁、星期、篩選共用。選到的用主要動作的淡彩底與深邊框。 */
+.st-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+}
+
+.st-chip {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-pill);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  font-weight: var(--weight-medium);
+  justify-content: center;
+  min-height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  padding: 0 var(--space-sm);
+  position: relative;
+  word-break: keep-all;
+}
+
+.st-chip:hover {
+  border-color: var(--action-line);
+}
+
+.st-chip[aria-pressed='true'],
+.st-chip:has(:checked) {
+  background: var(--action-face);
+  border-color: var(--action-line-strong);
+  box-shadow: inset 0 0 0 1px var(--action-line-strong);
+  color: var(--action-ink);
+  font-weight: var(--weight-bold);
+}
+
+/* 星期膠囊裡的核取方塊：整顆膠囊都是點擊區，鍵盤與報讀照原生。 */
+.st-chip > input {
+  block-size: 100%;
+  cursor: pointer;
+  inline-size: 100%;
+  inset: 0;
+  margin: 0;
+  opacity: 0;
+  position: absolute;
+}
+
+.st-chip:focus-within {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 
 .weekday-picker {
   border: 0;
-  display: grid;
-  gap: var(--space-2xs);
-  grid-template-columns: repeat(4, minmax(0, 1fr));
   margin: 0;
+  min-width: 0;
   padding: 0;
 }
 
@@ -69,324 +194,522 @@
   margin-bottom: var(--space-2xs);
 }
 
-.weekday-picker label,
-.switch-row {
+/* 刪除：只有叉叉，旁邊的文字寫在 aria-label。 */
+.st-x {
   align-items: center;
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
+  background: none;
+  border: 0;
   border-radius: var(--radius-sm);
-  display: flex;
-  gap: var(--space-2xs);
-  min-height: var(--control-height-md);
-  min-width: 0;
-  padding: var(--space-2xs) var(--space-2xs);
-}
-
-.weekday-picker input,
-.switch-row input {
-  min-height: auto;
-}
-
-.governance-list {
-  min-width: 0;
-}
-
-.account-table td[data-label='帳號'] .code {
   color: var(--ink-muted);
+  cursor: pointer;
+  display: inline-flex;
+  font-size: var(--text-md);
+  height: var(--control-height-md);
+  justify-content: center;
+  min-width: var(--control-height-md);
 }
 
-.account-table td[data-label='操作'] {
+.st-x:hover {
+  background: var(--tint-quiet-1);
+  color: var(--ink);
+}
+
+.st-xs {
+  display: flex;
+  min-width: var(--control-height-md);
+}
+
+/* ---------- 營業時間 ---------- */
+.st-week {
+  --hours: 12;
+}
+
+.st-day {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  display: grid;
+  gap: var(--space-xs);
+  grid-template-columns: var(--space-lg) minmax(0, 1fr) auto;
+  min-height: 3.5rem;
+  padding: var(--space-3xs) 0;
+}
+
+.st-day > b {
+  font-size: var(--text-md);
+}
+
+/* 一格是一個小時；橫條只是顯示。 */
+.st-track {
+  align-items: center;
+  background: repeating-linear-gradient(
+    90deg,
+    var(--tint-quiet-2) 0 1px,
+    var(--tint-quiet-1) 1px calc(100% / var(--hours))
+  );
+  border-radius: var(--radius-xs);
+  display: flex;
+  height: 2.25rem;
+  position: relative;
+}
+
+/* 時間字比橫條窄時，橫條至少撐到放得下字，並貼在軸內。 */
+.st-seg {
+  align-items: center;
+  background: linear-gradient(
+    112deg,
+    var(--tint-honey-2),
+    var(--tint-leaf-1) 50%,
+    var(--tint-mist-2)
+  );
+  border-radius: var(--radius-xs);
+  bottom: 0;
+  color: var(--ink);
+  display: flex;
+  font-variant-numeric: tabular-nums;
+  left: max(
+    0px,
+    min(calc(var(--from) * 1%), calc(100% - 11ch - var(--space-sm)))
+  );
+  padding-inline: var(--space-2xs);
+  position: absolute;
+  top: 0;
+  max-width: 100%;
   white-space: nowrap;
+  width: max(
+    calc((var(--to) - var(--from)) * 1%),
+    calc(11ch + var(--space-sm))
+  );
 }
 
-.release-grid {
-  display: grid;
-  gap: var(--space-sm);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+.st-off {
+  color: var(--ink-muted);
+  padding-inline: var(--space-2xs);
 }
 
-.release-list {
-  display: grid;
-  gap: var(--space-2xs);
-  margin-top: var(--space-sm);
+.st-hint + .st-list,
+.st-hint + .st-row {
+  margin-top: 0;
 }
 
-.release-row {
+/* 營業時間內也不開放：一個時間一顆，旁邊有刪除。 */
+.st-row {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+  margin: var(--space-xs) 0;
+}
+
+.st-row > b {
+  min-width: 3rem;
+}
+
+.st-row > .st-fields {
+  align-items: center;
+  flex-wrap: nowrap;
+}
+
+.st-row > .st-fields > input {
+  min-width: 0;
+  width: 9.5rem;
+}
+
+.st-tag {
+  align-items: center;
+  background: var(--tint-quiet-1);
+  border-radius: var(--radius-sm);
+  display: inline-flex;
+  font-variant-numeric: tabular-nums;
+  padding-inline-start: var(--space-xs);
+}
+
+/* 有還沒發布的修改時，固定在畫面底部；手機停在底部導覽的上方。 */
+.st-dock {
   align-items: center;
   background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  display: flex;
-  gap: var(--space-xs);
-  padding: var(--space-xs) var(--space-xs);
-}
-
-.release-row strong {
-  display: block;
-  font-size: var(--text-body);
-  margin-bottom: var(--space-3xs);
-}
-
-.release-row div span {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-}
-
-.event-list {
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-lg);
+  bottom: var(--space-sm);
+  box-shadow: var(--elevation-2);
   display: grid;
-  gap: var(--space-sm);
-  list-style: none;
+  gap: var(--space-2xs) var(--space-sm);
+  grid-template-columns: minmax(0, 1fr) auto;
+  margin-top: var(--space-xl);
+  max-height: 60dvh;
+  overflow-y: auto;
+  padding: var(--space-xs) var(--space-sm);
+  position: sticky;
+  z-index: 5;
+}
+
+.st-dock-main {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs) var(--space-xs);
+  min-width: 0;
+}
+
+.st-dock-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-xs);
+}
+
+.st-dock > .form-status,
+.st-dock > .st-blocked {
+  grid-column: 1 / -1;
   margin: 0;
+}
+
+.st-blocked {
+  color: var(--danger);
+  font-weight: var(--weight-bold);
+}
+
+.st-diff summary {
+  cursor: pointer;
+  list-style: none;
+}
+
+.st-diff summary::-webkit-details-marker {
+  display: none;
+}
+
+.st-diff[open] {
+  flex: 1 1 100%;
+}
+
+.st-diff-title {
+  font-weight: var(--weight-bold);
+  margin: var(--space-2xs) 0 0;
+}
+
+.st-diff ul {
+  margin: 0;
+  padding-inline-start: var(--space-md);
+}
+
+.st-diff li {
+  overflow-wrap: break-word;
+}
+
+/* 底部固定列不蓋住正在填的欄位：自動捲動時多讓出它的高度。 */
+html:has(#schedule-dock:not([hidden])) {
+  scroll-padding-bottom: calc(var(--space-3xl) * 2.5);
+}
+
+/* ---------- 人員與權限 ---------- */
+.delegation-block {
+  margin-bottom: var(--space-sm);
+}
+
+#accounts-section .consultant-roster {
+  background: none;
+  border: 0;
+  box-shadow: none;
+  display: block;
+  margin-top: var(--space-xl);
   padding: 0;
 }
 
-.event-list li {
-  align-items: flex-start;
-  display: flex;
-  gap: var(--space-xs);
+#accounts-section .consultant-list {
+  display: block;
 }
 
-.event-list strong {
-  color: var(--ink);
-  display: block;
+#accounts-section .consultant-row {
+  align-items: center;
+  border-bottom: 1px solid var(--line);
+  border-top: 0;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  min-height: 3.25rem;
+  padding: var(--space-3xs) 0;
+}
+
+#accounts-section .consultant-row form {
+  flex: 1 1 14rem;
+  max-width: 24rem;
+}
+
+/* 名字平常像一般文字，點進去才看得到輸入框。 */
+#accounts-section .consultant-row input {
+  background: transparent;
+  border-color: transparent;
+  font-weight: var(--weight-bold);
+}
+
+#accounts-section .consultant-row input:hover,
+#accounts-section .consultant-row input:focus {
+  background: var(--surface);
+  border-color: var(--field-border);
+}
+
+#accounts-section .consultant-add {
+  margin-top: var(--space-md);
+  max-width: 32rem;
+}
+
+/* ---------- 公告與維護 ---------- */
+.st-split {
+  display: grid;
+  gap: var(--space-sm) var(--space-xl);
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+}
+
+.st-preview > .st-mute {
   font-size: var(--text-body);
-  margin-bottom: var(--space-4xs);
+  margin: 0 0 var(--space-2xs);
 }
 
-.event-list span {
-  color: var(--ink-muted);
-  display: block;
-  font-family: var(--font-mono);
-  font-size: var(--text-micro);
-  line-height: 1.5;
+.st-card {
+  background: var(--tint-leaf-1);
+  border: 1px solid var(--line);
+  border-inline-start: var(--space-3xs) solid var(--line-accent);
+  border-radius: var(--radius-md);
+  min-height: 5rem;
   overflow-wrap: anywhere;
+  padding: var(--space-sm);
 }
 
-.empty-event {
-  color: var(--ink-muted);
-  font-size: var(--text-micro);
-  padding: var(--space-2xs) 0;
+.st-card > strong {
+  display: block;
+  font-size: var(--text-md);
 }
 
-@media (max-width: 64rem) {
-  .release-grid {
-    grid-template-columns: 1fr;
-  }
+.st-card > p {
+  margin: var(--space-2xs) 0 0;
 }
 
+.release-list {
+  display: block;
+}
+
+/* 可展開的一塊：維護用的工具與清除測試資料收在最下面。 */
+.st-fold {
+  border-top: 1px solid var(--line);
+  margin-top: var(--space-xl);
+  padding-top: var(--space-2xs);
+}
+
+.st-fold > summary {
+  align-items: center;
+  cursor: pointer;
+  display: flex;
+  font-weight: var(--weight-bold);
+  min-height: var(--control-height-md);
+}
+
+.st-danger {
+  border-top-color: var(--danger-line);
+}
+
+.st-danger > summary,
+.st-danger > p {
+  color: var(--danger);
+}
+
+/* ---------- 操作紀錄 ---------- */
+.st-log {
+  margin-top: var(--space-xs);
+}
+
+.st-day-title {
+  font-size: var(--text-md);
+  margin: var(--space-md) 0 var(--space-3xs);
+}
+
+.st-time {
+  font-family: var(--font-figure);
+  font-size: var(--text-lg);
+  font-variant-numeric: tabular-nums;
+  margin-inline-end: var(--space-sm);
+}
+
+#audit-section .st-fold .st-bar {
+  align-items: center;
+  display: flex;
+  flex-wrap: wrap;
+}
+
+#audit-section .st-fold .form-status {
+  flex-basis: 100%;
+}
+
+/* ---------- 用量與匯出 ---------- */
+#business-content > .st-chips {
+  margin: var(--space-xs) 0 var(--space-md);
+}
+
+.st-biz .event-panel {
+  background: none;
+  border: 0;
+  border-radius: 0;
+  padding: 0;
+}
+
+/* 分頁名稱已經是標題；面板標題只留給報讀。 */
+.st-biz .event-panel > h3 {
+  clip-path: inset(50%);
+  height: 1px;
+  overflow: hidden;
+  position: absolute;
+  white-space: nowrap;
+  width: 1px;
+}
+
+.st-biz .card-list > .event-panel {
+  border-bottom: 1px solid var(--line);
+  padding: var(--space-xs) 0;
+}
+
+.st-biz .filter-bar {
+  background: none;
+  border: 0;
+  padding: 0;
+}
+
+.st-biz .list-section-heading {
+  margin-top: var(--space-lg);
+}
+
+.st-month {
+  display: grid;
+  gap: var(--space-2xs);
+}
+
+/* 大數字：只給數量，用襯線；文字維持無襯線。 */
+.st-figures {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-sm) var(--space-xl);
+  margin: var(--space-sm) 0;
+}
+
+.st-figures > div {
+  display: grid;
+}
+
+.st-figure {
+  font-family: var(--font-figure);
+  font-size: var(--text-3xl);
+  line-height: var(--leading-display);
+}
+
+/* ---------- 窄螢幕 ---------- */
 @media (max-width: 48rem) {
-  .schedule-display,
-  .weekday-picker {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+  .st-split {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .st-dock {
+    bottom: calc(
+      var(--tabs-height) + env(safe-area-inset-bottom, 0px) + var(--space-2xs)
+    );
+    grid-template-columns: minmax(0, 1fr);
+    max-height: 50dvh;
+  }
+
+  .st-dock-actions > .button {
+    flex: 1 1 0;
+  }
+
+  html:has(#schedule-dock:not([hidden])) {
+    scroll-padding-bottom: calc(var(--space-3xl) * 4);
+  }
+
+  .st-day {
+    gap: var(--space-2xs);
+    grid-template-columns: var(--space-md) minmax(0, 1fr) auto;
+  }
+
+  .st-seg {
+    padding-inline: var(--space-3xs);
   }
 }
 
 @media (max-width: 30rem) {
-  .schedule-display {
-    grid-template-columns: minmax(0, 1fr);
+  .st-fields > label {
+    flex: 1 1 9rem;
+  }
+
+  .st-bar .st-fields > .button {
+    flex: 0 0 auto;
   }
 }
 
-.schedule-toolbar .form-status {
-  flex-basis: 100%;
+/* 放大到 200% 的窄螢幕：標題比框寬時照字換行，不超出。 */
+:is(
+    #schedule-section,
+    #accounts-section,
+    #communications-section,
+    #audit-section
+  )
+  .section-heading
+  h2 {
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: normal;
 }
 
-/* 三步驟說明：把「草稿→比較→發布」的關係寫在畫面上，而不是讓人自己推。 */
-#schedule-section > ol {
-  display: grid;
-  gap: var(--space-xs);
-  grid-template-columns: repeat(3, minmax(0, 1fr));
-  list-style: none;
-  margin: 0 0 var(--space-sm);
-  padding: 0;
-}
-
-#schedule-section > ol li {
-  border-left: 0.28rem solid var(--line-strong);
-  display: grid;
-  gap: var(--space-4xs);
-  padding-left: var(--space-xs);
-}
-
-#schedule-section > ol strong {
-  font-size: var(--text-body);
-}
-
-#schedule-section > ol span {
-  color: var(--ink-muted);
-  font-size: var(--text-micro);
-}
-
-#schedule-section > p {
-  margin: 0 0 var(--space-sm);
-}
-
-/* 草稿面板用虛線框與「尚未生效」的語氣和已發布區分——兩欄長得一樣的話，
-   使用者分不出哪一邊是患者真正看到的。 */
-.schedule-draft-panel {
-  border: 1px dashed var(--line-strong);
-  border-radius: var(--radius-md);
-  padding: var(--space-xs);
-}
-
-.schedule-compare h4 {
-  align-items: baseline;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-2xs);
-  margin: 0 0 var(--space-2xs);
-}
-
-#schedule-section h4 span {
-  color: var(--ink-muted);
-  font-size: var(--text-micro);
-  font-weight: var(--weight-regular);
-}
-
-@media (max-width: 48rem) {
-  #schedule-section > ol {
-    grid-template-columns: minmax(0, 1fr);
+/* 手機放大字級或橫放時，畫面太矮，固定列會蓋住正在填的欄位：改成跟著內容走。 */
+@media (max-width: 48rem) and (max-height: 40rem) {
+  .st-dock {
+    position: static;
   }
 
-  .schedule-display li {
-    grid-template-columns: 1fr auto;
+  /* 橫條換到第二行，整行寬度都給時間字。 */
+  .st-day {
+    grid-template-columns: minmax(0, 1fr) auto;
   }
 
-  .schedule-display li .text-button {
+  .st-day > .st-track {
     grid-column: 1 / -1;
-    justify-self: start;
+    grid-row: 2;
+  }
+
+  .st-row > .st-fields {
+    flex-wrap: wrap;
+  }
+
+  .st-row .button {
+    white-space: nowrap;
+  }
+
+  html:has(#schedule-dock:not([hidden])) {
+    scroll-padding-bottom: 0;
   }
 }
 
-/* 營業時間的「時間以台北時間為準」橫跨兩欄，和它取代的 TIME ZONE 那行一樣；
-   占一格的話每週時段表被擠進半欄，桌機時段拆成四行（F-1201-14 盲測）。 */
-.schedule-display > .section-description {
-  grid-column: 1 / -1;
-  margin-bottom: 0;
+/* 人員與權限：區塊一個接一個往下排；一列的動作是靠右的文字按鈕。 */
+.st-block.governance-grid {
+  display: block;
 }
 
-/* 「② 比較差異」的草稿卡只有半欄寬，每週時段與日期例外再並排、加上操作欄，
-   時段「12:00–20:00」會拆成四行（main 上即如此，W12 盲測指出）。放不下兩欄就上下排。 */
-.schedule-display {
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 18rem), 1fr));
+.st-item > .button-tertiary,
+.st-item .st-acts .button-tertiary {
+  background: transparent;
+  border-color: transparent;
+  box-shadow: none;
 }
 
-.schedule-toolbar {
-  align-items: center;
-  background: var(--surface-soft);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-md);
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  justify-content: flex-end;
-  margin-bottom: var(--space-sm);
-  padding: var(--space-xs);
+#release-form {
+  align-items: flex-start;
 }
 
-.schedule-toolbar .status-chip {
-  margin-right: auto;
+#release-form .st-fields {
+  align-items: flex-start;
 }
 
-.schedule-compare {
-  display: grid;
-  gap: var(--space-sm);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  margin-top: var(--space-sm);
-}
-
-.schedule-compare > article {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  padding: var(--space-sm);
-}
-
-.schedule-display li {
-  align-items: center;
-  display: grid;
-  gap: var(--space-xs);
-  grid-template-columns: minmax(4rem, 0.55fr) minmax(7rem, 1fr) auto;
-}
-
-@media (max-width: 64rem) {
-  .schedule-compare {
-    grid-template-columns: 1fr;
-  }
-}
-
-/* .text-button 的 margin-bottom 讓草稿卡的列比已發布卡高約 40px。 */
-.schedule-table .text-button {
-  margin-bottom: 0;
-}
-@media (min-width: 48.01rem) {
-  #published-schedule [data-weekly-row] td,
-  #draft-schedule [data-weekly-row] td {
-    height: calc(var(--control-height-md) + 2 * var(--space-xs));
-  }
-}
-
-/* 跨欄的「目前沒有資料」那一格：它不是一筆資料，所以置中、用弱化的字色，
-   不做成看起來可以點的資料列。 */
-.data-table .empty-cell {
-  color: var(--ink-muted);
-  text-align: center;
-}
-
-/* 日曆投影死信補回入口（稽核區的合成示範） */
-.outbox-toolbar {
-  align-items: center;
-  display: flex;
-  flex-wrap: wrap;
-  gap: var(--space-xs);
-  margin: var(--space-xs) 0 var(--space-sm);
-}
-
-.outbox-toolbar .switch-row {
+/* 驗收等清單：標題與內容貼在一起，一列不要過高。 */
+.st-biz .event-panel > :is(h4, p) {
   margin: 0;
 }
 
-.outbox-row {
-  align-items: center;
-  display: flex;
-  gap: var(--space-xs);
+.st-biz .card-list {
+  gap: 0;
 }
 
-.outbox-row > div {
-  display: grid;
-  gap: var(--space-3xs);
-  min-width: 0;
-}
-
-.outbox-row .button {
-  flex-shrink: 0;
-  margin-left: auto;
-}
-
-#communications-section > details {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  margin-top: var(--space-lg);
-}
-
-#communications-section > details > summary {
-  cursor: pointer;
-  font-weight: var(--weight-bold);
-  min-height: 2.75rem;
-  padding: var(--space-sm);
-}
-
-#communications-section > details > div {
-  border-top: 1px solid var(--danger-line);
-  padding: var(--space-sm);
-}
-
-#communications-section > details > div h3 {
-  color: var(--danger);
-}
-
-#communications-section > details > div p {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
+.st-biz .card-list > .event-panel > h4 {
+  margin-bottom: var(--space-3xs);
 }

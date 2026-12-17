@@ -178,11 +178,11 @@ function businessListenerSnapshot(page) {
 
 async function openBusinessViewWithListenerBaseline(page) {
   await page.goto('/staff');
-  await expect(page.getByRole('link', { name: '商務與驗收' })).toBeVisible();
+  await expect(page.getByRole('link', { name: '用量與匯出' })).toBeVisible();
   const baseline = await businessListenerSnapshot(page);
   if (baseline === undefined)
     throw new Error('Business view listener instrumentation is unavailable.');
-  await page.getByRole('link', { name: '商務與驗收' }).click();
+  await page.getByRole('link', { name: '用量與匯出' }).click();
   await expect(page.locator('#business-section')).toContainText('月用量');
   const mounted = await businessListenerSnapshot(page);
   if (mounted === undefined)
@@ -273,7 +273,7 @@ test.describe('商務與驗收工作區', () => {
       /\/calendar-pilot-client\.[a-f0-9]+\.js$/.test(request.url())
     );
     await page.goto('/staff');
-    await expect(page.getByRole('link', { name: '商務與驗收' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '用量與匯出' })).toBeVisible();
     const [stylesheetRequest, clientRequest] = await Promise.all([
       authStylesheet,
       clientChunk
@@ -290,7 +290,7 @@ test.describe('商務與驗收工作區', () => {
     const businessChunk = page.waitForRequest((request) =>
       /\/modules\/business-view\.[a-f0-9]+\.js$/.test(request.url())
     );
-    await page.getByRole('link', { name: '商務與驗收' }).click();
+    await page.getByRole('link', { name: '用量與匯出' }).click();
     const [reauthRequest, businessRequest] = await Promise.all([
       reauthChunk,
       businessChunk
@@ -402,9 +402,12 @@ test.describe('商務與驗收工作區', () => {
     });
 
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '驗收', exact: true }).click();
     await expect(page.locator('#business-section')).toBeVisible();
     await expect(page.locator('#business-section')).toContainText('3');
-    await expect(page.locator('#business-section')).toContainText('NT$ 12,000');
+    // 商務頁不寫任何金額。
+    await expect(page.locator('#business-section')).not.toContainText('NT$');
+    await expect(page.locator('#business-section')).not.toContainText('12,000');
     await expect(page.locator('#business-section')).toContainText('試營運');
     await expect(page.locator('#business-section')).toContainText(
       '2026-08-01 至 2026-09-01'
@@ -416,7 +419,7 @@ test.describe('商務與驗收工作區', () => {
     await page.evaluate(() => {
       window.location.hash = '#overview';
     });
-    await page.getByRole('link', { name: '商務與驗收' }).click();
+    await page.getByRole('link', { name: '用量與匯出' }).click();
     await expect(page.locator('#business-section')).toContainText('月用量');
     await expect(page.locator('#business-availability')).toHaveText('');
 
@@ -450,6 +453,28 @@ test.describe('商務與驗收工作區', () => {
             .__reauthRequestIds
       )
     ).toHaveLength(1);
+
+    // 一次只顯示一塊；重新整理後網址記得停在哪一頁。
+    await expect(page.locator('link[data-business-styles]')).toHaveCount(1);
+    await expect
+      .poll(() =>
+        page
+          .locator('[data-business-tab]')
+          .first()
+          .evaluate((el) => getComputedStyle(el).borderTopLeftRadius)
+      )
+      .not.toBe('0px');
+    const panels = page.locator('[data-business-panel]');
+    await expect(panels.filter({ visible: true })).toHaveCount(1);
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
+    await expect(page.locator('[data-business-panel="ter"]')).toBeVisible();
+    await expect(page.locator('[data-business-panel="ms"]')).toBeHidden();
+    await expect(page).toHaveURL(/biz=ter#business-section$/);
+    await page.reload();
+    await expect(page.locator('[data-business-panel="ter"]')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: '合作終止', exact: true })
+    ).toHaveAttribute('aria-pressed', 'true');
   });
 
   test('synthetic manager sees the closed mode message and sends no business request', async ({
@@ -463,14 +488,14 @@ test.describe('商務與驗收工作區', () => {
     });
     await login(page, 'admin');
     await page.goto('/staff');
-    await expect(page.getByRole('link', { name: '商務與驗收' })).toBeVisible();
+    await expect(page.getByRole('link', { name: '用量與匯出' })).toBeVisible();
     const baseline = await businessListenerSnapshot(page);
     if (baseline === undefined)
       throw new Error('Business view listener instrumentation is unavailable.');
     const businessChunk = page.waitForRequest((request) =>
       /\/modules\/business-view\.[a-f0-9]+\.js$/.test(request.url())
     );
-    await page.getByRole('link', { name: '商務與驗收' }).click();
+    await page.getByRole('link', { name: '用量與匯出' }).click();
     await businessChunk;
     await expect
       .poll(async () => {
@@ -501,7 +526,7 @@ test.describe('商務與驗收工作區', () => {
       );
     });
     await expect(page.locator('#business-section')).toHaveCount(0);
-    await expect(page.getByRole('link', { name: '商務與驗收' })).toHaveCount(0);
+    await expect(page.getByRole('link', { name: '用量與匯出' })).toHaveCount(0);
     await expect(page).toHaveURL(/#overview$/);
     expect(await businessListenerSnapshot(page)).toEqual({
       'beauessence:workbench-access-change':
@@ -528,7 +553,7 @@ test.describe('商務與驗收工作區', () => {
         await route.continue();
       }
     );
-    await page.getByRole('link', { name: '商務與驗收' }).click();
+    await page.getByRole('link', { name: '用量與匯出' }).click();
     await expect(page.locator('#business-availability')).toContainText(
       '正在載入'
     );
@@ -607,6 +632,7 @@ test.describe('商務與驗收工作區', () => {
     });
 
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '匯出預約', exact: true }).click();
     await page.getByLabel('起始日期（台北）').fill('2026-09-01');
     await page.getByLabel('結束日期（台北）').fill('2026-09-30');
     await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
@@ -691,6 +717,7 @@ test.describe('商務與驗收工作區', () => {
       return json(route, { error: { message: '找不到指定的資料。' } }, 404);
     });
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '匯出預約', exact: true }).click();
     const choices = page.locator('select[name="recentExport"] option');
     await expect(choices).toHaveCount(1);
     await page.getByLabel('起始日期（台北）').fill('2026-09-01');
@@ -713,6 +740,7 @@ test.describe('商務與驗收工作區', () => {
       return json(route, { error: { message: '找不到指定的資料。' } }, 404);
     });
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
     await page.getByLabel('姓名或電話').fill('測試');
     await page.getByRole('button', { name: '找患者' }).click();
     await expect(
@@ -765,6 +793,7 @@ test.describe('商務與驗收工作區', () => {
     });
 
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '匯出預約', exact: true }).click();
     const fillExportDates = async () => {
       await page.getByLabel('起始日期（台北）').fill('2026-09-01');
       await page.getByLabel('結束日期（台北）').fill('2026-09-30');
@@ -779,9 +808,9 @@ test.describe('商務與驗收工作區', () => {
     ).toBeEnabled();
     expect(writes).toHaveLength(1);
 
-    await page.getByRole('link', { name: '營運首頁' }).click();
+    await page.getByRole('link', { name: '今天' }).click();
     await expect(page).toHaveURL(/#overview$/);
-    await page.getByRole('link', { name: '商務與驗收' }).click();
+    await page.getByRole('link', { name: '用量與匯出' }).click();
     await expect(page.locator('#business-section')).toContainText('月用量');
     await fillExportDates();
     await submitExport();
@@ -901,6 +930,7 @@ test.describe('商務與驗收工作區', () => {
       });
 
       const { baseline } = await openBusinessViewWithListenerBaseline(page);
+      await page.getByRole('button', { name: '匯出預約', exact: true }).click();
       await page.getByLabel('起始日期（台北）').fill('2026-09-01');
       await page.getByLabel('結束日期（台北）').fill('2026-09-30');
       await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
@@ -934,7 +964,7 @@ test.describe('商務與驗收工作區', () => {
         state.__businessCsvTest?.resolveResponse?.();
       }, accessChange);
       await expect(page.locator('#business-section')).toHaveCount(0);
-      await expect(page.getByRole('link', { name: '商務與驗收' })).toHaveCount(
+      await expect(page.getByRole('link', { name: '用量與匯出' })).toHaveCount(
         0
       );
       const disposed = await businessListenerSnapshot(page);
@@ -1066,6 +1096,7 @@ test.describe('商務與驗收工作區', () => {
     });
 
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
     const section = page.locator('#business-section');
     // ADR-0010：待永久刪除清單不顯示姓名，也不顯示代碼，只用順序。
     await expect(section).toContainText('封存患者 第 1 位');
@@ -1195,6 +1226,7 @@ test.describe('商務與驗收工作區', () => {
     });
 
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
     const section = page.locator('#business-section');
     await expect(section).toContainText('封存患者 第 3 位');
     // 封存時間顯示到秒，同一分鐘的兩人才分得出來。
@@ -1348,6 +1380,7 @@ test.describe('商務與驗收工作區', () => {
     });
 
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
     await page.getByLabel('姓名或電話').fill('王小明');
     await page.getByRole('button', { name: '找患者' }).click();
     await expect(page.locator('#business-section')).toContainText(
@@ -1414,6 +1447,7 @@ test.describe('商務與驗收工作區', () => {
     });
 
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
     await page.getByRole('button', { name: '查詢候選' }).click();
     await expect(page.locator('#business-section')).toContainText(
       '新紀錄：測試新紀錄'
@@ -1647,6 +1681,7 @@ test.describe('商務與驗收工作區', () => {
 
     await page.clock.setFixedTime(new Date('2026-10-01T04:00:00.000Z'));
     await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
     // F-W12-34：畫面上沒有任何要人手打代碼的欄位或說明。
     const section = page.locator('#business-section');
     await expect(section).toContainText('月用量');
