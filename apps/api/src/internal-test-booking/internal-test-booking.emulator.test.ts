@@ -594,8 +594,11 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     await expect(outbox.run()).resolves.toMatchObject({
       summary: { claimed: 1, completed: 1 }
     });
-    expect(calendar.events.size).toBe(0);
-    expect(calendar.cancelCount).toBe(1);
+    // The event stays, free and marked as cancelled.
+    expect([...calendar.events.values()]).toMatchObject([
+      { appointmentStatus: 'cancelled', transparency: 'transparent' }
+    ]);
+    expect(calendar.cancelCount).toBe(0);
   });
 
   it('serves the published grid and booking after a logical restore', async () => {
@@ -1147,6 +1150,19 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
     const createdBody = JSON.parse(created.payload) as {
       appointmentId: string;
     };
+    const calendar = new InMemoryCalendar();
+    const outbox = createInternalTestOutboxRuntime({
+      db,
+      maintenanceControl: syntheticOpenMaintenanceControl(),
+      calendar,
+      clock: () => NOW,
+      random: () => 0.5
+    });
+    // On the calendar first, so the delete has an event to take away.
+    await outbox.run();
+    expect(
+      [...calendar.events.values()].map((event) => event.appointmentId)
+    ).toContain(createdBody.appointmentId);
 
     const denied = await harness.inject({
       method: 'POST',
@@ -1205,14 +1221,6 @@ describe('InternalTestBookingModule composing HTTP occupancy', () => {
       )
     ).toBe(true);
 
-    const calendar = new InMemoryCalendar();
-    const outbox = createInternalTestOutboxRuntime({
-      db,
-      maintenanceControl: syntheticOpenMaintenanceControl(),
-      calendar,
-      clock: () => NOW,
-      random: () => 0.5
-    });
     await outbox.run();
     expect(calendar.cancelCount).toBeGreaterThanOrEqual(1);
     expect(

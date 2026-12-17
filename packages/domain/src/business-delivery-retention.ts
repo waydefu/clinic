@@ -396,6 +396,8 @@ export interface RetentionCalendarAppointment {
   readonly status: string;
   /** Needed only to decide what a restore still has to re-add. */
   readonly startsAt?: unknown;
+  /** Every start that may have a free "改期" event (`calendarRescheduledFrom`). */
+  readonly calendarRescheduledFrom?: unknown;
 }
 
 /** A stored follow-up decision (`follow_ups/{sourceAppointmentId}`). */
@@ -423,6 +425,8 @@ export interface PlannedRetentionCalendarJob {
   readonly retentionOperation?: 'archive' | 'restore';
   /** Archive episode marker; the worker ignores the job once it has moved on. */
   readonly retentionArchivedAt?: string;
+  /** Free "改期" events removed together with the booking's own. */
+  readonly historyStartsAt?: readonly string[];
 }
 
 const RETENTION_JOB_TAG: Readonly<Record<RetentionOperation, string>> = {
@@ -430,6 +434,18 @@ const RETENTION_JOB_TAG: Readonly<Record<RetentionOperation, string>> = {
   restore: 'ret_restore',
   permanent_delete: 'ret_delete'
 };
+
+function historyStarts(
+  appointment: RetentionCalendarAppointment
+): readonly string[] {
+  const list = appointment.calendarRescheduledFrom;
+  return Array.isArray(list)
+    ? list.filter(
+        (value): value is string =>
+          typeof value === 'string' && isUtcIsoTimestamp(value)
+      )
+    : [];
+}
 
 function isStillAhead(value: unknown, at: string): value is string {
   return (
@@ -513,7 +529,10 @@ export function planRetentionCalendarProjections(input: {
         id: outboxJobId(`outbox_${appointment.id}_${tag}_${input.requestId}`),
         appointmentId: appointment.id,
         appointmentStatus: deleting ? 'deleted' : appointment.status,
-        idempotencyKey: calendarEventIdForAppointment(appointment.id)
+        idempotencyKey: calendarEventIdForAppointment(appointment.id),
+        ...(historyStarts(appointment).length === 0 || restoring
+          ? {}
+          : { historyStartsAt: historyStarts(appointment) })
       }
     ];
   });

@@ -6,11 +6,7 @@ import {
   type CalendarDeliveryFailure,
   type CalendarDeliveryFailuresResponse
 } from '@beauessence/contracts';
-import {
-  DELETE_PROJECTED_STATUSES,
-  isUtcIsoTimestamp,
-  sanitizeStructuredLog
-} from '@beauessence/domain';
+import { isUtcIsoTimestamp, sanitizeStructuredLog } from '@beauessence/domain';
 import type { Firestore } from 'firebase-admin/firestore';
 
 import type { CalendarDeliveryRepositoryPort } from '../calendar/calendar-delivery.application-service.js';
@@ -51,12 +47,9 @@ function actionOf(
   const retention = data['retentionOperation'];
   if (retention === 'archive') return 'remove';
   if (retention === 'restore') return 'create';
-  const status = textOf(data['appointmentStatus']);
-  if (
-    status === 'deleted' ||
-    (status !== undefined && DELETE_PROJECTED_STATUSES.includes(status))
-  )
-    return 'remove';
+  // A cancelled or no-show booking stays on the calendar as a free event, so
+  // its job is an update; only a deleted record takes the event away.
+  if (textOf(data['appointmentStatus']) === 'deleted') return 'remove';
   // The first job of a booking says `confirmed` in its id; a move or a later
   // status change updates the same event.
   const id = textOf(data['id']);

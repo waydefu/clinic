@@ -1,5 +1,6 @@
 import { assertWithinActiveBookingLimit, isSlotOccupied } from './appointment-rules.js';
 import { outboxFor } from './appointment-transition.js';
+import { outboxJobId } from './outbox.js';
 import { planAuditEvent } from './audit.js';
 import { taipeiCalendarDate } from './booking-horizon.js';
 import {} from './booking-transaction.js';
@@ -81,7 +82,12 @@ export function planNoShowCorrection(request, appointment, slot, patientBookingG
             }
         },
         auditEvent,
-        outboxJob: outboxFor(appointment.id, request.restoreTo, request.requestedAt, request.audit.correlationId, auditEvent.eventId, request.idempotency.recordId),
+        outboxJob: {
+            ...outboxFor(appointment.id, request.restoreTo, request.requestedAt, request.audit.correlationId, auditEvent.eventId, request.idempotency.recordId),
+            // Its own label, as for an arrival correction: the no-show event is
+            // still on the calendar, so this job updates it.
+            id: outboxJobId(`outbox_${appointment.id}_no_show_corrected_${request.idempotency.recordId}`)
+        },
         idempotencyRecord: planIdempotencyRecord(request.idempotency, appointment.id, request.requestedAt)
     };
 }

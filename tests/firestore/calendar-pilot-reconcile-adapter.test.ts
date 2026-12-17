@@ -25,7 +25,7 @@ import {
   FirestoreCalendarPilotReconciliationAdapter,
   type CalendarPilotReconcileExpectation
 } from '../../apps/worker/src/calendar-sync/calendar-pilot-reconcile-adapter.js';
-import { calendarWriteEventForConfirmedAppointment } from '../../apps/worker/src/calendar-sync/calendar-pilot-runtime.js';
+import { calendarWriteEventForAppointment } from '../../apps/worker/src/calendar-sync/calendar-pilot-runtime.js';
 import { GoogleCalendarSyncError } from '../../apps/worker/src/calendar-sync/google-sync-client.js';
 import { FirestoreCalendarPilotFullScanPort } from '../../apps/worker/src/calendar-sync/calendar-pilot-full-scan-adapter.js';
 import {
@@ -236,7 +236,7 @@ function makeAdapter(input: {
     lease,
     sourceId: 'source_a',
     workerServiceAccount: 'worker@synthetic.invalid',
-    buildDesired: calendarWriteEventForConfirmedAppointment,
+    buildDesired: calendarWriteEventForAppointment,
     onUncertainWrite: input.onUncertainWrite ?? (() => undefined),
     reader: input.reader,
     writer: input.writer ?? {

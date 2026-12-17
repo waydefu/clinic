@@ -128,7 +128,7 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     expect(JSON.stringify(answer)).not.toMatch(/secret|outbox_|idempotency/);
   });
 
-  it('says update for a move and remove for a cancellation or no-show', async () => {
+  it('says update for a move, a cancellation and a no-show, and remove for a deletion', async () => {
     appointment('appt_b', '2026-12-23T02:00:00.000Z');
     appointment('appt_c', '2026-12-24T02:00:00.000Z');
     job('outbox_appt_a_rescheduled_r2', 'appt_a', {});
@@ -136,12 +136,16 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
       appointmentStatus: 'cancelled'
     });
     job('outbox_appt_c_no_show_r4', 'appt_c', { appointmentStatus: 'no_show' });
+    job('outbox_appt_d_deleted_r5', 'appt_d', { appointmentStatus: 'deleted' });
     const { items } = await repository.list();
-    expect(items.map((item) => item.action)).toEqual([
-      'update',
-      'remove',
-      'remove'
-    ]);
+    expect(
+      Object.fromEntries(items.map((item) => [item.appointmentId, item.action]))
+    ).toEqual({
+      appt_a: 'update',
+      appt_b: 'update',
+      appt_c: 'update',
+      appt_d: 'remove'
+    });
   });
 
   it('lists only the newest dead job of an appointment', async () => {
@@ -153,7 +157,7 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     });
     const { items } = await repository.list();
     expect(items).toHaveLength(1);
-    expect(items[0]).toMatchObject({ action: 'remove', lastAttemptAt: AT(40) });
+    expect(items[0]).toMatchObject({ action: 'update', lastAttemptAt: AT(40) });
   });
 
   it('drops a failure once a later job for the same event went through, not an earlier one', async () => {

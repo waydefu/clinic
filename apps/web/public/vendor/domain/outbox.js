@@ -105,6 +105,14 @@ export function parseOutboxSnapshot(id, data) {
         if (startsAt !== undefined) {
             assertUtcTimestamp(startsAt, 'startsAt');
         }
+        // No length check here: refusing a long list would also leave the
+        // booking's own event behind. The writer keeps the list short.
+        const historyStartsAt = record['historyStartsAt'];
+        if (historyStartsAt !== undefined &&
+            (!Array.isArray(historyStartsAt) ||
+                !historyStartsAt.every((value) => typeof value === 'string' && isUtcIsoTimestamp(value)))) {
+            throw new Error();
+        }
         const retentionOperation = optionalString(record, 'retentionOperation');
         if (retentionOperation !== undefined &&
             retentionOperation !== 'archive' &&
@@ -134,7 +142,10 @@ export function parseOutboxSnapshot(id, data) {
             ...(lastError === undefined ? {} : { lastError }),
             ...(startsAt === undefined ? {} : { startsAt }),
             ...(retentionOperation === undefined ? {} : { retentionOperation }),
-            ...(retentionArchivedAt === undefined ? {} : { retentionArchivedAt })
+            ...(retentionArchivedAt === undefined ? {} : { retentionArchivedAt }),
+            ...(historyStartsAt === undefined
+                ? {}
+                : { historyStartsAt: historyStartsAt })
         };
     }
     catch {

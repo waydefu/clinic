@@ -28,9 +28,7 @@ import {
   formatSyntheticAppointmentTitle,
   isUtcIsoTimestamp,
   parseCalendarEntry,
-  type CalendarBookingKind,
   type CalendarPilotFailureClass,
-  type CalendarServiceId,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
 import {
@@ -38,6 +36,10 @@ import {
   createServiceAccountTokenProvider
 } from '../google-calendar.js';
 import { CalendarError } from '../calendar-port.js';
+import {
+  appointmentWriteEvent,
+  type StoredAppointment
+} from './calendar-pilot-appointment-event.js';
 import { calendarEventId } from './calendar-pilot-event-id.js';
 import { FirestoreCalendarPilotReconciliationAdapter } from './calendar-pilot-reconcile-adapter.js';
 import {
@@ -243,14 +245,6 @@ interface PilotLeaseContext extends CalendarPilotWorkerLease {
   readonly reconciliationDeadline?: number;
 }
 
-interface StoredAppointment {
-  readonly patientCode: string;
-  readonly bookingKind: CalendarBookingKind;
-  readonly serviceId: CalendarServiceId;
-  readonly startsAt: string;
-  readonly endsAt: string;
-}
-
 export interface StoredMirror {
   readonly externalEventId: string;
   readonly etag: string;
@@ -423,20 +417,18 @@ export function classifyCalendarPilotJobFailure(
 
 /**
  * H1-2 review: an upsert job settles against the appointment's current
- * status. A cancelled appointment is no longer projected (its cancel queues a
- * projection delete), so the upsert is superseded rather than written. Any
- * other status fails closed: the error is thrown before any Calendar request,
- * so nothing reaches Google and the job dead-letters as a permanent failure.
+ * status. A cancelled appointment keeps its event as a free event with the
+ * status word (CALENDAR-KEEP-EVENTS-2026-12-15), so both known statuses are
+ * written. Any other status fails closed: the error is thrown before any
+ * Calendar request, so nothing reaches Google and the job dead-letters as a
+ * permanent failure.
  */
-export function appointmentUpsertDisposition(
-  value: unknown
-): 'upsert' | 'superseded' {
+export function appointmentUpsertDisposition(value: unknown): 'upsert' {
   const status =
     typeof value === 'object' && value !== null && !Array.isArray(value)
       ? (value as Record<string, unknown>)['status']
       : undefined;
-  if (status === 'confirmed') return 'upsert';
-  if (status === 'cancelled') return 'superseded';
+  if (status === 'confirmed' || status === 'cancelled') return 'upsert';
   throw new Error('Synthetic appointment status is not recognised.');
 }
 
@@ -488,7 +480,11 @@ export function calendarWriteEventForMirror(
       };
 }
 
-export function calendarWriteEventForConfirmedAppointment(
+/**
+ * The event an appointment projects as: the booking title, or for a
+ * cancelled booking the same title behind `取消｜`, free instead of busy.
+ */
+export function calendarWriteEventForAppointment(
   mirror: StoredMirror,
   appointmentValue: unknown,
   localRecordId: string
@@ -505,21 +501,16 @@ export function calendarWriteEventForConfirmedAppointment(
   const appointmentRecord = appointmentValue as Record<string, unknown>;
   if (
     appointmentRecord['appointmentId'] !== localRecordId ||
-    appointmentRecord['status'] !== 'confirmed'
+    (appointmentRecord['status'] !== 'confirmed' &&
+      appointmentRecord['status'] !== 'cancelled')
   )
-    throw new Error('Confirmed synthetic appointment is missing or changed.');
-  const appointment = storedAppointment(appointmentRecord);
-  return {
-    eventId: mirror.externalEventId,
-    title: formatSyntheticAppointmentTitle({
-      patientCode: appointment.patientCode,
-      bookingKind: appointment.bookingKind,
-      serviceId: appointment.serviceId
-    }),
-    startsAt: appointment.startsAt,
-    endsAt: appointment.endsAt,
-    linkId: localRecordId
-  };
+    throw new Error('Synthetic appointment is missing or changed.');
+  return appointmentWriteEvent(
+    mirror.externalEventId,
+    localRecordId,
+    appointmentRecord['status'],
+    storedAppointment(appointmentRecord)
+  );
 }
 
 export function assertExpectedMirrorEtag(
@@ -1195,7 +1186,6 @@ export class CalendarPilotRuntime {
         );
         if (job.status !== 'dead_letter')
           throw new Error('Calendar pilot job is not dead-lettered.');
-        let appointmentCancelled = false;
         if (job.kind === 'calendar_projection_upsert') {
           if (job.localRecordId === undefined)
             throw new Error('Local record is missing.');
@@ -1206,8 +1196,9 @@ export class CalendarPilotRuntime {
           );
           if (!appointment.exists)
             throw new Error('Synthetic appointment is missing.');
-          appointmentCancelled =
-            appointmentUpsertDisposition(appointment.data()) === 'superseded';
+          // A cancelled booking is still written (as its free event), so
+          // only an unreadable status stops the requeue.
+          appointmentUpsertDisposition(appointment.data());
         }
         const version = parseCalendarPilotRecord(
           CalendarPilotLeaseConfigurationRecordSchema,
@@ -1218,10 +1209,7 @@ export class CalendarPilotRuntime {
           throw new Error('Firestore read time is unavailable.');
         const requeuedAt = new Date(readTime).toISOString();
         const audit = { requeuedBy: requestedBy, requeuedAt };
-        if (
-          appointmentCancelled ||
-          (job.generation !== undefined && job.generation !== version)
-        ) {
+        if (job.generation !== undefined && job.generation !== version) {
           transaction.update(ref, {
             ...audit,
             status: 'superseded',
@@ -1334,17 +1322,16 @@ export class CalendarPilotRuntime {
         progress: job.activationProgress,
         copy: async (localRecordId, data) => {
           const appointment = storedAppointment(data);
-          await writer.upsert({
-            eventId: calendarEventId(localRecordId),
-            title: formatSyntheticAppointmentTitle({
-              patientCode: appointment.patientCode,
-              bookingKind: appointment.bookingKind,
-              serviceId: appointment.serviceId
-            }),
-            startsAt: appointment.startsAt,
-            endsAt: appointment.endsAt,
-            linkId: localRecordId
-          });
+          // Activation copies the open (confirmed) bookings only; the kept
+          // free events of cancelled ones stay on the old calendar as history.
+          await writer.upsert(
+            appointmentWriteEvent(
+              calendarEventId(localRecordId),
+              localRecordId,
+              'confirmed',
+              appointment
+            )
+          );
         },
         removeOld: (localRecordId) =>
           oldWriter.remove(calendarEventId(localRecordId), localRecordId),
@@ -1411,7 +1398,7 @@ export class CalendarPilotRuntime {
           .get();
         if (!appointment.exists)
           throw new Error('Synthetic appointment is missing.');
-        event = calendarWriteEventForConfirmedAppointment(
+        event = calendarWriteEventForAppointment(
           data,
           appointment.data(),
           job.localRecordId
@@ -1440,20 +1427,16 @@ export class CalendarPilotRuntime {
       .get();
     if (!appointment.exists)
       throw new Error('Synthetic appointment is missing.');
-    if (appointmentUpsertDisposition(appointment.data()) === 'superseded')
-      return 'superseded';
+    appointmentUpsertDisposition(appointment.data());
     const data = storedAppointment(appointment.data());
-    await writer.upsert({
-      eventId: calendarEventId(job.localRecordId),
-      title: formatSyntheticAppointmentTitle({
-        patientCode: data.patientCode,
-        bookingKind: data.bookingKind,
-        serviceId: data.serviceId
-      }),
-      startsAt: data.startsAt,
-      endsAt: data.endsAt,
-      linkId: job.localRecordId
-    });
+    await writer.upsert(
+      appointmentWriteEvent(
+        calendarEventId(job.localRecordId),
+        job.localRecordId,
+        (appointment.data() as { status: 'confirmed' | 'cancelled' }).status,
+        data
+      )
+    );
     return 'completed';
   }
 
@@ -1550,7 +1533,7 @@ export class CalendarPilotRuntime {
           lease,
           sourceId,
           workerServiceAccount: workerAccount,
-          buildDesired: calendarWriteEventForConfirmedAppointment,
+          buildDesired: calendarWriteEventForAppointment,
           reader,
           writer,
           deadline,

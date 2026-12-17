@@ -222,6 +222,12 @@ const RETENTION_JOB_TAG = {
     restore: 'ret_restore',
     permanent_delete: 'ret_delete'
 };
+function historyStarts(appointment) {
+    const list = appointment.calendarRescheduledFrom;
+    return Array.isArray(list)
+        ? list.filter((value) => typeof value === 'string' && isUtcIsoTimestamp(value))
+        : [];
+}
 function isStillAhead(value, at) {
     return (typeof value === 'string' &&
         isUtcIsoTimestamp(value) &&
@@ -288,7 +294,10 @@ export function planRetentionCalendarProjections(input) {
                 id: outboxJobId(`outbox_${appointment.id}_${tag}_${input.requestId}`),
                 appointmentId: appointment.id,
                 appointmentStatus: deleting ? 'deleted' : appointment.status,
-                idempotencyKey: calendarEventIdForAppointment(appointment.id)
+                idempotencyKey: calendarEventIdForAppointment(appointment.id),
+                ...(historyStarts(appointment).length === 0 || restoring
+                    ? {}
+                    : { historyStartsAt: historyStarts(appointment) })
             }
         ];
     });

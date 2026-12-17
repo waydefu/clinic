@@ -1365,7 +1365,7 @@ function appointmentItem(appointment, context) {
     cancel.addEventListener('click', () =>
       cancelAppointment(appointment, cancel, {
         pending: '正在取消…',
-        done: '合成預約已取消，稍後會從 Google 日曆移除。',
+        done: '合成預約已取消，Google 日曆上會留著並標示取消。',
         confirm: {
           title: '取消這筆合成預約？',
           detail: `「${label}」${displayTime(appointment.startsAt)} 的預約會被取消，時段會釋出。${UNDOABLE}`,
