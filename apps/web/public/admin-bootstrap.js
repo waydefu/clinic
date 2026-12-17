@@ -687,17 +687,15 @@ function renderWeek() {
   elements['week-today'].style.display = current ? 'none' : '';
   const view = elements['week-view'];
   const now = Date.now();
-  const html = assertRenderable(
-    weekPage.renderWeek(state, weekStart, {
-      today,
-      now,
-      compact: compactWeek.matches,
-      openId: weekOpenId,
-      notes: weekNotes(today)
-    })
-  );
+  const html = weekPage.renderWeek(state, weekStart, {
+    today,
+    now,
+    compact: compactWeek.matches,
+    openId: weekOpenId,
+    notes: weekNotes(today)
+  });
   const redraw = () => {
-    view.innerHTML = html;
+    view.innerHTML = assertRenderable(html);
     activateFormPlaceholders(view);
     weekPage.hydrateWeek(view);
   };
