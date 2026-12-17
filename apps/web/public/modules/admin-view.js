@@ -5,7 +5,6 @@ import {
   PATIENT_REQUEST_TAGS,
   PERMISSIONS,
   ROLE_LABELS,
-  TIME_ZONE,
   ACTIVE_BOOKING_STATUSES
 } from './constants.js';
 import { OVERDUE_MINUTES } from './case-management.js';
@@ -99,22 +98,9 @@ function tagLabels(ids, catalogue) {
 
 // ---- 今天與找預約的列 ----------------------------------------------------------
 
-const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
-  timeZone: TIME_ZONE,
-  month: 'numeric',
-  day: 'numeric',
-  weekday: 'short'
-});
-/** 「12月17日（四）」。 */
-export function dayLabel(value) {
-  const parts = Object.fromEntries(
-    DAY_FORMAT.formatToParts(new Date(value)).map((part) => [
-      part.type,
-      part.value
-    ])
-  );
-  return `${parts.month.replace('月', '')}月${parts.day.replace('日', '')}日（${parts.weekday.replace('週', '')}）`;
-}
+export { dayLabel };
+
+const keep = (html) => html && `<span class="nowrap">${html}</span>`;
 
 /** 回診決定要排但還沒排：列上寫「要回診」。 */
 export function waitingFollowUp(state, appointment, decision) {
