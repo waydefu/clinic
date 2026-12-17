@@ -647,11 +647,19 @@ a.button {
     color var(--motion-fast) var(--ease-standard);
   z-index: 7;
 }
-/* 清空後的訊息列看不見也不擋點擊，高度保留避免版面跳動。不用 visibility: hidden：
-   那會把它移出報讀器的播報範圍，下一則訊息可能唸不出來。 */
+/* 清空後的訊息列看不見也不擋點擊，而且不佔高度：它在每一頁標題的上方，留著空位
+   等於每頁頂端都有一塊空白。不用 visibility: hidden、display: none：那會把它移出
+   報讀器的播報範圍，下一則訊息可能唸不出來。 */
 .status-banner:empty {
+  border-width: 0;
+  margin-block: 0;
+  min-height: 0;
   opacity: 0;
+  padding-block: 0;
   pointer-events: none;
+}
+.status-banner:empty::before {
+  display: none;
 }
 .status-banner::before {
   background: var(--forest);
