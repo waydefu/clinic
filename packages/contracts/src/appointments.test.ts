@@ -730,6 +730,7 @@ describe('patient flag (DEMO-REQUESTS-2026-12-14)', () => {
     // Nothing to read, or text that rewrites the direction of the line.
     expect(mark('\u200B')).toBe(false);
     expect(mark('\u0301')).toBe(false);
+    expect(mark('\u3164\u2800')).toBe(false);
     expect(mark('先打電話\u202E')).toBe(false);
     expect(mark('先打電話\u2066')).toBe(false);
     // Padding does not count against the limit.

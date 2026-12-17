@@ -222,6 +222,8 @@ export const UpdateAppointmentNotesResponseSchema = z
  */
 export const PATIENT_FLAG_REASON_MAX = 40;
 const PATIENT_FLAG_REASON_MAX_STORED = 200;
+// Letters and symbols that draw nothing: Hangul fillers and the empty Braille cell.
+const BLANK_GLYPHS = /[\u115F\u1160\u3164\uFFA0\u2800]/g;
 const graphemeSegmenter = new Intl.Segmenter('zh-Hant', {
   granularity: 'grapheme'
 });
@@ -234,9 +236,12 @@ export const PatientFlagReasonSchema = z
     (value) => !/[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/u.test(value),
     { message: 'The reason must be one line without control characters.' }
   )
-  .refine((value) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(value), {
-    message: 'The reason must contain something visible.'
-  })
+  .refine(
+    (value) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(value.replace(BLANK_GLYPHS, '')),
+    {
+      message: 'The reason must contain something visible.'
+    }
+  )
   .refine(
     (value) =>
       [...graphemeSegmenter.segment(value)].length <= PATIENT_FLAG_REASON_MAX,

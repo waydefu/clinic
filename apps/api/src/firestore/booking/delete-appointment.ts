@@ -100,19 +100,31 @@ export async function deleteAppointment(
     if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
       releaseSlot(transaction, slotDocument, plan.appointmentId);
     }
-    releaseActiveFollowUp(
-      booking,
-      transaction,
-      followUpStateDocument,
-      plan.appointmentId,
-      request.requestedAt,
-      reopenSourceId,
-      {
-        correlationId: request.audit.correlationId,
-        causationId: plan.auditEvent.eventId,
-        occurrence: `reopened_${request.idempotency.recordId}`
-      }
-    );
+    const followUpState = followUpStateDocument?.data();
+    const pointer: unknown = followUpState?.['activeFollowUpAppointmentId'];
+    if (
+      followUpStateDocument !== undefined &&
+      followUpState?.['origin'] === 'pre_launch' &&
+      followUpState['originAppointmentId'] === plan.appointmentId &&
+      (pointer === undefined || pointer === plan.appointmentId)
+    )
+      // This booking was the only evidence that the patient needs a follow-up
+      // (OWNER-ANSWERS-2026-12-17); registering the wrong person is undone whole.
+      transaction.delete(followUpStateDocument.ref);
+    else
+      releaseActiveFollowUp(
+        booking,
+        transaction,
+        followUpStateDocument,
+        plan.appointmentId,
+        request.requestedAt,
+        reopenSourceId,
+        {
+          correlationId: request.audit.correlationId,
+          causationId: plan.auditEvent.eventId,
+          occurrence: `reopened_${request.idempotency.recordId}`
+        }
+      );
     applyPatientGuardMutation(
       transaction,
       patientGuardDocument,

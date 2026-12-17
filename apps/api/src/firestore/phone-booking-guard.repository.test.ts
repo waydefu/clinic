@@ -1194,14 +1194,33 @@ describe('pre-launch follow-up (OWNER-ANSWERS-2026-12-17)', () => {
       );
     });
 
-    it('deleting the appointment releases the pointer', async () => {
+    it.each([false, true])(
+      'deleting the registration undoes it whole (cancelled first: %s)',
+      async (cancelled) => {
+        await register('appointment_pre', FU_A);
+        if (cancelled) await transition('appointment_pre', 'cancel');
+        await remove('appointment_pre');
+        expect(db.docs.has('appointments/appointment_pre')).toBe(false);
+        expect(db.docs.has(STATE('patient_pre_launch'))).toBe(false);
+        expect(jobs().filter((job) => 'followUpSourceId' in job)).toEqual([]);
+        // Nothing is left that would let the person book a follow-up online.
+        await refusedWithoutTrace(
+          () =>
+            register('appointment_later', FU_B, { preLaunchPatient: false }),
+          NOT_ENTITLED
+        );
+      }
+    );
+
+    it('deleting it while a later follow-up stands keeps that one', async () => {
       await register('appointment_pre', FU_A);
+      await transition('appointment_pre', 'cancel');
+      await register('appointment_later', FU_B, { preLaunchPatient: false });
       await remove('appointment_pre');
-      expect(db.docs.has('appointments/appointment_pre')).toBe(false);
-      expect(db.docs.get(STATE('patient_pre_launch'))).not.toHaveProperty(
-        'activeFollowUpAppointmentId'
-      );
-      expect(jobs().filter((job) => 'followUpSourceId' in job)).toEqual([]);
+      expect(db.docs.get(STATE('patient_pre_launch'))).toMatchObject({
+        required: true,
+        activeFollowUpAppointmentId: 'appointment_later'
+      });
     });
 
     it('moving it to another slot keeps it a follow-up with no source', async () => {
