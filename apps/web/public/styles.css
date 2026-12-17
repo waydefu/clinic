@@ -1698,9 +1698,9 @@ textarea {
   display: grid;
   gap: var(--space-3xs);
 }
-/* 唯一說明「初診要來電」的一段，任務文字 17px（ART-T1）。 */
+/* 唯一說明「初診要來電」的一段：任務文字下限 17px，--text-body 只有 16px。 */
 #booking-lookup-guidance {
-  font-size: 1.0625rem;
+  font-size: var(--text-md);
 }
 .booking-lookup-form .button {
   align-self: end;

@@ -1575,7 +1575,9 @@ async function renderApplication() {
     // 第一次同步完成前不寫「共 0 筆」。
     const countFiltered = (visible) =>
       candidateFilter.value === 'all'
-        ? !sync.lastSuccessfulSyncAt && staleSyncNotice(sync) !== ''
+        ? candidates.length === 0 &&
+          !sync.lastSuccessfulSyncAt &&
+          staleSyncNotice(sync) !== ''
           ? ''
           : `共 ${candidates.length} 筆${oldestWait(candidates)}`
         : `${candidateFilter.selectedOptions[0]?.textContent}：${visible} 筆`;

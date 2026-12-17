@@ -286,7 +286,7 @@ function elapsed(ms) {
 export function staleSyncNotice(sync, now = Date.now()) {
   if (sync.health === 'expired') return '';
   // 剛換來源、第一次同步還沒完成：伺服器清掉時間並標成同步中。過了排定時間還沒
-  // 完成就是停了（和 worker 的警報一樣，改看排定的時間）。
+  // 完成就是停了（worker 的警報也是看排定的時間）。
   if (!sync.lastSuccessfulSyncAt) {
     if (sync.health === 'healthy') return '';
     return now - Date.parse(sync.nextScheduledSyncAt) > SYNC_STALE_AFTER_MS
