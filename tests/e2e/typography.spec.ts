@@ -54,7 +54,7 @@ test.describe('readable operational typography', () => {
       'font-size',
       '16px'
     );
-    await expect(page.locator('.filter-bar label').first()).toHaveCSS(
+    await expect(page.locator('#appointment-filters label').first()).toHaveCSS(
       'font-size',
       '16px'
     );

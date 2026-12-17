@@ -246,16 +246,19 @@ test.describe('手機建立預約後結果訊息留在視窗內', () => {
     { width: 320, height: 568 },
     { width: 600, height: 800 }
   ]) {
-    test(`${size.width}×${size.height}：#status 在視窗內且不產生水平捲軸`, async ({
+    test(`${size.width}×${size.height}：約好的那一筆在視窗內且不產生水平捲軸`, async ({
       page
     }) => {
       await page.setViewportSize(size);
       await login(page);
-      await createBooking(page);
-      const box = await page.locator('#status').boundingBox();
-      expect(box, '#status 沒有版面').not.toBeNull();
-      expect(box!.y, '#status 頂端').toBeGreaterThanOrEqual(0);
-      expect(box!.y + box!.height, '#status 底端').toBeLessThanOrEqual(
+      await createBooking(page, { stay: true });
+      // 結果寫在建立預約頁的頁首（#booking-done），焦點也移過去。
+      const done = page.locator('#booking-done');
+      await expect(done).toBeFocused();
+      const box = await done.boundingBox();
+      expect(box, '#booking-done 沒有版面').not.toBeNull();
+      expect(box!.y, '#booking-done 頂端').toBeGreaterThanOrEqual(0);
+      expect(box!.y + box!.height, '#booking-done 底端').toBeLessThanOrEqual(
         size.height
       );
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);

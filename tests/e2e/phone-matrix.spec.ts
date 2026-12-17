@@ -343,6 +343,8 @@ const workbench: Surface = {
       id: 'booking-form',
       enter: async (page) => {
         await showPanel(page, 'booking-section');
+        // 月曆是另外載入的，等它畫好再量，不然有時量到的是空的。
+        await expect(page.locator('#slots [data-sc-month]')).toBeVisible();
       },
       anchor: (page) => page.locator('#booking-form')
     },

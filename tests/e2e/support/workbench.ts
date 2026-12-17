@@ -348,12 +348,14 @@ export async function markVisitArrived(
   page: Page,
   card = page.locator('[data-appointment-card]').first()
 ): Promise<void> {
+  // 截圖測試用固定日期：撥回原本那個時間，不是真實的現在，預約才不會變成過去的。
+  const before = await page.evaluate(() => Date.now());
   await travelPastAppointmentStart(page, card);
   await openCard(card);
   await card.locator('[data-appointment-action="arrive"]').first().click();
   await page.locator('.confirm-dialog button.button-primary').click();
   await expect(page.locator('#status')).toContainText('已記錄到診');
-  await travelBackToNow(page);
+  await setWorkbenchTime(page, before);
 }
 
 /** 櫃台把已到診預約記成完成看診。必須先經過 arrived。 */
