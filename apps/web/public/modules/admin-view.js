@@ -524,7 +524,7 @@ export function renderNextUp(state, now = Date.now()) {
     .filter(Boolean)
     .map((text) => `<span>${escapeHtml(text)}</span>`)
     .join('');
-  return `<button class="next-up-open is-${tint}" type="button" data-appointment-open="${escapeHtml(next.id)}" data-next-up-open="${escapeHtml(next.id)}"><span class="next-up-time"><strong><span class="visually-hidden">${period} </span>${escapeHtml(formatTime(next.startsAt))}</strong></span><span class="next-up-body"><span class="next-up-lead">下一位會到的，${awayText(Date.parse(next.startsAt), now)}</span><span class="next-up-name">${escapeHtml(patientLabel(state, next.patientId))}</span></span><span class="next-up-meta">${meta}</span></button>`;
+  return `<button class="next-up-open is-${tint}" type="button" data-appointment-open="${escapeHtml(next.id)}" data-next-up-open="${escapeHtml(next.id)}"><span class="next-up-time"><strong><span class="visually-hidden">${period} </span>${escapeHtml(formatTime(next.startsAt))}</strong></span><span class="next-up-body"><span class="next-up-lead">下一位會到的，<span class="nowrap">${awayText(Date.parse(next.startsAt), now)}</span></span><span class="next-up-name">${escapeHtml(patientLabel(state, next.patientId))}</span></span><span class="next-up-meta">${meta}</span></button>`;
 }
 
 /**

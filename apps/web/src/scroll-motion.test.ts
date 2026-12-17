@@ -175,7 +175,7 @@ describe('clearDockForFocus', () => {
       contains: () => inside,
       getBoundingClientRect: () => ({ top: 650 })
     };
-    clearDockForFocus(field as unknown as Element, dock as unknown as Element);
+    clearDockForFocus(field, dock);
     for (const frame of frames) frame();
     return scrolls;
   };
@@ -188,7 +188,7 @@ describe('clearDockForFocus', () => {
     expect(setup({ bottom: 600 })).toEqual([]);
     expect(setup({ inside: true })).toEqual([]);
     expect(setup({ position: 'static' })).toEqual([]);
-    expect(() => clearDockForFocus({} as Element, undefined)).not.toThrow();
+    expect(() => clearDockForFocus({}, undefined)).not.toThrow();
   });
 });
 

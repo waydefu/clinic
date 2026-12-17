@@ -307,6 +307,8 @@
 @media (max-width: 48rem) {
   .contact-acts {
     container-type: inline-size;
+    /* 和上面的「誰在追」下拉拉開，手指才不會按錯。 */
+    margin-block-start: var(--space-2xs);
   }
 }
 

@@ -46,7 +46,7 @@ function build(
     followUps: [],
     patients: [{ id: 'p1', name: '合成甲', phone: '0900000001' }],
     session: { permissions, account: { role } }
-  } as any;
+  };
 }
 const ids = (state: any, appointment: any, options = {}) =>
   cardActions(state, appointment, { today: DAY, ...options }).map(
