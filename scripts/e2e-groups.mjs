@@ -29,12 +29,14 @@ export const E2E_GROUPS = {
     'delegated-deletion.spec.ts',
     'role-maintenance-responsive.spec.ts',
     'business-tab.spec.ts',
-    'business-boot-race.spec.ts'
+    'business-boot-race.spec.ts',
+    'settings-pages.spec.ts'
   ],
   appointments: [
     'calendar-pilot-correction.spec.ts',
     'reauth-totp-dialog.spec.ts',
     'legacy-login-flash.spec.ts',
+    'signin.spec.ts',
     'week-calendar.spec.ts',
     'workbench-followup.spec.ts',
     'workbench-lifecycle.spec.ts'
@@ -66,6 +68,7 @@ export const E2E_GROUPS = {
     'typography.spec.ts',
     'ui-redesign.spec.ts',
     'workbench-polish-w12.spec.ts',
+    'workbench-shell.spec.ts',
     'evidence-surfaces.spec.ts'
   ]
 };

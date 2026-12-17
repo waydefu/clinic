@@ -41,14 +41,14 @@ test.describe('legacy synthetic login flash', () => {
     });
 
     const pendingText = await page.locator('body').innerText();
-    expect(pendingText).not.toContain('登入營運工作臺');
+    expect(pendingText).not.toContain('登入診所工作臺');
     expect(pendingText).not.toContain('beauessence-admin');
     expect(pendingText).not.toContain('beauessence-front');
-    expect(pendingText).toMatch(/正在載入/);
+    expect(pendingText).toMatch(/正在開啟/);
 
     releaseConfig(false);
     await expect(
-      page.getByRole('heading', { name: '登入營運工作臺' })
+      page.getByRole('heading', { name: '登入診所工作臺' })
     ).toBeVisible();
   });
 
@@ -92,10 +92,10 @@ test.describe('legacy synthetic login flash', () => {
       page.getByRole('heading', { name: '待確認的 Google 日曆變更' })
     ).toHaveCount(0);
     await expect(
-      page.getByRole('button', { name: '使用 Google 帳號登入' })
+      page.getByRole('button', { name: '用 Google 帳號登入' })
     ).toHaveCount(0);
     await expect(
-      page.getByRole('heading', { name: '登入營運工作臺' })
+      page.getByRole('heading', { name: '登入診所工作臺' })
     ).toBeHidden();
     await expect(page.locator('.calendar-pilot-root')).toHaveCount(0);
     await expect(page.locator('.app-shell')).toBeVisible();

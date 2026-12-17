@@ -2310,6 +2310,7 @@ label.has-error input {
    句中連結**必須有底線**：它是唯一的入口，只靠顏色區分不到（WCAG 1.4.1，
    介面規則書 R-2；affordance 掃描也是以「有沒有形狀」在量）。 */
 .privacy-line {
+  font-size: var(--text-md);
   margin: var(--space-sm) 0 0;
 }
 .inline-policy-link {
@@ -2666,8 +2667,7 @@ dialog {
      它們重畫成系統色——香檳金的細線會變成一條 CanvasText 的實線，於是畫面上多出
      幾條又粗又沒有意義的高對比線，反而干擾真正需要被看見的結構與狀態。 */
   .eyebrow-brand::after,
-  .patient-hero::after,
-  .login-view::after {
+  .patient-hero::after {
     display: none;
   }
 }

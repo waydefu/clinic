@@ -14,6 +14,17 @@ export const scrollBehavior = () =>
     ? 'instant'
     : 'smooth';
 
+/**
+ * 讀動態時長 token，回傳毫秒。樣式表寫 1600ms，建置壓縮後會變成 1.6s，
+ * 只取數字會少一千倍。
+ * @param {string} name
+ * @param {Element} [node]
+ */
+export const motionMs = (name, node = document.documentElement) => {
+  const value = getComputedStyle(node).getPropertyValue(name).trim();
+  return parseFloat(value) * (value.endsWith('ms') ? 1 : 1000);
+};
+
 /** target 上緣被黏住的 cover 蓋住幾 px（含間距）；沒蓋住或不適用時 ≤ 0。 */
 const coveredBy = (target, cover) =>
   cover?.textContent.trim() &&

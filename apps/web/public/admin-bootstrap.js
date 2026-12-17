@@ -61,6 +61,7 @@ import {
 } from './modules/workspace-tabs.js';
 import {
   clearCoverForFocus,
+  motionMs,
   scrollToElement
 } from './modules/scroll-motion.js';
 import { escapeHtml, formatFullDate, formatTime } from './modules/ui-format.js';
@@ -142,8 +143,7 @@ async function activateBusinessView() {
         await import('./modules/business-reauth.js'));
     } catch {
       if (isBusinessViewActivationCurrent(generation))
-        availability.textContent =
-          'Google + TOTP 重新登入目前無法載入，請稍後再試。';
+        availability.textContent = '現在開不了重新登入的畫面，請稍後再試。';
       return;
     }
     if (!isBusinessViewActivationCurrent(generation)) return;
@@ -151,8 +151,7 @@ async function activateBusinessView() {
       await prepareBusinessReauthentication();
     } catch {
       if (isBusinessViewActivationCurrent(generation))
-        availability.textContent =
-          'Google + TOTP 重新登入目前無法載入，請稍後再試。';
+        availability.textContent = '現在開不了重新登入的畫面，請稍後再試。';
       return;
     }
   }
@@ -412,6 +411,23 @@ let logoutRecovery;
 // 不是安全邊界——權限仍由帳號角色決定，`state` 也已在瀏覽器內，登出不等於
 // 伺服器端撤銷（AUTH-001／D-006）。
 let skipPending = false;
+
+// 登入頁的標誌與登入後的展開動畫：看得到登入頁、或剛登入重新載入後才載入。
+// 'signinMotion' 由 calendar-pilot-boot.js 在真的登入後寫入，讀到就清掉，重新整理不重播。
+let signin;
+const loadSignin = () =>
+  (signin ??= { ready: import('./modules/signin-motion.js') }).ready.then(
+    (module) => (signin.module = module),
+    () => {}
+  );
+let opening;
+let openingFrom =
+  sessionStorage.getItem('signinMotion') === 'play' ? {} : undefined;
+if (openingFrom) {
+  sessionStorage.removeItem('signinMotion');
+  void loadSignin();
+}
+
 function renderGate() {
   const credentialHint = document.querySelector('.login-hint');
   if (credentialHint !== null)
@@ -419,7 +435,17 @@ function renderGate() {
   const authenticated = state.session.authenticated === true;
   // 有後端（C1）時登入只走 CAL-PILOT 安全登入；合成帳密表單不可在登出後露出。
   const serverLogin = isOnline && isInternalTestBookingEnabled();
-  elements['login-view'].hidden = authenticated || serverLogin;
+  const localLogin = !authenticated && !serverLogin;
+  elements['login-view'].hidden = !localLogin;
+  if (localLogin)
+    void loadSignin().then((module) =>
+      module?.showLockup(elements['login-view'].querySelector('.login-mark'))
+    );
+  // 模組還沒載好就不播：工作臺不等動畫。登入成功的第一次重畫就用掉，之後不再播。
+  if (authenticated && openingFrom) {
+    opening = signin?.module?.playSigninMotion(openingFrom);
+    openingFrom = undefined;
+  }
   appShell.hidden = !authenticated;
   if (skipPending && authenticated) {
     skipPending = false;
@@ -1400,7 +1426,11 @@ function maybeShowDailyNotice() {
   dailyNoticeAccountId = accountId;
   // 提醒不是必要流程；模組載入失敗就略過，不留 unhandled rejection。
   import('./modules/daily-notice.js')
-    .then((module) => module.showDailyNotice(state))
+    .then(async (module) => {
+      // 等展開動畫收掉再跳，視窗才不會疊在蓋板上。
+      await opening;
+      await module.showDailyNotice(state);
+    })
     .catch(() => {});
 }
 
@@ -1703,6 +1733,9 @@ document.addEventListener('focusin', (event) => {
 
 elements['login-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
+  openingFrom = elements['login-view']
+    .querySelector('.login-mark')
+    .getBoundingClientRect();
   await runUiAction({
     control: event.submitter,
     pendingLabel: '登入中…',
@@ -1716,11 +1749,13 @@ elements['login-form'].addEventListener('submit', async (event) => {
       elements['login-password'].value = '';
       elements['login-error'].hidden = true;
       elements['login-error'].textContent = '';
-      window.location.hash = 'overview';
+      // 直接改 location.hash 會讓瀏覽器捲到那一區，手機上頁首被捲掉一截。
+      openPanel('overview');
       message(`已登入為 ${state.session.account.label}。`, 'success');
       elements['main-content'].focus({ preventScroll: true });
     },
     failureMessage: (error) => {
+      openingFrom = undefined;
       // 登入失敗把訊息就地顯示在登入表單旁（工作臺的 #status 這時隱藏）。
       elements['login-error'].textContent = error.message;
       elements['login-error'].hidden = false;
@@ -1954,10 +1989,10 @@ elements['week-view'].addEventListener('click', (event) => {
   // 焦點跟著到那一列，下一個 Tab 就在這一列上（workbench-6）。
   rowControl(card)?.focus({ preventScroll: true });
   card.classList.add('is-flash');
-  // 停留時間跟著 --motion-attention（樣式表寫成 ms），不在 JS 寫死。
+  // 停留時間跟著 --motion-attention，不在 JS 寫死。
   window.setTimeout(
     () => card.classList.remove('is-flash'),
-    parseFloat(getComputedStyle(card).getPropertyValue('--motion-attention'))
+    motionMs('--motion-attention', card)
   );
 });
 

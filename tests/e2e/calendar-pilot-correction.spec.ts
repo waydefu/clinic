@@ -1530,7 +1530,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     release();
     await expect(page.getByRole('alert')).toContainText('目前無法讀取日曆資料');
     await expect(
-      page.getByRole('button', { name: '使用 Google 帳號登入' })
+      page.getByRole('button', { name: '用 Google 帳號登入' })
     ).toHaveCount(0);
     expect(
       await page.evaluate(() => sessionStorage.getItem('calPilotCsrf'))
@@ -1596,12 +1596,12 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     const retry = page.getByRole('button', { name: '重試登出' });
     await expect(retry).toBeVisible();
     await expect(
-      page.getByRole('button', { name: '使用 Google 帳號登入' })
+      page.getByRole('button', { name: '用 Google 帳號登入' })
     ).toHaveCount(0);
     await page.reload();
     await expect(retry).toBeVisible();
     await expect(
-      page.getByRole('button', { name: '使用 Google 帳號登入' })
+      page.getByRole('button', { name: '用 Google 帳號登入' })
     ).toHaveCount(0);
     await retry.click();
     await expect.poll(() => state.deletes).toBe(2);
@@ -1999,7 +1999,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     mode = 'expired';
     await refresh.click();
     await expect(
-      page.getByRole('button', { name: '使用 Google 帳號登入' })
+      page.getByRole('button', { name: '用 Google 帳號登入' })
     ).toBeVisible({ timeout: 15_000 });
   });
 

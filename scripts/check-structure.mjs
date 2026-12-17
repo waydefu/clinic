@@ -208,6 +208,7 @@ const requiredPaths = [
   'apps/web/brand-source/og-booking.metadata.json',
   'apps/web/public/og-booking.jpg',
   'apps/web/public/assets/brand-mark.webp',
+  'apps/web/public/assets/brand-lockup.svg',
   'apps/web/public/assets/nhi-mark.webp',
   // 預約頁頁首與頁尾的標誌（2026-10-19）：官網標誌 clinic-source/clinic-logo.png
   // 去透明留白後縮成 160×89。不走 build:clinic-assets（它會重寫凍結的 manifest），

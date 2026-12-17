@@ -2195,7 +2195,7 @@ test.describe('Booking Page stays accountless', () => {
     await page.goto('/booking');
     await expect(page.locator('#patient-title')).toBeVisible();
     await expect(
-      page.getByRole('button', { name: '使用 Google 帳號登入' })
+      page.getByRole('button', { name: '用 Google 帳號登入' })
     ).toHaveCount(0);
     await expect(page.locator('.calendar-pilot-root')).toHaveCount(0);
     await expect(

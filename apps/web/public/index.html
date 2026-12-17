@@ -31,7 +31,7 @@
       role="status"
       aria-live="polite"
     >
-      正在載入安全登入…
+      正在開啟診所工作臺…
     </p>
     <!-- JavaScript 沒有執行時唯一會顯示的內容。登入閘門與工作臺一開始都是
          hidden，由模組載入後才顯示，所以少了 JS 這一頁原本是全白——沒有任何
@@ -58,19 +58,14 @@
       hidden
     >
       <div class="login-card">
+        <!-- 標誌檔由 modules/signin-motion.js 放進來：只有看得到登入頁的人才下載。 -->
         <img
-          class="login-mark brand-mark"
-          src="/assets/brand-mark.webp"
-          alt=""
-          width="57"
-          height="80"
-          decoding="async"
+          class="login-mark"
+          alt="一森渼 Beau Essence"
+          width="760"
+          height="1480"
         />
-        <p class="login-brand">一森渼診所</p>
-        <h1 id="login-heading">登入營運工作臺</h1>
-        <p class="login-lead">
-          請以員工帳號登入。這是合成測試登入，非真實身分驗證。
-        </p>
+        <h1 id="login-heading" class="visually-hidden">登入診所工作臺</h1>
         <form id="login-form" class="login-form" novalidate>
           <label class="login-field"
             ><span>帳號</span
@@ -97,15 +92,12 @@
           </button>
         </form>
         <div class="login-hint">
-          <p><strong>測試帳號（合成、非機密）</strong></p>
+          <p>只有診所員工可以登入。</p>
+          <p>測試用的登入，帳號只存在這個瀏覽器：</p>
           <ul>
-            <li>主管：<code>admin</code> ／ <code>beauessence-admin</code></li>
-            <li>櫃台：<code>front</code> ／ <code>beauessence-front</code></li>
+            <li>主管 <code>admin</code>／<code>beauessence-admin</code></li>
+            <li>櫃台 <code>front</code>／<code>beauessence-front</code></li>
           </ul>
-          <p class="login-boundary">
-            ⚠
-            非安全邊界：帳密只存在本機瀏覽器、未加密，僅供合成測試。正式上線將改為真實身分驗證。
-          </p>
         </div>
       </div>
     </main>
@@ -117,9 +109,10 @@
       hidden
     >
       <div class="login-card">
-        <p class="login-brand">一森渼診所</p>
         <h1 id="session-ended-heading" tabindex="-1">請重新登入</h1>
-        <p class="login-lead" id="session-ended-text">帳號可能已在別處登出。</p>
+        <p class="login-lead" id="session-ended-text">
+          登入已經過期，或帳號在別處登出了。
+        </p>
         <button class="button button-primary" type="button">重新登入</button>
       </div>
     </main>

@@ -268,6 +268,32 @@ describe('bootCalendarPilot load and sign-in failures', () => {
     expect(run.ops.showLogoutLocked).not.toHaveBeenCalled();
   });
 
+  it.each([
+    ['a new sign-in', undefined, 'play'],
+    ['a sign-in after the session expired', 'quiet', null]
+  ])(
+    'marks the opening motion for %s',
+    async (_label, flag: string | undefined, expected) => {
+      const values: Record<string, string> =
+        flag === undefined ? {} : { signinMotion: flag };
+      const run = bootHarness({
+        search: '',
+        values,
+        signIn: () => {
+          values.calPilotCsrf = 'synthetic_csrf';
+          values.calPilotRole = 'manager';
+          return Promise.resolve({
+            outcome: CALENDAR_PILOT_AUTH_OUTCOME.AUTHENTICATED,
+            csrfToken: 'synthetic_csrf'
+          });
+        }
+      });
+      await run.boot();
+      expect(run.ops.handoffToStaffWorkbench).toHaveBeenCalledOnce();
+      expect(run.storage.getItem('signinMotion')).toBe(expected);
+    }
+  );
+
   it('never shows a raw Firebase message on the login card', async () => {
     const run = bootHarness({
       values: {},
@@ -288,9 +314,13 @@ describe('bootCalendarPilot load and sign-in failures', () => {
 
 describe('signInErrorMessage', () => {
   it.each([
-    ['auth/too-many-requests', '嘗試次數過多'],
-    ['auth/code-expired', '驗證碼已過期'],
-    ['auth/invalid-verification-code', '驗證碼不正確']
+    ['auth/too-many-requests', '試太多次了'],
+    ['auth/code-expired', '驗證碼過期了'],
+    ['auth/invalid-verification-code', '驗證碼不對'],
+    ['auth/user-disabled', '已經停用'],
+    ['auth/popup-closed-by-user', '視窗關掉了'],
+    ['auth/redirect-cancelled-by-user', '視窗關掉了'],
+    ['auth/user-cancelled', '視窗關掉了']
   ])('says what happened in Chinese for %s', (code, expected) => {
     const message = signInErrorMessage(
       Object.assign(new Error(`Firebase: Error (${code}).`), { code })
