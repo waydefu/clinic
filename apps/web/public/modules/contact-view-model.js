@@ -1,6 +1,8 @@
 import { followUpCount } from './admin-view.js';
+import { BOOKABLE_ITEMS } from './constants.js';
 import { followUpDueTimes } from './schedule-engine.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
+import { dayLabel } from './ui-format.js';
 
 // 回診頁「要聯絡的客人」與回診件數的純函式：沒有 DOM，單元測試直接驗。
 // 規則見登記簿 CONTACT-TASKS-2026-12-17；列的形狀見 packages/contracts/src/contacts.ts。
@@ -12,14 +14,10 @@ export const OUTCOME_LABELS = Object.freeze({
   do_not_contact: '不要再聯絡'
 });
 
-const WEEKDAYS = '日一二三四五六';
 const parts = (date) => date.split('-').map(Number);
 
 /** 台北日期 YYYY-MM-DD → 「12月18日（五）」。 */
-export function dayText(date) {
-  const [, month, day] = parts(date);
-  return `${month}月${day}日（${WEEKDAYS[new Date(`${date}T00:00:00Z`).getUTCDay()]}）`;
-}
+export const dayText = (date) => dayLabel(`${date}T12:00:00+08:00`);
 
 /** UTC 時刻 → 「12月18日（五）14:00」。 */
 export function whenText(iso) {
@@ -28,21 +26,60 @@ export function whenText(iso) {
   return `${dayText(taipeiDate(iso))}${clock}`;
 }
 
-/** 為什麼要聯絡：用句子寫明舊時間與新時間。 */
-export function contactReason(row) {
+/** 療程 id → 中文名稱；查不到的不寫（絕不顯示代碼）。 */
+export const itemNames = (ids = []) =>
+  ids
+    .map((id) => BOOKABLE_ITEMS.find((item) => item.id === id)?.label)
+    .filter(Boolean)
+    .join('、');
+
+/**
+ * 為什麼要聯絡：分段資料，`strong` 的段落（日期時間）由畫面加粗。
+ * 舊時間與新時間都寫明；沒有療程名稱的就不寫。
+ */
+export function contactReasonParts(row) {
+  const day = (text) => ({ text, strong: true });
+  const items = itemNames(row.serviceIds);
+  const tail = (lead) => (items === '' ? [] : [{ text: `${lead}${items}` }]);
   switch (row.reason) {
     case 'rescheduled':
       return row.previousStartsAt === undefined
-        ? `診所改期：改到 ${whenText(row.startsAt)}`
-        : `診所改期：${whenText(row.previousStartsAt)} 改到 ${whenText(row.startsAt)}`;
+        ? [{ text: '診所改期：改到 ' }, day(whenText(row.startsAt))]
+        : [
+            { text: '診所改期：' },
+            day(whenText(row.previousStartsAt)),
+            { text: ' 改到 ' },
+            day(whenText(row.startsAt))
+          ];
     case 'cancelled':
-      return `診所取消：${whenText(row.previousStartsAt ?? row.startsAt)}`;
+      return [
+        { text: '診所取消：' },
+        day(whenText(row.previousStartsAt ?? row.startsAt))
+      ];
     case 'follow_up_unbooked':
-      return '需要回診，還沒約';
+      return row.dueAt === undefined
+        ? [{ text: '需要回診，還沒約' }, ...tail('：')]
+        : [
+            { text: '需要回診，還沒約：醫師希望 ' },
+            day(dayText(taipeiDate(row.dueAt))),
+            ...tail('，')
+          ];
     default:
-      return '過了時間還沒處理';
+      return row.startsAt === undefined
+        ? [{ text: '過了時間還沒處理' }, ...tail('：')]
+        : [
+            { text: '過了時間還沒處理：' },
+            day(whenText(row.startsAt)),
+            ...tail('，')
+          ];
   }
 }
+
+/** 同一句的純文字（給測試與朗讀）。 */
+export const contactReason = (row) =>
+  contactReasonParts(row)
+    .map((part) => part.text)
+    .join('');
 
 /** 上次結果；還沒打過就明說。 */
 export function lastResultText(row) {

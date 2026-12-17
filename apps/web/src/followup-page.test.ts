@@ -89,7 +89,13 @@ describe('the rows', () => {
     );
     expect(html).toContain('合成客人甲');
     expect(html).toContain('href="tel:0912000111"');
-    expect(html).toContain('診所取消：12月18日（五）14:00');
+    expect(html).toContain('診所取消：<b>12月18日（五）14:00</b>');
+    // 電話前有圖示；動作順序＝畫面順序，主要的在最右邊；沒有裸的 .button
+    expect(html).toContain('class="followup-tel"');
+    expect(
+      [...html.matchAll(/data-contact-outcome="(\w+)"/g)].map((m) => m[1])
+    ).toEqual(['do_not_contact', 'call_later', 'no_answer', 'reached']);
+    expect(html).not.toMatch(/class="button"/);
     expect(html).toContain('上次：沒接（12月17日）');
     expect(html).toContain('下次：12月20日（日）');
     expect(html).toContain(
@@ -181,6 +187,6 @@ describe('the block around the rows', () => {
       TODAY,
       'ready'
     );
-    expect(html).toContain('之後再打 1</summary>');
+    expect(html).toMatch(/<summary class="button button-tertiary">之後再打 1</);
   });
 });

@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest';
 import {
   callCount,
   contactReason,
+  contactReasonParts,
+  itemNames,
   followUpBadge,
   followUpQueues,
   followUpTarget,
@@ -38,6 +40,37 @@ describe('contactReason', () => {
       '需要回診，還沒約'
     );
     expect(contactReason(row({ reason: 'overdue' }))).toBe('過了時間還沒處理');
+  });
+  it('says which appointment is overdue and which day the doctor wanted', () => {
+    expect(contactReason(row({ reason: 'overdue', startsAt: OLD }))).toBe(
+      '過了時間還沒處理：12月18日（五）14:00'
+    );
+    expect(
+      contactReason(
+        row({
+          reason: 'follow_up_unbooked',
+          dueAt: NEW,
+          serviceIds: ['service_snoring']
+        })
+      )
+    ).toBe('需要回診，還沒約：醫師希望 12月19日（六），止鼾');
+    expect(
+      contactReason(
+        row({ reason: 'follow_up_unbooked', serviceIds: ['service_snoring'] })
+      )
+    ).toBe('需要回診，還沒約：止鼾');
+  });
+  it('bolds only the days and times, and never shows an unknown item code', () => {
+    const parts = contactReasonParts(
+      row({ previousStartsAt: OLD, startsAt: NEW })
+    );
+    expect(
+      parts
+        .filter((part: { strong?: boolean }) => part.strong)
+        .map((part: { text: string }) => part.text)
+    ).toEqual(['12月18日（五）14:00', '12月19日（六）11:00']);
+    expect(itemNames(['service_snoring', 'service_unknown_code'])).toBe('止鼾');
+    expect(itemNames(undefined)).toBe('');
   });
 });
 

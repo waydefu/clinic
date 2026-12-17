@@ -91,6 +91,28 @@ test.describe('followup page: customers to call', () => {
     await expect(page.locator('#nav-follow-up-count')).toHaveText('4');
   });
 
+  test('on a 390 wide phone the four results share one line and a row stays short', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await serve(page, { contacts: [contact('appointment_a')] });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    await expect(item.locator('[data-contact-outcome]')).toHaveText([
+      '不要再聯絡',
+      '之後再打',
+      '沒接',
+      '聯絡到了'
+    ]);
+    const tops = await item
+      .locator('[data-contact-outcome]')
+      .evaluateAll((buttons) =>
+        buttons.map((button) => Math.round(button.getBoundingClientRect().top))
+      );
+    expect(new Set(tops).size).toBe(1);
+    expect((await item.boundingBox())?.height).toBeLessThanOrEqual(220);
+  });
+
   test('an overdue row cannot take a result, only “go handle it”', async ({
     page
   }) => {
@@ -409,7 +431,7 @@ test.describe('followup page: register a follow-up and book it', () => {
       page.locator('[data-followup-pending-row="appointment_visit_one"]')
     ).toBeVisible();
     await expect(page.locator('[data-followup-pending-row]')).toContainText(
-      '時間還沒定'
+      '醫師沒有指定日期'
     );
   });
 
@@ -490,7 +512,7 @@ test.describe('followup page: the doctor wants a follow-up, not booked yet', () 
       '[data-followup-pending-row="appointment_visit_two"]'
     );
     await expect(item).toContainText('合成客人看診');
-    await expect(item).toContainText('時間還沒定');
+    await expect(item).toContainText('醫師沒有指定日期');
     await expect(item.getByRole('button')).toHaveText([
       '不用回診',
       '調整',
