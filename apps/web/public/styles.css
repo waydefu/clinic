@@ -1551,6 +1551,8 @@ textarea {
   flex: none;
   gap: var(--space-2xs);
   min-height: 3.25rem;
+  /* 放大文字時把寬度讓給字，「Google」才不會被切成兩段。 */
+  padding-inline: min(var(--space-sm), 4vw);
   width: 100%;
 }
 .booking-complete .actions .button-tertiary {
@@ -1558,8 +1560,8 @@ textarea {
 }
 .button-icon {
   flex: none;
-  height: 1.5rem;
-  width: 1.5rem;
+  height: min(1.5rem, 7.5vw);
+  width: min(1.5rem, 7.5vw);
 }
 /* 主要按鈕：淡彩底、看得見的邊框（clinic-booking.css 凍結且較晚載入，靠權重蓋過；
    三個 class 與 styles.css 的 hover 同權重，本段較後所以勝出）。 */

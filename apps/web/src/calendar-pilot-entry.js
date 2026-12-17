@@ -555,7 +555,7 @@ function decision(action, label, done, detail) {
     action,
     label,
     done,
-    primary: action === 'accept',
+    primary: false,
     pending: action === 'accept' ? '正在核准…' : '正在送出…',
     confirm: detail && {
       title: `${label}？`,
@@ -595,8 +595,8 @@ function candidateDecisions(candidate) {
         ? decision('reject', '標記已處理', '已標記為已處理。')
         : decision(
             'reject',
-            '移出待審清單',
-            '已移出待審清單。',
+            '標記已處理',
+            '已標記為已處理。',
             `Google 日曆上的${name}不會對應到任何預約，也不會寫入診所資料。`
           )
     ];
@@ -644,9 +644,9 @@ function candidateDecisions(candidate) {
     return [
       decision(
         'accept',
-        '確認取消診所預約',
+        '取消這筆預約',
         '診所預約已取消。',
-        `${subject.booking}${clinic}會被取消，時段會釋出。`
+        `${subject.booking}${clinic} 會取消，時段會空出來。`
       ),
       keepClinic
     ];
@@ -662,7 +662,15 @@ function candidateDecisions(candidate) {
       : candidate.kind === 'create_block' || candidate.kind === 'update_block'
         ? `已${acceptLabel}，客人不能再預約這段時間。`
         : `已${acceptLabel}，可用時段已重新檢查。`;
-  return [decision('accept', acceptLabel, done), reject(rejectLabel)];
+  // 只有「照日曆新增預約」是單純往前走的一步，才用主要按鈕；改時間、刪除與忙碌
+  // 兩顆一樣重，不替員工選邊（負責人選的樣稿）。
+  return [
+    {
+      ...decision('accept', acceptLabel, done),
+      primary: candidate.kind === 'create_appointment'
+    },
+    reject(rejectLabel)
+  ];
 }
 
 function candidateItem(candidate, correctionContext) {
@@ -672,7 +680,6 @@ function candidateItem(candidate, correctionContext) {
   item.dataset.status = candidate.status;
   item.dataset.version = String(candidate.expectedVersion);
   item.dataset.candidateGroup = candidateGroup(candidate);
-  item.dataset.candidateTitle = candidateSubject(candidate).title;
   item.innerHTML = assertRenderable(
     `<div class="cp-row"><div class="cp-main"><strong class="cp-headline"></strong><p class="cp-subtle cp-detail"></p><ul class="cp-validation" data-validation-errors></ul><p class="cp-subtle cp-meta"></p></div><dl class="cp-diff" data-candidate-diff></dl><div class="cp-actions"></div></div>`
   );
@@ -689,13 +696,9 @@ function candidateItem(candidate, correctionContext) {
     (field) => field !== 'startsAt' && field !== 'endsAt'
   );
   const meta = item.querySelector('.cp-meta');
-  meta.append(
-    others.length > 0
-      ? `變更 ${others.map((field) => FIELD_LABELS[field] ?? '其他欄位').join('、')}・`
-      : '',
-    ...whenSpans(timeParts(candidate.createdAt)),
-    ' 發現'
-  );
+  if (others.length > 0)
+    meta.textContent = `變更 ${others.map((field) => FIELD_LABELS[field] ?? '其他欄位').join('、')}`;
+  else meta.remove();
   const diff = item.querySelector('[data-candidate-diff]');
   renderComparison(diff, compareRows(candidate));
   if (
@@ -706,7 +709,7 @@ function candidateItem(candidate, correctionContext) {
     const suggestion = document.createElement('p');
     suggestion.className = 'cp-subtle';
     suggestion.textContent = `建議對應：${candidate.suggestedPatientName}`;
-    meta.before(suggestion);
+    item.querySelector('.cp-main').append(suggestion);
     const createBooking = document.createElement('button');
     createBooking.className = 'cp-button cp-button-primary';
     createBooking.textContent = `為${candidate.suggestedPatientName}建立預約`;
@@ -721,7 +724,7 @@ function candidateItem(candidate, correctionContext) {
   const validation = item.querySelector('[data-validation-errors]');
   for (const code of candidate.validationErrors) {
     const error = document.createElement('li');
-    error.textContent = VALIDATION_LABELS[code] ?? '資料無法安全判讀';
+    error.textContent = VALIDATION_LABELS[code] ?? '有一項內容看不懂';
     validation.append(error);
   }
   if (candidate.validationErrors.length === 0) validation.remove();
@@ -747,6 +750,8 @@ function candidateItem(candidate, correctionContext) {
         showToolsLoadFailure(item, error);
         return;
       }
+      // 等檔案的時候可能已經按了別的決定，或清單重讀過：不為舊的卡片開對話框。
+      if (!correct.isConnected || isLocked(correct)) return;
       loaded.openCorrectionDrawer(candidate, correctionContext, correct);
     });
     actions.append(correct);
@@ -1023,7 +1028,7 @@ function applicationShell({ isPatient, view, denied, showMaintainerLink }) {
         `<button class="cp-chip" type="button" data-filter="${value}" aria-pressed="${value === 'all'}"></button>`
     )
     .join('');
-  const reviewBody = `<section class="cp-review"><h2 class="cp-sr-heading" id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><div class="cp-chips" role="group" aria-label="看哪一類" data-candidate-filter data-value="all">${chips}</div><p class="cp-status-line" role="status" data-status-line></p><p class="cp-lead" data-lead></p><ul class="cp-list" data-candidates></ul><section class="cp-undelivered" data-undelivered hidden></section></section>`;
+  const reviewBody = `<section class="cp-undelivered" data-undelivered hidden></section><section class="cp-review"><h2 class="cp-sr-heading" id="cp-candidates-heading" tabindex="-1" data-candidates-heading>待確認的 Google 日曆變更</h2><div class="cp-chips" role="group" aria-label="看哪一類" data-candidate-filter data-value="all">${chips}</div><p class="cp-status-line" role="status" data-status-line></p><p class="cp-lead" data-lead></p><ul class="cp-list" data-candidates></ul></section>`;
   // 待審清單排在最前面：手機上先看到要決定的那一筆（A1）。
   template.innerHTML = assertRenderable(`
     <div class="cp-shell"${reviewPage ? ' data-view="review"' : ''}>
@@ -1076,6 +1081,8 @@ async function renderApplication() {
     bootStatusView('正在讀取日曆資料…');
   let denied = plan.denied;
   let data = new Map();
+  // 和其他資料同時讀、一起畫：清單排在最上面，晚到會把要按的卡片往下推。
+  const failures = plan.showDeliveryFailures ? readDeliveryFailures() : null;
   if (!denied) {
     try {
       data = new Map(
@@ -1282,8 +1289,8 @@ async function renderApplication() {
 
   if (reviewPage) {
     const undelivered = shell.querySelector('[data-undelivered]');
-    if (plan.showDeliveryFailures) void showDeliveryFailures(undelivered);
-    else undelivered.remove();
+    if (failures === null) undelivered.remove();
+    else showDeliveryFailures(undelivered, await failures);
   }
 
   const previous = root.querySelector(':scope > .cp-shell');
@@ -1320,12 +1327,15 @@ async function renderApplication() {
  * 還沒送到 Google 日曆的預約。讀取失敗只影響這一塊：一行訊息加重試，
  * 審核頁照常使用。姓名只用 textContent 放進畫面，不進網址、log 或屬性。
  */
-async function showDeliveryFailures(section) {
+const readDeliveryFailures = () =>
+  request('/appointments/calendar-delivery-failures', {
+    // 卡住時不拖住整頁：當成讀不到，給「再試一次」。
+    signal: AbortSignal.timeout(5_000)
+  }).catch(() => null);
+
+function showDeliveryFailures(section, result) {
   section.hidden = true;
-  let result;
-  try {
-    result = await request('/appointments/calendar-delivery-failures');
-  } catch {
+  if (result === null) {
     const note = document.createElement('p');
     note.className = 'cp-alert';
     note.dataset.tone = 'error';
@@ -1335,7 +1345,17 @@ async function showDeliveryFailures(section) {
     retry.className = 'cp-button';
     retry.type = 'button';
     retry.textContent = '再試一次';
-    retry.addEventListener('click', () => showDeliveryFailures(section));
+    retry.addEventListener('click', async () => {
+      const release = lockButton(retry, '正在讀取…');
+      if (release === undefined) return;
+      const again = await readDeliveryFailures();
+      // 重畫會拿掉剛按的按鈕：焦點放回新的按鈕，或清單的標題。
+      showDeliveryFailures(section, again);
+      (
+        section.querySelector('button, h2') ??
+        root.querySelector('[data-candidates-heading]')
+      )?.focus();
+    });
     note.append(retry);
     section.replaceChildren(note);
     section.hidden = false;
@@ -1347,10 +1367,11 @@ async function showDeliveryFailures(section) {
   }
   const heading = document.createElement('h2');
   heading.textContent = '還沒送到 Google 日曆的預約';
+  heading.tabIndex = -1;
   const lead = document.createElement('p');
   lead.className = 'cp-subtle';
   lead.textContent =
-    '這些變更還沒送到 Google 日曆。診所的預約是對的，日曆上還是舊的。一直都在的話，請通知管理者。';
+    '診所的預約是對的，日曆上還是舊的。一直都在的話，請通知管理者。';
   const list = document.createElement('ul');
   list.className = 'cp-list';
   for (const failure of result.items) {
@@ -1369,7 +1390,7 @@ async function showDeliveryFailures(section) {
   if (result.truncated) {
     const more = document.createElement('p');
     more.className = 'cp-subtle';
-    more.textContent = '只列出最近 50 筆。';
+    more.textContent = '還有其他筆沒有列出來。';
     section.append(more);
   }
   section.hidden = false;

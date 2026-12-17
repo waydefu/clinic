@@ -11,7 +11,8 @@ import {
   CALENDAR_SESSION_GZIP_BUDGET_BYTES,
   moduleGraphDepth,
   planBudgetReport,
-  planDeferredBusinessAssetReport
+  planDeferredBusinessAssetReport,
+  staticallyLoaded
 } from './check-performance-budget.mjs';
 
 // 傳輸大小在正式執行是 gzip；測試改用原始位元組長度，讓每個斷言都是可算的數字。
@@ -888,6 +889,22 @@ describe('calendar on-demand tools budget', () => {
     );
     expect(report.resources).toEqual(['modules/dep.js', 'modules/t.js']);
     expect(report.violations).toEqual([]);
+  });
+
+  it('leaves a module the session also loads at start to the session bucket', () => {
+    const { files, manifest } = fixture();
+    files.set('c.js', "import './modules/dep.js'; import('./modules/t.js');");
+    const atStart = staticallyLoaded(files, manifest, [
+      'calendar-pilot-client.js',
+      'not-in-the-manifest.js'
+    ]);
+    expect([...atStart].sort()).toEqual(['c.js', 'modules/dep.js']);
+    expect(
+      planDeferredBusinessAssetReport(files, manifest, config, {
+        ...options,
+        exclude: atStart
+      }).resources
+    ).toEqual(['modules/t.js']);
   });
 
   it('fails when its bucket is removed or exceeded', () => {

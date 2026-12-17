@@ -15,6 +15,7 @@ import process from 'node:process';
 import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
+import { reviewCard } from '../e2e/support/calendar-review';
 import {
   suppressDailyNotice,
   waitForScrollIdle
@@ -115,7 +116,7 @@ const MANY = [
     candidateId: 'cand_blk_001',
     kind: 'create_block',
     status: 'pending',
-    displayLabel: '忙碌・會議',
+    displayLabel: '忙碌：會議',
     ...at(4, 1),
     before: null
   },
@@ -135,7 +136,7 @@ const MANY = [
     candidateId: 'cand_blk_003',
     kind: 'create_block',
     status: 'pending',
-    displayLabel: '忙碌・休假',
+    displayLabel: '忙碌：休假',
     ...at(11, 3),
     before: null
   },
@@ -226,7 +227,7 @@ const AVAILABILITY_BLOCKS = [
     displayLabel: 'A17 初診 止鼾',
     ...at(20, 2)
   },
-  { kind: 'busy', bookingKind: null, displayLabel: '忙碌・會議', ...at(21, 4) }
+  { kind: 'busy', bookingKind: null, displayLabel: '忙碌：會議', ...at(21, 4) }
 ];
 
 async function mockReview(
@@ -325,9 +326,6 @@ async function mockReview(
   });
 }
 
-// A card is found by the Google event title it came from.
-const reviewCard = (page: Page, label: string) =>
-  page.locator(`[data-candidates] > li[data-candidate-title="${label}"]`);
 const DIFF_LABEL = '測試患者 17 初診 止鼾';
 
 type State = {
@@ -393,7 +391,7 @@ const STATES: State[] = [
     allThemes: true,
     enter: async (page, review) => {
       await show(page, review, MANY);
-      await expect(reviewCard(page, '忙碌・會議')).toBeVisible();
+      await expect(reviewCard(page, '忙碌：會議')).toBeVisible();
     }
   },
   {
@@ -434,7 +432,7 @@ const STATES: State[] = [
         .locator('[data-candidate-filter]')
         .getByRole('button', { name: /^忙碌/ })
         .click();
-      await expect(reviewCard(page, '忙碌・休假')).toBeVisible();
+      await expect(reviewCard(page, '忙碌：休假')).toBeVisible();
     },
     leave: async (page) => {
       await page
@@ -448,11 +446,11 @@ const STATES: State[] = [
     fullPage: true,
     enter: async (page, review) => {
       review.decisionFails = true;
-      await reviewCard(page, '忙碌・休假')
+      await reviewCard(page, '忙碌：休假')
         .getByRole('button', { name: '新增忙碌時段' })
         .click();
       await expect(
-        reviewCard(page, '忙碌・休假').getByRole('alert')
+        reviewCard(page, '忙碌：休假').getByRole('alert')
       ).toBeVisible();
     }
   }

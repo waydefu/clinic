@@ -1,6 +1,10 @@
 // 日曆審核頁的時間寫法、兩邊逐欄比對、同步指標與時段分組（CAL-UI-2）。
 // DOM 只用 createElement／textContent：HTML 字串只允許在受審的進入點。
 
+import { SLOT_DURATION_MINUTES } from '../public/vendor/domain/schedule.js';
+
+const SLOT_MS = SLOT_DURATION_MINUTES * 60_000;
+
 const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei',
   year: 'numeric',
@@ -46,6 +50,11 @@ export function displayTime(iso) {
   return timeParts(iso).join('');
 }
 
+/** 預約一律 30 分鐘，只寫開始；忙碌或長度不同時才寫到幾點結束。 */
+const isOneSlot = (item) =>
+  !item?.startsAt ||
+  Date.parse(item.endsAt) - Date.parse(item.startsAt) === SLOT_MS;
+
 /**
  * 時間範圍拆成不可斷開的片段，片段之間才可換行。同一天不重複日期：
  * 「12/9（週三）」「10:00–10:30」；跨日各帶自己的日期。
@@ -68,10 +77,11 @@ export const GOOGLE_SOURCE = 'Google 日曆';
 const NO_CLINIC = '診所沒有這筆';
 const TIME_FIELD = '時間（台北）';
 
-function timed(item) {
-  return item?.startsAt && item?.endsAt
-    ? rangeParts(item.startsAt, item.endsAt)
-    : null;
+function timed(item, startOnly) {
+  if (!item?.startsAt || !item?.endsAt) return null;
+  return startOnly
+    ? timeParts(item.startsAt)
+    : rangeParts(item.startsAt, item.endsAt);
 }
 
 /**
@@ -85,10 +95,13 @@ export function compareRows(candidate) {
     typeof candidate.appointmentId === 'string' ||
     candidate.kind === 'update_appointment' ||
     candidate.kind === 'cancel_appointment';
+  const startOnly =
+    !isBusy(candidate) && isOneSlot(candidate.before) && isOneSlot(candidate);
   const clinic =
-    timed(candidate.before) ?? (linked ? '診所預約時間無法讀取' : NO_CLINIC);
+    timed(candidate.before, startOnly) ??
+    (linked ? '診所預約時間無法讀取' : NO_CLINIC);
   const google =
-    timed(candidate) ??
+    timed(candidate, startOnly) ??
     (candidate.kind === 'cancel_appointment' ||
     candidate.kind === 'release_block'
       ? '已刪除'
@@ -198,7 +211,7 @@ export function candidateHeadline(candidate) {
     candidate.appointmentPatientName ||
     (isBusy(candidate) ? '忙碌時段' : candidateSubject(candidate).who);
   return {
-    before: before.replace('{}', who).replace('預約的預約', '預約'),
+    before: before.replace('{}', () => who).replace('預約的預約', '預約'),
     mark,
     deleted
   };
@@ -214,16 +227,30 @@ export function candidateDetail(candidate) {
   const label = readableLabel(candidate.displayLabel);
   if (isBusy(candidate))
     return [
-      label.includes('・') && `原因：${label.split('・')[1]}`,
+      // 伺服器寫「忙碌：會議」（packages/domain 的 parseCalendarEntry）。
+      label.startsWith('忙碌：') && `原因：${label.slice('忙碌：'.length)}`,
       candidate.status !== 'conflict' && BUSY_EFFECT[candidate.kind]
     ]
       .filter(Boolean)
       .join('。');
-  if (['診所預約', '格式需修正', '未對應事件'].includes(candidate.displayLabel))
-    return '';
-  return candidate.appointmentPatientName
+  if (candidate.displayLabel === 'Google 上已刪除的事件')
+    return 'Google 上已經刪掉這筆';
+  // 對不到客人的事件，伺服器不留標題（可能有個資），要到日曆上看。
+  if (candidate.displayLabel === '未對應事件')
+    return candidate.suggestedPatientId
+      ? ''
+      : '請打開 Google 日曆，看這個時間寫的是誰，再到工作臺幫客人約';
+  // 審核後變成衝突的門診預約只能照診所的：寫出要改時間該去哪裡。
+  const clinicOnly =
+    candidate.status === 'conflict' && candidate.kind !== 'conflict'
+      ? '以診所的為準，要改時間請到工作臺改期'
+      : '';
+  if (['診所預約', '格式需修正'].includes(candidate.displayLabel))
+    return clinicOnly;
+  const what = candidate.appointmentPatientName
     ? label.replace(/^測試患者 \d+[，\s]*/, '').replaceAll('，', ' ')
     : `日曆上寫的是「${label}」`;
+  return [what, clinicOnly].filter(Boolean).join('。');
 }
 
 const DELIVERY_ACTIONS = {

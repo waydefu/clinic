@@ -83,12 +83,39 @@ describe('calendar review per-field comparison', () => {
     });
     expect(time).toEqual({
       field: '時間（台北）',
-      clinic: ['9/8（週日）', '14:00–14:30'],
-      google: ['9/9（週一）', '10:00–10:30'],
+      clinic: ['9/8（週日）', '14:00'],
+      google: ['9/9（週一）', '10:00'],
       same: false
     });
     // The title is already the card heading when both sides agree.
     expect(rest).toEqual([]);
+  });
+
+  it('writes the end time for busy blocks, and whenever a booking is not one slot long', () => {
+    const before = {
+      displayLabel: base.displayLabel,
+      startsAt: base.startsAt,
+      endsAt: base.endsAt
+    };
+    // Same start, longer on Google: hiding the end would show two equal times.
+    const [longer] = compareRows({
+      ...base,
+      kind: 'update_appointment',
+      endsAt: '2030-09-09T03:00:00.000Z',
+      before
+    });
+    expect(longer).toMatchObject({
+      clinic: ['9/9（週一）', '10:00–10:30'],
+      google: ['9/9（週一）', '10:00–11:00'],
+      same: false
+    });
+    const [busy] = compareRows({
+      ...base,
+      kind: 'update_block',
+      displayLabel: '忙碌：會議',
+      before: { ...before, displayLabel: '忙碌：會議' }
+    });
+    expect(busy?.google).toEqual(['9/9（週一）', '10:00–10:30']);
   });
 
   it('lists the title as its own row only when the two sides differ', () => {
@@ -143,7 +170,7 @@ describe('calendar review per-field comparison', () => {
         }
       })[0]
     ).toMatchObject({
-      clinic: ['9/9（週一）', '10:00–10:30'],
+      clinic: ['9/9（週一）', '10:00'],
       google: '已刪除'
     });
     expect(
@@ -176,7 +203,7 @@ describe('calendar review per-field comparison', () => {
 
 describe('candidate headline: one sentence for every kind', () => {
   const named = { ...base, appointmentPatientName: '許雅慧' };
-  const busy = { ...base, displayLabel: '忙碌・會議' };
+  const busy = { ...base, displayLabel: '忙碌：會議' };
   const cases: [string, Record<string, unknown>, string, boolean][] = [
     ['update_appointment', named, '許雅慧的時間被改了', false],
     ['cancel_appointment', named, '許雅慧的預約被刪了', true],
@@ -241,6 +268,27 @@ describe('candidate headline: one sentence for every kind', () => {
     expect(candidateDetail({ ...named, kind: 'update_appointment' })).toBe(
       '初診 止鼾'
     );
+  });
+
+  it('says where to look or go when the card alone cannot settle it', () => {
+    const unmatched = {
+      ...base,
+      kind: 'unmatched',
+      status: 'unmatched',
+      displayLabel: '未對應事件'
+    };
+    expect(candidateDetail(unmatched)).toContain('請打開 Google 日曆');
+    // A suggested customer is already the way forward.
+    expect(
+      candidateDetail({ ...unmatched, suggestedPatientId: 'patient_1' })
+    ).toBe('');
+    const conflict = { ...named, kind: 'update_appointment' };
+    expect(candidateDetail({ ...conflict, status: 'conflict' })).toBe(
+      '初診 止鼾。以診所的為準，要改時間請到工作臺改期'
+    );
+    expect(
+      candidateDetail({ ...conflict, kind: 'conflict', status: 'conflict' })
+    ).toBe('初診 止鼾');
   });
 });
 

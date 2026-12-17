@@ -1,0 +1,17 @@
+import type { Page } from '@playwright/test';
+
+/**
+ * 日曆審核頁的一張卡，用測試資料的標題找。卡片標題寫的是「發生什麼事」，不是事件
+ * 標題，所以換成卡片上真的看得到的字；姓名與標題不放進 DOM 屬性。
+ */
+const SHOWN: Readonly<Record<string, string>> = {
+  格式需修正: '這個事件看不懂',
+  未對應事件: '這個事件找不到是哪位客人'
+};
+
+export const reviewCard = (page: Page, label: string) =>
+  page.locator('[data-candidates] > li').filter({
+    hasText:
+      SHOWN[label] ??
+      (label.startsWith('忙碌：') ? `原因：${label.slice(3)}` : label)
+  });

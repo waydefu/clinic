@@ -13,6 +13,8 @@
   --tint-alert-1: #fcefeb;
   --tint-alert-2: #f5d6ce;
   --cp-paper: #fff;
+  /* 審核頁狀態列一行的高度：一行字加上下內距與框（1lh 以使用處的行高計算）。 */
+  --status-row: calc(1lh + 2 * var(--space-3xs) + 2px);
   --cp-mark: #f3d37f;
   --cp-mark-del: #edc1b6;
   --tint-1: var(--tint-leaf-1);
@@ -34,6 +36,10 @@
   --cp-mark: color-mix(in srgb, var(--amber) 55%, var(--surface));
   --cp-mark-del: color-mix(in srgb, var(--danger) 45%, var(--surface));
 }
+/* 護眼的 --amber 是深土色，調出來的螢光筆像髒污；改用亮的蜜黃。 */
+:root[data-theme='warm'] {
+  --cp-mark: #ecc566;
+}
 .calendar-pilot-root {
   min-height: 100vh;
   min-height: 100dvh;
@@ -48,7 +54,9 @@
 .calendar-pilot-root select:not([multiple]) {
   font-size: var(--text-body);
 }
-/* 審核頁是白底（工作臺樣稿的 paper）；護眼與深色維持各自的底色。 */
+/* 審核頁是白底（工作臺樣稿的 paper）；護眼與深色維持各自的底色。外層一起換，
+ * 手機拉過頭時露出來的才是同一個顏色。 */
+:root:has(.cp-shell[data-view='review']),
 .calendar-pilot-root:has(.cp-shell[data-view='review']) {
   background: var(--cp-paper);
 }
@@ -62,9 +70,6 @@
   display: none !important;
 }
 .cp-shell {
-  /* 狀態列一行的高度：一行字加上下內距與框。 */
-  --status-row: calc(1lh + 2 * var(--space-3xs) + 2px);
-
   width: min(1180px, calc(100% - 2rem));
   margin: 0 auto;
   padding: var(--space-md) 0 var(--space-2xl);
@@ -382,6 +387,7 @@ a.cp-button {
 /* 頁首：標題、讀取時間與重新讀取同一列；下面一句話說有幾筆要確認。 */
 .cp-head,
 .cp-review,
+.cp-undelivered,
 .cp-syncbox {
   grid-column: 1 / -1;
   min-width: 0;
@@ -446,22 +452,35 @@ a.cp-button {
   font-weight: var(--weight-bold);
   box-shadow: inset 0 0 0 1px var(--action-line-strong);
 }
-/* 還沒送到 Google 日曆的預約：在要確認的清單下面，一列一句話，沒有按鈕。 */
+/* 還沒送到 Google 日曆的預約：照樣稿排在最上面（平常沒有，有就是系統出狀況）。 */
 .cp-undelivered {
-  margin-top: var(--space-lg);
+  padding: var(--space-sm) min(var(--space-md), 5vw);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface-tint);
+  /* 這裡是整句話：照一般中文換行，放大文字時才不會有一整段超出框。 */
+  word-break: normal;
+  overflow-wrap: anywhere;
 }
 .cp-undelivered h2 {
-  margin: 0 0 var(--space-2xs);
-  font-size: var(--text-lg);
+  margin: 0;
+  font-size: var(--text-md);
 }
-.cp-undelivered p {
-  margin: var(--space-2xs) 0 0;
+.cp-undelivered > p {
+  margin: var(--space-4xs) 0 0;
 }
 .cp-undelivered .cp-list {
-  margin-top: var(--space-xs);
+  gap: var(--space-4xs);
+  margin-top: var(--space-2xs);
 }
+/* 一筆一行，不再各自加框：有幾筆也不會把要確認的第一張卡推出手機畫面。 */
 .cp-undelivered .cp-list-item {
-  gap: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0 var(--space-sm);
+  padding: 0;
+  border: 0;
+  background: none;
 }
 .cp-undelivered .cp-list-item p {
   margin: 0;
@@ -493,9 +512,13 @@ a.cp-button {
   display: grid;
   grid-template-columns:
     minmax(0, 1.15fr) minmax(0, 1.6fr)
-    minmax(11rem, 15rem);
+    15rem;
   align-items: center;
   gap: var(--space-xs) var(--space-lg);
+}
+/* 灰字疊在淡彩上：護眼的灰在較深的那一端不到 4.5:1，加深。 */
+:root[data-theme='warm'] .cp-event[data-candidate-group] {
+  --ink-muted: color-mix(in srgb, var(--ink) 82%, var(--surface));
 }
 .cp-event[data-candidate-group] .cp-main {
   min-width: 0;
@@ -579,8 +602,18 @@ a.cp-button {
 .cp-time {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: flex-end;
   gap: var(--space-xs) var(--space-md);
+}
+/* 左邊固定寬，每張卡的第二個時間才會上下對齊。 */
+.cp-time > dd:first-of-type:not(:last-child) {
+  flex: 0 0 auto;
+  max-width: 100%;
+  min-width: min(9.5rem, 100%);
+}
+/* 診所原本的時間淡一點，先看到 Google 上的新時間。 */
+.cp-time > dd:first-of-type:not(:last-child) .cp-when {
+  color: var(--ink-muted);
 }
 .cp-time > dd {
   display: grid;
@@ -595,6 +628,14 @@ a.cp-button {
 }
 .cp-time > dd + dd > * {
   grid-column: 2;
+}
+.cp-time > dd + dd::before {
+  grid-column: 1;
+  grid-row: 1 / span 2;
+  align-self: end;
+  color: var(--ink-muted);
+  content: '→' / '';
+  font-size: var(--text-lg);
 }
 .cp-value {
   display: grid;
@@ -845,6 +886,12 @@ a.cp-button {
   }
   .cp-time > dd + dd > * {
     grid-column: 1;
+  }
+  .cp-time > dd + dd::before {
+    content: none;
+  }
+  .cp-time > dd:first-of-type:not(:last-child) {
+    min-width: 0;
   }
   .cp-time > dd:has(> .cp-figure) {
     display: flex;

@@ -226,6 +226,20 @@ function isSafeBuiltAssetPath(path) {
   );
 }
 
+/** 這些來源一載入就跟著載入的檔案：不跟 `import()`，對不到的來源由報告本身報錯。 */
+export function staticallyLoaded(files, assetManifest, sources) {
+  const reached = new Set();
+  for (const source of sources) {
+    const builtPath = isPlainRecord(assetManifest)
+      ? assetManifest[source]
+      : undefined;
+    if (!isSafeBuiltAssetPath(builtPath) || !files.has(builtPath)) continue;
+    for (const path of resourceClosure(builtPath, files).reached)
+      reached.add(path);
+  }
+  return reached;
+}
+
 /**
  * Enforces the deferred employee business-tab transfer ceiling using exact
  * build-manifest entries and the same transitive resource parser as page budgets.
@@ -633,7 +647,7 @@ async function main() {
     transferSizeOf: (content) => gzipSync(content).length
   };
   // 先量延後載入的那一桶，再從日曆 session 扣掉：client 裡的 import() 會被
-  // 傳遞閉包走到，不扣就會算兩次。
+  // 傳遞閉包走到，不扣就會算兩次。兩邊都用到的模組開機就載入，算在 session。
   const onDemandReport = planDeferredBusinessAssetReport(
     files,
     assetManifest,
@@ -642,6 +656,11 @@ async function main() {
       ...common,
       sources: CALENDAR_ON_DEMAND_ASSET_SOURCES,
       capBytes: CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES,
+      exclude: staticallyLoaded(
+        files,
+        assetManifest,
+        CALENDAR_SESSION_ASSET_SOURCES
+      ),
       label: 'calendar on-demand tools'
     }
   );
