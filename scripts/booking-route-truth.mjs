@@ -27,7 +27,8 @@ export const INTERNAL_TEST_CONTROLLERS = Object.freeze([
   'ConsultantController',
   'ContactController',
   'CalendarDeliveryController',
-  'AnnouncementController'
+  'AnnouncementController',
+  'CalendarTakeoverNoticeController'
 ]);
 
 export const DEFERRED_CONTROLLERS = Object.freeze([
@@ -42,6 +43,7 @@ const CONSULTANT_CONTROLLER = INTERNAL_TEST_CONTROLLERS[3];
 const CONTACT_CONTROLLER = INTERNAL_TEST_CONTROLLERS[4];
 const CALENDAR_DELIVERY_CONTROLLER = INTERNAL_TEST_CONTROLLERS[5];
 const ANNOUNCEMENT_CONTROLLER = INTERNAL_TEST_CONTROLLERS[6];
+const TAKEOVER_NOTICE_CONTROLLER = INTERNAL_TEST_CONTROLLERS[7];
 const BOOK_PILOT_CONTROLLER = DEFERRED_CONTROLLERS[0];
 const CALENDAR_WATCH_CONTROLLER = DEFERRED_CONTROLLERS[1];
 
@@ -71,6 +73,7 @@ export function classifyBookingRouting(sources, entryPath = APP_MODULE_PATH) {
   const contactDirect = direct.has(CONTACT_CONTROLLER);
   const calendarDeliveryDirect = direct.has(CALENDAR_DELIVERY_CONTROLLER);
   const announcementDirect = direct.has(ANNOUNCEMENT_CONTROLLER);
+  const takeoverNoticeDirect = direct.has(TAKEOVER_NOTICE_CONTROLLER);
   const bookPilotDirect =
     direct.has(BOOK_PILOT_CONTROLLER) ||
     app.importedModules.includes('BookPilotModule');
@@ -95,6 +98,7 @@ export function classifyBookingRouting(sources, entryPath = APP_MODULE_PATH) {
     contactControllerDirectOnAppModule: contactDirect,
     calendarDeliveryControllerDirectOnAppModule: calendarDeliveryDirect,
     announcementControllerDirectOnAppModule: announcementDirect,
+    takeoverNoticeControllerDirectOnAppModule: takeoverNoticeDirect,
     bookPilotDirectOnAppModule: bookPilotDirect,
     calendarWatchDirectOnAppModule: watchDirect,
     internalTestAppointmentRouted:
@@ -111,7 +115,9 @@ export function classifyBookingRouting(sources, entryPath = APP_MODULE_PATH) {
       routedControllers.has(CALENDAR_DELIVERY_CONTROLLER) &&
       !calendarDeliveryDirect,
     internalTestAnnouncementRouted:
-      routedControllers.has(ANNOUNCEMENT_CONTROLLER) && !announcementDirect
+      routedControllers.has(ANNOUNCEMENT_CONTROLLER) && !announcementDirect,
+    internalTestTakeoverNoticeRouted:
+      routedControllers.has(TAKEOVER_NOTICE_CONTROLLER) && !takeoverNoticeDirect
   };
 }
 
@@ -168,6 +174,11 @@ export function deferredBookingRoutingBlockers(truth) {
   if (truth.announcementControllerDirectOnAppModule) {
     blockers.push(
       `${ANNOUNCEMENT_CONTROLLER} must not be mounted directly on AppModule.`
+    );
+  }
+  if (truth.takeoverNoticeControllerDirectOnAppModule) {
+    blockers.push(
+      `${TAKEOVER_NOTICE_CONTROLLER} must not be mounted directly on AppModule.`
     );
   }
   return blockers;
