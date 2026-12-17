@@ -852,205 +852,243 @@
           data-admin-only
         >
           <div class="section-heading">
-            <div>
-              <h2 id="schedule-heading">營業時間草稿與發布</h2>
-            </div>
-            <p class="section-description">
-              修改先進入草稿；發布後才會改變患者可預約時段。
-            </p>
-          </div>
-          <!-- 三步驟動線：說明列的 ①②③ 與下方三個區段標題（① 編輯草稿、② 比較差異、
-               ③ 發布）一一對應。發布鍵刻意**不放在最上面**：把動作和它影響
-               的東西分開放，使用者按下去之前看不到會發生什麼（Drupal 的草稿／
-               發布 UX 討論記錄過同一個問題）。 -->
-          <ol>
-            <li>
-              <strong>① 編輯草稿</strong
-              ><span>改動只進草稿，患者看到的仍是已發布版本。</span>
-            </li>
-            <li>
-              <strong>② 比較差異</strong
-              ><span>確認草稿與已發布版本的不同。</span>
-            </li>
-            <li>
-              <strong>③ 發布</strong
-              ><span>發布後才會改變患者可預約的時段。</span>
-            </li>
-          </ol>
-          <p>
+            <h2 id="schedule-heading">營業時間</h2>
             <span id="schedule-version-chip" class="status-chip is-available"
               >營業時間版本載入中</span
             >
-            <span id="schedule-draft-status" class="status-chip"
-              >沒有未發布變更</span
-            >
-          </p>
-          <h3 class="subsection-title">① 編輯草稿</h3>
-          <div class="schedule-controls">
-            <form id="weekly-form" class="control-card">
-              <h4>批次加入每週時段</h4>
-              <fieldset class="weekday-picker">
-                <legend>選擇星期</legend>
-                <label
-                  ><input id="weekday-1" type="checkbox" value="1" />週一</label
-                ><label
-                  ><input id="weekday-2" type="checkbox" value="2" />週二</label
-                ><label
-                  ><input
-                    id="weekday-3"
-                    type="checkbox"
-                    value="3"
-                    checked
-                  />週三</label
-                ><label
-                  ><input
-                    id="weekday-4"
-                    type="checkbox"
-                    value="4"
-                    checked
-                  />週四</label
-                ><label
-                  ><input
-                    id="weekday-5"
-                    type="checkbox"
-                    value="5"
-                    checked
-                  />週五</label
-                ><label
-                  ><input id="weekday-6" type="checkbox" value="6" />週六</label
-                ><label
-                  ><input id="weekday-0" type="checkbox" value="0" />週日</label
-                >
-              </fieldset>
-              <div class="inline-fields">
-                <label
-                  >開始<input
-                    id="weekly-start"
-                    type="time"
-                    value="12:00"
-                    required /></label
-                ><label
-                  >結束<input
-                    id="weekly-end"
-                    type="time"
-                    value="20:00"
-                    required
-                /></label>
-              </div>
-              <button class="button button-primary" type="submit">
-                加入營業時間草稿
-              </button>
-              <p id="weekly-form-status" class="form-status" hidden></p>
-            </form>
-            <form id="date-exception-form" class="control-card">
-              <h4>加開或休診日期</h4>
-              <label
-                >日期<input id="exception-date" type="date" required /></label
-              ><label
-                >類型<select id="exception-kind">
-                  <option value="closed">休診</option>
-                  <option value="extra_open">加開</option>
-                </select></label
-              >
-              <div id="exception-hours" class="inline-fields" hidden>
-                <label
-                  >開始<input
-                    id="exception-start"
-                    type="time"
-                    value="18:00" /></label
-                ><label
-                  >結束<input id="exception-end" type="time" value="20:00"
-                /></label>
-              </div>
-              <button class="button button-secondary" type="submit">
-                加入日期草稿
-              </button>
-              <p id="date-exception-form-status" class="form-status" hidden></p>
-            </form>
-            <form id="closure-form" class="control-card">
-              <h4>某天某段不開放</h4>
-              <p class="section-description">
-                只關當天的幾個小時，例如開會。整天休診請用「加開或休診日期」。
+            <p class="section-description">
+              改完按發布，客人才會看到新的時段。
+            </p>
+          </div>
+          <div id="draft-schedule">
+            <section class="st-block" aria-labelledby="st-weekly-title">
+              <h3 id="st-weekly-title">每週固定時段</h3>
+              <div id="schedule-weekly"></div>
+              <form id="weekly-form" class="st-bar">
+                <fieldset class="weekday-picker">
+                  <legend>加一段時間到</legend>
+                  <div class="st-chips">
+                    <label class="st-chip"
+                      ><input id="weekday-1" type="checkbox" value="1" /><span
+                        aria-hidden="true"
+                        >一</span
+                      ><span class="visually-hidden">週一</span></label
+                    ><label class="st-chip"
+                      ><input id="weekday-2" type="checkbox" value="2" /><span
+                        aria-hidden="true"
+                        >二</span
+                      ><span class="visually-hidden">週二</span></label
+                    ><label class="st-chip"
+                      ><input
+                        id="weekday-3"
+                        type="checkbox"
+                        value="3"
+                        checked
+                      /><span aria-hidden="true">三</span
+                      ><span class="visually-hidden">週三</span></label
+                    ><label class="st-chip"
+                      ><input
+                        id="weekday-4"
+                        type="checkbox"
+                        value="4"
+                        checked
+                      /><span aria-hidden="true">四</span
+                      ><span class="visually-hidden">週四</span></label
+                    ><label class="st-chip"
+                      ><input
+                        id="weekday-5"
+                        type="checkbox"
+                        value="5"
+                        checked
+                      /><span aria-hidden="true">五</span
+                      ><span class="visually-hidden">週五</span></label
+                    ><label class="st-chip"
+                      ><input id="weekday-6" type="checkbox" value="6" /><span
+                        aria-hidden="true"
+                        >六</span
+                      ><span class="visually-hidden">週六</span></label
+                    ><label class="st-chip"
+                      ><input id="weekday-0" type="checkbox" value="0" /><span
+                        aria-hidden="true"
+                        >日</span
+                      ><span class="visually-hidden">週日</span></label
+                    >
+                  </div>
+                </fieldset>
+                <div class="st-fields">
+                  <label
+                    >開始<input
+                      id="weekly-start"
+                      type="time"
+                      value="12:00"
+                      required /></label
+                  ><label
+                    >結束<input
+                      id="weekly-end"
+                      type="time"
+                      value="20:00"
+                      required
+                  /></label>
+                  <button class="button button-secondary" type="submit">
+                    加入
+                  </button>
+                </div>
+                <p id="weekly-form-status" class="form-status" hidden></p>
+              </form>
+            </section>
+            <section class="st-block" aria-labelledby="st-exception-title">
+              <h3 id="st-exception-title">特別的日子</h3>
+              <p class="st-hint">
+                加開是另外多開一段，不能和原本的時間重疊。休診會關掉一整天。
               </p>
-              <label
-                >日期<input id="closure-date" type="date" required
-              /></label>
-              <div class="inline-fields">
-                <label
-                  >開始<input
-                    id="closure-start"
-                    type="time"
-                    value="14:00"
-                    required /></label
-                ><label
-                  >結束<input
-                    id="closure-end"
-                    type="time"
-                    value="15:00"
-                    required
-                /></label>
-              </div>
-              <label
-                >原因<select id="closure-reason">
-                  <option value="meeting">會議</option>
-                  <option value="leave">休假</option>
-                  <option value="training">教育訓練</option>
-                  <option value="other">其他</option>
-                </select></label
-              >
-              <button class="button button-secondary" type="submit">
-                加入草稿
-              </button>
-              <p id="closure-form-status" class="form-status" hidden></p>
-            </form>
-            <form id="blocked-times-form" class="control-card">
-              <h4>固定不開放時間</h4>
-              <p class="section-description">
-                醫師固定行程，以逗號分隔。初診限整點／30 分，回診限 15 分／45
-                分。
+              <ul id="schedule-exceptions" class="st-list"></ul>
+              <form id="date-exception-form" class="st-bar">
+                <div class="st-fields">
+                  <label
+                    >日期<input
+                      id="exception-date"
+                      type="date"
+                      required /></label
+                  ><label
+                    >休診或加開<select id="exception-kind">
+                      <option value="closed">休診</option>
+                      <option value="extra_open">加開</option>
+                    </select></label
+                  >
+                  <span id="exception-hours" class="st-fields" hidden
+                    ><label
+                      >開始<input
+                        id="exception-start"
+                        type="time"
+                        value="18:00" /></label
+                    ><label
+                      >結束<input id="exception-end" type="time" value="20:00"
+                    /></label>
+                  </span>
+                  <button class="button button-secondary" type="submit">
+                    加入
+                  </button>
+                </div>
+                <p
+                  id="date-exception-form-status"
+                  class="form-status"
+                  hidden
+                ></p>
+              </form>
+            </section>
+            <section class="st-block" aria-labelledby="st-closure-title">
+              <h3 id="st-closure-title">某天某段不開放</h3>
+              <p class="st-hint">只關當天的幾個小時，例如開會。</p>
+              <ul id="schedule-closures" class="st-list"></ul>
+              <form id="closure-form" class="st-bar">
+                <div class="st-fields">
+                  <label
+                    >日期<input id="closure-date" type="date" required /></label
+                  ><label
+                    >開始<input
+                      id="closure-start"
+                      type="time"
+                      value="14:00"
+                      required /></label
+                  ><label
+                    >結束<input
+                      id="closure-end"
+                      type="time"
+                      value="15:00"
+                      required /></label
+                  ><label
+                    >原因<select id="closure-reason">
+                      <option value="meeting">會議</option>
+                      <option value="leave">休假</option>
+                      <option value="training">教育訓練</option>
+                      <option value="other">其他</option>
+                    </select></label
+                  >
+                  <button class="button button-secondary" type="submit">
+                    加入
+                  </button>
+                </div>
+                <p id="closure-form-status" class="form-status" hidden></p>
+              </form>
+            </section>
+            <section class="st-block" aria-labelledby="st-blocked-title">
+              <h3 id="st-blocked-title">營業時間內也不開放的時段</h3>
+              <p class="st-hint">
+                醫師固定有事的時間。初診是整點或 30 分，回診是 15 分或 45 分。
               </p>
-              <label
-                >初診不開放<input
-                  id="blocked-initial"
-                  autocomplete="off" /></label
-              ><label
-                >回診不開放<input id="blocked-follow-up" autocomplete="off"
-              /></label>
-              <button class="button button-secondary" type="submit">
-                套用至草稿
-              </button>
+              <div id="blocked-times-form">
+                <form class="st-row" data-blocked-kind="initial">
+                  <b>初診</b>
+                  <span id="blocked-initial-list" class="st-chips"></span>
+                  <span class="st-fields"
+                    ><input
+                      id="blocked-initial"
+                      type="time"
+                      step="900"
+                      aria-label="初診不開放的時間"
+                      required
+                    /><button class="button button-secondary" type="submit">
+                      加入
+                    </button></span
+                  >
+                </form>
+                <form class="st-row" data-blocked-kind="follow_up">
+                  <b>回診</b>
+                  <span id="blocked-follow-up-list" class="st-chips"></span>
+                  <span class="st-fields"
+                    ><input
+                      id="blocked-follow-up"
+                      type="time"
+                      step="900"
+                      aria-label="回診不開放的時間"
+                      required
+                    /><button class="button button-secondary" type="submit">
+                      加入
+                    </button></span
+                  >
+                </form>
+              </div>
               <p id="blocked-times-form-status" class="form-status" hidden></p>
-            </form>
+            </section>
           </div>
-          <h3 class="subsection-title">② 比較差異</h3>
-          <div class="schedule-compare">
-            <article>
-              <h4>已發布<span>患者現在看到的</span></h4>
-              <div id="published-schedule"></div>
-            </article>
-            <article class="schedule-draft-panel">
-              <h4>目前草稿<span>發布後才會生效</span></h4>
-              <div id="draft-schedule"></div>
-            </article>
-          </div>
-          <h3 class="subsection-title">③ 發布</h3>
-          <!-- 發布鍵就放在比較的正下方：要決定「發不發布」，眼睛必須先看得到
-               差在哪裡。 -->
-          <div class="schedule-toolbar">
-            <button
-              id="discard-schedule"
-              class="button button-secondary"
-              type="button"
-            >
-              捨棄草稿</button
-            ><button
-              id="publish-schedule"
-              class="button button-primary"
-              type="button"
-            >
-              發布這份草稿
-            </button>
+          <div
+            id="schedule-dock"
+            class="st-dock"
+            role="region"
+            aria-label="營業時間草稿與發布"
+            hidden
+          >
+            <div class="st-dock-main">
+              <span id="schedule-draft-status" class="status-chip"
+                >有還沒發布的修改</span
+              >
+              <details id="schedule-diff" class="st-diff">
+                <summary class="button button-tertiary">看差異</summary>
+                <div id="schedule-diff-list"></div>
+              </details>
+            </div>
+            <p
+              id="schedule-publish-blocked"
+              class="st-blocked"
+              role="alert"
+              hidden
+            ></p>
             <p id="schedule-toolbar-status" class="form-status" hidden></p>
+            <div class="st-dock-actions">
+              <button
+                id="discard-schedule"
+                class="button button-secondary"
+                type="button"
+              >
+                放棄</button
+              ><button
+                id="publish-schedule"
+                class="button button-primary"
+                type="button"
+              >
+                發布
+              </button>
+            </div>
           </div>
         </section>
 
@@ -1061,11 +1099,9 @@
           aria-labelledby="case-heading"
         >
           <div class="section-heading">
-            <div>
-              <h2 id="case-heading">個管指派</h2>
-            </div>
+            <h2 id="case-heading">個管</h2>
             <p class="section-description">
-              完成到診後可首次指派個管師；目前個管師會清楚顯示，後續改派限主管。
+              看完診的客人可以指派一位個管師，之後要換人只有主管能改。
             </p>
           </div>
           <p id="case-summary" class="result-summary" aria-live="polite">
@@ -1082,79 +1118,77 @@
           data-admin-only
         >
           <div class="section-heading">
-            <div>
-              <h2 id="accounts-heading">員工帳號與權限</h2>
-            </div>
+            <h2 id="accounts-heading">人員與權限</h2>
             <p class="section-description">
-              目前只模擬帳號生命週期；正式版由後端 Authentication 驗證。
+              目前只在這個瀏覽器模擬帳號，正式版由後端驗證。
             </p>
           </div>
-          <div class="governance-grid">
-            <form id="account-form" class="control-card">
-              <h3>新增帳號</h3>
-              <label
-                >帳號標籤<input
-                  id="account-label"
-                  maxlength="24"
-                  required /></label
-              ><label
-                >角色<select id="account-role">
-                  <option value="front_desk">櫃台員工</option>
-                  <option value="manager">主管</option>
-                </select></label
-              ><button class="button button-primary" type="submit">
-                建立帳號
-              </button>
+          <section
+            class="st-block governance-grid"
+            aria-labelledby="st-accounts-title"
+          >
+            <h3 id="st-accounts-title">員工帳號</h3>
+            <p id="account-summary" class="st-hint" aria-live="polite">
+              0 個帳號
+            </p>
+            <div id="account-list"></div>
+            <form id="account-form" class="st-bar">
+              <div class="st-fields">
+                <label
+                  >帳號名稱<input
+                    id="account-label"
+                    maxlength="24"
+                    autocomplete="off"
+                    required /></label
+                ><label
+                  >身分<select id="account-role">
+                    <option value="front_desk">櫃台員工</option>
+                    <option value="manager">主管</option>
+                  </select></label
+                ><button class="button button-secondary" type="submit">
+                  建立帳號
+                </button>
+              </div>
               <p id="account-form-status" class="form-status" hidden></p>
             </form>
-            <!-- 摘要與清單必須包在同一個容器裡：`.governance-grid` 是兩欄格線，
-                 三個直接子元素會讓表格被擠到第二列第一欄，右邊留下一大片空白
-                 （2026-07-25 截圖回報）。 -->
-            <div class="governance-list">
-              <p id="account-summary" class="result-summary" aria-live="polite">
-                0 個帳號
-              </p>
-              <div id="account-list"></div>
-            </div>
-          </div>
-
+          </section>
           <!-- 權限委派：把某項只屬於管理者的動作，憑授權碼開放給其他角色。
                授權碼可以有多組並各自開關——一支被看到、一位離職，停掉那一組
                就好，不必換掉全部人的。 -->
-          <div class="governance-grid">
-            <form id="delegation-form" class="control-card">
-              <h3>刪除預約的授權碼</h3>
-              <p class="field-hint">
-                櫃台預設不能刪除預約。開啟後，櫃台每次刪除都必須輸入下列其中一組
-                授權碼，稽核會記錄用了哪一組。
-              </p>
-              <label
-                >授權碼名稱<input id="delegation-label" maxlength="30" required
-              /></label>
-              <label
-                >授權碼<input
-                  id="delegation-secret"
-                  type="password"
-                  autocomplete="off"
-                  minlength="6"
-                  required
-              /></label>
-              <button class="button button-primary" type="submit">
-                新增授權碼
-              </button>
+          <section
+            class="st-block governance-grid"
+            aria-labelledby="st-delegation-title"
+          >
+            <h3 id="st-delegation-title">讓櫃台可以刪除預約</h3>
+            <p class="st-hint">
+              櫃台平常不能刪除。給他們授權碼，刪除時要輸入，紀錄會寫下用了哪一組。
+            </p>
+            <p id="delegation-summary" class="st-hint" aria-live="polite">
+              尚未設定
+            </p>
+            <div id="delegation-list"></div>
+            <form id="delegation-form" class="st-bar">
+              <div class="st-fields">
+                <label
+                  >這組給誰用<input
+                    id="delegation-label"
+                    maxlength="30"
+                    autocomplete="off"
+                    required /></label
+                ><label
+                  >授權碼<input
+                    id="delegation-secret"
+                    type="password"
+                    autocomplete="off"
+                    minlength="6"
+                    required /></label
+                ><button class="button button-secondary" type="submit">
+                  新增授權碼
+                </button>
+              </div>
               <p id="delegation-form-status" class="form-status" hidden></p>
             </form>
-            <div class="governance-list">
-              <p
-                id="delegation-summary"
-                class="result-summary"
-                aria-live="polite"
-              >
-                尚未設定
-              </p>
-              <div id="delegation-list"></div>
-            </div>
-          </div>
+          </section>
         </section>
 
         <section
@@ -1165,45 +1199,65 @@
           data-admin-only
         >
           <div class="section-heading">
-            <div>
-              <h2 id="communications-heading">患者公告、維護與發布紀錄</h2>
-            </div>
+            <h2 id="communications-heading">公告與維護</h2>
             <p class="section-description">
-              高風險操作提供確認，維護模式支援開始與自動恢復時間。
+              維護模式可以設開始與自動恢復的時間。
             </p>
           </div>
-          <div class="release-grid">
-            <form id="announcement-form" class="control-card">
-              <h3>患者端公告</h3>
-              <label
-                >狀態<select id="announcement-status">
-                  <option value="published">發布</option>
-                  <option value="draft">草稿</option>
-                </select></label
-              ><label
-                >標題<input
-                  id="announcement-title"
-                  maxlength="40"
-                  required /></label
-              ><label
-                >內容<textarea
-                  id="announcement-body"
-                  maxlength="160"
-                  rows="3"
-                  required
-                ></textarea></label
-              ><button class="button button-primary" type="submit">
-                儲存公告
-              </button>
-              <p id="announcement-form-status" class="form-status" hidden></p>
-            </form>
-            <form id="maintenance-form" class="control-card">
-              <h3>維護模式</h3>
+          <section class="st-block" aria-labelledby="st-announcement-title">
+            <h3 id="st-announcement-title">預約頁上的公告</h3>
+            <div class="st-split">
+              <form id="announcement-form" class="st-stack">
+                <label
+                  >狀態<select id="announcement-status">
+                    <option value="published">發布</option>
+                    <option value="draft">草稿</option>
+                  </select></label
+                ><label
+                  >標題<input
+                    id="announcement-title"
+                    maxlength="40"
+                    required /></label
+                ><label
+                  >內容<textarea
+                    id="announcement-body"
+                    maxlength="160"
+                    rows="3"
+                    required
+                  ></textarea>
+                </label>
+                <p class="st-hint">
+                  不要寫客人的姓名電話，也不要寫療效或優惠。換行會變成新的一段。
+                </p>
+                <div class="st-acts">
+                  <button class="button button-primary" type="submit">
+                    儲存公告
+                  </button>
+                </div>
+                <p id="announcement-form-status" class="form-status" hidden></p>
+              </form>
+              <div class="st-preview">
+                <p class="st-mute">客人會看到</p>
+                <div
+                  id="announcement-preview"
+                  class="st-card"
+                  aria-live="polite"
+                ></div>
+              </div>
+            </div>
+          </section>
+          <section
+            id="maintenance-block"
+            class="st-block"
+            aria-labelledby="st-maintenance-title"
+          >
+            <h3 id="st-maintenance-title">暫停預約頁</h3>
+            <form id="maintenance-form" class="st-stack">
               <label class="switch-row"
                 ><input
                   id="maintenance-enabled"
                   type="checkbox"
-                />啟用患者端維護畫面</label
+                />暫停客人的預約頁</label
               ><label
                 >標題<input
                   id="maintenance-title"
@@ -1223,58 +1277,59 @@
               ><label
                 >預計恢復<input
                   id="maintenance-resume-at"
-                  type="datetime-local" /></label
-              ><button class="button button-secondary" type="submit">
-                預覽並套用
-              </button>
+                  type="datetime-local"
+              /></label>
+              <div class="st-acts">
+                <button class="button button-secondary" type="submit">
+                  預覽並套用
+                </button>
+              </div>
               <p id="maintenance-form-status" class="form-status" hidden></p>
             </form>
-            <form id="release-form" class="control-card">
-              <h3>發布紀錄</h3>
-              <label
-                >版本<input
-                  id="release-version"
-                  type="text"
-                  maxlength="24"
-                  placeholder="例：12 月營業時間"
-                  required /></label
-              ><label
-                >摘要<textarea
-                  id="release-summary"
-                  maxlength="120"
-                  rows="3"
-                  required
-                >
+          </section>
+          <section class="st-block" aria-labelledby="st-release-title">
+            <h3 id="st-release-title">發布紀錄</h3>
+            <p id="release-list-summary" class="st-hint" aria-live="polite">
+              0 筆發布紀錄
+            </p>
+            <div id="release-list" class="release-list"></div>
+            <form id="release-form" class="st-bar">
+              <div class="st-fields">
+                <label
+                  >版本<input
+                    id="release-version"
+                    type="text"
+                    maxlength="24"
+                    autocomplete="off"
+                    placeholder="例：12 月營業時間"
+                    required /></label
+                ><label class="st-grow"
+                  >改了什麼<textarea
+                    id="release-summary"
+                    maxlength="120"
+                    rows="2"
+                    required
+                  >
 初診／回診分流掛號與備註欄位</textarea></label
-              ><button class="button button-secondary" type="submit">
-                新增紀錄
-              </button>
+                ><button class="button button-secondary" type="submit">
+                  新增紀錄
+                </button>
+              </div>
               <p id="release-form-status" class="form-status" hidden></p>
             </form>
-          </div>
-          <p
-            id="release-list-summary"
-            class="result-summary"
-            aria-live="polite"
-          >
-            0 筆發布紀錄
-          </p>
-          <div id="release-list" class="release-list"></div>
-          <details>
-            <summary>測試資料／進階設定</summary>
-            <div>
-              <h3>危險區域</h3>
-              <p>
-                只用於合成測試。清除後，這個瀏覽器內的預約、患者、營業時間草稿與操作紀錄都會重設。
-              </p>
-              <button
-                id="reset-state"
-                class="button button-danger-outline"
-                type="button"
-              >
-                清除全部本機測試資料
-              </button>
-            </div>
+          </section>
+          <details class="st-fold st-danger">
+            <summary>清除測試資料</summary>
+            <p>
+              只用於合成測試。清除後，這個瀏覽器內的預約、患者、營業時間草稿與操作紀錄都會重設。
+            </p>
+            <button
+              id="reset-state"
+              class="button button-danger-outline"
+              type="button"
+            >
+              清除全部本機測試資料
+            </button>
           </details>
         </section>
 
@@ -1286,52 +1341,69 @@
           data-admin-only
         >
           <div class="section-heading">
-            <div>
-              <h2 id="audit-heading">稽核與投影意圖</h2>
-            </div>
-            <p class="section-description">
-              可依事件類型快速理解目前瀏覽器中的操作歷史。
-            </p>
+            <h2 id="audit-heading">操作紀錄</h2>
+            <p class="section-description">只列出這個瀏覽器裡的操作。</p>
           </div>
-          <div class="filter-bar">
-            <label
-              >稽核篩選<select id="audit-filter">
-                <option value="all">全部事件</option>
-                <option value="appointment">預約事件</option>
-                <option value="schedule">營業時間事件</option>
-                <option value="governance">治理事件</option>
-              </select></label
+          <div
+            id="audit-filter"
+            class="st-chips"
+            role="group"
+            aria-label="篩選"
+          >
+            <button
+              class="st-chip"
+              type="button"
+              data-audit-filter="all"
+              aria-pressed="true"
             >
+              全部</button
+            ><button
+              class="st-chip"
+              type="button"
+              data-audit-filter="appointment"
+              aria-pressed="false"
+            >
+              預約</button
+            ><button
+              class="st-chip"
+              type="button"
+              data-audit-filter="schedule"
+              aria-pressed="false"
+            >
+              營業時間</button
+            ><button
+              class="st-chip"
+              type="button"
+              data-audit-filter="governance"
+              aria-pressed="false"
+            >
+              管理
+            </button>
           </div>
-          <div class="events-grid">
-            <article class="event-panel">
-              <h3>稽核事件</h3>
-              <div id="audit-events"></div>
-            </article>
-            <article class="event-panel">
-              <h3>日曆投影意圖</h3>
-              <p class="section-description">
-                示範用：這裡不會真的連到 Google
-                日曆。同步失敗的項目可按「重新排入」再試一次。
-              </p>
-              <div class="outbox-toolbar">
-                <label class="switch-row"
-                  ><input
-                    id="outbox-fail-next"
-                    type="checkbox"
-                  />讓下次同步失敗</label
-                ><button
-                  id="outbox-simulate"
-                  class="button button-secondary"
-                  type="button"
-                >
-                  模擬一次日曆同步
-                </button>
-                <p id="outbox-form-status" class="form-status" hidden></p>
-              </div>
-              <ol id="outbox-jobs" class="event-list"></ol>
-            </article>
-          </div>
+          <div id="audit-events" class="st-log"></div>
+          <details class="st-fold">
+            <summary>日曆同步（維護用）</summary>
+            <p class="st-hint">
+              示範用：這裡不會真的連到 Google
+              日曆。同步失敗的項目可按「重新排入」再試一次。
+            </p>
+            <div class="st-bar">
+              <label class="switch-row"
+                ><input
+                  id="outbox-fail-next"
+                  type="checkbox"
+                />讓下次同步失敗</label
+              ><button
+                id="outbox-simulate"
+                class="button button-secondary"
+                type="button"
+              >
+                模擬一次日曆同步
+              </button>
+              <p id="outbox-form-status" class="form-status" hidden></p>
+            </div>
+            <div id="outbox-jobs"></div>
+          </details>
         </section>
 
         <section
@@ -1341,7 +1413,7 @@
           aria-labelledby="business-heading"
           data-admin-only
         >
-          <h2 id="business-heading" class="visually-hidden">商務與驗收</h2>
+          <h2 id="business-heading" class="visually-hidden">用量與匯出</h2>
           <p id="business-availability" role="status" aria-live="polite">
             商務與驗收需連線診所測試伺服器才能使用。
           </p>
