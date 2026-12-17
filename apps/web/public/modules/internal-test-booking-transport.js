@@ -269,6 +269,11 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
           : {}),
         ...(typeof body.noticeChannel === 'string' && body.noticeChannel !== ''
           ? { noticeChannel: body.noticeChannel }
+          : {}),
+        // 接手日曆上手打的事件：只送候選編號，事件編號與版本由伺服器自己讀。
+        ...(typeof body.calendarCandidateId === 'string' &&
+        body.calendarCandidateId !== ''
+          ? { calendarCandidateId: body.calendarCandidateId }
           : {})
       }
     };
