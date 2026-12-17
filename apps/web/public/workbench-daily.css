@@ -188,7 +188,7 @@
 .appt-head {
   border-bottom: 1px solid var(--line);
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   padding-bottom: var(--space-3xs);
 }
 .appt-head > span:first-child {
@@ -356,7 +356,7 @@
 .appt-chip {
   background: var(--tint-leaf-1);
   border-radius: var(--radius-xs);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   line-height: var(--leading-body);
   overflow-wrap: anywhere;
   padding: 0 var(--space-2xs);
@@ -447,7 +447,7 @@
   align-items: center;
   color: var(--forest);
   display: flex;
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   font-weight: var(--weight-bold);
   gap: var(--space-xs);
   list-style: none;
@@ -521,7 +521,7 @@
 }
 .appt-facts dt {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
 }
 .appt-facts dd {
   font-weight: var(--weight-bold);
@@ -538,7 +538,7 @@
 }
 .appt-notes-label {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   font-weight: var(--weight-bold);
 }
 .appt-notes .tag-picker {
@@ -568,6 +568,8 @@
   justify-content: flex-end;
 }
 .appt-card-btn {
+  white-space: nowrap;
+  min-height: var(--control-height-md);
   background: var(--surface);
   border: 1px solid var(--field-border);
   color: var(--ink);
@@ -632,7 +634,7 @@
 }
 .appt-count {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   margin: 0;
 }
 .appt-error {
@@ -650,7 +652,7 @@
 }
 .appt-line > .visit-not-due-hint {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   grid-column: 2 / -1;
 }
 
@@ -1089,8 +1091,8 @@
 .today-step,
 .today-pick {
   align-items: center;
-  background: none;
-  border: 0;
+  background: var(--surface);
+  border: 1px solid var(--field-border);
   border-radius: var(--radius-sm);
   color: var(--ink);
   cursor: pointer;
@@ -1109,6 +1111,12 @@
 .today-pick:hover {
   background: var(--tint-quiet-1);
 }
+/* 藏起來的原生日期欄：命中區仍要 44px（手機矩陣的 target44）。 */
+#today-date {
+  height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  width: var(--control-height-md);
+}
 
 /* 摘要列：一般字重，後面接「14:10 更新」；提醒膠囊與摘要同一列。 */
 #today-summary,
@@ -1117,7 +1125,7 @@
 }
 .today-updated {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   margin-left: var(--space-xs);
 }
 .task-pill {
@@ -1309,7 +1317,7 @@
     margin: 0;
   }
   #today-summary {
-    font-size: var(--text-micro);
+    font-size: var(--text-body);
   }
   .task-pill .status-icon {
     display: none;
@@ -1399,7 +1407,7 @@
   }
   .appt-row.is-find .appt-when,
   .appt-row.is-find .phone-tail {
-    font-size: var(--text-micro);
+    font-size: var(--text-body);
     white-space: nowrap;
   }
   .find-tools label:has(#appointment-sort) {
@@ -1423,4 +1431,10 @@
 /* F-W12-30：深色底上 0.55 不透明度的停用字對比偏低。 */
 :root[data-theme='dark'] [data-appointment-card] [aria-disabled='true'] {
   opacity: 0.75;
+}
+
+/* 刪除理由的下拉：命中區要滿 44px（手機矩陣 target44）。 */
+.confirm-dialog-reason select {
+  flex-shrink: 0;
+  min-height: var(--control-height-md);
 }

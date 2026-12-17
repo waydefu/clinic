@@ -557,217 +557,17 @@
       "audit"
     ],
     "known": {
-      "LS667": [
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip.status-confirmed"
-      ],
-      "M320": [
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip.status-confirmed"
-      ],
-      "M390": [
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip.status-confirmed"
-      ],
-      "M390s": [
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip.status-confirmed"
-      ],
+      "LS667": ["span#schedule-version-chip.status-chip", "span.nowrap"],
+      "M320": ["span#schedule-version-chip.status-chip", "span.nowrap"],
+      "M390": ["span#schedule-version-chip.status-chip", "span.nowrap"],
+      "M390s": ["span#schedule-version-chip.status-chip", "span.nowrap"],
       "T1024": [
         "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
         "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip.status-confirmed",
         "span.wv-event-copy > span",
         "span.wv-event-copy > strong"
       ],
-      "W600": [
-        "span#schedule-version-chip.status-chip",
-        "span.appointment-kind",
-        "span.nowrap",
-        "span.shortcut-hint",
-        "span.shortcut-hint > kbd",
-        "span.status-chip.status-confirmed"
-      ]
-    }
-  },
-  {
-    "surface": "workbench",
-    "check": "target44",
-    "owner": "W2／T200",
-    "since": "2026-12-03",
-    "why": "小於 44px 的控制項（1024 寬 6 種、手機 5 種，W2 合併後重登）：通知面板「×」25×21、表頭排序鈕高 26px、全選高 21px",
-    "states": [
-      "notifications",
-      "appointments-one",
-      "action-menu",
-      "confirm-dialog",
-      "appointments-longest-name",
-      "appointments-many",
-      "week-view",
-      "appointments-zero",
-      "booking-form"
-    ],
-    "known": {
-      "LS667": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ],
-      "M320": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ],
-      "M390": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ],
-      "M390s": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ],
-      "T1024": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "input#appointment-select-all「全選本頁顯示的預約」"
-      ],
-      "W600": [
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」"
-      ]
-    }
-  },
-  {
-    "surface": "workbench",
-    "check": "shape",
-    "owner": "W2",
-    "since": "2026-12-03",
-    "why": "沒有外框、底色或底線：表頭排序鈕、「更多處置」選單項目、取消與刪除的文字按鈕（affordance.spec 的例外已排除）",
-    "states": [
-      "overview",
-      "more-panel",
-      "notifications",
-      "appointments-zero",
-      "booking-form",
-      "appointments-one",
-      "action-menu",
-      "confirm-dialog",
-      "appointments-longest-name",
-      "appointments-many",
-      "week-view",
-      "schedule",
-      "cases",
-      "accounts",
-      "audit"
-    ],
-    "known": {
-      "LS667": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "M320": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "M390": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "M390s": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "T1024": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ],
-      "W600": [
-        "button.danger-text「刪除紀錄」",
-        "button.danger-text「取消預約」",
-        "button.sort-button「患者」",
-        "button.sort-button「掛號別」",
-        "button.sort-button「時間」",
-        "button.sort-button「狀態」",
-        "button.sort-button「療程」",
-        "div.action-menu-list > button「列印初診基本資料」",
-        "div.action-menu-list > button「改期」",
-        "div.action-menu-list > button「未到」"
-      ]
+      "W600": ["span#schedule-version-chip.status-chip", "span.nowrap"]
     }
   },
   {
@@ -818,24 +618,6 @@
         "form.cp-correction > fieldset > legend",
         "span.cp-when > span"
       ]
-    }
-  },
-  {
-    "surface": "workbench",
-    "check": "clipped",
-    "owner": "W2 後續",
-    "since": "2026-12-03",
-    "why": "手機版表頭視覺隱藏成 1×1，但排序鈕仍可聚焦；W2 調整欄寬後，320 寬「狀態」排序鈕的版面位置跨在視窗右緣（298–332／320）。手機是否提供排序、隱藏表頭是否改成不可聚焦，另案決定",
-    "states": [
-      "action-menu",
-      "appointments-longest-name",
-      "appointments-many",
-      "appointments-one",
-      "confirm-dialog",
-      "week-view"
-    ],
-    "known": {
-      "M320": ["button.sort-button「狀態」"]
     }
   }
 ]
