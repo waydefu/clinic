@@ -17,6 +17,7 @@ import {
   assertFollowUpBookable,
   assertPatientNotArchived,
   PATIENT_COLLECTIONS,
+  preLaunchFollowUpGranted,
   type PreparedPatientIntake
 } from '../../patients/patient-directory.js';
 import type {
@@ -121,6 +122,10 @@ export async function reserveBooking(
     );
     const patientBookingGuard = patientGuardSnapshotOf(patientGuardDocument);
     const followUpStateData = followUpStateDocument.data() ?? {};
+    // True only when staff registered a patient from before the system and the
+    // patient has no recorded round: this booking then stands in for the
+    // entitlement. That also means there is no source appointment to copy.
+    let preLaunchGrant = false;
     if (request.bookingKind === 'follow_up') {
       const activeId = followUpActivePointerId(followUpStateData);
       const activeAppointment =
@@ -146,9 +151,13 @@ export async function reserveBooking(
           sourceId,
           request.patientId
         ));
+      preLaunchGrant =
+        effective.kind !== 'invalid' &&
+        preLaunchFollowUpGranted(options.preLaunchPatient === true, state);
       assertFollowUpBookable(
         sourceOwnerCompatible ? state : undefined,
-        request.bookingKind
+        request.bookingKind,
+        preLaunchGrant
       );
     }
     if (options.consultantId !== undefined)
@@ -283,6 +292,8 @@ export async function reserveBooking(
         {
           required: true,
           activeFollowUpAppointmentId: plan.appointment.id,
+          // Where the entitlement came from; there is no source appointment.
+          ...(preLaunchGrant ? { origin: 'pre_launch' } : {}),
           updatedAt: request.requestedAt
         },
         { merge: true }

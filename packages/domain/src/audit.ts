@@ -5,6 +5,13 @@ import { assertUtcTimestamp } from './timestamp.js';
 
 export const AUDIT_SCHEMA_VERSION = 2 as const;
 
+/**
+ * OWNER-ANSWERS-2026-12-17: the `reasonCode` of the `appointment_confirmed`
+ * event for a follow-up that staff registered for a patient who came before
+ * the system existed. A code only, never a person's data.
+ */
+export const PRE_LAUNCH_PATIENT_AUDIT_REASON = 'pre_launch_patient';
+
 export type AuditAction =
   | 'appointment_confirmed'
   | 'cancellation_requested'
@@ -14,6 +21,8 @@ export type AuditAction =
   | 'appointment_no_show'
   /** C-03: a manager restored a `no_show` appointment; `reasonCode` is the closed reason. */
   | 'appointment_no_show_corrected'
+  /** OWNER-ANSWERS-2026-12-17: a manager took an arrival back to `confirmed`; `reasonCode` is the closed reason. */
+  | 'appointment_arrival_corrected'
   | 'appointment_rescheduled'
   /**
    * Deleting a record removes it from the operational view; the audit event is

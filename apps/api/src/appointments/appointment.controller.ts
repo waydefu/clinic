@@ -14,6 +14,8 @@ import {
   AssignConsultantResponseSchema,
   CancelAppointmentRequestSchema,
   CancelAppointmentRouteRequestSchema,
+  CorrectArrivalRequestSchema,
+  CorrectArrivalResponseSchema,
   CorrectNoShowRequestSchema,
   CorrectNoShowResponseSchema,
   CreateAppointmentRequestSchema,
@@ -302,6 +304,24 @@ export class AppointmentController {
       await this.appointments.correctNoShow(
         pathParam(OpaqueIdentifierSchema, appointmentId),
         CorrectNoShowRequestSchema.parse(body),
+        authentication
+      )
+    );
+  }
+
+  @Post(':appointmentId/arrival-correction')
+  public async correctArrival(
+    @Param('appointmentId') appointmentId: string,
+    @Body() body: unknown,
+    @Req() request: AuthenticatableRequest
+  ) {
+    this.assertInternalTestGate();
+    const authentication = await this.authenticateAndLimit(request, true);
+    return admitResponse(
+      CorrectArrivalResponseSchema,
+      await this.appointments.correctArrival(
+        pathParam(OpaqueIdentifierSchema, appointmentId),
+        CorrectArrivalRequestSchema.parse(body),
         authentication
       )
     );

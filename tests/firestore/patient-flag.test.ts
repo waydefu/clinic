@@ -28,10 +28,12 @@ const ACTOR = 'actor_manager_001';
 const APPOINTMENT = 'appointment_001';
 const PATIENT = 'patient_001';
 
-const setFlag = (flagged: boolean, key: string) =>
+const REASON = '合成原因甲';
+
+const setFlag = (flagged: boolean, key: string, reason = REASON) =>
   bookings.setPatientFlag({
     appointmentId: APPOINTMENT,
-    flagged,
+    ...(flagged ? { flagged, reason } : { flagged }),
     audit: {
       actorId: ACTOR,
       actorRole: 'manager',
@@ -45,7 +47,8 @@ const setFlag = (flagged: boolean, key: string) =>
       key,
       actorId: ACTOR,
       appointmentId: APPOINTMENT,
-      flagged
+      flagged,
+      ...(flagged ? { reason } : {})
     })
   });
 const patientRef = () =>
@@ -92,16 +95,26 @@ describe('patient flag (DEMO-REQUESTS-2026-12-14)', () => {
     await setFlag(true, 'flag_request_0001');
     expect((await patientRef().get()).data()).toMatchObject({
       name: '合成患者甲',
-      patientFlaggedAt: NOW
+      patientFlaggedAt: NOW,
+      patientFlagReason: REASON
     });
     expect((await directory.readContacts([PATIENT])).get(PATIENT)).toEqual({
       name: '合成患者甲',
-      flagged: true
+      flagged: true,
+      flagReason: REASON
     });
     await setFlag(false, 'flag_request_0002');
-    expect((await patientRef().get()).data()).not.toHaveProperty(
-      'patientFlaggedAt'
-    );
+    const cleared = (await patientRef().get()).data();
+    expect(cleared).not.toHaveProperty('patientFlaggedAt');
+    expect(cleared).not.toHaveProperty('patientFlagReason');
+    // The reason is in no audit event.
+    expect(
+      JSON.stringify(
+        (await db.collection(COLLECTIONS.auditEvents).get()).docs.map((doc) =>
+          doc.data()
+        )
+      )
+    ).not.toContain(REASON);
     expect(await actions()).toEqual([
       'patient_flag_cleared',
       'patient_flag_set'

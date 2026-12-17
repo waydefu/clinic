@@ -56,6 +56,12 @@ export type Permission =
   // C-03: the manager restores a no-show. MAINTAINER-ROLE-2026-12-15 adds
   // system_admin.
   | 'correct_no_show'
+  // OWNER-ANSWERS-2026-12-17: take a wrongly marked arrival back to confirmed on
+  // the appointment's own day. Manager and system_admin only, like no-show.
+  | 'correct_arrival'
+  // OWNER-ANSWERS-2026-12-17: register a patient who came before the system
+  // existed and book their follow-up. Counter, manager and maintainer only.
+  | 'create_pre_launch_follow_up'
   | 'update_appointment_notes'
   // DEMO-FOLLOWUP-2026-12-15: the consultant assigned before the visit. Not
   // `assign_case_manager`, and not the `consultant` role.
@@ -115,6 +121,7 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'confirm_cancellation',
     'complete_visit',
     'reschedule_appointment',
+    'create_pre_launch_follow_up',
     'update_appointment_notes',
     'read_consultants',
     'assign_consultant',
@@ -136,6 +143,8 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'reschedule_appointment',
     'delete_appointment',
     'correct_no_show',
+    'correct_arrival',
+    'create_pre_launch_follow_up',
     'update_appointment_notes',
     'read_consultants',
     'manage_consultants',
@@ -163,6 +172,8 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'reschedule_appointment',
     'delete_appointment',
     'correct_no_show',
+    'correct_arrival',
+    'create_pre_launch_follow_up',
     'update_appointment_notes',
     'read_consultants',
     'manage_consultants',

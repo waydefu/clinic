@@ -309,6 +309,25 @@ describe('createRbacAppointmentPolicy', () => {
     }
   });
 
+  it('lets only a manager or the system_admin maintainer correct an arrival (OWNER-ANSWERS-2026-12-17)', async () => {
+    for (const role of ['manager', 'system_admin'] as const)
+      await expect(
+        policyFor(role).assertCanCorrectArrival(context())
+      ).resolves.toBeUndefined();
+    for (const role of [
+      'front_desk',
+      'consultant',
+      'physician',
+      'patient',
+      'auditor',
+      'service_account'
+    ] as const) {
+      await expect(
+        policyFor(role).assertCanCorrectArrival(context())
+      ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    }
+  });
+
   it('resolves the opaque role through the injected resolver rather than guessing', async () => {
     const resolveRole = vi.fn<
       (context: AuthenticationContext) => CandidateRole

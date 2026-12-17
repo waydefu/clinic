@@ -37,6 +37,7 @@ export function createAppointmentIdempotency(input: {
   readonly itemIds?: readonly string[];
   readonly consultantId?: string;
   readonly noticeChannel?: string;
+  readonly preLaunchPatient?: true;
 }): IdempotencyContext {
   return contextFor(input.key, input.actorId, CREATE_SCOPE, [
     input.patientId,
@@ -51,7 +52,8 @@ export function createAppointmentIdempotency(input: {
       : [`consultant:${input.consultantId}`]),
     ...(input.noticeChannel === undefined
       ? []
-      : [`notice:${input.noticeChannel}`])
+      : [`notice:${input.noticeChannel}`]),
+    ...(input.preLaunchPatient === true ? ['pre_launch_patient'] : [])
   ]);
 }
 
@@ -138,6 +140,19 @@ export function correctNoShowIdempotency(input: {
   ]);
 }
 
+export function correctArrivalIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly appointmentId: string;
+  readonly reasonCode: string;
+}): IdempotencyContext {
+  const scope = `appointment:${input.appointmentId}:correct-arrival`;
+  return contextFor(input.key, input.actorId, scope, [
+    input.appointmentId,
+    input.reasonCode
+  ]);
+}
+
 export function notesAppointmentIdempotency(input: {
   readonly key: string;
   readonly actorId: string;
@@ -171,11 +186,14 @@ export function patientFlagIdempotency(input: {
   readonly actorId: string;
   readonly appointmentId: string;
   readonly flagged: boolean;
+  readonly reason?: string;
 }): IdempotencyContext {
   const scope = `appointment:${input.appointmentId}:patient-flag`;
   return contextFor(input.key, input.actorId, scope, [
     input.appointmentId,
-    String(input.flagged)
+    String(input.flagged),
+    // Labelled; a clear and an older reasonless mark keep their hashes.
+    ...(input.reason === undefined ? [] : [`reason:${input.reason}`])
   ]);
 }
 

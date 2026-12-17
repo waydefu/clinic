@@ -342,6 +342,38 @@ describe('a change the patient asked for opens nothing', () => {
   });
 });
 
+describe('a follow-up registered for a patient from before the system', () => {
+  it('has no source visit, so it is never an unbooked-follow-up row, booked or cancelled', async () => {
+    await db
+      .collection(PATIENT_COLLECTIONS.patients)
+      .doc(PATIENT)
+      .set({ name: '合成患者甲', phoneDigits: '0900000001' });
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc(APPOINTMENT)
+      .update({ bookingKind: 'follow_up' });
+    await db.collection(COLLECTIONS.followUpState).doc(PATIENT).set({
+      required: true,
+      activeFollowUpAppointmentId: APPOINTMENT,
+      origin: 'pre_launch',
+      updatedAt: NOW
+    });
+    const followUpRows = async () =>
+      (await contacts.list(NOW)).contacts.filter(
+        (row) => row.target.kind === 'follow_up'
+      );
+    expect(await followUpRows()).toEqual([]);
+    // Cancelling releases the pointer; with no source there is nobody to call
+    // about an earlier visit, and the entitlement stays as it was.
+    await cancel();
+    expect(await followUpRows()).toEqual([]);
+    expect(
+      (await db.collection(COLLECTIONS.followUpState).doc(PATIENT).get()).data()
+    ).toMatchObject({ required: true, origin: 'pre_launch' });
+    expect(await count(COLLECTIONS.outboxJobs)).toBe(1);
+  });
+});
+
 describe('registering a result', () => {
   it('lets only one of two simultaneous results for the same contact win', async () => {
     await reschedule('a');

@@ -79,6 +79,32 @@
       ],
       "note": "PHASE1-DECISIONS-2026-12-01 C-03：只有 manager 可把當天（台北時間）的 no_show 改回 confirmed 或 arrived，理由為封閉代碼，改回時同一筆交易重新佔位。IP-001 允許內部測試可達；D-005 pending 仍擋住 public production。"
     },
+    "arrival_correction": {
+      "permissions": ["correct_arrival"],
+      "approvedPolicyDependencies": ["D-006"],
+      "remainingBlockers": [
+        {
+          "kind": "decision",
+          "id": "D-005",
+          "description": "正式公開 no-show 與到診流程、費用規則尚未核定。",
+          "blocks": "public_production_route"
+        }
+      ],
+      "note": "OWNER-ANSWERS-2026-12-17：manager／system_admin 可把當天（台北時間）的 arrived 改回 confirmed，理由為封閉代碼。時段、病人預約名額與回診指標在到診期間一直保留，所以不重新佔位；只在開始時間還在之後時補回電話占用。稽核只記代碼與狀態，不含個資。IP-001 允許內部測試可達；D-005 pending 仍擋住 public production。"
+    },
+    "pre_launch_follow_up": {
+      "permissions": ["create_pre_launch_follow_up"],
+      "approvedPolicyDependencies": ["D-006"],
+      "remainingBlockers": [
+        {
+          "kind": "decision",
+          "id": "D-002",
+          "description": "補登病人（系統上線前來過）的正式保存與存取邊界尚未核定。",
+          "blocks": "public_production_route"
+        }
+      ],
+      "note": "OWNER-ANSWERS-2026-12-17：front_desk／manager／system_admin 以 intake 補登系統上線前來過的客人並直接約回診（preLaunchPatient: true，只限回診）；約診小編與病人拒絕，拒絕發生在碰到儲存之前。補登只在該病人沒有已記錄的回診決定時代替資格，回診狀態記 origin: pre_launch、沒有來源預約；稽核只帶代碼 pre_launch_patient，不含個資。上限、重複時段、電話占用照舊。IP-001 允許內部測試可達；D-002 pending 仍擋住 public production。"
+    },
     "appointment_deletion": {
       "permissions": ["delete_appointment"],
       "approvedPolicyDependencies": ["D-006"],
@@ -146,7 +172,7 @@
           "blocks": "public_production_route"
         }
       ],
-      "note": "DEMO-REQUESTS-2026-12-14：manager／system_admin 在病人紀錄上標記或解除；讀診所清單的員工看得到。只存標記時間，不存原因；不影響預約，不進日曆、outbox、匯出、用量事件、日誌或任何病人端回應。"
+      "note": "DEMO-REQUESTS-2026-12-14：manager／system_admin 在病人紀錄上標記或解除；讀診所清單的員工看得到。存標記時間與一句原因（OWNER-ANSWERS-2026-12-17，1–40 字，標記時必填、解除時一併刪除）；原因只在員工清單，不進稽核、日曆、outbox、匯出、用量事件、日誌或任何病人端回應，永久刪除病人時隨病人文件刪除。不影響預約。"
     },
     "contact_tasks": {
       "permissions": ["manage_contacts"],

@@ -198,6 +198,8 @@ export async function recordFollowUp(
           required: plan.decision === 'required',
           sourceAppointmentId: appointment.id,
           sourceFollowUpId: plan.appointmentId,
+          // The doctor's instruction now stands; a pre-launch stand-in does not.
+          origin: FieldValue.delete(),
           updatedAt: request.requestedAt,
           // Changing an instruction is not a cancellation of any booked visit.
           // Its pointer is released by the real appointment lifecycle instead.

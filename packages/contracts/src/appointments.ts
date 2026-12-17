@@ -113,7 +113,13 @@ export const CreateAppointmentRequestSchema = z
      */
     consultantId: OpaqueIdentifierSchema.optional(),
     /** Staff create only: how the privacy notice was presented. */
-    noticeChannel: PrivacyNoticeChannelSchema.optional()
+    noticeChannel: PrivacyNoticeChannelSchema.optional(),
+    /**
+     * Staff follow-up create only (OWNER-ANSWERS-2026-12-17): a patient who came
+     * before the system existed, registered now from `intake` so the follow-up
+     * can be booked without inventing a past initial visit.
+     */
+    preLaunchPatient: z.literal(true).optional()
   })
   .strict()
   .refine(
@@ -123,6 +129,18 @@ export const CreateAppointmentRequestSchema = z
       path: ['serviceIds'],
       message:
         'At most five distinct services are allowed, including the primary service.'
+    }
+  )
+  .refine(
+    (request) =>
+      request.preLaunchPatient !== true ||
+      (request.bookingKind === 'follow_up' &&
+        request.intake !== undefined &&
+        request.onBehalfPatientId === undefined),
+    {
+      path: ['preLaunchPatient'],
+      message:
+        'A pre-launch patient is a follow-up registered from intake, without an existing patient id.'
     }
   );
 
@@ -195,15 +213,48 @@ export const UpdateAppointmentNotesResponseSchema = z
   .strict();
 
 /**
- * Manager mark on the person behind an appointment (DEMO-REQUESTS-2026-12-14).
- * A reminder only: no reason, no free text, and it never decides a booking.
+ * The one sentence a manager writes when marking someone (OWNER-ANSWERS-2026-12-17):
+ * 1-40 characters as a person counts them (not bytes), one line, no control
+ * characters. Staff-only everywhere; never an audit, Calendar, export or log
+ * value, and never in a patient's response.
  */
-export const SetPatientFlagRequestSchema = z
-  .object({
-    flagged: z.boolean(),
-    idempotencyKey: IdempotencyKeySchema
+export const PATIENT_FLAG_REASON_MAX = 40;
+const graphemeSegmenter = new Intl.Segmenter('zh-Hant', {
+  granularity: 'grapheme'
+});
+export const PatientFlagReasonSchema = z
+  .string()
+  .trim()
+  .min(1)
+  .refine((value) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value), {
+    message: 'The reason must be one line without control characters.'
   })
-  .strict();
+  .refine(
+    (value) =>
+      [...graphemeSegmenter.segment(value)].length <= PATIENT_FLAG_REASON_MAX,
+    { message: `The reason is at most ${PATIENT_FLAG_REASON_MAX} characters.` }
+  );
+
+/**
+ * Manager mark on the person behind an appointment (DEMO-REQUESTS-2026-12-14).
+ * A reminder only: it never decides a booking. Marking needs the reason;
+ * clearing must not carry one.
+ */
+export const SetPatientFlagRequestSchema = z.discriminatedUnion('flagged', [
+  z
+    .object({
+      flagged: z.literal(true),
+      idempotencyKey: IdempotencyKeySchema,
+      reason: PatientFlagReasonSchema
+    })
+    .strict(),
+  z
+    .object({
+      flagged: z.literal(false),
+      idempotencyKey: IdempotencyKeySchema
+    })
+    .strict()
+]);
 
 /** Names the appointment only; the patient id is not returned. */
 export const SetPatientFlagResponseSchema = z
@@ -286,6 +337,11 @@ export const GetAppointmentResponseSchema = z
       .optional(),
     /** Staff clinic list only: a manager marked this person. Absent = not marked. */
     patientFlagged: z.literal(true).optional(),
+    /**
+     * Staff clinic list only: why the manager marked this person. Absent when
+     * the mark was set before reasons existed. Never on a patient's response.
+     */
+    patientFlagReason: PatientFlagReasonSchema.optional(),
     /** Staff-only attention flag; private archive candidate IDs stay server-side. */
     identityReviewRequired: z.literal(true).optional()
   })
@@ -480,6 +536,29 @@ export const CorrectNoShowResponseSchema = z
   })
   .strict();
 
+/**
+ * OWNER-ANSWERS-2026-12-17: a manager takes a wrongly marked arrival back to
+ * `confirmed` on the appointment's own day. Closed reason, never free text.
+ */
+export const ArrivalCorrectionReasonSchema = z.enum([
+  'arrival_wrong_patient',
+  'arrival_not_yet_here'
+]);
+
+export const CorrectArrivalRequestSchema = z
+  .object({
+    idempotencyKey: IdempotencyKeySchema,
+    reasonCode: ArrivalCorrectionReasonSchema
+  })
+  .strict();
+
+export const CorrectArrivalResponseSchema = z
+  .object({
+    appointmentId: OpaqueIdentifierSchema,
+    status: z.literal('confirmed')
+  })
+  .strict();
+
 export type PrivacyNoticeRecord = z.infer<typeof PrivacyNoticeRecordSchema>;
 export type CreateAppointmentRequest = z.infer<
   typeof CreateAppointmentRequestSchema
@@ -513,6 +592,10 @@ export type RescheduleAppointmentRequest = z.infer<
 >;
 export type RescheduleAppointmentResponse = z.infer<
   typeof RescheduleAppointmentResponseSchema
+>;
+export type CorrectArrivalRequest = z.infer<typeof CorrectArrivalRequestSchema>;
+export type CorrectArrivalResponse = z.infer<
+  typeof CorrectArrivalResponseSchema
 >;
 export type CorrectNoShowRequest = z.infer<typeof CorrectNoShowRequestSchema>;
 export type CorrectNoShowResponse = z.infer<typeof CorrectNoShowResponseSchema>;

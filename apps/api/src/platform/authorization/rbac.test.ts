@@ -145,6 +145,7 @@ describe('MAINTAINER-ROLE-2026-12-15 system_admin grants', () => {
 
   it.each([
     'correct_no_show',
+    'correct_arrival',
     'read_business_delivery',
     'export_business_data',
     'manage_business_retention',
@@ -200,6 +201,62 @@ describe('contact permission (CONTACT-TASKS-2026-12-17)', () => {
         CANDIDATE_ROLE_PERMISSIONS[role].includes('manage_contacts')
       ).sort()
     ).toEqual(['front_desk', 'manager', 'system_admin']);
+  });
+});
+
+describe('pre-launch follow-up permission (OWNER-ANSWERS-2026-12-17)', () => {
+  const PRE_LAUNCH_COMMAND = {
+    ...CREATE_COMMAND,
+    bookingKind: 'follow_up',
+    intake: {
+      name: '合成患者甲',
+      phone: '0912000001',
+      birthDate: '--01-15',
+      nationality: 'domestic'
+    },
+    preLaunchPatient: true
+  } as const;
+
+  it('belongs to the front desk, the manager and the maintainer only', () => {
+    expect(
+      ROLES.filter((role) =>
+        CANDIDATE_ROLE_PERMISSIONS[role].includes('create_pre_launch_follow_up')
+      ).sort()
+    ).toEqual(['front_desk', 'manager', 'system_admin']);
+  });
+
+  it.each(['front_desk', 'manager', 'system_admin'] as const)(
+    'lets %s register it',
+    async (role) => {
+      await expect(
+        createRbacAppointmentPolicy(() => role).assertCanCreate(
+          context(),
+          PRE_LAUNCH_COMMAND
+        )
+      ).resolves.toBeUndefined();
+    }
+  );
+
+  it.each(
+    ROLES.filter(
+      (role) => !['front_desk', 'manager', 'system_admin'].includes(role)
+    )
+  )('refuses %s, even one that may create an appointment', async (role) => {
+    await expect(
+      createRbacAppointmentPolicy(() => role).assertCanCreate(
+        context({ verifiedPatientId: 'patient_001' }),
+        PRE_LAUNCH_COMMAND
+      )
+    ).rejects.toBeInstanceOf(AuthorizationDeniedError);
+  });
+
+  it('leaves an ordinary patient create alone', async () => {
+    await expect(
+      createRbacAppointmentPolicy(() => 'patient').assertCanCreate(
+        context({ verifiedPatientId: 'patient_001' }),
+        CREATE_COMMAND
+      )
+    ).resolves.toBeUndefined();
   });
 });
 

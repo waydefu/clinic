@@ -166,6 +166,12 @@ describe('accountless booking and return lookup HTTP', () => {
     const records = new Map<string, AppointmentRecord>();
     let n = 0;
     const repository: AppointmentRepositoryPort = {
+      correctArrival: (request) =>
+        Promise.resolve({
+          appointmentId: request.appointmentId,
+          replayed: false,
+          status: 'confirmed'
+        }),
       correctNoShow: (request) =>
         Promise.resolve({
           appointmentId: request.appointmentId,
