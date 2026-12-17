@@ -353,14 +353,14 @@ describe('outbox worker', () => {
     expect(calendar.cancelCount).toBe(1);
   });
 
-  // 診所端的事件是一小時的看診區塊，與患者端「只標記開始時間」不同。
-  it('gives the clinic a one-hour block with the clinic colour', async () => {
+  // 診所端的事件是 30 分鐘的看診區塊，與患者端「只標記開始時間」不同。
+  it('gives the clinic a 30-minute block with the clinic colour', async () => {
     await seedJob();
     await processor.processDue(NOW);
 
     const [event] = [...calendar.events.values()];
     expect(event?.startsAt).toBe('2030-01-02T04:00:00.000Z');
-    expect(event?.endsAt).toBe('2030-01-02T05:00:00.000Z');
+    expect(event?.endsAt).toBe('2030-01-02T04:30:00.000Z');
     expect(event?.colorId).toBe(CLINIC_EVENT_COLOR_ID);
   });
 
@@ -375,7 +375,7 @@ describe('outbox worker', () => {
 
     const [event] = [...calendar.events.values()];
     expect(event?.startsAt).toBe('2030-02-01T04:15:00.000Z');
-    expect(event?.endsAt).toBe('2030-02-01T05:15:00.000Z');
+    expect(event?.endsAt).toBe('2030-02-01T04:45:00.000Z');
   });
 
   it('upserts a follow-up reminder even though its source visit is completed', async () => {
@@ -1512,7 +1512,7 @@ describe('follow-up reminder projection follows the latest stored decision', () 
       action: 'upsert',
       appointmentStatus: 'follow_up_required',
       startsAt: DUE_NEW,
-      endsAt: '2030-03-05T07:45:00.000Z',
+      endsAt: '2030-03-05T07:15:00.000Z',
       bookingKind: 'follow_up'
     });
     expect(calendar.insertCount).toBe(1);

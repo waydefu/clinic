@@ -99,6 +99,8 @@ describe('planArrivalCorrection', () => {
       after: { status: 'confirmed', slotId: 'slot_a' }
     });
     expect(planned.outboxJob.appointmentStatus).toBe('confirmed');
+    // Not the label of a booking's first job: the event is already there.
+    expect(planned.outboxJob.id).toContain('_arrival_corrected_');
     expect(JSON.stringify(planned.auditEvent)).not.toContain('patient_a');
   });
 

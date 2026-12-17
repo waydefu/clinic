@@ -214,11 +214,14 @@ export const UpdateAppointmentNotesResponseSchema = z
 
 /**
  * The one sentence a manager writes when marking someone (OWNER-ANSWERS-2026-12-17):
- * 1-40 characters as a person counts them (not bytes), one line, no control
- * characters. Staff-only everywhere; never an audit, Calendar, export or log
+ * 1-40 characters as a person counts them (not bytes), one line, something
+ * visible in it, no control or text-direction characters. The stored length is
+ * capped too, since one visible character can carry any number of marks.
+ * Staff-only everywhere; never an audit, Calendar, export or log
  * value, and never in a patient's response.
  */
 export const PATIENT_FLAG_REASON_MAX = 40;
+const PATIENT_FLAG_REASON_MAX_STORED = 200;
 const graphemeSegmenter = new Intl.Segmenter('zh-Hant', {
   granularity: 'grapheme'
 });
@@ -226,8 +229,13 @@ export const PatientFlagReasonSchema = z
   .string()
   .trim()
   .min(1)
-  .refine((value) => !/[\p{Cc}\p{Zl}\p{Zp}]/u.test(value), {
-    message: 'The reason must be one line without control characters.'
+  .max(PATIENT_FLAG_REASON_MAX_STORED)
+  .refine(
+    (value) => !/[\p{Cc}\p{Zl}\p{Zp}\u202A-\u202E\u2066-\u2069]/u.test(value),
+    { message: 'The reason must be one line without control characters.' }
+  )
+  .refine((value) => /[\p{L}\p{N}\p{P}\p{S}]/u.test(value), {
+    message: 'The reason must contain something visible.'
   })
   .refine(
     (value) =>

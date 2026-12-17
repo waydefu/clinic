@@ -14,7 +14,8 @@ import { assertRenderable } from './trusted-html.js';
 
 export const UNASSIGNED = '還沒指派';
 export const NAME_UNREADABLE = '已指派，名字讀不到';
-export const FLAG_NOTE = '主管標記：處理這位客人時請先留意';
+// 有原因欄以前就標記的。
+export const FLAG_NOTE = '沒有寫原因';
 export const FLAG_CONFIRM = '櫃台會看到提醒；客人看不到，也不影響預約。';
 export const DEACTIVATE_NOTE = '停用後不能再被選，已經指派的預約不受影響。';
 export const DUPLICATE_NAME = '已經有同名的諮詢師，之後會分不出是哪一位';
@@ -341,7 +342,7 @@ export function mount(ctx) {
       ? await confirmWithText(
           `要在${who}的預約加上注意標記嗎？${FLAG_CONFIRM}`,
           {
-            label: '寫一句原因（40 字以內，不要寫病情）',
+            label: '寫一句原因（40 字以內，不要寫病情、診斷、用藥）',
             missing: '請寫一句原因。',
             maxLength: 40,
             confirmLabel: '加上注意標記',

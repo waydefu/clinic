@@ -153,7 +153,18 @@ export async function reserveBooking(
         ));
       preLaunchGrant =
         effective.kind !== 'invalid' &&
-        preLaunchFollowUpGranted(options.preLaunchPatient === true, state);
+        preLaunchFollowUpGranted(options.preLaunchPatient === true, state) &&
+        // Someone already seen here is not "no record in the system": the
+        // doctor's decision on that visit is what allows a follow-up.
+        !(
+          await transaction.get(
+            booking.db
+              .collection(COLLECTIONS.appointments)
+              .where('patientId', '==', request.patientId)
+          )
+        ).docs.some((document) =>
+          ['arrived', 'completed'].includes(document.data()['status'] as string)
+        );
       assertFollowUpBookable(
         sourceOwnerCompatible ? state : undefined,
         request.bookingKind,
@@ -292,8 +303,14 @@ export async function reserveBooking(
         {
           required: true,
           activeFollowUpAppointmentId: plan.appointment.id,
-          // Where the entitlement came from; there is no source appointment.
-          ...(preLaunchGrant ? { origin: 'pre_launch' } : {}),
+          // Where the entitlement came from. There is no source visit, so the
+          // contact list names this booking if the patient never makes it.
+          ...(preLaunchGrant
+            ? {
+                origin: 'pre_launch',
+                originAppointmentId: plan.appointment.id
+              }
+            : {}),
           updatedAt: request.requestedAt
         },
         { merge: true }

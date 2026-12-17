@@ -422,6 +422,43 @@ describe('FirestoreContactRepository.list', () => {
       }
     });
 
+    it('lists a patient from before the system whose follow-up fell through', async () => {
+      const preLaunch = {
+        required: true,
+        origin: 'pre_launch',
+        originAppointmentId: 'fu_001',
+        updatedAt: '2026-12-10T03:00:00.000Z'
+      };
+      put('patient_follow_up_states/patient_001', {
+        ...preLaunch,
+        activeFollowUpAppointmentId: 'fu_001'
+      });
+      const booked = (status: string) =>
+        put(
+          'appointments/fu_001',
+          appointment({ bookingKind: 'follow_up', status, startsAt: FUTURE })
+        );
+      booked('confirmed');
+      expect((await repository.list(NOW)).contacts).toEqual([]);
+      booked('no_show');
+      put('patient_follow_up_states/patient_001', preLaunch);
+      expect((await repository.list(NOW)).contacts).toMatchObject([
+        {
+          target: FOLLOW,
+          reason: 'follow_up_unbooked',
+          revision: 0,
+          appointmentId: 'fu_001',
+          patient: { name: PATIENT_NAME, phone: PATIENT_PHONE }
+        }
+      ]);
+      // An entitlement with neither a source nor that record names nobody.
+      put('patient_follow_up_states/patient_001', {
+        ...preLaunch,
+        originAppointmentId: 'a/b'
+      });
+      expect((await repository.list(NOW)).contacts).toEqual([]);
+    });
+
     it('does not list a round that is not required', async () => {
       put('patient_follow_up_states/patient_001', state({ required: false }));
       expect((await repository.list(NOW)).contacts).toEqual([]);

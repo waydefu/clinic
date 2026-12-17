@@ -3,6 +3,7 @@ import { planAuditEvent } from './audit.js';
 import { taipeiCalendarDate } from './booking-horizon.js';
 import { DomainError } from './errors.js';
 import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
+import { outboxJobId } from './outbox.js';
 import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
 /**
  * OWNER-ANSWERS-2026-12-17: a manager takes a wrongly marked arrival back to
@@ -62,7 +63,12 @@ export function planArrivalCorrection(request, appointment) {
         nextStatus: 'confirmed',
         updatedAt: request.requestedAt,
         auditEvent,
-        outboxJob: outboxFor(appointment.id, 'confirmed', request.requestedAt, request.audit.correlationId, auditEvent.eventId, request.idempotency.recordId),
+        outboxJob: {
+            ...outboxFor(appointment.id, 'confirmed', request.requestedAt, request.audit.correlationId, auditEvent.eventId, request.idempotency.recordId),
+            // Its own label: `_confirmed_` is the booking's first job, which creates
+            // the event; this one updates it.
+            id: outboxJobId(`outbox_${appointment.id}_arrival_corrected_${request.idempotency.recordId}`)
+        },
         idempotencyRecord: planIdempotencyRecord(request.idempotency, appointment.id, request.requestedAt)
     };
 }

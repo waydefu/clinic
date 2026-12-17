@@ -343,7 +343,7 @@ describe('a change the patient asked for opens nothing', () => {
 });
 
 describe('a follow-up registered for a patient from before the system', () => {
-  it('has no source visit, so it is never an unbooked-follow-up row, booked or cancelled', async () => {
+  it('is on the list once the booking falls through, and takes a result', async () => {
     await db
       .collection(PATIENT_COLLECTIONS.patients)
       .doc(PATIENT)
@@ -356,6 +356,7 @@ describe('a follow-up registered for a patient from before the system', () => {
       required: true,
       activeFollowUpAppointmentId: APPOINTMENT,
       origin: 'pre_launch',
+      originAppointmentId: APPOINTMENT,
       updatedAt: NOW
     });
     const followUpRows = async () =>
@@ -363,13 +364,40 @@ describe('a follow-up registered for a patient from before the system', () => {
         (row) => row.target.kind === 'follow_up'
       );
     expect(await followUpRows()).toEqual([]);
-    // Cancelling releases the pointer; with no source there is nobody to call
-    // about an earlier visit, and the entitlement stays as it was.
-    await cancel();
+    // The patient cancels: the pointer goes, and there is no source visit, so
+    // the round hangs on the booking staff made for them.
+    await cancel({ patient: true });
+    expect(await followUpRows()).toMatchObject([
+      {
+        target: { kind: 'follow_up', id: PATIENT },
+        reason: 'follow_up_unbooked',
+        revision: 0,
+        appointmentId: APPOINTMENT
+      }
+    ]);
+    await contacts.recordOutcome({
+      target: { kind: 'follow_up', id: PATIENT },
+      expectedRevision: 0,
+      outcome: 'reached',
+      audit: audit(),
+      requestedAt: NOW,
+      idempotency: recordContactOutcomeIdempotency({
+        key: key(),
+        actorId: STAFF.actorId,
+        targetKind: 'follow_up',
+        targetId: PATIENT,
+        expectedRevision: 0,
+        outcome: 'reached'
+      })
+    });
     expect(await followUpRows()).toEqual([]);
     expect(
       (await db.collection(COLLECTIONS.followUpState).doc(PATIENT).get()).data()
-    ).toMatchObject({ required: true, origin: 'pre_launch' });
+    ).toMatchObject({
+      required: true,
+      origin: 'pre_launch',
+      contact: { sourceAppointmentId: APPOINTMENT }
+    });
     expect(await count(COLLECTIONS.outboxJobs)).toBe(1);
   });
 });

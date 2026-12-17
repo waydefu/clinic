@@ -848,6 +848,16 @@ describe('arrival correction (OWNER-ANSWERS-2026-12-17)', () => {
     );
   });
 
+  it('refuses an archived patient', async () => {
+    await arrivedAt(AFTER_VISIT);
+    const patient = `patients/${FIRST}`;
+    db.docs.set(patient, { ...db.docs.get(patient), archivedAt: NOW });
+    await refusedWithoutTrace(
+      () => correctArrival('appointment_a', AFTER_VISIT),
+      { apiCode: 'CONFLICT' }
+    );
+  });
+
   it('refuses an appointment that does not exist', async () => {
     await refusedWithoutTrace(
       () => correctArrival('appointment_missing', AFTER_VISIT),
@@ -963,6 +973,7 @@ describe('pre-launch follow-up (OWNER-ANSWERS-2026-12-17)', () => {
       required: true,
       activeFollowUpAppointmentId: 'appointment_pre',
       origin: 'pre_launch',
+      originAppointmentId: 'appointment_pre',
       updatedAt: NOW
     });
     // Its own calendar job only: no reminder for a visit that never happened.
@@ -1051,6 +1062,40 @@ describe('pre-launch follow-up (OWNER-ANSWERS-2026-12-17)', () => {
     );
   });
 
+  it.each(['arrived', 'completed'])(
+    'refuses a person already %s here, whose doctor recorded nothing yet',
+    async (status) => {
+      indexKnownPerson();
+      db.docs.set('appointments/appointment_seen', {
+        slotId: 'slot_20291201_1200',
+        startsAt: '2029-12-01T04:00:00.000Z',
+        patientId: FIRST,
+        bookingKind: 'initial',
+        status
+      });
+      await refusedWithoutTrace(
+        () => register('appointment_pre', FU_A, { person: KNOWN_PERSON }),
+        NOT_ENTITLED
+      );
+    }
+  );
+
+  it('still registers a person on file who was never seen here', async () => {
+    indexKnownPerson();
+    db.docs.set('appointments/appointment_unused', {
+      slotId: 'slot_20291201_1200',
+      startsAt: '2029-12-01T04:00:00.000Z',
+      patientId: FIRST,
+      bookingKind: 'initial',
+      status: 'cancelled'
+    });
+    await register('appointment_pre', FU_A, { person: KNOWN_PERSON });
+    expect(db.docs.get(STATE(FIRST))).toMatchObject({
+      origin: 'pre_launch',
+      originAppointmentId: 'appointment_pre'
+    });
+  });
+
   it('refuses a person who already has an open follow-up', async () => {
     await register('appointment_pre', FU_A);
     await refusedWithoutTrace(() => register('appointment_again', FU_B), {
@@ -1096,6 +1141,7 @@ describe('pre-launch follow-up (OWNER-ANSWERS-2026-12-17)', () => {
       expect(db.docs.get(STATE('patient_pre_launch'))).toEqual({
         required: true,
         origin: 'pre_launch',
+        originAppointmentId: 'appointment_pre',
         updatedAt: NOW
       });
       expect(jobs()).toHaveLength(before + 1);

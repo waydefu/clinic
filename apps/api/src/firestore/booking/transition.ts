@@ -47,7 +47,8 @@ function consumeActiveFollowUp(
           sourceAppointmentId: appointmentId,
           sourceFollowUpId: FieldValue.delete(),
           // A pre-launch round is used up like any other.
-          origin: FieldValue.delete()
+          origin: FieldValue.delete(),
+          originAppointmentId: FieldValue.delete()
         }
       : {}),
     updatedAt

@@ -90,7 +90,9 @@ beforeAll(() => {
     `pre-launch-${Date.now()}`
   );
   db = getFirestore(app);
-  bookings = new FirestoreBookingRepository(db);
+  bookings = new FirestoreBookingRepository(db, {
+    syntheticUnpublishedSlots: true
+  });
 });
 beforeEach(async () => {
   await wipe();
@@ -114,6 +116,7 @@ describe('pre-launch follow-up', () => {
       required: true,
       activeFollowUpAppointmentId: 'appointment_pre',
       origin: 'pre_launch',
+      originAppointmentId: 'appointment_pre',
       updatedAt: NOW
     });
     const appointment = (

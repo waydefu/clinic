@@ -16,6 +16,7 @@ import {
   type IdempotencyContext,
   type PlannedIdempotencyRecord
 } from './idempotency.js';
+import { outboxJobId } from './outbox.js';
 import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
 
 /**
@@ -126,14 +127,21 @@ export function planArrivalCorrection(
     nextStatus: 'confirmed',
     updatedAt: request.requestedAt,
     auditEvent,
-    outboxJob: outboxFor(
-      appointment.id,
-      'confirmed',
-      request.requestedAt,
-      request.audit.correlationId,
-      auditEvent.eventId,
-      request.idempotency.recordId
-    ),
+    outboxJob: {
+      ...outboxFor(
+        appointment.id,
+        'confirmed',
+        request.requestedAt,
+        request.audit.correlationId,
+        auditEvent.eventId,
+        request.idempotency.recordId
+      ),
+      // Its own label: `_confirmed_` is the booking's first job, which creates
+      // the event; this one updates it.
+      id: outboxJobId(
+        `outbox_${appointment.id}_arrival_corrected_${request.idempotency.recordId}`
+      )
+    },
     idempotencyRecord: planIdempotencyRecord(
       request.idempotency,
       appointment.id,

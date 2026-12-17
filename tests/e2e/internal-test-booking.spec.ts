@@ -5429,7 +5429,7 @@ test.describe('consultants and the attention flag online', () => {
       '[data-appointment-card="appointment_c1"] td[data-label="患者"]'
     );
     await expect(patient).toContainText('注意');
-    await expect(patient).toContainText('主管標記：處理這位客人時請先留意');
+    await expect(patient).toContainText('沒有寫原因');
     await expect(page.locator('[data-patient-flag]')).toHaveCount(0);
   });
 
@@ -5457,7 +5457,7 @@ test.describe('consultants and the attention flag online', () => {
     await card.locator('[data-patient-flag="set"]').click();
     // 沒寫原因不能送出；焦點到欄位，說明連到欄位。
     const reason = dialog.getByRole('textbox', {
-      name: '寫一句原因（40 字以內，不要寫病情）'
+      name: '寫一句原因（40 字以內，不要寫病情、診斷、用藥）'
     });
     await expect(reason).toHaveValue('');
     await dialog.getByRole('button', { name: '加上注意標記' }).click();

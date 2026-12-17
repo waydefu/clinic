@@ -518,15 +518,19 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
       active?.data()
     );
     // Not on the list any more (booked, not required, unreadable): refresh.
+    const sourceId =
+      effective.kind === 'resolved'
+        ? (effective.state.sourceAppointmentId ?? preLaunchBookingOf(stored))
+        : undefined;
     if (
       effective.kind !== 'resolved' ||
       !effective.state.required ||
       effective.state.activeFollowUpAppointmentId !== undefined ||
-      effective.state.sourceAppointmentId === undefined
+      sourceId === undefined
     )
       throw new ConflictError();
     const round = {
-      sourceAppointmentId: effective.state.sourceAppointmentId,
+      sourceAppointmentId: sourceId,
       sourceFollowUpId: effective.state.sourceFollowUpId,
       openedAt: stateChangedAt(stored)
     };
@@ -583,7 +587,7 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         stored?.['sourceAppointmentId']
       );
       // Anything else never becomes a path; the resolver reports it below.
-      pointer(source.success ? source.data : undefined);
+      pointer(source.success ? source.data : preLaunchBookingOf(stored));
     }
     const documents = new Map(
       (refs.size === 0 ? [] : await this.db.getAll(...refs.values())).map(
@@ -605,7 +609,8 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
         continue;
       }
       const { state: followUp } = effective;
-      const sourceId = followUp.sourceAppointmentId;
+      const sourceId =
+        followUp.sourceAppointmentId ?? preLaunchBookingOf(stored);
       if (
         !followUp.required ||
         followUp.activeFollowUpAppointmentId !== undefined ||
@@ -728,6 +733,18 @@ export class FirestoreContactRepository implements ContactRepositoryPort {
  * When the follow-up state last changed. Every decision, booking, release and
  * completion sets it; registering a call does not.
  */
+/**
+ * A patient from before the system has no source visit
+ * (OWNER-ANSWERS-2026-12-17); the round hangs on the follow-up staff booked.
+ */
+function preLaunchBookingOf(
+  state: Record<string, unknown> | undefined
+): string | undefined {
+  if (state?.['origin'] !== 'pre_launch') return undefined;
+  const id = OpaqueIdentifierSchema.safeParse(state['originAppointmentId']);
+  return id.success ? id.data : undefined;
+}
+
 function stateChangedAt(
   state: Record<string, unknown> | undefined
 ): string | undefined {
