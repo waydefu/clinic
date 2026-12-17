@@ -2,11 +2,24 @@ import { expect, test, type Page } from '@playwright/test';
 
 import { login, suppressDailyNotice } from './support/workbench';
 
-/** 這一頁有沒有出現過展開動畫的蓋板，以及出現過幾次。 */
+/** 記下這一頁出現過幾次展開動畫的蓋板，以及最長的一段動畫有幾毫秒。 */
 async function countMotion(page: Page): Promise<void> {
   await page.addInitScript(() => {
-    const seen = window as unknown as { signinMotions: number };
+    const seen = window as unknown as {
+      signinMotions: number;
+      longestMotion: number;
+    };
     seen.signinMotions = 0;
+    seen.longestMotion = 0;
+    const animate = Element.prototype.animate;
+    Element.prototype.animate = function (...args) {
+      const motion = animate.apply(this, args);
+      seen.longestMotion = Math.max(
+        seen.longestMotion,
+        Number(motion.effect?.getComputedTiming().endTime)
+      );
+      return motion;
+    };
     new MutationObserver((records) => {
       for (const record of records)
         for (const node of record.addedNodes)
@@ -60,19 +73,15 @@ test.describe('登入成功後的展開動畫', () => {
     await page.goto('/staff');
     const mark = page.getByRole('img', { name: '一森渼 Beau Essence' });
     await expect(mark).toBeVisible();
-    // 壓縮後的樣式把 1500ms 寫成 1.5s；時長讀錯時動畫會短到看不見。
-    const longest = await page.evaluate(() =>
-      Math.max(
-        ...document
-          .getAnimations()
-          .map((motion) => Number(motion.effect?.getComputedTiming().endTime))
-      )
-    );
-    expect(longest).toBeGreaterThan(1_000);
-    expect(longest).toBeLessThanOrEqual(1_600);
     // 描繪完把遮罩拿掉，留下完整的標誌。
     await expect(page.locator('svg.login-mark mask')).toHaveCount(0);
     await expect(page.locator('svg.login-mark [mask]')).toHaveCount(0);
+    // 壓縮後的樣式把 1500ms 寫成 1.5s；時長讀錯時動畫會短到看不見。
+    const longest = await page.evaluate(
+      () => (window as unknown as { longestMotion: number }).longestMotion
+    );
+    expect(longest).toBeGreaterThan(1_000);
+    expect(longest).toBeLessThanOrEqual(1_600);
 
     await login(page, 'front', { fresh: false });
     await expect(curtain(page)).toHaveCount(1);
