@@ -306,8 +306,17 @@ async function collect(
         if (typeof patientId !== 'string') throw new Unreadable();
         const merged = record(data?.['result'])?.['provisionalPatientId'];
         if (typeof merged === 'string') mergedInto.set(merged, patientId);
-        for (const owner of [patientId, mergedInto.get(patientId)]) {
-          if (owner === undefined || !patients.has(owner)) continue;
+        // Up to the last record it was merged into (a record merged twice over
+        // counts for both); never round a loop.
+        const owners = [patientId];
+        for (
+          let next = mergedInto.get(patientId);
+          next !== undefined && !owners.includes(next);
+          next = mergedInto.get(next)
+        )
+          owners.push(next);
+        for (const owner of owners) {
+          if (!patients.has(owner)) continue;
           const at = utc(data?.['at']);
           if (at === undefined) throw new Unreadable();
           times.set(owner, [...(times.get(owner) ?? []), at]);
