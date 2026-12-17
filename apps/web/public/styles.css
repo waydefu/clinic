@@ -2350,6 +2350,7 @@ label:has(> input[type='radio']) {
   display: block;
   margin-top: var(--space-3xs);
   font-size: var(--text-body);
+  font-weight: var(--weight-regular);
   /* F-W12-23: opacity .75 dropped light/warm hints to ~3.3:1; use the muted ink token instead. */
   color: var(--ink-muted);
 }

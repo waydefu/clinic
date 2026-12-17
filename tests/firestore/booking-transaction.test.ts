@@ -201,7 +201,7 @@ describe('booking write path in a Firestore transaction', () => {
 
   const INTAKE = {
     name: 'opaque_intake_fixture',
-    phone: '0000000000',
+    phone: '0900000000',
     birthDate: '--02-29',
     nationality: 'domestic' as const,
     privacyConsent: true as const

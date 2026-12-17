@@ -15,6 +15,7 @@ import {
   normalisePatientIdentity,
   patientIdentityIssues,
   patientIdentityKey,
+  patientPhoneIssue,
   resolveIntakeCandidate
 } from '../vendor/domain/patient-identity.js';
 
@@ -34,7 +35,9 @@ const MESSAGES = {
   'name.required': '請填寫姓名。',
   'name.format': '姓名請控制在 30 字以內。',
   'phone.required': '請填寫聯絡電話。',
-  'phone.format': '請填寫 8–20 位的數字電話，例如 0912345678。',
+  'phone.format': '電話請填 8–20 位數字。',
+  'phone.domestic_mobile':
+    '本國電話請填 09 開頭的 10 碼手機，例如 0912345678。',
   'birthDate.required': '請填寫出生的月份與日期。',
   'birthDate.format': '出生月份與日期請填數字，例如 5 月 20 日。',
   'birthDate.not_a_calendar_date': '生日不是有效的月份與日期。',
@@ -57,6 +60,16 @@ function messageFor(issue) {
     '這個欄位的格式不正確。'
   );
 }
+
+/** 電話欄的錯誤訊息；沒有問題時是 undefined。預約頁與工作臺用同一句。 */
+export function phoneError(phone, nationality) {
+  const code = patientPhoneIssue(phone, nationality);
+  return code && messageFor({ field: 'phone', code });
+}
+
+/** 電話欄下方的提示，只有外國才有（PHONE-FORMAT-2026-12-14）。 */
+export const phoneHint = (nationality) =>
+  nationality === 'foreign' ? '請填含國碼、聯絡得到的電話。' : '';
 
 /** 逐欄位的錯誤訊息，供表單即時提示使用。 */
 export function fieldErrors(input) {

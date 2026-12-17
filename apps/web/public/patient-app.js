@@ -10,7 +10,7 @@ import {
 } from './modules/constants.js';
 import { renderTagOptions } from './modules/tag-picker.js';
 import { openPolicyDialog } from './modules/policy-dialog.js';
-import { fieldErrors } from './modules/patient-registry.js';
+import { fieldErrors, phoneHint } from './modules/patient-registry.js';
 import {
   PATIENT_LOOKUP_ERROR,
   submitFailureText
@@ -903,7 +903,8 @@ function showFieldErrors(only = touched) {
 // 改為按下後把問題逐欄指出來，並把焦點帶到第一個要修正的地方。
 function updateSubmitState() {
   showFieldErrors();
-  const { name, phone } = patientInput();
+  const { name, phone, nationality } = patientInput();
+  elements['patient-phone-hint'].textContent = phoneHint(nationality);
   elements['booking-contact-summary'].textContent = hasReturnSession()
     ? '聯絡資料：已確認回診身分，沿用原聯絡資料。'
     : `聯絡資料：${name.trim() ? '已填寫姓名' : '尚未填寫姓名'}；${phone.trim() ? '電話末四碼 ' + phone.replace(/\D/g, '').slice(-4) : '尚未填寫電話'}`;
@@ -1224,6 +1225,9 @@ for (const field of formFields)
     touched.add(field);
     updateSubmitState();
   });
+// 電話的規則與提示看國籍，選了就更新，不等離開欄位。
+for (const id of NATIONALITY_INPUTS)
+  elements[id].addEventListener('change', updateSubmitState);
 
 function readSession(key) {
   try {

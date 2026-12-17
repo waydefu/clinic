@@ -1999,6 +1999,35 @@ test.describe('身分欄位', () => {
       expect(state.patients.at(-1)).not.toHaveProperty(removed);
   });
 
+  // PHONE-FORMAT-2026-12-14
+  test('本國只收 09 開頭的手機；外國照原規則並提示填國碼', async ({ page }) => {
+    await page.locator('#patient-name').fill('電話測試');
+    const phone = page.locator('#patient-phone');
+    const error = page.locator('#patient-phone-error');
+    const hint = page.locator('#patient-phone-hint');
+    await phone.fill('02-2577-0000');
+    await fillBirthDate(page, { month: '6', day: '9' });
+    await expect(error).toBeHidden();
+    await expect(hint).toBeEmpty();
+
+    await chooseNationality(page);
+    await expect(error).toHaveText(
+      '本國電話請填 09 開頭的 10 碼手機，例如 0912345678。'
+    );
+    await page.locator('#synthetic-confirmation').check();
+    await page.locator('#confirm-patient-booking').click();
+    await expect(phone).toBeFocused();
+
+    await chooseNationality(page, 'foreign');
+    await expect(error).toBeHidden();
+    await expect(hint).toHaveText('請填含國碼、聯絡得到的電話。');
+
+    await chooseNationality(page);
+    await expect(hint).toBeEmpty();
+    await phone.fill('0912 000-905');
+    await submitBooking(page);
+  });
+
   test('沒選國籍時擋下送出並指出欄位', async ({ page }) => {
     await page.locator('#patient-name').fill('缺國籍');
     await page.locator('#patient-phone').fill('0933000111');

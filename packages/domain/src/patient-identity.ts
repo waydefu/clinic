@@ -16,7 +16,7 @@ export type PatientIdentityField =
 
 /** 失敗原因用代碼表示；在地化屬於介面，不屬於 domain。 */
 export type PatientIdentityIssueCode =
-  'required' | 'format' | 'not_a_calendar_date';
+  'required' | 'format' | 'domestic_mobile' | 'not_a_calendar_date';
 
 export type PatientNationality = 'domestic' | 'foreign';
 
@@ -47,6 +47,9 @@ export interface PatientIdentity {
 
 const NAME_PATTERN = /^.{1,30}$/u;
 const PHONE_PATTERN = /^[0-9+\-() ]{8,20}$/;
+/** PHONE-FORMAT-2026-12-14：本國只收 09 開頭的 10 碼手機，可以打空格與「-」。 */
+const DOMESTIC_PHONE_CHARACTERS = /^[0-9\- ]{10,20}$/;
+const DOMESTIC_MOBILE_DIGITS = /^09\d{8}$/;
 const CALENDAR_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const MONTH_DAY_PATTERN = /^--\d{2}-\d{2}$/;
 
@@ -83,6 +86,25 @@ function requiredPatternIssue(
   return pattern.test(value) ? undefined : 'format';
 }
 
+/**
+ * 電話格式看國籍（PHONE-FORMAT-2026-12-14）：本國只收手機，外國與還沒選國籍時
+ * 照原本的 8 到 20 碼。只用在新填的資料，不拿來檢查既有紀錄。
+ */
+export function patientPhoneIssue(
+  phone: unknown,
+  nationality: unknown
+): PatientIdentityIssueCode | undefined {
+  const value = text(phone);
+  const digits = patientPhoneDigits(value);
+  if (value === '') return 'required';
+  if (text(nationality) === 'domestic')
+    return DOMESTIC_PHONE_CHARACTERS.test(value) &&
+      DOMESTIC_MOBILE_DIGITS.test(digits)
+      ? undefined
+      : 'domestic_mobile';
+  return PHONE_PATTERN.test(value) && digits.length >= 8 ? undefined : 'format';
+}
+
 function nationalityIssue(value: string): PatientIdentityIssueCode | undefined {
   if (value === '') return 'required';
   return (PATIENT_NATIONALITIES as readonly string[]).includes(value)
@@ -102,15 +124,7 @@ export function patientIdentityIssues(
     if (code !== undefined) issues.push({ field, code });
   };
   push('name', requiredPatternIssue(text(input.name), NAME_PATTERN));
-  const phone = text(input.phone);
-  push(
-    'phone',
-    requiredPatternIssue(phone, PHONE_PATTERN) ??
-      (patientPhoneDigits(phone).length < 8 ||
-      patientPhoneDigits(phone).length > 20
-        ? 'format'
-        : undefined)
-  );
+  push('phone', patientPhoneIssue(input.phone, input.nationality));
   push('birthDate', birthDateIssue(text(input.birthDate)));
   push('nationality', nationalityIssue(text(input.nationality)));
   return issues;

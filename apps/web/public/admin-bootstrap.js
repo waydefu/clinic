@@ -24,7 +24,11 @@ import {
   isInternalTestBookingEnabled,
   resolveApiClient
 } from './modules/api-client.js';
-import { upsertPatient } from './modules/patient-registry.js';
+import {
+  phoneError,
+  phoneHint,
+  upsertPatient
+} from './modules/patient-registry.js';
 import { runPendingAction } from './modules/async-action.js';
 import { icon } from './modules/icons.js';
 import {
@@ -1209,7 +1213,18 @@ function renderSummary() {
     `已發布營業時間 v${state.scheduleMeta.publishedVersion}`;
 }
 
+const bookingNationality = () =>
+  /** @type {HTMLSelectElement} */ (elements['booking-nationality']).value;
+// 外國客人的電話提示；國籍改了，電話欄原本的錯誤說明也跟著換成對應的那一句。
+function syncBookingPhone() {
+  const phone = elements['booking-phone'];
+  elements['booking-phone-hint'].textContent = phoneHint(bookingNationality());
+  if (phone.hasAttribute('aria-invalid'))
+    showFieldError(phone, bookingIssue(phone));
+}
+
 function renderBookingForm() {
+  syncBookingPhone();
   if (elements['booking-items'].querySelector('label') === null)
     elements['booking-items'].insertAdjacentHTML(
       'beforeend',
@@ -2534,9 +2549,7 @@ const BOOKING_CHECKS = {
   'booking-name': (value) => !value && '請填寫姓名。',
   'booking-phone': (value, field) =>
     value
-      ? (!/^[0-9+\-() ]{8,20}$/.test(value) ||
-          value.replace(/\D/g, '').length < 8) &&
-        '電話請填 8–20 位數字，例如 0912345678。'
+      ? phoneError(value, bookingNationality())
       : field.required && '請填寫電話。',
   'booking-birth-month': (value) =>
     !value
@@ -2569,6 +2582,7 @@ for (const type of ['input', 'change'])
       event.target.closest('fieldset[aria-describedby]') ?? event.target;
     if (field.id in BOOKING_CHECKS && !bookingIssue(field))
       showFieldError(field);
+    if (field.id === 'booking-nationality') syncBookingPhone();
   });
 
 elements['follow-up-list'].addEventListener('submit', async (event) => {

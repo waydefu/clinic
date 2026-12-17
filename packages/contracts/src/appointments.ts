@@ -32,7 +32,11 @@ export const AppointmentStatusSchema = z.enum([
  * BOOKING-MINIMIZATION-2026-09-22 removed the year; whether the day exists is
  * the domain's `patientIdentityIssues`, not this shape check.
  */
-/** Same shape the domain validator accepts: digits and + - ( ) space, at least 8 digits. */
+/**
+ * Widest shape the domain validator accepts: digits and + - ( ) space, at least
+ * 8 digits. The domestic mobile rule (PHONE-FORMAT-2026-12-14) depends on the
+ * nationality and lives in the domain's `patientPhoneIssue`.
+ */
 export const PhoneSchema = z
   .string()
   .regex(/^[0-9+\-() ]{8,20}$/)
