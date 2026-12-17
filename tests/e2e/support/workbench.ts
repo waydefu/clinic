@@ -301,13 +301,24 @@ export async function travelBackToNow(page: Page): Promise<void> {
   await setWorkbenchTime(page, Date.now());
 }
 
+/**
+ * 展開一列預約的詳細卡片（已展開就不動）。找預約的列只有「打開」；
+ * 到診、完成、改期、取消等動作都在卡片裡。
+ */
+export async function openCard(card: Locator): Promise<void> {
+  if ((await card.getAttribute('class'))?.includes('is-open')) return;
+  await card.locator('[data-appointment-open]').first().click();
+  await expect(card).toHaveClass(/is-open/);
+}
+
 /** 櫃台把已確認預約記成到診。到診不是完成看診。 */
 export async function markVisitArrived(
   page: Page,
   card = page.locator('[data-appointment-card]').first()
 ): Promise<void> {
   await travelPastAppointmentStart(page, card);
-  await card.locator('[data-appointment-action="arrive"]').click();
+  await openCard(card);
+  await card.locator('[data-appointment-action="arrive"]').first().click();
   await page.locator('.confirm-dialog button.button-primary').click();
   await expect(page.locator('#status')).toContainText('已記錄到診');
   await travelBackToNow(page);
@@ -318,7 +329,8 @@ export async function markVisitCompleted(
   page: Page,
   card = page.locator('[data-appointment-card]').first()
 ): Promise<void> {
-  await card.locator('[data-appointment-action="complete"]').click();
+  await openCard(card);
+  await card.locator('[data-appointment-action="complete"]').first().click();
   await page.locator('.confirm-dialog button.button-primary').click();
   await expect(page.locator('#status')).toContainText('看診已完成');
 }
@@ -387,8 +399,8 @@ export async function openStaffRescheduleForm(page: Page): Promise<void> {
     return state.appointments.at(-1).id as string;
   }, STORAGE_KEY);
   const card = page.locator(`[data-appointment-card="${appointmentId}"]`);
-  await card.locator('summary').click();
-  await card.locator('[data-appointment-action="reschedule"]').click();
+  await openCard(card);
+  await card.locator('[data-appointment-action="reschedule"]').first().click();
   const form = page.locator(`[data-reschedule-form="${appointmentId}"]`);
   await expect(form).toBeVisible();
   // 月曆在打開表單時才載入。
