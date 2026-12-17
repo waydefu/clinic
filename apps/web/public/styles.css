@@ -17,6 +17,9 @@
   --text-xl: 1.728rem;
   --text-2xl: 2.074rem;
   --text-3xl: 2.488rem;
+  /* 完成頁的預約時間：全頁最大的字；cqw 取自 .booking-result（container），所以放大
+     文字或 320px 寬時跟容器縮，不會撐出框。 */
+  --text-time: min(6rem, 30cqw);
 
   /* 行高：正文 1.5–1.65，標題隨字級變大而收緊（WCAG 1.4.12 要求 ≥1.5×）。 */
   --leading-body: 1.6;
@@ -96,6 +99,12 @@
   --danger-light: #fff0f0;
   --danger-line: #f0cbcb;
   --focus-ring: #7a5400;
+  /* 主要動作（預約頁；工作臺與日曆審核之後共用）：淡彩底（蜜黃、鼠尾草綠、霧藍）
+     加看得見的邊框；底色淡，所以靠框與深字撐出按鈕的樣子。 */
+  --action-face: linear-gradient(112deg, #f8e8ba, #e0eedb 50%, #c9dce5);
+  --action-line: #5d8c77;
+  --action-ink: #103b30;
+  --action-line-strong: #184f40;
 
   /* ---------------------------------------------------------------
    * 間距：4px 網格，十階，**沒有例外**。
@@ -191,6 +200,9 @@
   /* 「這一列剛剛變了」的提示要停留得夠久才看得到，所以它不屬於上面的互動級距。
      與 admin-bootstrap.js 移除 `is-flash` 的計時器是同一個值。 */
   --motion-attention: 1600ms;
+  /* 完成頁勾勾的描繪：第一筆 draw，第二筆晚 draw-delay 開始。 */
+  --motion-draw: 550ms;
+  --motion-draw-delay: 300ms;
   --ease-standard: cubic-bezier(0.2, 0, 0, 1);
   --ease-decelerate: cubic-bezier(0, 0, 0, 1);
 
@@ -386,6 +398,15 @@
   --danger-light: #34201f;
   --danger-line: #5c3532;
   --focus-ring: #ecb662;
+  --action-face: linear-gradient(
+    112deg,
+    var(--amber-light),
+    var(--forest-light) 50%,
+    var(--info-soft)
+  );
+  --action-line: var(--forest);
+  --action-ink: var(--ink);
+  --action-line-strong: var(--forest-dark);
   /* 深色下投影要用純黑並加大不透明度，否則等於沒有分層。 */
   --elevation-1: 0 0.45rem 1rem rgba(0, 0, 0, 0.35);
   --elevation-2: 0 0.8rem 1.8rem rgba(0, 0, 0, 0.45);
@@ -1513,17 +1534,40 @@ textarea {
   text-align: center;
 }
 .complete-mark {
-  align-items: center;
-  background: var(--accent-solid);
-  border-radius: var(--radius-circle);
-  color: var(--on-accent);
-  display: flex;
-  font-size: var(--text-xl);
-  font-weight: var(--weight-bold);
-  height: 3rem;
-  justify-content: center;
+  color: var(--forest);
+  height: 4rem;
   margin-bottom: var(--space-2xs);
-  width: 3rem;
+  width: 4rem;
+}
+.complete-mark svg,
+.button-icon {
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-width: 1.5;
+}
+.complete-mark svg {
+  display: block;
+}
+.complete-mark :is(path, circle) {
+  animation: complete-draw var(--motion-draw) var(--ease-decelerate) both;
+  stroke-dasharray: 60;
+}
+.complete-mark :is(path, circle) + path {
+  animation-delay: var(--motion-draw-delay);
+}
+@keyframes complete-draw {
+  from {
+    stroke-dashoffset: 60;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .complete-mark :is(path, circle) {
+    animation: none;
+  }
+}
+.booking-complete[data-cancelled] .complete-mark {
+  color: var(--neutral-text);
 }
 .booking-complete > p {
   color: var(--ink-muted);
@@ -1534,12 +1578,9 @@ textarea {
   color: var(--forest-dark);
   font-weight: var(--weight-bold);
 }
-/* 「加入行事曆，就會由行事曆提醒您到診」是完成畫面上唯一具**後果**的句子，不能跟旁邊的
-   說明一樣淡。選擇器要帶上 .booking-complete 才蓋得過上面那條（同為 0,1,1）。 */
-.booking-complete > .booking-complete-reminder {
+/* 來電說明與行事曆失敗的提醒是有後果的句子，不跟旁邊的說明一樣淡。 */
+.booking-complete > :is(.booking-complete-reminder, #booking-complete-phone) {
   color: var(--ink);
-  font-weight: var(--weight-medium);
-  margin-bottom: var(--space-xs);
   max-width: 40ch;
 }
 /* -----------------------------------------------------------------
@@ -1628,14 +1669,35 @@ textarea {
 .patient-body .when > span {
   white-space: nowrap;
 }
-/* 手機：成功頁與確認框的按鈕改單欄全寬，標籤不縮不拆字。 */
-@media (max-width: 48rem) {
-  .booking-complete .actions {
-    flex-direction: column;
-  }
-  .booking-complete .actions .button {
-    flex: none;
-  }
+/* 完成頁：內容欄最寬 24.5rem（約 392px），按鈕單欄全寬；次要按鈕要有框才看得出是按鈕。 */
+.booking-complete .actions {
+  flex-direction: column;
+  width: min(100%, 24.5rem);
+}
+.booking-complete .actions .button {
+  flex: none;
+  gap: var(--space-2xs);
+  min-height: 3.25rem;
+  width: 100%;
+}
+.booking-complete .actions .button-tertiary {
+  border-color: var(--forest);
+}
+.button-icon {
+  flex: none;
+  height: 1.5rem;
+  width: 1.5rem;
+}
+/* 主要按鈕：淡彩底、看得見的邊框（clinic-booking.css 凍結且較晚載入，靠權重蓋過；
+   三個 class 與 styles.css 的 hover 同權重，本段較後所以勝出）。 */
+.patient-body .button.button-primary {
+  background: var(--action-face);
+  border-color: var(--action-line);
+  box-shadow: none;
+  color: var(--action-ink);
+}
+.patient-body .button.button-primary:is(:hover, :active) {
+  border-color: var(--action-line-strong);
 }
 @media (max-width: 30rem) {
   .patient-body .confirm-dialog-actions {
@@ -1648,33 +1710,53 @@ textarea {
   color: var(--danger);
 }
 .booking-result {
-  background: var(--surface-tint);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-md);
-  display: grid;
-  gap: var(--space-3xs);
+  border-block: 1px solid var(--line-accent);
+  container-type: inline-size;
   margin: var(--space-xs) 0 var(--space-md);
-  min-width: min(100%, 25rem);
-  padding: var(--space-sm);
+  padding-block: var(--space-sm) var(--space-md);
+  width: min(100%, 24.5rem);
 }
 .booking-result > span {
   color: var(--ink-muted);
-  font-size: var(--text-body);
 }
-/* 完成頁最大、最深色的資訊是日期時間（只有直接子層的 span 是次要說明，
-   日期時間的 span 繼承這裡）；「（台北時間）」留一般字級，放大文字到 200% 時
-   最長的一塊（「12月31日」）仍放得進 320px 寬。 */
+/* 日期與星期（約 22px 粗體）一行、時間全頁最大一行；年份與「（台北時間）」是小字。
+   .when 仍整塊不斷行（見上），放大文字時才在小塊之間換行。 */
 .booking-result strong {
   color: var(--ink);
-  font-size: var(--text-lg);
+  display: block;
+  font-size: min(var(--text-lg), 20cqw);
+  line-height: var(--leading-tight);
 }
-.booking-result strong .when:last-child > span:last-child {
+.patient-body .booking-result .when {
+  display: block;
+}
+.booking-result .when:first-child > :first-child,
+.booking-result .when:last-child > :last-child {
+  color: var(--ink-muted);
   font-size: var(--text-body);
+  font-weight: var(--weight-regular);
 }
-@media (min-width: 48rem) {
-  .booking-result strong {
-    font-size: var(--text-xl);
-  }
+.booking-result .when:last-child > span {
+  display: block;
+}
+/* 兩個 span 都是區塊時，中間的 <wbr> 會自己佔一行空白。 */
+.booking-result .when:last-child > wbr {
+  display: none;
+}
+.booking-result .when:last-child > :first-child {
+  color: var(--ink);
+  font-family: var(--font-serif-tc);
+  font-size: var(--text-time);
+  font-weight: var(--weight-regular);
+  letter-spacing: var(--tracking-display);
+  line-height: var(--leading-display);
+}
+.booking-complete[data-cancelled] .booking-result {
+  border-color: var(--line-strong);
+}
+.booking-complete[data-cancelled] .when:last-child > :first-child {
+  color: var(--ink-muted);
+  text-decoration: line-through;
 }
 .booking-management-dialog {
   background: var(--surface);
@@ -2844,6 +2926,13 @@ dialog {
  * 這裡補的是視覺可辨識度。
  * ----------------------------------------------------------------- */
 @media (forced-colors: active) {
+  :root,
+  :root[data-theme] {
+    --action-face: ButtonFace;
+    --action-line: ButtonText;
+    --action-ink: ButtonText;
+    --action-line-strong: Highlight;
+  }
   button:focus-visible,
   a:focus-visible,
   input:focus-visible,

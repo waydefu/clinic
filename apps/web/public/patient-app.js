@@ -936,8 +936,18 @@ const codeLabel = (id) =>
     .replace(/[^a-z0-9]/gi, '')
     .slice(-4)
     .toUpperCase()}`;
-function setComplete(heading, description = '') {
-  elements['booking-complete-mark'].textContent = '✓';
+// 已取消不能留著打勾圖示：換成圈叉。同一狀態重畫（改期）不換，描繪動畫不重播。
+const TICK_ICON =
+  '<svg viewBox="0 0 24 24"><path d="M20.2 10.2A8.5 8.5 0 1 1 15.5 4.3"/><path d="m8.5 11.5 3.3 3.3L20.5 6"/></svg>';
+const CANCELLED_ICON =
+  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/></svg>';
+function setComplete(heading, description = '', cancelled = false) {
+  if (bookingResultPanel.hasAttribute('data-cancelled') !== cancelled) {
+    elements['booking-complete-mark'].innerHTML = cancelled
+      ? CANCELLED_ICON
+      : TICK_ICON;
+    bookingResultPanel.toggleAttribute('data-cancelled', cancelled);
+  }
   elements['booking-complete-heading'].textContent = heading;
   elements['booking-complete-description'].textContent = description;
   elements['booking-complete-description'].hidden = !description;
@@ -948,7 +958,6 @@ function setComplete(heading, description = '') {
 function showBookingCreated(startsAt, kind) {
   const initial = kind === 'initial';
   setComplete('預約已建立');
-  elements['booking-complete-reminder'].hidden = false;
   elements['booking-complete-phone'].hidden = !initial;
   elements['booking-result-manage'].hidden = initial;
   // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
@@ -1493,6 +1502,7 @@ async function setCalendarExports(appointment, context) {
   const google = elements['add-to-google-calendar'];
   google.hidden = true;
   elements['calendar-app-missing'].hidden = true;
+  elements['booking-complete-reminder'].hidden = true;
   google.removeAttribute('href');
   if (appointment === undefined) return;
   try {
@@ -1508,12 +1518,11 @@ async function setCalendarExports(appointment, context) {
       })
     );
     google.hidden = false;
-    elements['booking-complete-reminder'].textContent =
-      '加入行事曆，就會由行事曆提醒您到診。';
   } catch {
     if (completedAppointment !== appointment) return;
     elements['booking-complete-reminder'].textContent =
       '行事曆目前無法加入，請自行記下預約時間。';
+    elements['booking-complete-reminder'].hidden = false;
   }
 }
 
@@ -1975,7 +1984,7 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
         renderManagedAppointments();
       }
       if (appointment.id === completedAppointmentId) {
-        setComplete('預約已取消', '取消已完成，原時段已釋出。');
+        setComplete('預約已取消', '取消已完成，原時段已釋出。', true);
         elements['booking-complete-reminder'].hidden = true;
         elements['booking-complete-phone'].hidden = true;
         setCalendarExports(undefined, context);
