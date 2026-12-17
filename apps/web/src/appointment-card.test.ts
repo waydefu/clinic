@@ -9,6 +9,7 @@ import {
 } from '../public/modules/admin-view.js';
 import {
   cardActions,
+  renderCardBody,
   REVERT_REASONS
 } from '../public/modules/appointment-card.js';
 import { PERMISSIONS } from '../public/modules/constants.js';
@@ -91,6 +92,18 @@ describe('角色 × 狀態：卡片裡看得到的動作', () => {
     const list = ids(build([a], MANAGER, 'manager'), a);
     expect(list).toContain('flag_clear');
     expect(list).not.toContain('flag_set');
+  });
+
+  it('注意的原因、客人留言都當文字顯示，裡面的標記不會變成網頁', () => {
+    const a = row('a1', '10:00', 'confirmed', {
+      patientFlagged: true,
+      patientFlagReason: '常改時間 <b>先打電話</b>',
+      patientNote: '<img src=x onerror=alert(1)>'
+    });
+    const html = renderCardBody(build([a], FRONT), a);
+    expect(html).toContain('常改時間 &lt;b&gt;先打電話&lt;/b&gt;');
+    expect(html).not.toContain('<b>先打電話');
+    expect(html).not.toContain('<img');
   });
 
   it('到診改回只給主管與維護者、只在當天已到診時', () => {

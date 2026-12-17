@@ -135,7 +135,13 @@ export function initWorkspaceTabs({ onDenied, onPanel } = {}) {
   placeMoreItems();
   window.matchMedia('(max-width: 48rem)').addEventListener('change', () => {
     placeMoreItems();
-    applyWorkspacePanel({ draw: onPanel });
+    // 手機轉向也會跨過 48rem：還在同一頁就不重畫，填到一半的表單才不會被清掉。
+    const shown = panels().find((panel) => !panel.hasAttribute('hidden'))?.id;
+    applyWorkspacePanel({
+      draw: (id) => {
+        if (id !== shown) onPanel?.(id);
+      }
+    });
   });
   // 鍵盤叫出來（可視區變矮、焦點在輸入框）時收起底部導覽，不蓋住輸入框。
   const viewport = window.visualViewport;

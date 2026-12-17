@@ -1924,7 +1924,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     const card = page.locator(
       '[data-appointment-card="appointment_api_note_001"]'
     );
-    await expect(card.locator('.note-chip')).toHaveText(`患者：${note}`);
+    await openCard(card);
+    await expect(card.locator('.appt-message')).toHaveText(`客人留言${note}`);
     // 備註是文字，不是標記：沒有任何元素是從備註內容長出來的。
     await expect(card.locator('b')).toHaveCount(0);
   });

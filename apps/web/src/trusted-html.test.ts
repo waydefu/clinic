@@ -30,7 +30,7 @@ describe('CAL-PILOT Trusted Types entrypoint', () => {
     expect(calendarPilotEntry).toContain(
       'try {\n        await signInWithRedirect'
     );
-    expect(calendarPilotEntry).toContain('登入服務暫時無法連線');
+    expect(calendarPilotEntry).toContain('現在連不到 Google 登入');
   });
 });
 

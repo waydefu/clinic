@@ -120,9 +120,9 @@ test.describe('工作臺手機版版面', () => {
     const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
 
-    // 手機一筆只有兩行：姓名｜狀態；日期時間＋末三碼｜打開。
+    // 手機一筆只有兩行：姓名＋末三碼｜狀態；日期時間｜打開。
     const rowHeight = (await card.boundingBox())?.height ?? 0;
-    expect(rowHeight).toBeLessThan(130);
+    expect(rowHeight).toBeLessThan(110);
     const open = await card.locator('button.appt-open').boundingBox();
     expect(open?.height ?? 0).toBeGreaterThanOrEqual(44);
     await expect(card.locator('.appt-what')).toBeHidden();

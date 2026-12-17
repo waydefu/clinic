@@ -435,6 +435,39 @@ test.describe('followup page: register a follow-up and book it', () => {
     );
   });
 
+  test('a half filled form survives turning the phone and a background refresh', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await serve(page, { rows: [visit('appointment_visit_one')] });
+    await open(page);
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    await form.locator('select[name="wait"]').selectOption('14');
+    for (const size of [
+      { width: 844, height: 390 },
+      { width: 390, height: 844 }
+    ]) {
+      await page.setViewportSize(size);
+      await page.waitForTimeout(200);
+      await expect(form.locator('select[name="status"]')).toHaveValue(
+        'required'
+      );
+      await expect(form.locator('select[name="wait"]')).toHaveValue('14');
+    }
+    const refreshed = page.waitForResponse(
+      (response) =>
+        new URL(response.url()).pathname === '/v1/bookings' &&
+        response.request().method() === 'GET'
+    );
+    await page.evaluate(() => document.getElementById('sync-refresh')?.click());
+    await refreshed;
+    await page.waitForTimeout(400);
+    await expect(form.locator('select[name="status"]')).toHaveValue('required');
+    await expect(form.locator('select[name="wait"]')).toHaveValue('14');
+  });
+
   test('about two weeks becomes a bookable day; a closed day is refused before anything is sent', async ({
     page
   }) => {

@@ -7,7 +7,7 @@ import {
   ROLE_LABELS,
   ACTIVE_BOOKING_STATUSES
 } from './constants.js';
-import { OVERDUE_MINUTES } from './case-management.js';
+import { OVERDUE_MINUTES, patientRescheduled } from './case-management.js';
 import { icon } from './icons.js';
 import { renderTagOptions } from './tag-picker.js';
 import { isUpcomingSlot } from './schedule-engine.js';
@@ -167,6 +167,9 @@ function noteChips(state, entry) {
       : '',
     appointment.bookedOnline === true
       ? '<span class="appt-chip is-web">網路預約</span>'
+      : '',
+    patientRescheduled(appointment)
+      ? '<span class="appt-chip is-web">客人自己改期</span>'
       : '',
     ...notes.map((note) => `<span class="appt-chip">${escapeHtml(note)}</span>`)
   ].join('');
@@ -395,12 +398,17 @@ export function renderTodaySummary(
   day = taipeiTodayDate(),
   now = Date.now()
 ) {
+  // 線上模式旁邊就有「資料更新於」與重新整理，不寫兩次時間。
+  const updated =
+    state.online === true
+      ? ''
+      : `<span class="today-updated">${escapeHtml(formatTime(new Date(now).toISOString()))} 更新</span>`;
   const counts = todaySummary(state, day);
   const open =
     day === taipeiTodayDate() && counts.available > 0
       ? `，還可約 <span id="available-count">${counts.available}</span> 個時段`
       : '';
-  return `<span id="confirmed-count">${counts.total}</span> 位，看完 <span id="completed-count">${counts.done}</span>，到了在等 ${counts.waiting}${open}<span class="today-updated">${escapeHtml(formatTime(new Date(now).toISOString()))} 更新</span>`;
+  return `<span id="confirmed-count">${counts.total}</span> 位，看完 <span id="completed-count">${counts.done}</span>，到了在等 ${counts.waiting}${open}${updated}`;
 }
 
 // 今天頁的提醒膠囊（#task-list）。每一項都有去處；數量是 0 的不顯示（紅只給過時）。
@@ -424,6 +432,14 @@ const OPERATIONAL_TASKS = [
     short: '客人取消',
     href: '#appointments-section',
     mark: 'can',
+    tone: 'quiet'
+  },
+  {
+    key: 'patientReschedules',
+    title: '客人自己改期',
+    short: '客人改期',
+    href: '#appointments-section',
+    mark: 'day',
     tone: 'quiet'
   },
   {

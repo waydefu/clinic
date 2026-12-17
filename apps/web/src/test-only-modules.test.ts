@@ -1591,13 +1591,13 @@ describe('刪除預約紀錄', () => {
       permissions: [PERMISSIONS.DELETE_APPOINTMENT]
     };
     expect(cardIds(state)).toContain('delete');
-    // 刪除只給管理者與維護者自己的權限；被委派的櫃台不再從畫面刪除。
+    // 被委派的櫃台看得到，按下去要輸入授權碼（D-006）。
     state.session = {
       account: state.workspace.accounts[1],
       permissions: [PERMISSIONS.CANCEL_BOOKING],
       delegatable: [PERMISSIONS.DELETE_APPOINTMENT]
     };
-    expect(cardIds(state)).not.toContain('delete');
+    expect(cardIds(state)).toContain('delete');
   });
 });
 

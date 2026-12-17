@@ -153,26 +153,6 @@ export const followUpBadge = (state, rows, today) =>
 /** 約回診時記下的告知方式，同一位客人下次帶入（伺服器的回應不帶這個欄位）。 */
 export const noticeMemory = new Map();
 
-const PATIENT_RESCHEDULE_VISIBLE_MS = 72 * 3_600_000;
-
-/**
- * P25 客人自己改期的今日提醒（比照患者自行取消，case-management.js）：伺服器只在客人本人
- * 改期時寫 `patientRescheduledAt`（員工清單的欄位，不是 changeRequestedBy 或稽核）。改期後滿
- * 72 小時，或預約那天（台北）已過，就不再列出。
- */
-export function patientRescheduledAppointments(state, now = Date.now()) {
-  const today = taipeiDate(now);
-  return state.appointments
-    .filter(
-      (item) =>
-        item.status === 'confirmed' &&
-        now - Date.parse(item.patientRescheduledAt) <=
-          PATIENT_RESCHEDULE_VISIBLE_MS &&
-        taipeiDate(item.startsAt) >= today
-    )
-    .map((item) => item.id);
-}
-
 // 「大概多久以後」的天數；custom 是自己選日期，空白是不填。
 export const WAIT_CHOICES = Object.freeze([
   ['', '不填'],

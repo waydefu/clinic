@@ -133,7 +133,6 @@ function factsHtml(state, appointment) {
   const nationality =
     NATIONALITY[appointment.intakeNationality ?? record?.nationality];
   const rows = [
-    ['電話', record?.phone],
     ['生日', birth],
     ['國籍', nationality],
     ['身分', appointment.identityReviewRequired === true ? '待櫃台確認' : ''],
@@ -165,12 +164,13 @@ function factsHtml(state, appointment) {
   const message = appointment.patientNote
     ? `<p class="appt-message"><span>客人留言</span>${escapeHtml(appointment.patientNote)}</p>`
     : '';
-  return `${flag}${requested}<dl class="appt-facts">${rows
+  const facts = rows
     .map(
       ([name, value]) =>
-        `<div><dt>${name}</dt><dd${name === '電話' ? ' class="appt-fact-phone"' : ''}>${escapeHtml(value)}</dd></div>`
+        `<div><dt>${name}</dt><dd>${escapeHtml(value)}</dd></div>`
     )
-    .join('')}</dl>${message}`;
+    .join('');
+  return `${flag}${requested}${facts === '' ? '' : `<dl class="appt-facts">${facts}</dl>`}${message}`;
 }
 
 const notesHtml = (appointment) =>
@@ -231,7 +231,7 @@ function actionParts(state, appointment, options) {
 export function renderCardBody(state, appointment, options = {}) {
   const { primary, rest: actions } = actionParts(state, appointment, options);
   const id = escapeHtml(appointment.id);
-  return `<div class="appt-detail" id="appt-detail-${id}" role="group" aria-label="預約內容"><p class="appt-updated" data-card-updated role="status" hidden></p><div class="appt-primary" data-card-primary>${primary}</div><p class="appt-what-line">${escapeHtml(whatLine(appointment))}</p><div class="appt-facts-host" data-card-facts>${factsHtml(state, appointment)}</div>${notesHtml(appointment)}<div class="appt-actions" data-card-actions>${actions}</div>${panelsHtml(appointment)}</div>`;
+  return `<div class="appt-detail" id="appt-detail-${id}" role="group" aria-label="預約內容"><p class="appt-updated" data-card-updated role="status" hidden></p><div class="appt-primary" data-card-primary>${primary}</div><p class="appt-what-line">${escapeHtml([whatLine(appointment), patientOf(state, appointment)?.phone].filter(Boolean).join('　'))}</p><div class="appt-facts-host" data-card-facts>${factsHtml(state, appointment)}</div>${notesHtml(appointment)}<div class="appt-actions" data-card-actions>${actions}</div>${panelsHtml(appointment)}</div>`;
 }
 
 // 被別人改過要看得出來：只比這幾個會讓卡片內容不同的欄位。

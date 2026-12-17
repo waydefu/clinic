@@ -402,7 +402,7 @@
   padding: var(--space-4xs) var(--space-2xs);
 }
 .appt-consultant .consultant-select[data-current=''] {
-  background: var(--tint-honey-1);
+  background-color: var(--tint-honey-1);
   border-color: var(--tint-honey-2);
   color: var(--ink);
 }
@@ -591,6 +591,7 @@
 }
 .appt-actions .visit-not-due-hint {
   order: 1;
+  text-align: end;
 }
 .appt-card-btn.is-phone-only {
   display: none;
@@ -803,11 +804,12 @@
   .appt-line {
     align-items: start;
     grid-template-areas:
-      'time name stat act'
-      'time what what act'
-      'time phone phone cons'
-      'time tags tags cons';
-    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+      'time name act'
+      'time stat act'
+      'time what cons'
+      'time phone cons'
+      'time tags cons';
+    grid-template-columns: 4rem minmax(6.5rem, 1fr) fit-content(7rem);
     row-gap: var(--space-4xs);
   }
   .appt-time {
@@ -837,7 +839,9 @@
   .appt-consultant {
     grid-area: cons;
     justify-self: end;
-    min-width: 7rem;
+  }
+  .appt-consultant .consultant-select {
+    width: 100%;
   }
   .appt-act {
     grid-area: act;
@@ -907,11 +911,12 @@
   .appt-row.is-open:not(.is-find) .appt-line,
   .appt-row.is-open.is-ended:not(.is-find) .appt-line {
     grid-template-areas:
-      'time name stat act'
-      'time what what act'
-      'time phone phone cons'
-      'time tags tags cons';
-    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+      'time name act'
+      'time stat act'
+      'time what cons'
+      'time phone cons'
+      'time tags cons';
+    grid-template-columns: 4rem minmax(6.5rem, 1fr) fit-content(7rem);
   }
   .appt-row.is-open.is-ended
     :is(.appt-what, .appt-kindline, .appt-tags, .appt-phone, .appt-consultant) {
@@ -1127,6 +1132,11 @@
   width: var(--control-height-md);
 }
 
+/* 放大字時整個日期一起換行，不從數字中間斷。 */
+#overview-date {
+  display: inline-block;
+}
+
 /* 摘要列：一般字重，後面接「14:10 更新」；提醒膠囊與摘要同一列。 */
 #today-summary,
 #today-summary span {
@@ -1323,23 +1333,20 @@
   }
   .appt-row:not(.is-find) .appt-line {
     grid-template-areas:
-      'time name stat act'
-      'time what what act'
-      'time phone phone cons'
-      'time tags tags cons';
-    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
-  }
-  .appt-row:not(.is-find) .appt-status {
-    justify-self: end;
+      'time name act'
+      'time stat act'
+      'time what cons'
+      'time phone cons'
+      'time tags cons';
+    grid-template-columns: 4rem minmax(6.5rem, 1fr) fit-content(7rem);
   }
   #task-list {
-    flex-wrap: nowrap;
     width: 100%;
   }
   .task-pill {
-    flex: 1 1 0;
+    flex: 1 1 28%;
     justify-content: center;
-    min-width: 0;
+    white-space: nowrap;
     padding: 0 var(--space-2xs);
   }
   .next-up-open,
@@ -1424,10 +1431,9 @@
       grid-template-areas:
         'time name what stat move act'
         'time phone what cons move act';
-      grid-template-columns: 5.5rem minmax(6.75rem, 1fr) minmax(
-          0,
-          1.4fr
-        ) 7.5rem 3.5rem 6.5rem;
+      grid-template-columns:
+        5.5rem minmax(6.75rem, 1fr) minmax(0, 1.4fr)
+        7.5rem 3.5rem 6.5rem;
     }
     #appointments :is(.appt-head, .appt-line) {
       grid-template-areas:
@@ -1479,8 +1485,7 @@
     }
   }
 }
-/* 卡片內容：備註不自己畫線，線畫在動作上面。列上已經有完整電話時不再寫一次；
-   手機的「找預約」列上只有末三碼，那裡才留著。 */
+/* 卡片內容：備註不自己畫線，線畫在動作上面。 */
 .appt-detail .appt-notes {
   border: 0;
   margin: 0;
@@ -1491,13 +1496,12 @@
   padding-top: var(--space-xs);
   width: 100%;
 }
-.appt-list:not(.is-find) .appt-facts > :has(.appt-fact-phone) {
+/* 沒來的、取消的不用再指派，「還沒指派」只會讓人以為漏做了。 */
+.appt-row:is(.st-no_show, .st-cancelled, .st-self) .consultant-name.is-muted {
   display: none;
 }
-@media (min-width: 48.0625rem) {
-  .appt-facts > :has(.appt-fact-phone) {
-    display: none;
-  }
+.appt-facts-host:empty {
+  display: none;
 }
 
 /* 還沒到時間的到診、未到（VISIT-TRANSITION-TIMING-2026-12-02）：按了會說明原因。 */

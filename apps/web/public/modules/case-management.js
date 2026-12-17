@@ -127,7 +127,7 @@ export function overdueAppointments(state, now = Date.now()) {
  * 為準就自動消失；全由這個函式依 `now` 判斷，不寫本機資料，所以不會累積。
  * `patientCancelledAt` 由伺服器只在患者本人取消時寫入，缺漏就不算。
  */
-const PATIENT_CANCEL_VISIBLE_MS = 72 * 3_600_000;
+const PATIENT_CHANGE_VISIBLE_MS = 72 * 3_600_000;
 
 export function patientCancelledAppointments(state, now = Date.now()) {
   const today = taipeiDate(now);
@@ -137,12 +137,26 @@ export function patientCancelledAppointments(state, now = Date.now()) {
       return (
         item.status === 'cancelled' &&
         now - Date.parse(item.patientCancelledAt) <=
-          PATIENT_CANCEL_VISIBLE_MS &&
+          PATIENT_CHANGE_VISIBLE_MS &&
         taipeiDate(item.startsAt) >= today
       );
     })
     .map((item) => item.id);
 }
+
+/**
+ * 客人自己改期（P25）：規則同上。`patientRescheduledAt` 由伺服器只在客人本人改期時
+ * 寫入，診所改的沒有這個欄位。
+ */
+export const patientRescheduled = (item, now = Date.now()) =>
+  item.status === 'confirmed' &&
+  now - Date.parse(item.patientRescheduledAt) <= PATIENT_CHANGE_VISIBLE_MS &&
+  taipeiDate(item.startsAt) >= taipeiDate(now);
+
+export const patientRescheduledAppointments = (state, now = Date.now()) =>
+  state.appointments
+    .filter((item) => patientRescheduled(item, now))
+    .map((item) => item.id);
 
 export function buildOperationalTasks(state, now = Date.now()) {
   const assigned = new Set(

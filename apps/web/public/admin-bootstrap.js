@@ -39,7 +39,8 @@ import { hasPermission } from './modules/permissions.js';
 import { disableWorkbenchCapability } from './modules/workbench-scope-policy.js';
 import {
   overdueAppointments,
-  patientCancelledAppointments
+  patientCancelledAppointments,
+  patientRescheduledAppointments
 } from './modules/case-management.js';
 import { taipeiTodayDate } from './modules/taipei-time.js';
 import {
@@ -1337,26 +1338,33 @@ function todayState(now = Date.now()) {
   };
 }
 
-function renderSummary() {
-  if (!dailyStylesReady(renderSummary)) return;
-  const day = shownDay();
-  const isToday = viewDay === undefined;
-  const now = Date.now();
-  const { overdue, next } = todayState(now);
-  // 提醒膠囊與鈴鐺每分鐘用現在時間重算，不用上次讀 /state 時存的值。
+// 提醒膠囊每分鐘用現在時間重算，不用上次讀 /state 時存的值；要打電話的名單讀到後也會再算。
+function renderTaskPills(overdue = overdueAppointments(state)) {
   elements['task-list'].innerHTML = assertRenderable(
     renderTasks({
       ...state,
       tasks: {
         ...state.tasks,
         overdueArrivals: overdue,
-        patientCancellations: patientCancelledAppointments(state)
+        patientCancellations: patientCancelledAppointments(state),
+        patientReschedules: patientRescheduledAppointments(state),
+        pendingFollowUps:
+          followupPage?.badge(state) ?? state.tasks.pendingFollowUps
       }
     })
   );
   const openTasks = elements['task-list'].querySelectorAll('.task-card').length;
   elements['task-summary'].textContent =
     openTasks === 0 ? '目前沒有待辦事項' : `${openTasks} 類待辦需要處理`;
+}
+
+function renderSummary() {
+  if (!dailyStylesReady(renderSummary)) return;
+  const day = shownDay();
+  const isToday = viewDay === undefined;
+  const now = Date.now();
+  const { overdue, next } = todayState(now);
+  renderTaskPills(overdue);
   elements['today-summary'].innerHTML = assertRenderable(
     renderTodaySummary(state, day, now)
   );
@@ -1560,6 +1568,7 @@ function renderNavCounts() {
   const count = followupPage?.badge(state) ?? followUpCount(state);
   elements['nav-follow-up-count'].textContent = String(count);
   elements['nav-follow-up-count'].hidden = count === 0;
+  if (activePanel === 'overview') renderTaskPills();
 }
 
 function render() {
@@ -1623,24 +1632,34 @@ const BELL_ROWS = [
     icon: 'can',
     text: '客人自己取消了',
     status: 'cancelled'
+  },
+  {
+    kind: 'moved',
+    tone: 'is-self',
+    icon: 'day',
+    text: '客人自己改期了',
+    status: 'confirmed'
   }
 ];
 // 首頁待辦卡（data-task-key）點進清單時套用的篩選。
-const TASK_STATUS = {
+const TASK_KIND = {
   overdueArrivals: 'overdue',
-  patientCancellations: 'cancelled'
+  patientCancellations: 'self',
+  patientReschedules: 'moved'
 };
 
 /** 各類提醒的預約，每類依時間由早到晚。 */
 function bellGroups() {
   const overdue = new Set(overdueAppointments(state));
   const self = new Set(patientCancelledAppointments(state));
-  const groups = { overdue: [], today: [], self: [] };
+  const moved = new Set(patientRescheduledAppointments(state));
+  const groups = { overdue: [], today: [], self: [], moved: [] };
   for (const item of [...state.appointments].sort((left, right) =>
     String(left.startsAt).localeCompare(String(right.startsAt))
   )) {
     if (overdue.has(item.id)) groups.overdue.push(item);
     else if (self.has(item.id)) groups.self.push(item);
+    else if (moved.has(item.id)) groups.moved.push(item);
     else if (item.status === 'confirmed' && isTodayWork(state, item))
       groups.today.push(item);
   }
@@ -1656,8 +1675,9 @@ function setNotificationOpen(open, { returnFocus = false } = {}) {
 function syncBell() {
   const groups = bellGroups();
   const rows = BELL_ROWS.filter(({ kind }) => groups[kind].length > 0);
-  // 鈴鐺上的件數只算要人處理的（過時、客人自己取消）；「今天還沒到」只是看一眼。
-  const unread = groups.overdue.length + groups.self.length;
+  // 鈴鐺上的件數只算要人處理的（過時、客人自己取消或改期）；「今天還沒到」只是看一眼。
+  const unread =
+    groups.overdue.length + groups.self.length + groups.moved.length;
   const dot = elements['nav-bell-dot'];
   dot.hidden = unread === 0;
   dot.textContent = String(unread);
@@ -1737,6 +1757,12 @@ function showAppointmentsWithStatus(status, id) {
   if (id !== undefined) revealAppointmentCard(id);
 }
 
+const showBellKind = (kind) =>
+  showAppointmentsWithStatus(
+    BELL_ROWS.find((row) => row.kind === kind).status,
+    bellGroups()[kind][0]?.id
+  );
+
 // 「前往處理」與首頁待辦卡共用：篩選預設「當日」，昨天以前逾時的與患者自行取消的
 // 預約不會出現，所以先把篩選設成剛剛看到的那一類，並跳到那一筆所在頁。
 elements['notification-goto'].addEventListener('click', () => {
@@ -1753,21 +1779,14 @@ elements['notification-goto'].addEventListener('click', () => {
 elements['notification-list'].addEventListener('click', (event) => {
   const kind = event.target.closest('[data-bell-kind]')?.dataset.bellKind;
   if (kind === undefined) return;
-  showAppointmentsWithStatus(
-    BELL_ROWS.find((row) => row.kind === kind).status,
-    bellGroups()[kind][0]?.id
-  );
+  showBellKind(kind);
   setNotificationOpen(false);
 });
 
 elements['task-list'].addEventListener('click', (event) => {
   const key = event.target.closest?.('[data-task-key]')?.dataset.taskKey;
-  const status = TASK_STATUS[key];
-  if (status === undefined) return;
-  showAppointmentsWithStatus(
-    status,
-    bellGroups()[status === 'overdue' ? 'overdue' : 'self'][0]?.id
-  );
+  const kind = TASK_KIND[key];
+  if (kind !== undefined) showBellKind(kind);
 });
 // 「下一位」那一塊：在今天的清單裡展開他那一列（畫面一分鐘才更新一次，
 // 開的是塊上寫的那一位，不是重算後可能已經換人的那一位）。
@@ -1790,37 +1809,10 @@ function focusAppointmentSearch() {
   elements['appointment-search'].focus();
 }
 
-// 「更多處置」是 <details> 選單：Esc、點外面、焦點離開或選完一項就收起，焦點在
-// 選單裡時回到開關（workbench-4、workbench-A2）。
-function closeMenus(keep) {
-  let closed = false;
-  for (const menu of document.querySelectorAll('.action-menu[open]')) {
-    if (menu.contains(keep)) continue;
-    const hadFocus = menu.contains(document.activeElement);
-    menu.open = false;
-    closed = true;
-    if (hadFocus) menu.querySelector('summary').focus();
-  }
-  return closed;
-}
-// capture：在處置開出確認框之前先收起並把焦點交回開關，確認框關閉後焦點才有地方回。
-document.addEventListener(
-  'click',
-  (event) => {
-    if (event.target.closest('.action-menu-list button') !== null) closeMenus();
-  },
-  true
-);
-elements['theme-picker'].addEventListener('change', () => closeMenus());
-
 document.addEventListener('keydown', (event) => {
   if (event.key === 'Escape' && !elements['notification-popover'].hidden) {
     event.preventDefault();
     setNotificationOpen(false, { returnFocus: true });
-    return;
-  }
-  if (event.key === 'Escape' && closeMenus()) {
-    event.preventDefault();
     return;
   }
   if (
@@ -1848,7 +1840,6 @@ document.addEventListener('keydown', (event) => {
   }
 });
 document.addEventListener('pointerdown', (event) => {
-  closeMenus(event.target);
   if (
     !elements['notification-popover'].hidden &&
     event.target.closest('.notification-center') === null
@@ -1856,7 +1847,6 @@ document.addEventListener('pointerdown', (event) => {
     setNotificationOpen(false);
 });
 document.addEventListener('focusin', (event) => {
-  closeMenus(event.target);
   // 聚焦的控制項不落在黏住的結果訊息或精簡批次列底下（E2b 第五輪 B2，WebKit 的
   // focus()）。桌機的訊息一直黏在頂端，Shift+Tab 往上時同樣會被蓋住（workbench-7）；
   // 桌機只在鍵盤聚焦時讓開，滑鼠點下去不捲走按鈕。

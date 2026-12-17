@@ -10,7 +10,6 @@ import {
   followUpTarget,
   isCallToday,
   lastResultText,
-  patientRescheduledAppointments,
   splitContacts
 } from '../public/modules/contact-view-model.js';
 import { followUpCount } from '../public/modules/admin-view.js';
@@ -156,34 +155,6 @@ describe('the menu badge', () => {
     expect(followUpBadge(state, rows, today)).toBe(2 + 2);
     // no list (offline, or not allowed): only the two lists
     expect(followUpBadge(state, undefined, today)).toBe(2);
-  });
-});
-
-describe('patientRescheduledAppointments (P25)', () => {
-  const now = Date.parse('2026-12-18T04:00:00.000Z');
-  const item = (id: string, extra: Record<string, unknown>) => ({
-    id,
-    status: 'confirmed',
-    startsAt: '2026-12-25T04:00:00.000Z',
-    ...extra
-  });
-  it('lists the ones the patient moved within 72 hours, not past, not the clinic’s own change', () => {
-    const state: any = {
-      appointments: [
-        item('fresh', { patientRescheduledAt: '2026-12-17T04:00:00.000Z' }),
-        item('stale', { patientRescheduledAt: '2026-12-14T04:00:00.000Z' }),
-        item('gone', {
-          patientRescheduledAt: '2026-12-17T04:00:00.000Z',
-          startsAt: '2026-12-17T04:00:00.000Z'
-        }),
-        item('clinic', {}),
-        item('cancelled', {
-          status: 'cancelled',
-          patientRescheduledAt: '2026-12-17T04:00:00.000Z'
-        })
-      ]
-    };
-    expect(patientRescheduledAppointments(state, now)).toEqual(['fresh']);
   });
 });
 
