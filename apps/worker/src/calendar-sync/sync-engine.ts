@@ -690,10 +690,18 @@ export class CalendarSyncEngine {
                 : (existing?.localDirty ?? false),
             updatedAt: now
           };
-          const mirrorGuard = {
-            mirrorGuard:
-              existing?.linkId === undefined ? {} : { linkId: existing.linkId }
-          };
+          // Guard only the document this run read. A mirror kept under another
+          // id (an earlier pseudonym key), or one whose id is unreadable, would
+          // never match and would stop every later sync.
+          const mirrorGuard =
+            existing === undefined || existing.mirrorId === mirrorId
+              ? {
+                  mirrorGuard:
+                    existing?.linkId === undefined
+                      ? {}
+                      : { linkId: existing.linkId }
+                }
+              : {};
           const supersedes =
             existing === undefined || existing.etag === '' || unchanged
               ? {}
@@ -739,9 +747,10 @@ export class CalendarSyncEngine {
             validationErrors:
               kind === 'invalid_format' && !parsed.ok ? parsed.errors : [],
             createdAt: now,
+            // The clinic side of a release card is what was adopted, too.
             ...(existing?.parsed === undefined
               ? {}
-              : { previousParsed: existing.parsed }),
+              : { previousParsed: adoptedBusy ?? existing.parsed }),
             ...(managedLink === undefined || unknownDeletion
               ? {}
               : { localRecordId: managedLink }),

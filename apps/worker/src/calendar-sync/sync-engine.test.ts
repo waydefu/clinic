@@ -344,19 +344,46 @@ describe('CalendarSyncEngine', () => {
 
       const mutation = repository.commits.at(-1)?.mutations[0];
       expect(mutation?.mirrorGuard).toEqual({ linkId: 'block_1' });
+      const adopted = {
+        ok: true,
+        kind: 'busy',
+        startsAt: '2026-09-02T06:00:00.000Z',
+        endsAt: '2026-09-02T07:00:00.000Z'
+      };
       // The card names the time that is closed, not the last one in Google.
       expect(mutation?.candidate).toMatchObject({
         kind: 'release_block',
         localRecordId: 'block_1',
-        parsed: {
-          ok: true,
-          kind: 'busy',
-          startsAt: '2026-09-02T06:00:00.000Z',
-          endsAt: '2026-09-02T07:00:00.000Z'
-        }
+        parsed: adopted,
+        previousParsed: adopted
       });
     }
   );
+
+  it('does not guard a mirror kept under an earlier pseudonym key', async () => {
+    const repository = new MemoryRepository();
+    const run = (etag: string) =>
+      new CalendarSyncEngine(
+        new FakeReader([
+          { events: [appointment('event-1', etag)], nextSyncToken: etag }
+        ]),
+        repository
+      ).run(NOW);
+    await run('etag-1');
+    expect(repository.commits.at(-1)?.mutations[0]?.mirrorGuard).toEqual({});
+    await run('etag-2');
+    expect(repository.commits.at(-1)?.mutations[0]?.mirrorGuard).toEqual({});
+
+    // Its document has another id, so a guard would never match again.
+    repository.configuration = {
+      ...repository.configuration,
+      pseudonymKey: 'another-synthetic-pseudonym-key'
+    };
+    await run('etag-3');
+    expect(repository.commits.at(-1)?.mutations[0]).not.toHaveProperty(
+      'mirrorGuard'
+    );
+  });
 
   it('recovers once from a 410 with a non-destructive full rebuild', async () => {
     const repository = new MemoryRepository();
