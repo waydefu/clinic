@@ -1,4 +1,4 @@
-// 只有按了才用到的畫面：維護者頁（日曆來源、合成預約）與「修正格式」抽屜。
+// 只有按了才用到的畫面：維護者頁（日曆來源、合成預約）與「補上資料」視窗。
 // 審核頁開啟時不載入；第一次用到才 import()，共用的函式由 calendar-pilot-entry
 // 以 k 傳入，這裡不複製。
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
@@ -184,12 +184,12 @@ export function createTools(k) {
     const dialog = getRoot().querySelector('[data-correction-dialog]');
     dialog.innerHTML = assertRenderable(`
     <div data-client-form class="cp-correction" data-correction-form>
-      <div class="cp-row"><div><h2>修正格式</h2></div><button class="cp-button" type="button" data-close-correction>關閉</button></div>
+      <div class="cp-row"><div><h2>補上資料</h2></div><button class="cp-button" type="button" data-close-correction>關閉</button></div>
       <label>這是哪一種<select name="kind"><option value="appointment">預約</option><option value="busy">忙碌</option></select></label>
-      <fieldset data-appointment-correction><legend>預約</legend><div class="cp-form"><label>客人<select name="patientCode"><option value="">請選客人</option></select></label><label>初診或回診<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>看什麼<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label>時間（只列還能約的）<select name="startsAt"></select></label></div></fieldset>
-      <fieldset data-busy-correction hidden><legend>忙碌</legend><div class="cp-form"><label>原因<select name="busyReason"><option value="meeting">會議</option><option value="leave">休假</option><option value="training">教育訓練</option><option value="other">其他</option></select></label><label>時間類型<select name="timeKind"><option value="timed">指定起訖</option><option value="all_day">整天／跨日</option></select></label><label data-timed-field><span>開始時間<span class="cp-nowrap">（台北）</span></span><input name="busyStartsAt" type="datetime-local" step="60" required /></label><label data-timed-field><span>結束時間<span class="cp-nowrap">（台北）</span></span><input name="busyEndsAt" type="datetime-local" step="60" required /></label><label data-all-day-field hidden>開始日期<input name="startDate" type="date" required disabled /></label><label data-all-day-field hidden><span>結束日期<span class="cp-nowrap">（不含）</span></span><input name="endDate" type="date" required disabled /></label></div></fieldset>
+      <fieldset data-appointment-correction><legend>哪位客人、什麼時候</legend><div class="cp-form"><label>客人<select name="patientCode"><option value="">請選客人</option></select></label><label>初診或回診<select name="bookingKind"><option value="initial">初診</option><option value="follow_up">回診</option></select></label><label>看什麼<select name="serviceId"><option value="service_snoring">止鼾</option><option value="service_aesthetic">醫美</option></select></label><label>日期<select data-slot-day></select></label><label>時間（只列還能約的）<select name="startsAt"></select></label></div></fieldset>
+      <fieldset data-busy-correction hidden><legend>哪段時間、為什麼</legend><div class="cp-form"><label>原因<select name="busyReason"><option value="meeting">會議</option><option value="leave">休假</option><option value="training">教育訓練</option><option value="other">其他</option></select></label><label>時間類型<select name="timeKind"><option value="timed">指定起訖</option><option value="all_day">整天／跨日</option></select></label><label data-timed-field><span>開始時間<span class="cp-nowrap">（台北）</span></span><input name="busyStartsAt" type="datetime-local" step="60" required /></label><label data-timed-field><span>結束時間<span class="cp-nowrap">（台北）</span></span><input name="busyEndsAt" type="datetime-local" step="60" required /></label><label data-all-day-field hidden>開始日期<input name="startDate" type="date" required disabled /></label><label data-all-day-field hidden><span>結束日期<span class="cp-nowrap">（不含）</span></span><input name="endDate" type="date" required disabled /></label></div></fieldset>
       <p class="cp-alert" data-tone="error" role="alert" id="cp-correction-error" data-correction-error hidden></p>
-      <button class="cp-button cp-button-primary" type="submit">確認並送出</button>
+      <div class="cp-correction-send"><button class="cp-button cp-button-primary" type="submit">建立這筆預約</button></div>
     </div>`);
     activateFormPlaceholders(dialog);
     // 寫出 Google 日曆上的原始時間，看得出要修的是哪一筆。放在固定的標題列下面：
@@ -232,6 +232,9 @@ export function createTools(k) {
       const appointment = kind.value === 'appointment';
       appointmentFields.hidden = !appointment;
       busyFields.hidden = appointment;
+      form.querySelector('[type="submit"]').textContent = appointment
+        ? '建立這筆預約'
+        : '設成忙碌時段';
       for (const control of appointmentFields.querySelectorAll('input, select'))
         control.disabled = !appointment;
       for (const control of busyFields.querySelectorAll('input, select'))

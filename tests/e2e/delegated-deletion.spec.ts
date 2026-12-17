@@ -58,6 +58,12 @@ test.describe('刪除預約的委派授權', () => {
     await switchRole(page, 'front');
     await page.goto('/staff#appointments-section');
     await showAllAppointments(page);
+    // 動作在展開的卡片裡：先打開，並確認別的動作看得到，「沒有刪除」才有意義。
+    const card = page.locator('[data-appointment-card]').first();
+    await openCard(card);
+    await expect(
+      card.locator('[data-appointment-action="cancel"]')
+    ).toBeVisible();
     await expect(
       page.locator('[data-appointment-action="delete"]')
     ).toHaveCount(0);

@@ -224,7 +224,7 @@ describe('本週頁畫什麼', () => {
   });
 
   it('整週沒有預約也沒有空格：兩種版面都說目前不能約，不寫成像約滿的「0 格」', () => {
-    const none = '這一週目前沒有可以約的時段。';
+    const none = '這一週還沒開放，沒有可以約的時段。';
     const state: any = initialState();
     state.slots = [];
     for (const compact of [true, false])
@@ -235,9 +235,17 @@ describe('本週頁畫什麼', () => {
           compact
         })
       ).toContain(none);
-    expect(list(state, at('11:00', '2029-12-30'), '2029-12-30')).not.toContain(
-      '還能約'
-    );
+    const listed = list(state, at('11:00', '2029-12-30'), '2029-12-30');
+    expect(listed).not.toContain('還能約');
+    expect(listed).not.toContain('0 位');
+    // 時間軸的營業時間也畫斜線，不留白得像整天都能約。
+    expect(
+      renderWeek(state, WEEK, {
+        today: '2029-12-30',
+        now: at('11:00', '2029-12-30'),
+        compact: false
+      })
+    ).toContain('<span>沒有時段</span>');
     // 時段還在讀：還不知道有沒有空，不先下結論。
     expect(
       renderWeek(state, WEEK, {

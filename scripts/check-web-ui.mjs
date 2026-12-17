@@ -353,8 +353,8 @@ requireText(
 // 2026-12-17：處置從「更多處置」選單搬到展開的預約卡片，權限過濾跟著搬（cardActions）。
 requireText(
   files.appointmentCard,
-  'own.includes(PERMISSIONS.DELETE_APPOINTMENT)',
-  'Workbench appointment card no longer filters processes by permission.'
+  '[...own, ...delegated].includes(PERMISSIONS.DELETE_APPOINTMENT)',
+  'Workbench appointment card no longer filters the delete action by permission.'
 );
 // 2026-07-27：權限有兩種來源——角色天生的，與憑授權碼委派的。**每一個依權限
 // 過濾的地方都必須同時看兩種**，否則會出現「入口看得到、按下去卻在送出前就被

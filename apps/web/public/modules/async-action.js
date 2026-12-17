@@ -1,6 +1,20 @@
 import { ApiClientError, asApiClientError } from './api-client.js';
 
 /**
+ * 同一個位置可能連續被要求畫好幾次，中間各自要等下載；誰先等到不保證照要求的順序。
+ * 要求時就先登記，等完再問一次：只有最後一次要求的算數。
+ */
+export function latestTurn() {
+  const turns = new WeakMap();
+  /** @param {object} host @returns {() => boolean} */
+  return (host) => {
+    const turn = {};
+    turns.set(host, turn);
+    return () => turns.get(host) === turn;
+  };
+}
+
+/**
  * Runs one UI action at a time, exposing both visual and accessibility state.
  * Retry is returned only for errors explicitly marked retryable by the client.
  *

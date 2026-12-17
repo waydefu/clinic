@@ -158,13 +158,15 @@
   margin: var(--space-3xs) 0;
   color: var(--ink-muted);
 }
+/* 一格放不下「9月30日（一）08:00」就整格換到下一列，日期和時間不拆成兩行。 */
 .cp-status {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(10rem, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--space-xs);
   margin-top: var(--space-xs);
 }
 .cp-metric {
+  flex: 1 1 10rem;
   padding: var(--space-xs);
   border-radius: var(--radius-md);
   background: var(--surface-soft);
@@ -180,6 +182,11 @@
 }
 .cp-metric strong {
   margin-top: var(--space-4xs);
+  white-space: nowrap;
+}
+/* Chromium 在 nowrap 裡仍會在 <wbr> 換行；格子裡不要這個換行點。 */
+.cp-metric wbr {
+  display: none;
 }
 .cp-two {
   grid-column: span 6;
@@ -466,6 +473,10 @@ a.cp-button {
 .cp-undelivered [data-takeover-notices] .cp-list {
   gap: var(--space-xs);
 }
+.cp-undelivered [data-takeover-notices] .cp-list-item {
+  align-items: center;
+  row-gap: var(--space-2xs);
+}
 .cp-undelivered .cp-list-item .cp-actions {
   align-items: center;
   margin-inline-start: auto;
@@ -697,6 +708,7 @@ a.cp-button {
   max-height: 90svh;
   overflow: auto;
   overscroll-behavior: contain;
+  container: cp-dialog / inline-size;
   padding: 0;
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-lg);
@@ -732,6 +744,18 @@ a.cp-button {
 .cp-correction > .cp-subtle {
   margin: 0;
 }
+/* 送出鍵固定在視窗底部：手機上欄位比視窗高，不捲到底也看得到。 */
+.cp-correction-send {
+  position: sticky;
+  bottom: 0;
+  margin: 0 calc(-1 * var(--space-md)) calc(-1 * var(--space-md));
+  padding: var(--space-sm) var(--space-md);
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+.cp-correction-send .cp-button {
+  width: 100%;
+}
 .cp-correction fieldset {
   margin: 0;
   padding: var(--space-sm);
@@ -742,6 +766,25 @@ a.cp-button {
   color: var(--forest);
   font-size: var(--text-body);
   font-weight: var(--weight-bold);
+}
+/* 放大字：視窗只剩十個字寬，拿掉內框與多餘留白給欄位，標題列不再黏住。 */
+@container cp-dialog (width < 14em) {
+  .cp-correction {
+    padding: var(--space-xs);
+  }
+  .cp-correction fieldset {
+    padding: 0;
+    border: 0;
+  }
+  .cp-correction > .cp-row:first-child {
+    position: static;
+    margin: 0;
+    padding: 0 0 var(--space-2xs);
+  }
+  .cp-correction-send {
+    margin: 0;
+    padding: var(--space-2xs) 0;
+  }
 }
 /* 同步指標：手機上收成一行摘要（點開看時間），桌機預設展開。 */
 .cp-sync {
@@ -915,8 +958,15 @@ a.cp-button {
     gap: var(--space-4xs) var(--space-sm);
   }
   .cp-metric {
+    flex: 0 1 auto;
     padding: 0;
     background: none;
+  }
+  .cp-metric strong {
+    white-space: normal;
+  }
+  .cp-metric wbr {
+    display: inline;
   }
   .cp-metric > span,
   .cp-metric > strong {

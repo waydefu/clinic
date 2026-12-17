@@ -765,7 +765,7 @@ export async function commitInternalTestBookingWrite({
           nextState = { ...nextState, slots: [] };
         }
         // 櫃台代建：本機患者 id 與伺服器不同，改用伺服器清單的 id，
-        // 之後從這筆看診按「確認回診」才找得到患者。讀不到就維持原狀。
+        // 之後從這筆看診按「約回診」才找得到患者。讀不到就維持原狀。
         if (path === '/bookings' && body.origin === 'staff') {
           const listed = await request('/state').catch(() => undefined);
           const row = listed?.appointments?.find(

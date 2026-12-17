@@ -916,8 +916,8 @@ for (const theme of THEMES) {
           `${selector} 文字`
         ).toBeGreaterThanOrEqual(4.5);
       }
-      await page.getByRole('button', { name: '修正格式' }).click();
-      const dialog = page.getByRole('dialog', { name: '修正格式' });
+      await page.getByRole('button', { name: '補上資料' }).click();
+      const dialog = page.getByRole('dialog', { name: '補上資料' });
       await expect(dialog).toBeVisible();
       const label = await measure(page, '.cp-correction > label');
       expect(

@@ -66,6 +66,8 @@ let registering = false;
 // 使用者動過這張表單；程式帶入的不算。
 let touched = false;
 let submitting = false;
+// 每清一次表單就加一：晚到的結果用它認出表單已經換成別筆。
+let round = 0;
 
 const KIND_LABELS = { initial: '初診', follow_up: '回診' };
 const KINDS = Object.entries(KIND_LABELS).map(([id, label]) => ({ id, label }));
@@ -443,6 +445,7 @@ function draw(ctx) {
 
 function clear(ctx) {
   const { elements } = ctx;
+  round += 1;
   kind = 'initial';
   slotId = suggestion = followUp = takeover = undefined;
   registering = touched = false;
@@ -500,15 +503,43 @@ export function openBooking(ctx, options) {
   draw(ctx);
 }
 
-/** 從看診紀錄約回診：客人、看什麼、上次的告知方式先帶好。 */
-export function openFollowUp(ctx, sourceId) {
+/** 從別處帶客人進來之前：表單上有填到一半的內容就先問。 */
+const mayReplace = (ctx) =>
+  !touched ||
+  ctx.confirm('建立預約那一頁還有填到一半的內容，打開這一筆會清掉它。', {
+    confirmLabel: '清掉並打開',
+    cancelLabel: '先不要'
+  });
+
+/** 日曆帶來的那一筆沒有打開：停在原本填到一半的表單，說清楚怎麼接下去。 */
+function keepDraft(ctx) {
+  ctx.open();
+  showForm(ctx);
+  draw(ctx);
+  ctx.message(
+    '日曆那一筆沒有打開。這一筆填完或清掉以後，再到日曆審核頁按一次。',
+    'info',
+    'booking-form-status'
+  );
+}
+
+/** 從看診紀錄約回診。 */
+export async function openFollowUp(ctx, sourceId) {
+  if (await mayReplace(ctx)) fillFollowUp(ctx, sourceId);
+}
+
+/**
+ * 客人、看什麼、上次的告知方式先帶好。`keepTakeover`：接手日曆事件時在同一頁從名單選
+ * 這位客人，鎖定的時間要留著；從別頁進來的一律不留，免得沾到另一位客人。
+ */
+function fillFollowUp(ctx, sourceId, keepTakeover = false) {
   const { elements, state } = ctx;
   const source = state.appointments.find((item) => item.id === sourceId);
   const decision = state.followUps.find(
     (item) => item.appointmentId === sourceId
   );
   if (source === undefined || decision === undefined) return;
-  const carriedTakeover = takeover;
+  const carriedTakeover = keepTakeover ? takeover : undefined;
   clear(ctx);
   takeover = carriedTakeover;
   kind = 'follow_up';
@@ -531,6 +562,7 @@ export function openFollowUp(ctx, sourceId) {
 
 /** 從日曆審核帶來的客人與時間。 */
 export async function openSuggestion(ctx, detail) {
+  if (!(await mayReplace(ctx))) return keepDraft(ctx);
   clear(ctx);
   suggestion = {
     patientId: detail.patientId,
@@ -585,6 +617,7 @@ export async function openSuggestion(ctx, detail) {
  */
 export async function openTakeover(ctx, detail) {
   const { elements } = ctx;
+  if (!(await mayReplace(ctx))) return keepDraft(ctx);
   clear(ctx);
   const prefill = detail.prefill;
   takeover = {
@@ -640,9 +673,12 @@ export async function openTakeover(ctx, detail) {
     ctx.message(TAKEOVER_SLOT_GONE, 'warning', 'booking-form-status');
 }
 
-/** 離開建立預約頁：日曆帶來的姓名電話與鎖定的時間不留著，也不沾到下一筆。 */
+/**
+ * 離開建立預約頁：日曆帶來的姓名電話與鎖定的時間不留著，也不沾到下一筆。送出中也清：
+ * 內容已經送出去了，晚到的結果由 submit 另外說。
+ */
 export function dropTakeover(ctx) {
-  if (takeover !== undefined && !submitting) clear(ctx);
+  if (takeover !== undefined) clear(ctx);
 }
 
 /** 登出、換帳號：帶入的客人與填到一半的內容都不留給下一個人。 */
@@ -769,12 +805,13 @@ async function submit(ctx, event) {
   );
   if (issues.length > 0) {
     focusField(elements[issues[0]]);
+    // 生日的月、日各自標紅字，也各算一處：寫的數字要和畫面上的紅字一樣多。
     const names = [...new Set(issues.map((id) => CHECKS[id][0]))];
     // 很多處時不逐一列：手機上會占掉三行，蓋住正要補的欄位。
     ctx.message(
       names.length > 3
-        ? `有 ${names.length} 處要補上或修正，都標了紅字。`
-        : `還沒建立，有 ${names.length} 處要補上或修正：${names.join('、')}。`,
+        ? `有 ${issues.length} 處要補上或修正，都標了紅字。`
+        : `還沒建立，有 ${issues.length} 處要補上或修正：${names.join('、')}。`,
       'error',
       'booking-form-status'
     );
@@ -788,6 +825,11 @@ async function submit(ctx, event) {
       ? elements['booking-name'].value.trim()
       : (suggestion?.patientName ??
         ctx.state.patients?.find((item) => item.id === who.patientId)?.name);
+  const channel = checked(elements['booking-notice-channel']);
+  const suggested = suggestion?.candidateId;
+  const takenOver = takeover?.candidateId;
+  // 等回應的時候表單可能已經清掉、換成另一位客人：那時只說結果，不碰表單。
+  const mine = round;
   submitting = true;
   try {
     await ctx.runUiAction({
@@ -796,6 +838,9 @@ async function submit(ctx, event) {
       pendingMessage: '正在建立預約，請稍候。',
       anchorId: 'booking-form-status',
       action: () => {
+        // 按「重試」時表單已經是另一筆：不能拿別人的內容補送。
+        if (round !== mine)
+          return Promise.reject(new Error('那一筆的內容已經清掉，請重新填寫'));
         submitting = true;
         return ctx.post('/bookings', bookingBody(ctx));
       },
@@ -803,29 +848,32 @@ async function submit(ctx, event) {
         const created = ctx.state.appointments.find(
           (item) => item.slotId === bookedSlot.id && item.status === 'confirmed'
         );
-        if (who !== undefined)
-          noticeMemory.set(
-            who.patientId,
-            checked(elements['booking-notice-channel'])
-          );
-        const candidateId = suggestion?.candidateId;
-        const takenOver = takeover?.candidateId;
+        if (who !== undefined) noticeMemory.set(who.patientId, channel);
         const noteLost = await ctx.noteSaveFailed();
-        clear(ctx);
         submitting = false;
+        const same = round === mine;
+        if (same) clear(ctx);
         draw(ctx);
         ctx.clearStatus();
-        showDone(ctx, { created, name, when, noteLost, takenOver });
-        if (candidateId !== undefined)
+        if (same && ctx.isActive())
+          showDone(ctx, { created, name, when, noteLost, takenOver });
+        else
+          ctx.message(
+            `已約好：${name ? `${name} ` : ''}${when}。${noteLost ? '備註沒有存到，請打開這一筆補上。' : ''}`,
+            noteLost ? 'warning' : 'success'
+          );
+        if (suggested !== undefined)
           window.dispatchEvent(
             new CustomEvent('beauessence:calendar-booking-created', {
-              detail: { candidateId }
+              detail: { candidateId: suggested }
             })
           );
       },
       failureMessage: (error) => {
         submitting = false;
-        return failed(ctx, error);
+        return round === mine
+          ? failed(ctx, error)
+          : `${name || '剛才那一筆'}沒有建立：${error.message.replace(/[。.]$/, '')}。${takenOver === undefined ? '' : '請到日曆審核頁再試一次。'}`;
       }
     });
   } finally {
@@ -889,7 +937,7 @@ export function bindBookingPage(ctx) {
   elements['booking-returning'].addEventListener('click', ({ target }) => {
     const pick = target.closest('[data-booking-pick]');
     if (pick !== null) {
-      openFollowUp(ctx, pick.dataset.bookingPick);
+      fillFollowUp(ctx, pick.dataset.bookingPick, true);
       elements['booking-returning']
         .querySelector('[data-booking-change]')
         ?.focus();

@@ -22,14 +22,14 @@
 }
 .sc-nav-button,
 .sc-month {
-  background: var(--surface-soft);
-  border: 0;
+  border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
   color: var(--ink);
   font: inherit;
   min-height: var(--control-height-md);
 }
 .sc-nav-button {
+  background: var(--surface);
   cursor: pointer;
   display: grid;
   place-items: center;
@@ -44,7 +44,6 @@
   justify-self: center;
   max-width: 100%;
   min-width: 0;
-  padding-inline: var(--space-xs);
 }
 .sc-month-body {
   position: relative;

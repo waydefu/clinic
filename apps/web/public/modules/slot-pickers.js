@@ -7,7 +7,7 @@ import { loadSlotCalendarStyles, mountSlotCalendar } from './slot-calendar.js';
 import { formatFullDate, formatTime } from './ui-format.js';
 
 /**
- * 工作臺三處「選時段」的接線：建立預約、改期、確認回診。
+ * 工作臺三處「選時段」的接線：建立預約、改期、約回診。
  *
  * 和月曆一樣只在用到時才動態載入，所以首頁的初始載入看不到這支。`ctx` 是
  * admin-bootstrap 交進來的工作臺狀態與動作（state 是 getter，永遠讀到最新）。

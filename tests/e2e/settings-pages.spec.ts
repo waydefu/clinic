@@ -78,12 +78,23 @@ test.describe('設定頁既有操作都還在', () => {
     await login(page);
     await page.goto('/staff#schedule-section');
     await settingsReady(page);
+    // 星期幾一個都不預選：先選了的會在加的時候撞到已經有的時段。
+    await expect(page.locator('#weekly-form input:checked')).toHaveCount(0);
+    const status = page.locator('#weekly-form-status');
+    const submit = page.locator('#weekly-form button[type="submit"]');
+    // 和已經有的時段重疊：說是星期幾，不只說「不可重疊」。
+    await page.locator('label:has(#weekday-3)').click();
+    await submit.click();
+    await expect(status).toContainText(
+      '還沒加入：星期三已經有和 12:00–20:00 重疊的時段。'
+    );
+    await page.locator('label:has(#weekday-3)').click();
+    await page.locator('label:has(#weekday-1)').click();
     await page.locator('#weekly-start').fill('09:00');
     await page.locator('#weekly-end').fill('11:00');
-    await page.locator('#weekly-form button[type="submit"]').click();
-    await expect(page.locator('#weekly-form-status')).toContainText(
-      '加入營業時間草稿'
-    );
+    await submit.click();
+    await expect(status).toContainText('星期一 09:00–11:00 加好了，還沒發布。');
+    await expect(page.locator('#weekly-form input:checked')).toHaveCount(0);
     await expect(page.locator('#schedule-dock')).toBeVisible();
     await page.locator('#discard-schedule').click();
     await page

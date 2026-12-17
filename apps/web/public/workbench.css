@@ -716,6 +716,10 @@ a.button {
 .status-banner[data-state='error']::before {
   background: var(--danger);
 }
+/* 成功的訊息看過了：回到原來的位置，捲動時不再黏著。 */
+.status-banner[data-state][data-settled] {
+  position: static;
+}
 .control-card h4 {
   color: var(--forest-dark);
   font-size: var(--text-body);
@@ -1014,7 +1018,7 @@ a.button {
   align-self: end;
   justify-self: stretch;
 }
-/* 個管：一人一列，右邊選人。按鈕在選單左邊出現，選單不會被推走。 */
+/* 個管：一人一列，右邊選人。按鈕在選單下面出現，選單不會被推走，選完往下按。 */
 .case-list {
   list-style: none;
   margin: 0;
@@ -1039,16 +1043,14 @@ a.button {
   color: var(--ink-muted);
 }
 .case-form {
-  align-items: center;
-  display: flex;
-  flex-flow: row-reverse wrap;
+  display: grid;
   gap: var(--space-2xs);
   margin-inline-start: auto;
   max-width: 100%;
+  width: 9rem;
 }
 .case-form select {
-  max-width: 100%;
-  width: 9rem;
+  width: 100%;
 }
 .case-form:has([data-current]:checked) > .button {
   display: none;
@@ -1282,7 +1284,7 @@ select {
 }
 /* 可以按的都有框，不是只有一段粗體字。 */
 .button-tertiary {
-  border: 1px solid var(--line);
+  border: 1px solid var(--line-strong);
 }
 /* 圖示已寫在標記裡（aria-hidden）就不再補：::before 的字會被讀進錯誤描述（第四輪 #5）。
    用修飾 class，不靠 :has()——不支援的瀏覽器會出現兩個 ⚠（第五輪 N-2）。 */

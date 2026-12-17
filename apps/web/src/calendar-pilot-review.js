@@ -13,7 +13,7 @@ const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
   year: 'numeric',
   month: 'numeric',
   day: 'numeric',
-  weekday: 'short'
+  weekday: 'narrow'
 });
 // h23 而不是 hour12: false：後者在部分引擎把午夜寫成 24:00。
 const CLOCK_FORMAT = new Intl.DateTimeFormat('zh-TW', {
@@ -29,13 +29,13 @@ function parts(format, iso) {
   );
 }
 
-/** 台北日期：key 比較是否同一天，label 是畫面寫法「12/9（週三）」。 */
+/** 台北日期：key 比較是否同一天，label 是畫面寫法「12月9日（三）」。 */
 export function taipeiDay(iso) {
   const p = parts(DAY_FORMAT, iso);
   return {
     key: `${p.year}-${p.month}-${p.day}`,
     month: p.month,
-    label: `${p.month}/${p.day}（${p.weekday}）`
+    label: `${p.month}月${p.day}日（${p.weekday}）`
   };
 }
 
@@ -44,7 +44,7 @@ export function taipeiClock(iso) {
   return `${p.hour}:${p.minute}`;
 }
 
-/** 整頁唯一的日期時間寫法：「12/9（週三）10:00」；拆成日期與時間兩段。 */
+/** 整頁唯一的日期時間寫法：「12月9日（三）10:00」；拆成日期與時間兩段。 */
 export function timeParts(iso) {
   return [taipeiDay(iso).label, taipeiClock(iso)];
 }
@@ -60,7 +60,7 @@ const isOneSlot = (item) =>
 
 /**
  * 時間範圍拆成不可斷開的片段，片段之間才可換行。同一天不重複日期：
- * 「12/9（週三）」「10:00–10:30」；跨日各帶自己的日期。
+ * 「12月9日（三）」「10:00–10:30」；跨日各帶自己的日期。
  */
 export function rangeParts(startsAt, endsAt) {
   const start = taipeiDay(startsAt);
@@ -207,7 +207,14 @@ const HEADLINES = {
   create_block: ['日曆上多了', '忙碌時段']
 };
 
-export function candidateHeadline(candidate) {
+export function candidateHeadline(candidate, block) {
+  // 不能直接新增、標題也讀不出是誰：標題就寫為什麼，不說「找不到客人」又在下面講別的。
+  if (block !== undefined && candidate.titlePrefill === undefined)
+    return {
+      before: '',
+      mark: block.reason.replace(/。$/, ''),
+      deleted: false
+    };
   // 手打的標題讀得出是誰：就是日曆上多了一筆預約，不說找不到客人。
   const [before, mark, deleted = false] = (candidate.titlePrefill === undefined
     ? HEADLINES[candidateCategory(candidate)]
@@ -350,8 +357,8 @@ function textNode(tag, className, text) {
 }
 
 /**
- * 一段日期或時間再切成更小、不可斷開的塊：「9/4」「（週三）」、「09:00」「–09:30」。
- * 放大字級連整段都放不下時，只在這些塊之間換行，「09:」「9/」這種斷法不會出現。
+ * 一段日期或時間再切成更小、不可斷開的塊：「9月4日」「（三）」、「09:00」「–09:30」。
+ * 放大字級連整段都放不下時，只在這些塊之間換行，「09:」「9月」這種斷法不會出現。
  */
 export function whenChunks(piece) {
   return piece.split(/(?=（)|(?=–.)/);

@@ -138,7 +138,7 @@ test.describe('角色邊界', () => {
             child.querySelector('[name]')?.getAttribute('name')
           )
         )
-    ).toEqual(['managerId', 'tags', 'certificateCopies']);
+    ).toEqual(['managerId', 'certificateCopies', 'tags']);
     await expect(followUp.locator('.follow-up-row-notes')).toContainText(
       '自填備註'
     );

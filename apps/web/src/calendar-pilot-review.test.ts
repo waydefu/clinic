@@ -52,17 +52,17 @@ describe('calendar review time wording', () => {
   it('writes a same-day range with one date and keeps date and time as separate unbreakable parts', () => {
     expect(
       rangeParts('2030-09-09T02:00:00.000Z', '2030-09-09T02:30:00.000Z')
-    ).toEqual(['9/9（週一）', '10:00–10:30']);
+    ).toEqual(['9月9日（一）', '10:00–10:30']);
   });
 
   it('gives each side of an overnight range its own Taipei date', () => {
     expect(
       rangeParts('2030-09-04T15:30:00.000Z', '2030-09-04T16:30:00.000Z')
-    ).toEqual(['9/4（週三）', '23:30–', '9/5（週四）', '00:30']);
+    ).toEqual(['9月4日（三）', '23:30–', '9月5日（四）', '00:30']);
   });
 
   it('splits each part into small pieces that a line may break between, never inside', () => {
-    expect(whenChunks('9/4（週三）')).toEqual(['9/4', '（週三）']);
+    expect(whenChunks('9月4日（三）')).toEqual(['9月4日', '（三）']);
     expect(whenChunks('09:00–09:30')).toEqual(['09:00', '–09:30']);
     // The start of an overnight range keeps its dash; a bare time stays whole.
     expect(whenChunks('23:30–')).toEqual(['23:30–']);
@@ -70,7 +70,7 @@ describe('calendar review time wording', () => {
   });
 
   it('uses one spelling without a stray space and never writes midnight as 24:00', () => {
-    expect(displayTime('2030-09-04T16:00:00.000Z')).toBe('9/5（週四）00:00');
+    expect(displayTime('2030-09-04T16:00:00.000Z')).toBe('9月5日（四）00:00');
   });
 });
 
@@ -87,8 +87,8 @@ describe('calendar review per-field comparison', () => {
     });
     expect(time).toEqual({
       field: '時間（台北）',
-      clinic: ['9/8（週日）', '14:00'],
-      google: ['9/9（週一）', '10:00'],
+      clinic: ['9月8日（日）', '14:00'],
+      google: ['9月9日（一）', '10:00'],
       same: false
     });
     // The title is already the card heading when both sides agree.
@@ -109,8 +109,8 @@ describe('calendar review per-field comparison', () => {
       before
     });
     expect(longer).toMatchObject({
-      clinic: ['9/9（週一）', '10:00–10:30'],
-      google: ['9/9（週一）', '10:00–11:00'],
+      clinic: ['9月9日（一）', '10:00–10:30'],
+      google: ['9月9日（一）', '10:00–11:00'],
       same: false
     });
     const [busy] = compareRows({
@@ -119,7 +119,7 @@ describe('calendar review per-field comparison', () => {
       displayLabel: '忙碌：會議',
       before: { ...before, displayLabel: '忙碌：會議' }
     });
-    expect(busy?.google).toEqual(['9/9（週一）', '10:00–10:30']);
+    expect(busy?.google).toEqual(['9月9日（一）', '10:00–10:30']);
   });
 
   it('lists the title as its own row only when the two sides differ', () => {
@@ -174,7 +174,7 @@ describe('calendar review per-field comparison', () => {
         }
       })[0]
     ).toMatchObject({
-      clinic: ['9/9（週一）', '10:00'],
+      clinic: ['9月9日（一）', '10:00'],
       google: '已刪除'
     });
     expect(
@@ -414,8 +414,8 @@ describe('calendar review sync metrics', () => {
         '正常'
       )
     );
-    expect(metrics['上次同步']).toEqual(['9/4（週三）', '09:00']);
-    expect(metrics['下次同步']).toEqual(['9/4（週三）', '09:05']);
+    expect(metrics['上次同步']).toEqual(['9月4日（三）', '09:00']);
+    expect(metrics['下次同步']).toEqual(['9月4日（三）', '09:05']);
     expect(metrics['待確認']).toBe('6');
   });
 
@@ -524,8 +524,8 @@ describe('calendar review slot picker data', () => {
       { startsAt: '2030-09-04T16:30:00.000Z' }
     ]);
     expect(days.map((day) => day.label)).toEqual([
-      '9/4（週三）',
-      '9/5（週四）'
+      '9月4日（三）',
+      '9月5日（四）'
     ]);
     expect(
       days[0]?.slots.map((slot) => `${slot.period} ${slot.clock}`)
@@ -622,8 +622,8 @@ describe('delivery failure line', () => {
   };
   it('says who, when, what and the last try in one sentence', () => {
     expect(deliveryFailureLines(base)).toEqual([
-      '林小安・9/4（週三）09:00',
-      '要更新，最後一次試是 9/1（週日）10:05'
+      '林小安・9月4日（三）09:00',
+      '要更新，最後一次試是 9月1日（日）10:05'
     ]);
   });
   it('says plainly what is missing', () => {
@@ -752,7 +752,7 @@ describe('takeoverNoticeLines', () => {
       reason: 'changed_since_approval',
       recordedAt: '2030-09-04T02:00:00.000Z'
     });
-    expect(who).toBe('合成患者甲・9/4（週三）09:00');
+    expect(who).toBe('合成患者甲・9月4日（三）09:00');
     expect(what).toMatch(/^預約是對的。.*Google 日曆/u);
   });
   it('covers every reason the server can give, none in raw code', () => {
