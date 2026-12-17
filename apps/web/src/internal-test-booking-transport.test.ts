@@ -3842,7 +3842,8 @@ describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)',
     slotId: 'slot_20300102_1200',
     patientId: 'patient_opaque_001',
     consultant: { consultantId: 'consultant_001' },
-    patientFlagged: true
+    patientFlagged: true,
+    patientFlagReason: '合成原因'
   };
   const roster = [
     {
@@ -3898,17 +3899,20 @@ describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)',
         ...row,
         appointmentId: 'appointment_api_002',
         consultant: undefined,
-        patientFlagged: undefined
+        patientFlagged: undefined,
+        patientFlagReason: undefined
       }
     ]);
     const state: any = await transport('/state');
     expect(state.consultants).toEqual(roster);
     expect(state.appointments[0]).toMatchObject({
       consultant: { consultantId: 'consultant_001' },
-      patientFlagged: true
+      patientFlagged: true,
+      patientFlagReason: '合成原因'
     });
     expect(state.appointments[1]).not.toHaveProperty('consultant');
     expect(state.appointments[1]).not.toHaveProperty('patientFlagged');
+    expect(state.appointments[1]).not.toHaveProperty('patientFlagReason');
   });
 
   it('leaves the roster out, rather than guessing one, when it cannot be read', async () => {
@@ -3926,6 +3930,7 @@ describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)',
     for (const appointment of state.appointments) {
       expect(appointment).not.toHaveProperty('consultant');
       expect(appointment).not.toHaveProperty('patientFlagged');
+      expect(appointment).not.toHaveProperty('patientFlagReason');
     }
   });
 
@@ -3952,12 +3957,20 @@ describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)',
       mapInternalTestBookingRequest(
         '/bookings/appointment_api_001/patient-flag',
         'POST',
-        { flagged: true }
+        { flagged: true, reason: '合成原因' }
       )
     ).toMatchObject({
       url: '/v1/bookings/appointment_api_001/patient-flag',
-      body: { flagged: true }
+      body: { flagged: true, reason: '合成原因' }
     });
+    // 解除時不帶原因，伺服器會拒絕多出來的欄位。
+    expect(
+      mapInternalTestBookingRequest(
+        '/bookings/appointment_api_001/patient-flag',
+        'POST',
+        { flagged: false, reason: '合成原因' }
+      )?.body
+    ).not.toHaveProperty('reason');
     expect(
       mapInternalTestBookingRequest('/consultants', 'POST', {
         displayName: '合成諮詢師甲'
@@ -4034,7 +4047,7 @@ describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)',
     applyEditWrite(
       state,
       '/bookings/a1/patient-flag',
-      {},
+      { flagged: true, reason: '合成原因' },
       { appointmentId: 'a1', flagged: true },
       'now'
     );
@@ -4043,6 +4056,7 @@ describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)',
       true,
       undefined
     ]);
+    expect(state.appointments[1].patientFlagReason).toBe('合成原因');
     applyEditWrite(
       state,
       '/bookings/a2/patient-flag',
@@ -4050,9 +4064,11 @@ describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)',
       { appointmentId: 'a2', flagged: false },
       'now'
     );
-    expect(state.appointments.some((item: any) => item.patientFlagged)).toBe(
-      false
-    );
+    expect(
+      state.appointments.some(
+        (item: any) => item.patientFlagged || 'patientFlagReason' in item
+      )
+    ).toBe(false);
     expect(
       applyEditWrite(
         state,

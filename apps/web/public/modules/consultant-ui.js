@@ -79,8 +79,8 @@ export function consultantCell(state, appointment) {
   );
 }
 
-const flagBadge = () =>
-  `<p class="patient-flag"><span class="patient-flag-chip"><span aria-hidden="true">${icon('alert')}</span>注意</span><span class="patient-flag-note">${FLAG_NOTE}</span></p>`;
+const flagBadge = (reason) =>
+  `<p class="patient-flag"><span class="patient-flag-chip"><span aria-hidden="true">${icon('alert')}</span>注意</span><span class="patient-flag-note">${escapeHtml(reason ?? FLAG_NOTE)}</span></p>`;
 
 const flagButton = (appointment, flat) => {
   const set = appointment.patientFlagged !== true;
@@ -113,7 +113,8 @@ export function decorateList(html, state) {
       if (appointment.patientFlagged === true)
         out = out.replace(
           /(data-label="患者">[\s\S]*?)(<\/td>)/,
-          (_, head, tail) => head + flagBadge() + tail
+          (_, head, tail) =>
+            head + flagBadge(appointment.patientFlagReason) + tail
         );
       if (!canFlag) return out;
       return out.includes('<div class="action-menu-list">')
@@ -248,7 +249,8 @@ function loadStyles() {
 export function mount(ctx) {
   loadStyles();
   // confirm 沿用工作臺那一個：載不到或太久會說明，不會按了沒反應。
-  const { confirm, elements, message, post, runUiAction } = ctx;
+  const { confirm, confirmWithText, elements, message, post, runUiAction } =
+    ctx;
 
   // 改選就儲存：存檔中停用並顯示進度；失敗還原原值並說明。
   const save = async (select) => {
@@ -335,22 +337,32 @@ export function mount(ctx) {
     if (button === null) return;
     const flagged = button.dataset.patientFlag === 'set';
     const who = patientName(ctx.state, button.dataset.appointmentId);
-    const confirmed = await confirm(
-      flagged
-        ? `要在${who}的預約加上注意標記嗎？${FLAG_CONFIRM}`
-        : `要解除${who}的注意標記嗎？解除後，櫃台不會再看到這個提醒。`,
-      {
-        confirmLabel: flagged ? '加上注意標記' : '解除注意標記',
-        cancelLabel: '返回'
-      }
-    );
+    const reason = flagged
+      ? await confirmWithText(
+          `要在${who}的預約加上注意標記嗎？${FLAG_CONFIRM}`,
+          {
+            label: '寫一句原因（40 字以內，不要寫病情）',
+            missing: '請寫一句原因。',
+            maxLength: 40,
+            confirmLabel: '加上注意標記',
+            cancelLabel: '返回'
+          }
+        )
+      : undefined;
+    const confirmed = flagged
+      ? reason !== undefined
+      : await confirm(
+          `要解除${who}的注意標記嗎？解除後，櫃台不會再看到這個提醒。`,
+          { confirmLabel: '解除注意標記', cancelLabel: '返回' }
+        );
     if (!confirmed) return;
     await runUiAction({
       control: button,
       pendingLabel: '處理中…',
       action: () =>
         post(`/bookings/${button.dataset.appointmentId}/patient-flag`, {
-          flagged
+          flagged,
+          ...(flagged ? { reason } : {})
         }),
       onSuccess: () =>
         message(

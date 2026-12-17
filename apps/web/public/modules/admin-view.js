@@ -77,6 +77,7 @@ export const auditLabels = {
   appointment_completed_without_nhi_card: '完成到診（未帶健保卡）',
   appointment_no_show: '標記未到',
   appointment_no_show_corrected: '更正爽約',
+  appointment_arrival_corrected: '更正到診',
   appointment_rescheduled: '改期',
   appointment_deleted: '刪除預約紀錄',
   follow_up_decided: '登錄回診指示',
@@ -103,6 +104,7 @@ const appointmentActions = new Set([
   'appointment_completed_without_nhi_card',
   'appointment_no_show',
   'appointment_no_show_corrected',
+  'appointment_arrival_corrected',
   'appointment_rescheduled',
   'appointment_deleted'
 ]);

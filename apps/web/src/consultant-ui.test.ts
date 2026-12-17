@@ -224,6 +224,22 @@ describe('the attention flag', () => {
     );
   });
 
+  it('shows the reason the manager wrote, as text', () => {
+    const html = render(
+      build(
+        [
+          appt('a1', {
+            patientFlagged: true,
+            patientFlagReason: '常改時間 <b>先打電話</b>'
+          })
+        ],
+        FRONT_DESK
+      )
+    ).decorated;
+    expect(html).toContain('常改時間 &lt;b&gt;先打電話&lt;/b&gt;');
+    expect(html).not.toContain(FLAG_NOTE);
+  });
+
   it('gives only a manager the set and clear actions, inside 更多處置', () => {
     const asManager = render(build([appt('a1')], MANAGER)).decorated;
     expect(asManager).toMatch(

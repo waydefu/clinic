@@ -5089,6 +5089,7 @@ test.describe('consultants and the attention flag online', () => {
   type Row = ContractBooking & {
     consultant?: { consultantId: string; displayName?: string };
     patientFlagged?: true;
+    patientFlagReason?: string;
     patient?: { name: string; phone: string };
   };
 
@@ -5193,8 +5194,13 @@ test.describe('consultants and the attention flag online', () => {
       const row = rows.find((item) => item.appointmentId === flag![1])!;
       for (const other of rows)
         if (other.patientId === row.patientId) {
-          if (body?.flagged === true) other.patientFlagged = true;
-          else delete other.patientFlagged;
+          if (body?.flagged === true) {
+            other.patientFlagged = true;
+            other.patientFlagReason = String(body.reason);
+          } else {
+            delete other.patientFlagged;
+            delete other.patientFlagReason;
+          }
         }
       return route.fulfill({
         json: { appointmentId: row.appointmentId, flagged: body?.flagged }
@@ -5449,11 +5455,22 @@ test.describe('consultants and the attention flag online', () => {
 
     await card.locator('.action-menu summary').click();
     await card.locator('[data-patient-flag="set"]').click();
+    // 沒寫原因不能送出；焦點到欄位，說明連到欄位。
+    const reason = dialog.getByRole('textbox', {
+      name: '寫一句原因（40 字以內，不要寫病情）'
+    });
+    await expect(reason).toHaveValue('');
     await dialog.getByRole('button', { name: '加上注意標記' }).click();
-    await expect(card.locator('td[data-label="患者"]')).toContainText('注意');
+    await expect(reason).toBeFocused();
+    await expect(reason).toHaveAccessibleDescription('請寫一句原因。');
+    await reason.fill(' 常改時間，先打電話 ');
+    await dialog.getByRole('button', { name: '加上注意標記' }).click();
+    await expect(card.locator('td[data-label="患者"]')).toContainText(
+      '常改時間，先打電話'
+    );
     expect(
       server.posted.find((item) => item.path.endsWith('/patient-flag'))?.body
-    ).toMatchObject({ flagged: true });
+    ).toMatchObject({ flagged: true, reason: '常改時間，先打電話' });
 
     await card.locator('.action-menu summary').click();
     await card.locator('[data-patient-flag="clear"]').click();
