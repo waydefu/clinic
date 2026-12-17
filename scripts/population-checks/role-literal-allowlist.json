@@ -35,6 +35,11 @@
     "reason": "Anonymous internal-test booking requests are stamped with the patient actor role."
   },
   {
+    "file": "apps/api/src/platform/runtime/maintenance.guard.ts",
+    "count": 1,
+    "reason": "While the booking page is paused, a paused read refuses the patient role (customers stay out)."
+  },
+  {
     "file": "apps/api/src/platform/authorization/rbac-appointment-policy.ts",
     "count": 1,
     "reason": "Appointment visibility: every role except the patient sees all appointments."
