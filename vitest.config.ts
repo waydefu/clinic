@@ -4,6 +4,12 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   resolve: {
     alias: {
+      '@beauessence/domain/calendar-invariants.node': fileURLToPath(
+        new URL(
+          './packages/domain/src/calendar-invariants.node.ts',
+          import.meta.url
+        )
+      ),
       '@beauessence/domain/calendar-takeover.node': fileURLToPath(
         new URL(
           './packages/domain/src/calendar-takeover.node.ts',
