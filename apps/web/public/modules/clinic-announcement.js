@@ -52,5 +52,30 @@ export async function showClinicAnnouncement(
       return paragraph;
     });
   box.append(title, ...lines);
+  placeWithoutMoving(container, box);
+}
+
+/**
+ * 公告晚到時，客人可能已經在點、在打字：跟著補捲公告的高度，手指下的按鈕不會被往下推。
+ * 還沒開始操作的人照常看到公告出現在上方。
+ */
+function placeWithoutMoving(container, box) {
+  if (
+    !(globalThis.scrollY > 0) &&
+    globalThis.navigator?.userActivation?.hasBeenActive !== true
+  ) {
+    container.replaceChildren(box);
+    return;
+  }
+  // 量目前這一步的卡片（同一欄最後一個看得見的）：容器量不到公告的下外距，緊接著的
+  // 訊息列會黏在頂端，黏住時不會動。
+  const step = [...container.parentElement.children].findLast(
+    (element) => element.getClientRects().length > 0
+  );
+  const before = step.getBoundingClientRect().top;
   container.replaceChildren(box);
+  globalThis.scrollBy({
+    top: step.getBoundingClientRect().top - before,
+    behavior: 'instant'
+  });
 }
