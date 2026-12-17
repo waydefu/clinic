@@ -72,6 +72,56 @@ describe('patientIdentityIssues', () => {
     ).toEqual([{ field: 'nationality', code: 'format' }]);
   });
 
+  // PHONE-FORMAT-2026-12-14
+  it.each(['0912000901', '0912-000-901', '0912 000 901', ' 0912-000901 '])(
+    '本國收 09 開頭的 10 碼手機：%s',
+    (phone) => {
+      expect(patientIdentityIssues({ ...VALID, phone })).toEqual([]);
+    }
+  );
+
+  it.each([
+    '02-2577-0000',
+    '091200090',
+    '09120009011',
+    '+886912000901',
+    '(09)12000901',
+    '8912000901',
+    '----------',
+    'abc'
+  ])('本國不收其他號碼：%s', (phone) => {
+    expect(patientIdentityIssues({ ...VALID, phone })).toEqual([
+      { field: 'phone', code: 'domestic_mobile' }
+    ]);
+  });
+
+  it('外國照原本的 8 到 20 碼，可含國碼', () => {
+    for (const phone of ['+886912000901', '(02)2577-0000', '00000000'])
+      expect(
+        patientIdentityIssues({ ...VALID, nationality: 'foreign', phone })
+      ).toEqual([]);
+    for (const phone of ['1234567', '++++++++', '0'.repeat(21)])
+      expect(
+        patientIdentityIssues({ ...VALID, nationality: 'foreign', phone })
+      ).toEqual([{ field: 'phone', code: 'format' }]);
+  });
+
+  it('還沒選國籍時不先套本國的規則', () => {
+    expect(
+      patientIdentityIssues({
+        ...VALID,
+        nationality: '',
+        phone: '02-2577-0000'
+      })
+    ).toEqual([{ field: 'nationality', code: 'required' }]);
+  });
+
+  it('電話空白時只說要填', () => {
+    expect(patientIdentityIssues({ ...VALID, phone: ' ' })).toEqual([
+      { field: 'phone', code: 'required' }
+    ]);
+  });
+
   it('不再要求身分證或護照', () => {
     const issues = patientIdentityIssues(VALID);
     expect(issues.map((issue) => issue.field)).not.toContain(

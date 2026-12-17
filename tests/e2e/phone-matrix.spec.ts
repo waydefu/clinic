@@ -202,7 +202,6 @@ const booking: Surface = {
         await page.locator('#patient-phone').fill(PATIENT.phone);
         await fillBirthDate(page, PATIENT.birth);
         await chooseNationality(page);
-        await page.locator('#privacy-consent').check();
         await page.locator('#synthetic-confirmation').check();
         await storeState(page, (state) => {
           state.slots = [];

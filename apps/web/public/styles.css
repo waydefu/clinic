@@ -2231,6 +2231,7 @@ label:has(> input[type='radio']) {
   display: block;
   margin-top: var(--space-3xs);
   font-size: var(--text-body);
+  font-weight: var(--weight-regular);
   /* F-W12-23: opacity .75 dropped light/warm hints to ~3.3:1; use the muted ink token instead. */
   color: var(--ink-muted);
 }
@@ -2322,11 +2323,11 @@ label.has-error input {
  * 一道香檳金的左緣，與危險紅、狀態綠都區分開；六項事實排成定義清單，讓人
  * 可以用掃的找到「保存多久」「給誰」，而不是讀一段話。
  * --------------------------------------------------------------- */
-/* 個資告知的入口（2026-07-27 起是一行勾選＋句中連結，見 patient.html 的註解）。
+/* 個資告知的入口（2026-12-17 起是送出鈕上方的一行說明，見 patient.html 的註解）。
    句中連結**必須有底線**：它是唯一的入口，只靠顏色區分不到（WCAG 1.4.1，
    介面規則書 R-2；affordance 掃描也是以「有沒有形狀」在量）。 */
-.consent-inline {
-  align-items: flex-start;
+.privacy-line {
+  margin: var(--space-sm) 0 0;
 }
 .inline-policy-link {
   color: var(--forest);

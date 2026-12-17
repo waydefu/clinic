@@ -558,7 +558,6 @@ test.describe('患者預約頁手機版', () => {
     await page.locator('#patient-phone').fill('0912345678');
     await fillBirthDate(page, { month: '05', day: '20' });
     await chooseNationality(page);
-    await page.locator('#privacy-consent').check();
     await page.locator('#synthetic-confirmation').check();
     await submitBooking(page);
 

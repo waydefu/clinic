@@ -10,7 +10,7 @@ const BASE = {
   name: 'opaque_fixture',
   phone: '0000000000',
   birthDate: '--02-29',
-  nationality: 'domestic'
+  nationality: 'foreign'
 };
 describe('canonical identity and bounded legacy disclosure', () => {
   it.each(['++++++++', '--------', '( ) ( ) ', '0000----'])(

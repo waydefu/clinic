@@ -144,37 +144,18 @@ test.describe('隱私權政策頁', () => {
     expect(linkBox!.y).toBeLessThan(submitBox!.y);
   });
 
-  test('政策頁返程只套用測試用已讀狀態，不冒充正式同意紀錄', async ({
-    page
-  }) => {
+  test('政策頁只有一條回預約的路，不帶任何已讀或同意狀態', async ({ page }) => {
     await page.goto('/privacy');
-    const returnLink = page.locator('a[href="/booking?notice-read=1"]');
-    await expect(returnLink).toHaveText('已閱讀草稿，回到預約');
-    await expect(page.locator('body')).toContainText('不會保存政策版本');
+    const returnLink = page.locator('#policy-agree a');
+    await expect(returnLink).toHaveCount(1);
+    await expect(returnLink).toHaveAttribute('href', '/booking');
+    await expect(page.locator('#policy-agree')).not.toContainText(/勾選|同意/);
 
     await returnLink.click();
     await expect(page).toHaveURL(/\/booking$/);
-    await expect(page.locator('#privacy-consent')).toBeChecked();
-    await expect(page.locator('#patient-status')).toContainText(
-      '系統未保存正式同意紀錄'
-    );
-    const beforeToggle = await page.evaluate(() =>
-      Object.fromEntries(Object.entries(window.localStorage))
-    );
-    await page.locator('#privacy-consent').evaluate((element) => {
-      const input = element as HTMLInputElement;
-      input.checked = false;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-      input.checked = true;
-      input.dispatchEvent(new Event('change', { bubbles: true }));
-    });
-    const afterToggle = await page.evaluate(() =>
-      Object.fromEntries(Object.entries(window.localStorage))
-    );
-    expect(afterToggle).toEqual(beforeToggle);
-    expect(JSON.stringify(afterToggle)).not.toMatch(
-      /privacy-v\d|policyAcceptance|consent/i
-    );
+    expect(
+      await page.evaluate(() => JSON.stringify({ ...window.localStorage }))
+    ).not.toMatch(/privacy-v\d|policyAcceptance|consent/i);
   });
 
   test('載入 v7 時清除所有舊版合成狀態與其政策版本殘留', async ({ page }) => {
@@ -225,31 +206,25 @@ test.describe('隱私權政策頁', () => {
       await page.locator('[data-patient-slot]').first().click();
     }
 
-    test('已閱讀草稿勾選與告知入口都在送出鈕之前', async ({ page }) => {
+    test('告知是送出鈕上方的一行說明，不是要人勾選的同意', async ({ page }) => {
       await reachDetailsStep(page);
-      const noticeRead = page.locator('#privacy-consent');
       const entry = page.locator('#open-privacy-policy');
-      const label = page.locator('label:has(#privacy-consent)');
-      await expect(noticeRead).toBeVisible();
-      await expect(entry).toBeVisible();
-      await expect(label).toContainText('個人資料蒐集告知草稿');
-      await expect(label).toContainText('測試用閱讀確認');
-      await expect(label).toContainText('不會建立正式同意紀錄');
-      await expect(label).not.toContainText('我已閱讀並同意');
-      await expect(label).not.toContainText('同意診所依其中所述目的');
+      const line = page.locator('p:has(#open-privacy-policy)');
+      await expect(line).toContainText('保存多久');
+      await expect(line).toContainText('有哪些權利');
+      await expect(line).not.toContainText(/同意|勾選/);
+      // 表單裡只剩「測試版本」那一個確認，沒有告知的勾選框。
+      await expect(
+        page.locator('#patient-booking-form label:has(#open-privacy-policy)')
+      ).toHaveCount(0);
 
-      // 入口必須在那句話**裡面**，不是另外一顆按鈕或頁尾連結。
-      const insideConsentLine = await entry.evaluate(
-        (element) =>
-          element.closest('label')?.querySelector('#privacy-consent') !== null
-      );
-      expect(insideConsentLine).toBe(true);
-
-      const noticeReadBox = await noticeRead.boundingBox();
+      const lineBox = await entry.boundingBox();
       const submitBox = await page
         .locator('#confirm-patient-booking')
         .boundingBox();
-      expect(noticeReadBox!.y).toBeLessThan(submitBox!.y);
+      expect(lineBox!.y).toBeLessThan(submitBox!.y);
+      // 就在按鈕正上方，不用往回找。
+      expect(submitBox!.y - (lineBox!.y + lineBox!.height)).toBeLessThan(48);
     });
 
     // 摘要不再攤在表單上，所以那六件事**必須**在展開的全文裡找得到——否則這次
@@ -285,7 +260,6 @@ test.describe('隱私權政策頁', () => {
       });
       await reachDetailsStep(page);
       expect(blockedImports).toBe(0);
-      await expect(page.locator('#privacy-consent')).not.toBeChecked();
       const storedBefore = await page.evaluate(
         (key) => window.localStorage.getItem(key),
         STORAGE_KEY
@@ -305,27 +279,17 @@ test.describe('隱私權政策頁', () => {
       ).toBe(storedBefore);
     });
 
-    test('沒有確認已閱讀草稿就送不出去，而且說得出少了什麼', async ({
-      page
-    }) => {
+    test('不必確認告知就能送出，而且不留下任何同意紀錄', async ({ page }) => {
       await reachDetailsStep(page);
       await page.locator('#patient-name').fill('告知測試');
       await page.locator('#patient-phone').fill('0912345678');
       await fillBirthDate(page, { month: '05', day: '20' });
       await chooseNationality(page);
       await page.locator('#synthetic-confirmation').check();
-      await page.locator('#confirm-patient-booking').click();
-
-      await expect(page.locator('#privacy-consent-error')).toBeVisible();
-      await expect(page.locator('#privacy-consent-error')).toContainText(
-        '個人資料蒐集告知'
-      );
-      // 確認已閱讀草稿後才送得出去；這不是正式同意紀錄。
-      await page.locator('#privacy-consent').check();
       await submitBooking(page);
 
       // 真的執行一次會寫入 localStorage 的預約後，資料裡仍不得憑空出現政策版本或
-      // 接受證據。只測勾選前後不變還不夠，因為初始狀態本身也可能藏著舊欄位。
+      // 接受證據。初始狀態本身也可能藏著舊欄位。
       const persistedState = await page.evaluate((key) => {
         const value = window.localStorage.getItem(key);
         return value === null ? null : JSON.parse(value);
@@ -378,7 +342,7 @@ test.describe('隱私權政策頁', () => {
       await page
         .locator('.policy-dialog-body')
         .evaluate((element) => element.scrollTo(0, element.scrollHeight));
-      await dialog.locator('a[href="/booking?notice-read=1"]').click();
+      await dialog.locator('a[href="/booking"]').click();
 
       await expect(dialog).toBeHidden();
       await expect(page).toHaveURL(/\/booking$/);
@@ -398,7 +362,6 @@ test.describe('隱私權政策頁', () => {
       await expect(page.locator('#patient-note')).toHaveValue(
         '保留這段尚未送出的內容'
       );
-      await expect(page.locator('#privacy-consent')).toBeChecked();
       await expect(opener).toBeFocused();
     });
 
