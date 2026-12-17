@@ -103,6 +103,12 @@ async function seedEvent(
       mirrorId: MIRROR_ID,
       expectedEtag: '"etag-001"',
       parsed: { ok: false, errors: ['title_format_invalid'] },
+      titlePrefill: {
+        bookingKind: 'initial',
+        name: '合成患者丙',
+        phoneDigits: '0900000801',
+        birthMonthDay: '--04-04'
+      },
       ...candidate
     });
 }
@@ -233,6 +239,7 @@ describe('taking over a hand-made Calendar event with a booking', () => {
       expectedVersion: 1,
       localRecordId: 'appointment_handmade'
     });
+    expect(await candidate()).not.toHaveProperty('titlePrefill');
     const audits = await db.collection('calendar_pilot_audit_events').get();
     expect(audits.size).toBe(1);
     expect(audits.docs[0]?.data()).toMatchObject({

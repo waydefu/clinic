@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 
-import type { Firestore } from 'firebase-admin/firestore';
+import { FieldValue, type Firestore } from 'firebase-admin/firestore';
 import {
   CalendarPilotAppointmentRecordSchema,
   CalendarPilotCandidateSyncRecordSchema,
@@ -713,7 +713,8 @@ export class FirestoreCalendarSyncRepository
           expectedVersion: data['expectedVersion'] + 1,
           reviewedBy: SYNC_WORKER_ACTOR,
           reviewedAt: occurredAt,
-          supersededReason: NEWER_REVISION_REASON
+          supersededReason: NEWER_REVISION_REASON,
+          titlePrefill: FieldValue.delete()
         });
         transaction.create(this.db.collection(AUDITS).doc(randomUUID()), {
           action: CALENDAR_INBOUND_AUDIT_ACTIONS.superseded,

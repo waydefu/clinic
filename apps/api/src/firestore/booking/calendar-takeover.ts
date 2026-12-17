@@ -14,7 +14,7 @@ import {
   takeoverClaimId,
   type TakeoverRefusal
 } from '@beauessence/domain/calendar-takeover.node';
-import type { Transaction } from 'firebase-admin/firestore';
+import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 
 import {
   ConflictError,
@@ -212,7 +212,9 @@ export function writeTakeover(
       expectedVersion: plan.candidateVersion + 1,
       localRecordId: input.appointmentId,
       reviewedBy: input.actorId,
-      reviewedAt: input.occurredAt
+      reviewedAt: input.occurredAt,
+      // Name, phone and birth month-day: not needed once the candidate is decided.
+      titlePrefill: FieldValue.delete()
     }
   );
   transaction.create(
