@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 
 import { STORAGE_KEY, login, settingsReady } from './support/workbench.js';
+import { doubleText } from './support/text-size.js';
 
 // 設定各頁的新版面：膠囊新增與刪除、390 與 320×200% 文字不跑出自己的框。
 
@@ -42,10 +43,7 @@ for (const [label, width, height, zoom] of [
       await login(page);
       await page.goto(`/staff#${hash}`);
       await settingsReady(page);
-      if (zoom)
-        await page.evaluate(() => {
-          document.documentElement.style.fontSize = '200%';
-        });
+      if (zoom) await doubleText(page);
       await page.waitForTimeout(300);
       const bad = await page.evaluate((id) => {
         const root = document.getElementById(id)!;

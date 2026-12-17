@@ -21,6 +21,7 @@ import {
   travelBackToNow,
   travelPastAppointmentStart
 } from './support/workbench.js';
+import { doubleText } from './support/text-size.js';
 
 // 工作臺的完整生命週期：登入 → 建立 → 到診 → 回診 → 刪除，跑在打包後的產物上。
 // 這條路徑同時覆蓋這個 session 新做的兩件事——管理者限定的刪除（含理由彈窗）
@@ -2105,9 +2106,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await login(page);
       await createBooking(page);
       await showAllAppointments(page);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '200%';
-      });
+      await doubleText(page);
       const card = page.locator('[data-appointment-card]').first();
       await openCard(card);
       // 字與圖示都留在自己的按鈕裡，不溢出。
@@ -2187,9 +2186,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
     await login(page);
     await createBooking(page);
     await showAllAppointments(page);
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '200%';
-    });
+    await doubleText(page);
     const overflow = () =>
       page.evaluate(
         () =>

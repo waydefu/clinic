@@ -10,6 +10,7 @@ import {
   submitBooking
 } from './support/patient';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
+import { doubleText } from './support/text-size.js';
 
 /** 讀出瀏覽器裡的合成狀態。斷言「送出去的東西真的存下來了」時用。 */
 async function syntheticState(page: import('@playwright/test').Page) {
@@ -1214,9 +1215,7 @@ test.describe('患者線上預約', () => {
     test(`改期下拉在 ${width}px、文字 200% 不撐寬查詢卡`, async ({ page }) => {
       await page.setViewportSize({ width, height });
       await openPatientRescheduleControls(page);
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '200%';
-      });
+      await doubleText(page);
       const sizes = await page
         .locator('[data-managed-reschedule-slot]')
         .evaluate((select) => {
@@ -1302,11 +1301,7 @@ test.describe('患者線上預約', () => {
       expect(await wrappedButtons(page)).toEqual([]);
       await confirm.getByRole('button', { name: '不改期' }).click();
 
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '200%';
-      });
-      // 「減少動態」把過渡縮成 0.01ms，WebKit 要到下一格才算出新字級。
-      await expect(page.locator('html')).toHaveCSS('font-size', '32px');
+      await doubleText(page);
       await noScroll('查詢對話框');
       await openCancel();
       await noScroll('取消確認框');

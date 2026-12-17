@@ -7,6 +7,7 @@ import {
   openBooked,
   STORAGE_KEY
 } from './support/workbench.js';
+import { doubleText } from './support/text-size.js';
 
 // 這份 spec 自己決定何時清空瀏覽器狀態，所以下面每個 login 都帶 `fresh: false`。
 // 角色邊界的測試會先以 admin 建好資料、登出、再以 front 登入——登入時順手清掉
@@ -208,9 +209,7 @@ test.describe('行動版 header 與重排', () => {
   test('320px、200% 文字仍沒有頁面水平捲動', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page, 'admin', { fresh: false });
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '200%';
-    });
+    await doubleText(page);
 
     const overflow = await page.evaluate(() => ({
       amount:

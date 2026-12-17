@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import { login, suppressDailyNotice } from './support/workbench';
+import { doubleText } from './support/text-size.js';
 
 /** 記下這一頁出現過幾次展開動畫的蓋板，以及最長的一段動畫有幾毫秒。 */
 async function countMotion(page: Page): Promise<void> {
@@ -189,9 +190,7 @@ test.describe('線上登入畫面', () => {
         await open(page);
         const action = page.getByRole('button', { name: button });
         await expect(action).toBeVisible();
-        await page.evaluate(() => {
-          document.documentElement.style.fontSize = '200%';
-        });
+        await doubleText(page);
         const layout = await page.evaluate(() => ({
           content: document.documentElement.scrollWidth,
           screen: document.documentElement.clientWidth

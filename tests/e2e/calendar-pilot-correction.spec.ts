@@ -10,6 +10,7 @@ import {
   suppressDailyNotice
 } from './support/workbench.js';
 import { reviewCard as card } from './support/calendar-review.js';
+import { doubleText } from './support/text-size.js';
 
 test('TOTP help is keyboard accessible', async ({ page }) => {
   await page.setContent(totpHelp);
@@ -2560,9 +2561,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await mockReview(page);
       await page.goto('/staff?calendarPilot=1');
       await expect(card(page, '測試患者 17 初診 止鼾')).toBeVisible();
-      await page.evaluate(() => {
-        document.documentElement.style.fontSize = '200%';
-      });
+      await doubleText(page);
       const logout = await page
         .getByRole('button', { name: '登出' })
         .boundingBox();
@@ -2651,10 +2650,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await expect(page.locator('[data-candidates]')).not.toContainText(
         '還沒接到'
       );
-      if (big)
-        await page.evaluate(() => {
-          document.documentElement.style.fontSize = '200%';
-        });
+      if (big) await doubleText(page);
       expect(await page.evaluate(textOutside)).toEqual([]);
       expect(
         await page.evaluate(
@@ -3088,9 +3084,7 @@ test.describe('CAL-PILOT unsent calendar changes', () => {
     expect(unsent!.y + unsent!.height).toBeLessThanOrEqual(chips!.y);
     // At 320 with 200% text every line stays inside the block.
     await page.setViewportSize({ width: 320, height: 568 });
-    await page.evaluate(() => {
-      document.documentElement.style.fontSize = '200%';
-    });
+    await doubleText(page);
     expect(
       await section.evaluate((block) => {
         const edge = block.getBoundingClientRect();
