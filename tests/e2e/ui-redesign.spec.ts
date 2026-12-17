@@ -79,7 +79,7 @@ for (const width of [320, 360, 375, 390, 768, 1024, 1280, 1440]) {
         width <= 1024 ? 88 : 216
       );
     }
-    const active = page.locator('.workspace-nav [aria-current="page"]');
+    const active = page.locator('.workspace-nav [aria-current="page"]').first();
     await active.focus();
     await expect(active).toBeInViewport();
     await expect(active).toBeFocused();

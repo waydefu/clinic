@@ -157,24 +157,25 @@ test.describe('三個主題', () => {
     expect(new Set(footers.values()).size, `實際值：${painted}`).toBe(3);
   });
 
-  test('工作臺 hero 的底色會隨主題改變', async ({ page }) => {
-    const heroes = new Map<string, string>();
+  test('工作臺側欄的淡彩底會隨主題改變', async ({ page }) => {
+    const sidebars = new Map<string, string>();
 
     for (const theme of THEMES) {
       await applyTheme(page, '/staff', theme);
+      // 側欄是淡彩漸層（background-image），三個主題各有一組色。
       const background = await page
-        .locator('.hero-panel')
+        .locator('.topbar')
         .evaluate(
-          (element) => window.getComputedStyle(element).backgroundColor
+          (element) => window.getComputedStyle(element).backgroundImage
         );
-      heroes.set(theme, background);
-      expect(background).not.toBe('rgba(0, 0, 0, 0)');
+      sidebars.set(theme, background);
+      expect(background).toContain('linear-gradient');
     }
 
-    const painted = [...heroes]
+    const painted = [...sidebars]
       .map(([theme, gradient]) => `${theme}=${gradient}`)
       .join(' | ');
-    expect(new Set(heroes.values()).size, `實際值：${painted}`).toBe(3);
+    expect(new Set(sidebars.values()).size, `實際值：${painted}`).toBe(3);
   });
 
   test('品牌標誌與健保標章都真的載入了', async ({ page }) => {
@@ -739,13 +740,19 @@ for (const theme of THEMES) {
       });
       for (const width of STAFF_WIDTHS) {
         await page.setViewportSize({ width, height: 800 });
+        // 建立預約與找預約是兩個面板，一次只有一個看得到：各量各的。
+        await showPanel(page, 'booking-section');
         for (const selector of [
           '#booking-name',
           '#booking-phone',
           '#booking-nationality',
-          '#appointment-search',
-          '#appointment-status-filter',
           '#slots .sc-day:not(.is-empty)'
+        ])
+          expectField(await measure(page, selector), `${width} ${selector}`);
+        await showPanel(page, 'appointments-section');
+        for (const selector of [
+          '#appointment-search',
+          '#appointment-status-filter'
         ])
           expectField(await measure(page, selector), `${width} ${selector}`);
         for (const selector of [
