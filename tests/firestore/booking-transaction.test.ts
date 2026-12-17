@@ -1048,6 +1048,62 @@ describe('booking write path in a Firestore transaction', () => {
     ).toBe(0);
   });
 
+  it('takes the reminder of a deleted visit off the calendar with it', async () => {
+    const jobsAfterDeleting = async (
+      appointmentId: string,
+      decision: Record<string, unknown> | undefined
+    ) => {
+      await db.collection(COLLECTIONS.appointments).doc(appointmentId).set({
+        patientId: 'patient_001',
+        slotId: SLOT_ID,
+        bookingKind: 'initial',
+        status: 'completed',
+        startsAt: '2030-01-01T04:00:00.000Z'
+      });
+      if (decision !== undefined)
+        await db
+          .collection(COLLECTIONS.followUps)
+          .doc(appointmentId)
+          .set({ appointmentId, patientId: 'patient_001', ...decision });
+      const audit = {
+        ...bookingRequest().audit,
+        reasonCode: 'created_in_error'
+      };
+      await repository.deleteAppointment({
+        appointmentId,
+        audit,
+        requestedAt: REQUESTED_AT,
+        idempotency: deleteAppointmentIdempotency({
+          key: `idem_delete_${appointmentId}`,
+          actorId: audit.actorId,
+          appointmentId,
+          reasonCode: 'created_in_error'
+        })
+      });
+      const jobs = await db
+        .collection(COLLECTIONS.outboxJobs)
+        .where('appointmentId', '==', appointmentId)
+        .get();
+      return jobs.docs.map((doc) => doc.data()['appointmentStatus']).sort();
+    };
+    expect(
+      await jobsAfterDeleting('visit_due', {
+        decision: 'required',
+        dueAt: '2030-02-01T04:00:00.000Z'
+      })
+    ).toEqual(['deleted', 'follow_up_not_required']);
+    // No date, no reminder event; no decision, nothing to take down.
+    expect(
+      await jobsAfterDeleting('visit_undated', {
+        decision: 'required',
+        dueAt: null
+      })
+    ).toEqual(['deleted']);
+    expect(await jobsAfterDeleting('visit_plain', undefined)).toEqual([
+      'deleted'
+    ]);
+  });
+
   it('source owner fence rejects foreign source before any reservation writes', async () => {
     const sourceId = 'appointment_foreign_source';
     await db.collection(COLLECTIONS.appointments).doc(sourceId).set({

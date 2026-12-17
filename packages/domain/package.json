@@ -8,6 +8,10 @@
       "types": "./dist/index.d.ts",
       "default": "./dist/index.js"
     },
+    "./calendar-invariants.node": {
+      "types": "./dist/calendar-invariants.node.d.ts",
+      "default": "./dist/calendar-invariants.node.js"
+    },
     "./calendar-takeover.node": {
       "types": "./dist/calendar-takeover.node.d.ts",
       "default": "./dist/calendar-takeover.node.js"
