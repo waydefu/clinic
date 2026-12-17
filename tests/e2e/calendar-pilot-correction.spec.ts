@@ -1775,6 +1775,40 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     ).toBeLessThanOrEqual(0);
   });
 
+  test('waits for the first sync instead of saying nothing is pending', async ({
+    page
+  }) => {
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({ json: [] });
+        return true;
+      },
+      statusGet: async (_count, route) => {
+        await route.fulfill({
+          json: {
+            health: 'syncing',
+            activeSource: null,
+            lastSuccessfulSyncAt: null,
+            nextScheduledSyncAt: null,
+            pendingCandidateCount: 0,
+            conflictCount: 0,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
+      }
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.locator('[data-sync-summary]')).toHaveText(
+      '同步中・待審 0・衝突 0'
+    );
+    await expect(page.locator('[data-candidates]')).toHaveText(
+      '還在等第一次同步，完成後才會列出變更。'
+    );
+    await expect(page.getByText('共 0 筆')).toHaveCount(0);
+  });
+
   test('shows the last and next sync in Taipei time and reads the list again on request', async ({
     page
   }) => {

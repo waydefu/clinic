@@ -10,6 +10,7 @@ import {
   candidateSubject,
   compareRows,
   displayTime,
+  emptyListText,
   outcomeMessage,
   patientLabel,
   rangeParts,
@@ -298,7 +299,28 @@ describe('stopped sync and long-waiting candidates', () => {
       staleSyncNotice({ health, lastSuccessfulSyncAt: null }, now);
     expect(none('syncing')).toContain('還沒有同步完成');
     expect(none('healthy')).toBe('');
+    const waiting = (minutes: number) =>
+      staleSyncNotice(
+        {
+          health: 'syncing',
+          lastSuccessfulSyncAt: null,
+          nextScheduledSyncAt: ago(minutes)
+        },
+        now
+      );
+    expect(waiting(5)).not.toContain('請通知管理者');
+    expect(waiting(11)).toContain('請通知管理者');
     expect(synced(5000, 'expired')).toBe('');
+  });
+
+  it('never calls an empty list done before a first sync or after a stop', () => {
+    const empty = (health: string, lastSuccessfulSyncAt: string | null) =>
+      emptyListText({ health, lastSuccessfulSyncAt }, now);
+    expect(empty('healthy', ago(5))).toBe('目前沒有待審變更。');
+    expect(empty('syncing', null)).toContain('還在等第一次同步');
+    expect(empty('healthy', ago(180))).toContain('還沒讀進來');
+    for (const text of [empty('syncing', null), empty('healthy', ago(180))])
+      expect(text).not.toContain('沒有待審');
   });
 
   it('gives the days the oldest candidate has waited, from one day up', () => {

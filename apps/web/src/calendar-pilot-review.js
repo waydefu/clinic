@@ -285,15 +285,26 @@ function elapsed(ms) {
  */
 export function staleSyncNotice(sync, now = Date.now()) {
   if (sync.health === 'expired') return '';
-  // 剛換來源、第一次同步還沒完成：伺服器清掉時間並標成同步中。
-  if (!sync.lastSuccessfulSyncAt)
-    return sync.health === 'healthy'
-      ? ''
+  // 剛換來源、第一次同步還沒完成：伺服器清掉時間並標成同步中。過了排定時間還沒
+  // 完成就是停了（和 worker 的警報一樣，改看排定的時間）。
+  if (!sync.lastSuccessfulSyncAt) {
+    if (sync.health === 'healthy') return '';
+    return now - Date.parse(sync.nextScheduledSyncAt) > SYNC_STALE_AFTER_MS
+      ? 'Google 日曆一直沒有同步完成，清單可能不完整。請通知管理者。'
       : 'Google 日曆還沒有同步完成，目前看到的清單可能不完整。';
+  }
   const age = now - Date.parse(sync.lastSuccessfulSyncAt);
   return age > SYNC_STALE_AFTER_MS
     ? `Google 日曆已經 ${elapsed(age)}沒有同步，之後的變更還看不到。請通知管理者。`
     : '';
+}
+
+/** 清單是空的時候說什麼：還沒讀過或已經停了，就不能說「沒有待審」。 */
+export function emptyListText(sync, now = Date.now()) {
+  if (staleSyncNotice(sync, now) === '') return '目前沒有待審變更。';
+  return sync.lastSuccessfulSyncAt
+    ? '已經讀進來的變更都處理完了。上次同步之後的變更還沒讀進來。'
+    : '還在等第一次同步，完成後才會列出變更。';
 }
 
 /** 待審最久的那一筆放了幾天；不到一天不說。 */

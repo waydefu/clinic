@@ -1021,6 +1021,10 @@ details[open] > summary .workflow-summary-chevron {
   #task-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  /* 平板也用手指點：勾選項目撐到 44px。 */
+  .tag-option {
+    min-height: var(--control-height-md);
+  }
   .schedule-compare {
     grid-template-columns: 1fr;
   }
@@ -1448,7 +1452,6 @@ details[open] > summary .workflow-summary-chevron {
     position: static;
   }
   /* 勾選項目的可點區域撐到 44px（#10）。 */
-  .tag-option,
   .batch-bar > label {
     min-height: var(--control-height-md);
   }

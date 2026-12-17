@@ -1596,6 +1596,13 @@ textarea {
 :where(.patient-body a[href^='tel:']:not(.button)) {
   color: inherit;
 }
+/* 資訊卡：行數不同的格子都從上緣對齊（門診時間可能有兩行以上）。 */
+.patient-body .booking-facts li {
+  align-content: start;
+}
+.patient-body .booking-facts li:last-child {
+  align-items: start;
+}
 /* 查詢對話框的標題與「關閉」：放大文字時關閉鍵換到下一行，不撐寬對話框。 */
 .patient-body .booking-management-heading-row {
   flex-wrap: wrap;
@@ -1686,11 +1693,14 @@ textarea {
 .booking-lookup-form {
   display: grid;
   gap: var(--space-xs);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 .booking-lookup-form label {
   display: grid;
   gap: var(--space-3xs);
+}
+/* 唯一說明「初診要來電」的一段，任務文字 17px（ART-T1）。 */
+#booking-lookup-guidance {
+  font-size: 1.0625rem;
 }
 .booking-lookup-form .button {
   align-self: end;
@@ -2271,8 +2281,7 @@ label:has(> input[type='radio']) {
   }
   .service-choice-grid,
   .booking-confirmation-grid,
-  .patient-form-grid,
-  .booking-lookup-form {
+  .patient-form-grid {
     grid-template-columns: 1fr;
   }
   .patient-slot-dates {

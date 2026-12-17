@@ -65,6 +65,7 @@ import {
   readableLabel,
   renderComparison,
   sourceLabels,
+  emptyListText,
   incompleteListNotice,
   oldestWait,
   staleSyncNotice,
@@ -1529,7 +1530,7 @@ async function renderApplication() {
         ? '已停止'
         : (HEALTH_LABELS[sync.health] ?? '未知');
     shell.querySelector('[data-sync-summary]').textContent =
-      `同步${health}・待審 ${sync.pendingCandidateCount}・衝突 ${sync.conflictCount}`;
+      `同步${health.replace(/^同步/, '')}・待審 ${sync.pendingCandidateCount}・衝突 ${sync.conflictCount}`;
     const statusGrid = shell.querySelector('[data-status-grid]');
     for (const [label, value] of syncMetrics(sync, health)) {
       const metric = document.createElement('div');
@@ -1568,12 +1569,15 @@ async function renderApplication() {
       notice.textContent = incomplete;
       candidateList.before(notice);
     } else if (candidates.length === 0)
-      empty(candidateList, '目前沒有待審變更。');
+      empty(candidateList, emptyListText(sync));
     const candidateFilter = shell.querySelector('[data-candidate-filter]');
     // 篩選筆數寫在狀態列（role=status）：看得到，報讀器也會唸。
+    // 第一次同步完成前不寫「共 0 筆」。
     const countFiltered = (visible) =>
       candidateFilter.value === 'all'
-        ? `共 ${candidates.length} 筆${oldestWait(candidates)}`
+        ? !sync.lastSuccessfulSyncAt && staleSyncNotice(sync) !== ''
+          ? ''
+          : `共 ${candidates.length} 筆${oldestWait(candidates)}`
         : `${candidateFilter.selectedOptions[0]?.textContent}：${visible} 筆`;
     filterSummary = countFiltered(candidates.length);
     shell
