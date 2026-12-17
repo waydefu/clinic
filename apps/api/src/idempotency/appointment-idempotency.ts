@@ -38,6 +38,7 @@ export function createAppointmentIdempotency(input: {
   readonly consultantId?: string;
   readonly noticeChannel?: string;
   readonly preLaunchPatient?: true;
+  readonly calendarCandidateId?: string;
 }): IdempotencyContext {
   return contextFor(input.key, input.actorId, CREATE_SCOPE, [
     input.patientId,
@@ -53,7 +54,11 @@ export function createAppointmentIdempotency(input: {
     ...(input.noticeChannel === undefined
       ? []
       : [`notice:${input.noticeChannel}`]),
-    ...(input.preLaunchPatient === true ? ['pre_launch_patient'] : [])
+    ...(input.preLaunchPatient === true ? ['pre_launch_patient'] : []),
+    // Labelled; the same key for another event is a different request.
+    ...(input.calendarCandidateId === undefined
+      ? []
+      : [`takeover:${input.calendarCandidateId}`])
   ]);
 }
 

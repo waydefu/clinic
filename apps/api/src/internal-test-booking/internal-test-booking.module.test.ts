@@ -23,6 +23,7 @@ import { CalendarPilotController } from '../calendar/calendar-pilot.controller.j
 import { CalendarPilotModule } from '../calendar/calendar-pilot.module.js';
 import { ConsultantController } from '../consultants/consultant.controller.js';
 import { CalendarDeliveryController } from '../calendar/calendar-delivery.controller.js';
+import { CalendarTakeoverNoticeController } from '../calendar/calendar-takeover-notice.controller.js';
 import { ContactController } from '../contacts/contact.controller.js';
 import { ApiSafetyModule } from '../firestore/api-safety.module.js';
 import { HealthController } from '../health.controller.js';
@@ -148,7 +149,8 @@ describe('E4-14 staff session and limiter module composition', () => {
       ReturnLookupController,
       ConsultantController,
       ContactController,
-      CalendarDeliveryController
+      CalendarDeliveryController,
+      CalendarTakeoverNoticeController
     ]);
     expect(bookingDynamic?.imports).toEqual([
       CalendarPilotModule,
