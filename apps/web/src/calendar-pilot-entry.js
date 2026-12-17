@@ -1522,7 +1522,12 @@ async function renderApplication() {
   });
   if (sync !== undefined) {
     // 手機上同步指標收成一行摘要（點開看時間），桌機預設展開。
-    const health = HEALTH_LABELS[sync.health] ?? '未知';
+    const stale = staleSyncNotice(sync);
+    // 停了就不能再寫「同步正常」：伺服器的 health 只有下一次同步才會改。
+    const health =
+      stale !== '' && sync.lastSuccessfulSyncAt
+        ? '已停止'
+        : (HEALTH_LABELS[sync.health] ?? '未知');
     shell.querySelector('[data-sync-summary]').textContent =
       `同步${health}・待審 ${sync.pendingCandidateCount}・衝突 ${sync.conflictCount}`;
     const statusGrid = shell.querySelector('[data-status-grid]');
@@ -1537,7 +1542,6 @@ async function renderApplication() {
       metric.append(labelNode, ' ', valueNode);
       statusGrid.append(metric);
     }
-    const stale = staleSyncNotice(sync);
     if (stale !== '') {
       const notice = document.createElement('p');
       notice.className = 'cp-alert';

@@ -1765,6 +1765,9 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     const notice = page.locator('[data-stale-sync]');
     await expect(notice).toBeVisible();
     await expect(notice).toContainText(/已經 \d+ 天沒有同步/);
+    await expect(page.locator('[data-sync-summary]')).toHaveText(
+      '同步已停止・待審 5・衝突 4'
+    );
     expect(
       await page.evaluate(
         () => document.documentElement.scrollWidth - window.innerWidth
