@@ -466,7 +466,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
       }
     );
     await expect(page.locator('#booking-suggestion')).toBeVisible();
-    await expect(page.locator('#appointments-section')).toBeVisible();
+    await expect(page.locator('#booking-section')).toBeVisible();
     const suggestionLabelBeforeOverview = await page
       .locator('#booking-suggestion-label')
       .textContent();

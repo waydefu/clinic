@@ -8,7 +8,7 @@ import {
   chooseCalendarSlot,
   createBooking,
   login,
-  openDisclosure,
+  showPanel,
   suppressDailyNotice
 } from './support/workbench.js';
 
@@ -27,9 +27,10 @@ const THEMES = ['light', 'warm', 'dark'] as const;
 
 test.describe('預設主題與顯式偏好', () => {
   // 2026-10-19（業主「官網與預約頁風格要相同」）：預約頁的預設改為 light，由
-  // <html data-default-theme="light"> 宣告；工作臺、隱私權政策與 404 沒有宣告，
-  // 仍是 warm。兩半都要釘：只釘預約頁，工作臺被連帶改掉也不會有人發現。
-  test('fresh browser：預約頁預設 light，其餘 active surfaces 維持 warm', async ({
+  // <html data-default-theme="light"> 宣告；2026-12-17 工作臺改版也宣告 light。
+  // 隱私權政策與 404 沒有宣告，仍是 warm。兩半都要釘：只釘其中一邊，另一邊被連帶
+  // 改掉也不會有人發現。
+  test('fresh browser：預約頁與工作臺預設 light，其餘 active surfaces 維持 warm', async ({
     page
   }) => {
     await page.goto('/booking');
@@ -38,7 +39,7 @@ test.describe('預設主題與顯式偏好', () => {
     );
 
     for (const [url, theme] of [
-      ['/staff', 'warm'],
+      ['/staff', 'light'],
       ['/booking', 'light'],
       ['/privacy', 'warm'],
       ['/404.html', 'warm']
@@ -399,10 +400,7 @@ test.describe('動效系統', () => {
       await page.locator('#login-view button[type="submit"]').click();
       await expect(page.locator('#logout')).toBeVisible();
 
-      await page.goto('/staff#appointments-section');
-      await page.locator('#booking-workflow').evaluate((element) => {
-        (element as HTMLDetailsElement).open = true;
-      });
+      await page.goto('/staff#booking-section');
       await page.locator('#booking-name').fill('動效測試');
       await page.locator('#booking-phone').fill('0912345678');
       await page.locator('#booking-birth-month').fill('05');
@@ -486,10 +484,7 @@ test.describe('動效系統', () => {
       await page.locator('#login-view button[type="submit"]').click();
       await expect(page.locator('#logout')).toBeVisible();
 
-      await page.goto('/staff#appointments-section');
-      await page.locator('#booking-workflow').evaluate((element) => {
-        (element as HTMLDetailsElement).open = true;
-      });
+      await page.goto('/staff#booking-section');
       await page.locator('#booking-name').fill('動效測試');
       await page.locator('#booking-phone').fill('0912345678');
       await page.locator('#booking-birth-month').fill('05');
@@ -734,7 +729,7 @@ for (const theme of THEMES) {
         page.locator('[data-appointment-card]').first()
       ).toBeVisible();
       // 月曆只在打開建立預約時才載入。
-      await openDisclosure(page, '#booking-workflow');
+      await showPanel(page, 'booking-section');
       await expect(page.locator('#slots .sc-day').first()).toBeVisible();
       await setTheme(page, theme);
       await page.evaluate(() => {
@@ -794,14 +789,11 @@ for (const theme of THEMES) {
           await focusByKeyboard(page, '.action-menu > summary'),
           `${width} 更多處置`
         );
-        // 深底區（hero）內的可聚焦元素：焦點框要對深底 >=3:1。
-        for (const selector of [
-          '#sync-refresh',
-          '.compact-hero details > summary'
-        ])
+        // 淡彩漸層底的側欄／頂列內的可聚焦元素：焦點框對該底色要 >=3:1。
+        for (const selector of ['#nav-bell', '.workspace-nav a.is-active'])
           expectFocus(
             await focusByKeyboard(page, selector),
-            `${width} hero ${selector}`
+            `${width} 外框 ${selector}`
           );
       }
     });

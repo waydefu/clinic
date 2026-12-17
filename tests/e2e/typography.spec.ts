@@ -58,10 +58,9 @@ test.describe('readable operational typography', () => {
       'font-size',
       '16px'
     );
-    await expect(page.locator('#booking-workflow .button').first()).toHaveCSS(
-      'font-size',
-      '16px'
-    );
+    await expect(
+      page.locator('#appointments-section .section-heading .button-primary')
+    ).toHaveCSS('font-size', '16px');
 
     await page.locator('.workspace-nav a[href="#schedule-section"]').click();
     const publishedSchedule = page

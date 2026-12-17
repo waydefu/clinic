@@ -7,7 +7,7 @@ import {
   createBooking,
   finishVisit,
   login,
-  openDisclosure,
+  showPanel,
   markVisitArrived,
   seedAppointmentCopies,
   setWorkbenchTime,
@@ -257,7 +257,7 @@ test('C-05 員工代建預約畫面提醒口頭告知並提供隱私政策網址
 }) => {
   await login(page);
   await page.goto('/staff#appointments-section');
-  await openDisclosure(page, '#booking-workflow');
+  await showPanel(page, 'booking-section');
   const note = page.locator('#booking-privacy-note');
   await expect(note).toContainText('口頭告知');
   await expect(note.locator('a')).toHaveAttribute('href', '/privacy');
@@ -465,20 +465,12 @@ test.describe('櫃台快捷鍵', () => {
     // 搜尋框是可編輯欄位；Alt+N 在這裡不能搶走輸入焦點或展開建檔流程。
     await page.keyboard.press('Alt+N');
     await expect(page.locator('#appointment-search')).toBeFocused();
-    expect(
-      await page
-        .locator('#booking-workflow')
-        .evaluate((element) => (element as HTMLDetailsElement).open)
-    ).toBe(false);
+    await expect(page.locator('#booking-section')).toBeHidden();
 
     await page.locator('#appointment-filter-reset').focus();
     await page.keyboard.press('Alt+N');
     await expect(page.locator('#booking-name')).toBeFocused();
-    expect(
-      await page
-        .locator('#booking-workflow')
-        .evaluate((element) => (element as HTMLDetailsElement).open)
-    ).toBe(true);
+    await expect(page.locator('#booking-section')).toBeVisible();
     await expect(page.locator('[data-appointment-card]')).toHaveCount(0);
 
     // 在 input 裡輸入斜線就是文字，不應重新導覽或移走焦點。
@@ -514,11 +506,7 @@ test.describe('櫃台快捷鍵', () => {
     });
     await page.keyboard.press('Alt+N');
     await expect(page.locator('#shortcut-contenteditable-test')).toBeFocused();
-    expect(
-      await page
-        .locator('#booking-workflow')
-        .evaluate((element) => (element as HTMLDetailsElement).open)
-    ).toBe(false);
+    await expect(page.locator('#booking-section')).toBeHidden();
   });
 });
 
@@ -782,7 +770,7 @@ test.describe('工作臺其餘資料表', () => {
       page.locator(`#slots [data-select-slot="slot_20300104_${clock}"]`);
     const openDay = async () => {
       await page.goto('/staff#appointments-section');
-      await openDisclosure(page, '#booking-workflow');
+      await showPanel(page, 'booking-section');
       await page.locator('#slots [data-slot-day="2030-01-04"]').click();
     };
     await openDay();
@@ -1080,7 +1068,7 @@ test.describe('工作臺預約生命週期', () => {
       failures-- > 0 ? route.abort() : route.continue()
     );
     await page.goto('/staff#appointments-section');
-    await openDisclosure(page, '#booking-workflow');
+    await showPanel(page, 'booking-section');
     const slots = page.locator('#slots');
     await slots.getByRole('button', { name: '重試' }).click();
     await expect(slots.locator('[data-sc-month]')).toBeVisible();
@@ -1107,6 +1095,7 @@ test.describe('工作臺預約生命週期', () => {
     const form = page.locator('#follow-up-list [data-follow-up-form]').first();
     await form.locator('select[name="status"]').selectOption('required');
     await form.locator('button[type="submit"]').click();
+    await showPanel(page, 'appointments-section');
     const card = page.locator('[data-follow-up-pending]').first();
     await expect(card).toBeVisible();
     // 重新載入讓樣式回到還沒抓過的狀態。
@@ -1136,7 +1125,7 @@ test.describe('工作臺預約生命週期', () => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page);
     await page.goto('/staff#appointments-section');
-    await openDisclosure(page, '#booking-workflow');
+    await showPanel(page, 'booking-section');
     await expect(page.locator('#slots [data-sc-month]')).toBeVisible();
     await page.evaluate(async () => {
       const loaded = performance
@@ -1238,6 +1227,7 @@ test.describe('工作臺預約生命週期', () => {
       .locator('select[name="status"]')
       .selectOption('required');
     await followUpForm.locator('button[type="submit"]').click();
+    await showPanel(page, 'appointments-section');
     const card = page.locator('[data-follow-up-pending]').first();
     await expect(card).toBeVisible();
     await card.locator('[data-follow-up-book]').click();
@@ -1250,6 +1240,7 @@ test.describe('工作臺預約生命週期', () => {
     await expect(phone).toHaveAttribute('required', '');
     await expect(phone).not.toHaveAttribute('placeholder', '0912345678');
 
+    await showPanel(page, 'appointments-section');
     await card.locator('[data-follow-up-book]').click();
     await expect(phone).toHaveAttribute('placeholder', '0912345678');
     await page.locator('#booking-items [data-booking-item]').first().check();
@@ -1322,6 +1313,7 @@ test.describe('工作臺預約生命週期', () => {
     await followUpForm.locator('button[type="submit"]').click();
 
     // 存檔後該筆變成「待安排回診」的回診版卡片。
+    await showPanel(page, 'appointments-section');
     const followUpCard = page.locator('[data-follow-up-pending]').first();
     await expect(followUpCard).toBeVisible();
 
@@ -1456,9 +1448,10 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
 // 這裡把 C1 主機名稱整個 route 到本機 dist，/v1 全部是合成 stub。
 test.describe('C1 線上登出', () => {
   const C1 = 'https://beauessence-clinic-stg-c1a01.web.app';
-  const LOCAL = 'http://127.0.0.1:3210';
 
   async function openC1Workbench(page: Page) {
+    // 與 playwright.config 的 webServer 同一個位址（換埠時跟著走）。
+    const LOCAL = String(test.info().project.use.baseURL);
     const server = { deleteStatus: 503, sessionEnded: false };
     await suppressDailyNotice(page);
     await page.addInitScript(() => {
@@ -1537,9 +1530,9 @@ test.describe('C1 線上登出', () => {
   }
 
   async function logout(page: Page) {
-    const tools = page.locator('.topbar-tools');
-    if ((await tools.getAttribute('open')) === null)
-      await tools.locator('summary').click();
+    // 手機上帳號區在「更多」面板裡。
+    const more = page.locator('[data-nav-more]');
+    if (await more.isVisible()) await more.click();
     await page.locator('#logout').click();
   }
 
@@ -1940,7 +1933,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await expect(dialog).toBeHidden();
     });
 
-    test(`建立預約後焦點在結果訊息、週切換鍵 44px、設定選單可收（${width}px）`, async ({
+    test(`建立預約後焦點在結果訊息、週切換鍵 44px、更多面板有帳號區（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 800 });
@@ -2003,33 +1996,23 @@ test.describe('E2b 確認框、選單與對話框', () => {
         .toBeGreaterThanOrEqual(0);
 
       // workbench-13：上一週／下一週至少 44×44。
-      await openDisclosure(page, '#week-calendar-disclosure');
+      await showPanel(page, 'week-section');
       for (const id of ['#week-prev', '#week-next']) {
         const size = await page.locator(id).boundingBox();
         expect(size!.width).toBeGreaterThanOrEqual(44);
         expect(size!.height).toBeGreaterThanOrEqual(44);
       }
 
-      // F-1201-16、workbench-A2：手機的設定鈕寫出「設定」，Esc、點外面、換主題都會收，
-      // 登出排在最後。
-      const tools = page.locator('.topbar-tools');
-      const toggle = tools.locator('summary');
-      await expect(toggle).toContainText('設定');
-      await toggle.focus();
-      await page.keyboard.press('Enter');
-      await expect(tools).toHaveAttribute('open', '');
-      await expect(tools.locator('.topbar-actions > *').last()).toHaveId(
-        'logout'
-      );
-      await page.keyboard.press('Escape');
-      await expect(tools).not.toHaveAttribute('open');
-      await expect(toggle).toBeFocused();
-      await toggle.click();
-      await page.locator('#status').dispatchEvent('pointerdown');
-      await expect(tools).not.toHaveAttribute('open');
-      await toggle.click();
+      // F-1201-16、workbench-A2：帳號區在手機的「更多」面板裡（以前是設定選單），
+      // 登出排在最後；換主題不會讓面板消失。
+      await page.locator('[data-nav-more]').click();
+      await expect(page.locator('#more-section')).toBeVisible();
+      await expect(
+        page.locator('#topbar-tools .topbar-actions > *').last()
+      ).toHaveId('logout');
+      await expect(page.locator('#logout')).toBeVisible();
       await page.locator('#theme-picker').selectOption('warm');
-      await expect(tools).not.toHaveAttribute('open');
+      await expect(page.locator('#more-section')).toBeVisible();
     });
   }
 
@@ -2231,7 +2214,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       await seedAppointmentCopies(page, 1);
       await page.goto('/staff#appointments-section');
       await showAllAppointments(page);
-      await openDisclosure(page, '#week-calendar-disclosure');
+      await showPanel(page, 'week-section');
       // #7：手機行程表的事件也有圖示，而且看得見。
       const icon = page.locator('.wv-agenda .wv-event-icon').first();
       await expect(icon).toBeVisible();
@@ -2262,14 +2245,12 @@ test.describe('E2b 確認框、選單與對話框', () => {
         );
       expect(inset).toBeGreaterThanOrEqual(4);
       // #10：勾選項目的可點區域至少 44px。
-      for (const selector of [
-        '.batch-bar > label',
-        '#booking-items .tag-option'
+      for (const [panel, selector] of [
+        ['appointments-section', '.batch-bar > label'],
+        ['booking-section', '#booking-items .tag-option']
       ]) {
+        await showPanel(page, panel);
         const target = page.locator(selector).first();
-        await target.evaluate((element) =>
-          element.closest('details')?.setAttribute('open', '')
-        );
         const box = await target.boundingBox();
         expect(box!.height, selector).toBeGreaterThanOrEqual(44);
       }
@@ -2453,6 +2434,7 @@ test.describe('M 捲動與動效', () => {
       // 重新載入後工作臺開機是非同步的：先等週檢視畫出事件。開機時依網址 hash
       // 捲到分頁頂端的那一次排在同一個 task 的 rAF 裡（workspace-tabs.js）；再等一個
       // rAF 讓它先跑完，否則它會在之後的操作途中把頁面捲回分頁頂端（WebKit 實測）。
+      await showPanel(page, 'week-section');
       await expect(
         page.locator(`#week-view [data-week-event="${targetId}"]`)
       ).toHaveCount(1);
@@ -2461,6 +2443,7 @@ test.describe('M 捲動與動效', () => {
       );
       // 切到全部狀態，建立後清單才有那張卡片可捲；再換回總覽，createBooking 的
       // goto 才是同頁的 hash 導覽，篩選不會被重設。
+      await showPanel(page, 'appointments-section');
       await showAllAppointments(page);
       await page.evaluate(() => {
         window.location.hash = 'overview';
@@ -2497,7 +2480,7 @@ test.describe('M 捲動與動效', () => {
       // 點週檢視事件 → 捲到清單裡那一列。減少動態時點下去當下就到位；平滑捲動要
       // 下一格才開始動，先前寫死 smooth 時這裡仍是 0（約 600ms 內經過 30 個位置）。
       // 不比之後每一格是否相同：清單重畫時的捲動錨定會微調位置，與動效無關。
-      await openDisclosure(page, '#week-calendar-disclosure');
+      await showPanel(page, 'week-section');
       const [before, after] = await page.evaluate((id) => {
         window.scrollTo(0, 0);
         const start = window.scrollY;
@@ -2517,6 +2500,7 @@ test.describe('M 捲動與動效', () => {
 
       // 滑鼠停在按鈕與週事件上不上浮（workbench-16、booking-20）。
       // 週事件取最後一個：桌機日期欄裡相鄰時段的事件會並排重疊，最後畫的在最上層。
+      await showPanel(page, 'week-section');
       for (const selector of ['#week-today', '#week-view [data-week-event]']) {
         const target = page.locator(selector).last();
         await target.hover();
@@ -2530,6 +2514,7 @@ test.describe('M 捲動與動效', () => {
 
       // 列提示的靜態底色不被表格 hover 底色蓋掉（workbench-17）。用沒有計時器
       // 的另一列，免得 --motion-attention 到期把 class 拿掉。
+      await showPanel(page, 'appointments-section');
       const flashed = page
         .locator(
           `[data-appointment-card]:not([data-appointment-card="${targetId}"])`
@@ -2901,7 +2886,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await createBooking(page);
       // 錨定到被渲染的那一週（理由見 seedAppointmentCopies 的註解）。
       const [targetId] = await seedAppointmentCopies(page, 1);
-      await openDisclosure(page, '#week-calendar-disclosure');
+      await showPanel(page, 'week-section');
       const event = page.locator(`#week-view [data-week-event="${targetId}"]`);
       await expect(event).toHaveCount(1);
       // 開機時依 hash 捲到分頁頂端的那一次在 rAF 裡，先讓它跑完（見 M 的測試）。
@@ -2914,7 +2899,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await expect.poll(() => focusedRow(page)).toBe(targetId);
 
       // WS-3：鍵盤選時段後焦點留在同一顆時段鍵。
-      await openDisclosure(page, '#booking-workflow');
+      await showPanel(page, 'booking-section');
       // 要兩個以上時段的日子：傍晚時當天可能只剩一個。
       await page
         .locator('#slots [data-slot-day]:not(.is-empty)')
@@ -3057,7 +3042,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       );
       await page.reload();
       await expect(page.locator('#login-view')).toBeHidden();
-      await openDisclosure(page, '#week-calendar-disclosure');
+      await showPanel(page, 'week-section');
       const event = page.locator(`#week-view [data-week-event="${doneId}"]`);
       await expect(event).toHaveClass(/wv-done/);
       await expect(event).toHaveCSS('border-left-style', 'dashed');
@@ -3247,7 +3232,7 @@ test.describe('W2 第二輪', () => {
       await page.setViewportSize({ width, height: 900 });
       await login(page);
       await page.goto('/staff#appointments-section');
-      await openDisclosure(page, '#booking-workflow');
+      await showPanel(page, 'booking-section');
       const submit = page.locator('#booking-form button[type="submit"]');
       const placement = () =>
         page.evaluate(() =>
@@ -3417,7 +3402,7 @@ test.describe('W2 第二輪', () => {
       await login(page);
       await createBooking(page);
       await seedAppointmentCopies(page, 4);
-      await openDisclosure(page, '#week-calendar-disclosure');
+      await showPanel(page, 'week-section');
       const today = page.locator('.wv-agenda-day.wv-today');
       await expect(today.locator('[data-week-event]')).toHaveCount(4);
       const [mark, weekday, day] = await Promise.all([
@@ -3442,14 +3427,13 @@ test.describe('W12 workbench fixes', () => {
   test('F-W12-05：961px 寬時主題、患者預約頁與登出都不被內容蓋住', async ({
     page
   }) => {
+    // 961px 是 88px 的圖示側欄；側欄自己可捲動，帳號區在最下面，捲到再量。
     await page.setViewportSize({ width: 961, height: 900 });
     await login(page);
     const hits = await page.evaluate(() => {
-      // 登入後頁面會把焦點與捲動帶到第一個區塊；頂欄不是 sticky，不回到頂端的話
-      // 三個控制項都在視窗外，elementFromPoint 回 null，量到的不是「被蓋住」。
-      window.scrollTo(0, 0);
       const probe = (el: Element | null) => {
         if (el === null) return 'missing';
+        el.scrollIntoView({ block: 'center', behavior: 'instant' });
         const r = el.getBoundingClientRect();
         const hit = document.elementFromPoint(
           r.left + r.width / 2,
@@ -3466,22 +3450,25 @@ test.describe('W12 workbench fixes', () => {
       };
     });
     expect(hits).toEqual({ logout: 'ok', booking: 'ok', theme: 'ok' });
-    // 三個控制項排在同一列，沒有換行往下堆。
-    const tops = await page.evaluate(() =>
-      ['#logout', '.topbar a[href="/booking"]', '#theme-picker'].map(
-        (selector) =>
-          Math.round(
-            document.querySelector(selector)!.getBoundingClientRect().top
-          )
-      )
-    );
-    expect(Math.max(...tops) - Math.min(...tops)).toBeLessThanOrEqual(12);
+    // 三個控制項都在側欄的寬度裡，沒有被推到主內容底下。
+    const sidebar = await page.locator('.topbar').boundingBox();
+    for (const selector of [
+      '#logout',
+      '.topbar a[href="/booking"]',
+      '#theme-picker'
+    ]) {
+      const box = await page.locator(selector).boundingBox();
+      expect(box!.x, selector).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width, selector).toBeLessThanOrEqual(
+        sidebar!.x + sidebar!.width + 1
+      );
+    }
   });
 
   for (const role of ['admin', 'front'] as const) {
     test(`F-1201-06：${role} 導覽有「日曆審核」入口`, async ({ page }) => {
       await login(page, role);
-      const link = page.getByRole('link', { name: '日曆審核', exact: true });
+      const link = page.getByRole('link', { name: '日曆', exact: true });
       await expect(link).toHaveAttribute('href', '/staff?calendarPilot=1');
     });
   }
@@ -3514,7 +3501,7 @@ test.describe('W12 workbench fixes', () => {
     });
     await page.reload();
     await expect(page.locator('#login-view')).toBeHidden();
-    await expect(page.locator('#workspace-title')).toBeVisible();
+    await expect(page.locator('#overview .section-heading h2')).toBeVisible();
     await page.waitForFunction(
       () =>
         (window as unknown as { __dailyNoticeRead?: boolean })

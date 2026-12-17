@@ -8,7 +8,7 @@ import { chooseNationality, fillBirthDate } from './support/patient';
 import {
   chooseCalendarSlot,
   login,
-  openDisclosure,
+  showPanel,
   setWorkbenchTime,
   showAllAppointments,
   waitForScrollIdle
@@ -457,7 +457,7 @@ async function fillStaffOptInCreateForm(
   await page.evaluate(() => {
     window.location.hash = 'appointments-section';
   });
-  await openDisclosure(page, '#booking-workflow');
+  await showPanel(page, 'booking-section');
   await page.locator('#booking-name').fill('測試患者甲');
   await page.locator('#booking-phone').fill('0912345678');
   await page.locator('#booking-birth-month').fill('05');
@@ -838,7 +838,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.evaluate(() => {
       window.location.hash = 'appointments-section';
     });
-    await openDisclosure(page, '#booking-workflow');
+    await showPanel(page, 'booking-section');
     await expect(page.locator('#slots')).toContainText('目前沒有可預約時段');
     await expect(page.locator('#slots [data-select-slot]')).toHaveCount(0);
     await expect(page.locator('#environment-label')).toHaveText('內部測試');
@@ -5539,7 +5539,7 @@ test.describe('consultants and the attention flag online', () => {
     await page.evaluate(() => {
       window.location.hash = 'appointments-section';
     });
-    await openDisclosure(page, '#booking-workflow');
+    await showPanel(page, 'booking-section');
     const field = page.locator('#booking-consultant');
     await expect(field.locator('option')).toHaveText([
       '還沒指派',
@@ -5575,7 +5575,7 @@ test.describe('consultants and the attention flag online', () => {
       fresh: true,
       path: '/staff?internalTestBooking=1'
     });
-    await openDisclosure(page, '#booking-workflow');
+    await showPanel(page, 'booking-section');
     await expect(page.locator('#booking-consultant-field')).toHaveCount(0);
   });
 
@@ -5632,7 +5632,7 @@ test('the counter opens a month far ahead, retries a failed read and keeps it af
   await page.evaluate(() => {
     window.location.hash = 'appointments-section';
   });
-  await openDisclosure(page, '#booking-workflow');
+  await showPanel(page, 'booking-section');
   const slots = page.locator('#slots');
   const month = slots.locator('[data-sc-month]');
   await expect(month).toHaveValue('2030-11');

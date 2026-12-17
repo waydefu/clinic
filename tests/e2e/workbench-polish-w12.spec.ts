@@ -109,29 +109,18 @@ test.describe('F-W12-19 桌機草稿卡與已發布卡列高一致', () => {
   });
 });
 
-test.describe('F-W12-20 吸附分頁列捲動提示', () => {
-  test.use({ viewport: { width: 961, height: 900 } });
-  test('溢出時有漸層遮罩，聚焦最後一項會捲入可視範圍', async ({ page }) => {
+test.describe('F-W12-20 側欄過高時自己捲動', () => {
+  test.use({ viewport: { width: 1280, height: 480 } });
+  test('矮視窗裡聚焦最後一項會捲入可視範圍', async ({ page }) => {
     await login(page);
-    const nav = page.locator('.workspace-nav');
-    // 不依賴 CI 字型是否剛好溢出：把導覽列縮窄，確定有隱藏的項目。
-    await nav.evaluate((el) => {
-      el.style.maxWidth = '400px';
-    });
-    expect(await nav.evaluate((el) => el.scrollWidth > el.clientWidth)).toBe(
-      true
-    );
+    const sidebar = page.locator('.topbar');
+    // 側欄是滿高、可單獨捲動：內容比視窗高時才有得捲。
     expect(
-      await nav.evaluate((el) => getComputedStyle(el).backgroundImage)
-    ).toContain('linear-gradient');
+      await sidebar.evaluate((el) => el.scrollHeight > el.clientHeight)
+    ).toBe(true);
     const last = page.locator('[data-workspace-nav][href="#business-section"]');
     await last.focus();
-    const box = await last.evaluate((el) => {
-      const a = el.getBoundingClientRect();
-      const n = el.closest('.workspace-nav')!.getBoundingClientRect();
-      return { right: a.right, navRight: n.right };
-    });
-    expect(box.right).toBeLessThanOrEqual(box.navRight + 1);
+    await expect(last).toBeInViewport();
   });
 });
 

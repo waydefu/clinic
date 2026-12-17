@@ -49,7 +49,7 @@ for (const route of PUBLIC_PAGE_SCAN_ROUTES) {
 
     if (route === WORKBENCH_ROUTE) {
       await login(page);
-      await expect(page.locator('#workspace-title')).toBeVisible();
+      await expect(page.locator('#overview .section-heading h2')).toBeVisible();
     } else if (route === BOOKING_ROUTE) {
       await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
     } else {
@@ -252,7 +252,7 @@ test.describe('工作臺手機版版面', () => {
       viewport?.height ?? 0
     );
 
-    await page.getByRole('button', { name: '工作區導覽', exact: true }).focus();
+    await page.locator('#workspace-navigation a').first().focus();
     await expect(popover).toBeHidden();
     await expect(bell).toHaveAttribute('aria-expanded', 'false');
   });
@@ -706,9 +706,13 @@ test.describe('患者預約頁在最窄的常見螢幕', () => {
   });
 });
 
-// 2026-11-16：導覽分成「每日」「設定與管理」兩組，個管指派移進每日組，Tab 順序跟著 DOM。
+// 2026-12-17：手機只有底部五格（今天、本週、回診、日曆、更多），其餘的工作區在「更多」
+// 面板裡（768px 以下）；800px 起是 88px 的圖示側欄，全部直接可見。
+const BOTTOM_TABS = ['overview', 'week-section', 'follow-up-section'];
 const WORKSPACE_DESTINATIONS = [
   'overview',
+  'week-section',
+  'follow-up-section',
   'appointments-section',
   'case-section',
   'schedule-section',
@@ -718,64 +722,31 @@ const WORKSPACE_DESTINATIONS = [
   'business-section'
 ];
 
-for (const width of [320, 360, 375, 390, 768]) {
-  test(`Staff disclosure ${width}px exposes every native destination`, async ({
+for (const width of [320, 360, 375, 390, 768, 800]) {
+  test(`Staff navigation ${width}px exposes every destination`, async ({
     page
   }) => {
     await page.setViewportSize({ width, height: width === 320 ? 568 : 900 });
     await login(page);
-    const trigger = page.getByRole('button', {
-      name: '工作區導覽',
-      exact: true
-    });
-    const nav = page.getByRole('navigation', {
-      name: '管理工作臺導覽',
-      includeHidden: true
-    });
-    await expect(trigger).toHaveAttribute(
-      'aria-controls',
-      'workspace-navigation'
-    );
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    expect((await trigger.boundingBox())!.height).toBeGreaterThanOrEqual(44);
-    await page.locator('.topbar-tools > summary').focus();
-    await page.keyboard.press('Tab');
-    await expect(trigger).toBeFocused();
-    await page.keyboard.press('Enter');
-    await expect(trigger).toHaveAttribute('aria-expanded', 'true');
-    await expect(nav.locator('a')).toHaveCount(9);
-    for (const id of WORKSPACE_DESTINATIONS) {
-      const link = nav.locator(`a[href="#${id}"]`);
-      await page.keyboard.press('Tab');
-      await expect(link).toBeFocused();
-      await expect(link).toBeInViewport();
-      const box = await link.boundingBox();
-      expect(box!.height).toBeGreaterThanOrEqual(44);
-      expect(box!.x).toBeGreaterThanOrEqual(0);
-      expect(box!.x + box!.width).toBeLessThanOrEqual(width);
-      expect(
-        await link.evaluate((el) => el.scrollWidth - el.clientWidth)
-      ).toBeLessThanOrEqual(1);
-      if (id === 'case-section') {
-        // 「日曆審核」是整頁連結（不在 WORKSPACE_DESTINATIONS），緊接在個管指派之後。
-        const calendarLink = nav.locator('a[href="/staff?calendarPilot=1"]');
-        await page.keyboard.press('Tab');
-        await expect(calendarLink).toBeFocused();
-        await expect(calendarLink).toBeInViewport();
-        const calendarBox = await calendarLink.boundingBox();
-        expect(calendarBox!.height).toBeGreaterThanOrEqual(44);
-        expect(calendarBox!.x).toBeGreaterThanOrEqual(0);
-        expect(calendarBox!.x + calendarBox!.width).toBeLessThanOrEqual(width);
-      }
+    const phone = width <= 768;
+    const more = page.locator('[data-nav-more]');
+    if (phone) {
+      await expect(more).toBeVisible();
+      expect((await more.boundingBox())!.height).toBeGreaterThanOrEqual(44);
+    } else {
+      await expect(more).toBeHidden();
     }
-    await page.keyboard.press('Escape');
-    await expect(trigger).toBeFocused();
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    for (const id of WORKSPACE_DESTINATIONS.slice(1).concat('overview')) {
-      await trigger.click();
-      const link = nav.locator(`a[href="#${id}"]`);
-      await link.focus();
-      await page.keyboard.press('Enter');
+    // 登入後網址已經是 #overview，點同一個網址不會換頁；今天放最後，從別頁點回來。
+    for (const id of [...WORKSPACE_DESTINATIONS.slice(1), 'overview']) {
+      if (phone && !BOTTOM_TABS.includes(id)) await more.click();
+      const link = page.locator(`[data-workspace-nav][href="#${id}"]`);
+      await expect(link).toBeVisible();
+      await link.scrollIntoViewIfNeeded();
+      const box = await link.boundingBox();
+      expect(box!.height, id).toBeGreaterThanOrEqual(44);
+      expect(box!.x, id).toBeGreaterThanOrEqual(0);
+      expect(box!.x + box!.width, id).toBeLessThanOrEqual(width);
+      await link.click();
       await expect(page).toHaveURL(new RegExp(`#${id}$`));
       await expect(link).toHaveAttribute('aria-current', 'page');
       await expect(link).toHaveClass(/is-active/);
@@ -783,25 +754,26 @@ for (const width of [320, 360, 375, 390, 768]) {
       await expect(panel).toBeVisible();
       const headingId = await panel.getAttribute('aria-labelledby');
       await expect(page.locator(`#${headingId}`)).toBeFocused();
-      await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-      expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
+      expect(await pageOverflow(page), id).toBeLessThanOrEqual(1);
+    }
+    // 日曆是整頁連結，不是面板，但每個寬度都要點得到。
+    if (phone) {
+      const calendar = page.locator('a[href="/staff?calendarPilot=1"]');
+      await expect(calendar).toBeVisible();
+      expect((await calendar.boundingBox())!.height).toBeGreaterThanOrEqual(44);
     }
   });
 }
 
-test('Staff disclosure preserves deep links, refresh and browser history', async ({
+test('Staff navigation preserves deep links, refresh and browser history', async ({
   page
 }) => {
   await page.setViewportSize(NARROW);
   await login(page);
   await page.goto('/staff#audit-section');
-  const trigger = page.getByRole('button', { name: '工作區導覽', exact: true });
   const assertCurrent = async (id: string) => {
     const panel = page.locator(`#${id}`);
     await expect(panel).toBeVisible();
-    await expect(
-      page.locator(`[data-workspace-nav][href="#${id}"]`)
-    ).toHaveAttribute('aria-current', 'page');
     await expect(
       page.locator(`#${await panel.getAttribute('aria-labelledby')}`)
     ).toBeFocused();
@@ -809,17 +781,21 @@ test('Staff disclosure preserves deep links, refresh and browser history', async
   await assertCurrent('audit-section');
   await page.reload();
   await assertCurrent('audit-section');
-  await trigger.click();
+  // 開「更多」與點進去各是一次換頁，上一頁依序退回。
+  await page.locator('[data-nav-more]').click();
   await page.locator('[data-workspace-nav][href="#schedule-section"]').click();
   await assertCurrent('schedule-section');
   await page.goBack();
+  await expect(page.locator('#more-section')).toBeVisible();
+  await page.goBack();
   await assertCurrent('audit-section');
   await page.goForward();
+  await expect(page.locator('#more-section')).toBeVisible();
+  await page.goForward();
   await assertCurrent('schedule-section');
-  await expect(trigger).toHaveAttribute('aria-expanded', 'false');
 });
 
-test('Staff disclosure preserves permission redirects', async ({ page }) => {
+test('Staff navigation preserves permission redirects', async ({ page }) => {
   await page.setViewportSize(NARROW);
   await login(page, 'front');
   for (const id of [
@@ -834,59 +810,32 @@ test('Staff disclosure preserves permission redirects', async ({ page }) => {
     await expect(
       page.locator('[data-workspace-nav][href="#overview"]')
     ).toHaveAttribute('aria-current', 'page');
-    await page.getByRole('button', { name: '工作區導覽', exact: true }).click();
+    await page.locator('[data-nav-more]').click();
     await expect(
       page.locator(`[data-workspace-nav][href="#${id}"]`)
     ).toBeHidden();
     await expect(
-      page.locator('[data-workspace-nav][href="#overview"]')
+      page.locator('[data-workspace-nav][href="#appointments-section"]')
     ).toBeVisible();
   }
 });
 
-for (const blurBeforeMedia of [false, true]) {
-  test(`Staff disclosure keeps focus reachable across tablet and rail boundaries (${blurBeforeMedia ? 'blur-before-media' : 'native'})`, async ({
-    page
-  }) => {
-    if (blurBeforeMedia) {
-      // Chromium can blur a CSS-hidden trigger before delivering the media event.
-      // Force that ordering as well as testing the browser's native ordering.
-      await page.addInitScript(() => {
-        window
-          .matchMedia('(max-width: 48rem)')
-          .addEventListener('change', (event) => {
-            if (!event.matches)
-              document
-                .querySelector<HTMLElement>('.workspace-nav-toggle')
-                ?.blur();
-          });
-      });
-    }
-    await page.setViewportSize({ width: 768, height: 900 });
-    await login(page);
-    const trigger = page.getByRole('button', {
-      name: '工作區導覽',
-      exact: true
-    });
-    await trigger.focus();
-    await expect(trigger).toBeFocused();
-    await page.setViewportSize({ width: 1024, height: 900 });
-    const active = page.locator('[data-workspace-nav][aria-current="page"]');
-    await expect(active).toBeFocused();
-    await expect(active).toBeVisible();
-    await expect(trigger).toBeHidden();
-    await page.setViewportSize({ width: 768, height: 900 });
-    await expect(trigger).toBeFocused();
-    await expect(trigger).toHaveAttribute('aria-expanded', 'false');
-    await page.keyboard.press('Space');
-    await page.keyboard.press('Tab');
-    await expect(active).toBeFocused();
-    const heading = page.locator('#overview-heading');
-    await heading.focus();
-    await page.setViewportSize({ width: 1024, height: 900 });
-    await expect(heading).toBeFocused();
-  });
-}
+test('Staff account tools keep focus when the window crosses the phone breakpoint', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await login(page);
+  await page.locator('[data-nav-more]').click();
+  await expect(page.locator('#more-section #logout')).toBeVisible();
+  await page.locator('#logout').focus();
+  await expect(page.locator('#logout')).toBeFocused();
+  // 帳號區只有一份節點：窗口放大後搬回側欄，焦點跟著走。
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await expect(page.locator('.topbar #logout')).toBeVisible();
+  await expect(page.locator('#logout')).toBeFocused();
+  await expect(page.locator('#logout')).toHaveCount(1);
+  await expect(page.locator('#overview')).toBeVisible();
+});
 
 test.describe('internal-test booking on a phone', () => {
   test.use({ viewport: PHONE });

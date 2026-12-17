@@ -31,7 +31,7 @@ import {
   STORAGE_KEY,
   createBooking,
   login,
-  openDisclosure,
+  showPanel,
   seedAppointmentCopies,
   settingsReady,
   showAllAppointments,
@@ -306,22 +306,16 @@ const workbench: Surface = {
       anchor: (page) => page.locator('#overview-heading')
     },
     {
-      id: 'settings-menu',
+      id: 'more-panel',
       appliesTo: mobileWorkbench,
       enter: async (page) => {
-        const tools = page.locator('.topbar-tools');
-        if (
-          !(await tools.evaluate((node) => (node as HTMLDetailsElement).open))
-        )
-          await tools.locator('summary').click();
+        await page.locator('[data-nav-more]').click();
+        await expect(page.locator('#more-section')).toBeVisible();
       },
-      anchor: (page) => page.locator('.topbar-actions'),
+      anchor: (page) => page.locator('#more-section'),
       leave: async (page) => {
-        await page.keyboard.press('Escape');
-        await expect(page.locator('.topbar-tools')).not.toHaveAttribute(
-          'open',
-          ''
-        );
+        await page.locator('#workspace-navigation [href="#overview"]').click();
+        await expect(page.locator('#overview')).toBeVisible();
       }
     },
     {
@@ -347,7 +341,7 @@ const workbench: Surface = {
     {
       id: 'booking-form',
       enter: async (page) => {
-        await openDisclosure(page, '#booking-workflow');
+        await showPanel(page, 'booking-section');
       },
       anchor: (page) => page.locator('#booking-form')
     },
@@ -413,7 +407,7 @@ const workbench: Surface = {
     {
       id: 'week-view',
       enter: async (page) => {
-        await openDisclosure(page, '#week-calendar-disclosure');
+        await showPanel(page, 'week-section');
       },
       anchor: (page) => page.locator('#week-view')
     },

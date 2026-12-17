@@ -3,7 +3,7 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   createBooking,
   login,
-  openDisclosure,
+  showPanel,
   seedAppointmentCopies,
   showAllAppointments
 } from './support/workbench.js';
@@ -16,7 +16,7 @@ const MOBILE = { width: 375, height: 812 };
 /** 週檢視收在「本週排程」的 <details> 裡，量捲動之前要先展開。 */
 async function openCalendarPanel(page: Page): Promise<void> {
   await page.goto('/staff#appointments-section');
-  await openDisclosure(page, '#week-calendar-disclosure');
+  await showPanel(page, 'week-section');
 }
 
 test.describe('桌機日期欄週曆', () => {

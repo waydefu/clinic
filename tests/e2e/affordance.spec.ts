@@ -36,7 +36,10 @@ const POSITIONALLY_SIGNALLED = ['nav', '.workspace-nav', '.patient-nav'];
 
 const WORKSPACES = [
   '#overview',
+  '#week-section',
+  '#follow-up-section',
   '#appointments-section',
+  '#booking-section',
   '#schedule-section',
   '#accounts-section',
   '#communications-section',
@@ -334,7 +337,10 @@ test.describe('可點擊性（affordance）', () => {
     // 逐個工作區掃過去：問題往往只出現在某一個分頁裡。
     for (const hash of [
       '#overview',
+      '#week-section',
+      '#follow-up-section',
       '#appointments-section',
+      '#booking-section',
       '#schedule-section',
       '#accounts-section',
       '#audit-section'

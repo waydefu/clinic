@@ -117,10 +117,8 @@ export async function waitForScrollIdle(page: Page): Promise<void> {
 /**
  * 建立一筆預約，走與操作者相同的表單流程。
  *
- * 等的是「預約已建立」這句真的出現，而不是表單狀態列現身。成功處理器會在收尾時
- * 把建立表單的 <details> 關起來，那一步在送出之後的非同步流程裡；太早返回的話，
- * 下一次呼叫會先展開表單、填到一半才被前一筆的收尾關掉——症狀是欄位突然
- * 「不可見」。
+ * 表單在「建立預約」面板；送出成功後工作臺會換到「找預約」面板。等的是「預約已建立」
+ * 這句真的出現，太早返回的話，下一次呼叫會在換面板的途中開始填表。
  */
 export async function createBooking(
   page: Page,
@@ -139,7 +137,7 @@ export async function createBooking(
     lastSlot?: boolean;
   } = {}
 ): Promise<void> {
-  await page.goto('/staff#appointments-section');
+  await page.goto('/staff#booking-section');
   // Boot ends with a status message, and the frame after it focuses the
   // section heading for the hash (applyWorkspacePanel). Playwright's fill
   // focuses the field and inserts the text in a second step, so a focus move
@@ -148,7 +146,6 @@ export async function createBooking(
   // 2026-12-02). Wait for boot, then for that frame and its scroll.
   await expect(page.locator('#status')).not.toHaveText('正在載入工作臺…');
   await waitForScrollIdle(page);
-  await openDisclosure(page, '#booking-workflow');
   await page.locator('#booking-name').fill(name);
   await page.locator('#booking-phone').fill(phone);
   // BOOKING-MINIMIZATION-2026-09-22：生日只收月日，國籍本國／外國。
@@ -219,6 +216,17 @@ export async function switchRole(
   await login(page, role, { fresh: false });
 }
 
+/**
+ * 換到某個工作區面板（網址井號），並等它顯示。工作臺一次只畫一個面板，
+ * 所以要看另一頁的內容，先用這個換過去。
+ */
+export async function showPanel(page: Page, panelId: string): Promise<void> {
+  await page.evaluate((id) => {
+    window.location.hash = id;
+  }, panelId);
+  await expect(page.locator(`#${panelId}`)).toBeVisible();
+}
+
 /** 展開一個 <details>。工作臺把多數工作區收在裡面，測試要先打開才看得到內容。 */
 export async function openDisclosure(
   page: Page,
@@ -253,6 +261,8 @@ export async function setWorkbenchTime(
 ): Promise<void> {
   await page.clock.setSystemTime(time);
   const filter = page.locator('#appointment-status-filter');
+  // 清單不在目前的面板時不必重畫：切到「找預約」時本來就畫最新的。
+  if (!(await filter.isVisible())) return;
   const current = await filter.inputValue();
   await filter.selectOption(current === 'all' ? 'active' : 'all');
   await filter.selectOption(current);

@@ -538,10 +538,10 @@
     "check": "text",
     "owner": "W2／T200",
     "since": "2026-12-03",
-    "why": "25 種元素低於門檻：24 種 14px（不在 R-6 次要文字清單）、1 種 13.33px（瀏覽器預設控制項字級）；若屬 R-6 次要文字，先補進 SECONDARY_TEXT 並附 R-6 依據",
+    "why": "22 種元素低於門檻：21 種 14px（不在 R-6 次要文字清單）、1 種 13.33px（瀏覽器預設控制項字級）；若屬 R-6 次要文字，先補進 SECONDARY_TEXT 並附 R-6 依據",
     "states": [
       "overview",
-      "settings-menu",
+      "more-panel",
       "notifications",
       "appointments-zero",
       "booking-form",
@@ -558,10 +558,7 @@
     ],
     "known": {
       "LS667": [
-        "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
         "div.schedule-compare > article > h4 > span",
         "section#schedule-section.workspace-section > ol > li > span",
         "span#schedule-draft-status.status-chip",
@@ -575,10 +572,7 @@
         "span.status-chip.status-confirmed"
       ],
       "M320": [
-        "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
         "div.schedule-compare > article > h4 > span",
         "section#schedule-section.workspace-section > ol > li > span",
         "span#schedule-draft-status.status-chip",
@@ -592,10 +586,7 @@
         "span.status-chip.status-confirmed"
       ],
       "M390": [
-        "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
         "div.schedule-compare > article > h4 > span",
         "section#schedule-section.workspace-section > ol > li > span",
         "span#schedule-draft-status.status-chip",
@@ -609,10 +600,7 @@
         "span.status-chip.status-confirmed"
       ],
       "M390s": [
-        "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
         "div.schedule-compare > article > h4 > span",
         "section#schedule-section.workspace-section > ol > li > span",
         "span#schedule-draft-status.status-chip",
@@ -626,11 +614,7 @@
         "span.status-chip.status-confirmed"
       ],
       "T1024": [
-        "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
-        "footer.app-footer > span",
-        "p#workspace-nav-admin",
-        "p#workspace-nav-daily",
         "div.schedule-compare > article > h4 > span",
         "section#schedule-section.workspace-section > ol > li > span",
         "span#schedule-draft-status.status-chip",
@@ -646,10 +630,7 @@
         "span.wv-event-copy > strong"
       ],
       "W600": [
-        "a.brand > span > small",
         "article.schedule-draft-panel > h4 > span",
-        "details.topbar-tools > summary > strong",
-        "footer.app-footer > span",
         "div.schedule-compare > article > h4 > span",
         "section#schedule-section.workspace-section > ol > li > span",
         "span#schedule-draft-status.status-chip",
@@ -735,7 +716,7 @@
     "why": "沒有外框、底色或底線：表頭排序鈕、「更多處置」選單項目、取消與刪除的文字按鈕（affordance.spec 的例外已排除）",
     "states": [
       "overview",
-      "settings-menu",
+      "more-panel",
       "notifications",
       "appointments-zero",
       "booking-form",
