@@ -61,7 +61,11 @@ function resolvePanelId() {
   return requested;
 }
 
-/** draw(id)：面板顯示之後、移焦點與捲動之前，畫那一面板的內容（只畫看得到的）。 */
+/**
+ * draw(id)：面板顯示之後、移焦點與捲動之前，畫那一面板的內容（只畫看得到的）。
+ *
+ * @param {{ scroll?: boolean, behavior?: ScrollBehavior, draw?: (id: string) => void }} [options]
+ */
 export function applyWorkspacePanel({
   scroll = false,
   behavior = scrollBehavior(),
@@ -69,7 +73,8 @@ export function applyWorkspacePanel({
 } = {}) {
   const activeId = resolvePanelId();
   for (const panel of panels())
-    panel.hidden = panel.id !== activeId || isRestricted(panel);
+    /** @type {HTMLElement} */ (panel).hidden =
+      panel.id !== activeId || isRestricted(panel);
   for (const element of document.querySelectorAll('[data-overview-only]'))
     element.hidden = activeId !== DEFAULT_PANEL;
   for (const link of document.querySelectorAll('[data-workspace-nav]')) {
@@ -118,9 +123,11 @@ function placeMoreItems() {
     ? document.getElementById(MORE_PANEL)
     : document.querySelector('.topbar')
   )?.append(...items);
-  if (items.some((item) => item.contains(focused))) focused.focus();
+  if (items.some((item) => item.contains(focused)))
+    /** @type {HTMLElement} */ (focused).focus();
 }
 
+/** @param {{ onDenied?: () => void, onPanel?: (id: string) => void }} [options] */
 export function initWorkspaceTabs({ onDenied, onPanel } = {}) {
   deniedHandler = onDenied;
   placeMoreItems();
