@@ -11,8 +11,14 @@ async function countMotion(page: Page): Promise<void> {
     };
     seen.signinMotions = 0;
     seen.longestMotion = 0;
-    const animate = Element.prototype.animate;
-    Element.prototype.animate = function (...args) {
+    const proto = Element.prototype as {
+      animate: (
+        this: Element,
+        ...args: Parameters<Element['animate']>
+      ) => Animation;
+    };
+    const animate = proto.animate;
+    proto.animate = function (...args) {
       const motion = animate.apply(this, args);
       seen.longestMotion = Math.max(
         seen.longestMotion,

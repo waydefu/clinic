@@ -2932,7 +2932,8 @@ test.describe('W2 第二輪', () => {
       ) => {
         expect(errors.map((error) => error.owner)).toEqual(owners);
         for (const error of errors) {
-          expect(error.gap, error.id).toBeGreaterThanOrEqual(0);
+          // 時段的欄名只給報讀（visually-hidden，1px 高），量起來會差 1px。
+          expect(error.gap, error.id).toBeGreaterThanOrEqual(-1);
           expect(error.gap, error.id).toBeLessThanOrEqual(24);
           expect(error.dx, error.id).toBeLessThanOrEqual(2);
         }
