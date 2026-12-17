@@ -1,5 +1,7 @@
 import {
-  INTERNAL_TEST_PRIVACY_POLICY_VERSION,
+  CURRENT_PRIVACY_NOTICE_VERSION,
+  type AssignConsultantRequest,
+  type AssignConsultantResponse,
   type CancelAppointmentRequest,
   type CancelAppointmentResponse,
   type CorrectNoShowRequest,
@@ -13,9 +15,12 @@ import {
   type RecordFollowUpRequest,
   type RecordFollowUpResponse,
   type RescheduleAppointmentRequest,
+  type PrivacyNoticeRecord,
   type RescheduleAppointmentResponse,
   type ReturnLookupRequest,
   type ReturnLookupResponse,
+  type SetPatientFlagRequest,
+  type SetPatientFlagResponse,
   type TransitionAppointmentResponse,
   type UpdateAppointmentNotesRequest,
   type UpdateAppointmentNotesResponse
@@ -39,14 +44,17 @@ import type { AuthenticationContext } from '../auth/authentication-context.js';
 import type { AppointmentAuthorizationPolicy } from './appointment.policy.js';
 import type {
   AppointmentRepositoryPort,
-  ReservationResult
+  ReservationResult,
+  ReserveOptions
 } from './appointment.repository-port.js';
 import {
+  assignConsultantIdempotency,
   createAppointmentIdempotency,
   deleteAppointmentIdempotency,
   correctNoShowIdempotency,
   followUpAppointmentIdempotency,
   notesAppointmentIdempotency,
+  patientFlagIdempotency,
   rescheduleAppointmentIdempotency,
   transitionAppointmentIdempotency
 } from '../idempotency/appointment-idempotency.js';
@@ -59,9 +67,11 @@ import {
   opaqueLookupIdentity,
   opaqueLookupPhoneIdentity,
   type AppointmentListWindow,
-  type PatientDirectoryPort
+  type PatientDirectoryPort,
+  type StaffPatientDisplay
 } from '../patients/patient-directory.js';
 import type { AppointmentRecord } from './appointment.repository-port.js';
+import type { ConsultantRepositoryPort } from '../consultants/consultant.repository-port.js';
 import { decodeListCursor, encodeListCursor } from './list-cursor.js';
 
 /** The lists show appointments from a week before now to 31 days after it. */
@@ -193,7 +203,13 @@ export function toBookingRequest(
       slotId: command.slotId,
       bookingKind: command.bookingKind,
       itemId: command.serviceId,
-      ...(itemIds === undefined ? {} : { itemIds })
+      ...(itemIds === undefined ? {} : { itemIds }),
+      ...(command.consultantId === undefined
+        ? {}
+        : { consultantId: command.consultantId }),
+      ...(command.noticeChannel === undefined
+        ? {}
+        : { noticeChannel: command.noticeChannel })
     })
   };
 }
@@ -320,7 +336,8 @@ export class AppointmentApplicationService {
     private readonly ids: AppointmentIdGenerator,
     private readonly clock: ApplicationClock,
     private readonly correlations: CorrelationIdGenerator,
-    private readonly patients?: PatientDirectoryPort
+    private readonly patients?: PatientDirectoryPort,
+    private readonly consultants?: Pick<ConsultantRepositoryPort, 'readNames'>
   ) {}
 
   private nowUtc(): string {
@@ -393,6 +410,17 @@ export class AppointmentApplicationService {
     command: CreateAppointmentRequest,
     authentication: AuthenticationContext
   ): Promise<CreateAppointmentResponse> {
+    // Judged on the caller's own role before any read: a patient may not send
+    // the field at all.
+    if (command.consultantId !== undefined)
+      await this.authorization.assertCanAssignConsultant(authentication);
+    // Staff = signed in without a verified patient of their own; a patient or
+    // anonymous caller may not name a channel (like `onBehalfPatientId`).
+    const isStaff =
+      authentication.verifiedPatientId === undefined &&
+      authentication.actorId !== 'anonymous';
+    if (command.noticeChannel !== undefined && !isStaff)
+      throw new AuthorizationDeniedError();
     const resolved = await this.resolveCreateAuthentication(
       command,
       authentication
@@ -412,32 +440,52 @@ export class AppointmentApplicationService {
     }
     await this.authorization.assertCanCreate(resolvedAuth, command);
 
+    const requestedAt = this.nowUtc();
+    const privacyNotice: PrivacyNoticeRecord = {
+      version: CURRENT_PRIVACY_NOTICE_VERSION,
+      channel: isStaff
+        ? (command.noticeChannel ?? 'staff_unspecified')
+        : 'online',
+      presentedAt: requestedAt,
+      ...(isStaff
+        ? {
+            recordedBy: {
+              actorId: authentication.actorId,
+              role: authentication.actorRole
+            }
+          }
+        : {})
+    };
+
     const request = toBookingRequest(command, {
       appointmentId: this.ids.next(),
       patientId,
-      requestedAt: this.nowUtc(),
+      requestedAt,
       audit: {
         actorId: resolvedAuth.actorId,
         actorRole: resolvedAuth.actorRole,
         correlationId: this.correlations.next(),
         source: 'api',
         reasonCode: null,
-        // IP-001 internal-test identifier. accepted_at is audit.occurredAt.
-        // Create must not take a client privacyAcceptance payload.
-        policyVersion: INTERNAL_TEST_PRIVACY_POLICY_VERSION
+        // Server-decided; equals the stored notice record's version.
+        policyVersion: privacyNotice.version
       }
     });
     // The caller's own staff session class, not `resolvedAuth`: a staff
     // intake rebuilds the context without it (MAINTAINER-USAGE-2026-12-15).
     const usageClass = authentication.usageClass;
-    const result =
-      usageClass !== undefined
-        ? await this.repository.reserve(request, resolved.intake, {
-            usageClass
-          })
-        : resolved.intake === undefined
-          ? await this.repository.reserve(request)
-          : await this.repository.reserve(request, resolved.intake);
+    const options: ReserveOptions = {
+      privacyNotice,
+      ...(usageClass === undefined ? {} : { usageClass }),
+      ...(command.consultantId === undefined
+        ? {}
+        : { consultantId: command.consultantId })
+    };
+    const result = await this.repository.reserve(
+      request,
+      resolved.intake,
+      options
+    );
     return confirmedAppointmentResponse(
       result.appointmentId,
       requireReservationStart(result)
@@ -576,6 +624,12 @@ export class AppointmentApplicationService {
             records.map((record) => record.patientId)
           )
         : undefined;
+    const consultantNames =
+      scope === 'clinic'
+        ? await this.consultants?.readNames(
+            records.flatMap((record) => record.consultantId ?? [])
+          )
+        : undefined;
     // Read each displayed patient's current entitlement once, independently of
     // the appointment list window. Historical decisions are not entitlements.
     const followUpStates = new Map(
@@ -600,14 +654,29 @@ export class AppointmentApplicationService {
     const response = {
       appointments: records.flatMap((record) =>
         this.toListItem(record, scope === 'mine', window).map((item) => {
-          const contact = contacts?.get(record.patientId);
+          const { flagged, ...contact }: StaffPatientDisplay =
+            contacts?.get(record.patientId) ?? {};
           const state = followUpStates.get(record.patientId);
+          const consultantId = record.consultantId;
+          const consultantName =
+            consultantId === undefined
+              ? undefined
+              : consultantNames?.get(consultantId);
           const current =
             state?.required === true &&
             state.sourceAppointmentId === record.appointmentId;
           return {
             ...item,
-            ...(contact === undefined ? {} : { patient: contact }),
+            ...(Object.keys(contact).length === 0 ? {} : { patient: contact }),
+            ...(flagged === true ? { patientFlagged: true as const } : {}),
+            ...(scope !== 'clinic' || consultantId === undefined
+              ? {}
+              : {
+                  consultant:
+                    consultantName === undefined
+                      ? { consultantId }
+                      : { consultantId, displayName: consultantName }
+                }),
             ...(item.followUp === undefined
               ? {}
               : {
@@ -927,6 +996,75 @@ export class AppointmentApplicationService {
       noteTags: [...result.noteTags],
       noteText: result.noteText
     };
+  }
+
+  /**
+   * The consultant assigned before the visit (DEMO-FOLLOWUP-2026-12-15). The
+   * status and roster checks are judged inside the repository transaction.
+   */
+  public async assignConsultant(
+    appointmentId: string,
+    command: AssignConsultantRequest,
+    authentication: AuthenticationContext
+  ): Promise<AssignConsultantResponse> {
+    // Role denial needs no record: deny before touching storage.
+    await this.authorization.assertCanAssignConsultant(authentication);
+    const result = await this.repository.assignConsultant({
+      appointmentId,
+      consultantId: command.consultantId,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: authentication.actorId,
+        actorRole: authentication.actorRole,
+        correlationId: this.correlations.next(),
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      },
+      idempotency: assignConsultantIdempotency({
+        key: command.idempotencyKey,
+        actorId: authentication.actorId,
+        appointmentId,
+        consultantId: command.consultantId
+      })
+    });
+    return {
+      appointmentId: result.appointmentId,
+      consultantId: result.consultantId
+    };
+  }
+
+  /**
+   * Marks the person behind the appointment, or clears the mark
+   * (DEMO-REQUESTS-2026-12-14). A reminder for staff; it decides nothing.
+   */
+  public async setPatientFlag(
+    appointmentId: string,
+    command: SetPatientFlagRequest,
+    authentication: AuthenticationContext
+  ): Promise<SetPatientFlagResponse> {
+    // Role denial needs no record: deny before touching storage.
+    await this.authorization.assertCanSetPatientFlag(authentication);
+    const result = await this.repository.setPatientFlag({
+      appointmentId,
+      flagged: command.flagged,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: authentication.actorId,
+        actorRole: authentication.actorRole,
+        correlationId: this.correlations.next(),
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      },
+      idempotency: patientFlagIdempotency({
+        key: command.idempotencyKey,
+        actorId: authentication.actorId,
+        appointmentId,
+        flagged: command.flagged
+      })
+    });
+    return { appointmentId: result.appointmentId, flagged: result.flagged };
   }
 
   public async recordFollowUp(

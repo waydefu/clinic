@@ -124,6 +124,17 @@ describe('calendar pilot preflight fresh clock admission', () => {
     };
   }
 
+  it('counts events the reader could not read as invalid in the preflight', async () => {
+    const store = setup('2028-02-29T00:00:30Z');
+    store.reader.mockResolvedValue({ events: [], malformedEvents: 2 });
+    await store.preflight();
+    expect(store.transaction.set).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.objectContaining({ scannedEvents: 2, invalidEvents: 2 }),
+      { merge: true }
+    );
+  });
+
   it.each([
     'https://www.googleapis.com/calendar/v3/calendars/other/events',
     'https://www.googleapis.com/calendar/v3/calendars/synthetic-calendar-id/events/event/other',

@@ -1,5 +1,82 @@
 # Phase 1 Decision Register
 
+## SCHEDULE-CLOSURE-2026-12-17：某天某段不開放預約
+
+決策人：負責人 2026-12-17（台北時間）。問題是「Google 日曆上的會議、休假，要不要讓客人約不到那段時間」與是否排在正式上線前，負責人答「兩個都排進上線前」（另一個是 `CONTACT-TASKS-2026-12-17`）。標「待確認」的是主代理補的細節。未另提供 approval ID，不另造。
+
+- **原因**：現在在日曆審核採用忙碌，只寫進同步用的紀錄，預約流程不讀它，客人照樣約得到那段時間。營業時間的日期例外一天只能一筆，而且休診是整天；固定不開放的時段是每天重複，都不能表示「某天某段」。
+- **規則**
+  - 營業時間新增「某天某段不開放」：日期、起訖時間、原因。同一天可以有多段。原因沿用日曆忙碌既有的四種（會議、休假、教育訓練、其他），不收自由文字。
+  - 一格只要和不開放的時段有重疊就不能約，初診與回診都算，員工代約與改期也算。
+  - 那段時間已有未結束的預約時，不能設定，並列出那些預約的時間；先改期或取消才能設定。這是現有的發布規則，不另做例外。
+  - 原因只給員工看；客人只看得到那些時間不能約。
+  - 手術不用這個功能，也不佔門診名額（`SURGERY-RULES-2026-12-14`）。
+- **和 Google 日曆的關係**：安全底線第 4 條不變，日曆上的忙碌不會自己生效。員工在日曆審核按採用後，系統才新增、修改或移除對應的那一段，客人檢查與版本檢查和在營業時間發布相同；撞到客人就不採用，待審項目留著。不採用則照舊開放。
+- **誰可以**：在營業時間設定的是有發布權限的人（主管、維護者）。在日曆審核採用忙碌照 `MAINTAINER-ROLE-2026-12-15` 的審核權限，櫃台也可以，等於櫃台能經由日曆關閉時段（待確認）。
+- **退回舊版程式**：舊版會忽略這些時段，等於重新開放，不會報錯。退版步驟要先記下不開放的時段，並改用整天休診或固定不開放代替。
+- **時間**：正式上線前必須完成。目標趕 2026-12-22 晚上的凍結；趕不上不影響 2026-12-25 交付，但不能正式上線（待確認）。
+- **不授權**：部署、雲端變更、真實資料、正式日曆。
+- Status: approved（標「待確認」的細節：合併本條時由負責人確認）
+
+## CONTACT-TASKS-2026-12-17：要聯絡的客人清單
+
+決策人：負責人 2026-12-17（台北時間）。問題是「正式上線前，要不要先做『要聯絡的客人』清單」，負責人答「兩個都排進上線前」。標「待確認」的是主代理補的細節。未另提供 approval ID，不另造。
+
+- **原因**：診所改期或取消後，沒有地方記得要打電話給客人；需要回診但還沒約的人、過了時間還沒處理的預約，超過 7 天就從清單消失。
+- **哪些進清單**
+  - 診所改期、診所取消（含批次取消）、在日曆審核採用 Google 的時間。
+  - 改期與取消的確認畫面要選「客人要改的」或「診所要改的」；客人打電話來改的不進清單（待確認）。
+  - 需要回診但還沒約的人、過了時間還沒處理的預約：一直列著，直到處理完，不再有 7 天的限制。
+  - 客人自己在網路上改期或取消不進清單，櫃台只看到一則提醒；取消的提醒照 `W12-FIX-DEFAULTS-2026-12-11`，改期的比照辦理（待確認）。
+- **每列的內容**：客人、電話、為什麼要聯絡、上次結果、下次哪天打、誰在追。結果只有四種：聯絡到、沒接、之後再打、不要再聯絡，不收自由文字。
+- **何時結束**（待確認）
+  - 聯絡到就結束；沒接與之後再打會留著。
+  - 同一筆預約只留最新一件，連改三次只通知最後一次的時間。
+  - 原本和新的預約時間都過了還沒聯絡到，自動以「沒聯絡到」結束。
+  - 客人自己改期或取消、打電話來改、已到診，表示他知道最新的時間，那一件一併結束。
+  - 「不要再聯絡」只結束那一件，之後診所再改期仍會列出。
+- **誰在追**：預設是那筆預約的諮詢師，可以改；停用一位諮詢師時，列出他手上的客人一次轉交（待確認）。
+- **誰看得到**：主管、櫃台、維護者。約診小編看不到，也打不開對應的 API。
+- **資料界線**：聯絡狀態記在原本的預約與回診狀態紀錄上，只有原因、結果代碼、日期、諮詢師編號與版本，不另存姓名與電話，顯示時才由伺服器接上。登記結果要留稽核紀錄，稽核不含姓名電話。封存時不再顯示，永久刪除病人時隨原紀錄一起刪除（ADR-0010）。不進 Google 日曆，也不加進匯出的欄位。
+- **不做的事**：系統不發簡訊、LINE 或 email，由員工打電話（`PRODUCT-DIRECTION-2026-12-15`「暫時不要」不變）。手術的追蹤不在本條。
+- **時間**：同 `SCHEDULE-CLOSURE-2026-12-17`。
+- **不授權**：部署、雲端變更、真實資料。
+- Status: approved（標「待確認」的細節：合併本條時由負責人確認）
+
+## SURGERY-RULES-2026-12-14：手術排程的已定規則（補登，尚未動工）
+
+決策人：負責人 2026-12-14 晚與 2026-12-17（台北時間）。原話：12/14「不知多久不佔名額要上日曆主管櫃檯可看約診小編不行」；12/17 對手術日曆答「另外開一個」，再強調「約診小編不可以看手術」，對備註可能提到手術答「沒金額還好」。本條補登 `DEMO-REQUESTS-2026-12-14`「手術時間」留待回答的項目；何時動工不變，仍是 `PRODUCT-DIRECTION-2026-12-15` 的「要做時再議」。未另提供 approval ID，不另造。
+
+- **時間**：在工作臺排定，客人預約頁不開放。開始時間固定：週三到週五 12:00、14:00、16:00，週六 10:30、12:00、14:00；也可以自訂。不問手術要多久。
+- **名額**：不佔門診預約的名額，那段時間門診照常開放。
+- **費用**：工作臺分三欄：已付訂金、尾款、總計。
+- **Google 日曆**：另外開一個手術日曆，只分享給主管與櫃台，不寫金額。
+- **誰看得到**：主管與櫃台。約診小編在系統任何地方都看不到手術，伺服器也不送手術資料給這個角色，實作時要有測試。備註裡提到手術可以接受，但不寫金額，員工備註欄要提示。
+- **動工前還要做的**：
+  - 安全底線第 4 條規定病人資料只能放在預約日曆，手術日曆要先修改該條並經負責人核准，本條不修改它。
+  - 還沒回答的：誰可以填手術時間、同一時間有兩台要不要擋、費用的收退規則、手術資料的保存與是否屬於醫療個資。
+- **不授權**：實作、建立日曆或分享權限、部署、雲端變更、真實資料。
+- Status: approved（規則；實作：deferred）
+
+## BOOKING-HORIZON-2026-12-17：客人自己約最遠 3 個月，櫃台不限
+
+決策人：負責人 2026-12-17（台北時間）。主代理寫到「預約只開放一個月內」時，負責人答「業主說改不限」；主代理回覆會把客人與櫃台都改成不限之後，負責人再答「客人自己約的預設3個月」。標「待確認」的是主代理補的細節。未另提供 approval ID，不另造。本條取代 `D-004` 2026-08-16 的「預約期間 1 個月」與 `OR-08` 的「當日起一個月內」；D-004 的其他內容不變。
+
+- **規則**
+  - 客人自己在網路上約初診、約回診或改期：最遠到三個月後的同一天，含當天；那個月沒有那一天就到月底（例：2026-12-17 最遠到 2027-03-17，2026-11-30 最遠到 2027-02-28）。一律用台北日期，由伺服器判斷。
+  - 櫃台與主管在工作臺代約、改期，以及在日曆審核採用 Google 的時間：不限多遠。
+  - 3 個月是程式裡的一個固定值，不做設定畫面（待確認）。
+  - 其餘照舊：要落在已發布的營業時間內、避開休診與不開放的時段、同一時段一人、客人最早要兩小時後。
+- **因此一起改的**
+  - 月曆一次讀一個月，翻到後面的月份再讀。
+  - 工作臺與客人的預約清單原本只列到 31 天後，改成更後面的預約也查得到。
+  - 發布營業時間前的檢查，要看所有還沒結束的預約，不能只看一個月內；撞到就不能發布，照現有規則列出時間。
+- **已知取捨**：約得越早，之後遇到國定假日或醫師休假就越常要先幫客人改期。休診日要更早設定（`HOLIDAY-CLOSURE-2026-12-01` 仍由負責人決定日期）。
+- **還沒確認的**：Google 日曆第一次整批讀取只涵蓋前 30 天到後 60 天，之後只讀有變動的項目。超過 60 天的預約在 Google 上被改動時會不會讀到，Google 的文件沒有寫明，要在測試環境實際試過；試過之前不寫成已支援。
+- **時間**：正式上線前必須完成，目標趕 2026-12-22 晚上的凍結（待確認）。
+- **不授權**：部署、雲端變更、真實資料。
+- Status: approved（標「待確認」的細節：合併本條時由負責人確認）
+
 ## STAFF-STEP-UP-2026-12-17：登入只用 Google，敏感操作由後端檢查驗證碼
 
 決策人：負責人 2026-12-16（台北時間）對設計計畫的九個問題答「全照建議」；設計經 `SCOPE-GOVERNANCE-2026-12-15` 的交付前檢查後定稿。標「待確認」的三項是定稿時新增，原答覆沒有涵蓋。未另提供 approval ID，不另造。
@@ -19,7 +96,7 @@
 - **接受的取捨**：登入只剩 Google 帳號一道。請診所替每個員工的 Google 帳號開兩步驟驗證、離座鎖電腦、共用電腦不保留主管的 Google 登入；登出系統不等於登出 Google。員工閒置自動登出排在 12/25 之後。
 - **取代**：`STAFF-SESSION-12H-2026-10-03` 與「2026-11-09 員工 session 時效」的「登入維持 Google＋TOTP」及「敏感操作要求 10 分鐘內 fresh Google＋TOTP」，自切換第三步起改依本條；在那之前照舊。ADR-0010「legal hold 不要求重新驗證」改依本條。
 - **不授權**：部署、雲端變更、建立金鑰或權限、真實資料。
-- Status: proposed
+- Status: approved（負責人 2026-12-17 同意合併；標「待確認」的細節尚未逐項確認）
 
 ## PHONE-FORMAT-2026-12-14：本國手機格式
 
@@ -32,7 +109,7 @@
 - **連帶**：國籍維持必填，因為本條要靠國籍判斷格式（待確認）。
 - **接受的取捨**：只留市話的本國客人無法用市話預約。
 - **不授權**：部署、雲端變更、真實資料。
-- Status: proposed
+- Status: approved（負責人 2026-12-17 同意合併；標「待確認」的細節尚未逐項確認）
 
 ## CALENDAR-KEEP-EVENTS-2026-12-15：日曆事件不刪之後，各文件的字面對齊
 
@@ -47,7 +124,7 @@
 - **不變**：安全底線第 4 條；標題可寫的欄位照 ADR-0002 的 2026-09-29 修訂；其他手建事件不改、不刪。
 - **接受的取捨**：日曆上的事件會越來越多。
 - **不授權**：部署、雲端變更、真實資料、正式日曆。
-- Status: proposed
+- Status: approved（負責人 2026-12-17 同意合併；標「待確認」的細節尚未逐項確認）
 
 ## MAINTAINER-USAGE-2026-12-15：維護帳號建立的預約不計入診所用量
 
@@ -107,7 +184,7 @@
   - 長期走向是診所的營運系統（對「預約系統，還是診所的營運系統」答「是這個」）。目前只服務一間診所（「目前是」）。
   - 功能「會加，所以才要方便維護與新增」：好維護、好新增是第一期要交的東西。主代理據此把模組邊界、前端型別檢查、過大檔案的拆分、跨元件測試改用實際輸出列入範圍；這是主代理的做法，每一項仍照 `CLAUDE.md` 的 Planned 門檻各自提計畫、PR 與審查。
   - 日曆「要雙向」：維持 `PHASE1-CALENDAR-DELIVERY-2026-12-01` 的雙向規則（日曆上的改動產生待確認候選，員工核准才改預約），本條不改其內容；安全底線第 4 條（日曆不是可用性鎖，也不是真相來源）不變。
-  - 手術時間與費用：「要做時再議」。本條不定其範圍，動工前仍須先有登記條目。
+  - 手術時間與費用：「要做時再議」。本條不定其範圍，動工前仍須先有登記條目。（2026-12-17 補登已定的規則：`SURGERY-RULES-2026-12-14`；動工時間不變。）
   - 系統發送提醒或確認訊息（LINE、簡訊）：「暫時不要」。
 - **設計標準**
   - 「設計感用世界競賽級」，取概念與工藝（「這優先」），不以重特效為目標。
@@ -161,7 +238,7 @@
 - **員工登入（身分驗證邊界）**：員工每天登入和 7 天重新登入都不再輸入 6 位動態驗證碼，只用 Google 帳號登入。帳號允許清單、角色檢查、7 天 session、停權即拒、登出撤銷與 CSRF 都不變。刪除等主管操作照舊要求 10 分鐘內 fresh Google＋TOTP（ADR-0008～0011 的敏感操作清單不縮減）。Firebase 內建 MFA 對已綁定的帳號每次登入都要求 TOTP，所以要照 `2026-11-09 員工登入與七天 session 決定` 的已知取捨，自建 step-up TOTP。已知取捨：登入只剩 Google 帳號一道，帳號外洩時可直接進工作臺讀寫預約。建議診所為員工 Google 帳號開兩步驟驗證，系統不強制；櫃台電腦離座仍須鎖定。取代 `2026-11-09 員工登入與七天 session 決定` 中「登入維持 Google＋TOTP」；該條其他規則不變。
 - **預約末碼**：工作臺（櫃台與主管）不顯示預約末碼，只留給開發維運用於排查。客人自己的完成頁與查詢流程另依完成頁需求處理。
 - **諮詢師**：預約建立後由工作臺指派，一筆預約一位諮詢師；客人預約頁看不到。可選名單由主管維護。
-- **手術時間**：在工作臺排定，客人預約頁不開放。時長、可排的日期與時段、是否佔用門診名額、是否投影到 Google 日曆、誰可以排，待負責人回答後補入本條，實作前不自行假設。
+- **手術時間**：在工作臺排定，客人預約頁不開放。時長、可排的日期與時段、是否佔用門診名額、是否投影到 Google 日曆、誰可以排，待負責人回答後補入本條，實作前不自行假設。（2026-12-17 補登：除「誰可以排」外都已回答，見 `SURGERY-RULES-2026-12-14`。）
 - **預約頁完成頁**：移除英文小標、到診提醒句「請於門診時間前十分鐘抵達櫃台。」、行事曆說明小字，以及「掛號別・療程・預約末碼」那一行。日期時間放大，作為頁面主要資訊。「若未加入行事曆，系統不會再發出任何提醒。」改為正向說法：加入行事曆，就會由行事曆提醒到診。提醒來自客人自己的行事曆，文字不得承諾系統發送提醒。移除 .ics「加入行事曆」按鈕，只留「加入 Google 日曆」。Android 先開 Google 日曆 App，沒有 App 時導到 Play 商店（2026-12-15 已被取代：沒有 App 時只顯示提醒，見 `DEMO-FOLLOWUP-2026-12-15`）；iPhone 網頁無法偵測有沒有 App，照舊開 Google 日曆（沒有 App 時為網頁版）。
 - **排班**：週六的 10:00 與 11:30 兩格不開放，週六上午只開 10:30、11:00；12/31 休診（1/1 已休診）。這些由主管在營業時間發布調整，發布前已有的預約先處理。
 - **工作臺**：建立預約與改期先顯示月曆，可切換年份和月份，選定日期後才列出當天時段（併 F-W12-39）。確認回診時可以直接選定回診時段。
@@ -707,7 +784,7 @@ RC 答案以本節為準。
 
 | ID | 答案 | 範圍與明確排除 | 殘餘風險／後續 |
 | --- | --- | --- | --- |
-| 決定 D-004 | 同一時段容量 1；預約期間 1 個月；多項療程時長不加總 | 止鼾等療程時長仍「到診後確認」（見 OR-37）；休診日見 OR-48；不含正式法律／production 核准 | 無新增 |
+| 決定 D-004 | 同一時段容量 1；預約期間 1 個月（2026-12-17 改，見 `BOOKING-HORIZON-2026-12-17`）；多項療程時長不加總 | 止鼾等療程時長仍「到診後確認」（見 OR-37）；休診日見 OR-48；不含正式法律／production 核准 | 無新增 |
 | 決定 D-005 | 取消截止：預約當日 10:00；爽約只記錄、不自動限制後續預約 | 不含爽約收費（維持內測 IP-001 不收費，正式費用另議）；本表另需 legal owner，法律審查依交付計畫「法律審查安排」於正式上線前完成 | 爽約是否限制預約，法律審查時一併確認 |
 | 決定 D-011 | 正式網址 `beauessence.com.tw/booking`；系統異常時改電話預約（2026-12-01 正式網址改回待定，電話備援保留，見 `PHASE1-DECISIONS-2026-12-01`） | 不授權 DNS 變更、網域設定或上線；無障礙／語言需求未涵蓋；公開預約寫入仍屬 12 月（需 D-001～D-005 全數核准與五方簽核） | 電話窗口號碼待 D-001 定案 |
 | OR-22 | 同一手機號碼視為同一人；同時最多 1 筆尚未到診的預約 | 只定義判定規則；手機號碼屬個資，儲存與比對方式須符合 D-003 隱私政策（參考 `scripts/owner-personal-contact.test.mjs:12` 的指紋空間限制） | 家人共用同一支手機會被擋；例外處理另案決定 |
@@ -2120,7 +2197,7 @@ production, not public booking, and not a D-series close.
 | D-001 | Legal data-controller name, privacy contact channel and rights-request process | Clinic owner + privacy/legal owner | pending (owner input recorded 2026-08-16; internal-test implementation rules in IP-001, 2026-09-13 — not legal/production approval) | Published privacy policy |
 | D-002 | Booking-data retention, deletion workflow and vendor/data-region record | Privacy/legal owner + operations | pending (owner input recorded 2026-08-16; backup-deletion semantics and the Google processor agreement remain unanswered; internal-test retention numbers in IP-001, 2026-09-13 — not legal/production approval) | Collecting patient data |
 | D-003 | Final policy text, version identifier and publication workflow | Clinic owner + privacy/legal owner | pending (owner input recorded 2026-08-16; final text, version ID and publication approval outstanding; internal-test policy version `v1.0` in IP-001 — not publication approval) | Privacy acceptance or public booking |
-| D-004 | Services, practitioners/resources, slot duration/capacity, booking horizon and blackout rules | Clinic operations owner | pending (superseding owner direction recorded 2026-08-16: capacity 1, booking horizon 1 month; internal-test operational rules in IP-001, 2026-09-13, including unspecified duration default 30 min — not production/legal approval; does not retire the 2026-07-28 “duration known only at visit” production answer; RC answer approved 2026-11-14, see APPROVAL-RC-2026-11-14) | Slot reservation |
+| D-004 | Services, practitioners/resources, slot duration/capacity, booking horizon and blackout rules | Clinic operations owner | pending (superseding owner direction recorded 2026-08-16: capacity 1, booking horizon 1 month (horizon superseded 2026-12-17 by `BOOKING-HORIZON-2026-12-17`); internal-test operational rules in IP-001, 2026-09-13, including unspecified duration default 30 min — not production/legal approval; does not retire the 2026-07-28 “duration known only at visit” production answer; RC answer approved 2026-11-14, see APPROVAL-RC-2026-11-14) | Slot reservation |
 | D-005 | Cancellation cutoff, patient/admin flow, no-show handling and fees | Clinic operations owner + legal owner | pending (superseding owner direction recorded 2026-08-16: cutoff is 10:00 on the appointment day; internal-test override/no-show/no-fee rules in IP-001, 2026-09-13 — not production/legal approval; RC answer approved 2026-11-14, see APPROVAL-RC-2026-11-14) | Cancellation route or notice |
 | D-006 | Identity provider, staff roles, completion authority, permissions and audit retention | Clinic owner + security owner | approved (2026-07-28; implementation evidence pending) | Authenticated write endpoint |
 | D-007 | Case-manager assignment/reassignment, patient-merge review and exception evidence | Case-management owner + operations | deferred (DEFERRED_OUTSIDE_CURRENT_PHASE1_DELIVERY; owner 2026-09-13) | Assignment write path |
@@ -2958,7 +3035,8 @@ temporary privacy-contact input below uses the clinic phone.
   increment or auto-calculated treatment end. One patient per slot remains a
   candidate. ~~Booking horizon 60 days is provisional.~~ **Superseded
   2026-08-16: the booking horizon is 1 month, with 2 months reconsidered only
-  after operations stabilise.** One patient per slot is likewise no longer a
+  after operations stabilise.** Superseded again 2026-12-17 by
+  `BOOKING-HORIZON-2026-12-17`. One patient per slot is likewise no longer a
   candidate — the 2026-08-16 answer sets concurrent capacity to 1. Closed days
   follow the published hours plus national holidays.
 - **D-004 booking multiplicity: multiple services are allowed in one formal
@@ -3076,7 +3154,8 @@ that the input now exists and is attributed.
   Google Calendar. **It does not answer whether a data-processing agreement is
   required**, which was the second half of the question.
 - **D-004 scheduling:** concurrent capacity is 1; multiple services occupy one
-  fixed booking time and durations are not summed; the horizon is 1 month;
+  fixed booking time and durations are not summed; the horizon is 1 month
+  (superseded 2026-12-17 by `BOOKING-HORIZON-2026-12-17`);
   Sunday, Monday and Tuesday are closed and the responsible person may close a
   day; a running-late clinic is adjusted manually by the front desk. The
   operational slot interval, the resource model behind the capacity of 1, buffer

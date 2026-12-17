@@ -109,6 +109,20 @@
         </div>
       </div>
     </main>
+    <!-- 登入中途失效（401）：admin-bootstrap.js 收到 workbench:session-ended 才顯示。 -->
+    <main
+      class="login-view"
+      id="session-ended"
+      aria-labelledby="session-ended-heading"
+      hidden
+    >
+      <div class="login-card">
+        <p class="login-brand">一森渼診所</p>
+        <h1 id="session-ended-heading" tabindex="-1">請重新登入</h1>
+        <p class="login-lead" id="session-ended-text">帳號可能已在別處登出。</p>
+        <button class="button button-primary" type="button">重新登入</button>
+      </div>
+    </main>
     <!-- W7（2026-07-27）：初診基本資料的列印版面。
          平時完全隱藏；按「列印初診基本資料」時填入內容並開啟列印。
          它是工作臺內的一個區塊而不是獨立網址：那份資料只能在登入後看得到，
@@ -519,7 +533,7 @@
                      另一項就從日曆、清單與統計上消失了。選項由 constants.js 產生，
                      本身不帶 id（一頁上有兩組標籤，撞名會靜默覆蓋控制項）。 -->
                 <fieldset id="booking-items" class="tag-picker">
-                  <legend>療程／看診項目（可複選，至少一項）</legend>
+                  <legend>療程／看診項目（可複選，1–5 項）</legend>
                 </fieldset>
                 <fieldset id="booking-tags" class="tag-picker">
                   <legend>備註（可複選）</legend>
@@ -530,6 +544,9 @@
                     maxlength="120"
                     autocomplete="off"
                 /></label>
+                <p id="booking-note-hint" class="section-description">
+                  備註請勿填寫病情、診斷或用藥。
+                </p>
                 <!-- 時段在送出鍵之前：步驟順序和畫面由上到下一致（workbench-9）。 -->
                 <fieldset id="booking-slot-group" class="field-group">
                   <legend>可預約時段</legend>
@@ -550,6 +567,24 @@
                   </p>
                   <div id="slots" class="slot-grid"></div>
                 </fieldset>
+                <p id="booking-privacy-note" class="section-description">
+                  代患者建立預約時，請口頭告知患者並提供<a
+                    href="/privacy"
+                    target="_blank"
+                    rel="noopener"
+                    >隱私政策</a
+                  >網址。
+                </p>
+                <div class="booking-field">
+                  <label
+                    >告知方式<select id="booking-notice-channel" required>
+                      <option value="">請選擇</option>
+                      <option value="front_desk">現場</option>
+                      <option value="phone">電話</option>
+                      <option value="direct_message">私訊（LINE 等）</option>
+                    </select></label
+                  >
+                </div>
                 <p id="booking-slot-hint" class="section-description">
                   請先在上方「可預約時段」選一個時間。
                 </p>

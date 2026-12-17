@@ -2,6 +2,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import {
   STORAGE_KEY,
+  chooseCalendarSlot,
+  chooseLastCalendarSlot,
   createBooking,
   finishVisit,
   login,
@@ -775,6 +777,46 @@ test.describe('工作臺預約生命週期', () => {
     });
   });
 
+  // F-W12-39：月曆取代只列前 24／60 個的清單，可約範圍最後一天也約得到。
+  const lastInitialSlot = (key: string) => {
+    const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    const last = state.slots
+      .filter((slot: { kind: string }) => slot.kind === 'initial')
+      .map((slot: { startsAt: string }) => slot.startsAt)
+      .sort()
+      .at(-1);
+    return {
+      last,
+      booked: state.slots.find(
+        (slot: { id: string }) => slot.id === state.appointments.at(-1)?.slotId
+      )?.startsAt
+    };
+  };
+
+  test('代約能約到可約範圍最後一天的最後一個時段', async ({ page }) => {
+    await login(page);
+    await createBooking(page, { lastSlot: true });
+    const { last, booked } = await page.evaluate(lastInitialSlot, STORAGE_KEY);
+    expect(last).toBeTruthy();
+    expect(booked).toBe(last);
+  });
+
+  test('改期能改到可約範圍最後一天的最後一個時段', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    const card = page.locator('[data-appointment-card]').last();
+    await card.locator('summary').click();
+    await card.locator('[data-appointment-action="reschedule"]').click();
+    const form = page.locator('form[data-reschedule-form]').last();
+    await expect(form).toBeVisible();
+    await chooseLastCalendarSlot(form);
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('預約已改期');
+    const { last, booked } = await page.evaluate(lastInitialSlot, STORAGE_KEY);
+    expect(booked).toBe(last);
+  });
+
   test('改期釋放原時段、占用新時段並留下 audit/outbox', async ({ page }) => {
     await login(page);
     await createBooking(page);
@@ -800,9 +842,7 @@ test.describe('工作臺預約生命週期', () => {
       `[data-reschedule-form="${before.appointmentId}"]`
     );
     await expect(form).toBeVisible();
-    const targetSlotId = await form
-      .locator('select[name="slotId"]')
-      .inputValue();
+    const targetSlotId = await chooseCalendarSlot(form);
     expect(targetSlotId).not.toBe('');
     expect(targetSlotId).not.toBe(before.originalSlotId);
     await form.locator('button[type="submit"]').click();
@@ -897,6 +937,161 @@ test.describe('工作臺預約生命週期', () => {
     await expect(printId).toHaveCSS('display', 'inline');
   });
 
+  test('選時段月曆：樣式載入失敗可重試，翻到別的月份就收起原本那天的時段', async ({
+    page
+  }) => {
+    await login(page);
+    let failures = 1;
+    await page.route('**/slot-calendar*.css', (route) =>
+      failures-- > 0 ? route.abort() : route.continue()
+    );
+    await page.goto('/staff#appointments-section');
+    await openDisclosure(page, '#booking-workflow');
+    const slots = page.locator('#slots');
+    await slots.getByRole('button', { name: '重試' }).click();
+    await expect(slots.locator('[data-sc-month]')).toBeVisible();
+
+    const month = slots.locator('[data-sc-month]');
+    const months = await month.locator('option').count();
+    test.skip(months < 2, '可約範圍只落在一個月內，沒有別的月份可以翻');
+    await chooseCalendarSlot(slots);
+    const picked = await slots.locator('.sc-picked').textContent();
+    await expect(slots.locator('[data-select-slot]').first()).toBeVisible();
+    await month.selectOption({ index: months - 1 });
+    await expect(slots.locator('[data-select-slot]')).toHaveCount(0);
+    await expect(slots.locator('.sc-picked')).toHaveText(picked ?? '');
+  });
+
+  // 「確認回診」會連續要求畫兩次月曆；樣式還在載入時，第二次不能當作已載好。
+  test('從確認回診打開月曆時樣式載入失敗，重試後月曆出現且是回診時段', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
+    await form.locator('select[name="status"]').selectOption('required');
+    await form.locator('button[type="submit"]').click();
+    const card = page.locator('[data-follow-up-pending]').first();
+    await expect(card).toBeVisible();
+    // 重新載入讓樣式回到還沒抓過的狀態。
+    let failures = 1;
+    await page.route('**/slot-calendar*.css', async (route) => {
+      if (failures-- > 0) {
+        await new Promise((resolve) => setTimeout(resolve, 300));
+        await route.abort();
+      } else await route.continue();
+    });
+    await page.goto('/staff#appointments-section');
+    await page.reload();
+    await showAllAppointments(page);
+    await card.locator('[data-follow-up-book]').click();
+    const slots = page.locator('#slots');
+    await slots.getByRole('button', { name: '重試' }).click();
+    await expect(slots.locator('[data-sc-month]')).toBeVisible();
+    await expect(slots.locator('.sc')).toHaveCount(1);
+    await chooseCalendarSlot(slots);
+    // 回診走 15 分與 45 分（初診是整點與半點）。
+    await expect(slots.locator('[data-select-slot].is-selected')).toContainText(
+      /:(15|45)/
+    );
+  });
+
+  test('清單樣式下焦點那一天被約滿後，鍵盤仍進得了日期', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await login(page);
+    await page.goto('/staff#appointments-section');
+    await openDisclosure(page, '#booking-workflow');
+    await expect(page.locator('#slots [data-sc-month]')).toBeVisible();
+    await page.evaluate(async () => {
+      const loaded = performance
+        .getEntriesByType('resource')
+        .find(({ name }) => /slot-calendar[^/]*\.js$/.test(name));
+      const { mountSlotCalendar } = (await import(loaded!.name)) as {
+        mountSlotCalendar: (
+          host: Element,
+          options: object
+        ) => { update: (next: object) => void };
+      };
+      const day = (date: string) => ({
+        id: date,
+        startsAt: `${date}T02:00:00Z`
+      });
+      const host = document.createElement('div');
+      host.id = 'sc-probe';
+      document.querySelector('#slots')!.replaceWith(host);
+      const calendar = mountSlotCalendar(host, {
+        slots: [day('2030-01-10'), day('2030-01-11')],
+        onSelect: () => {}
+      });
+      calendar.update({ slots: [day('2030-01-11')] });
+      Object.assign(window, { probe: { calendar, day } });
+    });
+    const tabbable = page.locator('#sc-probe [data-slot-day][tabindex="0"]');
+    await expect(tabbable).toHaveAttribute('data-slot-day', '2030-01-11');
+    await expect(tabbable).toBeVisible();
+
+    // 整個月約滿之後又有時段釋出，也要回得來。
+    await page.evaluate(() => {
+      const { calendar, day } = (
+        window as unknown as {
+          probe: {
+            calendar: { update: (next: object) => void };
+            day: (date: string) => object;
+          };
+        }
+      ).probe;
+      const around = [day('2029-12-05'), day('2030-02-05')];
+      calendar.update({ slots: around });
+      calendar.update({ slots: [...around, day('2030-01-20')] });
+    });
+    await expect(tabbable).toHaveAttribute('data-slot-day', '2030-01-20');
+
+    // 使用者正停在那一天時，焦點跟著換到還有時段的日子，不掉到頁首。
+    await tabbable.focus();
+    await page.evaluate(() => {
+      const { calendar, day } = (
+        window as unknown as {
+          probe: {
+            calendar: { update: (next: object) => void };
+            day: (date: string) => object;
+          };
+        }
+      ).probe;
+      calendar.update({ slots: [day('2030-01-22')] });
+    });
+    await expect(tabbable).toHaveAttribute('data-slot-day', '2030-01-22');
+    await expect(tabbable).toBeFocused();
+    await expect(tabbable).toBeVisible();
+  });
+
+  test('回診時段選了可以取消，取消後只登錄回診指示', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
+    await form.locator('select[name="status"]').selectOption('required');
+    const host = form.locator('[data-slot-host]');
+    const clear = host.getByRole('button', { name: '不約時段' });
+    await expect(host.locator('[data-sc-month]')).toBeVisible();
+    await expect(clear).toBeHidden();
+    await chooseCalendarSlot(host);
+    await clear.click();
+    await expect(clear).toBeHidden();
+    await expect(host.locator('[data-select-slot].is-selected')).toHaveCount(0);
+    // 再點一次已選的時段也會取消。
+    const chip = host.locator('[data-select-slot]').first();
+    await chip.click();
+    await expect(clear).toBeVisible();
+    await chip.click();
+    await expect(clear).toBeHidden();
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
+    await expect(page.locator('#status')).not.toContainText('回診已預約');
+  });
+
   test('回診電話遮罩與身分變更', async ({ page }) => {
     await login(page);
     await createBooking(page);
@@ -924,7 +1119,8 @@ test.describe('工作臺預約生命週期', () => {
     await card.locator('[data-follow-up-book]').click();
     await expect(phone).toHaveAttribute('placeholder', '0912345678');
     await page.locator('#booking-items [data-booking-item]').first().check();
-    await page.locator('#slots [data-select-slot]').first().click();
+    await page.locator('#booking-notice-channel').selectOption('front_desk');
+    await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('預約已建立');
     const patientIds = await page.evaluate((key) => {
@@ -935,6 +1131,34 @@ test.describe('工作臺預約生命週期', () => {
     expect(patientIds[1]).toBe(patientIds[0]);
     await expect(phone).toHaveValue('');
     await expect(phone).toHaveAttribute('required', '');
+  });
+
+  test('登錄需要回診時可以直接選回診時段並約好', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    await finishVisit(page);
+    const form = page.locator('#follow-up-list [data-follow-up-form]').first();
+    const picker = form.locator('[data-follow-up-slot]');
+    await expect(picker).toBeHidden();
+    await form.locator('select[name="status"]').selectOption('required');
+    await expect(picker).toBeVisible();
+    const slotId = await chooseCalendarSlot(picker);
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診已預約');
+    const saved = await page.evaluate((key) => {
+      const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+      const followUp = state.appointments.at(-1);
+      return {
+        followUp,
+        scheduledId: state.followUps[0].scheduledAppointmentId
+      };
+    }, STORAGE_KEY);
+    expect(saved.followUp).toMatchObject({
+      slotId,
+      bookingKind: 'follow_up'
+    });
+    expect(saved.scheduledId).toBe(saved.followUp.id);
   });
 
   test('登入→建立→到診→回診→刪除', async ({ page }) => {
@@ -1190,6 +1414,51 @@ test.describe('C1 線上登出', () => {
 
   const googleLogin = (page: Page) =>
     page.getByRole('button', { name: '使用 Google 帳號登入' });
+
+  // F-W12-41：同一帳號在別處登出後，這台的下一個請求回 401；先前登入頁與主畫面
+  // 都被藏起來，整頁空白。
+  test('登入後請求收到 401 時顯示「請重新登入」卡片，主畫面藏起來', async ({
+    page
+  }) => {
+    const server = await openC1Workbench(page);
+    server.sessionEnded = true;
+    // 開著的確認框掛在 body；卡片出現時要一起收掉，不能蓋住它。
+    await page.evaluate(() => {
+      const dialog = document.createElement('dialog');
+      document.body.append(dialog);
+      dialog.showModal();
+    });
+    await page.locator('#sync-refresh').dispatchEvent('click');
+    const card = page.getByRole('main', { name: '請重新登入' });
+    await expect(card).toBeVisible();
+    await expect(card).toContainText('帳號可能已在別處登出。');
+    await expect(
+      card.getByRole('heading', { name: '請重新登入' })
+    ).toBeFocused();
+    await expect(page.locator('.app-shell')).toHaveCount(0);
+    await expect(page.locator('dialog[open]')).toHaveCount(0);
+    await expect(page.locator('#login-form')).toBeHidden();
+    // 選錯 Google 帳號時說明卡出現後才自動登出；登出途中的閘門重畫不能再插一張
+    // 「登出未完成」。
+    await page.evaluate(async () => {
+      sessionStorage.setItem('calPilotOut', '1');
+      const loaded = performance
+        .getEntriesByType('resource')
+        .find(({ name }) => name.includes('calendar-pilot-authority'));
+      const authority = (await import(loaded!.name)) as {
+        invalidateCalendarPilotAuthority: () => void;
+      };
+      authority.invalidateCalendarPilotAuthority();
+      sessionStorage.removeItem('calPilotOut');
+    });
+    await expect(recoveryPanel(page)).toBeHidden();
+    await expect(card).toBeVisible();
+    const login = card.getByRole('button', { name: '重新登入' });
+    await expect(login).toBeEnabled();
+    await login.click();
+    await expect(googleLogin(page)).toBeVisible();
+    await expect(card).toBeHidden();
+  });
 
   for (const viewport of [
     { width: 320, height: 640 },
@@ -2512,6 +2781,12 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
 
       // WS-3：鍵盤選時段後焦點留在同一顆時段鍵。
       await openDisclosure(page, '#booking-workflow');
+      // 要兩個以上時段的日子：傍晚時當天可能只剩一個。
+      await page
+        .locator('#slots [data-slot-day]:not(.is-empty)')
+        .filter({ hasNot: page.locator('.sc-count', { hasText: /^1$/ }) })
+        .first()
+        .click();
       const slot = page
         .locator('#slots [data-select-slot]:not([disabled])')
         .nth(1);
@@ -2523,14 +2798,14 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       ).toBeFocused();
 
       // workbench-10：漏填時每欄寫出中文說明、標 aria-invalid，焦點到第一欄，公告處數。
-      // 時段已選，所以是五個欄位加「療程」一組。
+      // 時段已選，所以是五個欄位加「療程」「告知方式」兩組。
       await page.locator('#booking-form button[type="submit"]').focus();
       await page.keyboard.press('Enter');
       const name = page.locator('#booking-name');
       await expect(name).toBeFocused();
       await expect(
         page.locator('#booking-form [aria-invalid="true"]')
-      ).toHaveCount(5);
+      ).toHaveCount(6);
       await expect(page.locator('#booking-items')).toHaveAttribute(
         'aria-describedby',
         'booking-items-error'
@@ -2541,7 +2816,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
         page.locator('#booking-nationality')
       ).toHaveAccessibleDescription('請選擇國籍。');
       await expect(page.locator('#booking-form-status')).toContainText(
-        '有 6 處要補上或修正'
+        '有 7 處要補上或修正'
       );
       await expect(page.locator('#booking-name-error')).toBeVisible();
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
@@ -2551,7 +2826,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
       await expect(page.locator('#booking-name-error')).toHaveCount(0);
       await expect(
         page.locator('#booking-form [aria-invalid="true"]')
-      ).toHaveCount(4);
+      ).toHaveCount(5);
     });
 
     test(`Shift+Tab 往上時聚焦的控制項不被黏住的結果訊息蓋住（${width}px）`, async ({
@@ -2873,12 +3148,12 @@ test.describe('W2 第二輪', () => {
         }
       };
 
-      // 全部漏填：五個欄位加「療程」「時段」兩組，共 7 處，焦點在姓名。
+      // 全部漏填：五個欄位加「療程」「時段」「告知方式」三組，共 8 處，焦點在姓名。
       await submit.focus();
       await page.keyboard.press('Enter');
       await expect(page.locator('#booking-name')).toBeFocused();
       await expect(page.locator('#booking-form-status')).toContainText(
-        '有 7 處要補上或修正'
+        '有 8 處要補上或修正'
       );
       expectUnder(await placement(), [
         'booking-name',
@@ -2887,7 +3162,8 @@ test.describe('W2 第二輪', () => {
         'booking-birth-day',
         'booking-nationality',
         'booking-items',
-        'booking-slot-group'
+        'booking-slot-group',
+        'booking-notice-channel'
       ]);
       await expect(
         page.locator('#booking-slot-group')
@@ -2915,25 +3191,33 @@ test.describe('W2 第二輪', () => {
         'booking-phone',
         'booking-birth-month',
         'booking-items',
-        'booking-slot-group'
+        'booking-slot-group',
+        'booking-notice-channel'
       ]);
       expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
 
-      // 只剩時段沒選：焦點到第一顆時段鍵。
+      // 只剩時段沒選：焦點到月曆目前可按的日期。
+      await page.locator('#booking-notice-channel').selectOption('phone');
       await phone.fill('0912345678');
       await page.locator('#booking-birth-month').fill('05');
-      await page.locator('#booking-items [data-booking-item]').first().check();
+      // P16：代約時選得到止鼾；超過 5 項先在畫面擋下，不等伺服器拒絕。
+      const items = page.locator('#booking-items [data-booking-item]');
+      await expect(items).toHaveCount(6);
+      for (const item of await items.all()) await item.check();
+      await submit.focus();
+      await page.keyboard.press('Enter');
+      await expect(page.locator('#booking-items-error')).toContainText(
+        '最多勾選 5 項。'
+      );
+      for (const item of (await items.all()).slice(1)) await item.uncheck();
       await expect(page.locator('#booking-items-error')).toHaveCount(0);
       await submit.focus();
       await page.keyboard.press('Enter');
       await expect(
-        page.locator('#slots [data-select-slot]:not([disabled])').first()
+        page.locator('#slots [data-slot-day][tabindex="0"]')
       ).toBeFocused();
       expectUnder(await placement(), ['booking-slot-group']);
-      await page
-        .locator('#slots [data-select-slot]:not([disabled])')
-        .first()
-        .click();
+      await chooseCalendarSlot(page.locator('#slots'));
       await expect(page.locator('#booking-form .field-error')).toHaveCount(0);
       await expect(
         page.locator('#booking-form [aria-invalid="true"]')

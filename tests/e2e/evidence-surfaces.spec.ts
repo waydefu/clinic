@@ -26,10 +26,10 @@ test.describe('D3.3 關鍵任務的步數與必填欄位數', () => {
     ).toHaveCount(2);
   });
 
-  test('櫃台建立預約：5 個必填欄位', async ({ page }) => {
+  test('櫃台建立預約：6 個必填欄位', async ({ page }) => {
     await login(page);
-    // 改這個數字要先登記。
-    await expect(page.locator('#booking-form [required]')).toHaveCount(5);
+    // 改這個數字要先登記。第 6 個是告知方式（OWNER-S1S4-2026-12-09 O1）。
+    await expect(page.locator('#booking-form [required]')).toHaveCount(6);
   });
 });
 

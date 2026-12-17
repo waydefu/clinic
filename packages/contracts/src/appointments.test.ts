@@ -12,10 +12,13 @@ import {
   GetAppointmentResponseSchema,
   ListAppointmentsQuerySchema,
   ListAppointmentsResponseSchema,
+  PrivacyNoticeRecordSchema,
   RescheduleAppointmentRequestSchema,
   RescheduleAppointmentResponseSchema,
   ReturnLookupRequestSchema,
   ReturnLookupResponseSchema,
+  SetPatientFlagRequestSchema,
+  SetPatientFlagResponseSchema,
   STAFF_TRANSITION_TO_DOMAIN,
   StaffAppointmentTransitionSchema,
   TransitionAppointmentRequestSchema,
@@ -593,6 +596,109 @@ describe('appointment list query and response', () => {
   });
 });
 
+describe('consultant on an appointment (DEMO-FOLLOWUP-2026-12-15)', () => {
+  const row = {
+    appointmentId: 'appointment_001',
+    status: 'confirmed',
+    startsAt: '2030-01-02T04:00:00.000Z',
+    endsAt: '2030-01-02T04:30:00.000Z'
+  };
+  const consultant = {
+    consultantId: 'consultant_001',
+    displayName: '林虛構'
+  };
+
+  it('carries only the id and the name, and stays optional', () => {
+    expect(GetAppointmentResponseSchema.parse({ ...row, consultant })).toEqual({
+      ...row,
+      consultant
+    });
+    expect(GetAppointmentResponseSchema.safeParse(row).success).toBe(true);
+    expect(
+      GetAppointmentResponseSchema.safeParse({
+        ...row,
+        consultant: { ...consultant, active: false }
+      }).success
+    ).toBe(false);
+  });
+
+  it('accepts an assigned consultant whose name could not be read', () => {
+    expect(
+      GetAppointmentResponseSchema.parse({
+        ...row,
+        consultant: { consultantId: 'consultant_001' }
+      }).consultant
+    ).toEqual({ consultantId: 'consultant_001' });
+    expect(
+      GetAppointmentResponseSchema.safeParse({ ...row, consultant: {} }).success
+    ).toBe(false);
+  });
+
+  it('accepts an opaque consultantId on create, never a name', () => {
+    const create = {
+      idempotencyKey: 'booking_request_0001',
+      slotId: 'slot_001',
+      serviceId: 'service_consult',
+      bookingKind: 'initial'
+    };
+    expect(
+      CreateAppointmentRequestSchema.safeParse({
+        ...create,
+        consultantId: 'consultant_001'
+      }).success
+    ).toBe(true);
+    expect(
+      CreateAppointmentRequestSchema.safeParse({
+        ...create,
+        consultantId: '林虛構'
+      }).success
+    ).toBe(false);
+  });
+});
+
+describe('patient flag (DEMO-REQUESTS-2026-12-14)', () => {
+  const row = {
+    appointmentId: 'appointment_001',
+    status: 'confirmed',
+    startsAt: '2030-01-02T04:00:00.000Z',
+    endsAt: '2030-01-02T04:30:00.000Z'
+  };
+
+  it('accepts the mark and a key only: no reason, note or patient id', () => {
+    const command = { flagged: true, idempotencyKey: 'flag_request_0001' };
+    expect(SetPatientFlagRequestSchema.parse(command)).toEqual(command);
+    for (const broken of [
+      { idempotencyKey: command.idempotencyKey },
+      { flagged: true },
+      { ...command, flagged: null },
+      { ...command, reason: '自由文字' },
+      { ...command, patientId: 'patient_001' }
+    ])
+      expect(SetPatientFlagRequestSchema.safeParse(broken).success).toBe(false);
+  });
+
+  it('answers with the appointment, never with a patient id', () => {
+    const response = { appointmentId: 'appointment_001', flagged: false };
+    expect(SetPatientFlagResponseSchema.parse(response)).toEqual(response);
+    expect(
+      SetPatientFlagResponseSchema.safeParse({
+        ...response,
+        patientId: 'patient_001'
+      }).success
+    ).toBe(false);
+  });
+
+  it('lists the mark as true or leaves it out', () => {
+    const flagged = { ...row, patientFlagged: true };
+    expect(GetAppointmentResponseSchema.parse(flagged)).toEqual(flagged);
+    expect(GetAppointmentResponseSchema.safeParse(row).success).toBe(true);
+    expect(
+      GetAppointmentResponseSchema.safeParse({ ...row, patientFlagged: false })
+        .success
+    ).toBe(false);
+  });
+});
+
 describe('counter note command', () => {
   const valid = {
     idempotencyKey: 'notes_request_0001',
@@ -704,6 +810,83 @@ describe('patientCancelledAt on the staff list item', () => {
         ...item,
         patientCancelledAt: '2030-01-01 04:00'
       }).success
+    ).toBe(false);
+  });
+});
+
+describe('privacy notice record (C-05)', () => {
+  const base = {
+    idempotencyKey: 'booking_request_0001',
+    slotId: 'slot-001',
+    serviceId: 'service-001',
+    bookingKind: 'initial' as const
+  };
+  const intake = {
+    name: '合成患者甲',
+    phone: '0912000001',
+    birthDate: '--01-15',
+    nationality: 'domestic' as const
+  };
+
+  it('parses an intake with or without privacyConsent', () => {
+    for (const extra of [{}, { privacyConsent: true }])
+      expect(
+        CreateAppointmentRequestSchema.safeParse({
+          ...base,
+          intake: { ...intake, ...extra }
+        }).success
+      ).toBe(true);
+  });
+
+  it('rejects privacyConsent false', () => {
+    expect(
+      CreateAppointmentRequestSchema.safeParse({
+        ...base,
+        intake: { ...intake, privacyConsent: false }
+      }).success
+    ).toBe(false);
+  });
+
+  it.each(['front_desk', 'phone', 'direct_message'])(
+    'accepts the staff noticeChannel %s',
+    (noticeChannel) => {
+      expect(
+        CreateAppointmentRequestSchema.safeParse({ ...base, noticeChannel })
+          .success
+      ).toBe(true);
+    }
+  );
+
+  it.each(['online', 'staff_unspecified', 'LINE', ''])(
+    'rejects noticeChannel %j',
+    (noticeChannel) => {
+      expect(
+        CreateAppointmentRequestSchema.safeParse({ ...base, noticeChannel })
+          .success
+      ).toBe(false);
+    }
+  );
+
+  it('keeps the stored record strict and allows the legacy staff value', () => {
+    const record = {
+      version: 'privacy-v1',
+      channel: 'staff_unspecified',
+      presentedAt: '2026-12-17T01:00:00.000Z'
+    };
+    expect(PrivacyNoticeRecordSchema.safeParse(record).success).toBe(true);
+    expect(
+      PrivacyNoticeRecordSchema.safeParse({
+        ...record,
+        channel: 'online',
+        recordedBy: { actorId: 'staff_001', role: 'consultant' }
+      }).success
+    ).toBe(true);
+    expect(
+      PrivacyNoticeRecordSchema.safeParse({ ...record, extra: 1 }).success
+    ).toBe(false);
+    expect(
+      PrivacyNoticeRecordSchema.safeParse({ ...record, channel: 'LINE' })
+        .success
     ).toBe(false);
   });
 });

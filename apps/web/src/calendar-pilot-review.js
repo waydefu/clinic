@@ -250,6 +250,75 @@ export function renderComparison(list, rows) {
   }
 }
 
+/** 待審清單一次最多列出的筆數（與伺服器的 CANDIDATE_LIST_LIMIT 一致）。 */
+const CANDIDATE_LIST_LIMIT = 100;
+
+/**
+ * 清單少列了東西就說出來：比對同步狀態的筆數（待審＋衝突），或清單已滿。
+ * 「未對應」不在狀態筆數裡，所以只有清單滿了才知道後面可能還有。
+ */
+export function incompleteListNotice(sync, candidates) {
+  const listed = candidates.filter(
+    ({ status }) => status === 'pending' || status === 'conflict'
+  ).length;
+  const missing = sync.pendingCandidateCount + sync.conflictCount - listed;
+  if (candidates.length >= CANDIDATE_LIST_LIMIT)
+    return `這裡一次最多列出 ${CANDIDATE_LIST_LIMIT} 筆，可能還有其他變更。處理後按「重新整理」會接著顯示。`;
+  if (missing > 0)
+    return `還有 ${missing} 筆沒有列出來。請按「重新整理」；如果還是一樣，請通知管理者。`;
+  return '';
+}
+
+/** 每 5 分鐘同步一次；超過 10 分鐘沒成功就當作停了（和 worker 的警報同一個門檻）。 */
+const SYNC_STALE_AFTER_MS = 10 * 60_000;
+
+function elapsed(ms) {
+  const minutes = Math.floor(ms / 60_000);
+  if (minutes < 60) return `${minutes} 分鐘`;
+  const hours = Math.floor(minutes / 60);
+  return hours < 24 ? `${hours} 小時` : `${Math.floor(hours / 24)} 天`;
+}
+
+/**
+ * 同步停了就直接說（P26）：清單空的不代表 Google 上沒有新變更。
+ * 測試已結束時另有說明，這裡不重複。
+ */
+export function staleSyncNotice(sync, now = Date.now()) {
+  if (sync.health === 'expired') return '';
+  // 剛換來源、第一次同步還沒完成：伺服器清掉時間並標成同步中。過了排定時間還沒
+  // 完成就是停了（worker 的警報也是看排定的時間）。
+  if (!sync.lastSuccessfulSyncAt) {
+    if (sync.health === 'healthy') return '';
+    return now - Date.parse(sync.nextScheduledSyncAt) > SYNC_STALE_AFTER_MS
+      ? 'Google 日曆一直沒有同步完成，清單可能不完整。請通知管理者。'
+      : 'Google 日曆還沒有同步完成，目前看到的清單可能不完整。';
+  }
+  const age = now - Date.parse(sync.lastSuccessfulSyncAt);
+  return age > SYNC_STALE_AFTER_MS
+    ? `Google 日曆已經 ${elapsed(age)}沒有同步，之後的變更還看不到。請通知管理者。`
+    : '';
+}
+
+/** 清單是空的時候說什麼：還沒讀過或已經停了，就不能說「沒有待審」。 */
+export function emptyListText(sync, now = Date.now()) {
+  if (staleSyncNotice(sync, now) === '') return '目前沒有待審變更。';
+  return sync.lastSuccessfulSyncAt
+    ? '已經讀進來的變更都處理完了。上次同步之後的變更還沒讀進來。'
+    : '還在等第一次同步，完成後才會列出變更。';
+}
+
+/** 待審最久的那一筆放了幾天；不到一天不說。 */
+export function oldestWait(candidates, now = Date.now()) {
+  const days = Math.floor(
+    (now -
+      Math.min(...candidates.map(({ createdAt }) => Date.parse(createdAt)))) /
+      86_400_000
+  );
+  return days >= 1 && Number.isFinite(days)
+    ? `，最早的一筆已經放了 ${days} 天`
+    : '';
+}
+
 /** 同步指標：API 回的上次與下次同步時間也要看得到（台北時間）。 */
 export function syncMetrics(sync, healthLabel) {
   return [
@@ -289,18 +358,22 @@ export function slotDays(slots) {
   return [...days.values()];
 }
 
+// 整組填好才一次放進選單：WebKit 只在選單自己的子節點變動時重算 required，先放空的
+// 組再補選項，只有一組時會一直記成「沒選」，按送出沒有反應。
 function grouped(select, items, groupOf, fill) {
-  let group;
+  const groups = [];
   for (const item of items) {
-    if (group?.label !== groupOf(item)) {
-      group = document.createElement('optgroup');
-      group.label = groupOf(item);
-      select.append(group);
-    }
+    if (groups.at(-1)?.label !== groupOf(item))
+      groups.push(
+        Object.assign(document.createElement('optgroup'), {
+          label: groupOf(item)
+        })
+      );
     const option = document.createElement('option');
     fill(option, item);
-    group.append(option);
+    groups.at(-1).append(option);
   }
+  select.append(...groups);
 }
 
 /**

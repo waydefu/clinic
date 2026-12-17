@@ -7,6 +7,7 @@ import {
   followUpActivePointerId,
   isDue,
   isUtcIsoTimestamp,
+  parseAppointmentSnapshot,
   parseOutboxSnapshot,
   planOutboxAttempt,
   resolveEffectiveFollowUpState,
@@ -131,7 +132,7 @@ export function actionForStatus(status: string): CalendarAction {
   if (CANCEL_PROJECTION_STATUSES.has(status)) return 'cancel';
   throw new DomainError(
     'INVALID_VALUE',
-    `Calendar projection refused unknown appointment status ${status}.`
+    'Calendar projection refused unknown appointment status.'
   );
 }
 
@@ -457,13 +458,18 @@ export class OutboxProcessor {
     const owned = await this.db.runTransaction(async (transaction) => {
       const snapshot = await transaction.get(reference);
       if (!snapshot.exists) return false;
-      const current = snapshot.data() as {
-        leaseOwner?: unknown;
-        generation?: unknown;
-      };
+      // An unreadable job cannot prove this worker still holds the lease, so it
+      // is left alone; the claim isolates it as a dead letter.
+      let current: Record<string, unknown>;
+      try {
+        parseOutboxSnapshot(snapshot.id, snapshot.data());
+        current = snapshot.data() as Record<string, unknown>;
+      } catch {
+        return false;
+      }
       if (
-        current.leaseOwner !== job.leaseOwner ||
-        current.generation !== job.generation
+        current['leaseOwner'] !== job.leaseOwner ||
+        current['generation'] !== job.generation
       )
         return false;
       transaction.update(reference, {
@@ -682,6 +688,12 @@ export class OutboxProcessor {
             startsAt
           })
         ) {
+          // An unreadable stored appointment settles this job as a dead letter
+          // instead of writing an event, and the batch goes on. A removal needs
+          // only the stable event id; a reminder that has lost its date is
+          // such a removal.
+          if (action === 'upsert' && appointment.exists)
+            parseAppointmentSnapshot(appointment.id, recorded);
           const bookingKind = isFollowUpProjection
             ? 'follow_up'
             : ((appointment.data()?.['bookingKind'] as string) ?? '');

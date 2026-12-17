@@ -34,7 +34,8 @@ describe('IdempotencyRecordV1Schema', () => {
     for (const resourceType of [
       'schedule',
       'case_assignment',
-      'payroll_period'
+      'payroll_period',
+      'consultant'
     ] as const) {
       expect(
         IdempotencyResponseReferenceSchema.parse({
@@ -60,7 +61,13 @@ describe('IdempotencyRecordV1Schema', () => {
   it('exposes the stored resource types in order', () => {
     expect(
       IdempotencyResponseReferenceSchema.shape.resourceType.options
-    ).toEqual(['appointment', 'schedule', 'case_assignment', 'payroll_period']);
+    ).toEqual([
+      'appointment',
+      'schedule',
+      'case_assignment',
+      'payroll_period',
+      'consultant'
+    ]);
   });
 
   it('rejects legacy and raw-key fields', () => {

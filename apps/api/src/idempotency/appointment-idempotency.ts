@@ -35,6 +35,8 @@ export function createAppointmentIdempotency(input: {
   readonly bookingKind: BookingKind;
   readonly itemId: string;
   readonly itemIds?: readonly string[];
+  readonly consultantId?: string;
+  readonly noticeChannel?: string;
 }): IdempotencyContext {
   return contextFor(input.key, input.actorId, CREATE_SCOPE, [
     input.patientId,
@@ -42,7 +44,14 @@ export function createAppointmentIdempotency(input: {
     input.bookingKind,
     input.itemId,
     // Single-item hashes stay as they were; extras only widen a multi-item one.
-    ...(input.itemIds === undefined ? [] : [input.itemIds.join(',')])
+    ...(input.itemIds === undefined ? [] : [input.itemIds.join(',')]),
+    // Labelled, so it can never read as an item list; absent keeps old hashes.
+    ...(input.consultantId === undefined
+      ? []
+      : [`consultant:${input.consultantId}`]),
+    ...(input.noticeChannel === undefined
+      ? []
+      : [`notice:${input.noticeChannel}`])
   ]);
 }
 
@@ -131,5 +140,57 @@ export function notesAppointmentIdempotency(input: {
     input.appointmentId,
     [...input.noteTags].sort().join(','),
     input.noteText
+  ]);
+}
+
+export function assignConsultantIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly appointmentId: string;
+  readonly consultantId: string | null;
+}): IdempotencyContext {
+  const scope = `appointment:${input.appointmentId}:consultant`;
+  return contextFor(input.key, input.actorId, scope, [
+    input.appointmentId,
+    input.consultantId ?? ''
+  ]);
+}
+
+export function patientFlagIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly appointmentId: string;
+  readonly flagged: boolean;
+}): IdempotencyContext {
+  const scope = `appointment:${input.appointmentId}:patient-flag`;
+  return contextFor(input.key, input.actorId, scope, [
+    input.appointmentId,
+    String(input.flagged)
+  ]);
+}
+
+export function createConsultantIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly displayName: string;
+}): IdempotencyContext {
+  return contextFor(input.key, input.actorId, 'consultant:create', [
+    input.displayName
+  ]);
+}
+
+export function updateConsultantIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly consultantId: string;
+  readonly displayName?: string;
+  readonly active?: boolean;
+}): IdempotencyContext {
+  const scope = `consultant:${input.consultantId}:update`;
+  // Neither value can be empty, so '' is unambiguously "not sent".
+  return contextFor(input.key, input.actorId, scope, [
+    input.consultantId,
+    input.displayName ?? '',
+    input.active === undefined ? '' : String(input.active)
   ]);
 }

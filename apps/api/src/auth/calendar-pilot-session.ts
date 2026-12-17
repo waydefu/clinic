@@ -102,12 +102,17 @@ export interface CalendarPilotSessionRecord {
   readonly usageClass?: UsageEventClass;
 }
 
+/** An authenticated staff member; the role is one of the staff roles. */
+export interface StaffAuthenticationContext extends AuthenticationContext {
+  readonly actorRole: CalendarPilotStaffRole;
+}
+
 export interface CreatedCalendarPilotSession {
   readonly cookieName: typeof CALENDAR_PILOT_COOKIE;
   readonly cookieValue: string;
   readonly cookieMaxAgeSeconds: number;
   readonly csrfToken: string;
-  readonly authentication: AuthenticationContext;
+  readonly authentication: StaffAuthenticationContext;
 }
 
 function digest(value: string): string {
@@ -271,6 +276,23 @@ function sdkDenial(error: unknown): never {
     throw new DisabledAccountError();
   }
   throw new AuthenticationRequiredError();
+}
+
+/** Firestore reports an update to a missing document as gRPC NOT_FOUND. */
+const SESSION_RECORD_GONE = 5;
+const ACCOUNT_GONE = 'auth/user-not-found';
+
+/** A target that no longer exists is already revoked; anything else rethrows. */
+function alreadyGone(code: string | number): (error: unknown) => void {
+  return (error) => {
+    if (
+      typeof error !== 'object' ||
+      error === null ||
+      !('code' in error) ||
+      error.code !== code
+    )
+      throw error;
+  };
 }
 
 /**
@@ -537,7 +559,7 @@ export class CalendarPilotSessionService {
   public async authenticate(
     cookieValue: string,
     now = new Date().toISOString()
-  ): Promise<AuthenticationContext & { readonly sessionId: string }> {
+  ): Promise<StaffAuthenticationContext & { readonly sessionId: string }> {
     if (cookieValue.trim() === '') throw new AuthenticationRequiredError();
     const decoded = await this.auth
       .verifySessionCookie(cookieValue, true)
@@ -632,6 +654,7 @@ export class CalendarPilotSessionService {
       .collection('calendar_pilot_sessions')
       .doc(sessionId)
       .update({ revokedAt: now })
+      .catch(alreadyGone(SESSION_RECORD_GONE))
       .then(() => {
         this.emitGate({
           correlationId,
@@ -651,6 +674,7 @@ export class CalendarPilotSessionService {
       });
     const firebaseRevoke = this.auth
       .revokeRefreshTokens(decoded.uid)
+      .catch(alreadyGone(ACCOUNT_GONE))
       .then(() => {
         this.emitGate({
           correlationId,

@@ -136,6 +136,18 @@ const harnessRepository: AppointmentRepositoryPort = {
       decision: 'required' as const,
       dueAt: '2030-01-02T04:15:00.000Z'
     }),
+  assignConsultant: (request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false,
+      consultantId: request.consultantId
+    }),
+  setPatientFlag: (request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false,
+      flagged: request.flagged
+    }),
   updateNotes: () =>
     Promise.resolve({
       appointmentId: 'appointment_harness_001',
@@ -826,6 +838,127 @@ describe('unrouted AppointmentController RBAC harness', () => {
       decision: 'required',
       dueAt: '2030-01-02T04:15:00.000Z'
     });
+  });
+
+  const assign = (headers: Record<string, string>, payload: object) =>
+    app!.inject({
+      method: 'POST',
+      url: '/v1/bookings/appointment_harness_001/consultant',
+      payload,
+      headers
+    });
+
+  it('lets the front desk assign and clear a consultant', async () => {
+    await startHarness();
+    for (const consultantId of ['consultant_001', null]) {
+      const response = await assign(actorHeaders('front_desk'), {
+        consultantId,
+        idempotencyKey: 'assign_request_0001'
+      });
+      expect(response.statusCode).toBeLessThan(300);
+      expect(response.json()).toEqual({
+        appointmentId: 'appointment_harness_001',
+        consultantId
+      });
+    }
+  });
+
+  it('answers a patient assignment the same whether or not the appointment exists', async () => {
+    await startHarness();
+    const payload = {
+      consultantId: 'consultant_001',
+      idempotencyKey: 'assign_request_0001'
+    };
+    const bodies: unknown[] = [];
+    for (const owner of ['patient_001', undefined]) {
+      ownerPatientId = owner;
+      const response = await assign(
+        actorHeaders('patient', { 'x-test-patient-id': 'patient_001' }),
+        payload
+      );
+      expect(response.statusCode).toBe(403);
+      const { error } = response.json<{
+        error: { code: string; message: string };
+      }>();
+      bodies.push([error.code, error.message]);
+    }
+    expect(bodies[0]).toEqual(bodies[1]);
+  });
+
+  it('refuses a patient create that names a consultant, and accepts the counter one', async () => {
+    const harness = await startHarness();
+    const create = (headers: Record<string, string>, extra: object) =>
+      harness.inject({
+        method: 'POST',
+        url: '/v1/bookings',
+        payload: {
+          ...CREATE_BODY,
+          consultantId: 'consultant_001',
+          ...extra
+        },
+        headers
+      });
+    const patient = await create(
+      actorHeaders('patient', { 'x-test-patient-id': 'patient_001' }),
+      {}
+    );
+    expect(patient.statusCode).toBe(403);
+    const staff = await create(actorHeaders('front_desk'), {
+      onBehalfPatientId: 'patient_001'
+    });
+    expect(staff.statusCode).toBeLessThan(300);
+    expect(staff.body).not.toContain('consultant');
+  });
+
+  const flag = (headers: Record<string, string>, payload: object) =>
+    app!.inject({
+      method: 'POST',
+      url: '/v1/bookings/appointment_harness_001/patient-flag',
+      payload,
+      headers
+    });
+
+  it('lets a manager set and clear the patient flag, without a patient id', async () => {
+    await startHarness();
+    for (const flagged of [true, false]) {
+      const response = await flag(actorHeaders('manager'), {
+        flagged,
+        idempotencyKey: 'flag_request_0001'
+      });
+      expect(response.statusCode).toBeLessThan(300);
+      expect(response.json()).toEqual({
+        appointmentId: 'appointment_harness_001',
+        flagged
+      });
+    }
+    const withReason = await flag(actorHeaders('manager'), {
+      flagged: true,
+      reason: '自由文字',
+      idempotencyKey: 'flag_request_0001'
+    });
+    expect(withReason.statusCode).toBe(400);
+  });
+
+  it('answers a denied flag the same whether or not the appointment exists', async () => {
+    await startHarness();
+    const bodies: unknown[] = [];
+    for (const headers of [
+      actorHeaders('patient', { 'x-test-patient-id': 'patient_001' }),
+      actorHeaders('front_desk')
+    ])
+      for (const owner of ['patient_001', undefined]) {
+        ownerPatientId = owner;
+        const response = await flag(headers, {
+          flagged: true,
+          idempotencyKey: 'flag_request_0001'
+        });
+        expect(response.statusCode).toBe(403);
+        const { error } = response.json<{
+          error: { code: string; message: string };
+        }>();
+        bodies.push([error.code, error.message]);
+      }
+    expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
   });
 
   it('rejects a patient note update with 403', async () => {

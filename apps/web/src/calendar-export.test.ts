@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   buildGoogleCalendarUrl,
-  buildIcs,
-  buildSummary
+  buildSummary,
+  googleCalendarTarget
 } from '../public/modules/calendar-export.js';
 
 const appointment = {
@@ -10,74 +10,6 @@ const appointment = {
   startsAt: '2030-01-02T04:00:00.000Z',
   kindLabel: '初診'
 };
-
-describe('buildIcs', () => {
-  const ics = buildIcs(appointment);
-
-  it('uses CRLF line endings as RFC 5545 requires', () => {
-    expect(ics).toContain('\r\n');
-    expect(
-      ics.split('\r\n').filter((line) => line.includes('\n'))
-    ).toHaveLength(0);
-  });
-
-  it('is a single well-formed event', () => {
-    expect(ics.startsWith('BEGIN:VCALENDAR\r\n')).toBe(true);
-    expect(ics.trimEnd().endsWith('END:VCALENDAR')).toBe(true);
-    expect([...ics.matchAll(/BEGIN:VEVENT/g)]).toHaveLength(1);
-    expect([...ics.matchAll(/END:VEVENT/g)]).toHaveLength(1);
-  });
-
-  // 患者端只標記開始時間：RFC 5545 §3.6.1 規定沒有 DTEND／DURATION 的
-  // VEVENT 就落在 DTSTART 那個時間點上。診所端的一小時區塊是另一條路徑。
-  it('marks only the start time, with no end or duration', () => {
-    expect(ics).toContain('DTSTART:20300102T040000Z');
-    expect(ics).not.toContain('DTEND');
-    expect(ics).not.toContain('DURATION');
-  });
-
-  it('carries a stable UID so re-importing replaces rather than duplicates', () => {
-    expect(ics).toContain('UID:appointment_001@beauessence');
-    expect(buildIcs(appointment)).toContain('UID:appointment_001@beauessence');
-  });
-
-  it('reminds the patient one day ahead', () => {
-    expect(ics).toContain('BEGIN:VALARM');
-    expect(ics).toContain('TRIGGER:-P1D');
-  });
-
-  // COLOR 是 RFC 7986 屬性，支援度因用戶端而異（Google 匯入會忽略）。
-  // 因此它只當加分，不承載必要資訊——這裡只確認有正確送出。
-  it('requests a colour without relying on it', () => {
-    expect(ics).toContain('COLOR:green');
-  });
-
-  // 許多人的行事曆與家人共用，因此匯出內容與日曆投影適用同一套最小化原則。
-  it('contains no patient identifiers', () => {
-    for (const secret of [
-      '王測試',
-      'A123456789',
-      '0912345678',
-      '鼻中膈彎曲',
-      '止鼾'
-    ])
-      expect(ics).not.toContain(secret);
-  });
-
-  it('escapes characters that would otherwise break the format', () => {
-    const risky = buildIcs({
-      ...appointment,
-      kindLabel: '初診; 加號, 反斜線\\'
-    });
-    expect(risky).toContain('\\;');
-    expect(risky).toContain('\\,');
-    expect(risky).toContain('\\\\');
-    // 跳脫後每個屬性仍應各自成行。
-    expect(
-      risky.split('\r\n').filter((line) => line.startsWith('SUMMARY:'))
-    ).toHaveLength(1);
-  });
-});
 
 describe('buildSummary', () => {
   it('names the clinic and the visit type only', () => {
@@ -95,9 +27,8 @@ describe('buildGoogleCalendarUrl', () => {
     expect(url.searchParams.get('action')).toBe('TEMPLATE');
   });
 
-  // dates 必填且成對，因此起訖同一時間點——Google 會建立零長度事件，
-  // 與 .ics 只給 DTSTART 的效果一致。
-  it('passes a zero-length window, matching the .ics file', () => {
+  // dates 必填且成對，因此起訖同一時間點——Google 會建立零長度事件。
+  it('passes a zero-length window', () => {
     expect(url.searchParams.get('dates')).toBe(
       '20300102T040000Z/20300102T040000Z'
     );
@@ -107,5 +38,60 @@ describe('buildGoogleCalendarUrl', () => {
     const raw = url.toString();
     for (const secret of ['A123456789', '0912345678', '王測試'])
       expect(raw).not.toContain(encodeURIComponent(secret));
+  });
+});
+
+describe('googleCalendarTarget', () => {
+  const pageUrl = 'https://book.example.test/booking?lang=zh#old';
+  const chrome =
+    'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 Chrome/126.0 Mobile Safari/537.36';
+  const web = buildGoogleCalendarUrl(appointment);
+
+  it('opens the https link in a new tab on iPhone and desktop', () => {
+    for (const userAgent of [
+      'Mozilla/5.0 (iPhone; CPU iPhone OS 17_5 like Mac OS X) AppleWebKit/605.1.15 Version/17.5 Mobile/15E148 Safari/604.1',
+      'Mozilla/5.0 (Windows NT 10.0; Win64; x64) Chrome/126.0 Safari/537.36'
+    ])
+      expect(googleCalendarTarget(appointment, { userAgent, pageUrl })).toEqual(
+        { href: web, target: '_blank' }
+      );
+  });
+
+  it('keeps the https link inside Android in-app browsers', () => {
+    for (const userAgent of [
+      `${chrome.replace('Pixel 8)', 'Pixel 8; wv)')}`,
+      `${chrome} Line/14.0.0`,
+      `${chrome} [FBAN/FB4A;FBAV/450.0]`,
+      `${chrome} Instagram 330.0`
+    ])
+      expect(googleCalendarTarget(appointment, { userAgent, pageUrl })).toEqual(
+        { href: web, target: '_blank' }
+      );
+  });
+
+  it('uses an intent link in the same tab on an ordinary Android browser', () => {
+    const target = googleCalendarTarget(appointment, {
+      userAgent: chrome,
+      pageUrl
+    });
+    expect(target.target).toBe('_self');
+    const [head, tail] = target.href.split('#Intent;');
+    expect(head).toBe(`intent://${web.replace('https://', '')}`);
+    expect(tail).toContain('scheme=https;');
+    expect(tail).toContain('package=com.google.android.calendar;');
+    const fallback = /S\.browser_fallback_url=([^;]*);end$/.exec(tail)?.[1];
+    expect(decodeURIComponent(fallback ?? '')).toBe(
+      'https://book.example.test/booking?lang=zh#calendar-app-missing'
+    );
+  });
+
+  it('puts nothing but the page address in the fallback', () => {
+    const { href } = googleCalendarTarget(appointment, {
+      userAgent: chrome,
+      pageUrl: 'https://book.example.test/booking'
+    });
+    expect(decodeURIComponent(href.split('browser_fallback_url=')[1])).toBe(
+      'https://book.example.test/booking#calendar-app-missing;end'
+    );
   });
 });

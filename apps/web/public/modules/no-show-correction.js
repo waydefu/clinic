@@ -2,7 +2,7 @@ import { confirmWithReason } from './confirm-dialog.js';
 
 // C-03: closed lists; `id` is the contract value the server expects.
 const RESTORE_TARGETS = [
-  { id: 'confirmed', label: '已確認' },
+  { id: 'confirmed', label: '預約成立' },
   { id: 'arrived', label: '已到診' }
 ];
 const REASONS = [

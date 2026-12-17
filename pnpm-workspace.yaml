@@ -18,7 +18,8 @@ allowBuilds:
 
 overrides:
   # HTTP/2 DDoS (<=9.6.0); path: apps/api > @nestjs/platform-fastify > fastify.
-  find-my-way: '^9.6.1'
+  # 2026-12-17: fastify 5.12.9 requires ^9.10.0.
+  find-my-way: '^9.10.0'
   # 2026-10-03 audit: GHSA-xjh9-v7x6-24jw / GHSA-x8mw-p69m-v3mx (busboy DoS);
   # firebase-admin > @fastify/busboy ^3.0.0, first patched 3.2.1.
   '@fastify/busboy': '3.2.2'
@@ -26,12 +27,14 @@ overrides:
   '@grpc/grpc-js@~1.9.0': '1.14.5'
   # GHSA-qhr7-859c-m2p7 / GHSA-6j4f-fj2g-mc7p also affect dev paths:
   # eslint/firebase-tools > minimatch 1.x; firebase-tools > minimatch 5.x.
-  brace-expansion@^1: '1.1.20'
+  # 2026-12-17 audit: first shared patched floor, same major.
+  brace-expansion@^1: '1.1.21'
   # 2026-09-30 audit: GHSA-q2hr-2g5m-vwhr, GHSA-qhr7-859c-m2p7,
   # GHSA-6j4f-fj2g-mc7p; firebase-admin/tools > glob > minimatch > 2.x.
   brace-expansion@^2: '2.1.7'
   # GHSA-mh99-v99m-4gvg / GHSA-rgw5-rvv9-x895; eslint / firebase-admin / firebase-tools > ... > minimatch.
-  brace-expansion@^5: '5.0.11'
+  # 2026-12-17 audit: first shared patched floor, same major.
+  brace-expansion@^5: '5.0.12'
   # <11.1.1; apps/api, apps/worker > firebase-admin > @google-cloud/storage > gaxios / teeny-request > uuid.
   uuid: '>=11.1.1'
   # <2.8.0 unbounded baggage memory; firebase-tools > @google-cloud/pubsub (dev-only). Pub/Sub 5.3.1 imports only the v2 W3CTraceContextPropagator; exact first patched version.
@@ -52,10 +55,12 @@ overrides:
   '@modelcontextprotocol/sdk': '1.32.0'
   # GHSA-587h-7wmj-h5pm: Windows launch-editor existence-check bypass.
   # vitest > vite and @vitest/mocker > vite; dev-only, same-major patch.
+  # 2026-12-17: GHSA-p4f5-76q4-ffq7 is first patched in 7.3.8.
   # Remove when both parents normally resolve the fix; preserve the 7.x line.
-  vite@^7: '7.3.7'
+  vite@^7: '7.3.8'
   # <2.0.5 Windows encoded-backslash path traversal; firebase-tools > @modelcontextprotocol/sdk.
-  '@hono/node-server': '2.0.12'
+  # 2026-12-17 audit: first shared patched floor, same major.
+  '@hono/node-server': '2.1.6'
   # GHSA-w74x-v6f9-j3xg / GHSA-wjr9-j795-jxcr: fastify >
   # ajv/fast-json-stringify. Preserve each parent's major; no audit waiver.
   fast-uri@^3: '3.1.9'
@@ -72,12 +77,15 @@ overrides:
   # GHSA-hwr6-493r-vm6h / GHSA-9q9j-q6p8-xq58 / GHSA-4mh8-r7rc-xpvc;
   # apps/api > @nestjs/platform-fastify > fastify. 5.12.5 is the first shared
   # same-major floor.
-  fastify: '^5.12.5'
+  # 2026-12-17: 5.12.6-5.12.8 still carry GHSA-xf8g-mcp2-r5vm and
+  # GHSA-5jx6-q7gq-p2vm; 5.12.9 is the first fixed release.
+  fastify: '^5.12.9'
   # GHSA-xjj6-f33q-929c: bound content-encoding failures in the dev-only
   # firebase-tools > superstatic > re2 > node-gyp chain; preserve 8.x.
   undici@^8: '8.12.2'
   # GHSA-mwp4-54f8-5fhr (<=10.3.0) leading-zero SSRF; firebase-tools > @modelcontextprotocol/sdk > express-rate-limit > ip-address, and > proxy-agent > socks.
-  ip-address@^10: '^10.3.1'
+  # 2026-12-17 audit: first shared patched floor, same major.
+  ip-address@^10: '^10.7.4'
   # 2026-09-09 GHSA-2883-xcg3-v3hh maxTotalMergeKeys; path firebase-tools > js-yaml and nested exegesis; same-major 4.3.1 → 4.3.2; not a dismiss.
   js-yaml@^4: '4.3.2'
   # 2026-09-09 SCM-R04 same-major patches (postcss / undici@^6 / re2) stay.
@@ -85,16 +93,19 @@ overrides:
   # morgan: GHSA-jxfw-x594-9x9m; firebase-tools > morgan; same major.
   # Direct test runner (not an override): vitest 3.2.7 → 4.1.11 in package.json
   # (GHSA-82fw-gwwq-j7x9; 3.x will not be patched; do not take vitest 5).
-  hono: '4.13.7'
+  # 2026-12-17 audit: first shared patched floor, same major.
+  hono: '4.13.16'
   postcss@^8: '8.5.23'
   # GHSA-xjj6-f33q-929c: firebase-tools (development only); preserve 6.x.
   undici@^6: '6.29.1'
   re2: '1.26.1'
-  morgan: '1.12.0'
+  # 2026-12-17 audit: first shared patched floor, same major.
+  morgan: '1.12.1'
   # 2026-09-10 pnpm audit (not yet in Dependabot open list): qs 6.15.3
   # GHSA-x5fp-wj9c-mxmx (>=6.15.4) and GHSA-4mjr-xmp4-gh2g (>=6.16.0).
   # Same major; firebase-tools path only. Floor is 6.16.0.
-  qs@^6: '6.16.0'
+  # 2026-12-17 audit: first shared patched floor, same major.
+  qs@^6: '6.16.1'
   # 2026-10-06 GHSA-jqcg-44mw-7w3h: firebase-tools > Express (4/5) >
   # proxy-addr; reject cross-family trust-subnet spoofing. Dev-only, same major.
   proxy-addr@^2: '2.0.8'
@@ -114,9 +125,10 @@ overrides:
   # GHSA-hqmv-qgp3-jx75 / GHSA-cf2h-pxjq-68xw affect minimatch <=11.0.7;
   # 11.0.8 (2026-11-11) is the first shared patched release.
   'rimraf@5.0.10>glob': '14.0.6'
-  'glob@14.0.6>minimatch': '11.0.8'
+  # 2026-12-17 audit: 11.0.6-11.0.9 low; same major.
+  'glob@14.0.6>minimatch': '11.0.10'
   # The new minimatch branch must not inherit the older global ^5 pin.
-  'minimatch@11.0.8>brace-expansion': '5.0.12'
+  'minimatch@11.0.10>brace-expansion': '5.0.12'
   # 2026-12-02: GHSA-v36f-rjg3-3v46 (critical) / GHSA-c4gv-fww2-jp3r /
   # GHSA-9g4r-f5gq-qjrr / GHSA-7487-9gcw-9w8w / GHSA-v674-7268-hvqh;
   # firebase-admin > @firebase/database > faye-websocket (>=0.5.1).

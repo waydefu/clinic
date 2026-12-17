@@ -49,10 +49,13 @@ function parseGuard(guard: unknown): string[] | undefined {
 }
 
 /**
- * Proposed O8 (pending owner decision): confirmed / cancellation_requested
- * count only while startsAt is in the future; everything else is pruned.
+ * O8 (OWNER-S1S4-2026-12-09): confirmed / cancellation_requested count only
+ * while startsAt is in the future; everything else is pruned.
  */
-function counts(a: GuardedAppointment, requestedAt: string): boolean {
+export function occupiesPhone(
+  a: Pick<GuardedAppointment, 'status' | 'startsAt'>,
+  requestedAt: string
+): boolean {
   if (a.status !== 'confirmed' && a.status !== 'cancellation_requested')
     return false;
   return Date.parse(a.startsAt) > Date.parse(requestedAt);
@@ -92,7 +95,9 @@ export function planPhoneBookingGuard(
     ...new Set(
       input.appointments
         .filter(
-          (a) => a.id !== input.newAppointmentId && counts(a, input.requestedAt)
+          (a) =>
+            a.id !== input.newAppointmentId &&
+            occupiesPhone(a, input.requestedAt)
         )
         .map((a) => a.id)
     )

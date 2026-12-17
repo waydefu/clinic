@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   ACTIVE_BOOKING_LIMIT,
+  APPOINTMENT_STATUS_LABELS,
   assertUtcTimestamp,
   DomainError,
   isUtcIsoTimestamp,
@@ -16,7 +17,10 @@ import {
   type ApprovedBusinessDeliveryPolicy,
   type RetentionOperation
 } from '@beauessence/domain';
-import { OpaqueIdentifierSchema } from '@beauessence/contracts';
+import {
+  FollowUpDecisionSchema,
+  OpaqueIdentifierSchema
+} from '@beauessence/contracts';
 import type {
   ApiErrorReason,
   PatientArchivedResponse,
@@ -40,10 +44,12 @@ import {
 } from 'firebase-admin/firestore';
 
 import { ConflictError } from '../platform/errors/api-error.js';
-import { COLLECTIONS } from './booking.repository.js';
+import { COLLECTIONS } from './booking/collections.js';
+import { planPhoneReleaseWithin } from './phone-booking-guards.js';
 import {
   opaqueLookupIdentity,
-  PATIENT_COLLECTIONS
+  PATIENT_COLLECTIONS,
+  patientFlaggedAtOf
 } from '../patients/patient-directory.js';
 
 /** Rows per page of the pending-deletion list: the default and the most. */
@@ -62,15 +68,6 @@ export interface PendingDeletionPage extends PendingPatientDeletionResponse {
 
 /** Most rows one patient search returns. */
 export const MAX_PATIENT_SEARCH = 20;
-
-const APPOINTMENT_STATUS_TEXT: Record<string, string> = {
-  confirmed: '已確認',
-  arrived: '已報到',
-  cancellation_requested: '取消申請中',
-  cancelled: '已取消',
-  completed: '已完成',
-  no_show: '未到'
-};
 
 /** Name, last 3 phone digits and birth month-day, for a manager to tell people apart. */
 function displayLabel(data: Record<string, unknown> | undefined): string {
@@ -210,7 +207,8 @@ async function calendarInputs(
   db: Firestore,
   patientId: string,
   appointments: { readonly docs: readonly DocumentSnapshot[] },
-  followUps: { readonly docs: readonly DocumentSnapshot[] }
+  followUps: { readonly docs: readonly DocumentSnapshot[] },
+  effect: { readonly removesEvents: boolean; readonly at: string }
 ) {
   // The follow-ups query proves the decision's stored patientId, not the
   // ownership of the appointment named by its document ID. In particular a
@@ -251,10 +249,27 @@ async function calendarInputs(
     })),
     followUps: followUps.docs.map((followUp) => {
       const data: Record<string, unknown> = followUp.data() ?? {};
+      const dueAt = data['dueAt'];
+      if (
+        !FollowUpDecisionSchema.safeParse(data['decision']).success ||
+        (dueAt !== undefined &&
+          dueAt !== null &&
+          (typeof dueAt !== 'string' || !isUtcIsoTimestamp(dueAt)))
+      ) {
+        // An unreadable decision may have a reminder on the calendar. Removing
+        // it needs only its stable id, so archive and delete never get stuck;
+        // a restore would have to guess what to write back, so it stops.
+        if (!effect.removesEvents) throw new ConflictError();
+        return {
+          appointmentId: followUp.id,
+          decision: 'required',
+          dueAt: effect.at
+        };
+      }
       return {
         appointmentId: followUp.id,
         decision: data['decision'],
-        dueAt: data['dueAt']
+        dueAt
       };
     })
   };
@@ -530,7 +545,8 @@ export class FirestoreBusinessRetentionRepository {
           this.db,
           command.patientId,
           appointments,
-          followUps
+          followUps,
+          { removesEvents: true, at: command.now }
         ))
       });
       assertWriteLimit(appointments.size + calendarJobs.length + 2);
@@ -651,7 +667,8 @@ export class FirestoreBusinessRetentionRepository {
           this.db,
           command.patientId,
           appointments,
-          followUps
+          followUps,
+          { removesEvents: false, at: command.now }
         ))
       });
       assertWriteLimit(appointments.size + calendarJobs.length + 2);
@@ -782,7 +799,7 @@ export class FirestoreBusinessRetentionRepository {
           detail: `最近預約：${
             latest === undefined
               ? '無'
-              : `${taipeiMinute(latest.startsAt)} ${APPOINTMENT_STATUS_TEXT[latest.status] ?? latest.status}`
+              : `${taipeiMinute(latest.startsAt)} ${APPOINTMENT_STATUS_LABELS[latest.status] ?? latest.status}`
           }${hasArchivedAt(data) ? '（已封存）' : ''}`
         };
       })
@@ -978,14 +995,16 @@ export class FirestoreBusinessRetentionRepository {
         this.db,
         archivedId,
         archivedAppointments,
-        archivedFollowUps
+        archivedFollowUps,
+        { removesEvents: false, at: command.now }
       );
       const movedInputs = await calendarInputs(
         transaction,
         this.db,
         provisionalId,
         provisionalAppointments,
-        provisionalFollowUps
+        provisionalFollowUps,
+        { removesEvents: false, at: command.now }
       );
       const calendarJobs = planRetentionCalendarProjections({
         operation: 'restore',
@@ -1011,10 +1030,17 @@ export class FirestoreBusinessRetentionRepository {
         state: 'active'
       };
 
+      // The two records are one person: a mark on either one stays.
+      const flaggedAt =
+        patientFlaggedAtOf(archived) ?? patientFlaggedAtOf(provisional);
       transaction.update(archivedRef, {
         archivedAt: FieldValue.delete(),
         archivedByRef: FieldValue.delete(),
         restorableUntil: FieldValue.delete(),
+        // The moved bookings must stay findable by phone (OR-22), so an older
+        // record without a contact takes the one both share in the index.
+        ...(archivedKey === undefined ? key : {}),
+        ...(flaggedAt === undefined ? {} : { patientFlaggedAt: flaggedAt }),
         updatedAt: command.now
       });
       for (const appointment of archivedAppointments.docs) {
@@ -1129,6 +1155,13 @@ export class FirestoreBusinessRetentionRepository {
       const returnSessions = await transaction.get(returnSessionsQuery);
       const followUps = await transaction.get(followUpsQuery);
       const lookupIndexes = await transaction.get(lookupQuery);
+      // A past appointment nobody settled can still be on its phone's guard.
+      const releasePhone = await planPhoneReleaseWithin(
+        transaction,
+        this.db,
+        appointments.docs.map((appointment) => appointment.id),
+        command.now
+      );
 
       // The calendar jobs below are the projection reconciliation: every
       // appointment event and dated reminder is deleted by the worker.
@@ -1148,7 +1181,8 @@ export class FirestoreBusinessRetentionRepository {
           this.db,
           command.patientId,
           appointments,
-          followUps
+          followUps,
+          { removesEvents: true, at: command.now }
         ))
       });
       const layers = {
@@ -1169,7 +1203,8 @@ export class FirestoreBusinessRetentionRepository {
         followUps.size +
         lookupIndexes.size +
         calendarJobs.length +
-        1;
+        // The phone's booking guard and the log entry.
+        2;
       assertWriteLimit(writeCount);
 
       const response: PatientPermanentlyDeletedResponse = {
@@ -1178,6 +1213,7 @@ export class FirestoreBusinessRetentionRepository {
         layers
       };
 
+      releasePhone();
       transaction.delete(patientRef);
       for (const appointment of appointments.docs) {
         transaction.delete(appointment.ref);

@@ -3,40 +3,11 @@ async function clearCalendarPilotClientAuthState(storage) {
   const session = await import('./pilot-google-totp-session.js');
   session.clearCalendarPilotClientAuthState(storage);
 }
-import {
-  DEFAULT_BLOCKED_TIMES,
-  PATIENT_SERVICES,
-  WORKBENCH_PROCEDURES
-} from './constants.js';
+import { BOOKABLE_ITEMS } from './constants.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { schedulesEqual, validateSchedule } from './schedule-engine.js';
 import { overdueAppointments } from './case-management.js';
 import { applyOnlineStateLimits } from './online-panels.js';
-import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
-
-const STAGE_F_SCHEDULE_IDEMPOTENCY = 'stagef_c1_schedule_publish_v0';
-const STAGE_F_HOST_PATTERN = /^beauessence-clinic-stg-c1a01\.web\.app$/i;
-
-export function isStageFM11Enabled(location = globalThis.location) {
-  if (location === undefined || location === null) return false;
-  if (String(location.protocol ?? '') !== 'https:') return false;
-  if (String(location.pathname ?? '') !== '/staff') return false;
-  if (!STAGE_F_HOST_PATTERN.test(String(location.hostname ?? ''))) return false;
-  const query = new URLSearchParams(String(location.search ?? ''));
-  return (
-    query.get('internalTestBooking') === '1' && query.get('stageFM11') === '1'
-  );
-}
-
-function stageFM11Schedule() {
-  return {
-    ...CALENDAR_PILOT_SCHEDULE,
-    blockedTimes: {
-      initial: [...DEFAULT_BLOCKED_TIMES.initial],
-      follow_up: [...DEFAULT_BLOCKED_TIMES.follow_up]
-    }
-  };
-}
 
 let returnContextGeneration = 0;
 // Return-session retry keys are memory-only and exist only for the current
@@ -202,7 +173,7 @@ function heldKeysFor(returnSession) {
 
 function stickyKey({ method, url, body }, returnSession) {
   const key = body?.idempotencyKey;
-  if (method !== 'POST' || !key || key === STAGE_F_SCHEDULE_IDEMPOTENCY) return;
+  if (!['POST', 'PATCH'].includes(method) || !key) return;
   // Scope only actual return-authenticated requests. Anonymous intake clears
   // the previous return context on every attempt; its retry key must survive.
   const keys = heldKeysFor(returnSession);
@@ -236,7 +207,7 @@ function firstServiceId(body) {
 
 // 工作台代建新病患：不能把瀏覽器本機產生的 id 當 onBehalfPatientId 送出
 // （伺服器的 patients 沒有那筆）。改送 intake，由伺服器建立或對應病患並回傳 id。
-// 櫃台人員在現場收件即視為已告知隱私聲明（待負責人確認，見 PR 說明）。
+// 告知方式另由 noticeChannel 送出，伺服器記錄；這裡不再送 privacyConsent。
 function staffIntake(body) {
   if (body.intake !== undefined && body.intake !== null)
     return { intake: body.intake };
@@ -251,18 +222,12 @@ function staffIntake(body) {
       name: patient.name,
       phone: patient.phone,
       birthDate: patient.birthDate,
-      nationality: patient.nationality,
-      privacyConsent: true
+      nationality: patient.nationality
     }
   };
 }
 
-export function mapInternalTestBookingRequest(
-  path,
-  method,
-  body = {},
-  location = globalThis.location
-) {
+export function mapInternalTestBookingRequest(path, method, body = {}) {
   const verb = String(method ?? 'GET').toUpperCase();
   if (verb === 'POST' && path === '/bookings') {
     return {
@@ -285,7 +250,54 @@ export function mapInternalTestBookingRequest(
         ...(typeof body.patientNote === 'string' &&
         body.patientNote.trim() !== ''
           ? { patientNote: body.patientNote.trim() }
+          : {}),
+        ...(typeof body.consultantId === 'string' && body.consultantId !== ''
+          ? { consultantId: body.consultantId }
+          : {}),
+        ...(typeof body.noticeChannel === 'string' && body.noticeChannel !== ''
+          ? { noticeChannel: body.noticeChannel }
           : {})
+      }
+    };
+  }
+  // 諮詢師與注意標記（DEMO-FOLLOWUP-2026-12-15）：名單另有一條，指派與標記掛在預約下。
+  const consultant = /^\/bookings\/([A-Za-z0-9_-]+)\/consultant$/.exec(path);
+  if (verb === 'POST' && consultant !== null) {
+    return {
+      url: `/v1/bookings/${consultant[1]}/consultant`,
+      method: 'POST',
+      body: {
+        idempotencyKey: idempotencyKey(),
+        consultantId: body.consultantId ?? null
+      }
+    };
+  }
+  const flag = /^\/bookings\/([A-Za-z0-9_-]+)\/patient-flag$/.exec(path);
+  if (verb === 'POST' && flag !== null) {
+    return {
+      url: `/v1/bookings/${flag[1]}/patient-flag`,
+      method: 'POST',
+      body: { idempotencyKey: idempotencyKey(), flagged: body.flagged === true }
+    };
+  }
+  if (verb === 'POST' && path === '/consultants') {
+    return {
+      url: '/v1/consultants',
+      method: 'POST',
+      body: { idempotencyKey: idempotencyKey(), displayName: body.displayName }
+    };
+  }
+  const roster = /^\/consultants\/([A-Za-z0-9_-]+)$/.exec(path);
+  if (verb === 'POST' && roster !== null) {
+    return {
+      url: `/v1/consultants/${roster[1]}`,
+      method: 'PATCH',
+      body: {
+        idempotencyKey: idempotencyKey(),
+        ...(typeof body.displayName === 'string'
+          ? { displayName: body.displayName }
+          : {}),
+        ...(typeof body.active === 'boolean' ? { active: body.active } : {})
       }
     };
   }
@@ -382,17 +394,6 @@ export function mapInternalTestBookingRequest(
     return { url: '/v1/schedule', method: 'GET' };
   }
   if (verb === 'POST' && path === '/schedule/publish') {
-    if (isStageFM11Enabled(location)) {
-      return {
-        url: '/v1/schedule/publish',
-        method: 'POST',
-        body: {
-          idempotencyKey: STAGE_F_SCHEDULE_IDEMPOTENCY,
-          expectedVersion: 0,
-          schedule: stageFM11Schedule()
-        }
-      };
-    }
     return {
       url: '/v1/schedule/publish',
       method: 'POST',
@@ -748,6 +749,24 @@ export async function commitInternalTestBookingWrite({
 
 // 線上寫入成功後，本機只套用能從回應推得出的欄位：備註、未帶健保卡。
 export function applyEditWrite(state, path, body, result, now) {
+  // 名單由 /state 帶回；指派與標記只改這一筆（標記是整個人，同一位患者的預約一起改）。
+  if (/^\/consultants(\/|$)/.test(path)) return true;
+  const mark = /^\/bookings\/([^/]+)\/(consultant|patient-flag)$/.exec(path);
+  if (mark !== null) {
+    const row = state.appointments.find((item) => item.id === mark[1]);
+    if (mark[2] === 'consultant') {
+      if (row === undefined) return true;
+      if (result.consultantId === null) delete row.consultant;
+      else row.consultant = { consultantId: result.consultantId };
+    } else {
+      for (const item of state.appointments)
+        if (item.patientId === row?.patientId) {
+          if (result.flagged) item.patientFlagged = true;
+          else delete item.patientFlagged;
+        }
+    }
+    return true;
+  }
   const edit = /^\/bookings\/([^/]+)\/(notes|complete-without-card)$/.exec(
     path
   );
@@ -808,6 +827,10 @@ async function requestV1(
       generation === calendarPilotAuthenticationGeneration() &&
       (response.status === 401 || payload?.error?.code === 'ACCOUNT_DISABLED')
     ) {
+      // 工作臺據此顯示「請重新登入」；登入頁在線上模式是隱藏的，不通知就整頁空白。
+      // 要在清掉登入狀態之前通知：清除會同步把工作臺改成未登入，之後就分不出
+      // 是「用到一半失效」還是「還沒登入」。
+      globalThis.dispatchEvent?.(new Event('workbench:session-ended'));
       await clearCalendarPilotClientAuthState(globalThis.sessionStorage);
     }
     const error =
@@ -890,9 +913,7 @@ function listedItems(item) {
     itemLabel: ids
       .map(
         (id) =>
-          [...PATIENT_SERVICES, ...WORKBENCH_PROCEDURES].find(
-            (p) => p.id === id
-          )?.label ?? '其他項目'
+          BOOKABLE_ITEMS.find((item) => item.id === id)?.label ?? '其他項目'
       )
       .join('、')
   };
@@ -976,12 +997,7 @@ export function createInternalTestBookingTransport({
           meta.draftBaseVersion
         );
     }
-    const mapped = mapInternalTestBookingRequest(
-      path,
-      options.method,
-      body,
-      globalThis.location
-    );
+    const mapped = mapInternalTestBookingRequest(path, options.method, body);
     if (mapped === undefined) {
       if (
         String(options.method ?? 'GET').toUpperCase() === 'POST' &&
@@ -1093,6 +1109,16 @@ export function createInternalTestBookingTransport({
             phone: item.patient.phone
           });
       }
+      // 諮詢師名單只給員工；讀不到就不帶，畫面改成唯讀（不猜名單）。
+      const consultants = patientRead
+        ? undefined
+        : (
+            await v1(
+              { url: '/v1/consultants', method: 'GET' },
+              undefined,
+              context
+            ).catch(() => undefined)
+          )?.consultants;
       const followUps = mergeServerFollowUps(
         withSchedule.followUps,
         listed.appointments
@@ -1119,6 +1145,7 @@ export function createInternalTestBookingTransport({
             )
             .map((item) => item.appointmentId)
         },
+        ...(consultants === undefined ? {} : { consultants }),
         ...(patientRead || listedPatients.size > 0
           ? { patients: [...listedPatients.values()] }
           : {}),
@@ -1148,6 +1175,13 @@ export function createInternalTestBookingTransport({
           // 櫃台營運備註（STAFF-NOTE-2026-11-28）：同樣只在櫃台清單回傳。
           ...(Array.isArray(item.noteTags) ? { noteTags: item.noteTags } : {}),
           ...(item.nhiCardMissing === true ? { nhiCardMissing: true } : {}),
+          // 只在櫃台清單；病人端清單不會帶，這裡也不收。
+          ...(!patientRead && item.consultant !== undefined
+            ? { consultant: item.consultant }
+            : {}),
+          ...(!patientRead && item.patientFlagged === true
+            ? { patientFlagged: true }
+            : {}),
           ...(typeof item.patientCancelledAt === 'string' &&
           item.patientCancelledAt !== ''
             ? { patientCancelledAt: item.patientCancelledAt }

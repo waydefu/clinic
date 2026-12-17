@@ -151,12 +151,15 @@ describe('local logical restore drill', () => {
         startsAt: '2030-01-02T05:00:00.000Z'
       })
     ]);
-    for (const patientId of [
-      'patient_restore_001',
-      'patient_restore_002',
-      'patient_restore_003'
-    ])
-      await source.collection('patients').doc(patientId).set({ patientId });
+    for (const [patientId, phoneDigits] of [
+      ['patient_restore_001', '0900000001'],
+      ['patient_restore_002', '0900000002'],
+      ['patient_restore_003', '0900000003']
+    ] as const)
+      await source
+        .collection('patients')
+        .doc(patientId)
+        .set({ patientId, phoneDigits });
     await sourceRepository.reserve(firstRequest);
 
     const beforeIncident = await takeLogicalSnapshot(source);

@@ -64,11 +64,14 @@ describe('published schedule then lazy slot reservation', () => {
   });
 
   beforeEach(async () => {
-    for (const patientId of [
-      'patient_schedule_001',
-      'patient_publish_race_001'
-    ])
-      await db.collection('patients').doc(patientId).set({ patientId });
+    for (const [patientId, phoneDigits] of [
+      ['patient_schedule_001', '0900000001'],
+      ['patient_publish_race_001', '0900000002']
+    ] as const)
+      await db
+        .collection('patients')
+        .doc(patientId)
+        .set({ patientId, phoneDigits });
     for (const collection of Object.values(COLLECTIONS)) {
       const documents = await db.collection(collection).listDocuments();
       await Promise.all(documents.map((document) => document.delete()));
@@ -280,11 +283,14 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
   });
 
   beforeEach(async () => {
-    for (const patientId of [
-      'patient_schedule_001',
-      'patient_publish_race_001'
-    ])
-      await db.collection('patients').doc(patientId).set({ patientId });
+    for (const [patientId, phoneDigits] of [
+      ['patient_schedule_001', '0900000001'],
+      ['patient_publish_race_001', '0900000002']
+    ] as const)
+      await db
+        .collection('patients')
+        .doc(patientId)
+        .set({ patientId, phoneDigits });
     for (const collection of Object.values(COLLECTIONS)) {
       const documents = await db.collection(collection).listDocuments();
       await Promise.all(documents.map((document) => document.delete()));

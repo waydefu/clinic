@@ -411,7 +411,7 @@ test.describe('改期表面在 360 與 390 不溢位', () => {
       await page.setViewportSize({ width, height: 800 });
       await openPatientRescheduleControls(page);
       await expect(
-        page.getByRole('heading', { name: '查詢／取消預約' })
+        page.getByRole('heading', { name: '查詢／取消回診' })
       ).toBeVisible();
       expect(
         await pageOverflow(page),
@@ -543,7 +543,7 @@ test.describe('患者預約頁手機版', () => {
 
   // 成功結果頁把頁首收起來過一次：showBookingResult 沿用了 showStep(3) 留下的
   // data-booking-flow-step='3'，於是手機版「只留當下操作」的規則連結果頁一起命中，
-  // 「查詢／取消預約」在 375px 消失，患者剛訂完就找不到取消入口。步驟二、三的
+  // 「查詢／取消回診」在 375px 消失，患者剛訂完就找不到取消入口。步驟二、三的
   // 斷言都停在步驟三，看不到這個狀態，所以補在這裡。
   test('成功結果頁在 375px 要把頁首與查詢入口交還給患者', async ({ page }) => {
     await page.goto(BOOKING_ROUTE);
@@ -685,7 +685,7 @@ test.describe('患者預約頁手機版', () => {
 test.describe('患者預約頁在最窄的常見螢幕', () => {
   test.use({ viewport: NARROW });
 
-  // 320px 是頁首最擠的寬度：標誌與「查詢／取消預約」都必須完整留在畫面內，而且
+  // 320px 是頁首最擠的寬度：標誌與「查詢／取消回診」都必須完整留在畫面內，而且
   // 不得把頁面推出水平捲軸（2026-10-19 前這裡守的是英文副標不消失）。
   test('320px 下頁首的標誌與查詢入口都完整在畫面內', async ({ page }) => {
     await page.goto(BOOKING_ROUTE);

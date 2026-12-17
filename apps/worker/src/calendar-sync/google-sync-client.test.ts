@@ -99,28 +99,42 @@ describe('GoogleCalendarEventReader', () => {
     });
   });
 
-  it.each([
-    { id: 'other', etag: '"v1"', status: 'cancelled' },
-    {
-      id: 'original',
-      etag: '"v1"',
-      status: 'cancelled',
-      extendedProperties: { private: { beauessenceLinkId: 'other_link' } }
-    }
-  ])(
-    'rejects a returned original with a different ID or link',
-    async (body: unknown) => {
-      const fetchImpl = vi.fn(() => Promise.resolve(response(body)));
-      const reader = new GoogleCalendarEventReader(
-        'synthetic',
-        () => Promise.resolve('synthetic-token'),
-        fetchImpl
-      );
-      await expect(
-        reader.getReconciliationOriginal('original', 'link_a')
-      ).rejects.toThrow();
-    }
-  );
+  it('rejects a returned original with a different ID', async () => {
+    const fetchImpl = vi.fn(() =>
+      Promise.resolve(
+        response({ id: 'other', etag: '"v1"', status: 'cancelled' })
+      )
+    );
+    const reader = new GoogleCalendarEventReader(
+      'synthetic',
+      () => Promise.resolve('synthetic-token'),
+      fetchImpl
+    );
+    await expect(
+      reader.getReconciliationOriginal('original', 'link_a')
+    ).rejects.toThrow();
+  });
+
+  it('returns a returned original with another link as an unreadable event, not an error', async () => {
+    const fetchImpl = vi.fn(() =>
+      Promise.resolve(
+        response({
+          id: 'original',
+          etag: '"v1"',
+          status: 'cancelled',
+          extendedProperties: { private: { beauessenceLinkId: 'other_link' } }
+        })
+      )
+    );
+    const reader = new GoogleCalendarEventReader(
+      'synthetic',
+      () => Promise.resolve('synthetic-token'),
+      fetchImpl
+    );
+    await expect(
+      reader.getReconciliationOriginal('original', 'link_a')
+    ).resolves.toMatchObject({ id: 'original', linkId: '', etag: '' });
+  });
 
   it('reads a strict paginated reconciliation inventory by link', async () => {
     const fetchImpl = vi.fn(() =>
@@ -176,20 +190,91 @@ describe('GoogleCalendarEventReader', () => {
   });
 
   it.each([
-    { items: [{ id: 'event-a', etag: '"v1"', status: 'cancelled' }] },
+    { id: 'event-a', etag: '"v1"', status: 'cancelled' },
     {
-      items: [
-        {
-          id: 'event-a',
-          etag: 'W/"v1"',
-          status: 'cancelled',
-          extendedProperties: { private: { beauessenceLinkId: 'link_a' } }
-        }
-      ]
-    },
-    { items: [], nextPageToken: '' },
-    { items: 'invalid' }
+      id: 'event-a',
+      etag: 'W/"v1"',
+      status: 'cancelled',
+      extendedProperties: { private: { beauessenceLinkId: 'link_a' } }
+    }
   ])(
+    'returns one unreadable reconciliation event for a conflict instead of failing the page: %j',
+    async (item: unknown) => {
+      const reader = new GoogleCalendarEventReader(
+        'synthetic',
+        () => Promise.resolve('synthetic-token'),
+        vi.fn(() => Promise.resolve(response({ items: [item] })))
+      );
+      await expect(
+        reader.listReconciliationEvents('link_a')
+      ).resolves.toMatchObject({
+        events: [{ id: 'event-a', linkId: '', etag: '' }]
+      });
+    }
+  );
+
+  it('accepts an all-day event that carries only a date', async () => {
+    const reader = new GoogleCalendarEventReader(
+      'synthetic',
+      () => Promise.resolve('synthetic-token'),
+      vi.fn(() =>
+        Promise.resolve(
+          response({
+            items: [
+              {
+                id: 'event-day',
+                etag: '"v1"',
+                status: 'confirmed',
+                summary: '[忙碌] 其他',
+                start: { date: '2026-11-06' },
+                end: { date: '2026-11-07' },
+                extendedProperties: {
+                  private: { beauessenceLinkId: 'link_a' }
+                }
+              },
+              { id: 'event-bad', etag: '"v1"', status: 'confirmed' }
+            ]
+          })
+        )
+      )
+    );
+    const page = await reader.listReconciliationEvents('link_a');
+    expect(page.events[0]).toMatchObject({
+      id: 'event-day',
+      linkId: 'link_a',
+      startsAt: '2026-11-06',
+      endsAt: '2026-11-07'
+    });
+    expect(page.events[1]).toMatchObject({ id: 'event-bad', linkId: '' });
+  });
+
+  it('marks one whole-calendar event with an unreadable link instead of failing the page', async () => {
+    const reader = new GoogleCalendarEventReader(
+      'synthetic',
+      () => Promise.resolve('synthetic-token'),
+      vi.fn(() =>
+        Promise.resolve(
+          response({
+            items: [
+              {
+                id: 'odd',
+                extendedProperties: { private: { beauessenceLinkId: 'a/b' } }
+              },
+              { id: 'fine' }
+            ]
+          })
+        )
+      )
+    );
+    await expect(reader.listWholeCalendarInventory(2)).resolves.toEqual({
+      events: [
+        { id: 'odd', recurring: false, linkId: '' },
+        { id: 'fine', recurring: false }
+      ]
+    });
+  });
+
+  it.each([{ items: [], nextPageToken: '' }, { items: 'invalid' }])(
     'fails closed on malformed reconciliation inventory',
     async (body: unknown) => {
       const reader = new GoogleCalendarEventReader(
@@ -281,24 +366,21 @@ describe('GoogleCalendarEventReader', () => {
     { id: 'synthetic', etag: 'v1', status: 0 },
     { id: ' ', etag: 'v1', status: 'confirmed' }
   ])(
-    'rejects malformed event %j without returning a checkpoint',
+    'drops malformed event %j, counts it and keeps the rest of the page',
     async (item) => {
+      const valid = { id: 'valid', etag: 'v1', status: 'confirmed' };
       const reader = new GoogleCalendarEventReader(
         'synthetic',
         () => Promise.resolve('synthetic-token'),
         () =>
           Promise.resolve(
-            response({
-              items: [{ id: 'valid', etag: 'v1', status: 'confirmed' }, item],
-              nextSyncToken: 'must-not-commit'
-            })
+            response({ items: [valid, item], nextSyncToken: 'next-token' })
           )
       );
-      await expect(reader.listEvents({})).rejects.toMatchObject({
-        name: 'GoogleCalendarSyncError',
-        status: 200,
-        retryable: false,
-        message: 'Google Calendar returned 1 malformed event(s).'
+      await expect(reader.listEvents({})).resolves.toEqual({
+        events: [valid],
+        malformedEvents: 1,
+        nextSyncToken: 'next-token'
       });
     }
   );
@@ -311,13 +393,13 @@ describe('GoogleCalendarEventReader', () => {
         Promise.resolve(
           response({
             items: [{ summary: 'SYNTHETIC_PRIVATE_CANARY' }, null],
-            nextSyncToken: 'must-not-commit'
+            nextSyncToken: 'next-token'
           })
         )
     );
-    await expect(reader.listEvents({})).rejects.toThrow(
-      'Google Calendar returned 2 malformed event(s).'
-    );
+    const page = await reader.listEvents({});
+    expect(page).toMatchObject({ events: [], malformedEvents: 2 });
+    expect(JSON.stringify(page)).not.toContain('SYNTHETIC_PRIVATE_CANARY');
   });
 
   it.each([100, 101])(
@@ -382,7 +464,7 @@ describe('GoogleCalendarEventReader', () => {
       nextSyncToken: 'must-not-commit'
     },
     {
-      items: [{ id: 'synthetic', status: 'confirmed' }],
+      items: { id: 'synthetic' },
       nextSyncToken: 'must-not-commit'
     }
   ])('rejects malformed pages before any commit', async (body) => {
@@ -400,6 +482,7 @@ describe('GoogleCalendarEventReader', () => {
       findMirror: () => Promise.resolve(undefined),
       matchesManagedProjection: () => Promise.resolve({ matches: false }),
       loadAuthoritativeAppointment: () => Promise.resolve(undefined),
+      hasPendingClinicProjection: () => Promise.resolve(false),
       commitSync,
       clearSyncToken: () => Promise.resolve()
     };
@@ -734,17 +817,46 @@ describe('GoogleCalendarEventWriter', () => {
     expect(new Headers(request?.headers).get('If-Match')).toBe('"etag-001"');
     expect(JSON.parse(String(request?.body))).toEqual({
       summary: '[忙碌] 會議',
+      // PATCH merges, so an all-day `date` left by staff must be cleared.
       start: {
+        date: null,
         dateTime: '2026-09-02T06:00:00.000Z',
         timeZone: 'Asia/Taipei'
       },
       end: {
+        date: null,
         dateTime: '2026-09-02T07:00:00.000Z',
         timeZone: 'Asia/Taipei'
       },
       extendedProperties: {
         private: { beauessenceLinkId: 'block_001' }
       }
+    });
+  });
+
+  it('clears the timed fields when an event becomes all-day', async () => {
+    const fetchImpl = vi.fn(() => Promise.resolve(response({}, 200)));
+    const writer = new GoogleCalendarEventWriter(
+      'calendar@example.invalid',
+      () => Promise.resolve('access-token'),
+      fetchImpl
+    );
+    await writer.update(
+      {
+        eventId: 'originalevent001',
+        title: '[忙碌] 會議',
+        allDay: true,
+        startDate: '2026-09-02',
+        endDate: '2026-09-03',
+        linkId: 'block_001'
+      },
+      '"etag-001"'
+    );
+    expect(
+      JSON.parse(String(fetchImpl.mock.calls[0]?.[1]?.body))
+    ).toMatchObject({
+      start: { date: '2026-09-02', dateTime: null, timeZone: null },
+      end: { date: '2026-09-03', dateTime: null, timeZone: null }
     });
   });
 

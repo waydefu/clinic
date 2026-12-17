@@ -5,7 +5,10 @@ import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 import { totpHelp } from '../../apps/web/src/totp-help.js';
-import { suppressDailyNotice } from './support/workbench.js';
+import {
+  chooseCalendarSlot,
+  suppressDailyNotice
+} from './support/workbench.js';
 
 test('TOTP help is keyboard accessible', async ({ page }) => {
   await page.setContent(totpHelp);
@@ -419,6 +422,7 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
       page.locator('#booking-form .field-group').first()
     ).toBeHidden();
     await page.locator('#booking-items [data-booking-item]').first().check();
+    await page.locator('#booking-notice-channel').selectOption('front_desk');
     await page.locator('#booking-form button[type="submit"]').click();
     await expect
       .poll(() => booking)
@@ -583,21 +587,23 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
     await page.locator('#booking-birth-month').fill('04');
     await page.locator('#booking-birth-day').fill('09');
     await page.locator('#booking-nationality').selectOption('domestic');
+    await page.locator('#booking-notice-channel').selectOption('front_desk');
     await page.locator('#booking-items [data-booking-item]').first().check();
-    await page.locator('#slots [data-select-slot]').first().click();
+    await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();
     await expect
       .poll(() => ordinaryBooking)
       .toMatchObject({
         slotId: 'slot_manual_001',
+        noticeChannel: 'front_desk',
         intake: {
           name: '一般預約患者',
           phone: '0998765432',
           birthDate: '--04-09',
-          nationality: 'domestic',
-          privacyConsent: true
+          nationality: 'domestic'
         }
       });
+    expect(ordinaryBooking?.['intake']).not.toHaveProperty('privacyConsent');
     expect(ordinaryBooking).not.toHaveProperty('onBehalfPatientId');
   });
 });
@@ -804,8 +810,12 @@ async function mockReview(
           activeSource: null,
           lastSuccessfulSyncAt: null,
           nextScheduledSyncAt: null,
-          pendingCandidateCount: state.candidates.length,
-          conflictCount: 0,
+          pendingCandidateCount: state.candidates.filter(
+            ({ status }) => status === 'pending'
+          ).length,
+          conflictCount: state.candidates.filter(
+            ({ status }) => status === 'conflict'
+          ).length,
           expiresAt: '2030-09-30T00:00:00.000Z'
         }
       });
@@ -1721,7 +1731,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       ''
     );
     await expect(page.locator('[data-sync-summary]')).toHaveText(
-      '同步正常・待審 9・衝突 0'
+      '同步正常・待審 5・衝突 4'
     );
     // 320×568: the first card starts on the first screen (was 2.02 screens).
     await page.setViewportSize({ width: 320, height: 568 });
@@ -1730,6 +1740,81 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         (node) => node.getBoundingClientRect().top + window.scrollY
       )
     ).toBeLessThan(568);
+  });
+
+  // P26：同步停了要直接說，不能只剩一張空清單。
+  test('says when Google Calendar has stopped syncing', async ({ page }) => {
+    await mockReview(page, {
+      statusGet: async (_count, route) => {
+        await route.fulfill({
+          json: {
+            health: 'healthy',
+            activeSource: null,
+            lastSuccessfulSyncAt: '2026-01-01T00:00:00.000Z',
+            nextScheduledSyncAt: '2026-01-01T00:05:00.000Z',
+            pendingCandidateCount: 5,
+            conflictCount: 4,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
+      }
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/staff?calendarPilot=1');
+    const notice = page.locator('[data-stale-sync]');
+    await expect(notice).toBeVisible();
+    await expect(notice).toContainText(/已經 \d+ 天沒有同步/);
+    await expect(page.locator('[data-sync-summary]')).toHaveText(
+      '同步已停止・待審 5・衝突 4'
+    );
+    expect(
+      await page.evaluate(
+        () => document.documentElement.scrollWidth - window.innerWidth
+      )
+    ).toBeLessThanOrEqual(0);
+  });
+
+  test('waits for the first sync instead of saying nothing is pending', async ({
+    page
+  }) => {
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({ json: [] });
+        return true;
+      },
+      statusGet: async (_count, route) => {
+        await route.fulfill({
+          json: {
+            health: 'syncing',
+            activeSource: null,
+            lastSuccessfulSyncAt: null,
+            nextScheduledSyncAt: null,
+            pendingCandidateCount: 0,
+            conflictCount: 0,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
+      }
+    });
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.locator('[data-sync-summary]')).toHaveText(
+      '同步中・待審 0・衝突 0'
+    );
+    await expect(page.locator('[data-candidates]')).toHaveText(
+      '還在等第一次同步，完成後才會列出變更。'
+    );
+    // The count line is filled one frame after the list; give it that frame
+    // before saying it stays empty.
+    await page.evaluate(
+      () =>
+        new Promise<void>((resolve) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => resolve()))
+        )
+    );
+    await expect(page.locator('[data-status-line]')).toHaveText('');
   });
 
   test('shows the last and next sync in Taipei time and reads the list again on request', async ({
@@ -1743,8 +1828,12 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
             activeSource: null,
             lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
             nextScheduledSyncAt: '2030-09-04T01:05:00.000Z',
-            pendingCandidateCount: state.candidates.length,
-            conflictCount: 0,
+            pendingCandidateCount: state.candidates.filter(
+              ({ status }) => status === 'pending'
+            ).length,
+            conflictCount: state.candidates.filter(
+              ({ status }) => status === 'conflict'
+            ).length,
             expiresAt: '2030-09-30T00:00:00.000Z'
           }
         });
@@ -1772,6 +1861,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       )
     ).toEqual([1, 1, 1, 1, 1, 1]);
     await expect(page.locator('[data-sync-summary]')).toBeHidden();
+    await expect(page.locator('[data-stale-sync]')).toHaveCount(0);
     const reads = state.candidateReads;
     await page.getByRole('button', { name: '重新整理' }).click();
     await expect.poll(() => state.candidateReads).toBe(reads + 1);
@@ -2552,6 +2642,9 @@ test.describe('CAL-PILOT maintainer page (MAINTAINER-ROLE-2026-12-15)', () => {
     page
   }) => {
     let created: Record<string, unknown> | undefined;
+    // Only evening slots are left today: one option group, which WebKit used
+    // to treat as an unanswered required field.
+    await page.clock.setFixedTime(new Date('2026-12-17T17:35:00+08:00'));
     await asMaintainer(page);
     await mockReview(page, { role: 'system_admin' });
     // Registered after mockReview so it takes precedence over the catch-all.
@@ -2572,6 +2665,7 @@ test.describe('CAL-PILOT maintainer page (MAINTAINER-ROLE-2026-12-15)', () => {
       patientCode: 'A17',
       bookingKind: 'initial',
       serviceId: 'service_snoring',
+      startsAt: '2026-12-17T10:00:00.000Z',
       expectedVersion: 0
     });
     expect(created?.idempotencyKey).toMatch(/^appointment_[0-9a-f]{32}$/);

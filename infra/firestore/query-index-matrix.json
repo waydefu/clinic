@@ -62,6 +62,14 @@
       "rationale": "status IN open statuses; no additional orderBy."
     },
     {
+      "id": "consultants-roster",
+      "collection": "consultants",
+      "fields": [],
+      "composite": false,
+      "owner": "apps/api/src/firestore/consultant.repository.ts",
+      "rationale": "Whole roster, limit 100, plus document-id reads; no filter or order."
+    },
+    {
       "id": "slots-by-start-and-kind",
       "collection": "slots",
       "fields": ["startsAt", "kind"],
@@ -94,6 +102,22 @@
       "rationale": "Bounded restorableUntil range scan with the implicit same-direction document-name tiebreaker; value cursor and field projection."
     },
     {
+      "id": "patients-by-phone",
+      "collection": "patients",
+      "fields": ["phoneDigits"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/phone-booking-guards.ts",
+      "rationale": "Every record of one phone, equality on phoneDigits; the automatic single-field index the staff patient search already uses."
+    },
+    {
+      "id": "phone-booking-guards-by-appointment",
+      "collection": "phone_booking_guards",
+      "fields": ["pendingAppointmentIds"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/phone-booking-guards.ts",
+      "rationale": "array-contains-any on at most 30 appointment ids; automatic array index. Other access is by document id."
+    },
+    {
       "id": "return-session-by-id",
       "collection": "return_sessions",
       "fields": [],
@@ -107,7 +131,7 @@
       "fields": ["status", "createdAt"],
       "composite": true,
       "owner": "apps/api/src/firestore/calendar-pilot.repository.ts",
-      "rationale": "Inbound review queue pending/conflict ordered by createdAt."
+      "rationale": "Inbound review queue ordered by createdAt: pending/conflict and unmatched are read separately so unmatched events cannot crowd out actionable ones."
     },
     {
       "id": "calendar-mirrors-external-event",
@@ -140,6 +164,14 @@
       "composite": false,
       "owner": "apps/worker/src/calendar-sync/calendar-pilot-runtime.ts",
       "rationale": "Equality-only lookup of activation metadata for a generation; composite index not declared."
+    },
+    {
+      "id": "outbox-jobs-appointment-status",
+      "collection": "outbox_jobs",
+      "fields": ["appointmentId", "status"],
+      "composite": false,
+      "owner": "apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts",
+      "rationale": "Equality plus in, no orderBy: whether one appointment still has an undelivered projection job; composite index not declared."
     },
     {
       "id": "calendar-pilot-appointments-confirmed-future",

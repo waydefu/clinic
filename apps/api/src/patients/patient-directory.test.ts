@@ -1191,3 +1191,49 @@ describe('toListRecord service items', () => {
     expect(record).not.toHaveProperty('itemIds');
   });
 });
+
+describe('readContacts patient flag (DEMO-REQUESTS-2026-12-14)', () => {
+  const FLAGGED_AT = '2029-12-20T09:00:00.000Z';
+
+  it.each(['firestore', 'memory'] as const)(
+    'reports the flag from the one contact read and omits it otherwise (%s)',
+    async (adapter) => {
+      const rows = {
+        patient_flagged: {
+          name: '合成患者甲',
+          phoneDigits: '99999999',
+          patientFlaggedAt: FLAGGED_AT
+        },
+        patient_plain: { name: '合成患者乙', phoneDigits: '88888888' }
+      };
+      const getAll = vi.fn((...refs: Array<{ id: keyof typeof rows }>) =>
+        Promise.resolve(refs.map(({ id }) => ({ id, data: () => rows[id] })))
+      );
+      const memory = new InMemoryPatientDirectory();
+      for (const [id, row] of Object.entries(rows))
+        memory.patients.set(id, row);
+      const directory =
+        adapter === 'memory'
+          ? memory
+          : new FirestorePatientDirectory({
+              getAll,
+              collection: () => ({ doc: (id: string) => ({ id }) })
+            } as unknown as Firestore);
+
+      const contacts = await directory.readContacts([
+        'patient_flagged',
+        'patient_flagged',
+        'patient_plain'
+      ]);
+      expect(Object.fromEntries(contacts)).toStrictEqual({
+        patient_flagged: {
+          name: '合成患者甲',
+          phone: '99999999',
+          flagged: true
+        },
+        patient_plain: { name: '合成患者乙', phone: '88888888' }
+      });
+      if (adapter === 'firestore') expect(getAll).toHaveBeenCalledTimes(1);
+    }
+  );
+});

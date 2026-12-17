@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 
 import {
   assertUtcTimestamp,
+  parseAppointmentSnapshot,
   DomainError,
   renderBusinessExportCsvFile,
   resolveApprovedBusinessDeliveryPolicy,
@@ -26,7 +27,7 @@ import {
   businessExportChunkCount,
   splitBusinessExportChunks
 } from './business-export-chunks.js';
-import { COLLECTIONS } from './booking.repository.js';
+import { COLLECTIONS } from './booking/collections.js';
 import { PATIENT_COLLECTIONS } from '../patients/patient-directory.js';
 
 export const EXPORT_COLLECTIONS = {
@@ -247,6 +248,11 @@ export class FirestoreBusinessExportRepository {
           return archivedAt === undefined || archivedAt === null;
         }
       );
+
+      // An appointment that would be exported but does not decode refuses the
+      // whole export; one that is excluded anyway does not block it.
+      for (const document of exportableAppointments)
+        parseAppointmentSnapshot(document.id, document.data());
 
       const rows = exportableAppointments.map((document) => {
         const data = document.data();

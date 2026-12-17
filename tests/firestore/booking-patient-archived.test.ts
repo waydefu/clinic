@@ -265,6 +265,12 @@ describe('booking create against an archived patient (AUD-07, partial)', () => {
     // allowed; restoring it must reopen booking.
     await retention.archive(archiveCommand(patientId, 'archive-key-book-0003'));
     await retention.restore(restoreCommand(patientId, 'restore-key-book-0003'));
+    // The helper books at one fixed time, so finish the first visit by hand:
+    // a phone holds one appointment ahead (OR-22).
+    await db
+      .collection(COLLECTIONS.appointments)
+      .doc('appointment_arch_book_3a')
+      .update({ status: 'completed' });
     await expect(
       bookings.reserve(
         bookingRequest({
@@ -792,7 +798,7 @@ describe('reschedule of an archived patient’s appointment (ADR-0010 item 7)', 
     const patient = db
       .collection(PATIENT_COLLECTIONS.patients)
       .doc('patient_without_record');
-    await patient.set({ patientId: patient.id });
+    await patient.set({ patientId: patient.id, phoneDigits: '0900000406' });
     await bookings.reserve(
       bookingRequest({
         patientId: 'patient_without_record',

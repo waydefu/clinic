@@ -86,7 +86,7 @@ async function seed(withBooking: boolean): Promise<void> {
   await db
     .collection(PATIENT_COLLECTIONS.patients)
     .doc('patient_001')
-    .set({ patientId: 'patient_001' });
+    .set({ patientId: 'patient_001', phoneDigits: '0900000001' });
   await db
     .collection(COLLECTIONS.slots)
     .doc(SLOT_A)

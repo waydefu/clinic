@@ -42,8 +42,90 @@ describe('AuditEventV2Schema', () => {
       'case_manager_reassigned',
       'payroll_period_closed',
       'payroll_adjustment_recorded',
-      'appointment_no_show_corrected'
+      'appointment_no_show_corrected',
+      'appointment_consultant_assigned',
+      'consultant_created',
+      'consultant_updated',
+      'patient_flag_set',
+      'patient_flag_cleared'
     ]);
+  });
+
+  it('records a consultant assignment by opaque id, never by name', () => {
+    const state = { status: 'confirmed', slotId: 'slot_001' } as const;
+    const event = {
+      ...EVENT,
+      action: 'appointment_consultant_assigned',
+      before: { ...state, consultantId: null },
+      after: { ...state, consultantId: 'consultant_001' }
+    } as const;
+    expect(AuditEventV2Schema.parse(event)).toEqual(event);
+    expect(
+      AuditEventV2Schema.safeParse({ ...event, after: state }).success
+    ).toBe(false);
+    expect(
+      AuditEventV2Schema.safeParse({
+        ...event,
+        after: { ...event.after, displayName: '林虛構' }
+      }).success
+    ).toBe(false);
+  });
+
+  it('records a patient flag change as a boolean on the appointment', () => {
+    const off = {
+      status: 'cancelled',
+      slotId: 'slot_001',
+      patientFlagged: false
+    } as const;
+    const on = { ...off, patientFlagged: true } as const;
+    const set = {
+      ...EVENT,
+      action: 'patient_flag_set',
+      before: off,
+      after: on
+    } as const;
+    const cleared = {
+      ...set,
+      action: 'patient_flag_cleared',
+      before: on,
+      after: off
+    } as const;
+    expect(AuditEventV2Schema.parse(set)).toEqual(set);
+    expect(AuditEventV2Schema.parse(cleared)).toEqual(cleared);
+    for (const broken of [
+      { ...set, after: off },
+      { ...cleared, after: on },
+      { ...set, before: null },
+      { ...set, resourceType: 'case' },
+      { ...set, after: { ...on, name: '合成患者甲' } }
+    ])
+      expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
+  });
+
+  it('records roster changes as the active flag only', () => {
+    const created = {
+      ...EVENT,
+      action: 'consultant_created',
+      resourceType: 'consultant',
+      resourceId: 'consultant_001',
+      before: null,
+      after: { active: true }
+    } as const;
+    const updated = {
+      ...created,
+      action: 'consultant_updated',
+      before: { active: true },
+      after: { active: false }
+    } as const;
+    expect(AuditEventV2Schema.parse(created)).toEqual(created);
+    expect(AuditEventV2Schema.parse(updated)).toEqual(updated);
+    for (const broken of [
+      { ...created, before: { active: true } },
+      { ...updated, before: null },
+      { ...updated, resourceType: 'appointment' },
+      { ...updated, after: { active: false, displayName: '林虛構' } }
+    ])
+      expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
   });
 
   it('accepts the complete v2 envelope', () => {

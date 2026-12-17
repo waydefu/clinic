@@ -16,7 +16,7 @@
 | `modules/appointment-domain.js` | 建立、取消、改期、未到、到診、逐筆回診與 audit/outbox 意圖；規則來自共用斷言 | 移至 API transaction；規則已與伺服器共用 |
 | `modules/domain-rules.js` | 呼叫 `packages/domain` 的共用斷言，並把錯誤碼翻成中文訊息 | 正式版由 API 回傳錯誤碼，前端做 i18n |
 | `modules/patient-registry.js` | browser-local 患者登錄 facade；識別驗證、比對與遮罩規則來自 `packages/domain/patient-identity` | 正式版由 API 驗證與保存，瀏覽器不保有 identity registry |
-| `modules/calendar-export.js` | `.ics` 與 Google 日曆連結 | 純前端，正式版沿用 |
+| `modules/calendar-export.js` | Google 日曆連結（Android 手機改用開 App 的網址） | 純前端，正式版沿用 |
 | `modules/case-management.js` | 個管清單投影；指派／改派與工作量規則來自 `packages/domain/case-assignment` | 正式版由 API 保存有效期間，月結鎖定由 API 管理 |
 | `modules/workspace-domain.js` | 合成帳號、公告、維護排程與發布紀錄 | 正式 IAM、CMS 與 deployment service adapter |
 | `modules/state-schema.js` | 合成 state schema、預設值與 localStorage | 替換成 versioned API DTO，不讓 UI 直接碰 Firestore |

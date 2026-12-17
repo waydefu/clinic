@@ -29,6 +29,9 @@ import {
 
 import {
   AppointmentNoteTagSchema,
+  PatientLookupRecordSchema,
+  PatientRecordSchema,
+  ReturnSessionRecordSchema,
   type AppointmentNoteTag,
   type PatientIntake
 } from '@beauessence/contracts';
@@ -151,6 +154,15 @@ export interface PreparedPatientIntake {
   readonly intake: PatientIntake;
 }
 
+/** What the staff clinic list shows about a patient; never a patient response. */
+export interface StaffPatientDisplay {
+  readonly name?: string;
+  /** Digits only. */
+  readonly phone?: string;
+  /** A manager marked this person (DEMO-REQUESTS-2026-12-14). */
+  readonly flagged?: true;
+}
+
 /** Transaction-local metadata; preparation must not make it authoritative. */
 interface PatientIntakePlan {
   readonly patientId: string;
@@ -195,10 +207,10 @@ export interface PatientDirectoryPort {
     window?: AppointmentListWindow,
     after?: AppointmentListPosition
   ): Promise<AppointmentListResult>;
-  /** Staff list only: name and phone digits per patient; absent ids are omitted. */
+  /** Staff list only: one read per patient; absent ids are omitted. */
   readContacts(
     patientIds: readonly string[]
-  ): Promise<ReadonlyMap<string, { name?: string; phone?: string }>>;
+  ): Promise<ReadonlyMap<string, StaffPatientDisplay>>;
 }
 
 function isMonthDay(birthDate: string): boolean {
@@ -312,6 +324,25 @@ function stringArrayField(
     : [];
 }
 
+/** A stored patient row that does not match its shape is refused, never used. */
+export function readPatientRecord(
+  data: Record<string, unknown> | undefined
+): Record<string, unknown> | undefined {
+  if (data !== undefined && !PatientRecordSchema.safeParse(data).success)
+    throw new DomainError('INVALID_VALUE', 'The patient record is unreadable.');
+  return data;
+}
+
+function readLookupPatientIds(
+  data: Record<string, unknown> | undefined
+): string[] {
+  if (data === undefined) return [];
+  const parsed = PatientLookupRecordSchema.safeParse(data);
+  if (!parsed.success)
+    throw new DomainError('INVALID_VALUE', 'The patient lookup is unreadable.');
+  return parsed.data.patientIds;
+}
+
 function withinWindow(query: Query, window: AppointmentListWindow | undefined) {
   return window === undefined
     ? query
@@ -359,6 +390,17 @@ function isArchivedPatient(data: Record<string, unknown> | undefined): boolean {
 }
 
 /**
+ * When a manager marked this person (`patientFlaggedAt`, UTC); undefined = not
+ * marked. Only the staff clinic list and the flag write read it: no booking,
+ * lookup, Calendar or export path may depend on it.
+ */
+export function patientFlaggedAtOf(
+  data: Record<string, unknown> | undefined
+): string | undefined {
+  return stringField(data, 'patientFlaggedAt');
+}
+
+/**
  * Booking-create guard (ADR-0010 item 7, AUD-07). The patient is resolved in
  * one transaction and the appointment is created in another, so the booking
  * transaction must itself read `patients/{id}` and refuse when the patient was
@@ -370,7 +412,7 @@ function isArchivedPatient(data: Record<string, unknown> | undefined): boolean {
 export function assertPatientNotArchived(
   patient: Record<string, unknown> | undefined
 ): void {
-  if (isArchivedPatient(patient)) throw new ConflictError();
+  if (isArchivedPatient(readPatientRecord(patient))) throw new ConflictError();
 }
 
 /**
@@ -416,18 +458,20 @@ export function followUpFieldsOf(
   };
 }
 
-/** Stored item ids; anything that is not an opaque id is dropped. */
+/** Stored item and consultant ids; anything that is not an opaque id is dropped. */
 function itemFieldsOf(
   data: Record<string, unknown> | undefined
-): Pick<AppointmentRecord, 'itemId' | 'itemIds'> {
+): Pick<AppointmentRecord, 'itemId' | 'itemIds' | 'consultantId'> {
   const ok = (v: unknown): v is string =>
     typeof v === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(v);
+  const consultantId: unknown = data?.['consultantId'];
   const rawIds: unknown = data?.['itemIds'];
   const ids = Array.isArray(rawIds) ? rawIds.filter(ok).slice(0, 5) : [];
   const itemId: unknown = data?.['itemId'];
   return {
     ...(ok(itemId) ? { itemId } : {}),
-    ...(ids.length > 1 ? { itemIds: ids } : {})
+    ...(ids.length > 1 ? { itemIds: ids } : {}),
+    ...(ok(consultantId) ? { consultantId } : {})
   };
 }
 
@@ -524,7 +568,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     // creates for the same key retry and the second sees the first's patient.
 
     const index = await transaction.get(lookupRef);
-    const ids = [...new Set(stringArrayField(index.data(), 'patientIds'))];
+    const ids = [...new Set(readLookupPatientIds(index.data()))];
     const snapshots =
       ids.length === 0
         ? []
@@ -533,19 +577,21 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
               this.db.collection(PATIENT_COLLECTIONS.patients).doc(id)
             )
           );
+    // Every read is checked before any write is planned.
+    const records = snapshots.map((snapshot) =>
+      readPatientRecord(snapshot.data())
+    );
     // Archive candidates stay private. A new intake may raise staff attention,
     // but must not revive an archive or disclose its identity/history.
     const pendingArchivedPatientIds = snapshots
-      .filter(
-        (snapshot) => snapshot.exists && isArchivedPatient(snapshot.data())
-      )
+      .filter((snapshot, i) => snapshot.exists && isArchivedPatient(records[i]))
       .map((snapshot) => snapshot.id);
     const pendingReview =
       pendingArchivedPatientIds.length > 0
         ? { identityReviewRequired: true as const }
         : {};
     const candidates: PatientCandidate[] = snapshots.flatMap((snapshot, i) => {
-      const data = snapshot.data();
+      const data = records[i];
       if (!snapshot.exists || isArchivedPatient(data)) return [];
       return [
         {
@@ -560,21 +606,23 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       // Only this freshly matched active record is updated. Archived records
       // are never revived or copied; old and newly found private refs remain
       // pending until an explicit identity-confirmation operation.
-      const reused = snapshots[ids.indexOf(decision.patientId)];
+      const reusedAt = ids.indexOf(decision.patientId);
+      const reused = snapshots[reusedAt];
+      const reusedData = records[reusedAt];
       const pendingIds = [
         ...new Set([
-          ...stringArrayField(reused?.data(), 'pendingArchivedPatientIds'),
+          ...stringArrayField(reusedData, 'pendingArchivedPatientIds'),
           ...pendingArchivedPatientIds
         ])
       ].filter((id) => id !== decision.patientId);
       const needsReview =
-        reused?.data()?.['identityReviewRequired'] === true ||
+        reusedData?.['identityReviewRequired'] === true ||
         pendingIds.length > 0;
       const review = needsReview
         ? { identityReviewRequired: true as const }
         : {};
       const missingContact =
-        stringField(reused?.data(), 'phoneDigits') === undefined;
+        stringField(reusedData, 'phoneDigits') === undefined;
       return {
         patientId: decision.patientId,
         ...review,
@@ -636,7 +684,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       .collection(PATIENT_COLLECTIONS.lookupIndex)
       .doc(opaqueLookupIdentity(digits, birthDate))
       .get();
-    const candidateIds = stringArrayField(lookup.data(), 'patientIds');
+    const candidateIds = readLookupPatientIds(lookup.data());
     const candidates =
       candidateIds.length === 0
         ? []
@@ -645,12 +693,13 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
               this.db.collection(PATIENT_COLLECTIONS.patients).doc(id).get()
             )
           );
+    const records = candidates.map((candidate) =>
+      readPatientRecord(candidate.data())
+    );
     const patientId = resolveReturnCandidate(
       candidateIds.filter((_, index) => {
         const candidate = candidates[index];
-        return (
-          candidate?.exists === true && !isArchivedPatient(candidate.data())
-        );
+        return candidate?.exists === true && !isArchivedPatient(records[index]);
       })
     );
     if (patientId === undefined) return undefined;
@@ -658,7 +707,7 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       await this.effectiveFollowUp(patientId);
     if (state === undefined) return undefined;
     const patientIndex = candidateIds.indexOf(patientId);
-    const rawName = stringField(candidates[patientIndex]?.data(), 'name');
+    const rawName = stringField(records[patientIndex], 'name');
     const maskedName =
       rawName === undefined ? undefined : maskPatientName(rawName);
     const dueAt = stringField(source, 'followUpDueAt');
@@ -727,18 +776,19 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       .doc(sessionId)
       .get();
     if (!snapshot.exists) return undefined;
-    const data = snapshot.data() ?? {};
-    if (!isUnexpiredReturnSession(data['expiresAt'], nowUtc)) {
+    // An unreadable session is no session: refuse it without a lookup.
+    const session = ReturnSessionRecordSchema.safeParse(snapshot.data());
+    if (!session.success) return undefined;
+    if (!isUnexpiredReturnSession(session.data.expiresAt, nowUtc)) {
       return undefined;
     }
-    const patientId = stringField(data, 'patientId');
-    if (patientId === undefined || !OPAQUE_RETURN_ID.test(patientId))
-      return undefined;
+    const patientId = session.data.patientId;
     const patient = await this.db
       .collection(PATIENT_COLLECTIONS.patients)
       .doc(patientId)
       .get();
-    return patient.exists && !isArchivedPatient(patient.data())
+    return patient.exists &&
+      !isArchivedPatient(readPatientRecord(patient.data()))
       ? patientId
       : undefined;
   }
@@ -821,9 +871,9 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
    */
   public async readContacts(
     patientIds: readonly string[]
-  ): Promise<ReadonlyMap<string, { name?: string; phone?: string }>> {
+  ): Promise<ReadonlyMap<string, StaffPatientDisplay>> {
     const ids = [...new Set(patientIds.filter((id) => id !== ''))];
-    const out = new Map<string, { name?: string; phone?: string }>();
+    const out = new Map<string, StaffPatientDisplay>();
     if (ids.length === 0) return out;
     const snaps = await this.db.getAll(
       ...ids.map((id) =>
@@ -833,10 +883,12 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
     for (const snap of snaps) {
       const name = stringField(snap.data(), 'name');
       const phone = stringField(snap.data(), 'phoneDigits');
-      if (name !== undefined || phone !== undefined)
+      const flagged = patientFlaggedAtOf(snap.data()) !== undefined;
+      if (name !== undefined || phone !== undefined || flagged)
         out.set(snap.id, {
           ...(name === undefined ? {} : { name }),
-          ...(phone === undefined ? {} : { phone })
+          ...(phone === undefined ? {} : { phone }),
+          ...(flagged ? { flagged: true as const } : {})
         });
     }
     return out;
@@ -922,6 +974,7 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
       phoneDigits?: string;
       birthMonthDay?: string;
       archivedAt?: string;
+      patientFlaggedAt?: string;
     }
   >();
   public readonly sessions = new Map<
@@ -1144,8 +1197,8 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
 
   public readContacts(
     patientIds: readonly string[]
-  ): Promise<ReadonlyMap<string, { name?: string; phone?: string }>> {
-    const out = new Map<string, { name?: string; phone?: string }>();
+  ): Promise<ReadonlyMap<string, StaffPatientDisplay>> {
+    const out = new Map<string, StaffPatientDisplay>();
     for (const id of patientIds) {
       const patient = this.patients.get(id);
       if (patient === undefined) continue;
@@ -1153,7 +1206,10 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
         name: patient.name,
         ...(patient.phoneDigits === undefined
           ? {}
-          : { phone: patient.phoneDigits })
+          : { phone: patient.phoneDigits }),
+        ...(patient.patientFlaggedAt === undefined
+          ? {}
+          : { flagged: true as const })
       });
     }
     return Promise.resolve(out);

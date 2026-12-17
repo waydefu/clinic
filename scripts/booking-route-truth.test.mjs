@@ -24,6 +24,7 @@ describe('booking route truth', () => {
     expect(truth.internalTestAppointmentRouted).toBe(true);
     expect(truth.internalTestScheduleRouted).toBe(true);
     expect(truth.internalTestReturnLookupRouted).toBe(true);
+    expect(truth.internalTestConsultantRouted).toBe(true);
     expect(truth.appointmentControllerDirectOnAppModule).toBe(false);
     expect(truth.bookPilotControllerRouted).toBe(false);
     expect(truth.calendarWatchControllerRouted).toBe(false);

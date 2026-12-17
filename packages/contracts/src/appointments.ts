@@ -3,8 +3,10 @@ import { z } from 'zod';
 import {
   IdempotencyKeySchema,
   OpaqueIdentifierSchema,
+  PolicyVersionSchema,
   UtcIsoTimestampSchema
 } from './common.js';
+import { ConsultantSchema } from './consultants.js';
 
 export const AppointmentStatusSchema = z.enum([
   'confirmed',
@@ -52,7 +54,38 @@ export const PatientIntakeSchema = z
     phone: PhoneSchema,
     birthDate: MonthDaySchema,
     nationality: NationalitySchema,
-    privacyConsent: z.literal(true)
+    /** Legacy: accepted and ignored. The server records the privacy notice. */
+    privacyConsent: z.literal(true).optional()
+  })
+  .strict();
+
+/**
+ * How staff presented the privacy notice (LEGAL-BASIS-2026-12-08). Patients and
+ * anonymous callers are always `online`, decided by the server.
+ */
+export const PrivacyNoticeChannelSchema = z.enum([
+  'front_desk',
+  'phone',
+  'direct_message'
+]);
+
+/**
+ * Stored on the appointment only; never in a response. `staff_unspecified` is a
+ * server-written value for a staff create that named no channel.
+ */
+export const PrivacyNoticeRecordSchema = z
+  .object({
+    version: PolicyVersionSchema,
+    channel: z.enum([
+      'online',
+      ...PrivacyNoticeChannelSchema.options,
+      'staff_unspecified'
+    ]),
+    presentedAt: UtcIsoTimestampSchema,
+    recordedBy: z
+      .object({ actorId: OpaqueIdentifierSchema, role: OpaqueIdentifierSchema })
+      .strict()
+      .optional()
   })
   .strict();
 
@@ -73,7 +106,14 @@ export const CreateAppointmentRequestSchema = z
      * The patient's own booking note (BOOKING-NOTE-STORAGE-2026-09-29), at most
      * 120 characters. Staff-only on read; never an identity, audit or log value.
      */
-    patientNote: z.string().max(120).optional()
+    patientNote: z.string().max(120).optional(),
+    /**
+     * Staff create only: the consultant to assign with the booking. The server
+     * refuses it from a patient (DEMO-FOLLOWUP-2026-12-15).
+     */
+    consultantId: OpaqueIdentifierSchema.optional(),
+    /** Staff create only: how the privacy notice was presented. */
+    noticeChannel: PrivacyNoticeChannelSchema.optional()
   })
   .strict()
   .refine(
@@ -139,6 +179,25 @@ export const UpdateAppointmentNotesResponseSchema = z
   .strict();
 
 /**
+ * Manager mark on the person behind an appointment (DEMO-REQUESTS-2026-12-14).
+ * A reminder only: no reason, no free text, and it never decides a booking.
+ */
+export const SetPatientFlagRequestSchema = z
+  .object({
+    flagged: z.boolean(),
+    idempotencyKey: IdempotencyKeySchema
+  })
+  .strict();
+
+/** Names the appointment only; the patient id is not returned. */
+export const SetPatientFlagResponseSchema = z
+  .object({
+    appointmentId: OpaqueIdentifierSchema,
+    flagged: z.boolean()
+  })
+  .strict();
+
+/**
  * Internal-test query. Opaque identifiers and timestamps only; no patient
  * profile. Status is the stored lifecycle value.
  *
@@ -164,6 +223,14 @@ export const GetAppointmentResponseSchema = z
     /** Staff clinic list only: counter operational note (STAFF-NOTE-2026-11-28). */
     noteTags: z.array(AppointmentNoteTagSchema).max(3).optional(),
     noteText: z.string().max(120).optional(),
+    /**
+     * Staff clinic list only: the assigned consultant under the current roster
+     * name, also after that consultant was made inactive. `displayName` is
+     * absent when the roster entry cannot be read: assigned, name unknown.
+     */
+    consultant: ConsultantSchema.omit({ active: true })
+      .partial({ displayName: true })
+      .optional(),
     /** Staff clinic list only: the visit was completed without the NHI card. */
     nhiCardMissing: z.literal(true).optional(),
     /**
@@ -197,6 +264,8 @@ export const GetAppointmentResponseSchema = z
       })
       .strict()
       .optional(),
+    /** Staff clinic list only: a manager marked this person. Absent = not marked. */
+    patientFlagged: z.literal(true).optional(),
     /** Staff-only attention flag; private archive candidate IDs stay server-side. */
     identityReviewRequired: z.literal(true).optional()
   })
@@ -382,6 +451,7 @@ export const CorrectNoShowResponseSchema = z
   })
   .strict();
 
+export type PrivacyNoticeRecord = z.infer<typeof PrivacyNoticeRecordSchema>;
 export type CreateAppointmentRequest = z.infer<
   typeof CreateAppointmentRequestSchema
 >;
@@ -437,3 +507,7 @@ export type UpdateAppointmentNotesResponse = z.infer<
   typeof UpdateAppointmentNotesResponseSchema
 >;
 export type AppointmentNoteTag = z.infer<typeof AppointmentNoteTagSchema>;
+export type SetPatientFlagRequest = z.infer<typeof SetPatientFlagRequestSchema>;
+export type SetPatientFlagResponse = z.infer<
+  typeof SetPatientFlagResponseSchema
+>;

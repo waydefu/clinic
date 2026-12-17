@@ -65,8 +65,11 @@ export { defaultFirebaseApp, vitestWithoutFirestoreEmulator };
     },
     {
       provide: CALENDAR_PILOT_APPLICATION,
-      inject: [CALENDAR_PILOT_REPOSITORY],
-      useFactory: (repository: FirestoreCalendarPilotRepository) => {
+      inject: [CALENDAR_PILOT_REPOSITORY, STRUCTURED_LOGGER],
+      useFactory: (
+        repository: FirestoreCalendarPilotRepository,
+        logger: StructuredLogger
+      ) => {
         const clock = { nowUtc: () => new Date().toISOString() };
         if (vitestWithoutFirestoreEmulator()) {
           return new CalendarPilotApplicationService(repository, clock);
@@ -75,7 +78,7 @@ export { defaultFirebaseApp, vitestWithoutFirestoreEmulator };
         const clinicReview = new ClinicCalendarReviewApplicationService(
           new FirestoreClinicCalendarCandidateStore(
             db,
-            new FirestoreBookingRepository(db)
+            new FirestoreBookingRepository(db, {}, logger)
           ),
           clock.nowUtc,
           (nowUtc) =>

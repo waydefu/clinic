@@ -60,7 +60,7 @@ Calendar 是投影，不是可用性的來源。
 | `packages/domain/src/appointment-transition.ts` | `planTransition` 與 `planReschedule`：取消、到診、未到與改期的純決策 |
 | `packages/domain/src/outbox.ts` | `planOutboxAttempt`：退避、重試上限與死信的純決策 |
 | `apps/worker/` | 領取（帶租約）→ 交易外呼叫外部服務 → 結算 |
-| `apps/api/src/firestore/booking.repository.ts` | 在一個 `runTransaction` 內套用計畫：先讀後寫，不含任何規則 |
+| `apps/api/src/firestore/booking/`（由 `booking.repository.ts` 轉呼叫） | 在一個 `runTransaction` 內套用計畫：先讀後寫，不含任何規則 |
 | `tests/firestore/booking-transaction.test.ts` | Emulator 上的併發、冪等與不變式測試 |
 
 計畫器與 repository 分開的原因：Firestore 可能重試交易，因此「要寫什麼」必須是
@@ -114,7 +114,7 @@ Calendar 是投影，不是可用性的來源。
    [日曆 event ID 與 outbox 冪等鍵](calendar-event-id.md)。
 3. **事件欄位最小化定型** — ✅ 已完成。事件內容只放預約編號、掛號別、時間與
    診所地址；Emulator 測試以斷言鎖住「不得出現姓名、電話、身分證、手術種類、
-   備註」，患者端 `.ics` 匯出另有同款斷言。
+   備註」，患者端的 Google 日曆連結另有同款斷言。
 4. **runbook 演練** — ✅ 已完成 2026-07-23。依
    [calendar-sync-failure runbook](../runbooks/calendar-sync-failure.md)在本機
    以假日曆走過失敗→死信→補回，並固定為 Emulator 測試

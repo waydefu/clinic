@@ -347,6 +347,37 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
     };
   }
 
+  it('tells staff when the unmatched event was already deleted in Google', async () => {
+    const { repository, writes } = candidateTransaction(undefined);
+    const [mutation] = commit.mutations;
+    const unreadable = { ok: false, errors: ['title_missing'] } as const;
+    await repository.commitSync({
+      ...commit,
+      mutations: [
+        {
+          mirror: {
+            ...mutation!.mirror,
+            externalStatus: 'cancelled',
+            parsed: unreadable
+          },
+          candidate: {
+            ...mutation!.candidate!,
+            kind: 'unmatched',
+            parsed: unreadable
+          }
+        }
+      ]
+    });
+    expect(
+      writes.mock.calls.find(
+        ([ref]) => ref.path === 'calendar_pilot_candidates/synthetic_candidate'
+      )?.[1]
+    ).toMatchObject({
+      status: 'unmatched',
+      displayLabel: 'Google 上已刪除的事件'
+    });
+  });
+
   it.each([false, true])(
     'checks an initially missing appointment at commit (created=%s)',
     async (created) => {
@@ -498,13 +529,112 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
     { status: 'pending', expectedEtag: {} },
     { status: 'superseded', supersededReason: false }
   ])(
-    'rejects corrupt candidate before any tx write: %j',
+    'leaves a corrupt candidate as stored and commits the rest: %j',
     async (value: unknown) => {
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
       const store = candidateTransaction(value);
-      await expect(store.repository.commitSync(commit)).rejects.toThrow(
-        'Unreadable CAL-PILOT record.'
+      await expect(
+        store.repository.commitSync(commit)
+      ).resolves.toBeUndefined();
+      const paths = store.writes.mock.calls.map(
+        ([ref]: [{ path: string }, unknown]) => ref.path
       );
-      expect(store.writes).not.toHaveBeenCalled();
+      expect(paths).not.toContain(
+        'calendar_pilot_candidates/synthetic_candidate'
+      );
+      expect(paths.length).toBeGreaterThan(0);
+      expect(String(warn.mock.calls[0]?.[0])).toContain(
+        'calendar_sync_candidate_unreadable'
+      );
+      warn.mockRestore();
     }
   );
+});
+
+describe('CAL-PILOT worker mirror read', () => {
+  function mirrorStore(data: unknown) {
+    const query = {
+      where: () => query,
+      limit: () => query,
+      get: () => Promise.resolve({ empty: false, docs: [{ data: () => data }] })
+    };
+    const db = { collection: () => query } as unknown as Firestore;
+    return new FirestoreCalendarSyncRepository(db, 'synthetic'.repeat(8));
+  }
+
+  it('keeps what still parses of an unreadable stored mirror', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await expect(
+      mirrorStore({
+        mirrorId: 7,
+        etag: 'etag-1',
+        externalStatus: 'cancelled',
+        linkId: 'appointment_001',
+        localDirty: false
+      }).findMirror('synthetic_source', 'event_1')
+    ).resolves.toMatchObject({
+      unreadable: true,
+      externalEventId: 'event_1',
+      etag: 'etag-1',
+      externalStatus: 'cancelled',
+      linkId: 'appointment_001',
+      parsed: { ok: false },
+      localDirty: false
+    });
+    expect(String(warn.mock.calls[0]?.[0])).toContain(
+      'calendar_sync_mirror_unreadable'
+    );
+    warn.mockRestore();
+  });
+
+  it.each([null, [], { mirrorId: 7 }])(
+    'never mistakes a fully unreadable mirror for an unseen event: %j',
+    async (data) => {
+      const warn = vi
+        .spyOn(console, 'warn')
+        .mockImplementation(() => undefined);
+      await expect(
+        mirrorStore(data).findMirror('synthetic_source', 'event_1')
+      ).resolves.toMatchObject({
+        unreadable: true,
+        etag: '',
+        externalStatus: 'confirmed',
+        localDirty: true
+      });
+      warn.mockRestore();
+    }
+  );
+
+  it('sends an event to review when its linked pilot record is unreadable', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const db = {
+      collection: () => ({
+        doc: () => ({
+          get: () =>
+            Promise.resolve({
+              exists: true,
+              updateTime: { seconds: 5, nanoseconds: 6 },
+              data: () => ({ appointmentId: 42, patientCode: 'A17' })
+            })
+        })
+      })
+    } as unknown as Firestore;
+    await expect(
+      new FirestoreCalendarSyncRepository(
+        db,
+        'synthetic'.repeat(8)
+      ).matchesManagedProjection('appointment_001', {
+        ok: false,
+        errors: ['title_missing']
+      })
+    ).resolves.toEqual({
+      matches: false,
+      unreadable: true,
+      readVersion: { seconds: 5, nanoseconds: 6 }
+    });
+    expect(String(warn.mock.calls[0]?.[0])).not.toContain('A17');
+    warn.mockRestore();
+  });
 });

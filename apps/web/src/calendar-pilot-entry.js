@@ -1,5 +1,6 @@
 import { assertRenderable } from '../public/modules/trusted-html.js';
 import { clearCoverForFocus } from '../public/modules/scroll-motion.js';
+import { showSessionEnded } from '../public/modules/session-ended.js';
 import { activateFormPlaceholders } from '../public/modules/form-placeholders.js';
 import { getApps, initializeApp } from 'firebase/app';
 import {
@@ -35,7 +36,8 @@ import {
   createReauthReuse,
   isRecoverableLoadError,
   normalizeTotpCode,
-  obtainFreshIdToken
+  obtainFreshIdToken,
+  WRONG_ACCOUNT_MESSAGE
 } from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
 import {
@@ -44,6 +46,7 @@ import {
   planCalendarScreen
 } from './calendar-pilot-views.js';
 import { promptReauthTotp } from './reauth-totp-dialog.js';
+import { clearSavedFirebaseSignIn } from './saved-firebase-sign-in.js';
 import {
   createAppointmentCancel,
   createBookingHandoff,
@@ -62,6 +65,10 @@ import {
   readableLabel,
   renderComparison,
   sourceLabels,
+  emptyListText,
+  incompleteListNotice,
+  oldestWait,
+  staleSyncNotice,
   syncMetrics,
   timeParts,
   whenSpans
@@ -85,21 +92,10 @@ function calendarPilotFirebaseApp(config) {
   return existing ?? initializeApp(config, CALENDAR_PILOT_FIREBASE_APP);
 }
 
+/** 只動這台電腦上的登入，不連網路：斷線或維護中也要做得完。 */
 export async function signOutCalendarPilotFirebase() {
   reauthReuse.clear();
-  const configResponse = await fetch(`${API}/calendar-session/client-config`, {
-    credentials: 'same-origin',
-    headers: { Accept: 'application/json' }
-  });
-  if (configResponse.ok !== true) {
-    const error = new Error('目前無法結束 Google 登入狀態。');
-    error.code = 'CALENDAR_PILOT_SIGNOUT_UNAVAILABLE';
-    throw error;
-  }
-  const config = await configResponse.json();
-  const authInstance = getAuth(calendarPilotFirebaseApp(config));
-  auth = authInstance;
-  await signOut(authInstance);
+  await (auth === undefined ? clearSavedFirebaseSignIn() : signOut(auth));
 }
 
 function escapeHtml(value) {
@@ -400,6 +396,18 @@ window.addEventListener('beauessence:reauth-discard', () =>
   reauthReuse.clear()
 );
 
+// 只有工作臺會要求重新登入。說明卡要先出現：登出一開始就會清掉登入狀態。登出沒完成
+// 時重新載入，開機流程會顯示「登出未完成」與重試。
+function endSessionAfterWrongAccount() {
+  showSessionEnded(WRONG_ACCOUNT_MESSAGE);
+  teardownCalendarPilotSessions({
+    deleteServerSession: () =>
+      request('/calendar-session', { method: 'DELETE' }),
+    signOut: () => signOutCalendarPilotFirebase(),
+    storage: sessionStorage
+  }).catch(() => location.reload());
+}
+
 async function freshIdToken() {
   const user = auth?.currentUser;
   if (!user) throw new Error('請先登入');
@@ -408,6 +416,7 @@ async function freshIdToken() {
     actorId: calendarPilotVerifiedActor()?.actorId,
     user,
     reuse: reauthReuse,
+    onWrongAccount: endSessionAfterWrongAccount,
     popup: async () => {
       const provider = new GoogleAuthProvider();
       provider.setCustomParameters({ prompt: 'select_account' });
@@ -1514,9 +1523,14 @@ async function renderApplication() {
   });
   if (sync !== undefined) {
     // 手機上同步指標收成一行摘要（點開看時間），桌機預設展開。
-    const health = HEALTH_LABELS[sync.health] ?? '未知';
+    const stale = staleSyncNotice(sync);
+    // 停了就不能再寫「同步正常」：伺服器的 health 只有下一次同步才會改。
+    const health =
+      stale !== '' && sync.lastSuccessfulSyncAt
+        ? '已停止'
+        : (HEALTH_LABELS[sync.health] ?? '未知');
     shell.querySelector('[data-sync-summary]').textContent =
-      `同步${health}・待審 ${sync.pendingCandidateCount}・衝突 ${sync.conflictCount}`;
+      `同步${health.replace(/^同步/, '')}・待審 ${sync.pendingCandidateCount}・衝突 ${sync.conflictCount}`;
     const statusGrid = shell.querySelector('[data-status-grid]');
     for (const [label, value] of syncMetrics(sync, health)) {
       const metric = document.createElement('div');
@@ -1529,6 +1543,13 @@ async function renderApplication() {
       metric.append(labelNode, ' ', valueNode);
       statusGrid.append(metric);
     }
+    if (stale !== '') {
+      const notice = document.createElement('p');
+      notice.className = 'cp-alert';
+      notice.dataset.staleSync = '';
+      notice.textContent = stale;
+      shell.querySelector('[data-sync-details]').after(notice);
+    }
   }
   if (plan.view === 'review' && !isPatient) {
     const candidateList = shell.querySelector('[data-candidates]');
@@ -1540,12 +1561,25 @@ async function renderApplication() {
           expiresAt: sync.expiresAt
         })
       );
-    if (candidates.length === 0) empty(candidateList, '目前沒有待審變更。');
+    const incomplete = incompleteListNotice(sync, candidates);
+    if (incomplete !== '') {
+      const notice = document.createElement('p');
+      notice.className = 'cp-alert';
+      notice.dataset.incompleteList = '';
+      notice.textContent = incomplete;
+      candidateList.before(notice);
+    } else if (candidates.length === 0)
+      empty(candidateList, emptyListText(sync));
     const candidateFilter = shell.querySelector('[data-candidate-filter]');
     // 篩選筆數寫在狀態列（role=status）：看得到，報讀器也會唸。
+    // 第一次同步完成前不寫「共 0 筆」。
     const countFiltered = (visible) =>
       candidateFilter.value === 'all'
-        ? `共 ${candidates.length} 筆`
+        ? candidates.length === 0 &&
+          !sync.lastSuccessfulSyncAt &&
+          staleSyncNotice(sync) !== ''
+          ? ''
+          : `共 ${candidates.length} 筆${oldestWait(candidates)}`
         : `${candidateFilter.selectedOptions[0]?.textContent}：${visible} 筆`;
     filterSummary = countFiltered(candidates.length);
     shell

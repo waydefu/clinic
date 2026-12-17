@@ -20,11 +20,14 @@ import {
 } from '@beauessence/domain';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 
-import { MAX_CALENDAR_SYNC_MUTATIONS } from './sync-engine.js';
+import {
+  MAX_CALENDAR_SYNC_MUTATIONS,
+  warnUnreadableRecord
+} from './sync-engine.js';
 import type {
   AuthoritativeAppointmentProjection,
   CalendarCandidateDraft,
-  CalendarMirrorRecord,
+  CalendarStoredMirror,
   CalendarSyncCommit,
   CalendarSyncConfiguration,
   CalendarSyncRepository,
@@ -81,6 +84,48 @@ function indexedPatientIds(
     : [];
 }
 
+/** Matches no rewrite rule in commitSync, so the stored candidate stays. */
+const UNREADABLE_CANDIDATE: ReturnType<
+  typeof CalendarPilotCandidateSyncRecordSchema.parse
+> = {};
+
+/** What still parses in a mirror that failed as a whole; never throws. */
+function salvageMirror(
+  sourceId: string,
+  externalEventId: string,
+  data: unknown
+): CalendarStoredMirror {
+  const raw =
+    typeof data === 'object' && data !== null
+      ? (data as Record<string, unknown>)
+      : {};
+  const fields = CalendarPilotMirrorRecordSchema.shape;
+  const etag = fields.etag.safeParse(raw['etag']);
+  const status = fields.externalStatus.safeParse(raw['externalStatus']);
+  const version = fields.sourceVersion.safeParse(raw['sourceVersion']);
+  const parsed = fields.parsed.safeParse(raw['parsed']);
+  const linkId = fields.linkId.safeParse(raw['linkId']);
+  return {
+    mirrorId: '',
+    sourceId,
+    externalEventId,
+    etag: etag.success ? etag.data : '',
+    externalStatus: status.success ? status.data : 'confirmed',
+    sourceVersion: version.success ? version.data : 0,
+    parsed: parsed.success
+      ? parsed.data
+      : { ok: false, errors: ['title_missing'] },
+    ...(linkId.success && linkId.data !== undefined
+      ? { linkId: linkId.data }
+      : {}),
+    // Unknown counts as edited here, so a later change is reviewed as a
+    // conflict instead of as a plain update.
+    localDirty: raw['localDirty'] !== false,
+    updatedAt: '',
+    unreadable: true
+  };
+}
+
 type StoredConfiguration = ReturnType<
   typeof CalendarPilotSourceConfigurationSchema.parse
 >;
@@ -88,7 +133,8 @@ type StoredConfiguration = ReturnType<
 function publicCandidate(
   candidate: CalendarCandidateDraft,
   suggestion?: SuggestedPatient,
-  eventRange?: { readonly startsAt: string; readonly endsAt: string }
+  eventRange?: { readonly startsAt: string; readonly endsAt: string },
+  deletedInGoogle = false
 ) {
   const parsed = candidate.parsed;
   const previous = candidate.previousParsed;
@@ -106,7 +152,9 @@ function publicCandidate(
     displayLabel: parsed.ok
       ? parsed.displayLabel
       : candidate.kind === 'unmatched'
-        ? '未對應事件'
+        ? deletedInGoogle
+          ? 'Google 上已刪除的事件'
+          : '未對應事件'
         : candidate.kind === 'invalid_format'
           ? '格式需修正'
           : '診所預約',
@@ -219,7 +267,7 @@ export class FirestoreCalendarSyncRepository
   public async findMirror(
     sourceId: string,
     externalEventId: string
-  ): Promise<CalendarMirrorRecord | undefined> {
+  ): Promise<CalendarStoredMirror | undefined> {
     const query = await this.db
       .collection(MIRRORS)
       .where('sourceId', '==', sourceId)
@@ -227,10 +275,16 @@ export class FirestoreCalendarSyncRepository
       .limit(1)
       .get();
     if (query.empty) return undefined;
-    const { linkId, ...mirror } = parseCalendarPilotRecord(
-      CalendarPilotMirrorRecordSchema,
-      query.docs[0]!.data()
-    );
+    // An unreadable stored mirror keeps the fields that still parse, so a
+    // deleted event is not mistaken for one never seen; the next commit
+    // rewrites it. The read itself still fails on a storage error above.
+    const data: unknown = query.docs[0]!.data();
+    const stored = CalendarPilotMirrorRecordSchema.safeParse(data);
+    if (!stored.success) {
+      warnUnreadableRecord('calendar_sync_mirror_unreadable');
+      return salvageMirror(sourceId, externalEventId, data);
+    }
+    const { linkId, ...mirror } = stored.data;
     return {
       ...mirror,
       ...(linkId === undefined ? {} : { linkId })
@@ -253,10 +307,20 @@ export class FirestoreCalendarSyncRepository
             seconds: appointment.updateTime.seconds,
             nanoseconds: appointment.updateTime.nanoseconds
           };
-    const data = parseCalendarPilotRecord(
-      CalendarPilotAppointmentRecordSchema,
+    const stored = CalendarPilotAppointmentRecordSchema.safeParse(
       appointment.data()
     );
+    if (!stored.success) {
+      // One unreadable linked record sends its event to review; it must not
+      // stop the batch. The version still guards the commit.
+      warnUnreadableRecord('calendar_sync_appointment_unreadable');
+      return {
+        matches: false,
+        unreadable: true as const,
+        ...(readVersion === undefined ? {} : { readVersion })
+      };
+    }
+    const data = stored.data;
     const matches = !parsed.ok
       ? data['status'] === 'cancelled'
       : parsed.kind === 'appointment' &&
@@ -267,6 +331,22 @@ export class FirestoreCalendarSyncRepository
         data['startsAt'] === parsed.startsAt &&
         data['endsAt'] === parsed.endsAt;
     return { matches, ...(readVersion === undefined ? {} : { readVersion }) };
+  }
+
+  public async hasPendingClinicProjection(
+    appointmentId: string
+  ): Promise<boolean> {
+    // Two equality filters need no composite index. Bounded: one appointment
+    // has a handful of jobs; any in-flight one is enough.
+    const jobs = await this.db
+      .collection('outbox_jobs')
+      .where('appointmentId', '==', appointmentId)
+      .where('status', 'in', ['pending', 'in_progress'])
+      .limit(20)
+      .get();
+    return jobs.docs.some(
+      (job) => job.data()['type'] === 'calendar_projection_requested'
+    );
   }
 
   public async loadAuthoritativeAppointment(
@@ -411,19 +491,22 @@ export class FirestoreCalendarSyncRepository
             )
           )
       );
+      // An unreadable candidate is left exactly as stored: it may hold a
+      // decision. The review list tells staff that some entries are missing.
       const existingCandidates = new Map(
         candidateDocuments
           .filter((document) => document.exists)
-          .map(
-            (document) =>
-              [
-                document.id,
-                parseCalendarPilotRecord(
-                  CalendarPilotCandidateSyncRecordSchema,
-                  document.data()
-                )
-              ] as const
-          )
+          .map((document) => {
+            const stored = CalendarPilotCandidateSyncRecordSchema.safeParse(
+              document.data()
+            );
+            if (!stored.success)
+              warnUnreadableRecord('calendar_sync_candidate_unreadable');
+            return [
+              document.id,
+              stored.success ? stored.data : UNREADABLE_CANDIDATE
+            ] as const;
+          })
       );
 
       const supersededAt = new Map(
@@ -568,7 +651,8 @@ export class FirestoreCalendarSyncRepository
               publicCandidate(
                 mutation.candidate,
                 suggestion,
-                mutation.unmatchedRange ?? mutation.proposedRange
+                mutation.unmatchedRange ?? mutation.proposedRange,
+                mutation.mirror.externalStatus === 'cancelled'
               )
             );
             transaction.create(this.db.collection(AUDITS).doc(randomUUID()), {
@@ -591,7 +675,8 @@ export class FirestoreCalendarSyncRepository
               publicCandidate(
                 mutation.candidate,
                 suggestion,
-                mutation.unmatchedRange ?? mutation.proposedRange
+                mutation.unmatchedRange ?? mutation.proposedRange,
+                mutation.mirror.externalStatus === 'cancelled'
               )
             );
             transaction.create(this.db.collection(AUDITS).doc(randomUUID()), {

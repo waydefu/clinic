@@ -5,8 +5,10 @@ import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 
 import {
+  chooseCalendarSlot,
   createBooking,
   login,
+  openDisclosure,
   suppressDailyNotice
 } from './support/workbench.js';
 
@@ -406,10 +408,11 @@ test.describe('動效系統', () => {
       await page.locator('#booking-birth-month').fill('05');
       await page.locator('#booking-birth-day').fill('20');
       await page.locator('#booking-nationality').selectOption('domestic');
+      await page.locator('#booking-notice-channel').selectOption('front_desk');
       await page.locator('#booking-kind').selectOption('initial');
       // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
       await page.locator('#booking-items [data-booking-item]').first().check();
-      await page.locator('#slots [data-select-slot]').first().click();
+      await chooseCalendarSlot(page.locator('#slots'));
       await page.locator('#booking-form button[type="submit"]').click();
       await expect(page.locator('#status')).toContainText('預約已建立');
       await page.locator('#appointment-status-filter').selectOption('all');
@@ -492,10 +495,11 @@ test.describe('動效系統', () => {
       await page.locator('#booking-birth-month').fill('05');
       await page.locator('#booking-birth-day').fill('20');
       await page.locator('#booking-nationality').selectOption('domestic');
+      await page.locator('#booking-notice-channel').selectOption('front_desk');
       await page.locator('#booking-kind').selectOption('initial');
       // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
       await page.locator('#booking-items [data-booking-item]').first().check();
-      await page.locator('#slots [data-select-slot]').first().click();
+      await chooseCalendarSlot(page.locator('#slots'));
       await page.locator('#booking-form button[type="submit"]').click();
       await expect(page.locator('#status')).toContainText('預約已建立');
       await page.locator('#appointment-status-filter').selectOption('all');
@@ -729,6 +733,9 @@ for (const theme of THEMES) {
       await expect(
         page.locator('[data-appointment-card]').first()
       ).toBeVisible();
+      // 月曆只在打開建立預約時才載入。
+      await openDisclosure(page, '#booking-workflow');
+      await expect(page.locator('#slots .sc-day').first()).toBeVisible();
       await setTheme(page, theme);
       await page.evaluate(() => {
         document
@@ -743,7 +750,7 @@ for (const theme of THEMES) {
           '#booking-nationality',
           '#appointment-search',
           '#appointment-status-filter',
-          '#slots [data-select-slot]'
+          '#slots .sc-day:not(.is-empty)'
         ])
           expectField(await measure(page, selector), `${width} ${selector}`);
         for (const selector of [

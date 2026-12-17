@@ -10,6 +10,7 @@ import {
   candidateSubject,
   compareRows,
   displayTime,
+  emptyListText,
   outcomeMessage,
   patientLabel,
   rangeParts,
@@ -17,6 +18,9 @@ import {
   slotDays,
   sourceLabel,
   sourceLabels,
+  incompleteListNotice,
+  oldestWait,
+  staleSyncNotice,
   syncMetrics,
   whenChunks
 } from './calendar-pilot-review.js';
@@ -272,6 +276,89 @@ describe('calendar review sync metrics', () => {
     );
     expect(metrics['上次同步（台北）']).toBe('尚未同步');
     expect(metrics['下次同步（台北）']).toBe('尚未排定');
+  });
+});
+
+// P26: an empty list must not read as "nothing new" when the sync has stopped.
+describe('stopped sync and long-waiting candidates', () => {
+  const now = Date.parse('2030-09-04T01:00:00.000Z');
+  const ago = (minutes: number) =>
+    new Date(now - minutes * 60_000).toISOString();
+  const synced = (minutes: number, health = 'healthy') =>
+    staleSyncNotice({ health, lastSuccessfulSyncAt: ago(minutes) }, now);
+
+  it('stays quiet up to ten minutes, then says how long it has been', () => {
+    expect(synced(10)).toBe('');
+    expect(synced(11)).toContain('已經 11 分鐘沒有同步');
+    expect(synced(3 * 60 + 5)).toContain('已經 3 小時沒有同步');
+    expect(synced(50 * 60)).toContain('已經 2 天沒有同步');
+  });
+
+  it('says a first sync is not finished, and leaves an ended test alone', () => {
+    const none = (health: string) =>
+      staleSyncNotice({ health, lastSuccessfulSyncAt: null }, now);
+    expect(none('syncing')).toContain('還沒有同步完成');
+    expect(none('healthy')).toBe('');
+    const waiting = (minutes: number) =>
+      staleSyncNotice(
+        {
+          health: 'syncing',
+          lastSuccessfulSyncAt: null,
+          nextScheduledSyncAt: ago(minutes)
+        },
+        now
+      );
+    expect(waiting(5)).not.toContain('請通知管理者');
+    expect(waiting(11)).toContain('請通知管理者');
+    expect(synced(5000, 'expired')).toBe('');
+  });
+
+  it('never calls an empty list done before a first sync or after a stop', () => {
+    const empty = (health: string, lastSuccessfulSyncAt: string | null) =>
+      emptyListText({ health, lastSuccessfulSyncAt }, now);
+    expect(empty('healthy', ago(5))).toBe('目前沒有待審變更。');
+    expect(empty('syncing', null)).toContain('還在等第一次同步');
+    expect(empty('healthy', ago(180))).toContain('還沒讀進來');
+    for (const text of [empty('syncing', null), empty('healthy', ago(180))])
+      expect(text).not.toContain('沒有待審');
+  });
+
+  it('gives the days the oldest candidate has waited, from one day up', () => {
+    const rows = (...minutes: number[]) =>
+      minutes.map((value) => ({ createdAt: ago(value) }));
+    expect(oldestWait(rows(5, 3 * 1440 + 1, 1440), now)).toBe(
+      '，最早的一筆已經放了 3 天'
+    );
+    expect(oldestWait(rows(1439), now)).toBe('');
+    expect(oldestWait([], now)).toBe('');
+  });
+});
+
+describe('incomplete candidate list', () => {
+  const sync = { pendingCandidateCount: 1, conflictCount: 1 };
+  const rows = (count: number, status: string) =>
+    Array.from({ length: count }, () => ({ status }));
+
+  it('stays quiet when every counted candidate is listed', () => {
+    expect(
+      incompleteListNotice(sync, [
+        ...rows(1, 'pending'),
+        ...rows(1, 'conflict'),
+        ...rows(3, 'unmatched')
+      ])
+    ).toBe('');
+  });
+
+  it('says how many counted candidates are missing from the list', () => {
+    expect(incompleteListNotice(sync, rows(1, 'pending'))).toContain(
+      '還有 1 筆沒有列出來'
+    );
+  });
+
+  it('says the page is full when it reaches the limit', () => {
+    expect(incompleteListNotice(sync, rows(100, 'unmatched'))).toContain(
+      '最多列出 100 筆'
+    );
   });
 });
 

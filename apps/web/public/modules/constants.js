@@ -96,6 +96,16 @@ export const WORKBENCH_PROCEDURES = Object.freeze([
   { id: 'procedure_soft_palate', label: '軟顎懸壅垂' }
 ]);
 
+// 櫃台可登記的全部項目：療程加上客人自己能選的項目（P16：代約時要選得到止鼾）。
+// 建立預約、清單與本機原型共用這一份。
+export const BOOKABLE_ITEMS = Object.freeze([
+  ...WORKBENCH_PROCEDURES,
+  ...PATIENT_SERVICES
+]);
+
+// 一筆預約最多登記幾項；與 packages/contracts 的 serviceIds 上限一致，超過伺服器會拒絕。
+export const MAX_BOOKING_ITEMS = 5;
+
 export const BOOKING_NOTE_TAGS = Object.freeze([
   { id: 'same_day', label: '當天到' },
   { id: 'overseas', label: '國外客' },
@@ -106,31 +116,9 @@ export const BOOKING_NOTE_TAGS = Object.freeze([
 // 櫃台的營運註記詞彙（誰當天到、誰是國外客），由櫃台判斷後填寫；這一組是患者
 // 對這次門診說的話。合成一份會讓稽核分不出「櫃台認定」與「患者自述」。
 // 國籍改由獨立的本國／外國欄位表達（BOOKING-MINIMIZATION-2026-09-22），所以
-// 「外籍人士」不再是這裡的選項；舊紀錄上的標籤由 LEGACY_REQUEST_TAGS 顯示。
+// 「外籍人士」不再是這裡的選項；舊紀錄上的標籤由 admin-view.js 的 LEGACY_REQUEST_TAGS 顯示。
 export const PATIENT_REQUEST_TAGS = Object.freeze([
   { id: 'same_day_procedure', label: '希望當日接受手術' }
-]);
-
-/** 只用於顯示舊紀錄，新預約不會再出現這些選項。 */
-export const LEGACY_REQUEST_TAGS = Object.freeze([
-  ...PATIENT_REQUEST_TAGS,
-  { id: 'foreign_national', label: '外籍人士' }
-]);
-
-// 紙本初診基本資料表第五列「如何得知診所訊息」（20260514 版）。
-// 2026-09-22 起新預約不再收集（BOOKING-MINIMIZATION-2026-09-22），這份清單只用於
-// 顯示舊紀錄上的來源。
-export const PATIENT_SOURCE_TAGS = Object.freeze([
-  { id: 'web_search', label: '網路搜尋' },
-  { id: 'official_site', label: '診所官網' },
-  { id: 'instagram', label: 'Instagram' },
-  { id: 'facebook', label: 'Facebook' },
-  { id: 'forum', label: '論壇' },
-  { id: 'threads', label: 'Threads' },
-  { id: 'passing_by', label: '路過' },
-  { id: 'friend_referral', label: '親友介紹', needsReferrer: true },
-  { id: 'staff_referral', label: '員工介紹', needsReferrer: true },
-  { id: 'other', label: '其他' }
 ]);
 
 export const FOLLOW_UP_NOTE_TAGS = Object.freeze([

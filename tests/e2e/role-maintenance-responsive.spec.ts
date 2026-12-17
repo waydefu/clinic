@@ -1,6 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
-import { finishVisit, login } from './support/workbench.js';
+import { chooseCalendarSlot, finishVisit, login } from './support/workbench.js';
 
 // 這份 spec 自己決定何時清空瀏覽器狀態，所以下面每個 login 都帶 `fresh: false`。
 // 角色邊界的測試會先以 admin 建好資料、登出、再以 front 登入——登入時順手清掉
@@ -42,9 +42,10 @@ async function createCompletedVisit(page: Page): Promise<string> {
   await page.locator('#booking-birth-month').fill('05');
   await page.locator('#booking-birth-day').fill('20');
   await page.locator('#booking-nationality').selectOption('domestic');
+  await page.locator('#booking-notice-channel').selectOption('front_desk');
   // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
   await page.locator('#booking-items [data-booking-item]').first().check();
-  await page.locator('#slots [data-select-slot]').first().click();
+  await chooseCalendarSlot(page.locator('#slots'));
   await page.locator('#booking-form button[type="submit"]').click();
   await expect(page.locator('#status')).toContainText('預約已建立');
   await page.locator('#appointment-status-filter').selectOption('all');
@@ -236,9 +237,10 @@ test.describe('行動版 header 與重排', () => {
     await page.locator('#booking-birth-month').fill('05');
     await page.locator('#booking-birth-day').fill('20');
     await page.locator('#booking-nationality').selectOption('domestic');
+    await page.locator('#booking-notice-channel').selectOption('front_desk');
     // 療程自 2026-07-27 起可複選，且至少要一項（W5）。
     await page.locator('#booking-items [data-booking-item]').first().check();
-    await page.locator('#slots [data-select-slot]').first().click();
+    await chooseCalendarSlot(page.locator('#slots'));
     await page.locator('#booking-form button[type="submit"]').click();
     await expect(page.locator('#status')).toContainText('預約已建立');
     const state = await callSyntheticStore<{

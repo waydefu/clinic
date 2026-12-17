@@ -1,13 +1,21 @@
 import { createHmac } from 'node:crypto';
 
 import {
+  CALENDAR_LINK_PROPERTY,
+  CALENDAR_PROJECTION_SOURCE,
+  CALENDAR_PROJECTION_VERSION_PROPERTY,
+  CALENDAR_SOURCE_PROPERTY,
+  CALENDAR_STATUS_PROPERTY,
+  clinicProjectionVersion,
   extractCalendarContact,
   extractCalendarEventRange,
+  isCalendarLinkId,
   isSelfProjectedCalendarEcho,
   isSelfProjectedFollowUpReminder,
   isUtcIsoTimestamp,
   parseCalendarEntry,
   planCalendarInboundDetection,
+  privateCalendarProperty,
   resolveCalendarEventIdentity,
   type CalendarEntryValidationCode,
   type CalendarContactSuggestion,
@@ -37,6 +45,8 @@ export const MAX_CALENDAR_SYNC_MUTATIONS = 20;
 
 export interface CalendarEventPage {
   readonly events: readonly ExternalCalendarEvent[];
+  /** Events the reader dropped: no usable id, etag or status. */
+  readonly malformedEvents?: number;
   readonly nextPageToken?: string;
   readonly nextSyncToken?: string;
 }
@@ -94,6 +104,12 @@ export interface CalendarMirrorRecord {
   readonly linkId?: string;
   readonly localDirty: boolean;
   readonly updatedAt: string;
+}
+
+/** A stored mirror; `unreadable` keeps only the fields that could be read. */
+export interface CalendarStoredMirror extends CalendarMirrorRecord {
+  /** Set when the record failed to parse; `etag` may then be blank. */
+  readonly unreadable?: true;
 }
 
 export interface CalendarCandidateDraft {
@@ -196,7 +212,7 @@ export interface CalendarSyncRepository {
   findMirror(
     sourceId: string,
     externalEventId: string
-  ): Promise<CalendarMirrorRecord | undefined>;
+  ): Promise<CalendarStoredMirror | undefined>;
   matchesManagedProjection(
     linkId: string,
     parsed: ParsedCalendarEntry
@@ -206,10 +222,18 @@ export interface CalendarSyncRepository {
       readonly seconds: number;
       readonly nanoseconds: number;
     };
+    /** The linked record could not be read, so it never counts as a match. */
+    readonly unreadable?: true;
   }>;
   loadAuthoritativeAppointment(
     appointmentId: string
   ): Promise<AuthoritativeAppointmentProjection | undefined>;
+  /**
+   * Whether a Calendar projection job for the appointment is still waiting to
+   * be delivered (`pending` or `in_progress`). Dead-lettered and completed
+   * jobs do not count.
+   */
+  hasPendingClinicProjection(appointmentId: string): Promise<boolean>;
   commitSync(commit: CalendarSyncCommit): Promise<void>;
   clearSyncToken(
     sourceId: string,
@@ -226,7 +250,7 @@ export interface CalendarSyncSummary {
   readonly skipped: number;
   /** Non-cancelled events whose title or time did not parse (invalid_format). */
   readonly parseFailures: number;
-  /** Events dropped because id or etag was blank; they cannot be mirrored. */
+  /** Events dropped because id or etag was blank or the event was unreadable. */
   readonly malformed: number;
   readonly rebuiltAfterExpiredToken: boolean;
   readonly completedAt: string;
@@ -234,20 +258,50 @@ export interface CalendarSyncSummary {
 
 const PAST_WINDOW_DAYS = 30;
 const FUTURE_WINDOW_DAYS = 60;
-const LINK_PROPERTY = 'beauessenceLinkId';
+
+const repositoryErrors = new WeakSet<object>();
+
+/** Marks a repository failure so per-event isolation never swallows it. */
+async function fromRepository<T>(read: Promise<T>): Promise<T> {
+  try {
+    return await read;
+  } catch (error) {
+    if (typeof error === 'object' && error !== null)
+      repositoryErrors.add(error);
+    throw error;
+  }
+}
+
+function isInfrastructureError(error: unknown): boolean {
+  return typeof error !== 'object' || error === null
+    ? true
+    : repositoryErrors.has(error);
+}
+
+/** Shared by every skipped-record warning, so one log filter finds them all. */
+export const CALENDAR_SYNC_UNREADABLE_CODE = 'calendar_record_unreadable';
+
+/** Names the record kind and the error class only, never its content. */
+export function warnUnreadableRecord(
+  event: string,
+  details: { readonly errorName?: string; readonly count?: number } = {}
+): void {
+  console.warn(
+    JSON.stringify({
+      severity: 'WARNING',
+      service: 'calendar-pilot-worker',
+      errorCode: CALENDAR_SYNC_UNREADABLE_CODE,
+      event,
+      ...details
+    })
+  );
+}
 
 function opaqueId(key: string, namespace: string, value: string): string {
   return createHmac('sha256', key)
     .update(`${namespace}\u0000${value}`)
     .digest('hex')
     .slice(0, 32);
-}
-
-function parseLinkId(event: ExternalCalendarEvent): string | undefined {
-  const value = event.extendedProperties?.private?.[LINK_PROPERTY];
-  return typeof value === 'string' && /^[A-Za-z0-9_-]{1,128}$/.test(value)
-    ? value
-    : undefined;
 }
 
 function invalidCancelledEntry(): ParsedCalendarEntry {
@@ -261,6 +315,33 @@ function looksLikePilotTitle(summary: unknown): boolean {
   return (
     typeof summary === 'string' &&
     (summary.startsWith('[預約]') || summary.startsWith('[忙碌]'))
+  );
+}
+
+/**
+ * The event still carries the time our worker last wrote: its projection
+ * version embeds appointment, status and start, so a Google-side move no
+ * longer matches the (unchanged) private markers.
+ */
+function isUntouchedProjection(
+  event: ExternalCalendarEvent,
+  appointmentId: string,
+  range: { readonly startsAt: string } | undefined
+): boolean {
+  const status = privateCalendarProperty(event, CALENDAR_STATUS_PROPERTY);
+  return (
+    event.status !== 'cancelled' &&
+    range !== undefined &&
+    status !== undefined &&
+    privateCalendarProperty(event, CALENDAR_SOURCE_PROPERTY) ===
+      CALENDAR_PROJECTION_SOURCE &&
+    privateCalendarProperty(event, CALENDAR_LINK_PROPERTY) === appointmentId &&
+    privateCalendarProperty(event, CALENDAR_PROJECTION_VERSION_PROPERTY) ===
+      clinicProjectionVersion({
+        appointmentId,
+        appointmentStatus: status,
+        startsAt: range.startsAt
+      })
   );
 }
 
@@ -366,6 +447,14 @@ export class CalendarSyncEngine {
       ) {
         throw new Error('Calendar terminal page has no valid nextSyncToken.');
       }
+      if (page.malformedEvents !== undefined && page.malformedEvents > 0) {
+        seen += page.malformedEvents;
+        skipped += page.malformedEvents;
+        malformed += page.malformedEvents;
+        warnUnreadableRecord('calendar_sync_event_malformed', {
+          count: page.malformedEvents
+        });
+      }
       let mutations: CalendarMirrorMutation[] = [];
       for (const event of page.events) {
         if (mutations.length === MAX_CALENDAR_SYNC_MUTATIONS) {
@@ -378,225 +467,302 @@ export class CalendarSyncEngine {
           mutations = [];
         }
         seen += 1;
-        if (event.id.trim() === '' || event.etag.trim() === '') {
-          skipped += 1;
-          malformed += 1;
-          continue;
-        }
-        const existing = await this.repository.findMirror(
-          configuration.activeSourceId,
-          event.id
-        );
-        if (
-          existing?.etag === event.etag &&
-          existing.externalStatus === event.status
-        ) {
-          skipped += 1;
-          continue;
-        }
+        try {
+          if (event.id.trim() === '' || event.etag.trim() === '') {
+            skipped += 1;
+            malformed += 1;
+            continue;
+          }
+          const existing = await fromRepository(
+            this.repository.findMirror(configuration.activeSourceId, event.id)
+          );
+          const unchanged =
+            existing?.etag === event.etag &&
+            existing.externalStatus === event.status;
+          if (unchanged && existing.unreadable !== true) {
+            skipped += 1;
+            continue;
+          }
+          if (existing?.unreadable === true) malformed += 1;
 
-        const parsed =
-          event.status === 'cancelled'
-            ? (existing?.parsed ?? invalidCancelledEntry())
-            : parseCalendarEntry(event, configuration.knownPatientCodes);
-        if (event.status !== 'cancelled' && !parsed.ok) parseFailures += 1;
-        const identity = resolveCalendarEventIdentity(event);
-        const clinicAppointmentId =
-          identity.logicalKind === 'appointment'
-            ? identity.appointmentId
-            : undefined;
-        const liveAppointment =
-          clinicAppointmentId === undefined
-            ? undefined
-            : await this.repository.loadAuthoritativeAppointment(
-                clinicAppointmentId
-              );
-        const appointmentGuard =
-          clinicAppointmentId === undefined
-            ? {}
-            : {
-                appointmentGuard: {
-                  appointmentId: clinicAppointmentId,
-                  ...(liveAppointment === undefined
-                    ? {}
-                    : { expected: liveAppointment })
-                }
-              };
-        const selfProjectedEcho =
-          identity.logicalKind === 'follow_up_reminder'
-            ? identity.appointmentId !== undefined &&
-              isSelfProjectedFollowUpReminder({
-                event,
-                sourceAppointmentId: identity.appointmentId
-              })
-            : liveAppointment !== undefined &&
-              isSelfProjectedCalendarEcho({
-                event,
-                appointmentId: liveAppointment.appointmentId,
-                appointmentStatus: liveAppointment.status,
-                startsAt: liveAppointment.startsAt
-              });
-        const range = extractCalendarEventRange(event);
-        const detection = planCalendarInboundDetection({
-          selfProjectedEcho,
-          ...(clinicAppointmentId === undefined
-            ? {}
-            : { appointmentId: clinicAppointmentId }),
-          ...(identity.logicalKind === undefined
-            ? {}
-            : { logicalKind: identity.logicalKind }),
-          eventCancelled: event.status === 'cancelled',
-          ...(liveAppointment === undefined
-            ? {}
-            : {
-                liveAppointment: {
+          const parsed =
+            event.status === 'cancelled'
+              ? (existing?.parsed ?? invalidCancelledEntry())
+              : parseCalendarEntry(event, configuration.knownPatientCodes);
+          if (event.status !== 'cancelled' && !parsed.ok) parseFailures += 1;
+          const identity = resolveCalendarEventIdentity(event);
+          const clinicAppointmentId =
+            identity.logicalKind === 'appointment'
+              ? identity.appointmentId
+              : undefined;
+          const liveAppointment =
+            clinicAppointmentId === undefined
+              ? undefined
+              : await fromRepository(
+                  this.repository.loadAuthoritativeAppointment(
+                    clinicAppointmentId
+                  )
+                );
+          const appointmentGuard =
+            clinicAppointmentId === undefined
+              ? {}
+              : {
+                  appointmentGuard: {
+                    appointmentId: clinicAppointmentId,
+                    ...(liveAppointment === undefined
+                      ? {}
+                      : { expected: liveAppointment })
+                  }
+                };
+          const selfProjectedEcho =
+            identity.logicalKind === 'follow_up_reminder'
+              ? identity.appointmentId !== undefined &&
+                isSelfProjectedFollowUpReminder({
+                  event,
+                  sourceAppointmentId: identity.appointmentId
+                })
+              : liveAppointment !== undefined &&
+                isSelfProjectedCalendarEcho({
+                  event,
                   appointmentId: liveAppointment.appointmentId,
-                  status: liveAppointment.status,
+                  appointmentStatus: liveAppointment.status,
                   startsAt: liveAppointment.startsAt
-                }
-              }),
-          ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })
-        });
-        let kind = candidateKind(existing, event.status, parsed);
-        if (detection.action === 'skip_echo') kind = undefined;
-        else if (
-          detection.status === 'unmatched' &&
-          !looksLikePilotTitle(event.summary) &&
-          existing?.parsed.ok !== true
-        )
-          kind = 'unmatched';
-        else if (
-          detection.action === 'candidate' &&
-          detection.status === 'pending' &&
-          detection.changeType === 'reschedule'
-        )
-          kind = 'update_appointment';
-        else if (
-          detection.action === 'candidate' &&
-          detection.status === 'pending' &&
-          detection.changeType === 'delete'
-        )
-          kind = 'cancel_appointment';
-        const mirrorId = opaqueId(
-          configuration.pseudonymKey,
-          'mirror',
-          `${configuration.activeSourceId}:${event.id}`
-        );
-        const linkId = parseLinkId(event) ?? identity.linkId;
-        const managedLink = linkId ?? existing?.linkId ?? clinicAppointmentId;
-        const projection =
-          managedLink === undefined
-            ? undefined
-            : await this.repository.matchesManagedProjection(
-                managedLink,
-                parsed
-              );
-        const managedProjectionMatch = projection?.matches === true;
-        // The match read happened outside the commit transaction; carry its
-        // version so the commit can revalidate the same document.
-        const managedProjectionGuard =
-          managedLink === undefined || projection === undefined
-            ? {}
-            : {
-                managedProjectionGuard: {
-                  linkId: managedLink,
-                  ...(projection.readVersion === undefined
-                    ? {}
-                    : { readVersion: projection.readVersion })
-                }
-              };
-        const mirror: CalendarMirrorRecord = {
-          mirrorId,
-          sourceId: configuration.activeSourceId,
-          externalEventId: event.id,
-          etag: event.etag,
-          externalStatus: event.status,
-          sourceVersion: configuration.sourceVersion,
-          parsed,
-          ...(managedLink === undefined ? {} : { linkId: managedLink }),
-          localDirty:
-            managedProjectionMatch || selfProjectedEcho
-              ? false
-              : (existing?.localDirty ?? false),
-          updatedAt: now
-        };
-        const supersedes =
-          existing === undefined
-            ? {}
-            : {
-                supersedesCandidateId: opaqueId(
-                  configuration.pseudonymKey,
-                  'candidate',
-                  `${mirrorId}:${existing.etag}:${existing.externalStatus}`
-                )
-              };
-        if (kind === undefined || managedProjectionMatch || selfProjectedEcho) {
+                });
+          const range = extractCalendarEventRange(event);
+          const detection = planCalendarInboundDetection({
+            selfProjectedEcho,
+            ...(clinicAppointmentId === undefined
+              ? {}
+              : { appointmentId: clinicAppointmentId }),
+            ...(identity.logicalKind === undefined
+              ? {}
+              : { logicalKind: identity.logicalKind }),
+            eventCancelled: event.status === 'cancelled',
+            ...(liveAppointment === undefined
+              ? {}
+              : {
+                  liveAppointment: {
+                    appointmentId: liveAppointment.appointmentId,
+                    status: liveAppointment.status,
+                    startsAt: liveAppointment.startsAt
+                  }
+                }),
+            ...(range === undefined ? {} : { proposedStartsAt: range.startsAt })
+          });
+          // F-W12-43: the clinic already moved or cancelled the booking and the
+          // outbox has not told Google yet, so an event that is still an
+          // untouched projection of an earlier state is our own stale write, not
+          // a Google edit. Read after the live appointment: the job is written in
+          // the same transaction as the change, so a job read here is never older
+          // than that read, and a change after both reads fails the
+          // appointmentGuard at commit. An event without our markers, or moved
+          // away from the time they record, still opens a candidate. If the
+          // job later dead-letters, the outbox alert reports it, not this review.
+          const stalePendingProjection =
+            detection.action === 'candidate' &&
+            detection.status === 'pending' &&
+            detection.changeType === 'reschedule' &&
+            isUntouchedProjection(event, detection.appointmentId, range) &&
+            (await fromRepository(
+              this.repository.hasPendingClinicProjection(
+                detection.appointmentId
+              )
+            ));
+          let kind = candidateKind(existing, event.status, parsed);
+          if (detection.action === 'skip_echo' || stalePendingProjection)
+            kind = undefined;
+          else if (
+            detection.status === 'unmatched' &&
+            event.status !== 'cancelled' &&
+            !looksLikePilotTitle(event.summary) &&
+            existing?.parsed.ok !== true
+          )
+            kind = 'unmatched';
+          else if (
+            detection.action === 'candidate' &&
+            detection.status === 'pending' &&
+            detection.changeType === 'reschedule'
+          )
+            kind = 'update_appointment';
+          else if (
+            detection.action === 'candidate' &&
+            detection.status === 'pending' &&
+            detection.changeType === 'delete'
+          )
+            kind = 'cancel_appointment';
+          const mirrorId = opaqueId(
+            configuration.pseudonymKey,
+            'mirror',
+            `${configuration.activeSourceId}:${event.id}`
+          );
+          // The event id is the identity proof when it decodes; a stored link
+          // that names another appointment is not used.
+          const storedLink =
+            isCalendarLinkId(existing?.linkId) &&
+            (identity.appointmentId === undefined ||
+              existing.linkId === identity.appointmentId)
+              ? existing.linkId
+              : undefined;
+          let managedLink =
+            identity.linkId ?? storedLink ?? clinicAppointmentId;
+          // A link without a decodable event id belongs to the legacy records
+          // only. If it names a clinic appointment, the event stays unmatched
+          // and carries no appointment id.
+          if (
+            identity.appointmentId === undefined &&
+            managedLink !== undefined &&
+            (await fromRepository(
+              this.repository.loadAuthoritativeAppointment(managedLink)
+            )) !== undefined
+          ) {
+            managedLink = undefined;
+            if (kind !== undefined)
+              kind = event.status === 'cancelled' ? undefined : 'unmatched';
+          }
+          // The stored mirror no longer says what the deleted event was, so
+          // whether it was a booking is unknown. Staff decide instead of the
+          // deletion passing unseen.
+          const unknownDeletion =
+            existing?.unreadable === true &&
+            !existing.parsed.ok &&
+            existing.externalStatus !== 'cancelled' &&
+            event.status === 'cancelled' &&
+            identity.logicalKind === undefined;
+          if (unknownDeletion) kind = 'unmatched';
+          // Nothing changed since the mirror and its candidate were committed
+          // together: only the mirror is rewritten.
+          if (unchanged) kind = undefined;
+          const projection =
+            managedLink === undefined
+              ? undefined
+              : await fromRepository(
+                  this.repository.matchesManagedProjection(managedLink, parsed)
+                );
+          if (projection?.unreadable === true) malformed += 1;
+          const managedProjectionMatch = projection?.matches === true;
+          // The match read happened outside the commit transaction; carry its
+          // version so the commit can revalidate the same document.
+          const managedProjectionGuard =
+            managedLink === undefined || projection === undefined
+              ? {}
+              : {
+                  managedProjectionGuard: {
+                    linkId: managedLink,
+                    ...(projection.readVersion === undefined
+                      ? {}
+                      : { readVersion: projection.readVersion })
+                  }
+                };
+          const mirror: CalendarMirrorRecord = {
+            mirrorId,
+            sourceId: configuration.activeSourceId,
+            externalEventId: event.id,
+            etag: event.etag,
+            externalStatus: event.status,
+            sourceVersion: configuration.sourceVersion,
+            parsed,
+            ...(managedLink === undefined ? {} : { linkId: managedLink }),
+            localDirty:
+              managedProjectionMatch || selfProjectedEcho
+                ? false
+                : (existing?.localDirty ?? false),
+            updatedAt: now
+          };
+          const supersedes =
+            existing === undefined || existing.etag === '' || unchanged
+              ? {}
+              : {
+                  supersedesCandidateId: opaqueId(
+                    configuration.pseudonymKey,
+                    'candidate',
+                    `${mirrorId}:${existing.etag}:${existing.externalStatus}`
+                  )
+                };
+          if (
+            kind === undefined ||
+            managedProjectionMatch ||
+            selfProjectedEcho
+          ) {
+            mutations.push({
+              mirror,
+              ...appointmentGuard,
+              ...managedProjectionGuard,
+              ...supersedes
+            });
+            skipped += 1;
+            continue;
+          }
+
+          const candidateId = opaqueId(
+            configuration.pseudonymKey,
+            'candidate',
+            `${mirrorId}:${event.etag}:${event.status}`
+          );
+          const candidate: CalendarCandidateDraft = {
+            candidateId,
+            mirrorId,
+            expectedEtag: event.etag,
+            kind,
+            sourceId: configuration.activeSourceId,
+            sourceVersion: configuration.sourceVersion,
+            expectedVersion: existing === undefined ? 0 : 1,
+            parsed,
+            // The errors describe the CAL-PILOT title grammar. Clinic events are
+            // identified by event id, never by their ADR-0002 title.
+            validationErrors:
+              kind === 'invalid_format' && !parsed.ok ? parsed.errors : [],
+            createdAt: now,
+            ...(existing?.parsed === undefined
+              ? {}
+              : { previousParsed: existing.parsed }),
+            ...(managedLink === undefined || unknownDeletion
+              ? {}
+              : { localRecordId: managedLink }),
+            ...(liveAppointment === undefined
+              ? {}
+              : {
+                  appointmentStatusAtDetection: liveAppointment.status,
+                  appointmentStartsAtAtDetection: liveAppointment.startsAt
+                }),
+            ...(detection.action === 'candidate' &&
+            detection.changedFields.length > 0
+              ? { changedFields: detection.changedFields }
+              : {})
+          };
+          const suggestionContact =
+            kind === 'unmatched' &&
+            event.status !== 'cancelled' &&
+            typeof event.summary === 'string'
+              ? extractCalendarContact(event.summary)
+              : undefined;
           mutations.push({
             mirror,
             ...appointmentGuard,
             ...managedProjectionGuard,
-            ...supersedes
+            ...supersedes,
+            candidate,
+            ...(suggestionContact === undefined ? {} : { suggestionContact }),
+            ...(kind === 'unmatched' && range !== undefined
+              ? { unmatchedRange: range }
+              : {}),
+            ...(detection.action === 'candidate' &&
+            detection.status === 'pending' &&
+            detection.changeType === 'reschedule' &&
+            range !== undefined
+              ? { proposedRange: range }
+              : {})
           });
+          candidates += 1;
+        } catch (error) {
+          // Only a record this code could not read is skipped. A storage or
+          // network failure from the repository is rethrown so no change is lost.
+          if (isInfrastructureError(error)) throw error;
           skipped += 1;
-          continue;
+          malformed += 1;
+          warnUnreadableRecord('calendar_sync_event_unreadable', {
+            errorName: error instanceof Error ? error.name : typeof error
+          });
         }
-
-        const candidateId = opaqueId(
-          configuration.pseudonymKey,
-          'candidate',
-          `${mirrorId}:${event.etag}:${event.status}`
-        );
-        const candidate: CalendarCandidateDraft = {
-          candidateId,
-          mirrorId,
-          expectedEtag: event.etag,
-          kind,
-          sourceId: configuration.activeSourceId,
-          sourceVersion: configuration.sourceVersion,
-          expectedVersion: existing === undefined ? 0 : 1,
-          parsed,
-          // The errors describe the CAL-PILOT title grammar. Clinic events are
-          // identified by event id, never by their ADR-0002 title.
-          validationErrors:
-            kind === 'invalid_format' && !parsed.ok ? parsed.errors : [],
-          createdAt: now,
-          ...(existing?.parsed === undefined
-            ? {}
-            : { previousParsed: existing.parsed }),
-          ...(managedLink === undefined ? {} : { localRecordId: managedLink }),
-          ...(liveAppointment === undefined
-            ? {}
-            : {
-                appointmentStatusAtDetection: liveAppointment.status,
-                appointmentStartsAtAtDetection: liveAppointment.startsAt
-              }),
-          ...(detection.action === 'candidate' &&
-          detection.changedFields.length > 0
-            ? { changedFields: detection.changedFields }
-            : {})
-        };
-        const suggestionContact =
-          kind === 'unmatched' && typeof event.summary === 'string'
-            ? extractCalendarContact(event.summary)
-            : undefined;
-        mutations.push({
-          mirror,
-          ...appointmentGuard,
-          ...managedProjectionGuard,
-          ...supersedes,
-          candidate,
-          ...(suggestionContact === undefined ? {} : { suggestionContact }),
-          ...(kind === 'unmatched' && range !== undefined
-            ? { unmatchedRange: range }
-            : {}),
-          ...(detection.action === 'candidate' &&
-          detection.status === 'pending' &&
-          detection.changeType === 'reschedule' &&
-          range !== undefined
-            ? { proposedRange: range }
-            : {})
-        });
-        candidates += 1;
       }
 
       finalSyncToken = page.nextSyncToken ?? finalSyncToken;

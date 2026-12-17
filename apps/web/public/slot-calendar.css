@@ -1,0 +1,161 @@
+/* 選時段的月曆（modules/slot-calendar.js）。只在打開建立預約或改期時才載入。
+ * 顏色與字級只用 styles.css 的變數；選取狀態用粗框與勾號，不單靠顏色。 */
+/* 月曆是一整塊，不跟著 .slot-grid 分欄；那裡的最小欄寬會隨放大的字撐破卡片。 */
+#slots {
+  grid-template-columns: minmax(0, 1fr);
+}
+/* 390px 的手機只差一點就放得下七欄 44px：往表單的內距借一些寬度。 */
+@media (max-width: 30rem) {
+  #slots,
+  .slot-host {
+    margin-inline: calc(-1 * var(--space-xs));
+  }
+}
+.sc {
+  container-type: inline-size;
+  display: grid;
+  gap: var(--space-xs);
+  min-width: 0;
+}
+.sc-nav {
+  display: grid;
+  grid-template-columns: var(--control-height-md) minmax(0, 1fr) var(
+      --control-height-md
+    );
+  gap: var(--space-2xs);
+  align-items: center;
+}
+.sc-nav-button,
+.sc-month {
+  min-height: var(--control-height-md);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+}
+.sc-nav-button {
+  font-size: var(--text-lg);
+  cursor: pointer;
+}
+.sc-nav-button[aria-disabled='true'] {
+  opacity: 0.4;
+  cursor: not-allowed;
+}
+.sc-month {
+  min-width: 0;
+  padding-inline: var(--space-2xs);
+}
+.sc-grid {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  gap: var(--space-4xs);
+}
+.sc-weekday {
+  text-align: center;
+  color: var(--ink-muted);
+}
+.sc-listed {
+  display: none;
+}
+.sc-day {
+  position: relative;
+  min-height: 3.25rem;
+  min-width: 0;
+  display: grid;
+  place-items: center;
+  align-content: center;
+  gap: var(--space-4xs);
+  padding: 0;
+  line-height: 1.1;
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--ink);
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+}
+.sc-count {
+  line-height: 1;
+  color: var(--forest);
+  font-weight: var(--weight-bold);
+}
+.sc .sc-day.is-empty {
+  /* 虛線框與淡色字已經表示不可選；預約清單的停用透明度會讓日期看不清楚。 */
+  opacity: 1;
+  border-style: dashed;
+  border-color: var(--line);
+  background: none;
+  color: var(--ink-muted);
+  cursor: not-allowed;
+}
+.sc-day.is-selected {
+  border-width: 3px;
+  border-color: var(--forest);
+  background: var(--forest-light);
+  color: var(--forest-dark);
+  font-weight: var(--weight-bold);
+}
+/* 焦點框要蓋過右邊與下面的鄰格，不能被它們遮住。 */
+.sc-day:focus-visible {
+  z-index: 1;
+}
+.sc-day:focus-visible,
+.sc-nav-button:focus-visible,
+.sc-month:focus-visible {
+  outline: 3px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+.sc .sc-times-title {
+  margin: 0 0 var(--space-xs);
+  font-size: var(--text-body);
+}
+.sc-legend {
+  margin: 0;
+  color: var(--ink-muted);
+}
+.sc-note,
+.sc-picked {
+  margin: 0;
+  font-size: var(--text-body);
+}
+.sc-picked {
+  margin-top: var(--space-xs);
+  font-weight: var(--weight-bold);
+}
+.sc-picked:empty {
+  margin: 0;
+}
+.slot-host,
+.slot-host-title {
+  flex: 1 1 100%;
+  min-width: 0;
+}
+.slot-host-title {
+  margin: 0;
+  font-weight: var(--weight-bold);
+}
+/* 七欄各放不下 44px（320px 手機、放大字級）時改成清單：只列有時段的日子，
+ * 日期旁寫星期，不再需要星期列與空格。寬度用 rem，字放大時門檻跟著變大。 */
+@container (max-width: 19.99rem) {
+  .sc-nav {
+    grid-template-columns: 1fr 1fr;
+  }
+  .sc-month {
+    grid-column: 1 / -1;
+    order: -1;
+  }
+  .sc-grid {
+    grid-template-columns: repeat(auto-fill, minmax(5rem, 1fr));
+    gap: var(--space-2xs);
+  }
+  .sc-weekday,
+  .sc-blank,
+  .sc .sc-day.is-empty {
+    display: none;
+  }
+  .sc-listed {
+    display: inline;
+  }
+}

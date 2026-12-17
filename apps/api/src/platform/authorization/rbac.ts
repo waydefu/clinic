@@ -57,6 +57,14 @@ export type Permission =
   // system_admin.
   | 'correct_no_show'
   | 'update_appointment_notes'
+  // DEMO-FOLLOWUP-2026-12-15: the consultant assigned before the visit. Not
+  // `assign_case_manager`, and not the `consultant` role.
+  | 'read_consultants'
+  | 'manage_consultants'
+  | 'assign_consultant'
+  // DEMO-REQUESTS-2026-12-14: mark a person, or clear the mark. Seeing the mark
+  // needs only the staff clinic list.
+  | 'set_patient_flag'
   | 'decide_follow_up'
   | 'publish_schedule'
   | 'assign_case_manager'
@@ -105,6 +113,8 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'complete_visit',
     'reschedule_appointment',
     'update_appointment_notes',
+    'read_consultants',
+    'assign_consultant',
     'decide_follow_up'
   ],
   consultant: ['assign_case_manager', 'decide_follow_up', 'read_audit'],
@@ -123,6 +133,10 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'delete_appointment',
     'correct_no_show',
     'update_appointment_notes',
+    'read_consultants',
+    'manage_consultants',
+    'assign_consultant',
+    'set_patient_flag',
     'decide_follow_up',
     'publish_schedule',
     'assign_case_manager',
@@ -145,6 +159,10 @@ export const CANDIDATE_ROLE_PERMISSIONS: Record<
     'delete_appointment',
     'correct_no_show',
     'update_appointment_notes',
+    'read_consultants',
+    'manage_consultants',
+    'assign_consultant',
+    'set_patient_flag',
     'decide_follow_up',
     'publish_schedule',
     'assign_case_manager',

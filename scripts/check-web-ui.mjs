@@ -433,6 +433,7 @@ const allowedControls = new Set([
   'booking-birth-month',
   'booking-birth-day',
   'booking-nationality',
+  'booking-notice-channel',
   'booking-kind',
   // 2026-07-27（W5）：療程由 `<select id="booking-item">` 改為可複選的
   // `<fieldset id="booking-items">`；選項是注入的 checkbox，刻意不帶 id。

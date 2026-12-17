@@ -4,8 +4,9 @@ import {
   BOOKING_NOTE_TAGS,
   DELETE_APPOINTMENT_REASONS,
   FOLLOW_UP_NOTE_TAGS,
-  LEGACY_REQUEST_TAGS,
+  PATIENT_REQUEST_TAGS,
   PERMISSIONS,
+  ROLE_LABELS,
   WEEKDAY_LABELS,
   ACTIVE_BOOKING_STATUSES
 } from './constants.js';
@@ -19,9 +20,7 @@ import {
   escapeHtml,
   formatDateTime,
   formatFullDate,
-  formatTime,
-  groupSlotsByDate,
-  roleLabel
+  formatTime
 } from './ui-format.js';
 import {
   activeOperationalTasks,
@@ -31,6 +30,16 @@ import {
 // 工作臺的空狀態用線稿日曆圖示（患者頁沿用文字圓圈，見 ui-format.js）。
 const emptyState = (title, description) =>
   renderEmptyState(title, description, icon('calendar'));
+
+// 這兩個只有工作臺用；constants.js 與 ui-format.js 在患者頁的靜態載入鏈上。
+/** 只用於顯示舊紀錄，新預約不會再出現這些選項。 */
+const LEGACY_REQUEST_TAGS = Object.freeze([
+  ...PATIENT_REQUEST_TAGS,
+  { id: 'foreign_national', label: '外籍人士' }
+]);
+export function roleLabel(role) {
+  return ROLE_LABELS[role] ?? role;
+}
 
 // 處置清單放這裡而不在 constants.js：constants.js 在患者頁的靜態載入鏈上。
 // 櫃台對一筆預約可執行的處置。帶 permission 的項目只對具備該權限的帳號顯示。
@@ -57,7 +66,7 @@ const APPOINTMENT_ACTIONS = Object.freeze([
   }
 ]);
 
-const auditLabels = {
+export const auditLabels = {
   appointment_confirmed: '建立預約',
   appointment_notes_updated: '修改備註',
   cancellation_requested: '提出取消',
@@ -120,13 +129,6 @@ export function appointmentTarget(state, id) {
 
 // 清單只顯示遮罩後的身分證字號，避免在櫃台螢幕上完整外露。
 // C1 伺服器清單不帶病患資料（ADR-0007），沒有姓名時顯示「（未留姓名）」，不印任何編號。
-// 預約末碼：只取英數字、轉大寫、取末 4 碼，合成 id 的底線不上畫面。和患者頁的
-// 「預約末碼」同一個規則（patient-app.js，E3）；兩邊改一邊就要改另一邊。
-export const idTail = (id) =>
-  String(id ?? '')
-    .replace(/[^a-z0-9]/gi, '')
-    .slice(-4)
-    .toUpperCase();
 function patientLabel(state, id) {
   const record = patient(state, id);
   return record?.name ?? '（未留姓名）';
@@ -163,18 +165,18 @@ function patientDetail(state, appointment) {
   // API 不帶舊病患資料；只顯示注意旗標，不讓工作臺自動取用封存身分。
   if (record === undefined) return pieces([shownNationality, identityReview]);
   // 新預約的生日只有月日（`--05-20`，BOOKING-MINIMIZATION-2026-09-22）。直接印
-  // 出來櫃台會看到兩個減號，像是資料壞掉；換成「5/20」。舊紀錄可能帶年份。
+  // 出來櫃台會看到兩個減號，像是資料壞掉；換成「生日 5/20」；沒有標籤會被看成預約日期。舊紀錄可能帶年份。
   const birth = !record.birthDate
     ? ''
     : birthDateHasYear(record.birthDate)
       ? record.birthDate
-      : record.birthDate.slice(2).replace('-', '/');
+      : record.birthDate.slice(2).split('-').map(Number).join('/');
   // 沒有值的段落整段不出現（filter 掉 falsy），而不是印一個空欄位。
   return pieces([
     // 員工清單顯示完整手機（STAFF-LIST-PATIENT-DISPLAY-2026-11-23）。
     record.phone && escapeHtml(record.phone),
     // C1 伺服器清單不帶生日，沒有就整段不出現。
-    birth && escapeHtml(birth),
+    birth && `生日 ${escapeHtml(birth)}`,
     shownNationality,
     identityReview,
     // 證件與「預計攜帶健保卡」只存在於舊紀錄；新資料不再收集。
@@ -498,46 +500,14 @@ function notesEditable(appointment) {
   );
 }
 
-export function renderSlots(state, kind, selectedSlotId) {
-  const slots = state.slots.filter(
+/** 可預約的時段（尚未被約走、還沒開始、指定的掛號別）；月曆與改期共用。 */
+export function bookableSlots(state, kind) {
+  return state.slots.filter(
     (slot) =>
       slot.reservationId === undefined &&
       slot.kind === kind &&
       isUpcomingSlot(slot)
   );
-  if (slots.length === 0)
-    return emptyState('目前沒有可預約時段', '請先由主管發布新的營業時間草稿。');
-
-  return groupSlotsByDate(slots.slice(0, 60))
-    .map((group) => {
-      const buttons = group.slots
-        .map((slot) => {
-          const selected = slot.id === selectedSlotId;
-          return `<button class="slot-chip${selected ? ' is-selected' : ''}" type="button" data-select-slot="${escapeHtml(slot.id)}" aria-pressed="${selected}">${escapeHtml(formatTime(slot.startsAt))}${selected ? `<span class="slot-chip-mark" aria-hidden="true">${icon('check')}</span>` : ''}</button>`;
-        })
-        .join('');
-      return `<section class="slot-day"><h4 class="slot-day-label">${escapeHtml(group.label)}<span class="slot-day-count">${group.slots.length} 個${escapeHtml(BOOKING_KIND_LABELS[kind])}時段</span></h4><div class="slot-chip-row">${buttons}</div></section>`;
-    })
-    .join('');
-}
-
-function rescheduleOptions(state, appointment) {
-  const options = state.slots
-    .filter(
-      (slot) =>
-        slot.reservationId === undefined &&
-        slot.kind === appointment.bookingKind &&
-        isUpcomingSlot(slot)
-    )
-    .slice(0, 24)
-    .map(
-      (slot) =>
-        `<option value="${escapeHtml(slot.id)}">${escapeHtml(formatFullDate(slot.startsAt))} ${escapeHtml(formatTime(slot.startsAt))}</option>`
-    )
-    .join('');
-  return options === ''
-    ? '<option value="">沒有可改期的時段</option>'
-    : options;
 }
 
 // 把每筆預約整理成「佇列項目」，把回診決定的影響一次算好：
@@ -826,7 +796,7 @@ export function renderAppointments(
       // 改期表單只在還能改期的狀態出現，與 actionEnabled 的閘門一致；
       // 否則按「確認改期」只會被 domain 拒絕，看起來像沒反應。
       const rescheduleForm = actionEnabled('reschedule', appointment)
-        ? `<div data-client-form class="reschedule-form" data-reschedule-form="${escapeHtml(appointment.id)}" hidden><label>改期至<select name="slotId">${rescheduleOptions(state, appointment)}</select></label><button class="button button-primary" type="submit">確認改期</button></div>`
+        ? `<div data-client-form class="reschedule-form" data-reschedule-form="${escapeHtml(appointment.id)}" hidden><div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><button class="button button-primary" type="submit">確認改期</button></div>`
         : '';
       // 備註是營運註記（當天到、國外客…），與臨床決定無關，因此放在處置
       // 選單外面直接可按；已取消／未到的預約不再開放修改。
@@ -964,8 +934,9 @@ export function renderFollowUps(state, editingIds = new Set()) {
       // 尚未登錄時不預選（D10、N4）：沒動這欄就儲存，會寫入一筆醫師沒下過的指示。
       // 會漏填的欄位包在欄位容器裡：錯誤說明排在 label 外、同一容器的欄位正下方（N-b）。
       const statusField = `<div class="follow-up-field follow-up-status"><label>醫師指示<select name="status" required>${decision ? '' : '<option value="">請選擇醫師指示</option>'}<option value="required" ${decision?.status === 'required' ? 'selected' : ''}>依醫師指示需要回診</option><option value="not_required" ${decision?.status === 'not_required' ? 'selected' : ''}>依醫師指示目前無需回診</option></select></label></div>`;
+      const slotField = '<div data-follow-up-slot hidden></div>';
       if (state.online)
-        return `${context}<div class="follow-up-row follow-up-row-primary">${statusField}</div><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div>`;
+        return `${context}<div class="follow-up-row follow-up-row-primary">${statusField}</div>${slotField}<button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div>`;
       const tags = FOLLOW_UP_NOTE_TAGS.map(
         (tag) =>
           `<label class="tag-option"><input type="checkbox" name="tags" value="${escapeHtml(tag.id)}" ${decision?.tags?.includes(tag.id) ? 'checked' : ''} />${escapeHtml(tag.label)}</label>`
@@ -1000,7 +971,7 @@ export function renderFollowUps(state, editingIds = new Set()) {
         state,
         appointment.patientId
       )?.medicalRecordNumber;
-      return `${context}<div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">診所自編的號碼，可用它搜尋預約。沒有固定格式，照病歷上的填。</span></label>${statusField}</div><div class="follow-up-row follow-up-row-secondary">${managerField}<fieldset class="tag-picker follow-up-tags"><legend>回診項目（可複選）</legend>${tags}</fieldset><div class="follow-up-field follow-up-certificate"><label>診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
+      return `${context}<div class="follow-up-row follow-up-row-primary"><label class="follow-up-field follow-up-medical">病歷號碼<input name="medicalRecordNumber" type="text" maxlength="20" autocomplete="off" value="${escapeHtml(chartNumber ?? '')}"><span class="field-hint">診所自編的號碼，可用它搜尋預約。沒有固定格式，照病歷上的填。</span></label>${statusField}</div>${slotField}<div class="follow-up-row follow-up-row-secondary">${managerField}<fieldset class="tag-picker follow-up-tags"><legend>回診項目（可複選）</legend>${tags}</fieldset><div class="follow-up-field follow-up-certificate"><label>診斷書份數<input name="certificateCopies" type="number" min="0" max="10" value="${escapeHtml(String(decision?.certificateCopies ?? 0))}"></label></div></div><div class="follow-up-row follow-up-row-notes"><label class="follow-up-field follow-up-note">自填備註<input name="noteText" type="text" maxlength="120" value="${escapeHtml(decision?.noteText ?? '')}"></label><button class="button button-primary follow-up-submit" type="submit">儲存回診指示</button></div></div>`;
     })
     .join('');
 }
@@ -1047,7 +1018,7 @@ export function renderCaseAssignments(state) {
       const actionCell = canEdit
         ? `<button class="button button-primary" type="submit" form="${escapeHtml(formId)}">${assignment ? '改派個管師' : '指派個管師'}</button>`
         : '<span class="field-hint">改派限主管</span>';
-      return `<tr role="row" class="case-row" data-case-row="${escapeHtml(appointment.id)}"><td role="cell" data-label="狀態"><span class="status-chip ${assignment ? 'is-available' : 'is-reserved'}">${assignment ? '已指派' : '待指派'}</span></td><td role="cell" data-label="患者"><strong>${escapeHtml(who)}</strong><span class="code detail-line">${escapeHtml([`預約 · 末 4 碼 ${idTail(appointment.id)}`, BOOKING_KIND_LABELS[appointment.bookingKind], appointment.itemLabel].filter(Boolean).join(' · '))}</span></td><td role="cell" data-label="個管師">${managerCell}</td><td role="cell" data-label="操作">${actionCell}</td></tr>`;
+      return `<tr role="row" class="case-row" data-case-row="${escapeHtml(appointment.id)}"><td role="cell" data-label="狀態"><span class="status-chip ${assignment ? 'is-available' : 'is-reserved'}">${assignment ? '已指派' : '待指派'}</span></td><td role="cell" data-label="患者"><strong>${escapeHtml(who)}</strong><span class="code detail-line">${escapeHtml([`${formatFullDate(appointment.startsAt)} ${formatTime(appointment.startsAt)}`, BOOKING_KIND_LABELS[appointment.bookingKind], appointment.itemLabel].filter(Boolean).join(' · '))}</span></td><td role="cell" data-label="個管師">${managerCell}</td><td role="cell" data-label="操作">${actionCell}</td></tr>`;
     })
     .join('');
   const columns = ['狀態', '患者', '個管師', '操作']

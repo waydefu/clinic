@@ -13,6 +13,7 @@ import {
   type CalendarEventReader,
   type CalendarListRequest,
   type CalendarMirrorRecord,
+  type CalendarStoredMirror,
   type CalendarSyncCommit,
   type CalendarSyncConfiguration,
   type CalendarSyncRepository,
@@ -46,7 +47,7 @@ class MemoryRepository implements CalendarSyncRepository {
     knownPatientCodes: new Set(['A17'])
   };
   public state: CalendarSyncState = { sourceId: 'source_a' };
-  public readonly mirrors = new Map<string, CalendarMirrorRecord>();
+  public readonly mirrors = new Map<string, CalendarStoredMirror>();
   public readonly managedLinks = new Set<string>();
   public readonly clinicAppointments = new Map<
     string,
@@ -69,8 +70,12 @@ class MemoryRepository implements CalendarSyncRepository {
   public findMirror(
     _sourceId: string,
     externalEventId: string
-  ): Promise<CalendarMirrorRecord | undefined> {
+  ): Promise<CalendarStoredMirror | undefined> {
     return Promise.resolve(this.mirrors.get(externalEventId));
+  }
+  public readonly pendingProjections = new Set<string>();
+  public hasPendingClinicProjection(appointmentId: string): Promise<boolean> {
+    return Promise.resolve(this.pendingProjections.has(appointmentId));
   }
   public readonly projectionVersions = new Map<
     string,
@@ -450,6 +455,123 @@ describe('CalendarSyncEngine', () => {
       kind: 'update_appointment',
       localRecordId: appointmentId,
       changedFields: expect.arrayContaining(['startsAt'])
+    });
+  });
+
+  describe('a clinic change whose Calendar projection is still pending', () => {
+    const appointmentId = 'appointment_001';
+    const eventId = calendarEventIdForAppointment(appointmentId);
+    const OLD = '2030-01-02T04:00:00.000Z';
+    const NEW = '2030-01-02T04:30:00.000Z';
+    const THIRD = '2030-01-03T04:00:00.000Z';
+    const at = (startsAt: string, etag: string) => {
+      const payload = buildClinicCalendarEventBody({
+        eventId,
+        appointmentId,
+        appointmentStatus: 'confirmed',
+        bookingKind: 'initial',
+        startsAt,
+        endsAt: new Date(Date.parse(startsAt) + 3_600_000).toISOString(),
+        colorId: '10',
+        clinicName: '一森渼診所',
+        clinicAddress: 'synthetic-location',
+        correlationId: 'corr_calendar_001'
+      });
+      return {
+        id: eventId,
+        etag,
+        status: 'confirmed' as const,
+        summary: payload.summary,
+        start: payload.start,
+        end: payload.end,
+        extendedProperties: payload.extendedProperties
+      };
+    };
+    async function sync(
+      repository: MemoryRepository,
+      event: ExternalCalendarEvent
+    ) {
+      return new CalendarSyncEngine(
+        new FakeReader([{ events: [event], nextSyncToken: 'sync-next' }]),
+        repository
+      ).run(NOW);
+    }
+    /** Mirrors the event at OLD, then the clinic moves the booking to NEW. */
+    async function rescheduledAndPending(status = 'confirmed', to = NEW) {
+      const repository = new MemoryRepository();
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status: 'confirmed',
+        startsAt: OLD,
+        bookingKind: 'initial'
+      });
+      await sync(repository, at(OLD, 'etag-1'));
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status,
+        startsAt: to,
+        bookingKind: 'initial'
+      });
+      repository.pendingProjections.add(appointmentId);
+      return repository;
+    }
+
+    it('opens no candidate while the old time is the last projected one', async () => {
+      const repository = await rescheduledAndPending();
+      const summary = await sync(repository, at(OLD, 'etag-2'));
+      expect(summary.candidates).toBe(0);
+      expect(repository.commits[1]?.mutations[0]?.candidate).toBeUndefined();
+      expect(repository.commits[1]?.mutations[0]?.mirror.etag).toBe('etag-2');
+    });
+
+    it.each([
+      ['cancelled at its time', OLD],
+      ['moved and then cancelled', NEW]
+    ])(
+      'opens no candidate for a clinic cancellation not yet delivered (%s)',
+      async (_label, to) => {
+        const repository = await rescheduledAndPending('cancelled', to);
+        const summary = await sync(repository, at(OLD, 'etag-2'));
+        expect(summary.candidates).toBe(0);
+        expect(repository.commits[1]?.mutations[0]?.candidate).toBeUndefined();
+      }
+    );
+
+    it('still opens a candidate when Google moved the event to a third time', async () => {
+      const repository = await rescheduledAndPending();
+      // A Google edit moves the times but keeps the markers we wrote at OLD.
+      const moved = {
+        ...at(OLD, 'etag-2'),
+        start: at(THIRD, '').start,
+        end: at(THIRD, '').end
+      };
+      const summary = await sync(repository, moved);
+      expect(summary.candidates).toBe(1);
+      expect(repository.commits[1]?.mutations[0]?.candidate).toMatchObject({
+        kind: 'update_appointment',
+        localRecordId: appointmentId
+      });
+    });
+
+    it('still opens a candidate once the job is delivered and Google moves it back', async () => {
+      const repository = await rescheduledAndPending();
+      repository.pendingProjections.delete(appointmentId);
+      const summary = await sync(repository, at(OLD, 'etag-2'));
+      expect(summary.candidates).toBe(1);
+    });
+
+    it('opens a candidate for an unmarked event even while a job is pending', async () => {
+      const repository = new MemoryRepository();
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status: 'confirmed',
+        startsAt: NEW,
+        bookingKind: 'initial'
+      });
+      repository.pendingProjections.add(appointmentId);
+      const { extendedProperties: _markers, ...unmarked } = at(OLD, 'etag-1');
+      const summary = await sync(repository, unmarked);
+      expect(summary.candidates).toBe(1);
     });
   });
 
@@ -1414,5 +1536,233 @@ describe('bounded inbound commit and terminal checkpoint protocol', () => {
         readVersion: { seconds: 7, nanoseconds: 9 }
       }
     );
+  });
+});
+
+describe('an event this code cannot read, or a link it must not trust', () => {
+  const manual = (id: string, over: Partial<ExternalCalendarEvent> = {}) => ({
+    id,
+    etag: `etag-${id}`,
+    status: 'confirmed' as const,
+    summary: 'Lunch with a friend',
+    start: { dateTime: '2026-09-02T14:00:00+08:00' },
+    end: { dateTime: '2026-09-02T15:00:00+08:00' },
+    ...over
+  });
+  const run = (repository: MemoryRepository, events: ExternalCalendarEvent[]) =>
+    new CalendarSyncEngine(
+      new FakeReader([{ events, nextSyncToken: 'sync-next' }]),
+      repository
+    ).run(NOW);
+
+  it('opens no new unmatched candidate for a deleted event that matches no appointment', async () => {
+    const repository = new MemoryRepository();
+    const first = await run(repository, [manual('manual-gone')]);
+    expect(first.candidates).toBe(1);
+    const summary = await run(repository, [
+      { id: 'manual-gone', etag: 'etag-deleted', status: 'cancelled' }
+    ]);
+    expect(summary.candidates).toBe(0);
+    const mutation = repository.commits[1]?.mutations[0];
+    expect(mutation?.candidate).toBeUndefined();
+    expect(mutation?.supersedesCandidateId).toBeDefined();
+    expect(repository.mirrors.get('manual-gone')?.externalStatus).toBe(
+      'cancelled'
+    );
+  });
+
+  it('keeps a link that names a clinic appointment off an event id that does not decode', async () => {
+    const repository = new MemoryRepository();
+    repository.clinicAppointments.set('appointment_001', {
+      appointmentId: 'appointment_001',
+      status: 'confirmed',
+      startsAt: '2030-01-02T04:00:00.000Z',
+      bookingKind: 'initial'
+    });
+    await run(repository, [
+      {
+        ...appointment('opaque-event', 'etag-opaque'),
+        extendedProperties: {
+          private: { beauessenceLinkId: 'appointment_001' }
+        }
+      }
+    ]);
+    const mutation = repository.commits[0]?.mutations[0];
+    expect(mutation?.candidate?.kind).toBe('unmatched');
+    expect(mutation?.candidate?.localRecordId).toBeUndefined();
+    expect(mutation?.mirror.linkId).toBeUndefined();
+  });
+
+  it('trusts the event id over a private link that names another appointment', async () => {
+    const repository = new MemoryRepository();
+    repository.clinicAppointments.set('appointment_001', {
+      appointmentId: 'appointment_001',
+      status: 'confirmed',
+      startsAt: '2030-01-02T04:00:00.000Z',
+      bookingKind: 'initial'
+    });
+    await run(repository, [
+      manual(calendarEventIdForAppointment('appointment_001'), {
+        extendedProperties: {
+          private: { beauessenceLinkId: 'appointment_002' }
+        }
+      })
+    ]);
+    const mutation = repository.commits[0]?.mutations[0];
+    expect(mutation?.mirror.linkId).toBe('appointment_001');
+    expect(mutation?.candidate?.localRecordId).toBe('appointment_001');
+  });
+
+  it('drops a link that is not a plain opaque id', async () => {
+    const repository = new MemoryRepository();
+    await run(repository, [
+      manual('manual-reserved', {
+        extendedProperties: { private: { beauessenceLinkId: '__name__' } }
+      })
+    ]);
+    expect(repository.commits[0]?.mutations[0]?.mirror.linkId).toBeUndefined();
+  });
+
+  it('skips one unreadable existing mirror, counts it and still advances the sync token', async () => {
+    const repository = new MemoryRepository();
+    repository.mirrors.set('bad-mirror', {
+      mirrorId: 'm',
+      sourceId: 'source_a',
+      externalEventId: 'bad-mirror',
+      etag: 'old',
+      externalStatus: 'confirmed',
+      sourceVersion: 3,
+      localDirty: false,
+      updatedAt: NOW
+    } as unknown as CalendarMirrorRecord);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const summary = await run(repository, [
+      { id: 'bad-mirror', etag: 'new', status: 'cancelled' },
+      manual('manual-ok')
+    ]);
+    expect(summary.malformed).toBe(1);
+    expect(summary.candidates).toBe(1);
+    expect(repository.state.syncToken).toBe('sync-next');
+    expect(repository.mirrors.has('manual-ok')).toBe(true);
+    expect(warn).toHaveBeenCalledTimes(1);
+    expect(String(warn.mock.calls[0]?.[0])).toContain(
+      'calendar_sync_event_unreadable'
+    );
+    expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toMatchObject({
+      errorCode: 'calendar_record_unreadable',
+      errorName: 'TypeError'
+    });
+    warn.mockRestore();
+  });
+
+  function unreadableMirror(
+    externalEventId: string,
+    change: Partial<CalendarStoredMirror> = {}
+  ): CalendarStoredMirror {
+    return {
+      mirrorId: '',
+      sourceId: 'source_a',
+      externalEventId,
+      etag: 'old',
+      externalStatus: 'confirmed',
+      sourceVersion: 3,
+      parsed: { ok: false, errors: ['title_missing'] },
+      localDirty: false,
+      updatedAt: '',
+      unreadable: true,
+      ...change
+    };
+  }
+
+  it('asks staff about a deleted event whose stored mirror is unreadable', async () => {
+    const repository = new MemoryRepository();
+    repository.mirrors.set('lost', unreadableMirror('lost'));
+    const summary = await run(repository, [
+      {
+        id: 'lost',
+        etag: 'new',
+        status: 'cancelled',
+        summary: '合成客人 0912000111 1/2'
+      }
+    ]);
+    const mutation = repository.commits[0]?.mutations[0];
+    expect(mutation?.candidate?.kind).toBe('unmatched');
+    // Google may still return the title; a deleted event suggests nobody.
+    expect(mutation).not.toHaveProperty('suggestionContact');
+    expect(mutation?.supersedesCandidateId).toBeDefined();
+    expect(mutation?.mirror).not.toHaveProperty('unreadable');
+    expect(summary).toMatchObject({ malformed: 1, candidates: 1 });
+  });
+
+  it('keeps that deletion in review when the salvaged link names a clinic booking', async () => {
+    const repository = new MemoryRepository();
+    repository.clinicAppointments.set('appointment_001', {
+      appointmentId: 'appointment_001',
+      status: 'confirmed',
+      startsAt: '2030-01-02T04:00:00.000Z',
+      bookingKind: 'initial'
+    });
+    repository.mirrors.set(
+      'lost',
+      unreadableMirror('lost', { linkId: 'appointment_001', etag: '' })
+    );
+    await run(repository, [{ id: 'lost', etag: 'new', status: 'cancelled' }]);
+    const mutation = repository.commits[0]?.mutations[0];
+    expect(mutation?.candidate?.kind).toBe('unmatched');
+    expect(mutation?.candidate?.localRecordId).toBeUndefined();
+    // Without a stored etag the earlier candidate cannot be named.
+    expect(mutation?.supersedesCandidateId).toBeUndefined();
+  });
+
+  it('only rewrites an unreadable mirror when the event itself did not change', async () => {
+    const repository = new MemoryRepository();
+    repository.mirrors.set(
+      'same',
+      unreadableMirror('same', { etag: 'etag-1' })
+    );
+    const summary = await run(repository, [manual('same', { etag: 'etag-1' })]);
+    const mutation = repository.commits[0]?.mutations[0];
+    expect(mutation?.mirror.etag).toBe('etag-1');
+    expect(mutation?.candidate).toBeUndefined();
+    // The same revision keeps its candidate; closing it would lose the review.
+    expect(mutation?.supersedesCandidateId).toBeUndefined();
+    expect(summary).toMatchObject({ malformed: 1, skipped: 1, candidates: 0 });
+  });
+
+  it('counts events the reader dropped and warns with a fixed code only', async () => {
+    const repository = new MemoryRepository();
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const summary = await new CalendarSyncEngine(
+      {
+        listEvents: () =>
+          Promise.resolve({
+            events: [manual('manual-ok')],
+            malformedEvents: 2,
+            nextSyncToken: 'sync-next'
+          })
+      },
+      repository
+    ).run(NOW);
+    expect(summary).toMatchObject({ seen: 3, skipped: 2, malformed: 2 });
+    expect(repository.state.syncToken).toBe('sync-next');
+    expect(JSON.parse(String(warn.mock.calls[0]?.[0]))).toEqual({
+      severity: 'WARNING',
+      service: 'calendar-pilot-worker',
+      errorCode: 'calendar_record_unreadable',
+      event: 'calendar_sync_event_malformed',
+      count: 2
+    });
+    warn.mockRestore();
+  });
+
+  it('does not swallow a repository failure while reading one event', async () => {
+    const repository = new MemoryRepository();
+    vi.spyOn(repository, 'findMirror').mockRejectedValue(
+      new Error('storage unavailable')
+    );
+    await expect(run(repository, [manual('manual-a')])).rejects.toThrow(
+      'storage unavailable'
+    );
+    expect(repository.commits).toEqual([]);
   });
 });

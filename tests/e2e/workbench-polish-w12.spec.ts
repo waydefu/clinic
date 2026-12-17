@@ -277,3 +277,44 @@ test('下一位：前次篩選停在「已取消」時，前往處理清單仍�
   );
   await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
 });
+
+test('確認視窗一直載入不完：10 秒後說明，按鈕不會像沒反應', async ({
+  page
+}) => {
+  await page.route('**/modules/confirm-dialog*.js', () => {
+    // 網路卡住：永遠不回應。
+  });
+  await login(page);
+  await createBooking(page);
+  const before = await page.evaluate(() => performance.now());
+  await page
+    .locator('[data-appointment-card]')
+    .first()
+    .locator('[data-appointment-action="cancel"]')
+    .evaluate((button: HTMLElement) => button.click());
+  await expect(page.locator('#status')).toHaveText(
+    '確認視窗載入失敗，請檢查網路後再試一次。',
+    { timeout: 20_000 }
+  );
+  expect(
+    (await page.evaluate(() => performance.now())) - before
+  ).toBeGreaterThan(9_000);
+  await expect(page.locator('dialog[open]')).toHaveCount(0);
+});
+
+test('F-W12-42 狀態列清空後看不見、不擋點擊，報讀器仍聽得到下一則', async ({
+  page
+}) => {
+  await login(page);
+  const status = page.locator('#status');
+  await expect(status).not.toBeEmpty();
+  await status.evaluate((node) => node.replaceChildren());
+  await expect(status).toHaveCSS('opacity', '0');
+  await expect(status).toHaveCSS('pointer-events', 'none');
+  await expect(status).toHaveCSS('visibility', 'visible');
+  await status.evaluate((node) => (node.textContent = '已儲存。'));
+  await expect(status).toHaveCSS('opacity', '1');
+  await expect(
+    page.getByRole('status').filter({ hasText: '已儲存。' })
+  ).toHaveCount(1);
+});

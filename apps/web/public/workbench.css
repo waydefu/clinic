@@ -182,9 +182,11 @@ html.synthetic-workbench-ready .cp-boot-status {
     color var(--motion-fast) var(--ease-standard);
   z-index: 7;
 }
-/* 清空後的訊息列不顯示框和圓點，高度保留避免版面跳動。 */
+/* 清空後的訊息列看不見也不擋點擊，高度保留避免版面跳動。不用 visibility: hidden：
+   那會把它移出報讀器的播報範圍，下一則訊息可能唸不出來。 */
 .status-banner:empty {
-  visibility: hidden;
+  opacity: 0;
+  pointer-events: none;
 }
 .status-banner::before {
   background: var(--forest);
@@ -1019,6 +1021,10 @@ details[open] > summary .workflow-summary-chevron {
   #task-list {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+  /* 平板也用手指點：勾選項目撐到 44px。 */
+  .tag-option {
+    min-height: var(--control-height-md);
+  }
   .schedule-compare {
     grid-template-columns: 1fr;
   }
@@ -1446,7 +1452,6 @@ details[open] > summary .workflow-summary-chevron {
     position: static;
   }
   /* 勾選項目的可點區域撐到 44px（#10）。 */
-  .tag-option,
   .batch-bar > label {
     min-height: var(--control-height-md);
   }
@@ -3042,6 +3047,13 @@ select {
 .login-lead {
   color: var(--ink-muted);
   margin: var(--space-2xs) 0 var(--space-md);
+}
+/* 登入失效卡片：標題只是報讀器的落點，不畫焦點框；按鈕與登入頁同寬。 */
+#session-ended h1 {
+  outline: none;
+}
+#session-ended .button {
+  width: 100%;
 }
 .login-form {
   display: grid;

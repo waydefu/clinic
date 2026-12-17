@@ -1,4 +1,8 @@
-import { assertUtcTimestamp, isUtcIsoTimestamp } from '@beauessence/domain';
+import {
+  assertUtcTimestamp,
+  isUtcIsoTimestamp,
+  parseOutboxSnapshot
+} from '@beauessence/domain';
 import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 import type { Firestore } from 'firebase-admin/firestore';
 
@@ -136,6 +140,14 @@ export function createInternalTestOutboxRuntime(
   };
 }
 
+function decodedNextAttemptAt(id: string, data: unknown): string | undefined {
+  try {
+    return parseOutboxSnapshot(id, data).nextAttemptAt;
+  } catch {
+    return undefined;
+  }
+}
+
 export async function readOutboxQueueSnapshot(
   db: Firestore,
   nowUtc: string
@@ -153,12 +165,13 @@ export async function readOutboxQueueSnapshot(
       .limit(1)
       .get()
   ]);
-  const oldestRecord = oldestDue.docs[0]?.data();
+  // A job that does not decode is not counted as the oldest; the claim
+  // isolates it as a dead letter.
+  const oldestDoc = oldestDue.docs[0];
   const oldest =
-    oldestRecord !== undefined &&
-    typeof oldestRecord['nextAttemptAt'] === 'string'
-      ? oldestRecord['nextAttemptAt']
-      : undefined;
+    oldestDoc === undefined
+      ? undefined
+      : decodedNextAttemptAt(oldestDoc.id, oldestDoc.data());
   const oldestMs =
     oldest !== undefined && isUtcIsoTimestamp(oldest)
       ? Date.parse(oldest)

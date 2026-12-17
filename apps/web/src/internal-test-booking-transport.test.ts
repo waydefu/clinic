@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { CreateAppointmentRequestSchema } from '@beauessence/contracts';
 import { SERVICE_LABELS, STAFF_NOTE_TAG_LABELS } from '@beauessence/domain';
 
 import {
@@ -14,12 +15,12 @@ import {
 } from '../public/modules/admin-view.js';
 import {
   BOOKING_NOTE_TAGS,
-  DEFAULT_BLOCKED_TIMES,
-  WORKBENCH_PROCEDURES
+  BOOKABLE_ITEMS,
+  MAX_BOOKING_ITEMS
 } from '../public/modules/constants.js';
+import { subscribeCalendarPilotClientAuthority } from '../public/modules/calendar-pilot-authority.js';
 import { editDraft } from '../public/modules/schedule-draft.js';
 import { initialState } from '../public/modules/state-schema.js';
-import { CALENDAR_PILOT_SCHEDULE } from '../public/vendor/domain/calendar-sync.js';
 import {
   applyDeleteContractWrite,
   applyFollowUpContractWrite,
@@ -27,7 +28,6 @@ import {
   commitInternalTestBookingWrite,
   consumeNoteSaveFailure,
   createInternalTestBookingTransport,
-  isStageFM11Enabled,
   mergeServerFollowUps,
   mapInternalTestBookingRequest,
   refreshPublishedOccupancy
@@ -213,6 +213,35 @@ describe('return-patient context isolation', () => {
     }
   );
 
+  it.each([
+    [401, 'UNAUTHENTICATED', ['signed in']],
+    [403, 'ACCOUNT_DISABLED', ['signed in']],
+    [403, 'AUTHORIZATION_DENIED', []],
+    [503, 'SERVICE_UNAVAILABLE', []]
+  ])(
+    'announces workbench:session-ended before it clears the sign-in, for HTTP %s %s',
+    async (status, code, expected) => {
+      const { transport, fetchImpl } = setup('/index.html');
+      // The workbench signs itself out synchronously when the authority is
+      // cleared, so a later event could not tell "expired" from "not signed in".
+      let stateAtEvent = 'signed in';
+      const unsubscribe = subscribeCalendarPilotClientAuthority(() => {
+        stateAtEvent = 'already cleared';
+      });
+      const announced: string[] = [];
+      vi.stubGlobal('dispatchEvent', (event: Event) => {
+        expect(event.type).toBe('workbench:session-ended');
+        announced.push(stateAtEvent);
+      });
+      fetchImpl.mockResolvedValueOnce(rejectedResponse(status, code) as never);
+      await expect(
+        transport('/bookings/synthetic_booking_001')
+      ).rejects.toBeDefined();
+      unsubscribe();
+      expect(announced).toEqual(expected);
+    }
+  );
+
   it('does not clear a new context on a late rejected old request', async () => {
     const { transport, fetchImpl, memory } = setup();
     memory.set('itrs', 'synthetic_return_old');
@@ -266,19 +295,11 @@ describe('return-patient context isolation', () => {
   });
 });
 
-const M11_LOCATION = {
+const C1_LOCATION = {
   protocol: 'https:',
   hostname: 'beauessence-clinic-stg-c1a01.web.app',
   pathname: '/staff',
-  search: '?internalTestBooking=1&stageFM11=1'
-};
-
-const EXPECTED_M11_SCHEDULE = {
-  ...CALENDAR_PILOT_SCHEDULE,
-  blockedTimes: {
-    initial: [...DEFAULT_BLOCKED_TIMES.initial],
-    follow_up: [...DEFAULT_BLOCKED_TIMES.follow_up]
-  }
+  search: '?internalTestBooking=1'
 };
 
 describe('isInternalTestBookingEnabled', () => {
@@ -287,13 +308,13 @@ describe('isInternalTestBookingEnabled', () => {
       'beauessence-clinic-stg-c1a01--internal-preproduction-3u85hkcz.web.app',
       'beauessence-clinic-stg-c1a01.firebaseapp.com',
       'beauessence-clinic-stg-c1a01--unapproved-channel.web.app',
-      `${M11_LOCATION.hostname}.unapproved.example`,
+      `${C1_LOCATION.hostname}.unapproved.example`,
       'beauessence.com.tw',
       'unapproved.web.app'
     ]) {
       expect(
         isInternalTestBookingEnabled({
-          ...M11_LOCATION,
+          ...C1_LOCATION,
           hostname,
           search: '?internalTestBooking=1'
         })
@@ -328,7 +349,7 @@ describe('isInternalTestBookingEnabled', () => {
         protocol: 'https:',
         pathname: '/staff',
         port: '',
-        hostname: M11_LOCATION.hostname,
+        hostname: C1_LOCATION.hostname,
         search: '?internalTestBooking=1'
       })
     ).toBe(true);
@@ -341,31 +362,6 @@ describe('isInternalTestBookingEnabled', () => {
         search: ''
       })
     ).toBe(true);
-  });
-});
-
-describe('isStageFM11Enabled', () => {
-  it('requires the exact HTTPS staff host, path, and both flags', () => {
-    expect(isStageFM11Enabled(M11_LOCATION)).toBe(true);
-    for (const location of [
-      { ...M11_LOCATION, protocol: 'http:' },
-      { ...M11_LOCATION, pathname: '/booking' },
-      { ...M11_LOCATION, hostname: 'localhost' },
-      {
-        ...M11_LOCATION,
-        hostname:
-          'beauessence-clinic-stg-c1a01--internal-preproduction-3u85hkcz.web.app'
-      },
-      {
-        ...M11_LOCATION,
-        hostname: 'beauessence-clinic-stg-c1a01.example.com'
-      },
-      { ...M11_LOCATION, search: '?internalTestBooking=1' },
-      { ...M11_LOCATION, search: '?stageFM11=1' },
-      { ...M11_LOCATION, search: '' }
-    ]) {
-      expect(isStageFM11Enabled(location)).toBe(false);
-    }
   });
 });
 
@@ -386,9 +382,22 @@ describe('mapInternalTestBookingRequest', () => {
     expect(single).not.toHaveProperty('serviceIds');
   });
 
-  it('keeps the export labels identical to the workbench procedure list', () => {
-    for (const { id, label } of WORKBENCH_PROCEDURES)
+  it('keeps the export labels identical to the workbench item list', () => {
+    for (const { id, label } of BOOKABLE_ITEMS)
       expect(SERVICE_LABELS[id]).toBe(label);
+  });
+
+  // P16: staff can book what a patient can pick, up to the server's own limit.
+  it('offers snoring to staff and stops at the contract item limit', () => {
+    expect(BOOKABLE_ITEMS.map(({ label }) => label)).toContain('止鼾');
+    const serviceIds = BOOKABLE_ITEMS.map(({ id }) => id);
+    const accepts = (count: number) =>
+      CreateAppointmentRequestSchema.shape.serviceIds.safeParse(
+        serviceIds.slice(0, count)
+      ).success;
+    expect(serviceIds.length).toBeGreaterThan(MAX_BOOKING_ITEMS);
+    expect(accepts(MAX_BOOKING_ITEMS)).toBe(true);
+    expect(accepts(MAX_BOOKING_ITEMS + 1)).toBe(false);
   });
 
   it('keeps the export counter-note labels identical to the workbench tags', () => {
@@ -451,6 +460,7 @@ describe('mapInternalTestBookingRequest', () => {
       bookingKind: 'initial',
       origin: 'staff',
       onBehalfPatientId: 'patient_001',
+      noticeChannel: 'direct_message',
       patient: {
         name: '王小明',
         phone: '0912345678',
@@ -459,14 +469,23 @@ describe('mapInternalTestBookingRequest', () => {
       }
     });
     expect(staff?.body).toMatchObject({
+      noticeChannel: 'direct_message',
       intake: {
         name: '王小明',
         phone: '0912345678',
         birthDate: '--03-08',
-        nationality: 'domestic',
-        privacyConsent: true
+        nationality: 'domestic'
       }
     });
+    expect(staff?.body.intake).not.toHaveProperty('privacyConsent');
+    expect(
+      mapInternalTestBookingRequest('/bookings', 'POST', {
+        slotId: 'slot_001',
+        itemIds: ['service_consult'],
+        bookingKind: 'initial',
+        noticeChannel: ''
+      })?.body
+    ).not.toHaveProperty('noticeChannel');
     expect(staff?.body).not.toHaveProperty('onBehalfPatientId');
     expect(staff?.body).not.toHaveProperty('patient');
 
@@ -641,49 +660,18 @@ describe('mapInternalTestBookingRequest', () => {
       }
     });
 
-    const firstM11Request = mapInternalTestBookingRequest(
-      '/schedule/publish',
-      'POST',
-      {
-        idempotencyKey: 'caller-controlled-key-must-be-ignored',
-        expectedVersion: 0,
-        publishedVersion: 99,
-        schedule: { timeZone: 'caller-controlled-schedule-must-be-ignored' }
-      },
-      M11_LOCATION
-    );
-    const secondM11Request = mapInternalTestBookingRequest(
-      '/schedule/publish',
-      'POST',
-      {
-        idempotencyKey: 'a-different-caller-key',
-        expectedVersion: 1,
-        publishedVersion: 100,
-        schedule: { timeZone: 'another-caller-schedule' }
-      },
-      M11_LOCATION
-    );
-    expect(firstM11Request).toEqual({
-      url: '/v1/schedule/publish',
-      method: 'POST',
-      body: {
-        idempotencyKey: 'stagef_c1_schedule_publish_v0',
-        expectedVersion: 0,
-        schedule: EXPECTED_M11_SCHEDULE
-      }
+    // A leftover test switch in the address once replaced the caller's schedule.
+    vi.stubGlobal('location', {
+      ...C1_LOCATION,
+      search: '?internalTestBooking=1&stageFM11=1'
     });
-    expect(secondM11Request).toEqual(firstM11Request);
-
-    const normalRequest = mapInternalTestBookingRequest(
-      '/schedule/publish',
-      'POST',
-      { expectedVersion: 1, schedule: EXPECTED_M11_SCHEDULE },
-      { ...M11_LOCATION, search: '?internalTestBooking=1' }
-    );
-    expect(normalRequest?.body.expectedVersion).toBe(1);
-    expect(normalRequest?.body.idempotencyKey).not.toBe(
-      'stagef_c1_schedule_publish_v0'
-    );
+    const typed = {
+      expectedVersion: 7,
+      schedule: { timeZone: 'Asia/Taipei', weeklyAvailability: [] }
+    };
+    expect(
+      mapInternalTestBookingRequest('/schedule/publish', 'POST', typed)?.body
+    ).toMatchObject(typed);
 
     const followUp = mapInternalTestBookingRequest(
       '/follow-ups/appointment_001',
@@ -1346,8 +1334,8 @@ describe('createInternalTestBookingTransport', () => {
       schedule: initialState().schedule,
       scheduleMeta: { publishedVersion: 1 }
     });
-    // slots, schedule, then the upcoming and past booking lists.
-    expect(fetchImpl).toHaveBeenCalledTimes(4);
+    // slots, schedule, the upcoming and past booking lists, then the staff roster.
+    expect(fetchImpl).toHaveBeenCalledTimes(5);
   });
 
   it('lets the server list replace inconsistent local appointments, and a timeout never looks like an empty list', async () => {
@@ -3638,5 +3626,240 @@ describe('idempotency key reuse after an unknown outcome', () => {
     const [a, b, c, d] = keys();
     expect(b).not.toBe(a);
     expect(d).not.toBe(c);
+  });
+});
+
+describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)', () => {
+  afterEach(() => vi.unstubAllGlobals());
+
+  const row = {
+    appointmentId: 'appointment_api_001',
+    status: 'confirmed',
+    startsAt: '2030-01-02T04:00:00.000Z',
+    endsAt: '2030-01-02T04:30:00.000Z',
+    bookingKind: 'initial',
+    slotId: 'slot_20300102_1200',
+    patientId: 'patient_opaque_001',
+    consultant: { consultantId: 'consultant_001' },
+    patientFlagged: true
+  };
+  const roster = [
+    {
+      consultantId: 'consultant_001',
+      displayName: '合成諮詢師甲',
+      active: true
+    }
+  ];
+
+  function load(location: string, upcomingRows: unknown[], rosterStatus = 200) {
+    vi.stubGlobal('location', { pathname: location });
+    const memory = new Map<string, string>([['itrs', 'synthetic_return_001']]);
+    vi.stubGlobal('sessionStorage', {
+      getItem: (key: string) => memory.get(key) ?? null,
+      setItem: (key: string, value: string) => memory.set(key, value),
+      removeItem: (key: string) => memory.delete(key)
+    });
+    const reads: string[] = [];
+    const json = (body: unknown, ok = true, status = 200) =>
+      Promise.resolve({ ok, status, json: () => Promise.resolve(body) });
+    const fetchImpl = vi.fn((url: string) => {
+      reads.push(url);
+      if (url === '/v1/slots') return json({ slots: [] });
+      if (url === '/v1/schedule')
+        return json({
+          publishedVersion: 1,
+          publishedAt: '2030-01-01T00:00:00.000Z',
+          schedule: initialState().schedule
+        });
+      if (url === '/v1/consultants')
+        return rosterStatus === 200
+          ? json({ consultants: roster })
+          : json(
+              { error: { code: 'AUTHORIZATION_DENIED' } },
+              false,
+              rosterStatus
+            );
+      if (url === UPCOMING) return json({ appointments: upcomingRows });
+      return json({ appointments: [] });
+    });
+    const transport = createInternalTestBookingTransport({
+      local: vi.fn(() => Promise.resolve({ version: 8, slots: [] })),
+      toError: httpTransportError,
+      fetchImpl
+    });
+    return { reads, transport };
+  }
+
+  it('maps the roster, the assignment and the flag from the staff list into the state', async () => {
+    const { transport } = load('/staff', [
+      row,
+      {
+        ...row,
+        appointmentId: 'appointment_api_002',
+        consultant: undefined,
+        patientFlagged: undefined
+      }
+    ]);
+    const state: any = await transport('/state');
+    expect(state.consultants).toEqual(roster);
+    expect(state.appointments[0]).toMatchObject({
+      consultant: { consultantId: 'consultant_001' },
+      patientFlagged: true
+    });
+    expect(state.appointments[1]).not.toHaveProperty('consultant');
+    expect(state.appointments[1]).not.toHaveProperty('patientFlagged');
+  });
+
+  it('leaves the roster out, rather than guessing one, when it cannot be read', async () => {
+    const { transport } = load('/staff', [row], 403);
+    const state: any = await transport('/state');
+    expect(state).not.toHaveProperty('consultants');
+    expect(state.appointments).toHaveLength(1);
+  });
+
+  it('never reads the roster nor keeps either field on the patient page', async () => {
+    const { reads, transport } = load('/booking', [row]);
+    const state: any = await transport('/state');
+    expect(reads).not.toContain('/v1/consultants');
+    expect(state).not.toHaveProperty('consultants');
+    for (const appointment of state.appointments) {
+      expect(appointment).not.toHaveProperty('consultant');
+      expect(appointment).not.toHaveProperty('patientFlagged');
+    }
+  });
+
+  it('maps the writes onto the v1 routes with an idempotency key', () => {
+    const assign = mapInternalTestBookingRequest(
+      '/bookings/appointment_api_001/consultant',
+      'POST',
+      { consultantId: 'consultant_001' }
+    );
+    expect(assign).toMatchObject({
+      url: '/v1/bookings/appointment_api_001/consultant',
+      method: 'POST',
+      body: { consultantId: 'consultant_001' }
+    });
+    expect(assign?.body.idempotencyKey).toMatch(/^idem_/);
+    expect(
+      mapInternalTestBookingRequest(
+        '/bookings/appointment_api_001/consultant',
+        'POST',
+        { consultantId: null }
+      )?.body.consultantId
+    ).toBeNull();
+    expect(
+      mapInternalTestBookingRequest(
+        '/bookings/appointment_api_001/patient-flag',
+        'POST',
+        { flagged: true }
+      )
+    ).toMatchObject({
+      url: '/v1/bookings/appointment_api_001/patient-flag',
+      body: { flagged: true }
+    });
+    expect(
+      mapInternalTestBookingRequest('/consultants', 'POST', {
+        displayName: '合成諮詢師甲'
+      })
+    ).toMatchObject({
+      url: '/v1/consultants',
+      method: 'POST',
+      body: { displayName: '合成諮詢師甲' }
+    });
+    const edit = mapInternalTestBookingRequest(
+      '/consultants/consultant_001',
+      'POST',
+      { active: false }
+    );
+    expect(edit).toMatchObject({
+      url: '/v1/consultants/consultant_001',
+      method: 'PATCH'
+    });
+    expect(edit?.body).toMatchObject({ active: false });
+    expect(edit?.body).not.toHaveProperty('displayName');
+  });
+
+  it('sends the consultant chosen on the create form, and only then', () => {
+    const body = {
+      slotId: 'slot_001',
+      itemIds: ['service_consult'],
+      bookingKind: 'initial'
+    };
+    expect(
+      mapInternalTestBookingRequest('/bookings', 'POST', {
+        ...body,
+        consultantId: 'consultant_001'
+      })?.body.consultantId
+    ).toBe('consultant_001');
+    for (const consultantId of [undefined, '', 7])
+      expect(
+        mapInternalTestBookingRequest('/bookings', 'POST', {
+          ...body,
+          consultantId
+        })?.body
+      ).not.toHaveProperty('consultantId');
+  });
+
+  it('applies a saved assignment and flag to the screen without a re-read', async () => {
+    const { applyEditWrite } =
+      await import('../public/modules/internal-test-booking-transport.js');
+    const state: any = {
+      appointments: [
+        { id: 'a1', patientId: 'p1' },
+        { id: 'a2', patientId: 'p1' },
+        { id: 'a3', patientId: 'p2' }
+      ]
+    };
+    expect(
+      applyEditWrite(
+        state,
+        '/bookings/a1/consultant',
+        {},
+        { appointmentId: 'a1', consultantId: 'consultant_001' },
+        'now'
+      )
+    ).toBe(true);
+    expect(state.appointments[0].consultant).toEqual({
+      consultantId: 'consultant_001'
+    });
+    applyEditWrite(
+      state,
+      '/bookings/a1/consultant',
+      {},
+      { appointmentId: 'a1', consultantId: null },
+      'now'
+    );
+    expect(state.appointments[0]).not.toHaveProperty('consultant');
+    applyEditWrite(
+      state,
+      '/bookings/a1/patient-flag',
+      {},
+      { appointmentId: 'a1', flagged: true },
+      'now'
+    );
+    expect(state.appointments.map((item: any) => item.patientFlagged)).toEqual([
+      true,
+      true,
+      undefined
+    ]);
+    applyEditWrite(
+      state,
+      '/bookings/a2/patient-flag',
+      {},
+      { appointmentId: 'a2', flagged: false },
+      'now'
+    );
+    expect(state.appointments.some((item: any) => item.patientFlagged)).toBe(
+      false
+    );
+    expect(
+      applyEditWrite(
+        state,
+        '/consultants',
+        {},
+        { consultantId: 'c', displayName: 'x', active: true },
+        'now'
+      )
+    ).toBe(true);
   });
 });

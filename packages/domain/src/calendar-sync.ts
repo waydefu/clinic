@@ -257,6 +257,14 @@ export function isCalendarPilotAppointmentSlot(
   }).some((slot) => slot.kind === bookingKind && slot.startsAt === startsAt);
 }
 
+/** A label table lookup that never reaches an inherited Object member. */
+function ownEntry<T extends Readonly<Record<string, string>>>(
+  table: T,
+  label: string
+): T[keyof T] | undefined {
+  return Object.hasOwn(table, label) ? (table[label] as T[keyof T]) : undefined;
+}
+
 export function parseCalendarEntry(
   input: CalendarEntryInput,
   knownPatientCodes: ReadonlySet<string>
@@ -275,14 +283,11 @@ export function parseCalendarEntry(
     const patientCode = patientCodeRaw?.trim() ?? '';
     const bookingKindLabel = bookingKindLabelRaw?.trim() ?? '';
     const serviceLabel = serviceLabelRaw?.trim() ?? '';
-    const bookingKind =
-      CALENDAR_BOOKING_KIND_BY_LABEL[
-        bookingKindLabel as keyof typeof CALENDAR_BOOKING_KIND_BY_LABEL
-      ];
-    const serviceId =
-      CALENDAR_SERVICE_BY_LABEL[
-        serviceLabel as keyof typeof CALENDAR_SERVICE_BY_LABEL
-      ];
+    const bookingKind = ownEntry(
+      CALENDAR_BOOKING_KIND_BY_LABEL,
+      bookingKindLabel
+    );
+    const serviceId = ownEntry(CALENDAR_SERVICE_BY_LABEL, serviceLabel);
     const errors: CalendarEntryValidationCode[] = [];
 
     if (!SYNTHETIC_PATIENT_CODE.test(patientCode))
@@ -314,7 +319,12 @@ export function parseCalendarEntry(
         errors.push('appointment_outside_hours');
     }
 
-    if (errors.length > 0) return { ok: false, errors: [...new Set(errors)] };
+    if (
+      errors.length > 0 ||
+      bookingKind === undefined ||
+      serviceId === undefined
+    )
+      return { ok: false, errors: [...new Set(errors)] };
     return {
       ok: true,
       kind: 'appointment',
@@ -329,15 +339,13 @@ export function parseCalendarEntry(
 
   if (input.summary.startsWith(BUSY_PREFIX)) {
     const reasonLabel = input.summary.slice(BUSY_PREFIX.length).trim();
-    const busyReason =
-      CALENDAR_BUSY_REASON_BY_LABEL[
-        reasonLabel as keyof typeof CALENDAR_BUSY_REASON_BY_LABEL
-      ];
+    const busyReason = ownEntry(CALENDAR_BUSY_REASON_BY_LABEL, reasonLabel);
     const errors: CalendarEntryValidationCode[] = [];
     if (busyReason === undefined) errors.push('busy_reason_unknown');
     const range = normalizedBusyRange(input.start, input.end);
     if (typeof range === 'string') errors.push(range);
-    if (errors.length > 0) return { ok: false, errors: [...new Set(errors)] };
+    if (errors.length > 0 || busyReason === undefined)
+      return { ok: false, errors: [...new Set(errors)] };
     return {
       ok: true,
       kind: 'busy',

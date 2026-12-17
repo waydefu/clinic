@@ -220,6 +220,18 @@ describe('accountless booking and return lookup HTTP', () => {
           decision: 'required' as const,
           dueAt: '2030-01-02T04:15:00.000Z'
         }),
+      assignConsultant: (request) =>
+        Promise.resolve({
+          appointmentId: request.appointmentId,
+          replayed: false,
+          consultantId: request.consultantId
+        }),
+      setPatientFlag: (request) =>
+        Promise.resolve({
+          appointmentId: request.appointmentId,
+          replayed: false,
+          flagged: request.flagged
+        }),
       updateNotes: () =>
         Promise.resolve({
           appointmentId: 'appointment_unused',

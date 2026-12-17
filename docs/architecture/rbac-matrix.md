@@ -108,9 +108,22 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 | `delete_appointment` | ✔ | 委派※ | | | |
 | `correct_no_show` | ✔ | | | | |
 | `update_appointment_notes` | ✔ | ✔ | △ 自己個案 | △ 自己相關 | |
+| `read_consultants` | ✔ | ✔ | | | |
+| `manage_consultants` | ✔ | | | | |
+| `assign_consultant` | ✔ | ✔ | | | |
+| `set_patient_flag` | ✔ | | | | |
 | `decide_follow_up` | ✔ | ✔ | △ 自己個案 | ✔ | |
 | `publish_schedule` | ✔ | | | | |
 | `read_appointment` | ✔ | ✔ | △ 自己個案 | △ 自己相關 | △ 自己 |
+
+`read_consultants`／`manage_consultants`／`assign_consultant` 管的是**到診前指派的諮詢師**
+（`DEMO-FOLLOWUP-2026-12-15`）：諮詢師是名單上的一筆資料，不是登入帳號，也不是本表
+「諮詢師」欄的 `consultant` 角色；與看診後指派的個案管理師（§3.2）分開。櫃檯可讀名單與
+指派，新增、改名、停用只有管理者與維護者。
+
+`set_patient_flag`（`DEMO-REQUESTS-2026-12-14`）是在病人紀錄上標記或解除標記，只有管理者與
+維護者。看得到標記的是能讀診所清單的員工（含櫃檯），沒有另外的讀取權限；病人端的任何回應
+都不含標記，標記也不影響能不能預約。
 
 依 WP-B5-1A（2026-09-27），日程格讀取沿用 `create_appointment` 的角色門檻，
 不另設日程讀取權限。患者可讀診所的時段可用性，但建立及讀取自身預約仍依 §4 的資源範圍限制。
@@ -216,6 +229,9 @@ accountable owner 依 D-014 必須是具醫事人員身分者。這一條與「�
 
 - `attending_physician` 由**預約紀錄本身**的 `physicianId` 決定，不由請求參數決定。
 - `own_settlement` 由 session 的 `verifiedStaffId` 決定。
+
+`assign_consultant` 的請求會帶 `consultantId`，但那是**要指派的對象**，不是呼叫者的身分
+或範圍：伺服器在同一筆交易內對名單查核，停用或不存在就拒絕；病人帶這個欄位一律 403。
 
 ### 4.2 拒絕不得洩漏存在性
 
