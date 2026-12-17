@@ -54,6 +54,9 @@ let kind = 'initial';
 let slotId;
 // 從日曆審核帶來的：{ patientId, patientName, candidateId, startsAt }。
 let suggestion;
+// 接手日曆上手打的事件：{ candidateId, startsAt, read }。時間鎖定為事件的時間；
+// 預填的姓名電話只放在表單欄位裡，不進網址、瀏覽器儲存或 log，離開就清掉。
+let takeover;
 // 從看診紀錄約回診：{ sourceId, patientId, from }。
 let followUp;
 // 系統上線前來過、要補登的客人。
@@ -73,6 +76,8 @@ const SOURCES = [
   { id: 'pre_launch', label: '沒有，系統上線前來過' }
 ];
 
+/** 帶著日曆來的客人或事件：一般的「建立預約」要先丟掉。 */
+const carried = () => known() !== undefined || takeover !== undefined;
 /** 身分已經由伺服器認得的客人：不再問姓名電話，只送患者 id。 */
 const known = () => suggestion ?? followUp;
 /** 選了回診、還沒說是哪一位：只給名單，不給月曆與其他欄位。 */
@@ -130,11 +135,35 @@ const checked = (fieldset) => fieldset.querySelector(':checked')?.value ?? '';
 
 // 規則和 domain 的病患資料檢查一致（packages/domain/src/patient-identity.ts）。
 // 每一項：這一欄叫什麼、有什麼問題（沒問題是 falsy）。
+const TAKEOVER_SLOT_GONE =
+  '日曆上這一格現在不能約。請回審核頁重新整理，或改用「建立預約」另外約。';
+// 接手被伺服器拒絕時，訊息之後接的下一步。原因的白話由伺服器給。
+const TAKEOVER_NEXT = {
+  CALENDAR_TAKEOVER_NOT_AVAILABLE:
+    '請回審核頁重新整理，這一格還在的話再按一次「新增這筆預約」。',
+  CALENDAR_TAKEOVER_EVENT_CHANGED:
+    '請回審核頁重新整理，再按一次「新增這筆預約」。',
+  CALENDAR_TAKEOVER_EVENT_IN_USE:
+    '請先解除那段不開放的設定，再回審核頁新增；或改用「建立預約」另外約。',
+  CALENDAR_TAKEOVER_TIME_DIFFERS:
+    '請到 Google 日曆把這一格改成 30 分鐘，或改用「建立預約」另外約。'
+};
+/** 錯誤裡的接手原因代碼（本機合成模式包在 cause 裡，一路往裡找）。 */
+function takeoverReason(error) {
+  for (let at = error; at instanceof Error; at = /** @type {any} */ (at.cause))
+    for (const key of [
+      /** @type {any} */ (at).reason,
+      /** @type {any} */ (at).code
+    ])
+      if (Object.hasOwn(TAKEOVER_NEXT, key ?? '')) return key;
+  return undefined;
+}
 const CHECKS = {
   'booking-slot-group': [
     '時段',
     (_field, ctx) =>
-      !ctx.state.slots.some(({ id }) => id === slotId) && '請選一個時段。'
+      !ctx.state.slots.some(({ id }) => id === slotId) &&
+      (takeover === undefined ? '請選一個時段。' : TAKEOVER_SLOT_GONE)
   ],
   'booking-name': ['姓名', ({ value }) => !value.trim() && '請填寫姓名。'],
   'booking-phone': [
@@ -295,20 +324,47 @@ const slotText = (slot) =>
     ? '還沒選時間'
     : `${slotWhen(slot.startsAt)} ${KIND_LABELS[kind]}`;
 
+/** 接手時表單上方那句話：資料從哪來、時間為什麼不能改。 */
+const takeoverNote = ({ read, startsAt }) =>
+  `來自 Google 日曆。${
+    read
+      ? '客人資料是從日曆標題讀出來的，請核對。'
+      : '日曆標題讀不出客人資料，請自己填。'
+  }時間照日曆上的 ${slotWhen(startsAt)}，不能改。`;
+
 /** 選好的時段在填表途中被別人約走：標出來、請改選，不等送出才知道。 */
 function dropTakenSlot(ctx) {
   const slot = ctx.state.slots.find(({ id }) => id === slotId);
   if (submitting || slot?.reservationId === undefined) return;
   slotId = undefined;
-  const text = `${slotWhen(slot.startsAt)} 剛被約走了，請改選別的時段。`;
+  const text =
+    takeover === undefined
+      ? `${slotWhen(slot.startsAt)} 剛被約走了，請改選別的時段。`
+      : `${slotWhen(slot.startsAt)} 剛被約走了。請回審核頁重新整理，或改用「建立預約」另外約。`;
   ctx.showFieldError(ctx.elements['booking-slot-group'], text);
   ctx.message(text, 'error', 'booking-form-status');
+}
+
+/** 接手：選中事件那一格（還空著、掛號別對得上才選）。 */
+function lockTakeoverSlot({ slots }) {
+  if (takeover === undefined || slotId !== undefined) return;
+  const slot = slots.find(
+    (item) =>
+      item.startsAt === takeover.startsAt &&
+      item.reservationId === undefined &&
+      (!takeover.read || item.kind === kind)
+  );
+  if (slot === undefined) return;
+  slotId = slot.id;
+  // 日曆標題沒有掛號別時，照這一格是初診還是回診的時段。
+  if (!takeover.read) kind = slot.kind;
 }
 
 function draw(ctx) {
   const { elements, state } = ctx;
   if (registering && !mayRegister(state)) registering = false;
   dropTakenSlot(ctx);
+  lockTakeoverSlot(state);
   const list = picking();
   const who = known();
   choose(elements['booking-kind'], kind);
@@ -340,17 +396,34 @@ function draw(ctx) {
 
   const slot = state.slots.find(({ id }) => id === slotId);
   elements['booking-slot-hint'].textContent = slotText(slot);
-  elements['booking-suggestion'].hidden = suggestion === undefined;
+  elements['booking-suggestion'].hidden =
+    suggestion === undefined && takeover === undefined;
   elements['booking-suggestion-label'].textContent =
-    suggestion === undefined
-      ? ''
-      : `來自 Google 日曆：${suggestion.patientName} ${slotWhen(suggestion.startsAt)}。資料已經在系統裡，選好看什麼和告知方式就能建立。${
-          slot !== undefined &&
-          Date.parse(slot.startsAt) !== Date.parse(suggestion.startsAt)
-            ? '時間和日曆上不一樣，建立後 Google 上那一筆要自己刪掉。'
-            : ''
-        }`;
-  if (!list && ctx.isActive())
+    takeover !== undefined
+      ? takeoverNote(takeover)
+      : suggestion === undefined
+        ? ''
+        : `來自 Google 日曆：${suggestion.patientName} ${slotWhen(suggestion.startsAt)}。資料已經在系統裡，選好看什麼和告知方式就能建立。${
+            slot !== undefined &&
+            Date.parse(slot.startsAt) !== Date.parse(suggestion.startsAt)
+              ? '時間和日曆上不一樣，建立後 Google 上那一筆要自己刪掉。'
+              : ''
+          }`;
+  // 接手的時間照 Google 日曆，不能改：月曆收起來，只留一行時間。
+  elements.slots.hidden = takeover !== undefined;
+  const group = elements['booking-slot-group'];
+  let locked = group.querySelector('[data-locked-time]');
+  if (takeover === undefined) locked?.remove();
+  else {
+    if (locked === null) {
+      locked = document.createElement('p');
+      locked.className = 'booking-locked-time';
+      locked.dataset.lockedTime = '';
+      group.append(locked);
+    }
+    locked.textContent = `${slotWhen(takeover.startsAt)}，照 Google 日曆上的時間，不能改`;
+  }
+  if (!list && takeover === undefined && ctx.isActive())
     ctx.picker('bookingPicker', elements.slots, {
       kind,
       selectedSlotId: slotId,
@@ -361,7 +434,7 @@ function draw(ctx) {
 function clear(ctx) {
   const { elements } = ctx;
   kind = 'initial';
-  slotId = suggestion = followUp = undefined;
+  slotId = suggestion = followUp = takeover = undefined;
   registering = touched = false;
   elements['booking-form'].reset();
   for (const id of [...Object.keys(CHECKS), 'booking-consultant']) {
@@ -380,7 +453,7 @@ function showForm(ctx) {
   elements['booking-leave'].hidden = false;
   elements['booking-workflow'].hidden = false;
   const draft = elements['booking-draft'];
-  draft.hidden = !touched || known() !== undefined;
+  draft.hidden = !touched || carried();
   const who =
     elements['booking-name'].value.trim() ||
     elements['booking-phone'].value.trim();
@@ -411,7 +484,7 @@ export function selectSlot(ctx, id) {
 
 /** 一般的「建立預約」：丟掉日曆或回診帶來的客人，自己填到一半的留著。 */
 export function openBooking(ctx, options) {
-  if (known() !== undefined) clear(ctx);
+  if (carried()) clear(ctx);
   ctx.open(options);
   showForm(ctx);
   draw(ctx);
@@ -425,7 +498,9 @@ export function openFollowUp(ctx, sourceId) {
     (item) => item.appointmentId === sourceId
   );
   if (source === undefined || decision === undefined) return;
+  const carriedTakeover = takeover;
   clear(ctx);
+  takeover = carriedTakeover;
   kind = 'follow_up';
   followUp = {
     sourceId,
@@ -494,6 +569,67 @@ export async function openSuggestion(ctx, detail) {
     );
 }
 
+/**
+ * 從日曆審核接手一筆手打的事件：時間鎖定為事件的時間，伺服器讀出來的療程、
+ * 掛號別、姓名、電話、生日月日先填好（讀不出來就空白）。
+ */
+export async function openTakeover(ctx, detail) {
+  const { elements } = ctx;
+  clear(ctx);
+  const prefill = detail.prefill;
+  takeover = {
+    candidateId: detail.candidateId,
+    startsAt: detail.startsAt,
+    read: prefill !== undefined
+  };
+  if (prefill !== undefined) {
+    kind = prefill.bookingKind;
+    // 回診要先說是哪一位；系統上線前來過的客人補登，名單裡的客人從名單選。
+    registering = kind === 'follow_up' && mayRegister(ctx.state);
+    if (!picking()) {
+      elements['booking-name'].value = prefill.name;
+      elements['booking-phone'].value = prefill.phoneDigits;
+      elements['booking-birth-month'].value = String(
+        Number(prefill.birthMonthDay.slice(2, 4))
+      );
+      elements['booking-birth-day'].value = String(
+        Number(prefill.birthMonthDay.slice(5, 7))
+      );
+    }
+    for (const input of elements['booking-items'].querySelectorAll('input'))
+      input.checked = input.dataset.bookingItem === prefill.serviceId;
+  }
+  ctx.open();
+  showForm(ctx);
+  draw(ctx);
+
+  // 事件可能在還沒讀到的月份；不先讀回來，會把空著的時段說成不可預約。
+  const month = taipeiDate(detail.startsAt).slice(0, 7);
+  const { slotMonths } = ctx.state;
+  if (slotMonths?.includes(month) === false && month > slotMonths[0]) {
+    ctx.message(
+      `正在讀取${Number(month.slice(5))}月的時段…`,
+      'info',
+      'booking-form-status'
+    );
+    try {
+      await ctx.readSlotMonth(month);
+    } catch {
+      ctx.message(
+        '這個月的時段讀不到，請回審核頁重新整理後再試一次。',
+        'warning',
+        'booking-form-status'
+      );
+      return;
+    }
+    if (takeover?.candidateId !== detail.candidateId) return;
+    ctx.clearStatus();
+  }
+  draw(ctx);
+  if (slotId === undefined && !picking())
+    ctx.message(TAKEOVER_SLOT_GONE, 'warning', 'booking-form-status');
+}
+
 /** 登出、換帳號：帶入的客人與填到一半的內容都不留給下一個人。 */
 export function resetBooking(ctx) {
   clear(ctx);
@@ -524,7 +660,11 @@ function bookingBody(ctx) {
     noteText: elements['booking-note'].value,
     consultantId: ctx.consultantPicked(),
     noticeChannel: checked(elements['booking-notice-channel']),
-    origin: 'staff'
+    origin: 'staff',
+    // 只送候選編號；事件編號與版本由伺服器在建立預約時自己讀。
+    ...(takeover === undefined
+      ? {}
+      : { calendarCandidateId: takeover.candidateId })
   };
   if (who !== undefined) {
     const record = state.patients?.find((item) => item.id === who.patientId);
@@ -558,11 +698,13 @@ function bookingBody(ctx) {
   };
 }
 
-function showDone(ctx, { created, name, when, noteLost }) {
+function showDone(ctx, { created, name, when, noteLost, takenOver }) {
   const { elements } = ctx;
   const done = elements['booking-done'];
+  // 接手：下一步是回審核頁（那一格已經交給系統），所以那顆是主要按鈕。
+  const seeClass = takenOver === undefined ? 'primary' : 'secondary';
   done.innerHTML = assertRenderable(
-    `<p id="booking-done-text"><span>已約好：</span><b>${escapeHtml(`${name ? `${name} ` : ''}${when}`)}</b></p>${noteLost ? '<p class="booking-done-note">備註沒有存到，請打開這一筆補上。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-primary" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}</div>`
+    `<p id="booking-done-text"><span>已約好：</span><b>${escapeHtml(`${name ? `${name} ` : ''}${when}`)}</b></p>${takenOver === undefined ? '' : '<p class="booking-done-takeover">已建立預約，日曆上原本那一格會改成標準標題，不會多一筆。</p>'}${noteLost ? '<p class="booking-done-note">備註沒有存到，請打開這一筆補上。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
   );
   elements['booking-workflow'].hidden = true;
   // 已經建好了，沒有東西可以「先不要」。
@@ -577,6 +719,14 @@ function failed(ctx, error) {
   const id = failedField(error);
   const field = id && (elements[id] ?? document.getElementById(id));
   const reason = error.message.replace(/[。.]$/, '');
+  // 接手被拒絕：伺服器說原因，後面接這一步該怎麼辦。
+  const next =
+    takeover === undefined
+      ? ''
+      : (TAKEOVER_NEXT[takeoverReason(error)] ??
+        (id === 'booking-slot-group'
+          ? '請回審核頁重新整理，或改用「建立預約」另外約。'
+          : ''));
   if (field && !field.matches(':disabled')) {
     if (id === 'booking-slot-group') {
       // 換掉這個時段，並重讀那個月：被約走的不能還留在月曆上。
@@ -588,10 +738,10 @@ function failed(ctx, error) {
           .catch(() => {});
       draw(ctx);
     }
-    ctx.showFieldError(field, `${reason}。`);
+    ctx.showFieldError(field, `${reason}。${next}`);
     focusField(field);
   }
-  return `沒有建立：${reason}。`;
+  return `沒有建立：${reason}。${next}`;
 }
 
 async function submit(ctx, event) {
@@ -641,12 +791,13 @@ async function submit(ctx, event) {
             checked(elements['booking-notice-channel'])
           );
         const candidateId = suggestion?.candidateId;
+        const takenOver = takeover?.candidateId;
         const noteLost = await ctx.noteSaveFailed();
         clear(ctx);
         submitting = false;
         draw(ctx);
         ctx.clearStatus();
-        showDone(ctx, { created, name, when, noteLost });
+        showDone(ctx, { created, name, when, noteLost, takenOver });
         if (candidateId !== undefined)
           window.dispatchEvent(
             new CustomEvent('beauessence:calendar-booking-created', {
@@ -744,7 +895,18 @@ export function bindBookingPage(ctx) {
   elements['booking-leave'].addEventListener('click', () => void leave(ctx));
   elements['booking-done'].addEventListener('click', ({ target }) => {
     const see = target.closest('[data-booking-see]');
-    if (see !== null) ctx.goToAppointment(see.dataset.bookingSee);
+    const back = target.closest('[data-booking-back-review]');
+    if (back !== null)
+      // 回審核頁：那裡會重讀清單，這一筆已經不在待確認裡。
+      window.dispatchEvent(
+        new CustomEvent('beauessence:calendar-booking-created', {
+          detail: {
+            candidateId: back.dataset.bookingBackReview,
+            takeover: true
+          }
+        })
+      );
+    else if (see !== null) ctx.goToAppointment(see.dataset.bookingSee);
     else if (target.closest('[data-booking-again]') !== null) startOver();
   });
 }

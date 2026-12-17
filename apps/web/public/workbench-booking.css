@@ -223,6 +223,15 @@
   min-width: 0;
 }
 
+/* 接手日曆上的事件：時間鎖定，只留一行字，不給月曆。 */
+.booking-locked-time {
+  background: var(--surface-soft);
+  border-radius: var(--radius-md);
+  margin: 0;
+  overflow-wrap: anywhere;
+  padding: var(--space-xs) var(--space-sm);
+}
+
 /* 建立好了：淡彩一條，下一步在右邊。 */
 .booking-done {
   align-items: center;
@@ -247,6 +256,10 @@
 }
 .booking-done .booking-done-note {
   color: var(--danger);
+  flex-basis: 100%;
+  font-weight: var(--weight-bold);
+}
+.booking-done .booking-done-takeover {
   flex-basis: 100%;
   font-weight: var(--weight-bold);
 }
