@@ -322,10 +322,9 @@ async function mockReview(
   });
 }
 
+// A card is found by the Google event title it came from.
 const reviewCard = (page: Page, label: string) =>
-  page
-    .locator('[data-candidates] > li')
-    .filter({ has: page.locator('strong', { hasText: label }) });
+  page.locator(`[data-candidates] > li[data-candidate-title="${label}"]`);
 const DIFF_LABEL = '測試患者 17 初診 止鼾';
 
 type State = {
@@ -357,7 +356,7 @@ const STATES: State[] = [
     fullPage: true,
     enter: async (page, review) => {
       await show(page, review, []);
-      await expect(page.getByText('目前沒有待審變更。')).toBeVisible();
+      await expect(page.getByText('目前沒有要確認的。')).toBeVisible();
     }
   },
   {
@@ -428,11 +427,17 @@ const STATES: State[] = [
     id: 'filter',
     fullPage: true,
     enter: async (page) => {
-      await page.locator('[data-candidate-filter]').selectOption('busy');
+      await page
+        .locator('[data-candidate-filter]')
+        .getByRole('button', { name: /^忙碌/ })
+        .click();
       await expect(reviewCard(page, '忙碌・休假')).toBeVisible();
     },
     leave: async (page) => {
-      await page.locator('[data-candidate-filter]').selectOption('all');
+      await page
+        .locator('[data-candidate-filter]')
+        .getByRole('button', { name: /^全部/ })
+        .click();
     }
   },
   {

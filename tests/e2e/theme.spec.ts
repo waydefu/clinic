@@ -814,28 +814,28 @@ for (const theme of THEMES) {
       ).toBeVisible();
       for (const width of WIDTHS) {
         await page.setViewportSize({ width, height: 800 });
-        expectField(
-          await measure(page, '[data-candidate-filter]'),
-          `${width} 候選篩選`
-        );
-        const field = await measure(page, '[data-candidate-filter]');
+        // 篩選是一排膠囊按鈕：未選的那顆邊框對底色要看得出來。
+        const chip = '[data-candidate-filter] .cp-chip[aria-pressed="false"]';
+        expectField(await measure(page, chip), `${width} 篩選膠囊`);
+        const field = await measure(page, chip);
         expect(
           parseFloat(
             await page
-              .locator('[data-candidate-filter]')
+              .locator(chip)
+              .first()
               .evaluate((el) => getComputedStyle(el).fontSize)
           ),
-          `${width} 候選篩選字級`
+          `${width} 篩選膠囊字級`
         ).toBeGreaterThanOrEqual(16);
-        // CAL-UI-2 A10：審核頁跟著主題，欄位底色就是該主題的卡片底色。
+        // CAL-UI-2 A10：審核頁跟著主題，膠囊底色就是該主題的頂列底色。
         expect(field.background).toBe(
-          (await measure(page, '.cp-card')).background
+          (await measure(page, '.cp-topbar')).background
         );
         if (theme === 'dark')
           expect(field.background).not.toBe('rgb(255, 255, 255)');
         expectFocus(
-          await focusByKeyboard(page, '[data-candidate-filter]'),
-          `${width} 篩選下拉`
+          await focusByKeyboard(page, '[data-candidate-filter] .cp-chip'),
+          `${width} 篩選膠囊`
         );
       }
     });
@@ -916,7 +916,7 @@ for (const theme of THEMES) {
           () => getComputedStyle(document.documentElement).backgroundColor
         )
       );
-      for (const selector of ['.cp-filter']) {
+      for (const selector of ['.cp-chip']) {
         const m = await measure(page, selector);
         expect(
           contrast(m.color, m.background),
