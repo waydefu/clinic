@@ -71,41 +71,40 @@ for (const width of WIDTHS) {
       }
     });
 
-    test('F-W12-19 營業時間步驟與區段標題編號對應', async ({ page }) => {
+    test('營業時間：沒有修改時不顯示發布列，有修改才出現並列出差異', async ({
+      page
+    }) => {
       await login(page);
       await page.goto('/staff#schedule-section');
       await expect(page.locator('#weekly-form')).toBeVisible();
-      const steps = await page
-        .locator('#schedule-section > ol strong')
-        .allTextContents();
-      const headings = await page
-        .locator('#schedule-section > h3.subsection-title')
-        .allTextContents();
-      expect(steps.map((s) => s.slice(0, 1))).toEqual(['①', '②', '③']);
-      expect(headings.map((s) => s.slice(0, 1))).toEqual(['①', '②', '③']);
-      expect(headings.map((s) => s.slice(2))).toEqual(
-        steps.map((s) => s.slice(2))
+      await expect(page.locator('#schedule-dock')).toBeHidden();
+      await page.locator('#exception-date').fill('2030-12-31');
+      await page.locator('#date-exception-form button[type="submit"]').click();
+      await expect(page.locator('#schedule-dock')).toBeVisible();
+      await expect(page.locator('#schedule-draft-status')).toHaveText(
+        '有還沒發布的修改'
+      );
+      await page.locator('#schedule-diff summary').click();
+      await expect(page.locator('#schedule-diff-list')).toContainText(
+        '12月31日（二） 休診'
       );
     });
   });
 }
 
-test.describe('F-W12-19 桌機草稿卡與已發布卡列高一致', () => {
+test.describe('F-W12-19 桌機每週橫條列高一致', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
-  test('每週時段列高相同', async ({ page }) => {
+  test('七列一樣高', async ({ page }) => {
     await login(page);
     await page.goto('/staff#schedule-section');
     await expect(page.locator('#weekly-form')).toBeVisible();
     const heights = await page.evaluate(() =>
-      ['#published-schedule', '#draft-schedule'].map(
-        (id) =>
-          document
-            .querySelector(`${id} [data-weekly-row]`)
-            ?.getBoundingClientRect().height ?? 0
+      [...document.querySelectorAll('#schedule-weekly .st-day')].map(
+        (row) => row.getBoundingClientRect().height
       )
     );
-    expect(heights[0]).toBeGreaterThan(0);
-    expect(Math.abs(heights[0] - heights[1])).toBeLessThanOrEqual(2);
+    expect(heights).toHaveLength(7);
+    expect(Math.max(...heights) - Math.min(...heights)).toBeLessThanOrEqual(2);
   });
 });
 
