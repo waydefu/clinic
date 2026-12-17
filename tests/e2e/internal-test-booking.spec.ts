@@ -2187,7 +2187,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       '按「回診」，輸入電話與生日'
     );
     await expect(page.locator('[data-booking-step="1"]')).toContainText(
-      '已經約好的回診，可以在「查詢／取消預約」查看、改期或取消。'
+      '已經約好的回診，可以在「查詢／取消回診」查看、改期或取消。'
     );
     const heading = page.locator('#booking-management-heading');
     await page.locator('[data-booking-type="follow_up"]').click();
@@ -2197,9 +2197,9 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await page.getByRole('button', { name: '關閉確認回診身分' }).click();
     await page.locator('#booking-management-open').click();
-    await expect(heading).toHaveText('查詢／取消預約');
+    await expect(heading).toHaveText('查詢／取消回診');
     await expect(
-      page.getByRole('button', { name: '關閉查詢／取消預約' })
+      page.getByRole('button', { name: '關閉查詢／取消回診' })
     ).toBeVisible();
   });
 
@@ -3840,7 +3840,7 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).not.toContainText('未送出預約');
     await expect(status.locator('.inline-retry')).toBeVisible();
     // S1：初診查不到，不能引導去查詢；改請按重試或來電，電話是可撥的連結。
-    await expect(status).not.toContainText('查詢／取消預約');
+    await expect(status).not.toContainText('查詢／取消回診');
     await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
     // N6：焦點回到送出鈕，不放在 live region（避免同一則訊息唸兩次）。
     await expect(page.locator('#confirm-patient-booking')).toBeFocused();
@@ -4317,7 +4317,7 @@ test.describe('patient booking page failure and result states', () => {
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
     await page.locator('#confirm-patient-booking').click();
     await expect(page.locator('#patient-submit-status')).toContainText(
-      '查詢／取消預約'
+      '查詢／取消回診'
     );
   });
 
