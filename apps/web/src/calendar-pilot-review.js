@@ -282,7 +282,7 @@ export function takeoverBlock(candidate, availability) {
   const { startsAt, endsAt } = candidate;
   if (startsAt === null || endsAt === null)
     return {
-      reason: '這是整天或重複的事件，不能直接新增。',
+      reason: '這是整天或重複的事件。',
       next: TAKEOVER_NEXT
     };
   const start = Date.parse(startsAt);
