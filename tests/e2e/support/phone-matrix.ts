@@ -97,10 +97,10 @@ function probe([rootSelector, minText, secondary]: [
   const viewportWidth = document.documentElement.clientWidth;
   const digits = (value: string) => value.replace(/\d+/g, '0');
   const keyOf = (element: Element): string => {
-    // 狀態與時間相依的 class（is-／has-、今天、現在）不進 key：同一個元素在
-    // 不同時刻跑會有不同的 class，比對就會失準。
+    // 狀態與時間相依的 class（is-／has-）不進 key：同一個元素在不同時刻跑會有
+    // 不同的 class，比對就會失準。
     const classes = [...element.classList].filter(
-      (name) => !/^(?:is|has)-|^wv-(?:today|now)$/.test(name)
+      (name) => !/^(?:is|has)-/.test(name)
     );
     const own = `${element.tagName.toLowerCase()}${element.id ? `#${element.id}` : ''}${classes.map((name) => `.${name}`).join('')}`;
     if (element.id || classes.length > 0 || element.parentElement === null)
