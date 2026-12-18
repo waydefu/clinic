@@ -465,22 +465,26 @@ a.cp-button {
 /* 接手後要人看一下的預約：同一區，每筆右邊（窄的時候在下面）一顆「知道了」。
    每筆的字是一塊：「誰」一行、「要做什麼」一行，按鈕對齊這塊的中線；這塊放不下
    20 個字寬時按鈕換到下面靠右，和字之間空一點（盲測 12/17 第 11 項）。 */
-.cp-undelivered [data-takeover-notices] {
+[data-takeover-notices] {
   margin-top: var(--space-2xs);
 }
-.cp-undelivered [data-takeover-notices] > p {
+[data-takeover-notices] > p {
   margin: 0;
 }
 /* 每筆有一顆按鈕：兩顆之間留空，不貼在一起。 */
-.cp-undelivered [data-takeover-notices] .cp-list {
+[data-takeover-notices] .cp-list {
   gap: var(--space-xs);
 }
-.cp-undelivered [data-takeover-notices] .cp-list-item {
+[data-takeover-notices] .cp-list-item {
   align-items: center;
   row-gap: var(--space-sm);
 }
 .cp-grow {
   flex: 1 20rem;
+}
+/* 「知道了」失敗的說明獨佔最下面一行：寬窄兩種排法按鈕都不移動。 */
+[data-takeover-notices] .cp-alert {
+  flex-basis: 100%;
 }
 .cp-undelivered .cp-list-item .cp-actions {
   align-items: center;

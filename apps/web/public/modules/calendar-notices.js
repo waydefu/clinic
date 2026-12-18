@@ -124,8 +124,8 @@ function drawTakeovers(section, { items, truncated }, k) {
         await acknowledgeTakeoverNotice(k, notice.appointmentId);
       } catch (error) {
         release();
-        // 錯誤寫在字那一塊的下面：按鈕留在原處，原地再按一次就能重試。
-        showInlineError(text, error);
+        // 錯誤獨佔這一列最下面一行（calendar-pilot.css）：按鈕留在原處，原地再按就能重試。
+        showInlineError(item, error);
         done.focus();
         return;
       }

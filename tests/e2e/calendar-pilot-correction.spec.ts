@@ -4407,19 +4407,19 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
     await page.goto('/staff?calendarPilot=1');
     const row = page.locator('[data-takeover-notice]').first();
     const button = row.getByRole('button', { name: '知道了' });
-    const before = (await button.boundingBox())!;
-    await button.click();
-    await expect(row.getByRole('alert')).toContainText('請稍後再試');
-    await expect(button).toBeEnabled();
-    // 錯誤寫在字的下面，不把按鈕擠走：剛按的地方再按一次還是這顆（審查 #832）。
-    const after = (await button.boundingBox())!;
-    expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
-    const pressed = {
-      x: before.x + before.width / 2,
-      y: before.y + before.height / 2
-    };
-    expect(pressed.y).toBeGreaterThanOrEqual(after.y);
-    expect(pressed.y).toBeLessThanOrEqual(after.y + after.height);
+    // 錯誤獨佔最下面一行，不把按鈕擠走：寬畫面按鈕在字的右邊、手機在字的下面，
+    // 剛按的地方再按一次都還是這顆（審查 #832）。
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.reload();
+      const before = (await button.boundingBox())!;
+      await button.click();
+      await expect(row.getByRole('alert')).toContainText('請稍後再試');
+      await expect(button).toBeEnabled();
+      const after = (await button.boundingBox())!;
+      expect(Math.abs(after.x - before.x), `${width} x`).toBeLessThanOrEqual(1);
+      expect(Math.abs(after.y - before.y), `${width} y`).toBeLessThanOrEqual(1);
+    }
     refuse = false;
     await row.getByRole('button', { name: '知道了' }).click();
     await expect(page.locator('[data-takeover-notice]')).toHaveCount(1);
