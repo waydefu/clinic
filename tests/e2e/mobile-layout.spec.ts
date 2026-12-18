@@ -499,6 +499,42 @@ test.describe('患者預約頁手機版', () => {
     });
   }
 
+  // 盲測 12/18 第 2 輪：320×568、字放大兩倍時「上一步」擠成三行。窄又大字時收小左右
+  // 內距；一般字級照舊。第二步的「返回類型與項目」七個字在 190px 裡仍要折行，不設門檻。
+  test('320×568 字放大兩倍：「上一步」「重新開始」各一行', async ({ page }) => {
+    // 只量按鈕文字本身：箭頭字形的上緣和文字不同，整顆一起量會多算一行。
+    const lines = (selector: string) =>
+      page.locator(selector).evaluate((node) => {
+        const text = [...node.childNodes]
+          .filter(
+            (child) =>
+              child.nodeType === Node.TEXT_NODE && child.textContent!.trim()
+          )
+          .at(-1)!;
+        const range = document.createRange();
+        range.selectNodeContents(text);
+        return new Set(
+          [...range.getClientRects()].map((rect) => Math.round(rect.top))
+        ).size;
+      });
+    await page.setViewportSize(NARROW);
+    await page.goto(BOOKING_ROUTE);
+    await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
+    const normalPadding = await page
+      .locator('[data-booking-back="1"]')
+      .evaluate((node) => getComputedStyle(node).paddingLeft);
+    expect(normalPadding).toBe('16px');
+    await doubleText(page);
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await expect(page.locator('[data-patient-slot]').first()).toBeVisible();
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('#patient-name')).toBeVisible();
+    await expect.poll(() => lines('[data-booking-back="2"]')).toBe(1);
+    expect(await lines('#booking-restart')).toBe(1);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
+  });
+
   // 盲測 12/18：320×568、字放大兩倍時「初診」被擠成直排、勾勾壓在字上；頁尾電話在
   // 號碼中間斷行（「02-2577-／1314」）。
   test('320×568 字放大兩倍：初診卡的字一行，頁尾電話號碼不在中間斷行', async ({
