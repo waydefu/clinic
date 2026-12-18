@@ -178,6 +178,13 @@ test.describe('患者線上預約', () => {
   // 12/9 實機：手機第二步卡片與頁尾之間不留大半個螢幕的空白；頁尾各欄橫排，不留右半邊空白。
   // 兩支電話能否同列取決於字型寬度（CI 的 DejaVu 比手機字型寬，會換行），只驗不超出畫面。
   test('手機第二步卡片緊接頁尾，頁尾各欄內容橫排', async ({ page }) => {
+    // The step-two card's height follows the first date's slot count. From the
+    // Taipei afternoon on, the first date is today with only a few slots left,
+    // the card is short and the measured gap passes the limit. This layout
+    // check assumes a full first day, so pin a morning; timers stay live.
+    await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
+    await page.evaluate(() => window.localStorage.clear());
+    await page.reload();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
