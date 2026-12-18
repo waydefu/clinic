@@ -1141,13 +1141,6 @@
 .today-pick:hover {
   background: var(--tint-quiet-1);
 }
-/* 藏起來的原生日期欄：命中區仍要 44px（手機矩陣的 target44）。 */
-#today-date {
-  height: var(--control-height-md);
-  min-width: var(--control-height-md);
-  width: var(--control-height-md);
-}
-
 /* 放大字時整個日期一起換行，不從數字中間斷。 */
 #overview-date {
   display: inline-block;

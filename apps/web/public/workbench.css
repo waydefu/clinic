@@ -204,6 +204,13 @@ html.synthetic-workbench-ready .cp-boot-status {
   font-size: var(--text-md);
   place-items: center;
 }
+/* 藏起來的原生日期欄：命中區仍要 44px（手機矩陣的 target44）。它寫在 index.html 裡、
+   登入後就在，所以尺寸放在這份一開始就載入的樣式，不放登入後才載入的 workbench-daily.css。 */
+#today-date {
+  height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  width: var(--control-height-md);
+}
 /* 件數：回診旁是還沒約的筆數，鈴鐺上是要人處理的提醒。 */
 .workspace-nav em,
 .nav-bell-dot {

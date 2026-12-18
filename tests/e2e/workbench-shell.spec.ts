@@ -63,6 +63,25 @@ test.describe('舊網址與面板', () => {
       page.locator('#overview .section-heading .button-primary')
     ).toHaveText(/建立預約/);
   });
+
+  // 藏起來的日期欄寫在 index.html 裡，登入後就在；今天頁的樣式（workbench-daily.css）
+  // 登入後才載入。那段時間它的命中區也要 44px，手機矩陣在哪一刻量都一樣（CI 12/18）。
+  test('今天頁的樣式還沒載到時，藏起來的日期欄命中區已是 44px', async ({
+    page
+  }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/workbench-daily*.css', async (route) => {
+      await held;
+      await route.continue();
+    });
+    await login(page);
+    const size = await page
+      .locator('#today-date')
+      .evaluate((input) => input.getBoundingClientRect());
+    release();
+    expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
+  });
 });
 
 test.describe('只畫目前的面板', () => {
