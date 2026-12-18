@@ -4406,9 +4406,20 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
     );
     await page.goto('/staff?calendarPilot=1');
     const row = page.locator('[data-takeover-notice]').first();
-    await row.getByRole('button', { name: '知道了' }).click();
+    const button = row.getByRole('button', { name: '知道了' });
+    const before = (await button.boundingBox())!;
+    await button.click();
     await expect(row.getByRole('alert')).toContainText('請稍後再試');
-    await expect(row.getByRole('button', { name: '知道了' })).toBeEnabled();
+    await expect(button).toBeEnabled();
+    // 錯誤寫在字的下面，不把按鈕擠走：剛按的地方再按一次還是這顆（審查 #832）。
+    const after = (await button.boundingBox())!;
+    expect(Math.abs(after.x - before.x)).toBeLessThanOrEqual(1);
+    const pressed = {
+      x: before.x + before.width / 2,
+      y: before.y + before.height / 2
+    };
+    expect(pressed.y).toBeGreaterThanOrEqual(after.y);
+    expect(pressed.y).toBeLessThanOrEqual(after.y + after.height);
     refuse = false;
     await row.getByRole('button', { name: '知道了' }).click();
     await expect(page.locator('[data-takeover-notice]')).toHaveCount(1);
