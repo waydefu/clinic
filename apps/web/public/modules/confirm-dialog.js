@@ -3,6 +3,7 @@
 // 樣式與主題跟著頁面走。回傳 Promise<boolean>。
 let dialog;
 let titleNode;
+let itemsNode;
 let messageNode;
 let confirmButton;
 let cancelButton;
@@ -35,6 +36,9 @@ function ensureDialog() {
   titleNode.className = 'confirm-dialog-title';
   titleNode.id = 'confirm-dialog-title';
 
+  itemsNode = document.createElement('ul');
+  itemsNode.className = 'confirm-dialog-items';
+
   messageNode = document.createElement('p');
   messageNode.className = 'confirm-dialog-message';
 
@@ -46,16 +50,13 @@ function ensureDialog() {
   // 有預設空白選項時理由是必選；漏選時在框內用中文說明，不靠瀏覽器的提示（#6、#8）。
   // 說明放在 label 外、用 aria-describedby 連到 select：放在 label 裡會被併進
   // select 的名稱（N-b）。
-  // ⚠ 是 aria-hidden：描述只讀「請選擇…」（styles.css 不再補 ::before）。
+  // 驚嘆號圖示是 .field-error::before（CSS 畫、content 為空字串）：描述只讀「請選擇…」。
   reasonError = document.createElement('span');
-  reasonError.className = 'field-error field-error--icon';
+  reasonError.className = 'field-error';
   reasonError.id = 'confirm-dialog-reason-error';
   reasonError.setAttribute('role', 'alert');
-  const reasonErrorIcon = document.createElement('span');
-  reasonErrorIcon.setAttribute('aria-hidden', 'true');
-  reasonErrorIcon.textContent = '⚠ ';
   reasonErrorText = document.createTextNode('');
-  reasonError.append(reasonErrorIcon, reasonErrorText);
+  reasonError.append(reasonErrorText);
   reasonSelect.addEventListener('change', () => showReasonError(false));
   reasonInput = document.createElement('input');
   reasonInput.type = 'text';
@@ -114,6 +115,7 @@ function ensureDialog() {
   actions.append(cancelButton, confirmButton);
   dialog.append(
     titleNode,
+    itemsNode,
     messageNode,
     reasonField,
     reasonError,
@@ -146,7 +148,7 @@ function askFor(control, label, missing) {
 
 /**
  * @typedef {{ danger?: boolean, confirmLabel?: string, title?: string,
- *   cancelLabel?: string, notice?: boolean }} DialogLabels
+ *   cancelLabel?: string, notice?: boolean, items?: string[] }} DialogLabels
  */
 // title 與 cancelLabel 是選填（booking-2）：不給時維持舊的「操作確認」與「取消」，
 // 既有呼叫端行為不變。取消預約之類的動作應傳「返回」，免得關閉鍵也叫「取消」。
@@ -158,7 +160,8 @@ function open(
     confirmLabel,
     title = '操作確認',
     cancelLabel = '取消',
-    notice = false
+    notice = false,
+    items = []
   }
 ) {
   showReasonError(false);
@@ -167,6 +170,12 @@ function open(
   // 提醒框只有一顆按鈕（沒有可取消的動作）；焦點直接給它。
   cancelButton.hidden = notice;
   dialog.classList.toggle('is-notice', notice);
+  itemsNode.replaceChildren(
+    ...items.map((text) =>
+      Object.assign(document.createElement('li'), { textContent: text })
+    )
+  );
+  itemsNode.hidden = items.length === 0;
   messageNode.textContent = message;
   confirmButton.textContent = confirmLabel ?? (danger ? '確定執行' : '確定');
   confirmButton.className = danger

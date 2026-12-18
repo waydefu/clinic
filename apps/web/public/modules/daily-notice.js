@@ -24,11 +24,17 @@ export const DAILY_NOTICE_COPY = Object.freeze({
   note: '開診前請先看一下今日預約與今日提醒。'
 });
 
-export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
-  const lines = copy.items
+// 待辦項目一行一項，由提醒框畫成清單；沒有項目時說明文字改走段落。
+export function dailyNoticeItems(counts, copy = DAILY_NOTICE_COPY) {
+  return copy.items
     .filter(([key]) => counts[key] > 0)
-    .map(([key, text]) => `・${text(counts[key])}`);
-  return `${lines.length > 0 ? lines.join('\n') : copy.empty}\n\n${copy.note}`;
+    .map(([key, text]) => text(counts[key]));
+}
+
+export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
+  return dailyNoticeItems(counts, copy).length > 0
+    ? copy.note
+    : `${copy.empty}\n\n${copy.note}`;
 }
 
 // 「12月7日 星期一」：today 是台北日期字串 YYYY-MM-DD。日期與星期分開格式化再以空格
@@ -67,16 +73,15 @@ export async function showDailyNotice(state) {
   if (state.session.authenticated !== true) return;
   const today = taipeiTodayDate();
   if (!takeDailyNotice(state.session.account.id, today)) return;
-  await noticeDialog(
-    dailyNoticeMessage({
-      today: summaryCounts(state, today).pending,
-      overdue: overdueAppointments(state).length,
-      patientCancelled: patientCancelledAppointments(state).length,
-      patientRescheduled: patientRescheduledAppointments(state).length
-    }),
-    {
-      title: DAILY_NOTICE_COPY.title(dailyNoticeDateLabel(today)),
-      confirmLabel: DAILY_NOTICE_COPY.confirmLabel
-    }
-  );
+  const counts = {
+    today: summaryCounts(state, today).pending,
+    overdue: overdueAppointments(state).length,
+    patientCancelled: patientCancelledAppointments(state).length,
+    patientRescheduled: patientRescheduledAppointments(state).length
+  };
+  await noticeDialog(dailyNoticeMessage(counts), {
+    items: dailyNoticeItems(counts),
+    title: DAILY_NOTICE_COPY.title(dailyNoticeDateLabel(today)),
+    confirmLabel: DAILY_NOTICE_COPY.confirmLabel
+  });
 }

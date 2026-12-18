@@ -2,6 +2,7 @@ import { expect, it } from 'vitest';
 import {
   DAILY_NOTICE_COPY,
   dailyNoticeDateLabel,
+  dailyNoticeItems,
   dailyNoticeMessage,
   takeDailyNotice
 } from '../public/modules/daily-notice.js';
@@ -56,12 +57,13 @@ it('讀取 globalThis.localStorage 本身就丟錯（SecurityError）時照樣�
 
 it('提醒逐項列出待辦，0 筆的項目不列', () => {
   const text = dailyNoticeMessage({ today: 8, overdue: 2 });
-  expect(text).toContain('・今天有 8 筆預約待處理');
-  expect(text).toContain('・2 筆已過預約時間仍未處理');
+  expect(dailyNoticeItems({ today: 8, overdue: 2 })).toEqual([
+    '今天有 8 筆預約待處理',
+    '2 筆已過預約時間仍未處理'
+  ]);
+  expect(text).not.toContain('・');
   // 「要求取消」已拿掉：就算資料裡還有舊的數字，也不會出現在提醒裡。
-  expect(dailyNoticeMessage({ today: 0, cancellations: 5 })).not.toContain(
-    '取消要求'
-  );
+  expect(dailyNoticeItems({ today: 0, cancellations: 5 })).toEqual([]);
   expect(text.endsWith(DAILY_NOTICE_COPY.note)).toBe(true);
 });
 
@@ -82,9 +84,11 @@ it('患者自行取消另列一項，0 筆不列', () => {
     overdue: 0,
     patientCancelled: 3
   });
-  expect(text).toContain('・3 筆預約患者已自行取消');
+  expect(
+    dailyNoticeItems({ today: 0, overdue: 0, patientCancelled: 3 })
+  ).toEqual(['3 筆預約患者已自行取消']);
   expect(text).not.toContain(DAILY_NOTICE_COPY.empty);
-  expect(dailyNoticeMessage({ today: 1, overdue: 0 })).not.toContain(
+  expect(dailyNoticeItems({ today: 1, overdue: 0 }).join()).not.toContain(
     '患者已自行取消'
   );
 });

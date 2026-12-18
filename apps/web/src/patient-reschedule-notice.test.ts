@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { patientRescheduledAppointments } from '../public/modules/case-management.js';
-import { dailyNoticeMessage } from '../public/modules/daily-notice.js';
+import { dailyNoticeItems } from '../public/modules/daily-notice.js';
 
 describe('patientRescheduledAppointments (P25)', () => {
   const now = Date.parse('2026-12-18T04:00:00.000Z');
@@ -32,11 +32,11 @@ describe('patientRescheduledAppointments (P25)', () => {
 
   it('puts it in the once-a-day notice, and leaves the line out when there is none', () => {
     const counts = { today: 0, overdue: 0, patientCancelled: 0 };
-    expect(dailyNoticeMessage({ ...counts, patientRescheduled: 2 })).toContain(
+    expect(dailyNoticeItems({ ...counts, patientRescheduled: 2 })).toContain(
       '2 筆預約患者已自行改期'
     );
     expect(
-      dailyNoticeMessage({ ...counts, patientRescheduled: 0 })
+      dailyNoticeItems({ ...counts, patientRescheduled: 0 }).join()
     ).not.toContain('改期');
   });
 });

@@ -92,6 +92,86 @@
     <script src="/theme.js"></script>
   </head>
   <body class="patient-body">
+    <svg hidden>
+      <symbol
+        fill="none"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        id="check"
+        viewBox="0 0 24 24"
+      >
+        <path vector-effect="non-scaling-stroke" d="m5 12.5 4.5 4.5L19 7" />
+      </symbol>
+      <symbol
+        fill="none"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        id="alert"
+        viewBox="0 0 24 24"
+      >
+        <path vector-effect="non-scaling-stroke" d="M12 6v7M12 18h.01" />
+      </symbol>
+      <symbol
+        fill="none"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        id="plus"
+        viewBox="0 0 24 24"
+      >
+        <path vector-effect="non-scaling-stroke" d="M12 5v14M5 12h14" />
+      </symbol>
+      <symbol
+        fill="none"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        id="ret"
+        viewBox="0 0 24 24"
+      >
+        <path
+          vector-effect="non-scaling-stroke"
+          d="M18.5 8.5A7.5 7.5 0 1 0 19.5 13"
+        />
+        <path vector-effect="non-scaling-stroke" d="M19 4v4.5h-4.5" />
+      </symbol>
+      <symbol
+        fill="none"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        id="back"
+        viewBox="0 0 24 24"
+      >
+        <path vector-effect="non-scaling-stroke" d="m15 6-6 6 6 6" />
+      </symbol>
+      <symbol
+        fill="none"
+        stroke="currentColor"
+        stroke-linecap="round"
+        stroke-linejoin="round"
+        stroke-width="2"
+        id="cal"
+        viewBox="0 0 24 24"
+      >
+        <rect
+          vector-effect="non-scaling-stroke"
+          x="4"
+          y="5"
+          width="16"
+          height="15"
+          rx="2"
+        />
+        <path vector-effect="non-scaling-stroke" d="M4 10h16M9 3v4M15 3v4" />
+      </symbol>
+    </svg>
     <a class="skip-link" href="#patient-main">跳至預約內容</a>
     <!-- 測試預覽公告帶：環境徽章與公告併成一條，放在黏頂頁首之上，捲動後自然離開。
          徽章的文字由 patient-app.js 依模式換成 LOCAL TEST ONLY／INTERNAL TEST／
@@ -166,7 +246,10 @@
         hidden
         aria-labelledby="maintenance-page-title"
       >
-        <span class="maintenance-icon" aria-hidden="true">◇</span>
+        <span class="maintenance-icon"
+          ><svg class="icon" width="1em" height="1em" aria-hidden="true">
+            <use href="#alert" /></svg
+        ></span>
         <p class="eyebrow">SERVICE NOTICE</p>
         <h1 id="maintenance-page-title">預約系統維護中</h1>
         <p id="maintenance-page-body"></p>
@@ -282,8 +365,24 @@
                     data-booking-type="initial"
                     aria-describedby="follow-up-choice-status"
                   >
-                    <span class="service-icon" aria-hidden="true">＋</span
+                    <span class="service-icon"
+                      ><svg
+                        class="icon"
+                        width="1em"
+                        height="1em"
+                        aria-hidden="true"
+                      >
+                        <use href="#plus" /></svg></span
                     ><strong>初診</strong>
+                    <svg
+                      class="icon"
+                      width="1em"
+                      height="1em"
+                      aria-hidden="true"
+                      hidden
+                    >
+                      <use href="#check" />
+                    </svg>
                   </button>
                   <button
                     class="service-choice service-choice-compact"
@@ -291,8 +390,24 @@
                     data-booking-type="follow_up"
                     aria-describedby="follow-up-choice-status"
                   >
-                    <span class="service-icon" aria-hidden="true">↻</span
+                    <span class="service-icon"
+                      ><svg
+                        class="icon"
+                        width="1em"
+                        height="1em"
+                        aria-hidden="true"
+                      >
+                        <use href="#ret" /></svg></span
                     ><strong>回診</strong>
+                    <svg
+                      class="icon"
+                      width="1em"
+                      height="1em"
+                      aria-hidden="true"
+                      hidden
+                    >
+                      <use href="#check" />
+                    </svg>
                   </button>
                 </div>
                 <p
@@ -342,7 +457,14 @@
                     data-booking-back="1"
                     aria-label="返回類型與項目"
                   >
-                    <span class="back-arrow" aria-hidden="true">←</span
+                    <span class="back-arrow"
+                      ><svg
+                        class="icon"
+                        width="1em"
+                        height="1em"
+                        aria-hidden="true"
+                      >
+                        <use href="#back" /></svg></span
                     >返回<wbr />類型<wbr />與項目
                   </button>
                 </div>
@@ -383,7 +505,15 @@
                     type="button"
                     data-booking-back="2"
                   >
-                    <span class="back-arrow" aria-hidden="true">←</span>上一步
+                    <span class="back-arrow"
+                      ><svg
+                        class="icon"
+                        width="1em"
+                        height="1em"
+                        aria-hidden="true"
+                      >
+                        <use href="#back" /></svg></span
+                    >上一步
                   </button>
                   <button
                     id="booking-restart"

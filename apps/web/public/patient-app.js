@@ -29,7 +29,8 @@ import {
   escapeHtml,
   formatFullDate,
   formatTime,
-  groupSlotsByDate
+  groupSlotsByDate,
+  spriteIcon
 } from './modules/ui-format.js';
 import { apiClient } from './modules/api-client.js';
 import { isSlotLost } from './modules/api-client.js';
@@ -609,7 +610,7 @@ function renderServices() {
   elements['patient-services'].innerHTML = assertRenderable(
     PATIENT_SERVICES.map(
       (service) =>
-        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span></button>`
+        `<button class="service-choice${service.id === selectedServiceId ? ' is-selected' : ''}" type="button" data-service="${escapeHtml(service.id)}" aria-pressed="${service.id === selectedServiceId}"${dataReady || stateReadPending ? '' : ' disabled'}><strong>${escapeHtml(service.label)}</strong><span>${escapeHtml(service.note)}</span>${service.id === selectedServiceId ? spriteIcon('check') : ''}</button>`
     ).join('')
   );
 }
@@ -639,6 +640,7 @@ function renderBookingTypeButtons() {
     const selected = kind === selectedBookingType;
     button.classList.toggle('is-selected', selected);
     button.setAttribute('aria-pressed', String(selected));
+    button.lastElementChild.toggleAttribute('hidden', !selected);
     // 資料還沒到就按，處理器會去讀還不存在的時段。停用比讓它安靜失敗誠實。
     // 資料到齊後改由回診狀態決定：兩顆之中永遠只有一顆可按，理由寫在
     // #follow-up-choice-status，兩顆都以 aria-describedby 指向它。
@@ -708,7 +710,7 @@ function renderDayGroup(group) {
       const buttons = slots
         .map((slot) => {
           const selected = slot.id === selectedSlotId;
-          return `<button class="slot-chip${selected ? ' is-selected' : ''}" type="button" data-patient-slot="${escapeHtml(slot.id)}" aria-pressed="${selected}">${escapeHtml(formatTime(slot.startsAt))}${selected ? '<span class="slot-chip-mark" aria-hidden="true">✓</span>' : ''}</button>`;
+          return `<button class="slot-chip${selected ? ' is-selected' : ''}" type="button" data-patient-slot="${escapeHtml(slot.id)}" aria-pressed="${selected}">${escapeHtml(formatTime(slot.startsAt))}${selected ? spriteIcon('check') : ''}</button>`;
         })
         .join('');
       return `<section class="slot-period" aria-label="${label}時段"><h4>${label}</h4><div class="slot-chip-row">${buttons}</div></section>`;
@@ -786,7 +788,7 @@ function renderSlots() {
       .map((group) => {
         const selected = group.key === activeSlotDate;
         const label = compactDateLabel(group.key);
-        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${escapeHtml(label.weekday)}${selected ? ' ✓' : ''}</strong><span>${escapeHtml(label.date)}</span><small>${group.slots.length} 個時段</small></button>`;
+        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${escapeHtml(label.weekday)}${selected ? ` ${spriteIcon('check')}` : ''}</strong><span>${escapeHtml(label.date)}</span><small>${group.slots.length} 個時段</small></button>`;
       })
       .join('')
   );
