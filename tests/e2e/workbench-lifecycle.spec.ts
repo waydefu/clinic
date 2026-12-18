@@ -1482,8 +1482,8 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(status).not.toContainText('還有沒存的內容');
   });
 
-  for (const width of [1280, 390]) {
-    test(`強制色彩模式：未勾的備註標籤不畫勾、已勾的畫勾，勾離邊框與字至少 4px（${width}px）`, async ({
+  for (const width of [1280, 390, 320]) {
+    test(`強制色彩模式：未勾的備註標籤不畫勾、已勾的畫勾，勾不貼邊框與字、字不換行（${width}px）`, async ({
       page
     }) => {
       await page.setViewportSize({ width, height: 900 });
@@ -1525,11 +1525,12 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
       expect(checked.content).not.toBe('none');
       expect(checked.color).not.toBe('rgba(0, 0, 0, 0)');
       // 勾（旋轉 45°，取外接範圍）離標籤內側左緣與文字都要有空隙。
+      // 偽元素不吃全域的 border-box，寬高要自己加上右、下邊框。
       const gaps = await tag.evaluate((el) => {
         const s = getComputedStyle(el, '::before');
         const tagBox = el.getBoundingClientRect();
-        const w = parseFloat(s.width);
-        const h = parseFloat(s.height);
+        const w = parseFloat(s.width) + parseFloat(s.borderRightWidth);
+        const h = parseFloat(s.height) + parseFloat(s.borderBottomWidth);
         const centre = parseFloat(s.left) + w / 2;
         const half = (w + h) / (2 * Math.SQRT2);
         const node = [...el.childNodes].find(
@@ -1541,11 +1542,15 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
           tagBox.left + parseFloat(getComputedStyle(el).borderLeftWidth);
         return {
           toBorder: centre - half,
-          toText: range.getBoundingClientRect().left - inner - (centre + half)
+          toText: range.getBoundingClientRect().left - inner - (centre + half),
+          lines: range.getClientRects().length
         };
       });
-      expect(gaps.toBorder).toBeGreaterThanOrEqual(4);
-      expect(gaps.toText).toBeGreaterThanOrEqual(4);
+      // 320 寬三個標籤擠一列，勾兩邊只剩約 3px；其餘寬度至少 4px。
+      const room = width === 320 ? 2.5 : 4;
+      expect(gaps.toBorder).toBeGreaterThanOrEqual(room);
+      expect(gaps.toText).toBeGreaterThanOrEqual(room);
+      expect(gaps.lines).toBe(1);
       expect(Math.abs((await textLeft()) - before)).toBeLessThan(1);
     });
   }
