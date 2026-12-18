@@ -1274,10 +1274,15 @@ test.describe('工作臺預約生命週期', () => {
     await openCard(followUpCard);
     await expect(followUpCard.locator('[data-follow-up-book]')).toBeVisible();
 
-    // 取消回診：回診需求撤銷、日曆提醒移除，但**已完成的到診紀錄要留著**。
+    // 不用回診：回診需求撤銷、日曆提醒移除，但**已完成的到診紀錄要留著**。
+    // 卡片按鈕、確認框與訊息都說「不用回診」，不混「取消回診」「不需回診」。
     await followUpCard.locator('[data-follow-up-cancel]').click();
-    await page.locator('.confirm-dialog button.button-danger').click();
-    await expect(page.locator('#status')).toContainText('回診已取消');
+    const notNeeded = page.locator('.confirm-dialog');
+    await expect(notNeeded).toContainText('確定這位客人不用回診');
+    await notNeeded.getByRole('button', { name: '改為不用回診' }).click();
+    await expect(page.locator('#status')).toContainText(
+      '已改為不用回診，日曆上的回診提醒已移除。'
+    );
     await expect(
       page.locator('[data-appointment-card] [data-follow-up-book]')
     ).toHaveCount(0);

@@ -2397,6 +2397,62 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       });
   });
 
+  // 盲測 12/17 P1：320 寬放大兩倍時，客人欄只剩半個字寬，選了誰看不到，可能幫錯人建立預約。
+  test('補上資料 at 320 with 200% text: the customer picker fills the dialog and the chosen name shows whole', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_inv_320',
+              kind: 'invalid_format',
+              status: 'pending',
+              displayLabel: '格式需修正',
+              ...slot(15, 3),
+              validationErrors: ['title_format_invalid'],
+              before: null
+            }
+          ]
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await doubleText(page);
+    await page.getByRole('button', { name: '補上資料' }).click();
+    const dialog = page.getByRole('dialog', { name: '補上資料' });
+    const patient = dialog.getByLabel('客人');
+    await patient.selectOption('A17');
+    const fit = await patient.evaluate((node) => {
+      const select = node as HTMLSelectElement;
+      const box = select.getBoundingClientRect();
+      const frame = select
+        .closest('[role="dialog"], dialog')!
+        .getBoundingClientRect();
+      // 選到的那一項要整個放得下：用欄位自己的字型量文字寬，扣掉左右內距（含箭頭的位置）。
+      const style = getComputedStyle(select);
+      const context = document.createElement('canvas').getContext('2d')!;
+      context.font = `${style.fontWeight} ${style.fontSize} ${style.fontFamily}`;
+      return {
+        inside: box.left >= frame.left - 0.5 && box.right <= frame.right + 0.5,
+        share: box.width / frame.width,
+        text: context.measureText(select.selectedOptions[0]!.textContent ?? '')
+          .width,
+        room:
+          box.width -
+          parseFloat(style.paddingLeft) -
+          parseFloat(style.paddingRight)
+      };
+    });
+    expect(fit.inside, JSON.stringify(fit)).toBe(true);
+    expect(fit.share, JSON.stringify(fit)).toBeGreaterThanOrEqual(0.8);
+    expect(fit.text, JSON.stringify(fit)).toBeLessThanOrEqual(fit.room);
+  });
+
   test('the correction dialog picks a day first, groups the times and keeps 關閉 beside the title', async ({
     page
   }) => {
@@ -4203,6 +4259,54 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
       ).toBeVisible();
     });
 
+  // 盲測 12/17 第 11 項：390「知道了」貼著上一行字；1280 字偏上、沒和按鈕對齊中線；
+  // 900 第一則兩行、第二則一行。每一則都是「誰」一行、「要做什麼」一行。
+  test('each takeover notice is two lines; 知道了 sits on their middle when wide and well below them on a phone', async ({
+    page
+  }) => {
+    await page.addInitScript(() => {
+      sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+      sessionStorage.setItem('calPilotRole', 'front_desk');
+    });
+    await mockReview(page, {
+      role: 'front_desk',
+      takeoverNotices: async (_count, route) => {
+        await route.fulfill({ json: NOTICES });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const rows = page.locator('[data-takeover-notice]');
+    await expect(rows).toHaveCount(2);
+    for (const width of [390, 900, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      for (const index of [0, 1]) {
+        const shape = await rows.nth(index).evaluate((node) => {
+          const box = (selector: string) =>
+            node.querySelector(selector)!.getBoundingClientRect();
+          const who = box('strong');
+          const what = box('p.cp-subtle');
+          const button = box('button');
+          return {
+            stacked: what.top >= who.bottom - 1,
+            middle:
+              Math.abs(
+                (who.top + what.bottom) / 2 - (button.top + button.bottom) / 2
+              ) <= 2,
+            below: button.top - what.bottom,
+            inside: button.right <= node.getBoundingClientRect().right + 0.5
+          };
+        });
+        const label = `${width} #${index} ${JSON.stringify(shape)}`;
+        expect(shape.stacked, label).toBe(true);
+        expect(shape.inside, label).toBe(true);
+        if (width === 390)
+          expect(shape.below, label).toBeGreaterThanOrEqual(12);
+        else expect(shape.middle, label).toBe(true);
+      }
+    }
+  });
+
   test('a manager gets the unsent bookings and the takeover notices in one block', async ({
     page
   }) => {
@@ -4302,9 +4406,20 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
     );
     await page.goto('/staff?calendarPilot=1');
     const row = page.locator('[data-takeover-notice]').first();
-    await row.getByRole('button', { name: '知道了' }).click();
-    await expect(row.getByRole('alert')).toContainText('請稍後再試');
-    await expect(row.getByRole('button', { name: '知道了' })).toBeEnabled();
+    const button = row.getByRole('button', { name: '知道了' });
+    // 錯誤獨佔最下面一行，不把按鈕擠走：寬畫面按鈕在字的右邊、手機在字的下面，
+    // 剛按的地方再按一次都還是這顆（審查 #832）。
+    for (const width of [1280, 390]) {
+      await page.setViewportSize({ width, height: 900 });
+      await page.reload();
+      const before = (await button.boundingBox())!;
+      await button.click();
+      await expect(row.getByRole('alert')).toContainText('請稍後再試');
+      await expect(button).toBeEnabled();
+      const after = (await button.boundingBox())!;
+      expect(Math.abs(after.x - before.x), `${width} x`).toBeLessThanOrEqual(1);
+      expect(Math.abs(after.y - before.y), `${width} y`).toBeLessThanOrEqual(1);
+    }
     refuse = false;
     await row.getByRole('button', { name: '知道了' }).click();
     await expect(page.locator('[data-takeover-notice]')).toHaveCount(1);

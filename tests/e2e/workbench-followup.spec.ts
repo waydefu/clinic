@@ -655,8 +655,8 @@ test.describe('followup page: the doctor wants a follow-up, not booked yet', () 
     await dialog.getByRole('button', { name: '返回' }).click();
     expect(server.posted).toHaveLength(0);
     await item.getByRole('button', { name: '不用回診' }).click();
-    await dialog.getByRole('button', { name: '改為不需回診' }).click();
-    await expect(page.locator('#status')).toContainText('已改為不需回診');
+    await dialog.getByRole('button', { name: '改為不用回診' }).click();
+    await expect(page.locator('#status')).toContainText('已改為不用回診');
     expect(server.posted[0].body.decision).toBe('not_required');
   });
 

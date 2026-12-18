@@ -3629,7 +3629,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(
       page.locator(`[data-appointment-card="${source.appointmentId}"]`)
     ).toBeVisible();
-    // 回診預約不在了（例如已取消）：來源列回到待安排，按鈕與確認框改說「改為不需回診」。
+    // 回診預約不在了（例如已取消）：來源列回到待安排，按鈕與確認框改說「改為不用回診」。
     listed.pop();
     source.followUp.scheduledAppointmentId = undefined;
     // 篩選下拉還有焦點時，同步機制會暫不重畫（避免洗掉輸入）；先離開焦點再重讀。
@@ -3646,7 +3646,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await pending.locator('[data-follow-up-cancel]').click();
     const dialog = page.locator('.confirm-dialog');
-    await expect(dialog).toContainText('確定改為不需回診');
+    await expect(dialog).toContainText('確定改為不用回診');
     await expect(dialog).not.toContainText('取消這筆回診安排');
   });
 });

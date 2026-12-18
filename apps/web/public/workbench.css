@@ -518,9 +518,11 @@ a.button {
   .brand-mark {
     height: 2.75rem;
   }
+  /* 兩顆只用內陰影當框：鈴鐺原本另有一圈 border，看起來比找預約小一號。 */
   .topbar > .topbar-find,
   .nav-bell {
     background: var(--surface);
+    border: 0;
     box-shadow: inset 0 0 0 1px var(--line-strong);
     display: flex;
     justify-content: center;

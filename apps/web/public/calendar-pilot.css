@@ -462,20 +462,29 @@ a.cp-button {
 .cp-undelivered .cp-list-item p {
   margin: 0;
 }
-/* 接手後要人看一下的預約：同一區，每筆右邊（窄螢幕在下面）一顆「知道了」。 */
-.cp-undelivered [data-takeover-notices] {
+/* 接手後要人看一下的預約：同一區，每筆右邊（窄的時候在下面）一顆「知道了」。
+   每筆的字是一塊：「誰」一行、「要做什麼」一行，按鈕對齊這塊的中線；這塊放不下
+   20 個字寬時按鈕換到下面靠右，和字之間空一點（盲測 12/17 第 11 項）。 */
+[data-takeover-notices] {
   margin-top: var(--space-2xs);
 }
-.cp-undelivered [data-takeover-notices] > p {
+[data-takeover-notices] > p {
   margin: 0;
 }
 /* 每筆有一顆按鈕：兩顆之間留空，不貼在一起。 */
-.cp-undelivered [data-takeover-notices] .cp-list {
+[data-takeover-notices] .cp-list {
   gap: var(--space-xs);
 }
-.cp-undelivered [data-takeover-notices] .cp-list-item {
+[data-takeover-notices] .cp-list-item {
   align-items: center;
-  row-gap: var(--space-2xs);
+  row-gap: var(--space-sm);
+}
+.cp-grow {
+  flex: 1 20rem;
+}
+/* 「知道了」失敗的說明獨佔最下面一行：寬窄兩種排法按鈕都不移動。 */
+[data-takeover-notices] .cp-alert {
+  flex-basis: 100%;
 }
 .cp-undelivered .cp-list-item .cp-actions {
   align-items: center;
@@ -701,9 +710,12 @@ a.cp-button {
 .cp-inline-field select {
   width: 100%;
 }
-/* 手機上接近滿版：svh 不會被網址列收合騙到；內容可捲、標題列（含關閉）固定。 */
+/* 手機上接近滿版：svh 不會被網址列收合騙到；內容可捲、標題列（含關閉）固定。
+   兩側留白各最多 1rem、最少 4vw（一般字級的手機約 15–16px，和原本差不到 2px）：字放大時留白不跟著加倍（320 寬放大兩倍原本左右各
+   吃掉 32px，客人欄只剩半個字寬）。瀏覽器預設的 max-width（100% 減 2em）也蓋掉。 */
 .cp-dialog {
-  width: min(680px, calc(100% - 2rem));
+  width: min(680px, 100% - min(2rem, 8vw));
+  max-width: 100%;
   max-height: 90vh;
   max-height: 90svh;
   overflow: auto;
@@ -770,7 +782,11 @@ a.cp-button {
 /* 放大字：視窗只剩十個字寬，拿掉內框與多餘留白給欄位，標題列不再黏住。 */
 @container cp-dialog (width < 14em) {
   .cp-correction {
-    padding: var(--space-xs);
+    padding: var(--space-2xs);
+  }
+  /* 下拉左邊的內距也跟著字放大，收小；右邊留給箭頭。選到的名字才放得下。 */
+  .cp-correction select {
+    padding-inline-start: var(--space-3xs);
   }
   .cp-correction fieldset {
     padding: 0;

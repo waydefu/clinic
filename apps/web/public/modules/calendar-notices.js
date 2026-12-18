@@ -110,6 +110,10 @@ function drawTakeovers(section, { items, truncated }, k) {
   block.dataset.takeoverNotices = '';
   const rows = items.map((notice) => {
     const item = row(takeoverNoticeLines(notice, displayTime));
+    // 「誰」與「要做什麼」包成一塊：兩行一組，按鈕對齊這塊的中線。
+    const text = make('div', 'cp-grow');
+    text.append(...item.children);
+    item.append(text);
     item.dataset.takeoverNotice = notice.appointmentId;
     const done = make('button', 'cp-button', '知道了');
     done.type = 'button';
@@ -120,6 +124,7 @@ function drawTakeovers(section, { items, truncated }, k) {
         await acknowledgeTakeoverNotice(k, notice.appointmentId);
       } catch (error) {
         release();
+        // 錯誤獨佔這一列最下面一行（calendar-pilot.css）：按鈕留在原處，原地再按就能重試。
         showInlineError(item, error);
         done.focus();
         return;
