@@ -24,21 +24,6 @@
   align-items: center;
   margin: var(--space-2xs) 0 0;
 }
-.patient-flag-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: var(--space-3xs);
-  padding: var(--space-4xs) var(--space-2xs);
-  border: 1px solid var(--amber);
-  border-radius: var(--radius-pill);
-  background: var(--amber-light);
-  color: var(--amber);
-  font-weight: 600;
-}
-.patient-flag-note {
-  color: var(--ink-muted);
-  font-size: var(--text-micro);
-}
 .consultant-roster {
   display: grid;
   gap: var(--space-xs);
@@ -88,10 +73,6 @@
     #appointments:has(.has-consultant .action-menu[open]) {
       padding-bottom: calc(6 * var(--control-height-md));
     }
-    .has-consultant .appointment-controls {
-      align-items: stretch;
-      flex-direction: column;
-    }
     .has-consultant td[data-label='處置'],
     .has-consultant th:last-child {
       background: var(--surface);
@@ -121,9 +102,6 @@
 .has-consultant td[data-label='諮詢師'] {
   min-width: 8rem;
 }
-.patient-flag-chip {
-  white-space: nowrap;
-}
 .consultant-row .status-chip.is-reserved {
   color: var(--ink);
 }
@@ -138,21 +116,8 @@
     .has-consultant td {
       padding-inline: var(--space-3xs);
     }
-    .has-consultant .appointment-controls {
-      max-width: 7.5rem;
-    }
-    .has-consultant .appointment-controls .visit-not-due-hint {
-      white-space: normal;
-    }
     .has-consultant td[data-label='患者'] {
       min-width: 6.25rem;
-    }
-    .has-consultant .appointment-controls [aria-hidden='true'] {
-      display: none;
-    }
-    .has-consultant .appointment-controls .button,
-    .has-consultant .action-menu summary {
-      padding-inline: var(--space-2xs);
     }
     .has-consultant td[data-label='諮詢師'] {
       min-width: 7rem;

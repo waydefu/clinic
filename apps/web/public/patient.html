@@ -242,6 +242,8 @@
 
         <div class="booking-layout">
           <div class="booking-flow">
+            <!-- 診所公告：空容器一直在（讀報用），有已發布的公告才由 JS 放進一個框。 -->
+            <div id="patient-clinic-announcement" aria-live="polite"></div>
             <p
               id="patient-status"
               class="status-message"
@@ -449,8 +451,13 @@
                             inputmode="tel"
                             autocomplete="tel"
                             required
-                            aria-describedby="patient-phone-error"
+                            aria-describedby="patient-phone-hint patient-phone-error"
                           />
+                          <span
+                            id="patient-phone-hint"
+                            class="field-hint"
+                            aria-live="polite"
+                          ></span>
                           <span
                             id="patient-phone-error"
                             class="field-error"
@@ -613,42 +620,23 @@
                             hidden
                           ></span>
                         </label>
-                        <!-- P6（業主 2026-07-27）：告知改為一行閱讀確認＋行內入口。
-                     業主要的是「不要把打電話刪資料寫得太突出」——**呈現**可以
-                     低調，內容不行：個資法第 8 條要求蒐集前告知蒐集者、目的、
-                     類別、期間地區對象方式、當事人權利**及行使方式**與不提供
-                     的影響。所以那個行內入口打開的是 /privacy 的**全文**（由
-                     policy-dialog 就地取回），不是另一份摘要——兩份文件必然漂移。
-                     它是真的 <a href="/privacy">：沒有 JavaScript 時仍是一條
-                     走得到告知的路；有 JavaScript 時才攔下來就地展開，不必放棄
-                     填到一半的表單。D-003 尚未核准，而且目前不保存政策版本、
-                     顯示時間或接受紀錄，所以這只能叫測試用閱讀 gate，不能稱為
-                     正式同意或告知證據。 -->
-                        <label class="consent-preview consent-inline"
-                          ><input
-                            id="privacy-consent"
-                            type="checkbox"
-                            aria-describedby="privacy-consent-error"
-                          /><span
-                            >我已閱讀<a
-                              id="open-privacy-policy"
-                              class="inline-policy-link"
-                              href="/privacy"
-                              >個人資料蒐集告知草稿</a
-                            >，並了解這是測試用閱讀確認，不會建立正式同意紀錄。
-                            <span
-                              id="privacy-consent-error"
-                              class="field-error"
-                              role="alert"
-                              hidden
-                            ></span
-                          ></span>
-                        </label>
                       </div>
                     </section>
                   </div>
                 </div>
                 <p id="booking-contact-summary" class="field-hint"></p>
+                <!-- OWNER-ANSWERS-2026-12-17：告知不是同意（LEGAL-BASIS-2026-12-08），
+                     不再要人勾選；送出前看得到這一行就好。連結是真的
+                     <a href="/privacy">：沒有 JavaScript 也讀得到全文，
+                     有的話就地展開，不必放棄填到一半的表單。 -->
+                <p class="privacy-line">
+                  您的資料怎麼使用、保存多久、您有哪些權利，請看<a
+                    id="open-privacy-policy"
+                    class="inline-policy-link"
+                    href="/privacy"
+                    >個人資料蒐集告知草稿</a
+                  >。
+                </p>
                 <button
                   id="confirm-patient-booking"
                   class="button button-primary booking-submit"
@@ -670,8 +658,10 @@
                 id="booking-complete-mark"
                 class="complete-mark"
                 aria-hidden="true"
-                >✓</span
-              >
+                ><svg viewBox="0 0 24 24">
+                  <path d="M20.2 10.2A8.5 8.5 0 1 1 15.5 4.3" />
+                  <path d="m8.5 11.5 3.3 3.3L20.5 6" /></svg
+              ></span>
               <h2 id="booking-complete-heading">預約已建立</h2>
               <p id="booking-complete-description" hidden></p>
               <div id="booking-result" class="booking-result"></div>
@@ -680,14 +670,14 @@
               <p
                 id="booking-complete-reminder"
                 class="booking-complete-reminder"
-              >
-                加入行事曆，就會由行事曆提醒您到診。
-              </p>
+                hidden
+              ></p>
               <p id="calendar-app-missing" role="status" hidden>
                 沒有開啟 Google 日曆，請自行記下預約時間。
               </p>
               <p id="booking-complete-phone" hidden>
-                要更改或取消，<span class="phone"
+                <span class="phone">要更改或取消，</span
+                ><span class="phone"
                   >請來電 <a href="tel:+886225771314">02-2577-1314</a></span
                 >
               </p>
@@ -698,6 +688,13 @@
                   href="#"
                   target="_blank"
                   rel="noopener noreferrer"
+                  ><svg
+                    class="button-icon"
+                    viewBox="0 0 24 24"
+                    aria-hidden="true"
+                  >
+                    <rect x="4" y="5.5" width="16" height="14.5" rx="2.5" />
+                    <path d="M4 10h16M8.5 3.5v4M15.5 3.5v4" /></svg
                   >加入 Google 日曆</a
                 ><button
                   class="button button-tertiary"
@@ -740,7 +737,7 @@
       </div>
       <p id="booking-lookup-guidance">
         請輸入預約時留的電話與生日（月、日）。這裡只查得到回診；初診要改時間或取消，請來電
-        <span class="phone">02-2577-1314</span>。
+        <a class="phone" href="tel:+886225771314">02-2577-1314</a>。
       </p>
       <form id="booking-lookup-form" class="booking-lookup-form" novalidate>
         <label
@@ -818,8 +815,12 @@
           <div>
             <h2>聯絡我們</h2>
             <address>
-              <a href="tel:+886225771314">02-2577-1314</a>
-              <a href="tel:+886800000913">0800-000-913（免付費）</a>
+              <a href="tel:+886225771314"
+                ><span class="phone-number">02-2577-1314</span></a
+              >
+              <a href="tel:+886800000913"
+                ><span class="phone-number">0800-000-913</span>（免付費）</a
+              >
               <span>臺北市松山區光復北路112號2樓</span>
             </address>
           </div>

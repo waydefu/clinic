@@ -1,0 +1,273 @@
+import { expect, test, type Page } from '@playwright/test';
+
+import {
+  createBooking,
+  login,
+  STORAGE_KEY,
+  showAllAppointments,
+  switchRole,
+  waitForScrollIdle
+} from './support/workbench.js';
+
+// 工作臺外框：每個頁面一個面板、舊網址仍可用、所有跳轉都先換到對的面板。
+
+async function visiblePanels(page: Page): Promise<string[]> {
+  return page.evaluate(() =>
+    [...document.querySelectorAll<HTMLElement>('[data-workspace-panel]')]
+      .filter((panel) => !panel.hidden)
+      .map((panel) => panel.id)
+  );
+}
+
+async function expectOnlyPanel(page: Page, id: string): Promise<void> {
+  await expect.poll(() => visiblePanels(page)).toEqual([id]);
+}
+
+test.describe('舊網址與面板', () => {
+  for (const id of [
+    'overview',
+    'appointments-section',
+    'case-section',
+    'schedule-section',
+    'accounts-section',
+    'communications-section',
+    'audit-section',
+    'business-section'
+  ]) {
+    test(`舊網址 #${id} 直接打開對的面板`, async ({ page }) => {
+      await login(page);
+      await page.goto(`/staff#${id}`);
+      await expectOnlyPanel(page, id);
+      // 登入後網址本來就是 #overview，同一個網址不會再換頁，也就不移焦點。
+      if (id !== 'overview')
+        await expect(page.locator(`#${id} h2`).first()).toBeFocused();
+    });
+  }
+
+  for (const id of ['week-section', 'follow-up-section', 'booking-section']) {
+    test(`新網址 #${id} 直接打開對的面板`, async ({ page }) => {
+      await login(page);
+      await page.goto(`/staff#${id}`);
+      await expectOnlyPanel(page, id);
+    });
+  }
+
+  test('今天頁頁首寫今天的日期與星期，並有建立預約', async ({ page }) => {
+    await login(page);
+    await expect(page.getByRole('heading', { level: 1 })).toHaveCount(1);
+    await expect(page.locator('#overview h2')).toContainText('今天');
+    await expect(page.locator('#overview-date')).toHaveText(
+      /^\d{1,2}月\d{1,2}日（[一二三四五六日]）$/
+    );
+    await expect(
+      page.locator('#overview .section-heading .button-primary')
+    ).toHaveText(/建立預約/);
+  });
+});
+
+test.describe('只畫目前的面板', () => {
+  test('沒打開的面板不會被畫，切過去才畫', async ({ page }) => {
+    await login(page);
+    await page.evaluate(() => {
+      const log = { week: 0 };
+      (window as unknown as { __drawn: typeof log }).__drawn = log;
+      new MutationObserver((records) => {
+        log.week += records.length;
+      }).observe(document.getElementById('week-view')!, {
+        childList: true,
+        subtree: true
+      });
+    });
+    await createBooking(page);
+    await page.locator('[data-workspace-nav][href="#overview"]').click();
+    await expectOnlyPanel(page, 'overview');
+    // 建立預約、換頁都做過了，本週的畫面一次都沒有被畫。
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { __drawn: { week: number } }).__drawn.week
+      )
+    ).toBe(0);
+    await page.locator('[data-workspace-nav][href="#week-section"]').click();
+    await expectOnlyPanel(page, 'week-section');
+    await expect
+      .poll(() =>
+        page.evaluate(
+          () =>
+            (window as unknown as { __drawn: { week: number } }).__drawn.week
+        )
+      )
+      .toBeGreaterThan(0);
+  });
+
+  test('切回去畫的是最新資料，不是留著舊畫面', async ({ page }) => {
+    await login(page);
+    await createBooking(page, { name: '測試患者甲' });
+    await showAllAppointments(page);
+    await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
+    // 離開清單，在別的面板多建一筆；切回清單時兩筆都在。
+    await createBooking(page, { name: '測試患者乙', phone: '0922333444' });
+    await expectOnlyPanel(page, 'appointments-section');
+    await expect(page.locator('[data-appointment-card]')).toHaveCount(2);
+    await expect(page.locator('#appointments')).toContainText('測試患者乙');
+  });
+});
+
+test.describe('跳轉先換面板再聚焦', () => {
+  test('今天頁的建立預約換到建立預約面板並聚焦標題', async ({ page }) => {
+    await login(page);
+    await page
+      .locator('#overview .section-heading [data-booking-shortcut]')
+      .click();
+    await expectOnlyPanel(page, 'booking-section');
+    await expect(page.locator('#booking-heading')).toBeFocused();
+    expect(new URL(page.url()).hash).toBe('#booking-section');
+  });
+
+  test('Alt+N 從任何面板都到建立預約並聚焦第一個選項', async ({ page }) => {
+    await login(page);
+    await page.locator('[data-workspace-nav][href="#week-section"]').click();
+    await expectOnlyPanel(page, 'week-section');
+    await page.keyboard.press('Alt+N');
+    await expectOnlyPanel(page, 'booking-section');
+    await expect(page.locator('#booking-kind [value="initial"]')).toBeFocused();
+  });
+
+  test('/ 從任何面板都到找預約並聚焦搜尋', async ({ page }) => {
+    await login(page);
+    await page.locator('[data-workspace-nav][href="#week-section"]').click();
+    await expectOnlyPanel(page, 'week-section');
+    await page.keyboard.press('/');
+    await expectOnlyPanel(page, 'appointments-section');
+    await expect(page.locator('#appointment-search')).toBeFocused();
+  });
+
+  test('預約建立後換到找預約，並找得到那一筆', async ({ page }) => {
+    await login(page);
+    await createBooking(page);
+    await expectOnlyPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    await expect(page.locator('#appointments')).toContainText('測試患者甲');
+  });
+
+  test('週檢視點事件在原地展開那一筆，不換頁', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    // 固定在星期一早上：可約範圍的第一個時段一定在本週。
+    await page.clock.setFixedTime(new Date('2030-10-14T09:00:00+08:00'));
+    await login(page);
+    await createBooking(page);
+    await page.locator('[data-workspace-nav][href="#week-section"]').click();
+    await expectOnlyPanel(page, 'week-section');
+    await page.locator('#week-view [data-week-event]').first().click();
+    await expectOnlyPanel(page, 'week-section');
+    await expect(
+      page.locator('#week-view [data-appointment-card] .appt-detail')
+    ).toBeVisible();
+  });
+
+  test('今日提醒沒有事項時彈窗只說沒有', async ({ page }) => {
+    await login(page);
+    await page.locator('#nav-bell').click();
+    await expect(page.locator('#notification-popover')).toBeVisible();
+    await expect(
+      page.locator('#notification-list [data-bell-kind]')
+    ).toHaveCount(0);
+    await expect(page.locator('#notification-summary')).toContainText('沒有');
+  });
+});
+
+test('今日提醒彈窗：患者自己取消一列，按了換到找預約並篩到已取消', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await login(page);
+  await createBooking(page);
+  await page.evaluate((key) => {
+    const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+    state.appointments[0].status = 'cancelled';
+    state.appointments[0].patientCancelledAt = new Date().toISOString();
+    window.localStorage.setItem(key, JSON.stringify(state));
+  }, STORAGE_KEY);
+  await page.goto('/staff#overview');
+  await page.reload();
+  await expect(page.locator('#nav-bell-dot')).toHaveText('1');
+  await page.locator('#nav-bell').click();
+  const rows = page.locator('#notification-list [data-bell-kind]');
+  await expect(rows).toHaveCount(1);
+  await expect(rows.first()).toContainText('客人自己取消了');
+  await rows.first().click();
+  await expectOnlyPanel(page, 'appointments-section');
+  await expect(page.locator('#appointment-status-filter')).toHaveValue(
+    'cancelled'
+  );
+  await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
+});
+
+test.describe('櫃台', () => {
+  test('看不到「設定」群組，也進不了設定面板', async ({ page }) => {
+    await login(page, 'front');
+    await expect(page.locator('#workspace-nav-admin')).toBeHidden();
+    for (const label of [
+      '營業時間',
+      '人員與權限',
+      '公告與維護',
+      '操作紀錄',
+      '用量與匯出'
+    ])
+      await expect(
+        page.locator('.workspace-nav a', { hasText: label })
+      ).toBeHidden();
+    await page.goto('/staff#schedule-section');
+    await expectOnlyPanel(page, 'overview');
+  });
+
+  test('換成主管後設定群組出現', async ({ page }) => {
+    await login(page, 'front');
+    await switchRole(page, 'admin');
+    await expect(page.locator('#workspace-nav-admin')).toBeVisible();
+  });
+});
+
+test.describe('手機底部導覽', () => {
+  test.use({ viewport: { width: 390, height: 844 } });
+
+  test('五格、更多面板可用、沒有橫向捲動', async ({ page }) => {
+    await login(page);
+    const tabs = page.locator('#workspace-navigation a');
+    await expect(tabs).toHaveText(['今天', '本週', '回診', '日曆', '更多'], {
+      useInnerText: true
+    });
+    await expect(page.locator('#workspace-navigation')).toBeVisible();
+
+    await page.locator('#workspace-navigation [data-nav-more]').click();
+    await expectOnlyPanel(page, 'more-section');
+    await expect(
+      page.locator('#more-section a[href="#appointments-section"]')
+    ).toBeVisible();
+    await expect(page.locator('#more-section #logout')).toBeVisible();
+    await expect(
+      page.locator('#workspace-navigation [data-nav-more]')
+    ).toHaveAttribute('aria-current', 'page');
+
+    await page.locator('#more-section a[href="#appointments-section"]').click();
+    await expectOnlyPanel(page, 'appointments-section');
+    await waitForScrollIdle(page);
+
+    for (const id of ['overview', 'week-section', 'follow-up-section']) {
+      await page.locator(`#workspace-navigation a[href="#${id}"]`).click();
+      await expectOnlyPanel(page, id);
+      const overflow = await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      );
+      expect(overflow, `${id} 不可橫向捲動`).toBeLessThanOrEqual(0);
+    }
+  });
+
+  test('桌機的網址 #more-section 回到今天', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await login(page);
+    await page.goto('/staff#more-section');
+    await expectOnlyPanel(page, 'overview');
+  });
+});

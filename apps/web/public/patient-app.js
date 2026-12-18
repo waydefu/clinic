@@ -10,7 +10,11 @@ import {
 } from './modules/constants.js';
 import { renderTagOptions } from './modules/tag-picker.js';
 import { openPolicyDialog } from './modules/policy-dialog.js';
-import { fieldErrors } from './modules/patient-registry.js';
+import {
+  fieldErrors,
+  phoneBeforeNationality,
+  phoneHint
+} from './modules/patient-registry.js';
 import {
   PATIENT_LOOKUP_ERROR,
   submitFailureText
@@ -782,7 +786,7 @@ function renderSlots() {
       .map((group) => {
         const selected = group.key === activeSlotDate;
         const label = compactDateLabel(group.key);
-        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${escapeHtml(label.weekday)}</strong><span>${escapeHtml(label.date)}</span><small>${group.slots.length} 個時段${selected ? ' · ✓ 已選' : ''}</small></button>`;
+        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${escapeHtml(label.weekday)}${selected ? ' ✓' : ''}</strong><span>${escapeHtml(label.date)}</span><small>${group.slots.length} 個時段</small></button>`;
       })
       .join('')
   );
@@ -848,10 +852,6 @@ function patientInput() {
   };
 }
 
-function patientIntake() {
-  return { ...patientInput(), privacyConsent: true };
-}
-
 // domain 的欄位名 → 畫面上「該把錯誤放哪裡、焦點帶到哪裡」。生日兩格只有一則
 // 錯誤，掛在分組下方，焦點帶到月份；國籍的焦點帶到第一個選項。
 const FIELD_UI = {
@@ -877,7 +877,16 @@ function fieldUi(field) {
 const touched = new Set();
 
 function showFieldErrors(only = touched) {
-  const errors = fieldErrors(patientInput());
+  const input = patientInput();
+  const errors = fieldErrors(input);
+  // 已經看到國籍那一題（或按了送出）才提醒，填電話的當下不先標紅。
+  const early = phoneBeforeNationality(input.phone, input.nationality);
+  if (
+    errors.phone === undefined &&
+    early !== undefined &&
+    NATIONALITY_INPUTS.some((id) => only.has(id))
+  )
+    errors.phone = early;
   // 先清空所有錯誤位置再逐一填，避免上一輪的紅字留在已經改好的欄位上。
   for (const { error: id } of Object.values(FIELD_UI)) {
     elements[id].textContent = '';
@@ -900,14 +909,29 @@ function showFieldErrors(only = touched) {
     elements[ui.input].setAttribute('aria-invalid', 'true');
     elements[ui.input].closest('label')?.classList.add('has-error');
   }
-  return errors;
+  // 照表單由上而下的順序交回：送出時焦點落在第一個有錯的欄位。電話的提醒是後補的，
+  // 不重排會排到生日、國籍後面，焦點就跳過上面已經紅了的電話。
+  return {
+    ...Object.fromEntries(
+      Object.keys(FIELD_UI)
+        .filter((field) => errors[field] !== undefined)
+        .map((field) => [field, errors[field]])
+    ),
+    ...errors
+  };
 }
 
 // 送出鈕刻意保持可按。停用的按鈕不會說明「為什麼不能按」，使用者只能自己猜；
 // 改為按下後把問題逐欄指出來，並把焦點帶到第一個要修正的地方。
 function updateSubmitState() {
   showFieldErrors();
-  const { name, phone } = patientInput();
+  const { name, phone, nationality } = patientInput();
+  // 填之前就說要哪種號碼；已經有紅字時不重複。
+  elements['patient-phone-hint'].textContent =
+    phoneHint(nationality) ||
+    (elements['patient-phone-error'].hidden
+      ? '請填 09 開頭的手機，例如 0912345678。'
+      : '');
   elements['booking-contact-summary'].textContent = hasReturnSession()
     ? '聯絡資料：已確認回診身分，沿用原聯絡資料。'
     : `聯絡資料：${name.trim() ? '已填寫姓名' : '尚未填寫姓名'}；${phone.trim() ? '電話末四碼 ' + phone.replace(/\D/g, '').slice(-4) : '尚未填寫電話'}`;
@@ -936,8 +960,18 @@ const codeLabel = (id) =>
     .replace(/[^a-z0-9]/gi, '')
     .slice(-4)
     .toUpperCase()}`;
-function setComplete(heading, description = '') {
-  elements['booking-complete-mark'].textContent = '✓';
+// 已取消不能留著打勾圖示：換成圈叉。同一狀態重畫（改期）不換，描繪動畫不重播。
+const TICK_ICON =
+  '<svg viewBox="0 0 24 24"><path d="M20.2 10.2A8.5 8.5 0 1 1 15.5 4.3"/><path d="m8.5 11.5 3.3 3.3L20.5 6"/></svg>';
+const CANCELLED_ICON =
+  '<svg viewBox="0 0 24 24"><circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/></svg>';
+function setComplete(heading, description = '', cancelled = false) {
+  if (bookingResultPanel.hasAttribute('data-cancelled') !== cancelled) {
+    elements['booking-complete-mark'].innerHTML = assertRenderable(
+      cancelled ? CANCELLED_ICON : TICK_ICON
+    );
+    bookingResultPanel.toggleAttribute('data-cancelled', cancelled);
+  }
   elements['booking-complete-heading'].textContent = heading;
   elements['booking-complete-description'].textContent = description;
   elements['booking-complete-description'].hidden = !description;
@@ -948,7 +982,6 @@ function setComplete(heading, description = '') {
 function showBookingCreated(startsAt, kind) {
   const initial = kind === 'initial';
   setComplete('預約已建立');
-  elements['booking-complete-reminder'].hidden = false;
   elements['booking-complete-phone'].hidden = !initial;
   elements['booking-result-manage'].hidden = initial;
   // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
@@ -1180,11 +1213,7 @@ bindSlotTabs('patient-slot-months', 'month', (value) => {
   slots.style.minHeight = `${height}px`;
 });
 
-for (const field of [
-  ...formFields,
-  'synthetic-confirmation',
-  'privacy-consent'
-])
+for (const field of [...formFields, 'synthetic-confirmation'])
   elements[field].addEventListener('input', updateSubmitState);
 
 // 告知入口是真的 `<a href="/privacy">`：沒有 JavaScript 時它仍然是一條走得到
@@ -1205,49 +1234,11 @@ elements['open-privacy-policy'].addEventListener('click', (event) => {
   )
     return;
   event.preventDefault();
-  void openPolicyDialog({
-    onRead: () => {
-      elements['privacy-consent'].checked = true;
-      elements['privacy-consent-error'].hidden = true;
-      elements['privacy-consent-error'].textContent = '';
-      updateSubmitState();
-      message('已標記為讀過告知草稿；系統未保存正式同意紀錄。', 'success');
-    }
-  }).catch(() => {
+  void openPolicyDialog().catch(() => {
     window.location.assign(elements['open-privacy-policy'].href);
   });
 });
 
-// 從政策頁按「已閱讀草稿，回到預約」回來時帶著 ?notice-read=1。
-//
-// 政策頁刻意沒有任何指令碼，所以 UI 閱讀狀態只能靠網址帶回來。勾選是**看得見
-// 地**被打勾，而且隨時可以取消。旗標本身不含任何個人資料，也不是正式同意或
-// 告知證據；目前沒有保存政策版本、顯示時間或接受紀錄。
-//
-// 讀完就把它從網址上抹掉：留著會讓重新整理或分享出去的連結永遠自帶已讀狀態。
-function applyNoticeReadFromUrl() {
-  const url = new URL(window.location.href);
-  if (url.searchParams.get('notice-read') !== '1') return;
-  elements['privacy-consent'].checked = true;
-  elements['privacy-consent-error'].hidden = true;
-  url.searchParams.delete('notice-read');
-  window.history.replaceState(
-    {},
-    '',
-    `${url.pathname}${url.search}${url.hash}`
-  );
-  message(
-    '已套用測試用的「已閱讀草稿」勾選；系統未保存正式同意紀錄。',
-    'success'
-  );
-}
-elements['privacy-consent'].addEventListener('change', () => {
-  if (elements['privacy-consent'].checked) {
-    elements['privacy-consent-error'].hidden = true;
-    elements['privacy-consent-error'].textContent = '';
-  }
-  updateSubmitState();
-});
 elements['synthetic-confirmation'].addEventListener('change', () => {
   if (elements['synthetic-confirmation'].checked) {
     elements['synthetic-confirmation-error'].hidden = true;
@@ -1261,6 +1252,9 @@ for (const field of formFields)
     touched.add(field);
     updateSubmitState();
   });
+// 電話的規則與提示看國籍，選了就更新，不等離開欄位。
+for (const id of NATIONALITY_INPUTS)
+  elements[id].addEventListener('change', updateSubmitState);
 
 function readSession(key) {
   try {
@@ -1352,18 +1346,6 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       );
       return;
     }
-    if (!elements['privacy-consent'].checked) {
-      elements['privacy-consent-error'].textContent =
-        '請先閱讀個人資料蒐集告知草稿並勾選確認。';
-      elements['privacy-consent-error'].hidden = false;
-      elements['privacy-consent'].focus();
-      message(
-        '尚未送出：請先閱讀個人資料蒐集告知草稿並勾選確認。',
-        'error',
-        'patient-submit-status'
-      );
-      return;
-    }
     if (!elements['synthetic-confirmation'].checked) {
       elements['synthetic-confirmation-error'].textContent = apiMode
         ? API_STORAGE_NOTICE.confirmationError
@@ -1393,7 +1375,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       slotId: selectedSlotId,
       ...(reuseReturn
         ? {}
-        : { patient: patientInput(), intake: patientIntake() }),
+        : { patient: patientInput(), intake: patientInput() }),
       bookingKind: selectedBookingType,
       // 患者端一次只選一個項目（那一步是兩張大卡片，不是清單）；工作臺的
       // 建立表單才是可複選的（W5）。送出的形狀一致，都是陣列。
@@ -1416,9 +1398,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     action: () => {
       if (
         bookingRequest().body !== request.body ||
-        (!reuseReturn &&
-          (!elements['privacy-consent'].checked ||
-            !elements['synthetic-confirmation'].checked))
+        (!reuseReturn && !elements['synthetic-confirmation'].checked)
       ) {
         throw new Error('預約內容已變更，請先確認原請求結果再送出。');
       }
@@ -1493,6 +1473,7 @@ async function setCalendarExports(appointment, context) {
   const google = elements['add-to-google-calendar'];
   google.hidden = true;
   elements['calendar-app-missing'].hidden = true;
+  elements['booking-complete-reminder'].hidden = true;
   google.removeAttribute('href');
   if (appointment === undefined) return;
   try {
@@ -1508,12 +1489,11 @@ async function setCalendarExports(appointment, context) {
       })
     );
     google.hidden = false;
-    elements['booking-complete-reminder'].textContent =
-      '加入行事曆，就會由行事曆提醒您到診。';
   } catch {
     if (completedAppointment !== appointment) return;
     elements['booking-complete-reminder'].textContent =
       '行事曆目前無法加入，請自行記下預約時間。';
+    elements['booking-complete-reminder'].hidden = false;
   }
 }
 
@@ -1975,8 +1955,7 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
         renderManagedAppointments();
       }
       if (appointment.id === completedAppointmentId) {
-        setComplete('預約已取消', '取消已完成，原時段已釋出。');
-        elements['booking-complete-reminder'].hidden = true;
+        setComplete('預約已取消', '取消已完成，原時段已釋出。', true);
         elements['booking-complete-phone'].hidden = true;
         setCalendarExports(undefined, context);
         elements['booking-result'].innerHTML = assertRenderable(
@@ -2120,11 +2099,18 @@ if (apiMode) {
 
 // 頁首在窄寬會折成兩列（320 寬 108px）：捲動對齊與黏頂狀態列用實際高度，焦點才不被蓋住。
 // 寫成行內樣式：用固定高度的那兩條在 clinic-booking.css（官網凍結檔），不能改。
-new ResizeObserver(() => {
+// 頁首佔了畫面四分之一以上（字放大）就不黏、跟著內容捲走（styles.css），這時捲動
+// 對齊與狀態列也不必讓出它的高度。換步驟的捲動看 position，不黏時當作 0。
+const fitHeader = () => {
   const height = header.offsetHeight;
-  document.documentElement.style.scrollPaddingTop = `calc(${height}px + var(--space-xs))`;
-  elements['patient-status'].style.top = `calc(${height}px + var(--space-2xs))`;
-}).observe(header);
+  const scrolls = height > window.innerHeight / 4;
+  document.body.toggleAttribute('data-header-scrolls', scrolls);
+  const room = scrolls ? 0 : height;
+  document.documentElement.style.scrollPaddingTop = `calc(${room}px + var(--space-xs))`;
+  elements['patient-status'].style.top = `calc(${room}px + var(--space-2xs))`;
+};
+new ResizeObserver(fitHeader).observe(header);
+window.addEventListener('resize', fitHeader);
 
 // 載入前先留版面，避免資料到達時跳動（CLS）：線上模式先顯示流程與預設公告
 //（標題與內文和資料到達後同高）。
@@ -2134,6 +2120,13 @@ if (apiMode) {
     `<div><strong>線上預約測試中：</strong><span>${API_STORAGE_NOTICE.announcement}</span></div>`
   );
 }
+// 診所公告：讀不到就不顯示，不等它也不擋預約；晚一點才載入模組，不佔首屏。
+if (apiMode)
+  import('./modules/clinic-announcement.js')
+    .then(({ showClinicAnnouncement }) =>
+      showClinicAnnouncement(elements['patient-clinic-announcement'])
+    )
+    .catch(() => {});
 renderServices();
 renderBookingTypeButtons();
 // 標籤是常數，只畫一次：重畫會清掉使用者已經勾好的選擇。
@@ -2153,7 +2146,6 @@ try {
     message('已載入診所發布的門診時段。', 'success');
     await restoreProgress().catch(() => {});
     // 測試閱讀確認需覆寫載入成功訊息。
-    applyNoticeReadFromUrl();
   }
 } catch (error) {
   stateReadPending = false;

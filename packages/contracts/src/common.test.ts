@@ -62,10 +62,10 @@ describe('UtcIsoTimestampSchema', () => {
 
 describe('INTERNAL_TEST_PRIVACY_POLICY_VERSION', () => {
   it('is the IP-001 privacy-v1 identifier', () => {
-    expect(INTERNAL_TEST_PRIVACY_POLICY_VERSION).toBe('privacy-v1');
+    expect(INTERNAL_TEST_PRIVACY_POLICY_VERSION).toBe('privacy-v2');
     expect(
       PolicyVersionSchema.parse(INTERNAL_TEST_PRIVACY_POLICY_VERSION)
-    ).toBe('privacy-v1');
+    ).toBe('privacy-v2');
   });
 });
 

@@ -173,12 +173,12 @@ test.describe('無障礙掃描', () => {
     await page.locator('#login-view button[type="submit"]').click();
     await expect(page.locator('#logout')).toBeVisible();
     await page.goto(`${WORKBENCH_ROUTE}#appointments-section`);
-    // 展開建立預約的 <details>，讓掃描也涵蓋表單欄位。
-    await page.locator('#booking-workflow').evaluate((element) => {
-      (element as HTMLDetailsElement).open = true;
-    });
-    await expect(page.locator('#booking-form')).toBeVisible();
+    await expect(page.locator('#appointments-section')).toBeVisible();
     await scan(page, WORKBENCH_ROUTE, 'workbench-appointments');
+    // 建立預約是自己的面板，表單欄位也要掃。
+    await page.goto(`${WORKBENCH_ROUTE}#booking-section`);
+    await expect(page.locator('#booking-form')).toBeVisible();
+    await scan(page, WORKBENCH_ROUTE, 'workbench-booking');
   });
 
   test('工作臺改期表單沒有未豁免違規', async ({ page }) => {

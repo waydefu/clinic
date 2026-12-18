@@ -141,6 +141,11 @@ export interface ReserveOptions {
    * otherwise; every other rule of a follow-up still applies.
    */
   readonly preLaunchPatient?: true;
+  /**
+   * The Calendar candidate (a hand-made event) this booking takes over. Staff
+   * with Calendar review only; the transaction checks it and writes the link.
+   */
+  readonly calendarCandidateId?: string;
 }
 
 export interface TransitionResult {

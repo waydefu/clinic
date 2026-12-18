@@ -92,7 +92,10 @@ const OutboxAlertsSchema = z.array(
         'calendar_attempt_fail_rate',
         'empty_batches_with_pending',
         'oldest_pending_age',
-        'dead_letter_present'
+        'dead_letter_present',
+        'calendar_invariants_violation',
+        'calendar_invariants_incomplete',
+        'calendar_invariants_stale'
       ]),
       severity: AlertSeverity
     })
@@ -123,5 +126,40 @@ export const InternalTestOutboxDrainResponseSchema = z
     snapshot: OutboxSnapshotSchema,
     alerts: OutboxAlertsSchema,
     attemptFailRate10m: z.number().nonnegative()
+  })
+  .strict();
+
+/** The nightly calendar check's result: counts and fixed codes, never an id. */
+export const InternalTestOutboxInvariantsResponseSchema = z
+  .object({
+    schemaVersion: z.literal(1),
+    trigger: z.enum(['schedule', 'manual']),
+    startedAt: z.string().min(1),
+    completedAt: z.string().min(1),
+    windowFromUtc: z.string().min(1),
+    windowToUtc: z.string().min(1),
+    incomplete: z.boolean(),
+    incompleteReason: z
+      .enum(['deadline', 'read_failed', 'unreadable_record'])
+      .optional(),
+    passed: z.boolean(),
+    results: z.array(
+      z
+        .object({
+          code: z.enum([
+            'one_main_event',
+            'event_matches_booking',
+            'reschedule_events',
+            'no_orphan_events',
+            'follow_up_events',
+            'delivery_in_time'
+          ]),
+          checked: Count,
+          violations: Count,
+          inProgress: Count
+        })
+        .strict()
+    ),
+    purgeAt: z.string().min(1)
   })
   .strict();

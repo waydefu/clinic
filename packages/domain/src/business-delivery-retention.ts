@@ -456,6 +456,27 @@ function isStillAhead(value: unknown, at: string): value is string {
 }
 
 /**
+ * What a restore puts back on the calendar. The nightly calendar check asks the
+ * same two questions, so it never misses what a restore leaves out on purpose.
+ */
+export function isBookingRebuiltOnRestore(
+  appointment: { readonly status: string; readonly startsAt?: unknown },
+  restoredAt: string
+): boolean {
+  return (
+    (OPEN_STATUSES as readonly string[]).includes(appointment.status) &&
+    isStillAhead(appointment.startsAt, restoredAt)
+  );
+}
+
+export function isReminderRebuiltOnRestore(
+  dueAt: unknown,
+  restoredAt: string
+): boolean {
+  return isStillAhead(dueAt, restoredAt);
+}
+
+/**
  * Calendar is a projection of the patient record (ADR-0002). An archived
  * patient is "no longer used", so the dedicated appointment calendar must not
  * carry that patient at all, de-identified or not:
@@ -514,15 +535,8 @@ export function planRetentionCalendarProjections(input: {
 
   const appointmentJobs = input.appointments.flatMap((appointment) => {
     assertOpaque(appointment.id, 'appointmentId');
-    if (
-      restoring &&
-      !(
-        (OPEN_STATUSES as readonly string[]).includes(appointment.status) &&
-        isStillAhead(appointment.startsAt, input.at)
-      )
-    ) {
+    if (restoring && !isBookingRebuiltOnRestore(appointment, input.at))
       return [];
-    }
     return [
       {
         ...common,
@@ -543,7 +557,8 @@ export function planRetentionCalendarProjections(input: {
       return [];
     assertOpaque(followUp.appointmentId, 'followUpSourceId');
     assertUtcTimestamp(followUp.dueAt, 'dueAt');
-    if (restoring && !isStillAhead(followUp.dueAt, input.at)) return [];
+    if (restoring && !isReminderRebuiltOnRestore(followUp.dueAt, input.at))
+      return [];
     const removing = deleting || archiving;
     return [
       {

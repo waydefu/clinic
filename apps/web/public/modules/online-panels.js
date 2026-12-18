@@ -47,11 +47,11 @@ export function applyOnlineStateLimits(state) {
   };
 }
 
-// 「取消回診」其實只是登錄不需回診；講清楚，並提醒另外取消已預約的回診。
+// 「不用回診」只是登錄回診決定；講清楚，並提醒另外取消已預約的回診。
 export function notRequiredPrompt(state, sourceId) {
   const next = scheduledFollowUp(state, sourceId);
   const base =
-    '確定改為不需回診？這只會把回診決定改成「不需回診」，已完成的到診紀錄仍會保留。';
+    '確定改為不用回診？這只會把回診決定改成「不用回診」，已完成的到診紀錄仍會保留。';
   const decision = state.followUps?.find(
     (entry) => entry.appointmentId === sourceId && entry.current === true
   );
@@ -83,11 +83,13 @@ export function limitOnlinePanels(doc = document) {
     '#accounts-section .section-description',
     `員工帳號停用與刪除授權碼：${SETTLED_BY_ADMIN}`
   );
-  hide('#announcement-form, #maintenance-form');
+  // 公告線上由主管自己存（announcement-transport）；維護時間線上仍由系統管理者設定。
+  hide('#maintenance-block');
   describe(
     '#communications-section .section-description',
-    `患者公告與維護模式：${SETTLED_BY_ADMIN}`
+    `維護時間：${SETTLED_BY_ADMIN}`
   );
+  hide('#audit-filter, #audit-events');
   describe(
     '#audit-section .section-description',
     '線上版的稽核紀錄由伺服器保存，不在這裡列出；需要查詢請洽系統管理者。'
@@ -96,7 +98,7 @@ export function limitOnlinePanels(doc = document) {
   // 看到失敗，讓人誤以為同步故障（WS-4）。
   doc
     .getElementById('outbox-jobs')
-    ?.closest('.event-panel')
+    ?.closest('details')
     ?.setAttribute('data-online-hide', '');
   // 首頁「測試環境」清單原本描述本機模式（F-1201-12）。
   const notes = [

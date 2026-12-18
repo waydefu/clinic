@@ -159,6 +159,14 @@ function idempotencyKey() {
   return `idem_${crypto.randomUUID().replaceAll('-', '')}`;
 }
 
+// 櫃台取消、改期要寫明是誰要改的（客人或診所）；客人自己改的路徑不帶這一欄。
+function staffChange(path, body) {
+  return path.startsWith('/bookings/') &&
+    /^(?:patient|clinic)$/.test(body.changeRequestedBy)
+    ? { changeRequestedBy: body.changeRequestedBy }
+    : {};
+}
+
 // 逾時後重送要沿用同一把 key，伺服器才會回放原結果，而不是當成新請求撞到自己。
 // shortcut: 只記在本頁記憶體，距上一次重送 5 分鐘內有效；重新整理頁面後就是新請求。
 const heldKeys = new Map();
@@ -214,8 +222,10 @@ function staffIntake(body) {
   if (body.intake !== undefined && body.intake !== null)
     return { intake: body.intake };
   const patient = body.patient;
-  // 回診身分只認伺服器患者 id；intake 會被伺服器拒絕。
-  if (body.bookingKind === 'follow_up') return undefined;
+  // 回診身分只認伺服器患者 id，送 intake 會被拒絕；只有系統上線前來過、要補登的
+  // 客人才帶基本資料（OWNER-ANSWERS-2026-12-17）。
+  if (body.bookingKind === 'follow_up' && body.preLaunchPatient !== true)
+    return undefined;
   if (body.origin !== 'staff' || patient === undefined || patient === null)
     return undefined;
   if (typeof patient !== 'object') return undefined;
@@ -244,6 +254,7 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
           : {}),
         bookingKind: body.bookingKind,
         ...(staffIntake(body) ?? {}),
+        ...(body.preLaunchPatient === true ? { preLaunchPatient: true } : {}),
         ...(body.intake === undefined &&
         staffIntake(body) === undefined &&
         typeof body.onBehalfPatientId === 'string'
@@ -258,6 +269,11 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
           : {}),
         ...(typeof body.noticeChannel === 'string' && body.noticeChannel !== ''
           ? { noticeChannel: body.noticeChannel }
+          : {}),
+        // 接手日曆上手打的事件：只送候選編號，事件編號與版本由伺服器自己讀。
+        ...(typeof body.calendarCandidateId === 'string' &&
+        body.calendarCandidateId !== ''
+          ? { calendarCandidateId: body.calendarCandidateId }
           : {})
       }
     };
@@ -271,6 +287,20 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       body: {
         idempotencyKey: idempotencyKey(),
         consultantId: body.consultantId ?? null
+      }
+    };
+  }
+  // 到診改回已約（按錯人）：只有主管與維護者、預約當天。
+  const revert = /^\/bookings\/([A-Za-z0-9_-]+)\/arrival-correction$/.exec(
+    path
+  );
+  if (verb === 'POST' && revert !== null) {
+    return {
+      url: `/v1/bookings/${revert[1]}/arrival-correction`,
+      method: 'POST',
+      body: {
+        idempotencyKey: idempotencyKey(),
+        reasonCode: body.reasonCode
       }
     };
   }
@@ -307,6 +337,15 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       }
     };
   }
+  // 要聯絡的客人（CONTACT-TASKS-2026-12-17）：清單與兩個寫入。
+  if (verb === 'GET' && path === '/contacts')
+    return { url: '/v1/contacts', method: 'GET' };
+  if (verb === 'POST' && /^\/contacts\/(outcome|owner)$/.test(path))
+    return {
+      url: `/v1${path}`,
+      method: 'POST',
+      body: { idempotencyKey: idempotencyKey(), ...body }
+    };
   if (verb === 'POST' && path === '/patient/bookings/lookup') {
     if (typeof body.phone !== 'string' || typeof body.birthDate !== 'string') {
       return undefined;
@@ -327,7 +366,10 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
     return {
       url: `/v1/bookings/${cancel[1]}/cancel`,
       method: 'POST',
-      body: { idempotencyKey: idempotencyKey() }
+      body: {
+        idempotencyKey: idempotencyKey(),
+        ...staffChange(path, body)
+      }
     };
   }
   const reschedule =
@@ -341,7 +383,8 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       method: 'POST',
       body: {
         idempotencyKey: idempotencyKey(),
-        targetSlotId
+        targetSlotId,
+        ...staffChange(path, body)
       }
     };
   }
@@ -722,7 +765,7 @@ export async function commitInternalTestBookingWrite({
           nextState = { ...nextState, slots: [] };
         }
         // 櫃台代建：本機患者 id 與伺服器不同，改用伺服器清單的 id，
-        // 之後從這筆看診按「確認回診」才找得到患者。讀不到就維持原狀。
+        // 之後從這筆看診按「約回診」才找得到患者。讀不到就維持原狀。
         if (path === '/bookings' && body.origin === 'staff') {
           const listed = await request('/state').catch(() => undefined);
           const row = listed?.appointments?.find(
@@ -775,12 +818,18 @@ export function applyEditWrite(state, path, body, result, now) {
     }
     return true;
   }
-  const edit = /^\/bookings\/([^/]+)\/(notes|complete-without-card)$/.exec(
-    path
-  );
+  const edit =
+    /^\/bookings\/([^/]+)\/(notes|complete-without-card|arrival-correction)$/.exec(
+      path
+    );
   if (edit === null) return false;
   const appointment = state.appointments.find((item) => item.id === edit[1]);
   if (appointment === undefined) return true;
+  if (edit[2] === 'arrival-correction') {
+    appointment.status = 'confirmed';
+    appointment.updatedAt = now;
+    return true;
+  }
   if (edit[2] === 'notes') {
     appointment.noteTags = result.noteTags ?? body.noteTags ?? [];
     appointment.noteText = result.noteText ?? String(body.noteText ?? '');
@@ -1219,6 +1268,7 @@ export function createInternalTestBookingTransport({
           ...(Array.isArray(item.noteTags) ? { noteTags: item.noteTags } : {}),
           ...(item.nhiCardMissing === true ? { nhiCardMissing: true } : {}),
           // 只在櫃台清單；病人端清單不會帶，這裡也不收。
+          ...(item.bookedOnline === true ? { bookedOnline: true } : {}),
           ...(!patientRead && item.consultant !== undefined
             ? { consultant: item.consultant }
             : {}),
@@ -1231,6 +1281,9 @@ export function createInternalTestBookingTransport({
           ...(typeof item.patientCancelledAt === 'string' &&
           item.patientCancelledAt !== ''
             ? { patientCancelledAt: item.patientCancelledAt }
+            : {}),
+          ...(!patientRead && typeof item.patientRescheduledAt === 'string'
+            ? { patientRescheduledAt: item.patientRescheduledAt }
             : {}),
           ...(typeof item.noteText === 'string'
             ? { noteText: item.noteText }

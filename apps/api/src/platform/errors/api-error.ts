@@ -196,7 +196,15 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
   CONSULTANT_LIST_FULL: '諮詢師名單已滿（最多 100 位），不能再新增。',
   CALENDAR_SCHEDULE_NOT_PUBLISHED:
     '還沒發布營業時間，先到「營業時間」發布再採用。',
-  SCHEDULE_CLOSURES_FULL: '不開放的時段太多了，先到「營業時間」刪掉舊的再採用。'
+  SCHEDULE_CLOSURES_FULL:
+    '不開放的時段太多了，先到「營業時間」刪掉舊的再採用。',
+  CALENDAR_TAKEOVER_TIME_DIFFERS:
+    '日曆上這一格的開始與結束時間，要和選的時段完全一樣（30 分鐘）才能接手。',
+  CALENDAR_TAKEOVER_EVENT_CHANGED:
+    '這一格在日曆上剛被改過，請重新整理後再核准。',
+  CALENDAR_TAKEOVER_EVENT_IN_USE:
+    '這一格已經被用作其他用途（例如不開放時段），請先解除再接手。',
+  CALENDAR_TAKEOVER_NOT_AVAILABLE: '日曆上這一格已無法接手，請重新整理後再試。'
 };
 
 /**
@@ -216,7 +224,11 @@ const STAFF_ONLY_REASONS: ReadonlySet<ApiErrorReason> = new Set([
   'PATIENT_NOT_ARCHIVED',
   'PATIENT_RETENTION_PERIOD_ACTIVE',
   'PATIENT_ALREADY_ARCHIVED',
-  'SYNTHETIC_PATIENT_ALREADY_BOOKED'
+  'SYNTHETIC_PATIENT_ALREADY_BOOKED',
+  'CALENDAR_TAKEOVER_TIME_DIFFERS',
+  'CALENDAR_TAKEOVER_EVENT_CHANGED',
+  'CALENDAR_TAKEOVER_EVENT_IN_USE',
+  'CALENDAR_TAKEOVER_NOT_AVAILABLE'
 ]);
 
 const DEFAULT_REASON_BY_DOMAIN_CODE: Partial<

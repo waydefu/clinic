@@ -1,4 +1,4 @@
-import { ROLES } from '@beauessence/domain';
+import { CALENDAR_DELIVERY_FAILURE_ROLES, ROLES } from '@beauessence/domain';
 import { describe, expect, it } from 'vitest';
 
 import type { AuthenticationContext } from '../../auth/authentication-context.js';
@@ -267,6 +267,21 @@ describe('calendar delivery failures permission (OWNER-ANSWERS-2026-12-17)', () 
         CANDIDATE_ROLE_PERMISSIONS[role].includes(
           'read_calendar_delivery_failures'
         )
+      ).sort()
+    ).toEqual(['manager', 'system_admin']);
+    // The calendar page asks for the list by this same set of roles.
+    expect([...CALENDAR_DELIVERY_FAILURE_ROLES].sort()).toEqual([
+      'manager',
+      'system_admin'
+    ]);
+  });
+});
+
+describe('announcement permission (OWNER-ANSWERS-2026-12-17)', () => {
+  it('belongs to managers and maintainers only', () => {
+    expect(
+      ROLES.filter((role) =>
+        CANDIDATE_ROLE_PERMISSIONS[role].includes('manage_announcement')
       ).sort()
     ).toEqual(['manager', 'system_admin']);
   });

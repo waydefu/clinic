@@ -1,6 +1,6 @@
 import { expect, test } from '@playwright/test';
 
-import { createBooking, login, openDisclosure } from './support/workbench.js';
+import { createBooking, login, showPanel } from './support/workbench.js';
 
 // [人工無障礙 runbook](../../docs/runbooks/manual-accessibility-test.md) 的
 // **機器可驗前置條件**。
@@ -69,7 +69,7 @@ test.describe('runbook B9：週檢視可聚焦', () => {
     await login(page);
     await createBooking(page);
     await page.goto('/staff#appointments-section');
-    await openDisclosure(page, '#week-calendar-disclosure');
+    await showPanel(page, 'week-section');
 
     const weekView = page.locator('#week-view');
     await expect(weekView).toHaveAttribute('role', 'group');

@@ -72,7 +72,7 @@ export function prepareBusinessReauthentication({
     await ready;
   })().catch((error) => {
     preparation = undefined;
-    throw new Error('Google + TOTP 重新登入目前無法載入', { cause: error });
+    throw new Error('現在開不了重新登入的畫面', { cause: error });
   });
   return preparation;
 }

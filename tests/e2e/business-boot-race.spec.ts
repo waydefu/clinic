@@ -61,5 +61,7 @@ test('/me 比 /state 晚到時，直接開商務分頁仍會載入內容', async
 
   await page.goto('/staff#business-section');
   await expect(page.locator('#business-section')).toBeVisible();
-  await expect(page.locator('#business-section')).toContainText('NT$ 12,000');
+  await expect(page.locator('#business-section')).toContainText(
+    '18筆新建的預約'
+  );
 });

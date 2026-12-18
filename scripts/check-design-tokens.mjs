@@ -807,7 +807,12 @@ async function main() {
     clinicSite,
     privacy,
     brandTokens,
-    calendarPilot
+    calendarPilot,
+    workbenchSettings,
+    workbenchDaily,
+    workbenchFollowup,
+    workbenchBooking,
+    workbenchWeek
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -816,7 +821,12 @@ async function main() {
     read('clinic-site.css'),
     read('privacy.css'),
     read('brand-tokens.css'),
-    read('calendar-pilot.css')
+    read('calendar-pilot.css'),
+    read('workbench-settings.css'),
+    read('workbench-daily.css'),
+    read('workbench-followup.css'),
+    read('workbench-booking.css'),
+    read('workbench-week.css')
   ]);
 
   const base = definedTokens(styles);
@@ -828,6 +838,66 @@ async function main() {
     [
       'workbench.css',
       { source: workbench, scope: withBase(workbench), full: true }
+    ],
+    // workbench-settings.css 是打開設定頁時才載入的那一半，一定在 workbench.css 之後。
+    [
+      'workbench-settings.css',
+      {
+        source: workbenchSettings,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchSettings)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-daily.css（今天與找預約的列與卡片）登入後才載入，同樣在 workbench.css 之後。
+    [
+      'workbench-daily.css',
+      {
+        source: workbenchDaily,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchDaily)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-followup.css 是打開回診頁時才載入的那一半，同樣在 workbench.css 之後。
+    [
+      'workbench-followup.css',
+      {
+        source: workbenchFollowup,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchFollowup)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-booking.css 是打開建立預約頁時才載入的那一半，同樣在 workbench.css 之後。
+    [
+      'workbench-booking.css',
+      {
+        source: workbenchBooking,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchBooking)
+        ]),
+        full: true
+      }
+    ],
+    // workbench-week.css 是打開本週頁時才載入的那一半，同樣在 workbench.css 之後。
+    [
+      'workbench-week.css',
+      {
+        source: workbenchWeek,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(workbenchWeek)
+        ]),
+        full: true
+      }
     ],
     // clinic-booking.css 同樣與 styles.css 一起載入（患者頁的視覺橋接層），而且
     // 2026-10-19 起還與 brand-tokens.css 一起載入，所以 --brand-* 也在它的作用域內。

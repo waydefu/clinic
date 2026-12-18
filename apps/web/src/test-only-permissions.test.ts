@@ -164,8 +164,11 @@ describe('患者資料驗證與遮罩', () => {
       validatePatientInput({ ...VALID, name: 'x'.repeat(31) })
     ).toThrow(/姓名/);
     expect(() => validatePatientInput({ ...VALID, phone: '12' })).toThrow(
-      /電話/
+      /09 開頭的 10 碼手機/
     );
+    expect(() =>
+      validatePatientInput({ ...VALID, nationality: 'foreign', phone: '12' })
+    ).toThrow(/8–20 位數字/);
     expect(() =>
       validatePatientInput({ ...VALID, birthDate: '1990-05-20' })
     ).toThrow(/出生月份與日期/);

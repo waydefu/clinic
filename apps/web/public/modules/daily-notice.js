@@ -1,7 +1,8 @@
 import { summaryCounts } from './admin-view.js';
 import {
   overdueAppointments,
-  patientCancelledAppointments
+  patientCancelledAppointments,
+  patientRescheduledAppointments
 } from './case-management.js';
 import { noticeDialog } from './confirm-dialog.js';
 import { TIME_ZONE } from './constants.js';
@@ -9,18 +10,18 @@ import { taipeiTodayDate } from './taipei-time.js';
 
 // 每個台北日第一次登入工作臺時，顯示一次「今日提醒」（F-W12-06，業主要求）。
 // 文字全部在 DAILY_NOTICE_COPY：業主要改措辭只改這個常數（2026-12-06 負責人定稿）。
-// 0 筆的項目不列；四項都是 0 時只說沒有待處理事項。
+// 0 筆的項目不列；都是 0 時只說沒有待處理事項。
 export const DAILY_NOTICE_COPY = Object.freeze({
   title: (dateLabel) => `今日提醒（${dateLabel}）`,
   confirmLabel: '我知道了',
   items: Object.freeze([
     ['today', (n) => `今天有 ${n} 筆預約待處理`],
-    ['cancellations', (n) => `${n} 筆取消要求待聯絡確認`],
     ['overdue', (n) => `${n} 筆已過預約時間仍未處理`],
-    ['patientCancelled', (n) => `${n} 筆預約患者已自行取消`]
+    ['patientCancelled', (n) => `${n} 筆預約患者已自行取消`],
+    ['patientRescheduled', (n) => `${n} 筆預約患者已自行改期`]
   ]),
   empty: '今天目前沒有待處理事項。',
-  note: '開診前請先看一下今日預約與右上角通知。'
+  note: '開診前請先看一下今日預約與今日提醒。'
 });
 
 export function dailyNoticeMessage(counts, copy = DAILY_NOTICE_COPY) {
@@ -69,11 +70,9 @@ export async function showDailyNotice(state) {
   await noticeDialog(
     dailyNoticeMessage({
       today: summaryCounts(state, today).pending,
-      cancellations: state.appointments.filter(
-        (item) => item.status === 'cancellation_requested'
-      ).length,
       overdue: overdueAppointments(state).length,
-      patientCancelled: patientCancelledAppointments(state).length
+      patientCancelled: patientCancelledAppointments(state).length,
+      patientRescheduled: patientRescheduledAppointments(state).length
     }),
     {
       title: DAILY_NOTICE_COPY.title(dailyNoticeDateLabel(today)),

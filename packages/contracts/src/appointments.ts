@@ -32,7 +32,11 @@ export const AppointmentStatusSchema = z.enum([
  * BOOKING-MINIMIZATION-2026-09-22 removed the year; whether the day exists is
  * the domain's `patientIdentityIssues`, not this shape check.
  */
-/** Same shape the domain validator accepts: digits and + - ( ) space, at least 8 digits. */
+/**
+ * Widest shape the domain validator accepts: digits and + - ( ) space, at least
+ * 8 digits. The domestic mobile rule (PHONE-FORMAT-2026-12-14) depends on the
+ * nationality and lives in the domain's `patientPhoneIssue`.
+ */
 export const PhoneSchema = z
   .string()
   .regex(/^[0-9+\-() ]{8,20}$/)
@@ -119,7 +123,14 @@ export const CreateAppointmentRequestSchema = z
      * before the system existed, registered now from `intake` so the follow-up
      * can be booked without inventing a past initial visit.
      */
-    preLaunchPatient: z.literal(true).optional()
+    preLaunchPatient: z.literal(true).optional(),
+    /**
+     * Staff with calendar review rights only: the hand-made Google Calendar
+     * event this booking takes over (HANDMADE-TITLE-2026-12-14). The server
+     * checks it inside the booking transaction; the browser never sends the
+     * event id or etag.
+     */
+    calendarCandidateId: OpaqueIdentifierSchema.optional()
   })
   .strict()
   .refine(

@@ -113,6 +113,7 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 | `read_consultants` | ✔ | ✔ | | | |
 | `manage_consultants` | ✔ | | | | |
 | `assign_consultant` | ✔ | ✔ | | | |
+| `manage_announcement` | ✔ | | | | |
 | `set_patient_flag` | ✔ | | | | |
 | `manage_contacts` | ✔ | ✔ | | | |
 | `read_calendar_delivery_failures` | ✔ | | | | |

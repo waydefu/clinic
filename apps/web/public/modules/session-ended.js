@@ -5,6 +5,8 @@ export function showSessionEnded(reason) {
   if (!card.hidden || sessionStorage.getItem('calPilotOut') === '1') return;
   if (reason)
     document.getElementById('session-ended-text').textContent = reason;
+  // 過期後重新登入是接著做事，不播登入動畫（calendar-pilot-boot.js 讀這個值）。
+  sessionStorage.setItem('signinMotion', 'quiet');
   document.querySelector('.app-shell')?.remove();
   // 開著的確認框掛在 body，會蓋住卡片，裡面也可能有患者姓名。
   for (const dialog of document.querySelectorAll('dialog[open]')) {

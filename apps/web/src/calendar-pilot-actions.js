@@ -138,38 +138,75 @@ export function createAppointmentCancel({
 }
 
 /**
- * 把候選交給工作臺建立預約。交接成功後 Calendar 介面會離開畫面，按鈕留在停用；
- * 交接失敗（例如工作階段需重新驗證）時清掉等待中的候選、放開按鈕並公告，
- * 不送出預約建議。
+ * 離開審核頁、把一筆候選交給工作臺的建立預約頁。交接失敗（例如工作階段需重新
+ * 驗證）時清掉等待中的候選並公告，不送出事件，回傳 false。內容只經過這個分頁的
+ * 事件，不進網址或瀏覽器儲存。
  */
-export function createBookingHandoff({
-  handoffToStaffWorkbench,
-  announce,
-  setAwaitingCandidate,
-  target
-}) {
+async function handOver(
+  { handoffToStaffWorkbench, announce, setAwaitingCandidate, target },
+  type,
+  detail
+) {
+  setAwaitingCandidate(detail.candidateId);
+  try {
+    await handoffToStaffWorkbench();
+  } catch (error) {
+    setAwaitingCandidate(undefined);
+    announce(error.message, 'error');
+    return false;
+  }
+  target.dispatchEvent(new CustomEvent(type, { detail }));
+  return true;
+}
+
+/** 建議的客人交給工作臺建立預約；交接成功後畫面會離開，按鈕留在停用。 */
+export function createBookingHandoff(deps) {
   return async function handOffCandidate(candidate, button) {
     // 同卡的「標記已處理」還在送出時不交接，免得預約建立後候選又被處理掉。
     if (isLocked(button)) return;
     button.disabled = true;
-    setAwaitingCandidate(candidate.candidateId);
-    try {
-      await handoffToStaffWorkbench();
-    } catch (error) {
-      setAwaitingCandidate(undefined);
+    if (
+      !(await handOver(deps, 'beauessence:calendar-booking-suggestion', {
+        candidateId: candidate.candidateId,
+        patientId: candidate.suggestedPatientId,
+        patientName: candidate.suggestedPatientName,
+        startsAt: candidate.startsAt
+      }))
+    )
       button.disabled = false;
-      announce(error.message, 'error');
-      return;
+  };
+}
+
+/**
+ * 把手打的事件交給工作臺變成正式預約。先向伺服器重讀這一筆（時間與解析出的
+ * 資料都以伺服器為準），不能新增就留在卡片上說原因。
+ */
+export function createTakeoverHandoff(deps) {
+  const { readCandidate, blockOf, showError } = deps;
+  return async function takeOver(candidate, button) {
+    const release = lockButton(button, '正在讀取…');
+    if (release === undefined) return;
+    const card = button.closest('li');
+    try {
+      const fresh = await readCandidate(candidate.candidateId);
+      const block =
+        fresh === undefined
+          ? {
+              reason: '這一筆日曆事件已經不在清單上。',
+              next: '請按「重新讀取」更新清單。'
+            }
+          : blockOf(fresh);
+      if (block !== undefined) showError(card, block.reason + block.next);
+      else
+        await handOver(deps, 'beauessence:calendar-booking-takeover', {
+          candidateId: fresh.candidateId,
+          startsAt: fresh.startsAt,
+          prefill: fresh.titlePrefill
+        });
+    } catch (error) {
+      showError(card, error);
+    } finally {
+      release();
     }
-    target.dispatchEvent(
-      new CustomEvent('beauessence:calendar-booking-suggestion', {
-        detail: {
-          candidateId: candidate.candidateId,
-          patientId: candidate.suggestedPatientId,
-          patientName: candidate.suggestedPatientName,
-          startsAt: candidate.startsAt
-        }
-      })
-    );
   };
 }

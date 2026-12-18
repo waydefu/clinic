@@ -1,12 +1,19 @@
 // 日曆審核頁的時間寫法、兩邊逐欄比對、同步指標與時段分組（CAL-UI-2）。
 // DOM 只用 createElement／textContent：HTML 字串只允許在受審的進入點。
 
+import {
+  SLOT_DURATION_MINUTES,
+  SLOT_MINUTE_MARKS
+} from '../public/vendor/domain/schedule.js';
+
+const SLOT_MS = SLOT_DURATION_MINUTES * 60_000;
+
 const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
   timeZone: 'Asia/Taipei',
   year: 'numeric',
   month: 'numeric',
   day: 'numeric',
-  weekday: 'short'
+  weekday: 'narrow'
 });
 // h23 而不是 hour12: false：後者在部分引擎把午夜寫成 24:00。
 const CLOCK_FORMAT = new Intl.DateTimeFormat('zh-TW', {
@@ -22,13 +29,13 @@ function parts(format, iso) {
   );
 }
 
-/** 台北日期：key 比較是否同一天，label 是畫面寫法「12/9（週三）」。 */
+/** 台北日期：key 比較是否同一天，label 是畫面寫法「12月9日（三）」。 */
 export function taipeiDay(iso) {
   const p = parts(DAY_FORMAT, iso);
   return {
     key: `${p.year}-${p.month}-${p.day}`,
     month: p.month,
-    label: `${p.month}/${p.day}（${p.weekday}）`
+    label: `${p.month}月${p.day}日（${p.weekday}）`
   };
 }
 
@@ -37,7 +44,7 @@ export function taipeiClock(iso) {
   return `${p.hour}:${p.minute}`;
 }
 
-/** 整頁唯一的日期時間寫法：「12/9（週三）10:00」；拆成日期與時間兩段。 */
+/** 整頁唯一的日期時間寫法：「12月9日（三）10:00」；拆成日期與時間兩段。 */
 export function timeParts(iso) {
   return [taipeiDay(iso).label, taipeiClock(iso)];
 }
@@ -46,9 +53,14 @@ export function displayTime(iso) {
   return timeParts(iso).join('');
 }
 
+/** 預約一律 30 分鐘，只寫開始；忙碌或長度不同時才寫到幾點結束。 */
+const isOneSlot = (item) =>
+  !item?.startsAt ||
+  Date.parse(item.endsAt) - Date.parse(item.startsAt) === SLOT_MS;
+
 /**
  * 時間範圍拆成不可斷開的片段，片段之間才可換行。同一天不重複日期：
- * 「12/9（週三）」「10:00–10:30」；跨日各帶自己的日期。
+ * 「12月9日（三）」「10:00–10:30」；跨日各帶自己的日期。
  */
 export function rangeParts(startsAt, endsAt) {
   const start = taipeiDay(startsAt);
@@ -63,13 +75,16 @@ export function rangeParts(startsAt, endsAt) {
   ];
 }
 
-export const CLINIC_SOURCE = '診所目前';
+export const CLINIC_SOURCE = '診所';
 export const GOOGLE_SOURCE = 'Google 日曆';
+const NO_CLINIC = '診所沒有這筆';
+const TIME_FIELD = '時間（台北）';
 
-function timed(item) {
-  return item?.startsAt && item?.endsAt
-    ? rangeParts(item.startsAt, item.endsAt)
-    : null;
+function timed(item, startOnly) {
+  if (!item?.startsAt || !item?.endsAt) return null;
+  return startOnly
+    ? timeParts(item.startsAt)
+    : rangeParts(item.startsAt, item.endsAt);
 }
 
 /**
@@ -83,14 +98,16 @@ export function compareRows(candidate) {
     typeof candidate.appointmentId === 'string' ||
     candidate.kind === 'update_appointment' ||
     candidate.kind === 'cancel_appointment';
+  const startOnly =
+    !isBusy(candidate) && isOneSlot(candidate.before) && isOneSlot(candidate);
   const clinic =
-    timed(candidate.before) ??
-    (linked ? '診所預約時間無法讀取' : '診所沒有這筆');
+    timed(candidate.before, startOnly) ??
+    (linked ? '診所預約時間無法讀取' : NO_CLINIC);
   const google =
-    timed(candidate) ??
+    timed(candidate, startOnly) ??
     (candidate.kind === 'cancel_appointment' ||
     candidate.kind === 'release_block'
-      ? 'Google 日曆上已刪除'
+      ? '已刪除'
       : '時間無法判讀');
   // 比時間本身，不比畫面字串：字串沒有年份，跨年同月日會被當成相同。
   const sameTime = (left, right) =>
@@ -98,7 +115,7 @@ export function compareRows(candidate) {
     Date.parse(left.endsAt) === Date.parse(right.endsAt);
   const rows = [
     {
-      field: '時間（台北）',
+      field: TIME_FIELD,
       clinic,
       google,
       same:
@@ -153,6 +170,163 @@ export function readableLabel(label) {
   );
 }
 
+export function candidateCategory(candidate) {
+  if (candidate.kind === 'unmatched' || candidate.status === 'unmatched')
+    return 'unmatched';
+  if (candidate.kind === 'invalid_format') return 'invalid';
+  if (candidate.kind === 'conflict' || candidate.status === 'conflict')
+    return 'conflict';
+  if (candidate.kind.includes('appointment')) return 'appointment';
+  return 'busy';
+}
+
+export function candidateGroup(candidate) {
+  // 標題讀得出是誰：和標題一樣算「預約」，不算「要看一下」。
+  if (candidate.titlePrefill !== undefined) return 'appointment';
+  const category = candidateCategory(candidate);
+  return category === 'appointment' || category === 'busy' ? category : 'look';
+}
+
+function isBusy(candidate) {
+  return (
+    candidate.kind.includes('block') ||
+    String(candidate.displayLabel).startsWith('忙碌')
+  );
+}
+
+/** 一句話標題：[前（{}＝誰）, 重點, 刪除？]。 */
+const HEADLINES = {
+  unmatched: ['這個事件', '找不到是哪位客人'],
+  invalid: ['這個事件', '看不懂'],
+  conflict: ['{}的時間', '兩邊都改過'],
+  update_appointment: ['{}的時間', '被改了'],
+  update_block: ['{}的時間', '被改了'],
+  cancel_appointment: ['{}的預約', '被刪了', true],
+  release_block: ['忙碌時段', '被刪了', true],
+  create_appointment: ['日曆上多了', '一筆預約'],
+  create_block: ['日曆上多了', '忙碌時段']
+};
+
+export function candidateHeadline(candidate, block) {
+  // 不能直接新增、標題也讀不出是誰：標題就寫為什麼，不說「找不到客人」又在下面講別的。
+  if (block !== undefined && candidate.titlePrefill === undefined)
+    return {
+      before: '',
+      mark: block.reason.replace(/。$/, ''),
+      deleted: false
+    };
+  // 手打的標題讀得出是誰：就是日曆上多了一筆預約，不說找不到客人。
+  const [before, mark, deleted = false] = (candidate.titlePrefill === undefined
+    ? HEADLINES[candidateCategory(candidate)]
+    : HEADLINES.create_appointment) ??
+    HEADLINES[candidate.kind] ?? ['日曆上有一筆', '變更要確認'];
+  const who =
+    candidate.appointmentPatientName ||
+    (isBusy(candidate) ? '忙碌時段' : candidateSubject(candidate).who);
+  return {
+    before: before.replace('{}', () => who).replace('預約的預約', '預約'),
+    mark,
+    deleted
+  };
+}
+
+const BUSY_EFFECT = {
+  create_block: '新增後，客人約不到這段時間',
+  update_block: '採用後，客人約不到的時間跟著改',
+  release_block: '解除後，客人約得到這段時間'
+};
+
+const KIND_WORDS = { initial: '初診', follow_up: '回診' };
+
+/** takeable：卡片上有「新增這筆預約」可以按，下一步就是按它。 */
+export function candidateDetail(candidate, takeable = false) {
+  const label = readableLabel(candidate.displayLabel);
+  const prefill = candidate.titlePrefill;
+  if (prefill !== undefined)
+    return `標題寫的是${prefill.name}，${KIND_WORDS[prefill.bookingKind]}`;
+  if (isBusy(candidate))
+    return [
+      // 伺服器寫「忙碌：會議」（packages/domain 的 parseCalendarEntry）。
+      label.startsWith('忙碌：') && `原因：${label.slice('忙碌：'.length)}`,
+      candidate.status !== 'conflict' && BUSY_EFFECT[candidate.kind]
+    ]
+      .filter(Boolean)
+      .join('。');
+  if (candidate.displayLabel === 'Google 上已刪除的事件')
+    return 'Google 上已經刪掉這筆';
+  // 對不到客人的事件，伺服器不留標題（可能有個資），要到日曆上看。
+  if (candidate.displayLabel === '未對應事件')
+    return candidate.suggestedPatientId
+      ? ''
+      : `請打開 Google 日曆，看這個時間寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
+  // 審核後變成衝突的門診預約只能照診所的：寫出要改時間該去哪裡。
+  const clinicOnly =
+    candidate.status === 'conflict' && candidate.kind !== 'conflict'
+      ? '以診所的為準，要改時間請到工作臺改期'
+      : '';
+  if (['診所預約', '格式需修正'].includes(candidate.displayLabel))
+    return clinicOnly;
+  const what = candidate.appointmentPatientName
+    ? label.replace(/^測試患者 \d+[，\s]*/, '').replaceAll('，', ' ')
+    : `日曆上寫的是「${label}」`;
+  return [what, clinicOnly].filter(Boolean).join('。');
+}
+
+const TAKEOVER_NEXT =
+  '請到 Google 日曆改成 30 分鐘、只有一次的，或到工作臺按「建立預約」另外約。';
+const TAKEOVER_OFF_GRID =
+  '時間沒有對到時段（初診整點或半點，回診 15 分或 45 分）。';
+
+/**
+ * 手打的事件能不能直接變成預約。可以就回傳 undefined；不行就回傳原因與下一步，
+ * 卡片上直接寫出來，不等員工填完才說。這裡只看事件自己的時間與診所已經占用的
+ * 時段；有沒有營業與別人剛約走，建立預約時由伺服器判定。
+ */
+export function takeoverBlock(candidate, availability) {
+  const { startsAt, endsAt, titlePrefill } = candidate;
+  if (startsAt === null || endsAt === null)
+    return {
+      reason: '這一格是整天的，或會重複。',
+      next: TAKEOVER_NEXT
+    };
+  const start = Date.parse(startsAt);
+  const end = Date.parse(endsAt);
+  if (Number.isNaN(start) || Number.isNaN(end))
+    return { reason: '這一格的時間讀不出來。', next: TAKEOVER_NEXT };
+  if (end - start !== SLOT_DURATION_MINUTES * 60_000)
+    return {
+      reason: `這一格不是 ${SLOT_DURATION_MINUTES} 分鐘。`,
+      next: TAKEOVER_NEXT
+    };
+  const minute = new Date(start).getUTCMinutes();
+  if (minute % 15 !== 0)
+    return { reason: TAKEOVER_OFF_GRID, next: TAKEOVER_NEXT };
+  const kind = titlePrefill?.bookingKind;
+  if (kind !== undefined && !SLOT_MINUTE_MARKS[kind].includes(minute))
+    return {
+      reason: `標題寫${KIND_WORDS[kind]}，但${TAKEOVER_OFF_GRID}`,
+      next: '請到 Google 日曆改時間或標題，或改用「建立預約」另外約。'
+    };
+  // 初診與回診的時段在時鐘上本來就會重疊（SLOT_MINUTE_MARKS），各約各的：只有同一個
+  // 開始時間才是被約走。不開放的時間則碰到一點就不能約。
+  const used = (availability?.blocks ?? []).find((block) => {
+    const from = Date.parse(block.startsAt);
+    return block.kind === 'busy'
+      ? from < end && Date.parse(block.endsAt) > start
+      : from === start;
+  });
+  if (used === undefined) return undefined;
+  return used.kind === 'busy'
+    ? {
+        reason: '這段時間已經設成不開放。',
+        next: '請先解除不開放的設定，再回來新增；或改用「建立預約」約別的時間。'
+      }
+    : {
+        reason: '這個時段已經有人約了。',
+        next: '請改用「建立預約」約別的時段，或到 Google 日曆改成別的時間。'
+      };
+}
+
 /** 日曆來源名稱是設定時寫入的英文時，改用中文說明（不改存的資料）。 */
 export function sourceLabel(source) {
   if (/[\u4e00-\u9fff]/.test(String(source.displayName ?? '')))
@@ -183,8 +357,8 @@ function textNode(tag, className, text) {
 }
 
 /**
- * 一段日期或時間再切成更小、不可斷開的塊：「9/4」「（週三）」、「09:00」「–09:30」。
- * 放大字級連整段都放不下時，只在這些塊之間換行，「09:」「9/」這種斷法不會出現。
+ * 一段日期或時間再切成更小、不可斷開的塊：「9月4日」「（三）」、「09:00」「–09:30」。
+ * 放大字級連整段都放不下時，只在這些塊之間換行，「09:」「9月」這種斷法不會出現。
  */
 export function whenChunks(piece) {
   return piece.split(/(?=（)|(?=–.)/);
@@ -223,14 +397,12 @@ export function whenSpans(value) {
 export function renderComparison(list, rows) {
   for (const row of rows) {
     const group = document.createElement('div');
-    group.className = 'cp-diff-field';
+    const isTime = row.field === TIME_FIELD;
+    group.className = `cp-diff-field ${isTime ? 'cp-time' : 'cp-wrote'}`;
     const term = document.createElement('dt');
-    // 「時間（台北）」整個不斷行；「兩邊不同」放不下時才換到下一行。
-    term.append(textNode('span', 'cp-nowrap', row.field));
-    if (!row.same) {
-      group.dataset.changed = '';
-      term.append(' ', textNode('span', 'cp-changed', '兩邊不同'));
-    }
+    term.className = 'cp-sr';
+    term.textContent = row.same ? row.field : `${row.field} 兩邊不同`;
+    if (!row.same) group.dataset.changed = '';
     group.append(term);
     const sides = row.same
       ? [['兩邊相同', row.google]]
@@ -239,11 +411,19 @@ export function renderComparison(list, rows) {
           [GOOGLE_SOURCE, row.google]
         ];
     for (const [source, text] of sides) {
+      if (text === NO_CLINIC) continue;
       const detail = document.createElement('dd');
       const value = document.createElement('span');
-      value.className = 'cp-value';
-      value.append(...whenSpans(text));
-      detail.append(textNode('span', 'cp-source', source), ' ', value);
+      value.className = Array.isArray(text)
+        ? 'cp-value'
+        : `cp-value ${text === '已刪除' ? 'cp-figure' : 'cp-note'}`;
+      if (isTime) {
+        value.append(...whenSpans(text));
+        detail.append(textNode('span', 'cp-source', source), ' ', value);
+      } else {
+        value.append(`${source}寫「${text}」`);
+        detail.append(value);
+      }
       group.append(detail);
     }
     list.append(group);
@@ -263,9 +443,9 @@ export function incompleteListNotice(sync, candidates) {
   ).length;
   const missing = sync.pendingCandidateCount + sync.conflictCount - listed;
   if (candidates.length >= CANDIDATE_LIST_LIMIT)
-    return `這裡一次最多列出 ${CANDIDATE_LIST_LIMIT} 筆，可能還有其他變更。處理後按「重新整理」會接著顯示。`;
+    return `這裡一次最多列出 ${CANDIDATE_LIST_LIMIT} 筆，可能還有其他變更。處理後按「重新讀取」會接著顯示。`;
   if (missing > 0)
-    return `還有 ${missing} 筆沒有列出來。請按「重新整理」；如果還是一樣，請通知管理者。`;
+    return `還有 ${missing} 筆沒有列出來。請按「重新讀取」；如果還是一樣，請通知管理者。`;
   return '';
 }
 
@@ -301,7 +481,7 @@ export function staleSyncNotice(sync, now = Date.now()) {
 
 /** 清單是空的時候說什麼：還沒讀過或已經停了，就不能說「沒有待審」。 */
 export function emptyListText(sync, now = Date.now()) {
-  if (staleSyncNotice(sync, now) === '') return '目前沒有待審變更。';
+  if (staleSyncNotice(sync, now) === '') return '目前沒有要確認的。';
   return sync.lastSuccessfulSyncAt
     ? '已經讀進來的變更都處理完了。上次同步之後的變更還沒讀進來。'
     : '還在等第一次同步，完成後才會列出變更。';
@@ -319,25 +499,25 @@ export function oldestWait(candidates, now = Date.now()) {
     : '';
 }
 
-/** 同步指標：API 回的上次與下次同步時間也要看得到（台北時間）。 */
+/** 同步指標：API 回的上次與下次同步時間也要看得到。 */
 export function syncMetrics(sync, healthLabel) {
   return [
     ['同步狀態', healthLabel],
-    ['待審', String(sync.pendingCandidateCount)],
-    ['衝突', String(sync.conflictCount)],
+    ['待確認', String(sync.pendingCandidateCount)],
+    ['兩邊都改過', String(sync.conflictCount)],
     [
-      '上次同步（台北）',
+      '上次同步',
       sync.lastSuccessfulSyncAt
         ? timeParts(sync.lastSuccessfulSyncAt)
         : '尚未同步'
     ],
     [
-      '下次同步（台北）',
+      '下次同步',
       sync.nextScheduledSyncAt
         ? timeParts(sync.nextScheduledSyncAt)
         : '尚未排定'
     ],
-    ['測試結束（台北）', timeParts(sync.expiresAt)]
+    ['測試結束', timeParts(sync.expiresAt)]
   ];
 }
 
@@ -393,8 +573,22 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
     }
   );
   const preferred = preferredIso ? taipeiDay(preferredIso).key : undefined;
+  // 原本的那一天不能約時，退到離它最近的一天，不退到最早的一天。
+  const nearest = (items, distance) =>
+    items.reduce(
+      (best, item) =>
+        best === undefined || distance(item) < distance(best) ? item : best,
+      undefined
+    );
   daySelect.value =
-    (days.find((day) => day.key === preferred) ?? days[0])?.key ?? '';
+    (
+      days.find((day) => day.key === preferred) ??
+      (preferred === undefined
+        ? days[0]
+        : nearest(days, (day) =>
+            Math.abs(Date.parse(day.key) - Date.parse(preferred))
+          ))
+    )?.key ?? '';
   const renderTimes = () => {
     timeSelect.replaceChildren();
     const day = days.find((item) => item.key === daySelect.value);
@@ -413,6 +607,14 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
           option.textContent = slot.clock;
         }
       );
+    // 預設選離原本那個時間最近的一格，不是當天最早的一格。
+    if (day !== undefined && preferredIso) {
+      const wanted = Date.parse(preferredIso);
+      timeSelect.value =
+        nearest(day.slots, (slot) =>
+          Math.abs(Date.parse(slot.startsAt) - wanted)
+        )?.startsAt ?? '';
+    }
     timeSelect.disabled = day === undefined;
     daySelect.disabled = day === undefined;
   };
@@ -421,7 +623,7 @@ export function fillSlotPicker(daySelect, timeSelect, slots, preferredIso) {
 }
 
 const CONFLICT_TAIL =
-  '這筆已改列為衝突；請按「保留診所的時間」，要改期請到工作臺選';
+  '這筆已改列為「兩邊都改過」；請按「保留診所的時間」，要改期請到工作臺選';
 /** 伺服器沒有照按鈕的意思完成時，說出實際結果與原因（原因只在按下當時回傳）。 */
 const REFUSAL_MESSAGES = Object.freeze({
   wrong_minute: `沒有採用：Google 日曆上的開始時間不能預約。初診只能約整點或半點，回診只能約 15 分或 45 分。${CONFLICT_TAIL}時段。`,
@@ -432,7 +634,7 @@ const REFUSAL_MESSAGES = Object.freeze({
 });
 const STATUS_MESSAGES = Object.freeze({
   conflict:
-    '無法直接採用：這個時間不在可預約時段或已被占用，已改列為衝突。請改按「保留診所的時間」。',
+    '無法直接採用：這個時間不在可預約時段或已被占用，已改列為「兩邊都改過」。請改按「保留診所的時間」。',
   superseded: '這筆預約在這段期間已有變動，這筆 Google 變更已失效，不會寫入。'
 });
 

@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
+import { ROLES } from '../public/vendor/domain/roles.js';
+
 import {
   MAINTAINER_HREF,
   REVIEW_HREF,
@@ -97,5 +99,55 @@ describe('planCalendarScreen', () => {
   it('links the two views with plain query URLs, not the hash', () => {
     expect(REVIEW_HREF).toBe('/staff?calendarPilot=1');
     expect(MAINTAINER_HREF).toBe('/staff?calendarPilot=1&view=maintainer');
+  });
+});
+
+// OWNER-ANSWERS-2026-12-17: read_calendar_delivery_failures is manager and
+// maintainer only; the front desk never sends the request.
+describe('delivery failures visibility', () => {
+  it.each(ROLES)(
+    'asks for the unsent list only when the role may read it: %s',
+    (role) => {
+      const plan = planCalendarScreen({ search: REVIEW, role });
+      expect(plan.showDeliveryFailures).toBe(
+        role === 'manager' || role === 'system_admin'
+      );
+    }
+  );
+
+  it('never asks on the patient page or the maintainer page', () => {
+    expect(
+      planCalendarScreen({ search: REVIEW, role: 'manager', isPatient: true })
+        .showDeliveryFailures
+    ).toBeFalsy();
+    expect(
+      planCalendarScreen({ search: MAINTAINER, role: 'system_admin' })
+        .showDeliveryFailures
+    ).toBeFalsy();
+  });
+});
+
+// C1d: the takeover notices answer to the same roles as calendar review
+// (the front desk included), and nobody else sends the request.
+describe('takeover notices visibility', () => {
+  it.each(ROLES)(
+    'asks for the notices only when the role may review the calendar: %s',
+    (role) => {
+      const plan = planCalendarScreen({ search: REVIEW, role });
+      expect(plan.showTakeoverNotices).toBe(
+        role === 'manager' || role === 'front_desk' || role === 'system_admin'
+      );
+    }
+  );
+
+  it('never asks on the patient page or the maintainer page', () => {
+    expect(
+      planCalendarScreen({ search: REVIEW, role: 'manager', isPatient: true })
+        .showTakeoverNotices
+    ).toBeFalsy();
+    expect(
+      planCalendarScreen({ search: MAINTAINER, role: 'system_admin' })
+        .showTakeoverNotices
+    ).toBeFalsy();
   });
 });

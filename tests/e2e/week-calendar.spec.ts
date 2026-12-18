@@ -3,98 +3,109 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   createBooking,
   login,
-  openDisclosure,
-  seedAppointmentCopies,
-  showAllAppointments
+  showPanel,
+  seedAppointmentCopies
 } from './support/workbench.js';
 
-// 桌機採純日期欄，營業時間只放在表頭；手機維持日期分組行程表。兩種檢視只畫
-// 真實事件，不靠 session 列、條紋或空白占位卡製造看似有內容的日曆。
+// 桌機（寬於 64rem）每天一欄、分初診與回診；手機與平板是一天一段的清單。兩種
+// 畫法只畫真實預約，按名字都在原地展開同一張卡片。日期一律固定，不依賴跑測試的時間。
 
 const MOBILE = { width: 375, height: 812 };
 
 /** 週檢視收在「本週排程」的 <details> 裡，量捲動之前要先展開。 */
 async function openCalendarPanel(page: Page): Promise<void> {
   await page.goto('/staff#appointments-section');
-  await openDisclosure(page, '#week-calendar-disclosure');
+  await showPanel(page, 'week-section');
 }
 
 test.describe('桌機日期欄週曆', () => {
   test.beforeEach(async ({ page }) => {
+    // 固定在週三中午：「本週」是哪一週不依賴跑測試的時間。
+    await page.clock.setFixedTime(new Date('2030-10-16T12:00:00+08:00'));
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
     await openCalendarPanel(page);
   });
 
-  test('只顯示四個實際開診日與營業時間，不渲染休診欄或營業時段列', async ({
+  test('只列四個開診日，休診日寫成一句話，沒有舊的營業時段列', async ({
     page
   }) => {
-    const calendar = page.locator('.wv-date-table');
-    await expect(calendar).toBeVisible();
-    await expect(calendar.locator('thead th')).toHaveCount(4);
-    await expect(calendar.locator('thead')).toContainText('10:00–18:00');
-    await expect(calendar.locator('thead')).toContainText('12:00–20:00');
-    await expect(calendar.locator('thead')).not.toContainText('休診');
+    await expect(page.locator('.wk-grid')).toBeVisible();
+    await expect(page.locator('.wk-headcell')).toHaveCount(4);
+    await expect(page.locator('.wk-sub')).toContainText('星期一、二、日休診。');
+    await expect(page.locator('.wk-sub')).toContainText('斜線是不開放的時段');
     await expect(
-      page.locator('[data-week-session], .wv-session-label, .wv-axis, .wv-hour')
+      page.locator('[data-week-session], .wv-session-label, .wv-hour')
     ).toHaveCount(0);
   });
 
-  test('空週只有乾淨日期欄，沒有假事件、條紋或空白占位卡', async ({ page }) => {
+  test('空週沒有假事件；斜線只畫在不開放的地方', async ({ page }) => {
     await expect(page.locator('#week-view [data-week-event]')).toHaveCount(0);
-    // 每個空日欄只有一句看得見的「尚無預約」，和手機行程表一致（W2）。
-    const cells = page.locator('.wv-date-cell');
-    await expect(cells.locator('> *')).toHaveCount(await cells.count());
-    for (const cell of await cells.all())
-      await expect(cell.locator('> .wv-agenda-empty')).toHaveText('尚無預約');
-    const backgrounds = await page
-      .locator('.wv-date-cell')
-      .evaluateAll((cells) =>
-        cells.map((cell) => getComputedStyle(cell).backgroundImage)
-      );
-    expect(backgrounds).toEqual(Array(4).fill('none'));
+    await expect(page.locator('.wk-ev')).toHaveCount(0);
+    await expect(page.locator('.wk-off').first()).toBeVisible();
   });
 
-  test('預設空週保持緊湊且不產生巢狀垂直捲動', async ({ page }) => {
-    const geometry = await page.locator('.week-view').evaluate((element) => ({
-      height: element.getBoundingClientRect().height,
-      hidden: element.scrollHeight - element.clientHeight,
-      overflowY: getComputedStyle(element).overflowY
-    }));
-    expect(geometry.height).toBeLessThan(400);
-    expect(geometry.hidden).toBeLessThanOrEqual(0);
-    expect(geometry.overflowY).toBe('hidden');
+  test('空週不產生巢狀垂直捲動，上一週、下一週與回到本週都能用', async ({
+    page
+  }) => {
+    // #week-view 自己不是捲動容器：時間軸跟著頁面往下捲。
+    await expect(page.locator('.week-view')).toHaveCSS('overflow-y', 'visible');
+    const range = page.locator('#week-range');
+    const first = await range.textContent();
+    await expect(page.locator('#week-today')).toBeHidden();
+    await page.locator('#week-next').click();
+    await expect(range).not.toHaveText(first!);
+    await expect(page.locator('#week-title')).toHaveText('一週');
+    await page.locator('#week-today').click();
+    await expect(range).toHaveText(first!);
+    await expect(page.locator('#week-title')).toHaveText('本週');
+  });
+
+  test('1 月 1 日與 12 月 31 日所在的那一週：跨年的日期寫明年份', async ({
+    page
+  }) => {
+    await page.clock.setFixedTime(new Date('2029-12-31T09:00:00+08:00'));
+    await login(page);
+    await showPanel(page, 'week-section');
+    await expect(page.locator('#week-range')).toHaveText(
+      '12月31日到2030年1月6日'
+    );
+    await page.locator('#week-next').click();
+    await expect(page.locator('#week-range')).toHaveText(
+      '2030年1月7日到1月13日'
+    );
   });
 });
 
 test.describe('行動版週檢視', () => {
   test.use({ viewport: MOBILE });
 
-  // 時間網格在 375px 需要 832px 寬（實測），要橫捲 2.5 個螢幕，而且時間軸不是
-  // sticky，一橫捲就看不出那是幾點。行程表放棄時間軸，換成垂直清單。
-  test('手機改用行程表，且完全沒有水平捲動', async ({ page }) => {
+  // 時間網格在手機寬度放不下，也沒有橫捲的空間：改成一天一段的清單，只往下捲。
+  test('手機改用清單，且完全沒有水平捲動', async ({ page }) => {
     await login(page);
     await createBooking(page);
-    // 錨定到被渲染的那一週；打烊後 createBooking 會訂到下一個門診日，
-    // 那可能不在週檢視顯示的週內。理由見 seedAppointmentCopies 的註解。
+    // 錨定到被渲染的那一週；理由見 seedAppointmentCopies 的註解。
     await seedAppointmentCopies(page, 1);
     await openCalendarPanel(page);
 
     const host = page.locator('#week-view');
-    await expect(host.locator('.wv-agenda')).toBeVisible();
-    await expect(host.locator('.wv-date-table')).toHaveCount(0);
+    await expect(host.locator('.wk-list')).toBeVisible();
+    await expect(host.locator('.wk-grid')).toHaveCount(0);
 
     const scroll = await host.evaluate((element) => ({
       scrollWidth: element.scrollWidth,
       clientWidth: element.clientWidth
     }));
     expect(scroll.scrollWidth).toBeLessThanOrEqual(scroll.clientWidth);
+    const page2 = await page.evaluate(() => ({
+      scrollWidth: document.documentElement.scrollWidth,
+      clientWidth: document.documentElement.clientWidth
+    }));
+    expect(page2.scrollWidth).toBeLessThanOrEqual(page2.clientWidth);
   });
 
-  // 桌機的高度上限與內部捲動**不得**套到行程表上。它是另一種檢視型態，不是同一
-  // 個網格的窄版：清單本來就該跟著頁面自然流動，硬加高度上限等於把桌機的問題
-  // 複製到手機，還多一個巢狀捲動容器。目前沒有別的測試守著這件事。
-  test('行程表不得有自己的捲動容器', async ({ page }) => {
+  // 清單跟著頁面自然流動，不能有自己的高度上限與捲動容器。
+  test('清單不得有自己的捲動容器', async ({ page }) => {
     await login(page);
     await createBooking(page);
     await seedAppointmentCopies(page, 1);
@@ -113,55 +124,63 @@ test.describe('行動版週檢視', () => {
     expect(box.hidden).toBeLessThanOrEqual(0);
   });
 
-  // 兩種檢視同時存在於 DOM 會產生兩個同名按鈕：點擊處理器抓到兩個，讀螢幕也
-  // 唸兩次。所以是擇一渲染，不是畫兩份再用 CSS 藏一份。
-  test('一筆預約只出現一個可點事件，不會兩種檢視都渲染', async ({ page }) => {
+  // 兩種畫法只畫一種，不會有兩個同名按鈕。
+  test('一筆預約只出現一個可點事件，高度至少 44px', async ({ page }) => {
     await login(page);
     await createBooking(page);
-    // 錨定到被渲染的那一週；打烊後 createBooking 會訂到下一個門診日，
-    // 那可能不在週檢視顯示的週內。理由見 seedAppointmentCopies 的註解。
     await seedAppointmentCopies(page, 1);
     await openCalendarPanel(page);
 
     const events = page.locator('#week-view [data-week-event]');
     await expect(events).toHaveCount(1);
-
-    // 而且維持全站 44px 的可點面積標準。
     const box = await events.first().boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
   });
 
-  // F-W12-26 不是缺陷（讀程式判斷最可能只是截圖範圍）：這條護欄鎖住 390 寬的
-  // 行程表不被截斷、卡片有下框線、圖例在清單下方而且含「醫美」。
-  test('390 寬：行程表不截斷，圖例在下方且含「醫美」', async ({ page }) => {
+  test('390 寬：清單不截斷，列有下框線，休診說明在清單上方', async ({
+    page
+  }) => {
     await page.setViewportSize({ width: 390, height: 844 });
     await login(page);
     await createBooking(page);
     await seedAppointmentCopies(page, 1);
     await openCalendarPanel(page);
 
-    const legend = page.locator('.week-view-legend');
-    await expect(legend).toBeVisible();
-    await expect(legend).toContainText('醫美');
-    const lastEvent = page.locator('#week-view .wv-agenda-event').last();
+    const sub = page.locator('.wk-sub');
+    await expect(sub).toContainText('休診');
+    const lastEvent = page.locator('#week-view .wk-row').last();
     await expect(lastEvent).toBeVisible();
     await expect(lastEvent).toHaveCSS('border-bottom-width', '1px');
-    const [host, event, legendBox] = await Promise.all([
+    const [host, event, subBox] = await Promise.all([
       page.locator('#week-view').boundingBox(),
       lastEvent.boundingBox(),
-      legend.boundingBox()
+      sub.boundingBox()
     ]);
     expect(event!.y + event!.height).toBeLessThanOrEqual(
       host!.y + host!.height + 0.5
     );
-    expect(legendBox!.y).toBeGreaterThanOrEqual(host!.y + host!.height - 0.5);
+    expect(subBox!.y).toBeLessThanOrEqual(event!.y);
+
+    // 時間、名字、掛號別在同一行；名字旁的小箭頭表示可以打開。
+    const [time, name, kind] = await Promise.all(
+      ['.wk-time', '.wk-who strong', '.wk-kind'].map((part) =>
+        lastEvent.locator(part).boundingBox()
+      )
+    );
+    const middle = (box: typeof time) => box!.y + box!.height / 2;
+    expect(Math.abs(middle(time) - middle(name))).toBeLessThan(6);
+    expect(Math.abs(middle(time) - middle(kind))).toBeLessThan(6);
+    await expect(lastEvent.locator('.appt-caret')).toBeVisible();
+
+    // 打開後「初診、項目、電話」只寫一次。
+    await lastEvent.click();
+    await expect(page.locator('#week-view .wk-open-what')).toBeVisible();
+    await expect(page.locator('#week-view .appt-what-line')).toBeHidden();
   });
 
-  test('事件帶著與網格檢視相同的完整標籤', async ({ page }) => {
+  test('事件帶著完整標籤（姓名、時間、初診或回診、狀態）', async ({ page }) => {
     await login(page);
     await createBooking(page);
-    // 錨定到被渲染的那一週；打烊後 createBooking 會訂到下一個門診日，
-    // 那可能不在週檢視顯示的週內。理由見 seedAppointmentCopies 的註解。
     await seedAppointmentCopies(page, 1);
     await openCalendarPanel(page);
 
@@ -171,49 +190,127 @@ test.describe('行動版週檢視', () => {
       .getAttribute('aria-label');
     expect(label).toContain('測試患者甲');
     expect(label).toContain('初診');
+    expect(label).toContain('預約成立');
+  });
+
+  test('鍵盤：Tab 走到的事件不被黏住的訊息或底部導覽蓋住，Enter 展開、Esc 收起並回到原處', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    const ids = await seedAppointmentCopies(page, 12);
+    await openCalendarPanel(page);
+    const last = page.locator(`#week-view [data-week-event="${ids.at(-1)}"]`);
+    await last.focus();
+    await page.keyboard.press('Shift+Tab');
+    await page.keyboard.press('Tab');
+    await expect(last).toBeFocused();
+    await expect
+      .poll(() =>
+        last.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          const covers = ['#status', '#workspace-navigation'].map(
+            (selector) => {
+              const bar = document
+                .querySelector(selector)!
+                .getBoundingClientRect();
+              return box.bottom > bar.top && box.top < bar.bottom;
+            }
+          );
+          return covers.some(Boolean);
+        })
+      )
+      .toBe(false);
+    await page.keyboard.press('Enter');
+    const host = page.locator(
+      `#week-view [data-appointment-card="${ids.at(-1)}"]`
+    );
+    await expect(host.locator('.appt-detail')).toBeVisible();
+    await page.keyboard.press('Escape');
+    await expect(host).toHaveCount(0);
+    await expect(last).toBeFocused();
   });
 });
 
 test.describe('桌機日期欄事件', () => {
-  test('寬螢幕只渲染日期欄，真實預約只產生一張事件卡', async ({ page }) => {
+  test('寬螢幕只畫日期欄，真實預約只產生一個事件', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
     await createBooking(page);
-    // 錨定到被渲染的那一週；打烊後 createBooking 會訂到下一個門診日，
-    // 那可能不在週檢視顯示的週內。理由見 seedAppointmentCopies 的註解。
     await seedAppointmentCopies(page, 1);
     await openCalendarPanel(page);
 
     const host = page.locator('#week-view');
-    await expect(host.locator('.wv-date-table')).toBeVisible();
-    await expect(host.locator('.wv-agenda')).toHaveCount(0);
+    await expect(host.locator('.wk-grid')).toBeVisible();
+    await expect(host.locator('.wk-list')).toHaveCount(0);
     await expect(host.locator('[data-week-event]')).toHaveCount(1);
   });
 
-  test('點第二頁的週事件會切到目標所在頁並顯示該列', async ({ page }) => {
+  for (const width of [1280, 600]) {
+    test(`按名字在原地打開那一筆，不跳頁；改期面板與到診都在卡片裡（${width}px）`, async ({
+      page
+    }) => {
+      // 固定在週六早上（10:00 開診）：seed 排在當天，到診的日期規則成立。
+      await page.clock.setFixedTime(new Date('2030-10-19T09:00:00+08:00'));
+      await page.setViewportSize({ width, height: 900 });
+      await login(page);
+      await createBooking(page);
+      const ids = await seedAppointmentCopies(page, 3);
+      await openCalendarPanel(page);
+
+      const target = ids[1]!;
+      const event = page.locator(`#week-view [data-week-event="${target}"]`);
+      await event.click();
+      const card = page.locator(
+        `#week-view [data-appointment-card="${target}"]`
+      );
+      await expect(card.locator('.appt-detail')).toBeVisible();
+      await expect(page.locator('#week-section')).toBeVisible();
+      await expect(page.locator('#appointments-section')).toBeHidden();
+      await expect(card.locator('.wk-close')).toBeFocused();
+
+      // 改期：卡片裡開面板，不離開本週。
+      await card.locator('[data-card-reschedule]').click();
+      await expect(card.locator('[data-reschedule-form]')).toBeVisible();
+      await card.locator('[data-card-panel-close]').first().click();
+
+      // 到診：確認後狀態變了，週格上那一筆跟著更新。
+      await card.locator('[data-appointment-action="arrive"]').click();
+      const dialog = page.locator('dialog.confirm-dialog');
+      await expect(dialog).toBeVisible();
+      await dialog.getByRole('button', { name: /確認到診/ }).click();
+      await expect(page.locator('#status')).toContainText('已記錄到診');
+
+      // 按 Esc 收起：焦點回到那一塊，週格上那一筆已是「已到診」。
+      await page.keyboard.press('Escape');
+      await expect(card.locator('.appt-detail')).toHaveCount(0);
+      const back = page.locator(`#week-view [data-week-event="${target}"]`);
+      await expect(back).toBeFocused();
+      await expect(back).toHaveAttribute('aria-label', /已到診/);
+    });
+  }
+
+  test('換週時卡片收起；第二頁以後的預約也在週格上直接打開', async ({
+    page
+  }) => {
     await page.setViewportSize({ width: 1280, height: 900 });
     await login(page);
     await createBooking(page);
     const ids = await seedAppointmentCopies(page, 25);
-    await showAllAppointments(page);
     await openCalendarPanel(page);
 
     const targetId = ids.at(-1);
     if (targetId === undefined) throw new Error('缺少分頁目標預約');
-    await expect(
-      page.locator(`[data-appointment-card="${targetId}"]`)
-    ).toHaveCount(0);
-
     const event = page.locator(`#week-view [data-week-event="${targetId}"]`);
     await expect(event).toHaveCount(1);
-    // 同一時段附近有多筆事件；直接觸發原生 click，避免測試本身受碰撞版面遮擋影響。
-    await event.evaluate((button) => (button as HTMLButtonElement).click());
+    await event.click();
+    const card = page.locator(`[data-appointment-card="${targetId}"]`);
+    await expect(card.locator('.appt-detail')).toBeVisible();
+    // 找預約那一頁沒有被翻動。
+    await expect(page.locator('#appointments-section')).toBeHidden();
 
-    await expect(page.locator('#appointment-page-status')).toHaveText(
-      '第 2 頁，共 2 頁'
-    );
-    await expect(
-      page.locator(`[data-appointment-card="${targetId}"]`)
-    ).toBeVisible();
+    await page.locator('#week-next').click();
+    await expect(card).toHaveCount(0);
+    await expect(page.locator('.appt-detail')).toHaveCount(0);
   });
 });

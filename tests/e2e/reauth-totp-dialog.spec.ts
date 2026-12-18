@@ -45,7 +45,7 @@ async function openDialog(page: Page, width: number) {
     });
     w.__result.catch(() => undefined);
   });
-  return page.getByRole('dialog', { name: '輸入動態驗證碼' });
+  return page.getByRole('dialog', { name: '輸入 6 位數驗證碼' });
 }
 
 for (const width of [320, 390, 600, 1280]) {
@@ -54,7 +54,7 @@ for (const width of [320, 390, 600, 1280]) {
     await expect(dialog).toBeVisible();
     const box = (await dialog.boundingBox())!;
     for (const target of [
-      dialog.getByRole('heading', { name: '輸入動態驗證碼' }),
+      dialog.getByRole('heading', { name: '輸入 6 位數驗證碼' }),
       dialog.getByRole('button', { name: '取消' }),
       dialog.getByRole('button', { name: '確認並繼續' })
     ]) {
@@ -65,7 +65,7 @@ for (const width of [320, 390, 600, 1280]) {
       ).toBeGreaterThanOrEqual(12);
       expect(inner.y - box.y).toBeGreaterThanOrEqual(12);
     }
-    const input = dialog.getByRole('textbox', { name: '6 位數驗證碼' });
+    const input = dialog.getByRole('textbox', { name: '驗證碼' });
     expect((await input.boundingBox())!.height).toBeGreaterThanOrEqual(48);
     expect(
       await input.evaluate((el) => parseFloat(getComputedStyle(el).fontSize))

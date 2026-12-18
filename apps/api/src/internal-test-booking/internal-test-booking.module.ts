@@ -34,6 +34,12 @@ import {
   CalendarDeliveryController
 } from '../calendar/calendar-delivery.controller.js';
 import { FirestoreCalendarDeliveryRepository } from '../firestore/calendar-delivery.repository.js';
+import { CalendarTakeoverNoticeApplicationService } from '../calendar/calendar-takeover-notice.application-service.js';
+import {
+  CALENDAR_TAKEOVER_NOTICE_APPLICATION,
+  CalendarTakeoverNoticeController
+} from '../calendar/calendar-takeover-notice.controller.js';
+import { FirestoreCalendarTakeoverNoticeRepository } from '../firestore/calendar-takeover-notice.repository.js';
 import {
   ContactApplicationService,
   type ContactAuthorizationPolicy
@@ -43,6 +49,15 @@ import {
   ContactController
 } from '../contacts/contact.controller.js';
 import { FirestoreContactRepository } from '../firestore/contact.repository.js';
+import {
+  AnnouncementApplicationService,
+  type AnnouncementAuthorizationPolicy
+} from '../announcement/announcement.application-service.js';
+import {
+  ANNOUNCEMENT_APPLICATION,
+  AnnouncementController
+} from '../announcement/announcement.controller.js';
+import { FirestoreAnnouncementRepository } from '../firestore/announcement.repository.js';
 import {
   ConsultantApplicationService,
   type ConsultantAuthorizationPolicy
@@ -60,6 +75,7 @@ import { FirestoreScheduleRepository } from '../firestore/schedule.repository.js
 import type { CandidateRole } from '../platform/authorization/rbac.js';
 import {
   createCalendarDeliveryAuthorizationPolicy,
+  createAnnouncementAuthorizationPolicy,
   createConsultantAuthorizationPolicy,
   createContactAuthorizationPolicy,
   createRbacAppointmentPolicy,
@@ -146,8 +162,10 @@ export class InternalTestBookingModule {
         ScheduleController,
         ReturnLookupController,
         ConsultantController,
+        AnnouncementController,
         ContactController,
-        CalendarDeliveryController
+        CalendarDeliveryController,
+        CalendarTakeoverNoticeController
       ],
       providers: [
         {
@@ -172,6 +190,27 @@ export class InternalTestBookingModule {
         {
           provide: SCHEDULE_AUTHORIZATION,
           useFactory: () => createScheduleAuthorizationPolicy(resolveRole)
+        },
+        {
+          provide: ANNOUNCEMENT_APPLICATION,
+          inject: [INTERNAL_TEST_BOOKING_CLOCK, STRUCTURED_LOGGER],
+          useFactory: (
+            clock: InternalTestBookingClock,
+            logger: StructuredLogger
+          ) => {
+            const authorization: AnnouncementAuthorizationPolicy =
+              createAnnouncementAuthorizationPolicy(resolveRole);
+            return new AnnouncementApplicationService(
+              new FirestoreAnnouncementRepository(
+                getFirestore(defaultFirebaseApp()),
+                logger
+              ),
+              authorization,
+              clock,
+              { next: opaqueBookingId },
+              logger
+            );
+          }
         },
         {
           provide: CONSULTANT_AUTHORIZATION,
@@ -220,6 +259,17 @@ export class InternalTestBookingModule {
               authorization
             );
           }
+        },
+        {
+          provide: CALENDAR_TAKEOVER_NOTICE_APPLICATION,
+          inject: [INTERNAL_TEST_BOOKING_CLOCK],
+          useFactory: (clock: InternalTestBookingClock) =>
+            new CalendarTakeoverNoticeApplicationService(
+              new FirestoreCalendarTakeoverNoticeRepository(
+                getFirestore(defaultFirebaseApp())
+              ),
+              () => clock.nowUtc()
+            )
         },
         {
           provide: CONTACT_AUTHORIZATION,

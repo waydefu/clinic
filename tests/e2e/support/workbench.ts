@@ -14,6 +14,22 @@ import { expect, type Locator, type Page } from '@playwright/test';
 
 export type WorkbenchRole = 'admin' | 'front';
 
+/**
+ * 營業時間、員工權限、公告與稽核四頁的程式與樣式是打開那一頁才載入的；用 evaluate
+ * 掃畫面或量版面的測試要先等它載完，否則量到的只是「載入中」的空殼而不是內容。
+ * 目前不在這四頁就立刻回來。
+ */
+export async function settingsReady(page: Page): Promise<void> {
+  await page.waitForFunction(() => {
+    const panel = document.getElementById(location.hash.slice(1));
+    return (
+      panel === null ||
+      !/^(schedule|accounts|communications|audit)-section$/.test(panel.id) ||
+      panel.hasAttribute('data-settings-ready')
+    );
+  });
+}
+
 const PASSWORDS: Record<WorkbenchRole, string> = {
   admin: 'beauessence-admin',
   front: 'beauessence-front'
@@ -101,10 +117,7 @@ export async function waitForScrollIdle(page: Page): Promise<void> {
 /**
  * 建立一筆預約，走與操作者相同的表單流程。
  *
- * 等的是「預約已建立」這句真的出現，而不是表單狀態列現身。成功處理器會在收尾時
- * 把建立表單的 <details> 關起來，那一步在送出之後的非同步流程裡；太早返回的話，
- * 下一次呼叫會先展開表單、填到一半才被前一筆的收尾關掉——症狀是欄位突然
- * 「不可見」。
+ * 送出成功後留在同一頁，寫「已約好：…」；這裡接著按「看這一筆」，回來時停在「找預約」。
  */
 export async function createBooking(
   page: Page,
@@ -113,7 +126,8 @@ export async function createBooking(
     phone = '0912345678',
     birth = { month: '05', day: '20' },
     nationality = 'domestic',
-    lastSlot = false
+    lastSlot = false,
+    stay = false
   }: {
     name?: string;
     phone?: string;
@@ -121,9 +135,11 @@ export async function createBooking(
     nationality?: 'domestic' | 'foreign';
     /** 改選可約範圍最後一天的最後一個時段（F-W12-39）。 */
     lastSlot?: boolean;
+    /** 停在建好的結果，不按「看這一筆」。 */
+    stay?: boolean;
   } = {}
 ): Promise<void> {
-  await page.goto('/staff#appointments-section');
+  await page.goto('/staff#booking-section');
   // Boot ends with a status message, and the frame after it focuses the
   // section heading for the hash (applyWorkspacePanel). Playwright's fill
   // focuses the field and inserts the text in a second step, so a focus move
@@ -132,15 +148,14 @@ export async function createBooking(
   // 2026-12-02). Wait for boot, then for that frame and its scroll.
   await expect(page.locator('#status')).not.toHaveText('正在載入工作臺…');
   await waitForScrollIdle(page);
-  await openDisclosure(page, '#booking-workflow');
   await page.locator('#booking-name').fill(name);
   await page.locator('#booking-phone').fill(phone);
   // BOOKING-MINIMIZATION-2026-09-22：生日只收月日，國籍本國／外國。
   await page.locator('#booking-birth-month').fill(birth.month);
   await page.locator('#booking-birth-day').fill(birth.day);
-  await page.locator('#booking-nationality').selectOption(nationality);
-  await page.locator('#booking-notice-channel').selectOption('front_desk');
-  await page.locator('#booking-kind').selectOption('initial');
+  await page.locator(`#booking-nationality [value="${nationality}"]`).check();
+  await page.locator('#booking-notice-channel [value="front_desk"]').check();
+  await page.locator('#booking-kind [value="initial"]').check();
   // 療程自 2026-07-27 起是可複選（W5），而且**至少要一項**。先前是 `<select>`，
   // 永遠有一個預設值，所以這個 helper 從來不必碰它。
   await page.locator('#booking-items [data-booking-item]').first().check();
@@ -170,11 +185,19 @@ export async function createBooking(
   );
   await waitForScrollIdle(page);
   await submit.click();
-  await expect(page.locator('#status')).toContainText(`預約已建立：${name}`);
   // 畫面不能出現亂碼編號（預約 id、hash）。
-  await expect(page.locator('#status')).not.toHaveText(
+  await expect(page.locator('#booking-done')).not.toHaveText(
     /[0-9a-f]{32}|appointment_/
   );
+  if (!stay) await openBooked(page, name);
+}
+
+/** 建立預約送出之後：等結果出現，按「看這一筆」到「找預約」。 */
+export async function openBooked(page: Page, name = ''): Promise<void> {
+  const done = page.locator('#booking-done');
+  await expect(done).toContainText(`已約好：${name}`);
+  await done.getByRole('button', { name: '看這一筆' }).click();
+  await expect(page.locator('#appointments-section')).toBeVisible();
 }
 
 /** 合成狀態在瀏覽器裡的鍵。改版時 state-schema.js 與這裡要一起改。 */
@@ -201,6 +224,17 @@ export async function switchRole(
   }, STORAGE_KEY);
   await page.reload();
   await login(page, role, { fresh: false });
+}
+
+/**
+ * 換到某個工作區面板（網址井號），並等它顯示。工作臺一次只畫一個面板，
+ * 所以要看另一頁的內容，先用這個換過去。
+ */
+export async function showPanel(page: Page, panelId: string): Promise<void> {
+  await page.evaluate((id) => {
+    window.location.hash = id;
+  }, panelId);
+  await expect(page.locator(`#${panelId}`)).toBeVisible();
 }
 
 /** 展開一個 <details>。工作臺把多數工作區收在裡面，測試要先打開才看得到內容。 */
@@ -237,6 +271,8 @@ export async function setWorkbenchTime(
 ): Promise<void> {
   await page.clock.setSystemTime(time);
   const filter = page.locator('#appointment-status-filter');
+  // 清單不在目前的面板時不必重畫：切到「找預約」時本來就畫最新的。
+  if (!(await filter.isVisible())) return;
   const current = await filter.inputValue();
   await filter.selectOption(current === 'all' ? 'active' : 'all');
   await filter.selectOption(current);
@@ -275,16 +311,51 @@ export async function travelBackToNow(page: Page): Promise<void> {
   await setWorkbenchTime(page, Date.now());
 }
 
+/**
+ * 展開一列預約的詳細卡片（已展開就不動）。找預約的列只有「打開」；
+ * 到診、完成、改期、取消等動作都在卡片裡。
+ */
+export async function openCard(card: Locator): Promise<void> {
+  if ((await card.getAttribute('class'))?.includes('is-open')) return;
+  await card.locator('[data-appointment-open]').first().click();
+  await expect(card).toHaveClass(/is-open/);
+}
+
+/** 改期、取消都要先選「是誰要改的」；預設選客人要改的。 */
+export async function chooseWho(
+  scope: Locator,
+  who: 'patient' | 'clinic' = 'patient'
+): Promise<void> {
+  await scope
+    .locator(`input[name$="hangeRequestedBy"][value="${who}"]`)
+    .check();
+}
+
+/** 展開卡片、打開改期面板，回傳改期表單。 */
+export async function openRescheduleFromCard(
+  page: Page,
+  card: Locator
+): Promise<Locator> {
+  await openCard(card);
+  await card.locator('[data-card-reschedule]').click();
+  const form = card.locator('form[data-reschedule-form]');
+  await expect(form).toBeVisible();
+  return form;
+}
+
 /** 櫃台把已確認預約記成到診。到診不是完成看診。 */
 export async function markVisitArrived(
   page: Page,
   card = page.locator('[data-appointment-card]').first()
 ): Promise<void> {
+  // 截圖測試用固定日期：撥回原本那個時間，不是真實的現在，預約才不會變成過去的。
+  const before = await page.evaluate(() => Date.now());
   await travelPastAppointmentStart(page, card);
-  await card.locator('[data-appointment-action="arrive"]').click();
+  await openCard(card);
+  await card.locator('[data-appointment-action="arrive"]').first().click();
   await page.locator('.confirm-dialog button.button-primary').click();
   await expect(page.locator('#status')).toContainText('已記錄到診');
-  await travelBackToNow(page);
+  await setWorkbenchTime(page, before);
 }
 
 /** 櫃台把已到診預約記成完成看診。必須先經過 arrived。 */
@@ -292,7 +363,8 @@ export async function markVisitCompleted(
   page: Page,
   card = page.locator('[data-appointment-card]').first()
 ): Promise<void> {
-  await card.locator('[data-appointment-action="complete"]').click();
+  await openCard(card);
+  await card.locator('[data-appointment-action="complete"]').first().click();
   await page.locator('.confirm-dialog button.button-primary').click();
   await expect(page.locator('#status')).toContainText('看診已完成');
 }
@@ -361,8 +433,8 @@ export async function openStaffRescheduleForm(page: Page): Promise<void> {
     return state.appointments.at(-1).id as string;
   }, STORAGE_KEY);
   const card = page.locator(`[data-appointment-card="${appointmentId}"]`);
-  await card.locator('summary').click();
-  await card.locator('[data-appointment-action="reschedule"]').click();
+  await openCard(card);
+  await card.locator('[data-card-reschedule]').click();
   const form = page.locator(`[data-reschedule-form="${appointmentId}"]`);
   await expect(form).toBeVisible();
   // 月曆在打開表單時才載入。

@@ -2,6 +2,8 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   clearCoverForFocus,
+  clearDockForFocus,
+  motionMs,
   scrollBehavior,
   scrollToElement
 } from '../public/modules/scroll-motion.js';
@@ -155,5 +157,54 @@ describe('clearCoverForFocus', () => {
     clearCoverForFocus(target, cover);
     for (const frame of frames) frame();
     expect(scrolls).toEqual([]);
+  });
+});
+
+describe('clearDockForFocus', () => {
+  const setup = ({
+    bottom = 700,
+    position = 'sticky',
+    inside = false
+  } = {}) => {
+    const { scrolls, frames } = harness({ position });
+    const field = {
+      closest: () => null,
+      getBoundingClientRect: () => ({ bottom })
+    };
+    const dock = {
+      contains: () => inside,
+      getBoundingClientRect: () => ({ top: 650 })
+    };
+    clearDockForFocus(field, dock);
+    for (const frame of frames) frame();
+    return scrolls;
+  };
+
+  it('欄位被底部的條蓋住時往上讓開 8px（WebKit 聚焦不理會 scroll-padding）', () => {
+    expect(setup()).toEqual([{ top: 58, behavior: 'instant', by: true }]);
+  });
+
+  it('沒蓋住、焦點就在條裡、條跟著內容走、或沒有條時不捲', () => {
+    expect(setup({ bottom: 600 })).toEqual([]);
+    expect(setup({ inside: true })).toEqual([]);
+    expect(setup({ position: 'static' })).toEqual([]);
+    expect(() => clearDockForFocus({}, undefined)).not.toThrow();
+  });
+});
+
+describe('motionMs', () => {
+  // 建置時樣式壓縮會把 1600ms 改寫成 1.6s；只取數字的話動畫會剩 1.6 毫秒。
+  it.each([
+    ['1600ms', 1600],
+    [' 1.6s', 1600],
+    ['.64s', 640],
+    ['0s', 0]
+  ])('reads %j as milliseconds', (value, expected) => {
+    const node = {} as Element;
+    vi.stubGlobal('getComputedStyle', (target: unknown) => ({
+      getPropertyValue: (name: string) =>
+        target === node && name === '--motion-attention' ? value : ''
+    }));
+    expect(motionMs('--motion-attention', node)).toBeCloseTo(expected);
   });
 });

@@ -8,13 +8,14 @@ import { getFirestore } from 'firebase-admin/firestore';
 import {
   InternalTestOutboxDrainResponseSchema,
   InternalTestOutboxHealthResponseSchema,
+  InternalTestOutboxInvariantsResponseSchema,
   InternalTestOutboxLiveResponseSchema
 } from '@beauessence/contracts';
 import { createFirestoreMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 
 import { InMemoryCalendar } from './calendar-port.js';
 import { FirestoreCalendarTitleSource } from './calendar-title-source.js';
-import { createCalendarPort } from './google-calendar.js';
+import { createCalendarPort, GoogleCalendarClient } from './google-calendar.js';
 import {
   assertInternalTestOutboxBootAllowed,
   createInternalTestOutboxRuntime,
@@ -46,7 +47,12 @@ interface ResponseSchema {
  */
 function sendValidated(
   response: import('node:http').ServerResponse,
-  route: '/live' | '/health' | '/ready' | '/tasks/outbox-drain',
+  route:
+    | '/live'
+    | '/health'
+    | '/ready'
+    | '/tasks/outbox-drain'
+    | '/calendar/invariants',
   schema: ResponseSchema,
   body: unknown,
   status = 200
@@ -133,6 +139,48 @@ export function createInternalTestOutboxServer(
         );
       return;
     }
+    if (request.method === 'POST' && request.url === '/calendar/invariants') {
+      // Read only. Same Cloud Run invoker identity as the drain; no maintenance
+      // gate, because nothing here writes but its own small result document.
+      if (runtime.checkInvariants === undefined) {
+        send(response, 503, { error: 'calendar_read_unavailable' });
+        return;
+      }
+      const startedAt = performance.now();
+      // A label only, never a permission: any caller can send this header.
+      const trigger =
+        request.headers['x-cloudscheduler'] === 'true' ? 'schedule' : 'manual';
+      void runtime.checkInvariants(trigger).then(
+        (run) => {
+          sendValidated(
+            response,
+            '/calendar/invariants',
+            InternalTestOutboxInvariantsResponseSchema,
+            run
+          );
+          // Counts and fixed codes only: never an id, title or name.
+          process.stdout.write(
+            `${JSON.stringify({
+              severity: run.passed ? 'INFO' : 'WARNING',
+              service: 'internal-test-outbox-worker',
+              event: 'calendar_invariants_completed',
+              passed: run.passed,
+              incomplete: run.incomplete,
+              ...(run.incompleteReason === undefined
+                ? {}
+                : { errorCode: run.incompleteReason }),
+              violations: run.results.reduce(
+                (total, entry) => total + entry.violations,
+                0
+              ),
+              durationMs: Math.round(performance.now() - startedAt)
+            })}\n`
+          );
+        },
+        () => send(response, 503, { error: 'worker_unavailable' })
+      );
+      return;
+    }
     if (request.method !== 'POST' || request.url !== '/tasks/outbox-drain') {
       send(response, 404, { error: 'not_found' });
       return;
@@ -160,13 +208,21 @@ export function startInternalTestOutboxWorker(
   const execution = assertInternalTestOutboxBootAllowed(env);
   if (getApps().length === 0) initializeApp();
   const db = getFirestore();
+  const calendar =
+    execution === 'cloud' ? createCalendarPort(env) : new InMemoryCalendar();
   const runtime = createInternalTestOutboxRuntime({
     db,
     maintenanceControl: createFirestoreMaintenanceControl(db),
-    calendar:
-      execution === 'cloud' ? createCalendarPort(env) : new InMemoryCalendar(),
+    calendar,
     ...(execution === 'cloud'
       ? { titleSource: new FirestoreCalendarTitleSource(db) }
+      : {}),
+    ...(calendar instanceof GoogleCalendarClient
+      ? { readCalendar: calendar }
+      : {}),
+    // The real client names its calendar; the in-memory one has none to take over.
+    ...(calendar instanceof GoogleCalendarClient
+      ? { takeover: { calendarId: calendar.calendarId, port: calendar } }
       : {})
   });
   createInternalTestOutboxServer(runtime, {

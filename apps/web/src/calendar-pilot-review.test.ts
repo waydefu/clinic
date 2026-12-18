@@ -7,6 +7,10 @@ import {
   planTokenReview
 } from '../../../scripts/check-design-tokens.mjs';
 import {
+  candidateCategory,
+  candidateDetail,
+  candidateGroup,
+  candidateHeadline,
   candidateSubject,
   compareRows,
   displayTime,
@@ -22,8 +26,13 @@ import {
   oldestWait,
   staleSyncNotice,
   syncMetrics,
+  takeoverBlock,
   whenChunks
 } from './calendar-pilot-review.js';
+import {
+  deliveryFailureLines as failureLines,
+  takeoverNoticeLines as noticeLines
+} from '../public/modules/calendar-notices.js';
 
 // Synthetic candidates only (CAL-UI-2).
 const base = {
@@ -43,17 +52,17 @@ describe('calendar review time wording', () => {
   it('writes a same-day range with one date and keeps date and time as separate unbreakable parts', () => {
     expect(
       rangeParts('2030-09-09T02:00:00.000Z', '2030-09-09T02:30:00.000Z')
-    ).toEqual(['9/9（週一）', '10:00–10:30']);
+    ).toEqual(['9月9日（一）', '10:00–10:30']);
   });
 
   it('gives each side of an overnight range its own Taipei date', () => {
     expect(
       rangeParts('2030-09-04T15:30:00.000Z', '2030-09-04T16:30:00.000Z')
-    ).toEqual(['9/4（週三）', '23:30–', '9/5（週四）', '00:30']);
+    ).toEqual(['9月4日（三）', '23:30–', '9月5日（四）', '00:30']);
   });
 
   it('splits each part into small pieces that a line may break between, never inside', () => {
-    expect(whenChunks('9/4（週三）')).toEqual(['9/4', '（週三）']);
+    expect(whenChunks('9月4日（三）')).toEqual(['9月4日', '（三）']);
     expect(whenChunks('09:00–09:30')).toEqual(['09:00', '–09:30']);
     // The start of an overnight range keeps its dash; a bare time stays whole.
     expect(whenChunks('23:30–')).toEqual(['23:30–']);
@@ -61,7 +70,7 @@ describe('calendar review time wording', () => {
   });
 
   it('uses one spelling without a stray space and never writes midnight as 24:00', () => {
-    expect(displayTime('2030-09-04T16:00:00.000Z')).toBe('9/5（週四）00:00');
+    expect(displayTime('2030-09-04T16:00:00.000Z')).toBe('9月5日（四）00:00');
   });
 });
 
@@ -78,12 +87,39 @@ describe('calendar review per-field comparison', () => {
     });
     expect(time).toEqual({
       field: '時間（台北）',
-      clinic: ['9/8（週日）', '14:00–14:30'],
-      google: ['9/9（週一）', '10:00–10:30'],
+      clinic: ['9月8日（日）', '14:00'],
+      google: ['9月9日（一）', '10:00'],
       same: false
     });
     // The title is already the card heading when both sides agree.
     expect(rest).toEqual([]);
+  });
+
+  it('writes the end time for busy blocks, and whenever a booking is not one slot long', () => {
+    const before = {
+      displayLabel: base.displayLabel,
+      startsAt: base.startsAt,
+      endsAt: base.endsAt
+    };
+    // Same start, longer on Google: hiding the end would show two equal times.
+    const [longer] = compareRows({
+      ...base,
+      kind: 'update_appointment',
+      endsAt: '2030-09-09T03:00:00.000Z',
+      before
+    });
+    expect(longer).toMatchObject({
+      clinic: ['9月9日（一）', '10:00–10:30'],
+      google: ['9月9日（一）', '10:00–11:00'],
+      same: false
+    });
+    const [busy] = compareRows({
+      ...base,
+      kind: 'update_block',
+      displayLabel: '忙碌：會議',
+      before: { ...before, displayLabel: '忙碌：會議' }
+    });
+    expect(busy?.google).toEqual(['9月9日（一）', '10:00–10:30']);
   });
 
   it('lists the title as its own row only when the two sides differ', () => {
@@ -138,8 +174,8 @@ describe('calendar review per-field comparison', () => {
         }
       })[0]
     ).toMatchObject({
-      clinic: ['9/9（週一）', '10:00–10:30'],
-      google: 'Google 日曆上已刪除'
+      clinic: ['9月9日（一）', '10:00'],
+      google: '已刪除'
     });
     expect(
       compareRows({
@@ -166,6 +202,122 @@ describe('calendar review per-field comparison', () => {
       expect(
         compareRows({ ...base, kind, appointmentId: null })[0]?.clinic
       ).toBe('診所沒有這筆');
+  });
+});
+
+describe('candidate headline: one sentence for every kind', () => {
+  const named = { ...base, appointmentPatientName: '許雅慧' };
+  const busy = { ...base, displayLabel: '忙碌：會議' };
+  const cases: [string, Record<string, unknown>, string, boolean][] = [
+    ['update_appointment', named, '許雅慧的時間被改了', false],
+    ['cancel_appointment', named, '許雅慧的預約被刪了', true],
+    ['create_appointment', base, '日曆上多了一筆預約', false],
+    ['create_block', busy, '日曆上多了忙碌時段', false],
+    ['update_block', busy, '忙碌時段的時間被改了', false],
+    ['release_block', busy, '忙碌時段被刪了', true],
+    ['conflict', named, '許雅慧的時間兩邊都改過', false],
+    ['invalid_format', base, '這個事件看不懂', false],
+    ['unmatched', base, '這個事件找不到是哪位客人', false]
+  ];
+  it.each(cases)(
+    '%s reads as one plain sentence',
+    (kind, item, sentence, deleted) => {
+      const line = candidateHeadline({ ...item, kind });
+      expect(line.before + line.mark).toBe(sentence);
+      expect(line.deleted).toBe(deleted);
+      expect(sentence).not.toMatch(/[A-Za-z_]|候選|衝突|投影/);
+    }
+  );
+
+  it('reads as a new booking when the hand-made title says who', () => {
+    const read = {
+      ...base,
+      kind: 'unmatched',
+      status: 'unmatched',
+      displayLabel: '未對應事件',
+      titlePrefill: { bookingKind: 'follow_up', name: '合成患者甲' }
+    };
+    const line = candidateHeadline(read);
+    expect(line.before + line.mark).toBe('日曆上多了一筆預約');
+    expect(candidateDetail(read)).toBe('標題寫的是合成患者甲，回診');
+    const unread = { ...read, titlePrefill: undefined };
+    expect(candidateDetail(unread, true)).toContain('按「新增這筆預約」');
+    expect(candidateDetail(unread)).toContain('到工作臺幫客人約');
+  });
+
+  it('never writes a quoted patient name when the clinic booking has none', () => {
+    const generic = { ...base, displayLabel: '診所預約' };
+    expect(
+      candidateHeadline({ ...generic, kind: 'update_appointment' })
+    ).toMatchObject({
+      before: '這筆預約的時間'
+    });
+    expect(
+      candidateHeadline({ ...generic, kind: 'cancel_appointment' })
+    ).toMatchObject({
+      before: '這筆預約'
+    });
+  });
+
+  it('puts the six kinds into three filter groups', () => {
+    const group = (kind: string, status = 'pending') =>
+      candidateGroup({ ...base, kind, status });
+    expect(group('update_appointment')).toBe('appointment');
+    expect(group('create_block')).toBe('busy');
+    for (const kind of ['invalid_format', 'conflict', 'unmatched'])
+      expect(group(kind)).toBe('look');
+    // A typed title that reads as a person is a booking, as its headline says.
+    expect(
+      candidateGroup({
+        ...base,
+        kind: 'unmatched',
+        status: 'unmatched',
+        titlePrefill: { name: '合成客人', bookingKind: 'initial' }
+      })
+    ).toBe('appointment');
+    // An approval the server turned into a conflict needs a look too.
+    expect(group('update_appointment', 'conflict')).toBe('look');
+    expect(candidateCategory({ ...base, kind: 'release_block' })).toBe('busy');
+  });
+
+  it('says why a busy block matters to customers, and reads the reason', () => {
+    expect(candidateDetail({ ...busy, kind: 'create_block' })).toBe(
+      '原因：會議。新增後，客人約不到這段時間'
+    );
+    expect(candidateDetail({ ...busy, kind: 'release_block' })).toContain(
+      '客人約得到'
+    );
+    expect(
+      candidateDetail({
+        ...base,
+        kind: 'invalid_format',
+        displayLabel: '格式需修正'
+      })
+    ).toBe('');
+    expect(candidateDetail({ ...named, kind: 'update_appointment' })).toBe(
+      '初診 止鼾'
+    );
+  });
+
+  it('says where to look or go when the card alone cannot settle it', () => {
+    const unmatched = {
+      ...base,
+      kind: 'unmatched',
+      status: 'unmatched',
+      displayLabel: '未對應事件'
+    };
+    expect(candidateDetail(unmatched)).toContain('請打開 Google 日曆');
+    // A suggested customer is already the way forward.
+    expect(
+      candidateDetail({ ...unmatched, suggestedPatientId: 'patient_1' })
+    ).toBe('');
+    const conflict = { ...named, kind: 'update_appointment' };
+    expect(candidateDetail({ ...conflict, status: 'conflict' })).toBe(
+      '初診 止鼾。以診所的為準，要改時間請到工作臺改期'
+    );
+    expect(
+      candidateDetail({ ...conflict, kind: 'conflict', status: 'conflict' })
+    ).toBe('初診 止鼾');
   });
 });
 
@@ -262,9 +414,9 @@ describe('calendar review sync metrics', () => {
         '正常'
       )
     );
-    expect(metrics['上次同步（台北）']).toEqual(['9/4（週三）', '09:00']);
-    expect(metrics['下次同步（台北）']).toEqual(['9/4（週三）', '09:05']);
-    expect(metrics['待審']).toBe('6');
+    expect(metrics['上次同步']).toEqual(['9月4日（三）', '09:00']);
+    expect(metrics['下次同步']).toEqual(['9月4日（三）', '09:05']);
+    expect(metrics['待確認']).toBe('6');
   });
 
   it('says when nothing has synced or been scheduled yet', () => {
@@ -274,8 +426,8 @@ describe('calendar review sync metrics', () => {
         '待命'
       )
     );
-    expect(metrics['上次同步（台北）']).toBe('尚未同步');
-    expect(metrics['下次同步（台北）']).toBe('尚未排定');
+    expect(metrics['上次同步']).toBe('尚未同步');
+    expect(metrics['下次同步']).toBe('尚未排定');
   });
 });
 
@@ -316,11 +468,11 @@ describe('stopped sync and long-waiting candidates', () => {
   it('never calls an empty list done before a first sync or after a stop', () => {
     const empty = (health: string, lastSuccessfulSyncAt: string | null) =>
       emptyListText({ health, lastSuccessfulSyncAt }, now);
-    expect(empty('healthy', ago(5))).toBe('目前沒有待審變更。');
+    expect(empty('healthy', ago(5))).toBe('目前沒有要確認的。');
     expect(empty('syncing', null)).toContain('還在等第一次同步');
     expect(empty('healthy', ago(180))).toContain('還沒讀進來');
     for (const text of [empty('syncing', null), empty('healthy', ago(180))])
-      expect(text).not.toContain('沒有待審');
+      expect(text).not.toContain('沒有要確認的');
   });
 
   it('gives the days the oldest candidate has waited, from one day up', () => {
@@ -372,8 +524,8 @@ describe('calendar review slot picker data', () => {
       { startsAt: '2030-09-04T16:30:00.000Z' }
     ]);
     expect(days.map((day) => day.label)).toEqual([
-      '9/4（週三）',
-      '9/5（週四）'
+      '9月4日（三）',
+      '9月5日（四）'
     ]);
     expect(
       days[0]?.slots.map((slot) => `${slot.period} ${slot.clock}`)
@@ -449,12 +601,177 @@ describe('outcomeMessage (F-W12-35-b)', () => {
     }
     expect(messageFor('slot_closed')).toContain('沒有開放預約');
     expect(messageFor('slot_closed')).toContain('休診');
-    expect(messageFor('wrong_minute')).toContain('已改列為衝突');
+    expect(messageFor('wrong_minute')).toContain('已改列為「兩邊都改過」');
   });
 
   it('keeps the old sentences when the server sends no reason', () => {
-    expect(messageFor(undefined)).toContain('已改列為衝突');
+    expect(messageFor(undefined)).toContain('已改列為「兩邊都改過」');
     expect(messageFor(undefined, 'superseded')).toContain('已失效');
     expect(messageFor(undefined, 'accepted')).toBeUndefined();
+  });
+});
+
+describe('delivery failure line', () => {
+  const deliveryFailureLines = (item: Record<string, unknown>) =>
+    failureLines(item, displayTime);
+  const base = {
+    action: 'update',
+    lastAttemptAt: '2030-09-01T02:05:00.000Z',
+    startsAt: '2030-09-04T01:00:00.000Z',
+    patientName: '林小安'
+  };
+  it('says who, when, what and the last try in one sentence', () => {
+    expect(deliveryFailureLines(base)).toEqual([
+      '林小安・9月4日（三）09:00',
+      '要更新，最後一次試是 9月1日（日）10:05'
+    ]);
+  });
+  it('says plainly what is missing', () => {
+    const [who, what] = deliveryFailureLines({
+      ...base,
+      action: 'remove',
+      patientName: undefined,
+      startsAt: undefined
+    });
+    expect(who).toBe('已刪除或封存的客人・時間已經查不到');
+    expect(what).toContain('要移除');
+  });
+  it('names the three actions', () => {
+    expect(deliveryFailureLines({ ...base, action: 'create' })[1]).toContain(
+      '要新增'
+    );
+  });
+});
+
+describe('takeoverBlock', () => {
+  const none = { blocks: [] as unknown[] };
+  it('lets a half-hour event on a clinic slot through', () => {
+    expect(takeoverBlock(base, none)).toBeUndefined();
+    expect(takeoverBlock(base, undefined)).toBeUndefined();
+  });
+  it('says why an event without a time, of another length or off the grid cannot be taken', () => {
+    const allDay = takeoverBlock(
+      { ...base, startsAt: null, endsAt: null },
+      none
+    );
+    expect(allDay?.reason).toContain('整天的，或會重複');
+    expect(allDay?.next).toContain('建立預約');
+    expect(
+      takeoverBlock({ ...base, endsAt: '2030-09-09T03:00:00.000Z' }, none)
+        ?.reason
+    ).toContain('不是 30 分鐘');
+    expect(
+      takeoverBlock(
+        {
+          ...base,
+          startsAt: '2030-09-09T02:10:00.000Z',
+          endsAt: '2030-09-09T02:40:00.000Z'
+        },
+        none
+      )?.reason
+    ).toContain('沒有對到');
+  });
+  it('lets a follow-up through beside a first visit: the two lines overlap on the clock', () => {
+    const followUp = {
+      ...base,
+      startsAt: '2030-09-09T02:15:00.000Z',
+      endsAt: '2030-09-09T02:45:00.000Z'
+    };
+    const around = {
+      blocks: [
+        {
+          kind: 'appointment',
+          startsAt: '2030-09-09T02:00:00.000Z',
+          endsAt: '2030-09-09T02:30:00.000Z'
+        },
+        {
+          kind: 'appointment',
+          startsAt: '2030-09-09T02:30:00.000Z',
+          endsAt: '2030-09-09T03:00:00.000Z'
+        }
+      ]
+    };
+    expect(takeoverBlock(followUp, around)).toBeUndefined();
+    expect(
+      takeoverBlock(followUp, {
+        blocks: [{ ...around.blocks[0], kind: 'busy' }]
+      })?.reason
+    ).toBe('這段時間已經設成不開放。');
+  });
+  it('says so when the title and the time disagree on the kind of visit', () => {
+    const titlePrefill = { bookingKind: 'follow_up', name: '合成患者甲' };
+    const block = takeoverBlock({ ...base, titlePrefill }, none);
+    expect(block?.reason).toContain('標題寫回診');
+    expect(block?.next).toContain('Google 日曆');
+    expect(
+      takeoverBlock(
+        { ...base, titlePrefill: { ...titlePrefill, bookingKind: 'initial' } },
+        none
+      )
+    ).toBeUndefined();
+  });
+  it('tells a booked time from a closed one, and each has its own next step', () => {
+    const block = (kind: string) => ({
+      blocks: [
+        {
+          kind,
+          startsAt: '2030-09-09T02:00:00.000Z',
+          endsAt: '2030-09-09T02:30:00.000Z'
+        }
+      ]
+    });
+    const booked = takeoverBlock(base, block('appointment'));
+    const closed = takeoverBlock(base, block('busy'));
+    expect(booked?.reason).toBe('這個時段已經有人約了。');
+    expect(closed?.reason).toBe('這段時間已經設成不開放。');
+    expect(closed?.next).toContain('解除');
+    // A block that only touches the edge does not use the time.
+    expect(
+      takeoverBlock(base, {
+        blocks: [
+          {
+            kind: 'appointment',
+            startsAt: '2030-09-09T02:30:00.000Z',
+            endsAt: '2030-09-09T03:00:00.000Z'
+          }
+        ]
+      })
+    ).toBeUndefined();
+  });
+});
+
+const takeoverNoticeLines = (item: Record<string, unknown>) =>
+  noticeLines(item, displayTime);
+
+describe('takeoverNoticeLines', () => {
+  it('says the booking is right and the calendar needs a look, in one sentence', () => {
+    const [who, what] = takeoverNoticeLines({
+      appointmentId: 'apt_opaque',
+      patientName: '合成患者甲',
+      startsAt: '2030-09-04T01:00:00.000Z',
+      reason: 'changed_since_approval',
+      recordedAt: '2030-09-04T02:00:00.000Z'
+    });
+    expect(who).toBe('合成患者甲・9月4日（三）09:00');
+    expect(what).toMatch(/^預約是對的。.*Google 日曆/u);
+  });
+  it('covers every reason the server can give, none in raw code', () => {
+    for (const reason of [
+      'recurring_or_all_day',
+      'event_gone',
+      'changed_since_approval',
+      'forbidden',
+      'not_ours',
+      'delete_blocked',
+      'never_taken_over'
+    ])
+      expect(
+        takeoverNoticeLines({ reason, startsAt: undefined })[1]
+      ).not.toMatch(/[a-z_]{6,}|需要看一下/u);
+  });
+  it('asks to delete by hand when the delete did not go through', () => {
+    expect(takeoverNoticeLines({ reason: 'delete_blocked' })[1]).toContain(
+      '自己刪掉'
+    );
   });
 });
