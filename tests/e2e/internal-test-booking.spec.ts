@@ -3698,6 +3698,84 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(note).toBeVisible();
     await expect(note).toHaveText('這筆預約剛被別人改過，已更新成最新的內容。');
   });
+
+  // 卡片在沒顯示的頁面上時，背景重讀帶回別人的備註不會重畫它；之後自己在別頁寫入，
+  // 也不能把別人的修改算成自己的（審查 12/18）。
+  test('a hidden open card still flags another change after your own write elsewhere', async ({
+    page
+  }) => {
+    const startsAt = upcomingIso(48);
+    const booking = {
+      appointmentId: 'appointment_online_other_002',
+      status: 'confirmed' as const,
+      startsAt: upcomingIso(72),
+      endsAt: upcomingIso(72.5),
+      bookingKind: 'initial' as const,
+      slotId: 'slot_other',
+      patientId: 'patient_opaque_other_002',
+      noteText: undefined as string | undefined
+    };
+    await stubV1(
+      page,
+      {
+        slots: [
+          {
+            slotId: 'slot_own_open',
+            kind: 'initial',
+            startsAt,
+            available: true
+          }
+        ]
+      },
+      {
+        appointmentId: 'appointment_own_001',
+        status: 'confirmed',
+        startsAt,
+        endsAt: upcomingIso(48.5)
+      },
+      {},
+      { listBookings: () => [booking] }
+    );
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await showAllAppointments(page);
+    const card = page.locator(
+      `[data-appointment-card="${booking.appointmentId}"]`
+    );
+    await openCard(card);
+
+    await showPanel(page, 'booking-section');
+    booking.noteText = '別人剛寫的備註';
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      document.getElementById('sync-refresh')?.click();
+    });
+    await page.locator('#booking-name').fill('測試患者甲');
+    await page.locator('#booking-phone').fill('0912345678');
+    await page.locator('#booking-birth-month').fill('05');
+    await page.locator('#booking-birth-day').fill('20');
+    await page.locator('#booking-nationality [value="domestic"]').check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
+    await page.locator('#booking-kind [value="initial"]').check();
+    await page.locator('#booking-items [data-booking-item]').first().check();
+    await chooseCalendarSlot(page.locator('#slots'), 'slot_own_open');
+    await page.locator('#booking-form button[type="submit"]').click();
+    await expect(page.locator('#booking-done')).toContainText('已約好');
+
+    await showPanel(page, 'appointments-section');
+    await expect(card).toHaveClass(/is-open/);
+    await expect(card.locator('[data-card-updated]')).toHaveText(
+      '這筆預約剛被別人改過，已更新成最新的內容。'
+    );
+    await expect(card.locator('[name="noteText"]')).toHaveValue(
+      '別人剛寫的備註'
+    );
+  });
 });
 
 // Return lookup is an identity boundary, not merely a navigation action.

@@ -1241,6 +1241,48 @@ test.describe('工作臺預約生命週期', () => {
     expect(saved.scheduledId).toBe(saved.followUp.id);
   });
 
+  // 自己的寫入只放過回診決定；別人改的備註跟著讀回來時要提醒並換上最新內容，否則按
+  // 「儲存」會洗掉別人寫的（審查 12/18）。另一個分頁的寫入以直接改合成狀態模擬。
+  test('卡片開著時別人改了備註：在回診頁登錄後切回，卡片提醒並換成最新備註', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    const card = page.locator('[data-appointment-card]').first();
+    const id = await card.getAttribute('data-appointment-card');
+    await finishVisit(page, card);
+    await expect(card).toHaveClass(/is-open/);
+
+    await page.evaluate(
+      ({ key, id }) => {
+        const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+        state.appointments.find(
+          (item: { id: string }) => item.id === id
+        ).noteText = '別人剛寫的備註';
+        window.localStorage.setItem(key, JSON.stringify(state));
+      },
+      { key: STORAGE_KEY, id }
+    );
+    const followUpForm = page
+      .locator('#follow-up-list [data-follow-up-form]')
+      .first();
+    await followUpForm
+      .locator('select[name="status"]')
+      .selectOption('required');
+    await followUpForm.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
+
+    await showPanel(page, 'appointments-section');
+    const reopened = page.locator(`[data-appointment-card="${id ?? ''}"]`);
+    await expect(reopened.locator('[data-card-updated]')).toHaveText(
+      '這筆預約剛被別人改過，已更新成最新的內容。'
+    );
+    await expect(reopened.locator('[name="noteText"]')).toHaveValue(
+      '別人剛寫的備註'
+    );
+  });
+
   test('登入→建立→到診→回診→刪除', async ({ page }) => {
     await login(page);
     await createBooking(page);
