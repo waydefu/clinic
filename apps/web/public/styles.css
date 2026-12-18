@@ -720,18 +720,13 @@ h3 {
 }
 .form-status[data-state='error']::before,
 .field-error::before {
-  background: linear-gradient(
-    transparent 12%,
-    currentColor 0 60%,
-    transparent 0 72%,
-    currentColor 0 88%,
-    transparent 0
-  );
+  border: solid;
+  border-width: 0.43em 0 0.14em;
   content: '';
   display: inline-block;
-  forced-color-adjust: none;
-  height: 0.9em;
+  height: 0.11em;
   margin-right: var(--space-3xs);
+  vertical-align: 0.12em;
   width: 0.14em;
 }
 .form-status[data-state='success']::before {
@@ -740,7 +735,7 @@ h3 {
   content: '';
   display: inline-block;
   height: 0.7em;
-  margin-inline: var(--space-3xs);
+  margin-inline: var(--space-3xs) var(--space-2xs);
   rotate: 45deg;
   width: 0.35em;
 }

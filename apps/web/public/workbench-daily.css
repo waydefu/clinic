@@ -1276,6 +1276,7 @@
 .appt-tags-pick .tag-option {
   color: var(--ink);
   cursor: pointer;
+  padding-inline: calc(var(--space-sm) * 1.5);
   position: relative;
 }
 .appt-tags-pick .tag-option input {
@@ -1297,7 +1298,7 @@
   content: '';
   height: 0.7em;
   inset-block: 0;
-  inset-inline-start: var(--space-3xs);
+  inset-inline-start: calc(var(--space-sm) * 0.75 - 0.175em);
   margin-block: auto;
   position: absolute;
   rotate: 45deg;
