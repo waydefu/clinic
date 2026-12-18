@@ -236,15 +236,13 @@ export function renderCardBody(state, appointment, options = {}) {
   return `<div class="appt-detail" id="appt-detail-${id}" role="group" aria-label="預約內容"><p class="appt-updated" data-card-updated role="status" hidden></p><div class="appt-primary" data-card-primary>${primary}</div><p class="appt-what-line">${escapeHtml([whatLine(appointment), patientOf(state, appointment)?.phone].filter(Boolean).join('　'))}</p><div class="appt-facts-host" data-card-facts>${factsHtml(state, appointment)}</div>${notesHtml(appointment)}<div class="appt-actions" data-card-actions>${actions}</div>${panelsHtml(appointment)}</div>`;
 }
 
-// 被別人改過要看得出來：只比這幾個會讓卡片內容不同的欄位。
+// 被別人改過要看得出來：只比這幾個會讓卡片內容不同的欄位。第一行是預約本身，
+// 第二行是回診決定（JSON 裡沒有換行字元，可以用換行分開）。
 const signature = (state, appointment) => {
   const decision = state.followUps?.find(
     (item) => item.appointmentId === appointment.id
   );
-  return JSON.stringify([
-    decision?.status,
-    decision?.scheduledAppointmentId,
-    decision?.current,
+  return `${JSON.stringify([
     appointment.status,
     appointment.startsAt,
     appointment.noteTags,
@@ -252,8 +250,13 @@ const signature = (state, appointment) => {
     appointment.patientFlagged === true,
     appointment.patientFlagReason,
     appointment.consultant?.consultantId
-  ]);
+  ])}\n${JSON.stringify([
+    decision?.status,
+    decision?.scheduledAppointmentId,
+    decision?.current
+  ])}`;
 };
+const bookingPart = (seen) => seen.slice(0, seen.indexOf('\n'));
 
 let current;
 // 那一列不見時還沒存的卡片：預約編號 → 整張卡片。
@@ -531,9 +534,32 @@ function describeFocus(detail) {
 }
 
 /**
+ * 自己的寫入剛完成。卡片開在沒顯示的面板上時，這次不會重畫（只畫顯示中的面板），
+ * 要等切回那一頁才重畫，那時已經不算自己的寫入；先記下寫入後的內容，那次重畫對得上
+ * 就不說「被別人改過」（畫面驗收 12/18：在回診頁登錄後切回找預約，卡片誤報）。
+ * 只放過回診決定的變化：預約本身也變了，是別人的修改一起讀回來了（背景同步、另一個
+ * 分頁），照常提醒並換上最新的備註，免得按「儲存」洗掉別人寫的（審查 12/18）。
+ */
+export function noteOwnWrite() {
+  if (current === undefined) return;
+  const state = current.deps.getState();
+  const appointment = state?.appointments?.find(
+    (item) => item.id === current.id
+  );
+  const now =
+    appointment === undefined ? undefined : signature(state, appointment);
+  current.own =
+    now !== undefined &&
+    now !== current.seen &&
+    bookingPart(now) === bookingPart(current.seen)
+      ? now
+      : undefined;
+}
+
+/**
  * 重畫清單（redraw）時讓打開的卡片跟著活下來：卡片節點搬進新的那一列，輸入到一半的
  * 字、勾選與焦點都不動；那筆被別人改過，在卡片內寫明並更新動作與資料。
- * `own`＝這次重畫是自己剛送出的結果，不算別人改的。
+ * `own`＝這次重畫是自己剛送出的結果，不算別人改的；內容和 noteOwnWrite 記下的一樣也算。
  */
 export function keepCardAcross(container, redraw) {
   if (live() === undefined || !container.contains(current.row)) {
@@ -561,7 +587,8 @@ export function keepCardAcross(container, redraw) {
   const now = signature(state, appointment);
   if (now !== current.seen) {
     current.seen = now;
-    const own = deps.own?.() === true;
+    const own = deps.own?.() === true || now === current.own;
+    current.own = undefined;
     drawActions(detail, row, state, appointment);
     const notes = detail.querySelector('.appt-notes');
     if (notes !== null) {

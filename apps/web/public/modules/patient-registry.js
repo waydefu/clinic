@@ -82,7 +82,7 @@ export function phoneBeforeNationality(phone, nationality) {
     return undefined;
   return phoneError(phone, 'domestic') === undefined
     ? undefined
-    : '還沒選國籍：本國客人請填 09 開頭的手機；外國客人請選「外國」，再填含國碼的電話。';
+    : '這不是 09 開頭的手機。本國客人請填手機；外國客人請先在下面選「外國」，再填含國碼的電話。';
 }
 
 /** 逐欄位的錯誤訊息，供表單即時提示使用。 */

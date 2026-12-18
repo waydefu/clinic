@@ -1038,6 +1038,7 @@ async function post(path, body = {}) {
         ownWrite = true;
         try {
           render();
+          cardModule?.noteOwnWrite();
         } finally {
           ownWrite = false;
         }
@@ -2649,9 +2650,11 @@ onFollowUpClick(async (event) => {
   const panels = online
     ? await import('./modules/online-panels.js')
     : undefined;
+  // 標題已經問「改為不用回診？」，內文不再問一次（與線上版一致）；用「也會」不用
+  // 「會一併」，窄畫面才不會拆成「會一／併移除」（畫面驗收 12/18）。
   const confirmed = await confirmDialog(
     panels?.notRequiredPrompt(state, id) ??
-      '確定這位客人不用回診？日曆上的回診提醒會一併移除，已完成的到診紀錄仍會保留。',
+      '日曆上的回診提醒也會移除，已完成的到診紀錄仍會保留。',
     {
       // 標題說清楚要確認什麼（盲測 12/18）。工作臺上改不回要回診、日曆提醒也不會回來，
       // 所以確定鈕維持紅色。
