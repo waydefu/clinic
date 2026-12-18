@@ -137,7 +137,7 @@ CP-05 API 只接受單筆患者（畫面以選取帶入，不手打代碼）；�
 依據：`apps/web/public/manifest.webmanifest`、登記簿 `PHASE1-BOOKING-ASSISTANT-2026-12-01`。
 
 - 工作臺可「加到主畫面」並以全螢幕開啟，登入方式不變。沒有離線快取，員工資料不存在手機裡。
-- 手機遺失：立刻撤銷該員工的登入 session（程序在窗口程序，私有，不入庫）。
+- 手機遺失或員工離職：立刻停用該員工的帳號（程序在私有的窗口文件，不入庫）。
 - 約診小編角色（`booking_assistant`）延後；過渡期由小編把約診資料傳給櫃台建立，見[櫃台操作說明第 4 節](front-desk-guide.md)。
 - iPhone 實機驗證為 NOT_RUN；Android 由負責人在窗口實測。
 
