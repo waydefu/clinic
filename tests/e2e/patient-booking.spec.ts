@@ -178,10 +178,19 @@ test.describe('患者線上預約', () => {
   // 12/9 實機：手機第二步卡片與頁尾之間不留大半個螢幕的空白；頁尾各欄橫排，不留右半邊空白。
   // 兩支電話能否同列取決於字型寬度（CI 的 DejaVu 比手機字型寬，會換行），只驗不超出畫面。
   test('手機第二步卡片緊接頁尾，頁尾各欄內容橫排', async ({ page }) => {
+    // The gap only shows when the step-two card is shorter than the screen, so
+    // pin a Friday afternoon whose first date has just a few slots left (the
+    // wall clock would otherwise decide). Timers stay live.
+    await page.clock.setFixedTime(new Date('2030-10-18T17:30:00+08:00'));
+    await page.evaluate(() => window.localStorage.clear());
+    await page.reload();
     await page.setViewportSize({ width: 390, height: 844 });
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+    // Step one's full-screen minimum height is released a few frames after step
+    // two appears (WebKit is slower); measure once it has been.
+    await expect(page.locator('#patient-main')).toHaveCSS('min-height', '0px');
     const layout = await page.evaluate(() => {
       const box = (selector: string) =>
         document.querySelector(selector)!.getBoundingClientRect();
