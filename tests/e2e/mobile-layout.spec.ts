@@ -558,6 +558,10 @@ test.describe('患者預約頁手機版', () => {
     await expect
       .poll(backShape)
       .toEqual({ words: ['返回', '類型', '與項目'], split: 0, notRound: true });
+    // <wbr> 不能讓按鈕名稱多出空格（語音操控要比對得到看得到的字）。
+    await expect(
+      page.getByRole('button', { name: '返回類型與項目', exact: true })
+    ).toBeVisible();
     await page.locator('[data-patient-slot]').first().click();
     await expect(page.locator('#patient-name')).toBeVisible();
     await expect.poll(() => lines('[data-booking-back="2"]')).toBe(1);

@@ -334,10 +334,13 @@
             >
               <div class="booking-panel-heading booking-panel-heading-inline">
                 <div class="booking-back-row">
+                  <!-- <wbr> 只管折行位置；Chromium 會把它算成名稱裡的空格（「返回 類型
+                       與項目」），語音操控比對不到看得到的字，所以名稱寫明。 -->
                   <button
                     class="booking-back"
                     type="button"
                     data-booking-back="1"
+                    aria-label="返回類型與項目"
                   >
                     <span class="back-arrow" aria-hidden="true">←</span
                     >返回<wbr />類型<wbr />與項目
