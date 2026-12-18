@@ -531,9 +531,24 @@ function describeFocus(detail) {
 }
 
 /**
+ * 自己的寫入剛完成。卡片開在沒顯示的面板上時，這次不會重畫（只畫顯示中的面板），
+ * 要等切回那一頁才重畫，那時已經不算自己的寫入；先記下寫入後的內容，那次重畫對得上
+ * 就不說「被別人改過」（畫面驗收 12/18：在回診頁登錄後切回找預約，卡片誤報）。
+ */
+export function noteOwnWrite() {
+  if (current === undefined) return;
+  const state = current.deps.getState();
+  const appointment = state?.appointments?.find(
+    (item) => item.id === current.id
+  );
+  current.own =
+    appointment === undefined ? undefined : signature(state, appointment);
+}
+
+/**
  * 重畫清單（redraw）時讓打開的卡片跟著活下來：卡片節點搬進新的那一列，輸入到一半的
  * 字、勾選與焦點都不動；那筆被別人改過，在卡片內寫明並更新動作與資料。
- * `own`＝這次重畫是自己剛送出的結果，不算別人改的。
+ * `own`＝這次重畫是自己剛送出的結果，不算別人改的；內容和 noteOwnWrite 記下的一樣也算。
  */
 export function keepCardAcross(container, redraw) {
   if (live() === undefined || !container.contains(current.row)) {
@@ -561,7 +576,7 @@ export function keepCardAcross(container, redraw) {
   const now = signature(state, appointment);
   if (now !== current.seen) {
     current.seen = now;
-    const own = deps.own?.() === true;
+    const own = deps.own?.() === true || now === current.own;
     drawActions(detail, row, state, appointment);
     const notes = detail.querySelector('.appt-notes');
     if (notes !== null) {

@@ -718,50 +718,6 @@ h3 {
 .form-status[data-state='error']::before {
   content: '⚠ ';
 }
-.summary-grid {
-  display: grid;
-  gap: var(--space-sm);
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-}
-.summary-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  min-height: 8.75rem;
-  padding: var(--space-sm);
-}
-.summary-card strong {
-  color: var(--forest-dark);
-  display: block;
-  font-size: var(--text-2xl);
-  letter-spacing: var(--tracking-display);
-  line-height: 1;
-  margin-bottom: var(--space-2xs);
-}
-
-.slot-grid {
-  display: grid;
-  gap: var(--space-sm);
-  grid-template-columns: repeat(auto-fit, minmax(16rem, 1fr));
-}
-.control-card {
-  background: var(--surface);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-lg);
-  display: grid;
-  gap: var(--space-xs);
-  padding: var(--space-sm);
-}
-.control-card h3 {
-  color: var(--forest-dark);
-}
-.control-card > p {
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-  line-height: var(--leading-body);
-  max-width: 68ch;
-  margin-bottom: 0;
-}
 label {
   color: var(--ink-muted);
   display: grid;
@@ -1478,6 +1434,40 @@ textarea {
     border-radius: var(--radius-lg);
   }
 }
+/* 窄螢幕又放大字（320～390 寬、字放大兩倍）時，頁面邊距、卡片內距和輸入框內距
+   （1rem、1rem、0.5rem）加起來吃掉 100px 以上：10 碼手機在電話欄裡看不完整，320 寬
+   連五個字的姓名都放不下（盲測 12/18）。三層一起收小，上限都是原本的值，一般字級
+   與 150% 照舊。clinic-booking.css 凍結，在這裡覆寫；--booking-column 在 :root 就
+   用掉了 --brand-shell，要在這裡跟著重新定義（64rem 比 76rem 窄，算式相同）。 */
+@media (max-width: 48rem) {
+  .patient-body {
+    --brand-shell: min(
+      76rem,
+      100% - 2 * clamp(var(--space-3xs), (100vw - 8rem) * 0.2, var(--space-sm))
+    );
+    --booking-column: min(
+      64rem,
+      100% - 2 * clamp(var(--space-3xs), (100vw - 8rem) * 0.2, var(--space-sm))
+    );
+  }
+}
+@media (max-width: 30rem) {
+  .patient-body .booking-panel {
+    padding-inline: clamp(
+      var(--space-3xs),
+      (100vw - 8rem) * 0.2,
+      var(--space-sm)
+    );
+  }
+}
+.patient-body #patient-name,
+.patient-body #patient-phone {
+  padding-inline: clamp(
+    var(--space-3xs),
+    (100vw - 8rem) * 0.1,
+    var(--space-2xs)
+  );
+}
 /* 按鈕與狀態標籤：一般字級放得下就整個一行（keep-all 不在中文字之間斷），只有比
    可用寬度還長（放大文字）時才在必要處換行，不撐寬頁面（#679，WCAG 1.4.10）。
    - anywhere：keep-all 下整句中文是一個詞，break-word 縮不了按鈕裡文字的 min-content。
@@ -1943,11 +1933,6 @@ label:has(> input[type='radio']) {
   line-height: 1.55;
   margin-bottom: 0;
 }
-.events-grid {
-  display: grid;
-  gap: var(--space-sm);
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
 .event-panel {
   background: var(--surface);
   border: 1px solid var(--line);
@@ -1955,10 +1940,6 @@ label:has(> input[type='radio']) {
   padding: var(--space-md);
 }
 @media (max-width: 64rem) {
-  .summary-grid {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
   .patient-hero {
     grid-template-columns: 1fr;
   }
@@ -1974,7 +1955,6 @@ label:has(> input[type='radio']) {
   .actions .button {
     flex: 1 1 9rem;
   }
-  .events-grid,
   .governance-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -2181,10 +2161,6 @@ label:has(> input[type='radio']) {
   .patient-body .patient-header-inner .theme-picker-label {
     gap: 0;
   }
-  .summary-grid {
-    grid-template-columns: 1fr;
-  }
-
   .environment-badge {
     justify-content: center;
   }
@@ -2192,7 +2168,6 @@ label:has(> input[type='radio']) {
   /* 48rem 斷點把這些容器設為 2 欄；到了手機寬度每欄只剩約 156px，
      裡面的表單欄位與統計數字塞不下就溢出容器（2026-07-22 實機回報）。
      週次選擇維持 2 欄——「週一」這種短標籤放得下。 */
-  .events-grid,
   .governance-grid {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -2310,8 +2285,12 @@ label:has(> input[type='radio']) {
 .field-error::before {
   content: '⚠ ';
 }
-label.has-error input {
+/* 錯誤的加粗框只給文字欄：單選、核取鈕外面多一圈方框像沒對齊（盲測 12/18）。
+   拿到焦點時讓開，顯示一般的焦點框，才分得出游標在哪一格。 */
+label.has-error input:not([type='radio'], [type='checkbox']) {
   border-width: 2px;
+}
+label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
   outline: 1px solid currentColor;
 }
 
@@ -2665,6 +2644,15 @@ dialog {
   min-height: var(--control-height-md);
 }
 
+/* 詞拆到兩行會讀錯（「健康資／料」，畫面驗收 12/18）：整個詞一起換行。 */
+.patient-body .keep-phrase {
+  white-space: nowrap;
+}
+/* 摘要卡下面的「測試版本」說明和卡片拉開一點，不要貼在一起（畫面驗收 12/18）。 */
+.patient-body .booking-context + .field-hint {
+  margin-top: var(--space-2xs);
+}
+
 /* 第 2 步的目前選擇脈絡：選錯類型的人在這裡就能發現並返回重選。 */
 .booking-context {
   background: var(--surface-tint);
@@ -2857,6 +2845,8 @@ dialog {
 }
 .patient-body label.has-error input {
   border-color: var(--danger);
+}
+.patient-body label.has-error input:not(:focus-visible) {
   outline-color: var(--danger);
 }
 /* 320 寬時聯絡框裡只剩約 180px：電話按鈕照一般按鈕左右各留 24px，放大後的號碼會
@@ -2909,10 +2899,13 @@ dialog {
     grid-template-columns: minmax(0, 1fr);
     overflow-wrap: anywhere;
   }
+  /* keep-all：每一小塊（「2026年」「12月18日」「星期五」）放得下就整塊換行，比一整行
+     還寬才在塊內斷（畫面驗收 12/18：曾拆成「2026年12／月18日 星／期五」）。 */
   .patient-body .booking-context .when,
   .patient-body .booking-context .when > span,
   .patient-body .patient-contact-phone > span {
     overflow-wrap: anywhere;
     white-space: normal;
+    word-break: keep-all;
   }
 }

@@ -565,6 +565,91 @@ test.describe('患者預約頁手機版', () => {
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
 
+  // 盲測 12/18 第 2 輪：320×568 字放大兩倍時姓名只看得到前 4 個字、電話只看得到 8 碼；
+  // 360～390 寬的電話也看不完整。窄螢幕又大字時收小頁面邊距、卡片與輸入框內距。
+  test('字放大兩倍：五個字的姓名與 10 碼手機在欄位裡看得完整，一般字級邊距不變', async ({
+    page
+  }) => {
+    await page.setViewportSize(NARROW);
+    await page.goto(BOOKING_ROUTE);
+    await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
+    const edges = () =>
+      page.evaluate(() => ({
+        page: document.querySelector('.booking-layout')!.getBoundingClientRect()
+          .left,
+        card: getComputedStyle(
+          document.querySelector('[data-booking-step="1"]')!
+        ).paddingLeft
+      }));
+    expect(await edges()).toEqual({ page: 16, card: '16px' });
+    await doubleText(page);
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await page.locator('#patient-name').fill('盲測客人甲');
+    await page.locator('#patient-phone').fill('0912345678');
+    const clipped = () =>
+      page.evaluate(() =>
+        ['patient-name', 'patient-phone'].filter((id) => {
+          const input = document.getElementById(id) as HTMLInputElement;
+          return input.scrollWidth > input.clientWidth;
+        })
+      );
+    for (const width of [320, 360, 390]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect.poll(clipped, `${width} 寬`).toEqual([]);
+      expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
+    }
+  });
+
+  // 畫面驗收 12/18：360 寬字放大兩倍時摘要出現以「·」開頭的行，日期拆成「2026年12／
+  // 月18日 星／期五」。
+  test('字放大兩倍：第三步摘要的「·」不在行首，日期小塊不拆開', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 360, height: 800 });
+    await page.goto(BOOKING_ROUTE);
+    await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
+    await doubleText(page);
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('#patient-name')).toBeVisible();
+    const layout = () =>
+      page.locator('#booking-confirmation-summary').evaluate((summary) => {
+        const range = document.createRange();
+        const top = (node: Node, at: number) => {
+          range.setStart(node, at);
+          range.setEnd(node, at + 1);
+          return Math.round(range.getClientRects()[0]?.top ?? -1);
+        };
+        let dotsAtLineStart = 0;
+        const walker = document.createTreeWalker(summary, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode()) {
+          const text = node.textContent!;
+          for (let at = 1; at < text.length; at += 1) {
+            if (text[at] !== '·') continue;
+            let before = at - 1;
+            while (before > 0 && /\s/u.test(text[before]!)) before -= 1;
+            if (top(node, at) !== top(node, before)) dotsAtLineStart += 1;
+          }
+        }
+        const pieces = [...summary.querySelectorAll('.when > span')]
+          .slice(0, 4)
+          .map((piece) => {
+            range.selectNodeContents(piece);
+            return new Set(
+              [...range.getClientRects()].map((rect) => Math.round(rect.top))
+            ).size;
+          });
+        return { dotsAtLineStart, pieces };
+      });
+    await expect
+      .poll(layout)
+      .toEqual({ dotsAtLineStart: 0, pieces: [1, 1, 1, 1] });
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
+  });
+
   // 盲測 12/18：320×568、字放大兩倍時「初診」被擠成直排、勾勾壓在字上；頁尾電話在
   // 號碼中間斷行（「02-2577-／1314」）。
   test('320×568 字放大兩倍：初診卡的字一行，頁尾電話號碼不在中間斷行', async ({

@@ -3652,6 +3652,52 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(dialog).toContainText('這只會把回診決定改成「不用回診」');
     await expect(dialog).not.toContainText('取消這筆回診安排');
   });
+
+  // 「剛被別人改過」只給別人改的：自己的寫入不說（workbench-lifecycle），背景重讀帶回
+  // 別人改過的時間，展開中的卡片要說。
+  test('an open card says when someone else changed the booking', async ({
+    page
+  }) => {
+    const booking = {
+      appointmentId: 'appointment_online_other_001',
+      status: 'confirmed' as const,
+      startsAt: upcomingIso(72),
+      endsAt: upcomingIso(72.5),
+      bookingKind: 'initial' as const,
+      slotId: 'slot_other',
+      patientId: 'patient_opaque_other_001'
+    };
+    await stubV1(
+      page,
+      { slots: [] },
+      'closed',
+      {},
+      { listBookings: () => [booking] }
+    );
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await page.evaluate(() => {
+      window.location.hash = 'appointments-section';
+    });
+    await showAllAppointments(page);
+    const card = page.locator(
+      `[data-appointment-card="${booking.appointmentId}"]`
+    );
+    await openCard(card);
+    const note = card.locator('[data-card-updated]');
+    await expect(note).toBeHidden();
+
+    booking.startsAt = upcomingIso(96);
+    booking.endsAt = upcomingIso(96.5);
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      document.getElementById('sync-refresh')?.click();
+    });
+    await expect(note).toBeVisible();
+    await expect(note).toHaveText('這筆預約剛被別人改過，已更新成最新的內容。');
+  });
 });
 
 // Return lookup is an identity boundary, not merely a navigation action.

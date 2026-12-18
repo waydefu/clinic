@@ -1272,6 +1272,9 @@ test.describe('工作臺預約生命週期', () => {
     await showPanel(page, 'appointments-section');
     const followUpCard = page.locator('[data-appointment-card]').first();
     await openCard(followUpCard);
+    // 卡片從看診時就開著；回診是在回診頁自己登錄的，切回來不能說「被別人改過」
+    // （畫面驗收 12/18）。
+    await expect(followUpCard.locator('[data-card-updated]')).toBeHidden();
     await expect(followUpCard.locator('[data-follow-up-book]')).toBeVisible();
 
     // 不用回診：回診需求撤銷、日曆提醒移除，但**已完成的到診紀錄要留著**。
@@ -1280,7 +1283,11 @@ test.describe('工作臺預約生命週期', () => {
     const notNeeded = page.locator('.confirm-dialog');
     // 標題說清楚要確認什麼（盲測 12/18）；工作臺上改不回要回診，確定鈕維持紅色。
     await expect(notNeeded).toContainText('改為不用回診？');
-    await expect(notNeeded).toContainText('確定這位客人不用回診');
+    // 內文不重問一次，也不用會被拆成「會一／併移除」的「一併」（畫面驗收 12/18）。
+    await expect(notNeeded).not.toContainText('確定這位客人不用回診');
+    await expect(notNeeded).toContainText(
+      '日曆上的回診提醒也會移除，已完成的到診紀錄仍會保留。'
+    );
     const confirmNotNeeded = notNeeded.getByRole('button', {
       name: '改為不用回診'
     });
