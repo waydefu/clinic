@@ -520,10 +520,13 @@ test.describe('患者預約頁手機版', () => {
     await page.setViewportSize(NARROW);
     await page.goto(BOOKING_ROUTE);
     await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
-    const normalPadding = await page
-      .locator('[data-booking-back="1"]')
-      .evaluate((node) => getComputedStyle(node).paddingLeft);
-    expect(normalPadding).toBe('16px');
+    // 一般字級兩顆維持原本的內距（上一步 1rem、重新開始 1.5rem）。
+    const padding = (selector: string) =>
+      page
+        .locator(selector)
+        .evaluate((node) => getComputedStyle(node).paddingLeft);
+    expect(await padding('[data-booking-back="1"]')).toBe('16px');
+    expect(await padding('#booking-restart')).toBe('24px');
     await doubleText(page);
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();

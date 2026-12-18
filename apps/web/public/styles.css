@@ -1445,14 +1445,21 @@ textarea {
 .patient-body .patient-footer .phone-number {
   white-space: nowrap;
 }
-/* 「上一步」「重新開始」：320 寬字放大兩倍時這一列只剩 190px，左右各 1rem 的內距讓
+/* 「上一步」「重新開始」：320 寬字放大兩倍時這一列只剩 190px，原本的左右內距讓
    「上一步」擠成三行、「返回類型與項目」五行（盲測 12/18）。畫面窄、字又大時內距
-   收到 0.25rem；一般字級的手機照舊 1rem。 */
-.patient-body .booking-back-row > * {
+   收小；上限是兩顆各自原本的內距，一般字級照舊。 */
+.patient-body .booking-back {
   padding-inline: clamp(
     var(--space-3xs),
-    (100vw - 8rem) * 0.1,
+    (100vw - 8rem) * 0.2,
     var(--space-sm)
+  );
+}
+.patient-body .booking-back-row .booking-restart {
+  padding-inline: clamp(
+    var(--space-3xs),
+    (100vw - 8rem) * 0.2,
+    var(--space-lg)
   );
 }
 /* 按鈕與狀態標籤：一般字級放得下就整個一行（keep-all 不在中文字之間斷），只有比

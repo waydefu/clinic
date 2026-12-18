@@ -2653,7 +2653,9 @@ onFollowUpClick(async (event) => {
     panels?.notRequiredPrompt(state, id) ??
       '確定這位客人不用回診？日曆上的回診提醒會一併移除，已完成的到診紀錄仍會保留。',
     {
-      // 不是刪除：之後還能在「醫師指示」改回要回診，所以確定鈕不用紅色（盲測 12/18）。
+      // 標題說清楚要確認什麼（盲測 12/18）。工作臺上改不回要回診、日曆提醒也不會回來，
+      // 所以確定鈕維持紅色。
+      danger: true,
       title: '改為不用回診？',
       confirmLabel: '改為不用回診',
       cancelLabel: '返回'
