@@ -67,9 +67,23 @@ export function phoneError(phone, nationality) {
   return code && messageFor({ field: 'phone', code });
 }
 
-/** 電話欄下方的提示，只有外國才有（PHONE-FORMAT-2026-12-14）。 */
+/** 電話欄下方的提示，只有外國才有（PHONE-FORMAT-2026-12-14）。例子是虛構號碼。 */
 export const phoneHint = (nationality) =>
-  nationality === 'foreign' ? '請填含國碼、聯絡得到的電話。' : '';
+  nationality === 'foreign'
+    ? '請填含國碼、聯絡得到的電話，例如 +1 202 555 0123。'
+    : '';
+
+/**
+ * 國籍還沒選、電話又不是本國手機：domain 這時還判斷不了，先說清楚兩種寫法，
+ * 免得選了「本國」才第一次看到電話不對。
+ */
+export function phoneBeforeNationality(phone, nationality) {
+  if (String(nationality ?? '') !== '' || String(phone ?? '').trim() === '')
+    return undefined;
+  return phoneError(phone, 'domestic') === undefined
+    ? undefined
+    : '還沒選國籍：本國客人請填 09 開頭的手機；外國客人請選「外國」，再填含國碼的電話。';
+}
 
 /** 逐欄位的錯誤訊息，供表單即時提示使用。 */
 export function fieldErrors(input) {

@@ -972,7 +972,7 @@ textarea {
   background: var(--surface-tint);
   border-radius: var(--radius-circle);
   display: inline-flex;
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   height: 1.7rem;
   justify-content: center;
   width: 1.7rem;
@@ -1246,7 +1246,7 @@ textarea {
 }
 .patient-slot-date small {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
 }
 .patient-slot-date[aria-selected='true'] {
   background: var(--forest-light);
@@ -1590,11 +1590,6 @@ textarea {
 .booking-lookup-form label {
   display: grid;
   gap: var(--space-3xs);
-}
-/* 唯一說明「初診要來電」的一段，和電話怎麼填：任務文字下限 17px，--text-body 只有 16px。 */
-#booking-lookup-guidance,
-#patient-phone-hint {
-  font-size: var(--text-md);
 }
 .booking-lookup-form .button {
   align-self: end;
@@ -1946,7 +1941,6 @@ label:has(> input[type='radio']) {
     .booking-step-progress {
     color: var(--ink-muted);
     display: block;
-    /* 預約頁任務文字下限 17px，--text-body 只有 16px */
     font-size: var(--text-md);
     font-weight: var(--weight-bold);
     margin: 0 0 var(--space-xs);
@@ -2066,7 +2060,6 @@ label:has(> input[type='radio']) {
     flex: 1 1 0;
   }
   .booking-stepper li span {
-    font-size: var(--text-micro);
     height: 1.9rem;
     width: 1.9rem;
   }
@@ -2333,14 +2326,13 @@ label.has-error input {
   min-width: 0;
   padding: var(--space-xs) var(--space-sm) var(--space-sm);
 }
-/* 分組名稱預設是小字淡色（它在說「接下來這幾個勾選是在問什麼」）。
+/* 分組名稱預設是淡色（它在說「接下來這幾個勾選是在問什麼」）。
    帶 .field-legend 的那一種例外：那是一個**必填欄位**的名稱，要與其他欄位的
    標籤長得一樣，所以不套這組樣式。 */
 .patient-fieldset > legend:not(.field-legend) {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-label);
   padding-inline: var(--space-3xs);
 }
 .patient-fieldset > legend.field-legend {
@@ -2364,7 +2356,7 @@ label.has-error input {
 }
 .date-input span {
   color: var(--ink-muted);
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
 }
 .date-input input {
   width: 5.5rem;
@@ -2777,4 +2769,84 @@ dialog {
 /* F-W12-22: a single time range never splits across lines. */
 .hours-range {
   white-space: nowrap;
+}
+
+/* ---------------------------------------------------------------
+ * 客人預約頁的字級與窄版面
+ * --------------------------------------------------------------- */
+/* 客人頁任務文字下限 17px（工作臺是 16px），整頁一起換，不逐項加大。 */
+.patient-body {
+  --text-body: 1.0625rem;
+
+  font-size: var(--text-body);
+}
+/* 客人會讀的標籤也用內文字級：公告帶開頭那句、完成頁的「預約成立」。 */
+.patient-body .patient-announcement strong,
+.patient-body .status-chip {
+  font-size: var(--text-body);
+}
+/* 欄位填錯：字與框都是紅色，和灰色的說明分得開，和頁底的錯誤同一個顏色。 */
+.patient-body .field-error {
+  color: var(--danger);
+}
+.patient-body label.has-error input {
+  border-color: var(--danger);
+  outline-color: var(--danger);
+}
+/* 320 寬時聯絡框裡只剩約 180px：電話按鈕照一般按鈕左右各留 24px，放大後的號碼會
+   斷成兩行。左右收成 8px，號碼不拆行（字再放大、容器變窄時由下面的容器查詢放開）。 */
+.patient-body .patient-contact-options .patient-contact-phone {
+  padding-inline: var(--space-2xs);
+}
+.patient-body .patient-contact-phone > span {
+  white-space: nowrap;
+}
+/* 完成頁：客人頁字級放大到 17px 後，320 寬再放大兩倍時「加入 Google 日曆」按鈕裡
+   只剩約 130px，「Google」會被切成兩段。只在這麼窄時把按鈕左右內距收到 4px。 */
+.patient-body .booking-complete {
+  container: patient-done / inline-size;
+}
+@container patient-done (width < 12rem) {
+  .patient-body .booking-complete .actions .button {
+    padding-inline: var(--space-3xs);
+  }
+}
+/* 手機上又把字放大兩倍時，一列只剩五、六個字；框裡再套框會把文字擠成直排。
+   用容器寬度（rem 跟著字放大）判斷，收掉內層的框與左右內距。 */
+.patient-body .booking-panel-title,
+#patient-booking-form {
+  container: patient-form / inline-size;
+}
+@container patient-form (width < 12rem) {
+  .patient-body .patient-form-section,
+  .patient-body .patient-fieldset,
+  .patient-body .patient-contact-options,
+  .patient-body .consent-preview {
+    border-inline: 0;
+    border-radius: 0;
+    padding-inline: 0;
+  }
+  .patient-body .patient-form-section {
+    background: none;
+    border-bottom: 0;
+  }
+  .patient-body .patient-contact-options {
+    border-bottom: 0;
+  }
+  .patient-body .patient-fieldset > legend {
+    padding-inline: 0;
+  }
+  .patient-body .patient-form-section .button {
+    padding-inline: var(--space-2xs);
+  }
+  .patient-body .patient-form-section-fields > label {
+    grid-template-columns: minmax(0, 1fr);
+    overflow-wrap: anywhere;
+  }
+  .patient-body .booking-context .when,
+  .patient-body .booking-context .when > span,
+  .patient-body .patient-contact-phone > span {
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
