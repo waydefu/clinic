@@ -4284,8 +4284,8 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
         const shape = await rows.nth(index).evaluate((node) => {
           const box = (selector: string) =>
             node.querySelector(selector)!.getBoundingClientRect();
-          const who = box(':scope > strong');
-          const what = box(':scope > p');
+          const who = box('strong');
+          const what = box('p.cp-subtle');
           const button = box('button');
           return {
             stacked: what.top >= who.bottom - 1,

@@ -110,6 +110,10 @@ function drawTakeovers(section, { items, truncated }, k) {
   block.dataset.takeoverNotices = '';
   const rows = items.map((notice) => {
     const item = row(takeoverNoticeLines(notice, displayTime));
+    // 「誰」與「要做什麼」包成一塊：兩行一組，按鈕對齊這塊的中線。
+    const text = make('div', 'cp-grow');
+    text.append(...item.children);
+    item.append(text);
     item.dataset.takeoverNotice = notice.appointmentId;
     const done = make('button', 'cp-button', '知道了');
     done.type = 'button';
