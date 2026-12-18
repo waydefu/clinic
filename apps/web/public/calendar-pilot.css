@@ -462,9 +462,13 @@ a.cp-button {
 .cp-undelivered .cp-list-item p {
   margin: 0;
 }
-/* 接手後要人看一下的預約：同一區，每筆右邊（窄螢幕在下面）一顆「知道了」。 */
+/* 接手後要人看一下的預約：同一區，每筆右邊（窄的時候在下面）一顆「知道了」。
+   每筆都是「誰」一行、「要做什麼」一行，按鈕對齊這兩行的中線；窄的時候按鈕移到
+   字下面靠右，和字之間空一點，不貼著（盲測 12/17 第 11 項）。寬窄看這一區自己的
+   寬度，字放大時也會改成按鈕在下面。 */
 .cp-undelivered [data-takeover-notices] {
   margin-top: var(--space-2xs);
+  container: cp-notices / inline-size;
 }
 .cp-undelivered [data-takeover-notices] > p {
   margin: 0;
@@ -474,8 +478,37 @@ a.cp-button {
   gap: var(--space-xs);
 }
 .cp-undelivered [data-takeover-notices] .cp-list-item {
-  align-items: center;
-  row-gap: var(--space-2xs);
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  column-gap: var(--space-sm);
+  row-gap: 0;
+}
+.cp-undelivered [data-takeover-notices] .cp-list-item > strong {
+  grid-area: 1 / 1;
+  align-self: end;
+}
+.cp-undelivered [data-takeover-notices] .cp-list-item > p.cp-subtle {
+  grid-area: 2 / 1;
+  align-self: start;
+}
+.cp-undelivered [data-takeover-notices] .cp-list-item > .cp-actions {
+  grid-area: 1 / 2 / 3 / 3;
+  align-self: center;
+  margin-inline-start: 0;
+}
+/* 「知道了」失敗時的錯誤訊息：排在字與按鈕的下面一整行，不疊到按鈕上。 */
+.cp-undelivered [data-takeover-notices] .cp-list-item > [data-inline-error] {
+  grid-area: auto / 1 / auto / -1;
+}
+@container cp-notices (width < 36rem) {
+  .cp-undelivered [data-takeover-notices] .cp-list-item {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .cp-undelivered [data-takeover-notices] .cp-list-item > .cp-actions {
+    grid-area: 3 / 1;
+    justify-self: end;
+    margin-top: var(--space-sm);
+  }
 }
 .cp-undelivered .cp-list-item .cp-actions {
   align-items: center;
@@ -701,9 +734,12 @@ a.cp-button {
 .cp-inline-field select {
   width: 100%;
 }
-/* 手機上接近滿版：svh 不會被網址列收合騙到；內容可捲、標題列（含關閉）固定。 */
+/* 手機上接近滿版：svh 不會被網址列收合騙到；內容可捲、標題列（含關閉）固定。
+   兩側留白最多 1rem、最少 4vw：字放大時留白不跟著加倍（320 寬放大兩倍原本左右各
+   吃掉 32px，客人欄只剩半個字寬）。瀏覽器預設的 max-width 是 100% 減 2em，也要蓋掉。 */
 .cp-dialog {
-  width: min(680px, calc(100% - 2rem));
+  width: min(680px, calc(100% - 2 * min(1rem, 4vw)));
+  max-width: calc(100% - 2 * min(1rem, 4vw));
   max-height: 90vh;
   max-height: 90svh;
   overflow: auto;
@@ -770,7 +806,11 @@ a.cp-button {
 /* 放大字：視窗只剩十個字寬，拿掉內框與多餘留白給欄位，標題列不再黏住。 */
 @container cp-dialog (width < 14em) {
   .cp-correction {
-    padding: var(--space-xs);
+    padding: var(--space-2xs);
+  }
+  /* 下拉的左右內距也跟著字放大；收到只留箭頭的位置，選到的名字才放得下。 */
+  .cp-correction select {
+    padding-inline: var(--space-3xs) 1.75rem;
   }
   .cp-correction fieldset {
     padding: 0;

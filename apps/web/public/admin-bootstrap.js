@@ -2633,7 +2633,7 @@ onFollowUpClick(async (event) => {
 });
 
 /**
- * 「取消回診」＝這位患者不用回來了。
+ * 「不用回診」＝這位患者不用回來了（卡片按鈕、確認框與訊息都用這四個字）。
  *
  * 走的是既有的回診指示路徑、把狀態記成 `not_required`，因此**日曆上的回診提醒
  * 會一併移除**（domain 的 replaceFollowUpProjection）。到診紀錄本身留著。
@@ -2651,10 +2651,10 @@ onFollowUpClick(async (event) => {
     : undefined;
   const confirmed = await confirmDialog(
     panels?.notRequiredPrompt(state, id) ??
-      '確定取消這筆回診安排？日曆上的回診提醒會一併移除，已完成的到診紀錄仍會保留。',
+      '確定這位客人不用回診？日曆上的回診提醒會一併移除，已完成的到診紀錄仍會保留。',
     {
       danger: true,
-      confirmLabel: online ? '改為不需回診' : '取消回診',
+      confirmLabel: '改為不用回診',
       cancelLabel: '返回'
     }
   );
@@ -2662,10 +2662,8 @@ onFollowUpClick(async (event) => {
   const decision = state.followUps.find((item) => item.appointmentId === id);
   await runUiAction({
     control: button,
-    pendingLabel: online ? '更新中…' : '取消中…',
-    pendingMessage: online
-      ? '正在改為不需回診，請稍候。'
-      : '正在取消回診安排，請稍候。',
+    pendingLabel: '更新中…',
+    pendingMessage: '正在改為不用回診，請稍候。',
     action: () =>
       post(`/follow-ups/${id}`, {
         status: 'not_required',
@@ -2676,10 +2674,12 @@ onFollowUpClick(async (event) => {
       }),
     onSuccess: () =>
       message(
-        online ? '已改為不需回診。' : '回診已取消，日曆上的回診提醒已移除。',
+        online
+          ? '已改為不用回診。'
+          : '已改為不用回診，日曆上的回診提醒已移除。',
         'success'
       ),
-    failureMessage: (error) => `未取消：${error.message}`
+    failureMessage: (error) => `沒有改成：${error.message}`
   });
 });
 

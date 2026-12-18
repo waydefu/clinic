@@ -206,6 +206,26 @@ test.describe('行動版 header 與重排', () => {
     ).toBeLessThan(12);
   });
 
+  // 盲測 12/17 第 13 項：鈴鐺多一圈框，看起來比找預約小一號。兩顆要一樣大、一樣的框。
+  test('390px 的找預約與今日提醒兩顆圖示鈕一樣大、框一樣', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await login(page, 'admin', { fresh: false });
+    const look = (selector: string) =>
+      page.locator(selector).evaluate((node) => {
+        const box = node.getBoundingClientRect();
+        const style = getComputedStyle(node);
+        return {
+          width: Math.round(box.width),
+          height: Math.round(box.height),
+          border: style.borderTopWidth,
+          ring: style.boxShadow
+        };
+      });
+    expect(await look('#nav-bell')).toEqual(
+      await look('.topbar > .topbar-find')
+    );
+  });
+
   test('320px、200% 文字仍沒有頁面水平捲動', async ({ page }) => {
     await page.setViewportSize({ width: 320, height: 568 });
     await login(page, 'admin', { fresh: false });
