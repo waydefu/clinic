@@ -2099,17 +2099,21 @@ elements['reset-state'].addEventListener('click', async () => {
 });
 
 function openBookingWorkflow({ focusFirstField = false } = {}) {
-  const before = document.activeElement;
+  // 焦點原本就在表單裡（例如在送出鈕或月曆上按 Alt+N）：照舊移過去。月曆重畫會把焦點
+  // 交給新的同一顆按鈕，所以看的是「在不在表單裡」，不是「是不是同一個元素」。
+  const wasInside = elements['booking-workflow'].contains(
+    document.activeElement
+  );
   openPanel('booking-section');
   // 只捲一次（workbench-15）。Alt+N 是鍵盤操作，瞬間到位，交給 focus() 確保欄位在
   // 畫面內；點擊時可平滑捲動，focus 就不能再捲，否則會打斷它。
   window.setTimeout(() => {
     // 叫這一次打開之後才點進表單的人（第一次打開時表單要等那一頁的程式載好才出現）：
     // 焦點不搶回標題、也不再捲動，否則正在打的字會打到標題上（12/18 CI：WebKit 偶發姓名
-    // 沒打進去）。焦點原本就在表單裡（例如在送出鈕上按 Alt+N）時照舊移過去。
+    // 沒打進去）。
     const active = document.activeElement;
     if (
-      active !== before &&
+      !wasInside &&
       active !== elements['booking-heading'] &&
       elements['booking-workflow'].contains(active)
     )

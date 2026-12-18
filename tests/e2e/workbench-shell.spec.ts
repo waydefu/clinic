@@ -176,6 +176,21 @@ test.describe('跳轉先換面板再聚焦', () => {
     await expect(page.locator('#booking-kind [value="initial"]')).toBeFocused();
   });
 
+  // 月曆重畫會把焦點交給新的同一顆按鈕（WebKit 在排定的聚焦之前就重畫）；焦點原本就在
+  // 表單裡，Alt+N 照舊到第一個選項（審查 12/18）。
+  test('焦點在月曆日期上按 Alt+N，仍聚焦第一個選項', async ({ page }) => {
+    await login(page);
+    await page
+      .locator('#overview .section-heading [data-booking-shortcut]')
+      .click();
+    await expectOnlyPanel(page, 'booking-section');
+    const day = page.locator('#slots [data-slot-day][tabindex="0"]');
+    await expect(day).toBeVisible();
+    await day.focus();
+    await page.keyboard.press('Alt+N');
+    await expect(page.locator('#booking-kind [value="initial"]')).toBeFocused();
+  });
+
   test('Alt+N 從任何面板都到建立預約並聚焦第一個選項', async ({ page }) => {
     await login(page);
     await page.locator('[data-workspace-nav][href="#week-section"]').click();
