@@ -154,6 +154,28 @@ test.describe('跳轉先換面板再聚焦', () => {
     await expect(name).toHaveValue('測試');
   });
 
+  // 表單原本就開著時照舊移焦點：樣式第一次沒載到、按重試之後，從表單裡的按鈕按 Alt+N
+  // 還是到第一個選項（審查 12/18：用「載入中打開過」當旗標時會留到這一次而跳過）。
+  test('樣式第一次沒載到、重試後，從表單裡按 Alt+N 仍聚焦第一個選項', async ({
+    page
+  }) => {
+    let failed = false;
+    await page.route('**/workbench-booking*.css', async (route) => {
+      if (failed) return route.continue();
+      failed = true;
+      return route.abort();
+    });
+    await login(page);
+    await page
+      .locator('#overview .section-heading [data-booking-shortcut]')
+      .click();
+    await page.locator('#booking-loading button').click();
+    await expect(page.locator('#booking-loading')).toHaveText('');
+    await page.locator('#booking-form button[type="submit"]').focus();
+    await page.keyboard.press('Alt+N');
+    await expect(page.locator('#booking-kind [value="initial"]')).toBeFocused();
+  });
+
   test('Alt+N 從任何面板都到建立預約並聚焦第一個選項', async ({ page }) => {
     await login(page);
     await page.locator('[data-workspace-nav][href="#week-section"]').click();
