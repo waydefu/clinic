@@ -79,6 +79,11 @@ test.describe('桌機日期欄週曆', () => {
 
 test.describe('行動版週檢視', () => {
   test.use({ viewport: MOBILE });
+  // 時鐘固定在開診前：用真的時間時，過了第一個時段（台北 10:00）新建的預約就變成
+  // 「還沒處理」，標籤與列的排版跟著變，測試結果隨 CI 跑的時刻而不同。
+  test.beforeEach(async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2030-10-16T08:00:00+08:00'));
+  });
 
   // 時間網格在手機寬度放不下，也沒有橫捲的空間：改成一天一段的清單，只往下捲。
   test('手機改用清單，且完全沒有水平捲動', async ({ page }) => {
