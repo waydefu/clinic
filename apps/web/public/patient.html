@@ -102,7 +102,7 @@
         id="check"
         viewBox="0 0 24 24"
       >
-        <path d="m5 12.5 4.5 4.5L19 7" />
+        <path vector-effect="non-scaling-stroke" d="m5 12.5 4.5 4.5L19 7" />
       </symbol>
       <symbol
         fill="none"
@@ -113,7 +113,7 @@
         id="alert"
         viewBox="0 0 24 24"
       >
-        <path d="M12 6v7M12 18h.01" />
+        <path vector-effect="non-scaling-stroke" d="M12 6v7M12 18h.01" />
       </symbol>
       <symbol
         fill="none"
@@ -124,7 +124,7 @@
         id="plus"
         viewBox="0 0 24 24"
       >
-        <path d="M12 5v14M5 12h14" />
+        <path vector-effect="non-scaling-stroke" d="M12 5v14M5 12h14" />
       </symbol>
       <symbol
         fill="none"
@@ -135,8 +135,11 @@
         id="ret"
         viewBox="0 0 24 24"
       >
-        <path d="M18.5 8.5A7.5 7.5 0 1 0 19.5 13" />
-        <path d="M19 4v4.5h-4.5" />
+        <path
+          vector-effect="non-scaling-stroke"
+          d="M18.5 8.5A7.5 7.5 0 1 0 19.5 13"
+        />
+        <path vector-effect="non-scaling-stroke" d="M19 4v4.5h-4.5" />
       </symbol>
       <symbol
         fill="none"
@@ -147,7 +150,7 @@
         id="back"
         viewBox="0 0 24 24"
       >
-        <path d="m15 6-6 6 6 6" />
+        <path vector-effect="non-scaling-stroke" d="m15 6-6 6 6 6" />
       </symbol>
       <symbol
         fill="none"
@@ -158,8 +161,15 @@
         id="cal"
         viewBox="0 0 24 24"
       >
-        <rect x="4" y="5" width="16" height="15" rx="2" />
-        <path d="M4 10h16M9 3v4M15 3v4" />
+        <rect
+          vector-effect="non-scaling-stroke"
+          x="4"
+          y="5"
+          width="16"
+          height="15"
+          rx="2"
+        />
+        <path vector-effect="non-scaling-stroke" d="M4 10h16M9 3v4M15 3v4" />
       </symbol>
     </svg>
     <a class="skip-link" href="#patient-main">跳至預約內容</a>
@@ -364,6 +374,15 @@
                       >
                         <use href="#plus" /></svg></span
                     ><strong>初診</strong>
+                    <svg
+                      class="icon"
+                      width="1em"
+                      height="1em"
+                      aria-hidden="true"
+                      hidden
+                    >
+                      <use href="#check" />
+                    </svg>
                   </button>
                   <button
                     class="service-choice service-choice-compact"
@@ -380,6 +399,15 @@
                       >
                         <use href="#ret" /></svg></span
                     ><strong>回診</strong>
+                    <svg
+                      class="icon"
+                      width="1em"
+                      height="1em"
+                      aria-hidden="true"
+                      hidden
+                    >
+                      <use href="#check" />
+                    </svg>
                   </button>
                 </div>
                 <p

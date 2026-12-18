@@ -1321,14 +1321,17 @@
   border-color: var(--action-line);
   font-weight: var(--weight-bold);
 }
-.appt-tags-pick .tag-option:has(input:checked)::before {
-  border: solid;
+.appt-tags-pick .tag-option::before {
+  border: solid transparent;
   border-width: 0 2px 2px 0;
   content: '';
   height: 0.7em;
   margin-bottom: var(--space-4xs);
   transform: rotate(45deg);
   width: 0.35em;
+}
+.appt-tags-pick .tag-option:has(input:checked)::before {
+  border-color: currentColor;
 }
 .appt-tags-pick .tag-option:has(input:focus-visible) {
   outline: 3px solid var(--focus-ring);

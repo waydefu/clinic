@@ -640,6 +640,7 @@ function renderBookingTypeButtons() {
     const selected = kind === selectedBookingType;
     button.classList.toggle('is-selected', selected);
     button.setAttribute('aria-pressed', String(selected));
+    button.lastElementChild.toggleAttribute('hidden', !selected);
     // 資料還沒到就按，處理器會去讀還不存在的時段。停用比讓它安靜失敗誠實。
     // 資料到齊後改由回診狀態決定：兩顆之中永遠只有一顆可按，理由寫在
     // #follow-up-choice-status，兩顆都以 aria-describedby 指向它。

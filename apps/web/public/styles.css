@@ -709,6 +709,9 @@ h3 {
   color: var(--forest-dark);
 }
 /* 患者頁 sprite 圖示：1em 見方（width／height 寫在標記上），線稿規格在 patient.html 的 <symbol>。 */
+:where(svg.icon) {
+  vertical-align: -0.125em;
+}
 /* 文字由 JS 寫入的狀態列／欄位錯誤：圖示用 CSS 畫（勾＝旋轉的 L，驚嘆號＝一條線加一點），不靠字型符號。
    圖示本身不進無障礙名稱：content 是空字串。 */
 .form-status[data-state='error'] {
@@ -718,19 +721,17 @@ h3 {
 .form-status[data-state='error']::before,
 .field-error::before {
   background: linear-gradient(
-      transparent 12%,
-      currentColor 0 60%,
-      transparent 0 72%,
-      currentColor 0 88%,
-      transparent 0
-    )
-    50% / 0.14em 100% no-repeat;
+    transparent 12%,
+    currentColor 0 60%,
+    transparent 0 72%,
+    currentColor 0 88%,
+    transparent 0
+  );
   content: '';
   display: inline-block;
-  height: 1em;
-  margin-inline: var(--space-3xs);
-  vertical-align: -0.12em;
-  width: 1em;
+  height: 0.9em;
+  margin-right: var(--space-3xs);
+  width: 0.14em;
 }
 .form-status[data-state='success']::before {
   border: solid;
@@ -1139,6 +1140,8 @@ textarea {
   outline-offset: 2px;
 }
 .booking-back .back-arrow {
+  display: flex;
+  font-size: var(--text-md);
   transition: transform var(--motion-fast) var(--ease-standard);
 }
 .booking-back:hover .back-arrow {
