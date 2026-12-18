@@ -16,4 +16,10 @@ export interface AuthenticationContext {
    * the browser.
    */
   readonly usageClass?: 'maintenance' | 'runtime';
+  /**
+   * Staff session only: the hash of the session cookie, set by the session
+   * guard or the booking authenticator and used to find the session's
+   * step-up record. Never returned to the browser.
+   */
+  readonly sessionId?: string;
 }

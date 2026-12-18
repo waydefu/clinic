@@ -96,7 +96,10 @@ function harness(cases: readonly MemoryDocument[]) {
         observedSince: '2030-09-01T00:00:00.000Z'
       },
       new FirestoreBusinessTerminationRepository(db.asFirestore()),
-      { assertFresh: () => Promise.resolve() },
+      {
+        assertFresh: () => Promise.resolve(),
+        assertServerStepUp: () => Promise.resolve(undefined)
+      },
       () => NOW
     )
   );

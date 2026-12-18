@@ -1,0 +1,13 @@
+{
+  "schemaVersion": 1,
+  "note": "Every Semgrep result suppressed in source with a nosemgrep comment must match exactly one entry here (same rule ID and file), and every entry must match exactly one suppressed result. scripts/generate-sast-evidence.mjs blocks an unlisted suppression, a second suppression of a listed rule in the same file, and an entry that no longer matches anything. Add an entry only after the clinic owner's approval is recorded in docs/product/phase-1-decision-register.md.",
+  "suppressions": [
+    {
+      "ruleId": "security.semgrep.clinic.javascript.weak-cryptography",
+      "path": "packages/domain/src/step-up.node.ts",
+      "approvalId": "STAFF-STEP-UP-2026-12-17",
+      "approvedOn": "2026-12-18",
+      "reason": "RFC 6238 one-time codes use HMAC-SHA1, the default of authenticator apps. HMAC does not rely on SHA-1 collision resistance. Only the line that computes the code is suppressed; SHA-1 elsewhere is still blocked."
+    }
+  ]
+}

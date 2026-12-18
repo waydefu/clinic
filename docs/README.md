@@ -220,6 +220,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [C1 日曆設定續期手冊](runbooks/c1-calendar-config-renewal.md) — C1 `calendar_pilot_configuration/active` 到期前或到期後續期、版本不變、讀回與回復；上限 2026-12-31；不授權雲端操作
 - [CAL-PILOT 合成雙向同步操作手冊](runbooks/cal-pilot-30-day-bidirectional-sync.md) — synthetic-only event format, shared availability, Google＋TOTP, source switching, immutable release sequence, rollback, expiry and budget boundaries
 - [Calendar sync failure runbook](runbooks/calendar-sync-failure.md) — outbox retry, dead letter and manual recovery
+- [Staff step-up runbook](runbooks/staff-step-up.md) — three environment variables, what must be done before switching modes, enrollment permit and reset script
 - [Calendar 合成接線邊界](runbooks/calendar-go-live.md) — current CLOUD_ADC versus local compatibility contract; historical credential steps are retired, not current operation instructions
 - [Backup and restore runbook](runbooks/backup-and-restore.md) — what is protected, approved RTO/RPO targets whose capability remains unverified, the restore procedure and the quarterly drill requirement
 - [Incident response runbook](runbooks/incident-response.md) — severity levels, roles, communication, the privacy-incident path and the postmortem template

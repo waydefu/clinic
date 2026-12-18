@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
@@ -81,10 +82,16 @@ function semgrepSarif(results = [], ruleCount = CONFIGURED_RULE_COUNT) {
   });
 }
 
+const NO_APPROVED_SUPPRESSIONS = JSON.stringify({
+  schemaVersion: 1,
+  suppressions: []
+});
+
 function buildEvidence(overrides = {}) {
   return createSastEvidence({
     ruleFiles,
     ruleManifestRaw: UPSTREAM_RULE_MANIFEST,
+    approvedSuppressionsRaw: NO_APPROVED_SUPPRESSIONS,
     ...overrides
   });
 }
@@ -315,6 +322,213 @@ describe('commit-bound SAST evidence', () => {
       'GitHub code-scanning upload: `unavailable-private-personal-repository` (not attempted)'
     );
     expect(summary).toContain('not represented as equivalent to CodeQL');
+  });
+});
+
+// STAFF-STEP-UP-2026-12-17：負責人 2026-12-18 只核准驗證碼那一行的 nosemgrep。
+// Semgrep 把被抑制的結果從 JSON 拿掉、在 SARIF 留下並標 inSource
+// （semgrep/semgrep cli/tests 的 SARIF snapshot），所以兩邊的筆數本來就不同；
+// 證據只能接受清單上登記過、而且一筆對一筆的抑制。
+describe('suppressions approved in security/sast-approved-suppressions.json', () => {
+  const RULE = 'security.semgrep.clinic.javascript.weak-cryptography';
+  const FILE = 'packages/domain/src/step-up.node.ts';
+  const approvedList = (suppressions) =>
+    JSON.stringify({ schemaVersion: 1, suppressions });
+  const entry = (overrides = {}) => ({
+    ruleId: RULE,
+    path: FILE,
+    approvalId: 'FIXTURE-APPROVAL',
+    approvedOn: '2026-12-18',
+    reason: 'fixture reason',
+    ...overrides
+  });
+  const suppressed = ({ ruleId = RULE, path = FILE, line = 36 } = {}) => ({
+    ruleId,
+    level: 'error',
+    locations: [
+      {
+        physicalLocation: {
+          artifactLocation: { uri: path, uriBaseId: '%SRCROOT%' },
+          region: { startLine: line }
+        }
+      }
+    ],
+    suppressions: [{ kind: 'inSource' }]
+  });
+  const cleanScan = (sarifResults, approvedSuppressionsRaw) =>
+    buildEvidence({
+      env: { ...baseEnvironment, SAST_SCAN_OUTCOME: 'success' },
+      jsonRaw: semgrepJson(),
+      sarifRaw: semgrepSarif(sarifResults),
+      exitCodeRaw: '0',
+      versionRaw: '1.171.0',
+      approvedSuppressionsRaw
+    });
+
+  it('passes a scan whose only suppressed result is the approved one', () => {
+    const evidence = cleanScan([suppressed()], approvedList([entry()]));
+
+    expect(evidence).toMatchObject({
+      conclusion: 'success',
+      failureReason: null
+    });
+    expect(evidence.scan).toMatchObject({
+      findings: 0,
+      sarifResults: 1,
+      suppressedInSource: 1
+    });
+    expect(evidence.scan.suppressions).toEqual({
+      approved: [
+        {
+          ruleId: RULE,
+          path: FILE,
+          startLine: 36,
+          approvalId: 'FIXTURE-APPROVAL'
+        }
+      ],
+      unapproved: [],
+      unusedApprovals: []
+    });
+    expect(renderSastEvidenceSummary(evidence)).toContain(
+      'Suppressed in source: `1`'
+    );
+  });
+
+  it('accepts the committed approval list for the step-up code line', () => {
+    const committed = readFileSync(
+      resolve(
+        import.meta.dirname,
+        '../security/sast-approved-suppressions.json'
+      ),
+      'utf8'
+    );
+    const evidence = cleanScan([suppressed()], committed);
+
+    expect(evidence.conclusion).toBe('success');
+    expect(evidence.approvedSuppressions).toMatchObject({
+      valid: true,
+      entries: 1
+    });
+  });
+
+  it.each([
+    { label: 'another file', result: { path: 'apps/api/src/main.ts' } },
+    {
+      label: 'another rule in the approved file',
+      result: { ruleId: 'security.semgrep.clinic.javascript.eval' }
+    }
+  ])('blocks a suppression in $label', ({ result }) => {
+    const evidence = cleanScan(
+      [suppressed(), suppressed(result)],
+      approvedList([entry()])
+    );
+
+    expect(evidence).toMatchObject({
+      conclusion: 'failure',
+      failureReason: 'unapproved-suppression'
+    });
+    expect(evidence.scan.suppressions.unapproved).toHaveLength(1);
+  });
+
+  it('blocks a second suppression of the approved rule in the same file', () => {
+    const evidence = cleanScan(
+      [suppressed(), suppressed({ line: 80 })],
+      approvedList([entry()])
+    );
+
+    expect(evidence).toMatchObject({
+      conclusion: 'failure',
+      failureReason: 'unapproved-suppression'
+    });
+    expect(evidence.scan.suppressions.unapproved).toEqual([
+      { ruleId: RULE, path: FILE, startLine: 80 }
+    ]);
+  });
+
+  it('blocks any suppression when nothing is approved', () => {
+    expect(cleanScan([suppressed()], NO_APPROVED_SUPPRESSIONS)).toMatchObject({
+      conclusion: 'failure',
+      failureReason: 'unapproved-suppression'
+    });
+  });
+
+  it('blocks an approval that no longer matches a suppressed result', () => {
+    const evidence = cleanScan([], approvedList([entry()]));
+
+    expect(evidence).toMatchObject({
+      conclusion: 'failure',
+      failureReason: 'stale-suppression-approval'
+    });
+    expect(evidence.scan.suppressions.unusedApprovals).toHaveLength(1);
+  });
+
+  it.each([
+    { label: 'a missing list', raw: null },
+    { label: 'a list that is not JSON', raw: '{' },
+    { label: 'a list without a schema version', raw: '{"suppressions":[]}' },
+    {
+      label: 'an entry without an approval',
+      raw: approvedList([entry({ approvalId: ' ' })])
+    },
+    {
+      label: 'an entry without a reason',
+      raw: approvedList([entry({ reason: '' })])
+    },
+    {
+      label: 'an entry with a malformed date',
+      raw: approvedList([entry({ approvedOn: '18/12/2026' })])
+    },
+    {
+      label: 'an entry whose path leaves the repository',
+      raw: approvedList([entry({ path: '../step-up.node.ts' })])
+    },
+    {
+      label: 'an entry that matches any file',
+      raw: approvedList([entry({ path: 'packages/*' })])
+    },
+    {
+      label: 'the same entry listed twice',
+      raw: approvedList([entry(), entry({ approvalId: 'SECOND' })])
+    }
+  ])('blocks $label as invalid evidence', ({ raw }) => {
+    const evidence = cleanScan([suppressed()], raw);
+
+    expect(evidence).toMatchObject({
+      conclusion: 'failure',
+      failureReason: 'invalid-evidence'
+    });
+    expect(evidence.approvedSuppressions.valid).toBe(false);
+  });
+
+  it.each([
+    { label: 'an external suppression', suppressions: [{ kind: 'external' }] },
+    {
+      label: 'a rejected suppression',
+      suppressions: [{ kind: 'inSource', status: 'rejected' }]
+    },
+    { label: 'a suppression that is not a list', suppressions: 'inSource' }
+  ])('blocks $label as invalid evidence', ({ suppressions }) => {
+    const evidence = cleanScan(
+      [{ ...suppressed(), suppressions }],
+      approvedList([entry()])
+    );
+
+    expect(evidence).toMatchObject({
+      conclusion: 'failure',
+      failureReason: 'invalid-evidence'
+    });
+  });
+
+  it('still requires every unsuppressed SARIF result to appear in the JSON', () => {
+    const evidence = cleanScan(
+      [suppressed(), { ruleId: RULE, level: 'error' }],
+      approvedList([entry()])
+    );
+
+    expect(evidence).toMatchObject({
+      conclusion: 'failure',
+      failureReason: 'invalid-evidence'
+    });
   });
 });
 

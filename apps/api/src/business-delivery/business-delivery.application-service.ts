@@ -24,7 +24,10 @@ import type {
 import { evaluateAccess } from '../platform/authorization/rbac.js';
 import { AuthorizationDeniedError } from '../platform/errors/api-error.js';
 import type { BusinessDeliveryConfig } from './business-delivery.config.js';
-import type { FreshReauthenticationVerifier } from './reauthentication.js';
+import {
+  assertSensitive,
+  type SensitiveOperationCheck
+} from '../auth/step-up/sensitive-operation-gate.js';
 import { resolveSyntheticTrialAdjustmentDays } from './synthetic-trial-adjustment.js';
 import { actorRefForUid } from './usage-events.js';
 
@@ -74,10 +77,7 @@ export class BusinessDeliveryApplicationService {
   public constructor(
     private readonly config: BusinessDeliveryConfig,
     private readonly repository: BusinessDeliveryRepositoryPort,
-    private readonly reauthentication: Pick<
-      FreshReauthenticationVerifier,
-      'assertFresh'
-    >,
+    private readonly reauthentication: SensitiveOperationCheck,
     private readonly nowUtc: () => string
   ) {}
 
@@ -154,12 +154,15 @@ export class BusinessDeliveryApplicationService {
     }
     const request = MilestoneAcknowledgementRequestSchema.parse(body);
     const now = this.nowUtc();
-    await this.reauthentication.assertFresh({
-      idToken: reauthenticationToken,
-      actorId: authentication.actorId,
-      now,
-      maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
-    });
+    const stepUp = await assertSensitive(
+      this.reauthentication,
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
+      },
+      authentication
+    );
     const result = await this.repository.acknowledge({
       milestoneId: milestoneId,
       idempotencyKey: request.idempotencyKey,
@@ -169,6 +172,7 @@ export class BusinessDeliveryApplicationService {
         ? {}
         : { launchDate: request.launchDate }),
       actorRef: actorRefForUid(authentication.actorId),
+      ...(stepUp === undefined ? {} : { stepUp }),
       now,
       policy: config.policy
     });

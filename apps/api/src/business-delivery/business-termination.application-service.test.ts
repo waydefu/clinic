@@ -117,7 +117,10 @@ function setup(
   const service = new BusinessTerminationApplicationService(
     config,
     repository,
-    { assertFresh: assertFreshMock },
+    {
+      assertFresh: assertFreshMock,
+      assertServerStepUp: () => Promise.resolve(undefined)
+    },
     nowUtc
   );
   return { service, repository, calls, assertFresh: assertFreshMock };

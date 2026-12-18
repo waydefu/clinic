@@ -21,7 +21,10 @@ import {
   ConflictError
 } from '../platform/errors/api-error.js';
 import type { BusinessDeliveryConfig } from './business-delivery.config.js';
-import type { FreshReauthenticationVerifier } from './reauthentication.js';
+import {
+  assertSensitive,
+  type SensitiveOperationCheck
+} from '../auth/step-up/sensitive-operation-gate.js';
 import { actorRefForUid } from './usage-events.js';
 
 export type BusinessTerminationRepositoryPort = Pick<
@@ -48,10 +51,7 @@ export class BusinessTerminationApplicationService {
   public constructor(
     private readonly config: BusinessDeliveryConfig,
     private readonly repository: BusinessTerminationRepositoryPort,
-    private readonly reauthentication: Pick<
-      FreshReauthenticationVerifier,
-      'assertFresh'
-    >,
+    private readonly reauthentication: SensitiveOperationCheck,
     private readonly nowUtc: () => string
   ) {}
 
@@ -69,15 +69,19 @@ export class BusinessTerminationApplicationService {
     authorizeTermination(authentication);
     const request = CreateBusinessTerminationRequestSchema.parse(body);
     const now = this.nowUtc();
-    await this.reauthentication.assertFresh({
-      idToken: reauthenticationToken,
-      actorId: authentication.actorId,
-      now,
-      maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
-    });
+    const stepUp = await assertSensitive(
+      this.reauthentication,
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
+      },
+      authentication
+    );
     const command: CreateTerminationCommand = {
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
+      ...(stepUp === undefined ? {} : { stepUp }),
       now,
       scope: config.scope,
       policy: config.policy
@@ -128,16 +132,20 @@ export class BusinessTerminationApplicationService {
       throw new ConflictError();
     }
     const now = this.nowUtc();
-    await this.reauthentication.assertFresh({
-      idToken: reauthenticationToken,
-      actorId: authentication.actorId,
-      now,
-      maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
-    });
+    const stepUp = await assertSensitive(
+      this.reauthentication,
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
+      },
+      authentication
+    );
     const command: AcknowledgeTerminationCommand = {
       terminationId,
       request,
       actorRef: actorRefForUid(authentication.actorId),
+      ...(stepUp === undefined ? {} : { stepUp }),
       now,
       scope: config.scope,
       policy: config.policy
@@ -156,16 +164,20 @@ export class BusinessTerminationApplicationService {
     if (!TERMINATION_ID.test(terminationId)) throw new NotFoundException();
     const request = CloseBusinessTerminationRequestSchema.parse(body);
     const now = this.nowUtc();
-    await this.reauthentication.assertFresh({
-      idToken: reauthenticationToken,
-      actorId: authentication.actorId,
-      now,
-      maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
-    });
+    const stepUp = await assertSensitive(
+      this.reauthentication,
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
+      },
+      authentication
+    );
     const command: CloseTerminationCommand = {
       terminationId,
       ...request,
       actorRef: actorRefForUid(authentication.actorId),
+      ...(stepUp === undefined ? {} : { stepUp }),
       now,
       scope: config.scope,
       policy: config.policy

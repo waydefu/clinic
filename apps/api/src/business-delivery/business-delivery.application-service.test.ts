@@ -92,7 +92,10 @@ function service(
   return new BusinessDeliveryApplicationService(
     config,
     repository,
-    reauthentication,
+    {
+      assertServerStepUp: () => Promise.resolve(undefined),
+      ...reauthentication
+    },
     () => now
   );
 }

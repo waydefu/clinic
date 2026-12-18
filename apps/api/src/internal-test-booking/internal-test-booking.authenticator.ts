@@ -104,6 +104,9 @@ export class InternalTestBookingAuthenticator implements AppointmentAuthenticato
       return {
         actorId: authentication.actorId,
         actorRole: authentication.actorRole,
+        ...(this.sessions.stepUpMode === 'server'
+          ? { sessionId: authentication.sessionId }
+          : {}),
         // Server-stored at login; only the booking usage event reads it.
         ...(authentication.usageClass === undefined
           ? {}

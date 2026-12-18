@@ -809,8 +809,11 @@ function renderConfirmation() {
       '尚未選擇有效時段，請返回上一步重新選擇。';
     return;
   }
+  // 「·」前面用不換行空格：放大字折行時「·」黏在前一段後面，不會出現在行首（畫面
+  // 驗收 12/18）。
+  const dot = '\u00a0· ';
   elements['booking-confirmation-summary'].innerHTML = assertRenderable(
-    `${escapeHtml(`${CLINIC.name} · ${BOOKING_KIND_LABELS[selectedBookingType]} · ${selectedService()?.label ?? ''}`)} · ${whenHtml(slot.startsAt)}`
+    `${escapeHtml([CLINIC.name, BOOKING_KIND_LABELS[selectedBookingType], selectedService()?.label ?? ''].join(dot))}${dot}${whenHtml(slot.startsAt)}`
   );
   updateSubmitState();
 }
@@ -909,6 +912,13 @@ function showFieldErrors(only = touched) {
     elements[ui.input].setAttribute('aria-invalid', 'true');
     elements[ui.input].closest('label')?.classList.add('has-error');
   }
+  // 填之前就說要哪種號碼；已經有紅字時不重複。放在這裡，按送出一次標出所有錯誤時
+  // 也會跟著清掉（盲測 12/18：灰色提示和紅字同時出現）。
+  elements['patient-phone-hint'].textContent =
+    phoneHint(input.nationality) ||
+    (elements['patient-phone-error'].hidden
+      ? '請填 09 開頭的手機，例如 0912345678。'
+      : '');
   // 照表單由上而下的順序交回：送出時焦點落在第一個有錯的欄位。電話的提醒是後補的，
   // 不重排會排到生日、國籍後面，焦點就跳過上面已經紅了的電話。
   return {
@@ -925,13 +935,7 @@ function showFieldErrors(only = touched) {
 // 改為按下後把問題逐欄指出來，並把焦點帶到第一個要修正的地方。
 function updateSubmitState() {
   showFieldErrors();
-  const { name, phone, nationality } = patientInput();
-  // 填之前就說要哪種號碼；已經有紅字時不重複。
-  elements['patient-phone-hint'].textContent =
-    phoneHint(nationality) ||
-    (elements['patient-phone-error'].hidden
-      ? '請填 09 開頭的手機，例如 0912345678。'
-      : '');
+  const { name, phone } = patientInput();
   elements['booking-contact-summary'].textContent = hasReturnSession()
     ? '聯絡資料：已確認回診身分，沿用原聯絡資料。'
     : `聯絡資料：${name.trim() ? '已填寫姓名' : '尚未填寫姓名'}；${phone.trim() ? '電話末四碼 ' + phone.replace(/\D/g, '').slice(-4) : '尚未填寫電話'}`;

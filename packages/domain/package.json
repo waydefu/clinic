@@ -27,6 +27,10 @@
     "./patient-lookup-identity.node": {
       "types": "./dist/patient-lookup-identity.node.d.ts",
       "default": "./dist/patient-lookup-identity.node.js"
+    },
+    "./step-up.node": {
+      "types": "./dist/step-up.node.d.ts",
+      "default": "./dist/step-up.node.js"
     }
   },
   "scripts": {

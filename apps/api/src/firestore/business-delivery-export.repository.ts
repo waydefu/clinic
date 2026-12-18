@@ -38,6 +38,10 @@ export const EXPORT_COLLECTIONS = {
   log: 'bd_export_log'
 } as const;
 
+import {
+  stepUpRecordFields,
+  type StepUpReceipt
+} from '../auth/step-up/sensitive-operation-gate.js';
 const MAX_CHUNKS = 20;
 // The range is read inside one transaction, so the read itself must be bounded.
 const MAX_EXPORT_APPOINTMENTS = 5000;
@@ -103,6 +107,8 @@ export function decodeStoredExportJob(
 }
 
 export interface CreateExportCommand {
+  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
+  readonly stepUp?: StepUpReceipt;
   readonly idempotencyKey: string;
   readonly from: string;
   readonly to: string;
@@ -348,7 +354,8 @@ export class FirestoreBusinessExportRepository {
         exportId,
         'created',
         command.actorRef,
-        command.now
+        command.now,
+        command.stepUp
       );
       return view(job, command.now, false);
     });
@@ -394,7 +401,8 @@ export class FirestoreBusinessExportRepository {
   public async download(
     exportId: string,
     actorRef: string,
-    now: string
+    now: string,
+    stepUp?: StepUpReceipt
   ): Promise<ExportDownload | undefined> {
     const jobRef = this.db.collection(EXPORT_COLLECTIONS.jobs).doc(exportId);
     return this.db.runTransaction(async (transaction) => {
@@ -433,7 +441,14 @@ export class FirestoreBusinessExportRepository {
       }
       const next = { ...job, downloadCount: job.downloadCount + 1 };
       transaction.update(jobRef, { downloadCount: next.downloadCount });
-      this.appendLog(transaction, exportId, 'downloaded', actorRef, now);
+      this.appendLog(
+        transaction,
+        exportId,
+        'downloaded',
+        actorRef,
+        now,
+        stepUp
+      );
       return { job: view(next, now), content };
     });
   }
@@ -517,14 +532,16 @@ export class FirestoreBusinessExportRepository {
     exportId: string,
     action: 'created' | 'downloaded' | 'revoked',
     actorRef: string,
-    at: string
+    at: string,
+    stepUp?: StepUpReceipt
   ): void {
     transaction.create(this.db.collection(EXPORT_COLLECTIONS.log).doc(), {
       schemaVersion: 1,
       exportId,
       action,
       actorRef,
-      at
+      at,
+      ...stepUpRecordFields(stepUp)
     });
   }
 }

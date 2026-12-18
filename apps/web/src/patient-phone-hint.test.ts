@@ -9,7 +9,7 @@ import {
 // 判斷不了，預約頁先把兩種寫法說清楚。
 describe('phone wording before and after the nationality', () => {
   const BOTH =
-    '還沒選國籍：本國客人請填 09 開頭的手機；外國客人請選「外國」，再填含國碼的電話。';
+    '這不是 09 開頭的手機。本國客人請填手機；外國客人請先在下面選「外國」，再填含國碼的電話。';
 
   it('says nothing while the number is empty', () => {
     expect(phoneBeforeNationality('', '')).toBeUndefined();

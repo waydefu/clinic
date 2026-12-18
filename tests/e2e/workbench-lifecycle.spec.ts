@@ -1241,6 +1241,48 @@ test.describe('工作臺預約生命週期', () => {
     expect(saved.scheduledId).toBe(saved.followUp.id);
   });
 
+  // 自己的寫入只放過回診決定；別人改的備註跟著讀回來時要提醒並換上最新內容，否則按
+  // 「儲存」會洗掉別人寫的（審查 12/18）。另一個分頁的寫入以直接改合成狀態模擬。
+  test('卡片開著時別人改了備註：在回診頁登錄後切回，卡片提醒並換成最新備註', async ({
+    page
+  }) => {
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    const card = page.locator('[data-appointment-card]').first();
+    const id = await card.getAttribute('data-appointment-card');
+    await finishVisit(page, card);
+    await expect(card).toHaveClass(/is-open/);
+
+    await page.evaluate(
+      ({ key, id }) => {
+        const state = JSON.parse(window.localStorage.getItem(key) ?? 'null');
+        state.appointments.find(
+          (item: { id: string }) => item.id === id
+        ).noteText = '別人剛寫的備註';
+        window.localStorage.setItem(key, JSON.stringify(state));
+      },
+      { key: STORAGE_KEY, id }
+    );
+    const followUpForm = page
+      .locator('#follow-up-list [data-follow-up-form]')
+      .first();
+    await followUpForm
+      .locator('select[name="status"]')
+      .selectOption('required');
+    await followUpForm.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
+
+    await showPanel(page, 'appointments-section');
+    const reopened = page.locator(`[data-appointment-card="${id ?? ''}"]`);
+    await expect(reopened.locator('[data-card-updated]')).toHaveText(
+      '這筆預約剛被別人改過，已更新成最新的內容。'
+    );
+    await expect(reopened.locator('[name="noteText"]')).toHaveValue(
+      '別人剛寫的備註'
+    );
+  });
+
   test('登入→建立→到診→回診→刪除', async ({ page }) => {
     await login(page);
     await createBooking(page);
@@ -1272,6 +1314,9 @@ test.describe('工作臺預約生命週期', () => {
     await showPanel(page, 'appointments-section');
     const followUpCard = page.locator('[data-appointment-card]').first();
     await openCard(followUpCard);
+    // 卡片從看診時就開著；回診是在回診頁自己登錄的，切回來不能說「被別人改過」
+    // （畫面驗收 12/18）。
+    await expect(followUpCard.locator('[data-card-updated]')).toBeHidden();
     await expect(followUpCard.locator('[data-follow-up-book]')).toBeVisible();
 
     // 不用回診：回診需求撤銷、日曆提醒移除，但**已完成的到診紀錄要留著**。
@@ -1280,7 +1325,11 @@ test.describe('工作臺預約生命週期', () => {
     const notNeeded = page.locator('.confirm-dialog');
     // 標題說清楚要確認什麼（盲測 12/18）；工作臺上改不回要回診，確定鈕維持紅色。
     await expect(notNeeded).toContainText('改為不用回診？');
-    await expect(notNeeded).toContainText('確定這位客人不用回診');
+    // 內文不重問一次，也不用會被拆成「會一／併移除」的「一併」（畫面驗收 12/18）。
+    await expect(notNeeded).not.toContainText('確定這位客人不用回診');
+    await expect(notNeeded).toContainText(
+      '日曆上的回診提醒也會移除，已完成的到診紀錄仍會保留。'
+    );
     const confirmNotNeeded = notNeeded.getByRole('button', {
       name: '改為不用回診'
     });

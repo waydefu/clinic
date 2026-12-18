@@ -619,6 +619,27 @@ test.describe('患者線上預約', () => {
   });
 
   // U1e：點社群連結離開後，手機可能把這個分頁收掉，回來時整頁重新載入。
+  // 畫面驗收 12/18：1280 寬「健康資料」被拆成兩行，摘要卡和「測試版本」說明貼在一起。
+  test('第三步：「健康資料」不拆行，摘要卡和測試版本說明之間有間距', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 });
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(page.locator('#patient-name')).toBeVisible();
+    const phrase = page.locator('#patient-note-hint .keep-phrase');
+    await expect(phrase).toHaveText('健康資料');
+    expect(await textLines(phrase)).toBe(1);
+    const [summary, note] = await Promise.all([
+      page.locator('#booking-confirmation-summary').boundingBox(),
+      page.locator('#patient-test-note').boundingBox()
+    ]);
+    expect(note!.y - (summary!.y + summary!.height)).toBeGreaterThanOrEqual(
+      7.5
+    );
+  });
+
   test('第三步重新載入後帶回項目與時段，個資不存進瀏覽器', async ({ page }) => {
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
@@ -2085,8 +2106,10 @@ test.describe('身分欄位', () => {
     await page.locator('#synthetic-confirmation').check();
     await page.locator('#confirm-patient-booking').click();
     await expect(error).toHaveText(
-      '還沒選國籍：本國客人請填 09 開頭的手機；外國客人請選「外國」，再填含國碼的電話。'
+      '這不是 09 開頭的手機。本國客人請填手機；外國客人請先在下面選「外國」，再填含國碼的電話。'
     );
+    // 有紅字時灰色提示讓開，不重複講一次（盲測 12/18：送出後兩個同時出現）。
+    await expect(page.locator('#patient-phone-hint')).toHaveText('');
     await expect(phone).toHaveAttribute('aria-invalid', 'true');
     await expect(page.locator('#patient-nationality-error')).toBeVisible();
     // 錯誤的字與框和必填星號同一個紅色，不是灰色的說明。測試開了「減少動態」，
@@ -2136,6 +2159,28 @@ test.describe('身分欄位', () => {
     await expect(page.locator('#patient-phone-error')).toBeVisible();
     await expect(page.locator('#patient-birth-error')).toBeVisible();
     await expect(page.locator('#patient-phone')).toBeFocused();
+    // 拿到焦點的錯誤欄顯示一般的焦點框（3px、焦點色），和旁邊沒焦點的錯誤紅框分得開；
+    // 單選鈕外面不加方框（盲測 12/18）。
+    const look = () =>
+      page.evaluate(() => {
+        const style = (id: string) =>
+          getComputedStyle(document.getElementById(id)!);
+        const danger = getComputedStyle(
+          document.querySelector('.required-mark')!
+        ).color;
+        return {
+          focusWidth: style('patient-phone').outlineWidth,
+          focusIsRed: style('patient-phone').outlineColor === danger,
+          nearbyIsRed: style('patient-birth-month').outlineColor === danger,
+          radioOutline: style('patient-nationality-domestic').outlineStyle
+        };
+      });
+    await expect.poll(look).toEqual({
+      focusWidth: '3px',
+      focusIsRed: false,
+      nearbyIsRed: true,
+      radioOutline: 'none'
+    });
   });
 
   test('沒選國籍時擋下送出並指出欄位', async ({ page }) => {

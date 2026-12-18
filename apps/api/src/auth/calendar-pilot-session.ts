@@ -16,6 +16,7 @@ import {
 } from '@beauessence/domain';
 
 import type { AuthenticationContext } from './authentication-context.js';
+import { readStepUpMode, type StepUpMode } from './step-up/step-up-config.js';
 import {
   CALENDAR_SESSION_GATE_ERROR,
   CALENDAR_SESSION_GATE_OPERATION,
@@ -314,7 +315,16 @@ export class CalendarPilotSessionService {
      * session and monthly gap marker in one transaction.
      */
     private readonly recordBusinessDeliveryUsage = false
-  ) {}
+  ) {
+    // Fails startup on an unknown mode. In `server` mode the Google login is
+    // the only login factor; the code is checked per sensitive operation.
+    this.stepUpMode = readStepUpMode(environment);
+    this.loginNeedsFirebaseSecondFactor = this.stepUpMode === 'firebase';
+  }
+
+  /** `STAFF_STEP_UP_MODE`; read once so every check in a process agrees. */
+  public readonly stepUpMode: StepUpMode;
+  private readonly loginNeedsFirebaseSecondFactor: boolean;
 
   private emitGate(event: CalendarPilotSessionGateEvent): void {
     try {
@@ -361,7 +371,10 @@ export class CalendarPilotSessionService {
       });
       throw new AuthenticationRequiredError();
     }
-    if (!tokenHasTotpSecondFactor(decoded)) {
+    if (
+      this.loginNeedsFirebaseSecondFactor &&
+      !tokenHasTotpSecondFactor(decoded)
+    ) {
       this.emitGate({
         correlationId,
         operation: CALENDAR_SESSION_GATE_OPERATION.secondFactor,
@@ -571,7 +584,8 @@ export class CalendarPilotSessionService {
     if (
       decoded.email_verified !== true ||
       role === undefined ||
-      !tokenHasTotpSecondFactor(decoded) ||
+      (this.loginNeedsFirebaseSecondFactor &&
+        !tokenHasTotpSecondFactor(decoded)) ||
       decoded.firebase?.sign_in_provider !== 'google.com'
     )
       throw new AuthenticationRequiredError();
