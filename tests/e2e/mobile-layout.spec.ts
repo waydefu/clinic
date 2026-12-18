@@ -15,6 +15,7 @@ import {
   openStaffRescheduleForm,
   settingsReady
 } from './support/workbench.js';
+import { doubleText } from './support/text-size.js';
 
 export const PUBLIC_PAGE_SCAN_ROUTES = ['/staff', '/booking'] as const;
 const [WORKBENCH_ROUTE, BOOKING_ROUTE] = PUBLIC_PAGE_SCAN_ROUTES;
@@ -414,6 +415,117 @@ test.describe('患者預約頁手機版', () => {
     await expect(firstVisit).toBeInViewport();
     const box = await firstVisit.boundingBox();
     expect(box?.height ?? 0).toBeGreaterThanOrEqual(44);
+    expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
+  });
+
+  // 盲測 12/18 P1：320×568、字放大兩倍時頁首折成好幾行又黏在上方，佔掉 355px，
+  // 內容只剩 210px。頁首佔了畫面四分之一以上就跟著捲走；一般字級的手機照舊黏在上方。
+  test('320×568 字放大兩倍：頁首跟著內容捲走；390 一般字級頁首仍黏在上方', async ({
+    page
+  }) => {
+    const header = page.locator('.patient-header');
+    const edges = () =>
+      header.evaluate((el) => {
+        const box = el.getBoundingClientRect();
+        return { top: box.top, bottom: box.bottom, scrolled: window.scrollY };
+      });
+    await page.setViewportSize(NARROW);
+    await page.goto(BOOKING_ROUTE);
+    await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
+    await doubleText(page);
+    // 捲到頁首原本位置的下方（放大字時上面的公告也很高）。
+    await header.evaluate((el) =>
+      window.scrollTo(
+        0,
+        el.getBoundingClientRect().bottom + window.scrollY + 200
+      )
+    );
+    await expect
+      .poll(async () => {
+        const { bottom, scrolled } = await edges();
+        return scrolled > 400 && bottom <= 0;
+      })
+      .toBe(true);
+
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto(BOOKING_ROUTE);
+    await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
+    await page.evaluate(() => window.scrollTo(0, 300));
+    await expect
+      .poll(async () => {
+        const { top, scrolled } = await edges();
+        return scrolled > 100 && Math.abs(top) < 1;
+      })
+      .toBe(true);
+  });
+
+  // 審查 #833：頁首不黏的第一版把黏住的位置推到畫面外，換步驟的捲動照那個位置算，
+  // 點完項目或時段畫面停在原處（WebKit 甚至捲到頁尾），新步驟的標題在畫面外。
+  // 捲到清單下方再點最後一個項目、最後一個時段，新步驟的標題要在畫面內。
+  for (const { name, size, large } of [
+    { name: '320×568 字放大兩倍', size: NARROW, large: true },
+    {
+      name: '844×390 手機橫拿',
+      size: { width: 844, height: 390 },
+      large: false
+    }
+  ]) {
+    test(`${name}：從清單下方點項目、時段，新步驟的標題捲進畫面`, async ({
+      page
+    }) => {
+      const headingInView = (step: string) =>
+        page.locator(`[data-booking-step="${step}"]`).evaluate((panel) => {
+          const id = panel.getAttribute('aria-labelledby') ?? '';
+          const box = document.getElementById(id)!.getBoundingClientRect();
+          return box.top >= 0 && box.bottom <= window.innerHeight;
+        });
+      const clickFromBelow = async (selector: string) => {
+        const last = page.locator(selector).last();
+        await last.scrollIntoViewIfNeeded();
+        await page.evaluate(() => window.scrollBy(0, 150));
+        await last.click();
+      };
+      await page.setViewportSize(size);
+      await page.goto(BOOKING_ROUTE);
+      await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
+      if (large) await doubleText(page);
+      await page.locator('[data-booking-type="initial"]').click();
+      await clickFromBelow('#patient-services [data-service]');
+      await expect(page.locator('[data-patient-slot]').first()).toBeVisible();
+      await expect.poll(() => headingInView('2')).toBe(true);
+      await clickFromBelow('[data-patient-slot]');
+      await expect(page.locator('#patient-name')).toBeVisible();
+      await expect.poll(() => headingInView('3')).toBe(true);
+    });
+  }
+
+  // 盲測 12/18：320×568、字放大兩倍時「初診」被擠成直排、勾勾壓在字上；頁尾電話在
+  // 號碼中間斷行（「02-2577-／1314」）。
+  test('320×568 字放大兩倍：初診卡的字一行，頁尾電話號碼不在中間斷行', async ({
+    page
+  }) => {
+    await page.setViewportSize(NARROW);
+    await page.goto(BOOKING_ROUTE);
+    await expect(page.locator('[data-booking-type="initial"]')).toBeVisible();
+    await doubleText(page);
+    const lines = (selector: string) =>
+      page.locator(selector).evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          const centers = [...range.getClientRects()]
+            .filter((rect) => rect.width > 0 && rect.height > 0)
+            .map((rect) => (rect.top + rect.bottom) / 2)
+            .sort((a, b) => a - b);
+          return centers.filter(
+            (center, index) => index === 0 || center - centers[index - 1]! > 10
+          ).length;
+        })
+      );
+    await expect
+      .poll(() => lines('.service-choice-compact strong'))
+      .toEqual([1, 1]);
+    expect(await lines('.patient-footer .phone-number')).toEqual([1, 1]);
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
 

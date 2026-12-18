@@ -4500,6 +4500,12 @@ test.describe('patient booking page failure and result states', () => {
     await expect(card).toContainText('回診');
     expect((await card.innerText()).replace(/\s+/g, ' ')).not.toMatch(/·\s/);
     await expect(card).toContainText('預約末碼 0007');
+    // 末碼要在電話裡唸給櫃台：和其他任務文字一樣 17px（盲測 12/18 量到 14px）。
+    await expect(card.locator('.code')).toHaveCSS('font-size', '17px');
+    // 查詢說明裡的診所電話可以直接撥。
+    await expect(
+      page.locator('#booking-lookup-guidance a[href="tel:+886225771314"]')
+    ).toHaveText('02-2577-1314');
 
     await page
       .locator('[data-managed-reschedule-slot]')

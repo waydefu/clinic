@@ -909,7 +909,16 @@ function showFieldErrors(only = touched) {
     elements[ui.input].setAttribute('aria-invalid', 'true');
     elements[ui.input].closest('label')?.classList.add('has-error');
   }
-  return errors;
+  // 照表單由上而下的順序交回：送出時焦點落在第一個有錯的欄位。電話的提醒是後補的，
+  // 不重排會排到生日、國籍後面，焦點就跳過上面已經紅了的電話。
+  return {
+    ...Object.fromEntries(
+      Object.keys(FIELD_UI)
+        .filter((field) => errors[field] !== undefined)
+        .map((field) => [field, errors[field]])
+    ),
+    ...errors
+  };
 }
 
 // 送出鈕刻意保持可按。停用的按鈕不會說明「為什麼不能按」，使用者只能自己猜；
@@ -2090,11 +2099,18 @@ if (apiMode) {
 
 // 頁首在窄寬會折成兩列（320 寬 108px）：捲動對齊與黏頂狀態列用實際高度，焦點才不被蓋住。
 // 寫成行內樣式：用固定高度的那兩條在 clinic-booking.css（官網凍結檔），不能改。
-new ResizeObserver(() => {
+// 頁首佔了畫面四分之一以上（字放大）就不黏、跟著內容捲走（styles.css），這時捲動
+// 對齊與狀態列也不必讓出它的高度。換步驟的捲動看 position，不黏時當作 0。
+const fitHeader = () => {
   const height = header.offsetHeight;
-  document.documentElement.style.scrollPaddingTop = `calc(${height}px + var(--space-xs))`;
-  elements['patient-status'].style.top = `calc(${height}px + var(--space-2xs))`;
-}).observe(header);
+  const scrolls = height > window.innerHeight / 4;
+  document.body.toggleAttribute('data-header-scrolls', scrolls);
+  const room = scrolls ? 0 : height;
+  document.documentElement.style.scrollPaddingTop = `calc(${room}px + var(--space-xs))`;
+  elements['patient-status'].style.top = `calc(${room}px + var(--space-2xs))`;
+};
+new ResizeObserver(fitHeader).observe(header);
+window.addEventListener('resize', fitHeader);
 
 // 載入前先留版面，避免資料到達時跳動（CLS）：線上模式先顯示流程與預設公告
 //（標題與內文和資料到達後同高）。
