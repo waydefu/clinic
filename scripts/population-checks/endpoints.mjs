@@ -21,11 +21,13 @@ const HTTP_DECORATORS = new Set(
   'Get Post Put Patch Delete All Head Options Search Sse'.split(' ')
 );
 // 掛在處理器上、但不會讓方法變成端點的裝飾器。
-// `?ReadableDuringMaintenance` 是專案自己的裝飾器（不是從 @nestjs/common 匯入，
-// 所以帶 `?`）：只標記「暫停預約頁時員工仍可讀」，不改變路由。
+// `?ReadableDuringMaintenance`、`?SignOutDuringMaintenance` 是專案自己的裝飾器
+// （不是從 @nestjs/common 匯入，所以帶 `?`）：只標記「暫停預約頁時員工仍可讀」與
+// 「仍可登出」，不改變路由。
 const NEUTRAL_DECORATORS = new Set([
   ...'HttpCode Header UseGuards UseInterceptors UseFilters'.split(' '),
-  '?ReadableDuringMaintenance'
+  '?ReadableDuringMaintenance',
+  '?SignOutDuringMaintenance'
 ]);
 const INPUT_RULES = { Body: 'body', Query: 'query', Param: 'param' };
 // 沒有輸入資料、不需要 schema 的參數裝飾器；其他沒有規則的一律算不認得。

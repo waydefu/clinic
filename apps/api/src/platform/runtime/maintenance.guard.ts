@@ -15,6 +15,7 @@ import { MAINTENANCE_GATE, type MaintenanceGate } from './maintenance-gate.js';
 import { NO_STORE_CACHE_CONTROL } from './no-store.interceptor.js';
 
 const READABLE_DURING_MAINTENANCE = 'clinic:readable-during-maintenance';
+const SIGN_OUT_DURING_MAINTENANCE = 'clinic:sign-out-during-maintenance';
 /** Present only on a response served while the booking page is paused. */
 export const MAINTENANCE_RESPONSE_HEADER = 'X-Clinic-Maintenance';
 
@@ -31,6 +32,20 @@ export const ReadableDuringMaintenance = (): CustomDecorator =>
 /** For the test that pins which handlers carry the mark. */
 export function isReadableDuringMaintenance(handler: object): boolean {
   return Reflect.getMetadata(READABLE_DURING_MAINTENANCE, handler) === true;
+}
+
+/**
+ * Marks the staff sign-out (DELETE only). Staff may read while the booking page
+ * is paused, so they can end that session in the same states: open or an
+ * explicit pause, and 503 when the control cannot be read, as for the reads.
+ * Only the sign-out carries it; it is not a general write exemption.
+ */
+export const SignOutDuringMaintenance = (): CustomDecorator =>
+  SetMetadata(SIGN_OUT_DURING_MAINTENANCE, true);
+
+/** For the test that pins which handlers carry the mark. */
+export function isSignOutDuringMaintenance(handler: object): boolean {
+  return Reflect.getMetadata(SIGN_OUT_DURING_MAINTENANCE, handler) === true;
 }
 
 /** Set on the request by the guard when it admitted a read during a pause. */
@@ -83,6 +98,17 @@ export class MaintenanceGuard implements CanActivate {
       .getResponse<{ header(name: string, value: string): unknown }>();
     // Guards run before interceptors, including on a rejected admission.
     reply.header('Cache-Control', NO_STORE_CACHE_CONTROL);
+    if (
+      request.method === 'DELETE' &&
+      this.gate.readState !== undefined &&
+      this.reflector.get<boolean | undefined>(
+        SIGN_OUT_DURING_MAINTENANCE,
+        context.getHandler()
+      ) === true
+    ) {
+      await this.gate.readState();
+      return true;
+    }
     // GET only: HEAD and every write keep the full gate.
     if (
       request.method === 'GET' &&

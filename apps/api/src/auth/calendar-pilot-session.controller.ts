@@ -41,7 +41,10 @@ import {
 } from '../platform/runtime/c1-firebase-auth-domain.js';
 import { CALENDAR_PILOT_SESSIONS } from '../calendar/calendar-pilot.tokens.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
-import { ReadableDuringMaintenance } from '../platform/runtime/maintenance.guard.js';
+import {
+  ReadableDuringMaintenance,
+  SignOutDuringMaintenance
+} from '../platform/runtime/maintenance.guard.js';
 
 interface HeaderReply {
   header(name: string, value: string): void;
@@ -165,6 +168,7 @@ export class CalendarPilotSessionController {
   }
 
   @Delete()
+  @SignOutDuringMaintenance()
   public async destroy(
     @Headers('cookie') cookieHeader: string | undefined,
     @Res({ passthrough: true }) reply: HeaderReply
