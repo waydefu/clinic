@@ -729,6 +729,7 @@ h3 {
   );
   content: '';
   display: inline-block;
+  forced-color-adjust: none;
   height: 0.9em;
   margin-right: var(--space-3xs);
   width: 0.14em;
@@ -1142,6 +1143,7 @@ textarea {
 .booking-back .back-arrow {
   display: flex;
   font-size: var(--text-md);
+  translate: 0 0.08em;
   transition: transform var(--motion-fast) var(--ease-standard);
 }
 .booking-back:hover .back-arrow {
@@ -1837,14 +1839,9 @@ body:not(.patient-body) .patient-footer {
   padding: var(--space-2xs) var(--space-2xs);
   white-space: nowrap;
 }
-.status-chip.is-available,
 .status-chip.status-confirmed {
   background: var(--forest-light);
   color: var(--forest-dark);
-}
-.status-chip.is-reserved {
-  background: var(--neutral-soft);
-  color: var(--neutral-text);
 }
 .status-chip.status-completed {
   background: var(--info-soft);
@@ -2168,7 +2165,7 @@ label:has(> input[type='radio']) {
 /* ---- 時段選擇：時間以 chip 呈現 ---- */
 .slot-chip-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
   gap: var(--space-2xs);
 }
 .slot-chip {

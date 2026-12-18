@@ -1482,6 +1482,69 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(status).not.toContainText('還有沒存的內容');
   });
 
+  test('強制色彩模式：未勾的備註標籤不畫勾、已勾的畫勾', async ({ page }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await login(page);
+    await createBooking(page);
+    await showAllAppointments(page);
+    const card = page.locator('[data-appointment-card]').first();
+    await openCard(card);
+    const tag = card.locator('.appt-tags-pick .tag-option').first();
+    const mark = () =>
+      tag.evaluate((el) => {
+        const s = getComputedStyle(el, '::before');
+        return {
+          content: s.content,
+          visibility: s.visibility,
+          width: s.borderBottomWidth,
+          color: s.borderBottomColor
+        };
+      });
+    // 強制色彩會換掉作者設的邊框色，所以未勾時不能靠透明邊框藏勾。
+    expect((await mark()).content).toBe('none');
+    await tag.click();
+    const checked = await mark();
+    expect(checked).toMatchObject({ visibility: 'visible', width: '2px' });
+    expect(checked.content).not.toBe('none');
+    expect(checked.color).not.toBe('rgba(0, 0, 0, 0)');
+  });
+
+  test('強制色彩模式：錯誤驚嘆號仍看得見，成功勾（邊框畫的）也在', async ({
+    page
+  }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await login(page);
+    // 驚嘆號是漸層，強制色彩會丟掉背景圖；要用 forced-color-adjust 保住。
+    const probe = await page.evaluate(() => {
+      const make = (html: string) => {
+        const host = document.createElement('div');
+        host.innerHTML = html;
+        document.body.append(host);
+        return host.firstElementChild as Element;
+      };
+      const read = (el: Element) => {
+        const s = getComputedStyle(el, '::before');
+        return {
+          image: s.backgroundImage,
+          width: s.width,
+          border: s.borderBottomStyle + ' ' + s.borderBottomWidth
+        };
+      };
+      return {
+        fieldError: read(make('<p class="field-error">合成錯誤</p>')),
+        statusError: read(
+          make('<p class="form-status" data-state="error">合成錯誤</p>')
+        ),
+        statusOk: read(
+          make('<p class="form-status" data-state="success">合成成功</p>')
+        )
+      };
+    });
+    expect(probe.fieldError.image).not.toBe('none');
+    expect(probe.statusError.image).not.toBe('none');
+    expect(probe.statusOk.border).toBe('solid 2px');
+  });
+
   test('「今天」清單把客人改到別天：卡片不當成沒存，再打開不會留著改期面板', async ({
     page
   }) => {
