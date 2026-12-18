@@ -128,7 +128,7 @@
 - **網頁 8 分鐘沿用**：`REAUTH_REUSE_MS` 在第一步到第三步之間保留，伺服器的 10 分鐘上限照舊；第三步時刪除。這是 `DEMO-FOLLOWUP-2026-12-15` 要求的結論。
 - **接受的取捨**：登入只剩 Google 帳號一道。請診所替每個員工的 Google 帳號開兩步驟驗證、離座鎖電腦、共用電腦不保留主管的 Google 登入；登出系統不等於登出 Google。員工閒置自動登出排在 12/25 之後。
 - **取代**：`STAFF-SESSION-12H-2026-10-03` 與「2026-11-09 員工 session 時效」的「登入維持 Google＋TOTP」及「敏感操作要求 10 分鐘內 fresh Google＋TOTP」，自切換第三步起改依本條；在那之前照舊。ADR-0010「legal hold 不要求重新驗證」改依本條。
-- **安全掃描例外**：驗證碼依 RFC 6238 用 HMAC-SHA1（手機驗證器的預設）。負責人 2026-12-18 同意 Semgrep 只對 `packages/domain/src/step-up.node.ts` 產生驗證碼的那一行放行 `clinic.javascript.weak-cryptography`；其他地方的 SHA-1 照樣擋，規則本身不改。
+- **安全掃描例外**：驗證碼依 RFC 6238 用 HMAC-SHA1（手機驗證器的預設）。負責人 2026-12-18 同意 Semgrep 只對 `packages/domain/src/step-up.node.ts` 產生驗證碼的那一行放行 `clinic.javascript.weak-cryptography`；其他地方的 SHA-1 照樣擋，規則本身不改。負責人同日同意掃描證據改用核准清單 `security/sast-approved-suppressions.json`：每個原始碼內的抑制都要在清單上有一筆同規則、同檔案的條目，一筆只能對一個結果；清單外的抑制、同檔案第二個抑制、沒有對應結果的條目都擋下。新增條目要先在本登記簿記下負責人的核准。
 - **不授權**：部署、雲端變更、建立金鑰或權限、真實資料。
 - Status: approved（負責人 2026-12-17 同意合併；標「待確認」的細節尚未逐項確認）
 

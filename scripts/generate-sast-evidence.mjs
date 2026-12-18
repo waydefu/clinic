@@ -32,7 +32,8 @@ const DEFAULT_PATHS = {
   json: 'output/evidence/semgrep-results.json',
   sarif: 'output/evidence/semgrep-results.sarif',
   exitCode: 'output/evidence/semgrep-exit-code.txt',
-  version: 'output/evidence/semgrep-version.txt'
+  version: 'output/evidence/semgrep-version.txt',
+  approvedSuppressions: 'security/sast-approved-suppressions.json'
 };
 
 function parseJson(raw) {
@@ -83,6 +84,122 @@ function parseRuleManifest(raw, expectedCount) {
     };
 
   return { valid: true, error: null, entries, sha256: sha256(raw) };
+}
+
+// 原始碼裡的 nosemgrep 註解會讓 Semgrep 把那筆結果從 JSON 拿掉，但在 SARIF 留下並
+// 標成 inSource 抑制。只有登記在 security/sast-approved-suppressions.json、並由負責人
+// 在決策登記簿核准的抑制才算數，而且每筆條目剛好對應一個被抑制的結果：清單外的
+// 抑制、同一條目被第二個結果用到、或條目已經沒有對應的結果，都會擋下。比對用規則
+// 與檔案，不用行號——檔案上方的無關修改不該讓檢查變紅。
+const SUPPRESSION_RULE_ID = /^[A-Za-z0-9._-]+$/u;
+const SUPPRESSION_PATH = /^[A-Za-z0-9._@-]+(?:\/[A-Za-z0-9._@-]+)*$/u;
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
+
+function suppressionKey(ruleId, path) {
+  return JSON.stringify([ruleId, path]);
+}
+
+function nonEmptyString(value) {
+  return typeof value === 'string' && value.trim() !== '';
+}
+
+function parseApprovedSuppressions(raw) {
+  const invalid = (error) => ({
+    valid: false,
+    error,
+    entries: [],
+    sha256: raw === null ? null : sha256(raw)
+  });
+  const parsed = parseJson(raw);
+  if (parsed.error !== null) return invalid(parsed.error);
+
+  const list = parsed.value?.suppressions;
+  if (parsed.value?.schemaVersion !== 1 || !Array.isArray(list))
+    return invalid('invalid-shape');
+
+  const keys = new Set();
+  for (const entry of list) {
+    if (
+      typeof entry?.ruleId !== 'string' ||
+      !SUPPRESSION_RULE_ID.test(entry.ruleId) ||
+      typeof entry.path !== 'string' ||
+      !SUPPRESSION_PATH.test(entry.path) ||
+      entry.path.split('/').some((part) => part === '.' || part === '..') ||
+      !nonEmptyString(entry.approvalId) ||
+      typeof entry.approvedOn !== 'string' ||
+      !ISO_DATE.test(entry.approvedOn) ||
+      !nonEmptyString(entry.reason)
+    )
+      return invalid('invalid-entries');
+    const key = suppressionKey(entry.ruleId, entry.path);
+    if (keys.has(key)) return invalid('duplicate-entries');
+    keys.add(key);
+  }
+
+  return {
+    valid: true,
+    error: null,
+    entries: list.map(({ ruleId, path, approvalId, approvedOn }) => ({
+      ruleId,
+      path,
+      approvalId,
+      approvedOn
+    })),
+    sha256: sha256(raw)
+  };
+}
+
+// 回傳 null＝沒被抑制；undefined＝抑制的寫法不是 Semgrep 的 inSource（例如
+// external、被拒絕的抑制），當成證據不一致。
+function suppressionOf(result) {
+  const suppressions = result?.suppressions;
+  if (
+    suppressions === undefined ||
+    (Array.isArray(suppressions) && suppressions.length === 0)
+  )
+    return null;
+  if (
+    !Array.isArray(suppressions) ||
+    suppressions.some(
+      (item) =>
+        item?.kind !== 'inSource' ||
+        (item.status !== undefined && item.status !== 'accepted')
+    )
+  )
+    return undefined;
+
+  const location = result.locations?.[0]?.physicalLocation;
+  const uri = location?.artifactLocation?.uri;
+  return {
+    ruleId: typeof result.ruleId === 'string' ? result.ruleId : null,
+    path: typeof uri === 'string' ? uri.replace(/^\.\//u, '') : null,
+    startLine: Number.isInteger(location?.region?.startLine)
+      ? location.region.startLine
+      : null
+  };
+}
+
+function reviewSuppressions(suppressed, entries) {
+  const remaining = new Map(
+    entries.map((entry) => [suppressionKey(entry.ruleId, entry.path), entry])
+  );
+  const approved = [];
+  const unapproved = [];
+  for (const result of suppressed) {
+    const key = suppressionKey(result.ruleId, result.path);
+    const entry = remaining.get(key);
+    if (entry === undefined) {
+      unapproved.push(result);
+      continue;
+    }
+    remaining.delete(key);
+    approved.push({ ...result, approvalId: entry.approvalId });
+  }
+  return {
+    approved,
+    unapproved,
+    unusedApprovals: [...remaining.values()]
+  };
 }
 
 function summarizeRules({ env, ruleFiles, ruleManifestRaw }) {
@@ -215,6 +332,7 @@ function sarifSummary(raw) {
   }
 
   const levels = {};
+  const suppressed = [];
   let resultCount = 0;
   let ruleCount = 0;
   for (const run of document.runs) {
@@ -252,6 +370,17 @@ function sarifSummary(raw) {
 
     ruleCount += run.tool.driver.rules.length;
     for (const result of run.results ?? []) {
+      const suppression = suppressionOf(result);
+      if (suppression === undefined)
+        return {
+          valid: false,
+          error: 'invalid-suppressions',
+          resultCount: 0,
+          runCount: document.runs.length,
+          ruleCount: 0,
+          levels: {}
+        };
+      if (suppression !== null) suppressed.push(suppression);
       resultCount += 1;
       const level = String(result?.level ?? 'unspecified');
       levels[level] = (levels[level] ?? 0) + 1;
@@ -264,7 +393,8 @@ function sarifSummary(raw) {
     resultCount,
     runCount: document.runs.length,
     ruleCount,
-    levels
+    levels,
+    suppressed
   };
 }
 
@@ -274,7 +404,9 @@ function classify({
   json,
   sarif,
   engineVersion,
-  rules
+  rules,
+  approvedSuppressions,
+  suppressionReview
 }) {
   if (!rules.valid)
     return { conclusion: 'failure', reason: 'invalid-evidence' };
@@ -291,7 +423,9 @@ function classify({
     engineVersion.length === 0 ||
     !json.valid ||
     !sarif.valid ||
-    json.findings.length !== sarif.resultCount ||
+    !approvedSuppressions.valid ||
+    // JSON 不含被抑制的結果，SARIF 含；扣掉抑制的筆數後兩邊必須一致。
+    json.findings.length !== sarif.resultCount - sarif.suppressed.length ||
     sarif.ruleCount !== rules.configuredRuleCount
   )
     return { conclusion: 'failure', reason: 'invalid-evidence' };
@@ -302,6 +436,12 @@ function classify({
 
   if (json.errors.length > 0 || exitCode >= 2)
     return { conclusion: 'failure', reason: 'scanner-error' };
+
+  if (suppressionReview.unapproved.length > 0)
+    return { conclusion: 'failure', reason: 'unapproved-suppression' };
+
+  if (suppressionReview.unusedApprovals.length > 0)
+    return { conclusion: 'failure', reason: 'stale-suppression-approval' };
 
   if (json.findings.length > 0 && exitCode === 1)
     return { conclusion: 'failure', reason: 'findings' };
@@ -320,11 +460,19 @@ export function createSastEvidence({
   exitCodeRaw = null,
   versionRaw = null,
   ruleFiles = [],
-  ruleManifestRaw = null
+  ruleManifestRaw = null,
+  approvedSuppressionsRaw = null
 }) {
   const json = semgrepJsonSummary(jsonRaw);
   const sarif = sarifSummary(sarifRaw);
   const rules = summarizeRules({ env, ruleFiles, ruleManifestRaw });
+  const approvedSuppressions = parseApprovedSuppressions(
+    approvedSuppressionsRaw
+  );
+  const suppressionReview = reviewSuppressions(
+    sarif.valid ? sarif.suppressed : [],
+    approvedSuppressions.entries
+  );
   const exitCode = parseExitCode(exitCodeRaw);
   const engineVersion = versionRaw?.trim() ?? '';
   const scanOutcome = env.SAST_SCAN_OUTCOME ?? 'missing';
@@ -334,7 +482,9 @@ export function createSastEvidence({
     json,
     sarif,
     engineVersion,
-    rules
+    rules,
+    approvedSuppressions,
+    suppressionReview
   });
   const repository = env.GITHUB_REPOSITORY ?? 'unknown/unknown';
   const runId = env.GITHUB_RUN_ID ?? 'unknown';
@@ -358,6 +508,14 @@ export function createSastEvidence({
       mode: 'oss-only'
     },
     rules,
+    approvedSuppressions: {
+      path:
+        env.SAST_APPROVED_SUPPRESSIONS ?? DEFAULT_PATHS.approvedSuppressions,
+      valid: approvedSuppressions.valid,
+      error: approvedSuppressions.error,
+      sha256: approvedSuppressions.sha256,
+      entries: approvedSuppressions.entries.length
+    },
     scan: {
       stepOutcome: scanOutcome,
       exitCode,
@@ -371,7 +529,9 @@ export function createSastEvidence({
       sarifRuns: sarif.valid ? sarif.runCount : null,
       sarifResults: sarif.valid ? sarif.resultCount : null,
       sarifRules: sarif.valid ? sarif.ruleCount : null,
-      sarifLevels: sarif.valid ? sarif.levels : {}
+      sarifLevels: sarif.valid ? sarif.levels : {},
+      suppressedInSource: sarif.valid ? sarif.suppressed.length : null,
+      suppressions: sarif.valid ? suppressionReview : null
     },
     githubCodeScanning: {
       uploadAttempted: false,
@@ -401,7 +561,11 @@ export function renderSastEvidenceSummary(evidence) {
         ? 'Semgrep produced one or more findings; this run is blocked.'
         : evidence.failureReason === 'scanner-error'
           ? 'Semgrep did not complete cleanly; this run is blocked.'
-          : 'The scan evidence is missing, malformed or inconsistent; this run is blocked.';
+          : evidence.failureReason === 'unapproved-suppression'
+            ? 'A finding was suppressed in source without a matching entry in the approved suppression list; this run is blocked.'
+            : evidence.failureReason === 'stale-suppression-approval'
+              ? 'An approved suppression no longer matches any suppressed finding; remove the entry. This run is blocked.'
+              : 'The scan evidence is missing, malformed or inconsistent; this run is blocked.';
 
   return [
     '# SAST verification evidence',
@@ -421,6 +585,11 @@ export function renderSastEvidenceSummary(evidence) {
     )}\``,
     `- Scan exit code: \`${safeMarkdown(evidence.scan.exitCode ?? 'missing')}\``,
     `- Findings: \`${safeMarkdown(evidence.scan.findings ?? 'unknown')}\``,
+    `- Suppressed in source: \`${safeMarkdown(
+      evidence.scan.suppressedInSource ?? 'unknown'
+    )}\` (approved list \`${safeMarkdown(
+      evidence.approvedSuppressions.path
+    )}\`, ${safeMarkdown(evidence.approvedSuppressions.entries)} entries)`,
     `- Scanner errors: \`${safeMarkdown(
       evidence.scan.scannerErrors ?? 'unknown'
     )}\``,
@@ -476,14 +645,24 @@ async function runCli() {
   const manifestPath =
     process.env.SAST_UPSTREAM_RULE_MANIFEST ??
     'security/semgrep/upstream-rules.txt';
-  const [jsonRaw, sarifRaw, exitCodeRaw, versionRaw, ruleManifestRaw] =
-    await Promise.all([
-      readOptional(process.env.SAST_JSON_PATH ?? DEFAULT_PATHS.json),
-      readOptional(process.env.SAST_SARIF_PATH ?? DEFAULT_PATHS.sarif),
-      readOptional(process.env.SAST_EXIT_CODE_PATH ?? DEFAULT_PATHS.exitCode),
-      readOptional(process.env.SAST_VERSION_PATH ?? DEFAULT_PATHS.version),
-      readOptional(manifestPath)
-    ]);
+  const [
+    jsonRaw,
+    sarifRaw,
+    exitCodeRaw,
+    versionRaw,
+    ruleManifestRaw,
+    approvedSuppressionsRaw
+  ] = await Promise.all([
+    readOptional(process.env.SAST_JSON_PATH ?? DEFAULT_PATHS.json),
+    readOptional(process.env.SAST_SARIF_PATH ?? DEFAULT_PATHS.sarif),
+    readOptional(process.env.SAST_EXIT_CODE_PATH ?? DEFAULT_PATHS.exitCode),
+    readOptional(process.env.SAST_VERSION_PATH ?? DEFAULT_PATHS.version),
+    readOptional(manifestPath),
+    readOptional(
+      process.env.SAST_APPROVED_SUPPRESSIONS ??
+        DEFAULT_PATHS.approvedSuppressions
+    )
+  ]);
   const parsedManifest = parseRuleManifest(
     ruleManifestRaw,
     Number.parseInt(process.env.SAST_EXPECTED_UPSTREAM_RULE_COUNT ?? '', 10)
@@ -506,7 +685,8 @@ async function runCli() {
     exitCodeRaw,
     versionRaw,
     ruleFiles,
-    ruleManifestRaw
+    ruleManifestRaw,
+    approvedSuppressionsRaw
   });
   const summary = renderSastEvidenceSummary(evidence);
 
