@@ -2917,7 +2917,7 @@ onRows('submit', async (event) => {
 
 // 欄位下方的中文說明，不用瀏覽器的驗證氣泡——瀏覽器是英文時氣泡就是英文（#8、D10）。
 // 說明放在欄位容器裡、label 後面（欄位正下方），用 aria-describedby 連到欄位：放在
-// label 裡會被併進欄位的名稱（N-b）。⚠ 是 aria-hidden，描述只讀說明文字。一組勾選
+// label 裡會被併進欄位的名稱（N-b）。圖示是 CSS 畫的，描述只讀說明文字。一組勾選
 // 或時段（fieldset）的說明放在 legend 下方、連到整組（workbench-10）。沒有 text 就收掉。
 function showFieldError(field, text, id = `${field.id}-error`) {
   document.getElementById(field.getAttribute('aria-describedby'))?.remove();
@@ -2928,15 +2928,12 @@ function showFieldError(field, text, id = `${field.id}-error`) {
     field.removeAttribute('aria-describedby');
     return false;
   }
+  // 驚嘆號圖示是 .field-error::before（CSS 畫，不進無障礙描述）。
   const error = Object.assign(document.createElement('span'), {
-    className: 'field-error field-error--icon',
-    id
+    className: 'field-error',
+    id,
+    textContent: text
   });
-  const icon = Object.assign(document.createElement('span'), {
-    textContent: '⚠ '
-  });
-  icon.setAttribute('aria-hidden', 'true');
-  error.append(icon, text);
   const group = field.matches('fieldset');
   if (group) field.querySelector('legend').after(error);
   else (label ?? field).after(error);
