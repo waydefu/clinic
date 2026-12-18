@@ -2125,6 +2125,19 @@ test.describe('身分欄位', () => {
     );
   });
 
+  // 審查 12/18：電話的提醒是後補的，送出時焦點跳過已經紅了的電話，落到下面的生日。
+  test('生日沒填、電話填市話、國籍沒選就送出：焦點落在最上面有錯的電話', async ({
+    page
+  }) => {
+    await page.locator('#patient-name').fill('焦點測試');
+    await page.locator('#patient-phone').fill('02-2577-0000');
+    await page.locator('#synthetic-confirmation').check();
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#patient-phone-error')).toBeVisible();
+    await expect(page.locator('#patient-birth-error')).toBeVisible();
+    await expect(page.locator('#patient-phone')).toBeFocused();
+  });
+
   test('沒選國籍時擋下送出並指出欄位', async ({ page }) => {
     await page.locator('#patient-name').fill('缺國籍');
     await page.locator('#patient-phone').fill('0933000111');

@@ -909,7 +909,16 @@ function showFieldErrors(only = touched) {
     elements[ui.input].setAttribute('aria-invalid', 'true');
     elements[ui.input].closest('label')?.classList.add('has-error');
   }
-  return errors;
+  // 照表單由上而下的順序交回：送出時焦點落在第一個有錯的欄位。電話的提醒是後補的，
+  // 不重排會排到生日、國籍後面，焦點就跳過上面已經紅了的電話。
+  return {
+    ...Object.fromEntries(
+      Object.keys(FIELD_UI)
+        .filter((field) => errors[field] !== undefined)
+        .map((field) => [field, errors[field]])
+    ),
+    ...errors
+  };
 }
 
 // 送出鈕刻意保持可按。停用的按鈕不會說明「為什麼不能按」，使用者只能自己猜；

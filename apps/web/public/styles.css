@@ -1412,6 +1412,41 @@ textarea {
     backdrop-filter: none;
   }
 }
+/* 頁首只在畫面夠高時黏在上方。字放大或手機橫拿時頁首會折成好幾行，黏著就佔掉大半
+   個畫面（盲測 12/18：320×568、字放大兩倍，頁首佔了 355px，內容只剩 210px）。
+   畫面高度不到 30 個字高時，把黏住的位置推到畫面外，頁首就跟著內容捲走。
+   用 top 而不是 position：rem 會跟著放大的字變大，媒體查詢量不到放大的字。 */
+.patient-body .patient-header {
+  top: min(0px, (100vh - 30rem) * 1000);
+  top: min(0px, (100svh - 30rem) * 1000);
+}
+/* 預約末碼是要在電話裡唸給櫃台聽的，和其他任務文字一樣大。 */
+.patient-body .code {
+  font-size: var(--text-body);
+}
+/* 初診／回診兩張卡：放大字時一張卡只剩幾個字寬，「初診」會被擠成直排。這一區窄到
+   12 個字寬以下時改成一張一列，放不下圖示和字就把字換到圖示下面。 */
+.patient-body .booking-choice-flow {
+  container: patient-choice / inline-size;
+}
+@container patient-choice (width < 12rem) {
+  .patient-body .service-choice-grid {
+    grid-template-columns: minmax(0, 1fr);
+  }
+  .patient-body .service-choice-compact {
+    flex-wrap: wrap;
+  }
+}
+/* 頁尾電話：號碼本身不在中間斷行（「0800-000-／913」），只在號碼和「（免付費）」
+   之間換行。畫面寬不到 12 個字寬（窄螢幕又放大字）時膠囊左右留白收到 0.1 個字寬，
+   號碼才放得下；一般字級照舊。 */
+.patient-body .patient-footer > .booking-footer a[href^='tel:'] {
+  flex-wrap: wrap;
+  padding-inline: clamp(0.1rem, (100vw - 12rem) * 0.1, var(--space-xs));
+}
+.patient-body .patient-footer .phone-number {
+  white-space: nowrap;
+}
 /* 按鈕與狀態標籤：一般字級放得下就整個一行（keep-all 不在中文字之間斷），只有比
    可用寬度還長（放大文字）時才在必要處換行，不撐寬頁面（#679，WCAG 1.4.10）。
    - anywhere：keep-all 下整句中文是一個詞，break-word 縮不了按鈕裡文字的 min-content。
