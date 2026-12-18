@@ -718,13 +718,13 @@ h3 {
 .form-status[data-state='error']::before,
 .field-error::before {
   background: linear-gradient(
-      transparent 20%,
-      currentColor 0 55%,
-      transparent 0 68%,
-      currentColor 0 78%,
+      transparent 12%,
+      currentColor 0 60%,
+      transparent 0 72%,
+      currentColor 0 88%,
       transparent 0
     )
-    50% / 0.12em 100% no-repeat;
+    50% / 0.14em 100% no-repeat;
   content: '';
   display: inline-block;
   height: 1em;
