@@ -2165,7 +2165,7 @@ label:has(> input[type='radio']) {
 /* ---- 時段選擇：時間以 chip 呈現 ---- */
 .slot-chip-row {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(6rem, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(5.5rem, 1fr));
   gap: var(--space-2xs);
 }
 .slot-chip {
