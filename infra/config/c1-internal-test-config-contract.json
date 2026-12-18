@@ -154,6 +154,29 @@
       "notes": "MAINTAINER-ROLE-2026-12-15. Optional maintainer (system_admin) allowlist; unset or empty means no maintainer. Must not share an address with the manager or front-desk allowlist. Never store the value in this contract or repository."
     },
     {
+      "name": "STAFF_STEP_UP_MODE",
+      "class": "NON_SECRET_CONFIG",
+      "requiredFor": ["api"],
+      "cloudRequired": false,
+      "allowedValues": ["firebase", "server"],
+      "notes": "STAFF-STEP-UP-2026-12-17. Unset means firebase (behaviour unchanged). Any other value stops startup. Changing it needs a new deployment."
+    },
+    {
+      "name": "STAFF_STEP_UP_ENROLLMENT",
+      "class": "NON_SECRET_CONFIG",
+      "requiredFor": ["api"],
+      "cloudRequired": false,
+      "allowedValues": ["true"],
+      "notes": "STAFF-STEP-UP-2026-12-17. Unset means authenticator enrollment is closed; keep it unset at the first deployment."
+    },
+    {
+      "name": "STAFF_STEP_UP_KMS_KEY",
+      "class": "NON_SECRET_CONFIG",
+      "requiredFor": ["api"],
+      "cloudRequired": false,
+      "notes": "STAFF-STEP-UP-2026-12-17. Full Cloud KMS cryptoKeys resource name (no version) that seals authenticator secrets; only the API service account may encrypt and decrypt with it. Unset: the API still starts and only enrollment and verification answer 503."
+    },
+    {
       "name": "INTERNAL_TEST_OUTBOX_EXECUTION",
       "class": "NON_SECRET_CONFIG",
       "requiredFor": ["worker"],

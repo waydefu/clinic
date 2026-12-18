@@ -5,6 +5,7 @@ import { APP_FILTER, APP_GUARD, APP_INTERCEPTOR } from '@nestjs/core';
 import { ApiSafetyModule } from './firestore/api-safety.module.js';
 import { ApiExceptionFilter } from './platform/errors/api-exception.filter.js';
 import { HealthController } from './health.controller.js';
+import { StaffStepUpModule } from './auth/step-up/staff-step-up.module.js';
 import { BusinessDeliveryModule } from './business-delivery/business-delivery.module.js';
 import { CalendarPilotModule } from './calendar/calendar-pilot.module.js';
 import { InternalTestBookingModule } from './internal-test-booking/internal-test-booking.module.js';
@@ -26,6 +27,7 @@ import { MaintenanceGuard } from './platform/runtime/maintenance.guard.js';
     ObservabilityModule,
     ApiSafetyModule,
     CalendarPilotModule,
+    StaffStepUpModule,
     BusinessDeliveryModule,
     InternalTestBookingModule.register()
   ],

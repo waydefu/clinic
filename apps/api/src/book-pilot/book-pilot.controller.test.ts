@@ -31,6 +31,7 @@ import {
   BOOK_PILOT_CLOCK,
   BOOK_PILOT_SETTINGS
 } from './book-pilot.tokens.js';
+import { firebaseModeGate } from '../../../../tests/helpers/firebase-mode-gate.js';
 
 const CREATE_BODY = {
   idempotencyKey: 'booking_request_0001',
@@ -197,7 +198,10 @@ function harnessModule(
             authorization,
             { next: () => 'appointment_harness_001' },
             { nowUtc: () => nowUtc },
-            { next: () => 'corr_harness_001' }
+            { next: () => 'corr_harness_001' },
+            undefined,
+            undefined,
+            firebaseModeGate()
           ),
         inject: [BOOK_PILOT_AUTHORIZATION]
       },

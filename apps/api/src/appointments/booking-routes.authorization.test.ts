@@ -45,6 +45,7 @@ import {
   AppointmentController
 } from './appointment.controller.js';
 import type { AppointmentRepositoryPort } from './appointment.repository-port.js';
+import { firebaseModeGate } from '../../../../tests/helpers/firebase-mode-gate.js';
 
 const NOW = '2029-11-15T09:00:00.000Z';
 const STARTS_AT = '2029-11-21T04:00:00.000Z';
@@ -306,7 +307,9 @@ const ids = { next: () => APPOINTMENT_ID };
           ids,
           clock,
           ids,
-          directory
+          directory,
+          undefined,
+          firebaseModeGate()
         )
     },
     {

@@ -83,7 +83,10 @@ function fixture(snapshot?: unknown, revision = 0) {
       observedSince: firstEligibleUseAt
     },
     repository,
-    { assertFresh: vi.fn(() => Promise.resolve()) },
+    {
+      assertFresh: vi.fn(() => Promise.resolve()),
+      assertServerStepUp: () => Promise.resolve(undefined)
+    },
     () => '2030-10-22T00:00:00.000Z'
   );
   return { repository, service };

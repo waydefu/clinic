@@ -44,6 +44,7 @@ import {
   WP_B2_RATE_LIMITER,
   WpB2RateLimiter
 } from '../platform/runtime/wp-b2-rate-limiter.js';
+import { firebaseModeGate } from '../../../../tests/helpers/firebase-mode-gate.js';
 
 const OPEN_INTERNAL_TEST_SETTINGS = {
   enabled: true,
@@ -194,7 +195,10 @@ function createHarnessModule(
             authorization,
             { next: () => 'appointment_harness_001' },
             { nowUtc: () => '2026-07-23T14:30:00.000Z' },
-            { next: () => 'corr_harness_001' }
+            { next: () => 'corr_harness_001' },
+            undefined,
+            undefined,
+            firebaseModeGate()
           ),
         inject: [APPOINTMENT_AUTHORIZATION]
       },

@@ -32,6 +32,9 @@ export class CalendarPilotSessionGuard implements CanActivate {
     @Inject(WP_B2_RATE_LIMITER) private readonly rateLimiter: WpB2RateLimiter
   ) {}
 
+  /** The step-up routes need the session id in every mode. */
+  protected readonly alwaysCarrySessionId: boolean = false;
+
   public async canActivate(context: ExecutionContext): Promise<boolean> {
     const request = context.switchToHttp().getRequest<ProtectedRequest>();
     const authentication = await authenticateRequest(
@@ -54,7 +57,15 @@ export class CalendarPilotSessionGuard implements CanActivate {
           if (typeof csrf !== 'string') throw new AuthenticationRequiredError();
           await this.sessions.assertCsrf(verified.sessionId, csrf);
         }
-        return { actorId: verified.actorId, actorRole: verified.actorRole };
+        return {
+          actorId: verified.actorId,
+          actorRole: verified.actorRole,
+          // Only the server step-up check reads it; `firebase` mode keeps the
+          // context exactly as it was.
+          ...(this.alwaysCarrySessionId || this.sessions.stepUpMode === 'server'
+            ? { sessionId: verified.sessionId }
+            : {})
+        };
       },
       { requiresCredential: true }
     );
@@ -62,4 +73,9 @@ export class CalendarPilotSessionGuard implements CanActivate {
     request.calendarPilotAuthentication = authentication;
     return true;
   }
+}
+
+/** Same checks as the session guard; also hands the session id to the route. */
+export class StepUpSessionGuard extends CalendarPilotSessionGuard {
+  protected override readonly alwaysCarrySessionId = true;
 }

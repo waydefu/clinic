@@ -89,6 +89,20 @@ export class RateLimitedError extends PlatformError {
   }
 }
 
+/** A step-up failure; the code is fixed and the message never says more. */
+export class StepUpError extends PlatformError {
+  public constructor(
+    public readonly apiCode:
+      | 'STEP_UP_REQUIRED'
+      | 'STEP_UP_NOT_ENROLLED'
+      | 'STEP_UP_LOCKED'
+      | 'STEP_UP_INVALID'
+  ) {
+    super('Step-up verification was refused.');
+    this.name = 'StepUpError';
+  }
+}
+
 export class ServiceUnavailableError extends PlatformError {
   public readonly apiCode = 'SERVICE_UNAVAILABLE' as const;
   public constructor(public readonly retryAfterSeconds?: number) {
@@ -297,7 +311,11 @@ export const HTTP_STATUS_BY_API_CODE: Record<ApiErrorCode, number> = {
   IDEMPOTENCY_MISMATCH: 409,
   RATE_LIMITED: 429,
   INTERNAL_ERROR: 500,
-  SERVICE_UNAVAILABLE: 503
+  SERVICE_UNAVAILABLE: 503,
+  STEP_UP_REQUIRED: 403,
+  STEP_UP_NOT_ENROLLED: 403,
+  STEP_UP_LOCKED: 403,
+  STEP_UP_INVALID: 403
 };
 
 /**
@@ -314,7 +332,11 @@ export const SAFE_MESSAGE_BY_API_CODE: Record<ApiErrorCode, string> = {
   IDEMPOTENCY_MISMATCH: '這個請求代碼已用於不同的內容，請以新的請求重試。',
   RATE_LIMITED: '操作過於頻繁，請稍後再試。',
   INTERNAL_ERROR: '系統發生非預期錯誤，請稍後再試。',
-  SERVICE_UNAVAILABLE: '服務暫時無法使用，請稍後再試。'
+  SERVICE_UNAVAILABLE: '服務暫時無法使用，請稍後再試。',
+  STEP_UP_REQUIRED: '這項操作需要先輸入驗證碼。',
+  STEP_UP_NOT_ENROLLED: '您還沒有設定驗證器，請洽負責人。',
+  STEP_UP_LOCKED: '驗證已暫時鎖定，請稍後再試。',
+  STEP_UP_INVALID: '驗證碼不正確，或這組已經用過，請輸入新的一組。'
 };
 
 const OPAQUE_CORRELATION = /^[A-Za-z0-9_-]{1,128}$/;

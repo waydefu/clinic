@@ -45,6 +45,12 @@ const privateCollections = [
   'calendar_invariant_runs',
   'calendar_pilot_candidates',
   'calendar_pilot_configuration',
+  'calendar_pilot_sessions',
+  'staff_step_up_factors',
+  'staff_step_up_pending',
+  'staff_step_up_permits',
+  'staff_step_up_attempts',
+  'staff_step_up_audit',
   'patients/opaque_parent/private_nested'
 ];
 const existingId = 'opaque_existing_fixture';

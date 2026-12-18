@@ -15,7 +15,11 @@ import type {
 import { evaluateAccess } from '../platform/authorization/rbac.js';
 import { AuthorizationDeniedError } from '../platform/errors/api-error.js';
 import type { BusinessDeliveryConfig } from './business-delivery.config.js';
-import type { FreshReauthenticationVerifier } from './reauthentication.js';
+import {
+  assertSensitive,
+  assertSensitiveServerOnly,
+  type SensitiveOperationCheck
+} from '../auth/step-up/sensitive-operation-gate.js';
 import { actorRefForUid } from './usage-events.js';
 
 export type BusinessExportRepositoryPort = Pick<
@@ -57,10 +61,7 @@ export class BusinessExportApplicationService {
   public constructor(
     private readonly config: BusinessDeliveryConfig,
     private readonly repository: BusinessExportRepositoryPort,
-    private readonly reauthentication: Pick<
-      FreshReauthenticationVerifier,
-      'assertFresh'
-    >,
+    private readonly reauthentication: SensitiveOperationCheck,
     private readonly nowUtc: () => string
   ) {}
 
@@ -83,12 +84,15 @@ export class BusinessExportApplicationService {
       maxDays: config.policy.export.maxRangeDays
     });
     const now = this.nowUtc();
-    await this.reauthentication.assertFresh({
-      idToken: reauthenticationToken,
-      actorId: authentication.actorId,
-      now,
-      maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
-    });
+    const stepUp = await assertSensitive(
+      this.reauthentication,
+      {
+        idToken: reauthenticationToken,
+        now,
+        maxAgeSeconds: config.policy.reauthenticationMaxAgeSeconds
+      },
+      authentication
+    );
     return this.repository.create({
       idempotencyKey: request.idempotencyKey,
       from: request.from,
@@ -96,6 +100,7 @@ export class BusinessExportApplicationService {
       startAt: range.startAt,
       endAt: range.endAt,
       actorRef: actorRefForUid(authentication.actorId),
+      ...(stepUp === undefined ? {} : { stepUp }),
       now,
       policy: config.policy
     });
@@ -136,10 +141,18 @@ export class BusinessExportApplicationService {
     this.enabledConfig();
     authorizeExport(authentication);
     if (!EXPORT_ID.test(exportId)) throw new NotFoundException();
+    const now = this.nowUtc();
+    // A file that was already made still asks for the code in `server` mode.
+    const stepUp = await assertSensitiveServerOnly(
+      this.reauthentication,
+      { now },
+      authentication
+    );
     const result = await this.repository.download(
       exportId,
       actorRefForUid(authentication.actorId),
-      this.nowUtc()
+      now,
+      ...(stepUp === undefined ? [] : [stepUp])
     );
     if (result === undefined) throw new NotFoundException();
     return result;

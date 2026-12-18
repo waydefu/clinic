@@ -260,6 +260,10 @@ describe('v1 API contracts', () => {
       'POLICY_ACCEPTANCE_REQUIRED',
       'RATE_LIMITED',
       'SERVICE_UNAVAILABLE',
+      'STEP_UP_INVALID',
+      'STEP_UP_LOCKED',
+      'STEP_UP_NOT_ENROLLED',
+      'STEP_UP_REQUIRED',
       'VALIDATION_FAILED'
     ]);
   });

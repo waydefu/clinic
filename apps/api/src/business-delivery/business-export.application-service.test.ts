@@ -102,7 +102,7 @@ function service(
   return new BusinessExportApplicationService(
     config,
     repository,
-    { assertFresh },
+    { assertFresh, assertServerStepUp: () => Promise.resolve(undefined) },
     () => NOW
   );
 }

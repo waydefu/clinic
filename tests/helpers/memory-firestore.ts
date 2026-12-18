@@ -94,6 +94,38 @@ function pick(
 export class MemoryFirestore {
   public constructor(public collections: MemoryCollections = {}) {}
 
+  /** Writes to a path matching this predicate make the whole commit fail. */
+  public failWrite: (path: string) => boolean = () => false;
+  private autoId = 0;
+
+  /** Step-up tests: seed a document by `collection/id` path. */
+  public seed(path: string, data: MemoryDocument): void {
+    assertNoUndefined(data, path);
+    const [collection, id] = path.split('/') as [string, string];
+    (this.collections[collection] ??= {})[id] = structuredClone(data);
+  }
+
+  /** Step-up tests: a copy of the document at `collection/id`, if any. */
+  public read(path: string): MemoryDocument | undefined {
+    const [collection, id] = path.split('/') as [string, string];
+    return structuredClone(this.collections[collection]?.[id]);
+  }
+
+  /** Step-up tests: every stored document keyed by `collection/id`. */
+  public get docs(): Map<string, MemoryDocument> {
+    return new Map(
+      Object.entries(this.collections).flatMap(([collection, bucket]) =>
+        Object.entries(bucket).map(
+          ([id, data]) => [`${collection}/${id}`, data] as const
+        )
+      )
+    );
+  }
+
+  public auditEvents(): MemoryDocument[] {
+    return Object.values(this.collections['staff_step_up_audit'] ?? {});
+  }
+
   /** The double implements only the calls the repositories under test make. */
   public asFirestore(): Firestore {
     return this as unknown as Firestore;
@@ -169,7 +201,10 @@ export class MemoryFirestore {
   public collection(name: string) {
     return {
       ...this.query(name, { filters: [], orders: [] }),
-      doc: (id: string) => this.reference(name, id)
+      doc: (id?: string) => {
+        this.autoId += 1;
+        return this.reference(name, id ?? `auto_${String(this.autoId)}`);
+      }
     };
   }
 
@@ -186,6 +221,7 @@ export class MemoryFirestore {
     body: (transaction: unknown) => Promise<T>
   ): Promise<T> {
     const writes: ((target: MemoryCollections) => void)[] = [];
+    const paths: string[] = [];
     const read = <R>(value: () => R): Promise<R> => {
       if (writes.length > 0)
         throw new Error('Firestore transactions read before they write.');
@@ -197,6 +233,7 @@ export class MemoryFirestore {
       apply: (current: MemoryDocument | undefined) => MemoryDocument
     ): void => {
       assertNoUndefined(data, ref.path);
+      paths.push(ref.path);
       writes.push((target) => {
         const bucket = (target[ref.collection] ??= {});
         bucket[ref.id] = apply(bucket[ref.id]);
@@ -232,11 +269,14 @@ export class MemoryFirestore {
           );
           return stored(Object.fromEntries(kept));
         }),
-      delete: (ref: Reference) =>
+      delete: (ref: Reference) => {
+        paths.push(ref.path);
         writes.push((target) => {
           delete target[ref.collection]?.[ref.id];
-        })
+        });
+      }
     });
+    if (paths.some(this.failWrite)) throw new Error('write failed');
     const committed = structuredClone(this.collections);
     for (const apply of writes) apply(committed);
     this.collections = committed;

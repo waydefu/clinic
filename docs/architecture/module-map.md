@@ -30,6 +30,7 @@
 | `patients/` | 找出或建立病人、合併、回診身分確認 | `patients`、查詢索引、`return_sessions` | `patient-directory.ts`（由預約流程呼叫） |
 | `calendar/` | 工作臺的日曆審核、日曆來源切換、Google 推播入口 | 待審項目與鏡像；存取在 `firestore/calendar-pilot.repository.ts`、`firestore/clinic-calendar-review.repository.ts` | `calendar-pilot.controller.ts`、`calendar-watch.controller.ts` |
 | `auth/` | 員工登入、7 天登入狀態、登出、登入次數限制 | `calendar_pilot_sessions` | `calendar-pilot-session.controller.ts` |
+| `auth/step-up/` | 員工敏感操作的驗證碼：綁定、驗證、立即結束、共用的敏感操作檢查（`STAFF-STEP-UP-2026-12-17`；預設 `firebase` 模式，行為不變） | `staff_step_up_factors`、`staff_step_up_pending`、`staff_step_up_permits`、`staff_step_up_attempts`、`staff_step_up_audit`，以及 session 上的驗證欄位 | `staff-step-up.controller.ts` |
 | `business-delivery/` | 匯出、保存期與刪除、終止返還、使用情形 | 匯出工作與分塊、刪除與終止紀錄、使用事件 | 同目錄各 `*.controller.ts` |
 | `platform/` | 權限表、錯誤格式、維護模式、次數限制、健康檢查與紀錄 | `rate_limit_state`、`authorization_denial_events` | 各模組共用 |
 | `idempotency/` | 重複送出時回同一個結果 | 由各 repository 在自己的交易內寫入 | 各 repository 共用 |
