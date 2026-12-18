@@ -2780,6 +2780,11 @@ dialog {
 
   font-size: var(--text-body);
 }
+/* 客人會讀的標籤也用內文字級：公告帶開頭那句、完成頁的「預約成立」。 */
+.patient-body .patient-announcement strong,
+.patient-body .status-chip {
+  font-size: var(--text-body);
+}
 /* 欄位填錯：字與框都是紅色，和灰色的說明分得開，和頁底的錯誤同一個顏色。 */
 .patient-body .field-error {
   color: var(--danger);

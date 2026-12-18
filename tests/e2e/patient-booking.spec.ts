@@ -1122,6 +1122,23 @@ test.describe('患者線上預約', () => {
       await page.setViewportSize({ width, height });
       await page.locator('[data-booking-type="initial"]').click();
       await page.locator('#patient-services [data-service]').first().click();
+      // 點看診項目會平滑捲到第二步。機器忙時這段捲動可能還沒停，會在下面的瞬間捲動
+      // 之後繼續把頁面拉走；先等連續兩格畫面的捲動位置不變。
+      await expect
+        .poll(() =>
+          page.evaluate(
+            () =>
+              new Promise<boolean>((resolve) => {
+                const before = window.scrollY;
+                requestAnimationFrame(() =>
+                  requestAnimationFrame(() =>
+                    resolve(window.scrollY === before)
+                  )
+                );
+              })
+          )
+        )
+        .toBe(true);
       await page.evaluate(() => {
         const calls: Array<string | undefined> = [];
         (window as unknown as { scrollCalls: typeof calls }).scrollCalls =
