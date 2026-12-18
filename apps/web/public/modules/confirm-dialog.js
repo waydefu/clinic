@@ -50,7 +50,7 @@ function ensureDialog() {
   // 有預設空白選項時理由是必選；漏選時在框內用中文說明，不靠瀏覽器的提示（#6、#8）。
   // 說明放在 label 外、用 aria-describedby 連到 select：放在 label 裡會被併進
   // select 的名稱（N-b）。
-  // ⚠ 是 aria-hidden：描述只讀「請選擇…」（styles.css 不再補 ::before）。
+  // 驚嘆號圖示是 .field-error::before（CSS 畫、content 為空字串）：描述只讀「請選擇…」。
   reasonError = document.createElement('span');
   reasonError.className = 'field-error';
   reasonError.id = 'confirm-dialog-reason-error';
