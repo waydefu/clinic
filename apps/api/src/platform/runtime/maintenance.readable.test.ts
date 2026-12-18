@@ -1,8 +1,17 @@
 import 'reflect-metadata';
 
-import { readFileSync } from 'node:fs';
-import { afterEach, describe, expect, it } from 'vitest';
-import { Controller, Delete, Get, Patch, Post, Put, Req } from '@nestjs/common';
+import { readdirSync, readFileSync } from 'node:fs';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import {
+  Controller,
+  Delete,
+  Get,
+  Module,
+  Patch,
+  Post,
+  Put,
+  Req
+} from '@nestjs/common';
 import { APP_FILTER, APP_GUARD, NestFactory } from '@nestjs/core';
 import {
   FastifyAdapter,
@@ -12,6 +21,7 @@ import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-contro
 
 import { AppointmentController } from '../../appointments/appointment.controller.js';
 import { CalendarPilotSessionController } from '../../auth/calendar-pilot-session.controller.js';
+import { CALENDAR_PILOT_SESSIONS } from '../../calendar/calendar-pilot.tokens.js';
 import { ConsultantController } from '../../consultants/consultant.controller.js';
 import { ContactController } from '../../contacts/contact.controller.js';
 import { ScheduleController } from '../../schedule/schedule.controller.js';
@@ -20,9 +30,11 @@ import {
   ControlledMaintenanceGate,
   MAINTENANCE_GATE
 } from './maintenance-gate.js';
+import { WP_B2_RATE_LIMITER } from './wp-b2-rate-limiter.js';
 import {
   assertStaffWhilePaused,
   isReadableDuringMaintenance,
+  isSignOutDuringMaintenance,
   MaintenanceGuard,
   ReadableDuringMaintenance
 } from './maintenance.guard.js';
@@ -209,6 +221,74 @@ describe('staff reads while the booking page is paused', () => {
   );
 });
 
+// Staff may read lists while the page is paused, so the same staff must be able
+// to end that session in the same state: a sign-out that answers 503 until the
+// pause ends leaves the screen asking them to retry (OWNER-ANSWERS-2026-12-17).
+describe('staff sign-out while the booking page is paused', () => {
+  let app: NestFastifyApplication | undefined;
+  afterEach(async () => {
+    await app?.close();
+    app = undefined;
+  });
+
+  async function boot(read: () => Promise<unknown>) {
+    const control = new SharedMaintenanceControl(read, () => NOW);
+    const revoke = vi.fn(async () => {});
+    @Module({
+      controllers: [CalendarPilotSessionController],
+      providers: [
+        { provide: CALENDAR_PILOT_SESSIONS, useValue: { revoke } },
+        { provide: WP_B2_RATE_LIMITER, useValue: {} },
+        {
+          provide: MAINTENANCE_GATE,
+          useValue: new ControlledMaintenanceGate(control)
+        },
+        { provide: APP_GUARD, useClass: MaintenanceGuard },
+        { provide: APP_FILTER, useClass: ApiExceptionFilter }
+      ]
+    })
+    class Harness {}
+    const instance = await NestFactory.create<NestFastifyApplication>(
+      Harness,
+      new FastifyAdapter({ logger: false }),
+      { logger: false }
+    );
+    app = instance;
+    instance.setGlobalPrefix('v1');
+    await instance.init();
+    await instance.getHttpAdapter().getInstance().ready();
+    const signOut = () =>
+      instance.inject({
+        method: 'DELETE',
+        url: '/v1/calendar-session',
+        headers: { cookie: '__session=opaque_cookie_fixture' }
+      });
+    return { revoke, signOut };
+  }
+
+  it.each([
+    ['paused', PAUSED],
+    ['open', OPEN]
+  ])('ends the session and clears the cookie when %s', async (_name, state) => {
+    const { revoke, signOut } = await boot(() => Promise.resolve(state));
+    const response = await signOut();
+    expect(response.statusCode).toBe(200);
+    expect(revoke).toHaveBeenCalledWith('opaque_cookie_fixture');
+    expect(String(response.headers['set-cookie'])).toContain('Max-Age=0');
+    expect(response.headers['x-clinic-maintenance']).toBeUndefined();
+  });
+
+  it('stays at 503 when the pause setting cannot be read, as the reads do', async () => {
+    const { revoke, signOut } = await boot(() =>
+      Promise.reject(new Error('synthetic failure'))
+    );
+    const response = await signOut();
+    expect(response.statusCode).toBe(503);
+    expect(response.body).not.toContain('synthetic failure');
+    expect(revoke).not.toHaveBeenCalled();
+  });
+});
+
 describe('which real handlers are readable during a pause', () => {
   const marked = (controller: { prototype: object }): string[] =>
     Object.getOwnPropertyNames(controller.prototype)
@@ -230,6 +310,28 @@ describe('which real handlers are readable during a pause', () => {
       'clientConfig',
       'me'
     ]);
+  });
+
+  it('lets only the staff sign-out end a session during a pause', () => {
+    const signOut = Object.getOwnPropertyNames(
+      CalendarPilotSessionController.prototype
+    ).filter((name) =>
+      isSignOutDuringMaintenance(
+        (CalendarPilotSessionController.prototype as Record<string, object>)[
+          name
+        ] as object
+      )
+    );
+    expect(signOut).toEqual(['destroy']);
+    const root = new URL('../../', import.meta.url);
+    const carriers = (readdirSync(root, { recursive: true }) as string[])
+      .filter((path) => path.endsWith('.ts') && !path.endsWith('.test.ts'))
+      .filter((path) =>
+        readFileSync(new URL(path, root), 'utf8').includes(
+          '@SignOutDuringMaintenance()'
+        )
+      );
+    expect(carriers).toEqual(['auth/calendar-pilot-session.controller.ts']);
   });
 
   it.each([

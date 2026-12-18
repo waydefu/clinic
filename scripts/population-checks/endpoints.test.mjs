@@ -303,22 +303,25 @@ describe('checkEndpoints', () => {
     expect(rules(run(file))).toContain(rule);
   });
 
-  it('keeps a ReadableDuringMaintenance mark from hiding an unchecked response', () => {
-    const marked = (body) => {
-      const file = controller(body);
-      file.content = file.content.replace(
-        '  @Post(',
-        '  @ReadableDuringMaintenance()\n  @Post('
-      );
-      return file;
-    };
-    expect(
-      rules(run(marked('    return admitResponse(ResSchema, 1);')))
-    ).toEqual([]);
-    expect(rules(run(marked('    return await this.s.run();')))).toEqual([
-      'response'
-    ]);
-  });
+  it.each(['ReadableDuringMaintenance', 'SignOutDuringMaintenance'])(
+    'keeps a %s mark from hiding an unchecked response',
+    (mark) => {
+      const marked = (body) => {
+        const file = controller(body);
+        file.content = file.content.replace(
+          '  @Post(',
+          `  @${mark}()\n  @Post(`
+        );
+        return file;
+      };
+      expect(
+        rules(run(marked('    return admitResponse(ResSchema, 1);')))
+      ).toEqual([]);
+      expect(rules(run(marked('    return await this.s.run();')))).toEqual([
+        'response'
+      ]);
+    }
+  );
 
   it('finds endpoints in a class without a plain @Controller', () => {
     const file = controller('    return await this.s.run();');
