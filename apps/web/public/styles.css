@@ -1412,13 +1412,11 @@ textarea {
     backdrop-filter: none;
   }
 }
-/* 頁首只在畫面夠高時黏在上方。字放大或手機橫拿時頁首會折成好幾行，黏著就佔掉大半
-   個畫面（盲測 12/18：320×568、字放大兩倍，頁首佔了 355px，內容只剩 210px）。
-   畫面高度不到 30 個字高時，把黏住的位置推到畫面外，頁首就跟著內容捲走。
-   用 top 而不是 position：rem 會跟著放大的字變大，媒體查詢量不到放大的字。 */
-.patient-body .patient-header {
-  top: min(0px, (100vh - 30rem) * 1000);
-  top: min(0px, (100svh - 30rem) * 1000);
+/* 頁首佔了畫面四分之一以上（字放大時會折成好幾行）就不黏在上方，跟著內容捲走：
+   盲測 12/18 在 320×568、字放大兩倍時頁首佔了 355px，內容只剩 210px。
+   由 patient-app.js 量實際高度後標記。 */
+.patient-body[data-header-scrolls] .patient-header {
+  position: static;
 }
 /* 預約末碼是要在電話裡唸給櫃台聽的，和其他任務文字一樣大。 */
 .patient-body .code {
