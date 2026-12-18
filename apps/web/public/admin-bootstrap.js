@@ -2097,11 +2097,25 @@ elements['reset-state'].addEventListener('click', async () => {
   });
 });
 
+// 那一頁的程式還沒載入時先打開（馬上看得到那一頁），載好後 openBooking 會再打開一次。
+let openedWhileLoading = false;
+
 function openBookingWorkflow({ focusFirstField = false } = {}) {
+  const settling = openedWhileLoading && booking !== undefined;
+  openedWhileLoading = booking === undefined;
   openPanel('booking-section');
   // 只捲一次（workbench-15）。Alt+N 是鍵盤操作，瞬間到位，交給 focus() 確保欄位在
   // 畫面內；點擊時可平滑捲動，focus 就不能再捲，否則會打斷它。
   window.setTimeout(() => {
+    // 載好後的那一次：表單一出現就點進欄位的人，焦點不搶回標題、也不再捲動，否則正在
+    // 打的字會打到標題上（12/18 CI：WebKit 偶發姓名沒打進去）。
+    const active = document.activeElement;
+    if (
+      settling &&
+      active !== elements['booking-heading'] &&
+      elements['booking-workflow'].contains(active)
+    )
+      return;
     scrollToElement(
       elements['booking-section'],
       'start',
