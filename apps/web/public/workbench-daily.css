@@ -1118,36 +1118,6 @@
 .today-head .today-create {
   margin-left: 0;
 }
-.today-step,
-.today-pick {
-  align-items: center;
-  background: var(--surface);
-  border: 1px solid var(--field-border);
-  border-radius: var(--radius-sm);
-  color: var(--ink);
-  cursor: pointer;
-  display: inline-flex;
-  font: inherit;
-  gap: var(--space-2xs);
-  justify-content: center;
-  min-height: var(--control-height-md);
-  min-width: var(--control-height-md);
-  padding: 0 var(--space-2xs);
-}
-.today-pick {
-  padding: 0 var(--space-xs);
-}
-.today-step:hover,
-.today-pick:hover {
-  background: var(--tint-quiet-1);
-}
-/* 藏起來的原生日期欄：命中區仍要 44px（手機矩陣的 target44）。 */
-#today-date {
-  height: var(--control-height-md);
-  min-width: var(--control-height-md);
-  width: var(--control-height-md);
-}
-
 /* 放大字時整個日期一起換行，不從數字中間斷。 */
 #overview-date {
   display: inline-block;
