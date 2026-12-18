@@ -12,6 +12,12 @@ export const ApiErrorCodeSchema = z.enum([
   'POLICY_ACCEPTANCE_REQUIRED',
   'RATE_LIMITED',
   'SERVICE_UNAVAILABLE',
+  // Staff step-up (STAFF-STEP-UP-2026-12-17): 403, never 401, so a wrong code
+  // is not mistaken for a lost login.
+  'STEP_UP_INVALID',
+  'STEP_UP_LOCKED',
+  'STEP_UP_NOT_ENROLLED',
+  'STEP_UP_REQUIRED',
   'VALIDATION_FAILED'
 ]);
 

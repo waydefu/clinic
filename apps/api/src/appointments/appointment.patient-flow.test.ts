@@ -60,6 +60,7 @@ import { RateLimitedError } from '../platform/errors/api-error.js';
 import { DomainError } from '@beauessence/domain';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
+import { firebaseModeGate } from '../../../../tests/helpers/firebase-mode-gate.js';
 
 type CryptoModule = typeof import('node:crypto');
 
@@ -314,7 +315,9 @@ describe('accountless booking and return lookup HTTP', () => {
               { next: () => `opaque_${++n}` },
               { nowUtc: () => '2026-07-23T14:30:00.000Z' },
               { next: () => 'corr_harness_001' },
-              patients
+              patients,
+              undefined,
+              firebaseModeGate()
             ),
           inject: [APPOINTMENT_AUTHORIZATION]
         },

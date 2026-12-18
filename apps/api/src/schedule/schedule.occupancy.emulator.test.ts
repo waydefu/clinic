@@ -47,6 +47,7 @@ import {
   INTERNAL_TEST_BOOKING_SETTINGS
 } from '../internal-test-booking/internal-test-booking.tokens.js';
 import { WP_B2_RATE_LIMITER } from '../platform/runtime/wp-b2-rate-limiter.js';
+import { firebaseModeGate } from '../../../../tests/helpers/firebase-mode-gate.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -152,7 +153,10 @@ function occupancyHarnessModule(
             authorization,
             { next: () => APPOINTMENT_ID },
             clock,
-            { next: () => 'corr_http_occupancy_001' }
+            { next: () => 'corr_http_occupancy_001' },
+            undefined,
+            undefined,
+            firebaseModeGate()
           )
       },
       {

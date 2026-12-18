@@ -97,10 +97,16 @@ export const RETENTION_COLLECTIONS = {
   log: 'bd_retention_log'
 } as const;
 
+import {
+  stepUpRecordFields,
+  type StepUpReceipt
+} from '../auth/step-up/sensitive-operation-gate.js';
 const MAX_TRANSACTION_WRITES = 400;
 const OPAQUE_REQUEST_PREFIX = 'retention_';
 
 interface RetentionCommand {
+  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
+  readonly stepUp?: StepUpReceipt;
   readonly idempotencyKey: string;
   readonly patientId: string;
   readonly actorRef: string;
@@ -143,6 +149,8 @@ interface StoredRetentionLog {
   readonly requestHash: string;
   readonly result: unknown;
   readonly reasonCode?: RetentionReasonCode;
+  readonly stepUpId?: string;
+  readonly factorVersion?: number;
 }
 
 function sha256(value: string): string {
@@ -193,6 +201,8 @@ function writeLog(
     readonly requestHash: string;
     readonly result: unknown;
     readonly reasonCode?: RetentionReasonCode;
+    readonly stepUpId?: string;
+    readonly factorVersion?: number;
   }
 ): void {
   const record: StoredRetentionLog = {
@@ -203,7 +213,10 @@ function writeLog(
     at: input.at,
     requestHash: input.requestHash,
     result: input.result,
-    ...(input.reasonCode === undefined ? {} : { reasonCode: input.reasonCode })
+    ...(input.reasonCode === undefined ? {} : { reasonCode: input.reasonCode }),
+    ...(input.stepUpId === undefined
+      ? {}
+      : { stepUpId: input.stepUpId, factorVersion: input.factorVersion })
   };
   transaction.create(reference, record);
 }
@@ -575,6 +588,7 @@ export class FirestoreBusinessRetentionRepository {
         action,
         patientId: command.patientId,
         actorRef: command.actorRef,
+        ...stepUpRecordFields(command.stepUp),
         ...(automatic ? { reasonCode: RETENTION_EXPIRY_REASON_CODE } : {}),
         at: command.now,
         requestHash: hash,
@@ -1270,6 +1284,7 @@ export class FirestoreBusinessRetentionRepository {
         action,
         patientId: command.patientId,
         actorRef: command.actorRef,
+        ...stepUpRecordFields(command.stepUp),
         at: command.now,
         requestHash: hash,
         reasonCode: command.reasonCode,
@@ -1317,6 +1332,7 @@ export class FirestoreBusinessRetentionRepository {
         action,
         patientId: command.patientId,
         actorRef: command.actorRef,
+        ...stepUpRecordFields(command.stepUp),
         at: command.now,
         requestHash: hash,
         reasonCode: command.reasonCode,

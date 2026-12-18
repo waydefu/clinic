@@ -7,6 +7,7 @@
 | --- | --- |
 | [calendar-sync-failure](calendar-sync-failure.md) | 5 分鐘輪詢、候選審核、`worker_lease_stuck`／`sync_stale`、D2 自動解鎖 |
 | [stage-e-operational](stage-e-operational.md) | API、預約寫入、Firestore、Calendar、死信、回滾等事故動詞與處置 |
+| [staff-step-up](staff-step-up.md) | 員工敏感操作驗證碼：三個環境變數、切換前必做、綁定許可與重設腳本 |
 | [incident-response](incident-response.md) | 分級、角色、隱私事故路徑；告警收件人只寫角色，C1 沒有告警投遞 |
 | [c1-calendar-config-renewal](c1-calendar-config-renewal.md) | C1 日曆設定續期（上限 2026-12-31） |
 | [manager-operations-manual](manager-operations-manual.md) | 管理者操作（更新中） |

@@ -167,7 +167,7 @@ function setup(
   const service = new BusinessRetentionApplicationService(
     config,
     repository,
-    { assertFresh },
+    { assertFresh, assertServerStepUp: () => Promise.resolve(undefined) },
     () => NOW
   );
   return { service, repository, calls, assertFresh };
