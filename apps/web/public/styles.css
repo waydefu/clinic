@@ -1447,13 +1447,18 @@ textarea {
 }
 /* 「上一步」「重新開始」：320 寬字放大兩倍時這一列只剩 190px，原本的左右內距讓
    「上一步」擠成三行、「返回類型與項目」五行（盲測 12/18）。畫面窄、字又大時內距
-   收小；上限是兩顆各自原本的內距，一般字級照舊。 */
+   收小；上限是兩顆各自原本的內距，一般字級照舊。
+   折成多行時（「返回類型與項目」）：只在 <wbr> 處換行（返回／類型／與項目），真的
+   放不下才在字中間斷；箭頭和字的間距跟著收小。 */
 .patient-body .booking-back {
+  gap: clamp(var(--space-3xs), (100vw - 8rem) * 0.1, var(--space-2xs));
+  overflow-wrap: anywhere;
   padding-inline: clamp(
     var(--space-3xs),
     (100vw - 8rem) * 0.2,
     var(--space-sm)
   );
+  word-break: keep-all;
 }
 .patient-body .booking-back-row .booking-restart {
   padding-inline: clamp(
@@ -1461,6 +1466,17 @@ textarea {
     (100vw - 8rem) * 0.2,
     var(--space-lg)
   );
+}
+/* 「返回類型與項目」一行約 11.1 個字寬。標題列比 11.5 個字寬窄時（量過：10.9 以下
+   都折行，11.9 以上都一行）膠囊形會被撐成圓形，改用 16 的圓角矩形（畫面驗收 12/18）。
+   標題列是佔滿整行的一般區塊，當容器不影響它的寬度。 */
+.patient-body .booking-panel-heading-inline {
+  container: patient-heading / inline-size;
+}
+@container patient-heading (width < 11.5rem) {
+  .patient-body [data-booking-back='1'] {
+    border-radius: var(--radius-lg);
+  }
 }
 /* 按鈕與狀態標籤：一般字級放得下就整個一行（keep-all 不在中文字之間斷），只有比
    可用寬度還長（放大文字）時才在必要處換行，不撐寬頁面（#679，WCAG 1.4.10）。

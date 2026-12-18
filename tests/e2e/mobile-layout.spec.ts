@@ -500,8 +500,11 @@ test.describe('患者預約頁手機版', () => {
   }
 
   // 盲測 12/18 第 2 輪：320×568、字放大兩倍時「上一步」擠成三行。窄又大字時收小左右
-  // 內距；一般字級照舊。第二步的「返回類型與項目」七個字在 190px 裡仍要折行，不設門檻。
-  test('320×568 字放大兩倍：「上一步」「重新開始」各一行', async ({ page }) => {
+  // 內距；一般字級照舊。第二步的「返回類型與項目」七個字在 190px 裡仍要折行：只在詞之間
+  // 斷（返回／類型／與項目），折行後是圓角矩形，不撐成圓形（畫面驗收 12/18）。
+  test('320×568 字放大兩倍：「上一步」「重新開始」各一行，返回鍵只在詞之間折行', async ({
+    page
+  }) => {
     // 只量按鈕文字本身：箭頭字形的上緣和文字不同，整顆一起量會多算一行。
     const lines = (selector: string) =>
       page.locator(selector).evaluate((node) => {
@@ -531,6 +534,30 @@ test.describe('患者預約頁手機版', () => {
     await page.locator('[data-booking-type="initial"]').click();
     await page.locator('#patient-services [data-service]').first().click();
     await expect(page.locator('[data-patient-slot]').first()).toBeVisible();
+    const backShape = () =>
+      page.locator('[data-booking-back="1"]').evaluate((node) => {
+        const words = [...node.childNodes].filter(
+          (child) =>
+            child.nodeType === Node.TEXT_NODE && child.textContent!.trim()
+        );
+        const range = document.createRange();
+        const linesOf = (child: Node) => {
+          range.selectNodeContents(child);
+          return new Set(
+            [...range.getClientRects()].map((rect) => Math.round(rect.top))
+          ).size;
+        };
+        const box = node.getBoundingClientRect();
+        const radius = parseFloat(getComputedStyle(node).borderTopLeftRadius);
+        return {
+          words: words.map((child) => child.textContent!.trim()),
+          split: words.filter((child) => linesOf(child) > 1).length,
+          notRound: box.height > 2 * radius + 8
+        };
+      });
+    await expect
+      .poll(backShape)
+      .toEqual({ words: ['返回', '類型', '與項目'], split: 0, notRound: true });
     await page.locator('[data-patient-slot]').first().click();
     await expect(page.locator('#patient-name')).toBeVisible();
     await expect.poll(() => lines('[data-booking-back="2"]')).toBe(1);
