@@ -67,7 +67,11 @@ export function groupSlotsByDate(slots) {
   return [...groups.values()];
 }
 
-// mark 預設是文字圓圈（患者頁沒有線稿圖示樣式）；工作臺傳入 SVG。
-export function emptyState(title, description, mark = '○') {
+// 患者頁的圖示來自 patient.html 內嵌的 SVG sprite（不多一個請求）；工作臺沒有 sprite，
+// 傳入自己的 icon() SVG 當 mark。
+export const spriteIcon = (id) =>
+  `<svg class="icon" width="1em" height="1em" aria-hidden="true"><use href="#${id}"/></svg>`;
+
+export function emptyState(title, description, mark = spriteIcon('cal')) {
   return `<div class="empty-state"><span class="empty-state-icon" aria-hidden="true">${mark}</span><div><strong>${escapeHtml(title)}</strong><p>${escapeHtml(description)}</p></div></div>`;
 }

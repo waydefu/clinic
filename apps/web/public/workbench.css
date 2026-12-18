@@ -1,3 +1,39 @@
+/* 次要動作鍵（只有工作臺用，原在 styles.css；清除選取、清除篩選、修改備註…）。
+   **它必須看起來像按鈕**，而不只是一段變色的文字。先前是
+   `background: transparent; padding: 0`，於是「清除選取」在畫面上與旁邊的說明
+   文字沒有任何形狀差異——使用者回報「不知道那是按鈕」。NN/g 的〈Making
+   Clickable Elements Recognizable〉講的就是這件事：扁平化之後，互動元素仍必須
+   靠**形狀**（邊框、底色、內距）與靜態文字區分，光靠顏色不夠。
+   這裡用「幽靈按鈕」——有邊框與內距、底色留白，強度低於主要／次要按鈕，但形狀
+   明確。與 `.booking-back-row` 先前為了同一個理由做的處理一致。 */
+.text-button {
+  align-items: center;
+  background: transparent;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  color: var(--forest);
+  display: inline-flex;
+  font-size: var(--text-body);
+  font-weight: var(--weight-bold);
+  gap: var(--space-3xs);
+  justify-content: center;
+  margin-bottom: var(--space-sm);
+  /* 44px 是觸控目標下限，同時讓幽靈按鈕有實體感 */
+  min-height: var(--control-height-md);
+  padding: var(--space-2xs) var(--space-xs);
+}
+.text-button:hover {
+  background: var(--forest-light);
+  border-color: var(--forest);
+  color: var(--forest-dark);
+}
+/* 只有工作臺用（原在 styles.css）。 */
+.event-panel {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  padding: var(--space-md);
+}
 /* Hide the synthetic login and workbench until CAL-PILOT takes over or the
    loader confirms the 30-day pilot is off. This sheet is already in <head>,
    so first paint cannot flash test credentials. The full calendar-pilot.css
@@ -1319,11 +1355,6 @@ select {
 .button-tertiary {
   border: 1px solid var(--line-strong);
 }
-/* 圖示已寫在標記裡（aria-hidden）就不再補：::before 的字會被讀進錯誤描述（第四輪 #5）。
-   用修飾 class，不靠 :has()——不支援的瀏覽器會出現兩個 ⚠（第五輪 N-2）。 */
-.field-error--icon::before {
-  content: none;
-}
 /* 漏填時頁內的中文說明（#8）。放在 label 外、以 aria-describedby 連到欄位，
    不併進欄位名稱（N-b）。 */
 #follow-up-list .field-error,
@@ -1812,7 +1843,6 @@ select {
 }
 .status-icon,
 .appointment-primary-action > span,
-.slot-chip-mark,
 .empty-state-icon {
   display: inline-grid;
   place-items: center;
@@ -1827,6 +1857,12 @@ select {
 /* F-W12-05：769～1023px 沒有收合的設定選單，主題、患者預約頁與登出會換行、
    蓋到主內容下方。這一段不讓它們換行，並讓出環境標籤的欄位。 */
 
+.confirm-dialog-items {
+  color: var(--ink-muted);
+  line-height: var(--leading-body);
+  margin: 0 0 var(--space-xs);
+  padding-inline-start: 1.25em;
+}
 .confirm-dialog.is-notice .confirm-dialog-message {
   white-space: pre-line;
 }
