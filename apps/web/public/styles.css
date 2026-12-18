@@ -720,17 +720,13 @@ h3 {
 }
 .form-status[data-state='error']::before,
 .field-error::before {
-  background: linear-gradient(
-    transparent 12%,
-    currentColor 0 60%,
-    transparent 0 72%,
-    currentColor 0 88%,
-    transparent 0
-  );
+  border: solid;
+  border-width: 0.43em 0 0.14em;
   content: '';
   display: inline-block;
-  height: 0.9em;
+  height: 0.11em;
   margin-right: var(--space-3xs);
+  vertical-align: 0.12em;
   width: 0.14em;
 }
 .form-status[data-state='success']::before {
@@ -739,7 +735,7 @@ h3 {
   content: '';
   display: inline-block;
   height: 0.7em;
-  margin-inline: var(--space-3xs);
+  margin-inline: var(--space-3xs) var(--space-2xs);
   rotate: 45deg;
   width: 0.35em;
 }
@@ -1142,6 +1138,7 @@ textarea {
 .booking-back .back-arrow {
   display: flex;
   font-size: var(--text-md);
+  translate: 0 0.08em;
   transition: transform var(--motion-fast) var(--ease-standard);
 }
 .booking-back:hover .back-arrow {
@@ -1837,14 +1834,9 @@ body:not(.patient-body) .patient-footer {
   padding: var(--space-2xs) var(--space-2xs);
   white-space: nowrap;
 }
-.status-chip.is-available,
 .status-chip.status-confirmed {
   background: var(--forest-light);
   color: var(--forest-dark);
-}
-.status-chip.is-reserved {
-  background: var(--neutral-soft);
-  color: var(--neutral-text);
 }
 .status-chip.status-completed {
   background: var(--info-soft);

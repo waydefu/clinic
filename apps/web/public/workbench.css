@@ -1585,6 +1585,14 @@ select {
   min-height: 2.1rem;
   padding: var(--space-2xs) var(--space-xs);
 }
+.status-chip.is-available {
+  background: var(--forest-light);
+  color: var(--forest-dark);
+}
+.status-chip.is-reserved {
+  background: var(--neutral-soft);
+  color: var(--neutral-text);
+}
 .status-icon {
   align-items: center;
   /* 字形沿用膠囊的狀態色、外圈一條線；先前底色與字形同色，圖示看不見（workbench-14）。 */

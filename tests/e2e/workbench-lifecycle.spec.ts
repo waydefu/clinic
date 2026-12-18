@@ -1482,6 +1482,124 @@ test.describe('T2-WB-01 工作臺回饋狀態', () => {
     await expect(status).not.toContainText('還有沒存的內容');
   });
 
+  for (const width of [1280, 390, 320]) {
+    test(`強制色彩模式：未勾的備註標籤不畫勾、已勾的畫勾，勾不貼邊框與字、字不換行（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 900 });
+      await page.emulateMedia({ forcedColors: 'active' });
+      await login(page);
+      await createBooking(page);
+      await showAllAppointments(page);
+      const card = page.locator('[data-appointment-card]').first();
+      await openCard(card);
+      const tag = card.locator('.appt-tags-pick .tag-option').first();
+      const mark = () =>
+        tag.evaluate((el) => {
+          const s = getComputedStyle(el, '::before');
+          return {
+            content: s.content,
+            visibility: s.visibility,
+            width: s.borderBottomWidth,
+            color: s.borderBottomColor
+          };
+        });
+      // 標籤寬度（文字位置）在勾選前後不能動。
+      const textLeft = () =>
+        tag.evaluate((el) => {
+          const node = [...el.childNodes].find(
+            (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()
+          ) as Text;
+          const range = document.createRange();
+          range.selectNodeContents(node);
+          return (
+            range.getBoundingClientRect().left - el.getBoundingClientRect().left
+          );
+        });
+      const before = await textLeft();
+      // 強制色彩會換掉作者設的邊框色，所以未勾時不能靠透明邊框藏勾。
+      expect((await mark()).content).toBe('none');
+      await tag.click();
+      const checked = await mark();
+      expect(checked).toMatchObject({ visibility: 'visible', width: '2px' });
+      expect(checked.content).not.toBe('none');
+      expect(checked.color).not.toBe('rgba(0, 0, 0, 0)');
+      // 勾（旋轉 45°，取外接範圍）離標籤內側左緣與文字都要有空隙。
+      // 偽元素不吃全域的 border-box，寬高要自己加上右、下邊框。
+      const gaps = await tag.evaluate((el) => {
+        const s = getComputedStyle(el, '::before');
+        const tagBox = el.getBoundingClientRect();
+        const w = parseFloat(s.width) + parseFloat(s.borderRightWidth);
+        const h = parseFloat(s.height) + parseFloat(s.borderBottomWidth);
+        const centre = parseFloat(s.left) + w / 2;
+        const half = (w + h) / (2 * Math.SQRT2);
+        const node = [...el.childNodes].find(
+          (n) => n.nodeType === Node.TEXT_NODE && n.textContent?.trim()
+        ) as Text;
+        const range = document.createRange();
+        range.selectNodeContents(node);
+        const inner =
+          tagBox.left + parseFloat(getComputedStyle(el).borderLeftWidth);
+        return {
+          toBorder: centre - half,
+          toText: range.getBoundingClientRect().left - inner - (centre + half),
+          lines: range.getClientRects().length
+        };
+      });
+      // 320 寬三個標籤擠一列，勾兩邊只剩約 3px；其餘寬度至少 4px。
+      const room = width === 320 ? 2.5 : 4;
+      expect(gaps.toBorder).toBeGreaterThanOrEqual(room);
+      expect(gaps.toText).toBeGreaterThanOrEqual(room);
+      expect(gaps.lines).toBe(1);
+      expect(Math.abs((await textLeft()) - before)).toBeLessThan(1);
+    });
+  }
+
+  test('強制色彩模式：錯誤驚嘆號用邊框畫、跟系統文字色，成功勾也在', async ({
+    page
+  }) => {
+    await page.emulateMedia({ forcedColors: 'active' });
+    await login(page);
+    // 漸層會被強制色彩丟掉，保住它又會留著作者的紅色；邊框會被系統重新上色。
+    const probe = await page.evaluate(() => {
+      const make = (html: string) => {
+        const host = document.createElement('div');
+        host.innerHTML = html;
+        document.body.append(host);
+        return host.firstElementChild as Element;
+      };
+      const read = (el: Element) => {
+        const s = getComputedStyle(el, '::before');
+        return {
+          image: s.backgroundImage,
+          topStyle: s.borderTopStyle,
+          topWidth: parseFloat(s.borderTopWidth),
+          topColor: s.borderTopColor,
+          text: getComputedStyle(el).color,
+          border: s.borderBottomStyle + ' ' + s.borderBottomWidth,
+          gapToText: parseFloat(s.marginRight)
+        };
+      };
+      return {
+        fieldError: read(make('<p class="field-error">合成錯誤</p>')),
+        statusError: read(
+          make('<p class="form-status" data-state="error">合成錯誤</p>')
+        ),
+        statusOk: read(
+          make('<p class="form-status" data-state="success">合成成功</p>')
+        )
+      };
+    });
+    for (const mark of [probe.fieldError, probe.statusError]) {
+      expect(mark.image).toBe('none');
+      expect(mark.topStyle).toBe('solid');
+      expect(mark.topWidth).toBeGreaterThan(0);
+      expect(mark.topColor).toBe(mark.text);
+    }
+    expect(probe.statusOk.border).toBe('solid 2px');
+    expect(probe.statusOk.gapToText).toBeGreaterThanOrEqual(8);
+  });
+
   test('「今天」清單把客人改到別天：卡片不當成沒存，再打開不會留著改期面板', async ({
     page
   }) => {

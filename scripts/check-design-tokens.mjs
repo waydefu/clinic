@@ -126,8 +126,8 @@ function ceilingFor(label, sheet) {
   return CEILINGS[label]?.[sheet] ?? 0;
 }
 
-// `em` 字級是相對於父層文字的比例，語意跟字級尺度不同：`.back-arrow` 的箭頭與
-// `.slot-chip-mark` 的記號都要跟著所在文字縮放，換成 rem 會切斷那個關係。
+// `em` 字級是相對於父層文字的比例，語意跟字級尺度不同：`.back-arrow` 的箭頭要
+// 跟著所在文字縮放，換成 rem 會切斷那個關係。
 const RELATIVE_FONT_SIZE = /^[0-9.]+em$/;
 
 // Preserve UTF-16 offsets while hiding text that cannot delimit CSS blocks.
