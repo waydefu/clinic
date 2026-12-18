@@ -204,8 +204,32 @@ html.synthetic-workbench-ready .cp-boot-status {
   font-size: var(--text-md);
   place-items: center;
 }
-/* 藏起來的原生日期欄：命中區仍要 44px（手機矩陣的 target44）。它寫在 index.html 裡、
-   登入後就在，所以尺寸放在這份一開始就載入的樣式，不放登入後才載入的 workbench-daily.css。 */
+/* 今天頁頁首的前一天／選日期／後一天與藏起來的原生日期欄寫在 index.html 裡，登入後
+   就在；命中區要 44px（手機矩陣的 target44），所以尺寸放在這份一開始就載入的樣式，
+   不放登入後才載入的 workbench-daily.css。 */
+.today-step,
+.today-pick {
+  align-items: center;
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  cursor: pointer;
+  display: inline-flex;
+  font: inherit;
+  gap: var(--space-2xs);
+  justify-content: center;
+  min-height: var(--control-height-md);
+  min-width: var(--control-height-md);
+  padding: 0 var(--space-2xs);
+}
+.today-pick {
+  padding: 0 var(--space-xs);
+}
+.today-step:hover,
+.today-pick:hover {
+  background: var(--tint-quiet-1);
+}
 #today-date {
   height: var(--control-height-md);
   min-width: var(--control-height-md);

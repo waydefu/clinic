@@ -64,9 +64,10 @@ test.describe('舊網址與面板', () => {
     ).toHaveText(/建立預約/);
   });
 
-  // 藏起來的日期欄寫在 index.html 裡，登入後就在；今天頁的樣式（workbench-daily.css）
-  // 登入後才載入。那段時間它的命中區也要 44px，手機矩陣在哪一刻量都一樣（CI 12/18）。
-  test('今天頁的樣式還沒載到時，藏起來的日期欄命中區已是 44px', async ({
+  // 今天頁頁首的前一天／選日期／後一天與藏起來的日期欄寫在 index.html 裡，登入後就在；
+  // 今天頁的樣式（workbench-daily.css）登入後才載入。那段時間它們的命中區也要 44px，
+  // 手機矩陣在哪一刻量都一樣（CI 12/18）。
+  test('今天頁的樣式還沒載到時，頁首的日期控制項命中區已是 44px', async ({
     page
   }) => {
     let release = () => {};
@@ -76,11 +77,20 @@ test.describe('舊網址與面板', () => {
       await route.continue();
     });
     await login(page);
-    const size = await page
-      .locator('#today-date')
-      .evaluate((input) => input.getBoundingClientRect());
+    const sizes = await page.evaluate(() =>
+      ['today-prev', 'today-pick', 'today-date', 'today-next'].map((id) => {
+        const rect = document.getElementById(id)!.getBoundingClientRect();
+        const side = Math.round(Math.min(rect.width, rect.height));
+        return `${id} ${side >= 44 ? '≥44' : `${Math.round(rect.width)}×${Math.round(rect.height)}`}`;
+      })
+    );
     release();
-    expect(Math.min(size.width, size.height)).toBeGreaterThanOrEqual(44);
+    expect(sizes).toEqual([
+      'today-prev ≥44',
+      'today-pick ≥44',
+      'today-date ≥44',
+      'today-next ≥44'
+    ]);
   });
 });
 
