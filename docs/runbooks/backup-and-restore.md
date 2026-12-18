@@ -95,6 +95,8 @@ MAINTENANCE_WRITE_QUIESCENCE = RUNTIME_PROOF_REQUIRED
 沒有接 reader 的預設是 unknown／503。共用到期控制與 API／worker 的來源准入、
 callback 計數只證明可測邊界，不是已部署的全域維護旗標。合成 HTTP 測試中的
 `SERVICE_UNAVAILABLE`、前端維護畫面或 IP-001 gate 關閉，都不能當作所有寫入已停止的證據。
+預約頁暫停（`platform_controls/maintenance`）也不是停寫：已登入的員工仍可讀名單（會更新登入的
+`lastSeenAt`）與登出（寫 `revokedAt` 並撤銷該帳號的登入）。
 
 只在另行核准的 exact-SHA isolated 操作包內，確認已部署的共用控制、所有
 相關 API instance／寫入路徑與 worker 的停寫／排空證據，再繼續 §4.3。
