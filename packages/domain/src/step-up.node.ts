@@ -30,6 +30,10 @@ export function stepUpCounterAt(nowMs: number): number {
 export function totpCode(secret: Uint8Array, counter: number): string {
   const message = Buffer.alloc(8);
   message.writeBigUInt64BE(BigInt(counter));
+  // RFC 6238 的驗證碼用 HMAC-SHA1：手機驗證器的預設，不一定支援其他演算法。HMAC
+  // 不受 SHA-1 碰撞攻擊影響（攻擊者沒有密鑰）。掃描只對這一行放行這一條規則：負責人
+  // 2026-12-18 同意，記在決策登記簿 STAFF-STEP-UP-2026-12-17。
+  // nosemgrep: security.semgrep.clinic.javascript.weak-cryptography
   const digest = createHmac('sha1', secret).update(message).digest();
   const offset = (digest[digest.length - 1] as number) & 0x0f;
   const binary = digest.readUInt32BE(offset) & 0x7fffffff;
