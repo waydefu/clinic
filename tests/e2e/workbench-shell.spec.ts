@@ -123,6 +123,74 @@ test.describe('跳轉先換面板再聚焦', () => {
     expect(new URL(page.url()).hash).toBe('#booking-section');
   });
 
+  // 第一次打開時那一頁的程式要另外載入，載好後會再打開一次，並在下一輪事件把焦點放到
+  // 標題。表單一出現就點進姓名欄的人（或測試），焦點不能被搶回標題，否則字會打到標題上
+  // （12/18 CI：calendar-pilot-correction 在 WebKit 偶發姓名沒打進去）。這裡在表單出現的
+  // 同一刻就聚焦姓名欄，讓那一輪事件一定排在後面。
+  test('建立預約頁第一次載入時，表單一出現就點進姓名欄，焦點不會被搶回標題', async ({
+    page
+  }) => {
+    await login(page);
+    await page.evaluate(() => {
+      const workflow = document.getElementById('booking-workflow')!;
+      new MutationObserver((_records, observer) => {
+        if (workflow.hidden) return;
+        observer.disconnect();
+        document.getElementById('booking-name')!.focus();
+      }).observe(workflow, { attributes: true, attributeFilter: ['hidden'] });
+    });
+    await page
+      .locator('#overview .section-heading [data-booking-shortcut]')
+      .click();
+    await expectOnlyPanel(page, 'booking-section');
+    const name = page.locator('#booking-name');
+    await expect(name).toBeVisible();
+    // 載好後排定的那一輪事件跑完再看焦點。
+    await page.evaluate(
+      () => new Promise((resolve) => setTimeout(resolve, 50))
+    );
+    await expect(name).toBeFocused();
+    await name.pressSequentially('測試');
+    await expect(name).toHaveValue('測試');
+  });
+
+  // 表單原本就開著時照舊移焦點：樣式第一次沒載到、按重試之後，從表單裡的按鈕按 Alt+N
+  // 還是到第一個選項（審查 12/18：用「載入中打開過」當旗標時會留到這一次而跳過）。
+  test('樣式第一次沒載到、重試後，從表單裡按 Alt+N 仍聚焦第一個選項', async ({
+    page
+  }) => {
+    let failed = false;
+    await page.route('**/workbench-booking*.css', async (route) => {
+      if (failed) return route.continue();
+      failed = true;
+      return route.abort();
+    });
+    await login(page);
+    await page
+      .locator('#overview .section-heading [data-booking-shortcut]')
+      .click();
+    await page.locator('#booking-loading button').click();
+    await expect(page.locator('#booking-loading')).toHaveText('');
+    await page.locator('#booking-form button[type="submit"]').focus();
+    await page.keyboard.press('Alt+N');
+    await expect(page.locator('#booking-kind [value="initial"]')).toBeFocused();
+  });
+
+  // 月曆重畫會把焦點交給新的同一顆按鈕（WebKit 在排定的聚焦之前就重畫）；焦點原本就在
+  // 表單裡，Alt+N 照舊到第一個選項（審查 12/18）。
+  test('焦點在月曆日期上按 Alt+N，仍聚焦第一個選項', async ({ page }) => {
+    await login(page);
+    await page
+      .locator('#overview .section-heading [data-booking-shortcut]')
+      .click();
+    await expectOnlyPanel(page, 'booking-section');
+    const day = page.locator('#slots [data-slot-day][tabindex="0"]');
+    await expect(day).toBeVisible();
+    await day.focus();
+    await page.keyboard.press('Alt+N');
+    await expect(page.locator('#booking-kind [value="initial"]')).toBeFocused();
+  });
+
   test('Alt+N 從任何面板都到建立預約並聚焦第一個選項', async ({ page }) => {
     await login(page);
     await page.locator('[data-workspace-nav][href="#week-section"]').click();
