@@ -51,7 +51,8 @@ export function applyOnlineStateLimits(state) {
 export function notRequiredPrompt(state, sourceId) {
   const next = scheduledFollowUp(state, sourceId);
   const base =
-    '確定改為不用回診？這只會把回診決定改成「不用回診」，已完成的到診紀錄仍會保留。';
+    // 確認框的標題已經問「改為不用回診？」，內文不再問一次。
+    '這只會把回診決定改成「不用回診」，已完成的到診紀錄仍會保留。';
   const decision = state.followUps?.find(
     (entry) => entry.appointmentId === sourceId && entry.current === true
   );

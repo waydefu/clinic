@@ -1278,10 +1278,17 @@ test.describe('工作臺預約生命週期', () => {
     // 卡片按鈕、確認框與訊息都說「不用回診」，不混「取消回診」「不需回診」。
     await followUpCard.locator('[data-follow-up-cancel]').click();
     const notNeeded = page.locator('.confirm-dialog');
+    // 標題說清楚要確認什麼（盲測 12/18）；工作臺上改不回要回診，確定鈕維持紅色。
+    await expect(notNeeded).toContainText('改為不用回診？');
     await expect(notNeeded).toContainText('確定這位客人不用回診');
-    await notNeeded.getByRole('button', { name: '改為不用回診' }).click();
+    const confirmNotNeeded = notNeeded.getByRole('button', {
+      name: '改為不用回診'
+    });
+    await expect(confirmNotNeeded).toHaveClass(/button-danger/);
+    await confirmNotNeeded.click();
+    // 手機上一行放得下，不會只剩兩個字掉到第二行。
     await expect(page.locator('#status')).toContainText(
-      '已改為不用回診，日曆上的回診提醒已移除。'
+      '已改為不用回診，日曆提醒已移除。'
     );
     await expect(
       page.locator('[data-appointment-card] [data-follow-up-book]')

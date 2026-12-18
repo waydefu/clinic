@@ -3646,7 +3646,10 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
     await pending.locator('[data-follow-up-cancel]').click();
     const dialog = page.locator('.confirm-dialog');
-    await expect(dialog).toContainText('確定改為不用回診');
+    // 標題問「改為不用回診？」，內文不再重複問一次。
+    await expect(dialog).toContainText('改為不用回診？');
+    await expect(dialog).not.toContainText('確定改為不用回診');
+    await expect(dialog).toContainText('這只會把回診決定改成「不用回診」');
     await expect(dialog).not.toContainText('取消這筆回診安排');
   });
 });
