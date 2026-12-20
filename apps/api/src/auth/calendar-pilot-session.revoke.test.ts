@@ -452,7 +452,7 @@ describe('CAL-PILOT logout when there is nothing left to revoke', () => {
     ['the account service is unavailable', 5, 'auth/internal-error'],
     ['the network drops', undefined, 'app/network-error']
   ])(
-    'stays retryable and keeps the cookie when %s',
+    'clears this browser and still reports the failure when %s',
     async (_label, firestoreCode, firebaseCode) => {
       const auth = authFor({
         revoke: () =>
@@ -471,13 +471,17 @@ describe('CAL-PILOT logout when there is nothing left to revoke', () => {
           serviceFor({ auth: auth.auth, db: db.db })
         ).destroy(`__session=${COOKIE}`, response)
       ).rejects.toMatchObject({ code: firebaseCode ?? firestoreCode });
-      expect(response.values).toEqual([]);
+      // SIGNOUT-CLEAR-ON-FAILURE-2026-12-21: the HttpOnly cookie is cleared
+      // even though the server-side revocation did not finish.
+      expect(response.values).toEqual([
+        expect.stringContaining('__session=; Max-Age=0')
+      ]);
     }
   );
 });
 
 describe('CAL-PILOT logout controller failure semantics', () => {
-  it('does not clear the cookie after incomplete server revocation', async () => {
+  it('clears the cookie after incomplete server revocation and still rejects', async () => {
     const reply = {
       headers: [] as Array<{ readonly name: string; readonly value: string }>,
       header(name: string, value: string) {
@@ -495,7 +499,12 @@ describe('CAL-PILOT logout controller failure semantics', () => {
         reply
       )
     ).rejects.toBe(failure);
-    expect(reply.headers).toEqual([]);
+    expect(reply.headers).toEqual([
+      {
+        name: 'Set-Cookie',
+        value: expect.stringContaining('__session=; Max-Age=0')
+      }
+    ]);
   });
 
   it('keeps no-cookie logout successful and clears the cookie', async () => {

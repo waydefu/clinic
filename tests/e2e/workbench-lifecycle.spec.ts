@@ -1844,12 +1844,12 @@ test.describe('C1 線上登出', () => {
       await retryButton.click();
       await expect(reason).toBeVisible();
       await expect(reason).toHaveText(
-        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。'
+        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。如果是手機遺失或員工離職，請主管停用帳號。'
       );
       await expect(retryButton).toBeFocused();
       // 文字沒變時螢幕閱讀器不一定重唸；按鈕的描述保證聚焦時連同原因一起唸。
       await expect(retryButton).toHaveAccessibleDescription(
-        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。'
+        '登出還沒完成，請按重試登出；完成前請不要離開這台電腦。如果是手機遺失或員工離職，請主管停用帳號。'
       );
 
       server.deleteStatus = 200;
