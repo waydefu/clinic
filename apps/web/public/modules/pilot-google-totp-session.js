@@ -232,13 +232,11 @@ export async function abandonFirebaseClientSession(ports) {
   }
 }
 
+export const CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT =
+  '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職請主管停用帳號。';
+
 function calendarPilotLogoutIncomplete(cause, evidence) {
-  const error = new Error(
-    '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職請主管停用帳號。',
-    {
-      cause
-    }
-  );
+  const error = new Error(CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT, { cause });
   error.code = 'CALENDAR_PILOT_LOGOUT_INCOMPLETE';
   error.calendarPilotLogout = evidence;
   return error;
