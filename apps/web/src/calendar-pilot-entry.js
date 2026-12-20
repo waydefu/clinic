@@ -513,8 +513,8 @@ function showLogoutLocked(message = CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT) {
     <main class="login-view" aria-labelledby="cp-logout-heading">
       <section class="login-card">
         <h1 id="cp-logout-heading">登出未完成</h1>
-        <p data-login-status role="status" aria-live="polite">${escapeHtml(message)}</p>
-        <button class="cp-button cp-button-primary" data-retry-logout type="button">重試登出</button>
+        <p id="cp-logout-reason" data-login-status role="status" aria-live="polite">${escapeHtml(message)}</p>
+        <button class="cp-button cp-button-primary" data-retry-logout type="button" aria-describedby="cp-logout-reason">重試登出</button>
       </section>
     </main>`);
   const button = root.querySelector('[data-retry-logout]');
