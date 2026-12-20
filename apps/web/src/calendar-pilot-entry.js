@@ -20,6 +20,7 @@ import {
   resolveBootUser
 } from '../public/modules/pilot-auth-state.js';
 import {
+  CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT,
   verifyCalendarPilotClientSession,
   calendarPilotVerifiedActor,
   completeGoogleSignIn as completeGoogleTotpSignIn,
@@ -507,15 +508,13 @@ function showLoadError(
  * 登出沒有完成時，重新登入一定會被開機流程擋下；這裡只提供重試登出，成功後
  * 重新載入回到一般登入。
  */
-function showLogoutLocked(
-  message = '上次登出沒有完成，日曆畫面已鎖定。請按「重試登出」完成登出。'
-) {
+function showLogoutLocked(message = CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT) {
   root.innerHTML = assertRenderable(`
     <main class="login-view" aria-labelledby="cp-logout-heading">
       <section class="login-card">
         <h1 id="cp-logout-heading">登出未完成</h1>
-        <p data-login-status role="status" aria-live="polite">${escapeHtml(message)}</p>
-        <button class="cp-button cp-button-primary" data-retry-logout type="button">重試登出</button>
+        <p id="cp-logout-reason" data-login-status role="status" aria-live="polite">${escapeHtml(message)}</p>
+        <button class="cp-button cp-button-primary" data-retry-logout type="button" aria-describedby="cp-logout-reason">重試登出</button>
       </section>
     </main>`);
   const button = root.querySelector('[data-retry-logout]');
@@ -534,7 +533,7 @@ function showLogoutLocked(
     } catch {
       release();
       root.querySelector('[data-login-status]').textContent =
-        '還是沒有登出成功。請確認網路後再按一次「重試登出」；一直不行請找管理者。';
+        CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT;
       button.focus();
     }
   });

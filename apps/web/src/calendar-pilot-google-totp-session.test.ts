@@ -1,5 +1,8 @@
 import { invalidateCalendarPilotAuthority } from '../public/modules/calendar-pilot-authority.js';
-import { verifyCalendarPilotClientSession } from '../public/modules/pilot-google-totp-session.js';
+import {
+  CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT,
+  verifyCalendarPilotClientSession
+} from '../public/modules/pilot-google-totp-session.js';
 import { OPERATIONAL_ROLES } from '@beauessence/domain';
 import { describe, expect, it, vi } from 'vitest';
 
@@ -117,6 +120,10 @@ function portsWith(
     }
   };
 }
+
+it('the shared incomplete-logout notice tells staff to have a manager disable the account', () => {
+  expect(CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT).toContain('主管停用帳號');
+});
 
 describe('clearCalendarPilotClientAuthState', () => {
   it('removes only CAL-PILOT bootstrap keys', () => {
@@ -673,6 +680,10 @@ describe('teardownCalendarPilotSessions', () => {
       })
     ).rejects.toMatchObject({
       code: 'CALENDAR_PILOT_LOGOUT_INCOMPLETE',
+      // SIGNOUT-CLEAR-ON-FAILURE-2026-12-21: workbench and calendar review
+      // share this notice, including the advice to have a manager disable
+      // the account.
+      message: CALENDAR_PILOT_LOGOUT_INCOMPLETE_TEXT,
       calendarPilotLogout: {
         serverTerminated: false,
         firebaseSignedOut: true,

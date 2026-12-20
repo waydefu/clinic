@@ -1631,6 +1631,16 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(
       page.getByRole('button', { name: '用 Google 帳號登入' })
     ).toHaveCount(0);
+    // SIGNOUT-CLEAR-ON-FAILURE-2026-12-21: the lock after reload carries the
+    // same advice as the workbench, and the button repeats it, because a
+    // failed retry leaves the status text unchanged and a screen reader may
+    // not read it again.
+    await expect(
+      page.getByRole('status').filter({ hasText: '主管停用帳號' })
+    ).toBeVisible();
+    await expect(retry).toHaveAccessibleDescription(
+      '登出還沒完成，請按重試登出；完成前請留在這台電腦。手機遺失或離職請主管停用帳號。'
+    );
     await retry.click();
     await expect.poll(() => state.deletes).toBe(2);
     // A finished logout reloads into the normal boot (the init script
