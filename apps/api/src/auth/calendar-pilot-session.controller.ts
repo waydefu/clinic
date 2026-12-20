@@ -181,9 +181,15 @@ export class CalendarPilotSessionController {
       reply.header('Set-Cookie', calendarPilotSessionClearCookie());
       throw error;
     }
-    if (sessionCookie !== undefined) await this.sessions.revoke(sessionCookie);
-    // Preserve no-clear on failed server revocation and do not claim logout.
-    reply.header('Set-Cookie', calendarPilotSessionClearCookie());
+    // SIGNOUT-CLEAR-ON-FAILURE-2026-12-21: always clear this browser's
+    // HttpOnly cookie, even when server revocation fails. A failure is still
+    // reported (the error propagates) so the page never claims a full logout.
+    try {
+      if (sessionCookie !== undefined)
+        await this.sessions.revoke(sessionCookie);
+    } finally {
+      reply.header('Set-Cookie', calendarPilotSessionClearCookie());
+    }
     return admitResponse(StaffSessionDestroyResponseSchema, {
       signedOut: true
     });

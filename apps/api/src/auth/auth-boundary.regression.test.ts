@@ -109,7 +109,7 @@ describe('credential and stored-session invariants (synthetic only)', () => {
     );
   });
 
-  it('preserves the existing no-clear rule when server revocation fails', async () => {
+  it('clears the browser cookie even when server revocation fails', async () => {
     const error = new Error('opaque_dependency_failure');
     const controller = new CalendarPilotSessionController({
       revoke: vi.fn(() => Promise.reject(error))
@@ -118,7 +118,10 @@ describe('credential and stored-session invariants (synthetic only)', () => {
     await expect(
       controller.destroy('__session=opaque_cookie_fixture', reply)
     ).rejects.toBe(error);
-    expect(reply.header).not.toHaveBeenCalled();
+    expect(reply.header).toHaveBeenCalledWith(
+      'Set-Cookie',
+      expect.stringContaining('Max-Age=0;')
+    );
   });
 
   it('does not publish client auth configuration for an unapproved project', () => {

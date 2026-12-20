@@ -1,5 +1,6 @@
 import { expect, test, type Page } from '@playwright/test';
 
+import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { chooseCalendarSlot, login, showPanel } from './support/workbench';
 import {
   OPENED,
@@ -611,10 +612,16 @@ test.describe('followup page: the doctor wants a follow-up, not booked yet', () 
   test('adjusting keeps the day the doctor asked for unless it is changed', async ({
     page
   }) => {
-    // 兩週後第一個有門診的日子（週日休診）。
-    const day = [14, 15, 16]
+    // 兩週後第一個有門診的日子。預設排班只開週三至週六（state-schema.js），
+    // 照排班本身判斷，不寫死哪幾天休診：在週日至週二跑時曾挑到休診日而失敗。
+    const openWeekdays = new Set(
+      initialState().schedule.weeklyAvailability.map((entry) => entry.weekday)
+    );
+    const day = [14, 15, 16, 17, 18, 19, 20]
       .map((ahead) => taipeiDay(ahead))
-      .find((date) => new Date(`${date}T00:00:00Z`).getUTCDay() !== 0)!;
+      .find((date) =>
+        openWeekdays.has(new Date(`${date}T00:00:00Z`).getUTCDay())
+      )!;
     const server = await serve(page, {
       rows: [
         visit('appointment_visit_two', {
