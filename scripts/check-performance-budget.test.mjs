@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { transform } from 'esbuild';
 import { gzipSync } from 'node:zlib';
+import { readFile } from 'node:fs/promises';
 import { planHashedBuild } from './build-web.mjs';
 import {
   BUSINESS_TAB_ASSET_SOURCES,
@@ -994,5 +995,28 @@ describe('staff step-up budget', () => {
     expect(
       violations({ budgetBytes: 8 * 1024 + 1, justification: 'Step-up.' })
     ).toContain('no greater than 8192');
+  });
+});
+
+describe('e2e copy of the deferred ceilings', () => {
+  // business-tab.spec.ts cannot import this script (Playwright loads specs as
+  // CommonJS and the script uses import.meta), so it keeps literal copies.
+  it('matches the calendar session and business tab ceilings', async () => {
+    const spec = await readFile(
+      new URL('../tests/e2e/business-tab.spec.ts', import.meta.url),
+      'utf8'
+    );
+    const ceiling = (name) => {
+      const match = spec.match(new RegExp(`const ${name} = (\\d+) \\* 1024;`));
+      expect(match, name).not.toBeNull();
+      return Number(match[1]) * 1024;
+    };
+
+    expect(ceiling('CALENDAR_SESSION_GZIP_CEILING_BYTES')).toBe(
+      CALENDAR_SESSION_GZIP_BUDGET_BYTES
+    );
+    expect(ceiling('BUSINESS_TAB_GZIP_CEILING_BYTES')).toBe(
+      BUSINESS_TAB_GZIP_BUDGET_BYTES
+    );
   });
 });
