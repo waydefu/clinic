@@ -876,7 +876,7 @@ export function renderFollowUps(state, editingIds = new Set()) {
   if (completed.length === 0)
     return emptyState(
       '沒有待確認的回診',
-      '完成到診後會在此逐筆確認；已決定者可從清單的回診版「調整回診」再改。'
+      '看診完成後會在此逐筆確認；已決定者可從清單的回診版「調整回診」再改。'
     );
   return completed
     .map((appointment) => {

@@ -166,6 +166,9 @@ describe('Phase 1 workbench scope policy', () => {
     const html = renderCaseAssignments(state);
     expect(html).toContain('看診完成後才會出現個管指派工作。');
     expect(html).not.toContain('完成到診');
+    const followUps = renderFollowUps(state);
+    expect(followUps).toContain('看診完成後會在此逐筆確認');
+    expect(followUps).not.toContain('完成到診後');
   });
 
   it('keeps the engineering word 患者端 out of the settings page messages', () => {
