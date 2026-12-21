@@ -415,6 +415,10 @@ function createBoundService(
     { readNames: readConsultantNames },
     firebaseModeGate()
   );
+  // An anonymous intake needs a limiter; these tests are about other rules.
+  const createWithLimiter = service.create.bind(service);
+  service.create = (command, authentication, limiter = PASSING_LIMITER) =>
+    createWithLimiter(command, authentication, limiter);
 
   return {
     assignConsultant,
@@ -452,6 +456,10 @@ function createBoundService(
 function createBoundary() {
   return createBoundService();
 }
+
+const PASSING_LIMITER = {
+  assertAnonymousIntakeAllowed: () => Promise.resolve()
+};
 
 describe('AppointmentApplicationService', () => {
   it('maps a parsed command plus server identity, id and time to the domain', async () => {
@@ -1681,7 +1689,10 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
         service.create({ ...COMMAND, intake: SYNTHETIC_INTAKE }, anonymous)
       ).rejects.toBe(failure);
 
-      expect(prepareIntake).toHaveBeenCalledTimes(1);
+      // Authorization is judged before the identity is read (PAT-01).
+      expect(prepareIntake).toHaveBeenCalledTimes(
+        boundary === 'reservation' ? 1 : 0
+      );
       expect(resolveFromIntake).not.toHaveBeenCalled();
       expect(patients.createdPatientCount).toBe(0);
       expect(patients.patients.size).toBe(0);
@@ -1715,6 +1726,44 @@ describe('accountless intake, return lookup and follow-up lineage', () => {
     expect([...patients.patients.keys()]).toEqual([patientId]);
     expect([...patients.lookup.values()]).toEqual([[patientId]]);
     expect(patients.sessions.size).toBe(0);
+  });
+
+  it('refuses an anonymous intake that cannot become a request before reading any patient', async () => {
+    const patients = new InMemoryPatientDirectory();
+    const prepareIntake = vi.spyOn(patients, 'prepareIntake');
+    const { service } = createBoundService(patients);
+
+    await expect(
+      service.create(
+        {
+          ...COMMAND,
+          intake: SYNTHETIC_INTAKE,
+          serviceIds: ['a', 'b', 'c', 'd', 'e'].map((id) => `service_${id}`)
+        },
+        anonymous
+      )
+    ).rejects.toMatchObject({ code: 'INVALID_VALUE' });
+    expect(prepareIntake).not.toHaveBeenCalled();
+  });
+
+  it('fails closed when an anonymous intake has no limiter', async () => {
+    const patients = new InMemoryPatientDirectory();
+    const prepareIntake = vi.spyOn(patients, 'prepareIntake');
+    const service = new AppointmentApplicationService(
+      {} as AppointmentRepositoryPort,
+      createRbacAppointmentPolicy(() => 'patient'),
+      { next: () => 'id' },
+      { nowUtc: () => '2026-07-23T14:30:00.000Z' },
+      { next: () => 'corr' },
+      patients,
+      undefined,
+      firebaseModeGate()
+    );
+
+    await expect(
+      service.create({ ...COMMAND, intake: SYNTHETIC_INTAKE }, anonymous)
+    ).rejects.toMatchObject({ apiCode: 'SERVICE_UNAVAILABLE' });
+    expect(prepareIntake).not.toHaveBeenCalled();
   });
 
   it('does not use matching intake as return identity even with entitlement (K2)', async () => {

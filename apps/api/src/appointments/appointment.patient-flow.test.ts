@@ -595,7 +595,8 @@ describe('accountless booking and return lookup HTTP', () => {
     n: number,
     intake: Record<string, unknown>,
     slotId = `slot_00${n}`,
-    keyNumber = n
+    keyNumber = n,
+    extra: Record<string, unknown> = {}
   ) {
     const response = await harness.inject({
       method: 'POST',
@@ -605,11 +606,18 @@ describe('accountless booking and return lookup HTTP', () => {
         slotId,
         serviceId: 'service_consult',
         bookingKind: 'initial',
-        intake
+        intake,
+        ...extra
       }
     });
+    const parsed = JSON.parse(response.body) as {
+      error?: { code?: string; correlationId?: string };
+    };
+    delete parsed.error?.correlationId;
     return {
       response,
+      // The whole answer minus the per-request correlation id.
+      body: parsed,
       status: response.statusCode,
       code: (JSON.parse(response.body) as { error?: { code?: string } }).error
         ?.code
@@ -636,7 +644,7 @@ describe('accountless booking and return lookup HTTP', () => {
       'slot_missing'
     );
     expect(matching.status).toBe(unmatched.status);
-    expect(matching.code).toBe(unmatched.code);
+    expect(matching.body).toEqual(unmatched.body);
     expect(matching.status).toBeGreaterThanOrEqual(400);
   });
 
@@ -652,6 +660,37 @@ describe('accountless booking and return lookup HTTP', () => {
     const fresh = await bookAnonymous(harness, 1, INTAKE, 'slot_001', 2);
     expect(fresh.status).toBe(409);
     expect(fresh.code).toBe('CONFLICT');
+  });
+
+  it('refuses an anonymous intake that names another patient the same way for any birthday', async () => {
+    const seeded = await start();
+    await seeded.patients.resolveFromIntake(
+      INTAKE,
+      '2026-07-01T00:00:00.000Z',
+      () => 'patient_seed_001'
+    );
+    const reads = vi.spyOn(seeded.patients, 'prepareIntake');
+    const extra = { onBehalfPatientId: 'patient_other_001' };
+    const matching = await bookAnonymous(
+      seeded.harness,
+      1,
+      { ...INTAKE, name: '合成患者乙' },
+      'slot_001',
+      1,
+      extra
+    );
+    const other = await start();
+    const unmatched = await bookAnonymous(
+      other.harness,
+      1,
+      { ...INTAKE, name: '合成患者乙' },
+      'slot_001',
+      1,
+      extra
+    );
+    expect(matching.status).toBe(403);
+    expect(matching.body).toEqual(unmatched.body);
+    expect(reads).not.toHaveBeenCalled();
   });
 
   it('still names an ambiguous identity once the slot and phone pass', async () => {
@@ -684,7 +723,7 @@ describe('accountless booking and return lookup HTTP', () => {
     });
     expect(sameBirthday.status).toBe(409);
     expect(otherBirthday.status).toBe(409);
-    expect(sameBirthday.code).toBe(otherBirthday.code);
+    expect(sameBirthday.body).toEqual(otherBirthday.body);
   });
 
   it('counts every anonymous intake per phone, not staff intake', async () => {

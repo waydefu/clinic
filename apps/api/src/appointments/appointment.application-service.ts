@@ -74,7 +74,8 @@ import {
   AuthenticationRequiredError,
   AuthorizationDeniedError,
   ConflictError,
-  DomainReasonError
+  DomainReasonError,
+  ServiceUnavailableError
 } from '../platform/errors/api-error.js';
 import {
   opaqueLookupIdentity,
@@ -395,6 +396,44 @@ export class AppointmentApplicationService {
     return now;
   }
 
+  /**
+   * Every refusal on the anonymous-intake path that depends on the command or
+   * the caller, never on who the intake turns out to be, is decided here,
+   * before any patient read (PAT-01). After the identity is prepared, the only
+   * outcomes left are the one-guess ambiguous 409 or reaching `reserve`. A
+   * refusal found only after `prepareIntake` would tell an outsider whether
+   * the phone and birthday matched.
+   */
+  private async assertAnonymousIntakeAdmissible(
+    command: CreateAppointmentRequest,
+    authentication: AuthenticationContext
+  ): Promise<void> {
+    // The resolved identity is the booker; naming another patient is refused
+    // later by resolvedCreatePatientId, but only for a non-matching identity.
+    if (command.onBehalfPatientId !== undefined)
+      throw new AuthorizationDeniedError();
+    // Same shape as the resolved context, with a stand-in patient id.
+    const probe = 'intake_probe';
+    await this.authorization.assertCanCreate(
+      { ...authentication, actorId: probe, verifiedPatientId: probe },
+      command
+    );
+    // Throws INVALID_VALUE for more than five distinct services.
+    toBookingRequest(command, {
+      appointmentId: probe,
+      patientId: probe,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: probe,
+        actorRole: authentication.actorRole,
+        correlationId: probe,
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      }
+    });
+  }
+
   /** Whether this exact anonymous create was already recorded (a retry). */
   private async isRecordedCreate(
     command: CreateAppointmentRequest,
@@ -472,10 +511,14 @@ export class AppointmentApplicationService {
       // The pre-check refusal, kept while we test for a replay (below).
       let refusal: DomainError | ConflictError | undefined;
       if (authentication.actorId === 'anonymous') {
+        await this.assertAnonymousIntakeAdmissible(command, authentication);
         // An outsider who knows a phone must not learn from a 409 whether a
         // birthday matched (PAT-01): count every attempt per phone first, then
         // let a bad slot or an occupied phone answer before any patient read.
-        await limiter?.assertAnonymousIntakeAllowed(
+        // A composing module that forgot the limiter must not get an
+        // uncounted path.
+        if (limiter === undefined) throw new ServiceUnavailableError();
+        await limiter.assertAnonymousIntakeAllowed(
           opaqueLookupPhoneIdentity(command.intake.phone)
         );
         try {
