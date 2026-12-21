@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   renderCaseAssignments,
@@ -155,6 +156,27 @@ describe('Phase 1 workbench scope policy', () => {
     expect(html).toContain('aria-label="（未留姓名） 的個管師"');
     expect(html).not.toContain(`>${patientId}<`);
     expect(html).not.toContain(`>${appointmentId}<`);
+  });
+
+  // U12a 工作臺盲測（2026-12-21）：提示寫「完成到診」，測試員記了到診仍看不到
+  // 指派工作；實際條件是看診完成（status === 'completed'）。
+  it('says a finished visit, not arrival, brings the case assignment work', () => {
+    const state = completedState();
+    state.appointments[0].status = 'arrived';
+    const html = renderCaseAssignments(state);
+    expect(html).toContain('看診完成後才會出現個管指派工作。');
+    expect(html).not.toContain('完成到診');
+    const followUps = renderFollowUps(state);
+    expect(followUps).toContain('看診完成後會在此逐筆確認');
+    expect(followUps).not.toContain('完成到診後');
+  });
+
+  it('keeps the engineering word 患者端 out of the settings page messages', () => {
+    const source = readFileSync(
+      new URL('../public/modules/settings-page.js', import.meta.url),
+      'utf8'
+    );
+    expect(source.match(/['`][^'`\n]*患者端[^'`\n]*['`]/g)).toBeNull();
   });
 
   it('restores Case projections while Payroll renderer remains frozen', () => {

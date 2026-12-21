@@ -601,7 +601,7 @@ export function bindSettingsPages(ctx) {
       onSuccess: () => {
         publishBlock = '';
         message(
-          '營業時間已發布，患者端可預約時段已同步更新。',
+          '營業時間已發布，客人預約頁的時段已跟著更新。',
           'success',
           'schedule-toolbar-status'
         );
@@ -834,7 +834,7 @@ export function bindSettingsPages(ctx) {
     if (
       elements['maintenance-enabled'].checked &&
       !(await confirmDialog(
-        '啟用後，生效時間內患者端將無法建立預約。確定套用？',
+        '啟用後，生效時間內客人無法在預約頁約診。確定套用？',
         { danger: true, confirmLabel: '套用維護模式' }
       ))
     )
@@ -854,7 +854,7 @@ export function bindSettingsPages(ctx) {
       onSuccess: () =>
         message(
           ctx.state.maintenanceActive
-            ? '患者端維護模式目前生效中。'
+            ? '預約頁的維護模式目前生效中。'
             : '維護排程已儲存，目前尚未生效或已自動恢復。',
           'success',
           'maintenance-form-status'
