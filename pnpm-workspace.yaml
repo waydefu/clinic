@@ -120,11 +120,20 @@ overrides:
   # dev-only via foreground-child, whose ^7.0.6 range allows the fix.
   cross-spawn@^7: '7.1.2'
   # GHSA-3g3m-2fjr-6pw4 / GHSA-g3hv-75wg-m249 / GHSA-qxr8-q827-836c: patch
-  # only the gaxios/google-gax > rimraf branch, without upgrading either SDK.
-  # glob 14.0.6 requires minimatch ^11.0.5. 2026-12-02: GHSA-c859-jr93-m5j4 /
+  # the glob 10 branches without upgrading any SDK. glob 14.0.6 requires
+  # minimatch ^11.0.5. 2026-12-02: GHSA-c859-jr93-m5j4 /
   # GHSA-hqmv-qgp3-jx75 / GHSA-cf2h-pxjq-68xw affect minimatch <=11.0.7;
   # 11.0.8 (2026-11-11) is the first shared patched release.
-  'rimraf@5.0.10>glob': '14.0.6'
+  # 2026-12-21: GHSA-c6wh-w8c3-cv3g (glob <=14.0.5, absolute `ignore`
+  # bypass) is fixed only in 14.0.6, and glob 10 > minimatch 9 keeps
+  # GHSA-c859-jr93-m5j4 / GHSA-g3hv-75wg-m249 open. Widened from the
+  # gaxios/google-gax > rimraf branch to every glob 10 parent: rimraf 5,
+  # firebase-tools 15, exegesis 4.3.0 and archiver-utils 5.0.2 (dev-only;
+  # the last two are their latest releases and still ask for ^10).
+  # Cross-major: callers use only glob.sync / glob.glob, both still exported
+  # by 14.x, and firebase-tools 16 itself depends on glob ^14.0.6.
+  # Remove when every parent normally resolves glob >=14.0.6.
+  glob@^10: '14.0.6'
   # 2026-12-17 audit: 11.0.6-11.0.9 low; same major.
   'glob@14.0.6>minimatch': '11.0.10'
   # The new minimatch branch must not inherit the older global ^5 pin.
