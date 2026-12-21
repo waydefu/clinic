@@ -190,4 +190,18 @@ For Business Delivery, the fail-closed rollback reuses the Stage 1 inputs
 `true`): it unmounts the secret and leaves the container and its versions in
 place.
 
+Window checks (local, read-only; run before handing the owner an apply or a
+Hosting deploy):
+
+- Plan shape: `terraform show -json <plan> > <private>/plan.json`, then
+  `node scripts/c1-window-plan-check.mjs <private>/plan.json --expect-sha <frozen SHA>`
+  plus one `--allow-create <address>` per create the approval names. It stops
+  on any delete or replace, IAM change, unnamed create, update outside Cloud
+  Run services and scheduler jobs, unpaused scheduler, `STAFF_STEP_UP_*`
+  variable or source SHA other than the frozen one. Keep the JSON in the
+  private folder; the script prints addresses only.
+- Hosting payload: after the build, `node scripts/check-hosting-payload.mjs
+  --config firebase.isolated-api-preview.json` scans the whole public
+  directory with the `check-tracked-secrets` path and content rules.
+
 See [c1-local-execution-packet.md](../../../docs/runbooks/c1-local-execution-packet.md).
