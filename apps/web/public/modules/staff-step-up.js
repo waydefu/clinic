@@ -356,6 +356,11 @@ export function createStaffStepUp({
       listeners.add(listener);
       return () => listeners.delete(listener);
     },
+    /** 別人（工作臺）剛查到的模式直接用，不必再問一次伺服器。 */
+    seed(next) {
+      const parsed = parseStepUpStatus(next);
+      if (parsed !== undefined) set(parsed);
+    },
     load(/** @type {{ signal?: AbortSignal }} */ { signal } = {}) {
       loading ??= call('', { signal })
         .then(parseStepUpStatus, () => undefined)
@@ -821,8 +826,10 @@ export function attachStaffStepUp({
     ? new Observer(() => relabel(stepUp.status))
     : undefined;
   watcher?.observe(content, { childList: true, subtree: true });
-  // 查一次模式；商務頁的按鈕在這之前就畫好了，查到後才改字。
-  void stepUp.load({ signal });
+  // 工作臺已經把查到的模式交過來（seed）就直接用；沒有才查一次。
+  if (stepUp.status === undefined || stepUp.status === null)
+    void stepUp.load({ signal });
+  else relabel(stepUp.status);
   return {
     stepUp,
     panel,
