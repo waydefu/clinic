@@ -914,6 +914,22 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
     );
   });
 
+  it('in the old mode opens the Google re-login before anything else is awaited', () => {
+    const { run, requestToken } = runner(stepUpStub('firebase'));
+    // No await between the click and the popup request keeps the browser's
+    // user activation, so the Google window is not blocked.
+    void run(
+      { disabled: false },
+      'archive',
+      '/x',
+      { patientId: 'p_1' },
+      {
+        reauthenticate: true
+      }
+    );
+    expect(requestToken).toHaveBeenCalledOnce();
+  });
+
   it('in the old mode re-logs in with Google exactly as before', async () => {
     const stepUp = stepUpStub('firebase');
     const { run, requestToken, api } = runner(stepUp);

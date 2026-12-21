@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { base32Encode } from '@beauessence/domain/step-up.node';
 import { describe, expect, it } from 'vitest';
 
+import { AUTHENTICATOR_ROW_NAME } from './staff-step-up.service.js';
 import { StepUpKeyUnavailableError } from './step-up-keys.js';
 import {
   AuthenticationRequiredError,
@@ -56,6 +57,17 @@ describe('enrollment', () => {
     ).resolves.toMatchObject({
       secret: expect.stringMatching(/^[A-Z2-7]{32}$/)
     });
+  });
+
+  it('names the authenticator row like the manual steps, with no internal id', async () => {
+    const h = makeHarness();
+    h.seedPermit();
+    const started = await h.service.enrollStart(ACTOR, PERMIT, undefined);
+    expect(started.otpauthUri).toBe(
+      `otpauth://totp/${encodeURIComponent(AUTHENTICATOR_ROW_NAME)}?secret=${started.secret}&algorithm=SHA1&digits=6&period=30`
+    );
+    expect(AUTHENTICATOR_ROW_NAME).toBe('一森渼 操作確認');
+    expect(started.otpauthUri).not.toContain(encodeURIComponent(ACTOR.actorId));
   });
 
   it('answers 503 when no key service is configured, and writes nothing', async () => {

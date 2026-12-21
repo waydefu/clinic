@@ -13,7 +13,7 @@ const EXPIRY_MARGIN_MS = 15_000;
 
 export const STEP_UP_TEXT = Object.freeze({
   title: '輸入驗證碼',
-  lead: '刪除、匯出這類操作要確認是你本人。請打開手機的驗證器 App，輸入「一森渼」那一列現在的 6 位數字。',
+  lead: '刪除、匯出這類操作要確認是你本人。請打開手機的驗證器 App，輸入「一森渼 操作確認」那一列現在的 6 位數字。',
   after: '通過後 10 分鐘內不用再輸入。換手機或驗證器不見了，請找負責人。',
   field: '6 位數字',
   confirm: '確認',
@@ -51,7 +51,7 @@ export const STEP_UP_PANEL_TEXT = Object.freeze({
   startWithLogin: '重新登入並開始設定',
   starting: '正在準備…',
   keyLead:
-    '在手機的驗證器 App 點「＋」→「輸入設定金鑰」：帳戶名稱填「一森渼」，金鑰貼上下面這串（空格不用打），類型選「依時間」。這串只顯示這一次，10 分鐘內要完成，完成前請不要離開這一頁。',
+    '在手機的驗證器 App 點「＋」→「輸入設定金鑰」：帳戶名稱填「一森渼 操作確認」（和登入用的那一列分開），金鑰貼上下面這串（空格不用打），類型選「依時間」。這串只顯示這一次，10 分鐘內要完成，完成前請不要離開這一頁。',
   copy: '複製這串',
   copied: '已複製。',
   openApp: '在這支手機的驗證器開啟',
@@ -355,6 +355,11 @@ export function createStaffStepUp({
     subscribe(listener) {
       listeners.add(listener);
       return () => listeners.delete(listener);
+    },
+    /** 別人（工作臺）剛查到的模式直接用，不必再問一次伺服器。 */
+    seed(next) {
+      const parsed = parseStepUpStatus(next);
+      if (parsed !== undefined) set(parsed);
     },
     load(/** @type {{ signal?: AbortSignal }} */ { signal } = {}) {
       loading ??= call('', { signal })
@@ -821,8 +826,10 @@ export function attachStaffStepUp({
     ? new Observer(() => relabel(stepUp.status))
     : undefined;
   watcher?.observe(content, { childList: true, subtree: true });
-  // 查一次模式；商務頁的按鈕在這之前就畫好了，查到後才改字。
-  void stepUp.load({ signal });
+  // 工作臺已經把查到的模式交過來（seed）就直接用；沒有才查一次。
+  if (stepUp.status === undefined || stepUp.status === null)
+    void stepUp.load({ signal });
+  else relabel(stepUp.status);
   return {
     stepUp,
     panel,

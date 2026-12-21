@@ -214,6 +214,11 @@ const stepUpModuleRequests = (page: Page) => {
   return urls;
 };
 
+/** 模式查詢（GET /v1/staff-step-up）的次數：工作臺查到就交給模組，不再查第二次。 */
+const statusReads = (calls: Recorded[]) =>
+  calls.filter((call) => call.path === '/v1/staff-step-up' && !call.body)
+    .length;
+
 const googleReauths = (page: Page) =>
   page.evaluate(
     () => (window as Window & { __googleReauths?: number }).__googleReauths ?? 0
@@ -269,6 +274,7 @@ test.describe('員工驗證碼：商務頁', () => {
     const panel = page.locator('[data-step-up-panel]');
     await expect(panel).toBeVisible();
     await expect(panel).toContainText('送出前要輸入手機驗證器上的 6 位數字');
+    expect(statusReads(stepUpCalls)).toBe(1);
     // 按鈕不再寫「重新登入」。
     await page.getByLabel('尾款證據編號').fill('evidence_synthetic_103');
     await expect(
@@ -466,5 +472,24 @@ test.describe('員工驗證碼：商務頁', () => {
     );
     expect(start?.headers['x-reauth-id-token']).toBe('synthetic-fresh-token');
     expect(await googleReauths(page)).toBe(1);
+    expect(statusReads(stepUpCalls)).toBe(1);
+  });
+
+  test('負責人給的連結但查不到模式：模組自己再查一次，其餘照舊', async ({
+    page
+  }) => {
+    const modules = stepUpModuleRequests(page);
+    const { stepUpCalls, writes } = await openBusiness(page, undefined, {
+      search: '?stepUpSetup=1'
+    });
+    await expect.poll(() => statusReads(stepUpCalls)).toBe(2);
+    expect(modules).not.toEqual([]);
+    await page.getByLabel('尾款證據編號').fill('evidence_synthetic_109');
+    await page.getByRole('button', { name: '重新登入並確認尾款' }).click();
+    await expect(page.locator('#business-section')).toContainText('尾款已確認');
+    expect(await googleReauths(page)).toBe(1);
+    expect(writes[0]?.headers['x-reauth-id-token']).toBe(
+      'synthetic-fresh-token'
+    );
   });
 });
