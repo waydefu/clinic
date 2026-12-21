@@ -28,7 +28,8 @@ export const STEP_UP_TEXT = Object.freeze({
   unavailable: '驗證服務暫時不能用，請稍後再試。',
   network: '連線失敗，請稍後再試。',
   cancelled: '已取消，沒有送出。',
-  waiting: '請在跳出來的視窗輸入驗證碼。'
+  waiting: '請在跳出來的視窗輸入驗證碼。',
+  sending: '正在送出…'
 });
 
 export const STEP_UP_PANEL_TEXT = Object.freeze({
@@ -110,6 +111,14 @@ function stepUpFailure(status, code, cause) {
     status,
     ...(typeof code === 'string' ? { code } : {})
   });
+}
+
+/** 只認驗證碼自己的失敗（其他錯誤、舊模式的訊息一律照舊，回傳 undefined）。 */
+export function stepUpOwnMessage(error) {
+  return error?.name === 'StepUpRequestError' ||
+    String(error?.code).startsWith('STEP_UP_')
+    ? stepUpErrorMessage(error)
+    : undefined;
 }
 
 /** 驗證碼相關的失敗 → 一句白話；不是驗證碼的問題回傳 undefined。 */
@@ -388,8 +397,46 @@ export function createStaffStepUp({
       try {
         return await operation();
       } catch (error) {
-        return session.recover(error, operation, { signal });
+        try {
+          return await session.recover(error, operation, { signal });
+        } catch (failure) {
+          // 伺服器的拒絕訊息是固定英文：換成白話，所在頁面直接顯示就好。
+          const text = stepUpOwnMessage(failure);
+          throw text === undefined || failure?.name === 'StepUpRequestError'
+            ? failure
+            : Object.assign(new Error(text, { cause: failure }), {
+                code: failure.code,
+                status: failure.status
+              });
+        }
       }
+    },
+    /**
+     * 敏感操作的入口：新模式（且 ask）先確定驗證過，再用 run() 送出；舊模式直接 run()。
+     * say 是所在頁面的狀態列，等驗證碼時提示一句。
+     */
+    async guard(
+      operation,
+      /** @type {{ signal?: AbortSignal, ask?: boolean, say?: (text: string) => void }} */ {
+        signal,
+        ask = true,
+        say
+      } = {}
+    ) {
+      if (ask) await session.prepare({ signal, say });
+      return session.run(operation, { signal });
+    },
+    /** 新模式才做：還沒驗證就提示並跳出驗證碼框，通過後提示送出中。 */
+    async prepare(
+      /** @type {{ signal?: AbortSignal, say?: (text: string) => void }} */ {
+        signal,
+        say
+      } = {}
+    ) {
+      if (!session.serverMode) return;
+      if (!session.verifiedNow()) say?.(STEP_UP_TEXT.waiting);
+      await session.ensure({ signal });
+      say?.(STEP_UP_TEXT.sending);
     },
     /** run() 的後半：已經收到失敗時用。不是「還沒驗證」就原樣丟回。 */
     async recover(
@@ -483,7 +530,8 @@ export function mountStaffStepUpPanel({
   setupRequested = false,
   documentRef = globalThis.document,
   clipboard = globalThis.navigator?.clipboard,
-  isActive = () => true
+  isActive = () => true,
+  say = /** @type {(text: string, state?: string) => void} */ (() => {})
 }) {
   const make = (tag, className, text) => {
     const node = documentRef.createElement(tag);
@@ -500,13 +548,7 @@ export function mountStaffStepUpPanel({
   const endButton = make('button', 'button button-secondary', T.end);
   endButton.type = 'button';
   endButton.dataset.stepUpEnd = '';
-  const message = make('p', 'form-status');
-  message.setAttribute('role', 'status');
-  message.setAttribute('aria-live', 'polite');
-  const say = (text, state = 'info') => {
-    message.textContent = text;
-    message.dataset.state = state;
-  };
+  // 結果訊息寫在所在頁面原本的狀態列（say），這裡不另立第二個狀態列。
 
   // ---- 設定流程 -----------------------------------------------------------
   const setup = make('div', 'card-list');
@@ -537,7 +579,7 @@ export function mountStaffStepUpPanel({
   const keyLead = make('p', '', T.keyLead);
   const keyText = make('code', 'cp-secret');
   keyText.dataset.stepUpKey = '';
-  const keyActions = make('div', 'confirm-dialog-actions');
+  const keyActions = make('div', 'filter-bar');
   const copyButton = make('button', 'button button-secondary', T.copy);
   copyButton.type = 'button';
   const openLink = make('a', 'button button-secondary', T.openApp);
@@ -559,7 +601,17 @@ export function mountStaffStepUpPanel({
   codeForm.append(codeLabel, finishButton);
   keyBox.append(keyLead, keyText, keyActions, codeForm);
   setup.append(permitForm, keyBox);
-  container.append(line, endButton, setup, message);
+  // 錯誤也寫在區塊底部：手機上商務頁的狀態列可能在螢幕外。螢幕閱讀器只念狀態列那一份。
+  const note = make('p', 'field-error');
+  note.hidden = true;
+  note.setAttribute('aria-hidden', 'true');
+  container.append(line, endButton, setup, note);
+  /** @param {string} text @param {string} [state] */
+  const tell = (text, state) => {
+    say(text, state);
+    note.textContent = state === 'error' ? text : '';
+    note.hidden = state !== 'error';
+  };
 
   // 許可碼與金鑰只在這個閉包與畫面上；完成、重來或離開就清掉。
   let permit;
@@ -569,6 +621,7 @@ export function mountStaffStepUpPanel({
     openLink.removeAttribute('href');
     codeInput.value = '';
     keyBox.hidden = true;
+    permitForm.hidden = false;
   };
 
   const loginFirst = () => stepUp.status?.mode !== 'server';
@@ -609,9 +662,9 @@ export function mountStaffStepUpPanel({
     endButton.textContent = T.ending;
     try {
       await stepUp.end();
-      say(T.ended, 'success');
+      tell(T.ended, 'success');
     } catch (error) {
-      say(setupErrorMessage(error), 'error');
+      tell(setupErrorMessage(error), 'error');
     } finally {
       endButton.disabled = false;
       endButton.textContent = T.end;
@@ -623,13 +676,13 @@ export function mountStaffStepUpPanel({
     if (startButton.disabled) return;
     const value = permitInput.value.trim();
     if (!/^[A-Za-z0-9]{16,64}$/.test(value)) {
-      say(T.permitInvalid, 'error');
+      tell(T.permitInvalid, 'error');
       permitInput.focus();
       return;
     }
     forgetKey();
     startButton.disabled = true;
-    say(T.starting);
+    tell(T.starting);
     try {
       // 舊模式要先用 Google 重新登入（含手機驗證碼）；這是第一個非同步動作，
       // Google 視窗才不會被瀏覽器當成彈出廣告擋掉。
@@ -646,10 +699,12 @@ export function mountStaffStepUpPanel({
       if (/^otpauth:\/\//.test(uri)) openLink.href = uri;
       openLink.hidden = !openLink.hasAttribute('href');
       keyBox.hidden = false;
-      say('');
+      // 金鑰出來後只留下一步，免得以為還要再填一次許可碼。
+      permitForm.hidden = true;
+      tell('');
       codeInput.focus();
     } catch (error) {
-      say(setupErrorMessage(error), 'error');
+      tell(setupErrorMessage(error), 'error');
     } finally {
       startButton.disabled = false;
     }
@@ -658,10 +713,10 @@ export function mountStaffStepUpPanel({
   copyButton.addEventListener('click', async () => {
     try {
       await clipboard.writeText(keyText.textContent.replaceAll(' ', ''));
-      say(T.copied, 'success');
+      tell(T.copied, 'success');
     } catch {
       // 不能複製（瀏覽器不允許）就請人照著打；金鑰仍在畫面上。
-      say('這台裝置不能自動複製，請照著畫面上的字輸入。', 'error');
+      tell('這台裝置不能自動複製，請照著畫面上的字輸入。', 'error');
     }
   });
 
@@ -675,27 +730,27 @@ export function mountStaffStepUpPanel({
     if (finishButton.disabled || permit === undefined) return;
     const code = normalizeStepUpCode(codeInput.value);
     if (code === undefined) {
-      say(STEP_UP_TEXT.empty, 'error');
+      tell(STEP_UP_TEXT.empty, 'error');
       codeInput.focus();
       return;
     }
     finishButton.disabled = true;
-    say(T.finishing);
+    tell(T.finishing);
     try {
       const reauthToken = loginFirst() ? await requestToken() : undefined;
       await stepUp.enrollConfirm({ permit, code, reauthToken });
       if (!isActive()) return;
       forgetKey();
-      say(T.done, 'success');
+      tell(T.done, 'success');
     } catch (error) {
       codeInput.value = '';
       if (error?.code === 'STEP_UP_INVALID') {
-        say(STEP_UP_TEXT.invalid, 'error');
+        tell(STEP_UP_TEXT.invalid, 'error');
         codeInput.focus();
       } else {
         // 許可碼已用掉或過期：金鑰也作廢，回到第一步。
         if (error?.status === 409 || error?.status === 403) forgetKey();
-        say(setupErrorMessage(error), 'error');
+        tell(setupErrorMessage(error), 'error');
       }
     } finally {
       finishButton.disabled = false;
@@ -709,3 +764,76 @@ export function mountStaffStepUpPanel({
     forgetKey();
   };
 }
+
+/**
+ * 商務頁用的一次接好：驗證碼區塊、文字改成「輸入驗證碼」、開頁時查一次模式。
+ * 放在這裡而不是商務頁本身，商務頁延後載入的大小才不會超過預算。
+ */
+export function attachStaffStepUp({
+  content,
+  target,
+  signal,
+  isActive,
+  say,
+  requestToken,
+  documentRef = globalThis.document
+}) {
+  const stepUp = sharedStaffStepUp();
+  const panel = documentRef.createElement('article');
+  panel.className = 'event-panel';
+  // 放在商務區標題列下面、分頁按鈕上面。
+  const heading = content.querySelector(':scope > .section-heading');
+  if (heading) heading.after(panel);
+  else content.prepend(panel);
+  let setupRequested = false;
+  try {
+    setupRequested =
+      new URL(target.location.href).searchParams.get('stepUpSetup') === '1';
+  } catch {
+    // 測試用的假視窗沒有網址。
+  }
+  const disposePanel = mountStaffStepUpPanel({
+    container: panel,
+    stepUp,
+    setupRequested,
+    requestToken: () => requestToken({ target, signal }),
+    isActive,
+    say,
+    documentRef
+  });
+  // 新模式：按鈕與說明不再寫「重新登入」，改成要輸入驗證碼。
+  const relabel = (current) => {
+    if (current?.mode !== 'server') return;
+    for (const node of content.querySelectorAll('button'))
+      if (node.textContent.startsWith(RELOGIN_PREFIX))
+        node.textContent = node.textContent.slice(RELOGIN_PREFIX.length);
+    for (const node of content.querySelectorAll('p.section-description'))
+      if (node.textContent.includes(RETENTION_RELOGIN))
+        node.textContent = node.textContent.replace(
+          RETENTION_RELOGIN,
+          RETENTION_CODE
+        );
+  };
+  const stop = stepUp.subscribe(relabel);
+  // 之後才畫出來的按鈕（里程碑等）也要改字；改完的字不再以「重新登入並」開頭，不會一直觸發。
+  const Observer = documentRef.defaultView?.MutationObserver;
+  const watcher = Observer
+    ? new Observer(() => relabel(stepUp.status))
+    : undefined;
+  watcher?.observe(content, { childList: true, subtree: true });
+  // 查一次模式；商務頁的按鈕在這之前就畫好了，查到後才改字。
+  void stepUp.load({ signal });
+  return {
+    stepUp,
+    panel,
+    dispose() {
+      stop();
+      watcher?.disconnect();
+      disposePanel();
+    }
+  };
+}
+
+const RELOGIN_PREFIX = '重新登入並';
+const RETENTION_RELOGIN = '封存與永久刪除要重新登入。';
+const RETENTION_CODE = '封存、永久刪除與法律保全要輸入驗證碼。';

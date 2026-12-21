@@ -183,7 +183,19 @@ async function activateBusinessView() {
       restrictedDom,
       root,
       navLink
-    })
+    }),
+    // 員工驗證碼：伺服器說是新模式，或網址是負責人給的設定連結，才載入模組；
+    // 舊模式（含查不到）不載入。載入後與刪除預約共用同一份狀態。
+    loadStepUp: async () => {
+      const response = await fetch('/v1/staff-step-up', {
+        credentials: 'same-origin'
+      });
+      const current = response.ok ? await response.json() : undefined;
+      return current?.mode === 'server' ||
+        location.search.includes('stepUpSetup=1')
+        ? import('./modules/staff-step-up.js')
+        : undefined;
+    }
   });
   if (!sessionStorage.getItem('calPilotCsrf'))
     availability.textContent = '商務與驗收需連線診所測試伺服器才能使用。';

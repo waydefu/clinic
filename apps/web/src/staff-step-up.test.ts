@@ -283,6 +283,27 @@ describe('createStaffStepUp', () => {
     expect(other).toHaveBeenCalledOnce();
   });
 
+  it('replaces the server English refusal with the plain sentence, code kept', async () => {
+    const stepUp = createStaffStepUp({
+      fetchImpl: fakeFetch({}).impl,
+      storage: storage(),
+      now: () => NOW,
+      prompt: vi.fn()
+    });
+    const locked = Object.assign(
+      new Error('Step-up verification was refused.'),
+      { code: 'STEP_UP_LOCKED', status: 403 }
+    );
+    await expect(
+      stepUp.run(vi.fn().mockRejectedValue(locked))
+    ).rejects.toMatchObject({
+      message: STEP_UP_TEXT.locked,
+      code: 'STEP_UP_LOCKED',
+      status: 403,
+      cause: locked
+    });
+  });
+
   it('ends the ten minutes on the server and forgets the end time', async () => {
     const until = new Date(NOW + 600_000).toISOString();
     const { impl, calls } = fakeFetch({

@@ -839,12 +839,37 @@ describe('createBusinessWriteRunner conflict feedback', () => {
 // STAFF-STEP-UP-2026-12-17：新模式只問 6 位數驗證碼、不開 Google；舊模式完全照舊。
 describe('createBusinessWriteRunner with the staff step-up', () => {
   function stepUpStub(mode: 'server' | 'firebase' | undefined) {
+    const ensure = vi.fn(() => Promise.resolve());
+    const serverMode = mode === 'server';
     return {
-      serverMode: mode === 'server',
-      verifiedNow: vi.fn(() => false),
-      ensure: vi.fn(() => Promise.resolve()),
+      serverMode,
+      ensure,
+      // Mirrors staff-step-up.js prepare(): only the new mode prompts.
+      prepare: vi.fn(async ({ say }: { say?: (text: string) => void } = {}) => {
+        if (!serverMode) return;
+        say?.('請在跳出來的視窗輸入驗證碼。');
+        await ensure();
+        say?.('正在送出…');
+      }),
       run: vi.fn((operation: () => Promise<unknown>) => operation())
     };
+  }
+  // Mirrors staff-step-up.js guard(): prepare only when asked, then run().
+  function withGuard(stub: ReturnType<typeof stepUpStub>) {
+    return Object.assign(stub, {
+      guard: vi.fn(
+        async (
+          operation: () => Promise<unknown>,
+          {
+            ask = true,
+            say
+          }: { ask?: boolean; say?: (text: string) => void } = {}
+        ) => {
+          if (ask) await stub.prepare({ say });
+          return stub.run(operation);
+        }
+      )
+    });
   }
   function runner(stepUp: ReturnType<typeof stepUpStub>) {
     const requestToken = vi.fn(() => Promise.resolve('fresh_token'));
@@ -860,7 +885,7 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       target: {} as never,
       loadPendingDeletion: vi.fn(),
       requestToken,
-      stepUp
+      getStepUp: () => withGuard(stepUp)
     });
     return { run, requestToken, api, setStatus };
   }
@@ -884,7 +909,9 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
       '/x',
       expect.not.objectContaining({ reauthToken: expect.anything() })
     );
-    expect(setStatus.mock.calls[0]?.[0]).toMatch(/驗證碼/);
+    expect(setStatus.mock.calls.some(([text]) => /驗證碼/.test(text))).toBe(
+      true
+    );
   });
 
   it('in the old mode re-logs in with Google exactly as before', async () => {
@@ -918,7 +945,8 @@ describe('createBusinessWriteRunner with the staff step-up', () => {
         {
           patientId: 'p_1'
         },
-        { serverStepUp: true }
+        // business-view.js passes the mode it knows at click time.
+        { reauthenticate: stepUp.serverMode }
       );
       expect(requestToken).not.toHaveBeenCalled();
       expect(stepUp.ensure).toHaveBeenCalledTimes(mode === 'server' ? 1 : 0);

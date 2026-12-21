@@ -57,6 +57,8 @@ export const CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES = 12 * KIB;
 export const CALENDAR_NOTICES_GZIP_BUDGET_BYTES = 3 * KIB;
 // 登入頁的標誌與展開動畫：看得到登入頁、或剛登入才載入。
 export const SIGN_IN_GZIP_BUDGET_BYTES = 12 * KIB;
+// 員工驗證碼（對話框與設定區塊）：伺服器是新模式、或負責人給的設定連結才載入。
+export const STAFF_STEP_UP_GZIP_BUDGET_BYTES = 8 * KIB;
 
 // Resolve these exact public-source roots through build-web's source → hashed
 // output manifest. The gate must not infer the current output hash from a name.
@@ -73,6 +75,9 @@ export const CALENDAR_NOTICES_ASSET_SOURCES = Object.freeze([
 ]);
 export const SIGN_IN_ASSET_SOURCES = Object.freeze([
   'modules/signin-motion.js'
+]);
+export const STAFF_STEP_UP_ASSET_SOURCES = Object.freeze([
+  'modules/staff-step-up.js'
 ]);
 export const BUSINESS_TAB_ASSET_SOURCES = Object.freeze([
   'modules/business-reauth.js',
@@ -726,12 +731,33 @@ async function main() {
       ])
     }
   );
+  // 工作臺（刪除預約）與商務分頁共用；工作臺把它交給商務分頁，不由商務分頁 import，
+  // 所以另立一桶。別的桶已算過的模組（例如 taipei-time.js）不重算。
+  const stepUpReport = planDeferredBusinessAssetReport(
+    files,
+    assetManifest,
+    deferredBudget?.staffStepUp,
+    {
+      ...common,
+      sources: STAFF_STEP_UP_ASSET_SOURCES,
+      capBytes: STAFF_STEP_UP_GZIP_BUDGET_BYTES,
+      exclude: new Set([
+        ...calendarReport.resources,
+        ...onDemandReport.resources,
+        ...noticesReport.resources,
+        ...signInReport.resources,
+        ...businessReport.resources
+      ]),
+      label: 'staff step-up'
+    }
+  );
   const deferredReports = [
     ['Calendar session', calendarReport],
     ['Calendar on-demand tools', onDemandReport],
     ['Calendar notices', noticesReport],
     ['Sign-in page', signInReport],
-    ['Business tab', businessReport]
+    ['Business tab', businessReport],
+    ['Staff step-up', stepUpReport]
   ];
   const violations = [
     ...pageViolations,
@@ -739,7 +765,8 @@ async function main() {
     ...onDemandReport.violations,
     ...noticesReport.violations,
     ...signInReport.violations,
-    ...businessReport.violations
+    ...businessReport.violations,
+    ...stepUpReport.violations
   ];
 
   const report = process.argv.includes('--report');
