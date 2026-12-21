@@ -84,3 +84,27 @@ collection 的讀取；基準 `fe100260`（#807、#818、#821 已在主線，另
 - 沒有 dual-write，沒有回填 `schemaVersion`。
 - 沒有對正式或測試環境的既有資料掃描過；本紀錄只說明程式遇到時會怎麼做。
 - 部署影響：無。
+
+## 6. 2026-12-21 補記：基準之後加入的讀取
+
+以 `8122711e` 重新列出 `apps/api/src`、`apps/worker/src` 每個 `.collection(…)`，與第 2 節比對。
+同樣只讀程式碼（`CODE-ONLY`），沒有新增或重跑測試；程式沒有改。
+
+| collection | 用什麼檢查 | 壞資料時 |
+| --- | --- | --- |
+| `staff_step_up_factors` | `FactorRecordSchema`，經 `parseRecord`（`apps/api/src/auth/step-up/step-up-records.ts`） | 敏感操作要求重新驗證（`STEP_UP_REQUIRED`）；登記與狀態當成未啟用，不會通過 |
+| `staff_step_up_pending` | `PendingRecordSchema`，另比對 session 與到期時間 | 拒絕（`STEP_UP_INVALID`），或在交易內視為過期 |
+| `staff_step_up_permits` | `PermitRecordSchema`，另比對雜湊、未使用、到期 | 視為沒有許可 |
+| `staff_step_up_attempts` | `AttemptRecordSchema` | 暫停服務（`STEP_UP_RECORD_UNREADABLE`），不會因此解除鎖定 |
+| `staff_step_up_audit` | 只寫不讀 | — |
+| `calendar_pilot_sessions`（二次驗證欄位） | `SessionIdentitySchema`、`SessionStepUpSchema`；交易內的 session 查詢只比對文件編號 | 當作沒有登入（401）或沒有驗證 |
+| `activation_copy_pages`（`calendar_pilot_configuration` 底下） | `parseCalendarActivationReceipt`，另比對來源、世代、綁定、頁碼 | 丟出錯誤，啟用停下不繼續 |
+
+另外三處是既有 collection 的新讀取點，檢查與第 2 節相同：匿名初診的預先檢查
+（`apps/api/src/firestore/booking/intake-precheck.ts`：`slots` 用 `parseSlotSnapshot`，
+電話占用走 `planPhoneOccupancyWithin`，`idempotency_keys` 只看存在與否）、公告的冪等重送
+（`IdempotencyRecordV1Schema`）。每晚對帳（`apps/worker/src/calendar-invariants.ts`）多讀
+`bd_retention_log` 的封存、復原與身分合併紀錄：`patientId`、`at` 逐欄查型別，讀不懂就整次記為沒讀完；
+`result.provisionalPatientId` 不是字串時當作沒有合併。
+
+第 2 節的「`bd_*` 商務組」由 #818 的 `b1c51e7c` 帶入主線；其他 collection 沒有新的直接取用。
