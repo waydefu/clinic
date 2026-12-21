@@ -1,3 +1,9 @@
+import {
+  STEP_UP_TEXT,
+  mountStaffStepUpPanel,
+  sharedStaffStepUp,
+  stepUpErrorMessage
+} from './staff-step-up.js';
 import { taipeiTodayDate } from './taipei-time.js';
 import { formatDateTime } from './ui-format.js';
 
@@ -165,7 +171,9 @@ function customEvent(type, detail) {
 }
 
 /** Requests a fresh token without persisting it. The popup request is dispatched
- * before this function returns, preserving the user's click activation. */
+ * before this function returns, preserving the user's click activation.
+ * @param {{ timeoutMs?: number, signal?: AbortSignal,
+ *   target?: Window & typeof globalThis }} [options] */
 export function requestFreshIdToken({
   timeoutMs = REAUTH_TIMEOUT_MS,
   signal,
@@ -273,6 +281,8 @@ export async function requestBusinessApi(
     }
     const error = new Error(errorBody?.error?.message ?? '目前無法完成操作。');
     error.status = response.status;
+    if (typeof errorBody?.error?.code === 'string')
+      Object.assign(error, { code: errorBody.error.code });
     // 伺服器不收這個再驗證 token：通知日曆端橋接丟掉沿用中的那一份。
     if (errorBody?.error?.code === 'AUTHENTICATION_REQUIRED')
       target?.dispatchEvent(customEvent('beauessence:reauth-discard', {}));
@@ -446,6 +456,14 @@ function milestoneText(value) {
 // 伺服器的安全訊息（含中文）原樣顯示；瀏覽器英文原文（Failed to fetch）換成
 // 一句白話中文。不 import api-client.js：它會把整串依賴拉進延後載入的商務分頁。
 function reportError(error) {
+  // 只有驗證碼的失敗換成驗證碼的說法；其他錯誤（含舊模式）照舊。
+  if (
+    error?.name === 'StepUpRequestError' ||
+    String(error?.code).startsWith('STEP_UP_')
+  ) {
+    const stepUpMessage = stepUpErrorMessage(error);
+    if (stepUpMessage !== undefined) return stepUpMessage;
+  }
   const message = typeof error?.message === 'string' ? error.message : '';
   if (/[一-鿿]/.test(message)) return message;
   return error?.name === 'TypeError' || error?.name === 'TimeoutError'
@@ -477,7 +495,8 @@ export function createBusinessWriteRunner({
   target,
   loadPendingDeletion,
   requestToken = requestFreshIdToken,
-  describeError = reportError
+  describeError = reportError,
+  stepUp
 }) {
   return async (
     control,
@@ -486,6 +505,7 @@ export function createBusinessWriteRunner({
     payload,
     {
       reauthenticate = false,
+      serverStepUp = false,
       refresh = false,
       stillValid = () => true,
       changedMessage = TARGET_CHANGED,
@@ -498,14 +518,30 @@ export function createBusinessWriteRunner({
     const controller = new AbortController();
     writeLock.controller = controller;
     control.disabled = true;
-    setStatus(reauthenticate ? REAUTH_PENDING : '正在送出…');
+    // 新模式（伺服器確定是 server）：敏感操作問 6 位數驗證碼，不開 Google 視窗。
+    // 還沒查到模式或舊模式：照舊。
+    const askCode =
+      stepUp?.serverMode === true && (reauthenticate || serverStepUp);
+    const googleReauth = reauthenticate && !askCode;
+    setStatus(
+      googleReauth
+        ? REAUTH_PENDING
+        : askCode && !stepUp.verifiedNow()
+          ? STEP_UP_TEXT.waiting
+          : '正在送出…'
+    );
     let settled = false;
     try {
       // This is deliberately the first asynchronous operation. The request
       // event reaches Firebase synchronously from the user's submit gesture.
-      const reauthToken = reauthenticate
+      const reauthToken = googleReauth
         ? await requestToken({ target, signal: controller.signal })
         : undefined;
+      if (askCode) {
+        await stepUp.ensure({ signal: controller.signal });
+        if (isViewActive() && !controller.signal.aborted)
+          setStatus('正在送出…');
+      }
       if (!isViewActive() || controller.signal.aborted) return false;
       if (!stillValid()) {
         setStatus(changedMessage, 'error');
@@ -514,12 +550,17 @@ export function createBusinessWriteRunner({
       }
       // 真的要送出才取鍵：取消重新登入時，不丟掉前一次待重試的鍵。
       const body = { idempotencyKey: nextKey(action, payload), ...payload };
-      const result = await api(path, {
-        method: 'POST',
-        body,
-        signal: controller.signal,
-        ...(reauthToken === undefined ? {} : { reauthToken })
-      });
+      const send = () =>
+        api(path, {
+          method: 'POST',
+          body,
+          signal: controller.signal,
+          ...(reauthToken === undefined ? {} : { reauthToken })
+        });
+      // 伺服器說還沒驗證（剛好到期等）：問一次驗證碼，用同一個鍵再送一次。
+      const result = await (stepUp === undefined
+        ? send()
+        : stepUp.run(send, { signal: controller.signal }));
       if (!isViewActive() || controller.signal.aborted) return false;
       clearKey(action, payload);
       setStatus(responseLabel(result), 'success');
@@ -663,6 +704,8 @@ export function initializeBusinessView({
     getBusinessWriteIdempotencyKey(action, payload, csrf);
   const clearKey = (action, payload) =>
     clearBusinessWriteIdempotencyKey(action, payload, csrf);
+  // 員工驗證碼（STAFF-STEP-UP-2026-12-17）：伺服器回答是新模式才改流程與文字。
+  const stepUp = sharedStaffStepUp();
   const runWrite = createBusinessWriteRunner({
     writeLock,
     isViewActive,
@@ -671,8 +714,39 @@ export function initializeBusinessView({
     setStatus,
     api,
     target,
-    loadPendingDeletion
+    loadPendingDeletion,
+    stepUp
   });
+  const stepUpPanel = element('article', 'event-panel');
+  let setupRequested = false;
+  try {
+    setupRequested =
+      new URL(target.location.href).searchParams.get('stepUpSetup') === '1';
+  } catch {
+    // 測試用的假視窗沒有網址。
+  }
+  const disposeStepUpPanel = mountStaffStepUpPanel({
+    container: stepUpPanel,
+    stepUp,
+    setupRequested,
+    requestToken: () =>
+      requestFreshIdToken({ target, signal: viewController.signal }),
+    isActive: isViewActive
+  });
+  // 新模式：按鈕與說明不再寫「重新登入」，改成要輸入驗證碼。
+  const relabelForStepUp = (current) => {
+    if (current?.mode !== 'server') return;
+    for (const node of content.querySelectorAll('button')) {
+      if (node.textContent.startsWith('重新登入並'))
+        node.textContent = node.textContent.slice('重新登入並'.length);
+    }
+    for (const node of content.querySelectorAll('[data-step-up-note]'))
+      node.textContent = node.getAttribute('data-step-up-note');
+  };
+  const stopRelabel = stepUp.subscribe(relabelForStepUp);
+  // 之後才畫出來的按鈕（里程碑）建立時就用對的字。
+  const sensitiveLabel = (text) =>
+    stepUp.serverMode ? text.replace(/^重新登入並/, '') : text;
 
   const headingRow = element('div', 'section-heading');
   headingRow.append(heading);
@@ -722,13 +796,14 @@ export function initializeBusinessView({
 
   const retentionPanel = element('article', 'event-panel');
   retentionPanel.append(element('h3', '', '封存與保存管理'));
-  retentionPanel.append(
-    element(
-      'p',
-      'section-description',
-      '封存後清單上看不到，隨時可以復原；系統不會自動刪除。永久刪除不能復原，設了法律保全的不能刪。封存與永久刪除要重新登入。'
-    )
+  const retentionNote = element(
+    'p',
+    'section-description',
+    '封存後清單上看不到，隨時可以復原；系統不會自動刪除。永久刪除不能復原，設了法律保全的不能刪。封存與永久刪除要重新登入。'
   );
+  retentionNote.dataset.stepUpNote =
+    '封存後清單上看不到，隨時可以復原；系統不會自動刪除。永久刪除不能復原，設了法律保全的不能刪。封存、永久刪除與法律保全要輸入驗證碼。';
+  retentionPanel.append(retentionNote);
   const retentionForms = element('div', 'card-list');
   const pendingHeader = element('div', 'list-section-heading');
   pendingHeader.append(element('h4', '', '待永久刪除清單'));
@@ -870,7 +945,9 @@ export function initializeBusinessView({
   }
   tabRow.append(...tabButtons);
   layout.append(...TABS.map(([, , panel]) => panel));
-  content.replaceChildren(headingRow, tabRow, status, layout);
+  content.replaceChildren(headingRow, stepUpPanel, tabRow, status, layout);
+  relabelForStepUp(stepUp.status);
+  void stepUp.load({ signal: viewController.signal });
   let firstTab = 'use';
   try {
     const asked = new URL(target.location.href).searchParams.get('biz');
@@ -938,7 +1015,7 @@ export function initializeBusinessView({
           autocomplete: 'off'
         });
         const submit = button(
-          '重新登入並確認正式上線日',
+          sensitiveLabel('重新登入並確認正式上線日'),
           'button button-primary',
           'submit'
         );
@@ -983,7 +1060,7 @@ export function initializeBusinessView({
           autocomplete: 'off'
         });
         const submit = button(
-          '重新登入並確認尾款',
+          sensitiveLabel('重新登入並確認尾款'),
           'button button-primary',
           'submit'
         );
@@ -1078,9 +1155,18 @@ export function initializeBusinessView({
       activeDownloadControllers.add(controller);
       download.disabled = true;
       try {
-        const result = await api(
-          `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}/download`,
-          { responseType: 'text', signal: controller.signal }
+        // 新模式下載也要驗證碼；舊模式照舊直接下載。
+        if (stepUp.serverMode) {
+          if (!stepUp.verifiedNow()) setStatus(STEP_UP_TEXT.waiting);
+          await stepUp.ensure({ signal: controller.signal });
+        }
+        const result = await stepUp.run(
+          () =>
+            api(
+              `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}/download`,
+              { responseType: 'text', signal: controller.signal }
+            ),
+          { signal: controller.signal }
         );
         if (!isViewActive() || controller.signal.aborted || !isCurrentSession())
           return;
@@ -1186,7 +1272,11 @@ export function initializeBusinessView({
     action,
     fields,
     responseLabel,
-    { reauthenticate = false, stillConfirmed = () => true } = {}
+    {
+      reauthenticate = false,
+      serverStepUp = false,
+      stillConfirmed = () => true
+    } = {}
   ) => {
     const { patientId = '', label } = selected ?? {};
     // 成功後清單會重讀並重新編號，訊息裡的順位要寫明是原本那份清單的。
@@ -1200,6 +1290,7 @@ export function initializeBusinessView({
       { patientId, ...fields },
       {
         reauthenticate,
+        serverStepUp,
         refresh: true,
         stillValid: () => selected?.patientId === patientId && stillConfirmed(),
         responseLabel: (result) => responseLabel(result, who)
@@ -1314,7 +1405,9 @@ export function initializeBusinessView({
       'legal-hold',
       { hold: hold.value === 'true', reasonCode: holdReason.value },
       (result, who) =>
-        `${result.legalHold ? '法律保全已設定' : '法律保全已解除'}：${who}。`
+        `${result.legalHold ? '法律保全已設定' : '法律保全已解除'}：${who}。`,
+      // 新模式要驗證碼（負責人 2026-12-16 答覆 2）；舊模式照舊不問。
+      { serverStepUp: true }
     );
   });
 
@@ -1919,6 +2012,8 @@ export function initializeBusinessView({
   ]);
   return () => {
     if (!disposeView()) return;
+    stopRelabel();
+    disposeStepUpPanel();
     content.replaceChildren();
     root.prepend(heading);
     content.hidden = true;

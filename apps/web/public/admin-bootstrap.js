@@ -2799,11 +2799,29 @@ onRows('click', async (event) => {
       control: button,
       pendingLabel: '刪除中…',
       pendingMessage: '正在刪除預約紀錄，請稍候。',
-      action: () =>
-        post(`/bookings/${id}/delete`, {
-          reasonCode: answer.reasonCode,
-          authorizationSecret: answer.secret
-        }),
+      action: () => {
+        const remove = () =>
+          post(`/bookings/${id}/delete`, {
+            reasonCode: answer.reasonCode,
+            authorizationSecret: answer.secret
+          });
+        // 新模式（STAFF-STEP-UP-2026-12-17）伺服器會回「要先輸入驗證碼」：問一次再送。
+        // 舊模式不會收到這個代碼，流程照舊；驗證碼模組用到才載入。
+        return remove().catch(async (error) => {
+          if (!String(error?.code).startsWith('STEP_UP_')) throw error;
+          const { sharedStaffStepUp, stepUpErrorMessage } =
+            await import('./modules/staff-step-up.js');
+          try {
+            return await sharedStaffStepUp().recover(error, remove);
+          } catch (failure) {
+            // 伺服器的驗證碼訊息是英文固定句；換成白話中文。
+            const text = stepUpErrorMessage(failure);
+            throw text === undefined
+              ? failure
+              : new Error(text, { cause: failure });
+          }
+        });
+      },
       onSuccess: () => message('已刪除這筆預約紀錄，時段空出來了。', 'success'),
       failureMessage: (error) => `未刪除：${error.message}`
     });
