@@ -117,7 +117,8 @@ overrides:
   # Remove each pin when its parent's normal resolution carries the fix.
   compression@^1: '1.8.2'
   # GHSA-ghv9-86vm-4v8m (critical, Windows batch-file command injection):
-  # dev-only via foreground-child, whose ^7.0.6 range allows the fix.
+  # dev-only via eslint and firebase-tools (2026-12-21: foreground-child left
+  # with glob 10); both ranges allow the fix.
   cross-spawn@^7: '7.1.2'
   # GHSA-3g3m-2fjr-6pw4 / GHSA-g3hv-75wg-m249 / GHSA-qxr8-q827-836c: patch
   # the glob 10 branches without upgrading any SDK. glob 14.0.6 requires
@@ -127,11 +128,13 @@ overrides:
   # 2026-12-21: GHSA-c6wh-w8c3-cv3g (glob <=14.0.5, absolute `ignore`
   # bypass) is fixed only in 14.0.6, and glob 10 > minimatch 9 keeps
   # GHSA-c859-jr93-m5j4 / GHSA-g3hv-75wg-m249 open. Widened from the
-  # gaxios/google-gax > rimraf branch to every glob 10 parent: rimraf 5,
-  # firebase-tools 15, exegesis 4.3.0 and archiver-utils 5.0.2 (dev-only;
-  # the last two are their latest releases and still ask for ^10).
-  # Cross-major: callers use only glob.sync / glob.glob, both still exported
-  # by 14.x, and firebase-tools 16 itself depends on glob ^14.0.6.
+  # rimraf 5 branch (runtime: apps/api, apps/worker > firebase-admin >
+  # @google-cloud/firestore > google-gax > rimraf, already on 14.0.6) to every
+  # glob 10 parent; the newly covered ones are dev-only: firebase-tools 15,
+  # exegesis 4.3.0 and archiver-utils 5.0.2 (the last two are their latest
+  # releases and still ask for ^10).
+  # Cross-major: callers use only glob.sync / glob.glob / globSync, all still
+  # exported by 14.x, and firebase-tools 16 itself depends on glob ^14.0.6.
   # Remove when every parent normally resolves glob >=14.0.6.
   glob@^10: '14.0.6'
   # 2026-12-17 audit: 11.0.6-11.0.9 low; same major.
