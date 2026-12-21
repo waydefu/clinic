@@ -745,6 +745,17 @@
 - **舊模式（12/25 上線的設定）**：不下載這個模組；商務分頁每次打開只多一次查模式的請求（`GET /v1/staff-step-up`），畫面與流程照舊。
 - **載不到時**：照舊模式處理（Google 重新登入）；伺服器若已是新模式，該操作會被拒絕並顯示一般的錯誤句，重新整理頁面即可。
 
+## PERF-CALENDAR-SESSION-2026-12-21：日曆 session 桶放寬到 68 KiB
+
+決策人：負責人（2026-12-21）。對 QUEUE「`calendarSession` 要不要放寬到 68 KiB（69,632 B）」的答覆，原話：「順便放寬一下」。未另提供 approval ID，不另造。本條依 `PERF-DEFERRED-BUDGET-2026-12-02` 最後一句另立帶日期的條目；不授權部署、雲端操作或真實資料。
+
+- **內容**：`apps/web/deferred-asset-budget.json` 的 `calendarSession` 從 67,584 B 改為 69,632 B；腳本常數 `CALENDAR_SESSION_GZIP_BUDGET_BYTES` 從 `66 * KIB` 改為 `68 * KIB`。雙鑰匙設計不變（json 只能更嚴）。
+- **原因**：U2d 登入頁改白話（#852）後這一桶實測 67,583 B，只剩 1 B；下一個改登入頁或日曆審核頁的文字修正一定撞到上限（例如把重新驗證那句統一成「請找主管處理」就差 11 B）。負責人 2026-12-02 說過「幾kb是可放的」。
+- **代價**：員工每次開工作臺（server 模式）最多多下載約 2 KB，實際感受不到。
+- **不變**：商務桶 14,336 B、`calendarOnDemand` 8,704 B、`calendarNotices` 2,048 B、`signIn` 11,264 B、`staffStepUp` 7,168 B，以及首屏與其他頁面的預算。大的東西照舊要另立一桶、用到才載入，不靠這次的額度。
+- 往後再放寬，需另立一條帶日期的條目。
+- Status: approved
+
 ## PHASE1-ART-STANDARD-2026-12-02：美術與版面標準重訂、舊美術技能刪除、手機版細項
 
 決策人：負責人（2026-12-02）。原話見 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D7、D9、D10、D12 的「全照建議開工」；未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。
