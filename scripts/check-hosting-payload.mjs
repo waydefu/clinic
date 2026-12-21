@@ -1,4 +1,4 @@
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, realpathSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 import { inspectContent, inspectPath } from './check-tracked-secrets.mjs';
@@ -50,18 +50,54 @@ export function scanHostingPayload({ files, readSource }) {
       findings.push(pathFinding);
       continue;
     }
-    findings.push(...inspectContent(file, readSource(file)));
+    let source;
+    try {
+      source = readSource(file);
+    } catch {
+      findings.push(`${file}: unreadable, scan incomplete`);
+      continue;
+    }
+    findings.push(...inspectContent(file, source));
   }
   return { scanned: files.length, findings };
 }
 
-export function listFiles(root) {
+/**
+ * Lists every file under `root`, following symlinks the way the Firebase CLI
+ * upload does. An entry that cannot be read (a dangling link, a permission
+ * error) is pushed onto `unreadable` instead of crashing the scan.
+ */
+export function listFiles(root, unreadable = []) {
   const out = [];
+  const seen = new Set();
   const walk = (relative) => {
     const absolute = path.join(root, relative);
-    for (const entry of readdirSync(absolute, { withFileTypes: true })) {
-      const child = relative === '' ? entry.name : `${relative}/${entry.name}`;
-      if (entry.isDirectory()) walk(child);
+    let real;
+    try {
+      real = realpathSync(absolute);
+    } catch {
+      unreadable.push(relative);
+      return;
+    }
+    if (seen.has(real)) return;
+    seen.add(real);
+    let entries;
+    try {
+      entries = readdirSync(absolute);
+    } catch {
+      unreadable.push(relative);
+      return;
+    }
+    for (const name of entries) {
+      const child = relative === '' ? name : `${relative}/${name}`;
+      let stats;
+      try {
+        stats = statSync(path.join(root, child));
+      } catch {
+        unreadable.push(child);
+        continue;
+      }
+      if (stats.isDirectory()) walk(child);
       else out.push(child);
     }
   };
@@ -108,12 +144,17 @@ export function runHostingPayloadCli({
     return 2;
   }
 
+  const unreadable = [];
+  const files = listFiles(root, unreadable);
   const { scanned, findings } = scanHostingPayload({
-    files: listFiles(root),
+    files,
     // latin1 keeps every byte, so binary files cannot throw on decode.
     readSource: (file) => readFileSync(path.join(root, file), 'latin1')
   });
 
+  findings.push(
+    ...unreadable.map((entry) => `${entry}: unreadable, scan incomplete`)
+  );
   if (findings.length > 0) {
     stderr.write(
       `Hosting payload FAIL: ${findings.length} finding(s) in ${publicDir} (${scanned} files)\n`

@@ -40,6 +40,17 @@ function envOf(service) {
   return { names, values };
 }
 
+function envUnknown(afterUnknown) {
+  if (afterUnknown?.template === true) return true;
+  for (const template of afterUnknown?.template ?? []) {
+    if (template === true || template?.containers === true) return true;
+    for (const container of template?.containers ?? []) {
+      if (container === true || container?.env === true) return true;
+    }
+  }
+  return false;
+}
+
 export function evaluateC1WindowPlan(
   plan,
   { allowCreate = [], allowUnpaused = [], expectSha = null } = {}
@@ -84,6 +95,15 @@ export function evaluateC1WindowPlan(
       );
       continue;
     }
+    const unexpected = actions.filter((a) => a !== 'create' && a !== 'update');
+    if (unexpected.length > 0) {
+      // e.g. `forget` (a `removed` block): only in-place updates and the
+      // approved creates belong in a window.
+      findings.push(
+        `${address}: ${unexpected.join('+')} is never part of a window plan`
+      );
+      continue;
+    }
     if (IAM_TYPE.test(type)) {
       findings.push(`${address}: IAM change`);
       continue;
@@ -99,6 +119,11 @@ export function evaluateC1WindowPlan(
 
     const after = rc?.change?.after ?? {};
     if (type === 'google_cloud_run_v2_service') {
+      if (envUnknown(rc?.change?.after_unknown)) {
+        findings.push(
+          `${address}: environment is unknown at plan time and cannot be checked`
+        );
+      }
       const { names, values } = envOf(after);
       for (const name of names) {
         if (FORBIDDEN_ENV_PREFIXES.some((prefix) => name.startsWith(prefix))) {
@@ -163,7 +188,8 @@ export function runC1WindowPlanCheckCli({
   try {
     plan = JSON.parse(readFile(parsed.planPath));
   } catch (error) {
-    stderr.write(`Cannot read plan JSON: ${error.message}\n`);
+    // JSON.parse messages quote the text around a bad token; print the kind only.
+    stderr.write(`Cannot read plan JSON (${error?.name ?? 'Error'}).\n`);
     return 2;
   }
   const result = evaluateC1WindowPlan(plan, parsed.options);

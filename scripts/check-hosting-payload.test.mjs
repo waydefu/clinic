@@ -1,4 +1,10 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -139,6 +145,50 @@ describe('runHostingPayloadCli', () => {
     expect(stderr.text).toContain('vendor/cert.key: credential-like file path');
     expect(stderr.text).toContain('.env.production: credential-like file path');
     expect(stderr.text).not.toContain('X=1');
+  });
+
+  it('follows symlinked directories like the upload does, once per real path', () => {
+    const root = fixture({ 'index.html': '<!doctype html>' });
+    const outside = path.join(root, 'outside');
+    mkdirSync(outside);
+    writeFileSync(path.join(outside, 'leak.pem'), 'x');
+    symlinkSync(outside, path.join(root, 'dist', 'linked'));
+    symlinkSync(path.join(root, 'dist'), path.join(root, 'dist', 'loop'));
+    const stderr = sink();
+    const code = runHostingPayloadCli({
+      argv: ['--config', 'firebase.test.json'],
+      cwd: root,
+      stdout: sink(),
+      stderr
+    });
+    expect(code).toBe(1);
+    expect(stderr.text).toContain('linked/leak.pem: credential-like file path');
+    expect(stderr.text).toMatch(/FAIL: 1 finding/);
+  });
+
+  it('reports a dangling link as an incomplete scan instead of crashing', () => {
+    const root = fixture({ 'index.html': '<!doctype html>' });
+    symlinkSync(path.join(root, 'nowhere'), path.join(root, 'dist', 'dead'));
+    const stderr = sink();
+    const code = runHostingPayloadCli({
+      argv: ['--config', 'firebase.test.json'],
+      cwd: root,
+      stdout: sink(),
+      stderr
+    });
+    expect(code).toBe(1);
+    expect(stderr.text).toContain('dead: unreadable, scan incomplete');
+    expect(stderr.text).not.toMatch(/at readFileSync|EISDIR|ENOENT/);
+  });
+
+  it('reports a file that cannot be read during the scan', () => {
+    const result = scanHostingPayload({
+      files: ['a.js'],
+      readSource: () => {
+        throw new Error('EACCES');
+      }
+    });
+    expect(result.findings).toEqual(['a.js: unreadable, scan incomplete']);
   });
 
   it('asks for a build when the public directory is missing', () => {

@@ -198,8 +198,10 @@ Hosting deploy):
   plus one `--allow-create <address>` per create the approval names. It stops
   on any delete or replace, IAM change, unnamed create, update outside Cloud
   Run services and scheduler jobs, unpaused scheduler, `STAFF_STEP_UP_*`
-  variable or source SHA other than the frozen one. Keep the JSON in the
-  private folder; the script prints addresses only.
+  variable or source SHA other than the frozen one. A window builds both
+  images from the one frozen SHA, so `--expect-sha` checks all three
+  services. Keep the JSON in the private folder; the script prints addresses
+  only.
 - Hosting payload: after the build, `node scripts/check-hosting-payload.mjs
   --config firebase.isolated-api-preview.json` scans the whole public
   directory with the `check-tracked-secrets` path and content rules.

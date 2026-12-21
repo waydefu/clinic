@@ -148,6 +148,39 @@ describe('evaluateC1WindowPlan', () => {
 
   it('refuses input that is not terraform show -json output', () => {
     expect(evaluateC1WindowPlan({}).ok).toBe(false);
+  });
+
+  it('stops on any action other than update or an approved create', () => {
+    const plan = windowPlan();
+    plan.resource_changes.push(
+      service('google_cloud_run_v2_service.api[2]', [], ['forget']),
+      scheduler(INVARIANTS, true, ['create', 'forget'])
+    );
+    const result = evaluateC1WindowPlan(plan, {
+      allowCreate: [INVARIANTS],
+      allowUnpaused: [INVARIANTS]
+    });
+    expect(result.findings).toEqual([
+      'google_cloud_run_v2_service.api[2]: forget is never part of a window plan',
+      `${INVARIANTS}: forget is never part of a window plan`
+    ]);
+  });
+
+  it('stops when a service environment is unknown at plan time', () => {
+    const plan = windowPlan();
+    plan.resource_changes[0].change.after_unknown = {
+      template: [{ containers: [{ env: true }] }]
+    };
+    plan.resource_changes[1].change.after_unknown = { template: true };
+    expect(evaluateC1WindowPlan(plan).findings).toEqual([
+      'google_cloud_run_v2_service.api[0]: environment is unknown at plan time and cannot be checked',
+      'google_cloud_run_v2_service.worker[0]: environment is unknown at plan time and cannot be checked'
+    ]);
+    plan.resource_changes[0].change.after_unknown = {
+      template: [{ containers: [{ env: [{ value: false }] }] }]
+    };
+    plan.resource_changes[1].change.after_unknown = {};
+    expect(evaluateC1WindowPlan(plan).ok).toBe(true);
     expect(evaluateC1WindowPlan(null).findings[0]).toMatch(
       /no resource_changes/
     );
@@ -194,6 +227,13 @@ describe('runC1WindowPlanCheckCli', () => {
     );
     expect(run(['plan.json', '--unknown'], windowPlan()).code).toBe(2);
     expect(run(['plan.json'], '{not json').code).toBe(2);
+  });
+
+  it('never echoes plan text from a JSON parse error', () => {
+    const { code, err } = run(['plan.json'], '{"v":SUPERSECRETVALUE}');
+    expect(code).toBe(2);
+    expect(err).not.toContain('SUPERSECRET');
+    expect(err).toMatch(/Cannot read plan JSON \(SyntaxError\)/);
   });
 
   it('parses repeated --allow-create and --allow-unpaused', () => {
