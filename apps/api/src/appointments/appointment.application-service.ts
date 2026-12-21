@@ -470,7 +470,7 @@ export class AppointmentApplicationService {
         await this.authorization.assertCanCreate(authentication, command);
       }
       // The pre-check refusal, kept while we test for a replay (below).
-      let refusal: unknown;
+      let refusal: DomainError | ConflictError | undefined;
       if (authentication.actorId === 'anonymous') {
         // An outsider who knows a phone must not learn from a 409 whether a
         // birthday matched (PAT-01): count every attempt per phone first, then
