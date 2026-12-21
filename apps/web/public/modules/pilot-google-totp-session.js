@@ -380,7 +380,7 @@ export async function completeGoogleSignIn(ports) {
       (hint) => hint.factorId === ports.totp.FACTOR_ID
     );
     if (factor === undefined)
-      throw new Error('這個帳號還沒有設定手機驗證器，請找管理者。', {
+      throw new Error('這個帳號的手機驗證器設定有問題，請找主管處理。', {
         cause: error
       });
     // 輸錯驗證碼時沿用同一個 resolver 再問，最多三次，不必整個重新登入。
