@@ -13,6 +13,17 @@
 - **不授權**：部署、雲端變更。
 - Status: approved
 
+## AGENT-TOOLS-CLAUDE-ONLY-2026-12-21：本程式庫只用 Claude Code 開
+
+決策人：負責人 2026-12-21（台北時間）。S4 逐工具實測只測了 Claude Code（[實測紀錄](../reviews/2026-12-21-secrets-b31-b55-tool-canary.md)），負責人也答其他 AI 工具「都有可能」用到。主代理問沒測的工具怎麼處理，建議寫明只用 Claude Code，負責人答「只用 Claude Code」。未另提供 approval ID，不另造。
+
+- **改成**：AI 代理只用 Claude Code 開這個程式庫（讀檔、改檔、跑指令）。Hermes、Codex、Gemini、Cursor 與其他 AI 工具都不用在本程式庫。
+- **原因**：Claude Code 的禁讀規則實測會在開檔前擋下機密檔；其他工具沒有實測，沒有這層攔截的證據。
+- **要改用其他工具時**：先照[外部驗收單 §7](../plans/2026-10-25-external-acceptance-runsheet.md) 對那個工具實測，通過後另行登記。
+- **沒有決定**：要不要開 Claude Code 的沙箱（作業系統層的限制）。Claude Code 擋不住自己開檔的腳本，這條已知限制照舊。
+- **不授權**：部署、雲端變更、改工具設定。
+- Status: approved
+
 ## SIGNOUT-CLEAR-ON-FAILURE-2026-12-21：伺服器結束登入失敗時，照樣清掉這台的登入
 
 決策人：負責人（2026-12-20～21 台北時間的同一段對話）。問題是 12/19 檢查點報告「要你決定的」那一題：員工按登出、伺服器結束登入那一步出錯時，要不要也清掉這台瀏覽器的登入。主代理建議清掉，負責人答「照樣清掉」。未另提供 approval ID，不另造。
