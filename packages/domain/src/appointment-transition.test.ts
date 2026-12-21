@@ -353,7 +353,7 @@ describe('planTransition', () => {
       );
 
     expect(new Set(keys).size).toBe(1);
-    expect(isCalendarEventId(keys[0] as string)).toBe(true);
+    expect(isCalendarEventId(keys[0])).toBe(true);
     // 鍵是編碼後的 Calendar event ID；解回來才是可讀的邏輯鍵。
     expect(fromCalendarEventId(keys[0] as string)).toBe(
       'calendar_appointment_001'
