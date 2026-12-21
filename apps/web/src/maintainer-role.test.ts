@@ -51,9 +51,7 @@ describe('maintainer role in the workbench', () => {
       session: { authenticated: false, account: null }
     };
     // Stored role alone is not an actor: nothing has been verified yet.
-    expect(hydrateStaff(base, storage as never).session.authenticated).toBe(
-      false
-    );
+    expect(hydrateStaff(base, storage).session.authenticated).toBe(false);
     await verifyCalendarPilotClientSession('opaque_server_maintainer', {
       storage: storage as never,
       fetchImpl: () =>

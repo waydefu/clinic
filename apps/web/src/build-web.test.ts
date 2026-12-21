@@ -530,7 +530,7 @@ describe('planHashedBuild', () => {
     for (const match of html.matchAll(
       /<link rel="modulepreload" href="\/([^"]+)" \/>/g
     ))
-      expect(outputs.has(match[1] as string)).toBe(true);
+      expect(outputs.has(match[1])).toBe(true);
     // And the source names never leak into the output.
     expect(html).not.toContain('href="/app.js"');
     expect(manifest.get('app.js')).not.toBe('app.js');
