@@ -952,7 +952,7 @@ export function renderCaseAssignments(state) {
     (item) => item.status === 'completed'
   );
   if (completed.length === 0)
-    return emptyState('尚無待指派個案', '完成到診後才會出現個管指派工作。');
+    return emptyState('尚無待指派個案', '看診完成後才會出現個管指派工作。');
   // 還沒指派的排前面：這一頁要做的就是它們。日期後面一定要有時間：線上清單不帶
   // 姓名時，同一天的幾列只靠時間分得出是誰。
   const rows = completed
