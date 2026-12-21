@@ -191,10 +191,15 @@ async function activateBusinessView() {
         credentials: 'same-origin'
       });
       const current = response.ok ? await response.json() : undefined;
-      return current?.mode === 'server' ||
-        location.search.includes('stepUpSetup=1')
-        ? import('./modules/staff-step-up.js')
-        : undefined;
+      if (
+        current?.mode !== 'server' &&
+        !location.search.includes('stepUpSetup=1')
+      )
+        return undefined;
+      const stepUpModule = await import('./modules/staff-step-up.js');
+      // 剛查到的模式直接交給模組：按得到按鈕時就知道要問驗證碼，不必再查一次。
+      stepUpModule.sharedStaffStepUp().seed(current);
+      return stepUpModule;
     }
   });
   if (!sessionStorage.getItem('calPilotCsrf'))

@@ -151,6 +151,21 @@ describe('createStaffStepUp', () => {
     expect(prompt).not.toHaveBeenCalled();
   });
 
+  it('takes the mode the workbench already read, and ignores an unreadable one', () => {
+    const { impl, calls } = fakeFetch({});
+    const stepUp = createStaffStepUp({
+      fetchImpl: impl,
+      storage: storage(),
+      now: () => NOW,
+      prompt: vi.fn()
+    });
+    stepUp.seed({ mode: 'firebase', enrolled: 'yes', verifiedUntil: null });
+    expect(stepUp.status).toBeUndefined();
+    stepUp.seed(status('server', true, null).json);
+    expect(stepUp.serverMode).toBe(true);
+    expect(calls).toHaveLength(0);
+  });
+
   it('does not ask again while the server says the code is still good', async () => {
     const until = new Date(NOW + 5 * 60_000).toISOString();
     const { impl } = fakeFetch({
