@@ -66,7 +66,7 @@ describe('enrollment', () => {
     expect(started.otpauthUri).toBe(
       `otpauth://totp/${encodeURIComponent(AUTHENTICATOR_ROW_NAME)}?secret=${started.secret}&algorithm=SHA1&digits=6&period=30`
     );
-    expect(AUTHENTICATOR_ROW_NAME).toBe('一森渼');
+    expect(AUTHENTICATOR_ROW_NAME).toBe('一森渼 操作確認');
     expect(started.otpauthUri).not.toContain(encodeURIComponent(ACTOR.actorId));
   });
 
