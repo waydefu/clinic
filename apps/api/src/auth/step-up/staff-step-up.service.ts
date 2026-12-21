@@ -52,6 +52,9 @@ import {
   type FactorRecord
 } from './step-up-records.js';
 
+/** 員工手機驗證器裡那一列的名稱（網頁說明寫的也是這個）。 */
+export const AUTHENTICATOR_ROW_NAME = '一森渼';
+
 /** How long a started (not yet confirmed) enrollment and a permit live. */
 export const STEP_UP_ENROLLMENT_WINDOW_MS = 10 * 60 * 1000;
 
@@ -338,7 +341,8 @@ export class StaffStepUpService {
       const encoded = base32Encode(secret);
       return {
         secret: encoded,
-        otpauthUri: `otpauth://totp/Clinic:${encodeURIComponent(actor.actorId)}?secret=${encoded}&issuer=Clinic&algorithm=SHA1&digits=6&period=30`,
+        // 驗證器裡那一列叫「一森渼」，和手動輸入的說明一致；不放英文或內部編號。
+        otpauthUri: `otpauth://totp/${encodeURIComponent(AUTHENTICATOR_ROW_NAME)}?secret=${encoded}&algorithm=SHA1&digits=6&period=30`,
         expiresAt
       };
     });
