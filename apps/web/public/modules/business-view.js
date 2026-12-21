@@ -165,7 +165,9 @@ function customEvent(type, detail) {
 }
 
 /** Requests a fresh token without persisting it. The popup request is dispatched
- * before this function returns, preserving the user's click activation. */
+ * before this function returns, preserving the user's click activation.
+ * @param {{ timeoutMs?: number, signal?: AbortSignal,
+ *   target?: Window & typeof globalThis }} [options] */
 export function requestFreshIdToken({
   timeoutMs = REAUTH_TIMEOUT_MS,
   signal,
@@ -272,7 +274,10 @@ export async function requestBusinessApi(
       }
     }
     const error = new Error(errorBody?.error?.message ?? '目前無法完成操作。');
-    error.status = response.status;
+    Object.assign(error, {
+      status: response.status,
+      code: errorBody?.error?.code
+    });
     // 伺服器不收這個再驗證 token：通知日曆端橋接丟掉沿用中的那一份。
     if (errorBody?.error?.code === 'AUTHENTICATION_REQUIRED')
       target?.dispatchEvent(customEvent('beauessence:reauth-discard', {}));
@@ -477,7 +482,8 @@ export function createBusinessWriteRunner({
   target,
   loadPendingDeletion,
   requestToken = requestFreshIdToken,
-  describeError = reportError
+  describeError = reportError,
+  getStepUp = () => undefined
 }) {
   return async (
     control,
@@ -498,12 +504,18 @@ export function createBusinessWriteRunner({
     const controller = new AbortController();
     writeLock.controller = controller;
     control.disabled = true;
-    setStatus(reauthenticate ? REAUTH_PENDING : '正在送出…');
+    // 新模式（伺服器確定是 server）：敏感操作問 6 位數驗證碼，不開 Google 視窗。
+    // 還沒查到模式或舊模式：照舊。
+    // 驗證碼模組只在新模式載入；還沒載入（舊模式、還沒查到）就照舊。
+    const stepUp = getStepUp();
+    const askCode = reauthenticate && stepUp?.serverMode;
+    const googleReauth = reauthenticate && !askCode;
+    setStatus(googleReauth ? REAUTH_PENDING : '正在送出…');
     let settled = false;
     try {
       // This is deliberately the first asynchronous operation. The request
       // event reaches Firebase synchronously from the user's submit gesture.
-      const reauthToken = reauthenticate
+      const reauthToken = googleReauth
         ? await requestToken({ target, signal: controller.signal })
         : undefined;
       if (!isViewActive() || controller.signal.aborted) return false;
@@ -514,12 +526,20 @@ export function createBusinessWriteRunner({
       }
       // 真的要送出才取鍵：取消重新登入時，不丟掉前一次待重試的鍵。
       const body = { idempotencyKey: nextKey(action, payload), ...payload };
-      const result = await api(path, {
-        method: 'POST',
-        body,
+      const send = () =>
+        api(path, {
+          method: 'POST',
+          body,
+          signal: controller.signal,
+          ...(reauthToken === undefined ? {} : { reauthToken })
+        });
+      // 新模式：先問驗證碼（對話框蓋住整頁，問的時候改不了表單），再送出；伺服器說
+      // 還沒驗證（剛好到期等）就再問一次，用同一個鍵再送一次。
+      const result = await (stepUp?.guard(send, {
         signal: controller.signal,
-        ...(reauthToken === undefined ? {} : { reauthToken })
-      });
+        ask: askCode,
+        say: setStatus
+      }) ?? send());
       if (!isViewActive() || controller.signal.aborted) return false;
       clearKey(action, payload);
       setStatus(responseLabel(result), 'success');
@@ -565,7 +585,10 @@ export function initializeBusinessView({
   storage = globalThis.sessionStorage,
   target = globalThis.window,
   fetchImpl = globalThis.fetch,
-  onAccessInvalidated = () => {}
+  onAccessInvalidated = () => {},
+  // 驗證碼模組由工作臺判斷模式後交過來：它是整個工作臺共用的（刪除預約也用），
+  // 不算在商務分頁自己的延後載入裡。交來 undefined 就照舊（舊模式）。
+  loadStepUp = async () => undefined
 } = {}) {
   if (!root || !root.isConnected || !authorized()) return () => {};
   // 分頁膠囊與大數字的樣式放在設定頁那份樣式表；打開用量與匯出時才載入。
@@ -663,6 +686,22 @@ export function initializeBusinessView({
     getBusinessWriteIdempotencyKey(action, payload, csrf);
   const clearKey = (action, payload) =>
     clearBusinessWriteIdempotencyKey(action, payload, csrf);
+  // 員工驗證碼（STAFF-STEP-UP-2026-12-17）：工作臺只在新模式（或負責人給的設定連結）
+  // 交來驗證碼模組；舊模式什麼都不載入，畫面與流程照舊。
+  let stepUpView;
+  loadStepUp()
+    .then((module) => {
+      if (module && isViewActive())
+        stepUpView = module.attachStaffStepUp({
+          content,
+          target,
+          signal: viewController.signal,
+          isActive: isViewActive,
+          say: setStatus,
+          requestToken: requestFreshIdToken
+        });
+    })
+    .catch(() => {});
   const runWrite = createBusinessWriteRunner({
     writeLock,
     isViewActive,
@@ -671,7 +710,8 @@ export function initializeBusinessView({
     setStatus,
     api,
     target,
-    loadPendingDeletion
+    loadPendingDeletion,
+    getStepUp: () => stepUpView?.stepUp
   });
 
   const headingRow = element('div', 'section-heading');
@@ -1078,10 +1118,16 @@ export function initializeBusinessView({
       activeDownloadControllers.add(controller);
       download.disabled = true;
       try {
-        const result = await api(
-          `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}/download`,
-          { responseType: 'text', signal: controller.signal }
-        );
+        // 新模式下載也要驗證碼；舊模式照舊直接下載。
+        const fetchCsv = () =>
+          api(
+            `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}/download`,
+            { responseType: 'text', signal: controller.signal }
+          );
+        const result = await (stepUpView?.stepUp.guard(fetchCsv, {
+          signal: controller.signal,
+          say: setStatus
+        }) ?? fetchCsv());
         if (!isViewActive() || controller.signal.aborted || !isCurrentSession())
           return;
         const objectUrl = URL.createObjectURL(
@@ -1314,7 +1360,9 @@ export function initializeBusinessView({
       'legal-hold',
       { hold: hold.value === 'true', reasonCode: holdReason.value },
       (result, who) =>
-        `${result.legalHold ? '法律保全已設定' : '法律保全已解除'}：${who}。`
+        `${result.legalHold ? '法律保全已設定' : '法律保全已解除'}：${who}。`,
+      // 新模式要驗證碼（負責人 2026-12-16 答覆 2）；舊模式照舊不重新登入。
+      { reauthenticate: stepUpView?.stepUp.serverMode }
     );
   });
 
@@ -1919,6 +1967,7 @@ export function initializeBusinessView({
   ]);
   return () => {
     if (!disposeView()) return;
+    stepUpView?.dispose();
     content.replaceChildren();
     root.prepend(heading);
     content.hidden = true;

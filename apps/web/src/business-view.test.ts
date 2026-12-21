@@ -835,3 +835,165 @@ describe('createBusinessWriteRunner conflict feedback', () => {
     expect(control.disabled).toBe(false);
   });
 });
+
+// STAFF-STEP-UP-2026-12-17：新模式只問 6 位數驗證碼、不開 Google；舊模式完全照舊。
+describe('createBusinessWriteRunner with the staff step-up', () => {
+  function stepUpStub(mode: 'server' | 'firebase' | undefined) {
+    const ensure = vi.fn(() => Promise.resolve());
+    const serverMode = mode === 'server';
+    return {
+      serverMode,
+      ensure,
+      // Mirrors staff-step-up.js prepare(): only the new mode prompts.
+      prepare: vi.fn(async ({ say }: { say?: (text: string) => void } = {}) => {
+        if (!serverMode) return;
+        say?.('請在跳出來的視窗輸入驗證碼。');
+        await ensure();
+        say?.('正在送出…');
+      }),
+      run: vi.fn((operation: () => Promise<unknown>) => operation())
+    };
+  }
+  // Mirrors staff-step-up.js guard(): prepare only when asked, then run().
+  function withGuard(stub: ReturnType<typeof stepUpStub>) {
+    return Object.assign(stub, {
+      guard: vi.fn(
+        async (
+          operation: () => Promise<unknown>,
+          {
+            ask = true,
+            say
+          }: { ask?: boolean; say?: (text: string) => void } = {}
+        ) => {
+          if (ask) await stub.prepare({ say });
+          return stub.run(operation);
+        }
+      )
+    });
+  }
+  function runner(stepUp: ReturnType<typeof stepUpStub>) {
+    const requestToken = vi.fn(() => Promise.resolve('fresh_token'));
+    const api = vi.fn(() => Promise.resolve({ ok: true }));
+    const setStatus = vi.fn();
+    const run = createBusinessWriteRunner({
+      writeLock: { controller: undefined },
+      isViewActive: () => true,
+      nextKey: () => 'key_1',
+      clearKey: vi.fn(),
+      setStatus,
+      api,
+      target: {} as never,
+      loadPendingDeletion: vi.fn(),
+      requestToken,
+      getStepUp: () => withGuard(stepUp)
+    });
+    return { run, requestToken, api, setStatus };
+  }
+
+  it('in the new mode asks for the code and sends no Google re-login token', async () => {
+    const stepUp = stepUpStub('server');
+    const { run, requestToken, api, setStatus } = runner(stepUp);
+    await run(
+      { disabled: false },
+      'archive',
+      '/x',
+      {
+        patientId: 'p_1'
+      },
+      { reauthenticate: true }
+    );
+    expect(requestToken).not.toHaveBeenCalled();
+    expect(stepUp.ensure).toHaveBeenCalledOnce();
+    expect(stepUp.run).toHaveBeenCalledOnce();
+    expect(api).toHaveBeenCalledWith(
+      '/x',
+      expect.not.objectContaining({ reauthToken: expect.anything() })
+    );
+    expect(setStatus.mock.calls.some(([text]) => /驗證碼/.test(text))).toBe(
+      true
+    );
+  });
+
+  it('in the old mode re-logs in with Google exactly as before', async () => {
+    const stepUp = stepUpStub('firebase');
+    const { run, requestToken, api } = runner(stepUp);
+    await run(
+      { disabled: false },
+      'archive',
+      '/x',
+      {
+        patientId: 'p_1'
+      },
+      { reauthenticate: true }
+    );
+    expect(requestToken).toHaveBeenCalledOnce();
+    expect(stepUp.ensure).not.toHaveBeenCalled();
+    expect(api).toHaveBeenCalledWith(
+      '/x',
+      expect.objectContaining({ reauthToken: 'fresh_token' })
+    );
+  });
+
+  it('asks for the code on legal hold only in the new mode', async () => {
+    for (const mode of ['server', 'firebase', undefined] as const) {
+      const stepUp = stepUpStub(mode);
+      const { run, requestToken } = runner(stepUp);
+      await run(
+        { disabled: false },
+        'legal-hold',
+        '/x',
+        {
+          patientId: 'p_1'
+        },
+        // business-view.js passes the mode it knows at click time.
+        { reauthenticate: stepUp.serverMode }
+      );
+      expect(requestToken).not.toHaveBeenCalled();
+      expect(stepUp.ensure).toHaveBeenCalledTimes(mode === 'server' ? 1 : 0);
+    }
+  });
+
+  it('a cancelled code prompt sends nothing and says so plainly', async () => {
+    const stepUp = stepUpStub('server');
+    stepUp.ensure.mockRejectedValueOnce(
+      Object.assign(new Error('已取消，沒有送出。'), {
+        code: 'STEP_UP_CANCELLED'
+      })
+    );
+    const { run, api, setStatus } = runner(stepUp);
+    await run(
+      { disabled: false },
+      'archive',
+      '/x',
+      {
+        patientId: 'p_1'
+      },
+      { reauthenticate: true }
+    );
+    expect(api).not.toHaveBeenCalled();
+    expect(setStatus.mock.calls.at(-1)).toEqual([
+      '已取消，沒有送出。',
+      'error'
+    ]);
+  });
+
+  it('keeps the server step-up code on a refused business request', async () => {
+    const fetchImpl = vi.fn(() =>
+      Promise.resolve(
+        Response.json(
+          { error: { code: 'STEP_UP_REQUIRED', message: 'refused' } },
+          { status: 403 }
+        )
+      )
+    );
+    await expect(
+      requestBusinessApi('/v1/business-delivery/exports', {
+        method: 'POST',
+        body: {},
+        storage: storage(),
+        fetchImpl,
+        target: new EventTarget() as never
+      })
+    ).rejects.toMatchObject({ code: 'STEP_UP_REQUIRED', status: 403 });
+  });
+});

@@ -9,6 +9,8 @@ import {
   CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES,
   CALENDAR_SESSION_ASSET_SOURCES,
   CALENDAR_SESSION_GZIP_BUDGET_BYTES,
+  STAFF_STEP_UP_ASSET_SOURCES,
+  STAFF_STEP_UP_GZIP_BUDGET_BYTES,
   moduleGraphDepth,
   planBudgetReport,
   planDeferredBusinessAssetReport,
@@ -925,5 +927,72 @@ describe('calendar on-demand tools budget', () => {
         options
       ).violations.join('\n')
     ).toContain('exceeding the 10-byte ceiling');
+  });
+});
+
+describe('staff step-up budget', () => {
+  // The workbench hands the module to the business tab, so the business
+  // bucket never reaches it; this bucket is the only one that measures it.
+  function fixture() {
+    const files = new Map([
+      ['index.html', html({ modules: ['a.js'] })],
+      ['a.js', "import('./modules/b.js'); import('./modules/s.js');"],
+      ['modules/b.js', "import './time.js'; export const b = 1;"],
+      ['modules/s.js', "import './time.js'; export const s = 1;"],
+      ['modules/time.js', 'export const t = 1;']
+    ]);
+    const manifest = {
+      'modules/business-view.js': 'modules/b.js',
+      'modules/staff-step-up.js': 'modules/s.js'
+    };
+    return { files, manifest };
+  }
+  const options = {
+    ...rawSize,
+    featurePresent: true,
+    sources: STAFF_STEP_UP_ASSET_SOURCES,
+    capBytes: STAFF_STEP_UP_GZIP_BUDGET_BYTES,
+    label: 'staff step-up'
+  };
+
+  it('measures the step-up module and leaves what the business tab loads to that bucket', () => {
+    const { files, manifest } = fixture();
+    const business = planDeferredBusinessAssetReport(
+      files,
+      manifest,
+      { budgetBytes: 100, justification: 'Business.' },
+      {
+        ...rawSize,
+        featurePresent: true,
+        sources: ['modules/business-view.js']
+      }
+    );
+    expect(business.resources).toEqual(['modules/b.js', 'modules/time.js']);
+    const report = planDeferredBusinessAssetReport(
+      files,
+      manifest,
+      { budgetBytes: 100, justification: 'Step-up.' },
+      { ...options, exclude: new Set(business.resources) }
+    );
+    expect(report.resources).toEqual(['modules/s.js']);
+    expect(report.violations).toEqual([]);
+  });
+
+  it('fails when its bucket is removed, exceeded or relaxed past 8 KiB', () => {
+    const { files, manifest } = fixture();
+    const violations = (config) =>
+      planDeferredBusinessAssetReport(
+        files,
+        manifest,
+        config,
+        options
+      ).violations.join('\n');
+    expect(violations(undefined)).toContain('staff step-up budget');
+    expect(
+      violations({ budgetBytes: 10, justification: 'Step-up.' })
+    ).toContain('exceeding the 10-byte ceiling');
+    expect(
+      violations({ budgetBytes: 8 * 1024 + 1, justification: 'Step-up.' })
+    ).toContain('no greater than 8192');
   });
 });

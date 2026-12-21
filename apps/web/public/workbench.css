@@ -1359,7 +1359,8 @@ select {
    不併進欄位名稱（N-b）。 */
 #follow-up-list .field-error,
 .booking-form .field-error,
-.confirm-dialog .field-error {
+.confirm-dialog .field-error,
+[data-step-up-panel] .field-error {
   color: var(--danger);
 }
 /* 說明在欄位容器裡、欄位正下方，左緣和欄位對齊；間距大於聚焦框的外擴（3px＋3px）。

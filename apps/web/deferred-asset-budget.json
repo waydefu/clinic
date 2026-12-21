@@ -18,5 +18,9 @@
   "signIn": {
     "budgetBytes": 11264,
     "justification": "登入頁的標誌檔與描繪、登入後的展開動畫（modules/signin-motion.js 與它用的 assets/brand-lockup.svg）；只有看得到登入頁、或剛登入重新載入的人才下載，不進工作臺首次載入。"
+  },
+  "staffStepUp": {
+    "budgetBytes": 7168,
+    "justification": "員工驗證碼（modules/staff-step-up.js：輸入驗證碼的對話框與商務區的設定區塊）：伺服器回答是新模式、或網址是負責人給的設定連結時，才由工作臺載入，交給刪除預約與商務分頁共用；舊模式不載入。實測 6,489 B 加約 10% 餘裕；商務桶 14,336 B 不因此調高，見 PERF-STAFF-STEP-UP-2026-12-21。"
   }
 }

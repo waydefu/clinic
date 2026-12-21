@@ -30,6 +30,7 @@ export const E2E_GROUPS = {
     'role-maintenance-responsive.spec.ts',
     'business-tab.spec.ts',
     'business-boot-race.spec.ts',
+    'business-step-up.spec.ts',
     'settings-pages.spec.ts'
   ],
   appointments: [
