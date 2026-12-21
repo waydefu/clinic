@@ -73,6 +73,7 @@ import {
 import {
   AuthenticationRequiredError,
   AuthorizationDeniedError,
+  ConflictError,
   DomainReasonError
 } from '../platform/errors/api-error.js';
 import {
@@ -394,6 +395,34 @@ export class AppointmentApplicationService {
     return now;
   }
 
+  /** Whether this exact anonymous create was already recorded (a retry). */
+  private async isRecordedCreate(
+    command: CreateAppointmentRequest,
+    authentication: AuthenticationContext,
+    intake: { readonly patientId: string }
+  ): Promise<boolean> {
+    try {
+      const { idempotency } = toBookingRequest(command, {
+        appointmentId: 'replay_probe',
+        patientId: intake.patientId,
+        requestedAt: this.nowUtc(),
+        audit: {
+          actorId: intake.patientId,
+          actorRole: authentication.actorRole,
+          correlationId: 'replay_probe',
+          source: 'api',
+          reasonCode: null,
+          policyVersion: null
+        }
+      });
+      return await this.repository.idempotencyRecordExists(
+        idempotency.recordId
+      );
+    } catch {
+      return false;
+    }
+  }
+
   private async resolveCreateAuthentication(
     command: CreateAppointmentRequest,
     authentication: AuthenticationContext,
@@ -440,6 +469,8 @@ export class AppointmentApplicationService {
       if (authentication.actorId !== 'anonymous') {
         await this.authorization.assertCanCreate(authentication, command);
       }
+      // The pre-check refusal, kept while we test for a replay (below).
+      let refusal: unknown;
       if (authentication.actorId === 'anonymous') {
         // An outsider who knows a phone must not learn from a 409 whether a
         // birthday matched (PAT-01): count every attempt per phone first, then
@@ -447,19 +478,43 @@ export class AppointmentApplicationService {
         await limiter?.assertAnonymousIntakeAllowed(
           opaqueLookupPhoneIdentity(command.intake.phone)
         );
-        await this.repository.assertIntakeBookable({
-          slotId: command.slotId,
-          bookingKind: command.bookingKind,
-          phoneDigits: patientPhoneDigits(command.intake.phone),
-          requestedAt: this.nowUtc(),
-          actorRole: authentication.actorRole
-        });
+        try {
+          await this.repository.assertIntakeBookable({
+            slotId: command.slotId,
+            bookingKind: command.bookingKind,
+            phoneDigits: patientPhoneDigits(command.intake.phone),
+            requestedAt: this.nowUtc(),
+            actorRole: authentication.actorRole
+          });
+        } catch (error) {
+          // Only an answer about the slot or the phone; a 503 stays a 503.
+          if (!(error instanceof DomainError || error instanceof ConflictError))
+            throw error;
+          refusal = error;
+        }
       }
-      const intake = await this.patients.prepareIntake(
-        command.intake,
-        this.nowUtc(),
-        () => this.ids.next()
-      );
+      let intake: import('../patients/patient-directory.js').PreparedPatientIntake;
+      try {
+        intake = await this.patients.prepareIntake(
+          command.intake,
+          this.nowUtc(),
+          () => this.ids.next()
+        );
+      } catch (error) {
+        throw refusal ?? error;
+      }
+      if (refusal !== undefined) {
+        // A retry of a booking that already succeeded finds its slot and phone
+        // taken by itself; it must still replay the stored confirmation. The
+        // idempotency record id depends on the resolved patient, so it can
+        // only be looked up after the identity. This does not leak (PAT-01):
+        // an outsider's key is fresh, so the record never exists and the
+        // answer is always the pre-check refusal, whether or not the birthday
+        // or name matched. A failed preparation (e.g. ambiguous identity)
+        // above also rethrows the refusal, never the identity error.
+        if (!(await this.isRecordedCreate(command, authentication, intake)))
+          throw refusal;
+      }
       const patientId = intake.patientId;
       return {
         intake,

@@ -377,6 +377,7 @@ function createBoundService(
   >(() => Promise.resolve());
   const repository: AppointmentRepositoryPort = {
     assertIntakeBookable: () => Promise.resolve(),
+    idempotencyRecordExists: () => Promise.resolve(false),
     correctArrival,
     correctNoShow,
     reserve,

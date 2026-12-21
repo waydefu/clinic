@@ -30,7 +30,8 @@ import {
 import type { AppointmentAuthorizationPolicy } from './appointment.policy.js';
 import type {
   AppointmentRecord,
-  AppointmentRepositoryPort
+  AppointmentRepositoryPort,
+  ReservationResult
 } from './appointment.repository-port.js';
 import { InternalTestBookingAuthenticator } from '../internal-test-booking/internal-test-booking.authenticator.js';
 import { ReturnLookupController } from '../internal-test-booking/return-lookup.controller.js';
@@ -169,6 +170,7 @@ describe('accountless booking and return lookup HTTP', () => {
     const occupied = new Set<string>();
     const records = new Map<string, AppointmentRecord>();
     const occupiedPhones = new Set<string>();
+    const replays = new Map<string, ReservationResult>();
     let n = 0;
     const repository: AppointmentRepositoryPort = {
       // Mirrors the reserve transaction's slot and OR-22 phone refusals.
@@ -195,7 +197,11 @@ describe('accountless booking and return lookup HTTP', () => {
           replayed: false,
           status: request.restoreTo
         }),
+      idempotencyRecordExists: (recordId) =>
+        Promise.resolve(replays.has(recordId)),
       reserve: async (request, intake) => {
+        const replay = replays.get(request.idempotency.recordId);
+        if (replay !== undefined) return { ...replay, replayed: true };
         if (occupied.has(request.slotId)) {
           return Promise.reject(
             new DomainError('SLOT_UNAVAILABLE', 'The slot is taken.')
@@ -220,11 +226,13 @@ describe('accountless booking and return lookup HTTP', () => {
           );
         records.set(record.appointmentId, record);
         patients.appointments.push(record);
-        return Promise.resolve({
+        const result = {
           appointmentId: record.appointmentId,
           replayed: false,
           startsAt: record.startsAt
-        });
+        };
+        replays.set(request.idempotency.recordId, result);
+        return Promise.resolve(result);
       },
       reschedule: () =>
         Promise.resolve({
@@ -586,13 +594,14 @@ describe('accountless booking and return lookup HTTP', () => {
     harness: NestFastifyApplication,
     n: number,
     intake: Record<string, unknown>,
-    slotId = `slot_00${n}`
+    slotId = `slot_00${n}`,
+    keyNumber = n
   ) {
     const response = await harness.inject({
       method: 'POST',
       url: '/v1/bookings',
       payload: {
-        idempotencyKey: `booking_request_000${n}`,
+        idempotencyKey: `booking_request_000${keyNumber}`,
         slotId,
         serviceId: 'service_consult',
         bookingKind: 'initial',
@@ -629,6 +638,20 @@ describe('accountless booking and return lookup HTTP', () => {
     expect(matching.status).toBe(unmatched.status);
     expect(matching.code).toBe(unmatched.code);
     expect(matching.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('replays a retried anonymous booking, but a new key meets the pre-check', async () => {
+    const { harness } = await start();
+    const first = await bookAnonymous(harness, 1, INTAKE);
+    expect(first.status).toBeLessThan(300);
+    const retry = await bookAnonymous(harness, 1, INTAKE, 'slot_001', 1);
+    expect(retry.status).toBe(first.status);
+    expect(JSON.parse(retry.response.body)).toEqual(
+      JSON.parse(first.response.body)
+    );
+    const fresh = await bookAnonymous(harness, 1, INTAKE, 'slot_001', 2);
+    expect(fresh.status).toBe(409);
+    expect(fresh.code).toBe('CONFLICT');
   });
 
   it('still names an ambiguous identity once the slot and phone pass', async () => {

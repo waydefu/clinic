@@ -72,3 +72,13 @@ export async function assertIntakeBookable(
     { readOnly: true }
   );
 }
+
+/** Read-only: has a create under this idempotency record id been recorded? */
+export async function idempotencyRecordExists(
+  booking: BookingContext,
+  recordId: string
+): Promise<boolean> {
+  return (
+    await booking.db.collection(COLLECTIONS.idempotencyKeys).doc(recordId).get()
+  ).exists;
+}

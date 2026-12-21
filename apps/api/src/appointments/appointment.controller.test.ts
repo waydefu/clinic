@@ -100,6 +100,7 @@ let ownerPatientId: string | undefined = 'patient_001';
 
 const harnessRepository: AppointmentRepositoryPort = {
   assertIntakeBookable: () => Promise.resolve(),
+  idempotencyRecordExists: () => Promise.resolve(false),
   correctArrival: (request) =>
     Promise.resolve({
       appointmentId: request.appointmentId,

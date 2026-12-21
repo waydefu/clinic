@@ -48,7 +48,10 @@ import { correctNoShow } from './booking/correct-no-show.js';
 import { deleteAppointment } from './booking/delete-appointment.js';
 import { recordFollowUp } from './booking/follow-up-decision.js';
 import { rescheduleAppointment } from './booking/reschedule.js';
-import { assertIntakeBookable } from './booking/intake-precheck.js';
+import {
+  assertIntakeBookable,
+  idempotencyRecordExists
+} from './booking/intake-precheck.js';
 import { reserveBooking } from './booking/reserve.js';
 import { transitionAppointment } from './booking/transition.js';
 
@@ -139,6 +142,10 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
 
   public assertIntakeBookable(input: IntakeBookableInput): Promise<void> {
     return assertIntakeBookable(this.booking, input);
+  }
+
+  public idempotencyRecordExists(recordId: string): Promise<boolean> {
+    return idempotencyRecordExists(this.booking, recordId);
   }
 
   public transition(

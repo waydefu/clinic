@@ -191,6 +191,8 @@ export interface AppointmentRepositoryPort {
    * throw for the slot or for a phone that already holds a booking.
    */
   assertIntakeBookable(input: IntakeBookableInput): Promise<void>;
+  /** Read-only: whether a create already recorded this idempotency record. */
+  idempotencyRecordExists(recordId: string): Promise<boolean>;
   reschedule(request: RescheduleRequest): Promise<ReservationResult>;
   transition(request: TransitionRequest): Promise<TransitionResult>;
   correctNoShow(request: NoShowCorrectionRequest): Promise<TransitionResult>;
