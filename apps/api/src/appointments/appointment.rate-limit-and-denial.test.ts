@@ -91,6 +91,7 @@ const harnessAuthenticator: AppointmentAuthenticator = {
 };
 
 const harnessRepository: AppointmentRepositoryPort = {
+  assertIntakeBookable: () => Promise.resolve(),
   correctArrival: (request) =>
     Promise.resolve({
       appointmentId: request.appointmentId,

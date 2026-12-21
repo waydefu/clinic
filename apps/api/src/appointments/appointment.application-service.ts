@@ -42,6 +42,7 @@ import {
   assertUtcTimestamp,
   canReviewCalendarCandidate,
   DomainError,
+  patientPhoneDigits,
   PRE_LAUNCH_PATIENT_AUDIT_REASON,
   SLOT_DURATION_MINUTES
 } from '@beauessence/domain';
@@ -103,6 +104,11 @@ export interface AppointmentListPage {
 
 export interface AppointmentIdGenerator {
   next(): string;
+}
+
+/** The slice of `WpB2RateLimiter` an anonymous initial booking needs. */
+export interface AnonymousIntakeLimiter {
+  assertAnonymousIntakeAllowed(phoneIdentity: string): Promise<void>;
 }
 
 export interface ApplicationClock {
@@ -390,7 +396,8 @@ export class AppointmentApplicationService {
 
   private async resolveCreateAuthentication(
     command: CreateAppointmentRequest,
-    authentication: AuthenticationContext
+    authentication: AuthenticationContext,
+    limiter?: AnonymousIntakeLimiter
   ): Promise<{
     authentication: AuthenticationContext;
     intake?: import('../patients/patient-directory.js').PreparedPatientIntake;
@@ -433,6 +440,21 @@ export class AppointmentApplicationService {
       if (authentication.actorId !== 'anonymous') {
         await this.authorization.assertCanCreate(authentication, command);
       }
+      if (authentication.actorId === 'anonymous') {
+        // An outsider who knows a phone must not learn from a 409 whether a
+        // birthday matched (PAT-01): count every attempt per phone first, then
+        // let a bad slot or an occupied phone answer before any patient read.
+        await limiter?.assertAnonymousIntakeAllowed(
+          opaqueLookupPhoneIdentity(command.intake.phone)
+        );
+        await this.repository.assertIntakeBookable({
+          slotId: command.slotId,
+          bookingKind: command.bookingKind,
+          phoneDigits: patientPhoneDigits(command.intake.phone),
+          requestedAt: this.nowUtc(),
+          actorRole: authentication.actorRole
+        });
+      }
       const intake = await this.patients.prepareIntake(
         command.intake,
         this.nowUtc(),
@@ -456,7 +478,8 @@ export class AppointmentApplicationService {
 
   public async create(
     command: CreateAppointmentRequest,
-    authentication: AuthenticationContext
+    authentication: AuthenticationContext,
+    limiter?: AnonymousIntakeLimiter
   ): Promise<CreateAppointmentResponse> {
     // Judged on the caller's own role before any read: a patient may not send
     // the field at all.
@@ -489,7 +512,8 @@ export class AppointmentApplicationService {
       throw new AuthorizationDeniedError();
     const resolved = await this.resolveCreateAuthentication(
       command,
-      authentication
+      authentication,
+      limiter
     );
     const resolvedAuth = resolved.authentication;
     const patientId = resolvedCreatePatientId(command, resolvedAuth);

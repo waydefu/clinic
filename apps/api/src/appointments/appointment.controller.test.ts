@@ -99,6 +99,7 @@ function resolveRole(context: AuthenticationContext): CandidateRole {
 let ownerPatientId: string | undefined = 'patient_001';
 
 const harnessRepository: AppointmentRepositoryPort = {
+  assertIntakeBookable: () => Promise.resolve(),
   correctArrival: (request) =>
     Promise.resolve({
       appointmentId: request.appointmentId,

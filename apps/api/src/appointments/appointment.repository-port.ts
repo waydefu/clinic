@@ -167,6 +167,15 @@ export interface DeletionResult {
   readonly auditEventId: string;
 }
 
+/** What an anonymous intake must satisfy before its identity is looked up. */
+export interface IntakeBookableInput {
+  readonly slotId: string;
+  readonly bookingKind: BookingKind;
+  readonly phoneDigits: string;
+  readonly requestedAt: string;
+  readonly actorRole: string;
+}
+
 /**
  * Application-owned persistence boundary. Adapters may use Firestore, but
  * application services and future controllers depend only on this port.
@@ -177,6 +186,11 @@ export interface AppointmentRepositoryPort {
     intake?: PreparedPatientIntake,
     options?: ReserveOptions
   ): Promise<ReservationResult>;
+  /**
+   * Read-only pre-check for an anonymous intake: throws what `reserve` would
+   * throw for the slot or for a phone that already holds a booking.
+   */
+  assertIntakeBookable(input: IntakeBookableInput): Promise<void>;
   reschedule(request: RescheduleRequest): Promise<ReservationResult>;
   transition(request: TransitionRequest): Promise<TransitionResult>;
   correctNoShow(request: NoShowCorrectionRequest): Promise<TransitionResult>;

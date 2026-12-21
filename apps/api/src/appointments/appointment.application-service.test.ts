@@ -376,6 +376,7 @@ function createBoundService(
     AppointmentAuthorizationPolicy['assertCanCorrectArrival']
   >(() => Promise.resolve());
   const repository: AppointmentRepositoryPort = {
+    assertIntakeBookable: () => Promise.resolve(),
     correctArrival,
     correctNoShow,
     reserve,

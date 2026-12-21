@@ -214,6 +214,23 @@ describe('WpB2RateLimiter', () => {
     );
   });
 
+  it('counts every anonymous intake per phone and never releases', async () => {
+    const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
+      now: () => 5_000
+    });
+    for (let i = 0; i < LOOKUP_IDENTITY_LIMIT; i += 1)
+      await limiter.assertAnonymousIntakeAllowed('rlp_synthetic_001');
+    const blocked = limiter.assertAnonymousIntakeAllowed('rlp_synthetic_001');
+    await expect(blocked).rejects.toBeInstanceOf(RateLimitedError);
+    await limiter.assertAnonymousIntakeAllowed('rlp_synthetic_002');
+    // A separate counter from return lookup.
+    await limiter.assertLookupAllowed(
+      'rlk_synthetic_001',
+      '198.51.100.1',
+      'rlp_synthetic_001'
+    );
+  });
+
   it('counts one phone across different birth dates and IPs (WP-B2B)', async () => {
     const limiter = new WpB2RateLimiter(new InMemoryDurableRateLimitStore(), {
       now: () => 5_000

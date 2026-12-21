@@ -23,6 +23,7 @@ import type {
   ConsultantAssignmentResult,
   DeletionResult,
   FollowUpResult,
+  IntakeBookableInput,
   NotesUpdateRequest,
   NotesUpdateResult,
   PatientFlagRequest,
@@ -47,6 +48,7 @@ import { correctNoShow } from './booking/correct-no-show.js';
 import { deleteAppointment } from './booking/delete-appointment.js';
 import { recordFollowUp } from './booking/follow-up-decision.js';
 import { rescheduleAppointment } from './booking/reschedule.js';
+import { assertIntakeBookable } from './booking/intake-precheck.js';
 import { reserveBooking } from './booking/reserve.js';
 import { transitionAppointment } from './booking/transition.js';
 
@@ -133,6 +135,10 @@ export class FirestoreBookingRepository implements AppointmentRepositoryPort {
     options: ReserveOptions = {}
   ): Promise<ReservationResult> {
     return reserveBooking(this.booking, request, intake, options);
+  }
+
+  public assertIntakeBookable(input: IntakeBookableInput): Promise<void> {
+    return assertIntakeBookable(this.booking, input);
   }
 
   public transition(
