@@ -144,7 +144,8 @@ export class AppointmentController {
       CreateAppointmentResponseSchema,
       await this.appointments.create(
         CreateAppointmentRequestSchema.parse(body),
-        authentication
+        authentication,
+        this.rateLimiter
       )
     );
   }

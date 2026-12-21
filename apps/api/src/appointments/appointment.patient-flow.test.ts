@@ -30,7 +30,8 @@ import {
 import type { AppointmentAuthorizationPolicy } from './appointment.policy.js';
 import type {
   AppointmentRecord,
-  AppointmentRepositoryPort
+  AppointmentRepositoryPort,
+  ReservationResult
 } from './appointment.repository-port.js';
 import { InternalTestBookingAuthenticator } from '../internal-test-booking/internal-test-booking.authenticator.js';
 import { ReturnLookupController } from '../internal-test-booking/return-lookup.controller.js';
@@ -57,9 +58,12 @@ import {
 } from '../platform/runtime/structured-logger.js';
 import type { StructuredLog } from '@beauessence/domain';
 import { RateLimitedError } from '../platform/errors/api-error.js';
-import { DomainError } from '@beauessence/domain';
+import { DomainError, patientPhoneDigits } from '@beauessence/domain';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
-import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
+import {
+  AuthenticationRequiredError,
+  ConflictError
+} from '../platform/errors/api-error.js';
 import { firebaseModeGate } from '../../../../tests/helpers/firebase-mode-gate.js';
 
 type CryptoModule = typeof import('node:crypto');
@@ -165,8 +169,22 @@ describe('accountless booking and return lookup HTTP', () => {
       });
     const occupied = new Set<string>();
     const records = new Map<string, AppointmentRecord>();
+    const occupiedPhones = new Set<string>();
+    const replays = new Map<string, ReservationResult>();
     let n = 0;
     const repository: AppointmentRepositoryPort = {
+      // Mirrors the reserve transaction's slot and OR-22 phone refusals.
+      assertIntakeBookable: (input) => {
+        if (!/^slot_00\d$/.test(input.slotId) || occupied.has(input.slotId))
+          return Promise.reject(
+            new DomainError('SLOT_UNAVAILABLE', 'The slot is taken.')
+          );
+        if (occupiedPhones.has(input.phoneDigits))
+          return Promise.reject(
+            new ConflictError(undefined, 'PHONE_ACTIVE_BOOKING_LIMIT')
+          );
+        return Promise.resolve();
+      },
       correctArrival: (request) =>
         Promise.resolve({
           appointmentId: request.appointmentId,
@@ -179,13 +197,19 @@ describe('accountless booking and return lookup HTTP', () => {
           replayed: false,
           status: request.restoreTo
         }),
+      idempotencyRecordExists: (recordId) =>
+        Promise.resolve(replays.has(recordId)),
       reserve: async (request, intake) => {
+        const replay = replays.get(request.idempotency.recordId);
+        if (replay !== undefined) return { ...replay, replayed: true };
         if (occupied.has(request.slotId)) {
           return Promise.reject(
             new DomainError('SLOT_UNAVAILABLE', 'The slot is taken.')
           );
         }
         occupied.add(request.slotId);
+        if (intake !== undefined)
+          occupiedPhones.add(patientPhoneDigits(intake.intake.phone));
         const record: AppointmentRecord = {
           appointmentId: request.appointmentId,
           patientId: request.patientId,
@@ -202,11 +226,13 @@ describe('accountless booking and return lookup HTTP', () => {
           );
         records.set(record.appointmentId, record);
         patients.appointments.push(record);
-        return Promise.resolve({
+        const result = {
           appointmentId: record.appointmentId,
           replayed: false,
           startsAt: record.startsAt
-        });
+        };
+        replays.set(request.idempotency.recordId, result);
+        return Promise.resolve(result);
       },
       reschedule: () =>
         Promise.resolve({
@@ -562,6 +588,174 @@ describe('accountless booking and return lookup HTTP', () => {
     });
     expect(sibling.statusCode).toBe(409);
     expectPrivateErrorDataRedacted(sibling.body, /0912|01-15|合成患者/);
+  });
+
+  async function bookAnonymous(
+    harness: NestFastifyApplication,
+    n: number,
+    intake: Record<string, unknown>,
+    slotId = `slot_00${n}`,
+    keyNumber = n,
+    extra: Record<string, unknown> = {}
+  ) {
+    const response = await harness.inject({
+      method: 'POST',
+      url: '/v1/bookings',
+      payload: {
+        idempotencyKey: `booking_request_000${keyNumber}`,
+        slotId,
+        serviceId: 'service_consult',
+        bookingKind: 'initial',
+        intake,
+        ...extra
+      }
+    });
+    const parsed = JSON.parse(response.body) as {
+      error?: { code?: string; correlationId?: string };
+    };
+    delete parsed.error?.correlationId;
+    return {
+      response,
+      // The whole answer minus the per-request correlation id.
+      body: parsed,
+      status: response.statusCode,
+      code: (JSON.parse(response.body) as { error?: { code?: string } }).error
+        ?.code
+    };
+  }
+
+  it('answers a missing slot the same whether or not phone and birthday match (PAT-01)', async () => {
+    const seeded = await start();
+    expect(
+      (await bookAnonymous(seeded.harness, 1, INTAKE)).status
+    ).toBeLessThan(300);
+    // Another phone's patient, so a birthday match cannot be told from a miss.
+    const matching = await bookAnonymous(
+      seeded.harness,
+      2,
+      { ...INTAKE, name: '合成患者乙' },
+      'slot_missing'
+    );
+    const other = await start();
+    const unmatched = await bookAnonymous(
+      other.harness,
+      2,
+      { ...INTAKE, name: '合成患者乙' },
+      'slot_missing'
+    );
+    expect(matching.status).toBe(unmatched.status);
+    expect(matching.body).toEqual(unmatched.body);
+    expect(matching.status).toBeGreaterThanOrEqual(400);
+  });
+
+  it('replays a retried anonymous booking, but a new key meets the pre-check', async () => {
+    const { harness } = await start();
+    const first = await bookAnonymous(harness, 1, INTAKE);
+    expect(first.status).toBeLessThan(300);
+    const retry = await bookAnonymous(harness, 1, INTAKE, 'slot_001', 1);
+    expect(retry.status).toBe(first.status);
+    expect(JSON.parse(retry.response.body)).toEqual(
+      JSON.parse(first.response.body)
+    );
+    const fresh = await bookAnonymous(harness, 1, INTAKE, 'slot_001', 2);
+    expect(fresh.status).toBe(409);
+    expect(fresh.code).toBe('CONFLICT');
+  });
+
+  it('refuses an anonymous intake that names another patient the same way for any birthday', async () => {
+    const seeded = await start();
+    await seeded.patients.resolveFromIntake(
+      INTAKE,
+      '2026-07-01T00:00:00.000Z',
+      () => 'patient_seed_001'
+    );
+    const reads = vi.spyOn(seeded.patients, 'prepareIntake');
+    const extra = { onBehalfPatientId: 'patient_other_001' };
+    const matching = await bookAnonymous(
+      seeded.harness,
+      1,
+      { ...INTAKE, name: '合成患者乙' },
+      'slot_001',
+      1,
+      extra
+    );
+    const other = await start();
+    const unmatched = await bookAnonymous(
+      other.harness,
+      1,
+      { ...INTAKE, name: '合成患者乙' },
+      'slot_001',
+      1,
+      extra
+    );
+    expect(matching.status).toBe(403);
+    expect(matching.body).toEqual(unmatched.body);
+    expect(reads).not.toHaveBeenCalled();
+  });
+
+  it('still names an ambiguous identity once the slot and phone pass', async () => {
+    const { harness, patients } = await start();
+    // A patient known from elsewhere: same phone and month-day, other name.
+    await patients.resolveFromIntake(
+      INTAKE,
+      '2026-07-01T00:00:00.000Z',
+      () => 'patient_seed_001'
+    );
+    const guess = await bookAnonymous(harness, 1, {
+      ...INTAKE,
+      name: '合成患者乙'
+    });
+    expect(guess.status).toBe(409);
+    expect(guess.code).toBe('CONFLICT');
+  });
+
+  it('refuses every later anonymous intake on an occupied phone alike', async () => {
+    const { harness } = await start();
+    expect((await bookAnonymous(harness, 1, INTAKE)).status).toBeLessThan(300);
+    const sameBirthday = await bookAnonymous(harness, 2, {
+      ...INTAKE,
+      name: '合成患者乙'
+    });
+    const otherBirthday = await bookAnonymous(harness, 3, {
+      ...INTAKE,
+      name: '合成患者乙',
+      birthDate: '--06-30'
+    });
+    expect(sameBirthday.status).toBe(409);
+    expect(otherBirthday.status).toBe(409);
+    expect(sameBirthday.body).toEqual(otherBirthday.body);
+  });
+
+  it('counts every anonymous intake per phone, not staff intake', async () => {
+    const { harness } = await start();
+    for (let n = 1; n <= 3; n += 1)
+      expect((await bookAnonymous(harness, n, INTAKE)).status).not.toBe(429);
+    const fourth = await bookAnonymous(harness, 4, INTAKE);
+    expect(fourth.status).toBe(429);
+    expect(fourth.response.headers['retry-after']).toBeDefined();
+    expect(
+      (await bookAnonymous(harness, 5, { ...INTAKE, phone: '0912000002' }))
+        .status
+    ).toBeLessThan(300);
+    const staff = await start();
+    for (let n = 1; n <= 4; n += 1) {
+      const response = await staff.harness.inject({
+        method: 'POST',
+        url: '/v1/bookings',
+        headers: {
+          'x-test-actor-id': 'staff_front_001',
+          'x-test-role': 'front_desk'
+        },
+        payload: {
+          idempotencyKey: `booking_request_000${n}`,
+          slotId: `slot_00${n}`,
+          serviceId: 'service_consult',
+          bookingKind: 'initial',
+          intake: INTAKE
+        }
+      });
+      expect(response.statusCode).not.toBe(429);
+    }
   });
 
   it('rejects an intake that still sends a removed identity field', async () => {

@@ -147,6 +147,27 @@ export class WpB2RateLimiter {
     };
   }
 
+  /**
+   * Counts one anonymous initial booking against its phone (3 / 30 min). Every
+   * attempt counts, success or failure, and nothing is released: the phone is
+   * the only thing an outsider must already know to probe a birthday.
+   */
+  public async assertAnonymousIntakeAllowed(
+    phoneIdentity: string
+  ): Promise<void> {
+    try {
+      const result = await this.store.consume(
+        `anonymous_intake:phone:${phoneIdentity}`,
+        RATE_LIMIT_POLICIES.lookup_identity_failure,
+        this.clock.now()
+      );
+      if (!result.allowed) throw new RateLimitedError(result.retryAfterSeconds);
+    } catch (error) {
+      if (error instanceof RateLimitedError) throw error;
+      throw new ServiceUnavailableError();
+    }
+  }
+
   public async assertUnauthenticatedIp(ip: string): Promise<void> {
     await this.assertPolicy('unauthenticated_general', `ip:${ip}`);
   }

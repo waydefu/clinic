@@ -42,6 +42,7 @@ import {
   assertUtcTimestamp,
   canReviewCalendarCandidate,
   DomainError,
+  patientPhoneDigits,
   PRE_LAUNCH_PATIENT_AUDIT_REASON,
   SLOT_DURATION_MINUTES
 } from '@beauessence/domain';
@@ -72,7 +73,9 @@ import {
 import {
   AuthenticationRequiredError,
   AuthorizationDeniedError,
-  DomainReasonError
+  ConflictError,
+  DomainReasonError,
+  ServiceUnavailableError
 } from '../platform/errors/api-error.js';
 import {
   opaqueLookupIdentity,
@@ -103,6 +106,11 @@ export interface AppointmentListPage {
 
 export interface AppointmentIdGenerator {
   next(): string;
+}
+
+/** The slice of `WpB2RateLimiter` an anonymous initial booking needs. */
+export interface AnonymousIntakeLimiter {
+  assertAnonymousIntakeAllowed(phoneIdentity: string): Promise<void>;
 }
 
 export interface ApplicationClock {
@@ -388,9 +396,76 @@ export class AppointmentApplicationService {
     return now;
   }
 
-  private async resolveCreateAuthentication(
+  /**
+   * Every refusal on the anonymous-intake path that depends on the command or
+   * the caller, never on who the intake turns out to be, is decided here,
+   * before any patient read (PAT-01). After the identity is prepared, the only
+   * outcomes left are the one-guess ambiguous 409 or reaching `reserve`. A
+   * refusal found only after `prepareIntake` would tell an outsider whether
+   * the phone and birthday matched.
+   */
+  private async assertAnonymousIntakeAdmissible(
     command: CreateAppointmentRequest,
     authentication: AuthenticationContext
+  ): Promise<void> {
+    // The resolved identity is the booker; naming another patient is refused
+    // later by resolvedCreatePatientId, but only for a non-matching identity.
+    if (command.onBehalfPatientId !== undefined)
+      throw new AuthorizationDeniedError();
+    // Same shape as the resolved context, with a stand-in patient id.
+    const probe = 'intake_probe';
+    await this.authorization.assertCanCreate(
+      { ...authentication, actorId: probe, verifiedPatientId: probe },
+      command
+    );
+    // Throws INVALID_VALUE for more than five distinct services.
+    toBookingRequest(command, {
+      appointmentId: probe,
+      patientId: probe,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: probe,
+        actorRole: authentication.actorRole,
+        correlationId: probe,
+        source: 'api',
+        reasonCode: null,
+        policyVersion: null
+      }
+    });
+  }
+
+  /** Whether this exact anonymous create was already recorded (a retry). */
+  private async isRecordedCreate(
+    command: CreateAppointmentRequest,
+    authentication: AuthenticationContext,
+    intake: { readonly patientId: string }
+  ): Promise<boolean> {
+    try {
+      const { idempotency } = toBookingRequest(command, {
+        appointmentId: 'replay_probe',
+        patientId: intake.patientId,
+        requestedAt: this.nowUtc(),
+        audit: {
+          actorId: intake.patientId,
+          actorRole: authentication.actorRole,
+          correlationId: 'replay_probe',
+          source: 'api',
+          reasonCode: null,
+          policyVersion: null
+        }
+      });
+      return await this.repository.idempotencyRecordExists(
+        idempotency.recordId
+      );
+    } catch {
+      return false;
+    }
+  }
+
+  private async resolveCreateAuthentication(
+    command: CreateAppointmentRequest,
+    authentication: AuthenticationContext,
+    limiter?: AnonymousIntakeLimiter
   ): Promise<{
     authentication: AuthenticationContext;
     intake?: import('../patients/patient-directory.js').PreparedPatientIntake;
@@ -433,11 +508,56 @@ export class AppointmentApplicationService {
       if (authentication.actorId !== 'anonymous') {
         await this.authorization.assertCanCreate(authentication, command);
       }
-      const intake = await this.patients.prepareIntake(
-        command.intake,
-        this.nowUtc(),
-        () => this.ids.next()
-      );
+      // The pre-check refusal, kept while we test for a replay (below).
+      let refusal: DomainError | ConflictError | undefined;
+      if (authentication.actorId === 'anonymous') {
+        await this.assertAnonymousIntakeAdmissible(command, authentication);
+        // An outsider who knows a phone must not learn from a 409 whether a
+        // birthday matched (PAT-01): count every attempt per phone first, then
+        // let a bad slot or an occupied phone answer before any patient read.
+        // A composing module that forgot the limiter must not get an
+        // uncounted path.
+        if (limiter === undefined) throw new ServiceUnavailableError();
+        await limiter.assertAnonymousIntakeAllowed(
+          opaqueLookupPhoneIdentity(command.intake.phone)
+        );
+        try {
+          await this.repository.assertIntakeBookable({
+            slotId: command.slotId,
+            bookingKind: command.bookingKind,
+            phoneDigits: patientPhoneDigits(command.intake.phone),
+            requestedAt: this.nowUtc(),
+            actorRole: authentication.actorRole
+          });
+        } catch (error) {
+          // Only an answer about the slot or the phone; a 503 stays a 503.
+          if (!(error instanceof DomainError || error instanceof ConflictError))
+            throw error;
+          refusal = error;
+        }
+      }
+      let intake: import('../patients/patient-directory.js').PreparedPatientIntake;
+      try {
+        intake = await this.patients.prepareIntake(
+          command.intake,
+          this.nowUtc(),
+          () => this.ids.next()
+        );
+      } catch (error) {
+        throw refusal ?? error;
+      }
+      if (refusal !== undefined) {
+        // A retry of a booking that already succeeded finds its slot and phone
+        // taken by itself; it must still replay the stored confirmation. The
+        // idempotency record id depends on the resolved patient, so it can
+        // only be looked up after the identity. This does not leak (PAT-01):
+        // an outsider's key is fresh, so the record never exists and the
+        // answer is always the pre-check refusal, whether or not the birthday
+        // or name matched. A failed preparation (e.g. ambiguous identity)
+        // above also rethrows the refusal, never the identity error.
+        if (!(await this.isRecordedCreate(command, authentication, intake)))
+          throw refusal;
+      }
       const patientId = intake.patientId;
       return {
         intake,
@@ -456,7 +576,8 @@ export class AppointmentApplicationService {
 
   public async create(
     command: CreateAppointmentRequest,
-    authentication: AuthenticationContext
+    authentication: AuthenticationContext,
+    limiter?: AnonymousIntakeLimiter
   ): Promise<CreateAppointmentResponse> {
     // Judged on the caller's own role before any read: a patient may not send
     // the field at all.
@@ -489,7 +610,8 @@ export class AppointmentApplicationService {
       throw new AuthorizationDeniedError();
     const resolved = await this.resolveCreateAuthentication(
       command,
-      authentication
+      authentication,
+      limiter
     );
     const resolvedAuth = resolved.authentication;
     const patientId = resolvedCreatePatientId(command, resolvedAuth);
