@@ -227,11 +227,9 @@ describe('clinic Calendar projection allowlist', () => {
         'nationalId'
       ])
     );
-    expect(() =>
-      assertClinicCalendarPayloadAllowlist(
-        smuggled as unknown as Record<string, unknown>
-      )
-    ).toThrow(/forbidden fields/);
+    expect(() => assertClinicCalendarPayloadAllowlist(smuggled)).toThrow(
+      /forbidden fields/
+    );
   });
 
   it('ignores Calendar free-text fields that must not overwrite the patient record', () => {

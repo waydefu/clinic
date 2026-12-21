@@ -153,7 +153,7 @@ describe('appointment invariants', () => {
       expect(() =>
         browser.markAppointmentCompleted(
           { ...confirmedAppointment, status: 'arrived' },
-          role as never,
+          role,
           '2026-07-21T02:00:00.000Z'
         )
       ).toThrow(
