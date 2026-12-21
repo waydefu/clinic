@@ -47,7 +47,10 @@ const BUSINESS_EXPORT_ROLE = ROLES.find((role) =>
 if (BUSINESS_EXPORT_ROLE === undefined)
   throw new Error('No candidate role is authorized for business data export.');
 
-const CALENDAR_SESSION_GZIP_CEILING_BYTES = 66 * 1024;
+// Same ceilings as scripts/check-performance-budget.mjs. Playwright loads this
+// spec as CommonJS and cannot import that script (it uses import.meta), so
+// check-performance-budget.test.mjs pins these two lines to its constants.
+const CALENDAR_SESSION_GZIP_CEILING_BYTES = 68 * 1024;
 const BUSINESS_TAB_GZIP_CEILING_BYTES = 14 * 1024;
 
 type BusinessListenerSnapshot = Record<

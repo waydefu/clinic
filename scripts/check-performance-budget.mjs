@@ -49,7 +49,7 @@ const KIB = 1024;
 // Ceilings live here; the json may only tighten them (two-key design).
 // The calendar client loads at workbench boot in server mode; only the business
 // tab chunks are truly deferred until the tab is selected.
-export const CALENDAR_SESSION_GZIP_BUDGET_BYTES = 66 * KIB;
+export const CALENDAR_SESSION_GZIP_BUDGET_BYTES = 68 * KIB;
 export const BUSINESS_TAB_GZIP_BUDGET_BYTES = 14 * KIB;
 // 維護者頁與修正格式抽屜：第一次用到才載入，不算進日曆 session。
 export const CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES = 12 * KIB;
