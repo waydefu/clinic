@@ -243,6 +243,7 @@ Newest first. Each entry is dated evidence, not a plan.
 
 | Date | Review | Result |
 | --- | --- | --- |
+| 2026-12-21 | [SECRETS B-31／B-55 逐工具實測](reviews/2026-12-21-secrets-b31-b55-tool-canary.md) | 基準 `7314ca54`；合成檔，不讀真實機密；B-55 PASS；B-31 在 Claude Code PASS（讀檔工具與 Bash 都在權限層拒絕），Hermes 與其他工具 NOT_RUN；gcloud 上傳清單不含任何假機密檔 |
 | 2026-12-17 | [DATA-R03 資料讀入驗證結案](reviews/2026-12-17-data-r03-closeout.md) | 基準 `7300194a`；每個 Firestore collection 的讀取逐一列出檢查方式與壞資料去處；CODE-ONLY 盤點；無 dual-write、無回填 |
 | 2026-12-13 | [shortcut 台帳逐筆審查](reviews/2026-12-13-shortcut-ledger-review.md) | 基準 `331d81e0`；18 筆：升級 1、縮小 3、提議延期 8、隨 PR 關閉 3、待負責人 3；期限未改；TEST-VERIFIED |
 | 2026-12-08 | [AI 法律研究：副本試營運與正式上線](reviews/2026-12-08-ai-legal-research.md) | 依 LAUNCH-SIMPLIFY 代替律師：個資法、醫療法規、隱私草稿與實作審查，兩輪研究經反證、第三輪以法規原文定案（預約資料為一般個資，依第 19 條第 1 項第 2 款）；P1–P13 上線前必修缺口；不是律師意見；CODE-ONLY |

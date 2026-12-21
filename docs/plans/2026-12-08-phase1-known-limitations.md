@@ -37,7 +37,7 @@
 | 外部測試單：INGRESS B-03、NOTIFICATION B-08 | 正式上線前條件 | 正式上線前 | `PHASE1-DECISIONS-2026-12-01` |
 | 外部測試單：MAINTENANCE E3-07 | 移出第一期 | 12 月以後 | 同上 |
 | 外部測試單：LEASE D-05／D-12 provider 實測 | 只有程式與測試證據 | 未定 | 總規劃 §4.3 |
-| 外部測試單：SECRETS B-31／B-55 | 第一期清單沒有歸屬，待確認 | 待確認（總規劃 §10 第 9 點） | 總規劃 §4.3 |
+| 外部測試單：SECRETS B-31／B-55 | 程式層與 Claude Code 實測 PASS；Hermes、其他 AI 工具與 Firebase Hosting 上傳沒測 | 正式上線前：補測實際使用的工具，或寫明不用在本程式庫 | 總規劃 §4.3；[實測](../reviews/2026-12-21-secrets-b31-b55-tool-canary.md) |
 | CP-10 A-10（Drive 文件對照） | 只在窗口 2 切換私有設定並讀回 Drive 文件時才簽 | 窗口 2；否則標 BLOCKED | `PHASE1-AUDIT-GOVERNANCE-2026-12-07` 建議案 |
 | 24a 故障注入 | 移出第一期 | 12 月以後 | `PHASE1-DECISIONS-2026-12-01` |
 

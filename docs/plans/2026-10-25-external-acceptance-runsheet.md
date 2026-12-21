@@ -243,7 +243,7 @@ API 必填驗證在 `variables.tf:315–328`，worker 在 `variables.tf:346–35
 | NOTIFICATION B-08 | 待填 | 待填 | NOT_RUN | 待填 |
 | MAINTENANCE E3-07 | Claude／負責人 2026-11-16 同意唯讀讀回 | `b57d802e`／2026-11-16T12:40Z | NOT_RUN（只做唯讀讀回：worker 不讀控制文件，[讀回](../reviews/2026-11-16-maintenance-secrets-c2-c5-readback.md)） | 未變更 |
 | LEASE D-05、D-12 | 待填 | 待填 | NOT_RUN | 待填 |
-| SECRETS B-31、B-55 | Claude／負責人 2026-11-16 同意唯讀讀回 | `b57d802e`／2026-11-16T12:40Z | NOT_RUN（只讀雲端密鑰清單與權限；逐工具 canary 未做，[讀回](../reviews/2026-11-16-maintenance-secrets-c2-c5-readback.md)） | 未變更 |
+| SECRETS B-31、B-55 | Claude／負責人 2026-12-21 授權只測 Claude Code（11/16 另有唯讀讀回，[讀回](../reviews/2026-11-16-maintenance-secrets-c2-c5-readback.md)） | `7314ca54`／2026-12-21 | Claude Code 2.1.337 PASS（讀檔與 Bash 都在權限層拒絕）；gcloud 上傳清單 PASS；Hermes、其他工具與 Firebase Hosting 上傳 NOT_RUN（[實測](../reviews/2026-12-21-secrets-b31-b55-tool-canary.md)） | 合成檔已刪；沒有改任何設定 |
 
 ## 9. 轉交診所：只確認正式文案，不重問已決政策
 
