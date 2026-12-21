@@ -289,7 +289,7 @@ function promptTotp({ enrollmentKey } = {}) {
     region.innerHTML = assertRenderable(`
       <div class="cp-otp">
         <h2>${enrollmentKey ? '設定手機驗證器' : '輸入 6 位數驗證碼'}</h2>
-        ${enrollmentKey ? `<p>請把這組金鑰加進手機驗證器，它只顯示這一次。</p><code class="cp-secret">${escapeHtml(enrollmentKey)}</code>` : ''}
+        ${enrollmentKey ? `<p>請把下面這串金鑰加進驗證器 App，它只出現一次，設好前別關這頁。</p><code class="cp-secret">${escapeHtml(enrollmentKey)}</code>` : ''}
         ${totpHelp}
         <div data-client-form data-otp-form class="cp-form">
           <label class="cp-full">驗證碼<input name="code" inputmode="numeric" autocomplete="one-time-code" aria-describedby="cp-otp-error" required /></label>
@@ -310,7 +310,7 @@ function promptTotp({ enrollmentKey } = {}) {
         const error = region.querySelector('[data-otp-error]');
         const input = region.querySelector('[name="code"]');
         if (error !== null) {
-          error.textContent = '請輸入 6 位數字驗證碼。';
+          error.textContent = '請輸入 6 位數字。';
           error.hidden = false;
         }
         input?.setAttribute('aria-invalid', 'true');
@@ -462,7 +462,7 @@ function loginView() {
         await signInWithRedirect(auth, provider);
       } catch {
         status.textContent =
-          '現在連不到 Google 登入，請重新整理再試；一直不行請找管理者。';
+          '現在連不到 Google 登入，請重新整理再試；一直不行請找主管。';
       }
     });
 }
@@ -485,7 +485,7 @@ function showLoadError(
       </section>
     </main>`);
   root.querySelector('[data-load-error]').textContent =
-    `${lead}${error?.code === 'NETWORK_ERROR' ? NETWORK_ERROR_MESSAGE : '請稍後再試一次；一直不行請找管理者。'}`;
+    `${lead}${error?.code === 'NETWORK_ERROR' ? NETWORK_ERROR_MESSAGE : '請稍後再試一次；一直不行請找主管。'}`;
   const button = root.querySelector('[data-reload]');
   button.addEventListener('click', async () => {
     const release = lockButton(button, '正在讀取…');

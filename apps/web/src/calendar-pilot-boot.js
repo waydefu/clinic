@@ -25,7 +25,7 @@ const SIGN_IN_ERROR_MESSAGES = Object.freeze({
   'auth/too-many-requests': '試太多次了，請等幾分鐘再登入。',
   'auth/totp-challenge-timeout': '等太久了，請再登入一次。',
   'auth/network-request-failed': '網路斷了。請確認網路，再登入一次。',
-  'auth/user-disabled': '這個帳號已經停用，請找管理者。',
+  'auth/user-disabled': '這個帳號已經停用，請找主管。',
   'auth/popup-closed-by-user': CLOSED_WINDOW_MESSAGE,
   'auth/redirect-cancelled-by-user': CLOSED_WINDOW_MESSAGE,
   'auth/user-cancelled': CLOSED_WINDOW_MESSAGE
@@ -42,7 +42,7 @@ export function signInErrorMessage(error) {
   const message = typeof error?.message === 'string' ? error.message : '';
   if (!code.startsWith('auth/') && /[\u4e00-\u9fff]/.test(message))
     return message;
-  return '沒有登入成功，請再試一次；一直不行請找管理者。';
+  return '沒有登入成功，請再試一次；一直不行請找主管。';
 }
 
 /** 驗證器 App 顯示「123 456」；去掉空白後必須剛好 6 位數字，否則回傳 undefined。 */
@@ -74,7 +74,7 @@ export function createReauthReuse(now = Date.now) {
 }
 
 export const WRONG_ACCOUNT_MESSAGE =
-  '選到的 Google 帳號和剛才登入的不同，已為您登出。';
+  '選到的 Google 帳號和剛才登入的不同，已經幫你登出。';
 
 /**
  * 重新登入取憑證。popup() 開 Google 視窗並回傳 token；若要驗證碼會丟
@@ -236,8 +236,8 @@ export async function bootCalendarPilot(ops) {
       // /me 暫時確認不了（斷線、5xx）：保留登入狀態，就地說明並提供重新整理。
       if (error?.transient === true) {
         ops.showLoadError(error, {
-          heading: '還沒開好',
-          lead: '現在確認不了登入狀態，您還沒有被登出。',
+          heading: '暫時連不上',
+          lead: '暫時無法確認登入狀態，你仍然是登入中。',
           retry: () => location.reload()
         });
         return;
