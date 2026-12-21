@@ -290,7 +290,7 @@ function promptTotp({ enrollmentKey } = {}) {
       <div class="cp-otp">
         <h2>${enrollmentKey ? '設定手機驗證器' : '輸入 6 位數驗證碼'}</h2>
         ${enrollmentKey ? `<p>請把下面這串金鑰加進驗證器 App，它只出現一次，設好前別關這頁。</p><code class="cp-secret">${escapeHtml(enrollmentKey)}</code>` : ''}
-        ${enrollmentKey ? totpHelp.replace('>', ' open>') : totpHelp}
+        ${totpHelp}
         <div data-client-form data-otp-form class="cp-form">
           <label class="cp-full">驗證碼<input name="code" inputmode="numeric" autocomplete="one-time-code" aria-describedby="cp-otp-error" required /></label>
           <p class="cp-alert cp-full" data-tone="error" role="alert" id="cp-otp-error" data-otp-error hidden></p>
