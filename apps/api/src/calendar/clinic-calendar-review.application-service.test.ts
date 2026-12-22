@@ -792,6 +792,48 @@ describe('ClinicCalendarReviewApplicationService appointment status drift', () =
     expect(reschedule).not.toHaveBeenCalled();
   });
 
+  // calendar-api-2, calendar-api-3: nothing changed in the clinic, so the card
+  // stays and "keep the clinic's time" puts the Google event back.
+  it.each(['arrived', 'completed'] as const)(
+    'keeps the card of an already %s visit open, and keeping the clinic time restores Google',
+    async (status) => {
+      const { service, reschedule, committed } = harness({
+        live: { ...live, status },
+        candidate: { ...recorded, appointmentStatusAtDetection: status }
+      });
+      const refused = await service.tryReview(
+        approve('calendar_candidate_0047')
+      );
+      expect(refused?.candidate.status).toBe('conflict');
+      expect(refused?.refusalReason).toBeUndefined();
+      expect(reschedule).not.toHaveBeenCalled();
+
+      const kept = await service.tryResolve({
+        candidateId: 'candidate_001',
+        resolution: 'system',
+        command: {
+          idempotencyKey: 'calendar_candidate_0048',
+          expectedVersion: 2
+        },
+        authentication: { actorId: 'manager_001', actorRole: 'manager' }
+      });
+      expect(kept?.candidate.status).toBe('rejected');
+      expect(committed).toHaveBeenLastCalledWith(
+        expect.objectContaining({ restoreCalendar: true, status: 'rejected' })
+      );
+    }
+  );
+
+  it('keeps the card open when the event no longer has a time', async () => {
+    const { service, reschedule, findSlot } = harness({
+      candidate: { ...recorded, startsAt: null, endsAt: null }
+    });
+    const result = await service.tryReview(approve('calendar_candidate_0049'));
+    expect(result?.candidate.status).toBe('conflict');
+    expect(findSlot).not.toHaveBeenCalled();
+    expect(reschedule).not.toHaveBeenCalled();
+  });
+
   describe('a candidate that recorded no status (written before the field existed)', () => {
     it.each(['cancelled', 'completed', 'no_show'] as const)(
       'fails closed when the appointment is %s',
@@ -809,7 +851,7 @@ describe('ClinicCalendarReviewApplicationService appointment status drift', () =
       }
     );
 
-    it.each(['confirmed', 'arrived', 'cancellation_requested'] as const)(
+    it.each(['confirmed', 'cancellation_requested'] as const)(
       'may still be approved while the appointment is %s, the statuses reschedule accepts',
       async (status) => {
         const { service, reschedule } = harness({
