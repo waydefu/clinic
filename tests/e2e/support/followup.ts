@@ -63,7 +63,9 @@ export type Seed = {
   ownerFail?: string[];
   /** 寫入多等一會兒才回（看「處理中」用）。 */
   writeDelay?: number;
-  /** 建立預約依序先回這些失敗，用完才成功。 */
+  /** 多開幾個回診時段（幾小時後）。 */
+  moreFollowUpSlots?: number[];
+  /** 建立預約依序先回這些失敗，用完才成功。「時段被約走」之後那一格就不再可約。 */
   bookingFails?: {
     status: number;
     error: { code: string; message?: string; reason?: string };
@@ -77,6 +79,7 @@ export async function serve(page: Page, seed: Seed = {}) {
   const posted: Posted[] = [];
   const fails = [...(seed.bookingFails ?? [])];
   const reads = { contacts: 0 };
+  const taken = new Set<string>();
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
@@ -93,8 +96,14 @@ export async function serve(page: Page, seed: Seed = {}) {
             slotId: 'slot_followup_open',
             kind: 'follow_up',
             startsAt: hours(72),
-            available: true
+            available: !taken.has('slot_followup_open')
           },
+          ...(seed.moreFollowUpSlots ?? []).map((ahead) => ({
+            slotId: `slot_followup_${ahead}`,
+            kind: 'follow_up',
+            startsAt: hours(ahead),
+            available: !taken.has(`slot_followup_${ahead}`)
+          })),
           ...[48, 48.5].map((ahead, index) => ({
             slotId: `slot_initial_open_${index ? 'second' : 'first'}`,
             kind: 'initial',
@@ -170,9 +179,22 @@ export async function serve(page: Page, seed: Seed = {}) {
         dueAt: null
       });
     }
+    const step = /^\/v1\/bookings\/([^/]+)\/(arrive|notes|cancel)$/.exec(path);
+    if (step !== null) {
+      posted.push({ path, body });
+      const row = rows.find((item) => item.appointmentId === step[1])!;
+      if (step[2] === 'notes')
+        Object.assign(row, {
+          noteTags: body.noteTags,
+          noteText: body.noteText.trim()
+        });
+      else row.status = step[2] === 'arrive' ? 'arrived' : 'cancelled';
+      return json(row);
+    }
     if (path === '/v1/bookings' && method === 'POST') {
       posted.push({ path, body });
       const refused = fails.shift();
+      if (refused?.error.reason === 'SLOT_TAKEN') taken.add(body.slotId);
       if (refused !== undefined)
         return json({ error: refused.error }, refused.status);
       return json(

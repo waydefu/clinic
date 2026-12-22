@@ -28,9 +28,11 @@ const td = (value = '', span = 1) =>
 const patientOf = (state, id) => state.patients.find((item) => item.id === id);
 
 function birthText(record) {
-  return birthDateHasYear(record.birthDate)
-    ? `${record.birthDate.slice(0, 4)} 年 ${record.birthDate.slice(5, 7)} 月 ${record.birthDate.slice(8, 10)} 日`
-    : `${blank('sm')} 年 ${(record.birthDate ?? '').slice(2, 4)} 月 ${(record.birthDate ?? '').slice(5, 7)} 日`;
+  // 沒有的那一格留底線，讓客人自己寫。
+  const [year, month, day] = birthDateHasYear(record.birthDate)
+    ? record.birthDate.split('-')
+    : ['', ...(record.birthDate ?? '').replace(/^--/, '').split('-')];
+  return `${year || blank('sm')} 年 ${month || blank('sm')} 月 ${day || blank('sm')} 日`;
 }
 
 function documentText(record) {
@@ -63,7 +65,7 @@ function frontPage(state, appointment, record) {
       <strong class="intake-title">◎初診基本資料</strong>
       <img class="intake-logo" src="/clinic-assets/clinic-logo.webp" alt="" />
       <span>病歷號碼：<span class="intake-value"></span></span>
-      <span>初診日期：<span class="intake-value">${escapeHtml(formatFullDate(appointment.startsAt))}</span></span>
+      <span>初診日期：<span class="intake-value">${appointment.bookingKind === 'follow_up' ? blank('md') : escapeHtml(formatFullDate(appointment.startsAt))}</span></span>
       ${managerText(state, appointment)}
     </header>
     <table class="intake-box intake-id">
