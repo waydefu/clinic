@@ -256,7 +256,6 @@
           ><svg class="icon" width="1em" height="1em" aria-hidden="true">
             <use href="#alert" /></svg
         ></span>
-        <p class="eyebrow">SERVICE NOTICE</p>
         <h1 id="maintenance-page-title">預約系統維護中</h1>
         <p id="maintenance-page-body"></p>
         <p id="maintenance-page-resume" class="policy-code"></p>
@@ -270,7 +269,6 @@
           aria-labelledby="patient-title"
         >
           <div class="patient-hero-inner">
-            <p class="eyebrow eyebrow-brand">BEAU ESSENCE · ONLINE BOOKING</p>
             <h1 id="patient-title">線上門診預約</h1>
             <!-- 2026-11-16：手機不顯示資訊卡，卡住的人要捲到頁尾才找得到電話；
                  這行只在手機顯示，純文字不是連結（2026-10-20 決定）。 -->
@@ -426,6 +424,14 @@
                 <p class="field-hint booking-service-hint">
                   已經約好的回診，可以在「查詢／取消回診」查看、改期或取消。
                 </p>
+                <button
+                  id="booking-initial-again"
+                  class="button button-secondary"
+                  type="button"
+                  hidden
+                >
+                  改約初診
+                </button>
 
                 <div class="booking-panel-heading booking-panel-heading-spaced">
                   <h2 id="service-choice-heading">看診項目</h2>
@@ -864,7 +870,6 @@
     >
       <div class="booking-management-heading-row">
         <div>
-          <p class="eyebrow">MY BOOKING</p>
           <h2 id="booking-management-heading">查詢／取消回診</h2>
         </div>
         <button
@@ -888,7 +893,11 @@
             type="tel"
             inputmode="tel"
             autocomplete="tel"
+            aria-describedby="booking-lookup-phone-hint"
           />
+          <span id="booking-lookup-phone-hint" class="field-hint"
+            >請填 09 開頭的手機；外國電話照預約時留的填。</span
+          >
         </label>
         <fieldset class="patient-fieldset">
           <legend class="field-legend">生日</legend>

@@ -12,6 +12,7 @@ import {
   isUtcIsoTimestamp,
   planCalendarCandidateReview,
   type BookingKind,
+  type CalendarCandidateReviewPlan,
   type CalendarReviewRole,
   type RescheduleRequest,
   type Role,
@@ -408,13 +409,18 @@ export class ClinicCalendarReviewApplicationService {
 
 /** `off_grid` covers four cases; only the minute check can be told apart here. */
 function refusalReasonOf(
-  reason: 'stale' | 'off_grid' | 'slot_occupied' | 'unmatched',
+  reason: Extract<
+    CalendarCandidateReviewPlan,
+    { readonly outcome: 'conflict' }
+  >['reason'],
   startsAt: string | null,
   bookingKind: BookingKind
 ): { readonly refusalReason?: CalendarCandidateRefusalReason } {
   if (reason === 'stale') return { refusalReason: 'appointment_changed' };
   if (reason === 'slot_occupied') return { refusalReason: 'slot_occupied' };
-  if (reason === 'unmatched') return {};
+  // No contract reason says "already arrived or finished"; the page explains
+  // it from the conflict status.
+  if (reason === 'unmatched' || reason === 'status_not_changeable') return {};
   return {
     refusalReason:
       startsAt !== null && isOnBookingKindGrid(startsAt, bookingKind)

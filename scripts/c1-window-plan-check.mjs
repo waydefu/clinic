@@ -8,8 +8,8 @@ import { isDirectRun } from './direct-run.mjs';
 // services and scheduler jobs in place, and may create only the resources the
 // approval names. Anything else — a delete or replace, an IAM change, a new
 // resource nobody approved, a scheduler left unpaused, a staff step-up
-// variable, a service reporting a source SHA other than the frozen one — is a
-// stop. It prints addresses and reasons only, never attribute values: the
+// variable, a service reporting a source SHA other than the frozen one, a new
+// source SHA on an unchanged image — is a stop. It prints addresses and reasons only, never attribute values: the
 // plan JSON stays in the private folder.
 
 export const PLAN_CHECK_USAGE =
@@ -22,7 +22,22 @@ export const UPDATABLE_TYPES = Object.freeze([
 export const FORBIDDEN_ENV_PREFIXES = Object.freeze(['STAFF_STEP_UP_']);
 export const SOURCE_SHA_ENV = 'INTERNAL_TEST_SOURCE_SHA';
 
+// Calendar sync can be switched off, so its service is not required.
+const REQUIRED_SERVICES = Object.freeze([
+  'google_cloud_run_v2_service.api',
+  'google_cloud_run_v2_service.worker'
+]);
+// Not IAM resources, but they decide who can reach a service.
+const EXPOSURE_FIELDS = Object.freeze(['ingress', 'invoker_iam_disabled']);
+
 const IAM_TYPE = /(^|_)iam(_|$)/;
+
+function imagesOf(service) {
+  return (service?.template ?? [])
+    .flatMap((template) => template?.containers ?? [])
+    .map((container) => container?.image ?? null)
+    .join();
+}
 
 function envOf(service) {
   const templates = service?.template ?? [];
@@ -71,6 +86,21 @@ export function evaluateC1WindowPlan(
     };
   }
 
+  if (plan.errored === true)
+    findings.push('terraform marked this plan as errored; it is incomplete');
+  if (expectSha !== null) {
+    for (const required of REQUIRED_SERVICES) {
+      if (
+        !resourceChanges.some((rc) =>
+          [required, `${required}[0]`].includes(rc?.address)
+        )
+      )
+        findings.push(
+          `${required}: not in the plan, so its source SHA cannot be checked`
+        );
+    }
+  }
+
   for (const rc of resourceChanges) {
     const address = String(rc?.address ?? '<unknown>');
     const type = String(rc?.type ?? '');
@@ -79,6 +109,12 @@ export function evaluateC1WindowPlan(
       actions.length === 0 ||
       actions.every((a) => a === 'no-op' || a === 'read')
     ) {
+      if (
+        expectSha !== null &&
+        type === 'google_cloud_run_v2_service' &&
+        envOf(rc?.change?.after).values[SOURCE_SHA_ENV] !== expectSha
+      )
+        findings.push(`${address}: ${SOURCE_SHA_ENV} is not the frozen SHA`);
       continue;
     }
 
@@ -134,6 +170,22 @@ export function evaluateC1WindowPlan(
       }
       if (expectSha !== null && values[SOURCE_SHA_ENV] !== expectSha) {
         findings.push(`${address}: ${SOURCE_SHA_ENV} is not the frozen SHA`);
+      }
+      if (!creates) {
+        const before = rc?.change?.before ?? {};
+        if (
+          envOf(before).values[SOURCE_SHA_ENV] !== values[SOURCE_SHA_ENV] &&
+          imagesOf(before) === imagesOf(after)
+        ) {
+          findings.push(
+            `${address}: ${SOURCE_SHA_ENV} changes but the image does not`
+          );
+        }
+        for (const field of EXPOSURE_FIELDS) {
+          // Unset and false mean the same.
+          if ((before[field] || null) !== (after[field] || null))
+            findings.push(`${address}: changes ${field}`);
+        }
       }
     }
     if (

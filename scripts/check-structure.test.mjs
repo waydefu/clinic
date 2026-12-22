@@ -31,7 +31,9 @@ import {
   requiredPaths,
   reviewContainerInventory,
   reviewContainerPermissions,
-  reviewVerifyOrdering
+  reviewVerifyCommands,
+  reviewVerifyOrdering,
+  VERIFY_COMMANDS
 } from './check-structure.mjs';
 
 function packageJson(overrides = {}) {
@@ -116,6 +118,45 @@ describe('required project files', () => {
 
   it('has no duplicate entries', () => {
     expect(new Set(requiredPaths).size).toBe(requiredPaths.length);
+  });
+});
+
+describe('verify command list', () => {
+  const withVerify = (commands) => ({
+    scripts: { verify: commands.join(' && ') }
+  });
+
+  it('accepts the committed package.json', () => {
+    expect(
+      reviewVerifyCommands(JSON.parse(readFileSync('package.json', 'utf8')))
+    ).toEqual([]);
+  });
+
+  it.each(VERIFY_COMMANDS)(
+    'blocks a verify script that drops %s',
+    (dropped) => {
+      const errors = reviewVerifyCommands(
+        withVerify(VERIFY_COMMANDS.filter((command) => command !== dropped))
+      );
+      expect(errors.join('\n')).toContain(`verify no longer runs "${dropped}"`);
+    }
+  );
+
+  it('blocks a reordered, softened or unlisted command', () => {
+    expect(
+      reviewVerifyCommands(withVerify([...VERIFY_COMMANDS].reverse()))
+    ).toHaveLength(1);
+    expect(
+      reviewVerifyCommands({
+        scripts: { verify: `${VERIFY_COMMANDS.join(' && ')} || true` }
+      }).length
+    ).toBeGreaterThan(0);
+    expect(
+      reviewVerifyCommands(withVerify([...VERIFY_COMMANDS, 'echo extra'])).join(
+        '\n'
+      )
+    ).toContain('verify runs "echo extra"');
+    expect(reviewVerifyCommands({})).not.toEqual([]);
   });
 });
 
