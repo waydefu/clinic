@@ -3384,6 +3384,41 @@ test.describe('internal-test booking occupancy overlay', () => {
     ).toBeEnabled();
   });
 
+  test('公告第一次讀不到，先打了字再讀到：打的字也不會被蓋掉', async ({
+    page
+  }) => {
+    let down = true;
+    await openOnlineAnnouncement(page, 'admin', (route) =>
+      down
+        ? route.fulfill({
+            status: 503,
+            json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+          })
+        : route.fulfill({
+            json: {
+              status: 'draft',
+              title: '年節休診',
+              body: '初五開診',
+              revision: 2,
+              updatedAt: null
+            }
+          })
+    );
+    await expect(page.locator('#announcement-form-status')).toContainText(
+      '公告暫時讀不到'
+    );
+    await page.locator('#announcement-title').fill('颱風停診');
+    down = false;
+    // 離開這一頁再回來就會重讀。
+    for (const hash of ['overview', 'communications-section']) {
+      await page.evaluate((id) => (window.location.hash = id), hash);
+      await expect(page.locator(`#${hash}`)).toBeVisible();
+    }
+    const saved = page.locator('#announcement-theirs');
+    await expect(saved).toContainText('年節休診');
+    await expect(page.locator('#announcement-title')).toHaveValue('颱風停診');
+  });
+
   test('a conflict whose latest cannot be read still keeps my text', async ({
     page
   }) => {

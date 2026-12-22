@@ -81,7 +81,7 @@ let laterOpen = false;
 let pendingDraw = false;
 // 按下到放開之間、正在送出時不重畫：按鈕被換掉，點了就沒有反應。
 let pressing = false;
-let writing = false;
+const writing = new Set(); // 正在送出的列
 
 const patientOf = (state, id) => state.patients?.find((item) => item.id === id);
 // 電話圖示：icons.js 沒有電話，線稿畫法同那裡（24 格、stroke 走 currentColor）。
@@ -209,7 +209,7 @@ function drawContacts(ctx) {
     phase
   );
   if (host.dataset.html === html) return;
-  if (editing(host) || pressing || writing) {
+  if (editing(host) || pressing || writing.size > 0) {
     pendingDraw = true;
     return;
   }
@@ -403,6 +403,16 @@ export function bindFollowUpPage(ctx) {
     drawContacts(ctx);
     ctx.renderNav();
   };
+  // 員工自己按的只換那一列，立刻有反應；別列送到一半的按鈕不會被換掉。
+  const redrawRow = (row) => {
+    const find = () =>
+      host.querySelector(`[data-contact-row="${CSS.escape(keyOf(row))}"]`);
+    find().outerHTML = assertRenderable(
+      contactRowHtml(row, ctx.state, taipeiTodayDate())
+    );
+    host.dataset.html = '';
+    return find();
+  };
   const rowOf = (target) => {
     const key = target.closest('[data-contact-row]')?.dataset.contactRow;
     return contacts?.rows.find((row) => keyOf(row) === key);
@@ -424,7 +434,7 @@ export function bindFollowUpPage(ctx) {
     }
   };
   const write = async (control, row, send, done) => {
-    writing = true;
+    writing.add(keyOf(row));
     try {
       await ctx.runUiAction({
         control,
@@ -440,7 +450,7 @@ export function bindFollowUpPage(ctx) {
         failureMessage: (error) => `沒有記下：${error.message}`
       });
     } finally {
-      writing = false;
+      writing.delete(keyOf(row));
       if (pendingDraw) redraw();
     }
   };
@@ -469,6 +479,7 @@ export function bindFollowUpPage(ctx) {
     if (go) return ctx.goToAppointment(go.dataset.contactGo);
     const outcomeButton = target.closest('[data-contact-outcome]');
     const row = rowOf(target);
+    if (row && writing.has(keyOf(row))) return;
     if (outcomeButton?.dataset.contactOutcome === 'book' && row) {
       try {
         (await import('./booking-page.js')).bookContact(row);
@@ -488,12 +499,7 @@ export function bindFollowUpPage(ctx) {
           kind: outcome,
           value: forms.get(keyOf(row))?.value ?? ''
         });
-        pendingDraw = false;
-        host.dataset.html = '';
-        redraw();
-        host
-          .querySelector(`[data-contact-row="${CSS.escape(keyOf(row))}"] input`)
-          ?.focus();
+        redrawRow(row).querySelector('input').focus();
         return;
       }
       const who = row.patient?.name ?? '這位客人';
@@ -516,8 +522,7 @@ export function bindFollowUpPage(ctx) {
     const cancel = target.closest('[data-contact-cancel]');
     if (cancel && row) {
       forms.delete(keyOf(row));
-      host.dataset.html = '';
-      redraw();
+      redrawRow(row);
       return;
     }
     const send = target.closest('[data-contact-send]');

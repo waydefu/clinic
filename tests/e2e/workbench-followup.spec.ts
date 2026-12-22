@@ -536,6 +536,37 @@ test.describe('followup page: customers to call', () => {
   });
 
   // #864 web-booking-modules-5
+  test('用滑鼠按「沒接」焦點在日期欄；前一位還在送出，另一位的表單照樣馬上打開', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      contacts: [contact('appointment_a'), contact('appointment_b')]
+    });
+    await open(page);
+    const first = row(page, 'appointment_a');
+    await first.getByRole('button', { name: '沒接' }).click();
+    await expect(first.locator('input[type="date"]')).toBeFocused();
+
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/v1/contacts/outcome', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await first.getByRole('button', { name: '記下沒接' }).click();
+    await expect(page.locator('#status')).toContainText('正在記下');
+    const second = row(page, 'appointment_b');
+    await second.getByRole('button', { name: '之後再打' }).click();
+    await expect(second.locator('input[type="date"]')).toBeFocused();
+    // 送到一半的那一位不能再送一次。
+    await expect(first.locator('[data-contact-send]')).toBeDisabled();
+    await first.getByRole('button', { name: '聯絡到了' }).click();
+    answer();
+    await expect(page.locator('#status')).toContainText('沒接');
+    await expect(second.locator('input[type="date"]')).toBeVisible();
+    expect(server.posted).toHaveLength(1);
+  });
+
   test('選到一半的下次日期：再按另一位也留著，按下去的當下不會換掉按鈕', async ({
     page
   }) => {

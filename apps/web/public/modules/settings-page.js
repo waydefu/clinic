@@ -113,6 +113,7 @@ function renderScheduleDock({ elements, state }) {
 let auditFilter = 'all';
 let announcementRevision;
 let announcementLoad;
+let announcementBefore; // 第一次讀之前欄位的樣子；讀失敗再讀時照舊拿它比。
 let announcementKey;
 
 const announcementFields = ({ elements }) => ({
@@ -217,12 +218,12 @@ function loadAnnouncement(ctx) {
   elements['announcement-form'].querySelector('[type="submit"]').disabled =
     announcementRevision === undefined;
   if (announcementLoad !== undefined) return;
-  const before = JSON.stringify(announcementFields(ctx));
+  announcementBefore ??= JSON.stringify(announcementFields(ctx));
   announcementLoad = readAnnouncementDraft()
     .then((draft) => {
       announcementRevision = draft.revision;
       // 還在讀的時候就開始打字：打的留著，存著的那一份放在下面給他看。
-      if (JSON.stringify(announcementFields(ctx)) === before)
+      if (JSON.stringify(announcementFields(ctx)) === announcementBefore)
         fillAnnouncement(ctx, draft);
       else if (draft.title !== '' || draft.body !== '')
         showTheirs(ctx, draft, '原本存著的公告');

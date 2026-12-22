@@ -444,6 +444,31 @@ test.describe('線上資料', () => {
     );
   });
 
+  test('卡片開著時這筆被取消：備註欄收掉，更正回來又看得到', async ({
+    page
+  }) => {
+    const { rows } = await openToday(page);
+    await showPanel(page, 'appointments-section');
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_a"]'
+    );
+    await openCard(card);
+    const notes = card.locator('.appt-notes');
+    const refresh = () => page.locator('#sync-refresh').click();
+    await expect(notes).toHaveCount(1);
+    rows[0]!.status = 'cancelled';
+    await refresh();
+    await expect(card).toContainText('已取消');
+    await expect(card).toHaveClass(/is-open/);
+    await expect(notes).toHaveCount(0);
+
+    rows[0]!.status = 'confirmed';
+    rows[0]!.noteText = '要輪椅';
+    await refresh();
+    await expect(notes).toHaveCount(1);
+    await expect(card.locator('.appt-note-input')).toHaveValue('要輪椅');
+  });
+
   test('「客人自己改期了」只列改期的那一筆，焦點跟過去，也能清除條件', async ({
     page
   }) => {
