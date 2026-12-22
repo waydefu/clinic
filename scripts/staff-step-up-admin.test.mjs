@@ -1,4 +1,9 @@
+import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import { MemoryFirestore } from '../tests/helpers/memory-firestore.ts';
@@ -7,7 +12,12 @@ import {
   PERMIT as HARNESS_PERMIT,
   makeHarness
 } from '../tests/helpers/step-up-harness.ts';
-import { createPermit, parse, resetFactor } from './staff-step-up-admin.mjs';
+import {
+  createPermit,
+  describeResult,
+  parse,
+  resetFactor
+} from './staff-step-up-admin.mjs';
 
 const NOW = Date.parse('2031-03-01T00:00:00.000Z');
 const PERMIT = 'permitalphaalphaalpha';
@@ -21,6 +31,42 @@ describe('arguments', () => {
       command: 'reset',
       options: { actor: 'actor_alpha', apply: true }
     });
+  });
+});
+
+describe('output', () => {
+  it('names the project on both the dry run and the write', () => {
+    const plan = 'permit for actor_alpha';
+    expect(describeResult('project-alpha', { applied: false, plan })).toBe(
+      'Dry run (add --apply to write): project project-alpha: permit for actor_alpha\n'
+    );
+    expect(describeResult('project-alpha', { applied: true, plan })).toBe(
+      'Done: project project-alpha: permit for actor_alpha\n'
+    );
+  });
+});
+
+describe('entry', () => {
+  it('runs when started through a symlink', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'step-up-admin-'));
+    try {
+      const link = join(dir, 'admin.mjs');
+      symlinkSync(
+        fileURLToPath(new URL('./staff-step-up-admin.mjs', import.meta.url)),
+        link
+      );
+      // No project and no --apply: it must stop before touching anything.
+      const env = { ...process.env };
+      delete env['GOOGLE_CLOUD_PROJECT'];
+      const result = spawnSync(process.execPath, [link], {
+        env,
+        encoding: 'utf8'
+      });
+      expect(result.status).toBe(1);
+      expect(result.stderr).not.toBe('');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });
 

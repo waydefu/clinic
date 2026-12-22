@@ -228,6 +228,21 @@ describe('evaluateC1WindowPlan', () => {
     ]);
   });
 
+  it('stops when an approved new service would skip the invoker check', () => {
+    const plan = windowPlan();
+    const address = 'google_cloud_run_v2_service.extra[0]';
+    const extra = service(address, [], ['create']);
+    extra.change.before = null;
+    extra.change.after.invoker_iam_disabled = true;
+    plan.resource_changes.push(extra);
+    const allowCreate = [address];
+    expect(evaluateC1WindowPlan(plan, { allowCreate }).findings).toEqual([
+      `${address}: changes invoker_iam_disabled`
+    ]);
+    extra.change.after.invoker_iam_disabled = false;
+    expect(evaluateC1WindowPlan(plan, { allowCreate }).ok).toBe(true);
+  });
+
   it('refuses input that is not terraform show -json output', () => {
     expect(evaluateC1WindowPlan({}).ok).toBe(false);
   });

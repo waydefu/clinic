@@ -191,6 +191,22 @@ describe('runHostingPayloadCli', () => {
     expect(result.findings).toEqual(['a.js: unreadable, scan incomplete']);
   });
 
+  it('asks for a build when the public directory holds no file', () => {
+    const root = fixture({});
+    mkdirSync(path.join(root, 'dist', 'assets'), { recursive: true });
+    const stdout = sink();
+    const stderr = sink();
+    const code = runHostingPayloadCli({
+      argv: ['--config', 'firebase.test.json'],
+      cwd: root,
+      stdout,
+      stderr
+    });
+    expect(code).toBe(2);
+    expect(stderr.text).toMatch(/holds no files; build first/);
+    expect(stdout.text).toBe('');
+  });
+
   it('asks for a build when the public directory is missing', () => {
     const root = fixture({});
     const stderr = sink();

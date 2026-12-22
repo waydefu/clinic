@@ -56,4 +56,27 @@ describe('check-web-ui gate', () => {
       writeFileSync(robots, original);
     }
   });
+
+  it.each([
+    ['index.html', '<input name="national-id" />', 'admin input'],
+    ['index.html', '<select></select>', 'admin input'],
+    [
+      'index.html',
+      '<textarea data-id="release-summary"></textarea>',
+      'textarea'
+    ],
+    ['patient.html', '<input name="national-id" />', 'patient data input'],
+    ['patient.html', '<textarea></textarea>', 'patient data input']
+  ])('fails on an unregistered control in %s: %s', (page, control, kind) => {
+    const file = join(sandbox, 'apps/web/public', page);
+    const original = readFileSync(file, 'utf8');
+    writeFileSync(file, original.replace('</body>', `${control}</body>`));
+    try {
+      const result = run(sandbox);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(kind);
+    } finally {
+      writeFileSync(file, original);
+    }
+  });
 });

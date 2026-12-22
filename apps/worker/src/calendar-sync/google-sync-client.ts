@@ -43,12 +43,20 @@ function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
   if (
     typeof raw['id'] !== 'string' ||
     raw['id'].trim() === '' ||
-    typeof raw['etag'] !== 'string' ||
-    raw['etag'].trim() === '' ||
     typeof raw['status'] !== 'string' ||
     !['confirmed', 'tentative', 'cancelled'].includes(raw['status'])
   )
     return undefined;
+  // Google guarantees only the id of a deleted event
+  // (https://developers.google.com/workspace/calendar/api/v3/reference/events),
+  // so a deletion without an etag gets a fixed one instead of being dropped.
+  const etag =
+    typeof raw['etag'] === 'string' && raw['etag'].trim() !== ''
+      ? raw['etag']
+      : raw['status'] === 'cancelled'
+        ? `cancelled:${raw['id']}`
+        : undefined;
+  if (etag === undefined) return undefined;
 
   const status = raw['status'] as ExternalCalendarEvent['status'];
   const start =
@@ -68,7 +76,7 @@ function safeEvent(value: unknown): ExternalCalendarEvent | undefined {
       : undefined;
   return {
     id: raw['id'],
-    etag: raw['etag'],
+    etag,
     status,
     ...(raw['summary'] === undefined ? {} : { summary: raw['summary'] }),
     ...(start === undefined ? {} : { start }),
@@ -315,7 +323,8 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
         : undefined;
     return {
       events,
-      // An event without a usable id, etag or status is counted, not fatal:
+      // An event without a usable id or status, or a live one without an etag,
+      // is counted, not fatal:
       // failing the page would replay it and block every later change.
       ...(malformedEvents === 0 ? {} : { malformedEvents }),
       ...(nextPageToken === undefined ? {} : { nextPageToken }),
@@ -547,8 +556,11 @@ export class GoogleCalendarEventWriter {
     headers.set('Authorization', `Bearer ${token}`);
     if (init.body !== undefined)
       headers.set('Content-Type', 'application/json');
+    // Left out, Google mails guests who do not use Google Calendar.
+    // https://developers.google.com/workspace/calendar/api/v3/reference/events/insert
+    const query = init.method === 'GET' ? '' : '?sendUpdates=none';
     const response = await this.fetchImpl(
-      `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}${path}`,
+      `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}${path}${query}`,
       {
         ...init,
         headers,
