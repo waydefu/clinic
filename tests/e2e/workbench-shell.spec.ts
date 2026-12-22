@@ -345,6 +345,14 @@ test.describe('線上資料', () => {
       .click();
     await expectOnlyPanel(page, 'appointments-section');
     await expect(page.locator(FIND)).toHaveValue('moved');
+    // 只列最近的：選項上就寫明範圍，不讓人以為查得到更早的。
+    for (const [value, text] of [
+      ['moved', '客人自己改期（近 3 天）'],
+      ['self', '客人自己取消（近 3 天）']
+    ])
+      await expect(page.locator(`${FIND} [value="${value}"]`)).toHaveText(
+        text!
+      );
     const cards = page.locator('#appointments [data-appointment-card]');
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText('陳志豪');
@@ -416,7 +424,17 @@ test.describe('線上資料', () => {
 
   test('沒有沒存的內容，按「日曆」直接過去', async ({ page }) => {
     await openToday(page);
-    await page.locator('a[href="/staff?calendarPilot=1"]').click();
+    const calendar = page.locator('a[href="/staff?calendarPilot=1"]');
+    // 只選了一個單選也算填到一半，和「離開這一頁」同一個依據。
+    await page.locator('[href="#booking-section"]:visible').first().click();
+    await page.locator('#booking-nationality [value="foreign"]').check();
+    await calendar.click();
+    const ask = page.getByRole('dialog', { name: '離開去看日曆？' });
+    await expect(ask).toContainText('建立預約有還沒存的內容');
+    await ask.getByRole('button', { name: '繼續填' }).click();
+    await page.locator('#booking-leave').click();
+    await page.getByRole('button', { name: '清掉並離開' }).click();
+    await calendar.click();
     await page.waitForURL('**/staff?calendarPilot=1');
   });
 

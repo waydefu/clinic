@@ -3242,15 +3242,7 @@ document
     const card =
       cardModule?.isCardDirty() === true ||
       state?.appointments.some(({ id }) => keptCards.has(id)) === true;
-    const draft =
-      [
-        ...elements['booking-form'].querySelectorAll('input:not([type=radio])')
-      ].some((field) =>
-        field.type === 'checkbox'
-          ? field.checked
-          : field.value !== field.defaultValue
-      ) ||
-      elements['booking-form'].querySelector('.slot-chip.is-selected') !== null;
+    const draft = booking?.isBookingTouched() === true;
     if (!card && !draft) return;
     event.preventDefault();
     const { href } = event.currentTarget;

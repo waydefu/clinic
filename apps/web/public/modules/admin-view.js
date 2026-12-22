@@ -9,6 +9,7 @@ import {
 } from './constants.js';
 import {
   OVERDUE_MINUTES,
+  movedByPatient,
   patientCancelled,
   patientRescheduled
 } from './case-management.js';
@@ -195,7 +196,7 @@ function noteChips(state, entry) {
     appointment.bookedOnline === true
       ? '<span class="appt-chip is-web">網路預約</span>'
       : '',
-    patientRescheduled(appointment)
+    movedByPatient(appointment)
       ? '<span class="appt-chip is-web">客人自己改期</span>'
       : '',
     ...notes.map((note) => `<span class="appt-chip">${escapeHtml(note)}</span>`)
@@ -732,17 +733,18 @@ function compareEntries(state, sort) {
   };
 }
 
+// 全形的字、數字與括號都當成半形比，要找的字和被找的資料用同一個轉法。
+const searchText = (value) =>
+  String(value).normalize('NFKC').toLocaleLowerCase('zh-Hant');
+
 function appointmentEntries(
   state,
   filters,
   sort = DEFAULT_APPOINTMENT_SORT,
   now = Date.now()
 ) {
-  // 全形數字照半形找；整串都像電話時，另外只比數字（連字號、空格不算）。
-  const query = filters.query
-    .normalize('NFKC')
-    .trim()
-    .toLocaleLowerCase('zh-Hant');
+  // 整串都像電話時，另外只比數字（連字號、空格不算）。
+  const query = searchText(filters.query).trim();
   const digits = /^[\d\s()+-]+$/.test(query) ? query.replace(/\D/g, '') : '';
   const today = taipeiTodayDate();
   return (
@@ -776,7 +778,7 @@ function appointmentEntries(
         const queryMatches =
           query === '' ||
           (digits.length >= 3 &&
-            String(record?.phone ?? '')
+            searchText(record?.phone ?? '')
               .replace(/\D/g, '')
               .includes(digits)) ||
           [
@@ -790,9 +792,7 @@ function appointmentEntries(
             BOOKING_KIND_LABELS[appointment.bookingKind]
           ]
             .filter((value) => value !== undefined)
-            .some((value) =>
-              String(value).toLocaleLowerCase('zh-Hant').includes(query)
-            );
+            .some((value) => searchText(value).includes(query));
         // 預設從今天往後看；選了狀態或打了搜尋字，就不限日期（找舊的預約）。
         const fromToday =
           filters.upcoming !== true ||
