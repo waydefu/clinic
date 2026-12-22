@@ -155,7 +155,7 @@ describe('planTakeoverWork', () => {
     ['released', 'upsert', 'none'],
     ['taken_over', 'remove', 'remove'],
     ['pending', 'remove', 'remove'],
-    ['manual_required', 'remove', 'none'],
+    ['manual_required', 'remove', 'remove'],
     ['released', 'remove', 'none']
   ] as const)('%s + %s -> %s', (state, intent, step) => {
     expect(planTakeoverWork(state, intent)).toBe(step);
@@ -234,25 +234,38 @@ describe('planTakeoverProbe', () => {
     ).toEqual({ action: 'manual', reason: 'not_ours' });
   });
 
-  it('deletes only our event, guarded by the etag we recorded', () => {
+  it('deletes only our event, guarded by the etag just read', () => {
     expect(
       planTakeoverProbe({
         ...base,
         step: 'remove',
         probe: found({ ours: true })
       })
-    ).toEqual({ action: 'delete', ifMatch: '"e_last"' });
+    ).toEqual({ action: 'delete', ifMatch: '"e_now"' });
     expect(
       planTakeoverProbe({ ...base, step: 'remove', probe: found() })
     ).toEqual({ action: 'manual', reason: 'not_ours' });
+  });
+
+  it('removing for a manual_required link deletes our event or writes nothing', () => {
+    const flagged = { ...base, linkState: 'manual_required' as const };
     expect(
       planTakeoverProbe({
-        ...base,
-        lastEtag: undefined,
+        ...flagged,
         step: 'remove',
         probe: found({ ours: true })
       })
-    ).toEqual({ action: 'manual', reason: 'delete_blocked' });
+    ).toEqual({ action: 'delete', ifMatch: '"e_now"' });
+    expect(
+      planTakeoverProbe({ ...flagged, step: 'remove', probe: found() })
+    ).toEqual({ action: 'none' });
+    expect(
+      planTakeoverProbe({
+        ...flagged,
+        step: 'remove',
+        probe: { kind: 'not_found' }
+      })
+    ).toEqual({ action: 'release' });
   });
 
   describe('removing for a link still pending (the write may have landed unrecorded)', () => {

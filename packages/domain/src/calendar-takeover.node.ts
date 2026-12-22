@@ -180,7 +180,8 @@ export function planTakeoverWork(
   // A pending link may already have written the event: the write can succeed
   // and its record be lost. So a pending link is looked at too, never assumed
   // untouched.
-  return state === 'taken_over' || state === 'pending' ? 'remove' : 'none';
+  // A link a person has to look at may still point at an event we wrote.
+  return state === 'released' ? 'none' : 'remove';
 }
 
 export type TakeoverProbe =
@@ -202,21 +203,23 @@ export type TakeoverProbeDecision =
   /** Nothing left of the event: the link is done, the normal projection runs. */
   | { readonly action: 'release' }
   /** A person has to look; the normal projection still runs. */
-  | { readonly action: 'manual'; readonly reason: TakeoverManualReason };
+  | { readonly action: 'manual'; readonly reason: TakeoverManualReason }
+  /** Write nothing, neither the event nor the link. */
+  | { readonly action: 'none' };
 
 /**
  * What to do with the event Calendar answered with. A write is only ever
  * guarded by an etag we hold: the one seen at approval for the first write
  * (O12: an event changed since is never taken over at its latest version), the
- * one just read for later updates, the one we recorded for a delete.
+ * one just read for later updates and for a delete of an event still marked ours.
  */
 export function planTakeoverProbe(input: {
   readonly step: 'take_over' | 'update' | 'remove';
   readonly probe: TakeoverProbe;
   readonly etagAtLink: string;
   readonly lastEtag: string | undefined;
-  /** The link's state; only `pending` and `taken_over` ever reach a probe. */
-  readonly linkState: 'pending' | 'taken_over';
+  /** The link's state; a `released` link never reaches a probe. */
+  readonly linkState: 'pending' | 'taken_over' | 'manual_required';
 }): TakeoverProbeDecision {
   const { step, probe } = input;
   if (probe.kind === 'not_found')
@@ -224,20 +227,15 @@ export function planTakeoverProbe(input: {
       ? { action: 'manual', reason: 'event_gone' }
       : { action: 'release' };
   if (step === 'remove') {
-    if (!probe.ours)
-      // A pending link whose event carries no marker never wrote it: the
-      // hand-made event is still there, untouched, and a person must know.
-      return {
-        action: 'manual',
-        reason: input.linkState === 'pending' ? 'never_taken_over' : 'not_ours'
-      };
-    // Pending: an earlier write may have landed without being recorded, so the
-    // etag just read is the only one there is; the caller retries a 412.
-    if (input.linkState === 'pending')
-      return { action: 'delete', ifMatch: probe.etag };
-    return input.lastEtag === undefined
-      ? { action: 'manual', reason: 'delete_blocked' }
-      : { action: 'delete', ifMatch: input.lastEtag };
+    if (probe.ours) return { action: 'delete', ifMatch: probe.etag };
+    // Staff already have the notice; writing it again would bring it back.
+    if (input.linkState === 'manual_required') return { action: 'none' };
+    // A pending link whose event carries no marker never wrote it: the
+    // hand-made event is still there, untouched, and a person must know.
+    return {
+      action: 'manual',
+      reason: input.linkState === 'pending' ? 'never_taken_over' : 'not_ours'
+    };
   }
   if (probe.recurring || probe.allDay)
     return { action: 'manual', reason: 'recurring_or_all_day' };

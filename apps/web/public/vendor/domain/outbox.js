@@ -183,7 +183,7 @@ export function isDue(job, now) {
         Date.parse(job.nextAttemptAt) <= Date.parse(now));
 }
 export function planOutboxAttempt(job, outcome, now, 
-/** removal：這次要移除外部事件；可重試的失敗永不放棄。 */
+/** removal：這次要移除外部事件；可重試的失敗永不放棄，超過上限改標需人工。 */
 options = {}) {
     if (job.status === 'completed' || job.status === 'dead_letter') {
         throw new DomainError('INVALID_VALUE', 'A finished outbox job cannot be attempted again.');
@@ -211,6 +211,8 @@ options = {}) {
         attempts,
         nextAttemptAt,
         lastError,
-        needsOperator: false
+        // Only a removal gets this far past the limit: it goes on retrying, and a
+        // person is told.
+        needsOperator: attempts >= OUTBOX_MAX_ATTEMPTS
     };
 }

@@ -9,6 +9,7 @@ import {
   followUpActivePointerId,
   isDue,
   isUtcIsoTimestamp,
+  OUTBOX_MAX_ATTEMPTS,
   parseAppointmentSnapshot,
   parseOutboxSnapshot,
   planOutboxAttempt,
@@ -254,6 +255,8 @@ export const LEASE_SECONDS = OUTBOX_LEASE_SECONDS;
  * 批量參數，不再像先前那樣決定「哪些工作永遠看不到」。
  */
 const CANDIDATE_LIMIT = 20;
+/** gRPC codes of a Firestore fault that passes: worth retrying without limit. */
+const TRANSIENT_STORE_CODES: ReadonlySet<unknown> = new Set([4, 8, 10, 13, 14]);
 /** A batch claims no new job once it has been running this long. */
 const BATCH_CLAIM_WINDOW_MS = 100_000;
 
@@ -319,14 +322,21 @@ export class OutboxProcessor {
     options: CalendarProjectionOptions,
     isFollowUpProjection: boolean,
     now: string
-  ): Promise<void> {
-    if (
-      this.takeover !== undefined &&
-      !isFollowUpProjection &&
-      (await this.takeover.project(request, now, options)) === 'handled'
-    )
-      return;
+  ): Promise<{ readonly error: unknown } | undefined> {
+    let failure: { readonly error: unknown } | undefined;
+    if (this.takeover !== undefined && !isFollowUpProjection) {
+      try {
+        if ((await this.takeover.project(request, now, options)) === 'handled')
+          return undefined;
+      } catch (error) {
+        // A removal still takes the system's own event away; the caller fails
+        // the attempt afterwards so the hand-made one is tried again.
+        if (request.action !== 'cancel') throw error;
+        failure = { error };
+      }
+    }
     await this.calendar.project(request, options);
+    return failure;
   }
 
   /**
@@ -492,15 +502,22 @@ export class OutboxProcessor {
     job: ClaimedOutboxJob,
     outcome: AttemptOutcome,
     now: string,
-    removal: boolean
+    removal: boolean,
+    outlastsTheLimit: boolean
   ): Promise<'completed' | 'retried' | 'deadLettered' | 'superseded'> {
     // 結算時把 status 還原成領取前的樣子再交給純決策，避免 in_progress
     // 這個純技術狀態洩漏進領域規則。
     const decision = planOutboxAttempt(
-      { ...job, status: 'pending' },
+      {
+        ...job,
+        status: 'pending',
+        // No longer a removal: the attempts it made as one do not count.
+        attempts:
+          !removal && job.attempts >= OUTBOX_MAX_ATTEMPTS ? 0 : job.attempts
+      },
       outcome,
       now,
-      { removal }
+      { removal: removal && outlastsTheLimit }
     );
     const jitteredNextAttemptAt =
       decision.status === 'pending' && decision.nextAttemptAt !== undefined
@@ -653,11 +670,14 @@ export class OutboxProcessor {
       let outcome: AttemptOutcome;
       let action: CalendarAction | undefined;
       let calendarWide = false;
+      let outlastsTheLimit = false;
       // Until the action is known, only the stored job says if this removes.
       let removal =
         job.retentionOperation === undefined
           ? CANCEL_PROJECTION_STATUSES.has(job.appointmentStatus ?? '')
           : job.retentionOperation === 'archive';
+      // Only a removal is ever claimed with this many attempts.
+      removal ||= job.attempts >= OUTBOX_MAX_ATTEMPTS;
       try {
         const appointment = await this.db
           .collection(APPOINTMENTS_COLLECTION)
@@ -794,7 +814,7 @@ export class OutboxProcessor {
               title = undefined;
             }
           }
-          await this.projectMain(
+          let takeoverFailure = await this.projectMain(
             {
               idempotencyKey: job.idempotencyKey,
               action,
@@ -884,7 +904,7 @@ export class OutboxProcessor {
           if (archivedDuringProjection) {
             removal = true;
             if (action === 'upsert') {
-              await this.projectMain(
+              takeoverFailure = await this.projectMain(
                 {
                   idempotencyKey: job.idempotencyKey,
                   action: 'cancel',
@@ -951,10 +971,19 @@ export class OutboxProcessor {
               );
             }
           }
+          // Everything else is removed by now; the job stays for the event
+          // that was taken over.
+          if (takeoverFailure !== undefined) throw takeoverFailure.error;
         }
         outcome = { kind: 'succeeded' };
       } catch (error) {
         calendarWide = error instanceof CalendarError && error.calendarWide;
+        outlastsTheLimit =
+          error instanceof CalendarError
+            ? error.retryable
+            : TRANSIENT_STORE_CODES.has(
+                (error as { readonly code?: unknown } | null | undefined)?.code
+              );
         outcome = {
           kind: 'failed',
           reason: error instanceof Error ? error.message : 'Unknown failure.',
@@ -967,7 +996,13 @@ export class OutboxProcessor {
 
       // 結算用結算當下的時刻：退避的起點是「這次嘗試何時失敗」，不是「這批
       // 何時開始」，settledAt 也才不會讓整批看起來同時完成。
-      const result = await this.settle(job, outcome, at(), removal);
+      const result = await this.settle(
+        job,
+        outcome,
+        at(),
+        removal,
+        outlastsTheLimit
+      );
       if (action !== undefined) {
         this.recordMetric(() =>
           this.metrics.recordCalendarAttempt({

@@ -30,6 +30,14 @@
       "rationale": "Single-field status == dead_letter inspection."
     },
     {
+      "id": "outbox-stuck-removal",
+      "collection": "outbox_jobs",
+      "fields": ["status", "needsOperator"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/calendar-delivery.repository.ts",
+      "rationale": "Equality-only lookup of pending jobs that need a person; composite index not declared."
+    },
+    {
       "id": "outbox-queue-snapshot",
       "collection": "outbox_jobs",
       "fields": ["status", "nextAttemptAt"],
