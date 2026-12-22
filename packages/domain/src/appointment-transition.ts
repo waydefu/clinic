@@ -558,9 +558,11 @@ export function planDeletion(
       'Deleting an appointment requires a reason code.'
     );
   }
-  // 只有尚未結束的預約還佔著時段；取消／未到／完成到診早已釋出，再釋出一次
-  // 會把後來訂走這格的人擠掉。
-  const holdsSlot = OPEN_STATUSES.includes(appointment.status);
+  // 取消與未到早已釋出時段，那一格可能已經是別人的。完成不釋出時段（見
+  // planTransition），所以刪除已完成的預約時要還出來，否則那一格指著一筆不存在
+  // 的預約，沒有人約得到。
+  const isOpen = OPEN_STATUSES.includes(appointment.status);
+  const holdsSlot = isOpen || appointment.status === 'completed';
   // 開放中的預約必須仍列在病患 guard 的未完成集合裡；終局狀態在生命週期
   // 轉換時已釋出，所以刪除 cancelled/completed/no_show 時不能再要求它存在。
   // 回傳的 release mutation 仍指向被刪預約，repository 會確認該 ID 仍在集合
@@ -569,7 +571,7 @@ export function planDeletion(
     action: 'release',
     activeAppointmentId: appointment.id
   };
-  if (holdsSlot) {
+  if (isOpen) {
     assertPatientBookingGuardOwnedBy(appointment, patientBookingGuard);
     patientGuardMutation = releaseGuardMutation(
       patientBookingGuard,
