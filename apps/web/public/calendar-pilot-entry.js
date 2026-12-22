@@ -1,3 +1,16 @@
+// 和 src/calendar-pilot-boot.js 的 showBootFailure 同一句話；這個檔載入不到它。
+function showBootFailure() {
+  const status = document.getElementById?.('cal-pilot-boot-status');
+  if (!status) return;
+  status.textContent = '工作臺打不開，請檢查網路後重新整理';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'button button-primary';
+  button.textContent = '重新整理';
+  button.addEventListener('click', () => location.reload());
+  status.append(button);
+}
+
 if (
   location.pathname === '/booking' ||
   location.pathname.endsWith('/patient.html')
@@ -29,8 +42,13 @@ if (
       );
     });
     document.head.append(stylesheet);
-    await stylesheetLoaded;
-    await import('./calendar-pilot-client.js');
+    try {
+      await stylesheetLoaded;
+      await import('./calendar-pilot-client.js');
+    } catch (error) {
+      showBootFailure();
+      throw error;
+    }
   } else if (
     ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname)
   ) {

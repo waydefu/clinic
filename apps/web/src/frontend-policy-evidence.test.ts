@@ -137,6 +137,7 @@ describe('synthetic hint mode isolation at the real loader', () => {
       fail: () => void;
     };
     const appended: FakeLink[] = [];
+    const status = { textContent: '', append: vi.fn() };
     vi.stubGlobal('location', {
       hostname: 'unapproved.example',
       protocol: 'https:',
@@ -153,7 +154,9 @@ describe('synthetic hint mode isolation at the real loader', () => {
     vi.stubGlobal('document', {
       documentElement: { dataset: {}, classList: { add: vi.fn() } },
       head: { append: (link: FakeLink) => appended.push(link) },
-      createElement: () => {
+      getElementById: () => status,
+      createElement: (tag: string) => {
+        if (tag === 'button') return { addEventListener: vi.fn() };
         const listeners: Record<string, () => void> = {};
         return {
           dataset: {},
@@ -174,6 +177,8 @@ describe('synthetic hint mode isolation at the real loader', () => {
       'CAL-PILOT stylesheet failed to load.'
     );
     expect(appended[0]?.remove).toHaveBeenCalledOnce();
+    expect(status.textContent).toBe('工作臺打不開，請檢查網路後重新整理');
+    expect(status.append).toHaveBeenCalledOnce();
   });
 });
 

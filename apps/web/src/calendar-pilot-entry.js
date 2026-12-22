@@ -34,7 +34,8 @@ import {
   isRecoverableLoadError,
   normalizeTotpCode,
   obtainFreshIdToken,
-  WRONG_ACCOUNT_MESSAGE
+  WRONG_ACCOUNT_MESSAGE,
+  showBootFailure
 } from './calendar-pilot-boot.js';
 import { totpHelp } from './totp-help.js';
 import {
@@ -283,7 +284,7 @@ function idempotency(prefix) {
   return `${prefix}_${crypto.randomUUID().replaceAll('-', '')}`;
 }
 
-function promptTotp({ enrollmentKey } = {}) {
+function promptTotp({ enrollmentKey, error: retryReason } = {}) {
   return new Promise((resolve) => {
     const region = root.querySelector('[data-otp-region]');
     region.hidden = false;
@@ -302,6 +303,19 @@ function promptTotp({ enrollmentKey } = {}) {
     const form = region.querySelector('[data-otp-form]');
     // 負責人要求（F-W12-07）：進到驗證碼這一步就能直接輸入。
     region.querySelector('[name="code"]')?.focus();
+    const retryAlert = retryReason
+      ? region.querySelector('[data-otp-error]')
+      : null;
+    if (retryAlert !== null) {
+      // 先顯示空的，下一個畫面才寫入文字，報讀器才會播報。
+      retryAlert.hidden = false;
+      region
+        .querySelector('[name="code"]')
+        ?.setAttribute('aria-invalid', 'true');
+      afterNextFrame(() => {
+        retryAlert.textContent = retryReason;
+      });
+    }
     const onSubmit = (event) => {
       event.preventDefault();
       const code = normalizeTotpCode(
@@ -359,7 +373,7 @@ async function freshIdToken() {
       const result = await reauthenticateWithPopup(user, provider);
       return result.user.getIdToken(true);
     },
-    mfa: async (error) => {
+    mfa: async (error, assertSameAccount) => {
       const resolver = getMultiFactorResolver(auth, error);
       const hint = resolver.hints.find(
         (item) => item.factorId === TotpMultiFactorGenerator.FACTOR_ID
@@ -372,6 +386,8 @@ async function freshIdToken() {
           const result = await resolver.resolveSignIn(
             TotpMultiFactorGenerator.assertionForSignIn(hint.uid, code)
           );
+          // 取消之後登入仍可能完成，所以在這裡當場比對帳號。
+          assertSameAccount(result.user.uid);
           return result.user.getIdToken(true);
         }
       });
@@ -1596,4 +1612,7 @@ void bootCalendarPilot({
       onAuthStateChanged(currentAuth, callback)
     ),
   completeGoogleSignIn
+}).catch(() => {
+  root?.remove();
+  showBootFailure();
 });
