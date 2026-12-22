@@ -195,16 +195,31 @@ export async function serve(page: Page, seed: Seed = {}) {
         dueAt: null
       });
     }
-    const step = /^\/v1\/bookings\/([^/]+)\/(arrive|notes|cancel)$/.exec(path);
+    const step =
+      /^\/v1\/bookings\/([^/]+)\/(arrive|notes|cancel|reschedule|arrival-correction)$/.exec(
+        path
+      );
     if (step !== null) {
       posted.push({ path, body });
       const row = rows.find((item) => item.appointmentId === step[1])!;
+      if (step[2] === 'reschedule') {
+        const refused = fails.shift();
+        if (refused !== undefined) {
+          taken.add(body.targetSlotId ?? body.slotId);
+          return json({ error: refused.error }, refused.status);
+        }
+      }
       if (step[2] === 'notes')
         Object.assign(row, {
           noteTags: body.noteTags,
           noteText: body.noteText.trim()
         });
-      else row.status = step[2] === 'arrive' ? 'arrived' : 'cancelled';
+      else
+        row.status =
+          {
+            arrive: 'arrived',
+            cancel: 'cancelled'
+          }[step[2]!] ?? 'confirmed';
       return json(row);
     }
     if (path === '/v1/bookings' && method === 'POST') {

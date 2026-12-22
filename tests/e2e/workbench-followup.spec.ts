@@ -4,8 +4,10 @@ import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { expect, test } from './support/test';
 import {
   chooseCalendarSlot,
+  chooseWho,
   login,
   openCard,
+  openRescheduleFromCard,
   showAllAppointments,
   showPanel
 } from './support/workbench';
@@ -733,6 +735,83 @@ test.describe('followup page: register a follow-up and book it', () => {
     expect(sent).toEqual(['follow-up', 'bookings', 'bookings']);
   });
 
+  // #864 r1-web-5：改期面板同樣不能留著被約走的那一格。
+  test('改期的新時段剛被別人約走：那一格不再列出，選好的對象還在，重選就改成', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      rows: [
+        visit('appointment_move', {
+          status: 'confirmed',
+          bookingKind: 'follow_up',
+          startsAt: hours(24),
+          endsAt: hours(24.5)
+        })
+      ],
+      moreFollowUpSlots: [96],
+      bookingFails: [
+        {
+          status: 409,
+          error: {
+            code: 'CONFLICT',
+            message: '這個時段剛被預約走，請另選時段。',
+            reason: 'SLOT_TAKEN'
+          }
+        }
+      ]
+    });
+    await open(page);
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_move"]'
+    );
+    const form = await openRescheduleFromCard(page, card);
+    await chooseWho(form, 'clinic');
+    await chooseCalendarSlot(form, 'slot_followup_open');
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('未改期');
+    await expect(form.locator('[name="slotId"]')).toHaveValue('');
+    await expect(
+      form.locator('[data-select-slot="slot_followup_open"]')
+    ).toHaveCount(0);
+    await expect(form.locator('.slot-host-title')).toHaveCount(1);
+    await expect(
+      form.locator('input[name$="hangeRequestedBy"][value="clinic"]')
+    ).toBeChecked();
+    await chooseCalendarSlot(form, 'slot_followup_96');
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('預約已改期');
+    expect(server.posted).toHaveLength(2);
+  });
+
+  // #864 r1-api-data-1：到診會把「要打電話」結掉，改回後不會自己回來。
+  test('到診按錯改回：提醒還沒通知新時間的要打電話', async ({ page }) => {
+    await serve(page, {
+      rows: [
+        visit('appointment_back', {
+          status: 'arrived',
+          startsAt: hours(0),
+          endsAt: hours(0.5)
+        })
+      ]
+    });
+    await open(page, 'admin');
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_back"]'
+    );
+    await openCard(card);
+    await card.locator('[data-appointment-action="revert_arrival"]').click();
+    const panel = card.locator('[data-appointment-form="revert"]');
+    await panel.locator('select').selectOption({ index: 1 });
+    await panel.getByRole('button', { name: '改回已約' }).click();
+    await expect(page.locator('#status')).toContainText(
+      '已改回已約。如果還沒通知客人新時間，請記得打電話。'
+    );
+  });
+
   // #864 web-booking-modules-7
   test('自己登錄「要回診」後重讀資料，切回那張卡片不會說「被別人改過」', async ({
     page
@@ -747,6 +826,7 @@ test.describe('followup page: register a follow-up and book it', () => {
       ]
     });
     await open(page);
+    await showPanel(page, 'appointments-section');
     await showPanel(page, 'appointments-section');
     await showAllAppointments(page);
     const card = page.locator(
