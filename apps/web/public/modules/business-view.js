@@ -762,7 +762,6 @@ export function initializeBusinessView({
   const exportRetry = button('再讀一次匯出清單');
   exportRetry.hidden = true;
   const exportListStatus = element('p', 'form-status');
-  exportListStatus.setAttribute('role', 'status');
   exportPanel.append(exportForm, exportListStatus, exportRetry, exportList);
 
   const retentionPanel = element('article', 'event-panel');
@@ -1813,6 +1812,7 @@ export function initializeBusinessView({
         recentExports.replaceChildren(new Option(failed, ''));
         exportRetry.hidden = false;
         exportListStatus.textContent = failed;
+        return failed;
       }
       return;
     }
@@ -1841,9 +1841,11 @@ export function initializeBusinessView({
     else if (focused !== document.activeElement && exportList.contains(focused))
       focused.focus({ preventScroll: true });
   }
-  exportRetry.addEventListener('click', () => {
+  // 報讀走整頁唯一的狀態列；這一區的文字只給看的人。
+  exportRetry.addEventListener('click', async () => {
     exportListStatus.textContent = '讀取中…';
-    void loadRecentExports();
+    const failed = await loadRecentExports();
+    if (failed) setStatus(failed, 'error');
   });
   receiptKind.addEventListener('change', updateAcknowledgementFields);
   updateAcknowledgementFields();

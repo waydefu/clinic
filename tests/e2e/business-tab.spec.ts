@@ -775,7 +775,7 @@ test.describe('商務與驗收工作區', () => {
     const retry = page.getByRole('button', { name: '再讀一次匯出清單' });
     await expect(retry).toBeVisible();
     await expect(
-      page.getByRole('status').filter({ hasText: '最近的匯出讀不到' })
+      page.locator('#business-content p', { hasText: '最近的匯出讀不到' })
     ).toBeVisible();
     listFails = false;
     await retry.click();
