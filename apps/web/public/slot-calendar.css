@@ -39,6 +39,7 @@
   opacity: 0.4;
 }
 .sc-month {
+  border-color: var(--field-border);
   font-size: var(--text-body);
   font-weight: var(--weight-bold);
   justify-self: center;
@@ -207,5 +208,17 @@
   }
   .sc-listed {
     display: inline;
+  }
+}
+
+/* 高對比：底色會被系統抹掉。不能約的日子不畫框，選到的那天加粗框。 */
+@media (forced-colors: active) {
+  .sc .sc-day.is-empty {
+    border-style: none;
+    color: GrayText;
+  }
+  .sc .sc-day.is-selected:not(:focus-visible) {
+    outline: 2px solid Highlight;
+    outline-offset: -2px;
   }
 }
