@@ -275,10 +275,7 @@
             <span data-icon="me" aria-hidden="true"></span
             ><span id="current-account-label">載入中</span>
           </p>
-          <p
-            class="environment-note"
-            title="本機介面只允許 127.0.0.1；線上版無後端，資料留在瀏覽器"
-          >
+          <p class="environment-note" title="本機介面只允許 127.0.0.1">
             <b id="environment-label">線上預覽</b>
           </p>
           <div class="topbar-actions">
@@ -313,6 +310,7 @@
           <button id="sync-refresh" class="text-button" type="button">
             重新整理資料
           </button>
+          <span id="sync-said" class="visually-hidden" role="status"></span>
         </p>
         <section
           id="overview"
@@ -413,7 +411,7 @@
             class="week-view"
             role="group"
             tabindex="0"
-            aria-label="本週預約週檢視"
+            aria-labelledby="week-heading"
           ></div>
         </section>
 
@@ -493,7 +491,10 @@
                 <option value="today">今天</option>
                 <option value="active">待處理</option>
                 <option value="overdue">過了時間還沒處理</option>
+                <option value="moved">客人自己改期</option>
+                <option value="self">客人自己取消</option>
                 <option value="confirmed">已約</option>
+                <option value="arrived">已到診</option>
                 <option value="completed">已完成</option>
                 <option value="cancelled">已取消</option>
                 <option value="no_show">未到</option>
@@ -558,7 +559,9 @@
             >
               <span data-icon="chevronLeft" aria-hidden="true"></span>上一頁
             </button>
-            <span id="appointment-page-status">第 1 頁，共 1 頁</span>
+            <span id="appointment-page-status" aria-live="polite"
+              >第 1 頁，共 1 頁</span
+            >
             <button
               id="appointment-page-next"
               class="page-step"

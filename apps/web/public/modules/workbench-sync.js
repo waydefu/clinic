@@ -125,7 +125,7 @@ function keepFocus(redraw) {
   const before = document.activeElement;
   const selector = focusSelector(before);
   redraw();
-  if (selector === undefined || before.isConnected) return;
+  if (selector === undefined || document.activeElement === before) return;
   document.querySelector(selector)?.focus({ preventScroll: true });
 }
 
@@ -174,7 +174,12 @@ export function startWorkbenchSync({ elements, read, apply, enabled }) {
     );
   // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
   window.addEventListener('blur', () => (pressing = false));
-  elements['sync-refresh'].addEventListener('click', () => sync.refresh());
+  // 只有自己按的更新才報讀結果；每兩分鐘的背景更新不出聲。
+  elements['sync-refresh'].addEventListener('click', async () => {
+    elements['sync-said'].textContent = '';
+    await sync.refresh();
+    elements['sync-said'].textContent = elements['sync-text'].textContent;
+  });
   sync.markFresh();
   return sync;
 }

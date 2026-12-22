@@ -1,6 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 import {
+  chooseWho,
   createBooking,
   login,
   openCard,
@@ -275,7 +276,7 @@ test.describe('跳轉先換面板再聚焦', () => {
   });
 });
 
-test('今日提醒彈窗：患者自己取消一列，按了換到找預約並篩到已取消', async ({
+test('今日提醒彈窗：患者自己取消一列，按了換到找預約並篩到客人自己取消', async ({
   page
 }) => {
   await page.setViewportSize({ width: 1280, height: 800 });
@@ -296,9 +297,7 @@ test('今日提醒彈窗：患者自己取消一列，按了換到找預約並�
   await expect(rows.first()).toContainText('客人自己取消了');
   await rows.first().click();
   await expectOnlyPanel(page, 'appointments-section');
-  await expect(page.locator('#appointment-status-filter')).toHaveValue(
-    'cancelled'
-  );
+  await expect(page.locator('#appointment-status-filter')).toHaveValue('self');
   await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
 });
 
@@ -327,6 +326,222 @@ test.describe('線上資料', () => {
     await showPanel(page, 'overview');
     return served;
   }
+
+  const FIND = '#appointment-status-filter';
+
+  test('「客人自己改期了」只列改期的那一筆，焦點跟過去，也能清除條件', async ({
+    page
+  }) => {
+    const { rows } = await openToday(page);
+    rows[1]!.patientRescheduledAt = new Date(
+      '2030-10-16T09:00:00+08:00'
+    ).toISOString();
+    await page.locator('#sync-refresh').click();
+    await expect(page.locator('#nav-bell-dot')).toHaveText('1');
+    await page.locator('#nav-bell').click();
+    await page
+      .locator('#notification-list')
+      .getByRole('button', { name: '客人自己改期了' })
+      .click();
+    await expectOnlyPanel(page, 'appointments-section');
+    await expect(page.locator(FIND)).toHaveValue('moved');
+    const cards = page.locator('#appointments [data-appointment-card]');
+    await expect(cards).toHaveCount(1);
+    await expect(cards).toContainText('陳志豪');
+    await expect(cards.locator('[data-appointment-open]:focus')).toHaveCount(1);
+    await expect(page.locator('#notification-popover')).toBeHidden();
+    const summary = page.locator('#appointment-result-summary');
+    await expect(summary).toHaveText('找到 1 筆');
+    await page.locator(FIND).selectOption('all');
+    await expect(summary).toHaveText(
+      '找到 2 筆。這裡只查得到一週前到之後的預約，更早的查不到。'
+    );
+  });
+
+  test('兩種提醒一起看之後，回到找預約看得到「清除條件」', async ({ page }) => {
+    const { rows } = await openToday(page);
+    rows[1]!.patientRescheduledAt = new Date(
+      '2030-10-16T09:00:00+08:00'
+    ).toISOString();
+    await page.locator('#sync-refresh').click();
+    await expect(page.locator('#nav-bell-dot')).toHaveText('1');
+    await page.locator('#nav-bell').click();
+    await page.locator('#notification-goto').click();
+    await expect(page.locator(FIND)).toHaveValue('all');
+    await page.locator('#appointment-filter-reset').click();
+    await expect(page.locator('#appointment-filter-reset')).toBeHidden();
+  });
+
+  test('只有這台瀏覽器有用的更新紀錄與清除測試資料，線上不顯示', async ({
+    page
+  }) => {
+    await serve(page);
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'communications-section');
+    const panel = page.locator('#communications-section');
+    await expect(
+      panel.getByRole('heading', { name: '預約頁上的公告' })
+    ).toBeVisible();
+    await expect(panel.locator('#st-release-title')).toBeHidden();
+    await expect(panel.locator('.st-danger')).toBeHidden();
+    await expect(page.locator('.environment-note')).not.toHaveAttribute(
+      'title'
+    );
+  });
+
+  test('按「日曆」離開前，沒存的備註與填到一半的預約先問', async ({ page }) => {
+    await openToday(page);
+    const calendar = page.locator('a[href="/staff?calendarPilot=1"]');
+    const ask = page.getByRole('dialog', { name: '離開去看日曆？' });
+    // 卡片寫到一半就換頁：先收著，也算沒存。
+    const a = page.locator(
+      '#today-list [data-appointment-card="appointment_a"]'
+    );
+    await openCard(a);
+    await a.locator('.appt-note-input').fill('請提早到');
+    await page.locator('[href="#booking-section"]:visible').first().click();
+    await page.locator('#booking-name').fill('林雅婷');
+    await calendar.click();
+    await expect(ask).toContainText('預約卡片和建立預約有還沒存的內容');
+    await ask.getByRole('button', { name: '繼續填' }).click();
+    await expect(page.locator('#booking-name')).toHaveValue('林雅婷');
+    expect(page.url()).toContain('#booking-section');
+    await calendar.click();
+    await ask.getByRole('button', { name: '離開' }).click();
+    await page.waitForURL('**/staff?calendarPilot=1');
+  });
+
+  test('沒有沒存的內容，按「日曆」直接過去', async ({ page }) => {
+    await openToday(page);
+    await page.locator('a[href="/staff?calendarPilot=1"]').click();
+    await page.waitForURL('**/staff?calendarPilot=1');
+  });
+
+  test('重新整理資料：焦點留在按鈕上，報讀結果；提醒清單每分鐘不搶焦點', async ({
+    page
+  }) => {
+    const { rows } = await openToday(page);
+    const refresh = page.locator('#sync-refresh');
+    await expect(page.locator('#sync-said')).toBeEmpty();
+    await refresh.focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#sync-said')).toHaveText('資料更新於 14:00');
+    await expect(refresh).toBeFocused();
+
+    rows[1]!.patientRescheduledAt = new Date(
+      '2030-10-16T09:00:00+08:00'
+    ).toISOString();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#nav-bell-dot')).toHaveText('1');
+    await page.locator('#nav-bell').click();
+    const row = page
+      .locator('#notification-list')
+      .getByRole('button', { name: '客人自己改期了' });
+    await row.focus();
+    await page.clock.runFor(61_000);
+    await expect(row).toBeFocused();
+  });
+
+  test('批次取消有一筆暫時失敗：按「重試」不用再選是誰要取消', async ({
+    page
+  }) => {
+    const { rows } = await openToday(page);
+    let tries = 0;
+    await page.route('**/v1/bookings/*/cancel', (route) => {
+      const id = new URL(route.request().url()).pathname.split('/')[3]!;
+      if (id === 'appointment_b' && ++tries === 1)
+        return route.fulfill({
+          status: 503,
+          json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+        });
+      rows.find((item) => item.appointmentId === id)!.status = 'cancelled';
+      return route.fulfill({
+        json: { appointmentId: id, status: 'cancelled' }
+      });
+    });
+    await showPanel(page, 'appointments-section');
+    await page.locator('#appointment-select-all').check();
+    const cancel = page.locator('#appointment-batch-cancel');
+    const confirm = page.locator('.confirm-dialog .button-danger');
+    await cancel.click();
+    await chooseWho(page.locator('#appointment-batch-who'));
+    await cancel.click();
+    await confirm.click();
+    const status = page.locator('#status');
+    await expect(status).toContainText('1 筆未處理，仍保持勾選');
+    await status.getByRole('button', { name: '重試' }).click();
+    await expect(page.locator('#appointment-batch-error')).toBeEmpty();
+    await confirm.click();
+    await expect(status).toContainText('1 筆已取消並釋放時段。');
+  });
+
+  test('確認框開著時，快速鍵不在背後換頁', async ({ page }) => {
+    await openToday(page);
+    const a = page.locator(
+      '#today-list [data-appointment-card="appointment_a"]'
+    );
+    await a.getByRole('button', { name: '到診 王美玲' }).click();
+    await expect(page.locator('.confirm-dialog')).toBeVisible();
+    await page.keyboard.press('/');
+    await page.keyboard.press('Alt+n');
+    await expectOnlyPanel(page, 'overview');
+    await expect(page.locator('.confirm-dialog')).toBeVisible();
+  });
+
+  test('確認視窗下載失敗：給「重新載入頁面」，不自動重載', async ({ page }) => {
+    await page.route('**/modules/confirm-dialog*.js', (route) => route.abort());
+    await openToday(page);
+    await page
+      .locator('#today-list [data-appointment-card="appointment_a"]')
+      .getByRole('button', { name: '到診 王美玲' })
+      .click();
+    await expect(page.locator('#status')).toContainText(
+      '確認視窗沒有載入，請重新載入頁面。'
+    );
+    await page.unroute('**/modules/confirm-dialog*.js');
+    const loaded = page.waitForEvent('load');
+    await page
+      .locator('#status')
+      .getByRole('button', { name: '重新載入頁面' })
+      .click();
+    await loaded;
+  });
+
+  test('完成看診等回應時去打別的字：不把人拉到回診頁', async ({ page }) => {
+    const { rows } = await openToday(page);
+    rows[0]!.status = 'arrived';
+    await page.locator('#sync-refresh').click();
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route('**/v1/bookings/appointment_a/complete', async (route) => {
+      await held;
+      rows[0]!.status = 'completed';
+      await route.fulfill({
+        json: { appointmentId: 'appointment_a', status: 'completed' }
+      });
+    });
+    await page
+      .locator('#today-list [data-appointment-card="appointment_a"]')
+      .getByRole('button', { name: '完成看診 王美玲' })
+      .click();
+    await page
+      .getByRole('dialog')
+      .locator('.confirm-dialog-actions .button')
+      .last()
+      .click();
+    await expect(page.locator('#status')).toContainText('正在更新預約狀態');
+    await page.locator('[href="#booking-section"]:visible').first().click();
+    await page.locator('#booking-name').fill('林');
+    release();
+    await expect(page.locator('#status')).toContainText(
+      '回診還沒登錄，請到「回診」頁登錄。'
+    );
+    await expectOnlyPanel(page, 'booking-section');
+    await expect(page.locator('#booking-name')).toBeFocused();
+  });
 
   test('甲的卡片有沒存的備註，按乙的「改期」再選「繼續填」，不會在甲的卡片裡打開改期', async ({
     page
