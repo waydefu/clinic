@@ -284,6 +284,7 @@ function idempotency(prefix) {
   return `${prefix}_${crypto.randomUUID().replaceAll('-', '')}`;
 }
 
+/** @param {{ enrollmentKey?: string, error?: string }} [options] */
 function promptTotp({ enrollmentKey, error: retryReason } = {}) {
   return new Promise((resolve) => {
     const region = root.querySelector('[data-otp-region]');
