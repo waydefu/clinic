@@ -3,6 +3,7 @@ import { describe, expect, it } from 'vitest';
 import {
   BASE_BACKOFF_SECONDS,
   MAX_ATTEMPTS,
+  OUTBOX_MAX_ATTEMPTS,
   MAX_BACKOFF_SECONDS,
   assertOutboxTraceContext,
   backoffSeconds,
@@ -155,19 +156,19 @@ describe('planOutboxAttempt', () => {
   });
 
   it('dead-letters once the attempt ceiling is reached', () => {
-    const exhausted = { ...job, attempts: MAX_ATTEMPTS - 1 };
+    const exhausted = { ...job, attempts: OUTBOX_MAX_ATTEMPTS - 1 };
     const decision = planOutboxAttempt(
       exhausted,
       { kind: 'failed', reason: '503', retryable: true },
       NOW
     );
     expect(decision.status).toBe('dead_letter');
-    expect(decision.attempts).toBe(MAX_ATTEMPTS);
+    expect(decision.attempts).toBe(OUTBOX_MAX_ATTEMPTS);
     expect(decision.needsOperator).toBe(true);
   });
 
   it('keeps retrying right up to the ceiling', () => {
-    const almost = { ...job, attempts: MAX_ATTEMPTS - 2 };
+    const almost = { ...job, attempts: OUTBOX_MAX_ATTEMPTS - 2 };
     expect(
       planOutboxAttempt(
         almost,
@@ -175,6 +176,47 @@ describe('planOutboxAttempt', () => {
         NOW
       ).status
     ).toBe('pending');
+  });
+
+  it('gives a general job twice the pilot limit', () => {
+    expect([MAX_ATTEMPTS, OUTBOX_MAX_ATTEMPTS]).toEqual([6, 12]);
+  });
+
+  it('never gives up on a removal that may still succeed', () => {
+    for (const attempts of [OUTBOX_MAX_ATTEMPTS - 1, 100_000]) {
+      const decision = planOutboxAttempt(
+        { ...job, attempts },
+        { kind: 'failed', reason: '503', retryable: true },
+        NOW,
+        { removal: true }
+      );
+      expect(decision).toMatchObject({
+        status: 'pending',
+        needsOperator: false
+      });
+      expect(Date.parse(decision.nextAttemptAt!) - Date.parse(NOW)).toBe(
+        MAX_BACKOFF_SECONDS * 1000
+      );
+    }
+  });
+
+  it('still dead-letters a removal that cannot succeed', () => {
+    expect(
+      planOutboxAttempt(
+        job,
+        { kind: 'failed', reason: '400', retryable: false },
+        NOW,
+        { removal: true }
+      ).status
+    ).toBe('dead_letter');
+  });
+
+  it('never stores an empty failure reason', () => {
+    for (const retryable of [true, false])
+      expect(
+        planOutboxAttempt(job, { kind: 'failed', reason: '', retryable }, NOW)
+          .lastError
+      ).toBe('Unknown failure.');
   });
 
   it('refuses to reattempt finished work', () => {

@@ -17,8 +17,10 @@ import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
 export type OutboxStatus =
   'pending' | 'in_progress' | 'completed' | 'dead_letter';
 
-/** 連續失敗達此次數即進入死信，改由人工處理。 */
+/** 連續失敗達此次數即進入死信，改由人工處理（CAL-PILOT 工作重試）。 */
 export const MAX_ATTEMPTS = 6;
+/** 一般 outbox 工作的同一上限；移除類工作不受此限。 */
+export const OUTBOX_MAX_ATTEMPTS = 12;
 
 /** 指數退避的基數與上限，避免外部服務故障時把它打得更慘。 */
 export const BASE_BACKOFF_SECONDS = 30;
@@ -315,7 +317,9 @@ export function isDue(job: OutboxJob, now: string): boolean {
 export function planOutboxAttempt(
   job: OutboxJob,
   outcome: AttemptOutcome,
-  now: string
+  now: string,
+  /** removal：這次要移除外部事件；可重試的失敗永不放棄。 */
+  options: { readonly removal?: boolean } = {}
 ): OutboxDecision {
   if (job.status === 'completed' || job.status === 'dead_letter') {
     throw new DomainError(
@@ -331,21 +335,18 @@ export function planOutboxAttempt(
     return { status: 'completed', attempts, needsOperator: false };
   }
 
-  // 不可重試的錯誤（例如請求本身無效）直接進死信，不浪費退避週期。
-  if (!outcome.retryable) {
-    return {
-      status: 'dead_letter',
-      attempts,
-      lastError: outcome.reason,
-      needsOperator: true
-    };
-  }
+  // An empty lastError would make the stored job unreadable later.
+  const lastError = outcome.reason || 'Unknown failure.';
 
-  if (attempts >= MAX_ATTEMPTS) {
+  // 不可重試的錯誤（例如請求本身無效）直接進死信，不浪費退避週期。
+  if (
+    !outcome.retryable ||
+    (options.removal !== true && attempts >= OUTBOX_MAX_ATTEMPTS)
+  ) {
     return {
       status: 'dead_letter',
       attempts,
-      lastError: outcome.reason,
+      lastError,
       needsOperator: true
     };
   }
@@ -358,7 +359,7 @@ export function planOutboxAttempt(
     status: 'pending',
     attempts,
     nextAttemptAt,
-    lastError: outcome.reason,
+    lastError,
     needsOperator: false
   };
 }
