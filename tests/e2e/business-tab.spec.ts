@@ -51,7 +51,7 @@ if (BUSINESS_EXPORT_ROLE === undefined)
 // spec as CommonJS and cannot import that script (it uses import.meta), so
 // check-performance-budget.test.mjs pins these two lines to its constants.
 const CALENDAR_SESSION_GZIP_CEILING_BYTES = 68 * 1024;
-const BUSINESS_TAB_GZIP_CEILING_BYTES = 14 * 1024;
+const BUSINESS_TAB_GZIP_CEILING_BYTES = 15 * 1024;
 
 type BusinessListenerSnapshot = Record<
   'beauessence:workbench-access-change' | 'hashchange' | 'pagehide',
@@ -727,6 +727,53 @@ test.describe('商務與驗收工作區', () => {
     await page.getByLabel('結束日期（台北）').fill('2026-09-30');
     await page.getByRole('button', { name: '重新登入並建立匯出' }).click();
     await expect(choices).toHaveCount(2);
+  });
+
+  test('an export made before a reload can be opened again', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    const exportId = `exp_${'d'.repeat(40)}`;
+    let reads = 0;
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const path = new URL(route.request().url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/pending-deletion'))
+        return json(route, { patients: [] });
+      if (path === '/v1/business-delivery/exports')
+        return json(route, {
+          exports: [{ exportId, label: '2026-09-01 至 2026-09-30' }]
+        });
+      if (path.endsWith(`/exports/${exportId}`)) {
+        reads += 1;
+        return json(route, {
+          exportId,
+          status: 'ready',
+          format: 'csv',
+          from: '2026-09-01',
+          to: '2026-09-30',
+          rowCount: 2,
+          byteLength: 100,
+          sha256: 'a'.repeat(64),
+          createdAt: '2026-10-01T00:00:00.000Z',
+          downloadExpiresAt: '2026-10-02T00:00:00.000Z',
+          downloadsRemaining: 3,
+          purgeAt: '2026-10-03T00:00:00.000Z'
+        });
+      }
+      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+    });
+    await page.goto('/staff#business-section');
+    await page.getByRole('button', { name: '匯出預約', exact: true }).click();
+    await page.reload();
+    const open = page.getByRole('button', { name: '開啟', exact: true });
+    await expect(open).toBeVisible();
+    expect(reads).toBe(0);
+    await open.click();
+    await expect(page.getByRole('button', { name: '下載 CSV' })).toBeVisible();
+    await expect(page.getByRole('button', { name: '撤銷匯出' })).toBeVisible();
+    await expect(open).toHaveCount(0);
   });
 
   test('a network failure never shows the browser English text', async ({

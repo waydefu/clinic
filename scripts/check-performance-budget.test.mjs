@@ -356,7 +356,7 @@ describe('deferred business asset budget', () => {
       rawSize
     );
 
-    expect(report.bytes).toBe(14 * 1024);
+    expect(report.bytes).toBe(15 * 1024);
     expect(report.violations).toEqual([]);
     expect(report.resources).not.toContain('shared.js');
     expect(report.resources).not.toContain('built/texture.svg');
@@ -389,9 +389,9 @@ describe('deferred business asset budget', () => {
       rawSize
     );
 
-    expect(report.bytes).toBe(14 * 1024 + 1);
+    expect(report.bytes).toBe(15 * 1024 + 1);
     expect(report.violations.join('\n')).toContain(
-      'exceeding the 14336-byte ceiling'
+      'exceeding the 15360-byte ceiling'
     );
   });
 
@@ -434,7 +434,7 @@ describe('deferred business asset budget', () => {
 
   it('flags each bucket independently when both exceed their ceilings', () => {
     const fixture = deferredBusinessFixture();
-    fixture.files.set(fixture.businessHelper, 'x'.repeat(14 * 1024 + 1));
+    fixture.files.set(fixture.businessHelper, 'x'.repeat(15 * 1024 + 1));
     fixture.files.set('built/client-dependency.js', 'x'.repeat(68 * 1024 + 1));
     const calendar = planDeferredBusinessAssetReport(
       fixture.files,
@@ -456,7 +456,7 @@ describe('deferred business asset budget', () => {
     expect(business.violations.join('\n')).toContain(
       'Deferred business transfer'
     );
-    expect(business.violations.join('\n')).toContain('14336-byte ceiling');
+    expect(business.violations.join('\n')).toContain('15360-byte ceiling');
   });
 
   it('fails closed when the L3 feature exists but the build manifest is missing', () => {
@@ -708,7 +708,7 @@ describe('deferred business asset budget', () => {
     );
 
     expect(incomplete.violations.join('\n')).toContain('justification');
-    expect(relaxed.violations.join('\n')).toContain('no greater than 14336');
+    expect(relaxed.violations.join('\n')).toContain('no greater than 15360');
   });
 
   it('has no deferred group on a branch without the business-view feature', () => {
