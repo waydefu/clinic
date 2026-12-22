@@ -394,7 +394,7 @@ export function createTools(k) {
           } catch (error) {
             throw invalid(error.message, 'busyEndsAt');
           }
-          if (Date.parse(busyEndsAt) <= Date.parse(busyStartsAt))
+          if (busyEndsAt <= busyStartsAt)
             throw invalid('忙碌結束時間必須晚於開始時間。', 'busyEndsAt');
           correction = {
             kind: 'busy',
@@ -418,11 +418,16 @@ export function createTools(k) {
         release();
         const reason = error?.message ?? GENERIC_ERROR_MESSAGE;
         // 欄位沒填好的不用多說；送出去的要寫出資料有沒有變。
-        const message = error?.field
+        const field = error?.field;
+        // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。
+        // 記在這張卡片的資料上：關掉視窗再打開還記得，重讀後就是新的一份。
+        candidate.unsure ||=
+          !field && !(error?.status < 500 && error.status !== 429);
+        const message = field
           ? reason
-          : error?.status < 500 && error.status !== 429
-            ? `「補上資料」沒有完成，資料沒有變。${reason}`
-            : `不確定「補上資料」有沒有完成，請重新整理頁面看結果。${reason}`;
+          : candidate.unsure
+            ? `不確定「補上資料」有沒有完成，請重新整理頁面看結果。${reason}`
+            : `「補上資料」沒有完成，資料沒有變。${reason}`;
         // 送出途中關掉視窗：寫在視窗裡看不到，寫到那張卡片上。
         if (!form.isConnected || !dialog.open) {
           showInlineError(opener.closest('li'), message);
@@ -430,10 +435,10 @@ export function createTools(k) {
         }
         errorNode.textContent = message;
         errorNode.hidden = false;
-        if (error?.field) {
-          error.field.setAttribute('aria-invalid', 'true');
-          error.field.setAttribute('aria-describedby', errorNode.id);
-          error.field.focus();
+        if (field) {
+          field.setAttribute('aria-invalid', 'true');
+          field.setAttribute('aria-describedby', errorNode.id);
+          field.focus();
         } else submit.focus();
         return;
       }

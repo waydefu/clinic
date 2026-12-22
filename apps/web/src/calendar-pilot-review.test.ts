@@ -263,7 +263,7 @@ describe('candidate headline: one sentence for every kind', () => {
     );
     expect(line.deleted).toBe(true);
     expect(candidateDetail(item)).toBe(
-      '以診所的為準，要取消請到工作臺取消；已到診或已完成的不能取消'
+      '以診所的為準，要取消請到工作臺取消；已完成的不能取消'
     );
   });
 

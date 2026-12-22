@@ -920,6 +920,8 @@ async function submit(ctx, event) {
   const takenOver = takenCandidate(ctx.state);
   // 等回應的時候表單可能已經清掉、換成另一位客人：那時只說結果，不碰表單。
   const mine = round;
+  // 只有結果不明才有「重試」；那時表單已清掉就不再送，前一次仍可能已經約成。
+  let unsent = false;
   submitting = true;
   try {
     await ctx.runUiAction({
@@ -929,8 +931,12 @@ async function submit(ctx, event) {
       anchorId: 'booking-form-status',
       action: () => {
         // 按「重試」時表單已經是另一筆：不能拿別人的內容補送。
-        if (round !== mine)
-          return Promise.reject(new Error('那一筆的內容已經清掉，請重新填寫'));
+        if (round !== mine) {
+          unsent = true;
+          return Promise.reject(
+            new Error('那一筆的內容已經清掉，沒有再送一次')
+          );
+        }
         submitting = true;
         return ctx.post('/bookings', bookingBody(ctx));
       },
@@ -966,7 +972,7 @@ async function submit(ctx, event) {
         submitting = false;
         return round === mine
           ? failed(ctx, error)
-          : `${name || '剛才那一筆'}${error.retryable === true ? '不確定有沒有建立，請到「找預約」看一下' : '沒有建立'}：${error.message.replace(/[。.]$/, '')}。${takenOver === undefined ? '' : '沒有的話，請到日曆審核頁再試一次。'}`;
+          : `${name || '剛才那一筆'}${unsent || error.retryable === true ? '不確定有沒有建立，請到「找預約」看一下' : '沒有建立'}：${error.message.replace(/[。.]$/, '')}。${takenOver === undefined ? '' : '沒有的話，請到日曆審核頁再試一次。'}`;
       }
     });
   } finally {
