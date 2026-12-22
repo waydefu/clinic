@@ -1,7 +1,9 @@
-import type { Transaction } from 'firebase-admin/firestore';
+import { FieldValue, type Transaction } from 'firebase-admin/firestore';
 
 import {
   assertIdempotencyContext,
+  followUpActivePointerId,
+  planAuditEvent,
   planDeletion,
   type DeleteAppointmentRequest
 } from '@beauessence/domain';
@@ -98,7 +100,7 @@ export async function deleteAppointment(
             booking.db.collection(COLLECTIONS.slots).doc(appointment.slotId)
           );
     const followUpStateDocument =
-      appointment?.bookingKind === 'follow_up'
+      appointment !== undefined
         ? await transaction.get(
             booking.db
               .collection(COLLECTIONS.followUpState)
@@ -120,11 +122,10 @@ export async function deleteAppointment(
       appointment
     );
     // A visit with a dated return decision has a second event: its reminder.
-    const followUpDecision = (
-      await transaction.get(
-        booking.db.collection(COLLECTIONS.followUps).doc(plan.appointmentId)
-      )
-    ).data();
+    const followUpDocument = await transaction.get(
+      booking.db.collection(COLLECTIONS.followUps).doc(plan.appointmentId)
+    );
+    const followUpDecision = followUpDocument.data();
     const releasePhone = await planPhoneReleaseWithin(
       transaction,
       booking.db,
@@ -148,6 +149,15 @@ export async function deleteAppointment(
           plan.appointmentId
         )
       : undefined;
+    // FOLLOW-UP-ENDS-WITH-VISIT-2026-12-23: the round rests on the instruction
+    // recorded on this visit. With the visit gone nobody could revise it, so
+    // the round ends here. Another follow-up already booked stays booked.
+    const endsRound =
+      appointment !== undefined &&
+      followUpState?.['sourceAppointmentId'] === plan.appointmentId;
+    const activeId = followUpActivePointerId(followUpState);
+    const keepsOtherBooking =
+      activeId !== undefined && activeId !== plan.appointmentId;
 
     if (plan.releaseSlotId !== undefined) assertSlotReadable(slotDocument);
 
@@ -156,9 +166,17 @@ export async function deleteAppointment(
     if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
       releaseSlot(transaction, slotDocument, plan.appointmentId);
     }
-    if (
-      restsOnThis &&
-      nextOriginId === undefined &&
+    if (followUpDocument.exists) transaction.delete(followUpDocument.ref);
+    if (endsRound && keepsOtherBooking && followUpStateDocument !== undefined)
+      transaction.update(followUpStateDocument.ref, {
+        required: false,
+        sourceAppointmentId: FieldValue.delete(),
+        sourceFollowUpId: FieldValue.delete(),
+        contact: FieldValue.delete(),
+        updatedAt: request.requestedAt
+      });
+    else if (
+      (endsRound || (restsOnThis && nextOriginId === undefined)) &&
       followUpStateDocument !== undefined
     )
       transaction.delete(followUpStateDocument.ref);
@@ -193,6 +211,30 @@ export async function deleteAppointment(
       // The audit event also records which verification allowed the delete.
       { ...plan.auditEvent, ...stepUpRecordFields(stepUp) }
     );
+    // The entitlement ended with the visit: say so on its own line, with the
+    // same actor and reason, so the operation log explains where it went.
+    if (endsRound && followUpState['required'] === true) {
+      const ended = planAuditEvent({
+        eventId: `audit_${plan.appointmentId}_follow_up_ended_${request.idempotency.recordId}`,
+        occurredAt: request.requestedAt,
+        action: 'follow_up_decided',
+        resourceType: 'appointment',
+        resourceId: plan.appointmentId,
+        before: {
+          followUpStatus: 'required',
+          dueAt:
+            typeof followUpDecision?.['dueAt'] === 'string'
+              ? followUpDecision['dueAt']
+              : null
+        },
+        after: { followUpStatus: 'not_required', dueAt: null },
+        context: request.audit
+      });
+      transaction.create(
+        booking.db.collection(COLLECTIONS.auditEvents).doc(ended.eventId),
+        ended
+      );
+    }
     transaction.set(
       booking.db.collection(COLLECTIONS.outboxJobs).doc(plan.outboxJob.id),
       plan.outboxJob
