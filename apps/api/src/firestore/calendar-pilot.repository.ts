@@ -56,6 +56,7 @@ import {
   type DocumentReference,
   type DocumentSnapshot,
   type Firestore,
+  type QueryDocumentSnapshot,
   type Transaction
 } from 'firebase-admin/firestore';
 
@@ -100,6 +101,9 @@ const COLLECTIONS = {
 const CANDIDATE_LIST_LIMIT = 100;
 // Read past the page so unreadable records do not use up its places.
 const CANDIDATE_READ_LIMIT = 150;
+// Cards of an earlier source stay stored after a switch. The queue reads past
+// them, up to this many pages, so the read stays bounded.
+const CANDIDATE_READ_PAGES = 10;
 const LINKED_APPOINTMENT_KINDS: ReadonlySet<string> = new Set([
   'update_appointment',
   'cancel_appointment',
@@ -299,11 +303,13 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
       this.db
         .collection(COLLECTIONS.candidates)
         .where('status', '==', 'pending')
+        .where('sourceVersion', '==', configuration.version)
         .count()
         .get(),
       this.db
         .collection(COLLECTIONS.candidates)
         .where('status', '==', 'conflict')
+        .where('sourceVersion', '==', configuration.version)
         .count()
         .get()
     ]);
@@ -336,14 +342,42 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
   public async listCandidates(): Promise<readonly CalendarChangeCandidate[]> {
     // Changes that act on an appointment come first, so a long run of
     // unmatched events cannot push them out of the page. Both reads use the
-    // same (status, createdAt) index.
-    const queue = (statuses: string[]) =>
-      this.db
+    // same (status, createdAt) index. A card of an earlier source version can
+    // no longer be answered, so it is left out before the limit applies.
+    const { version } = await this.configuration();
+    const queue = async (statuses: string[]) => {
+      const query = this.db
         .collection(COLLECTIONS.candidates)
         .where('status', 'in', statuses)
         .orderBy('createdAt', 'asc')
-        .limit(CANDIDATE_READ_LIMIT)
-        .get();
+        .limit(CANDIDATE_READ_LIMIT);
+      const current: QueryDocumentSnapshot[] = [];
+      let page = await query.get();
+      for (let read = 1; ; read += 1) {
+        current.push(
+          ...page.docs.filter((document) => {
+            const stored: unknown = document.data()['sourceVersion'];
+            // An unreadable version stays in, so it is still reported below.
+            return typeof stored !== 'number' || stored === version;
+          })
+        );
+        const last = page.docs.at(-1);
+        const complete =
+          last === undefined ||
+          page.docs.length < CANDIDATE_READ_LIMIT ||
+          current.length >= CANDIDATE_READ_LIMIT;
+        if (!complete && read === CANDIDATE_READ_PAGES)
+          console.warn(
+            JSON.stringify({
+              severity: 'WARNING',
+              event: 'calendar_candidate_list_incomplete'
+            })
+          );
+        if (complete || read === CANDIDATE_READ_PAGES)
+          return { docs: current.slice(0, CANDIDATE_READ_LIMIT) };
+        page = await query.startAfter(last).get();
+      }
+    };
     const [actionable, unmatched] = await Promise.all([
       queue(['pending', 'conflict']),
       queue(['unmatched'])
