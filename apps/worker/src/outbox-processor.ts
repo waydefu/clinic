@@ -322,14 +322,21 @@ export class OutboxProcessor {
     options: CalendarProjectionOptions,
     isFollowUpProjection: boolean,
     now: string
-  ): Promise<void> {
-    if (
-      this.takeover !== undefined &&
-      !isFollowUpProjection &&
-      (await this.takeover.project(request, now, options)) === 'handled'
-    )
-      return;
+  ): Promise<{ readonly error: unknown } | undefined> {
+    let failure: { readonly error: unknown } | undefined;
+    if (this.takeover !== undefined && !isFollowUpProjection) {
+      try {
+        if ((await this.takeover.project(request, now, options)) === 'handled')
+          return undefined;
+      } catch (error) {
+        // A removal still takes the system's own event away; the caller fails
+        // the attempt afterwards so the hand-made one is tried again.
+        if (request.action !== 'cancel') throw error;
+        failure = { error };
+      }
+    }
     await this.calendar.project(request, options);
+    return failure;
   }
 
   /**
@@ -807,7 +814,7 @@ export class OutboxProcessor {
               title = undefined;
             }
           }
-          await this.projectMain(
+          let takeoverFailure = await this.projectMain(
             {
               idempotencyKey: job.idempotencyKey,
               action,
@@ -897,7 +904,7 @@ export class OutboxProcessor {
           if (archivedDuringProjection) {
             removal = true;
             if (action === 'upsert') {
-              await this.projectMain(
+              takeoverFailure = await this.projectMain(
                 {
                   idempotencyKey: job.idempotencyKey,
                   action: 'cancel',
@@ -964,6 +971,9 @@ export class OutboxProcessor {
               );
             }
           }
+          // Everything else is removed by now; the job stays for the event
+          // that was taken over.
+          if (takeoverFailure !== undefined) throw takeoverFailure.error;
         }
         outcome = { kind: 'succeeded' };
       } catch (error) {
