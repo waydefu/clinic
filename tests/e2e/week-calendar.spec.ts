@@ -82,6 +82,13 @@ test.describe('桌機日期欄週曆', () => {
     await expect(page.locator('.wk-head')).toHaveCount(6);
     for (const width of [1100, 1180, 1280, 1360]) {
       await page.setViewportSize({ width, height: 800 });
+      // 等畫面照新的寬度排好再量，不然量到的是上一個寬度。
+      await page.evaluate(
+        () =>
+          new Promise((done) =>
+            requestAnimationFrame(() => requestAnimationFrame(done))
+          )
+      );
       const cut = await page.locator('.wk-ev-name').evaluateAll((names) =>
         names
           .filter(
