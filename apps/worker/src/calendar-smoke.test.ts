@@ -51,7 +51,7 @@ describe('runCalendarSmoke', () => {
         });
       }
       if (call.method === 'DELETE') {
-        const id = call.url.split('/').pop() ?? '';
+        const id = new URL(call.url).pathname.split('/').pop() ?? '';
         events.delete(id);
         return Promise.resolve({ status: 204 });
       }

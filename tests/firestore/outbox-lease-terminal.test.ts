@@ -3,7 +3,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import {
   calendarEventIdForAppointment,
-  MAX_ATTEMPTS
+  OUTBOX_MAX_ATTEMPTS
 } from '@beauessence/domain';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
@@ -89,7 +89,7 @@ describe('Firestore persisted outbox lease ownership', () => {
       if (scenario !== 'success')
         calendar.failNext(1, scenario === 'exhausted-retries');
       if (scenario === 'exhausted-retries')
-        await job().update({ attempts: MAX_ATTEMPTS - 1 });
+        await job().update({ attempts: OUTBOX_MAX_ATTEMPTS - 1 });
       const result = await processor().processDue(NOW, 1);
       const record = await state();
       expect(record!['status']).toBe(

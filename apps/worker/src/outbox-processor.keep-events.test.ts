@@ -57,7 +57,7 @@ function fakeGoogle() {
     const id =
       init.method === 'POST'
         ? (body as StoredEvent).id
-        : decodeURIComponent(url.split('/').pop() ?? '');
+        : decodeURIComponent(new URL(url).pathname.split('/').pop() ?? '');
     calls.push({ method: init.method, id });
     // Google refuses an event without a time.
     if (init.method !== 'DELETE' && (body as StoredEvent).start.dateTime === '')
