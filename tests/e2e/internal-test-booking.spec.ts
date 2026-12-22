@@ -3052,6 +3052,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     const card = page.locator('[data-appointment-card="appointment_api_001"]');
     await openCard(card);
     await card.locator('[data-appointment-action="delete"]').click();
+    await expect(page.locator('.confirm-dialog')).not.toContainText('回診');
     await page
       .locator('.confirm-dialog-reason select')
       .selectOption('created_in_error');
@@ -3629,7 +3630,13 @@ test.describe('internal-test booking occupancy overlay', () => {
       page,
       { slots: [] },
       'closed',
-      {},
+      {
+        delete: {
+          appointmentId: source.appointmentId,
+          deleted: true,
+          auditEventId: 'audit_online_src_deleted_key'
+        }
+      },
       { listBookings: () => listed }
     );
     await login(page, 'admin', {
@@ -3672,6 +3679,17 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(dialog).not.toContainText('確定改為不用回診');
     await expect(dialog).toContainText('這只會把回診決定改成「不用回診」');
     await expect(dialog).not.toContainText('取消這筆回診安排');
+    await page.keyboard.press('Escape');
+    await expect(dialog).toBeHidden();
+
+    // 刪掉記著「要回診」的就診：先說回診資格會一起取消，刪完再說一次。
+    await pending.locator('[data-appointment-action="delete"]').click();
+    await expect(dialog).toContainText('刪除後回診資格會一起取消');
+    await expect(dialog).not.toContainText('已約好的回診會保留');
+    await dialog.locator('select').selectOption('created_in_error');
+    listed.splice(0);
+    await dialog.locator('.button-danger').click();
+    await expect(page.locator('#status')).toContainText('回診資格也一起取消了');
   });
 
   // 「剛被別人改過」只給別人改的：自己的寫入不說（workbench-lifecycle），背景重讀帶回
