@@ -35,7 +35,7 @@ test.describe('桌機日期欄週曆', () => {
     await expect(page.locator('.wk-grid')).toBeVisible();
     await expect(page.locator('.wk-headcell')).toHaveCount(4);
     await expect(page.locator('.wk-sub')).toContainText('星期一、二、日休診。');
-    await expect(page.locator('.wk-sub')).toContainText('斜線是不開放的時段');
+    await expect(page.locator('.wk-key')).toHaveText('不開放');
     await expect(
       page.locator('[data-week-session], .wv-session-label, .wv-hour')
     ).toHaveCount(0);

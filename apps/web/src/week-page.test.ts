@@ -146,13 +146,29 @@ describe('本週頁畫什麼', () => {
   it('桌機的說明只列這一週畫面上有的；小塊斜線寫「不開放」', () => {
     const state = stateWith(['a', '14:00', 'initial']);
     const quiet = grid(state);
-    expect(quiet).toContain('斜線是不開放的時段。');
-    expect(quiet).not.toContain('紅色是');
-    expect(quiet).not.toContain('灰色是');
+    const keyOf = (html: string) =>
+      html.split('<ul class="wk-key"')[1]!.split('</ul>')[0]!;
+    expect(keyOf(quiet)).toContain('已約');
+    expect(keyOf(quiet)).toContain('<span class="wk-off"></span>不開放');
+    expect(keyOf(quiet)).not.toMatch(/is-late|is-ended/);
     expect(quiet).toMatch(/wk-fixed"[^>]*><span>不開放<\/span>/);
-    expect(grid(state, at('15:00'))).toContain('紅色是過了時間還沒處理的。');
+    expect(keyOf(grid(state, at('15:00')))).toMatch(
+      /class="is-late">.*還沒處理/
+    );
     const done = stateWith(['a', '14:00', 'initial', 'completed']);
-    expect(grid(done)).toContain('灰色是已經結束的。');
+    expect(keyOf(grid(done))).toMatch(/class="is-ended">.*已完成/);
+  });
+
+  it('跳過休診日的兩天之間留一條寫「休診」；連著的兩天沒有', () => {
+    const state: any = initialState();
+    expect(grid(state)).not.toContain('wk-rest');
+    state.schedule.dateExceptions = [
+      { date: '2030-01-03', kind: 'closed', intervals: [] }
+    ];
+    expect(grid(state).match(/class="wk-rest"/g)).toHaveLength(1);
+    expect(grid(state)).toContain(
+      'is-after-rest" aria-labelledby="wk-head-2030-01-04"'
+    );
   });
 
   it('斜線：營業時段以外寫休診、某天某段寫原因、固定不開放的時間每欄一格', () => {

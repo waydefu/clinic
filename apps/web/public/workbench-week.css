@@ -40,8 +40,12 @@
   grid-auto-flow: column;
   grid-template-columns: var(--wk-axis);
 }
+/* 標題折成兩行的那一天比較高：「初診、回診」都靠下，每一欄才對得齊。 */
 .wk-headcell {
   border-top: 0.125rem solid var(--line-strong);
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
   min-width: 0;
   padding-top: calc(var(--space-2xs) + 0.25rem);
 }
@@ -141,8 +145,38 @@
   border-radius: var(--radius-xs);
   padding: 0 var(--space-2xs);
 }
+.wk-fixed > span {
+  padding-inline: var(--space-4xs);
+  white-space: nowrap;
+}
 .wk-fixed {
   height: calc(var(--wk-len, 0) * var(--wk-px) - var(--space-3xs));
+}
+
+/* 兩個開診日之間跳過休診日：留一條窄的斜線寫「休診」。 */
+.is-after-rest {
+  margin-left: var(--space-lg);
+}
+.wk-rest {
+  align-items: flex-start;
+  background: repeating-linear-gradient(
+    135deg,
+    var(--tint-quiet-2) 0 0.25rem,
+    var(--tint-quiet-1) 0.25rem 0.625rem
+  );
+  border-radius: var(--radius-xs);
+  color: var(--ink-muted);
+  bottom: 0;
+  display: flex;
+  justify-content: center;
+  left: calc(-1 * var(--space-lg));
+  line-height: var(--leading-tight);
+  padding-top: var(--space-2xs);
+  position: absolute;
+  text-align: center;
+  top: 0;
+  /* 只有一個字寬：「休診」自己直著排。 */
+  width: calc(var(--space-lg) - var(--space-3xs));
 }
 
 /* 現在時間一條線：從預約方塊後面穿過，不壓到名字；左端一個點，被方塊擋住時仍看得到。 */
@@ -179,7 +213,8 @@
   left: calc(100% * var(--wk-lane, 0) / var(--wk-lanes, 1) + var(--space-4xs));
   line-height: var(--leading-tight);
   overflow: hidden;
-  padding: 0 var(--space-2xs);
+  /* 一週多出一天（加開、休診日有預約）時，三個字的名字仍要放得下。 */
+  padding: 0 var(--space-4xs);
   position: absolute;
   text-align: left;
   top: calc(var(--wk-at, 0) * var(--wk-px));
@@ -205,6 +240,21 @@
   -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
   white-space: normal;
+}
+/* 一週有五天以上、畫面又不寬：和並排的窄格一樣，名字小一號、可以分兩行。 */
+@container (max-width: 58rem) {
+  .wk-heads:has(> :nth-child(6)) ~ .wk-bodies .wk-ev {
+    font-size: var(--text-micro);
+    gap: 0;
+    line-height: 1;
+  }
+  .wk-heads:has(> :nth-child(6)) ~ .wk-bodies .wk-ev-name {
+    -webkit-box-orient: vertical;
+    display: -webkit-box;
+    -webkit-line-clamp: 2;
+    overflow-wrap: anywhere;
+    white-space: normal;
+  }
 }
 .wk-ev.is-follow {
   background: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
@@ -307,6 +357,25 @@
   align-items: center;
   display: flex;
   gap: var(--space-4xs);
+}
+.wk-key > :is(.is-late, .is-ended) {
+  border: 1px solid var(--line);
+  border-radius: var(--radius-xs);
+  padding-inline: var(--space-3xs);
+}
+.wk-key > .is-late {
+  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+  border-color: var(--danger-line);
+  color: var(--ink);
+}
+.wk-key > .is-ended {
+  background: var(--tint-quiet-1);
+}
+.wk-key .wk-off {
+  border: 1px solid var(--line);
+  height: 1.25rem;
+  position: static;
+  width: 2rem;
 }
 .wk-status.is-late {
   color: var(--danger);
