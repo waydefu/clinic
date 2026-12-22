@@ -162,6 +162,9 @@ test('「跳至主要內容」只移動焦點，不改網址、不離開目前�
   // 側欄黏在同一個角落：連結有焦點時要疊在側欄上面，整個看得到。窄桌機也量。
   for (const width of [800, 1280]) {
     await page.setViewportSize({ width, height: 800 });
+    // 登入用滑鼠點過，直接給焦點不算鍵盤焦點，連結不會滑出來；先按一次 Tab。
+    await skipLink.focus();
+    await page.keyboard.press('Tab');
     await skipLink.focus();
     await expect
       .poll(() =>
