@@ -8,6 +8,7 @@ import {
   reviewFontSizeClamp,
   splitArguments,
   splitShorthand,
+  unregisteredStylesheets,
   usedTokens,
   withoutComments
 } from './check-design-tokens.mjs';
@@ -20,6 +21,15 @@ function sheets(entries) {
     ])
   );
 }
+
+describe('stylesheet registration', () => {
+  it('reports a stylesheet nobody registered', () => {
+    const registered = sheets([{ name: 'styles.css', source: '' }]);
+    expect(
+      unregisteredStylesheets(['styles.css', 'late.css', 'app.js'], registered)
+    ).toEqual(['late.css']);
+  });
+});
 
 describe('token extraction', () => {
   it('keeps non-root targets out of root scope', () => {
