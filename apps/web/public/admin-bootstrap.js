@@ -2466,7 +2466,8 @@ const CARD_ACTIONS = {
     path: 'arrival-correction',
     pending: '處理中…',
     working: '正在把到診改回已約，請稍候。',
-    done: (who) => `${who}已改回已約。`,
+    // 到診會把「已改期、要打電話」那一件結掉，改回後不會自己回來。
+    done: (who) => `${who}已改回已約。如果還沒通知客人新時間，請記得打電話。`,
     failed: '未改回',
     body: ({ reasonCode }) => ({ reasonCode })
   }
@@ -3125,8 +3126,20 @@ onRows('submit', async (event) => {
     control: event.submitter,
     pendingLabel: '改期中…',
     pendingMessage: '正在改期，請稍候。',
-    action: () =>
-      post(`/bookings/${id}/reschedule`, { slotId, changeRequestedBy }),
+    action: async () => {
+      try {
+        return await post(`/bookings/${id}/reschedule`, {
+          slotId,
+          changeRequestedBy
+        });
+      } catch (error) {
+        if (error.code === 'CONFLICT' && form.isConnected)
+          await (
+            await import('./modules/slot-pickers.js')
+          ).rescheduleTaken(pickerContext, form, id, slotId, error.code);
+        throw error;
+      }
+    },
     // 寫出是誰、改到哪個時段：這一列會因時間排序移位，員工要能核對（N2）。
     onSuccess: () =>
       message(`預約已改期：${appointmentTarget(state, id)}。`, 'success'),

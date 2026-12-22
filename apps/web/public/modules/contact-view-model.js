@@ -1,8 +1,7 @@
-import { followUpCount } from './admin-view.js';
+import { datedLabel, followUpCount } from './admin-view.js';
 import { BOOKABLE_ITEMS } from './constants.js';
 import { followUpDueTimes } from './schedule-engine.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
-import { dayLabel } from './ui-format.js';
 
 // 回診頁「要聯絡的客人」與回診件數的純函式：沒有 DOM，單元測試直接驗。
 // 規則見登記簿 CONTACT-TASKS-2026-12-17；列的形狀見 packages/contracts/src/contacts.ts。
@@ -16,8 +15,8 @@ export const OUTCOME_LABELS = Object.freeze({
 
 const parts = (date) => date.split('-').map(Number);
 
-/** 台北日期 YYYY-MM-DD → 「12月18日（五）」。 */
-export const dayText = (date) => dayLabel(`${date}T12:00:00+08:00`);
+/** 台北日期 YYYY-MM-DD → 「12月18日（五）」；不是今年的寫出年份。 */
+export const dayText = (date) => datedLabel(`${date}T12:00:00+08:00`);
 
 /** UTC 時刻 → 「12月18日（五）14:00」。 */
 export function whenText(iso) {

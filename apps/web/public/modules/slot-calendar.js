@@ -230,7 +230,8 @@ export function mountSlotCalendar(
     return options.join('');
   };
 
-  const today = taipeiTodayDate();
+  // 每次重畫才算：頁面開過夜，「今天」要跟著換。
+  let today;
   const dayCell = (date) => {
     if (date === null) return '<span class="sc-blank"></span>';
     const count = m.days.get(date)?.length ?? 0;
@@ -324,6 +325,7 @@ export function mountSlotCalendar(
   });
 
   const render = () => {
+    today = taipeiTodayDate();
     const active = container.contains(document.activeElement)
       ? document.activeElement.dataset.scKey
       : undefined;

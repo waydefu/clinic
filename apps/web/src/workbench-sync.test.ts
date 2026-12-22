@@ -227,6 +227,19 @@ describe('hasUnsentEdits with select elements', () => {
     ).toBe(false);
   });
 
+  // 本週頁打開的卡片也有備註、諮詢師欄位，背景更新不能蓋掉。
+  it('looks at every list a card can be open in, the week page included', () => {
+    const querySelectorAll = vi.fn(() => []);
+    hasUnsentEdits({
+      activeElement: null,
+      querySelector: () => null,
+      querySelectorAll
+    });
+    expect(querySelectorAll).toHaveBeenCalledWith(
+      expect.stringContaining('#week-view')
+    );
+  });
+
   it('treats a changed choice as an unsent edit', () => {
     expect(
       hasUnsentEdits(

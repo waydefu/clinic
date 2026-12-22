@@ -86,11 +86,24 @@ export async function bookingPicker(ctx, { kind, selectedSlotId, from }) {
 
 /** 改期：打開那一張的表單時才畫，選到的時段放進隱藏欄位交給原本的送出流程。 */
 export async function reschedulePicker(ctx, form, appointmentId) {
+  if (!(await stylesReady(form.querySelector('[data-slot-host]')))) return;
+  mountReschedule(ctx, form, appointmentId);
+  form.querySelector('[data-slot-host] [tabindex="0"]')?.focus();
+}
+
+/** 選好的時段剛被約走：放掉它、重讀那個月，只把月曆換上最新的，其他填好的留著。 */
+export async function rescheduleTaken(ctx, form, appointmentId, slotId, code) {
+  await dropTaken(ctx, slotId, code);
+  form.elements.slotId.value = '';
+  mountReschedule(ctx, form, appointmentId);
+}
+
+function mountReschedule(ctx, form, appointmentId) {
   const host = form.querySelector('[data-slot-host]');
-  if (!(await stylesReady(host))) return;
   const appointment = ctx.state.appointments.find(
     (item) => item.id === appointmentId
   );
+  form.querySelector('.slot-host-title')?.remove();
   const heading = document.createElement('p');
   heading.className = 'slot-host-title';
   heading.textContent = `改期：原本是 ${slotWhen(appointment.startsAt)}`;
@@ -101,12 +114,11 @@ export async function reschedulePicker(ctx, form, appointmentId) {
       form.elements.slotId.value = slotId;
     }
   });
-  host.querySelector('[tabindex="0"]')?.focus();
 }
 
 // 回診決定存好、但時段沒約成的那幾張：重畫之後要還原選擇與說明。
 const picks = new Map();
-const recorded = new Set();
+const recorded = new Map(); // 已經記下的回診決定：預約編號 → 送出的內容
 
 /**
  * 直接約回診時段只在還沒約過、有可帶的看診項目、且角色同時能登錄回診與建立
@@ -209,12 +221,12 @@ async function saveAndBook(ctx, form, slotId, extras) {
   const decided = () =>
     ctx.state.followUps.find((item) => item.appointmentId === id)?.status ===
     'required';
-  if (!(recorded.has(id) && decided())) {
-    await ctx.post(
-      `/follow-ups/${id}`,
-      decisionBody(ctx.state, new FormData(form), extras)
-    );
-    recorded.add(id);
+  // 時段沒約成、重試時內容沒變就不再送一次；改過就要重新記下。
+  const body = decisionBody(ctx.state, new FormData(form), extras);
+  const sent = JSON.stringify(body);
+  if (!(recorded.get(id) === sent && decided())) {
+    await ctx.post(`/follow-ups/${id}`, body);
+    recorded.set(id, sent);
   }
   const source = ctx.state.appointments.find((item) => item.id === id);
   const record = ctx.state.patients.find(
