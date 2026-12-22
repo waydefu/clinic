@@ -852,6 +852,53 @@ describe('GoogleCalendarEventWriter', () => {
     ).toBe('"etag-001"');
   });
 
+  it('asks Google not to mail guests on every event write, and only there', async () => {
+    const stored = {
+      id: 'calpilotevent001',
+      etag: '"etag-001"',
+      status: 'confirmed',
+      extendedProperties: { private: { beauessenceLinkId: 'block_001' } }
+    };
+    const calls: { method: string | undefined; url: URL }[] = [];
+    const fetchImpl = vi.fn(
+      (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({
+          method: init?.method,
+          url: new URL(url instanceof Request ? url.url : url)
+        });
+        return Promise.resolve(
+          response(stored, init?.method === 'POST' ? 409 : 200)
+        );
+      }
+    );
+    const writer = new GoogleCalendarEventWriter(
+      'calendar@example.invalid',
+      () => Promise.resolve('access-token'),
+      fetchImpl
+    );
+    await writer.upsert({
+      eventId: 'calpilotevent001',
+      title: '[忙碌] 會議',
+      startsAt: '2026-09-02T06:00:00.000Z',
+      endsAt: '2026-09-02T07:00:00.000Z',
+      linkId: 'block_001'
+    });
+    await writer.remove('calpilotevent001', 'block_001');
+    expect(
+      calls.map(({ method, url }) => [
+        method,
+        url.pathname.split('/').at(-1),
+        url.search
+      ])
+    ).toEqual([
+      ['POST', 'events', '?sendUpdates=none'],
+      ['GET', 'calpilotevent001', ''],
+      ['PATCH', 'calpilotevent001', '?sendUpdates=none'],
+      ['GET', 'calpilotevent001', ''],
+      ['DELETE', 'calpilotevent001', '?sendUpdates=none']
+    ]);
+  });
+
   it('updates the existing event with If-Match and never sends insert-only id', async () => {
     const fetchImpl = vi.fn(() => Promise.resolve(response({}, 200)));
     const writer = new GoogleCalendarEventWriter(

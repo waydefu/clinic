@@ -556,8 +556,11 @@ export class GoogleCalendarEventWriter {
     headers.set('Authorization', `Bearer ${token}`);
     if (init.body !== undefined)
       headers.set('Content-Type', 'application/json');
+    // Left out, Google mails guests who do not use Google Calendar.
+    // https://developers.google.com/workspace/calendar/api/v3/reference/events/insert
+    const query = init.method === 'GET' ? '' : '?sendUpdates=none';
     const response = await this.fetchImpl(
-      `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}${path}`,
+      `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}${path}${query}`,
       {
         ...init,
         headers,
