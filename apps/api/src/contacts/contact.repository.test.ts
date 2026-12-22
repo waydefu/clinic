@@ -995,6 +995,33 @@ describe('FirestoreContactRepository.assignOwner', () => {
     ).not.toHaveProperty('ownerConsultantId');
   });
 
+  // The list shows an overdue visit without a contact to follow: the visit has
+  // to be dealt with first, so there is no owner to change.
+  it('refuses to change the owner of an overdue visit and writes nothing', async () => {
+    put('consultants/consultant_lin', roster(true));
+    for (const contact of [
+      undefined,
+      open({ openUntil: NOW, ownerConsultantId: 'consultant_chen' })
+    ]) {
+      put(
+        'appointments/appt_001',
+        appointment({
+          startsAt: '2026-12-19T02:00:00.000Z',
+          ...(contact === undefined ? {} : { contact })
+        })
+      );
+      const [row] = (await repository.list(NOW)).contacts;
+      expect(row).toMatchObject({ reason: 'overdue', revision: 0 });
+      await expect(owner(APPT, 0, 'consultant_lin')).rejects.toBeInstanceOf(
+        ConflictError
+      );
+      expect(db.docs.get('appointments/appt_001')?.['contact']).toEqual(
+        contact
+      );
+    }
+    expect(db.in('audit_events')).toHaveLength(0);
+  });
+
   it('refuses an inactive or unknown consultant and a stale revision', async () => {
     put('appointments/appt_001', appointment({ contact: open() }));
     put('consultants/consultant_lin', roster(false));

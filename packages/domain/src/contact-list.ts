@@ -194,7 +194,9 @@ export type AppointmentContactChange = 'reschedule' | 'cancel' | 'visit';
  * patient last knew is kept across repeated changes, the reason is the last
  * one, an earlier outcome is cleared and the owner stays. A change the patient
  * asked for means the patient already knows, so it opens nothing and closes an
- * open contact.
+ * open contact. So does a clinic move back to the time the patient still knows;
+ * once the patient was told of the other time the contact has ended, and moving
+ * back opens a new one.
  */
 export function planAppointmentContact(input: {
   readonly existing: ContactRecord | undefined;
@@ -208,7 +210,17 @@ export function planAppointmentContact(input: {
 }): ContactRecord | undefined {
   const { existing, now } = input;
   const open = isAppointmentContactOpen(existing, now);
-  if (input.change === 'visit' || input.requestedBy === 'patient') {
+  const backToKnownTime =
+    input.change === 'reschedule' &&
+    open &&
+    existing?.previousStartsAt !== undefined &&
+    input.startsAt !== undefined &&
+    ms(existing.previousStartsAt) === ms(input.startsAt);
+  if (
+    input.change === 'visit' ||
+    input.requestedBy === 'patient' ||
+    backToKnownTime
+  ) {
     if (!open || existing === undefined) return undefined;
     return {
       ...without(existing, 'openUntil'),

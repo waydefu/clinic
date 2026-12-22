@@ -9,6 +9,8 @@ import {
 import { DomainReasonError } from '../platform/errors/api-error.js';
 
 const LISTED_LIMIT = 5;
+// An arrived visit cannot be moved, and cancelling it would lose the arrival.
+const ARRIVED_FIRST = '已到診的請先按完成，其他請先改期或取消';
 
 // Asia/Taipei has no daylight saving: UTC+8 all year.
 const toTaipei = (isoUtc: string): string =>
@@ -55,11 +57,14 @@ export function explainScheduleOrphans(
     listed.length === 0
       ? ''
       : `（${listed.join('、')}${times.length > LISTED_LIMIT ? ' 等' : ''}）`;
+  const advice = orphaned.some(({ status }) => status === 'arrived')
+    ? ARRIVED_FIRST
+    : '請先改期或取消';
   return new DomainReasonError(
     error.code,
     error.message,
     'SCHEDULE_ORPHANS_APPOINTMENTS',
-    `有 ${orphaned.length} 筆預約落在要關閉的時段${when}，請先改期或取消。`
+    `有 ${orphaned.length} 筆預約落在要關閉的時段${when}，${advice}。`
   );
 }
 
@@ -73,11 +78,15 @@ export function explainCalendarOrphans(error: unknown): unknown {
     error.reason !== 'SCHEDULE_ORPHANS_APPOINTMENTS'
   )
     return error;
-  const when = /（[^）]*）/.exec(error.detail ?? '')?.[0] ?? '';
+  const detail = error.detail ?? '';
+  const when = /（[^）]*）/.exec(detail)?.[0] ?? '';
+  const advice = detail.includes(ARRIVED_FIRST)
+    ? `${ARRIVED_FIRST}，再採用`
+    : '先改期再採用';
   return new DomainReasonError(
     error.code,
     error.message,
     error.reason,
-    `這段已有客人${when}，先改期再採用。`
+    `這段已有客人${when}，${advice}。`
   );
 }
