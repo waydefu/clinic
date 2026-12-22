@@ -708,6 +708,15 @@ function candidateDecisions(candidate) {
   ];
 }
 
+/** 卡片上的一句話：系統不能接手這一格的原因與下一步。 */
+function addTakeoverNote(item, text) {
+  const note = document.createElement('p');
+  note.className = 'cp-subtle cp-takeover-block';
+  note.dataset.takeoverBlock = '';
+  note.textContent = text;
+  item.querySelector('.cp-main').append(note);
+}
+
 function candidateItem(candidate, correctionContext) {
   const item = document.createElement('li');
   item.className = 'cp-list-item cp-event';
@@ -764,6 +773,15 @@ function candidateItem(candidate, correctionContext) {
       handOffCandidate(candidate, createBooking)
     );
     item.querySelector('.cp-actions').append(createBooking);
+    // 系統不會接手的那一格：按之前就說約好以後還要自己做什麼。
+    const blocked = takeoverBlock(candidate, correctionContext.availability);
+    if (blocked !== undefined)
+      addTakeoverNote(
+        item,
+        createBooking.disabled
+          ? blocked.reason + blocked.next
+          : `${blocked.reason}約好之後，請自行刪掉 Google 日曆上那一格。`
+      );
   }
   if (handmade) {
     // 手打的事件：能新增就給按鈕；不能就直接寫為什麼與下一步，不等填完才說。
@@ -777,15 +795,13 @@ function candidateItem(candidate, correctionContext) {
       );
       item.querySelector('.cp-actions').append(takeOver);
     } else {
-      const note = document.createElement('p');
-      note.className = 'cp-subtle cp-takeover-block';
-      note.dataset.takeoverBlock = '';
       // 標題已經寫了原因的，這裡只寫下一步。
-      note.textContent =
+      addTakeoverNote(
+        item,
         candidate.titlePrefill === undefined
           ? `不能直接新增。${block.next}`
-          : `不能直接新增：${block.reason}${block.next}`;
-      item.querySelector('.cp-main').append(note);
+          : `不能直接新增：${block.reason}${block.next}`
+      );
       const book = document.createElement('a');
       book.className = 'cp-button';
       book.href = '/staff#booking-section';
@@ -979,11 +995,11 @@ window.addEventListener(
       announce(
         takeover === true
           ? '預約已建立，日曆上原本那一格已交給系統。'
-          : '預約已建立；請確認後將原本的事件標記為已處理。'
+          : '預約已建立。請到 Google 日曆刪掉原本那一格，再按「標記已處理」。'
       );
     } catch {
       announce(
-        '預約已建立，但待確認清單暫時無法重新讀取；請稍後重新整理頁面並標記已處理。',
+        `預約已建立，但待確認清單暫時無法重新讀取；請稍後重新整理頁面${takeover === true ? '' : '，刪掉 Google 日曆上原本那一格，再標記已處理'}。`,
         'error'
       );
     }
@@ -1083,11 +1099,7 @@ const handoff = {
   setAwaitingCandidate: (candidateId) => {
     candidateAwaitingBooking = candidateId;
   },
-  target: window
-};
-const handOffCandidate = createBookingHandoff(handoff);
-const takeOverCandidate = createTakeoverHandoff({
-  ...handoff,
+  target: window,
   // 重讀整份清單再找這一筆：伺服器沒有單筆讀取，不新增端點。
   readCandidate: async (candidateId) =>
     (await request('/calendar/candidates')).find(
@@ -1095,7 +1107,9 @@ const takeOverCandidate = createTakeoverHandoff({
     ),
   blockOf: (fresh) => takeoverBlock(fresh, lastAvailability),
   showError: showInlineError
-});
+};
+const handOffCandidate = createBookingHandoff(handoff);
+const takeOverCandidate = createTakeoverHandoff(handoff);
 
 /**
  * 建一份新的畫面（尚未放進頁面）。資料讀完、內容填好後才一次換掉舊畫面，

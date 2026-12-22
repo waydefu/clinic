@@ -312,6 +312,65 @@ describe('taking over a hand-made event', () => {
     expect(deps.target.dispatchEvent).not.toHaveBeenCalled();
   });
 
+  // #865 r1-calendar-1：建議的客人也走接手，Google 日曆上才不會同一位客人兩格。
+  it('hands a suggested customer over with the takeover flag only when the server will take the event', async () => {
+    const suggested = {
+      ...fresh,
+      kind: 'unmatched',
+      status: 'unmatched',
+      titlePrefill: undefined,
+      suggestedPatientId: 'patient_opaque_001',
+      suggestedPatientName: '合成患者甲'
+    };
+    const flagOf = async (overrides: Record<string, unknown>) => {
+      const { deps } = takeoverSetup(overrides);
+      const button = fakeButton('為合成患者甲建立預約');
+      await createBookingHandoff(deps)(candidate, button);
+      const event = deps.target.dispatchEvent.mock.calls[0]?.[0] as
+        CustomEvent | undefined;
+      expect(event?.type).toBe('beauessence:calendar-booking-suggestion');
+      return event?.detail;
+    };
+    expect(
+      await flagOf({ readCandidate: () => Promise.resolve(suggested) })
+    ).toEqual({
+      candidateId: 'cand_synthetic_001',
+      startsAt: fresh.startsAt,
+      patientId: 'patient_opaque_001',
+      patientName: '合成患者甲',
+      takeover: true
+    });
+    for (const overrides of [
+      {
+        readCandidate: () => Promise.resolve(suggested),
+        blockOf: () => ({ reason: '這一格不是 30 分鐘。', next: '' })
+      },
+      {
+        readCandidate: () =>
+          Promise.resolve({ ...suggested, status: 'conflict' })
+      }
+    ])
+      expect(await flagOf(overrides)).toMatchObject({ takeover: false });
+  });
+
+  it('locks the whole card while the suggested customer is handed over', async () => {
+    let answer: (value: unknown) => void = () => undefined;
+    const { deps } = takeoverSetup({
+      readCandidate: () =>
+        new Promise((resolve) => {
+          answer = resolve;
+        })
+    });
+    const button = fakeButton('為合成患者甲建立預約');
+    const handled = fakeButton('標記已處理', button.card);
+    const pending = createBookingHandoff(deps)(candidate, button);
+    expect(isLocked(handled)).toBe(true);
+    answer(undefined);
+    await pending;
+    expect(deps.showError.mock.calls[0]![1]).toContain('不在清單上');
+    expect(isLocked(handled)).toBe(false);
+  });
+
   it('does nothing while another decision on the same card is sending', async () => {
     const { deps, takeOver } = takeoverSetup();
     const handled = fakeButton('標記已處理');
