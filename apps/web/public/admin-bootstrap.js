@@ -2950,8 +2950,15 @@ onRows('click', async (event) => {
     const needsAuthorization = (state.session?.delegatable ?? []).includes(
       PERMISSIONS.DELETE_APPOINTMENT
     );
+    // 這筆記著「要回診」時，回診資格跟著結束（FOLLOW-UP-ENDS-WITH-VISIT-2026-12-23）。
+    const round = state.followUps.find(
+      (entry) =>
+        entry.appointmentId === id &&
+        entry.status === 'required' &&
+        (!state.online || entry.current)
+    );
     const answer = await confirmWithReason(
-      `刪除 ${appointmentTarget(state, id)} 的預約紀錄？時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（操作紀錄仍會留下這次刪除）。刪了就不能復原。`,
+      `刪除 ${appointmentTarget(state, id)} 的預約紀錄？時段會釋放、日曆事件會移除，紀錄不會再出現在清單上（操作紀錄仍會留下這次刪除）。刪了就不能復原。${round ? `\n這筆記著「要回診」，刪除後回診資格會一起取消${round.scheduledAppointmentId ? '，已約好的回診會保留' : ''}。還要回診的話，請在留下的那筆重新登錄。` : ''}`,
       {
         reasons: DELETE_APPOINTMENT_REASONS,
         label: '刪除理由',
@@ -2992,7 +2999,11 @@ onRows('click', async (event) => {
           }
         });
       },
-      onSuccess: () => message('已刪除這筆預約紀錄，時段空出來了。', 'success'),
+      onSuccess: () =>
+        message(
+          `已刪除這筆預約紀錄，時段空出來了${round ? '，回診資格也一起取消了' : ''}。`,
+          'success'
+        ),
       failureMessage: (error) => `未刪除：${error.message}`
     });
     return;
