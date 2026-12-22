@@ -203,27 +203,6 @@ function blockedSetsOf(schedule) {
         follow_up: new Set(schedule.blockedTimes?.follow_up ?? [])
     };
 }
-/** 每週設定裡，某一天平常的營業時段（不看例外）。 */
-function weeklyIntervalsOn(schedule, date) {
-    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
-    return (schedule.weeklyAvailability.find((entry) => entry.weekday === weekday)
-        ?.intervals ?? []);
-}
-/**
- * 從 `fromDate` 起，加開時段和當天平常的營業時段重疊的日期（剛好相接不算）。
- *
- * 發布時要擋下這些日期。不放進 `assertScheduleValid`：讀取已發布的班表也會呼叫
- * 它，舊資料裡的一天重疊不能讓整份班表讀不出來。
- */
-export function overlappingExtraOpenDates(schedule, fromDate) {
-    return schedule.dateExceptions
-        .filter((entry) => entry.kind === 'extra_open' &&
-        entry.date >= fromDate &&
-        weeklyIntervalsOn(schedule, entry.date).some((weekly) => (entry.intervals ?? []).some((extra) => extra.startLocalTime < weekly.endLocalTime &&
-            weekly.startLocalTime < extra.endLocalTime)))
-        .map((entry) => entry.date)
-        .sort();
-}
 /**
  * 某一天實際營業的時間段：休診例外清空該日，加開例外併入每週設定。
  *
@@ -234,8 +213,10 @@ function effectiveIntervals(schedule, date) {
     const exception = schedule.dateExceptions.find((entry) => entry.date === date);
     if (exception?.kind === 'closed')
         return [];
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
     const combined = [
-        ...weeklyIntervalsOn(schedule, date),
+        ...(schedule.weeklyAvailability.find((entry) => entry.weekday === weekday)
+            ?.intervals ?? []),
         ...(exception?.kind === 'extra_open' ? (exception.intervals ?? []) : [])
     ].sort((left, right) => left.startLocalTime.localeCompare(right.startLocalTime));
     const merged = [];

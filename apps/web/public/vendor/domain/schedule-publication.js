@@ -2,8 +2,29 @@ import { planAuditEvent } from './audit.js';
 import { taipeiCalendarDate } from './booking-horizon.js';
 import { DomainError } from './errors.js';
 import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
-import { assertScheduleValid, assertScheduleVersionMatches, overlappingExtraOpenDates, planSlots, scheduleImpact } from './schedule.js';
+import { assertScheduleValid, assertScheduleVersionMatches, planSlots, scheduleImpact } from './schedule.js';
 import { assertUtcTimestamp } from './timestamp.js';
+/** 每週設定裡，某一天平常的營業時段（不看例外）。 */
+function weeklyIntervalsOn(schedule, date) {
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+    return (schedule.weeklyAvailability.find((entry) => entry.weekday === weekday)
+        ?.intervals ?? []);
+}
+/**
+ * 從 `fromDate` 起，加開時段和當天平常的營業時段重疊的日期（剛好相接不算）。
+ *
+ * 發布時要擋下這些日期。不放進 `assertScheduleValid`：讀取已發布的班表也會呼叫
+ * 它，舊資料裡的一天重疊不能讓整份班表讀不出來。
+ */
+export function overlappingExtraOpenDates(schedule, fromDate) {
+    return schedule.dateExceptions
+        .filter((entry) => entry.kind === 'extra_open' &&
+        entry.date >= fromDate &&
+        weeklyIntervalsOn(schedule, entry.date).some((weekly) => (entry.intervals ?? []).some((extra) => extra.startLocalTime < weekly.endLocalTime &&
+            weekly.startLocalTime < extra.endLocalTime)))
+        .map((entry) => entry.date)
+        .sort();
+}
 /**
  * Plans a schedule publication.
  *

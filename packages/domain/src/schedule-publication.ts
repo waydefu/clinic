@@ -15,13 +15,13 @@ import {
 import {
   assertScheduleValid,
   assertScheduleVersionMatches,
-  overlappingExtraOpenDates,
   planSlots,
   scheduleImpact,
   type Schedule,
   type ScheduledAppointmentSnapshot,
   type SchedulePublicationState,
-  type SlotGenerationOptions
+  type SlotGenerationOptions,
+  type TimeInterval
 } from './schedule.js';
 import { assertUtcTimestamp } from './timestamp.js';
 
@@ -51,6 +51,45 @@ export interface SchedulePublicationPlan {
   readonly slots: readonly SlotSnapshot[];
   readonly auditEvent: AuditEventV2;
   readonly idempotencyRecord: PlannedIdempotencyRecord;
+}
+
+/** 每週設定裡，某一天平常的營業時段（不看例外）。 */
+function weeklyIntervalsOn(
+  schedule: Schedule,
+  date: string
+): readonly TimeInterval[] {
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return (
+    schedule.weeklyAvailability.find((entry) => entry.weekday === weekday)
+      ?.intervals ?? []
+  );
+}
+
+/**
+ * 從 `fromDate` 起，加開時段和當天平常的營業時段重疊的日期（剛好相接不算）。
+ *
+ * 發布時要擋下這些日期。不放進 `assertScheduleValid`：讀取已發布的班表也會呼叫
+ * 它，舊資料裡的一天重疊不能讓整份班表讀不出來。
+ */
+export function overlappingExtraOpenDates(
+  schedule: Schedule,
+  fromDate: string
+): string[] {
+  return schedule.dateExceptions
+    .filter(
+      (entry) =>
+        entry.kind === 'extra_open' &&
+        entry.date >= fromDate &&
+        weeklyIntervalsOn(schedule, entry.date).some((weekly) =>
+          (entry.intervals ?? []).some(
+            (extra) =>
+              extra.startLocalTime < weekly.endLocalTime &&
+              weekly.startLocalTime < extra.endLocalTime
+          )
+        )
+    )
+    .map((entry) => entry.date)
+    .sort();
 }
 
 /**
