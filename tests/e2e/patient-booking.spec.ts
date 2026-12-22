@@ -374,9 +374,9 @@ test.describe('患者線上預約', () => {
         .locator('#patient-slot-months [role="tab"]')
         .nth(index)
         .click();
-      const saturdayDates = page.locator('#patient-slot-dates [role="tab"]', {
-        hasText: '週六'
-      });
+      const saturdayDates = page
+        .locator('#patient-slot-dates')
+        .getByRole('tab', { name: '星期六' });
       for (
         let dateIndex = 0;
         dateIndex < (await saturdayDates.count());
@@ -703,6 +703,74 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('#patient-read-status')).toBeVisible();
     await expect(page.locator('#patient-read-status')).toHaveText(
       '剛才選的時段已不能預約，請重新選擇。'
+    );
+  });
+
+  test('第三步：送出按鈕滿版、最明顯，協助區塊在它後面', async ({ page }) => {
+    for (const width of [320, 375]) {
+      await page.setViewportSize({ width, height: 700 });
+      await page.evaluate(() => sessionStorage.clear());
+      await page.reload();
+      await page.locator('[data-booking-type="initial"]').click();
+      await page.locator('#patient-services [data-service]').first().click();
+      await page.locator('[data-patient-slot]').first().click();
+      const submit = page.locator('#confirm-patient-booking');
+      const call = page.locator('#patient-contact-options a[href^="tel:"]');
+      await expect(call).toBeVisible();
+      const [form, button, help] = await Promise.all(
+        [
+          '#patient-booking-form',
+          '#confirm-patient-booking',
+          '#patient-contact-options'
+        ].map((selector) => page.locator(selector).boundingBox())
+      );
+      expect(button!.width).toBeGreaterThanOrEqual(form!.width - 1);
+      expect(help!.y).toBeGreaterThan(button!.y + button!.height);
+      // 整步只有送出是主要按鈕。
+      await expect(submit).toHaveClass(/button-primary/);
+      await expect(
+        page.locator('[data-booking-step="3"] .button-primary:visible')
+      ).toHaveCount(1);
+      // 四個社群圖示排同一列。
+      const tops = await page
+        .locator('.patient-contact-socials a')
+        .evaluateAll((links) =>
+          links.map((link) => Math.round(link.getBoundingClientRect().top))
+        );
+      expect(tops).toHaveLength(4);
+      expect(new Set(tops).size).toBe(1);
+      await expect(page.locator('body')).not.toContainText('電話末四碼');
+    }
+  });
+
+  test('首屏標題上方的空白在 32 到 40px 之間', async ({ page }) => {
+    for (const width of [320, 375, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await page.reload();
+      await expect(page.locator('#patient-title')).toBeVisible();
+      const gap = await page.evaluate(
+        () =>
+          document.querySelector('#patient-title')!.getBoundingClientRect()
+            .top -
+          document.querySelector('.patient-header')!.getBoundingClientRect()
+            .bottom
+      );
+      expect(gap).toBeGreaterThanOrEqual(32);
+      expect(gap).toBeLessThanOrEqual(40);
+    }
+  });
+
+  test('完成頁寫出姓名、地址與健保卡提醒', async ({ page }) => {
+    await createPatientInitialBooking(page, {
+      name: '林雅婷',
+      phone: '0912345678',
+      birth: { month: '05', day: '20' }
+    });
+    const result = page.locator('#booking-result');
+    await expect(result).toContainText('林雅婷');
+    await expect(result).toContainText('臺北市松山區光復北路112號2樓');
+    await expect(result).toContainText(
+      '看診請攜帶健保卡；未攜帶者本次看診須全額自費。'
     );
   });
 
@@ -1878,6 +1946,29 @@ test.describe('患者線上預約', () => {
     await expect(page.locator('.booking-phone-fallback')).toHaveText(
       '立即撥打 02-2577-1314'
     );
+    // 手機上整支號碼不折斷。
+    const viewport = page.viewportSize()!;
+    for (const width of [320, 390]) {
+      await page.setViewportSize({ width, height: 700 });
+      const rows = await page
+        .locator('.booking-phone-fallback')
+        .evaluate((link) => {
+          const text = document.createTreeWalker(link, NodeFilter.SHOW_TEXT);
+          while (text.nextNode()) {
+            const start = text.currentNode.textContent!.indexOf('02-');
+            if (start < 0) continue;
+            const range = document.createRange();
+            range.setStart(text.currentNode, start);
+            range.setEnd(text.currentNode, start + '02-2577-1314'.length);
+            return new Set(
+              [...range.getClientRects()].map((rect) => Math.round(rect.top))
+            ).size;
+          }
+          return 0;
+        });
+      expect(rows).toBe(1);
+    }
+    await page.setViewportSize(viewport);
     await expect(page.getByRole('link', { name: 'LINE' })).toHaveAttribute(
       'href',
       'https://page.line.me/821tzbtx'

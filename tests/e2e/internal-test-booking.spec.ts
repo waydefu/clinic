@@ -4632,6 +4632,94 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
   });
 
+  // #862 版面：日期排成月曆的樣子，同一個星期幾在同一直欄；快滿才寫剩幾個。
+  for (const width of [320, 1280])
+    test(`日期按星期對齊，快滿的那天才寫數字（${width}）`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
+      // 十月還有七個開診日；10/18（五）只剩兩個時段。
+      const slots = [16, 18, 19, 23, 24, 25, 26].flatMap((day) =>
+        ['12:00', '12:30', '13:00', '13:30', '14:00']
+          .slice(0, day === 18 ? 2 : 5)
+          .map((time) => ({
+            slotId: `slot_${day}_${time.replace(':', '')}`,
+            kind: 'initial',
+            startsAt: new Date(`2030-10-${day}T${time}:00+08:00`).toISOString(),
+            available: true
+          }))
+      );
+      await stubV1(page, { slots }, 'closed');
+      await page.goto('/booking?internalTestBooking=1');
+      await page.locator('[data-booking-type="initial"]').click();
+      await page.locator('#patient-services [data-service]').first().click();
+      const days = page.locator('[data-slot-date]');
+      await expect(days.first()).toBeVisible();
+      const boxes = await days.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { left, top, width, height } = node.getBoundingClientRect();
+          return {
+            weekday: new Date(
+              `${node.getAttribute('data-slot-date')}T12:00:00Z`
+            ).getUTCDay(),
+            left: Math.round(left),
+            top: Math.round(top),
+            width,
+            height
+          };
+        })
+      );
+      const columns = new Map<number, Set<number>>();
+      for (const box of boxes) {
+        columns.set(
+          box.weekday,
+          (columns.get(box.weekday) ?? new Set()).add(box.left)
+        );
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      }
+      expect(columns.size).toBeGreaterThan(1);
+      for (const lefts of columns.values()) expect(lefts.size).toBe(1);
+      // 每一週一列。
+      expect(new Set(boxes.map((box) => box.top)).size).toBeGreaterThan(1);
+      await expect(page.locator('[data-slot-date="2030-10-18"]')).toContainText(
+        '剩 2'
+      );
+      await expect(days.filter({ hasText: '剩' })).toHaveCount(1);
+      // 選中的那天多一個勾，也不會把那一列撐高。
+      const day = page.locator('[data-slot-date="2030-10-24"]');
+      const before = (await day.boundingBox())!.height;
+      await day.click();
+      await expect(day).toHaveAttribute('aria-selected', 'true');
+      expect((await day.boundingBox())!.height).toBe(before);
+      await expect(days.filter({ hasText: '時段' })).toHaveCount(0);
+      await expect(days.first()).toHaveAccessibleName(/星期.，\d+ 個時段$/);
+    });
+
+  test('一週七天都有時段時，320 寬也排得下', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
+    const slots = [21, 22, 23, 24, 25, 26, 27].map((day) => ({
+      slotId: `slot_${day}`,
+      kind: 'initial',
+      startsAt: new Date(`2030-10-${day}T12:00:00+08:00`).toISOString(),
+      available: true
+    }));
+    await stubV1(page, { slots }, 'closed');
+    await page.goto('/booking?internalTestBooking=1');
+    await openPatientSlotStep(page);
+    const strip = page.locator('#patient-slot-dates');
+    await expect(strip.getByRole('tab')).toHaveCount(7);
+    expect(
+      await strip.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(1);
+    await expect(strip.getByRole('tab').last()).toBeInViewport({ ratio: 1 });
+    // 只有月底有時段時，日期也緊接在星期下面，前幾週不留空白。
+    const [label, first] = await Promise.all([
+      strip.locator('span').first().boundingBox(),
+      strip.getByRole('tab').first().boundingBox()
+    ]);
+    expect(first!.y - (label!.y + label!.height)).toBeLessThanOrEqual(12);
+  });
+
   // web-patient-10、11：查詢視窗。
   test('查詢欄寫明電話怎麼填；關掉再打開不留上次的錯誤', async ({ page }) => {
     await stubV1(page, 'closed', 'closed');
