@@ -123,8 +123,14 @@ type FetchLike = (
 
 export interface GoogleCalendarConfig {
   readonly calendarId: string;
-  /** 回傳有效的 OAuth access token；預設用服務帳號流程。可注入以利測試。 */
-  readonly getAccessToken: (deadlineSignal?: AbortSignal) => Promise<string>;
+  /**
+   * 回傳有效的 OAuth access token；預設用服務帳號流程。可注入以利測試。
+   * rejectedToken 是剛被 Google 以 401 拒絕的 token：不得再從快取回傳它。
+   */
+  readonly getAccessToken: (
+    deadlineSignal?: AbortSignal,
+    rejectedToken?: string
+  ) => Promise<string>;
   /** 事件標題前綴與地址。 */
   readonly clinicName?: string;
   readonly clinicAddress?: string;
@@ -382,7 +388,8 @@ export function createServiceAccountTokenProvider(
 
   let cached: { token: string; expiresAtMs: number } | undefined;
 
-  return async (deadlineSignal?: AbortSignal) => {
+  return async (deadlineSignal?: AbortSignal, rejectedToken?: string) => {
+    if (cached?.token === rejectedToken) cached = undefined;
     if (cached !== undefined && now() < cached.expiresAtMs) return cached.token;
 
     const issuedAt = Math.floor(now() / 1000);
@@ -442,12 +449,16 @@ function parseOAuthTokenResponse(
   status: number,
   raw: string
 ): { readonly token: string; readonly expiresIn: number } {
-  if (status !== 200)
-    // 408／429／5xx 是暫時性；其餘 4xx 多半是 JWT、金鑰、metadata 或權限錯誤。
+  if (status !== 200) {
+    // 408／429／5xx 是暫時性；401／403 是登入或權限問題，修好後可重試；
+    // 其餘 4xx 多半是 JWT、金鑰或 metadata 錯誤。
+    const accessFault = status === 401 || status === 403;
     throw new CalendarError(
       `Token exchange failed (${status}).`,
-      isRetryableHttpStatus(status)
+      accessFault || isRetryableHttpStatus(status),
+      accessFault
     );
+  }
   if (raw.length > MAX_ERROR_RESPONSE_BYTES)
     throw new CalendarError('Token response was unexpectedly large.', false);
   let token: unknown;
@@ -567,7 +578,8 @@ export function createCloudAdcTokenProvider(
   const tokenUrl = `${METADATA_TOKEN_URL}?scopes=${encodeURIComponent(scope)}`;
   let cached: { token: string; expiresAtMs: number } | undefined;
 
-  return async (deadlineSignal?: AbortSignal) => {
+  return async (deadlineSignal?: AbortSignal, rejectedToken?: string) => {
+    if (cached?.token === rejectedToken) cached = undefined;
     if (cached !== undefined && now() < cached.expiresAtMs) return cached.token;
 
     let response: Awaited<ReturnType<FetchLike>>;
@@ -605,9 +617,7 @@ export class GoogleCalendarClient
 {
   /** The one calendar this client writes to; takeover calls must name it. */
   public readonly calendarId: string;
-  private readonly getAccessToken: (
-    deadlineSignal?: AbortSignal
-  ) => Promise<string>;
+  private readonly getAccessToken: GoogleCalendarConfig['getAccessToken'];
   private readonly clinicName: string;
   private readonly clinicAddress: string;
   private readonly fetchImpl: FetchLike;
@@ -719,10 +729,11 @@ export class GoogleCalendarClient
       : JSON.stringify(body);
   }
 
-  private encodedPath(...segments: string[]): string {
+  /** The URL of a write. Google must never mail guests about our changes. */
+  private writeUrl(...segments: string[]): string {
     return `${API_BASE}/calendars/${encodeURIComponent(this.calendarId)}/events${segments
       .map((segment) => `/${encodeURIComponent(segment)}`)
-      .join('')}`;
+      .join('')}?sendUpdates=none`;
   }
 
   private async upsert(
@@ -736,7 +747,7 @@ export class GoogleCalendarClient
       'Content-Type': 'application/json'
     };
     const insert = await this.call(
-      this.encodedPath(),
+      this.writeUrl(),
       {
         method: 'POST',
         headers,
@@ -767,7 +778,7 @@ export class GoogleCalendarClient
         );
       }
       const patch = await this.call(
-        this.encodedPath(request.idempotencyKey),
+        this.writeUrl(request.idempotencyKey),
         {
           method: 'PATCH',
           headers,
@@ -799,7 +810,7 @@ export class GoogleCalendarClient
     deadlineSignal: AbortSignal
   ): Promise<void> {
     const response = await this.call(
-      this.encodedPath(request.idempotencyKey),
+      this.writeUrl(request.idempotencyKey),
       {
         method: 'DELETE',
         headers: { Authorization: `Bearer ${token}` }
@@ -1017,14 +1028,14 @@ export class GoogleCalendarClient
     if (init.ifMatchEtag !== undefined) headers['If-Match'] = init.ifMatchEtag;
     const signal = requestSignal(this.requestTimeoutMs, deadlineSignal);
     try {
-      const response = await awaitWithAbort(
-        () =>
-          this.fetchImpl(url, {
-            method: init.method,
-            headers,
-            ...(init.body === undefined ? {} : { body: init.body }),
-            signal
-          }),
+      const response = await this.send(
+        url,
+        {
+          method: init.method,
+          headers,
+          ...(init.body === undefined ? {} : { body: init.body })
+        },
+        deadlineSignal,
         signal
       );
       const needsBody =
@@ -1040,12 +1051,35 @@ export class GoogleCalendarClient
         text,
         ...(reason === undefined ? {} : { reason })
       };
-    } catch {
+    } catch (error) {
+      if (error instanceof CalendarError) throw error;
       // A failed PATCH/DELETE may or may not have been applied. Retrying is
       // safe: the worker reads the event first, recognises its own marker and
       // writes with the etag it just read, so a rerun is never a blind write.
       throw new CalendarError('Calendar request failed.', true);
     }
+  }
+
+  /** One request; a 401 drops the cached token and is retried once. */
+  private async send(
+    url: string,
+    init: { method: string; headers: Record<string, string>; body?: string },
+    deadlineSignal: AbortSignal,
+    signal: AbortSignal
+  ): ReturnType<FetchLike> {
+    const attempt = (headers: Record<string, string>) =>
+      awaitWithAbort(
+        () => this.fetchImpl(url, { ...init, headers, signal }),
+        signal
+      );
+    const response = await attempt(init.headers);
+    if (response.status !== 401) return response;
+    const rejected = init.headers['Authorization']?.slice('Bearer '.length);
+    const token = await awaitWithAbort(
+      () => this.getAccessToken(deadlineSignal, rejected),
+      signal
+    );
+    return attempt({ ...init.headers, Authorization: `Bearer ${token}` });
   }
 
   private async call(
@@ -1061,14 +1095,7 @@ export class GoogleCalendarClient
   }> {
     const signal = requestSignal(this.requestTimeoutMs, deadlineSignal);
     try {
-      const response = await awaitWithAbort(
-        () =>
-          this.fetchImpl(url, {
-            ...init,
-            signal
-          }),
-        signal
-      );
+      const response = await this.send(url, init, deadlineSignal, signal);
       const ok = response.status >= 200 && response.status < 300;
       let reason: string | undefined;
       let eventStatus: CalendarEventStatus | undefined;
@@ -1087,7 +1114,9 @@ export class GoogleCalendarClient
         ...(reason === undefined ? {} : { reason }),
         ...(eventStatus === undefined ? {} : { eventStatus })
       };
-    } catch {
+    } catch (error) {
+      // A token refresh failure keeps its own classification.
+      if (error instanceof CalendarError) throw error;
       // 網路層錯誤（連線中斷、逾時）屬暫時性；不回傳底層訊息，避免 URL 或
       // adapter 細節進入 outbox 的 lastError。
       throw new CalendarError('Calendar request failed.', true);
@@ -1099,22 +1128,24 @@ export class GoogleCalendarClient
    *
    * 可重試：408／429、5xx，以及 Google 在 403 本文中明確標成
    * userRateLimitExceeded／rateLimitExceeded／quotaExceeded 的配額錯誤。
-   * 不可重試：401、一般 403（認證或權限）、400／422（請求本身有問題）與
-   * 其餘 4xx。逾時與連線錯誤在 `call` 已歸為可重試。
+   * 401 與一般 403（登入或權限）也可重試，並標為整本日曆的問題。
+   * 不可重試：400／422（請求本身有問題）與其餘 4xx。逾時與連線錯誤在
+   * `call` 已歸為可重試。
    */
   private toError(
     operation: string,
     status: number,
     reason?: string
   ): CalendarError {
-    const retryable =
+    const transient =
       isRetryableHttpStatus(status) ||
-      (status === 403 &&
-        reason !== undefined &&
-        RETRYABLE_CALENDAR_403_REASONS.has(reason));
+      (status === 403 && this.isRetryable403(reason));
+    const accessFault = !transient && (status === 401 || status === 403);
     return new CalendarError(
       `Calendar ${operation} failed (${status}).`,
-      retryable
+      transient || accessFault,
+      // This reason is about one event, not the whole calendar.
+      accessFault && reason !== 'forbiddenForNonOrganizer'
     );
   }
 }

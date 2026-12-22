@@ -9,6 +9,7 @@ import {
   followUpActivePointerId,
   isDue,
   isUtcIsoTimestamp,
+  OUTBOX_MAX_ATTEMPTS,
   parseAppointmentSnapshot,
   parseOutboxSnapshot,
   planOutboxAttempt,
@@ -254,6 +255,10 @@ export const LEASE_SECONDS = OUTBOX_LEASE_SECONDS;
  * 批量參數，不再像先前那樣決定「哪些工作永遠看不到」。
  */
 const CANDIDATE_LIMIT = 20;
+/** gRPC codes of a Firestore fault that passes: worth retrying without limit. */
+const TRANSIENT_STORE_CODES: ReadonlySet<unknown> = new Set([4, 8, 10, 13, 14]);
+/** A batch claims no new job once it has been running this long. */
+const BATCH_CLAIM_WINDOW_MS = 100_000;
 
 export interface ProcessSummary {
   readonly claimed: number;
@@ -317,14 +322,21 @@ export class OutboxProcessor {
     options: CalendarProjectionOptions,
     isFollowUpProjection: boolean,
     now: string
-  ): Promise<void> {
-    if (
-      this.takeover !== undefined &&
-      !isFollowUpProjection &&
-      (await this.takeover.project(request, now, options)) === 'handled'
-    )
-      return;
+  ): Promise<{ readonly error: unknown } | undefined> {
+    let failure: { readonly error: unknown } | undefined;
+    if (this.takeover !== undefined && !isFollowUpProjection) {
+      try {
+        if ((await this.takeover.project(request, now, options)) === 'handled')
+          return undefined;
+      } catch (error) {
+        // A removal still takes the system's own event away; the caller fails
+        // the attempt afterwards so the hand-made one is tried again.
+        if (request.action !== 'cancel') throw error;
+        failure = { error };
+      }
+    }
     await this.calendar.project(request, options);
+    return failure;
   }
 
   /**
@@ -396,7 +408,8 @@ export class OutboxProcessor {
    */
   private async claim(
     at: () => string,
-    alreadyAttempted: ReadonlySet<string>
+    alreadyAttempted: ReadonlySet<string>,
+    onUnreadable: () => void
   ): Promise<ClaimedOutboxJob | undefined> {
     const now = at();
     const candidates = await this.dueCandidates(now, alreadyAttempted);
@@ -419,9 +432,11 @@ export class OutboxProcessor {
             status: 'dead_letter',
             leaseOwner: FieldValue.delete(),
             leaseExpiresAt: null,
-            lastError: 'The outbox job is unreadable.'
+            lastError: 'The outbox job is unreadable.',
+            needsOperator: true,
+            settledAt: at()
           });
-          return undefined;
+          return 'unreadable' as const;
         }
 
         const existingLeaseExpiresAt =
@@ -465,7 +480,9 @@ export class OutboxProcessor {
         };
       });
 
-      if (claimed !== undefined) return claimed;
+      // Counted only after the transaction committed: it may be re-run.
+      if (claimed === 'unreadable') onUnreadable();
+      else if (claimed !== undefined) return claimed;
     }
     return undefined;
   }
@@ -484,14 +501,23 @@ export class OutboxProcessor {
   private async settle(
     job: ClaimedOutboxJob,
     outcome: AttemptOutcome,
-    now: string
+    now: string,
+    removal: boolean,
+    outlastsTheLimit: boolean
   ): Promise<'completed' | 'retried' | 'deadLettered' | 'superseded'> {
     // 結算時把 status 還原成領取前的樣子再交給純決策，避免 in_progress
     // 這個純技術狀態洩漏進領域規則。
     const decision = planOutboxAttempt(
-      { ...job, status: 'pending' },
+      {
+        ...job,
+        status: 'pending',
+        // No longer a removal: the attempts it made as one do not count.
+        attempts:
+          !removal && job.attempts >= OUTBOX_MAX_ATTEMPTS ? 0 : job.attempts
+      },
       outcome,
-      now
+      now,
+      { removal: removal && outlastsTheLimit }
     );
     const jitteredNextAttemptAt =
       decision.status === 'pending' && decision.nextAttemptAt !== undefined
@@ -628,42 +654,59 @@ export class OutboxProcessor {
     let deadLettered = 0;
     const alreadyAttempted = new Set<string>();
 
-    while (claimed < maxJobs) {
-      const job = await this.claim(at, alreadyAttempted);
+    while (
+      claimed < maxJobs &&
+      (claimed === 0 ||
+        this.monotonicNow() - batchStartedAt < BATCH_CLAIM_WINDOW_MS)
+    ) {
+      const job = await this.claim(at, alreadyAttempted, () => {
+        deadLettered += 1;
+      });
       if (job === undefined) break;
       alreadyAttempted.add(job.id);
       claimed += 1;
 
-      const appointment = await this.db
-        .collection(APPOINTMENTS_COLLECTION)
-        .doc(job.appointmentId)
-        .get();
-
-      const recorded = appointment.data();
-      const liveStatus =
-        recorded !== undefined && typeof recorded['status'] === 'string'
-          ? recorded['status']
-          : undefined;
-      const appointmentStatus = appointment.exists
-        ? (liveStatus ?? 'unknown')
-        : (job.appointmentStatus ?? 'unknown');
-      // 一般預約必須看執行當下的來源狀態，避免重試把已完成／取消的事件寫回。
-      // 回診提醒則是另一個 event ID，動作由該投影自己的狀態決定；來源預約本來
-      // 就必須是 completed，若誤用來源狀態會把新提醒當成 cancel。
-      const isFollowUpProjection = job.followUpSourceId !== undefined;
-      let projectionStatus = isFollowUpProjection
-        ? (job.appointmentStatus ?? 'unknown')
-        : appointmentStatus;
-      // Dated follow-up reminders use the stored due date (below). Required-but-
-      // unscheduled must not inherit the completed visit's time as a fake
-      // appointment.
-      let startsAt = isFollowUpProjection
-        ? (job.startsAt ?? '')
-        : (job.startsAt ?? (appointment.data()?.['startsAt'] as string) ?? '');
       const attemptStartedAt = this.monotonicNow();
       let outcome: AttemptOutcome;
       let action: CalendarAction | undefined;
+      let calendarWide = false;
+      let outlastsTheLimit = false;
+      // Until the action is known, only the stored job says if this removes.
+      let removal =
+        job.retentionOperation === undefined
+          ? CANCEL_PROJECTION_STATUSES.has(job.appointmentStatus ?? '')
+          : job.retentionOperation === 'archive';
+      // Only a removal is ever claimed with this many attempts.
+      removal ||= job.attempts >= OUTBOX_MAX_ATTEMPTS;
       try {
+        const appointment = await this.db
+          .collection(APPOINTMENTS_COLLECTION)
+          .doc(job.appointmentId)
+          .get();
+
+        const recorded = appointment.data();
+        const liveStatus =
+          recorded !== undefined && typeof recorded['status'] === 'string'
+            ? recorded['status']
+            : undefined;
+        const appointmentStatus = appointment.exists
+          ? (liveStatus ?? 'unknown')
+          : (job.appointmentStatus ?? 'unknown');
+        // 一般預約必須看執行當下的來源狀態，避免重試把已完成／取消的事件寫回。
+        // 回診提醒則是另一個 event ID，動作由該投影自己的狀態決定；來源預約本來
+        // 就必須是 completed，若誤用來源狀態會把新提醒當成 cancel。
+        const isFollowUpProjection = job.followUpSourceId !== undefined;
+        let projectionStatus = isFollowUpProjection
+          ? (job.appointmentStatus ?? 'unknown')
+          : appointmentStatus;
+        // Dated follow-up reminders use the stored due date (below). Required-but-
+        // unscheduled must not inherit the completed visit's time as a fake
+        // appointment.
+        let startsAt = isFollowUpProjection
+          ? (job.startsAt ?? '')
+          : (job.startsAt ??
+            (appointment.data()?.['startsAt'] as string) ??
+            '');
         // An archived patient is "no longer used": re-read the latest archive
         // state and delete (never upsert) their events, and let a job from a
         // finished archive episode do nothing. Read inside the try so a
@@ -717,6 +760,7 @@ export class OutboxProcessor {
         }
         // A stale retention job touches nothing: no status read, no Calendar.
         if (gate !== 'skip') action = actionForStatus(projectionStatus);
+        if (action !== undefined) removal = action === 'cancel';
         assertOutboxTraceContext(job);
         const projectionStartedAt = at();
         const projectionTimeoutMs =
@@ -770,7 +814,7 @@ export class OutboxProcessor {
               title = undefined;
             }
           }
-          await this.projectMain(
+          let takeoverFailure = await this.projectMain(
             {
               idempotencyKey: job.idempotencyKey,
               action,
@@ -858,8 +902,9 @@ export class OutboxProcessor {
               }
             ) === 'remove';
           if (archivedDuringProjection) {
+            removal = true;
             if (action === 'upsert') {
-              await this.projectMain(
+              takeoverFailure = await this.projectMain(
                 {
                   idempotencyKey: job.idempotencyKey,
                   action: 'cancel',
@@ -900,6 +945,7 @@ export class OutboxProcessor {
                 latest.startsAt === ''
                   ? 'cancel'
                   : actionForStatus(latest.projectionStatus);
+              removal = latestAction === 'cancel';
               await this.calendar.project(
                 {
                   idempotencyKey: job.idempotencyKey,
@@ -925,9 +971,19 @@ export class OutboxProcessor {
               );
             }
           }
+          // Everything else is removed by now; the job stays for the event
+          // that was taken over.
+          if (takeoverFailure !== undefined) throw takeoverFailure.error;
         }
         outcome = { kind: 'succeeded' };
       } catch (error) {
+        calendarWide = error instanceof CalendarError && error.calendarWide;
+        outlastsTheLimit =
+          error instanceof CalendarError
+            ? error.retryable
+            : TRANSIENT_STORE_CODES.has(
+                (error as { readonly code?: unknown } | null | undefined)?.code
+              );
         outcome = {
           kind: 'failed',
           reason: error instanceof Error ? error.message : 'Unknown failure.',
@@ -940,7 +996,13 @@ export class OutboxProcessor {
 
       // 結算用結算當下的時刻：退避的起點是「這次嘗試何時失敗」，不是「這批
       // 何時開始」，settledAt 也才不會讓整批看起來同時完成。
-      const result = await this.settle(job, outcome, at());
+      const result = await this.settle(
+        job,
+        outcome,
+        at(),
+        removal,
+        outlastsTheLimit
+      );
       if (action !== undefined) {
         this.recordMetric(() =>
           this.metrics.recordCalendarAttempt({
@@ -964,6 +1026,8 @@ export class OutboxProcessor {
       else if (result === 'retried') retried += 1;
       else if (result === 'deadLettered') deadLettered += 1;
       // superseded：租約已易主，本次嘗試不計入任何結局；claimed 已計數。
+      // The other jobs would fail the same way; the next batch goes on.
+      if (calendarWide) break;
     }
 
     const summary = { claimed, completed, retried, deadLettered };
@@ -1031,6 +1095,7 @@ export class OutboxProcessor {
         needsOperator: false,
         leaseOwner: FieldValue.delete(),
         leaseExpiresAt: FieldValue.delete(),
+        lastError: FieldValue.delete(),
         nextAttemptAt: now,
         requeuedAt: now,
         requeuedBy: operatorId

@@ -1,7 +1,10 @@
 # Stage F source readiness (E1–E7)
 
-Status: **IMPLEMENTED_NOT_DEPLOYED**. This is architecture for isolated C1
-source, not apply authority.
+Status: written as **IMPLEMENTED_NOT_DEPLOYED** source readiness; the block below
+is that snapshot. Since then isolated C1 has been deployed, and the WP-B4 alerts
+were applied there on 2026-09-26
+([record](../reviews/2026-09-26-p1-09-monitoring-and-rollback.md), current state
+not re-read). Production is not applied. This is not apply authority.
 
 ```text
 CLOUD_MUTATION = NONE
@@ -106,6 +109,7 @@ tfvar-only. Outbox age remains **60 seconds**. IAM SetIamPolicy reuses
 `c1-iam-setiampolicy` and does not destroy the C1 budget Pub/Sub path.
 Synthetic trigger design: emit `oldestPendingAgeSeconds>=60` or
 `retryState="dead_lettered"`; do not send mail in this round.
+Applied to isolated C1 on 2026-09-26, current state not re-read.
 Inspect-only: `pnpm inspect:stage-f-alert-proof`.
 `HUMAN_NOTIFICATION_PROVEN` remains false.
 
@@ -150,6 +154,13 @@ future apply; this source only declares empty containers.
 `firestore.indexes.json` plus `infra/firestore/query-index-matrix.json`.
 Rules stay deny-all for browsers. Index rollback is forward-compatible:
 do not delete an index still used by the previous revision.
+
+Field settings (TTL and single-field exemptions) belong to C5
+(`infra/terraform/c5-firestore`), so `fieldOverrides` in `firestore.indexes.json`
+stays empty. When an approved window deploys the indexes, do not pass `--force`:
+the Firebase CLI would then delete the indexes and field settings that are not in
+the file, the C5 ones included
+([firebase-tools #2327](https://github.com/firebase/firebase-tools/pull/2327)).
 
 ## Dry-run deployment graph
 
