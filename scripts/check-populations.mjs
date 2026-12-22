@@ -17,7 +17,8 @@ import { checkRoleLiterals } from './population-checks/role-literals.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
 const SKIP_DIRS = new Set(['node_modules', 'dist', 'vendor', '.git']);
-const TEST_FILE = /\.(test|spec)\.|\.d\.ts$/;
+const TEST_FILE = /\.(test|spec)\.|\.d\.[mc]?ts$/;
+const CODE_FILE = /\.[mc]?[jt]sx?$/;
 
 async function walk(directory, accept) {
   const found = [];
@@ -80,7 +81,7 @@ async function main() {
       ...(await walk(
         directory,
         (path) =>
-          /\.(ts|js|mjs)$/.test(path) &&
+          CODE_FILE.test(path) &&
           !TEST_FILE.test(path) &&
           path !== 'packages/domain/src/roles.ts'
       ))

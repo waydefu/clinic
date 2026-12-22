@@ -1,19 +1,21 @@
 import ts from 'typescript';
 
-// Firestore collection 母體檢查：apps/api/src 與 apps/worker/src 讀寫的每個
-// collection，都要在 collection-registry.json 登記，二選一：
+// Firestore collection 母體檢查：apps/api/src、apps/worker/src 與 packages/*/src
+// 讀寫的每個 collection，都要在 collection-registry.json 登記，二選一：
 //   - codecs：讀進來時用哪個 schema 或判斷函式檢查，寫成「檔案#匯出名稱」
 //   - exception：沒有這種 schema 的理由（例如只寫不讀）
 // 名稱由 TypeScript 的型別推得：字串、常數、`as const` 物件、跨檔匯入、三元運算；
 // 參數型別是 string 時，追同一個檔案裡每一個呼叫點。推不出來算失敗，不略過。
 // 登記了卻沒人用、codec 不在登記的位置、任一個 app 掃到 0 個呼叫，也都算失敗。
+// 只讀得懂 .ts；這些目錄裡出現別種程式檔（.mts、.tsx、.js…）也算失敗，不略過。
 // `note` 只給人看，檢查不讀。
 //
 // Limit: 只證明「有登記」和「codec 還在」，不證明每一個讀取點都真的呼叫了它；
 // 只寫不讀的例外之後多了讀取，這裡也看不到。型別斷言（`x as 'slots'`）說謊、
 // 把 Firestore 換個變數名再用 .doc('a/b') 直接指路徑，也擋不住。這些靠審查。
 
-const ROOTS = ['apps/api/src/', 'apps/worker/src/'];
+const APP_ROOTS = ['apps/api/src/', 'apps/worker/src/'];
+const SCANNED = /^(?:apps\/(?:api|worker)|packages\/[^/]+)\/src\//;
 const REGISTRY = 'scripts/population-checks/collection-registry.json';
 const METHODS = new Set(['collection', 'collectionGroup']);
 
@@ -158,15 +160,16 @@ function accessOf(node, checker) {
     if (METHODS.has(text))
       return { names: call && namesOf(call.arguments[0], checker) };
     if (text === 'listCollections') return {};
-    // db.doc(…)、x.doc('a/b') 不經 .collection() 就指到文件。
-    if (
-      text === 'doc' &&
-      call !== undefined &&
-      (hasSlash(call.arguments[0]) ||
-        /(?:^|\.)(?:db|firestore)$/i.test(node.expression.getText()))
-    )
-      return {};
-    return undefined;
+    if (text !== 'doc' || call === undefined) return undefined;
+    // db.doc(…)、x.doc('a/b') 不經 .collection() 就指到文件；從 db 出發、路徑
+    // 又全部寫死時，看得出是哪些 collection。
+    if (/(?:^|\.)(?:db|firestore)$/i.test(node.expression.getText())) {
+      const names = namesOf(call.arguments[0], checker)?.map(collectionsOfPath);
+      return names === undefined || names.includes(undefined)
+        ? {}
+        : { names: names.flat() };
+    }
+    return hasSlash(call.arguments[0]) ? {} : undefined;
   }
   // db['collection'](…) 與 const { collection } = db
   if (ts.isElementAccessExpression(node))
@@ -178,6 +181,14 @@ function accessOf(node, checker) {
     ts.isObjectBindingPattern(node.parent) &&
     METHODS.has((node.propertyName ?? node.name).getText())
     ? {}
+    : undefined;
+}
+
+/** db.doc('a/1/b/2') 經過的 collection（a、b）；不是文件路徑就回 undefined。 */
+function collectionsOfPath(path) {
+  const parts = path.split('/');
+  return parts.length % 2 === 0 && parts.every((part) => part !== '')
+    ? parts.filter((_, index) => index % 2 === 0)
     : undefined;
 }
 
@@ -239,38 +250,45 @@ export function checkCollections({ files, registry }) {
   const violations = [];
   const firstUse = new Map();
 
-  for (const root of ROOTS) {
-    let accesses = 0;
-    for (const { path } of files) {
-      if (!path.startsWith(root) || !path.endsWith('.ts')) continue;
-      const sourceFile = context.program.getSourceFile(`/${path}`);
-      walk(sourceFile, (node) => {
-        const access = accessOf(node, context.checker);
-        if (access === undefined) return;
-        accesses += 1;
-        const position = ts.isPropertyAccessExpression(node) ? node.name : node;
-        const { line } = sourceFile.getLineAndCharacterOfPosition(
-          position.getStart(sourceFile)
-        );
-        const at = `${path}:${line + 1}`;
-        if (access.names === undefined || access.names.length === 0)
-          violations.push({
-            at,
-            rule: 'collection-unresolved',
-            fix: '看不出是哪個 collection；請直接呼叫 .collection(…)，名稱用字串、常數或 as const 物件的欄位（經參數傳入時，參數型別寫成那幾個字串）。'
-          });
-        else
-          for (const name of access.names)
-            if (!firstUse.has(name)) firstUse.set(name, at);
+  const used = new Set();
+  for (const { path } of files) {
+    if (!SCANNED.test(path)) continue;
+    if (!path.endsWith('.ts')) {
+      violations.push({
+        at: path,
+        rule: 'unscanned-file',
+        fix: '這個檢查只讀得懂 .ts，看不到這個檔裡的 collection；請改成 .ts。'
       });
+      continue;
     }
-    if (accesses === 0)
+    const sourceFile = context.program.getSourceFile(`/${path}`);
+    walk(sourceFile, (node) => {
+      const access = accessOf(node, context.checker);
+      if (access === undefined) return;
+      used.add(APP_ROOTS.find((root) => path.startsWith(root)));
+      const position = ts.isPropertyAccessExpression(node) ? node.name : node;
+      const { line } = sourceFile.getLineAndCharacterOfPosition(
+        position.getStart(sourceFile)
+      );
+      const at = `${path}:${line + 1}`;
+      if (access.names === undefined || access.names.length === 0)
+        violations.push({
+          at,
+          rule: 'collection-unresolved',
+          fix: '看不出是哪個 collection；請直接呼叫 .collection(…)，名稱用字串、常數或 as const 物件的欄位（經參數傳入時，參數型別寫成那幾個字串）。如果這個物件和 Firestore 無關，請改掉 collection 這個名稱。'
+        });
+      else
+        for (const name of access.names)
+          if (!firstUse.has(name)) firstUse.set(name, at);
+    });
+  }
+  for (const root of APP_ROOTS)
+    if (!used.has(root))
       violations.push({
         at: root.slice(0, -1),
         rule: 'empty-scan',
         fix: '沒有掃到任何 .collection() 呼叫；掃描路徑或辨識方式壞了。'
       });
-  }
 
   for (const [name, at] of firstUse)
     if (!Object.hasOwn(registry, name))
@@ -286,7 +304,7 @@ export function checkCollections({ files, registry }) {
       violations.push({
         at: REGISTRY,
         rule: 'collection-stale-entry',
-        fix: `${name}：兩個 app 都沒有再用這個 collection；請刪除這筆登記。`
+        fix: `${name}：程式已經沒有再用這個 collection；請刪除這筆登記。`
       });
     violations.push(...inspectEntry(name, entry, context));
   }

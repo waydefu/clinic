@@ -38,6 +38,10 @@ export function loadQuerySources(
       .filter((name) => name.endsWith('.ts') && !name.endsWith('.test.ts'))
       .sort()
       .map((name) => `${QUERY_SOURCE_DIR}/${name}`),
+    'apps/api/src/auth/step-up/staff-step-up.service.ts',
+    // Not a query file: it holds the collection names the service uses.
+    'apps/api/src/auth/step-up/step-up-records.ts',
+    'apps/worker/src/calendar-invariants.ts',
     'apps/worker/src/calendar-sync/calendar-pilot-activation.ts',
     'apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts'
   ].map((path) => ({ path, text: readFile(join(root, path), 'utf8') }));
@@ -46,8 +50,8 @@ export function loadQuerySources(
 // Code -> matrix direction (B-44): a static, deterministic AST scan of each
 // `collection(x).where(..).orderBy(..)` chain. Known limits (shortcut: widen
 // when a real query needs it): only the sources passed in are scanned, by
-// default apps/api/src/firestore/**/*.ts and two Calendar workers; other worker and
-// patient-directory queries stay matrix-only; a query built across
+// default apps/api/src/firestore/**/*.ts, the step-up service and three Calendar
+// workers; other worker and patient-directory queries stay matrix-only; a query built across
 // statements or helper functions is not
 // seen unless the chain itself carries two or more fields, and then it fails
 // closed; a collection name resolves from a literal, a top-level literal const
