@@ -297,6 +297,32 @@ describe('publishing a schedule while a booking is created (AUD-02)', () => {
     }
   });
 
+  it('names the date of an extra opening that overlaps the weekly hours', async () => {
+    await publishFirstSchedule();
+    await expect(
+      schedules.publish(
+        publishRequest({
+          draft: {
+            ...schedule,
+            dateExceptions: [
+              {
+                date: '2030-01-02',
+                kind: 'extra_open',
+                intervals: [{ startLocalTime: '20:00', endLocalTime: '21:00' }]
+              }
+            ]
+          },
+          expectedVersion: 1,
+          key: 'schedule_publish_overlap'
+        })
+      )
+    ).rejects.toMatchObject({
+      reason: 'SCHEDULE_INTERVALS_OVERLAP',
+      detail: expect.stringContaining('01/02（三）的加開時段')
+    });
+    expect(await publishedVersion()).toBe(1);
+  });
+
   it('rejects publication and retry when an arrived booking would be orphaned', async () => {
     await publishFirstSchedule();
     const booking = bookingRequest();

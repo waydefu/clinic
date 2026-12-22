@@ -13,7 +13,7 @@ const TAKEOVER_REASONS = {
   changed_since_approval: '日曆上那一格在新增之後又被改過',
   forbidden: '系統沒有權限改日曆上那一格',
   not_ours: '日曆上那一格不是診所建立的',
-  delete_blocked: '預約刪除了，但日曆上那一格沒有刪成',
+  delete_blocked: '預約已經刪除或封存，但日曆上那一格沒有刪成',
   never_taken_over: '日曆上原本那一格一直沒接上'
 };
 

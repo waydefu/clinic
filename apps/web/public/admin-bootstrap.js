@@ -484,12 +484,13 @@ function renderGate() {
 // 登入中途收到 401：線上模式的登入頁與主畫面都藏著，不顯示說明卡就是整頁空白。
 // 登出進行中與尚未登入（開機第一次讀取）不算。卡片模組收到 401 才載入；載入失敗就
 // 重新載入頁面，同樣回到登入流程。
+const showEnded = () =>
+  import('./modules/session-ended.js').then(
+    (card) => card.showSessionEnded(),
+    () => location.reload()
+  );
 addEventListener('workbench:session-ended', () => {
-  if (state?.session?.authenticated && !logoutPending)
-    import('./modules/session-ended.js').then(
-      (card) => card.showSessionEnded(),
-      () => location.reload()
-    );
+  if (state?.session?.authenticated && !logoutPending) showEnded();
 });
 
 function logoutRecoveryView() {
@@ -509,6 +510,7 @@ function logoutRecoveryView() {
 // 開機沒完成（第一次讀資料失敗，或有檔案下載不到）：外框還藏著，不說明就是整頁
 // 空白。卡片與 #login-view 同一層，登入畫面或日曆審核蓋著時由樣式一起藏起來。
 // 已經看得到工作臺、登入頁或「請重新登入」時不顯示；登出鎖著時改給重試登出。
+// 開機狀態那一行一起收掉，只留一則說明。
 function showBootFailure(error) {
   if (
     !appShell.hidden ||
@@ -516,14 +518,25 @@ function showBootFailure(error) {
     !document.getElementById('session-ended').hidden
   )
     return;
+  const status = document.getElementById('cal-pilot-boot-status');
   if (sessionStorage.getItem('calPilotOut') === '1') {
+    status.hidden = true;
     logoutRecoveryView().hidden = false;
+    return;
+  }
+  // 沒登入或登入過期：登入畫面會接手。已經交接給工作臺才由「請重新登入」說明。
+  if (error?.code === 'AUTHENTICATION_REQUIRED') {
+    if (
+      document.documentElement.classList.contains('synthetic-workbench-ready')
+    )
+      showEnded();
     return;
   }
   const reason =
     error?.name === 'ApiClientError'
       ? '讀不到資料，可能是網路或系統不穩。'
       : '沒有載入完成，可能是網路不穩。';
+  status.hidden = true;
   elements['login-view'].insertAdjacentHTML(
     'afterend',
     assertRenderable(
@@ -1038,7 +1051,10 @@ async function post(path, body = {}) {
         state,
         request: (nextPath, nextOptions) =>
           client.request(nextPath, nextOptions),
+        currentState: () => state,
         applyContractWrite: (writePath, writeBody, writeResult) => {
+          // 寫入前就開始讀的背景更新要重讀，不能在接下來的等待中換上畫面。
+          sync?.discard();
           if (
             !applyEditWrite(
               state,

@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Module } from '@nestjs/common';
 import { APP_FILTER } from '@nestjs/core';
 import { NestFactory } from '@nestjs/core';
@@ -8,9 +8,27 @@ import {
 } from '@nestjs/platform-fastify';
 import type { OperationalHealthInput } from '@beauessence/domain';
 
-import { HealthController } from './health.controller.js';
+import {
+  APPOINTMENT_AUTHENTICATOR,
+  type AppointmentAuthenticator
+} from './appointments/appointment.controller.js';
+import { CALENDAR_PILOT_COOKIE } from './auth/calendar-pilot-session.js';
+import {
+  HealthController,
+  STAFF_CHECK_TIMEOUT_MS
+} from './health.controller.js';
+import { InternalTestBookingAuthenticator } from './internal-test-booking/internal-test-booking.authenticator.js';
 import { createApplication } from './main.js';
+import {
+  AuthenticationRequiredError,
+  ServiceUnavailableError
+} from './platform/errors/api-error.js';
 import { ApiExceptionFilter } from './platform/errors/api-exception.filter.js';
+import { InMemoryDurableRateLimitStore } from './platform/runtime/durable-rate-limit-store.js';
+import {
+  WP_B2_RATE_LIMITER,
+  WpB2RateLimiter
+} from './platform/runtime/wp-b2-rate-limiter.js';
 import {
   OPERATIONAL_HEALTH_PROBE,
   StaticOperationalHealthProbe
@@ -32,16 +50,45 @@ const BASE: OperationalHealthInput = {
   workerDegraded: false
 };
 
+const STAFF = { cookie: `${CALENDAR_PILOT_COOKIE}=synthetic-session` };
+
+const signInStaff = () =>
+  Promise.resolve({ actorId: 'synthetic-staff', actorRole: 'manager' });
+const staffAuthenticator: AppointmentAuthenticator = {
+  authenticate: signInStaff
+};
+
 async function boot(
-  input: OperationalHealthInput
+  input?: OperationalHealthInput,
+  authenticator: AppointmentAuthenticator | null = staffAuthenticator
 ): Promise<NestFastifyApplication> {
+  // Nothing is exported, as in the booking module that provides these.
   @Module({
+    providers:
+      authenticator === null
+        ? []
+        : [
+            { provide: APPOINTMENT_AUTHENTICATOR, useValue: authenticator },
+            {
+              provide: WP_B2_RATE_LIMITER,
+              useValue: new WpB2RateLimiter(new InMemoryDurableRateLimitStore())
+            }
+          ]
+  })
+  class AuthenticationTestModule {}
+
+  @Module({
+    imports: [AuthenticationTestModule],
     controllers: [HealthController],
     providers: [
-      {
-        provide: OPERATIONAL_HEALTH_PROBE,
-        useValue: new StaticOperationalHealthProbe(input)
-      },
+      ...(input === undefined
+        ? []
+        : [
+            {
+              provide: OPERATIONAL_HEALTH_PROBE,
+              useValue: new StaticOperationalHealthProbe(input)
+            }
+          ]),
       { provide: APP_FILTER, useClass: ApiExceptionFilter }
     ]
   })
@@ -102,7 +149,8 @@ describe('liveness, readiness and operational health', () => {
     const ready = await app.inject({ method: 'GET', url: '/v1/health/ready' });
     const operational = await app.inject({
       method: 'GET',
-      url: '/v1/health/operational'
+      url: '/v1/health/operational',
+      headers: STAFF
     });
     expect(live.statusCode).toBe(200);
     expect(ready.statusCode).toBe(200);
@@ -122,7 +170,8 @@ describe('liveness, readiness and operational health', () => {
     const ready = await app.inject({ method: 'GET', url: '/v1/health/ready' });
     const operational = await app.inject({
       method: 'GET',
-      url: '/v1/health/operational'
+      url: '/v1/health/operational',
+      headers: STAFF
     });
     expect(live.statusCode).toBe(200);
     expect(ready.statusCode).toBe(503);
@@ -142,7 +191,8 @@ describe('liveness, readiness and operational health', () => {
     const ready = await app.inject({ method: 'GET', url: '/v1/health/ready' });
     const operational = await app.inject({
       method: 'GET',
-      url: '/v1/health/operational'
+      url: '/v1/health/operational',
+      headers: STAFF
     });
     expect(ready.statusCode).toBe(200);
     expect(operational.json().status).toBe('degraded');
@@ -159,7 +209,8 @@ describe('liveness, readiness and operational health', () => {
     const ready = await app.inject({ method: 'GET', url: '/v1/health/ready' });
     const operational = await app.inject({
       method: 'GET',
-      url: '/v1/health/operational'
+      url: '/v1/health/operational',
+      headers: STAFF
     });
     expect(ready.statusCode).toBe(200);
     expect(operational.json().status).toBe('healthy');
@@ -169,5 +220,177 @@ describe('liveness, readiness and operational health', () => {
         .checks.find((check: { id: string }) => check.id === 'booking_gate')
         ?.status
     ).toBe('disabled');
+  });
+});
+
+describe('who sees the operational details', () => {
+  let app: NestFastifyApplication | undefined;
+
+  afterEach(async () => {
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    await app?.close();
+    app = undefined;
+  });
+
+  const operational = (headers: Record<string, string> = {}) =>
+    app!.inject({
+      method: 'GET',
+      url: '/v1/health/operational',
+      headers
+    });
+  const SUMMARY = {
+    service: 'api',
+    status: 'degraded',
+    liveness: 'alive',
+    readiness: 'ready'
+  };
+  const WITHHELD = { ...SUMMARY, checks: [], firingAlerts: [] };
+  const DEAD_LETTER = { ...BASE, outboxDeadLetterCount: 1 };
+
+  it('does not call the unmeasured default probe healthy', async () => {
+    app = await boot();
+    const body = (await operational(STAFF)).json<{
+      status: string;
+      checks: { id: string; status: string }[];
+      firingAlerts: string[];
+    }>();
+    expect(body.status).not.toBe('healthy');
+    expect(
+      body.checks
+        .filter((check) => check.status === 'unknown')
+        .map((check) => check.id)
+    ).toEqual([
+      'firestore',
+      'calendar_adapter',
+      'outbox_dead_letter',
+      'outbox_age',
+      'candidate_backlog',
+      'calendar_sync',
+      'backup',
+      'iam_alert_integration',
+      'worker'
+    ]);
+    expect(body.firingAlerts).toEqual([]);
+  });
+
+  it('gives the lists to a staff session', async () => {
+    app = await boot(DEAD_LETTER);
+    const response = await operational(STAFF);
+    expect(response.json()).toMatchObject(SUMMARY);
+    expect(response.json<{ checks: unknown[] }>().checks).toHaveLength(12);
+    expect(response.json()).toMatchObject({
+      firingAlerts: ['outbox_dead_letter']
+    });
+  });
+
+  it('keeps the lists and does not authenticate without a session cookie', async () => {
+    const authenticate = vi.fn(signInStaff);
+    app = await boot(DEAD_LETTER, { authenticate });
+    const notStaff: Record<string, string>[] = [
+      {},
+      { cookie: 'unrelated=1' },
+      { cookie: `${CALENDAR_PILOT_COOKIE}=a; ${CALENDAR_PILOT_COOKIE}=b` },
+      { authorization: 'Bearer synthetic-patient-token' },
+      { 'x-return-session': 'synthetic-return-session' }
+    ];
+    for (const headers of notStaff) {
+      const response = await operational(headers);
+      expect(response.statusCode).toBe(200);
+      expect(response.json()).toEqual(WITHHELD);
+    }
+    const head = await app.inject({
+      method: 'HEAD',
+      url: '/v1/health/operational',
+      headers: STAFF
+    });
+    expect(head.statusCode).toBe(200);
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['an expired session', new AuthenticationRequiredError()],
+    ['an unavailable session store', new ServiceUnavailableError()],
+    ['an authenticator that throws', new Error('synthetic failure')]
+  ])('answers 200 without lists for %s', async (_case, error) => {
+    app = await boot(DEAD_LETTER, {
+      authenticate: () => Promise.reject(error)
+    });
+    const response = await operational(STAFF);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(WITHHELD);
+  });
+
+  it('answers 200 without lists when no authenticator is provided', async () => {
+    app = await boot(DEAD_LETTER, null);
+    const response = await operational(STAFF);
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(WITHHELD);
+  });
+
+  it('does not treat a patient identity as staff', async () => {
+    app = await boot(DEAD_LETTER, {
+      authenticate: () =>
+        Promise.resolve({
+          actorId: 'synthetic-patient',
+          actorRole: 'patient',
+          verifiedPatientId: 'synthetic-patient'
+        })
+    });
+    expect((await operational(STAFF)).json()).toEqual(WITHHELD);
+  });
+
+  it('answers when authentication never settles', async () => {
+    let called!: () => void;
+    const seen = new Promise<void>((resolve) => {
+      called = resolve;
+    });
+    app = await boot(DEAD_LETTER, {
+      authenticate: () => {
+        called();
+        return new Promise<never>(() => undefined);
+      }
+    });
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] });
+    const pending = operational(STAFF).then((response) => response);
+    await seen;
+    await vi.advanceTimersByTimeAsync(STAFF_CHECK_TIMEOUT_MS);
+    const response = await pending;
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toEqual(WITHHELD);
+  });
+
+  it('stops verifying a session that keeps failing, still with 200', async () => {
+    const authenticate = vi.fn(() =>
+      Promise.reject(new AuthenticationRequiredError())
+    );
+    app = await boot(DEAD_LETTER, { authenticate });
+    for (let attempt = 0; attempt < 40; attempt += 1)
+      expect((await operational(STAFF)).statusCode).toBe(200);
+    expect(authenticate.mock.calls.length).toBeGreaterThan(0);
+    expect(authenticate.mock.calls.length).toBeLessThan(40);
+  });
+
+  it('never authenticates on health, live or ready', async () => {
+    const authenticate = vi.fn(signInStaff);
+    app = await boot(DEAD_LETTER, { authenticate });
+    for (const url of ['/v1/health', '/v1/health/live', '/v1/health/ready'])
+      expect(
+        (await app.inject({ method: 'GET', url, headers: STAFF })).statusCode
+      ).toBe(200);
+    expect(authenticate).not.toHaveBeenCalled();
+  });
+
+  it('finds the booking authenticator in the real application and marks the answer no-store', async () => {
+    vi.spyOn(
+      InternalTestBookingAuthenticator.prototype,
+      'authenticate'
+    ).mockImplementation(signInStaff);
+    app = await createApplication();
+    await app.init();
+    const response = await operational(STAFF);
+    expect(response.statusCode).toBe(200);
+    expect(response.headers['cache-control']).toBe('private, no-store');
+    expect(response.json<{ checks: unknown[] }>().checks).toHaveLength(12);
   });
 });
