@@ -54,7 +54,8 @@ function requestStyles(documentRef) {
 
 let kind = 'initial';
 let slotId;
-// 從日曆審核帶來的：{ patientId, patientName, candidateId, startsAt }。
+// 從日曆審核帶來的：{ patientId, patientName, candidateId, startsAt, takeover }。
+// takeover：審核頁確認過伺服器會接手那一格（時間不改的話）。
 let suggestion;
 // 接手日曆上手打的事件：{ candidateId, startsAt, read }。時間鎖定為事件的時間；
 // 預填的姓名電話只放在表單欄位裡，不進網址、瀏覽器儲存或 log，離開就清掉。
@@ -86,6 +87,19 @@ const SOURCES = [
 const carried = () => known() !== undefined || takeover !== undefined;
 /** 身分已經由伺服器認得的客人：不再問姓名電話，只送患者 id。 */
 const known = () => suggestion ?? followUp;
+/**
+ * 建立後要交給系統的那一格日曆事件。建議的客人只在審核頁說可以接手、而且時間沒有
+ * 改時才算；伺服器只收時間完全一樣的事件。
+ */
+function takenCandidate({ slots }) {
+  if (takeover !== undefined) return takeover.candidateId;
+  const slot = slots.find(({ id }) => id === slotId);
+  return suggestion?.takeover === true &&
+    slot !== undefined &&
+    Date.parse(slot.startsAt) === Date.parse(suggestion.startsAt)
+    ? suggestion.candidateId
+    : undefined;
+}
 /** 選了回診、還沒說是哪一位：只給名單，不給月曆與其他欄位。 */
 const picking = () =>
   kind === 'follow_up' && known() === undefined && !registering;
@@ -587,7 +601,8 @@ export async function openSuggestion(ctx, detail) {
     patientId: detail.patientId,
     patientName: detail.patientName,
     candidateId: detail.candidateId,
-    startsAt: detail.startsAt
+    startsAt: detail.startsAt,
+    takeover: detail.takeover === true
   };
   ctx.open();
   showForm(ctx);
@@ -722,6 +737,7 @@ function bookingBody(ctx) {
       (input) => input.dataset[key]
     );
   const who = known();
+  const taken = takenCandidate(state);
   const body = {
     slotId,
     bookingKind: kind,
@@ -732,9 +748,7 @@ function bookingBody(ctx) {
     noticeChannel: checked(elements['booking-notice-channel']),
     origin: 'staff',
     // 只送候選編號；事件編號與版本由伺服器在建立預約時自己讀。
-    ...(takeover === undefined
-      ? {}
-      : { calendarCandidateId: takeover.candidateId })
+    ...(taken === undefined ? {} : { calendarCandidateId: taken })
   };
   if (who !== undefined) {
     const record = state.patients?.find((item) => item.id === who.patientId);
@@ -790,13 +804,17 @@ function failed(ctx, error) {
   const field = id && (elements[id] ?? document.getElementById(id));
   const reason = error.message.replace(/[。.]$/, '');
   // 接手被拒絕：伺服器說原因，後面接這一步該怎麼辦。
-  const next =
-    takeover === undefined
-      ? ''
-      : (TAKEOVER_NEXT[takeoverReason(error)] ??
-        (id === 'booking-slot-group'
-          ? '請回審核頁重新整理，或改用「建立預約」另外約。'
-          : ''));
+  let next = '';
+  if (takenCandidate(ctx.state) !== undefined)
+    next = TAKEOVER_NEXT[takeoverReason(error)] ?? '';
+  // 建議的客人在審核頁上是另一顆按鈕，時段也可以在這裡直接改選。
+  if (suggestion !== undefined)
+    next = next.replace(
+      '新增這筆預約',
+      () => `為${suggestion.patientName}建立預約`
+    );
+  else if (takeover !== undefined && next === '' && id === 'booking-slot-group')
+    next = '請回審核頁重新整理，或改用「建立預約」另外約。';
   if (field && !field.matches(':disabled')) {
     if (id === 'booking-slot-group') {
       // 換掉這個時段，並重讀那個月：被約走的不能還留在月曆上。
@@ -846,7 +864,7 @@ async function submit(ctx, event) {
         ctx.state.patients?.find((item) => item.id === who.patientId)?.name);
   const channel = checked(elements['booking-notice-channel']);
   const suggested = suggestion?.candidateId;
-  const takenOver = takeover?.candidateId;
+  const takenOver = takenCandidate(ctx.state);
   // 等回應的時候表單可能已經清掉、換成另一位客人：那時只說結果，不碰表單。
   const mine = round;
   submitting = true;
@@ -881,7 +899,8 @@ async function submit(ctx, event) {
             `已約好：${name ? `${name} ` : ''}${when}。${noteLost ? '備註沒有存到，請打開這一筆補上。' : ''}`,
             noteLost ? 'warning' : 'success'
           );
-        if (suggested !== undefined)
+        // 接手的由員工按「回日曆審核頁」：那一格不用再標記已處理。
+        if (suggested !== undefined && takenOver === undefined)
           window.dispatchEvent(
             new CustomEvent('beauessence:calendar-booking-created', {
               detail: { candidateId: suggested }

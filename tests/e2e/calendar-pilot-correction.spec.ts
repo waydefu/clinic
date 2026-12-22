@@ -3659,6 +3659,7 @@ async function mockTakeover(
   options: {
     candidates?: Record<string, unknown>[];
     blocks?: unknown[];
+    slots?: unknown[];
     notices?: unknown;
     /** Answers the booking POST; the default is a created booking. */
     booking?: (
@@ -3729,7 +3730,8 @@ async function mockTakeover(
             kind: 'initial',
             startsAt: TAKE_START,
             available: true
-          }
+          },
+          ...(options.slots ?? [])
         ]
       });
     if (path === '/v1/schedule')
@@ -3948,6 +3950,112 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
       await expect(page.locator('#booking-name')).toHaveValue(TAKE_NAME);
       await expect(page.locator('#booking-done')).toBeHidden();
     });
+
+  // #864 r1-calendar-1：審核頁帶著接手旗標把建議的客人交過來時，建立後由系統接手
+  // 原本那一格，不會多一格。發送端另外接，這裡先在事件上補旗標。
+  const suggested = () =>
+    takeCandidate({
+      suggestedPatientId: 'patient_opaque_001',
+      suggestedPatientName: TAKE_NAME
+    });
+  async function openSuggested(
+    page: import('@playwright/test').Page,
+    flag = true
+  ) {
+    if (flag)
+      await page.addInitScript(() =>
+        window.addEventListener(
+          'beauessence:calendar-booking-suggestion',
+          (event) => {
+            (event as CustomEvent).detail.takeover = true;
+          },
+          true
+        )
+      );
+    await page.goto(TAKE_REVIEW);
+    await takeCard(page)
+      .getByRole('button', { name: `為${TAKE_NAME}建立預約` })
+      .click();
+    await expect(page.locator('#booking-slot-hint')).toContainText('14:00');
+    await page.locator('#booking-items [data-booking-item]').first().check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
+    await page.locator('#booking-form button[type="submit"]').click();
+  }
+
+  test('建議的客人帶接手旗標：送出候選編號，完成後回審核頁不用再標記', async ({
+    page
+  }) => {
+    const state = await mockTakeover(page, { candidates: [suggested()] });
+    await openSuggested(page);
+    const done = page.locator('#booking-done');
+    await expect(done).toContainText(
+      'Google 日曆上那一格會跟著更新，不會變成兩筆。'
+    );
+    expect(state.bookings).toHaveLength(1);
+    expect(state.bookings[0]).toMatchObject({
+      slotId: 'slot_take_001',
+      onBehalfPatientId: 'patient_opaque_001',
+      calendarCandidateId: 'cand_take_001'
+    });
+    await done.getByRole('button', { name: '回日曆審核頁' }).click();
+    await expect(page.locator('.calendar-pilot-root')).toBeVisible();
+    await expect(page.locator('.calendar-pilot-root')).toContainText(
+      '日曆上原本那一格已交給系統'
+    );
+    await expect(takeCard(page)).toHaveCount(0);
+  });
+
+  test('沒有接手旗標：不送候選編號，照舊請員工標記已處理', async ({ page }) => {
+    const state = await mockTakeover(page, { candidates: [suggested()] });
+    await openSuggested(page, false);
+    await expect(page.locator('.calendar-pilot-root')).toContainText(
+      '請確認後將原本的事件標記為已處理'
+    );
+    expect(state.bookings[0]).not.toHaveProperty('calendarCandidateId');
+  });
+
+  test('建議的客人接手被拒絕：說原因與下一步；改了時間就不接手', async ({
+    page
+  }) => {
+    const other = '2030-09-04T07:00:00.000Z';
+    const state = await mockTakeover(page, {
+      candidates: [suggested()],
+      slots: [
+        {
+          slotId: 'slot_take_002',
+          kind: 'initial',
+          startsAt: other,
+          available: true
+        }
+      ],
+      booking: async (body, route) => {
+        if (body['calendarCandidateId'] === undefined) return false;
+        await route.fulfill({
+          status: 409,
+          json: {
+            error: {
+              code: 'CONFLICT',
+              message: '這一格在日曆上剛被改過，請重新整理後再核准。',
+              reason: 'CALENDAR_TAKEOVER_EVENT_CHANGED'
+            }
+          }
+        });
+        return true;
+      }
+    });
+    await openSuggested(page);
+    await expect(page.locator('#booking-form-status')).toContainText(
+      `再按一次「為${TAKE_NAME}建立預約」`
+    );
+    await page.locator('#slots [data-select-slot="slot_take_002"]').click();
+    await expect(page.locator('#booking-suggestion-label')).toContainText(
+      '建立後 Google 上那一筆要自己刪掉'
+    );
+    await page.locator('#booking-form button[type="submit"]').click();
+    await expect.poll(() => state.bookings.length).toBe(2);
+    expect(state.bookings[1]).toMatchObject({ slotId: 'slot_take_002' });
+    expect(state.bookings[1]).not.toHaveProperty('calendarCandidateId');
+  });
 
   test('a slot taken while the form is open says so and points back to the review page', async ({
     page
