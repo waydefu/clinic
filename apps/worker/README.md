@@ -25,7 +25,7 @@
 2. **外部呼叫**：**在交易之外**。Firestore 會重試交易，若把呼叫放進去，重試就會重複建立
    日曆事件（[ADR-0002](../../docs/adr/0002-calendar-is-a-projection-not-the-lock.md)）。
 3. **結算**：依 `packages/domain/src/outbox.ts` 的 `planOutboxAttempt` 純決策更新，退避與
-   死信的數字也在那裡。
+   死信的次數也在那裡；要移除事件的工作遇到可重試的失敗會一直重試，不進死信。
 
 日曆以 `CalendarPort` 介面隔離。模擬器用 `InMemoryCalendar`；C1 雲端用
 `GoogleCalendarClient`，另外接上標題來源、夜間比對的讀取，以及接手手動事件（接線在

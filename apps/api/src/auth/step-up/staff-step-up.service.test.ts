@@ -187,7 +187,7 @@ describe('enrollment', () => {
         '000000',
         undefined
       )
-    ).rejects.toMatchObject({ apiCode: 'STEP_UP_INVALID' });
+    ).rejects.toBeInstanceOf(ConflictError);
     const wrong = await failure(
       h.service.enrollConfirm(ACTOR, PERMIT, '000000', undefined)
     );
@@ -224,31 +224,36 @@ describe('enrollment', () => {
 });
 
 describe('confirming an enrollment', () => {
-  it('refuses a correct code after the window, and a window that cannot be read', async () => {
+  it('answers a conflict to a correct code after the window, or when the window cannot be read', async () => {
     const h = makeHarness();
     const secret = await h.startEnrollment();
     const pending = h.db.read(`staff_step_up_pending/${ACTOR.actorId}`);
     h.clock.ms += 11 * 60_000;
-    expect(
-      code(
-        await failure(
-          h.service.enrollConfirm(ACTOR, PERMIT, h.pendingCode(secret), 'x')
-        )
-      )
-    ).toBe('STEP_UP_INVALID');
+    await expect(
+      h.service.enrollConfirm(ACTOR, PERMIT, h.pendingCode(secret), 'x')
+    ).rejects.toBeInstanceOf(ConflictError);
     h.clock.ms -= 11 * 60_000;
     h.db.seed(`staff_step_up_pending/${ACTOR.actorId}`, {
       ...pending,
       expiresAt: 'not-a-time-at-all-xx'
     });
-    expect(
-      code(
-        await failure(
-          h.service.enrollConfirm(ACTOR, PERMIT, h.pendingCode(secret), 'x')
-        )
-      )
-    ).toBe('STEP_UP_INVALID');
+    await expect(
+      h.service.enrollConfirm(ACTOR, PERMIT, h.pendingCode(secret), 'x')
+    ).rejects.toBeInstanceOf(ConflictError);
     expect(h.db.docs.has(`staff_step_up_factors/${ACTOR.actorId}`)).toBe(false);
+  });
+
+  it('answers a conflict when the enrollment was already confirmed', async () => {
+    const h = makeHarness();
+    const secret = await h.startEnrollment();
+    const pendingCode = h.pendingCode(secret);
+    await h.service.enrollConfirm(ACTOR, PERMIT, pendingCode, 'x');
+    await expect(
+      h.service.enrollConfirm(ACTOR, PERMIT, pendingCode, 'x')
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(h.db.read(`staff_step_up_factors/${ACTOR.actorId}`)).toMatchObject({
+      status: 'active'
+    });
   });
 
   it('needs its own session to be live when it commits, and binds nothing otherwise', async () => {

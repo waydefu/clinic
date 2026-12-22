@@ -210,7 +210,8 @@ await inspectHtml('/booking', 'patient entry', [
   'id="patient-birth-month"',
   'id="patient-birth-day"',
   'id="patient-nationality-domestic"',
-  '資料只會保存在我這台裝置的瀏覽器'
+  // 這句寫在 patient.html 裡；由 patient-app.js 補上的字，下載的 HTML 看不到。
+  '合成測試預覽｜勿填真實患者或健康資料'
 ]);
 
 record(
@@ -259,7 +260,9 @@ const evidence = {
   kind: 'synthetic-preview-verification',
   generatedAt: new Date().toISOString(),
   previewUrl: baseUrl.href,
+  // The checkout that ran this script, not a value read from the deployment.
   commit,
+  commitSource: 'local checkout',
   conclusion: passed ? 'success' : 'failure',
   checks
 };
@@ -270,7 +273,7 @@ const summary = [
   '',
   `- Conclusion: **${evidence.conclusion}**`,
   `- Preview: ${baseUrl.href}`,
-  `- Commit: \`${commit}\``,
+  `- Local checkout (not read from the deployment): \`${commit}\``,
   `- Generated: ${evidence.generatedAt}`,
   `- Checks: ${checks.length - failures.length}/${checks.length} passed`,
   '',
