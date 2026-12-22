@@ -1,7 +1,9 @@
 import { DomainError } from './errors.js';
 import { assertUtcTimestamp, isUtcIsoTimestamp } from './timestamp.js';
-/** 連續失敗達此次數即進入死信，改由人工處理。 */
+/** 連續失敗達此次數即進入死信，改由人工處理（CAL-PILOT 工作重試）。 */
 export const MAX_ATTEMPTS = 6;
+/** 一般 outbox 工作的同一上限；移除類工作不受此限。 */
+export const OUTBOX_MAX_ATTEMPTS = 12;
 /** 指數退避的基數與上限，避免外部服務故障時把它打得更慘。 */
 export const BASE_BACKOFF_SECONDS = 30;
 export const MAX_BACKOFF_SECONDS = 3600;
@@ -180,7 +182,9 @@ export function isDue(job, now) {
     return (isUtcIsoTimestamp(job.nextAttemptAt) &&
         Date.parse(job.nextAttemptAt) <= Date.parse(now));
 }
-export function planOutboxAttempt(job, outcome, now) {
+export function planOutboxAttempt(job, outcome, now, 
+/** removal：這次要移除外部事件；可重試的失敗永不放棄，超過上限改標需人工。 */
+options = {}) {
     if (job.status === 'completed' || job.status === 'dead_letter') {
         throw new DomainError('INVALID_VALUE', 'A finished outbox job cannot be attempted again.');
     }
@@ -189,20 +193,15 @@ export function planOutboxAttempt(job, outcome, now) {
     if (outcome.kind === 'succeeded') {
         return { status: 'completed', attempts, needsOperator: false };
     }
+    // An empty lastError would make the stored job unreadable later.
+    const lastError = outcome.reason || 'Unknown failure.';
     // 不可重試的錯誤（例如請求本身無效）直接進死信，不浪費退避週期。
-    if (!outcome.retryable) {
+    if (!outcome.retryable ||
+        (options.removal !== true && attempts >= OUTBOX_MAX_ATTEMPTS)) {
         return {
             status: 'dead_letter',
             attempts,
-            lastError: outcome.reason,
-            needsOperator: true
-        };
-    }
-    if (attempts >= MAX_ATTEMPTS) {
-        return {
-            status: 'dead_letter',
-            attempts,
-            lastError: outcome.reason,
+            lastError,
             needsOperator: true
         };
     }
@@ -211,7 +210,9 @@ export function planOutboxAttempt(job, outcome, now) {
         status: 'pending',
         attempts,
         nextAttemptAt,
-        lastError: outcome.reason,
-        needsOperator: false
+        lastError,
+        // Only a removal gets this far past the limit: it goes on retrying, and a
+        // person is told.
+        needsOperator: attempts >= OUTBOX_MAX_ATTEMPTS
     };
 }

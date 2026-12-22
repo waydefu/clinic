@@ -14,7 +14,7 @@ worker 消費 `outbox_jobs`，把預約投影到外部日曆。三件事刻意�
    重複建立日曆事件（ADR-0002）。
 3. **結算**：依 `packages/domain/src/outbox.ts` 的 `planOutboxAttempt` 純決策更新。
 
-退避策略：30 秒起指數成長、上限 1 小時、連續失敗 6 次進死信。不可重試的錯誤
+退避策略：30 秒起指數成長、上限 1 小時、連續失敗 12 次進死信（移除事件的工作不放棄）。不可重試的錯誤
 （例如請求本身無效）直接進死信，不浪費退避週期。
 
 外部日曆以 `CalendarPort` 介面隔離；本機預設使用 `InMemoryCalendar`。Google

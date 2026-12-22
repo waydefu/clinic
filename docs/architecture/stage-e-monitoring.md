@@ -1,6 +1,9 @@
 # Stage E monitoring and operational contract
 
-Status: **engineering complete, not applied.** This file is the human
+Status: **applied to isolated C1 on 2026-09-26, current state not re-read**
+([record](../reviews/2026-09-26-p1-09-monitoring-and-rollback.md)); not applied
+to production. The first line of the block below is the source status string that
+the checks read, not the state of C1. This file is the human
 navigation layer for `packages/domain/src/observability.ts`,
 `infra/monitoring/`, and the SHA-gated module
 `infra/terraform/wp-b4-alerting`. It is not Cloud Run, Firebase, or

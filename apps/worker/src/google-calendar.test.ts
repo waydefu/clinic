@@ -324,7 +324,7 @@ describe('GoogleCalendarClient', () => {
     }
   });
 
-  it('408／429／5xx 可重試；一般 401／403／400 不可重試', async () => {
+  it('408／429／5xx 與 401／403 可重試；400／422 不可重試', async () => {
     const retryableOf = async (status: number, action: 'upsert' | 'cancel') =>
       (
         await codeOf(() =>
@@ -336,9 +336,9 @@ describe('GoogleCalendarClient', () => {
     expect(await retryableOf(500, 'upsert')).toBe(true);
     expect(await retryableOf(503, 'cancel')).toBe(true);
     expect(await retryableOf(429, 'upsert')).toBe(true);
-    expect(await retryableOf(403, 'upsert')).toBe(false);
-    expect(await retryableOf(401, 'cancel')).toBe(false);
+    expect(await retryableOf(403, 'upsert')).toBe(true);
     expect(await retryableOf(400, 'upsert')).toBe(false);
+    expect(await retryableOf(422, 'cancel')).toBe(false);
   });
 
   it.each(['userRateLimitExceeded', 'rateLimitExceeded', 'quotaExceeded'])(
@@ -353,18 +353,143 @@ describe('GoogleCalendarClient', () => {
     }
   );
 
-  it('403 非配額錯誤與無效本文維持不可重試', async () => {
-    const forbidden = await codeOf(() =>
+  it('keeps a 403 about one event out of the calendar-wide faults', async () => {
+    await expect(
       client(
         fakeFetch([403], [calendarErrorBody('forbiddenForNonOrganizer')]).impl
       ).project(request())
-    );
-    const malformed = await codeOf(() =>
-      client(fakeFetch([403], ['not-json']).impl).project(request())
-    );
-    expect(forbidden.retryable).toBe(false);
-    expect(malformed.retryable).toBe(false);
+    ).rejects.toMatchObject({ retryable: true, calendarWide: false });
   });
+
+  it('403 非配額錯誤與無效本文可重試，並標為整本日曆的問題', async () => {
+    for (const body of [
+      calendarErrorBody('insufficientPermissions'),
+      'not-json'
+    ])
+      await expect(
+        client(fakeFetch([403], [body]).impl).project(request())
+      ).rejects.toMatchObject({ retryable: true, calendarWide: true });
+  });
+
+  it('keeps the meaning of a rate-limit 403 and of 400', async () => {
+    const limited = fakeFetch([403], [calendarErrorBody('rateLimitExceeded')]);
+    await expect(client(limited.impl).project(request())).rejects.toMatchObject(
+      { retryable: true, calendarWide: false }
+    );
+    await expect(
+      client(fakeFetch([400]).impl).project(request())
+    ).rejects.toMatchObject({ retryable: false, calendarWide: false });
+  });
+
+  function expiringTokens(statuses: number[]) {
+    const { impl, calls } = fakeFetch(statuses);
+    const rejected: (string | undefined)[] = [];
+    let issued = 1;
+    const calendar = new GoogleCalendarClient({
+      calendarId: 'test-calendar@group.calendar.google.com',
+      getAccessToken: (_signal, stale) => {
+        rejected.push(stale);
+        if (stale === `token_${issued}`) issued += 1;
+        return Promise.resolve(`token_${issued}`);
+      },
+      fetchImpl: impl
+    });
+    const tokens = () => calls.map((call) => call.headers?.['Authorization']);
+    return { calendar, calls, rejected, tokens };
+  }
+
+  it.each(['upsert', 'cancel'] as const)(
+    'renews a rejected token once and retries the %s',
+    async (action) => {
+      const { calendar, rejected, tokens } = expiringTokens([401, 200]);
+      await calendar.project(request({ action }));
+      expect(tokens()).toEqual(['Bearer token_1', 'Bearer token_2']);
+      expect(rejected).toEqual([undefined, 'token_1']);
+    }
+  );
+
+  it('recovers when the call after a renewal still holds the old token', async () => {
+    const { calendar, tokens } = expiringTokens([401, 409, 401, 200]);
+    await calendar.project(request());
+    expect(tokens()).toEqual(
+      ['1', '2', '1', '2'].map((n) => `Bearer token_${n}`)
+    );
+  });
+
+  it('retries a takeover request with a renewed token too', async () => {
+    const { calendar, tokens } = expiringTokens([401, 404]);
+    await expect(calendar.getEvent(calendar.calendarId, KEY)).resolves.toEqual({
+      kind: 'not_found'
+    });
+    expect(tokens()).toEqual(['Bearer token_1', 'Bearer token_2']);
+  });
+
+  it('gives up after the second 401 as a calendar-wide, retryable fault', async () => {
+    const { calendar, calls } = expiringTokens([401, 401, 401]);
+    await expect(calendar.project(request())).rejects.toMatchObject({
+      message: 'Calendar insert failed (401).',
+      retryable: true,
+      calendarWide: true
+    });
+    expect(calls).toHaveLength(2);
+  });
+
+  it('keeps the classification of a failed token renewal', async () => {
+    const calendar = new GoogleCalendarClient({
+      calendarId: 'test-calendar@group.calendar.google.com',
+      getAccessToken: (_signal, stale) =>
+        stale === undefined
+          ? Promise.resolve('token_1')
+          : Promise.reject(
+              new CalendarError('Token exchange failed (403).', true, true)
+            ),
+      fetchImpl: fakeFetch([401]).impl
+    });
+    await expect(calendar.project(request())).rejects.toMatchObject({
+      message: 'Token exchange failed (403).',
+      calendarWide: true
+    });
+  });
+
+  it('asks Google to mail nobody on insert, patch and delete', async () => {
+    const written = fakeFetch([409, 200, 204]);
+    await client(written.impl).project(request());
+    await client(written.impl).project(request({ action: 'cancel' }));
+    expect(
+      written.calls.map((call) => [
+        call.method,
+        new URL(call.url).searchParams.get('sendUpdates')
+      ])
+    ).toEqual([
+      ['POST', 'none'],
+      ['PATCH', 'none'],
+      ['DELETE', 'none']
+    ]);
+  });
+
+  it.each(['service-account', 'cloud-adc'])(
+    'drops the cached %s token once Google has rejected it',
+    async (kind) => {
+      const { impl, calls } = fakeFetch(
+        [200, 200],
+        ['token_1', 'token_2'].map((token) =>
+          JSON.stringify({ access_token: token, expires_in: 3600 })
+        )
+      );
+      const provider =
+        kind === 'cloud-adc'
+          ? createCloudAdcTokenProvider(impl)
+          : createServiceAccountTokenProvider(
+              JSON.stringify(SERVICE_ACCOUNT),
+              impl
+            );
+      await expect(provider()).resolves.toBe('token_1');
+      await expect(provider(undefined, 'token_1')).resolves.toBe('token_2');
+      // A second caller holding the old token gets the new one from the cache.
+      await expect(provider(undefined, 'token_1')).resolves.toBe('token_2');
+      expect(calls).toHaveLength(2);
+    }
+  );
 
   it('網路層錯誤可重試', async () => {
     const throwing = (
@@ -735,14 +860,25 @@ describe('createServiceAccountTokenProvider', () => {
     }
   );
 
-  it.each([400, 401, 403])(
-    '把 token endpoint 永久性 HTTP %s 歸為不可重試',
+  it('把 token endpoint 永久性 HTTP 400 歸為不可重試', async () => {
+    const provider = createServiceAccountTokenProvider(
+      JSON.stringify(SERVICE_ACCOUNT),
+      fakeFetch([400]).impl
+    );
+    await expect(provider()).rejects.toMatchObject({ retryable: false });
+  });
+
+  it.each([401, 403])(
+    'treats token endpoint HTTP %s as a calendar-wide, retryable fault',
     async (status) => {
       const provider = createServiceAccountTokenProvider(
         JSON.stringify(SERVICE_ACCOUNT),
         fakeFetch([status]).impl
       );
-      await expect(provider()).rejects.toMatchObject({ retryable: false });
+      await expect(provider()).rejects.toMatchObject({
+        retryable: true,
+        calendarWide: true
+      });
     }
   );
 

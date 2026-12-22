@@ -214,14 +214,20 @@ describe('POST /v1/calendar-session over HTTP', () => {
     expect(run.create).not.toHaveBeenCalled();
   });
 
-  // Types without a body parser are refused by Fastify before the route runs.
-  it.each(['multipart/form-data; boundary=x', 'application/jsonp'])(
-    'never reaches sign-in with a %s body',
-    async (contentType) => {
+  // Fastify refuses these before the route runs.
+  it.each([
+    ['a multipart/form-data', 'multipart/form-data; boundary=x', VALID],
+    ['an application/jsonp', 'application/jsonp', VALID],
+    ['an oversized', 'application/json', 'x'.repeat(1_100_000)]
+  ])(
+    'refuses %s body as invalid input before sign-in',
+    async (_label, contentType, idToken) => {
       const run = await boot();
-      const body = JSON.stringify({ idToken: VALID });
-      const response = await run.send(contentType, body);
-      expect(response.statusCode).toBeGreaterThanOrEqual(400);
+      const response = await run.send(contentType, JSON.stringify({ idToken }));
+      expect(response.statusCode).toBe(400);
+      expect(response.json()).toMatchObject({
+        error: { code: 'VALIDATION_FAILED' }
+      });
       expect(response.headers['set-cookie']).toBeUndefined();
       expect(run.create).not.toHaveBeenCalled();
     }

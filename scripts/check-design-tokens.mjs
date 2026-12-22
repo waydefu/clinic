@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import process from 'node:process';
@@ -790,6 +790,11 @@ export function planTokenReview(sheets) {
   return { violations, debt };
 }
 
+/** 沒有登記的樣式表。漏登記的檔案可以隨便寫死顏色，而檢查照樣全綠。 */
+export function unregisteredStylesheets(fileNames, sheets) {
+  return fileNames.filter((name) => name.endsWith('.css') && !sheets.has(name));
+}
+
 async function main() {
   const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
   const publicDir = join(repoRoot, 'apps', 'web', 'public');
@@ -812,7 +817,10 @@ async function main() {
     workbenchDaily,
     workbenchFollowup,
     workbenchBooking,
-    workbenchWeek
+    workbenchWeek,
+    slotCalendar,
+    consultantUi,
+    intakePrint
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -826,7 +834,10 @@ async function main() {
     read('workbench-daily.css'),
     read('workbench-followup.css'),
     read('workbench-booking.css'),
-    read('workbench-week.css')
+    read('workbench-week.css'),
+    read('slot-calendar.css'),
+    read('consultant-ui.css'),
+    read('intake-print.css')
   ]);
 
   const base = definedTokens(styles);
@@ -899,6 +910,36 @@ async function main() {
         full: true
       }
     ],
+    // slot-calendar.css（選時段的月曆）與 consultant-ui.css（諮詢師欄位）都在用到時才
+    // 載入，同樣在 workbench.css 之後。
+    [
+      'slot-calendar.css',
+      {
+        source: slotCalendar,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(slotCalendar)
+        ]),
+        full: true
+      }
+    ],
+    [
+      'consultant-ui.css',
+      {
+        source: consultantUi,
+        scope: new Set([
+          ...withBase(workbench),
+          ...definedTokens(consultantUi)
+        ]),
+        full: true
+      }
+    ],
+    // intake-print.css 是列印例外：白紙黑字、pt 與 mm 是刻意的，不跟著主題變。
+    // 仍然檢查有沒有用到未定義的 token。
+    [
+      'intake-print.css',
+      { source: intakePrint, scope: definedTokens(intakePrint), full: false }
+    ],
     // clinic-booking.css 同樣與 styles.css 一起載入（患者頁的視覺橋接層），而且
     // 2026-10-19 起還與 brand-tokens.css 一起載入，所以 --brand-* 也在它的作用域內。
     [
@@ -955,6 +996,10 @@ async function main() {
   ]);
 
   const { violations, debt } = planTokenReview(sheets);
+  for (const name of unregisteredStylesheets(await readdir(publicDir), sheets))
+    violations.push(
+      `${name}: 沒有登記——請在 scripts/check-design-tokens.mjs 的 sheets 加上這份樣式表`
+    );
 
   let failed = false;
   if (violations.length > 0) {
