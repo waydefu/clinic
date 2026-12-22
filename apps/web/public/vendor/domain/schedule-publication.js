@@ -1,7 +1,8 @@
 import { planAuditEvent } from './audit.js';
+import { taipeiCalendarDate } from './booking-horizon.js';
 import { DomainError } from './errors.js';
 import { assertIdempotencyContext, planIdempotencyRecord } from './idempotency.js';
-import { assertScheduleValid, assertScheduleVersionMatches, planSlots, scheduleImpact } from './schedule.js';
+import { assertScheduleValid, assertScheduleVersionMatches, overlappingExtraOpenDates, planSlots, scheduleImpact } from './schedule.js';
 import { assertUtcTimestamp } from './timestamp.js';
 /**
  * Plans a schedule publication.
@@ -22,6 +23,12 @@ export function planSchedulePublication(request, current, existingSlots, appoint
     if (current.publishedHasClosures === true &&
         request.draft.closures === undefined) {
         throw new DomainError('SCHEDULE_VERSION_CONFLICT', 'The published schedule has closures this draft does not carry; reload before publishing.');
+    }
+    // Checked for every date from today on, not only the generated window: an
+    // overlap further out would surface only once its date came into range.
+    const overlapping = overlappingExtraOpenDates(request.draft, taipeiCalendarDate(request.requestedAt));
+    if (overlapping.length > 0) {
+        throw new DomainError('SCHEDULE_INTERVALS_OVERLAP', `Extra opening hours overlap the weekly hours on ${overlapping.join(', ')}.`);
     }
     const slots = planSlots(request.draft, existingSlots, request.slotGeneration);
     const orphaned = scheduleImpact(appointments, request.draft, request.requestedAt);

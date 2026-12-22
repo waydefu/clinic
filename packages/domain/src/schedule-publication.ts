@@ -3,6 +3,7 @@ import {
   type AuditContext,
   type AuditEventV2
 } from './audit.js';
+import { taipeiCalendarDate } from './booking-horizon.js';
 import type { SlotSnapshot } from './booking-transaction.js';
 import { DomainError } from './errors.js';
 import {
@@ -14,6 +15,7 @@ import {
 import {
   assertScheduleValid,
   assertScheduleVersionMatches,
+  overlappingExtraOpenDates,
   planSlots,
   scheduleImpact,
   type Schedule,
@@ -80,6 +82,19 @@ export function planSchedulePublication(
     throw new DomainError(
       'SCHEDULE_VERSION_CONFLICT',
       'The published schedule has closures this draft does not carry; reload before publishing.'
+    );
+  }
+
+  // Checked for every date from today on, not only the generated window: an
+  // overlap further out would surface only once its date came into range.
+  const overlapping = overlappingExtraOpenDates(
+    request.draft,
+    taipeiCalendarDate(request.requestedAt)
+  );
+  if (overlapping.length > 0) {
+    throw new DomainError(
+      'SCHEDULE_INTERVALS_OVERLAP',
+      `Extra opening hours overlap the weekly hours on ${overlapping.join(', ')}.`
     );
   }
 

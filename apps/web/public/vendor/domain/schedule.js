@@ -203,21 +203,53 @@ function blockedSetsOf(schedule) {
         follow_up: new Set(schedule.blockedTimes?.follow_up ?? [])
     };
 }
-/** 某一天實際營業的時間段：休診例外清空該日，加開例外併入每週設定。 */
+/** 每週設定裡，某一天平常的營業時段（不看例外）。 */
+function weeklyIntervalsOn(schedule, date) {
+    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+    return (schedule.weeklyAvailability.find((entry) => entry.weekday === weekday)
+        ?.intervals ?? []);
+}
+/**
+ * 從 `fromDate` 起，加開時段和當天平常的營業時段重疊的日期（剛好相接不算）。
+ *
+ * 發布時要擋下這些日期。不放進 `assertScheduleValid`：讀取已發布的班表也會呼叫
+ * 它，舊資料裡的一天重疊不能讓整份班表讀不出來。
+ */
+export function overlappingExtraOpenDates(schedule, fromDate) {
+    return schedule.dateExceptions
+        .filter((entry) => entry.kind === 'extra_open' &&
+        entry.date >= fromDate &&
+        weeklyIntervalsOn(schedule, entry.date).some((weekly) => (entry.intervals ?? []).some((extra) => extra.startLocalTime < weekly.endLocalTime &&
+            weekly.startLocalTime < extra.endLocalTime)))
+        .map((entry) => entry.date)
+        .sort();
+}
+/**
+ * 某一天實際營業的時間段：休診例外清空該日，加開例外併入每週設定。
+ *
+ * 已發布的資料可能有重疊的加開，這裡合併成一段，不讓一天的錯使整份時段讀不到。
+ * 只合併真正重疊的；剛好相接的維持兩段，否則交界會多出原本沒有的時段。
+ */
 function effectiveIntervals(schedule, date) {
     const exception = schedule.dateExceptions.find((entry) => entry.date === date);
     if (exception?.kind === 'closed')
         return [];
-    const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
-    const weekly = schedule.weeklyAvailability.find((entry) => entry.weekday === weekday)
-        ?.intervals ?? [];
-    const combined = exception?.kind === 'extra_open'
-        ? [...weekly, ...(exception.intervals ?? [])]
-        : weekly;
-    if (combined.length === 0)
-        return [];
-    assertIntervals(combined);
-    return [...combined].sort((left, right) => left.startLocalTime.localeCompare(right.startLocalTime));
+    const combined = [
+        ...weeklyIntervalsOn(schedule, date),
+        ...(exception?.kind === 'extra_open' ? (exception.intervals ?? []) : [])
+    ].sort((left, right) => left.startLocalTime.localeCompare(right.startLocalTime));
+    const merged = [];
+    for (const interval of combined) {
+        const last = merged.at(-1);
+        if (last === undefined || interval.startLocalTime >= last.endLocalTime)
+            merged.push(interval);
+        else if (interval.endLocalTime > last.endLocalTime)
+            merged[merged.length - 1] = {
+                startLocalTime: last.startLocalTime,
+                endLocalTime: interval.endLocalTime
+            };
+    }
+    return merged;
 }
 /** 某天的關閉時段（分鐘區間）。 */
 function closedRangesOn(schedule, date) {

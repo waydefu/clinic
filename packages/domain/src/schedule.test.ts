@@ -8,6 +8,7 @@ import {
   assertScheduleVersionMatches,
   assertSlotOnPublishedSchedule,
   followUpGridTimes,
+  overlappingExtraOpenDates,
   planSlots,
   scheduleImpact,
   SLOT_MINUTE_MARKS,
@@ -264,6 +265,77 @@ describe('planSlots', () => {
   });
 });
 
+// 週六平常 10:00–18:00；2030-04-06 是週六，在 generation 的 21 天之外。
+const withExtraOpen = (
+  date: string,
+  startLocalTime: string,
+  endLocalTime: string
+): Schedule => ({
+  ...schedule,
+  dateExceptions: [
+    { date, kind: 'extra_open', intervals: [{ startLocalTime, endLocalTime }] }
+  ]
+});
+const clocksOn = (target: Schedule, date: string, kind: string) =>
+  planSlots(target, [], { startDate: date, dayCount: 1 })
+    .filter((slot) => slot.kind === kind)
+    .map(localClock);
+
+describe('extra opening that overlaps the weekly hours', () => {
+  it('reads a stored overlap as one longer day instead of failing', () => {
+    const stored = withExtraOpen('2030-04-06', '09:00', '11:00');
+    const longer: Schedule = {
+      ...schedule,
+      weeklyAvailability: [
+        {
+          weekday: 6,
+          intervals: [{ startLocalTime: '09:00', endLocalTime: '18:00' }]
+        }
+      ]
+    };
+    for (const kind of ['initial', 'follow_up'])
+      expect(clocksOn(stored, '2030-04-06', kind)).toEqual(
+        clocksOn(longer, '2030-04-06', kind)
+      );
+    expect(followUpGridTimes(stored, '2030-04-06')).toEqual(
+      followUpGridTimes(longer, '2030-04-06')
+    );
+  });
+
+  it('keeps a contained extra opening from shortening or doubling the day', () => {
+    const inside = withExtraOpen('2030-04-06', '11:00', '12:00');
+    expect(clocksOn(inside, '2030-04-06', 'initial')).toEqual(
+      clocksOn(schedule, '2030-04-06', 'initial')
+    );
+  });
+
+  // 09:45 的回診要到 10:15 才結束，跨過交界；合併相接的兩段會多出這一格。
+  it('leaves two adjoining spans apart, so no slot crosses the seam', () => {
+    const adjoining = withExtraOpen('2030-04-06', '09:00', '10:00');
+    expect(clocksOn(adjoining, '2030-04-06', 'follow_up')).toEqual([
+      '09:15',
+      ...clocksOn(schedule, '2030-04-06', 'follow_up')
+    ]);
+    expect(overlappingExtraOpenDates(adjoining, '2030-01-01')).toEqual([]);
+  });
+
+  it('names every overlapping date from the given day on', () => {
+    const target: Schedule = {
+      ...schedule,
+      dateExceptions: [
+        ...withExtraOpen('2030-04-13', '17:30', '19:00').dateExceptions,
+        ...withExtraOpen('2030-04-06', '09:00', '11:00').dateExceptions,
+        ...withExtraOpen('2030-01-05', '09:00', '11:00').dateExceptions,
+        { date: '2030-04-20', kind: 'closed' }
+      ]
+    };
+    expect(overlappingExtraOpenDates(target, '2030-01-06')).toEqual([
+      '2030-04-06',
+      '2030-04-13'
+    ]);
+  });
+});
+
 describe('followUpGridTimes', () => {
   it('returns the bookable follow-up times for a trading day', () => {
     const wednesday = followUpGridTimes(schedule, '2030-01-02');
@@ -304,6 +376,22 @@ describe('planSchedulePublication', () => {
       [],
       overrides.appointments ?? []
     );
+
+  // 只檢查產生的那幾天會放行更遠的重疊；日期進入範圍後整份時段才讀不到。
+  it('refuses an overlapping extra opening beyond the generated window', () => {
+    const run = () =>
+      publish({ draft: withExtraOpen('2030-04-06', '09:00', '11:00') });
+    expect(codeOf(run)).toBe('SCHEDULE_INTERVALS_OVERLAP');
+    expect(run).toThrow(/2030-04-06/);
+  });
+
+  it('allows an adjoining extra opening and one already in the past', () => {
+    for (const draft of [
+      withExtraOpen('2030-04-06', '09:00', '10:00'),
+      withExtraOpen('2026-07-18', '09:00', '11:00')
+    ])
+      expect(publish({ draft }).publishedVersion).toBe(2);
+  });
 
   it('bumps the version and records the change of scale in audit', () => {
     const plan = publish();
