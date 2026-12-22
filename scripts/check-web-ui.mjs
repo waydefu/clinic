@@ -9,6 +9,7 @@ import {
   linkedStylesheets,
   reviewSafeArea,
   safeAreaPages,
+  tagAttributes,
   usesSharedConfirmDialog
 } from './web-ui-rules.mjs';
 import {
@@ -489,23 +490,46 @@ const allowedControls = new Set([
   'delegation-label',
   'delegation-secret'
 ]);
-for (const control of files.adminShell.matchAll(
-  /<(?:input|select)\b[^>]*\bid="([^"]+)"[^>]*>/gi
-)) {
-  if (!allowedControls.has(control[1]))
-    failures.push(`Unexpected modular admin input: ${control[1]}.`);
+// Controls that are registered by `name` because they carry no id.
+const allowedControlNames = new Set([
+  // Radio pair in the batch cancel bar: who asked for the change. Not patient data.
+  'batchChangeRequestedBy'
+]);
+// Every control matching `tags` needs a registered id, or, without an id, a
+// registered name. A control with neither fails.
+function checkControls(html, tags, ids, names, label) {
+  for (const [tag] of html.matchAll(
+    new RegExp(`<(?:${tags})\\b[^>]*>`, 'gi')
+  )) {
+    const attributes = tagAttributes(tag);
+    const id = attributes.get('id');
+    const registered =
+      id === undefined ? names.has(attributes.get('name')) : ids.has(id);
+    if (!registered)
+      failures.push(
+        `Unexpected ${label}: ${id ?? attributes.get('name') ?? tag}.`
+      );
+  }
 }
+checkControls(
+  files.adminShell,
+  'input|select',
+  allowedControls,
+  allowedControlNames,
+  'modular admin input'
+);
 const allowedTextareas = new Set([
   'announcement-body',
   'maintenance-body',
   'release-summary'
 ]);
-for (const control of files.adminShell.matchAll(
-  /<textarea\b[^>]*\bid="([^"]+)"[^>]*>/gi
-)) {
-  if (!allowedTextareas.has(control[1]))
-    failures.push(`Unexpected modular admin textarea: ${control[1]}.`);
-}
+checkControls(
+  files.adminShell,
+  'textarea',
+  allowedTextareas,
+  new Set(),
+  'modular admin textarea'
+);
 const allowedPatientControls = new Set([
   'patient-name',
   'patient-phone',
@@ -530,12 +554,13 @@ const allowedPatientControls = new Set([
   // 與櫃台的 noteText 分開——否則櫃台一按「修改備註」就會把患者寫的話蓋掉。
   'patient-note'
 ]);
-for (const control of files.patientHtml.matchAll(
-  /<(?:input|select|textarea)\b[^>]*\bid="([^"]+)"[^>]*>/gi
-)) {
-  if (!allowedPatientControls.has(control[1]))
-    failures.push(`Unexpected patient data input: ${control[1]}.`);
-}
+checkControls(
+  files.patientHtml,
+  'input|select|textarea',
+  allowedPatientControls,
+  new Set(),
+  'patient data input'
+);
 // ---------------------------------------------------------------------------
 // JS 注入的輸入欄位也要受管（2026-07-27，自動檢查缺口 F-3）。
 //
