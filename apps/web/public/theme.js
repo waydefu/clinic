@@ -30,6 +30,22 @@
     if (meta !== null) meta.setAttribute('content', THEME_COLORS[theme]);
   };
 
+  // JS 在跑：樣式先藏「線上預約暫時無法顯示」。主模組（或它用到的檔案）載不到、
+  // 或一開始就出錯，才拿掉標記讓它出現。載入失敗的事件不冒泡，要在 capture 階段聽。
+  const root = document.documentElement;
+  root.toggleAttribute('data-js', true);
+  window.addEventListener(
+    'error',
+    ({ target }) => {
+      if (
+        target === window ||
+        (target instanceof HTMLScriptElement && target.type === 'module')
+      )
+        root.removeAttribute('data-js');
+    },
+    true
+  );
+
   apply(storedPreference());
   media.addEventListener('change', () => apply(storedPreference()));
 

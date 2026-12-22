@@ -32,6 +32,7 @@ test.describe('JavaScript 未執行時的後備', () => {
     const text = await page.locator('body').innerText();
     expect(text).toContain('臺北市松山區光復北路112號2樓');
     expect(text).toContain('門診時間');
+    expect(text).not.toContain('正在載入');
     // 而且要說清楚為什麼看不到預約流程，不能只是一塊聯絡資訊。
     expect(text).toContain('JavaScript');
   });
@@ -80,6 +81,7 @@ test.describe('模組載入失敗', () => {
       page.locator('#booking-fallback a[href="tel:+886225771314"]')
     ).toBeVisible();
     await expect(page.locator('#booking-management-open')).toBeDisabled();
+    await expect(page.getByText('正在載入預約頁，請稍候。')).toBeHidden();
   });
 });
 
@@ -112,6 +114,35 @@ test.describe('預約後備文案不閃現', () => {
     const log = await fallbackLog(page);
     expect(log.length).toBeGreaterThan(0);
     expect(log.every((hidden) => hidden)).toBe(true);
+  });
+
+  // web-patient-4：慢網路時主模組還在下載，不能先叫客人改打電話。
+  test('主模組還沒下載完時說正在載入，不先出現後備文案', async ({ page }) => {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/patient-app(?:\.[a-z0-9-]+)?\.js/i, async (route) => {
+      await held;
+      await route.continue();
+    });
+    await page.goto('/booking', { waitUntil: 'commit' });
+    const loading = page.getByText('正在載入預約頁，請稍候。');
+    await expect(loading).toBeVisible();
+    await expect(page.locator('#booking-fallback')).toBeHidden();
+    release();
+    await expect(page.locator('#patient-title')).toBeVisible();
+    await expect(loading).toBeHidden();
+    await expect(page.locator('#booking-fallback')).toBeHidden();
+  });
+
+  test('主模組用到的檔案下載不到時，後備文案會出現', async ({ page }) => {
+    await page.route(/\/tag-picker(?:\.[a-z0-9-]+)?\.js/i, (route) =>
+      route.abort()
+    );
+    await page.goto('/booking');
+    await expect(page.locator('#booking-fallback')).toBeVisible();
+    await expect(page.getByText('正在載入預約頁，請稍候。')).toBeHidden();
   });
 
   // booking-7：JS 已經在跑時，後備區塊那句「需要 JavaScript」是錯的；

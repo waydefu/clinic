@@ -152,6 +152,17 @@ export const WP_B4_IMMEDIATE_ALERTS = Object.freeze([
 function check(id, status) {
     return { id, status };
 }
+function probed(value, isBad, bad = 'degraded') {
+    if (value === 'not_probed')
+        return 'unknown';
+    return isBad(value) ? bad : 'ok';
+}
+function calendarSyncStatus(input) {
+    const signals = [input.calendarSyncStale, input.calendarGoneRecoveryNeeded];
+    if (signals.includes(true))
+        return 'degraded';
+    return signals.includes('not_probed') ? 'unknown' : 'ok';
+}
 export function evaluateOperationalHealth(input) {
     const checks = [
         check('process', input.processAlive ? 'ok' : 'unhealthy'),
@@ -167,19 +178,13 @@ export function evaluateOperationalHealth(input) {
                 : 'unknown'),
         check('required_config', input.requiredConfigPresent ? 'ok' : 'unhealthy'),
         check('booking_gate', input.bookingGateEnabled ? 'ok' : 'disabled'),
-        check('outbox_dead_letter', input.outboxDeadLetterCount > 0 ? 'degraded' : 'ok'),
-        check('outbox_age', input.outboxOldestAgeSeconds >= OUTBOX_AGE_ALERT_SECONDS
-            ? 'degraded'
-            : 'ok'),
-        check('candidate_backlog', input.candidateBacklog >= CANDIDATE_BACKLOG_ALERT_THRESHOLD
-            ? 'degraded'
-            : 'ok'),
-        check('calendar_sync', input.calendarSyncStale || input.calendarGoneRecoveryNeeded
-            ? 'degraded'
-            : 'ok'),
-        check('backup', input.backupFailed ? 'unhealthy' : 'ok'),
-        check('iam_alert_integration', input.iamAlertIntegrated ? 'ok' : 'degraded'),
-        check('worker', input.workerDegraded ? 'degraded' : 'ok')
+        check('outbox_dead_letter', probed(input.outboxDeadLetterCount, (count) => count > 0)),
+        check('outbox_age', probed(input.outboxOldestAgeSeconds, (seconds) => seconds >= OUTBOX_AGE_ALERT_SECONDS)),
+        check('candidate_backlog', probed(input.candidateBacklog, (backlog) => backlog >= CANDIDATE_BACKLOG_ALERT_THRESHOLD)),
+        check('calendar_sync', calendarSyncStatus(input)),
+        check('backup', probed(input.backupFailed, (failed) => failed, 'unhealthy')),
+        check('iam_alert_integration', probed(input.iamAlertIntegrated, (integrated) => !integrated)),
+        check('worker', probed(input.workerDegraded, (degraded) => degraded))
     ];
     const liveness = input.processAlive ? 'alive' : 'dead';
     const readiness = input.processAlive &&
@@ -188,7 +193,8 @@ export function evaluateOperationalHealth(input) {
         ? 'ready'
         : 'not_ready';
     const unhealthy = checks.some((item) => item.status === 'unhealthy');
-    const degraded = checks.some((item) => item.status === 'degraded');
+    // Unknown is not healthy: nobody looked.
+    const degraded = checks.some((item) => item.status === 'degraded' || item.status === 'unknown');
     const status = !input.processAlive
         ? 'unhealthy'
         : unhealthy
@@ -214,11 +220,13 @@ export function firingImmediateAlerts(input, counts) {
     if (counts &&
         counts.bookingTransactionFailure >= BOOKING_WRITE_FAILURE_ALERT_THRESHOLD)
         firing.push('persistent_firestore_transaction_failure');
-    if (input.backupFailed || (counts && counts.backupFailure >= 1))
+    if (input.backupFailed === true || (counts && counts.backupFailure >= 1))
         firing.push('backup_failure');
-    if (input.outboxDeadLetterCount >= DEAD_LETTER_ALERT_THRESHOLD)
+    if (input.outboxDeadLetterCount !== 'not_probed' &&
+        input.outboxDeadLetterCount >= DEAD_LETTER_ALERT_THRESHOLD)
         firing.push('outbox_dead_letter');
-    if (input.outboxOldestAgeSeconds >= OUTBOX_AGE_ALERT_SECONDS)
+    if (input.outboxOldestAgeSeconds !== 'not_probed' &&
+        input.outboxOldestAgeSeconds >= OUTBOX_AGE_ALERT_SECONDS)
         firing.push('excessive_outbox_age');
     if (counts && counts.iamSetIamPolicy >= 1)
         firing.push('iam_setiampolicy');
