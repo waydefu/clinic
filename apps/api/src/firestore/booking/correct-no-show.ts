@@ -1,3 +1,5 @@
+import { FieldValue } from 'firebase-admin/firestore';
+
 import { DomainReasonError } from '../../platform/errors/api-error.js';
 import {
   assertIdempotencyContext,
@@ -222,7 +224,17 @@ export async function correctNoShow(
     }
     transaction.update(appointmentRef, {
       status: plan.nextStatus,
-      updatedAt: plan.updatedAt
+      updatedAt: plan.updatedAt,
+      // The round may have moved to another visit since the no-show. The
+      // booking joins the current round, or the two would contradict.
+      ...(followUpStateRef === undefined
+        ? {}
+        : {
+            sourceAppointmentId:
+              followUpState?.sourceAppointmentId ?? FieldValue.delete(),
+            sourceFollowUpId:
+              followUpState?.sourceFollowUpId ?? FieldValue.delete()
+          })
     });
     if (
       patientGuardRef !== undefined &&
