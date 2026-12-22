@@ -144,10 +144,15 @@ export const patientCancelledAppointments = (state, now = Date.now()) =>
  * 客人自己改期（P25）：規則同上。`patientRescheduledAt` 由伺服器只在客人本人改期時
  * 寫入，診所改的沒有這個欄位。
  */
-export const patientRescheduled = (item, now = Date.now()) =>
+export const movedByPatient = (item, now = Date.now()) =>
   item.status === 'confirmed' &&
   now - Date.parse(item.patientRescheduledAt) <= PATIENT_CHANGE_VISIBLE_MS &&
   taipeiDate(item.startsAt) >= taipeiDate(now);
+
+/** 提醒的件數與清單的「客人自己改期」：過了時間還沒處理的，只算在「還沒處理」那一類。 */
+export const patientRescheduled = (item, now = Date.now()) =>
+  movedByPatient(item, now) &&
+  Date.parse(item.startsAt) >= now - OVERDUE_MINUTES * 60_000;
 
 export const patientRescheduledAppointments = (state, now = Date.now()) =>
   state.appointments
