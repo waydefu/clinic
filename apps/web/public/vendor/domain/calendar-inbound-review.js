@@ -1,4 +1,4 @@
-import { OPEN_STATUSES } from './appointment-rules.js';
+import { isReschedulableStatus, OPEN_STATUSES } from './appointment-rules.js';
 import { FREE_PROJECTED_STATUSES, isOnBookingKindGrid } from './calendar-projection.js';
 import { isRole } from './roles.js';
 /**
@@ -90,8 +90,9 @@ export function planCalendarInboundDetection(input) {
         };
     }
     const changedFields = [];
-    if (input.proposedStartsAt !== undefined &&
-        input.proposedStartsAt !== input.liveAppointment.startsAt)
+    // An event with no readable time was turned into an all-day one: it differs
+    // from the booking too, and staff can only keep the clinic's time.
+    if (input.proposedStartsAt !== input.liveAppointment.startsAt)
         changedFields.push('startsAt', 'endsAt');
     if (changedFields.length === 0)
         return { action: 'skip_echo' };
@@ -104,17 +105,21 @@ export function planCalendarInboundDetection(input) {
     };
 }
 /**
- * Whether the candidate can no longer be applied to the appointment's status.
- * A finished or cancelled appointment is never moved from Calendar, so only
- * the open statuses that reschedule and cancel accept stay approvable, even
- * when the candidate recorded that same terminal status. A candidate that
- * recorded a status is also stale as soon as the live status differs; one
- * that recorded none (written before the status was recorded) cannot show a
- * change and relies on the open-status rule alone.
+ * Whether the clinic changed the appointment's status after the Calendar change
+ * was detected. A candidate that recorded no status (written before the status
+ * was recorded) cannot show a change; a finished appointment then counts as
+ * changed, because the candidate may have been opened while it was still open.
  */
 function isAppointmentStatusStale(expectedStatus, liveStatus) {
-    return (!OPEN_STATUSES.includes(liveStatus) ||
-        (expectedStatus !== undefined && liveStatus !== expectedStatus));
+    return expectedStatus === undefined
+        ? !OPEN_STATUSES.includes(liveStatus)
+        : liveStatus !== expectedStatus;
+}
+/** Whether the booking command behind the candidate accepts this status. */
+function acceptsCandidate(changeType, liveStatus) {
+    return changeType === 'delete'
+        ? OPEN_STATUSES.includes(liveStatus)
+        : isReschedulableStatus(liveStatus);
 }
 export function planCalendarCandidateReview(input) {
     if (!canReviewCalendarCandidate(input.role))
@@ -148,6 +153,18 @@ export function planCalendarCandidateReview(input) {
             outcome: 'conflict',
             nextStatus: 'superseded',
             reason: 'stale',
+            mutateAppointment: false,
+            auditAction: CALENDAR_INBOUND_AUDIT_ACTIONS.superseded
+        };
+    }
+    // An arrived or finished visit keeps its time. Nothing in the clinic changed
+    // since the detection, so the card stays open as a conflict: "keep the
+    // clinic's time" is what puts the Google event back.
+    if (!acceptsCandidate(input.candidate.changeType, input.liveAppointment.status)) {
+        return {
+            outcome: 'conflict',
+            nextStatus: 'conflict',
+            reason: 'status_not_changeable',
             mutateAppointment: false,
             auditAction: CALENDAR_INBOUND_AUDIT_ACTIONS.superseded
         };

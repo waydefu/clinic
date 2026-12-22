@@ -22,8 +22,9 @@ import { replayOf, snapshotOf } from './booking-writes.js';
  * the only thing to take back is the phone entry of a start still ahead.
  *
  * Deliberately left alone: the appointment's `contact`. Arriving closed an open
- * "call the patient" task; the closed record does not keep what was open, so
- * the correction does not guess it back.
+ * "call the patient" task, but the closed record does not say whether the
+ * arrival or the patient's own change closed it, so the correction does not
+ * reopen it: a patient not yet told of a new time must be called by hand.
  */
 export async function correctArrival(
   booking: BookingContext,

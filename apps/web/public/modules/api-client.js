@@ -61,6 +61,10 @@ function valueOf(error, key) {
 }
 
 export class ApiClientError extends Error {
+  /**
+   * @param {string} message
+   * @param {{ code?: string, retryable?: boolean, correlationId?: string, reason?: string, cause?: unknown }} [options]
+   */
   constructor(
     message,
     {
@@ -170,7 +174,9 @@ export function httpTransportError({
 function offlineError() {
   return new ApiClientError('目前沒有網路連線，請確認連線後重試。', {
     code: 'SERVICE_UNAVAILABLE',
-    retryable: true
+    retryable: true,
+    // 這一次根本沒有送出請求；其他可重試的錯誤都是結果不明。
+    reason: 'OFFLINE'
   });
 }
 

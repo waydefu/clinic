@@ -794,6 +794,49 @@ export const CHECK_LINT_COMMAND = 'corepack pnpm run check:lint';
 export const EXPECTED_CAPTURE_CONFIG_SCRIPT =
   'tsc --noEmit --skipLibCheck --module ESNext --moduleResolution Bundler --target ES2022 --types node playwright.screenshots.config.ts';
 
+/**
+ * Every command `verify` runs, in order. CI trusts `verify`, so dropping one
+ * from package.json has to show up as a second, deliberate edit here.
+ */
+export const VERIFY_COMMANDS = Object.freeze([
+  'node scripts/check-structure.mjs',
+  'corepack pnpm run check:clinic-freeze',
+  'corepack pnpm run check:architecture',
+  'corepack pnpm run check:ui',
+  'corepack pnpm run check:pages',
+  'corepack pnpm run check:tokens',
+  'corepack pnpm run check:docs',
+  'corepack pnpm run check:governance',
+  'corepack pnpm run check:e2e-groups',
+  'corepack pnpm run check:secrets',
+  'corepack pnpm run check:format',
+  'corepack pnpm run check:capture-config',
+  'corepack pnpm run check:types',
+  'corepack pnpm run check:populations',
+  'corepack pnpm run check:web-types',
+  'corepack pnpm run check:lint',
+  'corepack pnpm run check:sync',
+  'corepack pnpm run check:perf',
+  'corepack pnpm run test:unit'
+]);
+
+export function reviewVerifyCommands(packageJson) {
+  const actual = (packageJson.scripts?.verify ?? '').split(' && ');
+  const errors = [
+    ...VERIFY_COMMANDS.filter((command) => !actual.includes(command)).map(
+      (command) => `verify no longer runs "${command}"`
+    ),
+    ...actual
+      .filter((command) => !VERIFY_COMMANDS.includes(command))
+      .map((command) => `verify runs "${command}", which is not listed`)
+  ];
+  if (errors.length === 0 && actual.join() !== VERIFY_COMMANDS.join())
+    errors.push('verify runs its commands in a different order');
+  return errors.map(
+    (error) => `${error}; update VERIFY_COMMANDS if this is intended`
+  );
+}
+
 export function reviewVerifyOrdering(packageJson) {
   const verifyScript = packageJson.scripts?.verify ?? '';
   const captureConfigIndex = verifyScript.indexOf(CAPTURE_CONFIG_COMMAND);
@@ -934,7 +977,10 @@ export function reviewContainerInventory({ fileNames, workflowText }) {
 
 if (isDirectInvocation && !requiredFilesMissing) {
   const packageJson = JSON.parse(await readFile('package.json', 'utf8'));
-  const verifyOrderErrors = reviewVerifyOrdering(packageJson);
+  const verifyOrderErrors = [
+    ...reviewVerifyCommands(packageJson),
+    ...reviewVerifyOrdering(packageJson)
+  ];
   const dockerfileTexts = await readContainerDockerfiles();
   const nodeEngineErrors = reviewNodeEngine({
     enginesNode: packageJson.engines?.node,

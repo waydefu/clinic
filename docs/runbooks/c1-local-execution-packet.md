@@ -2,6 +2,9 @@
 
 **Type:** local ADC/CLI packet. Not production.
 C1 foundation apply + smoke PASSed on `beauessence-clinic-stg-c1a01`.
+**Historical:** this packet is the first C1 bootstrap. Do not use it to open a
+later window; see
+[`c1-internal-test-run/README.md`](../../infra/terraform/c1-internal-test-run/README.md).
 **Date:** 2026-09-11
 Lookup SHA: `git rev-parse HEAD` (tree SHA that GitHub
 `Verification evidence` passed — not a path-filtered
@@ -18,8 +21,9 @@ gcloud CLI login and Application Default Credentials are **different**.
 
 - C0 `completed`; C1 `completed` / `granted`; C2 `granted` (not C2 PASS)
 - Isolated project `beauessence-clinic-stg-c1a01` in `asia-east1`
-- Confirm `node scripts/sequential-c-gate.mjs --c1-smoke` still PASSes
-  before treating a later SHA as C1
+- `node scripts/sequential-c-gate.mjs --c1-smoke` applies only to a fresh, empty
+  C1 project. On the current project it cannot PASS: later stages added
+  Firestore, Identity Platform, Cloud Run and secret versions.
 - Billing account **currency is TWD** (C0-ENG-REC). A USD account
   rejects `specified_amount.currency_code = TWD`.
 - Caller can create a billing budget (`billing.budgets.create` on that
@@ -155,7 +159,7 @@ node scripts/c1-smoke-evidence.mjs /tmp/c1-smoke.json
 ```
 
 Expected JSON fields: `projectId`, `region`, `enabledApis`, `iamRoles`
-(terraform-ci SA only; the nine current C1 role inventory, not proof of
+(terraform-ci SA only; the seven current C1 role inventory, not proof of
 least privilege; see the source-only operation map in
 [`c1-foundation/README.md`](../../infra/terraform/c1-foundation/README.md)),
 `wifPoolId` (`c1-github`), `terraformCiSa` (`c1-terraform-ci`),

@@ -21,6 +21,8 @@ function passingSnapshot(overrides = {}) {
     alertPolicies: [
       {
         displayName: 'C1 IAM SetIamPolicy',
+        enabled: true,
+        notificationChannels: ['projects/synthetic/notificationChannels/1'],
         conditions: [
           {
             conditionThreshold: {
@@ -65,6 +67,28 @@ describe('evaluateInternalTestMonitoring', () => {
     expect(result.ok).toBe(false);
     expect(result.issues.join('\n')).toMatch(/alert policy/);
     expect(result.issues.join('\n')).toMatch(/exact-SHA packet/);
+  });
+
+  it('needs one matching policy that is on and has somewhere to notify', () => {
+    const [good] = passingSnapshot().alertPolicies;
+    const off = { ...good, enabled: false };
+    const silent = { ...good, notificationChannels: [] };
+    const unset = { ...good, notificationChannels: undefined };
+    const inspect = (alertPolicies) =>
+      evaluateInternalTestMonitoring(
+        assembleInternalTestMonitoringEvidence(
+          passingSnapshot({ alertPolicies })
+        )
+      );
+    for (const policies of [[off], [silent], [unset], [off, silent]]) {
+      const result = inspect(policies);
+      expect(result.ok).toBe(false);
+      expect(result.issues.join('\n')).toMatch(/enabled.*notification channel/);
+    }
+    // A disabled copy listed first must not hide the working one.
+    expect(inspect([off, good]).ok).toBe(true);
+    // Only an explicit false means off.
+    expect(inspect([{ ...good, enabled: undefined }]).ok).toBe(true);
   });
 
   it('refuses staging project ids', () => {
