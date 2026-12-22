@@ -800,3 +800,76 @@ test.describe('followup page: the doctor wants a follow-up, not booked yet', () 
     await expect(page.locator('#booking-patient')).toBeHidden();
   });
 });
+
+// #864 web-booking-modules-1：看診超過一週就不在預約清單裡，只剩「要聯絡的客人」這一列。
+test.describe('followup page: booking from the call list', () => {
+  const LONG_AGO: Contact = {
+    ...contact('patient_c', {
+      reason: 'follow_up_unbooked',
+      appointmentId: 'appointment_eight_days_ago',
+      serviceIds: ['service_snoring'],
+      dueAt: hours(72),
+      patient: { name: '林雅婷', phone: '0922333444' }
+    }),
+    target: { kind: 'follow_up', id: 'patient_c' }
+  };
+
+  for (const width of [320, 1280])
+    test(`看診是 8 天前的客人，從清單直接約回診（${width}）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const server = await serve(page, { contacts: [LONG_AGO], rows: [] });
+      await open(page);
+      const customer = followRow(page, 'patient_c');
+      await customer.getByRole('button', { name: '幫林雅婷約回診' }).click();
+      await expect(page.locator('#booking-section')).toBeVisible();
+      const known = page.locator('#booking-returning .booking-known');
+      await expect(known).toContainText('林雅婷');
+      await expect(known).toContainText('0922333444');
+      await expect(known).toContainText('醫師希望');
+      await expect(page.locator('#booking-patient')).toBeHidden();
+      await expect(
+        page.locator('#booking-items [data-booking-item="service_snoring"]')
+      ).toBeChecked();
+      await page.locator('#booking-notice-channel [value="phone"]').check();
+      await chooseCalendarSlot(page.locator('#slots'));
+      const reads = server.reads.contacts;
+      await page.locator('#booking-form button[type="submit"]').click();
+      await expect(page.locator('#booking-done')).toContainText(
+        '已約好：林雅婷'
+      );
+      const sent = server.posted.filter((item) => item.path === '/v1/bookings');
+      expect(sent).toHaveLength(1);
+      expect(sent[0]!.body).toMatchObject({
+        bookingKind: 'follow_up',
+        onBehalfPatientId: 'patient_c',
+        serviceId: 'service_snoring'
+      });
+      // 回到回診頁會重讀清單，不留著剛約好的客人。
+      await showPanel(page, 'follow-up-section');
+      await expect.poll(() => server.reads.contacts).toBeGreaterThan(reads);
+    });
+
+  test('建立預約填到一半時先問；之後自己打開建立預約，不會又冒出那位客人', async ({
+    page
+  }) => {
+    await serve(page, { contacts: [LONG_AGO], rows: [] });
+    await open(page);
+    await showPanel(page, 'booking-section');
+    await page.locator('#booking-name').fill('王美玲');
+    await showPanel(page, 'follow-up-section');
+    await followRow(page, 'patient_c')
+      .getByRole('button', { name: '幫林雅婷約回診' })
+      .click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: '先不要' })
+      .click();
+    await expect(page.locator('#booking-name')).toHaveValue('王美玲');
+    await showPanel(page, 'overview');
+    await showPanel(page, 'booking-section');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(page.locator('#booking-name')).toHaveValue('王美玲');
+  });
+});
