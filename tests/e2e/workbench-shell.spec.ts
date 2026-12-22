@@ -3,11 +3,14 @@ import { expect, test, type Page } from '@playwright/test';
 import {
   createBooking,
   login,
+  openCard,
   STORAGE_KEY,
   showAllAppointments,
+  showPanel,
   switchRole,
   waitForScrollIdle
 } from './support/workbench.js';
+import { serve, visit } from './support/followup.js';
 
 // 工作臺外框：每個頁面一個面板、舊網址仍可用、所有跳轉都先換到對的面板。
 
@@ -297,6 +300,74 @@ test('今日提醒彈窗：患者自己取消一列，按了換到找預約並�
     'cancelled'
   );
   await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
+});
+
+test.describe('線上資料', () => {
+  test.use({ viewport: { width: 1280, height: 900 } });
+
+  async function openToday(page: Page) {
+    await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
+    const row = (id: string, name: string, time: string) =>
+      visit(id, {
+        status: 'confirmed',
+        startsAt: new Date(`2030-10-16T${time}:00+08:00`).toISOString(),
+        endsAt: new Date(`2030-10-16T${time}:30+08:00`).toISOString(),
+        patient: { name, phone: '0912345678' }
+      });
+    await serve(page, {
+      rows: [
+        row('appointment_a', '王美玲', '15:00'),
+        row('appointment_b', '陳志豪', '16:00')
+      ]
+    });
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'overview');
+  }
+
+  test('甲的卡片有沒存的備註，按乙的「改期」再選「繼續填」，不會在甲的卡片裡打開改期', async ({
+    page
+  }) => {
+    await openToday(page);
+    const today = page.locator('#today-list');
+    const a = today.locator('[data-appointment-card="appointment_a"]');
+    await openCard(a);
+    await a.locator('.appt-note-input').fill('請提早到');
+    await today
+      .locator('[data-appointment-card="appointment_b"]')
+      .getByRole('button', { name: '改期 陳志豪' })
+      .click();
+    await page
+      .getByRole('dialog', { name: '收起來嗎？' })
+      .getByRole('button', { name: '繼續填' })
+      .click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await expect(a.locator('.appt-note-input')).toHaveValue('請提早到');
+    await expect(
+      page.locator('form[data-reschedule-form]:visible')
+    ).toHaveCount(0);
+  });
+
+  test('正在填的時候讀到新資料：更新時間不往前，說明填完後會更新', async ({
+    page
+  }) => {
+    await openToday(page);
+    const line = page.locator('#sync-text');
+    await showPanel(page, 'appointments-section');
+    await expect(line).toHaveText('資料更新於 14:00');
+    // 先開始填再撥時鐘：還在路上的更新才不會在 14:05 換上畫面。
+    await page.locator('#appointment-search').fill('王');
+    await page.clock.setFixedTime(new Date('2030-10-16T14:05:00+08:00'));
+    await page.locator('#sync-refresh').dispatchEvent('click');
+    await expect(line).toHaveText(
+      '有新資料，填完或取消勾選後會更新。資料更新於 14:00'
+    );
+    await page.locator('#appointment-search').fill('');
+    await page.locator('#appointment-search').blur();
+    await expect(line).toHaveText('資料更新於 14:05');
+  });
 });
 
 test.describe('櫃台', () => {
