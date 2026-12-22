@@ -35,16 +35,22 @@ export function finishDownloadsBeforeLeaving(page: Page): void {
     }
   };
 
+  // WebKit 偶爾漏報請求結束（實測是開頁的那一個）。頁面載好了，開頁請求和上一頁
+  // 留下的請求就不可能還在下載；不清掉的話，之後每次換頁都會白等到上限。
+  const leave = async <T>(navigate: () => Promise<T>): Promise<T> => {
+    await settled();
+    const before = [...pending];
+    const response = await navigate();
+    for (const request of before) pending.delete(request);
+    for (const request of pending)
+      if (request.isNavigationRequest()) pending.delete(request);
+    return response;
+  };
+
   const goto = page.goto.bind(page);
-  page.goto = async (...args) => {
-    await settled();
-    return goto(...args);
-  };
+  page.goto = (...args) => leave(() => goto(...args));
   const reload = page.reload.bind(page);
-  page.reload = async (...args) => {
-    await settled();
-    return reload(...args);
-  };
+  page.reload = (...args) => leave(() => reload(...args));
 }
 
 export const test = base.extend({
