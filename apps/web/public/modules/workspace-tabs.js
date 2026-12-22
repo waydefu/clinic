@@ -173,7 +173,7 @@ export function initWorkspaceTabs({ onDenied, onPanel } = {}) {
  * getState()／setState(next)／setClient(client)／setServerAuthority(authority)，
  * 以及 loadStaffServerAuthority、resolveApiClient、isApi、
  * enforceRoleDomBoundary、render、initWorkspaceTabs、message、elements、
- * activateBusinessView。
+ * activateBusinessView、onBootFailed。
  */
 export async function bootStaffWorkbench(workbench) {
   try {
@@ -259,5 +259,7 @@ export async function bootStaffWorkbench(workbench) {
       error instanceof Error ? error.message : '無法載入工作臺。',
       'error'
     );
+    // 工作臺還沒打開時，上面那則訊息跟著外框一起藏著，看不到。
+    workbench.onBootFailed?.(error);
   }
 }
