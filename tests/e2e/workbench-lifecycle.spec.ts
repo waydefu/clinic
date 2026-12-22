@@ -1,5 +1,6 @@
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
+import { expect, test } from './support/test';
 import {
   STORAGE_KEY,
   chooseCalendarSlot,
@@ -1796,6 +1797,78 @@ test.describe('C1 線上登出', () => {
     await login.click();
     await expect(googleLogin(page)).toBeVisible();
     await expect(card).toBeHidden();
+  });
+
+  // 登入有效、但第一次讀資料失敗，或有開機檔下載不到：先前整頁空白，沒有原因也沒有
+  // 按鈕（#863 web-workbench-1）。
+  const bootFailed = (page: Page) =>
+    page.getByRole('main', { name: '工作臺打不開' });
+
+  for (const width of [320, 375, 1280])
+    test(`第一次讀資料回 503 時說明原因，按「重新載入」就回來（${width}px）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await openC1Workbench(page);
+      const slots = '**/v1/slots*';
+      await page.route(slots, (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+        })
+      );
+      await page.reload();
+      const card = bootFailed(page);
+      await expect(card.getByRole('alert')).toHaveText(
+        '讀不到資料，可能是網路或系統不穩。請按「重新載入」；一直不行請找主管。',
+        { timeout: 20_000 }
+      );
+      await expect(page.locator('.app-shell')).toBeHidden();
+      expect(
+        await page.evaluate(() => document.documentElement.scrollWidth)
+      ).toBeLessThanOrEqual(width);
+
+      await page.unroute(slots);
+      await card.getByRole('button', { name: '重新載入' }).click();
+      await expect(page.locator('.app-shell')).toBeVisible();
+      await expect(card).toHaveCount(0);
+    });
+
+  for (const file of ['online-panels', 'consultant-ui', 'workbench-sync'])
+    test(`開機檔 ${file} 下載不到時說明原因，不留空白頁`, async ({ page }) => {
+      await openC1Workbench(page);
+      await page.route(`**/modules/${file}*.js`, (route) => route.abort());
+      await page.reload();
+      const card = bootFailed(page);
+      await expect(card.getByRole('alert')).toContainText(
+        '沒有載入完成，可能是網路不穩。'
+      );
+      await expect(
+        card.getByRole('button', { name: '重新載入' })
+      ).toBeVisible();
+    });
+
+  test('讀資料失敗時，登入畫面與登出未完成不會被「工作臺打不開」蓋住', async ({
+    page
+  }) => {
+    await openC1Workbench(page);
+    let failed = 0;
+    await page.route('**/v1/slots*', (route) => {
+      failed += 1;
+      return route.fulfill({ status: 400, json: {} });
+    });
+    await page.evaluate(() => sessionStorage.setItem('calPilotOut', '1'));
+    await page.reload();
+    await expect(recoveryPanel(page)).toBeVisible();
+    await expect(bootFailed(page)).toHaveCount(0);
+
+    await page.evaluate(() => sessionStorage.clear());
+    await page.evaluate(() => sessionStorage.setItem('e2eSeeded', '1'));
+    failed = 0;
+    await page.reload();
+    await expect(googleLogin(page)).toBeVisible();
+    await expect.poll(() => failed).toBeGreaterThan(0);
+    await expect(bootFailed(page)).toBeHidden();
   });
 
   for (const viewport of [

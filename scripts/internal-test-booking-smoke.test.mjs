@@ -18,6 +18,7 @@ import {
   runInternalTestBookingSmokeCli,
   smokeInternalTestBooking
 } from './internal-test-booking-smoke.mjs';
+import { REQUEST_TIMEOUT_MS } from './request-deadline.mjs';
 
 function probesWithStatus(status) {
   return INTERNAL_TEST_SMOKE_PROBES.map((probe) => ({
@@ -379,6 +380,45 @@ describe('runInternalTestBookingSmokeCli', () => {
     });
     expect(code).toBe(1);
     expect(stderr).toMatch(/production default is not OFF/);
+  });
+
+  it('fails with the method and path when a probe never answers', async () => {
+    vi.useFakeTimers();
+    try {
+      const fetchImpl = vi.fn((url) =>
+        String(url).endsWith('/v1/slots')
+          ? new Promise(() => {})
+          : Promise.resolve({ status: 503 })
+      );
+      let stderr = '';
+      const completion = runInternalTestBookingSmokeCli({
+        argv: [PREVIEW],
+        stdout: { write() {} },
+        stderr: {
+          write(chunk) {
+            stderr += chunk;
+          }
+        },
+        fetchImpl
+      });
+      await vi.advanceTimersByTimeAsync(REQUEST_TIMEOUT_MS);
+      await expect(
+        Promise.race([completion, Promise.resolve('still waiting')])
+      ).resolves.toBe(2);
+      expect(stderr).toMatch(/GET \/v1\/slots got no answer: .*timed out/);
+      expect(fetchImpl).toHaveBeenCalledTimes(2);
+      expect(fetchImpl.mock.calls[1][1].signal.aborted).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('names the method and path when a probe cannot connect', async () => {
+    await expect(
+      smokeInternalTestBooking(PREVIEW, () =>
+        Promise.reject(new TypeError('fetch failed'))
+      )
+    ).rejects.toThrow('POST /v1/bookings got no answer: fetch failed');
   });
 
   it('selects --expect-api and returns sanitized evidence', async () => {
