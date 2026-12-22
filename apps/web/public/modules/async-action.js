@@ -48,7 +48,8 @@ export async function runPendingAction({
     };
   }
 
-  const originalLabel = control?.textContent;
+  // 圖示也要留著，只存文字會把它弄丟。
+  const original = [...(control?.childNodes ?? [])];
   if (control !== undefined) {
     control.disabled = true;
     control.dataset.busy = 'true';
@@ -72,7 +73,7 @@ export async function runPendingAction({
     if (control !== undefined) {
       control.disabled = false;
       delete control.dataset.busy;
-      control.textContent = originalLabel;
+      control.replaceChildren(...original);
     }
   }
 }

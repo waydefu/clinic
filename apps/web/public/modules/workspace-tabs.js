@@ -92,8 +92,12 @@ export function applyWorkspacePanel({
   // 否則放在頁首正下方一行。
   const syncLine = document.getElementById('sync-line');
   const slot = activePanel?.querySelector('[data-sync-slot]');
-  if (slot != null) slot.append(syncLine);
-  else activePanel?.querySelector('.section-heading')?.after(syncLine);
+  const head = activePanel?.querySelector('.section-heading');
+  // 已經在位置上就不搬：搬動會讓按著的「重新整理資料」失去焦點。
+  if (slot != null) {
+    if (slot.lastElementChild !== syncLine) slot.append(syncLine);
+  } else if (head != null && head.nextElementSibling !== syncLine)
+    head.after(syncLine);
   draw?.(activeId);
   // 換頁後把焦點帶到該區標題，鍵盤與報讀使用者才不會停在導覽列上。
   const heading = document.getElementById(

@@ -129,20 +129,16 @@ export function overdueAppointments(state, now = Date.now()) {
  */
 const PATIENT_CHANGE_VISIBLE_MS = 72 * 3_600_000;
 
-export function patientCancelledAppointments(state, now = Date.now()) {
-  const today = taipeiDate(now);
-  return state.appointments
-    .filter((item) => {
-      // 缺漏或壞掉的時間戳解析成 NaN，比較為假，不算。
-      return (
-        item.status === 'cancelled' &&
-        now - Date.parse(item.patientCancelledAt) <=
-          PATIENT_CHANGE_VISIBLE_MS &&
-        taipeiDate(item.startsAt) >= today
-      );
-    })
+// 缺漏或壞掉的時間戳解析成 NaN，比較為假，不算。
+export const patientCancelled = (item, now = Date.now()) =>
+  item.status === 'cancelled' &&
+  now - Date.parse(item.patientCancelledAt) <= PATIENT_CHANGE_VISIBLE_MS &&
+  taipeiDate(item.startsAt) >= taipeiDate(now);
+
+export const patientCancelledAppointments = (state, now = Date.now()) =>
+  state.appointments
+    .filter((item) => patientCancelled(item, now))
     .map((item) => item.id);
-}
 
 /**
  * 客人自己改期（P25）：規則同上。`patientRescheduledAt` 由伺服器只在客人本人改期時
