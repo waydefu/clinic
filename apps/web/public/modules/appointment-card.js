@@ -262,17 +262,22 @@ const signature = (state, appointment) => {
     decision?.current
   ])}`;
 };
-// 這台剛建立的預約。
+// 這台自己建立的預約。
 const booked = new Set();
-// 只差「這是不是最新的指示」，或約好的回診是這台自己約的：按鈕要換，但沒有人改過
-// 這筆，不用提醒。
-const sameWords = (one, two) => {
-  const words = (seen) =>
-    seen.replace(/\n.*$/, (part) => {
-      const [status, visit] = JSON.parse(part);
-      return JSON.stringify([status, booked.has(visit) ? null : visit]);
-    });
-  return words(one) === words(two);
+/** 剛約成一筆；約的是回診時，重讀後才會出現在來源那一筆的回診決定上。 */
+export const noteOwnBooking = (id) => booked.add(id);
+// 只差「這是不是最新的指示」，或剛約好的回診是這台自己約的：按鈕要換，但沒有人改過
+// 這筆，不用提醒。原本就約好的那一筆不見了，是別人取消的，照常提醒。
+const sameWords = (now, before) => {
+  const [booking, decision] = now.split('\n');
+  const [oldBooking, oldDecision] = before.split('\n');
+  const [status, visit] = JSON.parse(decision);
+  const [oldStatus, oldVisit] = JSON.parse(oldDecision);
+  return (
+    booking === oldBooking &&
+    status === oldStatus &&
+    (visit === oldVisit || (oldVisit === null && booked.has(visit)))
+  );
 };
 const bookingPart = (seen) => seen.slice(0, seen.indexOf('\n'));
 
@@ -670,10 +675,8 @@ function describeFocus(detail) {
  * 就不說「被別人改過」（畫面驗收 12/18：在回診頁登錄後切回找預約，卡片誤報）。
  * 只放過回診決定的變化：預約本身也變了，是別人的修改一起讀回來了（背景同步、另一個
  * 分頁），照常提醒並換上最新的備註，免得按「儲存」洗掉別人寫的（審查 12/18）。
- * `created`＝這次建立的預約；約的是回診時，重讀後才會出現在來源那一筆上。
  */
-export function noteOwnWrite(created) {
-  if (created !== undefined) booked.add(created);
+export function noteOwnWrite() {
   if (current === undefined) return;
   const state = current.deps.getState();
   const appointment = state?.appointments?.find(

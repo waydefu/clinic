@@ -1151,39 +1151,41 @@ test.describe('followup page: register a follow-up and book it', () => {
       await form.locator('select[name="status"]').selectOption('required');
       await chooseCalendarSlot(form.locator('[data-slot-host]'));
       await form.locator('select[name="noticeChannel"]').selectOption('phone');
-      let answer!: () => void;
-      const held = new Promise<void>((resolve) => (answer = resolve));
-      await page.route(/\/v1\/bookings(\?.*)?$/, async (route) => {
-        if (route.request().method() === 'GET') await held;
-        await route.fallback();
-      });
+      // 約好以後重讀，來源那一筆會記著約到哪一筆。
+      const reread = () => {
+        const source = server.rows[0]!;
+        const patient = { name: '重讀後的客人', phone: '0912000222' };
+        source.patient = patient;
+        source.followUp.scheduledAppointmentId = 'appointment_followup_new';
+        server.rows.push(
+          visit('appointment_followup_new', {
+            patient,
+            status: 'confirmed',
+            bookingKind: 'follow_up',
+            slotId: 'slot_followup_open',
+            patientId: source.patientId,
+            startsAt: hours(72),
+            endsAt: hours(72.5)
+          })
+        );
+      };
       await form.getByRole('button', { name: '儲存回診指示' }).click();
       await expect(page.locator('#status')).toContainText('回診已預約');
-      // 重讀之後，來源那一筆會記著約到哪一筆。
-      server.rows[0]!.followUp.scheduledAppointmentId =
-        'appointment_followup_new';
-      const patient = { name: '重讀後的客人', phone: '0912000222' };
-      server.rows[0]!.patient = patient;
-      server.rows.push(
-        visit('appointment_followup_new', {
-          patient,
-          status: 'confirmed',
-          bookingKind: 'follow_up',
-          slotId: 'slot_followup_open',
-          patientId: 'patient_appointment_visit_one',
-          startsAt: hours(72),
-          endsAt: hours(72.5)
-        })
-      );
-      const reread = page.waitForResponse(/\/v1\/bookings\?/);
+      // 等存檔後的背景重讀結束，下一次按更新才會讀到新的內容。
+      const refresh = async () => {
+        await page.locator('#sync-refresh').click();
+        await expect(page.locator('#sync-said')).not.toBeEmpty();
+      };
+      await refresh();
       if (order === '之前') {
-        answer();
-        await reread;
-        await page.waitForTimeout(300);
+        reread();
+        await refresh();
       }
       await showPanel(page, 'appointments-section');
-      answer();
-      await page.locator('#sync-refresh').click();
+      if (order === '之後') {
+        reread();
+        await refresh();
+      }
       await expect(card).toContainText('重讀後的客人');
       await expect(card.locator('[data-follow-up-book]')).toHaveCount(0);
       await expect(card.locator('[data-card-updated]')).toBeHidden();
