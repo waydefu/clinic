@@ -2812,6 +2812,9 @@ test.describe('M 捲動與動效', () => {
           `[data-appointment-card]:not([data-appointment-card="${targetId}"])`
         )
         .first();
+      // 前面按「看這一筆」時工作臺自己也亮了那一列，1.6 秒後會把清單上所有列的提示
+      // 一起收掉；等它收完再加，否則這裡加的會被同一次收掉。
+      await expect(page.locator('.appt-row.is-flash')).toHaveCount(0);
       await flashed.evaluate((element) => element.classList.add('is-flash'));
       await flashed.locator('.appt-line').hover();
       await expect

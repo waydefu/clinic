@@ -2131,7 +2131,7 @@ document.addEventListener('focusin', (event) => {
       event.target,
       event.target
         .closest('[data-workspace-panel]')
-        ?.querySelector('.booking-dock, .st-dock')
+        ?.querySelector('.booking-dock, .st-dock, .batch-bar:not([hidden])')
     );
   if (
     !elements['notification-popover'].hidden &&

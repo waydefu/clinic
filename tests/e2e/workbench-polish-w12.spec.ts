@@ -1,12 +1,16 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Locator, type Page } from '@playwright/test';
+
+import { serve, visit } from './support/followup.js';
 
 import {
   STORAGE_KEY,
+  chooseCalendarSlot,
   createBooking,
   login,
   openCard,
   setWorkbenchTime,
-  showAllAppointments
+  showAllAppointments,
+  showPanel
 } from './support/workbench.js';
 
 // W12 工作臺外觀修正（F-W12-18、19、20、21、28、29）的回歸斷言。合成資料，無真實個資。
@@ -259,4 +263,375 @@ test('F-W12-42 狀態列清空後看不見、不擋點擊，報讀器仍聽得�
   await expect(
     page.getByRole('status').filter({ hasText: '已儲存。' })
   ).toHaveCount(1);
+});
+
+// ---- 樣式修正（#863 web-css-1～13）：線上模式、今天 14:00、十二筆預約 ----
+
+const ROW_NAMES =
+  '王美玲 陳志豪 林淑芬 黃俊傑 張雅婷 李建國 吳佩珊 劉家豪 蔡宜君 楊文彬 許惠雯 鄭明哲'.split(
+    ' '
+  );
+
+const row = (id: string, name: string, startsAt: string, status: string) =>
+  visit(id, {
+    status,
+    startsAt: new Date(startsAt).toISOString(),
+    endsAt: new Date(Date.parse(startsAt) + 30 * 60_000).toISOString(),
+    patient: { name, phone: '0912345678' }
+  });
+
+/** 第一筆過了時間還沒處理、第二筆已到診，其餘已約；明天 15:00 有兩筆長名字重疊。 */
+async function openOnline(page: Page, panel: string, theme = 'light') {
+  await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
+  await page.addInitScript(
+    (value) => window.localStorage.setItem('beauessence_theme', value),
+    theme
+  );
+  const first = Date.parse('2030-10-16T13:00:00+08:00');
+  await serve(page, {
+    rows: [
+      ...ROW_NAMES.map((name, index) =>
+        row(
+          `appointment_${index}`,
+          name,
+          new Date(first + index * 30 * 60_000).toISOString(),
+          index === 1 ? 'arrived' : 'confirmed'
+        )
+      ),
+      ...['歐陽測試一二', '司馬相如佳偶天成'].map((name, index) =>
+        row(
+          `appointment_long_${index}`,
+          name,
+          '2030-10-17T15:00:00+08:00',
+          'confirmed'
+        )
+      )
+    ]
+  });
+  await login(page, 'front', {
+    fresh: true,
+    path: '/staff?internalTestBooking=1'
+  });
+  await expect(page.locator('html')).toHaveAttribute('data-theme', theme);
+  await showPanel(page, panel);
+}
+
+/** 每一段字對它底下的底色，漸層取最差的一端；回傳不到 4.5:1 的。 */
+const lowContrast = (scope: Locator) =>
+  scope.evaluate((root) => {
+    const canvas = document.createElement('canvas').getContext('2d')!;
+    const parse = (value: string) => {
+      canvas.clearRect(0, 0, 1, 1);
+      canvas.fillStyle = value;
+      canvas.fillRect(0, 0, 1, 1);
+      return [...canvas.getImageData(0, 0, 1, 1).data];
+    };
+    const light = (rgb: number[]) => {
+      const [r, g, b] = rgb.map((value) => {
+        const part = value / 255;
+        return part <= 0.04045 ? part / 12.92 : ((part + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * r! + 0.7152 * g! + 0.0722 * b!;
+    };
+    const ratio = (a: number[], b: number[]) => {
+      const [high, low] = [light(a), light(b)].sort((m, n) => n - m);
+      return (high! + 0.05) / (low! + 0.05);
+    };
+    const under = (start: Element): number[][] => {
+      for (let node: Element | null = start; node; node = node.parentElement) {
+        const { backgroundImage, backgroundColor } = getComputedStyle(node);
+        const stops = backgroundImage.includes('gradient')
+          ? (backgroundImage.match(/(?:rgba?|color)\([^)]*\)/g) ?? [])
+          : [];
+        if (stops.length > 0) return stops.map(parse);
+        const color = parse(backgroundColor);
+        if (color[3]! > 250) return [color];
+      }
+      return [[255, 255, 255, 255]];
+    };
+    return [root, ...root.querySelectorAll('*')].flatMap((node) => {
+      const text = [...node.childNodes]
+        .filter((child) => child.nodeType === Node.TEXT_NODE)
+        .map((child) => child.textContent!.trim())
+        .join('');
+      const box = node.getBoundingClientRect();
+      // 停用的按鈕不在對比規則內。
+      if (
+        text === '' ||
+        box.width < 2 ||
+        box.height < 2 ||
+        !node.checkVisibility() ||
+        node.closest(':disabled') !== null
+      )
+        return [];
+      const color = parse(getComputedStyle(node).color);
+      const worst = Math.min(...under(node).map((base) => ratio(color, base)));
+      return worst < 4.5 ? [`${text} ${worst.toFixed(2)}`] : [];
+    });
+  });
+
+for (const [width, height] of [
+  [320, 568],
+  [375, 667],
+  [667, 375]
+] as const)
+  test(`勾選預約後批次列三顆按鈕同一列，不蓋住鍵盤焦點 ${width}×${height}`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width, height });
+    await openOnline(page, 'appointments-section');
+    await page.locator('.row-select').first().check();
+    const bar = page.locator('#appointment-batch-bar');
+    await expect(bar).toBeVisible();
+    const tops = await bar
+      .locator('.batch-actions button')
+      .evaluateAll((buttons) =>
+        buttons.map((button) => Math.round(button.getBoundingClientRect().top))
+      );
+    expect(tops).toHaveLength(3);
+    expect(new Set(tops).size).toBe(1);
+
+    await page.locator('.row-select').first().focus();
+    for (let step = 0; step < 24; step += 1) {
+      await page.keyboard.press('Tab');
+      // 讓開的捲動在下一格畫面才發生。
+      await expect
+        .poll(
+          () =>
+            page.evaluate(() => {
+              const focused = document.activeElement!;
+              const batch = document.querySelector('#appointment-batch-bar')!;
+              if (batch.contains(focused)) return '';
+              const a = focused.getBoundingClientRect();
+              const b = batch.getBoundingClientRect();
+              return a.bottom > b.top + 1 && a.top < b.bottom
+                ? focused.outerHTML.slice(0, 120)
+                : '';
+            }),
+          { message: '焦點被批次列蓋住' }
+        )
+        .toBe('');
+    }
+  });
+
+test('電腦版「今日提醒」彈窗在清單上面，每一處都點得到彈窗', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await openOnline(page, 'overview');
+  await page.evaluate(() => window.scrollTo(0, 250));
+  await page.locator('#nav-bell').click();
+  const popover = page.locator('#notification-popover');
+  await expect(popover).toBeVisible();
+  const missed = await popover.evaluate((pop) => {
+    const box = pop.getBoundingClientRect();
+    const out: string[] = [];
+    for (let x = box.left + 16; x < box.right - 16; x += 16)
+      for (let y = box.top + 16; y < box.bottom - 16; y += 16) {
+        const hit = document.elementFromPoint(x, y);
+        if (!pop.contains(hit)) out.push(`${x},${y}`);
+      }
+    return out;
+  });
+  expect(missed).toEqual([]);
+});
+
+for (const theme of ['light', 'warm', 'dark'])
+  test(`今天與本週：漸層底上的字都有 4.5:1（${theme}）`, async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    await openOnline(page, 'overview', theme);
+    const low = (scope: Locator) =>
+      // 換色有過場：等顏色停下來。
+      expect.poll(() => lowContrast(scope)).toEqual([]);
+    await low(page.locator('#overview'));
+    // 「還沒指派」下拉要看得出是欄位：用和其他欄位一樣的框線色（theme.spec 量過 3:1）。
+    const edge = await page
+      .locator('#today-list .consultant-select[data-current=""]')
+      .first()
+      .evaluate((select) => {
+        const token = document.createElement('i');
+        token.style.color = 'var(--field-border)';
+        select.after(token);
+        const want = getComputedStyle(token).color;
+        token.remove();
+        return [getComputedStyle(select).borderTopColor, want];
+      });
+    expect(edge[0]).toBe(edge[1]);
+    for (const index of [0, 1, 4]) {
+      const card = page.locator(
+        `#today-list [data-appointment-card="appointment_${index}"]`
+      );
+      await openCard(card);
+      await low(card);
+    }
+    await showPanel(page, 'week-section');
+    for (const index of [0, 1, 4]) {
+      await page
+        .locator(`[data-week-event="appointment_${index}"]`)
+        .first()
+        .click();
+      await low(page.locator('.wk-open'));
+    }
+  });
+
+test('電腦版找預約：清單不橫捲，打開的卡片沒有被切掉；側欄滑過有底色、字不移動', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openOnline(page, 'appointments-section');
+  await openCard(page.locator('#appointments [data-appointment-card]').nth(2));
+  // 卡片刻意往左右各多出一點；容器只要會捲動，多出來的就被切掉。
+  await expect(page.locator('#appointments')).toHaveCSS(
+    'overflow-x',
+    'visible'
+  );
+  expect(
+    await page.evaluate(
+      () => document.documentElement.scrollWidth - window.innerWidth
+    )
+  ).toBeLessThanOrEqual(0);
+
+  const link = page.locator('.workspace-nav a:visible', { hasText: '本週' });
+  const look = () =>
+    link.evaluate((element) => ({
+      background: getComputedStyle(element).backgroundColor,
+      left: element.firstElementChild!.getBoundingClientRect().left
+    }));
+  const before = await look();
+  await link.hover();
+  await expect
+    .poll(async () => (await look()).background)
+    .not.toBe(before.background);
+  expect((await look()).left).toBe(before.left);
+});
+
+test('320 寬找預約：打開後姓名仍有整欄寬，諮詢師下拉在自己的一列', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  await openOnline(page, 'appointments-section');
+  const card = page.locator('#appointments [data-appointment-card]').nth(2);
+  const width = () =>
+    card
+      .locator('.appt-name-text')
+      .evaluate((element) => element.getBoundingClientRect().width);
+  const before = await width();
+  await openCard(card);
+  await expect(card.locator('.consultant-select')).toBeVisible();
+  expect(await width()).toBeGreaterThanOrEqual(before - 1);
+});
+
+test('本週兩筆重疊、名字放不下時寫「…」，不會少了字卻看不出來', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openOnline(page, 'week-section');
+  const names = page.locator(
+    '[data-week-event^="appointment_long_"] .wk-ev-name'
+  );
+  await expect(names).toHaveCount(2);
+  for (const name of await names.all()) {
+    const seen = await name.evaluate((element) => {
+      const box = element.parentElement!.getBoundingClientRect();
+      const own = element.getBoundingClientRect();
+      return {
+        clamp: getComputedStyle(element).webkitLineClamp,
+        cut: element.scrollHeight > element.clientHeight,
+        inside: own.top >= box.top && own.bottom <= box.bottom
+      };
+    });
+    expect(seen).toEqual({ clamp: '2', cut: true, inside: true });
+  }
+});
+
+test('直接列印工作臺：不留白頁，只印一行說明，也不印出清單', async ({
+  page
+}) => {
+  await openOnline(page, 'overview');
+  await page.emulateMedia({ media: 'print' });
+  const printed = await page.evaluate(() => ({
+    note: getComputedStyle(document.body, '::after').content,
+    text: document.body.innerText.trim()
+  }));
+  expect(printed).toEqual({
+    note: '"這一頁不能列印，請用卡片上的列印到診單"',
+    text: ''
+  });
+});
+
+test('矮螢幕：建立預約與營業時間讓出底部導覽的高度，離開營業時間後不再多留空間', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 667, height: 375 });
+  await login(page);
+  const room = () =>
+    page.evaluate(() => {
+      const nav = document.querySelector('#workspace-navigation')!;
+      return (
+        parseFloat(
+          getComputedStyle(document.documentElement).scrollPaddingBottom
+        ) - nav.getBoundingClientRect().height
+      );
+    });
+  await showPanel(page, 'booking-section');
+  expect(await room()).toBeGreaterThanOrEqual(0);
+
+  await showPanel(page, 'overview');
+  const usual = await room();
+  await showPanel(page, 'schedule-section');
+  await page.locator('#schedule-dock').evaluate((dock) => {
+    (dock as HTMLElement).hidden = false;
+  });
+  expect(await room()).toBeGreaterThanOrEqual(0);
+  await page.setViewportSize({ width: 375, height: 800 });
+  await showPanel(page, 'overview');
+  expect(await room()).toBe(usual);
+});
+
+test('高對比：要按的東西有框，月曆分得出不能約的日子與選到的那天', async ({
+  page
+}) => {
+  await page.emulateMedia({ forcedColors: 'active' });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await openOnline(page, 'overview');
+  const line = (selector: string) =>
+    page
+      .locator(selector)
+      .first()
+      .evaluate((element) => {
+        const style = getComputedStyle(element);
+        return {
+          border:
+            style.borderTopStyle === 'none'
+              ? 0
+              : parseFloat(style.borderTopWidth),
+          outline:
+            style.outlineStyle === 'none' ? 0 : parseFloat(style.outlineWidth)
+        };
+      });
+  expect((await line('.next-up-open')).border).toBeGreaterThan(0);
+  await showPanel(page, 'appointments-section');
+  expect((await line('#appointments .appt-open')).border).toBeGreaterThan(0);
+  await openCard(page.locator('#appointments [data-appointment-card]').first());
+  expect(
+    (await line('#appointments .is-open .appt-open')).border
+  ).toBeGreaterThan(0);
+
+  await page.unrouteAll();
+  await login(page);
+  await showPanel(page, 'booking-section');
+  await chooseCalendarSlot(page.locator('#slots'));
+  await page.locator('#booking-name').focus();
+  expect((await line('#slots .sc-day.is-empty')).border).toBe(0);
+  expect(
+    (await line('#slots .sc-day:not(.is-empty):not(.is-selected)')).border
+  ).toBeGreaterThan(0);
+  expect(
+    (await line('#slots .sc-day.is-selected')).outline
+  ).toBeGreaterThanOrEqual(2);
+  expect(
+    (await line('#booking-section .chip-set > .tag-option:has(:checked)'))
+      .outline
+  ).toBeGreaterThanOrEqual(2);
 });
