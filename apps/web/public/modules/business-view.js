@@ -761,7 +761,9 @@ export function initializeBusinessView({
   exportList.tabIndex = -1;
   const exportRetry = button('再讀一次匯出清單');
   exportRetry.hidden = true;
-  exportPanel.append(exportForm, exportRetry, exportList);
+  const exportListStatus = element('p', 'form-status');
+  exportListStatus.setAttribute('role', 'status');
+  exportPanel.append(exportForm, exportListStatus, exportRetry, exportList);
 
   const retentionPanel = element('article', 'event-panel');
   retentionPanel.append(element('h3', '', '封存與保存管理'));
@@ -1810,6 +1812,7 @@ export function initializeBusinessView({
         const failed = '最近的匯出讀不到，請再讀一次匯出清單';
         recentExports.replaceChildren(new Option(failed, ''));
         exportRetry.hidden = false;
+        exportListStatus.textContent = failed;
       }
       return;
     }
@@ -1817,6 +1820,8 @@ export function initializeBusinessView({
     recentExports.replaceChildren(new Option('請選擇', ''));
     for (const job of jobs)
       recentExports.append(new Option(job.label, job.exportId));
+    exportListStatus.textContent = '';
+    const focused = document.activeElement;
     const listed = new Set(jobs.map((job) => job.exportId));
     exportList.replaceChildren(
       // 清單只列最近幾筆；已經開啟過而不在裡面的，這一頁先留著。
@@ -1829,12 +1834,17 @@ export function initializeBusinessView({
         return known?.card ?? makeExportCard(job);
       })
     );
-    // 按鈕要收起來了：焦點還在它上面時移到清單，不讓鍵盤使用者回到頁首。
-    const retried = document.activeElement === exportRetry;
+    // 重排會把卡片拆下再裝回，「再讀一次」也要收起來：把焦點接回去，不讓鍵盤使用者
+    // 回到頁首。
     exportRetry.hidden = true;
-    if (retried) exportList.focus();
+    if (focused === exportRetry) exportList.focus();
+    else if (focused !== document.activeElement && exportList.contains(focused))
+      focused.focus({ preventScroll: true });
   }
-  exportRetry.addEventListener('click', () => void loadRecentExports());
+  exportRetry.addEventListener('click', () => {
+    exportListStatus.textContent = '讀取中…';
+    void loadRecentExports();
+  });
   receiptKind.addEventListener('change', updateAcknowledgementFields);
   updateAcknowledgementFields();
   noticeForm.addEventListener('submit', async (event) => {

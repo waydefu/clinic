@@ -1163,11 +1163,17 @@ describe('exports made earlier', () => {
     listFails = false;
     const readAgain = buttons('再讀一次匯出清單')[0]!;
     expect(readAgain.hidden).toBe(false);
+    // 下拉選單與匯出區各一句：匯出區自己也要說讀不到。
+    const said = () =>
+      content.textContent.split('最近的匯出讀不到，請再讀一次匯出清單').length -
+      1;
+    expect(said()).toBe(2);
     readAgain.click();
     await settle();
     expect(buttons('開啟')).toHaveLength(1);
     expect(line()).toBe('合成匯出｜可下載');
     expect(readAgain.hidden).toBe(true);
+    expect(said()).toBe(0);
     // 清單之後重讀（例如剛建立另一筆）時，列上的狀態跟著更新。
     listed = '合成匯出｜已到期';
     readAgain.click();

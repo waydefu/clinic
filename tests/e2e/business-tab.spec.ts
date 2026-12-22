@@ -735,12 +735,15 @@ test.describe('商務與驗收工作區', () => {
     await enableServerSession(page);
     const exportId = `exp_${'d'.repeat(40)}`;
     let reads = 0;
+    let listFails = false;
     await page.route('**/v1/business-delivery/**', async (route) => {
       const path = new URL(route.request().url()).pathname;
       if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
       if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
       if (path.endsWith('/pending-deletion'))
         return json(route, { patients: [] });
+      if (path === '/v1/business-delivery/exports' && listFails)
+        return json(route, { error: { message: '暫時讀不到。' } }, 503);
       if (path === '/v1/business-delivery/exports')
         return json(route, {
           exports: [{ exportId, label: '2026-09-01 至 2026-09-30' }]
@@ -766,9 +769,22 @@ test.describe('商務與驗收工作區', () => {
     });
     await page.goto('/staff#business-section');
     await page.getByRole('button', { name: '匯出預約', exact: true }).click();
+    // 清單讀不到時，匯出區自己說明並可以再讀；讀到後焦點留在清單，不回頁首。
+    listFails = true;
     await page.reload();
+    const retry = page.getByRole('button', { name: '再讀一次匯出清單' });
+    await expect(retry).toBeVisible();
+    await expect(
+      page.getByRole('status').filter({ hasText: '最近的匯出讀不到' })
+    ).toBeVisible();
+    listFails = false;
+    await retry.click();
     const open = page.getByRole('button', { name: '開啟', exact: true });
     await expect(open).toBeVisible();
+    await expect(retry).toBeHidden();
+    expect(
+      await page.evaluate(() => document.activeElement === document.body)
+    ).toBe(false);
     expect(reads).toBe(0);
     await open.click();
     await expect(page.getByRole('button', { name: '下載 CSV' })).toBeVisible();
