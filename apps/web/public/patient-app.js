@@ -1529,7 +1529,8 @@ function clearReturnContact() {
 
 // 備註與「關於這次門診」只屬於那一次預約：約成了，或改由查詢到的人接著約回診，就清掉。
 function clearVisitRequest() {
-  elements['patient-note'].value = '';
+  const note = /** @type {HTMLTextAreaElement} */ (elements['patient-note']);
+  note.value = '';
   for (const box of elements['patient-request-tags'].querySelectorAll('input'))
     box.checked = false;
 }

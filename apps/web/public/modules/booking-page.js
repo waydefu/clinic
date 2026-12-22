@@ -456,7 +456,9 @@ function resetVisit({ elements }) {
     for (const input of elements[id].querySelectorAll('input'))
       input.checked = false;
   elements['booking-note'].value = '';
-  const consultant = document.getElementById('booking-consultant');
+  const consultant = /** @type {HTMLSelectElement | null} */ (
+    document.getElementById('booking-consultant')
+  );
   if (consultant !== null) consultant.value = '';
 }
 
