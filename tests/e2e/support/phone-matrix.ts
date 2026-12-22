@@ -461,3 +461,83 @@ export async function attachProbes(
     contentType: 'application/json'
   });
 }
+
+/**
+ * 六項以外、每個狀態都要成立的事：文件語言、時間的數字等寬、可點的範圍至少 24px
+ * （WCAG 2.2 SC 2.5.8；小於 24px 的，以它為中心的 24px 圓不能碰到別的目標）。
+ */
+export async function measureBasics(page: Page, rootSelector: string) {
+  return page.evaluate((selector) => {
+    const root = document.querySelector(selector);
+    if (root === null) throw new Error(`找不到量測範圍 ${selector}`);
+    const shown = (element: Element) => {
+      const rect = element.getBoundingClientRect();
+      const style = getComputedStyle(element);
+      return (
+        rect.width >= 2 && rect.height >= 2 && style.visibility !== 'hidden'
+      );
+    };
+    const looseTimes: string[] = [];
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    while (walker.nextNode()) {
+      const text = (walker.currentNode.textContent ?? '').trim();
+      const host = walker.currentNode.parentElement;
+      if (host === null || !/\d:\d\d/.test(text) || !shown(host)) continue;
+      if (!getComputedStyle(host).fontVariantNumeric.includes('tabular-nums'))
+        looseTimes.push(`${host.tagName}.${host.className}「${text}」`);
+    }
+    const targets = [
+      ...root.querySelectorAll<HTMLElement>(
+        'a[href], button, input:not([type="hidden"]), select, textarea, summary, [role="button"], [role="tab"]'
+      )
+    ]
+      .filter(shown)
+      .map((element) => {
+        const label =
+          element instanceof HTMLInputElement &&
+          ['checkbox', 'radio'].includes(element.type)
+            ? element.closest('label')
+            : null;
+        const inSentence =
+          element.matches('a[href]') &&
+          [...(element.parentElement?.childNodes ?? [])].some(
+            (node) =>
+              node.nodeType === Node.TEXT_NODE &&
+              (node.textContent ?? '').trim() !== ''
+          );
+        return {
+          name: `${element.tagName}#${element.id}「${(element.textContent ?? '').trim().slice(0, 12)}」`,
+          rect: (label ?? element).getBoundingClientRect(),
+          inSentence
+        };
+      });
+    const smallTargets = targets
+      .filter(({ rect, inSentence }, index) => {
+        if (inSentence || Math.min(rect.width, rect.height) >= 24) return false;
+        const x = rect.x + rect.width / 2;
+        const y = rect.y + rect.height / 2;
+        return targets.some(({ rect: other }, at) => {
+          if (at === index) return false;
+          const small = Math.min(other.width, other.height) < 24;
+          const nearX = small
+            ? other.x + other.width / 2
+            : Math.max(other.left, Math.min(x, other.right));
+          const nearY = small
+            ? other.y + other.height / 2
+            : Math.max(other.top, Math.min(y, other.bottom));
+          return Math.hypot(x - nearX, y - nearY) < (small ? 24 : 12);
+        });
+      })
+      .map(
+        ({ name, rect }) =>
+          `${name} ${Math.round(rect.width)}×${Math.round(rect.height)}`
+      );
+    return { lang: document.documentElement.lang, looseTimes, smallTargets };
+  }, rootSelector);
+}
+
+export const GOOD_BASICS = {
+  lang: 'zh-Hant-TW',
+  looseTimes: [],
+  smallTargets: []
+};

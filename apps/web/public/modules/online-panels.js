@@ -3,7 +3,7 @@
 
 import { PERMISSIONS } from './constants.js';
 import { initialState } from './state-schema.js';
-import { taipeiDate, taipeiMinutes } from './taipei-time.js';
+import { dayLabel, formatTime } from './ui-format.js';
 
 // 既有回診必須是伺服器指向的有效來源，不可依患者與日期推測。
 export function scheduledFollowUp(state, sourceId) {
@@ -61,10 +61,8 @@ export function notRequiredPrompt(state, sourceId) {
       ? base
       : `${base}這位患者還有一筆回診預約，請另外取消。`;
   }
-  const clock = (minutes) =>
-    `${String(Math.floor(minutes / 60)).padStart(2, '0')}:${String(minutes % 60).padStart(2, '0')}`;
-  const when = `${taipeiDate(next.startsAt).slice(5).replace('-', '/')} ${clock(taipeiMinutes(next.startsAt))}`;
-  return `${base}這位患者還有一筆回診預約（${when}），請另外取消。`;
+  const when = `${dayLabel(next.startsAt)}${formatTime(next.startsAt)}`;
+  return `${base}這位患者還有一筆回診預約：${when}，請另外取消。`;
 }
 
 const SETTLED_BY_ADMIN = '線上版由系統管理者設定。';

@@ -77,6 +77,12 @@ test.describe('followup page: customers to call', () => {
     await expect(followRow(page, 'patient_c')).toContainText(
       '需要回診，還沒約'
     );
+    // 四種原因各有自己的圖示，不只靠字和顏色分
+    const shapes = await list
+      .locator('.contact-row:visible .contact-why > .status-icon')
+      .evaluateAll((all) => all.map((mark) => mark.innerHTML));
+    expect(shapes).toHaveLength(4);
+    expect(new Set(shapes).size).toBe(4);
     // 之後再打：收起來，展開才看得到
     const later = page.locator('[data-contact-later]');
     await expect(later.locator('summary')).toHaveText('之後再打 1');
@@ -571,7 +577,9 @@ test.describe('followup page: register a follow-up and book it', () => {
     expect(server.posted).toHaveLength(0);
     await notice.selectOption('phone');
     await form.getByRole('button', { name: '儲存回診指示' }).click();
-    await expect(page.locator('#status')).toContainText('回診已預約');
+    await expect(page.locator('#status')).toContainText(
+      /回診已預約：\d+月\d+日（.）\d\d:\d\d。/
+    );
     const booking = server.posted.find((item) => item.path === '/v1/bookings')!;
     expect(booking.body).toMatchObject({
       bookingKind: 'follow_up',

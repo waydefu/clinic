@@ -256,7 +256,7 @@ describe('週曆事件排版', () => {
     expect(day('2030-01-02')).not.toContain('沒有預約');
     expect(day('2030-01-03')).toContain('，2 位');
     expect(day('2030-01-04')).toContain('沒有預約');
-    expect(grid).toContain('，已完成到診"');
+    expect(grid).toContain('，已完成"');
   });
 
   it('桌機只列有門診的日子，休診日寫在一句話裡，空的週格不製造事件', () => {

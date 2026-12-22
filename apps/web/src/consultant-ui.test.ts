@@ -228,7 +228,9 @@ describe('roster maintenance and the booking form', () => {
     expect(html).toContain('恢復使用');
     expect(html).toContain(DEACTIVATE_NOTE);
     expect(html).toContain('data-consultant-add');
-    expect(rosterPanelHtml(undefined)).toContain('暫時讀不到');
+    const unread = rosterPanelHtml(undefined);
+    expect(unread).toContain('暫時讀不到');
+    expect(unread).toContain('role="status"');
   });
 
   it('leaves the booking field out when no consultant is active', () => {
