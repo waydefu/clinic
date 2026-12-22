@@ -382,3 +382,13 @@ export const isSlotLost = (error, text) =>
   error?.reason === undefined
     ? /另選時段|改選對應/.test(text)
     : SLOT_REASONS.includes(error?.reason);
+
+// 預約頁一開始就要用的兩句放在這裡：自助改期與取消的模組才能等用到再下載。
+export const PATIENT_LOOKUP_ERROR =
+  '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。';
+
+// 送出預約被拒、又不是時段問題：一律同一句，不說原因（O9）。
+export const submitFailureText = (error, slotLost, text, phone) =>
+  error.code === 'CONFLICT' && !slotLost
+    ? `這次無法在網路上完成預約，請來電由櫃台協助。診所電話：${phone}`
+    : text;

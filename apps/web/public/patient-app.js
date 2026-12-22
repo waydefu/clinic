@@ -15,10 +15,6 @@ import {
   phoneBeforeNationality,
   phoneHint
 } from './modules/patient-registry.js';
-import {
-  PATIENT_LOOKUP_ERROR,
-  submitFailureText
-} from './modules/patient-booking-management.js';
 import { isUpcomingSlot } from './modules/schedule-engine.js';
 import {
   DEFAULT_ANNOUNCEMENT_BODY,
@@ -36,7 +32,9 @@ import { apiClient } from './modules/api-client.js';
 import { isSlotLost } from './modules/api-client.js';
 import {
   isInternalTestBookingEnabled,
+  PATIENT_LOOKUP_ERROR,
   resolveApiClient,
+  submitFailureText,
   userErrorMessage
 } from './modules/api-client.js';
 import { runPendingAction } from './modules/async-action.js';
@@ -164,7 +162,7 @@ async function refreshPublishedGrid(context) {
   const { refreshPublishedOccupancy } =
     await import('./modules/internal-test-booking-transport.js');
   if (!currentPatientContext(context)) return;
-  const { slots } = await refreshPublishedOccupancy(
+  const { slots, slotsUnread } = await refreshPublishedOccupancy(
     (path) => client.request(path),
     state
   );
@@ -174,7 +172,7 @@ async function refreshPublishedGrid(context) {
     readGeneration === stateReadGeneration &&
     generation === gridRefreshGeneration
   )
-    state = { ...state, slots };
+    state = { ...state, slots, slotsUnread };
 }
 
 // 主流程 status 唯一播報；modal 內改由 lookup status 播報。
@@ -219,17 +217,17 @@ function message(text, tone = 'info', anchorId, retry) {
     target.dataset.state = tone;
     target.hidden = false;
   }
-  const retryTarget = target ?? elements['patient-status'];
-  if (retry !== undefined) {
-    const retryButton = document.createElement('button');
-    retryButton.className = 'button button-tertiary inline-retry';
-    retryButton.type = 'button';
-    retryButton.textContent = '重試';
-    retryButton.addEventListener('click', async () => {
-      await retry();
-    });
-    retryTarget.append(' ', retryButton);
-  }
+  if (retry !== undefined)
+    addRetry(target ?? elements['patient-status'], retry);
+}
+
+function addRetry(box, retry) {
+  const button = document.createElement('button');
+  button.className = 'button button-tertiary inline-retry';
+  button.type = 'button';
+  button.textContent = '重試';
+  button.addEventListener('click', () => retry());
+  box.append(' ', button);
 }
 
 // 結果出現後把焦點與畫面帶到訊息：重畫卡片會讓按鈕消失，焦點不能掉到 body。
@@ -651,6 +649,11 @@ function renderBookingTypeButtons() {
 // 「關於這次門診」的可複選標籤。選項是常數，畫一次就好——重畫會清掉使用者
 // 已經勾好的選擇。
 function renderPatientTags() {
+  // 線上預約不存這一項（診所看不到），整欄不顯示；想說的寫在備註。
+  if (apiMode) {
+    elements['patient-request-tags'].parentElement.hidden = true;
+    return;
+  }
   elements['patient-request-tags'].innerHTML = assertRenderable(
     renderTagOptions(PATIENT_REQUEST_TAGS, [], { data: 'data-request-tag' })
   );
@@ -751,6 +754,18 @@ function renderSlots() {
       elements['patient-slots'].textContent = stateReadPending
         ? '正在載入診所預約資料。'
         : '無法載入門診時段，請按「重試」重新載入。';
+    } else if (state.slotsUnread) {
+      // 清單是空的，但那是沒讀到，不是沒有時段。
+      elements['active-slot-date-label'].textContent = '暫時無法載入可預約日期';
+      const note = document.createElement('p');
+      setText(note, `時段讀不到，請重試或來電 ${CLINIC.phoneDisplay}。`);
+      addRetry(note, async () => {
+        await requestPatientState({ retry: true });
+        document
+          .getElementById('slot-choice-heading')
+          .focus({ preventScroll: true });
+      });
+      slotBox.replaceChildren(note);
     } else {
       elements['active-slot-date-label'].textContent = '目前沒有可預約日期';
       elements['patient-slots'].innerHTML = assertRenderable(
