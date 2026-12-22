@@ -366,10 +366,26 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
     scroll-padding-bottom: 0;
   }
 }
+/* 手機還有固定的底部導覽，仍要讓出它的高度。 */
+@media (max-width: 48rem) and (max-height: 34rem) {
+  html:has(#booking-dock):has(#booking-section:not([hidden])) {
+    scroll-padding-bottom: calc(
+      var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
+    );
+  }
+}
 /* 字放大到 200% 的手機：送出鍵自己一行，條跟著內容走。 */
 @container (max-width: 16rem) {
   .booking-form > .booking-dock {
     grid-template-columns: minmax(0, 1fr);
     position: static;
+  }
+}
+
+/* 高對比：底色會被系統抹掉，選到的改用粗外框標示。 */
+@media (forced-colors: active) {
+  .chip-set > .tag-option:has(:checked):not(:focus-within) {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
   }
 }

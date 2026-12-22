@@ -22,7 +22,8 @@ const VALID_APPOINTMENT = {
 // Query and transaction doubles: the claim and the settlement see one stored job.
 function setup(
   appointment: Record<string, unknown>,
-  onProject?: (stored: Record<string, unknown>) => void
+  onProject?: (stored: Record<string, unknown>) => void,
+  appointmentReadError?: Error
 ) {
   const stored: Record<string, unknown> = {
     appointmentId: 'synthetic-appointment',
@@ -57,11 +58,13 @@ function setup(
       return {
         doc: () => ({
           get: () =>
-            Promise.resolve({
-              id: 'synthetic-appointment',
-              exists: true,
-              data: () => appointment
-            })
+            appointmentReadError !== undefined
+              ? Promise.reject(appointmentReadError)
+              : Promise.resolve({
+                  id: 'synthetic-appointment',
+                  exists: true,
+                  data: () => appointment
+                })
         })
       };
     if (name === PATIENTS_COLLECTION)
@@ -101,6 +104,64 @@ describe('outbox worker read boundary', () => {
       completed: 1
     });
     expect(calendar.project).toHaveBeenCalledOnce();
+  });
+
+  it('settles a failed appointment read as a retry of that job', async () => {
+    const { processor, stored, calendar } = setup(
+      VALID_APPOINTMENT,
+      undefined,
+      new Error('Synthetic read failure.')
+    );
+    await expect(processor.processDue(NOW, 1)).resolves.toEqual({
+      claimed: 1,
+      completed: 0,
+      retried: 1,
+      deadLettered: 0
+    });
+    expect(calendar.project).not.toHaveBeenCalled();
+    expect(stored).toMatchObject({ status: 'pending', leaseExpiresAt: null });
+  });
+
+  it.each([
+    [{ appointmentStatus: 'deleted', attempts: 40 }, 'pending'],
+    [
+      {
+        retentionOperation: 'archive',
+        retentionArchivedAt: NOW,
+        attempts: 40
+      },
+      'pending'
+    ],
+    // One short of the limit: only a removal is ever claimed beyond it.
+    [{ appointmentStatus: 'cancelled', attempts: 11 }, 'dead_letter']
+  ])(
+    'decides from the stored job %o when the read fails at the limit',
+    async (fields, status) => {
+      const { processor, stored } = setup(
+        VALID_APPOINTMENT,
+        undefined,
+        // gRPC UNAVAILABLE: a passing store fault, unlike any other error.
+        Object.assign(new Error('Synthetic read failure.'), { code: 14 })
+      );
+      Object.assign(stored, fields);
+      await processor.processDue(NOW, 1);
+      expect(stored['status']).toBe(status);
+    }
+  );
+
+  it('keeps the count of a job past the limit when the read fails, whatever it says', async () => {
+    const { processor, stored } = setup(
+      VALID_APPOINTMENT,
+      undefined,
+      Object.assign(new Error('Synthetic read failure.'), { code: 14 })
+    );
+    Object.assign(stored, { appointmentStatus: 'confirmed', attempts: 30 });
+    await processor.processDue(NOW, 1);
+    expect(stored).toMatchObject({
+      status: 'pending',
+      attempts: 31,
+      needsOperator: true
+    });
   });
 
   it.each([

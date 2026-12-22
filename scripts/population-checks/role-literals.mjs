@@ -11,7 +11,11 @@ import ts from 'typescript';
 // 機器也擋不住，靠審查看 diff。
 
 function countLiterals(path, content, roles) {
-  const kind = path.endsWith('.ts') ? ts.ScriptKind.TS : ts.ScriptKind.JS;
+  const kind = path.endsWith('.tsx')
+    ? ts.ScriptKind.TSX
+    : /\.[mc]?ts$/.test(path)
+      ? ts.ScriptKind.TS
+      : ts.ScriptKind.JS;
   const sourceFile = ts.createSourceFile(
     path,
     content,

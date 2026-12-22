@@ -883,6 +883,52 @@ describe('createInternalTestBookingTransport', () => {
     expect(consumeNoteSaveFailure()).toBe(false);
   });
 
+  it('reports the booking as made when saving its note never answers, before the 30 s limit', async () => {
+    vi.useFakeTimers();
+    try {
+      const signals: AbortSignal[] = [];
+      // 建立本身就用掉 25 秒，備註那次一直沒有回應。
+      const fetchImpl = vi.fn((url: string, init: { signal: AbortSignal }) =>
+        url === '/v1/bookings'
+          ? new Promise((resolve) =>
+              setTimeout(
+                () =>
+                  resolve({
+                    ok: true,
+                    json: () =>
+                      Promise.resolve({ appointmentId: 'appointment_api_001' })
+                  }),
+                25_000
+              )
+            )
+          : new Promise(() => signals.push(init.signal))
+      );
+      const transport = createInternalTestBookingTransport({
+        local: vi.fn(),
+        toError: httpTransportError,
+        fetchImpl
+      });
+      const answered = vi.fn();
+      const created = transport('/bookings', {
+        method: 'POST',
+        body: JSON.stringify({
+          slotId: 'slot_001',
+          bookingKind: 'initial',
+          noteText: '請提早到'
+        })
+      }).then(answered);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(answered).toHaveBeenCalledWith(
+        expect.objectContaining({ appointmentId: 'appointment_api_001' })
+      );
+      await created;
+      expect(signals[0]!.aborted).toBe(true);
+      expect(consumeNoteSaveFailure()).toBe(true);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('uses only server follow-up decisions and authoritative lineage', () => {
     const merged = mergeServerFollowUps(
       [
@@ -2647,8 +2693,23 @@ describe('refreshPublishedOccupancy', () => {
     ).resolves.toEqual({
       version: 8,
       appointments: [{ id: 'appointment_local_001' }],
-      slots: []
+      slots: [],
+      slotsUnread: true
     });
+  });
+
+  it('tells a failed read apart from a published empty list, and clears the mark on the next good read', async () => {
+    const unread = await refreshPublishedOccupancy(
+      () => Promise.reject(new Error('down')),
+      currentState
+    );
+    expect(unread).toMatchObject({ slots: [], slotsUnread: true });
+    const empty = await refreshPublishedOccupancy(
+      () => Promise.resolve({ slots: [] }),
+      unread
+    );
+    expect(empty.slots).toEqual([]);
+    expect(empty).not.toHaveProperty('slotsUnread');
   });
 });
 
@@ -3104,6 +3165,34 @@ describe('commitInternalTestBookingWrite', () => {
       if (next !== undefined) next.reservationId = appointment.id;
     }
   }
+
+  it('keeps the new status when a background refresh lands while the write is on its way', async () => {
+    let screen = sampleState();
+    const refreshed = sampleState();
+    const next = await commitInternalTestBookingWrite({
+      path: '/bookings/appointment_c1_001/arrive',
+      state: screen,
+      request: () => {
+        // 送出途中，背景更新把畫面換成另一份剛讀到的資料。
+        screen = refreshed;
+        return Promise.resolve({
+          appointmentId: 'appointment_c1_001',
+          status: 'arrived'
+        });
+      },
+      applyContractWrite: (path, body, result) => {
+        applyLocalWrite(screen, path, body, result);
+        return screen;
+      },
+      refreshOccupancy: (_request: unknown, current: unknown) =>
+        Promise.resolve(current),
+      onCommitted: (state: typeof screen) => {
+        screen = state;
+      }
+    });
+    expect(next).toBe(refreshed);
+    expect(screen.appointments[0].status).toBe('arrived');
+  });
 
   it('converges a timed-out cancel when GET /bookings/:id shows cancelled', async () => {
     const state = sampleState();
@@ -3869,6 +3958,88 @@ describe('idempotency key reuse after an unknown outcome', () => {
     const [first, second, third] = keys();
     expect(second).toBe(first);
     expect(third).toBe(first);
+  });
+
+  describe('repeating an action on the same booking', () => {
+    const staff = (replies: Array<() => Promise<unknown>>) => {
+      setup([], '/staff');
+      const sent: { url: string; key: string }[] = [];
+      const fetchImpl = vi.fn((url: string, init: { body: string }) => {
+        sent.push({
+          url,
+          key: (JSON.parse(init.body) as { idempotencyKey: string })
+            .idempotencyKey
+        });
+        return replies.shift()!();
+      });
+      return {
+        sent,
+        send: createInternalTestBookingTransport({
+          local: vi.fn(() => Promise.resolve({})),
+          toError: httpTransportError,
+          fetchImpl
+        })
+      };
+    };
+    const post = (body: Record<string, unknown> = {}) => ({
+      method: 'POST',
+      body: JSON.stringify(body)
+    });
+    const arrive = '/bookings/appointment_key_001/arrive';
+    const revert = '/bookings/appointment_key_001/arrival-correction';
+
+    it('uses a new key for 到診 after 到診改回, even when the first answer was lost', async () => {
+      const { send, sent } = staff([timeout, ok, ok]);
+      await expect(send(arrive, post())).rejects.toBeDefined();
+      await send(revert, post({ reason: '按錯了' }));
+      await send(arrive, post());
+      expect(sent[2]!.url).toBe(sent[0]!.url);
+      expect(sent[2]!.key).not.toBe(sent[0]!.key);
+    });
+
+    it('keeps the key while the same action is retried, whatever happens to another booking', async () => {
+      const { send, sent } = staff([timeout, ok, ok]);
+      await expect(send(arrive, post())).rejects.toBeDefined();
+      await send('/bookings/appointment_key_002/arrive', post());
+      await send(arrive, post());
+      expect(sent[2]!.key).toBe(sent[0]!.key);
+    });
+
+    it('keeps the key of an unanswered create when another booking is changed', async () => {
+      const { send, sent } = staff([timeout, ok, ok]);
+      const body = post({ slotId: 'slot_a', bookingKind: 'initial' });
+      await expect(send('/bookings', body)).rejects.toBeDefined();
+      await send(arrive, post());
+      await send('/bookings', body);
+      expect(sent[2]!.key).toBe(sent[0]!.key);
+    });
+
+    it('uses a new key once a read-back has confirmed the lost write', async () => {
+      const { send, sent } = staff([timeout, ok]);
+      await commitInternalTestBookingWrite({
+        path: arrive,
+        state: {
+          appointments: [{ id: 'appointment_key_001', status: 'confirmed' }],
+          slots: []
+        },
+        request: (path: string, options?: { method?: string }) =>
+          options?.method === 'POST'
+            ? send(path, options).catch(() => {
+                throw httpTransportError({
+                  status: 503,
+                  code: 'SERVICE_UNAVAILABLE'
+                });
+              })
+            : Promise.resolve({
+                appointmentId: 'appointment_key_001',
+                status: 'arrived'
+              }),
+        refreshOccupancy: (_request: unknown, current: unknown) =>
+          Promise.resolve(current)
+      });
+      await send(arrive, post());
+      expect(sent[1]!.key).not.toBe(sent[0]!.key);
+    });
   });
 
   it('drops the key after a definite 4xx answer and keys by request content', async () => {

@@ -402,9 +402,8 @@ describe('planRetentionCalendarProjections', () => {
         correlationId: 'retention_abc',
         causationId: 'retention_abc'
       });
-      expect(Object.keys(job).sort()).toEqual(
-        expect.not.arrayContaining(['name', 'phoneDigits', 'birthMonthDay'])
-      );
+      for (const key of ['name', 'phoneDigits', 'birthMonthDay'])
+        expect(job).not.toHaveProperty(key);
     }
     const archiveIds = new Set(archive.map((job) => job.id));
     expect(restore.some((job) => archiveIds.has(job.id))).toBe(false);

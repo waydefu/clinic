@@ -145,6 +145,9 @@ html.synthetic-workbench-ready .cp-boot-status {
   padding: var(--space-md) var(--space-xs) var(--space-xs);
   position: sticky;
   top: 0;
+  /* 「今日提醒」彈窗在側欄裡面，層級跟著側欄：要高過內容（最大 8），低於
+     「跳至主要內容」（10）。手機上側欄不黏住（static），這條不生效。 */
+  z-index: 9;
 }
 .topbar .brand {
   gap: var(--space-xs);
@@ -211,11 +214,11 @@ html.synthetic-workbench-ready .cp-boot-status {
   text-decoration: none;
   width: 100%;
 }
-.workspace-nav a:hover,
 /* 鈴鐺開的是視窗，不是換頁：有框，和上面的導覽連結分得開。 */
 .nav-bell {
   border: 1px solid var(--line);
 }
+.workspace-nav a:hover,
 .nav-bell:hover,
 .topbar-find:hover {
   background: color-mix(in srgb, var(--surface) 60%, transparent);
@@ -1673,6 +1676,10 @@ select {
   .intake-print[hidden] {
     display: none;
   }
+  /* 沒有要印到診單時不留白頁。清單有姓名與電話，刻意不讓它印出來。 */
+  body:not(:has(> .intake-print:not([hidden])))::after {
+    content: '這一頁不能列印，請用卡片上的列印到診單';
+  }
   .intake-print {
     display: block;
   }
@@ -1820,7 +1827,7 @@ select {
   background: var(--surface);
   box-shadow: 0 0 0 1px var(--line);
   position: sticky;
-  top: 8rem;
+  top: var(--space-2xs);
   z-index: 6;
 }
 /* 沒訊息時仍占位（出現時版面不跳），但看不見也不擋點擊。 */

@@ -506,6 +506,34 @@ function logoutRecoveryView() {
   return logoutRecovery;
 }
 
+// 開機沒完成（第一次讀資料失敗，或有檔案下載不到）：外框還藏著，不說明就是整頁
+// 空白。卡片與 #login-view 同一層，登入畫面或日曆審核蓋著時由樣式一起藏起來。
+// 已經看得到工作臺、登入頁或「請重新登入」時不顯示；登出鎖著時改給重試登出。
+function showBootFailure(error) {
+  if (
+    !appShell.hidden ||
+    !elements['login-view'].hidden ||
+    !document.getElementById('session-ended').hidden
+  )
+    return;
+  if (sessionStorage.getItem('calPilotOut') === '1') {
+    logoutRecoveryView().hidden = false;
+    return;
+  }
+  const reason =
+    error?.name === 'ApiClientError'
+      ? '讀不到資料，可能是網路或系統不穩。'
+      : '沒有載入完成，可能是網路不穩。';
+  elements['login-view'].insertAdjacentHTML(
+    'afterend',
+    assertRenderable(
+      `<main class="login-view" aria-labelledby="boot-failed-heading"><div class="login-card"><h1 id="boot-failed-heading">工作臺打不開</h1><p class="login-lead" role="alert">${escapeHtml(reason)}<br />請按「重新載入」；一直不行請找主管。</p><button class="button button-primary" type="button">重新載入</button></div></main>`
+    )
+  );
+  elements['login-view'].nextElementSibling.querySelector('button').onclick =
+    () => location.reload();
+}
+
 function runCalendarPilotLogout(control) {
   logoutPending = true;
   return runUiAction({
@@ -518,7 +546,7 @@ function runCalendarPilotLogout(control) {
         post,
         render: () => {
           logoutPending = false;
-          render();
+          if (state !== undefined) render();
         },
         importClient: () => import('./calendar-pilot-client.js')
       });
@@ -1022,6 +1050,7 @@ async function post(path, body = {}) {
           )
             applyContractWrite(writePath, writeBody, writeResult);
           committed = true;
+          return state;
         },
         onCommitted: (nextState) => {
           state = nextState;
@@ -1940,7 +1969,7 @@ window.setInterval(() => {
 
 // 線上模式：其他櫃台或患者自助的預約，這台要看得到（見 workbench-sync.js）。
 let sync;
-if (isInternalTestBookingEnabled()) {
+async function startOnline() {
   (await import('./modules/online-panels.js')).limitOnlinePanels();
   extras = await import('./modules/consultant-ui.js');
   extras.mount(pickerContext);
@@ -1956,6 +1985,13 @@ if (isInternalTestBookingEnabled()) {
     enabled: () => state?.session?.authenticated === true
   });
 }
+// 下載失敗的模組在同一頁不能再載一次，只能重新載入；不接著開機，免得少了
+// 更新與諮詢師還像正常的樣子。
+let onlineFailure;
+if (isInternalTestBookingEnabled())
+  await startOnline().catch((error) => {
+    onlineFailure = error ?? new Error('online modules failed');
+  });
 
 elements['sync-refresh'].addEventListener('click', clearStatus);
 
@@ -2079,7 +2115,7 @@ document.addEventListener('focusin', (event) => {
       event.target,
       event.target
         .closest('[data-workspace-panel]')
-        ?.querySelector('.booking-dock, .st-dock')
+        ?.querySelector('.booking-dock, .st-dock, .batch-bar:not([hidden])')
     );
   if (
     !elements['notification-popover'].hidden &&
@@ -2764,8 +2800,9 @@ onRows('click', async (event) => {
   }
   // 改期、取消、加上注意、到診改回：都在展開的卡片裡開一個面板，寫明原因再送出。
   if (action === 'reschedule') {
-    await openCardFor(id);
-    await cardModule?.showCardPanel('reschedule', button);
+    // 選「繼續填」時開著的仍是別人的卡片，改期面板不能開在那裡。
+    if (await openCardFor(id))
+      await cardModule?.showCardPanel('reschedule', button);
     return;
   }
   if (
@@ -3114,7 +3151,7 @@ if (isInternalTestBookingEnabled()) {
   elements['environment-label'].textContent = '本機測試';
 }
 
-await bootStaffWorkbench({
+const workbench = {
   getState: () => state,
   setState: (next) => {
     state = next;
@@ -3134,5 +3171,8 @@ await bootStaffWorkbench({
     initWorkspaceTabs({ ...options, onPanel: drawPanel }),
   message,
   elements,
-  activateBusinessView
-});
+  activateBusinessView,
+  onBootFailed: showBootFailure
+};
+if (onlineFailure === undefined) await bootStaffWorkbench(workbench);
+else showBootFailure(onlineFailure);
