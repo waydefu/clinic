@@ -735,10 +735,28 @@ test.describe('followup page: customers to call', () => {
     ).toBeVisible();
     await expect(first.locator('[data-contact-form]')).toHaveCount(0);
 
-    // 放開後沒有 click（手指滑開了）：不會一直等。
-    await touch('pointerdown');
-    await touch('pointerup');
-    await expect(first).toContainText('上次：沒接');
+    // 放開後沒有 click（手指滑開了）：不會一直等，那一列照樣換成最新的。
+    const second = row(page, 'appointment_b');
+    let answerSecond!: () => void;
+    const heldSecond = new Promise<void>((resolve) => (answerSecond = resolve));
+    await page.route('**/v1/contacts/outcome', async (route) => {
+      await heldSecond;
+      await route.fallback();
+    });
+    await second.getByRole('button', { name: '記下沒接' }).click();
+    const other = first.getByRole('button', { name: '聯絡到了' });
+    await other.dispatchEvent('pointerdown', {
+      bubbles: true,
+      pointerType: 'touch'
+    });
+    answerSecond();
+    await expect(page.locator('#status')).toContainText('合成客人b：沒接');
+    await expect(second).not.toContainText('上次：沒接');
+    await other.dispatchEvent('pointerup', {
+      bubbles: true,
+      pointerType: 'touch'
+    });
+    await expect(second).toContainText('上次：沒接');
   });
 
   test('改了誰在追、接著填另一位：再改回原本的人也會存', async ({ page }) => {

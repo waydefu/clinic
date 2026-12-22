@@ -1557,6 +1557,49 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     expect(state.decisions).toEqual([]);
   });
 
+  test('補上資料 after an unknown outcome: a later refusal never says nothing changed', async ({
+    page
+  }) => {
+    let status = 503;
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_inv_012',
+              kind: 'invalid_format',
+              status: 'pending',
+              displayLabel: '格式需修正',
+              ...slot(19, 6),
+              validationErrors: ['title_format_invalid'],
+              before: null
+            }
+          ]
+        });
+        return true;
+      },
+      decide: async (_decision, route) => {
+        await route.fulfill({ status, json: {} });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await page.getByRole('button', { name: '補上資料' }).click();
+    const dialog = page.getByRole('dialog', { name: '補上資料' });
+    await dialog.locator('[name="kind"]').selectOption('busy');
+    const send = dialog.getByRole('button', { name: '設成忙碌時段' });
+    const said = dialog.locator('[data-correction-error]');
+    for (status of [503, 409]) {
+      const answered = page.waitForResponse('**/correct');
+      await send.click();
+      await answered;
+      await expect(send).toBeEnabled();
+      await expect(said).toContainText('不確定「補上資料」有沒有完成');
+    }
+    await expect(said).not.toContainText('資料沒有變');
+  });
+
   test('without test customers 補上資料 offers only a busy time', async ({
     page
   }) => {
@@ -4746,6 +4789,38 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     await expect(page.locator('#slots')).toBeVisible();
     await expect(page.locator('#booking-name')).toHaveValue('');
     await expect(page.locator('#booking-phone')).toHaveValue('');
+  });
+
+  test('送出途中離開、結果不明：按「重試」不再送，也不說沒有建立', async ({
+    page
+  }) => {
+    let answer!: () => void;
+    const answered = new Promise<void>((resolve) => (answer = resolve));
+    const state = await mockTakeover(page, {
+      booking: async (_body, route) => {
+        await answered;
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    await page.goto(TAKE_REVIEW);
+    await takeCard(page).getByRole('button', { name: '新增這筆預約' }).click();
+    await expect(page.locator('#booking-name')).toHaveValue(TAKE_NAME);
+    await page.locator('#booking-nationality [value="domestic"]').check();
+    await page.locator('#booking-notice-channel [value="front_desk"]').check();
+    await page.locator('#booking-form button[type="submit"]').click();
+    await expect.poll(() => state.bookings.length).toBe(1);
+    await page.evaluate(() => {
+      window.location.hash = 'follow-up-section';
+    });
+    await expect(page.locator('#booking-name')).toHaveValue('');
+    answer();
+    const status = page.locator('#status');
+    await expect(status).toContainText(`${TAKE_NAME}不確定有沒有建立`);
+    await status.getByRole('button', { name: '重試' }).click();
+    await expect(status).toContainText('沒有再送一次');
+    await expect(status).toContainText(`${TAKE_NAME}不確定有沒有建立`);
+    expect(state.bookings).toHaveLength(1);
   });
 
   test('leaving while the booking is on its way never ties the next customer to the calendar event', async ({

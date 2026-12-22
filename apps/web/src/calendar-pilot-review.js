@@ -279,7 +279,7 @@ export function candidateDetail(candidate, takeable = false) {
   // 回應沒有說這筆是不是已到診，所以不能改的情形也一起寫，不叫人白跑一趟。
   const clinicOnly =
     candidate.status === 'conflict' && candidate.kind !== 'conflict'
-      ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已到診或已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
+      ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
       : '';
   if (['診所預約', '格式需修正'].includes(candidate.displayLabel))
     return clinicOnly;
