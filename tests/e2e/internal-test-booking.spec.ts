@@ -1529,7 +1529,8 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     // The open card has its own gradient: the mark must cover it, not sit under
     // it. This config asks for reduced motion, so the mark is a still colour.
-    await expect(card).toHaveClass(/is-open.*is-flash/);
+    await expect(card).toHaveClass(/is-flash/);
+    await expect(card).toHaveClass(/is-open/);
     await expect(card).toHaveCSS('background-image', 'none');
     await expect(page.locator('#status')).toContainText('備註已更新');
     await expect(card).not.toHaveClass(/is-flash/);
