@@ -1681,7 +1681,9 @@ test.describe('C1 線上登出', () => {
       if (!url.pathname.startsWith('/v1/')) {
         try {
           const response = await route.fetch({
-            url: `${LOCAL}${url.pathname}${url.search}`
+            url: `${LOCAL}${url.pathname}${url.search}`,
+            // 沿用的連線可能剛好被本機伺服器關掉；只重試連線中斷，不看狀態碼。
+            maxRetries: 2
           });
           await route.fulfill({ response });
         } catch (error) {
