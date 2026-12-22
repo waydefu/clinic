@@ -202,6 +202,18 @@ describe('critical workflow browser and retry policy', () => {
     expect(result.stdout).toContain(`in ${WEBKIT_SPECS.length} files`);
   }, 20_000);
 
+  it('runs every WebKit spec through the shared test that finishes downloads before leaving a page', async () => {
+    for (const spec of WEBKIT_SPECS) {
+      const source = await readFile(`${SPEC_DIRECTORY}/${spec}`, 'utf8');
+      expect(source, spec).toMatch(
+        /import \{ expect, test \} from '\.\/support\/test';/
+      );
+      expect(source, spec).not.toMatch(
+        /import \{[^}]*\} from '@playwright\/test'/
+      );
+    }
+  });
+
   it('uses the same WebKit list for config and CI install, preserving first-failure evidence', async () => {
     vi.stubEnv('CI', 'true');
     try {

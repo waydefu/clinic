@@ -30,6 +30,14 @@
       "rationale": "Single-field status == dead_letter inspection."
     },
     {
+      "id": "outbox-stuck-removal",
+      "collection": "outbox_jobs",
+      "fields": ["status", "needsOperator"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/calendar-delivery.repository.ts",
+      "rationale": "Equality-only lookup of pending jobs that need a person; composite index not declared."
+    },
+    {
       "id": "outbox-queue-snapshot",
       "collection": "outbox_jobs",
       "fields": ["status", "nextAttemptAt"],
@@ -75,7 +83,15 @@
       "fields": ["startsAt", "kind"],
       "composite": true,
       "owner": "apps/api/src/firestore/clinic-calendar-review.repository.ts",
-      "rationale": "Calendar review slot lookup by start time and booking kind."
+      "rationale": "No current query uses this index. Keep it for the revision before delivery and remove it one release after delivery."
+    },
+    {
+      "id": "staff-sessions-live-by-actor",
+      "collection": "calendar_pilot_sessions",
+      "fields": ["actorId", "revokedAt"],
+      "composite": false,
+      "owner": "apps/api/src/auth/step-up/staff-step-up.service.ts",
+      "rationale": "Two equality filters and no order; the automatic single-field indexes serve it."
     },
     {
       "id": "rate-limit-by-key",

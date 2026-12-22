@@ -69,7 +69,7 @@ export function clearCoverForFocus(target, cover) {
 }
 
 /**
- * 聚焦後讓開黏在底部的條。樣式的 scroll-padding-bottom 已經預留位置，但 WebKit 的
+ * 聚焦後讓開黏在或固定在底部的條。樣式的 scroll-padding-bottom 已經預留位置，但 WebKit 的
  * 聚焦捲動不理會它。膠囊量整顆，不量裡面那個看不見的 input。
  * @param {Element} target
  * @param {Element | null | undefined} dock
@@ -78,7 +78,7 @@ export function clearDockForFocus(target, dock) {
   if (
     dock == null ||
     dock.contains(target) ||
-    getComputedStyle(dock).position !== 'sticky'
+    !['sticky', 'fixed'].includes(getComputedStyle(dock).position)
   )
     return;
   window.requestAnimationFrame(() => {

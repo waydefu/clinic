@@ -1523,6 +1523,15 @@ function clearReturnContact() {
   ])
     elements[id].value = '';
   carriedReturnContact = false;
+  clearVisitRequest();
+}
+
+// 備註與「關於這次門診」只屬於那一次預約：約成了、離開查詢到的人，或改由他接著約回診，就清掉。
+function clearVisitRequest() {
+  const note = /** @type {HTMLTextAreaElement} */ (elements['patient-note']);
+  note.value = '';
+  for (const box of elements['patient-request-tags'].querySelectorAll('input'))
+    box.checked = false;
 }
 
 // 離開本頁（社群連結、政策頁）再回來時，手機可能已經把這個分頁收掉重載（U1e）。
@@ -1889,6 +1898,7 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
     }
   );
   carriedReturnContact = true;
+  clearVisitRequest();
   selectedBookingType = 'follow_up';
   selectedSlotId = undefined;
   activeSlotDate = undefined;

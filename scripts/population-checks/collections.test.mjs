@@ -133,6 +133,10 @@ function outer(db: any, name: string) { return inner(db, name); }
 export const read = (db: any) => outer(db, 'slots');`
     ],
     [
+      'a fixed document path from the database',
+      "const PATH = 'slots/today';\nexport const read = (db: any) => db.doc(PATH);"
+    ],
+    [
       'a parameter typed as its possible names',
       "export const read = (db: any, name: 'slots') => db.collection(name);"
     ]
@@ -223,6 +227,10 @@ export const b = (db: any) => by(db, 'payroll');`);
       'export const x = (ref: any, id: string) => ref.doc(`payroll/${id}`);'
     ],
     [
+      'a fixed path that is not a document',
+      "export const x = (db: any) => db.doc('slots');"
+    ],
+    [
       'a document taken straight from the database',
       'export const x = (path: string, db: any) => db.doc(path);'
     ]
@@ -253,7 +261,46 @@ export const b = (db: any) => by(db, 'payroll');`);
     expect(rules(onlyWorker)).toEqual(['empty-scan']);
   });
 
-  it('only scans the two apps', () => {
+  it('sees every collection of a nested document path', () => {
+    const result = run(
+      `${READS_SLOTS}\nexport const x = (db: any) => db.doc('slots/a/payroll/b');`
+    );
+    expect(rules(result)).toEqual(['collection-unregistered']);
+    expect(result.violations[0].fix).toContain('payroll');
+  });
+
+  it('scans the packages too', () => {
+    const result = run(READS_SLOTS, SLOTS, [
+      {
+        path: 'packages/domain/src/control.ts',
+        content: "export const x = (db: any) => db.doc('payroll/state');"
+      }
+    ]);
+    expect(rules(result)).toEqual(['collection-unregistered']);
+    expect(result.violations[0].at).toBe('packages/domain/src/control.ts:1');
+  });
+
+  it.each(['mts', 'cts', 'tsx', 'js', 'mjs'])(
+    'fails on a .%s file it cannot read instead of skipping it',
+    (extension) => {
+      const path = `apps/api/src/late.${extension}`;
+      const result = run(READS_SLOTS, SLOTS, [{ path, content: '' }]);
+      expect(result.violations.map((v) => [v.at, v.rule])).toEqual([
+        [path, 'unscanned-file']
+      ]);
+    }
+  );
+
+  it('tells an unrelated object how to stop being flagged', () => {
+    const result = run(
+      `${READS_SLOTS}\nexport const x = (cards: any, name: string) => cards.collection(name);`
+    );
+    expect(result.violations[0].fix).toContain(
+      '如果這個物件和 Firestore 無關，請改掉 collection 這個名稱'
+    );
+  });
+
+  it('does not scan scripts', () => {
     const script = {
       path: 'scripts/seed.ts',
       content: "export const x = (db: any) => db.collection('payroll');"

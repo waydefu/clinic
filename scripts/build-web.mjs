@@ -322,6 +322,41 @@ async function bundleCalendarPilot(files, repoRoot) {
   files.set('calendar-pilot-client.js', output.text);
 }
 
+// 第一期不做官網（2026-11-28）：官網的頁面、樣式、腳本與圖片都不出貨，/clinic 由
+// Hosting 301 到診所既有官網。原始碼保留在 apps/web/public，只是不進 dist。
+// clinic-assets 裡只有這兩張還在用：初診列印的標誌、預約頁的背景。
+const KEPT_CLINIC_ASSETS = new Set([
+  'clinic-assets/clinic-logo.webp',
+  'clinic-assets/soft-green-bg.webp'
+]);
+
+/**
+ * 從輸出與資產清單移除官網檔案。留下的檔案若還引用被移除的檔案就丟錯，
+ * 不出一個會 404 的版本。
+ */
+export function dropRetiredSite(outputs, manifest) {
+  const retired = [...manifest].filter(
+    ([source]) =>
+      /^clinic(?:\.html|-site\.(?:css|js)|-content\.js)$/.test(source) ||
+      (source.startsWith('clinic-assets/') && !KEPT_CLINIC_ASSETS.has(source))
+  );
+  for (const [source, output] of retired) {
+    outputs.delete(output);
+    manifest.delete(source);
+  }
+  // /clinic.html 本身有 301，被提到也不會 404。
+  const gone = retired.filter(([source]) => source !== 'clinic.html');
+  for (const [path, content] of outputs) {
+    if (!['.html', '.css', '.js'].includes(extensionOf(path))) continue;
+    const text = String(content);
+    const missing = gone.find(([, output]) => text.includes(output));
+    if (missing !== undefined)
+      throw new Error(
+        `${path} still uses ${missing[0]}, which is not shipped.`
+      );
+  }
+}
+
 export async function main({ env = process.env, distDir: distOverride } = {}) {
   const profile = resolveBuildProfile(env);
   const repoRoot = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -333,9 +368,7 @@ export async function main({ env = process.env, distDir: distOverride } = {}) {
   await minifyStylesheets(files);
   await minifyModules(files);
   const { outputs, manifest } = planHashedBuild(files);
-  // 第一期不做官網（2026-11-28）：官網首頁與路由頁不出貨，/clinic 由 Hosting 301
-  // 到診所既有官網。原始碼保留在 apps/web/public，只是不進 dist。
-  outputs.delete('clinic.html');
+  dropRetiredSite(outputs, manifest);
 
   if (profile === 'production') {
     const findings = syntheticArtifactFindings(

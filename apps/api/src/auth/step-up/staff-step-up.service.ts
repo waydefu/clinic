@@ -371,7 +371,7 @@ export class StaffStepUpService {
         pending.sessionId !== actor.sessionId ||
         !(nowMs < Date.parse(pending.expiresAt))
       )
-        throw new StepUpError('STEP_UP_INVALID');
+        throw new ConflictError();
       const attempts = stepUpAttemptsAt(
         await this.readAttempts(undefined, actor.actorId),
         nowMs
