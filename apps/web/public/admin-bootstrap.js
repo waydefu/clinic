@@ -2262,9 +2262,22 @@ async function openOrdinaryBookingWorkflow(options) {
   (await loadBooking())?.openBooking(bookingContext, options);
 }
 
+// 審核頁開著的時候工作臺還在後面讀資料：按得比它快時等一下，不要把那一筆丟掉。
+async function workbenchReady() {
+  for (let waited = 0; waited < 10_000; waited += 50) {
+    if (state?.workspace?.authenticated === true) return true;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  message(
+    '工作臺的資料還沒讀完，日曆那一筆沒有打開。請回日曆審核頁再按一次。',
+    'error'
+  );
+  return false;
+}
+
 async function setBookingSuggestion(detail) {
+  if (!(await workbenchReady())) return;
   if (
-    state?.workspace?.authenticated !== true ||
     !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
     !/^[A-Za-z0-9_-]{1,128}$/.test(String(detail?.patientId ?? '')) ||
     !/^[A-Za-z0-9_-]{1,128}$/.test(String(detail?.candidateId ?? '')) ||
@@ -2289,16 +2302,7 @@ window.addEventListener('beauessence:calendar-booking-suggestion', (event) => {
 const OPAQUE_ID = /^[A-Za-z0-9_-]{1,128}$/;
 async function setBookingTakeover(detail) {
   const prefill = detail?.prefill;
-  // 審核頁開著的時候工作臺還在後面讀資料：按得比它快時等一下，不要把事件丟掉。
-  for (let waited = 0; waited < 10_000; waited += 50) {
-    if (state?.workspace?.authenticated === true) break;
-    await new Promise((resolve) => setTimeout(resolve, 50));
-  }
-  if (state?.workspace?.authenticated !== true)
-    return message(
-      '工作臺的資料還沒讀完，日曆那一筆沒有打開。請回日曆審核頁再按一次。',
-      'error'
-    );
+  if (!(await workbenchReady())) return;
   if (
     !isInternalTestBookingEnabled() ||
     !hasPermission(state, PERMISSIONS.CREATE_BOOKING) ||
