@@ -66,7 +66,9 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
 （不含 fail-closed `SERVICE_UNAVAILABLE`）。
 
 **Detection.** WP-B4 `api_outage_or_5xx_burst`；`GET /v1/health/live`；
-`GET /v1/health/operational`。
+`GET /v1/health/operational`。operational 只量 process、必要設定與預約 gate，
+其餘是 `unknown`，看不出 Firestore、備份、outbox 或日曆同步是否正常。`checks`
+要帶員工登入的 session（用已登入工作臺的瀏覽器開）才有，否則是空陣列。
 
 **Immediate containment.** 不要重啟只因 degraded。確認 liveness 與 readiness
 分開：非致命 backlog 不得讓 probe 殺掉程序。若需要停寫，先滿足上述
@@ -80,8 +82,8 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
 
 **Rollback.** 回到前一個 exact-SHA Cloud Run revision。不要 `latest`。
 
-**Verification.** live 200、ready 200、operational `healthy` 或預期
-`degraded`、合成 GET `/v1/health`。
+**Verification.** live 200、ready 200、operational 為預期的 `degraded`（有未量測
+項目時不會是 `healthy`）且沒有 `unhealthy` 項目、合成 GET `/v1/health`。
 
 **Escalation.** SEV1：診所完全無法運作。見
 [incident-response.md](incident-response.md)。
@@ -90,7 +92,7 @@ exact-SHA isolated 包內驗證。缺少接線、控制或證據時為 **BLOCKED
 booking。
 
 **Evidence to capture.** exact SHA、時間、environment、redacted
-`gcloud run services describe`、`/v1/health/operational` body。
+`gcloud run services describe`、`/v1/health/operational` body（帶員工 session）。
 
 ---
 
@@ -135,11 +137,12 @@ code、SHA。禁止 phone／DOB／姓名。
 
 ## Firestore incident
 
-**Symptom.** `/v1/health/ready` 503、operational `firestore=unhealthy`、交易
-失敗尖峰。
+**Symptom.** HTTP 5xx、交易失敗尖峰。`/v1/health/ready` 與 operational 看不出
+Firestore 故障：API 不探測 Firestore，ready 照樣 200，`firestore` 是 `unknown`。
 
-**Detection.** health probe、`/v1/health/ready` 503、HTTP 5xx（WP-B4
-`api_outage_or_5xx_burst`）。**不要等 `persistent_firestore_transaction_failure`：** 程式目前沒有
+**Detection.** HTTP 5xx（WP-B4 `api_outage_or_5xx_burst`）；Cloud Run 記錄裡 API
+structured log 的 `errorCode`（`SERVICE_UNAVAILABLE`、`INTERNAL_ERROR`）與
+`operation`。`SERVICE_UNAVAILABLE` 不計入 5xx 告警，要直接看記錄。**不要等 `persistent_firestore_transaction_failure`：** 程式目前沒有
 寫出它要找的紀錄（`operation="booking_transaction"`），這條告警不會響，要人工看 5xx。
 
 **Immediate containment.** 維護模式；暫停 worker。保留事故現場，不要
@@ -167,8 +170,8 @@ plan → restore 到新 database → 驗證 V1–V6 → 才切連線。
 
 **Symptom.** 投影落後、worker degraded、candidate 堆積。
 
-**Detection.** operational `calendar_sync=degraded`；WP-B4 與 weekday
-summary 的 candidate backlog。
+**Detection.** worker 的 `/health`（見下段）；WP-B4 與 weekday summary 的
+candidate backlog。API 的 operational 不量日曆同步（`calendar_sync` 是 `unknown`）。
 
 **第一期 C1 補充（詳見 [calendar-sync-failure](calendar-sync-failure.md)）。**
 入向同步由排程每 5 分鐘一輪（預設 PAUSED，窗口核准才開）；日曆端的變更只成為待審候選，
@@ -205,8 +208,9 @@ renewal。
 
 **Symptom.** Calendar API 410；sync token 失效。
 
-**Detection.** log／metric `calendar_410_recovery`；operational
-`calendarGoneRecoveryNeeded`。
+**Detection.** 平常不會有告警：worker 收到 410 會自動改走全量同步，成功後更新來源狀態的
+`lastFullSyncAt`。一直補不回來時看 worker 的 `/health`（`sync_stale`）與日誌的 `sync_token_expired`。
+目前沒有程式送出 `calendar_410_recovery` 這個 metric，API 的 operational 也不量它。
 
 **Immediate containment.** 停止用舊 sync token。不要重放 inbound 當 outbound。
 

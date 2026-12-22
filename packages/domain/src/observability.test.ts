@@ -168,7 +168,50 @@ describe('evaluateOperationalHealth', () => {
       calendarAdapter: 'not_probed'
     });
     expect(result.readiness).toBe('ready');
-    expect(result.status).toBe('healthy');
+    expect(result.status).toBe('degraded');
+  });
+
+  it.each([
+    ['firestore', 'firestore'],
+    ['calendarAdapter', 'calendar_adapter'],
+    ['outboxDeadLetterCount', 'outbox_dead_letter'],
+    ['outboxOldestAgeSeconds', 'outbox_age'],
+    ['candidateBacklog', 'candidate_backlog'],
+    ['calendarSyncStale', 'calendar_sync'],
+    ['calendarGoneRecoveryNeeded', 'calendar_sync'],
+    ['backupFailed', 'backup'],
+    ['iamAlertIntegrated', 'iam_alert_integration'],
+    ['workerDegraded', 'worker']
+  ])('never reads a not_probed %s as healthy', (field, id) => {
+    const result = evaluateOperationalHealth({
+      ...HEALTHY_INPUT,
+      [field]: 'not_probed'
+    });
+    expect(result.checks.find((item) => item.id === id)?.status).toBe(
+      'unknown'
+    );
+    expect(result.status).toBe('degraded');
+    expect(result.readiness).toBe('ready');
+    expect(result.firingAlerts).toEqual([]);
+  });
+
+  it('keeps a measured problem over an unmeasured signal', () => {
+    const sync = evaluateOperationalHealth({
+      ...HEALTHY_INPUT,
+      calendarSyncStale: 'not_probed',
+      calendarGoneRecoveryNeeded: true
+    });
+    expect(
+      sync.checks.find((item) => item.id === 'calendar_sync')?.status
+    ).toBe('degraded');
+
+    const backup = evaluateOperationalHealth({
+      ...HEALTHY_INPUT,
+      firestore: 'not_probed',
+      backupFailed: true
+    });
+    expect(backup.status).toBe('unhealthy');
+    expect(backup.firingAlerts).toContain('backup_failure');
   });
 });
 
