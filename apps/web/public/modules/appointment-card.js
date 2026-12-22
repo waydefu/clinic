@@ -710,7 +710,10 @@ export function keepCardAcross(container, redraw) {
   setOpen(row, true);
   const now = signature(state, appointment);
   if (now !== current.seen) {
-    const own = deps.own?.() === true || now === current.own;
+    // 寫完會自己重讀一次，常比切回這一頁還早到，只多了「這是最新的指示」：仍算自己的。
+    const own =
+      deps.own?.() === true ||
+      (current.own !== undefined && sameWords(now, current.own));
     current.own = undefined;
     current.seen = catchUp(
       detail,

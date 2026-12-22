@@ -953,8 +953,16 @@ test.describe('followup page: register a follow-up and book it', () => {
     await page.getByRole('button', { name: '登錄回診' }).click();
     const form = decided(page, 'appointment_visit_one');
     await form.locator('select[name="status"]').selectOption('required');
+    // 存好以後背景會自己重讀一次；常常比人切回那一頁還早到。
+    const reread = page.waitForResponse(
+      (response) =>
+        response.request().method() === 'GET' &&
+        new URL(response.url()).pathname === '/v1/bookings'
+    );
     await form.getByRole('button', { name: '儲存回診指示' }).click();
     await expect(page.locator('#status')).toContainText('回診指示已登錄');
+    await reread;
+    await page.waitForTimeout(300);
     await showPanel(page, 'appointments-section');
     await page.locator('#sync-refresh').click();
     // 重讀之後才知道這是最新的指示：按鈕換成約回診，但不說有人改過。
