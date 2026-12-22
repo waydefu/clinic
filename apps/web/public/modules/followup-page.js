@@ -491,17 +491,35 @@ export function bindFollowUpPage(ctx) {
     const form = event.target.name === 'nextCallOn' && forms.get(key);
     if (form) form.value = event.target.value;
   });
-  document.addEventListener('pointerdown', () => (pressing = true), true);
+  let releasing;
+  document.addEventListener(
+    'pointerdown',
+    () => {
+      window.clearTimeout(releasing);
+      pressing = true;
+    },
+    true
+  );
   const release = () => {
+    window.clearTimeout(releasing);
     pressing = false;
     for (const key of [...settling]) settle(key);
     if (pendingDraw) redraw();
   };
   // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
   window.addEventListener('blur', release);
-  for (const type of ['pointerup', 'pointercancel'])
-    document.addEventListener(type, () => window.setTimeout(release, 0), true);
-  window.addEventListener('blur', release);
+  const releaseIn = (ms) => {
+    window.clearTimeout(releasing);
+    releasing = window.setTimeout(release, ms);
+  };
+  // 手指放開後，click 要再晚一點才到：等到它，按鈕才不會先被移走；沒有 click 就不等了。
+  document.addEventListener(
+    'pointerup',
+    ({ pointerType }) => releaseIn(pointerType === 'mouse' ? 0 : 350),
+    true
+  );
+  document.addEventListener('pointercancel', () => releaseIn(0), true);
+  document.addEventListener('click', () => pressing && releaseIn(0), true);
 
   section.addEventListener('click', async (event) => {
     const target = event.target;
@@ -597,21 +615,38 @@ export function bindFollowUpPage(ctx) {
 
   // 誰在追：改選就存；鍵盤在收合的選單上每按一次方向鍵就換值，先不存，按 Enter 或離開才存。
   let keyed;
+  // 正在填別列時整張不重畫：這一列的選單直接換成最新的人，之後再改才比得出來。
+  const showOwner = (key) => {
+    const select = rowNode(key)?.querySelector('[data-contact-owner]');
+    const row = contacts?.rows.find((item) => keyOf(item) === key);
+    if (!select || !row) return;
+    const owner = row.consultant?.consultantId ?? '';
+    select.value = owner;
+    // 同事剛換成選單上沒有的人：整列重畫才看得到。
+    if (select.value !== owner) return void redrawRow(row);
+    select.dataset.current = owner;
+    select.disabled = false;
+    select.nextElementSibling.textContent = '';
+  };
   const save = async (select) => {
     const row = rowOf(select);
     keyed = undefined;
     if (!row || select.value === select.dataset.current) return;
+    const key = keyOf(row);
+    // 沒存成時選單會退回原本的人，「重試」仍要送當時選的這一位。
+    const owner = select.value;
     const chosen = select.selectedOptions[0].textContent;
     const note = select.nextElementSibling;
     select.disabled = true;
     note.textContent = '儲存中…';
-    const saved = await ctx.runUiAction({
+    await ctx.runUiAction({
       pendingMessage: '正在記下是誰在追，請稍候。',
-      action: guarded(() => reassignContact(ctx.request, row, select.value)),
+      action: guarded(() => reassignContact(ctx.request, row, owner)),
       onSuccess: async () => {
         await refreshContacts(ctx, { force: true });
+        showOwner(key);
         ctx.message(
-          select.value === ''
+          owner === ''
             ? `${row.patient?.name ?? '這位客人'}現在沒人在追。`
             : `${row.patient?.name ?? '這位客人'}由${chosen}追。`,
           'success'
@@ -619,11 +654,7 @@ export function bindFollowUpPage(ctx) {
       },
       failureMessage: (error) => `沒有記下：${error.message}`
     });
-    if (!saved && select.isConnected) select.value = select.dataset.current;
-    if (select.isConnected) {
-      select.disabled = false;
-      note.textContent = '';
-    }
+    showOwner(key);
   };
   section.addEventListener('keydown', (event) => {
     const select = event.target.closest('[data-contact-owner]');

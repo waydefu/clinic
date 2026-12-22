@@ -83,6 +83,8 @@ export function createTools(k) {
   }
 
   function availableAppointmentSlots(availability, bookingKind, expiresAt) {
+    // 讀不到哪些時段被占用，就一格也不說「還能約」。
+    if (availability === undefined) return [];
     const now = Date.now();
     const expiry = Date.parse(expiresAt);
     return planSlots(CALENDAR_PILOT_SCHEDULE, [], {
@@ -96,7 +98,7 @@ export function createTools(k) {
       )
         return false;
       const slotEnd = Date.parse(slot.startsAt) + 30 * 60_000;
-      return !availability?.blocks.some((block) => {
+      return !availability.blocks.some((block) => {
         const sameCapacityLine =
           block.kind === 'busy' ||
           block.bookingKind === null ||
@@ -279,6 +281,11 @@ export function createTools(k) {
     if (context.patients.length === 0 || context.availability === undefined) {
       kind.value = 'busy';
       kind.closest('label').hidden = true;
+      const why = document.createElement('p');
+      why.className = 'cp-subtle';
+      why.textContent =
+        '現在這裡只能設成忙碌時段。這是客人的預約的話，請先關閉，到工作臺按「建立預約」。';
+      kind.closest('label').after(why);
     }
     const appointmentFields = form.querySelector(
       '[data-appointment-correction]'
@@ -409,13 +416,16 @@ export function createTools(k) {
         });
       } catch (error) {
         release();
-        const message = error?.message ?? GENERIC_ERROR_MESSAGE;
+        const reason = error?.message ?? GENERIC_ERROR_MESSAGE;
+        // 欄位沒填好的不用多說；送出去的要寫出資料有沒有變。
+        const message = error?.field
+          ? reason
+          : error?.status < 500 && error.status !== 429
+            ? `「補上資料」沒有完成，資料沒有變。${reason}`
+            : `不確定「補上資料」有沒有完成，請重新整理頁面看結果。${reason}`;
         // 送出途中關掉視窗：寫在視窗裡看不到，寫到那張卡片上。
         if (!form.isConnected || !dialog.open) {
-          showInlineError(
-            opener.closest('li'),
-            `「補上資料」沒有完成。${message}`
-          );
+          showInlineError(opener.closest('li'), message);
           return;
         }
         errorNode.textContent = message;
@@ -608,7 +618,12 @@ export function createTools(k) {
     for (const block of blocks)
       availabilityList.append(availabilityItem(block));
     if (blocks.length === 0)
-      empty(availabilityList, '目前沒有已核准的占用時段。');
+      empty(
+        availabilityList,
+        availability === undefined
+          ? '現在讀不到已占用的時段，請稍後重新整理頁面。'
+          : '目前沒有已核准的占用時段。'
+      );
     const patientSelect = shell.querySelector('[name="patientCode"]');
     for (const patient of patients) {
       const option = document.createElement('option');

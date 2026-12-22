@@ -616,6 +616,9 @@ let viewDay;
 const shownDay = () => viewDay ?? taipeiTodayDate();
 // 展開的預約卡片（appointment-card.js）第一次按名字才載入，不佔工作臺首次傳輸量。
 let cardModule;
+// 卡片還沒載入時自己約好的，載入後交給它。
+/** @type {string[]} */
+const ownBookings = [];
 // 剛由自己送出的寫入重畫清單時為 true：卡片不把它當成「別人改的」。
 let ownWrite = false;
 // 櫃台清單目前的排序。預設「時間遞增」＝原本寫死的行為。
@@ -1178,7 +1181,8 @@ function applyContractWrite(path, body, result) {
     });
     const slot = state.slots.find((item) => item.id === body.slotId);
     if (slot !== undefined) slot.reservationId = result.appointmentId;
-    cardModule?.noteOwnBooking(result.appointmentId);
+    if (cardModule === undefined) ownBookings.push(result.appointmentId);
+    else cardModule.noteOwnBooking(result.appointmentId);
     return;
   }
   const step =
@@ -2438,6 +2442,7 @@ elements['week-view'].addEventListener('click', async (event) => {
 async function loadCard() {
   try {
     cardModule ??= await import('./modules/appointment-card.js');
+    ownBookings.splice(0).forEach(cardModule.noteOwnBooking);
     return cardModule;
   } catch {
     moduleFailed('預約卡片');

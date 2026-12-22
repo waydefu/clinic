@@ -692,6 +692,117 @@ test.describe('followup page: customers to call', () => {
     await expect(first.locator('[data-contact-form]')).toHaveCount(0);
   });
 
+  test('手指按著下一位的按鈕時前一位剛好存好：等到 click 才換那一列', async ({
+    page
+  }) => {
+    await serve(page, {
+      contacts: [contact('appointment_a'), contact('appointment_b')]
+    });
+    await open(page);
+    const first = row(page, 'appointment_a');
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/v1/contacts/outcome', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await first.getByRole('button', { name: '沒接' }).click();
+    await first.getByRole('button', { name: '記下沒接' }).click();
+    const button = row(page, 'appointment_b').getByRole('button', {
+      name: '沒接'
+    });
+    const touch = (type: string) =>
+      button.dispatchEvent(type, { bubbles: true, pointerType: 'touch' });
+    await touch('pointerdown');
+    answer();
+    await expect(page.locator('#status')).toContainText('合成客人a：沒接');
+    // 觸控的 click 比放開晚一個工作才到：這段時間清單不能先重排。
+    const stayed = await button.evaluate(async (node) => {
+      node.dispatchEvent(
+        new PointerEvent('pointerup', { bubbles: true, pointerType: 'touch' })
+      );
+      await new Promise((resolve) => setTimeout(resolve, 50));
+      const waiting =
+        document.querySelector('[data-contact-form="no_answer"]') !== null;
+      (node as HTMLButtonElement).click();
+      return waiting;
+    });
+    expect(stayed).toBe(true);
+    await expect(
+      row(page, 'appointment_b').locator('input[type="date"]')
+    ).toBeVisible();
+    await expect(first.locator('[data-contact-form]')).toHaveCount(0);
+
+    // 放開後沒有 click（手指滑開了）：不會一直等。
+    await touch('pointerdown');
+    await touch('pointerup');
+    await expect(first).toContainText('上次：沒接');
+  });
+
+  test('改了誰在追、接著填另一位：再改回原本的人也會存', async ({ page }) => {
+    const server = await serve(page, {
+      contacts: [contact('appointment_a'), contact('appointment_b')]
+    });
+    await open(page);
+    const select = row(page, 'appointment_a').locator(
+      'select[data-contact-owner]'
+    );
+    const date = row(page, 'appointment_b').locator('input[type="date"]');
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(
+      '**/v1/contacts/owner',
+      async (route) => {
+        await held;
+        await route.fallback();
+      },
+      { times: 1 }
+    );
+    await select.selectOption('consultant_beta');
+    await row(page, 'appointment_b')
+      .getByRole('button', { name: '沒接' })
+      .click();
+    await expect(date).toBeFocused();
+    answer();
+    await expect(page.locator('#status')).toContainText('由合成諮詢師乙追');
+    await expect(date).toBeFocused();
+    await expect(select).toBeEnabled();
+    await select.selectOption('');
+    await expect(page.locator('#status')).toContainText('沒人在追');
+    expect(server.posted.map(({ body }) => body.consultantId)).toEqual([
+      'consultant_beta',
+      null
+    ]);
+  });
+
+  test('改誰在追時斷線：選單退回原本的人，「重試」送的還是剛才選的那一位', async ({
+    page
+  }) => {
+    const server = await serve(page, { contacts: [contact('appointment_a')] });
+    await open(page);
+    const select = row(page, 'appointment_a').locator(
+      'select[data-contact-owner]'
+    );
+    await page.route(
+      '**/v1/contacts/owner',
+      (route) =>
+        route.fulfill({
+          status: 503,
+          json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+        }),
+      { times: 1 }
+    );
+    await select.selectOption('consultant_beta');
+    await expect(page.locator('#status')).toContainText('沒有記下');
+    await expect(select).toHaveValue('');
+    await page.locator('#status .inline-retry').click();
+    await expect(page.locator('#status')).toContainText('由合成諮詢師乙追');
+    await expect(select).toHaveValue('consultant_beta');
+    expect(server.posted.map(({ body }) => body.consultantId)).toEqual([
+      'consultant_beta'
+    ]);
+  });
+
   test('表單開著時過了預約時間：按「先不要」收起來，焦點到「去處理這一筆」', async ({
     page
   }) => {

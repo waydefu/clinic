@@ -330,7 +330,10 @@ test.describe('伺服器拒絕', () => {
   test('連線出問題：寫在底部的條，再按一次就送出', async ({ page }) => {
     await refuse(page, { code: 'SERVICE_UNAVAILABLE' });
     await expect(page.locator('#booking-form-status')).toContainText(
-      '沒有建立：'
+      '不確定有沒有建立：'
+    );
+    await expect(page.locator('#booking-form-status')).toContainText(
+      '請按「重試」，不會重複建立。'
     );
     await expect(page.locator('#booking-form .field-error')).toHaveCount(0);
     await submit(page).click();

@@ -1593,6 +1593,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     const dialog = page.getByRole('dialog', { name: '補上資料' });
     await expect(dialog.locator('[name="kind"]')).toBeHidden();
     await expect(dialog.locator('[name="patientCode"]')).toBeHidden();
+    await expect(dialog).toContainText('現在這裡只能設成忙碌時段。');
     await expect(dialog.getByLabel('原因')).toBeFocused();
     await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
     await expect
@@ -1718,8 +1719,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await dialog.getByRole('button', { name: '關閉' }).click();
     await expect(dialog).toHaveCount(0);
     fail();
+    // 503：伺服器可能已經寫入，不能說沒有完成。
     await expect(invalid.getByRole('alert')).toContainText(
-      '「補上資料」沒有完成。'
+      '不確定「補上資料」有沒有完成'
     );
   });
 
@@ -3022,6 +3024,23 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       await edge(card(page, '未對應事件'))
     ];
     expect(new Set(colours).size).toBe(3);
+  });
+
+  test('on the maintainer page, occupied times that cannot be read are not called none, and no time is offered', async ({
+    page
+  }) => {
+    await asMaintainer(page);
+    await mockReview(page, { role: 'system_admin' });
+    await page.route('**/v1/calendar/availability*', (route) =>
+      route.fulfill({ status: 503, json: {} })
+    );
+    await page.goto(MAINTAINER_URL);
+    await expect(page.locator('[data-availability]')).toHaveText(
+      '現在讀不到已占用的時段，請稍後重新整理頁面。'
+    );
+    await expect(
+      page.locator('[data-appointment-form] [data-slot-day]')
+    ).toBeDisabled();
   });
 
   test('on the maintainer page, rescheduling picks a day, then a listed time; a booking and a busy block differ in colour', async ({
@@ -4442,6 +4461,49 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     await expect(page.locator('#booking-done')).toContainText(
       'Google 日曆上那一格會跟著更新，不會變成兩筆。'
     );
+    expect(state.bookings).toHaveLength(2);
+    expect(state.bookings[1]).toEqual(state.bookings[0]);
+  });
+
+  test('結果不明、其實已經約成：重讀後那一格已占用，不說被約走，「重試」送同一份內容', async ({
+    page
+  }) => {
+    let answered = false;
+    const state = await mockTakeover(page, {
+      candidates: [suggested()],
+      booking: async (_body, route) => {
+        if (answered) return false;
+        answered = true;
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    await openSuggested(page);
+    const bar = page.locator('#booking-form-status');
+    await expect(bar).toContainText('不確定有沒有建立');
+    let reads = 0;
+    await page.route('**/v1/slots*', (route) => {
+      reads += 1;
+      return route.fulfill({
+        json: {
+          slots: [
+            {
+              slotId: 'slot_take_001',
+              kind: 'initial',
+              startsAt: '2030-09-04T06:00:00.000Z',
+              available: false
+            }
+          ]
+        }
+      });
+    });
+    await page.getByRole('button', { name: '重新整理資料' }).click();
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    await expect(page.locator('#slots [data-select-slot]')).toHaveCount(0);
+    await expect(page.locator('#booking-slot-hint')).toContainText('14:00');
+    await expect(bar).not.toContainText('剛被約走');
+    await bar.getByRole('button', { name: '重試' }).click();
+    await expect(page.locator('#booking-done')).toBeVisible();
     expect(state.bookings).toHaveLength(2);
     expect(state.bookings[1]).toEqual(state.bookings[0]);
   });

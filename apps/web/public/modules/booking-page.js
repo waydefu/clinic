@@ -60,6 +60,8 @@ let kind = 'initial';
 let slotId;
 // 上次送出時選的那一格。重讀時那個月沒讀到，重試也要送同一份內容。
 let sentSlot;
+// 上次送出不知道有沒有成功：那一格變成已占用，多半就是自己約到的。
+let unsure = false;
 // 從日曆審核帶來的：{ patientId, patientName, candidateId, startsAt, takeover }。
 // takeover：審核頁確認過伺服器會接手那一格（時間不改的話）。
 let suggestion;
@@ -365,6 +367,8 @@ const takeoverNote = ({ read }) =>
 function dropTakenSlot(ctx) {
   const slot = ctx.state.slots.find(({ id }) => id === slotId);
   if (submitting || slot?.reservationId === undefined) return;
+  // 留著讓人按「重試」，送同一份內容；真的被別人約走，伺服器會說。
+  if (unsure && slotId === sentSlot?.id) return;
   slotId = undefined;
   const text =
     takeover === undefined
@@ -488,6 +492,7 @@ function resetVisit({ elements }) {
 function clear(ctx) {
   const { elements } = ctx;
   round += 1;
+  unsure = false;
   kind = 'initial';
   slotId = suggestion = followUp = takeover = waiting = undefined;
   registering = touched = chose = false;
@@ -845,6 +850,7 @@ function showDone(ctx, { created, name, when, noteLost, takenOver }) {
 
 function failed(ctx, error) {
   const { elements } = ctx;
+  unsure = error.retryable === true;
   const id = failedField(error);
   const field = id && (elements[id] ?? document.getElementById(id));
   const reason = error.message.replace(/[。.]$/, '');
@@ -874,7 +880,9 @@ function failed(ctx, error) {
     ctx.showFieldError(field, `${reason}。${next}`);
     focusField(field);
   }
-  return `沒有建立：${reason}。${next}`;
+  return unsure
+    ? `不確定有沒有建立：${reason}。請按「重試」，不會重複建立。`
+    : `沒有建立：${reason}。${next}`;
 }
 
 async function submit(ctx, event) {
@@ -958,7 +966,7 @@ async function submit(ctx, event) {
         submitting = false;
         return round === mine
           ? failed(ctx, error)
-          : `${name || '剛才那一筆'}沒有建立：${error.message.replace(/[。.]$/, '')}。${takenOver === undefined ? '' : '請到日曆審核頁再試一次。'}`;
+          : `${name || '剛才那一筆'}${error.retryable === true ? '不確定有沒有建立，請到「找預約」看一下' : '沒有建立'}：${error.message.replace(/[。.]$/, '')}。${takenOver === undefined ? '' : '沒有的話，請到日曆審核頁再試一次。'}`;
       }
     });
   } finally {
