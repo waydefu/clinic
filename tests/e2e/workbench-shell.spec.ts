@@ -345,21 +345,18 @@ test.describe('線上資料', () => {
       .click();
     await expectOnlyPanel(page, 'appointments-section');
     await expect(page.locator(FIND)).toHaveValue('moved');
-    // 只列最近的：選項上就寫明範圍，不讓人以為查得到更早的。
-    for (const [value, text] of [
-      ['moved', '客人自己改期（近 3 天）'],
-      ['self', '客人自己取消（近 3 天）']
-    ])
-      await expect(page.locator(`${FIND} [value="${value}"]`)).toHaveText(
-        text!
-      );
     const cards = page.locator('#appointments [data-appointment-card]');
     await expect(cards).toHaveCount(1);
     await expect(cards).toContainText('陳志豪');
     await expect(cards.locator('[data-appointment-open]:focus')).toHaveCount(1);
     await expect(page.locator('#notification-popover')).toBeHidden();
     const summary = page.locator('#appointment-result-summary');
-    await expect(summary).toHaveText('找到 1 筆');
+    // 只列最近的：件數旁邊就寫明，不讓人以為查得到更早的。
+    await expect(summary).toHaveText('找到 1 筆。只列近 3 天內改期的。');
+    await page.locator(FIND).selectOption('self');
+    await expect(page.locator('#appointments')).toContainText(
+      '只列近 3 天內取消的，更早的請選「已取消」。'
+    );
     await page.locator(FIND).selectOption('all');
     await expect(summary).toHaveText(
       '找到 2 筆。這裡只查得到一週前到之後的預約，更早的查不到。'
