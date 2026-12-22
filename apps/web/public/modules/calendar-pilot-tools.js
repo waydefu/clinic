@@ -4,6 +4,28 @@
 import { CALENDAR_PILOT_SCHEDULE } from '../vendor/domain/calendar-sync.js';
 import { TAIPEI_TIME_ZONE, planSlots } from '../vendor/domain/schedule.js';
 
+/** 日曆來源名稱是設定時寫入的英文時，改用中文說明（不改存的資料）。 */
+export function sourceLabel(source) {
+  if (/[\u4e00-\u9fff]/.test(String(source.displayName ?? '')))
+    return source.displayName;
+  return source.active
+    ? '診所測試日曆'
+    : source.previous
+      ? '上一個測試日曆'
+      : '備用測試日曆';
+}
+
+/** 整份清單的來源名稱：同名的依清單順序加序號（「備用測試日曆 1」），切換時分得出來。 */
+export function sourceLabels(sources) {
+  const labels = sources.map(sourceLabel);
+  const seen = new Map();
+  return labels.map((label) => {
+    if (labels.filter((item) => item === label).length < 2) return label;
+    seen.set(label, (seen.get(label) ?? 0) + 1);
+    return `${label} ${seen.get(label)}`;
+  });
+}
+
 export function createTools(k) {
   const {
     activateFormPlaceholders,
@@ -24,7 +46,6 @@ export function createTools(k) {
     rerender,
     request,
     showInlineError,
-    sourceLabels,
     timeParts,
     whenSpans,
     GENERIC_ERROR_MESSAGE,
@@ -139,6 +160,8 @@ export function createTools(k) {
 
   async function switchSource(source, button) {
     button.disabled = true;
+    // 送出切換之後才失敗（斷線、重讀失敗）：不知道換了沒有，不能說還是原本的。
+    let sent = false;
     try {
       announce('正在驗證日曆讀寫權限與格式…');
       const preflight = await request(
@@ -157,6 +180,7 @@ export function createTools(k) {
       const path = source.previous
         ? '/calendar/sources/rollback'
         : `/calendar/sources/${source.sourceId}/activate`;
+      sent = true;
       await request(path, {
         method: 'POST',
         body: JSON.stringify({
@@ -174,9 +198,15 @@ export function createTools(k) {
         getRoot().querySelector('[data-sources]')?.previousElementSibling
       );
     } catch (error) {
-      showInlineError(button.closest('li'), error);
-    } finally {
       button.disabled = false;
+      showInlineError(button.closest('li'), error);
+      announce(
+        sent
+          ? '不確定有沒有換成功，請重新整理頁面，看現在用的是哪一個日曆。'
+          : '沒有切換，仍使用原本的日曆。',
+        'error'
+      );
+      if (button.isConnected) button.focus();
     }
   }
 
@@ -379,7 +409,16 @@ export function createTools(k) {
         });
       } catch (error) {
         release();
-        errorNode.textContent = error?.message ?? GENERIC_ERROR_MESSAGE;
+        const message = error?.message ?? GENERIC_ERROR_MESSAGE;
+        // 送出途中關掉視窗：寫在視窗裡看不到，寫到那張卡片上。
+        if (!form.isConnected || !dialog.open) {
+          showInlineError(
+            opener.closest('li'),
+            `「補上資料」沒有完成。${message}`
+          );
+          return;
+        }
+        errorNode.textContent = message;
         errorNode.hidden = false;
         if (error?.field) {
           error.field.setAttribute('aria-invalid', 'true');
@@ -388,7 +427,8 @@ export function createTools(k) {
         } else submit.focus();
         return;
       }
-      dialog.close();
+      // 這時開著的可能已經是別張卡片的視窗。
+      if (form.isConnected) dialog.close();
       await candidateDecided(
         candidate,
         kind.value === 'busy'

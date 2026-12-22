@@ -62,12 +62,12 @@ import {
   compareRows,
   displayTime,
   fillSlotPicker,
+  isGone,
   outcomeMessage,
   patientLabel,
   rangeParts,
   readableLabel,
   renderComparison,
-  sourceLabels,
   emptyListText,
   incompleteListNotice,
   oldestWait,
@@ -197,7 +197,7 @@ function errorText(error) {
  * 不可復原的動作先問一次：寫出對象與後果，預設焦點在「返回，不處理」。
  * 回傳 true 才送出；關閉後焦點回到原按鈕。
  */
-function confirmAction({ title, detail, confirmLabel }, opener) {
+function confirmAction({ title, detail, confirmLabel, plain }, opener) {
   return new Promise((resolve) => {
     const dialog = document.createElement('dialog');
     dialog.className = 'cp-dialog';
@@ -220,7 +220,7 @@ function confirmAction({ title, detail, confirmLabel }, opener) {
     back.addEventListener('click', () => dialog.close());
     const go = document.createElement('button');
     go.type = 'button';
-    go.className = 'cp-button cp-button-danger';
+    go.className = `cp-button cp-button-${plain ? 'primary' : 'danger'}`;
     go.textContent = confirmLabel;
     go.addEventListener('click', () => dialog.close('confirm'));
     actions.append(back, go);
@@ -617,7 +617,9 @@ function decision(action, label, done, detail, result, after = UNDOABLE) {
     confirm: detail && {
       title: `${label}？`,
       detail: detail + after,
-      confirmLabel: label
+      confirmLabel: label,
+      // 選哪一個時間不是刪東西：用一般的主要按鈕。
+      plain: result !== undefined
     }
   };
 }
@@ -632,10 +634,16 @@ function candidateDecisions(candidate) {
     candidate.before === null
       ? ''
       : ` ${displayTime(candidate.before.startsAt)}`;
-  const useGoogle =
+  // 選哪一個時間：診所與 Google 日曆各寫一行結果。
+  const sides = (ours, theirs, fallback) =>
     google && clinic
-      ? `${name}將以 Google 的${google} 取代診所的${clinic}。`
-      : `${name}將以 Google 日曆的版本取代診所資料。`;
+      ? `${name}\n診所：${ours}\nGoogle 日曆：${theirs}\n`
+      : fallback;
+  const useGoogle = sides(
+    `從${clinic} 改成${google}`,
+    `維持${google}`,
+    `${name}將以 Google 日曆的版本取代診所資料。`
+  );
   const deleted = candidate.kind === 'cancel_appointment';
   // 要選哪一邊的卡片，「保留診所」一律排在前面。
   const keepClinic = deleted
@@ -649,7 +657,11 @@ function candidateDecisions(candidate) {
         'reject',
         '保留診所的時間',
         '已保留診所的時間，Google 日曆會改回原時間。',
-        `${name}維持診所的${clinic || '版本'}；Google 日曆上的${google || '變更'}會被改回。`,
+        sides(
+          `維持${clinic}`,
+          `從${google} 改回${clinic}`,
+          `${name}維持診所的${clinic || '版本'}；Google 日曆上的${google || '變更'}會被改回。`
+        ),
         candidate.before?.startsAt
       );
   if (candidate.kind === 'unmatched' || candidate.status === 'unmatched')
@@ -665,7 +677,9 @@ function candidateDecisions(candidate) {
             'reject',
             candidate.titlePrefill ? '不新增預約' : '標記已處理',
             '已標記為已處理。',
-            `Google 日曆上的${name}會留著，診所這邊不會多一筆預約，這裡也不再提醒。`
+            isGone(candidate)
+              ? 'Google 上已經沒有這筆，診所這邊不會有變動。'
+              : `Google 日曆上的${name}會留著，診所這邊不會多一筆預約，這裡也不再提醒。`
           )
     ];
   if (candidate.kind === 'conflict' || candidate.status === 'conflict') {
@@ -772,7 +786,8 @@ function candidateItem(candidate, correctionContext) {
   const handmade =
     candidate.kind === 'unmatched' &&
     candidate.status === 'unmatched' &&
-    candidate.suggestedPatientId === undefined;
+    candidate.suggestedPatientId === undefined &&
+    !isGone(candidate);
   const block = handmade
     ? takeoverBlock(candidate, correctionContext.availability)
     : undefined;
@@ -808,7 +823,9 @@ function candidateItem(candidate, correctionContext) {
     const createBooking = document.createElement('button');
     createBooking.className = 'cp-button cp-button-primary';
     createBooking.textContent = `為${candidate.suggestedPatientName}建立預約`;
+    const blocked = takeoverBlock(candidate, correctionContext.availability);
     createBooking.disabled =
+      blocked?.past === true ||
       candidate.startsAt === null ||
       Number.isNaN(Date.parse(String(candidate.startsAt)));
     createBooking.addEventListener('click', () =>
@@ -816,7 +833,6 @@ function candidateItem(candidate, correctionContext) {
     );
     item.querySelector('.cp-actions').append(createBooking);
     // 系統不會接手的那一格：按之前就說約好以後還要自己做什麼。
-    const blocked = takeoverBlock(candidate, correctionContext.availability);
     if (blocked !== undefined)
       addTakeoverNote(
         item,
@@ -844,11 +860,13 @@ function candidateItem(candidate, correctionContext) {
           ? `不能直接新增。${block.next}`
           : `不能直接新增：${block.reason}${block.next}`
       );
-      const book = document.createElement('a');
-      book.className = 'cp-button';
-      book.href = '/staff#booking-section';
-      book.textContent = '去建立預約';
-      item.querySelector('.cp-actions').append(book);
+      if (!block.past) {
+        const book = document.createElement('a');
+        book.className = 'cp-button';
+        book.href = '/staff#booking-section';
+        book.textContent = '去建立預約';
+        item.querySelector('.cp-actions').append(book);
+      }
     }
   }
   const validation = item.querySelector('[data-validation-errors]');
@@ -983,13 +1001,21 @@ async function candidateDecided(candidate, message, response) {
     card.querySelector('.cp-actions button')?.focus();
     return;
   }
-  announce(outcome ?? message);
+  // 沒有照按鈕的意思完成：不用成功的綠色。
+  announce(outcome ?? message, outcome === undefined ? 'info' : 'error');
   focusCandidateAt(index);
 }
 
 async function candidateFailed(candidate, error, button) {
   if (error?.status !== 409) {
-    showInlineError(button.closest('li'), error);
+    // 寫出是哪個動作、資料有沒有變。再按一次會沿用同一個識別碼，不會做兩次。
+    const label = button.firstChild.textContent;
+    showInlineError(
+      button.closest('li'),
+      error?.status < 500 && error.status !== 429
+        ? `「${label}」沒有完成，資料沒有變。${errorText(error)}`
+        : `不確定「${label}」有沒有完成。${errorText(error)}再按一次不會做兩次。`
+    );
     if (button.isConnected) button.focus();
     else
       candidateCard(candidate.candidateId)
@@ -1012,7 +1038,7 @@ async function candidateFailed(candidate, error, button) {
   }
   const card = candidateCard(candidate.candidateId);
   if (card === null) {
-    announce(message);
+    announce(message, 'error');
     focusCandidateAt(index);
     return;
   }
@@ -1091,7 +1117,6 @@ async function loadTools() {
       rerender: renderApplication,
       request,
       showInlineError,
-      sourceLabels,
       timeParts,
       whenSpans,
       GENERIC_ERROR_MESSAGE,
@@ -1438,7 +1463,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
           staleSyncNotice(sync) !== ''
           ? ''
           : `共 ${candidates.length} 筆${oldestWait(candidates)}`
-        : `${FILTERS[filterBox.dataset.value]}：${visible} 筆`;
+        : `${FILTERS[filterBox.dataset.value]} ${visible} 筆，全部 ${candidates.length} 筆`;
     filterSummary = countFiltered(candidates.length);
     shell
       .querySelector('[data-refresh]')

@@ -21,8 +21,6 @@ import {
   rangeParts,
   readableLabel,
   slotDays,
-  sourceLabel,
-  sourceLabels,
   incompleteListNotice,
   oldestWait,
   staleSyncNotice,
@@ -30,6 +28,10 @@ import {
   takeoverBlock,
   whenChunks
 } from './calendar-pilot-review.js';
+import {
+  sourceLabel,
+  sourceLabels
+} from '../public/modules/calendar-pilot-tools.js';
 import {
   deliveryFailureLines as failureLines,
   takeoverNoticeLines as noticeLines
@@ -211,7 +213,7 @@ describe('candidate headline: one sentence for every kind', () => {
   const busy = { ...base, displayLabel: '忙碌：會議' };
   const cases: [string, Record<string, unknown>, string, boolean][] = [
     ['update_appointment', named, '許雅慧的時間被改了', false],
-    ['cancel_appointment', named, '許雅慧的預約被刪了', true],
+    ['cancel_appointment', named, '許雅慧的預約在 Google 日曆被刪除了', true],
     ['create_appointment', base, '日曆上多了一筆預約', false],
     ['create_block', busy, '日曆上多了忙碌時段', false],
     ['update_block', busy, '忙碌時段的時間被改了', false],
@@ -226,7 +228,9 @@ describe('candidate headline: one sentence for every kind', () => {
       const line = candidateHeadline({ ...item, kind });
       expect(line.before + line.mark).toBe(sentence);
       expect(line.deleted).toBe(deleted);
-      expect(sentence).not.toMatch(/[A-Za-z_]|候選|衝突|投影/);
+      expect(sentence.replace('Google 日曆', '')).not.toMatch(
+        /[A-Za-z_]|候選|衝突|投影/
+      );
     }
   );
 
@@ -246,6 +250,55 @@ describe('candidate headline: one sentence for every kind', () => {
     expect(candidateDetail(unread)).toContain('到工作臺幫客人約');
   });
 
+  it('a deleted booking the clinic also changed is still a deleted one, and says where to cancel', () => {
+    const item = {
+      ...base,
+      kind: 'cancel_appointment',
+      status: 'conflict',
+      displayLabel: 'A22 初診 醫美'
+    };
+    const line = candidateHeadline(item);
+    expect(line.before + line.mark).toBe(
+      '「測試患者 22 初診 醫美」的預約在 Google 日曆被刪除了'
+    );
+    expect(line.deleted).toBe(true);
+    expect(candidateDetail(item)).toBe('以診所的為準，要取消請到工作臺取消');
+  });
+
+  it('writes the calendar title only when the headline does not', () => {
+    const label = { ...base, displayLabel: 'A17 初診 止鼾' };
+    expect(candidateDetail({ ...label, kind: 'update_appointment' })).toBe('');
+    expect(candidateDetail({ ...label, kind: 'create_appointment' })).toBe(
+      '日曆上寫的是「測試患者 17 初診 止鼾」'
+    );
+  });
+
+  it('says an unknown event was deleted instead of asking staff to change it', () => {
+    const gone = {
+      ...base,
+      kind: 'unmatched',
+      status: 'unmatched',
+      displayLabel: 'Google 上已刪除的事件',
+      startsAt: null,
+      endsAt: null
+    };
+    const line = candidateHeadline(gone);
+    expect(line.before + line.mark).toBe('日曆上有一筆被刪掉了');
+    expect(candidateDetail(gone)).toBe('診所這邊沒有這筆預約，不用另外處理');
+    expect(compareRows(gone)[0]?.google).toBe('已刪除');
+  });
+
+  it('does not say nobody was found on a card that names a likely customer', () => {
+    const line = candidateHeadline({
+      ...base,
+      kind: 'unmatched',
+      status: 'unmatched',
+      displayLabel: '未對應事件',
+      suggestedPatientId: 'patient_opaque_001'
+    });
+    expect(line.before + line.mark).toBe('日曆上多了一筆預約');
+  });
+
   it('never writes a quoted patient name when the clinic booking has none', () => {
     const generic = { ...base, displayLabel: '診所預約' };
     expect(
@@ -256,7 +309,7 @@ describe('candidate headline: one sentence for every kind', () => {
     expect(
       candidateHeadline({ ...generic, kind: 'cancel_appointment' })
     ).toMatchObject({
-      before: '這筆預約'
+      before: '這筆預約在 Google 日曆'
     });
   });
 
@@ -674,6 +727,15 @@ describe('takeoverBlock', () => {
     expect(takeoverBlock(base, none)).toBeUndefined();
     // 讀不到已約的時段時不能當成沒有人約。
     expect(takeoverBlock(base, undefined)?.next).toContain('重新讀取');
+  });
+  it('says a time that has passed cannot be added, and names the button on the card', () => {
+    const at = Date.parse(base.startsAt);
+    expect(takeoverBlock(base, none, at - 1)).toBeUndefined();
+    const past = takeoverBlock(base, none, at);
+    expect(past?.reason).toBe('這個時間已經過了。');
+    expect(past?.next).toContain('「標記已處理」');
+    const read = { ...base, titlePrefill: { bookingKind: 'initial' } };
+    expect(takeoverBlock(read, none, at)?.next).toContain('「不新增預約」');
   });
   it('says why an event without a time, of another length or off the grid cannot be taken', () => {
     const allDay = takeoverBlock(
