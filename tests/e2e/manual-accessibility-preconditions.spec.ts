@@ -74,7 +74,12 @@ test.describe('runbook B9：週檢視可聚焦', () => {
     const weekView = page.locator('#week-view');
     await expect(weekView).toHaveAttribute('role', 'group');
     await expect(weekView).toHaveAttribute('tabindex', '0');
-    await expect(weekView).toHaveAttribute('aria-label', /週檢視/);
+    // 名稱跟著標題走：換到下一週時不能還叫「本週」。
+    await expect(weekView).toHaveAccessibleName(/^本週/);
+    await page.locator('#week-next').click();
+    await expect(weekView).toHaveAccessibleName(/^一週/);
+    await page.locator('#week-today').click();
+    await expect(weekView).toHaveAccessibleName(/^本週/);
 
     // 屬性寫對但實際聚焦不了（被 CSS 或祖先 inert 擋住）也是常見的退步。
     await weekView.focus();

@@ -150,7 +150,7 @@ describe('Phase 1 workbench scope policy', () => {
     state.tasks.pendingCaseAssignments = [appointmentId];
     const html = renderCaseAssignments(state);
     expect(html).toContain('（未留姓名）');
-    for (const text of ['1月2日（三）', '12:00', '回診', '合成測試項目'])
+    for (const text of ['2030年1月2日（三）', '12:00', '回診', '合成測試項目'])
       expect(html).toContain(`>${text}<`);
     expect(html).not.toContain('末 4 碼');
     expect(html).toContain('aria-label="（未留姓名） 的個管師"');
@@ -198,7 +198,7 @@ describe('online mode hides Case management (D-007 deferred)', () => {
     disableWorkbenchCapability('CASE_MANAGEMENT');
     const state = completedState();
     expect(isWorkbenchCapabilityEnabled('CASE_MANAGEMENT')).toBe(false);
-    expect(renderTasks(state)).not.toContain('個管尚未指派');
+    expect(renderTasks(state)).not.toContain('個管要指派');
     expect(renderFollowUps(state)).not.toContain('name="managerId"');
     expect(renderCaseAssignments(state)).toBe('');
     expect(
