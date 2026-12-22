@@ -211,9 +211,7 @@ test('患者自行取消：鈴鐺亮、首頁有待辦卡，點卡後清單篩�
   await expect(card).toHaveAttribute('aria-label', /客人自己取消 1/);
   await expect(page.locator('#task-list .task-pill')).toHaveCount(2);
   await card.click();
-  await expect(page.locator('#appointment-status-filter')).toHaveValue(
-    'cancelled'
-  );
+  await expect(page.locator('#appointment-status-filter')).toHaveValue('self');
   await expect(page.locator('[data-appointment-card]')).toHaveCount(1);
   // 批次列兩顆按鈕同高、上緣對齊（勾選後才出現；「清除選取」是文字鍵）。
   await page.locator('#appointment-select-all').check();

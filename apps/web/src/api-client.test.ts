@@ -18,6 +18,12 @@ function fakeControl() {
     disabled: false,
     dataset: {} as Record<string, string>,
     textContent: '儲存',
+    get childNodes() {
+      return [this.textContent];
+    },
+    replaceChildren(...nodes: string[]) {
+      this.textContent = nodes.join('');
+    },
     setAttribute(name: string, value: string) {
       attributes.set(name, value);
     },

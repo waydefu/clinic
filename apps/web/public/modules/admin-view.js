@@ -7,10 +7,14 @@ import {
   ROLE_LABELS,
   ACTIVE_BOOKING_STATUSES
 } from './constants.js';
-import { OVERDUE_MINUTES, patientRescheduled } from './case-management.js';
+import {
+  OVERDUE_MINUTES,
+  patientCancelled,
+  patientRescheduled
+} from './case-management.js';
 import { icon } from './icons.js';
 import { renderTagOptions } from './tag-picker.js';
-import { isUpcomingSlot } from './schedule-engine.js';
+import { followUpDueTimes, isUpcomingSlot } from './schedule-engine.js';
 import {
   taipeiDate,
   taipeiIso,
@@ -46,14 +50,19 @@ function patient(state, id) {
   return state.patients.find((item) => item.id === id);
 }
 
+/** 「12月23日（三）」；不是今年的才寫年份。 */
+export function datedLabel(value) {
+  const year = taipeiDate(value).slice(0, 4);
+  return `${year === taipeiTodayDate().slice(0, 4) ? '' : `${year}年`}${dayLabel(value)}`;
+}
+
 // 確認句、稽核與日曆列寫「哪一位、哪個時段」，不露內部 id（workbench-5、workbench-8）。
 export function appointmentTarget(state, id) {
   const item = state.appointments.find((entry) => entry.id === id);
   if (item === undefined)
     return id === 'workspace' ? '工作臺設定' : '已刪除的預約';
-  // 「王小明 12月23日（三）14:00」；不是今年的才寫年份。
-  const year = taipeiDate(item.startsAt).slice(0, 4);
-  return `${patientLabel(state, item.patientId)} ${year === taipeiTodayDate().slice(0, 4) ? '' : `${year}年`}${dayLabel(item.startsAt)}${formatTime(item.startsAt)}`;
+  // 「王小明 12月23日（三）14:00」。
+  return `${patientLabel(state, item.patientId)} ${datedLabel(item.startsAt)}${formatTime(item.startsAt)}`;
 }
 
 // 清單只顯示遮罩後的身分證字號，避免在櫃台螢幕上完整外露。
@@ -267,7 +276,7 @@ function appointmentRow(state, entry, options) {
     .join(' ');
   const attributes = `class="${classes}" data-appointment-card="${id}" data-appointment-start="${Date.parse(appointment.startsAt)}"${entry.mode === 'followup' ? ` data-follow-up-pending="${id}"` : ''}`;
   if (options.find) {
-    const when = `${dayLabel(entry.effectiveStart)}${waitingDate ? '稍後再排期' : formatTime(entry.effectiveStart)}`;
+    const when = `${datedLabel(entry.effectiveStart)}${waitingDate ? '稍後再排期' : formatTime(entry.effectiveStart)}`;
     return `<li ${attributes}><div class="appt-line"><label class="row-select-hit"><input type="checkbox" class="row-select" data-appointment-select="${id}" aria-label="${escapeHtml(`選取 ${who} ${when}`)}"${options.selected ? ' checked' : ''}></label><span class="appt-when" ${open}>${escapeHtml(when)}</span><span class="appt-name-text">${escapeHtml(who)}</span>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}<button class="appt-open" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`打開 ${who} 的預約`)}" data-who="${escapeHtml(who)}">打開</button></div></li>`;
   }
   const move =
@@ -305,12 +314,19 @@ const byStart = (left, right) =>
     Date.parse(right.entry.appointment.startsAt) ||
   left.entry.appointment.id.localeCompare(right.entry.appointment.id);
 
-function dayMessage(state, day) {
-  // 這天沒有任何時段也沒有預約，才說沒有門診；其餘說沒有預約。
-  const open =
-    state.slots.some((slot) => taipeiDate(slot.startsAt) === day) ||
-    state.appointments.some((item) => taipeiDate(item.startsAt) === day);
-  return open
+// 線上只載入「一週前到之後」的預約（同本週頁）。
+const loadedSince = (now) =>
+  taipeiDate(new Date(now - 7 * 86_400_000).toISOString());
+
+function dayMessage(state, day, now) {
+  if (state.online === true && day <= loadedSince(now))
+    return ['一週前的預約沒有載入', '這裡看不到這一天的預約。'];
+  // 現在的營業時間不一定是那天的，過去的日子不說有沒有開。
+  if (day < taipeiDate(new Date(now).toISOString()))
+    return ['這天沒有預約', '這一天已經過了。'];
+  // 時段只載入近幾個月的，有沒有開看營業時間。
+  return state.slots.some((slot) => taipeiDate(slot.startsAt) === day) ||
+    followUpDueTimes(state.schedule, day).length > 0
     ? ['這天沒有預約', '有客人預約後會出現在這裡。']
     : ['這天沒有門診', '營業時間沒有開這一天；要加開可以到「營業時間」。'];
 }
@@ -326,7 +342,7 @@ export function renderToday(
 ) {
   const entries = todayEntries(state, day);
   if (entries.length === 0) {
-    const [title, text] = dayMessage(state, day);
+    const [title, text] = dayMessage(state, day, now);
     return emptyState(title, text);
   }
   const canManageFollowUp = canManageFollowUpOf(state);
@@ -719,7 +735,12 @@ function appointmentEntries(
   sort = DEFAULT_APPOINTMENT_SORT,
   now = Date.now()
 ) {
-  const query = filters.query.trim().toLocaleLowerCase('zh-Hant');
+  // 全形數字照半形找；整串都像電話時，另外只比數字（連字號、空格不算）。
+  const query = filters.query
+    .normalize('NFKC')
+    .trim()
+    .toLocaleLowerCase('zh-Hant');
+  const digits = /^[\d\s()+-]+$/.test(query) ? query.replace(/\D/g, '') : '';
   const today = taipeiTodayDate();
   return (
     state.appointments
@@ -735,6 +756,9 @@ function appointmentEntries(
           // 「要求取消」不再是一種狀態，舊資料算已約。
           (filters.status === 'confirmed' && unstarted) ||
           (filters.status === 'active' && unstarted) ||
+          (filters.status === 'moved' &&
+            patientRescheduled(appointment, now)) ||
+          (filters.status === 'self' && patientCancelled(appointment, now)) ||
           (filters.status === 'overdue' &&
             unstarted &&
             Date.parse(appointment.startsAt) < now - OVERDUE_MS) ||
@@ -748,6 +772,10 @@ function appointmentEntries(
             : appointment.bookingKind === filters.kind);
         const queryMatches =
           query === '' ||
+          (digits.length >= 3 &&
+            String(record?.phone ?? '')
+              .replace(/\D/g, '')
+              .includes(digits)) ||
           [
             record?.name,
             record?.phone,
@@ -812,6 +840,15 @@ export function appointmentPage(
   };
 }
 
+/** 找的範圍超過載入的資料時，說清楚查得到哪些；預設的「今天之後」不用說。 */
+export const searchLimit = (state, filters) =>
+  state.online === true &&
+  (filters.upcoming !== true ||
+    filters.status !== 'all' ||
+    filters.query.trim() !== '')
+    ? '這裡只查得到一週前到之後的預約，更早的查不到。'
+    : '';
+
 export function appointmentPageLabels(page, truncated = false) {
   const status = truncated
     ? `第 ${page.page} 頁，已載入 ${page.totalPages} 頁`
@@ -850,7 +887,7 @@ export function renderAppointments(
   if (page.totalCount === 0)
     return emptyState(
       '沒有符合條件的預約',
-      '可以改搜尋字或狀態，或按「建立預約」新增。'
+      `可以改搜尋字或狀態，或按「建立預約」新增。${searchLimit(state, filters)}`
     );
 
   // session 可能還沒建立（測試夾具、登入前的初始畫面）：缺 session 一律視為沒有任何權限。
@@ -1009,7 +1046,7 @@ export function renderCaseAssignments(state) {
         : `<span>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '還沒指派')}</span>`;
       return `<li class="case-row" data-case-row="${escapeHtml(appointment.id)}"><span class="case-who"><strong>${escapeHtml(who)}</strong><span>${[
         // 日期和時間中間不空格；放不下時從這裡換行。
-        keep(dayLabel(appointment.startsAt)) +
+        keep(datedLabel(appointment.startsAt)) +
           keep(formatTime(appointment.startsAt)),
         keep(escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')),
         keep(escapeHtml(appointment.itemLabel ?? ''))

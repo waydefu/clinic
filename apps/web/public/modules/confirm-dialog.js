@@ -38,9 +38,11 @@ function ensureDialog() {
 
   itemsNode = document.createElement('ul');
   itemsNode.className = 'confirm-dialog-items';
+  itemsNode.id = 'confirm-dialog-items';
 
   messageNode = document.createElement('p');
   messageNode.className = 'confirm-dialog-message';
+  messageNode.id = 'confirm-dialog-message';
 
   // 需要理由的動作（目前只有刪除）在此挑選。理由是封閉清單，選項由呼叫端
   // 給——彈窗本身不認識任何領域詞彙。不需要理由時整組隱藏。
@@ -177,6 +179,11 @@ function open(
   );
   itemsNode.hidden = items.length === 0;
   messageNode.textContent = message;
+  // 打開時連內文一起讀（哪一位、哪個時段）；藏起來的清單被引用仍會被讀，不連。
+  dialog.setAttribute(
+    'aria-describedby',
+    `${itemsNode.hidden ? '' : `${itemsNode.id} `}${messageNode.id}`
+  );
   confirmButton.textContent = confirmLabel ?? (danger ? '確定執行' : '確定');
   confirmButton.className = danger
     ? 'button button-danger'

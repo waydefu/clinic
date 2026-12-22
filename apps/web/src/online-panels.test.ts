@@ -1,6 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { renderAppointments } from '../public/modules/admin-view.js';
+import {
+  appointmentPage,
+  renderAppointments,
+  renderCaseAssignments,
+  renderToday
+} from '../public/modules/admin-view.js';
 import { PERMISSIONS } from '../public/modules/constants.js';
 import {
   applyOnlineStateLimits,
@@ -115,12 +120,130 @@ describe('not-required prompt', () => {
     });
     const text = notRequiredPrompt(input, 'src');
     expect(text).toContain(
-      '這位患者還有一筆回診預約：1月8日（二）10:00，請另外取消。'
+      '這位患者還有一筆回診預約：2030年1月8日（二）10:00，請另外取消。'
     );
     expect(scheduledFollowUp(input, 'src')?.id).toBe('fu');
     input.appointments.pop();
     expect(notRequiredPrompt(input, 'src')).toContain(
       '這位患者還有一筆回診預約，請另外取消。'
     );
+  });
+});
+
+describe('今天頁與找預約說清楚查得到哪些', () => {
+  afterEach(() => vi.useRealTimers());
+  // 2030-10-16 是週三；預設營業時間週三到週六。
+  const NOW = Date.parse('2030-10-16T04:00:00.000Z');
+  const online = (appointments: Row[] = []) => ({
+    ...initialState(),
+    ...build(appointments),
+    patients: [{ id: 'p1', name: '王美玲', phone: '0912-345678' }],
+    slots: [],
+    followUps: [],
+    caseAssignments: [],
+    session: {
+      permissions: [PERMISSIONS.ASSIGN_CASE],
+      delegatable: []
+    },
+    online: true
+  });
+  const freeze = () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW);
+  };
+
+  it('空的日子：沒開才說沒有門診，過去的不說休診，一週前的說沒有載入', () => {
+    freeze();
+    const day = (date: string) =>
+      renderToday(online(), { day: date, now: NOW });
+    // 上週五開診、沒有預約。
+    expect(day('2030-10-11')).toContain('這天沒有預約');
+    expect(day('2030-10-11')).not.toContain('營業時間');
+    // 十天前。
+    expect(day('2030-10-06')).toContain('一週前的預約沒有載入');
+    expect(day('2030-10-06')).not.toContain('門診');
+    // 三個月後的週三有開，週一沒開。
+    expect(day('2031-01-15')).toContain('這天沒有預約');
+    expect(day('2031-01-13')).toContain('這天沒有門診');
+  });
+
+  it('線上找不到時說只查得到一週前之後的；本機沒有這個限制', () => {
+    freeze();
+    const filters = { status: 'all', kind: 'all', query: '李' };
+    expect(renderAppointments(online(), filters)).toContain(
+      '只查得到一週前到之後的預約'
+    );
+    expect(
+      renderAppointments({ ...online(), online: false }, filters)
+    ).not.toContain('一週前');
+  });
+
+  it('電話用連字號、空格或全形數字都找得到', () => {
+    freeze();
+    const state = online([appt('a', '2030-10-18T02:00:00.000Z')]);
+    const count = (query: string) =>
+      appointmentPage(state, { status: 'all', kind: 'all', query }).totalCount;
+    for (const query of [
+      '0912345678',
+      '0912 345 678',
+      '（0912）345-678',
+      '０９１２３４５６７８',
+      '王美玲'
+    ])
+      expect(count(query), query).toBe(1);
+    for (const query of ['09-9', '0912345679', '--', '美0912'])
+      expect(count(query), query).toBe(0);
+  });
+
+  it('篩選分得出客人自己改期、自己取消與已到診', () => {
+    freeze();
+    const at = '2030-10-18T02:00:00.000Z';
+    const today = '2030-10-16T01:00:00.000Z';
+    const state = online([
+      appt('plain', at, { status: 'confirmed' }),
+      appt('moved', at, { status: 'confirmed', patientRescheduledAt: today }),
+      appt('clinic', at, { status: 'cancelled' }),
+      appt('self', at, { status: 'cancelled', patientCancelledAt: today }),
+      appt('here', today, { status: 'arrived' })
+    ]);
+    const ids = (status: string) =>
+      appointmentPage(state, { status, kind: 'all', query: '' }).allIds;
+    expect(ids('moved')).toEqual(['moved']);
+    expect(ids('self')).toEqual(['self']);
+    expect(ids('arrived')).toEqual(['here']);
+    expect(ids('cancelled')).toEqual(['clinic', 'self']);
+    expect(ids('confirmed')).toEqual(['plain', 'moved']);
+  });
+
+  it('不是今年的日期寫出年份：找預約、個管、不用回診的提醒', () => {
+    freeze();
+    const next = '2031-01-08T02:00:00.000Z';
+    const state = online([
+      appt('src', '2030-10-15T02:00:00.000Z'),
+      appt('fu', next, { bookingKind: 'follow_up', status: 'confirmed' })
+    ]);
+    const filters = { status: 'all', kind: 'all', query: '' };
+    const html = renderAppointments(state, filters);
+    expect(html).toContain('2031年1月8日（三）10:00');
+    expect(html).toContain('>10月15日（二）10:00');
+    expect(
+      notRequiredPrompt(
+        {
+          ...state,
+          followUps: [
+            {
+              appointmentId: 'src',
+              status: 'required',
+              current: true,
+              scheduledAppointmentId: 'fu'
+            }
+          ]
+        },
+        'src'
+      )
+    ).toContain('2031年1月8日（三）10:00');
+    expect(
+      renderCaseAssignments(online([appt('old', '2029-12-28T02:00:00.000Z')]))
+    ).toContain('2029年12月28日（五）');
   });
 });
