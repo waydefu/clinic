@@ -34,7 +34,7 @@ const PATIENTS = [
   }
 ];
 
-function setup() {
+function setup(records: typeof PATIENTS = PATIENTS) {
   const logs: Array<{ id: string; data: Record<string, unknown> }> = [];
   const filters: Array<[string, string, string]> = [];
   let max = Infinity;
@@ -49,12 +49,13 @@ function setup() {
       return patients;
     },
     get: () => {
-      const docs = PATIENTS.filter((p) =>
-        filters.every(([field, op, value]) => {
-          const v = String(p.data[field as keyof typeof p.data]);
-          return op === '>=' ? v >= value : v <= value;
-        })
-      )
+      const docs = records
+        .filter((p) =>
+          filters.every(([field, op, value]) => {
+            const v = String(p.data[field as keyof typeof p.data]);
+            return op === '>=' ? v >= value : v <= value;
+          })
+        )
         .slice(0, max)
         .map((p) => ({ id: p.id, data: () => p.data }));
       return Promise.resolve({ docs });
@@ -161,12 +162,21 @@ describe('FirestoreBusinessRetentionRepository.searchPatients', () => {
   });
 
   it('caps the query at 20 rows', async () => {
-    const { repository } = setup();
+    const { repository } = setup(
+      Array.from({ length: 25 }, (_, index) => ({
+        id: `patient_fixture_${index}`,
+        data: {
+          name: `王測試${index}`,
+          phoneDigits: `09000000${String(index).padStart(2, '0')}`,
+          birthMonthDay: '--01-01'
+        }
+      }))
+    );
     const result = await repository.searchPatients({
       query: '王',
       actorRef: 'actor_ref',
       now: NOW
     });
-    expect(result.patients.length).toBeLessThanOrEqual(20);
+    expect(result.patients).toHaveLength(20);
   });
 });
