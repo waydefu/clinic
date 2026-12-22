@@ -929,38 +929,54 @@ test.describe('followup page: register a follow-up and book it', () => {
   });
 
   // #864 web-booking-modules-7
-  test('自己登錄「要回診」後重讀資料，切回那張卡片不會說「被別人改過」', async ({
-    page
-  }) => {
-    const today = taipeiDay();
-    await serve(page, {
-      rows: [
-        visit('appointment_visit_one', {
-          startsAt: `${today}T00:00:00.000+08:00`,
-          endsAt: `${today}T00:30:00.000+08:00`
-        })
-      ]
+  for (const order of ['之前', '之後'])
+    test(`自己登錄「要回診」，切回那張卡片${order}重讀完，都不會說「被別人改過」`, async ({
+      page
+    }) => {
+      const today = taipeiDay();
+      await serve(page, {
+        rows: [
+          visit('appointment_visit_one', {
+            startsAt: `${today}T00:00:00.000+08:00`,
+            endsAt: `${today}T00:30:00.000+08:00`
+          })
+        ]
+      });
+      await open(page);
+      await showPanel(page, 'appointments-section');
+      await showPanel(page, 'appointments-section');
+      await showAllAppointments(page);
+      const card = page.locator(
+        '#appointments [data-appointment-card="appointment_visit_one"]'
+      );
+      await openCard(card);
+      await showPanel(page, 'follow-up-section');
+      await page.getByRole('button', { name: '登錄回診' }).click();
+      const form = decided(page, 'appointment_visit_one');
+      await form.locator('select[name="status"]').selectOption('required');
+      // 存好之後會在背景重讀一次；先壓住，決定它在切回去之前還是之後到。
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      const list = /\/v1\/bookings(\?.*)?$/;
+      await page.route(list, async (route) => {
+        await held;
+        await route.fallback();
+      });
+      const reread = page.waitForResponse(list);
+      await form.getByRole('button', { name: '儲存回診指示' }).click();
+      await expect(page.locator('#status')).toContainText('回診指示已登錄');
+      if (order === '之前') {
+        answer();
+        await reread;
+        await page.waitForTimeout(300);
+      }
+      await showPanel(page, 'appointments-section');
+      answer();
+      await page.locator('#sync-refresh').click();
+      // 重讀之後才知道這是最新的指示：按鈕換成約回診，但不說有人改過。
+      await expect(card.locator('[data-follow-up-book]')).toHaveCount(1);
+      await expect(card.locator('[data-card-updated]')).toBeHidden();
     });
-    await open(page);
-    await showPanel(page, 'appointments-section');
-    await showPanel(page, 'appointments-section');
-    await showAllAppointments(page);
-    const card = page.locator(
-      '#appointments [data-appointment-card="appointment_visit_one"]'
-    );
-    await openCard(card);
-    await showPanel(page, 'follow-up-section');
-    await page.getByRole('button', { name: '登錄回診' }).click();
-    const form = decided(page, 'appointment_visit_one');
-    await form.locator('select[name="status"]').selectOption('required');
-    await form.getByRole('button', { name: '儲存回診指示' }).click();
-    await expect(page.locator('#status')).toContainText('回診指示已登錄');
-    await showPanel(page, 'appointments-section');
-    await page.locator('#sync-refresh').click();
-    // 重讀之後才知道這是最新的指示：按鈕換成約回診，但不說有人改過。
-    await expect(card.locator('[data-follow-up-book]')).toHaveCount(1);
-    await expect(card.locator('[data-card-updated]')).toBeHidden();
-  });
 
   // #864 web-booking-modules-8
   test('醫師希望的日期已經過了：調整時帶出來並說明，沒改就存不會把日期清掉', async ({

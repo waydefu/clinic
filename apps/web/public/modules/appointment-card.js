@@ -683,7 +683,7 @@ export function noteOwnWrite() {
 /**
  * 重畫清單（redraw）時讓打開的卡片跟著活下來：卡片節點搬進新的那一列，輸入到一半的
  * 字、勾選與焦點都不動；那筆被別人改過，在卡片內寫明並更新動作與資料。
- * `own`＝這次重畫是自己剛送出的結果，不算別人改的；內容和 noteOwnWrite 記下的一樣也算。
+ * `own`＝這次重畫是自己剛送出的結果，不算別人改的；內容和 noteOwnWrite 記下的一樣（sameWords）也算。
  */
 export function keepCardAcross(container, redraw) {
   if (live() === undefined || !container.contains(current.row)) {
@@ -710,7 +710,10 @@ export function keepCardAcross(container, redraw) {
   setOpen(row, true);
   const now = signature(state, appointment);
   if (now !== current.seen) {
-    const own = deps.own?.() === true || now === current.own;
+    // 切回來之前背景可能已經重讀過，只多了「這是最新的指示」，一樣是自己寫的。
+    const own =
+      deps.own?.() === true ||
+      (current.own !== undefined && sameWords(now, current.own));
     current.own = undefined;
     current.seen = catchUp(
       detail,
