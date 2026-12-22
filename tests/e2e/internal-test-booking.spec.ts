@@ -4626,6 +4626,16 @@ test.describe('patient booking page failure and result states', () => {
     await startVerifiedReturnBooking(page);
     await expect(note).toHaveValue('');
     await expect(tag).not.toBeChecked();
+    // 填完才退回去改約初診＝離開查詢到的人：備註與勾選一起清掉。
+    await page.locator(`[data-patient-slot="${SLOT}"]`).click();
+    await note.fill('合成備註');
+    await tag.check();
+    await page.locator('[data-booking-back="2"]').click();
+    await page.locator('[data-booking-back="1"]').click();
+    await page.locator('[data-booking-type="initial"]').click();
+    await expect(note).toHaveValue('');
+    await expect(tag).not.toBeChecked();
+    await startVerifiedReturnBooking(page);
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
     await note.fill('合成回診備註');
     await tag.check();

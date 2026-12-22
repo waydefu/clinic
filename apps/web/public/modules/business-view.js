@@ -1073,7 +1073,7 @@ export function initializeBusinessView({
     revoke.hidden = !['ready', 'exhausted'].includes(job.status);
   };
 
-  // 之前建立的匯出只列名稱，按「開啟」才讀那一筆；已經有卡片的不再列。
+  // 之前建立的匯出只列名稱與狀態，按「開啟」才讀那一筆；已經有卡片的不再列。
   const openedExports = new Set();
   const exportRows = new Map();
   const exportRow = (job) => {
@@ -1088,30 +1088,41 @@ export function initializeBusinessView({
         const found = await api(
           `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}`
         );
-        if (!disposed && !openedExports.has(job.exportId))
-          exportList.append(makeExportCard(found));
+        if (disposed || openedExports.has(job.exportId)) return;
+        const card = makeExportCard(found);
+        exportList.append(card);
+        // 這一列連同按鈕已經移除，焦點接到新卡片。
+        card.tabIndex = -1;
+        card.focus();
       } catch {
-        label.textContent = `${job.label}：讀取失敗，請再按一次「開啟」。`;
+        const failed = `${job.label}：讀取失敗，請再按一次「開啟」。`;
+        label.textContent = failed;
+        if (!disposed) setStatus(failed, 'error');
       } finally {
         open.disabled = false;
       }
     });
-    return row;
+    const relabel = (next) => {
+      job.label = next;
+      label.textContent = next;
+    };
+    return { row, relabel };
   };
   const showExportRows = (jobs) => {
     const rows = jobs
       .filter((job) => !openedExports.has(job.exportId))
       .map((job) => {
-        const row = exportRows.get(job.exportId) ?? exportRow(job);
-        exportRows.set(job.exportId, row);
-        return row;
+        const known = exportRows.get(job.exportId) ?? exportRow(job);
+        exportRows.set(job.exportId, known);
+        known.relabel(job.label);
+        return known.row;
       });
     earlierExports.replaceChildren(...rows);
   };
 
   const makeExportCard = (job) => {
     openedExports.add(job.exportId);
-    exportRows.get(job.exportId)?.remove();
+    exportRows.get(job.exportId)?.row.remove();
     const card = element('article', 'event-panel');
     const heading = element('h4', '', '匯出工作');
     const state = element(

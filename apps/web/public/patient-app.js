@@ -1437,7 +1437,6 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         renderAll();
         showBookingResult();
         clearReturnContact();
-        clearVisitRequest();
         return;
       }
       state = result;
@@ -1459,7 +1458,6 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       renderAll();
       showBookingResult();
       clearReturnContact();
-      clearVisitRequest();
     },
     // 逾時、5xx、429 結果不明：伺服器可能已建立預約，不能說「未送出」。
     failureMessage: (error) =>
@@ -1525,9 +1523,10 @@ function clearReturnContact() {
   ])
     elements[id].value = '';
   carriedReturnContact = false;
+  clearVisitRequest();
 }
 
-// 備註與「關於這次門診」只屬於那一次預約：約成了，或改由查詢到的人接著約回診，就清掉。
+// 備註與「關於這次門診」只屬於那一次預約：約成了、離開查詢到的人，或改由他接著約回診，就清掉。
 function clearVisitRequest() {
   const note = /** @type {HTMLTextAreaElement} */ (elements['patient-note']);
   note.value = '';

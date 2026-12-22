@@ -1129,6 +1129,7 @@ describe('exports made earlier', () => {
       history: { replaceState() {} }
     });
     let listFails = true;
+    let listed = '合成匯出｜可下載';
     const reads: ((response: unknown) => void)[] = [];
     const fetchImpl = (path: string) => {
       if (path.endsWith('/exports'))
@@ -1136,7 +1137,7 @@ describe('exports made earlier', () => {
           listFails
             ? answer(500, {})
             : answer(200, {
-                exports: [{ exportId: job.exportId, label: '合成匯出' }]
+                exports: [{ exportId: job.exportId, label: listed }]
               })
         );
       if (path.endsWith(`/exports/${job.exportId}`))
@@ -1156,9 +1157,18 @@ describe('exports made earlier', () => {
         .filter((node) => node.tag === 'button' && node.textContent === label);
 
     listFails = false;
-    buttons('再讀一次匯出清單')[0]!.click();
+    const readAgain = buttons('再讀一次匯出清單')[0]!;
+    readAgain.click();
     await settle();
     expect(buttons('開啟')).toHaveLength(1);
+    expect(content.textContent).toContain('合成匯出｜可下載開啟');
+    // 清單之後重讀（例如剛建立另一筆）時，列上的狀態跟著更新。
+    listed = '合成匯出｜已到期';
+    readAgain.disabled = false;
+    readAgain.click();
+    await settle();
+    expect(buttons('開啟')).toHaveLength(1);
+    expect(content.textContent).toContain('合成匯出｜已到期開啟');
     expect(buttons('下載 CSV')).toHaveLength(0);
     expect(reads).toHaveLength(0);
 
@@ -1169,7 +1179,9 @@ describe('exports made earlier', () => {
     expect(reads).toHaveLength(1);
     reads[0]!(answer(500, {}));
     await settle();
-    expect(content.textContent).toContain('讀取失敗，請再按一次「開啟」');
+    expect(content.textContent).toContain(
+      '合成匯出｜已到期：讀取失敗，請再按一次「開啟」'
+    );
 
     open.click();
     await settle();

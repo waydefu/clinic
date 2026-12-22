@@ -618,7 +618,11 @@ export class CalendarPilotSessionService {
       .verifySessionCookie(cookieValue, true)
       .catch((error: unknown) => {
         // The SDK's decoder raises these, without a code, for an unreadable cookie.
-        if (!(error instanceof SyntaxError || error instanceof TypeError))
+        if (!(
+          error instanceof SyntaxError ||
+          error instanceof TypeError ||
+          error instanceof RangeError
+        ))
           assertSessionRefusal(error);
         throw new AuthenticationRequiredError();
       });
