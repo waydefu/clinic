@@ -100,6 +100,14 @@ export function createInternalTestOutboxRuntime(
   const maintenanceControl =
     options.maintenanceControl ?? new SharedMaintenanceControl();
 
+  // The alerts read the queue from this line, so it is written as soon as the
+  // queue is read, before anything else can fail.
+  const reportQueue = async (nowUtc: string) => {
+    const snapshot = await readOutboxQueueSnapshot(options.db, nowUtc);
+    logInternalTestOutboxSnapshot(snapshot);
+    return snapshot;
+  };
+
   const runtime: InternalTestOutboxRuntime = {
     calendar,
     async calendarReady() {
@@ -107,10 +115,9 @@ export function createInternalTestOutboxRuntime(
       await calendar.ready();
     },
     async inspect(nowUtc = options.clock?.() ?? new Date().toISOString()) {
-      const snapshot = await readOutboxQueueSnapshot(options.db, nowUtc);
+      const snapshot = await reportQueue(nowUtc);
       const hasClaimableWork = await readHasClaimableWork(options.db, nowUtc);
       const failRate = attemptFailRate10m(metrics);
-      logInternalTestOutboxSnapshot(snapshot);
       const invariantAlerts = await latestInvariantAlerts(
         invariantStore(options.db),
         nowUtc
@@ -142,8 +149,15 @@ export function createInternalTestOutboxRuntime(
         }),
     async run(nowUtc = options.clock?.() ?? new Date().toISOString()) {
       assertUtcTimestamp(nowUtc, 'nowUtc');
-      const summary = await processor.processDue(nowUtc);
-      const snapshot = await readOutboxQueueSnapshot(options.db, nowUtc);
+      const summary = await processor
+        .processDue(nowUtc)
+        .catch(async (error: unknown) => {
+          // A failed batch still reports the queue. If that read fails as
+          // well, the batch's own error is the one to surface.
+          await reportQueue(nowUtc).catch(() => undefined);
+          throw error;
+        });
+      const snapshot = await reportQueue(nowUtc);
       try {
         metrics.recordQueueSnapshot(snapshot);
       } catch {
@@ -152,7 +166,6 @@ export function createInternalTestOutboxRuntime(
       const hasClaimableWork = await readHasClaimableWork(options.db, nowUtc);
       if (summary.completed === 0 && hasClaimableWork) emptyStreak += 1;
       else emptyStreak = 0;
-      logInternalTestOutboxSnapshot(snapshot);
       const failRate = attemptFailRate10m(metrics);
       return {
         summary,
