@@ -364,6 +364,7 @@ export function mount(ctx) {
   });
 
   // 停用前：這位手上要追的客人（CONTACT-TASKS-2026-12-17）。讀不到就當作沒有，照舊確認。
+  // 過了時間還沒處理的（overdue）轉不了：要先處理那筆預約，另外說明。
   const KEEP = '_keep';
   const ownedContacts = async (consultantId) => {
     if (!mayManage(ctx.state)) return [];
@@ -400,13 +401,17 @@ export function mount(ctx) {
         ?.displayName ?? '這位諮詢師';
     let handed;
     if (deactivate) {
-      const owned = await ownedContacts(id);
+      const following = await ownedContacts(id);
+      const owned = following.filter((row) => row.reason !== 'overdue');
+      const late = following.length - owned.length;
+      const lateText =
+        late === 0 ? '' : `另有 ${late} 位過了時間還沒處理，請先處理那筆預約。`;
       const others = (rosterOf(ctx.state) ?? []).filter(
         (item) => item.active && item.consultantId !== id
       );
       if (owned.length === 0 || others.length === 0) {
         if (
-          !(await confirm(`要停用${who}嗎？${DEACTIVATE_NOTE}`, {
+          !(await confirm(`要停用${who}嗎？${lateText}${DEACTIVATE_NOTE}`, {
             danger: true,
             confirmLabel: '停用',
             cancelLabel: '返回'
@@ -419,7 +424,7 @@ export function mount(ctx) {
           .map((row) => row.patient?.name ?? '這位客人')
           .join('、');
         const choice = await confirmWithReason(
-          `${who}手上有 ${owned.length} 位要追的客人：${names}${owned.length > 8 ? '…' : ''}。停用後可以一次轉給另一位。${DEACTIVATE_NOTE}`,
+          `${who}手上有 ${owned.length} 位要追的客人：${names}${owned.length > 8 ? '…' : ''}。停用後可以一次轉給另一位。${lateText}${DEACTIVATE_NOTE}`,
           {
             reasons: [
               ...others.map((item) => ({

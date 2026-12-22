@@ -2,6 +2,7 @@ import { bookableSlots } from './admin-view.js';
 import { PERMISSIONS } from './constants.js';
 import { noticeMemory } from './contact-view-model.js';
 import { decisionExtras } from './followup-page.js';
+import { taipeiDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import {
   loadSlotCalendarStyles,
@@ -49,10 +50,17 @@ export async function readSlotMonth(ctx, month, keep) {
   const { slots } = await ctx.request('/slots', {
     body: JSON.stringify({ month, keep })
   });
+  // 那個月整份換掉：讀過之後才被約走或關掉的時段，不能還留在月曆上。
   const fresh = new Set(slots.map(({ id }) => id));
   ctx.state = {
     ...ctx.state,
-    slots: [...ctx.state.slots.filter(({ id }) => !fresh.has(id)), ...slots],
+    slots: [
+      ...ctx.state.slots.filter(
+        ({ id, startsAt }) =>
+          !fresh.has(id) && taipeiDate(startsAt).slice(0, 7) !== month
+      ),
+      ...slots
+    ],
     slotMonths: [...new Set([...ctx.state.slotMonths, month])]
   };
 }
@@ -127,8 +135,14 @@ export async function followUpPicker(ctx, form) {
     '<p class="field-label">直接約回診時段（可以不選）</p><div class="slot-host" data-slot-host role="group" aria-label="回診時段"></div><input type="hidden" name="followUpSlotId"><p class="field-hint" data-follow-up-slot-note role="status"></p>'
   );
   group.hidden = false;
-  const host = group.querySelector('[data-slot-host]');
   bindForm(ctx, form, group);
+  mountFollowUp(ctx, form, group);
+}
+
+/** 只掛月曆與說明；送出的接線在 bindForm，只能接一次，否則會送兩次。 */
+function mountFollowUp(ctx, form, group) {
+  const id = form.dataset.followUpForm;
+  const host = group.querySelector('[data-slot-host]');
   const pick = picks.get(id) ?? {};
   const note = group.querySelector('[data-follow-up-slot-note]');
   form.elements.followUpSlotId.value = pick.slotId ?? '';
@@ -169,6 +183,25 @@ function decisionBody(state, data, extras) {
         managerId: data.get('managerId'),
         ...extras
       };
+}
+
+/** 確定沒約成：重讀那個月，沒約成的那一格不再列出來。讀不到或不能重讀就先標成約走。 */
+async function dropTaken(ctx, slotId, code) {
+  const slot = ctx.state.slots.find((item) => item.id === slotId);
+  if (slot === undefined) return;
+  if (ctx.state.slotMonths !== undefined)
+    try {
+      return await readSlotMonth(ctx, taipeiDate(slot.startsAt).slice(0, 7));
+    } catch {
+      // 下面先標起來。
+    }
+  if (code === 'CONFLICT')
+    ctx.state = {
+      ...ctx.state,
+      slots: ctx.state.slots.map((item) =>
+        item.id === slotId ? { ...item, reservationId: 'reserved' } : item
+      )
+    };
 }
 
 async function saveAndBook(ctx, form, slotId, extras) {
@@ -218,7 +251,12 @@ async function saveAndBook(ctx, form, slotId, extras) {
       ? `已記錄需要回診，但還不確定時段有沒有約成：${reason}。請按「重試」確認，不會重複預約。`
       : `已記錄需要回診，但時段沒有約成：${reason}。時段被約走時請重選一個，再按「儲存回診指示」；其他原因請先處理。`;
     picks.set(id, unsure ? { slotId, note } : { note });
+    if (!unsure) await dropTaken(ctx, slotId, error.code);
     ctx.render();
+    // 重畫時填到一半的表單原封不動搬回去，月曆要自己換上最新的。
+    const group = form.querySelector('[data-follow-up-slot]');
+    if (group?.querySelector('[data-slot-host]') != null)
+      mountFollowUp(ctx, form, group);
     throw Object.assign(new Error(note, { cause: error }), {
       code: error.code,
       retryable: error.retryable
