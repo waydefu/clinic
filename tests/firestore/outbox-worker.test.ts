@@ -14,6 +14,7 @@ import {
   calendarEventIdForAppointment,
   calendarEventIdForFollowUp,
   MAX_ATTEMPTS,
+  OUTBOX_MAX_ATTEMPTS,
   planRetentionCalendarProjections,
   type RetentionOperation
 } from '@beauessence/domain';
@@ -697,7 +698,7 @@ describe('outbox worker', () => {
 
     expect(summary).toMatchObject({
       claimed: 0,
-      deadLettered: 0,
+      deadLettered: 1,
       completed: 0
     });
     expect(calendar.events.size).toBe(0);
@@ -901,21 +902,190 @@ describe('outbox worker', () => {
 
   it('dead-letters after the attempt ceiling and flags it for an operator', async () => {
     await seedJob();
-    calendar.failNext(MAX_ATTEMPTS);
+    calendar.failNext(OUTBOX_MAX_ATTEMPTS);
 
     let clock = NOW;
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    for (let attempt = 0; attempt < OUTBOX_MAX_ATTEMPTS; attempt += 1) {
       await processor.processDue(clock);
       clock = later(3600 * (attempt + 1) * 2);
     }
 
     const state = await jobState();
     expect(state?.['status']).toBe('dead_letter');
-    expect(state?.['attempts']).toBe(MAX_ATTEMPTS);
+    expect(state?.['attempts']).toBe(OUTBOX_MAX_ATTEMPTS);
     expect(state?.['needsOperator']).toBe(true);
 
     const pending = await processor.deadLetters();
     expect(pending).toHaveLength(1);
+  });
+
+  class DownCalendar extends InMemoryCalendar {
+    public readonly asked: string[] = [];
+
+    public constructor(private readonly failure: CalendarError) {
+      super();
+    }
+
+    public override project(request: CalendarProjectionRequest): Promise<void> {
+      this.asked.push(request.appointmentId);
+      return Promise.reject(this.failure);
+    }
+  }
+
+  const failing = (failure: CalendarError) =>
+    new OutboxProcessor(db, new DownCalendar(failure), metrics);
+
+  const jobUpdate = (fields: Record<string, unknown>) =>
+    db.collection(OUTBOX_COLLECTION).doc('outbox_001').update(fields);
+
+  it.each([
+    ['the booking was deleted', 'deleted'],
+    ['the patient was archived', 'archived']
+  ])('keeps retrying a removal when %s', async (_name, why) => {
+    await seedJob();
+    await jobUpdate({ attempts: 30 });
+    const appointment = db
+      .collection(APPOINTMENTS_COLLECTION)
+      .doc('appointment_001');
+    if (why === 'deleted') await appointment.delete();
+    else await appointment.update({ patientArchived: true });
+
+    const summary = await failing(
+      new CalendarError('Calendar delete failed (503).', true)
+    ).processDue(NOW);
+
+    expect(summary).toMatchObject({ retried: 1, deadLettered: 0 });
+    expect(await jobState()).toMatchObject({
+      status: 'pending',
+      attempts: 31,
+      needsOperator: true
+    });
+  });
+
+  it('keeps retrying when an archive during the write makes it a removal', async () => {
+    await seedJob();
+    await jobUpdate({ attempts: 30 });
+    const patient = db.collection('patients').doc('patient_001');
+    class ArchivingCalendar extends InMemoryCalendar {
+      public override async project(
+        request: CalendarProjectionRequest
+      ): Promise<void> {
+        if (request.action === 'cancel')
+          throw new CalendarError('Calendar delete failed (503).', true);
+        await patient.set({ archivedAt: NOW });
+      }
+    }
+    try {
+      await new OutboxProcessor(db, new ArchivingCalendar()).processDue(NOW);
+      expect(await jobState()).toMatchObject({
+        status: 'pending',
+        attempts: 31
+      });
+    } finally {
+      await patient.delete();
+    }
+  });
+
+  it('keeps retrying when a reminder turns out not to be needed during the write', async () => {
+    await seedJob();
+    await db
+      .collection(APPOINTMENTS_COLLECTION)
+      .doc('appointment_001')
+      .update({ status: 'completed' });
+    await seedFollowUpDecision('required', '2030-02-01T04:15:00.000Z');
+    await jobUpdate({
+      attempts: 30,
+      idempotencyKey: FOLLOW_UP_KEY,
+      appointmentStatus: 'follow_up_required',
+      followUpSourceId: 'appointment_001',
+      startsAt: '2030-02-01T04:15:00.000Z'
+    });
+    class DecidingCalendar extends InMemoryCalendar {
+      public override async project(
+        request: CalendarProjectionRequest
+      ): Promise<void> {
+        if (request.action === 'cancel')
+          throw new CalendarError('Calendar delete failed (503).', true);
+        await seedFollowUpDecision('not_required', null);
+      }
+    }
+
+    await new OutboxProcessor(db, new DecidingCalendar()).processDue(NOW);
+
+    expect(await jobState()).toMatchObject({
+      status: 'pending',
+      attempts: 31
+    });
+  });
+
+  it('gives a cancelled booking, which keeps its event, the general limit', async () => {
+    await seedJob();
+    await jobUpdate({ attempts: MAX_ATTEMPTS + 5 });
+    await db
+      .collection(APPOINTMENTS_COLLECTION)
+      .doc('appointment_001')
+      .update({ status: 'cancelled' });
+
+    const summary = await failing(
+      new CalendarError('Calendar patch failed (503).', true)
+    ).processDue(NOW);
+
+    expect(summary).toMatchObject({ deadLettered: 1 });
+  });
+
+  it('claims no further job after a calendar-wide fault, and others next time', async () => {
+    await seedJobCopies(3);
+    const down = new DownCalendar(
+      new CalendarError('Calendar insert failed (403).', true, true)
+    );
+    const worker = new OutboxProcessor(db, down, metrics);
+
+    await expect(worker.processDue(NOW)).resolves.toMatchObject({
+      claimed: 1,
+      retried: 1
+    });
+    await expect(worker.processDue(NOW)).resolves.toMatchObject({
+      claimed: 1,
+      retried: 1
+    });
+    const attempts = (await db.collection(OUTBOX_COLLECTION).get()).docs.map(
+      (document) => document.data()['attempts'] as number
+    );
+    expect(attempts.sort()).toEqual([0, 1, 1]);
+  });
+
+  it('claims no new job once the batch has run for 100 seconds', async () => {
+    await seedJobCopies(3);
+    let elapsed = 0;
+    class SlowCalendar extends InMemoryCalendar {
+      public override project(
+        request: CalendarProjectionRequest
+      ): Promise<void> {
+        elapsed += 60_000;
+        return super.project(request);
+      }
+    }
+    const worker = new OutboxProcessor(
+      db,
+      new SlowCalendar(),
+      metrics,
+      undefined,
+      () => elapsed
+    );
+
+    await expect(worker.processDue(NOW)).resolves.toMatchObject({
+      claimed: 2,
+      completed: 2
+    });
+  });
+
+  it('forgets the old error when a dead letter is requeued', async () => {
+    await seedJob();
+    await jobUpdate({ status: 'dead_letter', lastError: '' });
+
+    await processor.requeue('outbox_001', 'operator_admin_001', NOW);
+
+    expect((await jobState())?.['lastError']).toBeUndefined();
   });
 
   it('dead-letters a non-retryable failure without burning the retry budget', async () => {
@@ -945,11 +1115,15 @@ describe('outbox worker', () => {
 
     expect(summary).toMatchObject({
       claimed: 0,
-      deadLettered: 0,
+      deadLettered: 1,
       completed: 0
     });
     expect(calendar.callCount).toBe(0);
-    expect((await jobState())?.['status']).toBe('dead_letter');
+    expect(await jobState()).toMatchObject({
+      status: 'dead_letter',
+      needsOperator: true,
+      settledAt: expect.any(String) as string
+    });
     expect((await jobState())?.['lastError']).toMatch(/unreadable/);
   });
 

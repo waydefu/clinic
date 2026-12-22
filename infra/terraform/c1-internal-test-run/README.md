@@ -18,11 +18,14 @@ processing off, scheduler paused, images must be digest-pinned, mutable
 `latest` refused.
 
 Business Delivery report routes also default off. Enabling them requires the
-exact isolated C1 project, policy `BD-POLICY-2026-09-29`, scope
+exact isolated C1 project, an accepted policy version, scope
 `internal_synthetic`, and a valid UTC ISO-8601
 `business_delivery_observed_since` instant recording when complete, classified
 ingress capture began. The module refuses `business_delivery_enabled = true`
-with an empty `business_delivery_observed_since`, but that instant cannot be
+with an empty `business_delivery_observed_since`. Two policy versions are
+accepted: `BD-POLICY-2026-11-24` is the current one (30-day trial, as in the
+manager manual) and `BD-POLICY-2026-09-29` is the older one (20-day trial). Use
+the current one unless the packet names the other. But that instant cannot be
 known at plan time of a single enabling stage: it only exists after the
 allowlist secret is mounted and the API has classified its first staff login or
 booking. Prepare the maintenance/developer email allowlist in three separately
@@ -61,7 +64,7 @@ before it mounts the version.
 
 Stage 2b (enable). Only after that first complete classified capture exists, a
 third full plan sets `business_delivery_enabled = true`, policy
-`BD-POLICY-2026-09-29`, scope `internal_synthetic`, and
+`BD-POLICY-2026-11-24`, scope `internal_synthetic`, and
 `business_delivery_observed_since` to the measured UTC instant of that capture.
 Never use a deployment time, an estimate or a backfilled instant. Keep the
 numeric pin and the prerequisites flag `true`.

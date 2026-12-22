@@ -49,8 +49,8 @@ production 權限與告警仍未演練。上線前必須做一次完整 tabletop
 
 ### 3.1 偵測
 
-來源：告警、診所回報、患者回報、例行對帳。**診所回報和告警一樣重要**——目前
-告警還沒接上，診所回報是主要來源。
+來源：告警、診所回報、患者回報、例行對帳。**診所回報和告警一樣重要**——告警只涵蓋
+一部分狀況（見第 8 節），診所回報仍是主要來源。
 
 ### 3.2 分級與召集
 
@@ -63,7 +63,7 @@ production 權限與告警仍未演練。上線前必須做一次完整 tabletop
 不是本 source 已提供的操作開關：
 
 - 需要停寫時，使用已部署、經核准且有 runtime 證據的維護控制；
-- 回滾到前一個 revision（見[基礎設施與維運計畫](../architecture/infrastructure-and-operations-plan-2026-07-24.md) §7）；
+- 回滾到前一個 revision（照 [Stage E 營運 runbook 的 Rollback](stage-e-operational.md#rollback)，切流量前要先處理不開放的時段）；
 - 暫停 worker 排程，避免錯誤狀態被投影到日曆；
 - 櫃台改用紙本，事後補登。
 
@@ -105,7 +105,7 @@ database（[備份與還原 runbook](backup-and-restore.md) §4.3）。
 | 日曆事件沒出現／重複／殘留 | [日曆同步失敗](calendar-sync-failure.md) |
 | 死信累積 | [日曆同步失敗](calendar-sync-failure.md)、[worker 對帳計畫](../architecture/worker-runtime-and-reconciliation-plan-2026-07-24.md) §3 |
 | 資料誤刪／損壞 | [備份與還原](backup-and-restore.md) |
-| 部署後全面異常 | [基礎設施與維運計畫](../architecture/infrastructure-and-operations-plan-2026-07-24.md) §7 回滾 |
+| 部署後全面異常 | [Stage E 營運 runbook 的 Rollback](stage-e-operational.md#rollback) |
 | 疑似未授權存取 | 本文件 §5 |
 
 ## 5. 隱私事故路徑
@@ -178,13 +178,14 @@ SEV1／SEV2 一律要做，**在 5 個工作日內**。
 - **告警收件人（C-11，決策登記簿 `PHASE1-PRICE-TWO-PAYMENTS-2026-12-07`）只記角色：**
   主要收件人是負責人；備援是診所主管，只收「預約系統無法使用」等重大告警；管道為
   email。實際信箱只存在私有設定，不進 repo。
-- **C1 沒有告警投遞。** 告警部署前須先核准 `B-08`（告警 Pub/Sub）的 ADR；C1 期間靠窗口
-  讀回（`/health`、排程與維護狀態），不靠告警送達（交接總規劃 §6.2 N8）。日曆端的
-  `worker_lease_stuck`、`sync_stale` 等也同樣送不出去。
-- **告警尚未接線。** D-010 target 已核准，但對應 monitoring/runtime slice 的
-  request、deployment authority、apply approval、具名接收者、backend 與演練
-  證據仍未完成；C1 foundation 本身不解鎖告警。在那之前，偵測幾乎完全依賴診所
-  回報與例行檢查，
+- **告警只有一部分會到人。** WP-B4 的九條告警已於 2026-09-26 套用到隔離 C1，負責人確認收到過
+  登入失敗那一條的 email（[套用與實測](../reviews/2026-09-26-p1-09-monitoring-and-rollback.md)、
+  [收件補記](../reviews/2026-09-26-p1-09-handoff.md)）；目前狀態沒有重新讀回，正式環境沒有套用。
+  下面這些不會通知，要人工看：
+  - 日曆端的 `worker_lease_stuck`、`sync_stale` 等 `/health` 告警：靠窗口讀回。
+  - 備份失敗：用 `pnpm inspect:internal-test-backup` 看。
+  - 預約交易失敗：看 HTTP 5xx。
+- 沒有告警的部分，偵測幾乎完全依賴診所回報與例行檢查，
   這意味著實際的偵測延遲遠大於本文件的反應時間。這個落差必須在核准會議上被
   說清楚，不能假裝流程已經完整。
 - **沒有值班制度**。診所非 24 小時營運，目前也不需要；但「SEV1 立即反應」在
