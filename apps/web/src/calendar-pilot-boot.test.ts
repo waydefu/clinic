@@ -4,7 +4,10 @@ import {
   firstAuthStateChanged,
   resolveBootUser
 } from '../public/modules/pilot-auth-state.js';
-import { CALENDAR_PILOT_AUTH_OUTCOME } from '../public/modules/pilot-google-totp-session.js';
+import {
+  CALENDAR_PILOT_AUTH_OUTCOME,
+  clearCalendarPilotClientAuthState
+} from '../public/modules/pilot-google-totp-session.js';
 import {
   REAUTH_REUSE_MS,
   bootCalendarPilot,
@@ -653,6 +656,50 @@ describe('start-up and first-time setup messages', () => {
     await run.boot();
     expect(append).not.toHaveBeenCalled();
     expect(add).toHaveBeenCalledWith('synthetic-workbench-ready');
+  });
+
+  // 工作臺同時在讀資料：登入已過期時，它的 401 會在這次讀取期間清掉登入狀態。
+  it.each(failures)(
+    'offers a reload when the sign-in expires meanwhile and %s',
+    async (_label, read) => {
+      const { run, status, append, add } = page(
+        () => {
+          clearCalendarPilotClientAuthState(run.storage);
+          return read();
+        },
+        { calPilotCsrf: 'synthetic_csrf' }
+      );
+      await run.boot();
+      expect(status.textContent).toBe('工作臺打不開，請檢查網路後重新整理');
+      expect(append).toHaveBeenCalledOnce();
+      expect(add).not.toHaveBeenCalled();
+    }
+  );
+
+  it('goes on to sign-in when the sign-in expires during a good read', async () => {
+    let reads = 0;
+    const { run, append } = page(
+      () => {
+        reads += 1;
+        if (reads === 1) clearCalendarPilotClientAuthState(run.storage);
+        return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+      },
+      { calPilotCsrf: 'synthetic_csrf' }
+    );
+    await run.boot();
+    expect(reads).toBe(2);
+    expect(run.ops.mountRoot).toHaveBeenCalledOnce();
+    expect(run.ops.completeGoogleSignIn).toHaveBeenCalledOnce();
+    expect(append).not.toHaveBeenCalled();
+  });
+
+  it('stops when sign-out starts during a good read', async () => {
+    const { run } = page(() => {
+      run.storage.setItem('calPilotOut', '1');
+      return Promise.resolve({ ok: true, json: () => Promise.resolve({}) });
+    });
+    await run.boot();
+    expect(run.ops.mountRoot).not.toHaveBeenCalled();
   });
 
   const setupFailure = (code: string) =>

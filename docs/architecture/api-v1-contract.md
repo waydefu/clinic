@@ -404,6 +404,10 @@ domain message, stack trace, SDK error or identifier in `message`.
 | `INTERNAL_ERROR` | 500 | Unexpected fault; generic safe message and server correlation only |
 | `SERVICE_UNAVAILABLE` | 503 | Maintenance gate or temporarily unavailable required dependency |
 
+A 4xx that the HTTP layer raises itself and that has no row of its own above,
+such as an unsupported or oversized request body, answers 400
+`VALIDATION_FAILED`.
+
 Authentication and resource-scope checks happen before existence-sensitive
 mapping so that `NOT_FOUND` cannot become a patient or appointment enumeration
 oracle.
