@@ -2,6 +2,7 @@ import type { Page } from '@playwright/test';
 
 import { expect, test } from './support/test';
 import {
+  STORAGE_KEY,
   createBooking,
   login,
   showPanel,
@@ -38,6 +39,48 @@ test.describe('桌機日期欄週曆', () => {
     await expect(
       page.locator('[data-week-session], .wv-session-label, .wv-hour')
     ).toHaveCount(0);
+  });
+
+  // #864 web-booking-modules-9：改成休診之前約好的人，不能從本週頁消失。
+  test('臨時休診的那天還有預約：桌機與手機都看得到，日期旁寫休診', async ({
+    page
+  }) => {
+    await page.evaluate(
+      ([key, startsAt]) => {
+        const state = JSON.parse(localStorage.getItem(key!)!);
+        state.patients.push({
+          id: 'patient_left',
+          name: '林淑惠',
+          phone: '0912000111'
+        });
+        state.appointments.push({
+          id: 'appointment_left',
+          patientId: 'patient_left',
+          startsAt,
+          bookingKind: 'initial',
+          status: 'confirmed',
+          itemLabel: '',
+          version: 1
+        });
+        state.schedule.dateExceptions = [
+          { date: '2030-10-17', kind: 'closed', intervals: [] }
+        ];
+        localStorage.setItem(key!, JSON.stringify(state));
+      },
+      [STORAGE_KEY, '2030-10-17T06:00:00.000Z']
+    );
+    await page.reload();
+    await openCalendarPanel(page);
+    const day = page.locator('#wk-head-2030-10-17');
+    await expect(day).toContainText('休診');
+    await expect(
+      page.locator('[data-week-event="appointment_left"]')
+    ).toBeVisible();
+    await page.setViewportSize({ width: 375, height: 800 });
+    await expect(page.locator('.wk-list')).toBeVisible();
+    await expect(day).toContainText('休診');
+    await page.locator('[data-week-event="appointment_left"]').click();
+    await expect(page.locator('.wk-open')).toContainText('林淑惠');
   });
 
   test('空週沒有假事件；斜線只畫在不開放的地方', async ({ page }) => {
