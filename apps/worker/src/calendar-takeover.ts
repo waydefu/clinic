@@ -119,7 +119,8 @@ export class CalendarTakeoverProjector {
       probe: await read(),
       etagAtLink: link.etagAtLink,
       lastEtag: link.lastEtag,
-      linkState: link.state === 'released' ? 'taken_over' : link.state
+      linkState: link.state === 'released' ? 'taken_over' : link.state,
+      manualReason: link.manualReason
     });
     if (decision.action === 'none') return 'fallthrough';
     if (decision.action === 'release') {
