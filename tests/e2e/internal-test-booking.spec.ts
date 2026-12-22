@@ -3165,7 +3165,7 @@ test.describe('internal-test booking occupancy overlay', () => {
             code: 'CONFLICT',
             reason: 'SCHEDULE_ORPHANS_APPOINTMENTS',
             message:
-              '有 1 筆預約落在要關閉的時段（12/31 14:00），請先改期或取消。'
+              '有 1 筆預約落在要關閉的時段（12/31 14:00），已到診的請先按完成，其他請先改期或取消。'
           }
         }
       })
@@ -3183,8 +3183,9 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#publish-schedule')).toBeEnabled();
     await page.locator('#publish-schedule').click();
     await page.getByRole('button', { name: '發布營業時間' }).click();
-    await expect(page.locator('#schedule-publish-blocked')).toContainText(
-      '先改期或取消'
+    // 怎麼處理只照伺服器說的寫一次：已到診的不能改期，不能先叫人改期或取消。
+    await expect(page.locator('#schedule-publish-blocked')).toHaveText(
+      '還不能發布：有客人約在要關掉的時段。有 1 筆預約落在要關閉的時段（12/31 14:00），已到診的請先按完成，其他請先改期或取消。'
     );
     await expect(page.locator('#schedule-publish-blocked')).toContainText(
       '12/31 14:00'
@@ -3328,6 +3329,35 @@ test.describe('internal-test booking occupancy overlay', () => {
     await page.getByRole('button', { name: '改用這一版' }).click();
     await expect(page.locator('#announcement-title')).toHaveValue('別人寫的');
     await expect(page.locator('#announcement-theirs')).toBeHidden();
+  });
+
+  // #864 r1-web-12
+  test('公告還在讀的時候就打的字不會被蓋掉，存著的那一份放在下面', async ({
+    page
+  }) => {
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await openOnlineAnnouncement(page, 'admin', async (route) => {
+      await held;
+      await route.fulfill({
+        json: {
+          status: 'draft',
+          title: '年節休診',
+          body: '初五開診',
+          revision: 2,
+          updatedAt: null
+        }
+      });
+    });
+    await page.locator('#announcement-title').fill('颱風停診');
+    answer();
+    const saved = page.locator('#announcement-theirs');
+    await expect(saved).toContainText('原本存著的公告');
+    await expect(saved).toContainText('年節休診');
+    await expect(page.locator('#announcement-title')).toHaveValue('颱風停診');
+    await expect(
+      page.locator('#announcement-form button[type="submit"]').first()
+    ).toBeEnabled();
   });
 
   test('a conflict whose latest cannot be read still keeps my text', async ({

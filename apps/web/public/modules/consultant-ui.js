@@ -81,9 +81,9 @@ export function consultantCell(state, appointment) {
 }
 
 /** 建立預約表單的「諮詢師（可以不選）」；沒有任何啟用中的諮詢師就整欄不出現。 */
-export function bookingFieldHtml(roster) {
+export function bookingFieldHtml(roster, keep = false) {
   const active = roster.filter((item) => item.active);
-  return active.length === 0
+  return active.length === 0 && !keep
     ? ''
     : `<label id="booking-consultant-field">諮詢師（可以不選）<select id="booking-consultant">${option('', UNASSIGNED, true)}${active.map((item) => option(item.consultantId, item.displayName, false)).join('')}</select></label>`;
 }
@@ -124,23 +124,42 @@ export function picked(doc = document) {
 
 // ---- 畫面同步（只動 DOM；背景重讀時內容沒變就不重畫，免得清掉正在輸入的字）----
 
+// 和 showFieldError 用同一個編號，改選之後由它收掉。
+const GONE_ID = 'booking-consultant-error';
+
 function syncBookingField(state, roster) {
   let field = document.getElementById('booking-consultant-field');
   // 名單這次讀不到：留著原本的欄位，已經選好的人才不會默默消失。
   if (roster === undefined && field !== null && mayAssign(state)) return;
-  const html = mayAssign(state) ? bookingFieldHtml(roster ?? []) : '';
+  // 選好的人被停用：欄位留著說明，直到櫃台重選或清掉（showFieldError 收掉那一句）。
+  const told = document.getElementById(GONE_ID);
+  const before = field?.querySelector('select').value;
+  const html = mayAssign(state)
+    ? bookingFieldHtml(roster ?? [], Boolean(before) || told !== null)
+    : '';
   if (html === '') return field?.remove();
   if (field?.dataset.html === html) return;
   const anchor = document.getElementById('booking-notice-channel');
   if (anchor === null) return;
-  const before = field?.querySelector('select').value;
   field?.remove();
+  told?.remove();
   anchor.insertAdjacentHTML('beforebegin', assertRenderable(html));
   field = anchor.previousElementSibling;
   field.dataset.html = html;
   const select = field.querySelector('select');
   if (before && [...select.options].some(({ value }) => value === before))
     select.value = before;
+  else if (before || told !== null) {
+    field.classList.add('has-error');
+    field.insertAdjacentHTML(
+      'afterend',
+      assertRenderable(
+        `<span class="field-error" id="${GONE_ID}" role="alert">剛選的諮詢師已停用，請重新選，或留空。</span>`
+      )
+    );
+    select.setAttribute('aria-invalid', 'true');
+    select.setAttribute('aria-describedby', GONE_ID);
+  }
 }
 
 function syncRosterPanel(state, roster) {
@@ -363,18 +382,23 @@ export function mount(ctx) {
     });
   });
 
-  // 停用前：這位手上要追的客人（CONTACT-TASKS-2026-12-17）。讀不到就當作沒有，照舊確認。
+  // 停用前：這位手上要追的客人（CONTACT-TASKS-2026-12-17）。讀不到、或清單太長沒列完，
+  // 照樣可以停用，但要說出來，不能看起來像他手上沒有客人。
   // 過了時間還沒處理的（overdue）轉不了：要先處理那筆預約，另外說明。
   const KEEP = '_keep';
+  const LOOK = '停用後請到回診頁「要聯絡的客人」檢查。';
   const ownedContacts = async (consultantId) => {
-    if (!mayManage(ctx.state)) return [];
+    if (!mayManage(ctx.state)) return { following: [], unseen: '' };
     try {
-      const { rows } = await readContacts(ctx.request);
-      return rows.filter(
-        (row) => row.consultant?.consultantId === consultantId
-      );
+      const { rows, truncated } = await readContacts(ctx.request);
+      return {
+        following: rows.filter(
+          (row) => row.consultant?.consultantId === consultantId
+        ),
+        unseen: truncated ? `要聯絡的客人太多，還有沒列出來的，${LOOK}` : ''
+      };
     } catch {
-      return [];
+      return { following: [], unseen: `現在讀不到他手上要追的客人，${LOOK}` };
     }
   };
   // 逐筆轉交；一筆失敗不影響其他筆。
@@ -400,12 +424,14 @@ export function mount(ctx) {
       rosterOf(ctx.state)?.find((item) => item.consultantId === id)
         ?.displayName ?? '這位諮詢師';
     let handed;
+    let unseen = '';
     if (deactivate) {
-      const following = await ownedContacts(id);
+      const seen = await ownedContacts(id);
+      const { following } = seen;
+      unseen = seen.unseen;
       const owned = following.filter((row) => row.reason !== 'overdue');
       const late = following.length - owned.length;
-      const lateText =
-        late === 0 ? '' : `另有 ${late} 位過了時間還沒處理，請先處理那筆預約。`;
+      const lateText = `${late === 0 ? '' : `另有 ${late} 位過了時間還沒處理，請先處理那筆預約。`}${unseen}`;
       const others = (rosterOf(ctx.state) ?? []).filter(
         (item) => item.active && item.consultantId !== id
       );
@@ -455,11 +481,12 @@ export function mount(ctx) {
       onSuccess: () =>
         message(
           deactivate
-            ? `已停用${who}。${handed === undefined ? '' : `轉給${handed.to}：成功 ${handed.moved} 位${handed.failed === 0 ? '' : `，沒轉成 ${handed.failed} 位，還留在${who}名下`}。`}`
+            ? `已停用${who}。${handed === undefined ? '' : `轉給${handed.to}：成功 ${handed.moved} 位${handed.failed === 0 ? '' : `，沒轉成 ${handed.failed} 位，還留在${who}名下`}。`}${unseen.replace('停用後', '')}`
             : `已恢復${who}，可以再被選。`,
-          handed?.failed > 0 ? 'error' : 'success'
+          handed?.failed > 0 ? 'error' : unseen === '' ? 'success' : 'warning'
         ),
-      failureMessage: (error) => `未更新諮詢師：${error.message}`
+      failureMessage: (error) =>
+        `未更新諮詢師：${error.message.replace(/。$/, '')}。${handed?.moved > 0 ? `已經先轉給${handed.to} ${handed.moved} 位${handed.failed === 0 ? '' : `（${handed.failed} 位沒轉成）`}，但還沒停用成功，請再按一次停用。` : ''}`
     });
   });
 }
