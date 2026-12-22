@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 
-import { expect, test, type Locator, type Page } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
+import { expect, test } from './support/test';
 import {
   chooseNationality,
   createPatientInitialBooking,

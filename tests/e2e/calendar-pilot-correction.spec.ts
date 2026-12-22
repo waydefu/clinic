@@ -1,10 +1,10 @@
-import { expect, test } from '@playwright/test';
 import AxeBuilder from '@axe-core/playwright';
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { PERMISSIONS } from '../../apps/web/public/modules/constants.js';
 import { permissionsFor } from '../../apps/web/public/modules/permissions.js';
 import { ROLES } from '../../apps/web/public/vendor/domain/roles.js';
 import { totpHelp } from '../../apps/web/src/totp-help.js';
+import { expect, test } from './support/test';
 import {
   chooseCalendarSlot,
   suppressDailyNotice
