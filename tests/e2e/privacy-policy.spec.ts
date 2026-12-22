@@ -150,6 +150,10 @@ test.describe('隱私權政策頁', () => {
     await expect(returnLink).toHaveCount(1);
     await expect(returnLink).toHaveAttribute('href', '/booking');
     await expect(page.locator('#policy-agree')).not.toContainText(/勾選|同意/);
+    // web-patient-12：頂端的連結也不說有東西要確認。
+    const jump = page.locator('.policy-jump');
+    await expect(jump).toHaveText('直接到最下面，回到預約');
+    await expect(jump).not.toContainText(/確認|勾選|同意/);
 
     await returnLink.click();
     await expect(page).toHaveURL(/\/booking$/);
@@ -250,6 +254,17 @@ test.describe('隱私權政策頁', () => {
         '不提供個人資料的影響'
       ])
         await expect(body).toContainText(fact);
+      // web-css-16：全文和這一頁的內文一樣大。
+      const pageText = await page
+        .locator('body')
+        .evaluate((node) => parseFloat(getComputedStyle(node).fontSize));
+      const sizes = await body
+        .locator('p, li, dd')
+        .evaluateAll((nodes) =>
+          nodes.map((node) => parseFloat(getComputedStyle(node).fontSize))
+        );
+      expect(sizes.length).toBeGreaterThan(10);
+      expect(Math.min(...sizes)).toBeGreaterThanOrEqual(pageText);
     });
 
     test('告知模組載入失敗仍可讀全文，且不建立同意或預約', async ({ page }) => {

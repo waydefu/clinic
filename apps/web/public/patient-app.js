@@ -95,6 +95,8 @@ let verifiedReturnBooking = false;
 // 身分欄位的值是回診確認帶入的（不是使用者自己打的）；只有這時才能替他清掉。
 let carriedReturnContact = false;
 let bookingSubmissionPending = false;
+// 送出過、但不知道有沒有建立：之後離線或改了內容，都不能說「未送出」。
+let mayHaveBeenSent = false;
 let managedConfirmationPending = false;
 let patientContextGeneration = 0;
 const pendingManagedOperations = new Set();
@@ -219,6 +221,13 @@ function message(text, tone = 'info', anchorId, retry) {
   }
   if (retry !== undefined)
     addRetry(target ?? elements['patient-status'], retry);
+}
+
+// 問題處理好了，就把說明收掉；看不到的主狀態留著同一句，回到第一步會再出現。
+function clearMessage(id) {
+  elements[id].toggleAttribute('hidden', true);
+  elements[id].textContent = '';
+  elements['patient-status'].textContent = '';
 }
 
 function addRetry(box, retry) {
@@ -589,6 +598,10 @@ function scheduleMaintenanceResume() {
 // 狀態在按鈕外，兩顆按鈕共用 aria-describedby（P1b/P2）。
 function renderFollowUpChoice() {
   const followUp = apiMode ? undefined : latestFollowUp();
+  elements['booking-initial-again'].toggleAttribute(
+    'hidden',
+    !apiMode || !verifiedReturnBooking
+  );
   if (apiMode && !verifiedReturnBooking) {
     // 行數與 patient.html 的載入說明相同，資料到達時不位移（CLS）；
     // 「已經約好的回診…」那句固定寫在 patient.html。
@@ -600,7 +613,7 @@ function renderFollowUpChoice() {
     followUp === undefined && !verifiedReturnBooking
       ? '回診狀態：目前沒有可預約的回診。醫師看診後若安排回診，這裡會自動開放。'
       : followUp === undefined
-        ? '回診狀態：已確認回診身分，這次請改約回診；初診暫不開放。'
+        ? `回診狀態：已確認回診身分，這次請改約回診；${apiMode ? '要約初診請按「改約初診」' : '初診暫不開放'}。`
         : `回診狀態：醫師已登錄回診指示（建議 ${followUp.dueDate}${followUp.dueTime ? ` ${followUp.dueTime}` : ''}），這次請改約回診；初診暫不開放。`;
 }
 
@@ -951,7 +964,15 @@ function showFieldErrors(only = touched) {
 // 送出鈕刻意保持可按。停用的按鈕不會說明「為什麼不能按」，使用者只能自己猜；
 // 改為按下後把問題逐欄指出來，並把焦點帶到第一個要修正的地方。
 function updateSubmitState() {
-  showFieldErrors();
+  const problems = Object.keys(showFieldErrors()).length > 0;
+  const notice = elements['patient-submit-status'].textContent;
+  if (
+    !problems &&
+    (notice.startsWith('尚未送出：有欄位') ||
+      (notice.startsWith('尚未送出：') &&
+        document.querySelector('#synthetic-confirmation:checked')))
+  )
+    clearMessage('patient-submit-status');
   const { name, phone } = patientInput();
   elements['booking-contact-summary'].textContent = hasReturnSession()
     ? '聯絡資料：已確認回診身分，沿用原聯絡資料。'
@@ -1063,7 +1084,10 @@ async function requestPatientState({ retry = false } = {}) {
     const waiting = serviceWait;
     stopServiceWait();
     elements['booking-fallback'].hidden = true;
-    if (loaded.returnSessionExpired === true && !currentReturnSession()) {
+    // 正在約初診（留有進度）的人不需要回診身分：過期的已移除，照常接回進度。
+    if (state.returnSessionExpired === true && readSession('bookingProgress'))
+      state.returnSessionExpired = false;
+    if (state.returnSessionExpired === true && !currentReturnSession()) {
       recoverExpiredReturnSession();
 
       return state;
@@ -1181,6 +1205,7 @@ elements['patient-slots'].addEventListener('click', (event) => {
   const button = event.target.closest('[data-patient-slot]');
   if (button === null) return;
   selectedSlotId = button.dataset.patientSlot;
+  clearMessage('patient-read-status');
   keepProgress(
     selectedBookingType === 'initial'
       ? `${selectedServiceId} ${selectedSlotId}`
@@ -1334,6 +1359,7 @@ function hasReturnSession() {
   return selectedBookingType === 'follow_up' && Boolean(currentReturnSession());
 }
 
+const CONTENT_CHANGED = 'CONTENT_CHANGED';
 elements['patient-booking-form'].addEventListener('submit', async (event) => {
   event.preventDefault();
   if (bookingSubmissionPending) return;
@@ -1421,12 +1447,17 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         bookingRequest().body !== request.body ||
         (!reuseReturn && !elements['synthetic-confirmation'].checked)
       ) {
-        throw new Error('預約內容已變更，請先確認原請求結果再送出。');
+        throw new Error(CONTENT_CHANGED);
       }
       keepProgress('');
-      return client.request('/bookings', request);
+      return client.request('/bookings', request).catch((error) => {
+        if (error.retryable && error.reason !== 'OFFLINE')
+          mayHaveBeenSent = true;
+        throw error;
+      });
     },
     onSuccess: async (result) => {
+      mayHaveBeenSent = false;
       if (isContractBooking(result) && result.startsAt !== undefined) {
         const itemLabel =
           PATIENT_SERVICES.find((item) => item.id === snapshot.serviceId)
@@ -1475,14 +1506,19 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       clearReturnContact();
     },
     // 逾時、5xx、429 結果不明：伺服器可能已建立預約，不能說「未送出」。
-    failureMessage: (error) =>
-      error.retryable
+    failureMessage: (error) => {
+      if (error.message === CONTENT_CHANGED)
+        return mayHaveBeenSent
+          ? `前一次送出的結果還不確定。請把內容改回原本的再按「送出預約」，或來電 ${CLINIC.phoneDisplay} 確認。`
+          : '未送出預約：內容改過了，請按「送出預約」。';
+      return error.retryable && (mayHaveBeenSent || error.reason !== 'OFFLINE')
         ? `無法確認預約是否已建立。請現在按「重試」（不會重複預約）${
             snapshot.bookingKind === 'follow_up'
               ? '，或先用「查詢／取消回診」確認。'
               : `；若已離開此頁，請來電 ${CLINIC.phoneDisplay} 確認。`
           }`
-        : `未送出預約：${userErrorMessage(error)}`
+        : `未送出預約：${userErrorMessage(error)}`;
+    }
   });
 });
 
@@ -1572,11 +1608,14 @@ async function restoreProgress() {
   renderAll();
   renderConfirmation();
   showStep(found.date ? 3 : 2, { focusHeading: false });
-  message(found.text, 'info');
+  // 接不回時段就停在第二步：說明放在看得到的地方。
+  if (found.date) message(found.text, 'info');
+  else message(found.text, 'error', 'patient-read-status');
 }
 
 function restartBooking({ focusHeading = true } = {}) {
   keepProgress('');
+  mayHaveBeenSent = false;
   if (apiMode) client?.clearPatientContext?.();
   resetManagedContext();
   completedAppointmentId = undefined;
@@ -1600,9 +1639,10 @@ function restartBooking({ focusHeading = true } = {}) {
   message('已重新開始。', 'info');
 }
 
-elements['book-another'].addEventListener('click', () => {
-  if (!bookingSubmissionPending) restartBooking();
-});
+for (const id of ['book-another', 'booking-initial-again'])
+  elements[id].addEventListener('click', () => {
+    if (!bookingSubmissionPending) restartBooking();
+  });
 
 // 有已填內容時先確認；「取消」是預設焦點，誤按 Enter 不會清掉資料。
 elements['booking-restart'].addEventListener('click', async () => {
@@ -1757,6 +1797,12 @@ elements['booking-management-close'].addEventListener('click', () => {
 
 elements['booking-management-dialog'].addEventListener('close', () => {
   elements['booking-lookup-form'].reset();
+  // 錯誤屬於剛才那次查詢，表單清空了就不留；查到的結果還在，訊息也留著。
+  const status = /** @type {HTMLElement} */ (elements['booking-lookup-status']);
+  if (status.dataset.state === 'error') {
+    status.hidden = true;
+    status.textContent = '';
+  }
   bookingManagementReturnFocus?.focus({ preventScroll: true });
   bookingManagementReturnFocus = undefined;
 });
@@ -1903,6 +1949,8 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
     return;
   }
   const { typedContact } = returnInvite;
+  // 改走回診了：先前留下的初診進度不再帶回。
+  keepProgress('');
   returnInvite = undefined;
   button.disabled = true;
   const context = capturePatientContext(true);
@@ -2113,7 +2161,7 @@ function applyLocalStorageNotices() {
 const environmentBadge = document.querySelector('.environment-badge');
 if (apiMode) {
   environmentBadge.lastChild.textContent = 'INTERNAL TEST';
-  elements['patient-env-boundary'].textContent = '內部測試路由 · 非正式上線';
+  elements['patient-env-boundary'].textContent = '內部測試頁面 · 非正式上線';
   elements['patient-preview-warning'].textContent = API_STORAGE_NOTICE.warning;
   elements['synthetic-confirmation-text'].textContent =
     API_STORAGE_NOTICE.confirmation;

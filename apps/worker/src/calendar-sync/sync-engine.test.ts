@@ -443,6 +443,95 @@ describe('CalendarSyncEngine', () => {
     }
   );
 
+  describe('an adopted busy time whose event is edited again before review', () => {
+    const at = (
+      etag: string,
+      hour: number,
+      summary = '[忙碌] 會議'
+    ): ExternalCalendarEvent => ({
+      id: 'event-busy',
+      etag,
+      status: 'confirmed',
+      summary,
+      start: { dateTime: `2026-09-02T${hour}:00:00+08:00` },
+      end: { dateTime: `2026-09-02T${hour + 1}:00:00+08:00` }
+    });
+    /** The candidate of the last edit; the clinic closed 14:00 to 15:00. */
+    async function lastCandidate(...edits: readonly ExternalCalendarEvent[]) {
+      const repository = new MemoryRepository();
+      const run = (next: ExternalCalendarEvent) =>
+        new CalendarSyncEngine(
+          new FakeReader([{ events: [next], nextSyncToken: next.etag }]),
+          repository
+        ).run(NOW);
+      await run(at('etag-1', 14));
+      const stored = repository.mirrors.get('event-busy')!;
+      repository.mirrors.set('event-busy', { ...stored, linkId: 'block_1' });
+      repository.adoptedBusy.set('block_1', stored.parsed);
+      for (const edit of edits) await run(edit);
+      return repository.commits.at(-1)?.mutations[0];
+    }
+    const closed = {
+      ok: true,
+      kind: 'busy',
+      startsAt: '2026-09-02T06:00:00.000Z',
+      endsAt: '2026-09-02T07:00:00.000Z'
+    };
+
+    it('shows the time the clinic keeps closed, not the previous Google time', async () => {
+      const mutation = await lastCandidate(at('etag-2', 16), at('etag-3', 18));
+      expect(mutation?.candidate).toMatchObject({
+        kind: 'update_block',
+        localRecordId: 'block_1',
+        parsed: { startsAt: '2026-09-02T10:00:00.000Z' },
+        previousParsed: closed
+      });
+    });
+
+    it('stays correctable when it was renamed and then moved', async () => {
+      const mutation = await lastCandidate(
+        at('etag-2', 14, '老師開會'),
+        at('etag-3', 15, '老師開會')
+      );
+      expect(mutation?.candidate).toMatchObject({
+        kind: 'invalid_format',
+        localRecordId: 'block_1',
+        previousParsed: closed
+      });
+    });
+  });
+
+  it('gives a card that needs a corrected title the time of its event', async () => {
+    const repository = new MemoryRepository();
+    const event = {
+      ...appointment('event-1', 'etag-1'),
+      summary: '[忙碌] 院內會議'
+    };
+    const run = (next: ExternalCalendarEvent) =>
+      new CalendarSyncEngine(
+        new FakeReader([{ events: [next], nextSyncToken: next.etag }]),
+        repository
+      ).run(NOW);
+    await run(event);
+    const mutation = repository.commits[0]?.mutations[0];
+    expect(mutation?.candidate?.kind).toBe('invalid_format');
+    expect(mutation?.unmatchedRange).toEqual({
+      startsAt: '2026-09-02T06:00:00.000Z',
+      endsAt: '2026-09-02T06:30:00.000Z'
+    });
+
+    // An all-day event has no clock time to show.
+    await run({
+      ...event,
+      etag: 'etag-2',
+      start: { date: '2026-09-02' },
+      end: { date: '2026-09-03' }
+    });
+    expect(repository.commits.at(-1)?.mutations[0]?.unmatchedRange).toBe(
+      undefined
+    );
+  });
+
   it('does not guard a mirror kept under an earlier pseudonym key', async () => {
     const repository = new MemoryRepository();
     const run = (etag: string) =>
@@ -974,6 +1063,38 @@ describe('CalendarSyncEngine', () => {
         localRecordId: appointmentId,
         appointmentStatusAtDetection: 'confirmed'
       });
+    });
+
+    // An all-day event has `start.date` and no `start.dateTime`:
+    // https://developers.google.com/workspace/calendar/api/v3/reference/events
+    it('opens a candidate without a time when staff turn the event into an all-day one', async () => {
+      const { repository, baseline } = await projectedEvent('confirmed');
+
+      const summary = await new CalendarSyncEngine(
+        new FakeReader([
+          {
+            events: [
+              {
+                ...baseline,
+                etag: 'etag-all-day',
+                start: { date: '2030-01-02' },
+                end: { date: '2030-01-03' }
+              }
+            ],
+            nextSyncToken: 'sync-all-day'
+          }
+        ]),
+        repository
+      ).run(NOW);
+
+      expect(summary.candidates).toBe(1);
+      const mutation = repository.commits[1]?.mutations[0];
+      expect(mutation?.candidate).toMatchObject({
+        kind: 'update_appointment',
+        localRecordId: appointmentId,
+        changedFields: ['startsAt', 'endsAt']
+      });
+      expect(mutation?.proposedRange).toBeUndefined();
     });
 
     it('keeps the status the appointment had when a manual Calendar delete was detected', async () => {

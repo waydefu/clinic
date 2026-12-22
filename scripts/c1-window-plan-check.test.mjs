@@ -9,13 +9,26 @@ import {
 const FROZEN = 'a'.repeat(40);
 const OTHER = 'b'.repeat(40);
 
+const OLD = 'c'.repeat(40);
+
+function state(image, env, extra = {}) {
+  return {
+    ingress: 'INGRESS_TRAFFIC_ALL',
+    template: [{ containers: [{ image, env: structuredClone(env) }] }],
+    ...extra
+  };
+}
+
 function service(address, env, actions = ['update']) {
   return {
     address,
     type: 'google_cloud_run_v2_service',
     change: {
       actions,
-      after: { template: [{ containers: [{ env: structuredClone(env) }] }] }
+      before: state('registry/app@sha256:old', [
+        { name: 'INTERNAL_TEST_SOURCE_SHA', value: OLD }
+      ]),
+      after: state('registry/app@sha256:new', env)
     }
   };
 }
@@ -143,6 +156,75 @@ describe('evaluateC1WindowPlan', () => {
       OTHER;
     expect(evaluateC1WindowPlan(plan, { expectSha: FROZEN }).findings).toEqual([
       'google_cloud_run_v2_service.worker[0]: INTERNAL_TEST_SOURCE_SHA is not the frozen SHA'
+    ]);
+  });
+
+  it('stops when the source SHA moves but the image does not', () => {
+    const plan = windowPlan();
+    const [api, worker] = plan.resource_changes;
+    api.change.after.template[0].containers[0].image =
+      'registry/app@sha256:old';
+    // An image the plan does not show cannot prove that it changed.
+    delete worker.change.after.template[0].containers[0].image;
+    delete worker.change.before.template[0].containers[0].image;
+    const { findings } = evaluateC1WindowPlan(plan, { expectSha: FROZEN });
+    expect(findings).toEqual([
+      'google_cloud_run_v2_service.api[0]: INTERNAL_TEST_SOURCE_SHA changes but the image does not',
+      'google_cloud_run_v2_service.worker[0]: INTERNAL_TEST_SOURCE_SHA changes but the image does not'
+    ]);
+  });
+
+  it('allows an environment-only update that keeps the source SHA', () => {
+    const plan = windowPlan();
+    for (const rc of plan.resource_changes.slice(0, 3))
+      rc.change.before = structuredClone(rc.change.after);
+    expect(evaluateC1WindowPlan(plan, { expectSha: FROZEN }).ok).toBe(true);
+  });
+
+  it('checks the frozen SHA on services the plan leaves alone', () => {
+    const plan = windowPlan();
+    const worker = plan.resource_changes[1];
+    worker.change.actions = ['no-op'];
+    worker.change.after = structuredClone(worker.change.before);
+    expect(evaluateC1WindowPlan(plan, { expectSha: FROZEN }).findings).toEqual([
+      'google_cloud_run_v2_service.worker[0]: INTERNAL_TEST_SOURCE_SHA is not the frozen SHA'
+    ]);
+    expect(evaluateC1WindowPlan(plan).ok).toBe(true);
+  });
+
+  it('needs the api and worker services when a frozen SHA is expected', () => {
+    expect(
+      evaluateC1WindowPlan({ resource_changes: [] }, { expectSha: FROZEN })
+        .findings
+    ).toEqual([
+      'google_cloud_run_v2_service.api: not in the plan, so its source SHA cannot be checked',
+      'google_cloud_run_v2_service.worker: not in the plan, so its source SHA cannot be checked'
+    ]);
+    // Calendar sync can be off, so its service may be absent.
+    const plan = windowPlan();
+    plan.resource_changes.splice(2, 2);
+    expect(evaluateC1WindowPlan(plan, { expectSha: FROZEN }).ok).toBe(true);
+  });
+
+  it('stops on a plan that terraform marks as errored', () => {
+    expect(
+      evaluateC1WindowPlan({ ...windowPlan(), errored: true }).findings
+    ).toEqual(['terraform marked this plan as errored; it is incomplete']);
+  });
+
+  it('stops when an update changes who can reach a service', () => {
+    const plan = windowPlan();
+    Object.assign(plan.resource_changes[0].change.after, {
+      invoker_iam_disabled: true
+    });
+    Object.assign(plan.resource_changes[1].change.after, {
+      ingress: 'INGRESS_TRAFFIC_INTERNAL_ONLY',
+      // Unset and false mean the same.
+      invoker_iam_disabled: false
+    });
+    expect(evaluateC1WindowPlan(plan).findings).toEqual([
+      'google_cloud_run_v2_service.api[0]: changes invoker_iam_disabled',
+      'google_cloud_run_v2_service.worker[0]: changes ingress'
     ]);
   });
 

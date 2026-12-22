@@ -429,7 +429,7 @@ export function deleteAppointment(
   if (!DELETE_APPOINTMENT_REASONS.some((item) => item.id === reasonCode))
     throw new Error('請選擇刪除理由。');
 
-  // 只有尚未結束的預約還佔著時段；取消／未到／完成到診早已釋出，再刪一次
+  // 取消與未到早已釋出時段，那一格可能已經是別人的；不看是誰佔著就清掉
   // reservationId 會把後來訂走這格的人擠掉。
   const slot = state.slots.find((item) => item.id === appointment.slotId);
   if (slot?.reservationId === appointmentId) delete slot.reservationId;

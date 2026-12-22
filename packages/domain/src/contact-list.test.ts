@@ -180,6 +180,48 @@ describe('planAppointmentContact', () => {
     expect(closed?.lastOutcome).toBe('no_answer');
   });
 
+  // A → B → A: the patient never heard of B, so there is nothing to call about.
+  it('ends the contact when the clinic moves back to the time the patient knows', () => {
+    const closed = planAppointmentContact({
+      ...clinic,
+      existing: OPEN,
+      previousStartsAt: '2026-12-25T02:00:00.000Z',
+      startsAt: OPEN.previousStartsAt
+    });
+    expect(closed).toMatchObject({ revision: 3, settledAt: NOW });
+    expect(closed).not.toHaveProperty('openUntil');
+    expect(closed?.ownerConsultantId).toBe('consultant_001');
+  });
+
+  it('opens a new contact when the patient was already told of the other time', () => {
+    const { openUntil: _open, ...told } = OPEN;
+    expect(
+      planAppointmentContact({
+        ...clinic,
+        existing: { ...told, lastOutcome: 'reached', settledAt: NOW },
+        previousStartsAt: '2026-12-25T02:00:00.000Z',
+        startsAt: OPEN.previousStartsAt
+      })
+    ).toMatchObject({
+      revision: 3,
+      reason: 'rescheduled',
+      openUntil: '2026-12-25T02:00:00.000Z',
+      previousStartsAt: '2026-12-25T02:00:00.000Z'
+    });
+  });
+
+  it('keeps the contact open when the appointment back at the known time is cancelled', () => {
+    expect(
+      planAppointmentContact({
+        ...clinic,
+        change: 'cancel',
+        existing: OPEN,
+        previousStartsAt: OPEN.previousStartsAt,
+        startsAt: OPEN.previousStartsAt
+      })
+    ).toMatchObject({ reason: 'cancelled', openUntil: OPEN.previousStartsAt });
+  });
+
   it('ends an open contact on a visit and leaves a closed one alone', () => {
     const closed = planAppointmentContact({
       change: 'visit',
