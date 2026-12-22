@@ -629,6 +629,8 @@ describe('outcomeMessage (F-W12-35-b)', () => {
 
   it('keeps the old sentences when the server sends no reason', () => {
     expect(messageFor(undefined)).toContain('已改列為「兩邊都改過」');
+    // 已到診或已完成的預約也走這一句，原因要一起講。
+    expect(messageFor(undefined)).toContain('已到診或已完成');
     expect(messageFor(undefined, 'superseded')).toContain('已失效');
     expect(messageFor(undefined, 'accepted')).toBeUndefined();
   });

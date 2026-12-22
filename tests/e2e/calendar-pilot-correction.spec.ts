@@ -3949,6 +3949,35 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
       await expect(page.locator('#booking-done')).toBeHidden();
     });
 
+  // 工作臺還沒讀完資料就按「為某某建立預約」：等它讀完，不能默默丟掉客人與時間。
+  test('按得比工作臺讀資料快，建議的客人與時間還是帶得進來', async ({
+    page
+  }) => {
+    await mockTakeover(page, {
+      candidates: [
+        takeCandidate({
+          suggestedPatientId: 'patient_opaque_001',
+          suggestedPatientName: TAKE_NAME
+        })
+      ]
+    });
+    let release = () => {};
+    const held = new Promise<void>((done) => (release = done));
+    await page.route('**/v1/slots*', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await page.goto(TAKE_REVIEW);
+    await takeCard(page)
+      .getByRole('button', { name: `為${TAKE_NAME}建立預約` })
+      .click();
+    release();
+    await expect(page.locator('#booking-suggestion-label')).toContainText(
+      TAKE_NAME
+    );
+    await expect(page.locator('#booking-slot-hint')).toContainText('14:00');
+  });
+
   test('a slot taken while the form is open says so and points back to the review page', async ({
     page
   }) => {

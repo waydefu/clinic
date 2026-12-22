@@ -131,3 +131,30 @@ it('提醒框只有一顆按鈕，按下即結束；下一個一般確認框恢�
   await expect(next).resolves.toBe(false);
   vi.unstubAllGlobals();
 });
+
+it('確認框的說明連到內文，有清單時才連清單', async () => {
+  vi.resetModules();
+  const nodes: FakeNode[] = [];
+  vi.stubGlobal('document', {
+    createElement: (tag: string) => {
+      const node = new FakeNode(tag);
+      nodes.push(node);
+      return node;
+    },
+    createTextNode: (data: string) => ({ data, textContent: data }),
+    body: new FakeNode('body')
+  });
+  const { confirmDialog } = await import('../public/modules/confirm-dialog.js');
+  void confirmDialog('王美玲 12月23日（三）14:00');
+  const dialog = nodes.find((node) => node.tag === 'dialog')!;
+  const idOf = (name: string) =>
+    (nodes.find((node) => node.className === name) as unknown as { id: string })
+      .id;
+  const message = idOf('confirm-dialog-message');
+  expect(message).toBeTruthy();
+  expect(dialog.attributes.get('aria-describedby')).toBe(message);
+  void confirmDialog('兩筆', { items: ['王美玲', '陳志豪'] });
+  expect(dialog.attributes.get('aria-describedby')).toBe(
+    `${idOf('confirm-dialog-items')} ${message}`
+  );
+});

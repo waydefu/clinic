@@ -95,8 +95,18 @@ let verifiedReturnBooking = false;
 // 身分欄位的值是回診確認帶入的（不是使用者自己打的）；只有這時才能替他清掉。
 let carriedReturnContact = false;
 let bookingSubmissionPending = false;
-// 送出過、但不知道有沒有建立：之後離線或改了內容，都不能說「未送出」。
-let mayHaveBeenSent = false;
+// 送出過、但不知道有沒有建立的內容，與最後一次送的時間：只要還有一筆，之後離線、
+// 漏填、改了內容或被拒絕，都不能只說「未送出」。
+const unsureSends = new Map();
+const EARLIER_SEND = `前一次送出的結果還不確定，可能已經建立，請來電 ${CLINIC.phoneDisplay} 確認。`;
+const notSent = (label, text) =>
+  unsureSends.size === 0
+    ? `${label}：${text}`
+    : `${EARLIER_SEND}這次沒有送出：${text}`;
+// 同一份內容得到明確的答覆，那一筆就有結果了。五分鐘內重送才是同一個請求
+// （internal-test-booking-transport 的 stickyKey）；超過或內容不同，前一筆仍然不明。
+const sameSend = (body, startedAt) =>
+  startedAt - unsureSends.get(body) < 290_000;
 let managedConfirmationPending = false;
 let patientContextGeneration = 0;
 const pendingManagedOperations = new Set();
@@ -330,9 +340,16 @@ async function runUiAction({
       if (document.body.dataset.bookingFlowStep === '3') renderConfirmation();
     }
     // 不是時段被搶的送出衝突：病患不一定能自己排除，給來電的路。
-    const text = onSubmit
-      ? submitFailureText(outcome.error, slotLost, failure, CLINIC.phoneDisplay)
-      : failure;
+    let text = failure;
+    if (onSubmit)
+      text = submitFailureText(
+        outcome.error,
+        slotLost,
+        failure,
+        CLINIC.phoneDisplay
+      );
+    if (text !== failure && unsureSends.size > 0)
+      text = `${EARLIER_SEND}這次無法在網路上完成預約。`;
     // 送出時時段被搶：回到步驟二（時段表已刷新），訊息放在那裡。
     if (slotLost) showStep(2);
     const anchor = slotLost ? 'patient-read-status' : anchorId;
@@ -739,14 +756,9 @@ function monthLabel(monthKey) {
   return `${year} 年 ${Number(month)} 月`;
 }
 
-function compactDateLabel(dateKey) {
-  const [, month, day] = dateKey.split('-');
-  const weekday = new Date(`${dateKey}T12:00:00Z`).getUTCDay();
-  return {
-    weekday: WEEKDAY_LABELS[weekday],
-    date: `${Number(month)}/${Number(day)}`
-  };
-}
+// 星期一排最前面。
+const weekdayOf = (dateKey) =>
+  (new Date(`${dateKey}T12:00:00Z`).getUTCDay() + 6) % 7;
 
 function renderSlots() {
   const slotBox = /** @type {HTMLElement} */ (elements['patient-slots']);
@@ -815,10 +827,33 @@ function renderSlots() {
     monthGroups
       .map((group) => {
         const selected = group.key === activeSlotDate;
-        const label = compactDateLabel(group.key);
-        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${escapeHtml(label.weekday)}${selected ? ` ${spriteIcon('check')}` : ''}</strong><span>${escapeHtml(label.date)}</span><small>${group.slots.length} 個時段</small></button>`;
+        const left = group.slots.length;
+        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${Number(group.key.slice(8))}</strong>${selected ? spriteIcon('check') : ''}${left > 2 ? '' : `<small>剩 ${left}</small>`}</button>`;
       })
       .join('')
+  );
+  // 排成月曆：只列有開診的星期幾，同一個星期幾在同一直欄，一週一列。
+  const dates = /** @type {HTMLElement} */ (elements['patient-slot-dates']);
+  const weekdays = [
+    ...new Set(monthGroups.map((group) => weekdayOf(group.key)))
+  ].sort();
+  dates.style.gridTemplateColumns = `repeat(${weekdays.length}, minmax(0, 8.5rem))`;
+  const weekOf = (key) =>
+    Math.floor((Number(key.slice(8)) + 6 - weekdayOf(key)) / 7);
+  monthGroups.forEach(({ key }, index) => {
+    /** @type {HTMLElement} */ (dates.children[index]).style.gridArea =
+      `${weekOf(key) - weekOf(monthGroups[0].key) + 2} / ${weekdays.indexOf(weekdayOf(key)) + 1}`;
+  });
+  dates.insertAdjacentHTML(
+    'afterbegin',
+    assertRenderable(
+      weekdays
+        .map(
+          (day) =>
+            `<span aria-hidden="true">${escapeHtml(WEEKDAY_LABELS[(day + 1) % 7])}</span>`
+        )
+        .join('')
+    )
   );
   const active = groups.find((group) => group.key === activeSlotDate);
   elements['active-slot-date-label'].textContent =
@@ -968,15 +1003,17 @@ function updateSubmitState() {
   const notice = elements['patient-submit-status'].textContent;
   if (
     !problems &&
-    (notice.startsWith('尚未送出：有欄位') ||
-      (notice.startsWith('尚未送出：') &&
+    (notice.includes('：有欄位需要修正') ||
+      (notice.includes('：請先勾選') &&
         document.querySelector('#synthetic-confirmation:checked')))
-  )
-    clearMessage('patient-submit-status');
-  const { name, phone } = patientInput();
-  elements['booking-contact-summary'].textContent = hasReturnSession()
-    ? '聯絡資料：已確認回診身分，沿用原聯絡資料。'
-    : `聯絡資料：${name.trim() ? '已填寫姓名' : '尚未填寫姓名'}；${phone.trim() ? '電話末四碼 ' + phone.replace(/\D/g, '').slice(-4) : '尚未填寫電話'}`;
+  ) {
+    if (unsureSends.size === 0) clearMessage('patient-submit-status');
+    else message(EARLIER_SEND, 'error', 'patient-submit-status');
+  }
+  elements['booking-contact-summary'].toggleAttribute(
+    'hidden',
+    !hasReturnSession()
+  );
 }
 
 // 日期與時間各是一整塊（.when）：放不下就整塊換到下一行；比整行還寬時（放大文字）
@@ -1022,6 +1059,8 @@ function setComplete(heading, description = '', cancelled = false) {
 
 // 完成頁以日期時間為主；初診不能在網頁更改或取消，另寫來電說明。
 function showBookingCreated(startsAt, kind) {
+  // 用回診身分約的，表單上沒有姓名可寫。
+  const name = hasReturnSession() ? '' : patientInput().name.trim();
   const initial = kind === 'initial';
   setComplete('預約已建立');
   elements['booking-complete-phone'].hidden = !initial;
@@ -1029,7 +1068,7 @@ function showBookingCreated(startsAt, kind) {
   // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
   elements['book-another'].textContent = '幫其他人預約';
   elements['booking-result'].innerHTML = assertRenderable(
-    `<strong>${whenHtml(startsAt)}</strong>`
+    `<strong>${whenHtml(startsAt)}</strong><dl>${name ? `<dt>姓名</dt><dd>${escapeHtml(name)}</dd>` : ''}<dt>地址</dt><dd>${escapeHtml(CLINIC.address)}</dd></dl><p>看診請攜帶健保卡；未攜帶者本次看診須全額自費。</p>`
   );
   message(`預約已建立：${shortWhen(startsAt)}。`, 'success');
 }
@@ -1369,7 +1408,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
   }
   if (apiMode && (!dataReady || selectedSlotId === undefined)) {
     message(
-      '未送出預約：請重新載入門診時段後再選擇。',
+      notSent('未送出預約', '請重新載入門診時段後再選擇。'),
       'error',
       'patient-submit-status',
       () => requestPatientState({ retry: true })
@@ -1387,7 +1426,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       target.focus({ preventScroll: true });
       scrollToElement(target, 'center', header);
       message(
-        '尚未送出：有欄位需要修正，請看欄位下方的提示。',
+        notSent('尚未送出', '有欄位需要修正，請看欄位下方的提示。'),
         'error',
         'patient-submit-status'
       );
@@ -1400,7 +1439,7 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       elements['synthetic-confirmation-error'].hidden = false;
       elements['synthetic-confirmation'].focus();
       message(
-        '尚未送出：請先勾選資料保存的確認項目。',
+        notSent('尚未送出', '請先勾選資料保存的確認項目。'),
         'error',
         'patient-submit-status'
       );
@@ -1450,14 +1489,23 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         throw new Error(CONTENT_CHANGED);
       }
       keepProgress('');
+      const startedAt = Date.now();
       return client.request('/bookings', request).catch((error) => {
-        if (error.retryable && error.reason !== 'OFFLINE')
-          mayHaveBeenSent = true;
+        const { body } = request;
+        const same = sameSend(body, startedAt);
+        if (!error.retryable) {
+          if (same) unsureSends.delete(body);
+        } else if (error.reason !== 'OFFLINE')
+          // 隔太久的重送是另一個請求：更早那一筆永遠不明，不能再歸零。
+          unsureSends.set(
+            body,
+            same || !unsureSends.has(body) ? startedAt : -Infinity
+          );
         throw error;
       });
     },
     onSuccess: async (result) => {
-      mayHaveBeenSent = false;
+      unsureSends.clear();
       if (isContractBooking(result) && result.startsAt !== undefined) {
         const itemLabel =
           PATIENT_SERVICES.find((item) => item.id === snapshot.serviceId)
@@ -1508,16 +1556,17 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     // 逾時、5xx、429 結果不明：伺服器可能已建立預約，不能說「未送出」。
     failureMessage: (error) => {
       if (error.message === CONTENT_CHANGED)
-        return mayHaveBeenSent
+        return unsureSends.size > 0
           ? `前一次送出的結果還不確定。請把內容改回原本的再按「送出預約」，或來電 ${CLINIC.phoneDisplay} 確認。`
           : '未送出預約：內容改過了，請按「送出預約」。';
-      return error.retryable && (mayHaveBeenSent || error.reason !== 'OFFLINE')
+      return error.retryable &&
+        (unsureSends.size > 0 || error.reason !== 'OFFLINE')
         ? `無法確認預約是否已建立。請現在按「重試」（不會重複預約）${
             snapshot.bookingKind === 'follow_up'
               ? '，或先用「查詢／取消回診」確認。'
               : `；若已離開此頁，請來電 ${CLINIC.phoneDisplay} 確認。`
           }`
-        : `未送出預約：${userErrorMessage(error)}`;
+        : notSent('未送出預約', userErrorMessage(error));
     }
   });
 });
@@ -1615,7 +1664,7 @@ async function restoreProgress() {
 
 function restartBooking({ focusHeading = true } = {}) {
   keepProgress('');
-  mayHaveBeenSent = false;
+  unsureSends.clear();
   if (apiMode) client?.clearPatientContext?.();
   resetManagedContext();
   completedAppointmentId = undefined;
@@ -1846,9 +1895,12 @@ elements['booking-lookup-form'].addEventListener('submit', async (event) => {
   const blank = missing.find(([id]) => elements[id].value.trim() === '');
   if (blank !== undefined) {
     elements[blank[0]].setAttribute('aria-invalid', 'true');
+    // 電話欄本來就連著格式提示，兩個都要讀。
     elements[blank[0]].setAttribute(
       'aria-describedby',
-      'booking-lookup-status'
+      blank[0] === 'booking-lookup-phone'
+        ? 'booking-lookup-status booking-lookup-phone-hint'
+        : 'booking-lookup-status'
     );
     message(blank[1], 'error', 'booking-lookup-status');
     elements[blank[0]].focus();

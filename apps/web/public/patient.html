@@ -746,12 +746,6 @@
                           >
                         </label>
 
-                        <section
-                          id="patient-contact-options"
-                          class="booking-cancel-contact patient-contact-options"
-                          aria-label="診所聯絡方式"
-                        ></section>
-
                         <label class="consent-preview"
                           ><input
                             id="synthetic-confirmation"
@@ -771,7 +765,9 @@
                     </section>
                   </div>
                 </div>
-                <p id="booking-contact-summary" class="field-hint"></p>
+                <p id="booking-contact-summary" class="field-hint" hidden>
+                  已確認回診身分，沿用原聯絡資料。
+                </p>
                 <!-- OWNER-ANSWERS-2026-12-17：告知不是同意（LEGAL-BASIS-2026-12-08），
                      不再要人勾選；送出前看得到這一行就好。連結是真的
                      <a href="/privacy">：沒有 JavaScript 也讀得到全文，
@@ -792,6 +788,11 @@
                   送出預約
                 </button>
                 <p id="patient-submit-status" class="form-status" hidden></p>
+                <section
+                  id="patient-contact-options"
+                  class="booking-cancel-contact patient-contact-options"
+                  aria-label="診所聯絡方式"
+                ></section>
               </form>
             </section>
 

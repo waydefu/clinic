@@ -380,6 +380,9 @@ test.describe('預約清單分頁', () => {
     await expect(status).toHaveText('第 2 頁，共 2 頁');
     await expect(previous).toBeEnabled();
     await expect(next).toBeDisabled();
+    // 按到最後一頁，按鈕停用了，焦點落在頁數上；頁數會報讀。
+    await expect(status).toBeFocused();
+    await expect(status).toHaveAttribute('aria-live', 'polite');
     await expect(page.locator('#appointment-select-all')).not.toBeChecked();
     // 換頁後沒有勾選，底部的批次列也跟著收起來。
     await expect(page.locator('#appointment-batch-bar')).toBeHidden();
@@ -960,6 +963,10 @@ test.describe('工作臺預約生命週期', () => {
     await expect(printId).toHaveText('A123456789');
     await expect(printId).toHaveCSS('display', 'none');
     await expect(page.locator('#intake-print')).toBeEmpty();
+    // 瀏覽器不會說有沒有印出來，不寫「已送出列印」。
+    await expect(page.locator('#status')).toHaveText(
+      '沒印出來請再按一次「列印到診單」。未填的欄位到診時手寫補齊。'
+    );
 
     await page.emulateMedia({ media: 'print' });
     await expect(screenId).toHaveCSS('display', 'none');

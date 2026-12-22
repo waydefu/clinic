@@ -4632,6 +4632,193 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
   });
 
+  // 依序回答每一次建立預約：數字是 HTTP 狀態，用完就用最後一個。
+  async function answerCreates(page: Page, answers: [number, string?][]) {
+    const keys: string[] = [];
+    await page.route('**/v1/bookings', async (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      keys.push(route.request().postDataJSON().idempotencyKey);
+      const [status, code = 'SERVICE_UNAVAILABLE'] =
+        answers[Math.min(keys.length, answers.length) - 1]!;
+      await route.fulfill({ status, json: { error: { code } } });
+    });
+    return keys;
+  }
+  const EARLIER = '前一次送出的結果還不確定，可能已經建立，請來電';
+
+  test('結果不明之後漏填或沒勾選，警告與電話都還在', async ({ page }) => {
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    await reachSubmit(page);
+    const status = page.locator('#patient-submit-status');
+    const submit = page.locator('#confirm-patient-booking');
+    const phone = status.locator('a[href="tel:+886225771314"]');
+    await submit.click();
+    await expect(status).toContainText('無法確認預約是否已建立');
+
+    await page.locator('#synthetic-confirmation').uncheck();
+    await submit.click();
+    await expect(status).toContainText(EARLIER);
+    await expect(status).toContainText('這次沒有送出：請先勾選');
+    await page.locator('#synthetic-confirmation').check();
+    await expect(status).toContainText(EARLIER);
+    await expect(status).not.toContainText('請先勾選');
+    await expect(phone).toBeVisible();
+
+    const name = page.locator('#patient-name');
+    const typed = await name.inputValue();
+    await name.fill('');
+    await submit.click();
+    await expect(status).toContainText(EARLIER);
+    await expect(status).toContainText('這次沒有送出：有欄位需要修正');
+    await name.fill(typed);
+    await expect(status).toContainText(EARLIER);
+    await expect(status).not.toContainText('有欄位需要修正');
+    await expect(phone).toBeVisible();
+  });
+
+  for (const [name, code, own] of [
+    ['內容不正確', 'VALIDATION_FAILED', '這次沒有送出：'],
+    ['其他衝突', 'CONFLICT', '這次無法在網路上完成預約。']
+  ] as const)
+    test(`結果不明之後改內容再送出，被拒絕（${name}）也說前一次可能已經建立`, async ({
+      page
+    }) => {
+      await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+      const keys = await answerCreates(page, [
+        [503],
+        [code === 'CONFLICT' ? 409 : 400, code]
+      ]);
+      await reachSubmit(page);
+      const status = page.locator('#patient-submit-status');
+      const submit = page.locator('#confirm-patient-booking');
+      await submit.click();
+      await expect(status).toContainText('無法確認預約是否已建立');
+      await page.locator('#patient-note').fill('想改坐靠走道的位置');
+      await submit.click();
+      await expect(status).toContainText(
+        `${EARLIER} 02-2577-1314 確認。${own}`
+      );
+      await expect(status).not.toContainText('未送出預約');
+      expect(new Set(keys).size).toBe(2);
+      // 前一筆仍然不明：再試還是這樣說。
+      await submit.click();
+      await expect(status).toContainText(EARLIER);
+    });
+
+  for (const late of [false, true])
+    test(`同一個請求重試後被明確拒絕${late ? '，但隔太久已經是新的請求：仍說不確定' : '：之後離線就說沒有送出'}`, async ({
+      page,
+      context
+    }) => {
+      await page.clock.install();
+      await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+      const keys = await answerCreates(page, [
+        [503],
+        [400, 'VALIDATION_FAILED']
+      ]);
+      await reachSubmit(page);
+      const status = page.locator('#patient-submit-status');
+      await page.locator('#confirm-patient-booking').click();
+      await expect(status).toContainText('無法確認預約是否已建立');
+      if (late) await page.clock.fastForward('06:00');
+      await status.getByRole('button', { name: '重試' }).click();
+      await expect(status).toContainText('輸入內容不正確');
+      expect(new Set(keys).size).toBe(late ? 2 : 1);
+      await context.setOffline(true);
+      await page.locator('#confirm-patient-booking').click();
+      await expect(status).toContainText(
+        late ? '無法確認預約是否已建立' : '未送出預約：目前沒有網路連線'
+      );
+    });
+
+  // #862 版面：日期排成月曆的樣子，同一個星期幾在同一直欄；快滿才寫剩幾個。
+  for (const width of [320, 1280])
+    test(`日期按星期對齊，快滿的那天才寫數字（${width}）`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 700 });
+      await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
+      // 十月還有七個開診日；10/18（五）只剩兩個時段。
+      const slots = [16, 18, 19, 23, 24, 25, 26].flatMap((day) =>
+        ['12:00', '12:30', '13:00', '13:30', '14:00']
+          .slice(0, day === 18 ? 2 : 5)
+          .map((time) => ({
+            slotId: `slot_${day}_${time.replace(':', '')}`,
+            kind: 'initial',
+            startsAt: new Date(`2030-10-${day}T${time}:00+08:00`).toISOString(),
+            available: true
+          }))
+      );
+      await stubV1(page, { slots }, 'closed');
+      await page.goto('/booking?internalTestBooking=1');
+      await page.locator('[data-booking-type="initial"]').click();
+      await page.locator('#patient-services [data-service]').first().click();
+      const days = page.locator('[data-slot-date]');
+      await expect(days.first()).toBeVisible();
+      const boxes = await days.evaluateAll((nodes) =>
+        nodes.map((node) => {
+          const { left, top, width, height } = node.getBoundingClientRect();
+          return {
+            weekday: new Date(
+              `${node.getAttribute('data-slot-date')}T12:00:00Z`
+            ).getUTCDay(),
+            left: Math.round(left),
+            top: Math.round(top),
+            width,
+            height
+          };
+        })
+      );
+      const columns = new Map<number, Set<number>>();
+      for (const box of boxes) {
+        columns.set(
+          box.weekday,
+          (columns.get(box.weekday) ?? new Set()).add(box.left)
+        );
+        expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(44);
+      }
+      expect(columns.size).toBeGreaterThan(1);
+      for (const lefts of columns.values()) expect(lefts.size).toBe(1);
+      // 每一週一列。
+      expect(new Set(boxes.map((box) => box.top)).size).toBeGreaterThan(1);
+      await expect(page.locator('[data-slot-date="2030-10-18"]')).toContainText(
+        '剩 2'
+      );
+      await expect(days.filter({ hasText: '剩' })).toHaveCount(1);
+      // 選中的那天多一個勾，也不會把那一列撐高。
+      const day = page.locator('[data-slot-date="2030-10-24"]');
+      const before = (await day.boundingBox())!.height;
+      await day.click();
+      await expect(day).toHaveAttribute('aria-selected', 'true');
+      expect((await day.boundingBox())!.height).toBe(before);
+      await expect(days.filter({ hasText: '時段' })).toHaveCount(0);
+      await expect(days.first()).toHaveAccessibleName(/星期.，\d+ 個時段$/);
+    });
+
+  test('一週七天都有時段時，320 寬也排得下', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 700 });
+    await page.clock.setFixedTime(new Date('2030-10-15T09:00:00+08:00'));
+    const slots = [21, 22, 23, 24, 25, 26, 27].map((day) => ({
+      slotId: `slot_${day}`,
+      kind: 'initial',
+      startsAt: new Date(`2030-10-${day}T12:00:00+08:00`).toISOString(),
+      available: true
+    }));
+    await stubV1(page, { slots }, 'closed');
+    await page.goto('/booking?internalTestBooking=1');
+    await openPatientSlotStep(page);
+    const strip = page.locator('#patient-slot-dates');
+    await expect(strip.getByRole('tab')).toHaveCount(7);
+    expect(
+      await strip.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(1);
+    await expect(strip.getByRole('tab').last()).toBeInViewport({ ratio: 1 });
+    // 只有月底有時段時，日期也緊接在星期下面，前幾週不留空白。
+    const [label, first] = await Promise.all([
+      strip.locator('span').first().boundingBox(),
+      strip.getByRole('tab').first().boundingBox()
+    ]);
+    expect(first!.y - (label!.y + label!.height)).toBeLessThanOrEqual(12);
+  });
+
   // web-patient-10、11：查詢視窗。
   test('查詢欄寫明電話怎麼填；關掉再打開不留上次的錯誤', async ({ page }) => {
     await stubV1(page, 'closed', 'closed');

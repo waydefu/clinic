@@ -1092,11 +1092,10 @@ textarea {
 .patient-slot-dates {
   display: grid;
   gap: var(--space-2xs);
-  grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
   margin-bottom: var(--space-sm);
-  overflow-x: visible;
-  padding-bottom: var(--space-2xs);
-  scrollbar-gutter: stable;
+}
+.patient-slot-dates > span {
+  text-align: center;
 }
 .patient-slot-months {
   display: grid;
@@ -1127,17 +1126,17 @@ textarea {
   font-weight: var(--weight-bold);
 }
 .patient-slot-date {
-  align-items: flex-start;
+  align-items: center;
   background: var(--surface);
   border: 1px solid var(--field-border);
   border-radius: var(--radius-md);
   color: var(--ink);
-  display: grid;
+  display: flex;
+  flex-wrap: wrap;
   font-size: var(--text-body);
+  gap: 0 var(--space-3xs);
+  justify-content: center;
   min-height: var(--control-height-md);
-  min-width: 0;
-  padding: var(--space-xs);
-  text-align: left;
 }
 .patient-slot-date small {
   color: var(--ink-muted);
@@ -1221,7 +1220,7 @@ textarea {
 }
 .booking-submit {
   margin-top: var(--space-sm);
-  min-width: 14rem;
+  width: min(100%, 24.5rem);
 }
 .booking-complete {
   align-items: center;
@@ -1552,6 +1551,17 @@ textarea {
   font-weight: var(--weight-regular);
   letter-spacing: var(--tracking-display);
   line-height: var(--leading-display);
+}
+.booking-result dl {
+  display: grid;
+  gap: var(--space-2xs) var(--space-sm);
+  grid-template-columns: auto 1fr;
+}
+.booking-result :is(dl, p) {
+  text-align: start;
+}
+.booking-result :is(dd, p) {
+  margin: 0;
 }
 .booking-complete[data-cancelled] .booking-result {
   border-color: var(--line-strong);
@@ -2055,15 +2065,6 @@ label:has(> input[type='radio']) {
   .booking-confirmation-grid,
   .patient-form-grid {
     grid-template-columns: 1fr;
-  }
-  .patient-slot-dates {
-    display: flex;
-    flex-wrap: nowrap;
-    overflow-x: auto;
-  }
-  .patient-slot-date {
-    flex: 0 0 auto;
-    min-width: 8.5rem;
   }
   .patient-slot-list {
     grid-template-columns: 1fr;
@@ -2665,6 +2666,10 @@ dialog {
      步驟換成 result 的那一幀仍量到 16px，結果卡被捲到頁首下。這裡不要過渡。 */
   transition-property: none;
 }
+/* 標題帶上方只留 32px，標題離頁首近一點。 */
+.patient-body .patient-hero {
+  padding-top: var(--space-xl);
+}
 /* F-W12-12：標誌靠左、「回官網」緊接標誌的安靜文字連結、「查詢／取消回診」獨自靠右。 */
 .patient-body .patient-header .patient-site-link {
   background: none;
@@ -2778,10 +2783,24 @@ dialog {
 .patient-body label.has-error input:not(:focus-visible) {
   outline-color: var(--danger);
 }
+.patient-body .patient-contact-options {
+  margin-top: var(--space-lg);
+}
+.patient-body .patient-contact-options .patient-contact-phone {
+  max-width: 24.5rem;
+}
 /* 320 寬時聯絡框裡只剩約 180px：電話按鈕照一般按鈕左右各留 24px，放大後的號碼會
    斷成兩行。左右收成 8px，號碼不拆行（字再放大、容器變窄時由下面的容器查詢放開）。 */
-.patient-body .patient-contact-options .patient-contact-phone {
+.patient-body :is(.patient-contact-phone, .booking-phone-fallback) {
   padding-inline: var(--space-2xs);
+}
+/* 選中的日期多一個勾，內距收掉才不會換行、撐高那一列。 */
+.patient-body .patient-slot-date[aria-selected] {
+  padding: 0;
+}
+/* 320 寬也要四個圖示排成一列。 */
+.patient-body .patient-contact-socials {
+  gap: var(--space-2xs);
 }
 .patient-body .patient-contact-phone > span {
   white-space: nowrap;

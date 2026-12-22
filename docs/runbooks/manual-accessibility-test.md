@@ -30,7 +30,7 @@
 | --- | --- |
 | B2 | 登入後焦點不再留在已消失的登入表單內 |
 | B4 | 第一個 Tab 是 skip link；按下後焦點確實進入 `#main-content` |
-| B9 | 週檢視是 `role="group"`、`tabindex="0"`、有 `aria-label`，且實際可聚焦 |
+| B9 | 週檢視是 `role="group"`、`tabindex="0"`、名稱跟著標題（「本週…」「一週…」），且實際可聚焦 |
 | B12 | 通知 popover 按 Esc 後關閉、焦點回到鈴鐺、header 高度不變 |
 | C1 | forced-colors 模式下焦點框仍可見且有寬度 |
 | D（縮放） | `/clinic` 四條路由在 200% 根字級下無水平溢位、無文字被裁切、關鍵區域與預約入口仍可見且觸控目標 ≥44px（`typography.spec.ts`）。**這是 proxy**：改的是根字級，不是瀏覽器的文字縮放設定 |

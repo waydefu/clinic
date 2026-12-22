@@ -48,7 +48,7 @@ export function applyOnlineStateLimits(state) {
 }
 
 // 「不用回診」只是登錄回診決定；講清楚，並提醒另外取消已預約的回診。
-export function notRequiredPrompt(state, sourceId) {
+export function notRequiredPrompt(state, sourceId, dateOf = dayLabel) {
   const next = scheduledFollowUp(state, sourceId);
   const base =
     // 確認框的標題已經問「改為不用回診？」，內文不再問一次。
@@ -61,7 +61,7 @@ export function notRequiredPrompt(state, sourceId) {
       ? base
       : `${base}這位患者還有一筆回診預約，請另外取消。`;
   }
-  const when = `${dayLabel(next.startsAt)}${formatTime(next.startsAt)}`;
+  const when = `${dateOf(next.startsAt)}${formatTime(next.startsAt)}`;
   return `${base}這位患者還有一筆回診預約：${when}，請另外取消。`;
 }
 
@@ -77,13 +77,18 @@ export function limitOnlinePanels(doc = document) {
     const el = doc.querySelector(selector);
     if (el !== null) el.textContent = text;
   };
+  // 這句提示只適用本機測試。
+  doc.querySelector('.environment-note')?.removeAttribute('title');
   hide('#accounts-section .governance-grid');
   describe(
     '#accounts-section .section-description',
     `員工帳號停用：${SETTLED_BY_ADMIN}`
   );
   // 公告線上由主管自己存（announcement-transport）；維護時間線上仍由系統管理者設定。
-  hide('#maintenance-block');
+  // 更新紀錄與清除測試資料只動這台瀏覽器，線上沒有用處。
+  hide(
+    '#maintenance-block, [aria-labelledby="st-release-title"], #communications-section .st-danger'
+  );
   describe(
     '#communications-section .section-description',
     `維護時間：${SETTLED_BY_ADMIN}`
@@ -99,15 +104,4 @@ export function limitOnlinePanels(doc = document) {
     .getElementById('outbox-jobs')
     ?.closest('details')
     ?.setAttribute('data-online-hide', '');
-  // 首頁「測試環境」清單原本描述本機模式（F-1201-12）。
-  const notes = [
-    '資料存在診所的測試伺服器，不在這台裝置',
-    '只限核准的員工帳號登入',
-    '只用測試資料，勿填真實患者資料'
-  ];
-  doc
-    .querySelectorAll('[aria-label="測試安全界線"] li')
-    .forEach((item, index) => {
-      item.textContent = notes[index];
-    });
 }
