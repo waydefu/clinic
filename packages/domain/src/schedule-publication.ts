@@ -3,6 +3,7 @@ import {
   type AuditContext,
   type AuditEventV2
 } from './audit.js';
+import { taipeiCalendarDate } from './booking-horizon.js';
 import type { SlotSnapshot } from './booking-transaction.js';
 import { DomainError } from './errors.js';
 import {
@@ -19,7 +20,8 @@ import {
   type Schedule,
   type ScheduledAppointmentSnapshot,
   type SchedulePublicationState,
-  type SlotGenerationOptions
+  type SlotGenerationOptions,
+  type TimeInterval
 } from './schedule.js';
 import { assertUtcTimestamp } from './timestamp.js';
 
@@ -51,6 +53,45 @@ export interface SchedulePublicationPlan {
   readonly idempotencyRecord: PlannedIdempotencyRecord;
 }
 
+/** 每週設定裡，某一天平常的營業時段（不看例外）。 */
+function weeklyIntervalsOn(
+  schedule: Schedule,
+  date: string
+): readonly TimeInterval[] {
+  const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
+  return (
+    schedule.weeklyAvailability.find((entry) => entry.weekday === weekday)
+      ?.intervals ?? []
+  );
+}
+
+/**
+ * 從 `fromDate` 起，加開時段和當天平常的營業時段重疊的日期（剛好相接不算）。
+ *
+ * 發布時要擋下這些日期。不放進 `assertScheduleValid`：讀取已發布的班表也會呼叫
+ * 它，舊資料裡的一天重疊不能讓整份班表讀不出來。
+ */
+export function overlappingExtraOpenDates(
+  schedule: Schedule,
+  fromDate: string
+): string[] {
+  return schedule.dateExceptions
+    .filter(
+      (entry) =>
+        entry.kind === 'extra_open' &&
+        entry.date >= fromDate &&
+        weeklyIntervalsOn(schedule, entry.date).some((weekly) =>
+          (entry.intervals ?? []).some(
+            (extra) =>
+              extra.startLocalTime < weekly.endLocalTime &&
+              weekly.startLocalTime < extra.endLocalTime
+          )
+        )
+    )
+    .map((entry) => entry.date)
+    .sort();
+}
+
 /**
  * Plans a schedule publication.
  *
@@ -80,6 +121,19 @@ export function planSchedulePublication(
     throw new DomainError(
       'SCHEDULE_VERSION_CONFLICT',
       'The published schedule has closures this draft does not carry; reload before publishing.'
+    );
+  }
+
+  // Checked for every date from today on, not only the generated window: an
+  // overlap further out would surface only once its date came into range.
+  const overlapping = overlappingExtraOpenDates(
+    request.draft,
+    taipeiCalendarDate(request.requestedAt)
+  );
+  if (overlapping.length > 0) {
+    throw new DomainError(
+      'SCHEDULE_INTERVALS_OVERLAP',
+      `Extra opening hours overlap the weekly hours on ${overlapping.join(', ')}.`
     );
   }
 

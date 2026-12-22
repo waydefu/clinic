@@ -793,8 +793,9 @@ describe('takeoverNoticeLines', () => {
       ).not.toMatch(/[a-z_]{6,}|需要看一下/u);
   });
   it('asks to delete by hand when the delete did not go through', () => {
-    expect(takeoverNoticeLines({ reason: 'delete_blocked' })[1]).toContain(
-      '自己刪掉'
+    // 封存也會走到這裡，那時預約還在：不能只說預約刪除了。
+    expect(takeoverNoticeLines({ reason: 'delete_blocked' })[1]).toBe(
+      '預約已經刪除或封存，但日曆上那一格沒有刪成，請到 Google 日曆自己刪掉。'
     );
   });
 });

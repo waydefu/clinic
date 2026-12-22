@@ -46,6 +46,7 @@ function passingSnapshot(overrides = {}) {
       projectId: isolated,
       databases: [
         {
+          name: `projects/${isolated}/databases/(default)`,
           locationId: 'asia-east1',
           type: 'FIRESTORE_NATIVE',
           pointInTimeRecoveryEnablement: 'POINT_IN_TIME_RECOVERY_ENABLED',

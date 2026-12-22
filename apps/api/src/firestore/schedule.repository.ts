@@ -28,6 +28,7 @@ import type {
   SlotQueryWindow
 } from '../schedule/schedule.repository-port.js';
 import { explainScheduleOrphans } from '../schedule/schedule-orphan-error.js';
+import { explainScheduleOverlap } from '../schedule/schedule-overlap-error.js';
 import { COLLECTIONS } from './booking/collections.js';
 
 export const SCHEDULE_DOCUMENT_ID = 'current';
@@ -160,7 +161,7 @@ export class FirestoreScheduleRepository implements ScheduleRepositoryPort {
         );
       } catch (error) {
         throw explainScheduleOrphans(
-          error,
+          explainScheduleOverlap(error, request),
           request,
           existingSlots,
           appointments
