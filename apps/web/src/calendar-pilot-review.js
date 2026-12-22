@@ -276,9 +276,10 @@ export function candidateDetail(candidate, takeable = false) {
       ? ''
       : `請打開 Google 日曆，看這個時間寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
   // 審核後變成衝突的門診預約只能照診所的：寫出要改時間或取消該去哪裡。
+  // 回應沒有說這筆是不是已到診，所以不能改的情形也一起寫，不叫人白跑一趟。
   const clinicOnly =
     candidate.status === 'conflict' && candidate.kind !== 'conflict'
-      ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消' : '改時間請到工作臺改期'}`
+      ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已到診或已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
       : '';
   if (['診所預約', '格式需修正'].includes(candidate.displayLabel))
     return clinicOnly;

@@ -1147,7 +1147,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     // The one-button conflict says why, and where a change is made.
     await expect(
       card(page, '測試患者 20 回診 止鼾').locator('.cp-detail')
-    ).toContainText('以診所的為準，要改時間請到工作臺改期');
+    ).toContainText(
+      '以診所的為準，要改時間請到工作臺改期；已到診或已完成的不能改'
+    );
   });
 
   test('each side of a conflict sends its own resolution', async ({ page }) => {

@@ -262,7 +262,9 @@ describe('candidate headline: one sentence for every kind', () => {
       '「測試患者 22 初診 醫美」的預約在 Google 日曆被刪除了'
     );
     expect(line.deleted).toBe(true);
-    expect(candidateDetail(item)).toBe('以診所的為準，要取消請到工作臺取消');
+    expect(candidateDetail(item)).toBe(
+      '以診所的為準，要取消請到工作臺取消；已到診或已完成的不能取消'
+    );
   });
 
   it('writes the calendar title only when the headline does not', () => {
@@ -367,7 +369,7 @@ describe('candidate headline: one sentence for every kind', () => {
     ).toBe('');
     const conflict = { ...named, kind: 'update_appointment' };
     expect(candidateDetail({ ...conflict, status: 'conflict' })).toBe(
-      '初診 止鼾。以診所的為準，要改時間請到工作臺改期'
+      '初診 止鼾。以診所的為準，要改時間請到工作臺改期；已到診或已完成的不能改'
     );
     expect(
       candidateDetail({ ...conflict, kind: 'conflict', status: 'conflict' })
