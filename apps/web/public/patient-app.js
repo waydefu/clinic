@@ -103,10 +103,10 @@ const notSent = (label, text) =>
   unsureSends.size === 0
     ? `${label}：${text}`
     : `${EARLIER_SEND}這次沒有送出：${text}`;
-// 同一份內容得到明確的答覆，那一筆就有結果了。五分鐘內重送才是同一個請求
-// （internal-test-booking-transport 的 stickyKey）；超過或內容不同，前一筆仍然不明。
-const sameSend = (body, startedAt) =>
-  startedAt - unsureSends.get(body) < 290_000;
+// 同一份內容得到明確的答覆，那一筆就有結果了。五分鐘內、同一次回診確認底下重送才是
+// 同一個請求（internal-test-booking-transport 的 stickyKey）；超過、重新確認過身分或
+// 內容不同，前一筆仍然不明。
+const sameSend = (key, startedAt) => startedAt - unsureSends.get(key) < 290_000;
 let managedConfirmationPending = false;
 let patientContextGeneration = 0;
 const pendingManagedOperations = new Set();
@@ -1454,6 +1454,8 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
     })
   });
   const request = bookingRequest();
+  // 這次以外還有結果不明的：再按「重試」不會補到那一筆，不能保證不重複。
+  let earlierOpen = false;
   await runUiAction({
     control: submitButton,
     pendingLabel: '送出中…',
@@ -1470,16 +1472,17 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       }
       keepProgress('');
       const startedAt = Date.now();
+      const key = JSON.stringify([context.session, request.body]);
       return client.request('/bookings', request).catch((error) => {
-        const { body } = request;
-        const same = sameSend(body, startedAt);
+        const same = sameSend(key, startedAt);
+        earlierOpen = unsureSends.size > (same ? 1 : 0);
         if (!error.retryable) {
-          if (same) unsureSends.delete(body);
+          if (same) unsureSends.delete(key);
         } else if (error.reason !== 'OFFLINE')
           // 隔太久的重送是另一個請求：更早那一筆永遠不明，不能再歸零。
           unsureSends.set(
-            body,
-            same || !unsureSends.has(body) ? startedAt : -Infinity
+            key,
+            same || !unsureSends.has(key) ? startedAt : -Infinity
           );
         throw error;
       });
@@ -1539,7 +1542,10 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         return unsureSends.size > 0
           ? `前一次送出的結果還不確定。請把內容改回原本的再按「送出預約」，或來電 ${CLINIC.phoneDisplay} 確認。`
           : '未送出預約：內容改過了，請按「送出預約」。';
+      if (error.retryable && earlierOpen && error.reason !== 'OFFLINE')
+        return `${EARLIER_SEND}這次有沒有送到也還不確定。`;
       return error.retryable &&
+        !earlierOpen &&
         (unsureSends.size > 0 || error.reason !== 'OFFLINE')
         ? `無法確認預約是否已建立。請現在按「重試」（不會重複預約）${
             snapshot.bookingKind === 'follow_up'
