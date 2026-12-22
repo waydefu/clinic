@@ -963,7 +963,7 @@ export function initializeBusinessView({
           const day = launchDate.value;
           preview.textContent =
             day &&
-            `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。`;
+            `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。${Date.parse(taipeiTodayDate()) - Date.parse(day) > 30 * 86400000 ? '這是 30 天以前的日期，請再看一次年和月。' : ''}`;
         });
         form.append(
           makeField('正式上線日', launchDate, '確認後不能更正。'),
@@ -1403,7 +1403,11 @@ export function initializeBusinessView({
       if (disposed || !isLatest()) return;
       reviewsOutput.replaceChildren();
       reviewsSummary.textContent =
-        data.patients.length === 0 ? '沒有待確認的新紀錄。' : '';
+        data.patients.length === 0
+          ? '沒有待確認的新紀錄。'
+          : data.patients.length < LIST_LIMIT
+            ? ''
+            : `最多列出 ${LIST_LIMIT} 筆，處理完再看有沒有其他筆。`;
       for (const p of data.patients)
         reviewsOutput.append(
           patientCard(p, [p.detail], '查詢候選', () => {

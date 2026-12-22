@@ -256,6 +256,19 @@
     white-space: normal;
   }
 }
+/* 六天以上：不管畫面多寬都放不下三個字，一律用同一種寫法。 */
+.wk-heads:has(> :nth-child(7)) ~ .wk-bodies .wk-ev {
+  font-size: var(--text-micro);
+  gap: 0;
+  line-height: 1;
+}
+.wk-heads:has(> :nth-child(7)) ~ .wk-bodies .wk-ev-name {
+  -webkit-box-orient: vertical;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
 .wk-ev.is-follow {
   background: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
   border-color: var(--tint-mist-2);

@@ -1178,6 +1178,7 @@ function applyContractWrite(path, body, result) {
     });
     const slot = state.slots.find((item) => item.id === body.slotId);
     if (slot !== undefined) slot.reservationId = result.appointmentId;
+    cardModule?.noteOwnBooking(result.appointmentId);
     return;
   }
   const step =
