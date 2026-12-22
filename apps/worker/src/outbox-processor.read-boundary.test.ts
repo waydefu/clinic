@@ -149,6 +149,21 @@ describe('outbox worker read boundary', () => {
     }
   );
 
+  it('keeps the count of a job past the limit when the read fails, whatever it says', async () => {
+    const { processor, stored } = setup(
+      VALID_APPOINTMENT,
+      undefined,
+      Object.assign(new Error('Synthetic read failure.'), { code: 14 })
+    );
+    Object.assign(stored, { appointmentStatus: 'confirmed', attempts: 30 });
+    await processor.processDue(NOW, 1);
+    expect(stored).toMatchObject({
+      status: 'pending',
+      attempts: 31,
+      needsOperator: true
+    });
+  });
+
   it.each([
     { ...VALID_APPOINTMENT, status: LEAK },
     { ...VALID_APPOINTMENT, startsAt: LEAK },

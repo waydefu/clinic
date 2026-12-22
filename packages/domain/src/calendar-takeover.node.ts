@@ -227,9 +227,12 @@ export function planTakeoverProbe(input: {
       ? { action: 'manual', reason: 'event_gone' }
       : { action: 'release' };
   if (step === 'remove') {
-    if (probe.ours) return { action: 'delete', ifMatch: probe.etag };
+    if (probe.ours && !probe.recurring)
+      return { action: 'delete', ifMatch: probe.etag };
     // Staff already have the notice; writing it again would bring it back.
     if (input.linkState === 'manual_required') return { action: 'none' };
+    // Staff made it repeat: the series is more than the cell of this booking.
+    if (probe.ours) return { action: 'manual', reason: 'recurring_or_all_day' };
     // A pending link whose event carries no marker never wrote it: the
     // hand-made event is still there, untouched, and a person must know.
     return {

@@ -247,6 +247,22 @@ describe('planTakeoverProbe', () => {
     ).toEqual({ action: 'manual', reason: 'not_ours' });
   });
 
+  it('never removes an event staff made recurring', () => {
+    const probe = found({ ours: true, recurring: true });
+    for (const linkState of ['pending', 'taken_over'] as const)
+      expect(
+        planTakeoverProbe({ ...base, linkState, step: 'remove', probe })
+      ).toEqual({ action: 'manual', reason: 'recurring_or_all_day' });
+    expect(
+      planTakeoverProbe({
+        ...base,
+        linkState: 'manual_required',
+        step: 'remove',
+        probe
+      })
+    ).toEqual({ action: 'none' });
+  });
+
   it('removing for a manual_required link deletes our event or writes nothing', () => {
     const flagged = { ...base, linkState: 'manual_required' as const };
     expect(

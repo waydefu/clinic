@@ -263,7 +263,21 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     expect(db.reads).toBeLessThanOrEqual(651);
   });
 
-  it('reads nothing but the dead-letter query when none failed', async () => {
+  it('says truncated when more than the scan of stuck jobs exist', async () => {
+    for (let index = 0; index < 201; index += 1) {
+      // One appointment: only the scan itself can say there may be more.
+      job(`outbox_appt_a_deleted_r${index}`, 'appt_a', {
+        status: 'pending',
+        needsOperator: true,
+        appointmentStatus: 'deleted'
+      });
+    }
+    const { items, truncated } = await repository.list();
+    expect(items).toHaveLength(1);
+    expect(truncated).toBe(true);
+  });
+
+  it('reads nothing but the two failure queries when none failed', async () => {
     job('outbox_appt_a_confirmed_r1', 'appt_a', { status: 'completed' });
     db.reads = 0;
     expect(await repository.list()).toEqual({ items: [], truncated: false });
