@@ -2,19 +2,22 @@
 
 Review-only until the final exact deployment confirmation. This configuration
 creates service identities, least-privilege IAM, empty Secret Manager
-containers, a deny-direct-browser Firestore database, a **paused** five-minute
-Scheduler job and the NT$30 50/80/100% alert budget. The budget uses one static
+containers, a deny-direct-browser Firestore database, a five-minute Scheduler
+job and the NT$30 50/80/100% alert budget. The budget uses one static
 custom period from 2026-08-30 through 2026-11-28, so it does not reset monthly.
 The API `end_date` is therefore 2026-11-29 because Google treats that field as
 exclusive. The `expires` label, the budget display name and the `end_date`
 all derive from `local.approved_end_date` in `main.tf` (not extended; owner
 decision 2026-11-24).
+The Scheduler job is `paused = false` in `main.tf`: applying this configuration
+with a real worker URL starts the five-minute schedule. The pilot ended on
+2026-11-28 and was not renewed, so do not apply it for clean-up without pausing
+the job first.
 It does not create secret versions, Calendar ACLs, Cloud Run revisions or
 Hosting releases.
 
-The first foundation plan uses the reviewed
-`https://cal-pilot-worker.invalid` placeholder only because the Scheduler is
-paused. It must never be resumed with that target.
+The default `https://cal-pilot-worker.invalid` placeholder cannot be applied: a
+precondition on the unpaused Scheduler job requires the exact worker URL.
 
 The Firestore and Identity Platform resources are one-per-project. Before the
 first plan, import any existing `(default)` database and Identity configuration;
@@ -34,7 +37,7 @@ configuration never infers or commits a billing account identifier.
 Release sequencing is owned by `scripts/cal-pilot-release.ps1`: after the
 reviewed foundation has been applied, it accepts immutable image digests,
 deploys 0% revisions, runs authenticated synthetic smoke, moves the exact
-revision traffic, updates the still-paused Scheduler to the resulting private
+revision traffic, updates the Scheduler it keeps paused until then to the resulting private
 Worker URL, publishes an expiring Hosting preview, configures Identity Platform,
 then enables the application switches and Scheduler. Secret values are piped
 directly from local files or generated memory to Secret Manager and are never
