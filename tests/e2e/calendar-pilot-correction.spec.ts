@@ -309,7 +309,8 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
                   status: 'unmatched',
                   displayLabel: '未對應事件',
                   startsAt,
-                  endsAt: '2030-09-04T06:30:00.000Z',
+                  // 60 分鐘：系統不接手，照舊由員工刪掉 Google 那一格。
+                  endsAt: '2030-09-04T07:00:00.000Z',
                   sourceVersion: 1,
                   expectedVersion: 0,
                   validationErrors: ['title_format_invalid'],
@@ -3952,26 +3953,14 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     });
 
   // #864 r1-calendar-1：審核頁帶著接手旗標把建議的客人交過來時，建立後由系統接手
-  // 原本那一格，不會多一格。發送端另外接，這裡先在事件上補旗標。
-  const suggested = () =>
+  // 原本那一格，不會多一格（#865 接上發送端）。
+  const suggested = (extra: Record<string, unknown> = {}) =>
     takeCandidate({
       suggestedPatientId: 'patient_opaque_001',
-      suggestedPatientName: TAKE_NAME
+      suggestedPatientName: TAKE_NAME,
+      ...extra
     });
-  async function openSuggested(
-    page: import('@playwright/test').Page,
-    flag = true
-  ) {
-    if (flag)
-      await page.addInitScript(() =>
-        window.addEventListener(
-          'beauessence:calendar-booking-suggestion',
-          (event) => {
-            (event as CustomEvent).detail.takeover = true;
-          },
-          true
-        )
-      );
+  async function openSuggested(page: import('@playwright/test').Page) {
     await page.goto(TAKE_REVIEW);
     await takeCard(page)
       .getByRole('button', { name: `為${TAKE_NAME}建立預約` })
@@ -4005,11 +3994,53 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     await expect(takeCard(page)).toHaveCount(0);
   });
 
-  test('沒有接手旗標：不送候選編號，照舊請員工標記已處理', async ({ page }) => {
-    const state = await mockTakeover(page, { candidates: [suggested()] });
-    await openSuggested(page, false);
+  test('結果不明後重讀時沒讀到那個月，按「重試」仍送同一份內容', async ({
+    page
+  }) => {
+    let answered = false;
+    const state = await mockTakeover(page, {
+      candidates: [suggested()],
+      booking: async (_body, route) => {
+        if (answered) return false;
+        answered = true;
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    await openSuggested(page);
+    const retry = page
+      .locator('#booking-form-status')
+      .getByRole('button', { name: '重試' });
+    await expect(retry).toBeVisible();
+    let reads = 0;
+    await page.route('**/v1/slots*', (route) => {
+      reads += 1;
+      return route.fulfill({ json: { slots: [] } });
+    });
+    await page.getByRole('button', { name: '重新整理資料' }).click();
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    await expect(page.locator('#slots [data-select-slot]')).toHaveCount(0);
+    await retry.click();
+    await expect(page.locator('#booking-done')).toContainText(
+      'Google 日曆上那一格會跟著更新，不會變成兩筆。'
+    );
+    expect(state.bookings).toHaveLength(2);
+    expect(state.bookings[1]).toEqual(state.bookings[0]);
+  });
+
+  test('建議的客人但不是 30 分鐘：卡片先說要自己刪 Google 那一格，不送候選編號', async ({
+    page
+  }) => {
+    const state = await mockTakeover(page, {
+      candidates: [suggested({ endsAt: '2030-09-04T07:00:00.000Z' })]
+    });
+    await page.goto(TAKE_REVIEW);
+    await expect(takeCard(page).locator('[data-takeover-block]')).toHaveText(
+      '這一格不是 30 分鐘。約好之後，請自行刪掉 Google 日曆上那一格。'
+    );
+    await openSuggested(page);
     await expect(page.locator('.calendar-pilot-root')).toContainText(
-      '請確認後將原本的事件標記為已處理'
+      '請到 Google 日曆刪掉原本那一格，再按「標記已處理」'
     );
     expect(state.bookings[0]).not.toHaveProperty('calendarCandidateId');
   });

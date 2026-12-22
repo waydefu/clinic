@@ -372,6 +372,35 @@ describe('frontend trust boundary regressions', () => {
     expect(button.getAttribute('aria-disabled')).toBeNull();
   });
 
+  // The handoff reads the candidate again and says what the server will take.
+  const handoffCandidate = {
+    candidateId: 'synthetic_candidate',
+    kind: 'unmatched',
+    status: 'unmatched',
+    suggestedPatientId: 'synthetic_patient',
+    suggestedPatientName: 'Synthetic Patient',
+    startsAt: '2030-01-07T04:00:00.000Z'
+  };
+  const handoffReads = {
+    readCandidate: () => Promise.resolve(handoffCandidate),
+    blockOf: () => undefined,
+    showError: vi.fn()
+  };
+  function handoffButton() {
+    const attributes = new Map<string, string>();
+    return {
+      disabled: false,
+      textContent: '合成動作',
+      childNodes: [] as unknown[],
+      replaceChildren: () => undefined,
+      getAttribute: (name: string) => attributes.get(name) ?? null,
+      setAttribute: (name: string, value: string) =>
+        attributes.set(name, value),
+      removeAttribute: (name: string) => attributes.delete(name),
+      closest: () => null
+    };
+  }
+
   it('a failed workbench handoff restores the booking control and sends no suggestion', async () => {
     const target = new EventTarget();
     const suggestions: Event[] = [];
@@ -387,16 +416,12 @@ describe('frontend trust boundary regressions', () => {
       announce,
       setAwaitingCandidate: (candidateId: string | undefined) =>
         awaiting.push(candidateId),
-      target
+      target,
+      ...handoffReads
     });
-    // Not in a busy card and not aria-disabled: only `disabled` locks it.
-    const button = {
-      disabled: false,
-      getAttribute: () => null,
-      closest: () => null
-    };
-    await handOff({ candidateId: 'synthetic_candidate' }, button);
-    expect(button.disabled).toBe(false);
+    const button = handoffButton();
+    await handOff(handoffCandidate, button);
+    expect(button.getAttribute('aria-disabled')).toBeNull();
     expect(awaiting).toEqual(['synthetic_candidate', undefined]);
     expect(announce).toHaveBeenCalledWith(
       'Synthetic session needs verification',
@@ -419,31 +444,22 @@ describe('frontend trust boundary regressions', () => {
       announce: vi.fn(),
       setAwaitingCandidate: (candidateId: string | undefined) =>
         awaiting.push(candidateId),
-      target
+      target,
+      ...handoffReads
     });
-    // Not in a busy card and not aria-disabled: only `disabled` locks it.
-    const button = {
-      disabled: false,
-      getAttribute: () => null,
-      closest: () => null
-    };
-    const candidate = {
-      candidateId: 'synthetic_candidate',
-      suggestedPatientId: 'synthetic_patient',
-      suggestedPatientName: 'Synthetic Patient',
-      startsAt: '2030-01-07T04:00:00.000Z'
-    };
-    await handOff(candidate, button);
-    await handOff(candidate, button);
+    const button = handoffButton();
+    await handOff(handoffCandidate, button);
+    await handOff(handoffCandidate, button);
     expect(handoff).toHaveBeenCalledOnce();
     expect(awaiting).toEqual(['synthetic_candidate']);
-    expect(button.disabled).toBe(true);
+    expect(button.getAttribute('aria-disabled')).toBe('true');
     expect(suggestions).toHaveLength(1);
     expect(suggestions[0]?.detail).toEqual({
       candidateId: 'synthetic_candidate',
       patientId: 'synthetic_patient',
       patientName: 'Synthetic Patient',
-      startsAt: '2030-01-07T04:00:00.000Z'
+      startsAt: '2030-01-07T04:00:00.000Z',
+      takeover: true
     });
   });
 });
