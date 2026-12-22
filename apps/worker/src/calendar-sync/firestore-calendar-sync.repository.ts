@@ -94,6 +94,26 @@ const UNREADABLE_CANDIDATE: ReturnType<
   typeof CalendarPilotCandidateSyncRecordSchema.parse
 > = {};
 
+/** The appointment fields the sync compares; undefined when unreadable. */
+function authoritativeFields(
+  data: Record<string, unknown> | undefined
+):
+  | Pick<
+      AuthoritativeAppointmentProjection,
+      'status' | 'startsAt' | 'bookingKind'
+    >
+  | undefined {
+  const status = data?.['status'];
+  const startsAt = data?.['startsAt'];
+  const bookingKind = data?.['bookingKind'];
+  return typeof status === 'string' &&
+    typeof startsAt === 'string' &&
+    isUtcIsoTimestamp(startsAt) &&
+    (bookingKind === 'initial' || bookingKind === 'follow_up')
+    ? { status, startsAt, bookingKind }
+    : undefined;
+}
+
 /** What still parses in a mirror that failed as a whole; never throws. */
 function salvageMirror(
   sourceId: string,
@@ -381,25 +401,14 @@ export class FirestoreCalendarSyncRepository
       .doc(appointmentId)
       .get();
     if (!document.exists) return undefined;
-    const data: Record<string, unknown> = document.data() ?? {};
-    const status = data['status'];
-    const startsAt = data['startsAt'];
-    const bookingKind = data['bookingKind'];
-    if (
-      typeof status !== 'string' ||
-      typeof startsAt !== 'string' ||
-      !isUtcIsoTimestamp(startsAt) ||
-      (bookingKind !== 'initial' && bookingKind !== 'follow_up')
-    )
-      return undefined;
+    const fields = authoritativeFields(document.data());
+    if (fields === undefined) return undefined;
     const version = document.updateTime;
     if (version === undefined)
       throw new Error('Calendar appointment read version is missing.');
     return {
       appointmentId,
-      status,
-      startsAt,
-      bookingKind,
+      ...fields,
       readVersion: {
         seconds: version.seconds,
         nanoseconds: version.nanoseconds
@@ -485,6 +494,18 @@ export class FirestoreCalendarSyncRepository
         const live = liveAppointments.get(guard.appointmentId);
         const data: Record<string, unknown> | undefined = live?.data();
         const expected = guard.expected;
+        // An unreadable record was read as absent, so this commit can never
+        // pass. Say which one to repair instead of blaming a race.
+        if (
+          expected === undefined &&
+          live?.exists === true &&
+          authoritativeFields(data) === undefined
+        ) {
+          warnUnreadableRecord('calendar_sync_clinic_appointment_unreadable', {
+            appointmentId: guard.appointmentId
+          });
+          throw new Error('Calendar appointment record is unreadable.');
+        }
         const unchanged =
           expected === undefined
             ? live?.exists === false

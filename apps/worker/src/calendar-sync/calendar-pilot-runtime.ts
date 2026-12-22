@@ -1044,6 +1044,23 @@ export class CalendarPilotRuntime {
     });
   }
 
+  /**
+   * A preflight job that will not run again also ends the preflight the
+   * administrator is waiting on; otherwise it stays `queued`.
+   */
+  private failPreflight(
+    transaction: Transaction,
+    document: DocumentSnapshot,
+    completedAt: string
+  ): void {
+    if (document.data()?.['kind'] !== 'calendar_source_preflight') return;
+    transaction.set(
+      this.db.collection('calendar_pilot_preflights').doc(document.id),
+      { status: 'failed', completedAt },
+      { merge: true }
+    );
+  }
+
   private async completeJob(
     document: DocumentSnapshot,
     lease: PilotLeaseContext,
@@ -1051,6 +1068,7 @@ export class CalendarPilotRuntime {
     errorCode?: string
   ): Promise<void> {
     await this.withLease({ ...lease, document }, (transaction, now) => {
+      if (status === 'failed') this.failPreflight(transaction, document, now);
       transaction.update(document.ref, {
         status,
         completedAt: now,
@@ -1098,6 +1116,8 @@ export class CalendarPilotRuntime {
           lastErrorCode: errorCode,
           attemptCount: decision.attempts
         };
+        if (decision.status !== 'pending')
+          this.failPreflight(transaction, document, now);
         transaction.update(
           document.ref,
           decision.status === 'pending'
@@ -1539,12 +1559,14 @@ export class CalendarPilotRuntime {
           deadline,
           now: this.monotonicClock,
           onUncertainWrite: (error) => {
-            // Only a provider reply to a write can leave its effect unknown.
+            // Only a provider reply to a write can leave its effect unknown,
+            // and a definite refusal (400, 403, 404) did not take effect.
             // A transport loss already holds its slot (OutcomeUnknown), and a
             // write stopped before dispatch must not keep the owner.
             if (
               error instanceof GoogleCalendarSyncError &&
               error.status !== 412 &&
+              (error.retryable || error.status < 400) &&
               lease.dispatch.lastWrite === true
             )
               lease.dispatch.pending += 1;

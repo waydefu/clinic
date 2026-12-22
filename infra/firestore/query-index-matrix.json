@@ -150,6 +150,14 @@
       "rationale": "Inbound review queue ordered by createdAt: pending/conflict and unmatched are read separately so unmatched events cannot crowd out actionable ones."
     },
     {
+      "id": "calendar-candidates-current-source-count",
+      "collection": "calendar_pilot_candidates",
+      "fields": ["status", "sourceVersion"],
+      "composite": false,
+      "owner": "apps/api/src/firestore/calendar-pilot.repository.ts",
+      "rationale": "Equality-only count of pending and conflict candidates of the current source version; composite index not declared."
+    },
+    {
       "id": "calendar-mirrors-external-event",
       "collection": "calendar_pilot_mirrors",
       "fields": ["sourceId", "externalEventId"],

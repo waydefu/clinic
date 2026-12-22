@@ -5,8 +5,20 @@ import { request } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { fileURLToPath } from 'node:url';
 
-import { createInternalTestOutboxServer } from './internal-test-outbox-main.js';
-import { assertInternalTestOutboxBootAllowed } from './internal-test-outbox-runtime.js';
+import type { Firestore } from 'firebase-admin/firestore';
+import { SharedMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
+
+import { InMemoryCalendar } from './calendar-port.js';
+import { FirestoreCalendarTitleSource } from './calendar-title-source.js';
+import { GoogleCalendarClient } from './google-calendar.js';
+import {
+  createInternalTestOutboxServer,
+  internalTestOutboxRuntimeOptions
+} from './internal-test-outbox-main.js';
+import {
+  assertInternalTestOutboxBootAllowed,
+  type InternalTestOutboxRuntime
+} from './internal-test-outbox-runtime.js';
 
 function http(
   port: number,
@@ -290,6 +302,37 @@ describe('internal-test outbox HTTP surface', () => {
 });
 
 describe('internal-test outbox production wiring', () => {
+  const db = {} as unknown as Firestore;
+
+  it('gives the cloud worker titles, calendar reads and takeover', () => {
+    const calendar = new GoogleCalendarClient({
+      calendarId: 'synthetic-calendar-id',
+      getAccessToken: () => Promise.resolve('synthetic-token')
+    });
+    const options = internalTestOutboxRuntimeOptions(db, calendar, 'cloud');
+    expect(options.db).toBe(db);
+    expect(options.calendar).toBe(calendar);
+    expect(options.titleSource).toBeInstanceOf(FirestoreCalendarTitleSource);
+    expect(options.readCalendar).toBe(calendar);
+    expect(options.takeover).toEqual({
+      calendarId: 'synthetic-calendar-id',
+      port: calendar
+    });
+    expect(options.maintenanceControl).toBeInstanceOf(SharedMaintenanceControl);
+  });
+
+  it('gives the emulator worker none of the three', () => {
+    const calendar = new InMemoryCalendar();
+    const options = internalTestOutboxRuntimeOptions(db, calendar, 'emulator');
+    expect(Object.keys(options).sort()).toEqual([
+      'calendar',
+      'db',
+      'maintenanceControl'
+    ]);
+    expect(options.calendar).toBe(calendar);
+    expect(options.maintenanceControl).toBeInstanceOf(SharedMaintenanceControl);
+  });
+
   it('injects the Firestore maintenance control at the entry point', () => {
     const source = readFileSync(
       fileURLToPath(new URL('./internal-test-outbox-main.ts', import.meta.url)),
@@ -340,5 +383,158 @@ describe('internal-test outbox response contract admission', () => {
       server.close();
       await once(server, 'close');
     }
+  });
+});
+
+describe('internal-test outbox failure lines', () => {
+  const PRIVATE = 'synthetic private detail';
+  const fail = () => Promise.reject(new Error(PRIVATE));
+  const control = (state: unknown) =>
+    new SharedMaintenanceControl(() => Promise.resolve(state));
+  const paused = control({
+    underMaintenance: true,
+    expiresAtUtc: '2099-01-01T00:00:00Z'
+  });
+
+  /** One request against a worker; returns the answer and every line logged. */
+  async function lines(
+    runtime: Partial<InternalTestOutboxRuntime>,
+    path: string,
+    method: 'GET' | 'POST',
+    processingEnabled = true
+  ) {
+    const logged: string[] = [];
+    const record = (line: unknown) => void logged.push(String(line));
+    const spies = [
+      vi.spyOn(console, 'error').mockImplementation(record),
+      vi.spyOn(console, 'warn').mockImplementation(record)
+    ];
+    const server = createInternalTestOutboxServer(
+      {
+        calendar: new InMemoryCalendar(),
+        calendarReady: NOOP_CALENDAR_READY,
+        inspect: fail,
+        run: fail,
+        ...runtime
+      },
+      { processingEnabled }
+    );
+    server.listen(0, '127.0.0.1');
+    await once(server, 'listening');
+    try {
+      const { port } = server.address() as AddressInfo;
+      const answer = await http(port, path, method);
+      expect(logged.join()).not.toContain(PRIVATE);
+      return {
+        status: answer.status,
+        logged: logged.map((line) => JSON.parse(line) as unknown)
+      };
+    } finally {
+      for (const spy of spies) spy.mockRestore();
+      server.close();
+      await once(server, 'close');
+    }
+  }
+
+  const line = (route: string, errorCode: string, severity = 'ERROR') => ({
+    severity,
+    service: 'internal-test-outbox-worker',
+    event: 'request_failed',
+    route,
+    errorCode
+  });
+
+  it.each([
+    ['/tasks/outbox-drain', 'POST'],
+    ['/health', 'GET'],
+    ['/ready', 'GET'],
+    ['/calendar/invariants', 'POST']
+  ] as const)('writes one line when %s fails', async (route, method) => {
+    await expect(
+      lines({ checkInvariants: fail }, route, method)
+    ).resolves.toEqual({
+      status: 503,
+      logged: [line(route, 'INTERNAL_ERROR')]
+    });
+  });
+
+  it.each([
+    ['/tasks/outbox-drain', 'POST'],
+    ['/ready', 'GET']
+  ] as const)(
+    'gives a chosen maintenance pause its own code on %s',
+    async (route, method) => {
+      const refused = () => paused.assertAvailable();
+      await expect(
+        lines(
+          {
+            maintenanceControl: paused,
+            calendarReady: refused,
+            run: () => refused().then(fail)
+          },
+          route,
+          method
+        )
+      ).resolves.toEqual({
+        status: 503,
+        logged: [line(route, 'maintenance_unavailable', 'WARNING')]
+      });
+    }
+  );
+
+  it.each([
+    ['missing', undefined],
+    [
+      'expired',
+      { underMaintenance: false, expiresAtUtc: '2020-01-01T00:00:00Z' }
+    ]
+  ])(
+    'still reports an error when the maintenance control is %s',
+    async (_name, state) => {
+      const maintenanceControl = control(state);
+      await expect(
+        lines(
+          {
+            maintenanceControl,
+            run: () => maintenanceControl.assertAvailable().then(fail)
+          },
+          '/tasks/outbox-drain',
+          'POST'
+        )
+      ).resolves.toMatchObject({
+        logged: [line('/tasks/outbox-drain', 'INTERNAL_ERROR')]
+      });
+    }
+  );
+
+  it('does not take a failed health read for the pause that is on', async () => {
+    await expect(
+      lines({ maintenanceControl: paused }, '/health', 'GET')
+    ).resolves.toMatchObject({ logged: [line('/health', 'INTERNAL_ERROR')] });
+  });
+
+  it('names an unavailable calendar, a missing reader and a stopped worker', async () => {
+    await expect(
+      lines(
+        {
+          calendarReady: () =>
+            Promise.reject(new Error('Calendar access token was empty.'))
+        },
+        '/ready',
+        'GET'
+      )
+    ).resolves.toMatchObject({
+      logged: [line('/ready', 'calendar_unavailable')]
+    });
+    await expect(
+      lines({}, '/calendar/invariants', 'POST')
+    ).resolves.toMatchObject({
+      logged: [line('/calendar/invariants', 'calendar_read_unavailable')]
+    });
+    await expect(
+      lines({}, '/tasks/outbox-drain', 'POST', false)
+    ).resolves.toMatchObject({
+      logged: [line('/tasks/outbox-drain', 'processing_disabled', 'WARNING')]
+    });
   });
 });
