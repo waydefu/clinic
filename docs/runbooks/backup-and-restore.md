@@ -63,9 +63,18 @@ whole-project 與 regional failure。** 目前仍沒有 cloud 演練證明可達
 | --- | --- |
 | 每日備份排程 | 每日一次；Firestore 會在每天不同時間執行，**不能指定固定 04:00**。須監控每日 backup 是否完成，而不是檢查一個不存在的固定執行時間 |
 | 備份保留 | 30 天 |
+| 每週備份排程 | 每週日一次，保留 14 週；原始碼有宣告（`infra/terraform/c5-firestore/main.tf`），是否已在雲端生效請用表下的檢查指令確認 |
 | PITR | 開啟，保留 7 天 |
 | 備份位置 | 與 database 同區（跨境屬 D-001～D-003） |
 | 刪除保護 | database 開啟 |
+
+檢查指令（只列出排程，不做任何變更）：
+
+```bash
+gcloud firestore backups schedules list --database='(default)' --project=<isolated C1 project id> --format=json
+```
+
+`pnpm inspect:internal-test-backup` 只判定每日排程；每週排程要在上面的輸出裡自己確認。
 
 官方限制與 Terraform schedule shape 見
 [Firestore backups](https://cloud.google.com/firestore/docs/backups#create_and_manage_backup_schedules)。
@@ -122,6 +131,10 @@ store 權限、並行寫入控制、所有 writer／instance 的接線與外部�
 3. 驗證通過後才切換應用連線；不通過就換一個還原時間點重來。
 4. 原 database 保留至少 7 天，供調查使用。
 
+**切換連線目前不是改一個設定就好。** API 與 worker 只開 `(default)` database，沒有
+環境變數或 Terraform 輸入可以指定別的；要切到新 database，需要改程式、審查、建置
+與部署。這一步能否在 4 小時 RTO 內完成，還沒有實測證實。
+
 ### 4.4 驗證（缺一不可）
 
 | # | 檢查 | 通過條件 |
@@ -177,13 +190,17 @@ node scripts/recovery-clone-verify.mjs \
 
 ### 4.5 復原後
 
-1. 只有停寫、還原驗證與解禁授權均已確認後，才解除實際生效且經驗證的維護
+1. 解除維護**之前**，先清掉跟著備份回來的舊登入與驗證狀態：撤銷全部 session、
+   讓全部驗證記號失效、重套還原點之後的驗證器重設紀錄（見
+   [員工驗證碼 runbook](staff-step-up.md)）。目前沒有一次撤銷全部 session 的腳本，
+   做法要在核准的操作包內寫明。
+2. 只有上一步、停寫、還原驗證與解禁授權均已確認後，才解除實際生效且經驗證的維護
    控制，恢復 worker 排程；不要以修改本機 static gate 或切換 UI 代替驗證。
-2. 執行一次完整對帳，把日曆拉回與 Firestore 一致（見
+3. 執行一次完整對帳，把日曆拉回與 Firestore 一致（見
    [worker 執行與對帳計畫](../architecture/worker-runtime-and-reconciliation-plan-2026-07-24.md)）。
-3. 清點**還原時間點之後遺失的操作**，交給櫃台以紙本紀錄補登。
-4. 若涉及個資，走[事故應變 runbook](incident-response.md) 的隱私路徑。
-5. 寫事後檢討。
+4. 清點**還原時間點之後遺失的操作**，交給櫃台以紙本紀錄補登。
+5. 若涉及個資，走[事故應變 runbook](incident-response.md) 的隱私路徑。
+6. 寫事後檢討。
 
 ## 5. 備份與「刪除權」的衝突
 

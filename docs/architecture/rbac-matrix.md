@@ -105,7 +105,7 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 | `request_cancellation` | ✔ | ✔ | | | △ 自己 |
 | `confirm_cancellation` | ✔ | ✔ | | | |
 | `complete_visit` | ✔ | ✔ | | ✔ | |
-| `delete_appointment` | ✔ | 委派※ | | | |
+| `delete_appointment` | ✔ | | | | |
 | `correct_no_show` | ✔ | | | | |
 | `correct_arrival` | ✔ | | | | |
 | `create_pre_launch_follow_up` | ✔ | ✔ | | | |
@@ -145,9 +145,10 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 不另設日程讀取權限。患者可讀診所的時段可用性，但建立及讀取自身預約仍依 §4 的資源範圍限制。
 此處不改變 D-006 的角色權限或接線範圍。
 
-※ 委派刪除是**另一條路徑**，不是把權限搬進 `front_desk`。櫃檯憑管理者自訂的授權碼
-才能刪除，規則在 [`packages/domain/src/delegated-authorization`](../../packages/domain/src/delegated-authorization.ts)。
-角色表刻意不變動，稽核因此永遠分得出「這個角色本來就能做」與「這次是被授權的」。
+刪除預約只給主管與系統管理者。「櫃檯憑授權碼刪除」已由
+[決策登記](../product/phase-1-decision-register.md) `OWNER-ANSWERS-2026-12-17` 取代；
+[`packages/domain/src/delegated-authorization`](../../packages/domain/src/delegated-authorization.ts)
+與相關的委派刪除程式**不得接線**。
 
 > **已知且接受的限制（E4-13，2026-11-25 記錄）：** 委派授權的失敗次數／lockout 目前只存在
 > `InMemoryDelegatedAuthorizationAttemptStore`（`apps/api/src/platform/authorization/delegated-authorization-attempt-store.ts`，
