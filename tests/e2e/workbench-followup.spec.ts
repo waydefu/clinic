@@ -385,6 +385,91 @@ test.describe('followup page: customers to call', () => {
     ).toEqual(['appointment_a']);
   });
 
+  // #864 schedule-people-4、r1-web-10
+  for (const [name, seed, asked, done] of [
+    [
+      '讀不到',
+      { contactsFail: 'network' },
+      '現在讀不到他手上要追的客人，停用後請到回診頁「要聯絡的客人」檢查。',
+      '現在讀不到他手上要追的客人'
+    ],
+    [
+      '太長沒列完',
+      { truncated: true },
+      '還有沒列出來的，停用後請到回診頁「要聯絡的客人」檢查。',
+      '還有沒列出來的，請到回診頁'
+    ]
+  ] as const)
+    test(`停用諮詢師時聯絡清單${name}：照樣能停用，但說出來`, async ({
+      page
+    }) => {
+      const server = await serve(page, { ...seed });
+      await login(page, 'admin', {
+        fresh: true,
+        path: '/staff?internalTestBooking=1'
+      });
+      await showPanel(page, 'accounts-section');
+      await page.locator('[data-consultant-toggle="consultant_alpha"]').click();
+      const dialog = page.locator('.confirm-dialog');
+      await expect(dialog).toContainText(asked);
+      await dialog.getByRole('button', { name: '停用' }).click();
+      await expect(page.locator('#status')).toContainText('已停用合成諮詢師甲');
+      await expect(page.locator('#status')).toContainText(done);
+      expect(server.roster[0]!.active).toBe(false);
+    });
+
+  test('客人先轉走了但停用沒成功：說清楚已經轉了幾位', async ({ page }) => {
+    await serve(page, {
+      contacts: [
+        contact('appointment_a', {
+          consultant: { consultantId: 'consultant_alpha' }
+        })
+      ],
+      rosterFail: true
+    });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'accounts-section');
+    await page.locator('[data-consultant-toggle="consultant_alpha"]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await dialog.locator('select').selectOption('consultant_beta');
+    await dialog.getByRole('button', { name: '停用' }).click();
+    await expect(page.locator('#status')).toContainText(
+      '已經先轉給合成諮詢師乙 1 位，但還沒停用成功，請再按一次停用。'
+    );
+  });
+
+  // #864 web-booking-modules-14
+  test('建立預約選好的諮詢師被停用：欄位寫明，改選後那句話收掉', async ({
+    page
+  }) => {
+    const server = await serve(page);
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'booking-section');
+    const field = page.locator('#booking-consultant');
+    await field.selectOption('consultant_alpha');
+    server.roster[0]!.active = false;
+    await page.locator('#sync-refresh').click();
+    const gone = page.locator('#booking-consultant-error');
+    await expect(gone).toHaveText('剛選的諮詢師已停用，請重新選，或留空。');
+    await expect(field).toHaveValue('');
+    // 名單全部停用也不能連欄位帶說明一起不見。
+    server.roster[1]!.active = false;
+    await page.locator('#sync-refresh').click();
+    await expect(field.locator('option')).toHaveCount(1);
+    await expect(gone).toHaveCount(1);
+    server.roster[1]!.active = true;
+    await page.locator('#sync-refresh').click();
+    await field.selectOption('consultant_beta');
+    await expect(gone).toHaveCount(0);
+    await expect(field).toHaveValue('consultant_beta');
+  });
+
   test('empty, cut off, and unreadable say so in one line', async ({
     page
   }) => {

@@ -68,6 +68,8 @@ export type Seed = {
   contactsFail?: 'network' | 'denied';
   /** 這些列在第一次寫入前，先被「別人」改過一次。 */
   staleOnce?: string[];
+  /** 停用諮詢師一定失敗。 */
+  rosterFail?: boolean;
   /** 這些轉交一定失敗。 */
   ownerFail?: string[];
   /** 寫入多等一會兒才回（看「處理中」用）。 */
@@ -88,6 +90,7 @@ export async function serve(page: Page, seed: Seed = {}) {
   const posted: Posted[] = [];
   const fails = [...(seed.bookingFails ?? [])];
   const reads = { contacts: 0 };
+  const roster = structuredClone(ROSTER);
   const taken = new Set<string>();
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
@@ -127,12 +130,15 @@ export async function serve(page: Page, seed: Seed = {}) {
         publishedAt: '2030-01-01T00:00:00.000Z',
         schedule: initialState().schedule
       });
-    if (path === '/v1/consultants') return json({ consultants: ROSTER });
-    const roster = /^\/v1\/consultants\/([^/]+)$/.exec(path);
-    if (roster !== null) {
+    if (path === '/v1/consultants') return json({ consultants: roster });
+    const person = /^\/v1\/consultants\/([^/]+)$/.exec(path);
+    if (person !== null) {
       posted.push({ path, body });
-      const entry = ROSTER.find((item) => item.consultantId === roster[1])!;
-      return json({ ...entry, active: body.active });
+      if (seed.rosterFail)
+        return json({ error: { code: 'SERVICE_UNAVAILABLE' } }, 503);
+      const entry = roster.find((item) => item.consultantId === person[1])!;
+      entry.active = body.active;
+      return json(entry);
     }
     if (path === '/v1/bookings' && method === 'GET')
       return json({
@@ -243,7 +249,7 @@ export async function serve(page: Page, seed: Seed = {}) {
       json: { error: { code: 'NOT_FOUND' } }
     });
   });
-  return { contacts, rows, posted, reads };
+  return { contacts, rows, posted, reads, roster };
 }
 
 export async function open(page: Page, role: 'admin' | 'front' = 'front') {

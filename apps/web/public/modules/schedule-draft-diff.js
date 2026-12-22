@@ -1,4 +1,13 @@
+import { SCHEDULE_CLOSURE_REASON_BY_LABEL } from '../vendor/domain/schedule.js';
 import { WEEKDAY_LABELS } from './constants.js';
+
+/** 不開放的原因代碼 → 中文；只有員工看得到（SCHEDULE-CLOSURE-2026-12-17）。 */
+export const CLOSURE_REASON_LABELS = Object.fromEntries(
+  Object.entries(SCHEDULE_CLOSURE_REASON_BY_LABEL).map(([label, code]) => [
+    code,
+    label
+  ])
+);
 
 // 營業時間頁的「改了什麼」：拿草稿和已發布版比，列出新增與拿掉的項目。
 // 每一項是一句白話，同一句在兩邊都有就不算改動。
@@ -12,6 +21,12 @@ export function chineseDate(date) {
 
 const span = (item) => `${item.startLocalTime}–${item.endLocalTime}`;
 
+/** 某一天的特別安排：「休診」或「加開 10:00–12:00」。 */
+export const exceptionText = (entry) =>
+  entry.kind === 'closed'
+    ? '休診'
+    : `加開 ${entry.intervals.map(span).join('、')}`;
+
 function lines(schedule) {
   const out = [];
   for (const entry of schedule?.weeklyAvailability ?? [])
@@ -23,7 +38,9 @@ function lines(schedule) {
       for (const item of entry.intervals)
         out.push(`${chineseDate(entry.date)} 加開 ${span(item)}`);
   for (const entry of schedule?.closures ?? [])
-    out.push(`${chineseDate(entry.date)} ${span(entry)} 不開放`);
+    out.push(
+      `${chineseDate(entry.date)} ${span(entry)} 不開放（${CLOSURE_REASON_LABELS[entry.reason] ?? '其他'}）`
+    );
   const blocked = schedule?.blockedTimes ?? {};
   for (const [key, label] of [
     ['initial', '初診'],
