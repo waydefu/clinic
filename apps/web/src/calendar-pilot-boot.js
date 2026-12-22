@@ -232,18 +232,19 @@ export async function bootCalendarPilot(ops) {
     configResponse?.ok === true
       ? await configResponse.json().catch(() => undefined)
       : undefined;
-  const superseded =
-    bootGeneration !== calendarPilotAuthenticationGeneration() ||
-    isCalendarPilotLogoutInProgress(sessionStorage);
+  const loggingOut = isCalendarPilotLogoutInProgress(sessionStorage);
   if (config === undefined) {
     failPendingReauthentication();
     // 登出進行中由重試登出的說明卡接手；其他情況（含已登入）都沒有東西可顯示。
-    if (superseded)
+    if (loggingOut)
       document.documentElement.classList.add('synthetic-workbench-ready');
     else showBootFailure();
     return;
   }
-  if (superseded) return;
+  if (loggingOut) return;
+  // 讀取期間登入過期（工作臺收到 401）：畫面還沒掛上，從頭再走一次，進到登入。
+  if (bootGeneration !== calendarPilotAuthenticationGeneration())
+    return bootCalendarPilot(ops);
   const calendarPilotWorkbench = wantsCalendarPilotOverlay(location.search);
   document.documentElement.classList.add('calendar-pilot-active');
   ops.mountRoot();

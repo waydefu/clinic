@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 
 // 第一期不做官網（2026-11-28）：診所既有官網由現有廠商維護，本站的官網路由一律
 // 301 到那裡，根目錄改進預約頁。不跟隨轉址，只驗證回應本身，所以測試不連外網。

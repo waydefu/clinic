@@ -198,7 +198,9 @@ export class CalendarError extends Error {
 
   public constructor(
     message: string,
-    public readonly retryable: boolean
+    public readonly retryable: boolean,
+    /** A sign-in or permission fault: every other job would fail the same way. */
+    public readonly calendarWide: boolean = false
   ) {
     super(message);
   }

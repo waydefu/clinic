@@ -31,6 +31,40 @@ describe('workbench sync', () => {
     expect(apply).toHaveBeenCalledWith({ rows: 2 });
   });
 
+  it('does not move the shown time forward until the new data is on screen', async () => {
+    const state = { editing: false };
+    let clock = 1_000;
+    const onStatus = vi.fn();
+    const sync = createWorkbenchSync({
+      read: () => Promise.resolve({}),
+      apply: vi.fn(),
+      isEditing: () => state.editing,
+      enabled: () => true,
+      onStatus,
+      now: () => clock
+    });
+    await sync.refresh();
+    expect(onStatus).toHaveBeenLastCalledWith({ ok: true, at: 1_000 });
+    state.editing = true;
+    clock = 2_000;
+    await sync.refresh();
+    expect(onStatus).toHaveBeenLastCalledWith({
+      ok: true,
+      at: 1_000,
+      waiting: true
+    });
+    // 稍後才填完：寫的是資料讀到的時間，不是換上畫面的時間。
+    clock = 3_000;
+    state.editing = false;
+    sync.flush();
+    expect(onStatus).toHaveBeenLastCalledWith({ ok: true, at: 2_000 });
+    // 自己送出後丟掉等著的資料：不能再說「有新資料」。
+    state.editing = true;
+    await sync.refresh();
+    sync.discard();
+    expect(onStatus).toHaveBeenLastCalledWith({ ok: true, at: 2_000 });
+  });
+
   it('redraws at once when nothing is being edited', async () => {
     const { apply, sync } = setup();
     await sync.refresh();

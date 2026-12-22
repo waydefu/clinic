@@ -1,9 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 import {
   initialState,
   storageKey
 } from '../../apps/web/public/modules/state-schema.js';
+import { expect, test } from './support/test';
 import { chooseNationality, fillBirthDate } from './support/patient';
 import {
   chooseCalendarSlot,
@@ -4580,6 +4581,75 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('#patient-phone')).toHaveValue('');
     await expect(page.locator('#patient-birth-month')).toHaveValue('');
     await expect(page.locator('#patient-birth-day')).toHaveValue('');
+  });
+
+  test('clears the note and request choices when a return booking starts and after it succeeds', async ({
+    page
+  }) => {
+    const posted = await stubV1(
+      page,
+      {
+        slots: [
+          {
+            slotId: 'slot_first',
+            kind: 'initial',
+            startsAt: upcomingIso(24),
+            available: true
+          },
+          {
+            slotId: SLOT,
+            kind: 'follow_up',
+            startsAt: upcomingIso(48),
+            available: true
+          }
+        ]
+      },
+      {
+        appointmentId: 'appointment_api_001',
+        status: 'confirmed',
+        startsAt: upcomingIso(48),
+        endsAt: upcomingIso(48.5)
+      },
+      {},
+      {
+        returnLookup: { outcome: 'schedule', sessionId: 'return_session_e3' }
+      }
+    );
+    await page.goto('/booking?internalTestBooking=1');
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot="slot_first"]').click();
+    const note = page.locator('#patient-note');
+    const tag = page.locator('#patient-request-tags input').first();
+    await note.fill('合成備註');
+    await tag.check();
+
+    await startVerifiedReturnBooking(page);
+    await expect(note).toHaveValue('');
+    await expect(tag).not.toBeChecked();
+    // 再查一次但查不到＝離開查詢到的人：備註清掉（回診這一步不顯示勾選）。
+    await page.locator(`[data-patient-slot="${SLOT}"]`).click();
+    await note.fill('合成備註');
+    await page.route(
+      '**/v1/return-lookup',
+      (route) =>
+        route.fulfill({ status: 404, json: { error: { code: 'NOT_FOUND' } } }),
+      { times: 1 }
+    );
+    await verifyReturnPatient(page);
+    await expect(page.locator('#booking-lookup-status')).toContainText(
+      '找不到符合的預約'
+    );
+    await page.locator('#booking-management-close').click();
+    await expect(note).toHaveValue('');
+    await expect(tag).not.toBeChecked();
+    await startVerifiedReturnBooking(page);
+    await page.locator(`[data-patient-slot="${SLOT}"]`).click();
+    await note.fill('合成回診備註');
+    await page.locator('#confirm-patient-booking').click();
+    await expect.poll(() => posted.body?.patientNote).toBe('合成回診備註');
+    await expect(note).toHaveValue('');
+    await expect(tag).not.toBeChecked();
   });
 
   // 查詢卡（沒有項目名稱的線上卡）：焦點、確認句、失敗訊息。

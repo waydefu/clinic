@@ -97,9 +97,12 @@ function overlayListedSlots(state, listed) {
  */
 export async function refreshPublishedOccupancy(request, currentState) {
   try {
-    return overlayListedSlots(currentState, await request('/slots'));
+    const next = overlayListedSlots(currentState, await request('/slots'));
+    delete next.slotsUnread;
+    return next;
   } catch {
-    return { ...currentState, slots: [] };
+    // 空清單有兩種意思：真的沒有時段，或沒讀到。沒讀到時多帶一個記號。
+    return { ...currentState, slots: [], slotsUnread: true };
   }
 }
 
@@ -181,6 +184,19 @@ function heldKeysFor(returnSession) {
   return returnHeldKeys;
 }
 
+// 同一筆預約（或同一位諮詢師）的網址；建立預約沒有對象，回 undefined。
+const writeTarget = (url) =>
+  /^\/v1\/(?:bookings|consultants)\/[^/?]+/.exec(url)?.[0];
+
+// 對同一個對象做了別的動作，之前那次就過去了：再做一次是新的動作，沿用舊 key
+// 伺服器只會回放舊結果，畫面說成功但實際沒有做（#863 web-other-modules-1）。
+function forgetHeldKeys(keys, url, keep) {
+  const target = writeTarget(url);
+  if (target === undefined) return;
+  for (const [fp, { url: heldUrl }] of keys)
+    if (fp !== keep && writeTarget(heldUrl) === target) keys.delete(fp);
+}
+
 function stickyKey({ method, url, body }, returnSession) {
   const key = body?.idempotencyKey;
   if (!['POST', 'PATCH'].includes(method) || !key) return;
@@ -188,13 +204,14 @@ function stickyKey({ method, url, body }, returnSession) {
   // the previous return context on every attempt; its retry key must survive.
   const keys = heldKeysFor(returnSession);
   const fp = JSON.stringify([url, { ...body, idempotencyKey: 0 }]);
+  forgetHeldKeys(keys, url, fp);
   let held = keys.get(fp);
   if (held && Date.now() - held.at < 3e5) {
     body.idempotencyKey = held.key;
     // 從上一次重送起算：連續重送超過 5 分鐘也不換 key，否則前一次若其實成功會重複預約。
     held.at = Date.now();
   } else {
-    held = { key, at: Date.now() };
+    held = { key, url, at: Date.now() };
     keys.set(fp, held);
   }
   return { keys, fp, held };
@@ -205,6 +222,32 @@ function releaseStickyKey(request) {
   // replaced the old one after five minutes (nor another identity's map).
   if (request !== undefined && request.keys.get(request.fp) === request.held)
     request.keys.delete(request.fp);
+}
+
+// 預約已經建好之後的補做步驟只能用剩下的時間：整件事超過 api-client.js 的 30 秒
+// 上限，畫面就會把已建好的說成失敗。
+const FOLLOW_ON_DEADLINE_MS = 27_000;
+const FOLLOW_ON_LIMIT_MS = 8_000;
+async function withinTimeLeft(startedAt, run) {
+  const stop = new AbortController();
+  let timer;
+  const left = startedAt + FOLLOW_ON_DEADLINE_MS - Date.now();
+  try {
+    return await Promise.race([
+      run(stop.signal),
+      new Promise((_, reject) => {
+        timer = setTimeout(
+          () => {
+            stop.abort();
+            reject(new DOMException('Follow-on step timed out.', 'AbortError'));
+          },
+          Math.max(1, Math.min(FOLLOW_ON_LIMIT_MS, left))
+        );
+      })
+    ]);
+  } finally {
+    clearTimeout(timer);
+  }
 }
 
 function firstServiceId(body) {
@@ -718,6 +761,9 @@ export async function commitInternalTestBookingWrite({
     });
     if (recovered === undefined) throw error;
     result = recovered;
+    // 已經確認寫入，這一次結束了；下次同樣的動作要用新的 key。
+    for (const keys of [heldKeys, returnHeldKeys])
+      forgetHeldKeys(keys, `/v1${path}`);
   }
 
   if (Array.isArray(result?.appointments)) {
@@ -751,7 +797,9 @@ export async function commitInternalTestBookingWrite({
   let nextState = state;
   let applied = false;
   try {
-    applyContractWrite?.(path, body, result);
+    // 送出途中背景更新可能已換上新的 state；要接著用真正被改到的那一份，否則
+    // 畫面會退回送出前的樣子（#863 web-workbench-2）。
+    nextState = applyContractWrite?.(path, body, result) ?? state;
     applied = true;
     if (typeof result?.appointmentId === 'string') {
       if (isOccupancyWritePath(path)) {
@@ -762,7 +810,7 @@ export async function commitInternalTestBookingWrite({
             nextState
           );
         } catch {
-          nextState = { ...nextState, slots: [] };
+          nextState = { ...nextState, slots: [], slotsUnread: true };
         }
         // 櫃台代建：本機患者 id 與伺服器不同，改用伺服器清單的 id，
         // 之後從這筆看診按「約回診」才找得到患者。讀不到就維持原狀。
@@ -1032,13 +1080,18 @@ export function createInternalTestBookingTransport({
           months: [near, ...added].flatMap(({ months }) => months)
         };
   };
-  const v1 = async (mapped, onResponse, context = returnContext()) => {
+  const v1 = async (
+    mapped,
+    onResponse,
+    context = returnContext(),
+    signal = undefined
+  ) => {
     const isPublic = publicBookingLocation();
     const session = returnSessionForRequest(mapped, context);
     if (session !== undefined && !sameReturnContext(context))
       throw new DOMException('Booking context changed.', 'AbortError');
     return requestV1(fetchImpl, mapped, {
-      signal: undefined,
+      signal,
       csrfToken: isPublic ? undefined : resolvedCsrf(),
       accessToken: isPublic ? undefined : resolvedAccess(),
       toError,
@@ -1050,6 +1103,7 @@ export function createInternalTestBookingTransport({
   };
 
   return async function internalTestBookingTransport(path, options = {}) {
+    const startedAt = Date.now();
     const body = parseBody(options);
     const isPost = String(options.method ?? 'GET').toUpperCase() === 'POST';
     const isReturnLookup = isPost && path === '/patient/bookings/lookup';
@@ -1339,11 +1393,18 @@ export function createInternalTestBookingTransport({
       typeof payload?.appointmentId === 'string' &&
       (noteTags.length > 0 || noteText !== '')
     ) {
-      await v1({
-        url: `/v1/bookings/${payload.appointmentId}/notes`,
-        method: 'POST',
-        body: { idempotencyKey: idempotencyKey(), noteTags, noteText }
-      }).catch(() => {
+      await withinTimeLeft(startedAt, (signal) =>
+        v1(
+          {
+            url: `/v1/bookings/${payload.appointmentId}/notes`,
+            method: 'POST',
+            body: { idempotencyKey: idempotencyKey(), noteTags, noteText }
+          },
+          undefined,
+          undefined,
+          signal
+        )
+      ).catch(() => {
         noteSaveFailed = true;
       });
     }
@@ -1375,7 +1436,7 @@ export function createInternalTestBookingTransport({
         publishing -= 1;
       }
       try {
-        payload.slots = (await readSlots()).slots;
+        payload.slots = (await withinTimeLeft(startedAt, readSlots)).slots;
       } catch {
         payload.slots = [];
         return payload;

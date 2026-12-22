@@ -772,7 +772,8 @@ export class FirestoreBusinessRetentionRepository {
    * Manager-only finder for the retention forms. A phone-like query matches
    * the stored phone digits by prefix; anything else matches the name by
    * prefix. At most MAX_PATIENT_SEARCH rows. Every call writes one log entry
-   * holding only a hash and the length of the query, never the text.
+   * holding the actor, the time and the number of rows, never the query text,
+   * its length or a hash of it.
    */
   public async searchPatients(input: {
     readonly query: string;

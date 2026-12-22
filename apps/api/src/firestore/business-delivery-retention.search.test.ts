@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
 
 // 工作台找患者：用姓名前綴或電話前綴查 patients，回傳最近一次預約，
-// 並且每次都寫一筆稽核紀錄（只記雜湊與長度，不記搜尋字串）。
+// 並且每次都寫一筆稽核紀錄（只記操作者、時間與筆數，不記搜尋字串、長度或雜湊）。
 const NOW = '2030-10-20T00:00:00.000Z';
 
 const PATIENTS = [
@@ -34,7 +34,7 @@ const PATIENTS = [
   }
 ];
 
-function setup() {
+function setup(records: typeof PATIENTS = PATIENTS) {
   const logs: Array<{ id: string; data: Record<string, unknown> }> = [];
   const filters: Array<[string, string, string]> = [];
   let max = Infinity;
@@ -49,12 +49,13 @@ function setup() {
       return patients;
     },
     get: () => {
-      const docs = PATIENTS.filter((p) =>
-        filters.every(([field, op, value]) => {
-          const v = String(p.data[field as keyof typeof p.data]);
-          return op === '>=' ? v >= value : v <= value;
-        })
-      )
+      const docs = records
+        .filter((p) =>
+          filters.every(([field, op, value]) => {
+            const v = String(p.data[field as keyof typeof p.data]);
+            return op === '>=' ? v >= value : v <= value;
+          })
+        )
         .slice(0, max)
         .map((p) => ({ id: p.id, data: () => p.data }));
       return Promise.resolve({ docs });
@@ -161,12 +162,21 @@ describe('FirestoreBusinessRetentionRepository.searchPatients', () => {
   });
 
   it('caps the query at 20 rows', async () => {
-    const { repository } = setup();
+    const { repository } = setup(
+      Array.from({ length: 25 }, (_, index) => ({
+        id: `patient_fixture_${index}`,
+        data: {
+          name: `王測試${index}`,
+          phoneDigits: `09000000${String(index).padStart(2, '0')}`,
+          birthMonthDay: '--01-01'
+        }
+      }))
+    );
     const result = await repository.searchPatients({
       query: '王',
       actorRef: 'actor_ref',
       now: NOW
     });
-    expect(result.patients.length).toBeLessThanOrEqual(20);
+    expect(result.patients).toHaveLength(20);
   });
 });
