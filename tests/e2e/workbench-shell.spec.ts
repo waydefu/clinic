@@ -350,8 +350,11 @@ test.describe('線上資料', () => {
     await expect(cards).toContainText('陳志豪');
     await expect(cards.locator('[data-appointment-open]:focus')).toHaveCount(1);
     await expect(page.locator('#notification-popover')).toBeHidden();
-    await expect(page.locator('#appointment-result-summary')).toHaveText(
-      '找到 1 筆。這裡只查得到一週前到之後的預約，更早的查不到。'
+    const summary = page.locator('#appointment-result-summary');
+    await expect(summary).toHaveText('找到 1 筆');
+    await page.locator(FIND).selectOption('all');
+    await expect(summary).toHaveText(
+      '找到 2 筆。這裡只查得到一週前到之後的預約，更早的查不到。'
     );
   });
 

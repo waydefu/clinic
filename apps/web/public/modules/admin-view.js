@@ -437,6 +437,9 @@ export function renderTodaySummary(
       ? ''
       : `<span class="today-updated">${escapeHtml(formatTime(new Date(now).toISOString()))} 更新</span>`;
   const counts = todaySummary(state, day);
+  // 沒有載入的那天不寫「0 位」。
+  if (state.online === true && counts.total === 0 && day <= loadedSince(now))
+    return '';
   const open =
     day === taipeiTodayDate() && counts.available > 0
       ? `，還可約 <span id="available-count">${counts.available}</span> 個時段`
@@ -840,9 +843,10 @@ export function appointmentPage(
   };
 }
 
-/** 找的範圍超過載入的資料時，說清楚查得到哪些；預設的「今天之後」不用說。 */
+/** 找的範圍超過載入的資料時，說清楚查得到哪些；只列今天或今天之後的不用說。 */
 export const searchLimit = (state, filters) =>
   state.online === true &&
+  !['today', 'moved', 'self'].includes(filters.status) &&
   (filters.upcoming !== true ||
     filters.status !== 'all' ||
     filters.query.trim() !== '')

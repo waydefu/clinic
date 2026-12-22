@@ -2,9 +2,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import {
   appointmentPage,
+  datedLabel,
   renderAppointments,
   renderCaseAssignments,
-  renderToday
+  renderToday,
+  renderTodaySummary
 } from '../public/modules/admin-view.js';
 import { PERMISSIONS } from '../public/modules/constants.js';
 import {
@@ -120,7 +122,7 @@ describe('not-required prompt', () => {
     });
     const text = notRequiredPrompt(input, 'src');
     expect(text).toContain(
-      '這位患者還有一筆回診預約：2030年1月8日（二）10:00，請另外取消。'
+      '這位患者還有一筆回診預約：1月8日（二）10:00，請另外取消。'
     );
     expect(scheduledFollowUp(input, 'src')?.id).toBe('fu');
     input.appointments.pop();
@@ -162,6 +164,10 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     // 十天前。
     expect(day('2030-10-06')).toContain('一週前的預約沒有載入');
     expect(day('2030-10-06')).not.toContain('門診');
+    expect(renderTodaySummary(online(), '2030-10-06', NOW)).toBe('');
+    expect(renderTodaySummary(online(), '2030-10-11', NOW)).toContain(
+      '0</span> 位'
+    );
     // 三個月後的週三有開，週一沒開。
     expect(day('2031-01-15')).toContain('這天沒有預約');
     expect(day('2031-01-13')).toContain('這天沒有門診');
@@ -175,6 +181,10 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
     );
     expect(
       renderAppointments({ ...online(), online: false }, filters)
+    ).not.toContain('一週前');
+    // 只列今天的，不用提一週前。
+    expect(
+      renderAppointments(online(), { ...filters, status: 'today' })
     ).not.toContain('一週前');
   });
 
@@ -239,7 +249,8 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
             }
           ]
         },
-        'src'
+        'src',
+        datedLabel
       )
     ).toContain('2031年1月8日（三）10:00');
     expect(

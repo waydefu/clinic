@@ -3,8 +3,7 @@
 
 import { PERMISSIONS } from './constants.js';
 import { initialState } from './state-schema.js';
-import { datedLabel } from './admin-view.js';
-import { formatTime } from './ui-format.js';
+import { dayLabel, formatTime } from './ui-format.js';
 
 // 既有回診必須是伺服器指向的有效來源，不可依患者與日期推測。
 export function scheduledFollowUp(state, sourceId) {
@@ -49,7 +48,7 @@ export function applyOnlineStateLimits(state) {
 }
 
 // 「不用回診」只是登錄回診決定；講清楚，並提醒另外取消已預約的回診。
-export function notRequiredPrompt(state, sourceId) {
+export function notRequiredPrompt(state, sourceId, dateOf = dayLabel) {
   const next = scheduledFollowUp(state, sourceId);
   const base =
     // 確認框的標題已經問「改為不用回診？」，內文不再問一次。
@@ -62,7 +61,7 @@ export function notRequiredPrompt(state, sourceId) {
       ? base
       : `${base}這位患者還有一筆回診預約，請另外取消。`;
   }
-  const when = `${datedLabel(next.startsAt)}${formatTime(next.startsAt)}`;
+  const when = `${dateOf(next.startsAt)}${formatTime(next.startsAt)}`;
   return `${base}這位患者還有一筆回診預約：${when}，請另外取消。`;
 }
 
