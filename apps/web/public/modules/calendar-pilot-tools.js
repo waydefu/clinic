@@ -396,7 +396,7 @@ export function createTools(k) {
           } catch (error) {
             throw invalid(error.message, 'busyEndsAt');
           }
-          if (Date.parse(busyEndsAt) <= Date.parse(busyStartsAt))
+          if (busyEndsAt <= busyStartsAt)
             throw invalid('忙碌結束時間必須晚於開始時間。', 'busyEndsAt');
           correction = {
             kind: 'busy',
@@ -420,9 +420,9 @@ export function createTools(k) {
         release();
         const reason = error?.message ?? GENERIC_ERROR_MESSAGE;
         // 欄位沒填好的不用多說；送出去的要寫出資料有沒有變。
-        const refused = error?.status < 500 && error.status !== 429;
-        if (!error?.field && !refused) unsure = true;
-        const message = error?.field
+        const field = error?.field;
+        unsure ||= !field && !(error?.status < 500 && error.status !== 429);
+        const message = field
           ? reason
           : unsure
             ? `不確定「補上資料」有沒有完成，請重新整理頁面看結果。${reason}`
@@ -434,10 +434,10 @@ export function createTools(k) {
         }
         errorNode.textContent = message;
         errorNode.hidden = false;
-        if (error?.field) {
-          error.field.setAttribute('aria-invalid', 'true');
-          error.field.setAttribute('aria-describedby', errorNode.id);
-          error.field.focus();
+        if (field) {
+          field.setAttribute('aria-invalid', 'true');
+          field.setAttribute('aria-describedby', errorNode.id);
+          field.focus();
         } else submit.focus();
         return;
       }
