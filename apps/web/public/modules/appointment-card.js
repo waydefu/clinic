@@ -262,13 +262,22 @@ const signature = (state, appointment) => {
     decision?.current
   ])}`;
 };
-// 只差「這是不是最新的指示」：按鈕要換，但沒有人改過這筆，不用提醒。
-const sameWords = (one, two) => {
-  const words = (seen) =>
-    seen.replace(/\n.*$/, (part) =>
-      JSON.stringify(JSON.parse(part).slice(0, 2))
-    );
-  return words(one) === words(two);
+// 這台自己建立的預約。
+const booked = new Set();
+/** 剛約成一筆；約的是回診時，重讀後才會出現在來源那一筆的回診決定上。 */
+export const noteOwnBooking = (id) => booked.add(id);
+// 只差「這是不是最新的指示」，或剛約好的回診是這台自己約的：按鈕要換，但沒有人改過
+// 這筆，不用提醒。原本就約好的那一筆不見了，是別人取消的，照常提醒。
+const sameWords = (now, before) => {
+  const [booking, decision] = now.split('\n');
+  const [oldBooking, oldDecision] = before.split('\n');
+  const [status, visit] = JSON.parse(decision);
+  const [oldStatus, oldVisit] = JSON.parse(oldDecision);
+  return (
+    booking === oldBooking &&
+    status === oldStatus &&
+    (visit === oldVisit || (oldVisit === null && booked.has(visit)))
+  );
 };
 const bookingPart = (seen) => seen.slice(0, seen.indexOf('\n'));
 

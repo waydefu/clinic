@@ -433,6 +433,12 @@ test.describe('商務與驗收工作區', () => {
     await expect(preview).toContainText(
       '尾款最早 2030-02-28 可確認，維護費從確認尾款的隔天起算。'
     );
+    await expect(preview).not.toContainText('請再看一次年和月');
+    // 年份選錯最常見：離今天太久就請他再看一次。
+    await launch.fill('2020-01-31');
+    await expect(preview).toContainText(
+      '這是 30 天以前的日期，請再看一次年和月。'
+    );
     await launch.fill('');
     await expect(preview).not.toContainText('尾款最早');
 
@@ -1449,6 +1455,14 @@ test.describe('商務與驗收工作區', () => {
             detail: '最近預約：2026-10-01 09:00 已完成'
           }))
         });
+      if (path.endsWith('/identity-reviews'))
+        return json(route, {
+          patients: Array.from({ length: 20 }, (_, index) => ({
+            patientId: String(index + 100).padStart(32, '0'),
+            label: `待確認 ${index}`,
+            detail: '建立時間：2026-10-01 09:00'
+          }))
+        });
       if (path.endsWith('/terminations') && request.method() === 'POST') {
         notices.push(request.postDataJSON().noticeDate);
         return json(route, { error: { message: '測試到此為止。' } }, 409);
@@ -1477,6 +1491,9 @@ test.describe('商務與驗收工作區', () => {
     await page.goto('/staff#business-section');
     const section = page.locator('#business-section');
     await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
+    await expect(section).toContainText(
+      '最多列出 20 筆，處理完再看有沒有其他筆。'
+    );
     await page.getByLabel('姓名或電話').fill('陳');
     await page.getByRole('button', { name: '找患者' }).click();
     await expect(section).toContainText('最多顯示 20 位，請多輸入幾個字。');

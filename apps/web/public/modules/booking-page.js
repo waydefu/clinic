@@ -58,6 +58,10 @@ function requestStyles(documentRef) {
 
 let kind = 'initial';
 let slotId;
+// 上次送出時選的那一格。重讀時那個月沒讀到，重試也要送同一份內容。
+let sentSlot;
+// 上次送出不知道有沒有成功：那一格變成已占用，多半就是自己約到的。
+let unsure = false;
 // 從日曆審核帶來的：{ patientId, patientName, candidateId, startsAt, takeover }。
 // takeover：審核頁確認過伺服器會接手那一格（時間不改的話）。
 let suggestion;
@@ -94,13 +98,17 @@ const SOURCES = [
 const carried = () => known() !== undefined || takeover !== undefined;
 /** 身分已經由伺服器認得的客人：不再問姓名電話，只送患者 id。 */
 const known = () => suggestion ?? followUp;
+/** 選好的那一格；手上的時段裡沒有時，用送出那時候的。 */
+const chosenSlot = ({ slots }) =>
+  slots.find(({ id }) => id === slotId) ??
+  (sentSlot?.id === slotId ? sentSlot : undefined);
 /**
  * 建立後要交給系統的那一格日曆事件。建議的客人只在審核頁說可以接手、而且時間沒有
  * 改時才算；伺服器只收時間完全一樣的事件。
  */
-function takenCandidate({ slots }) {
+function takenCandidate(state) {
   if (takeover !== undefined) return takeover.candidateId;
-  const slot = slots.find(({ id }) => id === slotId);
+  const slot = chosenSlot(state);
   return suggestion?.takeover === true &&
     slot !== undefined &&
     Date.parse(slot.startsAt) === Date.parse(suggestion.startsAt)
@@ -359,6 +367,8 @@ const takeoverNote = ({ read }) =>
 function dropTakenSlot(ctx) {
   const slot = ctx.state.slots.find(({ id }) => id === slotId);
   if (submitting || slot?.reservationId === undefined) return;
+  // 留著讓人按「重試」，送同一份內容；真的被別人約走，伺服器會說。
+  if (unsure && slotId === sentSlot?.id) return;
   slotId = undefined;
   const text =
     takeover === undefined
@@ -425,7 +435,7 @@ function draw(ctx) {
   identity.hidden = identity.disabled = who !== undefined;
   syncPhone(ctx);
 
-  const slot = state.slots.find(({ id }) => id === slotId);
+  const slot = chosenSlot(state);
   elements['booking-slot-hint'].textContent = slotText(slot);
   elements['booking-suggestion'].hidden =
     suggestion === undefined && takeover === undefined;
@@ -482,6 +492,7 @@ function resetVisit({ elements }) {
 function clear(ctx) {
   const { elements } = ctx;
   round += 1;
+  unsure = false;
   kind = 'initial';
   slotId = suggestion = followUp = takeover = waiting = undefined;
   registering = touched = chose = false;
@@ -839,6 +850,7 @@ function showDone(ctx, { created, name, when, noteLost, takenOver }) {
 
 function failed(ctx, error) {
   const { elements } = ctx;
+  unsure = error.retryable === true;
   const id = failedField(error);
   const field = id && (elements[id] ?? document.getElementById(id));
   const reason = error.message.replace(/[。.]$/, '');
@@ -857,7 +869,7 @@ function failed(ctx, error) {
   if (field && !field.matches(':disabled')) {
     if (id === 'booking-slot-group') {
       // 換掉這個時段，並重讀那個月：被約走的不能還留在月曆上。
-      const slot = ctx.state.slots.find((item) => item.id === slotId);
+      const slot = chosenSlot(ctx.state);
       slotId = undefined;
       if (slot !== undefined && ctx.state.slotMonths !== undefined)
         ctx
@@ -868,7 +880,9 @@ function failed(ctx, error) {
     ctx.showFieldError(field, `${reason}。${next}`);
     focusField(field);
   }
-  return `沒有建立：${reason}。${next}`;
+  return unsure
+    ? `不確定有沒有建立：${reason}。請按「重試」，不會重複建立。`
+    : `沒有建立：${reason}。${next}`;
 }
 
 async function submit(ctx, event) {
@@ -894,6 +908,7 @@ async function submit(ctx, event) {
     return;
   }
   const bookedSlot = ctx.state.slots.find(({ id }) => id === slotId);
+  sentSlot = bookedSlot;
   const when = slotText(bookedSlot);
   const who = known();
   const name =
@@ -951,7 +966,7 @@ async function submit(ctx, event) {
         submitting = false;
         return round === mine
           ? failed(ctx, error)
-          : `${name || '剛才那一筆'}沒有建立：${error.message.replace(/[。.]$/, '')}。${takenOver === undefined ? '' : '請到日曆審核頁再試一次。'}`;
+          : `${name || '剛才那一筆'}${error.retryable === true ? '不確定有沒有建立，請到「找預約」看一下' : '沒有建立'}：${error.message.replace(/[。.]$/, '')}。${takenOver === undefined ? '' : '沒有的話，請到日曆審核頁再試一次。'}`;
       }
     });
   } finally {

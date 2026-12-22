@@ -416,15 +416,24 @@ export function bindFollowUpPage(ctx) {
     host.dataset.html = '';
     return rowNode(keyOf(row));
   };
-  const settleRow = (key) => {
-    if (rowNode(key) === null) return;
+  // 這一位送完了：別列還在送出或正在填，整張會先不重畫，就只換這一列，不能拿舊的再
+  // 送一次。正按著滑鼠就等放開，按鈕不會在手指底下移走。
+  const settling = new Set();
+  const settle = (key) => {
+    if (pressing) {
+      settling.add(key);
+      return;
+    }
+    settling.delete(key);
+    writing.delete(key);
+    redraw();
+    if (!pendingDraw || rowNode(key) === null) return;
     const row = contacts?.rows.find((item) => keyOf(item) === key);
     if (row !== undefined) redrawRow(row);
     else {
       rowNode(key).remove();
       host.dataset.html = '';
     }
-    pendingDraw = true;
   };
   const rowOf = (target) => {
     const key = target.closest('[data-contact-row]')?.dataset.contactRow;
@@ -448,46 +457,69 @@ export function bindFollowUpPage(ctx) {
   };
   const write = async (control, row, send, done) => {
     const key = keyOf(row);
-    let saved = false;
-    writing.add(key);
-    try {
-      await ctx.runUiAction({
-        control,
-        pendingLabel: '處理中…',
-        pendingMessage: '正在記下，請稍候。',
-        action: guarded(() => send(row)),
-        onSuccess: async () => {
-          saved = true;
-          forms.delete(key);
-          await refreshContacts(ctx, { force: true });
-          ctx.message(done, 'success');
-          // 已經在填下一位的日期：焦點不搶走。
-          const at = document.activeElement?.closest('[data-contact-row]');
-          if (!editing(host) || at === rowNode(key))
-            elements['contact-heading']?.focus({ preventScroll: true });
-        },
-        failureMessage: (error) => `沒有記下：${error.message}`
-      });
-    } finally {
-      writing.delete(key);
-      // 別列還在送出或正在填，整張先不重畫：存好的這一列自己換掉，不能再送一次。
-      if (saved) settleRow(key);
-      if (pendingDraw) redraw();
-    }
+    const action = guarded(() => send(row));
+    // 「重試」只重跑 action 與 onSuccess：開始與收尾都放在這兩個裡面。
+    await ctx.runUiAction({
+      control,
+      pendingLabel: '處理中…',
+      pendingMessage: '正在記下，請稍候。',
+      action: async () => {
+        writing.add(key);
+        try {
+          return await action();
+        } catch (error) {
+          if (error?.code === 'CONFLICT') settle(key);
+          else writing.delete(key);
+          throw error;
+        }
+      },
+      onSuccess: async () => {
+        forms.delete(key);
+        await refreshContacts(ctx, { force: true });
+        settle(key);
+        ctx.message(done, 'success');
+        // 已經在填別的（下一位的日期、下面的登錄回診）：焦點不搶走。
+        if (!document.activeElement?.matches('input, select, textarea'))
+          elements['contact-heading']?.focus({ preventScroll: true });
+      },
+      failureMessage: (error) => `沒有記下：${error.message}`
+    });
+    if (pendingDraw) redraw();
   };
   section.addEventListener('input', (event) => {
     const key = event.target.closest('[data-contact-row]')?.dataset.contactRow;
     const form = event.target.name === 'nextCallOn' && forms.get(key);
     if (form) form.value = event.target.value;
   });
-  document.addEventListener('pointerdown', () => (pressing = true), true);
+  let releasing;
+  document.addEventListener(
+    'pointerdown',
+    () => {
+      window.clearTimeout(releasing);
+      pressing = true;
+    },
+    true
+  );
   const release = () => {
+    window.clearTimeout(releasing);
     pressing = false;
+    for (const key of [...settling]) settle(key);
     if (pendingDraw) redraw();
   };
-  for (const type of ['pointerup', 'pointercancel'])
-    document.addEventListener(type, () => window.setTimeout(release, 0), true);
+  // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
   window.addEventListener('blur', release);
+  const releaseIn = (ms) => {
+    window.clearTimeout(releasing);
+    releasing = window.setTimeout(release, ms);
+  };
+  // 手指放開後，click 要再晚一點才到：等到它，按鈕才不會先被移走；沒有 click 就不等了。
+  document.addEventListener(
+    'pointerup',
+    ({ pointerType }) => releaseIn(pointerType === 'mouse' ? 0 : 350),
+    true
+  );
+  document.addEventListener('pointercancel', () => releaseIn(0), true);
+  document.addEventListener('click', () => pressing && releaseIn(0), true);
 
   section.addEventListener('click', async (event) => {
     const target = event.target;
@@ -542,9 +574,12 @@ export function bindFollowUpPage(ctx) {
     }
     const cancel = target.closest('[data-contact-cancel]');
     if (cancel && row) {
-      const { kind } = forms.get(keyOf(row));
+      const kind = forms.get(keyOf(row))?.kind;
       forms.delete(keyOf(row));
-      redrawRow(row).querySelector(`[data-contact-outcome="${kind}"]`).focus();
+      // 等著填的時候過了預約時間：結果按鈕換成「去處理這一筆」。
+      redrawRow(row)
+        .querySelector(`[data-contact-outcome="${kind}"], [data-contact-go]`)
+        ?.focus();
       return;
     }
     const send = target.closest('[data-contact-send]');
@@ -580,21 +615,38 @@ export function bindFollowUpPage(ctx) {
 
   // 誰在追：改選就存；鍵盤在收合的選單上每按一次方向鍵就換值，先不存，按 Enter 或離開才存。
   let keyed;
+  // 正在填別列時整張不重畫：這一列的選單直接換成最新的人，之後再改才比得出來。
+  const showOwner = (key) => {
+    const select = rowNode(key)?.querySelector('[data-contact-owner]');
+    const row = contacts?.rows.find((item) => keyOf(item) === key);
+    if (!select || !row) return;
+    const owner = row.consultant?.consultantId ?? '';
+    select.value = owner;
+    // 同事剛換成選單上沒有的人：整列重畫才看得到。
+    if (select.value !== owner) return void redrawRow(row);
+    select.dataset.current = owner;
+    select.disabled = false;
+    select.nextElementSibling.textContent = '';
+  };
   const save = async (select) => {
     const row = rowOf(select);
     keyed = undefined;
     if (!row || select.value === select.dataset.current) return;
+    const key = keyOf(row);
+    // 沒存成時選單會退回原本的人，「重試」仍要送當時選的這一位。
+    const owner = select.value;
     const chosen = select.selectedOptions[0].textContent;
     const note = select.nextElementSibling;
     select.disabled = true;
     note.textContent = '儲存中…';
-    const saved = await ctx.runUiAction({
+    await ctx.runUiAction({
       pendingMessage: '正在記下是誰在追，請稍候。',
-      action: guarded(() => reassignContact(ctx.request, row, select.value)),
+      action: guarded(() => reassignContact(ctx.request, row, owner)),
       onSuccess: async () => {
         await refreshContacts(ctx, { force: true });
+        showOwner(key);
         ctx.message(
-          select.value === ''
+          owner === ''
             ? `${row.patient?.name ?? '這位客人'}現在沒人在追。`
             : `${row.patient?.name ?? '這位客人'}由${chosen}追。`,
           'success'
@@ -602,11 +654,7 @@ export function bindFollowUpPage(ctx) {
       },
       failureMessage: (error) => `沒有記下：${error.message}`
     });
-    if (!saved && select.isConnected) select.value = select.dataset.current;
-    if (select.isConnected) {
-      select.disabled = false;
-      note.textContent = '';
-    }
+    showOwner(key);
   };
   section.addEventListener('keydown', (event) => {
     const select = event.target.closest('[data-contact-owner]');

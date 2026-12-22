@@ -12,11 +12,10 @@
 
 - 兩個期限不同，不可混用。**staging 專案**（`beauessence-clinic-staging`）11/28 到期、不續期，
   依登記簿 2026-11-25 釐清，「11/28 不延期」只指這個專案。**C1 日曆**另依
-  [決策登記簿](../product/phase-1-decision-register.md)的 `APPROVAL-RC-2026-11-14`
-  續到 2026-12-31（核准上限；12/10 後是否續期另定，見登記簿
-  `PHASE1-CALENDAR-DELIVERY-2026-12-01`）。
-  `scripts/cal-pilot-extension-policy.mjs` 的 `CAL_PILOT_EXTENDED_EXPIRY`
-  （`2026-12-31T04:51:37Z`）是這個 C1 上限，與 staging 的 11/28 無關。
+  [決策登記簿](../product/phase-1-decision-register.md)的 `CALENDAR-EXPIRY-2026-12-23`
+  可續到 2027-03-31（核准上限）。`scripts/c1-calendar-sync-bootstrap.mjs` 的
+  `C1_CALENDAR_SYNC_MAX_EXPIRES_AT`（`2027-03-31T04:51:37Z`）是這個 C1 上限，
+  與 staging 的 11/28 無關。
   見 [RC 交付計畫](../plans/2026-11-08-phase1-rc-delivery-plan.md)。
   [11/26 C1 凍結窗口讀回](../reviews/2026-11-26-c1-freeze-window-readback.md)仍記錄到期日為 12/16；
   後續實際期限及排程狀態以更新的讀回紀錄為準。正式 D-009／D-016 仍待核准。
@@ -209,7 +208,7 @@ requestedBy)`）尚無 API 路由與指令，於窗口內由負責人執行維�
 
 應用程式在核准的精確 UTC 時間 fail closed；Scheduler 與 Hosting channel 也須
 停止／到期。CAL-PILOT staging 的 kill switch 期限為 `2026-11-28T04:51:37Z`（不續期）；
-C1 日曆的核准上限是 `2026-12-31`（`CAL_PILOT_EXTENDED_EXPIRY`），兩者分開。
+C1 日曆的核准上限是 `2027-03-31`（`C1_CALENDAR_SYNC_MAX_EXPIRES_AT`），兩者分開。
 NT$30 的 50%／80%／100% 通知（約 NT$15／24／30）使用
 2026-08-30～2026-11-28 的單一 custom period，不按月重設；Cloud Billing API
 使用不含尾日的 `endDate`，所以 Terraform 寫入 `2026-11-29`。它是告警，不是硬上限。低流量可能接近
@@ -236,7 +235,7 @@ NT$30 的 50%／80%／100% 通知（約 NT$15／24／30）使用
 
 - Preview channel 一次最多延長 30 天。只在剩餘七天內執行
   `cal-pilot-renew-hosting.ps1`；下一期限固定為
-  `min(now + 30 days, 2026-11-28T04:51:37Z)`（staging 歷史上限；腳本現值為 C1 的 12/31）。
+  `min(now + 30 days, 2026-11-28T04:51:37Z)`（staging 歷史上限；腳本現值為舊的 2026-12-31）。
 - 續期前後必須是同一 Hosting version；腳本只 PATCH `expireTime`，不得建立
   release、重建網站或改 Identity authorized domain。
 - 若續期失敗或過期，不改 live channel；讓 preview fail closed，依緊急停止流程

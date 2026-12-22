@@ -17,17 +17,20 @@ describe('CP-08 session and COOP wording', () => {
 
 describe('CAL-PILOT staging expiry separate from C1', () => {
   const text = doc('docs/runbooks/cal-pilot-30-day-bidirectional-sync.md');
-  const policy = doc('scripts/cal-pilot-extension-policy.mjs');
+  const script = doc('scripts/c1-calendar-sync-bootstrap.mjs');
+  const renewal = doc('docs/runbooks/c1-calendar-config-renewal.md');
   it('keeps the script ceiling equal to the documented C1 ceiling', () => {
-    expect(policy).toContain(
-      "CAL_PILOT_EXTENDED_EXPIRY = '2026-12-31T04:51:37Z'"
+    expect(script).toContain(
+      "C1_CALENDAR_SYNC_MAX_EXPIRES_AT = '2027-03-31T04:51:37Z'"
     );
-    expect(text).toContain('CAL_PILOT_EXTENDED_EXPIRY');
-    expect(text).toContain('2026-12-31');
+    expect(text).toContain('C1_CALENDAR_SYNC_MAX_EXPIRES_AT');
+    expect(renewal).toContain(
+      'C1_CALENDAR_SYNC_EXPIRES_AT=2027-03-31T04:51:37Z'
+    );
   });
   it('separates staging 11/28 non-renewal from the C1 ceiling', () => {
     expect(text).toContain('staging 專案');
     expect(text).toContain('不續期');
-    expect(text).toMatch(/C1 日曆.*12-31|C1 日曆[\s\S]{0,40}2026-12-31/);
+    expect(text).toMatch(/C1 日曆[\s\S]{0,40}2027-03-31/);
   });
 });

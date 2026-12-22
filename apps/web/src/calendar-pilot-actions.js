@@ -25,7 +25,8 @@ export function lockButton(button, pendingLabel) {
     card?.getAttribute('aria-busy') === 'true'
   )
     return undefined;
-  const label = button.textContent;
+  // 節點原樣留著再放回：按鈕裡的時間是另一個元素。
+  const label = [...button.childNodes];
   const others = [...(card?.querySelectorAll('.cp-actions button') ?? [])]
     .filter((other) => other !== button)
     .filter((other) => other.getAttribute('aria-disabled') !== 'true');
@@ -37,7 +38,7 @@ export function lockButton(button, pendingLabel) {
   return () => {
     button.removeAttribute('aria-disabled');
     button.removeAttribute('data-pending');
-    button.textContent = label;
+    button.replaceChildren(...label);
     for (const other of others) other.removeAttribute('aria-disabled');
     card?.removeAttribute('aria-busy');
   };
@@ -79,6 +80,29 @@ async function runAction({
   }
 }
 
+/**
+ * 同一個決定重按時沿用同一個識別碼：斷線、逾時、429 與 5xx 都不知道伺服器有沒有
+ * 寫入，換新的識別碼會把自己做成的事說成「被別人處理」。有明確答覆才換新的。
+ */
+function createStickySend({ request, idempotency }) {
+  const held = new Map();
+  return async (prefix, path, body) => {
+    const id = JSON.stringify([path, body]);
+    if (!held.has(id)) held.set(id, idempotency(prefix));
+    try {
+      const response = await request(path, {
+        method: 'POST',
+        body: JSON.stringify({ idempotencyKey: held.get(id), ...body })
+      });
+      held.delete(id);
+      return response;
+    } catch (error) {
+      if (error?.status < 500 && error.status !== 429) held.delete(id);
+      throw error;
+    }
+  };
+}
+
 /** 候選變更的審核。expectedVersion 原樣送出。 */
 export function createCandidateReview({
   request,
@@ -87,20 +111,18 @@ export function createCandidateReview({
   onDecided,
   onFailed
 }) {
+  const send = createStickySend({ request, idempotency });
   return function reviewCandidate(candidate, action, extra, button, wording) {
     return runAction({
       button,
       wording,
       confirmAction,
       send: () =>
-        request(`/calendar/candidates/${candidate.candidateId}/${action}`, {
-          method: 'POST',
-          body: JSON.stringify({
-            idempotencyKey: idempotency(`candidate_${action}`),
-            expectedVersion: candidate.expectedVersion,
-            ...extra
-          })
-        }),
+        send(
+          `candidate_${action}`,
+          `/calendar/candidates/${candidate.candidateId}/${action}`,
+          { expectedVersion: candidate.expectedVersion, ...extra }
+        ),
       onDone: (message, response) => onDecided(candidate, message, response),
       onFailed: (error, control) => onFailed(candidate, error, control)
     });
@@ -115,21 +137,17 @@ export function createAppointmentCancel({
   onDone,
   onFailed
 }) {
+  const send = createStickySend({ request, idempotency });
   return function cancelAppointment(appointment, button, wording) {
     return runAction({
       button,
       wording,
       confirmAction,
       send: () =>
-        request(
+        send(
+          'cancel',
           `/calendar/synthetic-appointments/${appointment.appointmentId}/cancel`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              idempotencyKey: idempotency('cancel'),
-              expectedVersion: appointment.version
-            })
-          }
+          { expectedVersion: appointment.version }
         ),
       onDone: (message) => onDone(message, button),
       onFailed
@@ -159,54 +177,72 @@ async function handOver(
   return true;
 }
 
-/** 建議的客人交給工作臺建立預約；交接成功後畫面會離開，按鈕留在停用。 */
-export function createBookingHandoff(deps) {
-  return async function handOffCandidate(candidate, button) {
-    // 同卡的「標記已處理」還在送出時不交接，免得預約建立後候選又被處理掉。
-    if (isLocked(button)) return;
-    button.disabled = true;
-    if (
-      !(await handOver(deps, 'beauessence:calendar-booking-suggestion', {
-        candidateId: candidate.candidateId,
-        patientId: candidate.suggestedPatientId,
-        patientName: candidate.suggestedPatientName,
-        startsAt: candidate.startsAt
-      }))
-    )
-      button.disabled = false;
+/**
+ * 先向伺服器重讀這一筆（時間、客人與解析出的資料都以伺服器為準），讀的時候整張卡
+ * 鎖住。detailOf 回傳要交給工作臺的內容，或 { refuse } 說明為什麼不能，留在卡片上。
+ */
+function createFreshHandoff(deps, type, detailOf) {
+  return async function handOff(candidate, button) {
+    const release = lockButton(button, '正在讀取…');
+    if (release === undefined) return;
+    const card = button.closest('li');
+    // 交接成功後畫面會離開，按鈕留在鎖住的樣子，再按也不會多送一次。
+    let handed = false;
+    try {
+      const fresh = await deps.readCandidate(candidate.candidateId);
+      const detail =
+        fresh === undefined
+          ? {
+              refuse: '這一筆日曆事件已經不在清單上。請按「重新讀取」更新清單。'
+            }
+          : detailOf(fresh);
+      if (detail.refuse !== undefined) deps.showError(card, detail.refuse);
+      else
+        handed = await handOver(deps, type, {
+          candidateId: fresh.candidateId,
+          startsAt: fresh.startsAt,
+          ...detail
+        });
+    } catch (error) {
+      deps.showError(card, error);
+    } finally {
+      if (!handed) release();
+    }
   };
 }
 
 /**
- * 把手打的事件交給工作臺變成正式預約。先向伺服器重讀這一筆（時間與解析出的
- * 資料都以伺服器為準），不能新增就留在卡片上說原因。
+ * 建議的客人交給工作臺建立預約。伺服器會接手的那種事件帶 takeover，建立後由系統
+ * 接手原本那一格；其他的照樣能約，那一格由員工自己刪。
  */
+export function createBookingHandoff(deps) {
+  return createFreshHandoff(
+    deps,
+    'beauessence:calendar-booking-suggestion',
+    (fresh) =>
+      fresh.suggestedPatientId === undefined || fresh.startsAt === null
+        ? { refuse: '這一筆剛更新過。請按「重新讀取」更新清單。' }
+        : {
+            patientId: fresh.suggestedPatientId,
+            patientName: fresh.suggestedPatientName,
+            takeover:
+              fresh.kind === 'unmatched' &&
+              fresh.status === 'unmatched' &&
+              deps.blockOf(fresh) === undefined
+          }
+  );
+}
+
+/** 把手打的事件交給工作臺變成正式預約；不能新增就留在卡片上說原因。 */
 export function createTakeoverHandoff(deps) {
-  const { readCandidate, blockOf, showError } = deps;
-  return async function takeOver(candidate, button) {
-    const release = lockButton(button, '正在讀取…');
-    if (release === undefined) return;
-    const card = button.closest('li');
-    try {
-      const fresh = await readCandidate(candidate.candidateId);
-      const block =
-        fresh === undefined
-          ? {
-              reason: '這一筆日曆事件已經不在清單上。',
-              next: '請按「重新讀取」更新清單。'
-            }
-          : blockOf(fresh);
-      if (block !== undefined) showError(card, block.reason + block.next);
-      else
-        await handOver(deps, 'beauessence:calendar-booking-takeover', {
-          candidateId: fresh.candidateId,
-          startsAt: fresh.startsAt,
-          prefill: fresh.titlePrefill
-        });
-    } catch (error) {
-      showError(card, error);
-    } finally {
-      release();
+  return createFreshHandoff(
+    deps,
+    'beauessence:calendar-booking-takeover',
+    (fresh) => {
+      const block = deps.blockOf(fresh);
+      return block === undefined
+        ? { prefill: fresh.titlePrefill }
+        : { refuse: block.reason + block.next };
     }
-  };
+  );
 }
