@@ -28,6 +28,14 @@ export const TOTP_ENROLLMENT_REAUTH_MESSAGE =
 export const STALE_FIRST_FACTOR_REAUTH_MESSAGE =
   '上次登入還差驗證碼這一步。請再用 Google 帳號登入，並輸入驗證器上的 6 位數字。';
 
+// 驗證碼已經通過才走到這句；同一個 401 也有別的原因，所以只說「可能」。
+export const SIGN_IN_REFUSED_MESSAGE =
+  '還是無法登入，這個 Google 帳號可能沒有工作臺的使用權限。請改用其他帳號登入，或請主管確認。';
+
+// 和 src/reauth-totp-dialog.js 的輸錯驗證碼訊息相同。
+const WRONG_TOTP_CODE_MESSAGE =
+  '驗證碼不正確或已過期，請輸入驗證器上最新的 6 位數字。';
+
 export const CALENDAR_PILOT_CLIENT_AUTH_KEYS = Object.freeze([
   'calPilotCsrf',
   'calPilotRole'
@@ -363,7 +371,7 @@ export async function runWorkbenchCalendarPilotLogout(ports) {
  *   }
  *   signOut(): Promise<void>
  *   resolveBootUser({ redirectResult }): Promise<user | null>
- *   promptTotp({ enrollmentKey }?): Promise<string>
+ *   promptTotp({ enrollmentKey, error }?): Promise<string>
  *   getIdToken(user, forceRefresh: boolean): Promise<string>
  *   createCalendarSession(idToken): Promise<{ csrfToken: string, role?: string }>
  *   storage: { setItem(name, value): void, removeItem(name): void }
@@ -371,6 +379,7 @@ export async function runWorkbenchCalendarPilotLogout(ports) {
  */
 export async function completeGoogleSignIn(ports) {
   let redirectResult;
+  let passedSecondFactor = false;
   try {
     redirectResult = await ports.getRedirectResult();
   } catch (error) {
@@ -384,15 +393,21 @@ export async function completeGoogleSignIn(ports) {
         cause: error
       });
     // 輸錯驗證碼時沿用同一個 resolver 再問，最多三次，不必整個重新登入。
+    let retry = [];
     for (let attempt = 1; ; attempt += 1) {
       try {
         redirectResult = await resolver.resolveSignIn(
-          ports.totp.assertionForSignIn(factor.uid, await ports.promptTotp())
+          ports.totp.assertionForSignIn(
+            factor.uid,
+            await ports.promptTotp(...retry)
+          )
         );
+        passedSecondFactor = true;
         break;
       } catch (failure) {
         if (failure?.code !== 'auth/invalid-verification-code' || attempt > 2)
           throw failure;
+        retry = [{ error: WRONG_TOTP_CODE_MESSAGE }];
       }
     }
   }
@@ -405,10 +420,14 @@ export async function completeGoogleSignIn(ports) {
   if (factors.enrolledFactors.length === 0) {
     const secret = await ports.totp.generateSecret(await factors.getSession());
     const code = await ports.promptTotp({ enrollmentKey: secret.secretKey });
-    await factors.enroll(
-      ports.totp.assertionForEnrollment(secret, code),
-      'CAL-PILOT 驗證器'
-    );
+    try {
+      await factors.enroll(
+        ports.totp.assertionForEnrollment(secret, code),
+        'CAL-PILOT 驗證器'
+      );
+    } catch (error) {
+      throw Object.assign(error, { totpEnrollment: true });
+    }
     await abandonFirebaseClientSession(ports);
     return {
       outcome: CALENDAR_PILOT_AUTH_OUTCOME.NEEDS_REAUTHENTICATION,
@@ -425,7 +444,9 @@ export async function completeGoogleSignIn(ports) {
     await abandonFirebaseClientSession(ports);
     return {
       outcome: CALENDAR_PILOT_AUTH_OUTCOME.NEEDS_REAUTHENTICATION,
-      message: STALE_FIRST_FACTOR_REAUTH_MESSAGE
+      message: passedSecondFactor
+        ? SIGN_IN_REFUSED_MESSAGE
+        : STALE_FIRST_FACTOR_REAUTH_MESSAGE
     };
   }
 
