@@ -1,9 +1,22 @@
-import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync } from 'node:fs';
+import * as files from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 
 import { accessLogLine, appendAccessLog } from '../access-log.mjs';
+
+type FilesModule = typeof files;
+
+// The real functions, only watched: the other cases still write files.
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<FilesModule>();
+  return {
+    ...real,
+    mkdir: vi.fn(real.mkdir),
+    appendFile: vi.fn(real.appendFile)
+  };
+});
 
 const request = {
   method: 'GET',
@@ -21,10 +34,12 @@ describe('test-only web access log', () => {
   });
 
   it('writes nothing when the path is unset', async () => {
-    const dir = mkdtempSync(join(tmpdir(), 'access-log-'));
+    vi.mocked(files.mkdir).mockClear();
+    vi.mocked(files.appendFile).mockClear();
     await appendAccessLog(undefined, request);
     await appendAccessLog('', request);
-    expect(existsSync(join(dir, 'a.log'))).toBe(false);
+    expect(files.mkdir).not.toHaveBeenCalled();
+    expect(files.appendFile).not.toHaveBeenCalled();
   });
 
   it('appends exactly one line per request, creating the directory', async () => {

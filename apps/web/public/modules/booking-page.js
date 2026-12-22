@@ -58,6 +58,8 @@ function requestStyles(documentRef) {
 
 let kind = 'initial';
 let slotId;
+// 上次送出時選的那一格。重讀時那個月沒讀到，重試也要送同一份內容。
+let sentSlot;
 // 從日曆審核帶來的：{ patientId, patientName, candidateId, startsAt, takeover }。
 // takeover：審核頁確認過伺服器會接手那一格（時間不改的話）。
 let suggestion;
@@ -94,13 +96,17 @@ const SOURCES = [
 const carried = () => known() !== undefined || takeover !== undefined;
 /** 身分已經由伺服器認得的客人：不再問姓名電話，只送患者 id。 */
 const known = () => suggestion ?? followUp;
+/** 選好的那一格；手上的時段裡沒有時，用送出那時候的。 */
+const chosenSlot = ({ slots }) =>
+  slots.find(({ id }) => id === slotId) ??
+  (sentSlot?.id === slotId ? sentSlot : undefined);
 /**
  * 建立後要交給系統的那一格日曆事件。建議的客人只在審核頁說可以接手、而且時間沒有
  * 改時才算；伺服器只收時間完全一樣的事件。
  */
-function takenCandidate({ slots }) {
+function takenCandidate(state) {
   if (takeover !== undefined) return takeover.candidateId;
-  const slot = slots.find(({ id }) => id === slotId);
+  const slot = chosenSlot(state);
   return suggestion?.takeover === true &&
     slot !== undefined &&
     Date.parse(slot.startsAt) === Date.parse(suggestion.startsAt)
@@ -425,7 +431,7 @@ function draw(ctx) {
   identity.hidden = identity.disabled = who !== undefined;
   syncPhone(ctx);
 
-  const slot = state.slots.find(({ id }) => id === slotId);
+  const slot = chosenSlot(state);
   elements['booking-slot-hint'].textContent = slotText(slot);
   elements['booking-suggestion'].hidden =
     suggestion === undefined && takeover === undefined;
@@ -857,7 +863,7 @@ function failed(ctx, error) {
   if (field && !field.matches(':disabled')) {
     if (id === 'booking-slot-group') {
       // 換掉這個時段，並重讀那個月：被約走的不能還留在月曆上。
-      const slot = ctx.state.slots.find((item) => item.id === slotId);
+      const slot = chosenSlot(ctx.state);
       slotId = undefined;
       if (slot !== undefined && ctx.state.slotMonths !== undefined)
         ctx
@@ -894,6 +900,7 @@ async function submit(ctx, event) {
     return;
   }
   const bookedSlot = ctx.state.slots.find(({ id }) => id === slotId);
+  sentSlot = bookedSlot;
   const when = slotText(bookedSlot);
   const who = known();
   const name =

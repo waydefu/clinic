@@ -106,7 +106,8 @@ export function compareRows(candidate) {
   const google =
     timed(candidate, startOnly) ??
     (candidate.kind === 'cancel_appointment' ||
-    candidate.kind === 'release_block'
+    candidate.kind === 'release_block' ||
+    isGone(candidate)
       ? '已刪除'
       : '時間無法判讀');
   // 比時間本身，不比畫面字串：字串沒有年份，跨年同月日會被當成相同。
@@ -187,6 +188,10 @@ export function candidateGroup(candidate) {
   return category === 'appointment' || category === 'busy' ? category : 'look';
 }
 
+/** 對不到客人、Google 上又已經刪掉的事件：伺服器只留這個標題。 */
+export const isGone = (candidate) =>
+  candidate.displayLabel === 'Google 上已刪除的事件';
+
 function isBusy(candidate) {
   return (
     candidate.kind.includes('block') ||
@@ -201,11 +206,24 @@ const HEADLINES = {
   conflict: ['{}的時間', '兩邊都改過'],
   update_appointment: ['{}的時間', '被改了'],
   update_block: ['{}的時間', '被改了'],
-  cancel_appointment: ['{}的預約', '被刪了', true],
+  cancel_appointment: ['{}的預約在 Google 日曆', '被刪除了', true],
   release_block: ['忙碌時段', '被刪了', true],
   create_appointment: ['日曆上多了', '一筆預約'],
-  create_block: ['日曆上多了', '忙碌時段']
+  create_block: ['日曆上多了', '忙碌時段'],
+  gone: ['日曆上有一筆', '被刪掉了', true]
 };
+
+function headlineKey(candidate) {
+  // 標題讀得出是誰，或找到可能的客人：就是日曆上多了一筆預約，不說找不到客人。
+  if (candidate.titlePrefill || candidate.suggestedPatientId)
+    return 'create_appointment';
+  if (isGone(candidate)) return 'gone';
+  const category = candidateCategory(candidate);
+  // 被刪掉的預約不管診所有沒有改過，都說被刪了，不說「兩邊都改過」。
+  return candidate.kind !== 'cancel_appointment' && HEADLINES[category]
+    ? category
+    : candidate.kind;
+}
 
 export function candidateHeadline(candidate, block) {
   // 不能直接新增、標題也讀不出是誰：標題就寫為什麼，不說「找不到客人」又在下面講別的。
@@ -215,11 +233,10 @@ export function candidateHeadline(candidate, block) {
       mark: block.reason.replace(/。$/, ''),
       deleted: false
     };
-  // 手打的標題讀得出是誰：就是日曆上多了一筆預約，不說找不到客人。
-  const [before, mark, deleted = false] = (candidate.titlePrefill === undefined
-    ? HEADLINES[candidateCategory(candidate)]
-    : HEADLINES.create_appointment) ??
-    HEADLINES[candidate.kind] ?? ['日曆上有一筆', '變更要確認'];
+  const [before, mark, deleted = false] = HEADLINES[headlineKey(candidate)] ?? [
+    '日曆上有一筆',
+    '變更要確認'
+  ];
   const who =
     candidate.appointmentPatientName ||
     (isBusy(candidate) ? '忙碌時段' : candidateSubject(candidate).who);
@@ -252,23 +269,25 @@ export function candidateDetail(candidate, takeable = false) {
     ]
       .filter(Boolean)
       .join('。');
-  if (candidate.displayLabel === 'Google 上已刪除的事件')
-    return 'Google 上已經刪掉這筆';
+  if (isGone(candidate)) return '診所這邊沒有這筆預約，不用另外處理';
   // 對不到客人的事件，伺服器不留標題（可能有個資），要到日曆上看。
   if (candidate.displayLabel === '未對應事件')
     return candidate.suggestedPatientId
       ? ''
       : `請打開 Google 日曆，看這個時間寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
-  // 審核後變成衝突的門診預約只能照診所的：寫出要改時間該去哪裡。
+  // 審核後變成衝突的門診預約只能照診所的：寫出要改時間或取消該去哪裡。
   const clinicOnly =
     candidate.status === 'conflict' && candidate.kind !== 'conflict'
-      ? '以診所的為準，要改時間請到工作臺改期'
+      ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消' : '改時間請到工作臺改期'}`
       : '';
   if (['診所預約', '格式需修正'].includes(candidate.displayLabel))
     return clinicOnly;
   const what = candidate.appointmentPatientName
     ? label.replace(/^測試患者 \d+[，\s]*/, '').replaceAll('，', ' ')
-    : `日曆上寫的是「${label}」`;
+    : // 標題已經寫了同一段字，不再寫一次。
+      HEADLINES[headlineKey(candidate)]?.[0].includes('{}')
+      ? ''
+      : `日曆上寫的是「${label}」`;
   return [what, clinicOnly].filter(Boolean).join('。');
 }
 
@@ -282,7 +301,7 @@ const TAKEOVER_OFF_GRID =
  * 卡片上直接寫出來，不等員工填完才說。這裡只看事件自己的時間與診所已經占用的
  * 時段；有沒有營業與別人剛約走，建立預約時由伺服器判定。
  */
-export function takeoverBlock(candidate, availability) {
+export function takeoverBlock(candidate, availability, now = Date.now()) {
   const { startsAt, endsAt, titlePrefill } = candidate;
   if (startsAt === null || endsAt === null)
     return {
@@ -293,6 +312,12 @@ export function takeoverBlock(candidate, availability) {
   const end = Date.parse(endsAt);
   if (Number.isNaN(start) || Number.isNaN(end))
     return { reason: '這一格的時間讀不出來。', next: TAKEOVER_NEXT };
+  if (start <= now)
+    return {
+      past: true,
+      reason: '這個時間已經過了。',
+      next: `不用補登的話，請按「${titlePrefill ? '不新增預約' : '標記已處理'}」。`
+    };
   if (end - start !== SLOT_DURATION_MINUTES * 60_000)
     return {
       reason: `這一格不是 ${SLOT_DURATION_MINUTES} 分鐘。`,
@@ -307,9 +332,15 @@ export function takeoverBlock(candidate, availability) {
       reason: `標題寫${KIND_WORDS[kind]}，但${TAKEOVER_OFF_GRID}`,
       next: '請到 Google 日曆改時間或標題，或改用「建立預約」另外約。'
     };
+  // 讀不到已約的時段：不能當成沒有人約。
+  if (availability === undefined)
+    return {
+      reason: '現在讀不到哪些時段已經約了。',
+      next: '請按「重新讀取」再試一次。'
+    };
   // 初診與回診的時段在時鐘上本來就會重疊（SLOT_MINUTE_MARKS），各約各的：只有同一個
   // 開始時間才是被約走。不開放的時間則碰到一點就不能約。
-  const used = (availability?.blocks ?? []).find((block) => {
+  const used = availability.blocks.find((block) => {
     const from = Date.parse(block.startsAt);
     return block.kind === 'busy'
       ? from < end && Date.parse(block.endsAt) > start
@@ -325,28 +356,6 @@ export function takeoverBlock(candidate, availability) {
         reason: '這個時段已經有人約了。',
         next: '請改用「建立預約」約別的時段，或到 Google 日曆改成別的時間。'
       };
-}
-
-/** 日曆來源名稱是設定時寫入的英文時，改用中文說明（不改存的資料）。 */
-export function sourceLabel(source) {
-  if (/[\u4e00-\u9fff]/.test(String(source.displayName ?? '')))
-    return source.displayName;
-  return source.active
-    ? '診所測試日曆'
-    : source.previous
-      ? '上一個測試日曆'
-      : '備用測試日曆';
-}
-
-/** 整份清單的來源名稱：同名的依清單順序加序號（「備用測試日曆 1」），切換時分得出來。 */
-export function sourceLabels(sources) {
-  const labels = sources.map(sourceLabel);
-  const seen = new Map();
-  return labels.map((label) => {
-    if (labels.filter((item) => item === label).length < 2) return label;
-    seen.set(label, (seen.get(label) ?? 0) + 1);
-    return `${label} ${seen.get(label)}`;
-  });
 }
 
 function textNode(tag, className, text) {
