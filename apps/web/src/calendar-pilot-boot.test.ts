@@ -14,6 +14,7 @@ import {
   normalizeTotpCode,
   signInErrorMessage
 } from './calendar-pilot-boot.js';
+import { totpHelp } from './totp-help.js';
 
 function backendWith(overrides = {}) {
   return {
@@ -586,5 +587,92 @@ describe('obtainFreshIdToken (F-W12-32 wrong account and late cancel)', () => {
       })
     ).rejects.toThrow('請先登入');
     expect(popup).not.toHaveBeenCalled();
+  });
+});
+
+describe('start-up and first-time setup messages', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  function page(secondRead: () => Promise<unknown>, values = {}) {
+    const run = bootHarness({ values });
+    const append = vi.fn();
+    const status = { textContent: '', append };
+    const add = vi.fn();
+    vi.stubGlobal('document', {
+      documentElement: { classList: { add, remove: vi.fn() } },
+      getElementById: () => status,
+      createElement: () => new EventTarget()
+    });
+    vi.stubGlobal('fetch', vi.fn(secondRead));
+    return { run, status, append, add };
+  }
+  const failures = [
+    ['the network drops', () => Promise.reject(new TypeError('offline'))],
+    ['it answers 503', () => Promise.resolve({ ok: false, status: 503 })],
+    [
+      'the body is unreadable',
+      () =>
+        Promise.resolve({
+          ok: true,
+          json: () => Promise.reject(new SyntaxError('<html>'))
+        })
+    ]
+  ] as const;
+
+  it.each(failures)('offers a reload when %s', async (_label, read) => {
+    const { run, status, append, add } = page(read);
+    await run.boot();
+    expect(status.textContent).toBe('工作臺打不開，請檢查網路後重新整理');
+    expect(append).toHaveBeenCalledOnce();
+    expect(add).not.toHaveBeenCalled();
+    expect(run.ops.mountRoot).not.toHaveBeenCalled();
+  });
+
+  // 沒有經過 /me 驗證，工作臺不會顯示；只加 synthetic-workbench-ready 會整頁空白。
+  it.each(failures)(
+    'offers a reload and keeps the session of a signed-in person when %s',
+    async (_label, read) => {
+      const { run, status, append, add } = page(read, {
+        calPilotCsrf: 'synthetic_csrf'
+      });
+      await run.boot();
+      expect(status.textContent).toBe('工作臺打不開，請檢查網路後重新整理');
+      expect(append).toHaveBeenCalledOnce();
+      expect(add).not.toHaveBeenCalled();
+      expect(run.storage.getItem('calPilotCsrf')).toBe('synthetic_csrf');
+    }
+  );
+
+  it('leaves the page to the sign-out card when sign-out starts meanwhile', async () => {
+    const { run, append, add } = page(() => {
+      run.storage.setItem('calPilotOut', '1');
+      return Promise.reject(new TypeError('offline'));
+    });
+    await run.boot();
+    expect(append).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith('synthetic-workbench-ready');
+  });
+
+  const setupFailure = (code: string) =>
+    Object.assign(new Error('raw'), { code, totpEnrollment: true });
+
+  it.each(['auth/invalid-verification-code', 'auth/code-expired'])(
+    'says to delete the old entry first after %s during setup',
+    (code) => {
+      expect(signInErrorMessage(setupFailure(code))).toBe(
+        '驗證器沒有設定成功，因為驗證碼不對或已經過期。請先刪掉驗證器裡原本的「一森渼」，再登入一次，加入畫面上的新金鑰。'
+      );
+    }
+  );
+
+  it('keeps the cause and adds the advice for other setup failures', () => {
+    expect(
+      signInErrorMessage(setupFailure('auth/network-request-failed'))
+    ).toBe(
+      '網路斷了。請確認網路，再登入一次。如果畫面出現新的金鑰，請先刪掉驗證器裡原本的「一森渼」，再加入新的。'
+    );
+    expect(totpHelp).toContain('請先刪掉 App 裡原本的「一森渼」');
   });
 });

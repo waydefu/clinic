@@ -1,0 +1,270 @@
+{
+  "activation_copy_pages": {
+    "codecs": [
+      "apps/worker/src/calendar-sync/calendar-pilot-activation.ts#parseCalendarActivationReceipt"
+    ]
+  },
+  "announcements": {
+    "codecs": [
+      "apps/api/src/announcement/announcement.repository-port.ts#parseStoredAnnouncement"
+    ]
+  },
+  "appointments": {
+    "codecs": [
+      "packages/domain/src/appointment-transition.ts#parseAppointmentSnapshot"
+    ],
+    "note": "清單、聯絡、未送達、標題、封存、對帳與日曆同步只取用到的欄位，逐欄查型別，不走整份解析。"
+  },
+  "audit_events": {
+    "codecs": ["packages/contracts/src/audit.ts#AuditEventV2Schema"],
+    "note": "只有發布班表的重送會讀，其他都是寫入。"
+  },
+  "authorization_denial_events": {
+    "exception": "只寫不讀。"
+  },
+  "bd_export_chunks": {
+    "codecs": [
+      "packages/contracts/src/business-delivery-storage.ts#BusinessExportChunkRecordSchema"
+    ]
+  },
+  "bd_export_jobs": {
+    "codecs": [
+      "apps/api/src/firestore/business-delivery-export.repository.ts#decodeStoredExportJob"
+    ]
+  },
+  "bd_export_log": {
+    "exception": "只寫不讀。"
+  },
+  "bd_milestone_acknowledgement_log": {
+    "exception": "只寫不讀。"
+  },
+  "bd_milestones": {
+    "codecs": [
+      "packages/contracts/src/business-delivery-storage.ts#BusinessMilestoneRecordSchema",
+      "packages/contracts/src/business-delivery-storage.ts#BusinessFirstEligibleUseRecordSchema"
+    ],
+    "note": "缺漏標記的文件只看存在與否。"
+  },
+  "bd_retention_log": {
+    "codecs": [
+      "packages/contracts/src/business-delivery-storage.ts#BusinessRetentionLogRecordSchema"
+    ],
+    "note": "每晚對帳只取病患編號、時間與合併來源，逐欄查型別。"
+  },
+  "bd_termination_export_receipts": {
+    "exception": "只看文件存在與否，不讀內容。"
+  },
+  "bd_termination_log": {
+    "codecs": [
+      "packages/contracts/src/business-delivery-storage.ts#BusinessTerminationOperationLogRecordSchema"
+    ]
+  },
+  "bd_terminations": {
+    "codecs": [
+      "packages/contracts/src/business-delivery-storage.ts#BusinessTerminationRecordSchema"
+    ]
+  },
+  "bd_usage_events": {
+    "exception": "沒有匯出的 schema：唯一的讀取處在 business-delivery.repository.ts，由同檔未匯出的 isUsageEvent 逐欄檢查並比對文件編號，讀不懂就整份月報失敗。"
+  },
+  "calendar_event_takeover_events": {
+    "codecs": [
+      "packages/contracts/src/calendar-takeover.ts#CalendarTakeoverClaimRecordSchema"
+    ]
+  },
+  "calendar_event_takeovers": {
+    "codecs": [
+      "packages/contracts/src/calendar-takeover.ts#CalendarTakeoverLinkRecordSchema"
+    ]
+  },
+  "calendar_invariant_runs": {
+    "codecs": [
+      "packages/contracts/src/worker.ts#InternalTestOutboxInvariantsResponseSchema"
+    ],
+    "note": "讀取處用它去掉 purgeAt 後的版本。"
+  },
+  "calendar_pilot_appointments": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotAppointmentRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotAppointmentIdentityRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotRuntimeAppointmentRecordSchema"
+    ]
+  },
+  "calendar_pilot_audit_events": {
+    "exception": "只寫不讀；衝突紀錄寫入前只看同編號的文件存在與否。"
+  },
+  "calendar_pilot_availability_blocks": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotAvailabilityRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotAvailabilityOverlapRecordSchema"
+    ]
+  },
+  "calendar_pilot_candidates": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotCandidateRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotCandidateSyncRecordSchema"
+    ],
+    "note": "診所審核與「被新版取代」的更新只取用到的欄位，逐欄查型別。"
+  },
+  "calendar_pilot_configuration": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotConfigurationRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotSourceConfigurationSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotLeaseConfigurationRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotRuntimeConfigurationRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotHealthRecordSchema"
+    ]
+  },
+  "calendar_pilot_idempotency": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotIdempotencyRecordSchema"
+    ]
+  },
+  "calendar_pilot_lease_recovery": {
+    "exception": "沒有整份 schema：只讀 lastAutoUnlockAt 一個時間欄位，經 UTC 時間檢查；讀不懂就不自動解鎖並告警。"
+  },
+  "calendar_pilot_mirrors": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotMirrorRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotMirrorReviewRecordSchema"
+    ]
+  },
+  "calendar_pilot_outbox": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotRuntimeJobRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotJobSelectionRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotJobLeaseRecordSchema"
+    ]
+  },
+  "calendar_pilot_patient_guards": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotGuardRecordSchema"
+    ]
+  },
+  "calendar_pilot_patients": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotEnabledRecordSchema",
+      "packages/contracts/src/calendar-sync.ts#SyntheticPatientSummarySchema"
+    ]
+  },
+  "calendar_pilot_preflights": {
+    "codecs": [
+      "packages/contracts/src/calendar-sync.ts#CalendarSourcePreflightResponseSchema"
+    ]
+  },
+  "calendar_pilot_projections": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotParsedEntrySchema"
+    ],
+    "note": "先比對 kind 是否為 busy，再組成項目檢查。"
+  },
+  "calendar_pilot_sessions": {
+    "codecs": [
+      "apps/api/src/auth/step-up/step-up-records.ts#SessionIdentitySchema",
+      "apps/api/src/auth/step-up/step-up-records.ts#SessionStepUpSchema"
+    ],
+    "note": "登入驗證由 calendar-pilot-session.ts 未匯出的 storedSessionRecord 逐欄檢查。"
+  },
+  "calendar_pilot_sources": {
+    "codecs": [
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotSourceRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotSourceSummaryRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotSyncStateRecordSchema",
+      "packages/contracts/src/calendar-storage.ts#CalendarPilotEnabledRecordSchema"
+    ]
+  },
+  "calendar_watch_channels": {
+    "codecs": [
+      "apps/worker/src/calendar-sync/watch-channel.ts#parseWatchChannelRecord"
+    ]
+  },
+  "consultants": {
+    "codecs": [
+      "apps/api/src/consultants/consultant.repository-port.ts#parseStoredConsultant"
+    ]
+  },
+  "follow_ups": {
+    "codecs": [
+      "packages/contracts/src/follow-ups.ts#FollowUpDecisionSchema",
+      "apps/worker/src/outbox-processor.ts#resolveFollowUpReminderProjection"
+    ],
+    "note": "沒有整份 schema：決定與到期時間逐欄檢查；修改決定時由 follow-up-decision.ts 未匯出的 followUpSnapshotOf 檢查。"
+  },
+  "idempotency_keys": {
+    "codecs": [
+      "packages/contracts/src/idempotency.ts#IdempotencyRecordV1Schema"
+    ]
+  },
+  "outbox_jobs": {
+    "codecs": ["packages/domain/src/outbox.ts#parseOutboxSnapshot"],
+    "note": "未送達清單、每晚對帳與同步前的查詢只取用到的欄位，逐欄檢查。"
+  },
+  "patient_booking_guards": {
+    "codecs": [
+      "packages/domain/src/booking-transaction.ts#parsePatientBookingGuard"
+    ]
+  },
+  "patient_follow_up_states": {
+    "codecs": [
+      "packages/domain/src/follow-up.ts#resolveEffectiveFollowUpState",
+      "packages/domain/src/follow-up.ts#followUpActivePointerId"
+    ]
+  },
+  "patient_lookup_index_v2": {
+    "codecs": [
+      "packages/contracts/src/patient-storage.ts#PatientLookupRecordSchema"
+    ],
+    "note": "永久刪除、合併與日曆同步只取字串編號。"
+  },
+  "patients": {
+    "codecs": ["packages/contracts/src/patient-storage.ts#PatientRecordSchema"],
+    "note": "顯示、搜尋、封存、匯出與日曆標題只取用到的欄位，逐欄查型別。"
+  },
+  "phone_booking_guards": {
+    "codecs": [
+      "packages/domain/src/phone-booking-guard.node.ts#planPhoneBookingGuard"
+    ],
+    "note": "釋放時只取以 array-contains-any 查到的編號清單，移除相符的編號。"
+  },
+  "rate_limit_state": {
+    "codecs": [
+      "packages/contracts/src/business-delivery-storage.ts#RateLimitStateRecordSchema"
+    ]
+  },
+  "return_sessions": {
+    "codecs": [
+      "packages/contracts/src/patient-storage.ts#ReturnSessionRecordSchema"
+    ]
+  },
+  "schedules": {
+    "codecs": [
+      "packages/domain/src/published-schedule.ts#parsePublishedScheduleSnapshot"
+    ]
+  },
+  "slots": {
+    "codecs": ["packages/domain/src/booking-transaction.ts#parseSlotSnapshot"]
+  },
+  "staff_step_up_attempts": {
+    "codecs": [
+      "apps/api/src/auth/step-up/step-up-records.ts#AttemptRecordSchema"
+    ]
+  },
+  "staff_step_up_audit": {
+    "exception": "只寫不讀。"
+  },
+  "staff_step_up_factors": {
+    "codecs": [
+      "apps/api/src/auth/step-up/step-up-records.ts#FactorRecordSchema"
+    ]
+  },
+  "staff_step_up_pending": {
+    "codecs": [
+      "apps/api/src/auth/step-up/step-up-records.ts#PendingRecordSchema"
+    ]
+  },
+  "staff_step_up_permits": {
+    "codecs": [
+      "apps/api/src/auth/step-up/step-up-records.ts#PermitRecordSchema"
+    ]
+  }
+}

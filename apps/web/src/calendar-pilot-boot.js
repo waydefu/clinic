@@ -31,11 +31,24 @@ const SIGN_IN_ERROR_MESSAGES = Object.freeze({
   'auth/user-cancelled': CLOSED_WINDOW_MESSAGE
 });
 
+const SETUP_CODE_ERRORS = [
+  'auth/invalid-verification-code',
+  'auth/code-expired'
+];
+
 /**
  * 登入卡只顯示中文。試點與 API 的訊息本來就是中文；Firebase SDK 與瀏覽器的英文
  * 原文（例如 `Firebase: Error (auth/...)`、`Failed to fetch`）一律換成固定文字。
  */
 export function signInErrorMessage(error) {
+  if (error?.totpEnrollment !== true) return causeMessage(error);
+  // 第一次設定沒成功：下次會拿到新金鑰，驗證器裡的舊項目要先刪掉。
+  return SETUP_CODE_ERRORS.includes(error.code)
+    ? '驗證器沒有設定成功，因為驗證碼不對或已經過期。請先刪掉驗證器裡原本的「一森渼」，再登入一次，加入畫面上的新金鑰。'
+    : `${causeMessage(error)}如果畫面出現新的金鑰，請先刪掉驗證器裡原本的「一森渼」，再加入新的。`;
+}
+
+function causeMessage(error) {
   const code = typeof error?.code === 'string' ? error.code : '';
   if (Object.hasOwn(SIGN_IN_ERROR_MESSAGES, code))
     return SIGN_IN_ERROR_MESSAGES[code];
@@ -84,6 +97,8 @@ export const WRONG_ACCOUNT_MESSAGE =
  * - 選到另一個帳號：不存、不回傳，並呼叫 onWrongAccount 結束登入。這時 Firebase 已經
  *   換成那個帳號，所以取消或中途失敗也要先比對，不能只回「已取消」。
  * - Google 視窗完成前就收到 reauth-cancel：直接拒絕，不開驗證碼框、不存。
+ * - 驗證碼框取消後，送出的登入仍可能完成：mfa 的第二個參數讓它在登入完成時
+ *   當場再比對一次帳號。結束登入只會執行一次。
  */
 export async function obtainFreshIdToken({
   actorId,
@@ -103,24 +118,30 @@ export async function obtainFreshIdToken({
   };
   const cancelledError = () => new Error('已取消重新登入');
   events.addEventListener('beauessence:reauth-cancel', onCancel);
+  let mismatch;
+  const assertSameAccount = (uid) => {
+    if (uid === actorId) return;
+    if (mismatch === undefined) {
+      mismatch = Object.assign(new Error('reauth account mismatch'), {
+        userMessage: WRONG_ACCOUNT_MESSAGE
+      });
+      reuse.clear();
+      onWrongAccount();
+    }
+    throw mismatch;
+  };
   const attempt = async () => {
     try {
       return await popup();
     } catch (error) {
       if (error?.code !== 'auth/multi-factor-auth-required') throw error;
       if (cancelled) throw cancelledError();
-      return mfa(error);
+      return mfa(error, assertSameAccount);
     }
   };
   try {
     const [result] = await Promise.allSettled([attempt()]);
-    if (user.uid !== actorId) {
-      reuse.clear();
-      onWrongAccount();
-      throw Object.assign(new Error('reauth account mismatch'), {
-        userMessage: WRONG_ACCOUNT_MESSAGE
-      });
-    }
+    assertSameAccount(user.uid);
     if (cancelled) throw cancelledError();
     if (result.status === 'rejected') throw result.reason;
     reuse.save(actorId, result.value);
@@ -160,6 +181,21 @@ function failPendingReauthentication() {
   }
 }
 
+/** 開機檔案或登入元件載入失敗：在開機狀態區說明，並提供重新整理。 */
+export function showBootFailure() {
+  const status = document.getElementById?.('cal-pilot-boot-status');
+  if (!status) return;
+  // 這個 class 會把開機狀態區藏起來。
+  document.documentElement.classList.remove('calendar-pilot-active');
+  status.textContent = '工作臺打不開，請檢查網路後重新整理';
+  const button = document.createElement('button');
+  button.type = 'button';
+  button.className = 'button button-primary';
+  button.textContent = '重新整理';
+  button.addEventListener('click', () => location.reload());
+  status.append(button);
+}
+
 /**
  * CAL-PILOT 開機順序：先確認伺服器設定，再由伺服器 /me 驗證身分，驗證通過才交給
  * 工作臺或 Calendar 介面；登出進行中或驗證世代改變時一律停手。
@@ -192,21 +228,32 @@ export async function bootCalendarPilot(ops) {
     credentials: 'same-origin',
     headers: { Accept: 'application/json' }
   }).catch(() => undefined);
-  if (configResponse?.ok !== true) {
+  const config =
+    configResponse?.ok === true
+      ? await configResponse.json().catch(() => undefined)
+      : undefined;
+  const superseded =
+    bootGeneration !== calendarPilotAuthenticationGeneration() ||
+    isCalendarPilotLogoutInProgress(sessionStorage);
+  if (config === undefined) {
     failPendingReauthentication();
-    document.documentElement.classList.add('synthetic-workbench-ready');
+    // 登出進行中由重試登出的說明卡接手；其他情況（含已登入）都沒有東西可顯示。
+    if (superseded)
+      document.documentElement.classList.add('synthetic-workbench-ready');
+    else showBootFailure();
     return;
   }
-  if (
-    bootGeneration !== calendarPilotAuthenticationGeneration() ||
-    isCalendarPilotLogoutInProgress(sessionStorage)
-  )
-    return;
-  const config = await configResponse.json();
+  if (superseded) return;
   const calendarPilotWorkbench = wantsCalendarPilotOverlay(location.search);
   document.documentElement.classList.add('calendar-pilot-active');
   ops.mountRoot();
-  const auth = ops.initializeAuth(config);
+  let auth;
+  try {
+    auth = ops.initializeAuth(config);
+  } catch (error) {
+    failPendingReauthentication();
+    throw error;
+  }
   ops.registerReauthBridge();
   window.__beauessenceReauthBridgeFailed = false;
   window.__beauessenceReauthBridgeReady = true;
@@ -251,10 +298,9 @@ export async function bootCalendarPilot(ops) {
   }
   try {
     await ops.awaitFirstAuthState(auth);
-  } catch {
+  } catch (error) {
     failPendingReauthentication();
-    document.documentElement.classList.add('synthetic-workbench-ready');
-    return;
+    throw error;
   }
   try {
     const result = await ops.completeGoogleSignIn();
