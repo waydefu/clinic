@@ -418,6 +418,7 @@ export function createLatestGuard() {
 
 // 與伺服器的上限一致（合作終止清單、找患者）；達到時畫面註明還有沒列出來的。
 const LIST_LIMIT = 20;
+const EXPORTS_FAILED = '最近的匯出讀不到，請再讀一次匯出清單';
 
 // 月用量：兩個大數字（預約建立數、員工人數），其餘一兩句話。不顯示任何金額。
 function monthStatus(data) {
@@ -448,6 +449,14 @@ function monthStatus(data) {
     )
   );
   return box;
+}
+
+/** 下個月的同一天；沒有那一天就是月底（同伺服器算尾款最早可確認日的方式）。 */
+export function monthAfter(day) {
+  const [year, month, date] = day.split('-');
+  const next = new Date(Date.UTC(year, month, date));
+  if (next.getUTCDate() !== Number(date)) next.setUTCDate(0);
+  return next.toISOString().slice(0, 10);
 }
 
 function milestoneText(value) {
@@ -948,8 +957,17 @@ export function initializeBusinessView({
         const launchDate = input('date', 'launchDate');
         const evidenceRef = evidenceInput();
         const submit = submitButton('重新登入並確認正式上線日');
+        // 確認後不能更正：先寫出會算成哪一天，年份或月份選錯才看得出來。
+        const preview = element('p', 'result-summary');
+        launchDate.addEventListener('input', () => {
+          const day = launchDate.value;
+          preview.textContent =
+            day &&
+            `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。`;
+        });
         form.append(
           makeField('正式上線日', launchDate, '確認後不能更正。'),
+          preview,
           makeField(EVIDENCE_LABEL, evidenceRef),
           submit
         );
@@ -1736,11 +1754,10 @@ export function initializeBusinessView({
       ({ exports: jobs } = await api('/v1/business-delivery/exports'));
     } catch {
       if (!disposed && isLatest()) {
-        const failed = '最近的匯出讀不到，請再讀一次匯出清單';
-        recentExports.replaceChildren(new Option(failed, ''));
+        recentExports.replaceChildren(new Option(EXPORTS_FAILED, ''));
         exportRetry.hidden = false;
-        exportListStatus.textContent = failed;
-        return failed;
+        exportListStatus.textContent = EXPORTS_FAILED;
+        return true;
       }
       return;
     }
@@ -1772,8 +1789,9 @@ export function initializeBusinessView({
   // 報讀走整頁唯一的狀態列；這一區的文字只給看的人。
   exportRetry.addEventListener('click', async () => {
     exportListStatus.textContent = '讀取中…';
-    const failed = await loadRecentExports();
-    if (failed) setStatus(failed, 'error');
+    if (await loadRecentExports()) setStatus(EXPORTS_FAILED, 'error');
+    // 讀到了就收掉這一句；別的訊息留著。
+    else if (status.textContent === EXPORTS_FAILED) setStatus('');
   });
   receiptKind.addEventListener('change', updateAcknowledgementFields);
   updateAcknowledgementFields();
