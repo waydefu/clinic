@@ -247,12 +247,22 @@ describe('planTakeoverProbe', () => {
     ).toEqual({ action: 'manual', reason: 'not_ours' });
   });
 
+  it('removes our event even when staff made it all-day: it is still one cell', () => {
+    expect(
+      planTakeoverProbe({
+        ...base,
+        step: 'remove',
+        probe: found({ ours: true, allDay: true })
+      })
+    ).toEqual({ action: 'delete', ifMatch: '"e_now"' });
+  });
+
   it('never removes an event staff made recurring', () => {
     const probe = found({ ours: true, recurring: true });
     for (const linkState of ['pending', 'taken_over'] as const)
       expect(
         planTakeoverProbe({ ...base, linkState, step: 'remove', probe })
-      ).toEqual({ action: 'manual', reason: 'recurring_or_all_day' });
+      ).toEqual({ action: 'manual', reason: 'delete_blocked' });
     expect(
       planTakeoverProbe({
         ...base,

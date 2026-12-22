@@ -231,8 +231,9 @@ export function planTakeoverProbe(input: {
       return { action: 'delete', ifMatch: probe.etag };
     // Staff already have the notice; writing it again would bring it back.
     if (input.linkState === 'manual_required') return { action: 'none' };
-    // Staff made it repeat: the series is more than the cell of this booking.
-    if (probe.ours) return { action: 'manual', reason: 'recurring_or_all_day' };
+    // Staff made it repeat: the series is more than the cell of this booking,
+    // so they are asked to delete it themselves.
+    if (probe.ours) return { action: 'manual', reason: 'delete_blocked' };
     // A pending link whose event carries no marker never wrote it: the
     // hand-made event is still there, untouched, and a person must know.
     return {

@@ -718,7 +718,7 @@ describe('removal of a taken-over event (O11)', () => {
     expect(google.events.has(HAND_ID)).toBe(true);
     expect(links.data).toMatchObject({
       state: 'manual_required',
-      manualReason: 'recurring_or_all_day'
+      manualReason: 'delete_blocked'
     });
   });
 
