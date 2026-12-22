@@ -14,7 +14,7 @@ const google = vi.hoisted(() => ({
   resolved: 0,
   wrongCodes: 0,
   redirectNeedsCode: false,
-  libraryFails: '' as '' | 'start' | 'state'
+  libraryFails: ''
 }));
 const calls = vi.hoisted(() => ({
   ended: [] as string[],
