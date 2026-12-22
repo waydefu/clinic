@@ -3,7 +3,7 @@ import { describe, expect, it } from 'vitest';
 import { FirestoreBusinessRetentionRepository } from './business-delivery-retention.repository.js';
 
 // 工作台找患者：用姓名前綴或電話前綴查 patients，回傳最近一次預約，
-// 並且每次都寫一筆稽核紀錄（只記雜湊與長度，不記搜尋字串）。
+// 並且每次都寫一筆稽核紀錄（只記操作者、時間與筆數，不記搜尋字串、長度或雜湊）。
 const NOW = '2030-10-20T00:00:00.000Z';
 
 const PATIENTS = [
