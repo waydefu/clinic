@@ -149,6 +149,15 @@ beforeEach(async () => {
   );
 });
 
+/** Which rule refused each losing booking: the reason, or the domain code. */
+function rejectionsOf(settled: readonly PromiseSettledResult<unknown>[]) {
+  return settled.flatMap((entry) => {
+    if (entry.status === 'fulfilled') return [];
+    const error = entry.reason as { reason?: string; code?: string };
+    return [error.reason ?? error.code];
+  });
+}
+
 /** An arrival is recorded on the visit's Taipei day (2030-01-02). */
 async function arrive(appointmentId: string, key: string): Promise<void> {
   await repository.transition({
@@ -549,8 +558,10 @@ describe('booking write path in a Firestore transaction', () => {
     expect(
       settled.filter((entry) => entry.status === 'fulfilled')
     ).toHaveLength(1);
-    expect(settled.filter((entry) => entry.status === 'rejected')).toHaveLength(
-      7
+    // One future booking per phone: the phone guard decides here. The patient
+    // guard has its own test below.
+    expect(rejectionsOf(settled)).toEqual(
+      Array(7).fill('PHONE_ACTIVE_BOOKING_LIMIT')
     );
 
     const appointments = await db.collection(COLLECTIONS.appointments).get();
@@ -586,6 +597,65 @@ describe('booking write path in a Firestore transaction', () => {
     expect(outbox.size).toBe(1);
     expect(idempotencyKeys.size).toBe(1);
     expect(reservedRaceSlots).toHaveLength(1);
+  });
+
+  // An arrived visit no longer counts for the phone, and still counts for the
+  // patient (at most two unfinished bookings), so here the patient guard decides.
+  describe('the patient guard, with arrived visits still unfinished', () => {
+    const race = () =>
+      Promise.allSettled(
+        PATIENT_RACE_SLOT_IDS.map((slotId, index) =>
+          repository.reserve(
+            bookingRequest({
+              appointmentId: `appointment_patient_race_${index}`,
+              slotId,
+              idempotencyKey: `idem_patient_race_${index}`
+            })
+          )
+        )
+      );
+    const activeIds = async () =>
+      (
+        await db
+          .collection(COLLECTIONS.patientBookingGuards)
+          .doc('patient_001')
+          .get()
+      ).data()?.['activeAppointmentIds'] as string[];
+
+    it('lets one of many concurrent bookings through after one arrived visit', async () => {
+      await repository.reserve(bookingRequest());
+      await arrive('appointment_001', 'idem_arrive_race_one');
+
+      const settled = await race();
+
+      expect(rejectionsOf(settled)).toEqual(
+        Array(7).fill('DUPLICATE_ACTIVE_BOOKING')
+      );
+      expect(await activeIds()).toHaveLength(2);
+      expect((await db.collection(COLLECTIONS.appointments).get()).size).toBe(
+        2
+      );
+    });
+
+    it('refuses every concurrent booking after two arrived visits', async () => {
+      await repository.reserve(bookingRequest());
+      await arrive('appointment_001', 'idem_arrive_race_one');
+      await repository.reserve(
+        bookingRequest({
+          appointmentId: 'appointment_002',
+          slotId: OTHER_SLOT_ID,
+          idempotencyKey: 'idem_002'
+        })
+      );
+      await arrive('appointment_002', 'idem_arrive_race_two');
+
+      const settled = await race();
+
+      expect(rejectionsOf(settled)).toEqual(
+        Array(8).fill('DUPLICATE_ACTIVE_BOOKING')
+      );
+      expect(await activeIds()).toEqual(['appointment_001', 'appointment_002']);
+    });
   });
 
   it('replays the same idempotency key instead of booking twice', async () => {
