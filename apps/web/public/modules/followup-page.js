@@ -24,6 +24,7 @@ import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
 import { icon } from './icons.js';
 import { escapeHtml, formatTime } from './ui-format.js';
+import { keepFocus } from './workbench-sync.js';
 
 // 回診頁：要聯絡的客人（線上）、還沒登錄醫師指示、醫師要他回診還沒約。
 // admin-bootstrap 打開回診頁或線上登入後才載入；ctx 同 settings-page，state 是 getter。
@@ -214,7 +215,9 @@ function drawContacts(ctx) {
     return;
   }
   pendingDraw = false;
-  host.innerHTML = assertRenderable(html);
+  keepFocus(() => {
+    host.innerHTML = assertRenderable(html);
+  });
   host.dataset.html = html;
 }
 
@@ -404,14 +407,24 @@ export function bindFollowUpPage(ctx) {
     ctx.renderNav();
   };
   // 員工自己按的只換那一列，立刻有反應；別列送到一半的按鈕不會被換掉。
+  const rowNode = (key) =>
+    host.querySelector(`[data-contact-row="${CSS.escape(key)}"]`);
   const redrawRow = (row) => {
-    const find = () =>
-      host.querySelector(`[data-contact-row="${CSS.escape(keyOf(row))}"]`);
-    find().outerHTML = assertRenderable(
+    rowNode(keyOf(row)).outerHTML = assertRenderable(
       contactRowHtml(row, ctx.state, taipeiTodayDate())
     );
     host.dataset.html = '';
-    return find();
+    return rowNode(keyOf(row));
+  };
+  const settleRow = (key) => {
+    if (rowNode(key) === null) return;
+    const row = contacts?.rows.find((item) => keyOf(item) === key);
+    if (row !== undefined) redrawRow(row);
+    else {
+      rowNode(key).remove();
+      host.dataset.html = '';
+    }
+    pendingDraw = true;
   };
   const rowOf = (target) => {
     const key = target.closest('[data-contact-row]')?.dataset.contactRow;
@@ -434,7 +447,9 @@ export function bindFollowUpPage(ctx) {
     }
   };
   const write = async (control, row, send, done) => {
-    writing.add(keyOf(row));
+    const key = keyOf(row);
+    let saved = false;
+    writing.add(key);
     try {
       await ctx.runUiAction({
         control,
@@ -442,15 +457,21 @@ export function bindFollowUpPage(ctx) {
         pendingMessage: '正在記下，請稍候。',
         action: guarded(() => send(row)),
         onSuccess: async () => {
-          forms.delete(keyOf(row));
+          saved = true;
+          forms.delete(key);
           await refreshContacts(ctx, { force: true });
           ctx.message(done, 'success');
-          elements['contact-heading']?.focus({ preventScroll: true });
+          // 已經在填下一位的日期：焦點不搶走。
+          const at = document.activeElement?.closest('[data-contact-row]');
+          if (!editing(host) || at?.dataset.contactRow === key)
+            elements['contact-heading']?.focus({ preventScroll: true });
         },
         failureMessage: (error) => `沒有記下：${error.message}`
       });
     } finally {
-      writing.delete(keyOf(row));
+      writing.delete(key);
+      // 別列還在送出或正在填，整張先不重畫：存好的這一列自己換掉，不能再送一次。
+      if (saved) settleRow(key);
       if (pendingDraw) redraw();
     }
   };
@@ -521,8 +542,9 @@ export function bindFollowUpPage(ctx) {
     }
     const cancel = target.closest('[data-contact-cancel]');
     if (cancel && row) {
+      const { kind } = forms.get(keyOf(row));
       forms.delete(keyOf(row));
-      redrawRow(row);
+      redrawRow(row).querySelector(`[data-contact-outcome="${kind}"]`).focus();
       return;
     }
     const send = target.closest('[data-contact-send]');

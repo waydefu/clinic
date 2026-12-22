@@ -373,10 +373,14 @@ const notePart = (seen) =>
 function catchUp(detail, row, state, appointment, seen, said) {
   const now = signature(state, appointment);
   drawActions(detail, row, state, appointment);
-  if (now === seen) return now;
   const locked = !notesEditable(appointment);
-  // 取消或未到之後被更正回來：備註欄跟著回來。
-  if (!locked && detail.querySelector('.appt-notes') === null) {
+  const notes = detail.querySelector('.appt-notes');
+  // 內容沒變，備註欄該在就在、該收就收：不用動。
+  if (now === seen && locked === (notes === null)) return now;
+  const note = detail.querySelector('[data-card-updated]');
+  // 取消或未到之後被更正回來：備註欄跟著回來，「不能再改」那句收掉。
+  if (!locked && notes === null) {
+    note.hidden = true;
     detail
       .querySelector('[data-card-actions]')
       .insertAdjacentHTML(
@@ -387,7 +391,7 @@ function catchUp(detail, row, state, appointment, seen, said) {
   }
   const typed = noteSync(detail, appointment);
   let text = sameWords(now, seen) ? '' : said;
-  if (locked) detail.querySelector('.appt-notes')?.remove();
+  if (locked) notes?.remove();
   if (typed && locked) {
     text = '這筆預約已取消或未到，備註不能再改；剛才打的備註沒有存。';
   } else if (typed && notePart(now) !== notePart(seen)) {
@@ -395,7 +399,6 @@ function catchUp(detail, row, state, appointment, seen, said) {
     text = `備註${words === '' ? '剛被清空' : `剛被改成「${words}」`}。你打的還沒存，按「儲存」會換掉它。`;
   }
   if (text !== '') {
-    const note = detail.querySelector('[data-card-updated]');
     note.textContent = text;
     note.hidden = false;
   }

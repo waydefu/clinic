@@ -116,13 +116,13 @@ function focusSelector(el) {
   if (el === null || el === document.body) return undefined;
   if (el.id !== '') return `#${CSS.escape(el.id)}`;
   const scope = el.parentElement?.closest(
-    '[data-appointment-card], [data-appointment-forms], form, [id]'
+    '[data-appointment-card], [data-appointment-forms], [data-contact-row], form, [id]'
   );
   if (scope == null) return undefined;
   const own = `${el.localName}${marks(el)}`;
   return `${scope.id === '' ? scope.localName + marks(scope) : `#${CSS.escape(scope.id)}`} ${own}`;
 }
-function keepFocus(redraw) {
+export function keepFocus(redraw) {
   const before = document.activeElement;
   const selector = focusSelector(before);
   redraw();

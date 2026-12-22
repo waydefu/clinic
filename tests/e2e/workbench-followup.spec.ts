@@ -561,10 +561,57 @@ test.describe('followup page: customers to call', () => {
     // 送到一半的那一位不能再送一次。
     await expect(first.locator('[data-contact-send]')).toBeDisabled();
     await first.getByRole('button', { name: '聯絡到了' }).click();
+    const date = second.locator('input[type="date"]');
+    const day = taipeiDay(4);
+    await date.fill(day);
     answer();
     await expect(page.locator('#status')).toContainText('沒接');
-    await expect(second.locator('input[type="date"]')).toBeVisible();
+    // 前一位存好就換成新結果；正在填的這一位，焦點與日期都不動。
+    await expect(first.locator('[data-contact-form]')).toHaveCount(0);
+    await expect(first).toContainText('上次：沒接');
+    await expect(date).toBeFocused();
+    await expect(date).toHaveValue(day);
     expect(server.posted).toHaveLength(1);
+
+    await second.getByRole('button', { name: '先不要' }).press('Enter');
+    await expect(
+      second.getByRole('button', { name: '之後再打' })
+    ).toBeFocused();
+  });
+
+  test('兩位都在送出，先存好的那一位馬上換成新結果，不能再送一次', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      contacts: [contact('appointment_a'), contact('appointment_b')]
+    });
+    await open(page);
+    const answers = new Map<string, () => void>();
+    await page.route('**/v1/contacts/outcome', async (route) => {
+      const { target } = route.request().postDataJSON() as {
+        target: { id: string };
+      };
+      await new Promise<void>((resolve) => answers.set(target.id, resolve));
+      await route.fallback();
+    });
+    const ids = ['appointment_a', 'appointment_b'];
+    for (const id of ids) {
+      await row(page, id).getByRole('button', { name: '沒接' }).click();
+      await row(page, id).getByRole('button', { name: '記下沒接' }).click();
+      await expect.poll(() => answers.has(id)).toBe(true);
+    }
+    const [first, second] = ids.map((id) => row(page, id)) as [
+      ReturnType<typeof row>,
+      ReturnType<typeof row>
+    ];
+    answers.get('appointment_a')!();
+    await expect(first).toContainText('上次：沒接');
+    await expect(first.locator('[data-contact-form]')).toHaveCount(0);
+    await expect(second.locator('[data-contact-send]')).toBeDisabled();
+    answers.get('appointment_b')!();
+    await expect(second).toContainText('上次：沒接');
+    await expect(second.locator('[data-contact-form]')).toHaveCount(0);
+    expect(server.posted).toHaveLength(2);
   });
 
   test('選到一半的下次日期：再按另一位也留著，按下去的當下不會換掉按鈕', async ({
