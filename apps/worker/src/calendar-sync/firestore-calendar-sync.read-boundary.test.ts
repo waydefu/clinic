@@ -412,7 +412,14 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
           {
             id: ref.id,
             exists: created,
-            data: () => (created ? { status: 'confirmed' } : undefined)
+            data: () =>
+              created
+                ? {
+                    status: 'confirmed',
+                    startsAt: createdAt,
+                    bookingKind: 'initial'
+                  }
+                : undefined
           }
         ])
       );
@@ -470,6 +477,58 @@ describe('CAL-PILOT candidate transaction read boundary', () => {
       );
     }
   );
+
+  it('names the unreadable appointment that stops a commit', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    const writes = vi.fn();
+    const stored = { status: 'confirmed', note: 'synthetic private note' };
+    const transaction = {
+      get: (ref: { id: string; path: string }) =>
+        Promise.resolve({
+          id: ref.id,
+          exists: ref.path === 'calendar_pilot_configuration/active',
+          data: () =>
+            ref.path === 'calendar_pilot_configuration/active'
+              ? configuration
+              : undefined
+        }),
+      getAll: (ref: { id: string }) =>
+        Promise.resolve([{ id: ref.id, exists: true, data: () => stored }]),
+      set: writes,
+      create: writes,
+      update: writes
+    };
+    const store = new FirestoreCalendarSyncRepository(
+      {
+        collection: (name: string) => ({
+          doc: (id: string) => ({ id, path: `${name}/${id}` })
+        }),
+        runTransaction: (operation: (tx: unknown) => Promise<void>) =>
+          operation(transaction)
+      } as unknown as Firestore,
+      'synthetic'.repeat(8)
+    );
+    await expect(
+      store.commitSync({
+        ...commit,
+        mutations: commit.mutations.map((mutation) => ({
+          ...mutation,
+          appointmentGuard: { appointmentId: 'synthetic_appointment' }
+        }))
+      })
+    ).rejects.toThrow('Calendar appointment record is unreadable.');
+    expect(writes).not.toHaveBeenCalled();
+    expect(warn.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
+      {
+        severity: 'WARNING',
+        service: 'calendar-pilot-worker',
+        errorCode: 'calendar_record_unreadable',
+        event: 'calendar_sync_clinic_appointment_unreadable',
+        appointmentId: 'synthetic_appointment'
+      }
+    ]);
+    warn.mockRestore();
+  });
 
   const reason = 'legacy_candidate_requires_resync';
   it.each([

@@ -312,7 +312,12 @@ export const CALENDAR_SYNC_UNREADABLE_CODE = 'calendar_record_unreadable';
 /** Names the record kind and the error class only, never its content. */
 export function warnUnreadableRecord(
   event: string,
-  details: { readonly errorName?: string; readonly count?: number } = {}
+  details: {
+    readonly errorName?: string;
+    readonly count?: number;
+    /** Opaque document id, for a record that someone has to repair by hand. */
+    readonly appointmentId?: string;
+  } = {}
 ): void {
   console.warn(
     JSON.stringify({

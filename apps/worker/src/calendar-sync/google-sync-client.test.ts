@@ -395,7 +395,10 @@ describe('GoogleCalendarEventReader', () => {
     { id: 'synthetic', etag: 'v1', status: ['confirmed'] },
     { id: 'synthetic', etag: 'v1', status: ['cancelled'] },
     { id: 'synthetic', etag: 'v1', status: 0 },
-    { id: ' ', etag: 'v1', status: 'confirmed' }
+    { id: ' ', etag: 'v1', status: 'confirmed' },
+    { id: 'synthetic', status: 'tentative' },
+    { id: 'synthetic', etag: ' ', status: 'confirmed' },
+    { id: ' ', status: 'cancelled' }
   ])(
     'drops malformed event %j, counts it and keeps the rest of the page',
     async (item) => {
@@ -411,6 +414,31 @@ describe('GoogleCalendarEventReader', () => {
       await expect(reader.listEvents({})).resolves.toEqual({
         events: [valid],
         malformedEvents: 1,
+        nextSyncToken: 'next-token'
+      });
+    }
+  );
+
+  // Google guarantees only the id of a deleted event:
+  // https://developers.google.com/workspace/calendar/api/v3/reference/events
+  it.each([{}, { etag: '' }, { etag: 42 }])(
+    'keeps a deleted event whose etag is missing (%j), with a fixed stand-in',
+    async (fields) => {
+      const reader = new GoogleCalendarEventReader(
+        'synthetic',
+        () => Promise.resolve('synthetic-token'),
+        () =>
+          Promise.resolve(
+            response({
+              items: [{ id: 'synthetic', status: 'cancelled', ...fields }],
+              nextSyncToken: 'next-token'
+            })
+          )
+      );
+      await expect(reader.listEvents({})).resolves.toEqual({
+        events: [
+          { id: 'synthetic', etag: 'cancelled:synthetic', status: 'cancelled' }
+        ],
         nextSyncToken: 'next-token'
       });
     }
