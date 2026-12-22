@@ -139,14 +139,21 @@ export function contactRowHtml(row, state, today) {
   const call = isCallToday(row, today);
   const open = forms.get(keyOf(row));
   const overdue = row.reason === 'overdue';
+  // 要回診還沒約的：在這裡就能約，不管那次看診多久以前。
+  const bookable =
+    row.reason === 'follow_up_unbooked' &&
+    permissionsOf(state).includes(PERMISSIONS.CREATE_BOOKING);
   const outcomeButton = (outcome) =>
-    `<button class="button${outcome === 'reached' ? ' button-primary' : ' button-tertiary'}" type="button" data-contact-outcome="${outcome}"${open === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
+    `<button class="button${outcome === 'reached' && !bookable ? ' button-primary' : ' button-tertiary'}" type="button" data-contact-outcome="${outcome}"${open === outcome ? ' aria-expanded="true"' : outcome === 'no_answer' || outcome === 'call_later' ? ' aria-expanded="false"' : ''}>${OUTCOME_LABELS[outcome]}</button>`;
   // 主要的在最右邊（拇指側）；畫面順序就是標記順序。
   const acts = overdue
     ? `<button class="button button-tertiary" type="button" data-contact-go="${escapeHtml(row.appointmentId ?? row.target.id)}">去處理這一筆</button>`
     : ['do_not_contact', 'call_later', 'no_answer', 'reached']
         .map(outcomeButton)
-        .join('');
+        .join('') +
+      (bookable
+        ? `<button class="button button-primary" type="button" data-contact-outcome="book" aria-label="幫${escapeHtml(patient.name ?? '這位客人')}約回診">約回診</button>`
+        : '');
   return `<li class="contact-row${call ? ' is-today' : ''}" data-contact-row="${escapeHtml(keyOf(row))}"><div class="contact-who"><b>${escapeHtml(patient.name ?? '這位客人')}</b>${telLink(patient.phone)}${row.patientFlagged ? '<span class="contact-flag">要注意</span>' : ''}</div><p class="contact-why">${statusIcon(REASON_STATUS[row.reason] ?? 'overdue')}${partsHtml(contactReasonParts(row))}</p><div class="contact-meta"><span>上次：${escapeHtml(lastResultText(row))}</span>${row.nextCallOn ? `<span>下次：${escapeHtml(dayText(row.nextCallOn))}</span>` : ''}${ownerHtml(row, state)}${call ? '<span class="contact-today">今天要打</span>' : ''}</div><div class="contact-acts">${acts}</div>${open === undefined ? '' : formHtml(row, open, today)}</li>`;
 }
 
@@ -425,6 +432,18 @@ export function bindFollowUpPage(ctx) {
     if (go) return ctx.goToAppointment(go.dataset.contactGo);
     const outcomeButton = target.closest('[data-contact-outcome]');
     const row = rowOf(target);
+    if (outcomeButton?.dataset.contactOutcome === 'book' && row) {
+      try {
+        (await import('./booking-page.js')).bookContact(row);
+      } catch {
+        return ctx.message(
+          '建立預約沒有載入，請重新載入頁面後再試一次。',
+          'error'
+        );
+      }
+      window.location.hash = 'booking-section';
+      return;
+    }
     if (outcomeButton && row) {
       const outcome = outcomeButton.dataset.contactOutcome;
       if (outcome === 'no_answer' || outcome === 'call_later') {
