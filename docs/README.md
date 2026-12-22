@@ -157,6 +157,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 
 - [UI/UX 重設計計畫（2026-09-07）](design/2026-09-07-ui-ux-redesign-plan.md) — scope, invariants, files, review dependencies, verification and rollback for the owner-requested redesign PR
 
+- [設計語言](design/design-language.md) — 三個介面的設計主張、招牌與各元素的角色（字、顏色、版面、圖示、空白畫面、錯誤語氣、主題、動效）；怎麼量看下一條
 - [第一期三個介面的美術與版面標準](design/art-layout-standard.md) — 預約頁、工作臺、日曆審核，手機優先；逐條準則判定、證據類別與嚴重度，不打總分；`ui-art` 技能照這份審查
 - [診所官網的美術、版面與醫療廣告標準](design/official-site-standard.md) — 官網的驗收標準（廠商維護）；醫療廣告不合格一律 P1
 - [官網廠商交接包](design/official-site-vendor-handover.md) — 官網與預約頁的一致項目（SITE-H）與廠商驗收清單 22 項；不含診所私有資料、價格或合約
