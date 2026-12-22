@@ -584,6 +584,11 @@ export function bookContact(row) {
   };
 }
 
+/** 這一頁還沒畫出來就換到別頁或登出：那位客人不留到下一次打開。 */
+export const forgetContact = () => {
+  waiting = undefined;
+};
+
 /** 系統裡的看診紀錄 → 表單要帶的內容；沒有這筆或沒有回診指示時是 undefined。 */
 function fromVisit(state, sourceId) {
   const source = state.appointments.find((item) => item.id === sourceId);

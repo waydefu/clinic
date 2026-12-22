@@ -742,6 +742,27 @@ test.describe('followup page: booking from the call list', () => {
       await expect.poll(() => server.reads.contacts).toBeGreaterThan(reads);
     });
 
+  test('建立預約還沒載好就離開：之後再打開，不會冒出那位客人', async ({
+    page
+  }) => {
+    await serve(page, { contacts: [LONG_AGO], rows: [] });
+    await open(page);
+    const styles = /workbench-booking[^/]*\.css$/u;
+    await page.route(styles, (route) => route.abort());
+    await followRow(page, 'patient_c')
+      .getByRole('button', { name: '幫林雅婷約回診' })
+      .click();
+    await expect(page.locator('#booking-loading')).toContainText('無法載入');
+    await showPanel(page, 'overview');
+    await page.unroute(styles);
+    await showPanel(page, 'booking-section');
+    await expect(page.locator('#booking-name')).toBeVisible();
+    await expect(page.locator('#booking-loading')).toBeEmpty();
+    await expect(page.locator('#booking-returning')).not.toContainText(
+      '林雅婷'
+    );
+  });
+
   test('建立預約填到一半時先問；之後自己打開建立預約，不會又冒出那位客人', async ({
     page
   }) => {

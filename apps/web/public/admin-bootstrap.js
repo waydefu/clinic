@@ -987,6 +987,7 @@ const rowControl = (row) =>
 
 /** 登出、換帳號：各頁填到一半的內容都不留給下一個人。 */
 function forgetDrafts() {
+  bookingModule?.forgetContact();
   booking?.resetBooking(bookingContext);
   cardModule?.forgetCards();
   keptCards.clear();
@@ -1683,6 +1684,7 @@ function tickToday() {
 
 // 建立預約頁：程式與樣式打開那一頁才載入（同回診頁、設定頁）。
 let booking;
+let bookingModule; // 樣式還沒好也有；booking 要兩樣都好才有。
 let bookingLoading;
 const bookingContext = {
   back: () => {
@@ -1731,6 +1733,7 @@ function loadBooking() {
     let page;
     try {
       page = await import('./modules/booking-page.js');
+      bookingModule = page;
       await page.loadBookingStyles();
     } catch {
       // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
@@ -1810,8 +1813,10 @@ function drawPanel(id) {
   const entered = activePanel !== id;
   if (entered) {
     previousPanel = activePanel;
-    if (previousPanel === 'booking-section')
+    if (previousPanel === 'booking-section') {
+      bookingModule?.forgetContact();
       booking?.dropTakeover(bookingContext);
+    }
   }
   activePanel = id;
   if (state?.session?.authenticated === true) PANEL_DRAW[id]?.(entered);
