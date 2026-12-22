@@ -4,12 +4,14 @@ import { dirname, join } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import process from 'node:process';
 
+import { checkCollections } from './population-checks/collections.mjs';
 import { checkEndpoints } from './population-checks/endpoints.mjs';
 import { checkRoleLiterals } from './population-checks/role-literals.mjs';
 
 // 母體檢查：不是檢查某一個檔案寫得對不對，而是檢查「每一個」該被檢查的東西
-// 都被檢查了——每個端點都接了輸入／輸出契約、每個角色字串都出自單一來源。
-// 掃到 0 個端點或 0 個檔案算失敗，避免檢查空轉卻亮綠燈。
+// 都被檢查了——每個端點都接了輸入／輸出契約、每個角色字串都出自單一來源、
+// 每個 Firestore collection 都登記了讀進來時用什麼檢查。
+// 掃到 0 個端點、collection 或檔案算失敗，避免檢查空轉卻亮綠燈。
 // 規則與例外清單：scripts/population-checks/*.json；說明見
 // docs/governance/safety-floor-map.md。
 
@@ -98,6 +100,14 @@ async function main() {
     });
   failures.push(...literals.violations);
 
+  const collections = checkCollections({
+    files: sources,
+    registry: await readJson(
+      'scripts/population-checks/collection-registry.json'
+    )
+  });
+  failures.push(...collections.violations);
+
   if (failures.length > 0) {
     console.error('Population check failed:');
     for (const { at, rule, fix } of failures)
@@ -106,7 +116,7 @@ async function main() {
     return;
   }
   console.log(
-    `Population check passed: ${endpoints.endpoints} endpoints in ${endpoints.controllers} controllers (${endpoints.exceptionsUsed} exceptions); ${literals.total} role literals in ${literals.allowlisted} allowlisted files (${literals.files} files scanned).`
+    `Population check passed: ${endpoints.endpoints} endpoints in ${endpoints.controllers} controllers (${endpoints.exceptionsUsed} exceptions); ${literals.total} role literals in ${literals.allowlisted} allowlisted files (${literals.files} files scanned); ${collections.collections} Firestore collections (${collections.exceptions} exceptions).`
   );
 }
 
