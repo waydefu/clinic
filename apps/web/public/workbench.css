@@ -44,12 +44,19 @@ html:not(.calendar-pilot-active):not(.synthetic-workbench-ready) .app-shell {
 }
 html:not(.calendar-pilot-active):not(.synthetic-workbench-ready) body {
   background: var(--signin-wash) fixed;
+  min-height: 100dvh;
 }
 .cp-boot-status {
   color: var(--ink);
-  margin: var(--space-2xl) auto 0;
-  padding: var(--space-sm);
+  margin: 0;
+  padding: calc(var(--space-2xl) + var(--space-sm)) var(--space-sm)
+    var(--space-sm);
   text-align: center;
+  text-wrap: balance;
+}
+.cp-boot-status .button {
+  display: block;
+  margin: var(--space-sm) auto 0;
 }
 html.calendar-pilot-active .cp-boot-status,
 html.synthetic-workbench-ready .cp-boot-status {

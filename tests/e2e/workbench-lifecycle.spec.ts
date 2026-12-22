@@ -1850,6 +1850,111 @@ test.describe('C1 線上登出', () => {
       ).toBeVisible();
     });
 
+  // 每種開機失敗都剛好一則說明：不疊兩則，也不能一則都沒有。
+  const explanations = (page: Page) =>
+    page.locator(
+      'body > :is(.login-view, .app-shell, .calendar-pilot-root, #cal-pilot-boot-status, p[role="alert"]):visible'
+    );
+  const CONFIG = '**/v1/calendar-session/client-config';
+  const denied = { status: 401, code: 'AUTHENTICATION_REQUIRED' };
+  const down = { status: 503, code: 'SERVICE_UNAVAILABLE' };
+  const failWith = (page: Page, url: string, { status, code }: typeof down) =>
+    page.route(url, (route) =>
+      route.fulfill({ status, json: { error: { code } } })
+    );
+
+  test('沒登入時打開工作臺，不會先閃過「工作臺打不開」再換成登入頁', async ({
+    page
+  }) => {
+    await openC1Workbench(page);
+    await page.evaluate(() => {
+      sessionStorage.clear();
+      sessionStorage.setItem('e2eSeeded', '1');
+    });
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    await page.route(CONFIG, async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await failWith(page, '**/v1/slots*', denied);
+    const read = page.waitForResponse('**/v1/slots*');
+    await page.reload();
+    await read;
+    // 外框藏著時，開機失敗的原因也寫在 #status：等到它代表失敗處理已經跑過。
+    await expect(page.locator('#status')).not.toHaveText(/^\s*(正在.*)?$/);
+    await expect(bootFailed(page)).toHaveCount(0);
+    await expect(explanations(page)).toHaveCount(1);
+    await expect(page.locator('#cal-pilot-boot-status')).toHaveText(
+      '正在開啟診所工作臺…'
+    );
+    release();
+    await expect(googleLogin(page)).toBeVisible();
+    await expect(explanations(page)).toHaveCount(1);
+  });
+
+  test('登入確認後，第一次讀資料才回 401：請人重新登入，不留空白頁', async ({
+    page
+  }) => {
+    await openC1Workbench(page);
+    await page.route('**/v1/slots*', async (route) => {
+      await expect(page.locator('html')).toHaveClass(
+        /synthetic-workbench-ready/
+      );
+      await route.fulfill({
+        status: 401,
+        json: { error: { code: 'AUTHENTICATION_REQUIRED' } }
+      });
+    });
+    await page.reload();
+    const card = page.getByRole('main', { name: '請重新登入' });
+    await expect(card).toBeVisible();
+    await expect(bootFailed(page)).toHaveCount(0);
+    await expect(explanations(page)).toHaveCount(1);
+  });
+
+  for (const [name, reads, text] of [
+    ['讀資料也失敗', down, '讀不到資料，可能是網路或系統不穩。'],
+    ['讀資料回 401', denied, '工作臺打不開，請檢查網路後重新整理']
+  ] as const)
+    test(`登入服務連不上、${name}：只留一則說明和一顆重新載入的按鈕`, async ({
+      page
+    }) => {
+      await openC1Workbench(page);
+      await failWith(page, CONFIG, down);
+      await failWith(page, '**/v1/slots*', reads);
+      await page.reload();
+      await expect(explanations(page).filter({ hasText: text })).toBeVisible({
+        timeout: 20_000
+      });
+      await expect(explanations(page)).toHaveCount(1);
+      await expect(
+        explanations(page).getByRole('button', { name: /^重新(載入|整理)$/ })
+      ).toBeVisible();
+      // 按鈕自己一行，不黏在說明後面。
+      const [textBottom, button] = await explanations(page).evaluate((box) => {
+        const range = document.createRange();
+        const lead = document
+          .createTreeWalker(box, NodeFilter.SHOW_TEXT)
+          .nextNode()!;
+        range.selectNodeContents(lead);
+        return [
+          range.getBoundingClientRect().bottom,
+          box.querySelector('button')!.getBoundingClientRect().top
+        ];
+      });
+      expect(button).toBeGreaterThan(textBottom);
+    });
+
+  test('登入元件下載不到、讀資料也失敗：只留一則說明', async ({ page }) => {
+    await openC1Workbench(page);
+    await page.route('**/calendar-pilot-client*.js', (route) => route.abort());
+    await failWith(page, '**/v1/slots*', down);
+    await page.reload();
+    await expect(bootFailed(page)).toBeVisible({ timeout: 20_000 });
+    await expect(explanations(page)).toHaveCount(1);
+  });
+
   test('讀資料失敗時，登入畫面與登出未完成不會被「工作臺打不開」蓋住', async ({
     page
   }) => {

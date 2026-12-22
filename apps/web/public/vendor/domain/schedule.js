@@ -203,21 +203,34 @@ function blockedSetsOf(schedule) {
         follow_up: new Set(schedule.blockedTimes?.follow_up ?? [])
     };
 }
-/** 某一天實際營業的時間段：休診例外清空該日，加開例外併入每週設定。 */
+/**
+ * 某一天實際營業的時間段：休診例外清空該日，加開例外併入每週設定。
+ *
+ * 已發布的資料可能有重疊的加開，這裡合併成一段，不讓一天的錯使整份時段讀不到。
+ * 只合併真正重疊的；剛好相接的維持兩段，否則交界會多出原本沒有的時段。
+ */
 function effectiveIntervals(schedule, date) {
     const exception = schedule.dateExceptions.find((entry) => entry.date === date);
     if (exception?.kind === 'closed')
         return [];
     const weekday = new Date(`${date}T12:00:00Z`).getUTCDay();
-    const weekly = schedule.weeklyAvailability.find((entry) => entry.weekday === weekday)
-        ?.intervals ?? [];
-    const combined = exception?.kind === 'extra_open'
-        ? [...weekly, ...(exception.intervals ?? [])]
-        : weekly;
-    if (combined.length === 0)
-        return [];
-    assertIntervals(combined);
-    return [...combined].sort((left, right) => left.startLocalTime.localeCompare(right.startLocalTime));
+    const combined = [
+        ...(schedule.weeklyAvailability.find((entry) => entry.weekday === weekday)
+            ?.intervals ?? []),
+        ...(exception?.kind === 'extra_open' ? (exception.intervals ?? []) : [])
+    ].sort((left, right) => left.startLocalTime.localeCompare(right.startLocalTime));
+    const merged = [];
+    for (const interval of combined) {
+        const last = merged.at(-1);
+        if (last === undefined || interval.startLocalTime >= last.endLocalTime)
+            merged.push(interval);
+        else if (interval.endLocalTime > last.endLocalTime)
+            merged[merged.length - 1] = {
+                startLocalTime: last.startLocalTime,
+                endLocalTime: interval.endLocalTime
+            };
+    }
+    return merged;
 }
 /** 某天的關閉時段（分鐘區間）。 */
 function closedRangesOn(schedule, date) {
@@ -284,23 +297,6 @@ export function planSlots(schedule, existingSlots, options) {
         }
     }
     return slots.sort((left, right) => left.startsAt.localeCompare(right.startsAt));
-}
-/**
- * Closed hours, weekly rest days and blocked times are the same published
- * grid `planSlots` already owns. A fabricated slot document that is not on
- * that grid is unavailable — occupancy is a separate check.
- */
-export function assertSlotOnPublishedSchedule(schedule, slot) {
-    const published = planSlots(schedule, [], {
-        startDate: taipeiCalendarDate(slot.startsAt),
-        dayCount: 1
-    });
-    const onGrid = published.some((candidate) => candidate.id === slot.id &&
-        candidate.startsAt === slot.startsAt &&
-        candidate.kind === slot.kind);
-    if (!onGrid) {
-        throw new DomainError('SLOT_UNAVAILABLE', 'The slot does not exist or is already reserved.');
-    }
 }
 /**
  * 回診「目標日期」當天可掛號的時間點。語意與時段產生完全一致：每週設定、

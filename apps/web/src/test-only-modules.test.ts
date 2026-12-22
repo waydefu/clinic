@@ -64,9 +64,9 @@ import {
   cancelPatientAppointment,
   lookupPatientAppointments,
   patientCancellationEligibility,
-  reschedulePatientAppointment,
-  submitFailureText
+  reschedulePatientAppointment
 } from '../public/modules/patient-booking-management.js';
+import { submitFailureText } from '../public/modules/api-client.js';
 
 function finishVisit(state, appointmentId, actorId, action = 'complete') {
   transitionAppointment(state, appointmentId, 'arrive', actorId);

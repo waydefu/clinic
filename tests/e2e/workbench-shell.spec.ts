@@ -314,7 +314,7 @@ test.describe('線上資料', () => {
         endsAt: new Date(`2030-10-16T${time}:30+08:00`).toISOString(),
         patient: { name, phone: '0912345678' }
       });
-    await serve(page, {
+    const served = await serve(page, {
       rows: [
         row('appointment_a', '王美玲', '15:00'),
         row('appointment_b', '陳志豪', '16:00')
@@ -325,6 +325,7 @@ test.describe('線上資料', () => {
       path: '/staff?internalTestBooking=1'
     });
     await showPanel(page, 'overview');
+    return served;
   }
 
   test('甲的卡片有沒存的備註，按乙的「改期」再選「繼續填」，不會在甲的卡片裡打開改期', async ({
@@ -367,6 +368,96 @@ test.describe('線上資料', () => {
     await page.locator('#appointment-search').fill('');
     await page.locator('#appointment-search').blur();
     await expect(line).toHaveText('資料更新於 14:05');
+  });
+
+  /** 15:40 把王美玲記成未到；寫入後重讀時段那一次先不回，由呼叫端放行。 */
+  async function markNoShowHoldingSlots(
+    page: Page,
+    rows: { status?: string }[]
+  ) {
+    let release = () => {};
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let written = false;
+    let reading = false;
+    await page.route('**/v1/slots*', async (route) => {
+      if (written && !reading) {
+        reading = true;
+        await held;
+      }
+      await route.fallback();
+    });
+    await page.route('**/v1/bookings/appointment_a/no-show', (route) => {
+      written = true;
+      rows[0]!.status = 'no_show';
+      return route.fulfill({
+        json: { appointmentId: 'appointment_a', status: 'no_show' }
+      });
+    });
+    const a = page.locator(
+      '#today-list [data-appointment-card="appointment_a"]'
+    );
+    await openCard(a);
+    await a.locator('[data-appointment-action="no_show"]').click();
+    await page
+      .getByRole('dialog')
+      .getByRole('button', { name: '標記未到' })
+      .click();
+    await expect.poll(() => reading).toBe(true);
+    return { a, release };
+  }
+
+  test('記未到後重讀時段的途中，背景更新帶來的新預約不會被蓋掉', async ({
+    page
+  }) => {
+    const { rows } = await openToday(page);
+    // 未到要等預約時間過了才能記。
+    await page.clock.setFixedTime(new Date('2030-10-16T15:40:00+08:00'));
+    const { release } = await markNoShowHoldingSlots(page, rows);
+    rows.push({
+      ...rows[1]!,
+      appointmentId: 'appointment_c',
+      slotId: 'slot_appointment_c',
+      patientId: 'patient_appointment_c',
+      patient: { name: '林雅婷', phone: '0922333444' }
+    });
+    await page.locator('#sync-refresh').dispatchEvent('click');
+    const c = page.locator(
+      '#today-list [data-appointment-card="appointment_c"]'
+    );
+    await expect(c).toHaveCount(1);
+    // 之後的背景更新都不回：畫面上只剩寫入那一次套用的結果。
+    await page.route('**/v1/bookings?*', () => {});
+    release();
+    await expect(page.locator('#status')).toContainText('已標記未到');
+    await expect(c).toHaveCount(1);
+  });
+
+  test('記未到之前就開始讀的背景更新，晚回來也不會把未到退回已約', async ({
+    page
+  }) => {
+    const { rows } = await openToday(page);
+    await page.clock.setFixedTime(new Date('2030-10-16T15:40:00+08:00'));
+    const before = structuredClone(rows);
+    let answerOld = () => {};
+    const old = new Promise<void>((resolve) => (answerOld = resolve));
+    let reads = 0;
+    // 第一次更新回的是寫入前的清單；之後的更新都不回。
+    await page.route('**/v1/bookings?*', async (route) => {
+      reads += 1;
+      if (reads > 2) return;
+      await old;
+      const past = route.request().url().includes('range=past');
+      await route.fulfill({ json: { appointments: past ? [] : before } });
+    });
+    await page.locator('#sync-refresh').dispatchEvent('click');
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    const { a, release } = await markNoShowHoldingSlots(page, rows);
+    answerOld();
+    // 舊的那次讀完後一定會再讀一次清單，或把舊資料換上畫面；兩者都在這之前發生。
+    await expect.poll(() => reads).toBeGreaterThan(2);
+    release();
+    await expect(page.locator('#status')).toContainText('已標記未到');
+    await expect(a).toHaveClass(/st-no_show/);
   });
 });
 

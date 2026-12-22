@@ -22,14 +22,14 @@ export class ProcessOnlyOperationalHealthProbe implements OperationalHealthProbe
       requiredConfigPresent: apiCloudRequiredConfigPresent(),
       bookingGateEnabled:
         process.env['INTERNAL_TEST_BOOKING_ENABLED'] === 'true',
-      outboxDeadLetterCount: 0,
-      outboxOldestAgeSeconds: 0,
-      candidateBacklog: 0,
-      calendarSyncStale: false,
-      calendarGoneRecoveryNeeded: false,
-      backupFailed: false,
-      iamAlertIntegrated: true,
-      workerDegraded: false
+      outboxDeadLetterCount: 'not_probed',
+      outboxOldestAgeSeconds: 'not_probed',
+      candidateBacklog: 'not_probed',
+      calendarSyncStale: 'not_probed',
+      calendarGoneRecoveryNeeded: 'not_probed',
+      backupFailed: 'not_probed',
+      iamAlertIntegrated: 'not_probed',
+      workerDegraded: 'not_probed'
     };
   }
 }

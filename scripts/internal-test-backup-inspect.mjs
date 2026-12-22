@@ -55,10 +55,18 @@ function isDailySchedule(schedule) {
   );
 }
 
+// The list can hold restored clones next to the live database, in any order.
+// Names are `projects/{project}/databases/{database}`
+// (https://docs.cloud.google.com/firestore/docs/reference/rest/v1/projects.databases).
+const DEFAULT_DATABASE_SUFFIX = '/databases/(default)';
+
 export function assembleInternalTestBackupEvidence(snapshot) {
   const projectId = String(snapshot?.projectId ?? '').trim();
   const databases = databasesFromSnapshot(snapshot);
-  const database = databases[0] ?? {};
+  const database =
+    databases.find((entry) =>
+      String(entry?.name ?? '').endsWith(DEFAULT_DATABASE_SUFFIX)
+    ) ?? {};
   const schedules = schedulesFromSnapshot(snapshot);
   const daily = schedules.find(
     (schedule) =>
@@ -68,6 +76,7 @@ export function assembleInternalTestBackupEvidence(snapshot) {
   );
   return {
     projectId,
+    databaseName: database.name,
     region: database.locationId,
     firestoreType: database.type,
     pointInTimeRecovery: database.pointInTimeRecoveryEnablement,
@@ -94,6 +103,17 @@ export function evaluateInternalTestBackup(evidence) {
   } else if (!isIsolatedC1ProjectId(projectId)) {
     issues.push(
       isolatedC1ProjectIdError(projectId, 'internal-test backup inspect')
+    );
+  }
+  if (evidence.databaseName === undefined) {
+    issues.push(
+      'internal-test backup found no (default) database in the snapshot; the other checks have nothing to read.'
+    );
+  } else if (
+    evidence.databaseName !== `projects/${projectId}${DEFAULT_DATABASE_SUFFIX}`
+  ) {
+    issues.push(
+      `internal-test backup snapshot is for ${evidence.databaseName}, not project ${projectId}.`
     );
   }
   if (evidence.region !== 'asia-east1') {
