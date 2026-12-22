@@ -21,8 +21,8 @@ PRODUCTION_CALENDAR_INBOUND = GO_LIVE_DEFERRED
 | --- | --- | --- |
 | `GET /v1/health` | Process liveness (`{service:'api', status:'ok'}`) | Compatible with existing smoke |
 | `GET /v1/health/live` | Process alive | Infrastructure liveness |
-| `GET /v1/health/ready` | Process + required config + Firestore not unavailable → 200; otherwise 503 | Readiness. Dead-letter and Calendar lag do **not** fail this |
-| `GET /v1/health/operational` | Always 200. Body `healthy` / `degraded` / `unhealthy` plus checks | Humans and Stage F inspect |
+| `GET /v1/health/ready` | Process + required config + Firestore not unavailable → 200; otherwise 503. The API does not probe Firestore, so this cannot show a Firestore outage | Readiness. Dead-letter and Calendar lag do **not** fail this |
+| `GET /v1/health/operational` | Always 200. Body `healthy` / `degraded` / `unhealthy`; unprobed checks are `unknown` (so `degraded` at best). `checks` and `firingAlerts` need a staff session, otherwise empty | Humans and Stage F inspect |
 
 Worker `/live` stays 200 when `/health` is `degraded`.
 
