@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
+import { expect, test } from './support/test';
 import { hours, serve, visit, type Seed } from './support/followup';
 import { chooseCalendarSlot, login, showPanel } from './support/workbench';
 
