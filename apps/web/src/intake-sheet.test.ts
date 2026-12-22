@@ -16,7 +16,7 @@ const sheet = (birthDate: string | undefined, bookingKind = 'initial') =>
           startsAt: '2030-12-18T15:00:00.000+08:00'
         }
       ]
-    } as any,
+    },
     'a1'
   );
 const BLANK = '<span class="intake-blank intake-blank-sm"></span>';
