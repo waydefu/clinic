@@ -819,7 +819,7 @@ function showDone(ctx, { created, name, when, noteLost, takenOver }) {
   // 接手：下一步是回審核頁（那一格已經交給系統），所以那顆是主要按鈕。
   const seeClass = takenOver === undefined ? 'primary' : 'secondary';
   done.innerHTML = assertRenderable(
-    `<p id="booking-done-text"><span>已約好：</span><b>${escapeHtml(`${name ? `${name} ` : ''}${when}`)}</b></p>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註沒有存到，請打開這一筆補上。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
+    `<p id="booking-done-text"><span>已約好：</span><b>${escapeHtml(`${name ? `${name} ` : ''}${when}`)}</b></p>${takenOver === undefined ? '' : '<p class="booking-done-takeover">Google 日曆上那一格會跟著更新，不會變成兩筆。</p>'}${noteLost ? '<p class="booking-done-note">備註可能沒有存到，請打開這一筆確認。</p>' : ''}<div class="booking-done-acts"><button class="button button-tertiary" type="button" data-booking-again>再建一筆</button>${created === undefined ? '' : `<button class="button button-${seeClass}" type="button" data-booking-see="${escapeHtml(created.id)}">看這一筆</button>`}${takenOver === undefined ? '' : `<button class="button button-primary" type="button" data-booking-back-review="${escapeHtml(takenOver)}">回日曆審核頁</button>`}</div>`
   );
   elements['booking-workflow'].hidden = true;
   // 已經建好了，沒有東西可以「先不要」。
@@ -928,7 +928,7 @@ async function submit(ctx, event) {
           showDone(ctx, { created, name, when, noteLost, takenOver });
         else
           ctx.message(
-            `已約好：${name ? `${name} ` : ''}${when}。${noteLost ? '備註沒有存到，請打開這一筆補上。' : ''}`,
+            `已約好：${name ? `${name} ` : ''}${when}。${noteLost ? '備註可能沒有存到，請打開這一筆確認。' : ''}`,
             noteLost ? 'warning' : 'success'
           );
         // 接手的由員工按「回日曆審核頁」：那一格不用再標記已處理。

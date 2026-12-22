@@ -397,6 +397,26 @@ test.describe('線上資料', () => {
     ]);
   });
 
+  // #864 web-booking-modules-13、r1-web-7
+  test('取消與注意的面板：沒選就送出說清楚，關掉再開不留舊的紅字與字數', async ({
+    page
+  }) => {
+    await openToday(page);
+    const card = page.locator(
+      '#today-list [data-appointment-card="appointment_a"]'
+    );
+    await openCard(card);
+    await card.locator('[data-appointment-action="cancel"]').first().click();
+    const panel = card.locator('[data-appointment-form="cancel"]');
+    await panel.getByRole('button', { name: '取消預約' }).click();
+    const error = panel.locator('[data-card-error]');
+    await expect(error).toHaveText('請先選是客人要取消，還是診所要取消。');
+    await panel.getByRole('button', { name: '不要取消' }).click();
+    await card.locator('[data-appointment-action="cancel"]').first().click();
+    await expect(panel).toBeVisible();
+    await expect(error).toHaveText('');
+  });
+
   // #864 web-booking-modules-3：收著的卡片再打開，要看得到別人剛寫的備註。
   test('打到一半先收著，別人改了備註：再打開寫出現在的備註，自己打的還在', async ({
     page

@@ -14,6 +14,15 @@ export const taipeiDay = (offset = 0) =>
   new Date(Date.now() + offset * 86_400_000 + 8 * 3_600_000)
     .toISOString()
     .slice(0, 10);
+/** 畫面上的「12月18日（五）14:00」；不是今年的前面有年份，測試跨年也不會壞。 */
+export function said(iso: string): string {
+  const at = new Date(Date.parse(iso) + 8 * 3_600_000).toISOString();
+  const year = at.slice(0, 4);
+  const day = '日一二三四五六'[
+    new Date(`${at.slice(0, 10)}T00:00Z`).getUTCDay()
+  ];
+  return `${year === taipeiDay().slice(0, 4) ? '' : `${year}年`}${Number(at.slice(5, 7))}月${Number(at.slice(8, 10))}日（${day}）${at.slice(11, 16)}`;
+}
 export const OPENED = '2026-12-17T02:00:00.000Z';
 
 export const ROSTER = [
@@ -172,7 +181,14 @@ export async function serve(page: Page, seed: Seed = {}) {
     if (decision !== null) {
       posted.push({ path, body });
       const row = rows.find((item) => item.appointmentId === decision[1])!;
-      row.followUp = { decision: body.decision, dueAt: null, current: true };
+      row.followUp = {
+        decision: body.decision,
+        dueAt:
+          body.dueDate === undefined
+            ? null
+            : `${body.dueDate}T${body.dueTime}:00.000+08:00`,
+        current: true
+      };
       return json({
         appointmentId: decision[1],
         decision: body.decision,

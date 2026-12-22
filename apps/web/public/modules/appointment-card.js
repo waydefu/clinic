@@ -206,6 +206,7 @@ function actionHtml(state, appointment, action) {
   return `<button class="${cls}" type="button" data-appointment-action="${action.id}" data-appointment-id="${id}">${mark}${action.label}</button>`;
 }
 
+const countText = (left) => `還可以寫 ${left} 個字`;
 const whoHtml = (name, verb) =>
   `<fieldset class="appt-who"><legend>是誰要${verb}的？</legend><label><input type="radio" name="${name}" value="patient">客人要${verb}的</label><label><input type="radio" name="${name}" value="clinic">診所要${verb}的</label><span class="appt-error" data-card-error role="alert"></span></fieldset>`;
 
@@ -216,7 +217,7 @@ const panelsHtml = (appointment) => {
   return [
     `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><button class="button button-primary" type="submit">確認改期</button>${close('不改期')}</div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><button class="button is-danger" type="submit">取消預約</button>${close('不要取消')}</div></div>`,
-    `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>還可以寫 ${FLAG_REASON_MAX} 個字</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">加上注意</button>${close('先不加')}</div></div>`,
+    `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>${countText(FLAG_REASON_MAX)}</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">加上注意</button>${close('先不加')}</div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？<select name="reason"><option value="">請選擇原因</option>${REVERT_REASONS.map((reason) => `<option value="${reason.id}">${reason.label}</option>`).join('')}</select></label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回已約</button>${close('不改回')}</div></div>`
   ].join('');
 };
@@ -260,6 +261,14 @@ const signature = (state, appointment) => {
     decision?.scheduledAppointmentId,
     decision?.current
   ])}`;
+};
+// 只差「這是不是最新的指示」：按鈕要換，但沒有人改過這筆，不用提醒。
+const sameWords = (one, two) => {
+  const words = (seen) =>
+    seen.replace(/\n.*$/, (part) =>
+      JSON.stringify(JSON.parse(part).slice(0, 2))
+    );
+  return words(one) === words(two);
 };
 const bookingPart = (seen) => seen.slice(0, seen.indexOf('\n'));
 
@@ -366,7 +375,7 @@ function catchUp(detail, row, state, appointment, seen, said) {
   drawActions(detail, row, state, appointment);
   if (now === seen) return now;
   const typed = noteSync(detail, appointment);
-  let text = said;
+  let text = sameWords(now, seen) ? '' : said;
   if (typed && !notesEditable(appointment)) {
     text = '這筆預約已取消或未到，備註不能再改；剛才打的備註沒有存。';
     detail.querySelector('.appt-notes').remove();
@@ -456,15 +465,23 @@ export async function closeAppointmentCard({
   return true;
 }
 
+const clearError = (panel) => {
+  for (const error of panel.querySelectorAll('[data-card-error]'))
+    error.textContent = '';
+};
+
 function wire(detail, deps) {
   detail.addEventListener('click', (event) => {
     if (event.target.closest('[data-card-panel-close]') === null) return;
     const panel = event.target.closest('.appt-panel');
     panel.hidden = true;
+    clearError(panel);
     for (const field of panel.querySelectorAll('input, select'))
       if (field.type === 'radio') field.checked = false;
       else if (field.localName !== 'input' || field.type !== 'hidden')
         field.value = '';
+    const count = panel.querySelector('[data-card-count]');
+    if (count !== null) count.textContent = countText(FLAG_REASON_MAX);
     const opener = current?.opener;
     (opener?.isConnected
       ? opener
@@ -480,8 +497,7 @@ function wire(detail, deps) {
     if (parts.length > FLAG_REASON_MAX)
       event.target.value = parts.slice(0, FLAG_REASON_MAX).join('');
     const left = FLAG_REASON_MAX - Math.min(parts.length, FLAG_REASON_MAX);
-    detail.querySelector('[data-card-count]').textContent =
-      `還可以寫 ${left} 個字`;
+    detail.querySelector('[data-card-count]').textContent = countText(left);
   });
   // 改期、取消、注意、改回送出後卡片會收起來：備註還沒存就先停下來說，不要一起丟掉。
   detail.addEventListener('submit', (event) => {
@@ -504,11 +520,11 @@ function wire(detail, deps) {
       form.querySelector('[data-card-error]').textContent = text;
       (field ?? form.querySelector('input, select'))?.focus();
     };
-    form.querySelector('[data-card-error]').textContent = '';
+    clearError(form);
     let payload;
     if (kind === 'cancel') {
       if (data.get('changeRequestedBy') === null)
-        return error('請先選是客人要改，還是診所要改。');
+        return error('請先選是客人要取消，還是診所要取消。');
       payload = { changeRequestedBy: data.get('changeRequestedBy') };
     } else if (kind === 'flag') {
       const reason = String(data.get('reason') ?? '').trim();
@@ -606,6 +622,7 @@ export async function showCardPanel(kind, opener) {
   if (form === null) return undefined;
   for (const panel of current.detail.querySelectorAll('.appt-panel'))
     panel.hidden = panel !== form;
+  clearError(form);
   current.opener = opener;
   if (kind === 'reschedule') {
     const host = form.querySelector('[data-slot-host]');

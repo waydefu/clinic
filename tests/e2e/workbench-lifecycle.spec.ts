@@ -2235,7 +2235,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       // 漏選「是誰要取消的」不能送出，說明寫在面板裡。
       await panel.locator('button[type="submit"]').click();
       await expect(panel.locator('[data-card-error]')).toContainText(
-        '請先選是客人要改，還是診所要改'
+        '請先選是客人要取消，還是診所要取消'
       );
       // 關閉鍵寫「不要取消」，不再與送出鍵同名。
       await expect(panel.locator('[data-card-panel-close]')).toHaveText(

@@ -1478,7 +1478,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open', '櫃台備註');
 
     await expect(page.locator('#booking-done')).toContainText(
-      '備註沒有存到，請打開這一筆補上。'
+      '備註可能沒有存到，請打開這一筆確認。'
     );
     expect(posted.notes.path).toBe('/v1/bookings/appointment_api_001/notes');
   });

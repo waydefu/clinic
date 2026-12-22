@@ -1,9 +1,10 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   callCount,
   contactReason,
   contactReasonParts,
+  dayText,
   itemNames,
   followUpBadge,
   followUpQueues,
@@ -25,7 +26,25 @@ const row = (extra: Record<string, unknown> = {}) => ({
   ...extra
 });
 
+// 不是今年的日期會寫出年份：固定今天，測試跨年也不會壞。
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.parse(OLD), toFake: ['Date'] });
+});
+afterEach(() => vi.useRealTimers());
+
 describe('contactReason', () => {
+  it('不是今年的日期寫出年份', () => {
+    expect(dayText('2026-12-22')).toBe('12月22日（二）');
+    expect(dayText('2027-06-22')).toBe('2027年6月22日（二）');
+    expect(
+      contactReason(
+        row({
+          reason: 'follow_up_unbooked',
+          dueAt: '2027-06-22T03:00:00.000Z'
+        })
+      )
+    ).toBe('需要回診，還沒約：醫師希望 2027年6月22日（二）');
+  });
   it('writes the old and the new time into the sentence', () => {
     expect(contactReason(row({ previousStartsAt: OLD, startsAt: NEW }))).toBe(
       '診所改期：12月18日（五）14:00 改到 12月19日（六）11:00'
