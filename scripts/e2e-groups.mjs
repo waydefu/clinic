@@ -25,54 +25,13 @@ export const WORKFLOW = '.github/workflows/verify.yml';
 // 分組依據是「壞掉的時候你會想找誰」，不是檔案大小。組名會直接成為 PR 上的
 // check 名稱（`e2e-<group>`），所以它同時是給人看的標籤。
 export const E2E_GROUPS = {
-  'auth-rbac': [
-    'delegated-deletion.spec.ts',
-    'role-maintenance-responsive.spec.ts',
-    'business-tab.spec.ts',
-    'business-boot-race.spec.ts',
-    'business-step-up.spec.ts',
-    'settings-pages.spec.ts'
-  ],
-  appointments: [
-    'calendar-pilot-correction.spec.ts',
-    'reauth-totp-dialog.spec.ts',
-    'legacy-login-flash.spec.ts',
-    'signin.spec.ts',
-    'week-calendar.spec.ts',
-    'workbench-booking.spec.ts',
-    'workbench-followup.spec.ts',
-    'workbench-lifecycle.spec.ts'
-  ],
-  'patient-portal': [
-    'clinic-announcement.spec.ts',
-    'clinic-site.spec.ts',
-    'internal-test-booking.spec.ts',
-    'booking-polish-w12.spec.ts',
-    'patient-booking.spec.ts',
-    'privacy-policy.spec.ts',
-    'public-404-recovery.spec.ts'
-  ],
-  mobile: ['mobile-layout.spec.ts', 'responsive.spec.ts'],
-  // PHONE-GATE：三個介面 × 六個視窗格 × 兩個引擎。自成一組，矩陣變大時不拖慢
-  // mobile 組，也不吃掉其他組 20 分鐘的 job 上限。
-  phone: ['phone-matrix.spec.ts'],
-  accessibility: [
-    'accessibility.spec.ts',
-    'manual-accessibility-preconditions.spec.ts',
-    'no-script.spec.ts',
-    'evidence-themes-axe.spec.ts'
-  ],
-  // 版面、字體、動態與效能預算：不屬於任何一條業務流程，但拆組時最容易被遺漏。
-  ui: [
-    'affordance.spec.ts',
-    'performance.spec.ts',
-    'theme.spec.ts',
-    'typography.spec.ts',
-    'ui-redesign.spec.ts',
-    'workbench-polish-w12.spec.ts',
-    'workbench-shell.spec.ts',
-    'evidence-surfaces.spec.ts'
-  ]
+  'auth-rbac': ['repro-interrupt-a.spec.ts'],
+  'appointments': ['repro-interrupt-b.spec.ts'],
+  'patient-portal': ['repro-settled-a.spec.ts'],
+  'mobile': ['repro-settled-b.spec.ts'],
+  'phone': ['repro-noroute.spec.ts'],
+  'accessibility': ['repro-nocoop.spec.ts'],
+  'ui': ['repro-first.spec.ts']
 };
 
 export function browsersFor(

@@ -92,6 +92,23 @@ const server = createServer(async (request, response) => {
 
   const pathname = new URL(request.url ?? '/', `http://${host}`).pathname;
 
+  // THROWAWAY (issue 861)
+  if (pathname === '/v1/calendar-session/client-config') {
+    response.writeHead(200, { 'Content-Type': 'application/json' }).end(
+      JSON.stringify({
+        apiKey: 'test-api-key',
+        authDomain: 'example.invalid',
+        projectId: 'test-project',
+        appId: 'test-app-id'
+      })
+    );
+    return;
+  }
+  if (pathname.startsWith('/v1/')) {
+    response.writeHead(401, { 'Content-Type': 'application/json' }).end('{}');
+    return;
+  }
+
   // 根 `/` 不是工作臺了：公開訪客去預約頁。
   // 302（非 301）是刻意的——這是入口分流，不是永久搬遷；寫成具名常數，
   // 讓 check-public-pages.mjs 可以逐字比對 firebase.json。
@@ -156,10 +173,10 @@ const server = createServer(async (request, response) => {
       servingDist && /\.[a-f0-9]{10}\.(?:js|css)$/.test(relativePath)
         ? 'public, max-age=31536000, immutable'
         : 'no-cache';
-    response.writeHead(
-      200,
-      hostingHeaders(contentType, cacheControl, pathname)
-    );
+    const headers = hostingHeaders(contentType, cacheControl, pathname);
+    if (request.url?.includes('nocoop'))
+      delete headers['Cross-Origin-Opener-Policy'];
+    response.writeHead(200, headers);
     response.end(request.method === 'HEAD' ? undefined : content);
   } catch {
     await sendBrandedNotFound(request, response);

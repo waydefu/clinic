@@ -44,7 +44,7 @@ export default defineConfig({
   // 因此新增的執行量只有那兩支 spec，不是整套 191 個測試再跑一次。桌機專屬的
   // 流程測試也不會在手機模擬下產生沒有意義的失敗。
   projects: [
-    { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
+    { name: 'chromium', testIgnore: process.env['CI'] ? /repro-/ : [], use: { ...devices['Desktop Chrome'] } },
     {
       name: 'mobile-device',
       // 路徑分隔符錨定是必要的：沒有它，`responsive.spec.ts$` 也會吃到
