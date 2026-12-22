@@ -1514,7 +1514,7 @@ const pickerContext = {
 const pickerTurn = latestTurn();
 async function picker(name, host, ...args) {
   if (!host.hasChildNodes())
-    host.innerHTML = '<span role="status">載入月曆中…</span>';
+    host.innerHTML = assertRenderable('<span role="status">載入月曆中…</span>');
   // 「約回診」會先後要求畫初診、回診兩次；後面那次的程式可能先載好。
   const isLatest = pickerTurn(host);
   let pickers;
