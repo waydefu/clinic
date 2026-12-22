@@ -1587,16 +1587,25 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await page.goto('/staff?calendarPilot=1');
     await page.getByRole('button', { name: '補上資料' }).click();
     const dialog = page.getByRole('dialog', { name: '補上資料' });
-    await dialog.locator('[name="kind"]').selectOption('busy');
+    const kind = dialog.locator('[name="kind"]');
+    await kind.selectOption('busy');
     const send = dialog.getByRole('button', { name: '設成忙碌時段' });
     const said = dialog.locator('[data-correction-error]');
-    for (status of [503, 409]) {
+    const refused = async () => {
       const answered = page.waitForResponse('**/correct');
       await send.click();
       await answered;
       await expect(send).toBeEnabled();
       await expect(said).toContainText('不確定「補上資料」有沒有完成');
-    }
+    };
+    await refused();
+    status = 409;
+    await refused();
+    // 關掉再打開也還記得前一次結果不明。
+    await dialog.getByRole('button', { name: '關閉' }).click();
+    await page.getByRole('button', { name: '補上資料' }).click();
+    await kind.selectOption('busy');
+    await refused();
     await expect(said).not.toContainText('資料沒有變');
   });
 
@@ -4817,7 +4826,14 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
     answer();
     const status = page.locator('#status');
     await expect(status).toContainText(`${TAKE_NAME}不確定有沒有建立`);
-    await status.getByRole('button', { name: '重試' }).click();
+    // 「重試」留在建立預約頁，回到那一頁才按得到。
+    await page.evaluate(() => {
+      window.location.hash = 'booking-section';
+    });
+    await page
+      .locator('#booking-form-status')
+      .getByRole('button', { name: '重試' })
+      .click();
     await expect(status).toContainText('沒有再送一次');
     await expect(status).toContainText(`${TAKE_NAME}不確定有沒有建立`);
     expect(state.bookings).toHaveLength(1);

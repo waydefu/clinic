@@ -338,8 +338,6 @@ export function createTools(k) {
       Object.assign(new Error(message), {
         field: form.querySelector(`[name="${name}"]`)
       });
-    // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。
-    let unsure = false;
     form.addEventListener('submit', async (event) => {
       event.preventDefault();
       const submit = form.querySelector('[type="submit"]');
@@ -421,10 +419,13 @@ export function createTools(k) {
         const reason = error?.message ?? GENERIC_ERROR_MESSAGE;
         // 欄位沒填好的不用多說；送出去的要寫出資料有沒有變。
         const field = error?.field;
-        unsure ||= !field && !(error?.status < 500 && error.status !== 429);
+        // 前一次結果不明時，後來被拒絕也不能說資料沒有變：可能就是前一次改好的。
+        // 記在這張卡片的資料上：關掉視窗再打開還記得，重讀後就是新的一份。
+        candidate.unsure ||=
+          !field && !(error?.status < 500 && error.status !== 429);
         const message = field
           ? reason
-          : unsure
+          : candidate.unsure
             ? `不確定「補上資料」有沒有完成，請重新整理頁面看結果。${reason}`
             : `「補上資料」沒有完成，資料沒有變。${reason}`;
         // 送出途中關掉視窗：寫在視窗裡看不到，寫到那張卡片上。
