@@ -976,6 +976,38 @@ describe('CalendarSyncEngine', () => {
       });
     });
 
+    // An all-day event has `start.date` and no `start.dateTime`:
+    // https://developers.google.com/workspace/calendar/api/v3/reference/events
+    it('opens a candidate without a time when staff turn the event into an all-day one', async () => {
+      const { repository, baseline } = await projectedEvent('confirmed');
+
+      const summary = await new CalendarSyncEngine(
+        new FakeReader([
+          {
+            events: [
+              {
+                ...baseline,
+                etag: 'etag-all-day',
+                start: { date: '2030-01-02' },
+                end: { date: '2030-01-03' }
+              }
+            ],
+            nextSyncToken: 'sync-all-day'
+          }
+        ]),
+        repository
+      ).run(NOW);
+
+      expect(summary.candidates).toBe(1);
+      const mutation = repository.commits[1]?.mutations[0];
+      expect(mutation?.candidate).toMatchObject({
+        kind: 'update_appointment',
+        localRecordId: appointmentId,
+        changedFields: ['startsAt', 'endsAt']
+      });
+      expect(mutation?.proposedRange).toBeUndefined();
+    });
+
     it('keeps the status the appointment had when a manual Calendar delete was detected', async () => {
       const { repository, baseline } = await projectedEvent('arrived');
 
