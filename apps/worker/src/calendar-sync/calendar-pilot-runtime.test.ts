@@ -1408,6 +1408,123 @@ describe('calendar pilot lease after a failed Calendar request', () => {
     });
   });
 
+  it.each([400, 403, 404])(
+    'releases the reconciliation owner when Google refuses the write (%i)',
+    async (status) => {
+      const { runtime, configuration } = setup();
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(
+        new Response('{}', { status })
+      );
+      reconcilerWrites((reconciler) =>
+        reconcilerWrite(reconciler, syntheticWrite('synthetic_appt_1'))
+      );
+
+      await expect(runtime.runReconciliationRound()).rejects.toThrow();
+      expect(configuration()).toMatchObject({
+        workerLeaseOwner: null,
+        health: 'degraded',
+        lastErrorCode: 'calendar_api_error'
+      });
+    }
+  );
+
+  it.each([
+    { name: '503', reply: () => new Response('{}', { status: 503 }) },
+    {
+      name: 'accepted without a confirmed status',
+      reply: () => Response.json({ status: 'tentative' })
+    }
+  ])(
+    'keeps the reconciliation owner when the write may have applied: $name',
+    async ({ reply }) => {
+      const { runtime, configuration } = setup();
+      vi.spyOn(globalThis, 'fetch').mockResolvedValueOnce(reply());
+      reconcilerWrites((reconciler) =>
+        reconcilerWrite(reconciler, syntheticWrite('synthetic_appt_1'))
+      );
+
+      await expect(runtime.runReconciliationRound()).rejects.toThrow();
+      expect(configuration()['workerLeaseOwner']).toEqual(expect.any(String));
+    }
+  );
+
+  describe('a preflight that cannot pass', () => {
+    const PREFLIGHT = 'calendar_pilot_preflights/preflight_1';
+    const JOB = 'calendar_pilot_outbox/preflight_1';
+    const preflightJob = {
+      kind: 'calendar_source_preflight',
+      status: 'pending',
+      sourceId: C1_SYNTHETIC_CALENDAR_SOURCE_ID,
+      createdAt: '2026-12-02T00:00:00.000Z',
+      attemptCount: 0
+    };
+    const prepare = () => {
+      const memory = setup({ preflight_1: preflightJob });
+      memory.store.set(PREFLIGHT, {
+        preflightId: 'preflight_1',
+        status: 'queued'
+      });
+      inboundListEvents();
+      return memory;
+    };
+    const page = () => Response.json({ items: [] });
+
+    it('ends as failed when the calendar cannot be read', async () => {
+      const { runtime, store } = prepare();
+      vi.spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(new Response('{}', { status: 403 }))
+        .mockImplementation(() => Promise.resolve(page()));
+      await expect(runtime.run()).resolves.toMatchObject({ failedJobs: 1 });
+      expect(store.get(JOB)).toMatchObject({ status: 'dead_letter' });
+      expect(store.get(PREFLIGHT)).toEqual({
+        preflightId: 'preflight_1',
+        status: 'failed',
+        completedAt: NOW
+      });
+    });
+
+    it('ends as failed when the write probe is refused, and the job still needs reconciling', async () => {
+      const { runtime, store } = prepare();
+      vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) =>
+        Promise.resolve(
+          init?.method === 'GET' ? page() : new Response('{}', { status: 403 })
+        )
+      );
+      await expect(runtime.run()).resolves.toMatchObject({ failedJobs: 1 });
+      expect(store.get(JOB)).toMatchObject({
+        status: 'failed',
+        lastErrorCode: 'needs_reconcile'
+      });
+      expect(store.get(PREFLIGHT)).toMatchObject({ status: 'failed' });
+    });
+
+    it('ends as failed when the outcome of the write probe is unknown', async () => {
+      const { runtime, store } = prepare();
+      vi.spyOn(globalThis, 'fetch').mockImplementation((_url, init) =>
+        Promise.resolve(
+          init?.method === 'GET' ? page() : new Response('{}', { status: 503 })
+        )
+      );
+      await expect(runtime.run()).rejects.toThrow(/lease/iu);
+      expect(store.get(JOB)).toMatchObject({
+        status: 'failed',
+        lastErrorCode: 'needs_reconcile'
+      });
+      expect(store.get(PREFLIGHT)).toMatchObject({ status: 'failed' });
+    });
+
+    it('stays queued while the job will be retried', async () => {
+      const { runtime, store } = prepare();
+      Object.assign(runtime, {
+        readToken: () =>
+          Promise.reject(new CalendarError('Synthetic token failure.', true))
+      });
+      await expect(runtime.run()).rejects.toThrow();
+      expect(store.get(JOB)).toMatchObject({ status: 'pending' });
+      expect(store.get(PREFLIGHT)).toMatchObject({ status: 'queued' });
+    });
+  });
+
   it('releases the reconciliation owner when a write after a successful one never dispatches', async () => {
     const { runtime, configuration, clock } = setup();
     const transport = vi

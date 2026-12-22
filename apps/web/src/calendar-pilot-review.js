@@ -640,7 +640,7 @@ const REFUSAL_MESSAGES = Object.freeze({
 });
 const STATUS_MESSAGES = Object.freeze({
   conflict:
-    '無法直接採用：這個時間不在可預約時段或已被占用，已改列為「兩邊都改過」。請改按「保留診所的時間」。',
+    '無法直接採用：這個時間不在可預約時段、已被占用，或這筆預約已到診或已完成，已改列為「兩邊都改過」。請改按「保留診所的時間」。',
   superseded: '這筆預約在這段期間已有變動，這筆 Google 變更已失效，不會寫入。'
 });
 

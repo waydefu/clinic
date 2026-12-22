@@ -395,7 +395,10 @@ describe('GoogleCalendarEventReader', () => {
     { id: 'synthetic', etag: 'v1', status: ['confirmed'] },
     { id: 'synthetic', etag: 'v1', status: ['cancelled'] },
     { id: 'synthetic', etag: 'v1', status: 0 },
-    { id: ' ', etag: 'v1', status: 'confirmed' }
+    { id: ' ', etag: 'v1', status: 'confirmed' },
+    { id: 'synthetic', status: 'tentative' },
+    { id: 'synthetic', etag: ' ', status: 'confirmed' },
+    { id: ' ', status: 'cancelled' }
   ])(
     'drops malformed event %j, counts it and keeps the rest of the page',
     async (item) => {
@@ -411,6 +414,31 @@ describe('GoogleCalendarEventReader', () => {
       await expect(reader.listEvents({})).resolves.toEqual({
         events: [valid],
         malformedEvents: 1,
+        nextSyncToken: 'next-token'
+      });
+    }
+  );
+
+  // Google guarantees only the id of a deleted event:
+  // https://developers.google.com/workspace/calendar/api/v3/reference/events
+  it.each([{}, { etag: '' }, { etag: 42 }])(
+    'keeps a deleted event whose etag is missing (%j), with a fixed stand-in',
+    async (fields) => {
+      const reader = new GoogleCalendarEventReader(
+        'synthetic',
+        () => Promise.resolve('synthetic-token'),
+        () =>
+          Promise.resolve(
+            response({
+              items: [{ id: 'synthetic', status: 'cancelled', ...fields }],
+              nextSyncToken: 'next-token'
+            })
+          )
+      );
+      await expect(reader.listEvents({})).resolves.toEqual({
+        events: [
+          { id: 'synthetic', etag: 'cancelled:synthetic', status: 'cancelled' }
+        ],
         nextSyncToken: 'next-token'
       });
     }
@@ -822,6 +850,53 @@ describe('GoogleCalendarEventWriter', () => {
     expect(
       new Headers(fetchImpl.mock.calls[2]?.[1]?.headers).get('If-Match')
     ).toBe('"etag-001"');
+  });
+
+  it('asks Google not to mail guests on every event write, and only there', async () => {
+    const stored = {
+      id: 'calpilotevent001',
+      etag: '"etag-001"',
+      status: 'confirmed',
+      extendedProperties: { private: { beauessenceLinkId: 'block_001' } }
+    };
+    const calls: { method: string | undefined; url: URL }[] = [];
+    const fetchImpl = vi.fn(
+      (url: string | URL | Request, init?: RequestInit) => {
+        calls.push({
+          method: init?.method,
+          url: new URL(url instanceof Request ? url.url : url)
+        });
+        return Promise.resolve(
+          response(stored, init?.method === 'POST' ? 409 : 200)
+        );
+      }
+    );
+    const writer = new GoogleCalendarEventWriter(
+      'calendar@example.invalid',
+      () => Promise.resolve('access-token'),
+      fetchImpl
+    );
+    await writer.upsert({
+      eventId: 'calpilotevent001',
+      title: '[忙碌] 會議',
+      startsAt: '2026-09-02T06:00:00.000Z',
+      endsAt: '2026-09-02T07:00:00.000Z',
+      linkId: 'block_001'
+    });
+    await writer.remove('calpilotevent001', 'block_001');
+    expect(
+      calls.map(({ method, url }) => [
+        method,
+        url.pathname.split('/').at(-1),
+        url.search
+      ])
+    ).toEqual([
+      ['POST', 'events', '?sendUpdates=none'],
+      ['GET', 'calpilotevent001', ''],
+      ['PATCH', 'calpilotevent001', '?sendUpdates=none'],
+      ['GET', 'calpilotevent001', ''],
+      ['DELETE', 'calpilotevent001', '?sendUpdates=none']
+    ]);
   });
 
   it('updates the existing event with If-Match and never sends insert-only id', async () => {

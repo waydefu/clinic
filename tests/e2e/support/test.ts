@@ -8,57 +8,49 @@ export { expect } from '@playwright/test';
 // 測試故意扣住不回的模擬請求永遠不會結束；它沒有真的下載，等到這裡就照常換頁。
 const HELD_REQUEST_LIMIT = 3_000;
 
+// 頁面可能隔一會兒才載下一批：員工頁的「今日提醒」等登入動畫收掉才載入，實測
+// 隔了 0.23 秒。連續這麼久沒有請求開始或結束，才算真的載完。
+const QUIET_BEFORE_LEAVING = 500;
+
 export function finishDownloadsBeforeLeaving(page: Page): void {
   const pending = new Set<Request>();
-  let started = 0;
-  let wake = () => {};
+  let lastActivity: number | undefined;
   const ended = (request: Request) => {
     pending.delete(request);
-    if (pending.size === 0) wake();
+    lastActivity = Date.now();
   };
   page.on('request', (request) => {
-    started += 1;
     pending.add(request);
+    lastActivity = Date.now();
   });
   page.on('requestfinished', ended);
   page.on('requestfailed', ended);
 
   const settled = async () => {
     const deadline = Date.now() + HELD_REQUEST_LIMIT;
-    while (started > 0 && Date.now() < deadline) {
-      if (pending.size > 0) {
-        let timer: NodeJS.Timeout | undefined;
-        await new Promise<void>((resolve) => {
-          wake = resolve;
-          timer = setTimeout(resolve, deadline - Date.now());
-        });
-        clearTimeout(timer);
-        continue;
-      }
-      // 上一個檔案剛到，頁面可能正要接著載下一個：讓它跑完一輪再看一次。
-      const before = started;
-      await page
-        .evaluate(
-          () =>
-            new Promise<void>((resolve) =>
-              requestAnimationFrame(() => setTimeout(resolve))
-            )
-        )
-        .catch(() => {});
-      if (started === before) return;
+    while (lastActivity !== undefined && Date.now() < deadline) {
+      const quietFor = Date.now() - lastActivity;
+      if (pending.size === 0 && quietFor >= QUIET_BEFORE_LEAVING) return;
+      await new Promise((resolve) => setTimeout(resolve, 20));
     }
   };
 
+  // WebKit 偶爾漏報請求結束（實測是開頁的那一個）。頁面載好了，開頁請求和上一頁
+  // 留下的請求就不可能還在下載；不清掉的話，之後每次換頁都會白等到上限。
+  const leave = async <T>(navigate: () => Promise<T>): Promise<T> => {
+    await settled();
+    const before = [...pending];
+    const response = await navigate();
+    for (const request of before) pending.delete(request);
+    for (const request of pending)
+      if (request.isNavigationRequest()) pending.delete(request);
+    return response;
+  };
+
   const goto = page.goto.bind(page);
-  page.goto = async (...args) => {
-    await settled();
-    return goto(...args);
-  };
+  page.goto = (...args) => leave(() => goto(...args));
   const reload = page.reload.bind(page);
-  page.reload = async (...args) => {
-    await settled();
-    return reload(...args);
-  };
+  page.reload = (...args) => leave(() => reload(...args));
 }
 
 export const test = base.extend({

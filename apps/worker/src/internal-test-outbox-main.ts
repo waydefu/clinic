@@ -3,7 +3,7 @@ import { resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import { getApps, initializeApp } from 'firebase-admin/app';
-import { getFirestore } from 'firebase-admin/firestore';
+import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 
 import {
   InternalTestOutboxDrainResponseSchema,
@@ -13,14 +13,16 @@ import {
 } from '@beauessence/contracts';
 import { createFirestoreMaintenanceControl } from '@beauessence/domain/maintenance-control.node';
 
-import { InMemoryCalendar } from './calendar-port.js';
+import { InMemoryCalendar, type CalendarPort } from './calendar-port.js';
 import { FirestoreCalendarTitleSource } from './calendar-title-source.js';
 import { createCalendarPort, GoogleCalendarClient } from './google-calendar.js';
 import {
   assertInternalTestOutboxBootAllowed,
   createInternalTestOutboxRuntime,
   isInternalTestOutboxProcessingEnabled,
-  type InternalTestOutboxRuntime
+  type InternalTestOutboxExecution,
+  type InternalTestOutboxRuntime,
+  type InternalTestOutboxRuntimeOptions
 } from './internal-test-outbox-runtime.js';
 
 function send(
@@ -76,6 +78,58 @@ function sendValidated(
   send(response, status, result.data);
 }
 
+type FailureRoute =
+  '/health' | '/ready' | '/tasks/outbox-drain' | '/calendar/invariants';
+
+/**
+ * One line per failed request: event, route and a fixed code, never the error
+ * text. INTERNAL_ERROR is the code the 5xx alert counts; a deliberate stop has
+ * its own code at WARNING, because the drain is called every minute.
+ */
+function logFailure(
+  route: FailureRoute,
+  errorCode:
+    | 'INTERNAL_ERROR'
+    | 'calendar_unavailable'
+    | 'calendar_read_unavailable'
+    | 'maintenance_unavailable'
+    | 'processing_disabled'
+): void {
+  const deliberate =
+    errorCode === 'maintenance_unavailable' ||
+    errorCode === 'processing_disabled';
+  (deliberate ? console.warn : console.error)(
+    JSON.stringify({
+      severity: deliberate ? 'WARNING' : 'ERROR',
+      service: 'internal-test-outbox-worker',
+      event: 'request_failed',
+      route,
+      errorCode
+    })
+  );
+}
+
+/**
+ * Only an explicit maintenance pause counts. A control that is missing,
+ * expired or unreadable also stops the worker, but nobody chose that. Nor does
+ * a failure of another kind count because a pause was set in the meantime.
+ */
+async function isPaused(
+  runtime: InternalTestOutboxRuntime,
+  error: unknown
+): Promise<boolean> {
+  if (
+    !(error instanceof Error) ||
+    error.message !== 'Maintenance control is unavailable.'
+  )
+    return false;
+  try {
+    return (await runtime.maintenanceControl?.readState()) === 'paused';
+  } catch {
+    return false;
+  }
+}
+
 export interface InternalTestOutboxServerOptions {
   readonly processingEnabled?: boolean;
 }
@@ -126,10 +180,20 @@ export function createInternalTestOutboxServer(
               request.url === '/ready' && degraded ? 503 : 200
             );
           },
-          (error: unknown) => {
+          async (error: unknown) => {
             const calendarUnavailable =
               error instanceof Error &&
               /Calendar|token|GOOGLE_CALENDAR/iu.test(error.message);
+            // Only /ready asks the maintenance control; /health never does.
+            const ready = request.url === '/ready';
+            logFailure(
+              ready ? '/ready' : '/health',
+              ready && (await isPaused(runtime, error))
+                ? 'maintenance_unavailable'
+                : calendarUnavailable
+                  ? 'calendar_unavailable'
+                  : 'INTERNAL_ERROR'
+            );
             send(response, 503, {
               error: calendarUnavailable
                 ? 'calendar_unavailable'
@@ -143,6 +207,7 @@ export function createInternalTestOutboxServer(
       // Read only. Same Cloud Run invoker identity as the drain; no maintenance
       // gate, because nothing here writes but its own small result document.
       if (runtime.checkInvariants === undefined) {
+        logFailure('/calendar/invariants', 'calendar_read_unavailable');
         send(response, 503, { error: 'calendar_read_unavailable' });
         return;
       }
@@ -177,7 +242,10 @@ export function createInternalTestOutboxServer(
             })}\n`
           );
         },
-        () => send(response, 503, { error: 'worker_unavailable' })
+        () => {
+          logFailure('/calendar/invariants', 'INTERNAL_ERROR');
+          send(response, 503, { error: 'worker_unavailable' });
+        }
       );
       return;
     }
@@ -186,6 +254,7 @@ export function createInternalTestOutboxServer(
       return;
     }
     if (!processingEnabled) {
+      logFailure('/tasks/outbox-drain', 'processing_disabled');
       send(response, 503, { error: 'processing_disabled' });
       return;
     }
@@ -197,20 +266,26 @@ export function createInternalTestOutboxServer(
           InternalTestOutboxDrainResponseSchema,
           drain
         ),
-      () => send(response, 503, { error: 'worker_unavailable' })
+      async (error: unknown) => {
+        logFailure(
+          '/tasks/outbox-drain',
+          (await isPaused(runtime, error))
+            ? 'maintenance_unavailable'
+            : 'INTERNAL_ERROR'
+        );
+        send(response, 503, { error: 'worker_unavailable' });
+      }
     );
   });
 }
 
-export function startInternalTestOutboxWorker(
-  env: NodeJS.ProcessEnv = process.env
-): void {
-  const execution = assertInternalTestOutboxBootAllowed(env);
-  if (getApps().length === 0) initializeApp();
-  const db = getFirestore();
-  const calendar =
-    execution === 'cloud' ? createCalendarPort(env) : new InMemoryCalendar();
-  const runtime = createInternalTestOutboxRuntime({
+/** What the worker is wired to, apart from the process around it. */
+export function internalTestOutboxRuntimeOptions(
+  db: Firestore,
+  calendar: CalendarPort,
+  execution: InternalTestOutboxExecution
+): InternalTestOutboxRuntimeOptions {
+  return {
     db,
     maintenanceControl: createFirestoreMaintenanceControl(db),
     calendar,
@@ -224,7 +299,20 @@ export function startInternalTestOutboxWorker(
     ...(calendar instanceof GoogleCalendarClient
       ? { takeover: { calendarId: calendar.calendarId, port: calendar } }
       : {})
-  });
+  };
+}
+
+export function startInternalTestOutboxWorker(
+  env: NodeJS.ProcessEnv = process.env
+): void {
+  const execution = assertInternalTestOutboxBootAllowed(env);
+  if (getApps().length === 0) initializeApp();
+  const db = getFirestore();
+  const calendar =
+    execution === 'cloud' ? createCalendarPort(env) : new InMemoryCalendar();
+  const runtime = createInternalTestOutboxRuntime(
+    internalTestOutboxRuntimeOptions(db, calendar, execution)
+  );
   createInternalTestOutboxServer(runtime, {
     processingEnabled: isInternalTestOutboxProcessingEnabled(env)
   }).listen(Number(env['PORT'] ?? '8080'), env['HOST'] ?? '0.0.0.0');

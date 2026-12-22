@@ -35,8 +35,10 @@ function store(
     where: () => ({
       get: query.get,
       orderBy: () => ({ ...query, select: () => query, limit: () => query }),
-      count: () => ({
-        get: () => Promise.resolve({ data: () => ({ count: 0 }) })
+      where: () => ({
+        count: () => ({
+          get: () => Promise.resolve({ data: () => ({ count: 0 }) })
+        })
       })
     })
   }));
@@ -535,12 +537,19 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
         })
     };
     const collection = vi.fn((name: string) => ({
-      doc: (id: string) => ({ path: `${name}/${id}` }),
+      doc: (id: string) => ({
+        path: `${name}/${id}`,
+        get: () => Promise.resolve({ exists: true, data: () => configuration })
+      }),
       where: () => ({ orderBy: () => ({ limit: () => query }) })
     }));
     const db = { collection, getAll } as unknown as Firestore;
     return { repository: new FirestoreCalendarPilotRepository(db), getAll };
   }
+
+  const configurationDocument = () => ({
+    get: () => Promise.resolve({ exists: true, data: () => configuration })
+  });
 
   const patient = {
     name: '合成患者甲',
@@ -696,6 +705,7 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
         })
     });
     const collection = vi.fn(() => ({
+      doc: configurationDocument,
       where: (...args: unknown[]) => {
         reads.push(args);
         const unmatched = (args[2] as string[]).includes('unmatched');
@@ -743,6 +753,7 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     const limits: number[] = [];
     const repository = new FirestoreCalendarPilotRepository({
       collection: () => ({
+        doc: configurationDocument,
         where: (_field: string, _op: string, statuses: string[]) => ({
           orderBy: () => ({
             limit: (count: number) => {
@@ -769,6 +780,112 @@ describe('CAL-PILOT clinic appointment candidates (F-W12-02)', () => {
     expect(listed).toHaveLength(100);
     expect(listed[0]?.candidateId).toBe('cand_0');
     expect(limits).toEqual([150, 150]);
+    warn.mockRestore();
+  });
+
+  /** Stored cards in createdAt order, read in pages like Firestore does. */
+  function pagedStore(stored: readonly Record<string, unknown>[]) {
+    const reads: number[] = [];
+    const counted: unknown[][][] = [];
+    const page = (rows: typeof stored, from: number, size: number) => ({
+      get: () => {
+        reads.push(from);
+        return Promise.resolve({
+          docs: rows.slice(from, from + size).map((record, index) => ({
+            id: record['candidateId'],
+            position: from + index,
+            exists: true,
+            data: () => record
+          }))
+        });
+      },
+      startAfter: (last: { position: number }) =>
+        page(rows, last.position + 1, size)
+    });
+    const filtered = (filters: unknown[][]) => ({
+      where: (...next: unknown[]) => filtered([...filters, next]),
+      count: () => ({
+        get: () => {
+          counted.push(filters);
+          const count = stored.filter((record) =>
+            filters.every(
+              ([field, , value]) => record[field as string] === value
+            )
+          ).length;
+          return Promise.resolve({ data: () => ({ count }) });
+        }
+      }),
+      orderBy: () => ({
+        limit: (size: number) =>
+          page(
+            stored.filter((record) =>
+              (filters[0]![2] as unknown[]).includes(record['status'])
+            ),
+            0,
+            size
+          )
+      })
+    });
+    const repository = new FirestoreCalendarPilotRepository({
+      collection: (name: string) => ({
+        doc: () => ({
+          get: () =>
+            Promise.resolve(
+              name === 'calendar_pilot_sources'
+                ? { exists: false }
+                : { exists: true, data: () => configuration }
+            )
+        }),
+        where: (...next: unknown[]) => filtered([next])
+      }),
+      getAll: () => Promise.resolve([])
+    } as unknown as Firestore);
+    return { repository, reads, counted };
+  }
+
+  const cards = (count: number, sourceVersion: number, prefix: string) =>
+    Array.from({ length: count }, (_, index) =>
+      candidate(`${prefix}_${index}`, 'create_block', null, { sourceVersion })
+    );
+
+  it('lists and counts only cards of the current source version', async () => {
+    const { repository, reads, counted } = pagedStore([
+      ...cards(160, 0, 'old'),
+      ...cards(2, 1, 'current'),
+      candidate('old_conflict', 'create_block', null, {
+        sourceVersion: 0,
+        status: 'conflict'
+      }),
+      candidate('current_conflict', 'create_block', null, {
+        status: 'conflict'
+      })
+    ]);
+    const listed = await repository.listCandidates();
+    expect(listed.map((item) => item.candidateId)).toEqual([
+      'current_0',
+      'current_1',
+      'current_conflict'
+    ]);
+    // One extra page for the 160 old cards; none for the unmatched queue.
+    expect(reads.sort((left, right) => left - right)).toEqual([0, 0, 150]);
+    await expect(
+      repository.getStatus('2030-01-02T00:00:00Z')
+    ).resolves.toMatchObject({ pendingCandidateCount: 2, conflictCount: 1 });
+    expect(counted).toHaveLength(2);
+  });
+
+  it('stops after ten pages, so old cards cannot make the read unbounded', async () => {
+    const { repository, reads } = pagedStore([
+      ...cards(1_600, 0, 'old'),
+      ...cards(1, 1, 'current')
+    ]);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    await expect(repository.listCandidates()).resolves.toEqual([]);
+    expect(reads).toHaveLength(11);
+    // The missing card is reported, not silently absent.
+    expect(warn.mock.calls.map(([line]) => JSON.parse(String(line)))).toEqual([
+      { severity: 'WARNING', event: 'calendar_candidate_list_incomplete' }
+    ]);
     warn.mockRestore();
   });
 

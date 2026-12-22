@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises';
 import { describe, expect, it } from 'vitest';
 
+import { tokenPatterns } from './check-tracked-secrets.mjs';
 import { fixtureCases } from './gitleaks-fixtures.mjs';
 
 const config = await readFile(new URL('../gitleaks.toml', import.meta.url), {
@@ -106,8 +107,30 @@ describe('gitleaks allowlist', () => {
     }
   });
 
-  it('does not allowlist AWS or GitHub token shapes', () => {
+  it('does not allowlist any token shape the tracked-secret check knows', () => {
+    // Assembled at run time so this file never holds a complete token shape.
+    const samples = {
+      'AWS access key': [['AKIA', 'Q7'.repeat(8)].join('')],
+      'Google API key': [['AIza', 'q7X_z'.repeat(7)].join('')],
+      'GitHub token': [...'pousr'].map((kind) =>
+        ['gh', kind, '_', 'q7X'.repeat(12)].join('')
+      ),
+      'Slack token': [...'baprs'].map((kind) =>
+        ['xox', kind, '-', 'q7X-z'.repeat(6)].join('')
+      )
+    };
+    // A narrower exemption would not match the samples, so the prefixes are
+    // refused in the text as well.
     expect(config).not.toMatch(/AKIA[0-9A-Z]{16}/);
     expect(config).not.toMatch(/ghp_[A-Za-z0-9]/);
+    expect(Object.keys(samples)).toEqual(tokenPatterns.map(([label]) => label));
+    for (const [label, pattern] of tokenPatterns) {
+      for (const value of samples[label]) {
+        expect(value.match(pattern)).toEqual([value]);
+        expect(matchesAllowlist(`const value = '${value}';`, value)).toBe(
+          false
+        );
+      }
+    }
   });
 });

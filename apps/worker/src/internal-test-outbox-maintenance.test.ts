@@ -71,10 +71,11 @@ describe('outbox runtime and scheduled drain maintenance boundary', () => {
       await expect(runtime.run(NOW)).rejects.toThrow(/Maintenance/);
       expect(process).toHaveBeenCalledOnce();
       expect(control.inFlightCallbacks).toBe(1);
+      // The refused run read nothing; the admitted one reports the queue below.
+      expect(collection).not.toHaveBeenCalled();
       finish.reject(new Error('synthetic callback ended'));
       await expect(admitted).rejects.toThrow('synthetic callback ended');
       expect(control.inFlightCallbacks).toBe(0);
-      expect(collection).not.toHaveBeenCalled();
     } finally {
       process.mockRestore();
     }
