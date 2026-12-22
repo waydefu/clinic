@@ -958,7 +958,7 @@ describe('outbox worker', () => {
     expect(await jobState()).toMatchObject({
       status: 'pending',
       attempts: 31,
-      needsOperator: false
+      needsOperator: true
     });
   });
 
@@ -984,6 +984,38 @@ describe('outbox worker', () => {
     } finally {
       await patient.delete();
     }
+  });
+
+  it('keeps retrying when a reminder turns out not to be needed during the write', async () => {
+    await seedJob();
+    await db
+      .collection(APPOINTMENTS_COLLECTION)
+      .doc('appointment_001')
+      .update({ status: 'completed' });
+    await seedFollowUpDecision('required', '2030-02-01T04:15:00.000Z');
+    await jobUpdate({
+      attempts: 30,
+      idempotencyKey: FOLLOW_UP_KEY,
+      appointmentStatus: 'follow_up_required',
+      followUpSourceId: 'appointment_001',
+      startsAt: '2030-02-01T04:15:00.000Z'
+    });
+    class DecidingCalendar extends InMemoryCalendar {
+      public override async project(
+        request: CalendarProjectionRequest
+      ): Promise<void> {
+        if (request.action === 'cancel')
+          throw new CalendarError('Calendar delete failed (503).', true);
+        await seedFollowUpDecision('not_required', null);
+      }
+    }
+
+    await new OutboxProcessor(db, new DecidingCalendar()).processDue(NOW);
+
+    expect(await jobState()).toMatchObject({
+      status: 'pending',
+      attempts: 31
+    });
   });
 
   it('gives a cancelled booking, which keeps its event, the general limit', async () => {

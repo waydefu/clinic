@@ -18,10 +18,11 @@ import {
 import { COLLECTIONS } from './booking/collections.js';
 
 /**
- * Dead-lettered jobs read per answer; one more is asked for to tell "exactly"
- * from "more". Read budget of one answer, worst case:
- * (SCAN + 1) dead jobs + SCAN "later success" lookups (limit 1 each)
- * + SCAN appointments + 50 patients = 651 document reads; with none dead, 0.
+ * Jobs read per answer of each kind (dead-lettered, and still retrying but
+ * needing a person); one more is asked for to tell "exactly" from "more".
+ * Read budget of one answer, worst case: 2 * (SCAN + 1) jobs + 2 * SCAN
+ * "later success" lookups (limit 1 each) + 2 * SCAN appointments
+ * + 50 patients = 1252 document reads; with none of either, 0.
  * shortcut: dead letters are rare and are cleared by the operator; if more than
  * SCAN pile up the answer says `truncated`, and the way out is a query by
  * appointment instead of one scan.
@@ -67,17 +68,29 @@ export class FirestoreCalendarDeliveryRepository implements CalendarDeliveryRepo
   ) {}
 
   public async list(): Promise<CalendarDeliveryFailuresResponse> {
-    const dead = await this.db
-      .collection(COLLECTIONS.outboxJobs)
-      .where('status', '==', 'dead_letter')
-      .limit(DEAD_LETTER_SCAN + 1)
-      .get();
-    let truncated = dead.size > DEAD_LETTER_SCAN;
+    const [dead, stuck] = await Promise.all([
+      this.db
+        .collection(COLLECTIONS.outboxJobs)
+        .where('status', '==', 'dead_letter')
+        .limit(DEAD_LETTER_SCAN + 1)
+        .get(),
+      this.db
+        .collection(COLLECTIONS.outboxJobs)
+        .where('status', '==', 'pending')
+        .where('needsOperator', '==', true)
+        .limit(DEAD_LETTER_SCAN + 1)
+        .get()
+    ]);
+    let truncated =
+      dead.size > DEAD_LETTER_SCAN || stuck.size > DEAD_LETTER_SCAN;
 
-    // The newest dead job per appointment; a reminder's job is not the
+    // The newest failing job per appointment; a reminder's job is not the
     // appointment's own event.
     const newest = new Map<string, DeadJob>();
-    for (const document of dead.docs.slice(0, DEAD_LETTER_SCAN)) {
+    for (const document of [
+      ...dead.docs.slice(0, DEAD_LETTER_SCAN),
+      ...stuck.docs.slice(0, DEAD_LETTER_SCAN)
+    ]) {
       const data: Record<string, unknown> = {
         ...document.data(),
         id: document.id

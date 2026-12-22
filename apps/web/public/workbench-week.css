@@ -192,17 +192,17 @@
   text-overflow: ellipsis;
   white-space: nowrap;
 }
-/* 時間重疊、並排的窄格：圖示後面接名字，小一號、分兩行寫完，不切掉。 */
+/* 時間重疊、並排的窄格：名字小一號、分兩行；兩行還放不下時最後面寫「…」。 */
 .wk-ev:not([data-lanes='1']) {
-  display: block;
   font-size: var(--text-micro);
+  gap: 0;
   line-height: 1;
   padding-inline: var(--space-4xs);
 }
-.wk-ev:not([data-lanes='1']) > .status-icon {
-  vertical-align: middle;
-}
 .wk-ev:not([data-lanes='1']) > .wk-ev-name {
+  -webkit-box-orient: vertical;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
   overflow-wrap: anywhere;
   white-space: normal;
 }
@@ -453,5 +453,14 @@
   }
   .wk-now {
     border-top-color: Highlight;
+  }
+}
+
+/* 高對比：底色會被系統抹掉，選到的改用粗外框標示。 */
+@media (forced-colors: active) {
+  .wk-ev.is-open:not(:focus-visible),
+  .wk-row.is-open {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
   }
 }

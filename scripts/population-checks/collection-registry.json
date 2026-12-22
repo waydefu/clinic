@@ -226,6 +226,12 @@
     ],
     "note": "釋放時只取以 array-contains-any 查到的編號清單，移除相符的編號。"
   },
+  "platform_controls": {
+    "codecs": [
+      "packages/domain/src/maintenance-control.node.ts#isMaintenanceWriteAllowed",
+      "packages/domain/src/maintenance-control.node.ts#isMaintenancePaused"
+    ]
+  },
   "rate_limit_state": {
     "codecs": [
       "packages/contracts/src/business-delivery-storage.ts#RateLimitStateRecordSchema"

@@ -9,7 +9,12 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
-import { collectFiles, main, planHashedBuild } from './build-web.mjs';
+import {
+  collectFiles,
+  dropRetiredSite,
+  main,
+  planHashedBuild
+} from './build-web.mjs';
 import {
   resolveBuildProfile,
   syntheticArtifactFindings,
@@ -86,7 +91,7 @@ describe('real source', () => {
     // The real build bundles this file with esbuild; a stub keeps the test light.
     files.set('calendar-pilot-client.js', 'export {};');
     const { outputs, manifest: real } = planHashedBuild(files);
-    outputs.delete('clinic.html');
+    dropRetiredSite(outputs, real);
     const kinds = syntheticArtifactFindings(
       outputs,
       real,
@@ -95,6 +100,39 @@ describe('real source', () => {
     expect(kinds).toContain('synthetic-module');
     expect(kinds).toContain('demo-password');
     expect(kinds).not.toContain('markers-unavailable');
+  });
+});
+
+describe('dropRetiredSite', () => {
+  it('ships no official-site file and keeps the two images still in use', async () => {
+    const files = await collectFiles(publicDir);
+    files.set('calendar-pilot-client.js', 'export {};');
+    const { outputs, manifest: real } = planHashedBuild(files);
+    dropRetiredSite(outputs, real);
+    for (const names of [[...outputs.keys()], [...real.keys()]]) {
+      expect(
+        names.filter((name) => /^clinic(\.|-site|-content)/.test(name))
+      ).toEqual([]);
+      const images = names.filter((name) => name.startsWith('clinic-assets/'));
+      expect(images).toHaveLength(2);
+      expect(images.join()).toMatch(/clinic-logo.*soft-green-bg/);
+    }
+    expect(real.has('patient.html')).toBe(true);
+    expect(real.has('clinic-booking.css')).toBe(true);
+  });
+
+  it('refuses to build when a shipped page still uses a dropped file', () => {
+    const outputs = new Map([
+      ['patient.html', '<script src="/clinic-content.abc.js"></script>'],
+      ['clinic-content.abc.js', '']
+    ]);
+    const names = new Map([
+      ['patient.html', 'patient.html'],
+      ['clinic-content.js', 'clinic-content.abc.js']
+    ]);
+    expect(() => dropRetiredSite(outputs, names)).toThrow(
+      /patient\.html still uses clinic-content\.js/
+    );
   });
 });
 

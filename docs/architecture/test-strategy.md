@@ -36,26 +36,27 @@ C1～C6 slice 取得 deployment authority 之後才有意義。
 
 ## 2. E2E 分組
 
-### 2.1 現行六組（2026-08-04 起）
+### 2.1 現行七組
 
-`e2e` 為 matrix job，PR 上呈現為六個獨立 check。分組定義的唯一真實來源是
+`e2e` 為 matrix job，PR 上呈現為七個獨立 check。分組定義的唯一真實來源是
 [`scripts/e2e-groups.mjs`](../../scripts/e2e-groups.mjs)。
 
 | 分組 | Spec |
 | --- | --- |
 | `e2e-auth-rbac` | delegated-deletion.spec.ts、role-maintenance-responsive.spec.ts、business-tab.spec.ts、business-boot-race.spec.ts、business-step-up.spec.ts、settings-pages.spec.ts、calendar-pilot-correction.spec.ts |
 | `e2e-appointments` | reauth-totp-dialog.spec.ts、legacy-login-flash.spec.ts、signin.spec.ts、week-calendar.spec.ts、workbench-booking.spec.ts、workbench-followup.spec.ts、workbench-lifecycle.spec.ts |
-| `e2e-patient-portal` | clinic-site.spec.ts、internal-test-booking.spec.ts、patient-booking.spec.ts、privacy-policy.spec.ts、public-404-recovery.spec.ts |
+| `e2e-patient-portal` | clinic-announcement.spec.ts、clinic-site.spec.ts、internal-test-booking.spec.ts、booking-polish-w12.spec.ts、patient-booking.spec.ts、privacy-policy.spec.ts、public-404-recovery.spec.ts |
 | `e2e-mobile` | mobile-layout.spec.ts、responsive.spec.ts |
-| `e2e-accessibility` | accessibility.spec.ts、manual-accessibility-preconditions.spec.ts、no-script.spec.ts |
-| `e2e-ui` | affordance.spec.ts、clinic-motion.spec.ts、performance.spec.ts、theme.spec.ts、typography.spec.ts、ui-redesign.spec.ts |
+| `e2e-phone` | phone-matrix.spec.ts |
+| `e2e-accessibility` | accessibility.spec.ts、manual-accessibility-preconditions.spec.ts、no-script.spec.ts、evidence-themes-axe.spec.ts |
+| `e2e-ui` | affordance.spec.ts、performance.spec.ts、theme.spec.ts、typography.spec.ts、ui-redesign.spec.ts、workbench-polish-w12.spec.ts、workbench-shell.spec.ts、evidence-surfaces.spec.ts |
 
 案例數不在策略文件硬編碼。分組成員的唯一真實來源是
 `scripts/e2e-groups.mjs`；案例數與通過狀態須查同一 commit 的 CI。2026-08-04 的
 191 項只屬分組建立時的歷史快照；2026-08-10 的 60 files／958 unit 與相關 E2E
 亦只屬該日證據，本次 2026-08-11 未重跑。
 
-### 2.2 目標八組與現行六組的差異
+### 2.2 目標八組與現行分組的差異
 
 負責人 2026-08-04 指定的目標分組為：`auth-rbac`、`appointments`、`follow-up`、
 `surgery`、`patient-portal`、`calendar-sync`、`mobile`、`accessibility`。
@@ -65,7 +66,8 @@ C1～C6 slice 取得 deployment authority 之後才有意義。
 | `follow-up` | 回診測試目前散在 `workbench-lifecycle` 內 | 回診 spec 拆出時 |
 | `surgery` | **無任何 spec**；手術功能未實作 | P4，D-014 核准後 |
 | `calendar-sync` | 同步測試目前在 Emulator 層，非 E2E | P3，D-009／D-016 核准後 |
-| `ui` | 目標清單未涵蓋，但有 6 支 spec 需要歸屬 | 已建立，**必須保留** |
+| `phone` | 目標清單未涵蓋；三個介面在各種手機尺寸的檢查 | 已建立，**必須保留** |
+| `ui` | 目標清單未涵蓋，但有 8 支 spec 需要歸屬 | 已建立，**必須保留** |
 
 **空的 job 不建立。** 一個永遠綠燈的 `e2e-surgery` 會讓人以為手術流程有測試覆蓋，
 比沒有這個 job 更危險。功能實作時才建立對應分組。

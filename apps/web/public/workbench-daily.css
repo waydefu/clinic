@@ -79,8 +79,9 @@
   font-family: var(--font-figure);
   font-size: var(--text-md);
 }
+/* 紅字的底色不用漸層：漸層深的那一端，紅字看不清楚（不到 4.5:1）。 */
 .task-pill.is-alert {
-  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+  background: var(--tint-alert-1);
   color: var(--danger);
 }
 .task-pill.is-honey {
@@ -285,7 +286,7 @@
   min-height: var(--control-height-sm);
 }
 .appt-row.is-late .appt-time {
-  background: linear-gradient(112deg, var(--tint-alert-1), var(--tint-alert-2));
+  background: var(--tint-alert-1);
   color: var(--danger);
 }
 .appt-row.is-next .appt-time {
@@ -416,7 +417,7 @@
 }
 .appt-consultant .consultant-select[data-current=''] {
   background-color: var(--tint-honey-1);
-  border-color: var(--tint-honey-2);
+  border-color: var(--field-border);
   color: var(--ink);
 }
 .appt-move {
@@ -1023,6 +1024,22 @@
   .dashboard:has(.batch-bar:not([hidden])) #appointments {
     padding-bottom: calc(var(--space-3xl) * 2.5);
   }
+  /* 三顆四個字的按鈕同一列。 */
+  .batch-actions > * {
+    flex: 1 1 0;
+    min-width: max-content;
+    padding-inline: var(--space-4xs);
+    width: auto;
+  }
+}
+/* 橫放時畫面太矮：批次列跟著清單走，不蓋住半個畫面。 */
+@media (max-height: 34rem) {
+  .batch-bar {
+    position: static;
+  }
+  .dashboard:has(.batch-bar:not([hidden])) #appointments {
+    padding-bottom: 0;
+  }
 }
 /* 很窄的列（320px、或文字放大到 200%）：時間、名字、動作疊成一欄，不用把三欄硬擠在一起。
    前面的手機規則選擇器很具體，這裡把 .appt-row 重複幾次來蓋過它們，不用 !important。 */
@@ -1054,6 +1071,22 @@
       'sel open';
     grid-template-columns: var(--control-height-md) minmax(0, 1fr);
   }
+  /* 打開時多了諮詢師下拉：給它自己的一列，不擠到姓名與日期。 */
+  .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.is-find.is-open
+    .appt-line {
+    grid-template-areas:
+      'sel name'
+      'sel when'
+      'sel phone'
+      'sel what'
+      'sel stat'
+      'sel cons'
+      'sel open';
+  }
+  .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.is-find.is-open
+    .appt-consultant {
+    justify-self: start;
+  }
   .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-time,
   .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-act,
   .appt-row.appt-row.appt-row.appt-row.appt-row.appt-row.appt-row .appt-open,
@@ -1073,17 +1106,6 @@
     background: var(--tint-honey-2);
   }
 }
-@media (forced-colors: active) {
-  .appt-time,
-  .task-pill,
-  .appt-open,
-  .appt-move,
-  .appt-act,
-  .next-up-open {
-    border: 1px solid ButtonText;
-  }
-}
-
 /* ============ 樣稿對齊（負責人選定的樣稿；晚於上面的規則，同權重時以這裡為準） ============ */
 
 /* 進頁時程式把焦點移到標題：標題不是可操作的東西，不畫焦點框。 */
@@ -1517,5 +1539,30 @@
   .appt-notes .tag-option,
   .appt-note-input {
     flex: 1 1 100%;
+  }
+}
+
+/* 展開的卡片與「下一位」是漸層底：次要文字用正文色，深的那一端才讀得清楚。 */
+.appt-row.is-open,
+.next-up-open {
+  --ink-muted: var(--ink);
+}
+.appt-row.is-open .appt-status.is-overdue,
+.wk-open .wk-status.is-late {
+  color: var(--ink);
+}
+
+/* 高對比：底色會被系統抹掉，要按的東西改用系統邊框。放在檔尾，上面的 border: 0
+   才不會蓋掉它。 */
+@media (forced-colors: active) {
+  .appt-time,
+  .task-pill,
+  .appt-open,
+  .appt-row.is-open .appt-open,
+  .appt-move,
+  .appt-act,
+  .next-up-open,
+  .next-up-open:is(.is-honey, .is-leaf, .is-mist) {
+    border: 1px solid ButtonText;
   }
 }

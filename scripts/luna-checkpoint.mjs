@@ -76,7 +76,7 @@ const phase = cli.phase || '0';
 const completed = cli.completed || phase;
 const inProgress = cli['in-progress'] || `Phase ${phase} work`;
 const blockers = cli.blockers || 'none';
-const testState = cli['test-state'] || 'gates PASS';
+const testState = cli['test-state'] || 'NOT_RUN';
 const authority =
   cli.authority ||
   'PRODUCTION=NO REAL_DATA=NO DNS=NO LIVE_HOSTING=NO PROD_CALENDAR=NO BOOKING=UNROUTED';

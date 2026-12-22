@@ -353,9 +353,17 @@ describe('GoogleCalendarClient', () => {
     }
   );
 
+  it('keeps a 403 about one event out of the calendar-wide faults', async () => {
+    await expect(
+      client(
+        fakeFetch([403], [calendarErrorBody('forbiddenForNonOrganizer')]).impl
+      ).project(request())
+    ).rejects.toMatchObject({ retryable: true, calendarWide: false });
+  });
+
   it('403 非配額錯誤與無效本文可重試，並標為整本日曆的問題', async () => {
     for (const body of [
-      calendarErrorBody('forbiddenForNonOrganizer'),
+      calendarErrorBody('insufficientPermissions'),
       'not-json'
     ])
       await expect(

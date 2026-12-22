@@ -883,23 +883,38 @@ export class CalendarSyncEngine {
     };
   }
 
-  public run(now = new Date().toISOString()): Promise<CalendarSyncSummary> {
+  /**
+   * The daily full read covers a limited window and replaces the sync token, so
+   * the changes the old token still holds are read first: a booking moved
+   * beyond the window would otherwise be missed until its day comes near. A
+   * failed incremental read ends the run and keeps its token for the next one.
+   */
+  public async run(
+    now = new Date().toISOString()
+  ): Promise<CalendarSyncSummary> {
     if (!isUtcIsoTimestamp(now))
-      return Promise.reject(
-        new Error('Calendar sync clock must be a UTC timestamp.')
-      );
-    return this.repository
-      .loadConfiguration()
-      .then((configuration) =>
-        this.repository.loadSyncState(configuration.activeSourceId)
-      )
-      .then((state) => {
-        const nightlyFull =
-          state.syncToken !== undefined &&
-          (state.lastFullSyncAt === undefined ||
-            Date.parse(now) - Date.parse(state.lastFullSyncAt) >=
-              24 * 60 * 60 * 1000);
-        return this.runOnce(now, nightlyFull, false);
-      });
+      throw new Error('Calendar sync clock must be a UTC timestamp.');
+    const configuration = await this.repository.loadConfiguration();
+    const state = await this.repository.loadSyncState(
+      configuration.activeSourceId
+    );
+    const dailyFullDue =
+      state.syncToken !== undefined &&
+      (state.lastFullSyncAt === undefined ||
+        Date.parse(now) - Date.parse(state.lastFullSyncAt) >=
+          24 * 60 * 60 * 1000);
+    const first = await this.runOnce(now, false, false);
+    // An expired token has already been answered with a full read.
+    if (!dailyFullDue || first.mode === 'full') return first;
+    const full = await this.runOnce(now, true, false);
+    return {
+      ...full,
+      pages: first.pages + full.pages,
+      seen: first.seen + full.seen,
+      candidates: first.candidates + full.candidates,
+      skipped: first.skipped + full.skipped,
+      parseFailures: first.parseFailures + full.parseFailures,
+      malformed: first.malformed + full.malformed
+    };
   }
 }
