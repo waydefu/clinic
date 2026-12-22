@@ -24,6 +24,8 @@ export const WORKFLOW = '.github/workflows/verify.yml';
 
 // 分組依據是「壞掉的時候你會想找誰」，不是檔案大小。組名會直接成為 PR 上的
 // check 名稱（`e2e-<group>`），所以它同時是給人看的標籤。
+// 例外：calendar-pilot-correction 放在 auth-rbac。appointments 組平常就要 17～19 分鐘，
+// 2026-12-22 兩次全部測完卻撞到 20 分鐘的 job 上限。
 export const E2E_GROUPS = {
   'auth-rbac': [
     'delegated-deletion.spec.ts',
@@ -31,10 +33,10 @@ export const E2E_GROUPS = {
     'business-tab.spec.ts',
     'business-boot-race.spec.ts',
     'business-step-up.spec.ts',
-    'settings-pages.spec.ts'
+    'settings-pages.spec.ts',
+    'calendar-pilot-correction.spec.ts'
   ],
   appointments: [
-    'calendar-pilot-correction.spec.ts',
     'reauth-totp-dialog.spec.ts',
     'legacy-login-flash.spec.ts',
     'signin.spec.ts',
