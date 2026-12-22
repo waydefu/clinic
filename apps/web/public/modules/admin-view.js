@@ -843,15 +843,22 @@ export function appointmentPage(
   };
 }
 
-/** 找的範圍超過載入的資料時，說清楚查得到哪些；只列今天或今天之後的不用說。 */
+// 只列最近的兩種狀態（case-management.js 的 72 小時）：寫在件數旁邊，手機上也看得到。
+const RECENT_ONLY = {
+  moved: '只列近 3 天內改期的。',
+  self: '只列近 3 天內取消的，更早的請選「已取消」。'
+};
+
+/** 清單只列得出一部分時，說清楚是哪些；只列今天或今天之後的不用說。 */
 export const searchLimit = (state, filters) =>
-  state.online === true &&
-  !['today', 'moved', 'self'].includes(filters.status) &&
+  RECENT_ONLY[filters.status] ??
+  (state.online === true &&
+  filters.status !== 'today' &&
   (filters.upcoming !== true ||
     filters.status !== 'all' ||
     filters.query.trim() !== '')
     ? '這裡只查得到一週前到之後的預約，更早的查不到。'
-    : '';
+    : '');
 
 export function appointmentPageLabels(page, truncated = false) {
   const status = truncated
