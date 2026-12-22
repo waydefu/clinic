@@ -1,3 +1,3 @@
 import { measure } from './support/stall-repro';
 
-measure({ name: 'interrupt-noroute', route: false, count: Number(process.env.N ?? 1500) });
+measure({ name: 'drain-e', drain: true, count: Number(process.env.N ?? 1000) });

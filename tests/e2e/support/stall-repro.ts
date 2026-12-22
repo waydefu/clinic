@@ -1,15 +1,20 @@
 // THROWAWAY (issue 861): measure how often a navigation stalls. Not for main.
 import { execSync } from 'node:child_process';
 import { test, type Browser, type Page } from '@playwright/test';
+import { finishDownloadsBeforeLeaving } from './test';
 
 const BASE = 'http://127.0.0.1:3210';
 const LIMIT = 8_000;
-const BUDGET = 10 * 60_000;
+const BUDGET = 13 * 60_000;
 
 export interface Arm {
   name: string;
   /** Wait for the previous page's last module before leaving it. */
   settle?: boolean;
+  /** Use the proposed fix. */
+  drain?: boolean;
+  /** Collect crash evidence for the network process. */
+  crash?: boolean;
   route?: boolean;
   query?: string;
   /** Only measure the first navigation of a fresh context. */
@@ -69,6 +74,18 @@ export function measure(arm: Arm) {
             }
           }
         });
+      if (arm.crash) {
+        console.log(
+          sh(
+            `sudo sysctl -w kernel.core_pattern=/tmp/core.%e.%p; sudo prlimit --pid ${process.pid} --core=unlimited:unlimited; which gdb || (sudo apt-get install -y gdb >/dev/null 2>&1; which gdb)`
+          )
+        );
+        console.log(
+          sh(
+            'for f in $(find ~/.cache/ms-playwright/webkit-* -name "libsoup-3*"); do echo "$f"; strings "$f" | grep -E "libsoup/3|^3\\.[0-9]+\\.[0-9]+$" | head -3; done'
+          )
+        );
+      }
       let browser: Browser = await launch();
       let done = 0;
       let cancelled = 0;
@@ -81,6 +98,7 @@ export function measure(arm: Arm) {
         });
         const page = await context.newPage();
         await prepare(page, arm.route !== false);
+        if (arm.drain) finishDownloadsBeforeLeaving(page);
         let inFlight = 0;
         page.on('request', () => (inFlight += 1));
         page.on('requestfinished', () => (inFlight -= 1));
@@ -121,6 +139,11 @@ export function measure(arm: Arm) {
               `same page: ${await attempt(() => page.goto(first, { timeout: LIMIT }))}`,
               `new page: ${await attempt(async () => (await context.newPage()).goto(`${BASE}/privacy`, { timeout: LIMIT }))}`,
               `new context: ${await attempt(async () => (await (await browser.newContext()).newPage()).goto(`${BASE}/privacy`, { timeout: LIMIT }))}`,
+              arm.crash
+                ? sh(
+                    'sudo dmesg | grep -iE "segfault|trap|WPENet" | tail -5; ls -la /tmp/core.* | tail -5; for c in $(ls -t /tmp/core.*Net* 2>/dev/null | head -1); do sudo chmod a+r "$c"; exe=$(find ~/.cache/ms-playwright/webkit-* -name WPENetworkProcess -type f | head -1); timeout 60 gdb -batch -ex bt "$exe" "$c" 2>/dev/null | grep -E "^#|signal" | head -40; sudo rm -f /tmp/core.*; done'
+                  )
+                : '',
               '--- protocol tail',
               tail,
               '=== END'
