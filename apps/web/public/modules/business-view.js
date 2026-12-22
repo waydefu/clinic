@@ -758,8 +758,7 @@ export function initializeBusinessView({
     exportSubmit
   );
   const exportList = element('div', 'card-list');
-  const earlierExports = element('div', 'card-list');
-  exportPanel.append(exportForm, exportList, earlierExports);
+  exportPanel.append(exportForm, exportList);
 
   const retentionPanel = element('article', 'event-panel');
   retentionPanel.append(element('h3', '', '封存與保存管理'));
@@ -1073,56 +1072,7 @@ export function initializeBusinessView({
     revoke.hidden = !['ready', 'exhausted'].includes(job.status);
   };
 
-  // 之前建立的匯出只列名稱與狀態，按「開啟」才讀那一筆；已經有卡片的不再列。
-  const openedExports = new Set();
-  const exportRows = new Map();
-  const exportRow = (job) => {
-    const row = element('div', 'actions');
-    const label = element('span', '', job.label);
-    const open = button('開啟');
-    row.append(label, open);
-    open.addEventListener('click', async () => {
-      open.disabled = true;
-      label.textContent = job.label;
-      try {
-        const found = await api(
-          `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}`
-        );
-        if (disposed || openedExports.has(job.exportId)) return;
-        const card = makeExportCard(found);
-        exportList.append(card);
-        // 這一列連同按鈕已經移除，焦點接到新卡片。
-        card.tabIndex = -1;
-        card.focus();
-      } catch {
-        const failed = `${job.label}：讀取失敗，請再按一次「開啟」。`;
-        label.textContent = failed;
-        if (!disposed) setStatus(failed, 'error');
-      } finally {
-        open.disabled = false;
-      }
-    });
-    const relabel = (next) => {
-      job.label = next;
-      label.textContent = next;
-    };
-    return { row, relabel };
-  };
-  const showExportRows = (jobs) => {
-    const rows = jobs
-      .filter((job) => !openedExports.has(job.exportId))
-      .map((job) => {
-        const known = exportRows.get(job.exportId) ?? exportRow(job);
-        exportRows.set(job.exportId, known);
-        known.relabel(job.label);
-        return known.row;
-      });
-    earlierExports.replaceChildren(...rows);
-  };
-
   const makeExportCard = (job) => {
-    openedExports.add(job.exportId);
-    exportRows.get(job.exportId)?.row.remove();
     const card = element('article', 'event-panel');
     const heading = element('h4', '', '匯出工作');
     const state = element(
@@ -1841,27 +1791,16 @@ export function initializeBusinessView({
     try {
       ({ exports: jobs } = await api('/v1/business-delivery/exports'));
     } catch {
-      if (!disposed && isLatest()) {
+      if (!disposed && isLatest())
         recentExports.replaceChildren(
           new Option('最近的匯出讀不到，請重新整理頁面', '')
         );
-        const retry = button('再讀一次匯出清單');
-        retry.addEventListener('click', () => {
-          retry.disabled = true;
-          void loadRecentExports();
-        });
-        earlierExports.replaceChildren(
-          element('p', '', '之前建立的匯出讀不到。'),
-          retry
-        );
-      }
       return;
     }
     if (disposed || !isLatest()) return;
     recentExports.replaceChildren(new Option('請選擇', ''));
     for (const job of jobs)
       recentExports.append(new Option(job.label, job.exportId));
-    showExportRows(jobs);
   }
   receiptKind.addEventListener('change', updateAcknowledgementFields);
   updateAcknowledgementFields();
