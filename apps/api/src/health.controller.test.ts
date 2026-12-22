@@ -290,6 +290,7 @@ describe('who sees the operational details', () => {
     const notStaff: Record<string, string>[] = [
       {},
       { cookie: 'unrelated=1' },
+      { cookie: `${CALENDAR_PILOT_COOKIE}=a; ${CALENDAR_PILOT_COOKIE}=b` },
       { authorization: 'Bearer synthetic-patient-token' },
       { 'x-return-session': 'synthetic-return-session' }
     ];
