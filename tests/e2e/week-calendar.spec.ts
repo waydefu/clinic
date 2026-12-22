@@ -82,18 +82,16 @@ test.describe('桌機日期欄週曆', () => {
     await expect(page.locator('.wk-head')).toHaveCount(6);
     for (const width of [1100, 1180, 1280, 1360]) {
       await page.setViewportSize({ width, height: 800 });
-      const cut = await page
-        .locator('.wk-ev-name')
-        .evaluateAll((names) =>
-          names
-            .filter(
-              (name) =>
-                name.scrollWidth > name.clientWidth ||
-                // 行高等於字高時，字本身會多出 1px；少一行才算被切掉。
-                name.scrollHeight > name.clientHeight + 4
-            )
-            .map((name) => name.textContent)
-        );
+      const cut = await page.locator('.wk-ev-name').evaluateAll((names) =>
+        names
+          .filter(
+            (name) =>
+              name.scrollWidth > name.clientWidth ||
+              // 行高等於字高時，字本身會多出 1px；少一行才算被切掉。
+              name.scrollHeight > name.clientHeight + 4
+          )
+          .map((name) => name.textContent)
+      );
       expect(cut, `${width} 寬`).toEqual([]);
     }
     await page.setViewportSize({ width: 375, height: 800 });
