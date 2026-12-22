@@ -243,6 +243,13 @@ describe('frontend trust boundary regressions', () => {
     const attributes = new Map<string, string>();
     return {
       textContent: '合成動作',
+      // One text node, like a real button: the lock keeps it and puts it back.
+      get childNodes() {
+        return [this.textContent];
+      },
+      replaceChildren(...nodes: string[]) {
+        this.textContent = nodes.join('');
+      },
       getAttribute: (name: string) => attributes.get(name) ?? null,
       setAttribute: (name: string, value: string) =>
         attributes.set(name, value),

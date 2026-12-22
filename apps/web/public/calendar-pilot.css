@@ -253,6 +253,10 @@
 a.cp-button {
   text-decoration: none;
 }
+/* 按下去以後的時間：另起一行。 */
+.cp-button:has(> .cp-result) {
+  flex-direction: column;
+}
 .cp-button:not(:disabled):hover {
   border-color: var(--forest);
 }

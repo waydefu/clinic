@@ -218,6 +218,21 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
         ['serious', 'critical'].includes(violation.impact ?? '')
       )
     ).toEqual([]);
+    // 其他欄位也不預先選好：一次說一欄，焦點跟著過去。
+    for (const [name, error, option] of [
+      ['bookingKind', '請選初診或回診。', { label: '初診' }],
+      ['serviceId', '請選看什麼。', { label: '止鼾' }],
+      ['day', '請選日期。', { index: 1 }],
+      ['startsAt', '請選時間。', { index: 1 }]
+    ] as const) {
+      const field = dialog.locator(`[name="${name}"]`);
+      await expect(field).toHaveValue('');
+      await dialog.getByRole('button', { name: '建立這筆預約' }).click();
+      await expect(dialog.getByRole('alert')).toHaveText(error);
+      await expect(field).toBeFocused();
+      await field.selectOption(option);
+    }
+    expect(correction).toBeUndefined();
     await dialog.getByRole('button', { name: '建立這筆預約' }).click();
     await expect.poll(() => correction).toBeDefined();
     expect(correction).toMatchObject({
@@ -453,6 +468,11 @@ test.describe('CAL-PILOT controlled correction workbench', () => {
       page.getByRole('button', { name: '標記已處理' })
     ).toBeVisible();
     await page.getByRole('button', { name: '標記已處理' }).click();
+    // 還沒約好就移除卡片，那位客人會漏掉：先問。
+    const handled = page.getByRole('dialog', { name: '標記已處理？' });
+    await expect(handled).toContainText('建立預約的話，請先建立');
+    expect(handledCandidate).toBeUndefined();
+    await handled.getByRole('button', { name: '標記已處理' }).click();
     await expect
       .poll(() => handledCandidate)
       .toMatchObject({
@@ -956,6 +976,18 @@ const asMaintainer = (page: import('@playwright/test').Page) =>
     sessionStorage.setItem('calPilotRole', 'system_admin')
   );
 
+/** 採用 Google 的時間 on the first card, through its confirmation. */
+async function useGoogleTime(page: import('@playwright/test').Page) {
+  const name = '採用 Google 的時間';
+  await card(page, '測試患者 17 初診 止鼾')
+    .getByRole('button', { name })
+    .click();
+  await page
+    .getByRole('dialog', { name: `${name}？` })
+    .getByRole('button', { name })
+    .click();
+}
+
 test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
   test.beforeEach(async ({ page }) => {
     await suppressDailyNotice(page);
@@ -1045,6 +1077,12 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       update.getByRole('button', { name: '採用 Google 的時間' })
     ).toBeVisible();
     const keep = update.getByRole('button', { name: '保留診所的時間' });
+    await update.getByRole('button', { name: '採用 Google 的時間' }).click();
+    const use = page.getByRole('dialog', { name: '採用 Google 的時間？' });
+    await expect(use).toContainText('9月9日');
+    await expect(use).toContainText('之後要再改，請到工作臺改期。');
+    await use.getByRole('button', { name: '返回，不處理' }).click();
+    expect(state.decisions).toEqual([]);
     await keep.click();
     const dialog = page.getByRole('dialog', { name: '保留診所的時間？' });
     await expect(dialog).toBeVisible();
@@ -1073,9 +1111,10 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     // A Calendar conflict offers both sides; a clinic appointment that
     // review turned into a conflict can only keep the clinic time.
     const conflict = card(page, '測試患者 19 初診 止鼾');
+    // Each choice says which time the booking ends up at.
     await expect(conflict.getByRole('button')).toHaveText([
-      '保留診所的時間',
-      '採用 Google 的時間'
+      '保留診所的時間9月12日（四）13:00',
+      '採用 Google 的時間9月12日（四）10:00'
     ]);
     await conflict.getByRole('button', { name: '採用 Google 的時間' }).click();
     await expect(
@@ -1084,7 +1123,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await page.keyboard.press('Escape');
     await expect(
       card(page, '測試患者 20 回診 止鼾').getByRole('button')
-    ).toHaveText(['保留診所的時間']);
+    ).toHaveText(['保留診所的時間9月13日（五）14:00']);
     // An unmatched event is still dismissable whatever its status says.
     const unmatched = card(page, '未對應事件');
     await expect(unmatched.getByRole('button')).toHaveText(['標記已處理']);
@@ -1436,6 +1475,154 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await expect(deleted).not.toContainText('格式需修正');
   });
 
+  test('after the sync has expired the list is still there, nothing can be decided, and it says whom to ask', async ({
+    page
+  }) => {
+    const state = await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            ...reviewCandidates(),
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_unm_011',
+              kind: 'unmatched',
+              status: 'unmatched',
+              displayLabel: '未對應事件',
+              ...slot(18, 6),
+              before: null,
+              titlePrefill: { name: '王小明' }
+            },
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_inv_012',
+              kind: 'invalid_format',
+              status: 'pending',
+              displayLabel: '格式需修正',
+              ...slot(19, 6),
+              validationErrors: ['title_format_invalid'],
+              before: null
+            }
+          ]
+        });
+        return true;
+      },
+      statusGet: async (_count, route) => {
+        await route.fulfill({
+          json: {
+            health: 'expired',
+            activeSource: null,
+            lastSuccessfulSyncAt: '2030-09-01T00:00:00.000Z',
+            nextScheduledSyncAt: null,
+            pendingCandidateCount: 11,
+            conflictCount: 0,
+            expiresAt: '2030-09-01T00:00:00.000Z'
+          }
+        });
+        return true;
+      }
+    });
+    // What the server answers once the date has passed.
+    for (const path of ['availability', 'synthetic-patients'])
+      await page.route(`**/v1/calendar/${path}`, (route) =>
+        route.fulfill({ status: 503, json: {} })
+      );
+    await page.goto('/staff?calendarPilot=1');
+    await expect(page.locator('[data-candidates] > li')).toHaveCount(11);
+    await expect(page.locator('.calendar-pilot-root')).toContainText(
+      '日曆同步已到期，請找主管。'
+    );
+    await expect(
+      card(page, '測試患者 17 初診 止鼾').getByRole('button')
+    ).toHaveCount(2);
+    for (const button of await page
+      .locator('[data-candidates] .cp-actions button')
+      .all())
+      await expect(button).toBeDisabled();
+    expect(state.decisions).toEqual([]);
+  });
+
+  test('without test customers 補上資料 offers only a busy time', async ({
+    page
+  }) => {
+    let correction: Record<string, unknown> | undefined;
+    await mockReview(page, {
+      candidatesGet: async (_count, route) => {
+        await route.fulfill({
+          json: [
+            {
+              ...REVIEW_BASE,
+              candidateId: 'cand_inv_012',
+              kind: 'invalid_format',
+              status: 'pending',
+              displayLabel: '格式需修正',
+              ...slot(19, 6),
+              validationErrors: ['title_format_invalid'],
+              before: null
+            }
+          ]
+        });
+        return true;
+      },
+      decide: async (decision, route) => {
+        correction = decision.body as Record<string, unknown>;
+        await route.fulfill({ json: { candidate: {}, projection: null } });
+        return true;
+      }
+    });
+    await page.route('**/v1/calendar/synthetic-patients', (route) =>
+      route.fulfill({ status: 503, json: {} })
+    );
+    await page.goto('/staff?calendarPilot=1');
+    await page.getByRole('button', { name: '補上資料' }).click();
+    const dialog = page.getByRole('dialog', { name: '補上資料' });
+    await expect(dialog.locator('[name="kind"]')).toBeHidden();
+    await expect(dialog.locator('[name="patientCode"]')).toBeHidden();
+    await expect(dialog.getByLabel('原因')).toBeFocused();
+    await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+    await expect
+      .poll(() => correction)
+      .toMatchObject({
+        kind: 'busy',
+        timeRange: { kind: 'timed', startsAt: '2030-09-19T06:00:00.000Z' }
+      });
+  });
+
+  test('a decision that fails after the list was drawn again says so on the card staff now see', async ({
+    page
+  }) => {
+    let fail: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      fail = resolve;
+    });
+    const state = await mockReview(page, {
+      decide: async (decision, route) => {
+        if (decision.candidateId !== 'cand_blk_003') return false;
+        await held;
+        await route.fulfill({ status: 503, json: {} });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const training = card(page, '忙碌：教育訓練');
+    await training.getByRole('button', { name: '新增忙碌時段' }).click();
+    await expect.poll(() => state.decisions.length).toBe(1);
+    await card(page, '忙碌：會議')
+      .getByRole('button', { name: '新增忙碌時段' })
+      .click();
+    // The other decision redraws the whole list.
+    await expect(card(page, '忙碌：會議')).toHaveCount(0);
+    await expect(training).not.toHaveAttribute('aria-busy');
+    fail();
+    await expect(training.getByRole('alert')).toBeVisible();
+    // It stays there when another decision redraws the list once more.
+    await card(page, '忙碌：休假')
+      .getByRole('button', { name: '新增忙碌時段' })
+      .click();
+    await expect(card(page, '忙碌：休假')).toHaveCount(0);
+    await expect(training.getByRole('alert')).toBeVisible();
+  });
+
   test('an approval the server turned into a conflict says so on the card', async ({
     page
   }) => {
@@ -1459,14 +1646,12 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       }
     });
     await page.goto('/staff?calendarPilot=1');
-    await card(page, '測試患者 17 初診 止鼾')
-      .getByRole('button', { name: '採用 Google 的時間' })
-      .click();
+    await useGoogleTime(page);
     const updated = card(page, '測試患者 17 初診 止鼾');
     await expect(updated.getByRole('alert')).toContainText(
       '已改列為「兩邊都改過」'
     );
-    await expect(updated.getByRole('button')).toHaveText(['保留診所的時間']);
+    await expect(updated.getByRole('button')).toHaveText([/^保留診所的時間/]);
     await expect(
       updated.getByRole('button', { name: '保留診所的時間' })
     ).toBeFocused();
@@ -1498,9 +1683,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       }
     });
     await page.goto('/staff?calendarPilot=1');
-    await card(page, '測試患者 17 初診 止鼾')
-      .getByRole('button', { name: '採用 Google 的時間' })
-      .click();
+    await useGoogleTime(page);
     const alert = card(page, '測試患者 17 初診 止鼾').getByRole('alert');
     await expect(alert).toContainText('沒有開放預約');
     await expect(alert).toContainText('已改列為「兩邊都改過」');
@@ -1526,9 +1709,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
       }
     });
     await page.goto('/staff?calendarPilot=1');
-    await card(page, '測試患者 17 初診 止鼾')
-      .getByRole('button', { name: '採用 Google 的時間' })
-      .click();
+    await useGoogleTime(page);
     const alert = card(page, '測試患者 17 初診 止鼾').getByRole('alert');
     await expect(alert).toContainText('這個時段已過');
     await expect(alert).not.toContainText('通知管理者');
@@ -1672,6 +1853,25 @@ const readabilityProbe = () => {
       (node) => (node as HTMLElement).offsetParent !== null
     );
   const size = (node: Element) => parseFloat(getComputedStyle(node).fontSize);
+  // The label and the resulting time under it are one line each.
+  const folded = (node: Element) =>
+    [...node.childNodes].some((part) => {
+      const tops = new Set<number>();
+      const texts = document.createTreeWalker(part, NodeFilter.SHOW_TEXT);
+      for (
+        let text: Node | null =
+          part.nodeType === Node.TEXT_NODE ? part : texts.nextNode();
+        text !== null;
+        text = texts.nextNode()
+      )
+        for (let at = 0; at < text.textContent!.length; at += 1) {
+          const range = document.createRange();
+          range.setStart(text, at);
+          range.setEnd(text, at + 1);
+          tops.add(Math.round(range.getBoundingClientRect().top));
+        }
+      return tops.size > 1;
+    });
   return {
     overflow:
       document.documentElement.scrollWidth -
@@ -1680,7 +1880,7 @@ const readabilityProbe = () => {
       .filter((node) => lines(node) > 1)
       .map((node) => node.textContent),
     brokenButtons: shown('.cp-button')
-      .filter((node) => lines(node) > 1)
+      .filter(folded)
       .map((node) => node.textContent),
     brokenLabels: shown('.cp-filter, .cp-diff dt, .cp-source')
       .filter((node) => lines(node.firstChild ?? node) > 1)
@@ -2290,7 +2490,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     });
     await page.goto('/staff?calendarPilot=1');
     const update = card(page, '測試患者 17 初診 止鼾');
-    await update.getByRole('button', { name: '採用 Google 的時間' }).click();
+    await useGoogleTime(page);
     await expect(update).toHaveAttribute('aria-busy', 'true');
     const keep = update.getByRole('button', { name: '保留診所的時間' });
     await expect(keep).toHaveAttribute('aria-disabled', 'true');
@@ -2351,6 +2551,10 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     });
     await expect(createBooking).toBeEnabled();
     await unmatched.getByRole('button', { name: '標記已處理' }).click();
+    await page
+      .getByRole('dialog', { name: '標記已處理？' })
+      .getByRole('button', { name: '標記已處理' })
+      .click();
     await expect(unmatched).toHaveAttribute('aria-busy', 'true');
     await expect(createBooking).toHaveAttribute('aria-disabled', 'true');
     // aria-disabled controls are not actionable for Playwright; fire the
@@ -2408,7 +2612,7 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     // cover it).
     await expect(
       card(page, '測試患者 17 初診 止鼾').getByRole('button', {
-        name: '採用 Google 的時間'
+        name: '保留診所的時間'
       })
     ).toBeFocused();
     await settledScroll(page);
@@ -2556,9 +2760,14 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
           (group) => group.label
         )
       }));
-    expect((await shape(day)).ungrouped).toBe(0);
+    await dialog
+      .locator('[name="bookingKind"]')
+      .selectOption({ label: '初診' });
+    // Only 請選擇 stands outside the months and the parts of the day.
+    expect((await shape(day)).ungrouped).toBe(1);
+    await day.selectOption({ index: 1 });
     const times = await shape(time);
-    expect(times.ungrouped).toBe(0);
+    expect(times.ungrouped).toBe(1);
     expect(times.options).toBeGreaterThan(0);
     expect(times.options).toBeLessThanOrEqual(20);
     for (const group of times.groups)
@@ -3109,6 +3318,13 @@ const phoneCellProbe = (minText: number) => {
       [...range.getClientRects()].map((rect) => Math.round(rect.top))
     ).size;
   };
+  // The label and the resulting time under it are one line each.
+  const pieces = (control: Element) =>
+    [...control.childNodes].flatMap((part) => {
+      const spans =
+        part instanceof Element ? [...part.querySelectorAll('.cp-when')] : [];
+      return spans.length > 0 ? spans : [part];
+    });
   const controls = [
     ...root.querySelectorAll<HTMLElement>(
       'a[href], button, input:not([type="hidden"]), select, summary'
@@ -3135,7 +3351,11 @@ const phoneCellProbe = (minText: number) => {
       .map((control) => control.textContent?.trim().slice(0, 12) ?? ''),
     smallText: [...smallText],
     foldedButtons: controls
-      .filter((control) => control.tagName === 'BUTTON' && lines(control) > 1)
+      .filter(
+        (control) =>
+          control.tagName === 'BUTTON' &&
+          pieces(control).some((part) => lines(part) > 1)
+      )
       .map((control) => control.textContent?.trim() ?? ''),
     shapeless: controls
       .filter((control) => {
@@ -4685,8 +4905,8 @@ test.describe('CAL-PILOT takeovers that need a person (C1d-UI)', () => {
   });
 });
 
-test.describe('CAL-PILOT correction dialog opens on the event time (C1d-UI)', () => {
-  test('the day and the time start at the event, in plain words, with one main button', async ({
+test.describe('CAL-PILOT correction dialog chooses nothing for staff', () => {
+  test('nothing is chosen in advance, the Google time is in plain sight, with one main button', async ({
     page
   }) => {
     await suppressDailyNotice(page);
@@ -4729,9 +4949,18 @@ test.describe('CAL-PILOT correction dialog opens on the event time (C1d-UI)', ()
       dialog.getByRole('button', { name: '建立這筆預約' })
     ).toHaveClass(/cp-button-primary/u);
     await expect(dialog.locator('.cp-button-primary')).toHaveCount(1);
-    // The day is the event's day (12 Sept), the time is its clock time.
-    await expect(dialog.locator('[data-slot-day]')).toHaveValue('2030-9-12');
+    // The event's time is written out; the day and the time wait for a choice.
+    await expect(dialog).toContainText('Google 日曆：9月12日（四）14:00–14:30');
+    const day = dialog.locator('[data-slot-day]');
     const time = dialog.locator('select[name="startsAt"]');
-    await expect(time).toHaveValue('2030-09-12T06:00:00.000Z');
+    await expect(day).toHaveValue('');
+    await expect(time).toHaveValue('');
+    await dialog
+      .locator('[name="bookingKind"]')
+      .selectOption({ label: '初診' });
+    await expect(day).toHaveValue('');
+    await day.selectOption('2030-9-12');
+    await expect(time).toHaveValue('');
+    await time.selectOption('2030-09-12T06:00:00.000Z');
   });
 });

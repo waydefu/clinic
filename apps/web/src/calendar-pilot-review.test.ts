@@ -672,7 +672,8 @@ describe('takeoverBlock', () => {
   const none = { blocks: [] as unknown[] };
   it('lets a half-hour event on a clinic slot through', () => {
     expect(takeoverBlock(base, none)).toBeUndefined();
-    expect(takeoverBlock(base, undefined)).toBeUndefined();
+    // 讀不到已約的時段時不能當成沒有人約。
+    expect(takeoverBlock(base, undefined)?.next).toContain('重新讀取');
   });
   it('says why an event without a time, of another length or off the grid cannot be taken', () => {
     const allDay = takeoverBlock(

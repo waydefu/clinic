@@ -25,7 +25,8 @@ export function lockButton(button, pendingLabel) {
     card?.getAttribute('aria-busy') === 'true'
   )
     return undefined;
-  const label = button.textContent;
+  // 節點原樣留著再放回：按鈕裡的時間是另一個元素。
+  const label = [...button.childNodes];
   const others = [...(card?.querySelectorAll('.cp-actions button') ?? [])]
     .filter((other) => other !== button)
     .filter((other) => other.getAttribute('aria-disabled') !== 'true');
@@ -37,7 +38,7 @@ export function lockButton(button, pendingLabel) {
   return () => {
     button.removeAttribute('aria-disabled');
     button.removeAttribute('data-pending');
-    button.textContent = label;
+    button.replaceChildren(...label);
     for (const other of others) other.removeAttribute('aria-disabled');
     card?.removeAttribute('aria-busy');
   };
@@ -79,6 +80,29 @@ async function runAction({
   }
 }
 
+/**
+ * 同一個決定重按時沿用同一個識別碼：斷線、逾時、429 與 5xx 都不知道伺服器有沒有
+ * 寫入，換新的識別碼會把自己做成的事說成「被別人處理」。有明確答覆才換新的。
+ */
+function createStickySend({ request, idempotency }) {
+  const held = new Map();
+  return async (prefix, path, body) => {
+    const id = JSON.stringify([path, body]);
+    if (!held.has(id)) held.set(id, idempotency(prefix));
+    try {
+      const response = await request(path, {
+        method: 'POST',
+        body: JSON.stringify({ idempotencyKey: held.get(id), ...body })
+      });
+      held.delete(id);
+      return response;
+    } catch (error) {
+      if (error?.status < 500 && error.status !== 429) held.delete(id);
+      throw error;
+    }
+  };
+}
+
 /** 候選變更的審核。expectedVersion 原樣送出。 */
 export function createCandidateReview({
   request,
@@ -87,20 +111,18 @@ export function createCandidateReview({
   onDecided,
   onFailed
 }) {
+  const send = createStickySend({ request, idempotency });
   return function reviewCandidate(candidate, action, extra, button, wording) {
     return runAction({
       button,
       wording,
       confirmAction,
       send: () =>
-        request(`/calendar/candidates/${candidate.candidateId}/${action}`, {
-          method: 'POST',
-          body: JSON.stringify({
-            idempotencyKey: idempotency(`candidate_${action}`),
-            expectedVersion: candidate.expectedVersion,
-            ...extra
-          })
-        }),
+        send(
+          `candidate_${action}`,
+          `/calendar/candidates/${candidate.candidateId}/${action}`,
+          { expectedVersion: candidate.expectedVersion, ...extra }
+        ),
       onDone: (message, response) => onDecided(candidate, message, response),
       onFailed: (error, control) => onFailed(candidate, error, control)
     });
@@ -115,21 +137,17 @@ export function createAppointmentCancel({
   onDone,
   onFailed
 }) {
+  const send = createStickySend({ request, idempotency });
   return function cancelAppointment(appointment, button, wording) {
     return runAction({
       button,
       wording,
       confirmAction,
       send: () =>
-        request(
+        send(
+          'cancel',
           `/calendar/synthetic-appointments/${appointment.appointmentId}/cancel`,
-          {
-            method: 'POST',
-            body: JSON.stringify({
-              idempotencyKey: idempotency('cancel'),
-              expectedVersion: appointment.version
-            })
-          }
+          { expectedVersion: appointment.version }
         ),
       onDone: (message) => onDone(message, button),
       onFailed

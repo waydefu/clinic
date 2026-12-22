@@ -39,6 +39,13 @@ function fakeButton(label: string, card = fakeCard()) {
   const button = {
     card,
     textContent: label,
+    // One text node, like a real button: the lock keeps it and puts it back.
+    get childNodes() {
+      return [this.textContent];
+    },
+    replaceChildren(...nodes: string[]) {
+      this.textContent = nodes.join('');
+    },
     disabled: false,
     getAttribute: (name: string) => attributes.get(name) ?? null,
     setAttribute: (name: string, value: string) => attributes.set(name, value),
@@ -174,6 +181,47 @@ describe('createCandidateReview', () => {
         })
       }
     );
+  });
+
+  it('sends the same key again only while the outcome is unknown', async () => {
+    const answers: unknown[] = [
+      new TypeError('Failed to fetch'),
+      Object.assign(new Error('稍後再試'), { status: 503 }),
+      Object.assign(new Error('稍後再試'), { status: 429 }),
+      Object.assign(new Error('已更新'), { status: 409 }),
+      {},
+      {}
+    ];
+    const request = vi.fn((_path: string, _options: { body: string }) => {
+      const answer = answers.shift();
+      return answer instanceof Error
+        ? Promise.reject(answer)
+        : Promise.resolve(answer);
+    });
+    let count = 0;
+    const { review } = setup({
+      request,
+      idempotency: (prefix: string) => `${prefix}_${++count}`
+    });
+    for (let press = 0; press < 5; press += 1)
+      await review(candidate, 'accept', {}, fakeButton('採用'), wording);
+    // Another decision on the same card is a request of its own.
+    await review(candidate, 'reject', {}, fakeButton('保留'), wording);
+    expect(
+      request.mock.calls.map(
+        ([, { body }]) =>
+          (JSON.parse(body) as { idempotencyKey: string }).idempotencyKey
+      )
+    ).toEqual([
+      // No answer, 503 and 429: it may have been written, so the same key.
+      'candidate_accept_1',
+      'candidate_accept_1',
+      'candidate_accept_1',
+      'candidate_accept_1',
+      // 409 was a definite answer.
+      'candidate_accept_2',
+      'candidate_reject_3'
+    ]);
   });
 });
 

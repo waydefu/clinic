@@ -307,9 +307,15 @@ export function takeoverBlock(candidate, availability) {
       reason: `標題寫${KIND_WORDS[kind]}，但${TAKEOVER_OFF_GRID}`,
       next: '請到 Google 日曆改時間或標題，或改用「建立預約」另外約。'
     };
+  // 讀不到已約的時段：不能當成沒有人約。
+  if (availability === undefined)
+    return {
+      reason: '現在讀不到哪些時段已經約了。',
+      next: '請按「重新讀取」再試一次。'
+    };
   // 初診與回診的時段在時鐘上本來就會重疊（SLOT_MINUTE_MARKS），各約各的：只有同一個
   // 開始時間才是被約走。不開放的時間則碰到一點就不能約。
-  const used = (availability?.blocks ?? []).find((block) => {
+  const used = availability.blocks.find((block) => {
     const from = Date.parse(block.startsAt);
     return block.kind === 'busy'
       ? from < end && Date.parse(block.endsAt) > start
