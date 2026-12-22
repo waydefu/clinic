@@ -502,6 +502,53 @@ describe('booking write path in a Firestore transaction', () => {
     expect(await effects()).toEqual(before);
   });
 
+  // The patient came early, or the wrong row was completed: the slot is still
+  // ahead, and deleting the record must give it back.
+  it('frees the slot of a completed visit that is deleted before its start', async () => {
+    await repository.reserve(bookingRequest());
+    await arrive('appointment_001', 'idem_arrive_before_delete');
+    const audit = {
+      ...bookingRequest().audit,
+      reasonCode: 'created_in_error' as const
+    };
+    await repository.transition({
+      appointmentId: 'appointment_001',
+      transition: 'complete',
+      audit,
+      requestedAt: '2030-01-02T02:55:00.000Z',
+      idempotency: transitionAppointmentIdempotency({
+        key: 'idem_complete_before_delete',
+        actorId: audit.actorId,
+        appointmentId: 'appointment_001',
+        transition: 'complete'
+      })
+    });
+    const slot = () => db.collection(COLLECTIONS.slots).doc(SLOT_ID).get();
+    expect((await slot()).data()?.['reservationId']).toBe('appointment_001');
+
+    await repository.deleteAppointment({
+      appointmentId: 'appointment_001',
+      audit,
+      requestedAt: '2030-01-02T03:00:00.000Z',
+      idempotency: deleteAppointmentIdempotency({
+        key: 'delete_request_completed_0001',
+        actorId: audit.actorId,
+        appointmentId: 'appointment_001',
+        reasonCode: audit.reasonCode
+      })
+    });
+    expect((await slot()).data()?.['reservationId']).toBeUndefined();
+
+    await repository.reserve(
+      bookingRequest({
+        appointmentId: 'appointment_002',
+        patientId: 'patient_002',
+        idempotencyKey: 'idem_rebook_freed_slot'
+      })
+    );
+    expect((await slot()).data()?.['reservationId']).toBe('appointment_002');
+  });
+
   it('allows only one of many concurrent reservations of the same slot', async () => {
     const attempts = Array.from({ length: 8 }, (_, index) =>
       repository.reserve(
