@@ -3,6 +3,7 @@ import {
   type ApiErrorCode
 } from '@beauessence/contracts';
 import { DomainError } from '@beauessence/domain';
+import { HttpException } from '@nestjs/common';
 import { describe, expect, it } from 'vitest';
 import { z } from 'zod';
 
@@ -53,6 +54,23 @@ describe('mapErrorToApiResponse', () => {
     [new ServiceUnavailableError(), 'SERVICE_UNAVAILABLE', 503]
   ] as const)('maps %s to its status', (error, apiCode, status) => {
     const mapped = mapErrorToApiResponse(error, CORRELATION);
+    expect(mapped.body.error.code).toBe(apiCode);
+    expect(mapped.status).toBe(status);
+  });
+
+  it.each<[number, ApiErrorCode, number]>([
+    [404, 'NOT_FOUND', 404],
+    [413, 'VALIDATION_FAILED', 400],
+    [415, 'VALIDATION_FAILED', 400],
+    [499, 'VALIDATION_FAILED', 400],
+    [399, 'INTERNAL_ERROR', 500],
+    [500, 'INTERNAL_ERROR', 500],
+    [502, 'INTERNAL_ERROR', 500]
+  ])('maps an HTTP exception %d to %s (%d)', (raised, apiCode, status) => {
+    const mapped = mapErrorToApiResponse(
+      new HttpException('internal detail', raised),
+      CORRELATION
+    );
     expect(mapped.body.error.code).toBe(apiCode);
     expect(mapped.status).toBe(status);
   });
