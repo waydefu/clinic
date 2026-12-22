@@ -6,9 +6,11 @@ import { describe, expect, it, vi } from 'vitest';
 
 import { accessLogLine, appendAccessLog } from '../access-log.mjs';
 
+type FilesModule = typeof files;
+
 // The real functions, only watched: the other cases still write files.
 vi.mock('node:fs/promises', async (original) => {
-  const real = await original<typeof import('node:fs/promises')>();
+  const real = await original<FilesModule>();
   return {
     ...real,
     mkdir: vi.fn(real.mkdir),
