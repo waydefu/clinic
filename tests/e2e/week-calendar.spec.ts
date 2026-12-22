@@ -48,20 +48,22 @@ test.describe('桌機日期欄週曆', () => {
     await page.evaluate(
       ([key, startsAt]) => {
         const state = JSON.parse(localStorage.getItem(key!)!);
-        state.patients.push({
-          id: 'patient_left',
-          name: '林淑惠',
-          phone: '0912000111'
-        });
-        state.appointments.push({
-          id: 'appointment_left',
-          patientId: 'patient_left',
-          startsAt,
-          bookingKind: 'initial',
-          status: 'confirmed',
-          itemLabel: '',
-          version: 1
-        });
+        const add = (id: string, name: string, at: string) => {
+          state.patients.push({ id: `patient_${id}`, name, phone: '' });
+          state.appointments.push({
+            id: `appointment_${id}`,
+            patientId: `patient_${id}`,
+            startsAt: at,
+            bookingKind: 'initial',
+            status: 'confirmed',
+            itemLabel: '',
+            version: 1
+          });
+        };
+        add('left', '林淑惠', startsAt!);
+        // 平常休診的週一、週二也各有一位：這一週一共六天。
+        add('monday', '王麗華', '2030-10-14T06:00:00.000Z');
+        add('tuesday', '張家豪', '2030-10-15T06:00:00.000Z');
         state.schedule.dateExceptions = [
           { date: '2030-10-17', kind: 'closed', intervals: [] }
         ];
@@ -76,6 +78,22 @@ test.describe('桌機日期欄週曆', () => {
     await expect(
       page.locator('[data-week-event="appointment_left"]')
     ).toBeVisible();
+    // 一週六天時，三個字的名字在每一種桌機寬度都要讀得完。
+    await expect(page.locator('.wk-head')).toHaveCount(6);
+    for (const width of [1100, 1180, 1280, 1360]) {
+      await page.setViewportSize({ width, height: 800 });
+      const cut = await page.locator('.wk-ev-name').evaluateAll((names) =>
+        names
+          .filter(
+            (name) =>
+              name.scrollWidth > name.clientWidth ||
+              // 行高等於字高時，字本身會多出 1px；少一行才算被切掉。
+              name.scrollHeight > name.clientHeight + 4
+          )
+          .map((name) => name.textContent)
+      );
+      expect(cut, `${width} 寬`).toEqual([]);
+    }
     await page.setViewportSize({ width: 375, height: 800 });
     await expect(page.locator('.wk-list')).toBeVisible();
     await expect(day).toContainText('休診');
