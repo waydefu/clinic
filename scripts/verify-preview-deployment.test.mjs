@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const files = vi.hoisted(() => ({
@@ -9,8 +10,14 @@ vi.mock('node:child_process', () => ({ execFile: vi.fn() }));
 const origin =
   'https://beauessence-clinic-staging--synthetic-review-synthetic.web.app';
 const originalExitCode = process.exitCode;
+// The page that is really served, with its unhashed local assets swapped for one
+// content-hashed script as the build does.
 const bookingHtml =
-  'id="patient-name" id="patient-phone" id="patient-birth-month" id="patient-birth-day" id="patient-nationality-domestic" 資料只會保存在我這台裝置的瀏覽器 <script src="/app.1234567890.js"></script>';
+  readFileSync(
+    new URL('../apps/web/public/patient.html', import.meta.url),
+    'utf8'
+  ).replace(/\b(?:src|href)="[^"]+\.(?:js|css)"/g, '') +
+  '<script src="/app.1234567890.js"></script>';
 
 beforeEach(() => {
   vi.resetModules();
@@ -166,6 +173,7 @@ describe('preview request deadlines with synthetic HTTP and memory-only evidence
     vi.stubGlobal('fetch', fetch);
     await import('./verify-preview-deployment.mjs');
     expect(report().conclusion).toBe('success');
+    expect(report().commitSource).toBe('local checkout');
     expect(report().checks.every((check) => check.passed)).toBe(true);
     expect(fetch).toHaveBeenCalledTimes(4);
     expect(
