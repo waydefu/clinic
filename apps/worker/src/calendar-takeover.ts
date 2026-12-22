@@ -44,6 +44,10 @@ export type TakeoverOutcome = 'handled' | 'fallthrough';
  * becomes a blind overwrite or a delete. An event the system can not take over,
  * or can not safely delete, is recorded as `manual_required` and the ordinary
  * projection still runs: the booking is never held up by it (O12).
+ *
+ * A removal looks at a `manual_required` event again and deletes it only when it
+ * still carries our marker. A delete that does not go through throws, so the
+ * job is retried; the worker removes the system's own event all the same.
  */
 export class CalendarTakeoverProjector {
   public constructor(
@@ -85,13 +89,10 @@ export class CalendarTakeoverProjector {
         ...(extra.lastEtag === undefined ? {} : { lastEtag: extra.lastEtag }),
         manualReason:
           extra.reason === undefined ? FieldValue.delete() : extra.reason,
-        // A new problem is a new notice, even after an earlier "知道了".
-        ...(state === 'manual_required'
-          ? {
-              acknowledgedBy: FieldValue.delete(),
-              acknowledgedAt: FieldValue.delete()
-            }
-          : {})
+        // A new problem is a new notice, even after an earlier "知道了"; no
+        // other state may carry one.
+        acknowledgedBy: FieldValue.delete(),
+        acknowledgedAt: FieldValue.delete()
       });
     const read = async (): Promise<TakeoverProbe> => {
       const found = await this.calendar.port.getEvent(
@@ -118,8 +119,9 @@ export class CalendarTakeoverProjector {
       probe: await read(),
       etagAtLink: link.etagAtLink,
       lastEtag: link.lastEtag,
-      linkState: link.state === 'pending' ? 'pending' : 'taken_over'
+      linkState: link.state === 'released' ? 'taken_over' : link.state
     });
+    if (decision.action === 'none') return 'fallthrough';
     if (decision.action === 'release') {
       await write('released');
       return 'fallthrough';
@@ -141,18 +143,16 @@ export class CalendarTakeoverProjector {
         // system event an older worker made for this booking goes as well.
         return 'fallthrough';
       }
-      // A pending link used the etag just read: somebody edited it since, and
-      // the next run reads again.
-      if (result.kind === 'precondition_failed' && link.state === 'pending')
+      // Somebody edited it between our read and our delete: read again.
+      if (result.kind === 'precondition_failed')
         throw new CalendarError(
           'Calendar event changed during the delete.',
           true
         );
-      // Changed since our last write, or not ours to delete: left alone.
-      await write('manual_required', {
-        reason: result.kind === 'forbidden' ? 'forbidden' : 'delete_blocked'
-      });
-      return 'fallthrough';
+      // Forbidden: tell staff once, and keep the job until it goes through.
+      if (link.manualReason !== 'forbidden')
+        await write('manual_required', { reason: 'forbidden' });
+      throw new CalendarError('Calendar delete failed (403).', true);
     }
 
     const result = await this.calendar.port.patchTakenOverEvent(

@@ -1,5 +1,6 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
+import { expect, test } from './support/test';
 import { login, suppressDailyNotice } from './support/workbench';
 import { doubleText } from './support/text-size.js';
 
@@ -157,6 +158,32 @@ test.describe('線上登入畫面', () => {
     await expect(
       card.getByRole('img', { name: '一森渼 Beau Essence' })
     ).toBeVisible();
+  });
+
+  // 下載途中換頁會取消請求，偶爾弄壞 Linux 版 WebKit 的網路程序（support/test.ts）。
+  test('換頁前先等這一頁下載完，不取消進行中的請求', async ({
+    page,
+    browserName
+  }) => {
+    test.skip(browserName !== 'webkit', '只有 WebKit 測試會先等');
+    const cancelled: string[] = [];
+    page.on('requestfailed', (request) => {
+      if (request.url().startsWith('http://127.0.0.1'))
+        cancelled.push(new URL(request.url()).pathname);
+    });
+    await openOnlineSignin(page);
+    let served = 0;
+    await page.route('**/calendar-pilot-client*.js', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 500));
+      await route.continue();
+      served += 1;
+    });
+    // 兩種離開方式都要先等：頭一次的程式還在路上就重新整理，再換網址。
+    await page.reload();
+    await page.reload();
+    await page.goto('/staff?calendarPilot=1');
+    expect(served).toBeGreaterThanOrEqual(2);
+    expect(cancelled).toEqual([]);
   });
 
   test('登入過期時說明原因', async ({ page }) => {

@@ -131,7 +131,9 @@ metadata，不猜下一個版本、不重新選最新版本。resource 的容器
 
 ## 5. 部署順序
 
-1. 套用 reviewed Terraform foundation；Scheduler 必須維持 paused。
+1. 套用 reviewed Terraform foundation；Scheduler 必須維持 paused。（**現在的原始碼做不到這一條：**
+   `infra/terraform/cal-pilot/main.tf` 的 `cal-pilot-five-minute-sync` 是 `paused = false`，套用就會
+   打開排程。試辦已結束，清理時不要直接套用。）
 2. 以專用 builder 在 Cloud Build 建立兩個映像，取得 Artifact Registry digest。
    已存在的服務建立 0% tagged revision；Cloud Run 不接受全新服務以 0% 建立，
    因此首次部署要先建立**不公開**的 100% revision，通過具身分 smoke 後才公開 API。
@@ -153,6 +155,8 @@ metadata，不猜下一個版本、不重新選最新版本。resource 的容器
 
 - 狀態列須顯示健康度、待審數、衝突數與到期日。
 - 來源切換先按「驗證」；完整視窗讀取、格式掃描與 write probe 全通過後才可切換。
+- 切換或回滾前先處理完所有待審項目：版本一變，舊來源的待審項目就不能再採用或拒絕（409），
+  尚未還原的預約變更也會留在日曆上。
 - 切換成功後 Worker 先在新來源 upsert 並讀回驗證所有未來的系統事件，才刪除舊
   來源由系統管理的副本；外部事件不動。
 - 切換失敗不更動 active source；上一來源保留為一鍵回滾。
@@ -160,8 +164,8 @@ metadata，不猜下一個版本、不重新選最新版本。resource 的容器
   而新日曆沒有的不開放時段刪掉再發布，否則那幾段客人約不到。
 - `410 Gone` 會清掉失效 sync token 並重建鏡像；重建只產生候選，不直接改預約。
 - Terraform foundation 固定 Scheduler 的私人 Worker 目標；部署流程負責 active window
-  的 resume／pause。active window 期間不可直接套用仍含 `paused = true` 的預設 plan，
-  否則會把五分鐘同步停掉。
+  的 resume／pause。原始碼目前是 `paused = false`：套用 plan 會讓五分鐘同步開始跑，要停就得
+  另外 pause。
 
 ## 7. 緊急停止與回滾
 
@@ -196,8 +200,8 @@ Scheduler paused 與雙開關關閉。
 重新排入後亦同；寫入結果不明者標 `failed`＋`needs_reconcile`，永不重試、交給
 reconciler。`/health` 以 `dead_letter_jobs_present` 告警。重新排入（`requeue(jobId,
 requestedBy)`）尚無 API 路由與指令，於窗口內由負責人執行維運腳本（待補）；來源 generation
-已更換、或 upsert 對應預約已取消的死信會標 `superseded` 而不重送，所以重排前先確認預約目前
-的狀態。狀態表、錯誤分類與 requeue 語意見
+已更換的死信會標 `superseded` 而不重送；對應預約已取消的照樣重送，寫成空閒事件，所以重排前先
+確認預約目前的狀態。狀態表、錯誤分類與 requeue 語意見
 [calendar-sync-failure.md](calendar-sync-failure.md)。
 
 ## 8. 到期、續期與費用
