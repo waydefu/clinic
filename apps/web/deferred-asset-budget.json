@@ -4,8 +4,8 @@
     "justification": "員工登入／日曆審核 client（calendar-pilot-client.js、calendar-pilot.css、modules/calendar-pilot-authority.js）的傳遞閉包扣掉 /index.html initial；server 模式工作臺開機即載入。66 KiB 為 main 實測 57,530 B、C（#659）縮減後約 59.1 KB，加第 4 波 CAL-UI-2 的 4 KiB 額度約 63.2 KB 再取整，見 PERF-DEFERRED-BUDGET-2026-12-02。2026-12-21 U2d 登入頁改白話後實測 67,583 B（只剩 1 B），負責人核准放寬到 68 KiB（69,632 B），見 PERF-CALENDAR-SESSION-2026-12-21。"
   },
   "businessTab": {
-    "budgetBytes": 14336,
-    "justification": "商務分頁首次選取才載入的 modules/business-view.js、modules/business-reauth.js 傳遞閉包，扣掉 initial 與日曆 session 桶。14 KiB 為 main 實測 12,071 B 加餘裕（剩約 2.2 KB），見 PERF-DEFERRED-BUDGET-2026-12-02。"
+    "budgetBytes": 15360,
+    "justification": "商務分頁首次選取才載入的 modules/business-view.js、modules/business-reauth.js 傳遞閉包，扣掉 initial 與日曆 session 桶。14 KiB 為 main 實測 12,071 B 加餘裕（剩約 2.2 KB），見 PERF-DEFERRED-BUDGET-2026-12-02。2026-12-22 實測 14,315 B（只剩 21 B），負責人核准放寬到 15 KiB（15,360 B），見 PERF-BUSINESS-TAB-2026-12-23。"
   },
   "calendarOnDemand": {
     "budgetBytes": 8704,
