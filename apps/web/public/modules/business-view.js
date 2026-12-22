@@ -758,7 +758,11 @@ export function initializeBusinessView({
     exportSubmit
   );
   const exportList = element('div', 'card-list');
-  exportPanel.append(exportForm, exportList);
+  exportList.tabIndex = -1;
+  const exportRetry = button('再讀一次匯出清單');
+  exportRetry.hidden = true;
+  const exportListStatus = element('p', 'form-status');
+  exportPanel.append(exportForm, exportListStatus, exportRetry, exportList);
 
   const retentionPanel = element('article', 'event-panel');
   retentionPanel.append(element('h3', '', '封存與保存管理'));
@@ -1060,6 +1064,8 @@ export function initializeBusinessView({
     }
   };
 
+  // 每筆匯出一張卡片，清單重讀時沿用。還沒按「開啟」的只有名稱，沒有 job.status。
+  const exportCards = new Map();
   const updateExportCard = (card, job) => {
     card.querySelector('[data-export-status]').textContent =
       EXPORT_STATUS_LABELS[job.status] ?? '狀態需人工確認';
@@ -1075,11 +1081,7 @@ export function initializeBusinessView({
   const makeExportCard = (job) => {
     const card = element('article', 'event-panel');
     const heading = element('h4', '', '匯出工作');
-    const state = element(
-      'p',
-      'status-chip',
-      EXPORT_STATUS_LABELS[job.status] ?? '狀態需人工確認'
-    );
+    const state = element('p', 'status-chip');
     state.dataset.exportStatus = '';
     const summary = element('p', '', '');
     summary.dataset.exportSummary = '';
@@ -1096,7 +1098,17 @@ export function initializeBusinessView({
     revoke.dataset.exportRevoke = '';
     actions.append(refresh, download, revoke);
     card.append(heading, state, summary, verify, actions);
-    updateExportCard(card, job);
+    const relabel = (label) => {
+      job.label = label;
+      if (!job.status) summary.textContent = label;
+    };
+    if (job.status) updateExportCard(card, job);
+    else {
+      relabel(job.label);
+      refresh.textContent = '開啟';
+      for (const part of [state, verify, download, revoke]) part.hidden = true;
+    }
+    exportCards.set(job.exportId, { card, job, relabel });
     refresh.addEventListener('click', async () => {
       refresh.disabled = true;
       try {
@@ -1104,9 +1116,13 @@ export function initializeBusinessView({
           `/v1/business-delivery/exports/${encodeURIComponent(job.exportId)}`
         );
         Object.assign(job, next);
+        state.hidden = verify.hidden = false;
+        refresh.textContent = '查詢狀態';
         updateExportCard(card, job);
         setStatus('匯出狀態已更新。', 'success');
       } catch (error) {
+        if (!job.status)
+          summary.textContent = `${job.label}：讀取失敗，請再按一次「開啟」`;
         setStatus(reportError(error), 'error');
       } finally {
         refresh.disabled = false;
@@ -1791,17 +1807,46 @@ export function initializeBusinessView({
     try {
       ({ exports: jobs } = await api('/v1/business-delivery/exports'));
     } catch {
-      if (!disposed && isLatest())
-        recentExports.replaceChildren(
-          new Option('最近的匯出讀不到，請重新整理頁面', '')
-        );
+      if (!disposed && isLatest()) {
+        const failed = '最近的匯出讀不到，請再讀一次匯出清單';
+        recentExports.replaceChildren(new Option(failed, ''));
+        exportRetry.hidden = false;
+        exportListStatus.textContent = failed;
+        return failed;
+      }
       return;
     }
     if (disposed || !isLatest()) return;
     recentExports.replaceChildren(new Option('請選擇', ''));
     for (const job of jobs)
       recentExports.append(new Option(job.label, job.exportId));
+    exportListStatus.textContent = '';
+    const focused = document.activeElement;
+    const listed = new Set(jobs.map((job) => job.exportId));
+    exportList.replaceChildren(
+      // 清單只列最近幾筆；已經開啟過而不在裡面的，這一頁先留著。
+      ...[...exportCards.values()]
+        .filter(({ job }) => job.status && !listed.has(job.exportId))
+        .map(({ card }) => card),
+      ...jobs.map((job) => {
+        const known = exportCards.get(job.exportId);
+        known?.relabel(job.label);
+        return known?.card ?? makeExportCard(job);
+      })
+    );
+    // 重排會把卡片拆下再裝回，「再讀一次」也要收起來：把焦點接回去，不讓鍵盤使用者
+    // 回到頁首。
+    exportRetry.hidden = true;
+    if (focused === exportRetry) exportList.focus();
+    else if (focused !== document.activeElement && exportList.contains(focused))
+      focused.focus({ preventScroll: true });
   }
+  // 報讀走整頁唯一的狀態列；這一區的文字只給看的人。
+  exportRetry.addEventListener('click', async () => {
+    exportListStatus.textContent = '讀取中…';
+    const failed = await loadRecentExports();
+    if (failed) setStatus(failed, 'error');
+  });
   receiptKind.addEventListener('change', updateAcknowledgementFields);
   updateAcknowledgementFields();
   noticeForm.addEventListener('submit', async (event) => {

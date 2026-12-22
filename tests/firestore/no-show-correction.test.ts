@@ -13,6 +13,7 @@ import {
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
 import { AuditEventV2Schema } from '../../packages/contracts/src/audit.js';
+import { resolveEffectiveFollowUpState } from '../../packages/domain/src/index.js';
 
 requireLocalFirestoreEmulatorTarget(process.env['FIRESTORE_EMULATOR_HOST']);
 
@@ -342,6 +343,56 @@ describe('FirestoreBookingRepository.correctNoShow (C-03)', () => {
       expect.objectContaining({ appointmentStatus: 'follow_up_scheduled' })
     ]);
   });
+
+  it.each([
+    [
+      'a decision on another visit',
+      { sourceAppointmentId: 'visit_new', sourceFollowUpId: 'visit_new' }
+    ],
+    ['a round that names no visit', {}]
+  ])(
+    'puts a follow-up back into the round opened by %s',
+    async (_name, source) => {
+      const appointments = db.collection(COLLECTIONS.appointments);
+      // Made from an earlier visit, then missed; the round moved on since.
+      await appointments.doc(APPOINTMENT).update({
+        bookingKind: 'follow_up',
+        slotId: 'slot_20300102_1215',
+        startsAt: '2030-01-02T04:15:00.000Z',
+        sourceAppointmentId: 'visit_old',
+        sourceFollowUpId: 'visit_old'
+      });
+      await appointments.doc('visit_new').set({
+        patientId: PATIENT,
+        bookingKind: 'initial',
+        status: 'completed'
+      });
+      await db
+        .collection(COLLECTIONS.followUpState)
+        .doc(PATIENT)
+        .set({ required: true, ...source });
+
+      await correct({ restoreTo: 'confirmed' });
+
+      expect(
+        resolveEffectiveFollowUpState(
+          await get(COLLECTIONS.followUpState, PATIENT),
+          PATIENT,
+          await get(COLLECTIONS.appointments, APPOINTMENT)
+        )
+      ).toEqual({
+        kind: 'resolved',
+        state: {
+          required: true,
+          ...source,
+          activeFollowUpAppointmentId: APPOINTMENT
+        }
+      });
+      const { sourceAppointmentId, sourceFollowUpId } =
+        (await get(COLLECTIONS.appointments, APPOINTMENT)) ?? {};
+      expect({ sourceAppointmentId, sourceFollowUpId }).toEqual(source);
+    }
+  );
 
   it('refuses a follow-up when another follow-up is already active', async () => {
     await db.collection(COLLECTIONS.appointments).doc(APPOINTMENT).update({

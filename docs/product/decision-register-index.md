@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| FOLLOW-UP-ENDS-WITH-VISIT-2026-12-23：刪掉「醫師說要回診」的就診，回診資格一起取消 | 2026-12-23 | approved |
 | INTAKE-GUESS-GUARD-2026-12-21：匿名初診不能拿來猜生日 | 2026-12-21 | approved |
 | AGENT-TOOLS-CLAUDE-ONLY-2026-12-21：本程式庫只用 Claude Code 開 | 2026-12-21 | approved |
 | SIGNOUT-CLEAR-ON-FAILURE-2026-12-21：伺服器結束登入失敗時，照樣清掉這台的登入 | 2026-12-21 | approved |
@@ -58,6 +59,7 @@
 | PERF-CALENDAR-NOTICES-2026-12-18：日曆審核頁的通知區另立一桶 | 2026-12-18 | （未標 Status） |
 | PERF-STAFF-STEP-UP-2026-12-21：員工驗證碼的對話框與設定區塊另立一桶 | 2026-12-21 | （未標 Status） |
 | PERF-CALENDAR-SESSION-2026-12-21：日曆 session 桶放寬到 68 KiB | 2026-12-21 | approved |
+| PERF-BUSINESS-TAB-2026-12-23：商務桶放寬到 15 KiB | 2026-12-23 | approved |
 | PHASE1-ART-STANDARD-2026-12-02：美術與版面標準重訂、舊美術技能刪除、手機版細項 | 2026-12-02 | approved（D7、D9、D10、D12 為負責人 2026-12-02 逐項核准；768 寬依已核准的修補規劃 v3.1；標準本身與刪除範圍依標準裁決，隨本 PR 經 repo 審查採用） |
 | 2026-11-23 RC 剩餘項目負責人決定（B-35／B-25／B-20／RC-04） | 2026-11-23 | （未標 Status） |
 | PATIENT-LOOKUP-RESULT-DISPLAY-2026-12-09：患者查詢結果先顯示遮罩姓名與回診指示 | 2026-12-09 | （未標 Status） |
@@ -102,6 +104,7 @@
 | 2026-10-10 身份邊界相關業主決定（Sol 開工前問答） | 2026-10-10 | （未標 Status） |
 | 2026-10-05 AUD-01 預約身分上下文隔離 | 2026-10-05 | （未標 Status） |
 | 2026-10-04 內部測試路由的隱私告知例外 | 2026-10-04 | （未標 Status） |
+| PRIVACY-TEST-URL-WORDING-2026-12-23：測試網址的例外句改成白話 | 2026-12-23 | approved |
 | 2026-11-09 員工 session 時效 | 2026-11-09 | （未標 Status） |
 | 2026-10-03 員工登入時效（六位驗證方向的對應） | 2026-10-03 | （未標 Status） |
 | 2026-11-09 員工登入與七天 session 決定 | 2026-11-09 | （未標 Status） |
