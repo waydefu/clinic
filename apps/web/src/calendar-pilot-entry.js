@@ -53,6 +53,7 @@ import {
   lockButton
 } from './calendar-pilot-actions.js';
 import {
+  allClear,
   candidateDetail,
   candidateGroup,
   candidateHeadline,
@@ -1299,11 +1300,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
       lead.textContent = `${candidates.length} 筆要確認。確認之前，診所的預約不會變，但 Google 上已經是新的。`;
     else {
       lead.textContent = sync === undefined ? '' : emptyListText(sync);
-      // 還沒讀到或同步停了不算「都處理完」，不畫成完成的樣子。
-      lead.toggleAttribute(
-        'data-clear',
-        sync !== undefined && staleSyncNotice(sync) === ''
-      );
+      lead.toggleAttribute('data-clear', sync !== undefined && allClear(sync));
     }
     const candidateList = shell.querySelector('[data-candidates]');
     for (const candidate of candidates)

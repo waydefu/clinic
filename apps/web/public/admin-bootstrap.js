@@ -725,6 +725,7 @@ function renderWeek() {
     view.innerHTML = assertRenderable(html);
     activateFormPlaceholders(view);
     weekPage.hydrateWeek(view);
+    paintFlash();
   };
   if (cardModule === undefined) redraw();
   else cardModule.keepCardAcross(view, redraw);
@@ -2929,19 +2930,20 @@ onRows('submit', async (event) => {
   const notesForm = event.target.closest('[data-notes-form]');
   if (notesForm !== null) {
     event.preventDefault();
+    const appointmentId = notesForm.dataset.notesForm;
     const data = new FormData(notesForm);
     await runUiAction({
       control: event.submitter,
       pendingLabel: '儲存中…',
       pendingMessage: '正在更新備註，請稍候。',
       action: () =>
-        post(`/bookings/${notesForm.dataset.notesForm}/notes`, {
+        post(`/bookings/${appointmentId}/notes`, {
           noteTags: data.getAll('noteTags'),
           noteText: data.get('noteText')
         }),
       onSuccess: () => {
         message('備註已更新。', 'success');
-        flashRows([id]);
+        flashRows([appointmentId]);
       },
       failureMessage: (error) => `未更新備註：${error.message}`
     });

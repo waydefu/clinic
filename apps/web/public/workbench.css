@@ -474,7 +474,7 @@ a.button {
   text-align: left;
   width: 100%;
 }
-.bell-kind:hover {
+.bell-kind:hover:not(:active) {
   filter: brightness(0.97);
 }
 .bell-kind b {

@@ -1520,9 +1520,20 @@ test.describe('internal-test booking occupancy overlay', () => {
     const form = page.locator('[data-notes-form="appointment_api_001"]');
     await expect(form).toBeVisible();
     await form.locator('[name="noteText"]').fill('櫃台備註');
+    const pageErrors: string[] = [];
+    page.on('pageerror', (error) => pageErrors.push(error.message));
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty('--motion-attention', '3000ms')
+    );
     await form.getByRole('button', { name: '儲存', exact: true }).click();
 
+    // The open card has its own gradient: the mark must cover it, not sit under
+    // it. This config asks for reduced motion, so the mark is a still colour.
+    await expect(card).toHaveClass(/is-open.*is-flash/);
+    await expect(card).toHaveCSS('background-image', 'none');
     await expect(page.locator('#status')).toContainText('備註已更新');
+    await expect(card).not.toHaveClass(/is-flash/);
+    expect(pageErrors).toEqual([]);
     expect(posted.notes.path).toBe('/v1/bookings/appointment_api_001/notes');
     expect(posted.notes.body).toMatchObject({
       noteTags: [],

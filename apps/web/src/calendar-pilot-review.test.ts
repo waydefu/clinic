@@ -7,6 +7,7 @@ import {
   planTokenReview
 } from '../../../scripts/check-design-tokens.mjs';
 import {
+  allClear,
   candidateCategory,
   candidateDetail,
   candidateGroup,
@@ -473,6 +474,28 @@ describe('stopped sync and long-waiting candidates', () => {
     expect(empty('healthy', ago(180))).toContain('還沒讀進來');
     for (const text of [empty('syncing', null), empty('healthy', ago(180))])
       expect(text).not.toContain('沒有要確認的');
+  });
+
+  it('is all clear only when the sync is healthy and nothing is left out', () => {
+    const clear = (over: Record<string, unknown> = {}) =>
+      allClear(
+        {
+          health: 'healthy',
+          lastSuccessfulSyncAt: ago(5),
+          pendingCandidateCount: 0,
+          conflictCount: 0,
+          ...over
+        },
+        now
+      );
+    expect(clear()).toBe(true);
+    // A later sync in progress is routine.
+    expect(clear({ health: 'syncing' })).toBe(true);
+    expect(clear({ health: 'degraded' })).toBe(false);
+    expect(clear({ health: 'expired' })).toBe(false);
+    expect(clear({ pendingCandidateCount: 3 })).toBe(false);
+    expect(clear({ conflictCount: 1 })).toBe(false);
+    expect(clear({ lastSuccessfulSyncAt: ago(180) })).toBe(false);
   });
 
   it('gives the days the oldest candidate has waited, from one day up', () => {

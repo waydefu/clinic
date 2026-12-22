@@ -1889,6 +1889,21 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
         await held;
         await route.fulfill({ json: [] });
         return true;
+      },
+      statusGet: async (count, route) => {
+        if (count === 1) return false;
+        await route.fulfill({
+          json: {
+            health: 'healthy',
+            activeSource: null,
+            lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
+            nextScheduledSyncAt: '2030-09-04T01:05:00.000Z',
+            pendingCandidateCount: 0,
+            conflictCount: 0,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
       }
     });
     await page.goto('/staff?calendarPilot=1');
