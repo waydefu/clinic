@@ -111,9 +111,18 @@ function logFailure(
 
 /**
  * Only an explicit maintenance pause counts. A control that is missing,
- * expired or unreadable also stops the worker, but nobody chose that.
+ * expired or unreadable also stops the worker, but nobody chose that. Nor does
+ * a failure of another kind count because a pause was set in the meantime.
  */
-async function isPaused(runtime: InternalTestOutboxRuntime): Promise<boolean> {
+async function isPaused(
+  runtime: InternalTestOutboxRuntime,
+  error: unknown
+): Promise<boolean> {
+  if (
+    !(error instanceof Error) ||
+    error.message !== 'Maintenance control is unavailable.'
+  )
+    return false;
   try {
     return (await runtime.maintenanceControl?.readState()) === 'paused';
   } catch {
@@ -179,7 +188,7 @@ export function createInternalTestOutboxServer(
             const ready = request.url === '/ready';
             logFailure(
               ready ? '/ready' : '/health',
-              ready && (await isPaused(runtime))
+              ready && (await isPaused(runtime, error))
                 ? 'maintenance_unavailable'
                 : calendarUnavailable
                   ? 'calendar_unavailable'
@@ -257,10 +266,10 @@ export function createInternalTestOutboxServer(
           InternalTestOutboxDrainResponseSchema,
           drain
         ),
-      async () => {
+      async (error: unknown) => {
         logFailure(
           '/tasks/outbox-drain',
-          (await isPaused(runtime))
+          (await isPaused(runtime, error))
             ? 'maintenance_unavailable'
             : 'INTERNAL_ERROR'
         );

@@ -119,6 +119,10 @@ describe('gitleaks allowlist', () => {
         ['xox', kind, '-', 'q7X-z'.repeat(6)].join('')
       )
     };
+    // A narrower exemption would not match the samples, so the prefixes are
+    // refused in the text as well.
+    expect(config).not.toMatch(/AKIA[0-9A-Z]{16}/);
+    expect(config).not.toMatch(/ghp_[A-Za-z0-9]/);
     expect(Object.keys(samples)).toEqual(tokenPatterns.map(([label]) => label));
     for (const [label, pattern] of tokenPatterns) {
       for (const value of samples[label]) {

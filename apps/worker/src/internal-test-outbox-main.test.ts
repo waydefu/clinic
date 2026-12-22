@@ -507,6 +507,18 @@ describe('internal-test outbox failure lines', () => {
     }
   );
 
+  it.each([
+    ['/tasks/outbox-drain', 'POST'],
+    ['/ready', 'GET']
+  ] as const)(
+    'reports another failure on %s as an error even if a pause is now on',
+    async (route, method) => {
+      await expect(
+        lines({ maintenanceControl: paused }, route, method)
+      ).resolves.toMatchObject({ logged: [line(route, 'INTERNAL_ERROR')] });
+    }
+  );
+
   it('does not take a failed health read for the pause that is on', async () => {
     await expect(
       lines({ maintenanceControl: paused }, '/health', 'GET')
