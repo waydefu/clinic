@@ -4396,6 +4396,107 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator(`[data-patient-slot="${SLOT}"]`)).toHaveCount(0);
   });
 
+  // web-patient-3：重讀時段失敗時清單是空的，但那是「沒讀到」，不是「沒有時段」。
+  async function failSlotReads(page: Page) {
+    const reads = { fail: false };
+    await page.route('**/v1/slots**', (route) =>
+      reads.fail && route.request().method() === 'GET'
+        ? route.fulfill({
+            status: 500,
+            json: { error: { code: 'INTERNAL_ERROR' } }
+          })
+        : route.fallback()
+    );
+    return reads;
+  }
+  async function expectUnreadThenRetry(
+    page: Page,
+    reads: { fail: boolean },
+    slotId: string
+  ) {
+    const box = page.locator('#patient-slots');
+    // 一整句：電話與句號不各自成一行。
+    await expect(box.locator('p')).toHaveText(
+      '時段讀不到，請重試或來電 02-2577-1314。 重試'
+    );
+    await expect(box.locator('a[href="tel:+886225771314"]')).toBeVisible();
+    await expect(page.locator('#active-slot-date-label')).toHaveText(
+      '暫時無法載入可預約日期'
+    );
+    await expect(page.locator('[data-booking-step="2"]')).not.toContainText(
+      '目前沒有可預約'
+    );
+    // 還是讀不到：說明與重試都要留著。
+    await box.getByRole('button', { name: '重試' }).click();
+    await expect(page.locator('#patient-read-status')).toContainText(
+      '無法載入診所預約資料'
+    );
+    await expect(page.locator('[data-booking-step="2"]')).not.toContainText(
+      '目前沒有可預約'
+    );
+    reads.fail = false;
+    await page
+      .locator('#patient-read-status')
+      .getByRole('button', { name: '重試' })
+      .click();
+    await expect(page.locator(`[data-patient-slot="${slotId}"]`)).toBeVisible();
+    await expect(box).not.toContainText('時段讀不到');
+  }
+
+  test('時段被搶後重讀又失敗，說時段讀不到並給重試，不說沒有時段', async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    const reads = await failSlotReads(page);
+    await page.route('**/v1/bookings', (route) => {
+      if (route.request().method() !== 'POST') return route.fallback();
+      reads.fail = true;
+      return route.fulfill({
+        status: 409,
+        json: {
+          error: {
+            code: 'CONFLICT',
+            message: '這個時段剛被預約走或已無法預約，請另選時段。'
+          }
+        }
+      });
+    });
+    await reachSubmit(page);
+    await page.locator('#confirm-patient-booking').click();
+    await expect(page.locator('#patient-read-status')).toContainText(
+      '這個時段剛被預約走'
+    );
+    await expectUnreadThenRetry(page, reads, SLOT);
+  });
+
+  test('約好後重讀時段失敗，幫其他人預約時不說沒有時段', async ({ page }) => {
+    const startsAt = upcomingIso(48);
+    await stubV1(page, slotsOf(true, startsAt), {
+      appointmentId: 'appointment_api_001',
+      status: 'confirmed',
+      startsAt
+    });
+    const reads = await failSlotReads(page);
+    await reachSubmit(page);
+    reads.fail = true;
+    await page.locator('#confirm-patient-booking').click();
+    await page.getByRole('button', { name: '幫其他人預約' }).click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await expectUnreadThenRetry(page, reads, SLOT);
+  });
+
+  // web-patient-2：線上預約不存這一項，就不要讓客人勾。
+  test('線上預約看不到「希望當日接受手術」', async ({ page }) => {
+    await stubV1(page, slotsOf(true, upcomingIso(48)), 'closed');
+    await reachSubmit(page);
+    await expect(page.locator('#patient-note')).toBeVisible();
+    await expect(page.getByRole('group', { name: '關於這次門診' })).toHaveCount(
+      0
+    );
+    await expect(page.getByText('希望當日接受手術')).toHaveCount(0);
+  });
+
   // #679 審查 S-2：不是時段被搶的 CONFLICT，保留已選時段、留在步驟三，並提示可來電。
   test('a non-slot conflict on submit keeps the chosen slot and offers the phone', async ({
     page
@@ -4583,7 +4684,7 @@ test.describe('patient booking page failure and result states', () => {
     await expect(page.locator('#patient-birth-day')).toHaveValue('');
   });
 
-  test('clears the note and request choices when a return booking starts and after it succeeds', async ({
+  test('clears the note when a return booking starts and after it succeeds', async ({
     page
   }) => {
     const posted = await stubV1(
@@ -4620,14 +4721,11 @@ test.describe('patient booking page failure and result states', () => {
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot="slot_first"]').click();
     const note = page.locator('#patient-note');
-    const tag = page.locator('#patient-request-tags input').first();
     await note.fill('合成備註');
-    await tag.check();
 
     await startVerifiedReturnBooking(page);
     await expect(note).toHaveValue('');
-    await expect(tag).not.toBeChecked();
-    // 再查一次但查不到＝離開查詢到的人：備註清掉（回診這一步不顯示勾選）。
+    // 再查一次但查不到＝離開查詢到的人：備註清掉。
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
     await note.fill('合成備註');
     await page.route(
@@ -4642,14 +4740,12 @@ test.describe('patient booking page failure and result states', () => {
     );
     await page.locator('#booking-management-close').click();
     await expect(note).toHaveValue('');
-    await expect(tag).not.toBeChecked();
     await startVerifiedReturnBooking(page);
     await page.locator(`[data-patient-slot="${SLOT}"]`).click();
     await note.fill('合成回診備註');
     await page.locator('#confirm-patient-booking').click();
     await expect.poll(() => posted.body?.patientNote).toBe('合成回診備註');
     await expect(note).toHaveValue('');
-    await expect(tag).not.toBeChecked();
   });
 
   // 查詢卡（沒有項目名稱的線上卡）：焦點、確認句、失敗訊息。

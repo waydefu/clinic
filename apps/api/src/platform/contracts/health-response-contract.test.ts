@@ -10,9 +10,16 @@ import {
   HealthResponseSchema,
   OperationalHealthResponseSchema
 } from '@beauessence/contracts';
+import { APPOINTMENT_AUTHENTICATOR } from '../../appointments/appointment.controller.js';
+import { CALENDAR_PILOT_COOKIE } from '../../auth/calendar-pilot-session.js';
 import { HealthController } from '../../health.controller.js';
 import { ApiExceptionFilter } from '../errors/api-exception.filter.js';
+import { InMemoryDurableRateLimitStore } from '../runtime/durable-rate-limit-store.js';
 import { OPERATIONAL_HEALTH_PROBE } from '../runtime/operational-health.js';
+import {
+  WP_B2_RATE_LIMITER,
+  WpB2RateLimiter
+} from '../runtime/wp-b2-rate-limiter.js';
 
 const healthy = {
   status: 'healthy',
@@ -46,6 +53,20 @@ async function inject(url: string) {
           provide: OPERATIONAL_HEALTH_PROBE,
           useValue: { snapshot: () => ({}) }
         },
+        {
+          provide: APPOINTMENT_AUTHENTICATOR,
+          useValue: {
+            authenticate: () =>
+              Promise.resolve({
+                actorId: 'synthetic-staff',
+                actorRole: 'manager'
+              })
+          }
+        },
+        {
+          provide: WP_B2_RATE_LIMITER,
+          useValue: new WpB2RateLimiter(new InMemoryDurableRateLimitStore())
+        },
         { provide: APP_FILTER, useClass: ApiExceptionFilter }
       ]
     })
@@ -59,7 +80,12 @@ async function inject(url: string) {
     await app.init();
     await app.getHttpAdapter().getInstance().ready();
   }
-  return app.inject({ method: 'GET', url });
+  // A staff session, so admission sees the full lists.
+  return app.inject({
+    method: 'GET',
+    url,
+    headers: { cookie: `${CALENDAR_PILOT_COOKIE}=synthetic-session` }
+  });
 }
 
 describe('declared health response admission', () => {

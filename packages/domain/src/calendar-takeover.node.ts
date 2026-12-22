@@ -220,6 +220,8 @@ export function planTakeoverProbe(input: {
   readonly lastEtag: string | undefined;
   /** The link's state; a `released` link never reaches a probe. */
   readonly linkState: 'pending' | 'taken_over' | 'manual_required';
+  /** Why a `manual_required` link was listed for staff. */
+  readonly manualReason?: TakeoverManualReason | undefined;
 }): TakeoverProbeDecision {
   const { step, probe } = input;
   if (probe.kind === 'not_found')
@@ -229,11 +231,12 @@ export function planTakeoverProbe(input: {
   if (step === 'remove') {
     if (probe.ours && !probe.recurring)
       return { action: 'delete', ifMatch: probe.etag };
+    // Staff made it repeat: the series is more than the cell of this booking,
+    // so they are asked, once, to delete it themselves.
+    if (probe.ours && input.manualReason !== 'delete_blocked')
+      return { action: 'manual', reason: 'delete_blocked' };
     // Staff already have the notice; writing it again would bring it back.
     if (input.linkState === 'manual_required') return { action: 'none' };
-    // Staff made it repeat: the series is more than the cell of this booking,
-    // so they are asked to delete it themselves.
-    if (probe.ours) return { action: 'manual', reason: 'delete_blocked' };
     // A pending link whose event carries no marker never wrote it: the
     // hand-made event is still there, untouched, and a person must know.
     return {

@@ -62,9 +62,9 @@
   padding: 0;
   list-style: none;
 }
-/* 多了一欄之後，1024 寬的清單放不下：沿用 workbench.css 的「中等寬度」做法（處置鍵上下排、
- * 表在清單內橫向捲動、處置欄釘在右緣），只是把門檻從 64rem 放寬到 88rem。
- * shortcut: 諮詢師欄成為所有模式共有的欄位時，改 workbench.css 的門檻並刪掉這一段。 */
+/* 多了一欄之後，1024 寬的清單比較擠：清單窄於 88rem 時，處置欄釘在右緣、有自己的底色，
+ * 選單打開時清單底部留出位置。表格不在清單裡橫向捲動。
+ * shortcut: 諮詢師欄成為所有模式共有的欄位時，把這一段併回工作臺的樣式。 */
 @media (min-width: 48.0625rem) {
   @container (width < 88rem) {
     #appointments:has(.has-consultant .action-menu[open]) {
