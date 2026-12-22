@@ -630,18 +630,30 @@ describe('start-up and first-time setup messages', () => {
     expect(run.ops.mountRoot).not.toHaveBeenCalled();
   });
 
+  // 沒有經過 /me 驗證，工作臺不會顯示；只加 synthetic-workbench-ready 會整頁空白。
   it.each(failures)(
-    'keeps a signed-in person in the workbench when %s',
+    'offers a reload and keeps the session of a signed-in person when %s',
     async (_label, read) => {
-      const { run, append, add } = page(read, {
+      const { run, status, append, add } = page(read, {
         calPilotCsrf: 'synthetic_csrf'
       });
       await run.boot();
-      expect(append).not.toHaveBeenCalled();
-      expect(add).toHaveBeenCalledWith('synthetic-workbench-ready');
+      expect(status.textContent).toBe('工作臺打不開，請檢查網路後重新整理');
+      expect(append).toHaveBeenCalledOnce();
+      expect(add).not.toHaveBeenCalled();
       expect(run.storage.getItem('calPilotCsrf')).toBe('synthetic_csrf');
     }
   );
+
+  it('leaves the page to the sign-out card when sign-out starts meanwhile', async () => {
+    const { run, append, add } = page(() => {
+      run.storage.setItem('calPilotOut', '1');
+      return Promise.reject(new TypeError('offline'));
+    });
+    await run.boot();
+    expect(append).not.toHaveBeenCalled();
+    expect(add).toHaveBeenCalledWith('synthetic-workbench-ready');
+  });
 
   const setupFailure = (code: string) =>
     Object.assign(new Error('raw'), { code, totpEnrollment: true });

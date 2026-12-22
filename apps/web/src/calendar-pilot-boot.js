@@ -236,11 +236,9 @@ export async function bootCalendarPilot(ops) {
     bootGeneration !== calendarPilotAuthenticationGeneration() ||
     isCalendarPilotLogoutInProgress(sessionStorage);
   if (config === undefined) {
-    // 已經登入的人照舊進工作臺，不因為這一次讀不到就被擋在外面。
-    const keepPage =
-      superseded || sessionStorage.getItem('calPilotCsrf') !== null;
     failPendingReauthentication();
-    if (keepPage)
+    // 登出進行中由重試登出的說明卡接手；其他情況（含已登入）都沒有東西可顯示。
+    if (superseded)
       document.documentElement.classList.add('synthetic-workbench-ready');
     else showBootFailure();
     return;
