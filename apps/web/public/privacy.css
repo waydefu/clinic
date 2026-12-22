@@ -128,12 +128,12 @@
 .policy-brand-en {
   color: var(--policy-muted);
   display: block;
-  font-size: 12px;
+  font-size: 14px;
   letter-spacing: 0.18em;
   margin-block-start: 2px;
 }
 
-/* 跳到同意：是一個動作，不是一段行文裡的連結，所以給它邊框與 44px 的可點高度
+/* 跳到最下面：是一個動作，不是一段行文裡的連結，所以給它邊框與 44px 的可點高度
    ——不要讓「可以按的東西」只剩底線當線索。 */
 .policy-jump {
   align-items: center;
@@ -173,7 +173,7 @@
 
 .policy-meta dt {
   color: var(--policy-muted);
-  font-size: 12px;
+  font-size: 14px;
   letter-spacing: 0.08em;
 }
 

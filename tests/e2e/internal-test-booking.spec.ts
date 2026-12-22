@@ -512,7 +512,7 @@ test.describe('internal-test booking occupancy overlay', () => {
       '資料只保存在本機瀏覽器'
     );
     await expect(page.locator('#patient-env-boundary')).not.toContainText(
-      '內部測試路由'
+      '內部測試'
     );
     await expect(
       page.locator('.patient-notice .environment-badge')
@@ -520,6 +520,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(
       page.locator('.patient-notice .environment-badge')
     ).not.toContainText('INTERNAL TEST');
+    // 給客人看的標題上不放英文小標（測試版徽章與標誌除外）。
+    await expect(page.locator('.eyebrow')).toHaveCount(0);
   });
 
   test('opt-in with valid empty read arrays shows the successful empty state', async ({
@@ -535,7 +537,7 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('[data-patient-slot]')).toHaveCount(0);
     await expect(page.getByRole('button', { name: '重試' })).toHaveCount(0);
     await expect(page.locator('#patient-env-boundary')).toHaveText(
-      '內部測試路由 · 非正式上線'
+      '內部測試頁面 · 非正式上線'
     );
     await expect(
       page.locator('.patient-notice .environment-badge')

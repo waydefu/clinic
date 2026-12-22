@@ -279,7 +279,7 @@ test.describe('品牌層（香檳金與系統字體）', () => {
     expect(fontHints).toBe(0);
   });
 
-  test('香檳金三個主題各自不同，且品牌眉題對底色維持 AA 對比', async ({
+  test('香檳金三個主題各自不同，且預約頁標題對底色維持 AA 對比', async ({
     page
   }) => {
     const seen = new Map<string, string>();
@@ -297,12 +297,9 @@ test.describe('品牌層（香檳金與系統字體）', () => {
         );
       seen.set(theme, token);
 
-      // 2026-10-19：預約頁眉題文字改用 forest，不再是金字——標題帶的淡綠底圖最暗處
-      // 亮度約 0.63，金色小字只有 3.9:1，forest 是 6.1:1；金色只留給眉題後面那條
-      // 純裝飾的短線。所以這裡驗的是「眉題對實際底色過 AA」，金色 token 在三個主題
-      // 各不相同則由下面的斷言守住。
-      // 患者頁有兩個品牌眉題（hero 與預約完成頁），這裡量 hero 那一個。
-      const eyebrow = await paintedStyle(page, '.patient-hero .eyebrow-brand');
+      // 預約頁已沒有英文眉題；標題帶上的字改量標題本身對實際底色過 AA。金色 token
+      // 在三個主題各不相同，由下面的斷言守住。
+      const title = await paintedStyle(page, '.patient-hero h1');
 
       // The redesigned hero is unboxed. Resolve the opaque painted ancestor
       // rather than mistaking a transparent background for black.
@@ -329,8 +326,8 @@ test.describe('品牌層（香檳金與系統字體）', () => {
           throw new Error('No opaque hero background found');
         });
       expect(
-        contrast(eyebrow.color, background),
-        `${theme} 品牌眉題對實際底色`
+        contrast(title.color, background),
+        `${theme} 標題對實際底色`
       ).toBeGreaterThanOrEqual(4.5);
     }
 

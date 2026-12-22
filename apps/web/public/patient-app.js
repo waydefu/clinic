@@ -2161,7 +2161,7 @@ function applyLocalStorageNotices() {
 const environmentBadge = document.querySelector('.environment-badge');
 if (apiMode) {
   environmentBadge.lastChild.textContent = 'INTERNAL TEST';
-  elements['patient-env-boundary'].textContent = '內部測試路由 · 非正式上線';
+  elements['patient-env-boundary'].textContent = '內部測試頁面 · 非正式上線';
   elements['patient-preview-warning'].textContent = API_STORAGE_NOTICE.warning;
   elements['synthetic-confirmation-text'].textContent =
     API_STORAGE_NOTICE.confirmation;

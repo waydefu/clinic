@@ -227,6 +227,20 @@ const booking: Surface = {
       anchor: (page) => page.locator('[data-booking-step="3"]')
     },
     {
+      id: 'step3-policy',
+      enter: async (page) => {
+        await page.locator('#open-privacy-policy').click();
+      },
+      anchor: (page) =>
+        page
+          .locator('.policy-dialog-body')
+          .getByRole('heading', { name: '一、蒐集機構' }),
+      leave: async (page) => {
+        await page.keyboard.press('Escape');
+        await expect(page.locator('.policy-dialog')).toBeHidden();
+      }
+    },
+    {
       id: 'step3-errors',
       enter: async (page) => {
         await page.locator('#confirm-patient-booking').click();

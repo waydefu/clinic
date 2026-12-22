@@ -1086,7 +1086,7 @@ test.describe('internal-test booking on a phone', () => {
       page.locator('.patient-notice .environment-badge')
     ).toContainText('INTERNAL TEST');
     await expect(page.locator('#patient-env-boundary')).toHaveText(
-      '內部測試路由 · 非正式上線'
+      '內部測試頁面 · 非正式上線'
     );
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
