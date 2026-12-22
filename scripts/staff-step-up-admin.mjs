@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { pathToFileURL } from 'node:url';
+
+import { isDirectRun } from './direct-run.mjs';
 
 // Owner-run script for the staff step-up code (STAFF-STEP-UP-2026-12-17):
 // opens a one-time enrollment permit, or resets an authenticator. It writes to
@@ -122,6 +123,10 @@ export async function resetFactor(
   });
 }
 
+export function describeResult(projectId, { applied, plan }) {
+  return `${applied ? 'Done' : 'Dry run (add --apply to write)'}: project ${projectId}: ${plan}\n`;
+}
+
 async function main() {
   const { command, options } = parse(process.argv.slice(2));
   const { getApps, initializeApp } = await import('firebase-admin/app');
@@ -152,12 +157,10 @@ async function main() {
           );
   if (getApps().length === 0) initializeApp({ projectId });
   const result = await run(getFirestore());
-  process.stdout.write(
-    `${result.applied ? 'Done' : 'Dry run (add --apply to write)'}: ${result.plan}\n`
-  );
+  process.stdout.write(describeResult(projectId, result));
 }
 
-if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href)
+if (isDirectRun(import.meta.url))
   main().catch((error) => {
     process.stderr.write(`${error.message}\n`);
     process.exitCode = 1;
