@@ -1,6 +1,8 @@
 # WP-B4 application alerting (source only)
 
-**Not applied.** Default `exact_apply_authority_sha = not_granted`
+**Applied to isolated C1 on 2026-09-26; current state not re-read**
+([record](../../../docs/reviews/2026-09-26-p1-09-monitoring-and-rollback.md)).
+Not applied to production. Default `exact_apply_authority_sha = not_granted`
 creates **zero** resources. `beauessence-clinic-staging` is rejected.
 
 This module is the Stage F exact-SHA apply target for:
@@ -15,9 +17,13 @@ Applying (a named SHA) requires `alert_email_address`. That is a variable
 validation, so `terraform plan` fails with a non-zero exit when it is missing;
 a `check` block would only warn. This needs Terraform 1.9 or later.
 
-Human notification status after this source lands:
+The status string in `infra/monitoring/` stays
+`HUMAN_NOTIFICATION_PATH_IMPLEMENTED_NOT_DEPLOYED`: it describes the source and
+several checks read it. It does not mean that C1 has no alerts.
 
-`HUMAN_NOTIFICATION_PATH_IMPLEMENTED_NOT_DEPLOYED`
+Two policies cannot be relied on: nothing in the apps logs
+`operation="booking_transaction"` or `errorCode="BACKUP_FAILED"`. Watch HTTP 5xx
+and `pnpm inspect:internal-test-backup` instead.
 
 All nine sparse log-metric policies treat missing data as non-violating,
 auto-close after 30 minutes as a fallback, and notify on both opening and

@@ -1,7 +1,8 @@
 # Stage E 營運 runbook
 
-**狀態：** 工程就緒、**尚未 cloud apply**。本文件是 Stage F isolated
-部署後的操作手冊，不是部署授權。
+**狀態：** 本文件是隔離 C1 的操作手冊，不是部署授權。WP-B4 告警已於 2026-09-26 套用到
+隔離 C1（[2026-09-26 套用與實測紀錄](../reviews/2026-09-26-p1-09-monitoring-and-rollback.md)），目前狀態沒有重新讀回；
+正式環境沒有套用。下面第一行是來源檔的固定字串，多支檢查依賴它，不代表 C1 沒有告警。
 
 ```text
 HUMAN_NOTIFICATION_PATH = IMPLEMENTED_NOT_DEPLOYED
@@ -137,8 +138,9 @@ code、SHA。禁止 phone／DOB／姓名。
 **Symptom.** `/v1/health/ready` 503、operational `firestore=unhealthy`、交易
 失敗尖峰。
 
-**Detection.** WP-B4 `persistent_firestore_transaction_failure`；health
-probe。
+**Detection.** health probe、`/v1/health/ready` 503、HTTP 5xx（WP-B4
+`api_outage_or_5xx_burst`）。**不要等 `persistent_firestore_transaction_failure`：** 程式目前沒有
+寫出它要找的紀錄（`operation="booking_transaction"`），這條告警不會響，要人工看 5xx。
 
 **Immediate containment.** 維護模式；暫停 worker。保留事故現場，不要
 overwrite restore。
@@ -170,10 +172,10 @@ summary 的 candidate backlog。
 
 **第一期 C1 補充（詳見 [calendar-sync-failure](calendar-sync-failure.md)）。**
 入向同步由排程每 5 分鐘一輪（預設 PAUSED，窗口核准才開）；日曆端的變更只成為待審候選，
-由 `manager`／`front_desk` 審核。`/health` 告警 `worker_lease_stuck` 是 owner 超過
+由 `manager`／`front_desk`／`system_admin` 審核。`/health` 告警 `worker_lease_stuck` 是 owner 超過
 `workerLeaseExpiresAt` 仍在；`sync_stale` 是兩個同步開關為 true 但最後一次成功同步超過
 10 分鐘，**排程暫停時出現屬預期**。卡住的 lease 依決策登記簿 D2 在約 19～24 分鐘後
-自動解鎖，24 小時內最多一次，之後交人工。告警在 C1 沒有投遞管道，靠窗口讀回判讀。
+自動解鎖，24 小時內最多一次，之後交人工。這兩個告警在 C1 沒有投遞管道，靠窗口讀回判讀。
 
 **Immediate containment.** Calendar 是投影。不要把 Calendar 當鎖。不要註冊
 production `events.watch`。
@@ -181,7 +183,8 @@ production `events.watch`。
 **Diagnosis.** 認證、配額、410 gone、outbox 死信。見下節 410 與 watch
 renewal。
 
-**Recovery.** 以同一 idempotency key `requeue`。人工補救走受稽核路徑。
+**Recovery.** 重送失敗的工作目前沒有指令。排除根因後讓那筆預約再變更一次；已永久刪除的
+沒有這條路，請工程師處理。步驟見 [calendar-sync-failure](calendar-sync-failure.md)「操作步驟」。
 
 **Rollback.** 停 outbound worker；Firestore SoT 不變。
 
@@ -260,7 +263,9 @@ deferred，不得為了 410 去 register watch。
 
 **Diagnosis.** Calendar 5xx、衝突、payload 損壞。
 
-**Recovery.** `OutboxProcessor.requeue(jobId, operatorId)`，同一把鑰匙。
+**Recovery.** 目前沒有重送指令（`OutboxProcessor.requeue` 沒有任何畫面、API 或腳本會呼叫）。
+暫行做法是讓那筆預約再變更一次；已永久刪除的與回診提醒沒有這條路，由工程師在核准的窗口內處理。見
+[calendar-sync-failure](calendar-sync-failure.md)「操作步驟」。
 
 **Rollback.** 維持死信，不要手改 job payload 塞 PII。
 
@@ -281,8 +286,9 @@ id。
 
 **Symptom.** 備份失敗告警，或需要還原。
 
-**Detection.** WP-B4 `backup_failure`；
-`pnpm inspect:internal-test-backup`（inspect，不是 apply）。
+**Detection.** 人工用 `pnpm inspect:internal-test-backup` 看（inspect，不是 apply）。
+**不要等 WP-B4 `backup_failure`：** 程式沒有寫出它要找的 `BACKUP_FAILED`，另一個條件（雲端稽核的
+`CreateBackup` 失敗）沒有實測過，不能當成備份失敗一定會通知。
 
 **Immediate containment.** 停寫入。
 
@@ -386,7 +392,8 @@ Canon）。
 **Symptom.** `SetIamPolicy`。
 
 **Detection.** 既有 C1 `c1-iam-setiampolicy`（budget Pub/Sub）以及 WP-B4
-application channel（apply 後才會到人）。
+application channel（2026-09-26 已套用到隔離 C1，目前狀態沒有重新讀回；當時 30 天內沒有抓到任何
+`SetIamPolicy` 紀錄，這條可能不會響，所以窗口後仍要人工核對 IAM）。
 
 **Immediate containment.** 不要在當下再改 IAM「修回來」除非指揮同意。先
 inspect。
@@ -418,7 +425,22 @@ Pub/Sub」。
 
 **Diagnosis.** 對照 exact SHA 與先前 PASS revision。
 
-**Recovery.** Hosting 回上一版；Cloud Run `--revision`；gate 關回 fail-closed
+**切流量之前：不開放的時段。** 較舊的 API 版本不認得「某天某段不開放」
+（`SCHEDULE-CLOSURE-2026-12-17`；要退回的版本沒有 `packages/contracts/src/schedule.ts` 的
+`closures` 就是），退回去不會報錯，但那些時間會重新開放，客人約得到。
+
+1. 主管打開「設定」→「營業時間」，把每一段不開放時段的日期、起訖時間與原因抄下來。
+2. 每一段改用舊版認得的方式代替，再按「發布」：那天可以整天不開就設「休診」；每天同一時間都能
+   不開就設「營業時間內也不開放的時段」。休診當天已有預約時會被擋下，先改期或取消那些預約。
+3. 確認發布成功，才切流量。
+4. 升回新版後，把代替用的設定拿掉，照抄下來的清單補回不開放時段，再發布一次。
+
+**API 已經不正常、來不及先改時：** 先暫停預約頁（`platform_controls/maintenance` 的
+`underMaintenance: true`，由維護者處理），再切流量。暫停期間員工只能看，不能發布營業時間，所以
+切完後要先恢復才能發布代替設定。一恢復就立刻發布，再到工作臺查恢復到發布之間有沒有客人約進不開放的
+時段，有就聯絡改期。
+
+**Recovery.** 做完上面的步驟後，Hosting 回上一版；Cloud Run `--revision`；gate 關回 fail-closed
 503。
 
 退到 2026-12-17 以前的 API 版本（不認得 `phone_booking_guards`）時，舊版刪除預約不會
