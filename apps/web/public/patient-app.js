@@ -756,14 +756,9 @@ function monthLabel(monthKey) {
   return `${year} 年 ${Number(month)} 月`;
 }
 
-function compactDateLabel(dateKey) {
-  const [, month, day] = dateKey.split('-');
-  const weekday = new Date(`${dateKey}T12:00:00Z`).getUTCDay();
-  return {
-    weekday: WEEKDAY_LABELS[weekday],
-    date: `${Number(month)}/${Number(day)}`
-  };
-}
+// 星期一排最前面。
+const weekdayOf = (dateKey) =>
+  (new Date(`${dateKey}T12:00:00Z`).getUTCDay() + 6) % 7;
 
 function renderSlots() {
   const slotBox = /** @type {HTMLElement} */ (elements['patient-slots']);
@@ -832,10 +827,33 @@ function renderSlots() {
     monthGroups
       .map((group) => {
         const selected = group.key === activeSlotDate;
-        const label = compactDateLabel(group.key);
-        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${escapeHtml(label.weekday)}${selected ? ` ${spriteIcon('check')}` : ''}</strong><span>${escapeHtml(label.date)}</span><small>${group.slots.length} 個時段</small></button>`;
+        const left = group.slots.length;
+        return `<button class="patient-slot-date" type="button" role="tab" data-slot-date="${escapeHtml(group.key)}" aria-label="${escapeHtml(group.label)}，${group.slots.length} 個時段" aria-selected="${selected}" tabindex="${selected ? '0' : '-1'}"><strong>${Number(group.key.slice(8))}</strong>${selected ? spriteIcon('check') : ''}${left > 2 ? '' : `<small>剩 ${left}</small>`}</button>`;
       })
       .join('')
+  );
+  // 排成月曆：只列有開診的星期幾，同一個星期幾在同一直欄，一週一列。
+  const dates = /** @type {HTMLElement} */ (elements['patient-slot-dates']);
+  const weekdays = [
+    ...new Set(monthGroups.map((group) => weekdayOf(group.key)))
+  ].sort();
+  dates.style.gridTemplateColumns = `repeat(${weekdays.length}, minmax(0, 8.5rem))`;
+  const weekOf = (key) =>
+    Math.floor((Number(key.slice(8)) + 6 - weekdayOf(key)) / 7);
+  monthGroups.forEach(({ key }, index) => {
+    /** @type {HTMLElement} */ (dates.children[index]).style.gridArea =
+      `${weekOf(key) - weekOf(monthGroups[0].key) + 2} / ${weekdays.indexOf(weekdayOf(key)) + 1}`;
+  });
+  dates.insertAdjacentHTML(
+    'afterbegin',
+    assertRenderable(
+      weekdays
+        .map(
+          (day) =>
+            `<span aria-hidden="true">${escapeHtml(WEEKDAY_LABELS[(day + 1) % 7])}</span>`
+        )
+        .join('')
+    )
   );
   const active = groups.find((group) => group.key === activeSlotDate);
   elements['active-slot-date-label'].textContent =
@@ -992,10 +1010,10 @@ function updateSubmitState() {
     if (unsureSends.size === 0) clearMessage('patient-submit-status');
     else message(EARLIER_SEND, 'error', 'patient-submit-status');
   }
-  const { name, phone } = patientInput();
-  elements['booking-contact-summary'].textContent = hasReturnSession()
-    ? '聯絡資料：已確認回診身分，沿用原聯絡資料。'
-    : `聯絡資料：${name.trim() ? '已填寫姓名' : '尚未填寫姓名'}；${phone.trim() ? '電話末四碼 ' + phone.replace(/\D/g, '').slice(-4) : '尚未填寫電話'}`;
+  elements['booking-contact-summary'].toggleAttribute(
+    'hidden',
+    !hasReturnSession()
+  );
 }
 
 // 日期與時間各是一整塊（.when）：放不下就整塊換到下一行；比整行還寬時（放大文字）
@@ -1041,6 +1059,8 @@ function setComplete(heading, description = '', cancelled = false) {
 
 // 完成頁以日期時間為主；初診不能在網頁更改或取消，另寫來電說明。
 function showBookingCreated(startsAt, kind) {
+  // 用回診身分約的，表單上沒有姓名可寫。
+  const name = hasReturnSession() ? '' : patientInput().name.trim();
   const initial = kind === 'initial';
   setComplete('預約已建立');
   elements['booking-complete-phone'].hidden = !initial;
@@ -1048,7 +1068,7 @@ function showBookingCreated(startsAt, kind) {
   // 剛約好的人想改時間會誤按「重新預約」，所以寫明是替別人約。
   elements['book-another'].textContent = '幫其他人預約';
   elements['booking-result'].innerHTML = assertRenderable(
-    `<strong>${whenHtml(startsAt)}</strong>`
+    `<strong>${whenHtml(startsAt)}</strong><dl>${name ? `<dt>姓名</dt><dd>${escapeHtml(name)}</dd>` : ''}<dt>地址</dt><dd>${escapeHtml(CLINIC.address)}</dd></dl><p>看診請攜帶健保卡；未攜帶者本次看診須全額自費。</p>`
   );
   message(`預約已建立：${shortWhen(startsAt)}。`, 'success');
 }

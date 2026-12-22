@@ -413,9 +413,9 @@ async function prepareBookingTimeGroups(page: Page): Promise<void> {
     monthIndex += 1
   ) {
     await months.nth(monthIndex).click();
-    const saturdays = page.locator('#patient-slot-dates [role="tab"]', {
-      hasText: '週六'
-    });
+    const saturdays = page
+      .locator('#patient-slot-dates')
+      .getByRole('tab', { name: '星期六' });
     for (
       let dateIndex = 0;
       dateIndex < (await saturdays.count());
@@ -464,6 +464,12 @@ async function prepareBookingSuccess(page: Page): Promise<void> {
 
 async function prepareCancellationLookup(page: Page): Promise<void> {
   await prepareBookingSuccess(page);
+  // 線上只查得到回診，所以把剛建立的那一筆改成回診再查。
+  await page.evaluate((key) => {
+    const state = JSON.parse(localStorage.getItem(key) ?? 'null');
+    state.appointments.at(-1).bookingKind = 'follow_up';
+    localStorage.setItem(key, JSON.stringify(state));
+  }, STORAGE_KEY);
   await page.locator('#booking-management-open').click();
   await page.locator('#booking-lookup-phone').fill('0912345678');
   await page.locator('#booking-lookup-birth-month').fill('05');
