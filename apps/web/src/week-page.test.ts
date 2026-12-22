@@ -91,7 +91,7 @@ describe('本週頁畫什麼', () => {
     ];
     const model = weekModel(state, WEEK, '2030-01-02', at('11:00'));
     expect(model.closedText).toBe('星期一、二、日休診。1月3日休診。');
-    expect(model.openDays.map((day: any) => day.date)).toEqual([
+    expect(model.shownDays.map((day: any) => day.date)).toEqual([
       '2030-01-02',
       '2030-01-04',
       '2030-01-05'
@@ -99,6 +99,76 @@ describe('本週頁畫什麼', () => {
     state.schedule.weeklyAvailability = [];
     expect(grid(state)).toContain('這一週都休診，沒有門診。');
     expect(list(state)).toContain('這一週都休診，沒有門診。');
+  });
+
+  // #864 web-booking-modules-9
+  it('臨時休診或不開診的那天已經有預約：照樣列出來，日期旁寫休診', () => {
+    const state = stateWith(
+      ['a', '14:00', 'initial'],
+      ['b', '16:15', 'follow_up']
+    );
+    state.schedule.dateExceptions = [
+      { date: '2030-01-02', kind: 'closed', intervals: [] }
+    ];
+    const model = weekModel(state, WEEK, '2030-01-02', at('11:00'));
+    expect(model.shownDays[0]).toMatchObject({
+      date: '2030-01-02',
+      open: false
+    });
+    expect(model.closedText).toBe('星期一、二、日休診。');
+    for (const html of [grid(state), list(state)]) {
+      expect(html).toContain('客人0');
+      expect(html).toContain('客人1');
+      expect(html).toContain('>休診<');
+    }
+    expect(list(state)).toContain('<p class="wk-meta">2 位</p>');
+    // 整週都休診、只剩這一天有預約，也不能說成整週沒有門診就不列。
+    state.schedule.weeklyAvailability = [];
+    expect(grid(state)).toContain('客人0');
+    expect(grid(state)).not.toContain('這一週都休診');
+  });
+
+  // #864 web-booking-modules-10
+  it('原因是「其他」的不開放：手機清單只寫一次「不開放」', () => {
+    const state: any = initialState();
+    state.schedule.closures = [
+      {
+        date: '2030-01-04',
+        startLocalTime: '18:30',
+        endLocalTime: '20:00',
+        reason: 'other'
+      }
+    ];
+    expect(list(state)).toContain('18:30–20:00 不開放</span>');
+    expect(list(state)).not.toContain('不開放不開放');
+  });
+
+  it('桌機的說明只列這一週畫面上有的；小塊斜線寫「不開放」', () => {
+    const state = stateWith(['a', '14:00', 'initial']);
+    const quiet = grid(state);
+    const keyOf = (html: string) =>
+      html.split('<ul class="wk-key"')[1]!.split('</ul>')[0]!;
+    expect(keyOf(quiet)).toContain('已約');
+    expect(keyOf(quiet)).toContain('<span class="wk-off"></span>不開放');
+    expect(keyOf(quiet)).not.toMatch(/is-late|is-ended/);
+    expect(quiet).toMatch(/wk-fixed"[^>]*><span>不開放<\/span>/);
+    expect(keyOf(grid(state, at('15:00')))).toMatch(
+      /class="is-late">.*還沒處理/
+    );
+    const done = stateWith(['a', '14:00', 'initial', 'completed']);
+    expect(keyOf(grid(done))).toMatch(/class="is-ended">.*已完成/);
+  });
+
+  it('跳過休診日的兩天之間留一條寫「休診」；連著的兩天沒有', () => {
+    const state: any = initialState();
+    expect(grid(state)).not.toContain('wk-rest');
+    state.schedule.dateExceptions = [
+      { date: '2030-01-03', kind: 'closed', intervals: [] }
+    ];
+    expect(grid(state).match(/class="wk-rest"/g)).toHaveLength(1);
+    expect(grid(state)).toContain(
+      'is-after-rest" aria-labelledby="wk-head-2030-01-04"'
+    );
   });
 
   it('斜線：營業時段以外寫休診、某天某段寫原因、固定不開放的時間每欄一格', () => {

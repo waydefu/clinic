@@ -123,6 +123,23 @@ describe('the rows', () => {
     expect(overdue).not.toContain('data-contact-outcome');
   });
 
+  it('books the unbooked follow-up from its own row, only for who may book', async () => {
+    const { contactRowHtml } = await load();
+    const unbooked = row({
+      target: { kind: 'follow_up', id: 'patient_alpha' },
+      reason: 'follow_up_unbooked'
+    });
+    const may = stateFor([...FRONT, PERMISSIONS.CREATE_BOOKING]);
+    const html = contactRowHtml(unbooked, may, TODAY);
+    expect(html).toContain('aria-label="幫合成客人甲約回診">約回診</button>');
+    // 一列只有一顆主要的鈕。
+    expect(html.match(/button-primary/g)).toHaveLength(1);
+    expect(contactRowHtml(unbooked, stateFor(FRONT), TODAY)).not.toContain(
+      '約回診</button>'
+    );
+    expect(contactRowHtml(row(), may, TODAY)).not.toContain('約回診</button>');
+  });
+
   it('names a customer without a name or phone plainly, and escapes what the server sent', async () => {
     const { contactRowHtml } = await load();
     const html = contactRowHtml(
