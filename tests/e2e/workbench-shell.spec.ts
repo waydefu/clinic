@@ -375,14 +375,18 @@ test.describe('線上資料', () => {
   test('只有這台瀏覽器有用的更新紀錄與清除測試資料，線上不顯示', async ({
     page
   }) => {
-    await openToday(page);
-    await switchRole(page, 'manager').catch(() => undefined);
+    await serve(page);
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'communications-section');
+    const panel = page.locator('#communications-section');
     await expect(
-      page.locator('[aria-labelledby="st-release-title"]')
-    ).toHaveAttribute('data-online-hide', '');
-    await expect(
-      page.locator('#communications-section .st-danger')
-    ).toHaveAttribute('data-online-hide', '');
+      panel.getByRole('heading', { name: '預約頁上的公告' })
+    ).toBeVisible();
+    await expect(panel.locator('#st-release-title')).toBeHidden();
+    await expect(panel.locator('.st-danger')).toBeHidden();
     await expect(page.locator('.environment-note')).not.toHaveAttribute(
       'title'
     );
