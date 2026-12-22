@@ -37,7 +37,7 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 
 ## 觸發條件
 
-- `outbox_job` 進死信。各類工作的重試上限見
+- `outbox_job` 進死信，或移除事件的工作仍是 `pending` 但 `needsOperator` 為 `true`。各類工作的重試上限見
   [stage-e-operational](stage-e-operational.md)「Outbox dead-letter」。
 - Calendar API 回傳認證、權限、配額、5xx、衝突或逾時錯誤。
 - 預約與 Calendar Event 的同步狀態超過 10 分鐘仍非成功。
@@ -64,7 +64,8 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 - `follow_up_events` 有差異：到期的回診提醒在日曆上沒有事件。
 - `delivery_in_time` 有差異，審核頁的清單卻是空的：可能就是回診提醒。工作在 `outbox_jobs`，
   `status` 是 `dead_letter`，而且帶 `followUpSourceId`。也可能是工作還在重試，`status` 是
-  `pending`；移除事件的工作會一直重試，不進死信。
+  `pending`；移除事件的工作會一直重試，第 12 次失敗起 `needsOperator` 為 `true`，也會觸發
+  `dead_letter_present` 告警。
 
 補上提醒前，請櫃台直接用工作臺的回診清單聯絡客人，不要只看日曆。
 
