@@ -192,12 +192,23 @@ describe('planOutboxAttempt', () => {
       );
       expect(decision).toMatchObject({
         status: 'pending',
-        needsOperator: false
+        needsOperator: true
       });
       expect(Date.parse(decision.nextAttemptAt!) - Date.parse(NOW)).toBe(
         MAX_BACKOFF_SECONDS * 1000
       );
     }
+  });
+
+  it('asks for a person only once a removal reaches the limit', () => {
+    expect(
+      planOutboxAttempt(
+        { ...job, attempts: OUTBOX_MAX_ATTEMPTS - 2 },
+        { kind: 'failed', reason: '503', retryable: true },
+        NOW,
+        { removal: true }
+      ).needsOperator
+    ).toBe(false);
   });
 
   it('still dead-letters a removal that cannot succeed', () => {

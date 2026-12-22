@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { InMemoryCalendar } from './calendar-port.js';
+import { CalendarError, InMemoryCalendar } from './calendar-port.js';
 import { GoogleCalendarClient } from './google-calendar.js';
 
 const CAL = 'cal_test@example.com';
@@ -74,6 +74,30 @@ describe('GoogleCalendarClient takeover primitives', () => {
       c.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
     ).resolves.toEqual({ kind: 'precondition_failed' });
     expect(calls).toHaveLength(1);
+  });
+
+  it('a PATCH answered 401 is sent again with the same If-Match, then 412 stands', async () => {
+    const { client: c, calls } = client([{ status: 401 }, { status: 412 }]);
+    await expect(
+      c.patchTakenOverEvent(CAL, EVENT, {}, '"v1"')
+    ).resolves.toEqual({ kind: 'precondition_failed' });
+    expect(calls.map((call) => call.headers['If-Match'])).toEqual([
+      '"v1"',
+      '"v1"'
+    ]);
+  });
+
+  it('keeps the classification of a token renewal that fails', async () => {
+    const renewal = new CalendarError('Token exchange failed (400).', false);
+    const c = new GoogleCalendarClient({
+      calendarId: CAL,
+      getAccessToken: (_signal, stale) =>
+        stale === undefined
+          ? Promise.resolve('token_synthetic')
+          : Promise.reject(renewal),
+      fetchImpl: fakeFetch([{ status: 401 }]).impl
+    });
+    await expect(c.getEvent(CAL, EVENT)).rejects.toBe(renewal);
   });
 
   it('patch maps 403 to forbidden and 404/410 to not_found', async () => {

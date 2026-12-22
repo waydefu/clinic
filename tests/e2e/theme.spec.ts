@@ -500,6 +500,8 @@ test.describe('動效系統', () => {
       await openBooked(page, '動效測試');
       await page.locator('#appointment-status-filter').selectOption('all');
 
+      // 工作臺自己那次提示（按「看這一筆」）到期時會收掉清單上所有列的，等它收完再加。
+      await expect(page.locator('.appt-row.is-flash')).toHaveCount(0);
       await page
         .locator('.appt-row')
         .first()

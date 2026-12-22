@@ -1,7 +1,7 @@
 # 模組地圖與加功能的步驟
 
 - 用途：接手的人用這一頁找到「這件事歸誰管、資料存在哪、要從哪裡改」，以及加一個功能要走哪幾步。
-- 依據：[登記簿](../product/phase-1-decision-register.md) `PRODUCT-DIRECTION-2026-12-15`。寫入路徑與不變條件在[領域邊界](domain-boundaries.md)，瀏覽器端各檔在[預約網站模組化架構](synthetic-web-modular-architecture.md)，本頁不重複。
+- 依據：[登記簿](../product/phase-1-decision-register.md) `PRODUCT-DIRECTION-2026-12-15`。寫入路徑與不變條件在[領域邊界](domain-boundaries.md)，瀏覽器端的檔案直接看 `apps/web/public/modules/`；[預約網站模組化架構](synthetic-web-modular-architecture.md)是早期的紀錄，清單不完整，只供查歷史。
 - 內容由 2026-12-17 的程式整理。與程式不同時以程式為準，並回來改這一頁。
 
 ## 程式分成五塊

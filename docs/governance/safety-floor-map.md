@@ -19,4 +19,4 @@
 
 ## 不專屬某一條底線的護欄
 
-- **Firestore collection 的讀入檢查。** `scripts/check-populations.mjs`（`check:populations`）掃 `apps/api/src`、`apps/worker/src` 的每個 `.collection()`／`.collectionGroup()`，名稱必須登記在 `scripts/population-checks/collection-registry.json`：列出讀進來時用的 schema 或判斷函式，或寫明例外理由。沒登記、登記了卻沒人用、schema 不在登記的位置、看不出名稱、任一個 app 掃到 0 個，都會擋下。覆蓋：部分。它只證明「有登記」和「schema 還在」，不證明每個讀取點都真的用了它；例外的理由、`note` 與只寫不讀的說法靠審查。各 collection 的結論與壞資料去處見[資料讀入驗證結案](../reviews/2026-12-17-data-r03-closeout.md)。
+- **Firestore collection 的讀入檢查。** `scripts/check-populations.mjs`（`check:populations`）掃 `apps/api/src`、`apps/worker/src`、`packages/*/src` 的每個 `.collection()`／`.collectionGroup()` 與寫死路徑的 `db.doc()`，名稱必須登記在 `scripts/population-checks/collection-registry.json`：列出讀進來時用的 schema 或判斷函式，或寫明例外理由。沒登記、登記了卻沒人用、schema 不在登記的位置、看不出名稱、任一個 app 掃到 0 個、出現 `.ts` 以外的程式檔，都會擋下。覆蓋：部分。它只證明「有登記」和「schema 還在」，不證明每個讀取點都真的用了它；例外的理由、`note` 與只寫不讀的說法靠審查。各 collection 的結論與壞資料去處見[資料讀入驗證結案](../reviews/2026-12-17-data-r03-closeout.md)。
