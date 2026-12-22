@@ -7,8 +7,8 @@
 
 **授權：** 本手冊不授權任何雲端操作。續期在窗口內由主代理準備指令，負責人對該窗口的雲端變更核准後才執行；
 session 不自行對雲端執行腳本。依據：[決策登記簿](../product/phase-1-decision-register.md)
-`PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D3（窗口 2 提前續期）與 `APPROVAL-RC-2026-11-14`（上限 2026-12-31）。
-D3 只授權續期；續期時打開同步開關要負責人另外核准（見第 1 節第 5 步）。
+`CALENDAR-EXPIRY-2026-12-23`（2026-12-25 窗口續期，上限 2027-03-31）。
+它只授權續期；續期時打開同步開關要負責人另外核准（見第 1 節第 5 步）。
 
 **執行前：** 操作者先在本機用自己的帳號設好 ADC（`gcloud auth application-default login`，腳本經
 firebase-admin 使用），並以 `gcloud auth login` 登入（讀回指令用 `gcloud auth print-access-token`）。
@@ -44,7 +44,7 @@ firebase-admin 使用），並以 `gcloud auth login` 登入（讀回指令用 `
   `workerLeaseExpiresAt` 任一不是 `null`，與 worker 的判定相同）；版本與
   `C1_CALENDAR_SYNC_EXPECTED_VERSION` 不符；帶了 `YES` 但上述四項不全成立；目前到期不是合法 UTC；
   新到期沒有晚於目前到期（帶 `YES` 時可以相等）；
-  新到期的小數秒超過 3 位、超過 31 天或超過上限（見第 4 節）。
+  新到期的小數秒超過 3 位或超過上限（見第 4 節）。
 - 交易後讀回：`expiresAt` 與 `version` 不符就失敗；兩個開關不是都 `true` 時，以非零狀態結束並
   印出讀回值（`sync is still disabled`）。到期日此時已經延長。
 
@@ -78,7 +78,7 @@ firebase-admin 使用），並以 `gcloud auth login` 登入（讀回指令用 `
 GOOGLE_CLOUD_PROJECT=beauessence-clinic-stg-c1a01 \
 C1_CALENDAR_SYNC_BOOTSTRAP_CONFIRM=YES \
 C1_CALENDAR_SYNC_AUTHORITY_SHA=<含本修補的 40 位 main SHA> \
-C1_CALENDAR_SYNC_EXPIRES_AT=2026-12-31T04:51:37Z \
+C1_CALENDAR_SYNC_EXPIRES_AT=2027-03-31T04:51:37Z \
 C1_CALENDAR_SYNC_EXPECTED_VERSION=<第 1 節第 1 步讀到的 version> \
 C1_CALENDAR_SYNC_OPERATOR=<操作者代號> \
 C1_CALENDAR_SYNC_RENEW_REASON=<原因與核准引用> \
@@ -87,7 +87,7 @@ node scripts/c1-calendar-sync-bootstrap.mjs --renew-expired
 
 - 只有第 1 節第 5 步負責人另外核准打開開關時，才在指令前加 `C1_CALENDAR_SYNC_RESTORE_SWITCHES=YES \`。
   這時 `C1_CALENDAR_SYNC_EXPIRES_AT` 也可以等於目前到期（只打開、不延長）。
-- 必須從含本修補的 main checkout 執行；舊版腳本會把 `version` 加 1，而且到期前一律拒絕。
+- 必須從含 `CALENDAR-EXPIRY-2026-12-23` 的 main checkout 執行；之前的版本會拒絕超過 2026-12-31 的到期。
 - 沒有 dry-run。指令前先完成第 1 節。
 - 成功時 stdout 是一行 JSON：`expiresAt`、`version`、`health`、`inboundEnabled`、
   `outboundEnabled`、`pendingCandidates`、`queuedOutboxJobs`。
@@ -134,13 +134,12 @@ curl -sS -X POST -H "Authorization: Bearer $(gcloud auth print-access-token)" \
 
 讀回寫進當天窗口的讀回紀錄（`docs/reviews/`），不含 token、帳號或真實資料。
 
-## 4. 上限 2026-12-31
+## 4. 上限 2027-03-31
 
-- 上限是 `2026-12-31T04:51:37Z`（台北 12/31 12:51:37），程式常數
-  `C1_CALENDAR_SYNC_MAX_EXPIRES_AT`，取自 `scripts/cal-pilot-extension-policy.mjs` 的
-  `CAL_PILOT_EXTENDED_EXPIRY`。超過就拒絕，不寫入。小數秒最多 3 位，避免比較時被截掉而越過上限。
-- 另有單次 31 天限制：窗口 2 在 11/30 12:51（台北）之後執行，一次就能續到上限。
-- 12/31 之後要不要續，須先在登記簿另有決定並改程式常數；本手冊不授權。
+- 上限是 `2027-03-31T04:51:37Z`（台北 2027-03-31 12:51:37），程式常數
+  `C1_CALENDAR_SYNC_MAX_EXPIRES_AT`。超過就拒絕，不寫入。小數秒最多 3 位，避免比較時被截掉而越過上限。
+- 續期一次就能到上限。31 天限制只用在第一次建立設定（不帶 `--renew-expired`）。
+- 2027-03-31 之後要不要續，須先在登記簿另有決定並改程式常數；本手冊不授權。
 
 ## 5. 失敗時怎麼回復
 

@@ -268,12 +268,12 @@ describe('C1 Calendar sync renewal', () => {
 
   it('reopens switches at an unchanged expiry only with consent', async () => {
     // A renewal without consent already reached the ceiling and left sync off.
-    const now = new Date('2026-12-20T00:00:00.000Z');
+    const now = new Date('2027-03-20T00:00:00.000Z');
     const atCeiling = {
       ...expiredByWorker,
-      expiresAt: '2026-12-31T04:51:37.000Z'
+      expiresAt: '2027-03-31T04:51:37.000Z'
     };
-    const ceilingEnv = { C1_CALENDAR_SYNC_EXPIRES_AT: '2026-12-31T04:51:37Z' };
+    const ceilingEnv = { C1_CALENDAR_SYNC_EXPIRES_AT: '2027-03-31T04:51:37Z' };
     const refused = fakeDb(state(atCeiling));
     await expect(renew(refused, ceilingEnv, now)).rejects.toThrow(/later/u);
     expect(refused.writes).toEqual([]);
@@ -285,14 +285,14 @@ describe('C1 Calendar sync renewal', () => {
       now
     );
     expect(db.writes[0][2]).toEqual({
-      expiresAt: '2026-12-31T04:51:37Z',
+      expiresAt: '2027-03-31T04:51:37Z',
       inboundEnabled: true,
       outboundEnabled: true,
       health: 'idle'
     });
     expect(db.writes[1][2]).toMatchObject({
       action: 'c1_calendar_sync_renewed',
-      previousExpiresAt: '2026-12-31T04:51:37.000Z',
+      previousExpiresAt: '2027-03-31T04:51:37.000Z',
       previousInboundEnabled: false,
       previousOutboundEnabled: false,
       switchesRestored: true
@@ -333,18 +333,22 @@ describe('C1 Calendar sync renewal', () => {
     });
   });
 
-  it('refuses an expiry past the approved 2026-12-31 ceiling', async () => {
-    const now = new Date('2026-12-08T00:00:00.000Z');
-    expect(C1_CALENDAR_SYNC_MAX_EXPIRES_AT).toBe('2026-12-31T04:51:37Z');
-    const atCeiling = fakeDb(state({ expiresAt: '2026-12-16T04:51:37.000Z' }));
+  it('renews to the approved 2027-03-31 ceiling in one step, and no further', async () => {
+    // The 2026-12-25 window: more than 31 days before the ceiling.
+    const now = new Date('2026-12-25T05:00:00.000Z');
+    const current = { expiresAt: '2026-12-31T04:51:37.000Z' };
+    expect(C1_CALENDAR_SYNC_MAX_EXPIRES_AT).toBe('2027-03-31T04:51:37Z');
+    const atCeiling = fakeDb(state(current));
     await renew(
       atCeiling,
-      { C1_CALENDAR_SYNC_EXPIRES_AT: '2026-12-31T04:51:37Z' },
+      { C1_CALENDAR_SYNC_EXPIRES_AT: '2027-03-31T04:51:37Z' },
       now
     );
-    expect(atCeiling.writes).toHaveLength(2);
-    for (const expiresAt of ['2026-12-31T04:51:38Z', '2027-01-07T00:00:00Z']) {
-      const db = fakeDb(state({ expiresAt: '2026-12-16T04:51:37.000Z' }));
+    expect(atCeiling.writes[0][2]).toEqual({
+      expiresAt: '2027-03-31T04:51:37Z'
+    });
+    for (const expiresAt of ['2027-03-31T04:51:38Z', '2027-04-30T00:00:00Z']) {
+      const db = fakeDb(state(current));
       await expect(
         renew(db, { C1_CALENDAR_SYNC_EXPIRES_AT: expiresAt }, now)
       ).rejects.toThrow(/approved ceiling/u);
@@ -435,11 +439,11 @@ describe('C1 Calendar sync renewal', () => {
     expect(db.writes).toHaveLength(2);
   });
 
-  it('refuses an expiry beyond 31 days or a missing operator', async () => {
+  it('refuses an expiry that has passed or a missing operator', async () => {
     const db = fakeDb(state());
     await expect(
-      renew(db, { C1_CALENDAR_SYNC_EXPIRES_AT: '2027-01-07T12:00:00.000Z' })
-    ).rejects.toThrow(/no more than 31 days/u);
+      renew(db, { C1_CALENDAR_SYNC_EXPIRES_AT: '2026-11-07T12:00:00.000Z' })
+    ).rejects.toThrow(/must be future/u);
     await expect(renew(db, { C1_CALENDAR_SYNC_OPERATOR: '' })).rejects.toThrow(
       /OPERATOR/u
     );

@@ -5,13 +5,13 @@ import { getFirestore } from 'firebase-admin/firestore';
 
 import { isDirectRun } from './direct-run.mjs';
 import { isUtcIsoTimestamp } from '../apps/web/public/vendor/domain/timestamp.js';
-import { CAL_PILOT_EXTENDED_EXPIRY } from './cal-pilot-extension-policy.mjs';
 import { ISOLATED_C1_PROJECT_ID } from './internal-test-c1-identity.mjs';
 
 export const C1_CALENDAR_SYNC_PROJECT = ISOLATED_C1_PROJECT_ID;
 export const C1_CALENDAR_SYNC_SOURCE_ID = 'c1_synthetic_calendar';
-// APPROVAL-RC-2026-11-14 ceiling; the runbooks name this constant as the C1 limit.
-export const C1_CALENDAR_SYNC_MAX_EXPIRES_AT = CAL_PILOT_EXTENDED_EXPIRY;
+// CALENDAR-EXPIRY-2026-12-23 ceiling; the runbooks name this constant as the C1 limit.
+export const C1_CALENDAR_SYNC_MAX_EXPIRES_AT = '2027-03-31T04:51:37Z';
+const BOOTSTRAP_MAX_LIFETIME_MS = 31 * 24 * 60 * 60 * 1000;
 
 function utc(value, name) {
   if (!isUtcIsoTimestamp(value))
@@ -19,7 +19,7 @@ function utc(value, name) {
   return value;
 }
 
-export function planC1CalendarSyncBootstrap(environment, now = new Date()) {
+function planC1CalendarSync(environment, now) {
   if (environment['GOOGLE_CLOUD_PROJECT'] !== C1_CALENDAR_SYNC_PROJECT)
     throw new Error(
       'Refusing C1 Calendar sync bootstrap outside the isolated project.'
@@ -37,10 +37,8 @@ export function planC1CalendarSyncBootstrap(environment, now = new Date()) {
   );
   const nowMs = now.getTime();
   const expiresAtMs = Date.parse(expiresAt);
-  if (expiresAtMs <= nowMs || expiresAtMs - nowMs > 31 * 24 * 60 * 60 * 1000)
-    throw new Error(
-      'C1 Calendar sync expiry must be future and no more than 31 days.'
-    );
+  if (expiresAtMs <= nowMs)
+    throw new Error('C1 Calendar sync expiry must be future.');
   const occurredAt = now.toISOString();
   return {
     sourceSha,
@@ -79,6 +77,16 @@ export function planC1CalendarSyncBootstrap(environment, now = new Date()) {
       occurredAt
     }
   };
+}
+
+export function planC1CalendarSyncBootstrap(environment, now = new Date()) {
+  const plan = planC1CalendarSync(environment, now);
+  if (
+    Date.parse(plan.configuration.expiresAt) - now.getTime() >
+    BOOTSTRAP_MAX_LIFETIME_MS
+  )
+    throw new Error('C1 Calendar sync expiry must be no more than 31 days.');
+  return plan;
 }
 
 export async function bootstrapC1CalendarSync(environment = process.env) {
@@ -131,7 +139,8 @@ export function hasCalendarPilotWorkerLease(configuration) {
 }
 
 export function planC1CalendarSyncRenewal(environment, now = new Date()) {
-  const plan = planC1CalendarSyncBootstrap(environment, now);
+  // Not held to 31 days: the approved ceiling below is the limit for a renewal.
+  const plan = planC1CalendarSync(environment, now);
   // Date.parse keeps milliseconds only, so finer digits would slip past the ceiling.
   if (/\.\d{4,}/u.test(plan.configuration.expiresAt))
     throw new Error(

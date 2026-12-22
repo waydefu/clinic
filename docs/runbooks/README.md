@@ -9,7 +9,7 @@
 | [stage-e-operational](stage-e-operational.md) | API、預約寫入、Firestore、Calendar、死信、回滾等事故動詞與處置 |
 | [staff-step-up](staff-step-up.md) | 員工敏感操作驗證碼：三個環境變數、切換前必做、綁定許可與重設腳本 |
 | [incident-response](incident-response.md) | 分級、角色、隱私事故路徑；告警收件人只寫角色；哪些狀況沒有告警、要人工看 |
-| [c1-calendar-config-renewal](c1-calendar-config-renewal.md) | C1 日曆設定續期（上限 2026-12-31） |
+| [c1-calendar-config-renewal](c1-calendar-config-renewal.md) | C1 日曆設定續期（上限 2027-03-31） |
 | [manager-operations-manual](manager-operations-manual.md) | 管理者操作（更新中） |
 | [front-desk-guide](front-desk-guide.md) | 櫃台每天的操作：登入、今天頁、代客預約、回診、日曆審核 |
 | [backup-and-restore](backup-and-restore.md) | 備份與還原；真實還原演練 NOT_RUN（GATE-03） |
