@@ -199,11 +199,15 @@ Hosting deploy):
 - Plan shape: `terraform show -json <plan> > <private>/plan.json`, then
   `node scripts/c1-window-plan-check.mjs <private>/plan.json --expect-sha <frozen SHA>`
   plus one `--allow-create <address>` per create the approval names. It stops
-  on any delete or replace, IAM change, unnamed create, update outside Cloud
-  Run services and scheduler jobs, unpaused scheduler, `STAFF_STEP_UP_*`
-  variable or source SHA other than the frozen one. A window builds both
-  images from the one frozen SHA, so `--expect-sha` checks all three
-  services. Keep the JSON in the private folder; the script prints addresses
+  on an errored plan, any delete or replace, IAM change, unnamed create, update
+  outside Cloud Run services and scheduler jobs, change of a service's
+  `ingress` or `invoker_iam_disabled`, unpaused scheduler, `STAFF_STEP_UP_*`
+  variable, or a source SHA that changes while the image does not. A window
+  builds both images from the one frozen SHA, so with `--expect-sha` every
+  Cloud Run service in the plan must report that SHA, including the ones the
+  plan leaves alone, and the api and worker services must be in the plan
+  (calendar sync may be off). Without `--expect-sha` the SHA itself is not
+  checked. Keep the JSON in the private folder; the script prints addresses
   only.
 - Hosting payload: after the build, `node scripts/check-hosting-payload.mjs
   --config firebase.isolated-api-preview.json` scans the whole public
