@@ -192,8 +192,7 @@ node scripts/recovery-clone-verify.mjs \
 
 1. 解除維護**之前**，先清掉跟著備份回來的舊登入與驗證狀態：撤銷全部 session、
    讓全部驗證記號失效、重套還原點之後的驗證器重設紀錄（見
-   [員工驗證碼 runbook](staff-step-up.md)）。目前沒有一次撤銷全部 session 的腳本，
-   做法要在核准的操作包內寫明。
+   [員工驗證碼 runbook](staff-step-up.md)）。做法要在核准的操作包內寫明。
 2. 只有上一步、停寫、還原驗證與解禁授權均已確認後，才解除實際生效且經驗證的維護
    控制，恢復 worker 排程；不要以修改本機 static gate 或切換 UI 代替驗證。
 3. 執行一次完整對帳，把日曆拉回與 Firestore 一致（見
