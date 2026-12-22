@@ -170,8 +170,11 @@
   border: 1px solid var(--line-accent);
   border-radius: var(--radius-xs);
   color: var(--ink);
+  align-items: center;
   cursor: pointer;
+  display: flex;
   font: inherit;
+  gap: var(--space-4xs);
   height: calc(var(--wk-len, 0) * var(--wk-px) - var(--space-3xs));
   left: calc(100% * var(--wk-lane, 0) / var(--wk-lanes, 1) + var(--space-4xs));
   line-height: var(--leading-tight);
@@ -183,11 +186,25 @@
   width: calc(100% / var(--wk-lanes, 1) - var(--space-3xs));
   z-index: 1;
 }
-.wk-ev > span {
-  display: block;
+.wk-ev-name {
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+/* 時間重疊、並排的窄格：圖示後面接名字，小一號、分兩行寫完，不切掉。 */
+.wk-ev:not([data-lanes='1']) {
+  display: block;
+  font-size: var(--text-micro);
+  line-height: 1;
+  padding-inline: var(--space-4xs);
+}
+.wk-ev:not([data-lanes='1']) > .status-icon {
+  vertical-align: middle;
+}
+.wk-ev:not([data-lanes='1']) > .wk-ev-name {
+  overflow-wrap: anywhere;
+  white-space: normal;
 }
 .wk-ev.is-follow {
   background: linear-gradient(112deg, var(--tint-mist-1), var(--tint-mist-2));
@@ -260,7 +277,38 @@
 .appt-row.is-find.wk-open .appt-detail .appt-what-line {
   display: none;
 }
-.wk-open-status.is-late {
+.wk-status {
+  align-items: baseline;
+  color: var(--ink-muted);
+  display: flex;
+  gap: var(--space-4xs);
+}
+/* 狀態圖示和今天、找預約同一種畫法：16px、只有線條。 */
+:is(.wk, .wk-key) .status-icon {
+  align-self: center;
+  border: 0;
+  border-radius: 0;
+  flex: none;
+}
+:is(.wk, .wk-key) .status-icon > svg {
+  height: 100%;
+  width: 100%;
+}
+.wk-key {
+  color: var(--ink-muted);
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-4xs) var(--space-sm);
+  list-style: none;
+  margin: var(--space-2xs) 0 var(--space-sm);
+  padding: 0;
+}
+.wk-key > li {
+  align-items: center;
+  display: flex;
+  gap: var(--space-4xs);
+}
+.wk-status.is-late {
   color: var(--danger);
   font-weight: var(--weight-bold);
 }
@@ -307,7 +355,9 @@
   padding: 0;
 }
 .wk-row {
-  align-items: center;
+  /* 時間、名字、掛號別同一行；狀態寫在名字下面。 */
+  align-content: center;
+  align-items: baseline;
   background: none;
   border: 0;
   border-bottom: 1px solid var(--line);
@@ -341,11 +391,6 @@
   margin-left: var(--space-4xs);
   vertical-align: -0.125rem;
 }
-.wk-who small {
-  color: var(--ink-muted);
-  display: block;
-  font-size: var(--text-body);
-}
 .wk-kind {
   background: var(--tint-leaf-1);
   border-radius: var(--radius-xs);
@@ -356,10 +401,6 @@
 }
 .wk-row.is-late {
   box-shadow: inset 0.25rem 0 0 var(--danger);
-}
-.wk-row.is-late .wk-who small {
-  color: var(--danger);
-  font-weight: var(--weight-bold);
 }
 .wk-row.is-ended {
   color: var(--ink-muted);

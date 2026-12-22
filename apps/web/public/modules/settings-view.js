@@ -297,7 +297,7 @@ export function renderAudit(state, filter) {
 function targetHtml(state, id) {
   if (id === 'workspace') return '';
   return escapeHtml(appointmentTarget(state, id)).replace(
-    /\S+ \S+$/,
+    /\S+$/,
     (when) => `<span class="st-when">${when}</span>`
   );
 }

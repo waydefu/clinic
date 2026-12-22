@@ -611,6 +611,11 @@ async function loadWeekPage() {
         textContent: text
       })
     );
+    // 讀取中與讀不到都要唸出來；畫好的整週不是報讀區，不會整張重唸。
+    view.firstElementChild.setAttribute(
+      'role',
+      retry === undefined ? 'status' : 'alert'
+    );
     if (retry === undefined) return;
     view.firstElementChild.append(
       ' ',
@@ -1508,7 +1513,8 @@ const pickerContext = {
 };
 const pickerTurn = latestTurn();
 async function picker(name, host, ...args) {
-  if (!host.hasChildNodes()) host.textContent = '載入月曆中…';
+  if (!host.hasChildNodes())
+    host.innerHTML = assertRenderable('<span role="status">載入月曆中…</span>');
   // 「約回診」會先後要求畫初診、回診兩次；後面那次的程式可能先載好。
   const isLatest = pickerTurn(host);
   let pickers;
@@ -1521,9 +1527,9 @@ async function picker(name, host, ...args) {
     // 模組沒抓到時瀏覽器會記住失敗，再 import 也不會重抓，只能重新整理。
     host.hidden = false;
     host.innerHTML = assertRenderable(
-      `月曆目前無法載入。<button class="button" type="button">${pickers ? '重試' : '重新整理頁面'}</button>`
+      `<span role="alert">月曆目前無法載入。</span><button class="button" type="button">${pickers ? '重試' : '重新整理頁面'}</button>`
     );
-    host.firstElementChild.onclick = () =>
+    host.lastElementChild.onclick = () =>
       pickers ? picker(name, host, ...args) : location.reload();
   }
 }

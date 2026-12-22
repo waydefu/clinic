@@ -3,8 +3,11 @@ import { PERMISSIONS } from './constants.js';
 import { noticeMemory } from './contact-view-model.js';
 import { decisionExtras } from './followup-page.js';
 import { assertRenderable } from './trusted-html.js';
-import { loadSlotCalendarStyles, mountSlotCalendar } from './slot-calendar.js';
-import { formatFullDate, formatTime } from './ui-format.js';
+import {
+  loadSlotCalendarStyles,
+  mountSlotCalendar,
+  slotWhen
+} from './slot-calendar.js';
 
 /**
  * 工作臺三處「選時段」的接線：建立預約、改期、約回診。
@@ -82,7 +85,7 @@ export async function reschedulePicker(ctx, form, appointmentId) {
   );
   const heading = document.createElement('p');
   heading.className = 'slot-host-title';
-  heading.textContent = `改期：原本是 ${formatFullDate(appointment.startsAt)} ${formatTime(appointment.startsAt)}`;
+  heading.textContent = `改期：原本是 ${slotWhen(appointment.startsAt)}`;
   host.before(heading);
   mountSlotCalendar(host, {
     ...slotSource(ctx, appointment.bookingKind),
@@ -231,7 +234,7 @@ async function saveAndBook(ctx, form, slotId, extras) {
   ctx.render();
   return created === undefined
     ? '回診指示已登錄，回診也已預約。'
-    : `回診指示已登錄，回診已預約：${formatFullDate(created.startsAt)} ${formatTime(created.startsAt)}。`;
+    : `回診指示已登錄，回診已預約：${slotWhen(created.startsAt)}。`;
 }
 
 // 選了時段才接手送出；沒選就放給原本的回診決定處理。第一步成功後表單要留著，

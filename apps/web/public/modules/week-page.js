@@ -1,10 +1,5 @@
-import {
-  APPOINTMENT_STATUS_LABELS,
-  BOOKING_KIND_LABELS,
-  SLOT_DURATION_MINUTES
-} from './constants.js';
-import { OVERDUE_MINUTES } from './case-management.js';
-import { itemText } from './admin-view.js';
+import { BOOKING_KIND_LABELS, SLOT_DURATION_MINUTES } from './constants.js';
+import { STATUS_ROW, itemText, statusIcon, statusKey } from './admin-view.js';
 import { icon } from './icons.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { escapeHtml } from './ui-format.js';
@@ -140,25 +135,21 @@ export function layoutCalendarEvents(appointments) {
   return result;
 }
 
-// 已完成、未到、待安排回診：已結束（灰）。其餘照常。已取消的不畫。
-const PENDING = new Set(['confirmed', 'cancellation_requested']);
-const ENDED = new Set(['completed', 'follow_up_required', 'no_show']);
+// 已完成、未到、要回診：已結束（灰）。其餘照常。已取消的不畫。
+const ENDED = new Set(['completed', 'followup', 'no_show']);
 
 function eventOf(state, appointment, now) {
   const start = taipeiMinutes(appointment.startsAt);
   const kind =
     appointment.bookingKind === 'follow_up' ? 'follow_up' : 'initial';
-  const late =
-    PENDING.has(appointment.status) &&
-    Date.parse(appointment.startsAt) < now - OVERDUE_MINUTES * 60_000;
-  const tone = late ? 'late' : ENDED.has(appointment.status) ? 'ended' : 'live';
+  const status = statusKey(state, appointment, now);
+  const tone =
+    status === 'overdue' ? 'late' : ENDED.has(status) ? 'ended' : 'live';
   const record = state.patients.find(
     (item) => item.id === appointment.patientId
   );
   const name = record?.name ?? '（未留姓名）';
-  const statusText = late
-    ? '還沒處理'
-    : (APPOINTMENT_STATUS_LABELS[appointment.status] ?? '');
+  const [statusText] = STATUS_ROW[status];
   const time = clockOf(start);
   const kindLabel = BOOKING_KIND_LABELS[kind];
   const item = itemText(appointment.itemLabel);
@@ -173,7 +164,7 @@ function eventOf(state, appointment, now) {
     kindLabel,
     item,
     tone,
-    statusText,
+    status,
     label: [name, time, kindLabel, item, statusText].filter(Boolean).join('，')
   };
 }
@@ -350,6 +341,23 @@ export function moveNow(root, now = Date.now()) {
   return true;
 }
 
+/** 一筆的狀態：圖示加字，和今天、找預約同一套。 */
+const statusHtml = (event) =>
+  `<span class="wk-status is-${event.tone}">${statusIcon(event.status)}${STATUS_ROW[event.status][0]}</span>`;
+
+/** 時間表的格子只放得下圖示和名字；圖示的意思寫在上面，只列這一週有的。 */
+function statusKeyHtml(model) {
+  const used = new Set(
+    model.openDays.flatMap((day) => day.events.map((event) => event.status))
+  );
+  if (used.size === 0) return '';
+  const items = Object.keys(STATUS_ROW)
+    .filter((key) => used.has(key))
+    .map((key) => `<li>${statusIcon(key)}${STATUS_ROW[key][0]}</li>`)
+    .join('');
+  return `<ul class="wk-key" aria-label="圖示的意思">${items}</ul>`;
+}
+
 const hoursHtml = (intervals) =>
   intervals
     .map(
@@ -371,7 +379,7 @@ const controls = (event, open) =>
 function openHost(event, date, cell) {
   const id = escapeHtml(event.id);
   const consultant = cell?.(event.id) ?? '';
-  return `<div class="appt-row is-find is-open wk-open wk-tone-${event.tone === 'live' ? (event.kind === 'follow_up' ? 'follow' : 'initial') : event.tone}" data-appointment-card="${id}" data-appointment-start="${Date.parse(event.startsAt)}" role="group" aria-label="${escapeHtml(`${event.name}的預約`)}"><div class="wk-open-head"><p class="wk-open-title"><span class="wk-open-time">${monthDay(date)}（${WEEKDAY_CHARS[(weekdayOf(date) + 6) % 7]}）${event.time}</span><strong>${escapeHtml(event.name)}</strong></p><p class="wk-open-what"><span class="appt-kind is-${event.kind === 'follow_up' ? 'follow' : 'initial'}">${event.kindLabel}</span>${event.item ? `<span>${escapeHtml(event.item)}</span>` : ''}${event.phone ? `<span class="nowrap">${escapeHtml(event.phone)}</span>` : ''}${event.tone === 'live' && event.statusText === '預約成立' ? '' : `<span class="wk-open-status is-${event.tone}">${escapeHtml(event.statusText)}</span>`}</p>${consultant === '' ? '' : `<span class="appt-consultant">${consultant}</span>`}<button class="button button-secondary wk-close" type="button" data-appointment-open="${id}" aria-expanded="true" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`收起 ${event.name} 的預約`)}">收起</button></div></div>`;
+  return `<div class="appt-row is-find is-open wk-open wk-tone-${event.tone === 'live' ? (event.kind === 'follow_up' ? 'follow' : 'initial') : event.tone}" data-appointment-card="${id}" data-appointment-start="${Date.parse(event.startsAt)}" role="group" aria-label="${escapeHtml(`${event.name}的預約`)}"><div class="wk-open-head"><p class="wk-open-title"><span class="wk-open-time">${monthDay(date)}（${WEEKDAY_CHARS[(weekdayOf(date) + 6) % 7]}）${event.time}</span><strong>${escapeHtml(event.name)}</strong></p><p class="wk-open-what"><span class="appt-kind is-${event.kind === 'follow_up' ? 'follow' : 'initial'}">${event.kindLabel}</span>${event.item ? `<span>${escapeHtml(event.item)}</span>` : ''}${event.phone ? `<span class="nowrap">${escapeHtml(event.phone)}</span>` : ''}${statusHtml(event)}</p>${consultant === '' ? '' : `<span class="appt-consultant">${consultant}</span>`}<button class="button button-secondary wk-close" type="button" data-appointment-open="${id}" aria-expanded="true" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`收起 ${event.name} 的預約`)}">收起</button></div></div>`;
 }
 
 function notesHtml(notes) {
@@ -441,7 +449,7 @@ function gridHtml(model, openId, cell) {
           .map(({ appointment: event, lane: index, laneCount }) => {
             const open = event.id === openId;
             if (open) host = openHost(event, day.date, cell);
-            return `<button type="button" class="wk-ev ${eventClass(event, open)}" ${controls(event, open)} title="${escapeHtml(event.label)}" data-at="${event.start - from}" data-len="${SLOT_DURATION_MINUTES}" data-lane="${index}" data-lanes="${laneCount}"><span>${escapeHtml(event.name)}</span></button>`;
+            return `<button type="button" class="wk-ev ${eventClass(event, open)}" ${controls(event, open)} title="${escapeHtml(event.label)}" data-at="${event.start - from}" data-len="${SLOT_DURATION_MINUTES}" data-lane="${index}" data-lanes="${laneCount}">${statusIcon(event.status)}<span class="wk-ev-name">${escapeHtml(event.name)}</span></button>`;
           })
           .join('');
         return `<div class="wk-lane" role="group" aria-label="${label}">${fixed}${buttons}</div>`;
@@ -463,11 +471,7 @@ function listHtml(model, openId, cell) {
         .map((event) => {
           if (event.id === openId)
             return `<li class="wk-open-item">${openHost(event, day.date, cell)}</li>`;
-          const note =
-            event.statusText === APPOINTMENT_STATUS_LABELS.confirmed
-              ? ''
-              : `<small class="is-${event.tone}">${escapeHtml(event.statusText)}</small>`;
-          return `<li><button type="button" class="wk-row ${eventClass(event, false)}" ${controls(event, false)}><span class="wk-time">${event.time}</span><span class="wk-who"><strong>${escapeHtml(event.name)}</strong><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span>${note}</span><span class="wk-kind">${event.kindLabel}</span></button></li>`;
+          return `<li><button type="button" class="wk-row ${eventClass(event, false)}" ${controls(event, false)}><span class="wk-time">${event.time}</span><span class="wk-who"><strong>${escapeHtml(event.name)}</strong><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span>${statusHtml(event)}</span><span class="wk-kind">${event.kindLabel}</span></button></li>`;
         })
         .join('');
       const free = day.free;
@@ -521,5 +525,5 @@ export function renderWeek(state, weekStart, options) {
     ? ''
     : '斜線是不開放的時段。紅色是過了時間還沒處理的，灰色是已經結束的。';
   const sub = `<p class="wk-sub">${escapeHtml(model.closedText)}${legend}</p>${model.noSlots ? '<p class="wk-note" role="status">這一週還沒開放，沒有可以約的時段。</p>' : ''}`;
-  return `${sub}${notesHtml(notes)}${compact ? listHtml(model, openId, cell) : gridHtml(model, openId, cell)}`;
+  return `${sub}${notesHtml(notes)}${compact ? listHtml(model, openId, cell) : `${statusKeyHtml(model)}${gridHtml(model, openId, cell)}`}`;
 }

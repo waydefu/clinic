@@ -21,7 +21,6 @@ import {
   dayLabel,
   emptyState as renderEmptyState,
   escapeHtml,
-  formatFullDate,
   formatTime
 } from './ui-format.js';
 import {
@@ -52,7 +51,9 @@ export function appointmentTarget(state, id) {
   const item = state.appointments.find((entry) => entry.id === id);
   if (item === undefined)
     return id === 'workspace' ? '工作臺設定' : '已刪除的預約';
-  return `${patientLabel(state, item.patientId)} ${formatFullDate(item.startsAt)} ${formatTime(item.startsAt)}`;
+  // 「王小明 12月23日（三）14:00」；不是今年的才寫年份。
+  const year = taipeiDate(item.startsAt).slice(0, 4);
+  return `${patientLabel(state, item.patientId)} ${year === taipeiTodayDate().slice(0, 4) ? '' : `${year}年`}${dayLabel(item.startsAt)}${formatTime(item.startsAt)}`;
 }
 
 // 清單只顯示遮罩後的身分證字號，避免在櫃台螢幕上完整外露。
@@ -63,15 +64,15 @@ function patientLabel(state, id) {
 }
 
 // 列上的狀態字。「要求取消」不再是一種狀態（2026-12-17 負責人拿掉）：資料若真的
-// 出現這個值，當成已約。
-const STATUS_ROW = {
+// 出現這個值，當成已約。每一種的圖示形狀都不同，本週與回診頁也用這一份。
+export const STATUS_ROW = {
   confirmed: ['已約', 'clock'],
   arrived: ['已到診', 'arrived'],
   completed: ['已完成', 'check'],
   followup: ['要回診', 'refresh'],
   no_show: ['未到', 'noShow'],
   cancelled: ['已取消', 'can'],
-  self: ['客人取消', 'can'],
+  self: ['客人取消', 'self'],
   overdue: ['還沒處理', 'late']
 };
 // 已結束的列：縮成矮一點、淡一點，排在清單前面。
@@ -128,6 +129,23 @@ function entryKey(state, entry, now) {
     ? 'overdue'
     : 'confirmed';
 }
+
+/** 本週頁用的狀態代號（STATUS_ROW 的鍵），和今天、找預約同一個判斷。 */
+export const statusKey = (state, appointment, now) =>
+  entryKey(
+    state,
+    {
+      appointment,
+      decision: state.followUps?.find(
+        (item) => item.appointmentId === appointment.id
+      )
+    },
+    now
+  );
+
+/** 狀態圖示：只給眼睛看，旁邊一定有字（或說明文字）。 */
+export const statusIcon = (key) =>
+  `<span class="status-icon" aria-hidden="true">${icon(STATUS_ROW[key][1])}</span>`;
 
 /** 現在線插在第幾列之後：starts 是還沒結束的列的開始時間（毫秒，由早到晚）。 */
 export function nowLineIndex(starts, now) {
@@ -209,7 +227,6 @@ const lastDigits = (phone) => String(phone).replace(/\D/g, '').slice(-3);
 function appointmentRow(state, entry, options) {
   const { appointment } = entry;
   const key = entryKey(state, entry, options.now);
-  const [statusText, statusIcon] = STATUS_ROW[key];
   const id = escapeHtml(appointment.id);
   const who = patientLabel(state, appointment.patientId);
   const phone = patient(state, appointment.patientId)?.phone ?? '';
@@ -226,7 +243,7 @@ function appointmentRow(state, entry, options) {
     entry.mode === 'followup' ? 'follow_up' : appointment.bookingKind;
   const open = `data-appointment-open="${id}"`;
   const chips = noteChips(state, entry);
-  const statusHtml = `<span class="appt-status is-${key}"><span class="status-icon" aria-hidden="true">${icon(statusIcon)}</span><span>${statusText}</span></span>`;
+  const statusHtml = `<span class="appt-status is-${key}">${statusIcon(key)}<span>${STATUS_ROW[key][0]}</span></span>`;
   const whatHtml = `<span class="appt-what"><span class="appt-kindline"><span class="appt-kind is-${kind === 'follow_up' ? 'follow' : 'initial'}">${escapeHtml(BOOKING_KIND_LABELS[kind] ?? '')}</span><span class="appt-item">${escapeHtml(itemText(appointment.itemLabel))}</span></span>${chips === '' ? '' : `<span class="appt-tags">${chips}</span>`}</span>`;
   const phoneHtml = `<span class="appt-phone">${
     phone === ''
@@ -250,7 +267,7 @@ function appointmentRow(state, entry, options) {
     .join(' ');
   const attributes = `class="${classes}" data-appointment-card="${id}" data-appointment-start="${Date.parse(appointment.startsAt)}"${entry.mode === 'followup' ? ` data-follow-up-pending="${id}"` : ''}`;
   if (options.find) {
-    const when = `${dayLabel(entry.effectiveStart)} ${waitingDate ? '稍後再排期' : formatTime(entry.effectiveStart)}`;
+    const when = `${dayLabel(entry.effectiveStart)}${waitingDate ? '稍後再排期' : formatTime(entry.effectiveStart)}`;
     return `<li ${attributes}><div class="appt-line"><label class="row-select-hit"><input type="checkbox" class="row-select" data-appointment-select="${id}" aria-label="${escapeHtml(`選取 ${who} ${when}`)}"${options.selected ? ' checked' : ''}></label><span class="appt-when" ${open}>${escapeHtml(when)}</span><span class="appt-name-text">${escapeHtml(who)}</span>${phoneHtml}${whatHtml}${statusHtml}${consultantHtml}<button class="appt-open" type="button" ${open} aria-expanded="false" aria-controls="appt-detail-${id}" aria-label="${escapeHtml(`打開 ${who} 的預約`)}" data-who="${escapeHtml(who)}">打開</button></div></li>`;
   }
   const move =
@@ -991,13 +1008,13 @@ export function renderCaseAssignments(state) {
         ? `<div data-client-form class="case-form" data-case-form="${escapeHtml(appointment.id)}"><select name="managerId" required aria-label="${escapeHtml(`${who} 的個管師`)}">${assignment ? '' : '<option value="" selected data-current>還沒指派</option>'}${options}</select><button class="button button-primary" type="submit" aria-label="${escapeHtml(`${verb}${who} 的個管師`)}">${verb}</button></div>`
         : `<span>${escapeHtml(assignment ? managerLabel(state, assignment.managerId) : '還沒指派')}</span>`;
       return `<li class="case-row" data-case-row="${escapeHtml(appointment.id)}"><span class="case-who"><strong>${escapeHtml(who)}</strong><span>${[
-        dayLabel(appointment.startsAt),
-        formatTime(appointment.startsAt),
-        BOOKING_KIND_LABELS[appointment.bookingKind],
-        appointment.itemLabel
+        // 日期和時間中間不空格；放不下時從這裡換行。
+        keep(dayLabel(appointment.startsAt)) +
+          keep(formatTime(appointment.startsAt)),
+        keep(escapeHtml(BOOKING_KIND_LABELS[appointment.bookingKind] ?? '')),
+        keep(escapeHtml(appointment.itemLabel ?? ''))
       ]
         .filter(Boolean)
-        .map((part) => keep(escapeHtml(part)))
         .join(' ')}</span></span>${manager}</li>`;
     })
     .join('');

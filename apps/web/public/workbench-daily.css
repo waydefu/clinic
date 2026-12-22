@@ -885,14 +885,6 @@
   .appt-card-btn.is-phone-only {
     display: inline-flex;
   }
-  /* 已約的狀態字留給報讀，畫面上不重複（旁邊就是主要動作）。 */
-  .appt-row.st-confirmed:not(.is-find) .appt-status {
-    clip-path: inset(50%);
-    height: 1px;
-    overflow: hidden;
-    position: absolute;
-    width: 1px;
-  }
   /* 已結束的列只有時間、姓名、狀態。 */
   .appt-row.is-ended:not(.is-open):not(.is-find) .appt-line {
     align-items: center;
@@ -970,8 +962,10 @@
     grid-area: when;
     white-space: nowrap;
   }
+  /* 按鈕靠右、一樣寬：旁邊的狀態字長短不同，不把按鈕撐寬。 */
   .appt-row.is-find .appt-open {
     grid-area: open;
+    justify-self: end;
   }
   .appt-row.is-find .appt-status {
     justify-self: end;
@@ -1192,9 +1186,6 @@
 .appt-status .status-icon > svg {
   height: 100%;
   width: 100%;
-}
-.appt-row.is-find .status-icon {
-  display: none;
 }
 /* 結束的列只淡化時間牌與其他欄，姓名維持看得清楚。 */
 .appt-row.is-ended:not(.is-open) .appt-name,

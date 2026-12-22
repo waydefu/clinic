@@ -115,7 +115,7 @@ describe('not-required prompt', () => {
     });
     const text = notRequiredPrompt(input, 'src');
     expect(text).toContain(
-      '這位患者還有一筆回診預約（01/08 10:00），請另外取消。'
+      '這位患者還有一筆回診預約：1月8日（二）10:00，請另外取消。'
     );
     expect(scheduledFollowUp(input, 'src')?.id).toBe('fu');
     input.appointments.pop();

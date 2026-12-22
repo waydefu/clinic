@@ -91,7 +91,7 @@ export function bookingFieldHtml(roster) {
 /** 主管的名單維護：新增、改名、停用／恢復。 */
 export function rosterPanelHtml(roster) {
   if (roster === undefined)
-    return '<h3>諮詢師</h3><p class="st-hint">名單暫時讀不到，請稍後再試。</p>';
+    return '<h3>諮詢師</h3><p class="st-hint" role="status">名單暫時讀不到，請稍後再試。</p>';
   const rows = roster
     .map(
       (item) =>

@@ -113,6 +113,18 @@
   overflow-wrap: anywhere;
 }
 
+/* 狀態圖示：和今天、找預約同一套形狀，跟第一行的字對齊。 */
+.contact-why > .status-icon {
+  border: 0;
+  border-radius: 0;
+  margin-inline-end: var(--space-4xs);
+  vertical-align: -0.125rem;
+}
+.contact-why > .status-icon > svg {
+  height: 100%;
+  width: 100%;
+}
+
 .contact-why b {
   color: var(--ink);
   font-weight: var(--weight-bold);
