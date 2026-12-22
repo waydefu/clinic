@@ -575,43 +575,6 @@ button:active {
   background: var(--surface-tint-strong);
 }
 
-.eyebrow {
-  color: var(--forest);
-  font-size: var(--text-micro);
-  font-weight: var(--weight-bold);
-  letter-spacing: var(--tracking-eyebrow);
-  margin: 0 0 var(--space-2xs);
-}
-
-/* -----------------------------------------------------------------
- * Brand Decorative Accent 的用法（階段 5）。
- *
- * 香檳金只出現在**品牌**的位置，數量刻意極少：工作臺一個畫面最多三個小焦點、
- * 患者端可以多一點但仍不得與主要 CTA 競爭。
- *
- * 最重要的一條：`.eyebrow` 是全站所有區段標籤共用的樣式（STEP 01、
- * MY BOOKINGS、DAILY OVERVIEW、CASE MANAGEMENT…）。**不能**把 .eyebrow 整個改成
- * 金色——那會讓金色變成「標籤色」，也就開始承載語意，違反「金色永遠只是裝飾」。
- * 因此另開一個 `.eyebrow-brand` 修飾詞，只掛在真正講品牌的那幾個眉題上。
- *
- * 這一段必須緊接在 `.eyebrow` **之後**：兩者權重相同（0,1,0），靠順序決勝。
- * 放在前面的話 `.eyebrow` 的綠色會蓋掉金色，而且沒有任何錯誤訊息。
- * ----------------------------------------------------------------- */
-.eyebrow-brand {
-  align-items: center;
-  color: var(--brand-metallic-text);
-  display: flex;
-  gap: var(--space-2xs);
-}
-/* 品牌短分隔線：純裝飾，不承載任何資訊。結構上的分隔仍由 --line 與留白負責，
-   所以在 forced-colors 下它整條消失也不會有人少讀到東西。 */
-.eyebrow-brand::after {
-  background: var(--brand-metallic-line);
-  content: '';
-  flex: 0 1 2.5rem;
-  height: 1px;
-}
-
 h1,
 h2,
 h3,
@@ -1611,7 +1574,7 @@ textarea {
   background: color-mix(in srgb, var(--surface-inverse-deep) 55%, transparent);
 }
 .booking-management-heading-row {
-  align-items: flex-start;
+  align-items: center;
   display: flex;
   gap: var(--space-sm);
   justify-content: space-between;
@@ -2427,7 +2390,7 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
 .policy-dialog-body p,
 .policy-dialog-body li,
 .policy-dialog-body dd {
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   margin: 0 0 var(--space-2xs);
 }
 .policy-dialog-body dt {
@@ -2472,7 +2435,7 @@ label.has-error input:not([type='radio'], [type='checkbox'], :focus-visible) {
 }
 
 .policy-dialog-fallback {
-  font-size: var(--text-micro);
+  font-size: var(--text-body);
   padding-block: var(--space-sm);
 }
 .policy-dialog-actions {
@@ -2680,7 +2643,6 @@ dialog {
      它們**不承載任何資訊**，所以拿掉不影響理解；但如果留著，forced-colors 會把
      它們重畫成系統色——香檳金的細線會變成一條 CanvasText 的實線，於是畫面上多出
      幾條又粗又沒有意義的高對比線，反而干擾真正需要被看見的結構與狀態。 */
-  .eyebrow-brand::after,
   .patient-hero::after {
     display: none;
   }
