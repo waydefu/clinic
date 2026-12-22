@@ -258,11 +258,9 @@
   animation: appt-flash var(--motion-attention) var(--ease-standard);
 }
 @keyframes appt-flash {
+  /* 沒有 to：退回那一列自己的底色。 */
   from {
-    background: var(--tint-honey-2);
-  }
-  to {
-    background: transparent;
+    background-color: var(--tint-honey-2);
   }
 }
 .appt-time {
@@ -1078,7 +1076,7 @@
 @media (prefers-reduced-motion: reduce) {
   .appt-row.is-flash {
     animation: none;
-    background: var(--tint-honey-2);
+    background-color: var(--tint-honey-2);
   }
 }
 @media (forced-colors: active) {
@@ -1193,7 +1191,6 @@
 .task-pill .status-icon > svg,
 .appt-status .status-icon > svg {
   height: 100%;
-  stroke-width: 2;
   width: 100%;
 }
 .appt-row.is-find .status-icon {

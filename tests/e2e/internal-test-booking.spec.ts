@@ -1248,8 +1248,14 @@ test.describe('internal-test booking occupancy overlay', () => {
     await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
     await openCard(card);
     await card.locator('[data-appointment-action="arrive"]').click();
+    // 剛處理完的那一筆要標出來；停留拉長，免得慢機器還沒讀到就收掉。
+    await page.evaluate(() =>
+      document.documentElement.style.setProperty('--motion-attention', '3000ms')
+    );
     await page.getByRole('button', { name: '確認到診' }).click();
+    await expect(card).toHaveClass(/is-flash/);
     await expect(page.locator('#status')).toContainText('已記錄到診');
+    await expect(card).not.toHaveClass(/is-flash/);
     expect(posted.arrive.path).toBe('/v1/bookings/appointment_api_001/arrive');
 
     await card.locator('[data-appointment-action="complete"]').click();

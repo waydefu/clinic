@@ -1847,8 +1847,12 @@ select {
   stroke: currentColor;
   stroke-linecap: round;
   stroke-linejoin: round;
-  stroke-width: 2;
+  stroke-width: 1.6px;
   width: 1em;
+}
+/* 一種線寬：線不跟著圖示大小縮放，大小不同的圖示擺在一起粗細仍一致。 */
+:where(svg.icon *) {
+  vector-effect: non-scaling-stroke;
 }
 .status-icon,
 .appointment-primary-action > span,
@@ -1859,7 +1863,6 @@ select {
 .status-icon > svg,
 .appointment-primary-action > span > svg {
   height: 72%;
-  stroke-width: 2.6;
   width: 72%;
 }
 

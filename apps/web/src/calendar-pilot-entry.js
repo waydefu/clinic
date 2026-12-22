@@ -878,9 +878,12 @@ function focusCandidateAt(index) {
 async function candidateDecided(candidate, message, response) {
   const index = visibleCandidateIndex(candidate.candidateId);
   const outcome = outcomeMessage(response);
+  const decided = candidateCard(candidate.candidateId);
+  if (outcome === undefined) decided?.setAttribute('data-decided', '');
   try {
     await renderApplication();
   } catch (error) {
+    decided?.removeAttribute('data-decided');
     const card = candidateCard(candidate.candidateId);
     if (card !== null)
       showInlineError(
@@ -1294,7 +1297,14 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     const lead = shell.querySelector('[data-lead]');
     if (candidates.length > 0)
       lead.textContent = `${candidates.length} 筆要確認。確認之前，診所的預約不會變，但 Google 上已經是新的。`;
-    else lead.textContent = sync === undefined ? '' : emptyListText(sync);
+    else {
+      lead.textContent = sync === undefined ? '' : emptyListText(sync);
+      // 還沒讀到或同步停了不算「都處理完」，不畫成完成的樣子。
+      lead.toggleAttribute(
+        'data-clear',
+        sync !== undefined && staleSyncNotice(sync) === ''
+      );
+    }
     const candidateList = shell.querySelector('[data-candidates]');
     for (const candidate of candidates)
       candidateList.append(
