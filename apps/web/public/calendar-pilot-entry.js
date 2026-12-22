@@ -53,10 +53,7 @@ if (
     ['localhost', '127.0.0.1', '[::1]', '::1'].includes(location.hostname)
   ) {
     document.documentElement.classList.add('synthetic-workbench-ready');
-  } else if (document.body !== undefined) {
-    const message = document.createElement('p');
-    message.setAttribute('role', 'alert');
-    message.textContent = '工作人員登入服務暫時不可用，請稍後重試。';
-    document.body.append(message);
+  } else {
+    showBootFailure();
   }
 }

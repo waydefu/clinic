@@ -929,6 +929,46 @@ describe('createInternalTestBookingTransport', () => {
     }
   });
 
+  it('reports the schedule as published when re-reading the slots never answers, before the 30 s limit', async () => {
+    vi.useFakeTimers();
+    try {
+      const schedule = initialState().schedule;
+      // 發布本身就用掉 25 秒，之後重讀時段一直沒有回應。
+      const fetchImpl = vi.fn((url: string) =>
+        url === '/v1/schedule/publish'
+          ? new Promise((resolve) =>
+              setTimeout(
+                () =>
+                  resolve({
+                    ok: true,
+                    json: () => Promise.resolve({ publishedVersion: 4 })
+                  }),
+                25_000
+              )
+            )
+          : new Promise(() => {})
+      );
+      const transport = createInternalTestBookingTransport({
+        local: vi.fn(() => Promise.resolve({ scheduleDraft: schedule })),
+        toError: httpTransportError,
+        fetchImpl
+      });
+      const answered = vi.fn();
+      void transport('/schedule/publish', {
+        method: 'POST',
+        body: JSON.stringify({ expectedVersion: 3, schedule })
+      }).then(answered);
+      await vi.advanceTimersByTimeAsync(29_000);
+      expect(fetchImpl.mock.calls.map(([url]) => url)).toEqual([
+        '/v1/schedule/publish',
+        '/v1/slots'
+      ]);
+      expect(answered).toHaveBeenCalledWith({ publishedVersion: 4, slots: [] });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('uses only server follow-up decisions and authoritative lineage', () => {
     const merged = mergeServerFollowUps(
       [
@@ -3194,6 +3234,88 @@ describe('commitInternalTestBookingWrite', () => {
     expect(screen.appointments[0].status).toBe('arrived');
   });
 
+  // 寫入後重讀時段的途中，背景更新換上較新的資料：只能把時段併進去。
+  it.each([
+    ['answers', false],
+    ['fails', true]
+  ])(
+    'keeps newer data that lands while the slots are re-read, when that read %s',
+    async (_name, unread) => {
+      let screen: any = sampleState();
+      const newer: any = {
+        ...sampleState(),
+        slotsUnread: true,
+        appointments: [
+          { id: 'appointment_c1_001', status: 'cancelled' },
+          { id: 'appointment_c1_002', status: 'confirmed' }
+        ]
+      };
+      const slots = [{ id: 'slot_20300102_1200', kind: 'initial' }];
+      const next: any = await commitInternalTestBookingWrite({
+        path: '/bookings/appointment_c1_001/cancel',
+        state: screen,
+        currentState: () => screen,
+        request: () =>
+          Promise.resolve({
+            appointmentId: 'appointment_c1_001',
+            status: 'cancelled'
+          }),
+        applyContractWrite: (path, body, result) => {
+          applyLocalWrite(screen, path, body, result);
+          return screen;
+        },
+        refreshOccupancy: (_request: unknown, current: any) => {
+          screen = newer;
+          return unread
+            ? Promise.reject(httpError(503))
+            : Promise.resolve({ ...current, slots, slotMonths: ['2030-01'] });
+        },
+        onCommitted: (state: any) => {
+          screen = state;
+        }
+      });
+      expect(next.appointments).toEqual(newer.appointments);
+      expect(next.slots).toEqual(unread ? [] : slots);
+      expect(next.slotsUnread).toBe(unread ? true : undefined);
+      expect(next.slotMonths).toEqual(unread ? undefined : ['2030-01']);
+      expect(screen).toBe(next);
+    }
+  );
+
+  it('keeps newer data that lands while a published schedule is re-read and that read fails', async () => {
+    const schedule = initialState().schedule;
+    const at = (publishedVersion: number, id: string): any => ({
+      ...sampleState(),
+      appointments: [{ id, status: 'confirmed' }],
+      schedule,
+      scheduleDraft: schedule,
+      scheduleMeta: { publishedVersion, draftDirty: publishedVersion === 3 }
+    });
+    const mine = { ...schedule, dateExceptions: [] };
+    for (const [version, expected] of [
+      [3, 4],
+      [5, 5]
+    ] as const) {
+      let screen = at(3, 'appointment_old');
+      const newer = at(version, 'appointment_new');
+      const next: any = await commitInternalTestBookingWrite({
+        path: '/schedule/publish',
+        body: { expectedVersion: 3, schedule: mine },
+        state: screen,
+        currentState: () => screen,
+        request: (path: string) => {
+          if (path === '/schedule/publish')
+            return Promise.resolve({ publishedVersion: 4 });
+          screen = newer;
+          return Promise.reject(httpError(503));
+        }
+      });
+      expect(next.appointments).toEqual(newer.appointments);
+      expect(next.scheduleMeta.publishedVersion).toBe(expected);
+      expect(next.scheduleMeta.draftDirty).toBe(false);
+    }
+  });
+
   it('converges a timed-out cancel when GET /bookings/:id shows cancelled', async () => {
     const state = sampleState();
     const onCommitted = vi.fn();
@@ -4012,6 +4134,57 @@ describe('idempotency key reuse after an unknown outcome', () => {
       await send(arrive, post());
       await send('/bookings', body);
       expect(sent[2]!.key).toBe(sent[0]!.key);
+    });
+
+    it('keeps the key of an unanswered create when a different booking is created', async () => {
+      const { send, sent } = staff([timeout, ok, ok]);
+      const body = post({ slotId: 'slot_a', bookingKind: 'initial' });
+      await expect(send('/bookings', body)).rejects.toBeDefined();
+      await send(
+        '/bookings',
+        post({ slotId: 'slot_b', bookingKind: 'initial' })
+      );
+      await send('/bookings', body);
+      expect(sent[2]!.key).toBe(sent[0]!.key);
+    });
+
+    it.each([
+      ['notes', { noteText: '請提早到' }],
+      ['consultant', { consultantId: 'consultant_001' }],
+      ['patient-flag', { flagged: true, reason: '走路不穩' }]
+    ])(
+      'keeps the key of an unanswered 到診 when %s is saved on the same booking',
+      async (action, body) => {
+        const { send, sent } = staff([timeout, ok, ok]);
+        await expect(send(arrive, post())).rejects.toBeDefined();
+        await send(`/bookings/appointment_key_001/${action}`, post(body));
+        await send(arrive, post());
+        expect(sent[2]!.key).toBe(sent[0]!.key);
+      }
+    );
+
+    it('uses a new key for a note saved again after a different note', async () => {
+      const { send, sent } = staff([timeout, ok, ok]);
+      const notes = '/bookings/appointment_key_001/notes';
+      const first = post({ noteText: '請提早到' });
+      await expect(send(notes, first)).rejects.toBeDefined();
+      await send(notes, post({ noteText: '改約下午' }));
+      await send(notes, first);
+      expect(sent[2]!.key).not.toBe(sent[0]!.key);
+    });
+
+    // 「注意」屬於客人：從另一筆預約解除，也算改過同一個標記。
+    it('uses a new key to flag again after the flag was removed from another booking', async () => {
+      const { send, sent } = staff([timeout, ok, ok]);
+      const flag = '/bookings/appointment_key_001/patient-flag';
+      const on = post({ flagged: true, reason: '走路不穩' });
+      await expect(send(flag, on)).rejects.toBeDefined();
+      await send(
+        '/bookings/appointment_key_002/patient-flag',
+        post({ flagged: false })
+      );
+      await send(flag, on);
+      expect(sent[2]!.key).not.toBe(sent[0]!.key);
     });
 
     it('uses a new key once a read-back has confirmed the lost write', async () => {
