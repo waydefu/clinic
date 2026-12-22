@@ -39,14 +39,26 @@ export function createWorkbenchSync({
 }) {
   let inflight;
   let pending;
+  let pendingAt = 0;
+  // 最後一次讀到的時間，和畫面上那份資料是何時讀的。讀到了但還沒換上（正在填、
+  // 有勾選）時兩者不同；「資料更新於」只能寫後者。
   let lastAt = 0;
+  let shownAt = 0;
   let generation = 0;
   const flush = () => {
     if (pending === undefined || isEditing()) return;
     const next = pending;
     pending = undefined;
     apply(next);
+    shownAt = pendingAt;
+    report(true);
   };
+  const report = (ok) =>
+    onStatus({
+      ok,
+      at: shownAt,
+      ...(pending === undefined ? {} : { waiting: true })
+    });
   const refresh = () => {
     if (!enabled()) return Promise.resolve();
     inflight ??= (async () => {
@@ -59,11 +71,11 @@ export function createWorkbenchSync({
           // 讀的途中本機又寫入成功：這份資料可能是舊的，丟掉重讀。
         } while (seen !== generation);
         pending = next;
-        lastAt = now();
+        pendingAt = lastAt = now();
         flush();
-        onStatus({ ok: true, at: lastAt });
+        if (pending !== undefined) report(true);
       } catch {
-        onStatus({ ok: false, at: lastAt });
+        report(false);
       }
     })().finally(() => {
       // 不能放在 async 內的 finally：read() 同步丟錯時它會先於 `??=` 賦值執行。
@@ -81,11 +93,13 @@ export function createWorkbenchSync({
     // 本機剛寫入成功並自行套用：先前暫存的資料已過時。
     discard: () => {
       generation += 1;
+      if (pending === undefined) return;
       pending = undefined;
+      report(true);
     },
     markFresh: () => {
-      lastAt = now();
-      onStatus({ ok: true, at: lastAt });
+      shownAt = lastAt = now();
+      report(true);
     }
   };
 }
@@ -124,13 +138,13 @@ export function startWorkbenchSync({ elements, read, apply, enabled }) {
     apply: (next) => keepFocus(() => apply(next)),
     enabled,
     isEditing: () => pressing || hasUnsentEdits(document),
-    onStatus: ({ ok, at }) => {
+    onStatus: ({ ok, at, waiting }) => {
       elements['sync-line'].hidden = false;
       const when =
         at > 0 ? `資料更新於 ${formatTime(new Date(at).toISOString())}` : '';
-      elements['sync-text'].textContent = ok
-        ? when
-        : `暫時無法更新資料。${when}`;
+      const note = waiting ? '有新資料，填完或取消勾選後會更新。' : '';
+      elements['sync-text'].textContent =
+        `${ok ? '' : '暫時無法更新資料。'}${note}${when}`;
     }
   });
   document.addEventListener('visibilitychange', () => {

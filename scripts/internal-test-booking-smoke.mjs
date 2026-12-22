@@ -11,6 +11,7 @@ import {
   FORBIDDEN_STAGING_PROJECT,
   isIsolatedC1ProjectId
 } from './isolated-c1-project-id.mjs';
+import { withRequestDeadline } from './request-deadline.mjs';
 
 export const FORBIDDEN_STAGING_HOST = `${FORBIDDEN_STAGING_PROJECT}.web.app`;
 
@@ -286,6 +287,27 @@ function sanitizedProbe(probe) {
   };
 }
 
+// The shared 30 s bound covers an API cold start: on C1 one took 10.2 s and its
+// request 11.6 s in all (docs/reviews/2026-11-19-gemini-long-run-record.md).
+async function probeStatus(spec, base, fetchImpl) {
+  try {
+    return await withRequestDeadline(async (signal) => {
+      const response = await fetchImpl(new URL(spec.path, base), {
+        method: spec.method,
+        headers: spec.headers,
+        signal,
+        ...(spec.body === undefined ? {} : { body: JSON.stringify(spec.body) })
+      });
+      return response.status;
+    });
+  } catch (error) {
+    const reason = error instanceof Error ? error.message : String(error);
+    throw new Error(`${spec.method} ${spec.path} got no answer: ${reason}`, {
+      cause: error
+    });
+  }
+}
+
 export async function smokeInternalTestBooking(
   previewUrl,
   fetchImpl = globalThis.fetch.bind(globalThis),
@@ -301,15 +323,10 @@ export async function smokeInternalTestBooking(
       : INTERNAL_TEST_SMOKE_PROBES;
   const probes = [];
   for (const spec of specs) {
-    const response = await fetchImpl(new URL(spec.path, base), {
-      method: spec.method,
-      headers: spec.headers,
-      ...(spec.body === undefined ? {} : { body: JSON.stringify(spec.body) })
-    });
     probes.push({
       method: spec.method,
       path: spec.path,
-      status: response.status
+      status: await probeStatus(spec, base, fetchImpl)
     });
   }
   const evaluation =
