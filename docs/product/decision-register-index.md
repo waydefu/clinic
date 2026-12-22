@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| CALENDAR-EXPIRY-2026-12-23：C1 日曆同步的使用期限延到 2027-03-31 | 2026-12-23 | approved |
 | FOLLOW-UP-ENDS-WITH-VISIT-2026-12-23：刪掉「醫師說要回診」的就診，回診資格一起取消 | 2026-12-23 | approved |
 | INTAKE-GUESS-GUARD-2026-12-21：匿名初診不能拿來猜生日 | 2026-12-21 | approved |
 | AGENT-TOOLS-CLAUDE-ONLY-2026-12-21：本程式庫只用 Claude Code 開 | 2026-12-21 | approved |
