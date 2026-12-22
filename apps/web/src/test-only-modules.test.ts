@@ -264,7 +264,7 @@ describe('週曆事件排版', () => {
 
     expect(html.match(/class="wk-headcell/g)).toHaveLength(4);
     expect(html).toContain('星期一、二、日休診。');
-    expect(html).toContain('斜線是不開放的時段');
+    expect(html).toContain('<span class="wk-off"></span>不開放');
     // 時間軸涵蓋 10:00（週六開診）到 20:00。
     expect(html).toContain('<span data-at="0">10:00</span>');
     expect(html).toContain('<span data-at="600">20:00</span>');
@@ -272,7 +272,8 @@ describe('週曆事件排版', () => {
     expect(html).not.toContain('style=');
   });
 
-  it('normally closed 日期不因既有預約而重新出現在開放日週曆', () => {
+  // 2026-12-22（#864 web-booking-modules-9）改：以前整天不列，那位客人就看不到了。
+  it('平常休診的日子有預約時照樣列出那位客人，日期旁寫休診，不寫成營業', () => {
     const state: any = initialState();
     state.patients.push({ id: 'patient_outside', name: '排班外患者' });
     state.appointments.push({
@@ -286,7 +287,10 @@ describe('週曆事件排版', () => {
     });
 
     const html = week(state);
-    expect(html).not.toContain('data-week-event="appointment_outside"');
+    expect(html).toContain('data-week-event="appointment_outside"');
+    expect(html).toContain('<small class="wk-extra">休診</small>');
+    // 沒有預約的休診日照舊不列。
+    expect(html).not.toContain('id="wk-head-2030-01-01"');
   });
 
   it('顯示原有門診與同日加開，不以加開覆寫固定門診', () => {
