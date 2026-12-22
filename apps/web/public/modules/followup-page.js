@@ -416,15 +416,24 @@ export function bindFollowUpPage(ctx) {
     host.dataset.html = '';
     return rowNode(keyOf(row));
   };
-  const settleRow = (key) => {
-    if (rowNode(key) === null) return;
+  // 這一位送完了：別列還在送出或正在填，整張會先不重畫，就只換這一列，不能拿舊的再
+  // 送一次。正按著滑鼠就等放開，按鈕不會在手指底下移走。
+  const settling = new Set();
+  const settle = (key) => {
+    if (pressing) {
+      settling.add(key);
+      return;
+    }
+    settling.delete(key);
+    writing.delete(key);
+    redraw();
+    if (!pendingDraw || rowNode(key) === null) return;
     const row = contacts?.rows.find((item) => keyOf(item) === key);
     if (row !== undefined) redrawRow(row);
     else {
       rowNode(key).remove();
       host.dataset.html = '';
     }
-    pendingDraw = true;
   };
   const rowOf = (target) => {
     const key = target.closest('[data-contact-row]')?.dataset.contactRow;
@@ -448,32 +457,34 @@ export function bindFollowUpPage(ctx) {
   };
   const write = async (control, row, send, done) => {
     const key = keyOf(row);
-    let saved = false;
-    writing.add(key);
-    try {
-      await ctx.runUiAction({
-        control,
-        pendingLabel: '處理中…',
-        pendingMessage: '正在記下，請稍候。',
-        action: guarded(() => send(row)),
-        onSuccess: async () => {
-          saved = true;
-          forms.delete(key);
-          await refreshContacts(ctx, { force: true });
-          ctx.message(done, 'success');
-          // 已經在填下一位的日期：焦點不搶走。
-          const at = document.activeElement?.closest('[data-contact-row]');
-          if (!editing(host) || at === rowNode(key))
-            elements['contact-heading']?.focus({ preventScroll: true });
-        },
-        failureMessage: (error) => `沒有記下：${error.message}`
-      });
-    } finally {
-      writing.delete(key);
-      // 別列還在送出或正在填，整張先不重畫：存好的這一列自己換掉，不能再送一次。
-      if (saved) settleRow(key);
-      if (pendingDraw) redraw();
-    }
+    const action = guarded(() => send(row));
+    // 「重試」只重跑 action 與 onSuccess：開始與收尾都放在這兩個裡面。
+    await ctx.runUiAction({
+      control,
+      pendingLabel: '處理中…',
+      pendingMessage: '正在記下，請稍候。',
+      action: async () => {
+        writing.add(key);
+        try {
+          return await action();
+        } catch (error) {
+          if (error?.code === 'CONFLICT') settle(key);
+          else writing.delete(key);
+          throw error;
+        }
+      },
+      onSuccess: async () => {
+        forms.delete(key);
+        await refreshContacts(ctx, { force: true });
+        settle(key);
+        ctx.message(done, 'success');
+        // 已經在填別的（下一位的日期、下面的登錄回診）：焦點不搶走。
+        if (!document.activeElement?.matches('input, select, textarea'))
+          elements['contact-heading']?.focus({ preventScroll: true });
+      },
+      failureMessage: (error) => `沒有記下：${error.message}`
+    });
+    if (pendingDraw) redraw();
   };
   section.addEventListener('input', (event) => {
     const key = event.target.closest('[data-contact-row]')?.dataset.contactRow;
@@ -483,8 +494,11 @@ export function bindFollowUpPage(ctx) {
   document.addEventListener('pointerdown', () => (pressing = true), true);
   const release = () => {
     pressing = false;
+    for (const key of [...settling]) settle(key);
     if (pendingDraw) redraw();
   };
+  // 放開的事件被系統吃掉（右鍵選單、切到別的程式）時，離開視窗就算放開。
+  window.addEventListener('blur', release);
   for (const type of ['pointerup', 'pointercancel'])
     document.addEventListener(type, () => window.setTimeout(release, 0), true);
   window.addEventListener('blur', release);
@@ -542,9 +556,12 @@ export function bindFollowUpPage(ctx) {
     }
     const cancel = target.closest('[data-contact-cancel]');
     if (cancel && row) {
-      const { kind } = forms.get(keyOf(row));
+      const kind = forms.get(keyOf(row))?.kind;
       forms.delete(keyOf(row));
-      redrawRow(row).querySelector(`[data-contact-outcome="${kind}"]`).focus();
+      // 等著填的時候過了預約時間：結果按鈕換成「去處理這一筆」。
+      redrawRow(row)
+        .querySelector(`[data-contact-outcome="${kind}"], [data-contact-go]`)
+        ?.focus();
       return;
     }
     const send = target.closest('[data-contact-send]');

@@ -1055,6 +1055,7 @@ async function post(path, body = {}) {
     throw new Error('目前合成帳號沒有執行此動作的權限。');
 
   let committed = false;
+  let created; // 這次建立的預約
   try {
     if (isInternalTestBookingEnabled()) {
       const { applyEditWrite, commitInternalTestBookingWrite } =
@@ -1098,6 +1099,7 @@ async function post(path, body = {}) {
         state = await client.request('/state');
       } else {
         applyContractWrite(path, body, result);
+        if (path === '/bookings') created = result?.appointmentId;
       }
       committed = true;
     }
@@ -1120,7 +1122,7 @@ async function post(path, body = {}) {
         ownWrite = true;
         try {
           render();
-          cardModule?.noteOwnWrite();
+          cardModule?.noteOwnWrite(created);
         } finally {
           ownWrite = false;
         }
