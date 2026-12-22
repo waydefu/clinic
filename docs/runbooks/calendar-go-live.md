@@ -87,9 +87,11 @@ Google 官方 endpoint；若誤放 OAuth 用戶端或不受信任的 `token_uri`
   設定上限 110 秒）。Processor 還會依該 job 實際 `leaseExpiresAt` 再縮短，並
   保留 10 秒給 Firestore 結算；安全餘裕已耗盡時不呼叫 Calendar，改排可重試。
 - 網路中斷／timeout、HTTP 408、429 與 5xx 視為暫時性，可交回 outbox 退避重試。
-- Calendar 的 403 只有本文明確標成 `userRateLimitExceeded`、
-  `rateLimitExceeded` 或 `quotaExceeded` 時才可重試；一般 400／401／403 與
-  其他 4xx 不重試，避免無效請求一直打外部服務。
+- Calendar 回 401 時換一次新的 token 再送。仍是 401，或是 403，代表整本日曆的
+  登入或權限問題：這筆工作退避重試，這一批不再領新工作，下一批再繼續。403 的
+  原因是 `forbiddenForNonOrganizer` 時只關係到那一個事件，同樣重試，但不停下整批。403 本文
+  標成 `userRateLimitExceeded`、`rateLimitExceeded` 或 `quotaExceeded` 的只算
+  那一筆限流。400、422 與其他 4xx 不重試，避免無效請求一直打外部服務。
 - 403 錯誤本文最多解析 65,536 個字元；adapter／網路的底層訊息不寫進 outbox
   `lastError`，避免 URL 或供應商細節外洩。
 

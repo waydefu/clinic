@@ -282,6 +282,39 @@ describe('repository inventory', () => {
     ).toBe(true);
   });
 
+  it.each([
+    'apps/api/src/auth/step-up/staff-step-up.service.ts',
+    'apps/worker/src/calendar-invariants.ts'
+  ])('fails on a new multi-field query in %s', (path) => {
+    const sources = loadQuerySources().map((source) =>
+      source.path === path
+        ? {
+            ...source,
+            text: `${source.text}
+export const probe = (db: Firestore) =>
+  db.collection('slots').where('probe', '==', 'c').orderBy('startsAt').get();`
+          }
+        : source
+    );
+    expect(findUnlistedQueryShapes(sources, loadQueryIndexMatrix())).toEqual([
+      expect.stringContaining('slots: probe, startsAt')
+    ]);
+  });
+
+  it('requires the session query of the step-up service to stay listed', () => {
+    const matrix = loadQueryIndexMatrix();
+    expect(
+      findUnlistedQueryShapes(loadQuerySources(), {
+        ...matrix,
+        queries: matrix.queries.filter(
+          (query) => query.collection !== 'calendar_pilot_sessions'
+        )
+      })
+    ).toEqual([
+      expect.stringContaining('calendar_pilot_sessions: actorId, revokedAt')
+    ]);
+  });
+
   it('fails on an unlisted query inside a repository subfolder', () => {
     const sources = loadQuerySources().map((source) =>
       source.path === 'apps/api/src/firestore/booking/reserve.ts'

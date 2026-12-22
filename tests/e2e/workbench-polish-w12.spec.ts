@@ -158,7 +158,31 @@ test('「跳至主要內容」只移動焦點，不改網址、不離開目前�
   await login(page);
   await page.goto('/staff#appointments-section');
   await expect(page.locator('#appointments-section')).toBeVisible();
-  await page.locator('.skip-link').focus();
+  const skipLink = page.locator('.skip-link');
+  // 側欄黏在同一個角落：連結有焦點時要疊在側欄上面，整個看得到。窄桌機也量。
+  for (const width of [800, 1280]) {
+    await page.setViewportSize({ width, height: 800 });
+    // 登入用滑鼠點過，直接給焦點不算鍵盤焦點，連結不會滑出來；先按一次 Tab。
+    await skipLink.focus();
+    await page.keyboard.press('Tab');
+    await skipLink.focus();
+    await expect
+      .poll(() =>
+        skipLink.evaluate((element) => {
+          const box = element.getBoundingClientRect();
+          return [0.1, 0.5, 0.9].every((x) =>
+            [0.2, 0.5, 0.8].every(
+              (y) =>
+                document.elementFromPoint(
+                  box.left + box.width * x,
+                  box.top + box.height * y
+                ) === element
+            )
+          );
+        })
+      )
+      .toBe(true);
+  }
   await page.keyboard.press('Enter');
   await expect(page.locator('#main-content')).toBeFocused();
   await expect(page).toHaveURL(/#appointments-section$/);

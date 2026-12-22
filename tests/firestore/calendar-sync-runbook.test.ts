@@ -4,7 +4,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
   calendarEventIdForAppointment,
-  MAX_ATTEMPTS
+  OUTBOX_MAX_ATTEMPTS
 } from '@beauessence/domain';
 import { InMemoryCalendar } from '../../apps/worker/src/calendar-port.js';
 import {
@@ -98,12 +98,12 @@ describe('runbook 演練：日曆同步失敗 → 死信 → 補回', () => {
     await seed();
 
     // ---- 觸發條件：死信所需的每一次嘗試都「寫入成功但回應遺失」 ----
-    // 剛好 MAX_ATTEMPTS 次：耗盡重試額度後日曆即恢復，對應「排除根因」。
+    // 剛好 OUTBOX_MAX_ATTEMPTS 次：耗盡重試額度後日曆即恢復，對應「排除根因」。
     // 每次都把事件寫進去，因此死信時日曆上其實已有一個事件。
-    calendar.failNextAfterWrite(MAX_ATTEMPTS);
+    calendar.failNextAfterWrite(OUTBOX_MAX_ATTEMPTS);
 
     let clock = NOW;
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    for (let attempt = 0; attempt < OUTBOX_MAX_ATTEMPTS; attempt += 1) {
       await processor.processDue(clock);
       clock = later(3600 * (attempt + 1) * 2); // 跨過指數退避
     }
@@ -145,9 +145,9 @@ describe('runbook 演練：日曆同步失敗 → 死信 → 補回', () => {
 
   it('補回沿用同一把鑰匙：重跑一百次仍只有一個事件', async () => {
     await seed();
-    calendar.failNext(MAX_ATTEMPTS); // 一路可重試失敗 → 死信
+    calendar.failNext(OUTBOX_MAX_ATTEMPTS); // 一路可重試失敗 → 死信
     let clock = NOW;
-    for (let attempt = 0; attempt < MAX_ATTEMPTS; attempt += 1) {
+    for (let attempt = 0; attempt < OUTBOX_MAX_ATTEMPTS; attempt += 1) {
       await processor.processDue(clock);
       clock = later(3600 * (attempt + 1) * 2);
     }

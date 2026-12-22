@@ -221,7 +221,12 @@ export async function readOutboxQueueSnapshot(
   return {
     pending: pending.size,
     inProgress: inProgress.size,
-    deadLettered: deadLettered.size,
+    // Jobs still retrying that need a person count too, so the same alert fires.
+    deadLettered:
+      deadLettered.size +
+      [...pending.docs, ...inProgress.docs].filter(
+        (document) => document.data()['needsOperator'] === true
+      ).length,
     oldestPendingAgeSeconds
   };
 }

@@ -3,6 +3,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { calendarEventIdForAppointment } from '@beauessence/domain';
 
+import { readOutboxQueueSnapshot } from '../../apps/worker/src/internal-test-outbox-runtime.js';
 import { InMemoryCalendar } from '../../apps/worker/src/calendar-port.js';
 import {
   APPOINTMENTS_COLLECTION,
@@ -91,6 +92,31 @@ beforeEach(async () => {
 });
 
 describe('calendar delivery failures against the real worker output', () => {
+  it('lists and counts a removal that goes on retrying past the limit', async () => {
+    await db.collection(APPOINTMENTS_COLLECTION).doc(APPOINTMENT).delete();
+    await seedJob('outbox_failure_deleted_a', BEFORE, 'pending');
+    await db
+      .collection(OUTBOX_COLLECTION)
+      .doc('outbox_failure_deleted_a')
+      .update({ appointmentStatus: 'deleted', attempts: 30 });
+    calendar.failNext(1);
+    expect(await processor().processDue(FAILED_AT, 1)).toMatchObject({
+      retried: 1
+    });
+
+    expect((await repository().list()).items).toEqual([
+      {
+        appointmentId: APPOINTMENT,
+        action: 'remove',
+        lastAttemptAt: FAILED_AT
+      }
+    ]);
+    expect(await readOutboxQueueSnapshot(db, FAILED_AT)).toMatchObject({
+      pending: 1,
+      deadLettered: 1
+    });
+  });
+
   it('lists a job the worker dead-lettered, then drops it when a later job goes through', async () => {
     await seedJob('outbox_failure_confirmed_a', BEFORE, 'pending');
     calendar.failNext(1, false);

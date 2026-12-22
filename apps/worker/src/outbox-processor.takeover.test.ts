@@ -183,20 +183,28 @@ type Google = ReturnType<typeof fakeGoogle>;
 function fakeLinks(initial?: Record<string, unknown>) {
   let data: Record<string, unknown> | undefined = initial;
   let failUpdates = 0;
+  let readFailure: Error | undefined;
   return {
     get data() {
       return data;
+    },
+    failNextRead(error: Error) {
+      readFailure = error;
     },
     failNextUpdates(times: number) {
       failUpdates = times;
     },
     doc: (id: string) => ({
       id,
-      get: () =>
-        Promise.resolve({
+      get: () => {
+        const failure = readFailure;
+        readFailure = undefined;
+        if (failure !== undefined) return Promise.reject(failure);
+        return Promise.resolve({
           exists: data !== undefined,
           data: () => data
-        }),
+        });
+      },
       update: (patch: Record<string, unknown>) => {
         if (failUpdates > 0) {
           failUpdates -= 1;
@@ -625,7 +633,7 @@ describe('removal of a taken-over event (O11)', () => {
     expect(links.data?.['state']).toBe('released');
   });
 
-  it('an event staff edited since our last write is not deleted (412)', async () => {
+  it('an event staff edited since our last write is deleted: it is still ours', async () => {
     const { google, links } = await takenOver();
     google.edit(HAND_ID);
     const { summary } = await run(google, links, {
@@ -633,11 +641,23 @@ describe('removal of a taken-over event (O11)', () => {
       appointment: undefined
     });
     expect(summary).toMatchObject({ completed: 1, deadLettered: 0 });
-    expect(google.events.has(HAND_ID)).toBe(true);
-    expect(links.data).toMatchObject({
-      state: 'manual_required',
-      manualReason: 'delete_blocked'
+    expect(google.calls.find((call) => call.method === 'DELETE')).toMatchObject(
+      { id: HAND_ID, ifMatch: '"v3"' }
+    );
+    expect(google.events.has(HAND_ID)).toBe(false);
+    expect(links.data?.['state']).toBe('released');
+  });
+
+  it('a 412 on the delete is retried and records nothing', async () => {
+    const { google, links } = await takenOver();
+    google.failNext('DELETE', 412);
+    const { summary } = await run(google, links, {
+      job: { appointmentStatus: 'deleted' },
+      appointment: undefined
     });
+    expect(summary).toMatchObject({ retried: 1, completed: 0 });
+    expect(google.events.has(HAND_ID)).toBe(true);
+    expect(links.data?.['state']).toBe('taken_over');
   });
 
   it('an event that lost our marker is not deleted', async () => {
@@ -654,6 +674,75 @@ describe('removal of a taken-over event (O11)', () => {
       state: 'manual_required',
       manualReason: 'not_ours'
     });
+  });
+
+  it.each([
+    ['another booking', APPOINTMENT_ID + '_other', 'clinic_db'],
+    ['another source', APPOINTMENT_ID, 'other_source']
+  ])(
+    'an event marked for %s is not deleted',
+    async (_name, beauessenceLinkId, beauessenceSource) => {
+      for (const state of ['pending', 'taken_over', 'manual_required']) {
+        const google = fakeGoogle();
+        google.seed(HAND_ID, {
+          extendedProperties: {
+            private: { beauessenceLinkId, beauessenceSource }
+          }
+        });
+        const links = fakeLinks(
+          link({
+            state,
+            ...(state === 'pending' ? {} : { lastEtag: '"v1"' }),
+            ...(state === 'manual_required' ? { manualReason: 'not_ours' } : {})
+          })
+        );
+        await run(google, links, {
+          job: { appointmentStatus: 'deleted' },
+          appointment: undefined
+        });
+        expect(methodsOn(google, HAND_ID)).toEqual(['GET']);
+        expect(links.data?.['state']).toBe('manual_required');
+      }
+    }
+  );
+
+  it('an event staff made recurring is kept whole, and staff are told', async () => {
+    const { google, links } = await takenOver();
+    const stored = google.events.get(HAND_ID);
+    if (stored !== undefined) stored.body['recurrence'] = ['RRULE:FREQ=WEEKLY'];
+    const { summary } = await run(google, links, {
+      job: { appointmentStatus: 'deleted' },
+      appointment: undefined
+    });
+    expect(summary).toMatchObject({ completed: 1 });
+    expect(google.events.has(HAND_ID)).toBe(true);
+    expect(links.data).toMatchObject({
+      state: 'manual_required',
+      manualReason: 'delete_blocked'
+    });
+  });
+
+  it('an archive during the write keeps the job when the removal fails', async () => {
+    const { google, links } = await takenOver();
+    const before = google.calls.length;
+    let failed = false;
+    const { summary, stored } = await run(google, links, {
+      appointment: booking(),
+      // Archived once the update has reached Google.
+      get patient() {
+        const written = google.calls
+          .slice(before)
+          .some((call) => call.method === 'PATCH');
+        if (!written) return {};
+        // Once: the system's own event is deleted right after this one.
+        if (!failed) google.failNext('DELETE', 503);
+        failed = true;
+        return { archivedAt: ARCHIVED_AT };
+      }
+    });
+    expect(summary).toMatchObject({ retried: 1, completed: 0 });
+    expect(stored['status']).toBe('pending');
+    expect(google.events.has(HAND_ID)).toBe(true);
   });
 
   it('a 403 on delete is manual_required', async () => {
@@ -912,7 +1001,7 @@ describe('a hand-made event without a takeover link is never touched', () => {
   });
 
   it.each(['manual_required', 'released'] as const)(
-    'a %s link: ordinary projection only, the hand-made event untouched',
+    'a %s link: ordinary projection, the hand-made event never changed',
     async (state) => {
       const google = fakeGoogle();
       google.seed(HAND_ID);
@@ -927,7 +1016,10 @@ describe('a hand-made event without a takeover link is never touched', () => {
         job: { appointmentStatus: 'deleted' },
         appointment: undefined
       });
-      expect(methodsOn(google, HAND_ID)).toEqual([]);
+      // A removal only looks at a manual_required event.
+      expect(methodsOn(google, HAND_ID)).toEqual(
+        state === 'manual_required' ? ['GET'] : []
+      );
       expect(google.events.has(HAND_ID)).toBe(true);
     }
   );
@@ -938,5 +1030,147 @@ describe('a hand-made event without a takeover link is never touched', () => {
     const { summary } = await run(google, links, { appointment: booking() });
     expect(summary).toMatchObject({ deadLettered: 1 });
     expect(google.events.size).toBe(0);
+  });
+});
+
+describe('a removal that does not go through', () => {
+  const deleted = {
+    job: { appointmentStatus: 'deleted', historyStartsAt: [SECOND] },
+    appointment: undefined
+  };
+  const HISTORY_ID = calendarEventIdForRescheduled(APPOINTMENT_ID, SECOND);
+  const marked = {
+    extendedProperties: {
+      private: {
+        beauessenceLinkId: APPOINTMENT_ID,
+        beauessenceSource: 'clinic_db'
+      }
+    }
+  };
+  /** A taken-over event, plus the system's own main and history events. */
+  function everything(state = 'taken_over') {
+    const google = fakeGoogle();
+    google.seed(HAND_ID, marked);
+    google.seed(MAIN_ID);
+    google.seed(HISTORY_ID);
+    const links = fakeLinks(
+      link({
+        state,
+        lastEtag: '"v1"',
+        ...(state === 'manual_required'
+          ? {
+              manualReason: 'delete_blocked',
+              acknowledgedBy: 'staff_alpha',
+              acknowledgedAt: NOW
+            }
+          : {})
+      })
+    );
+    return { google, links };
+  }
+
+  it.each(['GET', 'DELETE'])(
+    'a failed %s of the taken-over event still removes our own events',
+    async (method) => {
+      const { google, links } = everything();
+      google.failNext(method, 503);
+      // Our own events are deleted with the same method: fail the first only.
+      const { summary } = await run(google, links, deleted);
+      expect(summary).toMatchObject({ retried: 1, completed: 0 });
+      expect([...google.events.keys()]).toEqual([HAND_ID]);
+      expect(links.data?.['state']).toBe('taken_over');
+    }
+  );
+
+  it('a 403 on delete records the notice once and keeps the job', async () => {
+    const { google, links } = everything();
+    google.forbidden.add(HAND_ID);
+    expect((await run(google, links, deleted)).summary).toMatchObject({
+      retried: 1
+    });
+    expect([...google.events.keys()]).toEqual([HAND_ID]);
+    expect(links.data).toMatchObject({
+      state: 'manual_required',
+      manualReason: 'forbidden'
+    });
+    // Staff acknowledge; the retry must not bring the notice back.
+    await links.doc(APPOINTMENT_ID).update({
+      acknowledgedBy: 'staff_alpha',
+      acknowledgedAt: NOW
+    });
+    const acknowledged = { ...links.data };
+    expect((await run(google, links, deleted)).summary).toMatchObject({
+      retried: 1
+    });
+    expect(links.data).toEqual(acknowledged);
+  });
+
+  it('a manual_required event that is still ours is deleted and released', async () => {
+    const { google, links } = everything('manual_required');
+    const { summary } = await run(google, links, deleted);
+    expect(summary).toMatchObject({ completed: 1 });
+    expect(google.events.size).toBe(0);
+    expect(links.data?.['state']).toBe('released');
+    expect(links.data?.['manualReason']).toBeUndefined();
+    expect(links.data?.['acknowledgedBy']).toBeUndefined();
+    expect(links.data?.['acknowledgedAt']).toBeUndefined();
+  });
+
+  it('a manual_required event that is not ours: neither it nor the link is written', async () => {
+    const { google, links } = everything('manual_required');
+    google.seed(HAND_ID);
+    const before = { ...links.data };
+    const { summary } = await run(google, links, deleted);
+    expect(summary).toMatchObject({ completed: 1 });
+    expect(methodsOn(google, HAND_ID)).toEqual(['GET']);
+    expect([...google.events.keys()]).toEqual([HAND_ID]);
+    expect(links.data).toEqual(before);
+  });
+
+  const atLimit = (attempts: number) => ({
+    ...deleted,
+    job: { ...deleted.job, attempts }
+  });
+
+  it('stays queued at the limit and asks for a person', async () => {
+    const { google, links } = everything();
+    google.failNext('GET', 503);
+    const { stored } = await run(google, links, atLimit(11));
+    expect(stored).toMatchObject({
+      status: 'pending',
+      attempts: 12,
+      needsOperator: true
+    });
+  });
+
+  it.each([4, 8, 10, 13, 14])(
+    'a transient Firestore fault (gRPC %i) is retried past the limit',
+    async (code) => {
+      const { google, links } = everything();
+      links.failNextRead(Object.assign(new Error('synthetic'), { code }));
+      const { stored } = await run(google, links, atLimit(30));
+      expect(stored).toMatchObject({ status: 'pending', attempts: 31 });
+    }
+  );
+
+  it('any other error keeps the ordinary limit, even for a removal', async () => {
+    const { google, links } = everything();
+    links.failNextRead(new Error('synthetic fault'));
+    const { stored } = await run(google, links, atLimit(30));
+    expect(stored).toMatchObject({ status: 'dead_letter', attempts: 31 });
+  });
+
+  it('a job that is no longer a removal starts a fresh allowance', async () => {
+    const google = fakeGoogle();
+    google.failNext('POST', 503);
+    const { stored } = await run(google, fakeLinks(undefined), {
+      job: { attempts: 30, needsOperator: true },
+      appointment: booking()
+    });
+    expect(stored).toMatchObject({
+      status: 'pending',
+      attempts: 1,
+      needsOperator: false
+    });
   });
 });

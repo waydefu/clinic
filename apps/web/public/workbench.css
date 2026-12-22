@@ -152,9 +152,9 @@ html.synthetic-workbench-ready .cp-boot-status {
   padding: var(--space-md) var(--space-xs) var(--space-xs);
   position: sticky;
   top: 0;
-  /* 「今日提醒」彈窗在側欄裡面，層級跟著側欄：要高過內容（最大 8）。手機上側欄
-     不黏住（static），這條不生效。 */
-  z-index: 10;
+  /* 「今日提醒」彈窗在側欄裡面，層級跟著側欄：要高過內容（最大 8），低於
+     「跳至主要內容」（10）。手機上側欄不黏住（static），這條不生效。 */
+  z-index: 9;
 }
 .topbar .brand {
   gap: var(--space-xs);
