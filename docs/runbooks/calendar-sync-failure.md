@@ -37,7 +37,8 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 
 ## 觸發條件
 
-- `outbox_job` 超過重試門檻。
+- `outbox_job` 進死信。各類工作的重試上限見
+  [stage-e-operational](stage-e-operational.md)「Outbox dead-letter」。
 - Calendar API 回傳認證、權限、配額、5xx、衝突或逾時錯誤。
 - 預約與 Calendar Event 的同步狀態超過 10 分鐘仍非成功。
 
@@ -62,7 +63,8 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 
 - `follow_up_events` 有差異：到期的回診提醒在日曆上沒有事件。
 - `delivery_in_time` 有差異，審核頁的清單卻是空的：可能就是回診提醒。工作在 `outbox_jobs`，
-  `status` 是 `dead_letter`，而且帶 `followUpSourceId`。
+  `status` 是 `dead_letter`，而且帶 `followUpSourceId`。也可能是工作還在重試，`status` 是
+  `pending`；移除事件的工作會一直重試，不進死信。
 
 補上提醒前，請櫃台直接用工作臺的回診清單聯絡客人，不要只看日曆。
 
@@ -70,8 +72,9 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 
 適用 `calendar_pilot_outbox` 的工作（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts`）。
 這與上方步驟引用的通用 `OutboxProcessor` 是兩條路徑，不要混用指令。決策函式是純函式
-`decideCalendarPilotJobRetry`（`packages/domain/src/calendar-pilot-job-retry.ts`），重試上限與
-退避沿用 `packages/domain/src/outbox.ts`，這裡不另訂數字。
+`decideCalendarPilotJobRetry`（`packages/domain/src/calendar-pilot-job-retry.ts`），重試上限
+（`MAX_ATTEMPTS`）與退避取自 `packages/domain/src/outbox.ts`，這裡不另訂數字；一般 outbox
+用的是另一個上限。
 本機制隨 H1-2（#747）合併後才生效；排程啟用與否依 `POSTACCEPT-EARLY-2026-12-09`，12/10 驗收前不改現行行為。
 
 ### 工作狀態的意義

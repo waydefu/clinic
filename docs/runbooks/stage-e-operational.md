@@ -259,9 +259,21 @@ deferred，不得為了 410 去 register watch。
 **Detection.** WP-B4 `outbox_dead_letter`、`excessive_outbox_age`；worker
 `/health` 可為 `degraded` 且仍 HTTP 200。`/live` 必須繼續 200。
 
-**Immediate containment.** 不要刪死信。不要無限重試（`MAX_ATTEMPTS = 6`）。
+**Immediate containment.** 不要刪死信，也不要手動加重試次數。系統自己的規則是：
 
-**Diagnosis.** Calendar 5xx、衝突、payload 損壞。
+| 工作 | 可重試的失敗 | 不可重試的失敗 |
+| --- | --- | --- |
+| 一般 outbox 工作 | 退避重試，第 12 次失敗進死信（`OUTBOX_MAX_ATTEMPTS`），全程最長約 5 小時 | 直接進死信 |
+| 要移除日曆事件的 outbox 工作 | 一直重試，**不進死信**，兩次之間最長 1 小時 | 直接進死信 |
+| CAL-PILOT 工作 | 第 6 次失敗進死信（`MAX_ATTEMPTS`），見 [calendar-sync-failure](calendar-sync-failure.md)「錯誤分類」 | 直接進死信 |
+
+**Diagnosis.** Calendar 5xx、衝突、payload 損壞。一般 outbox 工作遇到 401（換過一次 token
+仍失敗）或一般 403，代表整本日曆的登入或權限有問題：該筆會重試，這一批不再領新工作，下一批
+再試；先修權限，不要逐筆處理。哪些錯誤可重試見
+[calendar-go-live](calendar-go-live.md)「HTTP timeout 與重試邊界」。
+
+死信是 0 不代表事件都移除了：移除工作卡住時不進死信，要看夜間日曆比對的 `delivery_in_time`
+（建立超過 10 分鐘還沒完成就算差異）。
 
 **Recovery.** 目前沒有重送指令（`OutboxProcessor.requeue` 沒有任何畫面、API 或腳本會呼叫）。
 暫行做法是讓那筆預約再變更一次；已永久刪除的與回診提醒沒有這條路，由工程師在核准的窗口內處理。見
