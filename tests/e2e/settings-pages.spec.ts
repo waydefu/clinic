@@ -1,6 +1,13 @@
 import { expect, test } from '@playwright/test';
 
-import { STORAGE_KEY, login, settingsReady } from './support/workbench.js';
+import { serve } from './support/followup.js';
+import {
+  STORAGE_KEY,
+  login,
+  settingsReady,
+  showPanel
+} from './support/workbench.js';
+import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { doubleText } from './support/text-size.js';
 
 // 設定各頁的新版面：膠囊新增與刪除、390 與 320×200% 文字不跑出自己的框。
@@ -102,6 +109,89 @@ test.describe('設定頁既有操作都還在', () => {
       .getByRole('button', { name: '捨棄草稿' })
       .click();
     await expect(page.locator('#schedule-dock')).toBeHidden();
+  });
+
+  // #864 web-booking-modules-11、web-other-modules-11
+  test('同一天換掉原本的安排會說出來；只改不開放的原因也列在差異裡', async ({
+    page
+  }) => {
+    await login(page);
+    await page.goto('/staff#schedule-section');
+    await settingsReady(page);
+    const status = page.locator('#date-exception-form-status');
+    const submit = page.locator('#date-exception-form button[type="submit"]');
+    await page.locator('#exception-date').fill('2030-12-29');
+    await page.locator('#exception-kind').selectOption('extra_open');
+    await page.locator('#exception-start').fill('10:00');
+    await page.locator('#exception-end').fill('12:00');
+    await submit.click();
+    await expect(status).toContainText('這一天加好了，還沒發布。');
+    await page.locator('#exception-start').fill('14:00');
+    await page.locator('#exception-end').fill('17:00');
+    await submit.click();
+    await expect(status).toContainText(
+      '12月29日（日）原本的「加開 10:00–12:00」已換成「加開 14:00–17:00」，還沒發布。'
+    );
+
+    await page.locator('#closure-date').fill('2030-12-30');
+    await page.locator('#closure-start').fill('13:00');
+    await page.locator('#closure-end').fill('14:00');
+    await page.locator('#closure-reason').selectOption('meeting');
+    await page.locator('#closure-form button[type="submit"]').click();
+    await expect(page.locator('#schedule-diff-list')).toContainText(
+      '12月30日（一） 13:00–14:00 不開放（會議）'
+    );
+  });
+
+  // #864 r1-web-8
+  test('確認刪除時那一段已經被換掉：不會刪到別段，也說出來', async ({
+    page
+  }) => {
+    await serve(page);
+    const schedule = structuredClone(initialState().schedule);
+    const saturday = {
+      weekday: 6,
+      intervals: [
+        { startLocalTime: '09:00', endLocalTime: '12:00' },
+        { startLocalTime: '14:00', endLocalTime: '17:00' }
+      ]
+    };
+    schedule.weeklyAvailability = [
+      ...schedule.weeklyAvailability.filter((item) => item.weekday !== 6),
+      saturday
+    ];
+    let version = 1;
+    await page.route('**/v1/schedule', (route) =>
+      route.fulfill({
+        json: {
+          publishedVersion: version,
+          publishedAt: '2030-01-01T00:00:00.000Z',
+          schedule
+        }
+      })
+    );
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'schedule-section');
+    await settingsReady(page);
+    await page.locator('[data-remove-weekly="6:1"]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await expect(dialog).toContainText('14:00–17:00');
+    // 確認框開著時，另一位主管發布了新的：星期六變成別的兩段。
+    version = 2;
+    saturday.intervals = [
+      { startLocalTime: '08:00', endLocalTime: '09:00' },
+      { startLocalTime: '10:00', endLocalTime: '12:00' }
+    ];
+    await page.evaluate(() => document.getElementById('sync-refresh')?.click());
+    await expect(page.locator('#schedule-weekly')).toContainText('08:00–09:00');
+    await dialog.getByRole('button', { name: '刪除' }).click();
+    await expect(page.locator('#schedule-toolbar-status')).toContainText(
+      '這段已經不在了，請再看一次。'
+    );
+    await expect(page.locator('#schedule-weekly')).toContainText('10:00–12:00');
   });
 
   test('帳號停用與恢復、授權碼新增、發布紀錄新增', async ({ page }) => {
