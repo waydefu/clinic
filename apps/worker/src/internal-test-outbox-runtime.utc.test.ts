@@ -157,6 +157,32 @@ describe.each(['inspect', 'run'] as const)(
   }
 );
 
+describe('readOutboxQueueSnapshot stuck removals', () => {
+  it('counts an unfinished job that needs a person with the dead letters', async () => {
+    const stored: Record<string, Array<{ needsOperator?: boolean }>> = {
+      pending: [{ needsOperator: true }, { needsOperator: false }, {}],
+      in_progress: [{ needsOperator: true }],
+      dead_letter: [{ needsOperator: true }]
+    };
+    const query = (status?: string) => ({
+      where: (path: string, _op: string, value: string) =>
+        query(path === 'status' ? value : status),
+      orderBy: () => query(status),
+      limit: () => query('none'),
+      get: () => {
+        const docs = (stored[status ?? ''] ?? []).map((data) => ({
+          data: () => data
+        }));
+        return Promise.resolve({ size: docs.length, docs });
+      }
+    });
+    const db = { collection: () => query() } as unknown as Firestore;
+    await expect(
+      readOutboxQueueSnapshot(db, VALID_UTC[1]!)
+    ).resolves.toMatchObject({ pending: 3, deadLettered: 3 });
+  });
+});
+
 describe('readOutboxQueueSnapshot read boundary', () => {
   it('does not take the age from a job that does not decode', async () => {
     const query = {

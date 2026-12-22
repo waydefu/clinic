@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { parsers } from 'prettier/plugins/markdown';
 import { describe, expect, it } from 'vitest';
+import { E2E_GROUPS } from './e2e-groups.mjs';
 
 // Parse with the project's existing pinned Markdown parser, never format prose.
 const parse = (text) => parsers.markdown.parse(text);
@@ -48,6 +49,31 @@ describe('bounded Markdown hygiene regressions', () => {
       '"backup_disposition" | "audit_disposition" | "access_revocation"'
     );
     expect(constraints).toContain('manual_close_review');
+  });
+
+  it('lists the same E2E groups as scripts/e2e-groups.mjs', () => {
+    const table = tableNamed(
+      source('docs/architecture/test-strategy.md'),
+      '分組Spec'
+    );
+    expect(table).toBeDefined();
+    expect(
+      Object.fromEntries(
+        table.children
+          .slice(1)
+          .map((row) => [
+            textOf(row.children[0]),
+            textOf(row.children[1]).split('、')
+          ])
+      )
+    ).toEqual(
+      Object.fromEntries(
+        Object.entries(E2E_GROUPS).map(([group, files]) => [
+          `e2e-${group}`,
+          files
+        ])
+      )
+    );
   });
 
   it('demonstrates why inline-code pipes still need escaping in GFM tables', () => {

@@ -318,7 +318,7 @@ export function planOutboxAttempt(
   job: OutboxJob,
   outcome: AttemptOutcome,
   now: string,
-  /** removal：這次要移除外部事件；可重試的失敗永不放棄。 */
+  /** removal：這次要移除外部事件；可重試的失敗永不放棄，超過上限改標需人工。 */
   options: { readonly removal?: boolean } = {}
 ): OutboxDecision {
   if (job.status === 'completed' || job.status === 'dead_letter') {
@@ -360,6 +360,8 @@ export function planOutboxAttempt(
     attempts,
     nextAttemptAt,
     lastError,
-    needsOperator: false
+    // Only a removal gets this far past the limit: it goes on retrying, and a
+    // person is told.
+    needsOperator: attempts >= OUTBOX_MAX_ATTEMPTS
   };
 }

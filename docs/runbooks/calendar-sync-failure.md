@@ -15,48 +15,67 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 
 - **輪詢**：Cloud Scheduler 工作 `internal-test-calendar-sync` 每 5 分鐘（`*/5 * * * *`，
   UTC）呼叫一次入向同步，`retry_count = 0`，預設 **PAUSED**，只有核准窗口的設定才打開
-  （`infra/terraform/c1-internal-test-run/main.tf:731-742`、`variables.tf:258-262`）。
-  每輪取得 4 分鐘的 worker lease（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts:76`）。
+  （`infra/terraform/c1-internal-test-run/main.tf` 的 `google_cloud_scheduler_job.calendar_sync`、
+  `variables.tf` 的 `calendar_sync_schedule_paused`）。每輪取得 4 分鐘的 worker lease
+  （`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts` 的 `LEASE_MS`）。
 - **日曆端的修改不直接改預約**：同步輪偵測到日曆上被移動、刪除等變更，只產生「待審候選」
   （`calendar_pilot_candidates`，狀態 `pending`），預約仍以 Firestore 為準。
-- **候選審核**：由 `manager` 或 `front_desk` 角色審核
-  （`packages/domain/src/calendar-inbound-review.ts:18`）。API 為
+- **候選審核**：由 `manager`、`front_desk` 或 `system_admin`（維護者）角色審核
+  （`packages/domain/src/calendar-inbound-review.ts` 的 `CALENDAR_REVIEW_ROLES`）。API 為
   `GET /calendar/candidates` 及 `POST /calendar/candidates/:id/accept|reject|resolve|correct`
-  （`apps/api/src/calendar/calendar-pilot.controller.ts:116-170`）。候選狀態有 `pending`、
+  （`apps/api/src/calendar/calendar-pilot.controller.ts`）。候選狀態有 `pending`、
   `accepted`、`rejected`、`conflict`、`superseded`、`unmatched`
-  （`packages/domain/src/calendar-inbound-review.ts:21-28`）。操作畫面步驟待窗口確認，
+  （`calendar-inbound-review.ts` 的 `CALENDAR_CANDIDATE_STATUSES`）。操作畫面步驟待窗口確認，
   先看[主管操作手冊](manager-operations-manual.md)。
 - **已完成的預約不產生取消候選**：登記簿 `PHASE1-AUDIT-GOVERNANCE-2026-12-07` 建議案
   F-W12-03（負責人 12/8「全照建議」）；已於 #713 合併，已完成（`completed`）的預約不再產生取消候選
   （`packages/domain/src/calendar-inbound-review.ts`，該情況回 `skip_echo`）。
-- **告警無投遞管道**：C1 期間靠窗口讀回看 `/health`，不靠告警送達
+- **切換或回滾日曆來源前，先處理完待審項目**：設定版本一變，舊來源留下的待審項目還會列在
+  清單與數量裡，但採用、不採用、處理都會被拒絕（409），回滾後也不會重新出現。
+- **日曆的 `/health` 告警無投遞管道**：C1 期間靠窗口讀回看 `/health`，不靠告警送達
   （見 [incident-response](incident-response.md) 第 8 節）。
 
 ## 觸發條件
 
-- `outbox_job` 超過重試門檻。
+- `outbox_job` 進死信，或移除事件的工作仍是 `pending` 但 `needsOperator` 為 `true`。各類工作的重試上限見
+  [stage-e-operational](stage-e-operational.md)「Outbox dead-letter」。
 - Calendar API 回傳認證、權限、配額、5xx、衝突或逾時錯誤。
 - 預約與 Calendar Event 的同步狀態超過 10 分鐘仍非成功。
 
 ## 操作步驟
 
 1. 確認預約在 Firestore 的狀態、時段鎖定與 idempotency key；不得直接重建預約。
-   （後台待處理清單即 `OutboxProcessor.deadLetters()`，每筆帶 `appointmentId`
-   與 `idempotencyKey`。）
+   （主管在「日曆審核」頁最上面看得到「還沒送到 Google 日曆的預約」。這份清單不列
+   回診提醒，見下方「回診提醒沒送到」。）
 2. 檢查專用 Calendar、Cloud Run 服務帳號權限、Secret/服務身分與錯誤碼。
-3. 排除根因後，以相同 idempotency key 重送工作：`OutboxProcessor.requeue(jobId,
-   operatorId)`。它只作用於死信、沿用同一把鑰匙，因此若 Calendar Event 已存在
-   （回應遺失的情境），重送只會更新既有事件而不會建立第二筆。
-4. 若無法自動恢復，主管依預約編號在後台執行受稽核的人工補救；不要直接在
-   Calendar 建立未連結事件。（`requeue` 會寫入 `requeuedBy`／`requeuedAt`。）
-5. 通知技術負責人、記錄根因與修正，並確認死信工作已清除或已保留處理結果。
+3. **重送失敗的工作目前沒有指令**，畫面、API、腳本都沒有。程式裡的
+   `OutboxProcessor.requeue(jobId, operatorId)` 只有測試在用，要重送得由工程師在核准的窗口內處理。
+4. 排除根因後的暫行做法：**讓那筆預約再變更一次**（例如改期後改回，或做一次本來就該做的
+   狀態變更）。每次變更都會排入一個新的日曆工作，寫的是同一個事件，不會多出第二筆。
+   - 已永久刪除的預約沒有這條路，只能請工程師處理。
+   - 不要直接在 Calendar 建立未連結的事件。
+5. 通知技術負責人、記錄根因與修正，並到「日曆審核」頁確認那筆預約已不在清單上。
+
+### 回診提醒沒送到
+
+回診提醒寫入 Google 失敗時，**不會**出現在主管的「還沒送到 Google 日曆的預約」清單。
+由維護者看夜間日曆比對（見下方「夜間日曆比對」）：
+
+- `follow_up_events` 有差異：到期的回診提醒在日曆上沒有事件。
+- `delivery_in_time` 有差異，審核頁的清單卻是空的：可能就是回診提醒。工作在 `outbox_jobs`，
+  `status` 是 `dead_letter`，而且帶 `followUpSourceId`。也可能是工作還在重試，`status` 是
+  `pending`；移除事件的工作會一直重試，第 12 次失敗起 `needsOperator` 為 `true`，也會觸發
+  `dead_letter_present` 告警。
+
+補上提醒前，請櫃台直接用工作臺的回診清單聯絡客人，不要只看日曆。
 
 ## CAL-PILOT 工作重試、死信與重新排入（H1-2／H1-3）
 
 適用 `calendar_pilot_outbox` 的工作（`apps/worker/src/calendar-sync/calendar-pilot-runtime.ts`）。
 這與上方步驟引用的通用 `OutboxProcessor` 是兩條路徑，不要混用指令。決策函式是純函式
-`decideCalendarPilotJobRetry`（`packages/domain/src/calendar-pilot-job-retry.ts`），重試上限與
-退避沿用 `packages/domain/src/outbox.ts`，這裡不另訂數字。
+`decideCalendarPilotJobRetry`（`packages/domain/src/calendar-pilot-job-retry.ts`），重試上限
+（`MAX_ATTEMPTS`）與退避取自 `packages/domain/src/outbox.ts`，這裡不另訂數字；一般 outbox
+用的是另一個上限。
 本機制隨 H1-2（#747）合併後才生效；排程啟用與否依 `POSTACCEPT-EARLY-2026-12-09`，12/10 驗收前不改現行行為。
 
 ### 工作狀態的意義
@@ -66,7 +85,7 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 | `pending`，帶 `nextAttemptAt` | 這次失敗可證明沒有送到 Google，排入退避後重試。退避 `30 × 2^(n-1)` 秒，第 1～5 次失敗依序為 30、60、120、240、480 秒（`BASE_BACKOFF_SECONDS`＝30）；第 6 次失敗即轉 `dead_letter`，實際碰不到 `MAX_BACKOFF_SECONDS`＝3600 的上限；`attemptCount` 為已失敗次數 | 自動重試，不需人工 |
 | `dead_letter` | 不可重試的失敗，或失敗次數達 `MAX_ATTEMPTS`＝6。寫入 `deadLetteredAt`、`lastErrorCode`，`nextAttemptAt` 清為 null | 人工排除根因後由負責人重新排入（見下） |
 | `failed` ＋ `needs_reconcile` | **結果不明**：寫入可能已在 Google 生效。永不重試 | 交給 reconciler 全掃描處理；不要手動重送 |
-| `superseded` | 來源 generation 已不是現行的，或 upsert 工作的預約已取消（取消會另排 projection delete），工作作廢 | 無 |
+| `superseded` | 來源 generation 已不是現行的，工作作廢。預約已取消不在此列：取消的預約照樣寫回 Google，事件標成空閒 | 無 |
 
 ### 錯誤分類（`classifyCalendarPilotJobFailure`）
 
@@ -82,8 +101,8 @@ watch、啟用 production webhook，或變更真實病患 Calendar。
 
 `transient` 累計到第 6 次失敗也會轉 `dead_letter`。`attemptCount` 讀不出來時視為 `permanent`
 直接死信，避免無界重試。執行期出現上表以外的分類值一律比照 `outcome_unknown`（fail closed）。
-upsert 工作重試時會重讀預約狀態：`confirmed` 才寫入 Google；`cancelled` 不寫入、工作標
-`superseded`；其他狀態值不寫入、視為 `permanent` 直接死信。這些判斷與寫回都在工作 lease 的 fence 內做，lease 已失去則不寫入。
+upsert 工作重試時會重讀預約狀態：`confirmed` 與 `cancelled` 都寫入 Google，取消的寫成標明
+狀態的空閒事件（`CALENDAR-KEEP-EVENTS-2026-12-15`）；其他狀態值不寫入、視為 `permanent` 直接死信。這些判斷與寫回都在工作 lease 的 fence 內做，lease 已失去則不寫入。
 
 ### 怎麼看得到
 
@@ -109,11 +128,11 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 才寫入 Google；`ca
     清為 null，回傳 `pending`；下一輪排程即可 claim。
   - 兩種結果都寫稽核欄位 `requeuedBy`（操作者）與 `requeuedAt`（Firestore 交易讀取時間，不取
     worker 本機時鐘）。
-  - upsert 工作會在同一筆交易內重讀預約（`calendar_pilot_appointments/<localRecordId>`）：已
-    `cancelled` 時不重送，同樣標 `superseded`；預約不存在或狀態值無法辨識則丟錯、不改資料。
+  - upsert 工作會在同一筆交易內重讀預約（`calendar_pilot_appointments/<localRecordId>`）：
+    `confirmed` 與 `cancelled` 都照常設為 `pending`；預約不存在或狀態值無法辨識則丟錯、不改資料。
 - 重新排入前：
-  1. 先確認預約目前的狀態。已取消的預約重排後會直接變 `superseded`，不會寫入 Google，這是
-     預期結果，不是失敗。
+  1. 先確認預約目前的狀態。已取消的預約重排後會變 `pending`，下一輪把事件寫成空閒事件，這是
+     預期結果，不是系統出錯。
   2. 排除 `lastErrorCode` 對應的根因。重排後只有 `transient` 失敗會再走一次退避（30～480
      秒、共 6 次）後回到死信；`permanent` 失敗在重排後第一次失敗就再回到死信。
 - `failed`＋`needs_reconcile` 的工作不屬 `requeue` 範圍（會被拒絕），一律由 reconciler 處理。
@@ -201,14 +220,14 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 才寫入 Google；`ca
   Scheduler 的 `internal-test-calendar-invariants` 是否暫停或失敗。
 - 結果只有筆數與代碼。要知道是哪幾筆，用既有的畫面與工具，不要把編號寫進 log 或回報：
   1. 看哪個代碼有 `violations`。`delivery_in_time` 對照上方「操作步驟」第 1 步的
-     後台待處理清單（`OutboxProcessor.deadLetters()`，每筆帶 `appointmentId`）。
+     「還沒送到 Google 日曆的預約」清單；清單沒有的，看「回診提醒沒送到」。
   2. `one_main_event`／`event_matches_booking`／`reschedule_events`：在後台依日期找該
      時段的預約，對照 Google 日曆同一時段的事件；事件的私有標記
      `beauessenceLinkId` 就是預約編號。
   3. `no_orphan_events`：日曆上有我們的標記卻找不到預約；到日曆畫面看該時段，並用
      事件標記的預約編號查預約與病患是否已永久刪除或封存。
   4. `follow_up_events`：回診提醒；看該來源就診的回診決定與病患目前的回診資格。
-  5. 找出根因後，依上方步驟處理（重送死信、人工補救）；比對本身不會自動修復。
+  5. 找出根因後，依上方「操作步驟」處理；比對本身不會自動修復。
 - 開始時間或長度不符，先確認是不是 2026-12-17 前建立、尚未重寫的 1 小時舊事件
   （事件長度改 30 分鐘時，舊事件不回頭改）：這種是已知的資料狀態，不是新故障。
 
