@@ -8,15 +8,20 @@
 // 字與焦點都留著（keepCardAcross）；換頁、換篩選讓那一列不見時先收著（parked），
 // 再打開同一筆就接回來。
 
-import { ACTIVE_BOOKING_STATUSES, PERMISSIONS } from './constants.js';
+import {
+  ACTIVE_BOOKING_STATUSES,
+  BOOKING_NOTE_TAGS,
+  PERMISSIONS
+} from './constants.js';
 import { activateFormPlaceholders } from './form-placeholders.js';
 import { icon } from './icons.js';
 import { birthDateHasYear, maskIdentityDocument } from './patient-registry.js';
 import { scrollToElement } from './scroll-motion.js';
 import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
 import { assertRenderable } from './trusted-html.js';
-import { escapeHtml } from './ui-format.js';
+import { escapeHtml, formatTime } from './ui-format.js';
 import {
+  datedLabel,
   notesEditable,
   renderTagPicker,
   waitingFollowUp,
@@ -259,22 +264,25 @@ const signature = (state, appointment) => {
 const bookingPart = (seen) => seen.slice(0, seen.indexOf('\n'));
 
 let current;
-// 那一列不見時還沒存的卡片：預約編號 → 整張卡片。
+// 那一列不見時還沒存的卡片：預約編號 → { detail 整張卡片, seen 收著時預約的樣子 }。
 const parked = new Map();
 // 那一列不在畫面上了（換頁、換篩選、清空另一張清單）：沒存的先收著，其餘丟掉。
 function park() {
   document.removeEventListener('keydown', onKey);
-  const { id, detail, deps } = current;
+  const { id, detail, deps, seen } = current;
   current = undefined;
   detail.remove();
-  if (
-    !unsaved(detail) ||
-    !deps.getState().appointments.some((item) => item.id === id)
-  )
-    return;
-  parked.set(id, detail);
-  // 自己剛送出的寫入讓那一列換了位置：送出的那張稍後會整張丟掉，不先說「幫你留著」。
-  if (deps.own?.() !== true) deps.parked?.(id);
+  const state = deps.getState();
+  const appointment = state.appointments.find((item) => item.id === id);
+  if (!unsaved(detail) || appointment === undefined) return;
+  const own = deps.own?.() === true;
+  // 自己剛送出的寫入讓那一列換了位置：再打開時不說改過了。送出的那張稍後會整張
+  // 丟掉，也不先說「幫你留著」。
+  parked.set(id, {
+    detail,
+    seen: own ? noteSettled(detail, state, appointment) : seen
+  });
+  if (!own) deps.parked?.(id);
 }
 /** 要丟的卡片（已經確認或已經送出）：不收著。 */
 function discard() {
@@ -303,11 +311,75 @@ export const isCardDirty = () =>
   live() !== undefined && unsaved(current.detail);
 function unsaved(detail) {
   if (detail.querySelector('.appt-panel:not([hidden])') !== null) return true;
-  return [...detail.querySelectorAll('.notes-form input')].some((field) =>
+  return notesTyped(detail);
+}
+const notesTyped = (detail) =>
+  [...detail.querySelectorAll('.notes-form input')].some((field) =>
     field.type === 'checkbox'
       ? field.checked !== field.defaultChecked
       : field.value !== field.defaultValue
   );
+
+/**
+ * 備註欄的「原狀」一律是系統裡存著的那一份：沒動過的欄位跟著換，打到一半的留著，
+ * 所以沒按「儲存」的字不會因為做了別的動作就被當成已存。存的時候會去掉前後空白，
+ * 只差空白就算存好了。回傳還有沒有沒存的。
+ */
+function noteSync(detail, appointment) {
+  const text = appointment.noteText ?? '';
+  for (const field of detail.querySelectorAll('.notes-form input')) {
+    if (field.type === 'checkbox') {
+      const touched = field.checked !== field.defaultChecked;
+      field.defaultChecked = (appointment.noteTags ?? []).includes(field.value);
+      if (!touched) field.checked = field.defaultChecked;
+    } else {
+      const touched = field.value !== field.defaultValue;
+      field.defaultValue = text;
+      if (!touched || field.value.trim() === text.trim()) field.value = text;
+    }
+  }
+  return notesTyped(detail);
+}
+/** 換上現在的備註，並回傳這筆預約現在的樣子。 */
+function noteSettled(detail, state, appointment) {
+  noteSync(detail, appointment);
+  return signature(state, appointment);
+}
+const noteWords = ({ noteTags = [], noteText = '' }) =>
+  [
+    ...BOOKING_NOTE_TAGS.filter(({ id }) => noteTags.includes(id)).map(
+      ({ label }) => label
+    ),
+    noteText
+  ]
+    .filter(Boolean)
+    .join('、');
+const notePart = (seen) =>
+  JSON.stringify(JSON.parse(bookingPart(seen)).slice(2, 4));
+
+/**
+ * 卡片打開（或收著）的期間這一筆變了：動作與資料換成最新的，備註照 noteSync，並在
+ * 卡片上方寫明。`said` 是一般的那一句；自己剛送出的不用說，傳空字串。
+ */
+function catchUp(detail, row, state, appointment, seen, said) {
+  const now = signature(state, appointment);
+  drawActions(detail, row, state, appointment);
+  if (now === seen) return now;
+  const typed = noteSync(detail, appointment);
+  let text = said;
+  if (typed && !notesEditable(appointment)) {
+    text = '這筆預約已取消或未到，備註不能再改；剛才打的備註沒有存。';
+    detail.querySelector('.appt-notes').remove();
+  } else if (typed && notePart(now) !== notePart(seen)) {
+    const words = noteWords(appointment);
+    text = `備註${words === '' ? '剛被清空' : `剛被改成「${words}」`}。你打的還沒存，按「儲存」會換掉它。`;
+  }
+  if (text !== '') {
+    const note = detail.querySelector('[data-card-updated]');
+    note.textContent = text;
+    note.hidden = false;
+  }
+  return now;
 }
 
 function setOpen(row, open) {
@@ -411,6 +483,16 @@ function wire(detail, deps) {
     detail.querySelector('[data-card-count]').textContent =
       `還可以寫 ${left} 個字`;
   });
+  // 改期、取消、注意、改回送出後卡片會收起來：備註還沒存就先停下來說，不要一起丟掉。
+  detail.addEventListener('submit', (event) => {
+    const panel = event.target.closest('.appt-panel');
+    if (panel === null || !notesTyped(detail)) return;
+    event.preventDefault();
+    event.stopImmediatePropagation();
+    panel.querySelector('[data-card-error]').textContent =
+      '備註還沒存。請先按備註的「儲存」，或改回原本的，再送出這裡。';
+    detail.querySelector('.appt-note-input').focus();
+  });
   detail.addEventListener('submit', async (event) => {
     const form = event.target.closest('[data-appointment-form]');
     if (form === null) return;
@@ -456,7 +538,13 @@ function drawActions(detail, row, state, appointment) {
   detail.querySelector('[data-card-primary]').innerHTML = assertRenderable(
     parts.primary
   );
+  const from = detail.querySelector('.slot-host-title');
+  if (from !== null) from.textContent = rescheduleFrom(appointment);
 }
+
+// 改期面板的標題；別人改過時間要跟著換。
+const rescheduleFrom = ({ startsAt }) =>
+  `改期：原本是 ${datedLabel(startsAt)}${formatTime(startsAt)}`;
 
 /**
  * 在這一列原地展開成卡片。`deps`：getState()、confirm()、run(kind, id, payload,
@@ -468,7 +556,8 @@ export async function openAppointmentCard(row, appointment, deps) {
   if (live()?.row === row) return true;
   if (!(await closeAppointmentCard())) return false;
   const state = deps.getState();
-  let detail = parked.get(appointment.id);
+  const kept = parked.get(appointment.id);
+  let detail = kept?.detail;
   if (detail === undefined) {
     const holder = document.createElement('div');
     holder.innerHTML = assertRenderable(
@@ -481,7 +570,14 @@ export async function openAppointmentCard(row, appointment, deps) {
     wire(detail, deps);
   } else {
     parked.delete(appointment.id);
-    drawActions(detail, row, state, appointment);
+    catchUp(
+      detail,
+      row,
+      state,
+      appointment,
+      kept.seen,
+      '這筆預約在收起來的時候改過了，已更新成最新的內容。'
+    );
   }
   row.append(detail);
   setOpen(row, true);
@@ -586,35 +682,16 @@ export function keepCardAcross(container, redraw) {
   setOpen(row, true);
   const now = signature(state, appointment);
   if (now !== current.seen) {
-    current.seen = now;
     const own = deps.own?.() === true || now === current.own;
     current.own = undefined;
-    drawActions(detail, row, state, appointment);
-    const notes = detail.querySelector('.appt-notes');
-    if (notes !== null) {
-      const typed = [...notes.querySelectorAll('input')].some((field) =>
-        field.type === 'checkbox'
-          ? field.checked !== field.defaultChecked
-          : field.value !== field.defaultValue
-      );
-      // 自己剛存的：把現在的內容當成新的原狀；別人改的且這邊沒在打字：換成最新的。
-      if (own)
-        for (const field of notes.querySelectorAll('input')) {
-          field.defaultChecked = field.checked;
-          field.defaultValue = field.value;
-        }
-      else if (!typed) {
-        const fresh = document.createElement('div');
-        fresh.innerHTML = assertRenderable(notesHtml(appointment));
-        activateFormPlaceholders(fresh);
-        notes.replaceWith(...fresh.childNodes);
-      }
-    }
-    if (!own) {
-      const note = detail.querySelector('[data-card-updated]');
-      note.textContent = '這筆預約剛被別人改過，已更新成最新的內容。';
-      note.hidden = false;
-    }
+    current.seen = catchUp(
+      detail,
+      row,
+      state,
+      appointment,
+      current.seen,
+      own ? '' : '這筆預約剛被別人改過，已更新成最新的內容。'
+    );
   }
   if (focus !== undefined) {
     const target = [...detail.querySelectorAll('input, select, button, a')][

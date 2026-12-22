@@ -336,6 +336,44 @@ test.describe('followup page: customers to call', () => {
       expect(item.body.consultantId).toBe('consultant_beta');
   });
 
+  // #864 schedule-people-2：過了時間還沒處理的要先處理預約，這裡改不了也轉不了。
+  test('過了時間還沒處理的客人：誰在追只顯示名字；停用諮詢師時另外說明', async ({
+    page
+  }) => {
+    const owned = { consultant: { consultantId: 'consultant_alpha' } };
+    const server = await serve(page, {
+      contacts: [
+        contact('appointment_a', owned),
+        contact('appointment_b', { ...owned, reason: 'overdue' })
+      ]
+    });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'follow-up-section');
+    await expect(row(page, 'appointment_b')).toContainText(
+      '誰在追：合成諮詢師甲'
+    );
+    await expect(row(page, 'appointment_b').locator('select')).toHaveCount(0);
+    await expect(row(page, 'appointment_a').locator('select')).toHaveCount(1);
+    await showPanel(page, 'accounts-section');
+    await page.locator('[data-consultant-toggle="consultant_alpha"]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await expect(dialog).toContainText('手上有 1 位要追的客人');
+    await expect(dialog).toContainText(
+      '另有 1 位過了時間還沒處理，請先處理那筆預約'
+    );
+    await dialog.locator('select').selectOption('consultant_beta');
+    await dialog.getByRole('button', { name: '停用' }).click();
+    await expect(page.locator('#status')).toContainText('成功 1 位');
+    expect(
+      server.posted
+        .filter((item) => item.path.endsWith('/owner'))
+        .map((item) => item.body.target.id)
+    ).toEqual(['appointment_a']);
+  });
+
   test('empty, cut off, and unreadable say so in one line', async ({
     page
   }) => {
@@ -586,6 +624,77 @@ test.describe('followup page: register a follow-up and book it', () => {
       bookingKind: 'follow_up',
       noticeChannel: 'phone'
     });
+  });
+
+  // #864 r1-web-5：約不成的那一格不能還留在月曆上，重選之後也只送一次。
+  test('時段剛被別人約走：說明寫在月曆旁，那一格不再列出，重選只送一次', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      rows: [visit('appointment_visit_one')],
+      moreFollowUpSlots: [96],
+      bookingFails: [
+        {
+          status: 409,
+          error: {
+            code: 'CONFLICT',
+            message: '這個時段剛被預約走，請另選時段。',
+            reason: 'SLOT_TAKEN'
+          }
+        }
+      ]
+    });
+    await open(page);
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    const calendar = form.locator('[data-slot-host]');
+    await chooseCalendarSlot(calendar, 'slot_followup_open');
+    await form.locator('select[name="noticeChannel"]').selectOption('phone');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(form.locator('[data-follow-up-slot-note]')).toContainText(
+      '時段沒有約成'
+    );
+    await expect(form.locator('[name="followUpSlotId"]')).toHaveValue('');
+    await expect(calendar.locator('.sc-picked')).toHaveText('');
+    await expect(
+      calendar.locator('[data-select-slot="slot_followup_open"]')
+    ).toHaveCount(0);
+    await chooseCalendarSlot(calendar, 'slot_followup_96');
+    await form.locator('select[name="noticeChannel"]').selectOption('phone');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(page.locator('#status')).toContainText('回診已預約');
+    const sent = server.posted.map((item) => item.path.split('/').pop());
+    // 回診指示一次、約兩次（第一次被拒絕）。
+    expect(sent).toEqual(['follow-up', 'bookings', 'bookings']);
+  });
+
+  test('不確定有沒有約成時，選好的時段留著，重試送同一格', async ({ page }) => {
+    const server = await serve(page, {
+      rows: [visit('appointment_visit_one')],
+      bookingFails: [{ status: 503, error: { code: 'SERVICE_UNAVAILABLE' } }]
+    });
+    await open(page);
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    await chooseCalendarSlot(form.locator('[data-slot-host]'));
+    await form.locator('select[name="noticeChannel"]').selectOption('phone');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(form.locator('[data-follow-up-slot-note]')).toContainText(
+      '還不確定時段有沒有約成'
+    );
+    await expect(form.locator('[name="followUpSlotId"]')).toHaveValue(
+      'slot_followup_open'
+    );
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(page.locator('#status')).toContainText('回診已預約');
+    const sent = server.posted.filter((item) => item.path === '/v1/bookings');
+    expect(sent.map((item) => item.body.slotId)).toEqual([
+      'slot_followup_open',
+      'slot_followup_open'
+    ]);
+    expect(sent[1]!.body.idempotencyKey).toBe(sent[0]!.body.idempotencyKey);
   });
 });
 

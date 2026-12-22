@@ -110,7 +110,8 @@ function ownerHtml(row, state) {
   );
   const name = current?.displayName ?? known?.displayName;
   const shown = current === undefined ? UNASSIGNED : (name ?? NAME_UNREADABLE);
-  if (roster === undefined)
+  // 過了時間還沒處理的：先處理那筆預約，這裡改不了誰在追。
+  if (roster === undefined || row.reason === 'overdue')
     return `<p class="contact-owner">誰在追：<b>${escapeHtml(shown)}</b></p>`;
   const options = [option('', UNASSIGNED, current === undefined)];
   if (current !== undefined)
