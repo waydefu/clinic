@@ -422,7 +422,7 @@
 }
 
 /* 底部固定列不蓋住正在填的欄位：自動捲動時多讓出它的高度。 */
-html:has(#schedule-dock:not([hidden])) {
+html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   scroll-padding-bottom: calc(var(--space-3xl) * 2.5);
 }
 
@@ -673,7 +673,7 @@ html:has(#schedule-dock:not([hidden])) {
     flex: 1 1 0;
   }
 
-  html:has(#schedule-dock:not([hidden])) {
+  html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
     scroll-padding-bottom: calc(var(--space-3xl) * 4);
   }
 
@@ -735,8 +735,10 @@ html:has(#schedule-dock:not([hidden])) {
     white-space: nowrap;
   }
 
-  html:has(#schedule-dock:not([hidden])) {
-    scroll-padding-bottom: 0;
+  html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
+    scroll-padding-bottom: calc(
+      var(--tabs-height) + var(--space-sm) + env(safe-area-inset-bottom)
+    );
   }
 }
 
@@ -768,4 +770,13 @@ html:has(#schedule-dock:not([hidden])) {
 
 .st-biz .card-list > .event-panel > h4 {
   margin-bottom: var(--space-3xs);
+}
+
+/* 高對比：底色會被系統抹掉，選到的改用粗外框標示。 */
+@media (forced-colors: active) {
+  .st-chip[aria-pressed='true']:not(:focus-visible),
+  .st-chip:has(:checked):not(:focus-within) {
+    outline: 2px solid Highlight;
+    outline-offset: 1px;
+  }
 }
