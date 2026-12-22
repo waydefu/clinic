@@ -216,15 +216,97 @@ describe('CalendarSyncEngine', () => {
       lastFullSyncAt: '2026-08-27T07:59:59.000Z'
     };
     const reader = new FakeReader([
+      { events: [], nextSyncToken: 'last-incremental-token' },
       { events: [], nextSyncToken: 'nightly-token' }
     ]);
     const summary = await new CalendarSyncEngine(reader, repository).run(NOW);
-    expect(summary.mode).toBe('full');
-    expect(reader.requests[0]).toMatchObject({
-      timeMin: '2026-07-29T08:00:00.000Z',
-      timeMax: '2026-10-27T08:00:00.000Z'
+    expect(summary).toMatchObject({ mode: 'full', pages: 2 });
+    expect(reader.requests).toEqual([
+      { syncToken: 'incremental-token' },
+      {
+        timeMin: '2026-07-29T08:00:00.000Z',
+        timeMax: '2026-10-27T08:00:00.000Z'
+      }
+    ]);
+    expect(repository.state).toMatchObject({
+      syncToken: 'nightly-token',
+      lastFullSyncAt: NOW
     });
-    expect(reader.requests[0]).not.toHaveProperty('syncToken');
+  });
+
+  describe('the daily full read, with a change beyond its window', () => {
+    const appointmentId = 'appointment_far';
+    const dueForFullRead = () => {
+      const repository = new MemoryRepository();
+      repository.state = {
+        sourceId: 'source_a',
+        syncToken: 'old-token',
+        lastFullSyncAt: '2026-08-27T07:59:59.000Z'
+      };
+      // 70 days ahead: the full read stops at 60.
+      repository.clinicAppointments.set(appointmentId, {
+        appointmentId,
+        status: 'confirmed',
+        startsAt: '2026-11-06T04:00:00.000Z',
+        bookingKind: 'initial'
+      });
+      return repository;
+    };
+    const moved: ExternalCalendarEvent = {
+      id: calendarEventIdForAppointment(appointmentId),
+      etag: 'etag-moved',
+      status: 'confirmed',
+      summary: 'synthetic',
+      start: { dateTime: '2026-11-07T04:00:00.000Z' },
+      end: { dateTime: '2026-11-07T05:00:00.000Z' }
+    };
+
+    it('opens the review card for a booking moved in Google', async () => {
+      const repository = dueForFullRead();
+      // Like Google: the change is behind the old token, never in the window.
+      const reader: CalendarEventReader = {
+        listEvents: ({ syncToken }) =>
+          Promise.resolve(
+            syncToken === 'old-token'
+              ? { events: [moved], nextSyncToken: 'token-after-changes' }
+              : { events: [], nextSyncToken: 'token-after-full' }
+          )
+      };
+      const summary = await new CalendarSyncEngine(reader, repository).run(NOW);
+      expect(summary).toMatchObject({ mode: 'full', seen: 1, candidates: 1 });
+      expect(repository.commits[0]?.mutations[0]?.candidate).toMatchObject({
+        kind: 'update_appointment',
+        localRecordId: appointmentId
+      });
+    });
+
+    it('keeps the old token and skips the full read when the changes cannot be read', async () => {
+      const repository = dueForFullRead();
+      const reader = new FakeReader([
+        new Error('synthetic outage'),
+        { events: [], nextSyncToken: 'token-after-full' }
+      ]);
+      await expect(
+        new CalendarSyncEngine(reader, repository).run(NOW)
+      ).rejects.toThrow('synthetic outage');
+      expect(reader.requests).toEqual([{ syncToken: 'old-token' }]);
+      expect(repository.commits).toEqual([]);
+      expect(repository.state.syncToken).toBe('old-token');
+    });
+
+    it('reads everything once when the old token has expired', async () => {
+      const repository = dueForFullRead();
+      const reader = new FakeReader([
+        new CalendarSyncTokenExpiredError('gone'),
+        { events: [], nextSyncToken: 'token-after-full' }
+      ]);
+      const summary = await new CalendarSyncEngine(reader, repository).run(NOW);
+      expect(summary).toMatchObject({
+        mode: 'full',
+        rebuiltAfterExpiredToken: true
+      });
+      expect(reader.requests).toHaveLength(2);
+    });
   });
 
   it('does a paginated bounded full sync and creates review candidates', async () => {

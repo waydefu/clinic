@@ -182,6 +182,10 @@ describe('clearDockForFocus', () => {
 
   it('欄位被底部的條蓋住時往上讓開 8px（WebKit 聚焦不理會 scroll-padding）', () => {
     expect(setup()).toEqual([{ top: 58, behavior: 'instant', by: true }]);
+    // 手機的批次列是固定在底部導覽上方，不是黏住。
+    expect(setup({ position: 'fixed' })).toEqual([
+      { top: 58, behavior: 'instant', by: true }
+    ]);
   });
 
   it('沒蓋住、焦點就在條裡、條跟著內容走、或沒有條時不捲', () => {

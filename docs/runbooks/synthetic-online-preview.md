@@ -90,7 +90,8 @@ corepack pnpm verify:preview -- https://beauessence-clinic-staging--synthetic-re
 ```
 
 結果寫入 git 忽略的 `output/evidence/preview-deployment.json` 與 `.md`，包含
-commit SHA、時間、URL、安全標頭、內容標記、雜湊資產與 cache policy。
+commit SHA、時間、URL、安全標頭、內容標記、雜湊資產與 cache policy。其中的
+commit SHA 是執行腳本那份程式碼的版本，不是從預覽頁讀回來的部署版本。
 
 > 2026-07-21 首次取得合成測試授權，允許姓名、電話、生日與身分證；2026-07-27
 > 依業主要求擴充為上述測試允許清單。這些值只存在測試者自己的瀏覽器，不會傳送

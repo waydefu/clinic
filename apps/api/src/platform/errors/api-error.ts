@@ -382,7 +382,11 @@ function classify(error: unknown): ApiErrorCode {
       429: 'RATE_LIMITED',
       503: 'SERVICE_UNAVAILABLE'
     };
-    return codeByStatus[error.getStatus()] ?? 'INTERNAL_ERROR';
+    const status = error.getStatus();
+    return (
+      codeByStatus[status] ??
+      (status >= 400 && status < 500 ? 'VALIDATION_FAILED' : 'INTERNAL_ERROR')
+    );
   }
   if (error instanceof DomainError) {
     return DOMAIN_TO_API_CODE[error.code] ?? 'INTERNAL_ERROR';

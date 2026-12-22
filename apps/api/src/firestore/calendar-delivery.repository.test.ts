@@ -107,6 +107,24 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     appointment('appt_a', '2026-12-22T02:00:00.000Z');
   });
 
+  it('lists a pending job only when it needs a person', async () => {
+    appointment('appt_b', '2026-12-23T02:00:00.000Z');
+    job('outbox_appt_a_deleted_r2', 'appt_a', {
+      status: 'pending',
+      needsOperator: true,
+      appointmentStatus: 'deleted'
+    });
+    job('outbox_appt_b_deleted_r2', 'appt_b', {
+      status: 'pending',
+      needsOperator: false
+    });
+    const answer = await repository.list();
+    expect(answer.items).toMatchObject([
+      { appointmentId: 'appt_a', action: 'remove' }
+    ]);
+    expect(answer.items).toHaveLength(1);
+  });
+
   it('lists a dead-lettered create with who, when, what and the last attempt', async () => {
     job('outbox_appt_a_confirmed_r1', 'appt_a', {});
     const answer = await repository.list();
@@ -245,7 +263,21 @@ describe('calendar delivery failures (OWNER-ANSWERS-2026-12-17)', () => {
     expect(db.reads).toBeLessThanOrEqual(651);
   });
 
-  it('reads nothing but the dead-letter query when none failed', async () => {
+  it('says truncated when more than the scan of stuck jobs exist', async () => {
+    for (let index = 0; index < 201; index += 1) {
+      // One appointment: only the scan itself can say there may be more.
+      job(`outbox_appt_a_deleted_r${index}`, 'appt_a', {
+        status: 'pending',
+        needsOperator: true,
+        appointmentStatus: 'deleted'
+      });
+    }
+    const { items, truncated } = await repository.list();
+    expect(items).toHaveLength(1);
+    expect(truncated).toBe(true);
+  });
+
+  it('reads nothing but the two failure queries when none failed', async () => {
     job('outbox_appt_a_confirmed_r1', 'appt_a', { status: 'completed' });
     db.reads = 0;
     expect(await repository.list()).toEqual({ items: [], truncated: false });
