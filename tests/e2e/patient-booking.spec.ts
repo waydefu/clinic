@@ -699,9 +699,34 @@ test.describe('患者線上預約', () => {
     });
     await page.reload();
     await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
-    await expect(page.locator('#patient-status')).toHaveText(
+    // web-patient-6：說明要在這一步看得到的地方。
+    await expect(page.locator('#patient-read-status')).toBeVisible();
+    await expect(page.locator('#patient-read-status')).toHaveText(
       '剛才選的時段已不能預約，請重新選擇。'
     );
+  });
+
+  // web-patient-11：改對之後，按鈕旁不再說還有欄位要修正。
+  test('欄位改對、勾選之後，「尚未送出」的說明會收掉', async ({ page }) => {
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    const status = page.locator('#patient-submit-status');
+    await page.locator('#confirm-patient-booking').click();
+    await expect(status).toContainText('有欄位需要修正');
+    await page.locator('#patient-name').fill('林雅婷');
+    await expect(status).toBeVisible();
+    await page.locator('#patient-phone').fill('0912345678');
+    await fillBirthDate(page, { month: '05', day: '20' });
+    await chooseNationality(page);
+    await expect(status).toBeHidden();
+
+    await page.locator('#confirm-patient-booking').click();
+    await expect(status).toContainText('請先勾選');
+    await page.locator('#patient-note').fill('第一次來');
+    await expect(status).toBeVisible();
+    await page.locator('#synthetic-confirmation').check();
+    await expect(status).toBeHidden();
   });
 
   // F-W12-10：選時段步驟不寫時間規則，也沒有「目前選擇」方塊。

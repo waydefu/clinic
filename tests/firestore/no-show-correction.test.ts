@@ -267,6 +267,25 @@ describe('FirestoreBookingRepository.correctNoShow (C-03)', () => {
     });
   });
 
+  it.each(['arrived', 'completed', 'cancellation_requested'] as const)(
+    'refuses a %s appointment and writes nothing',
+    async (status) => {
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc(APPOINTMENT)
+        .update({ status });
+      await expect(correct()).rejects.toMatchObject({
+        code: 'TRANSITION_NOT_ALLOWED'
+      });
+      expect(
+        (await get(COLLECTIONS.appointments, APPOINTMENT))?.['status']
+      ).toBe(status);
+      expect(await count(COLLECTIONS.auditEvents)).toBe(0);
+      expect(await count(COLLECTIONS.outboxJobs)).toBe(0);
+      expect(await count(COLLECTIONS.idempotencyKeys)).toBe(0);
+    }
+  );
+
   it('lets exactly one of two concurrent corrections win', async () => {
     const results = await Promise.allSettled([
       correct({ key: 'correct_key_000a' }),

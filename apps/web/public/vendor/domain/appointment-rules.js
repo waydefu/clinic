@@ -109,9 +109,12 @@ export function assertTransitionAllowed(transition, status) {
         throw new DomainError('TRANSITION_NOT_ALLOWED', `An appointment in status "${status}" cannot be ${transition}.`);
     }
 }
+/** 已到診不能改期：改期會把狀態寫回 confirmed。日曆審核也用同一個判斷。 */
+export function isReschedulableStatus(status) {
+    return status !== 'arrived' && OPEN_STATUSES.includes(status);
+}
 export function assertReschedulable(currentStatus, currentSlotId, targetSlot, bookingKind) {
-    // 已到診不能改期：改期會把狀態寫回 confirmed。
-    if (currentStatus === 'arrived' || !OPEN_STATUSES.includes(currentStatus)) {
+    if (!isReschedulableStatus(currentStatus)) {
         throw new DomainError('TRANSITION_NOT_ALLOWED', 'Only an appointment that has not finished can be rescheduled.');
     }
     if (targetSlot === undefined || isSlotOccupied(targetSlot.reservationId)) {

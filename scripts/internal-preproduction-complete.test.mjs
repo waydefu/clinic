@@ -64,6 +64,8 @@ function passingSnapshot(overrides = {}) {
       alertPolicies: [
         {
           displayName: 'C1 IAM SetIamPolicy',
+          enabled: true,
+          notificationChannels: ['projects/synthetic/notificationChannels/1'],
           conditions: [
             {
               conditionThreshold: {
