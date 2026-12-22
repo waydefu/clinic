@@ -171,7 +171,10 @@ export function evaluateC1WindowPlan(
       if (expectSha !== null && values[SOURCE_SHA_ENV] !== expectSha) {
         findings.push(`${address}: ${SOURCE_SHA_ENV} is not the frozen SHA`);
       }
-      if (!creates) {
+      if (creates) {
+        if (after.invoker_iam_disabled === true)
+          findings.push(`${address}: changes invoker_iam_disabled`);
+      } else {
         const before = rc?.change?.before ?? {};
         if (
           envOf(before).values[SOURCE_SHA_ENV] !== values[SOURCE_SHA_ENV] &&
