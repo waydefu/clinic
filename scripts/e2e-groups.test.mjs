@@ -1,6 +1,16 @@
 import { spawnSync } from 'node:child_process';
+import {
+  mkdtempSync,
+  openSync,
+  closeSync,
+  readFileSync,
+  rmSync
+} from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import process from 'node:process';
+import ts from 'typescript';
 import { describe, expect, it, vi } from 'vitest';
 import {
   E2E_GROUPS,
@@ -13,6 +23,39 @@ import {
 } from './e2e-groups.mjs';
 
 const paths = (...names) => names.map((name) => `${SPEC_DIRECTORY}/${name}`);
+
+/**
+ * Every way a spec can take a runtime value straight from Playwright, which
+ * would skip the shared `test`. Types are erased, so they are allowed.
+ */
+function runtimePlaywrightImports(source) {
+  const file = ts.createSourceFile(
+    'spec.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true
+  );
+  const found = [];
+  const isPlaywright = (node) =>
+    node !== undefined &&
+    ts.isStringLiteralLike(node) &&
+    node.text === '@playwright/test';
+  const visit = (node) => {
+    const named =
+      (ts.isImportDeclaration(node) &&
+        isPlaywright(node.moduleSpecifier) &&
+        node.importClause?.isTypeOnly !== true) ||
+      (ts.isExportDeclaration(node) &&
+        isPlaywright(node.moduleSpecifier) &&
+        !node.isTypeOnly) ||
+      (ts.isExternalModuleReference(node) && isPlaywright(node.expression)) ||
+      (ts.isCallExpression(node) && isPlaywright(node.arguments[0]));
+    if (named) found.push(node.getText(file));
+    ts.forEachChild(node, visit);
+  };
+  visit(file);
+  return found;
+}
 
 const groups = {
   alpha: ['one.spec.ts'],
@@ -185,21 +228,36 @@ describe('critical workflow browser and retry policy', () => {
   });
 
   it('loads the real Playwright config and lists every WebKit spec', () => {
-    const result = spawnSync(
-      process.execPath,
-      [
-        'node_modules/@playwright/test/cli.js',
-        'test',
-        '--project=webkit',
-        '--list'
-      ],
-      { encoding: 'utf8', timeout: 15_000 }
-    );
-    expect(result.status, result.stderr).toBe(0);
-    for (const spec of WEBKIT_SPECS) {
-      expect(result.stdout).toContain(`[webkit] › ${spec}:`);
+    // To a file, not a pipe: Playwright exits as soon as it has listed, and on a
+    // busy machine that cut the piped list short.
+    const directory = mkdtempSync(join(tmpdir(), 'webkit-specs-'));
+    try {
+      const path = join(directory, 'list.txt');
+      const output = openSync(path, 'w');
+      const result = spawnSync(
+        process.execPath,
+        [
+          'node_modules/@playwright/test/cli.js',
+          'test',
+          '--project=webkit',
+          '--list'
+        ],
+        {
+          encoding: 'utf8',
+          stdio: ['ignore', output, 'pipe'],
+          timeout: 15_000
+        }
+      );
+      closeSync(output);
+      expect(result.status, result.stderr).toBe(0);
+      const list = readFileSync(path, 'utf8');
+      for (const spec of WEBKIT_SPECS) {
+        expect(list).toContain(`[webkit] › ${spec}:`);
+      }
+      expect(list).toContain(`in ${WEBKIT_SPECS.length} files`);
+    } finally {
+      rmSync(directory, { recursive: true, force: true });
     }
-    expect(result.stdout).toContain(`in ${WEBKIT_SPECS.length} files`);
   }, 20_000);
 
   it('runs every WebKit spec through the shared test that finishes downloads before leaving a page', async () => {
@@ -208,10 +266,24 @@ describe('critical workflow browser and retry policy', () => {
       expect(source, spec).toMatch(
         /import \{ expect, test \} from '\.\/support\/test';/
       );
-      expect(source, spec).not.toMatch(
-        /import \{[^}]*\} from '@playwright\/test'/
-      );
+      expect(runtimePlaywrightImports(source), spec).toEqual([]);
     }
+  });
+
+  it.each([
+    ["import * as pw from '@playwright/test';", 1],
+    ["import pw from '@playwright/test';", 1],
+    ["import { test as base, type Page } from '@playwright/test';", 1],
+    ['import {\n  test\n} from "@playwright/test";', 1],
+    ["export { test } from '@playwright/test';", 1],
+    ["const pw = await import('@playwright/test');", 1],
+    ["const pw = require('@playwright/test');", 1],
+    ["import pw = require('@playwright/test');", 1],
+    ["import type { Page } from '@playwright/test';", 0],
+    ["const read = (page: import('@playwright/test').Page) => page;", 0],
+    ["import { expect, test } from './support/test';", 0]
+  ])('counts what %s takes from Playwright at run time', (source, count) => {
+    expect(runtimePlaywrightImports(source)).toHaveLength(count);
   });
 
   it('uses the same WebKit list for config and CI install, preserving first-failure evidence', async () => {

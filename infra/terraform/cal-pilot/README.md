@@ -37,9 +37,10 @@ configuration never infers or commits a billing account identifier.
 Release sequencing is owned by `scripts/cal-pilot-release.ps1`: after the
 reviewed foundation has been applied, it accepts immutable image digests,
 deploys 0% revisions, runs authenticated synthetic smoke, moves the exact
-revision traffic, updates the Scheduler it keeps paused until then to the resulting private
-Worker URL, publishes an expiring Hosting preview, configures Identity Platform,
-then enables the application switches and Scheduler. Secret values are piped
+revision traffic, points the Scheduler at the resulting private Worker URL,
+publishes an expiring Hosting preview, configures Identity Platform, then enables
+the application switches and resumes the Scheduler. The script never pauses the
+Scheduler: pause it yourself before you start. Secret values are piped
 directly from local files or generated memory to Secret Manager and are never
 Terraform inputs or outputs. The final Terraform plan must pass the exact
 Worker URL so the reviewed state agrees with the release update.
