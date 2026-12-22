@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { PERMISSIONS } from '../public/modules/constants.js';
 import { initialState } from '../public/modules/state-schema.js';
@@ -36,7 +36,16 @@ const load = async () => {
   return import('../public/modules/followup-page.js');
 };
 
-afterEach(() => vi.unstubAllGlobals());
+beforeEach(() => {
+  vi.useFakeTimers({
+    now: Date.parse('2026-12-18T04:00:00.000Z'),
+    toFake: ['Date']
+  });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe('who sees the list', () => {
   it('needs the server mode and the follow-up permission; the consultant role has neither', async () => {
@@ -71,6 +80,42 @@ describe('who sees the list', () => {
     await refreshContacts(ctx, { force: true });
     expect(request).toHaveBeenCalledTimes(1);
     expect(ctx.elements['contact-section'].hidden).toBe(true);
+  });
+});
+
+// #864 r1-web-9
+describe('存好之後重讀清單', () => {
+  it('還在路上的那一次可能是存之前的：等它回來再讀一次，兩個人要求也只多讀一次', async () => {
+    const { refreshContacts, badge } = await load();
+    vi.stubGlobal('document', { activeElement: null });
+    const answers: ((rows: unknown[]) => void)[] = [];
+    const ctx: any = {
+      state: { ...stateFor(FRONT), appointments: [], followUps: [] },
+      request: vi.fn(
+        () =>
+          new Promise((resolve) => {
+            answers.push((contacts) => resolve({ contacts, truncated: false }));
+          })
+      ),
+      renderNav: vi.fn(),
+      elements: {
+        'contact-section': { hidden: false },
+        'contact-list': { dataset: {}, contains: () => false },
+        'follow-up-summary': {}
+      }
+    };
+    void refreshContacts(ctx);
+    const saved = Promise.all([
+      refreshContacts(ctx, { force: true }),
+      refreshContacts(ctx, { force: true })
+    ]);
+    expect(ctx.request).toHaveBeenCalledTimes(1);
+    answers[0]!([row()]);
+    await vi.waitFor(() => expect(ctx.request).toHaveBeenCalledTimes(2));
+    answers[1]!([]);
+    await saved;
+    expect(ctx.request).toHaveBeenCalledTimes(2);
+    expect(badge(ctx.state)).toBe(0);
   });
 });
 

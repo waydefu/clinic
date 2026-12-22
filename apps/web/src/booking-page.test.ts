@@ -2,8 +2,11 @@ import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
   bindBookingPage,
+  bookContact,
   failedField,
+  forgetContact,
   openTakeover,
+  renderBookingPage,
   resetBooking,
   mayRegister,
   returningRows,
@@ -308,6 +311,27 @@ describe('visit fields when another person is booked', () => {
     note: '',
     consultant: ''
   };
+
+  it('does not bring a contact back after the page was left before it opened', async () => {
+    const contact = {
+      target: { id: 'patient_2' },
+      patient: { name: '合成客人乙', phone: '0912000222' },
+      serviceIds: ['item_a']
+    };
+    const opened = async () => {
+      renderBookingPage(ctx, true);
+      await Promise.resolve();
+      return String(elements['booking-returning'].innerHTML).includes(
+        '合成客人乙'
+      );
+    };
+    bookContact(contact as any);
+    forgetContact();
+    expect(await opened()).toBe(false);
+    // The same path without leaving does carry the customer.
+    bookContact(contact as any);
+    expect(await opened()).toBe(true);
+  });
 
   it('asks nothing on the way from 回診 to a picked person', async () => {
     await choose('follow_up');

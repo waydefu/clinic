@@ -43,8 +43,8 @@ C1～C6 slice 取得 deployment authority 之後才有意義。
 
 | 分組 | Spec |
 | --- | --- |
-| `e2e-auth-rbac` | delegated-deletion.spec.ts、role-maintenance-responsive.spec.ts、business-tab.spec.ts、business-boot-race.spec.ts、business-step-up.spec.ts、settings-pages.spec.ts、calendar-pilot-correction.spec.ts |
-| `e2e-appointments` | reauth-totp-dialog.spec.ts、legacy-login-flash.spec.ts、signin.spec.ts、week-calendar.spec.ts、workbench-booking.spec.ts、workbench-followup.spec.ts、workbench-lifecycle.spec.ts |
+| `e2e-auth-rbac` | delegated-deletion.spec.ts、role-maintenance-responsive.spec.ts、business-tab.spec.ts、business-boot-race.spec.ts、business-step-up.spec.ts、settings-pages.spec.ts、calendar-pilot-correction.spec.ts、workbench-followup.spec.ts |
+| `e2e-appointments` | reauth-totp-dialog.spec.ts、legacy-login-flash.spec.ts、signin.spec.ts、week-calendar.spec.ts、workbench-booking.spec.ts、workbench-lifecycle.spec.ts |
 | `e2e-patient-portal` | clinic-announcement.spec.ts、clinic-site.spec.ts、internal-test-booking.spec.ts、booking-polish-w12.spec.ts、patient-booking.spec.ts、privacy-policy.spec.ts、public-404-recovery.spec.ts |
 | `e2e-mobile` | mobile-layout.spec.ts、responsive.spec.ts |
 | `e2e-phone` | phone-matrix.spec.ts |

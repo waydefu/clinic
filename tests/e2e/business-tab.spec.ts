@@ -426,6 +426,16 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).toContainText('月用量');
     await expect(page.locator('#business-availability')).toHaveText('');
 
+    // 上線日確認後不能更正：一選日期就寫出會算成哪一天。
+    const launch = page.getByLabel('正式上線日');
+    const preview = page.locator('#business-section form', { has: launch });
+    await launch.fill('2030-01-31');
+    await expect(preview).toContainText(
+      '尾款最早 2030-02-28 可確認，維護費從確認尾款的隔天起算。'
+    );
+    await launch.fill('');
+    await expect(preview).not.toContainText('尾款最早');
+
     await page.getByLabel('尾款證據編號').fill('evidence_synthetic_007');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();
     await expect(page.locator('#business-section')).toContainText(
@@ -674,6 +684,19 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).toContainText(
       '剩餘 2 次下載'
     );
+    // #864 web-other-modules-10：用完最後一次，不必再按「查詢狀態」。
+    for (const left of [1, 0]) {
+      const next = page.waitForEvent('download');
+      await page.getByRole('button', { name: '下載 CSV' }).click();
+      await next;
+      await expect(page.locator('#business-section')).toContainText(
+        `剩餘 ${left} 次下載`
+      );
+    }
+    await expect(page.locator('[data-export-status]')).toHaveText(
+      '下載次數已用完'
+    );
+    await expect(page.getByRole('button', { name: '下載 CSV' })).toBeHidden();
     await page.getByRole('button', { name: '撤銷匯出' }).click();
     await expect(page.locator('#business-section')).toContainText('已撤銷');
     expect(writes).toHaveLength(2);
@@ -1402,6 +1425,82 @@ test.describe('商務與驗收工作區', () => {
     );
     await expect(section).toContainText('對象已變更，沒有送出');
     expect(writes).toHaveLength(1);
+  });
+
+  // #864 business-5、web-other-modules-9、business-6
+  test('找到 20 位時說還有沒列出來的；開過夜的通知日先改成今天再請人按一次', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    const notices: string[] = [];
+    let found = 20;
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/pending-deletion'))
+        return json(route, { patients: [] });
+      if (path.endsWith('/patient-search'))
+        return json(route, {
+          patients: Array.from({ length: found }, (_, index) => ({
+            patientId: String(index).padStart(32, '0'),
+            label: `陳美${index}`,
+            detail: '最近預約：2026-10-01 09:00 已完成'
+          }))
+        });
+      if (path.endsWith('/terminations') && request.method() === 'POST') {
+        notices.push(request.postDataJSON().noticeDate);
+        return json(route, { error: { message: '測試到此為止。' } }, 409);
+      }
+      if (path.endsWith('/terminations'))
+        return json(route, {
+          terminations: [
+            {
+              terminationId: 'term_synthetic_closed',
+              state: 'manual_close_review',
+              noticeDate: '2026-08-01',
+              noticeDueAt: '2026-08-31T00:00:00.000Z'
+            },
+            {
+              terminationId: 'term_synthetic_open',
+              state: 'termination_pending',
+              noticeDate: '2026-09-20',
+              noticeDueAt: '2026-10-20T00:00:00.000Z'
+            }
+          ]
+        });
+      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+    });
+    // 台北 10 月 1 日 23:00 打開，過了午夜才送出。
+    await page.clock.setFixedTime(new Date('2026-10-01T15:00:00.000Z'));
+    await page.goto('/staff#business-section');
+    const section = page.locator('#business-section');
+    await page.getByRole('button', { name: '封存與刪除', exact: true }).click();
+    await page.getByLabel('姓名或電話').fill('陳');
+    await page.getByRole('button', { name: '找患者' }).click();
+    await expect(section).toContainText('最多顯示 20 位，請多輸入幾個字。');
+    found = 19;
+    await page.getByRole('button', { name: '找患者' }).click();
+    await expect(section.getByText('陳美18')).toBeVisible();
+    await expect(section).not.toContainText('最多顯示 20 位');
+
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
+    await expect(section).toContainText(
+      '已有進行中的終止通知（通知日 2026-09-20）。'
+    );
+    await page.clock.setFixedTime(new Date('2026-10-01T17:00:00.000Z'));
+    const submit = page.getByRole('button', {
+      name: '重新登入並開啟終止通知'
+    });
+    await submit.click();
+    await expect(section).toContainText(
+      '通知日已改成今天（2026-10-02），請再按一次。'
+    );
+    await expect(page.getByLabel('通知日期（台北）')).toHaveValue('2026-10-02');
+    expect(notices).toEqual([]);
+    await submit.click();
+    await expect.poll(() => notices).toEqual(['2026-10-02']);
   });
 
   test('finds a patient by name and fills the archive form without typing an ID', async ({

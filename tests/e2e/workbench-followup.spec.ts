@@ -2,8 +2,17 @@ import type { Page } from '@playwright/test';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
 import { expect, test } from './support/test';
-import { chooseCalendarSlot, login, showPanel } from './support/workbench';
 import {
+  chooseCalendarSlot,
+  chooseWho,
+  login,
+  openCard,
+  openRescheduleFromCard,
+  showAllAppointments,
+  showPanel
+} from './support/workbench';
+import {
+  said,
   OPENED,
   contact,
   hours,
@@ -62,14 +71,16 @@ test.describe('followup page: customers to call', () => {
     );
     const first = row(page, 'appointment_b');
     await expect(first).toContainText('今天要打');
-    await expect(first).toContainText('診所取消：12月18日（五）14:00');
+    await expect(first).toContainText(
+      `診所取消：${said('2026-12-18T06:00:00.000Z')}`
+    );
     await expect(first).toContainText('上次：沒接');
     await expect(first.locator('a.followup-tel')).toHaveAttribute(
       'href',
       'tel:0912000111'
     );
     await expect(row(page, 'appointment_a')).toContainText(
-      '診所改期：12月18日（五）14:00 改到 12月19日（六）11:00'
+      `診所改期：${said('2026-12-18T06:00:00.000Z')} 改到 ${said('2026-12-19T03:00:00.000Z')}`
     );
     await expect(row(page, 'appointment_a')).toContainText('上次：還沒打過');
     await expect(
@@ -336,6 +347,129 @@ test.describe('followup page: customers to call', () => {
       expect(item.body.consultantId).toBe('consultant_beta');
   });
 
+  // #864 schedule-people-2：過了時間還沒處理的要先處理預約，這裡改不了也轉不了。
+  test('過了時間還沒處理的客人：誰在追只顯示名字；停用諮詢師時另外說明', async ({
+    page
+  }) => {
+    const owned = { consultant: { consultantId: 'consultant_alpha' } };
+    const server = await serve(page, {
+      contacts: [
+        contact('appointment_a', owned),
+        contact('appointment_b', { ...owned, reason: 'overdue' })
+      ]
+    });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'follow-up-section');
+    await expect(row(page, 'appointment_b')).toContainText(
+      '誰在追：合成諮詢師甲'
+    );
+    await expect(row(page, 'appointment_b').locator('select')).toHaveCount(0);
+    await expect(row(page, 'appointment_a').locator('select')).toHaveCount(1);
+    await showPanel(page, 'accounts-section');
+    await page.locator('[data-consultant-toggle="consultant_alpha"]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await expect(dialog).toContainText('手上有 1 位要追的客人');
+    await expect(dialog).toContainText(
+      '另有 1 位過了時間還沒處理，請先處理那筆預約'
+    );
+    await dialog.locator('select').selectOption('consultant_beta');
+    await dialog.getByRole('button', { name: '停用' }).click();
+    await expect(page.locator('#status')).toContainText('成功 1 位');
+    expect(
+      server.posted
+        .filter((item) => item.path.endsWith('/owner'))
+        .map((item) => item.body.target.id)
+    ).toEqual(['appointment_a']);
+  });
+
+  // #864 schedule-people-4、r1-web-10
+  for (const [name, seed, asked, done] of [
+    [
+      '讀不到',
+      { contactsFail: 'network' },
+      '現在讀不到他手上要追的客人，停用後請到回診頁「要聯絡的客人」檢查。',
+      '現在讀不到他手上要追的客人'
+    ],
+    [
+      '太長沒列完',
+      { truncated: true },
+      '還有沒列出來的，停用後請到回診頁「要聯絡的客人」檢查。',
+      '還有沒列出來的，請到回診頁'
+    ]
+  ] as const)
+    test(`停用諮詢師時聯絡清單${name}：照樣能停用，但說出來`, async ({
+      page
+    }) => {
+      const server = await serve(page, { ...seed });
+      await login(page, 'admin', {
+        fresh: true,
+        path: '/staff?internalTestBooking=1'
+      });
+      await showPanel(page, 'accounts-section');
+      await page.locator('[data-consultant-toggle="consultant_alpha"]').click();
+      const dialog = page.locator('.confirm-dialog');
+      await expect(dialog).toContainText(asked);
+      await dialog.getByRole('button', { name: '停用' }).click();
+      await expect(page.locator('#status')).toContainText('已停用合成諮詢師甲');
+      await expect(page.locator('#status')).toContainText(done);
+      expect(server.roster[0]!.active).toBe(false);
+    });
+
+  test('客人先轉走了但停用沒成功：說清楚已經轉了幾位', async ({ page }) => {
+    await serve(page, {
+      contacts: [
+        contact('appointment_a', {
+          consultant: { consultantId: 'consultant_alpha' }
+        })
+      ],
+      rosterFail: true
+    });
+    await login(page, 'admin', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'accounts-section');
+    await page.locator('[data-consultant-toggle="consultant_alpha"]').click();
+    const dialog = page.locator('.confirm-dialog');
+    await dialog.locator('select').selectOption('consultant_beta');
+    await dialog.getByRole('button', { name: '停用' }).click();
+    await expect(page.locator('#status')).toContainText(
+      '已經先轉給合成諮詢師乙 1 位，但還沒停用成功，請再按一次停用。'
+    );
+  });
+
+  // #864 web-booking-modules-14
+  test('建立預約選好的諮詢師被停用：欄位寫明，改選後那句話收掉', async ({
+    page
+  }) => {
+    const server = await serve(page);
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1'
+    });
+    await showPanel(page, 'booking-section');
+    const field = page.locator('#booking-consultant');
+    await field.selectOption('consultant_alpha');
+    server.roster[0]!.active = false;
+    await page.locator('#sync-refresh').click();
+    const gone = page.locator('#booking-consultant-error');
+    await expect(gone).toHaveText('剛選的諮詢師已停用，請重新選，或留空。');
+    await expect(field).toHaveValue('');
+    // 名單全部停用也不能連欄位帶說明一起不見。
+    server.roster[1]!.active = false;
+    await page.locator('#sync-refresh').click();
+    await expect(field.locator('option')).toHaveCount(1);
+    await expect(gone).toHaveCount(1);
+    server.roster[1]!.active = true;
+    await page.locator('#sync-refresh').click();
+    await field.selectOption('consultant_beta');
+    await expect(gone).toHaveCount(0);
+    await expect(field).toHaveValue('consultant_beta');
+  });
+
   test('empty, cut off, and unreadable say so in one line', async ({
     page
   }) => {
@@ -399,6 +533,139 @@ test.describe('followup page: customers to call', () => {
     await page.waitForTimeout(400);
     await expect(input).toHaveValue(day);
     await expect(input).toBeFocused();
+  });
+
+  // #864 web-booking-modules-5
+  test('用滑鼠按「沒接」焦點在日期欄；前一位還在送出，另一位的表單照樣馬上打開', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      contacts: [contact('appointment_a'), contact('appointment_b')]
+    });
+    await open(page);
+    const first = row(page, 'appointment_a');
+    await first.getByRole('button', { name: '沒接' }).click();
+    await expect(first.locator('input[type="date"]')).toBeFocused();
+
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route('**/v1/contacts/outcome', async (route) => {
+      await held;
+      await route.fallback();
+    });
+    await first.getByRole('button', { name: '記下沒接' }).click();
+    await expect(page.locator('#status')).toContainText('正在記下');
+    const second = row(page, 'appointment_b');
+    await second.getByRole('button', { name: '之後再打' }).click();
+    await expect(second.locator('input[type="date"]')).toBeFocused();
+    // 送到一半的那一位不能再送一次。
+    await expect(first.locator('[data-contact-send]')).toBeDisabled();
+    await first.getByRole('button', { name: '聯絡到了' }).click();
+    const date = second.locator('input[type="date"]');
+    const day = taipeiDay(4);
+    await date.fill(day);
+    answer();
+    await expect(page.locator('#status')).toContainText('沒接');
+    // 前一位存好就換成新結果；正在填的這一位，焦點與日期都不動。
+    await expect(first.locator('[data-contact-form]')).toHaveCount(0);
+    await expect(first).toContainText('上次：沒接');
+    await expect(date).toBeFocused();
+    await expect(date).toHaveValue(day);
+    expect(server.posted).toHaveLength(1);
+
+    await second.getByRole('button', { name: '先不要' }).press('Enter');
+    await expect(
+      second.getByRole('button', { name: '之後再打' })
+    ).toBeFocused();
+  });
+
+  test('兩位都在送出，先存好的那一位馬上換成新結果，不能再送一次', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      contacts: [contact('appointment_a'), contact('appointment_b')]
+    });
+    await open(page);
+    const answers = new Map<string, () => void>();
+    await page.route('**/v1/contacts/outcome', async (route) => {
+      const { target } = route.request().postDataJSON() as {
+        target: { id: string };
+      };
+      await new Promise<void>((resolve) => answers.set(target.id, resolve));
+      await route.fallback();
+    });
+    const ids = ['appointment_a', 'appointment_b'];
+    for (const id of ids) {
+      await row(page, id).getByRole('button', { name: '沒接' }).click();
+      await row(page, id).getByRole('button', { name: '記下沒接' }).click();
+      await expect.poll(() => answers.has(id)).toBe(true);
+    }
+    const [first, second] = ids.map((id) => row(page, id)) as [
+      ReturnType<typeof row>,
+      ReturnType<typeof row>
+    ];
+    answers.get('appointment_a')!();
+    await expect(first).toContainText('上次：沒接');
+    await expect(first.locator('[data-contact-form]')).toHaveCount(0);
+    await expect(second.locator('[data-contact-send]')).toBeDisabled();
+    answers.get('appointment_b')!();
+    await expect(second).toContainText('上次：沒接');
+    await expect(second.locator('[data-contact-form]')).toHaveCount(0);
+    expect(server.posted).toHaveLength(2);
+  });
+
+  test('選到一半的下次日期：再按另一位也留著，按下去的當下不會換掉按鈕', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      contacts: [contact('appointment_a'), contact('appointment_b')]
+    });
+    await open(page);
+    const item = row(page, 'appointment_a');
+    await item.getByRole('button', { name: '沒接' }).click();
+    const day = taipeiDay(4);
+    await item.locator('input[type="date"]').fill(day);
+    await row(page, 'appointment_b')
+      .getByRole('button', { name: '之後再打' })
+      .click();
+    await expect(item.locator('input[type="date"]')).toHaveValue(day);
+
+    // 讀清單的回應晚到，那時焦點在日期欄；按下按鈕讓焦點離開，也不能在放開之前重畫。
+    let answer!: () => void;
+    const held = new Promise<void>((resolve) => (answer = resolve));
+    await page.route(
+      '**/v1/contacts',
+      async (route) => {
+        await held;
+        await route.fallback();
+      },
+      { times: 1 }
+    );
+    server.contacts.push(contact('appointment_c'));
+    const asked = page.waitForRequest('**/v1/contacts');
+    const read = page.waitForResponse('**/v1/contacts');
+    await page.evaluate(() =>
+      window.dispatchEvent(new Event('contacts:changed'))
+    );
+    await showPanel(page, 'overview');
+    await showPanel(page, 'follow-up-section');
+    await asked;
+    await item.locator('input[type="date"]').focus();
+    answer();
+    await read;
+    await page.waitForTimeout(200);
+    const send = item.getByRole('button', { name: '記下沒接' });
+    await send.hover();
+    await page.mouse.down();
+    await page.waitForTimeout(150);
+    await page.mouse.up();
+    await expect(page.locator('#status')).toContainText('沒接');
+    expect(server.posted).toHaveLength(1);
+    expect(server.posted[0].body).toMatchObject({
+      outcome: 'no_answer',
+      nextCallOn: day
+    });
+    await expect(row(page, 'appointment_c')).toBeVisible();
   });
 });
 
@@ -498,7 +765,7 @@ test.describe('followup page: register a follow-up and book it', () => {
     await expect(form.locator('select[name="wait"]')).toHaveValue('30');
     // 收起第二位，第一位也還在。
     await item('appointment_visit_two')
-      .getByRole('button', { name: '先不要' })
+      .getByRole('button', { name: '先不登錄' })
       .click();
     await expect(form.locator('select[name="wait"]')).toHaveValue('30');
   });
@@ -586,6 +853,265 @@ test.describe('followup page: register a follow-up and book it', () => {
       bookingKind: 'follow_up',
       noticeChannel: 'phone'
     });
+  });
+
+  // #864 r1-web-5：約不成的那一格不能還留在月曆上，重選之後也只送一次。
+  test('時段剛被別人約走：說明寫在月曆旁，那一格不再列出，重選只送一次', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      rows: [visit('appointment_visit_one')],
+      moreFollowUpSlots: [96],
+      bookingFails: [
+        {
+          status: 409,
+          error: {
+            code: 'CONFLICT',
+            message: '這個時段剛被預約走，請另選時段。',
+            reason: 'SLOT_TAKEN'
+          }
+        }
+      ]
+    });
+    await open(page);
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    const calendar = form.locator('[data-slot-host]');
+    await chooseCalendarSlot(calendar, 'slot_followup_open');
+    await form.locator('select[name="noticeChannel"]').selectOption('phone');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(form.locator('[data-follow-up-slot-note]')).toContainText(
+      '時段沒有約成'
+    );
+    await expect(form.locator('[name="followUpSlotId"]')).toHaveValue('');
+    await expect(calendar.locator('.sc-picked')).toHaveText('');
+    await expect(
+      calendar.locator('[data-select-slot="slot_followup_open"]')
+    ).toHaveCount(0);
+    await chooseCalendarSlot(calendar, 'slot_followup_96');
+    await form.locator('select[name="noticeChannel"]').selectOption('phone');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(page.locator('#status')).toContainText('回診已預約');
+    const sent = server.posted.map((item) => item.path.split('/').pop());
+    // 回診指示一次、約兩次（第一次被拒絕）。
+    expect(sent).toEqual(['follow-up', 'bookings', 'bookings']);
+  });
+
+  // #864 r1-web-5：改期面板同樣不能留著被約走的那一格。
+  test('改期的新時段剛被別人約走：那一格不再列出，選好的對象還在，重選就改成', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      rows: [
+        visit('appointment_move', {
+          status: 'confirmed',
+          bookingKind: 'follow_up',
+          startsAt: hours(24),
+          endsAt: hours(24.5)
+        })
+      ],
+      moreFollowUpSlots: [96],
+      bookingFails: [
+        {
+          status: 409,
+          error: {
+            code: 'CONFLICT',
+            message: '這個時段剛被預約走，請另選時段。',
+            reason: 'SLOT_TAKEN'
+          }
+        }
+      ]
+    });
+    await open(page);
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_move"]'
+    );
+    const form = await openRescheduleFromCard(page, card);
+    await chooseWho(form, 'clinic');
+    await chooseCalendarSlot(form, 'slot_followup_open');
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('未改期');
+    await expect(form.locator('[name="slotId"]')).toHaveValue('');
+    await expect(
+      form.locator('[data-select-slot="slot_followup_open"]')
+    ).toHaveCount(0);
+    await expect(form.locator('.slot-host-title')).toHaveCount(1);
+    await expect(
+      form.locator('input[name$="hangeRequestedBy"][value="clinic"]')
+    ).toBeChecked();
+    await chooseCalendarSlot(form, 'slot_followup_96');
+    await form.locator('button[type="submit"]').click();
+    await expect(page.locator('#status')).toContainText('預約已改期');
+    expect(server.posted).toHaveLength(2);
+  });
+
+  // #864 r1-api-data-1：到診會把「要打電話」結掉，改回後不會自己回來。
+  test('到診按錯改回：提醒還沒通知新時間的要打電話', async ({ page }) => {
+    await serve(page, {
+      rows: [
+        visit('appointment_back', {
+          status: 'arrived',
+          startsAt: hours(0),
+          endsAt: hours(0.5)
+        })
+      ]
+    });
+    await open(page, 'admin');
+    await showPanel(page, 'appointments-section');
+    await showAllAppointments(page);
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_back"]'
+    );
+    await openCard(card);
+    await card.locator('[data-appointment-action="revert_arrival"]').click();
+    const panel = card.locator('[data-appointment-form="revert"]');
+    await panel.locator('select').selectOption({ index: 1 });
+    await panel.getByRole('button', { name: '改回已約' }).click();
+    await expect(page.locator('#status')).toContainText(
+      '已改回已約。如果還沒通知客人新時間，請記得打電話。'
+    );
+  });
+
+  // #864 web-booking-modules-7
+  for (const order of ['之前', '之後'])
+    test(`自己登錄「要回診」，切回那張卡片${order}重讀完，都不會說「被別人改過」`, async ({
+      page
+    }) => {
+      const today = taipeiDay();
+      await serve(page, {
+        rows: [
+          visit('appointment_visit_one', {
+            startsAt: `${today}T00:00:00.000+08:00`,
+            endsAt: `${today}T00:30:00.000+08:00`
+          })
+        ]
+      });
+      await open(page);
+      await showPanel(page, 'appointments-section');
+      await showPanel(page, 'appointments-section');
+      await showAllAppointments(page);
+      const card = page.locator(
+        '#appointments [data-appointment-card="appointment_visit_one"]'
+      );
+      await openCard(card);
+      await showPanel(page, 'follow-up-section');
+      await page.getByRole('button', { name: '登錄回診' }).click();
+      const form = decided(page, 'appointment_visit_one');
+      await form.locator('select[name="status"]').selectOption('required');
+      // 存好之後會在背景重讀一次；先壓住，決定它在切回去之前還是之後到。
+      let answer!: () => void;
+      const held = new Promise<void>((resolve) => (answer = resolve));
+      const list = /\/v1\/bookings(\?.*)?$/;
+      await page.route(list, async (route) => {
+        await held;
+        await route.fallback();
+      });
+      const reread = page.waitForResponse(list);
+      await form.getByRole('button', { name: '儲存回診指示' }).click();
+      await expect(page.locator('#status')).toContainText('回診指示已登錄');
+      if (order === '之前') {
+        answer();
+        await reread;
+        await page.waitForTimeout(300);
+      }
+      await showPanel(page, 'appointments-section');
+      answer();
+      await page.locator('#sync-refresh').click();
+      // 重讀之後才知道這是最新的指示：按鈕換成約回診，但不說有人改過。
+      await expect(card.locator('[data-follow-up-book]')).toHaveCount(1);
+      await expect(card.locator('[data-card-updated]')).toBeHidden();
+    });
+
+  // #864 web-booking-modules-8
+  test('醫師希望的日期已經過了：調整時帶出來並說明，沒改就存不會把日期清掉', async ({
+    page
+  }) => {
+    const past = taipeiDay(-2);
+    const server = await serve(page, {
+      rows: [
+        visit('appointment_visit_one', {
+          startsAt: hours(-100),
+          endsAt: hours(-99.5),
+          followUp: {
+            decision: 'required',
+            dueAt: `${past}T11:15:00.000+08:00`,
+            current: true
+          }
+        })
+      ]
+    });
+    await open(page);
+    await page.getByRole('button', { name: '調整' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await expect(form.locator('input[name="customDate"]')).toHaveValue(past);
+    await expect(form.locator('[data-follow-up-custom]')).toContainText(
+      '已經過了。請改日期，或改選「不填」。'
+    );
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(page.locator('#status')).toContainText('請選今天以後的日期。');
+    expect(server.posted).toHaveLength(0);
+    // 「不改了」就放在儲存旁邊；收起來之後焦點回到「調整」。
+    await form.getByRole('button', { name: '不改了' }).click();
+    await expect(form).toHaveCount(0);
+    await expect(page.getByRole('button', { name: '調整' })).toBeFocused();
+  });
+
+  // #864 r1-web-6：時段沒約成之後改了指示，要一起記下。
+  test('時段沒約成後改了「大概多久以後」，再送會記下新的', async ({ page }) => {
+    const server = await serve(page, {
+      rows: [visit('appointment_visit_one')],
+      bookingFails: [{ status: 503, error: { code: 'SERVICE_UNAVAILABLE' } }]
+    });
+    await open(page);
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    await form.locator('select[name="wait"]').selectOption('30');
+    await chooseCalendarSlot(form.locator('[data-slot-host]'));
+    await form.locator('select[name="noticeChannel"]').selectOption('phone');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(form.locator('[data-follow-up-slot-note]')).toContainText(
+      '還不確定'
+    );
+    await form.locator('select[name="wait"]').selectOption('90');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(page.locator('#status')).toContainText('回診已預約');
+    const said = server.posted.filter((item) =>
+      item.path.endsWith('/follow-up')
+    );
+    expect(said).toHaveLength(2);
+    expect(said[1]!.body.dueDate >= taipeiDay(90)).toBe(true);
+  });
+
+  test('不確定有沒有約成時，選好的時段留著，重試送同一格', async ({ page }) => {
+    const server = await serve(page, {
+      rows: [visit('appointment_visit_one')],
+      bookingFails: [{ status: 503, error: { code: 'SERVICE_UNAVAILABLE' } }]
+    });
+    await open(page);
+    await page.getByRole('button', { name: '登錄回診' }).click();
+    const form = decided(page, 'appointment_visit_one');
+    await form.locator('select[name="status"]').selectOption('required');
+    await chooseCalendarSlot(form.locator('[data-slot-host]'));
+    await form.locator('select[name="noticeChannel"]').selectOption('phone');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(form.locator('[data-follow-up-slot-note]')).toContainText(
+      '還不確定時段有沒有約成'
+    );
+    await expect(form.locator('[name="followUpSlotId"]')).toHaveValue(
+      'slot_followup_open'
+    );
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(page.locator('#status')).toContainText('回診已預約');
+    const sent = server.posted.filter((item) => item.path === '/v1/bookings');
+    expect(sent.map((item) => item.body.slotId)).toEqual([
+      'slot_followup_open',
+      'slot_followup_open'
+    ]);
+    expect(sent[1]!.body.idempotencyKey).toBe(sent[0]!.body.idempotencyKey);
   });
 });
 
@@ -741,6 +1267,27 @@ test.describe('followup page: booking from the call list', () => {
       await showPanel(page, 'follow-up-section');
       await expect.poll(() => server.reads.contacts).toBeGreaterThan(reads);
     });
+
+  test('建立預約還沒載好就離開：之後再打開，不會冒出那位客人', async ({
+    page
+  }) => {
+    await serve(page, { contacts: [LONG_AGO], rows: [] });
+    await open(page);
+    const styles = /workbench-booking[^/]*\.css$/u;
+    await page.route(styles, (route) => route.abort());
+    await followRow(page, 'patient_c')
+      .getByRole('button', { name: '幫林雅婷約回診' })
+      .click();
+    await expect(page.locator('#booking-loading')).toContainText('無法載入');
+    await showPanel(page, 'overview');
+    await page.unroute(styles);
+    await showPanel(page, 'booking-section');
+    await expect(page.locator('#booking-name')).toBeVisible();
+    await expect(page.locator('#booking-loading')).toBeEmpty();
+    await expect(page.locator('#booking-returning')).not.toContainText(
+      '林雅婷'
+    );
+  });
 
   test('建立預約填到一半時先問；之後自己打開建立預約，不會又冒出那位客人', async ({
     page

@@ -3,10 +3,9 @@ import {
   DELETE_APPOINTMENT_REASONS,
   WEEKDAY_LABELS
 } from './constants.js';
-import { SCHEDULE_CLOSURE_REASON_BY_LABEL } from '../vendor/domain/schedule.js';
 import { appointmentTarget, roleLabel } from './admin-view.js';
 import { icon } from './icons.js';
-import { chineseDate } from './schedule-draft-diff.js';
+import { CLOSURE_REASON_LABELS, chineseDate } from './schedule-draft-diff.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { escapeHtml, formatDateTime } from './ui-format.js';
 
@@ -58,14 +57,6 @@ const appointmentActions = new Set([
   'appointment_rescheduled',
   'appointment_deleted'
 ]);
-
-// 原因代碼 → 中文；只有員工看得到（SCHEDULE-CLOSURE-2026-12-17）。
-const CLOSURE_REASON_LABELS = Object.fromEntries(
-  Object.entries(SCHEDULE_CLOSURE_REASON_BY_LABEL).map(([label, code]) => [
-    code,
-    label
-  ])
-);
 
 // 手動加的與 Google 日曆帶進來的各算各的：時間一樣也不能刪一段、少兩段。
 export const sameClosure = (a, b) =>

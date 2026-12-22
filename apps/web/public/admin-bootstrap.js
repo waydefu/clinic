@@ -987,6 +987,7 @@ const rowControl = (row) =>
 
 /** 登出、換帳號：各頁填到一半的內容都不留給下一個人。 */
 function forgetDrafts() {
+  bookingModule?.forgetContact();
   booking?.resetBooking(bookingContext);
   cardModule?.forgetCards();
   keptCards.clear();
@@ -1683,6 +1684,7 @@ function tickToday() {
 
 // 建立預約頁：程式與樣式打開那一頁才載入（同回診頁、設定頁）。
 let booking;
+let bookingModule; // 樣式還沒好也有；booking 要兩樣都好才有。
 let bookingLoading;
 const bookingContext = {
   back: () => {
@@ -1731,6 +1733,7 @@ function loadBooking() {
     let page;
     try {
       page = await import('./modules/booking-page.js');
+      bookingModule = page;
       await page.loadBookingStyles();
     } catch {
       // 模組沒抓到時瀏覽器會記住失敗，只能重新載入頁面；樣式沒抓到可以就地重試。
@@ -1810,8 +1813,10 @@ function drawPanel(id) {
   const entered = activePanel !== id;
   if (entered) {
     previousPanel = activePanel;
-    if (previousPanel === 'booking-section')
+    if (previousPanel === 'booking-section') {
+      bookingModule?.forgetContact();
       booking?.dropTakeover(bookingContext);
+    }
   }
   activePanel = id;
   if (state?.session?.authenticated === true) PANEL_DRAW[id]?.(entered);
@@ -2461,7 +2466,8 @@ const CARD_ACTIONS = {
     path: 'arrival-correction',
     pending: '處理中…',
     working: '正在把到診改回已約，請稍候。',
-    done: (who) => `${who}已改回已約。`,
+    // 到診會把「已改期、要打電話」那一件結掉，改回後不會自己回來。
+    done: (who) => `${who}已改回已約。如果還沒通知客人新時間，請記得打電話。`,
     failed: '未改回',
     body: ({ reasonCode }) => ({ reasonCode })
   }
@@ -3120,8 +3126,20 @@ onRows('submit', async (event) => {
     control: event.submitter,
     pendingLabel: '改期中…',
     pendingMessage: '正在改期，請稍候。',
-    action: () =>
-      post(`/bookings/${id}/reschedule`, { slotId, changeRequestedBy }),
+    action: async () => {
+      try {
+        return await post(`/bookings/${id}/reschedule`, {
+          slotId,
+          changeRequestedBy
+        });
+      } catch (error) {
+        if (error.code === 'CONFLICT' && form.isConnected)
+          await (
+            await import('./modules/slot-pickers.js')
+          ).rescheduleTaken(pickerContext, form, id, slotId, error.code);
+        throw error;
+      }
+    },
     // 寫出是誰、改到哪個時段：這一列會因時間排序移位，員工要能核對（N2）。
     onSuccess: () =>
       message(`預約已改期：${appointmentTarget(state, id)}。`, 'success'),

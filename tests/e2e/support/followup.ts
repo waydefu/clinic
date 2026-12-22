@@ -14,6 +14,15 @@ export const taipeiDay = (offset = 0) =>
   new Date(Date.now() + offset * 86_400_000 + 8 * 3_600_000)
     .toISOString()
     .slice(0, 10);
+/** 畫面上的「12月18日（五）14:00」；不是今年的前面有年份，測試跨年也不會壞。 */
+export function said(iso: string): string {
+  const at = new Date(Date.parse(iso) + 8 * 3_600_000).toISOString();
+  const year = at.slice(0, 4);
+  const day = '日一二三四五六'[
+    new Date(`${at.slice(0, 10)}T00:00Z`).getUTCDay()
+  ];
+  return `${year === taipeiDay().slice(0, 4) ? '' : `${year}年`}${Number(at.slice(5, 7))}月${Number(at.slice(8, 10))}日（${day}）${at.slice(11, 16)}`;
+}
 export const OPENED = '2026-12-17T02:00:00.000Z';
 
 export const ROSTER = [
@@ -59,11 +68,15 @@ export type Seed = {
   contactsFail?: 'network' | 'denied';
   /** 這些列在第一次寫入前，先被「別人」改過一次。 */
   staleOnce?: string[];
+  /** 停用諮詢師一定失敗。 */
+  rosterFail?: boolean;
   /** 這些轉交一定失敗。 */
   ownerFail?: string[];
   /** 寫入多等一會兒才回（看「處理中」用）。 */
   writeDelay?: number;
-  /** 建立預約依序先回這些失敗，用完才成功。 */
+  /** 多開幾個回診時段（幾小時後）。 */
+  moreFollowUpSlots?: number[];
+  /** 建立預約依序先回這些失敗，用完才成功。「時段被約走」之後那一格就不再可約。 */
   bookingFails?: {
     status: number;
     error: { code: string; message?: string; reason?: string };
@@ -77,6 +90,8 @@ export async function serve(page: Page, seed: Seed = {}) {
   const posted: Posted[] = [];
   const fails = [...(seed.bookingFails ?? [])];
   const reads = { contacts: 0 };
+  const roster = structuredClone(ROSTER);
+  const taken = new Set<string>();
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
@@ -93,8 +108,14 @@ export async function serve(page: Page, seed: Seed = {}) {
             slotId: 'slot_followup_open',
             kind: 'follow_up',
             startsAt: hours(72),
-            available: true
+            available: !taken.has('slot_followup_open')
           },
+          ...(seed.moreFollowUpSlots ?? []).map((ahead) => ({
+            slotId: `slot_followup_${ahead}`,
+            kind: 'follow_up',
+            startsAt: hours(ahead),
+            available: !taken.has(`slot_followup_${ahead}`)
+          })),
           ...[48, 48.5].map((ahead, index) => ({
             slotId: `slot_initial_open_${index ? 'second' : 'first'}`,
             kind: 'initial',
@@ -109,12 +130,15 @@ export async function serve(page: Page, seed: Seed = {}) {
         publishedAt: '2030-01-01T00:00:00.000Z',
         schedule: initialState().schedule
       });
-    if (path === '/v1/consultants') return json({ consultants: ROSTER });
-    const roster = /^\/v1\/consultants\/([^/]+)$/.exec(path);
-    if (roster !== null) {
+    if (path === '/v1/consultants') return json({ consultants: roster });
+    const person = /^\/v1\/consultants\/([^/]+)$/.exec(path);
+    if (person !== null) {
       posted.push({ path, body });
-      const entry = ROSTER.find((item) => item.consultantId === roster[1])!;
-      return json({ ...entry, active: body.active });
+      if (seed.rosterFail)
+        return json({ error: { code: 'SERVICE_UNAVAILABLE' } }, 503);
+      const entry = roster.find((item) => item.consultantId === person[1])!;
+      entry.active = body.active;
+      return json(entry);
     }
     if (path === '/v1/bookings' && method === 'GET')
       return json({
@@ -163,16 +187,51 @@ export async function serve(page: Page, seed: Seed = {}) {
     if (decision !== null) {
       posted.push({ path, body });
       const row = rows.find((item) => item.appointmentId === decision[1])!;
-      row.followUp = { decision: body.decision, dueAt: null, current: true };
+      row.followUp = {
+        decision: body.decision,
+        dueAt:
+          body.dueDate === undefined
+            ? null
+            : `${body.dueDate}T${body.dueTime}:00.000+08:00`,
+        current: true
+      };
       return json({
         appointmentId: decision[1],
         decision: body.decision,
         dueAt: null
       });
     }
+    const step =
+      /^\/v1\/bookings\/([^/]+)\/(arrive|notes|cancel|reschedule|arrival-correction)$/.exec(
+        path
+      );
+    if (step !== null) {
+      posted.push({ path, body });
+      const row = rows.find((item) => item.appointmentId === step[1])!;
+      if (step[2] === 'reschedule') {
+        const refused = fails.shift();
+        if (refused !== undefined) {
+          taken.add(body.targetSlotId ?? body.slotId);
+          return json({ error: refused.error }, refused.status);
+        }
+      }
+      if (step[2] === 'notes')
+        Object.assign(row, {
+          noteTags: body.noteTags,
+          noteText: body.noteText.trim()
+        });
+      else
+        row.status =
+          {
+            arrive: 'arrived',
+            cancel: 'cancelled'
+          }[step[2]!] ?? 'confirmed';
+      return json(row);
+    }
     if (path === '/v1/bookings' && method === 'POST') {
       posted.push({ path, body });
       const refused = fails.shift();
+      if (refused?.error.reason === 'SLOT_TAKEN') taken.add(body.slotId);
       if (refused !== undefined)
         return json({ error: refused.error }, refused.status);
       return json(
@@ -190,7 +249,7 @@ export async function serve(page: Page, seed: Seed = {}) {
       json: { error: { code: 'NOT_FOUND' } }
     });
   });
-  return { contacts, rows, posted, reads };
+  return { contacts, rows, posted, reads, roster };
 }
 
 export async function open(page: Page, role: 'admin' | 'front' = 'front') {

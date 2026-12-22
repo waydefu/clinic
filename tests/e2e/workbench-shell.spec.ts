@@ -304,7 +304,7 @@ test('今日提醒彈窗：患者自己取消一列，按了換到找預約並�
 test.describe('線上資料', () => {
   test.use({ viewport: { width: 1280, height: 900 } });
 
-  async function openToday(page: Page) {
+  async function openToday(page: Page, role: 'admin' | 'front' = 'front') {
     await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
     const row = (id: string, name: string, time: string) =>
       visit(id, {
@@ -319,7 +319,7 @@ test.describe('線上資料', () => {
         row('appointment_b', '陳志豪', '16:00')
       ]
     });
-    await login(page, 'front', {
+    await login(page, role, {
       fresh: true,
       path: '/staff?internalTestBooking=1'
     });
@@ -328,6 +328,189 @@ test.describe('線上資料', () => {
   }
 
   const FIND = '#appointment-status-filter';
+
+  // #864 web-booking-modules-2：別的動作不能讓沒存的備註看起來像已存。
+  test('備註打好沒按儲存就按「到診」：字還在、還是沒存，收起來先問', async ({
+    page
+  }) => {
+    const { posted } = await openToday(page);
+    const card = page.locator(
+      '#today-list [data-appointment-card="appointment_a"]'
+    );
+    await openCard(card);
+    const note = card.locator('.appt-note-input');
+    await note.fill('晚到二十分');
+    await card.locator('[data-appointment-action="arrive"]').first().click();
+    const dialog = page.locator('.confirm-dialog[open]');
+    await dialog.locator('button').last().click();
+    await expect(page.locator('#status')).toContainText('已記錄到診');
+    await expect(note).toHaveValue('晚到二十分');
+
+    await page.keyboard.press('Escape');
+    await expect(dialog).toContainText('還沒存的內容');
+    await dialog.getByRole('button', { name: '繼續填' }).click();
+
+    // 存好之後（伺服器會去掉後面的空白）就不再問。
+    await note.fill('晚到二十分 ');
+    await card
+      .locator('.notes-form')
+      .getByRole('button', { name: '儲存' })
+      .click();
+    await expect(page.locator('#status')).toContainText('備註已更新');
+    await expect(note).toHaveValue('晚到二十分');
+    expect(posted.map((item) => item.path.split('/').pop())).toEqual([
+      'arrive',
+      'notes'
+    ]);
+    await note.press('Escape');
+    await expect(card).not.toHaveClass(/is-open/);
+    await expect(dialog).toHaveCount(0);
+  });
+
+  test('備註沒存時，取消預約先停下來說明，不會一起丟掉', async ({ page }) => {
+    const { posted } = await openToday(page);
+    const card = page.locator(
+      '#today-list [data-appointment-card="appointment_a"]'
+    );
+    await openCard(card);
+    const note = card.locator('.appt-note-input');
+    await note.fill('要輪椅');
+    await card.locator('[data-appointment-action="cancel"]').first().click();
+    const panel = card.locator('[data-appointment-form="cancel"]');
+    await panel.locator('[value="patient"]').check();
+    await panel.getByRole('button', { name: '取消預約' }).click();
+    await expect(panel.locator('[data-card-error]')).toContainText(
+      '備註還沒存'
+    );
+    await expect(note).toBeFocused();
+    expect(posted).toHaveLength(0);
+    await card
+      .locator('.notes-form')
+      .getByRole('button', { name: '儲存' })
+      .click();
+    await expect(page.locator('#status')).toContainText('備註已更新');
+    await panel.getByRole('button', { name: '取消預約' }).click();
+    await expect(page.locator('#status')).toContainText('已取消');
+    expect(posted.map((item) => item.path.split('/').pop())).toEqual([
+      'notes',
+      'cancel'
+    ]);
+  });
+
+  // #864 web-booking-modules-13、r1-web-7
+  test('取消與注意的面板：沒選就送出說清楚，關掉再開不留舊的紅字與字數', async ({
+    page
+  }) => {
+    await openToday(page);
+    const card = page.locator(
+      '#today-list [data-appointment-card="appointment_a"]'
+    );
+    await openCard(card);
+    await card.locator('[data-appointment-action="cancel"]').first().click();
+    const panel = card.locator('[data-appointment-form="cancel"]');
+    await panel.getByRole('button', { name: '取消預約' }).click();
+    const error = panel.locator('[data-card-error]');
+    await expect(error).toHaveText('請先選是客人要取消，還是診所要取消。');
+    await panel.getByRole('button', { name: '不要取消' }).click();
+    await card.locator('[data-appointment-action="cancel"]').first().click();
+    await expect(panel).toBeVisible();
+    await expect(error).toHaveText('');
+  });
+
+  // #864 web-booking-modules-3：收著的卡片再打開，要看得到別人剛寫的備註。
+  test('打到一半先收著，別人改了備註：再打開寫出現在的備註，自己打的還在', async ({
+    page
+  }) => {
+    const { rows } = await openToday(page);
+    await showPanel(page, 'appointments-section');
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_a"]'
+    );
+    await openCard(card);
+    const note = card.locator('.appt-note-input');
+    await note.fill('晚到二十分');
+    await page.locator('#appointment-search').fill('陳志豪');
+    await expect(card).toHaveCount(0);
+    await page.locator('#appointment-search').fill('');
+    await expect(card).not.toHaveClass(/is-open/);
+    rows[0]!.noteText = '要輪椅';
+    rows[0]!.startsAt = new Date('2030-10-16T15:30:00+08:00').toISOString();
+    await page.locator('#sync-refresh').click();
+    await expect(card).toContainText('15:30');
+    await openCard(card);
+    await expect(note).toHaveValue('晚到二十分');
+    await expect(card.locator('[data-card-updated]')).toHaveText(
+      '備註剛被改成「要輪椅」。你打的還沒存，按「儲存」會換掉它。'
+    );
+  });
+
+  test('卡片開著時這筆被取消：備註欄收掉，更正回來又看得到', async ({
+    page
+  }) => {
+    const { rows } = await openToday(page);
+    await showPanel(page, 'appointments-section');
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_a"]'
+    );
+    await openCard(card);
+    const notes = card.locator('.appt-notes');
+    const refresh = () => page.locator('#sync-refresh').click();
+    await expect(notes).toHaveCount(1);
+    rows[0]!.status = 'cancelled';
+    await refresh();
+    await expect(card).toContainText('已取消');
+    await expect(card).toHaveClass(/is-open/);
+    await expect(notes).toHaveCount(0);
+
+    rows[0]!.status = 'confirmed';
+    rows[0]!.noteText = '要輪椅';
+    await refresh();
+    await expect(notes).toHaveCount(1);
+    await expect(card.locator('.appt-note-input')).toHaveValue('要輪椅');
+  });
+
+  test('備註沒存就記未到：說明沒有存；更正回來，備註欄回來，那句收掉', async ({
+    page
+  }) => {
+    const { rows } = await openToday(page, 'admin');
+    await page.clock.setFixedTime(new Date('2030-10-16T15:40:00+08:00'));
+    for (const [step, status] of [
+      ['no-show', 'no_show'],
+      ['correct-no-show', 'confirmed']
+    ] as const)
+      await page.route(`**/v1/bookings/appointment_a/${step}`, (route) => {
+        rows[0]!.status = status;
+        return route.fulfill({ json: rows[0]! });
+      });
+    await showPanel(page, 'appointments-section');
+    await showPanel(page, 'appointments-section');
+    // 只看已約的：記未到之後，這一列會被篩掉。
+    await page.locator(FIND).selectOption('confirmed');
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_a"]'
+    );
+    const dialog = page.locator('.confirm-dialog[open]');
+    await openCard(card);
+    await card.locator('.appt-note-input').fill('要輪椅');
+    await card.locator('[data-appointment-action="no_show"]').click();
+    await dialog.getByRole('button', { name: '標記未到' }).click();
+    await expect(page.locator('#status')).toContainText('已標記未到');
+    await expect(card).toHaveCount(0);
+    await page.locator(FIND).selectOption('all');
+    await openCard(card);
+    const said = card.locator('[data-card-updated]');
+    await expect(card.locator('.appt-notes')).toHaveCount(0);
+    await expect(said).toContainText('剛才打的備註沒有存');
+
+    await card.locator('[data-appointment-action="correct_no_show"]').click();
+    await dialog.locator('select').selectOption('confirmed');
+    await dialog.getByRole('button', { name: '下一步' }).click();
+    await dialog.locator('select').selectOption('no_show_staff_error');
+    await dialog.getByRole('button', { name: '更正爽約' }).click();
+    await expect(page.locator('#status')).toContainText('已更正爽約');
+    await expect(card.locator('.appt-notes')).toHaveCount(1);
+    await expect(said).toBeHidden();
+  });
 
   test('「客人自己改期了」只列改期的那一筆，焦點跟過去，也能清除條件', async ({
     page

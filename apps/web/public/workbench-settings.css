@@ -624,6 +624,11 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   flex: 0 1 15rem;
 }
 
+/* 還沒選日期時沒有試算，不留一列空白。 */
+.st-biz .filter-bar > .result-summary:empty {
+  display: none;
+}
+
 .st-biz .event-panel > .section-description {
   margin-bottom: var(--space-md);
 }

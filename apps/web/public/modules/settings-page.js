@@ -3,7 +3,11 @@ import {
   readAnnouncementDraft,
   saveAnnouncement
 } from './announcement-transport.js';
-import { chineseDate, scheduleDraftDiff } from './schedule-draft-diff.js';
+import {
+  chineseDate,
+  exceptionText,
+  scheduleDraftDiff
+} from './schedule-draft-diff.js';
 import {
   renderAccounts,
   renderAudit,
@@ -109,6 +113,7 @@ function renderScheduleDock({ elements, state }) {
 let auditFilter = 'all';
 let announcementRevision;
 let announcementLoad;
+let announcementBefore; // 第一次讀之前欄位的樣子；讀失敗再讀時照舊拿它比。
 let announcementKey;
 
 const announcementFields = ({ elements }) => ({
@@ -162,10 +167,10 @@ function theirsBlock(ctx) {
   }
   return box;
 }
-function showTheirs(ctx, draft) {
+function showTheirs(ctx, draft, title = '別人剛存的公告') {
   const box = theirsBlock(ctx);
   const label = Object.assign(document.createElement('h3'), {
-    textContent: '別人剛存的公告'
+    textContent: title
   });
   const use = Object.assign(document.createElement('button'), {
     type: 'button',
@@ -213,10 +218,15 @@ function loadAnnouncement(ctx) {
   elements['announcement-form'].querySelector('[type="submit"]').disabled =
     announcementRevision === undefined;
   if (announcementLoad !== undefined) return;
+  announcementBefore ??= JSON.stringify(announcementFields(ctx));
   announcementLoad = readAnnouncementDraft()
     .then((draft) => {
       announcementRevision = draft.revision;
-      fillAnnouncement(ctx, draft);
+      // 還在讀的時候就開始打字：打的留著，存著的那一份放在下面給他看。
+      if (JSON.stringify(announcementFields(ctx)) === announcementBefore)
+        fillAnnouncement(ctx, draft);
+      else if (draft.title !== '' || draft.body !== '')
+        showTheirs(ctx, draft, '原本存著的公告');
       elements['announcement-form'].querySelector('[type="submit"]').disabled =
         false;
     })
@@ -400,28 +410,36 @@ export function bindSettingsPages(ctx) {
 
   elements['date-exception-form'].addEventListener('submit', async (event) => {
     event.preventDefault();
+    const kind = elements['exception-kind'].value;
+    const entry = {
+      date: elements['exception-date'].value,
+      kind,
+      intervals:
+        kind === 'extra_open'
+          ? [
+              {
+                startLocalTime: elements['exception-start'].value,
+                endLocalTime: elements['exception-end'].value
+              }
+            ]
+          : []
+    };
+    // 一天只有一種安排：換掉原本的要說出來，不能只說加好了。
+    const old = ctx.state.scheduleDraft.dateExceptions.find(
+      (item) => item.date === entry.date
+    );
+    const replaced =
+      old !== undefined && exceptionText(old) !== exceptionText(entry);
     await updateDraft(
       (draft) => {
-        const kind = elements['exception-kind'].value;
-        const entry = {
-          date: elements['exception-date'].value,
-          kind,
-          intervals:
-            kind === 'extra_open'
-              ? [
-                  {
-                    startLocalTime: elements['exception-start'].value,
-                    endLocalTime: elements['exception-end'].value
-                  }
-                ]
-              : []
-        };
         draft.dateExceptions = [
           ...draft.dateExceptions.filter((item) => item.date !== entry.date),
           entry
         ].sort((a, b) => a.date.localeCompare(b.date));
       },
-      '這一天加好了，還沒發布。',
+      replaced
+        ? `${chineseDate(entry.date)}原本的「${exceptionText(old)}」已換成「${exceptionText(entry)}」，還沒發布。`
+        : '這一天加好了，還沒發布。',
       'date-exception-form-status',
       event.submitter,
       '未加入草稿'
@@ -543,13 +561,27 @@ export function bindSettingsPages(ctx) {
       }))
     )
       return;
+    // 用起訖時間比對：確認框開著時背景可能換了草稿，舊的位置會刪到別段。
+    const sameSlot = (item) =>
+      item.startLocalTime === slot.startLocalTime &&
+      item.endLocalTime === slot.endLocalTime;
+    const inDay = (item) => item.weekday === weekday;
+    if (
+      weekly !== null &&
+      !ctx.state.scheduleDraft.weeklyAvailability
+        .find(inDay)
+        ?.intervals.some(sameSlot)
+    )
+      return message(
+        '這段已經不在了，請再看一次。',
+        'error',
+        'schedule-toolbar-status'
+      );
     await updateDraft(
       (draft) => {
         if (weekly !== null) {
-          const entry = draft.weeklyAvailability.find(
-            (item) => item.weekday === weekday
-          );
-          entry.intervals.splice(index, 1);
+          const entry = draft.weeklyAvailability.find(inDay);
+          entry.intervals = entry.intervals.filter((item) => !sameSlot(item));
           draft.weeklyAvailability = draft.weeklyAvailability.filter(
             (item) => item.intervals.length > 0
           );
@@ -607,9 +639,9 @@ export function bindSettingsPages(ctx) {
         );
       },
       failureMessage: (error) => {
-        // 有客人約在要關掉的時段：把伺服器說的時間留在發布列上，說明先改期或取消。
+        // 有客人約在要關掉的時段：把伺服器說的時間與怎麼處理留在發布列上。
         publishBlock = isOrphanError(error)
-          ? `還不能發布：有客人約在要關掉的時段，請先改期或取消。${error.message}`
+          ? `還不能發布：有客人約在要關掉的時段。${error.message}`
           : '';
         renderScheduleDock(ctx);
         return `未發布：${error.message}`;

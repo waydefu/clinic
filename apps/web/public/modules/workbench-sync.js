@@ -5,7 +5,8 @@ import { formatTime } from './ui-format.js';
 
 // 預約卡片裡打開的面板（改期、取消、注意、改回）也算：重畫會把它收掉。
 const OPEN_FORM = '[data-appointment-card] .appt-panel:not([hidden])';
-const FIELDS = '#today-list, #appointments, #follow-up-list, #contact-list';
+const FIELDS =
+  '#today-list, #appointments, #week-view, #follow-up-list, #contact-list';
 
 export function hasUnsentEdits(doc = document) {
   if (doc.activeElement?.matches?.('input, textarea, select')) return true;
@@ -115,13 +116,13 @@ function focusSelector(el) {
   if (el === null || el === document.body) return undefined;
   if (el.id !== '') return `#${CSS.escape(el.id)}`;
   const scope = el.parentElement?.closest(
-    '[data-appointment-card], [data-appointment-forms], form, [id]'
+    '[data-appointment-card], [data-appointment-forms], [data-contact-row], form, [id]'
   );
   if (scope == null) return undefined;
   const own = `${el.localName}${marks(el)}`;
   return `${scope.id === '' ? scope.localName + marks(scope) : `#${CSS.escape(scope.id)}`} ${own}`;
 }
-function keepFocus(redraw) {
+export function keepFocus(redraw) {
   const before = document.activeElement;
   const selector = focusSelector(before);
   redraw();

@@ -8,11 +8,14 @@ import {
   clearBusinessWriteIdempotencyKey,
   clearBusinessWriteIdempotencyKeys,
   getBusinessWriteIdempotencyKey,
+  monthAfter,
   observeBusinessAccessChanges,
   requestBusinessApi,
   requestFreshIdToken,
   requestPendingDeletionPage
 } from '../public/modules/business-view.js';
+import { calculateFormalOperationCheckpoint } from '../public/vendor/domain/business-delivery.js';
+import { resolveApprovedBusinessDeliveryPolicy } from '../public/vendor/domain/business-delivery-policy.js';
 
 function storage(csrf: string | null = 'csrf_test') {
   return {
@@ -23,6 +26,27 @@ function storage(csrf: string | null = 'csrf_test') {
 }
 
 afterEach(() => vi.useRealTimers());
+
+describe('formal launch preview', () => {
+  it('writes the same earliest final-payment date as the server, every day of a leap and a common year', () => {
+    const policy = resolveApprovedBusinessDeliveryPolicy(
+      'BD-POLICY-2026-11-24',
+      'internal_synthetic'
+    )!.milestones;
+    for (
+      let day = Date.UTC(2027, 0, 1);
+      day < Date.UTC(2029, 0, 1);
+      day += 86_400_000
+    ) {
+      const launchDate = new Date(day).toISOString().slice(0, 10);
+      expect(monthAfter(launchDate), launchDate).toBe(
+        calculateFormalOperationCheckpoint({ launchDate, policy })
+          .checkpointDate
+      );
+    }
+    expect(monthAfter('2030-01-31')).toBe('2030-02-28');
+  });
+});
 
 describe('business write idempotency keys', () => {
   afterEach(() => clearBusinessWriteIdempotencyKeys());
@@ -379,7 +403,52 @@ describe('requestBusinessApi', () => {
       storage: storage(),
       fetchImpl
     });
-    expect(fetchImpl.mock.calls[0]?.[1]?.signal).toBe(controller.signal);
+    const signal = fetchImpl.mock.calls[0]?.[1]?.signal as AbortSignal;
+    expect(signal.aborted).toBe(false);
+    controller.abort();
+    expect(signal.aborted).toBe(true);
+  });
+
+  // #864 web-other-modules-5
+  it('gives up on a request nobody answers after 30 seconds', async () => {
+    const deadline = new AbortController();
+    const timeout = vi
+      .spyOn(AbortSignal, 'timeout')
+      .mockReturnValue(deadline.signal);
+    const fetchImpl = vi.fn(
+      (_path: string, options: RequestInit) =>
+        new Promise((_, reject) => {
+          options.signal!.addEventListener('abort', () =>
+            reject(options.signal!.reason as Error)
+          );
+        })
+    );
+    const pending = requestBusinessApi('/v1/business-delivery/milestones', {
+      signal: new AbortController().signal,
+      storage: storage(),
+      fetchImpl
+    });
+    expect(timeout).toHaveBeenCalledWith(30_000);
+    deadline.abort(new DOMException('timed out', 'TimeoutError'));
+    await expect(pending).rejects.toMatchObject({ name: 'TimeoutError' });
+    timeout.mockRestore();
+  });
+
+  it('never takes an answer that broke off halfway for a finished one', async () => {
+    const answer = (error: Error) =>
+      requestBusinessApi('/v1/business-delivery/retention/archive', {
+        method: 'POST',
+        body: { patientId: 'patient_test_001' },
+        storage: storage(),
+        fetchImpl: vi.fn(() =>
+          Promise.resolve({ ok: true, json: () => Promise.reject(error) })
+        )
+      });
+    await expect(
+      answer(new DOMException('timed out', 'TimeoutError'))
+    ).rejects.toMatchObject({ name: 'TimeoutError' });
+    // 沒有內容的回應照舊當成空的。
+    await expect(answer(new SyntaxError('empty'))).resolves.toEqual({});
   });
 
   it('sends same-origin CSRF and fresh-token headers without persisting the token', async () => {
@@ -561,6 +630,30 @@ describe('requestPendingDeletionPage', () => {
 });
 
 describe('createBusinessWriteRunner pending line (F-1201-15)', () => {
+  // #864 web-other-modules-5
+  it('says why nothing happens while another write is still going', async () => {
+    const setStatus = vi.fn();
+    const api = vi.fn();
+    const run = createBusinessWriteRunner({
+      writeLock: { controller: new AbortController() },
+      isViewActive: () => true,
+      nextKey: () => 'key_1',
+      clearKey: vi.fn(),
+      setStatus,
+      api,
+      target: {} as never,
+      loadPendingDeletion: vi.fn()
+    });
+    // undefined＝這次沒有開始（呼叫端靠它分辨「沒做」和「失敗」）。
+    expect(
+      await run({ disabled: false }, 'archive', '/x', {
+        patientId: 'patient_wang_1'
+      })
+    ).toBeUndefined();
+    expect(setStatus).toHaveBeenCalledWith('上一個動作還在送出，請稍候。');
+    expect(api).not.toHaveBeenCalled();
+  });
+
   it('clears 正在重新登入… when the re-authentication is abandoned', async () => {
     const setStatus = vi.fn();
     const run = createBusinessWriteRunner({
@@ -1177,7 +1270,8 @@ describe('exports made earlier', () => {
     expect(buttons('開啟')).toHaveLength(1);
     expect(line()).toBe('合成匯出｜可下載');
     expect(readAgain.hidden).toBe(true);
-    expect(said()).toBe(1);
+    // 讀到了，狀態列也不再說讀不到。
+    expect(said()).toBe(0);
     // 清單之後重讀（例如剛建立另一筆）時，列上的狀態跟著更新。
     listed = '合成匯出｜已到期';
     readAgain.click();
