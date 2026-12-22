@@ -7,7 +7,11 @@ import {
   NOTICE_CHANNELS,
   PERMISSIONS
 } from './constants.js';
-import { followUpQueues, noticeMemory } from './contact-view-model.js';
+import {
+  followUpQueues,
+  itemNames,
+  noticeMemory
+} from './contact-view-model.js';
 import { phoneError, phoneHint, upsertPatient } from './patient-registry.js';
 import { hasPermission } from './permissions.js';
 import { dayText, slotWhen } from './slot-calendar.js';
@@ -60,8 +64,11 @@ let suggestion;
 // 接手日曆上手打的事件：{ candidateId, startsAt, read }。時間鎖定為事件的時間；
 // 預填的姓名電話只放在表單欄位裡，不進網址、瀏覽器儲存或 log，離開就清掉。
 let takeover;
-// 從看診紀錄約回診：{ sourceId, patientId, from }。
+// 從看診紀錄或「要聯絡的客人」約回診：{ patientId, name, phone, itemIds, itemLabel, from }。
+// 看診超過一週就不在 state.appointments 裡，所以要用的都帶著，不回頭去找來源。
 let followUp;
+// 「要聯絡的客人」按了約回診，等這一頁打開再帶進表單。
+let waiting;
 // 系統上線前來過、要補登的客人。
 let registering = false;
 // 使用者動過這張表單；程式帶入的不算。
@@ -310,12 +317,8 @@ function returningHtml(state) {
 }
 
 /** 已經知道是哪一位（從看診紀錄約回診）：一張卡，可以換一位。 */
-function knownHtml(state) {
-  const row = state.appointments.find((item) => item.id === followUp.sourceId);
-  const patient = state.patients?.find(
-    (item) => item.id === followUp.patientId
-  );
-  return `<div class="booking-row booking-known"><div><b>${escapeHtml(patient?.name ?? '這位客人')}</b>${telHtml(patient?.phone)}<p class="booking-hint">${wishHtml({ dueDate: followUp.from, itemLabel: row?.itemLabel })}</p></div><button class="button button-tertiary" type="button" data-booking-change>換一位</button></div>`;
+function knownHtml() {
+  return `<div class="booking-row booking-known"><div><b>${escapeHtml(followUp.name ?? '這位客人')}</b>${telHtml(followUp.phone)}<p class="booking-hint">${wishHtml({ dueDate: followUp.from, itemLabel: followUp.itemLabel })}</p></div><button class="button button-tertiary" type="button" data-booking-change>換一位</button></div>`;
 }
 
 const setHtml = (host, html) => {
@@ -404,7 +407,7 @@ function draw(ctx) {
     if (
       setHtml(
         returning,
-        followUp === undefined ? returningHtml(state) : knownHtml(state)
+        followUp === undefined ? returningHtml(state) : knownHtml()
       )
     ) {
       const source = returning.querySelector('#booking-source');
@@ -480,7 +483,7 @@ function clear(ctx) {
   const { elements } = ctx;
   round += 1;
   kind = 'initial';
-  slotId = suggestion = followUp = takeover = undefined;
+  slotId = suggestion = followUp = takeover = waiting = undefined;
   registering = touched = chose = false;
   elements['booking-form'].reset();
   for (const id of [...Object.keys(CHECKS), 'booking-consultant']) {
@@ -512,6 +515,10 @@ function showForm(ctx) {
 export function renderBookingPage(ctx, entered = false) {
   if (entered) showForm(ctx);
   draw(ctx);
+  if (!entered || waiting === undefined) return;
+  const row = waiting;
+  waiting = undefined;
+  void mayReplace(ctx).then((yes) => yes && fillFollowUp(ctx, row));
 }
 
 /** 月曆選到時段。 */
@@ -530,6 +537,7 @@ export function selectSlot(ctx, id) {
 
 /** 一般的「建立預約」：丟掉日曆或回診帶來的客人，自己填到一半的留著。 */
 export function openBooking(ctx, options) {
+  waiting = undefined;
   if (carried()) clear(ctx);
   ctx.open(options);
   showForm(ctx);
@@ -537,7 +545,7 @@ export function openBooking(ctx, options) {
 }
 
 /** 從別處帶客人進來之前：表單上有填到一半的內容就先問。 */
-const mayReplace = (ctx) =>
+const mayReplace = async (ctx) =>
   !touched ||
   ctx.confirm('建立預約那一頁還有填到一半的內容，打開這一筆會清掉它。', {
     confirmLabel: '清掉並打開',
@@ -558,35 +566,58 @@ function keepDraft(ctx) {
 
 /** 從看診紀錄約回診。 */
 export async function openFollowUp(ctx, sourceId) {
-  if (await mayReplace(ctx)) fillFollowUp(ctx, sourceId);
+  if (await mayReplace(ctx)) fillFollowUp(ctx, fromVisit(ctx.state, sourceId));
+}
+
+/** 從「要聯絡的客人」約回診：那一列就有全部的資料，換到這一頁時帶進表單。 */
+export function bookContact(row) {
+  waiting = {
+    patientId: row.target.id,
+    name: row.patient?.name,
+    phone: row.patient?.phone,
+    itemIds: row.serviceIds,
+    itemLabel: itemNames(row.serviceIds),
+    from: row.dueAt === undefined ? undefined : taipeiDate(row.dueAt)
+  };
+}
+
+/** 系統裡的看診紀錄 → 表單要帶的內容；沒有這筆或沒有回診指示時是 undefined。 */
+function fromVisit(state, sourceId) {
+  const source = state.appointments.find((item) => item.id === sourceId);
+  const decision = state.followUps.find(
+    (item) => item.appointmentId === sourceId
+  );
+  if (source === undefined || decision === undefined) return undefined;
+  const { name, phone } =
+    state.patients?.find((item) => item.id === source.patientId) ?? {};
+  return {
+    patientId: source.patientId,
+    name,
+    phone,
+    itemIds: source.itemIds,
+    itemLabel: source.itemLabel,
+    from: decision.dueDate
+  };
 }
 
 /**
  * 客人、看什麼、上次的告知方式先帶好。`keepTakeover`：接手日曆事件時在同一頁從名單選
  * 這位客人，鎖定的時間要留著；從別頁進來的一律不留，免得沾到另一位客人。
  */
-function fillFollowUp(ctx, sourceId, keepTakeover = false) {
-  const { elements, state } = ctx;
-  const source = state.appointments.find((item) => item.id === sourceId);
-  const decision = state.followUps.find(
-    (item) => item.appointmentId === sourceId
-  );
-  if (source === undefined || decision === undefined) return;
+function fillFollowUp(ctx, customer, keepTakeover = false) {
+  const { elements } = ctx;
+  if (customer === undefined) return;
   const carriedTakeover = keepTakeover ? takeover : undefined;
   clear(ctx);
   takeover = carriedTakeover;
   kind = 'follow_up';
-  followUp = {
-    sourceId,
-    patientId: source.patientId,
-    from: decision.dueDate
-  };
+  followUp = customer;
   for (const input of elements['booking-items'].querySelectorAll('input'))
     input.checked =
-      source.itemIds?.includes(input.dataset.bookingItem) === true;
+      customer.itemIds?.includes(input.dataset.bookingItem) === true;
   choose(
     elements['booking-notice-channel'],
-    noticeMemory.get(source.patientId)
+    noticeMemory.get(customer.patientId)
   );
   ctx.open();
   showForm(ctx);
@@ -860,8 +891,7 @@ async function submit(ctx, event) {
   const name =
     who === undefined
       ? elements['booking-name'].value.trim()
-      : (suggestion?.patientName ??
-        ctx.state.patients?.find((item) => item.id === who.patientId)?.name);
+      : (suggestion?.patientName ?? followUp?.name);
   const channel = checked(elements['booking-notice-channel']);
   const suggested = suggestion?.candidateId;
   const takenOver = takenCandidate(ctx.state);
@@ -886,6 +916,8 @@ async function submit(ctx, event) {
           (item) => item.slotId === bookedSlot.id && item.status === 'confirmed'
         );
         if (who !== undefined) noticeMemory.set(who.patientId, channel);
+        // 約好的客人不用再打：回到回診頁時重讀那份清單。
+        window.dispatchEvent(new CustomEvent('contacts:changed'));
         const noteLost = await ctx.noteSaveFailed();
         submitting = false;
         const same = round === mine;
@@ -981,7 +1013,7 @@ export function bindBookingPage(ctx) {
       if (pick !== null) {
         // 自己填過看什麼、備註這些欄位，選名單上的人會蓋掉：先問。
         if (chose && !(await mayReplace(ctx))) return;
-        fillFollowUp(ctx, pick.dataset.bookingPick, true);
+        fillFollowUp(ctx, fromVisit(ctx.state, pick.dataset.bookingPick), true);
         elements['booking-returning']
           .querySelector('[data-booking-change]')
           ?.focus();
