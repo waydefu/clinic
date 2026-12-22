@@ -18,12 +18,14 @@ import {
 import { reviewCard } from './support/calendar-review';
 import {
   CHECKS,
+  GOOD_BASICS,
   VIEWPORTS,
   attachProbes,
   debtFor,
   expectCell,
   expectDebtsSettled,
   measure,
+  measureBasics,
   type Check,
   type Debt,
   type ProbeRecord,
@@ -71,7 +73,7 @@ type State = {
   enter: (page: Page) => Promise<void>;
   anchor: (page: Page) => Locator;
   /** 只在某些視窗格存在的狀態（例如手機才有的設定選單）。 */
-  appliesTo?: (viewport: Viewport) => boolean;
+  appliesTo?: (viewport: { width: number }) => boolean;
   /** 離開這個狀態（關掉對話框、選單），讓下一個狀態從乾淨的畫面開始。 */
   leave?: (page: Page) => Promise<void>;
 };
@@ -118,13 +120,48 @@ async function walk(
         records,
         NOT_YET
       );
+      expect
+        .soft(
+          await measureBasics(page, surface.root),
+          `${surface.id}／${state.id} ${viewport.name}`
+        )
+        .toEqual(GOOD_BASICS);
       await state.leave?.(page);
     });
   }
   expectDebtsSettled(records, NOT_YET, surface.id, viewport.name, project);
 }
 
-const mobileWorkbench = (viewport: Viewport) => viewport.width <= 768;
+/** 桌機 1280：不套手機的 44px，只量不橫捲、控制項不被切、24px 與等寬數字。 */
+const DESKTOP = { name: 'D1280', width: 1280, height: 900 };
+
+async function walkDesktop(page: Page, surface: Surface) {
+  for (const state of surface.states) {
+    if (state.appliesTo !== undefined && !state.appliesTo(DESKTOP)) continue;
+    await test.step(`${surface.id}／${state.id}`, async () => {
+      await state.enter(page);
+      await expect(state.anchor(page)).toBeVisible();
+      const { overflow, clipped } = await measure(
+        page,
+        surface.root,
+        surface.minText
+      );
+      expect
+        .soft(
+          {
+            overflow: Math.max(0, overflow),
+            clipped,
+            ...(await measureBasics(page, surface.root))
+          },
+          `${surface.id}／${state.id} ${DESKTOP.name}`
+        )
+        .toEqual({ overflow: 0, clipped: [], ...GOOD_BASICS });
+      await state.leave?.(page);
+    });
+  }
+}
+
+const mobileWorkbench = ({ width }: { width: number }) => width <= 768;
 
 // ---------------------------------------------------------------- 預約頁
 
@@ -1003,3 +1040,307 @@ for (const viewport of VIEWPORTS) {
     });
   });
 }
+
+test.describe('桌機 1280', () => {
+  test.use({ viewport: { width: DESKTOP.width, height: DESKTOP.height } });
+
+  test('預約頁', ({ page }) => walkDesktop(page, booking));
+  test('工作臺', ({ page }) => walkDesktop(page, workbench));
+  test('日曆審核', async ({ page }) => {
+    const review: Review = {
+      signedIn: true,
+      candidates: [],
+      listFails: false,
+      decisionFails: false
+    };
+    await mockReview(page, review);
+    await walkDesktop(page, calendarSurface(review));
+  });
+});
+
+// ---------------------------------------------------------------- 預約狀態
+
+// 每一種狀態一位客人；時鐘停在 2030-10-16（三）14:00。
+const STATE_DAY = '2030-10-16';
+const STATE_ROWS: {
+  id: string;
+  name: string;
+  time: string;
+  status: string;
+  shown: string;
+  followUp?: boolean;
+  byPatient?: boolean;
+}[] = [
+  {
+    id: 'done',
+    name: '王美玲',
+    time: '12:00',
+    status: 'completed',
+    shown: '已完成'
+  },
+  {
+    id: 'back',
+    name: '張家豪',
+    time: '12:30',
+    status: 'completed',
+    shown: '要回診',
+    followUp: true
+  },
+  {
+    id: 'missed',
+    name: '李佩珊',
+    time: '13:00',
+    status: 'no_show',
+    shown: '未到'
+  },
+  {
+    id: 'late',
+    name: '劉建國',
+    time: '13:15',
+    status: 'confirmed',
+    shown: '還沒處理'
+  },
+  {
+    id: 'here',
+    name: '林志明',
+    time: '13:45',
+    status: 'arrived',
+    shown: '已到診'
+  },
+  {
+    id: 'booked',
+    name: '陳小安',
+    time: '15:00',
+    status: 'confirmed',
+    shown: '已約'
+  },
+  {
+    id: 'off',
+    name: '黃俊傑',
+    time: '16:00',
+    status: 'cancelled',
+    shown: '已取消'
+  },
+  {
+    id: 'self',
+    name: '吳淑芬',
+    time: '16:30',
+    status: 'cancelled',
+    shown: '客人取消',
+    byPatient: true
+  }
+];
+
+async function seedStates(page: Page) {
+  await page.clock.setFixedTime(new Date(`${STATE_DAY}T14:00:00+08:00`));
+  await login(page);
+  await createBooking(page);
+  await page.evaluate(
+    ([key, day, rows]) => {
+      const state = JSON.parse(window.localStorage.getItem(key)!);
+      const [patient] = state.patients;
+      const [source] = state.appointments;
+      const at = (time: string) =>
+        new Date(`${day}T${time}:00+08:00`).toISOString();
+      state.patients = rows.map((row, index) => ({
+        ...patient,
+        id: `patient_${row.id}`,
+        name: row.name,
+        phone: `091200000${index}`
+      }));
+      state.appointments = rows.map((row) => ({
+        ...source,
+        id: row.id,
+        slotId: `slot_${row.id}`,
+        patientId: `patient_${row.id}`,
+        startsAt: at(row.time),
+        status: row.status,
+        ...(row.byPatient ? { patientCancelledAt: at('10:00') } : {})
+      }));
+      state.followUps = rows
+        .filter((row) => row.followUp)
+        .map((row) => ({
+          id: `follow_${row.id}`,
+          appointmentId: row.id,
+          status: 'required',
+          decidedBy: 'admin',
+          dueDate: '2030-10-24'
+        }));
+      window.localStorage.setItem(key, JSON.stringify(state));
+    },
+    [STORAGE_KEY, STATE_DAY, STATE_ROWS] as const
+  );
+  await page.goto('/staff#overview');
+  await page.reload();
+  await settingsReady(page);
+}
+
+/** 看得見的狀態：字與圖示的線條。圖示小於 16px 或沒有字就是空字串。 */
+const readStatus = (host: Locator) =>
+  host.evaluate((element) => {
+    const mark = element.querySelector('.status-icon');
+    const svg = mark?.querySelector('svg');
+    const visible = (node: Element, least: number) => {
+      const rect = node.getBoundingClientRect();
+      return rect.width >= least && rect.height >= least;
+    };
+    return {
+      text: visible(element, 16) ? (element.textContent ?? '').trim() : '',
+      shape: svg && visible(svg, 16) ? svg.innerHTML : ''
+    };
+  });
+
+/** 每一種狀態都有字，也有自己的形狀：兩種狀態不能共用一個圖示。 */
+function expectOwnShapes(seen: Map<string, string>, where: string) {
+  for (const [text, shape] of seen)
+    expect(shape, `${where}：「${text}」沒有看得見的圖示`).not.toBe('');
+  expect(new Set(seen.values()).size, `${where}：有兩種狀態同一個圖示`).toBe(
+    seen.size
+  );
+}
+
+for (const width of [320, 390, 1280]) {
+  test.describe(`預約狀態不靠顏色 ${width}`, () => {
+    test.use({ viewport: { width, height: width === 320 ? 568 : 900 } });
+
+    test('今天、找預約、本週、回診：每一種狀態都有字和自己的形狀', async ({
+      page
+    }) => {
+      await seedStates(page);
+      const wide = async (where: string) =>
+        expect(
+          await page.evaluate(
+            () => document.documentElement.scrollWidth - window.innerWidth
+          ),
+          `${where} 不橫捲`
+        ).toBeLessThanOrEqual(0);
+
+      for (const theme of ['light', 'warm', 'dark']) {
+        await page.evaluate((name) => {
+          document.documentElement.dataset.theme = name;
+        }, theme);
+
+        for (const [panel, list] of [
+          ['overview', '#today-list'],
+          ['appointments-section', '#appointments']
+        ] as const) {
+          await showPanel(page, panel);
+          if (panel !== 'overview') await showAllAppointments(page);
+          const seen = new Map<string, string>();
+          for (const row of STATE_ROWS) {
+            const status = await readStatus(
+              page.locator(
+                `${list} [data-appointment-card="${row.id}"] .appt-status`
+              )
+            );
+            expect(status.text, `${panel} ${row.name}`).toBe(row.shown);
+            seen.set(status.text, status.shape);
+          }
+          expectOwnShapes(seen, `${panel} ${theme}`);
+          await wide(panel);
+        }
+
+        // 本週不畫已取消的。手機每列有字；桌機格子只放得下圖示，字在上面那一行。
+        await showPanel(page, 'week-section');
+        const week = new Map<string, string>();
+        for (const row of STATE_ROWS.filter(
+          ({ status }) => status !== 'cancelled'
+        )) {
+          const event = page.locator(`[data-week-event="${row.id}"]`);
+          await expect(event).toHaveAccessibleName(new RegExp(`${row.shown}$`));
+          const { shape } = await readStatus(event);
+          const word =
+            width === 1280
+              ? page.locator('.wk-key > li').filter({ hasText: row.shown })
+              : event.locator('.wk-status');
+          expect(await readStatus(word)).toEqual({ text: row.shown, shape });
+          week.set(row.shown, shape);
+        }
+        expectOwnShapes(week, `week ${theme}`);
+        // 並排的窄格（13:00 與 13:15 重疊）也看得到整個名字。
+        expect(
+          await page.locator('.wk-ev').evaluateAll((all) =>
+            all
+              .filter((button) => {
+                const range = document.createRange();
+                range.selectNodeContents(button.querySelector('.wk-ev-name')!);
+                const text = range.getBoundingClientRect();
+                const box = button.getBoundingClientRect();
+                return (
+                  text.bottom > box.bottom + 1 ||
+                  text.top < box.top - 1 ||
+                  text.right > box.right + 1
+                );
+              })
+              .map((button) => button.textContent)
+          )
+        ).toEqual([]);
+        await wide('week');
+
+        // 回診頁兩段各有自己的形狀，和清單上同一個狀態的圖示一樣。
+        await showPanel(page, 'follow-up-section');
+        for (const [row, shown] of [
+          ['[data-followup-row="done"]', '已完成'],
+          ['[data-followup-pending-row="back"]', '要回診']
+        ] as const)
+          expect(
+            (await readStatus(page.locator(`${row} .contact-why`))).shape
+          ).toBe(week.get(shown));
+        await wide('follow-up');
+      }
+    });
+  });
+}
+
+test('找預約的列、改期、刪除確認：同一天只有一種寫法', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedStates(page);
+  await showPanel(page, 'appointments-section');
+  await showAllAppointments(page);
+  const card = page.locator('#appointments [data-appointment-card="booked"]');
+  const when = '10月16日（三）15:00';
+  await expect(card.locator('.appt-when')).toHaveText(when);
+  // 狀態字長短不同，「打開」還是一樣寬、靠右對齊。
+  const buttons = await page
+    .locator('#appointments .appt-open')
+    .evaluateAll((all) =>
+      all.map((button) => {
+        const { left, right } = button.getBoundingClientRect();
+        return `${Math.round(left)}–${Math.round(right)}`;
+      })
+    );
+  expect(new Set(buttons).size).toBe(1);
+
+  await openCard(card);
+  await card.locator('[data-card-reschedule]').click();
+  await expect(card.locator('.slot-host-title')).toHaveText(
+    `改期：原本是 ${when}`
+  );
+  await card.locator('[data-reschedule-form] [data-card-panel-close]').click();
+  await card.locator('[data-appointment-action="delete"]').click();
+  await expect(page.locator('dialog.confirm-dialog')).toContainText(
+    `陳小安 ${when}`
+  );
+});
+
+for (const [file, panel, text] of [
+  ['week-page', 'week-section', '本週頁目前無法載入，請檢查網路後再試一次。'],
+  ['slot-pickers', 'booking-section', '月曆目前無法載入。']
+] as const)
+  test(`${file} 讀不到：寫一句話，報讀會唸，也有按鈕可以再試`, async ({
+    page
+  }) => {
+    await page.setViewportSize({ width: 320, height: 568 });
+    await page.route(new RegExp(`/modules/${file}[^/]*\\.js`), (route) =>
+      route.abort()
+    );
+    await login(page);
+    await showPanel(page, panel);
+    const alert = page.locator(`#${panel}`).getByRole('alert');
+    await expect(alert).toContainText(text);
+    await expect(
+      page
+        .locator(`#${panel}`)
+        .getByRole('button', { name: /重試|重新整理頁面/ })
+    ).toBeVisible();
+  });

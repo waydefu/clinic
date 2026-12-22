@@ -52,6 +52,8 @@ test.describe('桌機日期欄週曆', () => {
     // #week-view 自己不是捲動容器：時間軸跟著頁面往下捲。
     await expect(page.locator('.week-view')).toHaveCSS('overflow-y', 'visible');
     const range = page.locator('#week-range');
+    // 本週頁是用到才載入的：等日期寫上去再記，不然會記到空字串。
+    await expect(range).not.toBeEmpty();
     const first = await range.textContent();
     await expect(page.locator('#week-today')).toBeHidden();
     await page.locator('#week-next').click();
@@ -196,7 +198,7 @@ test.describe('行動版週檢視', () => {
       .getAttribute('aria-label');
     expect(label).toContain('測試患者甲');
     expect(label).toContain('初診');
-    expect(label).toContain('預約成立');
+    expect(label).toContain('已約');
   });
 
   test('鍵盤：Tab 走到的事件不被黏住的訊息或底部導覽蓋住，Enter 展開、Esc 收起並回到原處', async ({

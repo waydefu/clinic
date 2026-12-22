@@ -35,6 +35,7 @@ const paths = {
   me: '<circle cx="12" cy="8.5" r="3.7"/><path d="M5 19.5c.6-3.8 3-5.5 7-5.5s6.4 1.7 7 5.5"/>',
   late: '<path d="M12 3.8 21 19.5H3z"/><path d="M12 10v4.2M12 16.9v.1"/>',
   can: '<circle cx="12" cy="12" r="8.5"/><path d="m9 9 6 6M15 9l-6 6"/>',
+  self: '<circle cx="9.5" cy="8.5" r="3.5"/><path d="M3.5 19c.5-3.5 2.7-5 6-5 1 0 1.9.1 2.7.4M15 15l5 5M20 15l-5 5"/>',
   arrived:
     '<path d="M20.2 10.2A8.5 8.5 0 1 1 15.5 4.3"/><path d="m8.5 11.5 3.3 3.3L20.5 6"/>',
   noShow:

@@ -438,6 +438,8 @@
 }
 body {
   background: var(--canvas);
+  /* 時間、日期、電話的數字一樣寬，上下對得齊；整頁繼承，不用逐個元件寫。 */
+  font-variant-numeric: tabular-nums;
   margin: 0;
   min-width: 0;
   /* F-W12-27: avoid one-character last lines (inherited; headings keep their own balance). */
@@ -2179,7 +2181,6 @@ label:has(> input[type='radio']) {
   border-radius: var(--radius-sm);
   background: none;
   font: inherit;
-  font-variant-numeric: tabular-nums;
   cursor: pointer;
 }
 .slot-chip:hover {
