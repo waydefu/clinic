@@ -13,9 +13,18 @@ import {
   readCalendarPilotSessionCookie,
   roleForCalendarPilotEmail,
   tokenHasTotpSecondFactor,
-  type CalendarPilotSessionService
+  CalendarPilotSessionService
 } from './calendar-pilot-session.js';
-import { AuthenticationRequiredError } from '../platform/errors/api-error.js';
+import {
+  AuthenticationRequiredError,
+  DisabledAccountError,
+  ServiceUnavailableError
+} from '../platform/errors/api-error.js';
+import {
+  InMemoryDurableRateLimitStore,
+  type DurableRateLimitRecord
+} from '../platform/runtime/durable-rate-limit-store.js';
+import { WpB2RateLimiter } from '../platform/runtime/wp-b2-rate-limiter.js';
 
 function parseSetCookie(header: string): {
   readonly name: string;
@@ -306,6 +315,140 @@ describe('CAL-PILOT active-session UTC admission', () => {
         field === 'now' ? value : now
       )
     ).toBe(false);
+  });
+});
+
+describe('CAL-PILOT session check when the sign-in service answers with an error', () => {
+  const NOW = '2030-10-01T01:00:00.000Z';
+  const EMAIL = 'staff.fixture@example.test';
+
+  /** Runs one session check behind the real limiter and keeps its counters. */
+  async function check(call: 'verifySessionCookie' | 'getUser', cause: Error) {
+    const counts = new Map<string, DurableRateLimitRecord>();
+    const limiter = new WpB2RateLimiter(
+      new InMemoryDurableRateLimitStore(counts),
+      { now: () => Date.parse(NOW) }
+    );
+    const auth = {
+      verifySessionCookie: () =>
+        Promise.resolve({
+          uid: 'opaque_staff_fixture',
+          email: EMAIL,
+          email_verified: true,
+          auth_time: Date.parse(NOW) / 1000,
+          firebase: {
+            sign_in_provider: 'google.com',
+            sign_in_second_factor: 'totp'
+          }
+        }),
+      getUser: () => Promise.resolve({ disabled: false }),
+      [call]: () => Promise.reject(cause)
+    };
+    const service = new CalendarPilotSessionService(
+      auth as never,
+      {} as never,
+      { CALENDAR_PILOT_MANAGER_EMAILS: EMAIL }
+    );
+    const failure: unknown = await limiter
+      .authenticateAttempt({ ip: '192.0.2.1', identity: 'opaque' }, () =>
+        service.authenticate('opaque_cookie', NOW)
+      )
+      .then(
+        () => undefined,
+        (error: unknown) => error
+      );
+    return { failure, counted: [...counts.keys()] };
+  }
+
+  const sdkError = (code?: string, message = 'opaque_message') =>
+    Object.assign(new Error(message), code === undefined ? {} : { code });
+  const CALLS = ['verifySessionCookie', 'getUser'] as const;
+  const FAILURE_BUCKET = 'lookup_or_auth_failure:auth:opaque:192.0.2.1';
+
+  it.each(
+    CALLS.flatMap((call) =>
+      [
+        'auth/internal-error',
+        'app/network-error',
+        'app/network-timeout',
+        'auth/insufficient-permission',
+        undefined
+      ].map((code) => [call, code] as const)
+    )
+  )(
+    'answers 503 and counts no failure when %s fails with %s',
+    async (call, code) => {
+      const { failure, counted } = await check(call, sdkError(code));
+      expect(failure).toBeInstanceOf(ServiceUnavailableError);
+      expect(counted).toEqual([]);
+    }
+  );
+
+  it.each(
+    CALLS.flatMap((call) =>
+      [
+        'auth/session-cookie-expired',
+        'auth/session-cookie-revoked',
+        'auth/invalid-session-cookie',
+        'auth/id-token-expired',
+        'auth/id-token-revoked',
+        'auth/invalid-id-token',
+        'auth/argument-error',
+        'auth/user-not-found'
+      ].map((code) => [call, code] as const)
+    )
+  )(
+    'answers 401 and counts the failure when %s refuses with %s',
+    async (call, code) => {
+      const { failure, counted } = await check(call, sdkError(code));
+      expect(failure).toBeInstanceOf(AuthenticationRequiredError);
+      expect(failure).not.toBeInstanceOf(DisabledAccountError);
+      expect(counted).toContain(FAILURE_BUCKET);
+    }
+  );
+
+  it.each([
+    ['verifySessionCookie', 'AuthenticationRequiredError'],
+    ['getUser', 'DisabledAccountError']
+  ] as const)(
+    'refuses a disabled account reported by %s as %s and counts it',
+    async (call, name) => {
+      const { failure, counted } = await check(
+        call,
+        sdkError('auth/user-disabled')
+      );
+      expect(failure).toBeInstanceOf(AuthenticationRequiredError);
+      expect(failure).toHaveProperty('name', name);
+      expect(counted).toContain(FAILURE_BUCKET);
+    }
+  );
+
+  // firebase-admin reports these with the code of a refused cookie.
+  it.each([
+    'Error fetching public keys for Google certs: opaque_body',
+    'Error while making request: opaque_cause. Error code: ENOTFOUND'
+  ])(
+    'answers 503 when the public keys cannot be downloaded (%s)',
+    async (message) => {
+      const { failure, counted } = await check(
+        'verifySessionCookie',
+        sdkError('auth/argument-error', message)
+      );
+      expect(failure).toBeInstanceOf(ServiceUnavailableError);
+      expect(counted).toEqual([]);
+    }
+  );
+
+  it('answers 401 when a refusal only quotes such a message', async () => {
+    const { failure } = await check(
+      'verifySessionCookie',
+      sdkError(
+        'auth/argument-error',
+        'Firebase session cookie has incorrect "aud" (audience) claim. ' +
+          'Expected "a" but got "Error while making request: ".'
+      )
+    );
+    expect(failure).toBeInstanceOf(AuthenticationRequiredError);
   });
 });
 

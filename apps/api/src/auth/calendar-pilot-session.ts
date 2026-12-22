@@ -31,7 +31,8 @@ import {
 } from './calendar-pilot-session-gate-telemetry.js';
 import {
   AuthenticationRequiredError,
-  DisabledAccountError
+  DisabledAccountError,
+  ServiceUnavailableError
 } from '../platform/errors/api-error.js';
 import {
   BUSINESS_DELIVERY_COLLECTIONS,
@@ -277,6 +278,45 @@ function sdkDenial(error: unknown): never {
     throw new DisabledAccountError();
   }
   throw new AuthenticationRequiredError();
+}
+
+/** The SDK codes that say the presented session itself is not acceptable. */
+const SESSION_REFUSAL_CODES: ReadonlySet<unknown> = new Set([
+  'auth/session-cookie-expired',
+  'auth/session-cookie-revoked',
+  'auth/invalid-session-cookie',
+  'auth/id-token-expired',
+  'auth/id-token-revoked',
+  'auth/invalid-id-token',
+  'auth/argument-error',
+  'auth/user-not-found',
+  'auth/user-disabled'
+]);
+
+/**
+ * firebase-admin reports a failed public-key download as `auth/argument-error`
+ * and only its fixed opening words tell it apart. Matched at the start only: a
+ * refusal message can quote text from the cookie further on.
+ */
+const KEY_DOWNLOAD_FAILURE =
+  /^(?:Error fetching public keys|Error while making request: )/;
+
+/**
+ * For `authenticate`: throws 503 unless the SDK error is a refusal of the
+ * session. It only picks the status; the caller must still refuse afterwards.
+ */
+function assertSessionRefusal(error: unknown): void {
+  const { code, message } = (error ?? {}) as {
+    readonly code?: unknown;
+    readonly message?: unknown;
+  };
+  if (
+    !SESSION_REFUSAL_CODES.has(code) ||
+    (code === 'auth/argument-error' &&
+      typeof message === 'string' &&
+      KEY_DOWNLOAD_FAILURE.test(message))
+  )
+    throw new ServiceUnavailableError();
 }
 
 /** Firestore reports an update to a missing document as gRPC NOT_FOUND. */
@@ -576,7 +616,8 @@ export class CalendarPilotSessionService {
     if (cookieValue.trim() === '') throw new AuthenticationRequiredError();
     const decoded = await this.auth
       .verifySessionCookie(cookieValue, true)
-      .catch(() => {
+      .catch((error: unknown) => {
+        assertSessionRefusal(error);
         throw new AuthenticationRequiredError();
       });
     proofLifetime(decoded, now);
@@ -589,7 +630,12 @@ export class CalendarPilotSessionService {
       decoded.firebase?.sign_in_provider !== 'google.com'
     )
       throw new AuthenticationRequiredError();
-    const user = await this.auth.getUser(decoded.uid).catch(sdkDenial);
+    const user = await this.auth
+      .getUser(decoded.uid)
+      .catch((error: unknown) => {
+        assertSessionRefusal(error);
+        return sdkDenial(error);
+      });
     if (user.disabled) throw new DisabledAccountError();
 
     const sessionId = digest(cookieValue);
