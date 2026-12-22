@@ -1,6 +1,7 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
+import { expect, test } from './support/test';
 import { chooseCalendarSlot, login, showPanel } from './support/workbench';
 import {
   OPENED,

@@ -1,9 +1,10 @@
-import { expect, test, type Page } from '@playwright/test';
+import type { Page } from '@playwright/test';
 
 import {
   initialState,
   storageKey
 } from '../../apps/web/public/modules/state-schema.js';
+import { expect, test } from './support/test';
 import { chooseNationality, fillBirthDate } from './support/patient';
 import {
   chooseCalendarSlot,
