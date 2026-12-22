@@ -1144,7 +1144,8 @@ export class GoogleCalendarClient
     return new CalendarError(
       `Calendar ${operation} failed (${status}).`,
       transient || accessFault,
-      accessFault
+      // This reason is about one event, not the whole calendar.
+      accessFault && reason !== 'forbiddenForNonOrganizer'
     );
   }
 }
