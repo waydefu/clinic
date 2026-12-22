@@ -1551,7 +1551,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^\/modules\/(?:calendar-export|confirm-dialog|patient-booking-cards|patient-contact)(?:\.[a-f0-9]+)?\.js$/.test(
+          /^\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact)(?:\.[a-f0-9]+)?\.js$/.test(
             target.pathname
           )
         );

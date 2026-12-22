@@ -213,20 +213,23 @@ export type SafeRouteFamily =
 
 export type ProbeResult = 'ok' | 'unavailable' | 'not_probed';
 
+/** A signal nothing measures yet. It is never read as fine. */
+export type Probed<T> = T | 'not_probed';
+
 export interface OperationalHealthInput {
   readonly processAlive: boolean;
   readonly firestore: ProbeResult;
   readonly calendarAdapter: ProbeResult;
   readonly requiredConfigPresent: boolean;
   readonly bookingGateEnabled: boolean;
-  readonly outboxDeadLetterCount: number;
-  readonly outboxOldestAgeSeconds: number;
-  readonly candidateBacklog: number;
-  readonly calendarSyncStale: boolean;
-  readonly calendarGoneRecoveryNeeded: boolean;
-  readonly backupFailed: boolean;
-  readonly iamAlertIntegrated: boolean;
-  readonly workerDegraded: boolean;
+  readonly outboxDeadLetterCount: Probed<number>;
+  readonly outboxOldestAgeSeconds: Probed<number>;
+  readonly candidateBacklog: Probed<number>;
+  readonly calendarSyncStale: Probed<boolean>;
+  readonly calendarGoneRecoveryNeeded: Probed<boolean>;
+  readonly backupFailed: Probed<boolean>;
+  readonly iamAlertIntegrated: Probed<boolean>;
+  readonly workerDegraded: Probed<boolean>;
 }
 
 export type OperationalStatus = 'healthy' | 'degraded' | 'unhealthy';
@@ -250,6 +253,23 @@ function check(
   status: OperationalCheck['status']
 ): OperationalCheck {
   return { id, status };
+}
+
+function probed<T>(
+  value: Probed<T>,
+  isBad: (measured: T) => boolean,
+  bad: 'degraded' | 'unhealthy' = 'degraded'
+): OperationalCheck['status'] {
+  if (value === 'not_probed') return 'unknown';
+  return isBad(value) ? bad : 'ok';
+}
+
+function calendarSyncStatus(
+  input: OperationalHealthInput
+): OperationalCheck['status'] {
+  const signals = [input.calendarSyncStale, input.calendarGoneRecoveryNeeded];
+  if (signals.includes(true)) return 'degraded';
+  return signals.includes('not_probed') ? 'unknown' : 'ok';
 }
 
 export function evaluateOperationalHealth(
@@ -277,32 +297,35 @@ export function evaluateOperationalHealth(
     check('booking_gate', input.bookingGateEnabled ? 'ok' : 'disabled'),
     check(
       'outbox_dead_letter',
-      input.outboxDeadLetterCount > 0 ? 'degraded' : 'ok'
+      probed(input.outboxDeadLetterCount, (count) => count > 0)
     ),
     check(
       'outbox_age',
-      input.outboxOldestAgeSeconds >= OUTBOX_AGE_ALERT_SECONDS
-        ? 'degraded'
-        : 'ok'
+      probed(
+        input.outboxOldestAgeSeconds,
+        (seconds) => seconds >= OUTBOX_AGE_ALERT_SECONDS
+      )
     ),
     check(
       'candidate_backlog',
-      input.candidateBacklog >= CANDIDATE_BACKLOG_ALERT_THRESHOLD
-        ? 'degraded'
-        : 'ok'
+      probed(
+        input.candidateBacklog,
+        (backlog) => backlog >= CANDIDATE_BACKLOG_ALERT_THRESHOLD
+      )
     ),
+    check('calendar_sync', calendarSyncStatus(input)),
     check(
-      'calendar_sync',
-      input.calendarSyncStale || input.calendarGoneRecoveryNeeded
-        ? 'degraded'
-        : 'ok'
+      'backup',
+      probed(input.backupFailed, (failed) => failed, 'unhealthy')
     ),
-    check('backup', input.backupFailed ? 'unhealthy' : 'ok'),
     check(
       'iam_alert_integration',
-      input.iamAlertIntegrated ? 'ok' : 'degraded'
+      probed(input.iamAlertIntegrated, (integrated) => !integrated)
     ),
-    check('worker', input.workerDegraded ? 'degraded' : 'ok')
+    check(
+      'worker',
+      probed(input.workerDegraded, (degraded) => degraded)
+    )
   ];
 
   const liveness: 'alive' | 'dead' = input.processAlive ? 'alive' : 'dead';
@@ -314,7 +337,10 @@ export function evaluateOperationalHealth(
       : 'not_ready';
 
   const unhealthy = checks.some((item) => item.status === 'unhealthy');
-  const degraded = checks.some((item) => item.status === 'degraded');
+  // Unknown is not healthy: nobody looked.
+  const degraded = checks.some(
+    (item) => item.status === 'degraded' || item.status === 'unknown'
+  );
   const status: OperationalStatus = !input.processAlive
     ? 'unhealthy'
     : unhealthy
@@ -362,11 +388,17 @@ export function firingImmediateAlerts(
     counts.bookingTransactionFailure >= BOOKING_WRITE_FAILURE_ALERT_THRESHOLD
   )
     firing.push('persistent_firestore_transaction_failure');
-  if (input.backupFailed || (counts && counts.backupFailure >= 1))
+  if (input.backupFailed === true || (counts && counts.backupFailure >= 1))
     firing.push('backup_failure');
-  if (input.outboxDeadLetterCount >= DEAD_LETTER_ALERT_THRESHOLD)
+  if (
+    input.outboxDeadLetterCount !== 'not_probed' &&
+    input.outboxDeadLetterCount >= DEAD_LETTER_ALERT_THRESHOLD
+  )
     firing.push('outbox_dead_letter');
-  if (input.outboxOldestAgeSeconds >= OUTBOX_AGE_ALERT_SECONDS)
+  if (
+    input.outboxOldestAgeSeconds !== 'not_probed' &&
+    input.outboxOldestAgeSeconds >= OUTBOX_AGE_ALERT_SECONDS
+  )
     firing.push('excessive_outbox_age');
   if (counts && counts.iamSetIamPolicy >= 1) firing.push('iam_setiampolicy');
   if (counts && counts.authFailure >= AUTH_SPIKE_ALERT_THRESHOLD)

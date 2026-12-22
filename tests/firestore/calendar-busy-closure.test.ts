@@ -344,6 +344,36 @@ describe('adopting a Google busy event closes that time for customers', () => {
     expect(await closuresOf()).toEqual([]);
   });
 
+  it('names the date when the published hours already hold an overlapping extra opening', async () => {
+    await publishFirst();
+    // Published before overlaps were refused, so it is written directly.
+    await db
+      .collection(BOOKING_COLLECTIONS.schedules)
+      .doc('current')
+      .update({
+        'schedule.dateExceptions': [
+          {
+            date: '2030-01-02',
+            kind: 'extra_open',
+            intervals: [{ startLocalTime: '20:00', endLocalTime: '21:00' }]
+          }
+        ]
+      });
+    await seedCandidate({
+      id: 'cand_overlap',
+      kind: 'create_block',
+      startsAt: NOON,
+      endsAt: ONE_PM
+    });
+
+    await expect(adopt('cand_overlap')).rejects.toMatchObject({
+      reason: 'SCHEDULE_INTERVALS_OVERLAP',
+      detail:
+        '2030/01/02（三）的加開時段和平常的營業時間重疊，先到「營業時間」調整並發布，再回來採用。'
+    });
+    expect((await published()).publishedVersion).toBe(1);
+  });
+
   it('refuses a busy event while no schedule is published, but takes a deletion', async () => {
     await seedCandidate({
       id: 'cand_early',

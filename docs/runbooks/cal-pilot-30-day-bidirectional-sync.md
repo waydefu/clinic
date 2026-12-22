@@ -141,6 +141,7 @@ metadata，不猜下一個版本、不重新選最新版本。resource 的容器
 3. 以短期 `run.invoker` 與隔離的 CLI 設定執行 API／私人 Worker synthetic smoke；
    完成後撤銷測試登入與 IAM binding。
 4. 將流量切到精確 revision，更新 Scheduler 私人 URL，但仍保持 paused。
+   `scripts/cal-pilot-release.ps1` 不會暫停排程，只在最後恢復它；開始前要先自己暫停。
 5. seed A01～A30、兩個 opaque source summary 與 30 天到期 kill switch。
 6. 先部署 Firebase Auth Google provider、Firestore deny-all rules 與 indexes，再發布
    `cal-pilot` 30 天 Hosting preview。
