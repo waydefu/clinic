@@ -7,11 +7,14 @@ import {
   clearBusinessWriteIdempotencyKey,
   clearBusinessWriteIdempotencyKeys,
   getBusinessWriteIdempotencyKey,
+  monthAfter,
   observeBusinessAccessChanges,
   requestBusinessApi,
   requestFreshIdToken,
   requestPendingDeletionPage
 } from '../public/modules/business-view.js';
+import { calculateFormalOperationCheckpoint } from '../public/vendor/domain/business-delivery.js';
+import { resolveApprovedBusinessDeliveryPolicy } from '../public/vendor/domain/business-delivery-policy.js';
 
 function storage(csrf: string | null = 'csrf_test') {
   return {
@@ -22,6 +25,27 @@ function storage(csrf: string | null = 'csrf_test') {
 }
 
 afterEach(() => vi.useRealTimers());
+
+describe('formal launch preview', () => {
+  it('writes the same earliest final-payment date as the server, every day of a leap and a common year', () => {
+    const policy = resolveApprovedBusinessDeliveryPolicy(
+      'BD-POLICY-2026-11-24',
+      'internal_synthetic'
+    )!.milestones;
+    for (
+      let day = Date.UTC(2027, 0, 1);
+      day < Date.UTC(2029, 0, 1);
+      day += 86_400_000
+    ) {
+      const launchDate = new Date(day).toISOString().slice(0, 10);
+      expect(monthAfter(launchDate), launchDate).toBe(
+        calculateFormalOperationCheckpoint({ launchDate, policy })
+          .checkpointDate
+      );
+    }
+    expect(monthAfter('2030-01-31')).toBe('2030-02-28');
+  });
+});
 
 describe('business write idempotency keys', () => {
   afterEach(() => clearBusinessWriteIdempotencyKeys());

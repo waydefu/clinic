@@ -51,7 +51,7 @@ if (BUSINESS_EXPORT_ROLE === undefined)
 // spec as CommonJS and cannot import that script (it uses import.meta), so
 // check-performance-budget.test.mjs pins these two lines to its constants.
 const CALENDAR_SESSION_GZIP_CEILING_BYTES = 68 * 1024;
-const BUSINESS_TAB_GZIP_CEILING_BYTES = 14 * 1024;
+const BUSINESS_TAB_GZIP_CEILING_BYTES = 14 * 1024 + 200;
 
 type BusinessListenerSnapshot = Record<
   'beauessence:workbench-access-change' | 'hashchange' | 'pagehide',
@@ -425,6 +425,16 @@ test.describe('商務與驗收工作區', () => {
     await page.getByRole('link', { name: '用量與匯出' }).click();
     await expect(page.locator('#business-section')).toContainText('月用量');
     await expect(page.locator('#business-availability')).toHaveText('');
+
+    // 上線日確認後不能更正：一選日期就寫出會算成哪一天。
+    const launch = page.getByLabel('正式上線日');
+    const preview = page.locator('#business-section form', { has: launch });
+    await launch.fill('2030-01-31');
+    await expect(preview).toContainText(
+      '尾款最早 2030-02-28 可確認，維護費從確認尾款的隔天起算。'
+    );
+    await launch.fill('');
+    await expect(preview).not.toContainText('尾款最早');
 
     await page.getByLabel('尾款證據編號').fill('evidence_synthetic_007');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();

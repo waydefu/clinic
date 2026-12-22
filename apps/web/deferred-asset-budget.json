@@ -4,8 +4,8 @@
     "justification": "員工登入／日曆審核 client（calendar-pilot-client.js、calendar-pilot.css、modules/calendar-pilot-authority.js）的傳遞閉包扣掉 /index.html initial；server 模式工作臺開機即載入。66 KiB 為 main 實測 57,530 B、C（#659）縮減後約 59.1 KB，加第 4 波 CAL-UI-2 的 4 KiB 額度約 63.2 KB 再取整，見 PERF-DEFERRED-BUDGET-2026-12-02。2026-12-21 U2d 登入頁改白話後實測 67,583 B（只剩 1 B），負責人核准放寬到 68 KiB（69,632 B），見 PERF-CALENDAR-SESSION-2026-12-21。"
   },
   "businessTab": {
-    "budgetBytes": 14336,
-    "justification": "商務分頁首次選取才載入的 modules/business-view.js、modules/business-reauth.js 傳遞閉包，扣掉 initial 與日曆 session 桶。14 KiB 為 main 實測 12,071 B 加餘裕（剩約 2.2 KB），見 PERF-DEFERRED-BUDGET-2026-12-02。"
+    "budgetBytes": 14536,
+    "justification": "商務分頁首次選取才載入的 modules/business-view.js、modules/business-reauth.js 傳遞閉包，扣掉 initial 與日曆 session 桶。14 KiB 為 main 實測 12,071 B 加餘裕（剩約 2.2 KB），見 PERF-DEFERRED-BUDGET-2026-12-02。2026-12-23 加「正式上線日」的試算（尾款最早可確認日、維護費起算日）後實測 14,519 B，負責人核准放寬 200 B，見 PERF-BUSINESS-TAB-2026-12-23。"
   },
   "calendarOnDemand": {
     "budgetBytes": 8704,
@@ -21,6 +21,6 @@
   },
   "staffStepUp": {
     "budgetBytes": 7168,
-    "justification": "員工驗證碼（modules/staff-step-up.js：輸入驗證碼的對話框與商務區的設定區塊）：伺服器回答是新模式、或網址是負責人給的設定連結時，才由工作臺載入，交給刪除預約與商務分頁共用；舊模式不載入。實測 6,583 B 加約 9% 餘裕；商務桶 14,336 B 不因此調高，見 PERF-STAFF-STEP-UP-2026-12-21。"
+    "justification": "員工驗證碼（modules/staff-step-up.js：輸入驗證碼的對話框與商務區的設定區塊）：伺服器回答是新模式、或網址是負責人給的設定連結時，才由工作臺載入，交給刪除預約與商務分頁共用；舊模式不載入。實測 6,583 B 加約 9% 餘裕；商務桶不因此調高，見 PERF-STAFF-STEP-UP-2026-12-21。"
   }
 }

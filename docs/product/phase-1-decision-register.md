@@ -756,6 +756,17 @@
 - 往後再放寬，需另立一條帶日期的條目。
 - Status: approved
 
+## PERF-BUSINESS-TAB-2026-12-23：商務桶放寬 200 B
+
+決策人：負責人（2026-12-23）。對「商務頁下載量上限要不要放寬約 200 位元組來放上線日試算」的答覆，原話：「放寬」。未另提供 approval ID，不另造。本條依 `PERF-DEFERRED-BUDGET-2026-12-02` 最後一句另立帶日期的條目；不授權部署、雲端操作或真實資料。
+
+- **內容**：`apps/web/deferred-asset-budget.json` 的 `businessTab` 從 14,336 B 改為 14,536 B；腳本常數 `BUSINESS_TAB_GZIP_BUDGET_BYTES` 從 `14 * KIB` 改為 `14 * KIB + 200`。雙鑰匙設計不變（json 只能更嚴）。
+- **原因**：確認「正式上線日」之後不能更正。選日期時先寫出尾款最早可確認日與維護費起算日，年份或月份選錯才看得出來。加上後實測 14,519 B，原上限只剩 14 B。
+- **代價**：打開商務頁的人最多多下載 200 B；不開商務頁的人沒有影響。
+- **不變**：日曆 session 69,632 B、`calendarOnDemand` 8,704 B、`calendarNotices` 2,048 B、`signIn` 11,264 B、`staffStepUp` 7,168 B，以及首屏與其他頁面的預算。試算只給人看，日期與費用仍以伺服器算的為準。
+- 往後再放寬，需另立一條帶日期的條目。
+- Status: approved
+
 ## PHASE1-ART-STANDARD-2026-12-02：美術與版面標準重訂、舊美術技能刪除、手機版細項
 
 決策人：負責人（2026-12-02）。原話見 `PHASE1-FIX-PLAN-DECISIONS-2026-12-02` D7、D9、D10、D12 的「全照建議開工」；未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。

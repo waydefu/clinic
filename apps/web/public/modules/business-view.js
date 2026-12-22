@@ -450,6 +450,14 @@ function monthStatus(data) {
   return box;
 }
 
+/** 下個月的同一天；沒有那一天就是月底（同伺服器算尾款最早可確認日的方式）。 */
+export function monthAfter(day) {
+  const [year, month, date] = day.split('-');
+  const next = new Date(Date.UTC(year, month, date));
+  if (next.getUTCDate() !== Number(date)) next.setUTCDate(0);
+  return next.toISOString().slice(0, 10);
+}
+
 function milestoneText(value) {
   const status = MILESTONE_STATUS_LABELS[value.status] ?? '狀態需人工確認';
   if (value.startDate && value.endExclusiveDate)
@@ -944,8 +952,17 @@ export function initializeBusinessView({
         const launchDate = input('date', 'launchDate');
         const evidenceRef = evidenceInput();
         const submit = submitButton('重新登入並確認正式上線日');
+        // 確認後不能更正：先寫出會算成哪一天，年份或月份選錯才看得出來。
+        const preview = element('p', 'result-summary');
+        launchDate.addEventListener('input', () => {
+          const day = launchDate.value;
+          preview.textContent =
+            day &&
+            `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。`;
+        });
         form.append(
           makeField('正式上線日', launchDate, '確認後不能更正。'),
+          preview,
           makeField(EVIDENCE_LABEL, evidenceRef),
           submit
         );

@@ -50,7 +50,8 @@ const KIB = 1024;
 // The calendar client loads at workbench boot in server mode; only the business
 // tab chunks are truly deferred until the tab is selected.
 export const CALENDAR_SESSION_GZIP_BUDGET_BYTES = 68 * KIB;
-export const BUSINESS_TAB_GZIP_BUDGET_BYTES = 14 * KIB;
+// 14 KiB 加 200 B：上線日試算，見 PERF-BUSINESS-TAB-2026-12-23。
+export const BUSINESS_TAB_GZIP_BUDGET_BYTES = 14 * KIB + 200;
 // 維護者頁與修正格式抽屜：第一次用到才載入，不算進日曆 session。
 export const CALENDAR_ON_DEMAND_GZIP_BUDGET_BYTES = 12 * KIB;
 // 審核頁最上面的通知區（沒送到的、要看一下的）：有東西要列才載入。

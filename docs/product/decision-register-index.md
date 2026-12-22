@@ -58,6 +58,7 @@
 | PERF-CALENDAR-NOTICES-2026-12-18：日曆審核頁的通知區另立一桶 | 2026-12-18 | （未標 Status） |
 | PERF-STAFF-STEP-UP-2026-12-21：員工驗證碼的對話框與設定區塊另立一桶 | 2026-12-21 | （未標 Status） |
 | PERF-CALENDAR-SESSION-2026-12-21：日曆 session 桶放寬到 68 KiB | 2026-12-21 | approved |
+| PERF-BUSINESS-TAB-2026-12-23：商務桶放寬 200 B | 2026-12-23 | approved |
 | PHASE1-ART-STANDARD-2026-12-02：美術與版面標準重訂、舊美術技能刪除、手機版細項 | 2026-12-02 | approved（D7、D9、D10、D12 為負責人 2026-12-02 逐項核准；768 寬依已核准的修補規劃 v3.1；標準本身與刪除範圍依標準裁決，隨本 PR 經 repo 審查採用） |
 | 2026-11-23 RC 剩餘項目負責人決定（B-35／B-25／B-20／RC-04） | 2026-11-23 | （未標 Status） |
 | PATIENT-LOOKUP-RESULT-DISPLAY-2026-12-09：患者查詢結果先顯示遮罩姓名與回診指示 | 2026-12-09 | （未標 Status） |
