@@ -1745,6 +1745,12 @@ test.describe('患者線上預約', () => {
       (key) => localStorage.getItem(key),
       STORAGE_KEY
     );
+    // 電話漏填：錯誤與原本的格式提示都要連著。
+    await page.locator('#booking-lookup-form button[type="submit"]').click();
+    await expect(page.locator('#booking-lookup-phone')).toHaveAttribute(
+      'aria-describedby',
+      'booking-lookup-status booking-lookup-phone-hint'
+    );
     await page.locator('#booking-lookup-phone').fill('0922555666');
     await page.locator('#booking-lookup-form button[type="submit"]').click();
     // booking-8：漏填在本地指出是哪一欄，設 aria-invalid 並把焦點移過去。

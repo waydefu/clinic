@@ -82,7 +82,7 @@ export function limitOnlinePanels(doc = document) {
   hide('#accounts-section .governance-grid');
   describe(
     '#accounts-section .section-description',
-    `員工帳號停用與刪除授權碼：${SETTLED_BY_ADMIN}`
+    `員工帳號停用：${SETTLED_BY_ADMIN}`
   );
   // 公告線上由主管自己存（announcement-transport）；維護時間線上仍由系統管理者設定。
   // 更新紀錄與清除測試資料只動這台瀏覽器，線上沒有用處。

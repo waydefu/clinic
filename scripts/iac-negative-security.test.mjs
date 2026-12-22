@@ -79,6 +79,11 @@ export function scanTerraformModule(module, source) {
   const violations = [];
   for (const { type, name, body } of resourceBlocks(source)) {
     const id = `${module}/${type}.${name}`;
+    // Binding and policy resources replace whole member lists; none is used,
+    // so any of them is refused outright.
+    if (/_iam_(?:binding|policy)$/.test(type)) {
+      violations.push(`${id}: authoritative IAM resource`);
+    }
     const roles = [...body.matchAll(/"(roles\/[A-Za-z0-9_.]+)"/g)].map(
       (m) => m[1]
     );
@@ -183,6 +188,36 @@ resource "google_cloud_run_v2_service" "wide" {
       'fixture/google_project_iam_member.admin: unaccepted project-wide storage role roles/storage.objectAdmin',
       'fixture/google_project_iam_member.store: unaccepted project-wide storage role roles/storage.objectViewer',
       'fixture/google_cloud_run_v2_service.wide: INGRESS_TRAFFIC_ALL'
+    ]);
+  });
+
+  it.each([
+    ['single-line list', 'members = ["allUsers"]'],
+    [
+      'multi-line list',
+      `members = [
+    "serviceAccount:x@y.iam.gserviceaccount.com",
+    "allAuthenticatedUsers"
+  ]`
+    ]
+  ])('rejects authoritative IAM resources, %s', (_form, members) => {
+    const source = `
+resource "google_cloud_run_v2_service_iam_binding" "open" {
+  role = "roles/run.invoker"
+  ${members}
+}
+resource "google_project_iam_binding" "store" {
+  role = "roles/storage.objectViewer"
+  ${members}
+}
+resource "google_storage_bucket_iam_policy" "whole" {
+  policy_data = data.google_iam_policy.any.policy_data
+}
+`;
+    expect(scanTerraformModule('fixture', source)).toEqual([
+      'fixture/google_cloud_run_v2_service_iam_binding.open: authoritative IAM resource',
+      'fixture/google_project_iam_binding.store: authoritative IAM resource',
+      'fixture/google_storage_bucket_iam_policy.whole: authoritative IAM resource'
     ]);
   });
 

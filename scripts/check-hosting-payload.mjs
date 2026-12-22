@@ -146,6 +146,13 @@ export function runHostingPayloadCli({
 
   const unreadable = [];
   const files = listFiles(root, unreadable);
+  // Nothing scanned is not a pass. Unreadable entries still report as findings.
+  if (files.length === 0 && unreadable.length === 0) {
+    stderr.write(
+      `Hosting public directory ${publicDir} holds no files; build first (corepack pnpm run build).\n`
+    );
+    return 2;
+  }
   const { scanned, findings } = scanHostingPayload({
     files,
     // latin1 keeps every byte, so binary files cannot throw on decode.

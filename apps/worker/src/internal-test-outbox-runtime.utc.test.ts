@@ -6,6 +6,7 @@ import {
   createInternalTestOutboxRuntime,
   readOutboxQueueSnapshot
 } from './internal-test-outbox-runtime.js';
+import { OutboxProcessor } from './outbox-processor.js';
 
 const INVALID_UTC = [
   '2026-02-30T00:00:00Z',
@@ -208,5 +209,58 @@ describe('readOutboxQueueSnapshot read boundary', () => {
     await expect(
       readOutboxQueueSnapshot(db, VALID_UTC[1]!)
     ).resolves.toMatchObject({ oldestPendingAgeSeconds: 0 });
+  });
+});
+
+describe('queue snapshot line after a failed batch', () => {
+  async function failedRun(db: Firestore) {
+    const processDue = vi
+      .spyOn(OutboxProcessor.prototype, 'processDue')
+      .mockRejectedValue(new Error('synthetic batch failure'));
+    const lines: string[] = [];
+    const write = vi
+      .spyOn(process.stdout, 'write')
+      .mockImplementation((chunk) => {
+        lines.push(String(chunk));
+        return true;
+      });
+    try {
+      const runtime = createInternalTestOutboxRuntime({
+        db,
+        maintenanceControl: syntheticOpenMaintenanceControl()
+      });
+      const error = await runtime.run(VALID_UTC[0]).then(
+        () => undefined,
+        (reason: unknown) => reason
+      );
+      return { error, lines };
+    } finally {
+      write.mockRestore();
+      processDue.mockRestore();
+    }
+  }
+
+  it('is still written, once', async () => {
+    const { error, lines } = await failedRun(
+      fakeStore('2028-02-29T00:59:00Z').db
+    );
+    expect(error).toEqual(new Error('synthetic batch failure'));
+    expect(lines.map((line) => JSON.parse(line) as unknown)).toEqual([
+      expect.objectContaining({
+        service: 'internal-test-outbox-worker',
+        pending: 1,
+        oldestPendingAgeSeconds: 60
+      })
+    ]);
+  });
+
+  it('never hides the error of the batch when the queue cannot be read', async () => {
+    const { error, lines } = await failedRun({
+      collection: () => {
+        throw new Error('synthetic read failure');
+      }
+    } as unknown as Firestore);
+    expect(error).toEqual(new Error('synthetic batch failure'));
+    expect(lines).toEqual([]);
   });
 });
