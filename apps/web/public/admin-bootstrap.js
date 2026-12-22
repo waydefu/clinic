@@ -1022,6 +1022,7 @@ async function post(path, body = {}) {
           )
             applyContractWrite(writePath, writeBody, writeResult);
           committed = true;
+          return state;
         },
         onCommitted: (nextState) => {
           state = nextState;
@@ -2764,8 +2765,9 @@ onRows('click', async (event) => {
   }
   // 改期、取消、加上注意、到診改回：都在展開的卡片裡開一個面板，寫明原因再送出。
   if (action === 'reschedule') {
-    await openCardFor(id);
-    await cardModule?.showCardPanel('reschedule', button);
+    // 選「繼續填」時開著的仍是別人的卡片，改期面板不能開在那裡。
+    if (await openCardFor(id))
+      await cardModule?.showCardPanel('reschedule', button);
     return;
   }
   if (
