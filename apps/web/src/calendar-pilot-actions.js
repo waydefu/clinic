@@ -168,6 +168,8 @@ function createFreshHandoff(deps, type, detailOf) {
     const release = lockButton(button, '正在讀取…');
     if (release === undefined) return;
     const card = button.closest('li');
+    // 交接成功後畫面會離開，按鈕留在鎖住的樣子，再按也不會多送一次。
+    let handed = false;
     try {
       const fresh = await deps.readCandidate(candidate.candidateId);
       const detail =
@@ -178,7 +180,7 @@ function createFreshHandoff(deps, type, detailOf) {
           : detailOf(fresh);
       if (detail.refuse !== undefined) deps.showError(card, detail.refuse);
       else
-        await handOver(deps, type, {
+        handed = await handOver(deps, type, {
           candidateId: fresh.candidateId,
           startsAt: fresh.startsAt,
           ...detail
@@ -186,7 +188,7 @@ function createFreshHandoff(deps, type, detailOf) {
     } catch (error) {
       deps.showError(card, error);
     } finally {
-      release();
+      if (!handed) release();
     }
   };
 }

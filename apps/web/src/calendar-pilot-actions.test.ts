@@ -267,7 +267,9 @@ describe('taking over a hand-made event', () => {
       startsAt: fresh.startsAt,
       prefill
     });
-    expect(button.getAttribute('aria-disabled')).toBeNull();
+    // The page leaves; until it does, a second press sends nothing.
+    await takeOver(candidate, button);
+    expect(deps.target.dispatchEvent).toHaveBeenCalledOnce();
   });
 
   it('stays on the card and says why when the event can no longer be taken', async () => {
