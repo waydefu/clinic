@@ -1,13 +1,20 @@
 import { beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
-// Real entry, boot, bridge and authority modules; only Firebase and the code
-// dialog are synthetic. Like the real SDK, finishing the MFA step rewrites the
+import { REAUTH_TOTP_MESSAGES } from './reauth-totp-dialog.js';
+
+// Real entry, boot, bridge, authority and code dialog modules; only Firebase and
+// the DOM are synthetic. Like the real SDK, finishing the MFA step rewrites the
 // same user object to whichever account was picked.
 const google = vi.hoisted(() => ({
   user: { uid: 'uid_a' },
   picked: 'uid_a',
   popups: [] as unknown[],
-  beforeFinish: undefined as (() => void) | undefined
+  beforeFinish: undefined as (() => void) | undefined,
+  hold: undefined as Promise<void> | undefined,
+  resolved: 0,
+  wrongCodes: 0,
+  redirectNeedsCode: false,
+  libraryFails: '' as '' | 'start' | 'state'
 }));
 const calls = vi.hoisted(() => ({
   ended: [] as string[],
@@ -22,7 +29,23 @@ vi.mock('firebase/app', () => ({
 }));
 vi.mock('firebase/auth', async (importOriginal) =>
   Object.assign({}, await importOriginal(), {
-    getAuth: () => ({ currentUser: google.user }),
+    getAuth: () => {
+      if (google.libraryFails === 'start') throw new Error('library');
+      return { currentUser: google.user };
+    },
+    onAuthStateChanged: (_auth: unknown, callback: (user: null) => void) => {
+      if (google.libraryFails === 'state') throw new Error('library');
+      callback(null);
+      return () => {};
+    },
+    getRedirectResult: () =>
+      google.redirectNeedsCode
+        ? Promise.reject(
+            Object.assign(new Error('mfa'), {
+              code: 'auth/multi-factor-auth-required'
+            })
+          )
+        : Promise.resolve(null),
     signOut: () => {
       calls.signOut += 1;
       return Promise.resolve();
@@ -40,13 +63,21 @@ vi.mock('firebase/auth', async (importOriginal) =>
     },
     getMultiFactorResolver: () => ({
       hints: [{ factorId: 'totp', uid: 'factor_1' }],
-      resolveSignIn: () => {
+      resolveSignIn: async () => {
+        if (google.wrongCodes > 0) {
+          google.wrongCodes -= 1;
+          throw Object.assign(new Error('raw'), {
+            code: 'auth/invalid-verification-code'
+          });
+        }
         google.beforeFinish?.();
+        await google.hold;
         google.user.uid = google.picked;
-        const token = `token_${google.picked}`;
-        return Promise.resolve({
-          user: { getIdToken: () => Promise.resolve(token) }
-        });
+        const uid = google.picked;
+        google.resolved += 1;
+        return {
+          user: { uid, getIdToken: () => Promise.resolve(`token_${uid}`) }
+        };
       }
     }),
     TotpMultiFactorGenerator: {
@@ -55,17 +86,63 @@ vi.mock('firebase/auth', async (importOriginal) =>
     }
   })
 );
-vi.mock('./reauth-totp-dialog.js', () => ({
-  promptReauthTotp: ({
-    verify
-  }: {
-    verify: (code: string) => Promise<string>;
-  }) => verify('123456')
-}));
-
 vi.mock('../public/modules/session-ended.js', () => ({
   showSessionEnded: (reason: string) => calls.ended.push(reason)
 }));
+
+// Just enough DOM for the code dialog, the sign-in card and the start-up status.
+class Fake extends EventTarget {
+  [key: string]: unknown;
+  children: Fake[] = [];
+  parent: Fake | undefined;
+  found = new Map<string, Fake>();
+  dataset: Record<string, string> = {};
+  attributes: Record<string, string> = {};
+  value = '';
+  textContent = '';
+  innerHTML = '';
+  hidden = false;
+  disabled = false;
+  focus = vi.fn();
+  append(...nodes: (Fake | string)[]) {
+    for (const node of nodes) {
+      if (typeof node === 'string') continue;
+      node.parent = this;
+      this.children.push(node);
+    }
+  }
+  remove() {
+    const siblings = this.parent?.children;
+    siblings?.splice(siblings.indexOf(this), 1);
+    this.parent = undefined;
+  }
+  setAttribute(name: string, value: string) {
+    this.attributes[name] = value;
+  }
+  querySelector(selector: string) {
+    if (!this.found.has(selector)) this.found.set(selector, new Fake());
+    return this.found.get(selector)!;
+  }
+  querySelectorAll() {
+    return [];
+  }
+  showModal() {
+    queueMicrotask(() => {
+      const form = this.children[0]!;
+      find(form, (node) => node['name'] === 'code')!.value = '123456';
+      form.dispatchEvent(new Event('submit', { cancelable: true }));
+    });
+  }
+}
+
+function find(node: Fake, match: (node: Fake) => boolean): Fake | undefined {
+  if (match(node)) return node;
+  for (const child of node.children) {
+    const hit = find(child, match);
+    if (hit) return hit;
+  }
+  return undefined;
+}
 
 const CANCEL = 'beauessence:reauth-cancel';
 let sequence = 0;
@@ -119,8 +196,9 @@ describe('workbench reauthentication keeps the server-verified account', () => {
     });
     vi.stubGlobal('document', {
       documentElement: { classList },
+      title: '',
       createElement: () => root,
-      body: { append: vi.fn() }
+      body: new Fake()
     });
     vi.stubGlobal('fetch', (_url: string, options?: { method?: string }) => {
       const deleting = options?.method === 'DELETE';
@@ -134,6 +212,7 @@ describe('workbench reauthentication keeps the server-verified account', () => {
     });
     await import('./calendar-pilot-entry.js');
     await vi.waitFor(() => expect(root.remove).toHaveBeenCalledOnce());
+    Object.assign(document, { createElement: () => new Fake() });
   });
 
   // Each case starts signed in again: the wrong-account cases end the session.
@@ -176,6 +255,66 @@ describe('workbench reauthentication keeps the server-verified account', () => {
     }
   );
 
+  it.each(['the cancel button', 'Escape', 'the cancel event'])(
+    'checks the account after sign-in completes, cancelled by %s',
+    async (how) => {
+      for (const picked of ['uid_b', 'uid_a']) {
+        let release!: () => void;
+        google.hold = new Promise<void>((done) => (release = done));
+        google.picked = picked;
+        google.beforeFinish = undefined;
+        Object.assign(calls, { ended: [], signOut: 0, deleted: 0 });
+        sessionStorage.setItem('calPilotCsrf', 'synthetic_csrf');
+        const resolved = google.resolved;
+        const requestId = `request_${how}_${picked}`;
+        window.dispatchEvent(
+          new CustomEvent('beauessence:reauth-request', {
+            detail: { requestId }
+          })
+        );
+        const body = document.body as unknown as Fake;
+        const open = () => body.children.filter((node) => node instanceof Fake);
+        await vi.waitFor(() => expect(open()).toHaveLength(1));
+        const dialog = open()[0]!;
+        await Promise.resolve();
+        if (how === 'the cancel button')
+          find(dialog, (node) => node.textContent === '取消')!.dispatchEvent(
+            new Event('click')
+          );
+        else if (how === 'Escape') dialog.dispatchEvent(new Event('close'));
+        else
+          window.dispatchEvent(
+            new CustomEvent(CANCEL, { detail: { requestId } })
+          );
+        // Cancel closes the dialog without waiting for sign-in.
+        expect(open()).toHaveLength(0);
+        await new Promise((done) => setTimeout(done, 0));
+        expect(calls.ended).toEqual([]);
+        release();
+        await vi.waitFor(() => expect(google.resolved).toBe(resolved + 1));
+        await new Promise((done) => setTimeout(done, 0));
+        const other = picked !== 'uid_a';
+        expect(calls.ended).toHaveLength(other ? 1 : 0);
+        expect(calls.signOut).toBe(other ? 1 : 0);
+        expect(calls.deleted).toBe(other ? 1 : 0);
+        expect(sessionStorage.getItem('calPilotCsrf')).toBe(
+          other ? null : 'synthetic_csrf'
+        );
+        google.hold = undefined;
+        const { approveCalendarPilotAuthority } =
+          await import('../public/modules/calendar-pilot-authority.js');
+        google.user.uid = 'uid_a';
+        sessionStorage.setItem('calPilotCsrf', 'synthetic_csrf');
+        sessionStorage.setItem('calPilotRole', 'manager');
+        approveCalendarPilotAuthority({
+          actorId: 'uid_a',
+          actorRole: 'manager',
+          csrfToken: 'synthetic_csrf'
+        });
+      }
+    }
+  );
+
   it('reloads into the retry screen when the sign-out does not finish', async () => {
     calls.deleteFails = true;
     await press('uid_b');
@@ -199,5 +338,99 @@ describe('workbench reauthentication keeps the server-verified account', () => {
     invalidateCalendarPilotAuthority();
     expect(await press('uid_a')).toHaveProperty('error');
     expect(google.popups).toHaveLength(0);
+  });
+});
+
+describe('workbench sign-in start-up messages', () => {
+  beforeEach(() => {
+    Object.assign(google, {
+      libraryFails: '',
+      redirectNeedsCode: false,
+      wrongCodes: 0
+    });
+  });
+
+  async function start() {
+    const root = new Fake();
+    const status = new Fake();
+    const frames: (() => void)[] = [];
+    const classes = new Set<string>();
+    const reload = vi.fn();
+    vi.stubGlobal('location', { pathname: '/staff', search: '', reload });
+    vi.stubGlobal('window', new EventTarget());
+    vi.stubGlobal('sessionStorage', {
+      getItem: () => null,
+      setItem: vi.fn(),
+      removeItem: vi.fn()
+    });
+    vi.stubGlobal('requestAnimationFrame', (run: () => void) =>
+      frames.push(run)
+    );
+    let elements = 0;
+    const body = new Fake();
+    vi.stubGlobal('document', {
+      documentElement: {
+        classList: {
+          add: (name: string) => classes.add(name),
+          remove: (name: string) => classes.delete(name)
+        }
+      },
+      createElement: () => (elements++ === 0 ? root : new Fake()),
+      getElementById: () => status,
+      body
+    });
+    vi.stubGlobal('fetch', () =>
+      Promise.resolve({ ok: true, json: () => Promise.resolve({}) })
+    );
+    vi.resetModules();
+    await import('./calendar-pilot-entry.js');
+    return { root, status, frames, classes, body, reload };
+  }
+
+  it.each(['start', 'state'] as const)(
+    'says the workbench cannot open when the sign-in library fails (%s)',
+    async (stage) => {
+      google.libraryFails = stage;
+      const page = await start();
+      await vi.waitFor(() =>
+        expect(page.status.textContent).toBe(
+          '工作臺打不開，請檢查網路後重新整理'
+        )
+      );
+      expect(page.classes.size).toBe(0);
+      expect(page.body.children).toHaveLength(0);
+      page.status.children[0]!.dispatchEvent(new Event('click'));
+      expect(page.reload).toHaveBeenCalledOnce();
+    }
+  );
+
+  it('explains a wrong code when the prompt is shown again', async () => {
+    google.redirectNeedsCode = true;
+    google.wrongCodes = 1;
+    const page = await start();
+    vi.stubGlobal(
+      'FormData',
+      class {
+        get() {
+          return '123456';
+        }
+      }
+    );
+    const region = () => page.root.querySelector('[data-otp-region]');
+    const form = () => region().querySelector('[data-otp-form]');
+    const alert = () => region().querySelector('[data-otp-error]');
+    const code = () => region().querySelector('[name="code"]');
+    await vi.waitFor(() => expect(code().focus).toHaveBeenCalledTimes(1));
+    expect(page.frames).toHaveLength(0);
+    alert().hidden = true;
+    const submit = new Event('submit', { cancelable: true });
+    form().dispatchEvent(submit);
+    await vi.waitFor(() => expect(code().focus).toHaveBeenCalledTimes(2));
+    // Shown empty first, written on a later frame so it is announced.
+    expect(alert().hidden).toBe(false);
+    expect(alert().textContent).toBe('');
+    while (page.frames.length > 0) page.frames.shift()!();
+    expect(alert().textContent).toBe(REAUTH_TOTP_MESSAGES.wrong);
+    expect(code().attributes['aria-invalid']).toBe('true');
   });
 });
