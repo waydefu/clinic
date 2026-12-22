@@ -487,7 +487,7 @@ describe('planDeletion', () => {
     }
   });
 
-  // 已結束的預約早就把時段還出去了，再釋出一次會把後來訂走這格的人擠掉。
+  // 取消與未到早就把時段還出去了；完成到診沒有還，刪除時才還。
   it('releases the slot only while the appointment still holds one', () => {
     expect(remove().releaseSlotId).toBe(appointment.slotId);
     expect(remove({ status: 'arrived' }).releaseSlotId).toBe(
@@ -496,7 +496,10 @@ describe('planDeletion', () => {
     expect(remove({ status: 'cancellation_requested' }).releaseSlotId).toBe(
       appointment.slotId
     );
-    for (const status of ['cancelled', 'completed', 'no_show'] as const)
+    expect(remove({ status: 'completed' }, {}, null).releaseSlotId).toBe(
+      appointment.slotId
+    );
+    for (const status of ['cancelled', 'no_show'] as const)
       expect(remove({ status }).releaseSlotId).toBeUndefined();
   });
 

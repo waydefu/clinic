@@ -72,6 +72,7 @@ import {
 } from '../platform/errors/api-error.js';
 import { publishScheduleIdempotency } from '../idempotency/schedule-idempotency.js';
 import { explainCalendarOrphans } from '../schedule/schedule-orphan-error.js';
+import { explainCalendarOverlap } from '../schedule/schedule-overlap-error.js';
 import type { ScheduleRepositoryPort } from '../schedule/schedule.repository-port.js';
 import { FirestoreScheduleRepository } from './schedule.repository.js';
 
@@ -278,7 +279,7 @@ export class FirestoreCalendarPilotRepository implements CalendarPilotRepository
         transaction
       );
     } catch (error) {
-      throw explainCalendarOrphans(error);
+      throw explainCalendarOrphans(explainCalendarOverlap(error));
     }
   }
 

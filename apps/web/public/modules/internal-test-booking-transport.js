@@ -106,6 +106,15 @@ export async function refreshPublishedOccupancy(request, currentState) {
   }
 }
 
+// 只把剛讀到的時段（和跟著它的兩個記號）併進目前的資料。
+function withSlots(current, { slots, slotsUnread, slotMonths }) {
+  const next = { ...current, slots };
+  if (slotMonths !== undefined) next.slotMonths = slotMonths;
+  if (slotsUnread === true) next.slotsUnread = true;
+  else delete next.slotsUnread;
+  return next;
+}
+
 function overlayPublishedSchedule(state, published, ownPublishPending) {
   if (typeof published?.publishedVersion !== 'number') return state;
   const meta = state.scheduleMeta ?? {};
@@ -190,11 +199,22 @@ const writeTarget = (url) =>
 
 // 對同一個對象做了別的動作，之前那次就過去了：再做一次是新的動作，沿用舊 key
 // 伺服器只會回放舊結果，畫面說成功但實際沒有做（#863 web-other-modules-1）。
+// 例外：備註、諮詢師、「注意」不改預約狀態，只讓同一種的舊 key 過去；還沒有結果的
+// 到診要沿用原本的 key，否則伺服器會當成重複到診而拒絕。「注意」屬於客人，不分是從
+// 哪一筆預約改的。
+const sideAction = (url) =>
+  /^\/v1\/bookings\/[^/]+\/(notes|consultant|patient-flag)$/.exec(url)?.[1];
 function forgetHeldKeys(keys, url, keep) {
   const target = writeTarget(url);
   if (target === undefined) return;
+  const side = sideAction(url);
+  const past = (heldUrl) =>
+    side === 'patient-flag'
+      ? sideAction(heldUrl) === side
+      : writeTarget(heldUrl) === target &&
+        (side === undefined || sideAction(heldUrl) === side);
   for (const [fp, { url: heldUrl }] of keys)
-    if (fp !== keep && writeTarget(heldUrl) === target) keys.delete(fp);
+    if (fp !== keep && past(heldUrl)) keys.delete(fp);
 }
 
 function stickyKey({ method, url, body }, returnSession) {
@@ -743,7 +763,9 @@ export async function commitInternalTestBookingWrite({
   request,
   applyContractWrite,
   refreshOccupancy = refreshPublishedOccupancy,
-  onCommitted
+  onCommitted,
+  // 畫面現在的資料：等待途中背景更新可能已換上較新的一份，不能拿等待前的蓋回去。
+  currentState
 }) {
   let result;
   try {
@@ -777,18 +799,22 @@ export async function commitInternalTestBookingWrite({
     } catch {
       // 發布已被伺服器接受；之後的重讀失敗不可回報成「未發布」。先把送出並已被接受的
       // 已發布版本套到畫面，其餘交給工作臺寫入後的背景重讀（N3-1）。
-      const schedule = body.schedule ?? state.schedule;
-      refreshed = {
-        ...state,
-        schedule,
-        scheduleDraft: schedule,
-        scheduleMeta: {
-          ...state.scheduleMeta,
-          publishedVersion: result?.publishedVersion,
-          publishedAt: result?.publishedAt,
-          draftDirty: false
-        }
-      };
+      const latest = currentState?.() ?? state;
+      const schedule = body.schedule ?? latest.schedule;
+      refreshed =
+        latest.scheduleMeta?.publishedVersion >= result?.publishedVersion
+          ? latest
+          : {
+              ...latest,
+              schedule,
+              scheduleDraft: schedule,
+              scheduleMeta: {
+                ...latest.scheduleMeta,
+                publishedVersion: result?.publishedVersion,
+                publishedAt: result?.publishedAt,
+                draftDirty: false
+              }
+            };
     }
     onCommitted?.(refreshed);
     return refreshed;
@@ -804,18 +830,21 @@ export async function commitInternalTestBookingWrite({
     if (typeof result?.appointmentId === 'string') {
       if (isOccupancyWritePath(path)) {
         applyDeleteContractWrite(nextState, path, result);
+        let read;
         try {
-          nextState = await refreshOccupancy(
+          read = await refreshOccupancy(
             (nextPath) => request(nextPath),
             nextState
           );
         } catch {
-          nextState = { ...nextState, slots: [], slotsUnread: true };
+          read = { slots: [], slotsUnread: true };
         }
+        nextState = withSlots(currentState?.() ?? nextState, read);
         // 櫃台代建：本機患者 id 與伺服器不同，改用伺服器清單的 id，
         // 之後從這筆看診按「約回診」才找得到患者。讀不到就維持原狀。
         if (path === '/bookings' && body.origin === 'staff') {
           const listed = await request('/state').catch(() => undefined);
+          nextState = withSlots(currentState?.() ?? nextState, read);
           const row = listed?.appointments?.find(
             (item) => item.id === result.appointmentId
           );

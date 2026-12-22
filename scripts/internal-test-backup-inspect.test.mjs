@@ -25,18 +25,26 @@ const PACKET = {
   approver: 'clinic-owner'
 };
 
+const DEFAULT_DATABASE = {
+  name: `projects/${isolated}/databases/(default)`,
+  locationId: 'asia-east1',
+  type: 'FIRESTORE_NATIVE',
+  pointInTimeRecoveryEnablement: 'POINT_IN_TIME_RECOVERY_ENABLED',
+  deleteProtectionState: 'DELETE_PROTECTION_ENABLED',
+  versionRetentionPeriod: PITR_RETENTION
+};
+// What a restore drill leaves beside the live database.
+const CLONE = {
+  ...DEFAULT_DATABASE,
+  name: `projects/${isolated}/databases/c5restore-drill`,
+  pointInTimeRecoveryEnablement: 'POINT_IN_TIME_RECOVERY_DISABLED',
+  deleteProtectionState: 'DELETE_PROTECTION_DISABLED'
+};
+
 function passingSnapshot(overrides = {}) {
   return {
     projectId: isolated,
-    databases: [
-      {
-        locationId: 'asia-east1',
-        type: 'FIRESTORE_NATIVE',
-        pointInTimeRecoveryEnablement: 'POINT_IN_TIME_RECOVERY_ENABLED',
-        deleteProtectionState: 'DELETE_PROTECTION_ENABLED',
-        versionRetentionPeriod: PITR_RETENTION
-      }
-    ],
+    databases: [DEFAULT_DATABASE],
     backupSchedules: [
       {
         retention: DAILY_BACKUP_RETENTION,
@@ -78,6 +86,49 @@ describe('evaluateInternalTestBackup', () => {
     expect(result.ok).toBe(false);
     expect(result.issues.join('\n')).toMatch(/daily schedule/);
     expect(result.issues.join('\n')).toMatch(/exact-SHA packet/);
+  });
+
+  const inspect = (databases) =>
+    evaluateInternalTestBackup(
+      assembleInternalTestBackupEvidence(passingSnapshot({ databases }))
+    );
+
+  it('reads the (default) database when a restored clone is listed first', () => {
+    expect(inspect([CLONE, DEFAULT_DATABASE])).toEqual({
+      ok: true,
+      issues: []
+    });
+  });
+
+  it('does not let a healthy clone hide an unprotected (default) database', () => {
+    const result = inspect([
+      { ...DEFAULT_DATABASE, name: CLONE.name },
+      { ...CLONE, name: DEFAULT_DATABASE.name }
+    ]);
+    expect(result.issues).toEqual([
+      'internal-test backup requires PITR enabled.',
+      'internal-test backup requires delete protection.'
+    ]);
+  });
+
+  it.each([
+    ['only a clone', [CLONE]],
+    ['an unnamed database', [{ ...DEFAULT_DATABASE, name: undefined }]],
+    ['no database', []]
+  ])('fails when the snapshot holds %s', (_label, databases) => {
+    expect(inspect(databases).issues[0]).toMatch(/no \(default\) database/);
+  });
+
+  it('refuses the (default) database of another project', () => {
+    const result = inspect([
+      {
+        ...DEFAULT_DATABASE,
+        name: 'projects/beauessence-clinic-stg-c1a02/databases/(default)'
+      }
+    ]);
+    expect(result.issues).toEqual([
+      expect.stringMatching(/c1a02.*not project beauessence-clinic-stg-c1a01/)
+    ]);
   });
 
   it('refuses staging and in-place production-shaped project ids', () => {

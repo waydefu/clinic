@@ -722,6 +722,44 @@ describe('removal of a taken-over event (O11)', () => {
     });
   });
 
+  it('a recurring event staff already acknowledged asks once more, to delete it', async () => {
+    const google = fakeGoogle();
+    google.seed(HAND_ID, {
+      recurrence: ['RRULE:FREQ=WEEKLY'],
+      extendedProperties: {
+        private: {
+          beauessenceLinkId: APPOINTMENT_ID,
+          beauessenceSource: 'clinic_db'
+        }
+      }
+    });
+    const acknowledged = { acknowledgedBy: 'staff_alpha', acknowledgedAt: NOW };
+    const links = fakeLinks(
+      link({
+        state: 'manual_required',
+        lastEtag: '"v1"',
+        manualReason: 'recurring_or_all_day',
+        ...acknowledged
+      })
+    );
+    const deleted = {
+      job: { appointmentStatus: 'deleted' },
+      appointment: undefined
+    };
+    await run(google, links, deleted);
+    expect(google.events.has(HAND_ID)).toBe(true);
+    expect(links.data).toMatchObject({
+      state: 'manual_required',
+      manualReason: 'delete_blocked'
+    });
+    expect(links.data?.['acknowledgedBy']).toBeUndefined();
+    // Acknowledged again: another removal leaves it so.
+    await links.doc(APPOINTMENT_ID).update(acknowledged);
+    const before = { ...links.data };
+    await run(google, links, deleted);
+    expect(links.data).toEqual(before);
+  });
+
   it('an archive during the write keeps the job when the removal fails', async () => {
     const { google, links } = await takenOver();
     const before = google.calls.length;
