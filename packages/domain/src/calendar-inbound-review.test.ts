@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
+import { planReschedule } from './appointment-transition.js';
 import {
   assertCanReviewCalendarCandidate,
   canReviewCalendarCandidate,
@@ -64,6 +65,42 @@ describe('calendar inbound detection', () => {
         proposedStartsAt: APPOINTMENT.startsAt
       })
     ).toEqual({ action: 'skip_echo' });
+  });
+
+  // r1-calendar-6: an all-day event has `start.date` and no `start.dateTime`,
+  // so the worker reads no time from it.
+  it.each(['confirmed', 'arrived', 'completed'] as const)(
+    'opens a candidate without a time when a %s booking is turned into an all-day event',
+    (status) => {
+      expect(
+        planCalendarInboundDetection({
+          selfProjectedEcho: false,
+          appointmentId: 'appointment_001',
+          logicalKind: 'appointment',
+          eventCancelled: false,
+          liveAppointment: { ...APPOINTMENT, status }
+        })
+      ).toEqual({
+        action: 'candidate',
+        status: 'pending',
+        changeType: 'reschedule',
+        appointmentId: 'appointment_001',
+        changedFields: ['startsAt', 'endsAt']
+      });
+    }
+  );
+
+  it('opens nothing for an all-day event of a cancelled or no-show booking', () => {
+    for (const status of ['cancelled', 'no_show'] as const)
+      expect(
+        planCalendarInboundDetection({
+          selfProjectedEcho: false,
+          appointmentId: 'appointment_001',
+          logicalKind: 'appointment',
+          eventCancelled: false,
+          liveAppointment: { ...APPOINTMENT, status }
+        })
+      ).toEqual({ action: 'skip_echo' });
   });
 
   it('keeps unmatched Calendar events out of automatic appointment creation', () => {
@@ -384,7 +421,7 @@ describe('calendar candidate review and the appointment status since detection',
       plan('arrived', { ...PENDING, expectedStatus: 'confirmed' }).outcome
     ).toBe('conflict');
     expect(
-      plan('arrived', { ...PENDING, expectedStatus: 'arrived' }).outcome
+      plan('arrived', { ...DELETE, expectedStatus: 'arrived' }).outcome
     ).toBe('apply');
   });
 
@@ -403,32 +440,95 @@ describe('calendar candidate review and the appointment status since detection',
     );
 
     it.each(['confirmed', 'arrived', 'cancellation_requested'] as const)(
-      'stays approvable while the appointment is %s, a status reschedule and cancel accept',
+      'stays approvable as a cancel while the appointment is %s',
       (status) => {
-        expect(plan(status, withoutRecordedStatus(PENDING)).outcome).toBe(
-          'apply'
-        );
         expect(plan(status, withoutRecordedStatus(DELETE)).outcome).toBe(
           'apply'
         );
       }
     );
+
+    it('stays approvable as a move only while the booking can be rescheduled', () => {
+      const move = withoutRecordedStatus(PENDING);
+      expect(plan('confirmed', move).outcome).toBe('apply');
+      expect(plan('cancellation_requested', move).outcome).toBe('apply');
+      expect(plan('arrived', move)).toMatchObject({
+        outcome: 'conflict',
+        nextStatus: 'conflict',
+        reason: 'status_not_changeable'
+      });
+    });
   });
 
   // domain-calendar-auth-1: a recorded terminal status equals itself, so the
   // equality check alone would plan cancel/reschedule on a finished booking.
   it.each(['cancelled', 'completed', 'no_show'] as const)(
-    'never applies a candidate that recorded the %s status it still has',
+    'never applies a candidate that recorded the %s status it still has, and keeps the card open',
     (status) => {
       for (const candidate of [PENDING, DELETE])
         expect(
           plan(status, { ...candidate, expectedStatus: status })
         ).toMatchObject({
           outcome: 'conflict',
-          nextStatus: 'superseded',
-          reason: 'stale',
+          nextStatus: 'conflict',
+          reason: 'status_not_changeable',
           mutateAppointment: false
         });
+    }
+  );
+
+  // calendar-api-3: the plan and the command behind it must agree, or pressing
+  // "adopt" fails with a conflict no retry can solve.
+  it.each([
+    'confirmed',
+    'arrived',
+    'cancellation_requested',
+    'cancelled',
+    'completed',
+    'no_show'
+  ] as const)(
+    'applies a move of a %s booking only when planReschedule accepts it',
+    (status) => {
+      const reschedule = () =>
+        planReschedule(
+          {
+            appointmentId: 'appointment_001',
+            targetSlotId: TARGET.id,
+            requestedAt: '2030-01-01T00:00:00.000Z',
+            audit: {
+              actorId: 'manager_001',
+              actorRole: 'manager',
+              correlationId: 'corr_review_001',
+              source: 'api',
+              reasonCode: null,
+              policyVersion: null
+            },
+            idempotency: {
+              actorId: 'manager_001',
+              scope: 'appointment:appointment_001:reschedule',
+              requestHash: 'a'.repeat(64),
+              recordId: 'b'.repeat(64)
+            }
+          },
+          {
+            id: 'appointment_001',
+            patientId: 'patient_001',
+            slotId: APPOINTMENT.slotId,
+            bookingKind: 'follow_up',
+            status,
+            startsAt: APPOINTMENT.startsAt
+          },
+          TARGET,
+          {
+            activeAppointmentIds: ['appointment_001'],
+            updatedAt: '2030-01-01T00:00:00.000Z'
+          }
+        );
+      if (
+        plan(status, { ...PENDING, expectedStatus: status }).outcome === 'apply'
+      )
+        expect(reschedule).not.toThrow();
+      else expect(reschedule).toThrow();
     }
   );
 

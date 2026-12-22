@@ -35,6 +35,14 @@ describe('Terraform mock tests are part of required verify CI', () => {
       'wp-b4-alerting'
     ]);
 
+    const directories = readdirSync(join(root, 'infra/terraform'), {
+      withFileTypes: true
+    })
+      .filter((entry) => entry.isDirectory())
+      .map((entry) => entry.name)
+      .sort();
+    expect(directories).toEqual([...TERRAFORM_MODULES].sort());
+
     const foundSuites = TERRAFORM_MODULES.flatMap((module) =>
       readdirSync(join(root, 'infra/terraform', module))
         .filter((file) => file.endsWith('.tftest.hcl'))
@@ -52,6 +60,15 @@ describe('Terraform mock tests are part of required verify CI', () => {
     for (const module of TERRAFORM_MODULES) {
       const versions = read(`infra/terraform/${module}/versions.tf`);
       expect(versions, module).toContain('backend "gcs" {}');
+      // The SHA gate reads main.tf only, so nothing may be declared elsewhere.
+      for (const file of readdirSync(join(root, 'infra/terraform', module))) {
+        expect(file, module).not.toMatch(/\.tf\.json$/);
+        if (!file.endsWith('.tf') || file === 'main.tf') continue;
+        expect(
+          read(`infra/terraform/${module}/${file}`),
+          `${module}/${file}`
+        ).not.toMatch(/^\s*(?:resource|data|module|ephemeral)\s+"/m);
+      }
       expect(versions, module).not.toMatch(
         /credentials|access_token|impersonate_service_account/i
       );

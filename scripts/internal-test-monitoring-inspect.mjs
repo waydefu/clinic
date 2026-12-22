@@ -50,6 +50,14 @@ function policyWatchesIamMetric(policy) {
   return encoded.includes(IAM_SETIAMPOLICY_METRIC);
 }
 
+function policyCanNotify(policy) {
+  const channels =
+    policy?.notificationChannels ?? policy?.notification_channels;
+  return (
+    policy?.enabled !== false && Array.isArray(channels) && channels.length > 0
+  );
+}
+
 export function assembleInternalTestMonitoringEvidence(snapshot) {
   const projectId = String(snapshot?.projectId ?? '').trim();
   const metrics = metricsFromSnapshot(snapshot);
@@ -57,7 +65,10 @@ export function assembleInternalTestMonitoringEvidence(snapshot) {
   const iamMetric = metrics.find((metric) =>
     metricName(metric).includes(IAM_SETIAMPOLICY_METRIC)
   );
-  const iamPolicy = policies.find((policy) => policyWatchesIamMetric(policy));
+  const iamPolicies = policies.filter((policy) =>
+    policyWatchesIamMetric(policy)
+  );
+  const iamPolicy = iamPolicies.find(policyCanNotify) ?? iamPolicies[0];
   return {
     projectId,
     iamMetricName: iamMetric === undefined ? null : metricName(iamMetric),
@@ -67,6 +78,7 @@ export function assembleInternalTestMonitoringEvidence(snapshot) {
         : typeof iamPolicy?.display_name === 'string'
           ? iamPolicy.display_name
           : null,
+    iamAlertCanNotify: policyCanNotify(iamPolicy),
     alertPolicyCount: policies.length
   };
 }
@@ -103,6 +115,10 @@ export function evaluateInternalTestMonitoring(evidence) {
   ) {
     issues.push(
       `internal-test monitoring requires an alert policy on ${IAM_SETIAMPOLICY_METRIC}; SHA-gated C1 source exists, apply needs a fresh exact-SHA packet.`
+    );
+  } else if (evidence.iamAlertCanNotify !== true) {
+    issues.push(
+      `internal-test monitoring requires the ${IAM_SETIAMPOLICY_METRIC} alert policy to be enabled and to have a notification channel.`
     );
   }
   return { ok: issues.length === 0, issues };

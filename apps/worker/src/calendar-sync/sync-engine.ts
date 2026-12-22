@@ -181,7 +181,10 @@ export interface CalendarMirrorMutation {
   readonly candidate?: CalendarCandidateDraft;
   /** Transient contact data for a server-side lookup; never persisted. */
   readonly suggestionContact?: CalendarContactSuggestion;
-  /** The manual event's valid range, carried only to render a suggestion action. */
+  /**
+   * The event's valid range when its title says nothing usable (unmatched or
+   * invalid_format), so the card can name the time staff have to look at.
+   */
   readonly unmatchedRange?: {
     readonly startsAt: string;
     readonly endsAt: string;
@@ -545,17 +548,21 @@ export class CalendarSyncEngine {
                   logicalKind: 'appointment' as const,
                   linkId: takenOver.appointmentId
                 };
-          // What a deletion takes back is what the clinic adopted. The event's
-          // last title may no longer say so (renamed first, then deleted), and
-          // an adopted busy time keeps customers out until it is released.
-          const adoptedBusy =
-            event.status === 'cancelled' &&
+          // The busy time the clinic adopted from this event and keeps closed.
+          // The mirror only knows the last Google state, which nobody may have
+          // reviewed.
+          const closedInClinic =
             identity.appointmentId === undefined &&
             isCalendarLinkId(existing?.linkId)
               ? await fromRepository(
                   this.repository.loadAdoptedBusy(existing.linkId)
                 )
               : undefined;
+          // What a deletion takes back is what the clinic adopted. The event's
+          // last title may no longer say so (renamed first, then deleted), and
+          // an adopted busy time keeps customers out until it is released.
+          const adoptedBusy =
+            event.status === 'cancelled' ? closedInClinic : undefined;
           const parsed =
             event.status === 'cancelled'
               ? (adoptedBusy ?? existing?.parsed ?? invalidCancelledEntry())
@@ -648,7 +655,9 @@ export class CalendarSyncEngine {
             detection.status === 'unmatched' &&
             event.status !== 'cancelled' &&
             !looksLikePilotTitle(event.summary) &&
-            existing?.parsed.ok !== true
+            existing?.parsed.ok !== true &&
+            // Staff can still correct the title and move the closed time.
+            closedInClinic === undefined
           )
             kind = 'unmatched';
           else if (
@@ -803,10 +812,11 @@ export class CalendarSyncEngine {
               kind === 'invalid_format' && !parsed.ok ? parsed.errors : [],
             createdAt: now,
             ...(titlePrefill === undefined ? {} : { titlePrefill }),
-            // The clinic side of a release card is what was adopted, too.
+            // The clinic side of the card is what was adopted, not the last
+            // Google time.
             ...(existing?.parsed === undefined
               ? {}
-              : { previousParsed: adoptedBusy ?? existing.parsed }),
+              : { previousParsed: closedInClinic ?? existing.parsed }),
             ...(managedLink === undefined || unknownDeletion
               ? {}
               : { localRecordId: managedLink }),
@@ -835,7 +845,8 @@ export class CalendarSyncEngine {
             ...supersedes,
             candidate,
             ...(suggestionContact === undefined ? {} : { suggestionContact }),
-            ...(kind === 'unmatched' && range !== undefined
+            ...((kind === 'unmatched' || kind === 'invalid_format') &&
+            range !== undefined
               ? { unmatchedRange: range }
               : {}),
             ...(detection.action === 'candidate' &&
