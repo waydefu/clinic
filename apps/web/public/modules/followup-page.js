@@ -463,7 +463,7 @@ export function bindFollowUpPage(ctx) {
           ctx.message(done, 'success');
           // 已經在填下一位的日期：焦點不搶走。
           const at = document.activeElement?.closest('[data-contact-row]');
-          if (!editing(host) || at?.dataset.contactRow === key)
+          if (!editing(host) || at === rowNode(key))
             elements['contact-heading']?.focus({ preventScroll: true });
         },
         failureMessage: (error) => `沒有記下：${error.message}`
