@@ -439,6 +439,16 @@ describe('CAL-PILOT session check when the sign-in service answers with an error
     }
   );
 
+  // The SDK's cookie decoder raises these itself, without a code.
+  it.each([new SyntaxError('opaque_message'), new TypeError('opaque_message')])(
+    'answers 401 and counts the failure when the cookie cannot be decoded (%s)',
+    async (cause) => {
+      const { failure, counted } = await check('verifySessionCookie', cause);
+      expect(failure).toBeInstanceOf(AuthenticationRequiredError);
+      expect(counted).toContain(FAILURE_BUCKET);
+    }
+  );
+
   it('answers 401 when a refusal only quotes such a message', async () => {
     const { failure } = await check(
       'verifySessionCookie',

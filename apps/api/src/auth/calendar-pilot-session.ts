@@ -617,7 +617,9 @@ export class CalendarPilotSessionService {
     const decoded = await this.auth
       .verifySessionCookie(cookieValue, true)
       .catch((error: unknown) => {
-        assertSessionRefusal(error);
+        // The SDK's decoder raises these, without a code, for an unreadable cookie.
+        if (!(error instanceof SyntaxError || error instanceof TypeError))
+          assertSessionRefusal(error);
         throw new AuthenticationRequiredError();
       });
     proofLifetime(decoded, now);
