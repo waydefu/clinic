@@ -12,6 +12,7 @@ import {
   type StepUpReceipt
 } from '../../auth/step-up/sensitive-operation-gate.js';
 import type { DeletionResult } from '../../appointments/appointment.repository-port.js';
+import { isLiveFollowUp } from '../../patients/patient-directory.js';
 import { planPhoneReleaseWithin } from '../phone-booking-guards.js';
 import { COLLECTIONS } from './collections.js';
 import type { BookingContext } from './booking-context.js';
@@ -155,9 +156,30 @@ export async function deleteAppointment(
     const endsRound =
       appointment !== undefined &&
       followUpState?.['sourceAppointmentId'] === plan.appointmentId;
+    // Bookings made from that visit name it as their source. The name goes with
+    // the visit: left behind, it would contradict the next decision and make
+    // the patient's round unreadable.
+    const otherFollowUps = endsRound
+      ? (
+          await transaction.get(
+            booking.db
+              .collection(COLLECTIONS.appointments)
+              .where('patientId', '==', appointment.patientId)
+          )
+        ).docs.filter(
+          (document) =>
+            document.id !== plan.appointmentId &&
+            document.data()['bookingKind'] === 'follow_up'
+        )
+      : [];
+    const madeFromVisit = otherFollowUps.filter(
+      (document) =>
+        document.data()['sourceAppointmentId'] === plan.appointmentId
+    );
     const activeId = followUpActivePointerId(followUpState);
-    const keepsOtherBooking =
-      activeId !== undefined && activeId !== plan.appointmentId;
+    const keepsOtherBooking = otherFollowUps.some(
+      (document) => document.id === activeId && isLiveFollowUp(document.data())
+    );
 
     if (plan.releaseSlotId !== undefined) assertSlotReadable(slotDocument);
 
@@ -166,6 +188,11 @@ export async function deleteAppointment(
     if (plan.releaseSlotId !== undefined && slotDocument !== undefined) {
       releaseSlot(transaction, slotDocument, plan.appointmentId);
     }
+    for (const document of madeFromVisit)
+      transaction.update(document.ref, {
+        sourceAppointmentId: FieldValue.delete(),
+        sourceFollowUpId: FieldValue.delete()
+      });
     if (followUpDocument.exists) transaction.delete(followUpDocument.ref);
     if (endsRound && keepsOtherBooking && followUpStateDocument !== undefined)
       transaction.update(followUpStateDocument.ref, {

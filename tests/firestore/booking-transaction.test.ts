@@ -9,6 +9,7 @@ import {
 import {
   createAppointmentIdempotency,
   deleteAppointmentIdempotency,
+  followUpAppointmentIdempotency,
   transitionAppointmentIdempotency
 } from '../../apps/api/src/idempotency/appointment-idempotency.js';
 import {
@@ -22,7 +23,10 @@ import {
   FirestorePatientDirectory,
   PATIENT_COLLECTIONS
 } from '../../apps/api/src/patients/patient-directory.js';
-import type { BookingRequest } from '@beauessence/domain';
+import {
+  resolveEffectiveFollowUpState,
+  type BookingRequest
+} from '@beauessence/domain';
 
 // The Emulator is disposable and never holds real data. `emulators:exec` sets
 // FIRESTORE_EMULATOR_HOST; validate it before any Firebase SDK is initialized
@@ -1312,7 +1316,10 @@ describe('booking write path in a Firestore transaction', () => {
       ).rejects.toMatchObject({ code: 'FOLLOW_UP_NOT_ENTITLED' });
     });
 
-    it('keeps a follow-up that is already booked', async () => {
+    it.each([
+      ['made from that visit', { sourceAppointmentId: VISIT }],
+      ['that names no source visit', {}]
+    ])('keeps a booked follow-up %s', async (_name, source) => {
       await seed({
         required: true,
         sourceAppointmentId: VISIT,
@@ -1320,20 +1327,33 @@ describe('booking write path in a Firestore transaction', () => {
         activeFollowUpAppointmentId: 'follow_booked',
         contact: { version: 1 }
       });
-      await db.collection(COLLECTIONS.appointments).doc('follow_booked').set({
-        patientId: PATIENT,
-        slotId: 'slot_20300102_1215',
-        bookingKind: 'follow_up',
-        status: 'confirmed',
-        sourceAppointmentId: VISIT,
-        startsAt: '2030-01-02T04:15:00.000Z'
-      });
+      await db
+        .collection(COLLECTIONS.appointments)
+        .doc('follow_booked')
+        .set({
+          patientId: PATIENT,
+          slotId: 'slot_20300102_1215',
+          bookingKind: 'follow_up',
+          status: 'confirmed',
+          ...source,
+          startsAt: '2030-01-02T04:15:00.000Z'
+        });
       await remove();
       expect((await stateRef().get()).data()).toEqual({
         required: false,
         activeFollowUpAppointmentId: 'follow_booked',
         updatedAt: REQUESTED_AT
       });
+      // It no longer names the visit that is gone, so that a decision on
+      // another visit does not contradict it.
+      expect(
+        (
+          await db
+            .collection(COLLECTIONS.appointments)
+            .doc('follow_booked')
+            .get()
+        ).data()
+      ).not.toHaveProperty('sourceAppointmentId');
       expect(
         (
           await db
@@ -1343,6 +1363,92 @@ describe('booking write path in a Firestore transaction', () => {
         ).data()?.['status']
       ).toBe('confirmed');
       expect(await endedEvents()).toHaveLength(1);
+    });
+
+    it.each(['required', 'not_required'] as const)(
+      'stays readable when another visit is then recorded as %s',
+      async (decision) => {
+        await seed({
+          required: true,
+          sourceAppointmentId: VISIT,
+          sourceFollowUpId: VISIT,
+          activeFollowUpAppointmentId: 'follow_booked'
+        });
+        const appointments = db.collection(COLLECTIONS.appointments);
+        await appointments.doc('follow_booked').set({
+          patientId: PATIENT,
+          slotId: 'slot_20300102_1215',
+          bookingKind: 'follow_up',
+          status: 'confirmed',
+          sourceAppointmentId: VISIT,
+          sourceFollowUpId: VISIT,
+          startsAt: '2030-01-02T04:15:00.000Z'
+        });
+        await appointments.doc('visit_kept').set({
+          patientId: PATIENT,
+          slotId: OTHER_SLOT_ID,
+          bookingKind: 'initial',
+          status: 'completed',
+          startsAt: '2030-01-01T04:30:00.000Z'
+        });
+        await remove();
+        const audit = bookingRequest().audit;
+        const record = (key: string) =>
+          repository.recordFollowUp({
+            appointmentId: 'visit_kept',
+            decision,
+            audit,
+            requestedAt: REQUESTED_AT,
+            idempotency: followUpAppointmentIdempotency({
+              key,
+              actorId: audit.actorId,
+              appointmentId: 'visit_kept',
+              decision
+            })
+          });
+        await record('idem_record_on_kept_visit');
+        expect(
+          resolveEffectiveFollowUpState(
+            (await stateRef().get()).data(),
+            PATIENT,
+            (await appointments.doc('follow_booked').get()).data()
+          )
+        ).toEqual({
+          kind: 'resolved',
+          state: {
+            required: decision === 'required',
+            sourceAppointmentId: 'visit_kept',
+            sourceFollowUpId: 'visit_kept',
+            activeFollowUpAppointmentId: 'follow_booked'
+          }
+        });
+        // Still revisable, not locked.
+        await expect(record('idem_record_again')).resolves.toMatchObject({
+          replayed: false
+        });
+      }
+    );
+
+    it('drops a pointer to a follow-up that has already ended', async () => {
+      await seed({
+        required: true,
+        sourceAppointmentId: VISIT,
+        activeFollowUpAppointmentId: 'follow_ended'
+      });
+      const ended = db.collection(COLLECTIONS.appointments).doc('follow_ended');
+      await ended.set({
+        patientId: PATIENT,
+        slotId: 'slot_20300102_1215',
+        bookingKind: 'follow_up',
+        status: 'no_show',
+        sourceAppointmentId: VISIT,
+        startsAt: '2030-01-02T04:15:00.000Z'
+      });
+      await remove();
+      expect((await stateRef().get()).exists).toBe(false);
+      expect((await ended.get()).data()).not.toHaveProperty(
+        'sourceAppointmentId'
+      );
     });
 
     it('leaves a newer round of the same patient alone', async () => {
