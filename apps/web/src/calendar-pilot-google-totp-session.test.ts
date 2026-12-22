@@ -22,6 +22,7 @@ import {
   deleteCalendarPilotServerSession,
   runWorkbenchCalendarPilotLogout
 } from '../public/modules/pilot-google-totp-session.js';
+import { REAUTH_TOTP_MESSAGES } from './reauth-totp-dialog.js';
 
 function memoryStorage(initial: Record<string, string> = {}) {
   const store = new Map(Object.entries(initial));
@@ -280,6 +281,41 @@ describe('completeGoogleSignIn', () => {
     expect(storage.getItem('unrelated')).toBe('keep');
   });
 
+  it('does not report a missing code step after the code was accepted', async () => {
+    const { ports } = portsWith({
+      getRedirectResult: vi.fn(() =>
+        Promise.reject(
+          Object.assign(new Error('mfa'), {
+            code: 'auth/multi-factor-auth-required'
+          })
+        )
+      ),
+      createCalendarSession: vi.fn(() =>
+        Promise.reject(authenticationRequired())
+      )
+    });
+
+    const result = await completeGoogleSignIn(ports);
+
+    expect(result).toMatchObject({
+      outcome: CALENDAR_PILOT_AUTH_OUTCOME.NEEDS_REAUTHENTICATION,
+      message:
+        '還是無法登入，這個 Google 帳號可能沒有工作臺的使用權限。請改用其他帳號登入，或請主管確認。'
+    });
+    expect(ports.signOut).toHaveBeenCalledOnce();
+  });
+
+  it('marks a failed first-time setup', async () => {
+    const user = { enrolledFactors: [] };
+    const { ports, enroll } = portsWith({
+      resolveBootUser: vi.fn(() => Promise.resolve(user))
+    });
+    enroll.mockRejectedValueOnce(new Error('raw'));
+    await expect(completeGoogleSignIn(ports)).rejects.toMatchObject({
+      totpEnrollment: true
+    });
+  });
+
   it('does not create a server session when TOTP resolveSignIn fails', async () => {
     const mfaError = Object.assign(new Error('mfa'), {
       code: 'auth/multi-factor-auth-required'
@@ -340,6 +376,10 @@ describe('completeGoogleSignIn', () => {
     });
     expect(getMultiFactorResolver).toHaveBeenCalledTimes(1);
     expect(promptTotp).toHaveBeenCalledTimes(2);
+    expect(promptTotp.mock.calls).toEqual([
+      [],
+      [{ error: REAUTH_TOTP_MESSAGES.wrong }]
+    ]);
     expect(resolveSignIn).toHaveBeenCalledTimes(2);
     expect(createCalendarSession).toHaveBeenCalledTimes(1);
   });
