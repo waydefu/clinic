@@ -25,13 +25,13 @@ export const WORKFLOW = '.github/workflows/verify.yml';
 // 分組依據是「壞掉的時候你會想找誰」，不是檔案大小。組名會直接成為 PR 上的
 // check 名稱（`e2e-<group>`），所以它同時是給人看的標籤。
 export const E2E_GROUPS = {
-  'auth-rbac': ['repro-interrupt-a.spec.ts'],
-  'appointments': ['repro-interrupt-b.spec.ts'],
-  'patient-portal': ['repro-settled-a.spec.ts'],
-  'mobile': ['repro-settled-b.spec.ts'],
-  'phone': ['repro-noroute.spec.ts'],
-  'accessibility': ['repro-nocoop.spec.ts'],
-  'ui': ['repro-first.spec.ts']
+  'auth-rbac': ['repro-regress-off.spec.ts'],
+  'appointments': ['repro-regress-off.spec.ts'],
+  'patient-portal': ['repro-regress-off.spec.ts'],
+  'mobile': ['repro-regress-off.spec.ts'],
+  'phone': ['repro-regress-on.spec.ts'],
+  'accessibility': ['repro-regress-on.spec.ts'],
+  'ui': ['repro-regress-on.spec.ts']
 };
 
 export function browsersFor(

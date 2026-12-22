@@ -3,4 +3,4 @@
 // and the phone matrix (PHONE-GATE). The browser install matrix and Playwright
 // project both use this list. It is NOT live OAuth or physical iOS Safari
 // evidence.
-export const WEBKIT_SPECS = ['repro-interrupt-a.spec.ts', 'repro-interrupt-b.spec.ts', 'repro-settled-a.spec.ts', 'repro-settled-b.spec.ts', 'repro-noroute.spec.ts', 'repro-nocoop.spec.ts', 'repro-first.spec.ts'];
+export const WEBKIT_SPECS = ['repro-regress-on.spec.ts', 'repro-regress-off.spec.ts'];
