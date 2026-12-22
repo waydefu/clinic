@@ -469,33 +469,6 @@ export function planSlots(
 }
 
 /**
- * Closed hours, weekly rest days and blocked times are the same published
- * grid `planSlots` already owns. A fabricated slot document that is not on
- * that grid is unavailable — occupancy is a separate check.
- */
-export function assertSlotOnPublishedSchedule(
-  schedule: Schedule,
-  slot: SlotSnapshot
-): void {
-  const published = planSlots(schedule, [], {
-    startDate: taipeiCalendarDate(slot.startsAt),
-    dayCount: 1
-  });
-  const onGrid = published.some(
-    (candidate) =>
-      candidate.id === slot.id &&
-      candidate.startsAt === slot.startsAt &&
-      candidate.kind === slot.kind
-  );
-  if (!onGrid) {
-    throw new DomainError(
-      'SLOT_UNAVAILABLE',
-      'The slot does not exist or is already reserved.'
-    );
-  }
-}
-
-/**
  * 回診「目標日期」當天可掛號的時間點。語意與時段產生完全一致：每週設定、
  * 加開／休診例外、固定不開放與 :15/:45 網格。未營業日回傳空陣列，呼叫端
  * 以此判斷該日期不可選。

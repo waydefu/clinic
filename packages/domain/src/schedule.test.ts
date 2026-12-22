@@ -3,10 +3,10 @@ import { describe, expect, it } from 'vitest';
 import type { AuditContext } from './audit.js';
 import type { SlotSnapshot } from './booking-transaction.js';
 import { DomainError } from './errors.js';
+import { assertSlotOnPublishedSchedule } from './published-schedule.js';
 import {
   assertScheduleValid,
   assertScheduleVersionMatches,
-  assertSlotOnPublishedSchedule,
   followUpGridTimes,
   planSlots,
   scheduleImpact,
