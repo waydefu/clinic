@@ -708,8 +708,10 @@ test.describe('followup page: customers to call', () => {
     });
     await first.getByRole('button', { name: '沒接' }).click();
     await first.getByRole('button', { name: '記下沒接' }).click();
+    // 表單打開後還有一顆「記下沒接」，所以要整個字都一樣。
     const button = row(page, 'appointment_b').getByRole('button', {
-      name: '沒接'
+      name: '沒接',
+      exact: true
     });
     const touch = (type: string) =>
       button.dispatchEvent(type, { bubbles: true, pointerType: 'touch' });
