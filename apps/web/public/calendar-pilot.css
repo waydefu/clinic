@@ -34,8 +34,9 @@
   --cp-mark: color-mix(in srgb, var(--amber) 55%, var(--surface));
   --cp-mark-del: color-mix(in srgb, var(--danger) 45%, var(--surface));
 }
-/* 護眼的 --amber 是深土色，調出來的螢光筆像髒污；改用亮的蜜黃。 */
+/* 護眼的 --amber 是深土色，調出來的卡片與螢光筆像髒污；改用亮的蜜黃。 */
 :root[data-theme='warm'] {
+  --cp-honey-2: #ecdba4;
   --cp-mark: #ecc566;
 }
 .calendar-pilot-root {
@@ -263,6 +264,11 @@ a.cp-button {
 .cp-list-item[aria-busy='true'] {
   background: var(--surface-tint);
   cursor: progress;
+}
+/* 已送出、等清單重讀：先淡掉，看得出處理完的是哪一筆。 */
+.cp-list-item[data-decided] {
+  opacity: 0.5;
+  transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .cp-topbar .cp-button {
   padding-block: 0;
@@ -648,9 +654,24 @@ a.cp-button {
   grid-column: 1;
   grid-row: 1 / span 2;
   align-self: end;
-  color: var(--ink-muted);
-  content: '→' / '';
-  font-size: var(--text-lg);
+  width: 1.25rem;
+  height: 0.75rem;
+  margin-bottom: var(--space-2xs);
+  background: var(--ink-muted);
+  /* 自己畫，不用「→」字元：各平台字型的箭頭長短粗細不同。 */
+  clip-path: polygon(
+    0 43%,
+    84% 43%,
+    64% 11%,
+    71% 0,
+    100% 50%,
+    71% 100%,
+    64% 89%,
+    84% 57%,
+    0 57%
+  );
+  content: '';
+  forced-color-adjust: none;
 }
 .cp-value {
   display: grid;
@@ -840,8 +861,19 @@ a.cp-button {
   padding: var(--space-3xs) 0;
   color: var(--ink-muted);
 }
-.cp-status-line[data-tone] + .cp-lead {
+.cp-status-line[data-tone] + .cp-lead:not([data-clear]) {
   visibility: hidden;
+}
+/* 都處理完：一塊淡綠寫清楚。固定排在狀態列下面，結果訊息出現時不會跳動。 */
+.cp-lead[data-clear] {
+  margin-top: 0;
+  padding: var(--space-lg) var(--space-md);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: linear-gradient(112deg, var(--cp-leaf-1), var(--cp-leaf-2));
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+  text-align: center;
 }
 .cp-status-line {
   display: flex;

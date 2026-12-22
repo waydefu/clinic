@@ -258,11 +258,9 @@
   animation: appt-flash var(--motion-attention) var(--ease-standard);
 }
 @keyframes appt-flash {
+  /* 用內陰影鋪滿：展開的列有自己的漸層底，改底色會被蓋住。沒有 to：退回原樣。 */
   from {
-    background: var(--tint-honey-2);
-  }
-  to {
-    background: transparent;
+    box-shadow: inset 0 0 0 100vmax var(--tint-honey-2);
   }
 }
 .appt-time {
@@ -1193,7 +1191,6 @@
 .task-pill .status-icon > svg,
 .appt-status .status-icon > svg {
   height: 100%;
-  stroke-width: 2;
   width: 100%;
 }
 .appt-row.is-find .status-icon {

@@ -479,6 +479,12 @@ export function staleSyncNotice(sync, now = Date.now()) {
     : '';
 }
 
+/** 清單空了，而且同步正常、沒有漏列：真的都處理完了，才畫成完成的樣子。 */
+export const allClear = (sync, now = Date.now()) =>
+  !['degraded', 'expired'].includes(sync.health) &&
+  staleSyncNotice(sync, now) === '' &&
+  incompleteListNotice(sync, []) === '';
+
 /** 清單是空的時候說什麼：還沒讀過或已經停了，就不能說「沒有待審」。 */
 export function emptyListText(sync, now = Date.now()) {
   if (staleSyncNotice(sync, now) === '') return '目前沒有要確認的。';

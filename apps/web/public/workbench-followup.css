@@ -293,7 +293,7 @@
 
 .contact-later-arrow {
   display: inline-flex;
-  transition: transform 0.2s;
+  transition: transform var(--motion-fast) var(--ease-standard);
 }
 
 .contact-later[open] .contact-later-arrow {

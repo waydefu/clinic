@@ -1876,6 +1876,52 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     ).toBeLessThanOrEqual(0);
   });
 
+  test('fades the decided card while the list is read again, then says all clear', async ({
+    page
+  }) => {
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const state = await mockReview(page, {
+      candidatesGet: async (count, route) => {
+        if (count === 1) return false;
+        await held;
+        await route.fulfill({ json: [] });
+        return true;
+      },
+      statusGet: async (count, route) => {
+        if (count === 1) return false;
+        await route.fulfill({
+          json: {
+            health: 'healthy',
+            activeSource: null,
+            lastSuccessfulSyncAt: '2030-09-04T01:00:00.000Z',
+            nextScheduledSyncAt: '2030-09-04T01:05:00.000Z',
+            pendingCandidateCount: 0,
+            conflictCount: 0,
+            expiresAt: '2030-09-30T00:00:00.000Z'
+          }
+        });
+        return true;
+      }
+    });
+    await page.goto('/staff?calendarPilot=1');
+    const decided = card(page, '忙碌：教育訓練');
+    await decided.getByRole('button', { name: '新增忙碌時段' }).click();
+    await expect.poll(() => state.decisions.length).toBe(1);
+    await expect(decided).toHaveAttribute('data-decided', '');
+    release();
+    await expect(decided).toHaveCount(0);
+    const clear = page.locator('[data-lead][data-clear]');
+    // The result message and the all-clear block are both readable.
+    await expect(page.getByRole('status')).toHaveText(
+      '已新增忙碌時段，客人不能再預約這段時間。'
+    );
+    await expect(clear).toBeVisible();
+    await expect(clear).toHaveText('目前沒有要確認的。');
+  });
+
   test('waits for the first sync instead of saying nothing is pending', async ({
     page
   }) => {
@@ -1907,6 +1953,8 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     await expect(page.locator('[data-lead]')).toHaveText(
       '還在等第一次同步，完成後才會列出變更。'
     );
+    // Not finished work: it must not look like the all-clear block.
+    await expect(page.locator('[data-lead]')).not.toHaveAttribute('data-clear');
     await expect(page.locator('[data-candidates]')).toBeEmpty();
     // The count line is filled one frame after the list; give it that frame
     // before saying it stays empty.

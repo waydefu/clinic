@@ -725,6 +725,7 @@ function renderWeek() {
     view.innerHTML = assertRenderable(html);
     activateFormPlaceholders(view);
     weekPage.hydrateWeek(view);
+    paintFlash();
   };
   if (cardModule === undefined) redraw();
   else cardModule.keepCardAcross(view, redraw);
@@ -1304,11 +1305,36 @@ const onRows = (type, handler) => {
   for (const list of rowLists) list.addEventListener(type, handler);
 };
 
+/** 剛處理完的那幾筆亮一下：改期會換位置，看得出它現在在哪裡。 */
+let flashing = [];
+function paintFlash() {
+  for (const id of flashing)
+    for (const list of rowLists)
+      list
+        .querySelector(`[data-appointment-card="${CSS.escape(id)}"]`)
+        ?.classList.add('is-flash');
+}
+function flashRows(ids) {
+  flashing = ids;
+  paintFlash();
+  // 停留時間跟著 --motion-attention，不在 JS 寫死。
+  window.setTimeout(() => {
+    // 這段時間內又處理了別筆：由後面那次收。
+    if (flashing !== ids) return;
+    flashing = [];
+    for (const list of rowLists)
+      for (const row of list.querySelectorAll('.is-flash'))
+        row.classList.remove('is-flash');
+  }, motionMs('--motion-attention'));
+}
+
 /** 換掉清單內容；有展開的卡片就把它（連同打到一半的字與焦點）搬進新的那一列。 */
 function setRows(container, html) {
   const redraw = () => {
     container.innerHTML = assertRenderable(html);
     activateFormPlaceholders(container);
+    // 寫入後會背景重讀一次：重畫時接著亮，不會只閃半下。
+    paintFlash();
   };
   if (cardModule === undefined) redraw();
   else cardModule.keepCardAcross(container, redraw);
@@ -2259,12 +2285,7 @@ function showAppointment(id) {
       )
     )?.focus({ preventScroll: true })
   );
-  card.classList.add('is-flash');
-  // 停留時間跟著 --motion-attention，不在 JS 寫死。
-  window.setTimeout(
-    () => card.classList.remove('is-flash'),
-    motionMs('--motion-attention', card)
-  );
+  flashRows([id]);
 }
 
 // 按週格上的名字：在原地展開那一筆（再按一次收起）；週格上沒有的才去找預約頁。
@@ -2349,7 +2370,10 @@ function runCardAction(kind, id, payload, control) {
     pendingLabel: plan.pending,
     pendingMessage: plan.working,
     action: () => post(`/bookings/${id}/${plan.path}`, plan.body(payload)),
-    onSuccess: () => message(plan.done(who), 'success'),
+    onSuccess: () => {
+      message(plan.done(who), 'success');
+      flashRows([id]);
+    },
     failureMessage: (error) => `${plan.failed}：${error.message}`
   });
 }
@@ -2602,6 +2626,7 @@ async function runBatch(event) {
       renderAppointmentList();
       if (failures.length === 0) {
         message(`${ids.length} 筆${done}。`, 'success');
+        flashRows(ids);
         return;
       }
       // 伺服器模式：多半是別台先改過，重讀才看得到現在的狀態（N8）。
@@ -2896,6 +2921,7 @@ onRows('click', async (event) => {
       if (completing) openPanel('follow-up-section');
       message(done[action], 'success');
       if (completing) await revealFollowUpForm(id);
+      else flashRows([id]);
     }
   });
 });
@@ -2904,17 +2930,21 @@ onRows('submit', async (event) => {
   const notesForm = event.target.closest('[data-notes-form]');
   if (notesForm !== null) {
     event.preventDefault();
+    const appointmentId = notesForm.dataset.notesForm;
     const data = new FormData(notesForm);
     await runUiAction({
       control: event.submitter,
       pendingLabel: '儲存中…',
       pendingMessage: '正在更新備註，請稍候。',
       action: () =>
-        post(`/bookings/${notesForm.dataset.notesForm}/notes`, {
+        post(`/bookings/${appointmentId}/notes`, {
           noteTags: data.getAll('noteTags'),
           noteText: data.get('noteText')
         }),
-      onSuccess: () => message('備註已更新。', 'success'),
+      onSuccess: () => {
+        message('備註已更新。', 'success');
+        flashRows([appointmentId]);
+      },
       failureMessage: (error) => `未更新備註：${error.message}`
     });
     return;
@@ -2947,7 +2977,9 @@ onRows('submit', async (event) => {
       message(`預約已改期：${appointmentTarget(state, id)}。`, 'success'),
     failureMessage: (error) => `未改期：${error.message}`
   });
-  if (done) await cardModule?.closeAppointmentCard({ force: true, only: id });
+  if (!done) return;
+  await cardModule?.closeAppointmentCard({ force: true, only: id });
+  flashRows([id]);
 });
 
 // 欄位下方的中文說明，不用瀏覽器的驗證氣泡——瀏覽器是英文時氣泡就是英文（#8、D10）。
