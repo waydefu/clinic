@@ -264,7 +264,7 @@ describe('週曆事件排版', () => {
 
     expect(html.match(/class="wk-headcell/g)).toHaveLength(4);
     expect(html).toContain('星期一、二、日休診。');
-    expect(html).toContain('斜線是不開放的時段');
+    expect(html).toContain('<span class="wk-off"></span>不開放');
     // 時間軸涵蓋 10:00（週六開診）到 20:00。
     expect(html).toContain('<span data-at="0">10:00</span>');
     expect(html).toContain('<span data-at="600">20:00</span>');
