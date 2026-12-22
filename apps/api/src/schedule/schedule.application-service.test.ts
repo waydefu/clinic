@@ -91,6 +91,29 @@ function createBoundary(
 }
 
 describe('ScheduleApplicationService', () => {
+  // 2030-01-02 是週三。舊資料裡一天的重疊加開，不能讓整份清單讀不到。
+  it('lists slots from a stored schedule whose extra opening overlaps', async () => {
+    const { service } = createBoundary({
+      publishedVersion: 1,
+      publishedAt: '2029-12-01T00:00:00.000Z',
+      schedule: {
+        ...SCHEDULE,
+        dateExceptions: [
+          {
+            date: '2030-01-02',
+            kind: 'extra_open',
+            intervals: [{ startLocalTime: '11:00', endLocalTime: '13:00' }]
+          }
+        ]
+      }
+    });
+    const { slots } = await service.listSlots(AUTH, { kind: 'initial' });
+    const startsAt = slots.map((slot) => slot.startsAt);
+    expect(startsAt).toContain('2030-01-02T03:00:00.000Z');
+    expect(startsAt).toContain('2029-12-19T04:00:00.000Z');
+    expect(new Set(startsAt).size).toBe(startsAt.length);
+  });
+
   describe('UTC caller admission', () => {
     const published: PublishedScheduleSnapshot = {
       publishedVersion: 1,

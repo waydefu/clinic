@@ -79,10 +79,19 @@ const CASES: Row[] = [
     'SCHEDULE_ORPHANS_APPOINTMENTS',
     '有預約落在要關閉的時段，請先改期或取消。',
     false
+  ],
+  [
+    'SCHEDULE_INTERVALS_OVERLAP',
+    'VALIDATION_FAILED',
+    400,
+    'SCHEDULE_INTERVALS_OVERLAP',
+    '營業時間裡有同一天的時段重疊，請調整後再發布。',
+    false
   ]
 ];
 
 const GENERIC: Record<string, string> = {
+  VALIDATION_FAILED: '輸入內容不正確，請檢查後再試。',
   CONFLICT: '資料狀態已變更，請重新整理後再試。',
   NOT_FOUND: '找不到指定的資料。'
 };

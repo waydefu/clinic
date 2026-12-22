@@ -1,5 +1,6 @@
 import { isWithinSelfCancelWindow } from '../vendor/domain/appointment-rules.js';
 import { resolveReturnCandidate } from '../vendor/domain/patient-identity.js';
+import { PATIENT_LOOKUP_ERROR } from './api-client.js';
 import {
   rescheduleAppointment,
   transitionAppointment
@@ -8,15 +9,6 @@ import {
   isUpcomingSlot,
   isWithinSyntheticBookingWindow
 } from './schedule-engine.js';
-
-export const PATIENT_LOOKUP_ERROR =
-  '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。';
-
-// 送出預約被拒、又不是時段問題：一律同一句，不說原因（O9）。
-export const submitFailureText = (error, slotLost, text, phone) =>
-  error.code === 'CONFLICT' && !slotLost
-    ? `這次無法在網路上完成預約，請來電由櫃台協助。診所電話：${phone}`
-    : text;
 
 export class PatientBookingManagementError extends Error {
   constructor(code, message) {

@@ -895,20 +895,6 @@ textarea {
   padding: var(--space-sm) var(--space-md);
   position: relative;
 }
-/* Hero 右上角那圈細線是純裝飾（核准位置：患者端 Hero 的非功能性標記）。
-   先前是寫死的半透明綠，改用香檳金的線色——它不承載任何資訊，被 forced-colors
-   拿掉也不影響理解。 */
-.patient-hero::after {
-  border: 1px solid var(--brand-metallic-line);
-  border-radius: var(--radius-circle);
-  content: '';
-  height: 20rem;
-  opacity: 0.55;
-  position: absolute;
-  right: -10rem;
-  top: -12rem;
-  width: 20rem;
-}
 .patient-hero h1 {
   color: var(--forest-dark);
   font-size: clamp(
@@ -917,16 +903,6 @@ textarea {
     var(--text-3xl)
   );
   margin: 0;
-}
-.patient-preview-warning {
-  background: var(--surface-tint);
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  color: var(--ink-muted);
-  font-size: var(--text-body);
-  line-height: 1.5;
-  margin: var(--space-xs) 0 0;
-  padding: var(--space-2xs) var(--space-xs);
 }
 .patient-hero > div > p:last-of-type {
   color: var(--ink-muted);
@@ -1750,6 +1726,16 @@ textarea {
   margin: var(--space-2xl) auto;
   max-width: 40rem;
   padding: var(--space-2xl) var(--space-xl);
+  text-align: center;
+}
+/* theme.js 在 <html> 標記 JS 可用：主模組下載中先說正在載入，載不到才換成後備。 */
+.booking-loading,
+[data-js] #booking-fallback {
+  display: none;
+}
+[data-js] #booking-fallback:not([hidden]) + .booking-loading {
+  display: block;
+  padding: var(--space-3xl) var(--space-md);
   text-align: center;
 }
 .noscript-fallback p {

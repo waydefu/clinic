@@ -263,14 +263,21 @@ describe('planTakeoverProbe', () => {
       expect(
         planTakeoverProbe({ ...base, linkState, step: 'remove', probe })
       ).toEqual({ action: 'manual', reason: 'delete_blocked' });
-    expect(
-      planTakeoverProbe({
-        ...base,
-        linkState: 'manual_required',
-        step: 'remove',
-        probe
-      })
-    ).toEqual({ action: 'none' });
+    // A notice about something else does not ask staff to delete it; the one
+    // that does is written once.
+    for (const [manualReason, decision] of [
+      ['recurring_or_all_day', { action: 'manual', reason: 'delete_blocked' }],
+      ['delete_blocked', { action: 'none' }]
+    ] as const)
+      expect(
+        planTakeoverProbe({
+          ...base,
+          linkState: 'manual_required',
+          manualReason,
+          step: 'remove',
+          probe
+        })
+      ).toEqual(decision);
   });
 
   it('removing for a manual_required link deletes our event or writes nothing', () => {
