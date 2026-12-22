@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test } from './support/test';
 import { suppressDailyNotice } from './support/workbench.js';
 
 const CLIENT_CONFIG = '**/v1/calendar-session/client-config';

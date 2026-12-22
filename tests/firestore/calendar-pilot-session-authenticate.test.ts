@@ -27,6 +27,9 @@ interface FakeAccount {
   refreshTokensRevoked: boolean;
 }
 
+/** firebase-admin rejects with a coded error; the API reads the code. */
+const sdkError = (code: string) => Object.assign(new Error(code), { code });
+
 /**
  * Deterministic in-memory Firebase Auth stand-in. No network, no real
  * accounts: cookie/id-token strings map to accounts created per test.
@@ -80,19 +83,20 @@ class FakeAuth {
     checkRevoked: boolean
   ): Promise<DecodedIdToken> {
     const uid = this.sessionCookies.get(cookieValue);
-    if (uid === undefined) return Promise.reject(new Error('invalid cookie'));
+    if (uid === undefined)
+      return Promise.reject(sdkError('auth/argument-error'));
     const account = this.accounts.get(uid);
     if (account === undefined)
-      return Promise.reject(new Error('invalid cookie'));
+      return Promise.reject(sdkError('auth/user-not-found'));
     if (checkRevoked && account.refreshTokensRevoked)
-      return Promise.reject(new Error('revoked'));
+      return Promise.reject(sdkError('auth/session-cookie-revoked'));
     return Promise.resolve(this.decodedFor(uid));
   }
 
   getUser(uid: string): Promise<{ disabled: boolean }> {
     const account = this.accounts.get(uid);
     if (account === undefined)
-      return Promise.reject(new Error(`unknown user ${uid}`));
+      return Promise.reject(sdkError('auth/user-not-found'));
     return Promise.resolve({ disabled: account.disabled });
   }
 
