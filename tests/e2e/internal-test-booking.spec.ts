@@ -6,6 +6,7 @@ import {
 } from '../../apps/web/public/modules/state-schema.js';
 import { expect, test } from './support/test';
 import { chooseNationality, fillBirthDate } from './support/patient';
+import { doubleText } from './support/text-size';
 import {
   chooseCalendarSlot,
   chooseWho,
@@ -1860,6 +1861,12 @@ test.describe('internal-test booking occupancy overlay', () => {
     expect(newWhen).not.toBe(oldWhen);
     await expect.soft(page.locator('#booking-result')).toContainText(newWhen);
     await expect
+      .soft(page.locator('#booking-result dd'))
+      .toHaveText('臺北市松山區光復北路112號2樓');
+    await expect
+      .soft(page.locator('#booking-result'))
+      .toContainText('看診請攜帶健保卡');
+    await expect
       .soft(page.locator('#booking-result'))
       .not.toContainText(oldWhen);
 
@@ -2250,6 +2257,12 @@ test.describe('internal-test booking occupancy overlay', () => {
             kind: 'follow_up',
             startsAt,
             available: true
+          },
+          {
+            slotId: 'slot_initial_open',
+            kind: 'initial',
+            startsAt,
+            available: true
           }
         ]
       },
@@ -2268,6 +2281,13 @@ test.describe('internal-test booking occupancy overlay', () => {
     );
 
     await page.goto('/booking?internalTestBooking=1');
+    // 先替另一位客人填到一半的初診，再改用回診身分約。
+    const summary = page.locator('#booking-contact-summary');
+    await openPatientSlotStep(page);
+    await page.locator('[data-patient-slot="slot_initial_open"]').click();
+    await fillPatientCreateForm(page);
+    await expect(page.locator('#patient-name')).toHaveValue('測試患者甲');
+    await expect(summary).toBeHidden();
     await startVerifiedReturnBooking(page);
     await expect(page.locator('#patient-status')).toContainText(
       '已確認回診身分'
@@ -2280,9 +2300,8 @@ test.describe('internal-test booking occupancy overlay', () => {
     await expect(page.locator('#booking-confirmation-summary')).toContainText(
       '台北時間'
     );
-    await expect(page.locator('#booking-contact-summary')).toContainText(
-      '已確認回診身分'
-    );
+    await expect(summary).toBeVisible();
+    await expect(summary).toContainText('已確認回診身分');
     await expect(page.locator('#patient-identity-section')).toBeHidden();
     await expect(page.locator('#patient-name')).toBeHidden();
     await expect(page.locator('#patient-phone')).toBeHidden();
@@ -2290,6 +2309,10 @@ test.describe('internal-test booking occupancy overlay', () => {
 
     await expect(page.locator('#booking-result')).toContainText(
       /\d{4}年\d{1,2}月\d{1,2}日/
+    );
+    // 完成頁不寫另一位客人的姓名。
+    await expect(page.locator('[data-booking-result]')).not.toContainText(
+      '測試患者甲'
     );
     expect(posted.body).toMatchObject({
       slotId: 'slot_follow_up_open',
@@ -4648,6 +4671,22 @@ test.describe('patient booking page failure and result states', () => {
     await expect(status).toContainText('前一次送出的結果還不確定');
     await expect(status).not.toContainText('未送出');
     await expect(status.locator('a[href="tel:+886225771314"]')).toBeVisible();
+
+    // 改過的內容是另一個請求：再按一次補不到前一筆，不能保證不會重複。
+    const submit = page.locator('#confirm-patient-booking');
+    await submit.click();
+    await expect(status).toContainText('這次有沒有送到也還不確定');
+    await expect(status).toContainText(
+      '前一次送出的結果還不確定，可能已經建立'
+    );
+    await expect(status).not.toContainText('不會重複預約');
+    await context.setOffline(true);
+    await submit.click();
+    await expect(status).toContainText('這次沒有送出：目前沒有網路連線');
+    await expect(status).toContainText(
+      '前一次送出的結果還不確定，可能已經建立'
+    );
+    await expect(status).not.toContainText('不會重複預約');
   });
 
   // 依序回答每一次建立預約：數字是 HTTP 狀態，用完就用最後一個。
@@ -4745,8 +4784,9 @@ test.describe('patient booking page failure and result states', () => {
       await context.setOffline(true);
       await page.locator('#confirm-patient-booking').click();
       await expect(status).toContainText(
-        late ? '無法確認預約是否已建立' : '未送出預約：目前沒有網路連線'
+        late ? EARLIER : '未送出預約：目前沒有網路連線'
       );
+      await expect(status).not.toContainText('不會重複預約');
     });
 
   // #862 版面：日期排成月曆的樣子，同一個星期幾在同一直欄；快滿才寫剩幾個。
@@ -4835,6 +4875,68 @@ test.describe('patient booking page failure and result states', () => {
       strip.getByRole('tab').first().boundingBox()
     ]);
     expect(first!.y - (label!.y + label!.height)).toBeLessThanOrEqual(12);
+    // 字放大兩倍：每一格都裝得下自己的字，日期區自己橫捲，整頁不橫捲。
+    await doubleText(page);
+    expect(
+      await strip
+        .getByRole('tab')
+        .evaluateAll(
+          (tabs) =>
+            tabs.filter((tab) => tab.scrollWidth > tab.clientWidth).length
+        )
+    ).toBe(0);
+    expect(
+      await page.evaluate(
+        () =>
+          document.documentElement.scrollWidth -
+          document.documentElement.clientWidth
+      )
+    ).toBeLessThanOrEqual(0);
+    await strip.getByRole('tab').last().scrollIntoViewIfNeeded();
+    await expect(strip.getByRole('tab').last()).toBeInViewport({ ratio: 1 });
+  });
+
+  test('回診結果不明後重新確認身分，同樣的內容是新的請求：被拒絕後仍說前一次可能已經建立', async ({
+    page,
+    context
+  }) => {
+    const returnLookup: ReturnLookupStub = {
+      outcome: 'schedule',
+      sessionId: 'return_session_1'
+    };
+    await stubV1(
+      page,
+      {
+        slots: [
+          {
+            slotId: SLOT,
+            kind: 'follow_up',
+            startsAt: upcomingIso(48),
+            available: true
+          }
+        ]
+      },
+      'closed',
+      {},
+      { returnLookup }
+    );
+    const keys = await answerCreates(page, [[503], [400, 'VALIDATION_FAILED']]);
+    await page.goto('/booking?internalTestBooking=1');
+    await startVerifiedReturnBooking(page);
+    await page.locator(`[data-patient-slot="${SLOT}"]`).click();
+    const status = page.locator('#patient-submit-status');
+    const submit = page.locator('#confirm-patient-booking');
+    await submit.click();
+    await expect(status).toContainText('無法確認預約是否已建立');
+    returnLookup.sessionId = 'return_session_2';
+    await startVerifiedReturnBooking(page);
+    await page.locator(`[data-patient-slot="${SLOT}"]`).click();
+    await submit.click();
+    await expect(status).toContainText(EARLIER);
+    expect(new Set(keys).size).toBe(2);
+    await context.setOffline(true);
+    await submit.click();
+    await expect(status).toContainText(EARLIER);
   });
 
   // web-patient-10、11：查詢視窗。

@@ -8,6 +8,10 @@ import {
   renderToday,
   renderTodaySummary
 } from '../public/modules/admin-view.js';
+import {
+  overdueAppointments,
+  patientRescheduledAppointments
+} from '../public/modules/case-management.js';
 import { PERMISSIONS } from '../public/modules/constants.js';
 import {
   applyOnlineStateLimits,
@@ -203,6 +207,43 @@ describe('今天頁與找預約說清楚查得到哪些', () => {
       expect(count(query), query).toBe(1);
     for (const query of ['09-9', '0912345679', '--', '美0912'])
       expect(count(query), query).toBe(0);
+  });
+
+  it('姓名裡有全形括號或全形英文，用全形或半形都找得到', () => {
+    freeze();
+    const state = online([appt('a', '2030-10-18T02:00:00.000Z')]);
+    const count = (name: string, query: string) => {
+      state.patients[0].name = name;
+      return appointmentPage(state, { status: 'all', kind: 'all', query })
+        .totalCount;
+    };
+    for (const query of ['林小明（甲）', '林小明(甲)', '（甲'])
+      expect(count('林小明（甲）', query), query).toBe(1);
+    for (const query of ['ＡＭＹ', 'ａｍｙ', 'Amy'])
+      expect(count('陳ＡＭＹ', query), query).toBe(1);
+  });
+
+  it('客人自己改期：提醒和清單同一個條件，過了時間的都改列在還沒處理', () => {
+    freeze();
+    const now = Date.now();
+    const at = (minutes: number) =>
+      new Date(now + minutes * 60_000).toISOString();
+    const patientRescheduledAt = at(-60);
+    const state = online([
+      appt('late', at(-30), { status: 'confirmed', patientRescheduledAt }),
+      appt('justPast', at(-5), { status: 'confirmed', patientRescheduledAt }),
+      appt('soon', at(30), { status: 'confirmed', patientRescheduledAt })
+    ]);
+    const ids = (status: string) =>
+      appointmentPage(state, { status, kind: 'all', query: '' }).allIds;
+    expect(ids('moved')).toEqual(['justPast', 'soon']);
+    expect(ids('moved')).toEqual(patientRescheduledAppointments(state));
+    expect(ids('overdue')).toEqual(['late']);
+    expect(ids('overdue')).toEqual(overdueAppointments(state));
+    // 改列到「還沒處理」的那一筆，列上仍看得出是客人自己改的。
+    expect(
+      renderAppointments(state, { status: 'overdue', kind: 'all', query: '' })
+    ).toContain('客人自己改期');
   });
 
   it('篩選分得出客人自己改期、自己取消與已到診', () => {

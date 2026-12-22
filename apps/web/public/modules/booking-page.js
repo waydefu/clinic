@@ -550,6 +550,9 @@ export function openBooking(ctx, options) {
   draw(ctx);
 }
 
+/** 有自己填到一半的內容：離開這一頁、換成別人、去看日曆都看這個。 */
+export const isBookingTouched = () => touched;
+
 /** 從別處帶客人進來之前：表單上有填到一半的內容就先問。 */
 const mayReplace = async (ctx) =>
   !touched ||
