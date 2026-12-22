@@ -224,6 +224,22 @@ test.describe('回診', () => {
     expect(sent).not.toHaveProperty('intake');
   });
 
+  test('換成初診時，上一位的項目、告知方式與備註清掉', async ({ page }) => {
+    await openOnline(page, {
+      rows: [due('appointment_due', '合成客人早', 5)]
+    });
+    await chip(page, 'kind', 'follow_up').check();
+    await page.locator('.booking-rows > li button').click();
+    await fillVisit(page);
+    await page.locator('#booking-note').fill('合成備註');
+    await chip(page, 'kind', 'initial').check();
+    await expect(
+      page.locator('#booking-items [data-booking-item]:checked')
+    ).toHaveCount(0);
+    await expect(chip(page, 'notice-channel', 'phone')).not.toBeChecked();
+    await expect(page.locator('#booking-note')).toHaveValue('');
+  });
+
   test('系統上線前來過的客人：補登基本資料就能約回診', async ({ page }) => {
     const server = await openOnline(page);
     await chip(page, 'kind', 'follow_up').check();

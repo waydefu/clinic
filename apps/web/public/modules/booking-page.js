@@ -65,6 +65,8 @@ let followUp;
 let registering = false;
 // 使用者動過這張表單；程式帶入的不算。
 let touched = false;
+// 使用者自己填過或選過這一次門診的欄位（VISIT_FIELDS）。
+let chose = false;
 let submitting = false;
 // 每清一次表單就加一：晚到的結果用它認出表單已經換成別筆。
 let round = 0;
@@ -443,12 +445,27 @@ function draw(ctx) {
     });
 }
 
+// 這一次門診的欄位：看什麼、告知方式、備註（含常用備註）、諮詢師。
+const VISIT_FIELDS =
+  '#booking-items, #booking-notice-channel, #booking-tags, #booking-note, #booking-consultant';
+
+/** 換掉帶進來的客人：上面那些欄位不留給下一位；日曆接手與掛號別照舊。 */
+function resetVisit({ elements }) {
+  chose = false;
+  for (const id of ['booking-items', 'booking-notice-channel', 'booking-tags'])
+    for (const input of elements[id].querySelectorAll('input'))
+      input.checked = false;
+  elements['booking-note'].value = '';
+  const consultant = document.getElementById('booking-consultant');
+  if (consultant !== null) consultant.value = '';
+}
+
 function clear(ctx) {
   const { elements } = ctx;
   round += 1;
   kind = 'initial';
   slotId = suggestion = followUp = takeover = undefined;
-  registering = touched = false;
+  registering = touched = chose = false;
   elements['booking-form'].reset();
   for (const id of [...Object.keys(CHECKS), 'booking-consultant']) {
     const field = elements[id] ?? document.getElementById(id);
@@ -911,6 +928,7 @@ export function bindBookingPage(ctx) {
       kind = target.value;
       slotId = undefined;
       if (kind === 'initial') {
+        if (followUp !== undefined) resetVisit(ctx);
         followUp = undefined;
         registering = false;
       }
@@ -926,6 +944,7 @@ export function bindBookingPage(ctx) {
   for (const type of ['input', 'change'])
     form.addEventListener(type, ({ target }) => {
       touched = true;
+      if (target.closest(VISIT_FIELDS)) chose = true;
       const field = target.closest('fieldset[aria-describedby]') ?? target;
       if (field.id in CHECKS && !issueOf(field, ctx)) ctx.showFieldError(field);
       if (field.id === 'booking-consultant') ctx.showFieldError(field);
@@ -934,20 +953,26 @@ export function bindBookingPage(ctx) {
         ctx.showFieldError(phone, issueOf(phone, ctx));
       if (target === phone || target.name === 'nationality') syncPhone(ctx);
     });
-  elements['booking-returning'].addEventListener('click', ({ target }) => {
-    const pick = target.closest('[data-booking-pick]');
-    if (pick !== null) {
-      fillFollowUp(ctx, pick.dataset.bookingPick, true);
-      elements['booking-returning']
-        .querySelector('[data-booking-change]')
-        ?.focus();
-    } else if (target.closest('[data-booking-change]') !== null) {
-      followUp = undefined;
-      slotId = undefined;
-      draw(ctx);
-      elements['booking-returning'].querySelector('button, input')?.focus();
+  elements['booking-returning'].addEventListener(
+    'click',
+    async ({ target }) => {
+      const pick = target.closest('[data-booking-pick]');
+      if (pick !== null) {
+        // 自己填過看什麼、備註這些欄位，選名單上的人會蓋掉：先問。
+        if (chose && !(await mayReplace(ctx))) return;
+        fillFollowUp(ctx, pick.dataset.bookingPick, true);
+        elements['booking-returning']
+          .querySelector('[data-booking-change]')
+          ?.focus();
+      } else if (target.closest('[data-booking-change]') !== null) {
+        resetVisit(ctx);
+        followUp = undefined;
+        slotId = undefined;
+        draw(ctx);
+        elements['booking-returning'].querySelector('button, input')?.focus();
+      }
     }
-  });
+  );
   const startOver = () => {
     clear(ctx);
     ctx.clearStatus();
