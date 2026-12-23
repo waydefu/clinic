@@ -85,9 +85,17 @@ jobs:
           node scripts/terraform-ci.mjs
 
   rules:
-    name: Firestore Emulator（交易、冪等、outbox、預設拒絕）
+    name: Firestore Emulator（交易、冪等、outbox、預設拒絕）${{ matrix.shard }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    # 片數定義在 scripts/e2e-groups.mjs（FIRESTORE_SHARDS）；check:e2e-groups 驗證這串
+    # 與它一致。每一片有自己的 runner 與 Emulator，套件之間仍然依序執行。
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - 1of2
+          - 2of2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,7 +121,10 @@ jobs:
 
       # 這個工作只使用本機 Emulator 與拋棄式的假 project ID，
       # 不會接觸任何雲端 Firebase 專案，也不需要任何憑證。
-      - run: pnpm test:rules
+      - name: Firestore rules and transactions（${{ matrix.shard }}）
+        env:
+          SHARD: ${{ matrix.shard }}
+        run: pnpm test:rules "--shard=${SHARD/of//}"
 
   # E2E 依「壞掉的時候你會想找誰」拆成數組平行執行，PR 上因此看到的是
   # `e2e-auth-rbac`、`e2e-mobile` 這種名字，而不是一個要等二十分鐘才知道
@@ -127,22 +138,63 @@ jobs:
   # artifact 名稱帶上組名 — upload-artifact v4 不允許同名 artifact，各組共用
   # `playwright-report` 會讓後完成的組上傳失敗。
   #
-  # 哪些 spec 屬於哪一組定義在 scripts/e2e-groups.mjs，不在這裡；`pnpm verify`
-  # 的 check:e2e-groups 會驗證下面這串組名與那份清單一致，且沒有任何 spec 沒被
-  # 分到組。少跑的測試看起來和通過一模一樣，所以那個 gate 是這次拆分的前提。
+  # 哪些 spec 屬於哪一組、哪一組切成幾片，定義在 scripts/e2e-groups.mjs，不在這裡；
+  # `pnpm verify` 的 check:e2e-groups 會驗證下面的 outputs 與 matrix 和那份清單一致，
+  # 且沒有任何 spec 沒被分到組。少跑的測試看起來和通過一模一樣，所以那個 gate 是
+  # 這次拆分的前提。
+  #
+  # outputs：每一片用自己的名字回報跑了幾個測試，`Verification evidence` 逐片核對。
+  # 名稱必須各不相同，否則後完成的片會蓋掉先完成的：
+  # https://docs.github.com/en/actions/reference/workflows-and-actions/workflow-syntax
   e2e:
     name: e2e-${{ matrix.group }}
     runs-on: ubuntu-latest
     timeout-minutes: 20
+    outputs:
+      auth-rbac-chromium: ${{ steps.e2e.outputs.auth-rbac-chromium }}
+      auth-rbac-webkit-1of2: ${{ steps.e2e.outputs.auth-rbac-webkit-1of2 }}
+      auth-rbac-webkit-2of2: ${{ steps.e2e.outputs.auth-rbac-webkit-2of2 }}
+      appointments-chromium-1of3: ${{ steps.e2e.outputs.appointments-chromium-1of3 }}
+      appointments-chromium-2of3: ${{ steps.e2e.outputs.appointments-chromium-2of3 }}
+      appointments-chromium-3of3: ${{ steps.e2e.outputs.appointments-chromium-3of3 }}
+      appointments-webkit-1of4: ${{ steps.e2e.outputs.appointments-webkit-1of4 }}
+      appointments-webkit-2of4: ${{ steps.e2e.outputs.appointments-webkit-2of4 }}
+      appointments-webkit-3of4: ${{ steps.e2e.outputs.appointments-webkit-3of4 }}
+      appointments-webkit-4of4: ${{ steps.e2e.outputs.appointments-webkit-4of4 }}
+      patient-portal-chromium-1of2: ${{ steps.e2e.outputs.patient-portal-chromium-1of2 }}
+      patient-portal-chromium-2of2: ${{ steps.e2e.outputs.patient-portal-chromium-2of2 }}
+      patient-portal-webkit-1of4: ${{ steps.e2e.outputs.patient-portal-webkit-1of4 }}
+      patient-portal-webkit-2of4: ${{ steps.e2e.outputs.patient-portal-webkit-2of4 }}
+      patient-portal-webkit-3of4: ${{ steps.e2e.outputs.patient-portal-webkit-3of4 }}
+      patient-portal-webkit-4of4: ${{ steps.e2e.outputs.patient-portal-webkit-4of4 }}
+      mobile: ${{ steps.e2e.outputs.mobile }}
+      phone-chromium: ${{ steps.e2e.outputs.phone-chromium }}
+      phone-webkit: ${{ steps.e2e.outputs.phone-webkit }}
+      accessibility: ${{ steps.e2e.outputs.accessibility }}
+      ui: ${{ steps.e2e.outputs.ui }}
     strategy:
       fail-fast: false
       matrix:
         group:
-          - auth-rbac
-          - appointments
-          - patient-portal
+          - auth-rbac-chromium
+          - auth-rbac-webkit-1of2
+          - auth-rbac-webkit-2of2
+          - appointments-chromium-1of3
+          - appointments-chromium-2of3
+          - appointments-chromium-3of3
+          - appointments-webkit-1of4
+          - appointments-webkit-2of4
+          - appointments-webkit-3of4
+          - appointments-webkit-4of4
+          - patient-portal-chromium-1of2
+          - patient-portal-chromium-2of2
+          - patient-portal-webkit-1of4
+          - patient-portal-webkit-2of4
+          - patient-portal-webkit-3of4
+          - patient-portal-webkit-4of4
           - mobile
-          - phone
+          - phone-chromium
+          - phone-webkit
           - accessibility
           - ui
     steps:
@@ -265,7 +317,12 @@ jobs:
       # 每一組都是獨立的 runner，所以各自 build 一次；這是換取「知道是哪一組壞掉」
       # 的代價。
       - name: Playwright E2E（${{ matrix.group }}）
-        run: pnpm test:e2e $(node scripts/e2e-groups.mjs --files ${{ matrix.group }})
+        id: e2e
+        env:
+          E2E_JOB: ${{ matrix.group }}
+        run: |
+          args="$(node scripts/e2e-groups.mjs --args "$E2E_JOB")"
+          pnpm test:e2e $args
 
       # WEB-P0-02／03：把各 worker 的證據分片合併成 canonical artifact 並驗證。
       # 失敗也執行（`!cancelled()`）：紅燈的失敗證據正是除錯依據；合併本身
@@ -444,7 +501,7 @@ jobs:
     name: Verification evidence
     if: ${{ always() }}
     # `e2e` 是 matrix job，`needs.e2e.result` 會**彙總**全部組別：任何一組不是
-    # success，這裡拿到的就不是 success。`sast` 是呼叫可重用 workflow 的 job，
+    # success，這裡拿到的就不是 success（`rules` 的兩片同理）。`sast` 是呼叫可重用 workflow 的 job，
     # `needs.sast.result` 同樣是被呼叫 workflow 的整體結論。因此不論拆成幾組或幾層，
     # 證據的判斷不變，branch protection 也仍然只綁 `Verification evidence` 這一個
     # check。要看是哪一組壞掉，看 PR 上的 `e2e-<group>` 或 `sast / …`。
@@ -468,6 +525,7 @@ jobs:
           CI_EVIDENCE_VERIFY_RESULT: ${{ needs.verify.result }}
           CI_EVIDENCE_RULES_RESULT: ${{ needs.rules.result }}
           CI_EVIDENCE_E2E_RESULT: ${{ needs.e2e.result }}
+          CI_EVIDENCE_E2E_OUTPUTS: ${{ toJSON(needs.e2e.outputs) }}
           CI_EVIDENCE_SUPPLY_CHAIN_RESULT: ${{ needs.supply-chain.result }}
           CI_EVIDENCE_SAST_RESULT: ${{ needs.sast.result }}
           CI_EVIDENCE_GITLEAKS_RESULT: ${{ needs.gitleaks.result }}
