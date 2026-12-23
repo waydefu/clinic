@@ -185,7 +185,7 @@ runbook §8-b 新增兩筆待實機確認：麵包屑的播報（含 **CSS gener
 
 - **線上 WordPress 官網**（使用者 2026-08-07 指示不處理）。查證時看到的 `alt=""`
   與兩張只有像素的複雜資訊圖，記在
-  [療程卡影像修復](2026-08-07-clinic-service-imagery.md)裡。
+  [療程卡影像修復](../reviews/2026-08-07-clinic-service-imagery.md)裡。
 - **`typography.spec.ts` 不納入 WebKit**。官網結構的 WebKit smoke coverage 已經有了；
   為了「瀏覽器數量看起來漂亮」把帶登入的 typography matrix 整套複製過去，CI 成本
   大於現階段得到的訊號。**等真的出現 WebKit 的 typography／layout regression，
