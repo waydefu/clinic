@@ -6845,7 +6845,8 @@ test.describe('consultants and the attention flag online', () => {
       await expect(page.locator('#status')).toContainText(
         '沒有拿掉「待櫃台確認」：以前的資料可能還在'
       );
-      await deleted.getByRole('button', { name: '先不處理' }).click();
+      // 被退回就收起來，畫面才會換成最新的。
+      await expect(deleted).toBeHidden();
 
       await card.getByRole('button', { name: '不是同一人' }).click();
       const panel = card.locator('[data-appointment-form="identity_other"]');
@@ -6873,6 +6874,61 @@ test.describe('consultants and the attention flag online', () => {
         '待櫃台確認'
       );
     });
+
+  test('the reason panel closes once the flag is gone: settled elsewhere, or after a retry', async ({
+    page
+  }) => {
+    const marked = {
+      patientId: 'patient_marked',
+      identityReviewRequired: true
+    } as const;
+    const server = await stubConsultantServer(page, {
+      roster: ROSTER,
+      rows: [
+        confirmed('appointment_c1', marked),
+        confirmed('appointment_c2', {
+          patientId: 'patient_other',
+          identityReviewRequired: true
+        })
+      ]
+    });
+    let status = 409;
+    await page.route('**/v1/bookings/*/identity-review', (route) => {
+      if (status === 200) return route.fallback();
+      const error =
+        status === 409
+          ? { code: 'CONFLICT' }
+          : { code: 'SERVICE_UNAVAILABLE', retryable: true };
+      return route.fulfill({ status, json: { error } });
+    });
+    await open(page, 'front');
+    const submit = async (id: string) => {
+      const card = page.locator(`[data-appointment-card="${id}"]`);
+      await openCard(card);
+      await card.getByRole('button', { name: '不是同一人' }).click();
+      const panel = card.locator('[data-appointment-form="identity_other"]');
+      await panel.locator('select').selectOption('identity_never_visited');
+      await panel.locator('button[type="submit"]').click();
+      return { card, panel };
+    };
+
+    // 另一位櫃台先處理好了：不用再按別的，標示和按鈕自己收掉。
+    delete server.rows[0]!.identityReviewRequired;
+    const first = await submit('appointment_c1');
+    await expect(page.locator('#status')).toContainText('可能已經有人處理過');
+    await expect(first.panel).toBeHidden();
+    await expect(
+      first.card.getByRole('button', { name: '不是同一人' })
+    ).toHaveCount(0);
+
+    status = 503;
+    const second = await submit('appointment_c2');
+    await expect(second.panel).toBeVisible();
+    status = 200;
+    await page.locator('#status .inline-retry').click();
+    await expect(page.locator('#status')).toContainText('已拿掉');
+    await expect(second.panel).toBeHidden();
+  });
 
   test('an answer that arrives late leaves the card opened in the meantime alone', async ({
     page

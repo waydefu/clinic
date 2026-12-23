@@ -2485,7 +2485,17 @@ function runCardAction(kind, id, payload, control) {
     control,
     pendingLabel: plan.pending,
     pendingMessage: plan.working,
-    action: () => post(`/bookings/${id}/${plan.path}`, plan.body(payload)),
+    action: async () => {
+      try {
+        return await post(`/bookings/${id}/${plan.path}`, plan.body(payload));
+      } catch (error) {
+        // 收起原因那一格，最新的資料才會換上來。
+        const panel = control.closest('.appt-panel');
+        if (plan.conflict && error.code === 'CONFLICT' && panel !== null)
+          cardModule.closePanel(panel);
+        throw error;
+      }
+    },
     onSuccess: () => {
       message(plan.done(who), 'success');
       flashRows([id]);

@@ -50,7 +50,7 @@ const identityAction = (outcome, view) => ({
 export const IDENTITY_ACTIONS = Object.freeze({
   identity_other: identityAction('not_same_person', {
     label: '不是同一人',
-    conflict: '可能已經有人處理過，請按「重新整理資料」再看一次。',
+    conflict: '可能已經有人處理過。如果「待櫃台確認」還在，請找主管。',
     hint: '以前封存的資料裡，沒有一份是這位客人。如果有一份是同一個人，請找主管處理，不要按這個。送出後不能復原。',
     ask: '怎麼確認的？',
     reasons: [
@@ -62,7 +62,7 @@ export const IDENTITY_ACTIONS = Object.freeze({
   identity_deleted: identityAction('old_record_deleted', {
     label: '舊資料已刪除',
     conflict:
-      '以前的資料可能還在，或已經有人處理過，請按「重新整理資料」再看一次。',
+      '以前的資料可能還在，或已經有人處理過。如果「待櫃台確認」還在，請找主管。',
     hint: '以前封存的資料已經永久刪除，沒有可以核對的了。',
     ask: '為什麼刪除？',
     reasons: [
@@ -558,25 +558,31 @@ const clearError = (panel) => {
     error.textContent = '';
 };
 
+/** 收起面板並清掉填過的內容：沒清掉會算成還沒存，擋住背景更新。 */
+function resetPanel(panel) {
+  panel.hidden = true;
+  clearError(panel);
+  for (const field of panel.querySelectorAll('input, select'))
+    if (field.type === 'radio') field.checked = false;
+    else if (field.localName !== 'input' || field.type !== 'hidden')
+      field.value = '';
+  const count = panel.querySelector('[data-card-count]');
+  if (count !== null) count.textContent = countText(FLAG_REASON_MAX);
+}
+
+/** 收起面板，焦點還給打開卡片的按鈕。 */
+export function closePanel(panel) {
+  resetPanel(panel);
+  const opener = current?.opener;
+  (opener?.isConnected ? opener : current?.row.querySelector('button'))?.focus({
+    preventScroll: true
+  });
+}
+
 function wire(detail, deps) {
   detail.addEventListener('click', (event) => {
     if (event.target.closest('[data-card-panel-close]') === null) return;
-    const panel = event.target.closest('.appt-panel');
-    panel.hidden = true;
-    clearError(panel);
-    for (const field of panel.querySelectorAll('input, select'))
-      if (field.type === 'radio') field.checked = false;
-      else if (field.localName !== 'input' || field.type !== 'hidden')
-        field.value = '';
-    const count = panel.querySelector('[data-card-count]');
-    if (count !== null) count.textContent = countText(FLAG_REASON_MAX);
-    const opener = current?.opener;
-    (opener?.isConnected
-      ? opener
-      : current?.row.querySelector('button')
-    )?.focus({
-      preventScroll: true
-    });
+    closePanel(event.target.closest('.appt-panel'));
   });
   detail.addEventListener('input', (event) => {
     if (event.target.name !== 'reason' || event.target.localName !== 'input')
@@ -642,6 +648,10 @@ function drawActions(detail, row, state, appointment) {
   detail.querySelector('[data-card-primary]').innerHTML = assertRenderable(
     parts.primary
   );
+  // 標示已經拿掉（重試成功，或從同一位客人的另一筆處理好了）：面板不能再送出。
+  if (appointment.identityReviewRequired !== true)
+    for (const kind of Object.keys(IDENTITY_ACTIONS))
+      resetPanel(detail.querySelector(`[data-appointment-form="${kind}"]`));
   const from = detail.querySelector('.slot-host-title');
   if (from !== null) from.textContent = rescheduleFrom(appointment);
 }
