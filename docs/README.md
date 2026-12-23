@@ -63,6 +63,8 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Decision register index](product/decision-register-index.md) — generated one-row-per-section finding aid for every series in the register (title, date, first `Status` line); the register text stays the Canon
 - [商務交付政策封板（2026-09-29）](product/2026-09-29-business-delivery-policy-decisions.md) — `BD-POLICY-2026-09-29`：業主對匯出、保存刪除、月用量、驗收尾款、還原演練、終止返還及測試期天數的回答；只適用 C1 合成環境，production 仍需專業審閱與另行授權
 - [商務交付政策對齊外部合約（2026-11-24）](product/2026-11-24-business-delivery-policy-contract-alignment.md) — `BD-POLICY-2026-11-24`：A-10 六項對齊結果；尾款 25,000 元、維護費自正式上線日起算、試用與調整期各 30 天；取代 09-29 版的對應項目
+- [Luna local authorized playbook](product/luna-local-authorized-playbook.md) — 2026-09-12 的筆電 Luna 執行卡；執行者指派以決策登記簿為準。Not production authority
+- [Luna remaining-work map](product/luna-local-project-completion-master-plan.md) — 2026-09-12 的 Luna 執行地圖；執行者指派以決策登記簿為準；§8 由 C1 packet 引用。Not production authority
 - [Current execution and approval plan](product/current-execution-and-approval-plan.md) — human approval-packet checklist
 - [Consolidated owner-request index (2026-07-31)](product/owner-requests-consolidated-2026-07-31.md) — every owner request from the 2026-07-26～28 desktop notes numbered OR-01…OR-69 with its current state, the four contradictions still needing an owner answer, and the decision blocking each unbuilt item
 - [Surgery, follow-up, payment and settlement expansion plan (2026-07-28)](product/2026-07-28-surgery-follow-up-expansion-plan.md) — plan-only normalization of the owner-provided surgery workflow into a separate Expansion S track, including Calendar inbound review, clinical/financial data boundaries and D-014～D-016
@@ -96,9 +98,12 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [現有專案逐包執行計畫（2026-09-22）](plans/2026-09-22-current-project-execution-packets.md) — Luna-ready：每包 24 個 PR 欄位、來源入口、步驟、測試、回退、停止條件與交辦內容。
 - [P1-09 C1 有界操作 packet（2026-09-22）](plans/2026-09-22-p1-09-operator-packet.md) — 19 gates、兩階完整 Terraform plan、獨立 config mutation、固定期限及最多 20 次限流驗證；待新明確核准。
 - [現有專案驗收矩陣（2026-09-22）](plans/2026-09-22-current-project-acceptance-matrix.md) — 88 項分層證據、原 F-01～14 對帳與技術／現有專案／production 的獨立 gate，不以 CI 代替現場或人證。
+- [SOL-00 current-evidence closeout](plans/2026-10-06-sol00-safe-manifest-closeout-plan.md) — CLOSED_PENDING_PROTECTED_MERGE：254唯一primary，31 provenance永久closed-with-gap／historical claims未驗；40原Sol與全部舊rows保留，3 Luna-ready／cap2／parent不並行；只docs，不施工。
 
 - [Sol v2 外部驗收測試單（2026-10-25）](plans/2026-10-25-external-acceptance-runsheet.md) — PLAN-ONLY／NOT_RUN：INGRESS、NOTIFICATION、MAINTENANCE、LEASE、SECRETS 的逐項人工操作、反例、停止／回復與安全證據；附不含 secret 的 publisher／topic／subscription 來源清單及未審定隱私草稿，不授權任何實測或部署。
 - [SOL-CALENDAR-LEASE 嚴格零派送協調設計（2026-10-22）](plans/2026-10-22-sol-calendar-lease-coordination.md) — design-proposed：D-05／D-12 保留零派送承諾；排空後生效、未知狀態停止的 admission 邊界待核，既有一次窗口與文件 CI 不是 provider 證據。
+- [SOL-00 逐 ID 安全摘要索引](plans/2026-10-06-sol00-finding-manifest.md) — 244 原列與 NEW 去重／精確 blocker 表；不將 source 閱讀當 runtime 驗證。
+- [SOL-00 machine manifest／packet graph](plans/2026-10-06-sol00-safe-manifest.json) — source blobs、逐列必要欄位、primary owners、lease/DAG/waves 與 future handoff；v3 `/activeCloseout` 完成至current-evidence limit；frozen舊ledger非目前狀態，沒有implementation authority。
 - [C1 商務交付批次部署 packet（2026-10-01）](plans/2026-10-01-c1-batch-deployment-packet.md) — C1 source/release 綁定、exact-SHA、Terraform/Hosting expiry 與 runtime gate；目前 source 已整合，cloud plan/apply 與 C1 驗收仍 BLOCKED。
 - [CP-08 全系統回歸 worksheet（2026-10-01）](plans/2026-10-01-cp-08-regression-evidence-worksheet.md) — 88 個既有 ID、84 個適用列與同一 release 的逐列 evidence；目前 CP-08 與人工驗收仍 NOT_RUN。
 - [CP-10 現有專案業主驗收清單（2026-10-01）](plans/2026-10-01-cp-10-current-project-acceptance-checklist.md) — owner review/sign/date 欄與 CP-06-E、policy reconciliation、工程／付款驗收分界；目前 BLOCKED / NOT_SIGNED。
@@ -181,10 +186,12 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 - [Phase 1 runbook 一覽](runbooks/README.md) — 第一期（C1 合成環境、12/10 交接）適用的 runbook 與範圍；哪些已成歷史
 - [櫃台操作說明（繁體中文）](runbooks/front-desk-guide.md) — 櫃台登入、預約清單、建立、到診、改期取消、備註、日曆審核與主畫面捷徑；含約診小編過渡做法；截圖窗口 2 補
 - [管理者操作手冊（繁體中文，source-readiness draft）](runbooks/manager-operations-manual.md) — merged L3 UI 的操作標籤與 fresh reauth 邊界；C1 runtime、盲走、CP-08 captures 與 owner acceptance 仍待完成
+- [Luna 開發環境與額度使用流程](runbooks/luna-development-environment.md) — 固定工具、明確依賴安裝、cache／網路準備；已從官方 GitHub 查證 Luna 定位並試派有界文件工作。
 - [Stage E operational runbook](runbooks/stage-e-operational.md) — API outage, booking write, Firestore, Calendar 410/watch, dead-letter, backup verbs, auth, rate-limit, IAM, rollback, isolated preview; not apply
 - [CAL-PILOT synthetic fault observations](runbooks/calendar-pilot-synthetic-fault-observations.md) — unexecuted 50-trial observation protocol and offline sanitized-evidence checker; no authority to operate real services
 - [Public mirror sync runbook](runbooks/public-mirror-sync.md) — what the mirror actually is, the transform each file class needs, the patterns the public gate rejects outright, the default disposition table and the stop conditions; read this before touching the public repository
 - [Synthetic online preview runbook](runbooks/synthetic-online-preview.md) — deploying and expiring the static Hosting preview
+- [C1 local execution packet](runbooks/c1-local-execution-packet.md) — ADC/CLI commands for the new isolated C1 project; no secrets; C1 foundation smoke PASSed on `beauessence-clinic-stg-c1a01`
 - [C2～C6 local execution packet](runbooks/c2-c6-local-execution-packet.md) — sequential Identity/session/RBAC/Firestore/Calendar dry-run and apply packets; SHA-gated; booking stays UNROUTED
 - [C1 日曆設定續期手冊](runbooks/c1-calendar-config-renewal.md) — C1 `calendar_pilot_configuration/active` 到期前或到期後續期、版本不變、讀回與回復；上限 2027-03-31；不授權雲端操作
 - [Calendar sync failure runbook](runbooks/calendar-sync-failure.md) — outbox retry, dead letter and manual recovery
