@@ -380,6 +380,30 @@ describe('planTransition', () => {
     ).not.toThrow();
   });
 
+  it('completes only an arrived appointment in the generated browser module too', async () => {
+    const browser =
+      await import('../../../apps/web/public/vendor/domain/index.js');
+    const complete = (status: AppointmentStatusValue): unknown =>
+      browser.planTransition(
+        {
+          appointmentId: appointment.id,
+          transition: 'complete',
+          audit,
+          requestedAt: NOW,
+          idempotency: idempotencyFor()
+        },
+        { ...appointment, status },
+        patientBookingGuard
+      );
+    expect(complete('arrived')).toEqual(
+      request('complete', { status: 'arrived' }).plan()
+    );
+    // The browser copy has its own DomainError class, so match the code only.
+    expect(() => complete('confirmed')).toThrow(
+      expect.objectContaining({ code: 'TRANSITION_NOT_ALLOWED' })
+    );
+  });
+
   it('refuses to complete, arrive, or re-request cancellation once it is pending', () => {
     for (const transition of [
       'complete',
