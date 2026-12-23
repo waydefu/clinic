@@ -1,5 +1,8 @@
+import { readFileSync } from 'node:fs';
+
 import { describe, expect, it } from 'vitest';
 import {
+  DOMAIN_RULES_FORBIDDEN_IN_BROWSER,
   forbiddenBrowserPatterns,
   importSpecifiers,
   isBareSpecifier,
@@ -7,6 +10,7 @@ import {
   opaqueDynamicImports,
   reachableRelativeModules,
   serverOnlyBoundaryViolations,
+  staleDomainRules,
   stripComments
 } from './architecture-rules.mjs';
 
@@ -339,6 +343,81 @@ describe('forbiddenBrowserPatterns', () => {
   it('returns nothing for clean source', () => {
     expect(forbiddenBrowserPatterns('export const a = 1;', rules)).toEqual([]);
   });
+});
+
+describe('domain 規則單一來源', () => {
+  const caught = (source) =>
+    DOMAIN_RULES_FORBIDDEN_IN_BROWSER.filter(
+      (rule) => forbiddenBrowserPatterns(source, [rule]).length > 0
+    ).map(({ constant }) => constant);
+
+  it.each([
+    ['TAIPEI_TIME_ZONE', "const zone = 'Asia/Taipei';"],
+    ['TAIPEI_TIME_ZONE', 'const o = { timeZone: "Asia/Taipei" };'],
+    ['DOMESTIC_MOBILE_DIGITS', String.raw`/^09\d{8}$/.test(v);`],
+    ['DOMESTIC_MOBILE_DIGITS', String.raw`new RegExp('^09\\d{8}$');`],
+    ['DOMESTIC_MOBILE_DIGITS', '/^09[0-9]{8}$/.test(v);'],
+    ['DOMESTIC_PHONE_CHARACTERS', String.raw`/^[0-9\- ]{10,20}$/.test(v);`],
+    ['DOMESTIC_PHONE_CHARACTERS', String.raw`/^[\d -]{10,20}$/.test(v);`],
+    ['PHONE_PATTERN', String.raw`/^[0-9+\-() ]{8,20}$/.test(v);`],
+    ['PHONE_PATTERN', String.raw`/^[+\d()\s-]{8,20}$/.test(v);`],
+    ['NAME_PATTERN', '/^.{1,30}$/u.test(v);'],
+    ['MONTH_DAY_PATTERN', String.raw`/^--\d{2}-\d{2}$/.test(v);`],
+    ['MONTH_DAY_PATTERN', '/^--([0-9]{2})-([0-9]{2})$/.exec(v);']
+  ])('catches a browser copy of %s: %s', (constant, source) => {
+    expect(caught(source)).toEqual([constant]);
+  });
+
+  it.each([
+    // 接手預填的電話是線路格式（只有數字），不是輸入欄位的電話規則。
+    String.raw`/^\d{8,20}$/.test(digits);`,
+    '/^[0-9]{8,20}$/.test(digits);',
+    String.raw`/^\d{4}-\d{2}-\d{2}$/.test(day);`,
+    'const birthDate = `--${month}-${day}`;',
+    String.raw`// 規則是 /^--\d{2}-\d{2}$/，在 domain` + '\nx();'
+  ])('leaves %s alone', (source) => {
+    expect(caught(source)).toEqual([]);
+  });
+
+  const domainSources = () =>
+    new Map(
+      DOMAIN_RULES_FORBIDDEN_IN_BROWSER.map(({ owner }) => [
+        owner,
+        readFileSync(new URL(`../${owner}`, import.meta.url), 'utf8')
+      ])
+    );
+
+  it('still matches every rule in the domain source', () => {
+    expect(
+      staleDomainRules(DOMAIN_RULES_FORBIDDEN_IN_BROWSER, domainSources())
+    ).toEqual([]);
+  });
+
+  it.each(DOMAIN_RULES_FORBIDDEN_IN_BROWSER)(
+    'reports $constant when the domain renames, changes or moves it',
+    (rule) => {
+      const sources = domainSources();
+      const original = sources.get(rule.owner);
+      const declaration = new RegExp(`const ${rule.constant} = .*;`);
+      expect(original).toMatch(declaration);
+      for (const replacement of [
+        `const RENAMED = ${original.match(declaration)[0].split(' = ')[1]}`,
+        `const ${rule.constant} = /^changed$/;`,
+        // 只剩註解提到舊規則也不算數。
+        `// ${original.match(declaration)[0]}`
+      ]) {
+        sources.set(
+          rule.owner,
+          original.replace(declaration, () => replacement)
+        );
+        const stale = staleDomainRules([rule], sources);
+        expect(stale, replacement).toHaveLength(1);
+        expect(stale[0]).toContain(rule.constant);
+      }
+      sources.delete(rule.owner);
+      expect(staleDomainRules([rule], sources)).toHaveLength(1);
+    }
+  );
 });
 
 // 2026-08-06 對抗測試的結果。可達性走訪是靜態比對，只認得字面值；當時在
