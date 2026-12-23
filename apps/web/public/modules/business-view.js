@@ -627,9 +627,9 @@ export function createBusinessWriteRunner({
 
 export const MILESTONE_NOT_FOR_MAINTAINER = '這一步由診所主管確認。';
 
-/** 確認正式上線與尾款只有主管；維護者（system_admin）只看進度
- * （MAINTAINER-ROLE-2026-12-15，伺服器同樣拒絕）。 */
-export function canAcknowledgeMilestones(role) {
+/** 確認正式上線與尾款、永久刪除、法律保全只有主管；維護者（system_admin）
+ * 只能看（MAINTAINER-ROLE-2026-12-15、負責人 2026-12-23；伺服器同樣拒絕）。 */
+export function managerMay(role) {
   return role !== 'system_admin';
 }
 
@@ -1002,17 +1002,15 @@ export function initializeBusinessView({
         })
       );
       milestoneForms.replaceChildren();
-      const mayAcknowledge = canAcknowledgeMilestones(
-        storage?.getItem('calPilotRole')
-      );
-      if (
-        !mayAcknowledge &&
-        (data.formalLaunch.status === 'awaiting_acknowledgement' ||
-          data.finalPayment.status === 'awaiting_acknowledgement')
-      )
-        milestoneForms.append(element('p', '', MILESTONE_NOT_FOR_MAINTAINER));
-      if (!mayAcknowledge) return;
       const { formalLaunch, finalPayment } = data;
+      if (!managerMay(storage?.getItem('calPilotRole'))) {
+        if (
+          formalLaunch.status === 'awaiting_acknowledgement' ||
+          finalPayment.status === 'awaiting_acknowledgement'
+        )
+          milestoneForms.append(element('p', '', MILESTONE_NOT_FOR_MAINTAINER));
+        return;
+      }
       if (formalLaunch.status === 'awaiting_acknowledgement') {
         const evidenceRef = evidenceInput();
         const [launchDate, ...dateNodes] = launchDateField(
@@ -1544,8 +1542,9 @@ export function initializeBusinessView({
     searchOutput,
     archiveForm,
     restoreForm,
-    holdForm,
-    deleteForm,
+    ...(managerMay(storage?.getItem('calPilotRole'))
+      ? [holdForm, deleteForm]
+      : []),
     element(
       'p',
       'section-description',

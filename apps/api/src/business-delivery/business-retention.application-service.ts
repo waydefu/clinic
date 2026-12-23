@@ -59,6 +59,18 @@ function authorizeRetention(authentication: AuthenticationContext): void {
   });
 }
 
+/** Permanent deletion and legal hold: manager only (owner, 2026-12-23). */
+function authorizeDeletionOrHold(authentication: AuthenticationContext): void {
+  const role: unknown = authentication.actorRole;
+  if (!isRole(role)) throw new AuthorizationDeniedError();
+  evaluateAccess(authentication, {
+    role,
+    accountActive: true,
+    permission: 'delete_or_hold_patient_records',
+    scope: { kind: 'any' }
+  });
+}
+
 /** CP-05 patient retention, restricted by policy/config and manager RBAC. */
 export class BusinessRetentionApplicationService {
   public constructor(
@@ -185,7 +197,7 @@ export class BusinessRetentionApplicationService {
     authentication: AuthenticationContext
   ): Promise<PatientPermanentlyDeletedResponse> {
     const config = this.enabledConfig();
-    authorizeRetention(authentication);
+    authorizeDeletionOrHold(authentication);
     const request = PermanentDeletePatientRequestSchema.parse(body);
     const now = this.nowUtc();
     const stepUp = await assertSensitive(
@@ -212,7 +224,7 @@ export class BusinessRetentionApplicationService {
     authentication: AuthenticationContext
   ): Promise<PatientLegalHoldResponse> {
     const config = this.enabledConfig();
-    authorizeRetention(authentication);
+    authorizeDeletionOrHold(authentication);
     const request = SetPatientLegalHoldRequestSchema.parse(body);
     const now = this.nowUtc();
     // Setting and clearing a hold both ask for the code in `server` mode.

@@ -161,6 +161,20 @@ describe('MAINTAINER-ROLE-2026-12-15 system_admin grants', () => {
     );
     expect(access('manager', 'acknowledge_business_milestone')).not.toThrow();
   });
+
+  it('keeps permanent deletion and legal hold manager-only (owner, 2026-12-23)', () => {
+    expect(
+      ROLES.filter((role) =>
+        CANDIDATE_ROLE_PERMISSIONS[role].includes(
+          'delete_or_hold_patient_records'
+        )
+      )
+    ).toEqual(['manager']);
+    expect(access('system_admin', 'delete_or_hold_patient_records')).toThrow(
+      AuthorizationDeniedError
+    );
+    expect(access('manager', 'delete_or_hold_patient_records')).not.toThrow();
+  });
 });
 
 describe('consultant permissions (DEMO-FOLLOWUP-2026-12-15)', () => {
