@@ -1,5 +1,15 @@
 import { DomainError } from './errors.js';
 import { assertUtcTimestamp } from './timestamp.js';
+/**
+ * States in which a notice still occupies its scope: only one such case may
+ * exist, so a new notice waits. A case handed to manual closure review or
+ * cancelled no longer does (BUSINESS-CORRECTIONS-2026-12-23).
+ */
+export const BUSINESS_TERMINATION_IN_PROGRESS_STATES = [
+    'termination_pending',
+    'returned',
+    'controlled_retention'
+];
 const OPAQUE_IDENTIFIER = /^[A-Za-z0-9_-]{1,128}$/;
 function assertOpaque(value, fieldName) {
     if (!OPAQUE_IDENTIFIER.test(value)) {
@@ -138,11 +148,25 @@ export function planBusinessTerminationOperation(input) {
     if (input.state === 'active') {
         throw new DomainError('INVALID_VALUE', `${input.operation} requires an opened termination notice.`);
     }
+    if (input.state === 'cancelled') {
+        throw new DomainError('INVALID_VALUE', 'a cancelled termination notice cannot continue.');
+    }
     const verifiedNotice = assertNotice({
         noticeStartedAt,
         noticeDueAt,
         policy: input.policy
     });
+    if (input.operation === 'cancel_notice') {
+        if (input.state !== 'termination_pending') {
+            throw new DomainError('INVALID_VALUE', 'a termination notice cannot be cancelled after return processing.');
+        }
+        return basePlan({
+            ...common,
+            operation: 'cancel_notice',
+            resultingState: 'cancelled',
+            idempotency: 'new_operation'
+        });
+    }
     if (input.operation === 'record_return') {
         if (input.state === 'termination_pending') {
             if (Date.parse(input.nowAt) < Date.parse(verifiedNotice.noticeDueAt) &&

@@ -218,6 +218,27 @@ const OPERATIONS: readonly Operation[] = [
       )
   },
   {
+    name: 'cancel termination',
+    roles: ['manager', 'system_admin'],
+    method: 'cancel',
+    run: (h, r, a) =>
+      new BusinessTerminationApplicationService(
+        CONFIG,
+        r as never,
+        business(h),
+        () => NOW
+      ).cancel(
+        TERMINATION_ID,
+        {
+          idempotencyKey: idem('cancel'),
+          expectedVersion: 1,
+          reasonCode: 'opened_by_mistake'
+        },
+        undefined,
+        a
+      )
+  },
+  {
     name: 'delete appointment',
     roles: ['manager', 'system_admin'],
     method: 'deleteAppointment',

@@ -1,6 +1,7 @@
 import { z } from 'zod';
 
 import {
+  BusinessTerminationCancelReasonSchema,
   BusinessTerminationChecklistItemSchema,
   BusinessTerminationResponseSchema,
   BusinessTerminationStateSchema,
@@ -135,6 +136,14 @@ export const BusinessTerminationRecordSchema = z
     createdByRef: text,
     updatedAt: UtcIsoTimestampSchema,
     closeReviewRequestedAt: UtcIsoTimestampSchema.nullable(),
+    cancellation: z
+      .object({
+        cancelledAt: UtcIsoTimestampSchema,
+        cancelledByRef: text,
+        reasonCode: BusinessTerminationCancelReasonSchema
+      })
+      .passthrough()
+      .optional(),
     policyVersion: text,
     scope: z.enum(['internal_synthetic', 'production'])
   })
@@ -145,7 +154,12 @@ export const BusinessTerminationOperationLogRecordSchema = z
   .object({
     ...versioned,
     terminationId: OpaqueIdentifierSchema,
-    action: z.enum(['created', 'acknowledged', 'close_review_requested']),
+    action: z.enum([
+      'created',
+      'acknowledged',
+      'close_review_requested',
+      'cancelled'
+    ]),
     actorRef: text,
     at: UtcIsoTimestampSchema,
     idempotencyKeyHash: sha256,

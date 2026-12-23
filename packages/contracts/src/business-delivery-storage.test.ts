@@ -291,3 +291,24 @@ describe('launch date corrections', () => {
       ).toBe(false);
   });
 });
+
+describe('cancelled termination', () => {
+  const cancellation = {
+    cancelledAt: NOW,
+    cancelledByRef: ACTOR,
+    reasonCode: 'opened_by_mistake'
+  };
+
+  it('reads a cancelled case and refuses one without its reason', () => {
+    const cancelled = { ...termination, state: 'cancelled', cancellation };
+    expect(BusinessTerminationRecordSchema.safeParse(cancelled).success).toBe(
+      true
+    );
+    expect(
+      BusinessTerminationRecordSchema.safeParse({
+        ...cancelled,
+        cancellation: { ...cancellation, reasonCode: undefined }
+      }).success
+    ).toBe(false);
+  });
+});

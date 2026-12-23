@@ -103,4 +103,22 @@ export class BusinessTerminationController {
       )
     );
   }
+
+  @Post(':terminationId/cancel')
+  public async cancel(
+    @Param('terminationId') terminationId: string,
+    @Body() body: unknown,
+    @Headers(REAUTHENTICATION_HEADER) reauthenticationToken: string | undefined,
+    @Req() request: CalendarPilotAuthenticatedRequest
+  ) {
+    return admitResponse(
+      BusinessTerminationResponseSchema,
+      await this.application.cancel(
+        terminationId,
+        body,
+        reauthenticationToken,
+        request.calendarPilotAuthentication
+      )
+    );
+  }
 }

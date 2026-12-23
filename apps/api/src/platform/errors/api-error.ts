@@ -207,7 +207,9 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
     '這一格已經被用作其他用途（例如不開放時段），請先解除再接手。',
   CALENDAR_TAKEOVER_NOT_AVAILABLE: '日曆上這一格已無法接手，請重新整理後再試。',
   LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED:
-    '尾款已確認，上線日不能在這裡更正，請人工處理。'
+    '尾款已確認，上線日不能在這裡更正，請人工處理。',
+  TERMINATION_ALREADY_OPEN: '已有進行中的終止通知，請先處理或取消那一張。',
+  TERMINATION_NOT_CANCELLABLE: '資料返還已經開始，這張終止通知不能取消。'
 };
 
 /**

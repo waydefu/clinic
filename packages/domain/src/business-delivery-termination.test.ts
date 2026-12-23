@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 
 import { DomainError } from './errors.js';
-import { planBusinessTerminationOperation } from './business-delivery-termination.js';
+import {
+  BUSINESS_TERMINATION_IN_PROGRESS_STATES,
+  planBusinessTerminationOperation
+} from './business-delivery-termination.js';
 
 const policy = {
   minimumNoticeDays: 30,
@@ -258,5 +261,62 @@ describe('planBusinessTerminationOperation', () => {
         proof: { ...proof, requestId: 'request_011' }
       })
     ).toThrow(/opaque/);
+  });
+});
+
+describe('cancelling a termination notice', () => {
+  const step = (
+    operation: Parameters<
+      typeof planBusinessTerminationOperation
+    >[0]['operation'],
+    state: Parameters<typeof planBusinessTerminationOperation>[0]['state']
+  ) =>
+    planBusinessTerminationOperation({
+      operation,
+      terminationId: 'termination_001',
+      requestId: 'request_001',
+      state,
+      nowAt: '2030-01-05T00:00:00.000Z',
+      noticeStartedAt: '2030-01-01T00:00:00.000Z',
+      noticeDueAt: '2030-01-31T00:00:00.000Z',
+      policy,
+      proof
+    });
+
+  it('cancels a pending notice and keeps its original boundaries', () => {
+    expect(step('cancel_notice', 'termination_pending')).toMatchObject({
+      operation: 'cancel_notice',
+      resultingState: 'cancelled',
+      noticeStartedAt: '2030-01-01T00:00:00.000Z',
+      noticeDueAt: '2030-01-31T00:00:00.000Z',
+      idempotency: 'new_operation'
+    });
+  });
+
+  it.each([
+    'active',
+    'returned',
+    'controlled_retention',
+    'manual_close_review',
+    'cancelled'
+  ] as const)('cannot cancel from %s', (state) => {
+    expect(() => step('cancel_notice', state)).toThrow(DomainError);
+  });
+
+  it.each([
+    'open_notice',
+    'record_return',
+    'start_controlled_retention',
+    'request_manual_close_review'
+  ] as const)('%s cannot follow a cancellation', (operation) => {
+    expect(() => step(operation, 'cancelled')).toThrow(DomainError);
+  });
+
+  it('counts only unfinished cases as in progress', () => {
+    expect(BUSINESS_TERMINATION_IN_PROGRESS_STATES).toEqual([
+      'termination_pending',
+      'returned',
+      'controlled_retention'
+    ]);
   });
 });

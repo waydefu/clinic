@@ -276,10 +276,26 @@ export const CloseBusinessTerminationRequestSchema = z
   })
   .strict();
 
+/** A closed list, so no free text about a person is stored. */
+export const BusinessTerminationCancelReasonSchema = z.enum([
+  'opened_by_mistake',
+  'cooperation_continues',
+  'other'
+]);
+
+export const CancelBusinessTerminationRequestSchema = z
+  .object({
+    idempotencyKey: IdempotencyKeySchema,
+    expectedVersion: z.number().int().min(1),
+    reasonCode: BusinessTerminationCancelReasonSchema
+  })
+  .strict();
+
 export const BusinessTerminationStateSchema = z.enum([
   'termination_pending',
   'controlled_retention',
-  'manual_close_review'
+  'manual_close_review',
+  'cancelled'
 ]);
 
 export const BusinessTerminationMissingStepSchema = z.enum([
@@ -341,6 +357,14 @@ export const BusinessTerminationResponseSchema = z
         missingSteps: z.array(BusinessTerminationMissingStepSchema)
       })
       .strict(),
+    /** Present only on a cancelled case. */
+    cancellation: z
+      .object({
+        cancelledAt: UtcIsoTimestampSchema,
+        reasonCode: BusinessTerminationCancelReasonSchema
+      })
+      .strict()
+      .optional(),
     replayed: z.boolean().optional()
   })
   .strict();
@@ -371,6 +395,12 @@ export type BusinessTerminationAcknowledgementRequest = z.infer<
 >;
 export type CloseBusinessTerminationRequest = z.infer<
   typeof CloseBusinessTerminationRequestSchema
+>;
+export type CancelBusinessTerminationRequest = z.infer<
+  typeof CancelBusinessTerminationRequestSchema
+>;
+export type BusinessTerminationCancelReason = z.infer<
+  typeof BusinessTerminationCancelReasonSchema
 >;
 export type BusinessTerminationChecklistItem = z.infer<
   typeof BusinessTerminationChecklistItemSchema

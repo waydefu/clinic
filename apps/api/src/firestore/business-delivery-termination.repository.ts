@@ -2,6 +2,7 @@ import { createHash, randomUUID } from 'node:crypto';
 
 import {
   assertUtcTimestamp,
+  BUSINESS_TERMINATION_IN_PROGRESS_STATES,
   DomainError,
   planBusinessTerminationOperation,
   sanitizeStructuredLog,
@@ -15,6 +16,7 @@ import {
 } from '@beauessence/contracts';
 import type {
   BusinessTerminationAcknowledgementRequest,
+  BusinessTerminationCancelReason,
   BusinessTerminationChecklistItem,
   BusinessTerminationReceipt,
   BusinessTerminationListResponse,
@@ -46,7 +48,9 @@ import { parseStoredRecord } from './stored-record.js';
 export const TERMINATION_COLLECTIONS = {
   records: 'bd_terminations',
   log: 'bd_termination_log',
-  exportReceipts: 'bd_termination_export_receipts'
+  exportReceipts: 'bd_termination_export_receipts',
+  /** One document per scope; see `create`. */
+  guards: 'bd_termination_guards'
 } as const;
 
 import {
@@ -90,6 +94,19 @@ export interface CloseTerminationCommand {
   readonly policy: ApprovedBusinessDeliveryPolicy;
 }
 
+export interface CancelTerminationCommand {
+  /** What the sensitive-operation check recorded; absent in `firebase` mode. */
+  readonly stepUp?: StepUpReceipt;
+  readonly terminationId: string;
+  readonly idempotencyKey: string;
+  readonly expectedVersion: number;
+  readonly reasonCode: BusinessTerminationCancelReason;
+  readonly actorRef: string;
+  readonly now: string;
+  readonly scope: 'internal_synthetic' | 'production';
+  readonly policy: ApprovedBusinessDeliveryPolicy;
+}
+
 interface StoredTerminationReceipt {
   readonly receiptKind: 'data_return' | BusinessTerminationChecklistItem;
   readonly actorRef: string;
@@ -125,6 +142,12 @@ interface StoredTermination {
   readonly createdByRef: string;
   readonly updatedAt: string;
   readonly closeReviewRequestedAt: string | null;
+  /** Written once, when the notice is cancelled. */
+  readonly cancellation?: {
+    readonly cancelledAt: string;
+    readonly cancelledByRef: string;
+    readonly reasonCode: BusinessTerminationCancelReason;
+  };
   readonly policyVersion: string;
   readonly scope: 'internal_synthetic' | 'production';
 }
@@ -132,7 +155,8 @@ interface StoredTermination {
 interface StoredOperationLog {
   readonly schemaVersion: 1;
   readonly terminationId: string;
-  readonly action: 'created' | 'acknowledged' | 'close_review_requested';
+  readonly action:
+    'created' | 'acknowledged' | 'close_review_requested' | 'cancelled';
   readonly actorRef: string;
   readonly at: string;
   readonly idempotencyKeyHash: string;
@@ -297,6 +321,14 @@ function view(
       ready: missingSteps.length === 0,
       missingSteps
     },
+    ...(record.cancellation === undefined
+      ? {}
+      : {
+          cancellation: {
+            cancelledAt: record.cancellation.cancelledAt,
+            reasonCode: record.cancellation.reasonCode
+          }
+        }),
     ...(replayed === undefined ? {} : { replayed })
   };
 }
@@ -319,6 +351,7 @@ function planProof(input: {
 function terminationPlan(input: {
   readonly operation:
     | 'open_notice'
+    | 'cancel_notice'
     | 'record_return'
     | 'start_controlled_retention'
     | 'request_manual_close_review';
@@ -386,6 +419,13 @@ export class FirestoreBusinessTerminationRepository {
     private readonly logger: StructuredLogger = NOOP_STRUCTURED_LOGGER
   ) {}
 
+  /**
+   * One case in progress per scope. The case documents are the only truth, so
+   * cases stored before this rule count as they are and are never changed
+   * here. Every create also reads and writes the scope's guard document:
+   * Firestore locks the documents a transaction reads, and a case another
+   * request is still adding is not one of them.
+   */
   public async create(
     command: CreateTerminationCommand
   ): Promise<BusinessTerminationResponse> {
@@ -397,12 +437,16 @@ export class FirestoreBusinessTerminationRepository {
     const logRef = this.db
       .collection(TERMINATION_COLLECTIONS.log)
       .doc(operationLogId('create', terminationId, command.idempotencyKey));
+    const guardRef = this.db
+      .collection(TERMINATION_COLLECTIONS.guards)
+      .doc(command.scope);
     const hash = requestHash(['create', command.noticeDate]);
 
     return this.db.runTransaction(async (transaction) => {
       const [existingLog, existingRecord] = await transaction.getAll(
         logRef,
-        recordRef
+        recordRef,
+        guardRef
       );
       if (existingRecord!.exists) {
         const stored = readTermination(existingRecord!);
@@ -425,6 +469,15 @@ export class FirestoreBusinessTerminationRepository {
           'noticeDate must be the current Taipei calendar date.'
         );
       }
+      // Filtered here so no composite index is needed. The fields are read
+      // as stored: a damaged case in progress still blocks a second one.
+      const inProgress = await transaction.get(
+        this.db
+          .collection(TERMINATION_COLLECTIONS.records)
+          .where('state', 'in', [...BUSINESS_TERMINATION_IN_PROGRESS_STATES])
+      );
+      if (inProgress.docs.some((doc) => doc.get('scope') === command.scope))
+        throw new ConflictError(undefined, 'TERMINATION_ALREADY_OPEN');
 
       const requestId = operationRequestId(
         'create',
@@ -467,6 +520,12 @@ export class FirestoreBusinessTerminationRepository {
       };
       const response = view(record, command.now);
       transaction.create(recordRef, record);
+      transaction.set(guardRef, {
+        schemaVersion: 1,
+        scope: command.scope,
+        terminationId,
+        updatedAt: command.now
+      });
       writeOperationLog(transaction, logRef, {
         terminationId,
         action: 'created',
@@ -909,6 +968,95 @@ export class FirestoreBusinessTerminationRepository {
       writeOperationLog(transaction, logRef, {
         terminationId: command.terminationId,
         action: 'close_review_requested',
+        actorRef: command.actorRef,
+        ...stepUpRecordFields(command.stepUp),
+        at: command.now,
+        idempotencyKeyHash: sha256(command.idempotencyKey),
+        version: response.version,
+        requestHash: hash,
+        result: response
+      });
+      return response;
+    });
+  }
+
+  /** Only a notice whose data return has not started can be cancelled. */
+  public async cancel(
+    command: CancelTerminationCommand
+  ): Promise<BusinessTerminationResponse> {
+    assertPolicyScope(command.policy, command.scope);
+    if (!TERMINATION_ID.test(command.terminationId))
+      throw new NotFoundException();
+    const recordRef = this.db
+      .collection(TERMINATION_COLLECTIONS.records)
+      .doc(command.terminationId);
+    const logRef = this.db
+      .collection(TERMINATION_COLLECTIONS.log)
+      .doc(
+        operationLogId('cancel', command.terminationId, command.idempotencyKey)
+      );
+    const hash = requestHash([
+      'cancel',
+      command.expectedVersion,
+      command.reasonCode
+    ]);
+
+    return this.db.runTransaction(async (transaction) => {
+      const [recordSnapshot, logSnapshot] = await transaction.getAll(
+        recordRef,
+        logRef
+      );
+      if (!recordSnapshot!.exists) throw new NotFoundException();
+      const record = readTermination(recordSnapshot!);
+      if (
+        record.terminationId !== command.terminationId ||
+        record.scope !== command.scope
+      ) {
+        throw new ConflictError();
+      }
+      const previous = replay<BusinessTerminationResponse>(logSnapshot!, hash);
+      if (previous.found) return { ...previous.result, replayed: true };
+      if (record.state === 'cancelled') throw new ConflictError();
+      // Before the version, so a return recorded meanwhile gives its reason.
+      if (record.state !== 'termination_pending' || record.receipts.length > 0)
+        throw new ConflictError(undefined, 'TERMINATION_NOT_CANCELLABLE');
+      if (record.version !== command.expectedVersion) throw new ConflictError();
+
+      const planned = terminationPlan({
+        operation: 'cancel_notice',
+        record,
+        requestId: operationRequestId(
+          'cancel',
+          command.terminationId,
+          command.idempotencyKey
+        ),
+        now: command.now,
+        scope: command.scope,
+        actorRef: command.actorRef,
+        policy: command.policy
+      });
+      const cancellation = {
+        cancelledAt: command.now,
+        cancelledByRef: command.actorRef,
+        reasonCode: command.reasonCode
+      };
+      const updated: StoredTermination = {
+        ...record,
+        state: planned.resultingState,
+        version: record.version + 1,
+        updatedAt: command.now,
+        cancellation
+      };
+      const response = view(updated, command.now);
+      transaction.update(recordRef, {
+        state: updated.state,
+        version: updated.version,
+        updatedAt: updated.updatedAt,
+        cancellation
+      });
+      writeOperationLog(transaction, logRef, {
+        terminationId: command.terminationId,
+        action: 'cancelled',
         actorRef: command.actorRef,
         ...stepUpRecordFields(command.stepUp),
         at: command.now,

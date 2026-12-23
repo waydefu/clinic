@@ -33,6 +33,21 @@ production 套用仍需專業隱私／法律審閱及另行明確授權。
    `manual_close_review`。此狀態不是自動合約終止或刪除。備份依原保存政策自然到期，稽核紀錄
    依獨立政策保存；本 ADR 不排程或執行刪除。
 
+> 2026-12-23 修訂（[決策登記](../product/phase-1-decision-register.md)
+> `BUSINESS-CORRECTIONS-2026-12-23`）：
+>
+> - **一次一張。** 同一範圍已有 `termination_pending`、`returned` 或 `controlled_retention` 的
+>   個案時，開新的一張回 409 `TERMINATION_ALREADY_OPEN`。是否有進行中的個案只看
+>   `bd_terminations`；每次開案另外讀寫 `bd_termination_guards` 的一份範圍文件，讓兩個同時的
+>   請求互相衝突，因為[交易只會鎖住讀過的文件](https://firebase.google.com/docs/firestore/transaction-data-contention)，
+>   別人還沒寫入的個案鎖不到。先前已經同時存在的多張照樣讀得到，也照樣能各自走完，不自動改動。
+> - **可取消。** 只有 `termination_pending` 且一份收據都沒有的個案能取消，要重新驗證、讀到的
+>   版本與固定的原因代碼。個案改為 `cancelled` 並記下時間、人與原因，同一個交易加一筆
+>   `bd_termination_log`；不刪除任何紀錄。已開始返還的回 409 `TERMINATION_NOT_CANCELLABLE`。
+>   取消後不能復原，要終止就再開一張，通知期重新起算。
+> - **退回舊版。** 舊程式不認得 `cancelled`：讀那一案會失敗，清單會略過它並記一筆代碼；其他
+>   個案不受影響。
+
 ## 路由
 
 | 路由 | 權限 | 另外 |
@@ -41,6 +56,7 @@ production 套用仍需專業隱私／法律審閱及另行明確授權。
 | `GET /v1/business-delivery/terminations/:id` | 同上 | 回案件、收據、版本與結案缺項 |
 | `POST /v1/business-delivery/terminations/:id/acknowledgements` | 同上 | 重新驗證；嚴格依 `receiptKind` 限制匯出 ID 或 opaque evidence ref |
 | `POST /v1/business-delivery/terminations/:id/close` | 同上 | 重新驗證；只收冪等鍵與 `expectedVersion` |
+| `POST /v1/business-delivery/terminations/:id/cancel` | 同上 | 重新驗證；只收冪等鍵、`expectedVersion` 與 `reasonCode` |
 
 功能開關、policy version、scope 或觀測起始設定不完整時，API 回 404。政策目前只核准
 `internal_synthetic`；D-002 與專業隱私／法律審閱仍阻止 production 使用。

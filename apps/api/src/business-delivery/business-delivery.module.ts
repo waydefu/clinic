@@ -166,7 +166,8 @@ import {
               get: refuse,
               list: refuse,
               acknowledge: refuse,
-              close: refuse
+              close: refuse,
+              cancel: refuse
             },
             { assertFresh: refuse, assertServerStepUp: refuse },
             clock

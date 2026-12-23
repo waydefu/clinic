@@ -129,41 +129,55 @@
     "method": "create",
     "rule": "body",
     "param": "body",
-    "reason": "CreateBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:70."
+    "reason": "CreateBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:72."
   },
   {
     "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
     "method": "get",
     "rule": "param",
     "param": "terminationId",
-    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:94)."
+    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:100)."
   },
   {
     "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
     "method": "acknowledge",
     "rule": "param",
     "param": "terminationId",
-    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:122)."
+    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:128)."
   },
   {
     "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
     "method": "acknowledge",
     "rule": "body",
     "param": "body",
-    "reason": "BusinessTerminationAcknowledgementRequestSchema.parse(body) runs in business-termination.application-service.ts:123."
+    "reason": "BusinessTerminationAcknowledgementRequestSchema.parse(body) runs in business-termination.application-service.ts:129."
   },
   {
     "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
     "method": "close",
     "rule": "param",
     "param": "terminationId",
-    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:156)."
+    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:166)."
   },
   {
     "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
     "method": "close",
     "rule": "body",
     "param": "body",
-    "reason": "CloseBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:157."
+    "reason": "CloseBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:167."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
+    "method": "cancel",
+    "rule": "param",
+    "param": "terminationId",
+    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:198)."
+  },
+  {
+    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
+    "method": "cancel",
+    "rule": "body",
+    "param": "body",
+    "reason": "CancelBusinessTerminationRequestSchema.parse(body) runs in business-termination.application-service.ts:199."
   }
 ]

@@ -306,6 +306,13 @@ const ROUTES: readonly Route[] = [
     permission: 'manage_business_termination',
     status: 400,
     body: {}
+  },
+  {
+    method: 'POST',
+    url: `${BD}/terminations/${TERMINATION_ID}/cancel`,
+    permission: 'manage_business_termination',
+    status: 400,
+    body: {}
   }
 ];
 
