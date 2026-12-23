@@ -3094,20 +3094,33 @@ onRows('submit', async (event) => {
     event.preventDefault();
     const appointmentId = notesForm.dataset.notesForm;
     const data = new FormData(notesForm);
+    const seenNotes = cardModule.notesSeen(notesForm);
+    let said;
     await runUiAction({
       control: event.submitter,
       pendingLabel: '儲存中…',
       pendingMessage: '正在更新備註，請稍候。',
-      action: () =>
-        post(`/bookings/${appointmentId}/notes`, {
-          noteTags: data.getAll('noteTags'),
-          noteText: data.get('noteText')
-        }),
+      action: async () => {
+        try {
+          return await post(`/bookings/${appointmentId}/notes`, {
+            noteTags: data.getAll('noteTags'),
+            noteText: data.get('noteText'),
+            seenNotes
+          });
+        } catch (error) {
+          // 別人先改了：卡片換上他的備註、留著打的字，讓員工選。
+          if (error.reason === 'APPOINTMENT_NOTES_CHANGED')
+            said = await cardModule.notesTaken(appointmentId, () =>
+              client.request('/state')
+            );
+          throw error;
+        }
+      },
       onSuccess: () => {
         message('備註已更新。', 'success');
         flashRows([appointmentId]);
       },
-      failureMessage: (error) => `未更新備註：${error.message}`
+      failureMessage: (error) => said ?? `未更新備註：${error.message}`
     });
     return;
   }

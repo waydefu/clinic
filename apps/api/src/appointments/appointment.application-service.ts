@@ -1225,6 +1225,9 @@ export class AppointmentApplicationService {
       appointmentId,
       noteTags: command.noteTags,
       noteText: command.noteText,
+      ...(command.seenNotes === undefined
+        ? {}
+        : { seenNotes: command.seenNotes }),
       requestedAt: this.nowUtc(),
       audit: {
         actorId: authentication.actorId,
@@ -1239,7 +1242,10 @@ export class AppointmentApplicationService {
         actorId: authentication.actorId,
         appointmentId,
         noteTags: command.noteTags,
-        noteText: command.noteText
+        noteText: command.noteText,
+        ...(command.seenNotes === undefined
+          ? {}
+          : { seenNotes: command.seenNotes })
       })
     });
     return {

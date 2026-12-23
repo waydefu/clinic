@@ -356,8 +356,18 @@ function noteSync(detail, appointment) {
       if (!touched || field.value.trim() === text.trim()) field.value = text;
     }
   }
-  return notesTyped(detail);
+  const typed = notesTyped(detail);
+  // 沒有要選的了（存好了，或跟現在的一樣）：那一段收掉。
+  if (!typed) detail.querySelector('.appt-notes-taken')?.remove();
+  return typed;
 }
+/** 這張備註表單是照哪一份填的：欄位的「原狀」（見 noteSync）。 */
+export const notesSeen = (form) => ({
+  noteTags: [...form.querySelectorAll('input[type="checkbox"]')]
+    .filter((field) => field.defaultChecked)
+    .map((field) => field.value),
+  noteText: form.querySelector('.appt-note-input').defaultValue
+});
 /** 換上現在的備註，並回傳這筆預約現在的樣子。 */
 function noteSettled(detail, state, appointment) {
   noteSync(detail, appointment);
@@ -372,6 +382,43 @@ const noteWords = ({ noteTags = [], noteText = '' }) =>
   ]
     .filter(Boolean)
     .join('、');
+/**
+ * 儲存被退回，因為別人先改了備註：重讀這一筆，把別人的備註換成表單的「原狀」，打到
+ * 一半的留著，問員工要留哪一份。不換原狀的話，再按幾次都會被退回。只換備註，其他
+ * 欄位等背景更新。回傳要寫在結果訊息的那一句。
+ */
+export async function notesTaken(id, read) {
+  const fresh = await read().then(
+    (state) => state.appointments.find((item) => item.id === id),
+    () => undefined
+  );
+  if (fresh === undefined)
+    return '備註還沒存：別人剛改過，但現在讀不到最新的內容。請稍後再按一次「儲存」。';
+  // 等的時候卡片收起來了：再打開時 catchUp 會說。
+  const card = live();
+  if (card?.id !== id) return undefined;
+  const state = card.deps.getState();
+  const appointment = state.appointments.find((item) => item.id === id);
+  const form = card.detail.querySelector('.appt-notes');
+  if (appointment === undefined || form === null) return undefined;
+  appointment.noteTags = fresh.noteTags;
+  appointment.noteText = fresh.noteText;
+  const typed = noteSync(card.detail, appointment);
+  card.seen = signature(state, appointment);
+  const words = noteWords(appointment);
+  const changed = `別人剛把備註${words === '' ? '清空了' : `改成「${words}」`}`;
+  form.querySelector('.appt-notes-taken')?.remove();
+  form.insertAdjacentHTML(
+    'beforeend',
+    assertRenderable(
+      `<div class="appt-notes-taken"><p class="appt-updated">${escapeHtml(changed)}。${typed ? '你打的還在，還沒存，要留哪一份？' : '已經換成他的。'}</p>${typed ? '<div class="appt-notes-choice"><button class="button button-secondary" type="submit">照我打的存</button><button class="button button-tertiary" type="button" data-notes-theirs>用別人改的</button></div>' : ''}</div>`
+    )
+  );
+  form.querySelector('.appt-notes-taken').scrollIntoView({ block: 'nearest' });
+  return typed
+    ? `備註還沒存：${changed}。請在卡片上選要留哪一份。`
+    : `備註沒有存：${changed}，已經換成他的。`;
+}
 const notePart = (seen) =>
   JSON.stringify(JSON.parse(bookingPart(seen)).slice(2, 4));
 
@@ -495,6 +542,14 @@ const clearError = (panel) => {
 
 function wire(detail, deps) {
   detail.addEventListener('click', (event) => {
+    if (event.target.closest('[data-notes-theirs]') !== null) {
+      for (const field of detail.querySelectorAll('.notes-form input'))
+        if (field.type === 'checkbox') field.checked = field.defaultChecked;
+        else field.value = field.defaultValue;
+      detail.querySelector('.appt-notes-taken').remove();
+      detail.querySelector('.appt-note-input').focus({ preventScroll: true });
+      return;
+    }
     if (event.target.closest('[data-card-panel-close]') === null) return;
     const panel = event.target.closest('.appt-panel');
     panel.hidden = true;

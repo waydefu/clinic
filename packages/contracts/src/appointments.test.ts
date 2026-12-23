@@ -799,6 +799,40 @@ describe('counter note command', () => {
         .success
     ).toBe(false);
   });
+
+  it('accepts the note the form was filled from, or none', () => {
+    const seen = {
+      ...valid,
+      seenNotes: { noteTags: ['same_day'], noteText: '' }
+    };
+    expect(UpdateAppointmentNotesRequestSchema.parse(seen)).toEqual(seen);
+    expect(UpdateAppointmentNotesRequestSchema.parse(valid)).not.toHaveProperty(
+      'seenNotes'
+    );
+  });
+
+  it.each([
+    ['unknown tag', { noteTags: ['vip'], noteText: '' }],
+    ['duplicate tag', { noteTags: ['same_day', 'same_day'], noteText: '' }],
+    ['over-long text', { noteTags: [], noteText: '備'.repeat(121) }],
+    ['missing text', { noteTags: [] }],
+    ['extra field', { noteTags: [], noteText: '', patientId: 'patient_001' }]
+  ])('rejects seenNotes with %s', (_label, seenNotes) => {
+    expect(
+      UpdateAppointmentNotesRequestSchema.safeParse({ ...valid, seenNotes })
+        .success
+    ).toBe(false);
+  });
+
+  it('still rejects an extra top-level field next to seenNotes', () => {
+    expect(
+      UpdateAppointmentNotesRequestSchema.safeParse({
+        ...valid,
+        seenNotes: { noteTags: [], noteText: '' },
+        patientId: 'patient_001'
+      }).success
+    ).toBe(false);
+  });
 });
 
 describe('correct no-show command (C-03)', () => {

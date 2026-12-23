@@ -476,7 +476,9 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       body: {
         idempotencyKey: idempotencyKey(),
         noteTags: [...new Set(body.noteTags ?? [])],
-        noteText: String(body.noteText ?? '').trim()
+        noteText: String(body.noteText ?? '').trim(),
+        // 填的時候看到的備註，原樣送：伺服器拿它看有沒有人先改過。
+        ...(body.seenNotes === undefined ? {} : { seenNotes: body.seenNotes })
       }
     };
   }
@@ -1427,7 +1429,13 @@ export function createInternalTestBookingTransport({
           {
             url: `/v1/bookings/${payload.appointmentId}/notes`,
             method: 'POST',
-            body: { idempotencyKey: idempotencyKey(), noteTags, noteText }
+            body: {
+              idempotencyKey: idempotencyKey(),
+              noteTags,
+              noteText,
+              // 剛建好的預約還沒有備註；別人搶先寫了就不蓋掉，照下面提示去補。
+              seenNotes: { noteTags: [], noteText: '' }
+            }
           },
           undefined,
           undefined,

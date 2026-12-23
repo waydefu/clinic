@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+
 import type {
   CancelAppointmentRequest,
   CreateAppointmentRequest,
@@ -41,6 +43,7 @@ import {
 import { AuthorizationDeniedError } from '../platform/errors/api-error.js';
 import {
   createAppointmentIdempotency,
+  notesAppointmentIdempotency,
   rescheduleAppointmentIdempotency,
   transitionAppointmentIdempotency
 } from '../idempotency/appointment-idempotency.js';
@@ -1178,6 +1181,82 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
       noteTags: ['same_day'],
       noteText: '請提早到'
     });
+    expect(updateNotes.mock.calls[0]?.[0]).not.toHaveProperty('seenNotes');
+  });
+
+  it('passes the seen note through and binds it to the key', async () => {
+    const { updateNotes, service } = createBoundary();
+    const command = {
+      idempotencyKey: 'notes_request_0001',
+      noteTags: ['same_day' as const],
+      noteText: '請提早到'
+    };
+    const seen = {
+      noteTags: ['same_day' as const, 'overseas' as const],
+      noteText: '舊備註'
+    };
+    const reordered = {
+      noteTags: ['overseas' as const, 'same_day' as const],
+      noteText: '舊備註'
+    };
+
+    for (const seenNotes of [
+      seen,
+      reordered,
+      { ...seen, noteText: '另一則備註' }
+    ]) {
+      await service.updateNotes(
+        'appointment_server_001',
+        { ...command, seenNotes },
+        STAFF
+      );
+    }
+    await service.updateNotes('appointment_server_001', command, STAFF);
+
+    const requests = updateNotes.mock.calls.map(
+      (call) =>
+        (
+          call as unknown as [
+            {
+              seenNotes?: unknown;
+              idempotency: { recordId: string; requestHash: string };
+            }
+          ]
+        )[0]
+    );
+    expect(requests[0]?.seenNotes).toEqual(seen);
+    expect(requests[1]?.seenNotes).toEqual(reordered);
+    expect(requests[3]).not.toHaveProperty('seenNotes');
+    const [first, sameTags, otherText, without] = requests.map(
+      (request) => request.idempotency
+    );
+    expect(sameTags?.requestHash).toBe(first?.requestHash);
+    expect(otherText?.recordId).toBe(first?.recordId);
+    expect(otherText?.requestHash).not.toBe(first?.requestHash);
+    // A request without the seen note keeps the three-part hash it always had.
+    const scope = 'appointment:appointment_server_001:notes';
+    const threePartHash = createHash('sha256')
+      .update(
+        JSON.stringify([
+          'appointment-request-v1',
+          scope,
+          'appointment_server_001',
+          'same_day',
+          '請提早到'
+        ])
+      )
+      .digest('hex');
+    expect(without?.requestHash).toBe(threePartHash);
+    expect(without).toEqual(
+      notesAppointmentIdempotency({
+        key: command.idempotencyKey,
+        actorId: STAFF.actorId,
+        appointmentId: 'appointment_server_001',
+        noteTags: command.noteTags,
+        noteText: command.noteText
+      })
+    );
+    expect(first?.requestHash).not.toBe(without?.requestHash);
   });
 
   it('assigns and clears a consultant after role authorization, without reading the appointment', async () => {

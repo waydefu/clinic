@@ -665,6 +665,23 @@ describe('mapInternalTestBookingRequest', () => {
         noteTags: ['same_day']
       })?.body
     ).not.toHaveProperty('patientId');
+    // The seen note is compared with the stored one, so it is not tidied.
+    const seenNotes = {
+      noteTags: ['overseas', 'same_day'],
+      noteText: ' 舊備註 '
+    };
+    expect(
+      mapInternalTestBookingRequest('/bookings/appointment_001/notes', 'POST', {
+        noteTags: ['same_day'],
+        noteText: '請提早到',
+        seenNotes
+      })?.body
+    ).toMatchObject({ seenNotes });
+    expect(
+      mapInternalTestBookingRequest('/bookings/appointment_001/notes', 'POST', {
+        noteTags: ['same_day']
+      })?.body
+    ).not.toHaveProperty('seenNotes');
     expect(
       mapInternalTestBookingRequest(
         '/bookings/appointment_001/complete-without-card',
@@ -875,7 +892,8 @@ describe('createInternalTestBookingTransport', () => {
     expect(noteUrl).toBe('/v1/bookings/appointment_api_001/notes');
     expect(JSON.parse(String(noteInit?.body))).toMatchObject({
       noteTags: ['same_day'],
-      noteText: '請提早到'
+      noteText: '請提早到',
+      seenNotes: { noteTags: [], noteText: '' }
     });
     // 補存失敗不丟錯、不重複建立預約，但要留下旗標讓畫面提示櫃台補備註。
     expect(fetchImpl).toHaveBeenCalledTimes(2);

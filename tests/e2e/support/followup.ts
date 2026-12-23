@@ -215,6 +215,21 @@ export async function serve(page: Page, seed: Seed = {}) {
           return json({ error: refused.error }, refused.status);
         }
       }
+      // 和真的伺服器一樣：備註和他看到的不同、也不是他要存的，就是別人先改過了。
+      const key = (note: Record<string, any>) =>
+        JSON.stringify([
+          [...(note.noteTags ?? [])].sort(),
+          note.noteText ?? ''
+        ]);
+      if (
+        step[2] === 'notes' &&
+        body.seenNotes !== undefined &&
+        ![key(body.seenNotes), key(body)].includes(key(row))
+      )
+        return json(
+          { error: { code: 'CONFLICT', reason: 'APPOINTMENT_NOTES_CHANGED' } },
+          409
+        );
       if (step[2] === 'notes')
         Object.assign(row, {
           noteTags: body.noteTags,

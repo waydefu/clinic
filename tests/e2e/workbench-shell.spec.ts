@@ -444,6 +444,75 @@ test.describe('線上資料', () => {
     );
   });
 
+  /** 甲打開卡片、打好備註還沒存。 */
+  async function typeNote(page: Page) {
+    const served = await openToday(page);
+    await showPanel(page, 'appointments-section');
+    const card = page.locator(
+      '#appointments [data-appointment-card="appointment_a"]'
+    );
+    await openCard(card);
+    const note = card.locator('.appt-note-input');
+    await note.fill('晚到二十分');
+    const save = () =>
+      card.getByRole('button', { name: '儲存', exact: true }).click();
+    return { ...served, row: served.rows[0]!, card, note, save };
+  }
+
+  for (const width of [320, 1280])
+    test(`備註存的時候別人剛改過：不蓋掉，打的字留著，選「照我打的存」才換（${width}）`, async ({
+      page
+    }) => {
+      await page.setViewportSize({ width, height: 800 });
+      const { row, card, note, save, posted } = await typeNote(page);
+      Object.assign(row, { noteText: '要輪椅', noteTags: ['long_distance'] });
+      await save();
+      await expect(page.locator('#status')).toContainText(
+        '備註還沒存：別人剛把備註改成「遠距離、要輪椅」'
+      );
+      const choice = card.locator('.appt-notes-taken');
+      await expect(choice).toContainText('遠距離、要輪椅');
+      await expect(choice).toContainText('你打的還在');
+      await expect(note).toHaveValue('晚到二十分');
+      expect(row.noteText).toBe('要輪椅');
+
+      await choice.getByRole('button', { name: '照我打的存' }).click();
+      await expect(page.locator('#status')).toContainText('備註已更新');
+      await expect(choice).toHaveCount(0);
+      expect(row.noteText).toBe('晚到二十分');
+      expect(posted.at(-1)!.body.seenNotes).toEqual({
+        noteTags: ['long_distance'],
+        noteText: '要輪椅'
+      });
+    });
+
+  test('備註存的時候別人剛改過：選「用別人改的」，不再送出，也不算還沒存', async ({
+    page
+  }) => {
+    const { row, card, note, save, posted } = await typeNote(page);
+    row.noteText = '要輪椅';
+    await save();
+    await card.getByRole('button', { name: '用別人改的' }).click();
+    await expect(note).toHaveValue('要輪椅');
+    await expect(note).toBeFocused();
+    await expect(card.locator('.appt-notes-taken')).toHaveCount(0);
+    expect(posted).toHaveLength(1);
+    await page.locator('#appointment-search').fill('陳志豪');
+    await expect(page.locator('.confirm-dialog[open]')).toHaveCount(0);
+    expect(row.noteText).toBe('要輪椅');
+  });
+
+  test('打備註的時候這筆被標到診：備註沒人改，照樣存得進去', async ({
+    page
+  }) => {
+    const { row, card, save } = await typeNote(page);
+    row.status = 'arrived';
+    await save();
+    await expect(page.locator('#status')).toContainText('備註已更新');
+    await expect(card.locator('.appt-notes-taken')).toHaveCount(0);
+    expect(row.noteText).toBe('晚到二十分');
+  });
+
   test('卡片開著時這筆被取消：備註欄收掉，更正回來又看得到', async ({
     page
   }) => {

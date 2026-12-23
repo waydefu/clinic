@@ -164,12 +164,23 @@ export function notesAppointmentIdempotency(input: {
   readonly appointmentId: string;
   readonly noteTags: readonly string[];
   readonly noteText: string;
+  readonly seenNotes?: {
+    readonly noteTags: readonly string[];
+    readonly noteText: string;
+  };
 }): IdempotencyContext {
   const scope = `appointment:${input.appointmentId}:notes`;
   return contextFor(input.key, input.actorId, scope, [
     input.appointmentId,
     [...input.noteTags].sort().join(','),
-    input.noteText
+    input.noteText,
+    // Labelled; a request without it keeps its hash.
+    ...(input.seenNotes === undefined
+      ? []
+      : [
+          `seen:${[...input.seenNotes.noteTags].sort().join(',')}`,
+          input.seenNotes.noteText
+        ])
   ]);
 }
 
