@@ -127,7 +127,7 @@ jobs:
         run: pnpm test:rules "--shard=${SHARD/of//}"
 
   # E2E 依「壞掉的時候你會想找誰」拆成數組平行執行，PR 上因此看到的是
-  # `e2e-auth-rbac-chromium`、`e2e-mobile` 這種名字，而不是一個要等二十分鐘才知道
+  # `e2e-auth-rbac-chromium-1of2`、`e2e-mobile` 這種名字，而不是一個要等二十分鐘才知道
   # 是什麼壞掉的 `e2e`。
   #
   # 兩個組態決定了這次拆分有沒有意義，改動前請先讀懂：
@@ -151,50 +151,60 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     outputs:
-      auth-rbac-chromium: ${{ steps.e2e.outputs.auth-rbac-chromium }}
-      auth-rbac-webkit-1of2: ${{ steps.e2e.outputs.auth-rbac-webkit-1of2 }}
-      auth-rbac-webkit-2of2: ${{ steps.e2e.outputs.auth-rbac-webkit-2of2 }}
+      auth-rbac-chromium-1of2: ${{ steps.e2e.outputs.auth-rbac-chromium-1of2 }}
+      auth-rbac-chromium-2of2: ${{ steps.e2e.outputs.auth-rbac-chromium-2of2 }}
+      auth-rbac-webkit-1of3: ${{ steps.e2e.outputs.auth-rbac-webkit-1of3 }}
+      auth-rbac-webkit-2of3: ${{ steps.e2e.outputs.auth-rbac-webkit-2of3 }}
+      auth-rbac-webkit-3of3: ${{ steps.e2e.outputs.auth-rbac-webkit-3of3 }}
       appointments-chromium-1of3: ${{ steps.e2e.outputs.appointments-chromium-1of3 }}
       appointments-chromium-2of3: ${{ steps.e2e.outputs.appointments-chromium-2of3 }}
       appointments-chromium-3of3: ${{ steps.e2e.outputs.appointments-chromium-3of3 }}
-      appointments-webkit-1of4: ${{ steps.e2e.outputs.appointments-webkit-1of4 }}
-      appointments-webkit-2of4: ${{ steps.e2e.outputs.appointments-webkit-2of4 }}
-      appointments-webkit-3of4: ${{ steps.e2e.outputs.appointments-webkit-3of4 }}
-      appointments-webkit-4of4: ${{ steps.e2e.outputs.appointments-webkit-4of4 }}
+      appointments-webkit-1of5: ${{ steps.e2e.outputs.appointments-webkit-1of5 }}
+      appointments-webkit-2of5: ${{ steps.e2e.outputs.appointments-webkit-2of5 }}
+      appointments-webkit-3of5: ${{ steps.e2e.outputs.appointments-webkit-3of5 }}
+      appointments-webkit-4of5: ${{ steps.e2e.outputs.appointments-webkit-4of5 }}
+      appointments-webkit-5of5: ${{ steps.e2e.outputs.appointments-webkit-5of5 }}
       patient-portal-chromium-1of2: ${{ steps.e2e.outputs.patient-portal-chromium-1of2 }}
       patient-portal-chromium-2of2: ${{ steps.e2e.outputs.patient-portal-chromium-2of2 }}
-      patient-portal-webkit-1of4: ${{ steps.e2e.outputs.patient-portal-webkit-1of4 }}
-      patient-portal-webkit-2of4: ${{ steps.e2e.outputs.patient-portal-webkit-2of4 }}
-      patient-portal-webkit-3of4: ${{ steps.e2e.outputs.patient-portal-webkit-3of4 }}
-      patient-portal-webkit-4of4: ${{ steps.e2e.outputs.patient-portal-webkit-4of4 }}
+      patient-portal-webkit-1of5: ${{ steps.e2e.outputs.patient-portal-webkit-1of5 }}
+      patient-portal-webkit-2of5: ${{ steps.e2e.outputs.patient-portal-webkit-2of5 }}
+      patient-portal-webkit-3of5: ${{ steps.e2e.outputs.patient-portal-webkit-3of5 }}
+      patient-portal-webkit-4of5: ${{ steps.e2e.outputs.patient-portal-webkit-4of5 }}
+      patient-portal-webkit-5of5: ${{ steps.e2e.outputs.patient-portal-webkit-5of5 }}
       mobile: ${{ steps.e2e.outputs.mobile }}
       phone-chromium: ${{ steps.e2e.outputs.phone-chromium }}
-      phone-webkit: ${{ steps.e2e.outputs.phone-webkit }}
+      phone-webkit-1of2: ${{ steps.e2e.outputs.phone-webkit-1of2 }}
+      phone-webkit-2of2: ${{ steps.e2e.outputs.phone-webkit-2of2 }}
       accessibility: ${{ steps.e2e.outputs.accessibility }}
       ui: ${{ steps.e2e.outputs.ui }}
     strategy:
       fail-fast: false
       matrix:
         group:
-          - auth-rbac-chromium
-          - auth-rbac-webkit-1of2
-          - auth-rbac-webkit-2of2
+          - auth-rbac-chromium-1of2
+          - auth-rbac-chromium-2of2
+          - auth-rbac-webkit-1of3
+          - auth-rbac-webkit-2of3
+          - auth-rbac-webkit-3of3
           - appointments-chromium-1of3
           - appointments-chromium-2of3
           - appointments-chromium-3of3
-          - appointments-webkit-1of4
-          - appointments-webkit-2of4
-          - appointments-webkit-3of4
-          - appointments-webkit-4of4
+          - appointments-webkit-1of5
+          - appointments-webkit-2of5
+          - appointments-webkit-3of5
+          - appointments-webkit-4of5
+          - appointments-webkit-5of5
           - patient-portal-chromium-1of2
           - patient-portal-chromium-2of2
-          - patient-portal-webkit-1of4
-          - patient-portal-webkit-2of4
-          - patient-portal-webkit-3of4
-          - patient-portal-webkit-4of4
+          - patient-portal-webkit-1of5
+          - patient-portal-webkit-2of5
+          - patient-portal-webkit-3of5
+          - patient-portal-webkit-4of5
+          - patient-portal-webkit-5of5
           - mobile
           - phone-chromium
-          - phone-webkit
+          - phone-webkit-1of2
+          - phone-webkit-2of2
           - accessibility
           - ui
     steps:
