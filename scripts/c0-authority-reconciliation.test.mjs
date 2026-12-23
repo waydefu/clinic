@@ -81,7 +81,7 @@ describe('2026-09-11 C0 owner-direction reconciliation', () => {
 
   it('indexes the 2026-09-11 C0 split in Canon maps', () => {
     const index = read('docs/INDEX.md');
-    const catalogue = read('docs/README.md');
+    const catalogue = read('docs/README.md') + read('docs/HISTORY.md');
     const execution = read('docs/architecture/first-stage-c1-c6-execution.md');
     const runtime = read(
       'apps/worker/src/calendar-sync/calendar-pilot-runtime.ts'

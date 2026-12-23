@@ -13,8 +13,8 @@ T0-REG-01 契約。
 docs/reviews/2026-09-06-charter-v2-qa-reconciliation.md`
 
 前置文件：
-[Day 1 scope lock](2026-09-03-day1-scope-lock-and-auth-incident.md)、
-[Function Inventory](2026-09-03-function-inventory-and-acceptance-matrix.md)。
+[Day 1 scope lock](../reviews/2026-09-03-day1-scope-lock-and-auth-incident.md)、
+[Function Inventory](../reviews/2026-09-03-function-inventory-and-acceptance-matrix.md)。
 
 ## 0. 一句話
 
