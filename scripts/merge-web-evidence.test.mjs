@@ -66,12 +66,23 @@ describe('expectedA11yScans', () => {
     expect(clinicDefaults).toHaveLength(1);
   });
 
-  it('包含四個互動狀態', () => {
+  it('包含每一個互動狀態', () => {
     const expected = expectedA11yScans({ shellRoutes, clinicRoutes });
     for (const state of [
       'workbench-appointments',
+      'workbench-booking',
       'workbench-reschedule',
       'patient-reschedule',
+      'booking-slots',
+      'booking-form-errors',
+      'workbench-follow-up',
+      'workbench-week',
+      'workbench-accounts',
+      'workbench-communications',
+      'workbench-audit',
+      'workbench-business',
+      'workbench-schedule',
+      'workbench-confirm-dialog',
       'workbench-pagination'
     ]) {
       expect(expected.some((s) => s.state === state)).toBe(true);

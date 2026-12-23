@@ -542,7 +542,7 @@ test.describe('批次選取與批次操作', () => {
     await expect(page.locator('#status')).toContainText('1 筆已標記未到');
     const statuses = page.locator('#appointments .appt-status');
     await expect(statuses.filter({ hasText: '未到' })).toHaveCount(1);
-    await expect(statuses.filter({ hasText: '已約' })).toHaveCount(1);
+    await expect(statuses.filter({ hasText: '預約成立' })).toHaveCount(1);
   });
 });
 
@@ -1298,12 +1298,12 @@ test.describe('工作臺預約生命週期', () => {
 
     const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
-    await expect(card).toContainText('已約');
+    await expect(card).toContainText('預約成立');
 
     // 到診再完成看診：confirmed → arrived → completed；確認彈窗依動作改文案。
     await finishVisit(page, card);
     await expect(page.locator('[data-appointment-card]').first()).toContainText(
-      '已完成'
+      '已完成到診'
     );
 
     // 回診：完成到診後於逐筆回診確認記錄「需要回診」；表單就在同一頁，不需重載。
@@ -1352,7 +1352,7 @@ test.describe('工作臺預約生命週期', () => {
     ).toHaveCount(0);
 
     const completedRow = page.locator('[data-appointment-card]').first();
-    await expect(completedRow).toContainText('已完成');
+    await expect(completedRow).toContainText('已完成到診');
 
     // 刪除（管理者限定）仍在，列在卡片動作的最後。
     await openCard(completedRow);
@@ -2243,7 +2243,7 @@ test.describe('E2b 確認框、選單與對話框', () => {
       );
       await panel.locator('[data-card-panel-close]').click();
       await expect(panel).toBeHidden();
-      await expect(card).toContainText('已約');
+      await expect(card).toContainText('預約成立');
       await card.locator('[data-appointment-action="cancel"]').click();
       await chooseWho(panel, 'clinic');
       await expect(panel.locator('button[type="submit"]')).toHaveText(
@@ -3222,7 +3222,7 @@ test.describe('W2 工作臺鍵盤操作與版面', () => {
             })
           : page.locator('#week-view');
       await expect(day).not.toContainText('沒有預約');
-      await expect(event).toHaveAttribute('aria-label', /已完成/);
+      await expect(event).toHaveAttribute('aria-label', /已完成到診/);
     });
   }
 

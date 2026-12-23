@@ -256,7 +256,7 @@ describe('週曆事件排版', () => {
     expect(day('2030-01-02')).not.toContain('沒有預約');
     expect(day('2030-01-03')).toContain('，2 位');
     expect(day('2030-01-04')).toContain('沒有預約');
-    expect(grid).toContain('，已完成"');
+    expect(grid).toContain('，已完成到診"');
   });
 
   it('桌機只列有門診的日子，休診日寫在一句話裡，空的週格不製造事件', () => {
@@ -1124,7 +1124,7 @@ describe('櫃台處置', () => {
       kind: 'all',
       query: ''
     });
-    expect(queued).toContain('要回診');
+    expect(queued).toContain('待安排回診');
     expect(queued).toContain('稍後再排');
     expect(queued).not.toContain('回診提醒已上日曆');
     expect(queued).toContain(appointment.id);
@@ -1210,7 +1210,7 @@ describe('櫃台處置', () => {
       kind: 'all',
       query: ''
     });
-    expect(queued).toContain('要回診');
+    expect(queued).toContain('待安排回診');
     expect(queued).toContain(appointment.id);
 
     // 改成「目前無需回診」後，那筆回診投影應被移除，且不再出現在櫃台清單。
@@ -1247,7 +1247,7 @@ describe('櫃台處置', () => {
       query: ''
     });
     expect(afterCancel).toContain(appointment.id);
-    expect(afterCancel).toContain('已完成');
+    expect(afterCancel).toContain('已完成到診');
     expect(afterCancel).not.toContain('待安排回診');
   });
 
@@ -1312,7 +1312,7 @@ describe('櫃台處置', () => {
       query: ''
     });
     expect(queued).toContain(followUpVisit.id);
-    expect(queued).toContain('要回診');
+    expect(queued).toContain('待安排回診');
   });
 
   it('缺 session 時回診版卡片不拋錯、且隱藏「調整回診」', () => {
@@ -1339,7 +1339,7 @@ describe('櫃台處置', () => {
         query: ''
       });
     }).not.toThrow();
-    expect(html).toContain('要回診');
+    expect(html).toContain('待安排回診');
     // 沒有權限（無 session）時不出現調整回診的入口。
     expect(html).not.toContain('data-follow-up-edit');
   });
@@ -2361,7 +2361,7 @@ describe('工作臺語意 T2-WB-02', () => {
       dueTime: '10:00'
     });
     const html = renderAppointments(state, filtersAll);
-    expect(html).toContain('要回診');
+    expect(html).toContain('待安排回診');
     expect(html).not.toContain(
       '<span class="code">appointment_wb02_followup</span>'
     );

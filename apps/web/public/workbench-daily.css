@@ -186,11 +186,11 @@
     3.5rem 6.5rem;
 }
 #appointments {
-  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
+  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem
     4.5rem;
 }
 #appointments:has(.has-consultant) {
-  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
+  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem
     7.5rem 4.5rem;
 }
 .appt-head,
@@ -911,9 +911,15 @@
     display: inline-flex;
     grid-area: act;
   }
+  /* 有按鈕的那一列放不下四格：狀態排到名字下面，三個字的名字才不會斷成兩行。 */
   .appt-row.is-ended:not(.is-open):not(.is-find):has(.appt-act) .appt-line {
-    grid-template-areas: 'time name stat act';
-    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
+    grid-template-areas:
+      'time name act'
+      'time stat act';
+    grid-template-columns: 4rem minmax(0, 1fr) auto;
+  }
+  .appt-row.is-ended:not(.is-open):not(.is-find):has(.appt-act) .appt-status {
+    justify-self: start;
   }
   .appt-row.is-open:not(.is-find) .appt-line,
   .appt-row.is-open.is-ended:not(.is-find) .appt-line {

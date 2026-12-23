@@ -1,4 +1,5 @@
 import {
+  APPOINTMENT_STATUS_LABELS,
   BOOKING_KIND_LABELS,
   BOOKING_NOTE_TAGS,
   FOLLOW_UP_NOTE_TAGS,
@@ -74,14 +75,15 @@ function patientLabel(state, id) {
 }
 
 // 列上的狀態字。「要求取消」不再是一種狀態（2026-12-17 負責人拿掉）：資料若真的
-// 出現這個值，當成已約。每一種的圖示形狀都不同，本週與回診頁也用這一份。
+// 出現這個值，當成預約成立。每一種的圖示形狀都不同，本週與回診頁也用這一份。
+// 字取自共用表，清單、本週與匯出檔才會說同一個詞；最後兩種是工作臺自己細分的，匯出沒有。
 export const STATUS_ROW = {
-  confirmed: ['已約', 'clock'],
-  arrived: ['已到診', 'arrived'],
-  completed: ['已完成', 'check'],
-  followup: ['要回診', 'refresh'],
-  no_show: ['未到', 'noShow'],
-  cancelled: ['已取消', 'can'],
+  confirmed: [APPOINTMENT_STATUS_LABELS.confirmed, 'clock'],
+  arrived: [APPOINTMENT_STATUS_LABELS.arrived, 'arrived'],
+  completed: [APPOINTMENT_STATUS_LABELS.completed, 'check'],
+  followup: [APPOINTMENT_STATUS_LABELS.follow_up_required, 'refresh'],
+  no_show: [APPOINTMENT_STATUS_LABELS.no_show, 'noShow'],
+  cancelled: [APPOINTMENT_STATUS_LABELS.cancelled, 'can'],
   self: ['客人取消', 'self'],
   overdue: ['還沒處理', 'late']
 };
@@ -113,7 +115,7 @@ export { dayLabel };
 
 const keep = (html) => html && `<span class="nowrap">${html}</span>`;
 
-/** 回診決定要排但還沒排：列上寫「要回診」。 */
+/** 回診決定要排但還沒排：列上寫「待安排回診」。 */
 export function waitingFollowUp(state, appointment, decision) {
   return (
     appointment.status === 'completed' &&
@@ -449,7 +451,7 @@ export function renderTodaySummary(
 }
 
 // 今天頁的提醒膠囊（#task-list）。每一項都有去處；數量是 0 的不顯示（紅只給過時）。
-// 「取消待確認」不再有：「要求取消」這個狀態已經拿掉，資料裡的舊值算已約。
+// 「取消待確認」不再有：「要求取消」這個狀態已經拿掉，資料裡的舊值算預約成立。
 const OPERATIONAL_TASKS = [
   // Frozen descriptors remain beside their renderer implementation for a
   // future reviewed reactivation. activeOperationalTasks() removes them from
@@ -758,7 +760,7 @@ function appointmentEntries(
         const statusMatches =
           filters.status === 'all' ||
           appointment.status === filters.status ||
-          // 「要求取消」不再是一種狀態，舊資料算已約。
+          // 「要求取消」不再是一種狀態，舊資料算預約成立。
           (filters.status === 'confirmed' && unstarted) ||
           (filters.status === 'active' && unstarted) ||
           (filters.status === 'moved' &&

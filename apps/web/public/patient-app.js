@@ -419,6 +419,7 @@ function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
   bookingResultPanel.hidden = true;
   document.body.dataset.bookingFlowStep = String(step);
   elements['patient-hero'].hidden = step !== 1;
+  elements['patient-step-title'].toggleAttribute('hidden', step === 1);
   elements['patient-preview-warning'].hidden = step !== 1;
   syncStatusVisibility();
   panels.forEach((panel) => {
@@ -472,6 +473,7 @@ function showBookingResult() {
   // 取消入口，只能重新整理。改成獨立的結果標記，讓那三條規則不再命中。
   document.body.dataset.bookingFlowStep = 'result';
   elements['patient-hero'].hidden = true;
+  elements['patient-step-title'].removeAttribute('hidden');
   panels.forEach((panel) => {
     panel.hidden = true;
   });

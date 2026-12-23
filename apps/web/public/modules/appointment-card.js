@@ -10,6 +10,7 @@
 
 import {
   ACTIVE_BOOKING_STATUSES,
+  APPOINTMENT_STATUS_LABELS,
   BOOKING_NOTE_TAGS,
   PERMISSIONS
 } from './constants.js';
@@ -166,7 +167,7 @@ function factsHtml(state, appointment) {
       : '';
   const requested =
     appointment.status === 'cancellation_requested'
-      ? '<p class="appt-legacy">這筆原本寫著「取消待確認」，現在當成已約；要取消請按「取消預約」。</p>'
+      ? `<p class="appt-legacy">這筆原本寫著「取消待確認」，現在當成${APPOINTMENT_STATUS_LABELS.confirmed}；要取消請按「取消預約」。</p>`
       : '';
   const message = appointment.patientNote
     ? `<p class="appt-message"><span>客人留言</span>${escapeHtml(appointment.patientNote)}</p>`
@@ -218,7 +219,7 @@ const panelsHtml = (appointment) => {
     `<div data-client-form class="appt-panel reschedule-form" data-reschedule-form="${id}" hidden>${whoHtml('changeRequestedBy', '改')}<div class="slot-host" data-slot-host="reschedule" role="group" aria-label="改期至"></div><input type="hidden" name="slotId"><div class="appt-panel-actions"><button class="button button-primary" type="submit">確認改期</button>${close('不改期')}</div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="cancel" hidden>${whoHtml('changeRequestedBy', '取消')}<div class="appt-panel-actions"><button class="button is-danger" type="submit">取消預約</button>${close('不要取消')}</div></div>`,
     `<div data-client-form class="appt-panel" data-appointment-form="flag" hidden><p class="appt-hint">櫃台會看到提醒；客人看不到，也不影響預約。</p><label class="appt-flag-field">寫一句原因（${FLAG_REASON_MAX} 字以內，不要寫病情、診斷、用藥）<input name="reason" type="text" autocomplete="off"></label><p class="appt-count" data-card-count>${countText(FLAG_REASON_MAX)}</p><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">加上注意</button>${close('先不加')}</div></div>`,
-    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？<select name="reason"><option value="">請選擇原因</option>${REVERT_REASONS.map((reason) => `<option value="${reason.id}">${reason.label}</option>`).join('')}</select></label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回已約</button>${close('不改回')}</div></div>`
+    `<div data-client-form class="appt-panel" data-appointment-form="revert" hidden><label class="appt-revert-field">為什麼要改回？<select name="reason"><option value="">請選擇原因</option>${REVERT_REASONS.map((reason) => `<option value="${reason.id}">${reason.label}</option>`).join('')}</select></label><span class="appt-error" data-card-error role="alert"></span><div class="appt-panel-actions"><button class="button button-primary" type="submit">改回${APPOINTMENT_STATUS_LABELS.confirmed}</button>${close('不改回')}</div></div>`
   ].join('');
 };
 

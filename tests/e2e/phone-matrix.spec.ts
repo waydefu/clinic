@@ -1090,14 +1090,14 @@ const STATE_ROWS: {
     name: '王美玲',
     time: '12:00',
     status: 'completed',
-    shown: '已完成'
+    shown: '已完成到診'
   },
   {
     id: 'back',
     name: '張家豪',
     time: '12:30',
     status: 'completed',
-    shown: '要回診',
+    shown: '待安排回診',
     followUp: true
   },
   {
@@ -1126,7 +1126,7 @@ const STATE_ROWS: {
     name: '陳小安',
     time: '15:00',
     status: 'confirmed',
-    shown: '已約'
+    shown: '預約成立'
   },
   {
     id: 'off',
@@ -1294,8 +1294,8 @@ for (const width of [320, 390, 1280]) {
         // 回診頁兩段各有自己的形狀，和清單上同一個狀態的圖示一樣。
         await showPanel(page, 'follow-up-section');
         for (const [row, shown] of [
-          ['[data-followup-row="done"]', '已完成'],
-          ['[data-followup-pending-row="back"]', '要回診']
+          ['[data-followup-row="done"]', '已完成到診'],
+          ['[data-followup-pending-row="back"]', '待安排回診']
         ] as const)
           expect(
             (await readStatus(page.locator(`${row} .contact-why`))).shape
