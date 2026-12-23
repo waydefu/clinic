@@ -368,6 +368,13 @@ export const notesSeen = (form) => ({
     .map((field) => field.value),
   noteText: form.querySelector('.appt-note-input').defaultValue
 });
+/** 兩份備註一樣不一樣：標籤不分先後，前後空白不算。 */
+export const sameNote = (a, b) =>
+  JSON.stringify([
+    [...(a.noteTags ?? [])].sort(),
+    (a.noteText ?? '').trim()
+  ]) ===
+  JSON.stringify([[...(b.noteTags ?? [])].sort(), (b.noteText ?? '').trim()]);
 /** 換上現在的備註，並回傳這筆預約現在的樣子。 */
 function noteSettled(detail, state, appointment) {
   noteSync(detail, appointment);
@@ -383,15 +390,11 @@ const noteWords = ({ noteTags = [], noteText = '' }) =>
     .filter(Boolean)
     .join('、');
 /**
- * 儲存被退回，因為別人先改了備註：重讀這一筆，把別人的備註換成表單的「原狀」，打到
- * 一半的留著，問員工要留哪一份。不換原狀的話，再按幾次都會被退回。只換備註，其他
- * 欄位等背景更新。回傳要寫在結果訊息的那一句。
+ * 儲存被退回，因為別人先改了備註：把別人的備註（重讀到的 `fresh`）換成表單的「原
+ * 狀」，自己送出的整份留著，問員工要留哪一份。不換原狀的話，再按幾次都會被退回。只換
+ * 備註，其他欄位等背景更新。回傳要寫在結果訊息的那一句。
  */
-export async function notesTaken(id, read) {
-  const fresh = await read().then(
-    (state) => state.appointments.find((item) => item.id === id),
-    () => undefined
-  );
+export function notesTaken(id, fresh) {
   if (fresh === undefined)
     return '備註還沒存：別人剛改過，但現在讀不到最新的內容。請稍後再按一次「儲存」。';
   // 等的時候卡片收起來了：再打開時 catchUp 會說。
@@ -403,8 +406,20 @@ export async function notesTaken(id, read) {
   if (appointment === undefined || form === null) return undefined;
   appointment.noteTags = fresh.noteTags;
   appointment.noteText = fresh.noteText;
+  const mine = [...form.querySelectorAll('input')].map((field) => [
+    field,
+    field.checked,
+    field.value
+  ]);
   const typed = noteSync(card.detail, appointment);
+  // 兩份擇一：沒動過的標籤也照自己送出的，不混進別人的。
+  if (typed)
+    for (const [field, checked, value] of mine)
+      if (field.type === 'checkbox') field.checked = checked;
+      else field.value = value;
   card.seen = signature(state, appointment);
+  // 上面那句說的是更早的一次，留著會互相矛盾。
+  card.detail.querySelector('[data-card-updated]').hidden = true;
   const words = noteWords(appointment);
   const changed = `別人剛把備註${words === '' ? '清空了' : `改成「${words}」`}`;
   form.querySelector('.appt-notes-taken')?.remove();
@@ -452,6 +467,8 @@ function catchUp(detail, row, state, appointment, seen, said) {
     text = '這筆預約已取消或未到，備註不能再改；剛才打的備註沒有存。';
   } else if (typed && notePart(now) !== notePart(seen)) {
     const words = noteWords(appointment);
+    // 先前問「要留哪一份」說的是更早的內容，收掉，改用這一句。
+    notes?.querySelector('.appt-notes-taken')?.remove();
     text = `備註${words === '' ? '剛被清空' : `剛被改成「${words}」`}。你打的還沒存，按「儲存」會換掉它。`;
   }
   if (text !== '') {
