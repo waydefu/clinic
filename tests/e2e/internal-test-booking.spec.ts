@@ -6923,9 +6923,12 @@ test.describe('consultants and the attention flag online', () => {
 
     status = 503;
     const second = await submit('appointment_c2');
+    // 先等失敗回來，再讓下一次成功：面板送出前就看得到，不能拿它當「已經失敗」。
+    const retry = page.locator('#status .inline-retry');
+    await expect(retry).toBeVisible();
     await expect(second.panel).toBeVisible();
     status = 200;
-    await page.locator('#status .inline-retry').click();
+    await retry.click();
     await expect(page.locator('#status')).toContainText('已拿掉');
     await expect(second.panel).toBeHidden();
   });
