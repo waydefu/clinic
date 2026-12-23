@@ -147,6 +147,11 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 與 `cancelled` 都寫
   時，同步輪與 reconciliation 輪都保留 owner、寫 `health: degraded`，該 job 或
   link 標 `needs_reconcile`。寫入在送出前就被擋下（期限、lease、token）時不保留
   owner。
+- reconciliation 的寫入被 Google **明確拒絕**（不可重試的 4xx，例如 403）時，那一筆沒有寫入：
+  記一筆 `calendar_reconciliation_conflict` 稽核，`calendar_pilot_outbox` 留一筆
+  `failed`＋`needs_reconcile`（同一筆預約同一種寫入只留一筆，不會每輪增加），然後繼續處理
+  下一筆。這次整輪掃描不算收斂，`failed_jobs_present` 會持續告警。排除拒絕的原因後，之後的
+  掃描會重寫並自動結案。
 - 其他提早結束的輪次（含 reconciliation 讀取失敗）釋放 owner 並寫
   `health: degraded`。
 - **自動解鎖（決策登記簿 D2）**：保留下來的 owner（或程序中斷留下的 owner），在

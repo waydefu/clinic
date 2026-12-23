@@ -31,6 +31,19 @@ function retryableStatus(status: number): boolean {
   return status === 408 || status === 425 || status === 429 || status >= 500;
 }
 
+/**
+ * Google answered the request with a definite refusal, so nothing was written.
+ * A timeout, a rate limit, a server error or an unreadable success is not one.
+ */
+export function isRefusedCalendarWrite(error: unknown): boolean {
+  return (
+    error instanceof GoogleCalendarSyncError &&
+    error.status >= 400 &&
+    error.status < 500 &&
+    !error.retryable
+  );
+}
+
 function dateTimeOrDate(value: unknown): unknown {
   if (typeof value !== 'object' || value === null) return undefined;
   const fields = value as Record<string, unknown>;
