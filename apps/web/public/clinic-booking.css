@@ -43,8 +43,8 @@
      深色主題由 styles.css 的 :root[data-theme='dark'] 繼續用淺琥珀。 */
   --focus-ring: var(--brand-focus-ring);
 
-  /* 標題帶的背景：現有素材庫的淡綠底圖。深色主題改用深綠漸層，不載入圖。 */
-  --booking-band-image: url('/clinic-assets/soft-green-bg.webp');
+  /* 標題帶的背景：自製的葉形向量圖，放大不會出現方塊。深色主題改用深綠漸層，不載入圖。 */
+  --booking-band-image: url('/assets/booking-band.svg');
   --booking-footer: var(--brand-mist);
 
   /* 預約內容欄：單欄置中，標題帶、資訊卡與預約流程同寬。取 min 而不是直接寫
@@ -104,8 +104,8 @@ html {
 
 .patient-body::before {
   background:
-    linear-gradient(to bottom, transparent 55%, var(--canvas)),
-    var(--booking-band-image) left top / cover;
+    linear-gradient(to bottom, transparent 65%, var(--canvas)),
+    var(--booking-band-image) right top / cover;
   content: '';
   height: 26rem;
   inset: 0 0 auto;
