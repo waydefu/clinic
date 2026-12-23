@@ -69,16 +69,88 @@ describe('evaluateInternalTestMigration', () => {
     });
   });
 
-  it('passes an empty isolated C1 snapshot', () => {
-    const evidence = assembleInternalTestMigrationEvidence({
-      projectId: isolated
-    });
-    expect(evidence.appointmentCount).toBe(0);
-    expect(evidence.legacyCalendarCandidateCount).toBe(0);
+  const inspect = (snapshot) =>
+    evaluateInternalTestMigration(
+      assembleInternalTestMigrationEvidence(snapshot)
+    );
+  const EMPTY = {
+    projectId: isolated,
+    appointments: [],
+    slots: [],
+    followUps: [],
+    calendarPilotCandidates: []
+  };
+
+  it('accepts explicit empty arrays as checked and empty', () => {
+    const evidence = assembleInternalTestMigrationEvidence(EMPTY);
+    expect(evidence.inspectedCollections).toEqual([
+      'appointments',
+      'slots',
+      'followUps',
+      'calendarPilotCandidates'
+    ]);
     expect(evaluateInternalTestMigration(evidence)).toEqual({
       ok: true,
       issues: []
     });
+  });
+
+  it.each(['appointments', 'slots', 'followUps', 'calendarPilotCandidates'])(
+    'fails when the snapshot has no %s section',
+    (section) => {
+      for (const value of [undefined, null, {}, 'none']) {
+        const evidence = assembleInternalTestMigrationEvidence({
+          ...EMPTY,
+          [section]: value
+        });
+        expect(evidence.inspectedCollections).not.toContain(section);
+        const result = evaluateInternalTestMigration(evidence);
+        expect(result.ok).toBe(false);
+        expect(result.issues).toEqual([
+          expect.stringContaining(`"${section}"`)
+        ]);
+      }
+    }
+  );
+
+  it('fails on a snapshot that holds only the printed database describe output', () => {
+    const result = inspect({
+      projectId: isolated,
+      name: `projects/${isolated}/databases/(default)`,
+      type: 'FIRESTORE_NATIVE'
+    });
+    expect(result.ok).toBe(false);
+    for (const section of [
+      'appointments',
+      'slots',
+      'followUps',
+      'calendarPilotCandidates'
+    ])
+      expect(result.issues.join('\n')).toContain(`no "${section}" section`);
+  });
+
+  it('names a misspelled section instead of passing over it', () => {
+    const { appointments, ...rest } = EMPTY;
+    expect(inspect({ ...rest, appointment: appointments }).issues).toEqual([
+      expect.stringContaining('no "appointments" section'),
+      expect.stringContaining('unknown section "appointment"')
+    ]);
+    // A stray extra section fails too: nothing in it was inspected.
+    expect(inspect({ ...EMPTY, slotz: [{ schemaVersion: 2 }] }).issues).toEqual(
+      [expect.stringContaining('unknown section "slotz"')]
+    );
+  });
+
+  it('accepts the documented alternative names and the documents wrapper', () => {
+    expect(
+      inspect({
+        projectId: isolated,
+        appointments: { documents: [] },
+        slots: [],
+        follow_ups: [],
+        calendar_pilot_candidates: []
+      })
+    ).toEqual({ ok: true, issues: [] });
   });
 
   it('fails closed on unreadable appointment schemaVersion', () => {
