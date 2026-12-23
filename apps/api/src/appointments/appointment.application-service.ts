@@ -80,6 +80,7 @@ import {
 import {
   opaqueLookupIdentity,
   opaqueLookupPhoneIdentity,
+  type AppointmentBacklog,
   type AppointmentListWindow,
   type PatientDirectoryPort,
   type StaffPatientDisplay
@@ -95,8 +96,11 @@ export const LIST_PAGE_SIZE = 50;
 const TAIPEI_OFFSET_MS = 8 * 60 * 60 * 1000;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-/** `upcoming` is Taipei today onward, `past` is before it, none is both. */
-export type AppointmentListRange = 'upcoming' | 'past';
+/**
+ * `upcoming` is Taipei today onward, `past` is before it, none is both. The
+ * backlog ranges are the staff's unfinished visits older than the lookback.
+ */
+export type AppointmentListRange = 'upcoming' | 'past' | AppointmentBacklog;
 
 export interface AppointmentListPage {
   readonly response: ListAppointmentsResponse;
@@ -825,16 +829,34 @@ export class AppointmentApplicationService {
     }
     const after =
       query.cursor === undefined ? undefined : decodeListCursor(query.cursor);
-    const window = this.listWindow(query.range, query.month);
+    const backlog =
+      query.range === 'overdue' || query.range === 'undecided'
+        ? query.range
+        : undefined;
+    // Unfinished visits are the staff's work list, never a patient's.
+    if (backlog !== undefined && patientId !== undefined) {
+      throw new DomainError('INVALID_VALUE', 'The list range is not valid.');
+    }
+    const window =
+      backlog === undefined
+        ? this.listWindow(query.range, query.month)
+        : undefined;
     const fetched =
-      patientId === undefined
-        ? await this.patients.listClinic(limit + 1, window, after)
-        : await this.patients.listByPatient(
-            patientId,
+      backlog !== undefined
+        ? await this.patients.listBacklog(
+            backlog,
+            this.lookbackStart(),
             limit + 1,
-            window,
             after
-          );
+          )
+        : patientId === undefined
+          ? await this.patients.listClinic(limit + 1, window, after)
+          : await this.patients.listByPatient(
+              patientId,
+              limit + 1,
+              window,
+              after
+            );
     const records = fetched.records.slice(0, limit);
     // Staff clinic list only (STAFF-LIST-PATIENT-DISPLAY-2026-11-23): the
     // assertCanQuery(read_appointment, any) above already refused every
@@ -997,6 +1019,11 @@ export class AppointmentApplicationService {
     };
   }
 
+  /** The oldest start time the windowed lists return; the backlog is older. */
+  private lookbackStart(): string {
+    return new Date(Date.parse(this.nowUtc()) - LIST_LOOKBACK_MS).toISOString();
+  }
+
   /**
    * The window `toListItem` applies, handed to the directory as well: asking
    * for the oldest rows and dropping the ones outside the window afterwards
@@ -1039,14 +1066,16 @@ export class AppointmentApplicationService {
   private toListItem(
     record: AppointmentRecord,
     patientScope: boolean,
-    window: AppointmentListWindow
+    /** Absent for the backlog, which is outside every window. */
+    window: AppointmentListWindow | undefined
   ): GetAppointmentResponse[] {
     if (record.startsAt === undefined) return [];
     assertUtcTimestamp(record.startsAt, 'appointment.startsAt');
     const startMs = Date.parse(record.startsAt);
     if (
-      startMs < Date.parse(window.from) ||
-      (window.to !== undefined && startMs > Date.parse(window.to))
+      window !== undefined &&
+      (startMs < Date.parse(window.from) ||
+        (window.to !== undefined && startMs > Date.parse(window.to)))
     ) {
       return [];
     }

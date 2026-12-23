@@ -397,7 +397,7 @@ function notesHtml(notes) {
   const out = [];
   if (notes.early)
     out.push(
-      '<p class="wk-note" role="status">一週前的預約沒有載入，這一週看不到那一部分。</p>'
+      '<p class="wk-note" role="status">一週前的預約只列還沒處理完的，這一週不是全部。</p>'
     );
   if (notes.truncated)
     out.push(

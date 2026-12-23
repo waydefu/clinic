@@ -998,7 +998,9 @@ async function requestV1(
 
 // Today onward and the week before are listed apart so past rows never crowd out
 // upcoming ones. Past the page caps the list says so (appointmentsTruncated).
-const MAX_BOOKING_PAGES = { upcoming: 5, past: 3 };
+const MAX_BOOKING_PAGES = { upcoming: 5, past: 3, overdue: 2, undecided: 2 };
+// 一週前沒登錄指示的看診，伺服器要往回翻很多筆才找得到；背景每兩分鐘更新一次不必每次都翻。
+const UNDECIDED_KEEP_MS = 5 * 60_000;
 
 async function listBookingPages(v1, range) {
   const appointments = [];
@@ -1036,6 +1038,41 @@ async function listBookingRanges(v1) {
     appointments: [...past.appointments, ...upcoming.appointments],
     truncated: truncatedRanges.length > 0,
     truncatedRanges
+  };
+}
+
+/**
+ * 一週前還沒處理完的（只給員工）：沒標結果的，與看完診還沒登錄醫師指示的。
+ * 讀不到不能拖垮整次更新，只記下來讓畫面說（unread）；沒列完的記 more。
+ */
+async function withBacklog(ranges, readUndecided, v1) {
+  const kinds = ['overdue', 'undecided'];
+  const pending = Promise.allSettled([
+    listBookingPages(v1, 'overdue'),
+    readUndecided()
+  ]);
+  const listed = await ranges;
+  const reads = await pending;
+  const backlog = {};
+  const seen = new Set(listed.appointments.map((item) => item.appointmentId));
+  const older = [];
+  for (const [index, read] of reads.entries()) {
+    if (read.status === 'rejected') {
+      backlog[kinds[index]] = 'unread';
+      continue;
+    }
+    if (read.value.truncated) backlog[kinds[index]] = 'more';
+    for (const item of read.value.appointments)
+      if (!seen.has(item.appointmentId)) {
+        seen.add(item.appointmentId);
+        older.push(item);
+      }
+  }
+  return {
+    ...listed,
+    appointments: [...older, ...listed.appointments],
+    backlog,
+    backlogIds: new Set(older.map((item) => item.appointmentId))
   };
 }
 
@@ -1091,6 +1128,31 @@ export function createInternalTestBookingTransport({
   // 櫃台翻過的遠期月份（最近 3 個）：之後每次重讀都一起帶回來，月曆才不會在
   // 背景更新後少掉正在看的那個月。
   let farMonths = [];
+  // 上次讀到的「一週前還沒登錄指示」。寫入碰到更早的那幾筆就作廢，寫入途中送出的讀取
+  // 也不收；不成功也算，可能就是別人先改過了。
+  let undecidedSeen;
+  let backlogWrites = 0;
+  let backlogIds = new Set();
+  const readUndecided = async () => {
+    if (
+      undecidedSeen !== undefined &&
+      Date.now() - undecidedSeen.at < UNDECIDED_KEEP_MS
+    )
+      return undecidedSeen.pages;
+    const at = Date.now();
+    const writes = backlogWrites;
+    const pages = await listBookingPages(v1, 'undecided');
+    if (writes === backlogWrites) undecidedSeen = { at, pages };
+    return pages;
+  };
+  const noteBacklogWrite = (path) => {
+    const id = /^\/bookings\/([^/]+)\//.exec(path)?.[1];
+    // 回診指示與客人標記跟著人走，同一位更早的那一筆也會變。
+    if (!backlogIds.has(id) && !/^\/follow-ups\/|\/patient-flag$/.test(path))
+      return;
+    backlogWrites += 1;
+    undecidedSeen = undefined;
+  };
   const readSlots = async () => {
     const read = (query) => v1({ url: `/v1/slots${query}`, method: 'GET' });
     const [near, ...far] = await Promise.all([
@@ -1226,9 +1288,12 @@ export function createInternalTestBookingTransport({
         (context.session !== undefined && sameReturnContext(context))
       ) {
         try {
-          listed = await listBookingRanges((mapped, onResponse) =>
-            v1(mapped, onResponse, context)
-          );
+          const read = (mapped, onResponse) => v1(mapped, onResponse, context);
+          const ranges = listBookingRanges(read);
+          listed = patientRead
+            ? await ranges
+            : await withBacklog(ranges, readUndecided, read);
+          backlogIds = listed.backlogIds ?? backlogIds;
         } catch (error) {
           if (!patientRead || sameReturnContext(context)) throw error;
           // Only this confirmed expiry may reset the current UI, not an older
@@ -1330,6 +1395,9 @@ export function createInternalTestBookingTransport({
               appointmentsTruncatedRanges: listed.truncatedRanges
             }
           : {}),
+        ...(listed.backlog === undefined
+          ? {}
+          : { appointmentsBacklog: listed.backlog }),
         appointments: listed.appointments.map((item) => ({
           id: item.appointmentId,
           slotId: item.slotId ?? item.appointmentId,
@@ -1379,6 +1447,7 @@ export function createInternalTestBookingTransport({
     let payload;
     const isPublish = path === '/schedule/publish';
     if (isPublish) publishing += 1;
+    if (isPost) noteBacklogWrite(path);
     try {
       payload = await requestV1(fetchImpl, mapped, {
         signal: options.signal,
@@ -1401,6 +1470,8 @@ export function createInternalTestBookingTransport({
       if (error?.retryable === false) releaseStickyKey(held);
       if (isPublish) publishing -= 1;
       throw error;
+    } finally {
+      if (isPost) noteBacklogWrite(path);
     }
     if (isPublish && payload === undefined) publishing -= 1;
     if (isReturnLookup) {

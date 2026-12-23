@@ -3329,6 +3329,116 @@ describe('AppointmentApplicationService list ranges', () => {
     );
   });
 
+  describe('unfinished visits older than the week', () => {
+    const old = (
+      appointmentId: string,
+      startsAt: string,
+      extra: Partial<AppointmentRecord> = {}
+    ): AppointmentRecord => ({
+      appointmentId,
+      patientId: `patient_${appointmentId}`,
+      slotId: `slot_${appointmentId}`,
+      bookingKind: 'initial',
+      status: 'confirmed',
+      startsAt,
+      ...extra
+    });
+    // The lookback starts at 2026-07-16T14:30:00.000Z.
+    const eightDaysAgo = '2026-07-15T04:00:00.000Z';
+    const twoWeeksAgo = '2026-07-09T04:00:00.000Z';
+
+    function backlog() {
+      const patients = new InMemoryPatientDirectory();
+      patients.appointments.push(
+        old('overdue_a', twoWeeksAgo, { noteText: 'synthetic note' }),
+        old('overdue_b', eightDaysAgo, { status: 'arrived' }),
+        old('edge', '2026-07-16T14:30:00.000Z'),
+        old('undecided_a', twoWeeksAgo, { status: 'completed' }),
+        old('undecided_b', eightDaysAgo, { status: 'completed' }),
+        old('decided', eightDaysAgo, {
+          status: 'completed',
+          followUp: { decision: 'not_required', dueAt: null }
+        }),
+        old('no_show', eightDaysAgo, { status: 'no_show' }),
+        old('cancelled', eightDaysAgo, { status: 'cancelled' })
+      );
+      return { patients, ...createBoundService(patients) };
+    }
+
+    it('lists the ones without an outcome, oldest first and whole', async () => {
+      const { service } = backlog();
+      const page = await service.listPage('clinic', STAFF, {
+        range: 'overdue'
+      });
+      expect(
+        page.response.appointments.map((item) => item.appointmentId)
+      ).toEqual(['overdue_a', 'overdue_b']);
+      // The card saves notes back, so the row must carry the stored ones.
+      expect(page.response.appointments[0]?.noteText).toBe('synthetic note');
+      expect(page.nextCursor).toBeUndefined();
+    });
+
+    it('lists completed visits without an instruction, latest first, in pages', async () => {
+      const { service } = backlog();
+      const first = await service.listPage('clinic', STAFF, {
+        range: 'undecided',
+        limit: 1
+      });
+      expect(
+        first.response.appointments.map((item) => item.appointmentId)
+      ).toEqual(['undecided_b']);
+      const second = await service.listPage('clinic', STAFF, {
+        range: 'undecided',
+        limit: 1,
+        cursor: first.nextCursor
+      });
+      expect(
+        second.response.appointments.map((item) => item.appointmentId)
+      ).toEqual(['undecided_a']);
+      expect(second.nextCursor).toBeUndefined();
+    });
+
+    it('leaves out a visit whose instruction the server would refuse', async () => {
+      const { patients, service } = backlog();
+      patients.appointments.push(
+        old('later_visit', '2026-07-20T04:00:00.000Z', {
+          patientId: 'patient_undecided_a',
+          status: 'completed',
+          followUp: { decision: 'required', dueAt: null }
+        })
+      );
+      patients.followUp.set('patient_undecided_a', {
+        required: true,
+        sourceAppointmentId: 'later_visit'
+      });
+      const page = await service.listPage('clinic', STAFF, {
+        range: 'undecided'
+      });
+      expect(
+        page.response.appointments.map((item) => item.appointmentId)
+      ).toEqual(['undecided_b']);
+    });
+
+    it('is refused on a patient list and to a role that cannot read bookings', async () => {
+      const { patients, service } = backlog();
+      const listBacklog = vi.spyOn(patients, 'listBacklog');
+      for (const range of ['overdue', 'undecided'] as const) {
+        await expect(
+          service.listPage(
+            'mine',
+            {
+              actorId: 'actor_verified_001',
+              actorRole: 'patient',
+              verifiedPatientId: 'patient_overdue_a'
+            },
+            { range }
+          )
+        ).rejects.toMatchObject({ code: 'INVALID_VALUE' });
+      }
+      expect(listBacklog).not.toHaveBeenCalled();
+    });
+  });
+
   it('shows a patient her own booking 80 days ahead', async () => {
     const { service } = seeded();
     const mine = await service.listPage(

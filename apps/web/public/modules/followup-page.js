@@ -314,6 +314,15 @@ function decisionForm(state, appointment, editingIds, today) {
   );
 }
 
+/** 一週前還沒登錄的沒有列完，或這次沒讀到：說出來，不能看起來像都登錄了。 */
+function olderText(backlog) {
+  const text = {
+    more: '太久以前的看診只找了一部分，可能還有沒登錄的。',
+    unread: '一週前還沒登錄的這次沒有讀到，請按「重新整理資料」。'
+  }[backlog];
+  return text === undefined ? '' : `<p class="contact-line">${text}</p>`;
+}
+
 function unregisteredHtml(state, editingIds, today) {
   const { unregistered } = followUpQueues(state);
   const rows = [
@@ -326,14 +335,16 @@ function unregisteredHtml(state, editingIds, today) {
         !unregistered.includes(item)
     )
   ];
-  if (rows.length === 0) return '<p class="contact-line">都登錄了。</p>';
+  const older = olderText(state.appointmentsBacklog?.undecided);
+  if (rows.length === 0)
+    return older || '<p class="contact-line">都登錄了。</p>';
   return `<ul class="contact-list">${rows
     .map((appointment) => {
       const open = editingIds.has(appointment.id);
       const when = `${dayText(taipeiDate(appointment.startsAt))}${formatTime(appointment.startsAt)} 看完`;
       return `<li class="contact-row" data-followup-row="${escapeHtml(appointment.id)}">${followUpName(state, appointment)}<p class="contact-why">${statusIcon('completed')}${escapeHtml(when)}${appointment.itemLabel ? `，${escapeHtml(appointment.itemLabel)}` : ''}</p>${canManage(state) ? `<div class="contact-acts">${open ? '' : `<button class="button button-primary" type="button" data-followup-toggle="${escapeHtml(appointment.id)}" aria-expanded="false">登錄回診</button>`}</div>` : ''}${open ? `<div class="followup-form">${decisionForm(state, appointment, editingIds, today)}</div>` : ''}</li>`;
     })
-    .join('')}</ul>`;
+    .join('')}</ul>${older}`;
 }
 
 function unbookedHtml(state) {

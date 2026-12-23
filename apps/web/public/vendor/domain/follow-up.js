@@ -197,3 +197,32 @@ export function planFollowUpDecision(request, appointment, schedule, existing) {
         idempotencyRecord: planIdempotencyRecord(request.idempotency, appointment.id, request.requestedAt)
     };
 }
+/**
+ * Whether `visit` may record the doctor's instruction, given the patient's
+ * effective state and the visit that state names as its source.
+ *
+ * A different source may advance the entitlement only from a later completed
+ * visit, never by revising a historical round, and a live scheduled
+ * appointment from another round cannot be displaced. A deleted source row
+ * (`currentSource` undefined) is not a later round (as in
+ * followUpSourceOwnerCompatible): refusing it locked the patient out of every
+ * new decision. Deliberate trade-off: with no row to date, any visit of this
+ * patient (even an older round) may decide and becomes the new source.
+ *
+ * The decision transaction enforces it; the staff list uses the same rule so
+ * it never offers a visit whose instruction would be refused.
+ */
+export function mayBecomeFollowUpSource(visit, state, currentSource) {
+    const sourceId = state?.sourceAppointmentId;
+    if (sourceId === undefined || sourceId === visit.id)
+        return true;
+    const active = state?.activeFollowUpAppointmentId;
+    if (active !== undefined && active !== visit.id)
+        return false;
+    if (visit.startsAt === undefined)
+        return false;
+    return (currentSource === undefined ||
+        (currentSource.patientId === visit.patientId &&
+            currentSource.startsAt !== undefined &&
+            Date.parse(visit.startsAt) > Date.parse(currentSource.startsAt)));
+}

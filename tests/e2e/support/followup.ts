@@ -68,6 +68,8 @@ export type Seed = {
   contactsFail?: 'network' | 'denied';
   /** 這些列在第一次寫入前，先被「別人」改過一次。 */
   staleOnce?: string[];
+  /** 一週前沒處理完的清單：讀不到，或太多沒有列完。 */
+  backlog?: Partial<Record<'overdue' | 'undecided', 'unread' | 'more'>>;
   /** 停用諮詢師一定失敗。 */
   rosterFail?: boolean;
   /** 這些轉交一定失敗。 */
@@ -140,13 +142,32 @@ export async function serve(page: Page, seed: Seed = {}) {
       entry.active = body.active;
       return json(entry);
     }
-    if (path === '/v1/bookings' && method === 'GET')
-      return json({
-        appointments:
-          new URL(route.request().url()).searchParams.get('range') === 'past'
-            ? []
-            : rows
+    if (path === '/v1/bookings' && method === 'GET') {
+      // 和真的伺服器一樣：超過 7 天的只在「還沒標結果」「還沒登錄指示」這兩種裡才有。
+      const range = new URL(route.request().url()).searchParams.get('range');
+      const kind = range === 'overdue' || range === 'undecided' ? range : null;
+      if (kind !== null && seed.backlog?.[kind] === 'unread')
+        return json({ error: { code: 'SERVICE_UNAVAILABLE' } }, 503);
+      const weekAgo = Date.now() - 7 * 86_400_000;
+      return route.fulfill({
+        headers:
+          kind !== null && seed.backlog?.[kind] === 'more'
+            ? { 'x-next-cursor': 'synthetic_cursor' }
+            : {},
+        json: {
+          appointments: rows.filter((row) => {
+            const old = Date.parse(row.startsAt) < weekAgo;
+            const open = ['confirmed', 'arrived'].includes(row.status);
+            if (range === 'overdue') return old && open;
+            if (range === 'undecided')
+              return (
+                old && row.status === 'completed' && row.followUp === undefined
+              );
+            return range === 'upcoming' && !old;
+          })
+        }
       });
+    }
     if (path === '/v1/contacts') {
       reads.contacts += 1;
       if (seed.contactsFail === 'network') return route.abort();
@@ -202,7 +223,7 @@ export async function serve(page: Page, seed: Seed = {}) {
       });
     }
     const step =
-      /^\/v1\/bookings\/([^/]+)\/(arrive|notes|cancel|reschedule|arrival-correction)$/.exec(
+      /^\/v1\/bookings\/([^/]+)\/(arrive|complete|no-show|notes|cancel|reschedule|arrival-correction)$/.exec(
         path
       );
     if (step !== null) {
@@ -224,6 +245,8 @@ export async function serve(page: Page, seed: Seed = {}) {
         row.status =
           {
             arrive: 'arrived',
+            complete: 'completed',
+            'no-show': 'no_show',
             cancel: 'cancelled'
           }[step[2]!] ?? 'confirmed';
       return json(row);

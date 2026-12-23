@@ -707,7 +707,7 @@ function weekNotes(today) {
     new Date(Date.now() - 7 * 86_400_000).toISOString()
   );
   return {
-    // 線上只載入「一週前到現在以後」的預約。
+    // 線上載入「一週前到之後」的預約，更早的只有還沒處理完的。
     early: state.online === true && weekStart < cutoff,
     truncated:
       state.appointmentsTruncated === true && addDays(weekStart, 6) >= today,
@@ -2369,7 +2369,7 @@ function showAppointment(id) {
   const card = revealAppointmentCard(id, { resetFiltersIfMissing: true });
   if (card === null) {
     message(
-      `這一筆打不開：${state.online === true ? '可能是一週前的，或' : ''}可能已經刪除了。`,
+      `這一筆打不開：${state.online === true ? '可能是一週前已經處理完的，或' : ''}可能已經刪除了。`,
       'error'
     );
     return;

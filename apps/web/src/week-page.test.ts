@@ -366,7 +366,7 @@ describe('本週頁畫什麼', () => {
       notes: { slots: 'loading', early: true, truncated: true }
     });
     expect(loading).toContain('正在讀取');
-    expect(loading).toContain('一週前的預約沒有載入');
+    expect(loading).toContain('一週前的預約只列還沒處理完的');
     expect(loading).toContain('預約太多');
   });
 

@@ -201,16 +201,18 @@ async function stubV1(
         status: 401,
         json: { error: { code: 'UNAUTHENTICATED' } }
       });
-    // The workbench reads the past week as a second list; the stub keeps the
-    // rows and the injected failures on the upcoming one.
-    const pastRange =
-      new URL(route.request().url()).searchParams.get('range') === 'past';
+    // The workbench reads the past week and the unfinished older visits as
+    // separate lists; the stub keeps the rows and the injected failures on the
+    // upcoming one.
+    const olderRange = ['past', 'overdue', 'undecided'].includes(
+      new URL(route.request().url()).searchParams.get('range') ?? ''
+    );
     const readName: StateReadName | undefined =
       path === '/v1/slots'
         ? 'slots'
         : path === '/v1/schedule'
           ? 'schedule'
-          : path === '/v1/bookings' && method === 'GET' && !pastRange
+          : path === '/v1/bookings' && method === 'GET' && !olderRange
             ? 'bookings'
             : undefined;
     const readFailure =
@@ -256,7 +258,7 @@ async function stubV1(
     if (path === '/v1/bookings' && method === 'GET') {
       await route.fulfill({
         json: {
-          appointments: pastRange ? [] : (extras.listBookings?.() ?? server)
+          appointments: olderRange ? [] : (extras.listBookings?.() ?? server)
         }
       });
       return;

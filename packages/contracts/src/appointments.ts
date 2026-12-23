@@ -380,8 +380,13 @@ export const GetAppointmentResponseSchema = z
 export const ListAppointmentsQuerySchema = z
   .object({
     scope: z.enum(['mine', 'clinic']).optional(),
-    /** `upcoming` = Taipei today onward, no upper bound; `past` = before today. Omitted = both. */
-    range: z.enum(['upcoming', 'past']).optional(),
+    /**
+     * `upcoming` = Taipei today onward, no upper bound; `past` = before today.
+     * Omitted = both. Staff only, and only visits older than the 7-day
+     * lookback: `overdue` = never given an outcome (oldest first), `undecided`
+     * = completed without the doctor's follow-up instruction (latest first).
+     */
+    range: z.enum(['upcoming', 'past', 'overdue', 'undecided']).optional(),
     cursor: z
       .string()
       .max(256)
