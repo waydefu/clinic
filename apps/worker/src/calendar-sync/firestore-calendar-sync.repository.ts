@@ -25,6 +25,10 @@ import { takeoverClaimId } from '@beauessence/domain/calendar-takeover.node';
 import { opaqueLookupIdentity } from '@beauessence/domain/patient-lookup-identity.node';
 
 import {
+  CALENDAR_PILOT_COLLECTIONS,
+  CLINIC_COLLECTIONS
+} from '../collections.js';
+import {
   MAX_CALENDAR_SYNC_MUTATIONS,
   warnUnreadableRecord
 } from './sync-engine.js';
@@ -49,17 +53,14 @@ import type {
   CalendarSourceSwitchResult
 } from './source-switch.js';
 
-const CONFIGURATION = 'calendar_pilot_configuration';
-const SOURCES = 'calendar_pilot_sources';
-const PATIENTS = 'calendar_pilot_patients';
-const MIRRORS = 'calendar_pilot_mirrors';
-const CANDIDATES = 'calendar_pilot_candidates';
-const PREFLIGHTS = 'calendar_pilot_preflights';
-const APPOINTMENTS = 'calendar_pilot_appointments';
-const PROJECTIONS = 'calendar_pilot_projections';
-const AUDITS = 'calendar_pilot_audit_events';
+const CONFIGURATION = CALENDAR_PILOT_COLLECTIONS.configuration;
+const SOURCES = CALENDAR_PILOT_COLLECTIONS.sources;
+const CANDIDATES = CALENDAR_PILOT_COLLECTIONS.candidates;
+const PREFLIGHTS = CALENDAR_PILOT_COLLECTIONS.preflights;
+const APPOINTMENTS = CALENDAR_PILOT_COLLECTIONS.appointments;
+const PROJECTIONS = CALENDAR_PILOT_COLLECTIONS.projections;
+const AUDITS = CALENDAR_PILOT_COLLECTIONS.auditEvents;
 const PATIENT_LOOKUP_INDEX = 'patient_lookup_index_v2';
-const CLINIC_PATIENTS = 'patients';
 const MAX_SUGGESTION_PATIENT_READS = 100;
 const LEGACY_RESYNC_REASON = 'legacy_candidate_requires_resync';
 const NEWER_REVISION_REASON = 'newer_event_revision';
@@ -253,7 +254,11 @@ export class FirestoreCalendarSyncRepository
   > {
     const [configuration, patients] = await Promise.all([
       this.loadSourceConfiguration(),
-      this.db.collection(PATIENTS).where('enabled', '==', true).select().get()
+      this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.patients)
+        .where('enabled', '==', true)
+        .select()
+        .get()
     ]);
     return {
       activeSourceId: configuration.activeSourceId,
@@ -294,7 +299,7 @@ export class FirestoreCalendarSyncRepository
     externalEventId: string
   ): Promise<CalendarStoredMirror | undefined> {
     const query = await this.db
-      .collection(MIRRORS)
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
       .where('sourceId', '==', sourceId)
       .where('externalEventId', '==', externalEventId)
       .limit(1)
@@ -383,7 +388,7 @@ export class FirestoreCalendarSyncRepository
     // Two equality filters need no composite index. Bounded: one appointment
     // has a handful of jobs; any in-flight one is enough.
     const jobs = await this.db
-      .collection('outbox_jobs')
+      .collection(CLINIC_COLLECTIONS.outboxJobs)
       .where('appointmentId', '==', appointmentId)
       .where('status', 'in', ['pending', 'in_progress'])
       .limit(20)
@@ -397,7 +402,7 @@ export class FirestoreCalendarSyncRepository
     appointmentId: string
   ): Promise<AuthoritativeAppointmentProjection | undefined> {
     const document = await this.db
-      .collection('appointments')
+      .collection(CLINIC_COLLECTIONS.appointments)
       .doc(appointmentId)
       .get();
     if (!document.exists) return undefined;
@@ -421,7 +426,7 @@ export class FirestoreCalendarSyncRepository
     externalEventId: string
   ): Promise<{ readonly appointmentId: string } | undefined> {
     const claim = await this.db
-      .collection('calendar_event_takeover_events')
+      .collection(CLINIC_COLLECTIONS.calendarTakeoverClaims)
       .doc(takeoverClaimId(sourceId, externalEventId))
       .get();
     if (!claim.exists) return undefined;
@@ -440,7 +445,7 @@ export class FirestoreCalendarSyncRepository
     // that gave it up (manual_required, released) leaves a stale hand-made
     // event that staff were told to delete: that deletion is not a cancel.
     const link = await this.db
-      .collection('calendar_event_takeovers')
+      .collection(CLINIC_COLLECTIONS.calendarTakeovers)
       .doc(parsedClaim.data.appointmentId)
       .get();
     const parsedLink = CalendarTakeoverLinkRecordSchema.safeParse(link.data());
@@ -484,7 +489,7 @@ export class FirestoreCalendarSyncRepository
           ? []
           : await transaction.getAll(
               ...appointmentIds.map((id) =>
-                this.db.collection('appointments').doc(id)
+                this.db.collection(CLINIC_COLLECTIONS.appointments).doc(id)
               )
             );
       const liveAppointments = new Map(
@@ -574,7 +579,9 @@ export class FirestoreCalendarSyncRepository
                 ...new Set(
                   guardedMirrors.map((mutation) => mutation.mirror.mirrorId)
                 )
-              ].map((id) => this.db.collection(MIRRORS).doc(id))
+              ].map((id) =>
+                this.db.collection(CALENDAR_PILOT_COLLECTIONS.mirrors).doc(id)
+              )
             )
           ).map((document) => [
             document.id,
@@ -682,7 +689,7 @@ export class FirestoreCalendarSyncRepository
           ? []
           : await transaction.getAll(
               ...patientIdsToRead.map((patientId) =>
-                this.db.collection(CLINIC_PATIENTS).doc(patientId)
+                this.db.collection(CLINIC_COLLECTIONS.patients).doc(patientId)
               )
             );
       const activePatientIds = new Set(
@@ -747,7 +754,9 @@ export class FirestoreCalendarSyncRepository
       }
       for (const mutation of commit.mutations) {
         transaction.set(
-          this.db.collection(MIRRORS).doc(mutation.mirror.mirrorId),
+          this.db
+            .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
+            .doc(mutation.mirror.mirrorId),
           mutation.mirror
         );
         if (mutation.candidate !== undefined) {

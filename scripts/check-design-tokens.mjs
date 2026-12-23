@@ -18,7 +18,7 @@ import { isDirectRun } from './direct-run.mjs';
 //   - **硬性**：已經清零的類別（未定義 token、寫死色、字重、圓角、陰影、斷點）。
 //     再出現一個就紅。
 //   - **上限（ratchet）**：還有已知債務的類別（離開字級尺度的字面值、離開間距
-//     網格的字面值）。數量只能減不能增——把債務攤在檯面上，而不是假裝不存在。
+//     網格的字面值）。數量只能減不能增，減了就要同時調低上限——把債務攤在檯面上，而不是假裝不存在。
 //     收斂它們會改變版面節奏，屬於選定視覺風格時的工作。
 
 const CANONICAL_BREAKPOINTS = new Set(['64rem', '48rem', '30rem']);
@@ -100,7 +100,7 @@ const CEILINGS = {
     // 2026-10-12 內頁改版把頁首、醫師頁、療程頁與預約區塊的留白改成 3／4rem 這兩階，
     // 並刪掉舊首頁殘留規則，降到 3。
     'clinic-site.css': 3,
-    'styles.css': 2,
+    'styles.css': 1,
     'workbench.css': 0
   },
   '容器 clamp 端點': {
@@ -121,9 +121,51 @@ const CEILINGS = {
   }
 };
 
-/** 某個標籤／樣式表的現行上限。沒登記過就是零。 */
-function ceilingFor(label, sheet) {
-  return CEILINGS[label]?.[sheet] ?? 0;
+/**
+ * 已知債務和上限的比對。上限要剛好等於現況：高於現況的空間會讓下一筆債務
+ * 不被發現，所以「低於上限」也算失敗，訊息寫出該填的數字。
+ */
+export function reviewDebt(debt, ceilings = CEILINGS) {
+  const lines = [];
+  const failures = [];
+  for (const label of new Set([
+    ...Object.keys(debt),
+    ...Object.keys(ceilings)
+  ])) {
+    // 逐檔記帳。entry 的格式是 `<檔名>: <值>`，所以檔名就在冒號前。
+    const bySheet = new Map();
+    for (const entry of debt[label] ?? []) {
+      const sheet = entry.slice(0, entry.indexOf(':'));
+      if (!bySheet.has(sheet)) bySheet.set(sheet, []);
+      bySheet.get(sheet).push(entry);
+    }
+    // 上限降到零的樣式表也要出現在報表裡，否則「已經清乾淨了」看不出來。
+    for (const sheet of Object.keys(ceilings[label] ?? {}))
+      if (!bySheet.has(sheet)) bySheet.set(sheet, []);
+
+    for (const [sheet, entries] of [...bySheet].sort()) {
+      // 沒登記過就是零。
+      const ceiling = ceilings[label]?.[sheet] ?? 0;
+      const count = entries.length;
+      // 上限填成非數字時大小比較都不成立，寫成 !(<=) 才會算失敗。
+      const over = !(count <= ceiling);
+      const status = over ? '超過上限' : count < ceiling ? '低於上限' : 'ok';
+      lines.push(
+        `${label}（${sheet}）: ${count} / 上限 ${ceiling}（${status}）`
+      );
+      if (over)
+        failures.push({
+          message: `${sheet} 的${label}增加了。上限是給既有債務用的，不是給新債務用的。`,
+          entries: entries.slice(0, 20)
+        });
+      else if (count < ceiling)
+        failures.push({
+          message: `${sheet} 的${label}減少了，上限要一起調低。請把 scripts/check-design-tokens.mjs 的 CEILINGS['${label}']['${sheet}'] 改成 ${count}。`,
+          entries: []
+        });
+    }
+  }
+  return { lines, failures };
 }
 
 // `em` 字級是相對於父層文字的比例，語意跟字級尺度不同：`.back-arrow` 的箭頭要
@@ -1008,38 +1050,12 @@ async function main() {
     for (const violation of violations) console.error(`- ${violation}`);
   }
 
-  for (const [label, entries] of Object.entries(debt)) {
-    // 逐檔記帳。entry 的格式是 `<檔名>: <值>`，所以檔名就在冒號前。
-    const bySheet = new Map();
-    for (const entry of entries) {
-      const sheet = entry.slice(0, entry.indexOf(':'));
-      if (!bySheet.has(sheet)) bySheet.set(sheet, []);
-      bySheet.get(sheet).push(entry);
-    }
-    // 上限降到零的樣式表也要出現在報表裡，否則「已經清乾淨了」看不出來。
-    for (const sheet of Object.keys(CEILINGS[label] ?? {}))
-      if (!bySheet.has(sheet)) bySheet.set(sheet, []);
-
-    for (const [sheet, sheetEntries] of [...bySheet].sort()) {
-      const ceiling = ceilingFor(label, sheet);
-      const count = sheetEntries.length;
-      const status = count > ceiling ? '超過上限' : 'ok';
-      console.log(
-        `${label}（${sheet}）: ${count} / 上限 ${ceiling}（${status}）`
-      );
-      if (count > ceiling) {
-        failed = true;
-        console.error(
-          `Design-token check failed: ${sheet} 的${label}增加了。上限是給既有債務用的，不是給新債務用的。`
-        );
-        for (const entry of sheetEntries.slice(0, 20))
-          console.error(`- ${entry}`);
-      } else if (count < ceiling) {
-        console.log(
-          `  已低於上限，請把 scripts/check-design-tokens.mjs 的 CEILINGS['${label}']['${sheet}'] 調成 ${count}。`
-        );
-      }
-    }
+  const { lines, failures } = reviewDebt(debt);
+  for (const line of lines) console.log(line);
+  for (const { message, entries } of failures) {
+    failed = true;
+    console.error(`Design-token check failed: ${message}`);
+    for (const entry of entries) console.error(`- ${entry}`);
   }
 
   if (failed) {

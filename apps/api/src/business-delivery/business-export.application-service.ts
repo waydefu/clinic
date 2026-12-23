@@ -27,8 +27,6 @@ export type BusinessExportRepositoryPort = Pick<
   'create' | 'get' | 'list' | 'download' | 'revoke'
 >;
 
-const EXPORT_ID = /^exp_[a-f0-9]{40}$/;
-
 const EXPORT_STATUS_TEXT: Record<BusinessExportJob['status'], string> = {
   ready: '可下載',
   exhausted: '下載次數已用完',
@@ -122,12 +120,12 @@ export class BusinessExportApplicationService {
   }
 
   public async get(
-    exportId: string,
+    exportId: string | undefined,
     authentication: AuthenticationContext
   ): Promise<BusinessExportJob> {
     this.enabledConfig();
     authorizeExport(authentication);
-    if (!EXPORT_ID.test(exportId)) throw new NotFoundException();
+    if (exportId === undefined) throw new NotFoundException();
     const job = await this.repository.get(exportId, this.nowUtc());
     if (job === undefined) throw new NotFoundException();
     return job;
@@ -135,12 +133,12 @@ export class BusinessExportApplicationService {
 
   /** Re-checks role, scope and expiry on every call; the ID alone grants nothing. */
   public async download(
-    exportId: string,
+    exportId: string | undefined,
     authentication: AuthenticationContext
   ): Promise<ExportDownload> {
     this.enabledConfig();
     authorizeExport(authentication);
-    if (!EXPORT_ID.test(exportId)) throw new NotFoundException();
+    if (exportId === undefined) throw new NotFoundException();
     const now = this.nowUtc();
     // A file that was already made still asks for the code in `server` mode.
     const stepUp = await assertSensitiveServerOnly(
@@ -159,13 +157,13 @@ export class BusinessExportApplicationService {
   }
 
   public async revoke(
-    exportId: string,
+    exportId: string | undefined,
     body: unknown,
     authentication: AuthenticationContext
   ): Promise<BusinessExportJob> {
     this.enabledConfig();
     authorizeExport(authentication);
-    if (!EXPORT_ID.test(exportId)) throw new NotFoundException();
+    if (exportId === undefined) throw new NotFoundException();
     const request = RevokeBusinessExportRequestSchema.parse(body);
     const job = await this.repository.revoke(
       exportId,
