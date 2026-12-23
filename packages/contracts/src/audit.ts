@@ -45,6 +45,10 @@ export const AuditActionSchema = z.enum([
   // appointment it was done from; no patient id, name or reason.
   'patient_flag_set',
   'patient_flag_cleared',
+  // IDENTITY-REVIEW-EXITS-2026-12-23: the "counter must confirm" flag was taken
+  // off. No patient id, name, phone or archived record is included.
+  'identity_review_not_same_person',
+  'identity_review_old_record_deleted',
   // CONTACT-TASKS-2026-12-17: a call result, or the contact moved to another
   // consultant. Codes and revision only; the resource is the appointment (for a
   // follow-up not yet booked, the visit that produced it).
@@ -92,6 +96,12 @@ export const AuditConsultantAssignmentStateSchema =
 export const AuditPatientFlagStateSchema = AuditAppointmentStateSchema.extend({
   patientFlagged: z.boolean()
 });
+
+/** The "counter must confirm" flag, seen from the appointment it was settled on. */
+export const AuditIdentityReviewStateSchema =
+  AuditAppointmentStateSchema.extend({
+    identityReviewRequired: z.boolean()
+  });
 
 /** Revision, last outcome code, open or ended, and the consultant following. */
 export const AuditContactStateSchema = z
@@ -170,6 +180,7 @@ export const AuditResourceStateSchema = z.union([
   AuditConsultantAssignmentStateSchema,
   AuditConsultantStateSchema,
   AuditPatientFlagStateSchema,
+  AuditIdentityReviewStateSchema,
   AuditContactStateSchema,
   AuditAnnouncementStateSchema
 ]);
@@ -372,6 +383,23 @@ export const AuditEventV2Schema = z
           ]);
         break;
       }
+      case 'identity_review_not_same_person':
+      case 'identity_review_old_record_deleted':
+        requireResourceType('appointment');
+        if (event.reasonCode === null)
+          issue(`${event.action} requires a reason.`, ['reasonCode']);
+        if (!AuditIdentityReviewStateSchema.safeParse(event.before).success)
+          issue(`${event.action} requires identity review before state.`, [
+            'before'
+          ]);
+        if (
+          AuditIdentityReviewStateSchema.safeParse(event.after).data
+            ?.identityReviewRequired !== false
+        )
+          issue(`${event.action} requires the flag to be off afterwards.`, [
+            'after'
+          ]);
+        break;
       case 'contact_outcome_recorded':
       case 'contact_owner_changed':
         requireResourceType('appointment');
@@ -487,6 +515,9 @@ export type AuditAnnouncementState = z.infer<
 >;
 export type AuditConsultantState = z.infer<typeof AuditConsultantStateSchema>;
 export type AuditPatientFlagState = z.infer<typeof AuditPatientFlagStateSchema>;
+export type AuditIdentityReviewState = z.infer<
+  typeof AuditIdentityReviewStateSchema
+>;
 export type AuditResourceState = z.infer<typeof AuditResourceStateSchema>;
 export type AuditResourceType = z.infer<typeof AuditResourceTypeSchema>;
 export type AuditEventV2 = z.infer<typeof AuditEventV2Schema>;

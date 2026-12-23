@@ -199,11 +199,13 @@ const writeTarget = (url) =>
 
 // 對同一個對象做了別的動作，之前那次就過去了：再做一次是新的動作，沿用舊 key
 // 伺服器只會回放舊結果，畫面說成功但實際沒有做（#863 web-other-modules-1）。
-// 例外：備註、諮詢師、「注意」不改預約狀態，只讓同一種的舊 key 過去；還沒有結果的
+// 例外：備註、諮詢師、「注意」、「待櫃台確認」不改預約狀態，只讓同一種的舊 key 過去；還沒有結果的
 // 到診要沿用原本的 key，否則伺服器會當成重複到診而拒絕。「注意」屬於客人，不分是從
 // 哪一筆預約改的。
 const sideAction = (url) =>
-  /^\/v1\/bookings\/[^/]+\/(notes|consultant|patient-flag)$/.exec(url)?.[1];
+  /^\/v1\/bookings\/[^/]+\/(notes|consultant|patient-flag|identity-review)$/.exec(
+    url
+  )?.[1];
 function forgetHeldKeys(keys, url, keep) {
   const target = writeTarget(url);
   if (target === undefined) return;
@@ -363,6 +365,19 @@ export function mapInternalTestBookingRequest(path, method, body = {}) {
       method: 'POST',
       body: {
         idempotencyKey: idempotencyKey(),
+        reasonCode: body.reasonCode
+      }
+    };
+  }
+  // 「待櫃台確認」：不是同一人，或舊資料已刪除。
+  const review = /^\/bookings\/([A-Za-z0-9_-]+)\/identity-review$/.exec(path);
+  if (verb === 'POST' && review !== null) {
+    return {
+      url: `/v1/bookings/${review[1]}/identity-review`,
+      method: 'POST',
+      body: {
+        idempotencyKey: idempotencyKey(),
+        outcome: body.outcome,
         reasonCode: body.reasonCode
       }
     };
@@ -875,15 +890,22 @@ export async function commitInternalTestBookingWrite({
 
 // 線上寫入成功後，本機只套用能從回應推得出的欄位：備註、未帶健保卡。
 export function applyEditWrite(state, path, body, result, now) {
-  // 名單由 /state 帶回；指派與標記只改這一筆（標記是整個人，同一位患者的預約一起改）。
+  // 名單由 /state 帶回；指派只改這一筆，標記與「待櫃台確認」是整個人，同一位患者的預約一起改。
   if (/^\/consultants(\/|$)/.test(path)) return true;
-  const mark = /^\/bookings\/([^/]+)\/(consultant|patient-flag)$/.exec(path);
+  const mark =
+    /^\/bookings\/([^/]+)\/(consultant|patient-flag|identity-review)$/.exec(
+      path
+    );
   if (mark !== null) {
     const row = state.appointments.find((item) => item.id === mark[1]);
     if (mark[2] === 'consultant') {
       if (row === undefined) return true;
       if (result.consultantId === null) delete row.consultant;
       else row.consultant = { consultantId: result.consultantId };
+    } else if (mark[2] === 'identity-review') {
+      for (const item of state.appointments)
+        if (item.patientId === row?.patientId)
+          delete item.identityReviewRequired;
     } else {
       for (const item of state.appointments)
         if (item.patientId === row?.patientId) {

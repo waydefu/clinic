@@ -334,7 +334,7 @@ function stringField(
   return typeof value === 'string' ? value : undefined;
 }
 
-function stringArrayField(
+export function stringArrayField(
   data: Record<string, unknown> | undefined,
   key: string
 ): string[] {
@@ -656,10 +656,15 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       const reusedAt = ids.indexOf(decision.patientId);
       const reused = snapshots[reusedAt];
       const reusedData = records[reusedAt];
+      // Staff already said these are another person: not raised again.
+      const rejected = stringArrayField(
+        reusedData,
+        'rejectedArchivedPatientIds'
+      );
       const pendingIds = [
         ...new Set([
           ...stringArrayField(reusedData, 'pendingArchivedPatientIds'),
-          ...pendingArchivedPatientIds
+          ...pendingArchivedPatientIds.filter((id) => !rejected.includes(id))
         ])
       ].filter((id) => id !== decision.patientId);
       const needsReview =

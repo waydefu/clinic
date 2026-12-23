@@ -1,6 +1,7 @@
 import type {
   AppointmentNoteTag,
-  PrivacyNoticeRecord
+  PrivacyNoticeRecord,
+  ResolveIdentityReviewRequest
 } from '@beauessence/contracts';
 import type { StepUpReceipt } from '../auth/step-up/sensitive-operation-gate.js';
 import type { PreparedPatientIntake } from '../patients/patient-directory.js';
@@ -121,6 +122,24 @@ export interface PatientFlagResult {
   readonly flagged: boolean;
 }
 
+/** IDENTITY-REVIEW-EXITS-2026-12-23: how the "counter must confirm" flag ends. */
+export type IdentityReviewOutcome = ResolveIdentityReviewRequest['outcome'];
+
+export interface IdentityReviewRequest {
+  /** The appointment it was settled from; the flag is on the person. */
+  readonly appointmentId: string;
+  readonly outcome: IdentityReviewOutcome;
+  /** `reasonCode` is the closed code staff chose. */
+  readonly audit: AuditContext;
+  readonly requestedAt: string;
+  readonly idempotency: IdempotencyContext;
+}
+
+export interface IdentityReviewResult {
+  readonly appointmentId: string;
+  readonly replayed: boolean;
+}
+
 export interface ReserveOptions {
   /**
    * The staff session's server-decided usage class
@@ -202,6 +221,9 @@ export interface AppointmentRepositoryPort {
     request: ConsultantAssignmentRequest
   ): Promise<ConsultantAssignmentResult>;
   setPatientFlag(request: PatientFlagRequest): Promise<PatientFlagResult>;
+  resolveIdentityReview(
+    request: IdentityReviewRequest
+  ): Promise<IdentityReviewResult>;
   recordFollowUp(request: FollowUpDecisionRequest): Promise<FollowUpResult>;
   deleteAppointment(
     request: DeleteAppointmentRequest,

@@ -157,6 +157,11 @@ const harnessRepository: AppointmentRepositoryPort = {
       replayed: false,
       flagged: request.flagged
     }),
+  resolveIdentityReview: (request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false
+    }),
   updateNotes: () =>
     Promise.resolve({
       appointmentId: 'appointment_harness_001',
@@ -1025,6 +1030,22 @@ describe('unrouted AppointmentController RBAC harness', () => {
         bodies.push([error.code, error.message]);
       }
     expect(new Set(bodies.map((body) => JSON.stringify(body))).size).toBe(1);
+  });
+
+  it('refuses an identity review without a reason (400) before storage', async () => {
+    const stored = vi.spyOn(harnessRepository, 'resolveIdentityReview');
+    const harness = await startHarness();
+    const response = await harness.inject({
+      method: 'POST',
+      url: '/v1/bookings/appointment_harness_001/identity-review',
+      payload: {
+        idempotencyKey: 'identity_review_0001',
+        outcome: 'not_same_person'
+      },
+      headers: actorHeaders('front_desk')
+    });
+    expect(response.statusCode).toBe(400);
+    expect(stored).not.toHaveBeenCalled();
   });
 
   it('rejects a patient note update with 403', async () => {

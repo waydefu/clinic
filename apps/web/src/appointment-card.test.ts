@@ -1,4 +1,7 @@
-import { CorrectArrivalRequestSchema } from '@beauessence/contracts';
+import {
+  CorrectArrivalRequestSchema,
+  ResolveIdentityReviewRequestSchema
+} from '@beauessence/contracts';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
@@ -9,6 +12,7 @@ import {
 } from '../public/modules/admin-view.js';
 import {
   cardActions,
+  IDENTITY_ACTIONS,
   renderCardBody,
   REVERT_REASONS
 } from '../public/modules/appointment-card.js';
@@ -122,6 +126,27 @@ describe('角色 × 狀態：卡片裡看得到的動作', () => {
     expect(ids(local, a)).not.toContain('revert_arrival');
   });
 
+  it('「待櫃台確認」的兩個出口：櫃台與主管在線上、有標的那筆才有', () => {
+    const exits = Object.keys(IDENTITY_ACTIONS);
+    const marked = { identityReviewRequired: true };
+    for (const status of ['confirmed', 'arrived', 'completed', 'cancelled']) {
+      const a = row('a1', '10:00', status, marked);
+      for (const permissions of [FRONT, MANAGER])
+        expect(ids(build([a], permissions), a)).toEqual(
+          expect.arrayContaining(exits)
+        );
+    }
+    const none = (state: any, appointment: any) =>
+      expect(
+        ids(state, appointment).filter((id: string) => exits.includes(id))
+      ).toEqual([]);
+    const a = row('a1', '10:00', 'confirmed', marked);
+    none(build([a], []), a);
+    none({ ...build([a], FRONT), online: false }, a);
+    const plain = row('a2', '10:00');
+    none(build([plain], FRONT), plain);
+  });
+
   it('已完成沒有改期與取消；刪除仍在（有權限時）', () => {
     const a = row('a1', '10:00', 'completed');
     const list = ids(build([a], MANAGER, 'manager'), a);
@@ -233,6 +258,25 @@ describe('櫃台取消與改期要帶「是誰要改的」', () => {
     expect(
       body('/bookings/appointment_001/cancel', { changeRequestedBy: 'x' })
     ).not.toHaveProperty('changeRequestedBy');
+  });
+});
+
+describe('「待櫃台確認」送出的內容', () => {
+  it('每個選項都是合約收的結果與代碼', () => {
+    for (const plan of Object.values(IDENTITY_ACTIONS) as any[]) {
+      expect(plan.reasons).toHaveLength(2);
+      for (const { id } of plan.reasons) {
+        const mapped = mapInternalTestBookingRequest(
+          `/bookings/appointment_a/${plan.path}`,
+          'POST',
+          plan.body({ reasonCode: id })
+        );
+        expect(mapped?.url).toBe('/v1/bookings/appointment_a/identity-review');
+        expect(
+          ResolveIdentityReviewRequestSchema.safeParse(mapped?.body).success
+        ).toBe(true);
+      }
+    }
   });
 });
 

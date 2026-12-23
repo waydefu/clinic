@@ -202,6 +202,21 @@ export function patientFlagIdempotency(input: {
   ]);
 }
 
+export function identityReviewIdempotency(input: {
+  readonly key: string;
+  readonly actorId: string;
+  readonly appointmentId: string;
+  readonly outcome: string;
+  readonly reasonCode: string;
+}): IdempotencyContext {
+  const scope = `appointment:${input.appointmentId}:identity-review`;
+  return contextFor(input.key, input.actorId, scope, [
+    input.appointmentId,
+    input.outcome,
+    input.reasonCode
+  ]);
+}
+
 export function createConsultantIdempotency(input: {
   readonly key: string;
   readonly actorId: string;

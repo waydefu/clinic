@@ -19,6 +19,8 @@ import {
   PrivacyNoticeRecordSchema,
   RescheduleAppointmentRequestSchema,
   RescheduleAppointmentResponseSchema,
+  ResolveIdentityReviewRequestSchema,
+  ResolveIdentityReviewResponseSchema,
   ReturnLookupRequestSchema,
   ReturnLookupResponseSchema,
   SetPatientFlagRequestSchema,
@@ -767,6 +769,56 @@ describe('patient flag (DEMO-REQUESTS-2026-12-14)', () => {
     expect(
       GetAppointmentResponseSchema.safeParse({ ...row, patientFlagged: false })
         .success
+    ).toBe(false);
+  });
+});
+
+describe('identity review command (IDENTITY-REVIEW-EXITS-2026-12-23)', () => {
+  const key = { idempotencyKey: 'identity_review_0001' };
+
+  it.each([
+    ['not_same_person', 'identity_never_visited'],
+    ['not_same_person', 'identity_details_differ'],
+    ['old_record_deleted', 'identity_deleted_on_request'],
+    ['old_record_deleted', 'identity_deleted_by_clinic']
+  ])('accepts %s with %s', (outcome, reasonCode) => {
+    const command = { ...key, outcome, reasonCode };
+    expect(ResolveIdentityReviewRequestSchema.parse(command)).toEqual(command);
+  });
+
+  it('refuses a missing or mismatched reason, free text, another outcome or an extra key', () => {
+    const command = {
+      ...key,
+      outcome: 'not_same_person',
+      reasonCode: 'identity_never_visited'
+    };
+    for (const broken of [
+      { ...key, outcome: 'not_same_person' },
+      { ...key, outcome: 'old_record_deleted' },
+      { ...command, reasonCode: 'identity_deleted_on_request' },
+      { ...command, outcome: 'old_record_deleted' },
+      { ...command, reasonCode: '合成原因甲' },
+      { ...command, outcome: 'same_person' },
+      { ...command, patientId: 'patient_001' }
+    ])
+      expect(ResolveIdentityReviewRequestSchema.safeParse(broken).success).toBe(
+        false
+      );
+  });
+
+  it('answers with the appointment and outcome only', () => {
+    const response = {
+      appointmentId: 'appointment_001',
+      outcome: 'old_record_deleted'
+    };
+    expect(ResolveIdentityReviewResponseSchema.parse(response)).toEqual(
+      response
+    );
+    expect(
+      ResolveIdentityReviewResponseSchema.safeParse({
+        ...response,
+        patientId: 'patient_001'
+      }).success
     ).toBe(false);
   });
 });

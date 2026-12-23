@@ -338,6 +338,17 @@ function createBoundService(
   const assertCanSetPatientFlag = vi.fn<
     AppointmentAuthorizationPolicy['assertCanSetPatientFlag']
   >(() => Promise.resolve());
+  const resolveIdentityReview = vi.fn<
+    AppointmentRepositoryPort['resolveIdentityReview']
+  >((request) =>
+    Promise.resolve({
+      appointmentId: request.appointmentId,
+      replayed: false
+    })
+  );
+  const assertCanResolveIdentityReview = vi.fn<
+    AppointmentAuthorizationPolicy['assertCanResolveIdentityReview']
+  >(() => Promise.resolve());
   const readConsultantNames = vi.fn((ids: readonly string[]) =>
     Promise.resolve(
       new Map(
@@ -389,6 +400,7 @@ function createBoundService(
     updateNotes,
     assignConsultant,
     setPatientFlag,
+    resolveIdentityReview,
     deleteAppointment
   };
   const authorization: AppointmentAuthorizationPolicy = {
@@ -403,7 +415,8 @@ function createBoundService(
     assertCanDelete,
     assertCanUpdateNotes,
     assertCanAssignConsultant,
-    assertCanSetPatientFlag
+    assertCanSetPatientFlag,
+    assertCanResolveIdentityReview
   };
   const service = new AppointmentApplicationService(
     repository,
@@ -425,6 +438,8 @@ function createBoundService(
     assertCanAssignConsultant,
     setPatientFlag,
     assertCanSetPatientFlag,
+    resolveIdentityReview,
+    assertCanResolveIdentityReview,
     readConsultantNames,
     assertCanCorrectArrival,
     correctArrival,
@@ -1386,6 +1401,93 @@ describe('AppointmentApplicationService arrive, complete and no-show', () => {
       )
     ).rejects.toThrow('denied');
     expect(setPatientFlag).not.toHaveBeenCalled();
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('settles an identity review after role authorization, returning no private field', async () => {
+    const {
+      assertCanResolveIdentityReview,
+      read,
+      resolveIdentityReview,
+      service
+    } = createBoundary();
+    await expect(
+      service.resolveIdentityReview(
+        'appointment_server_001',
+        {
+          outcome: 'not_same_person',
+          reasonCode: 'identity_never_visited',
+          idempotencyKey: 'identity_review_0001'
+        },
+        STAFF
+      )
+    ).resolves.toStrictEqual({
+      appointmentId: 'appointment_server_001',
+      outcome: 'not_same_person'
+    });
+    expect(assertCanResolveIdentityReview).toHaveBeenCalledWith(STAFF);
+    expect(read).not.toHaveBeenCalled();
+    expect(resolveIdentityReview.mock.calls[0]?.[0]).toMatchObject({
+      appointmentId: 'appointment_server_001',
+      outcome: 'not_same_person',
+      audit: { reasonCode: 'identity_never_visited' }
+    });
+  });
+
+  it('gives the same identity review key another fingerprint for another outcome or reason', async () => {
+    const { resolveIdentityReview, service } = createBoundary();
+    const key = { idempotencyKey: 'identity_review_0001' };
+    for (const command of [
+      {
+        ...key,
+        outcome: 'not_same_person' as const,
+        reasonCode: 'identity_never_visited' as const
+      },
+      {
+        ...key,
+        outcome: 'not_same_person' as const,
+        reasonCode: 'identity_details_differ' as const
+      },
+      {
+        ...key,
+        outcome: 'old_record_deleted' as const,
+        reasonCode: 'identity_deleted_on_request' as const
+      }
+    ])
+      await service.resolveIdentityReview(
+        'appointment_server_001',
+        command,
+        STAFF
+      );
+    const contexts = resolveIdentityReview.mock.calls.map(
+      ([request]) => request.idempotency
+    );
+    expect(new Set(contexts.map((context) => context.recordId)).size).toBe(1);
+    expect(new Set(contexts.map((context) => context.requestHash)).size).toBe(
+      3
+    );
+  });
+
+  it('does not touch storage when identity review authorization denies', async () => {
+    const {
+      assertCanResolveIdentityReview,
+      read,
+      resolveIdentityReview,
+      service
+    } = createBoundary();
+    assertCanResolveIdentityReview.mockRejectedValueOnce(new Error('denied'));
+    await expect(
+      service.resolveIdentityReview(
+        'appointment_server_001',
+        {
+          outcome: 'not_same_person',
+          reasonCode: 'identity_never_visited',
+          idempotencyKey: 'identity_review_0001'
+        },
+        STAFF
+      )
+    ).rejects.toThrow('denied');
+    expect(resolveIdentityReview).not.toHaveBeenCalled();
     expect(read).not.toHaveBeenCalled();
   });
 

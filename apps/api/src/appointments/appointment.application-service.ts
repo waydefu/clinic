@@ -24,6 +24,8 @@ import {
   type ReturnLookupResponse,
   type SetPatientFlagRequest,
   type SetPatientFlagResponse,
+  type ResolveIdentityReviewRequest,
+  type ResolveIdentityReviewResponse,
   type TransitionAppointmentResponse,
   type UpdateAppointmentNotesRequest,
   type UpdateAppointmentNotesResponse
@@ -67,6 +69,7 @@ import {
   followUpAppointmentIdempotency,
   notesAppointmentIdempotency,
   patientFlagIdempotency,
+  identityReviewIdempotency,
   rescheduleAppointmentIdempotency,
   transitionAppointmentIdempotency
 } from '../idempotency/appointment-idempotency.js';
@@ -1320,6 +1323,41 @@ export class AppointmentApplicationService {
       })
     });
     return { appointmentId: result.appointmentId, flagged: result.flagged };
+  }
+
+  /**
+   * Takes the "counter must confirm" flag off the customer and all of their
+   * appointments (IDENTITY-REVIEW-EXITS-2026-12-23).
+   */
+  public async resolveIdentityReview(
+    appointmentId: string,
+    command: ResolveIdentityReviewRequest,
+    authentication: AuthenticationContext
+  ): Promise<ResolveIdentityReviewResponse> {
+    // Role denial needs no record: deny before touching storage.
+    await this.authorization.assertCanResolveIdentityReview(authentication);
+    const { outcome, reasonCode } = command;
+    const result = await this.repository.resolveIdentityReview({
+      appointmentId,
+      outcome,
+      requestedAt: this.nowUtc(),
+      audit: {
+        actorId: authentication.actorId,
+        actorRole: authentication.actorRole,
+        correlationId: this.correlations.next(),
+        source: 'api',
+        reasonCode,
+        policyVersion: null
+      },
+      idempotency: identityReviewIdempotency({
+        key: command.idempotencyKey,
+        actorId: authentication.actorId,
+        appointmentId,
+        outcome,
+        reasonCode
+      })
+    });
+    return { appointmentId: result.appointmentId, outcome };
   }
 
   public async recordFollowUp(
