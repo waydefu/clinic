@@ -18,10 +18,9 @@ export const AppointmentStatusSchema = z.enum([
 ]);
 
 /**
- * The appointment command intentionally contains no patient profile, actor,
- * policy version or client timestamp. Patient intake/verification is a
- * separate, still decision-gated boundary; the verified patient and actor
- * identities plus IDs and timestamps must come from the server.
+ * The create command carries the minimised patient details only in its optional
+ * `intake`. Actor, role, verified patient identity, policy version, appointment ID
+ * and timestamps are never accepted from the client; the server supplies them.
  *
  * `onBehalfPatientId` is the staff-only opaque owner for an internal-test
  * create. It is not a client-supplied `patientId`: that field stays rejected.

@@ -140,14 +140,16 @@ separate `/v1/bookings/:id/…` routes.
 | `POST /v1/appointments/{id}/deletions` | `DeleteAppointmentRequestSchema` | `DeleteAppointmentResponseSchema` | Administrator-only record hygiene, not a lifecycle step: `planDeletion` releases the slot and patient booking guard and cancels the Calendar event. The reason comes from a closed list and is mandatory because the audit event outlives the record. Patient-initiated erasure is **not** this endpoint; it is a data-rights workflow gated on D-002. |
 | `POST /v1/appointments/{id}/follow-up` | `RecordFollowUpRequestSchema` | `RecordFollowUpResponseSchema` | Historical reserved path; IP-001 internal-test follow-up is `POST /v1/bookings/{id}/follow-up`. `planFollowUpDecision` validates the target time against the published follow-up grid and plans a separate reminder projection. Browser follow-up categories/tags, clinical note, certificate count and case-manager assignment stay out of this command. |
 
-`CreateAppointmentRequestSchema` is an appointment command:
-`idempotencyKey`, `slotId`, `serviceId`, `bookingKind`, and optional
-`onBehalfPatientId`. It deliberately omits the patient profile, email, actor,
-role, client `patientId`, client timestamp, policy version, medical notes,
-diagnosis, uploaded images, social-message transcripts and arbitrary free
-text. `onBehalfPatientId` is the staff-only opaque owner for an IP-001
-internal-test create; a verified patient identity always wins, and a patient
-who names a different owner is denied.
+`CreateAppointmentRequestSchema` carries `idempotencyKey`, `slotId`,
+`serviceId`, `bookingKind` and these optional fields: `serviceIds`, `intake`
+(the minimised patient details: name, phone, birth month and day, nationality),
+`patientNote` (at most 120 characters, staff-only on read) and the staff-only
+`onBehalfPatientId`, `consultantId`, `noticeChannel`, `preLaunchPatient` and
+`calendarCandidateId`. It omits email, actor, role, client `patientId`, client
+timestamp, policy version, medical notes, diagnosis, uploaded images and
+social-message transcripts. `onBehalfPatientId` is the staff-only opaque owner
+for an IP-001 internal-test create; a verified patient identity always wins, and
+a patient who names a different owner is denied.
 
 The current browser-local synthetic prototype supports multiple selected
 items as `itemIds`. The executable appointment contract keeps one primary
