@@ -253,7 +253,7 @@ node scripts/recovery-clone-verify.mjs \
 | 發現的問題 | |
 ```
 
-新增紀錄後同時登進[文件索引](../README.md)的「Review record」。
+新增紀錄後同時登進[歷史紀錄索引](../HISTORY.md)的「Review record」。
 
 ## 8. 尚未涵蓋
 

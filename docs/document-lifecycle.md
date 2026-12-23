@@ -16,14 +16,15 @@
 | **受決策限制的設計** | 描述核准後怎麼做；不得被當成已啟用 | 標有 `plan-only`／「計畫」的架構文件與 IaC |
 | **日期證據** | 證明某日期、某 commit 做過什麼；不自動代表現在仍相同 | `docs/reviews/` 中的 dated review／checkpoint |
 | **草稿／待核准** | 供審核，不代表診所已同意 | 隱私政策草稿、approval packet |
-| **已取代** | 只保留脈絡，不得用來決定新工作 | `docs/archive/` 與索引的「Superseded」 |
+| **已取代** | 只保留脈絡，不得用來決定新工作 | `docs/archive/` 與[歷史紀錄索引](HISTORY.md)的「Superseded」 |
 
 `docs/reviews/phase-1-approval-gate.md` 是路徑上的歷史例外：它是**現行 gate**，不是
 日期證據。新文件不得再把 live register 放進 `reviews/`。
 
 ## 2. 閱讀與更新規則
 
-1. 先讀[文件索引](README.md)的「Start here」，再讀任務直接涉及的現行權威文件。
+1. 先讀[現行文件索引](README.md)的「Start here」，再讀任務直接涉及的現行權威文件。
+   文件不再指揮現在的工作時，把它那一行原文搬到[歷史紀錄索引](HISTORY.md)。
 2. 日期證據只能回答「當時驗證了什麼」。若現況已變，新增較新的證據，並更新
    roadmap／runbook 的現況；不得只改舊 review 讓歷史看似一直正確。
 3. 已取代文件只可由「Superseded」索引，不得從現行操作步驟引用。
@@ -49,7 +50,7 @@ commit／environment、涵蓋範圍、owner、evidence 及 expiry／next review�
 使用 `UNVERIFIED`，不能只寫「目前」或「已完成」。
 
 `scripts/check-docs-links.mjs` 會阻止斷鏈、漏登索引、review 漏放在證據區、archive
-漏放在 Superseded，以及已知的過期現況敘述重新出現。
+漏放在 Superseded 或被列成現行，以及已知的過期現況敘述重新出現。
 
 ## 3. 機器產生的證據
 
