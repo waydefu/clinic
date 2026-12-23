@@ -4,6 +4,7 @@ import {
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
 import { assertUtcTimestamp } from '@beauessence/domain';
+import { CALENDAR_PILOT_COLLECTIONS } from '../collections.js';
 
 /**
  * Read-only CAL-PILOT `/health` inspect. Does not call Google Calendar and
@@ -176,10 +177,13 @@ export async function inspectCalendarPilotHealth(
   nowUtc: string
 ): Promise<CalendarPilotHealthInspection> {
   assertUtcTimestamp(nowUtc, 'nowUtc');
-  const outbox = db.collection('calendar_pilot_outbox');
+  const outbox = db.collection(CALENDAR_PILOT_COLLECTIONS.outbox);
   const [configuration, pending, processing, failed, deadLetter] =
     await Promise.all([
-      db.collection('calendar_pilot_configuration').doc('active').get(),
+      db
+        .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+        .doc('active')
+        .get(),
       outbox.where('status', '==', 'pending').count().get(),
       outbox.where('status', '==', 'processing').count().get(),
       outbox.where('status', '==', 'failed').count().get(),

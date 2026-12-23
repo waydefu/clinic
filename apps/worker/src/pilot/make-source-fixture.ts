@@ -1,5 +1,7 @@
 import { pathToFileURL } from 'node:url';
 
+import { SLOT_DURATION_MINUTES } from '@beauessence/domain';
+
 /**
  * 產生「假的來源日曆」內容，給 CAL-PILOT 演練用（D-32 可設定參數與邊界測試）。
  *
@@ -29,7 +31,7 @@ const DEFAULT_FAKE_ITEMS = [
   '睡眠評估'
 ] as const;
 
-const DEFAULT_DURATION_MINUTES = 30;
+const DEFAULT_DURATION_MINUTES = SLOT_DURATION_MINUTES;
 const MIN_DURATION_MINUTES = 15;
 const MAX_DURATION_MINUTES = 240;
 const MAX_DAILY_COUNT = 32;

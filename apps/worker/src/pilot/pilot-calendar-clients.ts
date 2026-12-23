@@ -1,3 +1,5 @@
+import { SLOT_DURATION_MINUTES } from '@beauessence/domain';
+
 import { type PilotEvent, type SourceEventShape } from './pilot-sanitizer.js';
 
 /**
@@ -22,7 +24,7 @@ import { type PilotEvent, type SourceEventShape } from './pilot-sanitizer.js';
  */
 
 const API_BASE = 'https://www.googleapis.com/calendar/v3';
-const DEFAULT_EVENT_DURATION_MS = 30 * 60_000;
+const DEFAULT_EVENT_DURATION_MS = SLOT_DURATION_MINUTES * 60_000;
 
 function resolveEventEnd(startMs: number, rawEndsAt: string): string {
   const endMs = Date.parse(rawEndsAt);

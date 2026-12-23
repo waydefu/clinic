@@ -1,6 +1,6 @@
 /**
  * 前端（apps/web 的 .js）型別檢查。既有的錯誤多半是 DOM 型別註解不足，記在基準檔；
- * 新檔與已清乾淨的檔必須是 0。調低基準：node scripts/check-web-types.mjs --update
+ * 新檔與已清乾淨的檔必須是 0。修掉錯誤就要在同一個 PR 調低基準：node scripts/check-web-types.mjs --update
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync, readdirSync, writeFileSync } from 'node:fs';
@@ -9,6 +9,7 @@ import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
 import {
+  baselineFailure,
   compareTypeErrors,
   countTypeErrors,
   coverageProblems,
@@ -76,7 +77,9 @@ const { worse, better } = compareTypeErrors(
   counts,
   JSON.parse(readFileSync(baselinePath, 'utf8'))
 );
-if (process.argv.includes('--update')) {
+const updated = process.argv.includes('--update');
+const failure = baselineFailure({ worse, better }, { updated });
+if (updated) {
   if (worse.length > 0) {
     console.error('基準只能調低；先修好變多的檔。');
     process.exit(1);
@@ -86,7 +89,7 @@ if (process.argv.includes('--update')) {
   );
   writeFileSync(baselinePath, `${JSON.stringify(sorted, null, 2)}\n`);
 }
-if (worse.length > 0) {
+if (failure === 'worse') {
   console.error('Web type check failed（型別錯誤變多）:');
   for (const { file, now, allowed } of worse) {
     console.error(
@@ -105,8 +108,15 @@ if (worse.length > 0) {
   );
   process.exit(1);
 }
-for (const { file, now, allowed } of better)
-  console.log(`可調低基準：${file} ${allowed} → ${now}`);
+if (failure === 'stale') {
+  console.error('Web type check failed（錯誤變少了，基準還沒跟著調低）:');
+  for (const { file, now, allowed } of better)
+    console.error(`- ${file}: 現在 ${now} 個，基準寫 ${allowed}`);
+  console.error(
+    '跑 node scripts/check-web-types.mjs --update，把 scripts/web-types-baseline.json 一起提交。'
+  );
+  process.exit(1);
+}
 console.log(
   `Web type check passed (既有 ${total} 個，分布在 ${Object.keys(counts).length} 個檔；其他檔為 0).`
 );

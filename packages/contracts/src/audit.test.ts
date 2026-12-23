@@ -454,6 +454,51 @@ describe('AuditEventV2Schema', () => {
     ).toBe(false);
   });
 
+  it.each([
+    'appointment_completed_without_nhi_card',
+    'appointment_notes_updated'
+  ] as const)('requires the appointment and both states of %s', (action) => {
+    const event = {
+      ...EVENT,
+      action,
+      before: { status: 'arrived', slotId: 'slot_001' },
+      after: { status: 'completed', slotId: 'slot_001' }
+    };
+    expect(AuditEventV2Schema.parse(event)).toEqual(event);
+    for (const broken of [
+      { ...event, resourceType: 'schedule' },
+      { ...event, before: null },
+      { ...event, after: null },
+      { ...event, after: { version: 1, slotCount: 2 } }
+    ])
+      expect(AuditEventV2Schema.safeParse(broken).success).toBe(false);
+  });
+
+  it.each([
+    ['appointment_no_show_corrected', 'no_show', 'no_show_staff_error'],
+    ['appointment_arrival_corrected', 'arrived', 'arrival_wrong_patient']
+  ] as const)(
+    'refuses %s without its own closed reason',
+    (action, status, reasonCode) => {
+      const event = {
+        ...EVENT,
+        action,
+        before: { status, slotId: 'slot_001' },
+        after: { status: 'confirmed', slotId: 'slot_001' },
+        reasonCode
+      };
+      expect(AuditEventV2Schema.parse(event)).toEqual(event);
+      const otherReason =
+        action === 'appointment_no_show_corrected'
+          ? 'arrival_wrong_patient'
+          : 'no_show_staff_error';
+      for (const broken of [null, 'something_else', otherReason])
+        expect(
+          AuditEventV2Schema.safeParse({ ...event, reasonCode: broken }).success
+        ).toBe(false);
+    }
+  );
+
   it('lets a creation carry only the pre-launch code as its reason', () => {
     expect(
       AuditEventV2Schema.safeParse({

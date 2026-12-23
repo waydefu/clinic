@@ -9,13 +9,6 @@
   {
     "controller": "apps/api/src/business-delivery/business-delivery.controller.ts",
     "method": "acknowledge",
-    "rule": "param",
-    "param": "milestoneId",
-    "reason": "Service checks milestoneId against the two known literals (business-delivery.application-service.ts:152) and rejects anything else."
-  },
-  {
-    "controller": "apps/api/src/business-delivery/business-delivery.controller.ts",
-    "method": "acknowledge",
     "rule": "body",
     "param": "body",
     "reason": "MilestoneAcknowledgementRequestSchema.parse(body) runs in business-delivery.application-service.ts:155."
@@ -29,30 +22,9 @@
   },
   {
     "controller": "apps/api/src/business-delivery/business-export.controller.ts",
-    "method": "get",
-    "rule": "param",
-    "param": "exportId",
-    "reason": "Service tests exportId with EXPORT_ID and answers 404 (business-export.application-service.ts:125), not the generic 400."
-  },
-  {
-    "controller": "apps/api/src/business-delivery/business-export.controller.ts",
     "method": "download",
     "rule": "response",
     "reason": "CSV file download through @Res({ passthrough }) with attachment headers; the body is text/csv, not a contracts JSON schema."
-  },
-  {
-    "controller": "apps/api/src/business-delivery/business-export.controller.ts",
-    "method": "download",
-    "rule": "param",
-    "param": "exportId",
-    "reason": "Service tests exportId with EXPORT_ID and answers 404 (business-export.application-service.ts:138)."
-  },
-  {
-    "controller": "apps/api/src/business-delivery/business-export.controller.ts",
-    "method": "revoke",
-    "rule": "param",
-    "param": "exportId",
-    "reason": "Service tests exportId with EXPORT_ID and answers 404 (business-export.application-service.ts:155)."
   },
   {
     "controller": "apps/api/src/business-delivery/business-export.controller.ts",
@@ -126,31 +98,10 @@
   },
   {
     "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
-    "method": "get",
-    "rule": "param",
-    "param": "terminationId",
-    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:94)."
-  },
-  {
-    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
-    "method": "acknowledge",
-    "rule": "param",
-    "param": "terminationId",
-    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:122)."
-  },
-  {
-    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
     "method": "acknowledge",
     "rule": "body",
     "param": "body",
     "reason": "BusinessTerminationAcknowledgementRequestSchema.parse(body) runs in business-termination.application-service.ts:123."
-  },
-  {
-    "controller": "apps/api/src/business-delivery/business-termination.controller.ts",
-    "method": "close",
-    "rule": "param",
-    "param": "terminationId",
-    "reason": "Service tests terminationId with TERMINATION_ID and answers 404 (business-termination.application-service.ts:156)."
   },
   {
     "controller": "apps/api/src/business-delivery/business-termination.controller.ts",

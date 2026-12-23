@@ -1,6 +1,10 @@
 import { z } from 'zod';
 
-import { AppointmentStatusSchema } from './appointments.js';
+import {
+  AppointmentStatusSchema,
+  ArrivalCorrectionReasonSchema,
+  NoShowCorrectionReasonSchema
+} from './appointments.js';
 import {
   OpaqueIdentifierSchema,
   PolicyVersionSchema,
@@ -321,14 +325,30 @@ export const AuditEventV2Schema = z
       case 'appointment_cancelled':
       case 'appointment_arrived':
       case 'appointment_completed':
+      case 'appointment_completed_without_nhi_card':
+      case 'appointment_notes_updated':
       case 'appointment_no_show':
-      case 'appointment_no_show_corrected':
-      case 'appointment_arrival_corrected':
       case 'appointment_rescheduled':
         requireResourceType('appointment');
         requireAppointmentState(event.before, 'before');
         requireAppointmentState(event.after, 'after');
         break;
+      case 'appointment_no_show_corrected':
+      case 'appointment_arrival_corrected': {
+        requireResourceType('appointment');
+        requireAppointmentState(event.before, 'before');
+        requireAppointmentState(event.after, 'after');
+        const reasons =
+          event.action === 'appointment_no_show_corrected'
+            ? NoShowCorrectionReasonSchema
+            : ArrivalCorrectionReasonSchema;
+        if (!reasons.safeParse(event.reasonCode).success) {
+          issue(`${event.action} requires one of its closed reason codes.`, [
+            'reasonCode'
+          ]);
+        }
+        break;
+      }
       case 'appointment_deleted':
         requireResourceType('appointment');
         requireAppointmentState(event.before, 'before');
@@ -495,6 +515,11 @@ export const AuditEventV2Schema = z
           ]);
         }
         break;
+      default: {
+        // A new action without its own case above must fail to compile.
+        const unhandled: never = event.action;
+        issue(`Unhandled audit action ${String(unhandled)}.`, ['action']);
+      }
     }
   });
 
