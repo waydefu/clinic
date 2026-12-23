@@ -10,10 +10,12 @@ import {
   UseGuards
 } from '@nestjs/common';
 import {
+  BusinessTerminationIdSchema,
   BusinessTerminationListResponseSchema,
   BusinessTerminationResponseSchema
 } from '@beauessence/contracts';
 
+import { pathParam } from '../platform/contracts/path-param.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import type { CalendarPilotAuthenticatedRequest } from '../calendar/calendar-pilot.controller.js';
@@ -21,7 +23,12 @@ import { BUSINESS_TERMINATION_APPLICATION } from './business-delivery.tokens.js'
 import type { BusinessTerminationApplicationService } from './business-termination.application-service.js';
 import { REAUTHENTICATION_HEADER } from './reauthentication.js';
 
-/** CP-07 endpoints; every write is session guarded, CSRF checked and reauthenticated. */
+/**
+ * CP-07 endpoints; every write is session guarded, CSRF checked and reauthenticated.
+ *
+ * A malformed path id reaches the service as `undefined`, which answers it with
+ * 404 after the role check; `pathParam` alone would answer 400 before it.
+ */
 @Controller('business-delivery/terminations')
 @UseGuards(CalendarPilotSessionGuard)
 export class BusinessTerminationController {
@@ -62,7 +69,10 @@ export class BusinessTerminationController {
     return admitResponse(
       BusinessTerminationResponseSchema,
       await this.application.get(
-        terminationId,
+        pathParam(
+          BusinessTerminationIdSchema.optional().catch(undefined),
+          terminationId
+        ),
         request.calendarPilotAuthentication
       )
     );
@@ -78,7 +88,10 @@ export class BusinessTerminationController {
     return admitResponse(
       BusinessTerminationResponseSchema,
       await this.application.acknowledge(
-        terminationId,
+        pathParam(
+          BusinessTerminationIdSchema.optional().catch(undefined),
+          terminationId
+        ),
         body,
         reauthenticationToken,
         request.calendarPilotAuthentication
@@ -96,7 +109,10 @@ export class BusinessTerminationController {
     return admitResponse(
       BusinessTerminationResponseSchema,
       await this.application.close(
-        terminationId,
+        pathParam(
+          BusinessTerminationIdSchema.optional().catch(undefined),
+          terminationId
+        ),
         body,
         reauthenticationToken,
         request.calendarPilotAuthentication

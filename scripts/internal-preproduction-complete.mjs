@@ -252,7 +252,7 @@ export function evaluateInternalPreproduction(snapshot) {
   }
   if (!backup.ok) {
     humanBlockers.push(
-      'fresh exact-SHA packet to apply the SHA-gated C5 daily backup schedule'
+      'a passing backup inspect (settings, daily schedule and a READY backup within 48 hours); apply the SHA-gated C5 daily backup schedule with a fresh exact-SHA packet only if the schedule itself is missing'
     );
   }
   if (!monitoring.ok) {
