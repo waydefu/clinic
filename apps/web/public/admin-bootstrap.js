@@ -2028,19 +2028,20 @@ async function startOnline() {
   extras = await import('./modules/consultant-ui.js');
   extras.mount(pickerContext);
   const { startWorkbenchSync } = await import('./modules/workbench-sync.js');
-  // 自己按的更新全部重讀；讀到一半的背景更新也算舊的，重來一次。要比 sync 先聽到。
+  // 自己按的更新全部重讀；背景更新讀到一半時按，由那一次補讀。不能丟掉那一次重來：別的
+  // 主管發布了新版只會說一次，會跟著不見。要比 sync 先聽到。
   let fresh = false;
+  const takeFresh = () => {
+    const asked = fresh;
+    fresh = false;
+    return asked;
+  };
   elements['sync-refresh'].addEventListener('click', () => {
     fresh = true;
-    sync.discard();
   });
   sync = startWorkbenchSync({
     elements,
-    read: () => {
-      const options = { fresh };
-      fresh = false;
-      return client.request('/state', options);
-    },
+    read: () => client.request('/state', { fresh: takeFresh }),
     apply: (next) => {
       state = next;
       enforceRoleDomBoundary();

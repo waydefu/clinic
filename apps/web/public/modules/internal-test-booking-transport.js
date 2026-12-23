@@ -1148,15 +1148,18 @@ export function createInternalTestBookingTransport({
     staffWrites += 1;
     undecidedSeen = undefined;
   };
-  const listForStaff = async (read) => {
+  const listForStaff = async (read, fresh) => {
+    // 自己按「重新整理資料」：全部重讀，不用舊的。
+    if (fresh?.() === true) dropUndecided();
     const ranges = listBookingRanges(read);
     const reused = undecidedSeen;
     let listed = await withBacklog(ranges, readUndecided, read);
     const ids = () => listed.appointments.map((item) => item.appointmentId);
-    // 有一筆從清單上不見了：可能剛滿一週，或別台剛標了完成，而重用的那份還沒有它。
+    // 讀的途中自己按了更新；或有一筆從清單上不見了：可能剛滿一週，或別台剛標了完成，
+    // 而重用的那份還沒有它。
     if (reused !== undefined && reused === undecidedSeen) {
       const now = new Set(ids());
-      if (listedIds.some((id) => !now.has(id))) {
+      if (fresh?.() === true || listedIds.some((id) => !now.has(id))) {
         dropUndecided();
         listed = await withBacklog(ranges, readUndecided, read);
       }
@@ -1300,9 +1303,9 @@ export function createInternalTestBookingTransport({
       ) {
         try {
           const read = (mapped, onResponse) => v1(mapped, onResponse, context);
-          // 自己按「重新整理資料」：全部重讀，不用舊的。
-          if (options.fresh === true) dropUndecided();
-          listed = await (patientRead ? listBookingRanges : listForStaff)(read);
+          listed = await (patientRead
+            ? listBookingRanges(read)
+            : listForStaff(read, options.fresh));
         } catch (error) {
           if (!patientRead || sameReturnContext(context)) throw error;
           // Only this confirmed expiry may reset the current UI, not an older

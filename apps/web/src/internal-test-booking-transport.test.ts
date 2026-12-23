@@ -3081,8 +3081,12 @@ describe('staff list follows the continuation cursor', () => {
       expect(reads(bookingUrls, 'overdue')).toBe(3);
 
       // The refresh button reads everything again.
-      await transport('/state', { fresh: true });
+      await transport('/state', { fresh: () => true });
       expect(reads(bookingUrls, 'undecided')).toBe(2);
+      // Pressed while a background read is on its way: that read catches up.
+      const presses = [false, true];
+      await transport('/state', { fresh: () => presses.shift() });
+      expect(reads(bookingUrls, 'undecided')).toBe(3);
 
       // So does any write: a new booking can settle an older visit.
       await transport(`/bookings/${kept(first)[2]}/arrive`, {
@@ -3090,11 +3094,11 @@ describe('staff list follows the continuation cursor', () => {
         body: '{}'
       });
       await transport('/state');
-      expect(reads(bookingUrls, 'undecided')).toBe(3);
+      expect(reads(bookingUrls, 'undecided')).toBe(4);
 
       vi.setSystemTime(Date.now() + 5 * 60_000);
       await transport('/state');
-      expect(reads(bookingUrls, 'undecided')).toBe(4);
+      expect(reads(bookingUrls, 'undecided')).toBe(5);
     } finally {
       vi.useRealTimers();
     }
