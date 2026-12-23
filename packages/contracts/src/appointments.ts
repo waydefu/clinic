@@ -384,7 +384,8 @@ export const ListAppointmentsQuerySchema = z
      * `upcoming` = Taipei today onward, no upper bound; `past` = before today.
      * Omitted = both. Staff only, and only visits older than the 7-day
      * lookback: `overdue` = never given an outcome (oldest first), `undecided`
-     * = completed without the doctor's follow-up instruction (latest first).
+     * = completed, and the doctor's follow-up instruction is missing or asks
+     * for a return visit that is not booked (latest first).
      */
     range: z.enum(['upcoming', 'past', 'overdue', 'undecided']).optional(),
     cursor: z

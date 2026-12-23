@@ -411,9 +411,39 @@ function isInsideWindow(
   );
 }
 
-/** Completed, and the doctor's instruction is not on the visit yet. */
-function isUndecidedVisit(record: AppointmentRecord): boolean {
-  return record.status === 'completed' && record.followUp === undefined;
+interface FollowUpRound {
+  readonly effective: EffectiveFollowUpState;
+  readonly source: unknown;
+}
+
+/**
+ * A completed visit staff may still have to act on: the doctor's instruction
+ * is not on it, or it asks for a return visit (which may not be booked).
+ */
+function isUnfinishedVisit(record: AppointmentRecord): boolean {
+  return (
+    record.status === 'completed' &&
+    (record.followUp === undefined || record.followUp.decision === 'required')
+  );
+}
+
+/**
+ * The round decides. Without an instruction: `mayStillDecide`. With "required":
+ * only while this visit is the one the patient's round is about and no return
+ * visit is booked, so a booked or superseded one is not listed.
+ */
+function stillNeedsStaff(
+  record: AppointmentRecord,
+  round: FollowUpRound | undefined
+): boolean {
+  if (record.followUp === undefined) return mayStillDecide(record, round);
+  if (round?.effective.kind !== 'resolved') return false;
+  const { state } = round.effective;
+  return (
+    state.required &&
+    state.sourceAppointmentId === record.appointmentId &&
+    state.activeFollowUpAppointmentId === undefined
+  );
 }
 
 /**
@@ -423,12 +453,7 @@ function isUndecidedVisit(record: AppointmentRecord): boolean {
  */
 function mayStillDecide(
   record: AppointmentRecord,
-  round:
-    | {
-        readonly effective: EffectiveFollowUpState;
-        readonly source: unknown;
-      }
-    | undefined
+  round: FollowUpRound | undefined
 ): boolean {
   if (round === undefined || round.effective.kind === 'invalid') return false;
   const source = round.source as Record<string, unknown> | undefined;
@@ -1037,7 +1062,8 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
   /**
    * No index is added. `overdue` is the query the contact list already runs,
    * on the existing (status, startsAt) composite. "Has no instruction yet" is
-   * a missing field, which Firestore cannot query, so `undecided` walks back
+   * a missing field, which Firestore cannot query, and whether a wanted return
+   * visit is booked lives with the patient, so `undecided` walks back
    * from `before` on the automatic single-field `startsAt` index and drops the
    * other rows here, within the same scan bound as the other lists.
    */
@@ -1068,10 +1094,22 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
       {
         batch: FILTERED_SCAN_BATCH,
         keep: async (records) => {
-          const undecided = records.filter(isUndecidedVisit);
+          const waiting = await this.followUpSources(
+            records.flatMap((record) =>
+              isUnfinishedVisit(record) && record.followUp !== undefined
+                ? [record.patientId]
+                : []
+            )
+          );
+          const unfinished = records.filter(
+            (record) =>
+              isUnfinishedVisit(record) &&
+              (record.followUp === undefined ||
+                waiting.has(record.appointmentId))
+          );
           const rounds = new Map(
             await Promise.all(
-              [...new Set(undecided.map((record) => record.patientId))]
+              [...new Set(unfinished.map((record) => record.patientId))]
                 .filter((patientId) => OPAQUE_RETURN_ID.test(patientId))
                 .map(
                   async (patientId) =>
@@ -1082,11 +1120,38 @@ export class FirestorePatientDirectory implements PatientDirectoryPort {
                 )
             )
           );
-          return undecided.filter((record) =>
-            mayStillDecide(record, rounds.get(record.patientId))
+          return unfinished.filter((record) =>
+            stillNeedsStaff(record, rounds.get(record.patientId))
           );
         }
       }
+    );
+  }
+
+  /**
+   * The visits these patients' rounds name while a return visit is wanted. One
+   * read per patient drops the many old visits that were settled long ago
+   * before the full round is read for the few that are left.
+   */
+  private async followUpSources(
+    patientIds: readonly string[]
+  ): Promise<ReadonlySet<string>> {
+    const ids = [...new Set(patientIds)].filter((id) =>
+      OPAQUE_RETURN_ID.test(id)
+    );
+    if (ids.length === 0) return new Set();
+    const states = await this.db.getAll(
+      ...ids.map((id) =>
+        this.db.collection(PATIENT_COLLECTIONS.followUpState).doc(id)
+      )
+    );
+    return new Set(
+      states.flatMap((state) => {
+        const source = stringField(state.data(), 'sourceAppointmentId');
+        return source !== undefined && state.data()?.['required'] === true
+          ? [source]
+          : [];
+      })
     );
   }
 
@@ -1464,8 +1529,8 @@ export class InMemoryPatientDirectory implements PatientDirectoryPort {
             compareListOrder(item, after) * direction > 0) &&
           (overdue
             ? OPEN_STATUSES.some((open) => open === item.status)
-            : isUndecidedVisit(item) &&
-              mayStillDecide(item, this.followUpRound(item.patientId)))
+            : isUnfinishedVisit(item) &&
+              stillNeedsStaff(item, this.followUpRound(item.patientId)))
       )
       .sort((left, right) => compareListOrder(left, right) * direction)
       .slice(0, limit);

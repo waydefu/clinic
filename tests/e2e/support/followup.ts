@@ -94,6 +94,7 @@ export async function serve(page: Page, seed: Seed = {}) {
   const reads = { contacts: 0 };
   const roster = structuredClone(ROSTER);
   const taken = new Set<string>();
+  const booked = new Set<string>();
   await page.route('**/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
     const method = route.request().method();
@@ -160,8 +161,13 @@ export async function serve(page: Page, seed: Seed = {}) {
             const open = ['confirmed', 'arrived'].includes(row.status);
             if (range === 'overdue') return old && open;
             if (range === 'undecided')
+              // 沒登錄指示的，和要回診但還沒約的。
               return (
-                old && row.status === 'completed' && row.followUp === undefined
+                old &&
+                row.status === 'completed' &&
+                (row.followUp === undefined ||
+                  (row.followUp.decision === 'required' &&
+                    !booked.has(row.patientId)))
               );
             return range === 'upcoming' && !old;
           })
@@ -257,6 +263,7 @@ export async function serve(page: Page, seed: Seed = {}) {
       if (refused?.error.reason === 'SLOT_TAKEN') taken.add(body.slotId);
       if (refused !== undefined)
         return json({ error: refused.error }, refused.status);
+      booked.add(body.onBehalfPatientId);
       return json(
         {
           appointmentId: 'appointment_followup_new',

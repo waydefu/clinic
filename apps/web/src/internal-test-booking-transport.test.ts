@@ -3066,7 +3066,7 @@ describe('staff list follows the continuation cursor', () => {
     expect(loaded.appointmentsBacklog).toEqual({ overdue: 'unread' });
   });
 
-  it('reads the undecided visits again only after five minutes or a write that touches them', async () => {
+  it('reuses the undecided visits for five minutes in the background only', async () => {
     vi.useFakeTimers({ toFake: ['Date'] });
     try {
       const { state, transport, bookingUrls } = stateWithBookingPages({
@@ -3075,26 +3075,52 @@ describe('staff list follows the continuation cursor', () => {
         undecided: [1]
       });
       const first = await state;
-      const write = (path: string, body = {}) =>
-        transport(path, { method: 'POST', body: JSON.stringify(body) });
-
       await transport('/state');
-      await write(`/bookings/${kept(first)[2]}/arrive`);
       expect(kept(await transport('/state'))).toEqual(kept(first));
       expect(reads(bookingUrls, 'undecided')).toBe(1);
       expect(reads(bookingUrls, 'overdue')).toBe(3);
 
-      // Either kind of older visit: completing an overdue one makes it undecided.
-      await write(`/bookings/${kept(first)[0]}/complete`);
-      await transport('/state');
+      // The refresh button reads everything again.
+      await transport('/state', { fresh: true });
       expect(reads(bookingUrls, 'undecided')).toBe(2);
+
+      // So does any write: a new booking can settle an older visit.
+      await transport(`/bookings/${kept(first)[2]}/arrive`, {
+        method: 'POST',
+        body: '{}'
+      });
+      await transport('/state');
+      expect(reads(bookingUrls, 'undecided')).toBe(3);
 
       vi.setSystemTime(Date.now() + 5 * 60_000);
       await transport('/state');
-      expect(reads(bookingUrls, 'undecided')).toBe(3);
+      expect(reads(bookingUrls, 'undecided')).toBe(4);
     } finally {
       vi.useRealTimers();
     }
+  });
+
+  it('does not lose a visit that turns a week old between two refreshes', async () => {
+    const counts: Partial<Record<Range, number[]>> = {
+      upcoming: [1],
+      past: [1],
+      undecided: [1]
+    };
+    const { state, transport, bookingUrls } = stateWithBookingPages(counts);
+    const first = await state;
+    const crossed = kept(first)[1];
+    expect(crossed).toBe(bookingRows(1000, 1)[0]!.appointmentId);
+
+    // It left the past week; the server now has it among the older ones.
+    counts.past = [0];
+    counts.undecided = [2];
+    const next = await transport('/state');
+    expect(reads(bookingUrls, 'undecided')).toBe(2);
+    expect(kept(next)).toHaveLength(3);
+
+    // Nothing is missing any more, so the next refresh reuses the answer.
+    await transport('/state');
+    expect(reads(bookingUrls, 'undecided')).toBe(2);
   });
 
   it('restores Chinese item labels from the listed ids and never shows a raw code', async () => {

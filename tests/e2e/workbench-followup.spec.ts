@@ -1773,6 +1773,35 @@ test.describe('visits older than a week that nobody finished', () => {
       await expect(page.locator('[data-followup-row]')).toHaveCount(0);
     });
 
+  // 登錄「要回診」還沒約時段的那一筆，不能一存就從工作臺消失。
+  test('完成 8 天的看診登錄要回診、還沒約：留在「還沒約」，選錯了可以改', async ({
+    page
+  }) => {
+    const server = await serve(page, {
+      rows: [eightDaysAgo('appointment_old', '林雅婷')]
+    });
+    await open(page);
+    const form = await decide(page, 'appointment_old', 'required');
+    await form.getByRole('button', { name: '儲存回診指示' }).click();
+    await expect(page.locator('#status')).toContainText('回診指示已登錄');
+    await refresh(page);
+    const waiting = page.locator(
+      '[data-followup-pending-row="appointment_old"]'
+    );
+    await expect(waiting).toContainText('林雅婷');
+    await expect(page.locator('#follow-up-summary')).toContainText('還沒約 1');
+    await expect(waiting.getByRole('button', { name: '調整' })).toBeVisible();
+    await waiting.getByRole('button', { name: '不用回診' }).click();
+    await confirmDialog(page).click();
+    await expect(waiting).toHaveCount(0);
+    await refresh(page);
+    await expect(waiting).toHaveCount(0);
+    expect(server.posted.map((item) => item.body.decision)).toEqual([
+      'required',
+      'not_required'
+    ]);
+  });
+
   test('太多沒列完、或這次沒讀到，畫面都會說，其他預約照樣看得到', async ({
     page
   }) => {
@@ -1795,5 +1824,31 @@ test.describe('visits older than a week that nobody finished', () => {
     await expect(page.locator('#appointment-result-summary')).toContainText(
       '更早還沒處理完的這次沒有讀到，請按「重新整理資料」'
     );
+    // 件數少算了，提醒不能說沒有待處理的。
+    await expect(page.locator('#notification-summary')).toContainText(
+      '更早還沒處理完的這次沒有讀到，請按「重新整理資料」。'
+    );
+  });
+
+  test('舊的那一筆這次沒讀到：按「去處理這一筆」不說它可能處理完了', async ({
+    page
+  }) => {
+    await serve(page, {
+      contacts: [
+        contact('appointment_old', {
+          reason: 'overdue',
+          startsAt: hours(-8 * DAY),
+          patient: { name: '林雅婷', phone: '0922333444' }
+        })
+      ],
+      backlog: { overdue: 'unread' }
+    });
+    await open(page);
+    await row(page, 'appointment_old')
+      .getByRole('button', { name: '去處理這一筆' })
+      .click();
+    const status = page.locator('#status');
+    await expect(status).toContainText('這次沒有讀到');
+    await expect(status).not.toContainText('已經處理完');
   });
 });

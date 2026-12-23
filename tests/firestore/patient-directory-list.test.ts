@@ -401,7 +401,13 @@ describe('unfinished visits before the list window', () => {
       });
   }
 
-  const followUpStates = ['patient_moved_on', 'patient_same_source'];
+  const followUpStates = [
+    'patient_moved_on',
+    'patient_same_source',
+    'patient_waiting',
+    'patient_booked',
+    'patient_settled'
+  ];
   const wipeStates = () =>
     Promise.all(
       followUpStates.map((id) =>
@@ -498,7 +504,59 @@ describe('unfinished visits before the list window', () => {
       .set({ required: true, sourceAppointmentId: 'visit_before' });
 
     expect(ids(await directory.listBacklog('undecided', BEFORE, 50))).toEqual([
-      'visit_later'
+      'visit_later',
+      // Its return visit is still wanted and nobody has booked it.
+      'visit_before'
+    ]);
+  });
+
+  it('keeps a visit whose wanted return visit is not booked, until it is', async () => {
+    const required = {
+      status: 'completed',
+      followUpDecision: 'required',
+      followUpDueAt: null
+    };
+    const seedState = (id: string, state: Record<string, unknown>) =>
+      db.collection(COLLECTIONS.followUpState).doc(id).set(state);
+    await seedVisit('visit_waiting', 3, {
+      ...required,
+      patientId: 'patient_waiting'
+    });
+    await seedState('patient_waiting', {
+      required: true,
+      sourceAppointmentId: 'visit_waiting'
+    });
+    await seedVisit('visit_booked', 4, {
+      ...required,
+      patientId: 'patient_booked'
+    });
+    await seedVisit('visit_return', 200, {
+      patientId: 'patient_booked',
+      bookingKind: 'follow_up'
+    });
+    await seedState('patient_booked', {
+      required: true,
+      sourceAppointmentId: 'visit_booked',
+      activeFollowUpAppointmentId: 'visit_return'
+    });
+    // An earlier round: the patient's state is about a later visit now.
+    await seedVisit('visit_superseded', 5, {
+      ...required,
+      patientId: 'patient_settled'
+    });
+    await seedVisit('visit_latest', 6, {
+      status: 'completed',
+      patientId: 'patient_settled',
+      followUpDecision: 'not_required',
+      followUpDueAt: null
+    });
+    await seedState('patient_settled', {
+      required: false,
+      sourceAppointmentId: 'visit_latest'
+    });
+
+    expect(ids(await directory.listBacklog('undecided', BEFORE, 50))).toEqual([
+      'visit_waiting'
     ]);
   });
 

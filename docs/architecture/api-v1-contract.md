@@ -200,9 +200,10 @@ upper bound either; `?month=YYYY-MM` returns only rows that start inside that
 Taipei month (never earlier than the 7-day lookback) and is refused together
 with `range` (BOOKING-HORIZON-2026-12-17). Two more ranges list what staff never
 finished on visits older than the 7-day lookback: `?range=overdue` (an open
-status whose start has passed, oldest first) and `?range=undecided` (completed
-without the doctor's follow-up instruction, latest first, leaving out visits
-whose instruction the decision transaction would refuse). They are for the
+status whose start has passed, oldest first) and `?range=undecided` (completed,
+latest first, and either without the doctor's follow-up instruction, leaving
+out visits whose instruction the decision transaction would refuse, or with one
+that asks for a return visit nobody has booked). They are for the
 `clinic` scope only (400 on `mine`), carry the same rows as the rest of the
 list and need no new index: `undecided` walks back over start times and is
 subject to the scan bound below. The cursor is only a position: scope and window
@@ -212,8 +213,9 @@ total count. The staff workbench's "第 N 頁，共 M 頁" is client-side paging
 the rows it loaded; one load follows the cursor for at most five pages (250
 rows), and if the server still has more it labels its count "至少 N 筆" rather
 than showing the loaded count as the total. It also reads at most two pages of
-each older range, keeps the `undecided` answer for up to five minutes unless one
-of those rows is written, and says so when either was cut or could not be read.
+each older range, reuses the `undecided` answer for up to five minutes in background refreshes
+(a write, the refresh button or a row that left the lists reads it again), and
+says so when either was cut or could not be read.
 When a call hits its scan bound (1,000
 rows) while skipping archived rows, the page may be short or empty but still
 carries `x-next-cursor` while rows remain.

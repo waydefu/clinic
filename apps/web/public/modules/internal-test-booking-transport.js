@@ -1071,8 +1071,7 @@ async function withBacklog(ranges, readUndecided, v1) {
   return {
     ...listed,
     appointments: [...older, ...listed.appointments],
-    backlog,
-    backlogIds: new Set(older.map((item) => item.appointmentId))
+    backlog
   };
 }
 
@@ -1128,11 +1127,11 @@ export function createInternalTestBookingTransport({
   // 櫃台翻過的遠期月份（最近 3 個）：之後每次重讀都一起帶回來，月曆才不會在
   // 背景更新後少掉正在看的那個月。
   let farMonths = [];
-  // 上次讀到的「一週前還沒登錄指示」。寫入碰到更早的那幾筆就作廢，寫入途中送出的讀取
-  // 也不收；不成功也算，可能就是別人先改過了。
+  // 上次讀到的「一週前看完還沒處理好」，只給背景更新重用。這台送出任何寫入就作廢，寫入
+  // 途中送出的讀取也不收；不成功也算，可能就是別人先改過了。
   let undecidedSeen;
-  let backlogWrites = 0;
-  let backlogIds = new Set();
+  let staffWrites = 0;
+  let listedIds = [];
   const readUndecided = async () => {
     if (
       undecidedSeen !== undefined &&
@@ -1140,18 +1139,30 @@ export function createInternalTestBookingTransport({
     )
       return undecidedSeen.pages;
     const at = Date.now();
-    const writes = backlogWrites;
+    const writes = staffWrites;
     const pages = await listBookingPages(v1, 'undecided');
-    if (writes === backlogWrites) undecidedSeen = { at, pages };
+    if (writes === staffWrites) undecidedSeen = { at, pages };
     return pages;
   };
-  const noteBacklogWrite = (path) => {
-    const id = /^\/bookings\/([^/]+)\//.exec(path)?.[1];
-    // 回診指示與客人標記跟著人走，同一位更早的那一筆也會變。
-    if (!backlogIds.has(id) && !/^\/follow-ups\/|\/patient-flag$/.test(path))
-      return;
-    backlogWrites += 1;
+  const dropUndecided = () => {
+    staffWrites += 1;
     undecidedSeen = undefined;
+  };
+  const listForStaff = async (read) => {
+    const ranges = listBookingRanges(read);
+    const reused = undecidedSeen;
+    let listed = await withBacklog(ranges, readUndecided, read);
+    const ids = () => listed.appointments.map((item) => item.appointmentId);
+    // 有一筆從清單上不見了：可能剛滿一週，或別台剛標了完成，而重用的那份還沒有它。
+    if (reused !== undefined && reused === undecidedSeen) {
+      const now = new Set(ids());
+      if (listedIds.some((id) => !now.has(id))) {
+        dropUndecided();
+        listed = await withBacklog(ranges, readUndecided, read);
+      }
+    }
+    listedIds = ids();
+    return listed;
   };
   const readSlots = async () => {
     const read = (query) => v1({ url: `/v1/slots${query}`, method: 'GET' });
@@ -1289,11 +1300,9 @@ export function createInternalTestBookingTransport({
       ) {
         try {
           const read = (mapped, onResponse) => v1(mapped, onResponse, context);
-          const ranges = listBookingRanges(read);
-          listed = patientRead
-            ? await ranges
-            : await withBacklog(ranges, readUndecided, read);
-          backlogIds = listed.backlogIds ?? backlogIds;
+          // 自己按「重新整理資料」：全部重讀，不用舊的。
+          if (options.fresh === true) dropUndecided();
+          listed = await (patientRead ? listBookingRanges : listForStaff)(read);
         } catch (error) {
           if (!patientRead || sameReturnContext(context)) throw error;
           // Only this confirmed expiry may reset the current UI, not an older
@@ -1447,7 +1456,7 @@ export function createInternalTestBookingTransport({
     let payload;
     const isPublish = path === '/schedule/publish';
     if (isPublish) publishing += 1;
-    if (isPost) noteBacklogWrite(path);
+    if (isPost) dropUndecided();
     try {
       payload = await requestV1(fetchImpl, mapped, {
         signal: options.signal,
@@ -1471,7 +1480,7 @@ export function createInternalTestBookingTransport({
       if (isPublish) publishing -= 1;
       throw error;
     } finally {
-      if (isPost) noteBacklogWrite(path);
+      if (isPost) dropUndecided();
     }
     if (isPublish && payload === undefined) publishing -= 1;
     if (isReturnLookup) {

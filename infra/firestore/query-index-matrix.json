@@ -75,7 +75,7 @@
       "fields": ["startsAt"],
       "composite": false,
       "owner": "apps/api/src/patients/patient-directory.ts",
-      "rationale": "startsAt before the 7-day list window, latest first, on the automatic single-field index; completed visits without a follow-up instruction are picked in memory within the list scan bound."
+      "rationale": "startsAt before the 7-day list window, latest first, on the automatic single-field index; completed visits without a follow-up instruction, or whose wanted return visit is not booked, are picked in memory within the list scan bound."
     },
     {
       "id": "appointments-open-occupancy",

@@ -397,7 +397,7 @@ function notesHtml(notes) {
   const out = [];
   if (notes.early)
     out.push(
-      '<p class="wk-note" role="status">一週前的預約只列還沒處理完的，這一週不是全部。</p>'
+      `<p class="wk-note" role="status">一週前的預約只列還沒處理完的，這一週不是全部。${notes.gap ? `${escapeHtml(notes.gap)}。` : ''}</p>`
     );
   if (notes.truncated)
     out.push(
