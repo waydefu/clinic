@@ -512,6 +512,50 @@ test.describe('線上資料', () => {
     await expect(said).toBeHidden();
   });
 
+  // NO-SHOW-SPLIT-2026-12-23：未到只算已約又超過 30 分鐘的；已到診、還沒按完成的不算。
+  test('鈴鐺與今日提醒：超過 30 分鐘沒到才寫「未到」，其餘是「今天還在等的客人」', async ({
+    page
+  }) => {
+    await page.clock.setFixedTime(new Date('2030-10-16T14:00:00+08:00'));
+    const row = (id: string, status: string, time: string) =>
+      visit(id, {
+        status,
+        startsAt: new Date(`2030-10-16T${time}:00+08:00`).toISOString(),
+        endsAt: new Date(`2030-10-16T${time}:30+08:00`).toISOString(),
+        patient: { name: '王美玲', phone: '0912345678' }
+      });
+    await serve(page, {
+      rows: [
+        row('appointment_a', 'arrived', '12:00'),
+        row('appointment_b', 'confirmed', '13:15'),
+        row('appointment_c', 'confirmed', '13:45'),
+        row('appointment_d', 'confirmed', '15:00')
+      ]
+    });
+    await login(page, 'front', {
+      fresh: true,
+      path: '/staff?internalTestBooking=1',
+      dailyNotice: true
+    });
+    const notice = page.getByRole('dialog', { name: '今日提醒' });
+    await expect(notice.getByRole('listitem')).toHaveText([
+      '今天有 4 筆預約待處理',
+      '1 筆未到'
+    ]);
+    await notice.getByRole('button', { name: '我知道了' }).click();
+
+    await page.locator('#nav-bell').click();
+    const bell = (kind: string) =>
+      page.locator(`#notification-list [data-bell-kind="${kind}"]`);
+    await expect(
+      page.locator('#notification-list [data-bell-kind]')
+    ).toHaveCount(2);
+    await expect(bell('overdue')).toContainText('未到');
+    await expect(bell('overdue')).toContainText('1');
+    await expect(bell('today')).toContainText('今天還在等的客人');
+    await expect(bell('today')).toContainText('2');
+  });
+
   test('「客人自己改期了」只列改期的那一筆，焦點跟過去，也能清除條件', async ({
     page
   }) => {

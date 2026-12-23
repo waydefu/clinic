@@ -275,8 +275,8 @@
 
 - **客人自己取消**：取消這件事本身不進「要聯絡的客人」，但首頁待辦、右上角通知與「今日提醒」都會列出，不用按已讀。原預約當天過完或取消滿 72 小時，先到者為準自動消失。還需要回診的客人自己取消後，會因為「需要回診但沒約」列進「要聯絡的客人」（待確認）。（[W12-FIX-DEFAULTS-2026-12-11](phase-1-decision-register.md#w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認)、[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
 - **客人自己改期**：也不進「要聯絡的客人」，櫃台看到一則提醒，消失規則比照取消（待確認）。（[CONTACT-TASKS-2026-12-17](phase-1-decision-register.md#contact-tasks-2026-12-17要聯絡的客人清單)）
-- **首頁待辦**：客人自己取消、過了開始時間還沒報到，這兩種待辦依系統裡的預約資料計算；不對外發通知。（[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)）
-- **今日提醒**：每天第一次登入先跳出，列今天待處理的預約、過了預約時間 30 分鐘還沒到診的、客人已自行取消的件數，0 筆的不列；都沒有就寫「今天目前沒有待處理事項。」。結尾提醒先看今日預約與通知，只有「我知道了」一顆按鈕。（[NO-SHOW-SPLIT-2026-12-23](phase-1-decision-register.md#no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認)、[C1-W12-FOLLOWUP-2026-12-06](phase-1-decision-register.md#c1-w12-followup-2026-12-06-126-窗口後的介面決定)、[W12-FIX-DEFAULTS-2026-12-11](phase-1-decision-register.md#w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認)）
+- **首頁待辦**：客人自己取消、未到（過了預約時間 30 分鐘、還是「已約」），這兩種待辦依系統裡的預約資料計算；不對外發通知。（[NO-SHOW-SPLIT-2026-12-23](phase-1-decision-register.md#no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認)、[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)）
+- **今日提醒**：每天第一次登入先跳出，列今天待處理的預約、未到的（過了預約時間 30 分鐘、還是「已約」）、客人已自行取消的件數，0 筆的不列；都沒有就寫「今天目前沒有待處理事項。」。結尾提醒先看今日預約與通知，只有「我知道了」一顆按鈕。（[NO-SHOW-SPLIT-2026-12-23](phase-1-decision-register.md#no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認)、[C1-W12-FOLLOWUP-2026-12-06](phase-1-decision-register.md#c1-w12-followup-2026-12-06-126-窗口後的介面決定)、[W12-FIX-DEFAULTS-2026-12-11](phase-1-decision-register.md#w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認)）
 - **今日提醒裡的取消要求**：「待聯絡確認的取消要求」這一項還要不要列（待確認）。（[C1-W12-FOLLOWUP-2026-12-06](phase-1-decision-register.md#c1-w12-followup-2026-12-06-126-窗口後的介面決定)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
 
 ### 諮詢師與個案管理師
@@ -840,7 +840,7 @@ df754c5aa7d3 ip-001-internal-preproduction-and-internal-test-route--2026-09-13
 191822ac647a legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文
 afff78404164 maintainer-role-2026-12-15維護者角色維護者頁與它的權限
 a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診所用量
-5b0ab905a9e3 no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認
+3a631002ae5b no-show-split-2026-12-23未到由系統看時間顯示爽約由櫃台確認
 667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
 c8dc9ed496c9 original-2026-07-23-record
 0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則

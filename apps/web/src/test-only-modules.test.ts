@@ -2066,6 +2066,13 @@ describe('工作臺批次的新行為', () => {
     expect(overdueAppointments(state, startsAt + 1_801_000)).toEqual([
       appointment.id
     ]);
+    // 已到診、還沒按完成的不是未到：人已經來了，鈴鐺與今日提醒都不算。
+    expect(
+      overdueAppointments(
+        { appointments: [{ ...appointment, status: 'arrived' }] },
+        startsAt + 60 * 60_000
+      )
+    ).toEqual([]);
     // 已處理的就不再是待辦，不管過了多久。
     finishVisit(state, appointment.id, 'admin_test_001');
     expect(overdueAppointments(state, startsAt + 60 * 60_000)).toEqual([]);

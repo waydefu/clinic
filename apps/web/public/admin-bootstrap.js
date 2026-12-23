@@ -1916,7 +1916,7 @@ const BELL_ROWS = [
     kind: 'today',
     tone: 'is-today',
     icon: 'day',
-    text: '今天還沒到的客人',
+    text: '今天還在等的客人',
     status: 'today'
   },
   {
@@ -1970,7 +1970,7 @@ let bellHtml;
 function syncBell() {
   const groups = bellGroups();
   const rows = BELL_ROWS.filter(({ kind }) => groups[kind].length > 0);
-  // 鈴鐺上的件數只算要人處理的（過時、客人自己取消或改期）；「今天還沒到」只是看一眼。
+  // 鈴鐺上的件數只算要人處理的（未到、客人自己取消或改期）；「今天還在等的」只是看一眼。
   const unread =
     groups.overdue.length + groups.self.length + groups.moved.length;
   const dot = elements['nav-bell-dot'];
