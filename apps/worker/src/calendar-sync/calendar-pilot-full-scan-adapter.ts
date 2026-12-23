@@ -11,6 +11,7 @@ import {
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
 
+import { CALENDAR_PILOT_COLLECTIONS } from '../collections.js';
 import {
   assertCalendarPilotWorkerLease,
   type CalendarPilotWorkerLease
@@ -47,7 +48,9 @@ export class FirestoreCalendarPilotFullScanPort implements CalendarPilotFullScan
   private async assertLease(): Promise<void> {
     await this.options.db.runTransaction(async (transaction: Transaction) => {
       const document = await transaction.get(
-        this.options.db.collection('calendar_pilot_configuration').doc('active')
+        this.options.db
+          .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+          .doc('active')
       );
       const record = parseCalendarPilotRecord(
         CalendarPilotLeaseConfigurationRecordSchema,
@@ -91,10 +94,10 @@ export class FirestoreCalendarPilotFullScanPort implements CalendarPilotFullScan
     const last = match?.[2];
     const name =
       source === 'a'
-        ? 'calendar_pilot_appointments'
+        ? CALENDAR_PILOT_COLLECTIONS.appointments
         : source === 'm'
-          ? 'calendar_pilot_mirrors'
-          : 'calendar_pilot_outbox';
+          ? CALENDAR_PILOT_COLLECTIONS.mirrors
+          : CALENDAR_PILOT_COLLECTIONS.outbox;
     let query = this.options.db
       .collection(name)
       .orderBy(FieldPath.documentId())
@@ -173,7 +176,7 @@ export class FirestoreCalendarPilotFullScanPort implements CalendarPilotFullScan
       return 'conflict' as const;
     }
     const originals = await this.options.db
-      .collection('calendar_pilot_mirrors')
+      .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
       .where('externalEventId', '==', event.id)
       .limit(2)
       .get();

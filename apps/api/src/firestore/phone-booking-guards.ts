@@ -14,14 +14,7 @@ import type { Firestore, Transaction } from 'firebase-admin/firestore';
 import { PATIENT_COLLECTIONS } from '../patients/patient-directory.js';
 import { ConflictError } from '../platform/errors/api-error.js';
 import type { StructuredLogger } from '../platform/runtime/structured-logger.js';
-
-/**
- * `phone_booking_guards/{key}` (OR-22): the appointments a phone still has
- * ahead. The key is an unkeyed hash of the phone digits (O6), so it must stay
- * inside the database: never in a log, URL, response or error. The document
- * holds appointment ids and a time only.
- */
-export const PHONE_BOOKING_GUARDS = 'phone_booking_guards';
+import { COLLECTIONS } from './booking/collections.js';
 
 /** The most values one `array-contains-any` filter takes. */
 const MAX_FILTER_VALUES = 30;
@@ -53,7 +46,7 @@ export async function planPhoneOccupancyWithin(
   if (typeof phoneDigits !== 'string' || !/^\d+$/.test(phoneDigits))
     throw unverifiable(logger);
   const guardRef = db
-    .collection(PHONE_BOOKING_GUARDS)
+    .collection(COLLECTIONS.phoneBookingGuards)
     .doc(opaquePhoneBookingGuardKey(phoneDigits));
   const guard = await transaction.get(guardRef);
   const sharing = await transaction.get(
@@ -69,7 +62,9 @@ export async function planPhoneOccupancyWithin(
   const owned = await Promise.all(
     [...patientIds].map((patientId) =>
       transaction.get(
-        db.collection('appointments').where('patientId', '==', patientId)
+        db
+          .collection(COLLECTIONS.appointments)
+          .where('patientId', '==', patientId)
       )
     )
   );
@@ -112,7 +107,7 @@ export async function planPhoneReleaseWithin(
   for (let at = 0; at < appointmentIds.length; at += MAX_FILTER_VALUES) {
     const found = await transaction.get(
       db
-        .collection(PHONE_BOOKING_GUARDS)
+        .collection(COLLECTIONS.phoneBookingGuards)
         .where(
           'pendingAppointmentIds',
           'array-contains-any',
@@ -131,7 +126,7 @@ export async function planPhoneReleaseWithin(
   }
   return () => {
     for (const [id, pendingAppointmentIds] of remaining) {
-      const ref = db.collection(PHONE_BOOKING_GUARDS).doc(id);
+      const ref = db.collection(COLLECTIONS.phoneBookingGuards).doc(id);
       if (pendingAppointmentIds === undefined) transaction.delete(ref);
       else transaction.set(ref, { pendingAppointmentIds, updatedAt });
     }

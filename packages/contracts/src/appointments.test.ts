@@ -23,9 +23,6 @@ import {
   ReturnLookupResponseSchema,
   SetPatientFlagRequestSchema,
   SetPatientFlagResponseSchema,
-  STAFF_TRANSITION_TO_DOMAIN,
-  StaffAppointmentTransitionSchema,
-  TransitionAppointmentRequestSchema,
   TransitionAppointmentResponseSchema,
   UpdateAppointmentNotesRequestSchema
 } from './index.js';
@@ -268,65 +265,19 @@ describe('v1 API contracts', () => {
   });
 });
 
-describe('staff appointment transition command', () => {
-  const validKey = 'transition_request_0001';
-
-  it.each([
-    ['confirm_cancellation'],
-    ['arrive'],
-    ['complete'],
-    ['no_show']
-  ] as const)('accepts the %s action with only a key', (transition) => {
-    expect(
-      TransitionAppointmentRequestSchema.parse({
-        idempotencyKey: validKey,
-        transition
-      })
-    ).toEqual({ idempotencyKey: validKey, transition });
-  });
-
-  it('does not accept the patient-only request_cancellation action', () => {
-    expect(StaffAppointmentTransitionSchema.options).toEqual([
-      'confirm_cancellation',
-      'arrive',
-      'complete',
-      'no_show'
-    ]);
-    expect(
-      TransitionAppointmentRequestSchema.safeParse({
-        idempotencyKey: validKey,
-        transition: 'request_cancellation'
-      }).success
-    ).toBe(false);
-  });
-
+describe('staff appointment transition', () => {
+  // Arrive, complete, complete-without-card and no-show take this body.
   it.each(unapprovedFields)(
     'rejects %s in a transition command',
     (_caseName, extraField) => {
       expect(
-        TransitionAppointmentRequestSchema.safeParse({
-          idempotencyKey: validKey,
-          transition: 'complete',
+        CancelAppointmentRequestSchema.safeParse({
+          idempotencyKey: 'transition_request_0001',
           ...extraField
         }).success
       ).toBe(false);
     }
   );
-
-  it('maps each wire transition to exactly one domain transition', () => {
-    // The domain planner (planTransition) owns whether a transition is allowed;
-    // this only pins the vocabulary so the wire word cannot drift. The mapped
-    // values must be the non-create, non-patient domain transitions.
-    expect(STAFF_TRANSITION_TO_DOMAIN).toEqual({
-      confirm_cancellation: 'cancel',
-      arrive: 'arrive',
-      complete: 'complete',
-      no_show: 'no_show'
-    });
-    expect(new Set(Object.values(STAFF_TRANSITION_TO_DOMAIN))).toEqual(
-      new Set(['cancel', 'arrive', 'complete', 'no_show'])
-    );
-  });
 
   it('returns the resulting staff-transition status', () => {
     expect(
