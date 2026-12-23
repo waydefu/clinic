@@ -16,6 +16,10 @@ cross-reference misleads exactly as much as stale code does.
   review and handoff records belong in the **Review record** section of the
   history page; retired material belongs under its **Superseded**.
 - Every relative markdown link in the repository must resolve.
+- A register section that was added or changed must be checked against
+  [`current-rules.md`](../../docs/product/current-rules.md): run
+  `node scripts/confirm-current-rules.mjs` and follow its list. Read each
+  section before passing its code back.
 - A short list of known-obsolete claims is rejected by name. If you are
   correcting one of those, update the check as well.
 

@@ -61,6 +61,7 @@ Formal answers are recorded by the clinic, not inferred by implementers.
 
 - [Phase 1 decision register](product/phase-1-decision-register.md) — the live status of every decision; the summary table covers D-001～D-016 only, other series are the `##` sections of the same file
 - [Decision register index](product/decision-register-index.md) — generated one-row-per-section finding aid for every series in the register (title, date, first `Status` line); the register text stays the Canon
+- [第一期現行規則（查找用）](product/current-rules.md) — 依主題整理的現行結論，每條連回登記簿原條目；有出入時以登記簿為準，不核准也不取代任何決定
 - [商務交付政策封板（2026-09-29）](product/2026-09-29-business-delivery-policy-decisions.md) — `BD-POLICY-2026-09-29`：業主對匯出、保存刪除、月用量、驗收尾款、還原演練、終止返還及測試期天數的回答；只適用 C1 合成環境，production 仍需專業審閱與另行授權
 - [商務交付政策對齊外部合約（2026-11-24）](product/2026-11-24-business-delivery-policy-contract-alignment.md) — `BD-POLICY-2026-11-24`：A-10 六項對齊結果；尾款 25,000 元、維護費自正式上線日起算、試用與調整期各 30 天；取代 09-29 版的對應項目
 - [Luna local authorized playbook](product/luna-local-authorized-playbook.md) — 2026-09-12 的筆電 Luna 執行卡；執行者指派以決策登記簿為準。Not production authority
