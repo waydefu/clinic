@@ -1387,8 +1387,16 @@
       'sel what what open'
       'sel cons cons cons';
     grid-template-columns:
-      var(--control-height-md) minmax(0, auto) minmax(0, 1fr)
-      auto;
+      var(--control-height-md) minmax(0, auto) minmax(calc(3em + 4ch), 1fr)
+      max-content;
+  }
+  /* 太擠時由姓名平均分成兩行，末三碼（三個字、一個空格、三個數字）不拆開。欄寬不能寫
+     min-content：跨欄的日期會把它撐寬，姓名就被壓成直排。 */
+  .appt-row.is-find .phone-tail {
+    white-space: nowrap;
+  }
+  .appt-row.is-find .appt-name-text {
+    text-wrap: balance;
   }
   .appt-row.is-find.is-open .appt-what {
     display: none;

@@ -1306,6 +1306,60 @@ for (const width of [320, 390, 1280]) {
   });
 }
 
+test('找預約：姓名六個字、狀態五個字，手機上末三碼仍是一行，也不疊到旁邊', async ({
+  page
+}) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await seedStates(page);
+  await page.evaluate((key) => {
+    const state = JSON.parse(window.localStorage.getItem(key)!);
+    state.patients.find(
+      ({ id }: { id: string }) => id === 'patient_done'
+    ).name = '歐陽佳偶天成';
+    window.localStorage.setItem(key, JSON.stringify(state));
+  }, STORAGE_KEY);
+  await page.reload();
+  await settingsReady(page);
+  await showPanel(page, 'appointments-section');
+  await showAllAppointments(page);
+  for (const width of [390, 375, 360]) {
+    await page.setViewportSize({ width, height: 844 });
+    for (const id of ['done', 'back']) {
+      const row = await page
+        .locator(`#appointments [data-appointment-card="${id}"]`)
+        .evaluate((card) => {
+          const box = (selector: string) => {
+            const range = document.createRange();
+            range.selectNodeContents(card.querySelector(selector)!);
+            const rects = [...range.getClientRects()].filter(
+              (rect) => rect.width > 0
+            );
+            const tops = rects.map((rect) => rect.top);
+            return {
+              lines:
+                1 + Math.round((Math.max(...tops) - Math.min(...tops)) / 20),
+              left: Math.min(...rects.map((rect) => rect.left)),
+              right: Math.max(...rects.map((rect) => rect.right))
+            };
+          };
+          return {
+            name: box('.appt-name-text'),
+            tail: box('.phone-tail'),
+            status: box('.appt-status')
+          };
+        });
+      const where = `${width} ${id}`;
+      expect(row.tail.lines, `${where} 末三碼`).toBe(1);
+      expect(row.status.lines, `${where} 狀態`).toBe(1);
+      expect(row.name.lines, `${where} 姓名`).toBeLessThanOrEqual(
+        id === 'done' ? 2 : 1
+      );
+      expect(row.tail.left, where).toBeGreaterThanOrEqual(row.name.right);
+      expect(row.status.left, where).toBeGreaterThanOrEqual(row.tail.right);
+    }
+  }
+});
+
 test('找預約的列、改期、刪除確認：同一天只有一種寫法', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await seedStates(page);
