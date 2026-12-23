@@ -65,6 +65,7 @@ function passingC2(overrides = {}) {
 function passingC5(overrides = {}) {
   return {
     projectId: isolated,
+    firestoreDatabaseName: `projects/${isolated}/databases/(default)`,
     region: 'asia-east1',
     enabledApis: ['firestore.googleapis.com', 'identitytoolkit.googleapis.com'],
     firestoreType: 'FIRESTORE_NATIVE',
@@ -252,6 +253,7 @@ describe('C2–C6 smoke evaluators (no gcloud in this sandbox)', () => {
       services: [{ config: { name: 'firestore.googleapis.com' } }],
       firestoreDatabases: [
         {
+          name: `projects/${isolated}/databases/(default)`,
           type: 'FIRESTORE_NATIVE',
           locationId: 'asia-east1',
           pointInTimeRecoveryEnablement: 'POINT_IN_TIME_RECOVERY_ENABLED',
@@ -275,6 +277,7 @@ describe('C2–C6 smoke evaluators (no gcloud in this sandbox)', () => {
       services: [{ config: { name: 'firestore.googleapis.com' } }],
       firestoreDatabases: [
         {
+          name: `projects/${isolated}/databases/(default)`,
           type: 'FIRESTORE_NATIVE',
           locationId: 'us-central1',
           pointInTimeRecoveryEnablement: 'POINT_IN_TIME_RECOVERY_ENABLED',
@@ -284,6 +287,51 @@ describe('C2–C6 smoke evaluators (no gcloud in this sandbox)', () => {
     });
     expect(typedRegionOverride.region).toBe('us-central1');
     expect(evaluateC5Smoke(typedRegionOverride).ok).toBe(false);
+  });
+
+  it('judges the (default) database of the project, whatever the list order', () => {
+    const live = {
+      name: `projects/${isolated}/databases/(default)`,
+      type: 'FIRESTORE_NATIVE',
+      locationId: 'asia-east1',
+      pointInTimeRecoveryEnablement: 'POINT_IN_TIME_RECOVERY_ENABLED',
+      deleteProtectionState: 'DELETE_PROTECTION_ENABLED'
+    };
+    const inspect = (firestoreDatabases) =>
+      evaluateC5Smoke(
+        assembleC5SmokeEvidence({
+          projectId: isolated,
+          services: [{ config: { name: 'firestore.googleapis.com' } }],
+          firestoreDatabases
+        })
+      );
+    const clone = { ...live, name: `projects/${isolated}/databases/drill` };
+    const unprotected = {
+      ...live,
+      deleteProtectionState: 'DELETE_PROTECTION_DISABLED'
+    };
+    for (const list of [
+      [clone, unprotected],
+      [unprotected, clone]
+    ])
+      expect(inspect(list).issues).toEqual([
+        'C5 must enable delete protection.'
+      ]);
+    expect(inspect([{ ...unprotected, name: clone.name }, live])).toEqual({
+      ok: true,
+      issues: []
+    });
+    expect(inspect([clone]).issues.join('\n')).toMatch(
+      /no \(default\) database/
+    );
+    expect(
+      inspect([
+        {
+          ...live,
+          name: 'projects/beauessence-clinic-stg-smoke2/databases/(default)'
+        }
+      ]).issues
+    ).toEqual([expect.stringMatching(/smoke2.*not project/)]);
   });
 
   it('derives C6 UNROUTED from the Nest module graph, not AppModule string matching', () => {

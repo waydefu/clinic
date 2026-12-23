@@ -27,13 +27,33 @@ export function internalTestMigrationCollectCommands(projectId) {
   ];
 }
 
+// Section name -> the keys a snapshot may use for it.
+const SECTIONS = {
+  appointments: ['appointments'],
+  slots: ['slots'],
+  followUps: ['followUps', 'follow_ups'],
+  calendarPilotCandidates: [
+    'calendarPilotCandidates',
+    'calendar_pilot_candidates'
+  ]
+};
+// `database` may hold the output of the printed describe command.
+const KNOWN_KEYS = new Set([
+  'projectId',
+  'database',
+  ...Object.values(SECTIONS).flat()
+]);
+
+/** Undefined when the snapshot does not list the section. */
 function documentsFrom(snapshot, keys) {
-  for (const key of keys) {
-    const value = snapshot?.[key];
-    if (Array.isArray(value)) return value;
-    if (Array.isArray(value?.documents)) return value.documents;
-  }
-  return [];
+  const lists = keys
+    .filter((key) => snapshot?.[key] !== undefined)
+    .map((key) => {
+      const value = snapshot[key];
+      return Array.isArray(value) ? value : value?.documents;
+    });
+  if (lists.length === 0 || !lists.every(Array.isArray)) return undefined;
+  return lists.flat();
 }
 
 function recordOf(document) {
@@ -76,26 +96,40 @@ export function isUnreadableSchemaVersion(document) {
 
 export function assembleInternalTestMigrationEvidence(snapshot) {
   const projectId = String(snapshot?.projectId ?? '').trim();
-  const appointments = documentsFrom(snapshot, ['appointments']);
-  const slots = documentsFrom(snapshot, ['slots']);
-  const followUps = documentsFrom(snapshot, ['followUps', 'follow_ups']);
-  const calendarPilotCandidates = documentsFrom(snapshot, [
-    'calendarPilotCandidates',
-    'calendar_pilot_candidates'
-  ]);
+  const documents = Object.fromEntries(
+    Object.entries(SECTIONS).map(([section, keys]) => [
+      section,
+      documentsFrom(snapshot, keys)
+    ])
+  );
+  // null, not 0: a section that was not given was not counted.
+  const count = (section, matches = () => true) =>
+    documents[section]?.filter(matches).length ?? null;
   return {
     projectId,
-    appointmentCount: appointments.length,
-    unreadableAppointmentCount: appointments.filter(isUnreadableSchemaVersion)
-      .length,
-    slotCount: slots.length,
-    unreadableSlotCount: slots.filter(isUnreadableSchemaVersion).length,
-    followUpCount: followUps.length,
-    unreadableFollowUpCount: followUps.filter(isUnreadableSchemaVersion).length,
-    calendarCandidateCount: calendarPilotCandidates.length,
-    legacyCalendarCandidateCount: calendarPilotCandidates.filter(
+    inspectedCollections: Object.keys(SECTIONS).filter(
+      (section) => documents[section] !== undefined
+    ),
+    unknownSections: Object.entries(snapshot ?? {})
+      .filter(
+        ([key, value]) =>
+          !KNOWN_KEYS.has(key) && typeof value === 'object' && value !== null
+      )
+      .map(([key]) => key),
+    appointmentCount: count('appointments'),
+    unreadableAppointmentCount: count(
+      'appointments',
+      isUnreadableSchemaVersion
+    ),
+    slotCount: count('slots'),
+    unreadableSlotCount: count('slots', isUnreadableSchemaVersion),
+    followUpCount: count('followUps'),
+    unreadableFollowUpCount: count('followUps', isUnreadableSchemaVersion),
+    calendarCandidateCount: count('calendarPilotCandidates'),
+    legacyCalendarCandidateCount: count(
+      'calendarPilotCandidates',
       isLegacyCalendarCandidate
-    ).length
+    )
   };
 }
 
@@ -115,6 +149,18 @@ export function evaluateInternalTestMigration(evidence) {
   } else if (!isIsolatedC1ProjectId(projectId)) {
     issues.push(
       isolatedC1ProjectIdError(projectId, 'internal-test migration inspect')
+    );
+  }
+  for (const section of Object.keys(SECTIONS)) {
+    if (!evidence.inspectedCollections?.includes(section)) {
+      issues.push(
+        `internal-test migration snapshot has no "${section}" section, so nothing in it was inspected; give an empty array only after checking that the collection is empty.`
+      );
+    }
+  }
+  for (const section of evidence.unknownSections ?? []) {
+    issues.push(
+      `internal-test migration snapshot has an unknown section "${section}" that was not inspected; expected ${Object.keys(SECTIONS).join(', ')}.`
     );
   }
   if (evidence.unreadableAppointmentCount > 0) {
@@ -187,7 +233,7 @@ export function migrationPacketFromEnv(env = process.env) {
 }
 
 export const INSPECT_USAGE =
-  'Usage: pnpm inspect:internal-test-migration -- inspect <snapshot.json>\nOr: set INTERNAL_TEST_MIGRATION_{SHA,PROJECT,OPERATOR,APPROVER} then pnpm inspect:internal-test-migration -- plan <40-char-HEAD-sha>\nDoes not migrate or shell out. Live/staging/production are refused. CAL-PILOT legacy migrate stays on beauessence-clinic-staging.\n';
+  'Usage: pnpm inspect:internal-test-migration -- inspect <snapshot.json>\nOr: set INTERNAL_TEST_MIGRATION_{SHA,PROJECT,OPERATOR,APPROVER} then pnpm inspect:internal-test-migration -- plan <40-char-HEAD-sha>\nThe snapshot must hold appointments, slots, followUps and calendarPilotCandidates; an empty array means checked and empty. The printed describe command returns no documents.\nDoes not migrate or shell out. Live/staging/production are refused. CAL-PILOT legacy migrate stays on beauessence-clinic-staging.\n';
 
 export function runInternalTestMigrationCli({
   argv,

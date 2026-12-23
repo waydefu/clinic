@@ -5,6 +5,10 @@
 
 > **歷史文件。** 本手冊是已到期的 CAL-PILOT staging 手冊；C1 日曆設定的續期改看
 > [C1 日曆設定續期手冊](c1-calendar-config-renewal.md)。
+>
+> **腳本已移除（2026-12-23）。** 建置映像、發布、更新、回滾、延期與 Hosting 續期腳本
+> （`scripts/cal-pilot-*.ps1`、`containers/cal-pilot.cloudbuild.yaml`）已退役並從程式庫刪除。
+> 以下提到它們的步驟只供查核，不要照這一頁重做腳本或執行。
 
 **授權狀態（2026-11-29 文件對帳）：** CAL-PILOT staging 的合成子範圍已於
 `2026-11-28T04:51:37Z` 到期。負責人 2026-11-24 決定不續期，且 `cal-pilot`
