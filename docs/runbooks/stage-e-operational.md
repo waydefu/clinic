@@ -264,7 +264,7 @@ deferred，不得為了 410 去 register watch。
 **Detection.** WP-B4 `outbox_dead_letter`、`excessive_outbox_age`；worker
 `/health` 可為 `degraded` 且仍 HTTP 200。`/live` 必須繼續 200。
 
-**Immediate containment.** 不要刪死信，也不要手動加重試次數。系統自己的規則是：
+**Immediate containment.** 不要刪死信，也不要自己改資料庫的重試次數。系統自己的規則是：
 
 | 工作 | 可重試的失敗 | 不可重試的失敗 |
 | --- | --- | --- |
@@ -294,7 +294,7 @@ deferred，不得為了 410 去 register watch。
 
 **Escalation.** 死信持續增加 → SEV2。
 
-**Forbidden actions.** 重設 attempt 計數來繞過上限。
+**Forbidden actions.** 根因還沒排除就重送；直接改資料庫的 attempt 計數（重試次數只由上面的重送指令歸零）。
 
 **Evidence to capture.** job id、appointment id、idempotency key、operator
 id。

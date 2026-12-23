@@ -76,7 +76,10 @@ corepack pnpm --filter @beauessence/contracts --filter @beauessence/domain --fil
 
    用 `lastAttemptAt` 對「日曆審核」頁那一筆的「最後一次試」（這裡是 UTC，頁面是台北時間，差 8 小時）。
    `event` 是 `follow_up_reminder` 的是回診提醒。清單列出所有死信，包含後來已經補好的；
-   一般預約只要已不在「日曆審核」頁上，就不用重送。`readable` 是 `false` 的內容壞掉，重送會馬上再回到死信，請工程師處理。
+   一般預約只要已不在「日曆審核」頁上，就不用重送。例外是改期：`jobId` 含 `_rescheduled_` 的，
+   就算不在頁上，也要到 Google 日曆看原時間的「改期」事件在不在，沒有就重送：之後的到診、取消
+   不會補它。預約又改回原時間的，那一格本來就沒有「改期」事件，不用重送。`readable` 是 `false` 的
+   內容壞掉，重送會馬上再回到死信，請工程師處理。
 
 2. 先試跑。不加 `--apply` 就不寫入，只回報這筆工作的狀態：
 
