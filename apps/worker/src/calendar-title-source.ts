@@ -2,6 +2,8 @@ import type { Firestore } from 'firebase-admin/firestore';
 
 import { formatClinicAppointmentTitle } from '@beauessence/domain';
 
+import { CLINIC_COLLECTIONS } from './collections.js';
+
 function documentFields(
   value: unknown
 ): Readonly<Record<string, unknown>> | undefined {
@@ -31,7 +33,7 @@ export class FirestoreCalendarTitleSource implements CalendarTitleSource {
   ): Promise<string | undefined> {
     try {
       const appointment = await this.db
-        .collection('appointments')
+        .collection(CLINIC_COLLECTIONS.appointments)
         .doc(appointmentId)
         .get();
       const appointmentData = documentFields(appointment.data());
@@ -42,7 +44,10 @@ export class FirestoreCalendarTitleSource implements CalendarTitleSource {
       if (typeof patientId !== 'string' || patientId.trim() === '')
         return undefined;
 
-      const patient = await this.db.collection('patients').doc(patientId).get();
+      const patient = await this.db
+        .collection(CLINIC_COLLECTIONS.patients)
+        .doc(patientId)
+        .get();
       const patientData = documentFields(patient.data());
       if (
         !patient.exists ||

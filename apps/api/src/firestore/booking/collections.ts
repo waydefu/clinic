@@ -1,11 +1,16 @@
 import { BUSINESS_DELIVERY_COLLECTIONS } from '../../business-delivery/usage-events.js';
-import { PHONE_BOOKING_GUARDS } from '../phone-booking-guards.js';
 
 export const COLLECTIONS = {
   slots: 'slots',
   appointments: 'appointments',
   patientBookingGuards: 'patient_booking_guards',
-  phoneBookingGuards: PHONE_BOOKING_GUARDS,
+  /**
+   * `phone_booking_guards/{key}` (OR-22): the appointments a phone still has
+   * ahead. The key is an unkeyed hash of the phone digits (O6), so it must stay
+   * inside the database: never in a log, URL, response or error. The document
+   * holds appointment ids and a time only.
+   */
+  phoneBookingGuards: 'phone_booking_guards',
   auditEvents: 'audit_events',
   outboxJobs: 'outbox_jobs',
   idempotencyKeys: 'idempotency_keys',

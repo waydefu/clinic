@@ -43,7 +43,9 @@ export function loadQuerySources(
     'apps/api/src/auth/step-up/step-up-records.ts',
     'apps/worker/src/calendar-invariants.ts',
     'apps/worker/src/calendar-sync/calendar-pilot-activation.ts',
-    'apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts'
+    'apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts',
+    // Not a query file either: the worker's collection names.
+    'apps/worker/src/collections.ts'
   ].map((path) => ({ path, text: readFile(join(root, path), 'utf8') }));
 }
 

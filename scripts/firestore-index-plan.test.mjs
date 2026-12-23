@@ -258,6 +258,16 @@ describe('matrix <-> index definitions (B-44)', () => {
 });
 
 describe('repository inventory', () => {
+  // The worker's queries name their collections through this file.
+  const WORKER_COLLECTIONS = 'apps/worker/src/collections.ts';
+  const withWorkerCollections = (path) => {
+    const sources = loadQuerySources().filter((source) =>
+      [path, WORKER_COLLECTIONS].includes(source.path)
+    );
+    expect(sources).toHaveLength(2);
+    return sources;
+  };
+
   it('scans the API Firestore repositories and skips test files', () => {
     const paths = loadQuerySources().map((source) => source.path);
     expect(paths).toContain(
@@ -339,10 +349,9 @@ export const probe = (db: Firestore) =>
         (query) => query.id !== 'calendar-pilot-appointments-confirmed-future'
       )
     };
-    const sources = loadQuerySources().filter((source) =>
-      source.path.endsWith('/calendar-pilot-activation.ts')
+    const sources = withWorkerCollections(
+      'apps/worker/src/calendar-sync/calendar-pilot-activation.ts'
     );
-    expect(sources).toHaveLength(1);
     expect(findUnlistedQueryShapes(sources, matrix)).toEqual([]);
     const issues = findUnlistedQueryShapes(sources, trimmed);
     expect(issues).toHaveLength(1);
@@ -351,10 +360,9 @@ export const probe = (db: Firestore) =>
   });
 
   it('scans the real mirror worker query against the matrix', () => {
-    const path =
-      'apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts';
-    const sources = loadQuerySources().filter((source) => source.path === path);
-    expect(sources).toHaveLength(1);
+    const sources = withWorkerCollections(
+      'apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts'
+    );
     const matrix = loadQueryIndexMatrix();
     expect(findUnlistedQueryShapes(sources, matrix)).toEqual([]);
     const trimmed = {
@@ -372,7 +380,12 @@ export const probe = (db: Firestore) =>
   it('characterizes the outbox worker collection alias boundary', () => {
     const path = 'apps/worker/src/outbox-processor.ts';
     const text = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-    expect(text).toContain("export const OUTBOX_COLLECTION = 'outbox_jobs'");
+    expect(text).toContain(
+      'export const OUTBOX_COLLECTION = CLINIC_COLLECTIONS.outboxJobs'
+    );
+    expect(
+      readFileSync(new URL(`../${WORKER_COLLECTIONS}`, import.meta.url), 'utf8')
+    ).toContain("outboxJobs: 'outbox_jobs'");
     const start = text.indexOf('private async dueCandidates(');
     const end = text.indexOf('private async claim(', start);
     expect(start).toBeGreaterThanOrEqual(0);
@@ -426,7 +439,14 @@ export const probe = (db: Firestore) =>
     const end = text.indexOf('public run(', start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
-    const sources = fixture(`class Repo { ${text.slice(start, end)} }`, path);
+    const [imported] =
+      /^import \{ CALENDAR_PILOT_COLLECTIONS \} from .*$/m.exec(text);
+    const sources = [
+      ...fixture(`${imported}\nclass Repo { ${text.slice(start, end)} }`, path),
+      ...loadQuerySources().filter(
+        (source) => source.path === WORKER_COLLECTIONS
+      )
+    ];
     const matrix = loadQueryIndexMatrix();
     expect(findUnlistedQueryShapes(sources, matrix)).toEqual([]);
     const trimmed = {
