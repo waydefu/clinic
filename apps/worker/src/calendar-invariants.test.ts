@@ -87,6 +87,7 @@ class FakeStore implements InvariantStore {
             filters.every(({ field, op, value: wanted }) => {
               const actual = value[field] as string;
               if (op === '==') return actual === wanted;
+              if (op === '>') return actual > (wanted as string);
               if (op === '>=') return actual >= (wanted as string);
               return actual < (wanted as string);
             })
@@ -235,6 +236,54 @@ describe('runCalendarInvariants', () => {
     const after = new Map(store.data);
     after.delete(CALENDAR_INVARIANT_RUNS_COLLECTION);
     expect(JSON.stringify([...after])).toBe(before);
+  });
+
+  it('stops reporting a failure once a later job for the same event went through', async () => {
+    const store = seeded();
+    const job = (id: string, data: Data) =>
+      store.put('outbox_jobs', id, { appointmentId: 'appt_a', ...data });
+    const violations = async () =>
+      (
+        await runCalendarInvariants({
+          store,
+          calendar: readPort([goodEvent]),
+          now: fixedNow
+        })
+      ).results.find((entry) => entry.code === 'delivery_in_time')?.violations;
+    job('job_visit', {
+      idempotencyKey: 'key_visit',
+      status: 'dead_letter',
+      createdAt: '2026-12-18T02:00:00.000Z'
+    });
+    job('job_stuck', {
+      idempotencyKey: 'key_visit',
+      status: 'pending',
+      needsOperator: true,
+      createdAt: '2026-12-18T03:00:00.000Z'
+    });
+    job('job_reminder', {
+      idempotencyKey: 'key_reminder',
+      followUpSourceId: 'appt_a',
+      status: 'dead_letter',
+      createdAt: '2026-12-18T02:00:00.000Z'
+    });
+    expect(await violations()).toBe(3);
+
+    // The visit's success says nothing about its reminder.
+    job('job_visit_later', {
+      idempotencyKey: 'key_visit',
+      status: 'completed',
+      createdAt: '2026-12-19T02:00:00.000Z'
+    });
+    expect(await violations()).toBe(1);
+
+    job('job_reminder_later', {
+      idempotencyKey: 'key_reminder',
+      followUpSourceId: 'appt_a',
+      status: 'completed',
+      createdAt: '2026-12-19T02:00:00.000Z'
+    });
+    expect(await violations()).toBe(0);
   });
 
   it('reports a missing event, a dead letter and an overdue job', async () => {

@@ -288,7 +288,7 @@ deferred，不得為了 410 去 register watch。
 
 **Rollback.** 維持死信，不要手改 job payload 塞 PII。
 
-**Verification.** 死信歸零；最老年齡回到門檻下。
+**Verification.** `deadLettered` 歸零（之後已成功的不算在內）；最老年齡回到門檻下。
 
 **Escalation.** 死信持續增加 → SEV2。
 

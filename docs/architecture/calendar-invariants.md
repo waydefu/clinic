@@ -26,7 +26,7 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 | `reschedule_events` | `calendarRescheduledFrom` 的每個開始時間恰好一個「改期」事件（空閒、30 分鐘）；清單以外沒有「改期」事件 | 編號是 `calendarEventIdForRescheduled(預約編號, 原開始時間)`；清單內的時間必須剛好一個；帶「改期」角色或編號可解出的事件，若預約還在卻不在預期集合裡就是差異。**預約目前的開始時間若在清單上，該格不應有事件**（見下方矛盾一） | 預約的 `calendarRescheduledFrom`、Google 事件 |
 | `no_orphan_events` | 帶我們來源標記（`beauessenceSource=clinic_db`）的事件都對得到還在的預約或有效的回診提醒；永久刪除與封存的客人沒有任何事件 | 每個事件依編號或標記歸到某筆預約／某個回診提醒；預約不存在、客人已封存、狀態不在上列六種，或根本歸不到任何一筆，都是孤兒。已接手的預約，其事件由接手連結決定 | 預約、病患 `archivedAt`（`decideRetentionProjection`，與 worker 同一套）、回診決定 |
 | `follow_up_events` | 到期的回診提醒恰好一個事件；已約回診或不需要的沒有 | 到期與否用 worker 自己的規則（`resolveFollowUpReminderProjection` 加 `resolveEffectiveFollowUpState`，讀 `follow_ups/{來源}`、`patient_follow_up_states/{病患}` 與其進行中的回診預約）。到期的提醒事件編號是 `calendarEventIdForFollowUp(來源預約編號)`，開始時間是回診決定的 `dueAt`、30 分鐘、忙碌 | `follow_ups`、`patient_follow_up_states`、預約、Google 事件 |
-| `delivery_in_time` | 沒有建立超過 10 分鐘仍未送達的日曆工作；沒有死信 | `outbox_jobs` 中 `pending`／`in_progress` 的工作，現在減 `createdAt` 超過 10 分鐘（`CALENDAR_DELIVERY_LIMIT_MS`，沿用 [runbook](../runbooks/calendar-sync-failure.md) 的 10 分鐘，不另造數字）就是差異；`dead_letter` 一律是差異；讀不出 `createdAt` 也算差異（fail closed） | `outbox_jobs` |
+| `delivery_in_time` | 沒有建立超過 10 分鐘仍未送達的日曆工作；沒有還沒解決的死信 | `outbox_jobs` 中 `pending`／`in_progress` 的工作，現在減 `createdAt` 超過 10 分鐘（`CALENDAR_DELIVERY_LIMIT_MS`，沿用 [runbook](../runbooks/calendar-sync-failure.md) 的 10 分鐘，不另造數字）就是差異；`dead_letter` 不論多新都是差異，除非已解決（見「失敗什麼時候算已解決」）；讀不出 `createdAt` 也算差異（fail closed） | `outbox_jobs` |
 
 接手連結的各種狀態：`taken_over` 的本體是連結記的事件；`pending` 還沒跑過，只有在該
 預約有未超過 10 分鐘的工作時算處理中，否則就是差異（沒有工作會再去做它）；
@@ -41,6 +41,18 @@ log 也不可能帶出這些；結果只有筆數與固定代碼，沒有任何�
 
 建立未超過 10 分鐘的**已完成**工作也算進來：日曆先讀、工作最後讀，中間送達的預約否則
 會被誤報。這種工作只用來解釋差異，本身不進 `delivery_in_time`。
+
+## 失敗什麼時候算已解決
+
+死信與「還在重試但需要人工」（`needsOperator`）的工作，如果**同一個事件**（同一把
+`idempotencyKey`）有**建立時間較晚而且已完成**的工作，就算已解決，不再是差異。帶「改期」
+清單（`historyStartsAt`）的失敗，要由同樣帶清單的完成工作才算解決，因為其他工作只寫本體事件，
+不補「改期」事件。讀不出 `idempotencyKey` 或 `createdAt` 的失敗一律算未解決。
+
+規則只有一份（`unresolvedCalendarFailures`），夜間比對、worker 的佇列快照（`/health`、`/ready`
+與 log 的 `deadLettered`）、主管的「還沒送到 Google 日曆的預約」清單都用它。回診提醒有自己的
+`idempotencyKey`，來源就診的成功不會蓋掉提醒的失敗；提醒會算進快照與夜間比對，但主管的清單只列
+預約，不列提醒。
 
 ## 封存後復原的客人
 
