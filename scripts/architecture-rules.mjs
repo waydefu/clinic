@@ -330,7 +330,8 @@ export const DOMAIN_RULES_FORBIDDEN_IN_BROWSER = Object.freeze([
   {
     owner: PATIENT_IDENTITY,
     constant: 'DOMESTIC_PHONE_CHARACTERS',
-    pattern: /\[[\\ds0-9 -]+\]\{10,20\}/,
+    // 字元類別要含空格、`\s` 或字面連字號才算：只收數字的 `[0-9]{10,20}` 不是。
+    pattern: /\[(?=-|[^\]]*(?: |\\{1,2}s|\\{1,2}-|-\]))[\\ds0-9 -]+\]\{10,20\}/,
     detail: `重寫了本國電話可用的字元。${PATIENT_IDENTITY_DETAIL}`
   },
   {
@@ -350,7 +351,8 @@ export const DOMAIN_RULES_FORBIDDEN_IN_BROWSER = Object.freeze([
     owner: PATIENT_IDENTITY,
     constant: 'MONTH_DAY_PATTERN',
     pattern:
-      /--\(?(?:\\{1,2}d|\[0-9\])\{2\}\)?-\(?(?:\\{1,2}d|\[0-9\])\{2\}\)?/,
+      // 兩位數可寫成 `\d{2}` 或 `\d\d`，外面可包 `(`、`(?:`、`(?<名>`。
+      /--\(?(?:\?(?::|<\w+>))?(?:\\{1,2}d|\[0-9\])(?:\{2\}|\\{1,2}d|\[0-9\])\)?-\(?(?:\?(?::|<\w+>))?(?:\\{1,2}d|\[0-9\])(?:\{2\}|\\{1,2}d|\[0-9\])\)?/,
     detail: `重寫了月日生日的格式，請用 isPatientBirthMonthDay。${PATIENT_IDENTITY_DETAIL}`
   }
 ]);

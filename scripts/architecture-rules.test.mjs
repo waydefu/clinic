@@ -363,7 +363,11 @@ describe('domain 規則單一來源', () => {
     ['PHONE_PATTERN', String.raw`/^[+\d()\s-]{8,20}$/.test(v);`],
     ['NAME_PATTERN', '/^.{1,30}$/u.test(v);'],
     ['MONTH_DAY_PATTERN', String.raw`/^--\d{2}-\d{2}$/.test(v);`],
-    ['MONTH_DAY_PATTERN', '/^--([0-9]{2})-([0-9]{2})$/.exec(v);']
+    ['MONTH_DAY_PATTERN', '/^--([0-9]{2})-([0-9]{2})$/.exec(v);'],
+    ['MONTH_DAY_PATTERN', String.raw`/^--\d\d-\d\d$/.test(v);`],
+    ['MONTH_DAY_PATTERN', String.raw`/^--(?:\d{2})-(?:\d{2})$/.test(v);`],
+    ['MONTH_DAY_PATTERN', String.raw`/^--(?<m>\d{2})-(?<d>\d{2})$/.exec(v);`],
+    ['MONTH_DAY_PATTERN', String.raw`/^--(\d{2})-(\d{2})$/.exec(v);`]
   ])('catches a browser copy of %s: %s', (constant, source) => {
     expect(caught(source)).toEqual([constant]);
   });
@@ -372,6 +376,7 @@ describe('domain 規則單一來源', () => {
     // 接手預填的電話是線路格式（只有數字），不是輸入欄位的電話規則。
     String.raw`/^\d{8,20}$/.test(digits);`,
     '/^[0-9]{8,20}$/.test(digits);',
+    '/^[0-9]{10,20}$/.test(digits);',
     String.raw`/^\d{4}-\d{2}-\d{2}$/.test(day);`,
     'const birthDate = `--${month}-${day}`;',
     String.raw`// 規則是 /^--\d{2}-\d{2}$/，在 domain` + '\nx();'
