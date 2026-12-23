@@ -4854,6 +4854,124 @@ test.describe('patient booking page failure and result states', () => {
       await expect(status).not.toContainText('不會重複預約');
     });
 
+  // web-other-modules-7：送出逾時、重新整理後再送一次，要是同一把 key，伺服器才會
+  // 回放原本那筆，而不是說這支電話已經有預約。
+  test.describe('送出結果不明之後重新整理', () => {
+    const startsAt = upcomingIso(48);
+    const created = {
+      status: 201,
+      json: { appointmentId: 'appointment_e2e_replayed', startsAt }
+    };
+
+    // 第一次逾時（但伺服器已經佔住那一格），之後照 later 回答。
+    async function lostFirstAnswer(page: Page, later: object = created) {
+      const sent: { idempotencyKey: string; slotId: string }[] = [];
+      let taken = false;
+      await stubV1(page, slotsOf(true, startsAt), 'closed');
+      await page.route('**/v1/slots*', (route) =>
+        route.fulfill({ json: slotsOf(!taken, startsAt) })
+      );
+      await page.route('**/v1/bookings', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        sent.push(route.request().postDataJSON());
+        taken = true;
+        if (sent.length === 1) return route.abort('timedout');
+        await route.fulfill(later);
+      });
+      await reachSubmit(page);
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        '無法確認預約是否已建立'
+      );
+      return sent;
+    }
+
+    test('同一份內容再送出是同一把 key，看到完成頁；儲存內容沒有個資', async ({
+      page
+    }) => {
+      await page.setViewportSize({ width: 375, height: 667 });
+      const sent = await lostFirstAnswer(page);
+      const stored = await page.evaluate(() =>
+        JSON.stringify([{ ...sessionStorage }, { ...localStorage }])
+      );
+      expect(stored).toContain(sent[0]!.idempotencyKey);
+      for (const value of ['測試患者甲', '0912345678', '05-20'])
+        expect(stored).not.toContain(value);
+
+      await page.reload();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      const status = page.locator('#patient-submit-status');
+      await expect(status).toContainText(EARLIER);
+      await expect(status).toContainText('已帶回剛才選的項目與時段');
+      // 手機上這句話在表單最後面：要捲到看得見，客人才知道別急著重填。
+      await expect(status).toBeInViewport({ ratio: 1 });
+      await fillPatientCreateForm(page);
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#booking-result')).toBeVisible();
+      expect(sent).toHaveLength(2);
+      expect(sent[1]).toEqual(sent[0]);
+
+      // 有明確答覆了：記錄清掉，再重新整理從第一步開始。
+      expect(
+        await page.evaluate(() => JSON.stringify({ ...sessionStorage }))
+      ).not.toContain(sent[0]!.idempotencyKey);
+      await page.reload();
+      await expect(page.locator('#patient-status')).toContainText('已載入');
+      await expect(page.locator('[data-booking-step="1"]')).toBeVisible();
+    });
+
+    test('改了姓名再送出是另一把 key；被拒絕也說前一次可能已經建立', async ({
+      page
+    }) => {
+      const sent = await lostFirstAnswer(page, {
+        status: 409,
+        json: { error: { code: 'CONFLICT' } }
+      });
+      await page.reload();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      await fillPatientCreateForm(page);
+      await page.locator('#patient-name').fill('合成改名');
+      await page.locator('#confirm-patient-booking').click();
+      const status = page.locator('#patient-submit-status');
+      await expect(status).toContainText('這次無法在網路上完成預約');
+      await expect(status).toContainText(EARLIER);
+      expect(sent[1]!.idempotencyKey).not.toBe(sent[0]!.idempotencyKey);
+    });
+
+    test('同一把 key 得到明確拒絕，前一次就有結果了，不再說還不確定', async ({
+      page
+    }) => {
+      const sent = await lostFirstAnswer(page, {
+        status: 400,
+        json: {
+          error: { code: 'VALIDATION_FAILED', message: '輸入內容不正確。' }
+        }
+      });
+      await page.reload();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      await fillPatientCreateForm(page);
+      await page.locator('#confirm-patient-booking').click();
+      const status = page.locator('#patient-submit-status');
+      await expect(status).toContainText('未送出預約：輸入內容不正確');
+      await expect(status).not.toContainText(EARLIER);
+      expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+    });
+
+    test('超過五分鐘就不接回那一格，但還是說前一次可能已經建立', async ({
+      page
+    }) => {
+      await page.clock.install();
+      await lostFirstAnswer(page);
+      await page.clock.fastForward('06:00');
+      await page.reload();
+      await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+      await expect(page.locator('#patient-read-status')).toContainText(EARLIER);
+      await expect(page.locator('#patient-read-status')).toContainText(
+        '剛才選的時段已不能預約，請重新選擇。'
+      );
+    });
+  });
+
   // #862 版面：日期排成月曆的樣子，同一個星期幾在同一直欄；快滿才寫剩幾個。
   for (const width of [320, 1280])
     test(`日期按星期對齊，快滿的那天才寫數字（${width}）`, async ({ page }) => {

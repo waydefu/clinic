@@ -714,12 +714,12 @@ function checkedTagIds(containerId, attribute) {
   ].map((input) => input.getAttribute(attribute));
 }
 
-function availableSlots() {
+function availableSlots(all) {
   if (!dataReady) return [];
   return state.slots
     .filter(
       (slot) =>
-        slot.reservationId === undefined &&
+        (all || slot.reservationId === undefined) &&
         slot.kind === selectedBookingType &&
         isUpcomingSlot(slot)
     )
@@ -1245,11 +1245,7 @@ elements['patient-slots'].addEventListener('click', (event) => {
   if (button === null) return;
   selectedSlotId = button.dataset.patientSlot;
   clearMessage('patient-read-status');
-  keepProgress(
-    selectedBookingType === 'initial'
-      ? `${selectedServiceId} ${selectedSlotId}`
-      : ''
-  );
+  keepProgress(unsureSends.size > 0);
   renderSlots();
   renderConfirmation();
   showStep(3, { behavior: instantIfKeyboard(event) });
@@ -1490,7 +1486,8 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
       ) {
         throw new Error(CONTENT_CHANGED);
       }
-      keepProgress('');
+      // 送出後結果不明時，重新整理要接得回同一格（自己佔住的也算）。
+      keepProgress(true);
       const startedAt = Date.now();
       const key = JSON.stringify([context.session, request.body]);
       return client.request('/bookings', request).catch((error) => {
@@ -1498,17 +1495,20 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         earlierOpen = unsureSends.size > (same ? 1 : 0);
         if (!error.retryable) {
           if (same) unsureSends.delete(key);
+          if (error.settlesEarlier) unsureSends.delete('');
         } else if (error.reason !== 'OFFLINE')
           // 隔太久的重送是另一個請求：更早那一筆永遠不明，不能再歸零。
           unsureSends.set(
             key,
             same || !unsureSends.has(key) ? startedAt : -Infinity
           );
+        if (unsureSends.size === 0) keepProgress();
         throw error;
       });
     },
     onSuccess: async (result) => {
       unsureSends.clear();
+      keepProgress();
       if (isContractBooking(result) && result.startsAt !== undefined) {
         const itemLabel =
           PATIENT_SERVICES.find((item) => item.id === snapshot.serviceId)
@@ -1641,10 +1641,16 @@ function clearVisitRequest() {
 }
 
 // 離開本頁（社群連結、政策頁）再回來時，手機可能已經把這個分頁收掉重載（U1e）。
-// 只記看診項目與時段，留在這個分頁；姓名、電話、生日與備註不存。送出或重新開始就清掉。
-function keepProgress(value) {
+// 只記看診項目、時段與送出時間，留在這個分頁；姓名、電話、生日與備註不存。
+// 有明確結果或重新開始就清掉（sent 不給）。
+function keepProgress(sent) {
   try {
-    window.sessionStorage.setItem('bookingProgress', value);
+    window.sessionStorage.setItem(
+      'bookingProgress',
+      sent === undefined || selectedBookingType !== 'initial'
+        ? ''
+        : `${selectedServiceId} ${selectedSlotId}${sent ? ` ${Date.now()}` : ''}`
+    );
   } catch {
     // 瀏覽器不給存時照舊從第一步開始。
   }
@@ -1654,22 +1660,27 @@ async function restoreProgress() {
   const saved = readSession('bookingProgress');
   if (!saved) return;
   const { resumeProgress } = await import('./modules/patient-progress.js');
-  const found = resumeProgress(saved, groupSlotsByDate(availableSlots()));
+  const found = resumeProgress(
+    saved,
+    (all) => groupSlotsByDate(availableSlots(all)),
+    EARLIER_SEND
+  );
   // 載入期間使用者已經自己選了，就以他選的為準。
   if (!found || selectedServiceId !== undefined) return;
   selectedServiceId = found.serviceId;
   selectedSlotId = found.slotId;
   activeSlotDate = found.date;
+  if (found.unsure) unsureSends.set('', -Infinity);
   renderAll();
   renderConfirmation();
   showStep(found.date ? 3 : 2, { focusHeading: false });
   // 接不回時段就停在第二步：說明放在看得到的地方。
-  if (found.date) message(found.text, 'info');
-  else message(found.text, 'error', 'patient-read-status');
+  message(...found.message);
+  if (found.unsure) reveal(found.message[2]);
 }
 
 function restartBooking({ focusHeading = true } = {}) {
-  keepProgress('');
+  keepProgress();
   unsureSends.clear();
   if (apiMode) client?.clearPatientContext?.();
   resetManagedContext();
@@ -2008,7 +2019,7 @@ elements['booking-lookup-results'].addEventListener('click', async (event) => {
   }
   const { typedContact } = returnInvite;
   // 改走回診了：先前留下的初診進度不再帶回。
-  keepProgress('');
+  keepProgress();
   returnInvite = undefined;
   button.disabled = true;
   const context = capturePatientContext(true);
