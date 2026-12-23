@@ -105,7 +105,7 @@ html {
 .patient-body::before {
   background:
     linear-gradient(to bottom, transparent 65%, var(--canvas)),
-    var(--booking-band-image) right top / cover;
+    var(--booking-band-image) right top / max(100%, 120rem);
   content: '';
   height: 26rem;
   inset: 0 0 auto;
@@ -240,6 +240,21 @@ html {
 
 .patient-hero::after {
   content: none;
+}
+
+/* 手機放不下整條底圖，只會剩看不懂的一角。改露出同一張圖右下角那一枝完整的葉子，
+   跟著標題走，上方橫幅多高都看得到。22rem 以下標題右側放不下，就不放。
+   深色主題照舊沒有圖。 */
+@media (max-width: 30rem) {
+  :root {
+    --booking-band-image: none;
+  }
+}
+
+@media (min-width: 22rem) and (max-width: 30rem) {
+  :root:not([data-theme='dark']) .patient-hero {
+    background: url('/assets/booking-band.svg') right bottom / max(100%, 120rem);
+  }
 }
 
 /* 眉題用 forest 而不是金：底圖最暗的一小塊亮度約 0.63，金色小字只有 3.9:1，
@@ -452,11 +467,6 @@ html {
   border-color: var(--forest-dark);
 }
 
-.button-tertiary {
-  background: var(--surface-tint);
-  color: var(--forest-dark);
-}
-
 .booking-back {
   border-color: var(--forest);
 }
@@ -633,6 +643,7 @@ html {
  * ------------------------------------------------------------------ */
 @media (max-width: 48rem) {
   .patient-body::before {
+    background-size: 83.08rem;
     height: 18rem;
   }
 

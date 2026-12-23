@@ -1103,3 +1103,49 @@ test.describe('internal-test booking on a phone', () => {
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);
   });
 });
+
+// 手機標題右側那一枝葉子（booking-band.svg 右下角 108 × 116px）：整枝放得下、不壓到字。
+test('預約頁手機的葉子整枝看得到、不壓到標題與電話；320px 與深色不放', async ({
+  page
+}) => {
+  await page.goto('/booking');
+  await expect(page.locator('.patient-hero h1')).toBeVisible();
+  const measure = () =>
+    page.locator('.patient-hero').evaluate((hero) => {
+      const box = hero.getBoundingClientRect();
+      const beside = (selector: string) => {
+        const range = document.createRange();
+        range.selectNodeContents(hero.querySelector(selector)!);
+        return box.right - range.getBoundingClientRect().right;
+      };
+      const usesBand = (element: Element, pseudo?: string) =>
+        getComputedStyle(element, pseudo).backgroundImage.includes(
+          'booking-band'
+        );
+      return {
+        sprig: usesBand(hero),
+        band: usesBand(document.querySelector('.patient-body')!, '::before'),
+        height: box.height,
+        besideTitle: beside('h1'),
+        besidePhone: beside('.booking-hero-phone')
+      };
+    });
+  for (const width of [360, 375, 390]) {
+    await page.setViewportSize({ width, height: 740 });
+    const hero = await measure();
+    expect(hero.sprig, `${width} 有葉子`).toBe(true);
+    expect(hero.band, `${width} 不留桌機底圖的一角`).toBe(false);
+    expect(hero.height, `${width} 整枝放得下`).toBeGreaterThanOrEqual(116);
+    expect(hero.besideTitle, `${width} 標題`).toBeGreaterThanOrEqual(108);
+    expect(hero.besidePhone, `${width} 電話`).toBeGreaterThanOrEqual(64);
+  }
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await measure()).toMatchObject({ sprig: false, band: false });
+  await page.setViewportSize({ width: 768, height: 1024 });
+  expect(await measure()).toMatchObject({ sprig: false, band: true });
+  await page.setViewportSize({ width: 375, height: 740 });
+  await page.evaluate(() => {
+    document.documentElement.dataset.theme = 'dark';
+  });
+  expect(await measure()).toMatchObject({ sprig: false, band: false });
+});

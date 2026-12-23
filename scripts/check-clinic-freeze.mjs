@@ -95,7 +95,7 @@ export const CLINIC_FREEZE_BASELINE = {
   'apps/web/public/clinic-content.js':
     '196da0ff2abdd3e09622dfafdb9c177b14fc90b34b8e5aac2d02a0afb3f3928f',
   'apps/web/public/clinic-booking.css':
-    '4184df70dffbfbad59924b2ff3647383ad9b6a70b7da11def343cb9b8af6de4b',
+    '7ed518e79933bbd0f8ae8b76382ea8854be3d6b4f7e1f42733631ab1dbc6a225',
   'apps/web/clinic-assets.manifest.json':
     '56bce15f8632fd5309689d953e9a0a92a67e6f9c604120fd4ce32e0151ada633',
   'apps/web/public/clinic-assets/care-aftercare.webp':
