@@ -25,8 +25,10 @@ import {
   type CalendarProjectionRequest,
   type CalendarTakeoverBinding
 } from './calendar-port.js';
+import { CLINIC_COLLECTIONS } from './collections.js';
 
-export const CALENDAR_TAKEOVERS_COLLECTION = 'calendar_event_takeovers';
+export const CALENDAR_TAKEOVERS_COLLECTION =
+  CLINIC_COLLECTIONS.calendarTakeovers;
 
 /** `handled`: the booking's own event was written or removed through the takeover. */
 export type TakeoverOutcome = 'handled' | 'fallthrough';

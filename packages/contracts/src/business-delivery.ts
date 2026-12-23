@@ -176,6 +176,9 @@ export const CreateBusinessExportRequestSchema = z
     }
   );
 
+/** Export id as the server makes it; the only form a path may carry. */
+export const BusinessExportIdSchema = z.string().regex(/^exp_[a-f0-9]{40}$/);
+
 export const RevokeBusinessExportRequestSchema = z
   .object({ idempotencyKey: IdempotencyKeySchema })
   .strict();
@@ -299,6 +302,11 @@ export const BusinessTerminationReceiptSchema = z.discriminatedUnion(
       .strict()
   ]
 );
+
+/** Termination id as the server makes it; the only form a path may carry. */
+export const BusinessTerminationIdSchema = z
+  .string()
+  .regex(/^term_[a-f0-9]{40}$/);
 
 export const BusinessTerminationResponseSchema = z
   .object({
