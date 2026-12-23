@@ -177,6 +177,32 @@ describe('MAINTAINER-ROLE-2026-12-15 system_admin grants', () => {
   });
 });
 
+describe('completion permission (D-006, MAINTAINER-ROLE-2026-12-15)', () => {
+  const COMPLETERS = ['front_desk', 'manager', 'system_admin'];
+
+  it('belongs to the front desk, the manager and the maintainer only', () => {
+    expect(
+      ROLES.filter((role) =>
+        CANDIDATE_ROLE_PERMISSIONS[role].includes('complete_visit')
+      ).sort()
+    ).toEqual(COMPLETERS);
+  });
+
+  it.each(ROLES.map((role) => ({ role, allowed: COMPLETERS.includes(role) })))(
+    'completing a visit as $role: allowed=$allowed',
+    async ({ role, allowed }) => {
+      const decision = createRbacAppointmentPolicy(
+        () => role
+      ).assertCanComplete(context({ verifiedPatientId: 'patient_001' }), {
+        appointmentPatientId: 'patient_001'
+      });
+      if (allowed) await expect(decision).resolves.toBeUndefined();
+      else
+        await expect(decision).rejects.toBeInstanceOf(AuthorizationDeniedError);
+    }
+  );
+});
+
 describe('consultant permissions (DEMO-FOLLOWUP-2026-12-15)', () => {
   const holders = (permission: AccessRequest['permission']) =>
     ROLES.filter((role) =>

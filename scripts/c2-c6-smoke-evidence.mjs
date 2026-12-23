@@ -17,6 +17,10 @@ import {
   isIsolatedC1ProjectId,
   isolatedC1ProjectIdError
 } from './isolated-c1-project-id.mjs';
+import {
+  defaultDatabaseIssues,
+  selectDefaultDatabase
+} from './internal-test-backup-inspect.mjs';
 import { APP_MODULE_PATH } from './nest-module-reachability.mjs';
 
 const root = dirname(dirname(fileURLToPath(import.meta.url)));
@@ -149,9 +153,10 @@ export function assembleC2SmokeEvidence(snapshot) {
 export function assembleC5SmokeEvidence(snapshot) {
   assertIsolatedSliceProjectId(snapshot.projectId, 'C5');
   const databases = firestoreDatabasesFromSnapshot(snapshot) ?? [];
-  const database = databases[0] ?? {};
+  const database = selectDefaultDatabase(databases, snapshot.projectId) ?? {};
   return {
     projectId: snapshot.projectId,
+    firestoreDatabaseName: database.name,
     region: database.locationId,
     enabledApis: enabledApisFromSnapshot(snapshot),
     firestoreType: database.type,
@@ -227,6 +232,13 @@ export function evaluateC5Smoke(evidence) {
   if (!apis.includes('firestore.googleapis.com')) {
     issues.push('C5 must enable firestore.googleapis.com.');
   }
+  issues.push(
+    ...defaultDatabaseIssues(
+      evidence.firestoreDatabaseName,
+      evidence.projectId,
+      'C5'
+    )
+  );
   if (evidence.firestoreType !== 'FIRESTORE_NATIVE') {
     issues.push('C5 Firestore type must be FIRESTORE_NATIVE.');
   }

@@ -34,7 +34,6 @@ export type BusinessTerminationRepositoryPort = Pick<
   'create' | 'get' | 'list' | 'acknowledge' | 'close' | 'cancel'
 >;
 
-const TERMINATION_ID = /^term_[a-f0-9]{40}$/;
 const EXPORT_ID = /^exp_[a-f0-9]{40}$/;
 
 function authorizeTermination(authentication: AuthenticationContext): void {
@@ -92,12 +91,12 @@ export class BusinessTerminationApplicationService {
   }
 
   public async get(
-    terminationId: string,
+    terminationId: string | undefined,
     authentication: AuthenticationContext
   ): Promise<BusinessTerminationResponse> {
     const config = this.enabledConfig();
     authorizeTermination(authentication);
-    if (!TERMINATION_ID.test(terminationId)) throw new NotFoundException();
+    if (terminationId === undefined) throw new NotFoundException();
     const response = await this.repository.get(
       terminationId,
       this.nowUtc(),
@@ -118,14 +117,14 @@ export class BusinessTerminationApplicationService {
   }
 
   public async acknowledge(
-    terminationId: string,
+    terminationId: string | undefined,
     body: unknown,
     reauthenticationToken: string | undefined,
     authentication: AuthenticationContext
   ): Promise<BusinessTerminationResponse> {
     const config = this.enabledConfig();
     authorizeTermination(authentication);
-    if (!TERMINATION_ID.test(terminationId)) throw new NotFoundException();
+    if (terminationId === undefined) throw new NotFoundException();
     const request = BusinessTerminationAcknowledgementRequestSchema.parse(body);
     if (
       request.receiptKind === 'data_return' &&
@@ -156,14 +155,14 @@ export class BusinessTerminationApplicationService {
   }
 
   public async close(
-    terminationId: string,
+    terminationId: string | undefined,
     body: unknown,
     reauthenticationToken: string | undefined,
     authentication: AuthenticationContext
   ): Promise<BusinessTerminationResponse> {
     const config = this.enabledConfig();
     authorizeTermination(authentication);
-    if (!TERMINATION_ID.test(terminationId)) throw new NotFoundException();
+    if (terminationId === undefined) throw new NotFoundException();
     const request = CloseBusinessTerminationRequestSchema.parse(body);
     const now = this.nowUtc();
     const stepUp = await assertSensitive(
@@ -188,14 +187,14 @@ export class BusinessTerminationApplicationService {
   }
 
   public async cancel(
-    terminationId: string,
+    terminationId: string | undefined,
     body: unknown,
     reauthenticationToken: string | undefined,
     authentication: AuthenticationContext
   ): Promise<BusinessTerminationResponse> {
     const config = this.enabledConfig();
     authorizeTermination(authentication);
-    if (!TERMINATION_ID.test(terminationId)) throw new NotFoundException();
+    if (terminationId === undefined) throw new NotFoundException();
     const request = CancelBusinessTerminationRequestSchema.parse(body);
     const now = this.nowUtc();
     const stepUp = await assertSensitive(
