@@ -227,7 +227,17 @@ export async function readOutboxQueueSnapshot(
   const unresolved = await unresolvedFailedJobs(
     invariantStore(db),
     failed
-  ).catch(() => failed);
+  ).catch(() => {
+    console.warn(
+      JSON.stringify({
+        severity: 'WARNING',
+        service: 'internal-test-outbox-worker',
+        event: 'later_success_lookup_failed',
+        errorCode: 'later_success_lookup_failed'
+      })
+    );
+    return failed;
+  });
   // A job that does not decode is not counted as the oldest; the claim
   // isolates it as a dead letter.
   const oldestDoc = oldestDue.docs[0];

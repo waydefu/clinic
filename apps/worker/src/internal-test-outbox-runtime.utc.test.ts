@@ -140,9 +140,18 @@ describe('readOutboxQueueSnapshot failure count', () => {
       }
     });
     const db = { collection: () => query() } as unknown as Firestore;
-    await expect(
-      readOutboxQueueSnapshot(db, VALID_UTC[0]!)
-    ).resolves.toMatchObject({ pending: 2, deadLettered: 2 });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
+    try {
+      await expect(
+        readOutboxQueueSnapshot(db, VALID_UTC[0]!)
+      ).resolves.toMatchObject({ pending: 2, deadLettered: 2 });
+      expect(warn).toHaveBeenCalledOnce();
+      const line = String(warn.mock.calls[0]?.[0]);
+      expect(line).toContain('later_success_lookup_failed');
+      expect(line).not.toContain('synthetic');
+    } finally {
+      warn.mockRestore();
+    }
   });
 });
 
