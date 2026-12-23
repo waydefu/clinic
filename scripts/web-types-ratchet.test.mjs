@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import {
+  baselineFailure,
   compareTypeErrors,
   countTypeErrors,
   coverageProblems,
@@ -39,6 +40,31 @@ describe('web type ratchet', () => {
       worse: [],
       better: []
     });
+  });
+
+  it('fails while the baseline is higher than the real count', () => {
+    const fixed = compareTypeErrors({ 'a.js': 1 }, { 'a.js': 21 });
+    expect(baselineFailure(fixed)).toBe('stale');
+    // A file that was cleaned or deleted has to leave the baseline too.
+    expect(baselineFailure(compareTypeErrors({}, { 'gone.js': 1 }))).toBe(
+      'stale'
+    );
+    expect(baselineFailure(fixed, { updated: true })).toBeUndefined();
+  });
+
+  it('--update never excuses a file that grew', () => {
+    const mixed = compareTypeErrors(
+      { 'a.js': 1, 'b.js': 2 },
+      { 'a.js': 2, 'b.js': 1 }
+    );
+    expect(baselineFailure(mixed)).toBe('worse');
+    expect(baselineFailure(mixed, { updated: true })).toBe('worse');
+  });
+
+  it('passes only when every count equals its baseline', () => {
+    expect(
+      baselineFailure(compareTypeErrors({ 'a.js': 2 }, { 'a.js': 2 }))
+    ).toBeUndefined();
   });
 
   it('reports syntax errors, which hide every type error', () => {

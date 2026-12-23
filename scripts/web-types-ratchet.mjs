@@ -32,6 +32,15 @@ export function compareTypeErrors(counts, baseline) {
   };
 }
 
+/**
+ * 基準要剛好等於現況：變多是新債；變少而沒調低，下一個 PR 就能把修好的錯誤
+ * 加回來而不被發現。--update 只會調低，所以更新後只剩「變多」會失敗。
+ */
+export function baselineFailure({ worse, better }, { updated = false } = {}) {
+  if (worse.length > 0) return 'worse';
+  return better.length > 0 && !updated ? 'stale' : undefined;
+}
+
 /** 語法錯誤（TS1xxx，以及 .js 裡的 TypeScript 語法 TS8xxx）會讓 tsc 不做型別檢查，其他檔的錯誤全部消失，所以一律算失敗。 */
 export function syntaxErrors(output) {
   return output
