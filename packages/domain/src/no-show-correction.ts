@@ -28,9 +28,8 @@ import {
 } from './idempotency.js';
 import { assertUtcTimestamp } from './timestamp.js';
 
-// Staff-only (manager). Deliberately NOT re-exported from index.ts: the
-// browser's vendored index.js is loaded by the patient page, which is held to
-// a transfer budget. Import via '@beauessence/domain/no-show-correction'.
+// Staff-only. Re-exported from index.ts like the other planners; there is no
+// separate '@beauessence/domain/no-show-correction' entry point.
 
 /**
  * C-03: a manager restores a `no_show` appointment to `confirmed` or `arrived`.

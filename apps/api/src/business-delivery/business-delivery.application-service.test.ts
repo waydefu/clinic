@@ -423,7 +423,7 @@ describe('acknowledge', () => {
   it('answers 404 for an unknown milestone', async () => {
     await expect(
       service('2030-10-20T00:00:00.000Z').acknowledge(
-        'trial',
+        undefined,
         body,
         'fresh',
         staff(OWNER_ROLE)

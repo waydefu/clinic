@@ -107,6 +107,8 @@ const DYNAMIC_IMPORT_SPECIFIER = new RegExp(
   `\\bimport${JS_GAP}\\(${JS_GAP}(['"])(\\.[^'"]+\\.js)\\1${JS_GAP}\\)`,
   'g'
 );
+// 任何 import()，包含上面讀不出目標的寫法（變數、樣板字串、root-absolute 路徑）。
+const ANY_DYNAMIC_IMPORT = new RegExp(`(?<![.\\w$])import${JS_GAP}\\(`, 'g');
 // HTML 只用 root-absolute 參照子資源（build 會把它們改寫成雜湊檔名）。
 const HTML_REFERENCE = /\b(?:src|href)="(\/[^"#?]+)"/g;
 // `<meta property="og:image">` 刻意不在 HTML_REFERENCE 裡——`content=` 不是
@@ -384,6 +386,86 @@ export function planDeferredBusinessAssetReport(
   };
 }
 
+const UNBUDGETED_LIST =
+  'apps/web/deferred-asset-budget.json 的 unbudgetedDynamicImports';
+
+/**
+ * 每個用 import() 載入的模組都要有人看著：不是在頁面初始載入裡、就是在某個延後
+ * 載入的桶裡，兩者都不是就要列在具名的例外清單並寫理由。少了這一步，新增一個
+ * 登入後就下載的模組不會讓任何數字變動，這道檢查會一直是綠的。
+ *
+ * 這裡只保證「看得見」，不訂上限；上限要先實測並登記在決策登記簿。
+ *
+ * @param budgeted 已經算進某個桶的 dist 路徑
+ * @param exemptions 來源檔名 → 理由
+ */
+export function planDynamicImportReport(
+  files,
+  assetManifest,
+  { budgeted = new Set(), exemptions } = {}
+) {
+  const sourceByBuiltPath = new Map(
+    Object.entries(isPlainRecord(assetManifest) ? assetManifest : {}).map(
+      ([source, builtPath]) => [builtPath, source]
+    )
+  );
+  const sourceOf = (path) => sourceByBuiltPath.get(path) ?? path;
+
+  const violations = [];
+  const unreadable = new Set();
+  const importers = new Map();
+  for (const entryPath of files.keys()) {
+    if (extensionOf(entryPath) !== '.html') continue;
+    const initial = resourceClosure(entryPath, files).reached;
+    const { reached } = resourceClosure(entryPath, files, {
+      includeDynamicImports: true
+    });
+    for (const path of reached) {
+      if (extensionOf(path) !== '.js') continue;
+      const content = String(files.get(path));
+      const targets = [...content.matchAll(DYNAMIC_IMPORT_SPECIFIER)].map(
+        (match) => posix.normalize(posix.join(posix.dirname(path), match[2]))
+      );
+      if ([...content.matchAll(ANY_DYNAMIC_IMPORT)].length > targets.length)
+        unreadable.add(sourceOf(path));
+      for (const target of targets) {
+        if (initial.has(target) || budgeted.has(target)) continue;
+        const source = sourceOf(target);
+        if (!importers.has(source)) importers.set(source, new Set());
+        importers.get(source).add(sourceOf(path));
+      }
+    }
+  }
+
+  for (const source of [...unreadable].sort()) {
+    violations.push(
+      `${source}: 有一個 import() 看不出要載入哪個檔。請改成單純的相對路徑字串，例如 import('./modules/x.js')，下載量檢查才看得到它。`
+    );
+  }
+  if (!isPlainRecord(exemptions)) {
+    violations.push(`找不到 ${UNBUDGETED_LIST}（來源檔名對理由的物件）。`);
+  }
+  const reasons = isPlainRecord(exemptions) ? exemptions : {};
+  for (const source of [...importers.keys()].sort()) {
+    if (Object.hasOwn(reasons, source)) continue;
+    violations.push(
+      `${source}: 由 ${[...importers.get(source)].sort().join('、')} 用 import() 載入，但沒有任何下載量上限算到它。` +
+        `登記方法：在 ${UNBUDGETED_LIST} 加一行 "${source}": "什麼時候會下載、為什麼先不訂上限"。` +
+        '如果它很大、或一打開頁面就會下載，請改為訂上限：先實測大小，並寫進決策登記簿。'
+    );
+  }
+  for (const [source, reason] of Object.entries(reasons)) {
+    if (!importers.has(source)) {
+      violations.push(
+        `${source}: 已經不需要列在 ${UNBUDGETED_LIST}（沒有人用 import() 載入它，或已經有上限算到它），請刪掉這一行。`
+      );
+    } else if (typeof reason !== 'string' || reason.trim() === '') {
+      violations.push(`${source}: 在 ${UNBUDGETED_LIST} 裡沒有寫理由。`);
+    }
+  }
+  return { targets: [...importers.keys()].sort(), violations };
+}
+
 // 進入點掛載模組的方式，以及 build 注入的 preload 宣告。
 const MODULE_SCRIPT = /<script\s+type="module"\s+src="(\/[^"]+\.js)"/g;
 const MODULE_PRELOAD = /<link\s+rel="modulepreload"\s+href="(\/[^"]+)"/g;
@@ -523,7 +605,15 @@ export function planBudgetReport(
         `${entry.path}: 預算沒有 justification。請寫明這些數字是怎麼來的（實測值？刻意的上限？調整過的理由？）。`
       );
     }
+    const requireNumber = (budget, label) => {
+      if (Number.isFinite(budget) && budget >= 0) return true;
+      violations.push(
+        `${entry.path}: ${label} 的上限必須是 0 以上的數字，現在是 ${JSON.stringify(budget)}；不是數字的上限永遠不會被超過。`
+      );
+      return false;
+    };
     for (const { resourceType, budget } of entry.budget.resourceSizes ?? []) {
+      if (!requireNumber(budget, `resourceSizes 的 ${resourceType}`)) continue;
       const actualKib = (entry.sizes.get(resourceType) ?? 0) / KIB;
       if (actualKib > budget) {
         violations.push(
@@ -532,6 +622,7 @@ export function planBudgetReport(
       }
     }
     for (const { resourceType, budget } of entry.budget.resourceCounts ?? []) {
+      if (!requireNumber(budget, `resourceCounts 的 ${resourceType}`)) continue;
       const actual = entry.counts.get(resourceType) ?? 0;
       if (actual > budget) {
         violations.push(
@@ -541,7 +632,10 @@ export function planBudgetReport(
     }
     // 往返深度：位元組與請求數都看不見它，但它決定「多久之後才開始執行」。
     const depthBudget = entry.budget.moduleGraph?.maxDiscoveryDepth;
-    if (depthBudget !== undefined) {
+    if (
+      depthBudget !== undefined &&
+      requireNumber(depthBudget, 'moduleGraph.maxDiscoveryDepth')
+    ) {
       const { maxDepth, unpreloaded } = entry.moduleGraph;
       if (maxDepth > depthBudget) {
         violations.push(
@@ -759,8 +853,23 @@ async function main() {
     ['Business tab', businessReport],
     ['Staff step-up', stepUpReport]
   ];
+  const dynamicReport = planDynamicImportReport(files, assetManifest, {
+    budgeted: new Set([
+      ...[
+        ...CALENDAR_SESSION_ASSET_SOURCES,
+        ...CALENDAR_ON_DEMAND_ASSET_SOURCES,
+        ...CALENDAR_NOTICES_ASSET_SOURCES,
+        ...SIGN_IN_ASSET_SOURCES,
+        ...BUSINESS_TAB_ASSET_SOURCES,
+        ...STAFF_STEP_UP_ASSET_SOURCES
+      ].map((source) => assetManifest?.[source]),
+      ...deferredReports.flatMap(([, { resources }]) => resources)
+    ]),
+    exemptions: deferredBudget?.unbudgetedDynamicImports
+  });
   const violations = [
     ...pageViolations,
+    ...dynamicReport.violations,
     ...calendarReport.violations,
     ...onDemandReport.violations,
     ...noticesReport.violations,
@@ -801,6 +910,10 @@ async function main() {
       for (const resource of deferredReport.resources)
         console.log(`  ${resource}`);
     }
+    console.log(
+      `\n用 import() 載入、沒有上限的模組（${dynamicReport.targets.length} 個）`
+    );
+    for (const source of dynamicReport.targets) console.log(`  ${source}`);
   }
 
   if (violations.length > 0) {

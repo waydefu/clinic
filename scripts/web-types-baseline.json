@@ -1,9 +1,9 @@
 {
-  "apps/web/public/admin-bootstrap.js": 180,
+  "apps/web/public/admin-bootstrap.js": 148,
   "apps/web/public/clinic-site.js": 3,
-  "apps/web/public/modules/api-client.js": 12,
+  "apps/web/public/modules/api-client.js": 6,
   "apps/web/public/modules/business-reauth.js": 1,
-  "apps/web/public/modules/business-view.js": 25,
+  "apps/web/public/modules/business-view.js": 20,
   "apps/web/public/modules/confirm-dialog.js": 3,
   "apps/web/public/modules/consultant-ui.js": 10,
   "apps/web/public/modules/daily-notice.js": 3,
@@ -19,5 +19,5 @@
   "apps/web/public/patient-app.js": 126,
   "apps/web/public/theme.js": 3,
   "apps/web/src/calendar-pilot-boot.js": 4,
-  "apps/web/src/calendar-pilot-entry.js": 9
+  "apps/web/src/calendar-pilot-entry.js": 8
 }
