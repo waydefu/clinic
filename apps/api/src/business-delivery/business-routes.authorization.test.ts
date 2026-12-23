@@ -372,8 +372,8 @@ describe('business-delivery routes: authentication', () => {
 describe('business-delivery routes: role authorization', () => {
   // BD-POLICY-2026-09-29 as amended by MAINTAINER-ROLE-2026-12-15: the
   // manager and the system_admin maintainer hold every business permission
-  // except confirming launch and final payment and, by the owner's 2026-12-23
-  // answer, permanent deletion and legal hold. Those stay manager-only.
+  // except confirming launch and final payment and, by OWNER-CONFIRM-2026-12-23,
+  // permanent deletion and legal hold. Those stay manager-only.
   // Pinned literally: reading the table back would pass if it were widened.
   const MANAGER_ONLY = [
     'acknowledge_business_milestone',

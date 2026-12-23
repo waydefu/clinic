@@ -213,8 +213,8 @@ accountable owner 依 D-014 必須是具醫事人員身分者。這一條與「�
   拒絕登入；名單為空時沒有維護者。
 - **營運權限**：`manager` 的全部權限，**除了**兩項只有 `manager` 能做的：
   `acknowledge_business_milestone`（確認正式上線與尾款），以及
-  `delete_or_hold_patient_records`（永久刪除病患資料、設定或解除法律保全；負責人
-  2026-12-23）。其餘包含 `correct_no_show` 與商務交付的讀取、匯出、封存、復原、
+  `delete_or_hold_patient_records`（永久刪除病患資料、設定或解除法律保全；
+  `OWNER-CONFIRM-2026-12-23`）。其餘包含 `correct_no_show` 與商務交付的讀取、匯出、封存、復原、
   待永久刪除清單與終止。稽核紀錄任何角色都不能刪除。
 
 | 日曆動作 | 管理者 | 櫃檯 | 維護者 |

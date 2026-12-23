@@ -192,7 +192,7 @@ describe('BusinessRetentionApplicationService authorization', () => {
     expect(POLICY.retention).toEqual({ recoverableDays: 30 });
   });
 
-  // Owner, 2026-12-23: permanent deletion and legal hold are the manager's alone.
+  // OWNER-CONFIRM-2026-12-23: permanent deletion and legal hold are the manager's alone.
   describe('permanent deletion and legal hold', () => {
     const deletion = { ...patientRequest, reasonCode: 'patient_request' };
     const holding = { ...patientRequest, hold: true, reasonCode: 'other' };

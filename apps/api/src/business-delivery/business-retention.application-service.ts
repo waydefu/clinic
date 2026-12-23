@@ -59,7 +59,7 @@ function authorizeRetention(authentication: AuthenticationContext): void {
   });
 }
 
-/** Permanent deletion and legal hold: manager only (owner, 2026-12-23). */
+/** Permanent deletion and legal hold: manager only (OWNER-CONFIRM-2026-12-23). */
 function authorizeDeletionOrHold(authentication: AuthenticationContext): void {
   const role: unknown = authentication.actorRole;
   if (!isRole(role)) throw new AuthorizationDeniedError();

@@ -297,7 +297,7 @@
           "blocks": "public_production_route"
         }
       ],
-      "note": "CP-05：封存與復原限 manager 與 system_admin；永久刪除、設定與解除 legal hold 只限 manager（負責人 2026-12-23）；未永久刪除的封存病患可不限期復原，30 天只開啟人工刪除審理，不會自動永久刪除；永久刪除仍需重新驗證、無 legal hold 並逐層清除。2026-10-30 的系統入口只能封存，不取得復原或刪除權。"
+      "note": "CP-05：封存與復原限 manager 與 system_admin；永久刪除、設定與解除 legal hold 只限 manager（OWNER-CONFIRM-2026-12-23）；未永久刪除的封存病患可不限期復原，30 天只開啟人工刪除審理，不會自動永久刪除；永久刪除仍需重新驗證、無 legal hold 並逐層清除。2026-10-30 的系統入口只能封存，不取得復原或刪除權。"
     },
     "business_delivery_termination": {
       "permissions": ["manage_business_termination"],

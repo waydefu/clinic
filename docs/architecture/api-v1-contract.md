@@ -78,8 +78,8 @@ Roles (MAINTAINER-ROLE-2026-12-15): `manager` and `system_admin` read usage
 and milestones and run exports, retention and termination; only `manager`
 acknowledges a milestone (launch confirmation and final payment), corrects
 the launch date, or calls `retention/permanent-delete` and
-`retention/legal-hold` (owner, 2026-12-23; `system_admin` gets 403). A launch
-date correction needs the version read, a reason and fresh re-authentication,
+`retention/legal-hold` (OWNER-CONFIRM-2026-12-23; `system_admin` gets 403).
+A launch date correction needs the version read, a reason and fresh re-authentication,
 keeps the first confirmation, and is refused with
 `LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED` once the final payment is confirmed
 (BUSINESS-CORRECTIONS-2026-12-23).

@@ -162,7 +162,7 @@ describe('MAINTAINER-ROLE-2026-12-15 system_admin grants', () => {
     expect(access('manager', 'acknowledge_business_milestone')).not.toThrow();
   });
 
-  it('keeps permanent deletion and legal hold manager-only (owner, 2026-12-23)', () => {
+  it('keeps permanent deletion and legal hold manager-only (OWNER-CONFIRM-2026-12-23)', () => {
     expect(
       ROLES.filter((role) =>
         CANDIDATE_ROLE_PERMISSIONS[role].includes(

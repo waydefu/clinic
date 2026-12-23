@@ -628,7 +628,7 @@ export function createBusinessWriteRunner({
 export const MILESTONE_NOT_FOR_MAINTAINER = '這一步由診所主管確認。';
 
 /** 確認正式上線與尾款、永久刪除、法律保全只有主管；維護者（system_admin）
- * 只能看（MAINTAINER-ROLE-2026-12-15、負責人 2026-12-23；伺服器同樣拒絕）。 */
+ * 只能看（MAINTAINER-ROLE-2026-12-15、OWNER-CONFIRM-2026-12-23；伺服器同樣拒絕）。 */
 export function managerMay(role) {
   return role !== 'system_admin';
 }
