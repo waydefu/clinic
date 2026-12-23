@@ -88,9 +88,9 @@ export const E2E_GROUPS = {
 // verify.yml 的 matrix 與 outputs（check:e2e-groups 會列出缺哪幾行）。
 export const E2E_SPLITS = {
   'auth-rbac': { chromium: 1, webkit: 2 },
-  appointments: { chromium: 2, webkit: 3 },
-  'patient-portal': { chromium: 2, webkit: 3 },
-  phone: { chromium: 1, webkit: 1 }
+  appointments: { chromium: 2, webkit: 4 },
+  'patient-portal': { chromium: 2, webkit: 5 },
+  phone: { chromium: 1, webkit: 2 }
 };
 
 // `rules` job（Firestore Emulator）的片數，用 Vitest 內建的 `--shard` 依檔案分。

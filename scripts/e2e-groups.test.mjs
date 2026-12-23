@@ -269,14 +269,14 @@ describe('splitting a group into shards', () => {
   });
 
   it('passes Playwright the engine, the shard and the whole group', () => {
-    expect(argsFor('appointments-webkit-2of3')).toEqual([
+    expect(argsFor('appointments-webkit-2of4')).toEqual([
       '--project=webkit',
-      '--shard=2/3',
+      '--shard=2/4',
       ...filesFor('appointments')
     ]);
     expect(argsFor('ui')).toEqual(filesFor('ui'));
     expect(argsFor('appointments')).toBeNull();
-    expect(browsersFor('appointments-webkit-2of3')).toEqual(['webkit']);
+    expect(browsersFor('appointments-webkit-2of4')).toEqual(['webkit']);
     expect(browsersFor('appointments-chromium-1of2')).toEqual(['chromium']);
   });
 });
@@ -475,6 +475,11 @@ describe('critical workflow browser and retry policy', () => {
         config.projects.find((project) => project.name === 'webkit').testMatch
       ).toEqual(WEBKIT_SPECS.map((spec) => `**/${spec}`));
       expect(config.retries).toBe(1);
+      // Measured in CI: four workers help Chromium, not WebKit.
+      expect(config.workers).toBe(4);
+      expect(
+        config.projects.find((project) => project.name === 'webkit').workers
+      ).toBe(2);
       // E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08: flaky tests are failed by the
       // allowance reporter instead, which must stay the last CI reporter.
       expect(config.failOnFlakyTests).toBe(false);

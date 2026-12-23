@@ -156,17 +156,21 @@ jobs:
       auth-rbac-webkit-2of2: ${{ steps.e2e.outputs.auth-rbac-webkit-2of2 }}
       appointments-chromium-1of2: ${{ steps.e2e.outputs.appointments-chromium-1of2 }}
       appointments-chromium-2of2: ${{ steps.e2e.outputs.appointments-chromium-2of2 }}
-      appointments-webkit-1of3: ${{ steps.e2e.outputs.appointments-webkit-1of3 }}
-      appointments-webkit-2of3: ${{ steps.e2e.outputs.appointments-webkit-2of3 }}
-      appointments-webkit-3of3: ${{ steps.e2e.outputs.appointments-webkit-3of3 }}
+      appointments-webkit-1of4: ${{ steps.e2e.outputs.appointments-webkit-1of4 }}
+      appointments-webkit-2of4: ${{ steps.e2e.outputs.appointments-webkit-2of4 }}
+      appointments-webkit-3of4: ${{ steps.e2e.outputs.appointments-webkit-3of4 }}
+      appointments-webkit-4of4: ${{ steps.e2e.outputs.appointments-webkit-4of4 }}
       patient-portal-chromium-1of2: ${{ steps.e2e.outputs.patient-portal-chromium-1of2 }}
       patient-portal-chromium-2of2: ${{ steps.e2e.outputs.patient-portal-chromium-2of2 }}
-      patient-portal-webkit-1of3: ${{ steps.e2e.outputs.patient-portal-webkit-1of3 }}
-      patient-portal-webkit-2of3: ${{ steps.e2e.outputs.patient-portal-webkit-2of3 }}
-      patient-portal-webkit-3of3: ${{ steps.e2e.outputs.patient-portal-webkit-3of3 }}
+      patient-portal-webkit-1of5: ${{ steps.e2e.outputs.patient-portal-webkit-1of5 }}
+      patient-portal-webkit-2of5: ${{ steps.e2e.outputs.patient-portal-webkit-2of5 }}
+      patient-portal-webkit-3of5: ${{ steps.e2e.outputs.patient-portal-webkit-3of5 }}
+      patient-portal-webkit-4of5: ${{ steps.e2e.outputs.patient-portal-webkit-4of5 }}
+      patient-portal-webkit-5of5: ${{ steps.e2e.outputs.patient-portal-webkit-5of5 }}
       mobile: ${{ steps.e2e.outputs.mobile }}
       phone-chromium: ${{ steps.e2e.outputs.phone-chromium }}
-      phone-webkit: ${{ steps.e2e.outputs.phone-webkit }}
+      phone-webkit-1of2: ${{ steps.e2e.outputs.phone-webkit-1of2 }}
+      phone-webkit-2of2: ${{ steps.e2e.outputs.phone-webkit-2of2 }}
       accessibility: ${{ steps.e2e.outputs.accessibility }}
       ui: ${{ steps.e2e.outputs.ui }}
     strategy:
@@ -178,17 +182,21 @@ jobs:
           - auth-rbac-webkit-2of2
           - appointments-chromium-1of2
           - appointments-chromium-2of2
-          - appointments-webkit-1of3
-          - appointments-webkit-2of3
-          - appointments-webkit-3of3
+          - appointments-webkit-1of4
+          - appointments-webkit-2of4
+          - appointments-webkit-3of4
+          - appointments-webkit-4of4
           - patient-portal-chromium-1of2
           - patient-portal-chromium-2of2
-          - patient-portal-webkit-1of3
-          - patient-portal-webkit-2of3
-          - patient-portal-webkit-3of3
+          - patient-portal-webkit-1of5
+          - patient-portal-webkit-2of5
+          - patient-portal-webkit-3of5
+          - patient-portal-webkit-4of5
+          - patient-portal-webkit-5of5
           - mobile
           - phone-chromium
-          - phone-webkit
+          - phone-webkit-1of2
+          - phone-webkit-2of2
           - accessibility
           - ui
     steps:
