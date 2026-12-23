@@ -218,6 +218,9 @@ describe('evaluateInternalPreproduction', () => {
     );
     expect(result.ok).toBe(false);
     expect(result.issues).toEqual([expect.stringMatching(/no READY backup/)]);
+    expect(result.humanBlockers.join('\n')).toMatch(
+      /READY backup within 48 hours.*only if the schedule itself is missing/
+    );
   });
 
   it('fails closed when the migration section holds no collections', () => {
