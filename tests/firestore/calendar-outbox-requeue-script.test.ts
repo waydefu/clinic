@@ -10,7 +10,8 @@ import { InMemoryCalendar } from '../../apps/worker/src/calendar-port.js';
 import {
   APPOINTMENTS_COLLECTION,
   OUTBOX_COLLECTION,
-  OutboxProcessor
+  OutboxProcessor,
+  PATIENTS_COLLECTION
 } from '../../apps/worker/src/outbox-processor.js';
 import {
   LOCAL_FIREBASE_PROJECT_ID,
@@ -53,7 +54,13 @@ afterAll(async () => {
 });
 
 beforeEach(async () => {
-  for (const collection of [OUTBOX_COLLECTION, APPOINTMENTS_COLLECTION])
+  // An archived patient_001 left by another file would turn the job into a
+  // removal, which succeeds instead of failing.
+  for (const collection of [
+    OUTBOX_COLLECTION,
+    APPOINTMENTS_COLLECTION,
+    PATIENTS_COLLECTION
+  ])
     await Promise.all(
       (await db.collection(collection).listDocuments()).map((document) =>
         document.delete()
