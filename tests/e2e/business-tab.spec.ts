@@ -1836,6 +1836,7 @@ test.describe('商務與驗收工作區', () => {
       token: string | undefined;
     }> = [];
     let refuseCancel = true;
+    let loseCancel = true;
     await page.route('**/v1/business-delivery/**', async (route) => {
       const request = route.request();
       const path = new URL(request.url()).pathname;
@@ -1867,6 +1868,11 @@ test.describe('商務與驗收工作區', () => {
               reasonCode: body.reasonCode
             }
           });
+          // 伺服器其實已經取消，只是回應沒收到。
+          if (loseCancel) {
+            loseCancel = false;
+            return route.abort('connectionfailed');
+          }
           return json(route, view(cases[0]!));
         }
         // 別的分頁同時先開了一張：這一次被擋。
@@ -1926,10 +1932,8 @@ test.describe('商務與驗收工作區', () => {
     );
     await expect(cancel).toBeVisible();
 
+    // 回應掉了：重讀以後個案與開案表單都照伺服器的實際狀態。
     await cancel.click();
-    await expect(section).toContainText(
-      '終止通知已取消（通知日 2026-10-01）。'
-    );
     await expect(section).toContainText('取消原因：開錯了（');
     await expect(cancel).toBeHidden();
     await expect(

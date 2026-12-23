@@ -460,7 +460,12 @@ export class FirestoreBusinessTerminationRepository {
       const previous = replay<BusinessTerminationResponse>(existingLog!, hash);
       if (previous.found) {
         if (!existingRecord!.exists) throw new ConflictError();
-        return { ...previous.result, replayed: true };
+        // Cancelled since: the first answer would name a notice that is not
+        // running any more.
+        const current = readTermination(existingRecord!);
+        return current.state === 'cancelled'
+          ? view(current, command.now, true)
+          : { ...previous.result, replayed: true };
       }
       if (existingRecord!.exists) throw new ConflictError();
       if (command.noticeDate !== taipeiCalendarDateOf(command.now)) {

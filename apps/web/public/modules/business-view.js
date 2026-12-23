@@ -1884,7 +1884,8 @@ export function initializeBusinessView({
           responseLabel: () => done(`（通知日 ${day}）`, kind)
         }
       );
-      if (result) void loadTerminationList();
+      // 沒收到回應時也可能已經成立，開案表單要不要出現看清單。
+      if (result !== undefined) void loadTerminationList();
       // undefined＝另一筆寫入進行中，這次沒有開始；不可重讀而讓那一筆的對象失效。
       // 登記沒成功時也不重讀，填好的內容留著再按一次。等待期間換看另一案時，不把
       // 畫面拉回來。

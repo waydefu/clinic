@@ -1170,6 +1170,21 @@ describe('one termination notice at a time', () => {
     ).toEqual(expect.arrayContaining(['cancelled', 'termination_pending']));
   });
 
+  it('answers a repeated opening request with the cancelled case, not the old success', async () => {
+    const command = createTerminationCommand();
+    const created = await terminations.create(command);
+    await terminations.cancel(cancelCommand(created.terminationId));
+    expect(await terminations.create(command)).toMatchObject({
+      terminationId: created.terminationId,
+      state: 'cancelled',
+      version: 2,
+      replayed: true
+    });
+    expect(
+      (await db.collection(TERMINATION_COLLECTIONS.records).get()).size
+    ).toBe(1);
+  });
+
   it('refuses to cancel once the return started, whatever version was read', async () => {
     const created = await open('termination-started-000001');
     await terminations.acknowledge(await returnReceipt(created.terminationId));
