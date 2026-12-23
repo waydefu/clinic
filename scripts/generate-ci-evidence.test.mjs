@@ -11,7 +11,7 @@ import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
 import { MAX_ALLOWED_PER_RUN } from './e2e-flaky-allowance.mjs';
-import { e2eJobs } from './e2e-groups.mjs';
+import { e2eJobs, firestoreShards } from './e2e-groups.mjs';
 import {
   createCiEvidence,
   renderCiEvidenceSummary,
@@ -235,6 +235,18 @@ describe('E2E job results', () => {
       jobs.e2e.strategy.matrix.group
     );
   });
+});
+
+// `rules` 沒有逐片回報，所以每一片「真的跑自己那一片」由這裡釘住：兩片都跑同一半
+// 時，兩個 job 一樣會是綠燈。
+it('runs each Firestore shard exactly once', () => {
+  const { rules } = parse(
+    readFileSync('.github/workflows/verify.yml', 'utf8')
+  ).jobs;
+  expect(rules.strategy.matrix).toEqual({ shard: firestoreShards() });
+  const step = rules.steps.find(({ run }) => run?.includes('test:rules'));
+  expect(step.env).toEqual({ SHARD: '${{ matrix.shard }}' });
+  expect(step.run).toBe('pnpm test:rules "--shard=${SHARD/of//}"');
 });
 
 // `SCM-R01` 的整個重點：required evidence 消費的必須是**這一個 commit** 的 SAST

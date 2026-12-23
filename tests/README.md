@@ -23,7 +23,7 @@ sibling write.
 `tests/e2e/phone-matrix.spec.ts` walks the booking page, the workbench and the
 calendar review page through their state list (`docs/design/art-layout-standard.md`
 §4.3) at 320×568, 390×664, 390×844, 600×900, 1024×768 and 667×375, in Chromium
-and WebKit (CI group `e2e-phone`), and measures six checks in every cell. A cell
+and WebKit (CI jobs `e2e-phone-*`), and measures six checks in every cell. A cell
 that passes is asserted to pass. A cell that does not yet pass is registered in
 `tests/e2e/support/phone-matrix-debt.json` (NOT_YET) with its owning package,
 date and the exact findings; the matrix asserts it still fails in exactly that

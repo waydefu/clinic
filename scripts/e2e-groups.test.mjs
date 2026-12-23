@@ -324,14 +324,19 @@ describe('the real workflow', () => {
     );
   });
 
-  it('turns red when a matrix job is excluded instead of deleted', () => {
+  it.each([
+    ['right after the list', '          - 2of2\n', '$&EXCLUDE'],
+    ['after a comment', '          - 2of2\n', '$&        # why\nEXCLUDE'],
+    ['after a blank line', '          - 2of2\n', '$&\nEXCLUDE'],
+    ['before the list', '        shard:\n', 'EXCLUDE$&']
+  ])('turns red when a shard is excluded %s', (_label, anchor, insert) => {
     const excluded = workflow.replace(
-      '          - ui\n',
-      '          - ui\n        exclude:\n          - group: ui\n'
+      anchor,
+      insert.replace('EXCLUDE', '        exclude:\n          - shard: 2of2\n')
     );
     expect(excluded).not.toBe(workflow);
     expect(failuresIn(excluded)).toContain(
-      'Could not read the E2E matrix from .github/workflows/verify.yml'
+      'Could not read the Firestore shard matrix from .github/workflows/verify.yml'
     );
   });
 

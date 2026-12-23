@@ -127,7 +127,7 @@ jobs:
         run: pnpm test:rules "--shard=${SHARD/of//}"
 
   # E2E 依「壞掉的時候你會想找誰」拆成數組平行執行，PR 上因此看到的是
-  # `e2e-auth-rbac`、`e2e-mobile` 這種名字，而不是一個要等二十分鐘才知道
+  # `e2e-auth-rbac-chromium`、`e2e-mobile` 這種名字，而不是一個要等二十分鐘才知道
   # 是什麼壞掉的 `e2e`。
   #
   # 兩個組態決定了這次拆分有沒有意義，改動前請先讀懂：

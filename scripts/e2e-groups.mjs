@@ -9,8 +9,8 @@ export { WEBKIT_SPECS };
 
 // E2E 從單一 job 拆成多組之後，多了一個單一 job 不會有的失敗模式：**新增的 spec
 // 沒有被分進任何一組，於是不再執行，而 CI 仍然全綠**。漏跑的測試比紅叉危險，因為
-// 它看起來像通過。這份清單因此是分組的唯一真實來源——workflow 用 `--files` 從這裡
-// 取檔案列表，這個 gate 再反過來驗證三件事對得起來：
+// 它看起來像通過。這份清單因此是分組的唯一真實來源——workflow 用 `--args` 從這裡
+// 取 Playwright 參數，這個 gate 再反過來驗證三件事對得起來：
 //   1. tests/e2e 下每一支 spec 都剛好屬於一組；
 //   2. 清單裡的每個檔案都真的存在（改名不會靜靜地少跑一組）；
 //   3. verify.yml 的 matrix 與這裡算出的 job 清單一致（不會少跑一組或一片）。
@@ -23,7 +23,7 @@ export const SPEC_DIRECTORY = 'tests/e2e';
 export const WORKFLOW = '.github/workflows/verify.yml';
 
 // 分組依據是「壞掉的時候你會想找誰」，不是檔案大小。組名會直接成為 PR 上的
-// check 名稱（`e2e-<group>`），所以它同時是給人看的標籤。
+// check 名稱的開頭（`e2e-<group>…`，切片的組後面再接引擎與第幾片），所以它同時是給人看的標籤。
 // 例外：calendar-pilot-correction 與 workbench-followup 放在 auth-rbac，是 appointments
 // 還沒切片、常撞到 20 分鐘 job 上限時搬過去的（2026-12-22）。
 export const E2E_GROUPS = {
@@ -155,9 +155,10 @@ export function argsFor(name, groups = E2E_GROUPS) {
 }
 
 // verify.yml 的 matrix 寫成 `group:` 後面接一串 `- <name>`。只讀那一段，不引入
-// YAML 相依：這個 gate 需要知道的僅僅是有哪些 job 真的會被執行。清單後面接
-// `exclude:`／`include:` 會改變實際執行的內容，因此當成讀不到，不猜。
+// YAML 相依：這個 gate 需要知道的僅僅是有哪些 job 真的會被執行。檔案裡任何
+// 一處 `exclude:`／`include:` 都會改變實際執行的內容，因此當成讀不到，不猜。
 export function matrixGroupsIn(workflowText, key = 'group') {
+  if (/^\s*(?:exclude|include):/m.test(workflowText)) return null;
   const lines = workflowText.split(/\r?\n/);
   const start = lines.findIndex(
     (line) => /^\s*([\w-]+):\s*$/.exec(line)?.[1] === key
@@ -165,16 +166,11 @@ export function matrixGroupsIn(workflowText, key = 'group') {
   if (start === -1) return null;
 
   const groups = [];
-  let next = '';
   for (const line of lines.slice(start + 1)) {
     const match = /^\s*-\s*([\w-]+)\s*$/.exec(line);
-    if (match === null) {
-      next = line;
-      break;
-    }
+    if (match === null) break;
     groups.push(match[1]);
   }
-  if (/^\s*(?:exclude|include):/.test(next)) return null;
   return groups.length === 0 ? null : groups;
 }
 
