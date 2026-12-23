@@ -1104,8 +1104,9 @@ test.describe('internal-test booking on a phone', () => {
   });
 });
 
-// 手機標題右側那一枝葉子（booking-band.svg 右下角 108 × 116px）：整枝放得下、不壓到字。
-test('預約頁手機的葉子整枝看得到、不壓到標題與電話；320px 與深色不放', async ({
+// 手機標題右側那棵枝葉（booking-band.svg 右下角，取自診所標誌）：畫在標題帶底部往上
+// 36 到 115px、右邊 88px 內；最下面 5px 和電話同高，那裡只有 71px 寬。
+test('預約頁手機的枝葉整棵看得到、不壓到標題與電話；320px 與深色不放', async ({
   page
 }) => {
   await page.goto('/booking');
@@ -1135,9 +1136,9 @@ test('預約頁手機的葉子整枝看得到、不壓到標題與電話；320px
     const hero = await measure();
     expect(hero.sprig, `${width} 有葉子`).toBe(true);
     expect(hero.band, `${width} 不留桌機底圖的一角`).toBe(false);
-    expect(hero.height, `${width} 整枝放得下`).toBeGreaterThanOrEqual(116);
-    expect(hero.besideTitle, `${width} 標題`).toBeGreaterThanOrEqual(108);
-    expect(hero.besidePhone, `${width} 電話`).toBeGreaterThanOrEqual(64);
+    expect(hero.height, `${width} 整棵放得下`).toBeGreaterThanOrEqual(115);
+    expect(hero.besideTitle, `${width} 標題`).toBeGreaterThanOrEqual(96);
+    expect(hero.besidePhone, `${width} 電話`).toBeGreaterThanOrEqual(71);
   }
   await page.setViewportSize({ width: 320, height: 640 });
   expect(await measure()).toMatchObject({ sprig: false, band: false });
