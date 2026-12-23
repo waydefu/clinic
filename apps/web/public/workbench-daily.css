@@ -186,11 +186,11 @@
     3.5rem 6.5rem;
 }
 #appointments {
-  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem
+  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
     4.5rem;
 }
 #appointments:has(.has-consultant) {
-  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 6.25rem
+  --appt-cols: 2.75rem 10.75rem minmax(5rem, 1fr) 6.75rem minmax(0, 2fr) 5.5rem
     7.5rem 4.5rem;
 }
 .appt-head,
@@ -911,15 +911,9 @@
     display: inline-flex;
     grid-area: act;
   }
-  /* 有按鈕的那一列放不下四格：狀態排到名字下面，三個字的名字才不會斷成兩行。 */
   .appt-row.is-ended:not(.is-open):not(.is-find):has(.appt-act) .appt-line {
-    grid-template-areas:
-      'time name act'
-      'time stat act';
-    grid-template-columns: 4rem minmax(0, 1fr) auto;
-  }
-  .appt-row.is-ended:not(.is-open):not(.is-find):has(.appt-act) .appt-status {
-    justify-self: start;
+    grid-template-areas: 'time name stat act';
+    grid-template-columns: 4rem minmax(0, 1fr) auto auto;
   }
   .appt-row.is-open:not(.is-find) .appt-line,
   .appt-row.is-open.is-ended:not(.is-find) .appt-line {
@@ -1387,16 +1381,8 @@
       'sel what what open'
       'sel cons cons cons';
     grid-template-columns:
-      var(--control-height-md) minmax(0, auto) minmax(calc(3em + 4ch), 1fr)
-      max-content;
-  }
-  /* 太擠時由姓名平均分成兩行，末三碼（三個字、一個空格、三個數字）不拆開。欄寬不能寫
-     min-content：跨欄的日期會把它撐寬，姓名就被壓成直排。 */
-  .appt-row.is-find .phone-tail {
-    white-space: nowrap;
-  }
-  .appt-row.is-find .appt-name-text {
-    text-wrap: balance;
+      var(--control-height-md) minmax(0, auto) minmax(0, 1fr)
+      auto;
   }
   .appt-row.is-find.is-open .appt-what {
     display: none;

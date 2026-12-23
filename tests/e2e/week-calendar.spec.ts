@@ -266,7 +266,7 @@ test.describe('行動版週檢視', () => {
       .getAttribute('aria-label');
     expect(label).toContain('測試患者甲');
     expect(label).toContain('初診');
-    expect(label).toContain('預約成立');
+    expect(label).toContain('已約');
   });
 
   test('鍵盤：Tab 走到的事件不被黏住的訊息或底部導覽蓋住，Enter 展開、Esc 收起並回到原處', async ({

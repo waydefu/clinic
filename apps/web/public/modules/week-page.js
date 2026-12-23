@@ -135,7 +135,7 @@ export function layoutCalendarEvents(appointments) {
   return result;
 }
 
-// 已完成到診、未到、待安排回診：已結束（灰）。其餘照常。已取消的不畫。
+// 已完成、未到、要回診：已結束（灰）。其餘照常。已取消的不畫。
 const ENDED = new Set(['completed', 'followup', 'no_show']);
 
 function eventOf(state, appointment, now) {

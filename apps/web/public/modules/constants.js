@@ -164,11 +164,11 @@ export const DELETE_APPOINTMENT_REASONS = Object.freeze([
 ]);
 
 export const APPOINTMENT_STATUS_LABELS = Object.freeze({
-  confirmed: '預約成立',
+  confirmed: '已約',
   arrived: '已到診',
   cancellation_requested: '取消待確認',
-  follow_up_required: '待安排回診',
-  completed: '已完成到診',
+  follow_up_required: '要回診',
+  completed: '已完成',
   cancelled: '已取消',
   no_show: '未到'
 });

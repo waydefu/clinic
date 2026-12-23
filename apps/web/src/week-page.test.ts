@@ -148,7 +148,7 @@ describe('本週頁畫什麼', () => {
     const quiet = grid(state);
     const keyOf = (html: string) =>
       html.split('<ul class="wk-key"')[1]!.split('</ul>')[0]!;
-    expect(keyOf(quiet)).toContain('預約成立');
+    expect(keyOf(quiet)).toContain('已約');
     expect(keyOf(quiet)).toContain('<span class="wk-off"></span>不開放');
     expect(keyOf(quiet)).not.toMatch(/is-late|is-ended/);
     expect(quiet).toMatch(/wk-fixed"[^>]*><span>不開放<\/span>/);
@@ -156,7 +156,7 @@ describe('本週頁畫什麼', () => {
       /class="is-late">.*還沒處理/
     );
     const done = stateWith(['a', '14:00', 'initial', 'completed']);
-    expect(keyOf(grid(done))).toMatch(/class="is-ended">.*已完成到診/);
+    expect(keyOf(grid(done))).toMatch(/class="is-ended">.*已完成/);
   });
 
   it('跳過休診日的兩天之間留一條寫「休診」；連著的兩天沒有', () => {

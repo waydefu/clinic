@@ -50,7 +50,16 @@ describe('appointment status labels', () => {
     expect(DOMAIN_LABELS).toEqual(WEB_LABELS);
   });
 
-  // 「要求取消」不再是一種狀態（2026-12-17）：工作臺把舊資料當成預約成立，匯出照原值寫。
+  // 負責人 2026-12-23（issue 927）：員工畫面用短字，匯出檔跟著畫面。
+  it('用短的說法', () => {
+    expect(WEB_LABELS).toMatchObject({
+      confirmed: '已約',
+      completed: '已完成',
+      follow_up_required: '要回診'
+    });
+  });
+
+  // 「要求取消」不再是一種狀態（2026-12-17）：工作臺把舊資料當成已約，匯出照原值寫。
   const statuses = Object.entries<string>(WEB_LABELS).filter(
     ([status]) => status !== 'cancellation_requested'
   );
@@ -72,7 +81,7 @@ describe('appointment status labels', () => {
     expect(toBusinessExportRow({ status })['status']).toBe(label);
   });
 
-  it('舊資料的「要求取消」在清單與本週都寫成預約成立', () => {
+  it('舊資料的「要求取消」在清單與本週都寫成已約', () => {
     expect(listWord('cancellation_requested')).toBe(WEB_LABELS.confirmed);
     expect(week('cancellation_requested', false)).toContain(
       `，${WEB_LABELS.confirmed}"`

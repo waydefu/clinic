@@ -75,7 +75,7 @@ function patientLabel(state, id) {
 }
 
 // 列上的狀態字。「要求取消」不再是一種狀態（2026-12-17 負責人拿掉）：資料若真的
-// 出現這個值，當成預約成立。每一種的圖示形狀都不同，本週與回診頁也用這一份。
+// 出現這個值，當成已約。每一種的圖示形狀都不同，本週與回診頁也用這一份。
 // 字取自共用表，清單、本週與匯出檔才會說同一個詞；最後兩種是工作臺自己細分的，匯出沒有。
 export const STATUS_ROW = {
   confirmed: [APPOINTMENT_STATUS_LABELS.confirmed, 'clock'],
@@ -115,7 +115,7 @@ export { dayLabel };
 
 const keep = (html) => html && `<span class="nowrap">${html}</span>`;
 
-/** 回診決定要排但還沒排：列上寫「待安排回診」。 */
+/** 回診決定要排但還沒排：列上寫「要回診」。 */
 export function waitingFollowUp(state, appointment, decision) {
   return (
     appointment.status === 'completed' &&
@@ -451,7 +451,7 @@ export function renderTodaySummary(
 }
 
 // 今天頁的提醒膠囊（#task-list）。每一項都有去處；數量是 0 的不顯示（紅只給過時）。
-// 「取消待確認」不再有：「要求取消」這個狀態已經拿掉，資料裡的舊值算預約成立。
+// 「取消待確認」不再有：「要求取消」這個狀態已經拿掉，資料裡的舊值算已約。
 const OPERATIONAL_TASKS = [
   // Frozen descriptors remain beside their renderer implementation for a
   // future reviewed reactivation. activeOperationalTasks() removes them from
@@ -760,7 +760,7 @@ function appointmentEntries(
         const statusMatches =
           filters.status === 'all' ||
           appointment.status === filters.status ||
-          // 「要求取消」不再是一種狀態，舊資料算預約成立。
+          // 「要求取消」不再是一種狀態，舊資料算已約。
           (filters.status === 'confirmed' && unstarted) ||
           (filters.status === 'active' && unstarted) ||
           (filters.status === 'moved' &&

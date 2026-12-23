@@ -122,7 +122,7 @@ describe('FirestoreBusinessRetentionRepository.searchPatients', () => {
     expect(result.patients[0]).toEqual({
       patientId: 'a8d64d067543ebf6251617049065c51d',
       label: '王小明　電話末 3 碼 678　生日 03-08',
-      detail: '最近預約：2030-10-25 09:00 預約成立'
+      detail: '最近預約：2030-10-25 09:00 已約'
     });
     expect(result.patients[1]?.detail).toBe('最近預約：無（已封存）');
   });

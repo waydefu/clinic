@@ -1199,9 +1199,9 @@ test.describe('followup page: register a follow-up and book it', () => {
     await card.locator('[data-appointment-action="revert_arrival"]').click();
     const panel = card.locator('[data-appointment-form="revert"]');
     await panel.locator('select').selectOption({ index: 1 });
-    await panel.getByRole('button', { name: '改回預約成立' }).click();
+    await panel.getByRole('button', { name: '改回已約' }).click();
     await expect(page.locator('#status')).toContainText(
-      '已改回預約成立。如果還沒通知客人新時間，請記得打電話。'
+      '已改回已約。如果還沒通知客人新時間，請記得打電話。'
     );
   });
 
