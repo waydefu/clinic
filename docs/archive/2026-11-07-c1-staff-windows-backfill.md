@@ -43,7 +43,7 @@ Terraform 狀態檔的時間與此相符：`c5-firestore` 2026-11-06T18:53Z（�
 3. C1 Stage 1 plan → apply（換映像、閘門關、排程暫停）；Stage 2a plan → apply（掛密鑰版本、開閘門與到期）。plan 只要出現刪除、重建或範圍外改動就停。
 4. 打開 Firestore `platform_controls/maintenance`（帶到期時間）。不開的話 API 除 health 外一律 503。
 5. 確認 API 流量 100% 在新 revision。
-6. Hosting 固定網址用 `firebase.isolated-api-preview.json` 部署 API 版（不用預覽頻道）。**之後每次 API apply（例如 Stage 2b）都要重新部署 Hosting**：rewrite 的 `pinTag` 會固定在部署當下的 revision（2026-11-16 實際踩到，見[當天報告](2026-11-16-c1-window-rc06-c3-c4.md)）。
+6. Hosting 固定網址用 `firebase.isolated-api-preview.json` 部署 API 版（不用預覽頻道）。**之後每次 API apply（例如 Stage 2b）都要重新部署 Hosting**：rewrite 的 `pinTag` 會固定在部署當下的 revision（2026-11-16 實際踩到，見[當天報告](../reviews/2026-11-16-c1-window-rc06-c3-c4.md)）。
 7. 合成測試；要測 Business Delivery 時，Stage 2b plan → apply（observed_since 由負責人確認），再做第 6 步。
 8. 關閉：維護文件改回維護中、Stage 1 關閉 plan → apply、Hosting 用 `firebase.isolated-preview.json` 換回靜態版、讀回。
 9. **當天**把去除私有值的報告寫進 `docs/reviews/`，並在 README §7 Review record 加一列。
