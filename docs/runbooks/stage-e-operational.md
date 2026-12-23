@@ -187,7 +187,7 @@ production `events.watch`。
 renewal。
 
 **Recovery.** 重送失敗的工作目前沒有指令。排除根因後讓那筆預約再變更一次；已取消、
-已完成、未到、已永久刪除的沒有這條路，請工程師處理。步驟見 [calendar-sync-failure](calendar-sync-failure.md)「操作步驟」。
+已完成、爽約、已永久刪除的沒有這條路，請工程師處理。步驟見 [calendar-sync-failure](calendar-sync-failure.md)「操作步驟」。
 
 **Rollback.** 停 outbound worker；Firestore SoT 不變。
 
@@ -283,7 +283,7 @@ deferred，不得為了 410 去 register watch。
 事件，下一次重試也會完成。
 
 **Recovery.** 目前沒有重送指令（`OutboxProcessor.requeue` 沒有任何畫面、API 或腳本會呼叫）。
-暫行做法是讓那筆預約再變更一次；已取消、已完成、未到、已永久刪除的與回診提醒沒有這條路，由工程師
+暫行做法是讓那筆預約再變更一次；已取消、已完成、爽約、已永久刪除的與回診提醒沒有這條路，由工程師
 在核准的窗口內處理。見[calendar-sync-failure](calendar-sync-failure.md)「操作步驟」。
 
 **Rollback.** 維持死信，不要手改 job payload 塞 PII。
