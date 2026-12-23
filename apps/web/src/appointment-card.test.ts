@@ -263,7 +263,7 @@ describe('櫃台取消與改期要帶「是誰要改的」', () => {
 
 describe('「待櫃台確認」送出的內容', () => {
   it('每個選項都是合約收的結果與代碼', () => {
-    for (const plan of Object.values(IDENTITY_ACTIONS) as any[]) {
+    for (const plan of Object.values<any>(IDENTITY_ACTIONS)) {
       expect(plan.reasons).toHaveLength(2);
       for (const { id } of plan.reasons) {
         const mapped = mapInternalTestBookingRequest(
