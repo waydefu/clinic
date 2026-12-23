@@ -56,6 +56,13 @@ function passingSnapshot(overrides = {}) {
       ],
       backupSchedules: [
         { retention: DAILY_BACKUP_RETENTION, dailyRecurrence: {} }
+      ],
+      backups: [
+        {
+          database: `projects/${isolated}/databases/(default)`,
+          snapshotTime: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+          state: 'READY'
+        }
       ]
     },
     monitoring: {
@@ -76,7 +83,13 @@ function passingSnapshot(overrides = {}) {
         }
       ]
     },
-    migration: { projectId: isolated },
+    migration: {
+      projectId: isolated,
+      appointments: [],
+      slots: [],
+      followUps: [],
+      calendarPilotCandidates: []
+    },
     historicalArtifacts: {
       status: 'HISTORICAL_ARTIFACTS_LOST',
       newEvidenceSet: true
@@ -196,6 +209,27 @@ describe('evaluateInternalPreproduction', () => {
     );
     expect(proven.ok).toBe(false);
     expect(proven.issues.join('\n')).toMatch(/inbox evidence/);
+  });
+
+  it('fails closed when backup settings are on but no backup exists', () => {
+    const { backup } = passingSnapshot();
+    const result = evaluateInternalPreproduction(
+      passingSnapshot({ backup: { ...backup, backups: [] } })
+    );
+    expect(result.ok).toBe(false);
+    expect(result.issues).toEqual([expect.stringMatching(/no READY backup/)]);
+    expect(result.humanBlockers.join('\n')).toMatch(
+      /READY backup within 48 hours.*only if the schedule itself is missing/
+    );
+  });
+
+  it('fails closed when the migration section holds no collections', () => {
+    const result = evaluateInternalPreproduction(
+      passingSnapshot({ migration: { projectId: isolated } })
+    );
+    expect(result.ok).toBe(false);
+    expect(result.issues.join('\n')).toContain('no "appointments" section');
+    expect(result.humanBlockers.join('\n')).toMatch(/migration inspect/);
   });
 
   it('fails closed when exact-head CI or smoke evidence is missing', () => {

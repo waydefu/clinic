@@ -22,5 +22,33 @@
   "staffStepUp": {
     "budgetBytes": 7168,
     "justification": "員工驗證碼（modules/staff-step-up.js：輸入驗證碼的對話框與商務區的設定區塊）：伺服器回答是新模式、或網址是負責人給的設定連結時，才由工作臺載入，交給刪除預約與商務分頁共用；舊模式不載入。實測 6,583 B 加約 9% 餘裕；商務桶 14,336 B 不因此調高，見 PERF-STAFF-STEP-UP-2026-12-21。"
+  },
+  "unbudgetedDynamicImports": {
+    "modules/appointment-card.js": "工作臺第一次畫預約卡片（今天、找預約）時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/booking-page.js": "工作臺打開新增預約，或從回診頁幫人約時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/calendar-export.js": "預約頁約好之後，產生加入行事曆連結時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/clinic-announcement.js": "預約頁打開後載入診所公告，讀不到就不顯示、不擋預約；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/confirm-dialog.js": "按下需要確認的動作時載入，工作臺與預約頁共用；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/consultant-ui.js": "工作臺線上模式登入後載入（諮詢師欄位）；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/daily-notice.js": "工作臺登入後載入今日提醒，載入失敗就略過；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/followup-page.js": "工作臺線上模式登入後預先載入，或打開回診頁時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/hydrate-staff.js": "工作臺進入伺服器模式時載入（員工身分）；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/intake-sheet.js": "按下列印初診單時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/internal-test-booking-transport.js": "線上模式要讀寫預約時載入，工作臺與預約頁共用；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/no-show-correction.js": "按下更正爽約時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/online-panels.js": "工作臺線上模式登入後載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/patient-booking-cards.js": "預約頁查到預約或約好之後，畫預約卡片時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/patient-booking-management.js": "只有本機示範資料的查詢、改期與取消會載入，線上模式不走這裡；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/patient-contact.js": "預約頁走到需要顯示診所聯絡方式時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/patient-progress.js": "預約頁有上次沒填完的進度要接回來時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/pilot-google-totp-session.js": "登出或清除登入狀態時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/policy-dialog-content.js": "預約頁按下閱讀隱私說明時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/schedule-draft.js": "只有本機示範資料的排班草稿會載入，線上模式不走這裡；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/session-ended.js": "登入中途失效、要顯示說明卡時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/settings-page.js": "工作臺打開設定頁時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/slot-pickers.js": "工作臺要選預約時段時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/week-page.js": "工作臺打開本週頁時載入；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "modules/workbench-sync.js": "工作臺線上模式登入後載入（其他櫃台的更新）；2026-12-23 開始列管時已存在，尚未實測訂上限。",
+    "vendor/domain/appointment-visit-timing.js": "工作臺登入後第一次畫清單時載入（判斷能不能記到診、未到）；大小已手動加進 performance-budget.json 的 /index.html 上限，見該頁 justification 的 2026-12-03 E2b。"
   }
 }

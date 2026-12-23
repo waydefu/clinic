@@ -53,6 +53,11 @@
   mobile timing 或 p75 真實使用者資料。這些門檻只能稱為 synthetic regression
   guard，不是 Core Web Vitals field-data 達標證據。
 
+用 `import()` 延後載入的模組不在頁面位元組裡。`pnpm check:perf` 會從每個頁面一路追到
+所有 `import()` 目標，沒有被任何上限算到的就要登記在
+`apps/web/deferred-asset-budget.json` 的 `unbudgetedDynamicImports`（來源檔名對理由），
+否則紅燈；已經不需要的登記也會紅燈，請刪掉。這份清單只保證看得見，不是上限。
+
 歷史量測快照（2026-07-26，gzip；不是目前 HEAD 基線）：患者頁 53.5 KiB／32 個請求，工作臺 77.9 KiB／
 34 個請求，404 頁 1.9 KiB。預算仍保留 runner 與小幅內容變動的餘裕。
 
