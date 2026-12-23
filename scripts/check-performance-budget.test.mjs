@@ -15,6 +15,7 @@ import {
   moduleGraphDepth,
   planBudgetReport,
   planDeferredBusinessAssetReport,
+  planDynamicImportReport,
   staticallyLoaded
 } from './check-performance-budget.mjs';
 
@@ -251,6 +252,51 @@ describe('budget report', () => {
     const report = planBudgetReport(files, budgets, rawSize);
 
     expect(report.violations.length).toBeGreaterThan(0);
+  });
+
+  // 比較「實際 > undefined」永遠是 false：沒有數字的上限等於沒有上限。
+  it.each([undefined, null, Number.NaN, Infinity, -1, '50'])(
+    'rejects a budget row whose budget is %s',
+    (budget) => {
+      const files = new Map([
+        ['index.html', html({ modules: ['app.js'] })],
+        ['app.js', 'export const a = 1;']
+      ]);
+      const violations = (page) =>
+        planBudgetReport(
+          files,
+          [{ path: '*', justification: '合成', ...page }],
+          rawSize
+        ).violations;
+
+      expect(
+        violations({ resourceSizes: [{ resourceType: 'script', budget }] })
+      ).toEqual([expect.stringContaining('resourceSizes 的 script')]);
+      expect(
+        violations({ resourceCounts: [{ resourceType: 'script', budget }] })
+      ).toEqual([expect.stringContaining('resourceCounts 的 script')]);
+      // 沒寫 maxDiscoveryDepth 是「這頁不量深度」，寫了就要是數字。
+      if (budget !== undefined)
+        expect(
+          violations({ moduleGraph: { maxDiscoveryDepth: budget } })
+        ).toEqual([expect.stringContaining('maxDiscoveryDepth')]);
+    }
+  );
+
+  it('accepts a budget of zero', () => {
+    expect(
+      planBudgetReport(
+        new Map([['index.html', html()]]),
+        [
+          {
+            path: '*',
+            justification: '合成',
+            resourceSizes: [{ resourceType: 'font', budget: 0 }]
+          }
+        ],
+        rawSize
+      ).violations
+    ).toEqual([]);
   });
 
   it('prefers an exact path budget over the wildcard budget', () => {
@@ -995,6 +1041,100 @@ describe('staff step-up budget', () => {
     expect(
       violations({ budgetBytes: 8 * 1024 + 1, justification: 'Step-up.' })
     ).toContain('no greater than 8192');
+  });
+});
+
+describe('dynamic import registration', () => {
+  const page = (script = "import('./modules/lazy.111.js');") =>
+    new Map([
+      ['index.html', html({ modules: ['app.111.js'] })],
+      ['app.111.js', script],
+      ['modules/lazy.111.js', "import('./nested.111.js');"],
+      ['modules/nested.111.js', 'export const n = 1;'],
+      ['modules/shared.111.js', 'export const s = 1;']
+    ]);
+  const manifest = {
+    'index.html': 'index.html',
+    'app.js': 'app.111.js',
+    'modules/lazy.js': 'modules/lazy.111.js',
+    'modules/nested.js': 'modules/nested.111.js',
+    'modules/shared.js': 'modules/shared.111.js'
+  };
+  const check = (options, files = page()) =>
+    planDynamicImportReport(files, manifest, options).violations;
+
+  it('reports a target no budget sees, also one behind another dynamic import', () => {
+    const violations = check({ exemptions: {} });
+    expect(violations).toHaveLength(2);
+    expect(violations[0]).toContain('modules/lazy.js');
+    expect(violations[0]).toContain('app.js');
+    expect(violations[1]).toContain('modules/nested.js');
+    // 別組的人第一次看到就要知道去哪裡登記、寫什麼。
+    expect(violations[0]).toContain('apps/web/deferred-asset-budget.json');
+    expect(violations[0]).toContain('unbudgetedDynamicImports');
+  });
+
+  it('accepts a target that has a budget bucket or a reasoned exemption', () => {
+    expect(
+      check({
+        budgeted: new Set(['modules/nested.111.js']),
+        exemptions: { 'modules/lazy.js': '合成理由' }
+      })
+    ).toEqual([]);
+  });
+
+  it('accepts a target the page already loads at start', () => {
+    expect(
+      check(
+        { exemptions: {} },
+        page(
+          "import './modules/shared.111.js'; import('./modules/shared.111.js');"
+        )
+      )
+    ).toEqual([]);
+  });
+
+  it('still reports a target that only another page loads at start', () => {
+    const files = page("import('./modules/shared.111.js');");
+    files.set('other.html', html({ modules: ['modules/shared.111.js'] }));
+    expect(check({ exemptions: {} }, files)).toEqual([
+      expect.stringContaining('modules/shared.js')
+    ]);
+  });
+
+  it.each(['', '   ', null, 1])(
+    'rejects an exemption with reason %j',
+    (reason) => {
+      expect(
+        check({
+          budgeted: new Set(['modules/nested.111.js']),
+          exemptions: { 'modules/lazy.js': reason }
+        })
+      ).toEqual([expect.stringMatching(/modules\/lazy\.js.*理由/)]);
+    }
+  );
+
+  it('rejects an exemption that no longer matches an unbudgeted target', () => {
+    const exemptions = {
+      'modules/lazy.js': '合成理由',
+      'modules/nested.js': '合成理由',
+      'modules/gone.js': '合成理由'
+    };
+    expect(check({ exemptions })).toEqual([
+      expect.stringMatching(/modules\/gone\.js.*刪掉/)
+    ]);
+    expect(
+      check({ budgeted: new Set(['modules/nested.111.js']), exemptions })
+    ).toHaveLength(2);
+  });
+
+  it('fails closed without an exemption list or on an unreadable import()', () => {
+    expect(check({ exemptions: undefined })[0]).toContain(
+      'unbudgetedDynamicImports'
+    );
+    expect(
+      check({ exemptions: {} }, page('import(target); import.meta.url;'))
+    ).toEqual([expect.stringMatching(/app\.js.*看不出/)]);
   });
 });
 

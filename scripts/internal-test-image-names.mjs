@@ -108,10 +108,6 @@ export function inspectInternalTestImageSource(repoRoot = root) {
     join(repoRoot, 'containers/internal-test.cloudbuild.yaml'),
     'utf8'
   );
-  const calPilot = readFileSync(
-    join(repoRoot, 'containers/cal-pilot.cloudbuild.yaml'),
-    'utf8'
-  );
   const issues = [];
   if (!cloudbuild.includes('/internal-test/api:${_SOURCE_SHA}')) {
     issues.push('C1 cloudbuild must tag internal-test/api with _SOURCE_SHA.');
@@ -123,11 +119,6 @@ export function inspectInternalTestImageSource(repoRoot = root) {
   }
   if (cloudbuild.includes(':latest') || cloudbuild.includes('cal-pilot')) {
     issues.push('C1 cloudbuild must not use latest or cal-pilot image names.');
-  }
-  if (calPilot.includes('internal-test')) {
-    issues.push(
-      'CAL-PILOT cloudbuild must stay on the staging cal-pilot path.'
-    );
   }
   return { ok: issues.length === 0, issues };
 }

@@ -299,3 +299,101 @@ export function forbiddenBrowserPatterns(source, rules) {
     .filter(({ pattern }) => pattern.test(stripped))
     .map(({ detail }) => detail);
 }
+
+const PATIENT_IDENTITY = 'packages/domain/src/patient-identity.ts';
+const PATIENT_IDENTITY_DETAIL =
+  '那條規則在 packages/domain 的 patient-identity，瀏覽器只能從 vendor/domain ' +
+  '匯入——否則頁面與 API 會有兩份互相漂移的定義。';
+
+/**
+ * domain 擁有、瀏覽器不得重寫的規則。
+ *
+ * `owner`／`constant` 指向 domain 原始碼裡的那一個常數，`pattern` 必須仍然比對得到
+ * 它（見 `staleDomainRules`）。2026-09-22 停收證件後，舊的身分證／護照比對在 domain
+ * 已沒有對應的規則，守衛一路綠燈卻什麼都沒守住；這個欄位就是為了不再發生。
+ */
+export const DOMAIN_RULES_FORBIDDEN_IN_BROWSER = Object.freeze([
+  {
+    owner: 'packages/domain/src/schedule.ts',
+    constant: 'TAIPEI_TIME_ZONE',
+    pattern: /['"`]Asia\/Taipei['"`]/,
+    detail:
+      "寫死 'Asia/Taipei'。時區常數屬於 domain（TAIPEI_TIME_ZONE），" +
+      '格式化一律走 modules/taipei-time.js 或匯入該常數，否則同一個時間會在不同畫面長得不一樣。'
+  },
+  {
+    owner: PATIENT_IDENTITY,
+    constant: 'DOMESTIC_MOBILE_DIGITS',
+    pattern: /09(?:\\{1,2}d|\[0-9\])\{8\}/,
+    detail: `重寫了本國手機的格式。${PATIENT_IDENTITY_DETAIL}`
+  },
+  {
+    owner: PATIENT_IDENTITY,
+    constant: 'DOMESTIC_PHONE_CHARACTERS',
+    // 字元類別要含空格、`\s` 或字面連字號才算：只收數字的 `[0-9]{10,20}` 不是。
+    pattern: /\[(?=-|[^\]]*(?: |\\{1,2}s|\\{1,2}-|-\]))[\\ds0-9 -]+\]\{10,20\}/,
+    detail: `重寫了本國電話可用的字元。${PATIENT_IDENTITY_DETAIL}`
+  },
+  {
+    // 要有 `+` 或 `(` 才算：只收數字的 `[0-9]{8,20}` 是線路格式，不是這條規則。
+    owner: PATIENT_IDENTITY,
+    constant: 'PHONE_PATTERN',
+    pattern: /\[(?=[^\]]*[+(])[\\ds0-9+() -]+\]\{8,20\}/,
+    detail: `重寫了電話的格式。${PATIENT_IDENTITY_DETAIL}`
+  },
+  {
+    owner: PATIENT_IDENTITY,
+    constant: 'NAME_PATTERN',
+    pattern: /\^\.\{1,30\}\$/,
+    detail: `重寫了姓名的長度規則。${PATIENT_IDENTITY_DETAIL}`
+  },
+  {
+    owner: PATIENT_IDENTITY,
+    constant: 'MONTH_DAY_PATTERN',
+    pattern:
+      // 兩位數可寫成 `\d{2}` 或 `\d\d`，外面可包 `(`、`(?:`、`(?<名>`。
+      /--\(?(?:\?(?::|<\w+>))?(?:\\{1,2}d|\[0-9\])(?:\{2\}|\\{1,2}d|\[0-9\])\)?-\(?(?:\?(?::|<\w+>))?(?:\\{1,2}d|\[0-9\])(?:\{2\}|\\{1,2}d|\[0-9\])\)?/,
+    detail: `重寫了月日生日的格式，請用 isPatientBirthMonthDay。${PATIENT_IDENTITY_DETAIL}`
+  }
+]);
+
+/** 檔案最外層 `const name = …` 的初始值原文；找不到回 undefined。 */
+function topLevelConstantText(source, name) {
+  const parsed = ts.createSourceFile(
+    'architecture-constant.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS
+  );
+  for (const statement of parsed.statements) {
+    if (!ts.isVariableStatement(statement)) continue;
+    for (const { name: declared, initializer } of statement.declarationList
+      .declarations)
+      if (ts.isIdentifier(declared) && declared.text === name)
+        return initializer?.getText(parsed);
+  }
+  return undefined;
+}
+
+/**
+ * 找出已經對不上 domain 的守衛規則。
+ *
+ * domain 的規則改名、搬走或換寫法之後，上面的比對不會報錯，只會再也比不到東西。
+ * 因此每條規則都要能比對到它自己宣稱的那個常數，比不到就讓 gate 紅燈。
+ */
+export function staleDomainRules(rules, domainSources) {
+  return rules
+    .filter(({ owner, constant, pattern }) => {
+      const text = topLevelConstantText(
+        domainSources.get(owner) ?? '',
+        constant
+      );
+      return text === undefined || !pattern.test(text);
+    })
+    .map(
+      ({ owner, constant }) =>
+        `守衛對不上 ${owner} 的 ${constant}（改名、搬走或換了寫法），這條規則已經守不到東西。` +
+        '請同步更新 scripts/architecture-rules.mjs 的 DOMAIN_RULES_FORBIDDEN_IN_BROWSER。'
+    );
+}

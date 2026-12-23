@@ -10,6 +10,7 @@ import {
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
 
+import { CALENDAR_PILOT_COLLECTIONS } from '../collections.js';
 import {
   assertCalendarPilotWorkerLease,
   type CalendarPilotWorkerLease
@@ -40,26 +41,27 @@ export async function verifyReconciliationDocuments(
 ): Promise<boolean> {
   if (
     !expected.appointment.exists ||
-    expected.appointment.ref.parent.path !== 'calendar_pilot_appointments' ||
+    expected.appointment.ref.parent.path !==
+      CALENDAR_PILOT_COLLECTIONS.appointments ||
     expected.mirrors.some(
-      (mirror) => mirror.ref.parent.path !== 'calendar_pilot_mirrors'
+      (mirror) => mirror.ref.parent.path !== CALENDAR_PILOT_COLLECTIONS.mirrors
     ) ||
     expected.mirrors.length > 1 ||
     (expected.jobs !== undefined &&
       (expected.jobs.length >= 100 ||
         expected.jobs.some(
-          (job) => job.ref.parent.path !== 'calendar_pilot_outbox'
+          (job) => job.ref.parent.path !== CALENDAR_PILOT_COLLECTIONS.outbox
         )))
   )
     return false;
   const mirrors = db
-    .collection('calendar_pilot_mirrors')
+    .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
     .where('sourceId', '==', expected.sourceId)
     .where('linkId', '==', expected.appointment.id)
     .limit(2);
   return db.runTransaction(async (transaction) => {
     const configuration = await transaction.get(
-      db.collection('calendar_pilot_configuration').doc('active')
+      db.collection(CALENDAR_PILOT_COLLECTIONS.configuration).doc('active')
     );
     const appointment = await transaction.get(expected.appointment.ref);
     const currentMirrors = await transaction.get(mirrors);
@@ -68,7 +70,7 @@ export async function verifyReconciliationDocuments(
         ? undefined
         : await transaction.get(
             db
-              .collection('calendar_pilot_outbox')
+              .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
               .where('localRecordId', '==', expected.appointment.id)
               .limit(100)
           );
@@ -111,10 +113,10 @@ export async function markCalendarPilotReconciliationNeeded(
     !OpaqueIdentifierSchema.safeParse(linkId).success
   )
     throw new Error('Invalid calendar reconciliation failure target.');
-  const job = db.collection('calendar_pilot_outbox').doc();
+  const job = db.collection(CALENDAR_PILOT_COLLECTIONS.outbox).doc();
   await db.runTransaction(async (transaction: Transaction) => {
     const configuration = await transaction.get(
-      db.collection('calendar_pilot_configuration').doc('active')
+      db.collection(CALENDAR_PILOT_COLLECTIONS.configuration).doc('active')
     );
     const record = parseCalendarPilotRecord(
       CalendarPilotLeaseConfigurationRecordSchema,
@@ -150,27 +152,28 @@ export async function settleReconciledCalendarPilotJob(
 ): Promise<boolean> {
   if (
     !expected.appointment.exists ||
-    expected.appointment.ref.parent.path !== 'calendar_pilot_appointments' ||
-    expected.job.ref.parent.path !== 'calendar_pilot_outbox' ||
+    expected.appointment.ref.parent.path !==
+      CALENDAR_PILOT_COLLECTIONS.appointments ||
+    expected.job.ref.parent.path !== CALENDAR_PILOT_COLLECTIONS.outbox ||
     expected.mirrors.some(
-      (mirror) => mirror.ref.parent.path !== 'calendar_pilot_mirrors'
+      (mirror) => mirror.ref.parent.path !== CALENDAR_PILOT_COLLECTIONS.mirrors
     ) ||
     expected.mirrors.length > 1
   )
     throw new Error('Invalid calendar reconciliation snapshot.');
   const linkId = expected.appointment.id;
   const mirrors = db
-    .collection('calendar_pilot_mirrors')
+    .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
     .where('sourceId', '==', expected.sourceId)
     .where('linkId', '==', linkId)
     .limit(2);
   const jobs = db
-    .collection('calendar_pilot_outbox')
+    .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
     .where('localRecordId', '==', linkId)
     .limit(100);
   return db.runTransaction(async (transaction) => {
     const configuration = await transaction.get(
-      db.collection('calendar_pilot_configuration').doc('active')
+      db.collection(CALENDAR_PILOT_COLLECTIONS.configuration).doc('active')
     );
     const appointment = await transaction.get(expected.appointment.ref);
     const mirrorDocuments = await transaction.get(mirrors);
