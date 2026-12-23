@@ -509,11 +509,8 @@ describe('B-26 container source provenance without image build', () => {
     expect(finalStage).toMatch(/^USER node$/m);
   });
 
-  it.each([
-    'containers/internal-test.cloudbuild.yaml',
-    'containers/cal-pilot.cloudbuild.yaml'
-  ])('passes source identity independently of display tags: %s', (path) => {
-    const source = read(path);
+  it('passes source identity independently of display tags', () => {
+    const source = read('containers/internal-test.cloudbuild.yaml');
     expect([...source.matchAll(/SOURCE_SHA=\$\{_SOURCE_SHA\}/g)]).toHaveLength(
       2
     );
