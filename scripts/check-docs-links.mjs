@@ -10,16 +10,20 @@ import { isDirectRun } from './direct-run.mjs';
 // This project carries more governance documentation than code, and a stale
 // cross-reference is as misleading as stale code. Two rules are enforced:
 //   1. every relative markdown link resolves to a file that exists;
-//   2. every document under docs/ is reachable from the canonical index,
-//      so a new document cannot be added without registering it.
-// It also keeps dated evidence and superseded material in their explicit index
-// sections, and rejects a short list of facts that are known to be obsolete.
+//   2. every document under docs/ is reachable from the canonical index, which
+//      is two pages: what guides current work, and the history. A new document
+//      cannot be added without registering it on one of them.
+// It also keeps dated evidence and superseded material in their explicit
+// sections of the history page, and rejects a short list of facts that are known
+// to be obsolete.
 //
 // The rule evaluation below is pure and exported so it can be tested without a
 // repository on disk. Only the I/O at the bottom touches the filesystem: a gate
 // that cannot be exercised in isolation is a gate nobody can prove still works.
 
 export const INDEX = 'docs/README.md';
+
+export const HISTORY_INDEX = 'docs/HISTORY.md';
 
 export const LIVE_REVIEW_EXCEPTION = 'docs/reviews/phase-1-approval-gate.md';
 
@@ -290,7 +294,7 @@ export function resolveLink(fromFile, target) {
 
 /**
  * @param documents Map of repository-relative markdown path to its text.
- *   Must include the index itself.
+ *   Must include both index pages.
  * @param fileExists Predicate over repository-relative paths, used for link
  *   targets that are not markdown (scripts, JSON, images).
  * @param otherTexts Map of non-markdown path to text, for the stale-claim scan.
@@ -300,11 +304,11 @@ export function reviewDocumentation({
   fileExists,
   otherTexts = new Map(),
   indexPath = INDEX,
+  historyPath = HISTORY_INDEX,
   staleClaims = STALE_CLAIMS,
   liveReviewException = LIVE_REVIEW_EXCEPTION
 }) {
   const failures = [];
-  const indexText = documents.get(indexPath) ?? '';
 
   for (const [file, text] of documents)
     for (const target of linksIn(text)) {
@@ -313,29 +317,35 @@ export function reviewDocumentation({
         failures.push(`Broken link in ${file}: ${target}`);
     }
 
-  // Parse the whole catalogue once so section links can use definitions from
-  // elsewhere in that same document, without counting the definitions as links.
-  const indexTree = parseMarkdown(indexText);
-  const catalogueLinks = markdownLinks(indexTree);
-  const indexedPaths = (heading) => {
-    const range = heading ? sectionRange(indexTree, heading) : undefined;
-    const links = heading
-      ? catalogueLinks.filter(
-          ({ offset }) => range && offset >= range.start && offset < range.end
-        )
-      : catalogueLinks;
-    return new Set(links.map(({ target }) => resolveLink(indexPath, target)));
+  // Parse each page once so section links can use definitions from elsewhere in
+  // that same document, without counting the definitions as links.
+  const cataloguePage = (page) => {
+    const tree = parseMarkdown(documents.get(page) ?? '');
+    const pageLinks = markdownLinks(tree);
+    return (heading) => {
+      const range = heading ? sectionRange(tree, heading) : undefined;
+      const links = heading
+        ? pageLinks.filter(
+            ({ offset }) => range && offset >= range.start && offset < range.end
+          )
+        : pageLinks;
+      return new Set(links.map(({ target }) => resolveLink(page, target)));
+    };
   };
 
-  const indexed = indexedPaths();
-  const indexedInReview = indexedPaths('7. Review record');
-  const indexedAsSuperseded = indexedPaths('Superseded');
+  const historyPage = cataloguePage(historyPath);
+  const indexedAsCurrent = cataloguePage(indexPath)();
+  const indexedAsHistory = historyPage();
+  const indexedInReview = historyPage('Review record');
+  const indexedAsSuperseded = historyPage('Superseded');
 
   for (const file of documents.keys()) {
     if (!file.startsWith('docs/')) continue;
     if (file === indexPath) continue;
-    if (!indexed.has(file))
-      failures.push(`Document is not listed in ${indexPath}: ${file}`);
+    if (!indexedAsCurrent.has(file) && !indexedAsHistory.has(file))
+      failures.push(
+        `Document is not listed in ${indexPath} or ${historyPath}: ${file}`
+      );
 
     if (
       file.startsWith('docs/reviews/') &&
@@ -343,12 +353,17 @@ export function reviewDocumentation({
       !indexedInReview.has(file)
     )
       failures.push(
-        `Dated review is not listed in the Review record section: ${file}`
+        `Dated review is not listed in the Review record section of ${historyPath}: ${file}`
       );
 
     if (file.startsWith('docs/archive/') && !indexedAsSuperseded.has(file))
       failures.push(
-        `Archived document is not listed in the Superseded section: ${file}`
+        `Archived document is not listed in the Superseded section of ${historyPath}: ${file}`
+      );
+
+    if (file.startsWith('docs/archive/') && indexedAsCurrent.has(file))
+      failures.push(
+        `Archived document is listed as current in ${indexPath}: ${file}`
       );
   }
 
@@ -395,8 +410,9 @@ async function main() {
     }
   }
   const markdownFiles = [...discovered].filter(isScannedMarkdown);
-  if (!discovered.has(INDEX))
-    scanFailure(`reading ${INDEX}`, { code: 'ENOENT' });
+  for (const page of [INDEX, HISTORY_INDEX])
+    if (!discovered.has(page))
+      scanFailure(`reading ${page}`, { code: 'ENOENT' });
 
   const documents = new Map(
     (

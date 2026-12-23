@@ -11,9 +11,10 @@ cross-reference misleads exactly as much as stale code does.
 ## What `check:docs` enforces
 
 - Every document under `docs/` must be linked from
-  [`docs/README.md`](../../docs/README.md), or the gate fails. Dated review and
-  handoff records belong in the **Review record** section; retired material
-  belongs under **Superseded**.
+  [`docs/README.md`](../../docs/README.md) (current documents) or
+  [`docs/HISTORY.md`](../../docs/HISTORY.md) (history), or the gate fails. Dated
+  review and handoff records belong in the **Review record** section of the
+  history page; retired material belongs under its **Superseded**.
 - Every relative markdown link in the repository must resolve.
 - A short list of known-obsolete claims is rejected by name. If you are
   correcting one of those, update the check as well.
