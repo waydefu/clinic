@@ -11,11 +11,13 @@ import {
   UseGuards
 } from '@nestjs/common';
 import {
+  BusinessMilestoneIdSchema,
   BusinessMilestonesResponseSchema,
   MilestoneAcknowledgementResponseSchema,
   MonthlyUsageResponseSchema
 } from '@beauessence/contracts';
 
+import { pathParam } from '../platform/contracts/path-param.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import type { CalendarPilotAuthenticatedRequest } from '../calendar/calendar-pilot.controller.js';
@@ -27,6 +29,9 @@ import { BUSINESS_DELIVERY_APPLICATION } from './business-delivery.tokens.js';
  * CP-03 routes. Every route needs the server-established Google + TOTP staff
  * session (and CSRF for POST) before the application service applies the
  * feature switch, RBAC and, for confirmations, fresh re-authentication.
+ *
+ * A malformed path id reaches the service as `undefined`, which answers it with
+ * 404 after the role check; `pathParam` alone would answer 400 before it.
  */
 @Controller('business-delivery')
 @UseGuards(CalendarPilotSessionGuard)
@@ -68,7 +73,10 @@ export class BusinessDeliveryController {
     return admitResponse(
       MilestoneAcknowledgementResponseSchema,
       await this.application.acknowledge(
-        milestoneId,
+        pathParam(
+          BusinessMilestoneIdSchema.optional().catch(undefined),
+          milestoneId
+        ),
         body,
         reauthenticationToken,
         request.calendarPilotAuthentication

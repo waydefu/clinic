@@ -1,5 +1,8 @@
 import { isWithinSelfCancelWindow } from '../vendor/domain/appointment-rules.js';
-import { resolveReturnCandidate } from '../vendor/domain/patient-identity.js';
+import {
+  isPatientBirthMonthDay,
+  resolveReturnCandidate
+} from '../vendor/domain/patient-identity.js';
 import { PATIENT_LOOKUP_ERROR } from './api-client.js';
 import {
   rescheduleAppointment,
@@ -30,7 +33,7 @@ function normalizedPhone(value) {
 // 回診查詢只有「電話＋月日」一種方式（BOOKING-MINIMIZATION-2026-09-22）。
 function normalizedVerification(input) {
   const birthDate = String(input?.birthDate ?? '').trim();
-  if (!/^--\d{2}-\d{2}$/.test(birthDate))
+  if (!isPatientBirthMonthDay(birthDate))
     throw managementError('lookup_failed');
   const phone = normalizedPhone(input?.phone);
   if (phone.length < 9) throw managementError('lookup_failed');
@@ -41,7 +44,7 @@ function normalizedVerification(input) {
 // 伺服器舊紀錄不在這裡，也不會被猜。
 function storedMonthDay(stored) {
   const value = String(stored ?? '');
-  if (/^--\d{2}-\d{2}$/.test(value)) return value;
+  if (isPatientBirthMonthDay(value)) return value;
   return /^\d{4}-\d{2}-\d{2}$/.test(value) ? `--${value.slice(5)}` : '';
 }
 

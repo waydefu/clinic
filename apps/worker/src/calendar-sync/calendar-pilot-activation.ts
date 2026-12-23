@@ -5,6 +5,7 @@ import {
 } from 'firebase-admin/firestore';
 
 import { assertUtcTimestamp } from '@beauessence/domain';
+import { CALENDAR_PILOT_COLLECTIONS } from '../collections.js';
 
 export const ACTIVATION_PAGE_SIZE = 20;
 export const ACTIVATION_COPY_PAGES = 'activation_copy_pages';
@@ -266,7 +267,7 @@ export async function runCalendarActivationStep(
   assertBinding(current, input);
   if (current.phase === 'copy') {
     const query = input.db
-      .collection('calendar_pilot_appointments')
+      .collection(CALENDAR_PILOT_COLLECTIONS.appointments)
       .where('status', '==', 'confirmed')
       .where('startsAt', '>=', current.cutoffAt)
       .orderBy('startsAt', 'asc')

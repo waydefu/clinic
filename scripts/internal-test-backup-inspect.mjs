@@ -11,6 +11,11 @@ import {
 
 export const PITR_RETENTION = '604800s';
 export const DAILY_BACKUP_RETENTION = '2592000s';
+// Backups run once a day, at a different time each day
+// (docs/runbooks/backup-and-restore.md section 3;
+// https://docs.cloud.google.com/firestore/native/docs/backups, 2026-12-23), so
+// two in a row can be almost two days apart. Older than that, a day was missed.
+export const BACKUP_MAX_AGE_HOURS = 48;
 const DESTINATION_PATTERN = /^[a-z][a-z0-9-]{2,61}[a-z0-9]$/;
 // PITR clone accepts only whole-minute UTC timestamps, at most seven days back
 // (https://docs.cloud.google.com/firestore/native/docs/use-pitr, 2026-09-22).
@@ -30,7 +35,10 @@ export function internalTestBackupCollectCommands(projectId) {
   }
   return [
     `gcloud firestore databases list --project=${projectId} --format=json`,
-    `gcloud firestore backups schedules list --database='(default)' --project=${projectId} --format=json`
+    `gcloud firestore backups schedules list --database='(default)' --project=${projectId} --format=json`,
+    // https://docs.cloud.google.com/sdk/gcloud/reference/firestore/backups/list
+    // A backup lives in the location of its database.
+    `gcloud firestore backups list --location=asia-east1 --project=${projectId} --format=json`
   ];
 }
 
@@ -48,6 +56,13 @@ function schedulesFromSnapshot(snapshot) {
   return [];
 }
 
+// Undefined when the snapshot holds no backup list; an empty list is an answer.
+function backupsFromSnapshot(snapshot) {
+  const value = snapshot?.backups;
+  if (Array.isArray(value)) return value;
+  return Array.isArray(value?.backups) ? value.backups : undefined;
+}
+
 function isDailySchedule(schedule) {
   return (
     schedule?.dailyRecurrence !== undefined ||
@@ -59,20 +74,50 @@ function isDailySchedule(schedule) {
 // Names are `projects/{project}/databases/{database}`
 // (https://docs.cloud.google.com/firestore/docs/reference/rest/v1/projects.databases).
 const DEFAULT_DATABASE_SUFFIX = '/databases/(default)';
+const defaultDatabaseName = (projectId) =>
+  `projects/${projectId}${DEFAULT_DATABASE_SUFFIX}`;
+
+/** The project's own (default) database; else another project's, to be named. */
+export function selectDefaultDatabase(databases, projectId) {
+  const nameOf = (entry) => String(entry?.name ?? '');
+  return (
+    databases.find(
+      (entry) => nameOf(entry) === defaultDatabaseName(projectId)
+    ) ??
+    databases.find((entry) => nameOf(entry).endsWith(DEFAULT_DATABASE_SUFFIX))
+  );
+}
+
+export function defaultDatabaseIssues(databaseName, projectId, label) {
+  if (databaseName === undefined) {
+    return [
+      `${label} found no (default) database in the snapshot; the other checks have nothing to read.`
+    ];
+  }
+  return databaseName === defaultDatabaseName(projectId)
+    ? []
+    : [`${label} snapshot is for ${databaseName}, not project ${projectId}.`];
+}
 
 export function assembleInternalTestBackupEvidence(snapshot) {
   const projectId = String(snapshot?.projectId ?? '').trim();
-  const databases = databasesFromSnapshot(snapshot);
   const database =
-    databases.find((entry) =>
-      String(entry?.name ?? '').endsWith(DEFAULT_DATABASE_SUFFIX)
-    ) ?? {};
+    selectDefaultDatabase(databasesFromSnapshot(snapshot), projectId) ?? {};
   const schedules = schedulesFromSnapshot(snapshot);
   const daily = schedules.find(
     (schedule) =>
       isDailySchedule(schedule) &&
       (schedule.retention === DAILY_BACKUP_RETENTION ||
         schedule.retention === '2592000s')
+  );
+  // `database`, `state` and `snapshotTime` of
+  // https://firebase.google.com/docs/firestore/reference/rest/v1/projects.locations.backups
+  const backups = backupsFromSnapshot(snapshot);
+  const ready = backups?.filter(
+    (backup) =>
+      backup?.database === defaultDatabaseName(projectId) &&
+      backup.state === 'READY' &&
+      isUtcIsoTimestamp(String(backup.snapshotTime))
   );
   return {
     projectId,
@@ -83,16 +128,28 @@ export function assembleInternalTestBackupEvidence(snapshot) {
     deleteProtection: database.deleteProtectionState,
     pitrRetention: database.versionRetentionPeriod,
     dailyBackupRetention: daily?.retention,
-    scheduleCount: schedules.length
+    scheduleCount: schedules.length,
+    backupCount: backups?.length ?? null,
+    readyBackupCount: ready?.length ?? null,
+    latestReadyBackupAt: ready
+      ?.map((backup) => backup.snapshotTime)
+      .toSorted((left, right) => Date.parse(left) - Date.parse(right))
+      .at(-1)
   };
 }
 
-export function evaluateInternalTestBackup(evidence) {
+export function evaluateInternalTestBackup(
+  evidence,
+  nowUtc = new Date().toISOString()
+) {
   if (!evidence || typeof evidence !== 'object') {
     return {
       ok: false,
       issues: ['internal-test backup evidence must be a JSON object']
     };
+  }
+  if (!isUtcIsoTimestamp(nowUtc)) {
+    throw new Error('internal-test backup inspect needs a parseable clock.');
   }
   const issues = [];
   const projectId = evidence.projectId;
@@ -105,17 +162,13 @@ export function evaluateInternalTestBackup(evidence) {
       isolatedC1ProjectIdError(projectId, 'internal-test backup inspect')
     );
   }
-  if (evidence.databaseName === undefined) {
-    issues.push(
-      'internal-test backup found no (default) database in the snapshot; the other checks have nothing to read.'
-    );
-  } else if (
-    evidence.databaseName !== `projects/${projectId}${DEFAULT_DATABASE_SUFFIX}`
-  ) {
-    issues.push(
-      `internal-test backup snapshot is for ${evidence.databaseName}, not project ${projectId}.`
-    );
-  }
+  issues.push(
+    ...defaultDatabaseIssues(
+      evidence.databaseName,
+      projectId,
+      'internal-test backup'
+    )
+  );
   if (evidence.region !== 'asia-east1') {
     issues.push('internal-test backup requires asia-east1.');
   }
@@ -137,6 +190,26 @@ export function evaluateInternalTestBackup(evidence) {
     issues.push(
       `internal-test backup requires a same-location daily schedule with retention ${DAILY_BACKUP_RETENTION}; SHA-gated C5 source exists, apply needs a fresh exact-SHA packet.`
     );
+  }
+  if (!Number.isInteger(evidence.backupCount)) {
+    issues.push(
+      'internal-test backup snapshot has no backup list; settings alone do not show that a backup exists. Add the output of `gcloud firestore backups list` as "backups".'
+    );
+  } else if (evidence.latestReadyBackupAt === undefined) {
+    issues.push(
+      'internal-test backup found no READY backup of the (default) database.'
+    );
+  } else {
+    const ageMs = Date.parse(nowUtc) - Date.parse(evidence.latestReadyBackupAt);
+    if (!(ageMs >= 0)) {
+      issues.push(
+        `internal-test backup time ${evidence.latestReadyBackupAt} is after the inspection clock ${nowUtc}.`
+      );
+    } else if (ageMs > BACKUP_MAX_AGE_HOURS * 60 * 60 * 1000) {
+      issues.push(
+        `internal-test backup newest READY backup is from ${evidence.latestReadyBackupAt}, older than ${BACKUP_MAX_AGE_HOURS} hours; a daily backup was missed.`
+      );
+    }
   }
   return { ok: issues.length === 0, issues };
 }
@@ -277,7 +350,7 @@ export function runInternalTestBackupCli({
       }
       const snapshot = JSON.parse(reader(operand));
       const evidence = assembleInternalTestBackupEvidence(snapshot);
-      const result = evaluateInternalTestBackup(evidence);
+      const result = evaluateInternalTestBackup(evidence, now());
       stdout.write(
         `${JSON.stringify({ execute: false, evidence, result }, null, 2)}\n`
       );

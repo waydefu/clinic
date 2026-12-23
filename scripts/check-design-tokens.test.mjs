@@ -5,6 +5,7 @@ import {
   outsideRootBlocks,
   planTokenReview,
   reviewClamp,
+  reviewDebt,
   reviewFontSizeClamp,
   splitArguments,
   splitShorthand,
@@ -21,6 +22,48 @@ function sheets(entries) {
     ])
   );
 }
+
+describe('debt ceilings', () => {
+  const ceilings = { 間距字面值: { 'a.css': 2 } };
+  const debt = (count) => ({
+    間距字面值: Array.from({ length: count }, (_, i) => `a.css: ${i}px`)
+  });
+
+  it('passes only when the count equals its ceiling', () => {
+    expect(reviewDebt(debt(2), ceilings).failures).toEqual([]);
+  });
+
+  it('fails above the ceiling and lists the values', () => {
+    const { failures } = reviewDebt(debt(3), ceilings);
+    expect(failures).toHaveLength(1);
+    expect(failures[0].message).toContain('增加了');
+    expect(failures[0].entries).toHaveLength(3);
+  });
+
+  it.each([1, 0])(
+    'fails below the ceiling and names the number to write (%i)',
+    (count) => {
+      const { failures } = reviewDebt(count === 0 ? {} : debt(count), ceilings);
+      expect(failures).toHaveLength(1);
+      expect(failures[0].message).toContain(
+        `CEILINGS['間距字面值']['a.css'] 改成 ${count}`
+      );
+    }
+  );
+
+  it('fails when the ceiling is not a number', () => {
+    const broken = { 間距字面值: { 'a.css': Number.NaN } };
+    expect(reviewDebt(debt(1), broken).failures).toHaveLength(1);
+  });
+
+  it('treats an unregistered stylesheet as zero', () => {
+    const { failures } = reviewDebt({ 間距字面值: ['b.css: 1px'] }, ceilings);
+    expect(failures.map(({ message }) => message)).toEqual([
+      expect.stringContaining('a.css 的間距字面值減少了'),
+      expect.stringContaining('b.css 的間距字面值增加了')
+    ]);
+  });
+});
 
 describe('stylesheet registration', () => {
   it('reports a stylesheet nobody registered', () => {

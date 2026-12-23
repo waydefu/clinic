@@ -305,7 +305,8 @@ id。
 
 **Symptom.** 備份失敗告警，或需要還原。
 
-**Detection.** 人工用 `pnpm inspect:internal-test-backup` 看（inspect，不是 apply）。
+**Detection.** 人工用 `pnpm inspect:internal-test-backup` 看（inspect，不是 apply）；快照要含
+`gcloud firestore backups list` 的輸出，48 小時內沒有 `READY` 備份就不通過。
 **不要等 WP-B4 `backup_failure`：** 程式沒有寫出它要找的 `BACKUP_FAILED`，另一個條件（雲端稽核的
 `CreateBackup` 失敗）沒有實測過，不能當成備份失敗一定會通知。
 

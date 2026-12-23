@@ -64,6 +64,7 @@ import {
   scrollToElement
 } from './modules/scroll-motion.js';
 import { escapeHtml } from './modules/ui-format.js';
+import { isPatientBirthMonthDay } from './vendor/domain/patient-identity.js';
 
 // 確認框只在按下動作之後才需要；延後載入，不佔工作臺首次傳輸量。
 // 載入失敗（診所網路不穩）時給中文提示並當作取消，不讓按鈕看起來沒反應。
@@ -2323,7 +2324,7 @@ async function setBookingTakeover(detail) {
         ['initial', 'follow_up'].includes(prefill.bookingKind) &&
         typeof prefill.name === 'string' &&
         /^\d{8,20}$/.test(String(prefill.phoneDigits)) &&
-        /^--\d{2}-\d{2}$/.test(String(prefill.birthMonthDay))
+        isPatientBirthMonthDay(String(prefill.birthMonthDay))
       ))
   )
     return;
