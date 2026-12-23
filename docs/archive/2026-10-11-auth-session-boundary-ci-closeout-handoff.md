@@ -2,7 +2,7 @@
 
 **日期：2026-10-11。狀態：DRAFT_REVIEW_ONLY / NOT_MERGE_READY。**
 
-這是去敏工程交接，不是 production 驗收或部署授權。對應獨立分支 `agent/sol-auth-trust-boundary-20261008`，接續 [2026-10-10 Draft 交接](2026-10-10-auth-session-boundary-draft-handoff.md)，並取代它成為新的交接入口；舊文件保留當時的範圍與限制，不把舊 receipt 當本次證據。
+這是去敏工程交接，不是 production 驗收或部署授權。對應獨立分支 `agent/sol-auth-trust-boundary-20261008`，接續 [2026-10-10 Draft 交接](../reviews/2026-10-10-auth-session-boundary-draft-handoff.md)，並取代它成為新的交接入口；舊文件保留當時的範圍與限制，不把舊 receipt 當本次證據。
 
 本文不嵌入自己的 commit hash，也不預寫尚未發生的 CI。定位本文版本用 `git log -- docs/reviews/2026-10-11-auth-session-boundary-ci-closeout-handoff.md`；遠端 head、CI run 與讀回結果記錄在 PR 說明。不得借用其他 PR 的綠燈。
 

@@ -8,7 +8,7 @@
 **DEPLOYED AND SMOKED — PR #302 head `36f182c` 靜態預覽；四項實測通過。**
 本次只更新 Hosting preview channel，沒有動 live、CAL-PILOT、Cloud Run 或任何後端。
 這是 PR 候選版本，不是 main；它取代同頻道上午部署的 main `aee87f5`
-（見 [上一筆紀錄](2026-10-25-clinic-booking-synthetic-preview-deployment.md)）。
+（見 [上一筆紀錄](../reviews/2026-10-25-clinic-booking-synthetic-preview-deployment.md)）。
 
 | 欄位 | 結果 |
 | --- | --- |
