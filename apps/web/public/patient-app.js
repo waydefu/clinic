@@ -413,11 +413,15 @@ function recoverExpiredReturnSession(anchorId) {
   }
 }
 
+// 手機返回鍵跟著步驟走（modules/patient-history.js，用到才載入）。
+let followHistory = () => {};
+
 function showStep(step, { focusHeading = true, scroll = true, behavior } = {}) {
   // 回診 session 有效時第 3 步不要身分欄位（送出時本來就略過）。
   elements['patient-identity-section'].hidden = hasReturnSession();
   bookingResultPanel.hidden = true;
   document.body.dataset.bookingFlowStep = String(step);
+  followHistory();
   elements['patient-hero'].hidden = step !== 1;
   elements['patient-preview-warning'].hidden = step !== 1;
   syncStatusVisibility();
@@ -471,6 +475,7 @@ function showBookingResult() {
   // 標記，於是頁首連同「查詢／取消回診」在 375px 一起消失，患者剛訂完就找不到
   // 取消入口，只能重新整理。改成獨立的結果標記，讓那三條規則不再命中。
   document.body.dataset.bookingFlowStep = 'result';
+  followHistory();
   elements['patient-hero'].hidden = true;
   panels.forEach((panel) => {
     panel.hidden = true;
@@ -2298,3 +2303,14 @@ try {
     requestPatientState({ retry: true })
   );
 }
+// 接回進度之後才接上：重新整理時瀏覽紀錄還停在原本那一步，剛好對得上。
+import('./modules/patient-history.js')
+  .then(({ followSteps }) => {
+    followHistory = followSteps({
+      allow: (step) =>
+        !bookingSubmissionPending &&
+        [true, selectedServiceId, selectedSlotId][step - 1] !== undefined,
+      show: showStep
+    });
+  })
+  .catch(() => {});
