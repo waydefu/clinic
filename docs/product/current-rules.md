@@ -6,14 +6,16 @@
 每個主題只寫現在有效的結論；被取代的舊值、已過期的一次性授權、測試證據與決定的經過都不寫，
 要看請點每條後面的原條目。登記簿全部條目的清單在[決策登記簿索引](decision-register-index.md)。
 
-- **整理範圍**：登記簿在 2026-12-23 的全部條目（主分支 commit `bd1c787a`）。之後新增的條目
-  **不會**自動出現在這裡；登記簿加了會改變規則的新條目時，請一併改這一頁對應的那一條。
+- **整理範圍**：登記簿的全部條目。頁尾記著每一段核對時的內容代碼（畫面上看不到）；登記簿新增或改過
+  段落、這一頁沒有重新核對時，`pnpm check:docs` 會失敗並列出是哪幾段。
 - **標記**：（待定）還沒決定；（待確認）已寫下但細節還沒經負責人或業主確認；（暫行）先照著做、
   之後可能改；（延後）決定以後再做。沒有標記的是已決定。
 - **適用環境**：除非寫明正式環境，規則適用於 C1 測試環境與合成資料。
 - **同一件事只寫一次**：放在最相關的那一節。例如正式上線條件與內部試用在「範圍、交付與商務」，
   登出在「登入、角色與權限」。
-- **怎麼改規則**：先在登記簿新增有日期的條目，再改這裡；不要只改這一頁。
+- **怎麼改規則**：先在登記簿新增有日期的條目，再改這裡；不要只改這一頁。改完跑
+  `node scripts/confirm-current-rules.mjs`，照它列的段落逐一確認。
+- **合併時兩邊都改過登記簿**：頁尾的核對紀錄若有衝突，兩邊的行都留下、只刪衝突標記，再跑同一條指令。
 
 ## 目錄
 
@@ -133,7 +135,7 @@
 - **日曆不能取代工作臺**：即使做了上一項，到診、爽約與更正、完成看診、備註、回診、患者查詢、權限與稽核仍只在工作臺。（[PHASE2-BACKLOG-2026-12-01](phase-1-decision-register.md#phase2-backlog-2026-12-01-第二期未來規劃)）
 - **個管指派**：第一期不做，線上工作臺不顯示相關入口（延後）。目前程式把諮詢師和個案管理師當成同一個角色，開放前必須先拆成兩個，屆時另立條目與計畫。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[DEMO-FOLLOWUP-2026-12-15](phase-1-decision-register.md#demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證)）
 - **試用期調整功能**：第一期不採用，2026-12 以後再談（延後）。系統裡的正式批准與寫入功能保持關閉，延到 Stage 3。（[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)、[負責人決定原文](phase-1-decision-register.md#負責人決定原文)）
-- **正式 Google 帳號**：診所的正式 Google 帳號等驗收通過後才開始準備；驗收現在是暫緩，能不能為了內部試用先準備（待確認）。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[ACCEPT-DEMO-2026-12-14](phase-1-decision-register.md#accept-demo-2026-12-14業主驗收改為-1214-在-c1-演示內部試用延後)）
+- **正式 Google 帳號**：診所的正式 Google 帳號等驗收通過後才開始準備。驗收現在是暫緩；內部試用也要等取得診所帳號才排開始日。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[ACCEPT-DEMO-2026-12-14](phase-1-decision-register.md#accept-demo-2026-12-14業主驗收改為-1214-在-c1-演示內部試用延後)）
 
 ## 客人預約
 
@@ -142,7 +144,7 @@
 - **不用帳號**：客人不用註冊、不用登入、不用收驗證碼。順序是選看診項目、選日期、選時間、填資料、送出；只有按「回診」的客人才要先確認身分。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **一次可選多個項目**：一筆預約可以選多項服務，只占一個固定時段，時間不加總。（[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)、[Owner answers to the 2026-07-27…](phase-1-decision-register.md#owner-answers-to-the-2026-07-27-requirements-questionnaire)、[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
 - **療程多久**：止鼾與醫美實際要多久，到診才確認，系統不寫死時間。（[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)、[Opening hours selected; official…](phase-1-decision-register.md#opening-hours-selected-official-site-correction-required---2026-07-28)）
-- **系統故障時**：系統異常，或既有官網的預約按鈕失效時，改用電話預約。先前答覆的備援電話是 02-2577-1314，正式對外是不是就寫這一支（待確認）。（[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[PHASE1-DOMAIN-DIRECTION-2026-12-06](phase-1-decision-register.md#phase1-domain-direction-2026-12-06網域走新網域診所名義註冊)、[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)、[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
+- **系統故障時**：系統異常，或既有官網的預約按鈕失效時，改用電話預約，電話是 02-2577-1314。（[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[PHASE1-DOMAIN-DIRECTION-2026-12-06](phase-1-decision-register.md#phase1-domain-direction-2026-12-06網域走新網域診所名義註冊)、[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)、[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
 - **正式環境的整體核准**：時段、容量、取消與未到規則在正式環境的整體核准（待定）；下面各條是第一期目前照著做的答案。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)）
 
 ### 可以約的時間
@@ -255,8 +257,8 @@
 
 ### 刪除預約
 
-- **誰可以刪**：只有主管與維護者，櫃台不行。員工驗證切換到新模式後，刪除要輸入驗證碼。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
-- **要選原因**：原因只有重複紀錄、病人錯誤、建立錯誤三種（暫行）。預約刪除後，稽核紀錄仍保留。（[Owner build directions, formal a…](phase-1-decision-register.md#owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24)、[D-006 identity, security and aud…](phase-1-decision-register.md#d-006-identity-security-and-audit-boundary-approved---2026-07-28)）
+- **誰可以刪**：只有主管與維護者，櫃台不行。維護者不能永久刪除病人資料之後，刪單筆預約是否照舊可以（待確認）。員工驗證切換到新模式後，刪除要輸入驗證碼。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
+- **要選原因**：原因只有重複紀錄、病人錯誤、建立錯誤三種。預約刪除後，稽核紀錄仍保留。（[Owner build directions, formal a…](phase-1-decision-register.md#owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24)、[D-006 identity, security and aud…](phase-1-decision-register.md#d-006-identity-security-and-audit-boundary-approved---2026-07-28)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 
 ### 要聯絡的客人
 
@@ -439,7 +441,8 @@
 ### 維護者
 
 - **登入**：沿用員工的 Google 登入，另有一份維護者帳號名單；名單是空的就沒有維護者。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
-- **能做什麼**：預約的全部操作，以及商務交付的讀取、匯出、保存與終止；也可以看資料。確認正式上線與尾款除外。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
+- **能做什麼**：預約的全部操作，以及商務交付的讀取、匯出、封存、復原與終止；也可以看資料。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
+- **不能做什麼**：不能確認正式上線與尾款，不能永久刪除病人資料，也不能設定或解除法律保全；這些只有主管可以。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **合成預約工具**：建立、清單、改期、取消只有維護者能用，而且只在合成資料環境開放。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
 
 ### 約診小編
@@ -495,14 +498,14 @@
 - **預約資料**：保存 2 年，從病人最後一次預約日期起算。滿 2 年、沒有更晚的預約、也沒有法律保全時，系統自動封存，不自動永久刪除。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[OWNER-S1S4-2026-12-09](phase-1-decision-register.md#owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13)、[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)）
 - **封存後的使用**：封存資料停止所有日常使用，只在畫面上隱藏不算停止使用；病人查詢、更正、刪除的權利照舊。一般匯出不含封存的病人（暫行）。（[法條自行查核取代舊法律審閱關卡](phase-1-decision-register.md#法條自行查核取代舊法律審閱關卡單一取代條目)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
 - **復原**：封存資料在永久刪除前都可以由主管或維護者復原，沒有期限。封存滿 30 天只表示可以送人工審理刪除，不是應該刪除，也不是復原期限。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[W12-FIX-DEFAULTS-2026-12-11](phase-1-decision-register.md#w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
-- **永久刪除**：主要用在本人要求刪除時，由主管或維護者重新驗證並填理由，系統留下刪除紀錄。以病人為單位，連同他的所有預約一起處理；有法律保全時不能刪。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
-- **法律保全（暫停刪除）**：只限主管（即診所負責人）與維護者設定或解除，要填理由並留紀錄。員工驗證切換到新模式後，設定與解除都要輸入驗證碼；切換前要不要重新驗證，登記簿兩處寫法不同（待確認）。（[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)、[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)）
+- **永久刪除**：主要用在本人要求刪除時，只有主管可以執行，維護者不行；要重新驗證並填理由，系統留下刪除紀錄。以病人為單位，連同他的所有預約一起處理；有法律保全時不能刪。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
+- **法律保全（暫停刪除）**：只限主管（即診所負責人）設定或解除，維護者不行；要填理由並留紀錄。員工驗證切換到新模式後，設定與解除都要輸入驗證碼；切換前要不要重新驗證，登記簿兩處寫法不同（待確認）。（[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)、[2026-11-25 Drive 交付文件對照決定](phase-1-decision-register.md#2026-11-25-drive-交付文件對照決定)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **稽核與安全紀錄**：保存 3 年，任何角色都不能刪除。病人被永久刪除後仍保留，只有代號，不含個資。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
 - **告知紀錄**：客人的告知紀錄（版本與時間）和預約資料同樣保存 2 年，預約資料刪除時一併刪除。被取代的舊告知版本也保存 2 年。（[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
 - **回診查詢的暫時憑證**：有效 15 分鐘，過期就拒絕；資料庫裡的紀錄再留 24 小時後刪除。（[2026-10-10～11 Sol 開工前問答的其餘業主決定](phase-1-decision-register.md#2026-10-1011-sol-開工前問答的其餘業主決定2026-10-14-補登)、[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)）
 - **商務里程碑的確認紀錄**：當成可識別的個資處理，歸稽核紀錄保存 3 年（暫行）。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[SOL-PRIVACY（9 findings）](phase-1-decision-register.md#sol-privacy9-findings僅工程準備)）
 - **刪除與備份**：永久刪除是從主要資料庫移除，不得宣稱所有副本立即刪除；每月備份用的匯出檔保留 2 年，裡面的資料最多約 2 年才消失（和員工下載、7 天後清除的匯出檔不同）。從備份或匯出還原時，必須重新套用刪除紀錄。（[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)、[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)、[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
-- **病人要自己的資料副本**：1 週內回覆（待確認）；交付格式（待定）。（[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
+- **病人要自己的資料副本**：1 週內回覆；交付格式（待定）。（[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
 
 ### 畫面遮罩與不能寫的內容
 
@@ -560,6 +563,7 @@
 
 - **每日與每週備份**：每日備份留 30 天，每週備份留 14 週。（[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)）
 - **每月匯出**：匯出到專案外的雲端儲存空間，保留 2 年，不自動刪除，只有負責人可讀。清除舊檔前，要先把較新的匯出還原到測試資料庫，確認可用並留紀錄。（[BACKUP-B-2026-11-15](phase-1-decision-register.md#backup-b-2026-11-15備份保留層級)、[APPROVAL-RC-2026-11-15](phase-1-decision-register.md#approval-rc-2026-11-15rc-第二批1119-前已決部分)）
+- **多久內算有效**：備份在 48 小時內算有效，超過就提醒重新備份。（[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **時間點還原**：可回復到約 7 天內的任一時間點，這是設計目標（待確認）。（[已有答案，不再重問](phase-1-decision-register.md#已有答案不再重問)）
 - **復原目標**：最多損失 1 小時的資料，4 小時內恢復，適用於資料庫、整個專案與區域故障。（[D-010 infrastructure and resilie…](phase-1-decision-register.md#d-010-infrastructure-and-resilience-target-approved---2026-07-28)）
 - **C1 還原演練**：還原到新的資料庫，7 天內清理，費用上限 NT$500；執行要另外核准（延後）。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
@@ -572,6 +576,7 @@
 - **告警驗收**：至少要有一則測試告警確實寄到真人手上。（[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)）
 - **日誌**：試行期保留 30 天。正式上線前要再決定是否延長或限定放在台灣機房（待定）。稽核紀錄另外保存，不受 30 天影響。（[2026-11-23 RC 剩餘項目負責人決定](phase-1-decision-register.md#2026-11-23-rc-剩餘項目負責人決定b-35b-25b-20rc-04)、[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)）
 - **測試環境的費用**：每月以 NT$2,000 為基準。到 50% 通知，到 80% 停止新的雲端建置，到 100% 暫停排程與非必要的 API，但不解除帳單。（[C0-ENG-ACCEPT-2026-09-11](phase-1-decision-register.md#c0-eng-accept-2026-09-11-engineering-c0-acceptance)）
+- **費用告警寄給誰**：先寄給負責人，之後診所接手再換。（[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 
 ### 發版與退版
 
@@ -632,7 +637,7 @@
 ### 網頁下載量上限
 
 - **預約頁**（`/patient.html`，壓縮後）：總量 80.5 KiB；其中文件 7.5、程式 50、樣式 12.5、圖片 12 KiB。（[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-budget-2026-12-03e3-預約頁收尾後重評-patienthtml-stylesheettotal-與-indexhtml-scripttotal)、[2026-10-20 追記：診所資訊卡改放標題帶，只在第一步，卡…](phase-1-decision-register.md#2026-10-20-追記診所資訊卡改放標題帶只在第一步卡片內沒有文字連結)、[實作結果](phase-1-decision-register.md#實作結果2026-10-19gzip-實測)）
-- **工作臺**（`/index.html`，壓縮後）：總量 102.4 KiB；其中文件 10、程式 72、樣式 18.5 KiB。登入後才載入的 517 B 原本算進程式與總量，程式上限提高到 72 KiB 後要不要照算（待確認）。（[PERF-W12-FIXES-BUDGET-2026-12-14](phase-1-decision-register.md#perf-w12-fixes-budget-2026-12-14w12-修復合併後-indexhtml-的-script-預算)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-W2-MERGE-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-w2-merge-budget-2026-12-03e3-合併-w2-之後重評-indexhtml-scripttotal)、[PERF-E2B-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e2b-budget-2026-12-03e2b-後重評-indexhtml-scripttotal-與-patienthtml-stylesheet)）
+- **工作臺**（`/index.html`，壓縮後）：總量 102.4 KiB；其中文件 10、程式 72、樣式 18.5 KiB。登入後才載入的 517 B，12/3 的條目都算進程式與總量；12/14 把程式上限定為 72 KiB 時的實測沒有加上它，加上去會超過，所以要不要照算（待確認）。（[PERF-W12-FIXES-BUDGET-2026-12-14](phase-1-decision-register.md#perf-w12-fixes-budget-2026-12-14w12-修復合併後-indexhtml-的-script-預算)、[PERF-W12-POLISH-BUDGET-2026-12-07](phase-1-decision-register.md#perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal)、[PERF-E3-W2-MERGE-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e3-w2-merge-budget-2026-12-03e3-合併-w2-之後重評-indexhtml-scripttotal)、[PERF-E2B-BUDGET-2026-12-03](phase-1-decision-register.md#perf-e2b-budget-2026-12-03e2b-後重評-indexhtml-scripttotal-與-patienthtml-stylesheet)）
 - **隱私頁**（`/privacy.html`，壓縮後）：總量 8.25 KiB，其中文件 4.25 KiB。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)）
 - **日曆連線部分**（工作臺開機就載入）：69,632 B。（[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
 - **商務分頁**（含「用量與匯出」）：15,360 B。（[PERF-BUSINESS-TAB-2026-12-23](phase-1-decision-register.md#perf-business-tab-2026-12-23商務桶放寬到-15-kib)）
@@ -641,6 +646,7 @@
 - **日曆審核頁的通知區**：2,048 B，有事項要列才下載（待確認）。（[PERF-CALENDAR-NOTICES-2026-12-18](phase-1-decision-register.md#perf-calendar-notices-2026-12-18日曆審核頁的通知區另立一桶)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
 - **員工驗證碼**：7,168 B，用到新驗證方式或設定連結時才下載（待確認）。（[PERF-STAFF-STEP-UP-2026-12-21](phase-1-decision-register.md#perf-staff-step-up-2026-12-21員工驗證碼的對話框與設定區塊另立一桶)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)）
 - **怎麼放寬**：任何一項要再放寬，都要另立一條有日期的條目。大的東西另立一項、用到才載入，不占用現有額度。（[PERF-BUSINESS-TAB-2026-12-23](phase-1-decision-register.md#perf-business-tab-2026-12-23商務桶放寬到-15-kib)、[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)、[PERF-W12-FIXES-BUDGET-2026-12-14](phase-1-decision-register.md#perf-w12-fixes-budget-2026-12-14w12-修復合併後-indexhtml-的-script-預算)）
+- **還沒有上限的模組**：登入後才載入、還沒訂上限的模組也要訂下載量上限。2026-12-25 開窗後先實測，再另立條目訂數字（待定）。（[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **延後載入的上限寫在兩處**：檢查程式裡的上限是天花板，`deferred-asset-budget.json` 只能訂得更嚴。（[PERF-CALENDAR-SESSION-2026-12-21](phase-1-decision-register.md#perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib)、[PERF-BUSINESS-TAB-2026-12-23](phase-1-decision-register.md#perf-business-tab-2026-12-23商務桶放寬到-15-kib)、[PERF-DEFERRED-BUDGET-2026-12-02](phase-1-decision-register.md#perf-deferred-budget-2026-12-02延後載入預算拆成日曆-session-與商務分頁兩桶)）
 
 ### 套件安全更新
@@ -660,7 +666,7 @@
 - **還沒核定的工程選擇**：W3 那批標示不需負責人核准的工作包，採拒絕、少揭露等保守做法，並在 PR 註明「Claude 裁定待負責人事後知悉」（暫行）。雲端、部署、權限、金鑰、真實資料與業務決定不適用，仍要另行授權。（[2026-11-09 W3 保守工程裁定](phase-1-decision-register.md#2026-11-09-w3-保守工程裁定待負責人知悉)）
 - **班表輸入上限**：日期例外最多 366 筆，不開放時段最多 500 筆，超過就拒收。（[2026-11-23 RC 剩餘項目負責人決定](phase-1-decision-register.md#2026-11-23-rc-剩餘項目負責人決定b-35b-25b-20rc-04)）
 - **營業時間核對**：自動檢查要連同給搜尋引擎讀的結構化資料一起核對，不只核對畫面上的文字。（[D-016 partial: Calendar must syn…](phase-1-decision-register.md#d-016-partial-calendar-must-synchronize-with-the-workbench---2026-07-28)）
-- **排在交付後的工程**：CI 加固，以及其餘的低優先項目與美術低優先項目，原訂 12/10 以後做；交付日改成 12/25 後，是交付前做完還是交付後再做（待確認）。（[PHASE1-DELIVERY-2026-12-02](phase-1-decision-register.md#phase1-delivery-2026-12-02交接完成日-1210窗口就緒即開)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)、[DELIVERY-DATE-2026-12-15](phase-1-decision-register.md#delivery-date-2026-12-15交付日由-1219-改為-1225)）
+- **排在交付後的工程**：CI 加固，以及其餘的低優先項目與美術低優先項目，併入交付後的維運清單，交付後再做。（[PHASE1-DELIVERY-2026-12-02](phase-1-decision-register.md#phase1-delivery-2026-12-02交接完成日-1210窗口就緒即開)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)、[DELIVERY-DATE-2026-12-15](phase-1-decision-register.md#delivery-date-2026-12-15交付日由-1219-改為-1225)）
 
 ### 文件與治理
 
@@ -668,6 +674,7 @@
 - **不公開的發現**：稽核逐項結果與修補路線圖，在修好之前不放進程式庫。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)、[SCORECARD-STANDARD-V2-2026-12-07](phase-1-decision-register.md#scorecard-standard-v2-2026-12-07六體系評估標準-v20-取代-v1)）
 - **改已核准的決定**：新增一條有日期的取代紀錄，並檢視受影響的契約、規則、稽核、隱私告知與操作手冊。核准紀錄用 8 個欄位的樣板。（[Approval record template](phase-1-decision-register.md#approval-record-template)、[PHASE1-GOVERNANCE-2026-12-01](phase-1-decision-register.md#phase1-governance-2026-12-01-治理審查後的負責人決定)）
 - **D-001～D-016 的狀態**：只有「待定、已核准、延後」三種。要由具名的診所負責人記下答案與核准日期才算已核准，不從網站、訊息或日曆推論。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
+- **這一頁要跟著登記簿更新**：登記簿新增或改過段落、這一頁沒有重新核對，就不能合併。（[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **文件瘦身**：要做，但先提計畫交負責人審閱（待定）。這項決定不授權刪改 `AGENTS.md`、`GOVERNANCE.md`、`CLAUDE.md` 或登記簿的既有條目。（[PRODUCT-DIRECTION-2026-12-15](phase-1-decision-register.md#product-direction-2026-12-15第一期的定位設計標準與文件瘦身)）
 - **安全底線副本**：`CLAUDE.md` 裡的副本保留；資料庫匯入匯出與公開程式庫，列在 `AGENTS.md`「維持停用」的項目，已核准的排程備份匯出不受影響。（[PHASE1-GOVERNANCE-2026-12-01](phase-1-decision-register.md#phase1-governance-2026-12-01-治理審查後的負責人決定)）
 - **專案階段的寫法**：路線圖與執行計畫維持寫「目前在 Stage 1」。（[PHASE1-GOVERNANCE-2026-12-01](phase-1-decision-register.md#phase1-governance-2026-12-01-治理審查後的負責人決定)）
@@ -732,3 +739,193 @@
 - **官網的 `/booking` 網址**：可以請廠商把它永久轉址到新預約頁，供文宣使用；這是可選的，只做轉址。（[PHASE1-DOMAIN-DIRECTION-2026-12-06](phase-1-decision-register.md#phase1-domain-direction-2026-12-06網域走新網域診所名義註冊)）
 - **只有一套預約系統**：官網只連到同一套預約系統，不另外建第二套。（[IP-001 scope clarification — 202…](phase-1-decision-register.md#ip-001-scope-clarification--2026-09-15)、[PHASE1-DOMAIN-DIRECTION-2026-12-06](phase-1-decision-register.md#phase1-domain-direction-2026-12-06網域走新網域診所名義註冊)）
 - **給搜尋引擎的資料**：結構化資料與商家檔案隨網域定案另立條目；頁面標示的正式網址屆時一起更新（待定）。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)、[PHASE1-DOMAIN-DIRECTION-2026-12-06](phase-1-decision-register.md#phase1-domain-direction-2026-12-06網域走新網域診所名義註冊)）
+
+<!-- 登記簿核對紀錄
+不要手改。每行是一個登記簿段落核對時的內容代碼；用 node scripts/confirm-current-rules.mjs 更新。
+41806f2d497c 2026-09-22-owner-scope-overlay不修改既有-d-series-狀態
+5db2d642e606 2026-10-03-owner-verification-direction先記錄適用範圍待對應
+6c3b6d234d0c 2026-10-03-員工登入時效六位驗證方向的對應
+2625b982201c 2026-10-03-重新登入彈窗的瀏覽器隔離設定
+c1305457e7b2 2026-10-03-開發工具-braces-弱點暫時例外
+2900dc313f2b 2026-10-04-內部測試路由的隱私告知例外
+eafeb2cc0725 2026-10-05-aud-01-預約身分上下文隔離
+473c472a02bb 2026-10-10-官網動效與醫療文案審閱ui-技能
+65f56c5f70e8 2026-10-10-身份邊界相關業主決定sol-開工前問答
+a119a0646441 2026-10-10-開發工具-braces-例外延期
+0cf31d55fc1c 2026-10-1011-sol-開工前問答的其餘業主決定2026-10-14-補登
+8312486bd13e 2026-10-11-官網-clinic-改版提前開發與解凍
+84ae6313dc4b 2026-10-12-官網療程插圖替換與素材權利確認
+ad7f69b71380 2026-10-12-官網視覺方向-ab-與點了才載入的-google-地圖
+381987ea3414 2026-10-18-交付節奏與-solluna-執行方式
+8ce56543cdfc 2026-10-19-phase-0-業主回答與來源凍結候選界線
+96ffe9d7513b 2026-10-19-預約頁換膚與官網同風格共用品牌-token
+ef2a34d33517 2026-10-20-官網-clinic-改版249不等-c1準備合併
+7d6621f196bc 2026-10-20-追記診所資訊卡改放標題帶只在第一步卡片內沒有文字連結
+0ca4829daab0 2026-10-22-sol-保守版方向與-supply-order-補登
+32907de173e5 2026-10-22-sol-全局-closeout-與純合成實作範圍核准
+349edf2f14bf 2026-10-24-sol-v243-包來源收尾與外部驗收分離
+59ad177df795 2026-10-25-官網卡片質感換頁接續圖片淡入每頁獨立標題與官方社群配色
+6e6f083574ba 2026-10-29-sol負責人授權-claude-的工程代決lease-gate-1privacy-準備
+49327403af10 2026-10-30-sol既有答案更正滿兩年封存與法條自行查核
+d3c4b3baee47 2026-10-31-sol四項來源決定及剩餘等待邊界
+fd087fcebcd4 2026-11-02-solingress-方案-a-的來源驗收單更正
+0a5267128d2f 2026-11-02-官網淺色系加中間色帶首頁與療程頁底色
+073c79ea6c43 2026-11-02c1-固定前端-host僅來源修改
+21362a11880e 2026-11-03-療程頁先評估再選擇提醒卡配色與預覽頻道部署紀錄
+8d7ad33ac8c8 2026-11-04-官網按鈕改淺綠框白底
+8902a149be62 2026-11-04-官網背景不用單色療程頁內文鋪背景圖首頁-faq-改漸層
+90b2bdec4499 2026-11-04d-42-排班發布預約日期界線
+4f35ee90569a 2026-11-04ingress-k6-與-list-清單契約
+6a35542da6ee 2026-11-04sol-calendar-lease-gate-2-核准
+a3474d8fc3e5 2026-11-06合併授權與逐批核准邊界
+53cc98970632 2026-11-06合成日曆-reconciler-正本與刪除邊界
+356debf67a7d 2026-11-07-醫師照片同意紀錄
+3f672441740b 2026-11-08-第一階段-1130-目標定義
+4078bc4c6849 2026-11-09-sol-html-導向語法工程裁定
+bd75b308fdad 2026-11-09-w3-保守工程裁定待負責人知悉
+00abc4629819 2026-11-09-員工-session-時效
+165558a922db 2026-11-09-員工登入與七天-session-決定
+3bbd64c2caa5 2026-11-15-官網六項評分修正第一二批
+f60cf210f741 2026-11-23-rc-剩餘項目負責人決定b-35b-25b-20rc-04
+9371ef1a11ee 2026-11-24-商務交付政策對齊外部合約a-10
+dde33b120f33 2026-11-25-drive-交付文件對照決定
+2888b4bca083 2026-11-28-第一期不做官網
+1f996ee5de09 accept-demo-2026-12-14業主驗收改為-1214-在-c1-演示內部試用延後
+eb92e0ce4a3b agent-tools-claude-only-2026-12-21本程式庫只用-claude-code-開
+fbe509e8b2eb approval-rc-2026-11-14rc-第一批-9-項決定
+0af9f48fbddd approval-rc-2026-11-15brc-第二批1119-前其餘-4-題
+816801e12723 approval-rc-2026-11-15rc-第二批1119-前已決部分
+71b59290facf approval-record-template
+8b93836665a2 backup-b-2026-11-15備份保留層級
+e5e2ef15137f booking-horizon-2026-12-17客人自己約最遠-3-個月櫃台不限
+f8a0c4d1f80f booking-social-icons-2026-12-01-預約頁社群連結只留官方圖示
+e0cb30e80454 c0-dir-2026-09-11-architecture-direction
+f2d667886604 c0-eng-accept-2026-09-11-engineering-c0-acceptance
+50fe78600523 c0-eng-rec-2026-09-11-engineering-recommendations
+5c3f2e61efee c1-w12-followup-2026-12-06-126-窗口後的介面決定
+59b29bf3638f c1-window-followup-2026-12-01-匯出櫃台備註國定假日休診合成終止案
+0ee7f38f6e97 cal-pilot-controlled-correction-staging-deployment-approval--2026-08-31
+4a5298ee5a1e cal-pilot-d-009d-016-synthetic-only-sub-scope-approval--2026-08-28
+4142d373912c cal-pilot-synthetic-only-extension-approval--2026-08-31
+a2f308dfd15c cal-sync-dir-2026-09-11-calendar-sync-product-slo
+effb573a4489 calendar-expiry-2026-12-23c1-日曆同步的使用期限延到-2027-03-31
+307368c3fb7a calendar-keep-events-2026-12-15日曆事件不刪之後各文件的字面對齊
+6b229ce7a17f contact-tasks-2026-12-17要聯絡的客人清單
+133db2ca13e5 current-synthetic-patient-identity-scope---2026-07-27
+4205f86a4eeb d-001---2026-07-20--historical-input-superseded-in-part
+fdcd3aa82879 d-006-identity-security-and-audit-boundary-approved---2026-07-28
+58fe808dcd67 d-006-partial-deletion-delegated-to-the-front-desk-behind-a-passcode---2026-07-27
+f44ce14e551d d-010-infrastructure-and-resilience-target-approved---2026-07-28
+8a8629bf958f d-012-nhi-mark-knowingly-retained-on-the-synthetic-preview---2026-07-26
+5c55b908e114 d-013-branch-protection-required-check-plus-an-admin-bypass---2026-07-26
+0f5a1f5b3693 d-016-partial-calendar-must-synchronize-with-the-workbench---2026-07-28
+62c58a549889 delivery-date-2026-12-15交付日由-1219-改為-1225
+9a280bcf32e0 demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證
+20f9be61d5b6 demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定
+b244ef306e9c demo-result-2026-12-14演示驗收記-defer1219-前完成產品hold-pr-審查通過即合併
+52576e2f776a e2e-webkit-goto-allowance-2026-12-08webkit-首次導覽逾時重試通過時不擋-ci
+a794c450ff6a expansion-s-surgery-follow-up-payment-and-calendar-inbound---2026-07-28
+9939264a8fea follow-up-ends-with-visit-2026-12-23刪掉醫師說要回診的就診回診資格一起取消
+42030f1a4fca fonts-system-stack-retained---2026-07-27
+ff57e6b0ffdc fs-001-first-stage-product-scope--2026-09-11
+8336092b4777 gc-001-repository-visibility--2026-09-09
+e57481f58c28 google-calendar-test-integration-authority---2026-07-23-scope-clarified-2026-08-24
+f0e642129b5c handmade-title-2026-12-14手建事件轉預約的標題格式ab
+3e709025b246 identity-print-full-id-2026-11-10
+0e1b3bddc953 intake-guess-guard-2026-12-21匿名初診不能拿來猜生日
+df754c5aa7d3 ip-001-internal-preproduction-and-internal-test-route--2026-09-13
+8bbc89e520e6 ip-001-scope-clarification--2026-09-15
+2c3a61e5b3b1 launch-simplify-2026-12-08法律審查網域委託契約與簽核方式
+191822ac647a legal-basis-2026-12-08預約資料定性與蒐集依據依法規原文
+afff78404164 maintainer-role-2026-12-15維護者角色維護者頁與它的權限
+a55b1b866e35 maintainer-usage-2026-12-15維護帳號建立的預約不計入診所用量
+667bb957f3ca opening-hours-selected-official-site-correction-required---2026-07-28
+c8dc9ed496c9 original-2026-07-23-record
+0a79b2a9d270 owner-answers-2026-12-17工作臺改版要用到的八條規則
+d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
+610a6ca5869a owner-answers-to-the-39-question-decision-list---2026-08-16
+5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
+5c8b8e08e0cb owner-confirm-2026-12-23現行規則頁同步檢查與五項確認
+d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
+8a96bc6b0592 patient-identity-fields-in-the-preview---2026-07-21--historical-superseded
+23e4617a289d patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示
+0e79184c600d perf-business-tab-2026-12-23商務桶放寬到-15-kib
+70026a43d0ad perf-calendar-notices-2026-12-18日曆審核頁的通知區另立一桶
+3438f2f12157 perf-calendar-on-demand-2026-12-17日曆審核用到才載入的部分另立一桶
+4ae8c79e4b76 perf-calendar-session-2026-12-21日曆-session-桶放寬到-68-kib
+d8dc87418dbc perf-deferred-budget-2026-12-02延後載入預算拆成日曆-session-與商務分頁兩桶
+819f47755806 perf-e2b-budget-2026-12-03e2b-後重評-indexhtml-scripttotal-與-patienthtml-stylesheet
+d1f513305106 perf-e3-budget-2026-12-03e3-預約頁收尾後重評-patienthtml-stylesheettotal-與-indexhtml-scripttotal
+6c8312ee1096 perf-e3-w2-merge-budget-2026-12-03e3-合併-w2-之後重評-indexhtml-scripttotal
+6310f69e1388 perf-m-motion-budget-2026-12-03m-動效一致後重評-indexhtml-scripttotal
+8bda5df34c1e perf-sign-in-2026-12-18登入頁的標誌與描繪動畫另立一桶
+5f622db904bb perf-staff-step-up-2026-12-21員工驗證碼的對話框與設定區塊另立一桶
+4dabe9ae0fd4 perf-w12-fixes-budget-2026-12-14w12-修復合併後-indexhtml-的-script-預算
+a7414f591427 perf-w12-polish-budget-2026-12-07w12-外觀修補後重評-patienthtml-與-indexhtml-的-stylesheettotal
+f6f796b32350 perf-w2-workbench-budget-2026-12-03w2-工作臺鍵盤與版面後重評-indexhtml-scripttotal
+7bb6682a79b0 phase-1-decision-register
+54f73e65673a phase1-art-standard-2026-12-02美術與版面標準重訂舊美術技能刪除手機版細項
+2707eadfca9e phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍
+17f1e7f17aa8 phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑
+125b296e0885 phase1-calendar-delivery-2026-12-01-交付定義日曆回寫與網域期限
+4ce85d04b839 phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留
+2608d346b278 phase1-delivery-2026-12-02交接完成日-1210窗口就緒即開
+cdc6d11d538c phase1-domain-direction-2026-12-06網域走新網域診所名義註冊
+64d0b30c8c25 phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13
+06375f88d33d phase1-governance-2026-12-01-治理審查後的負責人決定
+a33326504efe phase1-price-two-payments-2026-12-07第一期不含官網總價-75000-元改兩期
+a26aa81ba29e phase1-scope-2026-11-30-第一期交付範圍預約頁工作台日曆雙向同步
+ff693dc0d06c phase2-backlog-2026-12-01-第二期未來規劃
+628a09c7b47a phone-format-2026-12-14本國手機格式
+29a4605a330c postaccept-early-2026-12-09驗收後的工程提前開工驗收後才合併
+4ac5dc63dd18 privacy-test-url-wording-2026-12-23測試網址的例外句改成白話
+7d6d1762a788 product-direction-2026-12-15第一期的定位設計標準與文件瘦身
+41a1548cebb5 ratify-727-2026-12-09追認-727-在凍結前合併
+67100de92a1e recorded-inputs
+82d1facecbd8 schedule-closure-2026-12-17某天某段不開放預約
+d28a157cc064 schedule-earliest-2026-12-08計畫上的日期是最晚期限可以提前做
+58f64ff16f10 scope-governance-2026-12-15衝突時的先後範圍加減同一本帳交付前的攻擊者檢查
+5580703368ce scorecard-standard-v2-2026-12-07六體系評估標準-v20-取代-v1
+fd9c1d70cfa9 shadow-trial-2026-12-08副本試營運真實資料診所內部日曆單向唯讀複製與-ai-去識別讀取界線
+983b0f9a1121 shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清
+e9beca959298 signout-clear-on-failure-2026-12-21伺服器結束登入失敗時照樣清掉這台的登入
+9e392b86b888 sol-calendar-leased-05d-12選-a僅-gate-1
+edf466f42c82 sol-privacy9-findings僅工程準備
+ae96ecb4c053 staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機
+80ae8ea9c52c staff-read-quota-2026-11-30-已登入員工讀取改用自己的額度
+133dac71b24f staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼
+e4239da6b39d surgery-rules-2026-12-14手術排程的已定規則補登尚未動工
+f63f7273db11 synthetic-front-desk-capability-baseline---2026-07-25
+65d099dfc3e5 synthetic-online-preview-authority---2026-07-21-deployment-status-updated-2026-07-27
+4bba780c803d test-only-authority---2026-07-20
+d57ae8d5ed3a visit-transition-timing-2026-12-02爽約到診的時間規則與月報維護費
+e373ba8c0d12 w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認
+1b9ac1786fea web-build-profile-2026-12-08網頁建置加-web_build_profileproduction-產物不得含合成模式
+a5ed21049b2b web-standards-audit-directions---2026-07-26
+94172794f5c4 wp-b1-c1-api-deployment--2026-09-14-superseded-waiting-packet
+53ac02b56582 wp-b1b11-signed-internal-preproduction-decisions--2026-09-15
+3a16b9d6f676 wp-b2a-lookup-limiter-under-a-bypassable-proxy-chain--2026-09-26
+8b60f82b7db3 wp-b2b-lookup-identity-bucket-keyed-by-phone-only--2026-12-08
+e7ed12a7635c wp-b5-1a-schedule-grid-read-gate--2026-09-27
+3adfa08427cc wp-b6a-private-evidence-custody--2026-09-27
+4dbd764b9cf2 wp-b6b-p1-09-stage-f-readback-evidence--2026-09-28
+eeaacf078ff1 不得擴張的執行限制
+eb5cfcc973a9 不得擴張的限制
+e05bcf3bb5ec 保持封閉的邊界
+54f41b65ca7b 先前-supply-order-回答補登
+93298d0d20d7 全局持續推進與結案門檻
+71f06f6df607 合併順序下游與未授權事項
+122a0cd08bc5 執行界線與仍未回答的項目
+ea62049c1ba4 實作結果2026-10-19gzip-實測
+d845d9134d21 已有答案不再重問
+03b6d971dcd9 已核准的實作範圍
+732ca69adb0e 所選選項及其範圍
+3522aabf8682 本次取代的適用方式與驗收界線
+f27e8e8d5c9d 業主原話
+cb2a7d6d4623 業主原話-1
+ae19dd2cdae8 業主原話與適用方向
+c00b2a171480 法條自行查核取代舊法律審閱關卡單一取代條目
+0913f57d7821 滿兩年自動封存可再次取回不自動永久刪除
+db9cf550ac67 負責人核可的計畫
+00a289d7465d 負責人決定原文
+-->

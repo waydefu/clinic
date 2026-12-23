@@ -14,14 +14,19 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  CONFIRM_COMMAND,
+  CURRENT_RULES,
   headingAnchors,
   isScannedMarkdown,
   linksIn,
   MARKDOWN_GLOBS,
+  REGISTER,
+  registerSections,
   resolveLink,
   reviewDocumentation,
   sectionText,
-  STALE_CLAIMS
+  STALE_CLAIMS,
+  withRecord
 } from './check-docs-links.mjs';
 
 const INDEX = 'docs/README.md';
@@ -51,6 +56,16 @@ function review({ documents, fileExists = () => true, otherTexts } = {}) {
     fileExists,
     otherTexts: otherTexts === undefined ? undefined : new Map(otherTexts)
   });
+}
+
+// The page as it stands after every section of `register` was checked.
+function confirmedPage(page, register) {
+  return withRecord(
+    page,
+    new Map(
+      registerSections(register).map(({ anchor, code }) => [anchor, code])
+    )
+  );
 }
 
 describe('markdown link extraction', () => {
@@ -698,6 +713,132 @@ describe('anchors from the current-rules page into the register', () => {
   });
 });
 
+describe('the current-rules page keeps up with the register', () => {
+  const entry = (name, rule) => `## ${name}\n\n- 規則：${rule}\n`;
+  const BASE = ['# Register\n', entry('A-1', '甲'), entry('B-2', '乙')].join(
+    '\n'
+  );
+  const PAGE =
+    '# 現行規則\n\n- 甲（[A-1](phase-1-decision-register.md#a-1)）\n';
+  const gate = (register, page) =>
+    review({
+      documents: [
+        [
+          INDEX,
+          index({
+            body: '[a](product/phase-1-decision-register.md) [b](product/current-rules.md)'
+          })
+        ],
+        [REGISTER, register],
+        ...(page === undefined ? [] : [[CURRENT_RULES, page]])
+      ]
+    });
+
+  it('passes when the page was checked against this register', () => {
+    expect(gate(BASE, confirmedPage(PAGE, BASE))).toEqual([]);
+  });
+
+  it('ignores line endings and trailing blanks, which are not content', () => {
+    const page = confirmedPage(PAGE, BASE);
+    expect(gate(BASE.replaceAll('\n', '\r\n'), page)).toEqual([]);
+    expect(gate(BASE.replace('甲\n', '甲  \n'), page)).toEqual([]);
+  });
+
+  it('fails on one changed character and names that section only', () => {
+    const [failure, ...rest] = gate(
+      BASE.replace('乙', '丙'),
+      confirmedPage(PAGE, BASE)
+    );
+    expect(rest).toEqual([]);
+    expect(failure).toContain('改過：B-2（登記簿第 7 行）');
+    expect(failure).not.toContain('A-1');
+    expect(failure).toContain(CONFIRM_COMMAND);
+  });
+
+  it.each([
+    ['新增：C-3（登記簿第 11 行）', `${BASE}\n${entry('C-3', '丙')}`],
+    [
+      '新增：C-3（登記簿第 11 行）',
+      `${BASE}\n${entry('C-3', '丙').replace('##', '###')}`
+    ],
+    ['改過：B-2', `${BASE}\n${entry('細項', '丙').replace('##', '####')}`],
+    ['不見了：b-2', BASE.slice(0, BASE.indexOf('## B-2'))]
+  ])('fails with %s', (expected, register) => {
+    const failures = gate(register, confirmedPage(PAGE, BASE));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(expected);
+  });
+
+  it('fails when the page or its record is missing', () => {
+    expect(gate(BASE, PAGE)[0]).toContain('頁面找不到「登記簿核對紀錄」');
+    expect(gate(BASE)).toEqual([
+      `有決策登記簿，卻沒有現行規則頁：${CURRENT_RULES}`
+    ]);
+  });
+
+  it('passes again once both sides are updated', () => {
+    const register = `${BASE}\n${entry('C-3', '丙')}`;
+    expect(gate(register, confirmedPage(PAGE, register))).toEqual([]);
+  });
+
+  it('needs nothing redone when two branches changed different sections', () => {
+    const ours = BASE.replace('甲', '甲甲');
+    const theirs = `${BASE}\n${entry('C-3', '丙')}`;
+    const merged = `${ours}\n${entry('C-3', '丙')}`;
+    const lines = new Set(
+      [ours, theirs].flatMap((register) =>
+        confirmedPage('', register).split('\n').slice(4, -2)
+      )
+    );
+    // What Git leaves: our new line for A-1, their new line for C-3.
+    const stale = confirmedPage('', BASE)
+      .split('\n')
+      .find((line) => line.endsWith(' a-1'));
+    lines.delete(stale);
+    const page = confirmedPage(PAGE, '').replace(
+      '\n-->',
+      `\n${[...lines].join('\n')}\n-->`
+    );
+    expect(gate(merged, page)).toEqual([]);
+  });
+
+  it('does not accept a merge where both branches confirmed one section', () => {
+    const page = confirmedPage(PAGE, BASE);
+    const line = page.split('\n').find((text) => text.endsWith(' b-2'));
+    const both = page.replace(line, `${line}\n${'0'.repeat(12)} b-2`);
+    expect(gate(BASE.replace('乙', '合併後'), both)[0]).toContain('改過：B-2');
+  });
+
+  it('asks only for a tidy when one of two kept lines is the present wording', () => {
+    const page = confirmedPage(PAGE, BASE);
+    const line = page.split('\n').find((text) => text.endsWith(' b-2'));
+    const both = page.replace(line, `${line}\n${'0'.repeat(12)} b-2`);
+    const [failure] = gate(BASE, both);
+    expect(failure).toContain('核對紀錄裡同一段有兩行：B-2');
+    expect(failure).not.toContain('改過');
+  });
+
+  it('counts text above the first heading as register content', () => {
+    const [failure] = gate(`新規則\n\n${BASE}`, confirmedPage(PAGE, BASE));
+    expect(failure).toContain('改過：Register');
+  });
+
+  it('refuses headings that cannot be told apart', () => {
+    const register = '# R\n\n## A\n\n## A\n\n## A-1\n';
+    expect(gate(register, confirmedPage(PAGE, register))[0]).toContain(
+      '登記簿第 7 行的標題和別的標題分不開'
+    );
+  });
+
+  it('points at a leftover conflict marker', () => {
+    const page = confirmedPage(PAGE, BASE).replace(
+      '\n-->',
+      '\n<<<<<<< HEAD\n-->'
+    );
+    expect(gate(BASE, page)[0]).toMatch(/核對紀錄第 \d+ 行看不懂/);
+  });
+});
+
 describe('documentation CLI filesystem boundary', () => {
   const roots = [];
 
@@ -722,6 +863,7 @@ describe('documentation CLI filesystem boundary', () => {
     const files = new Set([
       INDEX,
       ...STALE_CLAIMS.map(([file]) => file),
+      CURRENT_RULES,
       'docs/product/plan.md',
       '.claude/rules/example.md',
       '.agents/skills/example/SKILL.md',
@@ -743,6 +885,10 @@ describe('documentation CLI filesystem boundary', () => {
     writeFileSync(
       join(root, 'docs/product/plan.md'),
       '[target](../../target.txt)\n'
+    );
+    writeFileSync(
+      join(root, CURRENT_RULES),
+      confirmedPage('# Synthetic fixture\n', '# Synthetic fixture\n')
     );
     mkdirSync(join(root, 'scripts'), { recursive: true });
     for (const file of ['check-docs-links.mjs', 'direct-run.mjs']) {

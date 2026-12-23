@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFile, stat } from 'node:fs/promises';
 import { glob } from 'node:fs/promises';
 import { posix, resolve, sep } from 'node:path';
@@ -226,7 +227,10 @@ export const STALE_CLAIMS = [
 // 現行規則 is a lookup page over a long decision register. A reader follows each
 // rule back to its entry, so in this document a link that names a heading must
 // land on one. Elsewhere only the file is checked.
-export const ANCHOR_CHECKED = ['docs/product/current-rules.md'];
+export const CURRENT_RULES = 'docs/product/current-rules.md';
+export const REGISTER = 'docs/product/phase-1-decision-register.md';
+export const CONFIRM_COMMAND = 'node scripts/confirm-current-rules.mjs';
+export const ANCHOR_CHECKED = [CURRENT_RULES];
 
 // Reuse the existing pinned parser; this parses Markdown, never formats it.
 // Rendered links count. Code examples, comments and unused definitions do not.
@@ -263,26 +267,205 @@ export function linksIn(text) {
   return markdownLinks(parseMarkdown(text)).map(({ target }) => target);
 }
 
+// Which register sections the page cites, and on which lines.
+export function citedSections(page) {
+  const cited = new Map();
+  for (const { target, fragment, offset } of markdownLinks(
+    parseMarkdown(page)
+  )) {
+    if (!fragment || resolveLink(CURRENT_RULES, target) !== REGISTER) continue;
+    const anchor = decodeURIComponent(fragment);
+    const line = page.slice(0, offset).split('\n').length;
+    cited.set(anchor, (cited.get(anchor) ?? new Set()).add(line));
+  }
+  return cited;
+}
+
 function markdownText(node) {
   return node.value ?? node.children?.map(markdownText).join('') ?? '';
 }
 
 // The anchors GitHub gives a document's headings: lower case, punctuation
 // dropped, spaces to hyphens, and -1, -2… for a repeated heading.
-export function headingAnchors(text) {
+function anchoredHeadings(text) {
   const used = new Map();
-  const anchors = new Set();
+  const headings = [];
   for (const node of markdownNodes(parseMarkdown(text))) {
     if (node.type !== 'heading') continue;
-    const slug = markdownText(node)
+    const title = markdownText(node);
+    const slug = title
       .toLowerCase()
       .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, '')
       .replaceAll(' ', '-');
     const repeat = used.get(slug) ?? 0;
     used.set(slug, repeat + 1);
-    anchors.add(repeat === 0 ? slug : `${slug}-${repeat}`);
+    headings.push({
+      title,
+      anchor: repeat === 0 ? slug : `${slug}-${repeat}`,
+      depth: node.depth,
+      line: node.position.start.line
+    });
   }
-  return anchors;
+  return headings;
+}
+
+export function headingAnchors(text) {
+  return new Set(anchoredHeadings(text).map(({ anchor }) => anchor));
+}
+
+// The 現行規則 page is held to the decision register: a register section that
+// changed after the page was last checked against it is a failure.
+// The page records, in one HTML comment, which wording of each register section
+// it was checked against: `<code> <anchor>`, one line per section, sorted by
+// anchor. One line each, rather than one hash for the whole register, is what
+// lets the gate name the sections and lets two branches that both edited the
+// register merge without redoing each other's work.
+const RECORD_START = '<!-- 登記簿核對紀錄';
+const RECORD_END = '-->';
+const RECORD_NOTE = `不要手改。每行是一個登記簿段落核對時的內容代碼；用 ${CONFIRM_COMMAND} 更新。`;
+
+const byCodeUnit = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
+
+const codeOf = (text) =>
+  createHash('sha256').update(text).digest('hex').slice(0, 12);
+
+// A section runs to the next heading of depth 1 to 3; deeper headings are part
+// of it, and so is anything above the first heading. Line endings and trailing
+// blanks are not content.
+export function registerSections(register) {
+  const lines = register.replace(/^\uFEFF/, '').split(/\r?\n/);
+  const headings = anchoredHeadings(lines.join('\n')).filter(
+    ({ depth }) => depth <= 3
+  );
+  return headings.map(({ title, anchor, line }, index) => {
+    const body = lines
+      .slice(
+        index === 0 ? 0 : line - 1,
+        (headings[index + 1]?.line ?? lines.length + 1) - 1
+      )
+      .map((text) => text.trimEnd())
+      .join('\n')
+      .trimEnd();
+    return { title, anchor, line, code: codeOf(body) };
+  });
+}
+
+// The page's one record, or undefined. `broken` is a record that lost its first
+// or last line, or is there twice: rewriting that could eat part of the page.
+function findRecord(page) {
+  const start = page.indexOf(RECORD_START);
+  if (start === -1)
+    return page.includes(RECORD_NOTE) ? { broken: true } : undefined;
+  const end = page.indexOf(RECORD_END, start);
+  if (end === -1 || page.includes(RECORD_START, start + 1))
+    return { broken: true };
+  return { start, end: end + RECORD_END.length };
+}
+
+const BROKEN_RECORD =
+  '「登記簿核對紀錄」的開頭或結尾不見了，或有兩份；先從主分支還原那一段';
+
+/**
+ * Compare the page's record with the register.
+ * @returns `pending`: sections to read again, each `新增`, `改過` or `不見了`;
+ *   `problems`: what is wrong with the record itself; `recorded`: the entries
+ *   that still hold; `entries`: every code found for each section.
+ */
+export function compareCurrentRules(register, page) {
+  const problems = [];
+  const entries = new Map();
+  const record = findRecord(page);
+  if (!record) problems.push('頁面找不到「登記簿核對紀錄」');
+  else if (record.broken) problems.push(BROKEN_RECORD);
+  else {
+    const firstLine = page.slice(0, record.start).split('\n').length;
+    const block = page.slice(record.start, record.end).split(/\r?\n/);
+    for (const [index, line] of block.slice(1, -1).entries()) {
+      if (line === RECORD_NOTE || line.trim() === '') continue;
+      const entry = /^([0-9a-f]{12}) (\S+)$/.exec(line);
+      if (!entry) {
+        problems.push(
+          `核對紀錄第 ${firstLine + index + 1} 行看不懂（可能是合併衝突留下的標記）`
+        );
+        continue;
+      }
+      const [, code, anchor] = entry;
+      entries.set(anchor, [...(entries.get(anchor) ?? []), code]);
+    }
+  }
+
+  const pending = [];
+  const recorded = new Map();
+  const present = new Set();
+  for (const section of registerSections(register)) {
+    if (section.anchor === '' || present.has(section.anchor))
+      problems.push(
+        `登記簿第 ${section.line} 行的標題和別的標題分不開，請換一個標題`
+      );
+    present.add(section.anchor);
+    const codes = entries.get(section.anchor);
+    // Keeping both sides of a merge leaves two lines for one section. One of
+    // them being the present wording is enough: that side did read it. The
+    // other must still go, or undoing the change later would pass unread.
+    if (codes?.includes(section.code)) {
+      recorded.set(section.anchor, section.code);
+      if (codes.length > 1)
+        problems.push(`核對紀錄裡同一段有兩行：${section.title}`);
+    } else pending.push({ ...section, change: codes ? '改過' : '新增' });
+  }
+  for (const [anchor, codes] of entries)
+    if (!present.has(anchor))
+      pending.push({
+        title: anchor,
+        anchor,
+        code: codeOf(`${anchor}\n${codes.join('\n')}`),
+        change: '不見了'
+      });
+  return { pending, problems, recorded, entries };
+}
+
+export function renderRecord(recorded) {
+  return [
+    RECORD_START,
+    RECORD_NOTE,
+    ...[...recorded]
+      .sort(([a], [b]) => byCodeUnit(a, b))
+      .flatMap(([anchor, codes]) =>
+        [codes].flat().map((code) => `${code} ${anchor}`)
+      ),
+    RECORD_END
+  ].join('\n');
+}
+
+export function withRecord(page, recorded) {
+  const found = findRecord(page);
+  if (found?.broken) throw new Error(BROKEN_RECORD);
+  const record = renderRecord(recorded);
+  if (!found) return `${page.trimEnd()}\n\n${record}\n`;
+  return page.slice(0, found.start) + record + page.slice(found.end);
+}
+
+export const describeSection = ({ change, title, line }) =>
+  `${change}：${title}${line === undefined ? '' : `（登記簿第 ${line} 行）`}`;
+
+function reviewCurrentRules(documents) {
+  const register = documents.get(REGISTER);
+  if (register === undefined) return [];
+  const page = documents.get(CURRENT_RULES);
+  if (page === undefined)
+    return [`有決策登記簿，卻沒有現行規則頁：${CURRENT_RULES}`];
+  const { pending, problems } = compareCurrentRules(register, page);
+  if (pending.length === 0 && problems.length === 0) return [];
+  return [
+    [
+      `登記簿改了，現行規則頁還沒跟著確認（${CURRENT_RULES}）`,
+      ...[...problems, ...pending.map(describeSection)].map(
+        (detail) => `    ${detail}`
+      ),
+      `  怎麼處理：跑 ${CONFIRM_COMMAND}，它會列出要看的段落與下一步。`,
+      '  合併衝突：核對紀錄兩邊的行都留下、只刪衝突標記，再跑同一條指令。'
+    ].join('\n')
+  ];
 }
 
 function sectionRange(tree, heading) {
@@ -394,6 +577,8 @@ export function reviewDocumentation({
       if (!anchorsOf.get(linked).has(decodeURIComponent(fragment)))
         failures.push(`Broken anchor in ${file}: ${target}#${fragment}`);
     }
+
+  failures.push(...reviewCurrentRules(documents));
 
   return failures;
 }
