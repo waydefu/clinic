@@ -1633,7 +1633,7 @@ test.describe('患者線上預約', () => {
     expect(await page.evaluate(() => (window as any).__patientSaveCalls)).toBe(
       1
     );
-    // The result, confirmation dialog, contact block and lookup cards load
+    // Back handling, result, confirmation dialog, contact and lookup cards load
     // their exact same-origin static assets lazily; none of those requests
     // carries patient fields. Keep denying every API, mutation, external
     // origin, query string or other network request.
@@ -1644,7 +1644,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact)(?:\.[a-f0-9]+)?\.js$/.test(
+          /^\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact|patient-history)(?:\.[a-f0-9]+)?\.js$/.test(
             target.pathname
           )
         );
@@ -2519,7 +2519,7 @@ test.describe('瀏覽器的返回', () => {
     await page.goForward();
     await expect(page.locator('#patient-status')).toContainText('已載入');
     await expect(step(page, 1)).toBeVisible();
-    await expect(page.locator('#patient-name')).toHaveValue('');
+    await expect(step(page, 3)).toBeHidden();
   });
 
   test('新分頁直接開預約頁：約好後按返回留在完成頁，不會跑回表單', async ({
@@ -2542,6 +2542,42 @@ test.describe('瀏覽器的返回', () => {
       .toBe(1);
     await expect(fresh.locator('#booking-result')).toBeVisible();
     await expect(step(fresh, 3)).toBeHidden();
+  });
+
+  test('上一頁回應很慢，完成頁返回也只退一頁', async ({ page }) => {
+    await page.goto('/admin');
+    await page.goto('/privacy');
+    await page.goto('/booking');
+    await createPatientInitialBooking(page, {
+      name: '合成慢速返回',
+      phone: '0977000666',
+      birth: { month: '04', day: '18' }
+    });
+    await page.route('**/privacy', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await page.evaluate(() => history.back());
+    await page.waitForURL((url) => !url.pathname.startsWith('/booking'));
+    await expect(page).toHaveURL(/privacy/);
+  });
+
+  test('沒裝 Google 日曆 App 的提醒出現後，完成頁返回一次就離開', async ({
+    page
+  }) => {
+    await createPatientInitialBooking(page, {
+      name: '合成日曆提醒',
+      phone: '0977000777',
+      birth: { month: '04', day: '18' }
+    });
+    await expect(page.locator('#booking-result')).toBeVisible();
+    // Android 的 Chrome 開不了日曆 App 時會把網址加上這個標記。
+    await page.evaluate(() => {
+      location.hash = 'calendar-app-missing';
+    });
+    await expect(page).toHaveURL(/booking$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/privacy/);
   });
 
   test('對話框開著時返回只關對話框，留在原本那一步', async ({ page }) => {
@@ -2577,6 +2613,10 @@ test.describe('瀏覽器的返回', () => {
 
   test('第三步重新整理後還在第三步，返回照樣一步一步退', async ({ page }) => {
     await toStepThree(page);
+    // 這個值重新整理後會留著，先改掉，才看得出返回鍵的處理又接上了。
+    await page.evaluate(() => {
+      history.scrollRestoration = 'auto';
+    });
     await page.reload();
     await expect(step(page, 3)).toBeVisible();
     await expect(page.locator('#patient-status')).toContainText('已帶回');
@@ -2593,9 +2633,7 @@ test.describe('瀏覽器的返回', () => {
     await toStepThree(page);
     await page.locator('.skip-link').focus();
     await page.keyboard.press('Enter');
-    await expect(page).toHaveURL(/#patient-main/);
-    await expect(step(page, 3)).toBeVisible();
-    await page.goBack();
+    await expect(page.locator('#patient-main')).toBeFocused();
     await expect(step(page, 3)).toBeVisible();
     await page.goBack();
     await expect(step(page, 2)).toBeVisible();

@@ -14,8 +14,9 @@ const RESULT = 'result';
  * @returns {() => void} 畫面換步驟之後呼叫，讓瀏覽紀錄跟上
  */
 export function followSteps({ allow, show }) {
-  // 自己呼叫 history.go() 之後，到達前的這段時間。
-  let moving;
+  // 自己呼叫 history.go() 之後，到達前的這段時間；值是到了之後要做的事。
+  let arrive;
+  const base = location.hash;
   let position = 1;
 
   const flowStep = () => document.body.dataset.bookingFlowStep;
@@ -30,20 +31,16 @@ export function followSteps({ allow, show }) {
     history.replaceState({ ...history.state, [DEPTH]: depth }, '');
 
   function follow() {
-    if (moving !== undefined) return;
+    if (arrive !== undefined) return;
     if (current() === undefined) mark(position);
     while (current() < shown() + dialogs().length)
       history.pushState({ [DEPTH]: current() + 1 }, '');
     position = current();
   }
 
-  function travel(delta) {
-    if (delta === 0) return;
-    moving = setTimeout(() => {
-      moving = undefined;
-      // 沒有上一頁可以離開：退到第一格，下一次返回就由瀏覽器處理。
-      if (delta < 0 && current() > 1) travel(1 - current());
-    }, 500);
+  function travel(delta, then = follow) {
+    if (delta === 0) return then();
+    arrive = then;
     history.go(delta);
   }
 
@@ -52,7 +49,9 @@ export function followSteps({ allow, show }) {
     if (open !== undefined) {
       open.close('cancel');
       travel(Math.max(0, shown() + dialogs().length - to));
-    } else if (flowStep() === RESULT || shown() === 1) travel(-to);
+    } else if (flowStep() === RESULT || shown() === 1)
+      // 要離開：先回到第一格，再退一頁。一次跳過去的話，前面沒有頁時會整個沒反應。
+      travel(1 - to, () => history.back());
     else {
       const step = Math.min(to, shown() - 1);
       if (!allow(step)) travel(position - to);
@@ -65,21 +64,24 @@ export function followSteps({ allow, show }) {
 
   window.addEventListener('popstate', () => {
     const to = current();
-    if (moving !== undefined) {
-      clearTimeout(moving);
-      moving = undefined;
-      follow();
-    }
-    // 頁內連結（跳至預約內容、日曆 App 沒裝時的標記）新增的那一格：畫面沒有換。
-    else if (to === undefined) mark(position);
-    else {
+    if (to === undefined) {
+      // 頁內連結（跳至預約內容、日曆 App 沒裝時的標記）多出來的一格：畫面沒有換，
+      // 退掉它，返回鍵才不會有一下沒反應。同一個標記再按一次是取代，沒有多一格。
+      if (location.hash === base) mark(position);
+      else travel(-1);
+    } else if (arrive !== undefined) {
+      const then = arrive;
+      arrive = undefined;
+      position = to;
+      then();
+    } else {
       if (to < position) goBack(to);
       else if (to > position) {
         if (flowStep() !== RESULT && dialogs().length === 0 && allow(to))
           show(to);
         else travel(position - to);
       }
-      if (moving === undefined) position = to;
+      if (arrive === undefined) position = to;
     }
   });
 
