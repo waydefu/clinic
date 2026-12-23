@@ -14,6 +14,7 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  headingAnchors,
   isScannedMarkdown,
   linksIn,
   MARKDOWN_GLOBS,
@@ -637,6 +638,63 @@ describe('Markdown parser boundaries for links and index registration', () => {
     expect(failures).toContain(
       'Broken link in docs/README.md: product/deleted.md'
     );
+  });
+});
+
+describe('anchors from the current-rules page into the register', () => {
+  it('names headings the way GitHub does', () => {
+    expect([
+      ...headingAnchors(
+        [
+          '# Register',
+          '## PHONE-FORMAT-2026-12-14：本國手機格式',
+          '## 官網 `/clinic` 改版（#249）不等 C1，準備合併',
+          '### WP-B1～B11 signed — 2026-09-15',
+          '### Same',
+          '### Same',
+          '~~~md',
+          '## not a heading',
+          '~~~'
+        ].join('\n')
+      )
+    ]).toEqual([
+      'register',
+      'phone-format-2026-12-14本國手機格式',
+      '官網-clinic-改版249不等-c1準備合併',
+      'wp-b1b11-signed--2026-09-15',
+      'same',
+      'same-1'
+    ]);
+  });
+
+  const register = [
+    'docs/product/register.md',
+    '## PHONE-FORMAT-2026-12-14：本國手機格式\n'
+  ];
+  const rules = (anchor) =>
+    review({
+      documents: [
+        [
+          INDEX,
+          index({
+            body: '[a](product/register.md) [b](product/current-rules.md)'
+          })
+        ],
+        register,
+        ['docs/product/current-rules.md', `- [來源](register.md#${anchor})`]
+      ]
+    });
+
+  it('accepts a rule that leads to an existing entry', () => {
+    const anchor = 'phone-format-2026-12-14本國手機格式';
+    expect(rules(anchor)).toEqual([]);
+    expect(rules(encodeURIComponent(anchor))).toEqual([]);
+  });
+
+  it('blocks a rule whose entry is not there', () => {
+    expect(rules('phone-format-2026-12-14')).toEqual([
+      'Broken anchor in docs/product/current-rules.md: register.md#phone-format-2026-12-14'
+    ]);
   });
 });
 

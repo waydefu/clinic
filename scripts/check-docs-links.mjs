@@ -223,6 +223,11 @@ export const STALE_CLAIMS = [
   ]
 ];
 
+// 現行規則 is a lookup page over a long decision register. A reader follows each
+// rule back to its entry, so in this document a link that names a heading must
+// land on one. Elsewhere only the file is checked.
+export const ANCHOR_CHECKED = ['docs/product/current-rules.md'];
+
 // Reuse the existing pinned parser; this parses Markdown, never formats it.
 // Rendered links count. Code examples, comments and unused definitions do not.
 const parseMarkdown = (text) => parsers.markdown.parse(text);
@@ -247,8 +252,9 @@ function markdownLinks(tree) {
       destination = definitions.get(node.identifier);
     if (!destination || /^(?:[a-z][a-z\d+.-]*:|\/\/|#)/i.test(destination))
       continue;
-    const target = destination.split('#')[0];
-    if (target) links.push({ target, offset: node.position.start.offset });
+    const [target, fragment] = destination.split('#');
+    if (target)
+      links.push({ target, fragment, offset: node.position.start.offset });
   }
   return links;
 }
@@ -259,6 +265,24 @@ export function linksIn(text) {
 
 function markdownText(node) {
   return node.value ?? node.children?.map(markdownText).join('') ?? '';
+}
+
+// The anchors GitHub gives a document's headings: lower case, punctuation
+// dropped, spaces to hyphens, and -1, -2… for a repeated heading.
+export function headingAnchors(text) {
+  const used = new Map();
+  const anchors = new Set();
+  for (const node of markdownNodes(parseMarkdown(text))) {
+    if (node.type !== 'heading') continue;
+    const slug = markdownText(node)
+      .toLowerCase()
+      .replace(/[^\p{L}\p{M}\p{N}\p{Pc}\- ]/gu, '')
+      .replaceAll(' ', '-');
+    const repeat = used.get(slug) ?? 0;
+    used.set(slug, repeat + 1);
+    anchors.add(repeat === 0 ? slug : `${slug}-${repeat}`);
+  }
+  return anchors;
 }
 
 function sectionRange(tree, heading) {
@@ -357,6 +381,19 @@ export function reviewDocumentation({
     if (text !== undefined && pattern.test(text))
       failures.push(`Stale claim in ${file}: ${correction}`);
   }
+
+  const anchorsOf = new Map();
+  for (const file of ANCHOR_CHECKED)
+    for (const { target, fragment } of markdownLinks(
+      parseMarkdown(documents.get(file) ?? '')
+    )) {
+      const linked = resolveLink(file, target);
+      if (!fragment || !documents.has(linked)) continue;
+      if (!anchorsOf.has(linked))
+        anchorsOf.set(linked, headingAnchors(documents.get(linked)));
+      if (!anchorsOf.get(linked).has(decodeURIComponent(fragment)))
+        failures.push(`Broken anchor in ${file}: ${target}#${fragment}`);
+    }
 
   return failures;
 }
