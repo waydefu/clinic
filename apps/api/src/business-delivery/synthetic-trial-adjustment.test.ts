@@ -304,7 +304,7 @@ describe('synthetic trial adjustment data flow', () => {
   it('rejects adjustment acknowledgement commands', async () => {
     const { service, repository } = fixture();
     await expect(
-      service.acknowledge('trial_adjustment', {}, undefined, authentication)
+      service.acknowledge(undefined, {}, undefined, authentication)
     ).rejects.toBeInstanceOf(NotFoundException);
     expect(repository.acknowledge).not.toHaveBeenCalled();
   });

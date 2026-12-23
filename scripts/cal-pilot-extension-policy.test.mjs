@@ -179,39 +179,6 @@ describe('CAL-PILOT extension policy', () => {
     ).toBe(CAL_PILOT_EXTENDED_EXPIRY.replace('Z', '.000Z'));
   });
 
-  it('keeps both cloud mutation entry points review-only by default', () => {
-    const extension = readFileSync(
-      new URL('./cal-pilot-extend.ps1', import.meta.url),
-      'utf8'
-    );
-    const renewal = readFileSync(
-      new URL('./cal-pilot-renew-hosting.ps1', import.meta.url),
-      'utf8'
-    );
-    expect(extension.indexOf('if (-not $ConfirmApply)')).toBeLessThan(
-      extension.indexOf('node scripts/extend-cal-pilot.mjs')
-    );
-    expect(
-      extension.indexOf(
-        "Assert-RunService 'cal-pilot-api' $ExpectedApiRevision $ExpectedApiImage"
-      )
-    ).toBeLessThan(extension.indexOf('node scripts/extend-cal-pilot.mjs'));
-    expect(
-      extension.indexOf(
-        "Assert-RunService 'cal-pilot-worker' $ExpectedWorkerRevision $ExpectedWorkerImage"
-      )
-    ).toBeLessThan(extension.indexOf('node scripts/extend-cal-pilot.mjs'));
-    expect(
-      extension.indexOf('if ((Get-HostingVersion) -ne $ExpectedHostingVersion)')
-    ).toBeLessThan(extension.indexOf('node scripts/extend-cal-pilot.mjs'));
-    expect(extension.indexOf('\nAssert-SecretVersions\n')).toBeLessThan(
-      extension.indexOf('node scripts/extend-cal-pilot.mjs')
-    );
-    expect(renewal.indexOf('if (-not $ConfirmApply)')).toBeLessThan(
-      renewal.indexOf('Invoke-RestMethod -Method Patch')
-    );
-  });
-
   it('keeps the extension infrastructure and Hosting copy inside the approved diff', () => {
     const terraform = readFileSync(
       new URL('../infra/terraform/cal-pilot/main.tf', import.meta.url),

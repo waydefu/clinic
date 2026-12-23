@@ -3,13 +3,14 @@
 
 import {
   SLOT_DURATION_MINUTES,
-  SLOT_MINUTE_MARKS
+  SLOT_MINUTE_MARKS,
+  TAIPEI_TIME_ZONE
 } from '../public/vendor/domain/schedule.js';
 
 const SLOT_MS = SLOT_DURATION_MINUTES * 60_000;
 
 const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
-  timeZone: 'Asia/Taipei',
+  timeZone: TAIPEI_TIME_ZONE,
   year: 'numeric',
   month: 'numeric',
   day: 'numeric',
@@ -17,7 +18,7 @@ const DAY_FORMAT = new Intl.DateTimeFormat('zh-TW', {
 });
 // h23 而不是 hour12: false：後者在部分引擎把午夜寫成 24:00。
 const CLOCK_FORMAT = new Intl.DateTimeFormat('zh-TW', {
-  timeZone: 'Asia/Taipei',
+  timeZone: TAIPEI_TIME_ZONE,
   hour: '2-digit',
   minute: '2-digit',
   hourCycle: 'h23'

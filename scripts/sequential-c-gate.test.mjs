@@ -90,6 +90,8 @@ function passingC5() {
     projectId: 'beauessence-clinic-stg-smoke1',
     region: 'asia-east1',
     enabledApis: ['firestore.googleapis.com', 'identitytoolkit.googleapis.com'],
+    firestoreDatabaseName:
+      'projects/beauessence-clinic-stg-smoke1/databases/(default)',
     firestoreType: 'FIRESTORE_NATIVE',
     pointInTimeRecovery: 'POINT_IN_TIME_RECOVERY_ENABLED',
     deleteProtection: 'DELETE_PROTECTION_ENABLED'

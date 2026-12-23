@@ -131,26 +131,30 @@ in any module's `controllers` list, so it is not routed.
 
 ## Reserved booking contracts
 
-The following schemas exist in `@beauessence/contracts` but are **not exposed
-by a route yet**:
+The following `/v1/appointments` paths are reserved and **not routed**. Their
+schemas exist in `@beauessence/contracts` and back the internal-test
+`/v1/bookings` routes above. Staff state changes have no generic transitions
+endpoint: `arrive`, `complete`, `complete-without-card` and `no-show` are
+separate `/v1/bookings/:id/…` routes.
 
 | Future endpoint | Request | Response | Guardrails |
 | --- | --- | --- | --- |
 | `POST /v1/appointments` | `CreateAppointmentRequestSchema` | `CreateAppointmentResponseSchema` | Verified patient identity from server context, transaction-based slot reservation, idempotency and audit. |
 | `POST /v1/appointments/{id}/cancellations` | `CancelAppointmentRequestSchema` | `CancelAppointmentResponseSchema` | Cancellation rule must be resolved server-side; no free-text reason is collected. |
-| `POST /v1/appointments/{id}/transitions` | `TransitionAppointmentRequestSchema` | `TransitionAppointmentResponseSchema` | Staff-only `confirm_cancellation`/`complete`/`no_show`; body carries only the key and action, and `STAFF_TRANSITION_TO_DOMAIN` maps each to the domain transition that `planTransition` authorizes. |
 | `POST /v1/appointments/{id}/reschedules` | `RescheduleAppointmentRequestSchema` | `RescheduleAppointmentResponseSchema` | Server resolves capacity, cancellation window and role; the appointment stays confirmed and the server returns authoritative start/end. |
 | `POST /v1/appointments/{id}/deletions` | `DeleteAppointmentRequestSchema` | `DeleteAppointmentResponseSchema` | Administrator-only record hygiene, not a lifecycle step: `planDeletion` releases the slot and patient booking guard and cancels the Calendar event. The reason comes from a closed list and is mandatory because the audit event outlives the record. Patient-initiated erasure is **not** this endpoint; it is a data-rights workflow gated on D-002. |
 | `POST /v1/appointments/{id}/follow-up` | `RecordFollowUpRequestSchema` | `RecordFollowUpResponseSchema` | Historical reserved path; IP-001 internal-test follow-up is `POST /v1/bookings/{id}/follow-up`. `planFollowUpDecision` validates the target time against the published follow-up grid and plans a separate reminder projection. Browser follow-up categories/tags, clinical note, certificate count and case-manager assignment stay out of this command. |
 
-`CreateAppointmentRequestSchema` is an appointment command:
-`idempotencyKey`, `slotId`, `serviceId`, `bookingKind`, and optional
-`onBehalfPatientId`. It deliberately omits the patient profile, email, actor,
-role, client `patientId`, client timestamp, policy version, medical notes,
-diagnosis, uploaded images, social-message transcripts and arbitrary free
-text. `onBehalfPatientId` is the staff-only opaque owner for an IP-001
-internal-test create; a verified patient identity always wins, and a patient
-who names a different owner is denied.
+`CreateAppointmentRequestSchema` carries `idempotencyKey`, `slotId`,
+`serviceId`, `bookingKind` and these optional fields: `serviceIds`, `intake`
+(the minimised patient details: name, phone, birth month and day, nationality),
+`patientNote` (at most 120 characters, staff-only on read) and the staff-only
+`onBehalfPatientId`, `consultantId`, `noticeChannel`, `preLaunchPatient` and
+`calendarCandidateId`. It omits email, actor, role, client `patientId`, client
+timestamp, policy version, medical notes, diagnosis, uploaded images and
+social-message transcripts. `onBehalfPatientId` is the staff-only opaque owner
+for an IP-001 internal-test create; a verified patient identity always wins, and
+a patient who names a different owner is denied.
 
 The current browser-local synthetic prototype supports multiple selected
 items as `itemIds`. The executable appointment contract keeps one primary
@@ -241,7 +245,7 @@ promote those rows to routed production booking.
 | Patient intake / identity verification | None | Future protected patient application service | Boundary fixed by ADR-0005; patient fields, verification and matching remain TBD pending D-001～D-003/D-011; approved D-006 staff identity does not select patient identity |
 | Create appointment | `CreateAppointmentRequestSchema` / `CreateAppointmentResponseSchema` | `AppointmentApplicationService.create` → `BookingRequest` | IP-001 fail-closed `POST /v1/bookings`. Patient identity is `verifiedPatientId`; staff may send opaque `onBehalfPatientId`. Staff only (OWNER-ANSWERS-2026-12-17): `preLaunchPatient: true` on a `follow_up` with `intake` registers a patient who came before the system existed. `create_pre_launch_follow_up` is `front_desk`, `manager` and `system_admin`; every other role, a verified patient and an anonymous caller get 403 before any read, an initial booking or a missing intake is 400. The intake is matched like an initial booking's (an existing patient is reused, an ambiguous match is refused as there); a patient who already arrived or completed a visit here is refused as not entitled. The booking stands in for the follow-up entitlement only when the patient has no recorded round (a recorded one, even "not required", is the doctor's and stays; an open follow-up is still 409). The follow-up state records `origin: 'pre_launch'` and no source appointment; the creation audit event carries `reasonCode: 'pre_launch_patient'` and nothing about the person. Slot, phone and unfinished-booking limits are unchanged. Default 503. Not public production; D-001～D-005 stay pending. |
 | Request cancellation | Provisional `CancelAppointmentRequestSchema` / `CancelAppointmentResponseSchema` | `AppointmentApplicationService.cancel` → `TransitionRequest(cancel)` (owner Q5 immediate cancel; patient cutoff is day-10:00 Asia/Taipei) | IP-001 fail-closed `POST /v1/bookings/:id/cancel`. The body is `CancelAppointmentRouteRequestSchema`: the cancel route alone also takes the staff-only `changeRequestedBy` (`patient` or `clinic`; CONTACT-TASKS-2026-12-17), while arrive, complete and no-show keep `CancelAppointmentRequestSchema` and refuse it. A verified patient or anonymous caller who sends it gets 403 before any read; who asked is decided from the verified identity, never from the request, and a staff request without it counts as the clinic's. It enters the idempotency hash only when sent, so earlier hashes and replays are unchanged, and the audit `reasonCode` is `change_requested_by_patient` / `change_requested_by_clinic` only when sent, else null. A clinic cancel opens a contact in the same transaction; a patient's own cancel ends an open one. Default 503. Not public production; D-005 stays pending. |
-| Confirm cancellation | `TransitionAppointmentRequestSchema` (`confirm_cancellation`) / `TransitionAppointmentResponseSchema` | Future staff application mapping → `TransitionRequest(cancel)` via `STAFF_TRANSITION_TO_DOMAIN` | Unrouted Stage 0 schema; cancellation authority/rules remain D-005; staff session/RBAC must implement approved D-006 |
+| Confirm cancellation | None | None | No separate command or route: staff cancel through `POST /v1/bookings/:id/cancel`, which cancels at once (row above). The `confirm_cancellation` permission in `rbac.ts` has no caller; cancellation authority/rules remain D-005. |
 | Complete / no-show | Path `POST /v1/bookings/:id/complete` and `/no-show` with `CancelAppointmentRequestSchema` / `TransitionAppointmentResponseSchema` | `AppointmentApplicationService.complete` / `markNoShow` → `TransitionRequest(complete/no_show)` | IP-001 fail-closed staff routes. `complete_visit` for front_desk/manager/system_admin; patient and physician denied. Default 503. Not public production; D-004/D-005 stay pending. `POST /v1/bookings/:id/complete-without-card` (STAFF-NO-CARD-2026-11-28) is the same `complete` transition and authority with `TransitionRequest.nhiCardMissing`; it stores `nhiCardMissing: true`, audits `appointment_completed_without_nhi_card`, and the staff clinic list returns `nhiCardMissing`. Ordinary completion never writes the flag. |
 | Booking lead time (C-02) | n/a | `earliestBookingLeadMsFor(actorRole)` in `packages/domain` (`BOOKING_LEAD_EXEMPT_ROLES` in `roles.ts`) | Create, reschedule and `GET` slot grid take the lead from the verified `actorRole`: `manager`, `front_desk` and `system_admin` have no 2-hour lead (only started or past slots are refused); every other role, patients included, keeps `EARLIEST_BOOKING_LEAD_MS`. The role never comes from the request body. A slot taken by someone else is reported `SLOT_TAKEN`, not `SLOT_TOO_SOON`. |
 | Booking horizon (BOOKING-HORIZON-2026-12-17) | n/a | `assertSlotWithinHorizonFor(…, actorRole)` in `packages/domain` (`BOOKING_HORIZON_EXEMPT_ROLES` in `roles.ts`, `PATIENT_BOOKING_HORIZON_MONTHS`) | Create and reschedule take the horizon from the verified `actorRole`: `manager`, `front_desk` and `system_admin` (including adopting a Google time in calendar review) may book any distance ahead; every other or unknown role may book up to the same day number three months ahead (clamped to a short month's end), by Taipei date. The role never comes from the request body. |
