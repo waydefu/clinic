@@ -135,7 +135,7 @@ export function layoutCalendarEvents(appointments) {
   return result;
 }
 
-// 已完成、未到、要回診：已結束（灰）。其餘照常。已取消的不畫。
+// 已完成、爽約、要回診：已結束（灰）。其餘照常。已取消的不畫。
 const ENDED = new Set(['completed', 'followup', 'no_show']);
 
 function eventOf(state, appointment, now) {
@@ -307,7 +307,7 @@ export function weekModel(state, weekStart, todayDate, now = Date.now()) {
   };
 }
 
-/** 重畫的依據：今天是哪天、哪些預約過了時間還沒處理、現在線在不在時間軸內。 */
+/** 重畫的依據：今天是哪天、哪些預約未到、現在線在不在時間軸內。 */
 export function weekSignature(state, weekStart, todayDate, now = Date.now()) {
   const model = weekModel(state, weekStart, todayDate, now);
   const late = model.days

@@ -1512,7 +1512,7 @@
   display: none;
 }
 
-/* 還沒到時間的到診、未到（VISIT-TRANSITION-TIMING-2026-12-02）：按了會說明原因。 */
+/* 還沒到時間的到診、爽約（VISIT-TRANSITION-TIMING-2026-12-02）：按了會說明原因。 */
 [data-appointment-card] [aria-disabled='true'] {
   cursor: not-allowed;
   opacity: 0.55;

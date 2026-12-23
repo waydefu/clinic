@@ -152,9 +152,7 @@ describe('本週頁畫什麼', () => {
     expect(keyOf(quiet)).toContain('<span class="wk-off"></span>不開放');
     expect(keyOf(quiet)).not.toMatch(/is-late|is-ended/);
     expect(quiet).toMatch(/wk-fixed"[^>]*><span>不開放<\/span>/);
-    expect(keyOf(grid(state, at('15:00')))).toMatch(
-      /class="is-late">.*還沒處理/
-    );
+    expect(keyOf(grid(state, at('15:00')))).toMatch(/class="is-late">.*未到/);
     const done = stateWith(['a', '14:00', 'initial', 'completed']);
     expect(keyOf(grid(done))).toMatch(/class="is-ended">.*已完成/);
   });
@@ -210,7 +208,7 @@ describe('本週頁畫什麼', () => {
     expect(html).toContain('title="歐陽慕容雪梅玉蘭花，13:45，回診');
   });
 
-  it('過了時間十分鐘還沒處理才算紅；已結束的灰；已取消的不畫', () => {
+  it('過了預約時間 30 分鐘還沒到才算紅；已結束的灰；已取消的不畫', () => {
     const state = stateWith(
       ['appointment_a', '12:00', 'initial'],
       ['appointment_b', '12:30', 'initial', 'completed'],
@@ -220,9 +218,9 @@ describe('本週頁畫什麼', () => {
       weekModel(state, WEEK, '2030-01-02', now).days[2].events.map(
         (event: any) => event.tone
       );
-    expect(toneAt(at('12:10'))).toEqual(['live', 'ended']);
-    expect(toneAt(at('12:11'))).toEqual(['late', 'ended']);
-    expect(grid(state, at('12:11'))).toContain('還沒處理');
+    expect(toneAt(at('12:30'))).toEqual(['live', 'ended']);
+    expect(toneAt(at('12:31'))).toEqual(['late', 'ended']);
+    expect(grid(state, at('12:31'))).toContain('未到');
     expect(grid(state)).not.toContain('appointment_c');
   });
 

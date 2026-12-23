@@ -157,7 +157,7 @@ describe('今天的清單：現在線', () => {
       now: NOON
     });
 
-  it('現在線插在已過與未到的列之間', () => {
+  it('現在線插在已過與還沒到時間的列之間', () => {
     expect(nowLineIndex([1, 2, 3, 9, 10], 5)).toBe(3);
     expect(nowLineIndex([], 5)).toBe(0);
     expect(nowLineIndex([1, 2], 5)).toBe(2);
@@ -167,12 +167,33 @@ describe('今天的清單：現在線', () => {
     expect(day([])).not.toContain('data-now-line');
   });
 
-  it('全都過了時間：現在線排最後，且逾時的標成還沒處理', () => {
+  it('全都過了時間：現在線排最後，且逾時的標成未到', () => {
     const html = day([row('a1', '09:00'), row('a2', '10:00')]);
     expect(html.indexOf('data-now-line')).toBeGreaterThan(
       html.lastIndexOf('data-appointment-card')
     );
-    expect(html).toContain('還沒處理');
+    expect(html).toContain('未到');
+  });
+
+  // NO-SHOW-SPLIT-2026-12-23：未到只是顯示，客人晚到照常按「到診」，不必主管。
+  it('滿 30 分鐘寫已約、再過一秒寫未到，兩種都還能按到診與爽約', () => {
+    for (const [seconds, word] of [
+      ['29:59', '已約'],
+      ['30:00', '已約'],
+      ['30:01', '未到']
+    ] as const) {
+      const now = Date.parse(at('10:00').replace('00:00', seconds));
+      vi.setSystemTime(now);
+      const a = row('a1', '10:00');
+      const html = renderToday(build([a], FRONT), { day: DAY, now });
+      expect(html, seconds).toContain(`<span>${word}</span>`);
+      expect(html, seconds).toContain('data-appointment-action="arrive"');
+      expect(
+        cardActions(build([a], FRONT), a, { today: DAY }).find(
+          (action: any) => action.id === 'no_show'
+        )?.label
+      ).toBe('爽約');
+    }
   });
 
   it('已結束的列在前，之後是還沒結束的，並照時間排', () => {

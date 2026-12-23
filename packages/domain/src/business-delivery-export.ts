@@ -283,7 +283,7 @@ export const APPOINTMENT_STATUS_LABELS: Readonly<Record<string, string>> =
     follow_up_required: '要回診',
     completed: '已完成',
     cancelled: '已取消',
-    no_show: '未到'
+    no_show: '爽約'
   });
 
 /**

@@ -85,7 +85,7 @@ export const STATUS_ROW = {
   no_show: [APPOINTMENT_STATUS_LABELS.no_show, 'noShow'],
   cancelled: [APPOINTMENT_STATUS_LABELS.cancelled, 'can'],
   self: ['客人取消', 'self'],
-  overdue: ['還沒處理', 'late']
+  overdue: ['未到', 'late']
 };
 // 已結束的列：縮成矮一點、淡一點，排在清單前面。
 const ENDED_KEYS = new Set([
@@ -408,7 +408,7 @@ export function updateNowLine(list, now = Date.now()) {
   return true;
 }
 
-/** 「10 位，看完 2，到了在等 1」；位數不含未到與取消。 */
+/** 「10 位，看完 2，到了在等 1」；位數不含爽約與取消。 */
 export function todaySummary(state, day = taipeiTodayDate()) {
   const counted = state.appointments.filter(
     (item) =>
@@ -456,11 +456,11 @@ const OPERATIONAL_TASKS = [
   // Frozen descriptors remain beside their renderer implementation for a
   // future reviewed reactivation. activeOperationalTasks() removes them from
   // the Phase 1 projection before counts or links are rendered.
-  // W2（業主 2026-07-27）：已過看診時間十分鐘、狀態仍停在「預約成立」。
+  // W2：過了預約時間 OVERDUE_MINUTES 分鐘、狀態仍停在「預約成立」。
   {
     key: 'overdueArrivals',
-    title: '還沒處理',
-    short: '還沒處理',
+    title: '未到',
+    short: '未到',
     href: '#appointments-section',
     mark: 'late',
     tone: 'alert'
@@ -614,7 +614,7 @@ export function renderTagPicker(selected = [], scope = 'booking') {
   );
 }
 
-// 備註可改的狀態，與 updateAppointmentNotes 的規則一致：已取消或未到的
+// 備註可改的狀態，與 updateAppointmentNotes 的規則一致：已取消或爽約的
 // 預約是已經發生的事實，不再修改。
 export function notesEditable(appointment) {
   return (

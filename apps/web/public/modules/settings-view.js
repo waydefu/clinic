@@ -19,7 +19,7 @@ export const auditLabels = {
   appointment_arrived: '標記到診',
   appointment_completed: '完成到診',
   appointment_completed_without_nhi_card: '完成到診（未帶健保卡）',
-  appointment_no_show: '標記未到',
+  appointment_no_show: '標記爽約',
   appointment_no_show_corrected: '更正爽約',
   appointment_arrival_corrected: '更正到診',
   appointment_rescheduled: '改期',

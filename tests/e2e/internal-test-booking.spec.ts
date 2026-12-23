@@ -1314,13 +1314,13 @@ test.describe('internal-test booking occupancy overlay', () => {
     await fillStaffOptInCreateForm(page, 'slot_overlay_open');
     await showAllAppointments(page);
     const card = page.locator('[data-appointment-card="appointment_api_002"]');
-    // 未到只能在預約開始後記（VISIT-TRANSITION-TIMING-2026-12-02）。
+    // 爽約只能在預約開始後記（VISIT-TRANSITION-TIMING-2026-12-02）。
     await setWorkbenchTime(page, Date.parse(startsAt) + 60_000);
     await openCard(card);
     await card.locator('[data-appointment-action="no_show"]').click();
-    await page.getByRole('button', { name: '標記未到', exact: true }).click();
+    await page.getByRole('button', { name: '標記爽約', exact: true }).click();
 
-    await expect(page.locator('#status')).toContainText('已標記未到');
+    await expect(page.locator('#status')).toContainText('已標記爽約');
     expect(posted.noShow.path).toBe('/v1/bookings/appointment_api_002/no-show');
     expect(posted.noShow.body).not.toHaveProperty('patient');
     expect(posted.noShow.body?.idempotencyKey).toEqual(

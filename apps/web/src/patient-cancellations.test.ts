@@ -83,7 +83,7 @@ describe('overdue card target (C-07 review)', () => {
     );
     const overdue = item('late', {
       status: 'confirmed',
-      startsAt: new Date(NOW - 11 * 60_000).toISOString(),
+      startsAt: new Date(NOW - 31 * 60_000).toISOString(),
       patientCancelledAt: undefined
     });
     const state = {

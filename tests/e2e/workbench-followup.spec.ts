@@ -153,7 +153,7 @@ test.describe('followup page: customers to call', () => {
     });
     await open(page);
     const overdue = row(page, 'appointment_d');
-    await expect(overdue).toContainText('過了時間還沒處理');
+    await expect(overdue).toContainText('未到');
     await expect(overdue.locator('[data-contact-outcome]')).toHaveCount(0);
     await overdue.getByRole('button', { name: '去處理這一筆' }).click();
     await expect(page.locator('#appointments-section')).toBeVisible();
@@ -347,8 +347,8 @@ test.describe('followup page: customers to call', () => {
       expect(item.body.consultantId).toBe('consultant_beta');
   });
 
-  // #864 schedule-people-2：過了時間還沒處理的要先處理預約，這裡改不了也轉不了。
-  test('過了時間還沒處理的客人：誰在追只顯示名字；停用諮詢師時另外說明', async ({
+  // #864 schedule-people-2：未到的要先處理預約，這裡改不了也轉不了。
+  test('未到的客人：誰在追只顯示名字；停用諮詢師時另外說明', async ({
     page
   }) => {
     const owned = { consultant: { consultantId: 'consultant_alpha' } };
@@ -372,9 +372,7 @@ test.describe('followup page: customers to call', () => {
     await page.locator('[data-consultant-toggle="consultant_alpha"]').click();
     const dialog = page.locator('.confirm-dialog');
     await expect(dialog).toContainText('手上有 1 位要追的客人');
-    await expect(dialog).toContainText(
-      '另有 1 位過了時間還沒處理，請先處理那筆預約'
-    );
+    await expect(dialog).toContainText('另有 1 位未到，請先處理那筆預約');
     await dialog.locator('select').selectOption('consultant_beta');
     await dialog.getByRole('button', { name: '停用' }).click();
     await expect(page.locator('#status')).toContainText('成功 1 位');

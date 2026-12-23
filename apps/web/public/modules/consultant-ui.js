@@ -8,6 +8,7 @@
 
 import { auditLabels } from './settings-view.js';
 import { PERMISSIONS } from './constants.js';
+import { isNotHere } from './contact-view-model.js';
 import { readContacts, reassignContact } from './contact-transport.js';
 import { escapeHtml } from './ui-format.js';
 import { assertRenderable } from './trusted-html.js';
@@ -384,7 +385,7 @@ export function mount(ctx) {
 
   // 停用前：這位手上要追的客人（CONTACT-TASKS-2026-12-17）。讀不到、或清單太長沒列完，
   // 照樣可以停用，但要說出來，不能看起來像他手上沒有客人。
-  // 過了時間還沒處理的（overdue）轉不了：要先處理那筆預約，另外說明。
+  // 未到與過了時間還沒處理的（overdue）轉不了：要先處理那筆預約，另外說明。
   const KEEP = '_keep';
   const LOOK = '停用後請到回診頁「要聯絡的客人」檢查。';
   const ownedContacts = async (consultantId) => {
@@ -431,7 +432,12 @@ export function mount(ctx) {
       unseen = seen.unseen;
       const owned = following.filter((row) => row.reason !== 'overdue');
       const late = following.length - owned.length;
-      const lateText = `${late === 0 ? '' : `另有 ${late} 位過了時間還沒處理，請先處理那筆預約。`}${unseen}`;
+      const lateWord = following.every(
+        (row) => row.reason !== 'overdue' || isNotHere(row)
+      )
+        ? '未到'
+        : '過了時間還沒處理';
+      const lateText = `${late === 0 ? '' : `另有 ${late} 位${lateWord}，請先處理那筆預約。`}${unseen}`;
       const others = (rosterOf(ctx.state) ?? []).filter(
         (item) => item.active && item.consultantId !== id
       );

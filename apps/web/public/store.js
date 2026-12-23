@@ -129,7 +129,7 @@ function publishSchedule(state, actorId, expectedVersion) {
   appendWorkspaceAudit(state, 'schedule_published', actorId);
 }
 
-// 本機 store 也守到診、未到的時間規則（VISIT-TRANSITION-TIMING-2026-12-02），與伺服器同一個
+// 本機 store 也守到診、爽約的時間規則（VISIT-TRANSITION-TIMING-2026-12-02），與伺服器同一個
 // 判斷；只在這兩條路徑動態載入，患者頁首屏不多帶它。模組在 loadState 之前載入，
 // 讀狀態到寫回之間不再 await（與患者自助路徑相同）。
 function assertVisitDue(timing, state, id, transition) {
@@ -143,7 +143,7 @@ function assertVisitDue(timing, state, id, transition) {
     throw new Error(
       transition === 'arrive'
         ? '看診當天才能記到診。'
-        : '預約開始後才能記未到。'
+        : '預約開始後才能記爽約。'
     );
 }
 

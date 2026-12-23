@@ -826,7 +826,7 @@ function watchWeekCard() {
   weekObserver.observe(host, { childList: true });
 }
 
-/** 一分鐘一次：過了時間還沒處理的有變、換日或現在線出了時間軸才重畫，否則只移線。 */
+/** 一分鐘一次：未到的有變、換日或現在線出了時間軸才重畫，否則只移線。 */
 function tickWeek() {
   if (activePanel !== 'week-section' || weekPage === undefined) return;
   const now = Date.now();
@@ -1296,12 +1296,12 @@ function dailyStylesReady(draw) {
   return false;
 }
 
-// 到診、未到的時間規則（VISIT-TRANSITION-TIMING-2026-12-02）由 domain 共用模組判斷；
+// 到診、爽約的時間規則（VISIT-TRANSITION-TIMING-2026-12-02）由 domain 共用模組判斷；
 // 登入後第一次畫清單才動態載入（未登入不下載）。工作臺沒有伺服器校正的時鐘，用
 // Date.now()。按鈕先標成停用的樣子並說明原因，按下時再用當下時間判斷一次。
 const VISIT_NOT_DUE = {
   arrive: '看診當天才能記到診。',
-  no_show: '預約開始後才能記未到。'
+  no_show: '預約開始後才能記爽約。'
 };
 let isVisitDue;
 let visitTiming;
@@ -1900,7 +1900,7 @@ function maybeShowDailyNotice() {
 // 今日提醒（側欄與手機頂列的鈴鐺）：每種提醒一列，顏色與圖示不同；按一列換到對的清單。
 // 清單是一般 popover，不掛 aria-live、不使用 modal dialog。
 //
-// D-f（業主 2026-07-27）：過時未到**併入現有鈴鐺**，不新增第二個彈窗。
+// D-f（業主 2026-07-27）：未到**併入現有鈴鐺**，不新增第二個彈窗。
 // C-07：患者自行取消。時段已經空出來，只是讓櫃台知道，到期自動消失（見 case-management）。
 // 「要求取消」這個狀態負責人 2026-12-17 決定拿掉（只改畫面；網域與 API 的
 // cancellation_requested 不動），所以提醒只剩三種。順序即急迫性。
@@ -1909,7 +1909,7 @@ const BELL_ROWS = [
     kind: 'overdue',
     tone: 'is-overdue',
     icon: 'late',
-    text: '過了時間還沒處理',
+    text: '未到',
     status: 'overdue'
   },
   {
@@ -1998,11 +1998,11 @@ function syncBell() {
   if (rows.length === 0) setNotificationOpen(false);
 }
 
-// 「已過時未處理」是**時間**造成的狀態改變：沒有任何使用者動作會觸發它，櫃台
+// 「未到」是**時間**造成的狀態改變：沒有任何使用者動作會觸發它，櫃台
 // 開著同一個畫面，某一筆預約會在某一分鐘自己變成待處理。所以這裡需要一個計時器
 // ——這是全站唯一一個。
 //
-// 每分鐘一次而不是每秒：門檻是十分鐘，一分鐘的解析度綽綽有餘，而每秒重畫會在
+// 每分鐘一次而不是每秒：門檻是三十分鐘，一分鐘的解析度綽綽有餘，而每秒重畫會在
 // 一台整天開著的櫃台機器上白白燒電。而且**只更新鈴鐺與首頁待辦**，不重畫整張
 // 清單——重畫會把使用者正在展開的改期或備註表單收起來。
 const OVERDUE_POLL_MS = 60_000;
@@ -2692,7 +2692,7 @@ elements['appointment-selection-clear'].addEventListener('click', () => {
 // 的狀態守衛、冪等與稽核，批次只是連續呼叫同一個處置。
 const BATCH_LABELS = {
   cancel: { verb: '取消', done: '已取消並釋放時段' },
-  no_show: { verb: '標記未到', done: '已標記未到並釋放時段' }
+  no_show: { verb: '標記爽約', done: '已標記爽約並釋放時段' }
 };
 async function runBatch(event) {
   const button = event.target.closest('[data-batch-action]');
@@ -3035,9 +3035,9 @@ onRows('click', async (event) => {
   const who = appointmentTarget(state, id);
   const [title, question, confirmLabel] = {
     no_show: [
-      '標記未到？',
-      `把 ${who} 的預約標記為未到，時段會釋放。`,
-      '標記未到'
+      '標記爽約？',
+      `把 ${who} 的預約標記為爽約，時段會釋放。`,
+      '標記爽約'
     ],
     arrive: ['記錄到診？', `確認 ${who} 已到診。`, '確認到診'],
     complete: ['完成看診？', `確認 ${who} 已完成本次看診。`, '完成看診'],
@@ -3051,7 +3051,7 @@ onRows('click', async (event) => {
     danger: action === 'no_show',
     title,
     confirmLabel,
-    cancelLabel: action === 'no_show' ? '不要標未到' : '返回'
+    cancelLabel: action === 'no_show' ? '不要標爽約' : '返回'
   });
   if (!confirmed) return;
   const paths = {
@@ -3068,7 +3068,7 @@ onRows('click', async (event) => {
     action: () => post(`/bookings/${id}/${paths[action]}`),
     onSuccess: async () => {
       const done = {
-        no_show: '已標記未到並釋放時段。',
+        no_show: '已標記爽約並釋放時段。',
         arrive: '已記錄到診。',
         complete: '看診已完成。',
         complete_without_card: '看診已完成，並註記本次未帶健保卡。'

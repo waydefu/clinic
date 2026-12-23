@@ -213,7 +213,7 @@ describe('週曆事件排版', () => {
     expect(list).toContain('初診');
   });
 
-  it('已完成、未到淡化顯示，已到診照常、已取消不顯示；全部處理完的那天不說「尚無預約」（W2）', () => {
+  it('已完成、爽約淡化顯示，已到診照常、已取消不顯示；全部處理完的那天不說「尚無預約」（W2）', () => {
     const state: any = initialState();
     state.patients.push({ id: 'patient_done', name: '合成患者' });
     const at = (id: string, startsAt: string, status: string) => ({
@@ -225,7 +225,7 @@ describe('週曆事件排版', () => {
       itemLabel: ''
     });
     state.appointments.push(
-      // 1/2（三）只剩已處理的：完成、未到、已取消。
+      // 1/2（三）只剩已處理的：完成、爽約、已取消。
       at('appointment_completed', '2030-01-02T04:00:00.000Z', 'completed'),
       at('appointment_no_show', '2030-01-02T04:30:00.000Z', 'no_show'),
       at('appointment_cancelled', '2030-01-02T05:00:00.000Z', 'cancelled'),
@@ -998,7 +998,7 @@ describe('櫃台處置', () => {
       'front_desk_test_001'
     );
 
-  it('未到會釋出時段並保留紀錄', () => {
+  it('爽約會釋出時段並保留紀錄', () => {
     const state = initialState();
     const appointment = book(state);
     const slotId = appointment.slotId;
@@ -2057,13 +2057,13 @@ describe('工作臺批次的新行為', () => {
   });
 
   // W2：已過時未處理。
-  it('過看診時間十分鐘仍未處理才算過時', () => {
+  it('過了預約時間 30 分鐘還沒到診才算未到', () => {
     const state = initialState();
     const appointment = bookOne(state, ['service_snoring']);
     const startsAt = Date.parse(appointment.startsAt);
-    // 剛過時間、還沒到十分鐘：不算。
-    expect(overdueAppointments(state, startsAt + 5 * 60_000)).toEqual([]);
-    expect(overdueAppointments(state, startsAt + 11 * 60_000)).toEqual([
+    expect(overdueAppointments(state, startsAt + 1_799_000)).toEqual([]);
+    expect(overdueAppointments(state, startsAt + 1_800_000)).toEqual([]);
+    expect(overdueAppointments(state, startsAt + 1_801_000)).toEqual([
       appointment.id
     ]);
     // 已處理的就不再是待辦，不管過了多久。
@@ -2076,7 +2076,7 @@ describe('工作臺批次的新行為', () => {
     const appointment = bookOne(state, ['service_snoring']);
     const tasks = buildOperationalTasks(
       state,
-      Date.parse(appointment.startsAt) + 11 * 60_000
+      Date.parse(appointment.startsAt) + 31 * 60_000
     );
     expect(tasks.overdueArrivals).toEqual([appointment.id]);
   });
