@@ -56,6 +56,13 @@ function passingSnapshot(overrides = {}) {
       ],
       backupSchedules: [
         { retention: DAILY_BACKUP_RETENTION, dailyRecurrence: {} }
+      ],
+      backups: [
+        {
+          database: `projects/${isolated}/databases/(default)`,
+          snapshotTime: new Date(Date.now() - 60 * 60 * 1000).toISOString(),
+          state: 'READY'
+        }
       ]
     },
     monitoring: {
@@ -202,6 +209,15 @@ describe('evaluateInternalPreproduction', () => {
     );
     expect(proven.ok).toBe(false);
     expect(proven.issues.join('\n')).toMatch(/inbox evidence/);
+  });
+
+  it('fails closed when backup settings are on but no backup exists', () => {
+    const { backup } = passingSnapshot();
+    const result = evaluateInternalPreproduction(
+      passingSnapshot({ backup: { ...backup, backups: [] } })
+    );
+    expect(result.ok).toBe(false);
+    expect(result.issues).toEqual([expect.stringMatching(/no READY backup/)]);
   });
 
   it('fails closed when the migration section holds no collections', () => {
