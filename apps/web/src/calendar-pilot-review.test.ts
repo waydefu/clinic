@@ -275,6 +275,15 @@ describe('candidate headline: one sentence for every kind', () => {
     );
   });
 
+  it('never writes a generic clinic title in the detail, whatever its wording', () => {
+    for (const displayLabel of ['診所預約', '門診預約'])
+      for (const kind of ['update_appointment', 'cancel_appointment'])
+        for (const person of [{}, { appointmentPatientName: '合成患者甲' }])
+          expect(
+            candidateDetail({ ...base, ...person, kind, displayLabel })
+          ).toBe('');
+  });
+
   it('says an unknown event was deleted instead of asking staff to change it', () => {
     const gone = {
       ...base,
