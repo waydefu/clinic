@@ -57,6 +57,23 @@ export const MilestoneAcknowledgementRequestSchema = z
   })
   .strict();
 
+/** Why a confirmed launch date is wrong. A closed set, never free text. */
+export const LaunchDateCorrectionReasonSchema = z.enum([
+  'wrong_date',
+  'launch_moved',
+  'other'
+]);
+
+/** Corrects the confirmed launch date; the original confirmation is kept. */
+export const LaunchDateCorrectionRequestSchema = z
+  .object({
+    idempotencyKey: IdempotencyKeySchema,
+    expectedVersion: z.number().int().min(1),
+    launchDate: LocalDateSchema,
+    reasonCode: LaunchDateCorrectionReasonSchema
+  })
+  .strict();
+
 const DatedStatus = <T extends string>(status: T) =>
   z.object({ status: z.literal(status) }).strict();
 
@@ -80,7 +97,9 @@ export const BusinessMilestonesResponseSchema = z
       z
         .object({
           status: z.literal('acknowledged'),
-          launchDate: LocalDateSchema
+          launchDate: LocalDateSchema,
+          /** The first confirmed date; present only after a correction. */
+          originalLaunchDate: LocalDateSchema.optional()
         })
         .strict()
     ]),
@@ -127,6 +146,12 @@ export const MilestoneAcknowledgementResponseSchema = z
 export type MonthlyUsageResponse = z.infer<typeof MonthlyUsageResponseSchema>;
 export type MilestoneAcknowledgementRequest = z.infer<
   typeof MilestoneAcknowledgementRequestSchema
+>;
+export type LaunchDateCorrectionRequest = z.infer<
+  typeof LaunchDateCorrectionRequestSchema
+>;
+export type LaunchDateCorrectionReason = z.infer<
+  typeof LaunchDateCorrectionReasonSchema
 >;
 export type BusinessMilestonesResponse = z.infer<
   typeof BusinessMilestonesResponseSchema

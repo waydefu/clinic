@@ -256,3 +256,38 @@ describe('field details', () => {
     ).toBe(false);
   });
 });
+
+describe('launch date corrections', () => {
+  const correction = {
+    launchDate: '2030-10-12',
+    previousLaunchDate: '2030-10-15',
+    reasonCode: 'wrong_date',
+    correctedAt: NOW,
+    actorRef: ACTOR,
+    idempotencyKey: 'synthetic_key_000002',
+    requestHash: HASH,
+    policyVersion: 'BD-POLICY-2026-11-24'
+  };
+  const record = { schemaVersion: 1, revision: 2, formal_launch: entry };
+
+  it('reads a record with and without corrections', () => {
+    for (const value of [
+      record,
+      { ...record, launch_corrections: [correction] }
+    ])
+      expect(BusinessMilestoneRecordSchema.safeParse(value).success).toBe(true);
+  });
+
+  it('refuses a correction without its reason or previous date', () => {
+    for (const patch of [
+      { reasonCode: undefined },
+      { previousLaunchDate: undefined }
+    ])
+      expect(
+        BusinessMilestoneRecordSchema.safeParse({
+          ...record,
+          launch_corrections: [{ ...correction, ...patch }]
+        }).success
+      ).toBe(false);
+  });
+});

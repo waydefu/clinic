@@ -49,6 +49,7 @@
 1. 以 manager 登入 `/staff`，開啟「商務與驗收」分頁，選台北時間的月份。
 2. 查看員工成功登入與預約成功建立的彙總，以及觀測完整度和分類。C1 synthetic events 可用來驗證 runtime／maintenance 分類邏輯；這種測試不能單獨作正式財務用量證據，也不能概括為所有 synthetic 類事件一定排除在正式月報之外。只有正式政策確認、事件完整且員工登入 AND 預約建立都為零，才可判為 `unused`。缺漏或觀測時間不足顯示 `insufficient_evidence`，由負責人與維護方人工核對，不當零使用月。
 3. 在「里程碑與驗收」區檢查 evidence reference、目前狀態與版本。若項目等候確認，候選 UI 會顯示「重新登入並確認正式上線日」或「重新登入並確認尾款」按鈕；只有政策差異由 owner 解決、正確里程碑經核准且 reauth popup 通過後，才由具名負責人確認。server receipt 會記錄操作者與時間。缺 evidence 時保持 blocked，不以畫面按鈕或經過的天數代替確認。
+   - **上線日填錯了：** 主管打開「更正上線日」，填正確的上線日、選原因，再按「重新登入並更正」。原本的日期會留在畫面上（原本 …）。尾款確認後就不能在這裡更正，請聯絡維護方人工處理。
 4. 2026-11-24 起（`BD-POLICY-2026-11-24`，見[對齊紀錄](../product/2026-11-24-business-delivery-policy-contract-alignment.md)）測試期為 30 個台北日曆天（含起算日）加最多 30 天調整，維護費自正式上線日起算；舊版 `BD-POLICY-2026-09-29` 為 20 天加最多 10 天、維護費自尾款確認隔天起算，僅在私有設定尚未切換時適用。本地付款政策另要求真實資料正式開放後滿一個日曆月並由負責人確認。這些付款／試用條款正待 CP-09 與現行 Drive 文件 reconciliation（見 CP-10）；在 owner 解決差異前，不用本畫面產生帳單、承諾金額或認定付款條件已達成。
 
 ## 4. 匯出 CSV
@@ -164,7 +165,7 @@ CP-05 API 只接受單筆患者（畫面以選取帶入，不手打代碼）；�
 
 | 功能 | source contract | Reauth 與限制 |
 | --- | --- | --- |
-| CP-03 月用量 | `GET /v1/business-delivery/monthly-usage?month=YYYY-MM`；`GET /v1/business-delivery/milestones`；`POST /v1/business-delivery/milestones/:milestoneId/acknowledgements` | acknowledgement POST 需 fresh Google＋TOTP，header `x-reauth-id-token`；10 分鐘有效；仍需 session/CSRF。 |
+| CP-03 月用量 | `GET /v1/business-delivery/monthly-usage?month=YYYY-MM`；`GET /v1/business-delivery/milestones`；`POST /v1/business-delivery/milestones/:milestoneId/acknowledgements`；`POST /v1/business-delivery/milestones/formal_launch/corrections` | 兩個 POST 都需 fresh Google＋TOTP，header `x-reauth-id-token`；10 分鐘有效；仍需 session/CSRF。 |
 | CP-04 CSV | `POST /v1/business-delivery/exports`；`GET /v1/business-delivery/exports/:exportId`；`GET /v1/business-delivery/exports/:exportId/download`；`POST /v1/business-delivery/exports/:exportId/revoke` | Create POST requires 10-minute fresh reauth (`x-reauth-id-token`) plus session/CSRF/manager scope. Download rechecks manager/scope/status/expiry each time but has no fresh-reauth header; revoke is session/CSRF/manager guarded and idempotent. |
 | CP-05 retention | `POST /v1/business-delivery/retention/archive`、`restore`、`legal-hold`、`permanent-delete`；`GET /v1/business-delivery/retention/pending-deletion` | POST request 有 `idempotencyKey` 與單一 `patientId`；permanent-delete 加 `reasonCode`；legal-hold 加 `hold` 和 `reasonCode`。Archive/permanent-delete 要求 10 分鐘內 fresh Google＋TOTP (`x-reauth-id-token`)；restore/legal-hold 不要求 reauth。session/CSRF/manager permission 均需；沒有 preview/fingerprint endpoint。 |
 | CP-07 termination | `POST /v1/business-delivery/terminations`；`GET /v1/business-delivery/terminations/:terminationId`；`POST /v1/business-delivery/terminations/:terminationId/acknowledgements`；`POST /v1/business-delivery/terminations/:terminationId/close` | 每個 POST 均需 session/CSRF、manager permission 與 10 分鐘內 fresh Google＋TOTP，header `x-reauth-id-token`。Notice body `{idempotencyKey, noticeDate}`；data-return body `{idempotencyKey, receiptKind:"data_return", exportId}`；其他 receipts 分別用 `receiptKind:"backup_disposition" \| "audit_disposition" \| "access_revocation"` 加 `evidenceRef`；close body `{idempotencyKey, expectedVersion}`，只能導向 `manual_close_review`。 |

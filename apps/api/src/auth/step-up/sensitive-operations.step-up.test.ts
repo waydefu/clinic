@@ -94,6 +94,27 @@ const OPERATIONS: readonly Operation[] = [
       )
   },
   {
+    name: 'correct launch date',
+    roles: ['manager'],
+    method: 'correctLaunchDate',
+    run: (h, r, a) =>
+      new BusinessDeliveryApplicationService(
+        CONFIG,
+        r as never,
+        business(h),
+        () => NOW
+      ).correctLaunchDate(
+        {
+          idempotencyKey: idem('correction'),
+          expectedVersion: 1,
+          launchDate: '2031-02-27',
+          reasonCode: 'wrong_date'
+        },
+        undefined,
+        a
+      )
+  },
+  {
     name: 'create export',
     roles: ['manager', 'system_admin'],
     method: 'create',

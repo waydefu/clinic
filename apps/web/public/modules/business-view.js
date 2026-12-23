@@ -9,6 +9,13 @@ const RETENTION_REASONS = Object.freeze([
   ['other', '其他']
 ]);
 
+const CORRECTION_REASONS = [
+  ['', '請選原因'],
+  ['wrong_date', '日期填錯'],
+  ['launch_moved', '實際上線日改了'],
+  ['other', '其他']
+];
+
 const COMPLETENESS_LABELS = Object.freeze({
   complete: '完整',
   partial: '部分完整',
@@ -385,10 +392,10 @@ function select(name) {
   return node;
 }
 
-function reasonSelect(name, omit = []) {
+function reasonSelect(name, omit = [], reasons = RETENTION_REASONS) {
   const node = select(name);
   node.required = true;
-  for (const [value, label] of RETENTION_REASONS)
+  for (const [value, label] of reasons)
     if (!omit.includes(value)) node.append(new Option(label, value));
   return node;
 }
@@ -469,7 +476,11 @@ function milestoneText(value) {
     value.launchDate ??
     value.checkpointDate ??
     value.acknowledgedDate;
-  return date ? `${status} · ${date}` : status;
+  // 上線日更正過：第一次確認的日期一起寫出來。
+  const original = value.originalLaunchDate;
+  return date
+    ? `${status} · ${date}${original ? `（原本 ${original}）` : ''}`
+    : status;
 }
 
 // 伺服器的安全訊息（含中文）原樣顯示；瀏覽器英文原文（Failed to fetch）換成
@@ -917,6 +928,44 @@ export function initializeBusinessView({
     }
   };
 
+  // 確認尾款後就不能更正：先寫出會算成哪一天，年份或月份選錯才看得出來。
+  function launchDateField(data, label, hint) {
+    const launchDate = input('date', 'launchDate');
+    const preview = element('p', 'result-summary');
+    launchDate.addEventListener('input', () => {
+      const day = launchDate.value;
+      preview.textContent =
+        day &&
+        `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。${Date.parse(taipeiTodayDate()) - Date.parse(day) > 30 * 86400000 ? '這是 30 天以前的日期，請再看一次年和月。' : ''}`;
+    });
+    return [launchDate, makeField(label, launchDate, hint), preview];
+  }
+
+  // 確認上線日、更正上線日、確認尾款同一個送法。
+  function milestoneForm(label, action, path, nodes, readPayload, done) {
+    const form = element('form', 'filter-bar');
+    const submit = submitButton(label);
+    form.append(...nodes, submit);
+    onSubmit(form, async () => {
+      const payload = readPayload();
+      if (
+        await runWrite(
+          submit,
+          action,
+          `/v1/business-delivery/milestones/${path}`,
+          payload,
+          {
+            reauthenticate: true,
+            ...unchangedSince(readPayload, payload),
+            responseLabel: () => done(payload)
+          }
+        )
+      )
+        await loadMilestones();
+    });
+    return form;
+  }
+
   const loadMilestones = async () => {
     milestoneOutput.replaceChildren(element('li', '', '正在載入里程碑…'));
     try {
@@ -949,84 +998,70 @@ export function initializeBusinessView({
           data.finalPayment.status === 'awaiting_acknowledgement')
       )
         milestoneForms.append(element('p', '', MILESTONE_NOT_FOR_MAINTAINER));
-      if (
-        mayAcknowledge &&
-        data.formalLaunch.status === 'awaiting_acknowledgement'
-      ) {
-        const form = element('form', 'filter-bar');
-        const launchDate = input('date', 'launchDate');
+      if (!mayAcknowledge) return;
+      const { formalLaunch, finalPayment } = data;
+      if (formalLaunch.status === 'awaiting_acknowledgement') {
         const evidenceRef = evidenceInput();
-        const submit = submitButton('重新登入並確認正式上線日');
-        // 確認後不能更正：先寫出會算成哪一天，年份或月份選錯才看得出來。
-        const preview = element('p', 'result-summary');
-        launchDate.addEventListener('input', () => {
-          const day = launchDate.value;
-          preview.textContent =
-            day &&
-            `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。${Date.parse(taipeiTodayDate()) - Date.parse(day) > 30 * 86400000 ? '這是 30 天以前的日期，請再看一次年和月。' : ''}`;
-        });
-        form.append(
-          makeField('正式上線日', launchDate, '確認後不能更正。'),
-          preview,
-          makeField(EVIDENCE_LABEL, evidenceRef),
-          submit
+        const [launchDate, ...dateNodes] = launchDateField(
+          data,
+          '正式上線日',
+          '確認尾款前都可以更正。'
         );
-        onSubmit(form, async () => {
-          const readPayload = () => ({
-            expectedVersion: data.revision,
-            evidenceRef: evidenceRef.value,
-            launchDate: launchDate.value
-          });
-          const payload = readPayload();
-          if (
-            await runWrite(
-              submit,
-              'formal_launch',
-              '/v1/business-delivery/milestones/formal_launch/acknowledgements',
-              payload,
-              {
-                reauthenticate: true,
-                ...unchangedSince(readPayload, payload),
-                responseLabel: () =>
-                  `正式上線日已確認：${payload.launchDate}（證據 ${payload.evidenceRef}）。`
-              }
-            )
+        milestoneForms.append(
+          milestoneForm(
+            '重新登入並確認正式上線日',
+            'formal_launch',
+            'formal_launch/acknowledgements',
+            [...dateNodes, makeField(EVIDENCE_LABEL, evidenceRef)],
+            () => ({
+              expectedVersion: data.revision,
+              evidenceRef: evidenceRef.value,
+              launchDate: launchDate.value
+            }),
+            (sent) =>
+              `正式上線日已確認：${sent.launchDate}（證據 ${sent.evidenceRef}）。`
           )
-            await loadMilestones();
-        });
-        milestoneForms.append(form);
+        );
+      } else if (finalPayment.status !== 'acknowledged') {
+        const reasonCode = reasonSelect('reasonCode', [], CORRECTION_REASONS);
+        const [launchDate, ...dateNodes] = launchDateField(
+          data,
+          '正確的上線日'
+        );
+        launchDate.max = taipeiTodayDate();
+        const fold = element('details', 'st-fold');
+        fold.append(
+          element('summary', '', '更正上線日'),
+          milestoneForm(
+            '重新登入並更正',
+            'launch_correction',
+            'formal_launch/corrections',
+            [...dateNodes, makeField('更正原因', reasonCode)],
+            () => ({
+              expectedVersion: data.revision,
+              launchDate: launchDate.value,
+              reasonCode: reasonCode.value
+            }),
+            (sent) => `上線日已更正為 ${sent.launchDate}，原本的紀錄還在。`
+          )
+        );
+        milestoneForms.append(fold);
       }
-      if (
-        mayAcknowledge &&
-        data.finalPayment.status === 'awaiting_acknowledgement'
-      ) {
-        const form = element('form', 'filter-bar');
+      if (finalPayment.status === 'awaiting_acknowledgement') {
         const evidenceRef = evidenceInput();
-        const submit = submitButton('重新登入並確認尾款');
-        form.append(makeField(`尾款${EVIDENCE_LABEL}`, evidenceRef), submit);
-        onSubmit(form, async () => {
-          const readPayload = () => ({
-            expectedVersion: data.revision,
-            evidenceRef: evidenceRef.value
-          });
-          const payload = readPayload();
-          if (
-            await runWrite(
-              submit,
-              'final_payment',
-              '/v1/business-delivery/milestones/final_payment/acknowledgements',
-              payload,
-              {
-                reauthenticate: true,
-                ...unchangedSince(readPayload, payload),
-                responseLabel: () =>
-                  `尾款已確認（證據 ${payload.evidenceRef}）。`
-              }
-            )
+        milestoneForms.append(
+          milestoneForm(
+            '重新登入並確認尾款',
+            'final_payment',
+            'final_payment/acknowledgements',
+            [makeField(`尾款${EVIDENCE_LABEL}`, evidenceRef)],
+            () => ({
+              expectedVersion: data.revision,
+              evidenceRef: evidenceRef.value
+            }),
+            (sent) => `尾款已確認（證據 ${sent.evidenceRef}）。`
           )
-            await loadMilestones();
-        });
-        milestoneForms.append(form);
+        );
       }
     } catch (error) {
       milestoneOutput.replaceChildren(

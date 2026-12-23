@@ -67,7 +67,8 @@ import {
               hasStaffUsageCaptureGap: () =>
                 Promise.reject(new Error('disabled')),
               milestoneState: () => Promise.reject(new Error('disabled')),
-              acknowledge: () => Promise.reject(new Error('disabled'))
+              acknowledge: () => Promise.reject(new Error('disabled')),
+              correctLaunchDate: () => Promise.reject(new Error('disabled'))
             },
             {
               assertFresh: () => Promise.reject(new Error('disabled')),

@@ -205,7 +205,9 @@ const MESSAGE_BY_REASON: Record<ApiErrorReason, string> = {
     '這一格在日曆上剛被改過，請重新整理後再核准。',
   CALENDAR_TAKEOVER_EVENT_IN_USE:
     '這一格已經被用作其他用途（例如不開放時段），請先解除再接手。',
-  CALENDAR_TAKEOVER_NOT_AVAILABLE: '日曆上這一格已無法接手，請重新整理後再試。'
+  CALENDAR_TAKEOVER_NOT_AVAILABLE: '日曆上這一格已無法接手，請重新整理後再試。',
+  LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED:
+    '尾款已確認，上線日不能在這裡更正，請人工處理。'
 };
 
 /**

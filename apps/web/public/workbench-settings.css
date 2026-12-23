@@ -572,8 +572,13 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
 }
 
 /* 上面那一列自己有底線，這裡不再畫第二條。 */
-#audit-section .st-fold {
+#audit-section .st-fold,
+.st-biz .st-fold {
   border-top: 0;
+  margin-top: var(--space-md);
+}
+
+.st-biz .st-fold > form {
   margin-top: var(--space-md);
 }
 

@@ -173,6 +173,13 @@ const ROUTES: readonly Route[] = [
   },
   {
     method: 'POST',
+    url: `${BD}/milestones/formal_launch/corrections`,
+    permission: 'acknowledge_business_milestone',
+    status: 400,
+    body: {}
+  },
+  {
+    method: 'POST',
     url: `${R}/archive`,
     permission: 'manage_business_retention',
     status: 400,

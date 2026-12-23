@@ -47,6 +47,13 @@ const BUSINESS_EXPORT_ROLE = ROLES.find((role) =>
 if (BUSINESS_EXPORT_ROLE === undefined)
   throw new Error('No candidate role is authorized for business data export.');
 
+// 看得到驗收頁、但不能確認或更正里程碑的角色。
+const MILESTONE_READER_ROLE = ROLES.find(
+  (role) =>
+    CANDIDATE_ROLE_PERMISSIONS[role].includes('read_business_delivery') &&
+    !CANDIDATE_ROLE_PERMISSIONS[role].includes('acknowledge_business_milestone')
+);
+
 // Same ceilings as scripts/check-performance-budget.mjs. Playwright loads this
 // spec as CommonJS and cannot import that script (it uses import.meta), so
 // check-performance-budget.test.mjs pins these two lines to its constants.
@@ -426,7 +433,7 @@ test.describe('商務與驗收工作區', () => {
     await expect(page.locator('#business-section')).toContainText('月用量');
     await expect(page.locator('#business-availability')).toHaveText('');
 
-    // 上線日確認後不能更正：一選日期就寫出會算成哪一天。
+    // 確認尾款後上線日就不能更正：一選日期就寫出會算成哪一天。
     const launch = page.getByLabel('正式上線日');
     const preview = page.locator('#business-section form', { has: launch });
     await launch.fill('2030-01-31');
@@ -494,6 +501,141 @@ test.describe('商務與驗收工作區', () => {
     await expect(
       page.getByRole('button', { name: '合作終止', exact: true })
     ).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  test('manager corrects a wrong launch date with a reason until the final payment is confirmed', async ({
+    page
+  }) => {
+    const launched = {
+      ...INITIAL_MILESTONES,
+      formalLaunch: {
+        status: 'acknowledged',
+        launchDate: '2026-09-10'
+      } as Record<string, string>,
+      finalPayment: { status: 'blocked' } as Record<string, string>
+    };
+    let milestones = launched;
+    const writes: { body: unknown; token: string | undefined }[] = [];
+    await enableServerSession(page);
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, milestones);
+      if (path.endsWith('/milestones/formal_launch/corrections')) {
+        writes.push({
+          body: request.postDataJSON(),
+          token: request.headers()['x-reauth-id-token']
+        });
+        if (writes.length > 1)
+          return json(
+            route,
+            {
+              error: {
+                code: 'CONFLICT',
+                reason: 'LAUNCH_DATE_FINAL_PAYMENT_CONFIRMED',
+                message: '尾款已確認，上線日不能在這裡更正，請人工處理。'
+              }
+            },
+            409
+          );
+        milestones = {
+          ...milestones,
+          revision: 8,
+          formalLaunch: {
+            status: 'acknowledged',
+            launchDate: '2026-09-01',
+            originalLaunchDate: '2026-09-10'
+          }
+        };
+        return json(route, {
+          milestoneId: 'formal_launch',
+          revision: 8,
+          replayed: false
+        });
+      }
+      return json(route, { error: { message: '找不到指定的資料。' } }, 404);
+    });
+    const panel = page.locator('[data-business-panel="ms"]');
+    const open = async () => {
+      await page.goto('/staff?biz=ms#business-section');
+      await expect(panel).toContainText('正式上線');
+    };
+    await open();
+    await expect(panel).toContainText('已確認 · 2026-09-10');
+    // 平常收著，不擋住里程碑；要更正才打開。
+    const submit = page.getByRole('button', { name: '重新登入並更正' });
+    await expect(submit).toBeHidden();
+    await panel.getByText('更正上線日', { exact: true }).click();
+    const date = page.getByLabel('正確的上線日');
+    await date.fill('2026-09-01');
+    await expect(panel).toContainText('尾款最早 2026-10-01 可確認');
+    // 沒選原因就送不出去。
+    await submit.click();
+    expect(writes).toHaveLength(0);
+    await page.getByLabel('更正原因').selectOption({ label: '日期填錯' });
+    await submit.click();
+    await expect(page.locator('#business-section')).toContainText(
+      '上線日已更正為 2026-09-01，原本的紀錄還在。'
+    );
+    await expect(panel).toContainText('已確認 · 2026-09-01（原本 2026-09-10）');
+    expect(writes).toEqual([
+      {
+        body: {
+          idempotencyKey: expect.stringMatching(/^[a-f0-9]{32}$/),
+          expectedVersion: 7,
+          launchDate: '2026-09-01',
+          reasonCode: 'wrong_date'
+        },
+        token: 'synthetic-fresh-token'
+      }
+    ]);
+
+    // 畫面開著的時候尾款被確認了：伺服器擋下，原因照樣寫出來。
+    await panel.getByText('更正上線日', { exact: true }).click();
+    await date.fill('2026-09-02');
+    await page.getByLabel('更正原因').selectOption({ label: '其他' });
+    for (const width of [320, 375, 1280]) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(submit).toBeVisible();
+      expect(
+        await page.evaluate(
+          () => document.documentElement.scrollWidth - window.innerWidth
+        )
+      ).toBeLessThanOrEqual(0);
+    }
+    await submit.click();
+    await expect(page.locator('#business-section')).toContainText(
+      '尾款已確認，上線日不能在這裡更正，請人工處理。'
+    );
+    expect(writes).toHaveLength(2);
+
+    // 尾款確認後就沒有更正的表單。
+    milestones = {
+      ...milestones,
+      finalPayment: { status: 'acknowledged', acknowledgedDate: '2026-10-02' }
+    };
+    await page.reload();
+    await expect(panel).toContainText('已確認 · 2026-10-02');
+    await expect(submit).toHaveCount(0);
+  });
+
+  test('only the manager gets the launch date correction', async ({ page }) => {
+    await enableServerSession(page, MILESTONE_READER_ROLE);
+    await page.route('**/v1/business-delivery/**', (route) =>
+      new URL(route.request().url()).pathname.endsWith('/milestones')
+        ? json(route, {
+            ...INITIAL_MILESTONES,
+            formalLaunch: { status: 'acknowledged', launchDate: '2026-09-10' },
+            finalPayment: { status: 'blocked' }
+          })
+        : json(route, MONTHLY_USAGE)
+    );
+    await page.goto('/staff?biz=ms#business-section');
+    const panel = page.locator('[data-business-panel="ms"]');
+    await expect(panel).toContainText('已確認 · 2026-09-10');
+    await expect(panel.locator('form')).toHaveCount(0);
+    await expect(panel).not.toContainText('更正');
   });
 
   test('synthetic manager sees the closed mode message and sends no business request', async ({
