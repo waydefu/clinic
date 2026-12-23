@@ -29,6 +29,7 @@ export type BusinessTerminationOperation =
   | 'open_notice'
   | 'cancel_notice'
   | 'record_return'
+  | 'record_additional_return'
   | 'start_controlled_retention'
   | 'request_manual_close_review';
 
@@ -231,6 +232,55 @@ function basePlan(input: {
   };
 }
 
+export interface BusinessReturnPeriod {
+  /** Taipei calendar dates, both included. */
+  readonly from: string;
+  readonly to: string;
+}
+
+export interface BusinessReturnCoverage {
+  /** Returned dates, merged where they touch or overlap, oldest first. */
+  readonly ranges: BusinessReturnPeriod[];
+  /** Dates between two returned ranges that no receipt covers. */
+  readonly gaps: BusinessReturnPeriod[];
+  /** Receipts stored before the period was recorded. */
+  readonly unknownCount: number;
+}
+
+function shiftDate(date: string, days: number): string {
+  return addUtcDays(`${date}T00:00:00.000Z`, days).slice(0, 10);
+}
+
+/** What the data-return receipts of one case cover together. */
+export function summarizeBusinessReturnCoverage(
+  receipts: readonly {
+    readonly from?: string | undefined;
+    readonly to?: string | undefined;
+  }[]
+): BusinessReturnCoverage {
+  const periods = receipts
+    .flatMap(({ from, to }) =>
+      from === undefined || to === undefined ? [] : [{ from, to }]
+    )
+    .sort((a, b) => a.from.localeCompare(b.from));
+  const ranges: { from: string; to: string }[] = [];
+  const gaps: BusinessReturnPeriod[] = [];
+  for (const period of periods) {
+    const last = ranges.at(-1);
+    if (last !== undefined && period.from <= shiftDate(last.to, 1)) {
+      if (period.to > last.to) last.to = period.to;
+      continue;
+    }
+    if (last !== undefined)
+      gaps.push({
+        from: shiftDate(last.to, 1),
+        to: shiftDate(period.from, -1)
+      });
+    ranges.push({ ...period });
+  }
+  return { ranges, gaps, unknownCount: receipts.length - periods.length };
+}
+
 /**
  * Plans one explicit termination step. Policy values are injected by the
  * caller, repeated steps preserve their original boundaries, and the final
@@ -424,6 +474,38 @@ export function planBusinessTerminationOperation(input: {
       'INVALID_VALUE',
       'termination return completion evidence is required.'
     );
+  }
+
+  if (input.operation === 'record_additional_return') {
+    if (input.state !== 'controlled_retention') {
+      throw new DomainError(
+        'INVALID_VALUE',
+        'a further return can only be recorded during controlled retention.'
+      );
+    }
+    assertControlledRetention({
+      returnCompletedAt: verifiedReturnCompletedAt,
+      controlledRetentionUntil,
+      policy: input.policy
+    });
+    if (Date.parse(input.nowAt) < Date.parse(verifiedReturnCompletedAt)) {
+      throw new DomainError(
+        'INVALID_TIMESTAMP',
+        'a further return cannot precede the previous one.'
+      );
+    }
+    // The controlled copy is kept from the last return, not the first.
+    return basePlan({
+      ...common,
+      operation: 'record_additional_return',
+      resultingState: 'controlled_retention',
+      returnCompletedAt: input.nowAt,
+      controlledRetentionUntil: addUtcDays(
+        input.nowAt,
+        input.policy.controlledCopyRetentionDays
+      ),
+      idempotency: 'new_operation'
+    });
   }
 
   if (input.operation === 'start_controlled_retention') {

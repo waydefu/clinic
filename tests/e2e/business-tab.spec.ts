@@ -1962,6 +1962,140 @@ test.describe('商務與驗收工作區', () => {
     await expect(section).not.toContainText(/term_synthetic|opened_by_mistake/);
   });
 
+  test('資料多時分幾份返還：再登記一份，看得到合計涵蓋與中間缺的日期', async ({
+    page
+  }) => {
+    await enableServerSession(page);
+    const oldExport = `exp_${'a'.repeat(40)}`;
+    const newExport = `exp_${'b'.repeat(40)}`;
+    const firstReturn = {
+      receiptKind: 'data_return',
+      exportId: oldExport,
+      sha256: 'a'.repeat(64),
+      actorRef: 'actor_synthetic_001',
+      acknowledgedAt: '2026-10-31T02:00:00.000Z',
+      from: '2025-01-01',
+      to: '2025-12-31',
+      rowCount: 480
+    };
+    let record: Record<string, unknown> = {
+      terminationId: 'term_synthetic_returning',
+      state: 'controlled_retention',
+      noticeDate: '2026-10-01',
+      noticeStartedAt: '2026-10-01T02:00:00.000Z',
+      noticeDueAt: '2026-10-31T02:00:00.000Z',
+      controlledRetentionUntil: '2026-11-30T02:00:00.000Z',
+      version: 2,
+      receipts: [
+        // 期間欄位出現以前登記的舊收據。
+        {
+          receiptKind: 'data_return',
+          exportId: `exp_${'c'.repeat(40)}`,
+          sha256: 'c'.repeat(64),
+          actorRef: 'actor_synthetic_001',
+          acknowledgedAt: '2026-10-31T01:00:00.000Z'
+        },
+        firstReturn
+      ],
+      closeReadiness: {
+        ready: false,
+        missingSteps: ['controlled_copy_retention']
+      },
+      returnCoverage: {
+        ranges: [{ from: '2025-01-01', to: '2025-12-31' }],
+        gaps: [],
+        unknownCount: 1
+      }
+    };
+    const writes: Array<Record<string, unknown>> = [];
+    await page.route('**/v1/business-delivery/**', async (route) => {
+      const request = route.request();
+      const path = new URL(request.url()).pathname;
+      if (path.endsWith('/monthly-usage')) return json(route, MONTHLY_USAGE);
+      if (path.endsWith('/milestones')) return json(route, INITIAL_MILESTONES);
+      if (path.endsWith('/exports'))
+        return json(route, {
+          exports: [
+            { exportId: newExport, label: '2026-02-01 至 2026-10-31' },
+            { exportId: oldExport, label: '2025-01-01 至 2025-12-31' }
+          ]
+        });
+      if (path.endsWith('/acknowledgements')) {
+        writes.push(request.postDataJSON());
+        record = {
+          ...record,
+          version: 3,
+          controlledRetentionUntil: '2026-12-02T02:00:00.000Z',
+          receipts: [
+            ...(record['receipts'] as unknown[]),
+            {
+              ...firstReturn,
+              exportId: newExport,
+              acknowledgedAt: '2026-11-02T02:00:00.000Z',
+              from: '2026-02-01',
+              to: '2026-10-31',
+              rowCount: 512
+            }
+          ],
+          returnCoverage: {
+            ranges: [
+              { from: '2025-01-01', to: '2025-12-31' },
+              { from: '2026-02-01', to: '2026-10-31' }
+            ],
+            gaps: [{ from: '2026-01-01', to: '2026-01-31' }],
+            unknownCount: 1
+          }
+        };
+        return json(route, record);
+      }
+      if (path.endsWith('/terminations'))
+        return json(route, { terminations: [record] });
+      if (path.includes('/terminations/')) return json(route, record);
+      return json(route, { patients: [] });
+    });
+    await page.clock.setFixedTime(new Date('2026-11-02T02:00:00.000Z'));
+    await page.goto('/staff#business-section');
+    const section = page.locator('#business-section');
+    await page.getByRole('button', { name: '合作終止', exact: true }).click();
+    await page.getByRole('button', { name: '查看這一案' }).click();
+    await expect(section).toContainText('合計涵蓋：2025-01-01 至 2025-12-31');
+    await expect(section).toContainText('匯出（期間沒有記錄，不在合計裡）');
+    await expect(section).not.toContainText('中間缺');
+
+    const exportChoice = page.getByLabel('已簽收的匯出（只列最近 10 筆）');
+    const submit = page.getByRole('button', { name: '重新登入並記錄確認' });
+    await exportChoice.selectOption(newExport);
+    await submit.click();
+    await expect(section).toContainText(
+      '合計涵蓋：2025-01-01 至 2025-12-31、2026-02-01 至 2026-10-31'
+    );
+    await expect(section).toContainText('中間缺：2026-01-01 至 2026-01-31');
+    // 最窄的手機上，長的檔案驗證碼要換行，不能把日期擠出畫面。
+    await page.setViewportSize({ width: 320, height: 800 });
+    const covered = section.getByText('合計涵蓋：');
+    const box = await covered.boundingBox();
+    expect(box!.x + box!.width).toBeLessThanOrEqual(320);
+    expect(
+      await section.evaluate((node) => node.scrollWidth - node.clientWidth)
+    ).toBeLessThanOrEqual(0);
+    await page.setViewportSize({ width: 1280, height: 900 });
+    await expect(section).toContainText('匯出 2025-01-01 至 2025-12-31 480 筆');
+    await expect(section).toContainText('匯出 2026-02-01 至 2026-10-31 512 筆');
+    await expect(section).toContainText('受控保存期限：2026/12/2 10:00');
+    expect(writes).toEqual([
+      {
+        idempotencyKey: expect.stringMatching(/^[a-f0-9]{32}$/),
+        receiptKind: 'data_return',
+        exportId: newExport
+      }
+    ]);
+    // 登記好就清掉選擇：再按一次不會把同一份又送出去。
+    await expect(exportChoice).toHaveValue('');
+    await submit.click();
+    await expect(section).toContainText('請先選一筆已簽收的匯出。');
+    expect(writes).toHaveLength(1);
+  });
+
   test('records attributed termination receipts and sends close to manual review', async ({
     page
   }) => {
@@ -2214,10 +2348,10 @@ test.describe('商務與驗收工作區', () => {
     expect(record.state).not.toBe('manual_close_review');
 
     serverNow = record.noticeDueAt;
-    // 兩個送出表單都寫明是哪一案。
+    // 送出的表單上面寫明是哪一案。
     await expect(
       page.locator('#business-section').getByText('對象：通知日 2026-10-01（')
-    ).toHaveCount(3);
+    ).toHaveCount(1);
     await page.getByLabel('確認項目').selectOption('data_return');
     await page
       .getByLabel('已簽收的匯出（只列最近 10 筆）')
@@ -2264,7 +2398,7 @@ test.describe('商務與驗收工作區', () => {
     );
     await page.getByRole('button', { name: '重新登入並送交結案審查' }).click();
     await expect(page.locator('#business-section')).toContainText(
-      '已提交人工結案審查；服務仍待人員確認，系統沒有停用服務或刪除資料。'
+      '等待人員確認；系統沒有停用服務或刪除資料。'
     );
     expect(record.state).toBe('manual_close_review');
     expect(writes.some((write) => /terminate|delete/.test(write.path))).toBe(

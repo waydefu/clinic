@@ -86,6 +86,10 @@ One termination case is in progress per scope: opening another is refused with
 `TERMINATION_ALREADY_OPEN`. A notice can be cancelled, with the version read, a
 reason and fresh re-authentication, until its first receipt; after that the
 refusal is `TERMINATION_NOT_CANCELLABLE` (BUSINESS-CORRECTIONS-2026-12-23).
+During controlled retention further `data_return` acknowledgements with other
+exports are accepted, and retention restarts from the last one. The single
+`GET` then carries `returnCoverage`: the returned dates, the dates missing
+between them, and how many receipts have no recorded period.
 
 Contracts and per-operation validation are owned by the corresponding
 business-delivery application services and `@beauessence/contracts` schemas;

@@ -6,6 +6,7 @@ import {
   DomainError,
   planBusinessTerminationOperation,
   sanitizeStructuredLog,
+  summarizeBusinessReturnCoverage,
   taipeiCalendarDateOf,
   type ApprovedBusinessDeliveryPolicy,
   type BusinessTerminationState
@@ -353,6 +354,7 @@ function terminationPlan(input: {
     | 'open_notice'
     | 'cancel_notice'
     | 'record_return'
+    | 'record_additional_return'
     | 'start_controlled_retention'
     | 'request_manual_close_review';
   readonly record: StoredTermination;
@@ -558,7 +560,17 @@ export class FirestoreBusinessTerminationRepository {
       .get();
     if (!snapshot.exists) return undefined;
     const record = readTermination(snapshot);
-    return record.scope === scope ? view(record, now) : undefined;
+    if (record.scope !== scope) return undefined;
+    const returns = record.receipts.filter(
+      (receipt) => receipt.receiptKind === 'data_return'
+    );
+    // Only here: a derived summary does not belong in the stored log results.
+    return {
+      ...view(record, now),
+      ...(returns.length === 0
+        ? {}
+        : { returnCoverage: summarizeBusinessReturnCoverage(returns) })
+    };
   }
 
   /**
@@ -777,16 +789,17 @@ export class FirestoreBusinessTerminationRepository {
       const { from, to, rowCount, byteLength } = exportData;
       const coverage = { from, to, rowCount, byteLength };
 
-      const existingReceipt = record.receipts.find(
+      // Data too long for one export is returned in several. The same export
+      // sent again is the receipt already on file, not another one.
+      const returns = record.receipts.filter(
         (receipt) => receipt.receiptKind === 'data_return'
       );
+      const existingReceipt = returns.find(
+        (receipt) => receipt.exportId === request.exportId
+      );
       if (existingReceipt !== undefined) {
-        if (
-          existingReceipt.exportId !== request.exportId ||
-          existingReceipt.sha256 !== exportData.sha256
-        ) {
+        if (existingReceipt.sha256 !== exportData.sha256)
           throw new ConflictError();
-        }
         const response = view(record, command.now, true);
         writeOperationLog(transaction, logRef, {
           terminationId: command.terminationId,
@@ -807,32 +820,38 @@ export class FirestoreBusinessTerminationRepository {
 
       const recipientConfirmationReference = `receipt_${sha256(`${command.terminationId}:${request.idempotencyKey}`).slice(0, 40)}`;
       const common = {
-        record,
         requestId,
         now: command.now,
         scope: command.scope,
         actorRef: command.actorRef,
         policy: command.policy,
         returnManifestReference: request.exportId,
-        recipientConfirmationReference,
-        returnCompletedAt: command.now
+        recipientConfirmationReference
       } as const;
-      const returned = terminationPlan({
-        ...common,
-        operation: 'record_return'
-      });
-      const beforeRetention: StoredTermination = {
-        ...record,
-        state: returned.resultingState,
-        returnManifestReference: returned.returnManifestReference,
-        recipientConfirmationReference: returned.recipientConfirmationReference,
-        returnCompletedAt: returned.returnCompletedAt
-      };
-      const retention = terminationPlan({
-        ...common,
-        record: beforeRetention,
-        operation: 'start_controlled_retention'
-      });
+      let planned;
+      if (returns.length > 0) {
+        planned = terminationPlan({
+          ...common,
+          record,
+          operation: 'record_additional_return'
+        });
+      } else {
+        const returned = terminationPlan({
+          ...common,
+          record,
+          returnCompletedAt: command.now,
+          operation: 'record_return'
+        });
+        planned = terminationPlan({
+          ...common,
+          record: {
+            ...record,
+            state: returned.resultingState,
+            returnCompletedAt: returned.returnCompletedAt
+          },
+          operation: 'start_controlled_retention'
+        });
+      }
       const receipt: StoredTerminationReceipt = {
         receiptKind: 'data_return',
         exportId: request.exportId,
@@ -842,9 +861,12 @@ export class FirestoreBusinessTerminationRepository {
         ...coverage
       };
       const updated: StoredTermination = {
-        ...beforeRetention,
-        state: retention.resultingState,
-        controlledRetentionUntil: retention.controlledRetentionUntil,
+        ...record,
+        state: planned.resultingState,
+        returnManifestReference: planned.returnManifestReference,
+        recipientConfirmationReference: planned.recipientConfirmationReference,
+        returnCompletedAt: planned.returnCompletedAt,
+        controlledRetentionUntil: planned.controlledRetentionUntil,
         receipts: [...record.receipts, receipt],
         version: record.version + 1,
         updatedAt: command.now

@@ -1244,3 +1244,294 @@ describe('one termination notice at a time', () => {
     );
   });
 });
+
+describe('returning data in several exports', () => {
+  const LATER = at(NOTICE_DUE, 48 * HOUR);
+  const LATER_RETENTION_DUE = at(RETENTION_DUE, 48 * HOUR);
+  const period = (from: string, to: string, key: string) =>
+    downloadedExport({
+      idempotencyKey: `termination-export-${key}`,
+      from,
+      to,
+      startAt: new Date(`${from}T00:00:00+08:00`).toISOString(),
+      endAt: at(new Date(`${to}T00:00:00+08:00`).toISOString(), 24 * HOUR)
+    });
+  const returnData = (
+    terminationId: string,
+    exportId: string,
+    key: string,
+    now = NOTICE_DUE
+  ) =>
+    terminations.acknowledge(
+      acknowledgement(
+        terminationId,
+        {
+          idempotencyKey: `termination-return-${key}`,
+          receiptKind: 'data_return',
+          exportId
+        },
+        now
+      )
+    );
+  const checklist = async (terminationId: string, now: string) => {
+    for (const receiptKind of [
+      'backup_disposition',
+      'audit_disposition',
+      'access_revocation'
+    ] as const)
+      await terminations.acknowledge(
+        acknowledgement(
+          terminationId,
+          {
+            idempotencyKey: `termination-check-${receiptKind}`,
+            receiptKind,
+            evidenceRef: 'evidence_001'
+          },
+          now
+        )
+      );
+  };
+
+  it('keeps every receipt, restarts retention from the last and shows what is missing', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const first = await period('2029-01-01', '2029-12-31', 'year-2029');
+    const second = await period('2030-02-01', '2030-10-20', 'year-2030');
+    await returnData(terminationId, first.exportId, 'first-0001');
+    await checklist(terminationId, NOTICE_DUE);
+    const after = await returnData(
+      terminationId,
+      second.exportId,
+      'second-0001',
+      LATER
+    );
+    expect(after).toMatchObject({
+      state: 'controlled_retention',
+      version: 6,
+      controlledRetentionUntil: LATER_RETENTION_DUE,
+      closeReadiness: {
+        ready: false,
+        missingSteps: ['controlled_copy_retention']
+      }
+    });
+    expect(
+      after.receipts.flatMap((receipt) =>
+        receipt.receiptKind === 'data_return'
+          ? [[receipt.exportId, receipt.acknowledgedAt]]
+          : []
+      )
+    ).toEqual([
+      [first.exportId, NOTICE_DUE],
+      [second.exportId, LATER]
+    ]);
+    const stored = await db
+      .collection(TERMINATION_COLLECTIONS.records)
+      .doc(terminationId)
+      .get();
+    expect(stored.data()).toMatchObject({
+      returnManifestReference: second.exportId,
+      returnCompletedAt: LATER,
+      controlledRetentionUntil: LATER_RETENTION_DUE
+    });
+    for (const { exportId } of [first, second])
+      expect(
+        (
+          await db
+            .collection(TERMINATION_COLLECTIONS.exportReceipts)
+            .doc(exportId)
+            .get()
+        ).get('terminationId')
+      ).toBe(terminationId);
+
+    const read = await terminations.get(
+      terminationId,
+      LATER,
+      'internal_synthetic'
+    );
+    expect(
+      BusinessTerminationResponseSchema.parse(read).returnCoverage
+    ).toEqual({
+      ranges: [
+        { from: '2029-01-01', to: '2029-12-31' },
+        { from: '2030-02-01', to: '2030-10-20' }
+      ],
+      gaps: [{ from: '2030-01-01', to: '2030-01-31' }],
+      unknownCount: 0
+    });
+
+    // 第一份的 30 天到了還不能送審，要等最後一份。
+    await expect(
+      terminations.close(closeCommand(terminationId, 6, RETENTION_DUE))
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(
+      await terminations.close(
+        closeCommand(terminationId, 6, LATER_RETENTION_DUE)
+      )
+    ).toMatchObject({ state: 'manual_close_review' });
+    // 送審以後不能再加。
+    const third = await period('2030-01-01', '2030-01-31', 'gap-2030');
+    const before = await storedDeliveryState();
+    await expect(
+      returnData(terminationId, third.exportId, 'third-0001', LATER)
+    ).rejects.toBeInstanceOf(ConflictError);
+    expect(await storedDeliveryState()).toEqual(before);
+  });
+
+  it('takes an export once: a repeat is the same receipt and does not restart retention', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const job = await downloadedExport();
+    await returnData(terminationId, job.exportId, 'once-0001');
+    expect(
+      await returnData(terminationId, job.exportId, 'once-0002', LATER)
+    ).toMatchObject({
+      replayed: true,
+      version: 2,
+      controlledRetentionUntil: RETENTION_DUE,
+      receipts: [{ exportId: job.exportId, acknowledgedAt: NOTICE_DUE }]
+    });
+  });
+
+  it('keeps both receipts when two are sent at once', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const jobs = await Promise.all([
+      period('2030-08-01', '2030-08-31', 'august-2030'),
+      period('2030-09-01', '2030-09-30', 'september-2030'),
+      period('2030-10-01', '2030-10-20', 'october-2030')
+    ]);
+    await returnData(terminationId, jobs[0].exportId, 'together-0000');
+    await Promise.all(
+      [jobs[1], jobs[2]].map((job, index) =>
+        returnData(terminationId, job.exportId, `together-000${index + 1}`)
+      )
+    );
+    const read = await terminations.get(
+      terminationId,
+      NOTICE_DUE,
+      'internal_synthetic'
+    );
+    expect(read).toMatchObject({
+      version: 4,
+      returnCoverage: {
+        ranges: [{ from: '2030-08-01', to: '2030-10-20' }],
+        gaps: [],
+        unknownCount: 0
+      }
+    });
+    expect(read?.receipts).toHaveLength(3);
+  });
+
+  it('records one export sent twice at once as one receipt', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const first = await period('2030-09-01', '2030-09-30', 'september-2030');
+    const second = await period('2030-10-01', '2030-10-20', 'october-2030');
+    await returnData(terminationId, first.exportId, 'double-0000');
+    const results = await Promise.all(
+      ['double-0001', 'double-0002'].map((key) =>
+        returnData(terminationId, second.exportId, key, LATER)
+      )
+    );
+    expect(results.map((result) => result.version)).toEqual([3, 3]);
+    expect(
+      (await terminations.get(terminationId, LATER, 'internal_synthetic'))
+        ?.receipts
+    ).toHaveLength(2);
+  });
+
+  it('gives one export to only one of two cases, also as a second receipt', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const other = await legacyCase('d');
+    const [mine, theirs, shared] = await Promise.all([
+      period('2030-08-01', '2030-08-31', 'august-2030'),
+      period('2030-09-01', '2030-09-30', 'september-2030'),
+      period('2030-10-01', '2030-10-20', 'october-2030')
+    ]);
+    await returnData(terminationId, mine.exportId, 'mine-0001');
+    await returnData(other, theirs.exportId, 'theirs-0001');
+    const results = await Promise.allSettled([
+      returnData(terminationId, shared.exportId, 'shared-0001'),
+      returnData(other, shared.exportId, 'shared-0002')
+    ]);
+    expect(results.map((result) => result.status).sort()).toEqual([
+      'fulfilled',
+      'rejected'
+    ]);
+    expect(
+      results.find((result) => result.status === 'rejected')?.reason
+    ).toBeInstanceOf(ConflictError);
+  });
+
+  it('refuses an export that was not downloaded or was revoked, and writes nothing', async () => {
+    const { terminationId } = await terminations.create(
+      createTerminationCommand()
+    );
+    const first = await downloadedExport();
+    await returnData(terminationId, first.exportId, 'valid-0001');
+    const fresh = await exports.create(
+      createExportCommand({ idempotencyKey: 'termination-export-unread01' })
+    );
+    const revoked = await period('2030-09-01', '2030-09-30', 'revoked-2030');
+    await exports.revoke(
+      revoked.exportId,
+      'termination-revoke-0001',
+      ACTOR,
+      NOTICE_DUE
+    );
+    const before = await storedDeliveryState();
+    for (const { exportId } of [fresh, revoked])
+      await expect(
+        returnData(terminationId, exportId, 'refused-0001', LATER)
+      ).rejects.toBeInstanceOf(ConflictError);
+    expect(await storedDeliveryState()).toEqual(before);
+  });
+
+  it('adds to a case whose only receipt predates the coverage fields', async () => {
+    const oldExport = `exp_${'e'.repeat(40)}`;
+    const receipt = {
+      receiptKind: 'data_return',
+      exportId: oldExport,
+      actorRef: ACTOR,
+      acknowledgedAt: NOTICE_DUE,
+      sha256: 'c'.repeat(64)
+    };
+    const terminationId = await legacyCase('d', {
+      state: 'controlled_retention',
+      returnManifestReference: oldExport,
+      recipientConfirmationReference: `receipt_${'a'.repeat(40)}`,
+      returnCompletedAt: NOTICE_DUE,
+      controlledRetentionUntil: RETENTION_DUE,
+      receipts: [receipt],
+      version: 2
+    });
+    expect(
+      await terminations.get(terminationId, NOTICE_DUE, 'internal_synthetic')
+    ).toMatchObject({
+      receipts: [receipt],
+      returnCoverage: { ranges: [], gaps: [], unknownCount: 1 }
+    });
+    const job = await downloadedExport();
+    expect(
+      await returnData(terminationId, job.exportId, 'legacy-0001', LATER)
+    ).toMatchObject({
+      version: 3,
+      controlledRetentionUntil: LATER_RETENTION_DUE,
+      receipts: [receipt, { exportId: job.exportId }]
+    });
+    expect(
+      (await terminations.get(terminationId, LATER, 'internal_synthetic'))
+        ?.returnCoverage
+    ).toEqual({
+      ranges: [{ from: NOTICE_DATE, to: NOTICE_DATE }],
+      gaps: [],
+      unknownCount: 1
+    });
+  });
+});

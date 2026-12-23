@@ -774,6 +774,11 @@ html:has(#schedule-dock:not([hidden])):has(#schedule-section:not([hidden])) {
   margin: 0;
 }
 
+/* 收據上的檔案驗證碼很長：要換行，不能把整塊撐出手機畫面。 */
+.st-biz .event-panel {
+  overflow-wrap: anywhere;
+}
+
 .st-biz .card-list {
   gap: 0;
 }

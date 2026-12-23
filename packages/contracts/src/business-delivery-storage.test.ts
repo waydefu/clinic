@@ -312,3 +312,32 @@ describe('cancelled termination', () => {
     ).toBe(false);
   });
 });
+
+describe('several data-return receipts', () => {
+  it('reads old receipts without a period beside new ones', () => {
+    const receipt = {
+      receiptKind: 'data_return',
+      actorRef: ACTOR,
+      acknowledgedAt: NOW,
+      exportId: 'export_001',
+      sha256: 'c'.repeat(64)
+    };
+    expect(
+      BusinessTerminationRecordSchema.safeParse({
+        ...termination,
+        state: 'controlled_retention',
+        receipts: [
+          receipt,
+          {
+            ...receipt,
+            exportId: 'export_002',
+            from: '2030-01-01',
+            to: '2030-12-31',
+            rowCount: 3,
+            byteLength: 120
+          }
+        ]
+      }).success
+    ).toBe(true);
+  });
+});

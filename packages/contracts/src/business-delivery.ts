@@ -341,6 +341,10 @@ export const BusinessTerminationReceiptSchema = z.discriminatedUnion(
   ]
 );
 
+const BusinessTerminationReturnPeriodSchema = z
+  .object({ from: LocalDateSchema, to: LocalDateSchema })
+  .strict();
+
 export const BusinessTerminationResponseSchema = z
   .object({
     terminationId: OpaqueIdentifierSchema,
@@ -362,6 +366,18 @@ export const BusinessTerminationResponseSchema = z
       .object({
         cancelledAt: UtcIsoTimestampSchema,
         reasonCode: BusinessTerminationCancelReasonSchema
+      })
+      .strict()
+      .optional(),
+    /**
+     * What the data-return receipts cover together. Derived on read, so only
+     * the single GET carries it, and only once something was returned.
+     */
+    returnCoverage: z
+      .object({
+        ranges: z.array(BusinessTerminationReturnPeriodSchema),
+        gaps: z.array(BusinessTerminationReturnPeriodSchema),
+        unknownCount: z.number().int().min(0)
       })
       .strict()
       .optional(),
