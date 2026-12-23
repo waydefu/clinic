@@ -423,13 +423,16 @@ export function notesTaken(id, fresh) {
   const words = noteWords(appointment);
   const changed = `別人剛把備註${words === '' ? '清空了' : `改成「${words}」`}`;
   form.querySelector('.appt-notes-taken')?.remove();
+  // 標記是固定的，別人寫的內容只用 textContent 放進去。
   form.insertAdjacentHTML(
     'beforeend',
-    assertRenderable(
-      `<div class="appt-notes-taken"><p class="appt-updated">${escapeHtml(changed)}。${typed ? '你打的還在，還沒存，要留哪一份？' : '已經換成他的。'}</p>${typed ? '<div class="appt-notes-choice"><button class="button button-secondary" type="submit">照我打的存</button><button class="button button-tertiary" type="button" data-notes-theirs>用別人改的</button></div>' : ''}</div>`
-    )
+    '<div class="appt-notes-taken"><p class="appt-updated"></p><div class="appt-notes-choice"><button class="button button-secondary" type="submit">照我打的存</button><button class="button button-tertiary" type="button" data-notes-theirs>用別人改的</button></div></div>'
   );
-  form.querySelector('.appt-notes-taken').scrollIntoView({ block: 'nearest' });
+  const taken = form.querySelector('.appt-notes-taken');
+  taken.querySelector('p').textContent =
+    `${changed}。${typed ? '你打的還在，還沒存，要留哪一份？' : '已經換成他的。'}`;
+  if (!typed) taken.querySelector('.appt-notes-choice').remove();
+  taken.scrollIntoView({ block: 'nearest' });
   return typed
     ? `備註還沒存：${changed}。請在卡片上選要留哪一份。`
     : `備註沒有存：${changed}，已經換成他的。`;
