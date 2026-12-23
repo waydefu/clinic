@@ -279,6 +279,36 @@ test.describe('品牌層（香檳金與系統字體）', () => {
     expect(fontHints).toBe(0);
   });
 
+  // web-css-15（art-layout-standard.md 第 9 節裁決 3）：漢字的標題不用負字距，標籤不
+  // 拉開。預約頁的大標題與面板標題用 --tracking-wide，標準容許 0 到 +0.02em。
+  test('中文標題字距在 0 到 0.02em，工作臺的標題與標籤是 0', async ({
+    page
+  }) => {
+    const spacing = (selector: string) =>
+      page.locator(selector).evaluateAll((nodes) =>
+        nodes
+          .filter((node) => /\p{Script=Han}/u.test(node.textContent ?? ''))
+          .map((node) => ({
+            text: node.textContent?.trim().slice(0, 12),
+            em:
+              (parseFloat(getComputedStyle(node).letterSpacing) || 0) /
+              parseFloat(getComputedStyle(node).fontSize)
+          }))
+      );
+    await page.goto('/booking');
+    const booking = await spacing('h1, h2, h3');
+    expect(booking.length).toBeGreaterThan(5);
+    expect(booking.filter(({ em }) => em < 0 || em > 0.0201)).toEqual([]);
+    const footer = await spacing('.booking-footer h2');
+    expect(footer.length).toBeGreaterThan(0);
+    expect(footer.filter(({ em }) => em !== 0)).toEqual([]);
+
+    await login(page);
+    const workbench = await spacing('h1, h2, h3, legend, th, .result-summary');
+    expect(workbench.length).toBeGreaterThan(10);
+    expect(workbench.filter(({ em }) => em !== 0)).toEqual([]);
+  });
+
   test('香檳金三個主題各自不同，且預約頁標題對底色維持 AA 對比', async ({
     page
   }) => {

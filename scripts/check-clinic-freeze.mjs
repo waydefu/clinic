@@ -81,6 +81,10 @@ import { isDirectRun } from './direct-run.mjs';
  * 2026-12-17: customers may book three months ahead; the owner agreed the same
  * day to change the one FAQ answer that still said one month (register entry
  * BOOKING-HORIZON-2026-12-17). One rebaseline of clinic-content.js only.
+ * 2026-12-23: the owner's work order in issue 927 (item 4, W-20261223-cloud-web)
+ * approves one rebaseline of clinic-booking.css: tokens and declarations that
+ * repeat styles.css with the same value are gone, and the footer headings no
+ * longer track their Chinese text. Nothing else.
  */
 export const CLINIC_FREEZE_BASELINE = {
   'apps/web/public/clinic.html':
@@ -92,7 +96,7 @@ export const CLINIC_FREEZE_BASELINE = {
   'apps/web/public/clinic-content.js':
     '196da0ff2abdd3e09622dfafdb9c177b14fc90b34b8e5aac2d02a0afb3f3928f',
   'apps/web/public/clinic-booking.css':
-    'f818d8a988de5ffa48063897223bf135efb1859639ef3b7a17f76ef7591c91f7',
+    '7da39e42c1e85e79da712120c1ce196369e03bc144b0acd9ea11c8ce827f42d5',
   'apps/web/clinic-assets.manifest.json':
     '56bce15f8632fd5309689d953e9a0a92a67e6f9c604120fd4ce32e0151ada633',
   'apps/web/public/clinic-assets/care-aftercare.webp':

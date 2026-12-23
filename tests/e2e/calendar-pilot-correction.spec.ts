@@ -3078,6 +3078,109 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
     expect(new Set(colours).size).toBe(3);
   });
 
+  // web-css-14：員工在工作臺與審核頁看到的淡彩要是同一組。對比以漸層的兩端都量，
+  // 取較差的那一端。
+  test('cards wear the workbench tints in every theme, and the text on them stays readable', async ({
+    page
+  }) => {
+    const state = await mockReview(page);
+    // 只有看不懂的事件有主要按鈕「補上資料」。
+    state.candidates.push({
+      ...REVIEW_BASE,
+      candidateId: 'cand_inv_011',
+      kind: 'invalid_format',
+      status: 'pending',
+      displayLabel: '格式需修正',
+      startsAt: null,
+      endsAt: null,
+      before: null
+    });
+    await page.goto('/staff?calendarPilot=1');
+    await expect(
+      page.locator('[data-candidate-group] .cp-button-primary')
+    ).toBeVisible();
+    for (const theme of ['light', 'warm', 'dark']) {
+      await page.evaluate(
+        (name) => document.documentElement.setAttribute('data-theme', name),
+        theme
+      );
+      const report = () =>
+        page.evaluate(() => {
+          const pen = document
+            .createElement('canvas')
+            .getContext('2d', { willReadFrequently: true })!;
+          // 經過畫布：color-mix 算出來的 color(srgb …) 也能換成 0–255。
+          const luminance = (colour: string) => {
+            pen.fillStyle = colour;
+            pen.fillRect(0, 0, 1, 1);
+            const [r = 0, g = 0, b = 0] = [
+              ...pen.getImageData(0, 0, 1, 1).data
+            ].map((raw) => {
+              const v = raw / 255;
+              return v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4;
+            });
+            return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+          };
+          const contrast = (a: string, b: string) => {
+            const [x, y] = [luminance(a), luminance(b)];
+            return (Math.max(x, y) + 0.05) / (Math.min(x, y) + 0.05);
+          };
+          const tint = (role: string) => {
+            const probe = document.createElement('i');
+            probe.style.backgroundImage = `linear-gradient(112deg, var(--tint-${role}-1), var(--tint-${role}-2))`;
+            document.body.append(probe);
+            const painted = getComputedStyle(probe).backgroundImage;
+            probe.remove();
+            return painted;
+          };
+          const roles: Record<string, string> = {
+            appointment: 'leaf',
+            busy: 'mist',
+            look: 'honey'
+          };
+          const wrongTint: string[] = [];
+          const faint: string[] = [];
+          const groups = new Set<string>();
+          for (const card of document.querySelectorAll<HTMLElement>(
+            '[data-candidates] > [data-candidate-group]'
+          )) {
+            const group = card.dataset['candidateGroup'] ?? '';
+            groups.add(group);
+            const painted = getComputedStyle(card).backgroundImage;
+            if (painted !== tint(roles[group] ?? '')) wrongTint.push(group);
+            const ends = painted.match(/rgba?\([^)]*\)/g) ?? [];
+            const worst = (colour: string) =>
+              Math.min(...ends.map((end) => contrast(colour, end)));
+            for (const node of card.querySelectorAll<HTMLElement>('*')) {
+              const style = getComputedStyle(node);
+              // 按鈕有自己的底色：主要按鈕的底是淡彩，靠框看出形狀。
+              if (node.matches('.cp-button-primary')) {
+                if (worst(style.borderTopColor) < 3)
+                  faint.push(`${group} 按鈕框 ${worst(style.borderTopColor)}`);
+              }
+              if (node.closest('.cp-button') !== null) continue;
+              const wrote = [...node.childNodes].some(
+                (child) =>
+                  child.nodeType === Node.TEXT_NODE &&
+                  child.textContent?.trim() !== ''
+              );
+              if (wrote && worst(style.color) < 4.5)
+                faint.push(
+                  `${group} ${node.textContent} ${worst(style.color)}`
+                );
+            }
+          }
+          return { wrongTint, faint, groups: [...groups].sort() };
+        });
+      // 換主題後顏色要過幾個畫格才定下來，所以量到穩定為止。
+      await expect.poll(report, { message: theme }).toEqual({
+        wrongTint: [],
+        faint: [],
+        groups: ['appointment', 'busy', 'look']
+      });
+    }
+  });
+
   test('on the maintainer page, occupied times that cannot be read are not called none, and no time is offered', async ({
     page
   }) => {
