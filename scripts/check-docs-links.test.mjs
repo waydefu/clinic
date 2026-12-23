@@ -14,26 +14,42 @@ import { dirname, join, posix } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { afterEach, describe, expect, it } from 'vitest';
 import {
+  CONFIRM_COMMAND,
+  CURRENT_RULES,
+  headingAnchors,
   isScannedMarkdown,
   linksIn,
   MARKDOWN_GLOBS,
+  REGISTER,
+  registerSections,
   resolveLink,
   reviewDocumentation,
   sectionText,
-  STALE_CLAIMS
+  STALE_CLAIMS,
+  withRecord
 } from './check-docs-links.mjs';
 
 const INDEX = 'docs/README.md';
+const HISTORY_INDEX = 'docs/HISTORY.md';
 
-function index({ body = '', review = '', superseded = '' } = {}) {
+function index({ body = '' } = {}) {
   return [
     '# Index',
+    '',
+    '[History](HISTORY.md)',
     '',
     '## 1. Start here',
     '',
     body,
+    ''
+  ].join('\n');
+}
+
+function history({ review = '', superseded = '' } = {}) {
+  return [
+    '# History',
     '',
-    '## 7. Review record',
+    '## Review record',
     '',
     review,
     '',
@@ -44,12 +60,30 @@ function index({ body = '', review = '', superseded = '' } = {}) {
   ].join('\n');
 }
 
+// The two catalogue pages, ready to spread into a `documents` list.
+function catalogue({ body, ...sections } = {}) {
+  return [
+    [INDEX, index({ body })],
+    [HISTORY_INDEX, history(sections)]
+  ];
+}
+
 function review({ documents, fileExists = () => true, otherTexts } = {}) {
   return reviewDocumentation({
     documents: new Map(documents),
     fileExists,
     otherTexts: otherTexts === undefined ? undefined : new Map(otherTexts)
   });
+}
+
+// The page as it stands after every section of `register` was checked.
+function confirmedPage(page, register) {
+  return withRecord(
+    page,
+    new Map(
+      registerSections(register).map(({ anchor, code }) => [anchor, code])
+    )
+  );
 }
 
 describe('markdown link extraction', () => {
@@ -81,11 +115,11 @@ describe('markdown link extraction', () => {
 });
 
 describe('index section extraction', () => {
-  const text = index({ review: '- [r](reviews/r.md)' });
+  const text = history({ review: '- [r](reviews/r.md)' });
 
   it('returns only the requested section', () => {
-    expect(sectionText(text, '7. Review record')).toContain('reviews/r.md');
-    expect(sectionText(text, '1. Start here')).not.toContain('reviews/r.md');
+    expect(sectionText(text, 'Review record')).toContain('reviews/r.md');
+    expect(sectionText(text, 'Superseded')).not.toContain('reviews/r.md');
   });
 
   it('returns empty for a heading that does not exist', () => {
@@ -97,7 +131,7 @@ describe('documentation gate', () => {
   it('passes a document that is linked and indexed', () => {
     const failures = review({
       documents: [
-        [INDEX, index({ body: '- [plan](product/plan.md)' })],
+        ...catalogue({ body: '- [plan](product/plan.md)' }),
         ['docs/product/plan.md', '# Plan']
       ]
     });
@@ -108,25 +142,24 @@ describe('documentation gate', () => {
   // 這是本閘門存在的第一個理由：新增文件卻沒登記索引，就等於沒有人找得到它。
   it('blocks a document that exists but is not in the index', () => {
     const failures = review({
-      documents: [
-        [INDEX, index()],
-        ['docs/product/orphan.md', '# Orphan']
-      ]
+      documents: [...catalogue(), ['docs/product/orphan.md', '# Orphan']]
     });
 
     expect(failures).toContain(
-      'Document is not listed in docs/README.md: docs/product/orphan.md'
+      'Document is not listed in docs/README.md or docs/HISTORY.md: docs/product/orphan.md'
     );
   });
 
   it('blocks a link whose target does not exist', () => {
     const failures = review({
       documents: [
-        [INDEX, index({ body: '- [plan](product/plan.md)' })],
+        ...catalogue({ body: '- [plan](product/plan.md)' }),
         ['docs/product/plan.md', 'see [gone](./gone.md)']
       ],
       fileExists: (path) =>
-        ['docs/README.md', 'docs/product/plan.md'].includes(path)
+        ['docs/README.md', 'docs/HISTORY.md', 'docs/product/plan.md'].includes(
+          path
+        )
     });
 
     expect(failures).toContain(
@@ -137,12 +170,14 @@ describe('documentation gate', () => {
   it('accepts a link to a non-markdown file that exists', () => {
     const failures = review({
       documents: [
-        [INDEX, index({ body: '- [plan](product/plan.md)' })],
+        ...catalogue({ body: '- [plan](product/plan.md)' }),
         ['docs/product/plan.md', 'run [the gate](../../scripts/check.mjs)']
       ],
       fileExists: (path) =>
         path === 'scripts/check.mjs' ||
-        ['docs/README.md', 'docs/product/plan.md'].includes(path)
+        ['docs/README.md', 'docs/HISTORY.md', 'docs/product/plan.md'].includes(
+          path
+        )
     });
 
     expect(failures).toEqual([]);
@@ -151,18 +186,18 @@ describe('documentation gate', () => {
   it('requires a dated review to sit in the Review record section', () => {
     const listedOnlyInBody = review({
       documents: [
-        [INDEX, index({ body: '- [r](reviews/r.md)' })],
+        ...catalogue({ body: '- [r](reviews/r.md)' }),
         ['docs/reviews/r.md', '# Review']
       ]
     });
 
     expect(listedOnlyInBody).toContain(
-      'Dated review is not listed in the Review record section: docs/reviews/r.md'
+      'Dated review is not listed in the Review record section of docs/HISTORY.md: docs/reviews/r.md'
     );
 
     const listedInReviewSection = review({
       documents: [
-        [INDEX, index({ review: '- [r](reviews/r.md)' })],
+        ...catalogue({ review: '- [r](reviews/r.md)' }),
         ['docs/reviews/r.md', '# Review']
       ]
     });
@@ -170,10 +205,65 @@ describe('documentation gate', () => {
     expect(listedInReviewSection).toEqual([]);
   });
 
+  it('accepts a document listed only on the history page', () => {
+    const failures = review({
+      documents: [
+        ...catalogue({ superseded: '- [old plan](plans/old.md)' }),
+        ['docs/plans/old.md', '# Old plan']
+      ]
+    });
+
+    expect(failures).toEqual([]);
+  });
+
+  // 拆成兩頁之後，照舊把審查紀錄登記在現行索引的人要被擋下來。
+  it('rejects a Review record section kept on the current page', () => {
+    const failures = review({
+      documents: [
+        [INDEX, index() + history({ review: '- [r](reviews/r.md)' })],
+        [HISTORY_INDEX, history()],
+        ['docs/reviews/r.md', '# Review']
+      ]
+    });
+
+    expect(failures).toEqual([
+      'Dated review is not listed in the Review record section of docs/HISTORY.md: docs/reviews/r.md'
+    ]);
+  });
+
+  it('requires the current page to link the history page', () => {
+    const failures = review({
+      documents: [
+        [INDEX, '# Index\n'],
+        [HISTORY_INDEX, history()]
+      ]
+    });
+
+    expect(failures).toEqual([
+      'Document is not listed in docs/README.md or docs/HISTORY.md: docs/HISTORY.md'
+    ]);
+  });
+
+  it('blocks an archived document listed as current', () => {
+    const failures = review({
+      documents: [
+        ...catalogue({
+          body: '- [old](archive/old.md)',
+          superseded: '- [old](archive/old.md)'
+        }),
+        ['docs/archive/old.md', '# Old']
+      ]
+    });
+
+    expect(failures).toEqual([
+      'Archived document is listed as current in docs/README.md: docs/archive/old.md'
+    ]);
+  });
+
   it('exempts the live approval gate from the dated-review rule', () => {
     const failures = review({
       documents: [
-        [INDEX, index({ body: '- [gate](reviews/phase-1-approval-gate.md)' })],
+        ...catalogue({ body: '- [gate](reviews/phase-1-approval-gate.md)' }),
         ['docs/reviews/phase-1-approval-gate.md', '# Live gate']
       ]
     });
@@ -184,20 +274,20 @@ describe('documentation gate', () => {
   it('requires an archived document to sit in the Superseded section', () => {
     const failures = review({
       documents: [
-        [INDEX, index({ body: '- [old](archive/old.md)' })],
+        ...catalogue({ body: '- [old](archive/old.md)' }),
         ['docs/archive/old.md', '# Old']
       ]
     });
 
     expect(failures).toContain(
-      'Archived document is not listed in the Superseded section: docs/archive/old.md'
+      'Archived document is not listed in the Superseded section of docs/HISTORY.md: docs/archive/old.md'
     );
   });
 
   it('does not demand an index entry for markdown outside docs/', () => {
     const failures = review({
       documents: [
-        [INDEX, index()],
+        ...catalogue(),
         ['README.md', '# Root'],
         ['AGENTS.md', '# Agents']
       ]
@@ -210,7 +300,7 @@ describe('documentation gate', () => {
   it('checks links in the agent harness without demanding an index entry', () => {
     const failures = review({
       documents: [
-        [INDEX, index()],
+        ...catalogue(),
         ['.claude/rules/web-ui.md', '[rules](../../docs/design/ui-ux-rules.md)']
       ],
       fileExists: (candidate) => candidate !== 'docs/design/ui-ux-rules.md'
@@ -224,7 +314,7 @@ describe('documentation gate', () => {
   // 過時宣稱的掃描目標可能是 docs/ 以外的檔案，例如建置腳本的註解。
   it('reports a stale claim found in a non-markdown source', () => {
     const failures = reviewDocumentation({
-      documents: new Map([[INDEX, index()]]),
+      documents: new Map(catalogue()),
       fileExists: () => true,
       otherTexts: new Map([['scripts/build.mjs', 'Cache-Control: no-store']]),
       staleClaims: [
@@ -423,7 +513,7 @@ describe('documentation gate', () => {
   it('accepts wording that refuses to assert the remote PVR setting', () => {
     const failures = reviewDocumentation({
       documents: new Map([
-        [INDEX, index()],
+        ...catalogue(),
         [
           'SECURITY.md',
           [
@@ -441,7 +531,7 @@ describe('documentation gate', () => {
   it('rejects a SECURITY.md that asserts PVR is enabled or publishes mailto', () => {
     const enabled = reviewDocumentation({
       documents: new Map([
-        [INDEX, index()],
+        ...catalogue(),
         ['SECURITY.md', 'Private Vulnerability Reporting is enabled here.']
       ]),
       fileExists: () => true
@@ -452,7 +542,7 @@ describe('documentation gate', () => {
 
     const mailto = reviewDocumentation({
       documents: new Map([
-        [INDEX, index()],
+        ...catalogue(),
         ['SECURITY.md', 'Write to mailto:security@example.invalid']
       ]),
       fileExists: () => true
@@ -464,7 +554,7 @@ describe('documentation gate', () => {
 
   it('stays silent when a stale-claim source is absent rather than crashing', () => {
     const failures = reviewDocumentation({
-      documents: new Map([[INDEX, index()]]),
+      documents: new Map(catalogue()),
       fileExists: () => true,
       staleClaims: [['scripts/missing.mjs', /anything/, 'unreachable']]
     });
@@ -550,11 +640,13 @@ describe('Markdown parser boundaries for links and index registration', () => {
   it('checks a broken reference destination through the gate', () => {
     const failures = review({
       documents: [
-        [INDEX, index({ body: '- [guide](product/guide.md)' })],
+        ...catalogue({ body: '- [guide](product/guide.md)' }),
         ['docs/product/guide.md', '[missing][target]\n\n[target]: ./missing.md']
       ],
       fileExists: (path) =>
-        ['docs/README.md', 'docs/product/guide.md'].includes(path)
+        ['docs/README.md', 'docs/HISTORY.md', 'docs/product/guide.md'].includes(
+          path
+        )
     });
     expect(failures).toContain(
       'Broken link in docs/product/guide.md: ./missing.md'
@@ -564,53 +656,53 @@ describe('Markdown parser boundaries for links and index registration', () => {
   it('does not let a code-only catalogue example register a docs page', () => {
     const failures = review({
       documents: [
-        [INDEX, index({ body: '~~~md\n- [orphan](product/orphan.md)\n~~~' })],
+        ...catalogue({ body: '~~~md\n- [orphan](product/orphan.md)\n~~~' }),
         ['docs/product/orphan.md', '# Orphan']
       ]
     });
     expect(failures).toContain(
-      'Document is not listed in docs/README.md: docs/product/orphan.md'
+      'Document is not listed in docs/README.md or docs/HISTORY.md: docs/product/orphan.md'
     );
   });
 
   it('ignores fenced pseudo-headings when extracting index sections', () => {
     const text = [
-      '## 7. Review record',
+      '## Review record',
       '~~~md',
       '## Example heading',
       '~~~',
       '- [later](reviews/later.md)',
       '## Superseded'
     ].join('\n');
-    expect(sectionText(text, '7. Review record')).toContain('reviews/later.md');
+    expect(sectionText(text, 'Review record')).toContain('reviews/later.md');
   });
 
   it('does not accept a fenced Review heading/link as review registration', () => {
     const failures = review({
       documents: [
-        [
-          INDEX,
-          index({
-            body: '~~~md\n## 7. Review record\n- [orphan](reviews/orphan.md)\n~~~'
-          })
-        ],
+        ...catalogue({
+          superseded:
+            '~~~md\n## Review record\n- [orphan](reviews/orphan.md)\n~~~'
+        }),
         ['docs/reviews/orphan.md', '# Orphan']
       ]
     });
     expect(failures).toContain(
-      'Document is not listed in docs/README.md: docs/reviews/orphan.md'
+      'Document is not listed in docs/README.md or docs/HISTORY.md: docs/reviews/orphan.md'
     );
     expect(failures).toContain(
-      'Dated review is not listed in the Review record section: docs/reviews/orphan.md'
+      'Dated review is not listed in the Review record section of docs/HISTORY.md: docs/reviews/orphan.md'
     );
   });
 
   it('resolves section reference links using definitions outside that section', () => {
     const failures = review({
       documents: [
+        [INDEX, index()],
         [
-          INDEX,
-          index({ review: '- [review][target]' }) + '\n[target]: reviews/r.md\n'
+          HISTORY_INDEX,
+          history({ review: '- [review][target]' }) +
+            '\n[target]: reviews/r.md\n'
         ],
         ['docs/reviews/r.md', '# Review']
       ]
@@ -631,12 +723,195 @@ describe('Markdown parser boundaries for links and index registration', () => {
 
   it('reports a target removed from a dirty tree instead of accepting its index entry', () => {
     const failures = review({
-      documents: [[INDEX, index({ body: '- [deleted](product/deleted.md)' })]],
-      fileExists: (path) => path === INDEX
+      documents: catalogue({ body: '- [deleted](product/deleted.md)' }),
+      fileExists: (path) => [INDEX, HISTORY_INDEX].includes(path)
     });
     expect(failures).toContain(
       'Broken link in docs/README.md: product/deleted.md'
     );
+  });
+});
+
+describe('anchors from the current-rules page into the register', () => {
+  it('names headings the way GitHub does', () => {
+    expect([
+      ...headingAnchors(
+        [
+          '# Register',
+          '## PHONE-FORMAT-2026-12-14：本國手機格式',
+          '## 官網 `/clinic` 改版（#249）不等 C1，準備合併',
+          '### WP-B1～B11 signed — 2026-09-15',
+          '### Same',
+          '### Same',
+          '~~~md',
+          '## not a heading',
+          '~~~'
+        ].join('\n')
+      )
+    ]).toEqual([
+      'register',
+      'phone-format-2026-12-14本國手機格式',
+      '官網-clinic-改版249不等-c1準備合併',
+      'wp-b1b11-signed--2026-09-15',
+      'same',
+      'same-1'
+    ]);
+  });
+
+  const register = [
+    'docs/product/register.md',
+    '## PHONE-FORMAT-2026-12-14：本國手機格式\n'
+  ];
+  const rules = (anchor) =>
+    review({
+      documents: [
+        [
+          INDEX,
+          index({
+            body: '[a](product/register.md) [b](product/current-rules.md)'
+          })
+        ],
+        register,
+        ['docs/product/current-rules.md', `- [來源](register.md#${anchor})`]
+      ]
+    });
+
+  it('accepts a rule that leads to an existing entry', () => {
+    const anchor = 'phone-format-2026-12-14本國手機格式';
+    expect(rules(anchor)).toEqual([]);
+    expect(rules(encodeURIComponent(anchor))).toEqual([]);
+  });
+
+  it('blocks a rule whose entry is not there', () => {
+    expect(rules('phone-format-2026-12-14')).toEqual([
+      'Broken anchor in docs/product/current-rules.md: register.md#phone-format-2026-12-14'
+    ]);
+  });
+});
+
+describe('the current-rules page keeps up with the register', () => {
+  const entry = (name, rule) => `## ${name}\n\n- 規則：${rule}\n`;
+  const BASE = ['# Register\n', entry('A-1', '甲'), entry('B-2', '乙')].join(
+    '\n'
+  );
+  const PAGE =
+    '# 現行規則\n\n- 甲（[A-1](phase-1-decision-register.md#a-1)）\n';
+  const gate = (register, page) =>
+    review({
+      documents: [
+        [
+          INDEX,
+          index({
+            body: '[a](product/phase-1-decision-register.md) [b](product/current-rules.md)'
+          })
+        ],
+        [REGISTER, register],
+        ...(page === undefined ? [] : [[CURRENT_RULES, page]])
+      ]
+    });
+
+  it('passes when the page was checked against this register', () => {
+    expect(gate(BASE, confirmedPage(PAGE, BASE))).toEqual([]);
+  });
+
+  it('ignores line endings and trailing blanks, which are not content', () => {
+    const page = confirmedPage(PAGE, BASE);
+    expect(gate(BASE.replaceAll('\n', '\r\n'), page)).toEqual([]);
+    expect(gate(BASE.replace('甲\n', '甲  \n'), page)).toEqual([]);
+  });
+
+  it('fails on one changed character and names that section only', () => {
+    const [failure, ...rest] = gate(
+      BASE.replace('乙', '丙'),
+      confirmedPage(PAGE, BASE)
+    );
+    expect(rest).toEqual([]);
+    expect(failure).toContain('改過：B-2（登記簿第 7 行）');
+    expect(failure).not.toContain('A-1');
+    expect(failure).toContain(CONFIRM_COMMAND);
+  });
+
+  it.each([
+    ['新增：C-3（登記簿第 11 行）', `${BASE}\n${entry('C-3', '丙')}`],
+    [
+      '新增：C-3（登記簿第 11 行）',
+      `${BASE}\n${entry('C-3', '丙').replace('##', '###')}`
+    ],
+    ['改過：B-2', `${BASE}\n${entry('細項', '丙').replace('##', '####')}`],
+    ['不見了：b-2', BASE.slice(0, BASE.indexOf('## B-2'))]
+  ])('fails with %s', (expected, register) => {
+    const failures = gate(register, confirmedPage(PAGE, BASE));
+    expect(failures).toHaveLength(1);
+    expect(failures[0]).toContain(expected);
+  });
+
+  it('fails when the page or its record is missing', () => {
+    expect(gate(BASE, PAGE)[0]).toContain('頁面找不到「登記簿核對紀錄」');
+    expect(gate(BASE)).toEqual([
+      `有決策登記簿，卻沒有現行規則頁：${CURRENT_RULES}`
+    ]);
+  });
+
+  it('passes again once both sides are updated', () => {
+    const register = `${BASE}\n${entry('C-3', '丙')}`;
+    expect(gate(register, confirmedPage(PAGE, register))).toEqual([]);
+  });
+
+  it('needs nothing redone when two branches changed different sections', () => {
+    const ours = BASE.replace('甲', '甲甲');
+    const theirs = `${BASE}\n${entry('C-3', '丙')}`;
+    const merged = `${ours}\n${entry('C-3', '丙')}`;
+    const lines = new Set(
+      [ours, theirs].flatMap((register) =>
+        confirmedPage('', register).split('\n').slice(4, -2)
+      )
+    );
+    // What Git leaves: our new line for A-1, their new line for C-3.
+    const stale = confirmedPage('', BASE)
+      .split('\n')
+      .find((line) => line.endsWith(' a-1'));
+    lines.delete(stale);
+    const page = confirmedPage(PAGE, '').replace(
+      '\n-->',
+      `\n${[...lines].join('\n')}\n-->`
+    );
+    expect(gate(merged, page)).toEqual([]);
+  });
+
+  it('does not accept a merge where both branches confirmed one section', () => {
+    const page = confirmedPage(PAGE, BASE);
+    const line = page.split('\n').find((text) => text.endsWith(' b-2'));
+    const both = page.replace(line, `${line}\n${'0'.repeat(12)} b-2`);
+    expect(gate(BASE.replace('乙', '合併後'), both)[0]).toContain('改過：B-2');
+  });
+
+  it('asks only for a tidy when one of two kept lines is the present wording', () => {
+    const page = confirmedPage(PAGE, BASE);
+    const line = page.split('\n').find((text) => text.endsWith(' b-2'));
+    const both = page.replace(line, `${line}\n${'0'.repeat(12)} b-2`);
+    const [failure] = gate(BASE, both);
+    expect(failure).toContain('核對紀錄裡同一段有兩行：B-2');
+    expect(failure).not.toContain('改過');
+  });
+
+  it('counts text above the first heading as register content', () => {
+    const [failure] = gate(`新規則\n\n${BASE}`, confirmedPage(PAGE, BASE));
+    expect(failure).toContain('改過：Register');
+  });
+
+  it('refuses headings that cannot be told apart', () => {
+    const register = '# R\n\n## A\n\n## A\n\n## A-1\n';
+    expect(gate(register, confirmedPage(PAGE, register))[0]).toContain(
+      '登記簿第 7 行的標題和別的標題分不開'
+    );
+  });
+
+  it('points at a leftover conflict marker', () => {
+    const page = confirmedPage(PAGE, BASE).replace(
+      '\n-->',
+      '\n<<<<<<< HEAD\n-->'
+    );
+    expect(gate(BASE, page)[0]).toMatch(/核對紀錄第 \d+ 行看不懂/);
   });
 });
 
@@ -663,7 +938,9 @@ describe('documentation CLI filesystem boundary', () => {
     const root = temporaryRoot();
     const files = new Set([
       INDEX,
+      HISTORY_INDEX,
       ...STALE_CLAIMS.map(([file]) => file),
+      CURRENT_RULES,
       'docs/product/plan.md',
       '.claude/rules/example.md',
       '.agents/skills/example/SKILL.md',
@@ -682,9 +959,14 @@ describe('documentation CLI filesystem boundary', () => {
           .join('\n')
       })
     );
+    writeFileSync(join(root, HISTORY_INDEX), history());
     writeFileSync(
       join(root, 'docs/product/plan.md'),
       '[target](../../target.txt)\n'
+    );
+    writeFileSync(
+      join(root, CURRENT_RULES),
+      confirmedPage('# Synthetic fixture\n', '# Synthetic fixture\n')
     );
     mkdirSync(join(root, 'scripts'), { recursive: true });
     for (const file of ['check-docs-links.mjs', 'direct-run.mjs']) {
@@ -775,13 +1057,16 @@ describe('documentation CLI filesystem boundary', () => {
     }
   );
 
-  it('reports a missing required index as a scan failure, not an empty pass', () => {
-    const root = fixture();
-    unlinkSync(join(root, INDEX));
-    const result = run(root);
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain(`Scan failure reading ${INDEX}`);
-  });
+  it.each([INDEX, HISTORY_INDEX])(
+    'reports a missing %s as a scan failure, not an empty pass',
+    (page) => {
+      const root = fixture();
+      unlinkSync(join(root, page));
+      const result = run(root);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain(`Scan failure reading ${page}`);
+    }
+  );
 
   it('accepts valid Unicode, a literal replacement character and an existing BOM', () => {
     const root = fixture();

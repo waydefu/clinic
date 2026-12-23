@@ -44,7 +44,7 @@ so and give `git log -- <path>` instead of inventing one.
 ## 3. Register and verify
 
 Add the link to the **Review record** section of
-[`docs/README.md`](../../../docs/README.md), then run
+[`docs/HISTORY.md`](../../../docs/HISTORY.md), then run
 `corepack pnpm run check:docs`. An unindexed document fails that gate.
 
 ## Done when
