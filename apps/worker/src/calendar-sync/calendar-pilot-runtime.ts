@@ -31,6 +31,7 @@ import {
   type CalendarPilotFailureClass,
   type ParsedCalendarEntry
 } from '@beauessence/domain';
+import { CALENDAR_PILOT_COLLECTIONS } from '../collections.js';
 import {
   createCloudAdcTokenProvider,
   createServiceAccountTokenProvider
@@ -196,7 +197,7 @@ export async function claimCalendarPilotJobs(
   if (!Number.isInteger(limit) || limit < 1 || limit > JOB_BATCH_SIZE)
     throw new Error('Calendar pilot job claim limit is invalid.');
   if (!isUtcIsoTimestamp(now)) throw new CalendarPilotLeaseLostError();
-  const collection = db.collection('calendar_pilot_outbox');
+  const collection = db.collection(CALENDAR_PILOT_COLLECTIONS.outbox);
   const [expiredProcessing, pending] = await Promise.all([
     collection
       .where('status', '==', 'processing')
@@ -597,7 +598,9 @@ export class CalendarPilotRuntime {
   ): Promise<(dispatch?: boolean) => void> {
     return this.db.runTransaction(async (transaction) => {
       const configuration = await transaction.get(
-        this.db.collection('calendar_pilot_configuration').doc('active')
+        this.db
+          .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+          .doc('active')
       );
       const job =
         lease.document === undefined
@@ -652,7 +655,7 @@ export class CalendarPilotRuntime {
     now: string
   ) {
     const ref = this.db
-      .collection('calendar_pilot_configuration')
+      .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
       .doc('active');
     return this.db.runTransaction(async (transaction: Transaction) => {
       const document = await transaction.get(ref);
@@ -712,7 +715,7 @@ export class CalendarPilotRuntime {
     state: CalendarPilotFullScanState | null
   ) {
     const ref = this.db
-      .collection('calendar_pilot_configuration')
+      .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
       .doc('active');
     await this.db.runTransaction(async (transaction: Transaction) => {
       const document = await transaction.get(ref);
@@ -842,7 +845,7 @@ export class CalendarPilotRuntime {
   ): Promise<number | undefined> {
     if (!isUtcIsoTimestamp(now)) throw new CalendarPilotLeaseLostError();
     const ref = this.db
-      .collection('calendar_pilot_configuration')
+      .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
       .doc('active');
     return this.db.runTransaction(async (transaction) => {
       const document = await transaction.get(ref);
@@ -929,7 +932,7 @@ export class CalendarPilotRuntime {
     )
       return;
     const markerRef = this.db
-      .collection('calendar_pilot_lease_recovery')
+      .collection(CALENDAR_PILOT_COLLECTIONS.leaseRecovery)
       .doc('active');
     const marker = await transaction.get(markerRef);
     const lastUnlock = marker.exists
@@ -959,7 +962,7 @@ export class CalendarPilotRuntime {
     // create, never set: one record per stuck lease, and no overwrite.
     transaction.create(
       this.db
-        .collection('calendar_pilot_audit_events')
+        .collection(CALENDAR_PILOT_COLLECTIONS.auditEvents)
         .doc(
           'worker_lease_auto_unlock_' +
             createHash('sha256').update(`${owner}|${acquiredAt}`).digest('hex')
@@ -987,7 +990,7 @@ export class CalendarPilotRuntime {
     failure?: { readonly code: string; readonly retainOwner: boolean }
   ): Promise<void> {
     const ref = this.db
-      .collection('calendar_pilot_configuration')
+      .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
       .doc('active');
     await this.db.runTransaction(async (transaction) => {
       const document = await transaction.get(ref);
@@ -1034,7 +1037,7 @@ export class CalendarPilotRuntime {
       .update([sourceId, String(generation), subjectHash].join('|'))
       .digest('hex');
     const reference = this.db
-      .collection('calendar_pilot_audit_events')
+      .collection(CALENDAR_PILOT_COLLECTIONS.auditEvents)
       .doc('conflict_' + key);
     // Read and create in one transaction (no writes happen before the read).
     await this.withLease(lease, async (transaction, occurredAt) => {
@@ -1059,7 +1062,9 @@ export class CalendarPilotRuntime {
   ): void {
     if (document.data()?.['kind'] !== 'calendar_source_preflight') return;
     transaction.set(
-      this.db.collection('calendar_pilot_preflights').doc(document.id),
+      this.db
+        .collection(CALENDAR_PILOT_COLLECTIONS.preflights)
+        .doc(document.id),
       { status: 'failed', completedAt },
       { merge: true }
     );
@@ -1155,7 +1160,7 @@ export class CalendarPilotRuntime {
     if (!Number.isInteger(limit) || limit < 1 || limit > JOB_BATCH_SIZE)
       throw new Error('Calendar pilot dead-letter limit is invalid.');
     const page = await this.db
-      .collection('calendar_pilot_outbox')
+      .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
       .where('status', '==', 'dead_letter')
       .orderBy('createdAt', 'asc')
       .limit(limit)
@@ -1196,10 +1201,14 @@ export class CalendarPilotRuntime {
       throw new Error('Calendar pilot requeue actor is invalid.');
     return this.maintenanceControl.run(() =>
       this.db.runTransaction(async (transaction) => {
-        const ref = this.db.collection('calendar_pilot_outbox').doc(jobId);
+        const ref = this.db
+          .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
+          .doc(jobId);
         const current = await transaction.get(ref);
         const configuration = await transaction.get(
-          this.db.collection('calendar_pilot_configuration').doc('active')
+          this.db
+            .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+            .doc('active')
         );
         if (!current.exists) throw new Error('Calendar pilot job is missing.');
         if (!configuration.exists)
@@ -1215,7 +1224,7 @@ export class CalendarPilotRuntime {
             throw new Error('Local record is missing.');
           const appointment = await transaction.get(
             this.db
-              .collection('calendar_pilot_appointments')
+              .collection(CALENDAR_PILOT_COLLECTIONS.appointments)
               .doc(job.localRecordId)
           );
           if (!appointment.exists)
@@ -1295,7 +1304,9 @@ export class CalendarPilotRuntime {
     await this.writer(job.sourceId, lease).verifyWriteAccess(document.id);
     await this.withLease(lease, (transaction, completedAt) =>
       transaction.set(
-        this.db.collection('calendar_pilot_preflights').doc(document.id),
+        this.db
+          .collection(CALENDAR_PILOT_COLLECTIONS.preflights)
+          .doc(document.id),
         {
           status: 'passed',
           readable: true,
@@ -1399,7 +1410,7 @@ export class CalendarPilotRuntime {
       if (job.mirrorId === undefined)
         throw new Error('Mirror link is missing.');
       const mirror = await this.db
-        .collection('calendar_pilot_mirrors')
+        .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
         .doc(job.mirrorId)
         .get();
       if (!mirror.exists) throw new Error('Mirror is missing.');
@@ -1417,7 +1428,7 @@ export class CalendarPilotRuntime {
         )
           throw new Error('Confirmed appointment restore link is missing.');
         const appointment = await this.db
-          .collection('calendar_pilot_appointments')
+          .collection(CALENDAR_PILOT_COLLECTIONS.appointments)
           .doc(job.localRecordId)
           .get();
         if (!appointment.exists)
@@ -1446,7 +1457,7 @@ export class CalendarPilotRuntime {
       return 'completed';
     }
     const appointment = await this.db
-      .collection('calendar_pilot_appointments')
+      .collection(CALENDAR_PILOT_COLLECTIONS.appointments)
       .doc(job.localRecordId)
       .get();
     if (!appointment.exists)
@@ -1469,7 +1480,7 @@ export class CalendarPilotRuntime {
     // two metadata records: duplicates/unknown states fail closed, without
     // scanning history or depending on a pending job being claimable now.
     const jobs = await this.db
-      .collection('calendar_pilot_outbox')
+      .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
       .where('kind', '==', 'calendar_source_activated')
       .where('generation', '==', generation)
       .limit(2)
@@ -1510,7 +1521,7 @@ export class CalendarPilotRuntime {
       const generation = await this.acquire(owner, anchor);
       if (generation === undefined) {
         const current = await this.db
-          .collection('calendar_pilot_configuration')
+          .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
           .doc('active')
           .get();
         const data = current.data();
@@ -1755,7 +1766,9 @@ export class CalendarPilotRuntime {
         if (!(error instanceof CalendarPilotLeaseLostError))
           await this.withLease(lease, (transaction) => {
             transaction.update(
-              this.db.collection('calendar_pilot_configuration').doc('active'),
+              this.db
+                .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
+                .doc('active'),
               { health: 'degraded', lastErrorCode: safeFailureCode(error) }
             );
           });

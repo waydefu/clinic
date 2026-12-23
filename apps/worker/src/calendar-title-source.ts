@@ -6,6 +6,8 @@ import type {
 
 import { formatClinicAppointmentTitle } from '@beauessence/domain';
 
+import { CLINIC_COLLECTIONS } from './collections.js';
+
 function documentFields(
   value: unknown
 ): Readonly<Record<string, unknown>> | undefined {
@@ -61,7 +63,7 @@ export class FirestoreCalendarTitleSource implements CalendarTitleSource {
   ): Promise<string | undefined> {
     try {
       const appointment = await readDocument(
-        this.db.collection('appointments').doc(appointmentId)
+        this.db.collection(CLINIC_COLLECTIONS.appointments).doc(appointmentId)
       );
       const appointmentData = documentFields(appointment.data());
       if (!appointment.exists || appointmentData === undefined)
@@ -72,7 +74,7 @@ export class FirestoreCalendarTitleSource implements CalendarTitleSource {
         return undefined;
 
       const patient = await readDocument(
-        this.db.collection('patients').doc(patientId)
+        this.db.collection(CLINIC_COLLECTIONS.patients).doc(patientId)
       );
       const patientData = documentFields(patient.data());
       if (

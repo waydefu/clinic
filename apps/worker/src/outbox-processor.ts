@@ -43,6 +43,7 @@ import {
   NO_CALENDAR_TITLE,
   type CalendarTitleSource
 } from './calendar-title-source.js';
+import { CLINIC_COLLECTIONS } from './collections.js';
 import { decideRetentionProjection } from './retention-projection-gate.js';
 import {
   NOOP_WORKER_METRICS,
@@ -54,12 +55,12 @@ import {
   OUTBOX_SETTLE_SAFETY_MARGIN_MS
 } from './worker-timing.js';
 
-export const OUTBOX_COLLECTION = 'outbox_jobs';
-export const APPOINTMENTS_COLLECTION = 'appointments';
-export const PATIENTS_COLLECTION = 'patients';
+export const OUTBOX_COLLECTION = CLINIC_COLLECTIONS.outboxJobs;
+export const APPOINTMENTS_COLLECTION = CLINIC_COLLECTIONS.appointments;
+export const PATIENTS_COLLECTION = CLINIC_COLLECTIONS.patients;
 /** Latest stored follow-up decision, keyed by the completed source visit. */
-export const FOLLOW_UPS_COLLECTION = 'follow_ups';
-export const FOLLOW_UP_STATE_COLLECTION = 'patient_follow_up_states';
+export const FOLLOW_UPS_COLLECTION = CLINIC_COLLECTIONS.followUps;
+export const FOLLOW_UP_STATE_COLLECTION = CLINIC_COLLECTIONS.followUpState;
 
 /** Every start that may have a free "改期" event, from the booking record. */
 export function storedHistoryStarts(

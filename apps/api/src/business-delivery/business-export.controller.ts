@@ -11,10 +11,12 @@ import {
   UseGuards
 } from '@nestjs/common';
 import {
+  BusinessExportIdSchema,
   BusinessExportJobSchema,
   BusinessExportListResponseSchema
 } from '@beauessence/contracts';
 
+import { pathParam } from '../platform/contracts/path-param.js';
 import { admitResponse } from '../platform/contracts/response-contract.js';
 import { CalendarPilotSessionGuard } from '../auth/calendar-pilot.guard.js';
 import type { CalendarPilotAuthenticatedRequest } from '../calendar/calendar-pilot.controller.js';
@@ -30,6 +32,9 @@ interface HeaderReply {
  * CP-04 export routes. The staff session guard (and CSRF for POST) runs first;
  * the application service then applies the feature switch, RBAC and, for a
  * new file, fresh re-authentication.
+ *
+ * A malformed path id reaches the service as `undefined`, which answers it with
+ * 404 after the role check; `pathParam` alone would answer 400 before it.
  */
 @Controller('business-delivery/exports')
 @UseGuards(CalendarPilotSessionGuard)
@@ -70,7 +75,10 @@ export class BusinessExportController {
   ) {
     return admitResponse(
       BusinessExportJobSchema,
-      await this.application.get(exportId, request.calendarPilotAuthentication)
+      await this.application.get(
+        pathParam(BusinessExportIdSchema.optional().catch(undefined), exportId),
+        request.calendarPilotAuthentication
+      )
     );
   }
 
@@ -81,7 +89,7 @@ export class BusinessExportController {
     @Res({ passthrough: true }) reply: HeaderReply
   ): Promise<string> {
     const result = await this.application.download(
-      exportId,
+      pathParam(BusinessExportIdSchema.optional().catch(undefined), exportId),
       request.calendarPilotAuthentication
     );
     reply.header('Content-Type', 'text/csv; charset=utf-8');
@@ -103,7 +111,7 @@ export class BusinessExportController {
     return admitResponse(
       BusinessExportJobSchema,
       await this.application.revoke(
-        exportId,
+        pathParam(BusinessExportIdSchema.optional().catch(undefined), exportId),
         body,
         request.calendarPilotAuthentication
       )

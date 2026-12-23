@@ -13,6 +13,7 @@ import {
   parseCalendarPilotRecord
 } from '@beauessence/contracts';
 
+import { CALENDAR_PILOT_COLLECTIONS } from '../collections.js';
 import { appointmentWriteEvent } from './calendar-pilot-appointment-event.js';
 import { calendarEventId } from './calendar-pilot-event-id.js';
 import type { CalendarPilotWorkerLease } from './calendar-pilot-worker-lease.js';
@@ -207,7 +208,7 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
     readonly sourceId: string;
   }> {
     const document = await this.options.db
-      .collection('calendar_pilot_configuration')
+      .collection(CALENDAR_PILOT_COLLECTIONS.configuration)
       .doc('active')
       .get();
     if (!document.exists)
@@ -238,7 +239,7 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
     await this.currentConfiguration();
     if (this.expired()) return [];
     let query = this.options.db
-      .collection('calendar_pilot_outbox')
+      .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
       .orderBy(FieldPath.documentId());
     if (this.cursorValue !== undefined)
       query = query.startAfter(this.cursorValue);
@@ -301,23 +302,26 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
     const [appointment, mirrorQuery, linkedJobs, scannedJobDocuments] =
       await Promise.all([
         this.options.db
-          .collection('calendar_pilot_appointments')
+          .collection(CALENDAR_PILOT_COLLECTIONS.appointments)
           .doc(linkId)
           .get(),
         this.options.db
-          .collection('calendar_pilot_mirrors')
+          .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
           .where('sourceId', '==', sourceId)
           .where('linkId', '==', linkId)
           .limit(2)
           .get(),
         this.options.db
-          .collection('calendar_pilot_outbox')
+          .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
           .where('localRecordId', '==', linkId)
           .limit(MAX_LINKED_JOBS)
           .get(),
         Promise.all(
           scannedIds.map((id) =>
-            this.options.db.collection('calendar_pilot_outbox').doc(id).get()
+            this.options.db
+              .collection(CALENDAR_PILOT_COLLECTIONS.outbox)
+              .doc(id)
+              .get()
           )
         )
       ]);
@@ -565,7 +569,7 @@ export class FirestoreCalendarPilotReconciliationAdapter implements CalendarPilo
       );
     if (action.kind === 'delete') {
       const originals = await this.options.db
-        .collection('calendar_pilot_mirrors')
+        .collection(CALENDAR_PILOT_COLLECTIONS.mirrors)
         .where('externalEventId', '==', action.id)
         .limit(1)
         .get();
