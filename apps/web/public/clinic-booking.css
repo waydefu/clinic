@@ -72,6 +72,7 @@
 @media (max-width: 48rem) {
   :root {
     --patient-header-height: 4rem;
+    --booking-band-image: none;
 
     /* 手機版內容欄兩側各留 1rem（官網是 1.5rem）：預約表單的欄位需要寬度。 */
     --brand-shell: min(76rem, calc(100% - 2rem));
@@ -242,18 +243,13 @@ html {
   content: none;
 }
 
-/* 手機放不下整條底圖，只會剩看不懂的一角。改露出同一張圖右下角、診所標誌裡的那棵枝葉，
-   跟著標題走，上方橫幅多高都看得到。22rem 以下標題右側放不下，就不放。
-   深色主題照舊沒有圖。 */
-@media (max-width: 30rem) {
-  :root {
-    --booking-band-image: none;
-  }
-}
-
-@media (min-width: 22rem) and (max-width: 30rem) {
+/* 手機與平板放不下整條底圖，只會剩看不懂的一角。改露出同一張圖下方、診所標誌裡的枝葉：
+   手機是右下角連莖的那棵（--sprig 在檔尾的 30rem 區塊），平板往左 960px 是不連莖、大一點的那棵。跟著標題走，上方橫幅
+   多高都看得到。22rem 以下標題右側放不下，就不放。深色主題照舊沒有圖。 */
+@media (min-width: 22rem) and (max-width: 48rem) {
   :root:not([data-theme='dark']) .patient-hero {
-    background: url('/assets/booking-band.svg') right bottom / max(100%, 120rem);
+    background: url('/assets/booking-band.svg') right var(--sprig, -960px)
+      bottom;
   }
 }
 
@@ -643,7 +639,6 @@ html {
  * ------------------------------------------------------------------ */
 @media (max-width: 48rem) {
   .patient-body::before {
-    background-size: 83.08rem;
     height: 18rem;
   }
 
@@ -680,6 +675,10 @@ html {
 }
 
 @media (max-width: 30rem) {
+  :root {
+    --sprig: 0;
+  }
+
   .booking-panel {
     padding: var(--space-sm);
   }
