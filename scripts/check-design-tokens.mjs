@@ -123,7 +123,7 @@ const CEILINGS = {
 
 /**
  * 已知債務和上限的比對。上限要剛好等於現況：高於現況的空間會讓下一筆債務
- * 不被發現，所以「已低於上限」也算失敗，訊息寫出該填的數字。
+ * 不被發現，所以「低於上限」也算失敗，訊息寫出該填的數字。
  */
 export function reviewDebt(debt, ceilings = CEILINGS) {
   const lines = [];
@@ -147,12 +147,13 @@ export function reviewDebt(debt, ceilings = CEILINGS) {
       // 沒登記過就是零。
       const ceiling = ceilings[label]?.[sheet] ?? 0;
       const count = entries.length;
-      const status =
-        count > ceiling ? '超過上限' : count < ceiling ? '低於上限' : 'ok';
+      // 上限填成非數字時大小比較都不成立，寫成 !(<=) 才會算失敗。
+      const over = !(count <= ceiling);
+      const status = over ? '超過上限' : count < ceiling ? '低於上限' : 'ok';
       lines.push(
         `${label}（${sheet}）: ${count} / 上限 ${ceiling}（${status}）`
       );
-      if (count > ceiling)
+      if (over)
         failures.push({
           message: `${sheet} 的${label}增加了。上限是給既有債務用的，不是給新債務用的。`,
           entries: entries.slice(0, 20)

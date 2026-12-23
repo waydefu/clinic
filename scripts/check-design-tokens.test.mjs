@@ -51,6 +51,11 @@ describe('debt ceilings', () => {
     }
   );
 
+  it('fails when the ceiling is not a number', () => {
+    const broken = { 間距字面值: { 'a.css': Number.NaN } };
+    expect(reviewDebt(debt(1), broken).failures).toHaveLength(1);
+  });
+
   it('treats an unregistered stylesheet as zero', () => {
     const { failures } = reviewDebt({ 間距字面值: ['b.css: 1px'] }, ceilings);
     expect(failures.map(({ message }) => message)).toEqual([

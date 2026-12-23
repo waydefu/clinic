@@ -67,6 +67,12 @@ describe('web type ratchet', () => {
     ).toBeUndefined();
   });
 
+  it('fails when a baseline value is not a number', () => {
+    expect(
+      baselineFailure(compareTypeErrors({ 'a.js': 2 }, { 'a.js': 'x' }))
+    ).toBe('worse');
+  });
+
   it('reports syntax errors, which hide every type error', () => {
     const broken = line('apps/web/public/a.js', 'TS1005');
     const typed = line('apps/web/public/a.js', 'TS8010');

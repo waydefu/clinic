@@ -27,7 +27,8 @@ export function compareTypeErrors(counts, baseline) {
     allowed: baseline[file] ?? 0
   }));
   return {
-    worse: rows.filter(({ now, allowed }) => now > allowed),
+    // 基準填成非數字時兩種比較都不成立，寫成 !(<=) 才會算失敗。
+    worse: rows.filter(({ now, allowed }) => !(now <= allowed)),
     better: rows.filter(({ now, allowed }) => now < allowed)
   };
 }
