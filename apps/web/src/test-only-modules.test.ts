@@ -378,6 +378,8 @@ describe('病人查詢與自助取消', () => {
       { birthDate: PATIENT_A.birthDate },
       { ...verification, phone: '0900000000' },
       { ...verification, birthDate: '--05-21' },
+      // 不存在的日期和查無此人看起來一樣。
+      { ...verification, birthDate: '--02-31' },
       // 證件查詢模式已移除，帶年份的生日也不再是查詢格式。
       { ...verification, birthDate: '1990-05-20' }
     ])

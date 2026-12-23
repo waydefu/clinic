@@ -11,6 +11,7 @@ import {
   evaluateBusinessMilestones,
   isRole,
   monthlyMaintenanceFeeTwd,
+  type BusinessMilestoneId,
   type Role,
   summarizeMonthlyBusinessUsage,
   taipeiMonthRange
@@ -142,16 +143,14 @@ export class BusinessDeliveryApplicationService {
   }
 
   public async acknowledge(
-    milestoneId: string,
+    milestoneId: BusinessMilestoneId | undefined,
     body: unknown,
     reauthenticationToken: string | undefined,
     authentication: AuthenticationContext
   ): Promise<MilestoneAcknowledgementResponse> {
     const config = this.enabledConfig();
     authorizeAcknowledge(authentication);
-    if (milestoneId !== 'formal_launch' && milestoneId !== 'final_payment') {
-      throw new NotFoundException();
-    }
+    if (milestoneId === undefined) throw new NotFoundException();
     const request = MilestoneAcknowledgementRequestSchema.parse(body);
     const now = this.nowUtc();
     const stepUp = await assertSensitive(

@@ -120,6 +120,76 @@ describe('code -> matrix direction (B-44)', () => {
     expect(issuesFor(text)).toHaveLength(1);
   });
 
+  it('reports a descending query against an ascending listing', () => {
+    const text = `this.db.collection('widgets').where('owner','==',o).orderBy('createdAt','desc')`;
+    const issues = issuesFor(
+      text,
+      entry('widgets', ['owner', 'createdAt'], true)
+    );
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain('Unlisted');
+    expect(issues[0]).toContain('owner, createdAt desc');
+    expect(
+      issuesFor(text, entry('widgets', ['owner', 'createdAt desc'], true))
+    ).toEqual([]);
+    // The other way round is a mismatch too.
+    expect(
+      issuesFor(
+        text.replace(",'desc'", ",'asc'"),
+        entry('widgets', ['owner', 'createdAt desc'], true)
+      )
+    ).toHaveLength(1);
+  });
+
+  it('gives a range filter the direction of its own orderBy, ascending without one', () => {
+    const range = `this.db.collection('widgets').where('owner','==',o).where('at','<',t)`;
+    const ascending = entry('widgets', ['owner', 'at'], true);
+    const descending = entry('widgets', ['owner', 'at desc'], true);
+    expect(issuesFor(range, ascending)).toEqual([]);
+    expect(issuesFor(range, descending)).toHaveLength(1);
+    expect(issuesFor(`${range}.orderBy('at','desc')`, descending)).toEqual([]);
+    expect(issuesFor(`${range}.orderBy('at','desc')`, ascending)).toHaveLength(
+      1
+    );
+  });
+
+  it('accepts either direction for a field that is only compared for equality', () => {
+    const text = `this.db.collection('widgets').where('owner','==',o).orderBy('at')`;
+    expect(
+      issuesFor(text, entry('widgets', ['owner desc', 'at'], true))
+    ).toEqual([]);
+  });
+
+  it('treats the document-name tiebreaker as implicit only in the direction of the last field', () => {
+    const query = (at, name) =>
+      `this.db.collection('widgets').where('s','==',1).orderBy('at','${at}').orderBy('__name__','${name}')`;
+    const ascending = entry('widgets', ['s', 'at'], true);
+    const descending = entry('widgets', ['s', 'at desc'], true);
+    expect(issuesFor(query('desc', 'desc'), descending)).toEqual([]);
+    expect(issuesFor(query('asc', 'desc'), ascending)).toHaveLength(1);
+    expect(issuesFor(query('desc', 'asc'), descending)).toHaveLength(1);
+    expect(
+      issuesFor(
+        query('asc', 'desc'),
+        entry('widgets', ['s', 'at', '__name__ desc'], true)
+      )
+    ).toEqual([]);
+  });
+
+  it('fails closed on a direction it cannot read', () => {
+    const listed = entry('widgets', ['owner', 'at'], true);
+    const issues = issuesFor(
+      `this.db.collection('widgets').where('owner','==',o).orderBy('at', direction)`,
+      listed
+    );
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain('Cannot resolve');
+    // One field needs no composite index in either direction.
+    expect(
+      issuesFor(`this.db.collection('widgets').orderBy('at', direction)`)
+    ).toEqual([]);
+  });
+
   it('resolves a collection constant declared in the same file or an imported source', () => {
     const sources = [
       {
@@ -245,6 +315,42 @@ describe('matrix <-> index definitions (B-44)', () => {
     );
   });
 
+  it('expects the index in the direction the matrix states', () => {
+    const descending = matrixOf(
+      entry('widgets', ['owner', 'createdAt desc'], true)
+    );
+    const evaluate = (definition) =>
+      evaluateFirestoreIndexPlan({
+        matrix: descending,
+        indexes: { indexes: [definition] },
+        sources: []
+      });
+    expect(
+      evaluate({
+        ...index,
+        fields: [
+          index.fields[0],
+          { fieldPath: 'createdAt', order: 'DESCENDING' }
+        ]
+      })
+    ).toEqual({ ok: true, issues: [] });
+    expect(evaluate(index).issues).toEqual([
+      'Missing composite index for widgets-owner-createdAt desc (widgets: owner, createdAt desc).',
+      'Unlisted composite index widgets (COLLECTION).'
+    ]);
+  });
+
+  it('rejects a matrix field that is neither a name nor "name desc"', () => {
+    const { issues } = evaluateFirestoreIndexPlan({
+      matrix: matrixOf(entry('widgets', ['owner', 'createdAt DESC'], false)),
+      indexes: { indexes: [] },
+      sources: []
+    });
+    expect(issues).toEqual([
+      'Matrix field "createdAt DESC" of widgets-owner-createdAt DESC must be a field name, or a field name followed by " desc".'
+    ]);
+  });
+
   it('does not accept a collection-group index for a collection query', () => {
     const result = evaluateFirestoreIndexPlan({
       matrix,
@@ -258,6 +364,16 @@ describe('matrix <-> index definitions (B-44)', () => {
 });
 
 describe('repository inventory', () => {
+  // The worker's queries name their collections through this file.
+  const WORKER_COLLECTIONS = 'apps/worker/src/collections.ts';
+  const withWorkerCollections = (path) => {
+    const sources = loadQuerySources().filter((source) =>
+      [path, WORKER_COLLECTIONS].includes(source.path)
+    );
+    expect(sources).toHaveLength(2);
+    return sources;
+  };
+
   it('scans the API Firestore repositories and skips test files', () => {
     const paths = loadQuerySources().map((source) => source.path);
     expect(paths).toContain(
@@ -339,10 +455,9 @@ export const probe = (db: Firestore) =>
         (query) => query.id !== 'calendar-pilot-appointments-confirmed-future'
       )
     };
-    const sources = loadQuerySources().filter((source) =>
-      source.path.endsWith('/calendar-pilot-activation.ts')
+    const sources = withWorkerCollections(
+      'apps/worker/src/calendar-sync/calendar-pilot-activation.ts'
     );
-    expect(sources).toHaveLength(1);
     expect(findUnlistedQueryShapes(sources, matrix)).toEqual([]);
     const issues = findUnlistedQueryShapes(sources, trimmed);
     expect(issues).toHaveLength(1);
@@ -351,10 +466,9 @@ export const probe = (db: Firestore) =>
   });
 
   it('scans the real mirror worker query against the matrix', () => {
-    const path =
-      'apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts';
-    const sources = loadQuerySources().filter((source) => source.path === path);
-    expect(sources).toHaveLength(1);
+    const sources = withWorkerCollections(
+      'apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts'
+    );
     const matrix = loadQueryIndexMatrix();
     expect(findUnlistedQueryShapes(sources, matrix)).toEqual([]);
     const trimmed = {
@@ -372,7 +486,12 @@ export const probe = (db: Firestore) =>
   it('characterizes the outbox worker collection alias boundary', () => {
     const path = 'apps/worker/src/outbox-processor.ts';
     const text = readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
-    expect(text).toContain("export const OUTBOX_COLLECTION = 'outbox_jobs'");
+    expect(text).toContain(
+      'export const OUTBOX_COLLECTION = CLINIC_COLLECTIONS.outboxJobs'
+    );
+    expect(
+      readFileSync(new URL(`../${WORKER_COLLECTIONS}`, import.meta.url), 'utf8')
+    ).toContain("outboxJobs: 'outbox_jobs'");
     const start = text.indexOf('private async dueCandidates(');
     const end = text.indexOf('private async claim(', start);
     expect(start).toBeGreaterThanOrEqual(0);
@@ -426,7 +545,14 @@ export const probe = (db: Firestore) =>
     const end = text.indexOf('public run(', start);
     expect(start).toBeGreaterThanOrEqual(0);
     expect(end).toBeGreaterThan(start);
-    const sources = fixture(`class Repo { ${text.slice(start, end)} }`, path);
+    const [imported] =
+      /^import \{ CALENDAR_PILOT_COLLECTIONS \} from .*$/m.exec(text);
+    const sources = [
+      ...fixture(`${imported}\nclass Repo { ${text.slice(start, end)} }`, path),
+      ...loadQuerySources().filter(
+        (source) => source.path === WORKER_COLLECTIONS
+      )
+    ];
     const matrix = loadQueryIndexMatrix();
     expect(findUnlistedQueryShapes(sources, matrix)).toEqual([]);
     const trimmed = {
