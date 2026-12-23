@@ -32,6 +32,7 @@ export function createTools(k) {
     announce,
     appointmentsHeading,
     assertRenderable,
+    calendarBlockTakesSlot,
     candidateDecided,
     cancelAppointment,
     displayTime,
@@ -90,25 +91,17 @@ export function createTools(k) {
     return planSlots(CALENDAR_PILOT_SCHEDULE, [], {
       startDate: taipeiToday(),
       dayCount: 60
-    }).filter((slot) => {
-      if (
-        slot.kind !== bookingKind ||
-        Date.parse(slot.startsAt) <= now ||
-        Date.parse(slot.startsAt) >= expiry
-      )
-        return false;
-      const slotEnd = Date.parse(slot.startsAt) + 30 * 60_000;
-      return !availability.blocks.some((block) => {
-        const sameCapacityLine =
-          block.kind === 'busy' ||
-          block.bookingKind === null ||
-          block.bookingKind === bookingKind;
-        return (
-          sameCapacityLine &&
-          Date.parse(block.startsAt) < slotEnd &&
-          Date.parse(block.endsAt) > Date.parse(slot.startsAt)
-        );
-      });
+    }).filter(({ kind, startsAt }) => {
+      const start = Date.parse(startsAt);
+      const endsAt = new Date(start + 30 * 60_000).toISOString();
+      return (
+        kind === bookingKind &&
+        start > now &&
+        start < expiry &&
+        !availability.blocks.some((block) =>
+          calendarBlockTakesSlot(block, { startsAt, endsAt, bookingKind })
+        )
+      );
     });
   }
 

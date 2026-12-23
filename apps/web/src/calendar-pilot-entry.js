@@ -53,6 +53,7 @@ import {
   isLocked,
   lockButton
 } from './calendar-pilot-actions.js';
+import { calendarBlockTakesSlot } from '../public/vendor/domain/calendar-slot-occupancy.js';
 import {
   allClear,
   candidateDetail,
@@ -1103,6 +1104,7 @@ async function loadTools() {
       announce,
       appointmentsHeading,
       assertRenderable,
+      calendarBlockTakesSlot,
       candidateDecided,
       cancelAppointment,
       displayTime,

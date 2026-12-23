@@ -771,11 +771,13 @@ describe('takeoverBlock', () => {
       blocks: [
         {
           kind: 'appointment',
+          bookingKind: 'initial',
           startsAt: '2030-09-09T02:00:00.000Z',
           endsAt: '2030-09-09T02:30:00.000Z'
         },
         {
           kind: 'appointment',
+          bookingKind: 'initial',
           startsAt: '2030-09-09T02:30:00.000Z',
           endsAt: '2030-09-09T03:00:00.000Z'
         }

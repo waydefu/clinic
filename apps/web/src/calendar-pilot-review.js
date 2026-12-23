@@ -1,6 +1,7 @@
 // 日曆審核頁的時間寫法、兩邊逐欄比對、同步指標與時段分組（CAL-UI-2）。
 // DOM 只用 createElement／textContent：HTML 字串只允許在受審的進入點。
 
+import { calendarBlockTakesSlot } from '../public/vendor/domain/calendar-slot-occupancy.js';
 import {
   SLOT_DURATION_MINUTES,
   SLOT_MINUTE_MARKS,
@@ -340,14 +341,13 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
       reason: '現在讀不到哪些時段已經約了。',
       next: '請按「重新讀取」再試一次。'
     };
-  // 初診與回診的時段在時鐘上本來就會重疊（SLOT_MINUTE_MARKS），各約各的：只有同一個
-  // 開始時間才是被約走。不開放的時間則碰到一點就不能約。
-  const used = availability.blocks.find((block) => {
-    const from = Date.parse(block.startsAt);
-    return block.kind === 'busy'
-      ? from < end && Date.parse(block.endsAt) > start
-      : from === start;
-  });
+  // 開始的分鐘數就決定是初診還是回診，標題沒寫也一樣。
+  const bookingKind = SLOT_MINUTE_MARKS.initial.includes(minute)
+    ? 'initial'
+    : 'follow_up';
+  const used = availability.blocks.find((block) =>
+    calendarBlockTakesSlot(block, { startsAt, endsAt, bookingKind })
+  );
   if (used === undefined) return undefined;
   return used.kind === 'busy'
     ? {

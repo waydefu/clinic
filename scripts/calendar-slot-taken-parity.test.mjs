@@ -2,11 +2,12 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { FirestoreCalendarPilotRepository } from '../apps/api/src/firestore/calendar-pilot.repository.ts';
 import { createTools } from '../apps/web/public/modules/calendar-pilot-tools.js';
+import { calendarBlockTakesSlot } from '../apps/web/public/vendor/domain/calendar-slot-occupancy.js';
 import { takeoverBlock } from '../apps/web/src/calendar-pilot-review.js';
 import { MemoryFirestore } from '../tests/helpers/memory-firestore.ts';
 
 // 「這個時段有沒有被占用」問四個地方：審核採用、合成預約（建立與改期）、
-// 可約時段清單、手打事件能不能接手。同一張表，四個答案都固定下來。
+// 可約時段清單、手打事件能不能接手。同一張表，四個答案要一致。
 
 const NOW = '2029-12-15T09:00:00.000Z';
 const EXPIRES = '2030-01-31T00:00:00.000Z';
@@ -197,6 +198,7 @@ function askSlotList(slot, block) {
   createTools({
     activateFormPlaceholders: () => undefined,
     assertRenderable: (html) => html,
+    calendarBlockTakesSlot,
     empty: () => undefined,
     fillSlotPicker: (_day, _time, slots) => (offered = slots),
     rangeParts: () => [],
@@ -259,12 +261,12 @@ describe('whether a calendar slot is taken', () => {
     [
       'other line, same start',
       appointment('05:00', '05:30', 'follow_up'),
-      ...['free', 'free', 'free', 'taken']
+      ...['taken', 'taken', 'taken', 'taken']
     ],
     [
       'same line, 60 minutes, started before the slot',
       appointment('04:30', '05:30', 'initial'),
-      ...['taken', 'taken', 'taken', 'free']
+      ...['taken', 'taken', 'taken', 'taken']
     ],
     [
       'same line, 60 minutes, same start',
@@ -274,22 +276,22 @@ describe('whether a calendar slot is taken', () => {
     [
       'same line, starts inside the slot',
       appointment('05:10', '05:40', 'initial'),
-      ...['taken', 'taken', 'taken', 'free']
+      ...['taken', 'taken', 'taken', 'taken']
     ],
     [
       'line stored as null, same start',
       appointment('05:00', '05:30', null),
-      ...['free', 'free', 'taken', 'taken']
+      ...['taken', 'taken', 'taken', 'taken']
     ],
     [
       'line stored as null, half overlapping',
       appointment('05:15', '05:45', null),
-      ...['free', 'free', 'taken', 'free']
+      ...['taken', 'taken', 'taken', 'taken']
     ],
     [
       'line not stored, half overlapping',
       appointment('05:15', '05:45'),
-      ...['free', 'free', 'free', 'free']
+      ...['taken', 'taken', 'taken', 'taken']
     ],
     [
       'line stored as null, only touching',
@@ -299,7 +301,7 @@ describe('whether a calendar slot is taken', () => {
     [
       'kind and line not stored, half overlapping',
       without(appointment('05:15', '05:45'), 'kind'),
-      ...['free', 'free', 'free', 'free']
+      ...['taken', 'taken', 'taken', 'taken']
     ],
     [
       'busy, 30 minutes, half overlapping',
@@ -346,23 +348,23 @@ describe('whether a calendar slot is taken', () => {
     [
       'busy, no end',
       without(busy('05:00', '05:30'), 'endsAt'),
-      ...['refused', 'refused', 'free', 'free']
+      ...['refused', 'refused', 'taken', 'taken']
     ],
     [
       'same line, no end',
       without(same, 'endsAt'),
-      ...['refused', 'refused', 'free', 'taken']
+      ...['refused', 'refused', 'taken', 'taken']
     ],
     [
       'same line, unreadable end, starts inside the slot',
       { ...appointment('05:15', '05:45', 'initial'), endsAt: 'not-a-time' },
-      ...['refused', 'refused', 'free', 'free']
+      ...['refused', 'refused', 'taken', 'taken']
     ],
     // 伺服器用 startsAt 查詢，沒有這個欄位的紀錄查不到；清單整份拒讀。
     [
       'busy, no start',
       without(busy('05:00', '05:30'), 'startsAt'),
-      ...['free', 'free', 'free', 'free']
+      ...['free', 'free', 'taken', 'taken']
     ]
   ];
 
