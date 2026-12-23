@@ -17,7 +17,7 @@ authority、apply approval 並實際建立資源後，才可照本 runbook
 
 | 動詞 | 本 runbook 允許的意思 | Stage E |
 | --- | --- | --- |
-| **inspect** | `pnpm inspect:internal-test-backup`；列出 backup／PITR。零 mutation | 允許 |
+| **inspect** | `pnpm inspect:internal-test-backup`；讀快照檔判定排程、PITR 與最近一份 `READY` 備份。零 mutation | 允許 |
 | **plan** | SHA-gated Terraform plan。零 apply | 允許讀 source |
 | **apply** | 建立／變更 backup schedule | **禁止**（Stage F exact SHA） |
 | **restore** | 還原到**新** database | **禁止**直到 Stage F 演練 packet |
@@ -68,13 +68,21 @@ whole-project 與 regional failure。** 目前仍沒有 cloud 演練證明可達
 | 備份位置 | 與 database 同區（跨境屬 D-001～D-003） |
 | 刪除保護 | database 開啟 |
 
-檢查指令（只列出排程，不做任何變更）：
+檢查指令（只列出排程與已經存在的備份，不做任何變更）：
 
 ```bash
 gcloud firestore backups schedules list --database='(default)' --project=<isolated C1 project id> --format=json
+gcloud firestore backups list --location=asia-east1 --project=<isolated C1 project id> --format=json
 ```
 
-`pnpm inspect:internal-test-backup` 只判定每日排程；每週排程要在上面的輸出裡自己確認。
+`pnpm inspect:internal-test-backup` 除了資料庫設定與每日排程，也要求真的有備份。快照檔的 `backups`
+放第二個指令的輸出；沒放就不通過。裡面要有這個專案 `(default)` 資料庫、狀態 `READY`、備份時間
+（`snapshotTime`）在 48 小時內的備份。48 小時的由來：備份每日一次、每天時間不同，相鄰兩份最多可能
+差將近兩天，再久就是漏了一天。每週排程要在上面的輸出裡自己確認。
+
+指令與欄位依官方文件（2026-12-23 查）：
+[gcloud firestore backups list](https://docs.cloud.google.com/sdk/gcloud/reference/firestore/backups/list)、
+[Backup 資源](https://firebase.google.com/docs/firestore/reference/rest/v1/projects.locations.backups)。
 
 官方限制與 Terraform schedule shape 見
 [Firestore backups](https://cloud.google.com/firestore/docs/backups#create_and_manage_backup_schedules)。
@@ -253,7 +261,7 @@ node scripts/recovery-clone-verify.mjs \
 | 發現的問題 | |
 ```
 
-新增紀錄後同時登進[文件索引](../README.md)的「Review record」。
+新增紀錄後同時登進[歷史紀錄索引](../HISTORY.md)的「Review record」。
 
 ## 8. 尚未涵蓋
 

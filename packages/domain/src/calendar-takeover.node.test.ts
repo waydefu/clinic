@@ -9,6 +9,7 @@ import {
   takeoverClaimId,
   type TakeoverEligibilityInput
 } from './calendar-takeover.node.js';
+import { isPatientBirthMonthDay } from './patient-identity.js';
 
 const SLOT = '2030-01-02T04:00:00.000Z';
 const SLOT_END = '2030-01-02T04:30:00.000Z';
@@ -383,6 +384,25 @@ describe('parseHandmadeTitle', () => {
     '止鼾初診/0900000000 0520'
   ])('gives nothing for %j', (title) => {
     expect(parseHandmadeTitle(title)).toBeUndefined();
+  });
+
+  // The workbench drops a pre-fill whose birthday fails isPatientBirthMonthDay,
+  // and then the button does nothing: both must accept exactly the same dates.
+  it('hands out exactly the birthdays the booking form accepts', () => {
+    const two = (value: number) => String(value).padStart(2, '0');
+    let accepted = 0;
+    for (let month = 0; month <= 13; month += 1)
+      for (let day = 0; day <= 32; day += 1) {
+        const monthDay = `--${two(month)}-${two(day)}`;
+        const parsed = parseHandmadeTitle(
+          `初診/合成患者甲0900000000 ${two(month)}${two(day)}`
+        );
+        expect(parsed?.birthMonthDay, monthDay).toBe(
+          isPatientBirthMonthDay(monthDay) ? monthDay : undefined
+        );
+        if (parsed !== undefined) accepted += 1;
+      }
+    expect(accepted).toBe(366);
   });
 
   it('gives nothing for a value that is not text', () => {

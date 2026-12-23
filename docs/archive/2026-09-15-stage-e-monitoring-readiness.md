@@ -20,7 +20,7 @@ Firebase, or GCP apply. No production Calendar. No real patient data.
 ## WP-B6 historical artifacts
 
 The twelve SHA-256 values in
-[2026-09-14-internal-preproduction-complete.md](2026-09-14-internal-preproduction-complete.md)
+[2026-09-14-internal-preproduction-complete.md](../reviews/2026-09-14-internal-preproduction-complete.md)
 remain the originals. `pnpm inspect:historical-artifacts` searches
 `/opt/cursor/artifacts` and `output/evidence`. Missing originals are
 `HISTORICAL_ARTIFACTS_LOST` plus `NEW_EVIDENCE_SET`. New files must not

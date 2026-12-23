@@ -7,7 +7,7 @@ import {
 } from '../public/modules/permissions.js';
 import { initialState, isUsableState } from '../public/modules/state-schema.js';
 import { PERMISSIONS } from '../public/modules/constants.js';
-import { normaliseRole } from '../public/vendor/domain/roles.js';
+import { normaliseRole, ROLES } from '../public/vendor/domain/roles.js';
 import {
   identityKey,
   maskNationalId,
@@ -68,6 +68,17 @@ describe('synthetic session resolution fails closed', () => {
     state.workspace.currentAccountId = 'admin_test_001';
     expect(hasPermission(state, PERMISSIONS.CANCEL_BOOKING)).toBe(true);
     expect(hasPermission(state, PERMISSIONS.DELETE_APPOINTMENT)).toBe(true);
+  });
+
+  // D-006、MAINTAINER-ROLE-2026-12-15：與伺服器的 complete_visit 同一組角色。
+  it('lets only the front desk, manager and maintainer complete a visit', () => {
+    const allowed = ROLES.filter((role: string) => {
+      const state = initialState();
+      state.workspace.authenticated = true;
+      currentAccount(state).role = role;
+      return hasPermission(state, PERMISSIONS.COMPLETE_VISIT);
+    });
+    expect(allowed.sort()).toEqual(['front_desk', 'manager', 'system_admin']);
   });
 
   it('fail-closes leftover stored admin after schema v8 and unknown roles', () => {
