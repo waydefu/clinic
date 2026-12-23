@@ -1,5 +1,6 @@
 import { OpaqueIdentifierSchema } from '@beauessence/contracts';
 
+import { isCalendarUsageLimitBody } from '../google-calendar.js';
 import type { ReconcileEvent } from './calendar-pilot-reconciler.js';
 import {
   CalendarSyncTokenExpiredError,
@@ -21,7 +22,9 @@ export class GoogleCalendarSyncError extends Error {
   public constructor(
     message: string,
     public readonly status: number,
-    public readonly retryable: boolean
+    public readonly retryable: boolean,
+    /** A 429, or a 403 whose reason is a usage limit rather than a right. */
+    public readonly usageLimited = false
   ) {
     super(message);
   }
@@ -33,14 +36,39 @@ function retryableStatus(status: number): boolean {
 
 /**
  * Google answered the request with a definite refusal, so nothing was written.
- * A timeout, a rate limit, a server error or an unreadable success is not one.
+ * A timeout, a server error or an unreadable success is not one, and neither
+ * is a usage limit: Google does not document that it leaves no effect.
  */
 export function isRefusedCalendarWrite(error: unknown): boolean {
   return (
     error instanceof GoogleCalendarSyncError &&
     error.status >= 400 &&
     error.status < 500 &&
-    !error.retryable
+    !error.retryable &&
+    !error.usageLimited
+  );
+}
+
+/**
+ * The error for a reply that is not a success. Google asks for the same
+ * backoff whether a usage limit comes as 403 or 429. Only the reason is read
+ * from the body; nothing of it is kept.
+ * https://developers.google.com/workspace/calendar/api/guides/errors
+ */
+async function failedRequest(
+  action: 'list' | 'get' | 'write',
+  response: Response
+): Promise<GoogleCalendarSyncError> {
+  const { status } = response;
+  const usageLimited =
+    status === 429 ||
+    (status === 403 &&
+      isCalendarUsageLimitBody(await response.text().catch(() => '')));
+  return new GoogleCalendarSyncError(
+    `Google Calendar ${action} failed (${status}).`,
+    status,
+    retryableStatus(status),
+    usageLimited
   );
 }
 
@@ -286,12 +314,7 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
       throw new CalendarSyncTokenExpiredError(
         'Google Calendar sync token expired.'
       );
-    if (!response.ok)
-      throw new GoogleCalendarSyncError(
-        `Google Calendar list failed (${response.status}).`,
-        response.status,
-        retryableStatus(response.status)
-      );
+    if (!response.ok) throw await failedRequest('list', response);
 
     const raw = await responseJson(response);
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
@@ -372,12 +395,7 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
     });
-    if (!response.ok)
-      throw new GoogleCalendarSyncError(
-        `Google Calendar list failed (${response.status}).`,
-        response.status,
-        retryableStatus(response.status)
-      );
+    if (!response.ok) throw await failedRequest('list', response);
     const raw = await responseJson(response);
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
       throw new Error('Calendar reconciliation inventory is invalid.');
@@ -429,12 +447,7 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
       headers: { Authorization: `Bearer ${token}` },
       signal: AbortSignal.timeout(DEFAULT_TIMEOUT_MS)
     });
-    if (!response.ok)
-      throw new GoogleCalendarSyncError(
-        `Google Calendar list failed (${response.status}).`,
-        response.status,
-        retryableStatus(response.status)
-      );
+    if (!response.ok) throw await failedRequest('list', response);
     const raw = await responseJson(response);
     if (typeof raw !== 'object' || raw === null || Array.isArray(raw))
       throw new Error('Calendar reconciliation inventory is invalid.');
@@ -513,12 +526,7 @@ export class GoogleCalendarEventReader implements CalendarEventReader {
       }
     );
     if (response.status === 404 || response.status === 410) return undefined;
-    if (!response.ok)
-      throw new GoogleCalendarSyncError(
-        `Google Calendar get failed (${response.status}).`,
-        response.status,
-        retryableStatus(response.status)
-      );
+    if (!response.ok) throw await failedRequest('get', response);
     const event = parseReconcileEvent(
       await responseJson(response),
       linkId,
@@ -581,11 +589,7 @@ export class GoogleCalendarEventWriter {
       }
     );
     if (!response.ok && !idempotentStatuses.has(response.status))
-      throw new GoogleCalendarSyncError(
-        `Google Calendar write failed (${response.status}).`,
-        response.status,
-        retryableStatus(response.status)
-      );
+      throw await failedRequest('write', response);
     return response;
   }
 

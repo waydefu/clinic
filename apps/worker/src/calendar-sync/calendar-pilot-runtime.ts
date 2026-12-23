@@ -383,9 +383,11 @@ const TRANSIENT_GRPC_CODES: ReadonlySet<unknown> = new Set([4, 8, 10, 14]);
  *
  * | Condition (checked in order)                                   | Class           |
  * | -------------------------------------------------------------- | --------------- |
- * | (quarantine branch, unchanged) OutcomeUnknown, Calendar 412,   | outcome_unknown |
+ * | (quarantine branch) OutcomeUnknown, Calendar 412,              | outcome_unknown |
  * |   retryable Calendar status (408/425/429/5xx) or read failure  |                 |
+ * |   except a usage limit on a read before any write              |                 |
  * | a non-GET Calendar request was dispatched in this attempt      | outcome_unknown |
+ * | Calendar usage limit (403 by its reason, or 429) on a read     | transient       |
  * | retryable OAuth token exchange failure (no Calendar request)   | transient       |
  * | Firestore DEADLINE_EXCEEDED / RESOURCE_EXHAUSTED / ABORTED /   | transient       |
  * |   UNAVAILABLE, no Calendar write dispatched                    |                 |
@@ -402,6 +404,8 @@ export function classifyCalendarPilotJobFailure(
 ): CalendarPilotFailureClass {
   if (writeDispatched) return 'outcome_unknown';
   if (error instanceof CalendarError && error.retryable) return 'transient';
+  if (error instanceof GoogleCalendarSyncError && error.usageLimited)
+    return 'transient';
   const code =
     typeof error === 'object' && error !== null
       ? (error as { readonly code?: unknown }).code
@@ -1696,10 +1700,13 @@ export class CalendarPilotRuntime {
           await this.completeJob(document, lease, status);
           processedJobs += 1;
         } catch (error) {
+          const writeDispatched = (lease.dispatch.writes ?? 0) !== writesBefore;
           if (
             error instanceof CalendarPilotOutcomeUnknownError ||
             (error instanceof GoogleCalendarSyncError &&
-              (error.status === 412 || error.retryable))
+              (error.status === 412 || error.retryable) &&
+              // A limit met while only reading changed nothing: back off.
+              (writeDispatched || !error.usageLimited))
           ) {
             // Retain the owner if a provider mutation may still take effect;
             // a failed read cannot, so it does not hold the owner.
@@ -1723,10 +1730,7 @@ export class CalendarPilotRuntime {
           await this.settleFailedJob(
             document,
             lease,
-            classifyCalendarPilotJobFailure(
-              error,
-              (lease.dispatch.writes ?? 0) !== writesBefore
-            ),
+            classifyCalendarPilotJobFailure(error, writeDispatched),
             safeFailureCode(error)
           );
           failedJobs += 1;

@@ -29,7 +29,8 @@ import {
 const providers = vi.hoisted(() => ({
   beforeToken: (): void | Promise<void> => {}
 }));
-vi.mock('../../apps/worker/src/google-calendar.js', () => ({
+vi.mock('../../apps/worker/src/google-calendar.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   createCloudAdcTokenProvider: () => async () => {
     await providers.beforeToken();
     return 'test';
