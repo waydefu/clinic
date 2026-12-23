@@ -331,9 +331,9 @@ describe('BusinessTerminationApplicationService validation', () => {
 
   it('returns 404 for unknown termination IDs and validates expected versions', async () => {
     const { service, repository } = setup();
-    await expect(
-      service.get('not-a-termination-id', staff(MANAGER))
-    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(service.get(undefined, staff(MANAGER))).rejects.toBeInstanceOf(
+      NotFoundException
+    );
     await expect(
       service.close(
         TERMINATION_ID,
