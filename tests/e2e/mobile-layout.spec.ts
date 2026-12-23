@@ -1104,8 +1104,8 @@ test.describe('internal-test booking on a phone', () => {
   });
 });
 
-// 標題右側那棵枝葉（booking-band.svg 下方，取自診所標誌）。手機連莖：畫在標題帶底部往上
-// 117px、右邊 90px 內；和電話同高的是莖，只有 50px 寬。平板不連莖、大一點：36 到 115px、88px 內。
+// 標題右側那棵連莖的枝葉（booking-band.svg 右下角，取自診所標誌），手機與平板同一棵：畫在
+// 標題帶底部往上 117px、右邊 90px 內；和電話同高的是莖，只有 50px 寬。
 test('預約頁手機與平板的枝葉整棵看得到、不壓到標題與電話；320px 與深色不放', async ({
   page
 }) => {
@@ -1125,31 +1125,24 @@ test('預約頁手機與平板的枝葉整棵看得到、不壓到標題與電�
         );
       return {
         sprig: usesBand(hero),
-        tablet: getComputedStyle(hero).backgroundPosition.includes('960px'),
+        corner: getComputedStyle(hero).backgroundPosition === '100% 100%',
         band: usesBand(document.querySelector('.patient-body')!, '::before'),
         height: box.height,
         besideTitle: beside('h1'),
         besidePhone: beside('.booking-hero-phone')
       };
     });
-  for (const { width, tablet, tall, title, phone } of [
-    { width: 360, tablet: false, tall: 117, title: 96, phone: 56 },
-    { width: 375, tablet: false, tall: 117, title: 96, phone: 56 },
-    { width: 390, tablet: false, tall: 117, title: 96, phone: 56 },
-    { width: 480, tablet: false, tall: 117, title: 96, phone: 56 },
-    { width: 481, tablet: true, tall: 115, title: 96, phone: 96 },
-    { width: 768, tablet: true, tall: 115, title: 96, phone: 96 }
-  ]) {
+  for (const width of [360, 375, 390, 480, 481, 600, 768]) {
     await page.setViewportSize({ width, height: 740 });
     // 減少動態時全站轉場是 0.01ms，剛換寬度那一刻讀到的還是舊位置，等它定下來。
     await expect
-      .poll(measure, `${width} 有葉子，而且是對的那一棵`)
-      .toMatchObject({ sprig: true, tablet });
+      .poll(measure, `${width} 有葉子，而且是右下角連莖的那一棵`)
+      .toMatchObject({ sprig: true, corner: true });
     const hero = await measure();
     expect(hero.band, `${width} 不留桌機底圖的一角`).toBe(false);
-    expect(hero.height, `${width} 整棵放得下`).toBeGreaterThanOrEqual(tall);
-    expect(hero.besideTitle, `${width} 標題`).toBeGreaterThanOrEqual(title);
-    expect(hero.besidePhone, `${width} 電話`).toBeGreaterThanOrEqual(phone);
+    expect(hero.height, `${width} 整棵放得下`).toBeGreaterThanOrEqual(117);
+    expect(hero.besideTitle, `${width} 標題`).toBeGreaterThanOrEqual(96);
+    expect(hero.besidePhone, `${width} 電話`).toBeGreaterThanOrEqual(56);
     expect(await pageOverflow(page), `${width} 橫向捲動`).toBeLessThanOrEqual(
       1
     );

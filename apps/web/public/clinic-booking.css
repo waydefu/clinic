@@ -243,13 +243,12 @@ html {
   content: none;
 }
 
-/* 手機與平板放不下整條底圖，只會剩看不懂的一角。改露出同一張圖下方、診所標誌裡的枝葉：
-   手機是右下角連莖的那棵（--sprig 在檔尾的 30rem 區塊），平板往左 960px 是不連莖、大一點的那棵。跟著標題走，上方橫幅
-   多高都看得到。22rem 以下標題右側放不下，就不放。深色主題照舊沒有圖。 */
+/* 手機與平板放不下整條底圖，只會剩看不懂的一角。改露出同一張圖右下角、診所標誌裡連莖的
+   那棵枝葉，跟著標題走，上方橫幅多高都看得到。22rem 以下標題右側放不下，就不放。
+   深色主題照舊沒有圖。 */
 @media (min-width: 22rem) and (max-width: 48rem) {
   :root:not([data-theme='dark']) .patient-hero {
-    background: url('/assets/booking-band.svg') right var(--sprig, -960px)
-      bottom;
+    background: url('/assets/booking-band.svg') right bottom;
   }
 }
 
@@ -675,10 +674,6 @@ html {
 }
 
 @media (max-width: 30rem) {
-  :root {
-    --sprig: 0;
-  }
-
   .booking-panel {
     padding: var(--space-sm);
   }
