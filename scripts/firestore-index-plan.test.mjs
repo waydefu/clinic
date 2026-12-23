@@ -120,6 +120,76 @@ describe('code -> matrix direction (B-44)', () => {
     expect(issuesFor(text)).toHaveLength(1);
   });
 
+  it('reports a descending query against an ascending listing', () => {
+    const text = `this.db.collection('widgets').where('owner','==',o).orderBy('createdAt','desc')`;
+    const issues = issuesFor(
+      text,
+      entry('widgets', ['owner', 'createdAt'], true)
+    );
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain('Unlisted');
+    expect(issues[0]).toContain('owner, createdAt desc');
+    expect(
+      issuesFor(text, entry('widgets', ['owner', 'createdAt desc'], true))
+    ).toEqual([]);
+    // The other way round is a mismatch too.
+    expect(
+      issuesFor(
+        text.replace(",'desc'", ",'asc'"),
+        entry('widgets', ['owner', 'createdAt desc'], true)
+      )
+    ).toHaveLength(1);
+  });
+
+  it('gives a range filter the direction of its own orderBy, ascending without one', () => {
+    const range = `this.db.collection('widgets').where('owner','==',o).where('at','<',t)`;
+    const ascending = entry('widgets', ['owner', 'at'], true);
+    const descending = entry('widgets', ['owner', 'at desc'], true);
+    expect(issuesFor(range, ascending)).toEqual([]);
+    expect(issuesFor(range, descending)).toHaveLength(1);
+    expect(issuesFor(`${range}.orderBy('at','desc')`, descending)).toEqual([]);
+    expect(issuesFor(`${range}.orderBy('at','desc')`, ascending)).toHaveLength(
+      1
+    );
+  });
+
+  it('accepts either direction for a field that is only compared for equality', () => {
+    const text = `this.db.collection('widgets').where('owner','==',o).orderBy('at')`;
+    expect(
+      issuesFor(text, entry('widgets', ['owner desc', 'at'], true))
+    ).toEqual([]);
+  });
+
+  it('treats the document-name tiebreaker as implicit only in the direction of the last field', () => {
+    const query = (at, name) =>
+      `this.db.collection('widgets').where('s','==',1).orderBy('at','${at}').orderBy('__name__','${name}')`;
+    const ascending = entry('widgets', ['s', 'at'], true);
+    const descending = entry('widgets', ['s', 'at desc'], true);
+    expect(issuesFor(query('desc', 'desc'), descending)).toEqual([]);
+    expect(issuesFor(query('asc', 'desc'), ascending)).toHaveLength(1);
+    expect(issuesFor(query('desc', 'asc'), descending)).toHaveLength(1);
+    expect(
+      issuesFor(
+        query('asc', 'desc'),
+        entry('widgets', ['s', 'at', '__name__ desc'], true)
+      )
+    ).toEqual([]);
+  });
+
+  it('fails closed on a direction it cannot read', () => {
+    const listed = entry('widgets', ['owner', 'at'], true);
+    const issues = issuesFor(
+      `this.db.collection('widgets').where('owner','==',o).orderBy('at', direction)`,
+      listed
+    );
+    expect(issues).toHaveLength(1);
+    expect(issues[0]).toContain('Cannot resolve');
+    // One field needs no composite index in either direction.
+    expect(
+      issuesFor(`this.db.collection('widgets').orderBy('at', direction)`)
+    ).toEqual([]);
+  });
+
   it('resolves a collection constant declared in the same file or an imported source', () => {
     const sources = [
       {
@@ -243,6 +313,42 @@ describe('matrix <-> index definitions (B-44)', () => {
     expect(result.issues).toContain(
       'Unlisted composite index widgets (COLLECTION).'
     );
+  });
+
+  it('expects the index in the direction the matrix states', () => {
+    const descending = matrixOf(
+      entry('widgets', ['owner', 'createdAt desc'], true)
+    );
+    const evaluate = (definition) =>
+      evaluateFirestoreIndexPlan({
+        matrix: descending,
+        indexes: { indexes: [definition] },
+        sources: []
+      });
+    expect(
+      evaluate({
+        ...index,
+        fields: [
+          index.fields[0],
+          { fieldPath: 'createdAt', order: 'DESCENDING' }
+        ]
+      })
+    ).toEqual({ ok: true, issues: [] });
+    expect(evaluate(index).issues).toEqual([
+      'Missing composite index for widgets-owner-createdAt desc (widgets: owner, createdAt desc).',
+      'Unlisted composite index widgets (COLLECTION).'
+    ]);
+  });
+
+  it('rejects a matrix field that is neither a name nor "name desc"', () => {
+    const { issues } = evaluateFirestoreIndexPlan({
+      matrix: matrixOf(entry('widgets', ['owner', 'createdAt DESC'], false)),
+      indexes: { indexes: [] },
+      sources: []
+    });
+    expect(issues).toEqual([
+      'Matrix field "createdAt DESC" of widgets-owner-createdAt DESC must be a field name, or a field name followed by " desc".'
+    ]);
   });
 
   it('does not accept a collection-group index for a collection query', () => {
