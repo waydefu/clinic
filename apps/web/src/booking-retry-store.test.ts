@@ -131,6 +131,27 @@ describe('booking retry store', () => {
   });
 
   it.each([
+    ['when that send has expired by the reload', 240_000],
+    ['when that send had expired before this one', 310_000]
+  ])(
+    'does not settle an older unanswered send %s',
+    async (_name, secondSendAt) => {
+      const now = vi.spyOn(Date, 'now').mockReturnValue(1_000_000);
+      const other = request({ slotId: 'slot_retry_b' });
+      const first = await loadPage();
+      await first.rememberSend(request(), 'key_a');
+      now.mockReturnValue(1_000_000 + secondSendAt);
+      await first.rememberSend(other, 'key_b');
+      now.mockReturnValue(1_000_000 + 330_000);
+      const second = await loadPage();
+      expect(await second.rememberSend(other, 'key_c')).toEqual({
+        key: 'key_b',
+        settles: false
+      });
+    }
+  );
+
+  it.each([
     ['storage is blocked', { sessionStorage: undefined }],
     ['hashing is unavailable', { crypto: {} }]
   ])('sends with its own key when %s', async (_name, globals) => {

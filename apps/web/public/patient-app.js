@@ -1134,6 +1134,8 @@ async function requestPatientState({ retry = false } = {}) {
     renderAll();
     if (waiting !== undefined && !state.maintenanceActive) goToSlots();
     else if (apiMode && retry) message('已重新載入診所預約資料。', 'success');
+    if (retry && !state.maintenanceActive)
+      void restoreProgress().catch(() => {});
     return state;
   } catch (error) {
     if (generation !== stateReadGeneration) return undefined;
@@ -1245,7 +1247,7 @@ elements['patient-slots'].addEventListener('click', (event) => {
   if (button === null) return;
   selectedSlotId = button.dataset.patientSlot;
   clearMessage('patient-read-status');
-  keepProgress(unsureSends.size > 0);
+  keepProgress(unsureSends.size ? 0 : '');
   renderSlots();
   renderConfirmation();
   showStep(3, { behavior: instantIfKeyboard(event) });
@@ -1487,8 +1489,8 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
         throw new Error(CONTENT_CHANGED);
       }
       // 送出後結果不明時，重新整理要接得回同一格（自己佔住的也算）。
-      keepProgress(true);
       const startedAt = Date.now();
+      keepProgress(startedAt);
       const key = JSON.stringify([context.session, request.body]);
       return client.request('/bookings', request).catch((error) => {
         const same = sameSend(key, startedAt);
@@ -1502,7 +1504,9 @@ elements['patient-booking-form'].addEventListener('submit', async (event) => {
             key,
             same || !unsureSends.has(key) ? startedAt : -Infinity
           );
-        if (unsureSends.size === 0) keepProgress();
+        // 明確約不到的這一格不必接回；更早那一筆不明的話還是要說。
+        if (!error.retryable || !unsureSends.size)
+          keepProgress(unsureSends.size ? 0 : undefined);
         throw error;
       });
     },
@@ -1642,14 +1646,14 @@ function clearVisitRequest() {
 
 // 離開本頁（社群連結、政策頁）再回來時，手機可能已經把這個分頁收掉重載（U1e）。
 // 只記看診項目、時段與送出時間，留在這個分頁；姓名、電話、生日與備註不存。
-// 有明確結果或重新開始就清掉（sent 不給）。
-function keepProgress(sent) {
+// 有明確結果或重新開始就清掉（不給 sentAt）；''＝還沒送過，0＝結果不明的是別的時段。
+function keepProgress(sentAt) {
   try {
     window.sessionStorage.setItem(
       'bookingProgress',
-      sent === undefined || selectedBookingType !== 'initial'
+      sentAt === undefined || selectedBookingType !== 'initial'
         ? ''
-        : `${selectedServiceId} ${selectedSlotId}${sent ? ` ${Date.now()}` : ''}`
+        : `${selectedServiceId} ${selectedSlotId} ${sentAt}`
     );
   } catch {
     // 瀏覽器不給存時照舊從第一步開始。
@@ -1665,12 +1669,16 @@ async function restoreProgress() {
     (all) => groupSlotsByDate(availableSlots(all)),
     EARLIER_SEND
   );
-  // 載入期間使用者已經自己選了，就以他選的為準。
-  if (!found || selectedServiceId !== undefined) return;
+  // 載入期間使用者已經自己選了，就以他選的為準；同一個項目、前一次又結果不明，
+  // 還是接回那一格並說明。
+  if (
+    !found ||
+    ![undefined, found.unsure && found.serviceId].includes(selectedServiceId)
+  )
+    return;
   selectedServiceId = found.serviceId;
   selectedSlotId = found.slotId;
   activeSlotDate = found.date;
-  if (found.unsure) unsureSends.set('', -Infinity);
   renderAll();
   renderConfirmation();
   showStep(found.date ? 3 : 2, { focusHeading: false });
@@ -2286,6 +2294,9 @@ renderPatientTags();
 
 // 初始載入不搶焦點；失敗時也要讓狀態與重試按鈕留在可見的第一步。
 showStep(1, { focusHeading: false, scroll: false });
+// 重新整理前有一次結果不明：不管時段讀不讀得到，之後的說明都要帶著。
+if (readSession('bookingProgress')?.split(' ')[2])
+  unsureSends.set('', -Infinity);
 try {
   client = await resolveApiClient();
   const loadedState = await requestPatientState();

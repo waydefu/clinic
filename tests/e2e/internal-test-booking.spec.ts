@@ -4957,6 +4957,99 @@ test.describe('patient booking page failure and result states', () => {
       expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
     });
 
+    test('重新整理後時段先讀不到，按重試才讀到：照樣接回那一格並說明', async ({
+      page
+    }) => {
+      const sent = await lostFirstAnswer(page);
+      let broken = true;
+      await page.route('**/v1/slots*', (route) =>
+        broken
+          ? route.fulfill({
+              status: 503,
+              json: { error: { code: 'SERVICE_UNAVAILABLE' } }
+            })
+          : route.fallback()
+      );
+      await page.reload();
+      const retry = page.locator('.inline-retry').first();
+      await expect(retry).toBeVisible();
+      broken = false;
+      await retry.click();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        EARLIER
+      );
+      await fillPatientCreateForm(page);
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#booking-result')).toBeVisible();
+      expect(sent[1]!.idempotencyKey).toBe(sent[0]!.idempotencyKey);
+    });
+
+    test('重新整理後時段還在讀就先點了項目：照樣接回那一格並說明', async ({
+      page
+    }) => {
+      await lostFirstAnswer(page);
+      let release!: () => void;
+      const held = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      await page.route('**/v1/slots*', async (route) => {
+        await held;
+        await route.fallback();
+      });
+      await page.reload();
+      await page.locator('#patient-services [data-service]').first().click();
+      release();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        EARLIER
+      );
+    });
+
+    test('另一個時段被別人約走後重新整理：回到選時段，不接回那個已知約不到的', async ({
+      page
+    }) => {
+      const other = 'slot_e3_other';
+      let sends = 0;
+      const slots = () => ({
+        slots: [
+          ...slotsOf(sends < 1, startsAt).slots,
+          {
+            slotId: other,
+            kind: 'initial',
+            startsAt: upcomingIso(49),
+            available: sends < 2
+          }
+        ]
+      });
+      await stubV1(page, slots(), 'closed');
+      await page.route('**/v1/slots*', (route) =>
+        route.fulfill({ json: slots() })
+      );
+      await page.route('**/v1/bookings', async (route) => {
+        if (route.request().method() !== 'POST') return route.fallback();
+        sends += 1;
+        if (sends === 1) return route.abort('timedout');
+        await route.fulfill({
+          status: 409,
+          json: { error: { code: 'CONFLICT', reason: 'SLOT_TAKEN' } }
+        });
+      });
+      await reachSubmit(page);
+      const submit = page.locator('#confirm-patient-booking');
+      await submit.click();
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        '無法確認預約是否已建立'
+      );
+      await page.locator('[data-booking-back="2"]').click();
+      await page.locator(`[data-patient-slot="${other}"]`).click();
+      await submit.click();
+      await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+      await page.reload();
+      await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+      await expect(page.locator('#patient-read-status')).toContainText(EARLIER);
+    });
+
     test('超過五分鐘就不接回那一格，但還是說前一次可能已經建立', async ({
       page
     }) => {
