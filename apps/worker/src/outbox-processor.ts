@@ -259,6 +259,14 @@ export const LEASE_SECONDS = OUTBOX_LEASE_SECONDS;
 const CANDIDATE_LIMIT = 20;
 /** gRPC codes of a Firestore fault that passes: worth retrying without limit. */
 const TRANSIENT_STORE_CODES: ReadonlySet<unknown> = new Set([4, 8, 10, 13, 14]);
+/**
+ * gRPC codes with which the same read would fail again: invalid argument, not
+ * found, permission denied, failed precondition, out of range, unimplemented
+ * and data loss.
+ */
+const LASTING_READ_CODES: ReadonlySet<unknown> = new Set([
+  3, 5, 7, 9, 11, 12, 15
+]);
 /** A batch claims no new job once it has been running this long. */
 const BATCH_CLAIM_WINDOW_MS = 100_000;
 
@@ -835,7 +843,7 @@ export class OutboxProcessor {
               const passing =
                 titleDeadline.aborted ||
                 (error instanceof CalendarTitleReadError &&
-                  TRANSIENT_STORE_CODES.has(error.code));
+                  !LASTING_READ_CODES.has(error.code));
               // A short title would replace the client's name on an event that
               // already shows it, so wait for the next attempt. The last one
               // writes what it has: a booking is never left off the calendar

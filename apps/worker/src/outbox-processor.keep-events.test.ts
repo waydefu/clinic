@@ -485,19 +485,23 @@ describe('a title that cannot be read', () => {
     return { lines, restore: () => spy.mockRestore() };
   }
 
-  it('retries a passing read failure and leaves the event as it was', async () => {
-    const { client, events, calls } = fakeGoogle();
-    await run(client, { appointment: booking() });
-    calls.length = 0;
-    const { summary, stored } = await run(client, {
-      appointment: booking({ status: 'arrived' }),
-      titleFor: failsWith(14)
-    });
-    expect(summary).toMatchObject({ retried: 1, completed: 0 });
-    expect(stored).toMatchObject({ status: 'pending', attempts: 1 });
-    expect(calls).toEqual([]);
-    expect(events.get(MAIN_ID)?.summary).toBe(TITLE);
-  });
+  // Cancelled, unknown, unavailable, unauthenticated, and no code at all.
+  it.each([1, 2, 14, 16, undefined])(
+    'retries a read that failed with code %s and leaves the event as it was',
+    async (code) => {
+      const { client, events, calls } = fakeGoogle();
+      await run(client, { appointment: booking() });
+      calls.length = 0;
+      const { summary, stored } = await run(client, {
+        appointment: booking({ status: 'arrived' }),
+        titleFor: failsWith(code)
+      });
+      expect(summary).toMatchObject({ retried: 1, completed: 0 });
+      expect(stored).toMatchObject({ status: 'pending', attempts: 1 });
+      expect(calls).toEqual([]);
+      expect(events.get(MAIN_ID)?.summary).toBe(TITLE);
+    }
+  );
 
   it.each([
     ['the attempt before the last one waits', 10, 'pending', 0],
