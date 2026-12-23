@@ -269,15 +269,15 @@ describe('splitting a group into shards', () => {
   });
 
   it('passes Playwright the engine, the shard and the whole group', () => {
-    expect(argsFor('appointments-webkit-2of5')).toEqual([
+    expect(argsFor('appointments-webkit-2of3')).toEqual([
       '--project=webkit',
-      '--shard=2/5',
+      '--shard=2/3',
       ...filesFor('appointments')
     ]);
     expect(argsFor('ui')).toEqual(filesFor('ui'));
     expect(argsFor('appointments')).toBeNull();
-    expect(browsersFor('appointments-webkit-2of5')).toEqual(['webkit']);
-    expect(browsersFor('appointments-chromium-1of3')).toEqual(['chromium']);
+    expect(browsersFor('appointments-webkit-2of3')).toEqual(['webkit']);
+    expect(browsersFor('appointments-chromium-1of2')).toEqual(['chromium']);
   });
 });
 

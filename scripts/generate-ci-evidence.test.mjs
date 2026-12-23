@@ -198,18 +198,16 @@ describe('E2E job results', () => {
 
   // E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08：上限是一組 3 個，切片不能讓它變多。
   it('applies the goto-stall cap to a whole group, not to each shard', () => {
-    const shards = e2eJobs().filter(
+    const [first, second] = e2eJobs().filter(
       ({ group, project }) => group === 'appointments' && project === 'webkit'
     );
-    expect(shards.length).toBeGreaterThan(MAX_ALLOWED_PER_RUN);
-    const one = '{"tests":2,"allowed":1}';
-    const stalls = (count) =>
+    // 每一片自己都沒超過上限，加起來才超過。
+    const stalls = (total) =>
       withOutputs(
-        e2eOutputs(
-          Object.fromEntries(
-            shards.slice(0, count).map(({ name }) => [name, one])
-          )
-        )
+        e2eOutputs({
+          [first.name]: `{"tests":2,"allowed":${total - 1}}`,
+          [second.name]: '{"tests":2,"allowed":1}'
+        })
       );
     expect(stalls(MAX_ALLOWED_PER_RUN).conclusion).toBe('success');
     const over = stalls(MAX_ALLOWED_PER_RUN + 1);

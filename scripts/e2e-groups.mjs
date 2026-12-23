@@ -79,17 +79,18 @@ export const E2E_GROUPS = {
 
 // 5 分鐘內跑不完的組再切開：先依 Playwright project（WebKit 比 Chromium 慢 1～2.5 倍，
 // 混在一起切會一片很輕、一片很重），再用 Playwright 內建的 `--shard` 平均分。數字是
-// 片數；沒列在這裡的組整組一個 job。片數要留餘裕：同一片在較慢的 runner 上實測會
-// 多花到六成時間，瀏覽器快取落空再加約一分鐘（2026-12-23）。`--shard` 保證各片合起來剛好是全部，所以只要每
-// 一片都有跑，就沒有測試被漏掉。某一片又接近 5 分鐘時，把那個數字加一，並同步
+// 片數；沒列在這裡的組整組一個 job。`--shard` 保證各片合起來剛好是全部，所以只要每
+// 一片都有跑，就沒有測試被漏掉。
+//
+// 片數不是越多越好：每一片都要重付約一分鐘的安裝，而所有 PR 共用同時執行的名額
+// （https://docs.github.com/en/actions/reference/limits），切太細時大家都在排隊。
+// 2026-12-23 切成 26 片，尖峰時光排隊就超過 8 分鐘。某一片接近 5 分鐘才加一，並同步
 // verify.yml 的 matrix 與 outputs（check:e2e-groups 會列出缺哪幾行）。
-// 免費方案同時最多 20 個 job，切太細只會排隊：
-// https://docs.github.com/en/actions/reference/limits
 export const E2E_SPLITS = {
-  'auth-rbac': { chromium: 2, webkit: 3 },
-  appointments: { chromium: 3, webkit: 5 },
-  'patient-portal': { chromium: 2, webkit: 5 },
-  phone: { chromium: 1, webkit: 2 }
+  'auth-rbac': { chromium: 1, webkit: 2 },
+  appointments: { chromium: 2, webkit: 3 },
+  'patient-portal': { chromium: 2, webkit: 3 },
+  phone: { chromium: 1, webkit: 1 }
 };
 
 // `rules` job（Firestore Emulator）的片數，用 Vitest 內建的 `--shard` 依檔案分。

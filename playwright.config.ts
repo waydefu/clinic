@@ -10,6 +10,9 @@ export default defineConfig({
   testDir: './tests/e2e',
   fullyParallel: true,
   forbidOnly: !!process.env['CI'],
+  // 公開倉庫的 ubuntu-latest 是 4 核心（GitHub 官方規格），Playwright 預設只用一半。
+  // 用滿它，同樣的測試就不必切成那麼多個 job 去搶名額。本機維持預設。
+  ...(process.env['CI'] ? { workers: 4 } : {}),
   retries: process.env['CI'] ? 1 : 0,
   // A retry is for diagnosis, not permission to pass the required CI gate.
   // The one exception (E2E-WEBKIT-GOTO-ALLOWANCE-2026-12-08) is enforced by
