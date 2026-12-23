@@ -49,8 +49,16 @@ worker 只有一條職責：把告警轉成給維運人員的通知。實際 sen
 ## 3. 冪等與重試
 
 - Pub/Sub 至少送一次，所以以 `incident_id + state` 為去重鍵：同一事件的 open 與 closed 各發一次，
-  重送同一組只回 `duplicate`。去重鍵的持久儲存（建議沿用 Firestore，且要有保留期，期間須長於
-  subscription 最長重送期）是外部/後續工作；來源只定義 `claim`/`release` port。
+  已送出後重送同一組只回 `duplicate`。去重鍵的持久儲存（建議沿用 Firestore，且要有保留期，期間須長於
+  subscription 最長重送期）是外部/後續工作；來源只定義 `claim`/`markSent`/`release` port。
+- 去重鍵有兩段狀態：先 `claimed`（帶 60 秒期限），送出成功後才改成 `sent`。只有 `sent` 才回
+  `duplicate` 並 ack；別的投遞還握著未過期的 claim 時回 `retry`（nack），不能當成已完成。
+  處理程序在送出前中斷時，claim 到期後由下一次重送接手。
+- 代價：若在「已送出」與「記成 `sent`」之間中斷，**同一則告警可能送兩次**。對告警來說，
+  送兩次比漏掉好。
+- 接線前的條件：持久儲存用自己的時鐘判斷期限，並以交易寫入 claim；sender 的逾時必須短於
+  60 秒；`release` 只能放掉自己的 claim（比對 `claimId`）。改 subscription 的 ack deadline、
+  backoff 或投遞次數上限時要重算 60 秒，claim 必須在投遞次數用完前到期。
 - 送出失敗：先 `release` 去重鍵再回 `retry`（nack），由 subscription 的 exponential backoff 重送；
   不在 consumer 內自旋、不加 timer。
 - 不可重試的錯誤（`AlertSendError(false)`）與格式錯誤：不重送，直接當 dead-letter 處理。
