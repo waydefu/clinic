@@ -426,7 +426,9 @@ export function notesTaken(id, fresh) {
   // 標記是固定的，別人寫的內容只用 textContent 放進去。
   form.insertAdjacentHTML(
     'beforeend',
-    '<div class="appt-notes-taken"><p class="appt-updated"></p><div class="appt-notes-choice"><button class="button button-secondary" type="submit">照我打的存</button><button class="button button-tertiary" type="button" data-notes-theirs>用別人改的</button></div></div>'
+    assertRenderable(
+      '<div class="appt-notes-taken"><p class="appt-updated"></p><div class="appt-notes-choice"><button class="button button-secondary" type="submit">照我打的存</button><button class="button button-tertiary" type="button" data-notes-theirs>用別人改的</button></div></div>'
+    )
   );
   const taken = form.querySelector('.appt-notes-taken');
   taken.querySelector('p').textContent =
