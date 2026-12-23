@@ -96,20 +96,32 @@ export async function listDeadLetters(db, processor) {
     .sort((a, b) => (a.createdAt ?? '').localeCompare(b.createdAt ?? ''));
 }
 
-/** `requeued` is true only when the worker's requeue() says it wrote. */
+function statusOf(snapshot) {
+  if (!snapshot.exists) return 'missing';
+  const status = snapshot.data()['status'];
+  return STATUSES.includes(status) ? status : 'unknown';
+}
+
+/** `requeued` is true only when this call's write is in the stored job. */
 export async function requeueJob(
   db,
   processor,
   { jobId, operator, reason, apply, now }
 ) {
-  const snapshot = await db.collection('outbox_jobs').doc(jobId).get();
-  const status = snapshot.data()?.['status'];
-  const jobStatus = !snapshot.exists
-    ? 'missing'
-    : STATUSES.includes(status)
-      ? status
-      : 'unknown';
-  const requeued = apply && (await processor.requeue(jobId, operator, now));
+  const reference = db.collection('outbox_jobs').doc(jobId);
+  let jobStatus = statusOf(await reference.get());
+  let requeued = apply && (await processor.requeue(jobId, operator, now));
+  if (apply && !requeued) {
+    // Firestore retries a commit whose answer was lost, and the retry finds the
+    // job already pending. Only the stored mark tells that from a refusal.
+    const stored = await reference.get();
+    const job = stored.data();
+    requeued =
+      jobStatus === 'dead_letter' &&
+      job?.['requeuedAt'] === now &&
+      job['requeuedBy'] === operator;
+    if (!requeued) jobStatus = statusOf(stored);
+  }
   return {
     mode: apply ? 'apply' : 'dry_run',
     jobId,

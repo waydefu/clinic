@@ -239,6 +239,69 @@ describe('requeue', () => {
       )
     ).toMatchObject({ jobStatus: 'dead_letter', requeued: false });
   });
+
+  it('reports the write when only the answer to it was lost', async () => {
+    const { memory, db, processor } = storeWith({ outbox_001: DEAD_JOB });
+    // Firestore runs the callback again when a commit lands unanswered.
+    const run = memory.runTransaction.bind(memory);
+    memory.runTransaction = async (body) => {
+      await run(body);
+      return run(body);
+    };
+    expect(
+      await requeueJob(db, processor, { ...REQUEST, apply: true })
+    ).toMatchObject({
+      jobStatus: 'dead_letter',
+      requeued: true,
+      result: 'requeued'
+    });
+    expect(memory.read('outbox_jobs/outbox_001')).toMatchObject({
+      status: 'pending',
+      requeuedAt: NOW,
+      requeuedBy: 'operator_alpha'
+    });
+  });
+
+  it('does not claim an earlier requeue as its own', async () => {
+    const { db, processor } = storeWith({ outbox_001: DEAD_JOB });
+    await requeueJob(db, processor, { ...REQUEST, apply: true });
+    expect(
+      await requeueJob(db, processor, { ...REQUEST, apply: true })
+    ).toMatchObject({ jobStatus: 'pending', requeued: false });
+  });
+
+  it.each([
+    ['operator', { requeuedAt: NOW, requeuedBy: 'operator_beta' }],
+    [
+      'time',
+      {
+        requeuedAt: '2031-02-28T23:59:59.000Z',
+        requeuedBy: 'operator_alpha'
+      }
+    ]
+  ])(
+    'does not claim a requeue by another %s, and shows the status it left',
+    async (_name, mark) => {
+      const { memory, db } = storeWith({ outbox_001: DEAD_JOB });
+      const processor = {
+        requeue: () => {
+          memory.seed('outbox_jobs/outbox_001', {
+            ...DEAD_JOB,
+            ...mark,
+            status: 'pending'
+          });
+          return Promise.resolve(false);
+        }
+      };
+      expect(
+        await requeueJob(db, processor, { ...REQUEST, apply: true })
+      ).toMatchObject({
+        jobStatus: 'pending',
+        requeued: false,
+        result: 'NOT requeued: the job is not a dead letter'
+      });
+    }
+  );
 });
 
 describe('list', () => {

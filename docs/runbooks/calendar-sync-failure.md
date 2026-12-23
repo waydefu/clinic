@@ -90,7 +90,9 @@ corepack pnpm --filter @beauessence/contracts --filter @beauessence/domain --fil
    `data_corrected`（資料修正了）、`fix_deployed`（程式修正已上線）。
 
 3. 確認 `projectId`、`jobId` 正確，而且 `jobStatus` 是 `dead_letter`，再用同一個指令加上 `--apply`。
-4. 看結果：`requeued` 是 `true` 才算真的放回佇列；`false` 代表那筆不是死信，什麼都沒寫。
+4. 看結果：`requeued` 是 `true` 才算真的放回佇列；`false` 代表那筆不是死信，什麼都沒寫，
+   `jobStatus` 是它現在的狀態。只有錯誤訊息、沒有 JSON 時，不確定有沒有寫入：先再試跑一次，
+   `jobStatus` 還是 `dead_letter` 才重做。
    把輸出的那一行 JSON 存進窗口紀錄：原因只印在這裡，資料庫只留操作者與時間。
 5. worker 處理過後，再試跑一次看 `jobStatus`：`completed` 是送到了，`pending`／`in_progress`
    是還在排隊或重試，又是 `dead_letter` 代表根因還在，不要一直重送。
