@@ -18,10 +18,9 @@ export const AppointmentStatusSchema = z.enum([
 ]);
 
 /**
- * The appointment command intentionally contains no patient profile, actor,
- * policy version or client timestamp. Patient intake/verification is a
- * separate, still decision-gated boundary; the verified patient and actor
- * identities plus IDs and timestamps must come from the server.
+ * The create command carries the minimised patient details only in its optional
+ * `intake`. Actor, role, verified patient identity, policy version, appointment ID
+ * and timestamps are never accepted from the client; the server supplies them.
  *
  * `onBehalfPatientId` is the staff-only opaque owner for an internal-test
  * create. It is not a client-supplied `patientId`: that field stays rejected.
@@ -442,42 +441,7 @@ export const ReturnLookupResponseSchema = z
   })
   .strict();
 
-/**
- * Staff resolutions of an existing appointment. The patient-facing "request
- * cancellation" is `CancelAppointmentRequestSchema`; these are the staff-side
- * transitions. Like every other command the body carries only the idempotency
- * key and the chosen action: the appointment ID comes from the path, and the
- * actor, role, patient ID, timestamp and audit context come from the server.
- */
-export const StaffAppointmentTransitionSchema = z.enum([
-  'confirm_cancellation',
-  'arrive',
-  'complete',
-  'no_show'
-]);
-
-/**
- * Maps each wire transition to the domain `AppointmentTransition` it targets
- * (see `planTransition`). The domain planner remains the single source of truth
- * for whether a transition is allowed from a given status; this constant only
- * fixes the vocabulary boundary so the wire word cannot silently drift from the
- * domain word. `request_cancellation` is intentionally absent — it is the
- * patient path, carried by `CancelAppointmentRequestSchema`.
- */
-export const STAFF_TRANSITION_TO_DOMAIN = {
-  confirm_cancellation: 'cancel',
-  arrive: 'arrive',
-  complete: 'complete',
-  no_show: 'no_show'
-} as const;
-
-export const TransitionAppointmentRequestSchema = z
-  .object({
-    idempotencyKey: IdempotencyKeySchema,
-    transition: StaffAppointmentTransitionSchema
-  })
-  .strict();
-
+/** Shared by the arrive, complete, complete-without-card and no-show routes. */
 export const TransitionAppointmentResponseSchema = z
   .object({
     appointmentId: OpaqueIdentifierSchema,
@@ -613,12 +577,6 @@ export type CancelAppointmentResponse = z.infer<
 >;
 export type GetAppointmentResponse = z.infer<
   typeof GetAppointmentResponseSchema
->;
-export type StaffAppointmentTransition = z.infer<
-  typeof StaffAppointmentTransitionSchema
->;
-export type TransitionAppointmentRequest = z.infer<
-  typeof TransitionAppointmentRequestSchema
 >;
 export type TransitionAppointmentResponse = z.infer<
   typeof TransitionAppointmentResponseSchema

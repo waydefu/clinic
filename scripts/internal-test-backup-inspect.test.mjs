@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 
 import {
+  BACKUP_MAX_AGE_HOURS,
   DAILY_BACKUP_RETENTION,
   INSPECT_USAGE,
   PITR_RETENTION,
@@ -41,6 +42,16 @@ const CLONE = {
   deleteProtectionState: 'DELETE_PROTECTION_DISABLED'
 };
 
+const NOW = '2026-09-15T12:00:00.000Z';
+// Shape of projects.locations.backups; the database is the source.
+const BACKUP = {
+  name: `projects/${isolated}/locations/asia-east1/backups/synthetic-1`,
+  database: DEFAULT_DATABASE.name,
+  snapshotTime: '2026-09-15T01:00:00.123456Z',
+  expireTime: '2026-10-15T01:00:00.123456Z',
+  state: 'READY'
+};
+
 function passingSnapshot(overrides = {}) {
   return {
     projectId: isolated,
@@ -51,6 +62,7 @@ function passingSnapshot(overrides = {}) {
         dailyRecurrence: {}
       }
     ],
+    backups: [BACKUP],
     ...overrides
   };
 }
@@ -60,6 +72,9 @@ describe('internalTestBackupCollectCommands', () => {
     const commands = internalTestBackupCollectCommands(isolated);
     expect(commands[0]).toContain(`--project=${isolated}`);
     expect(commands[1]).toContain('backups schedules list');
+    expect(commands[2]).toBe(
+      `gcloud firestore backups list --location=asia-east1 --project=${isolated} --format=json`
+    );
     expect(commands.join('\n')).not.toMatch(
       /terraform apply|databases clone|firebase deploy|backups delete/
     );
@@ -72,7 +87,7 @@ describe('internalTestBackupCollectCommands', () => {
 describe('evaluateInternalTestBackup', () => {
   it('passes native PITR plus a 30-day daily schedule on isolated C1', () => {
     const evidence = assembleInternalTestBackupEvidence(passingSnapshot());
-    expect(evaluateInternalTestBackup(evidence)).toEqual({
+    expect(evaluateInternalTestBackup(evidence, NOW)).toEqual({
       ok: true,
       issues: []
     });
@@ -82,7 +97,7 @@ describe('evaluateInternalTestBackup', () => {
     const evidence = assembleInternalTestBackupEvidence(
       passingSnapshot({ backupSchedules: [] })
     );
-    const result = evaluateInternalTestBackup(evidence);
+    const result = evaluateInternalTestBackup(evidence, NOW);
     expect(result.ok).toBe(false);
     expect(result.issues.join('\n')).toMatch(/daily schedule/);
     expect(result.issues.join('\n')).toMatch(/exact-SHA packet/);
@@ -90,7 +105,8 @@ describe('evaluateInternalTestBackup', () => {
 
   const inspect = (databases) =>
     evaluateInternalTestBackup(
-      assembleInternalTestBackupEvidence(passingSnapshot({ databases }))
+      assembleInternalTestBackupEvidence(passingSnapshot({ databases })),
+      NOW
     );
 
   it('reads the (default) database when a restored clone is listed first', () => {
@@ -130,6 +146,80 @@ describe('evaluateInternalTestBackup', () => {
       expect.stringMatching(/c1a02.*not project beauessence-clinic-stg-c1a01/)
     ]);
   });
+
+  it('reads the expected project whichever (default) database is listed first', () => {
+    const other = {
+      ...CLONE,
+      name: 'projects/beauessence-clinic-stg-c1a02/databases/(default)'
+    };
+    expect(inspect([other, DEFAULT_DATABASE])).toEqual({
+      ok: true,
+      issues: []
+    });
+    expect(inspect([DEFAULT_DATABASE, other])).toEqual({
+      ok: true,
+      issues: []
+    });
+  });
+
+  const inspectBackups = (backups, nowUtc = NOW) =>
+    evaluateInternalTestBackup(
+      assembleInternalTestBackupEvidence(passingSnapshot({ backups })),
+      nowUtc
+    );
+
+  it('fails when the settings are on but no backup list was given', () => {
+    expect(inspectBackups(undefined).issues).toEqual([
+      expect.stringMatching(/no backup list/)
+    ]);
+  });
+
+  it.each([
+    ['no backup at all', []],
+    ['only an unfinished backup', [{ ...BACKUP, state: 'CREATING' }]],
+    ['only an unavailable backup', [{ ...BACKUP, state: 'NOT_AVAILABLE' }]],
+    ['only a clone backup', [{ ...BACKUP, database: CLONE.name }]],
+    [
+      'only a backup of another project',
+      [
+        {
+          ...BACKUP,
+          database: 'projects/beauessence-clinic-stg-c1a02/databases/(default)'
+        }
+      ]
+    ]
+  ])('fails when the list holds %s', (_label, backups) => {
+    expect(inspectBackups(backups).issues).toEqual([
+      expect.stringMatching(/no READY backup/)
+    ]);
+  });
+
+  it('judges the newest READY backup, in any order and wrapped as in REST', () => {
+    const old = { ...BACKUP, snapshotTime: '2026-08-20T01:00:00Z' };
+    for (const backups of [
+      [old, BACKUP],
+      [BACKUP, old],
+      { backups: [old, BACKUP] }
+    ])
+      expect(inspectBackups(backups)).toEqual({ ok: true, issues: [] });
+    expect(inspectBackups([old]).issues).toEqual([
+      expect.stringMatching(/older than 48 hours/)
+    ]);
+  });
+
+  it('allows the longest gap a daily schedule can leave, and no more', () => {
+    expect(BACKUP_MAX_AGE_HOURS).toBe(48);
+    const taken = [{ ...BACKUP, snapshotTime: '2026-09-13T12:00:00.000Z' }];
+    expect(inspectBackups(taken).ok).toBe(true);
+    expect(inspectBackups(taken, '2026-09-15T12:00:00.001Z').ok).toBe(false);
+  });
+
+  it.each([undefined, 'yesterday', '2026-09-16T00:00:00Z'])(
+    'fails on a backup time of %s',
+    (snapshotTime) => {
+      expect(inspectBackups([{ ...BACKUP, snapshotTime }]).ok).toBe(false);
+    }
+  );
 
   it('refuses staging and in-place production-shaped project ids', () => {
     const staging = evaluateInternalTestBackup(
@@ -283,7 +373,8 @@ describe('runInternalTestBackupCli', () => {
         }
       },
       stderr: { write() {} },
-      readFile: () => JSON.stringify(passingSnapshot())
+      readFile: () => JSON.stringify(passingSnapshot()),
+      now: () => NOW
     });
     expect(code).toBe(0);
     expect(JSON.parse(stdout).execute).toBe(false);

@@ -284,14 +284,14 @@ describe('get, download and revoke', () => {
   it('answers 404 for a malformed ID without touching storage', async () => {
     const repo = fake();
     const instance = service(repo.repository);
-    for (const exportId of ['exp_short', '../exp', `exp_${'A'.repeat(40)}`]) {
-      await expect(
-        instance.get(exportId, staff(OWNER_ROLE))
-      ).rejects.toBeInstanceOf(NotFoundException);
-      await expect(
-        instance.download(exportId, staff(OWNER_ROLE))
-      ).rejects.toBeInstanceOf(NotFoundException);
-    }
+    // The controller hands a malformed ID over as undefined
+    // (business-path-parameters.test.ts has the malformed forms).
+    await expect(
+      instance.get(undefined, staff(OWNER_ROLE))
+    ).rejects.toBeInstanceOf(NotFoundException);
+    await expect(
+      instance.download(undefined, staff(OWNER_ROLE))
+    ).rejects.toBeInstanceOf(NotFoundException);
     expect(repo.calls).toEqual([]);
   });
 

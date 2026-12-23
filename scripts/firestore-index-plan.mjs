@@ -18,6 +18,22 @@ function indexKey(index) {
   return `${index.collectionGroup}|${index.queryScope}|${fields}`;
 }
 
+// A matrix field is ascending unless it is written "name desc". Which
+// directions need an index of their own
+// (https://firebase.google.com/docs/firestore/query-data/index-overview, 2026-12-23):
+// a sorted or range field needs an index in the direction it is sorted, an
+// equality field accepts either, and an index ends with the document name in the
+// direction of its last field.
+function parseMatrixField(field) {
+  const [, name, suffix] = /^(\S+)( desc)?$/.exec(field) ?? [];
+  return name === undefined
+    ? undefined
+    : { name, direction: suffix === undefined ? 'asc' : 'desc' };
+}
+
+const formatField = ({ name, direction }) =>
+  direction === 'desc' ? `${name} desc` : name;
+
 export function loadQueryIndexMatrix(readFile = readFileSync) {
   return JSON.parse(readFile(join(root, QUERY_INDEX_MATRIX_PATH), 'utf8'));
 }
@@ -43,7 +59,9 @@ export function loadQuerySources(
     'apps/api/src/auth/step-up/step-up-records.ts',
     'apps/worker/src/calendar-invariants.ts',
     'apps/worker/src/calendar-sync/calendar-pilot-activation.ts',
-    'apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts'
+    'apps/worker/src/calendar-sync/firestore-calendar-sync.repository.ts',
+    // Not a query file either: the worker's collection names.
+    'apps/worker/src/collections.ts'
   ].map((path) => ({ path, text: readFile(join(root, path), 'utf8') }));
 }
 
@@ -63,6 +81,8 @@ const EQUALITY_OPERATORS = new Set([
   'array-contains',
   'array-contains-any'
 ]);
+
+const ASCENDING = { direction: 'asc' };
 
 const literalText = (node) =>
   node !== undefined &&
@@ -245,12 +265,24 @@ function chainOf(outer) {
 export function findUnlistedQueryShapes(sources, matrix) {
   const parsedSources = sources.map(parseSource);
   const byPath = new Map(parsedSources.map((parsed) => [parsed.path, parsed]));
-  const listed = new Map(
-    (matrix.queries ?? []).map((query) => [
-      `${query.collection}|${(query.fields ?? []).join(',')}`,
-      query.composite === true
-    ])
-  );
+  const listed = (matrix.queries ?? []).map((query) => ({
+    collection: query.collection,
+    fields: (query.fields ?? []).map(parseMatrixField),
+    composite: query.composite === true
+  }));
+  // The last matching entry wins.
+  const findListing = (collection, shape) =>
+    listed.findLast(
+      (entry) =>
+        entry.collection === collection &&
+        entry.fields.length === shape.length &&
+        shape.every(
+          (field, position) =>
+            entry.fields[position]?.name === field.name &&
+            (field.equality ||
+              entry.fields[position].direction === field.direction)
+        )
+    );
   const issues = [];
 
   const inspect = (outer, source) => {
@@ -275,32 +307,45 @@ export function findUnlistedQueryShapes(sources, matrix) {
       ) {
         analysable = false;
       } else if (call.name === 'orderBy') {
-        order.push(field);
+        const direction =
+          call.args[1] === undefined ? 'asc' : literalText(call.args[1]);
+        order.push({
+          name: field,
+          direction:
+            direction === 'asc' || direction === 'desc' ? direction : undefined
+        });
       } else {
         (EQUALITY_OPERATORS.has(operator) ? equality : range).push(field);
       }
     }
-    const fields = [...new Set([...equality, ...range, ...order])];
+    // A range filter without its own orderBy sorts like the last explicit
+    // order, or ascending when there is none
+    // (https://firebase.google.com/docs/firestore/reference/rest/v1/StructuredQuery).
+    const directionOf = (name) =>
+      (order.find((entry) => entry.name === name) ?? order.at(-1) ?? ASCENDING)
+        .direction;
+    const fields = [
+      ...new Set([...equality, ...range, ...order.map((entry) => entry.name)])
+    ].map((name) =>
+      equality.includes(name)
+        ? { name, direction: 'asc', equality: true }
+        : { name, direction: directionOf(name), equality: false }
+    );
     // An inequality on one field ordered by that same field and an
     // explicit document-name tiebreaker in the same direction uses the
     // automatic single-field index. Do not waive checks for extra equality
     // fields, a reversed tiebreaker, or unresolved ordering directions.
-    const direction = queryCalls
-      .filter((call) => call.name === 'orderBy')
-      .map((call) =>
-        call.args[1] === undefined ? 'asc' : literalText(call.args[1])
-      );
     const singleFieldNameTail =
       fields.length === 2 &&
-      fields[1] === '__name__' &&
+      fields[1].name === '__name__' &&
       equality.length === 0 &&
       range.length > 0 &&
-      range.every((field) => field === fields[0]) &&
+      range.every((name) => name === fields[0].name) &&
       order.length === 2 &&
-      order[0] === fields[0] &&
-      order[1] === '__name__' &&
-      (direction[0] === 'asc' || direction[0] === 'desc') &&
-      direction[0] === direction[1];
+      order[0].name === fields[0].name &&
+      order[1].name === '__name__' &&
+      order[0].direction !== undefined &&
+      order[0].direction === order[1].direction;
     if (analysable && (fields.length < 2 || singleFieldNameTail)) return;
     const lastCollection = calls.findLastIndex(
       (call) => call.name === 'collection' || call.name === 'collectionGroup'
@@ -309,26 +354,32 @@ export function findUnlistedQueryShapes(sources, matrix) {
       lastCollection < 0
         ? undefined
         : resolveCollection(calls[lastCollection].args[0], source, byPath);
-    if (!analysable || collection === undefined) {
+    if (
+      !analysable ||
+      collection === undefined ||
+      order.some((entry) => entry.direction === undefined)
+    ) {
       issues.push(
-        `Cannot resolve the collection or field names of a multi-field query at ${where}; write it as one collection(...).where/orderBy chain with literal names so the matrix check can see it.`
+        `Cannot resolve the collection, field names or sort directions of a multi-field query at ${where}; write it as one collection(...).where/orderBy chain with literal names and directions so the matrix check can see it.`
       );
       return;
     }
-    // A trailing document-name tiebreaker is implicit in every index.
-    const shapes = [
-      fields,
-      ...(fields.at(-1) === '__name__' ? [fields.slice(0, -1)] : [])
-    ];
-    const key = shapes
-      .map((list) => `${collection}|${list.join(',')}`)
-      .find((candidate) => listed.has(candidate));
-    const label = `${collection}: ${fields.join(', ')} at ${where}`;
-    if (key === undefined) {
+    const exact = findListing(collection, fields);
+    const tail = fields.at(-1);
+    const withoutName =
+      exact === undefined && tail.name === '__name__'
+        ? findListing(collection, fields.slice(0, -1))
+        : undefined;
+    const listing =
+      withoutName?.fields.at(-1).direction === tail.direction
+        ? withoutName
+        : exact;
+    const label = `${collection}: ${fields.map(formatField).join(', ')} at ${where}`;
+    if (listing === undefined) {
       issues.push(
         `Unlisted Firestore query shape ${label}; add it to ${QUERY_INDEX_MATRIX_PATH} (and to firestore.indexes.json when it needs a composite index).`
       );
-    } else if (range.length + order.length > 0 && !listed.get(key)) {
+    } else if (range.length + order.length > 0 && !listing.composite) {
       issues.push(
         `Firestore query shape ${label} needs a composite index but the matrix lists it as composite:false.`
       );
@@ -362,10 +413,23 @@ export function evaluateFirestoreIndexPlan({
   const defined = new Set((indexes.indexes ?? []).map(indexKey));
   const expectedIndexes = new Set();
   for (const query of matrix.queries ?? []) {
+    const fields = (query.fields ?? []).map(parseMatrixField);
+    const unreadable = fields.indexOf(undefined);
+    if (unreadable >= 0) {
+      issues.push(
+        `Matrix field "${query.fields[unreadable]}" of ${query.id} must be a field name, or a field name followed by " desc".`
+      );
+      continue;
+    }
     if (!query.composite) continue;
-    const expected = `${query.collection}|COLLECTION|${(query.fields ?? [])
-      .map((field) => `${field}:ASCENDING`)
-      .join(',')}`;
+    const expected = indexKey({
+      collectionGroup: query.collection,
+      queryScope: 'COLLECTION',
+      fields: fields.map(({ name, direction }) => ({
+        fieldPath: name,
+        order: direction === 'desc' ? 'DESCENDING' : 'ASCENDING'
+      }))
+    });
     expectedIndexes.add(expected);
     if (!defined.has(expected)) {
       issues.push(
