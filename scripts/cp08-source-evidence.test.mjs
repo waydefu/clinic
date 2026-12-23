@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { evaluateCp08SourceEvidence } from './cp08-source-evidence.mjs';
+import { e2eJobs } from './e2e-groups.mjs';
 import { createCiEvidence, REQUIRED_JOBS } from './generate-ci-evidence.mjs';
 
 const SHA = 'a'.repeat(40);
@@ -58,6 +59,11 @@ function bundle() {
           CI_EVIDENCE_SAST_COMMIT: SHA,
           // main 的 push run 不呼叫容器建置（ci-7），`needs.containers.result` 是 skipped。
           CI_EVIDENCE_CONTAINERS_RESULT: 'skipped',
+          CI_EVIDENCE_E2E_OUTPUTS: JSON.stringify(
+            Object.fromEntries(
+              e2eJobs().map(({ name }) => [name, '{"tests":1,"allowed":0}'])
+            )
+          ),
           ...Object.fromEntries(
             REQUIRED_JOBS.map(([, key]) => [key, 'success'])
           )
