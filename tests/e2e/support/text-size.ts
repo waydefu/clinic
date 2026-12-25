@@ -9,10 +9,11 @@ export async function doubleText(page: Page): Promise<void> {
   await page.evaluate(() => {
     const still = new CSSStyleSheet();
     still.replaceSync('*, *::before, *::after { transition: none !important }');
-    const sheets = document.adoptedStyleSheets;
+    const sheets = [...document.adoptedStyleSheets];
     document.adoptedStyleSheets = [...sheets, still];
     document.documentElement.style.fontSize = '200%';
-    // 讀一次版面，新字級在關掉過渡的時候就算完；之後過渡照舊。
+    // 讀一次版面，新字級在關掉過渡的時候就算完；之後放回原本的樣式表（上面是複本，
+    // adoptedStyleSheets 本身會跟著變），過渡照舊。
     document.documentElement.getBoundingClientRect();
     document.adoptedStyleSheets = sheets;
   });

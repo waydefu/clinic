@@ -3516,7 +3516,12 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       slow.replaceSync('* { transition-duration: 600ms !important }');
       document.adoptedStyleSheets = [...document.adoptedStyleSheets, slow];
     });
+    const sheets = () =>
+      page.evaluate(() => document.adoptedStyleSheets.length);
+    const before = await sheets();
     await doubleText(page);
+    // The sheet that switched transitions off is gone again.
+    expect(await sheets()).toBe(before);
     expect(
       await page.evaluate(
         () =>
