@@ -1277,6 +1277,68 @@ describe('calendar pilot lease after a failed Calendar request', () => {
     });
   });
 
+  const usageLimit = (status: number, reason = 'rateLimitExceeded') =>
+    Response.json(
+      {
+        error: {
+          code: status,
+          errors: [{ domain: 'usageLimits', reason, message: 'Synthetic' }]
+        }
+      },
+      { status }
+    );
+
+  it.each([
+    { name: '403 rateLimitExceeded', reply: () => usageLimit(403) },
+    {
+      name: '403 userRateLimitExceeded',
+      reply: () => usageLimit(403, 'userRateLimitExceeded')
+    },
+    {
+      name: '403 quotaExceeded',
+      reply: () => usageLimit(403, 'quotaExceeded')
+    },
+    { name: '429', reply: () => usageLimit(429) }
+  ])(
+    'backs off a job whose read met a usage limit: $name',
+    async ({ reply }) => {
+      const { runtime, configuration, store } = setup({ job_1: deleteJob });
+      inboundListEvents();
+      const transport = vi
+        .spyOn(globalThis, 'fetch')
+        .mockResolvedValueOnce(reply())
+        .mockImplementation(() =>
+          Promise.resolve(Response.json({ items: [] }))
+        );
+
+      await expect(runtime.run()).resolves.toMatchObject({ failedJobs: 1 });
+      expect(transport.mock.calls[0]?.[1]).toMatchObject({ method: 'GET' });
+      expect(store.get('calendar_pilot_outbox/job_1')).toMatchObject({
+        status: 'pending',
+        attemptCount: 1,
+        lastErrorCode: 'calendar_api_error',
+        leaseOwner: null
+      });
+      expect(configuration()['workerLeaseOwner']).toBeNull();
+    }
+  );
+
+  it('does not retry a usage limit that answered a write', async () => {
+    const { runtime, configuration, store } = setup({ job_1: deleteJob });
+    inboundListEvents();
+    vi.spyOn(globalThis, 'fetch')
+      .mockResolvedValueOnce(syntheticEvent())
+      .mockResolvedValueOnce(usageLimit(403))
+      .mockImplementation(() => Promise.resolve(Response.json({ items: [] })));
+
+    await expect(runtime.run()).resolves.toMatchObject({ failedJobs: 1 });
+    expect(store.get('calendar_pilot_outbox/job_1')).toMatchObject({
+      status: 'failed',
+      lastErrorCode: 'needs_reconcile'
+    });
+    expect(configuration()['workerLeaseOwner']).toBeNull();
+  });
+
   it.each([
     {
       name: 'transport rejection',
