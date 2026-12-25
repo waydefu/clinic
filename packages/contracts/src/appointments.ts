@@ -300,6 +300,47 @@ export const SetPatientFlagResponseSchema = z
   .strict();
 
 /**
+ * Takes the "counter must confirm" flag off a customer
+ * (IDENTITY-REVIEW-EXITS-2026-12-23). `not_same_person`: none of the archived
+ * records is this customer. `old_record_deleted`: they were permanently
+ * deleted. The reason is a closed code, so no name or phone can reach the audit
+ * event through it.
+ */
+export const ResolveIdentityReviewRequestSchema = z.discriminatedUnion(
+  'outcome',
+  [
+    z
+      .object({
+        outcome: z.literal('not_same_person'),
+        idempotencyKey: IdempotencyKeySchema,
+        reasonCode: z.enum([
+          'identity_never_visited',
+          'identity_details_differ'
+        ])
+      })
+      .strict(),
+    z
+      .object({
+        outcome: z.literal('old_record_deleted'),
+        idempotencyKey: IdempotencyKeySchema,
+        reasonCode: z.enum([
+          'identity_deleted_on_request',
+          'identity_deleted_by_clinic'
+        ])
+      })
+      .strict()
+  ]
+);
+
+/** Names the appointment only: no patient id and no archived record. */
+export const ResolveIdentityReviewResponseSchema = z
+  .object({
+    appointmentId: OpaqueIdentifierSchema,
+    outcome: z.enum(['not_same_person', 'old_record_deleted'])
+  })
+  .strict();
+
+/**
  * Internal-test query. Opaque identifiers and timestamps only; no patient
  * profile. Status is the stored lifecycle value.
  *
@@ -625,4 +666,10 @@ export type AppointmentNoteTag = z.infer<typeof AppointmentNoteTagSchema>;
 export type SetPatientFlagRequest = z.infer<typeof SetPatientFlagRequestSchema>;
 export type SetPatientFlagResponse = z.infer<
   typeof SetPatientFlagResponseSchema
+>;
+export type ResolveIdentityReviewRequest = z.infer<
+  typeof ResolveIdentityReviewRequestSchema
+>;
+export type ResolveIdentityReviewResponse = z.infer<
+  typeof ResolveIdentityReviewResponseSchema
 >;

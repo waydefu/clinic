@@ -115,6 +115,7 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 | `assign_consultant` | ✔ | ✔ | | | |
 | `manage_announcement` | ✔ | | | | |
 | `set_patient_flag` | ✔ | | | | |
+| `resolve_identity_review` | ✔ | ✔ | | | |
 | `manage_contacts` | ✔ | ✔ | | | |
 | `read_calendar_delivery_failures` | ✔ | | | | |
 | `decide_follow_up` | ✔ | ✔ | △ 自己個案 | ✔ | |
@@ -129,6 +130,10 @@ leftover `admin` 讀取時對齊 `normaliseRole`）。`/index.html` gzip total �
 `set_patient_flag`（`DEMO-REQUESTS-2026-12-14`）是在病人紀錄上標記或解除標記，只有管理者與
 維護者。看得到標記的是能讀診所清單的員工（含櫃檯），沒有另外的讀取權限；病人端的任何回應
 都不含標記，標記也不影響能不能預約。
+
+`resolve_identity_review`（`IDENTITY-REVIEW-EXITS-2026-12-23`）拿掉「待櫃台確認」：不是同一人，或舊資料已經
+永久刪除。櫃檯、管理者與維護者，其他角色在碰到儲存之前就拒絕。看封存資料、確認是同一人
+（`manage_business_retention`）仍只有管理者與維護者。
 
 `correct_arrival`（`OWNER-ANSWERS-2026-12-17`）把「已到診」改回「預約成立」，只限預約當天（台北日期）：管理者與維護者，櫃檯與其他角色一律拒絕。
 

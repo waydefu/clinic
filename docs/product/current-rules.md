@@ -196,6 +196,7 @@
 
 - **電話和生日相同、姓名不同**：方向是先建一筆「待櫃台確認」，由櫃台人工核對後再接到病人資料；這個功能做好之前，身分不明確就不接受預約。待確認資料的保存期限和預約資料相同，誰看得到照員工角色權限；怎麼稽核（待定）。（[2026-10-10 身份邊界相關業主決定](phase-1-decision-register.md#2026-10-10-身份邊界相關業主決定sol-開工前問答)、[所選選項及其範圍](phase-1-decision-register.md#所選選項及其範圍)、[APPROVAL-RC-2026-11-15B](phase-1-decision-register.md#approval-rc-2026-11-15brc-第二批1119-前其餘-4-題)）
 - **資料已封存的客人**：再次預約時不會自動復原舊資料，先標成待櫃台確認；櫃台核對、主管或維護者確認復原後，再把新預約接回舊紀錄。（[滿兩年自動封存；可再次取回，不自動永久刪除](phase-1-decision-register.md#滿兩年自動封存可再次取回不自動永久刪除)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
+- **「待櫃台確認」另外兩種處理**：櫃台、主管與維護者可以按「不是同一人」或「舊資料已刪除」，要從固定選項選原因，會留操作紀錄。送出後，同一位客人所有預約的標示一起拿掉。按「不是同一人」後，以後不會因為同一份封存資料再標；按錯沒有復原鈕。還有封存資料在時，不能按「舊資料已刪除」。確認是同一人仍只有主管或維護者可以做。（[IDENTITY-REVIEW-EXITS-2026-12-23](phase-1-decision-register.md#identity-review-exits-2026-12-23待櫃台確認加不是同一人舊資料已刪除)）
 - **最早期的舊紀錄**：舊紀錄沒有留下可對應的電話與生日時，客人再約就當新病人另建一筆，不合併，也不反推出生年。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)）
 
 ### 取消、改期與未到
@@ -832,6 +833,7 @@ ff57e6b0ffdc fs-001-first-stage-product-scope--2026-09-11
 e57481f58c28 google-calendar-test-integration-authority---2026-07-23-scope-clarified-2026-08-24
 f0e642129b5c handmade-title-2026-12-14手建事件轉預約的標題格式ab
 3e709025b246 identity-print-full-id-2026-11-10
+63f45552bff4 identity-review-exits-2026-12-23待櫃台確認加不是同一人舊資料已刪除
 0e1b3bddc953 intake-guess-guard-2026-12-21匿名初診不能拿來猜生日
 df754c5aa7d3 ip-001-internal-preproduction-and-internal-test-route--2026-09-13
 8bbc89e520e6 ip-001-scope-clarification--2026-09-15

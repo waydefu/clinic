@@ -52,7 +52,8 @@ import {
   opaqueLookupIdentity,
   PATIENT_COLLECTIONS,
   patientFlaggedAtOf,
-  patientFlagReasonOf
+  patientFlagReasonOf,
+  stringArrayField
 } from '../patients/patient-directory.js';
 
 /** Rows per page of the pending-deletion list: the default and the most. */
@@ -101,7 +102,7 @@ import {
   stepUpRecordFields,
   type StepUpReceipt
 } from '../auth/step-up/sensitive-operation-gate.js';
-const MAX_TRANSACTION_WRITES = 400;
+import { assertWriteLimit } from './transaction-write-limit.js';
 const OPAQUE_REQUEST_PREFIX = 'retention_';
 
 interface RetentionCommand {
@@ -307,10 +308,6 @@ function writeCalendarJobs(
   }
 }
 
-function assertWriteLimit(writeCount: number): void {
-  if (writeCount > MAX_TRANSACTION_WRITES) throw new ConflictError();
-}
-
 function planRetention(input: {
   readonly operation: RetentionOperation;
   readonly command: RetentionCommand;
@@ -399,18 +396,6 @@ function validStoredIdentity(
     return undefined;
   }
   return { phoneDigits, birthMonthDay };
-}
-
-function stringArrayField(
-  data: Record<string, unknown> | undefined,
-  key: string
-): string[] {
-  const value = data?.[key];
-  return Array.isArray(value)
-    ? value.filter(
-        (item): item is string => typeof item === 'string' && item !== ''
-      )
-    : [];
 }
 
 /** Unfinished-appointment ids of a guard document; unreadable fails closed. */
@@ -1060,6 +1045,13 @@ export class FirestoreBusinessRetentionRepository {
         patientFlaggedAtOf(archived) === undefined ? provisional : archived;
       const flaggedAt = patientFlaggedAtOf(flagSource);
       const flagReason = patientFlagReasonOf(flagSource);
+      // So does what staff said about other archived records.
+      const rejected = [
+        ...new Set([
+          ...stringArrayField(archived, 'rejectedArchivedPatientIds'),
+          ...stringArrayField(provisional, 'rejectedArchivedPatientIds')
+        ])
+      ].filter((id) => id !== archivedId && id !== provisionalId);
       transaction.update(archivedRef, {
         archivedAt: FieldValue.delete(),
         archivedByRef: FieldValue.delete(),
@@ -1069,6 +1061,9 @@ export class FirestoreBusinessRetentionRepository {
         ...(archivedKey === undefined ? key : {}),
         ...(flaggedAt === undefined ? {} : { patientFlaggedAt: flaggedAt }),
         ...(flagReason === undefined ? {} : { patientFlagReason: flagReason }),
+        ...(rejected.length === 0
+          ? {}
+          : { rejectedArchivedPatientIds: rejected }),
         updatedAt: command.now
       });
       for (const appointment of archivedAppointments.docs) {
@@ -1121,6 +1116,7 @@ export class FirestoreBusinessRetentionRepository {
         retiredIntoPatientId: archivedId,
         identityReviewRequired: FieldValue.delete(),
         pendingArchivedPatientIds: FieldValue.delete(),
+        rejectedArchivedPatientIds: FieldValue.delete(),
         updatedAt: command.now
       });
       transaction.update(lookupRef, {

@@ -4307,7 +4307,14 @@ describe('idempotency key reuse after an unknown outcome', () => {
     it.each([
       ['notes', { noteText: '請提早到' }],
       ['consultant', { consultantId: 'consultant_001' }],
-      ['patient-flag', { flagged: true, reason: '走路不穩' }]
+      ['patient-flag', { flagged: true, reason: '走路不穩' }],
+      [
+        'identity-review',
+        {
+          outcome: 'not_same_person',
+          reasonCode: 'identity_never_visited'
+        }
+      ]
     ])(
       'keeps the key of an unanswered 到診 when %s is saved on the same booking',
       async (action, body) => {
@@ -4624,6 +4631,18 @@ describe('consultants and the attention flag online (DEMO-FOLLOWUP-2026-12-15)',
         (item: any) => item.patientFlagged || 'patientFlagReason' in item
       )
     ).toBe(false);
+    // 「待櫃台確認」也屬於客人：同一位的預約一起拿掉，別人的不動。
+    for (const item of state.appointments) item.identityReviewRequired = true;
+    applyEditWrite(
+      state,
+      '/bookings/a2/identity-review',
+      {},
+      { appointmentId: 'a2', outcome: 'not_same_person' },
+      'now'
+    );
+    expect(
+      state.appointments.map((item: any) => item.identityReviewRequired)
+    ).toEqual([undefined, undefined, true]);
     expect(
       applyEditWrite(
         state,

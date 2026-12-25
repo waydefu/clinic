@@ -1038,7 +1038,7 @@ async function post(path, body = {}) {
       return assigned ? PERMISSIONS.REASSIGN_CASE : PERMISSIONS.ASSIGN_CASE;
     }
     if (path === '/bookings') return PERMISSIONS.CREATE_BOOKING;
-    if (/\/bookings\/.+\/(reschedule|notes)$/.test(path))
+    if (/\/bookings\/.+\/(reschedule|notes|identity-review)$/.test(path))
       return PERMISSIONS.CREATE_BOOKING;
     if (/\/bookings\/.+\/delete$/.test(path))
       return PERMISSIONS.DELETE_APPOINTMENT;
@@ -2505,18 +2505,29 @@ const CARD_ACTIONS = {
   }
 };
 function runCardAction(kind, id, payload, control) {
-  const plan = CARD_ACTIONS[kind];
+  const plan = CARD_ACTIONS[kind] ?? cardModule.IDENTITY_ACTIONS[kind];
   const who = appointmentTarget(state, id);
   return runUiAction({
     control,
     pendingLabel: plan.pending,
     pendingMessage: plan.working,
-    action: () => post(`/bookings/${id}/${plan.path}`, plan.body(payload)),
+    action: async () => {
+      try {
+        return await post(`/bookings/${id}/${plan.path}`, plan.body(payload));
+      } catch (error) {
+        // 收起原因那一格，最新的資料才會換上來。
+        const panel = control.closest('.appt-panel');
+        if (plan.conflict && error.code === 'CONFLICT' && panel !== null)
+          cardModule.closePanel(panel);
+        throw error;
+      }
+    },
     onSuccess: () => {
       message(plan.done(who), 'success');
       flashRows([id]);
     },
-    failureMessage: (error) => `${plan.failed}：${error.message}`
+    failureMessage: (error) =>
+      `${plan.failed}：${(error.code === 'CONFLICT' && plan.conflict) || error.message}`
   });
 }
 const cardDeps = {
@@ -2915,7 +2926,7 @@ onRows('click', async (event) => {
     message('請在「回診」頁依醫師指示登錄回診指示。', 'info');
     return;
   }
-  // 改期、取消、加上注意、到診改回：都在展開的卡片裡開一個面板，寫明原因再送出。
+  // 改期、取消、加上注意、到診改回、「待櫃台確認」：都在展開的卡片裡開一個面板，寫明原因再送出。
   if (action === 'reschedule') {
     // 選「繼續填」時開著的仍是別人的卡片，改期面板不能開在那裡。
     if (await openCardFor(id))
@@ -2925,10 +2936,11 @@ onRows('click', async (event) => {
   if (
     action === 'cancel' ||
     action === 'flag_set' ||
-    action === 'revert_arrival'
+    action === 'revert_arrival' ||
+    action.startsWith('identity_')
   ) {
     await cardModule?.showCardPanel(
-      { cancel: 'cancel', flag_set: 'flag', revert_arrival: 'revert' }[action],
+      { flag_set: 'flag', revert_arrival: 'revert' }[action] ?? action,
       button
     );
     return;

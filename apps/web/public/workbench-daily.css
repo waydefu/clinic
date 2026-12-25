@@ -550,6 +550,14 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* 處理「待櫃台確認」的兩個按鈕，緊接在那一行字下面。 */
+.appt-identity {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2xs);
+  justify-content: flex-end;
+  margin-top: var(--space-2xs);
+}
 .appt-notes {
   align-items: center;
   display: flex;
@@ -1000,6 +1008,7 @@
     justify-items: stretch;
   }
   .appt-facts,
+  .appt-identity,
   .appt-notes,
   .appt-actions,
   .appt-panel-actions {
