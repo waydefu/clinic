@@ -18,7 +18,7 @@ import {
   suppressDailyNotice,
   waitForScrollIdle
 } from '../e2e/support/workbench';
-import { NOW, api, iso } from './acceptance-data';
+import { NOW, api, bookings, iso, plus } from './acceptance-data';
 
 const OUT = process.env.SHOT_DIR ?? 'test-results/acceptance';
 mkdirSync(OUT, { recursive: true });
@@ -143,7 +143,7 @@ const toSlots = async (page) => {
 };
 const toForm = async (page) => {
   await toSlots(page);
-  await page.locator('[data-patient-slot]:not([disabled])').nth(3).click();
+  await page.locator('[data-patient-slot]:not([disabled])').nth(1).click();
   await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
 };
 const fill = async (page) => {
@@ -188,7 +188,7 @@ for (const [width, height] of [
       await shot(page, '預約頁-第一步', ALL);
       await toSlots(page);
       await shot(page, '預約頁-第二步有時段');
-      await page.locator('[data-patient-slot]:not([disabled])').nth(3).click();
+      await page.locator('[data-patient-slot]:not([disabled])').nth(1).click();
       await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
       await shot(page, '預約頁-第三步空白');
       await page.locator('#confirm-patient-booking').click();
@@ -474,33 +474,37 @@ for (const [width, height] of [
       startsAt: null,
       endsAt: null
     };
-    const at = (d, h) => ({
-      startsAt: iso(
-        `2027-01-${String(d).padStart(2, '0')}`,
-        `${String(h).padStart(2, '0')}:00`
-      ),
-      endsAt: iso(
-        `2027-01-${String(d).padStart(2, '0')}`,
-        `${String(h).padStart(2, '0')}:30`
-      )
+    const at = (day, time) => ({
+      startsAt: iso(day, time),
+      endsAt: plus(iso(day, time), 30)
     });
+    // 和工作臺同一位客人、同一筆預約；伺服器會附上診所登記的姓名。
+    const moved = bookings().find(
+      (row) => row.startsAt === iso('2027-01-08', '16:00')
+    );
     const LIST = () => [
       {
         ...B,
         candidateId: 'c1',
         kind: 'update_appointment',
         displayLabel: '診所預約',
-        appointmentId: 'apt_1',
+        appointmentId: moved.appointmentId,
         changedFields: ['startsAt', 'endsAt'],
-        ...at(9, 15),
-        before: { kind: 'appointment', displayLabel: '診所預約', ...at(8, 16) }
+        appointmentPatientName: moved.patient.name,
+        ...at('2027-01-09', '14:30'),
+        before: {
+          kind: 'appointment',
+          displayLabel: '診所預約',
+          startsAt: moved.startsAt,
+          endsAt: moved.endsAt
+        }
       },
       {
         ...B,
         candidateId: 'c2',
         kind: 'create_block',
         displayLabel: '忙碌：會議',
-        ...at(8, 14)
+        ...at('2027-01-08', '12:30')
       },
       {
         ...B,
@@ -508,7 +512,7 @@ for (const [width, height] of [
         kind: 'invalid_format',
         displayLabel: '格式需修正',
         validationErrors: ['title_format_invalid', 'busy_reason_unknown'],
-        ...at(13, 14)
+        ...at('2027-01-13', '14:00')
       }
     ];
     async function review(page, list) {
@@ -571,6 +575,20 @@ for (const [width, height] of [
       await review(page, LIST());
       await expect(page.locator('[data-candidates] > li')).toHaveCount(3);
       await shot(page, '日曆審核-待審清單', ALL);
+      for (const [card, button] of [
+        [moved.patient.name, '保留診所的時間'],
+        [moved.patient.name, '採用 Google 的時間'],
+        ['格式需修正', '不採用這筆事件']
+      ]) {
+        await reviewCard(page, card)
+          .getByRole('button', { name: button })
+          .click();
+        await expect(page.locator('dialog.cp-dialog[open]')).toBeVisible();
+        await shot(page, `日曆審核-按了${button.replaceAll(' ', '')}`, DIALOG);
+        await page.getByRole('button', { name: '返回，不處理' }).click();
+        await expect(page.locator('dialog.cp-dialog[open]')).toHaveCount(0);
+      }
+      // 「新增忙碌時段」沒有確認視窗，按了就直接新增：拍按完之後的樣子。
       await reviewCard(page, '忙碌：會議')
         .getByRole('button', { name: '新增忙碌時段' })
         .click();

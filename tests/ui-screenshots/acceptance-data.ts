@@ -2,40 +2,42 @@
 /* eslint-disable */
 // @ts-nocheck
 import { initialState } from '../../apps/web/public/modules/state-schema.js';
+import {
+  listPublishedGrid,
+  slotListingWindow
+} from '../../apps/web/public/vendor/domain/index.js';
 import type { Page } from '@playwright/test';
 export const NOW = '2027-01-06T14:05:00+08:00';
 export const iso = (day: string, time: string) =>
   new Date(`${day}T${time}:00+08:00`).toISOString();
-const plus = (i: string, m: number) =>
+export const plus = (i: string, m: number) =>
   new Date(Date.parse(i) + m * 60000).toISOString();
 const pad = (n: number) => String(n).padStart(2, '0');
-export function slots() {
-  const out: any[] = [];
-  const start = Date.parse('2027-01-06T00:00:00+08:00');
-  for (let d = 0; d < 90; d++) {
-    const day = new Date(start + d * 864e5 + 8 * 36e5)
-      .toISOString()
-      .slice(0, 10);
-    const wd = new Date(day + 'T00:00:00Z').getUTCDay();
-    const [a, b] = wd >= 3 && wd <= 5 ? [12, 20] : wd === 6 ? [10, 18] : [0, 0];
-    for (let h = a; h < b; h++)
-      for (const [m, kind] of [
-        [0, 'initial'],
-        [30, 'initial'],
-        [15, 'follow_up'],
-        [45, 'follow_up']
-      ] as const) {
-        const s = iso(day, `${pad(h)}:${pad(m)}`);
-        out.push({
-          slotId: `slot_${day.replaceAll('-', '')}_${pad(h)}${pad(m)}`,
-          kind,
-          startsAt: s,
-          available:
-            Date.parse(s) > Date.parse(NOW) && (d * 7 + h * 5 + m) % 4 !== 0
-        });
-      }
-  }
-  return out;
+// 和伺服器同一份規則（schedule.application-service.ts 的 listSlots）：固定不開放的時間不列，
+// 有人約的列出來但不能約。role 是 undefined 就是客人。
+export function slots(taken: string[], month?: string, role?: string) {
+  const at = new Date(NOW).toISOString();
+  const { schedule } = initialState();
+  const window = slotListingWindow(at, { month, actorRole: role });
+  const occupied = taken.map((id) => ({ id, reservationId: 'reserved' }));
+  return {
+    slots: listPublishedGrid(
+      schedule,
+      occupied,
+      at,
+      window,
+      undefined,
+      role
+    ).map((slot) => ({
+      slotId: slot.id,
+      kind: slot.kind,
+      startsAt: slot.startsAt,
+      endsAt: plus(slot.startsAt, 30),
+      available: slot.reservationId === undefined
+    })),
+    months: window.months,
+    lastMonth: window.lastMonth
+  };
 }
 const P = [
   '王美玲',
@@ -93,7 +95,7 @@ export function bookings() {
   const today: [number, string, string, string, any?][] = [
     [
       0,
-      '12:00',
+      '12:15',
       'completed',
       'follow_up',
       { followUp: { decision: 'not_required', dueAt: null } }
@@ -111,7 +113,7 @@ export function bookings() {
         }
       }
     ],
-    [2, '13:00', 'no_show', 'initial'],
+    [2, '12:00', 'no_show', 'initial'],
     [3, '13:30', 'confirmed', 'initial'],
     [
       4,
@@ -127,10 +129,10 @@ export function bookings() {
       'initial',
       { patientNote: '睡覺打呼很久了，想先了解有哪些方式' }
     ],
-    [6, '15:15', 'confirmed', 'follow_up'],
+    [6, '15:45', 'confirmed', 'follow_up'],
     [7, '16:00', 'cancelled', 'initial'],
     [8, '16:30', 'confirmed', 'initial'],
-    [9, '17:15', 'confirmed', 'follow_up'],
+    [9, '17:45', 'confirmed', 'follow_up'],
     [10, '18:30', 'confirmed', 'initial'],
     [11, '19:00', 'confirmed', 'initial']
   ];
@@ -139,19 +141,19 @@ export function bookings() {
   );
   const wk: [string, string[]][] = [
     ['2027-01-07', ['12:00', '12:30', '14:15', '15:30', '18:00']],
-    ['2027-01-08', ['13:30', '14:00', '14:15', '16:00', '17:15', '19:00']],
+    ['2027-01-08', ['13:30', '14:00', '14:15', '16:00', '17:45', '19:00']],
     [
       '2027-01-09',
-      ['10:00', '10:30', '11:15', '13:30', '14:00', '15:30', '16:15', '17:00']
+      ['10:00', '10:30', '11:15', '13:30', '14:00', '15:30', '16:15', '17:30']
     ],
-    ['2027-01-13', ['12:30', '15:00']],
-    ['2027-01-14', ['14:15']]
+    ['2027-01-13', ['12:30', '15:30']],
+    ['2027-01-14', ['14:45']]
   ];
   let i = 12;
   for (const [d, ts] of wk)
     for (const t of ts) {
       rows.push(
-        row(i, d, t, 'confirmed', t.endsWith('15') ? 'follow_up' : 'initial')
+        row(i, d, t, 'confirmed', /[14]5$/.test(t) ? 'follow_up' : 'initial')
       );
       i++;
     }
@@ -246,7 +248,7 @@ export async function api(page: Page, o: Opt = {}) {
     o.empty || o.contactsDone
       ? []
       : ['2027-01-02', '2026-12-31', '2026-12-30'].flatMap((d, k) =>
-          ['11:00', '13:30', '15:00'].map((t, j) => ({
+          ['12:30', '13:30', '15:30'].map((t, j) => ({
             ...rows[0],
             appointmentId: `appointment_p${k}${j}`,
             patientId: `patient_p${k}${j}`,
@@ -268,6 +270,14 @@ export async function api(page: Page, o: Opt = {}) {
     slotId: 'slot_20270114_1415'
   };
   const gone = new Set<string>();
+  const role = () =>
+    new URL(page.url()).pathname === '/staff' ? 'front_desk' : undefined;
+  // 取消的預約會把時段還回去；客人頁另外有自己那一筆回診。
+  const taken = () => [
+    ...rows.filter((x) => x.status !== 'cancelled').map((x) => x.slotId),
+    ...(role() === undefined ? [mine.slotId] : []),
+    ...gone
+  ];
   await page.route(
     (u) => u.hostname !== '127.0.0.1',
     (r) => r.abort()
@@ -281,13 +291,12 @@ export async function api(page: Page, o: Opt = {}) {
       return j({ error: { code: 'SERVICE_UNAVAILABLE' } }, 503);
     if (p === '/v1/slots') {
       if (o.slotsHold) return;
-      return j({
-        slots: o.noSlots
-          ? []
-          : slots().map((x) =>
-              gone.has(x.slotId) ? { ...x, available: false } : x
-            )
-      });
+      const listed = slots(
+        taken(),
+        u.searchParams.get('month') ?? undefined,
+        role()
+      );
+      return j(o.noSlots ? { ...listed, slots: [] } : listed);
     }
     if (p === '/v1/schedule' && m === 'GET')
       return j({
@@ -329,7 +338,9 @@ export async function api(page: Page, o: Opt = {}) {
         return j({ error: o.postFail.error }, o.postFail.status);
       }
       const b = route.request().postDataJSON();
-      const s = slots().find((x) => x.slotId === b.slotId);
+      const s = slots(taken(), undefined, role()).slots.find(
+        (x) => x.slotId === b.slotId
+      );
       const made = {
         appointmentId: 'appointment_9b27d10c6e4f4a1fb8350c7d2f6e19c4',
         status: 'confirmed',
