@@ -1,7 +1,8 @@
 // 線上模式的工作臺資料同步：重讀伺服器資料，但不能在櫃台正在輸入時重畫清單
 // （重畫會收掉展開中的改期、備註表單，並洗掉尚未送出的輸入）。
 
-import { formatTime } from './ui-format.js';
+import { taipeiDate, taipeiTodayDate } from './taipei-time.js';
+import { dayLabel, formatTime } from './ui-format.js';
 
 // 預約卡片裡打開的面板（改期、取消、注意、改回）也算：重畫會把它收掉。
 const OPEN_FORM = '[data-appointment-card] .appt-panel:not([hidden])';
@@ -130,6 +131,19 @@ export function keepFocus(redraw) {
   document.querySelector(selector)?.focus({ preventScroll: true });
 }
 
+/**
+ * 同步列的字。更新不了時寫明畫面上是幾點的資料；不是今天讀的連日期一起寫，
+ * 從沒讀到過就不寫時間。
+ */
+export function syncText({ ok, at, waiting }, today = taipeiTodayDate()) {
+  const iso = new Date(at).toISOString();
+  const day = at > 0 && taipeiDate(iso) !== today ? dayLabel(iso) : '';
+  const time = at > 0 ? `${day}${formatTime(iso)}` : '';
+  const note = waiting ? '有新資料，填完或取消勾選後會更新。' : '';
+  if (ok) return `${note}${time && `資料更新於 ${time}`}`;
+  return `${time && `這是 ${time} 的資料，可能不是最新的。`}${note}`;
+}
+
 // 接上頁面事件：重新可見、每 2 分鐘、表單關閉後補畫、手動按鈕。
 export function startWorkbenchSync({ elements, read, apply, enabled }) {
   // 按下到放開之間不重畫：按鈕被換掉，瀏覽器就不會送出 click（點了沒反應）。
@@ -139,13 +153,11 @@ export function startWorkbenchSync({ elements, read, apply, enabled }) {
     apply: (next) => keepFocus(() => apply(next)),
     enabled,
     isEditing: () => pressing || hasUnsentEdits(document),
-    onStatus: ({ ok, at, waiting }) => {
+    onStatus: (status) => {
       elements['sync-line'].hidden = false;
-      const when =
-        at > 0 ? `資料更新於 ${formatTime(new Date(at).toISOString())}` : '';
-      const note = waiting ? '有新資料，填完或取消勾選後會更新。' : '';
-      elements['sync-text'].textContent =
-        `${ok ? '' : '暫時無法更新資料。'}${note}${when}`;
+      elements['sync-line'].classList.toggle('is-failed', !status.ok);
+      elements['sync-title'].hidden = status.ok;
+      elements['sync-text'].textContent = syncText(status);
     }
   });
   document.addEventListener('visibilitychange', () => {
@@ -179,7 +191,8 @@ export function startWorkbenchSync({ elements, read, apply, enabled }) {
   elements['sync-refresh'].addEventListener('click', async () => {
     elements['sync-said'].textContent = '';
     await sync.refresh();
-    elements['sync-said'].textContent = elements['sync-text'].textContent;
+    elements['sync-said'].textContent =
+      `${elements['sync-title'].hidden ? '' : '現在更新不了。'}${elements['sync-text'].textContent}`;
   });
   sync.markFresh();
   return sync;

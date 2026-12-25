@@ -1,11 +1,5 @@
 /* 選時段的月曆（modules/slot-calendar.js）。打開建立預約、改期或約回診時才載入。
  * 可約的日子是淡葉綠（workbench.css 的變數）；選到的用粗框與粗字，不單靠顏色。 */
-/* 卡片裡的表單有內距，390px 的手機只差一點就放得下七欄 44px：借一些寬度。 */
-@media (max-width: 30rem) {
-  .slot-host {
-    margin-inline: calc(-1 * var(--space-xs));
-  }
-}
 .sc {
   container-type: inline-size;
   display: grid;
@@ -177,14 +171,9 @@
 .sc-picked:empty {
   margin: 0;
 }
-.slot-host,
-.slot-host-title {
+.slot-host {
   flex: 1 1 100%;
   min-width: 0;
-}
-.slot-host-title {
-  margin: 0;
-  font-weight: var(--weight-bold);
 }
 /* 七欄各放不下 44px（320px 手機、放大字級）時改成清單：只列有時段的日子，
  * 日期旁寫星期，不再需要星期列與空格。寬度用 rem，字放大時門檻跟著變大。 */

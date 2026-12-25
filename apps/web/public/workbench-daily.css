@@ -37,7 +37,9 @@
   min-width: 0;
   overflow-wrap: anywhere;
 }
-#today-back[hidden] {
+#today-back[hidden],
+#week-today[hidden],
+#today-summary:empty {
   display: none;
 }
 .today-sub {
@@ -54,6 +56,7 @@
 }
 #today-summary {
   font-size: var(--text-body);
+  word-break: keep-all;
 }
 #today-summary span {
   font-weight: var(--weight-bold);
@@ -101,6 +104,33 @@
   border-color: var(--ink);
 }
 
+/* 更新不了：紅框一整塊，看得出畫面上的是舊資料。 */
+.sync-line.is-failed {
+  background: color-mix(in srgb, var(--danger-line) 60%, var(--danger-light));
+  border: 2px solid var(--danger);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  padding: var(--space-xs) var(--space-sm);
+}
+.is-failed > #sync-title {
+  color: var(--danger);
+  flex-basis: 100%;
+  font-size: var(--text-md);
+}
+.is-failed > #sync-refresh {
+  background: var(--surface);
+  border: 1px solid var(--field-border);
+  border-radius: var(--radius-sm);
+  color: var(--ink);
+  font-weight: var(--weight-bold);
+  margin-inline-start: auto;
+  padding-inline: var(--space-sm);
+  text-decoration: none;
+}
+.today-sub > span:has(> .is-failed) {
+  flex-basis: 100%;
+}
+
 /* ---- 下一位 ---- */
 #next-up {
   margin-bottom: var(--space-sm);
@@ -136,8 +166,8 @@
   --tone-1: var(--tint-mist-1);
   --tone-2: var(--tint-mist-2);
 }
-.next-up-open:hover,
-.next-up-open:focus-visible {
+.next-up-open:not(.is-banner):hover,
+.next-up-open:not(.is-banner):focus-visible {
   border-color: var(--action-line-strong);
 }
 .next-up-time {
@@ -156,6 +186,7 @@
   min-width: 0;
 }
 .next-up-lead {
+  word-break: keep-all;
   color: var(--ink-muted);
 }
 .next-up-name {
@@ -172,6 +203,21 @@
 }
 .next-up-meta .next-up-tel {
   white-space: nowrap;
+}
+
+/* 只給人看的橫幅（今天沒有預約、約好了、回診都追完了）：三段漸層，和可以按的「下一位」分得出來。 */
+.next-up-open.is-banner {
+  --tone-1: var(--tint-honey-1);
+  --tone-2: var(--tint-mist-2);
+  background: linear-gradient(
+    105deg,
+    var(--tone-1),
+    var(--tint-leaf-1) 50%,
+    var(--tone-2)
+  );
+}
+.is-banner .next-up-lead {
+  color: var(--ink);
 }
 
 /* ---- 清單 ---- */
@@ -255,6 +301,37 @@
   border-bottom: 1px solid var(--line);
   padding: var(--space-2xs) 0;
 }
+/* 已結束的收成一行，按了才展開。 */
+.appt-ended {
+  list-style: none;
+  position: relative;
+}
+.appt-ended > details > summary {
+  align-items: center;
+  background: var(--canvas);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-md);
+  color: var(--ink);
+  cursor: pointer;
+  display: flex;
+  justify-content: space-between;
+  list-style: none;
+  margin-block: var(--space-2xs);
+  min-height: var(--control-height-md);
+  padding: 0 var(--space-sm);
+}
+.appt-ended > details > summary::-webkit-details-marker,
+.appt-more > summary::-webkit-details-marker {
+  display: none;
+}
+.appt-ended > details > summary:hover {
+  border-color: var(--field-border);
+}
+:is(.appt-ended > details, .appt-more)[open] > summary .appt-caret svg {
+  transform: rotate(180deg);
+}
+/* 剛處理完、收進這一行的那一筆：亮這一行，看得出它去哪了。 */
+.appt-ended > details:not([open]):has(.is-flash) > summary,
 .appt-row.is-flash {
   animation: appt-flash var(--motion-attention) var(--ease-standard);
 }
@@ -625,8 +702,25 @@
   color: var(--danger);
 }
 .appt-actions .visit-not-due-hint {
+  margin-block-start: var(--space-2xs);
   order: 1;
   text-align: end;
+}
+/* 「更多」：刪除收在這裡，展開後自己一行，不和「取消預約」排在一起。 */
+.appt-more {
+  text-align: end;
+}
+.appt-more[open] {
+  flex-basis: 100%;
+}
+.appt-more > summary {
+  cursor: pointer;
+  list-style: none;
+}
+.appt-more-list {
+  display: flex;
+  justify-content: flex-end;
+  margin-block-start: var(--space-xs);
 }
 .appt-card-btn.is-phone-only {
   display: none;
@@ -639,6 +733,10 @@
   gap: var(--space-xs);
   padding: var(--space-sm);
   width: 100%;
+}
+.appt-panel-who {
+  margin: 0;
+  overflow-wrap: anywhere;
 }
 .appt-panel[hidden] {
   display: none;
@@ -687,9 +785,6 @@
 .appt-error:empty {
   display: none;
 }
-.appt-panel .slot-host {
-  min-width: 0;
-}
 .visit-not-due-hint {
   flex-basis: 100%;
 }
@@ -697,6 +792,13 @@
   color: var(--ink-muted);
   font-size: var(--text-body);
   grid-column: 2 / -1;
+}
+
+/* 清單上面有欄名「諮詢師」的寬度，格子裡不再寫一次。 */
+@media (min-width: 48.0625rem) {
+  .appt-line .consultant-label {
+    display: none;
+  }
 }
 
 /* ---- 找預約的工具列 ---- */
@@ -812,6 +914,10 @@
     flex: 1 0 100%;
     margin: 0;
   }
+  /* 「回到今天、回到本週」接在日期右邊，「建立預約」才不會被擠到下一行。 */
+  .today-head h2:has(+ .today-pick:not([hidden])) {
+    flex-basis: calc(100% - 7rem);
+  }
   .today-head .today-create {
     margin-left: auto;
   }
@@ -844,7 +950,7 @@
       'time what cons'
       'time phone cons'
       'time tags cons';
-    grid-template-columns: 4rem minmax(6.5rem, 1fr) fit-content(7rem);
+    grid-template-columns: 4rem minmax(6.5rem, 1fr) minmax(0, 7rem);
     row-gap: var(--space-4xs);
   }
   .appt-time {
@@ -903,6 +1009,10 @@
   .phone-tail {
     overflow-wrap: anywhere;
   }
+  /* 月曆要七欄各 44px：改期面板的內距縮小，月曆和上面的字左右對齊。 */
+  .appt-panel:has(.slot-host) {
+    padding-inline: var(--space-2xs);
+  }
   .appt-card-btn.is-phone-only {
     display: inline-flex;
   }
@@ -943,7 +1053,7 @@
       'time what cons'
       'time phone cons'
       'time tags cons';
-    grid-template-columns: 4rem minmax(6.5rem, 1fr) fit-content(7rem);
+    grid-template-columns: 4rem minmax(6.5rem, 1fr) minmax(0, 7rem);
   }
   .appt-row.is-open.is-ended
     :is(.appt-what, .appt-kindline, .appt-tags, .appt-phone, .appt-consultant) {
@@ -1014,8 +1124,13 @@
   .appt-panel-actions {
     justify-content: flex-start;
   }
-  .appt-actions .appt-card-btn {
+  .appt-actions > :is(.appt-card-btn, .appt-more),
+  .appt-panel-actions > .button {
     flex: 1 1 calc(var(--space-3xl) * 2);
+  }
+  .appt-more > summary,
+  .appt-more-list > .appt-card-btn {
+    width: 100%;
   }
   .appt-notes .tag-picker {
     flex-basis: 100%;
@@ -1364,7 +1479,7 @@
       'time what cons'
       'time phone cons'
       'time tags cons';
-    grid-template-columns: 4rem minmax(6.5rem, 1fr) fit-content(7rem);
+    grid-template-columns: 4rem minmax(6.5rem, 1fr) minmax(0, 7rem);
   }
   #task-list {
     width: 100%;
@@ -1530,7 +1645,8 @@
   width: 100%;
 }
 /* 沒來的、取消的不用再指派，「還沒指派」只會讓人以為漏做了。 */
-.appt-row:is(.st-no_show, .st-cancelled, .st-self) .consultant-name.is-muted {
+.appt-row:is(.st-no_show, .st-cancelled, .st-self)
+  :is(.consultant-name.is-muted, .consultant-label:has(+ .is-muted)) {
   display: none;
 }
 .appt-facts-host:empty {

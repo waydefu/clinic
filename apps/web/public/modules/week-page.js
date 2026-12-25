@@ -1,5 +1,12 @@
 import { BOOKING_KIND_LABELS, SLOT_DURATION_MINUTES } from './constants.js';
-import { STATUS_ROW, itemText, statusIcon, statusKey } from './admin-view.js';
+import {
+  STATUS_ROW,
+  headcount,
+  itemText,
+  noShowText,
+  statusIcon,
+  statusKey
+} from './admin-view.js';
 import { icon } from './icons.js';
 import { taipeiDate, taipeiMinutes } from './taipei-time.js';
 import { escapeHtml } from './ui-format.js';
@@ -480,6 +487,12 @@ function gridHtml(model, openId, cell) {
   return `<div class="wk wk-grid"><div class="wk-heads"><div></div>${heads}</div><div class="wk-bodies" data-origin="${from}" data-span="${span}"><div class="wk-axis" aria-hidden="true">${hours}</div>${bodies}</div>${host === '' ? '' : `<div class="wk-sheet">${host}</div>`}</div>`;
 }
 
+/** 「3 位，爽約 1」：和今天頁同一個算法，爽約不算進位數。 */
+const countText = (day) => {
+  const { total, noShow } = headcount(day.events.map(({ status }) => status));
+  return `${total} 位${noShowText(noShow)}`;
+};
+
 function listHtml(model, openId, cell) {
   const days = model.shownDays
     .map((day) => {
@@ -491,6 +504,7 @@ function listHtml(model, openId, cell) {
         })
         .join('');
       const free = day.free;
+      const head = `<h3 id="wk-head-${day.date}">${monthDay(day.date)}（${day.weekday}）${day.today ? '<span class="wk-today-mark">今天</span>' : ''}${markOf(day) && `<span class="wk-today-mark">${markOf(day)}</span>`}</h3>`;
       const closures = day.off.closed
         .filter((block) => block.label !== '休診')
         .map(
@@ -504,7 +518,20 @@ function listHtml(model, openId, cell) {
           : model.noSlots
             ? closures && `<p class="wk-meta">${closures.slice(1)}</p>`
             : `<p class="wk-meta">還能約：初診 ${free.initial} 格、回診 ${free.follow_up} 格${closures}</p>`;
-      return `<section class="wk-daysec${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}"><h3 id="wk-head-${day.date}">${monthDay(day.date)}（${day.weekday}）${day.today ? '<span class="wk-today-mark">今天</span>' : ''}${markOf(day) && `<span class="wk-today-mark">${markOf(day)}</span>`}</h3><p class="wk-meta">${[hoursHtml(day.intervals), day.events.length > 0 ? `${day.events.length} 位` : ''].filter(Boolean).join('，')}</p>${left}${rows === '' ? `<p class="wk-none">${model.noSlots ? '沒有可以約的時段' : '沒有預約'}</p>` : `<ul class="wk-rows">${rows}</ul>`}</section>`;
+      // 沒有預約的日子縮成一行：日期、還能約幾格；加開的那天才寫時間，平常的看營業時間。
+      if (rows === '') {
+        const line = model.noSlots
+          ? ['沒有可以約的時段']
+          : [
+              '沒有預約',
+              left === ''
+                ? ''
+                : `可約初診 ${free.initial}、回診 ${free.follow_up}`
+            ];
+        if (day.extraOpen) line.splice(1, 0, hoursHtml(day.intervals));
+        return `<section class="wk-daysec is-none${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}">${head}<p class="wk-meta">${line.filter(Boolean).join('，')}${closures}</p></section>`;
+      }
+      return `<section class="wk-daysec${day.today ? ' is-today' : ''}" aria-labelledby="wk-head-${day.date}">${head}<p class="wk-meta">${[hoursHtml(day.intervals), countText(day)].filter(Boolean).join('，')}</p>${left}<ul class="wk-rows">${rows}</ul></section>`;
     })
     .join('');
   return `<div class="wk wk-list">${days}</div>`;

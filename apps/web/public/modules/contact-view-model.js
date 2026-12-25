@@ -1,4 +1,4 @@
-import { datedLabel, followUpCount } from './admin-view.js';
+import { datedLabel } from './admin-view.js';
 import { OVERDUE_MINUTES } from './case-management.js';
 import { BOOKABLE_ITEMS } from './constants.js';
 import { followUpDueTimes } from './schedule-engine.js';
@@ -13,6 +13,15 @@ export const OUTCOME_LABELS = Object.freeze({
   call_later: '之後再打',
   do_not_contact: '不要再聯絡'
 });
+
+/**
+ * 撥號連結。外國電話填了國碼卻沒打「+」時補上，手機才會照國際電話撥；0 開頭的是
+ * 台灣的號碼，太短的看不出有沒有國碼，都照原樣。畫面上的號碼不改。
+ */
+export function telHref(phone) {
+  const dial = String(phone).replace(/[^\d+]/g, '');
+  return `tel:${/^[1-9]\d{9,}$/.test(dial) ? '+' : ''}${dial}`;
+}
 
 const parts = (date) => date.split('-').map(Number);
 
@@ -120,13 +129,13 @@ export function splitContacts(rows, today) {
 }
 
 /**
- * 要打電話的件數：改期與取消、還沒延後的。需要回診還沒約的已在「還沒約」裡，過了時間的
- * 在今天頁的「未到」裡，都不重複算。
+ * 要打電話的件數：「要聯絡的客人」現在列出來的每一位。延後的等日期到，過了時間的在今天頁
+ * 處理，都不算。
  */
 export const callCount = (rows, today) =>
   rows.filter(
     (row) =>
-      (row.reason === 'rescheduled' || row.reason === 'cancelled') &&
+      row.reason !== 'overdue' &&
       !(row.nextCallOn !== undefined && row.nextCallOn > today)
   ).length;
 
@@ -151,11 +160,39 @@ export function followUpQueues(state) {
 }
 
 /**
- * 側欄「回診」的件數，全站唯一的算法：還沒登錄的＋還沒約的（followUpCount）＋要打電話的。
- * 離線或沒有這份清單（rows 為 undefined）時只剩前兩項。
+ * 回診頁各區的件數。同一位客人又在「要聯絡的客人」（含之後再打）、又在「還沒約」時只算
+ * 前者，加起來才等於畫面上看得到的件數。離線或沒有那份清單（rows 為 undefined）時，
+ * calls 是 undefined。
  */
+export function followUpCounts(state, rows, today) {
+  const { unregistered, unbooked } = followUpQueues(state);
+  const listed = new Set(
+    (rows ?? [])
+      .filter((row) => row.target.kind === 'follow_up')
+      .map((row) => row.target.id)
+  );
+  const rest = unbooked.filter(
+    ({ appointment }) => !listed.has(appointment.patientId)
+  ).length;
+  const calls = rows === undefined ? undefined : callCount(rows, today);
+  return {
+    calls,
+    unregistered: unregistered.length,
+    unbooked: rest,
+    alsoListed: unbooked.length - rest,
+    total: (calls ?? 0) + unregistered.length + rest
+  };
+}
+
+/** 側欄「回診」的件數，和回診頁寫的同一個數字。 */
 export const followUpBadge = (state, rows, today) =>
-  followUpCount(state) + (rows === undefined ? 0 : callCount(rows, today));
+  followUpCounts(state, rows, today).total;
+
+/** 之後最早要打的那一天；沒有就是 undefined。 */
+export const nextCallDay = (rows, today) =>
+  splitContacts(rows, today)
+    .later.map((row) => row.nextCallOn)
+    .sort()[0];
 
 /** 約回診時記下的告知方式，同一位客人下次帶入（伺服器的回應不帶這個欄位）。 */
 export const noticeMemory = new Map();

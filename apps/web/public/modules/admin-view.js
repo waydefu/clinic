@@ -87,7 +87,7 @@ export const STATUS_ROW = {
   self: ['客人取消', 'self'],
   overdue: ['未到', 'late']
 };
-// 已結束的列：縮成矮一點、淡一點，排在清單前面。
+// 已結束的列：矮一點、淡一點；今天頁把它們收成一行，按了才展開。
 const ENDED_KEYS = new Set([
   'completed',
   'followup',
@@ -260,7 +260,7 @@ function appointmentRow(state, entry, options) {
   const phoneHtml = `<span class="appt-phone">${
     phone === ''
       ? ''
-      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">末三碼 ${escapeHtml(lastDigits(phone))}</span>`
+      : `<span class="phone-full">${escapeHtml(phone)}</span><span class="phone-tail" aria-hidden="true">電話末三碼 ${escapeHtml(lastDigits(phone))}</span>`
   }</span>`;
   const consultant = options.cell?.(appointment) ?? '';
   const consultantHtml =
@@ -340,6 +340,11 @@ export function backlogGap(state, overdueOnly = false) {
 }
 const sentence = (text) => (text === '' ? '' : `${text}。`);
 
+/** 那一天有沒有門診：手上有那天的時段，或營業時間有開。 */
+const hasClinic = (state, day) =>
+  state.slots.some((slot) => taipeiDate(slot.startsAt) === day) ||
+  followUpDueTimes(state.schedule, day).length > 0;
+
 function dayMessage(state, day, now) {
   if (state.online === true && day <= loadedSince(now))
     return [
@@ -350,23 +355,37 @@ function dayMessage(state, day, now) {
   if (day < taipeiDate(new Date(now).toISOString()))
     return ['這天沒有預約', '這一天已經過了。'];
   // 時段只載入近幾個月的，有沒有開看營業時間。
-  return state.slots.some((slot) => taipeiDate(slot.startsAt) === day) ||
-    followUpDueTimes(state.schedule, day).length > 0
+  return hasClinic(state, day)
     ? ['這天沒有預約', '有客人預約後會出現在這裡。']
     : ['這天沒有門診', '營業時間沒有開這一天；要加開可以到「營業時間」。'];
 }
 
+/** 今天一位都沒有（取消的不算）：橫幅已經寫了，清單不再說一次。 */
+const nothingToday = (state, day) => {
+  const { total, noShow } = todaySummary(state, day);
+  return day === taipeiTodayDate() && total + noShow === 0;
+};
+
 /**
- * 欄名（桌機）、已結束的列、現在線、進行中與未來的列。
+ * 欄名（桌機）、收成一行的已結束、現在線、進行中與未來的列。沒有進行中的就直接展開，
+ * 不讓人多按一次；`endedOpen` 是員工自己按過的，`openId` 是展開中的那一筆。
  * @param {any} state
- * @param {{ day?: string, now?: number, nextId?: string, cell?: (appointment: any) => string }} [options]
+ * @param {{ day?: string, now?: number, nextId?: string, cell?: (appointment: any) => string, endedOpen?: boolean, openId?: string }} [options]
  */
 export function renderToday(
   state,
-  { day = taipeiTodayDate(), now = Date.now(), nextId, cell } = {}
+  {
+    day = taipeiTodayDate(),
+    now = Date.now(),
+    nextId,
+    cell,
+    endedOpen,
+    openId
+  } = {}
 ) {
   const entries = todayEntries(state, day);
   if (entries.length === 0) {
+    if (nothingToday(state, day)) return '';
     const [title, text] = dayMessage(state, day, now);
     return emptyState(title, text);
   }
@@ -383,7 +402,13 @@ export function renderToday(
     });
   const ended = rows.filter(({ key }) => ENDED_KEYS.has(key));
   const active = rows.filter(({ key }) => !ENDED_KEYS.has(key));
-  const parts = ended.map(html);
+  const open =
+    ended.some(({ entry }) => entry.appointment.id === openId) ||
+    (endedOpen ?? active.length === 0);
+  const fold =
+    ended.length === 0
+      ? ''
+      : `<li class="appt-ended"><details data-ended${open ? ' open' : ''}><summary><span>已結束 ${ended.length} 位</span><span class="appt-caret" aria-hidden="true">${icon('chevronDown')}</span></summary><ul class="appt-list">${ended.map(html).join('')}</ul></details></li>`;
   const activeHtml = active.map(html);
   if (day === taipeiTodayDate()) {
     const index = nowLineIndex(
@@ -403,7 +428,7 @@ export function renderToday(
   ]
     .map((name) => `<span>${name}</span>`)
     .join('');
-  return `<div class="appt-head${cell === undefined ? '' : ' has-consultant'}" aria-hidden="true">${heads}</div><ul class="appt-list${cell === undefined ? '' : ' has-consultant'}">${[...parts, ...activeHtml].join('')}</ul>`;
+  return `<div class="appt-head${cell === undefined ? '' : ' has-consultant'}" aria-hidden="true">${heads}</div><ul class="appt-list${cell === undefined ? '' : ' has-consultant'}">${fold}${activeHtml.join('')}</ul>`;
 }
 
 const nowLineHtml = (now) =>
@@ -430,18 +455,26 @@ export function updateNowLine(list, now = Date.now()) {
   return true;
 }
 
-/** 「10 位，看完 2，到了在等 1」；位數不含爽約與取消。 */
-export function todaySummary(state, day = taipeiTodayDate()) {
-  const counted = state.appointments.filter(
-    (item) =>
-      taipeiDate(item.startsAt) === day &&
-      item.status !== 'cancelled' &&
-      item.status !== 'no_show'
-  );
-  const count = (status) =>
-    counted.filter((item) => item.status === status).length;
+/** 這幾筆算幾位：爽約與取消不算進去，爽約另外數。今天頁與本週頁同一個算法。 */
+export function headcount(statuses) {
+  const noShow = statuses.filter((status) => status === 'no_show').length;
   return {
-    total: counted.length,
+    total: statuses.filter((status) => status !== 'cancelled').length - noShow,
+    noShow
+  };
+}
+/** 「，爽約 1」；沒有就不寫。 */
+export const noShowText = (count) =>
+  count > 0 ? `，${APPOINTMENT_STATUS_LABELS.no_show} ${count}` : '';
+
+/** 「10 位，看完 2，到了在等 1，爽約 1」。 */
+export function todaySummary(state, day = taipeiTodayDate()) {
+  const statuses = state.appointments
+    .filter((item) => taipeiDate(item.startsAt) === day)
+    .map(({ status }) => status);
+  const count = (status) => statuses.filter((item) => item === status).length;
+  return {
+    ...headcount(statuses),
     done: count('completed'),
     waiting: count('arrived'),
     available: state.slots.filter(
@@ -467,11 +500,12 @@ export function renderTodaySummary(
     return counts.total === 0
       ? ''
       : `列出 <span id="confirmed-count">${counts.total}</span> 筆（一週前的只列還沒處理完的）${sentence(backlogGap(state))}`;
+  if (nothingToday(state, day)) return updated;
   const open =
     day === taipeiTodayDate() && counts.available > 0
-      ? `，還可約 <span id="available-count">${counts.available}</span> 個時段`
+      ? `，還可約\u00a0<span id="available-count">${counts.available}</span>\u00a0個時段`
       : '';
-  return `<span id="confirmed-count">${counts.total}</span> 位，看完 <span id="completed-count">${counts.done}</span>，到了在等 ${counts.waiting}${open}${updated}`;
+  return `<span id="confirmed-count">${counts.total}</span> 位，看完 <span id="completed-count">${counts.done}</span>，到了在等 ${counts.waiting}${noShowText(counts.noShow)}${open}${updated}`;
 }
 
 // 今天頁的提醒膠囊（#task-list）。每一項都有去處；數量是 0 的不顯示（紅只給過時）。
@@ -573,10 +607,27 @@ const awayText = (start, now) => {
   return `${Math.floor(minutes / 60)} 小時${minutes % 60 === 0 ? '' : ` ${minutes % 60} 分鐘`}後`;
 };
 
+/**
+ * 和「下一位」同一個樣子的橫幅，只給人看、不能按：今天沒有預約、約好了、回診都追完了。
+ * `lead` 是名稱上面那一行，`more` 是線下面那一行（可以沒有）。
+ */
+export const bannerHtml = ({ figure, lead, title, more = '' }) =>
+  `<div class="next-up-open is-banner"><span class="next-up-time"><strong>${escapeHtml(figure)}</strong></span><span class="next-up-body"><span class="next-up-lead">${escapeHtml(lead)}</span><span class="next-up-name">${escapeHtml(title)}</span></span>${more === '' ? '' : `<span class="next-up-meta"><span>${escapeHtml(more)}</span></span>`}</div>`;
+
 export function renderNextUp(state, now = Date.now()) {
   const next = nextUpAppointment(state, now);
-  if (next === undefined || taipeiDate(next.startsAt) !== taipeiDate(now))
-    return '<p class="next-up-empty">今天沒有下一位了。</p>';
+  if (next === undefined || taipeiDate(next.startsAt) !== taipeiDate(now)) {
+    const today = taipeiDate(now);
+    if (!nothingToday(state, today))
+      return '<p class="next-up-empty">今天沒有下一位了。</p>';
+    const { available } = todaySummary(state, today);
+    return bannerHtml({
+      figure: '0 位',
+      lead: dayLabel(new Date(now).toISOString()),
+      title: hasClinic(state, today) ? '今天沒有預約' : '今天沒有門診',
+      more: available > 0 ? `還可約 ${available} 個時段` : ''
+    });
+  }
   const record = patient(state, next.patientId);
   const [, tint, period] = periodOf(next.startsAt);
   // 清單只帶諮詢師編號時，名字從名單找（同 consultant-ui.js）。
@@ -875,16 +926,19 @@ const RECENT_ONLY = {
   self: '只列近 3 天內取消的，更早的請選「已取消」。'
 };
 
-/** 清單只列得出一部分時，說清楚是哪些；只列今天或今天之後的不用說。 */
+/** 沒選狀態、沒打字時只列今天以後的：寫出來，才知道以前的怎麼找。 */
+const FROM_TODAY = '只列今天以後的；要找以前的，請打姓名、電話，或選狀態。';
+
+/** 清單只列得出一部分時，說清楚是哪些；選了「今天」的不用說。 */
 export const searchLimit = (state, filters) =>
   RECENT_ONLY[filters.status] ??
-  (state.online === true &&
-  filters.status !== 'today' &&
-  (filters.upcoming !== true ||
-    filters.status !== 'all' ||
-    filters.query.trim() !== '')
-    ? `這裡查得到一週前到之後的預約；更早的只列還沒處理完的。${sentence(backlogGap(state, filters.status === 'overdue'))}`
-    : '');
+  (filters.upcoming === true &&
+  filters.status === 'all' &&
+  filters.query.trim() === ''
+    ? FROM_TODAY
+    : state.online === true && filters.status !== 'today'
+      ? `這裡查得到一週前到之後的預約；更早的只列還沒處理完的。${sentence(backlogGap(state, filters.status === 'overdue'))}`
+      : '');
 
 export function appointmentPageLabels(page, truncated = false) {
   const status = truncated

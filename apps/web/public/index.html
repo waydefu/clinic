@@ -306,6 +306,7 @@
           正在載入工作臺…
         </div>
         <p id="sync-line" class="sync-line" hidden>
+          <strong id="sync-title" hidden>現在更新不了</strong>
           <span id="sync-text"></span>
           <button id="sync-refresh" class="text-button" type="button">
             重新整理資料
@@ -323,6 +324,9 @@
               <span id="overview-title">今天</span
               ><span id="overview-date" class="heading-date"></span>
             </h2>
+            <button id="today-back" class="today-pick" type="button" hidden>
+              回到今天
+            </button>
             <div class="today-nav">
               <button
                 id="today-prev"
@@ -350,9 +354,6 @@
               >
                 <span data-icon="chevronRight" aria-hidden="true"></span>
               </button>
-              <button id="today-back" class="today-pick" type="button" hidden>
-                回到今天
-              </button>
             </div>
             <a
               class="button button-primary today-create"
@@ -369,7 +370,12 @@
           <p id="task-summary" class="visually-hidden" aria-live="polite">
             目前沒有待辦事項
           </p>
-          <aside id="next-up" class="next-up" aria-labelledby="next-up-heading">
+          <aside
+            id="next-up"
+            class="next-up"
+            aria-labelledby="next-up-heading"
+            hidden
+          >
             <h3 id="next-up-heading" class="visually-hidden">下一位</h3>
           </aside>
           <div id="today-list"></div>
@@ -386,12 +392,12 @@
               <span id="week-title">本週</span
               ><span id="week-range" class="heading-date"></span>
             </h2>
+            <button id="week-today" class="today-pick" type="button" hidden>
+              回到本週
+            </button>
             <div class="today-nav">
               <button id="week-prev" class="today-pick" type="button">
                 <span data-icon="chevronLeft" aria-hidden="true"></span>上一週
-              </button>
-              <button id="week-today" class="today-pick" type="button" hidden>
-                回到本週
               </button>
               <button id="week-next" class="today-pick" type="button">
                 下一週<span data-icon="chevronRight" aria-hidden="true"></span>
@@ -422,9 +428,9 @@
           aria-labelledby="follow-up-heading"
         >
           <div class="section-heading">
-            <h2 id="follow-up-heading">回診</h2>
+            <h2 id="follow-up-heading" tabindex="-1">回診</h2>
           </div>
-          <p id="follow-up-summary" aria-live="polite"></p>
+          <div id="follow-up-summary" aria-live="polite"></div>
           <section
             id="contact-section"
             class="followup-block"
