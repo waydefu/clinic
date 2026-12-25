@@ -18,7 +18,12 @@
 
 #follow-up-summary {
   color: var(--ink-muted);
+}
+
+#follow-up-summary > p {
   margin: 0;
+  overflow-wrap: anywhere;
+  word-break: keep-all;
 }
 
 #follow-up-summary:empty {
@@ -93,7 +98,6 @@
 .contact-today {
   background: var(--surface);
   border-color: var(--amber);
-  margin-inline-start: auto;
 }
 
 .contact-flag {
@@ -127,6 +131,7 @@
 
 .contact-why b {
   color: var(--ink);
+  display: inline-block;
   font-weight: var(--weight-bold);
 }
 
@@ -136,8 +141,8 @@
   color: var(--ink-muted);
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-sm);
-  margin: 0;
+  gap: var(--space-4xs) var(--space-sm);
+  margin: var(--space-4xs) 0 0;
 }
 
 .contact-owner {
@@ -182,6 +187,7 @@
 
 .contact-form {
   justify-content: flex-end;
+  margin-block-start: var(--space-xs);
 }
 
 .contact-form label {
@@ -189,9 +195,22 @@
   gap: var(--space-3xs);
 }
 
-.contact-form .field-error {
-  flex-basis: 100%;
-  margin: 0;
+.contact-when {
+  display: grid;
+  gap: var(--space-3xs);
+}
+
+.contact-form .field-error,
+.followup-form .field-error {
+  color: var(--danger);
+  margin: var(--space-2xs) 0 0;
+}
+
+/* 過了時間還沒處理的：和上面算進件數的分開。 */
+.contact-aside {
+  color: var(--ink-muted);
+  font-weight: var(--weight-bold);
+  margin: var(--space-sm) 0 0;
 }
 
 /* 登錄回診的表單：淡底，不再套一層大圓角外框；欄位排法同設定頁。 */
@@ -241,12 +260,7 @@
   min-width: 0;
 }
 
-/* 月曆（slot-calendar.css）原本往表單內距借寬度；這裡表單有自己的內距，不再往外伸。
-   空白的格子與沒有內容的說明不佔位，月曆下面就不會留一大段空白。 */
-.followup-form .slot-host {
-  margin-inline: 0;
-}
-
+/* 空白的格子與沒有內容的說明不佔位，月曆下面就不會留一大段空白。 */
 .followup-form .follow-up-slot {
   gap: 0;
 }
@@ -323,11 +337,22 @@
     /* 和上面的「誰在追」下拉拉開，手指才不會按錯。 */
     margin-block-start: var(--space-2xs);
   }
+
+  .contact-when {
+    flex: 1 0 100%;
+  }
 }
 
 @container (max-width: 21rem) {
   .contact-acts > [data-contact-outcome] {
     flex: 1 1 calc(50% - var(--space-2xs));
+  }
+}
+
+/* 多了「約回診」一行放不下五顆：第一行三顆、第二行兩顆，都排滿寬度。 */
+@container (21rem < width <= 34rem) {
+  .contact-acts:has([data-contact-outcome='book']) > [data-contact-outcome] {
+    flex: 1 1 calc(33% - var(--space-2xs));
   }
 }
 

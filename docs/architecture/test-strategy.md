@@ -47,11 +47,11 @@ C1～C6 slice 取得 deployment authority 之後才有意義。
 | --- | --- |
 | `e2e-auth-rbac` | delegated-deletion.spec.ts、role-maintenance-responsive.spec.ts、business-tab.spec.ts、business-boot-race.spec.ts、business-step-up.spec.ts、settings-pages.spec.ts、calendar-pilot-correction.spec.ts、workbench-followup.spec.ts |
 | `e2e-appointments` | reauth-totp-dialog.spec.ts、legacy-login-flash.spec.ts、signin.spec.ts、week-calendar.spec.ts、workbench-booking.spec.ts、workbench-lifecycle.spec.ts |
-| `e2e-patient-portal` | clinic-announcement.spec.ts、clinic-site.spec.ts、internal-test-booking.spec.ts、booking-polish-w12.spec.ts、patient-booking.spec.ts、privacy-policy.spec.ts、public-404-recovery.spec.ts |
+| `e2e-patient-portal` | clinic-announcement.spec.ts、clinic-site.spec.ts、internal-test-booking.spec.ts、booking-page-2026-12-25.spec.ts、booking-polish-w12.spec.ts、patient-booking.spec.ts、privacy-policy.spec.ts、public-404-recovery.spec.ts |
 | `e2e-mobile` | mobile-layout.spec.ts、responsive.spec.ts |
 | `e2e-phone` | phone-matrix.spec.ts |
 | `e2e-accessibility` | accessibility.spec.ts、manual-accessibility-preconditions.spec.ts、no-script.spec.ts、evidence-themes-axe.spec.ts |
-| `e2e-ui` | affordance.spec.ts、performance.spec.ts、theme.spec.ts、typography.spec.ts、ui-redesign.spec.ts、workbench-polish-w12.spec.ts、workbench-shell.spec.ts、evidence-surfaces.spec.ts |
+| `e2e-ui` | affordance.spec.ts、performance.spec.ts、theme.spec.ts、typography.spec.ts、ui-redesign.spec.ts、workbench-polish-w12.spec.ts、workbench-shell.spec.ts、workbench-glance.spec.ts、evidence-surfaces.spec.ts |
 
 案例數不在策略文件硬編碼。分組成員的唯一真實來源是
 `scripts/e2e-groups.mjs`；案例數與通過狀態須查同一 commit 的 CI。2026-08-04 的

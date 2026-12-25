@@ -4,6 +4,7 @@ import { initialState } from '../../apps/web/public/modules/state-schema.js';
 
 import {
   chooseNationality,
+  expandReschedule,
   fillBirthDate,
   openPatientRescheduleControls,
   submitBooking
@@ -120,6 +121,10 @@ test.describe('工作臺手機版版面', () => {
     await page.locator('#appointment-status-filter').selectOption('all');
     const card = page.locator('[data-appointment-card]').first();
     await expect(card).toBeVisible();
+
+    // 按「看這一筆」過來時那一筆已經打開；先收起來量平常的一列。
+    await card.locator('button.appt-open').click();
+    await expect(card).not.toHaveClass(/is-open/);
 
     // 手機一筆只有三行：姓名＋末三碼｜狀態；日期時間｜打開；看什麼。
     const rowHeight = (await card.boundingBox())?.height ?? 0;
@@ -356,6 +361,7 @@ test.describe('改期表面在 360 與 390 不溢位', () => {
     test(`/booking 自助改期在 ${width}px 不產生水平捲軸`, async ({ page }) => {
       await page.setViewportSize({ width, height: 800 });
       await openPatientRescheduleControls(page);
+      await expandReschedule(page);
       await expect(
         page.getByRole('heading', { name: '查詢／取消回診' })
       ).toBeVisible();
@@ -608,7 +614,7 @@ test.describe('患者預約頁手機版', () => {
 
   // 畫面驗收 12/18：360 寬字放大兩倍時摘要出現以「·」開頭的行，日期拆成「2026年12／
   // 月18日 星／期五」。
-  test('字放大兩倍：第三步摘要的「·」不在行首，日期小塊不拆開', async ({
+  test('字放大兩倍：第三步摘要的「·」「・」不在行首，日期小塊不拆開', async ({
     page
   }) => {
     await page.setViewportSize({ width: 360, height: 800 });
@@ -632,7 +638,7 @@ test.describe('患者預約頁手機版', () => {
         for (let node = walker.nextNode(); node; node = walker.nextNode()) {
           const text = node.textContent!;
           for (let at = 1; at < text.length; at += 1) {
-            if (text[at] !== '·') continue;
+            if (!'·・'.includes(text[at]!)) continue;
             let before = at - 1;
             while (before > 0 && /\s/u.test(text[before]!)) before -= 1;
             if (top(node, at) !== top(node, before)) dotsAtLineStart += 1;
@@ -678,7 +684,7 @@ test.describe('患者預約頁手機版', () => {
         })
       );
     await expect
-      .poll(() => lines('.service-choice-compact strong'))
+      .poll(() => lines('[data-booking-type] strong'))
       .toEqual([1, 1]);
     expect(await lines('.patient-footer .phone-number')).toEqual([1, 1]);
     expect(await pageOverflow(page)).toBeLessThanOrEqual(1);

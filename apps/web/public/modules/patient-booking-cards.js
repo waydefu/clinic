@@ -39,7 +39,7 @@ export function returnInviteHtml({ maskedName = '已確認身分', followUpDueAt
 // state 未給（資料還沒載入）時不列改期時段；canManage 為 false 表示沒有可用的線上身分。
 export function managedCardHtml(
   appointment,
-  { code, state, canManage, busy, nowMs }
+  { code, state, canManage, busy, picking = false, nowMs }
 ) {
   const id = escapeHtml(appointment.id);
   const eligibility = patientCancellationEligibility(appointment, nowMs);
@@ -56,16 +56,15 @@ export function managedCardHtml(
     eligibility.allowed && canManage && state !== undefined
       ? patientRescheduleTargets(state, appointment, nowMs)
       : [];
-  const rescheduleAction =
-    targets.length > 0
-      ? `<div class="booking-lookup-reschedule"><label>改期時段<select name="targetSlotId" data-managed-reschedule-slot="${id}" ${pending}><option value="">請選擇新時段</option>${targets
-          .map(
-            (slot) =>
-              `<option value="${escapeHtml(slot.id)}" data-at="${escapeHtml(slot.startsAt)}">${fullWhen(slot.startsAt)}</option>`
-          )
-          .join(
-            ''
-          )}</select></label><button class="button button-secondary" type="button" data-managed-reschedule="${id}" ${pending}>改期</button></div>`
+  // 選新時段用第二步同一套月曆（patient-managed-actions.js 畫進去）；挑選時先收起取消鍵，
+  // 免得按錯。送出中不能再挑，只留停用的按鈕。
+  const choosing = picking && !busy && targets.length > 0;
+  const toggle = (label) =>
+    `<button class="button button-secondary" type="button" data-managed-reschedule="${id}" aria-expanded="${choosing}" ${pending}>${label}</button>`;
+  const rescheduleAction = choosing
+    ? `<div class="booking-lookup-reschedule" data-managed-reschedule-slot="${id}"><h3 tabindex="-1">改到什麼時候？</h3><div class="patient-slot-months" role="tablist" aria-label="可以改的月份"></div><div class="patient-slot-dates" role="tablist" aria-label="可以改的日期"></div><p class="slot-day"></p><div class="patient-slot-list"></div>${toggle('返回')}</div>`
+    : targets.length > 0
+      ? toggle('改期')
       : // 先說清楚，免得想改期的人先取消而失去名額。時段讀取失敗時清單是空的，
         // 不能說「沒有時段」；真的額滿時清單裡仍有已占用的時段。
         eligibility.allowed && canManage && state?.slots.length > 0
@@ -80,5 +79,5 @@ export function managedCardHtml(
   ]
     .filter(Boolean)
     .join(' · ');
-  return `<article class="booking-lookup-card">${who}<div class="booking-lookup-card-heading"><strong>${fullWhen(appointment.startsAt)}</strong><span class="status-chip status-${escapeHtml(appointment.status)}">${escapeHtml(statusLabel(appointment.status))}</span></div><span>${escapeHtml(kindItem)}</span><span class="code">${escapeHtml(code)}</span>${rescheduleAction}${cancelAction}</article>`;
+  return `<article class="booking-lookup-card">${who}<div class="booking-lookup-card-heading"><strong>${fullWhen(appointment.startsAt)}</strong><span class="status-chip status-${escapeHtml(appointment.status)}">${escapeHtml(statusLabel(appointment.status))}</span></div><span>${escapeHtml(kindItem)}</span><span class="code">${escapeHtml(code)}</span>${rescheduleAction}${choosing ? '' : cancelAction}</article>`;
 }

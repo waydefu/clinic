@@ -23,9 +23,13 @@ test.describe('readable operational typography', () => {
       'font-size',
       '17px'
     );
-    await expect(
-      page.locator('.booking-panel-heading > p:last-child').first()
-    ).toHaveCSS('font-size', '17px');
+    // 看診項目那句說明改寫在卡片上（「選時段」），量卡片與下方說明（2026-12-25）。
+    for (const text of [
+      page.locator('#patient-services .service-go').first(),
+      page.locator('.booking-service-hint')
+    ]) {
+      await expect(text).toHaveCSS('font-size', '17px');
+    }
     await expect(page.locator('#patient-birth-hint')).toHaveCSS(
       'font-size',
       '17px'

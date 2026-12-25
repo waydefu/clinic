@@ -11,6 +11,7 @@ import { expect, test } from './support/test';
 import {
   chooseNationality,
   createPatientInitialBooking,
+  expandReschedule,
   fillBirthDate,
   lookupBooking,
   makeLatestBookingSelfCancellable
@@ -32,6 +33,7 @@ import {
   type Viewport
 } from './support/phone-matrix';
 import {
+  clickDelete,
   STORAGE_KEY,
   createBooking,
   login,
@@ -272,7 +274,7 @@ const booking: Surface = {
         await page.locator('#patient-services [data-service]').first().click();
       },
       anchor: (page) =>
-        page.locator('#patient-slots').getByText('目前沒有可預約時段')
+        page.locator('#patient-slots').getByText('目前沒有可以約的時間')
     },
     {
       id: 'maintenance',
@@ -305,8 +307,12 @@ const booking: Surface = {
       enter: async (page) => {
         await page.locator('#booking-management-close').click();
         await lookupBooking(page, PATIENT);
+        await expandReschedule(page);
       },
-      anchor: (page) => page.locator('[data-managed-reschedule-slot]')
+      anchor: (page) => page.locator('[data-managed-reschedule-slot]'),
+      leave: async (page) => {
+        await page.getByRole('button', { name: '返回', exact: true }).click();
+      }
     },
     {
       id: 'cancel-confirm',
@@ -454,9 +460,7 @@ const workbench: Surface = {
     {
       id: 'confirm-dialog',
       enter: async (page) => {
-        await firstCard(page)
-          .locator('[data-appointment-action="delete"]')
-          .click();
+        await clickDelete(firstCard(page));
       },
       anchor: (page) => page.locator('dialog.confirm-dialog'),
       leave: async (page) => {
@@ -1327,11 +1331,11 @@ test('找預約的列、改期、刪除確認：同一天只有一種寫法', as
 
   await openCard(card);
   await card.locator('[data-card-reschedule]').click();
-  await expect(card.locator('.slot-host-title')).toHaveText(
-    `改期：原本是 ${when}`
-  );
+  await expect(
+    card.locator('[data-reschedule-form] .appt-panel-who')
+  ).toHaveText(`改期，原本是：陳小安 ${when}`);
   await card.locator('[data-reschedule-form] [data-card-panel-close]').click();
-  await card.locator('[data-appointment-action="delete"]').click();
+  await clickDelete(card);
   await expect(page.locator('dialog.confirm-dialog')).toContainText(
     `陳小安 ${when}`
   );

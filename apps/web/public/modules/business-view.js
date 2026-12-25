@@ -25,8 +25,7 @@ const CANCEL_REASONS = [
 
 const COMPLETENESS_LABELS = Object.freeze({
   complete: '完整',
-  partial: '部分完整',
-  unknown: '未知'
+  partial: '部分完整'
 });
 const USAGE_LABELS = Object.freeze({
   used: '這個月有使用',
@@ -279,21 +278,19 @@ export async function requestBusinessApi(
           throw error;
         });
   if (!response.ok) {
-    let errorBody = raw;
+    let parsed = raw;
     if (typeof raw === 'string') {
       try {
-        errorBody = JSON.parse(raw || '{}');
+        parsed = JSON.parse(raw);
       } catch {
-        errorBody = {};
+        parsed = {};
       }
     }
-    const error = new Error(errorBody?.error?.message ?? '目前無法完成操作。');
-    Object.assign(error, {
-      status: response.status,
-      code: errorBody?.error?.code
-    });
+    const { message, code } = parsed?.error ?? {};
+    const error = new Error(message ?? '目前無法完成操作。');
+    Object.assign(error, { status: response.status, code });
     // 伺服器不收這個再驗證 token：通知日曆端橋接丟掉沿用中的那一份。
-    if (errorBody?.error?.code === 'AUTHENTICATION_REQUIRED')
+    if (code === 'AUTHENTICATION_REQUIRED')
       target?.dispatchEvent(customEvent('beauessence:reauth-discard', {}));
     throw error;
   }
@@ -358,12 +355,9 @@ const submitButton = (label, kind = 'primary') =>
   button(label, `button button-${kind}`, 'submit');
 
 function makeField(labelText, control, hint) {
-  const label = element('label');
-  label.append(document.createTextNode(labelText), control);
-  if (hint) {
-    const note = element('span', 'section-description', hint);
-    label.append(note);
-  }
+  const label = element('label', '', labelText);
+  label.append(control);
+  if (hint) label.append(element('span', 'section-description', hint));
   return label;
 }
 
@@ -387,10 +381,10 @@ const evidenceInput = () =>
   input('text', 'evidenceRef', { autocomplete: 'off' });
 
 // 證據編號是使用者自己的文件編號，不是系統代碼。
-const EVIDENCE_LABEL = '證據編號（收據或簽收單上的編號）';
+const evidenceLabel = (prefix, control) =>
+  makeField(`${prefix}證據編號`, control, '收據或簽收單上的編號。');
 
-const holdLabel = (p) =>
-  p.legalHold ? '法律保全：已設定' : '法律保全：未設定';
+const holdLabel = (p) => `法律保全：${p.legalHold ? '已' : '未'}設定`;
 
 // 清單裡的一張卡（患者或合作終止個案）。標題只用給的顯示文字；沒有就用 title
 // （ADR-0010：封存清單不顯示姓名或代碼）。
@@ -457,7 +451,7 @@ function monthStatus(data) {
   ]) {
     const item = element('div');
     item.append(
-      element('span', 'st-figure', String(value)),
+      element('span', 'st-figure', value),
       element('span', '', caption)
     );
     figures.append(item);
@@ -855,7 +849,7 @@ export function initializeBusinessView({
   exportField.append(
     makeField('已簽收的匯出（只列最近 10 筆）', recentExports)
   );
-  const evidenceField = makeField(`人工核對${EVIDENCE_LABEL}`, evidenceRef);
+  const evidenceField = evidenceLabel('人工核對', evidenceRef);
   const acknowledgmentSubmit = submitButton('重新登入並記錄確認');
   const acknowledgmentForm = formOf(
     makeField('確認項目', receiptKind),
@@ -954,9 +948,13 @@ export function initializeBusinessView({
     const preview = element('p', 'result-summary');
     launchDate.addEventListener('input', () => {
       const day = launchDate.value;
+      const same =
+        day === data.formalLaunch.launchDate ? '和現在的日期相同。' : '';
+      launchDate.setCustomValidity(same);
       preview.textContent =
-        day &&
-        `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。${Date.parse(taipeiTodayDate()) - Date.parse(day) > 30 * 86400000 ? '這是 30 天以前的日期，請再看一次年和月。' : ''}`;
+        same ||
+        (day &&
+          `尾款最早 ${monthAfter(day)} 可確認，維護費從${data.policyVersion === 'BD-POLICY-2026-11-24' ? ` ${day} ` : '確認尾款的隔天'}起算。${Date.parse(taipeiTodayDate()) - Date.parse(day) > 30 * 86400000 ? '這是 30 天以前的日期，請再看一次年和月。' : ''}`);
     });
     return [launchDate, makeField(label, launchDate, hint), preview];
   }
@@ -1023,7 +1021,7 @@ export function initializeBusinessView({
             '重新登入並確認正式上線日',
             'formal_launch',
             'formal_launch/acknowledgements',
-            [...dateNodes, makeField(EVIDENCE_LABEL, evidenceRef)],
+            [...dateNodes, evidenceLabel('', evidenceRef)],
             () => ({
               expectedVersion: data.revision,
               evidenceRef: evidenceRef.value,
@@ -1065,7 +1063,7 @@ export function initializeBusinessView({
             '重新登入並確認尾款',
             'final_payment',
             'final_payment/acknowledgements',
-            [makeField(`尾款${EVIDENCE_LABEL}`, evidenceRef)],
+            [evidenceLabel('尾款', evidenceRef)],
             () => ({
               expectedVersion: data.revision,
               evidenceRef: evidenceRef.value
@@ -1113,6 +1111,7 @@ export function initializeBusinessView({
     download.dataset.exportDownload = '';
     const revoke = button('撤銷匯出', 'button button-danger-outline');
     revoke.dataset.exportRevoke = '';
+    const path = `exports/${encodeURIComponent(job.exportId)}`;
     actions.append(refresh, download, revoke);
     card.append(heading, state, summary, verify, actions);
     const relabel = (label) => {
@@ -1129,8 +1128,7 @@ export function initializeBusinessView({
     refresh.addEventListener('click', async () => {
       refresh.disabled = true;
       try {
-        const next = await api(`exports/${encodeURIComponent(job.exportId)}`);
-        Object.assign(job, next);
+        Object.assign(job, await api(path));
         state.hidden = verify.hidden = false;
         refresh.textContent = '查詢狀態';
         updateExportCard(card, job);
@@ -1151,7 +1149,7 @@ export function initializeBusinessView({
       try {
         // 新模式下載也要驗證碼；舊模式照舊直接下載。
         const fetchCsv = () =>
-          api(`exports/${encodeURIComponent(job.exportId)}/download`, {
+          api(`${path}/download`, {
             responseType: 'text',
             signal: controller.signal
           });
@@ -1179,9 +1177,8 @@ export function initializeBusinessView({
         anchor.click();
         anchor.remove();
         globalThis.setTimeout(() => URL.revokeObjectURL(objectUrl), 0);
-        const remaining = Math.max(0, job.downloadsRemaining - 1);
-        job.downloadsRemaining = remaining;
-        if (remaining === 0) job.status = 'exhausted';
+        job.downloadsRemaining = Math.max(0, job.downloadsRemaining - 1);
+        if (!job.downloadsRemaining) job.status = 'exhausted';
         updateExportCard(card, job);
         setStatus('CSV 已下載。', 'success');
       } catch (error) {
@@ -1193,12 +1190,11 @@ export function initializeBusinessView({
       }
     });
     revoke.addEventListener('click', async () => {
-      const revokeBody = {};
       const revoked = await runWrite(
         revoke,
         `export-revoke-${job.exportId}`,
-        `exports/${encodeURIComponent(job.exportId)}/revoke`,
-        revokeBody
+        `${path}/revoke`,
+        {}
       );
       if (revoked) {
         Object.assign(job, { status: 'revoked', downloadsRemaining: 0 });
@@ -1383,13 +1379,10 @@ export function initializeBusinessView({
   });
 
   const deleteReason = reasonSelect('reasonCode');
-  const confirmationLabel = element('label');
+  const confirmationLabel = element('label', '', '我確認永久刪除此患者資料');
   confirmation = input('checkbox', 'confirmed');
   confirmation.required = false;
-  confirmationLabel.append(
-    confirmation,
-    document.createTextNode('我確認永久刪除此患者資料')
-  );
+  confirmationLabel.prepend(confirmation);
   const deleteSubmit = submitButton('重新登入並永久刪除', 'danger-outline');
   const deleteForm = formOf(
     element('h4', '', '永久刪除（無法復原）'),
@@ -1483,21 +1476,19 @@ export function initializeBusinessView({
         )
       );
       data.candidates.forEach((c, index) => {
-        const when = `封存時間 ${dateLabel(c.archivedAt)}`;
+        const label = `候選 ${index + 1}`;
+        const when = `封存時間：${dateLabel(c.archivedAt)}`;
         identityOutput.append(
           listCard(
             c,
-            [`封存時間：${dateLabel(c.archivedAt)}`, holdLabel(c)],
+            [when, holdLabel(c)],
             '選用此候選',
             () => {
-              archivedCandidate = {
-                patientId: c.patientId,
-                label: `候選 ${index + 1}`
-              };
-              identityCandidate.textContent = `已選候選 ${index + 1}（${when}）`;
+              archivedCandidate = { patientId: c.patientId, label };
+              identityCandidate.textContent = `已選${label}（${when}）`;
               identitySubmit.focus();
             },
-            `候選 ${index + 1}`
+            label
           )
         );
       });
@@ -1780,10 +1771,8 @@ export function initializeBusinessView({
 
   const updateAcknowledgementFields = () => {
     const dataReturn = receiptKind.value === 'data_return';
-    exportField.hidden = !dataReturn;
-    recentExports.disabled = !dataReturn;
-    evidenceField.hidden = dataReturn;
-    evidenceRef.disabled = dataReturn;
+    exportField.hidden = recentExports.disabled = !dataReturn;
+    evidenceField.hidden = evidenceRef.disabled = dataReturn;
   };
   const exportReads = createLatestGuard();
   async function loadRecentExports() {
@@ -1944,16 +1933,13 @@ export function initializeBusinessView({
     }
     stopPending();
   };
-  const removeViewListeners = () => {
+  const disposeView = () => {
     target.removeEventListener(
       'beauessence:workbench-access-change',
       onAccessChange
     );
     target.removeEventListener('hashchange', onHashChange);
     target.removeEventListener('pagehide', onPageHide);
-  };
-  const disposeView = () => {
-    removeViewListeners();
     if (disposed) return false;
     disposed = true;
     stopPending();

@@ -9,6 +9,12 @@
 .consultant-row.is-muted {
   color: var(--ink-muted);
 }
+.consultant-label {
+  display: block;
+  color: var(--ink-muted);
+  font-size: var(--text-body);
+  white-space: nowrap;
+}
 .consultant-status {
   display: block;
   color: var(--ink-muted);

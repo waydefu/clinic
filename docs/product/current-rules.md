@@ -179,6 +179,7 @@
 ### 要填的資料
 
 - **收哪些**：姓名、電話、生日的月和日、國籍（本國或外國）。不收出生年、身分證、護照、LINE ID、性別、從哪裡知道診所、有沒有帶健保卡。（[2026-09-22 owner scope overlay](phase-1-decision-register.md#2026-09-22-owner-scope-overlay不修改既有-d-series-狀態)、[Current synthetic patient identi…](phase-1-decision-register.md#current-synthetic-patient-identity-scope---2026-07-27)）
+- **順序**：姓名、國籍、聯絡電話、生日。先選國籍，因為電話怎麼填要看國籍。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **本國電話**：國籍選本國的，只收 09 開頭的 10 碼手機號碼，不能用市話。客人自己約與員工代約都一樣；只管新建立與之後修改的資料。（[PHONE-FORMAT-2026-12-14](phase-1-decision-register.md#phone-format-2026-12-14本國手機格式)）
 - **外國電話**：國籍選外國的，收 8 到 20 碼，可以有 + - ( ) 與空格，並提示對方填含國碼、聯絡得到的電話。（[PHONE-FORMAT-2026-12-14](phase-1-decision-register.md#phone-format-2026-12-14本國手機格式)）
 - **輸入細節**：電話可以打空格與「-」，系統只比對數字（待確認）；國籍維持必填（待確認）。（[PHONE-FORMAT-2026-12-14](phase-1-decision-register.md#phone-format-2026-12-14本國手機格式)）
@@ -206,13 +207,14 @@
 ### 取消、改期與爽約
 
 - **客人自己取消或改期**：到預約當天早上 10:00 為止，之後要打電話。（[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)、[IP-001 internal-preproduction an…](phase-1-decision-register.md#ip-001-internal-preproduction-and-internal-test-route--2026-09-13)、[WP-B1～B11 signed internal-prepro…](phase-1-decision-register.md#wp-b1b11-signed-internal-preproduction-decisions--2026-09-15)、[Owner answers to the 39-question…](phase-1-decision-register.md#owner-answers-to-the-39-question-decision-list---2026-08-16)）
+- **自己改期怎麼選**：查到預約後按「改期」，用和第二步同一套月曆；點時段會先跳確認框，按「確認改期」才會改。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **過了 10:00**：由員工人工處理，要寫原因並留紀錄（暫行）。（[IP-001 internal-preproduction an…](phase-1-decision-register.md#ip-001-internal-preproduction-and-internal-test-route--2026-09-13)）
 - **沒來的客人**：只記錄，不會自動限制之後的預約。要不要限制，上線前的法規確認時一併決定（待確認）。（[PHASE1-DECISIONS-2026-12-01](phase-1-decision-register.md#phase1-decisions-2026-12-01-第一期員工邏輯告知告警與-rc-包去留)、[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)）
 - **費用**：第一期不收取消或爽約的費用；正式收費與否另議（待定）。（[APPROVAL-RC-2026-11-14](phase-1-decision-register.md#approval-rc-2026-11-14rc-第一批-9-項決定)、[IP-001 internal-preproduction an…](phase-1-decision-register.md#ip-001-internal-preproduction-and-internal-test-route--2026-09-13)）
 
 ### 預約完成頁
 
-- **主要資訊**：日期時間放大，當作最重要的內容。不放英文小標、「提前十分鐘到櫃台」那句，也不放掛號別、療程與預約末碼那一行。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
+- **主要資訊**：日期時間放大，當作最重要的內容。不放英文小標、「提前十分鐘到櫃台」那句，也不放預約末碼；寫出約的項目，例如「初診・止鼾」。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **加入行事曆**：只有「加入 Google 日曆」一顆按鈕；客人自己的行事曆只標開始時間。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)、[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)）
 - **手機差別**：Android 先開 Google 日曆 App，沒有 App 就留在原頁顯示一行提醒，不開商店也不開網頁版。iPhone 開 Google 日曆，沒有 App 時開網頁版。（[DEMO-FOLLOWUP-2026-12-15](phase-1-decision-register.md#demo-followup-2026-12-15演示需求的後續答覆諮詢師google-日曆-app到診確認框敏感操作驗證)、[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **提醒怎麼寫**：寫成「加入行事曆，就會由行事曆提醒到診」，不能說系統會提醒。系統不發 LINE 或簡訊提醒。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)、[PRODUCT-DIRECTION-2026-12-15](phase-1-decision-register.md#product-direction-2026-12-15第一期的定位設計標準與文件瘦身)）
@@ -220,6 +222,10 @@
 ### 預約頁的畫面
 
 - **手機的步驟**：第 2、3 步顯示精簡的「第 2 步，共 3 步」。（[PHASE1-ART-STANDARD-2026-12-02](phase-1-decision-register.md#phase1-art-standard-2026-12-02美術與版面標準重訂舊美術技能刪除手機版細項)、[PHASE1-FIX-PLAN-DECISIONS-2026-12-02](phase-1-decision-register.md#phase1-fix-plan-decisions-2026-12-02122-修補規劃-d1d13)）
+- **按鈕高度**：時段、日期、送出、查詢、重試、打電話、確認這類主要動作至少 56px 高，只限預約頁。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
+- **沒有時段**：寫「目前沒有可以約的時間，請來電」，下面放打電話按鈕，不重複說。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
+- **讀不到時段**：標題「現在讀不到可以約的時間」，請客人按「重試」或打電話；沒有網路時請客人連上後再重試。「重試」是主要按鈕。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
+- **送出時太多人**：第一次送出就被擋，確定沒有建立預約時，說「請稍後再試」；之前那次送出結果不明的，仍說無法確認有沒有建立。（[PATIENT-BOOKING-2026-12-25](phase-1-decision-register.md#patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置)）
 - **選時段那一步**：不放時段規則說明，也不放「目前選擇」提示框。（[C1-W12-FOLLOWUP-2026-12-06](phase-1-decision-register.md#c1-w12-followup-2026-12-06-126-窗口後的介面決定)）
 - **先拿掉的醫療廣告用語**：頁尾標語，以及給搜尋引擎看的「止鼾是非侵入性治療」，等診所或法律專業確認後才能放回（待確認）。給搜尋引擎看的服務項目也不寫「醫學美容」。（[PHASE1-AUDIT-GOVERNANCE-2026-12-07](phase-1-decision-register.md#phase1-audit-governance-2026-12-07全面稽核後的負責人決定自行合併github-身分交付範圍)、[2026-10-25 官網卡片質感、換頁接續、圖片淡入、每頁獨立…](phase-1-decision-register.md#2026-10-25-官網卡片質感換頁接續圖片淡入每頁獨立標題與官方社群配色)）
 - **送出逾時後重送**：重新整理頁面再送，也認得出是同一張單；客人的瀏覽器只留不含填寫內容的識別值，保留 5 分鐘。最晚 2026-12-30 前做完。（[SHORTCUT-LEDGER-2026-12-13](phase-1-decision-register.md#shortcut-ledger-2026-12-13shortcut-台帳全部在-2026-12-30-前結清)）
@@ -228,6 +234,9 @@
 
 ### 今天的預約與清單
 
+- **已結束的收成一行**：今天頁把已經結束的預約收成一行「已結束 N 位」，按了才展開；沒有進行中的預約時直接展開。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
+- **人數怎麼算**：今天頁與本週頁同一個算法：爽約與取消不算進位數，爽約另外標「爽約 N」。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
+- **橫幅與更新不了**：今天沒有預約（或沒有門診）、約好了、回診都追完了，用同一種橫幅寫，不能按。讀不到新資料時用紅框寫「現在更新不了」和這是幾點的資料，並留「重新整理資料」。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **顯示全名與完整手機**：預約相關清單顯示客人全名與完整手機，不遮；初診列印頁與建立預約表單也顯示完整手機。通知列的手機照舊遮住。目前只適用測試環境的假資料。（[STAFF-LIST-PATIENT-DISPLAY-2026-11-23](phase-1-decision-register.md#staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機)、[PATIENT-LOOKUP-RESULT-DISPLAY-2026-12-09](phase-1-decision-register.md#patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示)）
 - **不顯示預約末碼**：櫃台與主管都看不到預約末碼，只留給開發維運查問題。（[DEMO-REQUESTS-2026-12-14](phase-1-decision-register.md#demo-requests-2026-12-14演示提出的預約頁工作臺日曆需求與五項決定)）
 - **每頁筆數**：預約清單每頁最多 50 筆，往下再載；還沒載完時顯示「至少 N 筆」。（[2026-11-04：INGRESS K6 與 LIST 清單契約](phase-1-decision-register.md#2026-11-04ingress-k6-與-list-清單契約)）
@@ -263,6 +272,7 @@
 
 ### 刪除預約
 
+- **按鈕放在哪裡**：「刪除紀錄」收在預約卡片的「更多」裡，不和「取消預約」排在一起。（[UI-RESCORE-WORKBENCH-2026-12-25](phase-1-decision-register.md#ui-rescore-workbench-2026-12-25重新評分後的修正工作臺)）
 - **誰可以刪**：只有主管與維護者，櫃台不行。維護者不能永久刪除病人資料之後，刪單筆預約是否照舊可以（待確認）。員工驗證切換到新模式後，刪除要輸入驗證碼。（[OWNER-ANSWERS-2026-12-17](phase-1-decision-register.md#owner-answers-2026-12-17工作臺改版要用到的八條規則)、[STAFF-STEP-UP-2026-12-17](phase-1-decision-register.md#staff-step-up-2026-12-17登入只用-google敏感操作由後端檢查驗證碼)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 - **要選原因**：原因只有重複紀錄、病人錯誤、建立錯誤三種。預約刪除後，稽核紀錄仍保留。（[Owner build directions, formal a…](phase-1-decision-register.md#owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24)、[D-006 identity, security and aud…](phase-1-decision-register.md#d-006-identity-security-and-audit-boundary-approved---2026-07-28)、[OWNER-CONFIRM-2026-12-23](phase-1-decision-register.md#owner-confirm-2026-12-23現行規則頁同步檢查與五項確認)）
 
@@ -858,6 +868,7 @@ d7923fd6bf27 owner-answers-to-the-2026-07-27-requirements-questionnaire
 5ddd9381bfb0 owner-build-directions-formal-audit-deferred-to-go-live---2026-07-24
 5c8b8e08e0cb owner-confirm-2026-12-23現行規則頁同步檢查與五項確認
 d2c7617bbde7 owner-s1s4-2026-12-09驗收後工程-s1s4-的待決事項-o1o13
+8bb3f1b56452 patient-booking-2026-12-25-客人預約頁沒有時段讀不到時段完成頁按鈕高度與國籍位置
 8a96bc6b0592 patient-identity-fields-in-the-preview---2026-07-21--historical-superseded
 23e4617a289d patient-lookup-result-display-2026-12-09患者查詢結果先顯示遮罩姓名與回診指示
 0e79184c600d perf-business-tab-2026-12-23商務桶放寬到-15-kib
@@ -910,6 +921,7 @@ f63f7273db11 synthetic-front-desk-capability-baseline---2026-07-25
 65d099dfc3e5 synthetic-online-preview-authority---2026-07-21-deployment-status-updated-2026-07-27
 4bba780c803d test-only-authority---2026-07-20
 05132eb45569 ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核
+27e112d54e85 ui-rescore-workbench-2026-12-25重新評分後的修正工作臺
 d57ae8d5ed3a visit-transition-timing-2026-12-02爽約到診的時間規則與月報維護費
 e373ba8c0d12 w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認
 1b9ac1786fea web-build-profile-2026-12-08網頁建置加-web_build_profileproduction-產物不得含合成模式

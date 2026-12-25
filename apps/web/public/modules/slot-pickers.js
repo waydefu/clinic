@@ -103,11 +103,6 @@ function mountReschedule(ctx, form, appointmentId) {
   const appointment = ctx.state.appointments.find(
     (item) => item.id === appointmentId
   );
-  form.querySelector('.slot-host-title')?.remove();
-  const heading = document.createElement('p');
-  heading.className = 'slot-host-title';
-  heading.textContent = `改期：原本是 ${slotWhen(appointment.startsAt)}`;
-  host.before(heading);
   mountSlotCalendar(host, {
     ...slotSource(ctx, appointment.bookingKind),
     onSelect: (slotId) => {

@@ -69,7 +69,7 @@ test.describe('填表', () => {
     await page.keyboard.press('Enter');
 
     await expect(page.locator('#booking-done')).toContainText(
-      '已約好：合成客人甲'
+      /約好了，.+合成客人甲/
     );
     expect(bookings(server)).toHaveLength(1);
     expect(bookings(server)[0]!.body).toMatchObject({
@@ -214,7 +214,7 @@ test.describe('回診', () => {
     await fillVisit(page);
     await submit(page).click();
     await expect(page.locator('#booking-done')).toContainText(
-      /已約好：合成客人早 .+ 回診/
+      /約好了，.+合成客人早.*回診/
     );
     const sent = bookings(server)[0]!.body;
     expect(sent).toMatchObject({

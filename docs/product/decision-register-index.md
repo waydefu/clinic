@@ -6,6 +6,7 @@
 
 | 段落 | 日期 | Status |
 | --- | --- | --- |
+| UI-RESCORE-WORKBENCH-2026-12-25：重新評分後的修正（工作臺） | 2026-12-25 | approved |
 | UI-RESCORE-FIXES-2026-12-25：三個畫面重新評分後的修正（日曆審核） | 2026-12-25 | approved |
 | NO-SHOW-SPLIT-2026-12-23：「未到」由系統看時間顯示，「爽約」由櫃台確認 | 2026-12-23 | approved |
 | IDENTITY-REVIEW-EXITS-2026-12-23：「待櫃台確認」加「不是同一人」「舊資料已刪除」 | 2026-12-23 | approved |
@@ -133,4 +134,5 @@
 | C1-WINDOW-FOLLOWUP-2026-12-01 匯出櫃台備註、國定假日休診、合成終止案 | 2026-12-01 | approved |
 | C1-W12-FOLLOWUP-2026-12-06 12/6 窗口後的介面決定 | 2026-12-06 | approved |
 | BUSINESS-CORRECTIONS-2026-12-23 上線日可更正、終止通知可取消、返還收據可登記多份 | 2026-12-23 | approved |
+| PATIENT-BOOKING-2026-12-25 客人預約頁：沒有時段、讀不到時段、完成頁、按鈕高度與國籍位置 | 2026-12-25 | approved |
 | Approval record template | — | （未標 Status） |

@@ -20,6 +20,7 @@
 | `apps/web/public/modules/api-client.js` | 斷線沒有穩定的錯誤型別，以整句比對已知訊息認出網路失敗（不用子字串） | 2026-12-30 |
 | `apps/web/public/modules/trusted-html.js` | 只做屬性斷詞，不是完整 HTML parser | 2026-12-30 |
 | `apps/web/public/patient-app.js` | API 已帶 reason；只在本機 staging transport 沒有 reason 時，退回以訊息比對認出時段被搶 | 2026-12-30 |
+| `apps/web/public/modules/patient-managed-actions.js` | 改期時同一件事：只在本機 staging transport 沒有 reason 時，退回以訊息比對認出時段被搶（2026-12-25 從 `patient-app.js` 搬出） | 2026-12-30 |
 | `apps/worker/src/calendar-invariants.ts` | 夜間日曆比對一次在時間上限內讀完整段範圍，讀不完就記為未完成、隔天重來；兩次之間不留續跑的游標 | 2026-12-30 |
 | `apps/worker/src/calendar-sync/calendar-pilot-lease-coordinator.synthetic.ts` | 只有合成 acknowledgement，接上執行期前需證明外部授權 | 2026-12-30 |
 | `apps/worker/src/calendar-sync/calendar-pilot-reconcile-adapter.ts` | 每頁 100 筆 job | 2026-12-30 |

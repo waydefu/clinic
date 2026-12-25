@@ -862,7 +862,8 @@ async function main() {
     workbenchWeek,
     slotCalendar,
     consultantUi,
-    intakePrint
+    intakePrint,
+    patientManaged
   ] = await Promise.all([
     read('styles.css'),
     read('workbench.css'),
@@ -879,7 +880,8 @@ async function main() {
     read('workbench-week.css'),
     read('slot-calendar.css'),
     read('consultant-ui.css'),
-    read('intake-print.css')
+    read('intake-print.css'),
+    read('patient-managed.css')
   ]);
 
   const base = definedTokens(styles);
@@ -988,6 +990,15 @@ async function main() {
       'clinic-booking.css',
       {
         source: clinicBooking,
+        scope: new Set([...withBase(clinicBooking), ...brand]),
+        full: true
+      }
+    ],
+    // patient-managed.css 是查詢視窗查到預約之後才載入的那一半，一定在 clinic-booking.css 之後。
+    [
+      'patient-managed.css',
+      {
+        source: patientManaged,
         scope: new Set([...withBase(clinicBooking), ...brand]),
         full: true
       }

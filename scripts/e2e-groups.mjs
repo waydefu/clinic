@@ -49,6 +49,7 @@ export const E2E_GROUPS = {
     'clinic-announcement.spec.ts',
     'clinic-site.spec.ts',
     'internal-test-booking.spec.ts',
+    'booking-page-2026-12-25.spec.ts',
     'booking-polish-w12.spec.ts',
     'patient-booking.spec.ts',
     'privacy-policy.spec.ts',
@@ -73,6 +74,7 @@ export const E2E_GROUPS = {
     'ui-redesign.spec.ts',
     'workbench-polish-w12.spec.ts',
     'workbench-shell.spec.ts',
+    'workbench-glance.spec.ts',
     'evidence-surfaces.spec.ts'
   ]
 };

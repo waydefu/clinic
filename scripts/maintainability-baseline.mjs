@@ -5,6 +5,16 @@ import { isDirectRun } from './direct-run.mjs';
 
 export const TARGETS = [
   'apps/api/src/firestore/calendar-pilot.repository.ts',
+  'apps/api/src/firestore/calendar-pilot/apply-candidate.ts',
+  'apps/api/src/firestore/calendar-pilot/assert-slot-free.ts',
+  'apps/api/src/firestore/calendar-pilot/collections.ts',
+  'apps/api/src/firestore/calendar-pilot/correct-candidate.ts',
+  'apps/api/src/firestore/calendar-pilot/list-candidates.ts',
+  'apps/api/src/firestore/calendar-pilot/pilot-context.ts',
+  'apps/api/src/firestore/calendar-pilot/records.ts',
+  'apps/api/src/firestore/calendar-pilot/review-candidate.ts',
+  'apps/api/src/firestore/calendar-pilot/sources.ts',
+  'apps/api/src/firestore/calendar-pilot/synthetic-appointments.ts',
   'apps/web/public/admin-bootstrap.js',
   'apps/web/public/patient-app.js',
   'apps/web/public/clinic-site.css',

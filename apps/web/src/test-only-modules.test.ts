@@ -251,11 +251,15 @@ describe('週曆事件排版', () => {
       agenda
         .split('<section class="wk-daysec')
         .find((part) => part.includes(`wk-head-${date}`))!;
-    // 位數不含已取消；有預約的日子不說「沒有預約」，整天沒有預約的才說。
-    expect(day('2030-01-02')).toContain('，2 位');
+    // 位數不含已取消與爽約，爽約另外寫（和今天頁同一個算法）。
+    // 有預約的日子不說「沒有預約」，整天沒有預約的才說。
+    expect(day('2030-01-02')).toContain('，1 位，爽約 1<');
     expect(day('2030-01-02')).not.toContain('沒有預約');
-    expect(day('2030-01-03')).toContain('，2 位');
+    expect(day('2030-01-03')).toContain('，2 位<');
+    // 沒有預約的日子只有日期加一行，不重複平常的看診時間。
     expect(day('2030-01-04')).toContain('沒有預約');
+    expect(day('2030-01-04').match(/<p/g)).toHaveLength(1);
+    expect(day('2030-01-04')).not.toContain('12:00');
     expect(grid).toContain('，已完成"');
   });
 
@@ -384,7 +388,7 @@ describe('病人查詢與自助取消', () => {
       { ...verification, birthDate: '1990-05-20' }
     ])
       expect(() => lookupPatientAppointments(state, bad)).toThrow(
-        '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。'
+        '找不到符合的預約。請確認電話與生日；初診預約或還是找不到，請來電診所。'
       );
   });
 
@@ -405,7 +409,7 @@ describe('病人查詢與自助取消', () => {
       birthDate: '1988-05-20'
     });
     expect(() => lookupPatientAppointments(state, verification)).toThrow(
-      '找不到符合的預約。請確認電話與生日，或直接來電診所。初診預約請來電診所。'
+      '找不到符合的預約。請確認電話與生日；初診預約或還是找不到，請來電診所。'
     );
   });
 
@@ -2460,21 +2464,19 @@ describe('工作臺語意 T2-WB-02', () => {
 });
 
 describe('a refused booking on the patient page', () => {
-  const PHONE = '02-0000-0000';
-
   it('O9 points every unexplained conflict to the counter, never the cause', () => {
     for (const reason of [undefined, 'PHONE_ACTIVE_BOOKING_LIMIT'])
       expect(
-        submitFailureText({ code: 'CONFLICT', reason }, false, '原訊息', PHONE)
-      ).toBe(`這次無法在網路上完成預約，請來電由櫃台協助。診所電話：${PHONE}`);
+        submitFailureText({ code: 'CONFLICT', reason }, false, '原訊息')
+      ).toBe('這次無法在網路上完成預約，請來電由櫃台協助。');
   });
 
   it('keeps the message for a lost slot and for any other failure', () => {
-    expect(
-      submitFailureText({ code: 'CONFLICT' }, true, '請另選時段。', PHONE)
-    ).toBe('請另選時段。');
-    expect(
-      submitFailureText({ code: 'RATE_LIMITED' }, false, '請稍後。', PHONE)
-    ).toBe('請稍後。');
+    expect(submitFailureText({ code: 'CONFLICT' }, true, '請另選時段。')).toBe(
+      '請另選時段。'
+    );
+    expect(submitFailureText({ code: 'RATE_LIMITED' }, false, '請稍後。')).toBe(
+      '請稍後。'
+    );
   });
 });

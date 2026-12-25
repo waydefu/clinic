@@ -299,7 +299,11 @@
                   <path d="M12 7.4a2.7 2.7 0 1 0 0 5.4 2.7 2.7 0 0 0 0-5.4z" />
                 </svg>
                 <strong>地址</strong>
-                <span>臺北市松山區光復北路112號2樓</span>
+                <span
+                  >臺北市松山區<span class="keep-phrase"
+                    >光復北路112號2樓</span
+                  ></span
+                >
               </li>
               <li>
                 <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -335,15 +339,6 @@
           <div class="booking-flow">
             <!-- 診所公告：空容器一直在（讀報用），有已發布的公告才由 JS 放進一個框。 -->
             <div id="patient-clinic-announcement" aria-live="polite"></div>
-            <p
-              id="patient-status"
-              class="status-message"
-              role="status"
-              aria-live="polite"
-            >
-              正在準備預約流程。
-            </p>
-
             <ol class="booking-stepper" aria-label="預約步驟">
               <li class="is-active" data-step-indicator="1">
                 <span aria-hidden="true">1</span><strong>類型與項目</strong>
@@ -357,6 +352,15 @@
             </ol>
             <p class="booking-step-progress" data-step-progress></p>
 
+            <p
+              id="patient-status"
+              class="status-message"
+              role="status"
+              aria-live="polite"
+            >
+              正在準備預約流程。
+            </p>
+
             <section
               class="booking-panel"
               data-booking-step="1"
@@ -368,7 +372,7 @@
                 </div>
                 <div class="service-choice-grid">
                   <button
-                    class="service-choice service-choice-compact"
+                    class="service-choice"
                     type="button"
                     data-booking-type="initial"
                     aria-describedby="follow-up-choice-status"
@@ -393,7 +397,7 @@
                     </svg>
                   </button>
                   <button
-                    class="service-choice service-choice-compact"
+                    class="service-choice"
                     type="button"
                     data-booking-type="follow_up"
                     aria-describedby="follow-up-choice-status"
@@ -406,7 +410,7 @@
                         aria-hidden="true"
                       >
                         <use href="#ret" /></svg></span
-                    ><strong>回診</strong>
+                    ><strong>回診</strong><span>約時間、改期或取消</span>
                     <svg
                       class="icon"
                       width="1em"
@@ -422,11 +426,7 @@
                   id="follow-up-choice-status"
                   class="field-hint booking-type-hint"
                 >
-                  正在載入可預約時段，需要協助請來電
-                  <span class="phone">02-2577-1314</span>。
-                </p>
-                <p class="field-hint booking-service-hint">
-                  已經約好的回診，可以在「查詢／取消回診」查看、改期或取消。
+                  正在載入，有事請來電 <span class="phone">02-2577-1314</span>
                 </p>
                 <button
                   id="booking-initial-again"
@@ -439,7 +439,6 @@
 
                 <div class="booking-panel-heading booking-panel-heading-spaced">
                   <h2 id="service-choice-heading">看診項目</h2>
-                  <p>選擇本次要進行的項目。</p>
                 </div>
                 <div
                   id="patient-services"
@@ -447,10 +446,6 @@
                   role="group"
                   aria-labelledby="service-choice-heading"
                 ></div>
-                <!-- 2026-11-16：點選看診項目會自動進到下一步，先說明以免誤以為沒反應。 -->
-                <p class="field-hint booking-service-hint">
-                  選好看診項目後，會自動進到選擇時段。
-                </p>
                 <p class="field-hint booking-service-hint">
                   本診所為全民健康保險特約醫事服務機構，門診看診依健保規定辦理；自費項目由醫師於門診時說明。
                 </p>
@@ -586,6 +581,47 @@
                             hidden
                           ></span>
                         </label>
+                        <!-- BOOKING-MINIMIZATION-2026-09-22：國籍恰好兩個選項，不收身分證
+                     或護照。它只是這次門診的資料，不用來辨認是誰。 -->
+                        <fieldset
+                          class="patient-fieldset"
+                          aria-describedby="patient-nationality-error"
+                        >
+                          <legend class="field-legend">
+                            <span class="field-label"
+                              >國籍<span
+                                class="required-mark"
+                                aria-hidden="true"
+                                >*</span
+                              ></span
+                            >
+                          </legend>
+                          <div class="choice-row">
+                            <label class="consent-preview"
+                              ><input
+                                id="patient-nationality-domestic"
+                                type="radio"
+                                name="patient-nationality"
+                                value="domestic"
+                                required
+                              />本國</label
+                            >
+                            <label class="consent-preview"
+                              ><input
+                                id="patient-nationality-foreign"
+                                type="radio"
+                                name="patient-nationality"
+                                value="foreign"
+                              />外國</label
+                            >
+                          </div>
+                          <span
+                            id="patient-nationality-error"
+                            class="field-error"
+                            role="alert"
+                            hidden
+                          ></span>
+                        </fieldset>
                         <label
                           ><span class="field-label"
                             >聯絡電話<span
@@ -664,48 +700,6 @@
                           ></span>
                         </fieldset>
 
-                        <!-- BOOKING-MINIMIZATION-2026-09-22：國籍恰好兩個選項，不收身分證
-                     或護照。它只是這次門診的資料，不用來辨認是誰。 -->
-                        <fieldset
-                          class="patient-fieldset"
-                          aria-describedby="patient-nationality-error"
-                        >
-                          <legend class="field-legend">
-                            <span class="field-label"
-                              >國籍<span
-                                class="required-mark"
-                                aria-hidden="true"
-                                >*</span
-                              ></span
-                            >
-                          </legend>
-                          <div class="choice-row">
-                            <label class="consent-preview"
-                              ><input
-                                id="patient-nationality-domestic"
-                                type="radio"
-                                name="patient-nationality"
-                                value="domestic"
-                                required
-                              />本國</label
-                            >
-                            <label class="consent-preview"
-                              ><input
-                                id="patient-nationality-foreign"
-                                type="radio"
-                                name="patient-nationality"
-                                value="foreign"
-                              />外國</label
-                            >
-                          </div>
-                          <span
-                            id="patient-nationality-error"
-                            class="field-error"
-                            role="alert"
-                            hidden
-                          ></span>
-                        </fieldset>
-
                         <fieldset class="patient-fieldset">
                           <legend>關於這次門診（可複選，選填）</legend>
                           <div
@@ -724,9 +718,7 @@
                       <div class="patient-form-section-fields">
                         <!-- 健保卡：預約時不再詢問（BOOKING-MINIMIZATION-2026-09-22）。
                      自費的後果仍然要事先講清楚，只是不收一個勾選值。 -->
-                        <p class="field-hint">
-                          看診請攜帶健保卡；未攜帶者本次看診須全額自費。
-                        </p>
+                        <p>看診請攜帶健保卡；未攜帶者本次看診須全額自費。</p>
 
                         <!-- P7（業主 2026-07-27）：患者自己的備註。與櫃台的營運備註分開
                      存成 `patientNote`，否則櫃台修改備註時會把患者寫的話蓋掉，

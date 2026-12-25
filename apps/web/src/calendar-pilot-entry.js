@@ -1011,6 +1011,7 @@ function focusCandidateAt(index) {
 }
 
 async function candidateDecided(candidate, message, response) {
+  forgetBooking(candidate);
   const index = visibleCandidateIndex(candidate.candidateId);
   const outcome = outcomeMessage(response);
   const decided = candidateCard(candidate.candidateId);
@@ -1039,6 +1040,7 @@ async function candidateDecided(candidate, message, response) {
 }
 
 async function candidateFailed(candidate, error, button) {
+  forgetBooking(candidate);
   if (error?.status !== 409) {
     // 寫出是哪個動作、資料有沒有變。再按一次會沿用同一個識別碼，不會做兩次。
     const label = button.firstChild.textContent;
@@ -1101,6 +1103,7 @@ window.addEventListener(
     candidateAwaitingBooking = undefined;
     document.documentElement.classList.add('calendar-pilot-active');
     document.body.append(root);
+    bookings = new Map();
     try {
       await renderApplication();
       announce(
@@ -1343,7 +1346,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   const answer = reading === undefined ? unsent : await within(2_000, reading);
   const notices =
     readingNotices === undefined ? null : await within(2_000, readingNotices);
-  const bookings = await within(2_000, readingBookings);
+  await within(2_000, readingBookings);
   const noticeError = await loadNoticeView(answer, notices);
   // 先確認還是最新一次才記下來：較早的讀取不可把舊清單寫回去。
   if (leaving || turn !== renderCount) return false;
@@ -1353,7 +1356,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   const sync = data.get('/calendar/status');
   const sources = data.get('/calendar/sources') ?? [];
   const candidates = (data.get('/calendar/candidates') ?? []).map((item) =>
-    shownCandidate(item, bookings?.get(item.appointmentId))
+    shownCandidate(item, bookings.get(item.appointmentId))
   );
   const availability = data.get('/calendar/availability');
   lastAvailability = availability;
@@ -1638,19 +1641,25 @@ const readTakeoverNotices = () =>
 /**
  * 清單沒說的（診所這筆是不是已到診、清單沒帶到的時間）向既有的單筆預約讀。
  * 讀不到就照常給兩顆按鈕，伺服器仍會擋下不能改的。
+ * 讀到的留到按「重新讀取」、那一筆剛處理過，或從工作臺回來：伺服器限制每人
+ * 每分鐘的讀取次數，不能每處理一筆就把整張清單的預約全部重讀。
  */
-const readBookings = async (candidates) =>
-  new Map(
-    await Promise.all(
-      candidates
-        .filter((item) => needsBooking(item))
-        .map(({ appointmentId }) =>
-          request(`/bookings/${encodeURIComponent(appointmentId)}`).then(
-            (booking) => [appointmentId, booking],
-            () => []
-          )
+let bookings = new Map();
+/** 忘掉剛處理過的那一筆。換一個新的 Map，還在路上的舊回應寫不進來。 */
+const forgetBooking = ({ appointmentId }) => {
+  bookings = new Map(bookings);
+  bookings.delete(appointmentId);
+};
+const readBookings = (candidates, known = bookings) =>
+  Promise.all(
+    candidates
+      .filter((item) => needsBooking(item) && !known.has(item.appointmentId))
+      .map(({ appointmentId }) =>
+        request(`/bookings/${encodeURIComponent(appointmentId)}`).then(
+          (booking) => known.set(appointmentId, booking),
+          () => {}
         )
-    )
+      )
   );
 
 /** 最多等這麼久，逾時當成讀不到（null）。 */
@@ -1730,6 +1739,7 @@ async function refreshAll(button) {
   const id = button.closest('li')?.dataset.candidateId;
   const release = lockButton(button, '正在讀取…');
   if (release === undefined) return;
+  bookings = new Map();
   try {
     if (!(await renderApplication({ rereadUnsent: true }))) {
       release();

@@ -449,6 +449,21 @@ test.describe('商務與驗收工作區', () => {
     await launch.fill('');
     await expect(preview).not.toContainText('尾款最早');
 
+    // 兩欄的輸入框同一條線，手機和電腦都是；電腦上按鈕也在同一條線。
+    const size = page.viewportSize()!;
+    for (const width of [375, 1280]) {
+      await page.setViewportSize({ width, height: 900 });
+      // 改寬度後整頁還會移動，所以同一瞬間一起量。
+      const [date, evidence, button] = await preview.evaluate((form) =>
+        ['input[type="date"]', '[name="evidenceRef"]', 'button'].map((name) =>
+          Math.round(form.querySelector(name)!.getBoundingClientRect().top)
+        )
+      );
+      expect(evidence, `${width}px 證據編號`).toBe(date);
+      if (width === 1280) expect(button, '1280px 按鈕').toBe(date);
+    }
+    await page.setViewportSize(size);
+
     await page.getByLabel('尾款證據編號').fill('evidence_synthetic_007');
     await page.getByRole('button', { name: '重新登入並確認尾款' }).click();
     await expect(page.locator('#business-section')).toContainText(
@@ -568,7 +583,16 @@ test.describe('商務與驗收工作區', () => {
     await expect(submit).toBeHidden();
     await panel.getByText('更正上線日', { exact: true }).click();
     const date = page.getByLabel('正確的上線日');
+    // 填了和現在一樣的日期：當場就說，選好原因也送不出去。
+    await date.fill('2026-09-10');
+    await expect(panel).toContainText('和現在的日期相同。');
+    await expect(panel).not.toContainText('尾款最早');
+    await page.getByLabel('更正原因').selectOption({ label: '日期填錯' });
+    await submit.click();
+    expect(writes).toHaveLength(0);
+    await page.getByLabel('更正原因').selectOption({ index: 0 });
     await date.fill('2026-09-01');
+    await expect(panel).not.toContainText('和現在的日期相同。');
     await expect(panel).toContainText('尾款最早 2026-10-01 可確認');
     // 沒選原因就送不出去。
     await submit.click();
