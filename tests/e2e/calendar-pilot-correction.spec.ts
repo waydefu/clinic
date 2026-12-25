@@ -2532,6 +2532,87 @@ test.describe('CAL-PILOT review readability (CAL-UI-2)', () => {
       .toMatchObject([{ candidateId: 'cand_done', action: 'reject' }]);
   });
 
+  test('deciding one change reads no other booking again; 重新讀取 and a refused decision do', async ({
+    page
+  }) => {
+    await page.clock.setFixedTime(new Date('2030-09-09T07:00:00.000Z'));
+    const ids = ['one', 'two', 'three', 'four'];
+    const moved = (id: string) => ({
+      ...REVIEW_BASE,
+      candidateId: `cand_${id}`,
+      kind: 'update_appointment',
+      status: 'pending',
+      displayLabel: '診所預約',
+      appointmentId: `apt_${id}`,
+      ...slot(11, 2),
+      before: { kind: 'appointment', displayLabel: '診所預約', ...slot(9, 2) }
+    });
+    const statuses = new Map(ids.map((id) => [id, 'confirmed']));
+    const state = await mockReview(page, {
+      // The server has the last word: a visit that has started is refused.
+      decide: async ({ candidateId, action }, route) => {
+        const id = candidateId.replace('cand_', '');
+        if (action !== 'accept' || statuses.get(id) === 'confirmed')
+          return false;
+        await route.fulfill({ status: 409, json: {} });
+        return true;
+      }
+    });
+    state.candidates = ids.map(moved);
+    const reads: string[] = [];
+    await page.route('**/v1/bookings/apt_*', (route) => {
+      const id = new URL(route.request().url()).pathname.split('apt_')[1] ?? '';
+      reads.push(id);
+      return route.fulfill({
+        json: {
+          appointmentId: `apt_${id}`,
+          status: statuses.get(id),
+          ...slot(9, 2),
+          bookingKind: 'initial',
+          slotId: `slot_${id}`,
+          patientId: `patient_${id}`
+        }
+      });
+    });
+    const cardOf = (id: string) =>
+      page.locator(`[data-candidate-id="cand_${id}"]`);
+    const takeReads = () => reads.splice(0).sort();
+    const decide = async (id: string, name: string) => {
+      await cardOf(id).getByRole('button', { name }).click();
+      await page.getByRole('dialog').getByRole('button', { name }).click();
+    };
+    await page.goto('/staff?calendarPilot=1');
+    await expect(cardOf('four')).toBeVisible();
+    expect(takeReads()).toEqual([...ids].sort());
+
+    // One done: the list is read again, the three bookings already known are not.
+    await decide('one', '保留診所的時間');
+    await expect(cardOf('one')).toHaveCount(0);
+    await expect(cardOf('four')).toBeVisible();
+    expect(state.candidateReads).toBe(2);
+    expect(takeReads()).toEqual([]);
+
+    // Someone checks the patient in meanwhile: the server refuses, and only
+    // that booking is read again, so the card stops offering 採用.
+    statuses.set('two', 'arrived');
+    await decide('two', '採用 Google 的時間');
+    await expect(cardOf('two').locator('.cp-detail')).toContainText(
+      '已經到診，時間不能再改'
+    );
+    await expect(
+      cardOf('two').getByRole('button', { name: '採用 Google 的時間' })
+    ).toHaveCount(0);
+    expect(takeReads()).toEqual(['two']);
+
+    // 重新讀取 asks for everything again.
+    statuses.set('three', 'completed');
+    await page.getByRole('button', { name: '重新讀取' }).first().click();
+    await expect(cardOf('three').locator('.cp-detail')).toContainText(
+      '已經看完，時間不能再改'
+    );
+    expect(takeReads()).toEqual(['four', 'three', 'two']);
+  });
+
   test('a clinic time the list left out is read from the booking, or can be read again from the card', async ({
     page
   }) => {
@@ -4844,6 +4925,49 @@ test.describe('CAL-PILOT takeover of a hand-made event (C1d-UI)', () => {
       '日曆上原本那一格已交給系統'
     );
     await expect(takeCard(page)).toHaveCount(0);
+  });
+
+  test('從工作臺回到日曆審核：離開過，其他預約重新讀一次', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2030-09-01T02:00:00.000Z'));
+    await mockTakeover(page, {
+      candidates: [
+        suggested(),
+        {
+          ...REVIEW_BASE,
+          candidateId: 'cand_other',
+          kind: 'update_appointment',
+          status: 'pending',
+          displayLabel: '診所預約',
+          appointmentId: 'apt_other',
+          ...slot(11, 2),
+          before: null
+        }
+      ]
+    });
+    let reads = 0;
+    await page.route('**/v1/bookings/apt_other', (route) => {
+      reads += 1;
+      return route.fulfill({
+        json: {
+          appointmentId: 'apt_other',
+          status: 'confirmed',
+          ...slot(9, 2),
+          bookingKind: 'initial',
+          slotId: 'slot_other',
+          patientId: 'patient_other'
+        }
+      });
+    });
+    await openSuggested(page);
+    expect(reads).toBe(1);
+    await page
+      .locator('#booking-done')
+      .getByRole('button', { name: '回日曆審核頁' })
+      .click();
+    await expect(page.locator('.calendar-pilot-root')).toContainText(
+      '日曆上原本那一格已交給系統'
+    );
+    expect(reads).toBe(2);
   });
 
   test('結果不明後重讀時沒讀到那個月，按「重試」仍送同一份內容', async ({
