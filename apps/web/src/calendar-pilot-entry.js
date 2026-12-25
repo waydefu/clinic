@@ -60,11 +60,12 @@ import {
   candidateHeadline,
   candidateSubject,
   compareRows,
+  lacksClinicTime,
+  needsBooking,
   displayTime,
   fillSlotPicker,
   googleDayUrl,
   isGone,
-  mayHaveArrived,
   outcomeMessage,
   patientLabel,
   rangeParts,
@@ -927,6 +928,14 @@ function candidateItem(candidate, correctionContext) {
   // 看不懂或找不到是誰：原標題可能有個資，不顯示，給一顆到那一天的按鈕。
   if (item.dataset.candidateGroup === 'look' && !isGone(candidate))
     actions.append(openInGoogle(candidate));
+  // 不知道診所是幾點就沒辦法選：先給重讀，決定的按鈕排在後面。
+  if (lacksClinicTime(candidate)) {
+    const reread = document.createElement('button');
+    reread.className = 'cp-button';
+    reread.textContent = '重新讀取';
+    reread.addEventListener('click', () => refreshAll(reread));
+    actions.append(reread);
+  }
   for (const decision of candidateDecisions(candidate)) {
     const button = document.createElement('button');
     button.className = `cp-button${decision.primary ? ' cp-button-primary' : ''}`;
@@ -1050,13 +1059,11 @@ async function candidateFailed(candidate, error, button) {
   // 伺服器給了明確原因（例如時段已過）就照實說，不走「請通知管理者」。
   const serverReason =
     typeof error.reason === 'string' ? error.message : undefined;
-  let message =
-    '這筆變更剛被其他人處理或已更新，清單已重新讀取；請確認後再操作。';
+  let message = '這筆剛被別人處理或更新過。清單已重新讀取，請看過再按。';
   try {
     await renderApplication();
   } catch {
-    message =
-      '這筆變更剛被其他人處理或已更新，但清單暫時無法重新讀取；請稍後再試。';
+    message = '這筆剛被別人處理或更新過，但清單暫時無法重新讀取。請稍後再試。';
   }
   const card = candidateCard(candidate.candidateId);
   if (card === null) {
@@ -1071,9 +1078,9 @@ async function candidateFailed(candidate, error, button) {
   showInlineError(
     card,
     serverReason !== undefined
-      ? `${serverReason}這筆 Google 變更沒有寫入；不採用時，請按卡片上的另一個按鈕。`
+      ? `${serverReason}資料沒有變。不採用時，請按卡片上的另一個按鈕。`
       : unchanged
-        ? '系統目前無法處理這筆變更（對應的預約可能已不存在或資料不一致），重試也不會成功。這筆變更不會寫入；請通知管理者處理。'
+        ? '這筆處理不了，再按也一樣，診所那筆預約可能已經不在了。資料沒有變，請通知管理者。'
         : message
   );
   card.querySelector('.cp-actions button')?.focus();
@@ -1330,11 +1337,11 @@ async function renderApplication({ rereadUnsent = false } = {}) {
     }
   }
   // 主要資料到了就最多再等兩秒：卡住時當成讀不到，給「再試一次」。
-  const readingVisits = readVisits(data.get('/calendar/candidates') ?? []);
+  const readingBookings = readBookings(data.get('/calendar/candidates') ?? []);
   const answer = reading === undefined ? unsent : await within(2_000, reading);
   const notices =
     readingNotices === undefined ? null : await within(2_000, readingNotices);
-  const visits = await within(2_000, readingVisits);
+  const bookings = await within(2_000, readingBookings);
   const noticeError = await loadNoticeView(answer, notices);
   // 先確認還是最新一次才記下來：較早的讀取不可把舊清單寫回去。
   if (leaving || turn !== renderCount) return false;
@@ -1344,7 +1351,7 @@ async function renderApplication({ rereadUnsent = false } = {}) {
   const sync = data.get('/calendar/status');
   const sources = data.get('/calendar/sources') ?? [];
   const candidates = (data.get('/calendar/candidates') ?? []).map((item) =>
-    shownCandidate(item, visits?.get(item.appointmentId))
+    shownCandidate(item, bookings?.get(item.appointmentId))
   );
   const availability = data.get('/calendar/availability');
   lastAvailability = availability;
@@ -1627,17 +1634,17 @@ const readTakeoverNotices = () =>
   );
 
 /**
- * 時間被改的預約，診所這邊是不是已經到診或看完。候選清單的公開契約沒有這一項，所以
- * 向既有的單筆預約讀；讀不到就照常給兩顆按鈕，伺服器仍會擋下不能改的。
+ * 清單沒說的（診所這筆是不是已到診、清單沒帶到的時間）向既有的單筆預約讀。
+ * 讀不到就照常給兩顆按鈕，伺服器仍會擋下不能改的。
  */
-const readVisits = async (candidates) =>
+const readBookings = async (candidates) =>
   new Map(
     await Promise.all(
       candidates
-        .filter((item) => mayHaveArrived(item))
+        .filter((item) => needsBooking(item))
         .map(({ appointmentId }) =>
           request(`/bookings/${encodeURIComponent(appointmentId)}`).then(
-            ({ status }) => [appointmentId, status],
+            (booking) => [appointmentId, booking],
             () => []
           )
         )
@@ -1718,6 +1725,7 @@ const candidatesHeading = (scope = root) =>
 
 /** 重新整理：重讀同步狀態與清單；401／403 回登入，其他失敗留在按鈕旁。 */
 async function refreshAll(button) {
+  const id = button.closest('li')?.dataset.candidateId;
   const release = lockButton(button, '正在讀取…');
   if (release === undefined) return;
   try {
@@ -1736,8 +1744,12 @@ async function refreshAll(button) {
     return;
   }
   // 先顯示訊息再移焦點：焦點落在訊息底下時才會被讓開。
-  announce('已讀取最新的同步狀態與待審清單。');
-  root.querySelector('[data-refresh]')?.focus();
+  announce('已讀取最新的清單。');
+  // 從卡片按的留在那張卡，不跳回頁面最上面。
+  (
+    candidateCard(id)?.querySelector('.cp-actions button') ??
+    root.querySelector('[data-refresh]')
+  )?.focus();
 }
 
 async function handoffToStaffWorkbench() {
