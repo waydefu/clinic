@@ -1267,9 +1267,8 @@ function renderAppointmentList() {
 
   // 只留下本頁畫得出來的選取：換頁、篩選、排序或處理完成後，殘留的 id 會讓
   // 「本頁已選 3 筆」與畫面上看得到的東西對不起來，也可能誤批次處理前一頁。
-  const visible = new Set(page.ids);
-  for (const id of [...selectedAppointments])
-    if (!visible.has(id)) selectedAppointments.delete(id);
+  for (const id of selectedAppointments)
+    if (!page.ids.includes(id)) selectedAppointments.delete(id);
 
   const list = renderAppointments(
     state,
@@ -1282,19 +1281,20 @@ function renderAppointmentList() {
   // 同一筆預約只在畫面上出現一次：另一張清單先清空。
   elements['today-list'].replaceChildren();
   setRows(elements.appointments, list);
-  const labels = appointmentPageLabels(
+  const { status, summary } = appointmentPageLabels(
     page,
-    state.appointmentsTruncated === true
+    state.appointmentsTruncated
   );
-  const limit = page.totalCount === 0 ? '' : searchLimit(state, filters);
-  // 屬性給樣式看：手機上只有平常的說明才縮成一行（workbench-daily.css）。
-  const found = /** @type {HTMLElement} */ (
-    elements['appointment-result-summary']
-  );
-  found.dataset.text = found.textContent =
-    limit === '' ? labels.summary : `${labels.summary}。${limit}`;
-  elements['appointment-pagination'].hidden = page.totalCount === 0;
-  elements['appointment-page-status'].textContent = labels.status;
+  const none = page.totalCount === 0;
+  const limit = searchLimit(state, filters);
+  // 手機上只露出「；」前面那一句（workbench-daily.css）；沒讀完、沒列完的提醒照樣
+  // 整段寫出來。字都是固定的句子加件數。
+  elements['appointment-result-summary'].innerHTML =
+    none || !limit
+      ? summary
+      : `${summary}。${limit.replace(/；.+完的。$/, '<span>$&</span>')}`;
+  elements['appointment-pagination'].hidden = none;
+  elements['appointment-page-status'].textContent = status;
   elements['appointment-page-prev'].disabled = page.page <= 1;
   elements['appointment-page-next'].disabled = page.page >= page.totalPages;
   renderBatchBar();
@@ -1348,21 +1348,20 @@ function renderBatchBar() {
     ...elements.appointments.querySelectorAll('[data-appointment-select]')
   ];
   // 沒有任何可選的列時整條收起來，畫面上不留一條空工具列。
-  bar.hidden = rows.length === 0;
-  if (bar.hidden) return;
+  if ((bar.hidden = rows.length === 0)) return;
 
   const rowIds = new Set(rows.map((row) => row.dataset.appointmentSelect));
   const selected = [...selectedAppointments].filter((id) => rowIds.has(id));
   // 勾選時才浮出來：沒勾任何一筆，就只剩「全選這一頁」。
   bar.hidden = selected.length === 0;
   const permissions = state.session?.permissions ?? [];
-  const statusOf = (id) =>
-    state.appointments.find((item) => item.id === id)?.status;
   const eligible = (action) =>
     selected.length > 0 &&
     selected.every(
       (id) =>
-        BATCH_ELIGIBLE_STATUS[action].includes(statusOf(id)) &&
+        BATCH_ELIGIBLE_STATUS[action].includes(
+          state.appointments.find((item) => item.id === id)?.status
+        ) &&
         (action !== 'no_show' || isVisitDue?.('no_show', id) === true)
     );
 

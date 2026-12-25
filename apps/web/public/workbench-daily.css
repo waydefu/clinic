@@ -1660,7 +1660,7 @@
   }
   /* 箭頭靠到右邊，「還沒指派」不貼著它。 */
   .appt-row:not(.is-find) .consultant-select {
-    padding-inline: var(--space-2xs) 0;
+    padding-inline: calc(var(--space-2xs) - var(--space-4xs)) 0;
     width: 6.5rem;
   }
   /* 人數一行；幾點更新、重新整理（只留圖示）、未到與回診接成一行。 */
@@ -1697,7 +1697,8 @@
     grid-area: 1 / 2 / span 2;
   }
   .today-sub .sync-line:not(.is-failed) .sync-word,
-  .is-failed > #sync-text > .sync-word {
+  .is-failed > #sync-text > .sync-word,
+  #appointment-result-summary > span {
     clip-path: inset(50%);
     height: 1px;
     overflow: hidden;
@@ -1816,15 +1817,6 @@
   }
   .find-tools .find-search {
     flex: 1 1 100%;
-  }
-  /* 平常的說明只露出第一行，第一位客人才早點出現；報讀仍讀得到整段，沒找到時清單會寫
-     全文。開頭是「至少找到」或結尾另有提醒（沒讀完、沒列完）的，照樣整段寫出來。 */
-  .find-meta .result-summary[data-text^='找到'][data-text$='完的。'] {
-    flex: 1 0 100%;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-    width: 0;
   }
   /* 狀態、掛號別、排序與方向一列；狀態的選項最長，讓它寬一點。放大文字時自己換行，
      選項的字才看得完整。 */

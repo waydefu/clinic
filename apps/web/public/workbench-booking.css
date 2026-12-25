@@ -381,7 +381,7 @@ body:has(#booking-section:not([hidden]) #booking-form-status:not([hidden]))
 }
 /* 320px 的手機：還有缺的先寫缺的，填好了再寫時間（月曆上也看得到選了哪一格）。 */
 @container (max-width: 19rem) {
-  #booking-slot-hint.is-chosen > :first-child:not(:last-child) {
+  #booking-slot-hint > :first-child:not(:last-child) {
     display: none;
   }
 }

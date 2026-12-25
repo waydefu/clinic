@@ -376,31 +376,24 @@ function drawHint(ctx) {
   const slot = chosenSlot(ctx.state);
   const lacks = [
     ...new Set(
-      Object.keys(CHECKS)
-        .filter(
-          (id) => id !== 'booking-slot-group' && issueOf(elements[id], ctx)
-        )
-        .map((id) => CHECKS[id][0])
+      Object.entries(CHECKS).flatMap(([id, [name]]) =>
+        id !== 'booking-slot-group' && issueOf(elements[id], ctx) ? name : []
+      )
     )
   ];
-  const many = lacks.length > 2;
-  const rest = `還缺${many ? ` ${lacks.length} 項資料` : lacks.join('、')}`;
+  const count = lacks.length;
+  const rest = count > 2 ? ` ${count} 項資料` : lacks.join('、');
   // 都填好了才連初診、回診一起寫；還有缺的時候，時間一行、缺的一行。
   const parts =
-    lacks.length === 0
+    count === 0
       ? [slotText(slot)]
-      : slot !== undefined
-        ? [`${slotWhen(slot.startsAt)}，`, rest]
-        : many
-          ? [`還缺時間和 ${lacks.length} 項資料`]
-          : ['還沒選時間，', rest];
-  const hint = elements['booking-slot-hint'];
-  hint.classList.toggle('is-chosen', slot !== undefined);
-  hint.replaceChildren(
-    ...parts.map((textContent) =>
-      Object.assign(document.createElement('span'), { textContent })
-    )
-  );
+      : slot
+        ? [`${slotWhen(slot.startsAt)}，`, `還缺${rest}`]
+        : [`還缺時間${count > 2 ? '和' : '、'}${rest}`];
+  // 字都是固定的欄位名稱、件數與時間。
+  elements['booking-slot-hint'].innerHTML = parts
+    .map((part) => `<span>${part}</span>`)
+    .join('');
 }
 
 /** 接手時表單上方那句話：資料從哪來（時間寫在「什麼時候」那一欄）。 */

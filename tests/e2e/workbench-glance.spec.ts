@@ -1141,7 +1141,7 @@ test.describe('手機第一屏與找預約', () => {
     for (const one of await page
       .locator('#today-list .consultant-select:visible')
       .all())
-      expect(await besideArrow(one)).toBeGreaterThanOrEqual(4);
+      expect(await besideArrow(one)).toBeGreaterThanOrEqual(6);
   });
 
   test('找預約：說明一行，第一位客人更早出現', async ({ page }) => {
@@ -1150,12 +1150,23 @@ test.describe('手機第一屏與找預約', () => {
     const summary = page.locator('#appointment-result-summary');
     await expect(summary).toContainText('更早的只找還沒處理完的');
     expect((await box(summary)).height).toBeLessThan(32);
-    const seen = await box(summary);
-    expect(seen.right).toBeLessThanOrEqual(375);
+    // 收在一句話的尾巴，不切在半句。
+    const shownText = () =>
+      summary.evaluate((node) =>
+        [...node.childNodes]
+          .filter(
+            (part) => !(part instanceof HTMLElement) || part.offsetWidth > 1
+          )
+          .map((part) => part.textContent)
+          .join('')
+      );
+    expect(await shownText()).toMatch(/^找到 \d+ 筆。先列今天和之後的$/);
+    expect((await box(summary)).right).toBeLessThanOrEqual(375);
     // 打了字也一樣是一行。
     await page.locator('#appointment-search').fill('陳');
     await expect(summary).toContainText('找了最近一週和之後的');
     expect((await box(summary)).height).toBeLessThan(32);
+    expect(await shownText()).toMatch(/^找到 \d+ 筆。找了最近一週和之後的$/);
   });
 
   test('找預約：沒讀到的提醒不收起來，手機上整段看得到', async ({ page }) => {

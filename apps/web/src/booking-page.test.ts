@@ -170,7 +170,6 @@ function host(id: string, inputs: any[] = []): any {
     classList: { toggle: none },
     insertAdjacentHTML: none,
     append: none,
-    replaceChildren: none,
     matches: () => false,
     setAttribute: none,
     removeAttribute: none,

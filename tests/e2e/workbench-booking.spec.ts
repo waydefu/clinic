@@ -310,7 +310,7 @@ test.describe('底部的條寫出還缺什麼', () => {
     await chip(page, 'kind', 'follow_up').check();
     await page.locator('.booking-rows > li button').click();
     await expect(page.locator('#booking-slot-hint')).toHaveText(
-      '還沒選時間，還缺告知方式'
+      '還缺時間、告知方式'
     );
   });
 });
