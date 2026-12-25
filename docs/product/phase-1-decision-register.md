@@ -22,6 +22,18 @@
 - **沒有做**：採用忙碌時段後的「復原」。現有的 API 沒有解除已採用忙碌時段的入口，要做就得新增公開契約，另行決定。
 - Status: approved
 
+## PUBLISH-MERGE-2026-12-25：三個大的網頁程式檔分小檔寫，發布時併回一個檔
+
+決策人：負責人（2026-12-25），在本機會話回覆，由協調會話轉達給施工的雲端會話。選項寫在 [issue 927 的拆檔規劃](https://github.com/waydefu/clinic/issues/927#issuecomment-8067358967)，原話：「甲」。回答前看到的說明：寫的時候分小檔，發布時自動併回一個檔；預約頁拆三塊，工作臺先拆兩塊；三個檔成為 2026-07-26「不合併檔案」的例外。未另提供 approval ID，不另造。本條不授權部署、雲端變更或真實資料。
+
+- **名單**：只有 `apps/web/public/patient-app.js`、`apps/web/public/admin-bootstrap.js`、`apps/web/public/modules/admin-view.js` 三個檔。要再加檔，先另立有日期的條目。
+- **例外的範圍**：[Web-standards audit directions - 2026-07-26](#web-standards-audit-directions---2026-07-26) 定的「不打包、逐檔對回原始碼」照舊有效，本條只對名單上的三個檔放寬：一個出貨的檔對回它自己和自己資料夾裡的小檔，不和其他檔合併。
+- **為什麼**：檔案太大不好維護；但每個檔分開壓縮，三個檔直接拆開、任何一刀都會超過現有的下載量上限，而上限不放寬。
+- **做法**：小檔放在 `apps/web/public/modules/<原檔名>/`，建置時由 `scripts/web-merge.mjs` 併回原檔。名單外的檔要併，或小檔被別的檔用到、沒有人用到，建置就失敗。
+- **搬多少**：預約頁先搬訊息、時段、表單三塊；工作臺先搬本週、通知鈴兩塊。`admin-view.js` 照同一做法，搬幾塊由施工時量測決定，每一頁的程式下載量至少留 200 B（這兩點由協調會話派工時訂）。
+- **不變**：出貨的檔名數量、下載量上限、客人與員工看到的行為、公開契約、預約規則、儲存格式。
+- Status: approved
+
 ## NO-SHOW-SPLIT-2026-12-23：「未到」由系統看時間顯示，「爽約」由櫃台確認
 
 決策人：負責人（2026-12-23）。先說「第三項爽约、未到要分开」，看過做法後答，原話：「照建議，未到系統自動顯示過了預約時間 30 分鐘(可以改回到診)，爽約由櫃台確認」。同日看過鈴鐺與「今日提醒」兩處用字的建議後再答，原話：「全照建議」。未另提供 approval ID，不另造。
@@ -3844,6 +3856,9 @@ synthetic/test implementation**; neither changes a decision status to
     `script-src 'self'`. The decision stands on the readability grounds above,
     and the comment is to be corrected to say so rather than left asserting a
     constraint that does not exist.
+  - **2026-12-25 縮小適用範圍**：三個檔成為例外，原始碼分小檔、發布時併回原檔，見
+    [PUBLISH-MERGE-2026-12-25](#publish-merge-2026-12-25三個大的網頁程式檔分小檔寫發布時併回一個檔)。
+    其他檔仍照本條，不打包。
 
 ### Owner build directions, formal audit deferred to go-live - 2026-07-24
 
