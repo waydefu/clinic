@@ -90,7 +90,7 @@ def main(raw, out, version):
             note = '' if count == 1 else f'；由上往下第 {index + 1} 段，共 {count} 段'
             lines.append(f'- {name}：{WHAT[state]}（{WIDTHS[width]}、{theme}）{note}')
     head = f'拍攝的 commit：{version}\n\n資料都是假的。\n\n'
-    (out / '清單.md').write_text(head + '\n'.join(lines) + '\n', encoding='utf-8')
+    (out / '清單.txt').write_text(head + '\n'.join(lines) + '\n', encoding='utf-8')
     print(len(lines), '張')
 
 
