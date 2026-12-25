@@ -7327,7 +7327,7 @@ test.describe('consultants and the attention flag online', () => {
     await field.selectOption('consultant_b');
     await chooseCalendarSlot(page.locator('#slots'), 'slot_consultant_open');
     await page.locator('#booking-form button[type="submit"]').click();
-    await openBooked(page, '測試患者甲');
+    await expect(page.locator('#booking-done')).toContainText('測試患者甲');
     expect(
       server.posted.find((item) => item.path === '/v1/bookings')?.body
     ).toMatchObject({
