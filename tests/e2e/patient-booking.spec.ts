@@ -9,7 +9,6 @@ import {
   makeLatestBookingSelfCancellable,
   openPatientRescheduleControls,
   pickRescheduleSlot,
-  rescheduleTargets,
   submitBooking
 } from './support/patient';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
@@ -1856,9 +1855,14 @@ test.describe('患者線上預約', () => {
       phone: '0977000111',
       birth: { month: '04', day: '18' }
     });
-    const [targetSlotId] = await rescheduleTargets(page);
-    expect(targetSlotId).toBeDefined();
-    await pickRescheduleSlot(page, targetSlotId);
+    // 只要第一個新時段；翻完四個月的每一天，在 WebKit 會超過 30 秒。
+    await expandReschedule(page);
+    const targetSlotId = await page
+      .locator('[data-target-slot]')
+      .first()
+      .getAttribute('data-target-slot');
+    expect(targetSlotId).toBeTruthy();
+    await pickRescheduleSlot(page, targetSlotId!);
     await page.getByRole('button', { name: '確認改期' }).click();
     await expect(page.locator('#booking-lookup-status')).toContainText(
       '預約已改期'
