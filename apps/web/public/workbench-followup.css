@@ -130,6 +130,7 @@
 
 .contact-why b {
   color: var(--ink);
+  display: inline-block;
   font-weight: var(--weight-bold);
 }
 
@@ -139,8 +140,8 @@
   color: var(--ink-muted);
   display: flex;
   flex-wrap: wrap;
-  gap: 0 var(--space-sm);
-  margin: 0;
+  gap: var(--space-4xs) var(--space-sm);
+  margin: var(--space-4xs) 0 0;
 }
 
 .contact-owner {

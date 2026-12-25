@@ -1378,10 +1378,10 @@ export function initializeBusinessView({
   });
 
   const deleteReason = reasonSelect('reasonCode');
-  const confirmationLabel = element('label');
+  const confirmationLabel = element('label', '', '我確認永久刪除此患者資料');
   confirmation = input('checkbox', 'confirmed');
   confirmation.required = false;
-  confirmationLabel.append(confirmation, '我確認永久刪除此患者資料');
+  confirmationLabel.prepend(confirmation);
   const deleteSubmit = submitButton('重新登入並永久刪除', 'danger-outline');
   const deleteForm = formOf(
     element('h4', '', '永久刪除（無法復原）'),

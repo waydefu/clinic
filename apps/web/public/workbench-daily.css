@@ -112,6 +112,10 @@
   color: var(--ink);
   padding: var(--space-xs) var(--space-sm);
 }
+/* 米色和深色用 60% 會讓紅字對比不到或接近 4.5，少混一點。 */
+:root:is([data-theme='warm'], [data-theme='dark']) .sync-line.is-failed {
+  background: color-mix(in srgb, var(--danger-line), var(--danger-light));
+}
 .is-failed > #sync-title {
   color: var(--danger);
   flex-basis: 100%;
@@ -738,6 +742,10 @@
   margin: 0;
   overflow-wrap: anywhere;
 }
+/* 姓名和日期時間不拆成兩行。 */
+.appt-panel-who > b {
+  display: inline-block;
+}
 .appt-panel[hidden] {
   display: none;
 }
@@ -916,7 +924,7 @@
   }
   /* 「回到今天、回到本週」接在日期右邊，「建立預約」才不會被擠到下一行。 */
   .today-head h2:has(+ .today-pick:not([hidden])) {
-    flex-basis: calc(100% - 7rem);
+    flex-basis: calc(100% - 6.5rem);
   }
   .today-head .today-create {
     margin-left: auto;
@@ -1177,9 +1185,29 @@
     padding-bottom: 0;
   }
 }
-/* 很窄的列（320px、或文字放大到 200%）：時間、名字、動作疊成一欄，不用把三欄硬擠在一起。
-   前面的手機規則選擇器很具體，這裡把 .appt-row 重複幾次來蓋過它們，不用 !important。 */
+/* 320px 的手機：欄距與時間欄縮小，三欄還放得下，按鈕留在同一側。 */
 @container (max-width: 20rem) {
+  .appt-row.appt-row.appt-row.appt-row:not(.is-find):not(.is-ended) .appt-line,
+  .appt-row.appt-row.appt-row.appt-row.is-open:not(.is-find) .appt-line {
+    column-gap: var(--space-2xs);
+    grid-template-columns: 3.5rem minmax(0, 1fr) minmax(0, 7rem);
+  }
+  .appt-row.appt-row.appt-row.is-find .appt-line {
+    grid-template-areas:
+      'sel name stat'
+      'sel when open'
+      'sel phone open'
+      'sel what what'
+      'sel cons cons';
+    grid-template-columns: var(--control-height-md) minmax(0, 1fr) auto;
+  }
+  .appt-row.appt-row.appt-row.is-find .appt-when {
+    white-space: normal;
+  }
+}
+/* 更窄的列（文字放大到 200%）：時間、名字、動作疊成一欄，不用把三欄硬擠在一起。
+   前面的手機規則選擇器很具體，這裡把 .appt-row 重複幾次來蓋過它們，不用 !important。 */
+@container (max-width: 17.5rem) {
   .appt-list:not(.is-find)::before {
     display: none;
   }
@@ -1705,5 +1733,31 @@
   .next-up-open,
   .next-up-open:is(.is-honey, .is-leaf, .is-mist) {
     border: 1px solid ButtonText;
+  }
+}
+/* 320px 的手機：翻日期的按鈕只留圖示（名稱仍讀得到），「建立預約」才排得進同一行。 */
+@media (max-width: 22rem) {
+  .today-nav > .today-pick {
+    font-size: 0;
+    gap: 0;
+    justify-content: center;
+    min-width: var(--control-height-md);
+    padding: 0;
+  }
+  .today-nav > .today-pick > [data-icon] {
+    font-size: var(--text-body);
+  }
+  .today-head {
+    column-gap: var(--space-2xs);
+  }
+  .today-head > .today-pick {
+    padding: 0 var(--space-2xs);
+  }
+  .today-head h2:has(+ .today-pick:not([hidden])) {
+    flex-basis: calc(100% - 5.8rem);
+  }
+  .today-head .heading-date {
+    font-size: var(--text-body);
+    margin-left: var(--space-3xs);
   }
 }

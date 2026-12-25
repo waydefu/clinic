@@ -7,11 +7,14 @@ import {
   dayText,
   itemNames,
   followUpBadge,
+  followUpCounts,
   followUpQueues,
   followUpTarget,
   isCallToday,
   lastResultText,
-  splitContacts
+  nextCallDay,
+  splitContacts,
+  telHref
 } from '../public/modules/contact-view-model.js';
 import { followUpCount } from '../public/modules/admin-view.js';
 import { initialState } from '../public/modules/state-schema.js';
@@ -169,19 +172,69 @@ describe('the menu badge', () => {
     ]);
     expect(unregistered.length + unbooked.length).toBe(followUpCount(state));
   });
-  it('adds the calls to make, and leaves out the unbooked, overdue and postponed ones', () => {
+  it('adds the calls to make, and leaves out the overdue and postponed ones', () => {
     const today = '2026-12-18';
     const rows = [
       row(),
       row({ reason: 'cancelled', nextCallOn: today }),
       row({ reason: 'cancelled', nextCallOn: '2026-12-25' }),
-      row({ reason: 'follow_up_unbooked' }),
+      row({
+        reason: 'follow_up_unbooked',
+        target: { kind: 'follow_up', id: 'patient_elsewhere' }
+      }),
       row({ reason: 'overdue' })
     ];
-    expect(callCount(rows, today)).toBe(2);
-    expect(followUpBadge(state, rows, today)).toBe(2 + 2);
+    // 畫面列出三位要打的，件數就寫 3；「還沒約」的那一位也是要打的電話。
+    expect(callCount(rows, today)).toBe(3);
+    expect(followUpBadge(state, rows, today)).toBe(3 + 2);
     // no list (offline, or not allowed): only the two lists
     expect(followUpBadge(state, undefined, today)).toBe(2);
+  });
+  it('counts a customer listed both to call and as unbooked only once', () => {
+    const today = '2026-12-18';
+    const both = {
+      ...state,
+      appointments: state.appointments.map((item: any) => ({
+        ...item,
+        patientId: `patient_${item.id}`
+      }))
+    };
+    const rows = [
+      row({
+        reason: 'follow_up_unbooked',
+        target: { kind: 'follow_up', id: 'patient_visit_b' }
+      })
+    ];
+    expect(followUpCounts(both, rows, today)).toEqual({
+      calls: 1,
+      unregistered: 1,
+      unbooked: 0,
+      alsoListed: 1,
+      total: 2
+    });
+    // 延後到以後才打的，今天不算件數，也不在「還沒約」再算一次。
+    expect(
+      followUpCounts(both, [{ ...rows[0], nextCallOn: '2026-12-25' }], today)
+        .total
+    ).toBe(1);
+  });
+  it('names the next day someone has to be called', () => {
+    const today = '2026-12-18';
+    const at = (nextCallOn?: string) => row({ nextCallOn });
+    expect(nextCallDay([at('2026-12-30'), at(), at('2026-12-22')], today)).toBe(
+      '2026-12-22'
+    );
+    expect(nextCallDay([at(), at(today)], today)).toBeUndefined();
+  });
+});
+
+describe('telHref', () => {
+  it('adds the plus a country code needs, and leaves local numbers alone', () => {
+    expect(telHref('+886 912-345-678')).toBe('tel:+886912345678');
+    expect(telHref('886912345678')).toBe('tel:+886912345678');
+    expect(telHref('14155550123')).toBe('tel:+14155550123');
+    expect(telHref('0912-345-678')).toBe('tel:0912345678');
+    expect(telHref('9123456')).toBe('tel:9123456');
   });
 });
 

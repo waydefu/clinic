@@ -350,7 +350,13 @@ describe('本週頁畫什麼', () => {
       slot('slot_return', '14:15', 'follow_up')
     ];
     const options = { today: '2030-01-02', now: at('11:00'), compact: true };
+    // 沒有預約的那天縮成一行。
     expect(renderWeek(state, WEEK, options)).toContain(
+      '沒有預約，可約初診 1、回診 1'
+    );
+    const busy = stateWith(['appointment_a', '13:30', 'initial']);
+    busy.slots = state.slots;
+    expect(renderWeek(busy, WEEK, options)).toContain(
       '還能約：初診 1 格、回診 1 格'
     );
     const failed = renderWeek(state, WEEK, {
@@ -358,7 +364,7 @@ describe('本週頁畫什麼', () => {
       notes: { slots: 'failed' }
     });
     expect(failed).toContain('data-week-retry');
-    expect(failed).not.toContain('還能約：');
+    expect(failed).not.toContain('可約初診');
     const loading = renderWeek(state, WEEK, {
       ...options,
       notes: { slots: 'loading', early: true, truncated: true }

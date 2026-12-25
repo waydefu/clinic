@@ -31,6 +31,11 @@ const row = (extra: Record<string, unknown> = {}) => ({
   patient: { name: '合成客人甲', phone: '0912-000-111' },
   ...extra
 });
+const summaryBox = () => ({
+  'follow-up-summary': { dataset: {} },
+  'follow-up-workflow': {},
+  'follow-up-pending': {}
+});
 const load = async () => {
   vi.resetModules();
   return import('../public/modules/followup-page.js');
@@ -63,10 +68,11 @@ describe('who sees the list', () => {
       state: stateFor([]),
       request,
       renderNav: vi.fn(),
+      editingFollowUps: new Set(),
       elements: {
         'contact-section': { hidden: false },
         'contact-list': { dataset: {}, contains: () => false },
-        'follow-up-summary': {}
+        ...summaryBox()
       }
     };
     await refreshContacts(ctx, { force: true });
@@ -98,10 +104,11 @@ describe('存好之後重讀清單', () => {
           })
       ),
       renderNav: vi.fn(),
+      editingFollowUps: new Set(),
       elements: {
         'contact-section': { hidden: false },
         'contact-list': { dataset: {}, contains: () => false },
-        'follow-up-summary': {}
+        ...summaryBox()
       }
     };
     void refreshContacts(ctx);
@@ -116,6 +123,64 @@ describe('存好之後重讀清單', () => {
     await saved;
     expect(ctx.request).toHaveBeenCalledTimes(2);
     expect(badge(ctx.state)).toBe(0);
+  });
+});
+
+describe('最上面那一塊', () => {
+  const state: any = { ...stateFor(FRONT), appointments: [], followUps: [] };
+  const show = async (list: unknown, options = {}) =>
+    (await load()).summaryHtml(state, list as never, {
+      today: TODAY,
+      ready: true,
+      ...options
+    });
+  it('都做完了才說「回診都追完了」，並寫下一位哪天要追', async () => {
+    const none = { rows: [], truncated: false };
+    expect(await show(none)).toContain('回診都追完了');
+    expect(await show(none)).not.toContain('下一位要追的');
+    expect(
+      await show({
+        rows: [row({ nextCallOn: '2026-12-23' })],
+        truncated: false
+      })
+    ).toContain('下一位要追的：12月23日（三）');
+  });
+  it('還有要打的、名單沒讀完或讀不到、正在填的時候都不說', async () => {
+    const left = await show({ rows: [row()], truncated: false });
+    expect(left).toContain('共 1 件要處理');
+    expect(left).not.toContain('都追完了');
+    const none = { rows: [], truncated: false };
+    for (const html of [
+      await show({ rows: [], truncated: true }),
+      await show({ rows: undefined, truncated: false }),
+      await show(none, { ready: false }),
+      await show(none, { editing: true })
+    ])
+      expect(html).toBe('');
+  });
+  it('「正在載入回診頁…」蓋上去以後，內容一樣也會換回來', async () => {
+    const { refreshContacts } = await load();
+    vi.stubGlobal('document', { activeElement: null });
+    const box: any = { dataset: {} };
+    const ctx: any = {
+      state,
+      request: vi.fn(() => Promise.resolve({ contacts: [], truncated: false })),
+      renderNav: vi.fn(),
+      editingFollowUps: new Set(),
+      elements: {
+        'contact-section': { hidden: false },
+        'contact-list': { dataset: {}, contains: () => false },
+        ...summaryBox(),
+        'follow-up-summary': box
+      }
+    };
+    await refreshContacts(ctx, { force: true });
+    expect(box.innerHTML).toContain('回診都追完了');
+    // admin-bootstrap 在頁面模組載入前會先寫上這一句。
+    box.innerHTML = '正在載入回診頁…';
+    delete box.dataset.ready;
+    await refreshContacts(ctx, { force: true });
+    expect(box.innerHTML).toContain('回診都追完了');
   });
 });
 
