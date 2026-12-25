@@ -1,4 +1,8 @@
-import type { Firestore } from 'firebase-admin/firestore';
+import type {
+  DocumentReference,
+  DocumentSnapshot,
+  Firestore
+} from 'firebase-admin/firestore';
 
 import { formatClinicAppointmentTitle } from '@beauessence/domain';
 
@@ -12,11 +16,37 @@ function documentFields(
   return value as Readonly<Record<string, unknown>>;
 }
 
+/** A record could not be read. Carries the store's code, never its message. */
+export class CalendarTitleReadError extends Error {
+  public constructor(public readonly code: unknown) {
+    super('Calendar title record could not be read.');
+    this.name = 'CalendarTitleReadError';
+  }
+}
+
 export interface CalendarTitleSource {
+  /**
+   * Undefined when there is no title to give: the record is missing, archived
+   * or unreadable, or cannot be formatted. Rejects with
+   * `CalendarTitleReadError` only when a read itself failed, because another
+   * attempt may then find the title.
+   */
   titleFor(
     appointmentId: string,
     bookingKind?: string
   ): Promise<string | undefined>;
+}
+
+async function readDocument(
+  reference: DocumentReference
+): Promise<DocumentSnapshot> {
+  try {
+    return await reference.get();
+  } catch (error) {
+    throw new CalendarTitleReadError(
+      (error as { readonly code?: unknown } | null | undefined)?.code
+    );
+  }
 }
 
 /**
@@ -32,10 +62,9 @@ export class FirestoreCalendarTitleSource implements CalendarTitleSource {
     bookingKindOverride?: string
   ): Promise<string | undefined> {
     try {
-      const appointment = await this.db
-        .collection(CLINIC_COLLECTIONS.appointments)
-        .doc(appointmentId)
-        .get();
+      const appointment = await readDocument(
+        this.db.collection(CLINIC_COLLECTIONS.appointments).doc(appointmentId)
+      );
       const appointmentData = documentFields(appointment.data());
       if (!appointment.exists || appointmentData === undefined)
         return undefined;
@@ -44,10 +73,9 @@ export class FirestoreCalendarTitleSource implements CalendarTitleSource {
       if (typeof patientId !== 'string' || patientId.trim() === '')
         return undefined;
 
-      const patient = await this.db
-        .collection(CLINIC_COLLECTIONS.patients)
-        .doc(patientId)
-        .get();
+      const patient = await readDocument(
+        this.db.collection(CLINIC_COLLECTIONS.patients).doc(patientId)
+      );
       const patientData = documentFields(patient.data());
       if (
         !patient.exists ||
@@ -72,9 +100,10 @@ export class FirestoreCalendarTitleSource implements CalendarTitleSource {
         ...(typeof birthMonthDay === 'string' ? { birthMonthDay } : {}),
         ...(typeof patientNote === 'string' ? { patientNote } : {})
       });
-    } catch {
-      // Title enrichment is best-effort; a read failure must preserve the
-      // ordinary minimal Calendar projection.
+    } catch (error) {
+      if (error instanceof CalendarTitleReadError) throw error;
+      // Another attempt would find the same record, so the event keeps the
+      // short title instead of staying off the calendar.
       return undefined;
     }
   }

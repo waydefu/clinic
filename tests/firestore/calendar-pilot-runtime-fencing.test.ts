@@ -29,7 +29,8 @@ import {
 const providers = vi.hoisted(() => ({
   beforeToken: (): void | Promise<void> => {}
 }));
-vi.mock('../../apps/worker/src/google-calendar.js', () => ({
+vi.mock('../../apps/worker/src/google-calendar.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   createCloudAdcTokenProvider: () => async () => {
     await providers.beforeToken();
     return 'test';
@@ -389,6 +390,132 @@ describe('CAL-PILOT dispatch and completion use live lease state', () => {
       .where('action', '==', 'calendar_reconciliation_conflict')
       .get();
     expect(conflicts.size).toBeGreaterThan(0);
+  });
+
+  /** Two bookings whose events are outdated; Google answers the first with `status`. */
+  async function outdatedEvents() {
+    await db.collection(OUTBOX).doc('job_a').delete();
+    await db.collection(OUTBOX).doc('job_b').delete();
+    const eventIdOf = (linkId: string) =>
+      `calpilot${createHash('sha256').update(linkId).digest('hex').slice(0, 40)}`;
+    const links = ['refused_link_a', 'refused_link_b'] as const;
+    const appointments = links.map((id) =>
+      db.collection('calendar_pilot_appointments').doc(id)
+    );
+    const summaries = new Map<string, string>();
+    for (const reference of appointments) {
+      summaries.set(eventIdOf(reference.id), 'synthetic outdated title');
+      await reference.set({
+        appointmentId: reference.id,
+        patientCode: 'A17',
+        bookingKind: 'initial',
+        serviceId: 'service_snoring',
+        startsAt: '2026-09-01T04:00:00.000Z',
+        endsAt: '2026-09-01T04:30:00.000Z',
+        status: 'confirmed',
+        version: 1
+      });
+    }
+    const stored = (linkId: string) => ({
+      id: eventIdOf(linkId),
+      etag: SYNTHETIC_ETAG,
+      status: 'confirmed',
+      summary: summaries.get(eventIdOf(linkId)),
+      start: { dateTime: '2026-09-01T04:00:00.000Z' },
+      end: { dateTime: '2026-09-01T04:30:00.000Z' },
+      creator: { email: 'worker@synthetic.invalid' },
+      extendedProperties: { private: { beauessenceLinkId: linkId } }
+    });
+    const google = { status: 403, refusals: 0 };
+    dispatch.mockImplementation((url, init) => {
+      const target = new URL(
+        typeof url === 'string' ? url : url instanceof URL ? url.href : url.url
+      );
+      if (init?.method === 'PATCH') {
+        const eventId = target.pathname.split('/').at(-1) ?? '';
+        if (google.status !== 200 && eventId === eventIdOf(links[0])) {
+          google.refusals += 1;
+          return Promise.resolve(Response.json({}, { status: google.status }));
+        }
+        summaries.set(
+          eventId,
+          (JSON.parse(init.body as string) as { summary: string }).summary
+        );
+        return Promise.resolve(Response.json({ status: 'confirmed' }));
+      }
+      expect(init?.method).toBe('GET');
+      const link = target.searchParams
+        .get('privateExtendedProperty')
+        ?.replace('beauessenceLinkId=', '');
+      return Promise.resolve(
+        Response.json({
+          items: links.filter((id) => (link ?? id) === id).map(stored)
+        })
+      );
+    });
+    return {
+      links,
+      google,
+      outdated: (linkId: string) =>
+        summaries.get(eventIdOf(linkId)) === 'synthetic outdated title',
+      remove: () =>
+        Promise.all(appointments.map((reference) => reference.delete()))
+    };
+  }
+
+  it('goes on past a write Google refuses, and keeps one failed job for it', async () => {
+    const { links, google, outdated, remove } = await outdatedEvents();
+    try {
+      for (let round = 0; round < 3; round += 1)
+        expect(await completeReconciliation()).toMatchObject({
+          converged: false
+        });
+      expect(google.refusals).toBeGreaterThanOrEqual(3);
+      expect(links.map(outdated)).toEqual([true, false]);
+      const jobs = await db.collection(OUTBOX).get();
+      expect(jobs.docs.map((document) => document.data())).toEqual([
+        expect.objectContaining({
+          status: 'failed',
+          lastErrorCode: 'needs_reconcile',
+          localRecordId: links[0]
+        })
+      ]);
+      const conflicts = await db
+        .collection('calendar_pilot_audit_events')
+        .where('action', '==', 'calendar_reconciliation_conflict')
+        .get();
+      expect(conflicts.size).toBe(1);
+      expect((await configuration().get()).data()).toMatchObject({
+        workerLeaseOwner: null
+      });
+
+      // Once Google accepts it, the job is settled and the scan converges.
+      google.status = 200;
+      expect(await completeReconciliation()).toMatchObject({
+        converged: false
+      });
+      expect((await jobs.docs[0]?.ref.get())?.data()).toMatchObject({
+        status: 'completed'
+      });
+      expect(await completeReconciliation()).toMatchObject({ converged: true });
+    } finally {
+      await remove();
+    }
+  });
+
+  it('stops at a write of unknown outcome and leaves the events behind it', async () => {
+    const { links, google, outdated, remove } = await outdatedEvents();
+    google.status = 503;
+    try {
+      await expect(reconcile()).rejects.toThrow();
+      expect(google.refusals).toBe(1);
+      expect(links.map(outdated)).toEqual([true, true]);
+      expect(
+        (await configuration().get()).data()?.['workerLeaseOwner']
+      ).toEqual(expect.any(String));
+    } finally {
+      await remove();
+    }
   });
 
   it('rejects a checkpoint changed after its lease-protected read', async () => {

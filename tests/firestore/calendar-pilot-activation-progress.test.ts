@@ -21,7 +21,8 @@ import {
   requireLocalFirestoreEmulatorTarget
 } from '../../packages/config/src/index.js';
 
-vi.mock('../../apps/worker/src/google-calendar.js', () => ({
+vi.mock('../../apps/worker/src/google-calendar.js', async (importOriginal) => ({
+  ...(await importOriginal<object>()),
   createCloudAdcTokenProvider: () => () => Promise.resolve('test'),
   createServiceAccountTokenProvider: () => () => Promise.resolve('test')
 }));

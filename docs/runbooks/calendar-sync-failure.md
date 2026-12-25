@@ -158,10 +158,16 @@ corepack pnpm --filter @beauessence/contracts --filter @beauessence/domain --fil
 | 條件（依序判斷） | 分類 | 結果 |
 | --- | --- | --- |
 | 本次嘗試已送出任何非 GET 的 Calendar 請求 | `outcome_unknown` | `failed`＋`needs_reconcile` |
-| 隔離分支原有判斷：`OutcomeUnknown`、Calendar 412、可重試的 Calendar 狀態（408／425／429／5xx）或讀取失敗 | `outcome_unknown` | 同上 |
+| 隔離分支原有判斷：`OutcomeUnknown`、Calendar 412、可重試的 Calendar 狀態（408／425／5xx）或讀取失敗 | `outcome_unknown` | 同上 |
+| 讀取時遇到 Google 的用量上限：429，或 403 且原因是 `rateLimitExceeded`／`userRateLimitExceeded`／`quotaExceeded` | `transient` | `pending`＋退避 |
 | 可重試的 OAuth token 交換失敗（沒有 Calendar 請求） | `transient` | `pending`＋退避 |
 | Firestore `DEADLINE_EXCEEDED`／`RESOURCE_EXHAUSTED`／`ABORTED`／`UNAVAILABLE`，且沒有 Calendar 寫入送出 | `transient` | `pending`＋退避 |
 | 其他沒有 Calendar 寫入送出的失敗（驗證錯誤、讀取時不可重試的 Calendar 4xx、記錄無法解析） | `permanent` | 直接 `dead_letter` |
+
+用量上限的 403 與 429 要用同樣方式退避（[Google 錯誤說明](https://developers.google.com/workspace/calendar/api/guides/errors)）。
+官方文件沒有寫「遇到用量上限就一定沒寫入」，所以本次嘗試已送出寫入時，仍照第一列當成結果不明。
+`quotaExceeded` 可能要幾小時才恢復（[用量限制](https://knowledge.workspace.google.com/admin/calendar/avoid-calendar-use-limits)），
+會先用完 6 次而進死信；等限制解除後再重新排入。
 
 `transient` 累計到第 6 次失敗也會轉 `dead_letter`。`attemptCount` 讀不出來時視為 `permanent`
 直接死信，避免無界重試。執行期出現上表以外的分類值一律比照 `outcome_unknown`（fail closed）。
@@ -209,6 +215,11 @@ upsert 工作重試時會重讀預約狀態：`confirmed` 與 `cancelled` 都寫
   時，同步輪與 reconciliation 輪都保留 owner、寫 `health: degraded`，該 job 或
   link 標 `needs_reconcile`。寫入在送出前就被擋下（期限、lease、token）時不保留
   owner。
+- reconciliation 的寫入被 Google **明確拒絕**（不可重試、也不是用量上限的 4xx，例如沒有權限的 403）時，那一筆沒有寫入：
+  記一筆 `calendar_reconciliation_conflict` 稽核，`calendar_pilot_outbox` 留一筆
+  `failed`＋`needs_reconcile`（同一筆預約同一種寫入只留一筆，不會每輪增加），然後繼續處理
+  下一筆。這次整輪掃描不算收斂，`failed_jobs_present` 會持續告警。排除拒絕的原因後，之後的
+  掃描會重寫並自動結案。遇到用量上限則停下這一輪，下次從頭掃，不繼續送。
 - 其他提早結束的輪次（含 reconciliation 讀取失敗）釋放 owner 並寫
   `health: degraded`。
 - **自動解鎖（決策登記簿 D2）**：保留下來的 owner（或程序中斷留下的 owner），在
