@@ -40,6 +40,7 @@ export function createTools(k) {
     getRoot,
     idempotency,
     lockButton,
+    openInGoogle,
     patientLabel,
     rangeParts,
     readableLabel,
@@ -53,34 +54,18 @@ export function createTools(k) {
   } = k;
   function taipeiLocalValue(iso) {
     if (iso === null || Number.isNaN(Date.parse(iso))) return '';
-    const parts = Object.fromEntries(
-      new Intl.DateTimeFormat('en', {
-        timeZone: TAIPEI_TIME_ZONE,
-        year: 'numeric',
-        month: '2-digit',
-        day: '2-digit',
-        hour: '2-digit',
-        minute: '2-digit',
-        hour12: false
-      })
-        .formatToParts(new Date(iso))
-        .map((part) => [part.type, part.value])
-    );
-    return `${parts.year}-${parts.month}-${parts.day}T${parts.hour}:${parts.minute}`;
+    // 瑞典寫法就是欄位要的「2030-09-09 10:00」，午夜也是 00:00。
+    return new Intl.DateTimeFormat('sv', {
+      timeZone: TAIPEI_TIME_ZONE,
+      dateStyle: 'short',
+      timeStyle: 'short'
+    })
+      .format(new Date(iso))
+      .replace(' ', 'T');
   }
 
-  function taipeiToday() {
-    const parts = new Intl.DateTimeFormat('en', {
-      timeZone: TAIPEI_TIME_ZONE,
-      year: 'numeric',
-      month: '2-digit',
-      day: '2-digit'
-    }).formatToParts(new Date());
-    const value = Object.fromEntries(
-      parts.map((part) => [part.type, part.value])
-    );
-    return `${value.year}-${value.month}-${value.day}`;
-  }
+  const taipeiToday = () =>
+    taipeiLocalValue(new Date().toISOString()).slice(0, 10);
 
   function availableAppointmentSlots(availability, bookingKind, expiresAt) {
     // 讀不到哪些時段被占用，就一格也不說「還能約」。
@@ -235,6 +220,7 @@ export function createTools(k) {
         'Google 日曆：',
         ...whenSpans(rangeParts(candidate.startsAt, candidate.endsAt))
       );
+    original.append(' ', openInGoogle(candidate));
     dialog.querySelector('[data-correction-form] > .cp-row').after(original);
     const form = dialog.querySelector('[data-correction-form]');
     const patientSelect = form.querySelector('[name="patientCode"]');
@@ -268,10 +254,17 @@ export function createTools(k) {
       day.onchange = () => {
         showTimes();
         unset(time);
+        gate();
       };
       unset(day);
       time.replaceChildren();
       unset(time, '請先選日期');
+      gate();
+    };
+    // 前一格還沒選，後一格就選不了：真的停用，看起來才和能選的不一樣。
+    const gate = () => {
+      day.disabled = !booking.value || day.length === 0;
+      time.disabled = !day.value;
     };
     booking.addEventListener('change', refreshCorrectionSlots);
     unset(day, '請先選初診或回診');
@@ -302,7 +295,8 @@ export function createTools(k) {
         control.disabled = !appointment;
       for (const control of busyFields.querySelectorAll('input, select'))
         control.disabled = appointment;
-      if (!appointment) toggleTimeKind();
+      if (appointment) gate();
+      else toggleTimeKind();
     };
     kind.addEventListener('change', toggleKind);
     const timeKind = form.querySelector('[name="timeKind"]');
@@ -348,6 +342,7 @@ export function createTools(k) {
         field.removeAttribute('aria-describedby');
       }
       errorNode.hidden = true;
+      announce();
       try {
         const fields = Object.fromEntries(new FormData(form));
         let correction;

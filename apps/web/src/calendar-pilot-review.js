@@ -186,8 +186,35 @@ export function candidateGroup(candidate) {
   // 標題讀得出是誰：和標題一樣算「預約」，不算「要看一下」。
   if (candidate.titlePrefill !== undefined) return 'appointment';
   const category = candidateCategory(candidate);
+  // 兩邊都改過、被刪除的預約也是預約（UI-RESCORE-FIXES-2026-12-25）。
+  if (category === 'conflict')
+    return isBusy(candidate) ? 'busy' : 'appointment';
   return category === 'appointment' || category === 'busy' ? category : 'look';
 }
+
+/**
+ * 伺服器的候選換成畫面要說的樣子（送出的編號與版本不變）。
+ * - 還沒採用過的忙碌事件在 Google 上又改了一次，伺服器記成 update_block，before 是
+ *   上一次的 Google 時間。診所從來沒有這一段，所以照新的忙碌時段說。
+ * - visit：診所這筆已到診或看完，時間不能再改（伺服器一定拒絕採用）。
+ */
+export function shownCandidate(candidate, visit) {
+  if (candidate.kind === 'update_block' && !candidate.appointmentId)
+    return { ...candidate, kind: 'create_block', before: null };
+  return VISIT_WORDS[visit] ? { ...candidate, visit } : candidate;
+}
+const VISIT_WORDS = { arrived: '到診', completed: '看完' };
+
+/** 要不要先問診所這筆到診了沒：只有看診時間已到或快到的才可能（少讀幾筆）。 */
+export const mayHaveArrived = (candidate, now = Date.now()) =>
+  candidate.kind === 'update_appointment' &&
+  candidate.status === 'pending' &&
+  candidate.displayLabel === '診所預約' &&
+  Date.parse(candidate.before?.startsAt) < now + 86_400_000;
+
+/** Google 日曆上的那一天；沒有時間的（整天的）只打開日曆。 */
+export const googleDayUrl = (iso) =>
+  `https://calendar.google.com/calendar/r${iso ? `/day/${taipeiDay(iso).key.replaceAll('-', '/')}` : ''}`;
 
 /** 對不到客人、Google 上又已經刪掉的事件：伺服器只留這個標題。 */
 export const isGone = (candidate) =>
@@ -278,8 +305,9 @@ export function candidateDetail(candidate, takeable = false) {
       : `請打開 Google 日曆，看這個時間寫的是誰，再${takeable ? '按「新增這筆預約」填上' : '到工作臺幫客人約'}`;
   // 審核後變成衝突的門診預約只能照診所的：寫出要改時間或取消該去哪裡。
   // 回應沒有說這筆是不是已到診，所以不能改的情形也一起寫，不叫人白跑一趟。
-  const clinicOnly =
-    candidate.status === 'conflict' && candidate.kind !== 'conflict'
+  const clinicOnly = candidate.visit
+    ? `已經${VISIT_WORDS[candidate.visit]}，時間不能再改`
+    : candidate.status === 'conflict' && candidate.kind !== 'conflict'
       ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
       : '';
   if (['診所預約', '格式需修正'].includes(candidate.displayLabel))

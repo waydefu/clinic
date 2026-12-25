@@ -1703,8 +1703,10 @@ select {
  * 已處理共用的焦點框與按鈕；這裡只補工作臺特有的導覽。 */
 
 /* 登入頁：淡彩底、標誌、一句話、一顆按鈕。本機的測試登入（#login-view）、線上的
- * Google 登入、登出未完成與讀取失敗（calendar-pilot-entry.js）都用這一組。 */
+ * Google 登入、登出未完成與讀取失敗（calendar-pilot-entry.js）都用這一組。
+ * 灰字疊在淡彩底最深的那一段上，原本護眼與淺色都不到 4.5:1，這裡往 --ink 靠。 */
 .login-view {
+  --ink-muted: color-mix(in srgb, var(--ink) 82%, var(--surface));
   align-items: center;
   background: var(--signin-wash);
   display: grid;

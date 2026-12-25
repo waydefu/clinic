@@ -358,6 +358,8 @@
 - **不清楚就交人工**：衝突、對不到預約、刪除原因不明、同時編輯或格式不完整的項目，一律由人工審查，系統不猜。（[CAL-SYNC-DIR-2026-09-11](phase-1-decision-register.md#cal-sync-dir-2026-09-11-calendar-sync-product-slo)）
 - **誰能審核**：主管、櫃台與維護者可以看同步狀態、待審清單、已核准的時段，也可以採用、保留或修正。約診小編不行。（[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)、[PHASE1-BOOKING-ASSISTANT-2026-12-01](phase-1-decision-register.md#phase1-booking-assistant-2026-12-01-約診小編角色與主畫面捷徑)）
 - **審核卡片顯示什麼**：只顯示病人姓名，不帶電話、生日、國籍、備註與代碼；只給有日曆審核權限的人，由伺服器檢查。姓名不存進審核紀錄。（[STAFF-LIST-PATIENT-DISPLAY-2026-11-23](phase-1-decision-register.md#staff-list-patient-display-2026-11-23員工清單顯示全名與完整手機)、[MAINTAINER-ROLE-2026-12-15](phase-1-decision-register.md#maintainer-role-2026-12-15維護者角色維護者頁與它的權限)）
+- **審核清單的分類**：「兩邊都改過」與「在 Google 日曆被刪除」的預約，都算在「預約」；「要看一下」只放看不懂、找不到是哪位客人的事件。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
+- **看不懂的日曆事件**：不顯示原標題，因為可能有個人資料；改放「在 Google 日曆打開」按鈕，開到那一天。（[UI-RESCORE-FIXES-2026-12-25](phase-1-decision-register.md#ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核)）
 - **日曆上的忙碌**：不會自己生效，員工按「採用」後才會關閉那段時間。那段時間已有客人就不採用，項目留在待審清單；不採用則照舊開放。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **櫃台採用忙碌**：櫃台也可以採用，等於能經由日曆關閉時段（待確認）。（[SCHEDULE-CLOSURE-2026-12-17](phase-1-decision-register.md#schedule-closure-2026-12-17某天某段不開放預約)）
 - **採用日曆時間不限多遠**：員工審核時採用日曆上的時間，不受客人自己預約的期限限制。（[BOOKING-HORIZON-2026-12-17](phase-1-decision-register.md#booking-horizon-2026-12-17客人自己約最遠-3-個月櫃台不限)）
@@ -898,6 +900,7 @@ e4239da6b39d surgery-rules-2026-12-14手術排程的已定規則補登尚未動�
 f63f7273db11 synthetic-front-desk-capability-baseline---2026-07-25
 65d099dfc3e5 synthetic-online-preview-authority---2026-07-21-deployment-status-updated-2026-07-27
 4bba780c803d test-only-authority---2026-07-20
+05132eb45569 ui-rescore-fixes-2026-12-25三個畫面重新評分後的修正日曆審核
 d57ae8d5ed3a visit-transition-timing-2026-12-02爽約到診的時間規則與月報維護費
 e373ba8c0d12 w12-fix-defaults-2026-12-11w12-修復中的三個預設負責人-1214-確認
 1b9ac1786fea web-build-profile-2026-12-08網頁建置加-web_build_profileproduction-產物不得含合成模式
