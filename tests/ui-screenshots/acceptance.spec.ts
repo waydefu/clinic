@@ -1,0 +1,555 @@
+// 給沒看過程式的人驗收的整套畫面：預約頁、工作臺、日曆審核，手機 375 與電腦 1280。
+// 工作臺與日曆審核先把視窗拉到整頁的高度再拍（固定在底部的列才會在頁尾，不會蓋在中間）；
+// 預約頁的第一步高度跟著視窗走，拉高會多出空白，所以照原本的視窗拍整頁。
+// 後面的 compose.py 把長邊縮到 2000px 以內，太長的分段。
+/* eslint-disable */
+// @ts-nocheck
+import { mkdirSync } from 'node:fs';
+import process from 'node:process';
+import { expect, test } from '../e2e/support/test';
+import { reviewCard } from '../e2e/support/calendar-review';
+import {
+  chooseCalendarSlot,
+  login,
+  openCard,
+  openCardMore,
+  settingsReady,
+  showPanel,
+  suppressDailyNotice,
+  waitForScrollIdle
+} from '../e2e/support/workbench';
+import { NOW, api, iso } from './acceptance-data';
+
+const OUT = process.env.SHOT_DIR ?? 'test-results/acceptance';
+mkdirSync(OUT, { recursive: true });
+const THEMES = { light: '淺色', warm: '護眼', dark: '深色' };
+const setTheme = (page, t) =>
+  page.evaluate((x) => {
+    document.documentElement.dataset.theme = x;
+    for (const pick of document.querySelectorAll('select'))
+      if ([...pick.options].some((o) => o.value === x)) pick.value = x;
+  }, t);
+
+async function shot(page, name, { themes = ['light'], dialog = false } = {}) {
+  await page.mouse.move(-10, -10);
+  await page.evaluate(() => {
+    document.activeElement?.blur?.();
+  });
+  const base = page.viewportSize();
+  if (!dialog)
+    await page.evaluate(() => scrollTo({ top: 0, behavior: 'instant' }));
+  const native = !dialog && name.startsWith('預約頁');
+  const tall = native
+    ? 0
+    : await page.evaluate((isDialog) => {
+        // 電腦版左側選單自己會捲，比頁面長時也要整條拍到。
+        const side = [...document.querySelectorAll('body *')]
+          .filter(
+            (n) =>
+              n.getClientRects().length &&
+              n.scrollHeight > n.clientHeight + 1 &&
+              n.clientHeight > 300 &&
+              getComputedStyle(n).overflowY !== 'visible'
+          )
+          .map((n) => n.scrollHeight + 16);
+        if (!isDialog)
+          return Math.max(document.documentElement.scrollHeight, ...side);
+        const box = [
+          ...document.querySelectorAll(
+            'dialog[open],[role="dialog"],.confirm-dialog'
+          )
+        ].filter((n) => n.getClientRects().length);
+        // 視窗裡面會捲的內容也要整段看得到。
+        return Math.max(
+          innerHeight,
+          ...box.map(
+            (n) =>
+              Math.max(
+                n.scrollHeight,
+                ...[...n.querySelectorAll('*')]
+                  .filter(
+                    (c) =>
+                      c.scrollHeight > c.clientHeight + 4 &&
+                      /auto|scroll/.test(getComputedStyle(c).overflowY)
+                  )
+                  .map((c) => c.scrollHeight + 120)
+              ) + 120
+          )
+        );
+      }, dialog);
+  await page.setViewportSize({
+    width: base.width,
+    height: Math.max(base.height, Math.ceil(tall))
+  });
+  await page.evaluate(() => document.fonts.ready);
+  await page.waitForTimeout(350);
+  if (!dialog && !native) {
+    const again = await page.evaluate(
+      () => document.documentElement.scrollHeight
+    );
+    if (again > page.viewportSize().height) {
+      await page.setViewportSize({
+        width: base.width,
+        height: Math.max(base.height, again)
+      });
+      await page.waitForTimeout(250);
+    }
+  }
+  const over = await page.evaluate(
+    () =>
+      document.documentElement.scrollWidth -
+      document.documentElement.clientWidth
+  );
+  if (over > 0) console.log('橫向超出', name, base.width, over);
+  for (const t of themes) {
+    await setTheme(page, t);
+    await page.waitForTimeout(250);
+    await page.screenshot({
+      path: `${OUT}/${name}-${base.width}-${THEMES[t]}.png`,
+      fullPage: native,
+      animations: 'disabled',
+      caret: 'hide'
+    });
+  }
+  await setTheme(page, 'light');
+  await page.setViewportSize(base);
+  await page.waitForTimeout(150);
+}
+const ALL = { themes: ['light', 'warm', 'dark'] };
+const DIALOG = { dialog: true };
+
+const booking = async (page, o = {}) => {
+  await page.clock.setFixedTime(new Date(NOW));
+  await api(page, o);
+  await page.goto('/booking?internalTestBooking=1');
+};
+const ready = (page) =>
+  expect(
+    page
+      .locator(
+        '[data-booking-type="follow_up"], [data-booking-type="follow-up"]'
+      )
+      .first()
+  ).toBeEnabled();
+const toSlots = async (page) => {
+  await page.locator('[data-booking-type="initial"]').click();
+  await page.locator('#patient-services [data-service]').first().click();
+  await expect(page.locator('[data-booking-step="2"]')).toBeVisible();
+};
+const toForm = async (page) => {
+  await toSlots(page);
+  await page.locator('[data-patient-slot]:not([disabled])').nth(3).click();
+  await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+};
+const fill = async (page) => {
+  await page.locator('#patient-name').fill('陳小安');
+  await page.locator('#patient-phone').fill('0900000105');
+  await page.locator('#patient-birth-month').fill('05');
+  await page.locator('#patient-birth-day').fill('20');
+  await page.locator('#patient-nationality-domestic').check();
+  await page.locator('#synthetic-confirmation').check();
+};
+const lookup = async (page) => {
+  await page.locator('#booking-management-open').click();
+  await page.locator('#booking-lookup-phone').fill('0900000105');
+  await page.locator('#booking-lookup-birth-month').fill('05');
+  await page.locator('#booking-lookup-birth-day').fill('20');
+  await page.locator('#booking-lookup-form button[type="submit"]').click();
+};
+
+const staff = async (page, role, o = {}) => {
+  await page.clock.setFixedTime(new Date(NOW));
+  await api(page, o);
+  await login(page, role, { path: '/staff?internalTestBooking=1' });
+  await page.waitForTimeout(500);
+};
+const go = async (page, id) => {
+  await showPanel(page, id);
+  await settingsReady(page);
+  await waitForScrollIdle(page);
+  await page.waitForTimeout(400);
+};
+
+for (const [width, height] of [
+  [375, 812],
+  [1280, 800]
+])
+  test.describe(`${width}`, () => {
+    test.use({ viewport: { width, height } });
+
+    test('預約頁 流程', async ({ page }) => {
+      await booking(page);
+      await ready(page);
+      await shot(page, '預約頁-第一步', ALL);
+      await toSlots(page);
+      await shot(page, '預約頁-第二步有時段');
+      await page.locator('[data-patient-slot]:not([disabled])').nth(3).click();
+      await expect(page.locator('[data-booking-step="3"]')).toBeVisible();
+      await shot(page, '預約頁-第三步空白');
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#patient-name-error')).toBeVisible();
+      await shot(page, '預約頁-第三步漏填');
+      await fill(page);
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#booking-result')).toContainText(/年/);
+      await shot(page, '預約頁-完成頁');
+    });
+    test('預約頁 沒有時段', async ({ page }) => {
+      await booking(page, { noSlots: true });
+      await toSlots(page);
+      await shot(page, '預約頁-第二步沒有時段');
+    });
+    test('預約頁 讀不到時段', async ({ page }) => {
+      const o: any = {};
+      await booking(page, o);
+      await ready(page);
+      await toSlots(page);
+      o.fail = ['/v1/'];
+      await page.evaluate(() => {
+        for (const key of Object.keys(localStorage).concat(
+          'beauessence_synthetic_online_preview_v7'
+        ))
+          window.dispatchEvent(new StorageEvent('storage', { key }));
+      });
+      await expect(page.locator('#patient-read-status')).toContainText(
+        '讀不到',
+        { timeout: 20000 }
+      );
+      await shot(page, '預約頁-第二步讀不到時段');
+    });
+    test('預約頁 送出不確定', async ({ page }) => {
+      await booking(page, {
+        postFail: { status: 503, error: { code: 'SERVICE_UNAVAILABLE' } }
+      });
+      await toForm(page);
+      await fill(page);
+      await page.locator('#confirm-patient-booking').click();
+      await expect(page.locator('#patient-submit-status')).toContainText(
+        '無法確認'
+      );
+      await page.waitForTimeout(900);
+      await shot(page, '預約頁-第三步送出不確定');
+    });
+    test('預約頁 查詢', async ({ page }) => {
+      await booking(page);
+      await ready(page);
+      await lookup(page);
+      await expect(page.locator('.booking-lookup-card')).toBeVisible();
+      await shot(page, '預約頁-查詢找到', DIALOG);
+      await page.locator('[data-managed-cancel]').click();
+      await expect(page.locator('.confirm-dialog')).toBeVisible();
+      await shot(page, '預約頁-取消確認', DIALOG);
+      await page.getByRole('button', { name: '保留預約' }).click();
+      await expect(page.locator('.confirm-dialog')).toBeHidden();
+      await page.locator('[data-managed-reschedule]').click();
+      await expect(page.locator('[data-target-slot]').first()).toBeVisible();
+      await shot(page, '預約頁-改期選時段', DIALOG);
+      await page.locator('[data-target-slot]').nth(2).click();
+      await expect(page.locator('.confirm-dialog')).toBeVisible();
+      await shot(page, '預約頁-改期確認', DIALOG);
+    });
+    test('預約頁 查詢找不到', async ({ page }) => {
+      await booking(page, { notFound: true });
+      await ready(page);
+      await lookup(page);
+      await expect(page.locator('#booking-lookup-status')).toContainText(
+        /查|找/
+      );
+      await page.waitForTimeout(400);
+      await expect(page.locator('#booking-lookup-status')).not.toContainText(
+        '正在'
+      );
+      await shot(page, '預約頁-查詢找不到', DIALOG);
+    });
+
+    test('工作臺 今天', async ({ page }) => {
+      await staff(page, 'front');
+      await shot(page, '工作臺今天頁-已結束收起', ALL);
+      await page.locator('[data-ended] > summary').click();
+      await shot(page, '工作臺今天頁-已結束展開');
+    });
+    test('工作臺 爽約', async ({ page }) => {
+      await staff(page, 'front', { noShow: true });
+      await page.locator('[data-ended] > summary').click();
+      await shot(page, '工作臺今天頁-有爽約');
+    });
+    test('工作臺 沒有預約', async ({ page }) => {
+      await staff(page, 'front', { empty: true });
+      await shot(page, '工作臺今天頁-沒有預約');
+    });
+    test('工作臺 卡片', async ({ page }) => {
+      await staff(page, 'admin', { noShow: true });
+      await go(page, 'appointments-section');
+      await shot(page, '工作臺找預約-清單');
+      await page.locator('#appointment-search').fill('陳小安');
+      await page.waitForTimeout(600);
+      const c = page
+        .locator('#appointments [data-appointment-card]')
+        .filter({ hasText: '陳小安' })
+        .filter({ hasText: '14:30' });
+      await openCard(c);
+      await waitForScrollIdle(page);
+      await shot(page, '工作臺預約卡片-一般');
+      await openCardMore(c);
+      await shot(page, '工作臺預約卡片-更多打開');
+      await c.locator('[data-card-reschedule]').click();
+      await expect(
+        c.locator('[data-reschedule-form] [data-sc-month]')
+      ).toBeVisible();
+      await waitForScrollIdle(page);
+      await shot(page, '工作臺預約卡片-改期');
+      await c.getByRole('button', { name: '不改期' }).click();
+      await c.getByRole('button', { name: '取消預約' }).click();
+      await waitForScrollIdle(page);
+      await page.waitForTimeout(300);
+      await shot(page, '工作臺預約卡片-取消', {
+        dialog:
+          (await page.locator('dialog[open], .confirm-dialog').count()) > 0
+      });
+    });
+    test('工作臺 回診', async ({ page }) => {
+      await staff(page, 'front');
+      await go(page, 'follow-up-section');
+      await expect(
+        page.locator('#contact-list .contact-row').first()
+      ).toBeVisible();
+      await shot(page, '工作臺回診頁-有名單');
+    });
+    test('工作臺 回診完成', async ({ page }) => {
+      await staff(page, 'front', { contactsDone: true });
+      await go(page, 'follow-up-section');
+      await expect(page.getByText('回診都追完了')).toBeVisible();
+      await shot(page, '工作臺回診頁-全部完成');
+    });
+    test('工作臺 本週', async ({ page }) => {
+      await staff(page, 'front');
+      await go(page, 'week-section');
+      await shot(page, '工作臺本週頁-本週');
+    });
+    test('工作臺 建立', async ({ page }) => {
+      await staff(page, 'front');
+      await go(page, 'booking-section');
+      await expect(page.locator('#slots [data-sc-month]')).toBeVisible();
+      await page.locator('#booking-name').fill('游雅琪');
+      await page.locator('#booking-phone').fill('0900000199');
+      await page.locator('#booking-birth-month').fill('05');
+      await page.locator('#booking-birth-day').fill('20');
+      await page.locator('#booking-nationality [value="domestic"]').check();
+      await page
+        .locator('#booking-notice-channel [value="front_desk"]')
+        .check();
+      await page.locator('#booking-kind [value="initial"]').check();
+      await page.locator('#booking-items [data-booking-item]').first().check();
+      await chooseCalendarSlot(page.locator('#slots'));
+      await waitForScrollIdle(page);
+      await shot(page, '工作臺建立預約-填寫');
+      await page.locator('#booking-form button[type="submit"]').click();
+      await expect(page.locator('#booking-done')).toContainText('約好了');
+      await waitForScrollIdle(page);
+      await shot(page, '工作臺建立預約-完成');
+    });
+    test('工作臺 讀不到', async ({ page }) => {
+      const o: any = {};
+      await staff(page, 'front', o);
+      o.fail = ['/v1/'];
+      await page.getByRole('button', { name: '重新整理資料' }).first().click();
+      await expect(page.locator('.sync-line.is-failed')).toBeVisible();
+      await shot(page, '工作臺今天頁-讀不到資料');
+    });
+    test('工作臺 商務', async ({ page }) => {
+      await page.clock.setFixedTime(new Date(NOW));
+      await suppressDailyNotice(page);
+      await api(page);
+      await page.addInitScript(() => {
+        sessionStorage.setItem('calPilotCsrf', 'csrf_synthetic_test');
+        sessionStorage.setItem('calPilotRole', 'manager');
+      });
+      await page.route(
+        (u) => u.hostname !== '127.0.0.1',
+        (r) => r.abort()
+      );
+      await page.route('**/v1/**', (route) => {
+        const u = new URL(route.request().url()),
+          p = u.pathname,
+          j = (json, status = 200) => route.fulfill({ status, json });
+        if (p.endsWith('/client-config'))
+          return j({
+            apiKey: 'synthetic-browser-test-key',
+            authDomain: 'example.invalid',
+            projectId: 'synthetic',
+            appId: '1:0:web:synthetic'
+          });
+        if (p.endsWith('/calendar-session/me'))
+          return j({ actorId: 'opaque_business_staff', actorRole: 'manager' });
+        const scope = {
+          policyVersion: 'BD-POLICY-2026-09-29',
+          scope: 'internal_synthetic'
+        };
+        if (p.endsWith('/monthly-usage'))
+          return j({
+            ...scope,
+            month: u.searchParams.get('month') ?? '2026-12',
+            timeZone: 'Asia/Taipei',
+            completeness: 'complete',
+            lockedAt: '2027-01-01T00:00:00.000Z',
+            uniqueStaffUsers: 3,
+            bookingCreatedCount: 118,
+            usageClassification: 'used',
+            maintenanceFeeTwd: 0
+          });
+        if (p.endsWith('/milestones'))
+          return j({
+            ...scope,
+            revision: 7,
+            trial: {
+              status: 'ended',
+              startDate: '2026-11-01',
+              endExclusiveDate: '2026-12-01'
+            },
+            formalLaunch: { status: 'awaiting_acknowledgement' },
+            formalOperation: {
+              status: 'in_progress',
+              checkpointDate: '2027-01-25'
+            },
+            finalPayment: { status: 'awaiting_acknowledgement' },
+            maintenance: { status: 'scheduled', startDate: '2027-02-01' }
+          });
+        if (p.endsWith('/pending-deletion')) return j({ patients: [] });
+        if (p.endsWith('/exports')) return j({ exports: [] });
+        return route.fallback();
+      });
+      await page.goto('/staff?internalTestBooking=1#business-section');
+      await expect(page.locator('#business-section')).toContainText('月用量');
+      await expect(page.locator('#business-availability')).toHaveText('');
+      await page.waitForTimeout(600);
+      await shot(page, '工作臺商務頁-用量與匯出');
+      await page.getByRole('button', { name: '驗收', exact: true }).click();
+      await page.waitForTimeout(300);
+      await shot(page, '工作臺商務頁-驗收');
+    });
+
+    const B = {
+      sourceVersion: 1,
+      expectedVersion: 0,
+      validationErrors: [],
+      createdAt: iso('2027-01-06', '09:20'),
+      appointmentId: null,
+      before: null,
+      status: 'pending',
+      startsAt: null,
+      endsAt: null
+    };
+    const at = (d, h) => ({
+      startsAt: iso(
+        `2027-01-${String(d).padStart(2, '0')}`,
+        `${String(h).padStart(2, '0')}:00`
+      ),
+      endsAt: iso(
+        `2027-01-${String(d).padStart(2, '0')}`,
+        `${String(h).padStart(2, '0')}:30`
+      )
+    });
+    const LIST = () => [
+      {
+        ...B,
+        candidateId: 'c1',
+        kind: 'update_appointment',
+        displayLabel: '診所預約',
+        appointmentId: 'apt_1',
+        changedFields: ['startsAt', 'endsAt'],
+        ...at(9, 15),
+        before: { kind: 'appointment', displayLabel: '診所預約', ...at(8, 16) }
+      },
+      {
+        ...B,
+        candidateId: 'c2',
+        kind: 'create_block',
+        displayLabel: '忙碌：會議',
+        ...at(8, 14)
+      },
+      {
+        ...B,
+        candidateId: 'c3',
+        kind: 'invalid_format',
+        displayLabel: '格式需修正',
+        validationErrors: ['title_format_invalid', 'busy_reason_unknown'],
+        ...at(13, 14)
+      }
+    ];
+    async function review(page, list) {
+      const r = { list };
+      await page.clock.setFixedTime(new Date(NOW));
+      await suppressDailyNotice(page);
+      await page.addInitScript(() => {
+        sessionStorage.setItem('calPilotCsrf', 'csrf_test_token');
+        sessionStorage.setItem('calPilotRole', 'front_desk');
+      });
+      await page.route(
+        (u) => u.hostname !== '127.0.0.1',
+        (x) => x.abort()
+      );
+      await page.route('**/v1/**', (route) => {
+        const p = new URL(route.request().url()).pathname,
+          m = route.request().method(),
+          j = (json, status = 200) => route.fulfill({ status, json });
+        if (p === '/v1/calendar-session/me')
+          return j({ actorId: 'opaque_server_staff', actorRole: 'front_desk' });
+        if (p === '/v1/calendar-session/client-config')
+          return j({
+            apiKey: 'test-api-key',
+            authDomain: 'example.invalid',
+            projectId: 'test-project',
+            appId: 'test-app-id'
+          });
+        if (p === '/v1/calendar/status')
+          return j({
+            health: 'healthy',
+            activeSource: null,
+            lastSuccessfulSyncAt: iso('2027-01-06', '14:00'),
+            nextScheduledSyncAt: iso('2027-01-06', '14:10'),
+            pendingCandidateCount: r.list.length,
+            conflictCount: 0,
+            expiresAt: iso('2027-02-05', '14:00')
+          });
+        if (p === '/v1/calendar/candidates' && m === 'GET') return j(r.list);
+        const d = /^\/v1\/calendar\/candidates\/([^/]+)\/[a-z]+$/.exec(p);
+        if (d && m === 'POST') {
+          r.list = r.list.filter((c) => c.candidateId !== d[1]);
+          return j({ candidate: {}, projection: null });
+        }
+        if (/delivery-failures|takeover-notices/.test(p))
+          return j({ items: [], truncated: false });
+        if (p === '/v1/calendar/availability')
+          return j({
+            generatedAt: iso('2027-01-06', '14:00'),
+            sourceVersion: 1,
+            blocks: []
+          });
+        if (p === '/v1/calendar/synthetic-patients') return j([]);
+        return j({ error: { code: 'NOT_FOUND' } }, 404);
+      });
+      await page.goto('/staff?calendarPilot=1');
+      await expect(page.locator('[data-candidates]')).toBeAttached();
+      await page.waitForTimeout(700);
+    }
+    test('日曆審核 清單', async ({ page }) => {
+      await review(page, LIST());
+      await expect(page.locator('[data-candidates] > li')).toHaveCount(3);
+      await shot(page, '日曆審核-待審清單', ALL);
+      await reviewCard(page, '忙碌：會議')
+        .getByRole('button', { name: '新增忙碌時段' })
+        .click();
+      await expect(page.locator('[data-candidates] > li')).toHaveCount(2);
+      await page.waitForTimeout(300);
+      await shot(page, '日曆審核-處理一筆之後');
+    });
+    test('日曆審核 沒有待審', async ({ page }) => {
+      await review(page, []);
+      await shot(page, '日曆審核-沒有待審');
+    });
+    test('日曆審核 讀不到診所時間', async ({ page }) => {
+      await review(page, [{ ...LIST()[0], before: null }]);
+      await expect(page.getByText('現在讀不到時間')).toBeVisible();
+      await shot(page, '日曆審核-讀不到診所時間');
+    });
+  });
