@@ -115,20 +115,25 @@ export function createCandidateReview({
   onFailed
 }) {
   const send = createStickySend({ request, idempotency });
-  return function reviewCandidate(candidate, action, extra, button, wording) {
+  return (candidate, action, extra, button, wording) => {
     return runAction({
       button,
       wording,
       confirmAction,
       onSend,
-      send: () =>
-        send(
+      send() {
+        return send(
           `candidate_${action}`,
           `/calendar/candidates/${candidate.candidateId}/${action}`,
           { expectedVersion: candidate.expectedVersion, ...extra }
-        ),
-      onDone: (message, response) => onDecided(candidate, message, response),
-      onFailed: (error, control) => onFailed(candidate, error, control)
+        );
+      },
+      onDone(message, response) {
+        return onDecided(candidate, message, response);
+      },
+      onFailed(error, control) {
+        return onFailed(candidate, error, control);
+      }
     });
   };
 }
@@ -142,18 +147,21 @@ export function createAppointmentCancel({
   onFailed
 }) {
   const send = createStickySend({ request, idempotency });
-  return function cancelAppointment(appointment, button, wording) {
+  return (appointment, button, wording) => {
     return runAction({
       button,
       wording,
       confirmAction,
-      send: () =>
-        send(
+      send() {
+        return send(
           'cancel',
           `/calendar/synthetic-appointments/${appointment.appointmentId}/cancel`,
           { expectedVersion: appointment.version }
-        ),
-      onDone: (message) => onDone(message, button),
+        );
+      },
+      onDone(message) {
+        return onDone(message, button);
+      },
       onFailed
     });
   };
@@ -186,7 +194,7 @@ async function handOver(
  * 鎖住。detailOf 回傳要交給工作臺的內容，或 { refuse } 說明為什麼不能，留在卡片上。
  */
 function createFreshHandoff(deps, type, detailOf) {
-  return async function handOff(candidate, button) {
+  return async (candidate, button) => {
     const release = lockButton(button, '正在讀取…');
     if (release === undefined) return;
     const card = button.closest('li');

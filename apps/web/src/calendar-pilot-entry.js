@@ -364,7 +364,7 @@ const endSession = () =>
   teardownCalendarPilotSessions({
     deleteServerSession: () =>
       request('/calendar-session', { method: 'DELETE' }),
-    signOut: () => signOutCalendarPilotFirebase(),
+    signOut: signOutCalendarPilotFirebase,
     storage: sessionStorage
   });
 const endSessionAndReload = async () => {
@@ -623,8 +623,7 @@ function decision(action, label, done, detail, plain, after = UNDOABLE) {
  * 邊）一律排在第一個，另一邊排第二個：兩個時間塊照這個順序拿各自的決定。
  */
 function candidateDecisions(candidate) {
-  const subject = candidateSubject(candidate);
-  const name = subject.who;
+  const { who: name, booking } = candidateSubject(candidate);
   // 忙碌寫到幾點結束；預約一律 30 分鐘，只寫開始。
   const at = (item) =>
     item?.startsAt
@@ -651,8 +650,8 @@ function candidateDecisions(candidate) {
     ? decision(
         'reject',
         '保留診所預約',
-        `已保留${subject.booking}${clinic}。`,
-        `${subject.booking}維持不變；Google 日曆會重新建立被刪除的事件。`
+        `已保留${booking}${clinic}。`,
+        `${booking}維持不變；Google 日曆會重新建立被刪除的事件。`
       )
     : decision(
         'reject',
@@ -737,8 +736,8 @@ function candidateDecisions(candidate) {
       decision(
         'accept',
         '取消這筆預約',
-        `已取消${subject.booking}${clinic}。`,
-        `${subject.booking}${clinic} 會取消，時段會空出來。`
+        `已取消${booking}${clinic}。`,
+        `${booking}${clinic} 會取消，時段會空出來。`
       )
     ];
   const [acceptLabel, rejectLabel, result] = {
@@ -822,7 +821,11 @@ function candidateItem(candidate, correctionContext) {
   const detail = item.querySelector('.cp-detail');
   // 不能直接新增時，原因與下一步寫在下面那一段，這裡不再叫人先去約。
   if (block === undefined || candidate.titlePrefill !== undefined)
-    detail.textContent = candidateDetail(candidate, handmade);
+    detail.textContent = candidateDetail(
+      candidate,
+      handmade,
+      correctionContext.busyOnly
+    );
   if (detail.textContent === '') detail.remove();
   // 兩邊的時間已經在卡片上；只有時間以外的欄位變了才寫變更了什麼。
   const others = (candidate.changedFields ?? []).filter(
@@ -906,7 +909,9 @@ function candidateItem(candidate, correctionContext) {
     candidate.status !== 'unmatched' &&
     candidate.status !== 'conflict'
   ) {
-    const correct = newButton('補上資料');
+    const correct = newButton(
+      correctionContext.busyOnly ? '設成忙碌時段' : '補上資料'
+    );
     // 同卡的決定還在送出時不開修正對話框（處理中只標 aria-disabled，仍收得到 click）。
     correct.addEventListener('click', async () => {
       if (isLocked(correct)) return;
@@ -1156,7 +1161,9 @@ async function loadTools() {
       displayTime,
       empty,
       fillSlotPicker,
-      getRoot: () => root,
+      getRoot() {
+        return root;
+      },
       idempotency,
       lockButton,
       openInGoogle,
@@ -1196,7 +1203,7 @@ const reviewCandidate = createCandidateReview({
   request,
   idempotency,
   confirmAction,
-  onSend: () => announce(),
+  onSend: announce,
   onDecided: candidateDecided,
   onFailed: candidateFailed
 });
@@ -1204,7 +1211,7 @@ const cancelAppointment = createAppointmentCancel({
   request,
   idempotency,
   confirmAction,
-  onDone: async (message, button) => {
+  async onDone(message, button) {
     try {
       await renderApplication();
     } catch (error) {
@@ -1216,7 +1223,7 @@ const cancelAppointment = createAppointmentCancel({
     }
     announce(message, 'info', appointmentsHeading());
   },
-  onFailed: (error, button) => {
+  onFailed(error, button) {
     showInlineError(button.closest('li'), error);
     button.focus();
   }
@@ -1224,16 +1231,19 @@ const cancelAppointment = createAppointmentCancel({
 const handoff = {
   handoffToStaffWorkbench,
   announce,
-  setAwaitingCandidate: (candidateId) => {
+  setAwaitingCandidate(candidateId) {
     candidateAwaitingBooking = candidateId;
   },
   target: window,
   // 重讀整份清單再找這一筆：伺服器沒有單筆讀取，不新增端點。
-  readCandidate: async (candidateId) =>
-    (await request('/calendar/candidates')).find(
+  async readCandidate(candidateId) {
+    return (await request('/calendar/candidates')).find(
       (item) => item.candidateId === candidateId
-    ),
-  blockOf: (fresh) => takeoverBlock(fresh, lastAvailability),
+    );
+  },
+  blockOf(fresh) {
+    return takeoverBlock(fresh, lastAvailability);
+  },
   showError: showInlineError
 };
 const handOffCandidate = createBookingHandoff(handoff);
@@ -1278,7 +1288,7 @@ function applicationShell({ view, denied, showMaintainerLink }) {
             : `<section class="cp-card cp-overview"><div class="cp-row"><div><h1>${pageHeading(view)}</h1></div><p class="cp-alert">不得輸入真實資料</p></div>${denied ? `<p class="cp-alert" data-tone="error" role="alert">${MAINTAINER_DENIED}</p>` : syncDetails}${maintainerPage ? '<p class="cp-status-line" role="status" data-status-line></p>' : ''}</section>`
         }
       </main>
-      ${reviewPage ? '<dialog class="cp-dialog" data-correction-dialog aria-label="補上資料"></dialog>' : ''}
+      ${reviewPage ? '<dialog class="cp-dialog" data-correction-dialog></dialog>' : ''}
     </div>`);
   const shell = template.firstElementChild;
   activateFormPlaceholders(shell);
@@ -1485,6 +1495,8 @@ async function renderApplication({ rereadUnsent = false } = {}) {
         candidateItem(candidate, {
           patients,
           availability,
+          // 沒有測試客人名單或讀不到已約時段：這裡約不成，只能設成忙碌。
+          busyOnly: patients.length === 0 || availability === undefined,
           expiresAt: sync.expiresAt,
           expired: sync.health === 'expired'
         })
@@ -1704,7 +1716,7 @@ function showNotices(section, loadError) {
         request,
         showInlineError,
         fallbackFocus: candidatesHeading,
-        onAcknowledged: (appointmentId) => {
+        onAcknowledged(appointmentId) {
           takeoverNotices.items = takeoverNotices.items.filter(
             (item) => item.appointmentId !== appointmentId
           );

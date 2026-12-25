@@ -139,6 +139,14 @@ export async function createManagedCards(app) {
       const { confirmDialog } = await import('./confirm-dialog.js');
       if (!stillCurrent()) return false;
       const asked = confirmDialog(text, options);
+      // 日期時間加粗：按下去之前最要核對的就是它。讀回來的內文已經逸出過。
+      const note = document.querySelector('.confirm-dialog-message');
+      note.innerHTML = assertRenderable(
+        note.innerHTML.replace(
+          /\d+月\d+日（.） \d\d:\d\d/g,
+          '<strong>$&</strong>'
+        )
+      );
       // WebKit 在另一個 modal 內第二次開啟時，焦點會留在對話框本身；明確放到「取消」。
       const cancel = /** @type {HTMLElement | null} */ (
         document.querySelector('.confirm-dialog .button-secondary')

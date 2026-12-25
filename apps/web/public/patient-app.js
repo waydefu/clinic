@@ -886,6 +886,8 @@ function renderConfirmation() {
   if (slot === undefined) {
     elements['booking-confirmation-summary'].textContent =
       '尚未選擇有效時段，請返回上一步重新選擇。';
+    // 送出鈕上方那一份一起收掉，不留著剛才的日期時間。
+    elements['booking-summary'].textContent = '';
     return;
   }
   // 和完成頁同一種寫法：日期一行、時間最大；項目與診所名稱各是一塊，不留落單的「・」。

@@ -277,6 +277,8 @@ a.cp-button {
 }
 .cp-form {
   display: grid;
+  /* 錯誤寫在那一格下面、佔一整列；同一列的另一格往上補，不留空格。 */
+  grid-auto-flow: dense;
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: var(--space-sm);
 }
@@ -292,6 +294,9 @@ a.cp-button {
 }
 .cp-form .cp-full {
   grid-column: 1 / -1;
+}
+.cp-correction .cp-full {
+  margin: 0;
 }
 .cp-otp {
   margin-top: var(--space-sm);

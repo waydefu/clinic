@@ -1,6 +1,15 @@
 /* 查詢視窗查到預約之後才用到的樣式：卡片、改期的月曆、取消後的完成頁。
    由 modules/patient-managed-actions.js 在用到時載入，不佔預約頁首屏；一定在
    styles.css 與 clinic-booking.css 之後。 */
+/* 取消、改期的確認視窗：日期時間最先看到；「改到」的新時間再大一級。 */
+.confirm-dialog-message strong {
+  color: var(--ink);
+}
+.confirm-dialog-message strong ~ strong {
+  /* 同一行放不下就整塊換到下一行，日期不拆開。 */
+  display: inline-block;
+  font-size: var(--text-lg);
+}
 /* 取消是不可逆動作：外框加危險色字。 */
 .button.booking-cancel {
   border-color: var(--danger);

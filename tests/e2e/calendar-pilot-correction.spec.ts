@@ -1836,7 +1836,9 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await page.getByRole('button', { name: '補上資料' }).click();
     const dialog = page.getByRole('dialog', { name: '補上資料' });
     const kind = dialog.locator('[name="kind"]');
+    const reason = dialog.getByLabel('原因');
     await kind.selectOption('busy');
+    await reason.selectOption('meeting');
     const send = dialog.getByRole('button', { name: '設成忙碌時段' });
     const said = dialog.locator('[data-correction-error]');
     const refused = async () => {
@@ -1853,15 +1855,82 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await dialog.getByRole('button', { name: '關閉' }).click();
     await page.getByRole('button', { name: '補上資料' }).click();
     await kind.selectOption('busy');
+    await reason.selectOption('meeting');
     await refused();
     await expect(said).not.toContainText('資料沒有變');
   });
 
-  test('without test customers 補上資料 offers only a busy time', async ({
+  // 沒有客人名單，或讀不到已約時段：卡片、按鈕與視窗都用同一個條件，只說能做的事。
+  for (const [missing, path, json] of [
+    ['test customers', 'synthetic-patients', undefined],
+    ['any test customer on the list', 'synthetic-patients', []],
+    ['the booked times', 'availability', undefined]
+  ] as const)
+    test(`without ${missing} the card and its dialog offer only a busy time`, async ({
+      page
+    }) => {
+      let correction: Record<string, unknown> | undefined;
+      await mockReview(page, {
+        candidatesGet: async (_count, route) => {
+          await route.fulfill({
+            json: [
+              {
+                ...REVIEW_BASE,
+                candidateId: 'cand_inv_012',
+                kind: 'invalid_format',
+                status: 'pending',
+                displayLabel: '格式需修正',
+                ...slot(19, 6),
+                validationErrors: ['title_format_invalid'],
+                before: null
+              }
+            ]
+          });
+          return true;
+        },
+        decide: async (decision, route) => {
+          correction = decision.body as Record<string, unknown>;
+          await route.fulfill({ json: { candidate: {}, projection: null } });
+          return true;
+        }
+      });
+      await page.route(`**/v1/calendar/${path}`, (route) =>
+        route.fulfill(json === undefined ? { status: 503, json: {} } : { json })
+      );
+      await page.goto('/staff?calendarPilot=1');
+      const item = card(page, '格式需修正');
+      await expect(item.locator('.cp-detail')).toHaveText(
+        '請先看 Google 日曆上的標題。是忙碌就設成忙碌時段；是客人的預約，請到工作臺建立，再到 Google 日曆刪掉原本那一格。約好之後，或兩種都不是，就按「不採用這筆事件」'
+      );
+      await expect(item.locator('.cp-actions > *')).toHaveText([
+        '在 Google 日曆打開',
+        '設成忙碌時段',
+        '不採用這筆事件'
+      ]);
+      await item.getByRole('button', { name: '設成忙碌時段' }).click();
+      const dialog = page.getByRole('dialog', { name: '設成忙碌時段' });
+      await expect(
+        dialog.getByRole('heading', { name: '設成忙碌時段' })
+      ).toBeVisible();
+      await expect(dialog.locator('[name="kind"]')).toBeHidden();
+      await expect(dialog.locator('[name="patientCode"]')).toBeHidden();
+      await expect(dialog.getByLabel('原因')).toBeFocused();
+      await dialog.getByLabel('原因').selectOption('training');
+      await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
+      await expect
+        .poll(() => correction)
+        .toMatchObject({
+          kind: 'busy',
+          busyReason: 'training',
+          timeRange: { kind: 'timed', startsAt: '2030-09-19T06:00:00.000Z' }
+        });
+    });
+
+  // 原本預設「會議」：沒看就送出，原因會寫錯。
+  test('the busy reason starts unchosen, and the message sits by that field', async ({
     page
   }) => {
-    let correction: Record<string, unknown> | undefined;
-    await mockReview(page, {
+    const state = await mockReview(page, {
       candidatesGet: async (_count, route) => {
         await route.fulfill({
           json: [
@@ -1878,30 +1947,26 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
           ]
         });
         return true;
-      },
-      decide: async (decision, route) => {
-        correction = decision.body as Record<string, unknown>;
-        await route.fulfill({ json: { candidate: {}, projection: null } });
-        return true;
       }
     });
-    await page.route('**/v1/calendar/synthetic-patients', (route) =>
-      route.fulfill({ status: 503, json: {} })
-    );
     await page.goto('/staff?calendarPilot=1');
     await page.getByRole('button', { name: '補上資料' }).click();
     const dialog = page.getByRole('dialog', { name: '補上資料' });
-    await expect(dialog.locator('[name="kind"]')).toBeHidden();
-    await expect(dialog.locator('[name="patientCode"]')).toBeHidden();
-    await expect(dialog).toContainText('現在這裡只能設成忙碌時段。');
-    await expect(dialog.getByLabel('原因')).toBeFocused();
+    await dialog.getByLabel('這是哪一種').selectOption('busy');
+    const reason = dialog.getByLabel('原因');
+    await expect(reason).toHaveValue('');
+    await expect(reason.locator('option').first()).toHaveText('請選原因');
     await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
-    await expect
-      .poll(() => correction)
-      .toMatchObject({
-        kind: 'busy',
-        timeRange: { kind: 'timed', startsAt: '2030-09-19T06:00:00.000Z' }
-      });
+    const alert = dialog.getByRole('alert');
+    await expect(alert).toHaveText('請選原因。');
+    await expect(reason).toBeFocused();
+    await expect(reason).toHaveAttribute('aria-invalid', 'true');
+    expect(state.decisions).toEqual([]);
+    const field = (await reason.boundingBox())!;
+    const message = (await alert.boundingBox())!;
+    const gap = message.y - (field.y + field.height);
+    expect(gap).toBeGreaterThanOrEqual(0);
+    expect(gap).toBeLessThanOrEqual(16);
   });
 
   test('a decision that fails after the list was drawn again says so on the card staff now see', async ({
@@ -2019,6 +2084,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await invalid.getByRole('button', { name: '補上資料' }).click();
     const dialog = page.getByRole('dialog', { name: '補上資料' });
     await dialog.locator('[name="kind"]').selectOption('busy');
+    await dialog.getByLabel('原因').selectOption('meeting');
     await dialog.getByRole('button', { name: '設成忙碌時段' }).click();
     await expect.poll(() => state.decisions.length).toBe(1);
     await dialog.getByRole('button', { name: '關閉' }).click();
@@ -2294,6 +2360,7 @@ test.describe('CAL-PILOT review feedback (CAL-UI-1)', () => {
     await page.getByRole('button', { name: '補上資料' }).click();
     const dialog = page.getByRole('dialog', { name: '補上資料' });
     await dialog.getByLabel('這是哪一種').selectOption('busy');
+    await dialog.getByLabel('原因').selectOption('meeting');
     await dialog.getByLabel('結束時間（台北）').fill('2030-09-15T10:00');
     await dialog.getByLabel('開始時間（台北）').fill('2030-09-15T11:00');
     await dialog.getByRole('button', { name: '設成忙碌時段' }).click();

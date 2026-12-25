@@ -669,9 +669,12 @@ function resetPanel(panel) {
 export function closePanel(panel) {
   resetPanel(panel);
   const opener = current?.opener;
-  (opener?.isConnected ? opener : current?.row.querySelector('button'))?.focus({
-    preventScroll: true
-  });
+  // 從「更多」裡打開的：選單已經收起來，焦點回到「更多」。
+  const more = opener?.closest('details:not([open])')?.firstElementChild;
+  (opener?.isConnected
+    ? (more ?? opener)
+    : current?.row.querySelector('button')
+  )?.focus({ preventScroll: true });
 }
 
 function wire(detail, deps) {
@@ -831,6 +834,8 @@ export async function showCardPanel(kind, opener) {
   if (form === null) return undefined;
   for (const panel of current.detail.querySelectorAll('.appt-panel'))
     panel.hidden = panel !== form;
+  // 收起「更多」：不讓「刪除紀錄」緊貼在表單上面，手機上會按錯。
+  current.detail.querySelector('[data-card-more]')?.removeAttribute('open');
   clearError(form);
   current.opener = opener;
   if (kind === 'reschedule') {

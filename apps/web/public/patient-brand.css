@@ -116,6 +116,9 @@
 :is(.choice-row, .date-input) + .field-error:not([hidden]) {
   margin-top: var(--space-2xs);
 }
+#synthetic-confirmation-text + .field-error:not([hidden]) {
+  margin-top: var(--space-3xs);
+}
 /* 說明清空時不佔位置（留著給報讀器，不能整個拿掉），電話的錯誤才不會比別欄遠。 */
 #patient-phone-hint:empty {
   position: absolute;
@@ -125,10 +128,39 @@
   position: absolute;
   top: 0.45em;
 }
-/* 國籍漏選：兩格和其他欄位一樣用紅框。 */
+/* 粉紅提示框：驚嘆號掛在字的左邊，折行時每一行都對齊第一行的字。 */
+.patient-body .form-status[data-state='error']:not(:has(> strong)) {
+  padding-inline-start: calc(var(--space-xs) + 0.14em + var(--space-3xs));
+}
+.patient-body .form-status[data-state='error']::before {
+  margin-inline-start: calc(-0.14em - var(--space-3xs));
+}
+/* 深色主題：國籍兩格的外框和輸入欄一樣亮；沒選的圓圈和方框畫成空心。 */
+:root[data-theme='dark'] .choice-row .consent-preview {
+  border-color: var(--field-border);
+}
+:root[data-theme='dark']
+  #patient-booking-form
+  :is([type='radio'], [type='checkbox']):not(:checked) {
+  appearance: none;
+  border: 2px solid var(--ink-muted);
+  border-radius: var(--radius-xs);
+}
+:root[data-theme='dark'] #patient-booking-form [type='radio']:not(:checked) {
+  border-radius: var(--radius-circle);
+}
+/* 國籍、測試版本漏填：和其他欄位一樣用紅框。 */
+.consent-preview:has(.field-error:not([hidden])),
 .choice-row:has(+ .field-error:not([hidden])) .consent-preview {
   border-color: var(--danger);
   outline: 1px solid var(--danger);
+}
+/* 字放大兩倍時這一格沒有左右內距：漏填的紅框往外讓一點，不貼著方框和字。 */
+@container patient-form (width < 12rem) {
+  .consent-preview:has(.field-error:not([hidden])) {
+    margin-inline: calc(-1 * var(--space-3xs));
+    padding-inline: var(--space-3xs);
+  }
 }
 /* 測試版本那一格也是必填。前面的 2060 讓星號不會自己掉到下一行。 */
 #synthetic-confirmation-text::after {
@@ -136,7 +168,7 @@
   content: '\2060*' / '';
   margin-inline-start: var(--space-4xs);
 }
-/* 深色主題裡瀏覽器把沒選的圓圈和方框畫成灰底，像不能按：改用亮底。 */
+/* 深色主題：選了的圓圈和方框用亮底，勾和點才清楚。 */
 :root[data-theme='dark']
   #patient-booking-form
   :is([type='radio'], [type='checkbox']) {
