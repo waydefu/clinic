@@ -17,6 +17,21 @@ function write(records) {
   else globalThis.sessionStorage.setItem(STORAGE_KEY, JSON.stringify(records));
 }
 
+// 頁面載入時就清掉過期的，不等下一次送出；還有效的留一個 older 記號。全部過期時整筆
+// 拿掉，「前一次沒有結果」由畫面進度（patient-app.js 的 bookingProgress 第三欄）記著。
+let unsureBefore = false;
+try {
+  const saved = read();
+  const kept = saved.filter(fresh);
+  if (kept.length < saved.length)
+    write(kept.map((record) => ({ ...record, older: true })));
+  unsureBefore = Boolean(
+    globalThis.sessionStorage.getItem('bookingProgress')?.split(' ')[2]
+  );
+} catch {
+  // 讀不到就沒有東西要清。
+}
+
 // 伺服器不把備註算進「同一筆」的判斷，這裡也不算；只改備註仍是同一筆。
 async function digest(key, { url, body }) {
   const content = JSON.stringify([
@@ -57,7 +72,9 @@ export async function rememberSend(request, key) {
     // 過期的記錄要清掉，但那一次仍然沒有結果：留一個記號（older），之後這一筆的
     // 答覆才不會被當成全部都有結果了。
     const older =
-      saved.length > records.length || records.some((record) => record.older);
+      saved.length > records.length ||
+      records.some((record) => record.older) ||
+      (records.length === 0 && unsureBefore);
     const record = {
       ...(found ?? { h: await digest(key, request), k: key }),
       at: Date.now(),
@@ -81,8 +98,19 @@ export async function rememberSend(request, key) {
 
 /** 有明確答覆了：這把 key 不再沿用。 */
 export function forgetSend(key) {
+  if (sentHere.get(key)) unsureBefore = false;
   try {
     write(read().filter((item) => fresh(item) && item.k !== key));
+  } catch {
+    // 讀不到就沒有東西要清。
+  }
+}
+
+/** 客人重新開始：之前送過的都不再沿用。 */
+export function forgetAllSends() {
+  unsureBefore = false;
+  try {
+    write([]);
   } catch {
     // 讀不到就沒有東西要清。
   }
