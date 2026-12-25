@@ -223,7 +223,7 @@ function drawContacts(ctx) {
   const last = elements['contact-later'];
   const section = elements['contact-section'];
   section.hidden = !contactsShown(state);
-  last.hidden = section.hidden;
+  if (section.hidden) last.hidden = true;
   // 樣式還沒載好就先不畫，免得閃一下沒有樣式的清單。
   if (section.hidden || !styled) return;
   const listed = contacts ?? { rows: undefined };
@@ -233,18 +233,20 @@ function drawContacts(ctx) {
     laterHtml(listed, state, today)
   ];
   const html = parts.join('');
-  last.hidden = parts[1] === '';
-  if (host.dataset.html === html) return;
-  if (editing(host) || editing(last) || pressing || writing.size > 0) {
-    pendingDraw = true;
-    return;
+  if (host.dataset.html !== html) {
+    if (editing(host) || editing(last) || pressing || writing.size > 0) {
+      pendingDraw = true;
+      return;
+    }
+    pendingDraw = false;
+    keepFocus(() => {
+      host.innerHTML = assertRenderable(parts[0]);
+      last.innerHTML = assertRenderable(parts[1]);
+    });
+    host.dataset.html = html;
   }
-  pendingDraw = false;
-  keepFocus(() => {
-    host.innerHTML = assertRenderable(parts[0]);
-    last.innerHTML = assertRenderable(parts[1]);
-  });
-  host.dataset.html = html;
+  // 和內容一起收：正在那一塊填或按著時名單變空，不能先把它藏起來。
+  last.hidden = parts[1] === '';
 }
 
 const REREAD_MS = 15_000;
@@ -449,7 +451,7 @@ function drawAlso({ state, elements }) {
   box.textContent =
     alsoListed === 0
       ? ''
-      : `要打電話的名單裡有 ${alsoListed} 位也還沒約回診，不算進「還沒約」的件數。`;
+      : `還有 ${alsoListed} 位也沒約回診，在「要聯絡的客人」或「之後再打」裡，不算進「還沒約」的件數。`;
   const none = box.parentElement.querySelector('[data-none]');
   if (none !== null) none.hidden = alsoListed > 0;
 }

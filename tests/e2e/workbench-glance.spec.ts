@@ -479,7 +479,7 @@ test.describe('回診頁', () => {
     );
     release();
     await expect(page.locator('#follow-up-pending-list')).toContainText(
-      '要打電話的名單裡有 1 位也還沒約回診，不算進「還沒約」的件數。'
+      '還有 1 位也沒約回診，在「要聯絡的客人」或「之後再打」裡，不算進「還沒約」的件數。'
     );
   });
 
@@ -631,6 +631,53 @@ test.describe('預約卡片', () => {
     await expect(page.locator('#sync-refresh')).toBeEnabled();
     await expect(card).toHaveClass(/is-open/);
     await expect(card).not.toContainText('別人改過');
+  });
+
+  test('改期選了日期，再用鍵盤翻到別的月份：又寫「還沒選日期」', async ({
+    page
+  }) => {
+    // 和伺服器一樣沒有預約上限：每個月 28 日各一個時段，翻到哪個月就讀哪個月。
+    const months = [taipeiDay(0), taipeiDay(31)].map((day) => day.slice(0, 7));
+    await openStaff(page, { rows: DAY() });
+    await page.route('**/v1/slots**', (route) => {
+      const month = new URL(route.request().url()).searchParams.get('month');
+      const read = month === null ? months : [month];
+      return route.fulfill({
+        json: {
+          slots: read.map((name) => ({
+            slotId: `slot_${name}`,
+            kind: 'initial',
+            startsAt: `${name}-28T06:00:00.000Z`,
+            available: true
+          })),
+          months: read,
+          lastMonth: null
+        }
+      });
+    });
+    const reread = page.waitForResponse('**/v1/slots**');
+    await page.evaluate(() => document.getElementById('sync-refresh')?.click());
+    await reread;
+    const card = row(page, '陳小安');
+    await openCard(card);
+    await card.locator('[data-card-reschedule]').click();
+    const form = card.locator('form[data-reschedule-form]');
+    const hint = form.locator('[data-reschedule-hint]');
+    const month = form.locator('[data-sc-month]');
+    await form.locator('[data-slot-day]:not(.is-empty)').first().click();
+    await expect(hint).toHaveText('還沒選時間，還沒選是誰要改的');
+    const opened = await month.inputValue();
+    await page.keyboard.press('PageDown');
+    await expect(month).not.toHaveValue(opened);
+    await expect(hint).toHaveText('還沒選日期，還沒選是誰要改的');
+    await page.keyboard.press('PageUp');
+    await expect(month).toHaveValue(opened);
+    await expect(hint).toHaveText('還沒選時間，還沒選是誰要改的');
+    // 方向鍵走到下個月也一樣。
+    for (let step = 0; step < 5; step += 1)
+      await page.keyboard.press('ArrowDown');
+    await expect(month).not.toHaveValue(opened);
+    await expect(hint).toHaveText('還沒選日期，還沒選是誰要改的');
   });
 
   test('取消與改期的面板寫明是誰、哪一天幾點；月曆不凸出面板', async ({
