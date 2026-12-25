@@ -54,7 +54,7 @@
 
 ## F-01～F-14 對帳
 
-原定義見 [2026-09-15 closure matrix](2026-09-15-wp-b1-b11-signed-authority-and-f-closure.md)。
+原定義見 [2026-09-15 closure matrix](../reviews/2026-09-15-wp-b1-b11-signed-authority-and-f-closure.md)。
 這裡只記錄今天可確認的證據，舊的「CONFIRMED／PARTIAL」不直接沿用。
 
 | Finding | 今天的證據 | 狀態 | 還缺什麼 |
@@ -64,7 +64,7 @@
 | F-03 沒有持久限流 | P09-11 PASS：新 process 以持久計數回 429，`retry-after: 835` | RUNTIME_PROVEN | 無 |
 | F-04 授權拒絕沒有持久稽核 | Stage F `security_denial_audit` PASS：`authorization_denial_events` 新增 55 筆 | RUNTIME_PROVEN | 無 |
 | F-05 缺設定時 fail-open | 預約設定已改為必要注入（controller 不再有 `@Optional()` 設定）；SEC-13 測試見上 | SOURCE_PROVEN | 無 |
-| F-06 證據鏈不在 git | 私有證據仍存在業主本機路徑，沒有可攜的遮罩版證據包（見 [2026-09-24 交接](2026-09-24-p1-09-unclosed-source-fix-handoff.md) §Private evidence custody）。業主於 2026-09-27 決定存放於業主擁有的 Google Drive 資料夾，只有業主可讀，記為 `WP-B6A-2026-09-27` | DECIDED_NOT_DELIVERED | 證據實際交給業主上傳，並在 repository 記錄遮罩後的清單（檔名、大小、SHA-256、UTC）；P09-14 關帳需要 |
+| F-06 證據鏈不在 git | 私有證據仍存在業主本機路徑，沒有可攜的遮罩版證據包（見 [2026-09-24 交接](../reviews/2026-09-24-p1-09-unclosed-source-fix-handoff.md) §Private evidence custody）。業主於 2026-09-27 決定存放於業主擁有的 Google Drive 資料夾，只有業主可讀，記為 `WP-B6A-2026-09-27` | DECIDED_NOT_DELIVERED | 證據實際交給業主上傳，並在 repository 記錄遮罩後的清單（檔名、大小、SHA-256、UTC）；P09-14 關帳需要 |
 | F-07 預約存在瀏覽器 | Stage F `general_booking_page_create_reload` 與 `persistence_reload_server_readback` PASS：重新整理後瀏覽器儲存皆空，資料由 Firestore 讀回 | RUNTIME_PROVEN | 原驗收要求「兩個瀏覽器看到同一筆」，紀錄沒有明寫兩個瀏覽器 |
 | F-08 病患登入 | WP-B3 已取代：新病患免登入、回診以電話加生日查詢，Stage F 兩個回診案例 PASS | NO_LONGER_APPLICABLE | 無 |
 | F-09 沒有應用監控 | WP-B4 告警由真實事件觸發並恢復；業主收件已綁到 2026-09-26T08:25Z 事件 | RUNTIME_PROVEN | `c1-foundation` IAM 告警未套用（項目 I，選做） |
@@ -169,7 +169,7 @@ gcloud run services describe internal-test-api --region=asia-east1 --project="$P
 
 ### G：Stage F evaluator 重跑
 
-在私有 runner 匯入 `evaluateStageFAcceptanceMatrix`，11 個案例各附 UTC、來源、預期與實際；`security_one_real_human_alert` 的 artifact 引用 [交接紀錄補記二](2026-09-26-p1-09-handoff.md)。預期 `ok=true`、結束代碼 0。
+在私有 runner 匯入 `evaluateStageFAcceptanceMatrix`，11 個案例各附 UTC、來源、預期與實際；`security_one_real_human_alert` 的 artifact 引用 [交接紀錄補記二](../reviews/2026-09-26-p1-09-handoff.md)。預期 `ok=true`、結束代碼 0。
 
 ## Gates（本機，`3a112b1` 加本次變更）
 

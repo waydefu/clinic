@@ -38,8 +38,10 @@ C1～C6 slice 取得 deployment authority 之後才有意義。
 
 ### 2.1 現行七組
 
-`e2e` 為 matrix job，PR 上呈現為七個獨立 check。分組定義的唯一真實來源是
-[`scripts/e2e-groups.mjs`](../../scripts/e2e-groups.mjs)。
+`e2e` 為 matrix job。分組與切片定義的唯一真實來源是
+[`scripts/e2e-groups.mjs`](../../scripts/e2e-groups.mjs)。五分鐘內跑不完的組會先依瀏覽器
+引擎、再用 Playwright 的 `--shard` 切成數個 job，PR 上看到的名稱是
+`e2e-<分組>-<引擎>-<第幾片>of<片數>`；沒切的組維持 `e2e-<分組>`。
 
 | 分組 | Spec |
 | --- | --- |
@@ -78,8 +80,11 @@ C1～C6 slice 取得 deployment authority 之後才有意義。
 於是不再執行，而 CI 仍然全綠。** 漏跑的測試看起來和通過一模一樣。
 
 `check:e2e-groups`（接在 `pnpm verify` 內）驗證三件事：每支 spec 剛好屬於一組、
-清單裡的檔案都存在、workflow 的 matrix 組名與清單一致。新增分組時必須同時更新
-`scripts/e2e-groups.mjs` 與 workflow 的 matrix，否則 gate 會擋下來。
+清單裡的檔案都存在、workflow 的 matrix 與 outputs 和清單算出的 job 一致。新增分組或
+改片數時必須同時更新 `scripts/e2e-groups.mjs` 與 workflow，否則 gate 會擋下來。
+
+執行後再核對一次：每個 job 回報自己跑了幾個測試，`Verification evidence` 少收到任何一份
+就是紅燈。WebKit 首次導覽逾時的放行上限（每組 3 個）也在那裡跨片加總，不因切片變多。
 
 ---
 
@@ -138,8 +143,8 @@ C1～C6 slice 取得 deployment authority 之後才有意義。
 | Job | 內容 | 阻擋 |
 | --- | --- | --- |
 | `verify` | 結構、架構、UI 邊界、頁面、tokens、文件、E2E 分組、secrets、格式、型別、lint、同步、效能預算、單元測試 | ✔ |
-| `rules` | Firestore Emulator | ✔ |
-| `e2e-*`（6 個） | Playwright ＋ axe | ✔ |
+| `rules`（2 片） | Firestore Emulator | ✔ |
+| `e2e-*`（清單見 §2） | Playwright ＋ axe | ✔ |
 | `supply-chain` | tracked secrets、dependency audit、SBOM、授權政策 | ✔ |
 | `sast`（呼叫 `sast-scan.yml` 的可重用 workflow） | Semgrep CE | ✔ finding／掃描器／規則測試失敗都會變紅 |
 | `evidence` | 綁定 commit 的驗證證據 | ✔ **唯一的 branch protection required check**，彙總上面五項 |

@@ -86,7 +86,7 @@ PR 仍 open，未合併。`verify` run 46276603294、`Container source verificat
 ## 來源工作的終態與仍待授權項目
 
 - `FIXED`（來源與本機 targeted evidence）：ACC-A1、A2、B1、B2、B4、C1、C2、C4、C5、U1、U2、U3、D1、D2、D3、D4、G1、G2、G3（19 項）。所有實際 provider／C1／部署證據均獨立保留。
-- `BLOCKED`：ACC-B3 的手機級 runtime（[14 項測試設計](2026-11-29-or22-source-test-matrix.md) 已完成，但需身份／金鑰、資料遷移、部署核准）；ACC-A3 的跨路由額度／CSRF，需先確定各語意寫入契約。無新限流或 secret 實作。
+- `BLOCKED`：ACC-B3 的手機級 runtime（[14 項測試設計](../reviews/2026-11-29-or22-source-test-matrix.md) 已完成，但需身份／金鑰、資料遷移、部署核准）；ACC-A3 的跨路由額度／CSRF，需先確定各語意寫入契約。無新限流或 secret 實作。
 - `DEFERRED`：ACC-C3 D-17 的對外回應／監控擴充未在本切片變更；保留原 RC packets 與 12 月外部驗證。
 
 驗收矩陣、owner decisions、正式 RC tag 不在本紀錄更新。上列「FIXED」不表示 RC acceptance、public production readiness 或 real patient data 授權完成。
