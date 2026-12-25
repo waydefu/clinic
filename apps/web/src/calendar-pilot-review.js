@@ -219,7 +219,6 @@ export function shownCandidate(candidate, booking) {
 /** Google 上的忙碌還沒加進診所就刪掉了：客人一直約得到那段時間。 */
 export const neverClosed = (candidate) =>
   candidate.kind === 'release_block' && !candidate.appointmentId;
-export const NEVER_CLOSED = '本來就沒有這段忙碌，不會變動';
 const VISIT_WORDS = { arrived: '到診', completed: '看完' };
 
 const isPendingMove = (candidate) =>
@@ -323,7 +322,7 @@ export function candidateDetail(candidate, takeable = false) {
       label.startsWith('忙碌：') && `原因：${label.slice('忙碌：'.length)}`,
       candidate.status !== 'conflict' &&
         (neverClosed(candidate)
-          ? `診所${NEVER_CLOSED}`
+          ? '診所本來就沒有這段忙碌，不會變動'
           : BUSY_EFFECT[candidate.kind])
     ]
       .filter(Boolean)
@@ -431,12 +430,12 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
-  // 「Google 日曆」與「1月9日（六）14:30」整塊換行，不從中間拆開。
+  // 「Google 日曆」與「1月9日（六）14:30」（含到幾點）整塊換行，不從中間拆開。
   if (tag !== 'p') node.textContent = text;
   else
     node.append(
       ...String(text)
-        .split(/(Google 日曆|\d+月\d+日（.）[\d:]+)/)
+        .split(/(Google 日曆|\d+月\d+日（.）[\d:–]+)/)
         .map((part, index) =>
           index % 2 ? textNode('span', 'cp-when', part) : part
         )

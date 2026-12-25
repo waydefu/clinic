@@ -479,7 +479,7 @@ test.describe('回診頁', () => {
     );
     release();
     await expect(page.locator('#follow-up-pending-list')).toContainText(
-      '有 1 位也在上面「要聯絡的客人」裡，件數只算一次。'
+      '要打電話的名單裡有 1 位也還沒約回診，不算進「還沒約」的件數。'
     );
   });
 
@@ -508,15 +508,16 @@ test.describe('回診頁', () => {
     );
     const list = page.locator('#contact-list');
     await expect(list.locator('.contact-aside')).toHaveText([
-      '過了時間還沒處理的（不算在上面的件數裡）',
-      '之後才要打的（不算在上面的件數裡）'
+      '過了時間還沒處理的（不算在上面的件數裡）'
     ]);
-    // 「之後再打」是另一份名單：和上一位客人的按鈕拉開。
-    const above = await box(
-      list.locator('.contact-row').nth(1).locator('.contact-acts')
+    // 「之後才要打的」今天不用處理：排在整頁最後，在「還沒登錄」「還沒約」之後。
+    const last = page.locator('#contact-later');
+    await expect(last.locator('.subsection-title')).toHaveText(
+      '之後才要打的（不算在上面的件數裡）'
     );
-    const later = await box(list.locator('[data-contact-later]'));
-    expect(later.y - above.bottom).toBeGreaterThanOrEqual(48);
+    const above = await box(page.locator('#follow-up-pending'));
+    const later = await box(last);
+    expect(later.y - above.bottom).toBeGreaterThanOrEqual(24);
     const first = list.locator('.contact-row').filter({ hasText: '合成客人a' });
     const mark = first.locator('.contact-who .contact-today');
     await expect(mark).toHaveText('今天要打');

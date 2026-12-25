@@ -426,6 +426,21 @@ describe('本週頁畫什麼', () => {
     expect(signature(90)).toBe(signature(1));
   });
 
+  it('前面幾天已經過了，今天（週四）開門前開著的頁面一樣要重畫', () => {
+    const state: any = initialState();
+    const today = '2030-01-03';
+    const noon = Date.parse(`${today}T12:00:00+08:00`);
+    const { from, shownDays } = weekModel(state, WEEK, today, noon);
+    // 先確認這一頁真的有已經過完的一天：舊寫法就是被它騙過去。
+    expect(shownDays.some((day: any) => !day.today && day.past > 0)).toBe(true);
+    const minute = (after: number) =>
+      Date.parse(`${today}T00:00:00+08:00`) + (from + after) * 60_000;
+    const signature = (after: number) =>
+      weekSignature(state, WEEK, today, minute(after));
+    expect(signature(1)).not.toBe(signature(0));
+    expect(signature(90)).toBe(signature(1));
+  });
+
   it('位置寫成自訂屬性（CSP 不允許 style 屬性），現在線每分鐘移動', () => {
     const set: Record<string, string> = {};
     const element = (dataset: Record<string, string>) => ({

@@ -316,11 +316,14 @@ function element(tag, className, label) {
   return node;
 }
 
-/** 日期一種寫法：「2026-10-01」都寫成「2026年10月1日」，和其他日期時間一樣。 */
+/**
+ * 日期一種寫法：「2026-10-01」都寫成「2026年10月1日」，和其他日期時間一樣。
+ * 證據編號（不含空白）照原樣：裡面的日期改寫了，照畫面抄就抄錯。
+ */
 export const zhDates = (text) =>
   String(text).replace(
-    /(\d{4})-(\d\d)-(\d\d)/g,
-    (_, year, month, day) => `${year}年${+month}月${+day}日`
+    /證據 \S+|(\d{4})-(\d\d)-(\d\d)/g,
+    (all, year, month, day) => (year ? `${year}年${+month}月${+day}日` : all)
   );
 
 function button(label, className = 'button button-secondary', type = 'button') {
@@ -1712,7 +1715,7 @@ export function initializeBusinessView({
       if (receipt.sha256) details.push(`檔案驗證碼 ${receipt.sha256}`);
       receipts.append(element('p', 'section-description', details.join(' · ')));
     }
-    if (receipts.childElementCount === 0)
+    if (record.receipts.length === 0)
       receipts.append(element('p', 'section-description', '尚無確認紀錄。'));
     card.append(element('h4', '', '已記錄的確認'), receipts);
     terminationOutput.replaceChildren(card);

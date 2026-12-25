@@ -63,7 +63,6 @@ import {
   compareRows,
   lacksClinicTime,
   needsBooking,
-  NEVER_CLOSED,
   neverClosed,
   displayTime,
   fillSlotPicker,
@@ -272,7 +271,9 @@ function paintStatus() {
   const paint = ++statusPaint;
   afterNextFrame(() => {
     if (paint === statusPaint)
-      line.textContent = statusMessage?.text ?? filterSummary;
+      line.append(
+        ...textNode('p', '', statusMessage?.text ?? filterSummary).childNodes
+      );
   });
 }
 
@@ -675,23 +676,27 @@ function candidateDecisions(candidate) {
           ? CHANGEABLE
           : UNDOABLE
       );
+  // 兩邊都沒有東西會變：不用紅字（null）。伺服器不收「放回來」，「無法復原」照實留著。
+  if (isGone(candidate) || neverClosed(candidate))
+    return [
+      decision(
+        'reject',
+        '標記已處理',
+        handled,
+        '兩邊都不會變，只是把這筆從清單拿掉。',
+        null
+      )
+    ];
   if (candidate.kind === 'unmatched' || candidate.status === 'unmatched')
     return [
-      candidate.suggestedPatientId
-        ? decision(
-            'reject',
-            '標記已處理',
-            handled,
-            `還沒幫${candidate.suggestedPatientName}建立預約的話，請先建立；這張卡片會移除，不再提醒。`
-          )
-        : decision(
-            'reject',
-            candidate.titlePrefill ? '不新增預約' : '標記已處理',
-            handled,
-            isGone(candidate)
-              ? 'Google 上已經沒有這筆，診所這邊不會有變動。'
-              : `Google 日曆上的${name}會留著，診所這邊不會多一筆預約，這裡也不再提醒。`
-          )
+      decision(
+        'reject',
+        candidate.titlePrefill ? '不新增預約' : '標記已處理',
+        handled,
+        candidate.suggestedPatientId
+          ? `還沒幫${candidate.suggestedPatientName}建立預約的話，請先建立；這張卡片會移除，不再提醒。`
+          : `Google 日曆上的${name}會留著，診所這邊不會多一筆預約，這裡也不再提醒。`
+      )
     ];
   if (candidate.kind === 'conflict' || candidate.status === 'conflict') {
     const keep = {
@@ -749,13 +754,11 @@ function candidateDecisions(candidate) {
         `${subject.booking}${clinic} 會取消，時段會空出來。`
       )
     ];
-  // 沒加進診所過的忙碌：沒有東西可以解除，伺服器只收「不採用」。
-  if (neverClosed(candidate)) return [reject('標記已處理', NEVER_CLOSED)];
   const [acceptLabel, rejectLabel, result] = {
     create_appointment: ['新增這筆預約', '不新增預約', '不會新增預約'],
     create_block: [
       '新增忙碌時段',
-      '不新增忙碌',
+      '不新增忙碌時段',
       '不會新增忙碌，這段時間照舊開放'
     ],
     update_block: ['採用 Google 的忙碌時間', '保留原忙碌時間', '忙碌時間不變'],
@@ -877,7 +880,7 @@ function candidateItem(candidate, correctionContext) {
   if (handmade) {
     // 手打的事件：能新增就給按鈕；不能就直接寫為什麼與下一步，不等填完才說。
     if (block === undefined) {
-      const takeOver = newButton('新增這筆預約', true);
+      const takeOver = newButton('新增這筆預約', candidate.titlePrefill);
       takeOver.addEventListener('click', () =>
         takeOverCandidate(candidate, takeOver)
       );
@@ -914,7 +917,7 @@ function candidateItem(candidate, correctionContext) {
     candidate.status !== 'unmatched' &&
     candidate.status !== 'conflict'
   ) {
-    const correct = newButton('補上資料', true);
+    const correct = newButton('補上資料');
     // 同卡的決定還在送出時不開修正對話框（處理中只標 aria-disabled，仍收得到 click）。
     correct.addEventListener('click', async () => {
       if (isLocked(correct)) return;
@@ -931,9 +934,16 @@ function candidateItem(candidate, correctionContext) {
     });
     actions.append(correct);
   }
-  // 看不懂或找不到是誰：原標題可能有個資，不顯示，給一顆到那一天的按鈕。
-  if (item.dataset.candidateGroup === 'look' && !isGone(candidate))
-    actions.append(openInGoogle(candidate));
+  // 看不懂或找不到是誰：原標題可能有個資，不顯示，給一顆到那一天的按鈕。沒有建議
+  // 對應的，要先看原標題才知道按哪一顆：它排第一，也只有它有底色。
+  if (item.dataset.candidateGroup === 'look' && !isGone(candidate)) {
+    const open = openInGoogle(candidate);
+    actions.append(open);
+    if (!candidate.suggestedPatientId) {
+      open.classList.add('cp-button-primary');
+      actions.prepend(open);
+    }
+  }
   // 不知道診所是幾點就沒辦法選：先給重讀，決定的按鈕排在後面。
   if (lacksClinicTime(candidate)) {
     const reread = newButton('重新讀取', true);

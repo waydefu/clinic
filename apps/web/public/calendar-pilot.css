@@ -56,9 +56,6 @@
 .cp-shell[data-view='review'] .cp-topbar {
   border-color: var(--line-strong);
 }
-.calendar-pilot-root[hidden] {
-  display: none;
-}
 .calendar-pilot-active body > :not(.calendar-pilot-root) {
   display: none !important;
 }
@@ -73,7 +70,7 @@
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: var(--space-xs) var(--space-sm);
+  gap: var(--space-xs) var(--space-2xs);
   padding: var(--space-xs) var(--space-md);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
@@ -87,7 +84,7 @@
 .cp-brand {
   display: flex;
   align-items: center;
-  gap: var(--space-xs);
+  gap: var(--space-2xs);
   min-width: 0;
 }
 .cp-brand img {
@@ -112,10 +109,8 @@
   font-size: var(--text-micro);
   font-weight: var(--weight-bold);
 }
-.cp-badge::before,
-.cp-status-line[data-tone]::before {
+.cp-badge::before {
   content: '';
-  flex: none;
   width: 0.5rem;
   height: 0.5rem;
   border-radius: var(--radius-circle);
@@ -231,7 +226,6 @@
   border-radius: var(--radius-sm);
   background: var(--surface);
   color: var(--forest-dark);
-  font: inherit;
   font-weight: var(--weight-bold);
   word-break: keep-all;
   overflow-wrap: anywhere;
@@ -262,7 +256,7 @@ a.cp-button {
   transition: opacity var(--motion-fast) var(--ease-standard);
 }
 .cp-topbar .cp-button {
-  padding-block: 0;
+  padding: 0 var(--space-xs);
 }
 /* 主要動作：淡彩底加看得見的邊框（工作臺與預約頁同一組 --action-*）。 */
 .cp-button-primary {
@@ -417,7 +411,6 @@ a.cp-button {
   border-radius: var(--radius-pill);
   background: var(--surface);
   color: var(--ink);
-  font: inherit;
   font-weight: var(--weight-medium);
   word-break: keep-all;
 }
@@ -442,7 +435,6 @@ a.cp-button {
   overflow-wrap: anywhere;
 }
 .cp-undelivered h2 {
-  margin: 0;
   font-size: var(--text-md);
 }
 .cp-undelivered > p {
@@ -829,8 +821,7 @@ a.cp-button {
 /* 狀態列：預留一行（平時是篩選筆數），有結果時換成結果並黏在畫面上緣。它排在
  * 篩選列之後，黏住時也不會蓋到登出或重新整理；兩種狀態的上下框與內距相同，
  * 換字不會推動下面的清單。平時沒有左右內距與框，筆數與標題左緣對齊。
- * anywhere：keep-all 下整句中文是一個詞，break-word 不會縮小 flex 項目的
- * min-content，放大文字的窄螢幕上整句會撐出框外。 */
+ * anywhere：keep-all 下整句中文是一個詞，放大文字的窄螢幕上才不會撐出框外。 */
 /* 沒有結果訊息時，篩選筆數只給報讀器，固定一行高：說明那句拉上來疊在同一個
  * 位置。有結果就換成結果、說明收起來，清單不會跳動，平時也不會空一塊。 */
 .cp-status-line:not([data-tone]) {
@@ -859,9 +850,7 @@ a.cp-button {
   text-align: center;
 }
 .cp-status-line {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2xs);
+  align-content: center;
   min-height: var(--status-row);
   margin: var(--space-2xs) 0 0;
   padding: var(--space-3xs) 0;
@@ -896,7 +885,7 @@ a.cp-button {
     padding-top: var(--space-2xs);
   }
   .cp-topbar {
-    padding: var(--space-2xs) var(--space-sm);
+    padding: var(--space-2xs);
   }
   /* 標題與「不得輸入真實資料」同一列；第一張待審卡才進得了第一屏。 */
   .cp-overview .cp-row > div:first-child {
@@ -959,9 +948,6 @@ a.cp-button {
   .cp-value.cp-figure {
     justify-content: flex-end;
   }
-  .cp-brand span {
-    display: none;
-  }
   /* 指標在手機收成一段摘要，待審清單才進得了第一屏。 */
   .cp-status {
     gap: var(--space-4xs) var(--space-sm);
@@ -1004,7 +990,7 @@ a.cp-button {
   .cp-review:has([data-tone] + .cp-lead:not([data-clear])) {
     --status-row: calc(2lh + 2 * var(--space-3xs));
   }
-  /* 頂列只留標誌圖、「返回工作臺」與登出，320 寬也維持一列；
+  /* 頂列只留標誌圖、頁名、「返回工作臺」與登出，320 寬也維持一列；
    * 「不得輸入真實資料」仍在標題卡。 */
   .cp-topbar .cp-badge,
   .cp-brand strong {
@@ -1017,7 +1003,6 @@ a.cp-button {
 .confirm-dialog-secret
   input.cp-otp-input:not([type='checkbox']):not([type='radio']) {
   font-size: var(--text-xl);
-  font-variant-numeric: tabular-nums;
   letter-spacing: var(--tracking-eyebrow);
   min-height: 3rem;
   text-align: center;

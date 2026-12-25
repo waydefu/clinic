@@ -1620,6 +1620,12 @@ test.describe('internal-test booking occupancy overlay', () => {
     // 按鈕旁寫還缺什麼；按鈕照樣可以按，漏選時原本的提醒照舊。
     const hint = form.locator('[data-reschedule-hint]');
     const submit = form.getByRole('button', { name: '確認改期' });
+    await expect(hint).toHaveText('還沒選日期，還沒選是誰要改的');
+    // 原本約的那天標出來；按了日期，才輪到「還沒選時間」。
+    const original = form.locator('[data-slot-day]', { hasText: '原本' });
+    await expect(original).toHaveCount(1);
+    await expect(original).toHaveAccessibleName(/，原本，1 個時段$/);
+    await original.click();
     await expect(hint).toHaveText('還沒選時間，還沒選是誰要改的');
     await chooseCalendarSlot(form, 'slot_overlay_alt');
     await expect(hint).toHaveText(
