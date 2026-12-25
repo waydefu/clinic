@@ -1,6 +1,7 @@
 {
-  "apps/web/public/admin-bootstrap.js": 145,
+  "apps/web/public/admin-bootstrap.js": 141,
   "apps/web/public/clinic-site.js": 3,
+  "apps/web/public/modules/admin-bootstrap/bell.js": 4,
   "apps/web/public/modules/admin-bootstrap/week.js": 3,
   "apps/web/public/modules/api-client.js": 6,
   "apps/web/public/modules/business-reauth.js": 1,
