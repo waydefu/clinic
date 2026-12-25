@@ -57,6 +57,26 @@ describe('check-web-ui gate', () => {
     }
   });
 
+  // 分成小檔寫的三個檔：原檔和小檔都要看，而且看的是目前工作目錄的那一份。
+  it.each([
+    'admin-bootstrap.js',
+    'modules/admin-bootstrap/bell.js',
+    'modules/admin-view.js',
+    'patient-app.js',
+    'modules/patient-app/form.js'
+  ])('fails on an injected input without a binding in %s', (path) => {
+    const file = join(sandbox, 'apps/web/public', path);
+    const original = readFileSync(file, 'utf8');
+    writeFileSync(file, `${original}\nexport const planted = '<input>';\n`);
+    try {
+      const result = run(sandbox);
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('injects an <input>');
+    } finally {
+      writeFileSync(file, original);
+    }
+  });
+
   it.each([
     ['index.html', '<input name="national-id" />', 'admin input'],
     ['index.html', '<select></select>', 'admin input'],

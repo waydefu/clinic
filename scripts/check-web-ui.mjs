@@ -63,7 +63,10 @@ const entries = await Promise.all(
 const files = Object.fromEntries(entries);
 // 這三個檔分成小檔寫、發布時併回一個（PUBLISH-MERGE-2026-12-25），要連小檔一起看。
 for (const key of ['adminClient', 'patientClient', 'adminView'])
-  files[key] = sourceWithParts(paths[key].replace('apps/web/public/', ''));
+  files[key] = sourceWithParts(
+    paths[key].replace('apps/web/public/', ''),
+    process.cwd()
+  );
 const failures = [];
 // Compare with whitespace removed. These assertions describe which construct
 // must exist, not how it is laid out; matching raw text would pin the sources
