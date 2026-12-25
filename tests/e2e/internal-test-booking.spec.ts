@@ -1617,9 +1617,22 @@ test.describe('internal-test booking occupancy overlay', () => {
     await card.locator('[data-card-reschedule]').click();
     const form = page.locator('[data-reschedule-form="appointment_api_001"]');
     await expect(form).toBeVisible();
-    await chooseWho(form, 'clinic');
+    // 按鈕旁寫還缺什麼；按鈕照樣可以按，漏選時原本的提醒照舊。
+    const hint = form.locator('[data-reschedule-hint]');
+    const submit = form.getByRole('button', { name: '確認改期' });
+    await expect(hint).toHaveText('還沒選時間，還沒選是誰要改的');
     await chooseCalendarSlot(form, 'slot_overlay_alt');
-    await form.getByRole('button', { name: '確認改期' }).click();
+    await expect(hint).toHaveText(
+      /^\d+月\d+日（.）\d\d:\d\d，還沒選是誰要改的$/
+    );
+    await submit.click();
+    await expect(form.locator('[data-card-error]')).toHaveText(
+      '請先選是客人要改，還是診所要改。'
+    );
+    expect(posted.reschedule.path).toBeUndefined();
+    await chooseWho(form, 'clinic');
+    await expect(hint).toHaveText(/^\d+月\d+日（.）\d\d:\d\d$/);
+    await submit.click();
 
     await expect(page.locator('#status')).toContainText('預約已改期');
     expect(posted.reschedule.path).toBe(

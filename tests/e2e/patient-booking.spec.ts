@@ -12,7 +12,7 @@ import {
   submitBooking
 } from './support/patient';
 import { STORAGE_KEY, login, waitForScrollIdle } from './support/workbench';
-import { pulledDown } from './support/line-breaks.js';
+import { linesOf, pulledDown } from './support/line-breaks.js';
 import { doubleText } from './support/text-size.js';
 
 /** 讀出瀏覽器裡的合成狀態。斷言「送出去的東西真的存下來了」時用。 */
@@ -141,7 +141,7 @@ test.describe('患者線上預約', () => {
 
   // P31：主管改了營業時間，標題下方的資訊卡要跟頁尾一起變，不能留著舊時間。
   test('標題下方的門診時間跟著已發布的營業時間', async ({ page }) => {
-    const card = page.locator('.booking-facts li').first().locator('span');
+    const card = page.locator('.booking-facts li:first-child > span');
     await expect(card).toHaveText([
       '週三至週五 12:00–20:00',
       '週六 10:00–18:00'
@@ -657,13 +657,12 @@ test.describe('患者線上預約', () => {
     await page.locator('#patient-services [data-service]').first().click();
     await page.locator('[data-patient-slot]').first().click();
     await expect(page.locator('#patient-name')).toBeVisible();
-    const phrase = page.locator('#patient-note-hint .keep-phrase');
-    await expect(phrase).toHaveText('其他健康資料');
-    expect(await textLines(phrase)).toBe(1);
+    const lines = () => linesOf(page, '#patient-note-hint', '其他健康資料');
+    expect(await lines()).toBe(1);
     // Safari 會為了行尾好看提早換行，曾斷成「其／他健康資料」：各種寬度都量。
     for (const width of [320, 360, 375, 390, 430, 768, 1024]) {
       await page.setViewportSize({ width, height: 800 });
-      expect(await textLines(phrase), `${width}px`).toBe(1);
+      expect(await lines(), `${width}px`).toBe(1);
     }
     await page.setViewportSize({ width: 1280, height: 800 });
     const [summary, note] = await Promise.all([
@@ -809,12 +808,18 @@ test.describe('患者線上預約', () => {
     const status = page.locator('#patient-submit-status');
     await page.locator('#confirm-patient-booking').click();
     await expect(status).toContainText('有欄位需要修正');
+    // 測試版本沒勾也同一次標出來，焦點在第一個要改的欄位。
+    const confirmation = page.locator('#synthetic-confirmation-error');
+    await expect(confirmation).toContainText('請勾選此項才能送出');
+    await expect(page.locator('#patient-name')).toBeFocused();
     await page.locator('#patient-name').fill('林雅婷');
     await expect(status).toBeVisible();
     await page.locator('#patient-phone').fill('0912345678');
     await fillBirthDate(page, { month: '05', day: '20' });
     await chooseNationality(page);
-    await expect(status).toBeHidden();
+    // 還有一項沒勾：說明留著，標記也還在。
+    await expect(status).toBeVisible();
+    await expect(confirmation).toBeVisible();
 
     await page.locator('#confirm-patient-booking').click();
     await expect(status).toContainText('請先勾選');

@@ -773,7 +773,7 @@ function renderWeek() {
   elements['week-title'].textContent = current ? '本週' : '一週';
   elements['week-range'].replaceChildren(
     ...weekRangeText(weekStart, today)
-      .split(/(?<=到)/)
+      .match(/.+到|.+/g)
       .map((text) =>
         Object.assign(document.createElement('span'), { textContent: text })
       )

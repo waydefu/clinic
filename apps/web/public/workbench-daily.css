@@ -802,6 +802,15 @@
   gap: var(--space-2xs);
   justify-content: flex-end;
 }
+.appt-panel-actions > p {
+  align-self: center;
+  font-weight: var(--weight-bold);
+  margin: 0;
+}
+/* 時間、還缺的那一句各自整段換行。 */
+.appt-panel-actions > p > span {
+  display: inline-block;
+}
 .appt-who {
   border: 0;
   display: flex;
@@ -1206,6 +1215,9 @@
   .appt-actions > :is(.appt-card-btn, .appt-more),
   .appt-panel-actions > .button {
     flex: 1 1 calc(var(--space-3xl) * 2);
+  }
+  .appt-panel-actions > p {
+    flex: 1 0 100%;
   }
   .appt-risk {
     align-items: flex-start;

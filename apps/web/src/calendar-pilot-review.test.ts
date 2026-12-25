@@ -228,7 +228,7 @@ describe('candidate headline: one sentence for every kind', () => {
     ['update_block', busy, '忙碌時段的時間被改了', false],
     ['release_block', busy, '忙碌時段被刪了', true],
     ['conflict', named, '許雅慧的時間兩邊都改過', false],
-    ['invalid_format', base, '這個事件看不懂', false],
+    ['invalid_format', base, '這個事件要看一下', false],
     ['unmatched', base, '這個事件找不到是哪位客人', false]
   ];
   it.each(cases)(
@@ -466,16 +466,25 @@ describe('candidate headline: one sentence for every kind', () => {
     expect(candidateDetail({ ...busy, kind: 'create_block' })).toBe(
       '原因：會議。新增後，客人約不到這段時間'
     );
-    expect(candidateDetail({ ...busy, kind: 'release_block' })).toContain(
-      '客人約得到'
+    const released = { ...busy, kind: 'release_block' };
+    expect(
+      candidateDetail({ ...released, appointmentId: 'block_1' })
+    ).toContain('客人約得到');
+    // Deleted on Google before the clinic ever adopted it: nothing was closed.
+    const never = { ...released, appointmentId: null, before };
+    expect(candidateDetail(never)).toBe(
+      '原因：會議。診所本來就沒有這段忙碌，不會變動'
     );
+    expect(compareRows(shownCandidate(never))[0]?.clinic).toBe('診所沒有這筆');
     expect(
       candidateDetail({
         ...base,
         kind: 'invalid_format',
         displayLabel: '格式需修正'
       })
-    ).toBe('請按「在 Google 日曆打開」看原本的標題');
+    ).toBe(
+      '請按「在 Google 日曆打開」看原本的標題。是預約或忙碌，按「補上資料」；都不是，按「不採用這筆事件」'
+    );
     const moved = { ...named, kind: 'update_appointment' };
     expect(candidateDetail({ ...moved, before })).toBe('初診 止鼾');
     // 讀不到診所的時間：先叫人重新讀取，不叫人直接選。

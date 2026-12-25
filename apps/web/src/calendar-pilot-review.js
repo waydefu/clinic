@@ -195,12 +195,14 @@ export function candidateGroup(candidate) {
  * 伺服器的候選換成畫面要說的樣子（送出的編號與版本不變）。
  * - 還沒採用過的忙碌事件在 Google 上又改了一次，伺服器記成 update_block，before 是
  *   上一次的 Google 時間。診所從來沒有這一段，所以照新的忙碌時段說。
+ *   還沒採用就在 Google 上刪掉的（neverClosed）也一樣，診所那一欄不寫時間。
  * - 清單沒帶診所的時間：用單筆預約讀到的補上；已取消、爽約的不補，那不是現在的時間。
  * - visit：診所這筆已到診或看完，時間不能再改（伺服器一定拒絕採用）。
  */
 export function shownCandidate(candidate, booking) {
   if (candidate.kind === 'update_block' && !candidate.appointmentId)
     return { ...candidate, kind: 'create_block', before: null };
+  if (neverClosed(candidate)) return { ...candidate, before: null };
   if (
     lacksClinicTime(candidate) &&
     booking?.startsAt &&
@@ -214,6 +216,10 @@ export function shownCandidate(candidate, booking) {
     ? { ...candidate, visit: booking.status }
     : candidate;
 }
+/** Google 上的忙碌還沒加進診所就刪掉了：客人一直約得到那段時間。 */
+export const neverClosed = (candidate) =>
+  candidate.kind === 'release_block' && !candidate.appointmentId;
+export const NEVER_CLOSED = '本來就沒有這段忙碌，不會變動';
 const VISIT_WORDS = { arrived: '到診', completed: '看完' };
 
 const isPendingMove = (candidate) =>
@@ -252,7 +258,7 @@ function isBusy(candidate) {
 /** 一句話標題：[前（{}＝誰）, 重點, 刪除？]。 */
 const HEADLINES = {
   unmatched: ['這個事件', '找不到是哪位客人'],
-  invalid: ['這個事件', '看不懂'],
+  invalid: ['這個事件', '要看一下'],
   conflict: ['{}的時間', '兩邊都改過'],
   update_appointment: ['{}的時間', '被改了'],
   update_block: ['{}的時間', '被改了'],
@@ -315,7 +321,10 @@ export function candidateDetail(candidate, takeable = false) {
     return [
       // 伺服器寫「忙碌：會議」（packages/domain 的 parseCalendarEntry）。
       label.startsWith('忙碌：') && `原因：${label.slice('忙碌：'.length)}`,
-      candidate.status !== 'conflict' && BUSY_EFFECT[candidate.kind]
+      candidate.status !== 'conflict' &&
+        (neverClosed(candidate)
+          ? `診所${NEVER_CLOSED}`
+          : BUSY_EFFECT[candidate.kind])
     ]
       .filter(Boolean)
       .join('。');
@@ -333,7 +342,10 @@ export function candidateDetail(candidate, takeable = false) {
       ? `以診所的為準，要${candidate.kind === 'cancel_appointment' ? '取消請到工作臺取消；已完成的不能取消' : '改時間請到工作臺改期；已到診或已完成的不能改'}`
       : '';
   if (candidate.displayLabel === '格式需修正')
-    return clinicOnly || '請按「在 Google 日曆打開」看原本的標題';
+    return (
+      clinicOnly ||
+      '請按「在 Google 日曆打開」看原本的標題。是預約或忙碌，按「補上資料」；都不是，按「不採用這筆事件」'
+    );
   const what = candidate.appointmentPatientName
     ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。
       label.split(/^測試患者 \d+[，\s]*/)[1]?.replaceAll('，', ' ')
@@ -419,7 +431,16 @@ export function takeoverBlock(candidate, availability, now = Date.now()) {
 export function textNode(tag, className, text) {
   const node = document.createElement(tag);
   node.className = className;
-  node.textContent = text;
+  // 「Google 日曆」與「1月9日（六）14:30」整塊換行，不從中間拆開。
+  if (tag !== 'p') node.textContent = text;
+  else
+    node.append(
+      ...String(text)
+        .split(/(Google 日曆|\d+月\d+日（.）[\d:]+)/)
+        .map((part, index) =>
+          index % 2 ? textNode('span', 'cp-when', part) : part
+        )
+    );
   return node;
 }
 

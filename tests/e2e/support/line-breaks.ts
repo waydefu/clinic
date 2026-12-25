@@ -1,4 +1,4 @@
-import type { Locator } from '@playwright/test';
+import type { Locator, Page } from '@playwright/test';
 
 /**
  * 整個一起換行的詞（word-break: keep-all）在 WebKit 會把前面那個字一起帶到下一行，
@@ -55,4 +55,31 @@ export const pulledDown = (target: Locator, phrase: string) =>
     element.style.cssText = before;
     if (wrapped === 0) throw new Error(`「${words}」從頭到尾沒有換行過`);
     return found;
+  }, phrase);
+
+/** `phrase` 在畫面上折成幾行；找不到就是 0。 */
+export const linesOf = (page: Page, scope: string, phrase: string) =>
+  page.locator(scope).evaluate((root, wanted) => {
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    const places: [Node, number][] = [];
+    let text = '';
+    while (walker.nextNode())
+      for (const [index, letter] of [
+        ...(walker.currentNode.nodeValue ?? '')
+      ].entries()) {
+        text += letter;
+        places.push([walker.currentNode, index]);
+      }
+    const start = text.indexOf(wanted);
+    if (start < 0) return 0;
+    const tops = new Set<number>();
+    for (const [node, index] of places.slice(start, start + wanted.length)) {
+      const range = document.createRange();
+      range.setStart(node, index);
+      range.setEnd(node, index + 1);
+      // 行首的字在 WebKit 會多一個寬度 0 的框，留在上一行。
+      const box = [...range.getClientRects()].find((rect) => rect.width > 0);
+      if (box) tops.add(Math.round(box.top));
+    }
+    return tops.size;
   }, phrase);

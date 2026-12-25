@@ -1310,10 +1310,16 @@ textarea {
 }
 /* 頁尾電話：號碼本身不在中間斷行（「0800-000-／913」），只在號碼和「（免付費）」
    之間換行。畫面寬不到 12 個字寬（窄螢幕又放大字）時膠囊左右留白收到 0.1 個字寬，
-   號碼才放得下；一般字級照舊。連自己一行都放不下時才在「-」後面折。 */
-.patient-body .patient-footer > .booking-footer a[href^='tel:'] {
+   號碼才放得下；一般字級照舊。連自己一行都放不下時才在「-」後面折。
+   「隱私權政策」是同一種框，一起處理。 */
+.patient-body
+  .patient-footer
+  > .booking-footer
+  a:is([href^='tel:'], [href='/privacy']) {
   flex-wrap: wrap;
+  overflow-wrap: anywhere;
   padding-inline: clamp(0.1rem, (100vw - 12rem) * 0.1, var(--space-xs));
+  word-break: keep-all;
 }
 .patient-body .patient-footer .phone-number {
   color: inherit;
@@ -1409,7 +1415,7 @@ textarea {
    文字）時才在塊內換行——日期時間在小塊之間，電話在連字號後。訊息列是 flex，連結會
    變成 flex 項目：不收縮，讓旁邊的句子先換行。 */
 .patient-body .when,
-.patient-body .phone,
+.patient-body :is(.phone, .hours-range, .whole),
 .patient-body a[href^='tel:']:not(.button) {
   display: inline-block;
   flex-shrink: 0;
@@ -1420,12 +1426,14 @@ textarea {
 :where(.patient-body a[href^='tel:']:not(.button)) {
   color: inherit;
 }
-/* 放大文字時資訊卡四格擠不下（時間與電話伸到隔壁格）：跟著字級改成兩格一列。 */
-.patient-hero > div {
+/* 放大文字時資訊卡四格、頁尾四欄都擠不下（時間與電話伸到隔壁格、壓到框線）：跟著
+   字級改成兩格一列。手機頁尾的排法在後面另外寫。 */
+.patient-hero > div,
+.patient-body .booking-footer {
   container-type: inline-size;
 }
 @container (width < 40rem) {
-  .patient-body .booking-facts {
+  .patient-body :is(.booking-facts, .booking-footer__grid) {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
 }
@@ -1753,35 +1761,6 @@ body:not(.patient-body) .patient-footer {
 .patient-footer a {
   color: var(--on-inverse-muted);
   font-size: var(--text-body);
-}
-/* 連結列不得被壓縮。
-   `.patient-footer` 是 space-between 的 flex，左邊那格放的是地址那種長字串；
-   flex 項目預設可以縮到比內容還窄，於是右邊這格被擠到比一個連結還窄，中文就
-   一個字一行地直排下來（2026-07-27 實機回報）。`flex-shrink: 0` 讓它守住自己的
-   內容寬度，`flex-wrap` 則保留窄螢幕換行的餘地。 */
-.patient-footer > div:nth-child(2) {
-  display: flex;
-  flex-shrink: 0;
-  flex-wrap: wrap;
-  gap: var(--space-sm);
-}
-/* 頁尾的「預約須知」「隱私權政策」是**獨立的入口**，不是散在句子裡的連結，
-   所以依介面規則書 R-1／R-2 做成按鈕外觀：14px 的底線文字太小、太難辨認是不是
-   可以按的（2026-07-27 實機回報）。語意仍是 `<a>`——它們是導覽，不是動作。
-   R-4：名稱不得被斷在字與字之間。 */
-.patient-footer > div:nth-child(2) a {
-  align-items: center;
-  border: 1px solid var(--on-inverse-muted);
-  border-radius: var(--radius-pill);
-  display: inline-flex;
-  min-height: var(--control-height-md);
-  padding: 0 var(--space-sm);
-  text-decoration: none;
-  white-space: nowrap;
-}
-.patient-footer > div:nth-child(2) a:hover {
-  border-color: var(--on-inverse);
-  color: var(--on-inverse);
 }
 /* 電話等行文中的連結保留底線：那是 NN/g 對行內連結的建議，也符合 R-2 的
    第三項豁免。 */
@@ -2571,7 +2550,8 @@ dialog {
 
 /* 詞拆到兩行會讀錯（「健康資／料」，畫面驗收 12/18）：整個詞一起換行；放大字時自己
    一行都放不下才折開，不伸到隔壁欄。 */
-.patient-body .keep-phrase {
+.patient-body .keep-phrase,
+.patient-body :is(.status-message, .form-status) {
   overflow-wrap: anywhere;
   word-break: keep-all;
 }
@@ -2751,9 +2731,6 @@ dialog {
   border-top: 1px solid var(--line-strong);
 }
 /* F-W12-22: a single time range never splits across lines. */
-.hours-range {
-  white-space: nowrap;
-}
 
 /* ---------------------------------------------------------------
  * 客人預約頁的字級與窄版面

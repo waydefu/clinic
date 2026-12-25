@@ -412,6 +412,20 @@ describe('本週頁畫什麼', () => {
     expect(grid(state, at('06:00'))).not.toContain('wk-past');
   });
 
+  it('開門前就開著這一頁：過了開門時間要重畫，淡化與圖例才會出現', () => {
+    const state: any = initialState();
+    const { from } = weekModel(state, WEEK, '2030-01-02', at('14:30'));
+    const minute = (after: number) => at('00:00') + (from + after) * 60_000;
+    const signature = (after: number) =>
+      weekSignature(state, WEEK, '2030-01-02', minute(after));
+    // 開門那一分鐘已經有現在線，但還沒有過去的時間，所以沒有淡化區塊可以移。
+    expect(grid(state, minute(0))).not.toContain('wk-past');
+    expect(grid(state, minute(1))).toContain('已經過了</li>');
+    expect(signature(1)).not.toBe(signature(0));
+    // 之後只移線，不必每分鐘重畫。
+    expect(signature(90)).toBe(signature(1));
+  });
+
   it('位置寫成自訂屬性（CSP 不允許 style 屬性），現在線每分鐘移動', () => {
     const set: Record<string, string> = {};
     const element = (dataset: Record<string, string>) => ({
@@ -431,9 +445,14 @@ describe('本週頁畫什麼', () => {
     const line = element({ at: '0' });
     const past = element({ at: '0' });
     const body = { dataset: { origin: '720', span: '480' } };
+    // 沒畫出來的就是 null，和真的頁面一樣；不替沒有的東西補一個。
+    const drawn: Record<string, unknown> = {
+      '[data-now]': line,
+      '[data-origin]': body,
+      '.is-today > .wk-past': past
+    };
     const view: any = {
-      querySelector: (selector: string) =>
-        ({ '[data-now]': line, '[data-origin]': body })[selector] ?? past
+      querySelector: (selector: string) => drawn[selector] ?? null
     };
     expect(moveNow(view, at('14:30'))).toBe(true);
     expect(set['--wk-at']).toBe('150');

@@ -168,6 +168,25 @@ describe('最上面那一塊', () => {
     ])
       expect(html).toBe('');
   });
+  it('過了時間還沒處理的排在「之後才要打的」前面', async () => {
+    const { contactsHtml } = await load();
+    const html = contactsHtml(
+      {
+        rows: [
+          row({ nextCallOn: '2099-12-23' }),
+          row({ reason: 'overdue' }),
+          row()
+        ],
+        truncated: false
+      },
+      state,
+      TODAY
+    );
+    expect(html.match(/contact-aside">[^（<]+/g)).toEqual([
+      'contact-aside">過了時間還沒處理的',
+      'contact-aside">之後才要打的'
+    ]);
+  });
   it('名單沒列完或更新不到時，不說「今天的電話都打完了」', async () => {
     const { contactsHtml } = await load();
     const rows = [row({ nextCallOn: '2026-12-23' })];

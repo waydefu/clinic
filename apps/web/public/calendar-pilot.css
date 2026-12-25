@@ -330,7 +330,7 @@ a.cp-button {
 .cp-row > .cp-alert {
   margin: 0;
 }
-.cp-alert[data-tone='success'] {
+.cp-alert[data-tone='info'] {
   background: var(--success-soft);
   color: var(--forest-dark);
 }
@@ -624,35 +624,37 @@ a.cp-button {
   margin: 0;
 }
 /* 第二邊前面的箭頭只是裝飾，窄螢幕上下排時不需要。 */
-.cp-time > dd + dd {
-  grid-template-columns: auto minmax(0, 1fr);
-  column-gap: var(--space-xs);
-}
-.cp-time > dd + dd > * {
-  grid-column: 2;
-}
-.cp-time > dd + dd::before {
-  grid-column: 1;
-  grid-row: 1 / span 2;
-  align-self: end;
-  width: 1.25rem;
-  height: 0.75rem;
-  margin-bottom: var(--space-2xs);
-  background: var(--ink-muted);
-  /* 自己畫，不用「→」字元：各平台字型的箭頭長短粗細不同。 */
-  clip-path: polygon(
-    0 43%,
-    84% 43%,
-    64% 11%,
-    71% 0,
-    100% 50%,
-    71% 100%,
-    64% 89%,
-    84% 57%,
-    0 57%
-  );
-  content: '';
-  forced-color-adjust: none;
+@media not all and (max-width: 48rem) {
+  .cp-time > dd + dd {
+    grid-template-columns: auto minmax(0, 1fr);
+    column-gap: var(--space-xs);
+  }
+  .cp-time > dd + dd > * {
+    grid-column: 2;
+  }
+  .cp-time > dd + dd::before {
+    grid-column: 1;
+    grid-row: 1 / span 2;
+    align-self: end;
+    width: 1.25rem;
+    height: 0.75rem;
+    margin-bottom: var(--space-2xs);
+    background: var(--ink-muted);
+    /* 自己畫，不用「→」字元：各平台字型的箭頭長短粗細不同。 */
+    clip-path: polygon(
+      0 43%,
+      84% 43%,
+      64% 11%,
+      71% 0,
+      100% 50%,
+      71% 100%,
+      64% 89%,
+      84% 57%,
+      0 57%
+    );
+    content: '';
+    forced-color-adjust: none;
+  }
 }
 .cp-value {
   display: grid;
@@ -871,7 +873,7 @@ a.cp-button {
 }
 .cp-status-line[data-tone] {
   position: sticky;
-  top: max(0px, env(safe-area-inset-top, 0px));
+  top: env(safe-area-inset-top, 0px);
   z-index: 2;
   padding-inline: var(--space-2xs);
   border-inline-width: 1px;
@@ -934,15 +936,6 @@ a.cp-button {
     flex-wrap: nowrap;
     align-items: stretch;
     gap: var(--space-xs);
-  }
-  .cp-time > dd + dd {
-    grid-template-columns: minmax(0, 1fr);
-  }
-  .cp-time > dd + dd > * {
-    grid-column: 1;
-  }
-  .cp-time > dd + dd::before {
-    content: none;
   }
   .cp-time > dd:first-of-type:not(:last-child) {
     min-width: 0;

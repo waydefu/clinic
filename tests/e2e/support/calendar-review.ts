@@ -5,7 +5,7 @@ import type { Page } from '@playwright/test';
  * 標題，所以換成卡片上真的看得到的字；姓名與標題不放進 DOM 屬性。
  */
 const SHOWN: Readonly<Record<string, string>> = {
-  格式需修正: '這個事件看不懂',
+  格式需修正: '這個事件要看一下',
   未對應事件: '這個事件找不到是哪位客人'
 };
 
