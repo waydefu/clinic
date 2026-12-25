@@ -285,7 +285,7 @@ export function candidateDetail(candidate, takeable = false) {
   if (candidate.displayLabel === '格式需修正') return clinicOnly;
   const what = candidate.appointmentPatientName
     ? // 標題已經寫了姓名；只有測試日曆的標題還有別的內容可以補。
-      (/^測試患者 \d+[，\s]*(.*)/.exec(label)?.[1] ?? '').replaceAll('，', ' ')
+      label.split(/^測試患者 \d+[，\s]*/)[1]?.replaceAll('，', ' ')
     : // 標題已經寫了同一段字，不再寫一次。
       HEADLINES[headlineKey(candidate)]?.[0].includes('{}')
       ? ''
