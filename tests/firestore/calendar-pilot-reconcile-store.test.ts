@@ -3,6 +3,7 @@ import { getFirestore, type Firestore } from 'firebase-admin/firestore';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
 import {
+  markCalendarPilotReconciliationNeeded,
   settleReconciledCalendarPilotJob,
   verifyReconciliationDocuments
 } from '../../apps/worker/src/calendar-sync/calendar-pilot-reconcile-store.js';
@@ -169,4 +170,67 @@ describe('CAL-PILOT reconciled job settlement', () => {
       lastErrorCode: 'needs_reconcile'
     });
   });
+});
+
+describe('CAL-PILOT reconciliation failure marker', () => {
+  const mark = (
+    kind:
+      | 'calendar_projection_upsert'
+      | 'calendar_projection_delete' = 'calendar_projection_upsert'
+  ) =>
+    markCalendarPilotReconciliationNeeded(
+      db,
+      lease,
+      'source_a',
+      'synthetic_marked_link',
+      kind
+    );
+  const linked = () =>
+    db
+      .collection('calendar_pilot_outbox')
+      .where('localRecordId', '==', 'synthetic_marked_link');
+  const clear = async () => {
+    const jobs = await linked().get();
+    await Promise.all(jobs.docs.map((document) => document.ref.delete()));
+  };
+  beforeEach(clear);
+  afterAll(clear);
+
+  it('keeps one job per link and kind however often the write fails', async () => {
+    const first = await mark();
+    expect(await mark()).toBe(first);
+    expect(await mark('calendar_projection_delete')).not.toBe(first);
+    const jobs = await linked().get();
+    expect(jobs.size).toBe(2);
+    expect(
+      jobs.docs.every((document) => document.data()['status'] === 'failed')
+    ).toBe(true);
+  });
+
+  it('opens a settled job again when the write fails later', async () => {
+    const reference = db.collection('calendar_pilot_outbox').doc(await mark());
+    const fresh = (await reference.get()).data();
+    await reference.update({
+      status: 'completed',
+      completedAt: NOW,
+      lastErrorCode: null
+    });
+    await mark();
+    expect((await reference.get()).data()).toEqual(fresh);
+    expect((await linked().get()).size).toBe(1);
+  });
+
+  it.each(['pending', 'processing', 'dead_letter', 'superseded'])(
+    'leaves a %s job alone',
+    async (status) => {
+      const reference = db
+        .collection('calendar_pilot_outbox')
+        .doc(await mark());
+      await reference.update({ status, leaseOwner: 'synthetic_other_owner' });
+      const before = await reference.get();
+      await mark();
+      const after = await reference.get();
+      expect(after.updateTime?.isEqual(before.updateTime as never)).toBe(true);
+    }
+  );
 });

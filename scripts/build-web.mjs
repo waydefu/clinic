@@ -324,11 +324,8 @@ async function bundleCalendarPilot(files, repoRoot) {
 
 // 第一期不做官網（2026-11-28）：官網的頁面、樣式、腳本與圖片都不出貨，/clinic 由
 // Hosting 301 到診所既有官網。原始碼保留在 apps/web/public，只是不進 dist。
-// clinic-assets 裡只有這兩張還在用：初診列印的標誌、預約頁的背景。
-const KEPT_CLINIC_ASSETS = new Set([
-  'clinic-assets/clinic-logo.webp',
-  'clinic-assets/soft-green-bg.webp'
-]);
+// clinic-assets 裡只有初診列印的標誌還在用。
+const KEPT_CLINIC_ASSETS = new Set(['clinic-assets/clinic-logo.webp']);
 
 /**
  * 從輸出與資產清單移除官網檔案。留下的檔案若還引用被移除的檔案就丟錯，

@@ -23,11 +23,36 @@ export interface AlertSenderPort {
   send(notice: AlertNotice, dedupeKey: string): Promise<void>;
 }
 
+/**
+ * How long one delivery may keep an alert to itself. The transport must end a
+ * send within this time. Longer than the 30-second ack deadline, and short
+ * enough to expire before the subscription runs out of delivery attempts.
+ */
+export const ALERT_CLAIM_SECONDS = 60;
+
+export type AlertClaim =
+  /** This delivery sends. `claimId` tells its claim from any other. */
+  | { readonly state: 'claimed'; readonly claimId: string }
+  /** Another delivery's claim has not expired: it may or may not succeed. */
+  | { readonly state: 'held' }
+  | { readonly state: 'sent' };
+
+/**
+ * An alert is first claimed, then sent. A process that stops in between leaves
+ * a claim that expires, and the next delivery sends the alert. The cost: if it
+ * stopped after the send but before `markSent`, the alert goes out twice. For
+ * an alert that is better than not at all.
+ */
 export interface AlertDedupePort {
-  /** Atomic: true if this call recorded the key first, false if already seen. */
-  claim(dedupeKey: string): Promise<boolean>;
-  /** Called when send fails so a redelivery may try again. */
-  release(dedupeKey: string): Promise<void>;
+  /** Atomic, with expiry judged by the store's own clock. */
+  claim(dedupeKey: string, claimSeconds: number): Promise<AlertClaim>;
+  /** Final for the key, also when the claim has expired meanwhile. */
+  markSent(dedupeKey: string): Promise<void>;
+  /**
+   * Called when send fails so a redelivery may try again. Does nothing unless
+   * `claimId` is still the current claim.
+   */
+  release(dedupeKey: string, claimId: string): Promise<void>;
 }
 
 export class AlertSendError extends Error {
@@ -117,14 +142,20 @@ export async function consumeAlertMessage(
   // Malformed never succeeds on retry: do not loop.
   if (notice === null) return 'rejected_malformed';
   const key = alertDedupeKey(notice);
-  if (!(await dedupe.claim(key))) return 'duplicate';
+  const claim = await dedupe.claim(key, ALERT_CLAIM_SECONDS);
+  if (claim.state === 'sent') return 'duplicate';
+  // Not done yet: this message is the only one left if that delivery stopped.
+  if (claim.state === 'held') return 'retry';
   try {
     await sender.send(notice, key);
-    return 'sent';
   } catch (error) {
-    await dedupe.release(key);
+    // A claim that cannot be released expires by itself.
+    await dedupe.release(key, claim.claimId).catch(() => undefined);
     return error instanceof AlertSendError && !error.retryable
       ? 'dead_letter'
       : 'retry';
   }
+  // The alert is out; failing to record that must not send it again now.
+  await dedupe.markSent(key).catch(() => undefined);
+  return 'sent';
 }

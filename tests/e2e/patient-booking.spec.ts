@@ -1633,7 +1633,7 @@ test.describe('患者線上預約', () => {
     expect(await page.evaluate(() => (window as any).__patientSaveCalls)).toBe(
       1
     );
-    // The result, confirmation dialog, contact block and lookup cards load
+    // Back handling, result, confirmation dialog, contact and lookup cards load
     // their exact same-origin static assets lazily; none of those requests
     // carries patient fields. Keep denying every API, mutation, external
     // origin, query string or other network request.
@@ -1644,7 +1644,7 @@ test.describe('患者線上預約', () => {
           method === 'GET' &&
           target.origin === origin &&
           target.search === '' &&
-          /^\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact)(?:\.[a-f0-9]+)?\.js$/.test(
+          /^\/modules\/(?:calendar-export|confirm-dialog|patient-booking-(?:cards|management)|patient-contact|patient-history)(?:\.[a-f0-9]+)?\.js$/.test(
             target.pathname
           )
         );
@@ -2456,5 +2456,186 @@ test.describe('Booking Page stays accountless', () => {
     await expect(
       page.getByRole('heading', { name: '日曆審核登入' })
     ).toHaveCount(0);
+  });
+});
+
+// web-patient-5：手機的返回鍵。
+test.describe('瀏覽器的返回', () => {
+  const step = (page: import('@playwright/test').Page, value: number) =>
+    page.locator(`[data-booking-step="${value}"]`);
+  // 先有上一頁，才看得出「離開預約頁」。
+  test.beforeEach(async ({ page }) => {
+    await page.goto('/privacy');
+    await page.goto('/booking');
+    await expect(page.locator('#patient-status')).toContainText('已載入');
+    // 返回鍵的處理在載入完成後才接上：第一格標好就是接上了。
+    await expect
+      .poll(() => page.evaluate(() => history.state?.bookingDepth))
+      .toBe(1);
+  });
+  async function toStepThree(page: import('@playwright/test').Page) {
+    await page.locator('[data-booking-type="initial"]').click();
+    await page.locator('#patient-services [data-service]').first().click();
+    await page.locator('[data-patient-slot]').first().click();
+    await expect(step(page, 3)).toBeVisible();
+  }
+
+  test('第三步返回到選時段，再返回到第一步；往前回來，填的資料還在', async ({
+    page
+  }) => {
+    await toStepThree(page);
+    await page.locator('#patient-name').fill('合成返回');
+    await page.goBack();
+    await expect(step(page, 2)).toBeVisible();
+    await expect(
+      page.locator('[data-patient-slot][aria-pressed="true"]')
+    ).toBeVisible();
+    await page.goBack();
+    await expect(step(page, 1)).toBeVisible();
+    await page.goForward();
+    await expect(step(page, 2)).toBeVisible();
+    await page.goForward();
+    await expect(step(page, 3)).toBeVisible();
+    await expect(page.locator('#patient-name')).toHaveValue('合成返回');
+
+    // 畫面上的「上一步」和返回鍵走同一條路，不會愈按愈多格。
+    await page.locator('[data-booking-back="2"]').click();
+    await expect(step(page, 2)).toBeVisible();
+    await page.goBack();
+    await expect(step(page, 1)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/privacy/);
+  });
+
+  test('完成頁返回就離開，往前回來也不是已送出的表單', async ({ page }) => {
+    await createPatientInitialBooking(page, {
+      name: '合成完成返回',
+      phone: '0977000444',
+      birth: { month: '04', day: '18' }
+    });
+    await expect(page.locator('#booking-result')).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/privacy/);
+    await page.goForward();
+    await expect(page.locator('#patient-status')).toContainText('已載入');
+    await expect(step(page, 1)).toBeVisible();
+    await expect(step(page, 3)).toBeHidden();
+  });
+
+  test('新分頁直接開預約頁：約好後按返回留在完成頁，不會跑回表單', async ({
+    page,
+    context
+  }) => {
+    const fresh = await context.newPage();
+    const url = new URL('/booking', page.url()).href;
+    await fresh.evaluate((target) => location.replace(target), url);
+    await expect(fresh.locator('#patient-status')).toContainText('已載入');
+    await createPatientInitialBooking(fresh, {
+      name: '合成新分頁',
+      phone: '0977000555',
+      birth: { month: '04', day: '18' }
+    });
+    await fresh.evaluate(() => history.back());
+    // 前面沒有頁可以離開：停在第一格，下一次返回就交給瀏覽器。
+    await expect
+      .poll(() => fresh.evaluate(() => history.state?.bookingDepth))
+      .toBe(1);
+    await expect(fresh.locator('#booking-result')).toBeVisible();
+    await expect(step(fresh, 3)).toBeHidden();
+  });
+
+  test('上一頁回應很慢，完成頁返回也只退一頁', async ({ page }) => {
+    await page.goto('/admin');
+    await page.goto('/privacy');
+    await page.goto('/booking');
+    await createPatientInitialBooking(page, {
+      name: '合成慢速返回',
+      phone: '0977000666',
+      birth: { month: '04', day: '18' }
+    });
+    await page.route('**/privacy', async (route) => {
+      await new Promise((resolve) => setTimeout(resolve, 1500));
+      await route.continue();
+    });
+    await page.evaluate(() => history.back());
+    await page.waitForURL((url) => !url.pathname.startsWith('/booking'));
+    await expect(page).toHaveURL(/privacy/);
+  });
+
+  test('沒裝 Google 日曆 App 的提醒出現後，完成頁返回一次就離開', async ({
+    page
+  }) => {
+    await createPatientInitialBooking(page, {
+      name: '合成日曆提醒',
+      phone: '0977000777',
+      birth: { month: '04', day: '18' }
+    });
+    await expect(page.locator('#booking-result')).toBeVisible();
+    // Android 的 Chrome 開不了日曆 App 時會把網址加上這個標記。
+    await page.evaluate(() => {
+      location.hash = 'calendar-app-missing';
+    });
+    await expect(page).toHaveURL(/booking$/);
+    await page.goBack();
+    await expect(page).toHaveURL(/privacy/);
+  });
+
+  test('對話框開著時返回只關對話框，留在原本那一步', async ({ page }) => {
+    const lookup = page.locator('#booking-management-dialog');
+    await page.locator('#booking-management-open').click();
+    await expect(lookup).toBeVisible();
+    await page.goBack();
+    await expect(lookup).toBeHidden();
+    await expect(page).toHaveURL(/booking/);
+    await expect(step(page, 1)).toBeVisible();
+    // 用畫面上的關閉鈕也不會留下多的一格。
+    await page.locator('#booking-management-open').click();
+    await page.locator('#booking-management-close').click();
+    await expect(lookup).toBeHidden();
+
+    await toStepThree(page);
+    await page.locator('#patient-name').fill('合成返回');
+    await page.locator('#booking-restart').click();
+    const confirm = page.locator('.confirm-dialog');
+    await expect(confirm).toBeVisible();
+    await page.goBack();
+    await expect(confirm).toBeHidden();
+    // 關掉等於取消：資料沒有清掉。
+    await expect(step(page, 3)).toBeVisible();
+    await expect(page.locator('#patient-name')).toHaveValue('合成返回');
+    // 確認重新開始：一次退回第一步，再返回就離開。
+    await page.locator('#booking-restart').click();
+    await confirm.getByRole('button', { name: '清除並重新開始' }).click();
+    await expect(step(page, 1)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/privacy/);
+  });
+
+  test('第三步重新整理後還在第三步，返回照樣一步一步退', async ({ page }) => {
+    await toStepThree(page);
+    // 這個值重新整理後會留著，先改掉，才看得出返回鍵的處理又接上了。
+    await page.evaluate(() => {
+      history.scrollRestoration = 'auto';
+    });
+    await page.reload();
+    await expect(step(page, 3)).toBeVisible();
+    await expect(page.locator('#patient-status')).toContainText('已帶回');
+    await page.waitForFunction(() => history.scrollRestoration === 'manual');
+    await page.goBack();
+    await expect(step(page, 2)).toBeVisible();
+    await page.goBack();
+    await expect(step(page, 1)).toBeVisible();
+    await page.goBack();
+    await expect(page).toHaveURL(/privacy/);
+  });
+
+  test('用過「跳至預約內容」之後，返回仍然不會跳出流程', async ({ page }) => {
+    await toStepThree(page);
+    await page.locator('.skip-link').focus();
+    await page.keyboard.press('Enter');
+    await expect(page.locator('#patient-main')).toBeFocused();
+    await expect(step(page, 3)).toBeVisible();
+    await page.goBack();
+    await expect(step(page, 2)).toBeVisible();
   });
 });

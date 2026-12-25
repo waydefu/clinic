@@ -104,7 +104,7 @@ describe('real source', () => {
 });
 
 describe('dropRetiredSite', () => {
-  it('ships no official-site file and keeps the two images still in use', async () => {
+  it('ships no official-site file and keeps the one image still in use', async () => {
     const files = await collectFiles(publicDir);
     files.set('calendar-pilot-client.js', 'export {};');
     const { outputs, manifest: real } = planHashedBuild(files);
@@ -114,8 +114,8 @@ describe('dropRetiredSite', () => {
         names.filter((name) => /^clinic(\.|-site|-content)/.test(name))
       ).toEqual([]);
       const images = names.filter((name) => name.startsWith('clinic-assets/'));
-      expect(images).toHaveLength(2);
-      expect(images.join()).toMatch(/clinic-logo.*soft-green-bg/);
+      expect(images).toHaveLength(1);
+      expect(images.join()).toMatch(/clinic-logo/);
     }
     expect(real.has('patient.html')).toBe(true);
     expect(real.has('clinic-booking.css')).toBe(true);
